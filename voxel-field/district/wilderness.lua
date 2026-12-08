@@ -76,9 +76,22 @@ end
 
 local materials={
     meadow={"Луг","district_wild_meadow.png"}, forest={"Лесной опад","district_wild_litter.png"},
-    stone={"Скалистый склон","district_wild_stone.png"}, shore={"Галечный берег","district_terrain_gravel.png"},
+    stone={"Скалистый склон","district_wild_stone.png"}, shore={"Галечный берег","district_wild_shore.png"},
     trail={"Лесная тропа","district_wild_path.png"},
 }
+-- Geometry is shared. Smooth regional changes need only three broad intermediate
+-- swatches; the narrow trail lip additionally has a directional alpha gradient.
+for key,label in pairs({ecotone="Лесная опушка",bank="Пологий берег",scree="Каменистый луг"}) do
+    for i=1,(key=="scree" and 2 or 3) do
+        materials[key..i]={label,"district_wild_"..key.."_"..i..".png"}
+    end
+end
+local fringe_rot={"","^[transformR90","^[transformR180","^[transformR270"}
+for _,level in ipairs({"low","high"}) do
+    for dir=0,3 do
+        materials["fringe"..level..dir]={"Край тропы","district_wild_fringe_"..level..".png"..fringe_rot[dir+1]}
+    end
+end
 local profile_ids={}
 for _,tag in ipairs(dofile(home..'/wilderness_profiles.lua')) do
     local h={}
@@ -121,11 +134,16 @@ for _,tag in ipairs(dofile(home..'/wilderness_profiles.lua')) do
         oriented[code]={tag,rot,max(h[1],h[2],h[3],h[4])>=2 and 1 or 0}
     end
 end
-function W.profile(a,b,c,d,mat)
+function W.profile(a,b,c,d,mat,edge_direction)
     local base=floor(min(a,b,c,d)/2)
     local offset=base*2
     local code=(((a-offset)*8+b-offset)*8+c-offset)*8+d-offset
     local p=assert(oriented[code],'terrain grade outside the profile library: '..a..','..b..','..c..','..d)
+    if edge_direction then
+        -- OBJ +U points east. The mesh turns clockwise with facedir; undo this
+        -- rotation so the alpha gradient still points towards the path centre.
+        mat=mat..((edge_direction+p[2])%4)
+    end
     return base+p[3],ids[mat][p[1]],p[2]
 end
 
@@ -136,6 +154,11 @@ local function path(x,z)
     if z<17 then return false end
     local t=W.trail_x(z)
     return abs(x-t)<1.25 or (z>57 and z<107 and abs(x-(t-(z-57)*.67))<1.0)
+end
+-- The chase camera stands ten metres behind the resident. Reserve space for
+-- the camera as well as for the small clearing in front of the trailhead.
+function W.entry_glade(x,z)
+    return ((x+15)/9)^2+((z-34)/15)^2<1 or ((x+15)/7.5)^2+((z-44)/10)^2<1
 end
 local function clearing(x,z)
     return (x+16)^2+(z-39)^2<11 or (x+10)^2+(z-44)^2<11 or
@@ -148,12 +171,57 @@ function W.material(x,z,y,grade)
     if y>10 and sin(x*.11+z*.064)+cos(z*.087-x*.049)>.15 then return 'forest' end
     return 'meadow'
 end
-function W.decor(x,z,y,mat)
+local function smooth(low,high,value)
+    local t=clamp((value-low)/(high-low))
+    return t*t*(3-2*t)
+end
+local function trail_distance(x,z)
+    if z<15 then return 999,0 end
+    local line=W.trail_x(z)
+    local delta=line-x
+    local distance=abs(delta)
+    if z>=54 and z<=110 then
+        local zz=max(57,min(107,z))
+        local branch=W.trail_x(zz)-(zz-57)*.67-x
+        local dist=sqrt(branch*branch*.74+(z-zz)^2)
+        if dist<distance then delta,distance=branch,dist end
+    end
+    -- The old paved riverside walk becomes an earth trail outside the avenue.
+    if z<37 then
+        local zz=min(34,z)
+        local bank=W.river(zz)+(x<W.river(zz) and -11 or 11)-x
+        local dist=sqrt(bank*bank+(z-zz)^2)
+        if dist<distance then delta,distance=bank,dist end
+    end
+    return distance,delta>=0 and 0 or 2
+end
+
+-- Keep plant placement stable across upgrades. These continuous coverage fields
+-- select only surface appearance, independently of W.material's habitat classes.
+function W.ground_material(x,z,a,b,c,d)
+    local y=(a+b+c+d)*.125+.5
+    local distance,side=trail_distance(x,z)
+    if distance<.72 then return "trail" end
+    if distance<1.73 then return "fringehigh",side end
+    if distance<2.74 then return "fringelow",side end
+    local shore=1-smooth(5.1,8.2,y)
+    if shore>=.875 then return "shore" end
+    if shore>=.125 then return "bank"..floor(shore*4+.5) end
+    local bedrock=smooth(23,34,y+2*sin(x*.092+z*.07))
+    if bedrock>=.835 then return "stone" end
+    if bedrock>=.165 then return "scree"..max(1,min(2,floor(bedrock*3+.5))) end
+    local cover=smooth(-.55,.85,sin(x*.11+z*.064)+cos(z*.087-x*.049))
+    cover=cover*smooth(8.2,13.5,y)*(1-smooth(23,29,y))*smooth(2.74,5.8,distance)
+    if cover>=.875 then return "forest" end
+    if cover>=.125 then return "ecotone"..floor(cover*4+.5) end
+    return "meadow"
+end
+function W.decor(x,z,y,mat,old_entry)
     if mat=='trail' or y<5.1 then return end
     local gx,gz=floor(x/5),floor(z/5)
     local r=hash(gx,gz,31)
     local seed=hash(x,z,41)
-    local clear=clearing(x,z)
+    local clear=clearing(x,z) or (not old_entry and W.entry_glade(x,z))
     if not clear and mat~='shore' and y<37 and x==gx*5+r%4 and z==gz*5+floor(r/9)%4 then
         local chance=mat=='forest' and 89 or mat=='stone' and 24 or 62
         if floor(r/19)%100<chance and abs(x-W.trail_x(z))>2.8 then

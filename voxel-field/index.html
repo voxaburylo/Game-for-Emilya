@@ -249,7 +249,7 @@
           const args = LuantiArgs.fromQueryString(window.location.search);
           args.gameid = 'mineclone2';
           args.packs = Array.from({length: 7}, (_, i) => 'mineclone2-' + (i + 1));
-          const districtPack = 'riverside-ed5007f1e4e0';
+          const districtPack = 'riverside-5ca39b95d2c8';
           const riverside = !['classic', 'voxelibre'].includes(params.get('world'));
           if (riverside) {
               document.documentElement.classList.add('riverside-game');
@@ -358,8 +358,13 @@
               mtl.setConf('mip_map', 'true');
               mtl.setConf('trilinear_filter', 'true');
               mtl.overrideConf('keymap_aux1', 'KEY_KEY_E');
+              mtl.overrideConf('vl_announcements_auto_show', 'false');
               mtl.setConf('active_block_range', '5');
               mtl.setConf('active_object_send_range_blocks', '5');
+          } else {
+              // Both worlds use one browser minetest.conf. Restore the base
+              // game's default after a visit to the district.
+              mtl.overrideConf('vl_announcements_auto_show', 'true');
           }
           if (login) {
               mtl.setProxy(login.gateway);

@@ -15,7 +15,7 @@ district_terrain = terrain
 local storage = core.get_mod_storage()
 local wilderness = dofile(core.get_modpath(core.get_current_modname()) .. "/wilderness.lua")
 terrain.wild_surface = wilderness.surface
-terrain.nature_view = {x=-15,z=30,yaw=0.02,pitch=math.rad(18)}
+terrain.nature_view = {x=-15,z=36,yaw=0.02,pitch=math.rad(18)}
 
 local labels = {
     grass = "Газон", meadow = "Луговая трава", loam = "Грунт", stone = "Известняк",
@@ -212,12 +212,9 @@ local function paint_column(x,z,a,b,c,d,cid,y1,y2,area,data,p2)
     local street=math.abs(x)<=55 and z>=7 and z<=14
     local bridge=street and math.abs(x)<=9
     local walkway=math.abs(x)<52 and z>=15 and z<=34 and promenade(x,z)
-    local base,top,rotation=wilderness.profile(a,b,c,d,mat)
+    local base,top,rotation=wilderness.profile(a,b,c,d,wilderness.ground_material(x,z,a,b,c,d))
     if grade then base,top,rotation=grade,cid.grass,0; h=base+.5 end
-    if walkway and (z<=16 or mat~="trail") then
-        -- Riverside paths past the garden track the actual sloping terrain.
-        if z<19 then top=cid.paving else base,top,rotation=wilderness.profile(a,b,c,d,"trail") end
-    end
+    if walkway and z<19 and (z<=16 or mat~="trail") then top=cid.paving end
     local center_road = street and not bridge
     if center_road then base=8;h=8.5 end
     local prop,turn=civic_accessory(x,z),0
@@ -288,6 +285,33 @@ local function generate(minp,maxp)
     end
 end
 core.register_on_generated(generate)
+
+-- Resurface old natural terrain in place, preserving elevation, rotation, all
+-- construction, undergrowth and animals. Newly generated transition nodes are
+-- excluded from this one-shot migration.
+local old_surfaces={}
+for _,tag in ipairs(dofile(core.get_modpath(core.get_current_modname()).."/wilderness_profiles.lua")) do
+    for _,mat in ipairs({"meadow","forest","stone","shore","trail"}) do
+        old_surfaces[#old_surfaces+1]="district:wild_surface_"..mat.."_"..tag
+    end
+end
+core.register_lbm({
+    name="district:soft_material_edges_v1", label="Смягчить границы природных материалов",
+    nodenames=old_surfaces,
+    action=function(pos,old)
+        local x,z=pos.x,pos.z
+        if terrain.surface_y(x,z) or (math.abs(x)<=55 and z>=7 and z<=14) then return end
+        world_ids()
+        local a,b,c,d=wilderness.vertex(x,z),wilderness.vertex(x+1,z),wilderness.vertex(x+1,z+1),wilderness.vertex(x,z+1)
+        local base,id,turn=wilderness.profile(a,b,c,d,wilderness.ground_material(x,z,a,b,c,d))
+        local name=core.get_name_from_content_id(id)
+        if base~=pos.y or turn~=old.param2 or name==old.name or name:match("_(%d+)$")~=old.name:match("_(%d+)$") then return end
+        if core.is_protected(pos,"") then return end
+        local m=core.get_meta(pos):to_table()
+        if m and (next(m.fields or {}) or next(m.inventory or {})) then return end
+        core.swap_node(pos,{name=name,param2=turn})
+    end,
+})
 
 -- Upgrade only existing public scenery; player-built nodes and parcel interiors are left alone.
 core.register_lbm({
@@ -390,6 +414,31 @@ local function restore_reserve()
         core.fix_light(reserve_min,reserve_max)
     end
 end
+-- Keep the city planting. Earlier wilderness saves may have two trees in the
+-- new viewing corridor. Match the old seed, rooted height, rotation and species
+-- before clearing any tree, and preserve player metadata or protected land.
+local function open_entry_glade()
+    if storage:get_int("valley_entry_glade_v2")==1 then return end
+    local names={"district:forest_oak","district:forest_birch","district:forest_pine","district:forest_spruce"}
+    local positions=core.find_nodes_in_area({x=-24,y=2,z=19},{x=-6,y=32,z=54},names)
+    for _,pos in ipairs(positions) do
+        local x,z=pos.x,pos.z
+        if wilderness.entry_glade(x,z) and not core.is_protected(pos,"") then
+            local a,b,c,d=wilderness.vertex(x,z),wilderness.vertex(x+1,z),wilderness.vertex(x+1,z+1),wilderness.vertex(x,z+1)
+            local y=(a+b+c+d)*.125+.5
+            local mat=wilderness.material(x,z,y,math.max(a,b,c,d)-math.min(a,b,c,d))
+            local species,turn=wilderness.decor(x,z,y,mat,true)
+            local n=core.get_node(pos)
+            if species and n.name=="district:"..species and n.param2==turn and pos.y==math.floor(y-.5)+1 then
+                local meta=core.get_meta(pos):to_table()
+                if not meta or (not next(meta.fields or {}) and not next(meta.inventory or {})) then
+                    core.remove_node(pos)
+                end
+            end
+        end
+    end
+    storage:set_int("valley_entry_glade_v2",1)
+end
 local pending={}
 local preparing=false
 function terrain.prepare_nature(callback)
@@ -397,9 +446,12 @@ function terrain.prepare_nature(callback)
         -- A saved reserve may currently be unloaded. Emerge the small entrance
         -- before the caller places its resident, including on the server.
         local bad=false
-        core.emerge_area({x=-28,y=1,z=19},{x=-5,y=24,z=48},function(_,action,left)
+        core.emerge_area({x=-24,y=2,z=19},{x=-6,y=32,z=54},function(_,action,left)
             if action==core.EMERGE_CANCELLED or action==core.EMERGE_ERRORED then bad=true end
-            if left==0 then core.after(0,callback,not bad) end
+            if left==0 then core.after(0,function()
+                if not bad then open_entry_glade() end
+                callback(not bad)
+            end) end
         end)
         return
     end
@@ -414,6 +466,7 @@ function terrain.prepare_nature(callback)
             if not failed then
                 if storage:get_int("valley_new_entrance_v1")~=1 then restore_reserve() end
                 storage:set_int("valley_reserve_v1",1)
+                open_entry_glade()
             end
             local callbacks=pending
             pending={}
