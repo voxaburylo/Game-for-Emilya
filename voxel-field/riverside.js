@@ -184,12 +184,33 @@ const DistrictFront = (() => {
             }
         });
         sheet.addEventListener('keyup', event => event.stopPropagation());
-        nav.querySelector('.river-nav-build').onclick = () => {
+        const build = nav.querySelector('.river-nav-build');
+        let retry;
+        function finishRequest() {
+            clearTimeout(retry);
+            build.disabled = false;
+            build.textContent = 'Строить';
+        }
+        window.addEventListener('district-editor-open', finishRequest);
+        menuButton.addEventListener('click', finishRequest);
+        build.onclick = () => {
+            const online = document.documentElement.classList.contains('river-online');
             const key = {key:'e', code:'KeyE', keyCode:69, which:69, bubbles:true, cancelable:true};
             const canvas = document.getElementById('canvas');
-            canvas.focus({preventScroll:true});
-            canvas.dispatchEvent(new KeyboardEvent('keydown',key));
-            setTimeout(()=>canvas.dispatchEvent(new KeyboardEvent('keyup',key)),650);
+            let attempts = 0;
+            build.disabled = true;
+            build.textContent = 'Открываем…';
+            function request() {
+                if (!build.isConnected || !overlay.hidden || ++attempts > 7) {
+                    finishRequest();
+                    return;
+                }
+                canvas.focus({preventScroll:true});
+                canvas.dispatchEvent(new KeyboardEvent('keydown',key));
+                setTimeout(()=>canvas.dispatchEvent(new KeyboardEvent('keyup',key)),1200);
+                retry = setTimeout(online ? finishRequest : request,2200);
+            }
+            request();
         };
     }
 

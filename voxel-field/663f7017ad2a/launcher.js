@@ -3477,6 +3477,9 @@ function setupConsoleSplitter() {
 // All console printing goes through this function.
 // Use 'echo' to avoid double-printing to javascript console.
 function consolePrint(text, echo = true) {
+    if (typeof text === 'string' && text.includes('ACTION[Server]: [district] EDITOR')) {
+        window.dispatchEvent(new Event('district-editor-open'));
+    }
     if (echo) {
         console.log(text);
     }

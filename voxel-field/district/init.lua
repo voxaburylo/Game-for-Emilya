@@ -330,12 +330,20 @@ local function prepare(callback)
     end)
 end
 
+local editor_serial = 0
+local function confirm_tool_open()
+    editor_serial = editor_serial + 1
+    mt.log("action","[district] EDITOR " .. editor_serial)
+end
+
 local function show_when_ready(player, index)
     local name = player:get_player_name()
     prepare(function()
         local current = mt.get_player_by_name(name)
         if not current then return end
-        if ready then show(current,index or nearest(current:get_pos()))
+        if ready then
+            show(current,index or nearest(current:get_pos()))
+            confirm_tool_open()
         else mt.chat_send_player(name,"Не удалось загрузить район. Повтори /build.") end
     end)
 end
@@ -451,7 +459,9 @@ end)
 local function open_tool(player, index)
     if not player or not player:is_player() then return end
     local session = sessions[player:get_player_name()]
-    if camera.active(player) and session then show_camera(player,session.index)
+    if camera.active(player) and session then
+        show_camera(player,session.index)
+        confirm_tool_open()
     else show_when_ready(player,index) end
 end
 
