@@ -6,7 +6,11 @@ end
 
 local modpath = mt.get_modpath(mt.get_current_modname())
 local ui = dofile(modpath .. "/district_ui.lua") or district_ui
+dofile(modpath .. "/forest_assets.lua")
+dofile(modpath .. "/groundcover.lua")
 dofile(modpath .. "/terrain.lua")
+dofile(modpath .. "/river_water.lua")
+dofile(modpath .. "/wildlife.lua")
 dofile(modpath .. "/architecture.lua")
 local camera = dofile(modpath .. "/camera.lua")
 local furniture = dofile(modpath .. "/furniture.lua")
@@ -304,6 +308,13 @@ local ready = false
 local preparing = false
 local waiting = {}
 
+local function first_morning()
+    if storage:get_string("first_morning") == "" then
+        mt.set_timeofday(0.38)
+        storage:set_string("first_morning","1")
+    end
+end
+
 local function prepare(callback)
     if ready then callback(); return end
     waiting[#waiting+1] = callback
@@ -317,10 +328,7 @@ local function prepare(callback)
             preparing = false
             if not failed then
                 for i = 1,#lots do restore_lot(i) end
-                if storage:get_string("first_morning") == "" then
-                    mt.set_timeofday(0.38)
-                    storage:set_string("first_morning","1")
-                end
+                first_morning()
                 ready = true
             end
             local callbacks = waiting
@@ -466,6 +474,18 @@ local function open_tool(player, index)
 end
 
 local paths, aux_down = {}, {}
+local forest_visitors, trips, arrivals = {}, {}, {}
+
+local function enter_forest(player)
+    local name = player:get_player_name()
+    paths[name] = nil
+    player:set_pos(district_terrain.nature_spawn())
+    local view = district_terrain.nature_view
+    camera.follow(player, view.yaw, view.pitch)
+    forest_visitors[name] = not ready or nil
+    district_wildlife.welcome()
+    mt.log("action", "[district] FOREST READY")
+end
 
 local function walk_to(player, destination)
     local from = vector.round(player:get_pos())
@@ -535,6 +555,16 @@ mt.register_globalstep(function(dt)
     dt,elapsed=elapsed,0
     for _,player in ipairs(mt.get_connected_players()) do
         local name=player:get_player_name()
+        if forest_visitors[name] then
+            -- Restore buildings as the resident walks back from a forest start.
+            -- Starting on the trail does not need to emerge all four lots.
+            local pos = player:get_pos()
+            if ready then
+                forest_visitors[name] = nil
+            elseif not preparing and math.abs(pos.x) < 66 and pos.z < 24 and pos.z > -24 then
+                prepare(function() end)
+            end
+        end
         local keys=player:get_player_control()
         if keys.aux1 and not aux_down[name] then
             paths[name]=nil
@@ -578,10 +608,33 @@ mt.register_chatcommand("build",{
     end
 })
 
+mt.register_chatcommand("forest",{
+    description="Перейти к началу лесной тропы",
+    func=function(name)
+        if arrivals[name] or (trips[name] and trips[name].forest) then return true end
+        local ticket = {forest=true}
+        trips[name] = ticket
+        district_terrain.prepare_nature(function(ok)
+            if trips[name] ~= ticket then return end
+            trips[name] = nil
+            local player = mt.get_player_by_name(name)
+            if not player then return end
+            if ok then enter_forest(player)
+            else mt.chat_send_player(name,"Не удалось загрузить тропу. Попробуй /forest ещё раз.") end
+        end)
+        return true
+    end
+})
+
 mt.register_chatcommand("district",{
     description="Вернуться на мост в жилом районе",
     func=function(name)
+        if arrivals[name] then return true end
+        local ticket = {}
+        trips[name],paths[name]=ticket,nil
         prepare(function()
+            if trips[name] ~= ticket then return end
+            trips[name] = nil
             local player=mt.get_player_by_name(name)
             if player and ready then camera.close(player); player:set_pos(spawn); camera.follow(player,-2.18) end
         end)
@@ -665,39 +718,61 @@ mt.register_on_joinplayer(function(player)
     local gravity = player:get_physics_override().gravity
     if physics then physics.add_physics_factor(player,"gravity","district:arrival",0)
     else player:set_physics_override({gravity=0}) end
-    mt.after(0,function()
-        prepare(function()
-            local current=mt.get_player_by_name(name)
-            if not current then return end
-            if physics then physics.remove_physics_factor(current,"gravity","district:arrival")
-            else current:set_physics_override({gravity=gravity}) end
-            if not ready then return end
-            if current:get_hp() == 0 then
-                current:respawn()
-                mt.close_formspec(name,"__builtin:death")
-            end
-            local meta=current:get_meta()
-            local solo=mt.is_singleplayer()
-            local selected = solo and tonumber(mt.settings:get("district_start_lot")) or nil
+    local solo = mt.is_singleplayer()
+    local nature = solo and mt.settings:get_bool("district_start_nature",false)
+    local ticket = {}
+    arrivals[name] = ticket
+    local function arrive(in_forest)
+        if arrivals[name] ~= ticket then return end
+        arrivals[name] = nil
+        local current = mt.get_player_by_name(name)
+        if not current then return end
+        if physics then physics.remove_physics_factor(current,"gravity","district:arrival")
+        else current:set_physics_override({gravity=gravity}) end
+        if not (in_forest or ready) then return end
+        if current:get_hp() == 0 then
+            current:respawn()
+            mt.close_formspec(name,"__builtin:death")
+        end
+        local meta = current:get_meta()
+        local selected = solo and tonumber(mt.settings:get("district_start_lot")) or nil
+        current:set_breath(current:get_properties().breath_max or 10)
+        equip_plan(current)
+        district_hud(current)
+        if in_forest then
+            first_morning()
+            enter_forest(current)
+        else
             local yaw = current:get_look_horizontal()
-            if selected and lots[selected] then
+            if not nature and selected and lots[selected] then
                 current:set_pos(entrance(selected))
                 yaw = -2.75
-            elseif meta:get_int("district_arrived") == 0 then
+            elseif nature or meta:get_int("district_arrived") == 0 then
                 current:set_pos(spawn)
                 yaw = -2.18
             end
-            current:set_look_horizontal(yaw)
-            meta:set_int("district_arrived",1)
-            current:set_breath(current:get_properties().breath_max or 10)
-            equip_plan(current)
-            district_hud(current)
             camera.follow(current,yaw)
-            mt.log("action", "[district] READY")
-            if solo and mt.settings:get_bool("district_start_building",false) then
-                show(current,lots[selected] and selected or nearest(current:get_pos()))
-            end
-        end)
+        end
+        meta:set_int("district_arrived",1)
+        mt.log("action", "[district] READY")
+        if solo and not nature and mt.settings:get_bool("district_start_building",false) then
+            show(current,lots[selected] and selected or nearest(current:get_pos()))
+        end
+    end
+    mt.after(0,function()
+        if arrivals[name] ~= ticket then return end
+        if nature then
+            district_terrain.prepare_nature(function(ok)
+                if arrivals[name] ~= ticket then return end
+                if ok then arrive(true)
+                else
+                    mt.chat_send_player(name,"Лесная тропа не загрузилась. Возвращаемся на мост.")
+                    prepare(function() arrive(false) end)
+                end
+            end)
+        else
+            prepare(function() arrive(false) end)
+        end
     end)
 end)
 
@@ -714,4 +789,5 @@ end)
 mt.register_on_leaveplayer(function(player)
     local name=player:get_player_name()
     sessions[name],paths[name],aux_down[name]=nil,nil,nil
+    trips[name],forest_visitors[name],arrivals[name]=nil,nil,nil
 end)

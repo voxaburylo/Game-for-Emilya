@@ -2,9 +2,9 @@
 -- touch/mouse look controls orbit a fixed point on the selected building.
 local camera = {}
 local life = dofile(core.get_modpath(core.get_current_modname()) .. '/life_camera.lua')
-function camera.follow(player, yaw)
+function camera.follow(player, yaw, pitch)
     if camera.active(player) then camera.close(player) end
-    life.start(player, yaw)
+    life.start(player, yaw, pitch)
 end
 local views = {}
 local architecture = rawget(_G, 'DistrictArchitecture')

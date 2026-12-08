@@ -65,7 +65,7 @@ const DistrictFront = (() => {
 
     function choose() {
         const shell=document.createElement('section');shell.className='river-shell';
-        shell.innerHTML='<header><h1>Прибрежный район</h1><span class="choose">Выбери участок на карте</span></header><div class="river-map"><canvas aria-hidden="true"></canvas></div><div class="river-card"><span class="river-address"></span><div class="river-actions"><button class="river-enter">Жизнь</button><button class="river-build">Строительство</button></div></div>';
+        shell.innerHTML='<header><h1>Прибрежный район</h1><div class="river-map-tools"><span class="choose">Выбери участок на карте</span><button type="button" class="river-nature">В лес</button></div></header><div class="river-map"><canvas aria-hidden="true"></canvas></div><div class="river-card"><span class="river-address"></span><div class="river-actions"><button class="river-enter">Жизнь</button><button class="river-build">Строительство</button></div></div>';
         document.body.append(shell);
         const map=shell.querySelector('.river-map'),canvas=map.querySelector('canvas');
         let selected=2;
@@ -82,17 +82,19 @@ const DistrictFront = (() => {
         const observer=new ResizeObserver(()=>paintMap(canvas,buttons));observer.observe(map);
         select(selected);
         return new Promise(resolve=>{
-            const finish=mode=>{observer.disconnect();shell.remove();resolve({mode,lot:selected+1});};
+            const finish=mode=>{observer.disconnect();shell.remove();resolve({mode,lot:mode==='nature'?0:selected+1});};
+            shell.querySelector('.river-nature').onclick=()=>finish('nature');
             shell.querySelector('.river-enter').onclick=()=>finish('life');
             shell.querySelector('.river-build').onclick=()=>finish('build');
         });
     }
 
-    function loading(onready) {
+    function loading(onready, nature) {
         const layer=document.createElement('section');layer.className='river-loading';
         layer.innerHTML='<strong>Прибрежный район</strong><span role="status">Загружаем район…</span><progress></progress><button class="river-log">Журнал запуска</button>';
         document.body.append(layer);
         const status=layer.querySelector('[role=status]');
+        if (nature) status.textContent='Загружаем лесную тропу…';
         const dismiss=()=>{clearInterval(check);layer.remove();};
         const check=setInterval(()=>{
             if(typeof consoleText==='undefined')return;
@@ -102,7 +104,7 @@ const DistrictFront = (() => {
             }
             if(recent.some(l=>/ModError|LuaError|ServerError|FATAL ERROR/.test(l))){
                 status.textContent='Не удалось открыть район. Подробности в журнале.';layer.querySelector('progress').hidden=true;
-            }else if(recent.some(l=>l.includes('World at')||l.includes('joins game')))status.textContent='Готовим улицы и дома…';
+            }else if(recent.some(l=>l.includes('World at')||l.includes('joins game')))status.textContent=nature?'Готовим лес и горные склоны…':'Готовим улицы и дома…';
         },400);
         layer.querySelector('.river-log').onclick=()=>layer.remove();
         return {fail:message=>{clearInterval(check);status.textContent=String(message);layer.querySelector('progress').hidden=true;}};

@@ -249,7 +249,7 @@
           const args = LuantiArgs.fromQueryString(window.location.search);
           args.gameid = 'mineclone2';
           args.packs = Array.from({length: 7}, (_, i) => 'mineclone2-' + (i + 1));
-          const districtPack = 'riverside-063e9c5954eb';
+          const districtPack = 'riverside-ed5007f1e4e0';
           const riverside = !['classic', 'voxelibre'].includes(params.get('world'));
           if (riverside) {
               document.documentElement.classList.add('riverside-game');
@@ -288,12 +288,12 @@
           let choice = null;
           if (riverside && !online) {
               const mode = params.get('mode');
-              choice = ['life', 'build'].includes(mode) ? {
+              choice = ['life', 'build', 'nature'].includes(mode) ? {
                   mode, lot: Math.max(0, Math.min(4, parseInt(params.get('lot'), 10) || 0))
               } : await DistrictFront.choose();
           }
           const mtl = new LuantiLauncher();
-          const loading = riverside && !online ? DistrictFront.loading(DistrictFront.hud) : null;
+          const loading = riverside && !online ? DistrictFront.loading(DistrictFront.hud, choice.mode === 'nature') : null;
           mtl.onprogress = reportProgress;
           mtl.onexit = (status) => {
               consolePrint(`Luanti exited with status ${status}. Reload to play again.`);
@@ -350,10 +350,13 @@
               }));
           }
           if (choice) {
+              mtl.overrideConf('district_start_nature', choice.mode === 'nature' ? 'true' : 'false');
               mtl.overrideConf('district_start_building', choice.mode === 'build' ? 'true' : 'false');
               mtl.overrideConf('district_start_lot', String(choice.lot));
           }
           if (riverside) {
+              mtl.setConf('mip_map', 'true');
+              mtl.setConf('trilinear_filter', 'true');
               mtl.overrideConf('keymap_aux1', 'KEY_KEY_E');
               mtl.setConf('active_block_range', '5');
               mtl.setConf('active_object_send_range_blocks', '5');

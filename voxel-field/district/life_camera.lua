@@ -87,7 +87,8 @@ function life.start(player, yaw, pitch)
     resident.apply(player)
     if player.set_camera then player:set_camera({mode='first'}) end
     player:hud_set_flags({crosshair=false, wielditem=false})
-    pitch = math.max(pitch_low, math.min(pitch_high, pitch or pitch_start))
+    state.pitch_low = math.min(pitch_low, pitch or pitch_start)
+    pitch = math.max(state.pitch_low, math.min(pitch_high, pitch or pitch_start))
     local heading = (yaw or yaw_start) % (2 * math.pi)
     player:set_look_horizontal(heading)
     player:set_look_vertical(pitch)
@@ -134,7 +135,7 @@ function life.update(dt, inspecting)
                     end
                 end
                 local look = player:get_look_vertical()
-                local pitch = math.max(pitch_low, math.min(pitch_high, look))
+                local pitch = math.max(state.pitch_low, math.min(pitch_high, look))
                 if math.abs(pitch - look) > 0.002 then player:set_look_vertical(pitch) end
                 update_offset(player, state, pitch, false)
             end

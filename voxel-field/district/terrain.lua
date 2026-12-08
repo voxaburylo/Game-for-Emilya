@@ -1,4 +1,4 @@
--- A surveyed river district. Outside its gently blended border, VoxeLibre keeps its own terrain.
+-- Surveyed residential lots on a river running through a continuous open highland.
 local core = minetest
 local prefix = core.get_current_modname() .. ":terrain_"
 local terrain = {
@@ -12,6 +12,10 @@ local terrain = {
     },
 }
 district_terrain = terrain
+local storage = core.get_mod_storage()
+local wilderness = dofile(core.get_modpath(core.get_current_modname()) .. "/wilderness.lua")
+terrain.wild_surface = wilderness.surface
+terrain.nature_view = {x=-15,z=30,yaw=0.02,pitch=math.rad(18)}
 
 local labels = {
     grass = "Газон", meadow = "Луговая трава", loam = "Грунт", stone = "Известняк",
@@ -26,7 +30,7 @@ end
 for name, label in pairs(labels) do
     core.register_node(prefix .. name, {
         description = label, tiles = {tile(name)},
-        groups = {not_in_creative_inventory = 1},
+        groups = {not_in_creative_inventory = 1, district_wild_ground = (name=="grass" or name=="meadow" or name=="gravel") and 1 or nil},
         is_ground_content = false,
     })
 end
@@ -180,71 +184,108 @@ local function content_ids()
     return ids
 end
 
--- Only newly generated mapblocks get the plan. Returning to a district never reapplies it.
--- A separate world in the launcher supplies the new-map boundary for existing players.
-local buffer = {}
-local function generate(minp, maxp)
-    local x1, x2 = math.max(minp.x, -69), math.min(maxp.x, 69)
-    local z1, z2 = math.max(minp.z, -54), math.min(maxp.z, 58)
-    if x1 > x2 or z1 > z2 or maxp.y < -10 or minp.y > 150 then return end
-    local vm, emin, emax = core.get_mapgen_object("voxelmanip")
-    if not vm then return end
-    local heightmap = core.get_mapgen_object("heightmap")
-    local area = VoxelArea:new({MinEdge = emin, MaxEdge = emax})
-    local data = vm:get_data(buffer)
-    local c = content_ids()
-    local y1, y2 = math.max(minp.y, -10), math.min(maxp.y, 150)
-    for z = z1, z2 do
-        local center = river_center(z)
-        for x = x1, x2 do
-            local distance = math.abs(x - center)
-            local height = natural_height(x, z, distance)
-            local edge = math.min(69 - math.abs(x), z + 54, 58 - z)
-            if edge < 12 and heightmap then
-                local native = heightmap[(z-minp.z)*(maxp.x-minp.x+1) + x-minp.x+1]
-                if native then
-                    local t = edge / 12
-                    height = math.floor(native + (height-native)*t + 0.5)
-                end
-            end
-            local street = math.abs(x) <= 55 and z >= 7 and z <= 14
-            local bridge = street and math.abs(x) <= 9
-            local street_top = z <= 8 or z >= 13
-            local surface = (height <= 5 and c.gravel)
-                or ((x * 5 + z * 11) % 17 == 1 and c.meadow) or c.grass
-            if promenade(x,z) then surface = c.paving end
-            local accessory = park[x .. ":" .. z] or bank_profile(x, z, height)
-            local lamppost = z == 14 and (x == -42 or x == -19 or x == -8 or x == 8 or x == 20 or x == 42)
-            local index = area:index(x, y1, z)
-            for y = y1, y2 do
-                local value = c.air
-                if y < height-2 then value = c.stone
-                elseif y < height then value = c.loam
-                elseif y == height then value = surface
-                elseif y <= 4 then value = c.water
-                end
-                if street and y == 8 then
-                    if street_top then value = c.paving
-                    elseif z == 11 and x % 8 < 4 then value = c.lane
-                    else value = c.asphalt end
-                elseif bridge and y == 7 then value = c.stone
-                elseif bridge and math.abs(x) == 6 and y < 7 and y > height then
-                    value = c.stone
-                elseif bridge and (z == 7 or z == 14) and y == 9 then value = c.rail
-                elseif accessory and y == height+1 then value = c[accessory]
-                end
-                if street and not bridge and accessory and y == 9 then value = c[accessory] end
-                if lamppost and y >= 9 and y <= 12 then
-                    value = y == 12 and c.lamp or c.pole
-                end
-                data[index] = value
-                index = index + area.ystride
-            end
+local extra = {"forest_oak","forest_birch","forest_pine","forest_spruce",
+    "wild_grass","wild_fern","wild_berry","wild_flowers","wild_heather","wild_rock"}
+local wild_ids
+local function world_ids()
+    if wild_ids then return wild_ids end
+    wild_ids=content_ids()
+    wilderness.resolve()
+    for _,name in ipairs(extra) do wild_ids[name]=core.get_content_id("district:"..name) end
+    return wild_ids
+end
+
+-- Return a surveyed parcel or paved area, where building foundations need level
+-- nodes. Water still flows underneath the bridge and through the countryside.
+local function civic_accessory(x,z)
+    if math.abs(x)>55 or z < -13 or z>19 then return nil end
+    local chosen=park[x..":"..z]
+    if chosen=="tree" then return x%3==0 and "forest_birch" or "forest_oak" end
+    return chosen
+end
+
+local function paint_column(x,z,a,b,c,d,cid,y1,y2,area,data,p2)
+    local h=(a+b+c+d)*.125+.5
+    local rockiness=math.max(a,b,c,d)-math.min(a,b,c,d)
+    local mat=wilderness.material(x,z,h,rockiness)
+    local grade=terrain.surface_y(x,z)
+    local street=math.abs(x)<=55 and z>=7 and z<=14
+    local bridge=street and math.abs(x)<=9
+    local walkway=math.abs(x)<52 and z>=15 and z<=34 and promenade(x,z)
+    local base,top,rotation=wilderness.profile(a,b,c,d,mat)
+    if grade then base,top,rotation=grade,cid.grass,0; h=base+.5 end
+    if walkway and (z<=16 or mat~="trail") then
+        -- Riverside paths past the garden track the actual sloping terrain.
+        if z<19 then top=cid.paving else base,top,rotation=wilderness.profile(a,b,c,d,"trail") end
+    end
+    local center_road = street and not bridge
+    if center_road then base=8;h=8.5 end
+    local prop,turn=civic_accessory(x,z),0
+    if not prop and not street and not grade and (z>19 or z < -13 or math.abs(x)>55) then
+        prop,turn=wilderness.decor(x,z,h,mat)
+    end
+    local item_y=math.floor(h-.5)+1
+    if prop and item_y<=base then
+        -- A climbing mesh occupies this voxel. Wide trees can be rooted a
+        -- little farther uphill; small ground cover grows between these cells.
+        prop=nil
+    end
+    local lamp=z==14 and (x==-42 or x==-19 or x==-8 or x==8 or x==20 or x==42)
+    local idx=area:index(x,y1,z)
+    for y=y1,y2 do
+        local id=cid.air
+        local param=0
+        if y<base-2 then id=cid.stone
+        elseif y<base then id=cid.loam
+        elseif y==base then id=top;param=rotation
+        elseif y<=4 then id=cid.water
         end
+        if street and y==8 then
+            id=(z<=8 or z>=13) and cid.paving or ((z==11 and x%8<4) and cid.lane or cid.asphalt)
+            param=0
+        elseif bridge and (y==7 or (math.abs(x)==6 and y<7 and y>base)) then id=cid.stone
+        elseif bridge and (z==7 or z==14) and y==9 then id=cid.rail
+        elseif prop and y==item_y then id=cid[prop];param=turn or 0 end
+        if lamp and y>=9 and y<=12 then id=(y==12) and cid.lamp or cid.pole;param=0 end
+        data[idx]=id
+        p2[idx]=param
+        idx=idx+area.ystride
+    end
+end
+
+local function row(x1,x2,z)
+    local heights={}
+    for x=x1,x2+1 do heights[x]=wilderness.vertex(x,z) end
+    return heights
+end
+
+-- The same world-space lattice supplies the last row of one mapchunk and the
+-- first row of the next; surface continuity is independent of generation order.
+local buffer,rotations={},{}
+local function generate(minp,maxp)
+    local y1,y2=math.max(-10,minp.y),math.min(170,maxp.y)
+    if y1>y2 then return end
+    local vm,emin,emax=core.get_mapgen_object("voxelmanip")
+    if not vm then return end
+    local area=VoxelArea:new({MinEdge=emin,MaxEdge=emax})
+    local data=vm:get_data(buffer)
+    local p2=vm:get_param2_data(rotations)
+    local cid=world_ids()
+    local upper=row(minp.x,maxp.x,minp.z)
+    for z=minp.z,maxp.z do
+        local lower=row(minp.x,maxp.x,z+1)
+        for x=minp.x,maxp.x do
+            paint_column(x,z,upper[x],upper[x+1],lower[x+1],lower[x],cid,y1,y2,area,data,p2)
+        end
+        upper=lower
     end
     vm:set_data(data)
-    vm:calc_lighting(minp, maxp)
+    vm:set_param2_data(p2)
+    vm:calc_lighting(minp,maxp)
     vm:write_to_map()
+    if minp.x<=-15 and maxp.x>=-15 and minp.z<=30 and maxp.z>=30 and minp.y<=8 and maxp.y>=8 then
+        storage:set_int("valley_new_entrance_v1",1)
+    end
 end
 core.register_on_generated(generate)
 
@@ -272,6 +313,144 @@ core.register_lbm({
     end,
 })
 
+-- Upgrade the public nature reserve on saves made before the continuous
+-- landscape. Outside this surveyed area an old save keeps its existing builds.
+-- A whole column and its neighbours are preserved around metadata and built nodes.
+local reserve_min={x=-49,y=0,z=19}
+local reserve_max={x=46,y=63,z=101}
+local allowed,modern={},{}
+local function scenery(id)
+    local known=allowed[id]
+    if known~=nil then return known end
+    local name=core.get_name_from_content_id(id) or ""
+    local def=core.registered_nodes[name] or {}
+    local g=def.groups or {}
+    local natural=name=="air" or name=="mcl_core:water_source" or name=="mcl_core:water_flowing" or
+        name==prefix.."grass" or name==prefix.."meadow" or name==prefix.."stone" or
+        name==prefix.."loam" or name==prefix.."gravel" or name==prefix.."tree" or
+        name==prefix.."alder" or name==prefix.."cherry" or name:find(prefix.."slope_",1,true)==1 or
+        name:match("^district:wild_surface_") or
+        name:match("^district:wild_") or name:match("^district:forest_") or
+        name:match("^mcl_core:stone_with_") or name:match("^mcl_deepslate:deepslate_with_") or
+        name:match("^mcl_core:dirt") or name:match("^mcl_core:snow") or name:match("^mcl_core:grass") or
+        name=="mcl_core:stone" or name=="mcl_core:andesite" or name=="mcl_core:diorite" or
+        name=="mcl_core:granite" or name=="mcl_core:podzol" or name=="mcl_core:coarse_dirt" or
+        name=="mcl_core:gravel" or name=="mcl_core:sand" or name=="mcl_core:sandstone" or
+        name=="mcl_core:clay" or name=="mcl_core:ice" or name=="mcl_core:mycelium" or
+        (g.leaves or 0)>0 or (g.tree or 0)>0 or (g.flower or 0)>0 or (g.plant or 0)>0 or
+        name:match("^mcl_flowers:") or name:match("^mcl_mushrooms:") or name:match("^mcl_trees:leaves_")
+    modern[id]=name:find("district:wild_surface_",1,true)==1
+    known=not not natural
+    allowed[id]=known
+    return known
+end
+local function restore_reserve()
+    local vm=core.get_voxel_manip()
+    local lo,hi=vm:read_from_map(reserve_min,reserve_max)
+    local area=VoxelArea:new({MinEdge=lo,MaxEdge=hi})
+    local data=vm:get_data()
+    local p2=vm:get_param2_data()
+    local cid=world_ids()
+    local blocked={}
+    local function protect(x,z)
+        for dz=-2,2 do for dx=-2,2 do blocked[(z+dz)*256+x+dx]=true end end
+    end
+    for _,pos in ipairs(core.find_nodes_with_meta(reserve_min,reserve_max)) do protect(pos.x,pos.z) end
+    -- Scanning the original volume first also protects the ground adjoining an
+    -- authored wall even when that wall sits later in the iteration order.
+    local fresh={}
+    for z=reserve_min.z,reserve_max.z do for x=reserve_min.x,reserve_max.x do
+        local key=z*256+x
+        if core.is_protected({x=x,y=math.floor(wilderness.surface(x,z)),z=z},"") then protect(x,z) end
+        local idx=area:index(x,reserve_min.y,z)
+        for y=reserve_min.y,reserve_max.y do
+            local id=data[idx]
+            if not scenery(id) and not (id==cid.paving and promenade(x,z)) then protect(x,z); break end
+            if modern[id] then fresh[key]=true end
+            idx=idx+area.ystride
+        end
+    end end
+    local changed=false
+    local upper=row(reserve_min.x,reserve_max.x,reserve_min.z)
+    for z=reserve_min.z,reserve_max.z do
+        local lower=row(reserve_min.x,reserve_max.x,z+1)
+        for x=reserve_min.x,reserve_max.x do
+            local key=z*256+x
+            if not blocked[key] and not fresh[key] then
+                paint_column(x,z,upper[x],upper[x+1],lower[x+1],lower[x],cid,reserve_min.y,reserve_max.y,area,data,p2)
+                changed=true
+            end
+        end
+        upper=lower
+    end
+    if changed then
+        vm:set_data(data)
+        vm:set_param2_data(p2)
+        vm:write_to_map()
+        core.fix_light(reserve_min,reserve_max)
+    end
+end
+local pending={}
+local preparing=false
+function terrain.prepare_nature(callback)
+    if storage:get_int("valley_reserve_v1")==1 or storage:get_int("valley_new_entrance_v1")==1 then
+        -- A saved reserve may currently be unloaded. Emerge the small entrance
+        -- before the caller places its resident, including on the server.
+        local bad=false
+        core.emerge_area({x=-28,y=1,z=19},{x=-5,y=24,z=48},function(_,action,left)
+            if action==core.EMERGE_CANCELLED or action==core.EMERGE_ERRORED then bad=true end
+            if left==0 then core.after(0,callback,not bad) end
+        end)
+        return
+    end
+    pending[#pending+1]=callback
+    if preparing then return end
+    preparing=true
+    local failed=false
+    core.emerge_area(reserve_min,reserve_max,function(_,action,left)
+        if action==core.EMERGE_CANCELLED or action==core.EMERGE_ERRORED then failed=true end
+        if left~=0 then return end
+        core.after(0,function()
+            if not failed then
+                if storage:get_int("valley_new_entrance_v1")~=1 then restore_reserve() end
+                storage:set_int("valley_reserve_v1",1)
+            end
+            local callbacks=pending
+            pending={}
+            preparing=false
+            for _,done in ipairs(callbacks) do done(not failed) end
+        end)
+    end)
+end
+function terrain.nature_spawn()
+    local target=terrain.nature_view
+    local y=wilderness.surface(target.x,target.z)+.12
+    -- Check the terrain on legacy saves where a structure can protect a column.
+    -- Search the actual surface rather than placing the resident inside that edit.
+    local function ground(x,z)
+        local expected=math.floor(wilderness.surface(x,z))
+        for h=math.min(62,expected+20),math.max(0,expected-14),-1 do
+            local n=core.get_node_or_nil({x=x,y=h,z=z})
+            local above=core.get_node_or_nil({x=x,y=h+1,z=z})
+            local air2=core.get_node_or_nil({x=x,y=h+2,z=z})
+            local def=n and core.registered_nodes[n.name]
+            if def and def.walkable and above and air2 and core.registered_nodes[above.name] and
+                    not core.registered_nodes[above.name].walkable and core.registered_nodes[air2.name] and
+                    not core.registered_nodes[air2.name].walkable then
+                if (def.groups or {}).district_wild_ground==1 then
+                    local surface=(def._district_corner_heights and wilderness.surface(x,z) or h+.5)
+                    return {x=x,y=surface+.12,z=z}
+                end
+            end
+        end
+    end
+    for _,offset in ipairs({{0,0},{1,0},{-1,0},{0,1},{0,-1},{3,0},{-3,0}}) do
+        local pos=ground(target.x+offset[1],target.z+offset[2])
+        if pos then return pos end
+    end
+    return {x=target.x,y=y,z=target.z}
+end
+
 -- VoxeLibre recomputes its sky for weather, underwater vision and dimension changes.
 -- Apply the district art at the end of its filter chain, so those updates remain coherent.
 local sky_faces={}
@@ -283,7 +462,7 @@ core.register_on_mods_loaded(function()
     if not (weather and weather.skycolor and weather.skycolor.filters) then return end
     table.insert(weather.skycolor.filters,function(player, data)
         local pos=player:get_pos()
-        if not pos or pos.y < -10 or pos.y>180 or math.abs(pos.x)>72 or math.abs(pos.z)>60 then return end
+        if not pos or pos.y < -10 or pos.y>900 then return end
         if not data.sky or data.sky.type~="regular" then return end
         data.sky.clouds=false
         local info=mcl_playerinfo[player:get_player_name()]
