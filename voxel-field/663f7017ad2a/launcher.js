@@ -966,6 +966,16 @@ function activateBody() {
 
     canvasContainer = document.getElementById('canvas_container');
     canvasContainer.appendChild(mtCanvas);
+    if (document.documentElement.classList.contains('riverside-game') && mtCanvas.requestPointerLock) {
+        const lockCanvas = mtCanvas.requestPointerLock.bind(mtCanvas);
+        mtCanvas.requestPointerLock = (...args) => {
+            // Touch look uses absolute gestures. Pointer lock would redirect taps
+            // on district menus to the centre of the game canvas.
+            if ((navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches) ||
+                document.querySelector('.river-modal:not([hidden])')) return Promise.resolve();
+            return lockCanvas(...args);
+        };
+    }
     // Shown from the start, over the canvas. See irrlicht_first_frame().
     terminalContainer = document.getElementById('terminal_container');
 
@@ -1520,7 +1530,8 @@ function irrlicht_first_frame() {
     consoleButton.style.display = '';
     syncConsoleState();
     fixGeometry(true);
-    coachMarkShow();
+    if (document.documentElement.classList.contains('river-online')) DistrictFront.hud();
+    else if (!document.documentElement.classList.contains('riverside-game')) coachMarkShow();
 }
 
 // A note under the gear, for a player who has never been told it is there.
@@ -3532,7 +3543,7 @@ function fixGeometry(override) {
     // Prevent other elements from getting focus. While the terminal covers the
     // canvas, it is the terminal that should have it. The canvas is sized all
     // the same, so that the first frame is drawn at the right size.
-    if (!terminalActive) {
+    if (!terminalActive && !document.querySelector('.river-modal:not([hidden])')) {
         canvas.focus();
     }
 
@@ -3659,7 +3670,7 @@ function setupEscapeHandlers() {
     }, true);
 
     document.addEventListener('pointerlockchange', () => {
-        if (document.pointerLockElement) return;
+        if (document.pointerLockElement || document.querySelector('.river-modal:not([hidden])')) return;
         if (now() - pointerlockExitTime < ESC_DEDUPE_MS) return; // game asked for it
         if (now() - realEscapeTime < ESC_DEDUPE_MS) return; // keydown got through
         sendEscapeKey();

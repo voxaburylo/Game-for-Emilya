@@ -1,6 +1,20 @@
 var Module = typeof Module != "undefined" ? Module : {};
 
-function workerPrint(text) {
+// The native startup trace lists command-line arguments, including credentials.
+var readingStartupArguments = false;
+function workerPrint(message) {
+    const safe = [];
+    for (const line of String(message).split('\n')) {
+        if (line.includes('Main received args:')) {
+            readingStartupArguments = true;
+            continue;
+        }
+        if (readingStartupArguments && (!line || /^\s/.test(line))) continue;
+        readingStartupArguments = false;
+        safe.push(line);
+    }
+    if (!safe.length) return;
+    const text = safe.join('\n');
     console.log(text);
     try {
         postMessage({ luantiLog: `${text}` });

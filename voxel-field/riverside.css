@@ -1,0 +1,39 @@
+.river-shell { --ink:#173e39; --cream:#fffbed; --green:#235e4c; position:fixed; inset:0; z-index:10000; display:grid; grid-template-rows:auto 1fr auto; padding:max(18px,env(safe-area-inset-top)) max(5vw,env(safe-area-inset-right)) max(18px,env(safe-area-inset-bottom)); box-sizing:border-box; overflow:hidden; color:var(--ink); background:linear-gradient(155deg,#d6e8d8,#f0ebd1 58%,#e9ddc3); font-family:ui-sans-serif,system-ui,sans-serif; color-scheme:light; }
+.river-shell * {box-sizing:border-box}
+.river-shell header {display:flex;gap:14px;align-items:baseline;justify-content:space-between}
+.river-shell h1 {font:600 clamp(27px,5vw,56px)/1.05 Georgia,serif;letter-spacing:-.035em;margin:.12em 0}
+.river-shell .choose {font-size:clamp(12px,1.5vw,16px);color:#365b4e}
+.river-map {position:relative;min-height:0;isolation:isolate}
+.river-map canvas {position:absolute;width:100%;height:100%;inset:0;touch-action:manipulation}
+.river-pin {position:absolute;transform:translate(-50%,-92%);border:2px solid #e8f2db;border-radius:22px;min-width:35px;min-height:35px;background:#387764;color:white;font:700 15px system-ui;box-shadow:0 3px 7px #143c3b45;cursor:pointer}
+.river-pin[aria-pressed=true] {background:#f7bf74;color:#382c1f;border-color:white}
+.river-card {border:1px solid #b0c5b1;border-radius:17px;padding:12px 18px;box-shadow:0 8px 30px #355c4820;background:#fffcf1f5;display:flex;align-items:center;gap:14px;justify-content:space-between}
+.river-address {font:600 clamp(19px,2.5vw,26px)/1.2 Georgia,serif}
+.river-actions {display:flex;gap:8px}
+.river-actions button,.river-log {font:600 15px system-ui;border:1px solid #98b6a8;border-radius:12px;background:#e6eee2;color:#1b463b;min-height:45px;padding:8px 15px;cursor:pointer}
+.river-actions .river-enter {background:#246852;color:white;border-color:#246852}
+.river-loading {z-index:20000;position:fixed;inset:0;display:grid;place-content:center;justify-items:center;gap:16px;padding:20px;box-sizing:border-box;background:#e4ecdc;color:#214338;text-align:center;font:16px system-ui}
+.river-loading strong {font:600 32px Georgia,serif}
+.river-loading progress {width:min(260px,65vw);height:8px;accent-color:#306d52}
+@media(max-width:600px){.river-shell{padding-left:14px;padding-right:14px}.river-shell header,.river-card{align-items:flex-start;flex-direction:column;gap:7px}.river-card{padding:12px}.river-actions{align-self:stretch}.river-actions button{flex:1}.river-pin{min-width:32px;min-height:32px}}
+@media(max-height:450px){.river-shell{padding-top:5px;padding-bottom:5px}.river-shell h1{font-size:24px}.river-card{padding:5px 10px}.river-actions button{min-height:36px}}
+.river-hud { position:fixed; z-index:5; left:max(12px,env(safe-area-inset-left)); top:max(9px,env(safe-area-inset-top)); display:flex; gap:6px; align-items:center; border-radius:14px; border:1px solid #afc8b5; padding:4px 5px 4px 12px; background:#fffaebf2; color:#21483d; font:600 14px system-ui; box-shadow:0 2px 12px #1c362e2a }
+.river-hud button{min-height:38px;border:0;background:#27644e;color:white;border-radius:10px;font:600 14px system-ui;padding:0 10px;touch-action:manipulation}
+@media(max-width:450px){.river-hud{font-size:12px;padding:3px 4px 3px 8px}.river-hud button{font-size:12px;min-height:35px}}
+.river-hud{padding:4px}
+.river-hud .river-nav-menu {background:#e4ecdf;color:#21483d}
+.river-sheet{width:min(330px,calc(100vw - 48px));max-height:calc(100dvh - 48px);overflow:auto;box-sizing:border-box;padding:22px;border:1px solid #abc0ae;border-radius:18px;background:#fffbef;color:#22483e;box-shadow:0 14px 45px #13382e42;font:15px/1.45 system-ui}
+.river-sheet::backdrop{background:#233e3459}
+.river-sheet h2{font:600 27px/1.1 Georgia,serif;margin:0 0 12px}
+.river-sheet p{margin:0 0 18px}
+.river-sheet button{min-height:44px;width:100%;border:1px solid #acc1ad;border-radius:10px;background:#e6eee0;color:#244b3e;font:600 15px system-ui;cursor:pointer;margin-top:6px}
+.river-sheet .river-resume{background:#26674f;color:white;border-color:#26674f}
+.river-ready #settings_bar,.riverside-game #coach_mark{display:none!important}
+.river-login label,.river-login input{display:block}
+.river-login label{margin-top:9px}
+.river-login input{box-sizing:border-box;width:100%;font:inherit;padding:10px;border-radius:8px;border:1px solid #8da993}
+.river-login a{color:#225a45}
+
+.river-modal{position:fixed;inset:0;display:grid;place-items:center;z-index:12000;background:#233e3459;touch-action:manipulation}
+.river-modal[hidden]{display:none}
+.river-modal .river-sheet{margin:0}

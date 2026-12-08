@@ -1,101 +1,21 @@
 <!doctype html>
-<html lang="en-us">
+<html lang="ru">
   <head>
     <meta charset="utf-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
-    <title>VoxeLibre — браузерная сборка</title>
-
-    <!--
-      For search engines and link previews. The page launches straight into
-      the game, and the launcher clears <body>, so this all lives in <head>.
-    -->
-    <meta name="description" content="Play Luanti online, free in your web browser. Luanti (formerly Minetest) is the open-source voxel game engine. No install needed. Ported to WebAssembly with Emscripten by paradust. MIT-licensed source on GitHub.">
-    <meta name="author" content="paradust (paradust7)">
-    <link rel="canonical" href="https://luanti.dustlabs.io/">
-    <link rel="icon" href="/favicon.ico" sizes="16x16 32x32">
-    <link rel="icon" type="image/png" href="/favicon.png" sizes="96x96">
-
-    <meta property="og:type" content="website">
-    <meta property="og:site_name" content="Luanti for the Web">
-    <meta property="og:title" content="Luanti for the Web">
-    <meta property="og:description" content="Play Luanti online, directly in your web browser. No install needed. Luanti (formerly Minetest), ported to WebAssembly by paradust.">
-    <meta property="og:url" content="https://luanti.dustlabs.io/">
-    <meta property="og:image" content="https://luanti.dustlabs.io/preview.png">
-    <meta property="og:image:type" content="image/png">
-    <meta property="og:image:width" content="1200">
-    <meta property="og:image:height" content="630">
-    <meta property="og:image:alt" content="Luanti running in a web browser: a grassy hillside above the sea">
-    <meta name="twitter:card" content="summary_large_image">
-
-    <script type="application/ld+json">
-    {
-      "@context": "https://schema.org",
-      "@graph": [
-        {
-          "@type": ["VideoGame", "WebApplication"],
-          "@id": "https://luanti.dustlabs.io/#app",
-          "name": "Luanti for the Web",
-          "alternateName": ["Play Luanti Online", "Luanti WASM", "Minetest in the browser"],
-          "url": "https://luanti.dustlabs.io/",
-          "description": "Play Luanti online. Luanti (formerly Minetest), the free open-source voxel game engine, ported to the web with Emscripten and WebAssembly. Runs in the browser with no install, supports singleplayer, joining multiplayer servers, and hosting a world for friends.",
-          "image": "https://luanti.dustlabs.io/preview.png",
-          "screenshot": "https://luanti.dustlabs.io/preview.png",
-          "applicationCategory": "GameApplication",
-          "genre": ["Sandbox", "Voxel"],
-          "gamePlatform": "Web browser",
-          "operatingSystem": "Any",
-          "browserRequirements": "Requires JavaScript and WebAssembly",
-          "playMode": ["SinglePlayer", "MultiPlayer"],
-          "isAccessibleForFree": true,
-          "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" },
-          "author": { "@id": "https://github.com/paradust7#person" },
-          "isBasedOn": {
-            "@type": "SoftwareApplication",
-            "name": "Luanti",
-            "alternateName": "Minetest",
-            "url": "https://www.luanti.org/"
-          },
-          "license": "https://opensource.org/licenses/MIT",
-          "sameAs": ["https://github.com/paradust7/luanti-wasm"],
-          "discussionUrl": "https://discord.gg/sPdgUPcm4p"
-        },
-        {
-          "@type": "SoftwareSourceCode",
-          "name": "luanti-wasm",
-          "description": "Emscripten / WebAssembly port of Luanti.",
-          "codeRepository": "https://github.com/paradust7/luanti-wasm",
-          "license": "https://opensource.org/licenses/MIT",
-          "programmingLanguage": ["C++", "JavaScript"],
-          "runtimePlatform": "WebAssembly (Emscripten)",
-          "author": { "@id": "https://github.com/paradust7#person" },
-          "targetProduct": { "@id": "https://luanti.dustlabs.io/#app" }
-        },
-        {
-          "@type": "Person",
-          "@id": "https://github.com/paradust7#person",
-          "name": "paradust",
-          "alternateName": "paradust7",
-          "url": "https://github.com/paradust7"
-        }
-      ]
-    }
-    </script>
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+    <title>Прибрежный район</title>
+    <meta name="theme-color" content="#dce8d8">
+    <meta name="description" content="Выбери участок у реки, познакомься с районом и построй свой дом.">
+    <meta property="og:title" content="Прибрежный район">
+    <meta property="og:description" content="Жизнь и строительство на Липовой аллее.">
+    <meta property="og:image" content="https://basalt-shore-voxel.bold-titan-5774.chatgpt.site/riverside-preview.jpg">
+    <meta property="og:image:alt" content="Житель перед домом на Липовой аллее, вид сверху и сбоку">
+    <link rel="stylesheet" href="riverside.css">
   </head>
-  <body style="background-color: black">
-    <noscript>
-      <div style="color: #ddd; font-family: sans-serif; max-width: 40em; margin: 2em auto; line-height: 1.5">
-        <h1>Luanti for the Web</h1>
-        <p>Play Luanti online. Luanti (formerly Minetest), the free open-source voxel game engine,
-          ported to the web with Emscripten and WebAssembly by paradust.</p>
-        <p><strong>JavaScript and WebAssembly must be enabled to play.</strong></p>
-        <p>
-          <a style="color: #8cf" href="https://github.com/paradust7/luanti-wasm">Source code on GitHub</a> (MIT License)
-          |
-          <a style="color: #8cf" href="https://discord.gg/sPdgUPcm4p">Discord</a>
-        </p>
-      </div>
-    </noscript>
+  <body>
+    <noscript>Для запуска игры включи JavaScript в настройках браузера.</noscript>
+    <script src="riverside.js"></script>
+    <script src="district-online.js"></script>
     <script type="text/javascript" src="663f7017ad2a/launcher.js"></script>
     <script type="text/javascript">
 
@@ -324,21 +244,63 @@
 
       // Everything happens on the terminal the launcher puts up, until the
       // game draws its first frame.
-      function startLuanti() {
+      async function startLuanti() {
           const params = new URLSearchParams(window.location.search);
           const args = LuantiArgs.fromQueryString(window.location.search);
           args.gameid = 'mineclone2';
           args.packs = Array.from({length: 7}, (_, i) => 'mineclone2-' + (i + 1));
-          args.world = '/luanti/worlds/voxelibre';
+          const districtPack = 'riverside-086a4d920439';
+          const riverside = !['classic', 'voxelibre'].includes(params.get('world'));
+          if (riverside) {
+              document.documentElement.classList.add('riverside-game');
+              args.packs.push(districtPack);
+          } else {
+              document.title = 'VoxeLibre';
+          }
+          args.world = riverside ? '/luanti/worlds/riverside' : '/luanti/worlds/voxelibre';
           args.go = true;
 
+          if (!crossOriginIsolated) {
+              if (!navigator.serviceWorker || navigator.serviceWorker.controller) {
+                  document.body.textContent = 'Браузер не смог включить изоляцию вкладки.';
+                  return;
+              }
+              document.body.textContent = 'Подготавливаем браузер к запуску района…';
+              const reload = () => location.reload();
+              navigator.serviceWorker.addEventListener('controllerchange', reload, { once: true });
+              navigator.serviceWorker.register('./isolation-worker.js').then(() => {
+                  if (navigator.serviceWorker.controller) reload();
+              }).catch(error => { document.body.textContent = error.message; });
+              return;
+          }
+          const online = riverside && params.get('online') === '1';
+          const login = online ? await districtLogin() : null;
+          if (online && !login) return;
+          if (login) {
+              args.world = '';
+              args.gameid = '';
+              args.packs = [];
+              args.name = login.name;
+              args.password = login.password;
+              args.address = '192.0.2.42';
+              args.port = 30333;
+          }
+          let choice = null;
+          if (riverside && !online) {
+              const mode = params.get('mode');
+              choice = ['life', 'build'].includes(mode) ? {
+                  mode, lot: Math.max(0, Math.min(4, parseInt(params.get('lot'), 10) || 0))
+              } : await DistrictFront.choose();
+          }
           const mtl = new LuantiLauncher();
+          const loading = riverside && !online ? DistrictFront.loading(DistrictFront.hud) : null;
           mtl.onprogress = reportProgress;
           mtl.onexit = (status) => {
               consolePrint(`Luanti exited with status ${status}. Reload to play again.`);
-              showRestartPanel();
+              if (riverside && status === 0) DistrictFront.exited();
+              else showRestartPanel();
           };
-          mtl.onerror = printFatal;
+          mtl.onerror = message => { loading?.fail(message); printFatal(message); };
 
           // ?storage=volume (the default), opfs or memory. See setStorage().
           const storage = params.get('storage') || 'volume';
@@ -350,7 +312,7 @@
               return;
           }
 
-          consolePrint("Luanti Arguments: " + JSON.stringify(args.toArray(), null, '    '));
+          consolePrint(login ? "Подключение к общему району…" : "Запуск мира " + args.world);
           consolePrint("Data Packs: " + JSON.stringify(args.packs, null, '    '));
           consolePrint("Storage: " + storage);
 
@@ -367,19 +329,7 @@
               return {ws, wt, ips};
           }));
           if (typeof WebAssembly.Suspending !== 'function') {
-              printFatal('Этой сборке нужен WebAssembly JSPI. На iPhone требуется Safari на iOS 27 или новее.');
-              return;
-          }
-          if (!crossOriginIsolated) {
-              if (!navigator.serviceWorker || navigator.serviceWorker.controller) {
-                  printFatal('Браузер не смог включить изоляцию вкладки.');
-                  return;
-              }
-              const reload = () => location.reload();
-              navigator.serviceWorker.addEventListener('controllerchange', reload, { once: true });
-              navigator.serviceWorker.register('./isolation-worker.js').then(() => {
-                  if (navigator.serviceWorker.controller) reload();
-              }).catch(error => printFatal(error.message));
+              mtl.onerror('Этой сборке нужен WebAssembly JSPI. На iPhone требуется Safari на iOS 27 или новее.');
               return;
           }
           mtl.setConf('enable_shaders', 'false');
@@ -392,17 +342,30 @@
               });
               mtl.overrideConf('touch_layout', JSON.stringify({
                   version: 1,
-                  layout: {
+                  layout: riverside ? {overflow: rightButton(0.65)} : {
                       overflow: rightButton(0.49),
                       sneak: rightButton(0.65),
                       jump: rightButton(0.81)
                   }
               }));
           }
+          if (choice) {
+              mtl.overrideConf('district_start_building', choice.mode === 'build' ? 'true' : 'false');
+              mtl.overrideConf('district_start_lot', String(choice.lot));
+          }
+          if (riverside) {
+              mtl.overrideConf('keymap_aux1', 'KEY_KEY_E');
+              mtl.setConf('active_block_range', '5');
+              mtl.setConf('active_object_send_range_blocks', '5');
+          }
+          if (login) {
+              mtl.setProxy(login.gateway);
+              document.documentElement.classList.add('river-online');
+          }
           mtl.launch(args);
       }
 
-      startLuanti();
+      startLuanti().catch(error => { document.body.textContent = error.message; });
     </script>
   </body>
 </html>
