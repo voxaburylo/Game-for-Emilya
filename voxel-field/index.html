@@ -2,6 +2,7 @@
 <html lang="en-us">
   <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta http-equiv="Content-Type" content="text/html; charset=utf-8">
     <title>VoxeLibre — браузерная сборка</title>
 
@@ -384,6 +385,19 @@
           mtl.setConf('enable_shaders', 'false');
           if (navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches) {
               mtl.overrideConf('touch_controls', 'true');
+              mtl.overrideConf('hud_scaling', '0.72');
+              mtl.overrideConf('touchscreen_sensitivity', '0.11');
+              const rightButton = (height) => ({
+                  position_x: 1, position_y: height, offset_x: -0.9, offset_y: 0
+              });
+              mtl.overrideConf('touch_layout', JSON.stringify({
+                  version: 1,
+                  layout: {
+                      overflow: rightButton(0.49),
+                      sneak: rightButton(0.65),
+                      jump: rightButton(0.81)
+                  }
+              }));
           }
           mtl.launch(args);
       }
