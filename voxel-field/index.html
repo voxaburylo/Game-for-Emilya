@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+  <title>Базальтовый берег</title>
+  <link rel="stylesheet" href="style.css">
+  <script defer src="vendor/three.min.js"></script>
+  <script defer src="world.js"></script>
+  <script defer src="game.js"></script>
+</head>
+<body>
+  <canvas id="view" aria-label="Трёхмерный мир"></canvas>
+  <header><strong>Базальтовый берег</strong><small>Воксельная песочница</small></header>
+  <button id="help" type="button" aria-label="Управление">?</button>
+  <div id="aim" aria-hidden="true"></div>
+  <div id="stick" aria-label="Движение"><span></span></div>
+  <div id="actions">
+    <button id="jump">Прыжок</button>
+    <button id="remove">Убрать</button>
+    <button id="place">Поставить</button>
+  </div>
+  <nav id="palette" aria-label="Материалы"></nav>
+  <dialog id="intro">
+    <h1>Базальтовый берег</h1>
+    <p class="touch-only">Круг слева — движение. Веди пальцем по миру, чтобы осмотреться. Наведи прицел на блок и используй кнопки справа.</p>
+    <p class="desktop-only">WASD — движение, мышь — обзор, пробел — прыжок. Левая кнопка убирает блок, правая ставит. Клавиши 1–4 меняют материал.</p>
+    <p>Постройки сохраняются в этом браузере.</p>
+    <button id="start">Войти в мир</button>
+  </dialog>
+  <div id="status" role="status"></div>
+</body>
+</html>
