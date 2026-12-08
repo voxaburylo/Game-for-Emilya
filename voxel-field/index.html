@@ -365,8 +365,20 @@
               const [ws, wt] = proxyUrls(host);
               return {ws, wt, ips};
           }));
-          if (!crossOriginIsolated || typeof WebAssembly.Suspending !== 'function') {
-              printFatal('Этой сборке нужны WebAssembly JSPI и изоляция вкладки. На iPhone требуется Safari на iOS 27 или новее.');
+          if (typeof WebAssembly.Suspending !== 'function') {
+              printFatal('Этой сборке нужен WebAssembly JSPI. На iPhone требуется Safari на iOS 27 или новее.');
+              return;
+          }
+          if (!crossOriginIsolated) {
+              if (!navigator.serviceWorker || navigator.serviceWorker.controller) {
+                  printFatal('Браузер не смог включить изоляцию вкладки.');
+                  return;
+              }
+              const reload = () => location.reload();
+              navigator.serviceWorker.addEventListener('controllerchange', reload, { once: true });
+              navigator.serviceWorker.register('./isolation-worker.js').then(() => {
+                  if (navigator.serviceWorker.controller) reload();
+              }).catch(error => printFatal(error.message));
               return;
           }
           mtl.setConf('enable_shaders', 'false');
