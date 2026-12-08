@@ -382,6 +382,9 @@
               return;
           }
           mtl.setConf('enable_shaders', 'false');
+          if (navigator.maxTouchPoints > 0 && matchMedia('(pointer: coarse)').matches) {
+              mtl.overrideConf('touch_controls', 'true');
+          }
           mtl.launch(args);
       }
 
