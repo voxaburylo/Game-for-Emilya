@@ -26,4 +26,8 @@ function workerPrint(message) {
 Module['print'] = workerPrint;
 Module['printErr'] = workerPrint;
 
+// SDL_ShowSimpleMessageBox calls alert(), which dedicated workers do not have.
+// Forward its native title and message through the same log as engine startup.
+self.alert = message => workerPrint('[SDL] ' + String(message));
+
 importScripts('luanti.js');

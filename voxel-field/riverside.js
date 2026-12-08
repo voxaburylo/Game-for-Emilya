@@ -95,19 +95,38 @@ const DistrictFront = (() => {
         document.body.append(layer);
         const status=layer.querySelector('[role=status]');
         if (nature) status.textContent='Загружаем лесную тропу…';
-        const dismiss=()=>{clearInterval(check);layer.remove();};
-        const check=setInterval(()=>{
-            if(typeof consoleText==='undefined')return;
-            const recent=consoleText.slice(-80);
-            if(recent.some(l=>l.includes('CHAT: Прибрежный район') || l.includes('[district] READY'))){
-                dismiss();onready?.();return;
+        let worldReady = false;
+        const fail = message => {
+            clearInterval(check);
+            status.textContent = message;
+            layer.querySelector('progress').hidden = true;
+        };
+        const check = setInterval(() => {
+            if (typeof consoleText === 'undefined') return;
+            const recent = consoleText.slice(-120);
+            const nativeMessage = recent.find(line => line.includes('[SDL]'));
+            const failed = nativeMessage || recent.find(line =>
+                /ModError|LuaError|ServerError|FATAL ERROR|worker sent an error!|RuntimeError: (?:unreachable|out of bounds)|Aborted\(/i.test(line));
+            if (failed) {
+                const details = [failed, ...recent.slice(-20)].join(' ');
+                const gpu = /WebGL|video driver|graphics driver|EGL context|create (?:a )?(?:GLES|OpenGL|GL|video|window and context)|графическ\S* драйвер|видеодрайвер/i.test(details);
+                if (gpu) fail('Браузер не смог включить 3D-графику. Открой игру в браузере с WebGL и включённым аппаратным ускорением.');
+                else if (nativeMessage) fail('Не удалось запустить игру. ' + nativeMessage.split('[SDL]').pop().trim());
+                else fail('Не удалось открыть район. Причина указана в журнале запуска.');
+                return;
             }
-            if(recent.some(l=>/ModError|LuaError|ServerError|FATAL ERROR/.test(l))){
-                status.textContent='Не удалось открыть район. Подробности в журнале.';layer.querySelector('progress').hidden=true;
-            }else if(recent.some(l=>l.includes('World at')||l.includes('joins game')))status.textContent=nature?'Готовим лес и горные склоны…':'Готовим улицы и дома…';
-        },400);
+            if (!worldReady) worldReady = recent.some(line =>
+                line.includes('CHAT: Прибрежный район') || line.includes('[district] READY'));
+            if (worldReady && typeof terminalActive !== 'undefined' && !terminalActive) {
+                clearInterval(check);
+                layer.remove();
+                onready?.();
+            } else if (recent.some(line => line.includes('World at') || line.includes('joins game'))) {
+                status.textContent = nature ? 'Готовим лес и горные склоны…' : 'Готовим улицы и дома…';
+            }
+        }, 400);
         layer.querySelector('.river-log').onclick=()=>layer.remove();
-        return {fail:message=>{clearInterval(check);status.textContent=String(message);layer.querySelector('progress').hidden=true;}};
+        return {fail};
     }
     function returnToMap() {
         const url = new URL(location.href);
