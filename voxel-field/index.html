@@ -260,7 +260,7 @@
           const args = LuantiArgs.fromQueryString(window.location.search);
           args.gameid = 'mineclone2';
           args.packs = Array.from({length: 7}, (_, i) => 'mineclone2-' + (i + 1));
-          const districtPack = 'riverside-8eca22460d77';
+          const districtPack = 'riverside-a5f96eef5d4b';
           const riverside = !['classic', 'voxelibre'].includes(params.get('world'));
           if (riverside) {
               document.documentElement.classList.add('riverside-game');
@@ -386,6 +386,8 @@
           if (riverside) {
               mtl.setConf('mip_map', 'true');
               mtl.setConf('bilinear_filter', 'true');
+              mtl.setConf('enable_waving_water', 'true');
+              mtl.setConf('water_wave_height', '0.75');
               mtl.setConf('trilinear_filter', 'true');
               mtl.overrideConf('keymap_aux1', 'KEY_KEY_E');
               mtl.overrideConf('vl_announcements_auto_show', 'false');

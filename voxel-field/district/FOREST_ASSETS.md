@@ -10,3 +10,7 @@ The browser models are lightweight derivatives of the following Poly Haven asset
 | `district_forest_spruce.obj` | [Fir Tree 01](https://polyhaven.com/a/fir_tree_01) | Rob Tuytel and Rico Cilliers |
 
 Each mobile mesh preserves a simplified three-dimensional trunk and branch surface. The leaf and needle geometry was divided into spatial clusters and projected onto multiple intersecting planes within each cluster. Each species uses a single cutout texture atlas with the original diffuse colors graded for daylight in the district. Models are scaled in world metres. The two broadleaf node IDs are game identifiers.
+
+## Жители и животные на берегу
+
+Модель жителя KayKit и четыре животных Quaternius распространяются по лицензии CC0. Исходные модели и авторы перечислены в [списке материалов](../walk/models/CREDITS.md). Полная версия использует B3D с весами костей и общей шкалой кадров, которую собирает `district-build/forest_actors.py`. Удочка, катушка и леска смоделированы для района.

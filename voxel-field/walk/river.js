@@ -9,62 +9,83 @@ function surveyHeight(world, x, z) {
     return .5 + .5 * ((1-b)*((1-a)*h[k]+a*h[k+1]) + b*((1-a)*h[k+stride]+a*h[k+stride+1]));
 }
 
-// Each renderer supplies the same resident position and its tap-to-walk command.
+// The same wave field drives the mesh, flotation and hit testing. Transient
+// disturbances propagate outwards from a splash and decay in time and distance.
+function riverSurface() {
+    const ripples = Array.from({length: 6}, () => ({x:0,z:0,time:-100,force:0}));
+    let next = 0;
+    function disturb(x,z,time,force) {
+        Object.assign(ripples[next], {x,z,time,force});
+        next = (next+1)%ripples.length;
+    }
+    function height(x,z,t) {
+        let y=.066*Math.sin(.83*x+.56*z-1.8*t)+.035*Math.sin(-.52*x+1.42*z-2.1*t);
+        for(const r of ripples){
+            const age=t-r.time;
+            if(age<0 || age>3)continue;
+            const d=Math.hypot(x-r.x,z-r.z), front=d-2.35*age;
+            y+=r.force*Math.exp(-2.6*front*front-.9*age)*Math.cos(5.8*front);
+        }
+        return riverLevel+y;
+    }
+    return {ripples,height,disturb};
+}
+
 function fishingTrip(world, position, walkTo) {
-    const button=document.querySelector('#fish'), label=document.querySelector('#catch');
-    let phase='ready', cast=null, bank=null, bite=0, missed=0, fish=0;
+    const label=document.querySelector('#catch');
+    let cast=null,bank=null,bite=0,missed=0,biting=false,fish=0;
     try { fish=Math.max(0,parseInt(localStorage.getItem('riverside.walk.catch'),10)||0); } catch {}
     function show(text){label.textContent=text;label.hidden=!text;}
     function reset(){
-        phase='ready'; cast=bank=null;
-        button.textContent='Рыбалка';show(fish?'Улов · '+fish:'');
+        cast=bank=null;biting=false;show(fish?'Улов · '+fish:'');
     }
-    function spot(){
+    // Prefer a bank on the resident's side and keep the float at the tapped point.
+    function shore(tx,tz){
         const p=position();
-        let nearest=null, best=Infinity;
-        for(let j=3;j<world.depth-3;j++) for(let i=3;i<world.width-3;i++){
-            const x=world.x+i,z=world.z+j, y=surveyHeight(world,x,z);
-            if(y<riverLevel+.06 || y>riverLevel+.95)continue;
-            const distance=(x-p.x)**2+(z-p.z)**2;
-            if(distance>=best)continue;
-            for(const [dx,dz] of [[2.7,0],[-2.7,0],[0,2.7],[0,-2.7]]){
-                if(surveyHeight(world,x+dx,z+dz)>riverLevel-.25)continue;
-                nearest={x,z,float:{x:x+dx,z:z+dz}};best=distance;break;
-            }
+        let best=Infinity,spot=null;
+        const minX=Math.max(world.x+3,Math.floor(tx)-13), maxX=Math.min(world.x+world.width-4,Math.ceil(tx)+13);
+        const minZ=Math.max(world.z+3,Math.floor(tz)-13), maxZ=Math.min(world.z+world.depth-4,Math.ceil(tz)+13);
+        for(let z=minZ;z<=maxZ;z++) for(let x=minX;x<=maxX;x++){
+            const h=surveyHeight(world,x,z)-riverLevel;
+            if(h<.10||h>1.35)continue;
+            const reach=Math.hypot(tx-x,tz-z);
+            if(reach<.75||reach>13)continue;
+            const score=Math.hypot(x-p.x,z-p.z)+reach*.85+Math.abs(reach-3)*.3;
+            if(score<best){best=score;spot={x,z,float:{x:tx,z:tz}};}
         }
-        return nearest;
+        return spot;
     }
     function start(now){
         const p=position(); cast={...bank.float,origin:{x:p.x,z:p.z},time:now};
-        walkTo(null);phase='waiting';bite=now+2.5+Math.random()*3;missed=bite+3;
-        button.textContent='Смотать';show('Следи за поплавком');
+        bank=null;walkTo(null);bite=now+3+Math.random()*3;missed=bite+3.5;
+        show('Следи за поплавком');
     }
-    button.onclick=()=>{
-        const now=performance.now()/1000;
-        if(phase==='approach'){walkTo(null);reset();return;}
-        if(phase==='waiting'||phase==='bite'){
-            const caught=now>=bite&&now<=missed;
-            reset();
-            if(caught){
-                fish++;try{localStorage.setItem('riverside.walk.catch',String(fish));}catch{}
-                show((Math.random()<.65?'Пойман окунь':'Поймана форель')+' · Улов '+fish);
-            }else show('Рыба ушла. Можно забросить ещё раз.');
-            return;
-        }
-        bank=spot();
-        if(!bank){show('Здесь нет места для заброса.');return;}
+    function reel(now){
+        if(!cast)return;
+        const caught=now>=bite&&now<=missed;
+        reset();
+        if(caught){
+            fish++;try{localStorage.setItem('riverside.walk.catch',String(fish));}catch{}
+            show((Math.random()<.65?'Пойман окунь':'Поймана форель')+' · Улов '+fish);
+        }else show('Рыба ушла. Коснись воды для нового заброса.');
+    }
+    function tap(x,z,now){
+        if(cast){reel(now);return;}
+        const next=shore(x,z);
+        if(!next){show('Здесь далеко до берега. Выбери место ближе.');return;}
+        bank=next;
         const p=position();
-        if(Math.hypot(bank.x-p.x,bank.z-p.z)<1.2){start(now);return;}
-        walkTo(bank);phase='approach';button.textContent='Отмена';show('Идём к месту ловли');
-    };
+        if(Math.hypot(bank.x-p.x,bank.z-p.z)<.8)start(now);
+        else {walkTo(bank);show('Идём к берегу');}
+    }
     function update(now){
         const p=position();
-        if(phase==='approach'&&Math.hypot(bank.x-p.x,bank.z-p.z)<.4)start(now);
+        if(bank&&Math.hypot(bank.x-p.x,bank.z-p.z)<.42)start(now);
         if(!cast)return;
         if(Math.hypot(p.x-cast.origin.x,p.z-cast.origin.z)>1){reset();return;}
-        if(now>missed){reset();show('Рыба ушла. Попробуй ещё.');return;}
-        if(now>=bite&&phase==='waiting'){phase='bite';button.textContent='Подсечь!';show('Клюёт!');}
+        if(now>missed){reset();show('Рыба ушла. Коснись воды для нового заброса.');return;}
+        if(now>=bite&&!biting){biting=true;show('Клюёт! Коснись поплавка или воды');}
     }
-    reset();button.hidden=false;
-    return {reset,update,interrupt(){if(phase!=='ready')reset();},get cast(){return cast;},get biting(){return phase==='bite';}};
+    reset();
+    return {reset,update,tap,reel,interrupt(){if(cast||bank)reset();},get cast(){return cast;},get biting(){return biting;}};
 }

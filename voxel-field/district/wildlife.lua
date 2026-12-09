@@ -11,7 +11,22 @@ local species = {
     fox = {label="Рыжая лиса", speed=.87, dash=2.95, fear=3.2, range=5.0, walk_rate=32, run_rate=32,
            box={-.15,0,-.34,.15,.67,.39}},
 }
+local meadow_species = {
+    horse={label="Конь", speed=1.5, dash=4.8, fear=2.6, range=8, box={-.38,0,-.85,.38,1.75,.85}},
+    wolf={label="Серый волк", speed=1.3, dash=3.5, fear=4.7, range=7, box={-.22,0,-.62,.22,.86,.62}},
+    husky={label="Хаски", speed=1.1, dash=3, fear=1.6, range=5, box={-.18,0,-.45,.18,.66,.45}},
+    stag={label="Рогатый олень", speed=1.3, dash=4.1, fear=4.5, range=7, box={-.31,0,-.7,.31,1.9,.7}},
+}
+for key, spec in pairs(meadow_species) do
+    spec.walk_rate, spec.run_rate = 24, 24
+    spec.model = "district_trail_" .. key
+    species[key] = spec
+end
 local glade = {
+    {id="glade/husky", species="husky", x=-9,z=38,heading=.8, seed=7531},
+    {id="glade/horse", species="horse", x=-11,z=47,heading=-.4, seed=5141},
+    {id="glade/stag", species="stag", x=-17,z=53,heading=1.6, seed=983},
+    {id="glade/wolf", species="wolf", x=-26,z=64,heading=2.2, seed=2579},
     {id="glade/deer", species="deer", x=-16, z=39, heading=-1.24, seed=14329},
     {id="glade/fox", species="fox", x=-10, z=44, heading=1.12, seed=9619},
 }
@@ -159,8 +174,8 @@ end
 for key,spec in pairs(species) do
     mt.register_entity("district:wildlife_"..key,{
         initial_properties={
-            visual="mesh",mesh="district_wildlife_"..key..".b3d",
-            textures={"district_wildlife_fur.png"}, visual_size={x=1,y=1,z=1},
+            visual="mesh",mesh=(spec.model or "district_wildlife_"..key)..".b3d",
+            textures={(spec.model or "district_wildlife_fur")..".png"}, visual_size={x=1,y=1,z=1},
             physical=false,pointable=false,collide_with_objects=false,
             collisionbox=spec.box,static_save=false,backface_culling=true,
             makes_footstep_sound=false,
@@ -203,6 +218,7 @@ function wildlife.welcome()
     for _,h in ipairs(glade) do populate(h) end
 end
 
+local wild_species={"fox","deer","wolf","stag","deer","horse"}
 local function cell_habitat(cx,cz)
     -- A small integer hash keeps habitats stable across save/reload and between clients.
     local seed=((cx*7193+cz*4613)%2147483647*48271+11497)%2147483647
@@ -210,7 +226,7 @@ local function cell_habitat(cx,cz)
     local x,z=cx*40+8+seed%25,cz*40+8+math.floor(seed/43)%25
     if town(x,z) or squared(x+13,z-41)<21^2 then return end
     return {id=cx.."/"..cz,x=x,z=z,seed=seed+1,
-        species=(math.floor(seed/7)%3==0) and "fox" or "deer",
+        species=wild_species[1+math.floor(seed/7)%#wild_species],
         heading=2*math.pi*(seed%32)/32}
 end
 

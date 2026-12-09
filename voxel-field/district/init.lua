@@ -495,6 +495,7 @@ local function walk_to(player, destination)
     local name = player:get_player_name()
     if route and #route > 1 then
         paths[name] = {route=route, index=2, stalled=0, last=player:get_pos()}
+        return paths[name]
     else
         paths[name] = nil
     end
@@ -510,7 +511,7 @@ local function interact_plan(stack, player, target)
     local name = node.name
     if mt.get_item_group(name,"water") > 0 and not camera.active(player) then
         paths[player:get_player_name()] = nil
-        fishing.use(player,pos)
+        fishing.tap(player,pos,walk_to)
     elseif name:find("district:arch_door_",1,true) == 1 then
         local def = mt.registered_nodes[name]
         if def and def.on_rightclick then def.on_rightclick(pos,node,player,stack,target) end
@@ -577,6 +578,12 @@ mt.register_globalstep(function(dt)
         end
         aux_down[name]=keys.aux1
         local path=paths[name]
+        if path and path.cast and not (keys.up or keys.down or keys.left or keys.right or keys.jump)
+                and not camera.active(player) and vector.distance(player:get_pos(),path.destination)<.85 then
+            paths[name]=nil
+            fishing.use(player,path.cast)
+            path=nil
+        end
         if path and (keys.up or keys.down or keys.left or keys.right or keys.jump or
                 camera.active(player) or not follow_path(player,path,dt)) then paths[name]=nil end
     end

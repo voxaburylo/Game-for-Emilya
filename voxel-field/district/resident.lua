@@ -1,9 +1,9 @@
 -- District residents share an original rig, so walking, idle and seated poses
 -- are synchronized by VoxeLibre for the local camera and visiting players.
 local resident = {}
-local mesh = 'district_resident.b3d'
-local texture = 'district_resident.png'
--- Frame ranges authored by tools/make_resident.py.
+local mesh = 'district_trail_resident.b3d'
+local texture = 'district_trail_resident.png'
+-- The KayKit clips are baked to this timeline by district-build/forest_actors.py.
 local idle, walk, sit, run = {x=0,y=144}, {x=150,y=174}, {x=180,y=228}, {x=234,y=250}
 resident.clips = {idle=idle, walk=walk, sit=sit, run=run}
 core.register_on_mods_loaded(function()

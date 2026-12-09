@@ -103,11 +103,16 @@ async function mapWalk(world) {
     const sprites=new Image(); sprites.src='map-sprites.png';
     await Promise.all([sprites.decode(),atlas.decode()]);
     const overview=Array.from(world.plants).filter(row=>row[2].startsWith('forest_'));
-    let x=-15,z=36,dx=0,dz=0,target=null,active=null;
+    let x=-4,z=36,dx=0,dz=0,target=null,active=null;
     const fishing=fishingTrip(world,()=>({x,z}),p=>{target=p?[p.x,p.z]:null; hint.hidden=true;});
-    hint.textContent='Вид сверху · веди джойстик или коснись тропы';
-    document.querySelector('#center').onclick=()=>{x=-15;z=36;target=null;fishing.reset();};
+    hint.textContent='Коснись тропы, чтобы идти, или воды, чтобы рыбачить';
+    document.querySelector('#center').onclick=()=>{x=-4;z=36;target=null;fishing.reset();};
     const scale=12;
+    const currents=[];
+    for(let j=1;j<world.depth-1;j+=2)for(let i=1;i<world.width-1;i+=3){
+        const wx=world.x+i,wz=world.z+j;
+        if(surveyHeight(world,wx,wz)<riverLevel-.5)currents.push([wx,wz]);
+    }
     function steer(e){
         fishing.interrupt();
         const r=pad.getBoundingClientRect(), a=(e.clientX-r.left-r.width/2)/35,b=(e.clientY-r.top-r.height/2)/35;
@@ -117,7 +122,18 @@ async function mapWalk(world) {
     pad.onpointerdown=e=>{active=e.pointerId;pad.setPointerCapture(active);steer(e);};
     pad.onpointermove=e=>{if(e.pointerId===active)steer(e);};
     pad.onlostpointercapture=()=>{active=null;dx=dz=0;stick.style.transform='';};
-    canvas.onpointerup=e=>{fishing.interrupt();target=[x+(e.clientX-host.clientWidth/2)/scale,z-(e.clientY-host.clientHeight/2)/scale];};
+    let tapStart=null;
+    canvas.onpointerdown=e=>{tapStart={x:e.clientX,y:e.clientY,id:e.pointerId};};
+    canvas.onpointerup=e=>{
+        if(!tapStart || e.pointerId!==tapStart.id || Math.hypot(e.clientX-tapStart.x,e.clientY-tapStart.y)>8)return;
+        tapStart=null;
+        const tx=x+(e.clientX-host.clientWidth/2)/scale,tz=z-(e.clientY-host.clientHeight/2)/scale;
+        const now=performance.now()/1000,f=fishing.cast;
+        hint.hidden=true;
+        if(f&&Math.hypot(tx-f.x,tz-f.z)*scale<24)fishing.reel(now);
+        else if(surveyHeight(world,tx,tz)<riverLevel)fishing.tap(tx,tz,now);
+        else {fishing.interrupt();target=[tx,tz];}
+    };
     let last=performance.now();
     function frame(now){
         const dt=Math.min(.06,(now-last)/1000);last=now;
@@ -130,13 +146,23 @@ async function mapWalk(world) {
         ctx.fillStyle='#728975';ctx.fillRect(0,0,w,h);
         ctx.save();ctx.translate(w/2,h/2);ctx.scale(scale,-scale);ctx.translate(-x,-z);
         ctx.drawImage(atlas,world.x-.5,world.z-.5,world.width-1,world.depth-1);
+        ctx.beginPath();ctx.strokeStyle='rgba(201,239,222,.35)';ctx.lineWidth=.065;
+        for(const [wx,wz] of currents){
+            if(Math.abs(wx-x)>w/scale/2+2 || Math.abs(wz-z)>h/scale/2+2)continue;
+            const phase=(now/1900+wx*.37+wz*.22)%1;
+            const tz=wz+phase*.78,dx=Math.sin(wx+wz)*.35;
+            ctx.moveTo(wx+dx-.42,tz);ctx.quadraticCurveTo(wx+dx,tz+.12,wx+dx+.42,tz+.03);
+        }
+        ctx.stroke();
         const visible=[];
         const kinds=['forest_oak','forest_birch','forest_pine','forest_spruce'];
         for(const [tx,tz,type] of overview){
             if(Math.abs(tx-x)*scale<w/2+65&&Math.abs(tz-z)*scale<h/2+90)
                 visible.push([tx,tz,kinds.indexOf(type),7.4]);
         }
-        visible.push([x,z,4,2.7],[-16+Math.sin(now/4000),44,5,3.15],[-10,49+Math.cos(now/3500),6,1.9]);
+        visible.push([x,z,4,2.7],[-16+Math.sin(now/4000),44,5,3.15],[-10,49+Math.cos(now/3500),6,1.9],
+            [-5.4+Math.sin(now/3200)*.5,39,7,1.9],[-7,47+Math.sin(now/5000),8,3.5],
+            [-17+Math.cos(now/4200),53,9,3.25],[-26,64+Math.sin(now/3900),10,2.3]);
         visible.sort((a,b)=>b[1]-a[1]);
         for(const [tx,tz,kind,span] of visible){
             ctx.save();ctx.translate(tx,tz);ctx.scale(1,-1);
@@ -236,11 +262,54 @@ async function play() {
     // cut, so the smaller mip levels stay green and distant crowns stay steady.
     const cutout=(map,side=THREE.DoubleSide)=>new THREE.MeshLambertMaterial({map,side,alphaTest:.4});
     const breeze={value:0};
+    const waves=riverSurface();
+    const disturbances=waves.ripples.map(()=>new THREE.Vector4(0,0,-100,0));
+    const waterPlane=new THREE.Plane(new THREE.Vector3(0,1,0),-riverLevel),waterHit=new THREE.Vector3();
     water.material.onBeforeCompile=shader=>{
         shader.uniforms.forestTime=breeze;
-        shader.vertexShader='varying vec2 riverUV;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nriverUV=position.xy;');
-        shader.fragmentShader='uniform float forestTime; varying vec2 riverUV;\n'+shader.fragmentShader.replace('#include <normal_fragment_maps>',
-            '#include <normal_fragment_maps>\nnormal=normalize(normal+mat3(viewMatrix)*vec3(.085*cos(riverUV.x*2.4+riverUV.y+forestTime),0.,.055*sin(riverUV.y*3.2-forestTime)));');
+        shader.uniforms.disturbances={value:disturbances};
+        // Evaluate ripples per vertex. Their slopes bend the surface normals even
+        // when the only moving object in frame is a single bobber.
+        const riverShader=`
+            uniform float forestTime;
+            uniform vec4 disturbances[6];
+            varying vec2 riverXZ;
+            float riverWave(vec2 p){
+                float t=forestTime;
+                float h=.066*sin(dot(p,vec2(.83,.56))-1.8*t)+.035*sin(dot(p,vec2(-.52,1.42))-2.1*t);
+                for(int i=0;i<6;i++){
+                    vec4 r=disturbances[i];float age=t-r.z;
+                    if(age>=0. && age<3.){
+                        float front=length(p-r.xy)-2.35*age;
+                        h+=r.w*exp(-2.6*front*front-.9*age)*cos(5.8*front);
+                    }
+                }
+                return h;
+            }
+        `;
+        shader.vertexShader=riverShader+shader.vertexShader.replace('#include <beginnormal_vertex>',`
+            #include <beginnormal_vertex>
+            riverXZ=(modelMatrix*vec4(position,1.)).xz;
+            float elevation=riverWave(riverXZ);
+            float slopeX=(riverWave(riverXZ+vec2(.13,0.))-elevation)/.13;
+            float slopeZ=(riverWave(riverXZ+vec2(0.,.13))-elevation)/.13;
+            objectNormal=normalize(vec3(-slopeX,slopeZ,1.));
+        `).replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.z+=elevation;');
+        shader.fragmentShader='uniform float forestTime; varying vec2 riverXZ;\n'+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
+            #include <normal_fragment_maps>
+            vec2 grain=vec2(.035*cos(riverXZ.x*3.8+riverXZ.y+forestTime),.028*sin(riverXZ.y*4.2-forestTime));
+            normal=normalize(normal+mat3(viewMatrix)*vec3(grain.x,0.,grain.y));
+        `).replace('#include <opaque_fragment>',`
+            float fresnel=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
+            float wind=dot(riverXZ,vec2(.71,2.7))-2.05*forestTime;
+            float bend=.72*sin(riverXZ.x*1.37+riverXZ.y*.19-.63*forestTime);
+            float glint=pow(max(0.,cos(wind+bend)),12.);
+            float gustMask=.5+.5*sin(riverXZ.x*2.2-riverXZ.y*.22+.47*forestTime);
+            float fine=pow(max(0.,cos(wind*2.25+bend*1.6)),9.);
+            outgoingLight=mix(outgoingLight,vec3(.49,.74,.83),.06+.32*fresnel);
+            outgoingLight+=vec3(.07,.12,.13)*(glint*gustMask+.22*fine*gustMask*gustMask);
+            #include <opaque_fragment>
+        `);
     };
     const rigs={};
     await Promise.all([...groups.keys()].map(async type=>{
@@ -273,7 +342,7 @@ async function play() {
             mesh.setMatrixAt(i,pose.matrix);
         });
         scene.add(mesh);
-    }).concat(['resident','deer','fox'].map(async type=>{
+    }).concat(['deer','fox'].map(async type=>{
         const [file,map]=await Promise.all([getAsset(type+'.rig').then(r=>r.arrayBuffer()),
             texture('../district/textures/district_'+(type==='resident'?'resident':'wildlife_fur')+'.png')]);
         rigs[type]={rig:parseRig(file),material:new THREE.MeshLambertMaterial({map})};
@@ -291,10 +360,12 @@ async function play() {
     const shadePlane=new THREE.PlaneGeometry(1,1);
     const actorShadows=[];
     const shadeAxis=new THREE.Vector3(0,0,1);
+    const imported=new Map(await Promise.all(Object.entries({resident:1.76,horse:1.75,wolf:.86,husky:.66,stag:1.9}).map(
+        async ([type,height])=>[type,await loadForestActor(type,height)])));
     function spawn(type){
-        const actor=makeActor(rigs[type].rig,rigs[type].material);
+        const actor=imported.get(type)||makeActor(rigs[type].rig,rigs[type].material);
         const shadow=new THREE.Mesh(shadePlane,shadeMaterial);
-        const size=type==='fox'?.85:type==='deer'?1.8:1;
+        const size=type==='fox'?.85:['deer','horse','stag'].includes(type)?1.8:1;
         shadow.scale.set(size,size*1.2,1);
         actorShadows.push({body:actor.body,shadow});scene.add(actor.body,shadow);
         return actor;
@@ -352,7 +423,13 @@ async function play() {
     // Animals keep to a home range: they stand, graze, stroll and bolt from the resident.
     const habits={deer:{speed:1.18,dash:3.35,fear:4.1,range:6,walk:21,run:20},
         fox:{speed:.87,dash:2.95,fear:3.2,range:5,walk:32,run:32}};
-    const animals=[['deer',-16,44],['fox',-10,49],['deer',-19.5,46.5],['deer',-27,71],['fox',-6,82]]
+    Object.assign(habits,{
+        horse:{speed:1.5,dash:4.8,fear:2.6,range:8,walk:25,run:26},
+        stag:{speed:1.3,dash:4.1,fear:4.5,range:7,walk:24,run:25},
+        husky:{speed:1.1,dash:3.0,fear:1.6,range:5,walk:24,run:24},
+        wolf:{speed:1.3,dash:3.5,fear:4.7,range:7,walk:24,run:26},
+    });
+    const animals=[['husky',-5.4,39],['horse',-7,47],['stag',-17,53],['wolf',-26,64],['deer',-16,44],['fox',-10,49],['deer',-19.5,46.5],['deer',-27,71],['fox',-6,82]]
         .filter(([,x,z])=>ground(x,z)>5.2)
         .map(([type,x,z],n)=>({...habits[type],actor:spawn(type),home:[x,z],x,z,yaw:n*2.1,goal:null,
             wait:1+n*1.7,mood:'idle',alarm:0,velocity:0}));
@@ -399,7 +476,10 @@ async function play() {
     const person=spawn('resident');
     const resident=person.body;
     resident.rotation.order='YXZ';
-    const limbs=Object.fromEntries(rigs.resident.rig.info.bones.map((bone,i)=>[bone.name,resident.skeleton.bones[i]]));
+    const joints=person.joints;
+    const limbs={Head:joints.head,LeftArm:joints.upperarml,RightArm:joints.upperarmr,
+        LeftElbow:joints.lowerarml,RightElbow:joints.lowerarmr};
+    const grip=joints.handslotr || joints.handr;
     let yaw=0, pitch=.39, side=0, forward=0, look=null, joystick=null, target=null;
     const keys=new Set(), ray=new THREE.Raycaster();
     let vx=0,vz=0;
@@ -407,16 +487,17 @@ async function play() {
         target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;vx=vz=0;hint.hidden=true;
     });
     const float=new THREE.Mesh(new THREE.SphereGeometry(.10,12,8),new THREE.MeshPhongMaterial({color:0xff573b}));
-    const rod=new THREE.Mesh(new THREE.CylinderGeometry(.017,.032,1,8),new THREE.MeshLambertMaterial({color:0x865c34}));
-    const thread=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]),new THREE.LineBasicMaterial({color:0xe3eee6}));
+    const rod=fishingRod();
+    const thread=new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({length:13},()=>new THREE.Vector3())),new THREE.LineBasicMaterial({color:0xe3eee6}));
     const ripple=new THREE.Mesh(new THREE.RingGeometry(.90,1,40),new THREE.MeshBasicMaterial({color:0xcaf7ee,transparent:true,depthWrite:false,side:THREE.DoubleSide}));
     ripple.rotation.x=-Math.PI/2; scene.add(float,rod,thread,ripple);ripple.renderOrder=2;thread.renderOrder=3;
     const up=new THREE.Vector3(0,1,0),hand=new THREE.Vector3(),tip=new THREE.Vector3(),along=new THREE.Vector3();
 
+    let buoySpeed=0,floatSpeed=0,lastCast=null,lastStroke=-1,lastBite=false;
     function reset() {
-        vx=vz=0;fishing.reset();
-        resident.position.set(-15,ground(-15,36),36); resident.rotation.y=Math.PI;
-        yaw=0; pitch=.39; target=null;
+        buoySpeed=floatSpeed=0;vx=vz=0;fishing.reset();
+        resident.position.set(-4,ground(-4,36),36); resident.rotation.y=Math.PI+.85;
+        yaw=.85; pitch=.59; target=null;
     }
     reset(); document.querySelector('#center').onclick=reset;
     function setStick(e) {
@@ -441,10 +522,22 @@ async function play() {
     canvas.onpointerup=e=>{
         if(!look||e.pointerId!==look.id)return;
         if(look.moved<7) {
-            fishing.interrupt();
             const r=canvas.getBoundingClientRect();
             ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
-            const hit=ray.intersectObject(land)[0]; if(hit)target=hit.point;
+            const now=performance.now()/1000,hit=ray.intersectObject(land)[0];
+            const marker=float.position.clone().project(camera);
+            const nearFloat=fishing.cast && Math.hypot((marker.x+1)*r.width/2+r.left-e.clientX,(1-marker.y)*r.height/2+r.top-e.clientY)<26;
+            const surface=ray.ray.intersectPlane(waterPlane,waterHit);
+            if(surface){
+                waterPlane.constant=-waves.height(surface.x,surface.z,elapsed);
+                ray.ray.intersectPlane(waterPlane,waterHit);
+                waterPlane.constant=-riverLevel;
+            }
+            if(nearFloat)fishing.reel(now);
+            else if(surface && surface.x>=x0 && surface.x<x0+width-1 && surface.z>=z0 && surface.z<z0+depth-1
+                && ground(surface.x,surface.z)<surface.y && (!hit || ray.ray.origin.distanceTo(surface)<hit.distance+.035)){
+                fishing.tap(surface.x,surface.z,now);waves.disturb(surface.x,surface.z,elapsed,.09);
+            }else if(hit){fishing.interrupt();target=hit.point;}
         }
         hint.hidden=true;look=null;
     };
@@ -482,32 +575,20 @@ async function play() {
         const floorY=ground(p.x,p.z),depthHere=riverLevel-floorY;
         const swimming=clamp((depthHere-.68)/.60,0,1);
         resident.rotation.x=-swimming*.68;
-        p.y=Math.max(floorY,riverLevel-1.02)+swimming*Math.sin(elapsed*2.8)*.045;
+        if(swimming>0){
+            const equilibrium=waves.height(p.x,p.z,elapsed)-1.02;
+            buoySpeed+=(22*(Math.max(floorY,equilibrium)-p.y)-7*buoySpeed)*dt;
+            p.y=Math.max(floorY,p.y+buoySpeed*dt);
+            // A slow downstream current is strongest away from the shallow bank.
+            p.z=clamp(p.z+swimming*.18*dt,z0+3,z0+depth-4);
+        }else {p.y=floorY;buoySpeed=0;}
         fishing.update(now/1000);
         const cast=fishing.cast;
-        rod.visible=thread.visible=float.visible=!!cast;
-        if(cast){
-            resident.rotation.y=Math.atan2(cast.x-p.x,cast.z-p.z)+Math.PI;
-            along.set(cast.x-p.x,0,cast.z-p.z).normalize();
-            hand.copy(p).addScaledVector(along,.27);hand.y+=1.04;
-            tip.copy(hand).addScaledVector(along,1.45);tip.y+=.96;
-            rod.position.copy(hand).lerp(tip,.5);rod.scale.y=tip.distanceTo(hand);
-            rod.quaternion.setFromUnitVectors(up,along.subVectors(tip,hand).normalize());
-            float.position.set(cast.x,riverLevel+.13+Math.sin(elapsed*(fishing.biting?14:3))*(fishing.biting?.13:.03),cast.z);
-            const points=thread.geometry.attributes.position;
-            points.setXYZ(0,tip.x,tip.y,tip.z);points.setXYZ(1,float.position.x,float.position.y,float.position.z);
-            points.needsUpdate=true;thread.frustumCulled=false;
-        }
-        ripple.visible=!!cast||(depthHere>.05 && pace>.08);
-        if(ripple.visible){
-            const wave=(elapsed*(fishing.biting?1.8:.85))%1;
-            ripple.position.set(cast?cast.x:p.x,riverLevel+.026,cast?cast.z:p.z);
-            ripple.scale.setScalar(.14+wave*(cast?.56:1.0));ripple.material.opacity=(1-wave)*.55;
-        }
         // One walking cycle covers about 1.7 m, a jogging cycle about 3 m.
         if(pace<.2) person.play('idle',24,dt);
         else if(pace<2.2) person.play('walk',Math.max(14,24*pace/1.7),dt);
         else person.play('run',16*pace/3,dt);
+        limbs.Head.scale.setScalar(.78);
         if(swimming>0){
             const stroke=Math.sin(elapsed*(pace>.2?3.1:1.5))*swimming;
             limbs.LeftArm.rotateX(.5*swimming+stroke*.8);limbs.RightArm.rotateX(.5*swimming-stroke*.8);
@@ -517,6 +598,44 @@ async function play() {
             limbs.RightArm.rotateX(.76);limbs.RightElbow.rotateX(.53);
             limbs.LeftArm.rotateX(.55);limbs.LeftElbow.rotateX(.72);
         }
+        rod.visible=thread.visible=float.visible=!!cast;
+        if(cast){
+            resident.rotation.y=Math.atan2(cast.x-p.x,cast.z-p.z)+Math.PI;
+            along.set(cast.x-p.x,0,cast.z-p.z).normalize();
+            grip.getWorldPosition(hand);
+            const lift=fishing.biting?.30:.58;
+            along.y=lift;along.normalize();
+            rod.position.copy(hand);rod.quaternion.setFromUnitVectors(up,along);
+            tip.copy(hand).addScaledVector(along,1.72);
+            const arrival=Math.min(1,(performance.now()/1000-cast.time)/.38);
+            if(lastCast!==cast){floatSpeed=0;float.position.copy(tip);waves.disturb(cast.x,cast.z,elapsed,.13);}
+            if(arrival<1){
+                float.position.copy(tip).lerp(waterHit.set(cast.x,riverLevel+.09,cast.z),arrival);
+                float.position.y+=Math.sin(arrival*Math.PI)*.65;
+            }else{
+                if(fishing.biting&&!lastBite)waves.disturb(cast.x,cast.z,elapsed,.16);
+                const surface=waves.height(cast.x,cast.z,elapsed)+.09+(fishing.biting?-.10+.09*Math.sin(elapsed*15):0);
+                floatSpeed+=(60*(surface-float.position.y)-12*floatSpeed)*dt;
+                float.position.set(cast.x,float.position.y+floatSpeed*dt,cast.z);
+            }
+            const points=thread.geometry.attributes.position;
+            for(let i=0;i<points.count;i++){
+                const t=i/(points.count-1);
+                points.setXYZ(i,tip.x+(float.position.x-tip.x)*t,tip.y+(float.position.y-tip.y)*t-.58*t*(1-t),tip.z+(float.position.z-tip.z)*t);
+            }
+            points.needsUpdate=true;thread.frustumCulled=false;
+        }
+        lastCast=cast;lastBite=fishing.biting;
+        if(depthHere>.12 && pace>.16 && elapsed-lastStroke>.46){
+            waves.disturb(p.x,p.z,elapsed,.11);lastStroke=elapsed;
+        }
+        ripple.visible=!!cast||(depthHere>.05 && pace>.08);
+        if(ripple.visible){
+            const wave=(elapsed*(fishing.biting?1.8:.85))%1;
+            const rx=cast?cast.x:p.x,rz=cast?cast.z:p.z;
+            ripple.position.set(rx,waves.height(rx,rz,elapsed)+.025,rz);
+            ripple.scale.setScalar(.14+wave*(cast?.56:1.0));ripple.material.opacity=(1-wave)*.50;
+        }
         for(const animal of animals) wander(animal,dt,p);
         for(const {body,shadow} of actorShadows){
             const {x,y,z}=body.position;
@@ -525,11 +644,14 @@ async function play() {
             shadow.position.set(x,y+.045,z);
             shadow.quaternion.setFromUnitVectors(shadeAxis,normal);
         }
+        waves.ripples.forEach((r,i)=>disturbances[i].set(r.x,r.z,r.time,r.force));
         sway.value=elapsed*1.6; breeze.value=elapsed;
-        const distance=9*Math.cos(pitch);
+        const reach=cast?Math.hypot(cast.x-p.x,cast.z-p.z):0;
+        const follow=9+Math.max(0,reach-4)*.48;
+        const distance=follow*Math.cos(pitch);
         const cx=p.x-Math.sin(yaw)*distance,cz=p.z-Math.cos(yaw)*distance;
-        camera.position.set(cx,Math.max(p.y+1.35+9*Math.sin(pitch),ground(cx,cz)+1.4),cz);
-        camera.lookAt(p.x,p.y+1.4,p.z);
+        camera.position.set(cx,Math.max(p.y+1.35+follow*Math.sin(pitch),ground(cx,cz)+1.4),cz);
+        camera.lookAt(p.x+(cast?(cast.x-p.x)*.23:0),p.y+1.4,p.z+(cast?(cast.z-p.z)*.23:0));
         renderer.render(scene,camera);requestAnimationFrame(frame);
     }
     canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();statusBox.hidden=false;statusBox.textContent='Система приостановила 3D. Обнови страницу для продолжения.';});
