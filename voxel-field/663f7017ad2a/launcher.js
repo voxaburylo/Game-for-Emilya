@@ -1096,6 +1096,7 @@ class LaunchScheduler {
 const mtScheduler = new LaunchScheduler();
 
 function loadWasm() {
+    Module.mobileHeap = !!window.appleMobile;
     // Start loading the wasm module
     // The module will call emloop_ready when it is loaded
     // and waiting for main() arguments.
@@ -3577,6 +3578,7 @@ function fixGeometry(override) {
 
     // Native canvas resolution
     var dpr = window.devicePixelRatio || 1;
+    if (window.appleMobile) dpr = Math.min(dpr, 1.5);
     var resX = Math.floor(dpr * realX);
     var resY = Math.floor(dpr * realY);
     var styleWidth = realX + "px";
