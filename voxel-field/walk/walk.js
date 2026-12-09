@@ -104,10 +104,12 @@ async function mapWalk(world) {
     await Promise.all([sprites.decode(),atlas.decode()]);
     const overview=Array.from(world.plants).filter(row=>row[2].startsWith('forest_'));
     let x=-15,z=36,dx=0,dz=0,target=null,active=null;
+    const fishing=fishingTrip(world,()=>({x,z}),p=>{target=p?[p.x,p.z]:null; hint.hidden=true;});
     hint.textContent='Вид сверху · веди джойстик или коснись тропы';
-    document.querySelector('#center').onclick=()=>{x=-15;z=36;target=null;};
+    document.querySelector('#center').onclick=()=>{x=-15;z=36;target=null;fishing.reset();};
     const scale=12;
     function steer(e){
+        fishing.interrupt();
         const r=pad.getBoundingClientRect(), a=(e.clientX-r.left-r.width/2)/35,b=(e.clientY-r.top-r.height/2)/35;
         const d=Math.max(1,Math.hypot(a,b));dx=a/d;dz=-b/d;target=null;
         stick.style.transform='translate('+dx*24+'px,'+(-dz*24)+'px)';
@@ -115,13 +117,14 @@ async function mapWalk(world) {
     pad.onpointerdown=e=>{active=e.pointerId;pad.setPointerCapture(active);steer(e);};
     pad.onpointermove=e=>{if(e.pointerId===active)steer(e);};
     pad.onlostpointercapture=()=>{active=null;dx=dz=0;stick.style.transform='';};
-    canvas.onpointerup=e=>{target=[x+(e.clientX-host.clientWidth/2)/scale,z-(e.clientY-host.clientHeight/2)/scale];};
+    canvas.onpointerup=e=>{fishing.interrupt();target=[x+(e.clientX-host.clientWidth/2)/scale,z-(e.clientY-host.clientHeight/2)/scale];};
     let last=performance.now();
     function frame(now){
         const dt=Math.min(.06,(now-last)/1000);last=now;
         let a=dx,b=dz;
         if(target){const d=Math.hypot(target[0]-x,target[1]-z);if(d<.15)target=null;else{a=(target[0]-x)/d;b=(target[1]-z)/d;}}
-        x=clamp(x+a*4*dt,world.x+1,world.x+world.width-2);z=clamp(z+b*4*dt,world.z+1,world.z+world.depth-2);
+        const speed=4/(1+Math.max(0,riverLevel-surveyHeight(world,x,z)));
+        x=clamp(x+a*speed*dt,world.x+1,world.x+world.width-2);z=clamp(z+b*speed*dt,world.z+1,world.z+world.depth-2);
         const w=host.clientWidth,h=host.clientHeight;
         if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
         ctx.fillStyle='#728975';ctx.fillRect(0,0,w,h);
@@ -139,6 +142,17 @@ async function mapWalk(world) {
             ctx.save();ctx.translate(tx,tz);ctx.scale(1,-1);
             ctx.drawImage(sprites,kind*160,0,160,160,-span*.5,-span*.78,span,span);
             ctx.restore();
+        }
+        fishing.update(now/1000);
+        if(surveyHeight(world,x,z)<riverLevel && (a||b)){
+            ctx.strokeStyle='#b8f1e6';ctx.lineWidth=.08;ctx.beginPath();
+            ctx.ellipse(x,z,.6+(now%950)/950,.32+(now%950)/1800,0,0,Math.PI*2);ctx.stroke();
+        }
+        if(fishing.cast){
+            const f=fishing.cast;
+            ctx.lineWidth=.08;ctx.strokeStyle='#493b25';ctx.beginPath();ctx.moveTo(x,z);
+            const tx=(x+f.x)/2,tz=(z+f.z)/2+1.2;ctx.lineTo(tx,tz);ctx.stroke();ctx.beginPath();ctx.moveTo(tx,tz);ctx.lineTo(f.x,f.z);ctx.strokeStyle='#edf9f0';ctx.stroke();
+            ctx.fillStyle='#e65a38';ctx.beginPath();ctx.arc(f.x,f.z,fishing.biting?.15:.27,0,Math.PI*2);ctx.fill();
         }
         ctx.restore();requestAnimationFrame(frame);
     }
@@ -182,11 +196,7 @@ async function play() {
     const x0=world.x-.5, z0=world.z-.5;
     function height(i,j) {return .5+world.heights[j*width+i]*.5;}
     function ground(x,z) {
-        const u=clamp(x-x0,0,width-1.001), v=clamp(z-z0,0,depth-1.001);
-        const i=Math.floor(u), j=Math.floor(v), a=u-i, b=v-j;
-        const low=height(i,j)*(1-a)+height(i+1,j)*a;
-        const high=height(i,j+1)*(1-a)+height(i+1,j+1)*a;
-        return low*(1-b)+high*b;
+        return surveyHeight(world,x,z);
     }
     const vertices=[], uvs=[], triangles=[];
     for(let j=0;j<depth;j++) for(let i=0;i<width;i++) {
@@ -198,10 +208,25 @@ async function play() {
     terrain.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
     terrain.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
     terrain.setIndex(triangles); terrain.computeVertexNormals();
+    const grain=await texture('soil-detail.jpg');
+    grain.colorSpace=THREE.NoColorSpace; grain.wrapS=grain.wrapT=THREE.RepeatWrapping;
     const land = new THREE.Mesh(terrain,new THREE.MeshLambertMaterial({map:await texture('ground.jpg')}));
+    land.material.onBeforeCompile=shader=>{
+        shader.uniforms.soilDetail={value:grain};
+        shader.vertexShader='varying vec2 soilXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;');
+        shader.fragmentShader='uniform sampler2D soilDetail; varying vec2 soilXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',
+            '#include <map_fragment>\nfloat grit=texture2D(soilDetail,soilXZ*.47).r+texture2D(soilDetail,vec2(soilXZ.y,-soilXZ.x)*.23).r-1.; diffuseColor.rgb*=1.+grit*.62;');
+    };
     scene.add(land);
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(width-1,depth-1),new THREE.MeshPhongMaterial({color:0x439b98,shininess:70,specular:0xa6e2d9,envMap:sky,reflectivity:.24}));
-    water.rotation.x=-Math.PI/2; water.position.set(x0+(width-1)/2,4.38,z0+(depth-1)/2); scene.add(water);
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(width-1,depth-1,width-1,depth-1),new THREE.MeshPhongMaterial({transparent:true,depthWrite:false,vertexColors:true,color:0xffffff,shininess:70,specular:0xa6e2d9,envMap:sky,reflectivity:.24}));
+    water.rotation.x=-Math.PI/2; water.position.set(x0+(width-1)/2,riverLevel,z0+(depth-1)/2); scene.add(water);
+    const waterVerts=water.geometry.getAttribute('position'),waterColors=[];
+    for(let i=0;i<waterVerts.count;i++){
+        const depthHere=clamp((riverLevel-ground(water.position.x+waterVerts.getX(i),water.position.z-waterVerts.getY(i)))/2.3,0,1);
+        const color=new THREE.Color(0x8fcab1).lerp(new THREE.Color(0x257e88),depthHere);
+        waterColors.push(color.r,color.g,color.b,.34+.52*depthHere);
+    }
+    water.geometry.setAttribute('color',new THREE.Float32BufferAttribute(waterColors,4));
     const groups = new Map();
     for(const [x,z,type,rotation] of world.plants) {
         if (!groups.has(type)) groups.set(type,[]);
@@ -373,16 +398,29 @@ async function play() {
     }
     const person=spawn('resident');
     const resident=person.body;
+    resident.rotation.order='YXZ';
+    const limbs=Object.fromEntries(rigs.resident.rig.info.bones.map((bone,i)=>[bone.name,resident.skeleton.bones[i]]));
     let yaw=0, pitch=.39, side=0, forward=0, look=null, joystick=null, target=null;
     const keys=new Set(), ray=new THREE.Raycaster();
     let vx=0,vz=0;
+    const fishing=fishingTrip(world,()=>resident.position,p=>{
+        target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;vx=vz=0;hint.hidden=true;
+    });
+    const float=new THREE.Mesh(new THREE.SphereGeometry(.10,12,8),new THREE.MeshPhongMaterial({color:0xff573b}));
+    const rod=new THREE.Mesh(new THREE.CylinderGeometry(.017,.032,1,8),new THREE.MeshLambertMaterial({color:0x865c34}));
+    const thread=new THREE.Line(new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]),new THREE.LineBasicMaterial({color:0xe3eee6}));
+    const ripple=new THREE.Mesh(new THREE.RingGeometry(.90,1,40),new THREE.MeshBasicMaterial({color:0xcaf7ee,transparent:true,depthWrite:false,side:THREE.DoubleSide}));
+    ripple.rotation.x=-Math.PI/2; scene.add(float,rod,thread,ripple);ripple.renderOrder=2;thread.renderOrder=3;
+    const up=new THREE.Vector3(0,1,0),hand=new THREE.Vector3(),tip=new THREE.Vector3(),along=new THREE.Vector3();
+
     function reset() {
-        vx=vz=0;
+        vx=vz=0;fishing.reset();
         resident.position.set(-15,ground(-15,36),36); resident.rotation.y=Math.PI;
         yaw=0; pitch=.39; target=null;
     }
     reset(); document.querySelector('#center').onclick=reset;
     function setStick(e) {
+        fishing.interrupt();
         const r=pad.getBoundingClientRect();
         let x=(e.clientX-r.left-r.width/2)/35, y=(r.top+r.height/2-e.clientY)/35;
         const mag=Math.max(1,Math.hypot(x,y)); side=x/mag;forward=y/mag;
@@ -403,6 +441,7 @@ async function play() {
     canvas.onpointerup=e=>{
         if(!look||e.pointerId!==look.id)return;
         if(look.moved<7) {
+            fishing.interrupt();
             const r=canvas.getBoundingClientRect();
             ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
             const hit=ray.intersectObject(land)[0]; if(hit)target=hit.point;
@@ -420,7 +459,7 @@ async function play() {
         const h=side+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
         let dx=f*Math.sin(yaw)-h*Math.cos(yaw),dz=f*Math.cos(yaw)+h*Math.sin(yaw);
         const p=resident.position;
-        if(f||h)target=null;
+        if(f||h){target=null;fishing.interrupt();}
         if(target){
             dx=target.x-p.x; dz=target.z-p.z;const d=Math.hypot(dx,dz);
             if(d<.18){dx=dz=0;target=null;}else{dx/=d;dz/=d;}
@@ -433,22 +472,56 @@ async function play() {
         let pace=0;
         if(speed>.01){
             // A light push on the stick is a stroll, a full push a jog.
-            pace=3.4*Math.min(1,speed);
+            pace=3.4*Math.min(1,speed)/(1+Math.min(1.6,Math.max(0,riverLevel-ground(p.x,p.z))));
             const step=pace*dt/speed;
             const x=clamp(p.x+dx*step,x0+3,x0+width-4), z=clamp(p.z+dz*step,z0+3,z0+depth-4);
-            if(ground(x,z)>4.4){p.x=x;p.z=z;}else{target=null;pace=0;}
+            p.x=x;p.z=z;
             const turn=((Math.atan2(dx,dz)+Math.PI-resident.rotation.y+Math.PI)%(Math.PI*2)+Math.PI*2)%(Math.PI*2)-Math.PI;
             resident.rotation.y+=clamp(turn,-dt*11,dt*11);
         }
-        p.y=ground(p.x,p.z);
+        const floorY=ground(p.x,p.z),depthHere=riverLevel-floorY;
+        const swimming=clamp((depthHere-.68)/.60,0,1);
+        resident.rotation.x=-swimming*.68;
+        p.y=Math.max(floorY,riverLevel-1.02)+swimming*Math.sin(elapsed*2.8)*.045;
+        fishing.update(now/1000);
+        const cast=fishing.cast;
+        rod.visible=thread.visible=float.visible=!!cast;
+        if(cast){
+            resident.rotation.y=Math.atan2(cast.x-p.x,cast.z-p.z)+Math.PI;
+            along.set(cast.x-p.x,0,cast.z-p.z).normalize();
+            hand.copy(p).addScaledVector(along,.27);hand.y+=1.04;
+            tip.copy(hand).addScaledVector(along,1.45);tip.y+=.96;
+            rod.position.copy(hand).lerp(tip,.5);rod.scale.y=tip.distanceTo(hand);
+            rod.quaternion.setFromUnitVectors(up,along.subVectors(tip,hand).normalize());
+            float.position.set(cast.x,riverLevel+.13+Math.sin(elapsed*(fishing.biting?14:3))*(fishing.biting?.13:.03),cast.z);
+            const points=thread.geometry.attributes.position;
+            points.setXYZ(0,tip.x,tip.y,tip.z);points.setXYZ(1,float.position.x,float.position.y,float.position.z);
+            points.needsUpdate=true;thread.frustumCulled=false;
+        }
+        ripple.visible=!!cast||(depthHere>.05 && pace>.08);
+        if(ripple.visible){
+            const wave=(elapsed*(fishing.biting?1.8:.85))%1;
+            ripple.position.set(cast?cast.x:p.x,riverLevel+.026,cast?cast.z:p.z);
+            ripple.scale.setScalar(.14+wave*(cast?.56:1.0));ripple.material.opacity=(1-wave)*.55;
+        }
         // One walking cycle covers about 1.7 m, a jogging cycle about 3 m.
         if(pace<.2) person.play('idle',24,dt);
         else if(pace<2.2) person.play('walk',Math.max(14,24*pace/1.7),dt);
         else person.play('run',16*pace/3,dt);
+        if(swimming>0){
+            const stroke=Math.sin(elapsed*(pace>.2?3.1:1.5))*swimming;
+            limbs.LeftArm.rotateX(.5*swimming+stroke*.8);limbs.RightArm.rotateX(.5*swimming-stroke*.8);
+            limbs.LeftArm.rotateZ(-.38*swimming);limbs.RightArm.rotateZ(.38*swimming);
+            limbs.Head.rotateX(swimming*.40);
+        }else if(cast){
+            limbs.RightArm.rotateX(.76);limbs.RightElbow.rotateX(.53);
+            limbs.LeftArm.rotateX(.55);limbs.LeftElbow.rotateX(.72);
+        }
         for(const animal of animals) wander(animal,dt,p);
         for(const {body,shadow} of actorShadows){
             const {x,y,z}=body.position;
             const normal=shadow.up.set(ground(x-.3,z)-ground(x+.3,z),.6,ground(x,z-.3)-ground(x,z+.3)).normalize();
+            shadow.visible=ground(x,z)>=riverLevel;
             shadow.position.set(x,y+.045,z);
             shadow.quaternion.setFromUnitVectors(shadeAxis,normal);
         }

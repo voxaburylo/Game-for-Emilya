@@ -500,13 +500,18 @@ local function walk_to(player, destination)
     end
 end
 
+local fishing = dofile(modpath .. "/fishing.lua")
+
 local function interact_plan(stack, player, target)
     if not player or not player:is_player() then return stack end
     if not target or target.type ~= "node" then return stack end
     local pos = target.under
     local node = mt.get_node(pos)
     local name = node.name
-    if name:find("district:arch_door_",1,true) == 1 then
+    if mt.get_item_group(name,"water") > 0 and not camera.active(player) then
+        paths[player:get_player_name()] = nil
+        fishing.use(player,pos)
+    elseif name:find("district:arch_door_",1,true) == 1 then
         local def = mt.registered_nodes[name]
         if def and def.on_rightclick then def.on_rightclick(pos,node,player,stack,target) end
     elseif name == marker then
@@ -580,7 +585,7 @@ end)
 mt.register_tool(deed,{
     description="План района",
     inventory_image="district_plan.png",
-    range=48,
+    range=48, liquids_pointable=true,
     groups={not_in_creative_inventory=1},
     on_use=interact_plan, on_place=interact_plan, on_secondary_use=interact_plan,
 })
