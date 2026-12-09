@@ -1,12 +1,12 @@
 'use strict';
-async function loadForestActor(type, height) {
-    const {scene,animations}=await new THREE.GLTFLoader().loadAsync('models/'+type+'.glb');
+async function loadForestActor(type, height, model=type) {
+    const {scene,animations}=await new THREE.GLTFLoader().loadAsync('models/'+model+'.glb');
     const body=new THREE.Group();
     body.name=type;
     body.add(scene);
     const mixer=new THREE.AnimationMixer(scene);
     const actions=new Map(animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
-    const clips=type==='resident'?{idle:'Idle',walk:'Walking_A',run:'Running_A'}:{idle:'Idle',browse:'Eating',walk:'Walk',run:'Gallop'};
+    const clips=type==='resident'?{idle:'Idle',walk:'Walking_A',run:'Running_A',swim:'Swim',tread:'Tread',fish:'Fishing',reel:'Reel'}:{idle:'Idle',browse:'Eating',walk:'Walk',run:'Gallop'};
     const joints={};
     scene.traverse(node=>{
         if(node.isBone)joints[node.name]=node;
@@ -25,6 +25,7 @@ async function loadForestActor(type, height) {
         const action=actions.get(clips[name]);
         if(action!==running){
             action.reset().play();
+            if(name==='reel'){action.setLoop(THREE.LoopOnce,1);action.clampWhenFinished=true;}
             if(running)running.crossFadeTo(action,.22,false);
             running=action;
         }
@@ -54,4 +55,26 @@ function fishingRod(){
         guide.rotation.x=Math.PI/2;guide.position.set(0,y,r+.012);rod.add(guide);
     }
     return rod;
+}
+
+// A small freshwater fish suspended from the hook, with a forked tail and dorsal fin.
+function makeCatchFish(){
+    const fish=new THREE.Group();
+    const coat=new THREE.MeshStandardMaterial({color:0xa6ad70,metalness:.18,roughness:.5});
+    const body=new THREE.Mesh(new THREE.SphereGeometry(1,16,10),coat);
+    body.scale.set(.22,.085,.048);fish.add(body);
+    const fins=new THREE.MeshLambertMaterial({color:0xac724c,side:THREE.DoubleSide});
+    function fin(points){
+        const g=new THREE.BufferGeometry();
+        g.setAttribute('position',new THREE.Float32BufferAttribute(points.flatMap(([x,y])=>[x,y,0]),3));
+        g.computeVertexNormals();fish.add(new THREE.Mesh(g,fins));
+    }
+    fin([[-.17,0],[-.32,.095],[-.29,0],[-.17,0],[-.29,0],[-.32,-.08]]);
+    fin([[-.08,.06],[-.055,.13],[.065,.07]]);
+    const eye=new THREE.SphereGeometry(.012,7,5);
+    const iris=new THREE.MeshBasicMaterial({color:0x1c2020});
+    for(const side of [-1,1]){
+        const e=new THREE.Mesh(eye,iris);e.position.set(.15,.027,side*.034);fish.add(e);
+    }
+    fish.userData.coat=coat;return fish;
 }

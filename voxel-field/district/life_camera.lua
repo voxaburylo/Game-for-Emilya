@@ -38,7 +38,13 @@ local function animate(player, state, dt)
     local speed = math.sqrt(v.x * v.x + v.z * v.z)
     state.pace = (state.pace or 0) + (speed - (state.pace or 0)) * math.min(1, dt * 9)
     local clip, rate
-    if frames and frames.x == clips.sit.x and state.pace < 0.25 then
+    local activity=district_angling_pose and district_angling_pose[player:get_player_name()]
+    local waist=core.get_node(vector.offset(player:get_pos(),0,.9,0)).name
+    if activity then
+        clip,rate=clips[activity],24
+    elseif core.get_item_group(waist,"water")>0 then
+        clip,rate=state.pace>.3 and clips.swim or clips.tread,24
+    elseif frames and frames.x == clips.sit.x and state.pace < 0.25 then
         clip, rate = clips.sit, 20
     elseif state.pace < 0.25 or (state.clip == clips.idle and state.pace < 0.45) then
         clip, rate = clips.idle, 24
@@ -53,7 +59,7 @@ local function animate(player, state, dt)
     if state.clip == clip then
         state.avatar:set_animation_frame_speed(rate)
     else
-        state.avatar:set_animation(clip, rate, 0.18, true)
+        state.avatar:set_animation(clip, rate, 0.18, clip~=clips.reel)
     end
     state.clip, state.rate = clip, rate
 end

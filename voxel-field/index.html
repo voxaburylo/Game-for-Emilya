@@ -22,6 +22,7 @@
     <meta property="og:image" content="https://basalt-shore-voxel.bold-titan-5774.chatgpt.site/riverside-preview.jpg">
     <meta property="og:image:alt" content="Житель перед домом на Липовой аллее, вид сверху и сбоку">
     <link rel="stylesheet" href="riverside.css">
+  <link rel="stylesheet" href="walk/residents.css"><script src="walk/residents.js"></script>
   </head>
   <body>
     <noscript>Для запуска игры включи JavaScript в настройках браузера.</noscript>
@@ -260,7 +261,7 @@
           const args = LuantiArgs.fromQueryString(window.location.search);
           args.gameid = 'mineclone2';
           args.packs = Array.from({length: 7}, (_, i) => 'mineclone2-' + (i + 1));
-          const districtPack = 'riverside-a5f96eef5d4b';
+          const districtPack = 'riverside-9cc9cd5b1173';
           const riverside = !['classic', 'voxelibre'].includes(params.get('world'));
           if (riverside) {
               document.documentElement.classList.add('riverside-game');
@@ -319,6 +320,7 @@
               args.port = 30333;
           }
           let choice = null;
+          const selectedResident=riverside && !online ? await ResidentChoice.choose() : null;
           if (riverside && !online) {
               const mode = params.get('mode');
               choice = ['life', 'build', 'nature'].includes(mode) ? {
@@ -379,6 +381,7 @@
               }));
           }
           if (choice) {
+              mtl.overrideConf('district_resident', selectedResident);
               mtl.overrideConf('district_start_nature', choice.mode === 'nature' ? 'true' : 'false');
               mtl.overrideConf('district_start_building', choice.mode === 'build' ? 'true' : 'false');
               mtl.overrideConf('district_start_lot', String(choice.lot));

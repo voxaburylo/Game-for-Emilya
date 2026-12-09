@@ -2,3 +2,5 @@
 
 #angling{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:calc(max(18px,env(safe-area-inset-bottom)) + 53px);display:grid;justify-items:end;gap:6px;pointer-events:none}
 #catch{background:#173c36ed;border-radius:10px;padding:6px 10px;font-size:14px;max-width:58vw}
+
+#fish-reward{position:fixed;z-index:3;transform:translate(-50%,-100%);color:white;font:600 18px system-ui,sans-serif;white-space:nowrap;text-shadow:0 1px 3px #21372b;pointer-events:none}

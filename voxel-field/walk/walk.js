@@ -160,7 +160,7 @@ async function mapWalk(world) {
             if(Math.abs(tx-x)*scale<w/2+65&&Math.abs(tz-z)*scale<h/2+90)
                 visible.push([tx,tz,kinds.indexOf(type),7.4]);
         }
-        visible.push([x,z,4,2.7],[-16+Math.sin(now/4000),44,5,3.15],[-10,49+Math.cos(now/3500),6,1.9],
+        visible.push([x,z,ResidentChoice.index?10+ResidentChoice.index:4,2.7],[-16+Math.sin(now/4000),44,5,3.15],[-10,49+Math.cos(now/3500),6,1.9],
             [-5.4+Math.sin(now/3200)*.5,39,7,1.9],[-7,47+Math.sin(now/5000),8,3.5],
             [-17+Math.cos(now/4200),53,9,3.25],[-26,64+Math.sin(now/3900),10,2.3]);
         visible.sort((a,b)=>b[1]-a[1]);
@@ -176,16 +176,26 @@ async function mapWalk(world) {
         }
         if(fishing.cast){
             const f=fishing.cast;
+            const t=f.landing?clamp((now/1000-f.landing.start)/1.2,0,1):0;
+            const fx=f.x+(x-f.x)*t,fz=f.z+(z+1.1-f.z)*t+.6*Math.sin(t*Math.PI);
             ctx.lineWidth=.08;ctx.strokeStyle='#493b25';ctx.beginPath();ctx.moveTo(x,z);
-            const tx=(x+f.x)/2,tz=(z+f.z)/2+1.2;ctx.lineTo(tx,tz);ctx.stroke();ctx.beginPath();ctx.moveTo(tx,tz);ctx.lineTo(f.x,f.z);ctx.strokeStyle='#edf9f0';ctx.stroke();
-            ctx.fillStyle='#e65a38';ctx.beginPath();ctx.arc(f.x,f.z,fishing.biting?.15:.27,0,Math.PI*2);ctx.fill();
+            const tx=(x+f.x)/2,tz=(z+f.z)/2+1.2+t*.6;ctx.lineTo(tx,tz);ctx.stroke();
+            ctx.beginPath();ctx.moveTo(tx,tz);ctx.lineTo(fx,fz);ctx.strokeStyle='#edf9f0';ctx.stroke();
+            ctx.fillStyle='#e65a38';ctx.beginPath();ctx.arc(fx,fz,fishing.biting?.15:.23,0,Math.PI*2);ctx.fill();
+            if(f.landing){
+                ctx.save();ctx.translate(fx,fz-.22);ctx.rotate(t*5);
+                ctx.fillStyle='#bec590';ctx.beginPath();ctx.ellipse(0,0,.29,.13,0,0,2*Math.PI);ctx.fill();
+                ctx.beginPath();ctx.moveTo(-.19,0);ctx.lineTo(-.43,.17);ctx.lineTo(-.43,-.17);ctx.fill();ctx.restore();
+            }
         }
+        fishing.positionReward(w/2,h/2-2.1*scale,now/1000);
         ctx.restore();requestAnimationFrame(frame);
     }
     statusBox.hidden=true;requestAnimationFrame(frame);
 }
 
 async function play() {
+    const chosen=await ResidentChoice.choose();
     const world = await (await getAsset('valley.json')).json();
     let renderer;
     try { renderer = new THREE.WebGLRenderer({antialias:true, alpha:false, powerPreference:'low-power'}); }
@@ -361,7 +371,7 @@ async function play() {
     const actorShadows=[];
     const shadeAxis=new THREE.Vector3(0,0,1);
     const imported=new Map(await Promise.all(Object.entries({resident:1.76,horse:1.75,wolf:.86,husky:.66,stag:1.9}).map(
-        async ([type,height])=>[type,await loadForestActor(type,height)])));
+        async ([type,height])=>[type,await loadForestActor(type,height,type==='resident'?chosen:type)])));
     function spawn(type){
         const actor=imported.get(type)||makeActor(rigs[type].rig,rigs[type].material);
         const shadow=new THREE.Mesh(shadePlane,shadeMaterial);
@@ -477,9 +487,9 @@ async function play() {
     const resident=person.body;
     resident.rotation.order='YXZ';
     const joints=person.joints;
-    const limbs={Head:joints.head,LeftArm:joints.upperarml,RightArm:joints.upperarmr,
-        LeftElbow:joints.lowerarml,RightElbow:joints.lowerarmr};
-    const grip=joints.handslotr || joints.handr;
+    const grip=joints.handr;
+    const prize=makeCatchFish(),rewardPoint=new THREE.Vector3();
+    prize.visible=false;scene.add(prize);
     let yaw=0, pitch=.39, side=0, forward=0, look=null, joystick=null, target=null;
     const keys=new Set(), ray=new THREE.Raycaster();
     let vx=0,vz=0;
@@ -584,26 +594,21 @@ async function play() {
         }else {p.y=floorY;buoySpeed=0;}
         fishing.update(now/1000);
         const cast=fishing.cast;
-        // One walking cycle covers about 1.7 m, a jogging cycle about 3 m.
-        if(pace<.2) person.play('idle',24,dt);
-        else if(pace<2.2) person.play('walk',Math.max(14,24*pace/1.7),dt);
+        const landing=cast&&cast.landing;
+        const haul=landing?clamp((now/1000-landing.start)/1.2,0,1):0;
+        if(landing)person.play('reel',24,dt);
+        else if(cast)person.play('fish',24,dt);
+        else if(swimming>.2)person.play(pace>.18?'swim':'tread',24,dt);
+        else if(pace<.2)person.play('idle',24,dt);
+        else if(pace<2.2)person.play('walk',Math.max(14,24*pace/1.7),dt);
         else person.play('run',16*pace/3,dt);
-        limbs.Head.scale.setScalar(.78);
-        if(swimming>0){
-            const stroke=Math.sin(elapsed*(pace>.2?3.1:1.5))*swimming;
-            limbs.LeftArm.rotateX(.5*swimming+stroke*.8);limbs.RightArm.rotateX(.5*swimming-stroke*.8);
-            limbs.LeftArm.rotateZ(-.38*swimming);limbs.RightArm.rotateZ(.38*swimming);
-            limbs.Head.rotateX(swimming*.40);
-        }else if(cast){
-            limbs.RightArm.rotateX(.76);limbs.RightElbow.rotateX(.53);
-            limbs.LeftArm.rotateX(.55);limbs.LeftElbow.rotateX(.72);
-        }
+        prize.visible=!!landing;
         rod.visible=thread.visible=float.visible=!!cast;
         if(cast){
             resident.rotation.y=Math.atan2(cast.x-p.x,cast.z-p.z)+Math.PI;
             along.set(cast.x-p.x,0,cast.z-p.z).normalize();
             grip.getWorldPosition(hand);
-            const lift=fishing.biting?.30:.58;
+            const lift=landing?.58+1.65*Math.sin(haul*Math.PI*.72):(fishing.biting?.30:.58);
             along.y=lift;along.normalize();
             rod.position.copy(hand);rod.quaternion.setFromUnitVectors(up,along);
             tip.copy(hand).addScaledVector(along,1.72);
@@ -617,6 +622,16 @@ async function play() {
                 const surface=waves.height(cast.x,cast.z,elapsed)+.09+(fishing.biting?-.10+.09*Math.sin(elapsed*15):0);
                 floatSpeed+=(60*(surface-float.position.y)-12*floatSpeed)*dt;
                 float.position.set(cast.x,float.position.y+floatSpeed*dt,cast.z);
+            }
+            if(landing){
+                const t=haul*haul*(3-2*haul);
+                const end=waterHit.copy(hand).addScaledVector(along,.48);
+                float.position.set(cast.x+(end.x-cast.x)*t,
+                    riverLevel+.10+(end.y-riverLevel-.10)*t+.52*Math.sin(Math.PI*t),
+                    cast.z+(end.z-cast.z)*t);
+                prize.position.copy(float.position);prize.position.y-=.19;
+                prize.rotation.set(Math.sin(haul*29)*.28,resident.rotation.y+.65,1.17+.22*Math.sin(haul*35));
+                prize.userData.coat.color.set(landing.perch?0xa6ad70:0xc4a4a2);
             }
             const points=thread.geometry.attributes.position;
             for(let i=0;i<points.count;i++){
@@ -652,6 +667,9 @@ async function play() {
         const cx=p.x-Math.sin(yaw)*distance,cz=p.z-Math.cos(yaw)*distance;
         camera.position.set(cx,Math.max(p.y+1.35+follow*Math.sin(pitch),ground(cx,cz)+1.4),cz);
         camera.lookAt(p.x+(cast?(cast.x-p.x)*.23:0),p.y+1.4,p.z+(cast?(cast.z-p.z)*.23:0));
+        camera.updateMatrixWorld();
+        rewardPoint.copy(p);rewardPoint.y+=2.05;rewardPoint.project(camera);
+        fishing.positionReward((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2,now/1000);
         renderer.render(scene,camera);requestAnimationFrame(frame);
     }
     canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();statusBox.hidden=false;statusBox.textContent='Система приостановила 3D. Обнови страницу для продолжения.';});

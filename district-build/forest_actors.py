@@ -1,4 +1,4 @@
-"""Bake the bundled CC0 glTF actors for Luanti's legacy single-timeline B3D renderer."""
+"""Bake the bundled glTF actors for Luanti's legacy single-timeline B3D renderer."""
 import io
 import json
 import struct
@@ -8,8 +8,10 @@ from PIL import Image
 from scipy.spatial.transform import Rotation
 
 ROOT = Path(__file__).resolve().parents[1] / "voxel-field"
-SIZES = {"resident": 1.76, "horse": 1.75, "husky": .66, "stag": 1.9, "wolf": .86}
-PERSON = {"Idle":(0,144), "Walking_A":(150,174), "Sit_Chair_Idle":(180,228), "Running_A":(234,250)}
+PEOPLE = ("resident","mark","lina","ilya")
+SIZES = {**dict.fromkeys(PEOPLE,1.76), "horse": 1.75, "husky": .66, "stag": 1.9, "wolf": .86}
+PERSON = {"Idle":(0,144), "Walking_A":(150,174), "Sit_Chair_Idle":(180,228), "Running_A":(234,250),
+          "Swim":(256,296), "Tread":(300,352), "Fishing":(360,422), "Reel":(430,459)}
 ANIMAL = {"Idle":(0,96), "Walk":(100,124), "Eating":(130,274), "Gallop":(280,296)}
 
 def ints(*a): return struct.pack("<%di" % len(a), *a)
@@ -62,8 +64,11 @@ def bake(kind):
         return np.array([mats[i] for i in skin["joints"]])@inverse
 
     name="district_trail_"+kind
-    if kind=="resident":
-        Image.open(io.BytesIO(view(d["images"][0]["bufferView"]))).save(ROOT/"district/textures"/(name+".png"))
+    if kind in PEOPLE:
+        # At the district camera distance a 1024px atlas preserves face detail while
+        # keeping all four native skins affordable on a tablet.
+        image=Image.open(io.BytesIO(view(d["images"][0]["bufferView"])))
+        image.resize((1024,1024),Image.Resampling.LANCZOS).save(ROOT/"district/textures"/(name+".png"))
     else:
         colors=np.array([m["pbrMetallicRoughness"].get("baseColorFactor",[1]*4)[:3] for m in d["materials"]])
         colors=np.where(colors<.00313,12.92*colors,1.055*colors**(1/2.4)-.055)
@@ -74,7 +79,7 @@ def bake(kind):
         if "mesh" not in node or "skin" not in node:continue
         for prim in d["meshes"][node["mesh"]]["primitives"]:
             a=prim["attributes"];pos=accessor(a["POSITION"]);norm=accessor(a["NORMAL"])
-            uv=accessor(a["TEXCOORD_0"]) if kind=="resident" else np.tile([(prim["material"]+.5)/len(colors),.5],(len(pos),1))
+            uv=accessor(a["TEXCOORD_0"]) if kind in PEOPLE else np.tile([(prim["material"]+.5)/len(colors),.5],(len(pos),1))
             vertices.append(np.c_[pos,norm,uv]);weights.append(accessor(a["WEIGHTS_0"]));joints.append(accessor(a["JOINTS_0"]))
             triangles.append(accessor(prim["indices"]).astype(int).reshape(-1,3)[:,[0,2,1]]+offset);offset+=len(pos)
     vertices=np.concatenate(vertices);weights=np.concatenate(weights);joints=np.concatenate(joints)
@@ -86,7 +91,7 @@ def bake(kind):
     basis=np.diag([-size,size,size,1]);basis[1,3]=-standing[:,1].min()*size
     vertices[:,:3]=(xyz@basis.T)[:,:3];vertices[:,3]*=-1
     keys=[bytearray() for _ in inverse]
-    ranges=PERSON if kind=="resident" else ANIMAL
+    ranges=PERSON if kind in PEOPLE else ANIMAL
     for clip,(start,end) in ranges.items():
         for frame in sorted(set(range(start,end+1,2))|{end}):
             transform=basis@pose(clip,(frame-start)/(end-start))@np.linalg.inv(basis)

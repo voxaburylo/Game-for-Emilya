@@ -33,11 +33,27 @@ function riverSurface() {
 
 function fishingTrip(world, position, walkTo) {
     const label=document.querySelector('#catch');
-    let cast=null,bank=null,bite=0,missed=0,biting=false,fish=0;
-    try { fish=Math.max(0,parseInt(localStorage.getItem('riverside.walk.catch'),10)||0); } catch {}
+    const reward=document.querySelector('#fish-reward');
+    const inventoryPrefix='riverside.walk.inventory.';
+    let cast=null,bank=null,bite=0,missed=0,biting=false,landed=null;
+    // Old saves only recorded a total. Keep it as an unidentified stack.
+    try {
+        const total=Number(localStorage.getItem('riverside.walk.catch'));
+        if(total>0 && !localStorage.getItem(inventoryPrefix+'legacy')){
+            localStorage.setItem(inventoryPrefix+'legacy',JSON.stringify({item:'fish',quantity:total,owner:ResidentChoice.selected}));
+        }
+    }catch{}
     function show(text){label.textContent=text;label.hidden=!text;}
     function reset(){
-        cast=bank=null;biting=false;show(fish?'Улов · '+fish:'');
+        cast=bank=null;biting=false;show('');
+    }
+    function positionReward(x,y,now){
+        const age=landed?now-landed.at:Infinity;
+        reward.hidden=age<0 || age>=1.65;
+        if(reward.hidden)return;
+        reward.textContent=landed.name+' +1';
+        reward.style.left=x+'px';reward.style.top=(y-17*age)+'px';
+        reward.style.opacity=String(Math.min(1,age/.15,(1.65-age)/.5));
     }
     // Prefer a bank on the resident's side and keep the float at the tapped point.
     function shore(tx,tz){
@@ -61,13 +77,18 @@ function fishingTrip(world, position, walkTo) {
         show('Следи за поплавком');
     }
     function reel(now){
-        if(!cast)return;
-        const caught=now>=bite&&now<=missed;
-        reset();
-        if(caught){
-            fish++;try{localStorage.setItem('riverside.walk.catch',String(fish));}catch{}
-            show((Math.random()<.65?'Пойман окунь':'Поймана форель')+' · Улов '+fish);
-        }else show('Рыба ушла. Коснись воды для нового заброса.');
+        if(!cast||cast.landing)return;
+        if(now<bite||now>missed){
+            reset();show('Рыба ушла. Коснись воды для нового заброса.');return;
+        }
+        const perch=Math.random()<.65;
+        const name=perch?'Окунь':'Форель';
+        // Independent keys keep catches from simultaneous tabs and double taps distinct.
+        const token=globalThis.crypto?.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random();
+        try{localStorage.setItem(inventoryPrefix+token,JSON.stringify({item:perch?'perch':'trout',quantity:1,owner:ResidentChoice.selected}));}
+        catch{show('Не удалось сохранить улов. Освободи место и попробуй снова.');return;}
+        cast.landing={start:now,name,perch};
+        landed={name,at:now+1.08};biting=false;show('');
     }
     function tap(x,z,now){
         if(cast){reel(now);return;}
@@ -82,10 +103,11 @@ function fishingTrip(world, position, walkTo) {
         const p=position();
         if(bank&&Math.hypot(bank.x-p.x,bank.z-p.z)<.42)start(now);
         if(!cast)return;
+        if(cast.landing){if(now-cast.landing.start>=1.25)reset();return;}
         if(Math.hypot(p.x-cast.origin.x,p.z-cast.origin.z)>1){reset();return;}
         if(now>missed){reset();show('Рыба ушла. Коснись воды для нового заброса.');return;}
         if(now>=bite&&!biting){biting=true;show('Клюёт! Коснись поплавка или воды');}
     }
     reset();
-    return {reset,update,tap,reel,interrupt(){if(cast||bank)reset();},get cast(){return cast;},get biting(){return biting;}};
+    return {reset,update,tap,reel,positionReward,interrupt(){if(cast||bank)reset();},get cast(){return cast;},get biting(){return biting;}};
 }

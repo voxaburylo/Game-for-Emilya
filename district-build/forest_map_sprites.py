@@ -10,7 +10,7 @@ web = Path(__file__).resolve().parents[1] / 'voxel-field'
 walk = web / 'walk'
 names = ['forest_oak','forest_birch','forest_pine','forest_spruce','resident','deer','fox']
 size = 160
-atlas = Image.new('RGBA', (size * 11, size))
+atlas = Image.new('RGBA', (size * 14, size))
 for column, name in enumerate(names):
     tree = name.startswith('forest_')
     data = (walk / (name + ('.mesh' if tree else '.rig'))).read_bytes()
@@ -60,4 +60,5 @@ for column, name in enumerate(names):
 characters = Image.open(Path(__file__).with_name('forest-actor-sprites.png')).convert('RGBA')
 atlas.paste(characters.crop((0,0,size,size)), (4*size,0))
 atlas.paste(characters.crop((size,0,5*size,size)), (7*size,0))
+atlas.paste(characters.crop((5*size,0,8*size,size)), (11*size,0))
 atlas.save(walk/'map-sprites.png',optimize=True)

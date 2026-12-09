@@ -1,0 +1,13 @@
+.resident-choice{box-sizing:border-box;position:fixed;inset:0;width:min(92vw,740px);max-height:92dvh;margin:auto;padding:clamp(18px,4vw,34px);overflow:auto;border:0;border-radius:20px;background:#f5f3e9;color:#243d33;box-shadow:0 16px 60px #102c2744;font:16px system-ui,sans-serif}
+.resident-choice::backdrop{background:#243f36e8}
+.resident-choice h1{margin:0 0 1rem;font-size:clamp(24px,5vw,34px);line-height:1.1}
+.resident-choice fieldset{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:9px;border:0;padding:0;margin:0 0 18px}
+.resident-choice label{position:relative;display:grid;border:2px solid transparent;border-radius:10px;background:#e7e9dc;overflow:hidden;cursor:pointer}
+.resident-choice label:has(:checked){border-color:#226650;background:#d2e6d4}
+.resident-choice label:has(:focus-visible){outline:3px solid #a57026;outline-offset:2px}
+.resident-choice input{position:absolute;opacity:0}
+.resident-choice img{width:100%;height:auto;aspect-ratio:4/5;object-fit:cover;display:block}
+.resident-choice span{padding:6px 9px;font-weight:600}
+.resident-choice button{display:block;width:100%;border:0;border-radius:10px;padding:12px;background:#245b48;color:#fff;font:600 16px system-ui;cursor:pointer}
+@media(max-width:540px) and (orientation:portrait){.resident-choice fieldset{grid-template-columns:repeat(2,minmax(0,1fr))}.resident-choice img{max-height:23dvh;object-position:50% 32%}}
+@media(max-height:480px){.resident-choice{padding:12px 20px}.resident-choice img{max-height:40dvh;object-position:50% 28%}.resident-choice h1{font-size:21px;margin-bottom:8px}.resident-choice fieldset{margin-bottom:8px}}
