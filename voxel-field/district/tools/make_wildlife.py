@@ -53,6 +53,119 @@ def unit(v):
     return v / max(1e-12, np.linalg.norm(v))
 
 
+# Clip layout on the shared 24 fps timeline. wildlife.lua and the light forest
+# walk (voxel-field/walk) use the same frame ranges.
+CLIPS = {'idle': (0, 96), 'walk': (100, 124), 'browse': (130, 274), 'run': (280, 296)}
+LAST_FRAME = 296
+GAIT = {
+    # stride and knee flex of the fore and hind legs, body bob, neck carriage
+    'deer': dict(fore=22, hind=20, fore_knee=40, hind_knee=30, bob=.20, neck=-4, graze=-68, scale=1.0),
+    'fox': dict(fore=27, hind=25, fore_knee=36, hind_knee=32, bob=.09, neck=-9, graze=-60, scale=.45),
+}
+
+
+def quat(rx=0, ry=0, rz=0):
+    """Rotation yaw (Y) · pitch (X) · roll (Z) in degrees as a B3D w,x,y,z quaternion.
+
+    Seen from the animal: +X swings a hanging limb forward and raises the nose,
+    +Y brings the right side forward, +Z lowers the right side.
+    """
+    out = (1, 0, 0, 0)
+    for axis, degrees in ((1, ry), (0, rx), (2, rz)):
+        half = math.radians(degrees)/2
+        q = [math.cos(half), 0, 0, 0]
+        q[axis+1] = math.sin(half)
+        a, b = out, q
+        out = (a[0]*b[0]-a[1]*b[1]-a[2]*b[2]-a[3]*b[3],
+               a[0]*b[1]+a[1]*b[0]+a[2]*b[3]-a[3]*b[2],
+               a[0]*b[2]-a[1]*b[3]+a[2]*b[0]+a[3]*b[1],
+               a[0]*b[3]+a[1]*b[2]-a[2]*b[1]+a[3]*b[0])
+    return out
+
+
+def clip_frames():
+    for clip, (first, last) in CLIPS.items():
+        step = 1 if clip in ('walk', 'run') else 3
+        for frame in range(first, last+1, step):
+            yield frame, clip, (frame-first)/(last-first)
+
+
+def flick(t, start, length, beats):
+    """A short burst of tail or ear movement inside a longer loop."""
+    u = (t-start)/length
+    return math.sin(u*math.tau*beats)*math.sin(u*math.pi) if 0 < u < 1 else 0
+
+
+def pose(species, bone, clip, t):
+    """Rotation in degrees and the body offset for one joint at phase t of a loop."""
+    g = GAIT[species]
+    sin, cos = math.sin, math.cos
+    a = math.tau*t
+    r, shift = [0, 0, 0], np.zeros(3)
+    leg = bone.startswith(('Fore', 'Hind'))
+    fore = bone.startswith('Fore')
+    left = 'Left' in bone
+    shank = bone.endswith('Shank')
+    if clip == 'idle':
+        # Four seconds: one slow look to each side, a shift of weight and two tail flicks.
+        sway = sin(a)
+        tail = flick(t, .12, .16, 3)+flick(t, .63, .14, 2.5)
+        if bone == 'Body':
+            r = [.5*sin(2*a), 0, 1.1*sway]
+            shift = np.array((.10*sway, .03*sin(2*a), 0))*g['scale']*2
+        elif bone == 'Neck':
+            r = [g['neck']*.4+2.5*sin(2*a+.4), 15*sin(a+.5)+4*sin(3*a), -1.1*sway]
+        elif bone == 'Tail':
+            r = [3*sin(2*a), (20 if species == 'deer' else 9)*tail+3*sway, 0]
+        elif leg and not shank:
+            r = [-.5*sin(2*a), 0, -1.1*sway]
+    elif clip == 'browse':
+        # Head down among the plants for six seconds, working from side to side.
+        chew = sin(a*9)
+        reach = g['graze']+5*sin(a)+1.6*chew
+        pitch = -5 if species == 'deer' else -3
+        tail = flick(t, .30, .10, 3)+flick(t, .78, .08, 2)
+        if bone == 'Body':
+            r = [pitch, 0, .6*sin(a)]
+            shift = np.array((0, -.10, .12))*g['scale']*2
+        elif bone == 'Neck':
+            r = [reach-pitch, 12*sin(a)+5*sin(2*a+1), 0]
+        elif bone == 'Tail':
+            r = [4, (22 if species == 'deer' else 10)*tail, 0]
+        elif leg and not shank:
+            r = [-pitch+(6 if fore else -2), 0, 0]
+        elif leg and fore:
+            r = [-5, 0, 0]
+    elif clip in ('walk', 'run'):
+        run = clip == 'run'
+        if run:
+            # A bounding canter: the hind pair drives, then the fore pair lands.
+            phase = a+(0 if fore else 2.2)+(.35 if left else 0)
+        else:
+            # Diagonal pairs move together.
+            phase = a+(math.pi if left != (not fore) else 0)
+        stride = (g['fore'] if fore else g['hind'])*(1.75 if run else 1)
+        knee = (g['fore_knee'] if fore else g['hind_knee'])*(1.5 if run else 1)
+        if bone == 'Body':
+            if run:
+                r = [6*sin(a+.9), 0, 0]
+                shift = np.array((0, g['bob']*2.6*(sin(a+.3)-.3), 0))
+            else:
+                r = [1.3*sin(2*a+.5), 2.2*sin(a), 1.6*cos(a)]
+                shift = np.array((0, g['bob']*(cos(2*a)-1)*.5, 0))
+        elif bone == 'Neck':
+            r = ([g['neck']-6-7*sin(a+.9), 0, 0] if run else
+                 [g['neck']-4*cos(2*a+.7), -2.2*sin(a), -1.2*cos(a)])
+        elif bone == 'Tail':
+            r = ([-28 if species == 'deer' else 14, 6*sin(2*a), 0] if run else
+                 [3*cos(2*a), (10 if species == 'deer' else 14)*sin(a+.4), 0])
+        elif shank:
+            r = [-((10 if run else 3)+knee*max(0, cos(phase))**1.25), 0, 0]
+        elif leg:
+            r = [stride*sin(phase)+(4 if run and not fore else 0), 0, 0]
+    return r, shift
+
+
 class Animal:
     def __init__(self, species):
         self.species = species
@@ -121,29 +234,17 @@ class Animal:
             parent,p = self.joints[name]
             local = p-self.joints[parent][1] if parent else p
             binds = chunk('BONE',b''.join(ints(n)+floats(1) for n in self.weights[name]))
+            moving = parent is None
             keys=[]
-            for frame in [0,8,16,24,32,36,40,44,48,52,56,60,66,75,84,93,102]:
-                phase = math.tau*(frame-36)/24
-                walk = 36 <= frame <= 60
-                explore = frame >= 66
-                angle=0
-                axis=(1,0,0)
-                if name == 'Neck':
-                    angle = (3*math.cos(2*phase) if walk else (18+13*math.sin((frame-66)*math.tau/36) if explore else 2*math.sin(frame*math.tau/32)))
-                elif name == 'Tail':
-                    axis=(0,1,0)
-                    angle = 10*math.sin(phase if walk else frame*math.tau/32)
-                elif name.startswith(('Fore','Hind')) and walk:
-                    phase += math.pi if ('Left' in name) != name.startswith('Hind') else 0
-                    if name.endswith('Shank'):
-                        angle = (27 if name.startswith('Fore') else -29)*max(0,math.sin(phase))
-                    else:
-                        angle = 21*math.sin(phase)
-                half = math.radians(angle)/2
-                keys.append(ints(frame+1)+floats(math.cos(half),*(a*math.sin(half) for a in axis)))
+            for frame, clip, t in clip_frames():
+                rotation, shift = pose(self.species, name, clip, t)
+                key = ints(frame+1)
+                if moving:
+                    key += floats(*(local+shift))
+                keys.append(key+floats(*quat(*rotation)))
             children = b''.join(build_bone(child) for child,(par,_) in self.joints.items() if par==name)
-            return chunk('NODE',string(name)+floats(*local,1,1,1,1,0,0,0)+binds+chunk('KEYS',ints(4)+b''.join(keys))+children)
-        model=chunk('NODE',string(self.species)+floats(0,0,0,1,1,1,1,0,0,0)+mesh+chunk('ANIM',ints(0,103)+floats(24))+build_bone('Body'))
+            return chunk('NODE',string(name)+floats(*local,1,1,1,1,0,0,0)+binds+chunk('KEYS',ints(5 if moving else 4)+b''.join(keys))+children)
+        model=chunk('NODE',string(self.species)+floats(0,0,0,1,1,1,1,0,0,0)+mesh+chunk('ANIM',ints(0,LAST_FRAME+1)+floats(24))+build_bone('Body'))
         (ROOT/'models'/('district_wildlife_'+self.species+'.b3d')).write_bytes(chunk('BB3D',ints(1)+tex+brush+model))
         assert sorted(v for group in self.weights.values() for v in group) == list(range(len(self.vertices)))
         print(self.species, len(self.vertices),'vertices',len(self.faces),'triangles',len(self.joints),'joints')

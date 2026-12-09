@@ -108,36 +108,97 @@ def ints(*v): return struct.pack('<'+'i'*len(v),*v)
 def floats(*v): return struct.pack('<'+'f'*len(v),*v)
 def text(s): return s.encode()+b'\x00'
 def chunk(tag,data): return tag.encode()+ints(len(data))+data
-def quat_x(degrees):
-    a=math.radians(degrees)/2
-    return floats(math.cos(a),math.sin(a),0,0)
-
 vertex_chunk = chunk('VRTS',ints(1,1,2)+b''.join(floats(*v) for v in vertices))
 tri_chunk = chunk('TRIS',ints(0)+b''.join(ints(*tri) for tri in faces))
 mesh = chunk('MESH',ints(-1)+vertex_chunk+tri_chunk)
 texture_chunk=chunk('TEXS',text('district_resident.png')+ints(1,2)+floats(0,0,1,1,0))
 brush=chunk('BRUS',ints(1)+text('Resident')+floats(1,1,1,1,0)+ints(1,0,0))
 
+# Clip layout on the shared 24 fps timeline. resident.lua and the light forest
+# walk (voxel-field/walk) use the same frame ranges.
+CLIPS = {'idle': (0, 144), 'walk': (150, 174), 'sit': (180, 228), 'run': (234, 250)}
+LAST_FRAME = 250
+
+def quat(rx=0, ry=0, rz=0):
+    """Rotation yaw (Y) · pitch (X) · roll (Z) in degrees as a B3D w,x,y,z quaternion.
+
+    Seen from the resident: +X swings a hanging limb forward, +Y brings the right
+    side forward, +Z lowers the right side.
+    """
+    out = (1, 0, 0, 0)
+    for axis, degrees in ((1, ry), (0, rx), (2, rz)):
+        half = math.radians(degrees) / 2
+        q = [math.cos(half), 0, 0, 0]
+        q[axis+1] = math.sin(half)
+        a, b = out, q
+        out = (a[0]*b[0]-a[1]*b[1]-a[2]*b[2]-a[3]*b[3],
+               a[0]*b[1]+a[1]*b[0]+a[2]*b[3]-a[3]*b[2],
+               a[0]*b[2]-a[1]*b[3]+a[2]*b[0]+a[3]*b[1],
+               a[0]*b[3]+a[1]*b[2]-a[2]*b[1]+a[3]*b[0])
+    return out
+
+def pose(clip, t):
+    """Joint rotations in degrees (and the pelvis offset in model units) at phase t of a loop."""
+    sin, cos = math.sin, math.cos
+    a = TAU * t
+    r = {name: [0, 0, 0] for name in joints}
+    shift = [0, 0, 0]
+    if clip == 'idle':
+        # Six seconds: two breaths, one slow shift of weight and one look around.
+        sway, breath = sin(a), sin(2*a)
+        shift = [.16*sway, -.03+.035*breath, 0]
+        r['Pelvis'] = [-.6*breath, 1.6*sin(a+.6), 1.7*sway]
+        r['Head'] = [1.4+1.6*sin(2*a+.5), 13*sin(a)+4*sin(2*a+1), -1.2*sway]
+        for side, sign in (('Left', -1), ('Right', 1)):
+            r[side+'Thigh'] = [.6*breath, 0, -1.7*sway]
+            r[side+'Shin'] = [-1.2*max(0, -sign*sway), 0, 0]
+            r[side+'Arm'] = [2.6*sin(2*a+sign*.7)+1, 0, -sign*(2.2+1.1*breath)]
+            r[side+'Elbow'] = [10+3.5*sin(2*a+1.1+sign*.5), 0, 0]
+    elif clip in ('walk', 'run'):
+        run = clip == 'run'
+        stride, knee, bob = (44, 72, .52) if run else (30, 46, .30)
+        lean, twist, roll = (-10, 8, 3) if run else (-3, 5.5, 2.4)
+        swing = sin(a)
+        # Lowest with the legs apart at each footfall, highest as one passes the other.
+        shift = [.09*sin(a), bob*(cos(2*a)-1)*.5 - (.12 if run else 0), 0]
+        r['Pelvis'] = [lean, twist*swing, roll*cos(a)]
+        r['Head'] = [-lean*.75+1.6*cos(2*a), -twist*.85*swing, -roll*.6*cos(a)]
+        for side, sign in (('Left', -1), ('Right', 1)):
+            forward = sign*swing
+            lifting = max(0, sign*cos(a))
+            r[side+'Thigh'] = [stride*forward-lean+(8 if run else 2), 0, -roll*cos(a)*.7]
+            r[side+'Shin'] = [-((14 if run else 5)+knee*lifting**1.3), 0, 0]
+            r[side+'Arm'] = [-(46 if run else 31)*forward-lean, 0, -sign*(4 if run else 3)]
+            r[side+'Elbow'] = [(62 if run else 13)+(16 if run else 27)*max(0, -forward), 0, 0]
+    elif clip == 'sit':
+        breath = sin(2*a)
+        shift = [0, .03*breath, 0]
+        r['Pelvis'] = [-2-.5*breath, 0, 0]
+        r['Head'] = [2+1.2*breath, 9*sin(a), 0]
+        for side, sign in (('Left', -1), ('Right', 1)):
+            r[side+'Thigh'] = [66+2, 0, -sign*3]
+            r[side+'Shin'] = [-74, 0, 0]
+            r[side+'Arm'] = [14+1.5*breath, 0, -sign*3]
+            r[side+'Elbow'] = [38+2*breath, 0, 0]
+    return r, shift
+
+def frames():
+    for clip, (first, last) in CLIPS.items():
+        step = 1 if clip in ('walk', 'run') else 3
+        for frame in range(first, last+1, step):
+            yield frame, clip, (frame-first)/(last-first)
+
 def rotations(bone):
-    out=[]
-    side = -1 if bone.startswith('Left') else 1
-    for frame in [0,12,24,30,34,38,42,46,50,54,60,66,72,78,84,90,96,102,108]:
-        phase=(frame-30)*TAU/24
-        if frame<30: swing=0
-        elif frame<=54: swing=math.sin(phase)
-        elif frame>=90: swing=math.sin((frame-90)*TAU/18)
-        else: swing=0
-        if bone.endswith('Thigh'): angle=side*swing*28
-        elif bone.endswith('Shin'): angle=-max(0,side*swing)*30
-        elif bone.endswith('Arm'): angle=side*swing*-22
-        elif bone.endswith('Elbow'): angle=9+max(0,-side*swing)*18
-        elif bone=='Head': angle=1.2*math.sin(frame*TAU/24)
-        else: angle=0
-        if 60<=frame<=84:
-            if bone.endswith('Thigh'): angle=66
-            elif bone.endswith('Shin'): angle=-74
-        out.append(ints(frame+1)+quat_x(angle))
-    return chunk('KEYS',ints(4)+b''.join(out))
+    """Rotation keys for every joint; the pelvis also carries the bob and sway of the body."""
+    moving = bone == 'Pelvis'
+    out = []
+    for frame, clip, t in frames():
+        r, shift = pose(clip, t)
+        key = ints(frame+1)
+        if moving:
+            key += floats(*(joints[bone][1][i]+shift[i] for i in range(3)))
+        out.append(key + floats(*quat(*r[bone])))
+    return chunk('KEYS', ints(5 if moving else 4) + b''.join(out))
 
 def bone_chunk(name):
     parent, pt=joints[name]
@@ -148,6 +209,6 @@ def bone_chunk(name):
          b''.join(bone_chunk(child) for child,(p,_) in joints.items() if p==name))
 
 root=chunk('NODE',text('Resident')+floats(0,0,0,1,1,1,1,0,0,0)+mesh+
-    chunk('ANIM',ints(0,109)+floats(24))+bone_chunk('Pelvis'))
+    chunk('ANIM',ints(0,LAST_FRAME+1)+floats(24))+bone_chunk('Pelvis'))
 (ROOT/'models/district_resident.b3d').write_bytes(chunk('BB3D',ints(1)+texture_chunk+brush+root))
 print(f'{len(vertices)} vertices, {len(faces)} triangles, {len(joints)} animated joints')

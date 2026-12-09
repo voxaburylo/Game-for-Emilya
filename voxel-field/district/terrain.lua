@@ -186,6 +186,10 @@ end
 
 local extra = {"forest_oak","forest_birch","forest_pine","forest_spruce",
     "wild_grass","wild_fern","wild_berry","wild_flowers","wild_heather","wild_rock"}
+for _,tag in ipairs(dofile(core.get_modpath(core.get_current_modname()).."/wilderness_profiles.lua")) do
+    extra[#extra+1]="wild_turf_a_"..tag
+    extra[#extra+1]="wild_turf_b_"..tag
+end
 local wild_ids
 local function world_ids()
     if wild_ids then return wild_ids end
@@ -222,6 +226,10 @@ local function paint_column(x,z,a,b,c,d,cid,y1,y2,area,data,p2)
         prop,turn=wilderness.decor(x,z,h,mat)
     end
     local item_y=math.floor(h-.5)+1
+    if not prop and not street and not grade and (z>19 or z < -13 or math.abs(x)>55) then
+        prop,turn,item_y=wilderness.turf(x,z,a,b,c,d,mat)
+        item_y=item_y or base+1
+    end
     if prop and item_y<=base then
         -- A climbing mesh occupies this voxel. Wide trees can be rooted a
         -- little farther uphill; small ground cover grows between these cells.
@@ -285,6 +293,33 @@ local function generate(minp,maxp)
     end
 end
 core.register_on_generated(generate)
+
+-- Saves made before the meadow turf keep their bare ground. Grow the turf once,
+-- only on untouched natural cells with open air above them.
+local natural_ground={}
+for _,tag in ipairs(dofile(core.get_modpath(core.get_current_modname()).."/wilderness_profiles.lua")) do
+    for _,mat in ipairs({"meadow","forest","ecotone1","ecotone2","ecotone3"}) do
+        natural_ground[#natural_ground+1]="district:wild_surface_"..mat.."_"..tag
+    end
+end
+local function grow_turf(pos)
+    local x,z=pos.x,pos.z
+    if (math.abs(x)<=55 and z>=-13 and z<=19) or terrain.surface_y(x,z) then return end
+    local a,b,c,d=wilderness.vertex(x,z),wilderness.vertex(x+1,z),wilderness.vertex(x+1,z+1),wilderness.vertex(x,z+1)
+    local h=(a+b+c+d)*.125+.5
+    local mat=wilderness.material(x,z,h,math.max(a,b,c,d)-math.min(a,b,c,d))
+    if wilderness.decor(x,z,h,mat) then return end
+    local turf,turn,y=wilderness.turf(x,z,a,b,c,d,mat)
+    if not turf or y~=pos.y+1 then return end
+    local above={x=x,y=y,z=z}
+    if core.get_node(above).name~="air" or core.is_protected(above,"") then return end
+    core.swap_node(above,{name="district:"..turf,param2=turn})
+end
+core.register_lbm({
+    name="district:meadow_turf_v1", label="Вырастить луговую траву",
+    nodenames=natural_ground, run_at_every_load=false,
+    action=grow_turf,
+})
 
 -- Resurface old natural terrain in place, preserving elevation, rotation, all
 -- construction, undergrowth and animals. Newly generated transition nodes are

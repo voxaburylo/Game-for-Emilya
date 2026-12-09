@@ -24,6 +24,74 @@ function geometry(buffer) {
     return mesh;
 }
 
+// A .rig is one skinned model with its key frames (district-build/export_walk_rigs.py).
+function parseRig(buffer) {
+    const length = new Uint32Array(buffer, 0, 1)[0];
+    const info = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, length)));
+    let at = 4 + length;
+    const packed = new THREE.InterleavedBuffer(new Float32Array(buffer, at, info.vertices * 8), 8);
+    at += info.vertices * 32;
+    const owner = new Uint8Array(buffer, at, info.vertices);
+    at += Math.ceil(info.vertices / 4) * 4;
+    const skinIndex = new Uint16Array(info.vertices * 4), skinWeight = new Float32Array(info.vertices * 4);
+    for (let i = 0; i < info.vertices; i++) { skinIndex[i * 4] = owner[i]; skinWeight[i * 4] = 1; }
+    const mesh = new THREE.BufferGeometry();
+    mesh.setAttribute('position', new THREE.InterleavedBufferAttribute(packed, 3, 0));
+    mesh.setAttribute('normal', new THREE.InterleavedBufferAttribute(packed, 3, 3));
+    mesh.setAttribute('uv', new THREE.InterleavedBufferAttribute(packed, 2, 6));
+    mesh.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
+    mesh.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
+    mesh.setIndex(new THREE.BufferAttribute(new Uint16Array(buffer, at, info.indices), 1));
+    return {mesh, info};
+}
+
+// One animated body. Several animals share a rig's geometry and key frames.
+function makeActor(rig, material) {
+    const {info} = rig;
+    const bones = info.bones.map(spec => {
+        const bone = new THREE.Bone();
+        bone.position.fromArray(spec.position);
+        return bone;
+    });
+    const body = new THREE.SkinnedMesh(rig.mesh, material);
+    info.bones.forEach((spec, i) => (spec.parent < 0 ? body : bones[spec.parent]).add(bones[i]));
+    body.bind(new THREE.Skeleton(bones));
+    body.scale.setScalar(.1);
+    body.frustumCulled = false;
+    const from = bones.map(() => new THREE.Quaternion()), a = new THREE.Quaternion(), b = new THREE.Quaternion();
+    const rest = new THREE.Vector3(), next = new THREE.Vector3();
+    let clip = null, time = 0, blend = 1;
+    function sample(frame) {
+        info.bones.forEach((spec, i) => {
+            const keys = spec.frames;
+            let k = 0;
+            while (k + 2 < keys.length && keys[k + 1] <= frame) k++;
+            const span = keys[k + 1] - keys[k], t = span > 0 ? clamp((frame - keys[k]) / span, 0, 1) : 0;
+            a.fromArray(spec.rotations, k * 4); b.fromArray(spec.rotations, k * 4 + 4); a.slerp(b, t);
+            if (blend < 1) bones[i].quaternion.copy(from[i]).slerp(a, blend); else bones[i].quaternion.copy(a);
+            if (spec.positions) {
+                rest.fromArray(spec.positions, k * 3); next.fromArray(spec.positions, k * 3 + 3);
+                rest.lerp(next, t);
+                if (blend < 1) bones[i].position.lerp(rest, blend); else bones[i].position.copy(rest);
+            }
+        });
+    }
+    return {
+        body,
+        // rate is in key frames per second; the files are authored at info.fps.
+        play(name, rate, dt) {
+            if (name !== clip) {
+                bones.forEach((bone, i) => from[i].copy(bone.quaternion));
+                blend = clip ? 0 : 1; clip = name; time = 0;
+            }
+            const [first, last] = info.clips[name];
+            time = (time + dt * rate) % (last - first);
+            blend = Math.min(1, blend + dt * 5);
+            sample(first + time);
+        },
+    };
+}
+
 // Browsers that cannot create a WebGL context can still explore the same map.
 async function mapWalk(world) {
     const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d');
@@ -65,7 +133,7 @@ async function mapWalk(world) {
 async function play() {
     const world = await (await getAsset('valley.json')).json();
     let renderer;
-    try { renderer = new THREE.WebGLRenderer({antialias:false, alpha:false, powerPreference:'low-power'}); }
+    try { renderer = new THREE.WebGLRenderer({antialias:true, alpha:false, powerPreference:'low-power'}); }
     catch { return mapWalk(world); }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     host.append(renderer.domElement);
@@ -87,6 +155,7 @@ async function play() {
     function texture(url) {
         if (!textures.has(url)) textures.set(url,textureLoader.loadAsync(url).then(t=>{
             t.colorSpace=THREE.SRGBColorSpace;
+            t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
             return t;
         }));
         return textures.get(url);
@@ -120,32 +189,134 @@ async function play() {
         if (!groups.has(type)) groups.set(type,[]);
         groups.get(type).push([x,z,rotation]);
     }
-    const actors={};
-    await Promise.all([...groups.keys(),'resident','deer','fox'].map(async type=>{
-        const actor=!groups.has(type);
-        const skin=actor?(type==='resident'?'resident':'wildlife_fur'):type.startsWith('wild_')?'wild_plants':type;
+    // Leaf and blade edges are cut out of textures that carry leaf colour under the
+    // cut, so the smaller mip levels stay green and distant crowns stay steady.
+    const cutout=(map,side=THREE.DoubleSide)=>new THREE.MeshLambertMaterial({map,side,alphaTest:.4});
+    const rigs={};
+    await Promise.all([...groups.keys()].map(async type=>{
+        const skin=type.startsWith('wild_')?'wild_plants':type;
         const [file,map]=await Promise.all([getAsset(type+'.mesh').then(r=>r.arrayBuffer()),texture('../district/textures/district_'+skin+'.png')]);
+        // Tree crowns already carry a back for every leaf card. Drawing both sides of
+        // both copies made lit and shaded leaves fight for the same pixels and flicker.
         const model=geometry(file);
-        const material=new THREE.MeshLambertMaterial({map,side:THREE.DoubleSide,alphaTest:actor?0:.45});
-        if(actor) {
-            const mesh=new THREE.Mesh(model,material);
-            mesh.scale.setScalar(.1); scene.add(mesh); actors[type]=mesh;
-        } else {
-            const entries=groups.get(type), mesh=new THREE.InstancedMesh(model,material,entries.length);
-            const pose=new THREE.Object3D();
-            entries.forEach(([x,z,turn],i)=>{
-                pose.position.set(x,ground(x,z)+.45,z);
-                pose.rotation.y=turn*Math.PI/2; pose.updateMatrix();
-                mesh.setMatrixAt(i,pose.matrix);
-            });
-            scene.add(mesh);
+        let side=type.startsWith('forest_')?THREE.FrontSide:THREE.DoubleSide;
+        if(type.startsWith('wild_')&&type!=='wild_rock'){
+            // Small plants are single cards: light both faces like the ground beneath.
+            const count=model.getAttribute('position').count, order=Array.from(model.index.array);
+            model.setAttribute('normal',new THREE.Float32BufferAttribute(new Array(count).fill([0,1,0]).flat(),3));
+            for(let i=0,n=order.length;i<n;i+=3) order.push(order[i],order[i+2],order[i+1]);
+            model.setIndex(order); side=THREE.FrontSide;
         }
-    }));
-    const resident=actors.resident;
+        const entries=groups.get(type), mesh=new THREE.InstancedMesh(model,cutout(map,side),entries.length);
+        const pose=new THREE.Object3D();
+        entries.forEach(([x,z,turn],i)=>{
+            pose.position.set(x,ground(x,z)+.45,z);
+            pose.rotation.y=turn*Math.PI/2; pose.updateMatrix();
+            mesh.setMatrixAt(i,pose.matrix);
+        });
+        scene.add(mesh);
+    }).concat(['resident','deer','fox'].map(async type=>{
+        const [file,map]=await Promise.all([getAsset(type+'.rig').then(r=>r.arrayBuffer()),
+            texture('../district/textures/district_'+(type==='resident'?'resident':'wildlife_fur')+'.png')]);
+        rigs[type]={rig:parseRig(file),material:new THREE.MeshLambertMaterial({map})};
+    })));
+    const spawn=type=>{const actor=makeActor(rigs[type].rig,rigs[type].material);scene.add(actor.body);return actor;};
+
+    // Meadow turf: one tuft of leaning cards per grassy cell, swaying in the wind.
+    const sway={value:0};
+    if(world.turf){
+        const cells=[];
+        for(let j=0;j<depth-1;j++) for(let i=0;i<width-1;i++) if(world.turf[j*width+i]!=='0') cells.push([i,j,world.turf[j*width+i]==='2']);
+        let seed=7;
+        const random=()=>(seed=(seed*16807)%2147483647)/2147483647;
+        const points=[],coords=[],faces=[];
+        for(let card=0;card<7;card++){
+            const angle=card?Math.PI*2*(card+random()*.5-.25)/6:0, radius=card?.26+random()*.14:0;
+            const cx=radius*Math.cos(angle),cz=radius*Math.sin(angle),facing=random()*Math.PI*2;
+            const half=.28+random()*.09,tall=.26+random()*.14,lean=card%2?.06+random()*.08:tall*(.9+random()*.35);
+            const dx=Math.cos(facing)*half,dz=Math.sin(facing)*half,nx=-Math.sin(facing)*lean,nz=Math.cos(facing)*lean;
+            const u=Math.floor(random()*2)*.5,k=points.length/3;
+            points.push(cx-dx,-.03,cz-dz, cx+dx,-.03,cz+dz, cx+dx+nx,tall,cz+dz+nz, cx-dx+nx,tall,cz-dz+nz);
+            coords.push(u+.004,.004, u+.496,.004, u+.496,.996, u+.004,.996);
+            // Both windings: the back of a card is lit like its front.
+            faces.push(k,k+1,k+2,k,k+2,k+3,k,k+2,k+1,k,k+3,k+2);
+        }
+        const tuft=new THREE.BufferGeometry();
+        tuft.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+        tuft.setAttribute('uv',new THREE.Float32BufferAttribute(coords,2));
+        // Lit like the ground beneath, whichever way a card faces.
+        tuft.setAttribute('normal',new THREE.Float32BufferAttribute(new Array(points.length/3).fill([0,1,0]).flat(),3));
+        tuft.setIndex(faces);
+        const blades=cutout(await texture('../district/textures/district_wild_turf.png'),THREE.FrontSide);
+        blades.onBeforeCompile=shader=>{
+            shader.uniforms.sway=sway;
+            shader.vertexShader='uniform float sway;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+                `#include <begin_vertex>
+                float gust=sway+instanceMatrix[3].x*.37+instanceMatrix[3].z*.23;
+                transformed.x+=(sin(gust)+.4*sin(gust*2.3))*.07*uv.y;
+                transformed.z+=cos(gust*.8)*.04*uv.y;`);
+        };
+        const turf=new THREE.InstancedMesh(tuft,blades,cells.length);
+        const pose=new THREE.Object3D(),up=new THREE.Vector3(0,1,0),slope=new THREE.Vector3(),spin=new THREE.Quaternion();
+        cells.forEach(([i,j,tall],n)=>{
+            const x=i+x0+.5,z=j+z0+.5;
+            pose.position.set(x,ground(x,z),z);
+            // Stand on the slope, then turn about it so that no two tufts match.
+            slope.set(ground(x-.5,z)-ground(x+.5,z),1,ground(x,z-.5)-ground(x,z+.5)).normalize();
+            pose.quaternion.setFromUnitVectors(up,slope).multiply(spin.setFromAxisAngle(up,random()*Math.PI*2));
+            const size=.9+random()*.3;
+            pose.scale.set(size,size*(tall?1.3:1),size); pose.updateMatrix();
+            turf.setMatrixAt(n,pose.matrix);
+        });
+        scene.add(turf);
+    }
+
+    // Animals keep to a home range: they stand, graze, stroll and bolt from the resident.
+    const habits={deer:{speed:1.18,dash:3.35,fear:4.1,range:6,walk:21,run:20},
+        fox:{speed:.87,dash:2.95,fear:3.2,range:5,walk:32,run:32}};
+    const animals=[['deer',-16,44],['fox',-10,49],['deer',-19.5,46.5],['deer',-27,71],['fox',-6,82]]
+        .filter(([,x,z])=>ground(x,z)>5.2)
+        .map(([type,x,z],n)=>({...habits[type],actor:spawn(type),home:[x,z],x,z,yaw:n*2.1,goal:null,
+            wait:1+n*1.7,mood:'idle',alarm:0}));
+    function wander(animal,dt,person){
+        const fromX=animal.x-person.x,fromZ=animal.z-person.z;
+        animal.alarm=Math.max(0,animal.alarm-dt);
+        let fled=false;
+        if(!animal.alarm&&Math.hypot(fromX,fromZ)<animal.fear){animal.alarm=5.5;fled=true;}
+        if(!animal.goal){animal.wait-=dt;}
+        if(fled||(!animal.goal&&animal.wait<=0)){
+            let angle=fled?Math.atan2(fromZ,fromX)+(Math.random()-.5)*.65:Math.random()*Math.PI*2;
+            const far=fled?3.4:1.8+Math.random()*2.4;
+            let gx=animal.x+Math.cos(angle)*far,gz=animal.z+Math.sin(angle)*far;
+            if(Math.hypot(gx-animal.home[0],gz-animal.home[1])>animal.range){
+                angle=Math.atan2(animal.home[1]-animal.z,animal.home[0]-animal.x)+(Math.random()-.5);
+                gx=animal.x+Math.cos(angle)*far;gz=animal.z+Math.sin(angle)*far;
+            }
+            if(ground(gx,gz)>5.2){animal.goal=[gx,gz];animal.mood=fled?'run':'walk';}
+            else animal.wait=1.2;
+        }
+        if(animal.goal){
+            const dx=animal.goal[0]-animal.x,dz=animal.goal[1]-animal.z,left=Math.hypot(dx,dz);
+            if(left<.12){
+                animal.goal=null;animal.wait=3+Math.random()*5;animal.mood=Math.random()<.5?'browse':'idle';
+            }else{
+                const step=Math.min(left,(animal.mood==='run'?animal.dash:animal.speed)*dt);
+                animal.x+=dx/left*step;animal.z+=dz/left*step;
+                const turn=((Math.atan2(dx,dz)-animal.yaw+Math.PI)%(Math.PI*2)+Math.PI*2)%(Math.PI*2)-Math.PI;
+                animal.yaw+=clamp(turn,-dt*3.7,dt*3.7);
+            }
+        }
+        const {body}=animal.actor;
+        body.position.set(animal.x,ground(animal.x,animal.z),animal.z);
+        body.rotation.y=animal.yaw+Math.PI;
+        animal.actor.play(animal.mood,animal.mood==='run'?animal.run:animal.mood==='walk'?animal.walk:24,dt);
+    }
+    const person=spawn('resident');
+    const resident=person.body;
     let yaw=0, pitch=.39, side=0, forward=0, look=null, joystick=null, target=null;
     const keys=new Set(), ray=new THREE.Raycaster();
     function reset() {
-        resident.position.set(-15,ground(-15,36),36); resident.rotation.y=0;
+        resident.position.set(-15,ground(-15,36),36); resident.rotation.y=Math.PI;
         yaw=0; pitch=.39; target=null;
     }
     reset(); document.querySelector('#center').onclick=reset;
@@ -180,7 +351,7 @@ async function play() {
     window.addEventListener('keydown',e=>{keys.add(e.code);});
     window.addEventListener('keyup',e=>keys.delete(e.code));
     window.addEventListener('blur',()=>{keys.clear();release();look=null;});
-    let last=0, gait=0, elapsed=0;
+    let last=0, elapsed=0;
     function frame(now) {
         const dt=Math.min(.05,(now-last)/1000);last=now;elapsed+=dt;
         const f=forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
@@ -193,18 +364,23 @@ async function play() {
             if(d<.18){dx=dz=0;target=null;}else{dx/=d;dz/=d;}
         }
         const speed=Math.hypot(dx,dz);
+        let pace=0;
         if(speed>.01){
-            const step=3.5*dt/Math.max(1,speed);
+            // A light push on the stick is a stroll, a full push a jog.
+            pace=3.4*Math.min(1,speed);
+            const step=pace*dt/speed;
             const x=clamp(p.x+dx*step,x0+3,x0+width-4), z=clamp(p.z+dz*step,z0+3,z0+depth-4);
-            if(ground(x,z)>4.4){p.x=x;p.z=z;}else target=null;
-            resident.rotation.y=Math.atan2(dx,dz)+Math.PI;gait+=dt*9;
+            if(ground(x,z)>4.4){p.x=x;p.z=z;}else{target=null;pace=0;}
+            const turn=((Math.atan2(dx,dz)+Math.PI-resident.rotation.y+Math.PI)%(Math.PI*2)+Math.PI*2)%(Math.PI*2)-Math.PI;
+            resident.rotation.y+=clamp(turn,-dt*11,dt*11);
         }
-        p.y=ground(p.x,p.z)+(speed>.01?Math.abs(Math.sin(gait))*.055:0);
-        for(const [name,x,z,rate] of [['deer',-16,44,.19],['fox',-10,49,.32]]){
-            const animal=actors[name],t=elapsed*rate;
-            const ax=x+1.3*Math.sin(t),az=z+1.8*Math.cos(t);
-            animal.position.set(ax,ground(ax,az),az); animal.rotation.y=Math.atan2(1.3*Math.cos(t),-1.8*Math.sin(t))+Math.PI;
-        }
+        p.y=ground(p.x,p.z);
+        // One walking cycle covers about 1.7 m, a jogging cycle about 3 m.
+        if(pace<.2) person.play('idle',24,dt);
+        else if(pace<2.2) person.play('walk',Math.max(14,24*pace/1.7),dt);
+        else person.play('run',16*pace/3,dt);
+        for(const animal of animals) wander(animal,dt,p);
+        sway.value=elapsed*1.6;
         const distance=9*Math.cos(pitch);
         const cx=p.x-Math.sin(yaw)*distance,cz=p.z-Math.cos(yaw)*distance;
         camera.position.set(cx,Math.max(p.y+1.35+9*Math.sin(pitch),ground(cx,cz)+1.4),cz);

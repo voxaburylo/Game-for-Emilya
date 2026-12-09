@@ -3,7 +3,9 @@
 local resident = {}
 local mesh = 'district_resident.b3d'
 local texture = 'district_resident.png'
-local idle, walk, sit, run = {x=0,y=24}, {x=30,y=54}, {x=60,y=84}, {x=90,y=108}
+-- Frame ranges authored by tools/make_resident.py.
+local idle, walk, sit, run = {x=0,y=144}, {x=150,y=174}, {x=180,y=228}, {x=234,y=250}
+resident.clips = {idle=idle, walk=walk, sit=sit, run=run}
 core.register_on_mods_loaded(function()
     if not rawget(_G, 'mcl_player') then return end
     local clips = {

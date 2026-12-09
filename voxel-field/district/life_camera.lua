@@ -26,17 +26,32 @@ local function copy_appearance(player, state)
         backface_culling=props.backface_culling, use_texture_alpha=props.use_texture_alpha,
         is_visible=true,
     })
-    state.frames = nil
+    state.clip = nil
 end
 
-local function copy_animation(player, state)
-    local frames, speed, blend, loop = player:get_animation()
-    if not frames then return end
-    local old = state.frames
-    if old and old.x == frames.x and old.y == frames.y and state.speed == speed and
-            state.blend == blend and state.loop == loop then return end
-    state.avatar:set_animation(frames, speed, blend, loop)
-    state.frames, state.speed, state.blend, state.loop = frames, speed, blend, loop
+-- The owner's avatar is animated from the resident's real movement. Walking to
+-- a tapped place or with the touch stick then looks the same as using the keys.
+local clips = resident.clips
+local function animate(player, state, dt)
+    local frames = player:get_animation()
+    local v = player:get_velocity() or zero
+    local speed = math.sqrt(v.x * v.x + v.z * v.z)
+    state.pace = (state.pace or 0) + (speed - (state.pace or 0)) * math.min(1, dt * 9)
+    local clip, rate
+    if frames and frames.x == clips.sit.x and state.pace < 0.25 then
+        clip, rate = clips.sit, 20
+    elseif state.pace < 0.25 or (state.clip == clips.idle and state.pace < 0.45) then
+        clip, rate = clips.idle, 24
+    elseif state.pace < 2.2 or (state.clip == clips.walk and state.pace < 2.6) then
+        -- One walking cycle covers about 1.7 m, a jogging cycle about 3 m.
+        clip, rate = clips.walk, math.max(14, 24 * state.pace / 1.7)
+    else
+        clip, rate = clips.run, 16 * state.pace / 3.0
+    end
+    rate = math.floor(rate / 3 + 0.5) * 3
+    if state.clip == clip and state.rate == rate then return end
+    state.avatar:set_animation(clip, rate, state.clip == clip and 0 or 0.18, true)
+    state.clip, state.rate = clip, rate
 end
 
 mt.register_entity(avatar_type, {
@@ -55,7 +70,7 @@ mt.register_entity(avatar_type, {
         state.avatar = self.object
         state.appearance = nil
         copy_appearance(player, state)
-        copy_animation(player, state)
+        animate(player, state, 0)
     end,
     on_deactivate = function(self)
         local state = self.owner and following[self.owner]
@@ -63,8 +78,62 @@ mt.register_entity(avatar_type, {
     end,
 })
 
+-- A tree is one node with a crown several metres wide. A camera inside a crown
+-- shows flashing leaf cards across the whole screen, so it moves in closer.
+local crowns = {}
+for species, crown in pairs({oak={4.4, 7.0}, birch={2.7, 7.6}, pine={2.9, 10.0}, spruce={2.4, 9.0}}) do
+    crowns[mt.get_current_modname() .. ':forest_' .. species] = crown
+end
+local crown_names = {}
+for name in pairs(crowns) do crown_names[#crown_names + 1] = name end
+local reaches = {distance, 9, 7, 5.2, 3.8}
+
+local function nearby_trees(state, pos)
+    local seen = state.tree_origin
+    if seen and math.abs(seen.x - pos.x) < 3 and math.abs(seen.z - pos.z) < 3 and
+            math.abs(seen.y - pos.y) < 2 then return state.trees end
+    state.tree_origin = pos
+    state.trees = {}
+    for _, at in ipairs(mt.find_nodes_in_area({x=pos.x - 19, y=pos.y - 9, z=pos.z - 19},
+            {x=pos.x + 19, y=pos.y + 12, z=pos.z + 19}, crown_names)) do
+        local crown = crowns[mt.get_node(at).name]
+        if crown then state.trees[#state.trees + 1] = {x=at.x, y=at.y, z=at.z, radius=crown[1], top=crown[2]} end
+    end
+    return state.trees
+end
+
+local function clear_reach(player, state, pitch)
+    local pos = player:get_pos()
+    local trees = nearby_trees(state, pos)
+    if #trees == 0 then return distance end
+    local yaw = player:get_look_horizontal()
+    local fx, fz = -math.sin(yaw), math.cos(yaw)
+    for _, reach in ipairs(reaches) do
+        local back = reach * math.cos(pitch) - 1.2
+        local x, z = pos.x - fx * back, pos.z - fz * back
+        local y = pos.y + 1.0 + reach * math.sin(pitch)
+        local free = true
+        for _, tree in ipairs(trees) do
+            local dx, dz, dy = x - tree.x, z - tree.z, y - tree.y
+            if dy > 1.6 and dy < tree.top and dx * dx + dz * dz < tree.radius * tree.radius then
+                free = false
+                break
+            end
+        end
+        if free then return reach end
+    end
+    return reaches[#reaches]
+end
+
 local function update_offset(player, state, pitch, force)
-    if not force and math.abs((state.last_pitch or -1) - pitch) < 0.002 then return end
+    local goal = clear_reach(player, state, pitch)
+    local reach = state.reach or goal
+    -- Glide between distances instead of jumping.
+    reach = reach + math.max(-1.1, math.min(1.1, goal - reach))
+    if not force and math.abs((state.last_pitch or -1) - pitch) < 0.002 and
+            math.abs(reach - (state.reach or -1)) < 0.01 then return end
+    state.reach = reach
+    local distance = reach
     -- Luanti eye offsets are in tenths of a node and rotate about the player's
     -- yaw. Aim a little ahead of the resident to show the road and front doors.
     local eye = player:get_properties().eye_height or 1.625
@@ -145,7 +214,7 @@ function life.update(dt, inspecting)
                     state.next_appearance = 1
                     copy_appearance(player, state)
                 end
-                copy_animation(player, state)
+                animate(player, state, dt)
             else
                 -- Can happen when the player's mapblock unloads on teleport.
                 mt.add_entity(player:get_pos(), avatar_type, name)

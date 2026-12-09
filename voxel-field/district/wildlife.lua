@@ -6,16 +6,17 @@ district_wildlife = wildlife
 local alive, observers = {}, {}
 local cap = 10
 local species = {
-    deer = {label="Лесной олень", speed=1.18, dash=3.35, fear=4.1, range=6.0,
+    deer = {label="Лесной олень", speed=1.18, dash=3.35, fear=4.1, range=6.0, walk_rate=21, run_rate=20,
             box={-.27,0,-.56,.27,1.57,.59}},
-    fox = {label="Рыжая лиса", speed=.87, dash=2.95, fear=3.2, range=5.0,
+    fox = {label="Рыжая лиса", speed=.87, dash=2.95, fear=3.2, range=5.0, walk_rate=32, run_rate=32,
            box={-.15,0,-.34,.15,.67,.39}},
 }
 local glade = {
     {id="glade/deer", species="deer", x=-16, z=39, heading=-1.24, seed=14329},
     {id="glade/fox", species="fox", x=-10, z=44, heading=1.12, seed=9619},
 }
-local clips = {idle={x=0,y=32}, browse={x=66,y=102}, walk={x=36,y=60}}
+-- Frame ranges authored by tools/make_wildlife.py.
+local clips = {idle={x=0,y=96}, walk={x=100,y=124}, browse={x=130,y=274}, run={x=280,y=296}}
 
 local function town(x,z)
     return x >= -59 and x <= 59 and z >= -17 and z <= 21
@@ -82,7 +83,7 @@ end
 
 local function play(self, clip, rate)
     if self.clip==clip and self.rate==rate then return end
-    self.object:set_animation(clips[clip],rate,0,true)
+    self.object:set_animation(clips[clip],rate,self.clip==clip and 0 or .22,true)
     self.clip,self.rate=clip,rate
 end
 
@@ -93,8 +94,8 @@ end
 
 local function rest(self,delay)
     self.goal=nil
-    self.timer=delay or (2+random_unit(self)*4)
-    play(self,random_unit(self)<.42 and "browse" or "idle",13)
+    self.timer=delay or (3+random_unit(self)*5)
+    play(self,random_unit(self)<.5 and "browse" or "idle",24)
 end
 
 local function plan(self,pos,viewer,alarmed)
@@ -115,7 +116,8 @@ local function plan(self,pos,viewer,alarmed)
     if not next_y or math.abs(next_y-pos.y)>distance*.75 then rest(self,1.2);return end
     self.goal={x=x,z=z}
     self.stride=alarmed and spec.dash or spec.speed
-    play(self,"walk",alarmed and 34 or 19)
+    -- Rates match each animal's stride, so that hooves do not slide.
+    if alarmed then play(self,"run",spec.run_rate) else play(self,"walk",spec.walk_rate) end
 end
 
 local function simulate(self,dt)
@@ -170,7 +172,7 @@ for key,spec in pairs(species) do
             alive[h.id]=self
             self.object:set_armor_groups({immortal=1})
             self.object:set_yaw(self.yaw)
-            play(self,"idle",14)
+            play(self,"idle",24)
         end,
         on_step=function(self,dt) if self.home then simulate(self,dt) end end,
         on_deactivate=function(self)

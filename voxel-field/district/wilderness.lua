@@ -246,4 +246,22 @@ function W.decor(x,z,y,mat,old_entry)
         return 'wild_grass',seed%4
     end
 end
+-- Meadow turf for a cell that has no larger plant: the node name without the
+-- mod prefix, its facedir and the height of its node. a..d are the cell's corner
+-- heights in half-metre steps.
+function W.turf(x,z,a,b,c,d,mat)
+    local grade=max(a,b,c,d)-min(a,b,c,d)
+    local y=(a+b+c+d)*.125+.5
+    if (mat~='meadow' and mat~='forest') or grade>2 or y<6.6 then return end
+    if trail_distance(x,z)<1.3 then return end
+    local seed=hash(x,z,67)
+    local patch=sin(x*.31+z*.17)+cos(z*.27-x*.13)
+    local share=(mat=='forest' and 38 or 84)+floor(patch*9)
+    if seed%100>=share then return end
+    local base=floor(min(a,b,c,d)/2)
+    local offset=base*2
+    local p=oriented[(((a-offset)*8+b-offset)*8+c-offset)*8+d-offset]
+    if not p then return end
+    return 'wild_turf_'..(seed%3==0 and 'b' or 'a')..'_'..p[1],p[2],base+p[3]+1
+end
 return W

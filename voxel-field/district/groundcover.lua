@@ -11,13 +11,22 @@ local entries = {
     rock    = {label = "Выход породы", solid = true, box = {-0.52,-0.5,-0.30,0.41,-0.18,0.32}},
 }
 
+-- Meadow turf has one mesh per terrain profile (tools/make_groundcover.py): the
+-- node sits above its ground cell, turns with it and follows its slope.
+for _, tag in ipairs(dofile(mt.get_modpath(mt.get_current_modname()) .. "/wilderness_profiles.lua")) do
+    for _, shape in ipairs({"a", "b"}) do
+        entries["turf_" .. shape .. "_" .. tag] = {label = "Луговая трава",
+            texture = "district_wild_turf.png", box = {-0.5, -0.5, -0.5, 0.5, -0.2, 0.5}}
+    end
+end
+
 for id, entry in pairs(entries) do
     local box = {type = "fixed", fixed = entry.box}
     mt.register_node(prefix .. id, {
         description = entry.label,
         drawtype = "mesh",
         mesh = "district_wild_" .. id .. ".obj",
-        tiles = {{name = "district_wild_plants.png", backface_culling = entry.solid == true}},
+        tiles = {{name = entry.texture or "district_wild_plants.png", backface_culling = entry.solid == true}},
         use_texture_alpha = entry.solid and "opaque" or "clip",
         paramtype = "light",
         paramtype2 = "facedir",
