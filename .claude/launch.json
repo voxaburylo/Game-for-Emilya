@@ -2,11 +2,10 @@
   "version": "0.0.1",
   "configurations": [
     {
-      "name": "island",
-      "runtimeExecutable": "node",
-      "runtimeArgs": ["server.cjs"],
-      "port": 8097,
-      "env": { "PORT": "8097" }
+      "name": "riverside",
+      "runtimeExecutable": "python3",
+      "runtimeArgs": ["-m", "http.server", "8097", "--bind", "127.0.0.1", "--directory", "voxel-field"],
+      "port": 8097
     }
   ]
 }

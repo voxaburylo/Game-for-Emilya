@@ -1,9 +1,5 @@
-tools/
-*.zip
 audio/response-*
 Thumbs.db
 .DS_Store
 node_modules/
-
-*.blend1
-*.blend2
+__pycache__/
