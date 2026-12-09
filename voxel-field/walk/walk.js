@@ -59,6 +59,7 @@ function makeActor(rig, material) {
     body.scale.setScalar(.1);
     body.frustumCulled = false;
     const from = bones.map(() => new THREE.Quaternion()), a = new THREE.Quaternion(), b = new THREE.Quaternion();
+    const fromPosition = bones.map(() => new THREE.Vector3());
     const rest = new THREE.Vector3(), next = new THREE.Vector3();
     let clip = null, time = 0, blend = 1;
     function sample(frame) {
@@ -72,7 +73,7 @@ function makeActor(rig, material) {
             if (spec.positions) {
                 rest.fromArray(spec.positions, k * 3); next.fromArray(spec.positions, k * 3 + 3);
                 rest.lerp(next, t);
-                if (blend < 1) bones[i].position.lerp(rest, blend); else bones[i].position.copy(rest);
+                if (blend < 1) bones[i].position.copy(fromPosition[i]).lerp(rest, blend); else bones[i].position.copy(rest);
             }
         });
     }
@@ -81,8 +82,10 @@ function makeActor(rig, material) {
         // rate is in key frames per second; the files are authored at info.fps.
         play(name, rate, dt) {
             if (name !== clip) {
-                bones.forEach((bone, i) => from[i].copy(bone.quaternion));
-                blend = clip ? 0 : 1; clip = name; time = 0;
+                const locomotion = (clip === 'walk' || clip === 'run') && (name === 'walk' || name === 'run');
+                const phase = locomotion ? time / (info.clips[clip][1]-info.clips[clip][0]) : 0;
+                bones.forEach((bone,i)=>{from[i].copy(bone.quaternion);fromPosition[i].copy(bone.position);});
+                blend = clip ? 0 : 1; clip = name; time = phase * (info.clips[name][1]-info.clips[name][0]);
             }
             const [first, last] = info.clips[name];
             time = (time + dt * rate) % (last - first);
@@ -96,7 +99,9 @@ function makeActor(rig, material) {
 async function mapWalk(world) {
     const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d');
     host.append(canvas);
-    const atlas=new Image(); atlas.src='ground.jpg'; await atlas.decode();
+    const atlas=new Image(); atlas.src='map-ground.jpg';
+    const sprites=new Image(); sprites.src='map-sprites.png';
+    await Promise.all([sprites.decode(),atlas.decode()]);
     const overview=Array.from(world.plants).filter(row=>row[2].startsWith('forest_'));
     let x=-15,z=36,dx=0,dz=0,target=null,active=null;
     hint.textContent='Вид сверху · веди джойстик или коснись тропы';
@@ -122,10 +127,20 @@ async function mapWalk(world) {
         ctx.fillStyle='#728975';ctx.fillRect(0,0,w,h);
         ctx.save();ctx.translate(w/2,h/2);ctx.scale(scale,-scale);ctx.translate(-x,-z);
         ctx.drawImage(atlas,world.x-.5,world.z-.5,world.width-1,world.depth-1);
-        function dot(cx,cz,r,color){ctx.fillStyle=color;ctx.beginPath();ctx.arc(cx,cz,r,0,Math.PI*2);ctx.fill();}
-        for(const [tx,tz] of overview){if(Math.abs(tx-x)*scale<w/2+25&&Math.abs(tz-z)*scale<h/2+25){dot(tx,tz,1.6,'#335b43');dot(tx-.35,tz+.3,1.15,'#51744e');}}
-        dot(-16+Math.sin(now/4000),44,0.55,'#ae744d');dot(-10,49+Math.cos(now/3500),.38,'#b95d31');
-        dot(x,z,.68,'#fff');dot(x,z,.45,'#32655f');ctx.restore();requestAnimationFrame(frame);
+        const visible=[];
+        const kinds=['forest_oak','forest_birch','forest_pine','forest_spruce'];
+        for(const [tx,tz,type] of overview){
+            if(Math.abs(tx-x)*scale<w/2+65&&Math.abs(tz-z)*scale<h/2+90)
+                visible.push([tx,tz,kinds.indexOf(type),7.4]);
+        }
+        visible.push([x,z,4,2.7],[-16+Math.sin(now/4000),44,5,3.15],[-10,49+Math.cos(now/3500),6,1.9]);
+        visible.sort((a,b)=>b[1]-a[1]);
+        for(const [tx,tz,kind,span] of visible){
+            ctx.save();ctx.translate(tx,tz);ctx.scale(1,-1);
+            ctx.drawImage(sprites,kind*160,0,160,160,-span*.5,-span*.78,span,span);
+            ctx.restore();
+        }
+        ctx.restore();requestAnimationFrame(frame);
     }
     statusBox.hidden=true;requestAnimationFrame(frame);
 }
@@ -138,8 +153,11 @@ async function play() {
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     host.append(renderer.domElement);
     const scene = new THREE.Scene();
-    scene.background = new THREE.Color(0xc4dbe2);
-    scene.fog = new THREE.FogExp2(0xc4dbe2, .013);
+    const sky = new THREE.CubeTextureLoader().setPath('../district/textures/').load(
+        ['east','west','up','down','south','north'].map(face=>'district_terrain_sky_'+face+'.jpg'));
+    sky.colorSpace=THREE.SRGBColorSpace;
+    scene.background = sky;
+    scene.fog = new THREE.FogExp2(0xbdd9e3, .008);
     const camera = new THREE.PerspectiveCamera(52, 1, .12, 175);
     function resize() {
         renderer.setSize(host.clientWidth, host.clientHeight);
@@ -147,8 +165,8 @@ async function play() {
         camera.updateProjectionMatrix();
     }
     resize(); window.addEventListener('resize',resize);
-    scene.add(new THREE.HemisphereLight(0xfff8e4,0x84927a,1.65));
-    const sun = new THREE.DirectionalLight(0xfff0d4,1.5);
+    scene.add(new THREE.HemisphereLight(0xd8eeff,0x9d956c,1.22));
+    const sun = new THREE.DirectionalLight(0xffe5af,1.85);
     sun.position.set(-40,70,22); scene.add(sun);
     const textureLoader = new THREE.TextureLoader();
     const textures = new Map();
@@ -182,7 +200,7 @@ async function play() {
     terrain.setIndex(triangles); terrain.computeVertexNormals();
     const land = new THREE.Mesh(terrain,new THREE.MeshLambertMaterial({map:await texture('ground.jpg')}));
     scene.add(land);
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(width-1,depth-1),new THREE.MeshLambertMaterial({color:0x78aba8}));
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(width-1,depth-1),new THREE.MeshPhongMaterial({color:0x439b98,shininess:70,specular:0xa6e2d9,envMap:sky,reflectivity:.24}));
     water.rotation.x=-Math.PI/2; water.position.set(x0+(width-1)/2,4.38,z0+(depth-1)/2); scene.add(water);
     const groups = new Map();
     for(const [x,z,type,rotation] of world.plants) {
@@ -192,6 +210,13 @@ async function play() {
     // Leaf and blade edges are cut out of textures that carry leaf colour under the
     // cut, so the smaller mip levels stay green and distant crowns stay steady.
     const cutout=(map,side=THREE.DoubleSide)=>new THREE.MeshLambertMaterial({map,side,alphaTest:.4});
+    const breeze={value:0};
+    water.material.onBeforeCompile=shader=>{
+        shader.uniforms.forestTime=breeze;
+        shader.vertexShader='varying vec2 riverUV;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nriverUV=position.xy;');
+        shader.fragmentShader='uniform float forestTime; varying vec2 riverUV;\n'+shader.fragmentShader.replace('#include <normal_fragment_maps>',
+            '#include <normal_fragment_maps>\nnormal=normalize(normal+mat3(viewMatrix)*vec3(.085*cos(riverUV.x*2.4+riverUV.y+forestTime),0.,.055*sin(riverUV.y*3.2-forestTime)));');
+    };
     const rigs={};
     await Promise.all([...groups.keys()].map(async type=>{
         const skin=type.startsWith('wild_')?'wild_plants':type;
@@ -208,10 +233,18 @@ async function play() {
             model.setIndex(order); side=THREE.FrontSide;
         }
         const entries=groups.get(type), mesh=new THREE.InstancedMesh(model,cutout(map,side),entries.length);
+        const isTree=type.startsWith('forest_');
+        if(isTree) mesh.material.onBeforeCompile=shader=>{
+            shader.uniforms.windTime=breeze;
+            shader.vertexShader='uniform float windTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+                '#include <begin_vertex>\nfloat crown=smoothstep(2.,9.,position.y); transformed.x+=crown*(.065*sin(windTime+instanceMatrix[3].x*.6)+.032*sin(2.2*windTime+position.z));');
+        };
         const pose=new THREE.Object3D();
         entries.forEach(([x,z,turn],i)=>{
             pose.position.set(x,ground(x,z)+.45,z);
-            pose.rotation.y=turn*Math.PI/2; pose.updateMatrix();
+            pose.rotation.y=turn*Math.PI/2;
+            if(isTree) pose.scale.setScalar(.94+.11*(.5+.5*Math.sin(x*13+z*7)));
+            pose.updateMatrix();
             mesh.setMatrixAt(i,pose.matrix);
         });
         scene.add(mesh);
@@ -220,7 +253,27 @@ async function play() {
             texture('../district/textures/district_'+(type==='resident'?'resident':'wildlife_fur')+'.png')]);
         rigs[type]={rig:parseRig(file),material:new THREE.MeshLambertMaterial({map})};
     })));
-    const spawn=type=>{const actor=makeActor(rigs[type].rig,rigs[type].material);scene.add(actor.body);return actor;};
+    // Small contact shadows follow the feet without a second scene render.
+    const pixels=new Uint8Array(32*32*4);
+    for(let y=0;y<32;y++) for(let x=0;x<32;x++){
+        const radius=((x-15.5)**2+(y-15.5)**2)/240;
+        const offset=(y*32+x)*4;
+        pixels.set([38,38,26,Math.round(92*Math.max(0,1-radius)**2)],offset);
+    }
+    const shadowMap=new THREE.DataTexture(pixels,32,32);
+    shadowMap.magFilter=THREE.LinearFilter;shadowMap.needsUpdate=true;
+    const shadeMaterial=new THREE.MeshBasicMaterial({map:shadowMap,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
+    const shadePlane=new THREE.PlaneGeometry(1,1);
+    const actorShadows=[];
+    const shadeAxis=new THREE.Vector3(0,0,1);
+    function spawn(type){
+        const actor=makeActor(rigs[type].rig,rigs[type].material);
+        const shadow=new THREE.Mesh(shadePlane,shadeMaterial);
+        const size=type==='fox'?.85:type==='deer'?1.8:1;
+        shadow.scale.set(size,size*1.2,1);
+        actorShadows.push({body:actor.body,shadow});scene.add(actor.body,shadow);
+        return actor;
+    }
 
     // Meadow turf: one tuft of leaning cards per grassy cell, swaying in the wind.
     const sway={value:0};
@@ -277,7 +330,7 @@ async function play() {
     const animals=[['deer',-16,44],['fox',-10,49],['deer',-19.5,46.5],['deer',-27,71],['fox',-6,82]]
         .filter(([,x,z])=>ground(x,z)>5.2)
         .map(([type,x,z],n)=>({...habits[type],actor:spawn(type),home:[x,z],x,z,yaw:n*2.1,goal:null,
-            wait:1+n*1.7,mood:'idle',alarm:0}));
+            wait:1+n*1.7,mood:'idle',alarm:0,velocity:0}));
     function wander(animal,dt,person){
         const fromX=animal.x-person.x,fromZ=animal.z-person.z;
         animal.alarm=Math.max(0,animal.alarm-dt);
@@ -298,24 +351,33 @@ async function play() {
         if(animal.goal){
             const dx=animal.goal[0]-animal.x,dz=animal.goal[1]-animal.z,left=Math.hypot(dx,dz);
             if(left<.12){
-                animal.goal=null;animal.wait=3+Math.random()*5;animal.mood=Math.random()<.5?'browse':'idle';
+                animal.velocity=0;animal.goal=null;animal.wait=3+Math.random()*5;animal.mood=Math.random()<.5?'browse':'idle';
             }else{
-                const step=Math.min(left,(animal.mood==='run'?animal.dash:animal.speed)*dt);
-                animal.x+=dx/left*step;animal.z+=dz/left*step;
+
                 const turn=((Math.atan2(dx,dz)-animal.yaw+Math.PI)%(Math.PI*2)+Math.PI*2)%(Math.PI*2)-Math.PI;
                 animal.yaw+=clamp(turn,-dt*3.7,dt*3.7);
+                const cruise=animal.mood==='run'?animal.dash:animal.speed;
+                const desired=Math.min(cruise,Math.sqrt(7*left))*Math.max(0,Math.cos(turn));
+                animal.velocity+=(desired-animal.velocity)*(1-Math.exp(-6*dt));
+                const step=Math.min(left,animal.velocity*dt);
+                const nx=animal.x+Math.sin(animal.yaw)*step,nz=animal.z+Math.cos(animal.yaw)*step;
+                if(ground(nx,nz)>4.55){animal.x=nx;animal.z=nz;}
+                else {animal.goal=null;animal.mood='idle';animal.wait=1.2;animal.velocity=0;}
             }
         }
         const {body}=animal.actor;
         body.position.set(animal.x,ground(animal.x,animal.z),animal.z);
         body.rotation.y=animal.yaw+Math.PI;
-        animal.actor.play(animal.mood,animal.mood==='run'?animal.run:animal.mood==='walk'?animal.walk:24,dt);
+        const cadence=animal.mood==='run'?animal.run*animal.velocity/animal.dash:animal.mood==='walk'?animal.walk*animal.velocity/animal.speed:24;
+        animal.actor.play(animal.mood,Math.max(7,cadence),dt);
     }
     const person=spawn('resident');
     const resident=person.body;
     let yaw=0, pitch=.39, side=0, forward=0, look=null, joystick=null, target=null;
     const keys=new Set(), ray=new THREE.Raycaster();
+    let vx=0,vz=0;
     function reset() {
+        vx=vz=0;
         resident.position.set(-15,ground(-15,36),36); resident.rotation.y=Math.PI;
         yaw=0; pitch=.39; target=null;
     }
@@ -363,6 +425,10 @@ async function play() {
             dx=target.x-p.x; dz=target.z-p.z;const d=Math.hypot(dx,dz);
             if(d<.18){dx=dz=0;target=null;}else{dx/=d;dz/=d;}
         }
+        const length=Math.max(1,Math.hypot(dx,dz));
+        const response=1-Math.exp(-dt*(f||h||target?7:12));
+        vx+=(dx/length-vx)*response;vz+=(dz/length-vz)*response;
+        dx=vx;dz=vz;
         const speed=Math.hypot(dx,dz);
         let pace=0;
         if(speed>.01){
@@ -380,7 +446,13 @@ async function play() {
         else if(pace<2.2) person.play('walk',Math.max(14,24*pace/1.7),dt);
         else person.play('run',16*pace/3,dt);
         for(const animal of animals) wander(animal,dt,p);
-        sway.value=elapsed*1.6;
+        for(const {body,shadow} of actorShadows){
+            const {x,y,z}=body.position;
+            const normal=shadow.up.set(ground(x-.3,z)-ground(x+.3,z),.6,ground(x,z-.3)-ground(x,z+.3)).normalize();
+            shadow.position.set(x,y+.045,z);
+            shadow.quaternion.setFromUnitVectors(shadeAxis,normal);
+        }
+        sway.value=elapsed*1.6; breeze.value=elapsed;
         const distance=9*Math.cos(pitch);
         const cx=p.x-Math.sin(yaw)*distance,cz=p.z-Math.cos(yaw)*distance;
         camera.position.set(cx,Math.max(p.y+1.35+9*Math.sin(pitch),ground(cx,cz)+1.4),cz);

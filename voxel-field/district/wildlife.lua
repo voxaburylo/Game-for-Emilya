@@ -93,6 +93,7 @@ local function random_unit(self)
 end
 
 local function rest(self,delay)
+    self.speed=0
     self.goal=nil
     self.timer=delay or (3+random_unit(self)*5)
     play(self,random_unit(self)<.5 and "browse" or "idle",24)
@@ -122,8 +123,8 @@ end
 
 local function simulate(self,dt)
     self.elapsed=self.elapsed+dt
-    if self.elapsed<.22 then return end
-    dt=math.min(self.elapsed,.36)
+    if self.elapsed<.085 then return end
+    dt=math.min(self.elapsed,.20)
     self.elapsed=0
     local pos=self.object:get_pos()
     local viewer,distance=nearest_observer(pos)
@@ -142,13 +143,15 @@ local function simulate(self,dt)
     local dx,dz=self.goal.x-pos.x,self.goal.z-pos.z
     local length=math.sqrt(squared(dx,dz))
     if length<.12 then rest(self); return end
-    local step=math.min(length,self.stride*dt)
-    local x,z=pos.x+dx/length*step,pos.z+dz/length*step
-    local y=ground(x,z)
-    if not y or math.abs(y+.025-pos.y)>.16+step*.86 then rest(self);return end
     local target=math.atan2(-dx,dz)
     local turn=(target-self.yaw+math.pi)%(2*math.pi)-math.pi
     self.yaw=self.yaw+math.max(-dt*3.7,math.min(dt*3.7,turn))
+    local desired=math.min(self.stride, math.sqrt(7*length))*math.max(0,math.cos(turn))
+    self.speed=(self.speed or 0)+(desired-(self.speed or 0))*(1-math.exp(-6*dt))
+    local step=math.min(length,self.speed*dt)
+    local x,z=pos.x-math.sin(self.yaw)*step,pos.z+math.cos(self.yaw)*step
+    local y=ground(x,z)
+    if not y or math.abs(y+.025-pos.y)>.16+step*.86 then rest(self);return end
     self.object:set_yaw(self.yaw)
     self.object:move_to({x=x,y=y+.025,z=z},true)
 end

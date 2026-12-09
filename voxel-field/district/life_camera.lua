@@ -50,7 +50,11 @@ local function animate(player, state, dt)
     end
     rate = math.floor(rate / 3 + 0.5) * 3
     if state.clip == clip and state.rate == rate then return end
-    state.avatar:set_animation(clip, rate, state.clip == clip and 0 or 0.18, true)
+    if state.clip == clip then
+        state.avatar:set_animation_frame_speed(rate)
+    else
+        state.avatar:set_animation(clip, rate, 0.18, true)
+    end
     state.clip, state.rate = clip, rate
 end
 
