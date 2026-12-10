@@ -1,6 +1,12 @@
 'use strict';
 // Half-metre soil cells. Heights and transported volumes are measured in metres and m³.
+const gardenCrops=Object.freeze({
+    lettuce:{name:'Салат',price:4,income:10,seconds:25},
+    carrot:{name:'Морковь',price:6,income:16,seconds:45},
+    wheat:{name:'Пшеница',price:8,income:24,seconds:75}
+});
 function forestEarth(world){
+    const family={coins:4500,xp:0,dug:0,sown:0,picked:0,harvest:{lettuce:0,carrot:0,wheat:0}};
     const cols=2*(world.width-1)+1,rows=2*(world.depth-1)+1;
     const left=world.x-.5,top=world.z-.5,delta=new Float32Array(cols*rows);
     const changed=new Set(),beds=new Map(),landscape=new Map(),storage='riverside.walk.earth.v1';
@@ -14,7 +20,7 @@ function forestEarth(world){
             delta[k+cols+1]*(a+b-1)+delta[k+1]*(1-b)+delta[k+cols]*(1-a);
     }
     function save(){
-        try{localStorage.setItem(storage,JSON.stringify({landscape:[...landscape.values()],beds:[...beds.values()],cells:Array.from(changed,k=>[k,delta[k]]),pending}));}catch{}
+        try{localStorage.setItem(storage,JSON.stringify({family,landscape:[...landscape.values()],beds:[...beds.values()],cells:Array.from(changed,k=>[k,delta[k]]),pending}));return true;}catch{return false;}
     }
     function alter(k,amount){delta[k]+=amount;changed.add(k);}
     function brush(x,z,radius){
@@ -54,6 +60,7 @@ function forestEarth(world){
         }
         amount=slice;
         beds.set(x+","+z,{x,z,crop:null,planted:0});
+        family.dug++;family.xp+=2;
         pending={x:pile.x,z:pile.z,amount};terrainRevision++;revision++;save();return amount*.25;
     }
     function deposit(fragments){
@@ -121,13 +128,20 @@ function forestEarth(world){
     }
     try{
         const data=JSON.parse(localStorage.getItem(storage));
+        const valid=n=>Number.isSafeInteger(n)&&n>=0;
+        for(const key of ['coins','xp','dug','sown','picked']){
+            if(valid(data?.family?.[key]))family[key]=data.family[key];
+        }
+        for(const crop of Object.keys(gardenCrops)){
+            if(valid(data?.family?.harvest?.[crop]))family.harvest[crop]=data.family.harvest[crop];
+        }
         for(const [k,v] of data?.cells||[]){
             if(Number.isInteger(k)&&k>=0&&k<delta.length&&Number.isFinite(v)&&v>=-1&&v<100){delta[k]=v;changed.add(k);}
         }
         for(const bed of data?.beds||[]){
             if(Number.isInteger(bed.x)&&Number.isInteger(bed.z)&&brush(bed.x,bed.z,.59).length){
                 if(!['carrot','lettuce','wheat'].includes(bed.crop)||!Number.isFinite(bed.planted)){bed.crop=null;bed.planted=0;}
-                if(bed.crop&&bed.covered===0)bed.covered=bed.planted;
+                if(bed.crop&&!bed.covered)bed.covered=bed.planted;
                 beds.set(bed.x+','+bed.z,bed);
             }
         }
@@ -161,7 +175,9 @@ function forestEarth(world){
     }
     function sowSeed(x,z,crop){
         const bed=bedAt(x,z);
-        if(!hole||hole.x!==x||hole.z!==z||!bed||bed.crop)return false;
+        const spec=gardenCrops[crop];
+        if(!hole||hole.x!==x||hole.z!==z||!bed||bed.crop||!spec||family.coins<spec.price)return false;
+        family.coins-=spec.price;family.xp+=3;family.sown++;
         bed.crop=crop;bed.planted=Date.now();bed.covered=0;revision++;save();return true;
     }
     function closeHole(){
@@ -171,9 +187,16 @@ function forestEarth(world){
         revision++;
     }
     function growth(bed,now=Date.now()){
-        return bed.crop?clamp((now-bed.planted)/({carrot:240000,lettuce:180000,wheat:360000}[bed.crop]),0,1):0;
+        return bed.crop?clamp((now-bed.planted)/(gardenCrops[bed.crop].seconds*1000),0,1):0;
     }
-    return {cols,rows,beds,bedAt,landscape,landscapeAt,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    function harvest(x,z){
+        const bed=bedAt(x,z);
+        if(!bed?.covered||growth(bed)<1)return false;
+        const crop=bed.crop;family.coins+=gardenCrops[crop].income;family.xp+=5;
+        family.picked++;family.harvest[crop]++;
+        Object.assign(bed,{crop:null,planted:0,covered:0});revision++;save();return true;
+    }
+    return {family,save,harvest,cols,rows,beds,bedAt,landscape,landscapeAt,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -238,12 +261,12 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         queue=list.filter(v=>{
             const bed=earth.bedAt(v.x,v.z);
             return mode==='dig'?!bed&&!earth.landscapeAt(v.x,v.z)&&earth.workable(v.x,v.z):bed&&!bed.crop;
-        });
+        }).map(v=>({...v,tool:mode}));
         skipped=list.length-queue.length;
         if(!queue.length){skipped=0;message(mode==='dig'?'Выбери свободную землю вдали от воды, камней и стволов.':'Для посева нужны пустые вскопанные клетки.');}
     }
-    function choose(x,z){
-        const digging=mode==='dig',p=position();
+    function choose(x,z,tool){
+        const digging=tool==='dig',p=position();
         const reachPoint=digging?poses.digImpact.toe:poses.plantRelease.origin;
         const [lx,ly,lz]=reachPoint,approach=Math.atan2(x-p.x,z-p.z);
         for(const side of [0,.55,-.55,1.15,-1.15,2.3,-2.3,Math.PI]){
@@ -264,7 +287,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
             const floor=ground(stand.x,stand.z),surface=ground(x,z);
             if(Math.abs(floor-surface)>.35)continue;
             const pile={x:x+Math.cos(angle)*.46,z:z-Math.sin(angle)*.46};
-            job={x,z,kind:digging?'dig':'plant',crop:mode,yaw,stand,pile,time:0,duration:digging?2.8:2.7,
+            job={x,z,kind:digging?'dig':'plant',crop:tool,yaw,stand,pile,time:0,duration:digging?2.8:2.7,
                 started:false,volume:0,pitch,floor,surface,maxDepth:0};
             walkTo(stand);hint.hidden=true;return true;
         }
@@ -275,10 +298,13 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         if(flying){flying.update(dt);if(flying.settled){earth.deposit(flying.deposits);flying=null;}}
         if(!job&&!flying){
             while(queue.length&&!job){
-                const v=queue.shift();if(!choose(v.x,v.z))skipped++;
+                const v=queue.shift();if(gardenCrops[v.tool]&&earth.family.coins<gardenCrops[v.tool].price){
+                    queue=[];done=skipped=0;message('Недостаточно ₵ для посева.');break;
+                }
+                if(!choose(v.x,v.z,v.tool))skipped++;
             }
             if(!job&&(done||skipped)){
-                message((mode==='dig'?'Вскопано клеток: ':'Засеяно клеток: ')+done+(skipped?' · Пропущено: '+skipped:''));
+                message('Готово клеток: '+done+(skipped?' · Пропущено: '+skipped:''));
                 done=skipped=0;
             }
         }
@@ -330,7 +356,11 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         }
         if(t>=1){if(job.cut||job.sown)done++;else skipped++;earth.closeHole();job=null;}
     }
-    return {begin,drag,finish,cells,update,interact,cancel,get selection(){return selection;},get enabled(){return mode!=='walk';},get action(){return job?.started?job:null;},get flying(){return flying;}};
+    function startAt(p,tool){
+        selectMode('walk');
+        queue=[{...cell(p),tool}];
+    }
+    return {startAt,begin,drag,finish,cells,update,interact,cancel,get selection(){return selection;},get enabled(){return mode!=='walk';},get action(){return job?.started?job:null;},get flying(){return flying;}};
 }
 
 function restTool(tool,body,pose){

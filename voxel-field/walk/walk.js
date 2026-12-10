@@ -115,7 +115,8 @@ async function mapWalk(world,earth,poses) {
     const walkTo=p=>{target=p?[p.x,p.z]:null;if(!p)motionState.stop();hint.hidden=true;};
     const fishing=fishingTrip(world,()=>({x,z}),walkTo);
     const garden=gardenWork(world,earth,poses,()=>({x,z}),walkTo,()=>fishing.interrupt(),overlay);
-    hint.textContent='Коснись тропы, чтобы идти, или воды, чтобы рыбачить';
+    const life=lifeHud(earth,garden,p=>{fishing.interrupt();walkTo(p);});
+    hint.textContent='Коснись земли, чтобы выбрать действие, или реки, чтобы рыбачить';
     document.querySelector('#center').onclick=()=>{x=-4;z=36;target=null;motionState.stop();garden.cancel();fishing.reset();};
     const scale=12;
     const currents=[];
@@ -147,7 +148,7 @@ async function mapWalk(world,earth,poses) {
         hint.hidden=true;
         if(f&&Math.hypot(tx-f.x,tz-f.z)*scale<24)fishing.reel(now);
         else if(surveyHeight(world,tx,tz)<riverLevel)fishing.tap(tx,tz,now);
-        else {fishing.interrupt();target=[tx,tz];}
+        else life.open({x:tx,z:tz},e);
     };
     let last=performance.now();
     function frame(now){
@@ -221,6 +222,8 @@ async function mapWalk(world,earth,poses) {
             personRow=extra+(pace>.18?0:1);
             phase=swimPhase=(swimPhase+dt*(pace>.18?(.72+.2*pace)/1.45:1/2.2))%1;
         }
+        ctx.beginPath();ctx.ellipse(x,z,.55,.36,0,0,Math.PI*2);
+        ctx.strokeStyle='#b7f8d6';ctx.lineWidth=.10;ctx.stroke();
         visible.push([x,z,ResidentChoice.index?10+ResidentChoice.index:4,2.7,personRow,phase,facing]);
         for(const animal of wildlife.animals){
             const row=animalRows[animal.type]*4+cycles[animal.mood];
@@ -272,7 +275,9 @@ async function mapWalk(world,earth,poses) {
         }
         drawCottageGardenMap(ctx,earth,ground,x,z,w/scale,h/scale,'plants');
         fishing.positionReward(w/2,h/2-2.1*scale,now/1000);
-        ctx.restore();requestAnimationFrame(frame);
+        ctx.restore();
+        life.update(now,{x,z},b=>({x:w/2+(b.x-x)*scale,y:h/2-(b.z-z)*scale-7}));
+        requestAnimationFrame(frame);
     }
     statusBox.hidden=true;requestAnimationFrame(frame);
 }
@@ -496,6 +501,13 @@ async function play() {
     const garden=gardenWork(world,earth,poses,()=>resident.position,p=>{
         target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();
     },()=>fishing.interrupt(),overlay);
+    const life=lifeHud(earth,garden,p=>{
+        fishing.interrupt();target=new THREE.Vector3(p.x,ground(p.x,p.z),p.z);
+    });
+    const focusRing=new THREE.Mesh(new THREE.RingGeometry(.45,.50,40),
+        new THREE.MeshBasicMaterial({color:0xbaf5cf,side:THREE.DoubleSide,transparent:true,opacity:.88,depthWrite:false}));
+    const ringNormal=new THREE.Vector3(),ringAxis=new THREE.Vector3(0,0,1),pinPoint=new THREE.Vector3();
+    scene.add(focusRing);
     const spade=await loadGardenSpade();spade.visible=false;scene.add(spade);
     const cottage=createCottageGarden(THREE,scene,world,ground,earth,light);let landscapeRevision=-1;
     const plants=createGardenPlants(THREE,scene,world,ground,earth);
@@ -562,7 +574,7 @@ async function play() {
             else if(surface && surface.x>=x0 && surface.x<x0+width-1 && surface.z>=z0 && surface.z<z0+depth-1
                 && ground(surface.x,surface.z)<surface.y && (!hit || ray.ray.origin.distanceTo(surface)<hit.distance+.035)){
                 fishing.tap(surface.x,surface.z,now);waves.disturb(surface.x,surface.z,elapsed,.09);
-            }else if(hit){fishing.interrupt();target=hit.point;}
+            }else if(hit){life.open(hit.point,e);}
         }
         hint.hidden=true;look=null;
     };
@@ -703,6 +715,15 @@ async function play() {
         camera.position.set(cx,Math.max(p.y+1.35+follow*Math.sin(pitch),ground(cx,cz)+1.4),cz);
         camera.lookAt(p.x+(cast?(cast.x-p.x)*.23:0),p.y+1.4,p.z+(cast?(cast.z-p.z)*.23:0));
         camera.updateMatrixWorld();
+        focusRing.visible=ground(p.x,p.z)>=riverLevel-.05;
+        focusRing.position.set(p.x,ground(p.x,p.z)+.065,p.z);
+        ringNormal.set(ground(p.x-.3,p.z)-ground(p.x+.3,p.z),.6,ground(p.x,p.z-.3)-ground(p.x,p.z+.3)).normalize();
+        focusRing.quaternion.setFromUnitVectors(ringAxis,ringNormal);
+        life.update(now,p,b=>{
+            pinPoint.set(b.x,ground(b.x,b.z)+.75,b.z).project(camera);
+            if(pinPoint.z < -1||pinPoint.z>1||Math.abs(pinPoint.x)>1||Math.abs(pinPoint.y)>1)return null;
+            return {x:(1+pinPoint.x)*host.clientWidth/2,y:(1-pinPoint.y)*host.clientHeight/2};
+        });
         rewardPoint.copy(p);rewardPoint.y+=2.05;rewardPoint.project(camera);
         fishing.positionReward((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2,now/1000);
         renderer.render(scene,camera);requestAnimationFrame(frame);

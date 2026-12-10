@@ -16,3 +16,29 @@
 #landscape-menu button{font-size:14px;min-height:40px;text-align:left;border-radius:9px}.garden-options button[aria-pressed="true"],#design[aria-pressed="true"]{background:#325b4b;color:white}
 #plot-size{position:fixed;z-index:3;pointer-events:none;border-radius:10px;padding:4px 9px;font-size:14px;font-variant-numeric:tabular-nums;background:#fafdf9ed;color:#254838;box-shadow:0 2px 7px #1027194d}
 @media(max-width:370px){#gardening{gap:3px}#gardening button{padding:10px}#seeds{max-width:89px}}
+
+#life-hud{--inset-l:max(10px,env(safe-area-inset-left));--inset-r:max(10px,env(safe-area-inset-right));--top:max(10px,env(safe-area-inset-top));--bottom:max(10px,env(safe-area-inset-bottom));font-size:14px;color:#233e32}
+#life-hud [hidden]{display:none}
+.life-card,#life-menu summary,.harvest-pin{background:#faf8f0f5;border:1px solid #fff9;border-radius:14px;box-shadow:0 3px 15px #122e342b}
+#family-bar,#life-menu,#goals-toggle,#goals-panel,#hero-toggle,#hero-panel,#cell-actions,.harvest-pin{position:fixed;z-index:3}
+#family-bar{top:var(--top);left:var(--inset-l);display:flex;align-items:center;gap:14px;padding:8px 13px}
+#family-bar>div{display:grid;gap:3px}#xp{width:48px;height:4px;accent-color:#528862}#wallet{border-left:1px solid #ccd4c5;padding-left:14px;font-variant-numeric:tabular-nums}
+#life-menu{top:var(--top);right:var(--inset-r);z-index:8;text-align:right}
+#life-menu summary{display:inline-grid;place-items:center;cursor:pointer;list-style:none;width:44px;height:42px;font-size:20px}#life-menu summary::-webkit-details-marker{display:none}
+#life-menu>div{display:grid;gap:3px;margin-top:5px;padding:7px;text-align:left}
+#life-menu #center,#life-menu a,#life-menu button{position:static;width:100%;padding:10px;text-align:left;font-size:14px}
+#goals-toggle,#hero-toggle{bottom:var(--bottom);display:flex;align-items:center;gap:9px;min-height:44px;padding:7px 11px}
+#goals-toggle,#goals-panel{left:var(--inset-l)}#hero-toggle,#hero-panel{right:var(--inset-r)}
+#goals-toggle{flex-direction:column;gap:0;align-items:flex-start}#goal-name{font-size:11px}
+#hero-face{width:31px;height:32px;object-fit:cover;border-radius:10px}
+#goals-panel,#hero-panel{bottom:calc(var(--bottom) + 52px);padding:14px;max-width:min(85vw,280px);z-index:7}
+#life-hud h2{font-size:15px;margin:0}#goals-list{list-style:none;padding:0;margin:8px 0 0;line-height:1.8}#produce{margin:8px 0 0}
+#cell-actions{z-index:9;width:min(248px,calc(100vw - 16px));max-height:65dvh;overflow:auto;padding:8px}
+#cell-actions>div:first-child{display:flex;align-items:center;justify-content:space-between;padding:0 3px 4px 7px}
+#close-actions{width:35px;height:35px;padding:0;font-size:21px}#action-list{display:grid;gap:3px}
+#action-list button{display:flex;align-items:center;justify-content:space-between;gap:8px;text-align:left;border-radius:8px;padding:9px;min-height:40px;font-size:13px;background:#e9eee3}
+#action-list small{font-size:11px;color:#4b6157}#action-list button:disabled{opacity:.65}
+.harvest-pin{transform:translate(-50%,-100%);height:28px;min-width:28px;padding:1px 6px;font-size:17px;color:#70531e;border-radius:50%;z-index:2}
+#pad{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 53px)}
+#hint{bottom:170px}
+@media(max-height:460px){#hint{bottom:50px;max-width:40vw}#pad{width:66px;height:66px}#cell-actions{max-height:80dvh}}

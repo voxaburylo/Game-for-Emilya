@@ -1,5 +1,7 @@
 'use strict';
 
+let gardenSoundEnabled=true;
+try{gardenSoundEnabled=localStorage.getItem('riverside.garden.sound')!=='false';}catch{}
 // Cell boundaries remain aligned to half-metres while the outer marquee catches
 // up with the finger. This overlay samples the ground in its existing draw call.
 function createPlotSelection(){
@@ -20,7 +22,7 @@ function createPlotSelection(){
         }catch{context=null;}
     }
     function note(hz,delay,length,gain,type='sine'){
-        if(!context||context.state==='closed')return;
+        if(!gardenSoundEnabled||!context||context.state==='closed')return;
         const t=context.currentTime+delay;
         const oscillator=context.createOscillator(),level=context.createGain();
         oscillator.type=type;oscillator.frequency.value=hz;
