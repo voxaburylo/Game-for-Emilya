@@ -58,6 +58,7 @@ function fishingRod(){
         const guide=new THREE.Mesh(new THREE.TorusGeometry(r,.005,5,12),metal);
         guide.rotation.x=Math.PI/2;guide.position.set(0,y,r+.012);rod.add(guide);
     }
+    rod.scale.set(.38,1,.38);
     return rod;
 }
 

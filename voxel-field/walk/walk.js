@@ -24,6 +24,33 @@ function geometry(buffer) {
     return mesh;
 }
 
+// Input is a direction plus stick pressure; velocity is in metres per second.
+function residentMotion(){
+    let vx=0,vz=0,travel=0;
+    function stop(){vx=vz=travel=0;}
+    function update(dx,dz,remaining,depth,dt){
+        const pressure=Math.min(1,Math.hypot(dx,dz));
+        const swim=clamp((depth-.68)/.57,0,1);
+        if(pressure<.04)travel=0;
+        else travel+=dt;
+        const walk=1.65,run=4.85;
+        const near=remaining===null?1:clamp((remaining-1.0)/4,0,1);
+        const effort=remaining===null?clamp((pressure-.55)/.45,0,1):near;
+        const build=clamp((travel-.28)/.85,0,1);
+        const dry=walk+(run-walk)*effort*build;
+        const wade=dry/(1+.72*Math.min(.8,Math.max(0,depth)));
+        const wanted=pressure*(wade+(2.55-wade)*swim);
+        const length=Math.hypot(dx,dz)||1;
+        const tx=dx/length*wanted,tz=dz/length*wanted;
+        const diff=Math.hypot(tx-vx,tz-vz);
+        const acceleration=pressure<.04?14:swim>.5?4.4:6.2;
+        const factor=diff?Math.min(1,dt*acceleration/diff):1;
+        vx+=(tx-vx)*factor;vz+=(tz-vz)*factor;
+        return {vx,vz,speed:Math.hypot(vx,vz)};
+    }
+    return {update,stop};
+}
+
 // Browsers that cannot create a WebGL context can still explore the same map.
 async function mapWalk(world) {
     const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d');
@@ -31,16 +58,16 @@ async function mapWalk(world) {
     const atlas=new Image(); atlas.src='map-ground.jpg';
     const sprites=new Image(); sprites.src='map-sprites.png';
     const motion=new Image();motion.src='map-motion.webp';
-    await Promise.all([sprites.decode(),atlas.decode(),motion.decode()]);
+    const [tackle]=await Promise.all([getAsset('map-tackle.json').then(r=>r.json()),sprites.decode(),atlas.decode(),motion.decode()]);
     const animalRows={husky:4,horse:5,deer:6,stag:7,fox:8,wolf:9};
     const cycles={idle:0,walk:1,run:2,browse:3};
-    let stridePhase=0,facing=1;
-    const wildlife=createWildlife(world);
+    let stridePhase=0,swimPhase=0,facing=1;
+    const wildlife=createWildlife(world),motionState=residentMotion();
     const overview=Array.from(world.plants).filter(row=>row[2].startsWith('forest_'));
     let x=-4,z=36,dx=0,dz=0,target=null,active=null;
-    const fishing=fishingTrip(world,()=>({x,z}),p=>{target=p?[p.x,p.z]:null; hint.hidden=true;});
+    const fishing=fishingTrip(world,()=>({x,z}),p=>{target=p?[p.x,p.z]:null; if(!p)motionState.stop(); hint.hidden=true;});
     hint.textContent='Коснись тропы, чтобы идти, или воды, чтобы рыбачить';
-    document.querySelector('#center').onclick=()=>{x=-4;z=36;target=null;fishing.reset();};
+    document.querySelector('#center').onclick=()=>{x=-4;z=36;target=null;motionState.stop();fishing.reset();};
     const scale=12;
     const currents=[];
     for(let j=1;j<world.depth-1;j+=2)for(let i=1;i<world.width-1;i+=3){
@@ -70,11 +97,18 @@ async function mapWalk(world) {
     };
     let last=performance.now();
     function frame(now){
-        const dt=Math.min(.06,(now-last)/1000);last=now;
-        let a=dx,b=dz;
-        if(target){const d=Math.hypot(target[0]-x,target[1]-z);if(d<.15)target=null;else{a=(target[0]-x)/d;b=(target[1]-z)/d;}}
-        const speed=4/(1+Math.max(0,riverLevel-surveyHeight(world,x,z)));
-        x=clamp(x+a*speed*dt,world.x+1,world.x+world.width-2);z=clamp(z+b*speed*dt,world.z+1,world.z+world.depth-2);
+        const dt=Math.min(.15,(now-last)/1000);last=now;
+        let a=dx,b=dz,remaining=null;
+        if(target){
+            remaining=Math.hypot(target[0]-x,target[1]-z);
+            if(remaining<.12){target=null;motionState.stop();}
+            else {a=(target[0]-x)/remaining;b=(target[1]-z)/remaining;}
+        }
+        const waterDepth=riverLevel-surveyHeight(world,x,z);
+        const movement=motionState.update(a,b,remaining,waterDepth,dt);
+        const step=remaining===null?dt:Math.min(dt,remaining/(movement.speed||1));
+        x=clamp(x+movement.vx*step,world.x+1,world.x+world.width-2);
+        z=clamp(z+movement.vz*step,world.z+1,world.z+world.depth-2);
         const w=host.clientWidth,h=host.clientHeight;
         if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
         ctx.fillStyle='#728975';ctx.fillRect(0,0,w,h);
@@ -94,12 +128,23 @@ async function mapWalk(world) {
             if(Math.abs(tx-x)*scale<w/2+65&&Math.abs(tz-z)*scale<h/2+90)
                 visible.push([tx,tz,kinds.indexOf(type),7.4]);
         }
+        fishing.update(now/1000);
         wildlife.update(dt,{x,z});
-        const pace=speed*Math.hypot(a,b),run=pace>2.4;
+        const pace=movement.speed,run=pace>2.35;
         stridePhase=(stridePhase+dt*(pace>.1?pace/(run?2.14:1.38):.25))%1;
         if(Math.abs(a)>.05)facing=a>0?-1:1;
-        const personRow=ResidentChoice.index*4+(pace<=.1?0:run?2:1);
-        visible.push([x,z,ResidentChoice.index?10+ResidentChoice.index:4,2.7,personRow,stridePhase,facing]);
+        const cast=fishing.cast,deep=waterDepth>.91;
+        let personRow=ResidentChoice.index*4+(pace<=.1?0:run?2:1),phase=stridePhase;
+        const extra=40+ResidentChoice.index*4;
+        if(cast){
+            personRow=extra+(cast.landing?3:2);
+            phase=cast.landing?Math.min(.999,Math.max(0,(now/1000-cast.landing.start)/1.2)):((now/1000-cast.time)/2.6)%1;
+            if(Math.abs(cast.x-x)>.1)facing=cast.x>x?-1:1;
+        }else if(deep){
+            personRow=extra+(pace>.18?0:1);
+            phase=swimPhase=(swimPhase+dt*(pace>.18?(.72+.2*pace)/1.45:1/2.2))%1;
+        }
+        visible.push([x,z,ResidentChoice.index?10+ResidentChoice.index:4,2.7,personRow,phase,facing]);
         for(const animal of wildlife.animals){
             const row=animalRows[animal.type]*4+cycles[animal.mood];
             visible.push([animal.x,animal.z,animal.spec.sprite,animal.spec.span,row,animal.phase,Math.sin(animal.yaw)>0?-1:1]);
@@ -107,11 +152,15 @@ async function mapWalk(world) {
         visible.sort((a,b)=>b[1]-a[1]);
         for(const [tx,tz,kind,span,row,phase,flip=1] of visible){
             ctx.save();ctx.translate(tx,tz);ctx.scale(flip,-1);
-            if(row!==undefined)ctx.drawImage(motion,Math.floor(phase*8)*80,row*80,80,80,-span*.5,-span*.85,span,span);
+            if(row!==undefined){
+                const waterRow=row>=40 && (row-40)%4<2,rodRow=row>=40 && !waterRow;
+                const size=rodRow?1.75*span:span;
+                ctx.drawImage(motion,Math.floor(phase*8)*80,row*80,80,80,
+                    -span*(rodRow?1.25:.5),-span*(rodRow?1.60:waterRow?.52:.85),size,size);
+            }
             else ctx.drawImage(sprites,kind*160,0,160,160,-span*.5,-span*.78,span,span);
             ctx.restore();
         }
-        fishing.update(now/1000);
         if(surveyHeight(world,x,z)<riverLevel && (a||b)){
             ctx.strokeStyle='#b8f1e6';ctx.lineWidth=.08;ctx.beginPath();
             ctx.ellipse(x,z,.6+(now%950)/950,.32+(now%950)/1800,0,0,Math.PI*2);ctx.stroke();
@@ -119,11 +168,12 @@ async function mapWalk(world) {
         if(fishing.cast){
             const f=fishing.cast;
             const t=f.landing?clamp((now/1000-f.landing.start)/1.2,0,1):0;
-            const fx=f.x+(x-f.x)*t,fz=f.z+(z+1.1-f.z)*t+.6*Math.sin(t*Math.PI);
-            ctx.lineWidth=.08;ctx.strokeStyle='#493b25';ctx.beginPath();ctx.moveTo(x,z);
-            const tx=(x+f.x)/2,tz=(z+f.z)/2+1.2+t*.6;ctx.lineTo(tx,tz);ctx.stroke();
-            ctx.beginPath();ctx.moveTo(tx,tz);ctx.lineTo(fx,fz);ctx.strokeStyle='#edf9f0';ctx.stroke();
-            ctx.fillStyle='#e65a38';ctx.beginPath();ctx.arc(fx,fz,fishing.biting?.15:.23,0,Math.PI*2);ctx.fill();
+            const [gu,gv,tu,tv]=tackle[ResidentChoice.selected][f.landing?'reel':'fish'][Math.floor(phase*8)];
+            const handX=x+facing*(gu*1.75-1.25)*2.7,handZ=z+(1.60-gv*1.75)*2.7;
+            const tipX=x+facing*(tu*1.75-1.25)*2.7,tipZ=z+(1.60-tv*1.75)*2.7;
+            const fx=f.x+(handX-f.x)*t,fz=f.z+(handZ-f.z)*t+.6*Math.sin(t*Math.PI);
+            ctx.lineWidth=.055;ctx.beginPath();ctx.moveTo(tipX,tipZ);ctx.lineTo(fx,fz);ctx.strokeStyle='#edf9f0';ctx.stroke();
+            ctx.fillStyle='#e65a38';ctx.beginPath();ctx.ellipse(fx,fz,.085,fishing.biting?.09:.14,0,0,Math.PI*2);ctx.fill();
             if(f.landing){
                 ctx.save();ctx.translate(fx,fz-.22);ctx.rotate(t*5);
                 ctx.fillStyle='#bec590';ctx.beginPath();ctx.ellipse(0,0,.29,.13,0,0,2*Math.PI);ctx.fill();
@@ -371,16 +421,21 @@ async function play() {
     const resident=person.body;
     resident.rotation.order='YXZ';
     const joints=person.joints;
-    const grip=joints.handr;
+    const grip=joints.rodgripr,guide=joints.rodguider;
+    const [swimLine,restLine]={resident:[1.02,1.41],mark:[1.10,1.42],lina:[1.12,1.43],ilya:[1.12,1.45]}[chosen];
     const prize=makeCatchFish(),rewardPoint=new THREE.Vector3();
     prize.visible=false;scene.add(prize);
     let yaw=0, pitch=.39, side=0, forward=0, look=null, joystick=null, target=null;
     const keys=new Set(), ray=new THREE.Raycaster();
-    let vx=0,vz=0;
+    const motionState=residentMotion();
     const fishing=fishingTrip(world,()=>resident.position,p=>{
-        target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;vx=vz=0;hint.hidden=true;
+        target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();hint.hidden=true;
     });
-    const float=new THREE.Mesh(new THREE.SphereGeometry(.10,12,8),new THREE.MeshPhongMaterial({color:0xff573b}));
+    const float=new THREE.Group();
+    const bulb=new THREE.Mesh(new THREE.SphereGeometry(1,12,8),new THREE.MeshPhongMaterial({color:0xf3e4b2}));
+    bulb.scale.set(.023,.039,.023);
+    const antenna=new THREE.Mesh(new THREE.CylinderGeometry(.008,.010,.077,8),new THREE.MeshBasicMaterial({color:0xff5034}));
+    antenna.position.y=.067;float.add(bulb,antenna);
     const rod=fishingRod();
     const thread=new THREE.Line(new THREE.BufferGeometry().setFromPoints(Array.from({length:13},()=>new THREE.Vector3())),new THREE.LineBasicMaterial({color:0xe3eee6}));
     const ripple=new THREE.Mesh(new THREE.RingGeometry(.90,1,40),new THREE.MeshBasicMaterial({color:0xcaf7ee,transparent:true,depthWrite:false,side:THREE.DoubleSide}));
@@ -389,7 +444,7 @@ async function play() {
 
     let buoySpeed=0,floatSpeed=0,lastCast=null,lastStroke=-1,lastBite=false;
     function reset() {
-        buoySpeed=floatSpeed=0;vx=vz=0;fishing.reset();
+        buoySpeed=floatSpeed=0;motionState.stop();fishing.reset();
         resident.position.set(-4,ground(-4,36),36); resident.rotation.y=Math.PI+.85;
         yaw=.85; pitch=.59; target=null;
     }
@@ -441,40 +496,39 @@ async function play() {
     window.addEventListener('blur',()=>{keys.clear();release();look=null;});
     let last=0, elapsed=0;
     function frame(now) {
-        const dt=Math.min(.05,(now-last)/1000);last=now;elapsed+=dt;
+        const dt=last?Math.min(.15,(now-last)/1000):0;last=now;elapsed+=dt;
         const f=forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=side+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
         let dx=f*Math.sin(yaw)-h*Math.cos(yaw),dz=f*Math.cos(yaw)+h*Math.sin(yaw);
         const p=resident.position;
         if(f||h){target=null;fishing.interrupt();}
+        let remaining=null;
         if(target){
-            dx=target.x-p.x; dz=target.z-p.z;const d=Math.hypot(dx,dz);
-            if(d<.18){dx=dz=0;target=null;}else{dx/=d;dz/=d;}
+            dx=target.x-p.x;dz=target.z-p.z;remaining=Math.hypot(dx,dz);
+            if(remaining<.12){dx=dz=0;target=null;motionState.stop();}
+            else {dx/=remaining;dz/=remaining;}
         }
-        const length=Math.max(1,Math.hypot(dx,dz));
-        const response=1-Math.exp(-dt*(f||h||target?7:12));
-        vx+=(dx/length-vx)*response;vz+=(dz/length-vz)*response;
-        dx=vx;dz=vz;
-        const speed=Math.hypot(dx,dz);
-        let pace=0;
-        if(speed>.01){
-            // A light push on the stick is a stroll, a full push a jog.
-            pace=3.4*Math.min(1,speed)/(1+Math.min(1.6,Math.max(0,riverLevel-ground(p.x,p.z))));
-            const step=pace*dt/speed;
-            const x=clamp(p.x+dx*step,x0+3,x0+width-4), z=clamp(p.z+dz*step,z0+3,z0+depth-4);
-            p.x=x;p.z=z;
-            const turn=((Math.atan2(dx,dz)+Math.PI-resident.rotation.y+Math.PI)%(Math.PI*2)+Math.PI*2)%(Math.PI*2)-Math.PI;
-            resident.rotation.y+=clamp(turn,-dt*11,dt*11);
+        const movement=motionState.update(dx,dz,remaining,riverLevel-ground(p.x,p.z),dt);
+        const pace=movement.speed;
+        if(pace>.01){
+            const step=remaining===null?dt:Math.min(dt,remaining/pace);
+            p.x=clamp(p.x+movement.vx*step,x0+3,x0+width-4);
+            p.z=clamp(p.z+movement.vz*step,z0+3,z0+depth-4);
+            const desired=Math.atan2(movement.vx,movement.vz)+Math.PI;
+            const turn=Math.atan2(Math.sin(desired-resident.rotation.y),Math.cos(desired-resident.rotation.y));
+            resident.rotation.y+=clamp(turn,-dt*9,dt*9);
         }
         const floorY=ground(p.x,p.z),depthHere=riverLevel-floorY;
-        const swimming=clamp((depthHere-.68)/.60,0,1);
-        resident.rotation.x=-swimming*.68;
+        const swimming=clamp((depthHere-.68)/.57,0,1);
         if(swimming>0){
-            const equilibrium=waves.height(p.x,p.z,elapsed)-1.02;
-            buoySpeed+=(22*(Math.max(floorY,equilibrium)-p.y)-7*buoySpeed)*dt;
-            p.y=Math.max(floorY,p.y+buoySpeed*dt);
-            // A slow downstream current is strongest away from the shallow bank.
-            p.z=clamp(p.z+swimming*.18*dt,z0+3,z0+depth-4);
+            const stroke=clamp((pace-.05)/.9,0,1);
+            const equilibrium=waves.height(p.x,p.z,elapsed)-(restLine+(swimLine-restLine)*stroke);
+            const height=Math.max(floorY,equilibrium);
+            // Exact critically damped spring remains stable on slow mobile frames.
+            const offset=p.y-height,impulse=buoySpeed+7*offset,decay=Math.exp(-7*dt);
+            p.y=Math.max(floorY,height+(offset+impulse*dt)*decay);
+            buoySpeed=(buoySpeed-7*impulse*dt)*decay;
+            p.z=clamp(p.z+swimming*.09*dt,z0+3,z0+depth-4);
         }else {p.y=floorY;buoySpeed=0;}
         fishing.update(now/1000);
         const cast=fishing.cast;
@@ -482,7 +536,7 @@ async function play() {
         const haul=landing?clamp((now/1000-landing.start)/1.2,0,1):0;
         if(landing)person.play('reel',24,dt);
         else if(cast)person.play('fish',24,dt);
-        else if(swimming>.2)person.play(pace>.18?'swim':'tread',24,dt);
+        else if(swimming>.4)person.play(pace>.18?'swim':'tread',pace>.18?24*(.72+.2*pace):24,dt);
         else if(pace<.2)person.play('idle',24,dt);
         else if(pace<2.2)person.play('walk',24*1.05*pace/1.38,dt);
         else person.play('run',24*.72*pace/2.14,dt);
@@ -490,22 +544,21 @@ async function play() {
         rod.visible=thread.visible=float.visible=!!cast;
         if(cast){
             resident.rotation.y=Math.atan2(cast.x-p.x,cast.z-p.z)+Math.PI;
-            along.set(cast.x-p.x,0,cast.z-p.z).normalize();
             grip.getWorldPosition(hand);
-            const lift=landing?.58+1.65*Math.sin(haul*Math.PI*.72):(fishing.biting?.30:.58);
-            along.y=lift;along.normalize();
+            guide.getWorldPosition(along).sub(hand).normalize();
             rod.position.copy(hand);rod.quaternion.setFromUnitVectors(up,along);
             tip.copy(hand).addScaledVector(along,1.72);
             const arrival=Math.min(1,(performance.now()/1000-cast.time)/.38);
             if(lastCast!==cast){floatSpeed=0;float.position.copy(tip);waves.disturb(cast.x,cast.z,elapsed,.13);}
             if(arrival<1){
-                float.position.copy(tip).lerp(waterHit.set(cast.x,riverLevel+.09,cast.z),arrival);
+                float.position.copy(tip).lerp(waterHit.set(cast.x,riverLevel,cast.z),arrival);
                 float.position.y+=Math.sin(arrival*Math.PI)*.65;
             }else{
                 if(fishing.biting&&!lastBite)waves.disturb(cast.x,cast.z,elapsed,.16);
-                const surface=waves.height(cast.x,cast.z,elapsed)+.09+(fishing.biting?-.10+.09*Math.sin(elapsed*15):0);
-                floatSpeed+=(60*(surface-float.position.y)-12*floatSpeed)*dt;
-                float.position.set(cast.x,float.position.y+floatSpeed*dt,cast.z);
+                const surface=waves.height(cast.x,cast.z,elapsed)+(fishing.biting?-.047+.037*Math.sin(elapsed*13):0);
+                const offset=float.position.y-surface,impulse=floatSpeed+10*offset,decay=Math.exp(-10*dt);
+                float.position.set(cast.x,surface+(offset+impulse*dt)*decay,cast.z);
+                floatSpeed=(floatSpeed-10*impulse*dt)*decay;
             }
             if(landing){
                 const t=haul*haul*(3-2*haul);

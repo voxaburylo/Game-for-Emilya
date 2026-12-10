@@ -14,6 +14,7 @@ import numpy as np
 from PIL import Image
 from scipy.spatial.transform import Rotation
 from resident_gait import ground_pose
+from resident_activities import add_grip_markers, fishing_hands, water_pose
 
 root = Path(__file__).resolve().parents[1]
 system_pack=len(sys.argv)>3
@@ -68,6 +69,13 @@ for side in ('L','R'):
         ('lowerarm','upperarm'+k,'forearm'),('hand','lowerarm'+k,'hand'),
         ('thigh','hips','thigh'),('shin','thigh'+k,'shin'),('foot','shin'+k,'foot')]:
         skeleton.append((key+k,parent,'DEF-'+old+'.'+side))
+digits=['thumb','index','middle','ring','pinky']
+for side in ('r','l'):
+    for digit in digits:
+        source_name='thumb' if digit=='thumb' else 'f_'+digit
+        for link in range(1,4):
+            parent='hand'+side if link==1 else digit+str(link-1)+side
+            skeleton.append((digit+str(link)+side,parent,f'DEF-{source_name}.{link:02}.{side.upper()}'))
 indexes={name:i for i,(name,_,_) in enumerate(skeleton)}
 if system_pack:
     from system_residents import build
@@ -79,6 +87,8 @@ else:
     parents = {child:i for i,node in enumerate(src['nodes']) for child in node.get('children',[])}
     sources={old:i for i,(_,_,old) in enumerate(skeleton)}
     pivots=np.array([bind[names.index(old),:3,3] for _,_,old in skeleton])
+pivots=add_grip_markers(pivots,skeleton,indexes)
+indexes={name:i for i,(name,_,_) in enumerate(skeleton)}
 for i,(name,parent,_) in enumerate(skeleton):
     origin = pivots[indexes[parent]] if parent else np.zeros(3)
     doc['nodes'].append({'name':name,'translation':(pivots[i]-origin).tolist()})
@@ -86,7 +96,7 @@ for i,(name,parent,_) in enumerate(skeleton):
 
 
 def owner(node):
-    # Twist, face, and finger weights follow their nearest retained joint.
+    # Source bones outside the retained rig follow their nearest retained joint.
     while node is not None:
         name=src['nodes'][node]['name']
         if name in sources:return sources[name]
@@ -162,15 +172,6 @@ def pose(clip,t):
         thigh[2]=-sign*4
         if clip=='Sit_Chair_Idle':
             thigh[0]=-87;shin[0]=86;elbow[0]=-37
-        elif clip in ('Swim','Tread'):
-            moving=clip=='Swim'
-            arm[2]=-sign*(12+20*math.cos(phase))
-            arm[0]=(-67 if moving else -25)+sign*(55 if moving else 25)*stride
-            elbow[0]=-21-14*max(0,-sign*stride)
-            thigh[0]=sign*(17 if moving else 10)*stride;shin[0]=13+sign*8*stride
-            e['chest'][1]=stride*(6 if moving else 2)
-            e['head'][0]=-16 if moving else -7
-            e['head'][1]=-e['chest'][1]*.65
         elif clip in ('Fishing','Reel'):
             pull=math.sin(min(1,t/.48)*math.pi/2)**2 if clip=='Reel' else 0
             arm[0]=(-32 if side=='r' else -22)-pull*(25 if side=='r' else 15)
@@ -179,14 +180,19 @@ def pose(clip,t):
             if clip=='Reel' and side=='l':elbow[0]+=7*math.sin(t*math.pi*6)
             e['chest'][0]=4-12*pull;e['head'][0]=2+4*pull
     if clip=='Sit_Chair_Idle':shift[1]=-.34
-    return e,shift
+    local={name:Rotation.from_euler('ZXY',[v[2],v[0],v[1]],degrees=True) for name,v in e.items()}
+    if clip in ('Fishing','Reel'):
+        fishing_hands(local,pivots,skeleton,clip,t)
+    return local,shift
 
 
 for clip,seconds in [('Idle',3.4),('Walking_A',1.05),('Running_A',.72),('Sit_Chair_Idle',3),
-                     ('Swim',1.7),('Tread',2.2),('Fishing',2.6),('Reel',1.2)]:
+                     ('Swim',1.44),('Tread',2.2),('Fishing',2.6),('Reel',1.2)]:
     ground_clip=clip in ("Idle","Walking_A","Running_A")
     count=max(12,round(seconds*(36 if ground_clip else 15)))+1
-    frames=[ground_pose(clip,t,skeleton,pivots) if ground_clip else pose(clip,t) for t in np.linspace(0,1,count)]
+    if ground_clip:frames=[ground_pose(clip,t,skeleton,pivots) for t in np.linspace(0,1,count)]
+    elif clip in ('Swim','Tread'):frames=[water_pose(clip,t,skeleton,pivots) for t in np.linspace(0,1,count)]
+    else:frames=[pose(clip,t) for t in np.linspace(0,1,count)]
     times=acc(np.linspace(0,seconds,count),'SCALAR',bounds=True)
     samplers=[];channels=[]
     def channel(j,path,data,kind):
@@ -194,7 +200,9 @@ for clip,seconds in [('Idle',3.4),('Walking_A',1.05),('Running_A',.72),('Sit_Cha
         samplers.append({'input':times,'output':acc(data,kind),'interpolation':'LINEAR'})
         channels.append({'sampler':sampler,'target':{'node':j,'path':path}})
     for i,(name,_,_) in enumerate(skeleton):
-        rotations=Rotation.concatenate([r[name] for r,_ in frames]) if ground_clip else Rotation.from_euler('ZXY',[[e[name][2],e[name][0],e[name][1]] for e,_ in frames],degrees=True)
+        values=[r.get(name, Rotation.identity()) for r,_ in frames]
+        if all(np.allclose(v.as_quat(),[0,0,0,1]) for v in values):continue
+        rotations=Rotation.concatenate(values)
         channel(i,'rotation',rotations.as_quat(),'VEC4')
     channel(0,'translation',[pivots[0]+offset for _,offset in frames],'VEC3')
     doc['animations'].append({'name':clip,'channels':channels,'samplers':samplers})

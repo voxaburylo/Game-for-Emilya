@@ -113,5 +113,41 @@ def bake(kind):
     root=chunk("NODE",string(name)+identity+mesh+chunk("ANIM",ints(0,max(v[1] for v in ranges.values())+1)+floats(24))+bones)
     (ROOT/"district/models"/(name+".b3d")).write_bytes(chunk("BB3D",ints(1)+tex+brush+root))
 
+    if kind in PEOPLE:
+        # B3D stores skinning matrices at the mesh origin, so an attached prop
+        # cannot use the wrist node's origin. Sample the two real grip markers
+        # in exported character space, including the foot-floor adjustment.
+        grips={}
+        for action,clip in [("fish","Fishing"),("reel","Reel")]:
+            samples=[]
+            for t in np.linspace(0,1,9):
+                mats=pose(clip,t)
+                positions=[]
+                for marker in ["rodgripr","rodguider"]:
+                    index=next(i for i,j in enumerate(skin["joints"]) if nodes[j]["name"]==marker)
+                    world=mats[index]@np.linalg.inv(inverse[index])
+                    positions.append((basis@world[:,3])[:3]/10)
+                direction=positions[1]-positions[0]
+                samples.append(np.r_[positions[0],direction/np.linalg.norm(direction)])
+            grips[action]=samples
+        return grips
+
+
+def write_grips(grips):
+    rows=["-- Generated with the resident B3D models by district-build/forest_actors.py.",
+          "-- Samples use character-local metres followed by the rod's unit direction.", "return {"]
+    for kind,clips in grips.items():
+        rows.append("    "+kind+"={")
+        for clip,samples in clips.items():
+            rows.append("        "+clip+"={")
+            for v in samples:rows.append("            {"+",".join(f"{n:.5f}" for n in v)+"},")
+            rows.append("        },")
+        rows.append("    },")
+    rows.append("}")
+    (ROOT/"district/resident_grips.lua").write_text("\n".join(rows)+"\n")
+
+
 if __name__=="__main__":
-    for kind in SIZES:bake(kind)
+    write_grips({kind:bake(kind) for kind in PEOPLE})
+    for kind in SIZES:
+        if kind not in PEOPLE:bake(kind)

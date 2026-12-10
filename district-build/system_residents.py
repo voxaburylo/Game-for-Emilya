@@ -40,6 +40,7 @@ def build(core,pack,kind,skeleton):
     weights=json.loads((core/'rigs/default_weights.mhw').read_text())['weights']
     old=['spine05','spine03','spine01','neck01','head']
     for k in ('L','R'):old.extend(n+'.'+k for n in ['clavicle','upperarm01','lowerarm01','wrist','upperleg01','lowerleg01','foot'])
+    old.extend(f'finger{digit}-{segment}.{side}' for side in ('R','L') for digit in range(1,6) for segment in range(1,4))
     def anchor(name):return np.mean(v[rig['joints'][rig['bones'][name]['head']]],axis=0)
     pivots=np.array([anchor(name) for name in old]);floor=v[np.unique(tris[:,:,0]),1].min()
     origin=np.array([0,floor,0]);pivots=(pivots-origin)*.1

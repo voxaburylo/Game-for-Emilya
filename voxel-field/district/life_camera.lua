@@ -32,6 +32,21 @@ end
 -- The owner's avatar is animated from the resident's real movement. Walking to
 -- a tapped place or with the touch stick then looks the same as using the keys.
 local clips = resident.clips
+local function water_drag(player,state,immersed)
+    if immersed and not state.water_drag then
+        local old=player:get_physics_override().liquid_fluidity
+        if old and old<1.8 then
+            state.water_drag=old
+            player:set_physics_override({liquid_fluidity=1.8})
+        end
+    elseif not immersed and state.water_drag then
+        if math.abs(player:get_physics_override().liquid_fluidity-1.8)<.001 then
+            player:set_physics_override({liquid_fluidity=state.water_drag})
+        end
+        state.water_drag=nil
+    end
+end
+
 local function animate(player, state, dt)
     local frames = player:get_animation()
     local v = player:get_velocity() or zero
@@ -40,10 +55,12 @@ local function animate(player, state, dt)
     local clip, rate
     local activity=district_angling_pose and district_angling_pose[player:get_player_name()]
     local waist=core.get_node(vector.offset(player:get_pos(),0,.9,0)).name
+    local immersed=core.get_item_group(waist,"water")>0
+    water_drag(player,state,immersed)
     if activity then
         clip,rate=clips[activity],24
-    elseif core.get_item_group(waist,"water")>0 then
-        clip,rate=state.pace>.3 and clips.swim or clips.tread,24
+    elseif immersed then
+        clip,rate=state.pace>.3 and clips.swim or clips.tread,state.pace>.3 and (19+4*math.min(3,state.pace)) or 24
     elseif frames and frames.x == clips.sit.x and state.pace < 0.25 then
         clip, rate = clips.sit, 20
     elseif state.pace < 0.25 or (state.clip == clips.idle and state.pace < 0.45) then
@@ -189,6 +206,7 @@ function life.stop(player)
     local name = player:get_player_name()
     local state = following[name]
     if not state then return end
+    water_drag(player,state,false)
     following[name] = nil
     if state.avatar and state.avatar:get_pos() then state.avatar:remove() end
     player:set_eye_offset(state.first, state.third, state.front)

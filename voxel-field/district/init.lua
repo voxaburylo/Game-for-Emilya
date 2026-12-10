@@ -494,7 +494,7 @@ local function walk_to(player, destination)
     local route = mt.find_path(from,destination,6,1,2,"A*_noprefetch")
     local name = player:get_player_name()
     if route and #route > 1 then
-        paths[name] = {route=route, index=2, stalled=0, last=player:get_pos()}
+        paths[name] = {route=route, index=2, stalled=0, last=player:get_pos(), elapsed=0, speed=0}
         return paths[name]
     else
         paths[name] = nil
@@ -534,20 +534,33 @@ end
 local function follow_path(player, path, dt)
     local pos = player:get_pos()
     local goal = path.route[path.index]
-    local dx, dz = goal.x-pos.x, goal.z-pos.z
-    local distance = math.sqrt(dx*dx+dz*dz)
-    if distance < 0.42 then
-        path.index = path.index+1
-        if not path.route[path.index] then return false end
+    local dx,dz,distance
+    while goal do
+        dx,dz=goal.x-pos.x,goal.z-pos.z
+        distance=math.sqrt(dx*dx+dz*dz)
+        if distance>=.42 then break end
+        path.index=path.index+1
+        goal=path.route[path.index]
         path.stalled=0
-        return true
+    end
+    if not goal then
+        local velocity=player:get_velocity()
+        player:add_velocity({x=-velocity.x,y=0,z=-velocity.z})
+        return false
     end
     if vector.distance(pos,path.last)<0.035 then path.stalled = path.stalled+dt
     else path.stalled=0 end
     if path.stalled > 1.5 then return false end
     path.last=pos
     local v = player:get_velocity()
-    local speed = math.min(3.2,distance*5)
+    path.elapsed=path.elapsed+dt
+    local remaining=distance+(#path.route-path.index)
+    local build=math.min(1,math.max(0,(path.elapsed-.28)/.85))
+    local near=math.min(1,math.max(0,(remaining-1)/4))
+    local desired=1.65+3.2*build*near
+    path.speed=path.speed+math.max(-7*dt,math.min(6.2*dt,desired-path.speed))
+    -- Limit only the distance covered this server step at a corner.
+    local speed=math.min(path.speed,distance/math.max(.05,dt))
     local jump = 0
     if goal.y > pos.y+0.85 and math.abs(v.y)<0.2 then jump=4.3 end
     player:add_velocity({x=speed*dx/distance-v.x, y=jump, z=speed*dz/distance-v.z})

@@ -1,4 +1,5 @@
 local mt = minetest
+local grips=dofile(mt.get_modpath("district").."/resident_grips.lua")
 local active = {}
 local fishing = {}
 local poses = {}
@@ -41,7 +42,7 @@ end
 mt.register_entity("district:river_float", {
     initial_properties = {
         visual = "sprite", textures = {"mcl_fishing_bobber.png"},
-        visual_size = {x=.42, y=.42}, physical=false, pointable=false, static_save=false,
+        visual_size = {x=.12, y=.12}, physical=false, pointable=false, static_save=false,
     },
 })
 
@@ -111,6 +112,33 @@ function fishing.tap(player,pos,walk_to)
     notice(player,"К этому месту трудно подойти. Выбери воду ближе к берегу.")
 end
 
+-- Sample the wrist markers baked alongside each native animation.
+local function tackle_pose(line,player,phase)
+    local track=line.landing and line.grip.reel or line.grip.fish
+    local frame=math.max(0,math.min(1,phase))*(#track-1)
+    local index=math.min(#track-1,math.floor(frame)+1)
+    local a,b,t=track[index],track[index+1],frame-index+1
+    local function sample(i)return a[i]+(b[i]-a[i])*t end
+    local yaw=player:get_look_horizontal()
+    local c,n=math.cos(yaw),math.sin(yaw)
+    local hand=vector.offset(player:get_pos(),c*sample(1)-n*sample(3),sample(2),n*sample(1)+c*sample(3))
+    local direction=vector.normalize({x=c*sample(4)-n*sample(6),y=sample(5),z=n*sample(4)+c*sample(6)})
+    if line.rod then
+        line.rod:move_to(hand,true)
+        -- The authored OBJ points up .50 rad when its rotation is zero.
+        line.rod:set_rotation({x=.50-math.asin(direction.y),y=math.atan2(-direction.x,direction.z),z=0})
+    end
+    return hand,vector.add(hand,vector.multiply(direction,1.62))
+end
+
+local function set_line(thread,tip,pos)
+    if not thread then return end
+    local d=vector.subtract(pos,tip)
+    thread:set_pos(tip)
+    thread:set_rotation({x=-math.atan2(d.y,math.sqrt(d.x*d.x+d.z*d.z)),y=math.atan2(-d.x,d.z),z=0})
+    thread:set_properties({visual_size={x=1,y=1,z=vector.length(d)}})
+end
+
 function fishing.use(player, pos)
     local name = player:get_player_name()
     local line = active[name]
@@ -148,17 +176,13 @@ function fishing.use(player, pos)
     local start=player:get_pos()
     local aim=vector.direction(start,pos)
     local yaw=math.atan2(-aim.x,aim.z)
-    local hand=vector.offset(start,-.18*math.cos(yaw),1.06,-.18*math.sin(yaw))
-    local rod=mt.add_entity(hand,"district:fishing_rod")
-    if rod then rod:set_yaw(yaw) end
-    local tip=vector.offset(hand,-1.42*math.sin(yaw),.78,1.42*math.cos(yaw))
-    local thread=mt.add_entity(tip,"district:fishing_line")
-    if thread then
-        local delta=vector.subtract(surface,tip)
-        thread:set_rotation({x=-math.atan2(delta.y,math.sqrt(delta.x^2+delta.z^2)),y=math.atan2(-delta.x,delta.z),z=0})
-        thread:set_properties({visual_size={x=1,y=1,z=vector.length(delta)}})
-    end
-    line = {float=float,rod=rod,thread=thread,start=start,surface=surface,elapsed=0,hand=hand,yaw=yaw,tip=tip}
+    player:set_look_horizontal(yaw)
+    local skin=player:get_properties().mesh:match("district_trail_(%w+)%.b3d") or "resident"
+    line={float=float,start=start,surface=surface,elapsed=0,yaw=yaw,grip=grips[skin] or grips.resident}
+    line.rod=mt.add_entity(start,"district:fishing_rod")
+    local _,tip=tackle_pose(line,player,0)
+    line.thread=mt.add_entity(tip,"district:fishing_line")
+    set_line(line.thread,tip,surface)
     poses[name]="fish"
     active[name] = line
     notice(player, "Заброс! Следи за поплавком.", 6)
@@ -167,7 +191,7 @@ function fishing.use(player, pos)
         local current = mt.get_player_by_name(name)
         if not current or not float:get_pos() then finish(name); return end
         line.biting = true
-        float:set_pos(vector.offset(surface,0,-.17,0))
+        float:set_pos(vector.offset(surface,0,-.045,0))
         notice(current, "Клюёт! Коснись воды, чтобы подсечь.", 3)
         mt.after(3, function()
             if active[name] ~= line or line.landing then return end
@@ -182,42 +206,34 @@ mt.register_globalstep(function(dt)
     for name, line in pairs(active) do
         local player = mt.get_player_by_name(name)
         line.elapsed=line.elapsed+dt
-        if line.landing then
+        if not player or (not line.landing and vector.distance(line.start,player:get_pos())>1.5) then
+            finish(name)
+            if player then notice(player,"Удочка смотана.") end
+        elseif line.landing then
             line.landing=line.landing+dt
             local t=math.min(1,line.landing/1.2)
             local travel=t*t*(3-2*t)
-            local hand=line.hand
-            local lift=math.sin(t*math.pi*.72)
-            local pitch=.48+.55*lift
-            local tip=vector.offset(hand,-1.62*math.cos(pitch)*math.sin(line.yaw),
-                1.62*math.sin(pitch),1.62*math.cos(pitch)*math.cos(line.yaw))
+            local hand,tip=tackle_pose(line,player,t)
             local endpos=vector.offset(hand,0,.35,0)
             local pos=vector.add(line.surface,vector.multiply(vector.subtract(endpos,line.surface),travel))
             pos.y=pos.y+.52*math.sin(math.pi*travel)
-            if line.rod then line.rod:set_rotation({x=-.55*lift,y=line.yaw,z=0}) end
             if line.float:get_pos() then line.float:move_to(pos,true) end
             if line.fish then
                 line.fish:move_to(vector.offset(pos,0,-.14,0),true)
                 line.fish:set_rotation({x=0,y=line.yaw+math.sin(t*32)*.45,z=.4})
             end
-            if line.thread then
-                local d=vector.subtract(pos,tip)
-                line.thread:set_pos(tip)
-                line.thread:set_rotation({x=-math.atan2(d.y,math.sqrt(d.x*d.x+d.z*d.z)),y=math.atan2(-d.x,d.z),z=0})
-                line.thread:set_properties({visual_size={x=1,y=1,z=vector.length(d)}})
-            end
+            set_line(line.thread,tip,pos)
             if t==1 then
                 if player then caption(player,line.label) end
                 finish(name)
             end
         elseif line.float:get_pos() and math.floor(line.elapsed*8)~=line.last_tick then
             line.last_tick=math.floor(line.elapsed*8)
-            local y=.04*math.sin(3*line.elapsed)+(line.biting and -.13+.075*math.sin(14*line.elapsed) or 0)
-            line.float:move_to(vector.offset(line.surface,0,y,0),true)
-        end
-        if not player or (not line.landing and vector.distance(line.start,player:get_pos()) > 1.5) then
-            finish(name)
-            if player then notice(player, "Удочка смотана.") end
+            local y=.025*math.sin(3*line.elapsed)+(line.biting and -.04+.03*math.sin(14*line.elapsed) or 0)
+            local pos=vector.offset(line.surface,0,y,0)
+            line.float:move_to(pos,true)
+            local _,tip=tackle_pose(line,player,(line.elapsed*24/62)%1)
+            set_line(line.thread,tip,pos)
         end
     end
 end)

@@ -29,9 +29,23 @@ def ground_pose(clip,t,skeleton,pivots):
     swing=math.cos(step) if moving else 0
     support=.42 if running else .59
     stride=length*(2.55 if running else 1.64)
-    # Allow knee flexion at contact. Hips pass over the planted foot at midstance.
-    bob=(.038 if running else .017)*math.cos(2*step-math.pi*support) if moving else 0
-    shift=length*np.array([.025*math.sin(step) if moving else 0,(-.14 if running else -.11 if moving else -.018)+bob,0])
+    # Follow the arc of the loaded leg. A fixed lowered pelvis leaves both
+    # knees bent at midstance, just when the support leg should be tallest.
+    phase=min(t%1,(t+.5)%1)
+    if running:
+        height=-.085+.035*math.cos(4*math.pi*(phase-support*.5))
+    elif moving:
+        support_phases=[q for q in [t%1,(t+.5)%1] if q<=support]
+        # Let the trailing ankle rise onto the toe at handoff.
+        def supported_height(q):
+            u=q/support
+            toe=.056*max(0,(u-.67)/.33)**2
+            reach=.994-.014*math.exp(-((u-.20)/.13)**2)
+            return math.sqrt(max(0,reach**2-(stride/length*(support*.5-q))**2))+toe
+        height=min(supported_height(q) for q in support_phases)-(at('thighl')[1]-at('footl')[1])/length
+    else:
+        height=.996-(at('thighl')[1]-at('footl')[1])/length
+    shift=length*np.array([.015*math.sin(step) if moving else 0,height,0])
     locations={}; orientations={}; local={}
     def set_joint(name,rot):
         parent=parents[name]
