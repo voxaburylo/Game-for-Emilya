@@ -28,7 +28,7 @@ def obj(text,body=False):
     return np.array(vertices),np.array(uv),np.array(triangles)
 
 
-def build(core,pack,kind,skeleton):
+def build(core,pack,kind,skeleton,full_body=False):
     group,sex,outfit,hair,brow,shoe=PRESETS[kind]
     core=Path(core);zipf=zipfile.ZipFile(pack)
     v,uv,tris=obj((core/'3dobjs/base.obj').read_text(),True)
@@ -113,6 +113,6 @@ def build(core,pack,kind,skeleton):
             mat=zipf.read(folder+'/'+stem+'.mhmat').decode()
             file=str(PurePosixPath(folder)/re.search(r'(?m)^diffuseTexture\s+([^\r\n]+)',mat)[1].strip())
         texture(slot,file);mesh(slot,coords,tex,tri,wg)
-    tris=tris[~np.all(np.isin(tris[:,:,0],list(hidden)),axis=1)]
+    if not full_body:tris=tris[~np.all(np.isin(tris[:,:,0],list(hidden)),axis=1)]
     mesh('body',v,uv,tris,base_weights)
     return pivots,parts,atlas

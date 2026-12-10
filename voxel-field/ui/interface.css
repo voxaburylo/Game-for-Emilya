@@ -138,3 +138,5 @@
 #sale-phone h2{font-size:19px;margin:0}#sale-stock{display:grid;gap:4px}#sale-note{display:block;margin-top:8px}
 
 body:has(#life-hud[hidden]) #gardening,body:has(#design[aria-expanded=true],#design[aria-pressed=true]) :is(#pad,#harvest-pins){visibility:hidden}
+
+[data-art="garden-spade"]{--sheet:url(wardrobe/clothes/spade-views.webp);--grid:500% 100%;--col:0%;--row:0%}

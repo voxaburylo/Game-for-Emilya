@@ -21,7 +21,7 @@ async function loadForestActor(type, height, model=type) {
     if(type==='resident'&&typeof ResidentFace!=='undefined'){
         const face=ResidentFace.read(model);
         if(ResidentFace.keys.some(key=>face[key]>=0)){
-            const [sheet,images]=await Promise.all([face.brows>=0?ResidentFace.artwork():null,ResidentWardrobe.assets(face)]);
+            const [sheet,images]=await Promise.all([face.brows>=0?ResidentFace.artwork():null,ResidentWardrobe.assets(face,model)]);
             ResidentFace.prepare(scene,model)?.apply(face,sheet,images);
         }
     }

@@ -10,8 +10,8 @@ import numpy as np
 from PIL import Image
 
 ROOT = Path(__file__).resolve().parents[1] / "voxel-field"
-# Four material strips on one atlas also fit Luanti's single entity texture.
-WOOD, STEEL, EDGE, RIVET = range(4)
+# Material strips on one atlas also fit Luanti's single entity texture.
+WOOD, STEEL, EDGE, RIVET, GRIP = range(5)
 rng = np.random.default_rng(34)
 y, x = np.mgrid[0:256, 0:64]
 grain = x + 1.7 * np.sin(y * .041 + x * .13) + 1.5 * np.sin(y * .019 - x * .21)
@@ -20,7 +20,7 @@ wood = 5 * np.cos(grain * .35) - 14 * fibres + rng.normal(0, 1.9, y.shape)
 brushed = 2 * np.sin(x * 1.1) + rng.normal(0, 1.6, y.shape)
 columns = []
 for color, detail in [([151, 103, 58], wood), ([92, 111, 116], brushed),
-                      ([158, 165, 160], brushed), ([72, 78, 74], brushed)]:
+                      ([158, 165, 160], brushed), ([72, 78, 74], brushed), ([54, 86, 62], brushed)]:
     columns.append(np.uint8(np.clip(np.array(color) + detail[:, :, None], 0, 255)))
 atlas = Image.fromarray(np.concatenate(columns, axis=1))
 atlas.save(ROOT / "district/textures/district_garden_spade.png")
@@ -34,7 +34,7 @@ faces = defaultdict(list)
 def vertex(p, uv, material):
     vertices.append(p)
     # Padding separates adjacent strips even when bilinear filtering.
-    texcoords.append(((material * 64 + 2 + uv[0] * 60) / 256, .01 + uv[1] * .98))
+    texcoords.append(((material * 64 + 2 + uv[0] * 60) / 320, .01 + uv[1] * .98))
     return len(vertices) - 1
 
 
@@ -68,10 +68,22 @@ def lathe(profile, material, sides=20, offset=(0, 0, 0), axis="y"):
             faces[material].append((cap,row[j+1],row[j]) if flip else (cap,row[j],row[j+1]))
 
 
-# A turned ash handle with a palm swell at the end and a narrower lower grip.
-lathe([(-.449,.006),(-.446,.016),(-.437,.024),(-.426,.028),(-.407,.027),
-       (-.375,.021),(-.33,.0185),(-.21,.018),(.09,.018),(.40,.019),(.65,.021),
+# The wooden crossbar and green fork leave both hand-contact markers in place.
+lathe([(-.345,.017),(-.28,.020),(-.21,.018),(.09,.018),(.40,.019),(.65,.021),
        (.71,.020),(.74,.017)], WOOD)
+lathe([(-.072,.016),(-.061,.019),(-.025,.016),(.025,.016),(.061,.019),(.072,.016)],
+      WOOD,20,offset=(0,-.447,0),axis="x")
+lathe([(-.347,.024),(-.337,.026),(-.302,.024),(-.294,.021)],GRIP)
+for sign in [-1,1]:
+    rings=[]
+    for x0,y0,r in [(0,-.325,.022),(.033,-.350,.017),(.055,-.386,.014),(.069,-.425,.012),(.069,-.447,.016)]:
+        ring=[]
+        for k in range(13):
+            a=k*np.pi/6
+            ring.append(vertex((sign*x0+r*np.cos(a),y0,r*np.sin(a)),(k/12,.5),GRIP))
+        if rings:
+            for k in range(12):quad(GRIP,rings[-1][k],rings[-1][k+1],ring[k+1],ring[k])
+        rings.append(ring)
 lathe([(.619,.021),(.623,.024),(.634,.024),(.638,.0225),(.707,.026),
        (.749,.029),(.775,.022),(.788,.006)], STEEL)
 lathe([(-.025,.006),(-.023,.009),(-.020,.010),(.020,.010),(.023,.009),(.025,.006)],
@@ -155,12 +167,12 @@ attributes={"POSITION":accessor(xyz,"<f4",5126,"VEC3",True),
             "NORMAL":accessor(normal,"<f4",5126,"VEC3"),
             "TEXCOORD_0":accessor(texcoords,"<f4",5126,"VEC2")}
 doc["meshes"]=[{"primitives":[{"attributes":attributes,"material":k,
-    "indices":accessor(np.ravel(faces[k]),"<u2",5123,"SCALAR")} for k in range(4)]}]
+    "indices":accessor(np.ravel(faces[k]),"<u2",5123,"SCALAR")} for k in range(5)]}]
 doc["images"]=[{"mimeType":"image/png","bufferView":view(image_buf.getvalue())}]
 doc["textures"]=[{"source":0}]
 doc["materials"]=[{"name":name,"pbrMetallicRoughness":{"baseColorTexture":{"index":0},
     "metallicFactor":metal,"roughnessFactor":rough}} for name,metal,rough in
-    [("Oiled ash",0,.63),("Stamped steel",.38,.54),("Ground edge",.54,.36),("Socket pin",.36,.49)]]
+    [("Oiled ash",0,.63),("Stamped steel",.38,.54),("Ground edge",.54,.36),("Socket pin",.36,.49),("Green handle",.1,.64)]]
 while len(binary)%4: binary.append(0)
 doc["buffers"]=[{"byteLength":len(binary)}]
 header=json.dumps(doc,separators=(",",":")).encode()

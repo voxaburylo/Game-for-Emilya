@@ -1,7 +1,9 @@
 'use strict';
 const ResidentWardrobe=(()=>{
-    const ranges={brows:8,eyes:8,nose:26,lips:8,ears:15,hair:36,hat:22,glasses:14};
+    const ranges={brows:8,eyes:8,nose:26,lips:8,ears:15,hair:36,hat:22,glasses:14,outfit:6,bottom:1,bag:1};
     const labels={
+        outfit:['Футболка с эмблемой','Футболка с V-образным вырезом','Синее платье с кантом','Цветочный сарафан','Кошачий костюм','Заячье худи'],
+        bottom:['Брюки с помпоном'],bag:['Синяя сумка через плечо'],
         hair:['Короткая волна','Косая чёлка','Афро','Взъерошенные','Ёжик','Светлые пряди','Пепельное каре','Боб','Волны с чёлкой','Слоистая стрижка','Зачёс назад','Медные волны','Высокий хвост','Два пучка','Длинные прямые','Высокий пучок','Боковая коса','Длинные медные','Короткий каштан','Тёмная чёлка','Мелкие кудри','Короткий фейд','Текстурные пряди','Светлая чёлка','Высокая укладка','Гладкая волна','Боковой пробор','Кудри','Рваная чёлка','Светлые пики','Небрежный пучок','Тёмные слои','Дреды','Удлинённый зачёс','Светлые слои','Длинные волны'],
         hat:['Синяя кепка','Шапка с помпоном','Панама','Кепка назад','Горчичная шапка','Козырёк','Канотье','Федора','Берет','Походная шляпа','Кепи','Ушанка','Соломенная шляпа','Поварской колпак','Праздничный колпак','Шапка с ушками','Ковбойская шляпа','Повязка','Рыжая кепка назад','Шляпа с бантом','Ободок с ушками','Розовый берет'],
         glasses:['Чёрная оправа','Круглые золотые','Черепаховая оправа','Прозрачная оправа','Кошачий глаз','Безободковые','Тёмные прямоугольные','Авиаторы','Круглые дымчатые','Спортивные','Янтарные','Клубная оправа','Коричневая классика','Зеркальный визор'],
@@ -15,11 +17,12 @@ const ResidentWardrobe=(()=>{
         }
         return cache.get(file);
     }
-    async function assets(face){
+    async function assets(face,id){
         const files=[];
         if(face.hair>=0||face.hat>=0)files.push('hair-wrap');
         if(face.hat>=0)files.push('hat-wrap');
-        return Object.fromEntries(await Promise.all(files.map(async f=>[f,await image(f)])));
+        const [clothes,swatches]=await Promise.all([ResidentClothing.assets(face,id,image),Promise.all(files.map(async f=>[f,await image(f)]))]);
+        return {...clothes,...Object.fromEntries(swatches)};
     }
     const profiles=['crop','sweep','curl','spike','buzz','spike','bob','bob','wave','shag','slick','wave','tail','buns','long','bun','braid','wave','crop','sweep','curl','buzz','spike','sweep','quiff','quiff','slick','curl','shag','spike','bun','shag','locs','slick','shag','long'];
     function headwear(skin,base,top,ear,id,ears){
@@ -160,6 +163,36 @@ const ResidentWardrobe=(()=>{
             }
             line([[-.009,.016,.092],[0,.021,.097],[.009,.016,.092]],.0016,rim);
         }
+        function hood(outfit){
+            if(outfit===4){
+                const leather=mat(0x22232a);
+                for(const s of [-1,1]){
+                    const tip=mesh(new THREE.ConeGeometry(.026,.051,3),leather,s*.055,.120,-.013);
+                    tip.rotation.z=-s*.34;
+                }
+                return;
+            }
+            const fleece=mat(0xe8aeba,{side:THREE.DoubleSide});
+            // Wrap an open hood around the face; its opening stays clear at every angle.
+            const hoodGeo=new THREE.SphereGeometry(1,40,32,0,Math.PI*2,0,Math.PI*.78);
+            const pos=hoodGeo.attributes.position,src=hoodGeo.index.array,idx=[];
+            for(let i=0;i<src.length;i+=3){
+                const a=src[i],b=src[i+1],c=src[i+2];
+                const z=(pos.getZ(a)+pos.getZ(b)+pos.getZ(c))/3,y=(pos.getY(a)+pos.getY(b)+pos.getY(c))/3;
+                if(z>.42&&y<.58)continue;
+                idx.push(a,b,c);
+            }
+            hoodGeo.setIndex(idx);
+            mesh(hoodGeo,fleece,0,.025,-.013).scale.set(.099,.123,.108);
+            const cream=mat(0xfbe1df);
+            for(const s of [-1,1]){
+                const ear=oval(s*.094,.039,-.007,.025,.082,.019,fleece);
+                const inset=oval(s*.096,.037,.006,.014,.062,.009,cream);
+                ear.rotation.z=inset.rotation.z=s*.22;
+            }
+            for(const s of [-1,1])oval(s*.017,.113,.053,.0035,.004,.002,mat(0x6a4948));
+            oval(0,.109,.063,.005,.003,.002,mat(0xb8757b));
+        }
         function earrings(i){
             if(i<10)return;
             for(const {lobe,helix} of ears){
@@ -182,10 +215,11 @@ const ResidentWardrobe=(()=>{
             }
         }
         return {apply(face,images){
-            const key=[face.hair,face.hat,face.glasses,face.ears].join('/');
+            const key=[face.hair,face.hat,face.glasses,face.ears,face.outfit].join('/');
             if(key===previous)return;previous=key;clear();
-            if(face.hair>=0||face.hat>=0)hair(face.hair>=0?face.hair:{resident:12,mark:2,lina:7,ilya:0}[id],images['hair-wrap'],face.hat>=0&&![5,17,20].includes(face.hat));
-            if(face.hat>=0)hat(face.hat,images['hat-wrap']);
+            if(!ResidentClothing.hood(face.outfit)&&(face.hair>=0||face.hat>=0))hair(face.hair>=0?face.hair:{resident:12,mark:2,lina:7,ilya:0}[id],images['hair-wrap'],face.hat>=0&&![5,17,20].includes(face.hat));
+            if(face.outfit===4||face.outfit===5)hood(face.outfit);
+            else if(face.hat>=0)hat(face.hat,images['hat-wrap']);
             if(face.glasses>=0)glasses(face.glasses);
             if(face.ears>=10)earrings(face.ears);
         },dispose(){clear();group.removeFromParent();}};

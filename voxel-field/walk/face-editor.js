@@ -1,7 +1,7 @@
 'use strict';
 async function editResidentFace(id,name){
     const face=ResidentFace.read(id);
-    const tabs=['Брови','Глаза','Нос','Рот','Уши','Волосы','Головные уборы','Очки'];
+    const tabs=['Брови','Глаза','Нос','Рот','Уши','Волосы','Головные уборы','Очки','Одежда','Брюки','Сумки'];
     const names=[
         ['Густые','Прямые','Мягкая дуга','Тёмные','С изломом','Светлые','Каштановые','Рыжие'],
         ['Карие','Ореховые','Голубые','Зелёные','Янтарные','Серые','Тёмно-карие','Оливковые'],
@@ -9,7 +9,7 @@ async function editResidentFace(id,name){
         ['Мягкий контур','Тонкие','Полные','Коралловые','Розовые','Тёмные','Объёмные','С чётким контуром']
     ];
     names[2].push(...['Мягкий кончик','Тонкая спинка','Приподнятый','Сглаженный','Широкая спинка','Узкий кончик','Длинная спинка','Округлые крылья','Широкий кончик','Выступающий','Плавная спинка','Мягкие крылья','Широкое основание','Низкая спинка','Полные крылья','Изогнутая спинка','Широкая переносица','Компактная спинка']);
-    names.push(...['ears','hair','hat','glasses'].map(key=>ResidentWardrobe.labels[key]));
+    names.push(...['ears','hair','hat','glasses','outfit','bottom','bag'].map(key=>ResidentWardrobe.labels[key]));
     const dialog=document.createElement('dialog');dialog.className='face-editor';
     dialog.setAttribute('aria-labelledby','face-title');
     dialog.innerHTML='<header><h2 id="face-title"></h2><button type="button" class="face-close" aria-label="Закрыть">×</button></header><div class="face-view"><div class="face-stage" tabindex="0" role="group" aria-label="Ракурс лица. Проведи по лицу или используй клавиши со стрелками."><p role="status">Загружаем лицо…</p></div><i class="item-angle" aria-hidden="true" hidden></i></div><p class="face-gesture">Проведи по лицу, чтобы повернуть</p><nav class="feature-grid" aria-label="Выбери черту лица или аксессуар"></nav><section class="feature-detail" hidden><div class="feature-bar"><button type="button" class="feature-back" aria-label="Назад к выбору черты">‹ Назад</button><h3></h3><button class="face-reset">Сбросить</button></div><div class="face-options" role="group"></div></section><footer><button class="face-save">Готово</button></footer>';
@@ -21,9 +21,25 @@ async function editResidentFace(id,name){
     let yaw=0,pitch=0,drag=null;
     function render(){
         if(!target)return;
-        camera.position.copy(target).add(new THREE.Vector3(Math.sin(yaw)*Math.cos(pitch)*.5,Math.sin(pitch)*.5,Math.cos(yaw)*Math.cos(pitch)*.5));
-        camera.lookAt(target);renderer.render(portraitScene,camera);
-        const key=ResidentFace.keys[category],view=find('.item-angle');
+        const key=ResidentFace.keys[category],bodyView=Object.hasOwn(ResidentClothing.items,key);
+        const height=bodyView?target.y*.61:face.hat===14?.233:face.hat>=0||face.hair>=0?.180:.151;
+        camera.top=height;camera.bottom=-height;camera.left=-height*288/304;camera.right=-camera.left;
+        camera.updateProjectionMatrix();
+        const center=target.clone();
+        if(bodyView){center.y=target.y*.55;center.z=0;}
+        const radius=bodyView?1.6:.5;
+        camera.position.copy(center).add(new THREE.Vector3(Math.sin(yaw)*Math.cos(pitch)*radius,Math.sin(pitch)*radius,Math.cos(yaw)*Math.cos(pitch)*radius));
+        camera.lookAt(center);renderer.render(portraitScene,camera);
+        const view=find('.item-angle');
+        const garment=ResidentClothing.items[key]?.[face[key]];
+        view.style.backgroundImage='';view.style.backgroundSize='';
+        if(garment){
+            const angle=Math.acos(Math.cos(yaw)),bag=key==='bag';
+            const column=bag&&pitch>.32?4:angle<.34?0:angle<1.13?1:angle<2.35?2:3;
+            view.hidden=false;view.style.backgroundImage='url(../ui/wardrobe/clothes/'+garment+'-views.webp)';
+            view.style.backgroundSize=(bag?500:400)+'% 100%';view.style.backgroundPosition=column*100/(bag?4:3)+'% 0';
+            view.style.transform=yaw<0&&(column===1||column===2)?'scaleX(-1)':'none';return;
+        }
         const row=key==='hat'?({0:0,1:1,18:2,19:3,20:4,21:5})[face.hat]:key==='glasses'?({12:6,13:7})[face.glasses]:undefined;
         view.hidden=row===undefined;
         if(!view.hidden){
@@ -39,12 +55,10 @@ async function editResidentFace(id,name){
         const ticket=++pending;
         apply.disabled=true;
         try{
-            const images=await ResidentWardrobe.assets(face);
+            const images=await ResidentWardrobe.assets(face,id);
             if(ticket!==pending||!dialog.open)return;
             shape.apply(face,sheet,images);
-            const height=face.hat===14?.233:face.hat>=0||face.hair>=0?.180:.151;
-            camera.top=height;camera.bottom=-height;camera.left=-height*288/304;camera.right=-camera.left;
-            camera.updateProjectionMatrix();render();apply.disabled=false;
+            render();apply.disabled=false;
         }catch{
             if(ticket===pending)find('.face-gesture').textContent='Не удалось загрузить вариант. Выбери его ещё раз.';
         }
@@ -56,12 +70,24 @@ async function editResidentFace(id,name){
             const b=document.createElement('button');b.type='button';b.title=label;b.setAttribute('aria-label',label);
             b.setAttribute('aria-pressed',String(face[key]===i));const icon=document.createElement('i');
             preview(icon,key,i,category);
-            b.append(icon);b.onclick=()=>{face[key]=i;drawOptions();box.children[i].focus();update();};box.append(b);
+            b.append(icon);b.onclick=()=>{
+                face[key]=i;
+                if(key==='outfit'&&ResidentClothing.full(i))face.bottom=-1;
+                if(key==='bottom'&&ResidentClothing.full(face.outfit))face.outfit=-1;
+                if(key==='hat'&&ResidentClothing.hood(face.outfit))face.outfit=-1;
+                if(key==='outfit'&&ResidentClothing.hood(i))face.hat=-1;
+                drawOptions();box.children[i].focus();update();};box.append(b);
         }
         find('.face-reset').disabled=face[key]===-1;
-        find('.face-reset').textContent=['hat','glasses'].includes(key)?'Снять':'Сбросить';
+        find('.face-reset').textContent=['hat','glasses','outfit','bottom','bag'].includes(key)?'Снять':'Сбросить';
     }
     function preview(icon,key,index,tab){
+        const garment=ResidentClothing.items[key]?.[index];
+        if(garment){
+            icon.style.backgroundImage='url(../ui/wardrobe/clothes/'+garment+'-views.webp)';
+            icon.style.backgroundSize=(key==='bag'?500:400)+'% 100%';
+            icon.style.backgroundPosition='0 0';icon.style.aspectRatio='128/144';icon.style.maxHeight='62px';return;
+        }
         const grids={ears:[5,3],hair:[6,6],hat:[6,4],glasses:[6,3],lips:[4,2]};
         if(key==='nose'&&index>=8)grids.nose=[6,3];
         let col=index,row=tab,cols=8,rows=4;
@@ -78,10 +104,12 @@ async function editResidentFace(id,name){
     const grid=find('.feature-grid'),detail=find('.feature-detail');
     function selectCategory(i){
         category=i;grid.hidden=true;detail.hidden=false;
+        find('.face-gesture').textContent=Object.hasOwn(ResidentClothing.items,ResidentFace.keys[i])?'Проведи по персонажу, чтобы повернуть':'Проведи по лицу, чтобы повернуть';
         find('.feature-bar h3').textContent=tabs[i];drawOptions();
         find('.face-options').scrollTop=0;find('.feature-back').focus();render();
     }
     function categories(){
+        find('.face-gesture').textContent='Проведи по лицу, чтобы повернуть';
         const last=category;category=-1;detail.hidden=true;grid.hidden=false;
         grid.replaceChildren();
         for(const [i,label] of tabs.entries()){
@@ -131,7 +159,7 @@ async function editResidentFace(id,name){
     }
     apply.onclick=()=>{
         if(!shape)return;
-        yaw=pitch=0;render();
+        category=-1;yaw=pitch=0;render();
         let portrait=null;
         try{
             const thumb=document.createElement('canvas');thumb.width=128;thumb.height=144;
@@ -155,7 +183,7 @@ async function editResidentFace(id,name){
         if(idle){mixer.clipAction(idle).play();mixer.update(.001);}
         shape=ResidentFace.prepare(model,id);if(!shape)throw Error('Нет модели лица');
         target=shape.focus();target.y-=.018;target.z-=.075;
-        camera=new THREE.OrthographicCamera(-.143,.143,.151,-.151,.01,2);
+        camera=new THREE.OrthographicCamera(-.143,.143,.151,-.151,.01,4);
         stage.replaceChildren(renderer.domElement);await update();
     }catch{
         if(dialog.open)status.textContent='Для просмотра лица нужен WebGL. Закрой редактор, чтобы продолжить игру.';

@@ -51,12 +51,13 @@ const ResidentFace=(()=>{
     const lipColors=['#995e57','#955951','#8b5053','#b55b57','#a36b78','#804b4b','#875052','#9e635c'];
     const irises=[[118,68,45],[148,113,56],[74,146,185],[94,150,86],[174,116,48],[117,140,150],[73,45,34],[142,147,64]];
     function prepare(scene,id){
-        let skin,brows,eyes,originalHair;
+        let skin,brows,eyes,originalHair,originalClothes;
         scene.traverse(mesh=>{
             if(!mesh.isSkinnedMesh)return;
             const uv=mesh.geometry.attributes.uv;
             const x=uv.getX(0)*2048,y=uv.getY(0)*2048;
             if(x<1024&&y<1024)skin=mesh;
+            if(x>=1024&&y<1024)originalClothes=mesh;
             if(x<1024&&y>=1024)originalHair=mesh;
             if(x>=1024&&x<1425&&y>=1024&&y<1425)eyes=mesh;
             if(id==='resident'?(x>=1496&&x<1529&&y>=1040&&y<1073):(x>=1024&&x<1425&&y>=1472&&y<1873))brows=mesh;
@@ -78,6 +79,7 @@ const ResidentFace=(()=>{
         const noseCenter=center(895),lipCenter=center(931);
         const earSamples=[];
         const ears=[671,387].map(v=>({center:center(860,v),lobe:center(884,v),helix:center(842,v)}));
+        const outfit=ResidentClothing.fit(skin,originalClothes);
         const wear=ResidentWardrobe.headwear(skin,center(867),center(670),center(865,387),id,ears);
         for(let i=0;i<pos.count;i++){
             const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
@@ -108,8 +110,8 @@ const ResidentFace=(()=>{
         if(eyes)eyes.material=faceMaterial;
         let lastPaint='', lastShape='-1,-1,-1';
         function apply(face,sheet,images={}){
-            wear.apply(face,images);
-            if(originalHair)originalHair.visible=!(face.hair>=0||face.hat>=0);
+            wear.apply(face,images);outfit.apply(face,images);
+            if(originalHair)originalHair.visible=!(face.hair>=0||face.hat>=0||ResidentClothing.hood(face.outfit));
             const nose=noseShapes[face.nose]||[1,0],lip=lipShapes[face.lips]||[1,1];
             const geometryKey=[face.nose,face.lips,face.ears??-1].join(',');
             if(geometryKey!==lastShape){
@@ -176,7 +178,7 @@ const ResidentFace=(()=>{
             scene.updateMatrixWorld(true);
             const point=new THREE.Vector3();skin.getVertexPosition(landmark,point);
             return skin.localToWorld(point);
-        },dispose(){wear.dispose();texture.dispose();}};
+        },dispose(){outfit.dispose();wear.dispose();texture.dispose();}};
     }
     return {read,save,portrait,defaults,keys,artwork,prepare};
 })();
@@ -186,7 +188,7 @@ function residentExpressions(scene){
     let skin;
     scene.traverse(mesh=>{
         const uv=mesh.geometry?.attributes.uv;
-        if(mesh.isSkinnedMesh&&uv&&uv.getX(0)<.5&&uv.getY(0)<.5)skin=mesh;
+        if(mesh.isSkinnedMesh&&!mesh.name.startsWith('worn-')&&uv&&uv.getX(0)<.5&&uv.getY(0)<.5)skin=mesh;
     });
     if(!skin)return null;
     const geo=skin.geometry,pos=geo.attributes.position,uv=geo.attributes.uv;
