@@ -40,7 +40,7 @@ function forestEarth(world){
         if(surveyHeight(world,x,z)<water||offset(x,z)<-.88)return false;
         return !world.plants.some(([px,pz,type])=>(type.startsWith('forest_')||type==='wild_rock')&&Math.hypot(px-x,pz-z)<1);
     }
-    function scoop(x,z,pile){
+    function scoop(x,z,pile,direction){
         if(pending||!workable(x,z))return 0;
         let amount=0;
         const center=(z-top)*2*cols+(x-left)*2;
@@ -61,7 +61,12 @@ function forestEarth(world){
             if(i||j)alter(center+j*cols+i,ridge*(i&&j?.05:.20));
         }
         amount=slice;
-        beds.set(x+","+z,{x,z,crop:null,planted:0});
+        const bed={x,z,crop:null,planted:0};
+        bed.relief=makeSoilField(bed,direction?.x??pile.x-x,direction?.z??pile.z-z,
+            surveyHeight(world,x+.5,z)-surveyHeight(world,x-.5,z),surveyHeight(world,x,z+.5)-surveyHeight(world,x,z-.5));
+        beds.set(x+","+z,bed);
+        if(turning){soilLooseness.delete(turning);deform(turning);}
+        turning=bed;turnTime=0;soilLooseness.set(bed,0);
         family.dug++;family.xp+=2;
         pending={x:pile.x,z:pile.z,amount};terrainRevision++;revision++;save();return amount*.25;
     }
@@ -107,7 +112,22 @@ function forestEarth(world){
         const lip=.030*Math.max(0,1-Math.abs(r-.79)/.21);
         return hole.amount*(hollow+lip);
     }
-    world.earth={offset:(x,z)=>offset(x,z)+holeOffset(x,z)};
+    world.earth={offset:(x,z)=>offset(x,z)+soilHeight(bedAt(x,z),x,z)+holeOffset(x,z)};
+    let imprintRevision=0;
+    const dirtyPatches=new Set();
+    let turning=null,turnTime=0;
+    function deform(bed){dirtyPatches.add(bed);imprintRevision++;}
+    function settleTurn(dt){
+        if(!turning)return;
+        turnTime=Math.min(1,turnTime+dt/.38);
+        soilLooseness.set(turning,turnTime*turnTime*(3-2*turnTime));deform(turning);
+        if(turnTime===1){soilLooseness.delete(turning);turning=null;}
+    }
+    function footprint(x,z,yaw){
+        const bed=bedAt(x,z);
+        if(!bed||!pressSole(bed,x,z,yaw))return;
+        deform(bed);save();
+    }
     let initialGarden=true;
     const flowerTypes=['meadow','rose','lavender'];
     function landscapeAt(x,z){return landscape.get(Math.round(x)+','+Math.round(z));}
@@ -144,6 +164,8 @@ function forestEarth(world){
             if(Number.isInteger(bed.x)&&Number.isInteger(bed.z)&&brush(bed.x,bed.z,.59).length){
                 if(!['carrot','lettuce','wheat'].includes(bed.crop)||!Number.isFinite(bed.planted)){bed.crop=null;bed.planted=0;}
                 if(bed.crop&&!bed.covered)bed.covered=bed.planted;
+                if(!Array.isArray(bed.relief)||bed.relief.length!==soilWidth*soilWidth||
+                    !bed.relief.every(n=>Number.isFinite(n)&&Math.abs(n)<1500))bed.relief=makeSoilField(bed);
                 beds.set(bed.x+','+bed.z,bed);
             }
         }
@@ -198,15 +220,7 @@ function forestEarth(world){
         family.picked++;family.harvest[crop]++;
         Object.assign(bed,{crop:null,planted:0,covered:0});revision++;save();return true;
     }
-    return {family,save,harvest,cols,rows,beds,bedAt,landscape,landscapeAt,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
-}
-
-// Lower into the planted kneeling pose, close the fingers and pull back up.
-function harvestPose(t){
-    if(t<.46)return .47*t/.46;
-    if(t<.54)return .47;
-    const rise=(t-.54)/.46;
-    return .47*(1-rise*rise*(3-2*rise));
+    return {family,save,harvest,footprint,settleTurn,dirtyPatches,get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -281,7 +295,13 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         if(harvesting&&(!bed?.covered||earth.growth(bed)<1))return false;
         const reachPoint=digging?poses.digImpact.toe:poses.plantRelease.origin;
         const [lx,ly,lz]=reachPoint,approach=Math.atan2(x-p.x,z-p.z);
-        for(const side of [0,.55,-.55,1.15,-1.15,2.3,-2.3,Math.PI]){
+        const sides=[0,.55,-.55,1.15,-1.15,2.3,-2.3,Math.PI];
+        if(harvesting){
+            const r=Math.hypot(lx,lz);
+            const score=a=>Math.abs(ground(x-r*Math.sin(approach+a),z-r*Math.cos(approach+a))-ground(x,z))+.009*Math.abs(a);
+            sides.sort((a,b)=>score(a)-score(b));
+        }
+        for(const side of sides){
             const angle=approach+side;
             let pitch=0,yaw=0,stand;
             // Solve the tilted pose against both the floor beneath the boots and
@@ -290,6 +310,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
                 const tz=lz*Math.cos(pitch)+ly*Math.sin(pitch),reach=Math.hypot(lx,tz);
                 yaw=angle-Math.atan2(lx,tz);
                 stand={x:x-Math.sin(angle)*reach,z:z-Math.cos(angle)*reach};
+                if(harvesting)break;
                 const dy=ground(x,z)-ground(stand.x,stand.z);
                 const ideal=dy+(digging?ly:-.055);
                 const error=ideal-(ly*Math.cos(pitch)-lz*Math.sin(pitch));
@@ -299,14 +320,14 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
             const floor=ground(stand.x,stand.z),surface=ground(x,z);
             if(Math.abs(floor-surface)>.35)continue;
             const pile={x:x+Math.cos(angle)*.46,z:z-Math.sin(angle)*.46};
-            job={x,z,kind:digging?'dig':harvesting?'harvest':'plant',crop:harvesting?bed.crop:tool,yaw,stand,pile,time:0,duration:digging?2.8:harvesting?2.45:2.7,
+            job={x,z,kind:digging?'dig':harvesting?'harvest':'plant',crop:harvesting?bed.crop:tool,yaw,stand,pile,time:0,duration:digging?2.8:harvesting?2.85:2.7,
                 started:false,volume:0,pitch,floor,surface,maxDepth:0};
             walkTo(stand);hint.hidden=true;return true;
         }
         return false;
     }
     function update(dt){
-        overlay.update(dt);
+        overlay.update(dt);earth.settleTurn(dt);
         if(flying){flying.update(dt);if(flying.settled){earth.deposit(flying.deposits);flying=null;}}
         if(!job&&!flying){
             while(queue.length&&!job){
@@ -347,7 +368,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
                     job.maxDepth=Math.max(job.maxDepth,ground(point.x,point.z)-point.y);
             }
             if(!job.cut&&t>=.58&&job.maxDepth>=.14){
-                job.volume=earth.scoop(job.x,job.z,job.pile);job.cut=true;
+                job.volume=earth.scoop(job.x,job.z,job.pile,{x:Math.sin(job.yaw),z:Math.cos(job.yaw)});job.cut=true;
             }
             if(job.volume&&!job.thrown&&t>=.75){
                 const origin=poses.digThrow.origin,axis=poses.digThrow.axis;
@@ -355,7 +376,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
                 flying=createClodFlight(start,job.pile,job.volume,ground);job.thrown=true;
             }
         }else if(job.kind==='harvest'){
-            if(t>=.5&&!job.picked&&earth.bedAt(job.x,job.z)?.crop===job.crop){
+            if(t>=.65&&!job.picked&&earth.bedAt(job.x,job.z)?.crop===job.crop){
                 job.picked=earth.harvest(job.x,job.z);
             }
         }else{
@@ -417,6 +438,9 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
     const baseline=new Float32Array(points.count);
     let revision=-1,lastHole=null,lastTerrain=-1;
     const hidden=new Map(),removed=new THREE.Matrix4().makeScale(0,0,0);
+    const patchStarts=new Map();
+    const baseCount=land.geometry.attributes.position.count;
+    let seenImprint=-1;
     function refresh(){
         for(const [key,entries] of undergrowth){
             const covered=earth.beds.has(key)||earth.landscape.has(key);
@@ -435,7 +459,30 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
         if(lastTerrain===earth.terrainRevision)return;
         lastTerrain=earth.terrainRevision;
         for(const b of earth.beds.values())pixels[4*((b.z-world.z)*world.width+b.x-world.x)]=255;
-        const vertices=land.geometry.getAttribute('position');
+        const geometry=land.geometry,old=geometry.attributes.position;
+        const total=baseCount+earth.beds.size*soilWidth*soilWidth;
+        geometry.dispose();
+        if(total!==old.count){
+            const xyz=new Float32Array(total*3),uv=new Float32Array(total*2);
+            xyz.set(old.array.subarray(0,baseCount*3));uv.set(geometry.attributes.uv.array.subarray(0,baseCount*2));
+            geometry.setAttribute('position',new THREE.BufferAttribute(xyz,3));
+            geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+            geometry.setAttribute('soilChurn',new THREE.BufferAttribute(new Float32Array(total),1));
+            geometry.deleteAttribute('normal');
+        }
+        const vertices=geometry.attributes.position;
+        let start=baseCount;
+        patchStarts.clear();
+        for(const bed of earth.beds.values()){
+            patchStarts.set(bed,start);
+            for(let j=0;j<=soilSteps;j++)for(let i=0;i<=soilSteps;i++){
+                const x=bed.x-.5+i/soilSteps,z=bed.z-.5+j/soilSteps;
+                vertices.setXYZ(start,x,ground(x,z)-earth.holeOffset(x,z),z);
+                geometry.attributes.soilChurn.setX(start,soilHeight(bed,x,z));
+                geometry.attributes.uv.setXY(start,(x-world.x+.5)/(world.width-1),1-(z-world.z+.5)/(world.depth-1));
+                start++;
+            }
+        }
         for(const k of earth.changed){
             const p=earth.coords(k);vertices.setY(k,ground(p.x,p.z)-earth.holeOffset(p.x,p.z));
         }
@@ -452,6 +499,16 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
             for(let j=0;j<h;j++)for(let i=0;i<w;i++){
                 const cell=j*w+i,k=(j*stride+i)*2,sw=k+2*stride,se=sw+2,ne=k+2;
                 offsets[cell]=indices.length;
+                const bed=earth.bedAt(world.x+i,world.z+j);
+                if(bed){
+                    const start=patchStarts.get(bed);
+                    for(let v=0;v<soilSteps;v++)for(let u=0;u<soilSteps;u++){
+                        const a=start+v*soilWidth+u,b=a+1,c=a+soilWidth,d=c+1;
+                        if((u<soilSteps/2)===(v<soilSteps/2))indices.push(a,c,d,a,d,b);
+                        else indices.push(a,c,b,b,c,d);
+                    }
+                    continue;
+                }
                 const full=fine.has(cell);
                 const west=full||(i>0&&fine.has(cell-1)),east=full||(i+1<w&&fine.has(cell+1));
                 const north=full||fine.has(cell-w),south=full||fine.has(cell+w);
@@ -463,7 +520,7 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
             offsets[w*h]=indices.length;land.userData.cellOffsets=offsets;
             land.geometry.setIndex(indices);
         }
-        vertices.needsUpdate=true;land.geometry.computeVertexNormals();
+        geometry.attributes.soilChurn.needsUpdate=true;vertices.needsUpdate=true;land.geometry.computeVertexNormals();
         land.geometry.computeBoundingSphere();land.geometry.computeBoundingBox();texture.needsUpdate=true;
     }
     function holeSurface(h){
@@ -472,18 +529,9 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
             if(h){
                 pixels[4*((h.z-world.z)*world.width+h.x-world.x)+1]=255;
                 pocket.position.set(h.x,0,h.z);
-                // Each sector of this insert lies in one triangle of the refined
-                // cell fan. Interpolate the same center and edge heights at the rim.
-                const base=(x,z)=>ground(x,z)-earth.holeOffset(x,z);
-                const center=base(h.x,h.z);
-                for(let i=0;i<count;i++){
-                    const j=(rings.length-1)*count+i,dx=xyz[j*3],dz=xyz[j*3+2];
-                    const fraction=2*Math.max(Math.abs(dx),Math.abs(dz));
-                    const ex=dx/fraction,ez=dz/fraction,ax=Math.abs(ex),az=Math.abs(ez);
-                    const mx=ax>az?Math.sign(ex)*.5:0,mz=az>=ax?Math.sign(ez)*.5:0;
-                    const mid=base(h.x+mx,h.z+mz),corner=base(h.x+Math.sign(ex)*.5,h.z+Math.sign(ez)*.5);
-                    const rim=mid+(corner-mid)*2*Math.min(ax,az);
-                    for(let r=0;r<rings.length;r++)baseline[r*count+i]=center+(rim-center)*fraction*rings[r]/.205;
+                for(let i=0;i<points.count;i++){
+                    const x=h.x+xyz[i*3],z=h.z+xyz[i*3+2];
+                    baseline[i]=ground(x,z)-earth.holeOffset(x,z);
                 }
             }
             lastHole=h;texture.needsUpdate=true;
@@ -500,6 +548,21 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
             garden.interact(toe,{x:bowl.x,y:bowl.y,z:bowl.z,quaternion:spade.quaternion.clone()},pinch);
         }
         if(revision!==earth.revision){refresh();revision=earth.revision;}
+        if(seenImprint!==earth.imprintRevision){
+            seenImprint=earth.imprintRevision;
+            for(const bed of earth.dirtyPatches){
+                const start=patchStarts.get(bed);if(start===undefined)continue;
+                const pos=land.geometry.attributes.position,norm=land.geometry.attributes.normal;
+                for(let j=0;j<=soilSteps;j++)for(let i=0;i<=soilSteps;i++){
+                    const k=start+j*soilWidth+i,x=pos.getX(k),z=pos.getZ(k),step=.03;
+                    pos.setY(k,ground(x,z)-earth.holeOffset(x,z));land.geometry.attributes.soilChurn.setX(k,soilHeight(bed,x,z));
+                    const dx=ground(x-step,z)-ground(x+step,z),dz=ground(x,z-step)-ground(x,z+step);
+                    const length=Math.hypot(dx,2*step,dz);norm.setXYZ(k,dx/length,2*step/length,dz/length);
+                }
+                pos.needsUpdate=norm.needsUpdate=land.geometry.attributes.soilChurn.needsUpdate=true;
+            }
+            earth.dirtyPatches.clear();
+        }
         holeSurface(earth.hole);
         clods.draw(garden.flying,isDig&&work.volume&&!work.thrown?
             {x:bowl.x,y:bowl.y,z:bowl.z,volume:work.volume,quaternion:spade.quaternion}:null);

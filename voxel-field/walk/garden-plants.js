@@ -136,7 +136,20 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
             return g.finish();
         }
         if(species==='carrot'){
-            if(stage===2)spindle(g,0,-.055,0,.096,.047,0xd76f27,0xf59138);
+            if(stage===2){
+                const rings=[];
+                for(const [y,r] of [[.032,.021],[.014,.045],[-.035,.050],[-.097,.040],[-.164,.025],[-.223,.012],[-.277,.0015]]){
+                    const row=[];
+                    for(let i=0;i<10;i++){
+                        const a=i*Math.PI/5,x=.015*y+.11*y*y;
+                        row.push(g.vertex(x+r*Math.cos(a),y,r*Math.sin(a),i%4===1?0xec802c:y>-.17?0xe77126:0xd26924));
+                    }
+                    if(rings.length){
+                        const prev=rings[rings.length-1];for(let i=0;i<10;i++)g.quad(prev[i],row[i],row[(i+1)%10],prev[(i+1)%10]);
+                    }else for(let i=1;i<9;i++)g.tri(row[0],row[i+1],row[i]);
+                    rings.push(row);
+                }
+            }
             const fronds=5, length=stage===1?.19:.25;
             for(let j=0;j<fronds;j++){
                 const a=j*2.4;
@@ -247,7 +260,7 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
     function beds(x,z) {
         const nearby=[];
         for(const bed of earth.beds.values()){
-            if(!crops[bed.crop])continue;
+            if(!crops[bed.crop]||bed===lifting)continue;
             const d2=(bed.x-x)**2+(bed.z-z)**2;
             if(d2<36*36)nearby.push([d2,bed]);
         }
@@ -279,18 +292,22 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
     const held=new THREE.Mesh(crops.lettuce[2].geometry,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
     held.visible=false;scene.add(held);
     function carry(work,joint){
-        held.visible=work?.kind==='harvest'&&work.picked&&work.time<work.duration*.96;
+        held.visible=work?.kind==='harvest'&&work.time>=work.duration*.44&&work.time<work.duration*.96;
         if(!held.visible)return;
         held.geometry=crops[work.crop][2].geometry;joint.getWorldPosition(held.position);
-        held.rotation.set(.38,work.yaw,.32);
+        const t=work.time/work.duration,free=THREE.MathUtils.smoothstep(t,.58,.83);
+        held.position.y-=.055;
+        held.rotation.set(.38*free,work.yaw,.32*free);
         held.scale.setScalar(work.crop==='wheat'?.70:.95);
     }
 
-    let gx=Infinity,gz=Infinity,rev=-1,checked=-Infinity,germinating=false;
-    return {carry,update(x,z,time){
+    let lifting=null,imprint=-1,gx=Infinity,gz=Infinity,rev=-1,checked=-Infinity,germinating=false;
+    return {carry,update(x,z,time,work){
+        const lifted=work?.kind==='harvest'&&work.time>=work.duration*.44?earth.bedAt(work.x,work.z):null;
+        if(lifted!==lifting){lifting=lifted;checked=-Infinity;}
         clock.value=time;center.value.set(x,z);
         const shifted=Math.round(x)!==gx || Math.round(z)!==gz;
-        const dirty=earth.revision!==rev;
+        const dirty=earth.revision!==rev||imprint!==earth.imprintRevision;imprint=earth.imprintRevision;
         if(shifted||dirty){
             grassPatch(x,z);gx=Math.round(x);gz=Math.round(z);rev=earth.revision;
         }

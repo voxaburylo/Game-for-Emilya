@@ -6,7 +6,7 @@ async function loadForestActor(type, height, model=type) {
     body.add(scene);
     const mixer=new THREE.AnimationMixer(scene);
     const actions=new Map(animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
-    const clips=type==='resident'?{idle:'Idle',walk:'Walking_A',run:'Running_A',swim:'Swim',tread:'Tread',fish:'Fishing',reel:'Reel',equip:'EquipRod',dig:'Dig',plant:'Plant'}:{idle:'Idle',browse:'Eating',walk:'Walk',run:'Gallop'};
+    const clips=type==='resident'?{idle:'Idle',walk:'Walking_A',run:'Running_A',swim:'Swim',tread:'Tread',fish:'Fishing',reel:'Reel',equip:'EquipRod',dig:'Dig',plant:'Plant',harvest:'Harvest'}:{idle:'Idle',browse:'Eating',walk:'Walk',run:'Gallop'};
     const joints={};
     scene.traverse(node=>{
         if(node.isBone)joints[node.name]=node;
@@ -21,7 +21,14 @@ async function loadForestActor(type, height, model=type) {
     scene.scale.setScalar(scale);
     scene.position.y=-box.min.y*scale;
     scene.rotation.y=Math.PI;
+    const contactBones=type==='resident'?['hips','thighl','shinl','footl','thighr','shinr','footr','upperarmr','lowerarmr','handr'].map(n=>({
+        bone:joints[n],position:new THREE.Vector3(),rotation:new THREE.Quaternion()
+    })):[];
+    let restoreContacts=false;
     return {body,joints,duration:name=>actions.get(clips[name]).getClip().duration,play(name,rate,dt,progress){
+        if(restoreContacts)for(const b of contactBones){
+            b.bone.position.copy(b.position);b.bone.quaternion.copy(b.rotation);
+        }
         const action=actions.get(clips[name]);
         if(action!==running){
             const travel=name==='walk'||name==='run';
@@ -29,13 +36,17 @@ async function loadForestActor(type, height, model=type) {
             const phase=running.time/running.getClip().duration;
             action.reset().setEffectiveWeight(1).play();
             if(travel&&previousTravel)action.time=phase*action.getClip().duration;
-            if(name==='reel'||name==='dig'||name==='equip'||name==='plant'){action.setLoop(THREE.LoopOnce,1);action.clampWhenFinished=true;}
+            if(name==='reel'||name==='dig'||name==='equip'||name==='plant'||name==='harvest'){action.setLoop(THREE.LoopOnce,1);action.clampWhenFinished=true;}
             if(running)running.crossFadeTo(action,.22,false);
             running=action;
         }
         action.timeScale=Math.max(.02,Math.min(2.6,rate/24));
         if(progress!==undefined){action.timeScale=0;action.time=Math.min(.999999,progress)*action.getClip().duration;}
         mixer.update(dt);
+        restoreContacts=name==='harvest';
+        if(restoreContacts)for(const b of contactBones){
+            b.position.copy(b.bone.position);b.rotation.copy(b.bone.quaternion);
+        }
     }};
 }
 
@@ -83,4 +94,61 @@ function makeCatchFish(){
         const e=new THREE.Mesh(eye,iris);e.position.set(.15,.027,side*.034);fish.add(e);
     }
     fish.userData.coat=coat;return fish;
+}
+
+// Apply contact offsets to the articulated chains after sampling the harvest clip.
+// Keep the animation's bend plane and the orientation of the ankle or wrist.
+function fitHarvestContacts(joints,job,t,ground){
+    const v=()=>new THREE.Vector3(),q=()=>new THREE.Quaternion();
+    function aim(bone,from,to){
+        if(from.lengthSq()<1e-8||to.lengthSq()<1e-8)return;
+        const world=bone.getWorldQuaternion(q()),parent=bone.parent.getWorldQuaternion(q());
+        const delta=q().setFromUnitVectors(from.normalize(),to.normalize());
+        bone.quaternion.copy(parent.invert().multiply(delta).multiply(world));
+        bone.updateWorldMatrix(false,true);
+    }
+    function fit(a,b,c,offset){
+        if(offset.lengthSq()<1e-8)return;
+        const start=a.getWorldPosition(v()),mid=b.getWorldPosition(v()),end=c.getWorldPosition(v());
+        const endRotation=c.getWorldQuaternion(q()),target=end.clone().add(offset);
+        const upper=mid.clone().sub(start),lower=end.clone().sub(mid),line=target.clone().sub(start);
+        const lenA=upper.length(),lenB=lower.length();
+        const d=Math.max(Math.abs(lenA-lenB)+.0001,Math.min(lenA+lenB-.0001,line.length()));
+        line.normalize();
+        const along=(lenA*lenA-lenB*lenB+d*d)/(2*d);
+        const bend=upper.clone().addScaledVector(line,-upper.dot(line));
+        if(bend.lengthSq()<1e-8)return;
+        const elbow=start.clone().addScaledVector(line,along).addScaledVector(bend.normalize(),Math.sqrt(Math.max(0,lenA*lenA-along*along)));
+        aim(a,upper,elbow.clone().sub(start));
+        const joint=b.getWorldPosition(v());
+        aim(b,c.getWorldPosition(v()).sub(joint),target.sub(joint));
+        c.quaternion.copy(c.parent.getWorldQuaternion(q()).invert().multiply(endRotation));
+        c.updateWorldMatrix(false,true);
+    }
+    const stance=THREE.MathUtils.smoothstep(t,.12,.39)*(1-THREE.MathUtils.smoothstep(t,.62,.94));
+    const soles=['l','r'].map(s=>{
+        const point=joints['foot'+s].getWorldPosition(v());
+        point.y+=ground(point.x,point.z)-job.floor;
+        return point;
+    });
+    // A recessed furrow needs a deeper squat. Keep both planted feet in place
+    // while lowering the pelvis; leaning the actor root would move both boots.
+    const lowering=stance*Math.max(0,Math.min(.36,job.floor-ground(job.x,job.z)+.045));
+    if(lowering>0){
+        const hip=joints.hips,target=hip.getWorldPosition(v());target.y-=lowering;
+        hip.position.copy(hip.parent.worldToLocal(target));hip.updateWorldMatrix(false,true);
+    }
+    for(const [i,s] of ['l','r'].entries()){
+        const foot=joints['foot'+s],p=foot.getWorldPosition(v());
+        fit(joints['thigh'+s],joints['shin'+s],foot,soles[i].sub(p));
+    }
+    // During the grip the fingers meet the crown. The terrain correction fades
+    // as the harvested plant comes up towards the chest.
+    const grip=THREE.MathUtils.smoothstep(t,.19,.405)*(1-THREE.MathUtils.smoothstep(t,.55,.83));
+    if(grip>0){
+        const hand=joints.seedr.getWorldPosition(v());
+        const pull=.034*THREE.MathUtils.smoothstep(t,.44,.52)+.26*THREE.MathUtils.smoothstep(t,.52,.65);
+        const desired=v().set(job.x,ground(job.x,job.z)+.055+pull,job.z);
+        fit(joints.upperarmr,joints.lowerarmr,joints.handr,desired.sub(hand).multiplyScalar(grip));
+    }
 }

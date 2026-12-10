@@ -154,6 +154,7 @@ async function mapWalk(world,earth,poses) {
         else if(surveyHeight(world,tx,tz)<riverLevel)fishing.tap(tx,tz,now);
         else life.open({x:tx,z:tz},e);
     };
+    const stepSoil=soilFootsteps(earth);
     let last=performance.now();
     function frame(now){
         const dt=Math.min(.15,(now-last)/1000);last=now;
@@ -168,6 +169,7 @@ async function mapWalk(world,earth,poses) {
         const step=remaining===null?dt:Math.min(dt,remaining/(movement.speed||1));
         x=clamp(x+movement.vx*step,world.x+1,world.x+world.width-2);
         z=clamp(z+movement.vz*step,world.z+1,world.z+world.depth-2);
+        stepSoil(x,z,movement.vx,movement.vz,step);
         const w=host.clientWidth,h=host.clientHeight;
         if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
         ctx.fillStyle='#728975';ctx.fillRect(0,0,w,h);
@@ -179,11 +181,14 @@ async function mapWalk(world,earth,poses) {
             ctx.fillStyle='#73523a';ctx.fillRect(bed.x-.51,bed.z-.51,1.02,1.02);
             drawTurnedSoil(ctx,bed);
             const shoot=gardenShoot(bed,earth.growth(bed));
+            const gathering=garden.action;
+            if(gathering?.kind==='harvest'&&gathering.x===bed.x&&gathering.z===bed.z&&gathering.time>=.44*gathering.duration)continue;
             const icon=harvestIcons[bed.crop];
             if(shoot?.stage===2&&icon?.complete&&icon.naturalWidth){
                 const size=Math.max(.42,shoot.height+.22);
                 ctx.save();ctx.translate(bed.x,bed.z);ctx.scale(1,-1);
-                ctx.drawImage(icon,-size*.5,-size*.83,size,size);ctx.restore();
+                const above=bed.crop==='carrot'?.49:1;
+                ctx.drawImage(icon,0,0,icon.naturalWidth,icon.naturalHeight*above,-size*.5,-size*above,size,size*above);ctx.restore();
             }else if(shoot){
                 ctx.fillStyle=bed.crop==='wheat'&&shoot.stage===2?'#c39b4a':bed.crop==='lettuce'?'#76a34b':'#507636';
                 ctx.beginPath();ctx.ellipse(bed.x,bed.z+shoot.height*.35,shoot.radius,shoot.height*.42+.02,.12,0,Math.PI*2);ctx.fill();
@@ -218,7 +223,7 @@ async function mapWalk(world,earth,poses) {
         const extra=40+ResidentChoice.index*4;
         if(garden.action){
             personRow=garden.action.kind==='dig'?57+2*ResidentChoice.index:64+ResidentChoice.index;phase=Math.min(.999,garden.action.time/garden.action.duration);
-            if(garden.action.kind==='harvest')phase=harvestPose(phase);
+            if(garden.action.kind==='harvest')personRow=68+ResidentChoice.index;
             facing=Math.sin(garden.action.yaw)>0?1:-1;
         }else if(cast&&now/1000-cast.time<1.2){
             personRow=56+2*ResidentChoice.index;phase=clamp((now/1000-cast.time)/1.2,0,.999);
@@ -276,12 +281,12 @@ async function mapWalk(world,earth,poses) {
             if(uv)held={x:x+facing*(uv[2]*1.75-1.25)*2.7,z:z+(1.60-uv[3]*1.75)*2.7,y:ground(x,z)+.04,volume:action.volume};
         }
         drawClodsOnMap(ctx,garden.flying,held,ground);
-        if(action?.kind==='harvest'&&action.picked&&action.time<.96*action.duration){
-            const uv=tackle[ResidentChoice.selected].plant[Math.min(7,Math.floor(phase*8))];
+        if(action?.kind==='harvest'&&phase>=.44&&phase<.96){
+            const uv=tackle[ResidentChoice.selected].harvest[Math.min(7,Math.floor(phase*8))];
             const img=harvestIcons[action.crop];
             if(img.complete&&img.naturalWidth){
                 const hx=x+facing*(uv[0]-.5)*2.7,hz=z+(.85-uv[1])*2.7;
-                ctx.save();ctx.translate(hx,hz);ctx.scale(1,-1);ctx.drawImage(img,-.2,-.42,.42,.45);ctx.restore();
+                ctx.save();ctx.translate(hx,hz);ctx.scale(1,-1);ctx.drawImage(img,-.27,-.29,.54,.56);ctx.restore();
             }
         }
         if(action?.kind==='plant'&&phase>.10&&phase<.73){
@@ -348,6 +353,7 @@ async function play() {
     const terrain = new THREE.BufferGeometry();
     terrain.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
     terrain.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
+    terrain.setAttribute('soilChurn',new THREE.BufferAttribute(new Float32Array(vertices.length/3),1));
     terrain.setIndex(triangles); terrain.computeVertexNormals();
     const grain=await texture('soil-detail.jpg');
     grain.colorSpace=THREE.NoColorSpace; grain.wrapS=grain.wrapT=THREE.RepeatWrapping;
@@ -357,8 +363,8 @@ async function play() {
     const bedMap=new THREE.DataTexture(bedPixels,width,depth);bedMap.needsUpdate=true;
     land.material.onBeforeCompile=shader=>{
         shader.uniforms.soilDetail={value:grain};shader.uniforms.bedMap={value:bedMap};
-        shader.vertexShader='varying vec2 soilXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;');
-        shader.fragmentShader='uniform sampler2D soilDetail;uniform sampler2D bedMap;varying vec2 soilXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.vertexShader='attribute float soilChurn;varying float disturbedDepth;varying vec2 soilXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;disturbedDepth=soilChurn;');
+        shader.fragmentShader='varying float disturbedDepth;uniform sampler2D soilDetail;uniform sampler2D bedMap;varying vec2 soilXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
             float grit=texture2D(soilDetail,soilXZ*.47).r+texture2D(soilDetail,vec2(soilXZ.y,-soilXZ.x)*.23).r-1.;
             diffuseColor.rgb*=1.+grit*.62;
@@ -367,8 +373,9 @@ async function play() {
             vec4 bedData=texture2D(bedMap,maskUV);
             vec2 local=fract(cell)-.5;
             if(bedData.g>.5 && dot(local,local)<.19*.19)discard;
-            float rowLight=.87+.13*sin(soilXZ.x*19.+.66*grit+.24*sin(soilXZ.y*2.1));
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.18,.091,.042)*rowLight*(1.+grit*.85),bedData.r);
+            float micro=texture2D(soilDetail,soilXZ*3.3).r-.5;
+            float rowLight=.92+micro*.27;
+            diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.085,.045,.027),vec3(.235,.134,.070),smoothstep(-.083,.060,disturbedDepth))*rowLight*(1.+grit*.85),bedData.r);
         `);
     };
     light.applyTerrain(land.material);
@@ -614,6 +621,7 @@ async function play() {
     window.addEventListener('keydown',e=>{keys.add(e.code);});
     window.addEventListener('keyup',e=>keys.delete(e.code));
     window.addEventListener('blur',()=>{keys.clear();release();look=null;});
+    const stepSoil=soilFootsteps(earth);
     let last=0, elapsed=0;
     function frame(now) {
         const dt=last?Math.min(.15,(now-last)/1000):0;last=now;elapsed+=dt;
@@ -641,6 +649,7 @@ async function play() {
             const turn=Math.atan2(Math.sin(desired-resident.rotation.y),Math.cos(desired-resident.rotation.y));
             resident.rotation.y+=clamp(turn,-dt*9,dt*9);
         }
+        stepSoil(p.x,p.z,movement.vx,movement.vz,dt);
         const floorY=ground(p.x,p.z),depthHere=riverLevel-floorY;
         const swimming=clamp((depthHere-.68)/.57,0,1);
         if(swimming>0){
@@ -660,7 +669,8 @@ async function play() {
         const work=garden.action,dig=work?.kind==='dig',phase=work?work.time/work.duration:0;
         const equip=cast?clamp((now/1000-cast.time)/1.2,0,1):1;
         resident.rotation.x=work?work.pitch:0;
-        if(work){resident.rotation.y=work.yaw;resident.position.y=work.floor;person.play(work.kind==='harvest'?'plant':work.kind,24,dt,work.kind==='harvest'?harvestPose(phase):phase);}
+        if(work){resident.rotation.y=work.yaw;resident.position.y=work.floor;person.play(work.kind,24,dt,phase);
+            if(work.kind==='harvest')fitHarvestContacts(joints,work,phase,ground);}
         else if(landing)person.play('reel',24,dt);
         else if(cast&&equip<1)person.play('equip',24,dt,equip);
         else if(cast)person.play('fish',24,dt);
@@ -678,7 +688,7 @@ async function play() {
         if(landscapeRevision!==earth.revision){light.syncLandscape(earth.landscape);landscapeRevision=earth.revision;}
         cottage.update(p.x,p.z,elapsed);
         soilVisual.update(garden,spade,joints);
-        plants.update(p.x,p.z,elapsed);plants.carry(work,joints.seedr);updateClumps(p.x,p.z);
+        plants.update(p.x,p.z,elapsed,work);plants.carry(work,joints.seedr);updateClumps(p.x,p.z);
         rod.visible=!!cast;thread.visible=float.visible=!!cast && equip>=1;
         if(cast){
             resident.rotation.y=Math.atan2(cast.x-p.x,cast.z-p.z)+Math.PI;

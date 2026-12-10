@@ -181,8 +181,8 @@ def action_pose(clip,t,points,skeleton,metrics,ready):
         reach=(ease(t,0,.20)*(1-ease(t,.93,1)),ease(t,.09,.30)*(1-ease(t,.93,1)))
         curled=ease(t,.17,.24)*(1-ease(t,.89,.95))
         hold_tool(local,points,skeleton,shift,grip,axis,right,other,(curled,ease(t,.23,.32)*(1-ease(t,.88,.95))),reach)
-    elif clip=='Plant':
-        return plant_pose(t,points,skeleton,metrics)
+    elif clip in ('Plant','Harvest'):
+        return plant_pose(t,points,skeleton,metrics,harvesting=clip=='Harvest')
     else:
         # Pick the rod up from its low bank rest. The supporting hand joins
         # at the reel once the butt has cleared the ground.
@@ -259,13 +259,26 @@ def seed_fingers(local,at,pinch,sweep):
             local[name]=unit_blend(opened,closed,pinch)
 
 
-def plant_pose(t,points,skeleton,metrics):
+# Reach, close around the crown, rock it loose, pull, then cradle the crop.
+harvest_curve=PchipInterpolator(plant_keys[:,0],np.array([
+    [-.19,.92,.17, 0,0,0],[-.20,.80,.27,18,.10,-4],
+    [-.16,.29,.35,62,.47,-8],[-.14,.055,.35,79,.63,-9],
+    [-.126,.068,.36,78,.62,-11],[-.152,.078,.34,77,.62,-7],
+    [-.14,.14,.35,71,.57,-8],[-.15,.36,.32,56,.43,-5],
+    [-.18,.61,.28,36,.29,-2],[-.21,.84,.24,16,.12,2],
+    [-.22,.96,.22,5,.035,3],[-.20,.93,.20,0,0,0],
+]))
+
+def plant_pose(t,points,skeleton,metrics,harvesting=False):
     floor,scale=metrics
     at=dict(zip((n for n,_,_ in skeleton),points)).__getitem__
-    frame=plant_curve(t);low=ease(t,.14,.45)*(1-ease(t,.82,1))
+    frame=(harvest_curve if harvesting else plant_curve)(t);low=ease(t,.14,.45)*(1-ease(t,.82,1))
     local,shift=action_stance(points,skeleton,frame[3],frame[4],frame[5],scale,(-.07*low,.26*low))
     pinch=ease(t,.01,.14)*(1-ease(t,.48,.55))
     sweep=ease(t,.56,.64)*(1-ease(t,.82,.93))
+    if harvesting:
+        pinch=ease(t,.31,.44)*(1-ease(t,.94,1))
+        sweep=0
     seed_fingers(local,at,pinch,sweep)
     pos,rot=world_joints(points,skeleton,local,shift)
     for side in ['r','l']:
@@ -280,7 +293,7 @@ def plant_pose(t,points,skeleton,metrics):
             wrist,_=Rotation.align_vectors([aim_side,palm_down],[axis,normal])
             offset=rot[hand].inv().apply(pos['seedr']-pos[hand])
             desired=frame[:3]/scale+[0,floor,0]
-            reach=ease(t,0,.15)*(1-ease(t,.83,1))
+            reach=ease(t,0,.15)*(1-ease(t,.94 if harvesting else .83,1))
             pole=np.array([-.85,-.36,-.29])
         else:
             # Support the bent torso with the other hand on the left thigh.

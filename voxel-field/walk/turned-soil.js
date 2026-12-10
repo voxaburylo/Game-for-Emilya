@@ -62,7 +62,7 @@ function createTurnedSoil(THREE,scene,earth,ground){
         for(const {bed} of near.slice(0,limit))for(const c of bedClods(bed)){
             const px=bed.x+c.x,pz=bed.z+c.z;
             pose.position.set(px,ground(px,pz)-.008,pz);
-            pose.rotation.set(0,c.yaw,0);pose.scale.set(c.w,c.h,c.l);pose.updateMatrix();
+            pose.rotation.set(0,c.yaw,0);pose.scale.set(c.w*.72,c.h*.44,c.l*.72);pose.updateMatrix();
             tiltGardenBase(pose.matrix.elements,ground,px,pz,.08);
             const mesh=groups[c.shape],i=mesh.count++;
             mesh.setMatrixAt(i,pose.matrix);mesh.setColorAt(i,shade.setScalar(.75+.34*c.tint));
@@ -74,12 +74,107 @@ function createTurnedSoil(THREE,scene,earth,ground){
     };
 }
 
+const soilTiles=new WeakMap();
 function drawTurnedSoil(ctx,bed){
+    let tile=soilTiles.get(bed);
+    const version=(bed.imprints||0)*12+Math.round((soilLooseness.get(bed)??1)*10);
+    if(!tile||tile.version!==version){
+        const canvas=tile?.canvas||document.createElement('canvas');
+        canvas.width=canvas.height=48;
+        const ink=canvas.getContext('2d'),size=canvas.width/soilSteps,h=bed.relief;
+        for(let j=0;j<soilSteps;j++)for(let i=0;i<soilSteps;i++){
+            const k=j*soilWidth+i;
+            const slope=(h[k]-h[k+1])*.52+(h[k+soilWidth]-h[k])*.27;
+            const light=Math.round(93+(Math.max(-35,Math.min(35,slope))+.12*h[k])*(soilLooseness.get(bed)??1));
+            ink.fillStyle='rgb('+light+' '+Math.round(light*.68)+' '+Math.round(light*.44)+')';
+            ink.fillRect(i*size,j*size,size,size);
+        }
+        tile={canvas,version};soilTiles.set(bed,tile);
+    }
+    ctx.drawImage(tile.canvas,bed.x-.5,bed.z-.5,1,1);
     for(const c of bedClods(bed)){
         const x=bed.x+c.x,z=bed.z+c.z;
         ctx.fillStyle=c.tint>.5?'#64462f':'#533a28';
-        ctx.beginPath();ctx.ellipse(x,z,c.w,c.l,c.yaw,0,2*Math.PI);ctx.fill();
+        ctx.beginPath();ctx.ellipse(x,z,c.w*.62,c.l*.62,c.yaw,0,2*Math.PI);ctx.fill();
         ctx.fillStyle=c.tint>.5?'#947050':'#846042';
-        ctx.beginPath();ctx.ellipse(x-.021,z+.024,c.w*.70,c.l*.70,c.yaw,0,2*Math.PI);ctx.fill();
+        ctx.beginPath();ctx.ellipse(x-.010,z+.012,c.w*.45,c.l*.45,c.yaw,0,2*Math.PI);ctx.fill();
     }
+}
+
+// Heights are millimetres over the shared terrain. Only worked cells own a
+// lattice. Its outer ring stays welded to the coarse meadow and adjacent beds.
+const soilSteps=12,soilWidth=soilSteps+1,soilLooseness=new WeakMap();
+function makeSoilField(bed,dirX=1,dirZ=0,slopeX=0,slopeZ=0){
+    const n=soilSteps,stride=soilWidth,h=Array(stride*stride).fill(0),bank=[];
+    const length=Math.hypot(dirX,dirZ)||1,dx=dirX/length,dz=dirZ/length;
+    let removed=0,totalWeight=0;
+    for(let j=1;j<n;j++)for(let i=1;i<n;i++){
+        const x=i/n-.5,z=j/n-.5,k=j*stride+i;
+        const along=x*dx+z*dz,across=-x*dz+z*dx;
+        const crack=.025*Math.sin(14*along+bed.x*3+bed.z);
+        const width=Math.abs(across-crack);
+        const lip=Math.min(1,5*(.5-Math.max(Math.abs(x),Math.abs(z))));
+        const bite=Math.round(124*Math.exp(-((width/.114)**2)-((along/.34)**4))*lip);
+        const bankNoise=.85+.15*Math.sin(i*7+j*3+bed.x);
+        const weight=lip*bankNoise*Math.exp(-(((width-.235)/.103)**2)-((along/.39)**4));
+        h[k]=-bite;removed+=bite;bank.push([k,weight]);totalWeight+=weight;
+    }
+    let assigned=0,running=0;
+    for(const [k,w] of bank){
+        running+=w;const share=Math.round(removed*running/totalWeight);
+        h[k]+=share-assigned;assigned=share;
+    }
+    // Loose soil slips to the next lower sample until the local face can stand.
+    // Equal transfers leave the displaced volume in this bed.
+    for(let pass=0;pass<4;pass++)for(let j=1;j<n;j++)for(let i=1;i<n;i++){
+        const k=j*stride+i;
+        for(const [di,dj] of [[1,0],[0,1]]){
+            if(i+di===n||j+dj===n)continue;
+            const other=k+di+dj*stride;
+            const drop=h[k]-h[other]-(di*slopeX+dj*slopeZ)*1000/n;
+            const slip=Math.trunc(Math.sign(drop)*Math.max(0,Math.abs(drop)-78)*.28);
+            h[k]-=slip;h[other]+=slip;
+        }
+    }
+    return h;
+}
+function soilHeight(bed,x,z){
+    if(!bed?.relief)return 0;
+    const u=Math.max(0,Math.min(soilSteps-.000001,(x-bed.x+.5)*soilSteps));
+    const v=Math.max(0,Math.min(soilSteps-.000001,(z-bed.z+.5)*soilSteps));
+    const i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,k=j*soilWidth+i,h=bed.relief;
+    const nw=h[k],ne=h[k+1],sw=h[k+soilWidth],se=h[k+soilWidth+1];
+    const main=(i<soilSteps/2)===(j<soilSteps/2);
+    const metres=.001*(soilLooseness.get(bed)??1);
+    if(main)return metres*(a>b?nw*(1-a)+ne*(a-b)+se*b:nw*(1-b)+sw*(b-a)+se*a);
+    return metres*(a+b<=1?nw*(1-a-b)+ne*a+sw*b:se*(a+b-1)+sw*(1-a)+ne*(1-b));
+}
+function pressSole(bed,x,z,yaw){
+    if(!bed?.relief)return false;
+    const h=bed.relief,rim=[],c=Math.cos(yaw),s=Math.sin(yaw);
+    let displaced=0;const cuts=[];
+    for(let j=1;j<soilSteps;j++)for(let i=1;i<soilSteps;i++){
+        const dx=bed.x-.5+i/soilSteps-x,dz=bed.z-.5+j/soilSteps-z;
+        const radius=((dx*c-dz*s)/.096)**2+((dx*s+dz*c)/.155)**2;
+        const k=j*soilWidth+i;
+        if(radius<1){
+            const cut=Math.min(Math.round(20*(1-radius)),Math.max(0,h[k]+147));
+            cuts.push([k,cut]);displaced+=cut;
+        }else if(radius<3.4)rim.push(k);
+    }
+    if(!rim.length||!displaced)return false;
+    for(const [k,cut] of cuts)h[k]-=cut;
+    for(let i=0;i<rim.length;i++)h[rim[i]]+=Math.floor(displaced*(i+1)/rim.length)-Math.floor(displaced*i/rim.length);
+    bed.imprints=(bed.imprints||0)+1;return true;
+}
+
+
+function soilFootsteps(earth){
+    let distance=0,side=1;
+    return (x,z,vx,vz,dt)=>{
+        const speed=Math.hypot(vx,vz);distance+=speed*dt;
+        if(distance<.56||speed<.1)return;
+        distance%=.56;side=-side;
+        earth.footprint(x+side*.105*vz/speed,z-side*.105*vx/speed,Math.atan2(vx,vz));
+    };
 }

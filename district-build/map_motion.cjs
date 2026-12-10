@@ -32,12 +32,13 @@ async function bake() {
             const tile = 80, frames = 8;
             // Pick authored contact events inside the eight Canvas time bins.
             const contactPhases = {
+                Harvest: [0,.22,.40,.49,.60,.70,.83,1],
                 Plant: [0, .14, .29, .42, .50, .65, .81, 1],
                 Dig: [0, .14, .29, .44, .54, .65, .75, 1],
             };
             const atlas = document.createElement('canvas');
             atlas.width = frames * tile;
-            atlas.height = (models.length * 4 + 4 * 7) * tile;
+            atlas.height = (models.length * 4 + 4 * 8) * tile;
             const ctx = atlas.getContext('2d');
             const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
             renderer.setSize(tile, tile);
@@ -84,8 +85,8 @@ async function bake() {
                 const joints = {};
                 if (human) {
                     for (const key of ['rodgripr', 'rodguider', 'toolright', 'seedr']) joints[key] = model.getObjectByName(key);
-                    rows.push([56 + 2*index, 'EquipRod'], [57 + 2*index, 'Dig'], [64 + index, 'Plant']);
-                    tackle[id] = { fish: [], reel: [], equip: [], dig: [], plant: [] };
+                    rows.push([56 + 2*index, 'EquipRod'], [57 + 2*index, 'Dig'], [64 + index, 'Plant'], [68 + index, 'Harvest']);
+                    tackle[id] = { fish: [], reel: [], equip: [], dig: [], plant: [], harvest: [] };
                 }
                 for (const [row, name] of rows) {
                     const angling = name === 'Fishing' || name === 'Reel' || name === 'EquipRod';
@@ -118,7 +119,7 @@ async function bake() {
                     camera.lookAt(focus);
                     camera.updateMatrixWorld();
                     for (let frame = 0; frame < frames; frame++) {
-                        const once = name === 'Reel' || name === 'EquipRod' || name === 'Plant' || digging;
+                        const once = name === 'Reel' || name === 'EquipRod' || name === 'Plant' || name === 'Harvest' || digging;
                         const phase = contactPhases[name]?.[frame] ?? frame / (once ? frames-1 : frames);
                         mixer.setTime(motion.duration * phase);
                         rod.visible = angling;
@@ -136,10 +137,10 @@ async function bake() {
                             const key = { Fishing: 'fish', Reel: 'reel', EquipRod: 'equip', Dig: 'dig' }[name];
                             tackle[id][key].push(coords);
                         }
-                        if (name === 'Plant') {
+                        if (name === 'Plant' || name === 'Harvest') {
                             const pinch = uv(joints.seedr.getWorldPosition(tip), camera);
                             if (pinch.some(v => v <= 0 || v >= 1)) throw new Error(id + '/Plant pinch outside frame ' + frame);
-                            tackle[id].plant.push(pinch);
+                            tackle[id][name.toLowerCase()].push(pinch);
                         }
                         renderer.clippingPlanes = [];
                         renderer.render(scene, camera);

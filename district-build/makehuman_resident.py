@@ -189,12 +189,12 @@ def pose(clip,t):
 
 
 for clip,seconds in [('Idle',3.4),('Walking_A',1.05),('Running_A',.72),('Sit_Chair_Idle',3),
-                     ('Swim',1.44),('Tread',2.2),('Fishing',2.6),('Reel',1.2),('EquipRod',1.2),('Dig',2.8),('Plant',2.7)]:
+                     ('Swim',1.44),('Tread',2.2),('Fishing',2.6),('Reel',1.2),('EquipRod',1.2),('Dig',2.8),('Plant',2.7),('Harvest',2.85)]:
     ground_clip=clip in ("Idle","Walking_A","Running_A")
     count=max(12,round(seconds*(36 if ground_clip else 15)))+1
     if ground_clip:frames=[ground_pose(clip,t,skeleton,pivots) for t in np.linspace(0,1,count)]
     elif clip in ('Swim','Tread'):frames=[water_pose(clip,t,skeleton,pivots) for t in np.linspace(0,1,count)]
-    elif clip in ('EquipRod','Dig','Plant'):
+    elif clip in ('EquipRod','Dig','Plant','Harvest'):
         count=round(seconds*36)+1
         ready=pose('Fishing',0)[0]
         frames=[action_pose(clip,t,pivots,skeleton,metrics,ready) for t in np.linspace(0,1,count)]

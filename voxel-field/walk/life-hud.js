@@ -28,7 +28,7 @@ function lifeHud(earth,garden,walkTo){
         list.replaceChildren();
         if(bed?.crop){
             const crop=gardenCrops[bed.crop],seconds=Math.max(0,Math.ceil((bed.planted+crop.seconds*1000-Date.now())/1000));
-            if(seconds===0&&bed.covered)row('Собрать урожай','2,5 с · +₵ '+crop.income+' · +5 опыта',()=>garden.startAt(p,'harvest'));
+            if(seconds===0&&bed.covered)row('Собрать урожай','3 с · +₵ '+crop.income+' · +5 опыта',()=>garden.startAt(p,'harvest'));
             else row('Растёт',seconds+' с до сбора',()=>{},true);
         }else if(bed){
             for(const [id,c] of Object.entries(gardenCrops)){
