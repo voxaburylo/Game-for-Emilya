@@ -5,32 +5,30 @@ local wildlife = {}
 district_wildlife = wildlife
 local alive, observers = {}, {}
 local cap = 10
-local species = {
-    deer = {label="Лесной олень", speed=1.18, dash=3.35, fear=4.1, range=6.0, walk_rate=21, run_rate=20,
-            box={-.27,0,-.56,.27,1.57,.59}},
-    fox = {label="Рыжая лиса", speed=.87, dash=2.95, fear=3.2, range=5.0, walk_rate=32, run_rate=32,
-           box={-.15,0,-.34,.15,.67,.39}},
+local species={
+    husky={label="Хаски", box={-.18,0,-.45,.18,.66,.45}, speed=1.05,dash=3.2,stride=.94,gallop=1.55,
+           fear=0,range=7,rest=3,turn=3.8,space=1.5,browse=.22},
+    horse={label="Конь", box={-.38,0,-.85,.38,1.75,.85}, speed=1.32,dash=4.7,stride=1.9,gallop=3.05,
+           fear=2.7,range=9,rest=8,turn=1.8,space=2.8,browse=.86},
+    deer={label="Лесной олень", box={-.27,0,-.56,.27,1.43,.59}, speed=1.02,dash=3.65,stride=1.28,gallop=2.4,
+          fear=6,range=8,rest=6,turn=2.9,space=2.25,browse=.7},
+    stag={label="Рогатый олень", box={-.31,0,-.7,.31,1.9,.7}, speed=1.1,dash=4.15,stride=1.58,gallop=2.65,
+          fear=7,range=10,rest=6,turn=2.4,space=2.6,browse=.67},
+    fox={label="Рыжая лиса", box={-.15,0,-.34,.15,.57,.39}, speed=.86,dash=2.95,stride=.75,gallop=1.42,
+         fear=5,range=9,rest=2.4,turn=3.9,space=1.5,browse=.45},
+    wolf={label="Серый волк", box={-.22,0,-.62,.22,.86,.62}, speed=1.27,dash=3.9,stride=1.2,gallop=2.05,
+          fear=8,range=12,rest=2.8,turn=2.7,space=2.5,browse=.15},
 }
-local meadow_species = {
-    horse={label="Конь", speed=1.5, dash=4.8, fear=2.6, range=8, box={-.38,0,-.85,.38,1.75,.85}},
-    wolf={label="Серый волк", speed=1.3, dash=3.5, fear=4.7, range=7, box={-.22,0,-.62,.22,.86,.62}},
-    husky={label="Хаски", speed=1.1, dash=3, fear=1.6, range=5, box={-.18,0,-.45,.18,.66,.45}},
-    stag={label="Рогатый олень", speed=1.3, dash=4.1, fear=4.5, range=7, box={-.31,0,-.7,.31,1.9,.7}},
-}
-for key, spec in pairs(meadow_species) do
-    spec.walk_rate, spec.run_rate = 24, 24
-    spec.model = "district_trail_" .. key
-    species[key] = spec
-end
 local glade = {
-    {id="glade/husky", species="husky", x=-9,z=38,heading=.8, seed=7531},
-    {id="glade/horse", species="horse", x=-11,z=47,heading=-.4, seed=5141},
-    {id="glade/stag", species="stag", x=-17,z=53,heading=1.6, seed=983},
-    {id="glade/wolf", species="wolf", x=-26,z=64,heading=2.2, seed=2579},
-    {id="glade/deer", species="deer", x=-16, z=39, heading=-1.24, seed=14329},
-    {id="glade/fox", species="fox", x=-10, z=44, heading=1.12, seed=9619},
+    {id="glade/husky",species="husky",x=-10,z=38,heading=.8,seed=7531},
+    {id="glade/horse",species="horse",x=-26,z=31,heading=-.4,seed=5141},
+    {id="glade/stag",species="stag",x=-17,z=93,heading=1.6,seed=983},
+    {id="glade/wolf",species="wolf",x=-60,z=95,heading=2.2,seed=2579},
+    {id="glade/deer",species="deer",x=-33,z=60,heading=-1.24,seed=14329},
+    {id="glade/doe",species="deer",x=-39,z=63,heading=.62,seed=7113},
+    {id="glade/fox",species="fox",x=17,z=66,heading=1.12,seed=9619},
+    {id="glade/vixen",species="fox",x=-65,z=39,heading=-1.3,seed=6219},
 }
--- Frame ranges authored by tools/make_wildlife.py.
 local clips = {idle={x=0,y=96}, walk={x=100,y=124}, browse={x=130,y=274}, run={x=280,y=296}}
 
 local function town(x,z)
@@ -97,8 +95,12 @@ local function nearest_observer(pos)
 end
 
 local function play(self, clip, rate)
-    if self.clip==clip and self.rate==rate then return end
-    self.object:set_animation(clips[clip],rate,self.clip==clip and 0 or .22,true)
+    rate=math.max(.1,math.floor(rate*5+.5)/5)
+    if self.clip==clip then
+        if self.rate~=rate then self.object:set_animation_frame_speed(rate) end
+    else
+        self.object:set_animation(clips[clip],rate,.22,true)
+    end
     self.clip,self.rate=clip,rate
 end
 
@@ -110,30 +112,66 @@ end
 local function rest(self,delay)
     self.speed=0
     self.goal=nil
-    self.timer=delay or (3+random_unit(self)*5)
-    play(self,random_unit(self)<.5 and "browse" or "idle",24)
+    local spec=species[self.home.species]
+    self.timer=delay or spec.rest*(.65+1.1*random_unit(self))
+    play(self,random_unit(self)<spec.browse and "browse" or "idle",24)
+end
+
+local function spaced(self,x,z,goals)
+    local radius=species[self.home.species].space
+    for _,other in pairs(alive) do
+        if self~=other then
+            local p=other.object:get_pos()
+            local r=(radius+species[other.home.species].space)*.5
+            if p and squared(x-p.x,z-p.z)<r*r then return false end
+            local g=goals and other.goal
+            if g and squared(x-g.x,z-g.z)<(r+.6)^2 then return false end
+        end
+    end
+    return true
+end
+
+local function route(self,pos,x,z,d)
+    if not spaced(self,x,z,true) then return false end
+    local n=math.ceil(d/.85)
+    local last=pos.y-.025
+    for i=1,n do
+        local px,pz=pos.x+(x-pos.x)*i/n,pos.z+(z-pos.z)*i/n
+        local y=ground(px,pz)
+        if not y or math.abs(y-last)>d/n+.08 or not spaced(self,px,pz,false) then return false end
+        last=y
+    end
+    return true
 end
 
 local function plan(self,pos,viewer,alarmed)
-    local spec=species[self.home.species]
-    local angle
-    if alarmed then
-        angle=math.atan2(pos.z-viewer.z,pos.x-viewer.x)+(random_unit(self)-.5)*.65
-    else
-        angle=random_unit(self)*2*math.pi
+    local h=self.home
+    local spec=species[h.species]
+    local home_dist=squared(h.x-pos.x,h.z-pos.z)
+    for i=1,8 do
+        local angle=random_unit(self)*math.pi*2
+        local d=1.8+random_unit(self)*3.8
+        if alarmed then
+            angle=math.atan2(pos.z-viewer.z,pos.x-viewer.x)+(random_unit(self)-.5)*1.8
+            d=4.5+random_unit(self)*3.5
+        elseif home_dist>(spec.range*.8)^2 then
+            angle=math.atan2(h.z-pos.z,h.x-pos.x)+(random_unit(self)-.5)*1.5
+        elseif h.species=="husky" and viewer and i<=3 and squared(viewer.x-h.x,viewer.z-h.z)<100 then
+            local dist=math.sqrt(squared(viewer.x-pos.x,viewer.z-pos.z))
+            if dist>4 then
+                angle=math.atan2(viewer.z-pos.z,viewer.x-pos.x)+(random_unit(self)-.5)*.45
+                d=math.min(4,dist-2.8)
+            end
+        end
+        local x,z=pos.x+math.cos(angle)*d,pos.z+math.sin(angle)*d
+        if (alarmed or home_dist>spec.range^2 or squared(x-h.x,z-h.z)<=spec.range^2) and route(self,pos,x,z,d) then
+            self.goal={x=x,z=z}
+            self.travel=alarmed and "run" or "walk"
+            self.stride=alarmed and spec.dash or spec.speed
+            return
+        end
     end
-    local distance=alarmed and 3.2 or (1.8+random_unit(self)*2.4)
-    local x,z = pos.x+math.cos(angle)*distance,pos.z+math.sin(angle)*distance
-    if squared(x-self.home.x,z-self.home.z)>spec.range^2 then
-        angle=math.atan2(self.home.z-pos.z,self.home.x-pos.x)+(random_unit(self)-.5)*1.0
-        x,z=pos.x+math.cos(angle)*distance,pos.z+math.sin(angle)*distance
-    end
-    local next_y=ground(x,z)
-    if not next_y or math.abs(next_y-pos.y)>distance*.75 then rest(self,1.2);return end
-    self.goal={x=x,z=z}
-    self.stride=alarmed and spec.dash or spec.speed
-    -- Rates match each animal's stride, so that hooves do not slide.
-    if alarmed then play(self,"run",spec.run_rate) else play(self,"walk",spec.walk_rate) end
+    rest(self,1+random_unit(self))
 end
 
 local function simulate(self,dt)
@@ -146,9 +184,16 @@ local function simulate(self,dt)
     if distance>52^2 then return end
     local spec=species[self.home.species]
     self.startle=math.max(0,self.startle-dt)
-    if self.startle==0 and distance<spec.fear^2 then
+    local threat=distance<spec.fear^2 and viewer
+    if self.startle==0 and (self.home.species=="deer" or self.home.species=="stag") then
+        for _,other in pairs(alive) do
+            local p=other.home.species=="wolf" and other.object:get_pos()
+            if p and squared(pos.x-p.x,pos.z-p.z)<81 then threat=p;break end
+        end
+    end
+    if self.startle==0 and threat then
         self.startle=5.5
-        plan(self,pos,viewer,true)
+        plan(self,pos,threat,true)
     end
     if not self.goal then
         self.timer=self.timer-dt
@@ -160,13 +205,15 @@ local function simulate(self,dt)
     if length<.12 then rest(self); return end
     local target=math.atan2(-dx,dz)
     local turn=(target-self.yaw+math.pi)%(2*math.pi)-math.pi
-    self.yaw=self.yaw+math.max(-dt*3.7,math.min(dt*3.7,turn))
-    local desired=math.min(self.stride, math.sqrt(7*length))*math.max(0,math.cos(turn))
+    self.yaw=self.yaw+math.max(-dt*spec.turn,math.min(dt*spec.turn,turn))
+    local desired=math.min(self.stride, math.sqrt(4*length))*math.max(0,math.cos(turn))
     self.speed=(self.speed or 0)+(desired-(self.speed or 0))*(1-math.exp(-6*dt))
     local step=math.min(length,self.speed*dt)
     local x,z=pos.x-math.sin(self.yaw)*step,pos.z+math.cos(self.yaw)*step
     local y=ground(x,z)
-    if not y or math.abs(y+.025-pos.y)>.16+step*.86 then rest(self);return end
+    if not y or not spaced(self,x,z,false) or math.abs(y+.025-pos.y)>.16+step*.86 then rest(self);return end
+    local cadence=self.travel=="run" and 16/spec.gallop or 24/spec.stride
+    play(self,self.travel,self.speed*cadence)
     self.object:set_yaw(self.yaw)
     self.object:move_to({x=x,y=y+.025,z=z},true)
 end
@@ -174,8 +221,8 @@ end
 for key,spec in pairs(species) do
     mt.register_entity("district:wildlife_"..key,{
         initial_properties={
-            visual="mesh",mesh=(spec.model or "district_wildlife_"..key)..".b3d",
-            textures={(spec.model or "district_wildlife_fur")..".png"}, visual_size={x=1,y=1,z=1},
+            visual="mesh",mesh="district_trail_"..key..".b3d",
+            textures={"district_trail_"..key..".png"}, visual_size={x=1,y=1,z=1},
             physical=false,pointable=false,collide_with_objects=false,
             collisionbox=spec.box,static_save=false,backface_culling=true,
             makes_footstep_sound=false,
@@ -186,7 +233,7 @@ for key,spec in pairs(species) do
                 self.object:remove();return
             end
             self.home,self.yaw,self.seed=h,h.heading,h.seed
-            self.elapsed,self.startle,self.timer=0,1.8,5.0
+            self.elapsed,self.startle,self.timer=0,1.8,1.2+random_unit(self)*7
             alive[h.id]=self
             self.object:set_armor_groups({immortal=1})
             self.object:set_yaw(self.yaw)
@@ -207,6 +254,8 @@ end
 
 local function populate(h,viewer)
     if alive[h.id] or count()>=cap then return end
+    if viewer and squared(viewer.x-h.x,viewer.z-h.z)>48^2 then return end
+    if not spaced({home=h},h.x,h.z,true) then return end
     local y=ground(h.x,h.z)
     if not y then return end
     if viewer and squared(viewer.x-h.x,viewer.z-h.z)+(viewer.y-y)^2>48^2 then return end
@@ -215,7 +264,9 @@ end
 
 function wildlife.welcome()
     refresh_observers()
-    for _,h in ipairs(glade) do populate(h) end
+    for _,viewer in ipairs(observers) do
+        for _,h in ipairs(glade) do populate(h,viewer) end
+    end
 end
 
 local wild_species={"fox","deer","wolf","stag","deer","horse"}
@@ -224,7 +275,8 @@ local function cell_habitat(cx,cz)
     local seed=((cx*7193+cz*4613)%2147483647*48271+11497)%2147483647
     if seed%4==0 then return end
     local x,z=cx*40+8+seed%25,cz*40+8+math.floor(seed/43)%25
-    if town(x,z) or squared(x+13,z-41)<21^2 then return end
+    if town(x,z) then return end
+    for _,h in ipairs(glade) do if squared(x-h.x,z-h.z)<18^2 then return end end
     return {id=cx.."/"..cz,x=x,z=z,seed=seed+1,
         species=wild_species[1+math.floor(seed/7)%#wild_species],
         heading=2*math.pi*(seed%32)/32}
@@ -244,9 +296,7 @@ mt.register_globalstep(function(dt)
         end
     end
     for _,player in ipairs(observers) do
-        if squared(player.x+13,player.z-41)<40^2 then
-            for _,h in ipairs(glade) do populate(h,player) end
-        end
+        for _,h in ipairs(glade) do populate(h,player) end
         if count()>=cap then break end
         local cx,cz=math.floor(player.x/40),math.floor(player.z/40)
         for gx=cx-1,cx+1 do for gz=cz-1,cz+1 do

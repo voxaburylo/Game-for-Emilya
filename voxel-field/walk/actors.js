@@ -21,15 +21,19 @@ async function loadForestActor(type, height, model=type) {
     scene.scale.setScalar(scale);
     scene.position.y=-box.min.y*scale;
     scene.rotation.y=Math.PI;
-    return {body,joints,play(name,rate,dt){
+    return {body,joints,duration:name=>actions.get(clips[name]).getClip().duration,play(name,rate,dt){
         const action=actions.get(clips[name]);
         if(action!==running){
-            action.reset().play();
+            const travel=name==='walk'||name==='run';
+            const previousTravel=running===actions.get(clips.walk)||running===actions.get(clips.run);
+            const phase=running.time/running.getClip().duration;
+            action.reset().setEffectiveWeight(1).play();
+            if(travel&&previousTravel)action.time=phase*action.getClip().duration;
             if(name==='reel'){action.setLoop(THREE.LoopOnce,1);action.clampWhenFinished=true;}
             if(running)running.crossFadeTo(action,.22,false);
             running=action;
         }
-        action.timeScale=Math.max(.35,Math.min(2,rate/24));
+        action.timeScale=Math.max(.02,Math.min(2.6,rate/24));
         mixer.update(dt);
     }};
 }

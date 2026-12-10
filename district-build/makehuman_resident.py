@@ -13,6 +13,7 @@ from pathlib import Path
 import numpy as np
 from PIL import Image
 from scipy.spatial.transform import Rotation
+from resident_gait import ground_pose
 
 root = Path(__file__).resolve().parents[1]
 system_pack=len(sys.argv)>3
@@ -159,16 +160,7 @@ def pose(clip,t):
         thigh=e['thigh'+side];shin=e['shin'+side];foot=e['foot'+side]
         arm[2]=-sign*37;elbow[0]=-4
         thigh[2]=-sign*4
-        if clip in ('Walking_A','Running_A'):
-            run=clip=='Running_A';s=sign*stride
-            thigh[0]=-(35 if run else 24)*s
-            shin[0]=(50 if run else 27)*max(0,-s)+5
-            foot[0]=-shin[0]*.48
-            arm[0]=(38 if run else 25)*s;elbow[0]=-53 if run else -13
-            e['hips'][1]=stride*4;e['chest'][1]=-stride*7
-            e['chest'][0]=9 if run else 3
-            shift[1]=(.026 if run else .014)*math.cos(2*phase)
-        elif clip=='Sit_Chair_Idle':
+        if clip=='Sit_Chair_Idle':
             thigh[0]=-87;shin[0]=86;elbow[0]=-37
         elif clip in ('Swim','Tread'):
             moving=clip=='Swim'
@@ -192,8 +184,9 @@ def pose(clip,t):
 
 for clip,seconds in [('Idle',3.4),('Walking_A',1.05),('Running_A',.72),('Sit_Chair_Idle',3),
                      ('Swim',1.7),('Tread',2.2),('Fishing',2.6),('Reel',1.2)]:
-    count=max(12,round(seconds*15))+1
-    frames=[pose(clip,t) for t in np.linspace(0,1,count)]
+    ground_clip=clip in ("Idle","Walking_A","Running_A")
+    count=max(12,round(seconds*(36 if ground_clip else 15)))+1
+    frames=[ground_pose(clip,t,skeleton,pivots) if ground_clip else pose(clip,t) for t in np.linspace(0,1,count)]
     times=acc(np.linspace(0,seconds,count),'SCALAR',bounds=True)
     samplers=[];channels=[]
     def channel(j,path,data,kind):
@@ -201,7 +194,7 @@ for clip,seconds in [('Idle',3.4),('Walking_A',1.05),('Running_A',.72),('Sit_Cha
         samplers.append({'input':times,'output':acc(data,kind),'interpolation':'LINEAR'})
         channels.append({'sampler':sampler,'target':{'node':j,'path':path}})
     for i,(name,_,_) in enumerate(skeleton):
-        rotations=Rotation.from_euler('ZXY',[[e[name][2],e[name][0],e[name][1]] for e,_ in frames],degrees=True)
+        rotations=Rotation.concatenate([r[name] for r,_ in frames]) if ground_clip else Rotation.from_euler('ZXY',[[e[name][2],e[name][0],e[name][1]] for e,_ in frames],degrees=True)
         channel(i,'rotation',rotations.as_quat(),'VEC4')
     channel(0,'translation',[pivots[0]+offset for _,offset in frames],'VEC3')
     doc['animations'].append({'name':clip,'channels':channels,'samplers':samplers})

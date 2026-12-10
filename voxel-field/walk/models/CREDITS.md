@@ -4,6 +4,6 @@ The resident with a ponytail adapts the clothed MakeHuman example in Aki Miyazak
 
 The other three residents use the MakeHuman hm08 base mesh, body shape targets, default weights and fitted clothing, skins, eyes, brows and hair from the CC0 MakeHuman System Assets. The residents and their shared movement, swimming and angling clips were assembled for the game. [MakeHuman core data](https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data) · [MakeHuman System Assets CC0 download](https://static.makehumancommunity.org/assets/assetpacks/makehuman_system_assets.html)
 
-Quaternius created the stag, horse, wolf and husky in Ultimate Animated Animals. The game bundles compact GLBs with idle, grazing, walking and galloping clips. [Original pack and CC0 licence](https://quaternius.com/packs/ultimateanimatedanimals.html) · [glTF source files](https://github.com/benjaminpjones/catch-the-animal/tree/main/models/glTF)
+Quaternius created the stag, deer, fox, horse, wolf and husky in Ultimate Animated Animals. The game bundles compact GLBs with idle, grazing, walking and galloping clips. [Original pack and CC0 licence](https://quaternius.com/packs/ultimateanimatedanimals.html) · [glTF source files](https://github.com/benjaminpjones/catch-the-animal/tree/main/models/glTF)
 
 The fishing rod, reel, guides, line and lightweight catch mesh are original game geometry.

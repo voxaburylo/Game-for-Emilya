@@ -9,7 +9,7 @@ from scipy.spatial.transform import Rotation
 
 ROOT = Path(__file__).resolve().parents[1] / "voxel-field"
 PEOPLE = ("resident","mark","lina","ilya")
-SIZES = {**dict.fromkeys(PEOPLE,1.76), "horse": 1.75, "husky": .66, "stag": 1.9, "wolf": .86}
+SIZES = {**dict.fromkeys(PEOPLE,1.76), "deer": 1.43, "fox": .57, "horse": 1.75, "husky": .66, "stag": 1.9, "wolf": .86}
 PERSON = {"Idle":(0,144), "Walking_A":(150,174), "Sit_Chair_Idle":(180,228), "Running_A":(234,250),
           "Swim":(256,296), "Tread":(300,352), "Fishing":(360,422), "Reel":(430,459)}
 ANIMAL = {"Idle":(0,96), "Walk":(100,124), "Eating":(130,274), "Gallop":(280,296)}

@@ -49,12 +49,12 @@ local function animate(player, state, dt)
     elseif state.pace < 0.25 or (state.clip == clips.idle and state.pace < 0.45) then
         clip, rate = clips.idle, 24
     elseif state.pace < 2.2 or (state.clip == clips.walk and state.pace < 2.6) then
-        -- One walking cycle covers about 1.7 m, a jogging cycle about 3 m.
-        clip, rate = clips.walk, math.max(14, 24 * state.pace / 1.7)
+        -- Match the baked contact-to-contact distance of each gait.
+        clip, rate = clips.walk, math.max(4, 24 * state.pace / 1.38)
     else
-        clip, rate = clips.run, 16 * state.pace / 3.0
+        clip, rate = clips.run, 16 * state.pace / 2.14
     end
-    rate = math.floor(rate / 3 + 0.5) * 3
+    rate = math.floor(rate + .5)
     if state.clip == clip and state.rate == rate then return end
     if state.clip == clip then
         state.avatar:set_animation_frame_speed(rate)

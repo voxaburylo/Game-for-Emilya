@@ -24,84 +24,18 @@ function geometry(buffer) {
     return mesh;
 }
 
-// A .rig is one skinned model with its key frames (district-build/export_walk_rigs.py).
-function parseRig(buffer) {
-    const length = new Uint32Array(buffer, 0, 1)[0];
-    const info = JSON.parse(new TextDecoder().decode(new Uint8Array(buffer, 4, length)));
-    let at = 4 + length;
-    const packed = new THREE.InterleavedBuffer(new Float32Array(buffer, at, info.vertices * 8), 8);
-    at += info.vertices * 32;
-    const owner = new Uint8Array(buffer, at, info.vertices);
-    at += Math.ceil(info.vertices / 4) * 4;
-    const skinIndex = new Uint16Array(info.vertices * 4), skinWeight = new Float32Array(info.vertices * 4);
-    for (let i = 0; i < info.vertices; i++) { skinIndex[i * 4] = owner[i]; skinWeight[i * 4] = 1; }
-    const mesh = new THREE.BufferGeometry();
-    mesh.setAttribute('position', new THREE.InterleavedBufferAttribute(packed, 3, 0));
-    mesh.setAttribute('normal', new THREE.InterleavedBufferAttribute(packed, 3, 3));
-    mesh.setAttribute('uv', new THREE.InterleavedBufferAttribute(packed, 2, 6));
-    mesh.setAttribute('skinIndex', new THREE.BufferAttribute(skinIndex, 4));
-    mesh.setAttribute('skinWeight', new THREE.BufferAttribute(skinWeight, 4));
-    mesh.setIndex(new THREE.BufferAttribute(new Uint16Array(buffer, at, info.indices), 1));
-    return {mesh, info};
-}
-
-// One animated body. Several animals share a rig's geometry and key frames.
-function makeActor(rig, material) {
-    const {info} = rig;
-    const bones = info.bones.map(spec => {
-        const bone = new THREE.Bone();
-        bone.position.fromArray(spec.position);
-        return bone;
-    });
-    const body = new THREE.SkinnedMesh(rig.mesh, material);
-    info.bones.forEach((spec, i) => (spec.parent < 0 ? body : bones[spec.parent]).add(bones[i]));
-    body.bind(new THREE.Skeleton(bones));
-    body.scale.setScalar(.1);
-    body.frustumCulled = false;
-    const from = bones.map(() => new THREE.Quaternion()), a = new THREE.Quaternion(), b = new THREE.Quaternion();
-    const fromPosition = bones.map(() => new THREE.Vector3());
-    const rest = new THREE.Vector3(), next = new THREE.Vector3();
-    let clip = null, time = 0, blend = 1;
-    function sample(frame) {
-        info.bones.forEach((spec, i) => {
-            const keys = spec.frames;
-            let k = 0;
-            while (k + 2 < keys.length && keys[k + 1] <= frame) k++;
-            const span = keys[k + 1] - keys[k], t = span > 0 ? clamp((frame - keys[k]) / span, 0, 1) : 0;
-            a.fromArray(spec.rotations, k * 4); b.fromArray(spec.rotations, k * 4 + 4); a.slerp(b, t);
-            if (blend < 1) bones[i].quaternion.copy(from[i]).slerp(a, blend); else bones[i].quaternion.copy(a);
-            if (spec.positions) {
-                rest.fromArray(spec.positions, k * 3); next.fromArray(spec.positions, k * 3 + 3);
-                rest.lerp(next, t);
-                if (blend < 1) bones[i].position.copy(fromPosition[i]).lerp(rest, blend); else bones[i].position.copy(rest);
-            }
-        });
-    }
-    return {
-        body,
-        // rate is in key frames per second; the files are authored at info.fps.
-        play(name, rate, dt) {
-            if (name !== clip) {
-                const locomotion = (clip === 'walk' || clip === 'run') && (name === 'walk' || name === 'run');
-                const phase = locomotion ? time / (info.clips[clip][1]-info.clips[clip][0]) : 0;
-                bones.forEach((bone,i)=>{from[i].copy(bone.quaternion);fromPosition[i].copy(bone.position);});
-                blend = clip ? 0 : 1; clip = name; time = phase * (info.clips[name][1]-info.clips[name][0]);
-            }
-            const [first, last] = info.clips[name];
-            time = (time + dt * rate) % (last - first);
-            blend = Math.min(1, blend + dt * 5);
-            sample(first + time);
-        },
-    };
-}
-
 // Browsers that cannot create a WebGL context can still explore the same map.
 async function mapWalk(world) {
     const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d');
     host.append(canvas);
     const atlas=new Image(); atlas.src='map-ground.jpg';
     const sprites=new Image(); sprites.src='map-sprites.png';
-    await Promise.all([sprites.decode(),atlas.decode()]);
+    const motion=new Image();motion.src='map-motion.webp';
+    await Promise.all([sprites.decode(),atlas.decode(),motion.decode()]);
+    const animalRows={husky:4,horse:5,deer:6,stag:7,fox:8,wolf:9};
+    const cycles={idle:0,walk:1,run:2,browse:3};
+    let stridePhase=0,facing=1;
+    const wildlife=createWildlife(world);
     const overview=Array.from(world.plants).filter(row=>row[2].startsWith('forest_'));
     let x=-4,z=36,dx=0,dz=0,target=null,active=null;
     const fishing=fishingTrip(world,()=>({x,z}),p=>{target=p?[p.x,p.z]:null; hint.hidden=true;});
@@ -160,13 +94,21 @@ async function mapWalk(world) {
             if(Math.abs(tx-x)*scale<w/2+65&&Math.abs(tz-z)*scale<h/2+90)
                 visible.push([tx,tz,kinds.indexOf(type),7.4]);
         }
-        visible.push([x,z,ResidentChoice.index?10+ResidentChoice.index:4,2.7],[-16+Math.sin(now/4000),44,5,3.15],[-10,49+Math.cos(now/3500),6,1.9],
-            [-5.4+Math.sin(now/3200)*.5,39,7,1.9],[-7,47+Math.sin(now/5000),8,3.5],
-            [-17+Math.cos(now/4200),53,9,3.25],[-26,64+Math.sin(now/3900),10,2.3]);
+        wildlife.update(dt,{x,z});
+        const pace=speed*Math.hypot(a,b),run=pace>2.4;
+        stridePhase=(stridePhase+dt*(pace>.1?pace/(run?2.14:1.38):.25))%1;
+        if(Math.abs(a)>.05)facing=a>0?-1:1;
+        const personRow=ResidentChoice.index*4+(pace<=.1?0:run?2:1);
+        visible.push([x,z,ResidentChoice.index?10+ResidentChoice.index:4,2.7,personRow,stridePhase,facing]);
+        for(const animal of wildlife.animals){
+            const row=animalRows[animal.type]*4+cycles[animal.mood];
+            visible.push([animal.x,animal.z,animal.spec.sprite,animal.spec.span,row,animal.phase,Math.sin(animal.yaw)>0?-1:1]);
+        }
         visible.sort((a,b)=>b[1]-a[1]);
-        for(const [tx,tz,kind,span] of visible){
-            ctx.save();ctx.translate(tx,tz);ctx.scale(1,-1);
-            ctx.drawImage(sprites,kind*160,0,160,160,-span*.5,-span*.78,span,span);
+        for(const [tx,tz,kind,span,row,phase,flip=1] of visible){
+            ctx.save();ctx.translate(tx,tz);ctx.scale(flip,-1);
+            if(row!==undefined)ctx.drawImage(motion,Math.floor(phase*8)*80,row*80,80,80,-span*.5,-span*.85,span,span);
+            else ctx.drawImage(sprites,kind*160,0,160,160,-span*.5,-span*.78,span,span);
             ctx.restore();
         }
         fishing.update(now/1000);
@@ -321,7 +263,6 @@ async function play() {
             #include <opaque_fragment>
         `);
     };
-    const rigs={};
     await Promise.all([...groups.keys()].map(async type=>{
         const skin=type.startsWith('wild_')?'wild_plants':type;
         const [file,map]=await Promise.all([getAsset(type+'.mesh').then(r=>r.arrayBuffer()),texture('../district/textures/district_'+skin+'.png')]);
@@ -352,11 +293,7 @@ async function play() {
             mesh.setMatrixAt(i,pose.matrix);
         });
         scene.add(mesh);
-    }).concat(['deer','fox'].map(async type=>{
-        const [file,map]=await Promise.all([getAsset(type+'.rig').then(r=>r.arrayBuffer()),
-            texture('../district/textures/district_'+(type==='resident'?'resident':'wildlife_fur')+'.png')]);
-        rigs[type]={rig:parseRig(file),material:new THREE.MeshLambertMaterial({map})};
-    })));
+    }));
     // Small contact shadows follow the feet without a second scene render.
     const pixels=new Uint8Array(32*32*4);
     for(let y=0;y<32;y++) for(let x=0;x<32;x++){
@@ -370,10 +307,9 @@ async function play() {
     const shadePlane=new THREE.PlaneGeometry(1,1);
     const actorShadows=[];
     const shadeAxis=new THREE.Vector3(0,0,1);
-    const imported=new Map(await Promise.all(Object.entries({resident:1.76,horse:1.75,wolf:.86,husky:.66,stag:1.9}).map(
-        async ([type,height])=>[type,await loadForestActor(type,height,type==='resident'?chosen:type)])));
-    function spawn(type){
-        const actor=imported.get(type)||makeActor(rigs[type].rig,rigs[type].material);
+    const heights={resident:1.76,horse:1.75,wolf:.86,husky:.66,stag:1.9,deer:1.43,fox:.57};
+    async function spawn(type){
+        const actor=await loadForestActor(type,heights[type],type==='resident'?chosen:type);
         const shadow=new THREE.Mesh(shadePlane,shadeMaterial);
         const size=type==='fox'?.85:['deer','horse','stag'].includes(type)?1.8:1;
         shadow.scale.set(size,size*1.2,1);
@@ -430,60 +366,8 @@ async function play() {
         scene.add(turf);
     }
 
-    // Animals keep to a home range: they stand, graze, stroll and bolt from the resident.
-    const habits={deer:{speed:1.18,dash:3.35,fear:4.1,range:6,walk:21,run:20},
-        fox:{speed:.87,dash:2.95,fear:3.2,range:5,walk:32,run:32}};
-    Object.assign(habits,{
-        horse:{speed:1.5,dash:4.8,fear:2.6,range:8,walk:25,run:26},
-        stag:{speed:1.3,dash:4.1,fear:4.5,range:7,walk:24,run:25},
-        husky:{speed:1.1,dash:3.0,fear:1.6,range:5,walk:24,run:24},
-        wolf:{speed:1.3,dash:3.5,fear:4.7,range:7,walk:24,run:26},
-    });
-    const animals=[['husky',-5.4,39],['horse',-7,47],['stag',-17,53],['wolf',-26,64],['deer',-16,44],['fox',-10,49],['deer',-19.5,46.5],['deer',-27,71],['fox',-6,82]]
-        .filter(([,x,z])=>ground(x,z)>5.2)
-        .map(([type,x,z],n)=>({...habits[type],actor:spawn(type),home:[x,z],x,z,yaw:n*2.1,goal:null,
-            wait:1+n*1.7,mood:'idle',alarm:0,velocity:0}));
-    function wander(animal,dt,person){
-        const fromX=animal.x-person.x,fromZ=animal.z-person.z;
-        animal.alarm=Math.max(0,animal.alarm-dt);
-        let fled=false;
-        if(!animal.alarm&&Math.hypot(fromX,fromZ)<animal.fear){animal.alarm=5.5;fled=true;}
-        if(!animal.goal){animal.wait-=dt;}
-        if(fled||(!animal.goal&&animal.wait<=0)){
-            let angle=fled?Math.atan2(fromZ,fromX)+(Math.random()-.5)*.65:Math.random()*Math.PI*2;
-            const far=fled?3.4:1.8+Math.random()*2.4;
-            let gx=animal.x+Math.cos(angle)*far,gz=animal.z+Math.sin(angle)*far;
-            if(Math.hypot(gx-animal.home[0],gz-animal.home[1])>animal.range){
-                angle=Math.atan2(animal.home[1]-animal.z,animal.home[0]-animal.x)+(Math.random()-.5);
-                gx=animal.x+Math.cos(angle)*far;gz=animal.z+Math.sin(angle)*far;
-            }
-            if(ground(gx,gz)>5.2){animal.goal=[gx,gz];animal.mood=fled?'run':'walk';}
-            else animal.wait=1.2;
-        }
-        if(animal.goal){
-            const dx=animal.goal[0]-animal.x,dz=animal.goal[1]-animal.z,left=Math.hypot(dx,dz);
-            if(left<.12){
-                animal.velocity=0;animal.goal=null;animal.wait=3+Math.random()*5;animal.mood=Math.random()<.5?'browse':'idle';
-            }else{
-
-                const turn=((Math.atan2(dx,dz)-animal.yaw+Math.PI)%(Math.PI*2)+Math.PI*2)%(Math.PI*2)-Math.PI;
-                animal.yaw+=clamp(turn,-dt*3.7,dt*3.7);
-                const cruise=animal.mood==='run'?animal.dash:animal.speed;
-                const desired=Math.min(cruise,Math.sqrt(7*left))*Math.max(0,Math.cos(turn));
-                animal.velocity+=(desired-animal.velocity)*(1-Math.exp(-6*dt));
-                const step=Math.min(left,animal.velocity*dt);
-                const nx=animal.x+Math.sin(animal.yaw)*step,nz=animal.z+Math.cos(animal.yaw)*step;
-                if(ground(nx,nz)>4.55){animal.x=nx;animal.z=nz;}
-                else {animal.goal=null;animal.mood='idle';animal.wait=1.2;animal.velocity=0;}
-            }
-        }
-        const {body}=animal.actor;
-        body.position.set(animal.x,ground(animal.x,animal.z),animal.z);
-        body.rotation.y=animal.yaw+Math.PI;
-        const cadence=animal.mood==='run'?animal.run*animal.velocity/animal.dash:animal.mood==='walk'?animal.walk*animal.velocity/animal.speed:24;
-        animal.actor.play(animal.mood,Math.max(7,cadence),dt);
-    }
-    const person=spawn('resident');
+    const wildlife=createWildlife(world),animals=wildlife.animals;
+    const [person]=await Promise.all([spawn('resident'),...animals.map(async a=>{a.actor=await spawn(a.type);})]);
     const resident=person.body;
     resident.rotation.order='YXZ';
     const joints=person.joints;
@@ -600,8 +484,8 @@ async function play() {
         else if(cast)person.play('fish',24,dt);
         else if(swimming>.2)person.play(pace>.18?'swim':'tread',24,dt);
         else if(pace<.2)person.play('idle',24,dt);
-        else if(pace<2.2)person.play('walk',Math.max(14,24*pace/1.7),dt);
-        else person.play('run',16*pace/3,dt);
+        else if(pace<2.2)person.play('walk',24*1.05*pace/1.38,dt);
+        else person.play('run',24*.72*pace/2.14,dt);
         prize.visible=!!landing;
         rod.visible=thread.visible=float.visible=!!cast;
         if(cast){
@@ -651,7 +535,12 @@ async function play() {
             ripple.position.set(rx,waves.height(rx,rz,elapsed)+.025,rz);
             ripple.scale.setScalar(.14+wave*(cast?.56:1.0));ripple.material.opacity=(1-wave)*.50;
         }
-        for(const animal of animals) wander(animal,dt,p);
+        wildlife.update(dt,p);
+        for(const a of animals){
+            a.actor.body.position.set(a.x,ground(a.x,a.z),a.z);
+            a.actor.body.rotation.y=a.yaw+Math.PI;
+            a.actor.play(a.mood,a.rate,dt);
+        }
         for(const {body,shadow} of actorShadows){
             const {x,y,z}=body.position;
             const normal=shadow.up.set(ground(x-.3,z)-ground(x+.3,z),.6,ground(x,z-.3)-ground(x,z+.3)).normalize();
