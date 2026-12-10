@@ -1,3 +1,5 @@
+@import url("items.css");
+
 /* Atlas coordinates use complete square cells, including transparent padding. */
 [data-art]::before {
     content:""; display:inline-block; width:var(--icon-size,24px); height:var(--icon-size,24px);
@@ -40,7 +42,7 @@
 #life-menu>div{padding:12px}
 #life-menu a,#life-menu button,#life-menu #center{display:flex;align-items:center;gap:8px;min-height:44px;background:transparent;color:#493925}
 #life-menu button:hover,#life-menu a:hover{background:#e9d7b9}
-#life-menu button#life-sound{padding-left:42px}
+#life-menu button#life-sound{padding-left:10px}
 #landscape-menu h2,#goals-panel h2,#hero-panel h2,.resident-choice h1 {
     justify-self:center;box-sizing:border-box;width:fit-content;max-width:100%;
     margin:0 auto 9px;padding:5px 24px 9px;line-height:1.2;color:white;
@@ -94,3 +96,12 @@
     #gardening{top:calc(max(10px,env(safe-area-inset-top)) + 54px);bottom:auto}
     #landscape-menu{top:calc(max(10px,env(safe-area-inset-top)) + 101px);bottom:auto;max-height:calc(100dvh - 178px)}
 }
+#hero-thought {
+    position:fixed;z-index:2;pointer-events:none;transform:translate(-30%,-110%);
+    --icon-size:29px;padding:4px 8px 5px;line-height:1;background:#fff8e9;
+    border:2px solid #b89b78;border-radius:52%;box-shadow:0 2px 4px #50391f39;
+}
+#hero-thought::after{content:"";position:absolute;width:7px;height:6px;border:1px solid #b89b78;border-radius:50%;background:#fff8e9;left:4px;bottom:-6px}
+#fish-reward::before,#catch::before{--icon-size:26px;margin-right:4px;vertical-align:-6px}
+#goals-panel h2{background-image:url(gold-ribbon.webp);color:#583716;text-shadow:none;padding:8px 24px 10px}
+#hero-panel h2{background-image:url(coral-ribbon.webp);color:#4e231a;text-shadow:none;padding:8px 24px 10px}

@@ -298,7 +298,7 @@ async function mapWalk(world,earth,poses) {
         drawCottageGardenMap(ctx,earth,ground,x,z,w/scale,h/scale,'plants');
         fishing.positionReward(w/2,h/2-2.1*scale,now/1000);
         ctx.restore();
-        life.update(now,{x,z},b=>({x:w/2+(b.x-x)*scale,y:h/2-(b.z-z)*scale-7}));
+        life.update(now,{x,z},(b,height)=>({x:w/2+(b.x-x)*scale,y:h/2-(b.z-z)*scale-(height?height*scale:7)}),fishing);
         requestAnimationFrame(frame);
     }
     statusBox.hidden=true;requestAnimationFrame(frame);
@@ -762,11 +762,11 @@ async function play() {
         focusRing.position.set(p.x,ground(p.x,p.z)+.065,p.z);
         ringNormal.set(ground(p.x-.3,p.z)-ground(p.x+.3,p.z),.6,ground(p.x,p.z-.3)-ground(p.x,p.z+.3)).normalize();
         focusRing.quaternion.setFromUnitVectors(ringAxis,ringNormal);
-        life.update(now,p,b=>{
-            pinPoint.set(b.x,ground(b.x,b.z)+(b.crop==='wheat'?1.02:.48),b.z).project(camera);
+        life.update(now,p,(b,height)=>{
+            pinPoint.set(b.x,ground(b.x,b.z)+(height??(b.crop==='wheat'?1.02:.48)),b.z).project(camera);
             if(pinPoint.z < -1||pinPoint.z>1||Math.abs(pinPoint.x)>1||Math.abs(pinPoint.y)>1)return null;
             return {x:(1+pinPoint.x)*host.clientWidth/2,y:(1-pinPoint.y)*host.clientHeight/2};
-        });
+        },fishing);
         rewardPoint.copy(p);rewardPoint.y+=2.05;rewardPoint.project(camera);
         fishing.positionReward((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2,now/1000);
         renderer.render(scene,camera);requestAnimationFrame(frame);

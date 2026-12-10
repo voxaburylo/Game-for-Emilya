@@ -92,6 +92,7 @@ function fishingTrip(world, position, walkTo) {
         try{localStorage.setItem(inventoryPrefix+token,JSON.stringify({item:perch?'perch':'trout',quantity:1,owner:ResidentChoice.selected}));}
         catch{show('Не удалось сохранить улов. Освободи место и попробуй снова.');return;}
         cast.landing={start:now,name,perch};
+        reward.setAttribute('data-art',perch?'fishing-perch':'fishing-trout');
         landed={name,at:now+1.08};biting=false;show('');
     }
     function tap(x,z,now){

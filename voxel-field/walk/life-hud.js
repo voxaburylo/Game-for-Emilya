@@ -29,13 +29,13 @@ function lifeHud(earth,garden,walkTo){
         if(bed?.crop){
             const crop=gardenCrops[bed.crop],seconds=Math.max(0,Math.ceil((bed.planted+crop.seconds*1000-Date.now())/1000));
             if(seconds===0&&bed.covered)row('Собрать урожай','3 с · +₵ '+crop.income+' · +5 опыта','confirm',()=>garden.startAt(p,'harvest'));
-            else row('Растёт',seconds+' с до сбора','sprout',()=>{},true);
+            else row('Растёт',seconds+' с до сбора','garden-seedling',()=>{},true);
         }else if(bed){
             for(const [id,c] of Object.entries(gardenCrops)){
-                row('Посадить · '+c.name,'₵ '+c.price+' · 3 с · рост '+c.seconds+' с','sprout',()=>garden.startAt(p,id),family.coins<c.price);
+                row('Посадить · '+c.name,'₵ '+c.price+' · 3 с · рост '+c.seconds+' с',id==='carrot'?'garden-carrot':'garden-seeds',()=>garden.startAt(p,id),family.coins<c.price);
             }
         }else if(!earth.landscapeAt(p.x,p.z)&&earth.workable(p.x,p.z)){
-            row('Вскопать','3 с · +2 опыта','tools',()=>garden.startAt(p,'dig'));
+            row('Вскопать','3 с · +2 опыта','garden-spade',()=>garden.startAt(p,'dig'));
         }
         row('Идти сюда','','arrow',()=>{garden.cancel();walkTo(p);});
     }
@@ -54,7 +54,20 @@ function lifeHud(earth,garden,walkTo){
     document.addEventListener('keydown',e=>{if(e.key==='Escape'){close();goals.hidden=profile.hidden=true;}});
     find('goals-toggle').onclick=()=>{goals.hidden=!goals.hidden;};
     find('hero-toggle').onclick=()=>{profile.hidden=!profile.hidden;};
-    function update(time,position,project){
+    const thought=find('hero-thought');
+    let lastActivity='',visibleUntil=0,lastThought=-Infinity;
+    function update(time,position,project,fishing){
+        const action=garden.action;
+        const activity=fishing?.biting?'fishing-float':action?.kind==='dig'?'garden-spade':
+            action?.kind==='plant'?'garden-seeds':action?.kind==='harvest'?(action.crop==='carrot'?'garden-carrot':'garden-planter'):'';
+        if(activity!==lastActivity&&activity&&(activity==='fishing-float'||time-lastThought>4000)){
+            thought.setAttribute('data-art',activity);visibleUntil=time+1450;lastThought=time;
+        }
+        if(!activity)visibleUntil=0;
+        lastActivity=activity;
+        const anchor=time<visibleUntil?project(position,2.15):null;
+        thought.hidden=!anchor;
+        if(anchor){thought.style.left=anchor.x+'px';thought.style.top=anchor.y+'px';}
         const sec=Math.floor(Date.now()/1000),changed=lastRevision!==earth.revision;
         if(changed){
             find('wallet').textContent='₵ '+format(family.coins);
@@ -90,6 +103,7 @@ function lifeHud(earth,garden,walkTo){
     }
     const audio=find('life-sound');
     function soundLabel(){
+        audio.setAttribute('data-art',gardenSoundEnabled?'utility-sound':'utility-sound-off');
         audio.textContent=gardenSoundEnabled?'Звук включён':'Звук выключен';
         audio.setAttribute('aria-pressed',String(gardenSoundEnabled));
     }
