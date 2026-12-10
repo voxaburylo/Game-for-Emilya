@@ -42,3 +42,6 @@
 #pad{bottom:calc(max(10px,env(safe-area-inset-bottom)) + 53px)}
 #hint{bottom:170px}
 @media(max-height:460px){#hint{bottom:50px;max-width:40vw}#pad{width:66px;height:66px}#cell-actions{max-height:80dvh}}
+.harvest-pin{width:42px;height:42px;min-width:42px;padding:3px;background:transparent;border:0;box-shadow:none;display:grid;place-items:center}
+.harvest-pin img{width:34px;height:34px;object-fit:contain;pointer-events:none;filter:drop-shadow(0 1px 1px #fff) drop-shadow(0 2px 3px #263c24aa)}
+.harvest-pin:focus-visible{outline:2px solid white}

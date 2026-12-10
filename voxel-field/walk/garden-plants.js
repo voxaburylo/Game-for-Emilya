@@ -262,10 +262,11 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
             if(!shoot)continue;
             const mesh=crops[bed.crop][shoot.stage];
             // One seed, one crown. Leaves, roots, and wheat tillers share its origin.
-            pose.position.set(bed.x,ground(bed.x,bed.z),bed.z);
+            pose.position.set(bed.x,ground(bed.x,bed.z)-Math.min(.022,.15*shoot.height),bed.z);
             pose.rotation.set(0,6.28*hash(bed.x,bed.z,1),0);
             pose.scale.setScalar(shoot.scale);
-            pose.updateMatrix();mesh.setMatrixAt(mesh.count++,pose.matrix);
+            pose.updateMatrix();tiltGardenBase(pose.matrix.elements,ground,bed.x,bed.z,Math.max(.035,shoot.radius));
+            mesh.setMatrixAt(mesh.count++,pose.matrix);
             if(++n===cropBudget)break;
         }
         for(const levels of Object.values(crops))for(const mesh of levels){
@@ -274,8 +275,19 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
         return germinating;
     }
 
+    // Share the mature plant geometry with the harvest carried in the pinch hand.
+    const held=new THREE.Mesh(crops.lettuce[2].geometry,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
+    held.visible=false;scene.add(held);
+    function carry(work,joint){
+        held.visible=work?.kind==='harvest'&&work.picked&&work.time<work.duration*.96;
+        if(!held.visible)return;
+        held.geometry=crops[work.crop][2].geometry;joint.getWorldPosition(held.position);
+        held.rotation.set(.38,work.yaw,.32);
+        held.scale.setScalar(work.crop==='wheat'?.70:.95);
+    }
+
     let gx=Infinity,gz=Infinity,rev=-1,checked=-Infinity,germinating=false;
-    return {update(x,z,time){
+    return {carry,update(x,z,time){
         clock.value=time;center.value.set(x,z);
         const shifted=Math.round(x)!==gx || Math.round(z)!==gz;
         const dirty=earth.revision!==rev;

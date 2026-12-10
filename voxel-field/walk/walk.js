@@ -118,6 +118,10 @@ async function mapWalk(world,earth,poses) {
     const life=lifeHud(earth,garden,p=>{fishing.interrupt();walkTo(p);});
     hint.textContent='Коснись земли, чтобы выбрать действие, или реки, чтобы рыбачить';
     document.querySelector('#center').onclick=()=>{x=-4;z=36;target=null;motionState.stop();garden.cancel();fishing.reset();};
+    const harvestIcons={};
+    for(const crop of Object.keys(gardenCrops)){
+        const image=new Image();image.src='models/harvest-'+crop+'.png';harvestIcons[crop]=image;
+    }
     const scale=12;
     const currents=[];
     for(let j=1;j<world.depth-1;j+=2)for(let i=1;i<world.width-1;i+=3){
@@ -173,10 +177,14 @@ async function mapWalk(world,earth,poses) {
         for(const bed of earth.beds.values()){
             if(Math.abs(bed.x-x)>w/(2*scale)+1||Math.abs(bed.z-z)>h/(2*scale)+1)continue;
             ctx.fillStyle='#73523a';ctx.fillRect(bed.x-.51,bed.z-.51,1.02,1.02);
-            ctx.fillStyle='#58402e';
-            for(const k of [-.32,0,.32])ctx.fillRect(bed.x+k,bed.z-.5,.045,1);
+            drawTurnedSoil(ctx,bed);
             const shoot=gardenShoot(bed,earth.growth(bed));
-            if(shoot){
+            const icon=harvestIcons[bed.crop];
+            if(shoot?.stage===2&&icon?.complete&&icon.naturalWidth){
+                const size=Math.max(.42,shoot.height+.22);
+                ctx.save();ctx.translate(bed.x,bed.z);ctx.scale(1,-1);
+                ctx.drawImage(icon,-size*.5,-size*.83,size,size);ctx.restore();
+            }else if(shoot){
                 ctx.fillStyle=bed.crop==='wheat'&&shoot.stage===2?'#c39b4a':bed.crop==='lettuce'?'#76a34b':'#507636';
                 ctx.beginPath();ctx.ellipse(bed.x,bed.z+shoot.height*.35,shoot.radius,shoot.height*.42+.02,.12,0,Math.PI*2);ctx.fill();
             }
@@ -210,6 +218,7 @@ async function mapWalk(world,earth,poses) {
         const extra=40+ResidentChoice.index*4;
         if(garden.action){
             personRow=garden.action.kind==='dig'?57+2*ResidentChoice.index:64+ResidentChoice.index;phase=Math.min(.999,garden.action.time/garden.action.duration);
+            if(garden.action.kind==='harvest')phase=harvestPose(phase);
             facing=Math.sin(garden.action.yaw)>0?1:-1;
         }else if(cast&&now/1000-cast.time<1.2){
             personRow=56+2*ResidentChoice.index;phase=clamp((now/1000-cast.time)/1.2,0,.999);
@@ -267,6 +276,14 @@ async function mapWalk(world,earth,poses) {
             if(uv)held={x:x+facing*(uv[2]*1.75-1.25)*2.7,z:z+(1.60-uv[3]*1.75)*2.7,y:ground(x,z)+.04,volume:action.volume};
         }
         drawClodsOnMap(ctx,garden.flying,held,ground);
+        if(action?.kind==='harvest'&&action.picked&&action.time<.96*action.duration){
+            const uv=tackle[ResidentChoice.selected].plant[Math.min(7,Math.floor(phase*8))];
+            const img=harvestIcons[action.crop];
+            if(img.complete&&img.naturalWidth){
+                const hx=x+facing*(uv[0]-.5)*2.7,hz=z+(.85-uv[1])*2.7;
+                ctx.save();ctx.translate(hx,hz);ctx.scale(1,-1);ctx.drawImage(img,-.2,-.42,.42,.45);ctx.restore();
+            }
+        }
         if(action?.kind==='plant'&&phase>.10&&phase<.73){
             const uv=tackle[ResidentChoice.selected].plant[Math.min(7,Math.floor(phase*8))];
             const age=action.seed?action.time-action.seed.time:0,u=clamp(age/.15,0,1);
@@ -446,12 +463,26 @@ async function play() {
             shader.vertexShader='uniform float windTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',
                 '#include <begin_vertex>\nfloat crown=smoothstep(2.,9.,position.y); transformed.x+=crown*(.065*sin(windTime+instanceMatrix[3].x*.6)+.032*sin(2.2*windTime+position.z));');
         };
+        model.computeBoundingBox();
+        const positions=model.getAttribute('position'),bottom=model.boundingBox.min.y;
+        const roots=[];
+        for(let i=0;i<positions.count;i++)if(positions.getY(i)<bottom+.035){
+            roots.push([positions.getX(i),positions.getY(i),positions.getZ(i)]);
+        }
         const pose=new THREE.Object3D();
         entries.forEach(([x,z,turn],i)=>{
-            pose.position.set(x,ground(x,z)+.45,z);
+            pose.position.set(x,ground(x,z),z);
             pose.rotation.y=turn*Math.PI/2;
             if(isTree) pose.scale.setScalar(.94+.11*(.5+.5*Math.sin(x*13+z*7)));
             pose.updateMatrix();
+            const m=pose.matrix.elements;
+            if(!isTree&&type!=='wild_rock')tiltGardenBase(m,ground,x,z,.34);
+            let seat=Infinity;
+            for(const [rx,ry,rz] of roots){
+                const wx=x+m[0]*rx+m[8]*rz,wz=z+m[2]*rx+m[10]*rz;
+                seat=Math.min(seat,ground(wx,wz)-(m[1]*rx+m[5]*ry+m[9]*rz));
+            }
+            m[13]=seat-(isTree?.045:.018);
             mesh.setMatrixAt(i,pose.matrix);
             if(!isTree && type!=='wild_rock'){
                 const key=Math.round(x)+','+Math.round(z);
@@ -510,6 +541,7 @@ async function play() {
     scene.add(focusRing);
     const spade=await loadGardenSpade();spade.visible=false;scene.add(spade);
     const cottage=createCottageGarden(THREE,scene,world,ground,earth,light);let landscapeRevision=-1;
+    const updateClumps=createTurnedSoil(THREE,scene,earth,ground);
     const plants=createGardenPlants(THREE,scene,world,ground,earth);
     const soilVisual=gardenSoilVisuals(scene,earth,land,bedPixels,bedMap,world,ground,undergrowth);
     const float=new THREE.Group();
@@ -628,7 +660,7 @@ async function play() {
         const work=garden.action,dig=work?.kind==='dig',phase=work?work.time/work.duration:0;
         const equip=cast?clamp((now/1000-cast.time)/1.2,0,1):1;
         resident.rotation.x=work?work.pitch:0;
-        if(work){resident.rotation.y=work.yaw;resident.position.y=work.floor;person.play(work.kind,24,dt,phase);}
+        if(work){resident.rotation.y=work.yaw;resident.position.y=work.floor;person.play(work.kind==='harvest'?'plant':work.kind,24,dt,work.kind==='harvest'?harvestPose(phase):phase);}
         else if(landing)person.play('reel',24,dt);
         else if(cast&&equip<1)person.play('equip',24,dt,equip);
         else if(cast)person.play('fish',24,dt);
@@ -642,10 +674,11 @@ async function play() {
             if(phase<.20||phase>=.92)restTool(spade,resident,phase<.20?poses.digPickup:poses.digDrop);
             else placeGardenSpade(spade,joints);
         }
-        plants.update(p.x,p.z,elapsed);
+
         if(landscapeRevision!==earth.revision){light.syncLandscape(earth.landscape);landscapeRevision=earth.revision;}
         cottage.update(p.x,p.z,elapsed);
         soilVisual.update(garden,spade,joints);
+        plants.update(p.x,p.z,elapsed);plants.carry(work,joints.seedr);updateClumps(p.x,p.z);
         rod.visible=!!cast;thread.visible=float.visible=!!cast && equip>=1;
         if(cast){
             resident.rotation.y=Math.atan2(cast.x-p.x,cast.z-p.z)+Math.PI;
@@ -720,7 +753,7 @@ async function play() {
         ringNormal.set(ground(p.x-.3,p.z)-ground(p.x+.3,p.z),.6,ground(p.x,p.z-.3)-ground(p.x,p.z+.3)).normalize();
         focusRing.quaternion.setFromUnitVectors(ringAxis,ringNormal);
         life.update(now,p,b=>{
-            pinPoint.set(b.x,ground(b.x,b.z)+.75,b.z).project(camera);
+            pinPoint.set(b.x,ground(b.x,b.z)+(b.crop==='wheat'?1.02:.48),b.z).project(camera);
             if(pinPoint.z < -1||pinPoint.z>1||Math.abs(pinPoint.x)>1||Math.abs(pinPoint.y)>1)return null;
             return {x:(1+pinPoint.x)*host.clientWidth/2,y:(1-pinPoint.y)*host.clientHeight/2};
         });

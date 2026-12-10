@@ -387,7 +387,12 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     const all=[tw,canopy,...Object.values(flowers),...Object.values(mounds)];
     function instance(mesh,x,z,angle,size){
         pose.position.set(x,ground(x,z),z);pose.rotation.set(0,angle,0);pose.scale.setScalar(size);
-        pose.updateMatrix();mesh.setMatrixAt(mesh.count++,pose.matrix);
+        pose.updateMatrix();
+        if(mesh!==tw&&mesh!==canopy){
+            tiltGardenBase(pose.matrix.elements,ground,x,z,.35);
+            pose.matrix.elements[13]-=.023;
+        }
+        mesh.setMatrixAt(mesh.count++,pose.matrix);
     }
     let visibleSignature='';
     function rebuild(x,z){

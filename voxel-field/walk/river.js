@@ -6,7 +6,11 @@ function surveyHeight(world, x, z) {
     const v = clamp(z - world.z + .5, 0, world.depth - 1.001);
     const i = Math.floor(u), j = Math.floor(v), k = j * world.width + i;
     const a = u - i, b = v - j, h = world.heights, stride = world.width;
-    return .5 + .5 * ((1-b)*((1-a)*h[k]+a*h[k+1]) + b*((1-a)*h[k+stride]+a*h[k+stride+1])) + (world.earth?.offset(x,z)||0);
+    // Use the same diagonal as the visible terrain. Bilinear sampling floats
+    // above the downhill triangle of a saddle and sinks into its uphill half.
+    const height=a+b<=1?h[k]+a*(h[k+1]-h[k])+b*(h[k+stride]-h[k]):
+        h[k+stride+1]+(1-a)*(h[k+stride]-h[k+stride+1])+(1-b)*(h[k+1]-h[k+stride+1]);
+    return .5+.5*height+(world.earth?.offset(x,z)||0);
 }
 
 // The same wave field drives the mesh, flotation and hit testing. Transient
