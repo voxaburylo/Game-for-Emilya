@@ -359,7 +359,13 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     function surface(g,polygon,color,height){
         if(polygon.length<3)return;
         const ids=polygon.map(([x,z,h=0])=>g.point(V(x,ground(x,z)+height+h,z),color,x*1.29,z*1.29));
-        for(let i=1;i<ids.length-1;i++)g.tri(ids[0],ids[i+1],ids[i]);
+        if(polygon.length===4 && Math.abs(polygon[0][0]-polygon[2][0])>.9){
+            const x=(polygon[0][0]+polygon[2][0])*.5,z=(polygon[0][1]+polygon[2][1])*.5;
+            const center=g.point(V(x,ground(x,z)+height,z),color,x*1.29,z*1.29);
+            for(let i=0;i<4;i++)g.tri(center,ids[(i+1)%4],ids[i]);
+        }else{
+            for(let i=1;i<ids.length-1;i++)g.tri(ids[0],ids[i+1],ids[i]);
+        }
     }
     function border(g,cell,dx,dz){
         const bx=cell.x+dx*.45,bz=cell.z+dz*.45;
@@ -383,24 +389,35 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         pose.position.set(x,ground(x,z),z);pose.rotation.set(0,angle,0);pose.scale.setScalar(size);
         pose.updateMatrix();mesh.setMatrixAt(mesh.count++,pose.matrix);
     }
+    let visibleSignature='';
     function rebuild(x,z){
-        for(const mesh of all)mesh.count=0;
         const entries=[];
         for(const cell of earth.landscape.values()){
             const d=(cell.x-x)**2+(cell.z-z)**2;
             if(d<(cell.type==='willow'?46:32)**2)entries.push([d,cell]);
         }
         entries.sort((a,b)=>a[0]-b[0]);
-        const grit=geometryBuilder();
-        let paved=0,planted=0;
+        const selected=[];
+        let paved=0,planted=0,trees=0;
         for(const [,c] of entries){
+            if(c.type==='willow'){
+                if(trees++<tw.instanceMatrix.count)selected.push([c,true]);
+            }else if(paved++<(low?240:480)){
+                selected.push([c,c.type==='flowers' && planted++<(low?44:85)]);
+            }
+        }
+        // Crossing a camera-update boundary usually keeps the whole same garden visible.
+        const signature=selected.map(([c,detail])=>c.x+','+c.z+'/'+Number(detail)).sort().join(';');
+        if(visibleSignature===signature&&revision===earth.revision)return;
+        visibleSignature=signature;
+        for(const mesh of all)mesh.count=0;
+        const grit=geometryBuilder();
+        for(const [c,detail] of selected){
             const turn=hash(c.x,c.z,14)*6.283, s=hash(c.x,c.z,7);
             if(c.type==='willow'){
-                if(tw.count>=tw.instanceMatrix.count)continue;
                 instance(tw,c.x,c.z,turn,.91+.28*s);instance(canopy,c.x,c.z,turn,.91+.28*s);
                 continue;
             }
-            if(paved++>(low?240:480))continue;
             const square=[[c.x-.5,c.z-.5],[c.x+.5,c.z-.5],[c.x+.5,c.z+.5],[c.x-.5,c.z+.5]];
             if(c.type==='path'){
                 surface(grit,square,0x817d68,.016);
@@ -412,7 +429,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                 surface(grit,square,0x604c38,.021);
                 for(const [dx,dz] of edges(c,earth.landscape))border(grit,c,dx,dz);
                 const name=flowers[c.flowers]?c.flowers:'meadow';
-                if(planted++<(low?44:85)){
+                if(detail){
                     instance(flowers[name],c.x,c.z,turn,.93+.12*s);
                     instance(mounds[name],c.x,c.z,turn,.96+.09*s);
                 }
