@@ -4,12 +4,12 @@
 <div id="family-bar" class="life-card"><div><strong id="level">Ур. 1</strong><progress id="xp" max="50" value="0" aria-label="Опыт до следующего уровня"></progress></div><b id="wallet" data-art="coin" aria-label="Монеты семьи"></b></div>
 <details id="life-menu"><summary aria-label="Меню" title="Меню" data-art="gear"></summary><div class="life-card">
 <button id="life-save" data-art="confirm">Сохранить прогресс</button><button id="life-sound" data-art="utility-sound" aria-pressed="true">Звук включён</button>
-<button id="center" data-art="house" type="button">К началу тропы</button><a data-art="room" href="../?world=riverside&amp;engine=luanti">Полная игра</a></div></details>
+<button id="center" data-art="town-compass" type="button">К началу тропы</button><a data-art="room" href="../?world=riverside&amp;engine=luanti">Полная игра</a></div></details>
 <button id="goals-toggle" data-art="utility-checklist" class="life-card"><b>Задачи</b><span id="goal-name"></span></button>
 <section id="goals-panel" class="life-card" hidden><h2>Задачи</h2><ul id="goals-list"></ul></section>
 <button id="hero-toggle" class="life-card"><img id="hero-face" alt=""><b id="hero-name"></b></button>
 <section id="hero-panel" class="life-card" hidden><h2>Собранный урожай семьи</h2><p id="produce"></p></section>
-<div id="hero-thought" aria-hidden="true" hidden></div>
+<div id="hero-thought" aria-hidden="true" hidden><span id="thought-picture"></span><i id="harvest-smile" data-art="emotions-grin" hidden></i></div>
 <div id="harvest-pins"></div>
 <section id="cell-actions" class="life-card" aria-label="Действия на участке" hidden><div><h2 id="action-title"></h2><button id="close-actions" data-art="cancel" aria-label="Закрыть"></button></div><div id="action-list"></div></section>
 </div>
@@ -18,9 +18,9 @@
 <span id="fish-reward" data-art="fishing-perch" role="status" hidden></span>
 <aside id="angling"><span id="catch" data-art="fishing-float" role="status" hidden></span></aside>
 <section id="landscape-menu" aria-label="Оформление сада" hidden><h2>Оформление сада</h2>
-<div class="garden-options"><button data-tool="path" data-art="yard">Каменная дорожка</button><button data-tool="willow" data-art="plants">Плакучая ива</button>
-<button data-tool="rose" data-art="sprout">Розы</button><button data-tool="lavender" data-art="sprout">Лаванда</button><button data-tool="meadow" data-art="sprout">Луговые цветы</button>
-<button data-tool="edge" data-art="tools">Поставить бордюр</button><button data-tool="unedge" data-art="tools">Снять бордюр</button><button data-tool="clear" data-art="trash">Убрать оформление</button></div>
+<div class="garden-options"><button data-tool="path" data-art="outdoors-stones">Каменная дорожка</button><button data-tool="willow" data-art="plants">Плакучая ива</button>
+<button data-tool="rose" data-art="outdoors-roses">Розы</button><button data-tool="lavender" data-art="sprout">Лаванда</button><button data-tool="meadow" data-art="outdoors-flowerbed">Луговые цветы</button>
+<button data-tool="edge" data-art="outdoors-wall">Поставить бордюр</button><button data-tool="unedge" data-art="tools">Снять бордюр</button><button data-tool="clear" data-art="trash">Убрать оформление</button></div>
 <button data-tool="walk" data-art="arrow">Вернуться к прогулке</button></section>
 <div id="gardening"><button id="design" data-art="plants" aria-controls="landscape-menu" aria-expanded="false">Сад</button><label class="seed-picker" data-art="garden-seeds"><select id="seeds" aria-label="Культура для посева"><option value="">Семена</option><option value="carrot">Морковь</option><option value="lettuce">Салат</option><option value="wheat">Пшеница</option></select></label><button id="spade" data-art="garden-spade" type="button" aria-pressed="false">Лопата</button></div>
 <p id="hint">Джойстик — идти. Свайп — осмотреться. Коснись реки, чтобы забросить удочку.</p>

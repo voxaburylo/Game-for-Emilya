@@ -98,10 +98,30 @@
 }
 #hero-thought {
     position:fixed;z-index:2;pointer-events:none;transform:translate(-30%,-110%);
-    --icon-size:29px;padding:4px 8px 5px;line-height:1;background:#fff8e9;
-    border:2px solid #b89b78;border-radius:52%;box-shadow:0 2px 4px #50391f39;
+    transform-origin:70% 90%;width:54px;height:46px;box-sizing:border-box;
+    display:grid;place-items:center;padding:1px 3px 10px 5px;
+    background:url(thought-frame.webp) center/100% 100% no-repeat;
 }
-#hero-thought::after{content:"";position:absolute;width:7px;height:6px;border:1px solid #b89b78;border-radius:50%;background:#fff8e9;left:4px;bottom:-6px}
+#hero-thought[hidden],#harvest-smile[hidden]{display:none}
+#thought-picture{line-height:0;--icon-size:29px}
+#harvest-smile{position:absolute;right:-5px;bottom:5px;line-height:0;--icon-size:18px}
+#thought-picture[data-art^="harvest-"]::before{background-size:contain;background-position:center}
+[data-art="harvest-carrot"]{--sheet:url(../walk/models/harvest-carrot.png)}
+[data-art="harvest-lettuce"]{--sheet:url(../walk/models/harvest-lettuce.png)}
+[data-art="harvest-wheat"]{--sheet:url(../walk/models/harvest-wheat.png)}
+@media(prefers-reduced-motion:no-preference){
+    #thought-picture[data-art="fishing-float"]::before{animation:float-bite 620ms ease-in-out 2}
+    #thought-picture[data-art="emotions-wave"]::before{animation:hello-wave 490ms ease-in-out 2;transform-origin:55% 82%}
+    #harvest-smile{animation:smile-arrive 300ms 140ms cubic-bezier(.2,.75,.3,1.18) backwards}
+    :is(#goals-panel,#hero-panel,#landscape-menu,#cell-actions):not([hidden]),#life-menu[open]>div{
+        animation:unfold-menu 180ms cubic-bezier(.18,.72,.22,1);transform-origin:50% 80%
+    }
+    :is(#landscape-menu,#life-hud,#gardening) button:active:not(:disabled){scale:.97}
+    @keyframes unfold-menu{from{opacity:0;transform:translateY(5px) scale(.98)}to{opacity:1;transform:none}}
+    @keyframes float-bite{0%,100%{transform:none}38%{transform:translateY(3px) rotate(8deg)}68%{transform:translateY(-2px) rotate(-5deg)}}
+    @keyframes hello-wave{0%,100%{transform:none}35%{transform:rotate(9deg)}72%{transform:rotate(-5deg)}}
+    @keyframes smile-arrive{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:scale(1)}}
+}
 #fish-reward::before,#catch::before{--icon-size:26px;margin-right:4px;vertical-align:-6px}
 #goals-panel h2{background-image:url(gold-ribbon.webp);color:#583716;text-shadow:none;padding:8px 24px 10px}
 #hero-panel h2{background-image:url(coral-ribbon.webp);color:#4e231a;text-shadow:none;padding:8px 24px 10px}

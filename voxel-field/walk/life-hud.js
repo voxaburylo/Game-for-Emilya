@@ -54,20 +54,48 @@ function lifeHud(earth,garden,walkTo){
     document.addEventListener('keydown',e=>{if(e.key==='Escape'){close();goals.hidden=profile.hidden=true;}});
     find('goals-toggle').onclick=()=>{goals.hidden=!goals.hidden;};
     find('hero-toggle').onclick=()=>{profile.hidden=!profile.hidden;};
-    const thought=find('hero-thought');
-    let lastActivity='',visibleUntil=0,lastThought=-Infinity;
+    const thought=find('hero-thought'), picture=find('thought-picture'), smile=find('harvest-smile');
+    const reducedMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
+    const thoughtDuration=1650;
+    let lastActivity='', lastThought=-Infinity, visibleUntil=0, greeted=false, previousPicked=family.picked;
+    let motion=null;
+    function showThought(art,time,point,celebrate=false){
+        picture.setAttribute('data-art',art);
+        smile.hidden=!celebrate;
+        lastThought=time;
+        visibleUntil=time+thoughtDuration;
+        thought.hidden=false;
+        thought.style.left=point.x+'px';
+        thought.style.top=point.y+'px';
+        motion?.cancel();
+        const frames=reducedMotion?.matches ? [{opacity:0},{opacity:1,offset:.1},{opacity:1,offset:.86},{opacity:0}] : [
+            {opacity:0,transform:'translate(-30%,-85%) scale(.76)'},
+            {opacity:1,offset:.16,transform:'translate(-30%,-112%) scale(1.04)'},
+            {opacity:1,offset:.26,transform:'translate(-30%,-110%) scale(1)'},
+            {opacity:1,offset:.78,transform:'translate(-30%,-111%) scale(1)'},
+            {opacity:0,transform:'translate(-30%,-132%) scale(.96)'}
+        ];
+        motion=thought.animate?.(frames,{duration:thoughtDuration,easing:'ease-out',fill:'both'});
+    }
     function update(time,position,project,fishing){
         const action=garden.action;
-        const activity=fishing?.biting?'fishing-float':action?.kind==='dig'?'garden-spade':
-            action?.kind==='plant'?'garden-seeds':action?.kind==='harvest'?(action.crop==='carrot'?'garden-carrot':'garden-planter'):'';
-        if(activity!==lastActivity&&activity&&(activity==='fishing-float'||time-lastThought>4000)){
-            thought.setAttribute('data-art',activity);visibleUntil=time+1450;lastThought=time;
-        }
-        if(!activity)visibleUntil=0;
+        const activity=fishing?.biting?'fishing-float':action?.kind==='dig'?'garden-spade':action?.kind==='plant'?'garden-seeds':'';
+        const harvested=family.picked>previousPicked && action?.kind==='harvest';
+        const newAction=activity && activity!==lastActivity;
+        const shouldShow=newAction && (activity==='fishing-float'||lastThought===-Infinity||time-lastThought>2500);
+        if(harvested||shouldShow||!greeted||time<visibleUntil){
+            const point=project(position,2.15);
+            if(point){
+                if(harvested)showThought('harvest-'+action.crop,time,point,true);
+                else if(shouldShow)showThought(activity,time,point);
+                else if(!greeted){showThought('emotions-wave',time,point);lastThought=-Infinity;}
+                greeted=true;
+                thought.hidden=time>=visibleUntil;
+                thought.style.left=point.x+'px';thought.style.top=point.y+'px';
+            }else thought.hidden=true;
+        }else thought.hidden=true;
+        previousPicked=family.picked;
         lastActivity=activity;
-        const anchor=time<visibleUntil?project(position,2.15):null;
-        thought.hidden=!anchor;
-        if(anchor){thought.style.left=anchor.x+'px';thought.style.top=anchor.y+'px';}
         const sec=Math.floor(Date.now()/1000),changed=lastRevision!==earth.revision;
         if(changed){
             find('wallet').textContent='₵ '+format(family.coins);
