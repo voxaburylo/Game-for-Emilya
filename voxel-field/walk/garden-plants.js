@@ -1,5 +1,26 @@
 'use strict';
 
+// Keep Canvas and WebGL on the same germination clock and canopy footprint.
+// Old gardens stored only planted. New seeds have no visible shoot until covered.
+function gardenShoot(bed,growth,now=Date.now()) {
+    if (!bed.crop) return null;
+    const covered=bed.covered===undefined?bed.planted:bed.covered;
+    if (!Number.isFinite(covered) || covered<=0 || now-covered<=1500) return null;
+    const emerging=Math.min(1,(now-covered-1500)/3200);
+    const g=Math.max(0,Math.min(1,growth));
+    const stage=g<.17?0:g<.69?1:2;
+    const progress=stage===0?g/.17:stage===1?(g-.17)/.52:(g-.69)/.31;
+    const shape=shootShapes[bed.crop][stage];
+    const scale=(shape[2]+(shape[3]-shape[2])*progress)*emerging*emerging*(3-2*emerging);
+    return {stage,scale,radius:shape[0]*scale,height:shape[1]*scale};
+}
+const shootShapes = {
+    // Radius, height, and scale at the beginning and end of each foliage stage.
+    carrot:[[.057,.055,.76,1.48],[.137,.20,.42,1.13],[.15,.26,.87,1.2]],
+    lettuce:[[.060,.045,.78,1.47],[.119,.105,.63,1.16],[.161,.145,.84,1.22]],
+    wheat:[[.026,.095,.73,1.48],[.14,.37,.38,1.16],[.14,.65,.66,1.19]],
+};
+
 // All distances are in metres. One moving patch renders the individual meadow blades;
 // the crop meshes use the same instancing path regardless of the number of planted beds.
 function createGardenPlants(THREE, scene, world, ground, earth) {
@@ -100,13 +121,26 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
 
     function cropGeometry(species,stage) {
         const g=buffer();
+        if(stage===0){
+            if(species==='wheat'){
+                // A grass seed first raises one folded blade; tillers form later.
+                leaf(g,0,0,0,.64,.095,.026,.012,0x5c8c38,0x82b54b,0xa4cb65);
+            }else{
+                const lettuce=species==='lettuce', stem=lettuce?.013:.025;
+                spindle(g,0,0,0,stem+.003,.0035,0x6c9847,0x9cc06b);
+                for(const angle of [.40,Math.PI+.53]){
+                    leaf(g,0,stem,0,angle,lettuce?.031:.030,lettuce?.060:.057,
+                        lettuce?.022:.011,0x628e3f,0x8cb75a,0xa0c671);
+                }
+            }
+            return g.finish();
+        }
         if(species==='carrot'){
             if(stage===2)spindle(g,0,-.055,0,.096,.047,0xd76f27,0xf59138);
-            const fronds=stage===0?3:5, length=[.11,.19,.25][stage];
+            const fronds=5, length=stage===1?.19:.25;
             for(let j=0;j<fronds;j++){
                 const a=j*2.4;
                 leaf(g,0,.011,0,a,length,.11,.013,0x467431,0x649a48,0x8cb85d);
-                if(stage===0)continue;
                 for(let k=1;k<=3;k++){
                     const t=k/4;
                     const along=.11*(.26*t+.74*t*t);
@@ -118,7 +152,7 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
                 }
             }
         } else if(species==='lettuce'){
-            const leaves=[5,9,14][stage], radius=[.057,.108,.146][stage];
+            const leaves=stage===1?9:14, radius=stage===1?.108:.146;
             for(let j=0;j<leaves;j++){
                 const ring=(j+.5)/leaves, a=j*2.39996;
                 const r=radius*(1.1-.8*ring);
@@ -127,7 +161,7 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
                     0x50763c,ring>.65?0xa2bb64:0x7fa44e,ring>.65?0xb4c979:0x87b058,.19);
             }
         } else {
-            const stems=[3,3,4][stage], h=[.16,.36,.61][stage];
+            const stems=stage===1?3:4, h=stage===1?.36:.61;
             const stalk=stage===2?0xbca257:0x6e9440;
             const bright=stage===2?0xe2c272:0x9ab454;
             for(let j=0;j<stems;j++){
@@ -135,7 +169,6 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
                 const top=h*(1-.10*(j%3)),dx=Math.cos(a)*.039,dz=Math.sin(a)*.039;
                 leaf(g,x,0,z,a,top*.77,.09,.014,stalk,stalk,bright);
                 leaf(g,x,top*.23,z,a+2.9,top*.32,.12,.016,stalk,stalk,bright);
-                if(stage===0)continue;
                 spindle(g,x,0,z,top,.006,stalk,bright,dx,dz);
                 if(stage===2){
                     for(let k=0;k<6;k++){
@@ -188,7 +221,7 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
             const cell=world.turf?.[row*world.width+col];
             if(cell!=='1'&&cell!=='2')continue;
             const gx=cx+dx,gz=cz+dz;
-            if(earth.bedAt(gx,gz))continue;
+            if(earth.bedAt(gx,gz)||earth.landscapeAt(gx,gz))continue;
             const copies=d2<25?(low?2:4):d2<81?(low?1:3):1;
             for(let i=0;i<copies;i++){
                 const px=gx+(hash(gx,gz,i*7)-.5)*.95, pz=gz+(hash(gx,gz,i*7+1)-.5)*.95;
@@ -221,30 +254,27 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
         nearby.sort((a,b)=>a[0]-b[0]);
         for(const levels of Object.values(crops))for(const mesh of levels)mesh.count=0;
         const now=Date.now();
-        let n=0;
+        let n=0,germinating=false;
         for(const [,bed] of nearby){
-            const g=earth.growth(bed,now),stage=g<.27?0:g<.69?1:2;
-            const mesh=crops[bed.crop][stage];
-            const count=bed.crop==='lettuce'?4:6;
-            for(let i=0;i<count;i++){
-                if(n===cropBudget)break;
-                const cols=count/2, px=bed.x+(i%cols-(cols-1)/2)*.26,pz=bed.z+(i<cols?-.18:.18);
-                const y=ground(px,pz);
-                pose.position.set(px,y,pz);
-                pose.rotation.set(0,6.28*hash(bed.x,bed.z,i),0);
-                const progress=stage===0?g/.27:stage===1?(g-.27)/.42:(g-.69)/.31;
-                pose.scale.setScalar((.67+.32*progress)*(.92+.13*hash(bed.x,bed.z,i+7)));
-                pose.updateMatrix();mesh.setMatrixAt(mesh.count++,pose.matrix);
-                n++;
-            }
-            if(n===cropBudget)break;
+            const cover=bed.covered===undefined?bed.planted:bed.covered;
+            if(cover>0 && now-cover<4800)germinating=true;
+            const shoot=gardenShoot(bed,earth.growth(bed,now),now);
+            if(!shoot)continue;
+            const mesh=crops[bed.crop][shoot.stage];
+            // One seed, one crown. Leaves, roots, and wheat tillers share its origin.
+            pose.position.set(bed.x,ground(bed.x,bed.z),bed.z);
+            pose.rotation.set(0,6.28*hash(bed.x,bed.z,1),0);
+            pose.scale.setScalar(shoot.scale);
+            pose.updateMatrix();mesh.setMatrixAt(mesh.count++,pose.matrix);
+            if(++n===cropBudget)break;
         }
         for(const levels of Object.values(crops))for(const mesh of levels){
             mesh.visible=mesh.count>0;if(mesh.visible)mesh.instanceMatrix.needsUpdate=true;
         }
+        return germinating;
     }
 
-    let gx=Infinity,gz=Infinity,rev=-1,checked=-Infinity;
+    let gx=Infinity,gz=Infinity,rev=-1,checked=-Infinity,germinating=false;
     return {update(x,z,time){
         clock.value=time;center.value.set(x,z);
         const shifted=Math.round(x)!==gx || Math.round(z)!==gz;
@@ -252,6 +282,8 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
         if(shifted||dirty){
             grassPatch(x,z);gx=Math.round(x);gz=Math.round(z);rev=earth.revision;
         }
-        if(shifted||dirty||time-checked>1){beds(x,z);checked=time;}
+        if(shifted||dirty||time-checked>(germinating?.075:1)){
+            germinating=beds(x,z);checked=time;
+        }
     }};
 }

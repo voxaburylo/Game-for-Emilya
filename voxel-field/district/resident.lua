@@ -6,7 +6,7 @@ local mesh = "district_trail_"..selected..".b3d"
 local texture = "district_trail_"..selected..".png"
 local idle,walk,sit,run={x=0,y=144},{x=150,y=174},{x=180,y=228},{x=234,y=250}
 local swim,tread,fish,reel={x=256,y=296},{x=300,y=352},{x=360,y=422},{x=430,y=459}
-resident.clips={idle=idle,walk=walk,sit=sit,run=run,swim=swim,tread=tread,fish=fish,reel=reel,equip={x=466,y=495},dig={x=502,y=569}}
+resident.clips={idle=idle,walk=walk,sit=sit,run=run,swim=swim,tread=tread,fish=fish,reel=reel,equip={x=466,y=495},dig={x=502,y=569},plant={x=576,y=641}}
 core.register_on_mods_loaded(function()
     if not rawget(_G, 'mcl_player') then return end
     local clips = {

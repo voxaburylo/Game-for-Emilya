@@ -23,8 +23,9 @@ def add_grip_markers(points,skeleton,index):
     axis,normal,tips=palm(at)
     width=np.linalg.norm(at('index1r')-at('pinky1r'))
     center=(at('middle1r')+at('ring1r'))*.5+width*(-.04*tips+.32*normal)
-    skeleton.extend([('rodgripr','handr',None),('rodguider','handr',None),('toolright','handr',None)])
-    return np.vstack([points,center,center+axis*.16,center+normal*.12])
+    skeleton.extend([('rodgripr','handr',None),('rodguider','handr',None),('toolright','handr',None),('seedr','index3r',None)])
+    index_pad=at('index3r')+.78*(at('index3r')-at('index2r'))
+    return np.vstack([points,center,center+axis*.16,center+normal*.12,index_pad])
 
 
 def unit_blend(start,end,t):
@@ -134,9 +135,9 @@ dig_keys=np.array([
     [0,    -.21,1.01,.32,  -.16,-.97,.17,  8,   .025,  -6,    0],
     [.20,  -.21,1.01,.32,  -.16,-.97,.17,  8,   .025,  -6,    0],
     [.34,  -.10,1.20,.30,  -.19,-.86,.47,  2,   .002,  -2,   -8],
-    [.44,  -.09,1.04,.34,  -.18,-.95,.28, 23,   .09,   -4,   -2],
-    [.49,  -.08, .91,.38,  -.16,-.97,.20, 33,   .15,   -5,    0],
-    [.57,  -.09, .96,.37,  -.22,-.87,.43, 29,   .14,   -9,   -4],
+    [.44,  -.08,1.007,.38, -.16,-.97,.20, 21,   .085,  -4,    0],
+    [.54,  -.08, .733,.38, -.16,-.97,.20, 42,   .246, -10,    0],
+    [.58,  -.08, .733,.38, -.16,-.97,.20, 42,   .246, -10,    0],
     [.66,  -.17,1.12,.34,  -.49,-.55,.68, 12,   .05,  -22,  -13],
     [.75,  -.23,1.24,.28,  -.86,-.14,.48,  3,   .014, -33,  -52],
     [.80,  -.24,1.22,.24,  -.92,-.06,.37,  4,   .01,  -36,  -77],
@@ -146,12 +147,12 @@ dig_keys=np.array([
 dig_curve=PchipInterpolator(dig_keys[:,0],dig_keys[:,1:])
 
 
-def action_stance(points,skeleton,lean,drop,twist,scale):
+def action_stance(points,skeleton,lean,drop,twist,scale,transfer=(0.,0.)):
     # Solve the legs separately after lowering the pelvis. The feet remain on
     # their original floor contact points while body weight shifts to the tool.
     base,shift=ground_pose('Idle',0,skeleton,points)
     feet,_=world_joints(points,skeleton,base,shift)
-    shift=shift+np.array([drop*.10,-drop,-drop*.34])/scale
+    shift=shift+np.array([drop*.10+transfer[0],-drop,-drop*.34+transfer[1]])/scale
     tilt=lambda x,y:Rotation.from_euler('yx',[y,x],degrees=True)
     hips=tilt(lean*.20,twist*.53);spine=tilt(lean*.75,twist*.76);chest=tilt(lean,twist)
     base['hips']=hips;base['spine']=hips.inv()*spine;base['chest']=spine.inv()*chest
@@ -172,12 +173,16 @@ def action_pose(clip,t,points,skeleton,metrics,ready):
     if clip=='Dig':
         frame=dig_curve(t)
         active=ease(t,0,.17)*(1-ease(t,.92,1))
-        local,shift=action_stance(points,skeleton,frame[6]*active,frame[7]*active,frame[8]*active,scale)
+        weight=ease(t,.34,.52)*(1-ease(t,.58,.68))
+        local,shift=action_stance(points,skeleton,frame[6]*active,frame[7]*active,frame[8]*active,scale,
+                                  transfer=(-.065*weight,.085*weight))
         grip=frame[:3]/scale+[0,floor,0];axis=unit(frame[3:6]);right=shaft_side(axis,frame[9])
         other=grip-.38*axis/scale
         reach=(ease(t,0,.20)*(1-ease(t,.93,1)),ease(t,.09,.30)*(1-ease(t,.93,1)))
         curled=ease(t,.17,.24)*(1-ease(t,.89,.95))
         hold_tool(local,points,skeleton,shift,grip,axis,right,other,(curled,ease(t,.23,.32)*(1-ease(t,.88,.95))),reach)
+    elif clip=='Plant':
+        return plant_pose(t,points,skeleton,metrics)
     else:
         # Pick the rod up from its low bank rest. The supporting hand joins
         # at the reel once the butt has cleared the ground.
@@ -197,6 +202,96 @@ def action_pose(clip,t,points,skeleton,metrics,ready):
         for name in set(local)|set(ready):
             local[name]=unit_blend(local.get(name,Rotation.identity()),ready.get(name,Rotation.identity()),blend)
         shift*=1-blend
+    return local,shift
+
+
+# Right fingertip path in metres: bring the seed down, release over the hole,
+# reach for loose soil on its far side, then sweep it back over the seed.
+plant_keys=np.array([
+    # phase    pad x,   y,   z       pitch   hip drop   twist
+    [0,       -.20,1.04, .18,          0,      0,         0],
+    [.14,     -.21,1.08, .20,          3,     .02,       -5],
+    [.30,     -.16, .67, .32,         43,     .29,       -9],
+    [.44,     -.14, .095,.35,         82,     .61,      -10],
+    [.49,     -.14, .040,.35,         84,     .65,      -11],
+    [.52,     -.14, .040,.35,         84,     .65,      -11],
+    [.57,     -.15, .105,.35,         81,     .63,      -10],
+    [.64,     -.285,.036,.40,         87,     .66,      -16],
+    [.71,     -.20, .018,.37,         88,     .66,      -11],
+    [.79,     -.045,.026,.315,        86,     .66,       -3],
+    [.84,     -.075,.11, .28,         67,     .55,       -3],
+    [1,       -.19, .88, .17,          0,      0,         0],
+])
+plant_curve=PchipInterpolator(plant_keys[:,0],plant_keys[:,1:])
+
+
+def seed_fingers(local,at,pinch,sweep):
+    axis,normal,_=palm(at)
+    tips={d:at(d+'3r')+.78*(at(d+'3r')-at(d+'2r')) for d in ['index','thumb']}
+    # Find a common pinch point inside both fingers' anatomical reach.
+    span=unit(tips['index']-tips['thumb'])
+    point=(tips['index']+tips['thumb'])*.5
+    for _ in range(3):
+        for digit in tips:
+            root,mid,end=(at(digit+str(i)+'r') for i in [1,2,3])
+            radius=.92*(np.linalg.norm(mid-root)+np.linalg.norm(end-mid)+np.linalg.norm(tips[digit]-end))
+            line=point-root
+            point=root+unit(line)*min(np.linalg.norm(line),radius)
+    for digit in ['thumb','index','middle','ring','pinky']:
+        names=[digit+str(i)+'r' for i in range(1,4)]
+        tangent=at(names[1])-at(names[0])
+        hinge=unit(np.cross(tangent,normal))
+        if digit in tips:
+            # Keep the two pads a few millimetres apart around the seed.
+            target=point+span*(.002 if digit=='index' else -.002)
+            end=Rotation.from_rotvec(hinge*math.radians(17))
+            second=at(names[2])-at(names[1])+end.apply(tips[digit]-at(names[2]))
+            pole=-normal if digit=='index' else -axis*.58-normal*.70
+            upper,fore=solve_links(tangent,second,at(names[0]),target,pole)
+            bent=[upper,upper.inv()*fore,end]
+        else:
+            bent=[Rotation.from_rotvec(hinge*math.radians(a)) for a in [26,33,18]]
+        # Fan the fingers slightly while drawing soil back with the pads.
+        splay={'index':7,'middle':2,'ring':-3,'pinky':-8,'thumb':15}[digit]
+        for i,(name,closed) in enumerate(zip(names,bent)):
+            opened=Rotation.from_rotvec(hinge*math.radians(8+sweep*9))
+            if i==0:opened=Rotation.from_rotvec(normal*math.radians(splay*sweep))*opened
+            local[name]=unit_blend(opened,closed,pinch)
+
+
+def plant_pose(t,points,skeleton,metrics):
+    floor,scale=metrics
+    at=dict(zip((n for n,_,_ in skeleton),points)).__getitem__
+    frame=plant_curve(t);low=ease(t,.14,.45)*(1-ease(t,.82,1))
+    local,shift=action_stance(points,skeleton,frame[3],frame[4],frame[5],scale,(-.07*low,.26*low))
+    pinch=ease(t,.01,.14)*(1-ease(t,.48,.55))
+    sweep=ease(t,.56,.64)*(1-ease(t,.82,.93))
+    seed_fingers(local,at,pinch,sweep)
+    pos,rot=world_joints(points,skeleton,local,shift)
+    for side in ['r','l']:
+        shoulder,arm,elbow,hand=(n+side for n in ('shoulder','upperarm','lowerarm','hand'))
+        axis,normal,_=palm(lambda name:at(name[:-1]+side))
+        if side=='r':
+            # The marker on the distal index pad takes part in the finger pose;
+            # solve the wrist afterwards so the pinch actually reaches its mark.
+            aim_side=unit(np.array([1.,.13*(1-sweep),.12]))
+            palm_down=unit(np.array([0.,-.77,-.64])*(1-sweep)+np.array([0.,-.61,-.79])*sweep)
+            palm_down=unit(palm_down-aim_side*np.dot(aim_side,palm_down))
+            wrist,_=Rotation.align_vectors([aim_side,palm_down],[axis,normal])
+            offset=rot[hand].inv().apply(pos['seedr']-pos[hand])
+            desired=frame[:3]/scale+[0,floor,0]
+            reach=ease(t,0,.15)*(1-ease(t,.83,1))
+            pole=np.array([-.85,-.36,-.29])
+        else:
+            # Support the bent torso with the other hand on the left thigh.
+            wrist,_=Rotation.align_vectors([[-1,0,0],[0,-.8,-.6]],[axis,normal])
+            offset=(at('middle1l')+at('ring1l'))*.5-at(hand)
+            desired=.78*pos['shinl']+.22*pos['thighl']+[0,.050/scale,.015/scale]
+            reach=ease(t,.13,.42)*(1-ease(t,.82,1))
+            pole=np.array([1.,-.2,-.16])
+        upper,fore=solve_links(at(elbow)-at(arm),at(hand)-at(elbow),pos[arm],desired-wrist.apply(offset),pole)
+        for name,end in [(arm,rot[shoulder].inv()*upper),(elbow,upper.inv()*fore),(hand,fore.inv()*wrist)]:
+            local[name]=unit_blend(local.get(name,Rotation.identity()),end,reach)
     return local,shift
 
 

@@ -5,7 +5,12 @@
 <div id="pad" aria-label="Джойстик движения"><i></i></div>
 <span id="fish-reward" role="status" hidden></span>
 <aside id="angling"><span id="catch" role="status" hidden></span></aside>
-<div id="gardening"><select id="seeds" aria-label="Культура для посева"><option value="">Семена</option><option value="carrot">Морковь</option><option value="lettuce">Салат</option><option value="wheat">Пшеница</option></select><button id="spade" type="button" aria-pressed="false">Лопата</button></div>
+<section id="landscape-menu" aria-label="Оформление сада" hidden><h2>Оформление сада</h2>
+<div class="garden-options"><button data-tool="path">Каменная дорожка</button><button data-tool="willow">Плакучая ива</button>
+<button data-tool="rose">Розы</button><button data-tool="lavender">Лаванда</button><button data-tool="meadow">Луговые цветы</button>
+<button data-tool="edge">Поставить бордюр</button><button data-tool="unedge">Снять бордюр</button><button data-tool="clear">Убрать оформление</button></div>
+<button data-tool="walk">Вернуться к прогулке</button></section>
+<div id="gardening"><button id="design" aria-controls="landscape-menu" aria-expanded="false">Сад</button><select id="seeds" aria-label="Культура для посева"><option value="">Семена</option><option value="carrot">Морковь</option><option value="lettuce">Салат</option><option value="wheat">Пшеница</option></select><button id="spade" type="button" aria-pressed="false">Лопата</button></div>
 <button id="center" type="button">К началу тропы</button>
 <p id="hint">Джойстик — идти. Свайп — осмотреться. Коснись реки, чтобы забросить удочку.</p>
-<script src="three.min.js"></script><script src="gltf-loader.js"></script><script src="residents.js"></script><script src="actors.js"></script><script src="tools.js"></script><script src="garden-plants.js"></script><script src="earth.js"></script><script src="river.js"></script><script src="wildlife.js"></script><script src="walk.js"></script></body></html>
+<script src="three.min.js"></script><script src="gltf-loader.js"></script><script src="residents.js"></script><script src="actors.js"></script><script src="tools.js"></script><script src="garden-plants.js"></script><output id="plot-size" hidden aria-live="off"></output><script src="clods.js"></script><script src="plot-selection.js"></script><script src="cottage-garden.js"></script><script src="garden-light.js"></script><script src="earth.js"></script><script src="river.js"></script><script src="wildlife.js"></script><script src="walk.js"></script></body></html>

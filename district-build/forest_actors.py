@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1] / "voxel-field"
 PEOPLE = ("resident","mark","lina","ilya")
 SIZES = {**dict.fromkeys(PEOPLE,1.76), "deer": 1.43, "fox": .57, "horse": 1.75, "husky": .66, "stag": 1.9, "wolf": .86}
 PERSON = {"Idle":(0,144), "Walking_A":(150,174), "Sit_Chair_Idle":(180,228), "Running_A":(234,250),
-          "Swim":(256,296), "Tread":(300,352), "Fishing":(360,422), "Reel":(430,459),"EquipRod":(466,495),"Dig":(502,569)}
+          "Swim":(256,296), "Tread":(300,352), "Fishing":(360,422), "Reel":(430,459),"EquipRod":(466,495),"Dig":(502,569),"Plant":(576,641)}
 ANIMAL = {"Idle":(0,96), "Walk":(100,124), "Eating":(130,274), "Gallop":(280,296)}
 
 def ints(*a): return struct.pack("<%di" % len(a), *a)
@@ -121,23 +121,27 @@ def bake(kind):
         def marker_frame(clip,t):
             mats=pose(clip,t)
             positions=[]
-            for marker in ["rodgripr","rodguider","toolright"]:
+            markers=["rodgripr","rodguider","toolright"]
+            if clip=="Plant":markers.append("seedr")
+            for marker in markers:
                 index=next(i for i,j in enumerate(skin["joints"]) if nodes[j]["name"]==marker)
                 world=mats[index]@np.linalg.inv(inverse[index])
                 positions.append((basis@world[:,3])[:3]/10)
             guide=positions[1]-positions[0]
             right=positions[2]-positions[0]
-            return np.r_[positions[0],guide/np.linalg.norm(guide),right/np.linalg.norm(right)]
-        for action,clip in [("fish","Fishing"),("reel","Reel"),("equip","EquipRod"),("dig","Dig")]:
-            grips[action]=[marker_frame(clip,t) for t in np.linspace(0,1,33 if action in ("equip","dig") else 9)]
+            return np.r_[positions[-1] if clip=="Plant" else positions[0],guide/np.linalg.norm(guide),right/np.linalg.norm(right)]
+        for action,clip in [("fish","Fishing"),("reel","Reel"),("equip","EquipRod"),("dig","Dig"),("plant","Plant")]:
+            grips[action]=[marker_frame(clip,t) for t in np.linspace(0,1,33 if action in ("equip","dig","plant") else 9)]
         poses={}
         for name,clip,t in [("equipPickup","EquipRod",.30),("digPickup","Dig",.20),
-                            ("digImpact","Dig",.49),("digDrop","Dig",.92)]:
+                            ("digTouch","Dig",.44),("digImpact","Dig",.54),("digThrow","Dig",.75),
+                            ("digDrop","Dig",.92),("plantRelease","Plant",.50),("plantCover","Plant",.79)]:
             # Native B3D flips X; the Three actor wrapper turns the GLB 180°.
             # Relative to native, only Z changes sign in Three actor-local data.
             origin,axis,right=marker_frame(clip,t).reshape(3,3)*[1,1,-1]
             values={"origin":origin,"axis":axis,"right":right}
-            if name=="digImpact":values["toe"]=origin+1.04*axis
+            if name in ("digTouch","digImpact","digThrow"):values["toe"]=origin+1.04*axis
+            if name=="plantRelease":values["target"]=origin*[1,0,1]
             poses[name]={k:np.round(v,5).tolist() for k,v in values.items()}
         grips["poses"]=poses
         return grips
@@ -145,7 +149,8 @@ def bake(kind):
 
 def write_grips(grips):
     rows=["-- Generated with the resident B3D models by district-build/forest_actors.py.",
-          "-- Samples use character-local metres followed by the rod's unit direction.", "return {"]
+          "-- Samples start at the tool grip (or index pad for planting), in character-local metres.",
+          "-- Remaining components are the unit shaft direction and perpendicular axis.", "return {"]
     poses={}
     for kind,clips in grips.items():
         poses[kind]=clips["poses"]

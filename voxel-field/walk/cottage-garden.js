@@ -1,0 +1,545 @@
+'use strict';
+
+// Generated shapes are stable in world space so a path can grow in any direction.
+const cottageShapes = (() => {
+    const cache = new Map();
+    const stones=['#8c938c','#a9a498','#b3a698','#96968f','#b6ae99','#868b85','#b7afa3','#a0a397'];
+    function hash(x,z,salt) {
+        let n=Math.imul(x,374761393)+Math.imul(z,668265263)+Math.imul(salt,1274126177);
+        n=Math.imul(n^(n>>>13),1274126177);
+        return ((n^(n>>>16))>>>0)/4294967296;
+    }
+    function clip(poly,a,b,c){
+        const out=[];
+        let p=poly[poly.length-1];
+        for(const q of poly){
+            const d=p[0]*a+p[1]*b-c,e=q[0]*a+q[1]*b-c;
+            if((d<0)!==(e<0)){
+                const t=d/(d-e),v=[p[0]+(q[0]-p[0])*t,p[1]+(q[1]-p[1])*t];
+                if(p.length===3)v.push(p[2]+(q[2]-p[2])*t);
+                out.push(v);
+            }
+            if(e<=0)out.push(q);
+            p=q;
+        }
+        return out;
+    }
+    const sx=.43,sz=.37;
+    const center=(i,j)=>[(i+.42+(j&1)*.24+(hash(i,j,5)-.5)*.82)*sx,(j+.5+(hash(i,j,7)-.5)*.76)*sz];
+    function tile(x,z){
+        const key=x+','+z;
+        if(cache.has(key))return cache.get(key);
+        const output=[];
+        for(let i=Math.floor((x-.5)/sx)-1;i<=Math.floor((x+.5)/sx)+1;i++){
+            for(let j=Math.floor((z-.5)/sz)-1;j<=Math.floor((z+.5)/sz)+1;j++){
+                const [cx,cz]=center(i,j), r=.61;
+                let poly=[[cx-r,cz-r],[cx+r,cz-r],[cx+r,cz+r],[cx-r,cz+r]];
+                for(let a=-2;a<=2;a++)for(let b=-2;b<=2;b++){
+                    if(a===0&&b===0)continue;
+                    const [nx,nz]=center(i+a,j+b), dx=nx-cx,dz=nz-cz;
+                    poly=clip(poly,dx,dz,(nx*nx+nz*nz-cx*cx-cz*cz)*.5);
+                }
+                // Inset once in global space, then trim at the boundary of this path cell.
+                const trim=points=>{
+                    for(const [a,b,c] of [[1,0,x+.5],[-1,0,.5-x],[0,1,z+.5],[0,-1,.5-z]]){
+                        if(!points.length)break;
+                        points=clip(points,a,b,c);
+                    }
+                    return points;
+                };
+                const inset=(scale,lift)=>poly.map(([px,pz])=>[cx+(px-cx)*scale,cz+(pz-cz)*scale,lift]);
+                const bevelHeight=.010+.006*hash(i,j,17);
+                const outer=inset(.959,0), face=inset(.894,bevelHeight),outline=trim(outer);
+                if(outline.length>2){
+                    const bands=[];
+                    for(let q=0;q<outer.length;q++){
+                        const n=(q+1)%outer.length;
+                        const quad=trim([outer[q],outer[n],face[n],face[q]]);
+                        if(quad.length>2)bands.push(quad);
+                    }
+                    output.push({poly:outline,top:trim(face),bands,color:stones[Math.floor(hash(i,j,13)*stones.length)],
+                        height:.022+.016*hash(i,j,11)});
+                }
+            }
+        }
+        // The complete valley is much larger than the visible garden.
+        if(cache.size>=1200)cache.delete(cache.keys().next().value);
+        cache.set(key,output);return output;
+    }
+    function edges(bed,landscape){
+        if(!bed.edged)return [];
+        return [[-1,0],[1,0],[0,-1],[0,1]].filter(([dx,dz])=>{
+            const other=landscape.get((bed.x+dx)+','+(bed.z+dz));
+            return !(other?.type==='flowers'&&other.edged);
+        });
+    }
+    return {hash,tile,edges,clip};
+})();
+
+function createCottageGarden(THREE,scene,world,ground,earth,light){
+    const {hash,tile,edges}=cottageShapes, pigments=new Map();
+    const low=(navigator.deviceMemory||8)<=4 || (navigator.hardwareConcurrency||8)<=4;
+    const time={value:0}, pose=new THREE.Object3D();
+    const V=(x,y,z)=>new THREE.Vector3(x,y,z);
+    function geometryBuilder(){
+        const positions=[],colors=[],uv=[],indices=[];
+        return {
+            point(p,color,u=0,v=0){
+                if(!pigments.has(color))pigments.set(color,new THREE.Color(color));
+                const c=pigments.get(color);
+                positions.push(p.x,p.y,p.z);colors.push(c.r,c.g,c.b);uv.push(u,v);
+                return colors.length/3-1;
+            },
+            tri(a,b,c){indices.push(a,b,c);},
+            quad(a,b,c,d){indices.push(a,b,c,a,c,d);},
+            finish(){
+                const g=new THREE.BufferGeometry();
+                g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+                g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+                g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+                g.setIndex(indices);g.computeVertexNormals();
+                return g;
+            },
+        };
+    }
+    // Build tapered rings normal to the local growth direction at each knot.
+    function branch(g,points,radii,bark,lit,sides=6){
+        let previous;
+        for(let i=0;i<points.length;i++){
+            const axis=points[Math.min(points.length-1,i+1)].clone().sub(points[Math.max(0,i-1)]).normalize();
+            const side=V(1,0,0);
+            if(Math.abs(axis.x)>.9)side.set(0,0,1);
+            side.cross(axis).normalize();
+            const front=axis.clone().cross(side),ring=[];
+            for(let j=0;j<sides;j++){
+                const angle=j*2*Math.PI/sides;
+                const offset=side.clone().multiplyScalar(Math.cos(angle)*radii[i]).addScaledVector(front,Math.sin(angle)*radii[i]);
+                ring.push(g.point(offset.add(points[i]),j%4===1?lit:bark));
+            }
+            if(previous)for(let j=0;j<sides;j++)g.quad(previous[j],previous[(j+1)%sides],ring[(j+1)%sides],ring[j]);
+            previous=ring;
+        }
+    }
+    function blade(g,p,a,reach,lift,width,base,face){
+        const x=Math.cos(a),z=Math.sin(a),mid=p.clone().add(V(x*reach*.52,lift*.67,z*reach*.52));
+        const ids=[g.point(p,base),g.point(mid.clone().add(V(-z*width,0,x*width)),face),
+            g.point(mid.clone().add(V(0,.22*width,0)),base),
+            g.point(mid.clone().add(V(z*width,0,-x*width)),face),g.point(p.clone().add(V(x*reach,lift,z*reach)),face)];
+        g.tri(ids[0],ids[1],ids[2]);g.tri(ids[0],ids[2],ids[3]);g.tri(ids[1],ids[4],ids[2]);g.tri(ids[2],ids[4],ids[3]);
+    }
+    function petal(g,p,angle,radius,width,lift,base,outer){
+        const dir=V(Math.cos(angle),0,Math.sin(angle)), side=V(-dir.z,0,dir.x);
+        const at=(r,w,h)=>p.clone().addScaledVector(dir,r*radius).addScaledVector(side,w*width).add(V(0,h,0));
+        const a=g.point(at(.06,-.24,0),base),b=g.point(at(.06,.24,0),base),
+            c=g.point(at(.63,.9,lift*.84),outer),d=g.point(at(.63,-.9,lift*.84),outer),
+            e=g.point(at(1,0,lift),outer);
+        g.quad(a,b,c,d);g.tri(c,e,d);
+    }
+    function flowerBush(type){
+        const g=geometryBuilder(),seed={meadow:182,rose:353,lavender:648}[type];
+        const count=type==='lavender'?14:type==='rose'?8:12;
+        for(let i=0;i<count;i++){
+            const a=i*2.39996, spread=.40*Math.sqrt((i+.3)/count),cx=Math.cos(a),cz=Math.sin(a);
+            const h=(type==='lavender'?.43:type==='rose'?.51:.37)*(.70+.67*hash(i,seed,2));
+            const root=V(cx*spread*.47,.009,cz*spread*.47),head=V(cx*spread,h,cz*spread);
+            const mid=root.clone().lerp(head,.61).add(V(.016,0,-.019));
+            branch(g,[root,mid,head],[type==='rose'?.008:.004,.004,.0025],type==='rose'?0x54613d:0x526e38,0x80914d,4);
+            const pairs=type==='rose'?5:type==='lavender'?6:4;
+            for(let k=0;k<pairs;k++){
+                const p=root.clone().lerp(head,.12+.77*k/pairs),angle=a+k*1.57;
+                for(const sign of [0,Math.PI]){
+                    blade(g,p,angle+sign,type==='rose'?.132:type==='lavender'?.094:.106,
+                        type==='lavender'?.057:.043,type==='rose'?.032:type==='lavender'?.010:.018,
+                        type==='lavender'?0x7b8a71:0x456239,type==='lavender'?0xa7b59a:0x718d51);
+                }
+            }
+            if(type==='lavender'){
+                // A floret spike has separated whorls lower down and a tight terminal bud.
+                for(let side=0;side<(i%2?1:2);side++){
+                    const stalk=head.clone().add(V(side*Math.cos(a+1.3)*.09,-side*.068,side*Math.sin(a+1.3)*.09));
+                    if(side)branch(g,[mid,stalk],[.0035,.002],0x738261,0x99aa85,3);
+                    for(let k=0;k<6;k++){
+                        const p=stalk.clone().add(V(cx*.007*k,(k-3)*.024,cz*.007*k));
+                        for(let j=0;j<4;j++)petal(g,p,j*1.57+k*1.8,.034-.0016*k,.015,.020,
+                            0x69539c,k%2?0x9981bc:0xb09dd1);
+                    }
+                }
+            }else if(type==='rose'){
+                // Compound leaves fan out from short petioles along each rose cane.
+                for(let leafNo=0;leafNo<3;leafNo++){
+                    const angle=a+leafNo*1.97,origin=root.clone().lerp(head,.29+leafNo*.21);
+                    const end=origin.clone().add(V(Math.cos(angle)*.16,.066,Math.sin(angle)*.16));
+                    branch(g,[origin,end],[.003,.0018],0x566d3d,0x819450,3);
+                    for(let j=0;j<2;j++){
+                        const n=origin.clone().lerp(end,.36+j*.37);
+                        for(const sign of [-1,1])blade(g,n,angle+sign*.79,.076,.033,.029,0x476237,0x719250);
+                    }
+                    blade(g,end,angle,.075,.023,.027,0x4a683e,0x729459);
+                }
+                const soft=i%3!==0;
+                if(i%3!==2){
+                    const off=head.clone().add(V(Math.cos(a+1.8)*.085,.022-.052*hash(i,6,18),Math.sin(a+1.8)*.085));
+                    branch(g,[mid.clone().lerp(head,.55),off],[.004,.002],0x586d40,0x789457,3);
+                    for(let j=0;j<6;j++)petal(g,off,j*1.047+a,.045,.024,.029,0xb56773,soft?0xe9aeb4:0xe7b09a);
+                    for(let j=0;j<3;j++)petal(g,off.clone().add(V(0,.016,0)),j*2.095,.028,.017,.028,0xb46c78,0xe4a2a1);
+                }
+                for(let ring=0;ring<3;ring++){
+                    const p=head.clone().add(V(0,ring*.009,0));
+                    const n=ring===0?7:ring===1?5:3;
+                    for(let j=0;j<n;j++)petal(g,p,2*Math.PI*j/n+ring*1.39+a,.062-ring*.016,.030-ring*.005,.024+ring*.005,
+                        soft?0xad5062:0xa85744,soft?(ring===0?0xe49ca4:0xd88593):(ring===0?0xe5a28a:0xde8874));
+                }
+            }else{
+                const blue=i%3===1;
+                for(let j=0;j<(blue?8:10);j++)petal(g,head,j*2*Math.PI/(blue?8:10)+a,.052,.013,blue?.012:-.004,
+                    blue?0x8275ac:0xe0d8a7,blue?0xb2a3d5:0xfff8d6);
+                const cap=head.clone().add(V(0,.011,0));branch(g,[head,cap],[.014,.012],0xc89a31,0xe2b746,6);
+            }
+        }
+        for(let i=0;i<(type==='lavender'?34:22);i++){
+            const a=i*2.39996,r=.32*Math.sqrt((i+.4)/(type==='lavender'?34:22));
+            const p=V(Math.cos(a)*r,.012,Math.sin(a)*r);
+            const silvery=type==='lavender';
+            blade(g,p,a,.11+.1*hash(i,seed,3),.11+.09*hash(i,seed,8),
+                silvery?.015:.032,silvery?0x718465:0x465e34,silvery?0xa6b69c:0x79945a);
+        }
+        return g.finish();
+    }
+
+    function leafyMound(type){
+        const g=geometryBuilder(),n=low?19:31;
+        for(let i=0;i<n;i++){
+            const a=i*2.39996,ring=Math.sqrt((i+.4)/n),u=V(Math.cos(a),0,Math.sin(a)),side=V(-u.z,0,u.x);
+            const r=ring*(type==='lavender'?.54:.57);
+            const height=(type==='rose'?.44:type==='lavender'?.36:.29)*(1-.56*ring*ring)*(.86+.34*hash(i,64,2));
+            let last;
+            for(let j=0;j<4;j++){
+                const t=j/3, mid=u.clone().multiplyScalar(r*(.14+.86*t)).add(V(0,.035+height*(1.8*t-.84*t*t),0));
+                const w=(.12+.064*hash(i,73,7))*(.64+.36*Math.sin(Math.PI*t));
+                const tint=ring>.58?0xfffbed:0xe2e8cb;
+                const pair=[g.point(mid.clone().addScaledVector(side,-w),tint,0,t),g.point(mid.clone().addScaledVector(side,w),tint,1,t)];
+                if(last)g.quad(last[0],last[1],pair[1],pair[0]);
+                last=pair;
+            }
+        }
+        return g.finish();
+    }
+    function softenCard(ctx,w,h){
+        ctx.save();ctx.globalCompositeOperation='destination-in';
+        for(const [dx,dy] of [[w,0],[0,h]]){
+            const mask=ctx.createLinearGradient(0,0,dx,dy);
+            mask.addColorStop(0,'transparent');mask.addColorStop(.065,'black');mask.addColorStop(.92,'black');mask.addColorStop(1,'transparent');
+            ctx.fillStyle=mask;ctx.fillRect(0,0,w,h);
+        }
+        ctx.restore();
+    }
+    function shrubLeaves(type){
+        const c=document.createElement('canvas');c.width=128;c.height=160;
+        const ctx=c.getContext('2d'), lavender=type==='lavender', rose=type==='rose';
+        const shades=lavender?['#a9b396','#9cae90','#b6bfaa']:rose?['#527746','#719653','#86a35c']:['#64914c','#8aaa64','#779853'];
+        for(let sprig=0;sprig<6;sprig++){
+            const x=20+hash(sprig,28,4)*90,begin=58+(hash(sprig,42,7)-.5)*28;
+            const y=4+hash(sprig,86,2)*27;
+            ctx.strokeStyle=lavender?'#85977a':'#71864d';ctx.lineWidth=2;
+            ctx.beginPath();ctx.moveTo(begin,156);ctx.quadraticCurveTo(x,95,x,y);ctx.stroke();
+            for(let j=0;j<11;j++){
+                const t=(j+.5)/11, px=begin*(1-t)*(1-t)+x*(2*t-t*t),py=156*(1-t)+y*t;
+                const side=(j%2?1:-1),dx=side*(7+hash(sprig,j,4)*(lavender?6:14)),dy=-13-hash(j,sprig,19)*15;
+                const w=lavender?2.6:rose?7:5.3;
+                ctx.fillStyle=shades[(sprig+j)%3];ctx.beginPath();ctx.moveTo(px,py);
+                ctx.quadraticCurveTo(px+dx*.45-side*w,py+dy*.65,px+dx,py+dy);
+                ctx.quadraticCurveTo(px+dx*.68+side*w,py+dy*.18,px,py);ctx.fill();
+                if(rose){ctx.strokeStyle='#9eae78';ctx.lineWidth=.7;ctx.beginPath();ctx.moveTo(px,py);
+                    ctx.lineTo(px+dx*.89,py+dy*.89);ctx.stroke();}
+            }
+        }
+        softenCard(ctx,c.width,c.height);
+        const texture=new THREE.CanvasTexture(c);texture.colorSpace=THREE.SRGBColorSpace;return texture;
+    }
+
+    // Each translucent spray contains curved twigs and tapered, two-tone lanceolate leaves.
+    // The same painted texture is wrapped around curved strips throughout the crown.
+    function willowSpray(){
+        const c=document.createElement('canvas');c.width=160;c.height=256;
+        const ctx=c.getContext('2d');
+        for(let k=0;k<10;k++){
+            const x0=14+k*14.9, bend=(hash(k,6,4)-.5)*28;
+            const end=.65+hash(k,8,1)*.34, wiggle=hash(k,4,4)*6.28;
+            const at=t=>[x0+bend*t*t+Math.sin(t*5+wiggle)*5,3+t*249];
+            ctx.strokeStyle=k%2?'#738351':'#849057';ctx.lineWidth=1.35;ctx.beginPath();
+            for(let j=0;j<=24;j++){const p=at(j/24*end);if(!j)ctx.moveTo(...p);else ctx.lineTo(...p);}ctx.stroke();
+            for(let j=0;j<23;j++){
+                const t=(j+.3)/23*end,[x,y]=at(t),s=j%2?1:-1;
+                const dx=s*(5+hash(j,k,18)*6),dy=8+hash(j,k,21)*8;
+                ctx.fillStyle=['#b4c477','#8fa95e','#c1cb87','#91a662','#a7b971'][Math.floor(hash(j,k,14)*5)];
+                ctx.beginPath();ctx.moveTo(x,y);
+                ctx.quadraticCurveTo(x+dx*.9,y+dy*.10,x+dx,y+dy);
+                ctx.quadraticCurveTo(x+dx*.23,y+dy*.50,x,y);ctx.fill();
+            }
+        }
+        softenCard(ctx,c.width,c.height);
+        const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;return tex;
+    }
+    function willow(){
+        const wood=geometryBuilder(),leaves=geometryBuilder();
+        const trunk=[V(0,0,0),V(-.12,.60,.03),V(.09,1.56,-.08),V(.03,2.38,.05),V(-.15,3.25,.21)];
+        branch(wood,trunk,[.26,.23,.19,.14,.053],0x685c46,0x877859,9);
+        for(let i=0;i<6;i++){
+            const a=i*1.047+.21,root=V(Math.cos(a)*(.39+.12*hash(i,4,1)),-.007,Math.sin(a)*.46);
+            branch(wood,[root,root.clone().multiplyScalar(.54).add(V(0,.17,0)),trunk[1]],
+                [.007,.074,.10],0x675c48,0x86765b,6);
+        }
+        for(let i=0;i<8;i++){
+            const a=i*2.39996+.34*(hash(i,82,2)-.5),u=V(Math.cos(a),0,Math.sin(a));
+            const r=1.25+.92*hash(i,54,2),boughRise=(hash(i,92,10)-.5)*1.14;
+            if(i===4)continue;
+            const fork=trunk[i%3+1],upper=u.clone().multiplyScalar(r*.61).add(V(.06,3.20+.42*hash(i,21,5),.12));
+            const outer=u.clone().multiplyScalar(r).add(V(.03,3.32+.34*hash(i,9,8),-.08));
+            branch(wood,[fork,fork.clone().lerp(upper,.53).add(V(0,-.13,0)),upper,outer],
+                [.12,.092,.061,.018],0x685c46,0x897d61,7);
+            const branchCount=low?7:12;
+            for(let j=0;j<branchCount;j++){
+                const s=(j+.45)/branchCount,a2=a+(hash(i,j,2)-.5)*1.09,rad=r*(.30+.82*Math.sqrt(s));
+                const top=V(Math.cos(a2)*rad+.18,3.30+boughRise+.75*(1-s)+.28*hash(i,j,6),Math.sin(a2)*rad+.13);
+                const end=V(Math.cos(a2)*(rad+.22)+.39,.47+.72*hash(i,j,4)+1.22*(1-s)+boughRise,Math.sin(a2)*(rad+.22)+.15);
+                const wide=(.27+.20*hash(i,j,5))*(low?1.22:1),across=V(-Math.sin(a2),0,Math.cos(a2));
+                branch(wood,[upper,top.clone().add(V(0,-.23,0)),end.clone().lerp(top,.62)],[.019,.005,.0013],0x756749,0x8d825b,4);
+                let prev;
+                for(let k=0;k<=4;k++){
+                    const t=k/4, mid=top.clone().lerp(end,t);
+                    mid.x+=Math.cos(a2)*.30*Math.sin(Math.PI*t);
+                    mid.z+=Math.sin(a2)*.30*Math.sin(Math.PI*t);
+                    const w=wide*(.76+.24*Math.sin(Math.PI*t));
+                    const tint=0xdce2cb;
+                    const pair=[leaves.point(mid.clone().addScaledVector(across,-w),tint,0,1-t),
+                        leaves.point(mid.clone().addScaledVector(across,w),tint,1,1-t)];
+                    if(prev)leaves.quad(prev[0],pair[0],pair[1],prev[1]);
+                    prev=pair;
+                }
+            }
+        }
+        return [wood.finish(),leaves.finish()];
+    }
+    const matte=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+    const foliage=new THREE.MeshLambertMaterial({vertexColors:true,map:willowSpray(),alphaTest:.30,emissive:0x3e542b,emissiveIntensity:.37,side:THREE.DoubleSide});
+    foliage.onBeforeCompile=shader=>{
+        shader.uniforms.willowTime=time;
+        shader.vertexShader='uniform float willowTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+            '#include <begin_vertex>\nfloat w=sin(willowTime*1.25+instanceMatrix[3].x*.37+position.z*.94); transformed.x+=w*.085*(1.-uv.y);transformed.z+=w*.042*(1.-uv.y);');
+    };
+    function pool(geometry,material,count){
+        const mesh=new THREE.InstancedMesh(geometry,material,count);mesh.count=0;
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;scene.add(mesh);return mesh;
+    }
+    const flowers={},mounds={};
+    for(const name of ['rose','lavender','meadow']){
+        flowers[name]=pool(flowerBush(name),matte,low?44:85);
+        const shrubMaterial=new THREE.MeshLambertMaterial({vertexColors:true,map:shrubLeaves(name),alphaTest:.28,
+            emissive:0x2c4523,emissiveIntensity:.27,side:THREE.DoubleSide});
+        mounds[name]=pool(leafyMound(name),shrubMaterial,low?44:85);
+    }
+    const [trunk,crown]=willow(),tw=pool(trunk,matte,low?9:20),canopy=pool(crown,foliage,low?9:20);
+    // A small, shared mineral-grain texture breaks up large flat colors without extra geometry.
+    const grainCanvas=document.createElement('canvas');grainCanvas.width=grainCanvas.height=128;
+    const grainCtx=grainCanvas.getContext('2d'),pixels=grainCtx.createImageData(128,128);
+    for(let j=0;j<128;j++)for(let i=0;i<128;i++){
+        const grain=hash(i,j,7),vein=Math.sin(i*.147+.9*Math.sin(j*.09))+Math.cos(j*.147-i*.098);
+        const v=Math.round(239+6*vein+(grain-.5)*24-(grain>.986?33:0)),k=4*(j*128+i);
+        pixels.data.set([v,v,v,255],k);
+    }
+    grainCtx.putImageData(pixels,0,0);
+    const gritTexture=new THREE.CanvasTexture(grainCanvas);gritTexture.wrapS=gritTexture.wrapT=THREE.RepeatWrapping;
+    gritTexture.colorSpace=THREE.SRGBColorSpace;
+    const pavingMaterial=new THREE.MeshLambertMaterial({vertexColors:true,map:gritTexture,side:THREE.DoubleSide});
+    light?.applyTerrain(pavingMaterial);
+    light?.applyTerrain(matte);
+    const groundMesh=new THREE.Mesh(new THREE.BufferGeometry(),pavingMaterial);
+    groundMesh.frustumCulled=false;scene.add(groundMesh);
+
+    function surface(g,polygon,color,height){
+        if(polygon.length<3)return;
+        const ids=polygon.map(([x,z,h=0])=>g.point(V(x,ground(x,z)+height+h,z),color,x*1.29,z*1.29));
+        for(let i=1;i<ids.length-1;i++)g.tri(ids[0],ids[i+1],ids[i]);
+    }
+    function border(g,cell,dx,dz){
+        const bx=cell.x+dx*.45,bz=cell.z+dz*.45;
+        for(let i=0;i<3;i++){
+            const t=(i-1)/3, cx=bx+dz*t,cz=bz+dx*t;
+            const stone=hash(cell.x+i,cell.z,9+dx*3+dz), h=.10+.052*stone;
+            const corners=[];
+            for(const [a,b] of [[-.155,-.035],[-.129,-.064],[.108,-.063],[.155,-.034],[.151,.038],[.123,.061],[-.114,.064],[-.157,.039]]){
+                const jitter=(hash(cell.x+i,cell.z+Math.sign(b),a>0?2:19)-.5)*.025;
+                const x=cx+dz*a+dx*(b+jitter),z=cz+dx*a+dz*(b+jitter),y=ground(x,z);
+                corners.push([V(x,y+.018,z),V(cx+(x-cx)*.90,y+h,cz+(z-cz)*.90)]);
+            }
+            const side=stone>.49?0x918572:0x877d6c,top=stone>.49?0xb2a695:0xa69c85;
+            const lo=corners.map(p=>g.point(p[0],side,p[0].x*2,p[0].z*2)),hi=corners.map(p=>g.point(p[1],top,p[1].x*2,p[1].z*2));
+            for(let j=0;j<lo.length;j++)g.quad(lo[j],lo[(j+1)%lo.length],hi[(j+1)%lo.length],hi[j]);
+            for(let j=1;j<hi.length-1;j++)g.tri(hi[0],hi[j],hi[j+1]);
+        }
+    }
+    const all=[tw,canopy,...Object.values(flowers),...Object.values(mounds)];
+    function instance(mesh,x,z,angle,size){
+        pose.position.set(x,ground(x,z),z);pose.rotation.set(0,angle,0);pose.scale.setScalar(size);
+        pose.updateMatrix();mesh.setMatrixAt(mesh.count++,pose.matrix);
+    }
+    function rebuild(x,z){
+        for(const mesh of all)mesh.count=0;
+        const entries=[];
+        for(const cell of earth.landscape.values()){
+            const d=(cell.x-x)**2+(cell.z-z)**2;
+            if(d<(cell.type==='willow'?46:32)**2)entries.push([d,cell]);
+        }
+        entries.sort((a,b)=>a[0]-b[0]);
+        const grit=geometryBuilder();
+        let paved=0,planted=0;
+        for(const [,c] of entries){
+            const turn=hash(c.x,c.z,14)*6.283, s=hash(c.x,c.z,7);
+            if(c.type==='willow'){
+                if(tw.count>=tw.instanceMatrix.count)continue;
+                instance(tw,c.x,c.z,turn,.91+.28*s);instance(canopy,c.x,c.z,turn,.91+.28*s);
+                continue;
+            }
+            if(paved++>(low?240:480))continue;
+            const square=[[c.x-.5,c.z-.5],[c.x+.5,c.z-.5],[c.x+.5,c.z+.5],[c.x-.5,c.z+.5]];
+            if(c.type==='path'){
+                surface(grit,square,0x817d68,.016);
+                for(const stone of tile(c.x,c.z)){
+                    for(const band of stone.bands)surface(grit,band,stone.color,stone.height);
+                    surface(grit,stone.top,stone.color,stone.height);
+                }
+            }else if(c.type==='flowers'){
+                surface(grit,square,0x604c38,.021);
+                for(const [dx,dz] of edges(c,earth.landscape))border(grit,c,dx,dz);
+                const name=flowers[c.flowers]?c.flowers:'meadow';
+                if(planted++<(low?44:85)){
+                    instance(flowers[name],c.x,c.z,turn,.93+.12*s);
+                    instance(mounds[name],c.x,c.z,turn,.96+.09*s);
+                }
+            }
+        }
+        groundMesh.geometry.dispose();groundMesh.geometry=grit.finish();
+        groundMesh.visible=groundMesh.geometry.index.count>0;
+        for(const mesh of all){mesh.visible=mesh.count>0;if(mesh.visible)mesh.instanceMatrix.needsUpdate=true;}
+    }
+    let revision=-1,gx=Infinity,gz=Infinity;
+    return {update(x,z,t){
+        time.value=t;
+        if(revision!==earth.revision || Math.abs(x-gx)>3 || Math.abs(z-gz)>3){
+            rebuild(x,z);revision=earth.revision;gx=x;gz=z;
+        }
+    }};
+}
+
+// Canvas shares the same world-space paving and perimeter tests as the mesh.
+const cottageMapSprites = new Map();
+function cottageMapSprite(type,variant){
+    const key=type+variant;
+    if(cottageMapSprites.has(key))return cottageMapSprites.get(key);
+    const c=document.createElement('canvas');c.width=192;c.height=192;
+    const g=c.getContext('2d'), hash=cottageShapes.hash;
+    const rand=(i,s)=>hash(i,variant,s);
+    function ellipse(x,y,rx,ry,turn,color){
+        g.fillStyle=color;g.beginPath();g.ellipse(x,y,rx,ry,turn,0,Math.PI*2);g.fill();
+    }
+    function curve(x,y,cx,cy,ex,ey,width,color){
+        g.strokeStyle=color;g.lineWidth=width;g.beginPath();g.moveTo(x,y);g.quadraticCurveTo(cx,cy,ex,ey);g.stroke();
+    }
+    if(type==='willow'){
+        g.lineCap='round';
+        curve(94,174,87,143,98,105,11,'#695d4b');
+        curve(92,173,92,146,96,116,3,'#96886f');
+        const sprays=[];
+        for(let i=0;i<88;i++){
+            const a=i*2.39996,d=Math.sqrt((i+.4)/88),x=96+Math.cos(a)*79*d;
+            const y=38+Math.sin(a)*22*d+21*d*d,l=40+rand(i,4)*47+(1-d)*10;
+            sprays.push({x,y,l,i});
+        }
+        sprays.sort((a,b)=>a.y-b.y);
+        for(let i=0;i<9;i++){
+            const a=i*2.39996,x=96+Math.cos(a)*57,y=60+Math.sin(a)*13;
+            curve(95,134,99+(x-95)*.25,y+4,x,y,4.2,'#72664c');
+        }
+        for(const {x,y,l,i} of sprays){
+            const bend=(rand(i,8)-.5)*16, shade=y<50?'#68864f':'#839c5b';
+            curve(x,y,x+bend*1.4,y+l*.42,x+bend*.25,y+l,1.9,shade);
+            for(let k=0;k<14;k++){
+                const t=k/14,xx=x+bend*(2.6*t*(1-t)+.25*t*t),yy=y+l*t;
+                const side=k%2?1:-1;
+                ellipse(xx+side*1.5,yy+.7,1.75,4.4+rand(i,k)*3,side*.41,
+                    (y<49?['#6b8b50','#89a45d','#879d61']:['#96ad67','#afbe7b','#a2b674'])[k%3]);
+            }
+        }
+    }else{
+        const n=type==='lavender'?18:17;
+        for(let i=0;i<150;i++){
+            const a=i*2.39996,r=Math.sqrt((i+.5)/150),px=96+Math.cos(a)*66*r,py=97+Math.sin(a)*36*r;
+            ellipse(px,py+8*(1-r),type==='lavender'?2.2:4.1,6+rand(i,5)*4,a+.45,
+                (type==='lavender'?['#829575','#9dae8f','#899d80']:['#64874c','#719350','#83a15d'])[i%3]);
+        }
+        for(let i=0;i<n;i++){
+            const a=i*2.4,r=Math.sqrt((i+.5)/n);
+            const x=96+Math.cos(a)*64*r,y=101+Math.sin(a)*34*r-(18+rand(i,6)*33),bottom=y+33+rand(i,9)*22;
+            curve(x-(x-96)*.22,bottom,x+(rand(i,2)-.5)*10,y+23,x,y,2.2,'#608056');
+            for(let j=0;j<5;j++){
+                const sign=j%2?1:-1;
+                ellipse(x+sign*5,y+8+j*4,type==='lavender'?2.7:4.7,type==='rose'?10:8,sign*.92,
+                    type==='lavender'?'#93a38b':j%2?'#65884d':'#7c9659');
+            }
+            if(type==='rose'){
+                const r=7+rand(i,5)*4;
+                for(let j=0;j<7;j++)ellipse(x+Math.cos(j*.9)*r*.45,y+Math.sin(j*.9)*r*.38,r*.56,r*.46,j*.9,
+                    i%3?['#ca7584','#e69aa4','#eeb2b4'][j%3]:['#c47660','#e09a83','#e8ad94'][j%3]);
+                ellipse(x,y,r*.36,r*.30,.22,'#b75e68');
+            }else if(type==='lavender'){
+                for(let j=0;j<7;j++)ellipse(x+(j%2?1.8:-1.8),y-j*2.4,2.7,3.7,j*.41,j%2?'#b6a2c6':'#8c78a8');
+            }else{
+                for(let j=0;j<8;j++)ellipse(x+Math.cos(j*.785)*5,y+Math.sin(j*.785)*3.6,4.7,1.9,j*.785,
+                    i%3===1?'#ac9fd4':'#faf3d8');
+                ellipse(x,y,2.9,2.1,0,'#d3a742');
+            }
+        }
+    }
+    cottageMapSprites.set(key,c);return c;
+}
+
+function drawCottageGardenMap(ctx,earth,ground,x,z,widthMetres,heightMetres,pass='all'){
+    const {hash,tile,edges}=cottageShapes,near=[];
+    for(const c of earth.landscape.values()){
+        if(Math.abs(c.x-x)<=widthMetres*.5+3 && Math.abs(c.z-z)<=heightMetres*.5+5)near.push(c);
+    }
+    const base=pass==='ground'||pass==='all',plants=pass==='plants'||pass==='all';
+    ctx.save();
+    if(base)for(const c of near){
+        if(c.type==='path'){
+            ctx.fillStyle='#817d68';ctx.fillRect(c.x-.5,c.z-.5,1,1);
+            for(const s of tile(c.x,c.z)){
+                ctx.fillStyle=s.color;ctx.beginPath();ctx.moveTo(...s.poly[0]);
+                for(let i=1;i<s.poly.length;i++)ctx.lineTo(s.poly[i][0],s.poly[i][1]);ctx.closePath();ctx.fill();
+                ctx.strokeStyle='rgba(74,68,52,.22)';ctx.lineWidth=.014;ctx.stroke();
+            }
+        }else if(c.type==='flowers'){
+            ctx.fillStyle='#634e3b';ctx.fillRect(c.x-.5,c.z-.5,1,1);
+            ctx.lineCap='round';
+            for(const [dx,dz] of edges(c,earth.landscape))for(let i=-1;i<=1;i++){
+                const ex=c.x+dx*.45+dz*i/3,ez=c.z+dz*.45+dx*i/3;
+                ctx.strokeStyle=i===0?'#a49a84':'#b2a58e';ctx.lineWidth=.105;
+                ctx.beginPath();ctx.moveTo(ex-dz*.101,ez-dx*.101);ctx.lineTo(ex+dz*.101,ez+dx*.101);ctx.stroke();
+            }
+        }else if(c.type==='willow'){
+            ctx.fillStyle='rgba(49,63,37,.19)';ctx.beginPath();ctx.ellipse(c.x+.29,c.z+.31,1.87,1.18,.2,0,Math.PI*2);ctx.fill();
+        }
+    }
+    if(plants){
+        near.sort((a,b)=>b.z-a.z);
+        for(const c of near){
+            if(c.type==='path')continue;
+            const tree=c.type==='willow',type=tree?'willow':(c.flowers||'meadow'),seed=hash(c.x,c.z,24);
+            const sprite=cottageMapSprite(type,Math.floor(seed*5));
+            const width=(tree?5.4:1.37)*(.91+seed*.15);
+            ctx.save();ctx.translate(c.x,c.z);ctx.scale(1,-1);
+            ctx.drawImage(sprite,-width*.5,-width*(tree?.9:.77),width,width);ctx.restore();
+        }
+    }
+    ctx.restore();
+}

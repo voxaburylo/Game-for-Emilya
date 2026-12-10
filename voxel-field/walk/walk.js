@@ -51,8 +51,55 @@ function residentMotion(){
     return {update,stop};
 }
 
+function movePlotBadge(e){
+    const badge=document.querySelector('#plot-size');
+    badge.style.left=clamp(e.clientX+12,8,host.clientWidth-78)+'px';
+    badge.style.top=clamp(e.clientY-41,8,host.clientHeight-36)+'px';
+}
+
+// Step through the cells crossed by the ray, and test only the triangles in
+// each cell. Border picks use the same displaced geometry that is on screen.
+const plotGroundPoint=(()=>{
+    let a,b,c,hit;
+    return (ray,world,land)=>{
+        if(!a){a=new THREE.Vector3();b=new THREE.Vector3();c=new THREE.Vector3();hit=new THREE.Vector3();}
+        const {origin:o,direction:d}=ray,w=world.width-1,h=world.depth-1;
+        const x0=world.x-.5,z0=world.z-.5;
+        let enter=0,exit=175;
+        for(const [pos,dir,min,max] of [[o.x,d.x,x0,x0+w],[o.z,d.z,z0,z0+h]]){
+            if(Math.abs(dir)<1e-8){if(pos<min||pos>max)return null;continue;}
+            const t1=(min-pos)/dir,t2=(max-pos)/dir;
+            enter=Math.max(enter,Math.min(t1,t2));exit=Math.min(exit,Math.max(t1,t2));
+        }
+        if(exit<enter)return null;
+        let i=clamp(Math.floor(o.x+d.x*(enter+.000001)-x0),0,w-1);
+        let j=clamp(Math.floor(o.z+d.z*(enter+.000001)-z0),0,h-1);
+        const sx=Math.sign(d.x),sz=Math.sign(d.z);
+        let tx=sx?(x0+i+(sx>0?1:0)-o.x)/d.x:Infinity;
+        let tz=sz?(z0+j+(sz>0?1:0)-o.z)/d.z:Infinity;
+        const buffer=land.geometry.attributes.position,index=land.geometry.index.array,offsets=land.userData.cellOffsets;
+        while(i>=0&&i<w&&j>=0&&j<h&&enter<=exit){
+            const k=j*w+i,first=offsets?offsets[k]:6*k,last=offsets?offsets[k+1]:first+6;
+            let distance=Infinity,point=null;
+            for(let n=first;n<last;n+=3){
+                a.fromBufferAttribute(buffer,index[n]);b.fromBufferAttribute(buffer,index[n+1]);c.fromBufferAttribute(buffer,index[n+2]);
+                if(ray.intersectTriangle(a,b,c,true,hit)){
+                    const dist=hit.distanceToSquared(o);
+                    if(dist<distance&&dist<=exit*exit){point={x:hit.x,z:hit.z};distance=dist;}
+                }
+            }
+            if(point)return point;
+            if(tx<tz){i+=sx;enter=tx;tx+=1/Math.abs(d.x);}
+            else if(sz){j+=sz;enter=tz;tz+=1/Math.abs(d.z);}
+            else break;
+        }
+        return null;
+    };
+})();
+
 // Browsers that cannot create a WebGL context can still explore the same map.
 async function mapWalk(world,earth,poses) {
+    const overlay=createPlotSelection(),ground=(x,z)=>surveyHeight(world,x,z);
     const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d');
     host.append(canvas);
     const atlas=new Image(); atlas.src='map-ground.jpg';
@@ -67,7 +114,7 @@ async function mapWalk(world,earth,poses) {
     let x=-4,z=36,dx=0,dz=0,target=null,active=null;
     const walkTo=p=>{target=p?[p.x,p.z]:null;if(!p)motionState.stop();hint.hidden=true;};
     const fishing=fishingTrip(world,()=>({x,z}),walkTo);
-    const garden=gardenWork(world,earth,poses,()=>({x,z}),walkTo,()=>fishing.interrupt());
+    const garden=gardenWork(world,earth,poses,()=>({x,z}),walkTo,()=>fishing.interrupt(),overlay);
     hint.textContent='Коснись тропы, чтобы идти, или воды, чтобы рыбачить';
     document.querySelector('#center').onclick=()=>{x=-4;z=36;target=null;motionState.stop();garden.cancel();fishing.reset();};
     const scale=12;
@@ -88,9 +135,9 @@ async function mapWalk(world,earth,poses) {
     let tapStart=null;
     const mapPoint=e=>({x:clamp(x+(e.clientX-host.clientWidth/2)/scale,world.x+2,world.x+world.width-3),
         z:clamp(z-(e.clientY-host.clientHeight/2)/scale,world.z+2,world.z+world.depth-3)});
-    canvas.onpointermove=e=>{if(tapStart?.id===e.pointerId&&garden.selection)garden.drag(mapPoint(e));};
+    canvas.onpointermove=e=>{if(tapStart?.id===e.pointerId&&garden.selection){garden.drag(mapPoint(e));movePlotBadge(e);}};
     canvas.onpointercancel=()=>{tapStart=null;garden.cancel();};
-    canvas.onpointerdown=e=>{if(garden.enabled){garden.begin(mapPoint(e));canvas.setPointerCapture(e.pointerId);}tapStart={x:e.clientX,y:e.clientY,id:e.pointerId};};
+    canvas.onpointerdown=e=>{if(garden.enabled){garden.begin(mapPoint(e));movePlotBadge(e);canvas.setPointerCapture(e.pointerId);}tapStart={x:e.clientX,y:e.clientY,id:e.pointerId};};
     canvas.onpointerup=e=>{
         if(tapStart?.id===e.pointerId&&garden.selection){garden.finish(mapPoint(e));tapStart=null;return;}
         if(!tapStart || e.pointerId!==tapStart.id || Math.hypot(e.clientX-tapStart.x,e.clientY-tapStart.y)>8)return;
@@ -121,22 +168,23 @@ async function mapWalk(world,earth,poses) {
         ctx.fillStyle='#728975';ctx.fillRect(0,0,w,h);
         ctx.save();ctx.translate(w/2,h/2);ctx.scale(scale,-scale);ctx.translate(-x,-z);
         ctx.drawImage(atlas,world.x-.5,world.z-.5,world.width-1,world.depth-1);
+        drawCottageGardenMap(ctx,earth,ground,x,z,w/scale,h/scale,'ground');
         for(const bed of earth.beds.values()){
             if(Math.abs(bed.x-x)>w/(2*scale)+1||Math.abs(bed.z-z)>h/(2*scale)+1)continue;
-            ctx.fillStyle='#73523a';ctx.fillRect(bed.x-.49,bed.z-.49,.98,.98);
-            for(const k of [-.30,0,.30]){
-                ctx.fillStyle='#543d2d';ctx.fillRect(bed.x+k,bed.z-.43,.06,.86);
-                if(bed.crop){
-                    const g=earth.growth(bed);
-                    ctx.fillStyle=bed.crop==='wheat'&&g>.65?'#c39b4a':bed.crop==='lettuce'?'#76a34b':'#507636';
-                    for(const zOffset of [-.20,.20]){ctx.beginPath();ctx.ellipse(bed.x+k,bed.z+zOffset,.045+g*.08,.07+g*.12,.35,0,Math.PI*2);ctx.fill();}
-                }
+            ctx.fillStyle='#73523a';ctx.fillRect(bed.x-.51,bed.z-.51,1.02,1.02);
+            ctx.fillStyle='#58402e';
+            for(const k of [-.32,0,.32])ctx.fillRect(bed.x+k,bed.z-.5,.045,1);
+            const shoot=gardenShoot(bed,earth.growth(bed));
+            if(shoot){
+                ctx.fillStyle=bed.crop==='wheat'&&shoot.stage===2?'#c39b4a':bed.crop==='lettuce'?'#76a34b':'#507636';
+                ctx.beginPath();ctx.ellipse(bed.x,bed.z+shoot.height*.35,shoot.radius,shoot.height*.42+.02,.12,0,Math.PI*2);ctx.fill();
             }
         }
-        if(garden.selection){
-            ctx.fillStyle='rgba(240,212,130,.34)';ctx.strokeStyle='#ffeba8';ctx.lineWidth=.045;
-            for(const c of garden.cells()){ctx.fillRect(c.x-.5,c.z-.5,1,1);ctx.strokeRect(c.x-.5,c.z-.5,1,1);}
+        if(earth.hole){
+            const h=earth.hole;ctx.fillStyle='#493121';ctx.beginPath();
+            ctx.ellipse(h.x,h.z,.18*h.amount,.14*h.amount,0,0,Math.PI*2);ctx.fill();
         }
+        overlay.drawMap(ctx);
         ctx.beginPath();ctx.strokeStyle='rgba(201,239,222,.35)';ctx.lineWidth=.065;
         for(const [wx,wz] of currents){
             if(Math.abs(wx-x)>w/scale/2+2 || Math.abs(wz-z)>h/scale/2+2)continue;
@@ -151,7 +199,7 @@ async function mapWalk(world,earth,poses) {
             if(Math.abs(tx-x)*scale<w/2+65&&Math.abs(tz-z)*scale<h/2+90)
                 visible.push([tx,tz,kinds.indexOf(type),7.4]);
         }
-        garden.update(dt);fishing.update(now/1000);
+        garden.update(dt);garden.interact();fishing.update(now/1000);
         wildlife.update(dt,{x,z});
         const pace=movement.speed,run=pace>2.35;
         stridePhase=(stridePhase+dt*(pace>.1?pace/(run?2.14:1.38):.25))%1;
@@ -160,7 +208,7 @@ async function mapWalk(world,earth,poses) {
         let personRow=ResidentChoice.index*4+(pace<=.1?0:run?2:1),phase=stridePhase;
         const extra=40+ResidentChoice.index*4;
         if(garden.action){
-            personRow=57+2*ResidentChoice.index;phase=Math.min(.999,garden.action.time/2.8);
+            personRow=garden.action.kind==='dig'?57+2*ResidentChoice.index:64+ResidentChoice.index;phase=Math.min(.999,garden.action.time/garden.action.duration);
             facing=Math.sin(garden.action.yaw)>0?1:-1;
         }else if(cast&&now/1000-cast.time<1.2){
             personRow=56+2*ResidentChoice.index;phase=clamp((now/1000-cast.time)/1.2,0,.999);
@@ -182,7 +230,7 @@ async function mapWalk(world,earth,poses) {
         for(const [tx,tz,kind,span,row,phase,flip=1] of visible){
             ctx.save();ctx.translate(tx,tz);ctx.scale(flip,-1);
             if(row!==undefined){
-                const waterRow=row>=40 && row<56 && (row-40)%4<2,rodRow=row>=40 && !waterRow;
+                const waterRow=row>=40 && row<56 && (row-40)%4<2,rodRow=row>=40 && row<64 && !waterRow;
                 const size=rodRow?1.75*span:span;
                 ctx.drawImage(motion,Math.floor(phase*8)*80,row*80,80,80,
                     -span*(rodRow?1.25:.5),-span*(rodRow?1.60:waterRow?.52:.85),size,size);
@@ -209,13 +257,20 @@ async function mapWalk(world,earth,poses) {
                 ctx.beginPath();ctx.moveTo(-.19,0);ctx.lineTo(-.43,.17);ctx.lineTo(-.43,-.17);ctx.fill();ctx.restore();
             }
         }
-        const tossed=garden.flying;
-        if(tossed){
-            if(!tossed.from)tossed.from={x:garden.action?.x??x,z:(garden.action?.z??z)+.65};
-            const t=tossed.t/tossed.duration;
-            ctx.fillStyle='#69472e';ctx.beginPath();
-            ctx.arc(tossed.from.x+(tossed.to.x-tossed.from.x)*t,tossed.from.z+(tossed.to.z-tossed.from.z)*t+3*t*(1-t),.13,0,Math.PI*2);ctx.fill();
+        const action=garden.action;
+        let held=null;
+        if(action?.kind==='dig'&&action.volume&&!action.thrown){
+            const uv=tackle[ResidentChoice.selected].dig[Math.min(7,Math.floor(phase*8))];
+            if(uv)held={x:x+facing*(uv[2]*1.75-1.25)*2.7,z:z+(1.60-uv[3]*1.75)*2.7,y:ground(x,z)+.04,volume:action.volume};
         }
+        drawClodsOnMap(ctx,garden.flying,held,ground);
+        if(action?.kind==='plant'&&phase>.10&&phase<.73){
+            const uv=tackle[ResidentChoice.selected].plant[Math.min(7,Math.floor(phase*8))];
+            const age=action.seed?action.time-action.seed.time:0,u=clamp(age/.15,0,1);
+            const handX=x+facing*(uv[0]-.5)*2.7,handZ=z+(.85-uv[1])*2.7;
+            ctx.fillStyle='#e8bc68';ctx.beginPath();ctx.ellipse(handX+(action.x-handX)*u,handZ+(action.z-handZ)*u,.043,.064,.4,0,Math.PI*2);ctx.fill();
+        }
+        drawCottageGardenMap(ctx,earth,ground,x,z,w/scale,h/scale,'plants');
         fishing.positionReward(w/2,h/2-2.1*scale,now/1000);
         ctx.restore();requestAnimationFrame(frame);
     }
@@ -275,6 +330,7 @@ async function play() {
     const grain=await texture('soil-detail.jpg');
     grain.colorSpace=THREE.NoColorSpace; grain.wrapS=grain.wrapT=THREE.RepeatWrapping;
     const land = new THREE.Mesh(terrain,new THREE.MeshLambertMaterial({map:await texture('ground.jpg')}));
+    const overlay=createPlotSelection(),light=createGardenLight(THREE,scene,world,ground,sun);
     const bedPixels=new Uint8Array(width*depth*4);
     const bedMap=new THREE.DataTexture(bedPixels,width,depth);bedMap.needsUpdate=true;
     land.material.onBeforeCompile=shader=>{
@@ -285,12 +341,17 @@ async function play() {
             float grit=texture2D(soilDetail,soilXZ*.47).r+texture2D(soilDetail,vec2(soilXZ.y,-soilXZ.x)*.23).r-1.;
             diffuseColor.rgb*=1.+grit*.62;
             vec2 cell=soilXZ-vec2(${x0.toFixed(1)},${z0.toFixed(1)});
-            float tilled=texture2D(bedMap,(floor(cell)+.5)/vec2(${width}.0,${depth}.0)).r;
-            vec2 edge=min(fract(cell),1.-fract(cell));
-            float rows=.85+.15*sin(cell.x*20.+.7*grit);
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.18,.091,.042)*rows*(1.+grit*.85),tilled*smoothstep(.012,.065,min(edge.x,edge.y)));
+            vec2 maskUV=(floor(cell)+.5)/vec2(${width}.0,${depth}.0);
+            vec4 bedData=texture2D(bedMap,maskUV);
+            vec2 local=fract(cell)-.5;
+            if(bedData.g>.5 && dot(local,local)<.19*.19)discard;
+            float rowLight=.87+.13*sin(soilXZ.x*19.+.66*grit+.24*sin(soilXZ.y*2.1));
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.18,.091,.042)*rowLight*(1.+grit*.85),bedData.r);
         `);
     };
+    light.applyTerrain(land.material);
+    const shade=land.material.onBeforeCompile;
+    land.material.onBeforeCompile=function(shader,...args){shade.call(this,shader,...args);overlay.applyShader(shader);};
     scene.add(land);
     const water = new THREE.Mesh(new THREE.PlaneGeometry(width-1,depth-1,width-1,depth-1),new THREE.MeshPhongMaterial({transparent:true,depthWrite:false,vertexColors:true,color:0xffffff,shininess:70,specular:0xa6e2d9,envMap:sky,reflectivity:.24}));
     water.rotation.x=-Math.PI/2; water.position.set(x0+(width-1)/2,riverLevel,z0+(depth-1)/2); scene.add(water);
@@ -434,8 +495,9 @@ async function play() {
     });
     const garden=gardenWork(world,earth,poses,()=>resident.position,p=>{
         target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();
-    },()=>fishing.interrupt());
+    },()=>fishing.interrupt(),overlay);
     const spade=await loadGardenSpade();spade.visible=false;scene.add(spade);
+    const cottage=createCottageGarden(THREE,scene,world,ground,earth,light);let landscapeRevision=-1;
     const plants=createGardenPlants(THREE,scene,world,ground,earth);
     const soilVisual=gardenSoilVisuals(scene,earth,land,bedPixels,bedMap,world,ground,undergrowth);
     const float=new THREE.Group();
@@ -452,8 +514,8 @@ async function play() {
     let buoySpeed=0,floatSpeed=0,lastCast=null,lastStroke=-1,lastBite=false;
     function reset() {
         buoySpeed=floatSpeed=0;garden.cancel();motionState.stop();fishing.reset();
-        resident.position.set(-4,ground(-4,36),36); resident.rotation.y=Math.PI+.85;
-        yaw=.85; pitch=.59; target=null;
+        resident.position.set(-4,ground(-4,36),36); resident.rotation.y=Math.PI-1.17;
+        yaw=-1.17; pitch=.65; target=null;
     }
     reset(); document.querySelector('#center').onclick=reset;
     function setStick(e) {
@@ -471,12 +533,12 @@ async function play() {
     function fieldPoint(e){
         const r=canvas.getBoundingClientRect();
         ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
-        return ray.intersectObject(land)[0]?.point;
+        return plotGroundPoint(ray.ray,world,land);
     }
-    canvas.onpointerdown=e=>{if(look)return;if(garden.enabled)garden.begin(fieldPoint(e));look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0};canvas.setPointerCapture(e.pointerId);};
+    canvas.onpointerdown=e=>{if(look)return;if(garden.enabled){garden.begin(fieldPoint(e));movePlotBadge(e);}look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0};canvas.setPointerCapture(e.pointerId);};
     canvas.onpointermove=e=>{
         if(!look||e.pointerId!==look.id)return;
-        if(garden.enabled){garden.drag(fieldPoint(e));return;}
+        if(garden.selection){look.fieldEvent=e;return;}
         const dx=e.clientX-look.x,dy=e.clientY-look.y;
         look.moved+=Math.hypot(dx,dy);yaw+=dx*.005;pitch=clamp(pitch+dy*.003,.16,.95);
         look.x=e.clientX;look.y=e.clientY;
@@ -511,6 +573,9 @@ async function play() {
     let last=0, elapsed=0;
     function frame(now) {
         const dt=last?Math.min(.15,(now-last)/1000):0;last=now;elapsed+=dt;
+        if(look?.fieldEvent&&garden.selection){
+            const e=look.fieldEvent;look.fieldEvent=null;garden.drag(fieldPoint(e));movePlotBadge(e);
+        }
         const f=forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=side+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
         let dx=f*Math.sin(yaw)-h*Math.cos(yaw),dz=f*Math.cos(yaw)+h*Math.sin(yaw);
@@ -548,10 +613,10 @@ async function play() {
         const cast=fishing.cast;
         const landing=cast&&cast.landing;
         const haul=landing?clamp((now/1000-landing.start)/1.2,0,1):0;
-        const dig=garden.action,phase=dig?dig.time/2.8:0;
+        const work=garden.action,dig=work?.kind==='dig',phase=work?work.time/work.duration:0;
         const equip=cast?clamp((now/1000-cast.time)/1.2,0,1):1;
-        resident.rotation.x=dig?dig.pitch:0;
-        if(dig){resident.rotation.y=dig.yaw;person.play('dig',24,dt,phase);}
+        resident.rotation.x=work?work.pitch:0;
+        if(work){resident.rotation.y=work.yaw;resident.position.y=work.floor;person.play(work.kind,24,dt,phase);}
         else if(landing)person.play('reel',24,dt);
         else if(cast&&equip<1)person.play('equip',24,dt,equip);
         else if(cast)person.play('fish',24,dt);
@@ -566,7 +631,9 @@ async function play() {
             else placeGardenSpade(spade,joints);
         }
         plants.update(p.x,p.z,elapsed);
-        soilVisual.update(garden,spade);
+        if(landscapeRevision!==earth.revision){light.syncLandscape(earth.landscape);landscapeRevision=earth.revision;}
+        cottage.update(p.x,p.z,elapsed);
+        soilVisual.update(garden,spade,joints);
         rod.visible=!!cast;thread.visible=float.visible=!!cast && equip>=1;
         if(cast){
             resident.rotation.y=Math.atan2(cast.x-p.x,cast.z-p.z)+Math.PI;

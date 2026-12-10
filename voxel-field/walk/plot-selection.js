@@ -1,0 +1,127 @@
+'use strict';
+
+// Cell boundaries remain aligned to half-metres while the outer marquee catches
+// up with the finger. This overlay samples the ground in its existing draw call.
+function createPlotSelection(){
+    const bounds=new Float32Array(4),goal=new Float32Array(4);
+    const uniforms={plotRect:{value:bounds},plotAlpha:{value:0},plotFlash:{value:0},plotHeight:{value:720}};
+    const reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    let anchor=null,last=null,state='off',age=0,fadeStart=0,context=null,lastTick=-1;
+    function rectangle(x,z){
+        goal[0]=Math.min(anchor.x,x)-.5;goal[1]=Math.min(anchor.z,z)-.5;
+        goal[2]=Math.max(anchor.x,x)+.5;goal[3]=Math.max(anchor.z,z)+.5;
+    }
+    function unlock(){
+        const Audio=globalThis.AudioContext||globalThis.webkitAudioContext;
+        if(!Audio)return;
+        try{
+            if(!context||context.state==='closed')context=new Audio();
+            if(context.state==='suspended')context.resume().catch(()=>{});
+        }catch{context=null;}
+    }
+    function note(hz,delay,length,gain,type='sine'){
+        if(!context||context.state==='closed')return;
+        const t=context.currentTime+delay;
+        const oscillator=context.createOscillator(),level=context.createGain();
+        oscillator.type=type;oscillator.frequency.value=hz;
+        level.gain.setValueAtTime(.00001,t);
+        level.gain.exponentialRampToValueAtTime(gain,t+.008);
+        level.gain.exponentialRampToValueAtTime(.00001,t+length);
+        oscillator.connect(level);level.connect(context.destination);
+        oscillator.onended=()=>{oscillator.disconnect();level.disconnect();};
+        oscillator.start(t);oscillator.stop(t+length+.01);
+    }
+    function begin(p){
+        if(!p)return;
+        anchor={x:Math.round(p.x),z:Math.round(p.z)};last={...anchor};
+        rectangle(last.x,last.z);bounds.set(goal);
+        age=0;state='active';uniforms.plotAlpha.value=reduced?1:.30;uniforms.plotFlash.value=0;
+        unlock();note(523.25,.002,.085,.026,'triangle');lastTick=context?.currentTime??0;
+    }
+    function drag(p){
+        if(!p||state!=='active')return;
+        const x=Math.round(p.x),z=Math.round(p.z);
+        if(x===last.x&&z===last.z)return;
+        last={x,z};rectangle(x,z);
+        if(context&&context.currentTime-lastTick>.07){
+            const tones=[523.25,587.33,659.25,783.99];
+            note(tones[(Math.abs(x-anchor.x)+Math.abs(z-anchor.z))%4],.003,.060,.018);
+            lastTick=context.currentTime;
+        }
+    }
+    function finish(){
+        if(state!=='active')return;
+        age=0;fadeStart=uniforms.plotAlpha.value=Math.max(.78,uniforms.plotAlpha.value);
+        state='confirmed';
+        note(392,.003,.18,.023);note(493.88,.024,.19,.022);note(659.25,.052,.24,.022);
+    }
+    function cancel(){
+        if(state==='off'||state==='cancelled')return;
+        age=0;fadeStart=uniforms.plotAlpha.value;state='cancelled';uniforms.plotFlash.value=0;
+    }
+    function smooth(t){const s=Math.max(0,Math.min(1,t));return s*s*(3-2*s);}
+    function update(dt){
+        if(state==='off')return;
+        age+=Math.max(0,dt);
+        const follow=reduced?1:1-Math.exp(-42*Math.max(0,dt));
+        for(let i=0;i<4;i++)bounds[i]+=(goal[i]-bounds[i])*follow;
+        uniforms.plotHeight.value=Math.max(1,globalThis.innerHeight||720);
+        if(state==='active'){
+            uniforms.plotAlpha.value=reduced?1:.30+.70*smooth(age/.12);return;
+        }
+        const confirm=state==='confirmed',hold=confirm&&!reduced?.10:0;
+        const fade=reduced?.10:confirm?.32:.13;
+        uniforms.plotFlash.value=confirm&&!reduced?Math.sin(Math.PI*Math.min(1,age/.22)):0;
+        uniforms.plotAlpha.value=fadeStart*(1-smooth((age-hold)/fade));
+        if(age>=hold+fade){state='off';uniforms.plotAlpha.value=0;uniforms.plotFlash.value=0;}
+    }
+    function applyShader(shader){
+        Object.assign(shader.uniforms,uniforms);
+        shader.fragmentShader=`
+            uniform vec4 plotRect;
+            uniform float plotAlpha,plotFlash,plotHeight;
+            float plotDistance(vec2 p){
+                vec2 d=abs(p-.5*(plotRect.xy+plotRect.zw))-.5*(plotRect.zw-plotRect.xy);
+                return length(max(d,0.))+min(max(d.x,d.y),0.);
+            }
+        `+shader.fragmentShader.replace('#include <opaque_fragment>',`
+            if(plotAlpha>.001){
+                float edge=plotDistance(soilXZ);
+                if(edge<.37){
+                    // Perspective pixel footprint derived from clip-space w; no
+                    // shader derivatives or extra textures are needed on mobile.
+                    float aa=clamp(1./(max(.012,gl_FragCoord.w)*plotHeight),.006,.095);
+                    float border=max(.027,aa*1.12)+plotFlash*.018;
+                    float inside=1.-smoothstep(-aa,aa,edge);
+                    float outline=1.-smoothstep(border,border+aa,abs(edge));
+                    float soft=1.-smoothstep(.022,.095+aa,abs(plotDistance(soilXZ-vec2(.036,-.060))));
+                    vec2 local=fract(soilXZ+.5);
+                    vec2 d=min(local,1.-local);
+                    float grid=1.-smoothstep(0.,max(.014,.72*aa)+aa,min(d.x,d.y));
+                    outgoingLight*=1.-plotAlpha*(.30*soft+.15*(1.-smoothstep(border,border+.045+aa,abs(edge))));
+                    outgoingLight=mix(outgoingLight,vec3(.91,.96,.91),plotAlpha*inside*(.088+.12*plotFlash));
+                    outgoingLight=mix(outgoingLight,vec3(.93,.97,.95),plotAlpha*.62*grid*inside);
+                    outgoingLight=mix(outgoingLight,vec3(1.,1.,.98),plotAlpha*outline*.98);
+                }
+            }
+            #include <opaque_fragment>
+        `);
+    }
+    function drawMap(ctx){
+        const alpha=uniforms.plotAlpha.value;if(alpha<.001)return;
+        const [x,z,r,t]=bounds,w=r-x,h=t-z,flash=uniforms.plotFlash.value;
+        ctx.save();ctx.globalAlpha*=alpha;ctx.lineJoin='round';
+        ctx.strokeStyle='rgba(24,35,27,.13)';
+        for(const [offset,width] of [[.075,.30],[.05,.21],[.027,.13]]){
+            ctx.lineWidth=width;ctx.strokeRect(x+offset,z-offset,w,h);
+        }
+        ctx.fillStyle='rgba(241,251,241,'+(.10+flash*.12)+')';ctx.fillRect(x,z,w,h);
+        ctx.save();ctx.beginPath();ctx.rect(x,z,w,h);ctx.clip();
+        ctx.lineWidth=.075;ctx.strokeStyle='rgba(250,255,249,.70)';ctx.beginPath();
+        for(let u=Math.ceil(x-.5)+.5;u<r;u++){ctx.moveTo(u,z);ctx.lineTo(u,t);}
+        for(let v=Math.ceil(z-.5)+.5;v<t;v++){ctx.moveTo(x,v);ctx.lineTo(r,v);}
+        ctx.stroke();ctx.restore();
+        ctx.strokeStyle='rgba(255,255,252,.97)';ctx.lineWidth=.155+.055*flash;ctx.strokeRect(x,z,w,h);ctx.restore();
+    }
+    return {begin,drag,finish,cancel,update,applyShader,drawMap};
+}
