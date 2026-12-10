@@ -40,26 +40,36 @@ const ResidentFace=(()=>{
     const lipColors=['#995e57','#955951','#8b5053','#b55b57','#a36b78','#804b4b','#875052','#9e635c'];
     const irises=[[118,68,45],[148,113,56],[74,146,185],[94,150,86],[174,116,48],[117,140,150],[73,45,34],[142,147,64]];
     function prepare(scene,id){
-        let skin,brows;
+        let skin,brows,eyes;
         scene.traverse(mesh=>{
             if(!mesh.isSkinnedMesh)return;
             const uv=mesh.geometry.attributes.uv;
             const x=uv.getX(0)*2048,y=uv.getY(0)*2048;
             if(x<1024&&y<1024)skin=mesh;
+            if(x>=1024&&x<1425&&y>=1024&&y<1425)eyes=mesh;
             if(id==='resident'?(x>=1496&&x<1529&&y>=1040&&y<1073):(x>=1024&&x<1425&&y>=1472&&y<1873))brows=mesh;
         });
         if(!skin)return null;
         const geo=skin.geometry,pos=geo.attributes.position,uv=geo.attributes.uv;
         const source=skin.material.map;
         const samples=[];
-        let landmark=0,distance=Infinity;
+        function closestUV(targetU){
+            let best=0,distance=Infinity;
+            for(let i=0;i<pos.count;i++){
+                const d=(2048*uv.getX(i)-targetU)**2+(2048*uv.getY(i)-530)**2;
+                if(d<distance){distance=d;best=i;}
+            }
+            return best;
+        }
+        const landmark=closestUV(867);
+        const center=u=>new THREE.Vector3().fromBufferAttribute(pos,closestUV(u));
+        const noseCenter=center(895),lipCenter=center(931);
         for(let i=0;i<pos.count;i++){
-            const u=2048*uv.getX(i),v=2048*uv.getY(i);
-            const d=(u-867)**2+(v-530)**2;
-            if(d<distance){distance=d;landmark=i;}
-            if(u<842||u>963||Math.abs(v-530)>52)continue;
-            const weight=(center,ry,rx)=>Math.exp(-(((u-center)/ry)**2+((v-530)/rx)**2));
-            samples.push([i,pos.getX(i),pos.getY(i),pos.getZ(i),weight(895,23,21),weight(931,13,29)]);
+            const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
+            if(Math.abs(x)>.07||Math.abs(y-noseCenter.y)>.08||Math.abs(z-noseCenter.z)>.06)continue;
+            // Adjacent faces may live on different UV islands around lips and nostrils.
+            const weight=(c,rx,ry,rz)=>Math.exp(-(((x-c.x)/rx)**2+((y-c.y)/ry)**2+((z-c.z)/rz)**2));
+            samples.push([i,x,y,z,weight(noseCenter,.023,.019,.033),weight(lipCenter,.033,.011,.024)]);
         }
         const canvas=document.createElement('canvas');canvas.width=canvas.height=2048;
         const ctx=canvas.getContext('2d',{willReadFrequently:true});
@@ -67,10 +77,12 @@ const ResidentFace=(()=>{
         // Texture.clone shares Source in Three.js. Give this instance its own pixels.
         texture.source=new THREE.Source(canvas);
         const original=source.image;
-        const materials=new Set();
-        scene.traverse(mesh=>{if(mesh.isMesh&&mesh.material.map===source)materials.add(mesh.material);});
+        // Only the face and eyes use the paint canvas. Hair and eyelashes keep
+        // their original alpha-tested texture, even when sharing the source material.
+        const faceMaterial=skin.material.clone();
+        skin.material=faceMaterial;
+        if(eyes)eyes.material=faceMaterial;
         let lastPaint='', lastShape='-1,-1';
-        const originalNormals=geo.attributes.normal.array.slice();
         function apply(face,sheet){
             const nose=noseShapes[face.nose]||[1,0],lip=lipShapes[face.lips]||[1,0];
             const geometryKey=[face.nose,face.lips].join(',');
@@ -80,17 +92,18 @@ const ResidentFace=(()=>{
                     pos.setXYZ(i,x*(1+(nose[0]-1)*n+(lip[0]-1)*l),y+(face.lips===7?Math.abs(x)*.16*l:0),z+nose[1]*n+lip[1]*l);
                 }
                 pos.needsUpdate=true;
-                if(geometryKey==='-1,-1'){geo.attributes.normal.array.set(originalNormals);geo.attributes.normal.needsUpdate=true;}
-                else geo.computeVertexNormals();
+                // Preserve the authored smooth normals at split UV vertices.
+
             }
             if(brows)brows.visible=face.brows<0;
             const paint=[face.eyes,face.brows,face.lips].join(',');
             if(paint===lastPaint)return;
             lastPaint=paint;
             if(face.eyes<0&&face.brows<0&&face.lips<0){
-                for(const material of materials)material.map=source;
+                faceMaterial.map=source;
                 return;
             }
+            ctx.clearRect(0,0,canvas.width,canvas.height);
             ctx.drawImage(original,0,0);
             if(face.eyes>=0){
                 const side=id==='resident'?384:400;
@@ -118,7 +131,7 @@ const ResidentFace=(()=>{
                 ctx.fillStyle=g;ctx.globalAlpha=.56;ctx.fillRect(-1,-1,2,2);
             }
             ctx.restore();texture.needsUpdate=true;
-            for(const material of materials)material.map=texture;
+            faceMaterial.map=texture;
         }
         return {apply,focus(){
             scene.updateMatrixWorld(true);

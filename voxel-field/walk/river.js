@@ -35,18 +35,10 @@ function riverSurface() {
     return {ripples,height,disturb};
 }
 
-function fishingTrip(world, position, walkTo) {
+function fishingTrip(world, earth, position, walkTo) {
     const label=document.querySelector('#catch');
     const reward=document.querySelector('#fish-reward');
-    const inventoryPrefix='riverside.walk.inventory.';
     let cast=null,bank=null,bite=0,missed=0,biting=false,landed=null;
-    // Old saves only recorded a total. Keep it as an unidentified stack.
-    try {
-        const total=Number(localStorage.getItem('riverside.walk.catch'));
-        if(total>0 && !localStorage.getItem(inventoryPrefix+'legacy')){
-            localStorage.setItem(inventoryPrefix+'legacy',JSON.stringify({item:'fish',quantity:total,owner:ResidentChoice.selected}));
-        }
-    }catch{}
     function show(text){label.textContent=text;label.hidden=!text;}
     function reset(){
         cast=bank=null;biting=false;show('');
@@ -87,10 +79,9 @@ function fishingTrip(world, position, walkTo) {
         }
         const perch=Math.random()<.65;
         const name=perch?'Окунь':'Форель';
-        // Independent keys keep catches from simultaneous tabs and double taps distinct.
-        const token=globalThis.crypto?.randomUUID?crypto.randomUUID():Date.now()+'-'+Math.random();
-        try{localStorage.setItem(inventoryPrefix+token,JSON.stringify({item:perch?'perch':'trout',quantity:1,owner:ResidentChoice.selected}));}
-        catch{show('Не удалось сохранить улов. Освободи место и попробуй снова.');return;}
+        if(!earth.recordCatch(perch?'perch':'trout')){
+            show('Не удалось сохранить улов. Освободи место и попробуй снова.');return;
+        }
         cast.landing={start:now,name,perch};
         reward.setAttribute('data-art',perch?'fishing-perch':'fishing-trout');
         landed={name,at:now+1.08};biting=false;show('');

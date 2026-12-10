@@ -125,3 +125,16 @@
 #fish-reward::before,#catch::before{--icon-size:26px;margin-right:4px;vertical-align:-6px}
 #goals-panel h2{background-image:url(gold-ribbon.webp);color:#583716;text-shadow:none;padding:8px 24px 10px}
 #hero-panel h2{background-image:url(coral-ribbon.webp);color:#4e231a;text-shadow:none;padding:8px 24px 10px}
+
+#gardening{top:max(10px,env(safe-area-inset-top));right:calc(max(10px,env(safe-area-inset-right)) + 52px);bottom:auto}
+#landscape-menu{top:calc(max(10px,env(safe-area-inset-top)) + 51px);bottom:auto}
+#area-cancel{position:fixed;top:calc(max(10px,env(safe-area-inset-top)) + 56px);right:12px}
+#hero-panel{width:min(330px,89vw);max-height:65dvh;overflow:auto}
+.food-stack{padding:6px 0;border-bottom:1px solid #d6c4a6}
+.food-stack strong{display:block}.food-stack button,#open-phone,#sale-stock button,#phone-close{min-height:44px;font-size:14px}
+#sale-phone{box-sizing:border-box;width:min(350px,92vw);max-height:82dvh;overflow:auto;color:#493725;background:#fff4e1;border:2px solid #c6a785;border-radius:18px;padding:16px;font:15px system-ui}
+#sale-phone::backdrop{background:#26382eb9}
+#sale-phone header{position:static;pointer-events:auto;display:flex;justify-content:space-between}
+#sale-phone h2{font-size:19px;margin:0}#sale-stock{display:grid;gap:4px}#sale-note{display:block;margin-top:8px}
+
+body:has(#life-hud[hidden]) #gardening,body:has(#design[aria-expanded=true],#design[aria-pressed=true]) :is(#pad,#harvest-pins){visibility:hidden}

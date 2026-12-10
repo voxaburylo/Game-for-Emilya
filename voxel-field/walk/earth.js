@@ -1,12 +1,82 @@
 'use strict';
 // Half-metre soil cells. Heights and transported volumes are measured in metres and m³.
 const gardenCrops=Object.freeze({
-    lettuce:{name:'Салат',price:4,income:10,seconds:25},
-    carrot:{name:'Морковь',price:6,income:16,seconds:45},
-    wheat:{name:'Пшеница',price:8,income:24,seconds:75}
+    lettuce:{name:'Салат',price:4,sale:10,seconds:25},
+    carrot:{name:'Морковь',price:6,sale:16,seconds:45},
+    wheat:{name:'Пшеница',price:8,sale:24,seconds:75}
 });
+const landscapePrices=Object.freeze({path:12,meadow:8,rose:18,lavender:14,willow:75,edge:6,unedge:2,clear:3});
+const fishStock={
+    fish:{name:'Рыба',sale:12},perch:{name:'Окунь',sale:18},trout:{name:'Форель',sale:28}
+};
+const foodStock={...gardenCrops,...fishStock};
+for(const [id,spec] of Object.entries(fishStock)){
+    const name={fish:'Приготовленная рыба',perch:'Запечённый окунь',trout:'Запечённая форель'}[id];
+    foodStock[id+'Cooked']={name,sale:spec.sale+8};
+}
 function forestEarth(world){
     const family={coins:4500,xp:0,dug:0,sown:0,picked:0,harvest:{lettuce:0,carrot:0,wheat:0}};
+    family.fishUsed={fish:0,perch:0,trout:0};
+    family.cooked={fishCooked:0,perchCooked:0,troutCooked:0};
+    family.satiety={resident:45,mark:45,lina:45,ilya:45};
+    family.mealTime={resident:0,mark:0,lina:0,ilya:0};
+    function satiety(hero){
+        const minutes=family.mealTime[hero]?Math.max(0,Date.now()-family.mealTime[hero])/60000:0;
+        return Math.max(0,family.satiety[hero]-Math.floor(minutes/3));
+    }
+    const catchPrefix='riverside.walk.inventory.';
+    let catches={fish:0,perch:0,trout:0};
+    function refreshCatches(){
+        const totals={fish:0,perch:0,trout:0};
+        try{
+            for(let i=0;i<localStorage.length;i++){
+                const key=localStorage.key(i);
+                if(!key?.startsWith(catchPrefix))continue;
+                let record;
+                try{record=JSON.parse(localStorage.getItem(key));}catch{continue;}
+                if(record && Object.hasOwn(totals,record.item)&&Number.isSafeInteger(record.quantity)&&record.quantity>0)
+                    totals[record.item]+=record.quantity;
+            }
+            if(!localStorage.getItem(catchPrefix+'legacy')){
+                const old=Number(localStorage.getItem('riverside.walk.catch'));
+                if(Number.isSafeInteger(old)&&old>0)totals.fish+=old;
+            }
+        }catch{return;}
+        catches=totals;
+    }
+    refreshCatches();
+    globalThis.addEventListener?.('storage',e=>{
+        if(e.key===null||e.key.startsWith(catchPrefix)){refreshCatches();revision++;}
+    });
+    function recordCatch(id){
+        if(!Object.hasOwn(fishStock,id))return false;
+        const token=globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random();
+        try{localStorage.setItem(catchPrefix+token,JSON.stringify({item:id,quantity:1,owner:ResidentChoice.selected}));}
+        catch{return false;}
+        catches[id]++;revision++;return true;
+    }
+    function quantity(id){
+        if(Object.hasOwn(fishStock,id))return Math.max(0,catches[id]-family.fishUsed[id]);
+        return family.harvest[id]??family.cooked[id]??0;
+    }
+    function useFood(id,action,hero){
+        if(!Object.hasOwn(foodStock,id)||!Object.hasOwn(family.satiety,hero)||quantity(id)<1)return false;
+        const raw=Object.hasOwn(fishStock,id),ready=Object.hasOwn(family.cooked,id);
+        if(action==='cook'&&!raw || action==='eat'&&(!raw&&!ready||satiety(hero)>=100))return false;
+        if(!['cook','eat','sell'].includes(action))return false;
+        const stack=raw?family.fishUsed:ready?family.cooked:family.harvest;
+        const before=stack[id],balance=family.coins,full=family.satiety[hero],time=family.mealTime[hero];
+        stack[id]+=raw?1:-1;
+        if(action==='cook')family.cooked[id+'Cooked']++;
+        if(action==='eat'){family.satiety[hero]=Math.min(100,satiety(hero)+(raw?5:25));family.mealTime[hero]=Date.now();}
+        if(action==='sell')family.coins+=foodStock[id].sale;
+        if(!save()){
+            stack[id]=before;family.coins=balance;family.satiety[hero]=full;family.mealTime[hero]=time;
+            if(action==='cook')family.cooked[id+'Cooked']--;
+            return false;
+        }
+        revision++;return true;
+    }
     const cols=2*(world.width-1)+1,rows=2*(world.depth-1)+1;
     const left=world.x-.5,top=world.z-.5,delta=new Float32Array(cols*rows);
     const changed=new Set(),beds=new Map(),landscape=new Map(),storage='riverside.walk.earth.v1';
@@ -131,22 +201,39 @@ function forestEarth(world){
     let initialGarden=true;
     const flowerTypes=['meadow','rose','lavender'];
     function landscapeAt(x,z){return landscape.get(Math.round(x)+','+Math.round(z));}
-    function decorate(cells,tool){
-        let edited=0;
+    function decorate(cells,tool,preview=false){
+        if(!Object.hasOwn(landscapePrices,tool))return {count:0,cost:0};
+        const edits=new Map(),willows=new Set([...landscape.values()].filter(v=>v.type==='willow'));
         for(const {x,z} of cells){
             const key=x+','+z,old=landscape.get(key);
-            if(tool==='clear'){if(landscape.delete(key))edited++;continue;}
+            if(edits.has(key))continue;
+            if(tool==='clear'){if(old)edits.set(key,null);continue;}
             if(tool==='edge'||tool==='unedge'){
-                if(old?.type==='flowers'&&old.edged!==(tool==='edge')){old.edged=tool==='edge';edited++;}
+                if(old?.type==='flowers'&&old.edged!==(tool==='edge'))edits.set(key,{...old,edged:tool==='edge'});
                 continue;
             }
             if(beds.has(key)||!workable(x,z))continue;
             const type=flowerTypes.includes(tool)?'flowers':tool;
-            if(type==='willow'&&[...landscape.values()].some(b=>b.type==='willow'&&Math.hypot(x-b.x,z-b.z)<4))continue;
+            if(type==='willow'&&[...willows].some(v=>Math.hypot(x-v.x,z-v.z)<4))continue;
             if(old?.type===type&&(type!=='flowers'||old.flowers===tool))continue;
-            landscape.set(key,{x,z,type,flowers:type==='flowers'?tool:null,edged:old?.edged===true&&type==='flowers'});edited++;
+            const next={x,z,type,flowers:type==='flowers'?tool:null,edged:old?.edged===true&&type==='flowers'};
+            edits.set(key,next);
+            if(type==='willow')willows.add(next);
         }
-        if(edited){revision++;save();}return edited;
+        const cost=edits.size*landscapePrices[tool];
+        if(preview)return {count:edits.size,cost};
+        if(!edits.size||family.coins<cost)return {count:0,cost};
+        const previous=new Map();
+        for(const [key,value] of edits){
+            previous.set(key,landscape.get(key));
+            if(value)landscape.set(key,value);else landscape.delete(key);
+        }
+        family.coins-=cost;
+        if(!save()){
+            for(const [key,value] of previous){if(value)landscape.set(key,value);else landscape.delete(key);}
+            family.coins+=cost;return {count:0,cost,error:true};
+        }
+        revision++;return {count:edits.size,cost};
     }
     try{
         const data=JSON.parse(localStorage.getItem(storage));
@@ -156,6 +243,12 @@ function forestEarth(world){
         }
         for(const crop of Object.keys(gardenCrops)){
             if(valid(data?.family?.harvest?.[crop]))family.harvest[crop]=data.family.harvest[crop];
+        }
+        for(const group of ['fishUsed','cooked','satiety','mealTime']){
+            for(const key of Object.keys(family[group])){
+                const n=data?.family?.[group]?.[key];
+                if(valid(n))family[group][key]=group==='satiety'?Math.min(100,n):n;
+            }
         }
         for(const [k,v] of data?.cells||[]){
             if(Number.isInteger(k)&&k>=0&&k<delta.length&&Number.isFinite(v)&&v>=-1&&v<100){delta[k]=v;changed.add(k);}
@@ -216,18 +309,19 @@ function forestEarth(world){
     function harvest(x,z){
         const bed=bedAt(x,z);
         if(!bed?.covered||growth(bed)<1)return false;
-        const crop=bed.crop;family.coins+=gardenCrops[crop].income;family.xp+=5;
+        const crop=bed.crop;family.xp+=5;
         family.picked++;family.harvest[crop]++;
         Object.assign(bed,{crop:null,planted:0,covered:0});revision++;save();return true;
     }
-    return {family,save,harvest,footprint,settleTurn,dirtyPatches,get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {family,save,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
 function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
-    const button=document.querySelector('#spade'),hint=document.querySelector('#hint');
-    const seed=document.querySelector('#seeds');
+    const hint=document.querySelector('#hint');
+    const cancelArea=document.querySelector('#area-cancel');
     const menu=document.querySelector('#landscape-menu'),design=document.querySelector('#design'),badge=document.querySelector('#plot-size');
+    menu.hidden=true;
     const tools=['path','meadow','rose','lavender','edge','unedge','willow','clear'];
     let mode='walk',job=null,flying=null,queue=[],selection=null,done=0,skipped=0;
     const ground=(x,z)=>surveyHeight(world,x,z);
@@ -240,28 +334,39 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
     }
     function selectMode(value){
         cancel();interruptFishing();walkTo(null);mode=value;
-        button.setAttribute('aria-pressed',String(value==='dig'));
+        cancelArea.hidden=value==='walk'||tools.includes(value);
         design.setAttribute('aria-pressed',String(tools.includes(value)));
         menu.hidden=true;design.setAttribute('aria-expanded','false');
         for(const option of menu.querySelectorAll('button[data-tool]'))option.setAttribute('aria-pressed',String(value===option.dataset.tool));
-        seed.value=['carrot','lettuce','wheat'].includes(value)?value:'';
+        design.textContent=tools.includes(value)?'Готово':'Стройка';
         message(value==='walk'?'Коснись тропы, чтобы идти, или воды, чтобы рыбачить.':
             tools.includes(value)?'Коснись земли или выдели участок для оформления.':value==='dig'?'Коснись клетки или протяни палец, чтобы вскопать грядку.':'Выдели вскопанные клетки для посева.');
     }
-    design.onclick=()=>{menu.hidden=!menu.hidden;design.setAttribute('aria-expanded',String(!menu.hidden));};
+    for(const option of menu.querySelectorAll('button[data-tool]')){
+        const price=landscapePrices[option.dataset.tool];
+        if(price)option.append(' · ₵ '+price);
+    }
+    design.onclick=()=>{
+        if(tools.includes(mode)||!menu.hidden){selectMode('walk');return;}
+        selectMode('walk');menu.hidden=false;design.textContent='Готово';design.setAttribute('aria-expanded','true');
+    };
     menu.onclick=e=>{const option=e.target.closest('button[data-tool]');if(option)selectMode(option.dataset.tool);};
-    button.onclick=()=>selectMode(mode==='dig'?'walk':'dig');
-    seed.onchange=()=>selectMode(seed.value||'walk');
+    cancelArea.onclick=()=>selectMode('walk');
     function cell(p){return {x:Math.round(p.x),z:Math.round(p.z)};}
+    function updateBadge(){
+        const {a,b}=selection;
+        const cost=tools.includes(mode)?earth.decorate(cells(),mode,true).cost:null;
+        badge.textContent=(Math.abs(b.x-a.x)+1)+' × '+(Math.abs(b.z-a.z)+1)+(cost===null?'':' · ₵ '+cost);
+    }
     function begin(p){
         if(mode==='walk'||!p)return false;
-        cancel();walkTo(null);interruptFishing();selection={a:cell(p),b:cell(p)};overlay.begin(selection.a);badge.textContent='1 × 1';badge.hidden=false;hint.hidden=true;return true;
+        cancel();walkTo(null);interruptFishing();selection={a:cell(p),b:cell(p)};overlay.begin(selection.a);updateBadge();badge.hidden=false;hint.hidden=true;return true;
     }
     function drag(p){
         if(!selection||!p)return;
         const b=cell(p);
         if(b.x===selection.b.x&&b.z===selection.b.z)return;
-        selection.b=b;overlay.drag(b);badge.textContent=(Math.abs(b.x-selection.a.x)+1)+' × '+(Math.abs(b.z-selection.a.z)+1);
+        selection.b=b;overlay.drag(b);updateBadge();
     }
     function cells(){
         if(!selection)return [];
@@ -277,8 +382,10 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         if(!selection)return;
         drag(p);const list=cells();overlay.finish();selection=null;badge.hidden=true;
         if(tools.includes(mode)){
-            const n=earth.decorate(list,mode);
-            if(n)hint.hidden=true;
+            const change=earth.decorate(list,mode);
+            if(change.error)message('Не удалось сохранить покупку.');
+            else if(change.count)message('Клеток: '+change.count+' · Потрачено ₵ '+change.cost);
+            else if(change.cost)message('Для участка нужно ₵ '+change.cost+'.');
             else message(mode==='edge'||mode==='unedge'?'Выдели клумбу с цветами.':'На выбранных клетках ничего не изменилось.');
             return;
         }
@@ -287,11 +394,14 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
             return mode==='dig'?!bed&&!earth.landscapeAt(v.x,v.z)&&earth.workable(v.x,v.z):bed&&!bed.crop;
         }).map(v=>({...v,tool:mode}));
         skipped=list.length-queue.length;
-        if(!queue.length){skipped=0;message(mode==='dig'?'Выбери свободную землю вдали от воды, камней и стволов.':'Для посева нужны пустые вскопанные клетки.');}
+        const digging=mode==='dig';mode='walk';cancelArea.hidden=true;
+        if(!queue.length){skipped=0;message(digging?'Выбери свободную землю вдали от воды, камней и стволов.':'Для посева нужны пустые вскопанные клетки.');}
     }
     function choose(x,z,tool){
         const digging=tool==='dig',p=position(),harvesting=tool==='harvest';
         const bed=earth.bedAt(x,z);
+        if(digging&&(bed||earth.landscapeAt(x,z)||!earth.workable(x,z)))return false;
+        if(!digging&&!harvesting&&(!bed||bed.crop||!gardenCrops[tool]))return false;
         if(harvesting&&(!bed?.covered||earth.growth(bed)<1))return false;
         const reachPoint=digging?poses.digImpact.toe:poses.plantRelease.origin;
         const [lx,ly,lz]=reachPoint,approach=Math.atan2(x-p.x,z-p.z);
@@ -393,7 +503,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         }
         if(t>=1){
             if(job.kind==='harvest'&&job.picked){
-                const crop=gardenCrops[job.crop];message(crop.name+' +1 · +₵ '+crop.income);
+                const crop=gardenCrops[job.crop];message(crop.name+' +1 · в запасах семьи');
             }else if(job.volume||job.sown)done++;
             else skipped++;
             earth.closeHole();job=null;
@@ -403,7 +513,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         selectMode('walk');
         queue=[{...cell(p),tool}];
     }
-    return {startAt,begin,drag,finish,cells,update,interact,cancel,get selection(){return selection;},get enabled(){return mode!=='walk';},get action(){return job?.started?job:null;},get flying(){return flying;}};
+    return {startAt,selectArea:selectMode,begin,drag,finish,cells,update,interact,cancel,get selection(){return selection;},get building(){return tools.includes(mode)||!menu.hidden;},get enabled(){return mode!=='walk';},get action(){return job?.started?job:null;},get flying(){return flying;}};
 }
 
 function restTool(tool,body,pose){

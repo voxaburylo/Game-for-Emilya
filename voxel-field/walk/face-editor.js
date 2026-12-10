@@ -10,16 +10,16 @@ async function editResidentFace(id,name){
     ];
     const dialog=document.createElement('dialog');dialog.className='face-editor';
     dialog.setAttribute('aria-labelledby','face-title');
-    dialog.innerHTML='<header><h2 id="face-title"></h2><button type="button" class="face-close" aria-label="Закрыть">×</button></header><div class="face-stage"><p role="status">Загружаем лицо…</p></div><label class="face-turn">Ракурс <input type="range" min="-65" max="65" value="0" aria-label="Поворот лица"></label><div class="face-tabs" role="group" aria-label="Черты лица"></div><div class="face-options" role="group"></div><footer><button class="face-reset">Исходная черта</button><button class="face-save">Готово</button></footer>';
+    dialog.innerHTML='<header><h2 id="face-title"></h2><button type="button" class="face-close" aria-label="Закрыть">×</button></header><div class="face-stage" tabindex="0" role="group" aria-label="Ракурс лица. Проведи по лицу или используй клавиши со стрелками."><p role="status">Загружаем лицо…</p></div><p class="face-gesture">Проведи по лицу, чтобы повернуть</p><div class="face-tabs" role="group" aria-label="Черты лица"></div><div class="face-options" role="group"></div><footer><button class="face-reset">Исходная черта</button><button class="face-save">Готово</button></footer>';
     const find=s=>dialog.querySelector(s);
     find('h2').textContent='Внешность · '+name;
-    const stage=find('.face-stage'),status=find('[role="status"]'),turn=find('input');
+    const stage=find('.face-stage'),status=find('[role="status"]');
     let category=0,renderer,portraitScene,model,shape,sheet,camera,target;
-    const apply=find('.face-save');apply.disabled=true;turn.disabled=true;
+    const apply=find('.face-save');apply.disabled=true;
+    let yaw=0,pitch=0,drag=null;
     function render(){
         if(!target)return;
-        const yaw=Number(turn.value)*Math.PI/180;
-        camera.position.copy(target).add(new THREE.Vector3(Math.sin(yaw)*.5,.008,Math.cos(yaw)*.5));
+        camera.position.copy(target).add(new THREE.Vector3(Math.sin(yaw)*Math.cos(pitch)*.5,Math.sin(pitch)*.5,Math.cos(yaw)*Math.cos(pitch)*.5));
         camera.lookAt(target);renderer.render(portraitScene,camera);
     }
     function update(){
@@ -41,7 +41,26 @@ async function editResidentFace(id,name){
         const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>{category=i;drawOptions();};find('.face-tabs').append(b);
     }
     find('.face-reset').onclick=()=>{face[ResidentFace.keys[category]]=-1;drawOptions();update();};
-    drawOptions();turn.oninput=render;
+    drawOptions();
+    function orbit(dx,dy){
+        yaw=(yaw-dx*.012)%(Math.PI*2);
+        pitch=Math.max(-.44,Math.min(.44,pitch+dy*.009));
+        render();
+    }
+    stage.onpointerdown=e=>{
+        if(!target||drag||e.button!==0)return;
+        drag={id:e.pointerId,x:e.clientX,y:e.clientY};stage.setPointerCapture(e.pointerId);
+    };
+    stage.onpointermove=e=>{
+        if(drag?.id!==e.pointerId)return;
+        orbit(e.clientX-drag.x,e.clientY-drag.y);drag.x=e.clientX;drag.y=e.clientY;
+    };
+    stage.onlostpointercapture=stage.onpointerup=stage.onpointercancel=e=>{if(drag?.id===e.pointerId)drag=null;};
+    stage.onkeydown=e=>{
+        const steps={ArrowLeft:[-12,0],ArrowRight:[12,0],ArrowUp:[0,-9],ArrowDown:[0,9]};
+        if(e.key==='Home'){e.preventDefault();yaw=pitch=0;render();}
+        else if(Object.hasOwn(steps,e.key)){e.preventDefault();orbit(...steps[e.key]);}
+    };
     find('.face-close').onclick=()=>dialog.close();
     document.body.append(dialog);dialog.showModal();
     const result=new Promise(resolve=>dialog.addEventListener('close',()=>{
@@ -56,7 +75,7 @@ async function editResidentFace(id,name){
     }
     apply.onclick=()=>{
         if(!shape)return;
-        turn.value='0';render();
+        yaw=pitch=0;render();
         let portrait=null;
         try{
             const thumb=document.createElement('canvas');thumb.width=128;thumb.height=144;
@@ -79,9 +98,9 @@ async function editResidentFace(id,name){
         const idle=gltf.animations.find(clip=>clip.name==='Idle');
         if(idle){mixer.clipAction(idle).play();mixer.update(.001);}
         shape=ResidentFace.prepare(model,id);if(!shape)throw Error('Нет модели лица');
-        target=shape.focus();target.y-=.02;
+        target=shape.focus();target.y-=.018;target.z-=.075;
         camera=new THREE.OrthographicCamera(-.143,.143,.151,-.151,.01,2);
-        stage.replaceChildren(renderer.domElement);turn.disabled=apply.disabled=false;update();
+        stage.replaceChildren(renderer.domElement);apply.disabled=false;update();
     }catch{
         if(dialog.open)status.textContent='Для просмотра лица нужен WebGL. Закрой редактор, чтобы продолжить игру.';
     }

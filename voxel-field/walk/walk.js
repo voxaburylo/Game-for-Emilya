@@ -113,7 +113,7 @@ async function mapWalk(world,earth,poses) {
     const overview=Array.from(world.plants).filter(row=>row[2].startsWith('forest_'));
     let x=-4,z=36,dx=0,dz=0,target=null,active=null;
     const walkTo=p=>{target=p?[p.x,p.z]:null;if(!p)motionState.stop();hint.hidden=true;};
-    const fishing=fishingTrip(world,()=>({x,z}),walkTo);
+    const fishing=fishingTrip(world,earth,()=>({x,z}),walkTo);
     const garden=gardenWork(world,earth,poses,()=>({x,z}),walkTo,()=>fishing.interrupt(),overlay);
     const life=lifeHud(earth,garden,p=>{fishing.interrupt();walkTo(p);});
     hint.textContent='Коснись земли, чтобы выбрать действие, или реки, чтобы рыбачить';
@@ -144,6 +144,7 @@ async function mapWalk(world,earth,poses) {
     canvas.onpointercancel=()=>{tapStart=null;garden.cancel();};
     canvas.onpointerdown=e=>{if(garden.enabled){garden.begin(mapPoint(e));movePlotBadge(e);canvas.setPointerCapture(e.pointerId);}tapStart={x:e.clientX,y:e.clientY,id:e.pointerId};};
     canvas.onpointerup=e=>{
+        if(tapStart?.id===e.pointerId&&garden.building&&!garden.enabled){tapStart=null;return;}
         if(tapStart?.id===e.pointerId&&garden.selection){garden.finish(mapPoint(e));tapStart=null;return;}
         if(!tapStart || e.pointerId!==tapStart.id || Math.hypot(e.clientX-tapStart.x,e.clientY-tapStart.y)>8)return;
         tapStart=null;
@@ -158,7 +159,7 @@ async function mapWalk(world,earth,poses) {
     let last=performance.now();
     function frame(now){
         const dt=Math.min(.15,(now-last)/1000);last=now;
-        let a=dx,b=dz,remaining=null;
+        let a=garden.building?0:dx,b=garden.building?0:dz,remaining=null;
         if(target){
             remaining=Math.hypot(target[0]-x,target[1]-z);
             if(remaining<.035){target=null;motionState.stop();}
@@ -533,7 +534,7 @@ async function play() {
     let yaw=0, pitch=.39, side=0, forward=0, look=null, joystick=null, target=null;
     const keys=new Set(), ray=new THREE.Raycaster();
     const motionState=residentMotion();
-    const fishing=fishingTrip(world,()=>resident.position,p=>{
+    const fishing=fishingTrip(world,earth,()=>resident.position,p=>{
         target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();hint.hidden=true;
     });
     const garden=gardenWork(world,earth,poses,()=>resident.position,p=>{
@@ -597,6 +598,7 @@ async function play() {
     canvas.onpointerup=e=>{
         if(!look||e.pointerId!==look.id)return;
         if(garden.enabled){garden.finish(fieldPoint(e));look=null;return;}
+        if(garden.building){look=null;return;}
         if(look.moved<7) {
             const r=canvas.getBoundingClientRect();
             ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
@@ -628,8 +630,8 @@ async function play() {
         if(look?.fieldEvent&&garden.selection){
             const e=look.fieldEvent;look.fieldEvent=null;garden.drag(fieldPoint(e));movePlotBadge(e);
         }
-        const f=forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
-        const h=side+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
+        const f=garden.building?0:forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
+        const h=garden.building?0:side+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
         let dx=f*Math.sin(yaw)-h*Math.cos(yaw),dz=f*Math.cos(yaw)+h*Math.sin(yaw);
         const p=resident.position;
         if(f||h){target=null;garden.cancel();fishing.interrupt();}

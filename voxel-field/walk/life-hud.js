@@ -9,10 +9,10 @@ function lifeHud(earth,garden,walkTo){
     const hero=ResidentChoice.selected;
     const names={resident:'Алёна',mark:'Марк',lina:'Лина',ilya:'Илья'};
     find('hero-name').textContent=names[hero];find('hero-face').src=(typeof ResidentFace!=='undefined'&&ResidentFace.portrait(hero))||'models/'+hero+'-portrait.jpg';
-    let cell=null,lastSecond=-1,lastRevision=-1,refreshMarkers=0;
+    let areaSeeds=false,cell=null,lastSecond=-1,lastRevision=-1,refreshMarkers=0;
     const pins=new Map();
     function close(){
-        panel.hidden=true;cell=null;
+        panel.hidden=true;cell=null;areaSeeds=false;
     }
     function announce(message){
         const hint=find('hint');hint.textContent=message;hint.hidden=false;
@@ -28,18 +28,24 @@ function lifeHud(earth,garden,walkTo){
         list.replaceChildren();
         if(bed?.crop){
             const crop=gardenCrops[bed.crop],seconds=Math.max(0,Math.ceil((bed.planted+crop.seconds*1000-Date.now())/1000));
-            if(seconds===0&&bed.covered)row('Собрать урожай','3 с · +₵ '+crop.income+' · +5 опыта','confirm',()=>garden.startAt(p,'harvest'));
+            if(seconds===0&&bed.covered)row('Собрать урожай','3 с · +1 в запасы · +5 опыта','confirm',()=>garden.startAt(p,'harvest'));
             else row('Растёт',seconds+' с до сбора','garden-seedling',()=>{},true);
         }else if(bed){
             for(const [id,c] of Object.entries(gardenCrops)){
-                row('Посадить · '+c.name,'₵ '+c.price+' · 3 с · рост '+c.seconds+' с',id==='carrot'?'garden-carrot':'garden-seeds',()=>garden.startAt(p,id),family.coins<c.price);
+                row((areaSeeds?'Засеять · ':'Посадить · ')+c.name,'₵ '+c.price+' за клетку · рост '+c.seconds+' с',id==='carrot'?'garden-carrot':'garden-seeds',areaSeeds?()=>garden.selectArea(id):()=>garden.startAt(p,id),family.coins<c.price);
             }
+            if(!areaSeeds)row('Засеять площадь','Выбрать культуру','garden-planter',()=>{
+                open(p,{clientX:menuPoint.x,clientY:menuPoint.y},true);
+            });
         }else if(!earth.landscapeAt(p.x,p.z)&&earth.workable(p.x,p.z)){
             row('Вскопать','3 с · +2 опыта','garden-spade',()=>garden.startAt(p,'dig'));
+            row('Вскопать площадь','Выделить клетки','garden-soil',()=>garden.selectArea('dig'));
         }
         row('Идти сюда','','arrow',()=>{garden.cancel();walkTo(p);});
     }
-    function open(p,event){
+    let menuPoint;
+    function open(p,event,area=false){
+        areaSeeds=area;menuPoint={x:event.clientX,y:event.clientY};
         cell={x:Math.round(p.x),z:Math.round(p.z)};
         profile.hidden=goals.hidden=true;drawMenu();panel.hidden=false;
         const r=panel.getBoundingClientRect();
@@ -53,7 +59,43 @@ function lifeHud(earth,garden,walkTo){
     },true);
     document.addEventListener('keydown',e=>{if(e.key==='Escape'){close();goals.hidden=profile.hidden=true;}});
     find('goals-toggle').onclick=()=>{goals.hidden=!goals.hidden;};
-    find('hero-toggle').onclick=()=>{profile.hidden=!profile.hidden;};
+    find('hero-toggle').onclick=()=>{profile.hidden=!profile.hidden;if(!profile.hidden){find('food-note').textContent='';inventory();}};
+    const phone=find('sale-phone');
+    let visibleSatiety=-1;
+    function inventory(){
+        const satiety=earth.satiety(hero);visibleSatiety=satiety;
+        find('satiety').textContent='Сытость · '+satiety+' / 100';
+        const pantry=find('produce'),sales=find('sale-stock');
+        pantry.replaceChildren();sales.replaceChildren();
+        const items=Object.entries(foodStock).filter(([id])=>earth.quantity(id)>0);
+        if(!items.length){pantry.textContent='Запасы пока пусты.';sales.textContent='Пока нечего продать.';}
+        for(const [id,spec] of items){
+            const count=earth.quantity(id),label=spec.name+' × '+count;
+            const group=document.createElement('div');group.className='food-stack';
+            const name=document.createElement('strong');name.textContent=label;group.append(name);
+            const button=(parent,label,action,disabled=false)=>{
+                const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=disabled;
+                b.onclick=()=>{
+                    const ok=earth.useFood(id,action,hero);
+                    const result=action==='sell'?spec.name+' −1 · +₵ '+spec.sale:action==='cook'?'Готово. Рыба в запасах.':
+                        Object.hasOwn(fishStock,id)?'Сырая рыба невкусная. Сытость +'+Math.min(5,100-satiety)+'.':'Вкусно! Сытость +'+Math.min(25,100-satiety)+'.';
+                    find(action==='sell'?'sale-note':'food-note').textContent=ok?result:'Действие недоступно.';
+                    inventory();
+                };parent.append(b);
+            };
+            if(Object.hasOwn(fishStock,id)){
+                button(group,'Приготовить','cook');
+                button(group,'Съесть без готовки · +5','eat',satiety>=100);
+            }else if(Object.hasOwn(family.cooked,id))button(group,'Съесть · +25','eat',satiety>=100);
+            pantry.append(group);
+            button(sales,label+' · Продать за ₵ '+spec.sale,'sell');
+        }
+    }
+    function openPhone(){
+        find('life-menu').open=false;inventory();find('sale-note').textContent='';phone.showModal();
+    }
+    find('open-phone').onclick=openPhone;find('menu-phone').onclick=openPhone;
+    find('phone-close').onclick=()=>phone.close();
     const thought=find('hero-thought'), picture=find('thought-picture'), smile=find('harvest-smile');
     const reducedMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
     const thoughtDuration=1650;
@@ -107,8 +149,9 @@ function lifeHud(earth,garden,walkTo){
             find('goals-list').replaceChildren(...goalsText.map((text,i)=>{
                 const li=document.createElement('li');li.textContent=(counts[i]?'✓ ':'○ ')+text;return li;
             }));
-            find('produce').textContent=Object.entries(family.harvest).map(([id,n])=>gardenCrops[id].name+' · '+n).join('　');
+            if(!profile.hidden||phone.open)inventory();
         }
+        if(!profile.hidden&&lastSecond!==sec&&earth.satiety(hero)!==visibleSatiety)inventory();
         if(cell&&(changed||lastSecond!==sec))drawMenu();
         if(changed||lastSecond!==sec||time>=refreshMarkers){
             refreshMarkers=time+1200;

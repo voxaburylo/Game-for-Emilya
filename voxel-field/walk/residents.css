@@ -13,7 +13,7 @@
 @media(max-height:480px){.resident-choice{padding:12px 20px}.resident-choice img{max-height:40dvh;object-position:50% 28%}.resident-choice h1{font-size:21px;margin-bottom:8px}.resident-choice fieldset{margin-bottom:8px}}
 .face-editor{box-sizing:border-box;width:min(94vw,440px);max-height:94vh;max-height:94dvh;overflow:auto;margin:auto;padding:14px 18px 16px;border:2px solid #bd9f7d;border-radius:18px;background:#fff7e8;color:#493726;font:16px system-ui,sans-serif}
 .face-editor::backdrop{background:#21352dc7}
-.face-editor header,.face-turn,.face-editor footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
+.face-editor header,.face-editor footer{display:flex;align-items:center;justify-content:space-between;gap:10px}
 .face-editor h2{font-size:1.2rem;margin:0}
 .face-editor button{font:inherit;cursor:pointer;color:inherit;border:1px solid #ccb694;border-radius:9px;background:#fffaf0;min-height:42px}
 .face-editor button:focus-visible,.face-turn input:focus-visible{outline:3px solid #26748b;outline-offset:1px}
@@ -21,7 +21,9 @@
 .face-editor .face-close{border:0;background:none;font-size:1.6rem;width:44px}
 .face-stage{width:100%;height:clamp(120px,34dvh,265px);display:grid;place-items:center;background:#e8ddc8;border-radius:12px;overflow:hidden;text-align:center}
 .face-stage canvas{height:100%;max-width:100%;object-fit:contain}
-.face-turn{justify-content:center;padding:6px;font-size:.9rem}.face-turn input{width:55%;min-height:30px;accent-color:#377b78}
+.face-stage{touch-action:none;cursor:grab;user-select:none;-webkit-user-select:none}
+.face-stage:active{cursor:grabbing}.face-stage:focus-visible{outline:2px solid #33715d}
+.face-gesture{font-size:.85rem;text-align:center;margin:5px 0;color:#635440}
 .face-tabs,.face-options{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;margin:5px 0}
 .face-tabs button{font-size:.9rem;padding:3px}
 .face-options button{display:grid;place-items:center;padding:3px}
@@ -29,3 +31,5 @@
 .face-editor button[aria-pressed=true]{background-color:#dfefdf;border-color:#48795a;box-shadow:inset 0 0 0 1px #48795a}
 .face-editor footer{margin-top:10px}.face-editor footer button{padding:4px 12px}.face-editor .face-save{background:#33715d;color:white}
 @media(prefers-reduced-motion:no-preference){.face-editor[open]{animation:face-enter .18s ease-out}@keyframes face-enter{from{opacity:.3;transform:translateY(5px)}to{opacity:1;transform:none}}}
+
+.face-editor header{position:static;pointer-events:auto}
