@@ -1,0 +1,190 @@
+'use strict';
+const ResidentWardrobe=(()=>{
+    const ranges={brows:8,eyes:8,nose:26,lips:26,expression:28,ears:15,hair:36,hat:22,glasses:14};
+    const labels={
+        hair:['Короткая волна','Косая чёлка','Афро','Взъерошенные','Ёжик','Светлые пряди','Пепельное каре','Боб','Волны с чёлкой','Слоистая стрижка','Зачёс назад','Медные волны','Высокий хвост','Два пучка','Длинные прямые','Высокий пучок','Боковая коса','Длинные медные','Короткий каштан','Тёмная чёлка','Мелкие кудри','Короткий фейд','Текстурные пряди','Светлая чёлка','Высокая укладка','Гладкая волна','Боковой пробор','Кудри','Рваная чёлка','Светлые пики','Небрежный пучок','Тёмные слои','Дреды','Удлинённый зачёс','Светлые слои','Длинные волны'],
+        hat:['Синяя кепка','Шапка с помпоном','Панама','Кепка назад','Горчичная шапка','Козырёк','Канотье','Федора','Берет','Походная шляпа','Кепи','Ушанка','Соломенная шляпа','Поварской колпак','Праздничный колпак','Шапка с ушками','Ковбойская шляпа','Повязка','Рыжая кепка назад','Шляпа с бантом','Ободок с ушками','Розовый берет'],
+        glasses:['Чёрная оправа','Круглые золотые','Черепаховая оправа','Прозрачная оправа','Кошачий глаз','Безободковые','Тёмные прямоугольные','Авиаторы','Круглые дымчатые','Спортивные','Янтарные','Клубная оправа','Коричневая классика','Зеркальный визор'],
+        ears:['Классические','С крупной мочкой','Заострённые','Округлые','Компактные','Удлинённые','Небольшие','Узкие','Оттопыренные','Мягкий контур','Золотые гвоздики','Серебряные кольца','Пирсинг','Золотые кольца','Цветные камни']
+    };
+    const cache=new Map();
+    function image(file){
+        if(!cache.has(file)){
+            const img=new Image();img.src='../ui/wardrobe/'+file+'.webp';
+            cache.set(file,img.decode().then(()=>img).catch(e=>{cache.delete(file);throw e;}));
+        }
+        return cache.get(file);
+    }
+    async function assets(face){
+        const files=[];
+        if(face.hair>=0||face.hat>=0)files.push('hair-wrap');
+        if(face.hat>=0)files.push('hat-wrap');
+        if(face.expression>=0)files.push('expression-paint');
+        else if(face.lips>=8)files.push('lips-paint');
+        return Object.fromEntries(await Promise.all(files.map(async f=>[f,await image(f)])));
+    }
+    const profiles=['crop','sweep','curl','spike','buzz','spike','bob','bob','wave','shag','slick','wave','tail','buns','long','bun','braid','wave','crop','sweep','curl','buzz','spike','sweep','quiff','quiff','slick','curl','shag','spike','bun','shag','locs','slick','shag','long'];
+    function headwear(skin,base,top,ear,id){
+        const sk=skin.skeleton,idx=sk.bones.findIndex(b=>b.name==='head');
+        const group=new THREE.Group();
+        const scale=(top.y-base.y)/.108;
+        const origin=new THREE.Vector3(0,base.y,ear.z);
+        group.matrix.copy(sk.boneInverses[idx]).multiply(skin.bindMatrix)
+            .multiply(new THREE.Matrix4().makeTranslation(origin.x,origin.y,origin.z))
+            .scale(new THREE.Vector3(scale,scale,scale));
+        group.matrixAutoUpdate=false;sk.bones[idx].add(group);
+        let previous='';
+        function clear(){
+            const disposable=new Set();
+            group.traverse(obj=>{if(obj.isMesh){disposable.add(obj.geometry);disposable.add(obj.material);if(obj.material.map)disposable.add(obj.material.map);}});
+            group.clear();for(const item of disposable)item.dispose();
+        }
+        function mat(color,props={}){
+            return new THREE.MeshStandardMaterial({color,roughness:.74,...props});
+        }
+        function mesh(geometry,material,x=0,y=0,z=0){
+            const obj=new THREE.Mesh(geometry,material);obj.position.set(x,y,z);group.add(obj);return obj;
+        }
+        function oval(x,y,z,rx,ry,rz,m){
+            const obj=mesh(new THREE.SphereGeometry(1,20,14),m,x,y,z);obj.scale.set(rx,ry,rz);return obj;
+        }
+        function line(points,r,m){
+            const curve=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
+            return mesh(new THREE.TubeGeometry(curve,Math.max(8,points.length*2),r,5,false),m);
+        }
+        function surface(point,index,rows,img){
+            const positions=[],uv=[],indices=[],cols=48,bands=18;
+            for(let y=0;y<=bands;y++)for(let x=0;x<=cols;x++){
+                const u=x/cols,v=y/bands,a=(u-.5)*Math.PI*2;
+                positions.push(...point(a,v));
+                uv.push((index%6+.006+.988*u)/6,1-(Math.floor(index/6)+.008+.984*v)/rows);
+                const i=y*(cols+1)+x;if(y&&x)indices.push(i-cols-2,i,i-cols-1,i-cols-2,i-1,i);
+            }
+            const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+            geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(indices);geo.computeVertexNormals();
+            const map=new THREE.Texture(img);map.colorSpace=THREE.SRGBColorSpace;map.needsUpdate=true;
+            return mesh(geo,mat(0xffffff,{map,side:THREE.DoubleSide}));
+        }
+        function hair(index,img,covered){
+            const style=profiles[index],long={long:.143,wave:.130,bob:.081,shag:.073,braid:.043,tail:.048,bun:.032,buns:.044,locs:.052}[style]||.026;
+            const curled=style==='curl'||style==='locs',spiked=style==='spike'||style==='quiff';
+            const volume=covered?.001:curled?.017:spiked?.011:style==='buzz'?.001:.007;
+            surface((a,v)=>{
+                const front=Math.cos(a),side=Math.sin(a),hairline=Math.min(1,Math.max(0,(front-.14)/.72));
+                const fringe=style==='sweep'?.021*(1+side):style==='shag'||style==='bob'?.018:.004;
+                const tip=.045-fringe+(1-hairline)*(-long-.033);
+                const theta=Math.min(1,v/.66)*Math.PI*.5;
+                const ripple=style==='buzz'?0:(curled?.0038:.0017)*Math.sin(a*(curled?22:17)+v*(curled?19:5))*Math.sin(theta);
+                const radius=Math.sin(theta)*(1+volume*6)*(1-.06*Math.max(0,(v-.66)/.34));
+                const y=v<.66?.038+(.080+volume)*Math.cos(theta):.038+(tip-.038)*(v-.66)/.34;
+                return [side*radius*(.079+ripple),y+(spiked?.004*Math.sin(a*9+v*3)*Math.sin(theta):0),-.012+front*radius*(.101+ripple)];
+            },index,6,img);
+            const tone=mat([0x382018,0x281e21,0x211913,0x533626,0x31251f,0xc7a16a,0xc2b7a1,0x60412e,0x3f2a20,0x27262a,0x3c2a24,0x95532b,0x39271e,0xc1a073,0x352821,0x533726,0x242328,0x81452f][index%18]);
+            if(style==='braid'||style==='tail'||style==='locs'){
+                const count=style==='locs'?8:6;
+                for(let i=0;i<count;i++){
+                    const f=i/(count-1),x=style==='braid'?.072:style==='locs'?(.047*Math.sin(i*2)):.017*Math.sin(f*3);
+                    oval(x+Math.sin(i*2)*.006,.025-f*.128,-.095+(style==='braid'?.075*f:-.018),.026-f*.013,.032,.024-f*.013,tone);
+                }
+            }
+            if(!covered&&['bun','buns'].includes(style)){
+                const xs=style==='bun'?[0]:[-.056,.056];for(const x of xs)oval(x,.104,-.057,.037,.033,.038,tone);
+            }
+            if(!group.children.some(o=>o.material===tone))tone.dispose();
+        }
+        function hat(i,img){
+            if(i===20){
+                const m=mat(0xeab0a4),cream=mat(0xffdfcd);
+                const path=Array.from({length:17},(_,j)=>{const a=(j/16-.5)*Math.PI*1.12;return [.083*Math.sin(a),.020+.101*Math.cos(a),-.005];});
+                line(path,.0055,m);
+                for(const side of [-1,1]){
+                    const ear=mesh(new THREE.ConeGeometry(.024,.052,3),m,side*.057,.118,-.005);ear.rotation.z=-side*.47;
+                    const inset=mesh(new THREE.ConeGeometry(.015,.035,3),cream,side*.057,.118,.006);inset.rotation.z=ear.rotation.z;
+                }return;
+            }
+            const widths=[.086,.09,.093,.086,.09,.083,.089,.088,.103,.092,.096,.094,.092,.105,.09,.091,.094,.084,.086,.092,.084,.103];
+            const heights=[.061,.081,.060,.061,.085,.016,.055,.072,.045,.067,.046,.076,.065,.104,.145,.078,.081,.028,.061,.058,.020,.046];
+            const bottom=.056,w=widths[i],h=heights[i],cone=i===14;
+            surface((a,v)=>{
+                let r=(i===5||i===17)?1:cone?v:Math.sin(Math.min(1,v*(i===13?2.4:1.6))*Math.PI/2);
+                if(i===13&&v>.6)r*=1-.23*(v-.6)/.4;
+                return [Math.sin(a)*w*r+(i===8||i===21?-.015*(1-v):0),bottom+h*(1-v),-.012+Math.cos(a)*w*1.23*r];
+            },i,4,img);
+            const trim=[0xce8146,0x397786,0xb69e77,0x3c3945,0xc08d36,0xc5d9df,0xb7955d,0xb69b76,0x933d4b,0x777153,0x6d5a4b,0xb69c7c,0xc7a369,0xf1eadd,0xdac4a1,0xdbbf9c,0x895d3e,0x508778,0x243147,0xc9a575,0xe4a8a1,0xc99596][i];
+            const m=mat(trim);
+            if([0,3,5,10,18].includes(i))oval(0,bottom,-.012+(i===3||i===18?-.088:.088),.072,.006,.057,m);
+            if([2,6,7,9,12,16,19].includes(i))oval(0,bottom,-.012,w*(i===2?1.22:1.48),.007,w*1.62,m);
+            if(i===19){
+                const ribbon=mat(0xcf847b);
+                for(const side of [-1,1])oval(.081,bottom+.015,-.012+side*.013,.008,.011,.016,ribbon);
+            }
+            if(i===21){
+                const flower=mat(0xecbca7);
+                for(let j=0;j<5;j++)oval(.043+.007*Math.cos(j*1.26),bottom+.022+.006*Math.sin(j*1.26),.082,.005,.005,.003,flower);
+            }
+            if([1,14].includes(i))oval(0,bottom+h+.006,-.013,.025,.024,.025,mat(0xe4d6bf));
+            if(i===11||i===15)for(const sign of [-1,1])oval(sign*(i===15?.052:.080),i===15?.136:.028,-.012,.023,i===15?.024:.056,.038,m);
+            if(!group.children.some(o=>o.material===m))m.dispose();
+        }
+        function glasses(i){
+            if(i===9||i===13){
+                const coords=[],colors=[],indices=[],rimPoints=[];
+                for(let j=0;j<=28;j++){
+                    const t=j/28,x=(t-.5)*.143,z=.096-.031*(2*t-1)**2;
+                    const y=.025-.003*Math.cos(t*Math.PI*2);
+                    const lower=-.015+.026*Math.exp(-((t-.5)**2)/.004);
+                    coords.push(x,y,z,x,lower,z-.002);rimPoints.push([x,y,z]);
+                    const col=new THREE.Color().setHSL(.62-.57*(Math.sin(t*Math.PI)**2),.58,.47);
+                    colors.push(col.r,col.g,col.b,col.r*.6,col.g*.6,col.b*.6);
+                    const k=j*2;if(j)indices.push(k-2,k-1,k,k,k-1,k+1);
+                }
+                const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(coords,3));
+                g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.setIndex(indices);g.computeVertexNormals();
+                mesh(g,mat(0xffffff,{side:THREE.DoubleSide,vertexColors:true,metalness:.3}));
+                const band=mat(i===13?0xdbd8cf:0x335887);line(rimPoints,.0027,band);
+                for(const side of [-1,1])line([[side*.070,.023,.065],[side*.078,.020,.030],[side*.077,.010,-.012]],.003,band);
+                return;
+            }
+            const round=[1,7,8].includes(i),rim=mat([0x252225,0xb48b4b,0x6a4430,0xc2c5c6,0x64412d,0x9d9893,0x242329,0xbd9659,0xa68d65,0x2c6590,0x754e33,0x342e33,0x56392d][i],{metalness:round?.45:.12});
+            const lens=mat([0,0,0,0,0,0,0x272633,0x475b4f,0x474347,0x527d95,0x966641,0x394554][i]||0xd7ebed,{transparent:true,opacity:i<6||i===12?.09:.76,depthWrite:false,side:THREE.DoubleSide});
+            for(const sign of [-1,1]){
+                const points=[],shape=new THREE.Shape();
+                for(let n=0;n<=32;n++){
+                    const t=n*Math.PI/16,c=Math.cos(t),s=Math.sin(t);
+                    const curve=v=>Math.sign(v)*Math.pow(Math.abs(v),round?1:.65);
+                    const x=.031*curve(c),y=.020*curve(s)+(i===4?sign*x*.19:0);
+                    if(n===0)shape.moveTo(x,y);else shape.lineTo(x,y);
+                    points.push([x+sign*.034,.013+y,.092]);
+                }
+                line(points,i===5?.0007:round?.0013:.0024,rim);
+                mesh(new THREE.ShapeGeometry(shape),lens,sign*.034,.013,.091);
+                line([[sign*.064,.018,.092],[sign*.075,.016,.066],[sign*.079,.012,.013],[sign*.079,.006,-.010]],.0018,rim);
+            }
+            line([[-.009,.016,.092],[0,.021,.097],[.009,.016,.092]],.0016,rim);
+        }
+        function earrings(i){
+            if(i<10)return;
+            for(const sign of [-1,1]){
+                const x=sign*(Math.abs(ear.x)/scale+.001),y=(ear.y-base.y)/scale-.009;
+                const metal=mat(i===11||i===12?0xc2c4cf:0xe0b351,{metalness:.48});
+                if(i===11||i===13){
+                    const ring=mesh(new THREE.TorusGeometry(.008,.0018,7,22),metal,x,y-.006,.002);ring.rotation.y=sign*.63;
+                    if(i===13)mesh(new THREE.TorusGeometry(.005,.0013,6,18),metal,x+sign*.002,y+.016,-.003);
+                }else{
+                    oval(x,y,.003,.0038,.0038,.0038,metal);
+                    if(i===12)oval(x+sign*.003,y+.018,-.004,.0025,.0025,.0025,metal);
+                    if(i===14)oval(x,y,.006,.0026,.0026,.0026,mat(sign>0?0xbd6383:0x80a8bf));
+                }
+            }
+        }
+        return {apply(face,images){
+            const key=[face.hair,face.hat,face.glasses,face.ears].join('/');
+            if(key===previous)return;previous=key;clear();
+            if(face.hair>=0||face.hat>=0)hair(face.hair>=0?face.hair:{resident:12,mark:2,lina:7,ilya:0}[id],images['hair-wrap'],face.hat>=0&&![5,17,20].includes(face.hat));
+            if(face.hat>=0)hat(face.hat,images['hat-wrap']);
+            if(face.glasses>=0)glasses(face.glasses);
+            if(face.ears>=10)earrings(face.ears);
+        },dispose(){clear();group.removeFromParent();}};
+    }
+    return {ranges,labels,assets,headwear};
+})();

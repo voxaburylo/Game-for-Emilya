@@ -19,7 +19,7 @@ const ResidentChoice=(()=>{
         const start=document.createElement('button');start.type='submit';start.textContent='Начать игру';
         form.append(title,options);
         if(typeof editResidentFace==='function'){
-            const edit=document.createElement('button');edit.type='button';edit.textContent='Настроить лицо';
+            const edit=document.createElement('button');edit.type='button';edit.textContent='Настроить внешность';
             edit.onclick=async()=>{
                 const id=form.elements.resident.value;
                 if(await editResidentFace(id,cast.find(([key])=>key===id)[1])){

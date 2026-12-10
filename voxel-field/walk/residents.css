@@ -33,3 +33,18 @@
 @media(prefers-reduced-motion:no-preference){.face-editor[open]{animation:face-enter .18s ease-out}@keyframes face-enter{from{opacity:.3;transform:translateY(5px)}to{opacity:1;transform:none}}}
 
 .face-editor header{position:static;pointer-events:auto}
+
+.face-tabs{display:flex;overflow-x:auto;gap:4px;scroll-snap-type:x proximity;padding:3px 0}
+.face-tabs button{flex:none;padding:4px 10px;scroll-snap-align:start}
+.face-options{max-height:clamp(100px,24dvh,225px);overflow:auto;overscroll-behavior:contain;align-content:start;padding:2px}
+.face-options button{min-height:45px}
+
+.face-view{position:relative}
+.item-angle{position:absolute;right:5px;bottom:5px;width:clamp(46px,13vw,66px);aspect-ratio:126/90;background:#fff9ed url(../ui/wardrobe/turnaround.webp) no-repeat;background-size:500% 800%;border-radius:8px;pointer-events:none}
+.item-angle[hidden]{display:none}
+
+.face-category{display:none}
+@media(max-width:540px),(max-height:560px){
+    .face-category{display:block;width:100%;min-height:42px;padding:5px 12px;color:#493726;background:#fffaf0;border:1px solid #ccb694;border-radius:9px;font:inherit}
+    .face-tabs{display:none}
+}
