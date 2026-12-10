@@ -20,7 +20,7 @@ async function bake() {
             if (url.origin !== 'https://atlas.invalid') return route.abort();
             if (url.pathname === '/') return route.fulfill({
                 contentType: 'text/html',
-                body: '<script src="three.min.js"></script><script src="gltf-loader.js"></script><script src="actors.js"></script>',
+                body: '<script src="three.min.js"></script><script src="gltf-loader.js"></script><script src="actors.js"></script><script src="tools.js"></script><script src="earth.js"></script>',
             });
             const file = path.resolve(source, '.' + url.pathname);
             if (!file.startsWith(source + path.sep) || !fs.existsSync(file)) return route.abort();
@@ -32,7 +32,7 @@ async function bake() {
             const tile = 80, frames = 8;
             const atlas = document.createElement('canvas');
             atlas.width = frames * tile;
-            atlas.height = (models.length * 4 + 4 * 4) * tile;
+            atlas.height = (models.length * 4 + 4 * 6) * tile;
             const ctx = atlas.getContext('2d');
             const renderer = new THREE.WebGLRenderer({ alpha: true, antialias: true, preserveDrawingBuffer: true });
             renderer.setSize(tile, tile);
@@ -43,10 +43,11 @@ async function bake() {
             sun.position.set(-3, 5, -4);
             scene.add(sun);
             const rod = fishingRod();
-            const up = new THREE.Vector3(0, 1, 0);
-            const hand = new THREE.Vector3(), shaft = new THREE.Vector3(), tip = new THREE.Vector3();
+            const spade = await loadGardenSpade();
+            const rest = await (await fetch('models/tool-poses.json')).json();
+            const tip = new THREE.Vector3();
             const tackle = {};
-            scene.add(rod);
+            scene.add(rod, spade);
             function uv(point, camera) {
                 const ndc = point.clone().project(camera);
                 return [(ndc.x + 1) * .5, (1 - ndc.y) * .5].map(v => Number(v.toFixed(5)));
@@ -62,7 +63,7 @@ async function bake() {
                 mixer.update(.001);
                 scene.updateMatrixWorld(true);
                 const box = new THREE.Box3().setFromObject(model, true);
-                const scale = 1.75 / (box.max.y - box.min.y);
+                const scale = (human ? 1.76 : 1.75) / (box.max.y - box.min.y);
                 model.scale.setScalar(scale);
                 model.position.y = -box.min.y * scale;
                 model.rotation.y = Math.PI;
@@ -75,13 +76,20 @@ async function bake() {
                 const rows = (human ? ['Idle', 'Walking_A', 'Running_A', 'Idle'] : ['Idle', 'Walk', 'Gallop', 'Eating'])
                     .map((name, i) => [index * 4 + i, name]);
                 if (human) ['Swim', 'Tread', 'Fishing', 'Reel'].forEach((name, i) => rows.push([40 + index * 4 + i, name]));
-                if (human) tackle[id] = { fish: [], reel: [] };
+                const joints = {};
+                if (human) {
+                    for (const key of ['rodgripr', 'rodguider', 'toolright']) joints[key] = model.getObjectByName(key);
+                    rows.push([56 + 2*index, 'EquipRod'], [57 + 2*index, 'Dig']);
+                    tackle[id] = { fish: [], reel: [], equip: [], dig: [] };
+                }
                 for (const [row, name] of rows) {
-                    const angling = name === 'Fishing' || name === 'Reel';
-                    rod.visible = angling;
+                    const angling = name === 'Fishing' || name === 'Reel' || name === 'EquipRod';
+                    const digging = name === 'Dig';
+                    const toolPose = angling || digging;
+                    rod.visible = spade.visible = false;
                     // Extend the tile at its top and left, so the pole fits at full length.
-                    camera.left = angling ? -span * 2.5 : -span;
-                    camera.top = angling ? span * 2.5 : span;
+                    camera.left = toolPose ? -span * 2.5 : -span;
+                    camera.top = toolPose ? span * 2.5 : span;
                     camera.updateProjectionMatrix();
                     mixer.stopAllAction();
                     const motion = clip(name);
@@ -105,16 +113,23 @@ async function bake() {
                     camera.lookAt(focus);
                     camera.updateMatrixWorld();
                     for (let frame = 0; frame < frames; frame++) {
-                        mixer.setTime(motion.duration * frame / (name === 'Reel' ? frames - 1 : frames));
-                        if (angling) {
-                            model.getObjectByName('rodgripr').getWorldPosition(hand);
-                            model.getObjectByName('rodguider').getWorldPosition(shaft).sub(hand).normalize();
-                            rod.position.copy(hand);
-                            rod.quaternion.setFromUnitVectors(up, shaft);
-                            tip.copy(hand).addScaledVector(shaft, 1.72);
-                            const frameUV = [...uv(hand, camera), ...uv(tip, camera)];
-                            if (frameUV.some(v => v <= 0 || v >= 1)) throw new Error(id + '/' + name + ' cropped at frame ' + frame);
-                            tackle[id][name === 'Fishing' ? 'fish' : 'reel'].push(frameUV);
+                        const once = name === 'Reel' || name === 'EquipRod' || digging;
+                        const phase = frame / (once ? frames-1 : frames);
+                        mixer.setTime(motion.duration * phase);
+                        rod.visible = angling;
+                        spade.visible = digging;
+                        if (toolPose) {
+                            // The portrait scene has the same origin and orientation as the actor group.
+                            const tool = digging ? spade : rod;
+                            const onGround = digging ? (phase < .20 ? 'digPickup' : phase >= .92 ? 'digDrop' : null)
+                                : name === 'EquipRod' && phase < .30 ? 'equipPickup' : null;
+                            if (onGround) restTool(tool, scene, rest[id][onGround]);
+                            else placeGardenSpade(tool, joints);
+                            tool.localToWorld(tip.set(0, digging ? 1.04 : 1.72, 0));
+                            const coords = [...uv(tool.position, camera), ...uv(tip, camera)];
+                            if (coords.some(v => v <= 0 || v >= 1)) throw new Error(id + '/' + name + ' cropped at frame ' + frame);
+                            const key = { Fishing: 'fish', Reel: 'reel', EquipRod: 'equip', Dig: 'dig' }[name];
+                            tackle[id][key].push(coords);
                         }
                         renderer.clippingPlanes = [];
                         renderer.render(scene, camera);

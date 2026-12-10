@@ -52,7 +52,7 @@ function residentMotion(){
 }
 
 // Browsers that cannot create a WebGL context can still explore the same map.
-async function mapWalk(world) {
+async function mapWalk(world,earth,poses) {
     const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d');
     host.append(canvas);
     const atlas=new Image(); atlas.src='map-ground.jpg';
@@ -65,9 +65,11 @@ async function mapWalk(world) {
     const wildlife=createWildlife(world),motionState=residentMotion();
     const overview=Array.from(world.plants).filter(row=>row[2].startsWith('forest_'));
     let x=-4,z=36,dx=0,dz=0,target=null,active=null;
-    const fishing=fishingTrip(world,()=>({x,z}),p=>{target=p?[p.x,p.z]:null; if(!p)motionState.stop(); hint.hidden=true;});
+    const walkTo=p=>{target=p?[p.x,p.z]:null;if(!p)motionState.stop();hint.hidden=true;};
+    const fishing=fishingTrip(world,()=>({x,z}),walkTo);
+    const garden=gardenWork(world,earth,poses,()=>({x,z}),walkTo,()=>fishing.interrupt());
     hint.textContent='Коснись тропы, чтобы идти, или воды, чтобы рыбачить';
-    document.querySelector('#center').onclick=()=>{x=-4;z=36;target=null;motionState.stop();fishing.reset();};
+    document.querySelector('#center').onclick=()=>{x=-4;z=36;target=null;motionState.stop();garden.cancel();fishing.reset();};
     const scale=12;
     const currents=[];
     for(let j=1;j<world.depth-1;j+=2)for(let i=1;i<world.width-1;i+=3){
@@ -75,7 +77,7 @@ async function mapWalk(world) {
         if(surveyHeight(world,wx,wz)<riverLevel-.5)currents.push([wx,wz]);
     }
     function steer(e){
-        fishing.interrupt();
+        garden.cancel();fishing.interrupt();
         const r=pad.getBoundingClientRect(), a=(e.clientX-r.left-r.width/2)/35,b=(e.clientY-r.top-r.height/2)/35;
         const d=Math.max(1,Math.hypot(a,b));dx=a/d;dz=-b/d;target=null;
         stick.style.transform='translate('+dx*24+'px,'+(-dz*24)+'px)';
@@ -84,8 +86,13 @@ async function mapWalk(world) {
     pad.onpointermove=e=>{if(e.pointerId===active)steer(e);};
     pad.onlostpointercapture=()=>{active=null;dx=dz=0;stick.style.transform='';};
     let tapStart=null;
-    canvas.onpointerdown=e=>{tapStart={x:e.clientX,y:e.clientY,id:e.pointerId};};
+    const mapPoint=e=>({x:clamp(x+(e.clientX-host.clientWidth/2)/scale,world.x+2,world.x+world.width-3),
+        z:clamp(z-(e.clientY-host.clientHeight/2)/scale,world.z+2,world.z+world.depth-3)});
+    canvas.onpointermove=e=>{if(tapStart?.id===e.pointerId&&garden.selection)garden.drag(mapPoint(e));};
+    canvas.onpointercancel=()=>{tapStart=null;garden.cancel();};
+    canvas.onpointerdown=e=>{if(garden.enabled){garden.begin(mapPoint(e));canvas.setPointerCapture(e.pointerId);}tapStart={x:e.clientX,y:e.clientY,id:e.pointerId};};
     canvas.onpointerup=e=>{
+        if(tapStart?.id===e.pointerId&&garden.selection){garden.finish(mapPoint(e));tapStart=null;return;}
         if(!tapStart || e.pointerId!==tapStart.id || Math.hypot(e.clientX-tapStart.x,e.clientY-tapStart.y)>8)return;
         tapStart=null;
         const tx=x+(e.clientX-host.clientWidth/2)/scale,tz=z-(e.clientY-host.clientHeight/2)/scale;
@@ -101,7 +108,7 @@ async function mapWalk(world) {
         let a=dx,b=dz,remaining=null;
         if(target){
             remaining=Math.hypot(target[0]-x,target[1]-z);
-            if(remaining<.12){target=null;motionState.stop();}
+            if(remaining<.035){target=null;motionState.stop();}
             else {a=(target[0]-x)/remaining;b=(target[1]-z)/remaining;}
         }
         const waterDepth=riverLevel-surveyHeight(world,x,z);
@@ -114,6 +121,22 @@ async function mapWalk(world) {
         ctx.fillStyle='#728975';ctx.fillRect(0,0,w,h);
         ctx.save();ctx.translate(w/2,h/2);ctx.scale(scale,-scale);ctx.translate(-x,-z);
         ctx.drawImage(atlas,world.x-.5,world.z-.5,world.width-1,world.depth-1);
+        for(const bed of earth.beds.values()){
+            if(Math.abs(bed.x-x)>w/(2*scale)+1||Math.abs(bed.z-z)>h/(2*scale)+1)continue;
+            ctx.fillStyle='#73523a';ctx.fillRect(bed.x-.49,bed.z-.49,.98,.98);
+            for(const k of [-.30,0,.30]){
+                ctx.fillStyle='#543d2d';ctx.fillRect(bed.x+k,bed.z-.43,.06,.86);
+                if(bed.crop){
+                    const g=earth.growth(bed);
+                    ctx.fillStyle=bed.crop==='wheat'&&g>.65?'#c39b4a':bed.crop==='lettuce'?'#76a34b':'#507636';
+                    for(const zOffset of [-.20,.20]){ctx.beginPath();ctx.ellipse(bed.x+k,bed.z+zOffset,.045+g*.08,.07+g*.12,.35,0,Math.PI*2);ctx.fill();}
+                }
+            }
+        }
+        if(garden.selection){
+            ctx.fillStyle='rgba(240,212,130,.34)';ctx.strokeStyle='#ffeba8';ctx.lineWidth=.045;
+            for(const c of garden.cells()){ctx.fillRect(c.x-.5,c.z-.5,1,1);ctx.strokeRect(c.x-.5,c.z-.5,1,1);}
+        }
         ctx.beginPath();ctx.strokeStyle='rgba(201,239,222,.35)';ctx.lineWidth=.065;
         for(const [wx,wz] of currents){
             if(Math.abs(wx-x)>w/scale/2+2 || Math.abs(wz-z)>h/scale/2+2)continue;
@@ -128,7 +151,7 @@ async function mapWalk(world) {
             if(Math.abs(tx-x)*scale<w/2+65&&Math.abs(tz-z)*scale<h/2+90)
                 visible.push([tx,tz,kinds.indexOf(type),7.4]);
         }
-        fishing.update(now/1000);
+        garden.update(dt);fishing.update(now/1000);
         wildlife.update(dt,{x,z});
         const pace=movement.speed,run=pace>2.35;
         stridePhase=(stridePhase+dt*(pace>.1?pace/(run?2.14:1.38):.25))%1;
@@ -136,7 +159,13 @@ async function mapWalk(world) {
         const cast=fishing.cast,deep=waterDepth>.91;
         let personRow=ResidentChoice.index*4+(pace<=.1?0:run?2:1),phase=stridePhase;
         const extra=40+ResidentChoice.index*4;
-        if(cast){
+        if(garden.action){
+            personRow=57+2*ResidentChoice.index;phase=Math.min(.999,garden.action.time/2.8);
+            facing=Math.sin(garden.action.yaw)>0?1:-1;
+        }else if(cast&&now/1000-cast.time<1.2){
+            personRow=56+2*ResidentChoice.index;phase=clamp((now/1000-cast.time)/1.2,0,.999);
+            if(Math.abs(cast.x-x)>.1)facing=cast.x>x?-1:1;
+        }else if(cast){
             personRow=extra+(cast.landing?3:2);
             phase=cast.landing?Math.min(.999,Math.max(0,(now/1000-cast.landing.start)/1.2)):((now/1000-cast.time)/2.6)%1;
             if(Math.abs(cast.x-x)>.1)facing=cast.x>x?-1:1;
@@ -153,7 +182,7 @@ async function mapWalk(world) {
         for(const [tx,tz,kind,span,row,phase,flip=1] of visible){
             ctx.save();ctx.translate(tx,tz);ctx.scale(flip,-1);
             if(row!==undefined){
-                const waterRow=row>=40 && (row-40)%4<2,rodRow=row>=40 && !waterRow;
+                const waterRow=row>=40 && row<56 && (row-40)%4<2,rodRow=row>=40 && !waterRow;
                 const size=rodRow?1.75*span:span;
                 ctx.drawImage(motion,Math.floor(phase*8)*80,row*80,80,80,
                     -span*(rodRow?1.25:.5),-span*(rodRow?1.60:waterRow?.52:.85),size,size);
@@ -165,7 +194,7 @@ async function mapWalk(world) {
             ctx.strokeStyle='#b8f1e6';ctx.lineWidth=.08;ctx.beginPath();
             ctx.ellipse(x,z,.6+(now%950)/950,.32+(now%950)/1800,0,0,Math.PI*2);ctx.stroke();
         }
-        if(fishing.cast){
+        if(fishing.cast&&now/1000-fishing.cast.time>=1.2){
             const f=fishing.cast;
             const t=f.landing?clamp((now/1000-f.landing.start)/1.2,0,1):0;
             const [gu,gv,tu,tv]=tackle[ResidentChoice.selected][f.landing?'reel':'fish'][Math.floor(phase*8)];
@@ -180,6 +209,13 @@ async function mapWalk(world) {
                 ctx.beginPath();ctx.moveTo(-.19,0);ctx.lineTo(-.43,.17);ctx.lineTo(-.43,-.17);ctx.fill();ctx.restore();
             }
         }
+        const tossed=garden.flying;
+        if(tossed){
+            if(!tossed.from)tossed.from={x:garden.action?.x??x,z:(garden.action?.z??z)+.65};
+            const t=tossed.t/tossed.duration;
+            ctx.fillStyle='#69472e';ctx.beginPath();
+            ctx.arc(tossed.from.x+(tossed.to.x-tossed.from.x)*t,tossed.from.z+(tossed.to.z-tossed.from.z)*t+3*t*(1-t),.13,0,Math.PI*2);ctx.fill();
+        }
         fishing.positionReward(w/2,h/2-2.1*scale,now/1000);
         ctx.restore();requestAnimationFrame(frame);
     }
@@ -189,9 +225,10 @@ async function mapWalk(world) {
 async function play() {
     const chosen=await ResidentChoice.choose();
     const world = await (await getAsset('valley.json')).json();
+    const earth=forestEarth(world),poses=(await (await getAsset('models/tool-poses.json')).json())[chosen];
     let renderer;
     try { renderer = new THREE.WebGLRenderer({antialias:true, alpha:false, powerPreference:'low-power'}); }
-    catch { return mapWalk(world); }
+    catch { return mapWalk(world,earth,poses); }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
     host.append(renderer.domElement);
     const scene = new THREE.Scene();
@@ -222,15 +259,14 @@ async function play() {
     }
     const {width,depth} = world;
     const x0=world.x-.5, z0=world.z-.5;
-    function height(i,j) {return .5+world.heights[j*width+i]*.5;}
-    function ground(x,z) {
-        return surveyHeight(world,x,z);
-    }
+    const ground=(x,z)=>surveyHeight(world,x,z);
     const vertices=[], uvs=[], triangles=[];
-    for(let j=0;j<depth;j++) for(let i=0;i<width;i++) {
-        vertices.push(i+x0,height(i,j),j+z0); uvs.push(i/(width-1),1-j/(depth-1));
-        const k=j*width+i;
-        if(i+1<width && j+1<depth) triangles.push(k,k+width,k+1,k+1,k+width,k+width+1);
+    const {cols,rows}=earth;
+    for(let j=0;j<rows;j++) for(let i=0;i<cols;i++) {
+        const x=x0+i*.5,z=z0+j*.5;
+        vertices.push(x,ground(x,z),z);uvs.push(i/(cols-1),1-j/(rows-1));
+        const k=j*cols+i;
+        if(i%2===0&&j%2===0&&i+2<cols&&j+2<rows)triangles.push(k,k+2*cols,k+2,k+2,k+2*cols,k+2*cols+2);
     }
     const terrain = new THREE.BufferGeometry();
     terrain.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
@@ -239,11 +275,21 @@ async function play() {
     const grain=await texture('soil-detail.jpg');
     grain.colorSpace=THREE.NoColorSpace; grain.wrapS=grain.wrapT=THREE.RepeatWrapping;
     const land = new THREE.Mesh(terrain,new THREE.MeshLambertMaterial({map:await texture('ground.jpg')}));
+    const bedPixels=new Uint8Array(width*depth*4);
+    const bedMap=new THREE.DataTexture(bedPixels,width,depth);bedMap.needsUpdate=true;
     land.material.onBeforeCompile=shader=>{
-        shader.uniforms.soilDetail={value:grain};
+        shader.uniforms.soilDetail={value:grain};shader.uniforms.bedMap={value:bedMap};
         shader.vertexShader='varying vec2 soilXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;');
-        shader.fragmentShader='uniform sampler2D soilDetail; varying vec2 soilXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',
-            '#include <map_fragment>\nfloat grit=texture2D(soilDetail,soilXZ*.47).r+texture2D(soilDetail,vec2(soilXZ.y,-soilXZ.x)*.23).r-1.; diffuseColor.rgb*=1.+grit*.62;');
+        shader.fragmentShader='uniform sampler2D soilDetail;uniform sampler2D bedMap;varying vec2 soilXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+            #include <map_fragment>
+            float grit=texture2D(soilDetail,soilXZ*.47).r+texture2D(soilDetail,vec2(soilXZ.y,-soilXZ.x)*.23).r-1.;
+            diffuseColor.rgb*=1.+grit*.62;
+            vec2 cell=soilXZ-vec2(${x0.toFixed(1)},${z0.toFixed(1)});
+            float tilled=texture2D(bedMap,(floor(cell)+.5)/vec2(${width}.0,${depth}.0)).r;
+            vec2 edge=min(fract(cell),1.-fract(cell));
+            float rows=.85+.15*sin(cell.x*20.+.7*grit);
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.18,.091,.042)*rows*(1.+grit*.85),tilled*smoothstep(.012,.065,min(edge.x,edge.y)));
+        `);
     };
     scene.add(land);
     const water = new THREE.Mesh(new THREE.PlaneGeometry(width-1,depth-1,width-1,depth-1),new THREE.MeshPhongMaterial({transparent:true,depthWrite:false,vertexColors:true,color:0xffffff,shininess:70,specular:0xa6e2d9,envMap:sky,reflectivity:.24}));
@@ -255,7 +301,7 @@ async function play() {
         waterColors.push(color.r,color.g,color.b,.34+.52*depthHere);
     }
     water.geometry.setAttribute('color',new THREE.Float32BufferAttribute(waterColors,4));
-    const groups = new Map();
+    const groups = new Map(),undergrowth=new Map();
     for(const [x,z,type,rotation] of world.plants) {
         if (!groups.has(type)) groups.set(type,[]);
         groups.get(type).push([x,z,rotation]);
@@ -341,6 +387,11 @@ async function play() {
             if(isTree) pose.scale.setScalar(.94+.11*(.5+.5*Math.sin(x*13+z*7)));
             pose.updateMatrix();
             mesh.setMatrixAt(i,pose.matrix);
+            if(!isTree && type!=='wild_rock'){
+                const key=Math.round(x)+','+Math.round(z);
+                if(!undergrowth.has(key))undergrowth.set(key,[]);
+                undergrowth.get(key).push([mesh,i]);
+            }
         });
         scene.add(mesh);
     }));
@@ -367,61 +418,11 @@ async function play() {
         return actor;
     }
 
-    // Meadow turf: one tuft of leaning cards per grassy cell, swaying in the wind.
-    const sway={value:0};
-    if(world.turf){
-        const cells=[];
-        for(let j=0;j<depth-1;j++) for(let i=0;i<width-1;i++) if(world.turf[j*width+i]!=='0') cells.push([i,j,world.turf[j*width+i]==='2']);
-        let seed=7;
-        const random=()=>(seed=(seed*16807)%2147483647)/2147483647;
-        const points=[],coords=[],faces=[];
-        for(let card=0;card<7;card++){
-            const angle=card?Math.PI*2*(card+random()*.5-.25)/6:0, radius=card?.26+random()*.14:0;
-            const cx=radius*Math.cos(angle),cz=radius*Math.sin(angle),facing=random()*Math.PI*2;
-            const half=.28+random()*.09,tall=.26+random()*.14,lean=card%2?.06+random()*.08:tall*(.9+random()*.35);
-            const dx=Math.cos(facing)*half,dz=Math.sin(facing)*half,nx=-Math.sin(facing)*lean,nz=Math.cos(facing)*lean;
-            const u=Math.floor(random()*2)*.5,k=points.length/3;
-            points.push(cx-dx,-.03,cz-dz, cx+dx,-.03,cz+dz, cx+dx+nx,tall,cz+dz+nz, cx-dx+nx,tall,cz-dz+nz);
-            coords.push(u+.004,.004, u+.496,.004, u+.496,.996, u+.004,.996);
-            // Both windings: the back of a card is lit like its front.
-            faces.push(k,k+1,k+2,k,k+2,k+3,k,k+2,k+1,k,k+3,k+2);
-        }
-        const tuft=new THREE.BufferGeometry();
-        tuft.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
-        tuft.setAttribute('uv',new THREE.Float32BufferAttribute(coords,2));
-        // Lit like the ground beneath, whichever way a card faces.
-        tuft.setAttribute('normal',new THREE.Float32BufferAttribute(new Array(points.length/3).fill([0,1,0]).flat(),3));
-        tuft.setIndex(faces);
-        const blades=cutout(await texture('../district/textures/district_wild_turf.png'),THREE.FrontSide);
-        blades.onBeforeCompile=shader=>{
-            shader.uniforms.sway=sway;
-            shader.vertexShader='uniform float sway;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-                `#include <begin_vertex>
-                float gust=sway+instanceMatrix[3].x*.37+instanceMatrix[3].z*.23;
-                transformed.x+=(sin(gust)+.4*sin(gust*2.3))*.07*uv.y;
-                transformed.z+=cos(gust*.8)*.04*uv.y;`);
-        };
-        const turf=new THREE.InstancedMesh(tuft,blades,cells.length);
-        const pose=new THREE.Object3D(),up=new THREE.Vector3(0,1,0),slope=new THREE.Vector3(),spin=new THREE.Quaternion();
-        cells.forEach(([i,j,tall],n)=>{
-            const x=i+x0+.5,z=j+z0+.5;
-            pose.position.set(x,ground(x,z),z);
-            // Stand on the slope, then turn about it so that no two tufts match.
-            slope.set(ground(x-.5,z)-ground(x+.5,z),1,ground(x,z-.5)-ground(x,z+.5)).normalize();
-            pose.quaternion.setFromUnitVectors(up,slope).multiply(spin.setFromAxisAngle(up,random()*Math.PI*2));
-            const size=.9+random()*.3;
-            pose.scale.set(size,size*(tall?1.3:1),size); pose.updateMatrix();
-            turf.setMatrixAt(n,pose.matrix);
-        });
-        scene.add(turf);
-    }
-
     const wildlife=createWildlife(world),animals=wildlife.animals;
     const [person]=await Promise.all([spawn('resident'),...animals.map(async a=>{a.actor=await spawn(a.type);})]);
     const resident=person.body;
     resident.rotation.order='YXZ';
     const joints=person.joints;
-    const grip=joints.rodgripr,guide=joints.rodguider;
     const [swimLine,restLine]={resident:[1.02,1.41],mark:[1.10,1.42],lina:[1.12,1.43],ilya:[1.12,1.45]}[chosen];
     const prize=makeCatchFish(),rewardPoint=new THREE.Vector3();
     prize.visible=false;scene.add(prize);
@@ -431,6 +432,12 @@ async function play() {
     const fishing=fishingTrip(world,()=>resident.position,p=>{
         target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();hint.hidden=true;
     });
+    const garden=gardenWork(world,earth,poses,()=>resident.position,p=>{
+        target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();
+    },()=>fishing.interrupt());
+    const spade=await loadGardenSpade();spade.visible=false;scene.add(spade);
+    const plants=createGardenPlants(THREE,scene,world,ground,earth);
+    const soilVisual=gardenSoilVisuals(scene,earth,land,bedPixels,bedMap,world,ground,undergrowth);
     const float=new THREE.Group();
     const bulb=new THREE.Mesh(new THREE.SphereGeometry(1,12,8),new THREE.MeshPhongMaterial({color:0xf3e4b2}));
     bulb.scale.set(.023,.039,.023);
@@ -444,13 +451,13 @@ async function play() {
 
     let buoySpeed=0,floatSpeed=0,lastCast=null,lastStroke=-1,lastBite=false;
     function reset() {
-        buoySpeed=floatSpeed=0;motionState.stop();fishing.reset();
+        buoySpeed=floatSpeed=0;garden.cancel();motionState.stop();fishing.reset();
         resident.position.set(-4,ground(-4,36),36); resident.rotation.y=Math.PI+.85;
         yaw=.85; pitch=.59; target=null;
     }
     reset(); document.querySelector('#center').onclick=reset;
     function setStick(e) {
-        fishing.interrupt();
+        garden.cancel();fishing.interrupt();
         const r=pad.getBoundingClientRect();
         let x=(e.clientX-r.left-r.width/2)/35, y=(r.top+r.height/2-e.clientY)/35;
         const mag=Math.max(1,Math.hypot(x,y)); side=x/mag;forward=y/mag;
@@ -461,15 +468,22 @@ async function play() {
     function release() {joystick=null;side=forward=0;stick.style.transform='';}
     pad.onlostpointercapture=release;
     const canvas=renderer.domElement;
-    canvas.onpointerdown=e=>{if(look)return;look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0};canvas.setPointerCapture(e.pointerId);};
+    function fieldPoint(e){
+        const r=canvas.getBoundingClientRect();
+        ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
+        return ray.intersectObject(land)[0]?.point;
+    }
+    canvas.onpointerdown=e=>{if(look)return;if(garden.enabled)garden.begin(fieldPoint(e));look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0};canvas.setPointerCapture(e.pointerId);};
     canvas.onpointermove=e=>{
         if(!look||e.pointerId!==look.id)return;
+        if(garden.enabled){garden.drag(fieldPoint(e));return;}
         const dx=e.clientX-look.x,dy=e.clientY-look.y;
         look.moved+=Math.hypot(dx,dy);yaw+=dx*.005;pitch=clamp(pitch+dy*.003,.16,.95);
         look.x=e.clientX;look.y=e.clientY;
     };
     canvas.onpointerup=e=>{
         if(!look||e.pointerId!==look.id)return;
+        if(garden.enabled){garden.finish(fieldPoint(e));look=null;return;}
         if(look.moved<7) {
             const r=canvas.getBoundingClientRect();
             ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
@@ -490,7 +504,7 @@ async function play() {
         }
         hint.hidden=true;look=null;
     };
-    canvas.onlostpointercapture=()=>{look=null;};
+    canvas.onlostpointercapture=()=>{if(look&&garden.selection)garden.cancel();look=null;};
     window.addEventListener('keydown',e=>{keys.add(e.code);});
     window.addEventListener('keyup',e=>keys.delete(e.code));
     window.addEventListener('blur',()=>{keys.clear();release();look=null;});
@@ -501,11 +515,11 @@ async function play() {
         const h=side+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
         let dx=f*Math.sin(yaw)-h*Math.cos(yaw),dz=f*Math.cos(yaw)+h*Math.sin(yaw);
         const p=resident.position;
-        if(f||h){target=null;fishing.interrupt();}
+        if(f||h){target=null;garden.cancel();fishing.interrupt();}
         let remaining=null;
         if(target){
             dx=target.x-p.x;dz=target.z-p.z;remaining=Math.hypot(dx,dz);
-            if(remaining<.12){dx=dz=0;target=null;motionState.stop();}
+            if(remaining<.035){dx=dz=0;target=null;motionState.stop();}
             else {dx/=remaining;dz/=remaining;}
         }
         const movement=motionState.update(dx,dz,remaining,riverLevel-ground(p.x,p.z),dt);
@@ -530,25 +544,37 @@ async function play() {
             buoySpeed=(buoySpeed-7*impulse*dt)*decay;
             p.z=clamp(p.z+swimming*.09*dt,z0+3,z0+depth-4);
         }else {p.y=floorY;buoySpeed=0;}
-        fishing.update(now/1000);
+        garden.update(dt);fishing.update(now/1000);
         const cast=fishing.cast;
         const landing=cast&&cast.landing;
         const haul=landing?clamp((now/1000-landing.start)/1.2,0,1):0;
-        if(landing)person.play('reel',24,dt);
+        const dig=garden.action,phase=dig?dig.time/2.8:0;
+        const equip=cast?clamp((now/1000-cast.time)/1.2,0,1):1;
+        resident.rotation.x=dig?dig.pitch:0;
+        if(dig){resident.rotation.y=dig.yaw;person.play('dig',24,dt,phase);}
+        else if(landing)person.play('reel',24,dt);
+        else if(cast&&equip<1)person.play('equip',24,dt,equip);
         else if(cast)person.play('fish',24,dt);
         else if(swimming>.4)person.play(pace>.18?'swim':'tread',pace>.18?24*(.72+.2*pace):24,dt);
         else if(pace<.2)person.play('idle',24,dt);
         else if(pace<2.2)person.play('walk',24*1.05*pace/1.38,dt);
         else person.play('run',24*.72*pace/2.14,dt);
         prize.visible=!!landing;
-        rod.visible=thread.visible=float.visible=!!cast;
+        spade.visible=!!dig;
+        if(dig){
+            if(phase<.20||phase>=.92)restTool(spade,resident,phase<.20?poses.digPickup:poses.digDrop);
+            else placeGardenSpade(spade,joints);
+        }
+        plants.update(p.x,p.z,elapsed);
+        soilVisual.update(garden,spade);
+        rod.visible=!!cast;thread.visible=float.visible=!!cast && equip>=1;
         if(cast){
             resident.rotation.y=Math.atan2(cast.x-p.x,cast.z-p.z)+Math.PI;
-            grip.getWorldPosition(hand);
-            guide.getWorldPosition(along).sub(hand).normalize();
-            rod.position.copy(hand);rod.quaternion.setFromUnitVectors(up,along);
+            if(equip<.30)restTool(rod,resident,poses.equipPickup);
+            else placeGardenSpade(rod,joints);
+            hand.copy(rod.position);along.copy(up).applyQuaternion(rod.quaternion);
             tip.copy(hand).addScaledVector(along,1.72);
-            const arrival=Math.min(1,(performance.now()/1000-cast.time)/.38);
+            const arrival=Math.min(1,Math.max(0,performance.now()/1000-cast.time-1.2)/.38);
             if(lastCast!==cast){floatSpeed=0;float.position.copy(tip);waves.disturb(cast.x,cast.z,elapsed,.13);}
             if(arrival<1){
                 float.position.copy(tip).lerp(waterHit.set(cast.x,riverLevel,cast.z),arrival);
@@ -602,7 +628,7 @@ async function play() {
             shadow.quaternion.setFromUnitVectors(shadeAxis,normal);
         }
         waves.ripples.forEach((r,i)=>disturbances[i].set(r.x,r.z,r.time,r.force));
-        sway.value=elapsed*1.6; breeze.value=elapsed;
+        breeze.value=elapsed;
         const reach=cast?Math.hypot(cast.x-p.x,cast.z-p.z):0;
         const follow=9+Math.max(0,reach-4)*.48;
         const distance=follow*Math.cos(pitch);

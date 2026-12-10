@@ -14,7 +14,7 @@ import numpy as np
 from PIL import Image
 from scipy.spatial.transform import Rotation
 from resident_gait import ground_pose
-from resident_activities import add_grip_markers, fishing_hands, water_pose
+from resident_activities import action_pose, add_grip_markers, fishing_hands, standing_scale, water_pose
 
 root = Path(__file__).resolve().parents[1]
 system_pack=len(sys.argv)>3
@@ -159,6 +159,8 @@ doc['nodes'].append({'mesh':0,'skin':0,'name':'ResidentGeometry'})
 doc['scenes']=[{'nodes':[0,len(skeleton)]}];doc['scene']=0
 
 
+metrics=standing_scale(parts,pivots,skeleton)
+
 def pose(clip,t):
     phase=t*2*math.pi
     stride=math.sin(phase); breath=math.sin(phase)
@@ -182,16 +184,20 @@ def pose(clip,t):
     if clip=='Sit_Chair_Idle':shift[1]=-.34
     local={name:Rotation.from_euler('ZXY',[v[2],v[0],v[1]],degrees=True) for name,v in e.items()}
     if clip in ('Fishing','Reel'):
-        fishing_hands(local,pivots,skeleton,clip,t)
+        fishing_hands(local,pivots,skeleton,clip,t,metrics[1])
     return local,shift
 
 
 for clip,seconds in [('Idle',3.4),('Walking_A',1.05),('Running_A',.72),('Sit_Chair_Idle',3),
-                     ('Swim',1.44),('Tread',2.2),('Fishing',2.6),('Reel',1.2)]:
+                     ('Swim',1.44),('Tread',2.2),('Fishing',2.6),('Reel',1.2),('EquipRod',1.2),('Dig',2.8)]:
     ground_clip=clip in ("Idle","Walking_A","Running_A")
     count=max(12,round(seconds*(36 if ground_clip else 15)))+1
     if ground_clip:frames=[ground_pose(clip,t,skeleton,pivots) for t in np.linspace(0,1,count)]
     elif clip in ('Swim','Tread'):frames=[water_pose(clip,t,skeleton,pivots) for t in np.linspace(0,1,count)]
+    elif clip in ('EquipRod','Dig'):
+        count=round(seconds*36)+1
+        ready=pose('Fishing',0)[0]
+        frames=[action_pose(clip,t,pivots,skeleton,metrics,ready) for t in np.linspace(0,1,count)]
     else:frames=[pose(clip,t) for t in np.linspace(0,1,count)]
     times=acc(np.linspace(0,seconds,count),'SCALAR',bounds=True)
     samplers=[];channels=[]

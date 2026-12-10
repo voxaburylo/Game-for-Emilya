@@ -1,10 +1,10 @@
 """Water locomotion and the articulated right-hand grip in MakeHuman rest space."""
 import math
 import numpy as np
-from scipy.interpolate import CubicSpline
+from scipy.interpolate import CubicSpline, PchipInterpolator
 from scipy.spatial.transform import Rotation
 
-from resident_gait import aim, unit
+from resident_gait import aim, ground_pose, unit
 
 
 def palm(at):
@@ -23,51 +23,181 @@ def add_grip_markers(points,skeleton,index):
     axis,normal,tips=palm(at)
     width=np.linalg.norm(at('index1r')-at('pinky1r'))
     center=(at('middle1r')+at('ring1r'))*.5+width*(-.04*tips+.32*normal)
-    skeleton.extend([('rodgripr','handr',None),('rodguider','handr',None)])
-    return np.vstack([points,center,center+axis*.16])
+    skeleton.extend([('rodgripr','handr',None),('rodguider','handr',None),('toolright','handr',None)])
+    return np.vstack([points,center,center+axis*.16,center+normal*.12])
 
 
-def fishing_hands(local,points,skeleton,clip,t):
-    at=dict(zip((name for name,_,_ in skeleton),points)).__getitem__
-    parents={name:parent for name,parent,_ in skeleton}
-    pull=math.sin(min(1,t/.48)*math.pi/2)**2 if clip=='Reel' else 0
-    direction=unit(np.array([0.,.47+.98*pull,1.]))
-    length=np.linalg.norm(at('lowerarmr')-at('upperarmr'))+np.linalg.norm(at('handr')-at('lowerarmr'))
-    grip=at('upperarmr')+length*np.array([.14,-.50+.36*pull,.69-.17*pull])
-    # Solve each arm from the shoulder to its grip, bending the elbows outward.
-    # This keeps the second hand on the reel as the right wrist lifts the rod.
-    for side,sign in [('r',-1),('l',1)]:
+def unit_blend(start,end,t):
+    return start*Rotation.from_rotvec((start.inv()*end).as_rotvec()*t)
+
+
+def ease(t,start,end):
+    u=np.clip((t-start)/(end-start),0,1)
+    return u*u*(3-2*u)
+
+
+def world_joints(points,skeleton,local,shift):
+    positions={};rotations={}
+    at=dict(zip((n for n,_,_ in skeleton),points)).__getitem__
+    identity=Rotation.identity()
+    for name,parent,_ in skeleton:
+        if parent:
+            positions[name]=positions[parent]+rotations[parent].apply(at(name)-at(parent))
+            rotations[name]=rotations[parent]*local.get(name,identity)
+        else:
+            positions[name]=at(name)+shift;rotations[name]=local.get(name,identity)
+    return positions,rotations
+
+
+def standing_scale(parts,points,skeleton):
+    # Author handle positions and blade insertion in metres. Match the same
+    # skin-deformed idle bounds used by both the GLB loader and B3D exporter.
+    r,shift=ground_pose('Idle',0,skeleton,points)
+    poses,rots=world_joints(points,skeleton,r,shift)
+    transforms=np.asarray([rots[n].as_matrix()[1] for n,_,_ in skeleton])
+    heights=np.asarray([poses[n][1] for n,_,_ in skeleton])
+    y=[]
+    for pos,_,_,joints,weights,_ in parts:
+        local=pos[:,None,:]-points[joints]
+        py=np.einsum('vkj,vkj->vk',transforms[joints],local)+heights[joints]
+        y.append(np.sum(weights*py,axis=1))
+    ymin=min(ys.min() for ys in y);ymax=max(ys.max() for ys in y)
+    return ymin,1.76/(ymax-ymin)
+
+
+def solve_links(rest_upper,rest_lower,start,target,pole):
+    upper=np.linalg.norm(rest_upper);lower=np.linalg.norm(rest_lower)
+    delta=target-start
+    distance=np.clip(np.linalg.norm(delta),abs(upper-lower)+.002,upper+lower-.002)
+    line=unit(delta);pole=unit(pole-line*np.dot(line,pole))
+    reach=(upper*upper+distance*distance-lower*lower)/(2*distance)
+    hinge=start+line*reach+pole*math.sqrt(max(0,upper*upper-reach*reach))
+    a=aim(rest_upper,hinge-start)
+    b=aim(a.apply(rest_lower),start+line*distance-hinge)*a
+    return a,b
+
+
+def hold_tool(local,points,skeleton,shift,grip,axis,right,left_grip,curls,reach=(1.,1.)):
+    at=dict(zip((n for n,_,_ in skeleton),points)).__getitem__
+    pos,rot=world_joints(points,skeleton,local,shift)
+    for i,(side,sign,center) in enumerate([('r',-1,grip),('l',1,left_grip)]):
         arm,elbow,hand=(n+side for n in ('upperarm','lowerarm','hand'))
-        mirrored=lambda name:at(name[:-1]+side)
-        axis,normal,tips=palm(mirrored)
-        target_dir=direction if side=='r' else unit(direction+[.1,-.1,0])
-        back=unit(np.array([sign,0.,0.])-target_dir*(sign*target_dir[0]))
-        wrist_rot,_=Rotation.align_vectors([target_dir,back],[axis,-normal])
+        at_side=lambda name:at(name[:-1]+side)
+        palm_axis,normal,tips=palm(at_side)
+        wrist,_=Rotation.align_vectors([axis,-sign*right],[palm_axis,normal])
         width=np.linalg.norm(at('index1'+side)-at('pinky1'+side))
-        local_grip=(at('middle1'+side)+at('ring1'+side))*.5+width*(-.04*tips+.32*normal)
-        crank=math.sin(t*math.pi*6) if clip=='Reel' else 0
-        grip_center=grip if side=='r' else grip+length*np.array([.17,.09+.032*crank,.14+.03*math.cos(t*math.pi*6) if clip=='Reel' else .14])
-        target=grip_center-wrist_rot.apply(local_grip-at(hand))
-        joint_pos=at('hips').copy();base=Rotation.identity()
-        for name in ['hips','spine','chest','shoulder'+side]:
-            if parents[name]:joint_pos+=base.apply(at(name)-at(parents[name]))
-            base=base*local[name]
-        shoulder=joint_pos+base.apply(at(arm)-at('shoulder'+side))
-        u=np.linalg.norm(at(elbow)-at(arm));v=np.linalg.norm(at(hand)-at(elbow))
-        delta=target-shoulder;d=np.clip(np.linalg.norm(delta),abs(u-v)+.002,u+v-.002)
-        line=unit(delta);pole=np.array([sign*.75,-1,-.12]);pole=unit(pole-line*np.dot(line,pole))
-        reach=(u*u+d*d-v*v)/(2*d)
-        hinge=shoulder+line*reach+pole*math.sqrt(max(0,u*u-reach*reach))
-        upper_rot=aim(at(elbow)-at(arm),hinge-shoulder)
-        fore_rot=aim(upper_rot.apply(at(hand)-at(elbow)),shoulder+line*d-hinge)*upper_rot
-        local[arm]=base.inv()*upper_rot;local[elbow]=upper_rot.inv()*fore_rot
-        local[hand]=fore_rot.inv()*wrist_rot
+        marker=(at('middle1'+side)+at('ring1'+side))*.5+width*(-.04*tips+.32*normal)
+        target=center-wrist.apply(marker-at(hand))
+        upper,fore=solve_links(at(elbow)-at(arm),at(hand)-at(elbow),pos[arm],target,np.array([sign*.59,-1,-.27]))
+        parent=rot['shoulder'+side]
+        for node,goal in [(arm,parent.inv()*upper),(elbow,upper.inv()*fore),(hand,fore.inv()*wrist)]:
+            local[node]=unit_blend(local.get(node,Rotation.identity()),goal,reach[i])
         for digit in ('index','middle','ring','pinky','thumb'):
-            into=unit(at('middle2'+side)-at('thumb2'+side)) if digit=='thumb' else normal
+            inward=unit(at('middle2'+side)-at('thumb2'+side)) if digit=='thumb' else normal
             angles=(14,38,39) if digit=='thumb' else (46,72,46)
-            for i,angle in enumerate(angles,1):
-                d=at(digit+str(min(3,i+1))+side)-at(digit+str(min(2,i))+side)
-                local[digit+str(i)+side]=Rotation.from_rotvec(unit(np.cross(d,into))*math.radians(angle))
+            for j,angle in enumerate(angles,1):
+                tangent=at(digit+str(min(3,j+1))+side)-at(digit+str(min(2,j))+side)
+                local[digit+str(j)+side]=Rotation.from_rotvec(unit(np.cross(tangent,inward))*math.radians(angle*curls[i]))
+
+
+def shaft_side(direction,roll=0):
+    side=np.array([1.,0.,0.])
+    side=unit(side-direction*direction.dot(side))
+    return Rotation.from_rotvec(direction*math.radians(roll)).apply(side)
+
+
+def fishing_grip(at,clip,t):
+    pull=math.sin(min(1,t/.48)*math.pi/2)**2 if clip=='Reel' else 0
+    length=np.linalg.norm(at('lowerarmr')-at('upperarmr'))+np.linalg.norm(at('handr')-at('lowerarmr'))
+    return (at('upperarmr')+length*np.array([.14,-.50+.36*pull,.69-.17*pull]),
+            unit(np.array([0.,.47+.98*pull,1.])))
+
+
+def reel_hand(grip,axis,right,scale,turn):
+    front=np.cross(right,axis)
+    # Crank centre in rod space, plus the small crank turn during the lift.
+    return grip+(.030*right+(.105+.013*math.sin(turn))*axis+(.042+.013*(1-math.cos(turn)))*front)/scale
+
+
+def fishing_hands(local,points,skeleton,clip,t,scale):
+    at=dict(zip((n for n,_,_ in skeleton),points)).__getitem__
+    grip,axis=fishing_grip(at,clip,t)
+    right=shaft_side(axis)
+    other=reel_hand(grip,axis,right,scale,t*6*math.pi if clip=='Reel' else 0)
+    hold_tool(local,points,skeleton,np.zeros(3),grip,axis,right,other,(1,1))
+
+
+# Curves contain measured right grip (metres), direction, torso pitch, knee
+# drop, torso yaw, and shaft roll. Right grip marks the lower hand on a spade.
+dig_keys=np.array([
+    # t     grip x    y    z    shaft x  y    z    lean   sink   twist  roll
+    [0,    -.21,1.01,.32,  -.16,-.97,.17,  8,   .025,  -6,    0],
+    [.20,  -.21,1.01,.32,  -.16,-.97,.17,  8,   .025,  -6,    0],
+    [.34,  -.10,1.20,.30,  -.19,-.86,.47,  2,   .002,  -2,   -8],
+    [.44,  -.09,1.04,.34,  -.18,-.95,.28, 23,   .09,   -4,   -2],
+    [.49,  -.08, .91,.38,  -.16,-.97,.20, 33,   .15,   -5,    0],
+    [.57,  -.09, .96,.37,  -.22,-.87,.43, 29,   .14,   -9,   -4],
+    [.66,  -.17,1.12,.34,  -.49,-.55,.68, 12,   .05,  -22,  -13],
+    [.75,  -.23,1.24,.28,  -.86,-.14,.48,  3,   .014, -33,  -52],
+    [.80,  -.24,1.22,.24,  -.92,-.06,.37,  4,   .01,  -36,  -77],
+    [.92,  -.21,1.01,.32,  -.16,-.97,.17,  8,   .025,  -6,    0],
+    [1,    -.21,1.01,.32,  -.16,-.97,.17,  8,   .025,  -6,    0],
+])
+dig_curve=PchipInterpolator(dig_keys[:,0],dig_keys[:,1:])
+
+
+def action_stance(points,skeleton,lean,drop,twist,scale):
+    # Solve the legs separately after lowering the pelvis. The feet remain on
+    # their original floor contact points while body weight shifts to the tool.
+    base,shift=ground_pose('Idle',0,skeleton,points)
+    feet,_=world_joints(points,skeleton,base,shift)
+    shift=shift+np.array([drop*.10,-drop,-drop*.34])/scale
+    tilt=lambda x,y:Rotation.from_euler('yx',[y,x],degrees=True)
+    hips=tilt(lean*.20,twist*.53);spine=tilt(lean*.75,twist*.76);chest=tilt(lean,twist)
+    base['hips']=hips;base['spine']=hips.inv()*spine;base['chest']=spine.inv()*chest
+    neck=tilt(lean*.67,twist*.53);head=tilt(lean*.52,twist*.36)
+    base['neck']=chest.inv()*neck;base['head']=neck.inv()*head
+    at=dict(zip((n for n,_,_ in skeleton),points)).__getitem__
+    posed,_=world_joints(points,skeleton,base,shift)
+    for s in ['l','r']:
+        leg,knee,foot=(n+s for n in ['thigh','shin','foot'])
+        u,v=solve_links(at(knee)-at(leg),at(foot)-at(knee),posed[leg],feet[foot],np.array([0.,0.,1.]))
+        base[leg]=hips.inv()*u;base[knee]=u.inv()*v;base[foot]=v.inv()
+    return base,shift
+
+
+def action_pose(clip,t,points,skeleton,metrics,ready):
+    floor,scale=metrics
+    at=dict(zip((n for n,_,_ in skeleton),points)).__getitem__
+    if clip=='Dig':
+        frame=dig_curve(t)
+        active=ease(t,0,.17)*(1-ease(t,.92,1))
+        local,shift=action_stance(points,skeleton,frame[6]*active,frame[7]*active,frame[8]*active,scale)
+        grip=frame[:3]/scale+[0,floor,0];axis=unit(frame[3:6]);right=shaft_side(axis,frame[9])
+        other=grip-.38*axis/scale
+        reach=(ease(t,0,.20)*(1-ease(t,.93,1)),ease(t,.09,.30)*(1-ease(t,.93,1)))
+        curled=ease(t,.17,.24)*(1-ease(t,.89,.95))
+        hold_tool(local,points,skeleton,shift,grip,axis,right,other,(curled,ease(t,.23,.32)*(1-ease(t,.88,.95))),reach)
+    else:
+        # Pick the rod up from its low bank rest. The supporting hand joins
+        # at the reel once the butt has cleared the ground.
+        lower=ease(t,0,.28)*(1-ease(t,.37,.89))
+        local,shift=action_stance(points,skeleton,68*lower,.50*lower,-10*lower,scale)
+        pickup=np.array([-.19,.27,.36])/scale+[0,floor,0]
+        parked=unit(np.array([-.06,-.14,.99]))
+        grip,end_axis=fishing_grip(at,'Fishing',0)
+        lift=ease(t,.33,.88)
+        grip=(1-lift)*pickup+lift*grip
+        axis=unit((1-lift)*parked+lift*end_axis);right=shaft_side(axis)
+        other=reel_hand(grip,axis,right,scale,0)
+        hold_tool(local,points,skeleton,shift,grip,axis,right,other,
+                  (ease(t,.255,.35),ease(t,.48,.68)),(ease(t,0,.29),ease(t,.33,.64)))
+        # Finish in the exact first pose of the existing fishing idle.
+        blend=ease(t,.76,1)
+        for name in set(local)|set(ready):
+            local[name]=unit_blend(local.get(name,Rotation.identity()),ready.get(name,Rotation.identity()),blend)
+        shift*=1-blend
+    return local,shift
 
 
 # One arm's path relative to an upright body, before pitching it onto the

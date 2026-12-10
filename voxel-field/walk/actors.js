@@ -6,7 +6,7 @@ async function loadForestActor(type, height, model=type) {
     body.add(scene);
     const mixer=new THREE.AnimationMixer(scene);
     const actions=new Map(animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
-    const clips=type==='resident'?{idle:'Idle',walk:'Walking_A',run:'Running_A',swim:'Swim',tread:'Tread',fish:'Fishing',reel:'Reel'}:{idle:'Idle',browse:'Eating',walk:'Walk',run:'Gallop'};
+    const clips=type==='resident'?{idle:'Idle',walk:'Walking_A',run:'Running_A',swim:'Swim',tread:'Tread',fish:'Fishing',reel:'Reel',equip:'EquipRod',dig:'Dig'}:{idle:'Idle',browse:'Eating',walk:'Walk',run:'Gallop'};
     const joints={};
     scene.traverse(node=>{
         if(node.isBone)joints[node.name]=node;
@@ -21,7 +21,7 @@ async function loadForestActor(type, height, model=type) {
     scene.scale.setScalar(scale);
     scene.position.y=-box.min.y*scale;
     scene.rotation.y=Math.PI;
-    return {body,joints,duration:name=>actions.get(clips[name]).getClip().duration,play(name,rate,dt){
+    return {body,joints,duration:name=>actions.get(clips[name]).getClip().duration,play(name,rate,dt,progress){
         const action=actions.get(clips[name]);
         if(action!==running){
             const travel=name==='walk'||name==='run';
@@ -29,11 +29,12 @@ async function loadForestActor(type, height, model=type) {
             const phase=running.time/running.getClip().duration;
             action.reset().setEffectiveWeight(1).play();
             if(travel&&previousTravel)action.time=phase*action.getClip().duration;
-            if(name==='reel'){action.setLoop(THREE.LoopOnce,1);action.clampWhenFinished=true;}
+            if(name==='reel'||name==='dig'||name==='equip'){action.setLoop(THREE.LoopOnce,1);action.clampWhenFinished=true;}
             if(running)running.crossFadeTo(action,.22,false);
             running=action;
         }
         action.timeScale=Math.max(.02,Math.min(2.6,rate/24));
+        if(progress!==undefined){action.timeScale=0;action.time=Math.min(.999999,progress)*action.getClip().duration;}
         mixer.update(dt);
     }};
 }

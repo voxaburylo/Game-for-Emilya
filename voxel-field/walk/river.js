@@ -6,7 +6,7 @@ function surveyHeight(world, x, z) {
     const v = clamp(z - world.z + .5, 0, world.depth - 1.001);
     const i = Math.floor(u), j = Math.floor(v), k = j * world.width + i;
     const a = u - i, b = v - j, h = world.heights, stride = world.width;
-    return .5 + .5 * ((1-b)*((1-a)*h[k]+a*h[k+1]) + b*((1-a)*h[k+stride]+a*h[k+stride+1]));
+    return .5 + .5 * ((1-b)*((1-a)*h[k]+a*h[k+1]) + b*((1-a)*h[k+stride]+a*h[k+stride+1])) + (world.earth?.offset(x,z)||0);
 }
 
 // The same wave field drives the mesh, flotation and hit testing. Transient
@@ -73,7 +73,7 @@ function fishingTrip(world, position, walkTo) {
     }
     function start(now){
         const p=position(); cast={...bank.float,origin:{x:p.x,z:p.z},time:now};
-        bank=null;walkTo(null);bite=now+3+Math.random()*3;missed=bite+3.5;
+        bank=null;walkTo(null);bite=now+4.2+Math.random()*3;missed=bite+3.5;
         show('Следи за поплавком');
     }
     function reel(now){

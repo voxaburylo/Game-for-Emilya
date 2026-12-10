@@ -114,7 +114,7 @@ end
 
 -- Sample the wrist markers baked alongside each native animation.
 local function tackle_pose(line,player,phase)
-    local track=line.landing and line.grip.reel or line.grip.fish
+    local track=line.landing and line.grip.reel or line.elapsed<1.2 and line.grip.equip or line.grip.fish
     local frame=math.max(0,math.min(1,phase))*(#track-1)
     local index=math.min(#track-1,math.floor(frame)+1)
     local a,b,t=track[index],track[index+1],frame-index+1
@@ -180,13 +180,16 @@ function fishing.use(player, pos)
     local skin=player:get_properties().mesh:match("district_trail_(%w+)%.b3d") or "resident"
     line={float=float,start=start,surface=surface,elapsed=0,yaw=yaw,grip=grips[skin] or grips.resident}
     line.rod=mt.add_entity(start,"district:fishing_rod")
-    local _,tip=tackle_pose(line,player,0)
+    local _,tip=tackle_pose(line,player,.30)
     line.thread=mt.add_entity(tip,"district:fishing_line")
     set_line(line.thread,tip,surface)
-    poses[name]="fish"
+    if line.thread then line.thread:set_properties({is_visible=false}) end
+    float:set_properties({is_visible=false})
+    poses[name]="equip"
+    player:set_animation({x=466,y=495},24,.18,false)
     active[name] = line
     notice(player, "Заброс! Следи за поплавком.", 6)
-    mt.after(2.5 + math.random()*3, function()
+    mt.after(3.7 + math.random()*3, function()
         if active[name] ~= line then return end
         local current = mt.get_player_by_name(name)
         if not current or not float:get_pos() then finish(name); return end
@@ -227,7 +230,14 @@ mt.register_globalstep(function(dt)
                 if player then caption(player,line.label) end
                 finish(name)
             end
+        elseif line.elapsed<1.2 then
+            tackle_pose(line,player,math.max(.30,line.elapsed/1.2))
         elseif line.float:get_pos() and math.floor(line.elapsed*8)~=line.last_tick then
+            if poses[name]=="equip" then
+                poses[name]="fish";player:set_animation({x=360,y=422},24,.18,true)
+                if line.thread then line.thread:set_properties({is_visible=true}) end
+                line.float:set_properties({is_visible=true})
+            end
             line.last_tick=math.floor(line.elapsed*8)
             local y=.025*math.sin(3*line.elapsed)+(line.biting and -.04+.03*math.sin(14*line.elapsed) or 0)
             local pos=vector.offset(line.surface,0,y,0)

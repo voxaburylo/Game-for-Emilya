@@ -4,3 +4,9 @@
 #catch{background:#173c36ed;border-radius:10px;padding:6px 10px;font-size:14px;max-width:58vw}
 
 #fish-reward{position:fixed;z-index:3;transform:translate(-50%,-100%);color:white;font:600 18px system-ui,sans-serif;white-space:nowrap;text-shadow:0 1px 3px #21372b;pointer-events:none}
+
+#gardening{position:fixed;display:flex;gap:5px;align-items:center;right:max(12px,env(safe-area-inset-right));bottom:calc(max(18px,env(safe-area-inset-bottom)) + 54px);min-height:44px}
+#seeds{border:0;border-radius:16px;background:#f2f5ed;color:#233c32;padding:10px 6px;min-height:44px;font:inherit;max-width:105px}
+#spade[aria-pressed="true"]{background:#294b38;color:white;box-shadow:inset 0 0 0 2px #c7dabb}
+#angling{bottom:calc(max(18px,env(safe-area-inset-bottom)) + 109px)}
+#hint{max-width:min(72vw,440px);bottom:124px}

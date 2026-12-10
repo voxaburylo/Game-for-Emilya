@@ -502,6 +502,7 @@ local function walk_to(player, destination)
 end
 
 local fishing = dofile(modpath .. "/fishing.lua")
+dofile(modpath .. "/garden.lua")
 
 local function interact_plan(stack, player, target)
     if not player or not player:is_player() then return stack end

@@ -76,7 +76,7 @@ local function animate(player, state, dt)
     if state.clip == clip then
         state.avatar:set_animation_frame_speed(rate)
     else
-        state.avatar:set_animation(clip, rate, 0.18, clip~=clips.reel)
+        state.avatar:set_animation(clip, rate, 0.18, clip~=clips.reel and clip~=clips.equip and clip~=clips.dig)
     end
     state.clip, state.rate = clip, rate
 end
