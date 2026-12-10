@@ -13,11 +13,22 @@ const ResidentChoice=(()=>{
         for(const [id,name] of cast){
             const card=document.createElement('label');
             const radio=document.createElement('input');radio.type='radio';radio.name='resident';radio.value=id;radio.checked=id===selected;
-            const image=document.createElement('img');image.src=new URL(id+'-portrait.jpg',base);image.alt='';
+            const image=document.createElement('img');image.src=(typeof ResidentFace!=='undefined'&&ResidentFace.portrait(id))||new URL(id+'-portrait.jpg',base);image.alt='';
             const label=document.createElement('span');label.textContent=name;card.append(radio,image,label);options.append(card);
         }
         const start=document.createElement('button');start.type='submit';start.textContent='Начать игру';
-        form.append(title,options,start);dialog.append(form);document.body.append(dialog);dialog.showModal();
+        form.append(title,options);
+        if(typeof editResidentFace==='function'){
+            const edit=document.createElement('button');edit.type='button';edit.textContent='Настроить лицо';
+            edit.onclick=async()=>{
+                const id=form.elements.resident.value;
+                if(await editResidentFace(id,cast.find(([key])=>key===id)[1])){
+                    options.querySelector('input:checked + img').src=ResidentFace.portrait(id)||new URL(id+'-portrait.jpg',base);
+                }
+            };
+            form.append(edit);
+        }
+        form.append(start);dialog.append(form);document.body.append(dialog);dialog.showModal();
         dialog.addEventListener('cancel',event=>event.preventDefault());
         return new Promise(resolve=>{form.onsubmit=event=>{
             event.preventDefault();selected=form.elements.resident.value;

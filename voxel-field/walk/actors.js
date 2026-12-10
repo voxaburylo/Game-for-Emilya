@@ -1,6 +1,13 @@
 'use strict';
 async function loadForestActor(type, height, model=type) {
     const {scene,animations}=await new THREE.GLTFLoader().loadAsync('models/'+model+'.glb');
+    if(type==='resident'&&typeof ResidentFace!=='undefined'){
+        const face=ResidentFace.read(model);
+        if(ResidentFace.keys.some(key=>face[key]>=0)){
+            const sheet=face.brows>=0?await ResidentFace.artwork():null;
+            ResidentFace.prepare(scene,model)?.apply(face,sheet);
+        }
+    }
     const body=new THREE.Group();
     body.name=type;
     body.add(scene);
