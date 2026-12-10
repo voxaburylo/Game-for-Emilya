@@ -22,7 +22,7 @@
     <meta property="og:image" content="https://basalt-shore-voxel.bold-titan-5774.chatgpt.site/riverside-preview.jpg">
     <meta property="og:image:alt" content="Житель перед домом на Липовой аллее, вид сверху и сбоку">
     <link rel="stylesheet" href="riverside.css">
-  <link rel="stylesheet" href="walk/residents.css"><script src="walk/residents.js"></script>
+  <link rel="stylesheet" href="walk/residents.css"><link rel="stylesheet" href="ui/interface.css"><script src="walk/residents.js"></script>
   </head>
   <body>
     <noscript>Для запуска игры включи JavaScript в настройках браузера.</noscript>
@@ -261,7 +261,7 @@
           const args = LuantiArgs.fromQueryString(window.location.search);
           args.gameid = 'mineclone2';
           args.packs = Array.from({length: 7}, (_, i) => 'mineclone2-' + (i + 1));
-          const districtPack = 'riverside-903f7d848441';
+          const districtPack = 'riverside-22ed0848c577';
           const riverside = !['classic', 'voxelibre'].includes(params.get('world'));
           if (riverside) {
               document.documentElement.classList.add('riverside-game');

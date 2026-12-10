@@ -17,9 +17,9 @@ function lifeHud(earth,garden,walkTo){
     function announce(message){
         const hint=find('hint');hint.textContent=message;hint.hidden=false;
     }
-    function row(label,detail,fn,disabled=false){
+    function row(label,detail,art,fn,disabled=false){
         const b=document.createElement('button'),small=document.createElement('small');
-        b.type='button';b.append(label);small.textContent=detail;b.append(small);
+        b.type='button';b.setAttribute('data-art',art);b.append(label);small.textContent=detail;b.append(small);
         b.disabled=disabled;b.onclick=()=>{close();fn();};list.append(b);
     }
     function drawMenu(){
@@ -28,16 +28,16 @@ function lifeHud(earth,garden,walkTo){
         list.replaceChildren();
         if(bed?.crop){
             const crop=gardenCrops[bed.crop],seconds=Math.max(0,Math.ceil((bed.planted+crop.seconds*1000-Date.now())/1000));
-            if(seconds===0&&bed.covered)row('Собрать урожай','3 с · +₵ '+crop.income+' · +5 опыта',()=>garden.startAt(p,'harvest'));
-            else row('Растёт',seconds+' с до сбора',()=>{},true);
+            if(seconds===0&&bed.covered)row('Собрать урожай','3 с · +₵ '+crop.income+' · +5 опыта','confirm',()=>garden.startAt(p,'harvest'));
+            else row('Растёт',seconds+' с до сбора','sprout',()=>{},true);
         }else if(bed){
             for(const [id,c] of Object.entries(gardenCrops)){
-                row('Посадить · '+c.name,'₵ '+c.price+' · 3 с · рост '+c.seconds+' с',()=>garden.startAt(p,id),family.coins<c.price);
+                row('Посадить · '+c.name,'₵ '+c.price+' · 3 с · рост '+c.seconds+' с','sprout',()=>garden.startAt(p,id),family.coins<c.price);
             }
         }else if(!earth.landscapeAt(p.x,p.z)&&earth.workable(p.x,p.z)){
-            row('Вскопать','3 с · +2 опыта',()=>garden.startAt(p,'dig'));
+            row('Вскопать','3 с · +2 опыта','tools',()=>garden.startAt(p,'dig'));
         }
-        row('Идти сюда','',()=>{garden.cancel();walkTo(p);});
+        row('Идти сюда','','arrow',()=>{garden.cancel();walkTo(p);});
     }
     function open(p,event){
         cell={x:Math.round(p.x),z:Math.round(p.z)};

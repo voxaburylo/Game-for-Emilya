@@ -138,7 +138,7 @@ local function show(player, view, message)
         district_ui.theme(9.6,7.4),
         label(0.35, 0.45, "Мебель · план пола"),
         label(0.35, 0.96, "Выберите предмет и клетку"),
-        "button[6.15,1.2;3.05,0.62;table;Стол]",
+        district_ui.button(6.15,1.2,3.05,0.62,"table","Стол",view.kind == "table"),
         "button[6.15,1.93;3.05,0.62;chair;Стул]",
         label(6.2, 2.91, types[view.kind]),
         string.format("button[6.15,3.28;3.05,0.62;turn;Поворот · %d°]", view.facing * 90),

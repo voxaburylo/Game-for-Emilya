@@ -1,0 +1,96 @@
+/* Atlas coordinates use complete square cells, including transparent padding. */
+[data-art]::before {
+    content:""; display:inline-block; width:var(--icon-size,24px); height:var(--icon-size,24px);
+    flex:none; vertical-align:middle; pointer-events:none;
+    background-image:var(--sheet,url(symbols.webp)); background-size:var(--grid,800% 200%);
+    background-position:var(--col,0%) var(--row,0%); background-repeat:no-repeat;
+}
+[data-art="cancel"]{--col:0%}
+[data-art="confirm"]{--col:14.2857%}
+[data-art="house"]{--col:28.5714%}
+[data-art="gear"]{--col:42.8571%}
+[data-art="arrow"]{--col:57.1429%}
+[data-art="trash"]{--col:85.7143%}
+[data-art="coin"]{--col:85.7143%;--row:100%}
+[data-art="star"]{--col:100%;--row:100%}
+:is([data-art="room"],[data-art="sprout"],[data-art="plants"],[data-art="yard"],[data-art="tools"]){--sheet:url(catalog.webp);--grid:600% 300%;--row:100%}
+[data-art="room"]{--col:0%;--row:0%}
+[data-art="sprout"]{--col:20%}
+[data-art="plants"]{--col:40%}
+[data-art="yard"]{--col:60%}
+[data-art="tools"]{--col:100%}
+
+#life-hud .life-card,#life-menu>div,#landscape-menu,.resident-choice,.river-start a {
+    color:#473421; background:transparent; border:0; box-shadow:none;
+    border-image:url(panel.webp) 24 27 31 fill / 13px 13px 15px / 0 stretch;
+}
+#family-bar{padding:9px 13px 12px;gap:10px}
+#wallet{display:flex;align-items:center;gap:4px;padding-left:9px;border-color:#d6c2a2}
+#family-bar progress {
+    appearance:none; background:#e8d3b9; border:1px solid #bf9a73; border-radius:9px;
+    width:50px;height:7px;overflow:hidden;color:#58ae56;
+}
+#xp::-webkit-progress-bar{background:#e8d3b9}
+#xp::-webkit-progress-value{background:#52a956 url(experience-fill.webp) center/auto 100%}
+#xp::-moz-progress-bar{background:#52a956 url(experience-fill.webp) center/auto 100%}
+#life-menu summary,#close-actions {
+    background:none;border:none;box-shadow:none;display:grid;place-items:center;padding:0;--icon-size:42px;
+    min-width:44px;min-height:44px;
+}
+#life-menu>div{padding:12px}
+#life-menu a,#life-menu button,#life-menu #center{display:flex;align-items:center;gap:8px;min-height:44px;background:transparent;color:#493925}
+#life-menu button:hover,#life-menu a:hover{background:#e9d7b9}
+#life-menu button#life-sound{padding-left:42px}
+#landscape-menu h2,#goals-panel h2,#hero-panel h2,.resident-choice h1 {
+    justify-self:center;box-sizing:border-box;width:fit-content;max-width:100%;
+    margin:0 auto 9px;padding:5px 24px 9px;line-height:1.2;color:white;
+    background:url(title-ribbon.webp) center/100% 100% no-repeat;text-shadow:0 1px 2px #19495d;text-align:center;
+}
+#landscape-menu{padding:12px 13px 16px;max-height:min(62dvh,480px)}
+#landscape-menu button,#life-hud #action-list button {
+    display:flex;align-items:center;justify-content:flex-start;gap:6px;color:#45331e;min-height:44px;
+    border:1px solid #d8c2a4;border-radius:8px;background:#fbf2df;box-shadow:inset 0 1px 1px #fff;
+}
+#landscape-menu button[aria-pressed="true"]{background:#e2f0d4;border-color:#578448;box-shadow:inset 0 0 0 1px #578448}
+#landscape-menu [data-tool="walk"]{margin-top:8px;background:transparent;border:0}
+#action-list button small{margin-left:auto;flex:0 1 48%;color:#65543e;text-align:right;line-height:1.25}
+#life-hud #action-list button:disabled{opacity:.60}
+#life-hud #cell-actions{width:min(272px,calc(100vw - 16px));padding:9px 11px 13px}
+#life-hud #goals-toggle {
+    display:grid;column-gap:5px;grid-template-columns:25px 1fr;justify-items:start;align-content:center;
+    padding:6px 12px 9px;min-height:48px;
+}
+#goals-toggle::before{grid-column:1;grid-row:1/3;align-self:center}
+#goals-toggle b,#goal-name{grid-column:2}
+#goals-panel,#hero-panel{padding:12px 16px 18px}
+#hero-toggle{padding:6px 13px 9px}
+#hero-face{border:1px solid #bb986e}
+#gardening{gap:4px}
+#gardening button,.resident-choice button,.river-shell .river-actions button,.river-shell .river-nature,.river-nav-menu,.river-nav-build {
+    --face:url(button-blue.webp);display:inline-flex;align-items:center;justify-content:center;gap:4px;
+    min-height:44px;color:#14344a;background:transparent;border:0;box-shadow:none;
+    border-image:var(--face) 31 46 38 fill / 16px 18px 19px / 0 stretch;
+    padding:7px 13px 10px;font-weight:700;text-shadow:0 1px 1px #ffffff92;
+}
+#gardening #design,.resident-choice button,.river-shell .river-enter{--face:url(button-green.webp);color:#113923}
+#gardening #spade,.river-shell .river-build{--face:url(button-gold.webp);color:#50350a}
+#gardening button[aria-pressed="true"]{outline:2px solid #385d3b;outline-offset:-3px}
+.seed-picker{display:flex;align-items:center;gap:2px;min-height:44px;padding:0 7px;--icon-size:23px;border-image:url(panel.webp) 25 fill / 13px}
+#gardening #seeds{background:transparent;color:#473421;padding:4px 0;max-width:88px}
+.resident-choice{padding:clamp(18px,4vw,32px)}
+.resident-choice label{background:#efe3cd;border-color:#d6b998}
+.resident-choice label:has(:checked){border-color:#39748b;background:#e2edf0;box-shadow:0 0 0 1px #39748b}
+.resident-choice button{display:block;width:auto;min-width:48%;margin:12px auto 0;padding-inline:20px}
+.river-nav-build::before,.river-nav-menu::before,.river-nature::before,.river-actions button::before,.river-sheet button::before{margin-right:4px}
+.river-start a{padding:12px 20px 14px 70px;position:relative}
+.river-start a::before{position:absolute;left:18px;top:50%;transform:translateY(-50%);--icon-size:40px}
+:is(#life-hud,#landscape-menu,#gardening,.resident-choice,.river-shell) :is(button,a,summary,select):focus-visible{outline:3px solid #285f78;outline-offset:1px}
+@media(max-width:420px){
+    #gardening button{font-size:13px;padding:7px 9px 10px;--icon-size:20px}
+    #gardening{gap:2px}#gardening #seeds{font-size:13px;max-width:76px}
+    #hint{max-width:calc(100vw - 28px)}
+}
+@media(max-width:600px){
+    #gardening{top:calc(max(10px,env(safe-area-inset-top)) + 54px);bottom:auto}
+    #landscape-menu{top:calc(max(10px,env(safe-area-inset-top)) + 101px);bottom:auto;max-height:calc(100dvh - 178px)}
+}

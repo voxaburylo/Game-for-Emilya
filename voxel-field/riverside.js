@@ -65,7 +65,7 @@ const DistrictFront = (() => {
 
     function choose() {
         const shell=document.createElement('section');shell.className='river-shell';
-        shell.innerHTML='<header><h1>Прибрежный район</h1><div class="river-map-tools"><span class="choose">Выбери участок на карте</span><button type="button" class="river-nature">В лес</button></div></header><div class="river-map"><canvas aria-hidden="true"></canvas></div><div class="river-card"><span class="river-address"></span><div class="river-actions"><button class="river-enter">Жизнь</button><button class="river-build">Строительство</button></div></div>';
+        shell.innerHTML='<header><h1>Прибрежный район</h1><div class="river-map-tools"><span class="choose">Выбери участок на карте</span><button type="button" class="river-nature" data-art="plants">В лес</button></div></header><div class="river-map"><canvas aria-hidden="true"></canvas></div><div class="river-card"><span class="river-address"></span><div class="river-actions"><button class="river-enter" data-art="house">Жизнь</button><button class="river-build" data-art="tools">Строительство</button></div></div>';
         document.body.append(shell);
         const map=shell.querySelector('.river-map'),canvas=map.querySelector('canvas');
         let selected=2;
@@ -142,7 +142,7 @@ const DistrictFront = (() => {
         const nav = document.createElement('nav');
         nav.className = 'river-hud';
         nav.setAttribute('aria-label', 'Действия в районе');
-        nav.innerHTML = '<button class="river-nav-menu" type="button">Меню</button><button class="river-nav-build" type="button">Строить</button>';
+        nav.innerHTML = '<button class="river-nav-menu" data-art="gear" type="button">Меню</button><button class="river-nav-build" data-art="tools" type="button">Строить</button>';
         const overlay = document.createElement('div');
         overlay.className = 'river-modal';
         overlay.hidden = true;
@@ -152,7 +152,7 @@ const DistrictFront = (() => {
         sheet.setAttribute('aria-modal', 'true');
         sheet.setAttribute('aria-labelledby', 'river-sheet-title');
         overlay.append(sheet);
-        sheet.innerHTML = '<h2 id="river-sheet-title">Прибрежный район</h2><p>Коснись дорожки, чтобы житель пошёл туда. Проведи пальцем по свободной части экрана, чтобы повернуть камеру.</p><button class="river-resume">Продолжить игру</button><button class="river-full">На весь экран</button><button class="river-export">Скачать сохранение</button><button class="river-leave">К карте района</button>';
+        sheet.innerHTML = '<h2 id="river-sheet-title">Прибрежный район</h2><p>Коснись дорожки, чтобы житель пошёл туда. Проведи пальцем по свободной части экрана, чтобы повернуть камеру.</p><button class="river-resume" data-art="arrow">Продолжить игру</button><button class="river-full">На весь экран</button><button class="river-export" data-art="confirm">Скачать сохранение</button><button class="river-leave" data-art="house">К карте района</button>';
         document.body.append(nav, overlay);
         const menuButton = nav.querySelector('.river-nav-menu');
         const resume = sheet.querySelector('.river-resume');
