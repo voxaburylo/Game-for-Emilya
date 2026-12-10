@@ -25,6 +25,7 @@ async function loadForestActor(type, height, model=type) {
             ResidentFace.prepare(scene,model)?.apply(face,sheet,images);
         }
     }
+    const expression=type==='resident'&&typeof residentExpressions==='function'?residentExpressions(scene):null;
     scene.scale.setScalar(scale);
     scene.position.y=-box.min.y*scale;
     scene.rotation.y=Math.PI;
@@ -32,7 +33,7 @@ async function loadForestActor(type, height, model=type) {
         bone:joints[n],position:new THREE.Vector3(),rotation:new THREE.Quaternion()
     })):[];
     let restoreContacts=false;
-    return {body,joints,duration:name=>actions.get(clips[name]).getClip().duration,play(name,rate,dt,progress){
+    return {body,joints,react:kind=>expression?.react(kind),duration:name=>actions.get(clips[name]).getClip().duration,play(name,rate,dt,progress){
         if(restoreContacts)for(const b of contactBones){
             b.bone.position.copy(b.position);b.bone.quaternion.copy(b.rotation);
         }
@@ -49,7 +50,7 @@ async function loadForestActor(type, height, model=type) {
         }
         action.timeScale=Math.max(.02,Math.min(2.6,rate/24));
         if(progress!==undefined){action.timeScale=0;action.time=Math.min(.999999,progress)*action.getClip().duration;}
-        mixer.update(dt);
+        mixer.update(dt);expression?.update(dt);
         restoreContacts=name==='harvest';
         if(restoreContacts)for(const b of contactBones){
             b.position.copy(b.bone.position);b.rotation.copy(b.bone.quaternion);

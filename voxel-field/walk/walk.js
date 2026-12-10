@@ -536,13 +536,13 @@ async function play() {
     const motionState=residentMotion();
     const fishing=fishingTrip(world,earth,()=>resident.position,p=>{
         target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();hint.hidden=true;
-    });
+    },person.react);
     const garden=gardenWork(world,earth,poses,()=>resident.position,p=>{
         target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();
     },()=>fishing.interrupt(),overlay);
     const life=lifeHud(earth,garden,p=>{
         fishing.interrupt();target=new THREE.Vector3(p.x,ground(p.x,p.z),p.z);
-    });
+    },person.react);
     const focusRing=new THREE.Mesh(new THREE.RingGeometry(.45,.50,40),
         new THREE.MeshBasicMaterial({color:0xbaf5cf,side:THREE.DoubleSide,transparent:true,opacity:.88,depthWrite:false}));
     const ringNormal=new THREE.Vector3(),ringAxis=new THREE.Vector3(0,0,1),pinPoint=new THREE.Vector3();

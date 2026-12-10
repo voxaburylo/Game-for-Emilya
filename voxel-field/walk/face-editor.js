@@ -1,24 +1,22 @@
 'use strict';
 async function editResidentFace(id,name){
     const face=ResidentFace.read(id);
-    const tabs=['Брови','Глаза','Нос','Губы','Мимика','Уши','Волосы','Головные уборы','Очки'];
+    const tabs=['Брови','Глаза','Нос','Рот','Уши','Волосы','Головные уборы','Очки'];
     const names=[
         ['Густые','Прямые','Мягкая дуга','Тёмные','С изломом','Светлые','Каштановые','Рыжие'],
         ['Карие','Ореховые','Голубые','Зелёные','Янтарные','Серые','Тёмно-карие','Оливковые'],
         ['Классический','Узкий','Округлый','Широкий','Короткий','Прямой','Выразительный','Тонкий'],
-        ['Мягкий контур','Широкие','Полные','Коралловые','Розовые','Выразительные','Объёмные','С улыбкой']
+        ['Мягкий контур','Тонкие','Полные','Коралловые','Розовые','Тёмные','Объёмные','С чётким контуром']
     ];
     names[2].push(...['Мягкий кончик','Тонкая спинка','Приподнятый','Сглаженный','Широкая спинка','Узкий кончик','Длинная спинка','Округлые крылья','Широкий кончик','Выступающий','Плавная спинка','Мягкие крылья','Широкое основание','Низкая спинка','Полные крылья','Изогнутая спинка','Широкая переносица','Компактная спинка']);
-    names[3].push(...['Естественные','Лёгкая улыбка','Широкая улыбка','Асимметричная улыбка','Бархатные','Приоткрытые','Открытый рот','Опущенные уголки','Коралловая улыбка','Зубы в улыбке','Округлый контур','Боковая улыбка','Сомкнутые','Приоткрытая улыбка','Изогнутые','Мягкая улыбка','Тёмный контур','Нежная улыбка']);
-    names.push(['Спокойствие','Разговор','Радость','Удивление','Возглас','Вдох','Полуулыбка','Улыбка','Смех','Восторг','Усмешка','Раздумье','Оживление','Приветствие','Ответ','Поцелуй','Восклицание','Широкая улыбка','Шёпот','Кривая улыбка','Нерешительность','Серьёзность','Печаль','Испуг','Напряжение','Покой','Изумление','Довольство'],
-        ...['ears','hair','hat','glasses'].map(key=>ResidentWardrobe.labels[key]));
+    names.push(...['ears','hair','hat','glasses'].map(key=>ResidentWardrobe.labels[key]));
     const dialog=document.createElement('dialog');dialog.className='face-editor';
     dialog.setAttribute('aria-labelledby','face-title');
-    dialog.innerHTML='<header><h2 id="face-title"></h2><button type="button" class="face-close" aria-label="Закрыть">×</button></header><div class="face-view"><div class="face-stage" tabindex="0" role="group" aria-label="Ракурс лица. Проведи по лицу или используй клавиши со стрелками."><p role="status">Загружаем лицо…</p></div><i class="item-angle" aria-hidden="true" hidden></i></div><p class="face-gesture">Проведи по лицу, чтобы повернуть</p><select class="face-category" aria-label="Раздел внешности"></select><div class="face-tabs" role="group" aria-label="Черты лица"></div><div class="face-options" role="group"></div><footer><button class="face-reset">Исходная черта</button><button class="face-save">Готово</button></footer>';
+    dialog.innerHTML='<header><h2 id="face-title"></h2><button type="button" class="face-close" aria-label="Закрыть">×</button></header><div class="face-view"><div class="face-stage" tabindex="0" role="group" aria-label="Ракурс лица. Проведи по лицу или используй клавиши со стрелками."><p role="status">Загружаем лицо…</p></div><i class="item-angle" aria-hidden="true" hidden></i></div><p class="face-gesture">Проведи по лицу, чтобы повернуть</p><nav class="feature-grid" aria-label="Выбери черту лица или аксессуар"></nav><section class="feature-detail" hidden><div class="feature-bar"><button type="button" class="feature-back" aria-label="Назад к выбору черты">‹ Назад</button><h3></h3><button class="face-reset">Сбросить</button></div><div class="face-options" role="group"></div></section><footer><button class="face-save">Готово</button></footer>';
     const find=s=>dialog.querySelector(s);
     find('h2').textContent='Внешность · '+name;
     const stage=find('.face-stage'),status=find('[role="status"]');
-    let category=0,renderer,portraitScene,model,shape,sheet,camera,target;
+    let category=-1,renderer,portraitScene,model,shape,sheet,camera,target;
     const apply=find('.face-save');apply.disabled=true;
     let yaw=0,pitch=0,drag=null;
     function render(){
@@ -57,34 +55,48 @@ async function editResidentFace(id,name){
         for(const [i,label] of names[category].entries()){
             const b=document.createElement('button');b.type='button';b.title=label;b.setAttribute('aria-label',label);
             b.setAttribute('aria-pressed',String(face[key]===i));const icon=document.createElement('i');
-            const extra=category>=4||((category===2||category===3)&&i>=8);
-            if(extra){
-                const cols={expression:7,ears:5,hair:6,hat:6,glasses:6,nose:6,lips:6}[key];
-                const offset=category===2||category===3?8:0,index=i-offset;
-                const rows=Math.ceil((names[category].length-offset)/cols);
-                icon.style.backgroundImage='url(../ui/wardrobe/'+key+'.webp)';
-                icon.style.backgroundSize=(cols*100)+'% '+(rows*100)+'%';
-                icon.style.backgroundPosition=(index%cols)*100/(cols-1)+'% '+Math.floor(index/cols)*100/(rows-1)+'%';
-                icon.style.aspectRatio='120/92';
-            }else icon.style.backgroundPosition=(i*100/7)+'% '+(category*100/3)+'%';
+            preview(icon,key,i,category);
             b.append(icon);b.onclick=()=>{face[key]=i;drawOptions();box.children[i].focus();update();};box.append(b);
         }
-        [...find('.face-tabs').children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i===category)));
         find('.face-reset').disabled=face[key]===-1;
-        find('.face-reset').textContent=key==='hat'?'Снять убор':key==='glasses'?'Снять очки':key==='expression'?'Сбросить мимику':'Исходный вариант';
+        find('.face-reset').textContent=['hat','glasses'].includes(key)?'Снять':'Сбросить';
     }
-    const categorySelect=find('.face-category');
+    function preview(icon,key,index,tab){
+        const grids={ears:[5,3],hair:[6,6],hat:[6,4],glasses:[6,3],lips:[4,2]};
+        if(key==='nose'&&index>=8)grids.nose=[6,3];
+        let col=index,row=tab,cols=8,rows=4;
+        if(grids[key]){
+            [cols,rows]=grids[key];
+            const cell=key==='nose'?index-8:index;
+            col=cell%cols;row=Math.floor(cell/cols);
+            icon.style.backgroundImage='url(../ui/wardrobe/'+(key==='lips'?'lip-shapes':key)+'.webp)';
+            icon.style.aspectRatio=key==='lips'?'120/72':'120/92';
+        }
+        icon.style.backgroundSize=cols*100+'% '+rows*100+'%';
+        icon.style.backgroundPosition=col*100/(cols-1)+'% '+row*100/(rows-1)+'%';
+    }
+    const grid=find('.feature-grid'),detail=find('.feature-detail');
     function selectCategory(i){
-        category=i;categorySelect.value=String(i);drawOptions();
-        find('.face-options').scrollTop=0;render();
+        category=i;grid.hidden=true;detail.hidden=false;
+        find('.feature-bar h3').textContent=tabs[i];drawOptions();
+        find('.face-options').scrollTop=0;find('.feature-back').focus();render();
     }
-    categorySelect.onchange=()=>selectCategory(Number(categorySelect.value));
-    for(const [i,label] of tabs.entries()){
-        const option=document.createElement('option');option.value=String(i);option.textContent=label;categorySelect.append(option);
-        const b=document.createElement('button');b.type='button';b.textContent=label;b.onclick=()=>selectCategory(i);find('.face-tabs').append(b);
+    function categories(){
+        const last=category;category=-1;detail.hidden=true;grid.hidden=false;
+        grid.replaceChildren();
+        for(const [i,label] of tabs.entries()){
+            const key=ResidentFace.keys[i],b=document.createElement('button');
+            b.type='button';b.setAttribute('aria-label',label);
+            const icon=document.createElement('i'),caption=document.createElement('span');
+            icon.setAttribute('aria-hidden','true');caption.textContent=label;
+            preview(icon,key,face[key]>=0?face[key]:0,i);b.append(icon,caption);
+            b.onclick=()=>selectCategory(i);grid.append(b);
+        }
+        if(last>=0)grid.children[last].focus();render();
     }
+    find('.feature-back').onclick=categories;
     find('.face-reset').onclick=()=>{face[ResidentFace.keys[category]]=-1;drawOptions();update();};
-    drawOptions();
+    categories();
     function orbit(dx,dy){
         yaw=(yaw-dx*.012)%(Math.PI*2);
         pitch=Math.max(-.44,Math.min(.44,pitch+dy*.009));
@@ -106,6 +118,7 @@ async function editResidentFace(id,name){
     };
     find('.face-close').onclick=()=>dialog.close();
     document.body.append(dialog);dialog.showModal();
+    dialog.addEventListener('cancel',e=>{if(category>=0){e.preventDefault();categories();}});
     const result=new Promise(resolve=>dialog.addEventListener('close',()=>{
         target=null;shape?.dispose();disposeModel(model);
         renderer?.dispose();renderer?.forceContextLoss();dialog.remove();

@@ -1,6 +1,6 @@
 'use strict';
 
-function lifeHud(earth,garden,walkTo){
+function lifeHud(earth,garden,walkTo,react=()=>{}){
     const find=id=>document.getElementById(id);
     const panel=find('cell-actions'), list=find('action-list'),title=find('action-title');
     const goals=find('goals-panel'), profile=find('hero-panel');
@@ -77,6 +77,7 @@ function lifeHud(earth,garden,walkTo){
                 const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=disabled;
                 b.onclick=()=>{
                     const ok=earth.useFood(id,action,hero);
+                    if(ok&&action==='eat')react(Object.hasOwn(fishStock,id)?'sad':'smile');
                     const result=action==='sell'?spec.name+' −1 · +₵ '+spec.sale:action==='cook'?'Готово. Рыба в запасах.':
                         Object.hasOwn(fishStock,id)?'Сырая рыба невкусная. Сытость +'+Math.min(5,100-satiety)+'.':'Вкусно! Сытость +'+Math.min(25,100-satiety)+'.';
                     find(action==='sell'?'sale-note':'food-note').textContent=ok?result:'Действие недоступно.';
@@ -123,6 +124,7 @@ function lifeHud(earth,garden,walkTo){
         const action=garden.action;
         const activity=fishing?.biting?'fishing-float':action?.kind==='dig'?'garden-spade':action?.kind==='plant'?'garden-seeds':'';
         const harvested=family.picked>previousPicked && action?.kind==='harvest';
+        if(harvested)react('smile');
         const newAction=activity && activity!==lastActivity;
         const shouldShow=newAction && (activity==='fishing-float'||lastThought===-Infinity||time-lastThought>2500);
         if(harvested||shouldShow||!greeted||time<visibleUntil){

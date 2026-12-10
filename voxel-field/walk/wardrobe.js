@@ -1,6 +1,6 @@
 'use strict';
 const ResidentWardrobe=(()=>{
-    const ranges={brows:8,eyes:8,nose:26,lips:26,expression:28,ears:15,hair:36,hat:22,glasses:14};
+    const ranges={brows:8,eyes:8,nose:26,lips:8,ears:15,hair:36,hat:22,glasses:14};
     const labels={
         hair:['Короткая волна','Косая чёлка','Афро','Взъерошенные','Ёжик','Светлые пряди','Пепельное каре','Боб','Волны с чёлкой','Слоистая стрижка','Зачёс назад','Медные волны','Высокий хвост','Два пучка','Длинные прямые','Высокий пучок','Боковая коса','Длинные медные','Короткий каштан','Тёмная чёлка','Мелкие кудри','Короткий фейд','Текстурные пряди','Светлая чёлка','Высокая укладка','Гладкая волна','Боковой пробор','Кудри','Рваная чёлка','Светлые пики','Небрежный пучок','Тёмные слои','Дреды','Удлинённый зачёс','Светлые слои','Длинные волны'],
         hat:['Синяя кепка','Шапка с помпоном','Панама','Кепка назад','Горчичная шапка','Козырёк','Канотье','Федора','Берет','Походная шляпа','Кепи','Ушанка','Соломенная шляпа','Поварской колпак','Праздничный колпак','Шапка с ушками','Ковбойская шляпа','Повязка','Рыжая кепка назад','Шляпа с бантом','Ободок с ушками','Розовый берет'],
@@ -19,12 +19,10 @@ const ResidentWardrobe=(()=>{
         const files=[];
         if(face.hair>=0||face.hat>=0)files.push('hair-wrap');
         if(face.hat>=0)files.push('hat-wrap');
-        if(face.expression>=0)files.push('expression-paint');
-        else if(face.lips>=8)files.push('lips-paint');
         return Object.fromEntries(await Promise.all(files.map(async f=>[f,await image(f)])));
     }
     const profiles=['crop','sweep','curl','spike','buzz','spike','bob','bob','wave','shag','slick','wave','tail','buns','long','bun','braid','wave','crop','sweep','curl','buzz','spike','sweep','quiff','quiff','slick','curl','shag','spike','bun','shag','locs','slick','shag','long'];
-    function headwear(skin,base,top,ear,id){
+    function headwear(skin,base,top,ear,id,ears){
         const sk=skin.skeleton,idx=sk.bones.findIndex(b=>b.name==='head');
         const group=new THREE.Group();
         const scale=(top.y-base.y)/.108;
@@ -164,16 +162,22 @@ const ResidentWardrobe=(()=>{
         }
         function earrings(i){
             if(i<10)return;
-            for(const sign of [-1,1]){
-                const x=sign*(Math.abs(ear.x)/scale+.001),y=(ear.y-base.y)/scale-.009;
+            for(const {lobe,helix} of ears){
+                const side=Math.sign(lobe.x);
+                const l=lobe.clone().sub(origin).divideScalar(scale);
+                const h=helix.clone().sub(origin).divideScalar(scale);
                 const metal=mat(i===11||i===12?0xc2c4cf:0xe0b351,{metalness:.48});
+                function hoop(p,r){
+                    const obj=mesh(new THREE.TorusGeometry(r,.00115,8,24),metal,p.x,p.y-r+.0006,p.z);
+                    obj.rotation.y=side*.48;
+                }
                 if(i===11||i===13){
-                    const ring=mesh(new THREE.TorusGeometry(.008,.0018,7,22),metal,x,y-.006,.002);ring.rotation.y=sign*.63;
-                    if(i===13)mesh(new THREE.TorusGeometry(.005,.0013,6,18),metal,x+sign*.002,y+.016,-.003);
+                    hoop(l,.0054);
+                    if(i===13)hoop(h,.0036);
                 }else{
-                    oval(x,y,.003,.0038,.0038,.0038,metal);
-                    if(i===12)oval(x+sign*.003,y+.018,-.004,.0025,.0025,.0025,metal);
-                    if(i===14)oval(x,y,.006,.0026,.0026,.0026,mat(sign>0?0xbd6383:0x80a8bf));
+                    oval(l.x+side*.0012,l.y,l.z,.0026,.0026,.0026,metal);
+                    if(i===12)oval(h.x+side*.0012,h.y,h.z,.0018,.0018,.0018,metal);
+                    if(i===14)oval(l.x+side*.0028,l.y,l.z+.0006,.0018,.0018,.0018,mat(side>0?0xbd6383:0x80a8bf));
                 }
             }
         }

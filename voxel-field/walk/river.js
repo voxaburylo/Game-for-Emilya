@@ -35,7 +35,7 @@ function riverSurface() {
     return {ripples,height,disturb};
 }
 
-function fishingTrip(world, earth, position, walkTo) {
+function fishingTrip(world, earth, position, walkTo, react=()=>{}) {
     const label=document.querySelector('#catch');
     const reward=document.querySelector('#fish-reward');
     let cast=null,bank=null,bite=0,missed=0,biting=false,landed=null;
@@ -75,14 +75,14 @@ function fishingTrip(world, earth, position, walkTo) {
     function reel(now){
         if(!cast||cast.landing)return;
         if(now<bite||now>missed){
-            reset();show('Рыба ушла. Коснись воды для нового заброса.');return;
+            reset();react('sad');show('Рыба ушла. Коснись воды для нового заброса.');return;
         }
         const perch=Math.random()<.65;
         const name=perch?'Окунь':'Форель';
         if(!earth.recordCatch(perch?'perch':'trout')){
             show('Не удалось сохранить улов. Освободи место и попробуй снова.');return;
         }
-        cast.landing={start:now,name,perch};
+        cast.landing={start:now,name,perch};react('smile');
         reward.setAttribute('data-art',perch?'fishing-perch':'fishing-trout');
         landed={name,at:now+1.08};biting=false;show('');
     }
@@ -101,8 +101,8 @@ function fishingTrip(world, earth, position, walkTo) {
         if(!cast)return;
         if(cast.landing){if(now-cast.landing.start>=1.25)reset();return;}
         if(Math.hypot(p.x-cast.origin.x,p.z-cast.origin.z)>1){reset();return;}
-        if(now>missed){reset();show('Рыба ушла. Коснись воды для нового заброса.');return;}
-        if(now>=bite&&!biting){biting=true;show('Клюёт! Коснись поплавка или воды');}
+        if(now>missed){reset();react('sad');show('Рыба ушла. Коснись воды для нового заброса.');return;}
+        if(now>=bite&&!biting){biting=true;react('open');show('Клюёт! Коснись поплавка или воды');}
     }
     reset();
     return {reset,update,tap,reel,positionReward,interrupt(){if(cast||bank)reset();},get cast(){return cast;},get biting(){return biting;}};

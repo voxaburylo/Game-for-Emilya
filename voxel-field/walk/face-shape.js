@@ -9,6 +9,8 @@ const ResidentFace=(()=>{
         const result=defaults();
         try{
             const value=JSON.parse(localStorage.getItem(storage(id)));
+            const previousLips=[0,7,2,7,5,4,0,1,3,2,5,7,1,6,4,0,5,3];
+            if(!value?.version&&Number.isInteger(value?.lips)&&value.lips>=8&&value.lips<26)result.lips=previousLips[value.lips-8];
             for(const k of keys)if(Number.isInteger(value?.[k])&&value[k]>=0&&value[k]<ResidentWardrobe.ranges[k])result[k]=value[k];
         }catch{}
         return result;
@@ -16,15 +18,19 @@ const ResidentFace=(()=>{
     const portraits=new Map();
     function portrait(id){
         if(portraits.has(id))return portraits.get(id);
-        try{const data=JSON.parse(localStorage.getItem(storage(id)))?.portrait;
+        try{const saved=JSON.parse(localStorage.getItem(storage(id)));
+            if(!saved?.version&&(saved?.expression>=0||saved?.lips>=0||saved?.ears>=0))return null;
+            const data=saved?.portrait;
             return typeof data==='string'&&data.startsWith('data:image/jpeg;base64,')?data:null;
         }catch{return null;}
     }
     function save(id,value,image){
-        if(keys.every(k=>value[k]===-1))image=null;
+        const settings=defaults();
+        for(const k of keys)if(Number.isInteger(value[k])&&value[k]>=0&&value[k]<ResidentWardrobe.ranges[k])settings[k]=value[k];
+        if(keys.every(k=>settings[k]===-1))image=null;
         portraits.set(id,image);
-        session.set(id,{...value});
-        try{localStorage.setItem(storage(id),JSON.stringify({...value,portrait:image}));}catch{}
+        session.set(id,settings);
+        try{localStorage.setItem(storage(id),JSON.stringify({...settings,version:2,portrait:image}));}catch{}
     }
     let swatches;
     function artwork(){
@@ -36,13 +42,10 @@ const ResidentFace=(()=>{
     }
     // UVs on all four MakeHuman skins share the same rotated head island.
     const noseShapes=[[1,.002],[.80,.008],[1.24,-.004],[1.32,.009],[.96,-.005],[.88,.004],[1.22,.013],[.82,-.006]];
-    const lipShapes=[[1,.003],[1.16,-.002],[1.06,.005],[1.22,.001],[.90,.003],[1.08,.006],[1.14,.005],[1.19,-.001]];
+    const lipShapes=[[1,.98],[1.03,.78],[1.05,1.17],[1.08,1.02],[.95,.98],[1,1.09],[1.07,1.20],[1.04,.91]];
     noseShapes.push([1.08,.006],[.93,.001],[.96,.008],[1.04,-.003],[1.10,.009],[.89,-.004],
         [1.14,.006],[1.03,-.003],[1.19,.007],[1.25,.011],[1.09,.004],[1.21,-.005],
         [1.34,.008],[1.30,.003],[1.35,.012],[1.19,.014],[1.25,.005],[1.22,-.002]);
-    lipShapes.push([1,.002],[1.12,.002],[1.26,.004],[1.15,.004],[1.02,.007],[.88,.005],
-        [.94,.008],[.95,.004],[1.16,.002],[1.28,.006],[.91,.007],[1.18,.003],
-        [1.05,-.003],[1.03,.008],[.93,.005],[1.11,.004],[1.08,.006],[1.13,.001]);
     const earShapes=[[1,1,0],[1.06,1.08,.001],[.87,1.12,.003],[1.15,.98,.002],[.90,.88,-.001],
         [.93,1.21,.003],[.89,.87,0],[.82,1.10,.001],[1.25,1.02,.004],[1.05,.91,0]];
     const lipColors=['#995e57','#955951','#8b5053','#b55b57','#a36b78','#804b4b','#875052','#9e635c'];
@@ -73,14 +76,19 @@ const ResidentFace=(()=>{
         const landmark=closestUV(867);
         const center=(u,v)=>new THREE.Vector3().fromBufferAttribute(pos,closestUV(u,v));
         const noseCenter=center(895),lipCenter=center(931);
-        const earCenter=center(865,387),earSamples=[];
-        const wear=ResidentWardrobe.headwear(skin,center(867),center(670),earCenter,id);
+        const earSamples=[];
+        const ears=[671,387].map(v=>({center:center(860,v),lobe:center(884,v),helix:center(842,v)}));
+        const wear=ResidentWardrobe.headwear(skin,center(867),center(670),center(865,387),id,ears);
         for(let i=0;i<pos.count;i++){
             const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i);
-            if(Math.abs(Math.abs(x)-earCenter.x)<.021&&Math.abs(y-earCenter.y)<.039&&Math.abs(z-earCenter.z)<.026){
-                const side=Math.sign(x);
-                const weight=Math.exp(-(((Math.abs(x)-earCenter.x)/.019)**2+((y-earCenter.y)/.037)**2+((z-earCenter.z)/.022)**2));
-                earSamples.push([i,x,y,z,side,weight]);
+            const side=Math.sign(x),ear=ears[x<0?0:1].center;
+            const outward=side*(x-ear.x);
+            const radius=((y-ear.y)/.043)**2+((z-ear.z)/.030)**2;
+            if(outward>-.015&&radius<1){
+                // Keep the attachment to the skull still; smoothly taper the free outer ear.
+                const t=Math.min(1,(outward+.015)/.017);
+                const weight=t*t*(3-2*t)*(1-radius)**2;
+                earSamples.push([i,x,y,z,side,weight,ear.y]);
             }
             if(Math.abs(x)>.07||Math.abs(y-noseCenter.y)>.08||Math.abs(z-noseCenter.z)>.06)continue;
             // Adjacent faces may live on different UV islands around lips and nostrils.
@@ -102,26 +110,26 @@ const ResidentFace=(()=>{
         function apply(face,sheet,images={}){
             wear.apply(face,images);
             if(originalHair)originalHair.visible=!(face.hair>=0||face.hat>=0);
-            const nose=noseShapes[face.nose]||[1,0],lip=lipShapes[face.lips]||[1,0];
+            const nose=noseShapes[face.nose]||[1,0],lip=lipShapes[face.lips]||[1,1];
             const geometryKey=[face.nose,face.lips,face.ears??-1].join(',');
             if(geometryKey!==lastShape){
                 lastShape=geometryKey;
                 for(const [i,x,y,z,n,l] of samples){
-                    pos.setXYZ(i,x*(1+(nose[0]-1)*n+(lip[0]-1)*l),y+(face.lips===7?Math.abs(x)*.16*l:0),z+nose[1]*n+lip[1]*l);
+                    pos.setXYZ(i,x*(1+(nose[0]-1)*n+(lip[0]-1)*l),y+(lip[1]-1)*(y-lipCenter.y)*l,z+nose[1]*n);
                 }
                 const [width,height,offset]=earShapes[face.ears]||[1,1,0];
-                for(const [i,x,y,z,side,w] of earSamples){
-                    pos.setXYZ(i,x+side*w*(offset+(width-1)*.021),y+w*(height-1)*(y-earCenter.y),z);
+                for(const [i,x,y,z,side,w,cy] of earSamples){
+                    pos.setXYZ(i,x+side*w*(offset+(width-1)*.021),y+w*(height-1)*(y-cy),z);
                 }
                 pos.needsUpdate=true;
                 // Preserve the authored smooth normals at split UV vertices.
 
             }
             if(brows)brows.visible=face.brows<0;
-            const paint=[face.eyes,face.brows,face.lips,face.expression].join(',');
+            const paint=[face.eyes,face.brows,face.lips].join(',');
             if(paint===lastPaint)return;
             lastPaint=paint;
-            if(face.eyes<0&&face.brows<0&&face.lips<0&&!(face.expression>=0)){
+            if(face.eyes<0&&face.brows<0&&face.lips<0){
                 faceMaterial.map=source;
                 return;
             }
@@ -145,17 +153,23 @@ const ResidentFace=(()=>{
             }
             ctx.save();ctx.transform(0,-1,1,0,640,850);
             if(face.brows>=0)ctx.drawImage(sheet,face.brows*144,0,144,72,263,173,115,53);
-            if(face.expression>=0||face.lips>=8){
-                const expr=face.expression>=0,index=expr?face.expression:face.lips-8,cols=expr?7:6;
-                ctx.drawImage(images[expr?'expression-paint':'lips-paint'],index%cols*120,Math.floor(index/cols)*72,120,72,289,273,62,38);
-            }else if(face.lips>=0){
-                ctx.globalCompositeOperation='multiply';
-                ctx.translate(320,292);ctx.scale(23,12);
-                const g=ctx.createRadialGradient(0,0,0,0,0,1);
-                g.addColorStop(0,lipColors[face.lips]);g.addColorStop(1,'transparent');
-                ctx.fillStyle=g;ctx.globalAlpha=.56;ctx.fillRect(-1,-1,2,2);
+            ctx.restore();
+            if(face.lips>=0){
+                // Tint only existing lip pigment, without drawing a new outline or seam.
+                const patch=ctx.getImageData(908,504,43,53),pixels=patch.data;
+                const color=new THREE.Color(lipColors[face.lips]).convertLinearToSRGB();
+                for(let j=0;j<pixels.length;j+=4){
+                    const u=908+j/4%43,v=504+Math.floor(j/4/43);
+                    const region=Math.max(0,1-((u-930)/18)**2-((v-529)/23)**2);
+                    const pigment=Math.min(1,Math.max(0,(pixels[j+2]-pixels[j+1]+10)/25));
+                    const blend=.28*region*pigment;
+                    const lum=.42*pixels[j]+.44*pixels[j+1]+.14*pixels[j+2];
+                    const targetLum=255*(.42*color.r+.44*color.g+.14*color.b);
+                    for(const [k,c] of [color.r,color.g,color.b].entries())pixels[j+k]+=(255*c+lum-targetLum-pixels[j+k])*blend;
+                }
+                ctx.putImageData(patch,908,504);
             }
-            ctx.restore();texture.needsUpdate=true;
+            texture.needsUpdate=true;
             faceMaterial.map=texture;
         }
         return {apply,focus(){
@@ -166,3 +180,77 @@ const ResidentFace=(()=>{
     }
     return {read,save,portrait,defaults,keys,artwork,prepare};
 })();
+
+// Generate relative facial poses on the resident's customized mesh in bind space.
+function residentExpressions(scene){
+    let skin;
+    scene.traverse(mesh=>{
+        const uv=mesh.geometry?.attributes.uv;
+        if(mesh.isSkinnedMesh&&uv&&uv.getX(0)<.5&&uv.getY(0)<.5)skin=mesh;
+    });
+    if(!skin)return null;
+    const geo=skin.geometry,pos=geo.attributes.position,uv=geo.attributes.uv;
+    let nearest=Infinity,seam=0;
+    for(let i=0;i<pos.count;i++){
+        const d=(2048*uv.getX(i)-929)**2+(2048*uv.getY(i)-529)**2;
+        if(d<nearest){nearest=d;seam=i;}
+    }
+    const cy=pos.getY(seam),cz=pos.getZ(seam);
+    const poses=['smile','sad','open'];
+    const targets=poses.map(name=>{
+        const attr=new THREE.BufferAttribute(new Float32Array(pos.count*3),3);attr.name=name;
+        return attr;
+    });
+    for(let i=0;i<pos.count;i++){
+        const x=pos.getX(i),y=pos.getY(i)-cy,z=pos.getZ(i)-cz;
+        if(Math.abs(x)>.075||Math.abs(y)>.055||Math.abs(z)>.04)continue;
+        const corner=Math.exp(-(((Math.abs(x)-.022)/.017)**2+(y/.014)**2+(z/.026)**2));
+        const cheek=Math.exp(-(((Math.abs(x)-.034)/.019)**2+((y-.012)/.020)**2+(z/.026)**2));
+        targets[0].setXYZ(i,Math.sign(x)*corner*.0026,corner*.0048+cheek*.0017,cheek*.0011);
+        targets[1].setXYZ(i,-Math.sign(x)*corner*.0008,-corner*.0042,corner*.0006);
+        const u=2048*uv.getX(i),v=2048*uv.getY(i);
+        // The lips fold inward at the seam. Their neighboring surface loops
+        // sit at almost the same height, but belong to different sides.
+        const lower=u>908&&u<953&&Math.abs(v-529)<23?Number(u>=930):1-THREE.MathUtils.smoothstep(y,-.004,.003);
+        const jaw=Math.exp(-((x/.024)**2+(y/.031)**2+(z/.022)**2));
+        targets[2].setXYZ(i,0,jaw*(.0016-.010*lower),-.0014*lower*jaw);
+    }
+    geo.morphTargetsRelative=true;geo.morphAttributes.position=targets;skin.updateMorphTargets();
+    const weights=skin.morphTargetInfluences,from=[0,0,0];
+    let active=-1,time=0,interior;
+    function addInterior(){
+        const head=skin.skeleton.bones.findIndex(b=>b.name==='head');
+        if(head<0)return;
+        const anchor=new THREE.Group();
+        anchor.matrix.copy(skin.skeleton.boneInverses[head]).multiply(skin.bindMatrix)
+            .multiply(new THREE.Matrix4().makeTranslation(0,cy,cz-.0015));
+        anchor.matrixAutoUpdate=false;skin.skeleton.bones[head].add(anchor);
+        const g=new THREE.PlaneGeometry(.038,.009,16,1),p=g.attributes.position;
+        for(let i=0;i<p.count;i++){
+            const x=p.getX(i),t=x/.019;
+            p.setXYZ(i,x,p.getY(i)*Math.sqrt(Math.max(0,1-t*t)),-.0045*t*t);
+        }
+        const map=new THREE.TextureLoader().load('models/mouth-interior.webp');
+        map.colorSpace=THREE.SRGBColorSpace;
+        interior=new THREE.Mesh(g,new THREE.MeshBasicMaterial({map,color:0xc0aaa5}));
+        interior.visible=false;anchor.add(interior);
+    }
+    const smooth=t=>t*t*(3-2*t);
+    return {react(kind){
+        const next=poses.indexOf(kind);if(next<0)return;
+        if(next===2&&!interior)addInterior();
+        for(let i=0;i<3;i++)from[i]=weights[i];
+        active=next;time=0;
+    },update(dt){
+        if(active<0)return;
+        time+=dt;
+        const hold=active===2?.70:1.30;
+        const rise=smooth(Math.min(1,time/.26)),fall=1-smooth(Math.min(1,Math.max(0,(time-hold)/.62)));
+        for(let i=0;i<3;i++)weights[i]=from[i]*(1-rise)+(i===active?rise*fall:0);
+        if(interior){
+            interior.visible=weights[2]>.05;
+            interior.scale.y=weights[2];interior.position.y=-.0033*weights[2];
+        }
+        if(time>=hold+.62)active=-1;
+    }};
+}
