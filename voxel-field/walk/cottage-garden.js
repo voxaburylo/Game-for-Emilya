@@ -92,7 +92,7 @@ function bankPlantPatch(world,earth,ground){
         if(kind.startsWith('forest_')||kind==='wild_rock')blocked.add(Math.round(x)+','+Math.round(z));
     }
     function plant(x,z,kind,planted){
-        const seed=hash(x,z,19),size=(kind==='cattail'?1.28:.84)*(.87+.25*seed);
+        const seed=hash(x,z,19),size=(kind==='cattail'?1.27:1.1)*(.87+.25*seed);
         return {x,z,kind,size,seed,planted};
     }
     for(let row=1;row<world.depth-1;row++)for(let col=1;col<world.width-1;col++){
@@ -118,72 +118,100 @@ function bankPlantPatch(world,earth,ground){
     };
 }
 
+// Rosettes and seed spikes are opaque surfaces. Their silhouettes and lighting
+// are independent of viewing angle; the leaf crease catches the light at a turn.
+function bankGeometry(THREE,reed){
+    const points=[],colors=[],index=[],color=new THREE.Color();
+    function vertex(x,y,z,tint,light=1){
+        points.push(x,y,z);color.setHex(tint).multiplyScalar(light);
+        colors.push(color.r,color.g,color.b);return colors.length/3-1;
+    }
+    const hash=cottageShapes.hash;
+    for(let i=0;i<(reed?17:16);i++){
+        const a=i*2.39996,dx=Math.cos(a),dz=Math.sin(a),variation=hash(i,23,5);
+        const reach=(reed?.24:.32)+.25*variation, height=(reed?.65:.33)+.29*hash(i,7,2);
+        const w=(reed?.032:.049)+.02*variation,root=.04+.10*variation;
+        const tint=[0x608545,0x829d4a,0x53763e,0x738b3b][i%4];let prev;
+        for(let j=0;j<=6;j++){
+            const t=j/6,span=w*(1-t*t)*(.52+.48*Math.sin(Math.PI*t));
+            const r=root+reach*t*t,y=height*t*(1.42-.52*t)-.17*variation*t*t*t;
+            const row=[vertex(dx*r-dz*span,y,dz*r+dx*span,tint,.65+.37*t),
+                vertex(dx*(r-.35*span),y+.18*span,dz*(r-.35*span),tint,.83+.33*t),
+                vertex(dx*r+dz*span,y,dz*r-dx*span,tint,.70+.36*t)];
+            if(prev)for(let k=0;k<2;k++)index.push(prev[k],row[k],prev[k+1],prev[k+1],row[k],row[k+1]);
+            prev=row;
+        }
+    }
+    if(reed)for(let i=0;i<5;i++){
+        const a=i*2.39996,r=.07+.15*cottageShapes.hash(i,4,7),h=1.24+.34*hash(i,27,2);
+        const rings=[[0,.016,0x697746],[.48,.014,0x879352],[h-.28,.012,0x899253],
+            [h-.27,.024,0x665039],[h-.25,.033,0x755237],[h-.12,.037,0x875d3c],
+            [h-.045,.033,0x7d5639],[h-.025,.024,0x715038],[h-.014,.007,0x75593d],[h+.055,.003,0x957548]];
+        let prev;
+        for(const [y,w,tint] of rings){
+            const lean=.13*y*y,ox=Math.cos(a)*(r+lean),oz=Math.sin(a)*(r+lean);
+            const row=[];
+            for(let j=0;j<9;j++){
+                const rad=j*2*Math.PI/9;
+                row.push(vertex(ox+w*Math.cos(rad),y,oz+w*Math.sin(rad),tint,.90+.16*hash(i,j,13)));
+            }
+            if(prev)for(let j=0;j<9;j++){const k=(j+1)%9;index.push(prev[j],row[j],row[k],prev[j],row[k],prev[k]);}
+            prev=row;
+        }
+    }
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+    geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.setIndex(index);geo.computeVertexNormals();
+    return geo;
+}
 function createBankFoliage(THREE,scene,nearby){
-    const tex=new THREE.TextureLoader().load('models/bank-foliage.webp');tex.colorSpace=THREE.SRGBColorSpace;
-    const geometry=new THREE.PlaneGeometry(1,1);
-    const params=new THREE.InstancedBufferAttribute(new Float32Array(240*2),2);
-    geometry.setAttribute('bankPlant',params);
-    const material=new THREE.MeshBasicMaterial({map:tex,alphaTest:.36,side:THREE.DoubleSide});
-    const clock={value:0};
-    material.onBeforeCompile=shader=>{
-        shader.uniforms.bankTime=clock;
-        shader.vertexShader='attribute vec2 bankPlant; uniform float bankTime; varying vec2 bankBlend;\n'+shader.vertexShader.replace('#include <project_vertex>',`
-            vec3 root=instanceMatrix[3].xyz;
-            float seed=bankPlant.y;
-            vec3 eye=normalize(cameraPosition-root);
-            float angle=atan(eye.x,eye.z+.00001)+seed*6.28318;
-            float columns=bankPlant.x>.5?3.:6.;
-            float col=mod(floor(angle*columns/6.28318+.5),columns);
-            float overhead=smoothstep(.72,.94,eye.y);
-            if(bankPlant.x>.5 && overhead>.5)col=3.;
-            float wind=sin(bankTime*1.55+seed*6.28+root.x*.09+root.z*.06);
-            float strength=wind<0.?-wind:wind*2.;
-            float rowA=wind<0.?0.:floor(strength);
-            float rowB=wind<0.?3.:min(2.,rowA+1.);
-            bankBlend=vec2((rowA-rowB)/8.,wind<0.?strength:fract(strength));
-            vMapUv=(vec2(col,7.-4.*bankPlant.x-rowA)+uv*.992+.004)/vec2(6.,8.);
-            vec4 mvPosition=viewMatrix*vec4(root,1.);
-            float size=length(instanceMatrix[0].xyz);
-            mvPosition.xy+=size*vec2(position.x,position.y+.45*(1.-overhead));
-            gl_Position=projectionMatrix*mvPosition;
-        `);
-        shader.fragmentShader='varying vec2 bankBlend;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
-            vec4 a=texture2D(map,vMapUv),b=texture2D(map,vMapUv+vec2(0.,bankBlend.x));
-            float alpha=mix(a.a,b.a,bankBlend.y);
-            diffuseColor*=vec4(mix(a.rgb*a.a,b.rgb*b.a,bankBlend.y)/max(.001,alpha),alpha);
-        `);
-    };
-    const mesh=new THREE.InstancedMesh(geometry,material,240),pose=new THREE.Object3D();
-    mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);
-    let previous=null;
-    return (x,z,time)=>{
-        clock.value=time;
-        const plants=nearby(x,z,29);
-        if(plants===previous)return;
-        previous=plants;mesh.count=plants.length;
-        plants.forEach((p,i)=>{
-            pose.position.set(p.x,p.y,p.z);pose.scale.setScalar(p.size);pose.updateMatrix();
-            mesh.setMatrixAt(i,pose.matrix);params.setXY(i,Number(p.kind==='cattail'),p.seed);
-        });
-        mesh.instanceMatrix.needsUpdate=params.needsUpdate=true;
+    const material=fieldWind.material(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),
+        '.14*position.y*position.y');
+    const pools={};
+    for(const kind of ['tuft','cattail']){
+        const mesh=new THREE.InstancedMesh(bankGeometry(THREE,kind==='cattail'),material,240);
+        mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);pools[kind]=mesh;
+    }
+    const pose=new THREE.Object3D();let previous=null;
+    return (x,z)=>{
+        const plants=nearby(x,z,29);if(plants===previous)return;previous=plants;
+        for(const mesh of Object.values(pools))mesh.count=0;
+        for(const p of plants){
+            const mesh=pools[p.kind];
+            pose.position.set(p.x,p.y,p.z);pose.rotation.y=p.seed*6.283;pose.scale.setScalar(p.size);
+            pose.updateMatrix();mesh.setMatrixAt(mesh.count++,pose.matrix);
+        }
+        for(const mesh of Object.values(pools)){mesh.visible=mesh.count>0;mesh.instanceMatrix.needsUpdate=true;}
     };
 }
-
-function drawBankFoliage(ctx,image,plants,time,angle){
-    if(!image.complete||!image.naturalWidth)return;
+function drawBankFoliage(ctx,plants,angle){
+    const c=Math.cos(angle),s=Math.sin(angle);
     for(const p of plants){
-        const reed=p.kind==='cattail',wind=Math.sin(time*1.55+p.seed*6.28+p.x*.09+p.z*.06);
-        const row=wind<0?(wind<-.5?3:0):Math.round(wind*2);
-        const col=reed?3:((Math.round((angle/(2*Math.PI)+p.seed)*6)%6)+6)%6;
-        ctx.save();ctx.translate(p.x,p.z);ctx.scale(1,-1);ctx.rotate(-angle);ctx.transform(1,0,-.055*wind,1,0,0);
-        ctx.drawImage(image,col*128,((reed?4:0)+row)*128,128,128,-p.size/2,-p.size*.56,p.size,p.size);ctx.restore();
+        const reed=p.kind==='cattail',wind=fieldWind.at(p.x,p.z),side=wind.x*c+wind.z*s;
+        ctx.save();ctx.translate(p.x,p.z);ctx.scale(1,-1);ctx.rotate(-angle);ctx.scale(p.size,p.size);
+        for(let i=0;i<11;i++){
+            const a=i*2.39996+p.seed*6.28+angle,dx=Math.cos(a),z=Math.sin(a);
+            const height=(reed?.60:.37)+.15*z,tx=.40*dx+.14*height*height*side,ty=-height+.11*z;
+            ctx.fillStyle=['#648741','#83a34e','#597b3f'][i%3];ctx.beginPath();ctx.moveTo(dx*.09-.032,0);
+            ctx.quadraticCurveTo(dx*.14-.05,-height*.76,tx,ty);
+            ctx.quadraticCurveTo(dx*.18+.046,-height*.62,dx*.09+.032,0);ctx.fill();
+        }
+        if(reed)for(let i=0;i<5;i++){
+            const a=i*2.40+p.seed*6.28+angle,base=.19*Math.cos(a),h=1.19+.21*Math.sin(a+1.2);
+            const tip=base+.15*Math.cos(a)+.14*h*h*side;
+            ctx.strokeStyle='#819151';ctx.lineWidth=.025;ctx.beginPath();ctx.moveTo(base,0);
+            ctx.quadraticCurveTo(base,-.65*h,tip,-h);ctx.stroke();
+            ctx.strokeStyle='#805737';ctx.lineWidth=.072;ctx.lineCap='round';ctx.beginPath();
+            ctx.moveTo(.78*tip+.22*base,-h+.23);ctx.lineTo(tip,-h+.04);ctx.stroke();
+        }
+        ctx.restore();
     }
 }
 
 function createCottageGarden(THREE,scene,world,ground,earth,light){
     const {hash,tile,edges}=cottageShapes, pigments=new Map();
     const low=(navigator.deviceMemory||8)<=4 || (navigator.hardwareConcurrency||8)<=4;
-    const time={value:0}, pose=new THREE.Object3D();
+    const pose=new THREE.Object3D();
     const V=(x,y,z)=>new THREE.Vector3(x,y,z);
     function geometryBuilder(){
         const positions=[],colors=[],uv=[],indices=[];
@@ -426,20 +454,18 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     }
     const matte=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
     const foliage=new THREE.MeshLambertMaterial({vertexColors:true,map:willowSpray(),alphaTest:.30,emissive:0x3e542b,emissiveIntensity:.37,side:THREE.DoubleSide});
-    foliage.onBeforeCompile=shader=>{
-        shader.uniforms.willowTime=time;
-        shader.vertexShader='uniform float willowTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-            '#include <begin_vertex>\nfloat w=sin(willowTime*1.25+instanceMatrix[3].x*.37+position.z*.94); transformed.x+=w*.085*(1.-uv.y);transformed.z+=w*.042*(1.-uv.y);');
-    };
+    fieldWind.material(foliage,'.16*(1.-uv.y)+.025*smoothstep(0.,4.,position.y)');
+    const flowerMaterial=fieldWind.material(matte.clone(),'.12*position.y*position.y');
     function pool(geometry,material,count){
         const mesh=new THREE.InstancedMesh(geometry,material,count);mesh.count=0;
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;scene.add(mesh);return mesh;
     }
     const flowers={},mounds={};
     for(const name of ['rose','lavender','meadow']){
-        flowers[name]=pool(flowerBush(name),matte,low?44:85);
+        flowers[name]=pool(flowerBush(name),flowerMaterial,low?44:85);
         const shrubMaterial=new THREE.MeshLambertMaterial({vertexColors:true,map:shrubLeaves(name),alphaTest:.28,
             emissive:0x2c4523,emissiveIntensity:.27,side:THREE.DoubleSide});
+        fieldWind.material(shrubMaterial,'.12*position.y*position.y');
         mounds[name]=pool(leafyMound(name),shrubMaterial,low?44:85);
     }
     const [trunk,crown]=willow(),tw=pool(trunk,matte,low?9:20),canopy=pool(crown,foliage,low?9:20);
@@ -592,8 +618,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         for(const mesh of all){mesh.visible=mesh.count>0;if(mesh.visible)mesh.instanceMatrix.needsUpdate=true;}
     }
     let revision=-1,gx=Infinity,gz=Infinity;
-    return {update(x,z,t){
-        time.value=t;
+    return {update(x,z){
         if(revision!==earth.revision || Math.abs(x-gx)>3 || Math.abs(z-gz)>3){
             rebuild(x,z);revision=earth.revision;gx=x;gz=z;
         }
@@ -722,6 +747,8 @@ function drawCottageGardenMap(ctx,earth,ground,x,z,widthMetres,heightMetres,pass
             const sprite=cottageMapSprite(type,Math.floor(seed*5));
             const width=(tree?5.4:1.37)*(.91+seed*.15);
             ctx.save();ctx.translate(c.x,c.z);ctx.scale(1,-1);
+            const wind=fieldWind.at(c.x,c.z);
+            ctx.transform(1,0,-wind.x*(tree?.033:.08),1,0,0);
             ctx.drawImage(sprite,-width*.5,-width*(tree?.9:.77),width,width);ctx.restore();
         }
     }

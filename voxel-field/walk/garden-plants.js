@@ -1,4 +1,59 @@
 'use strict';
+// A travelling pressure field, shared by all foliage. The weather envelope
+// interpolates between seeded wind vectors; adjoining plants sample the same gust.
+const fieldWind=(()=>{
+    const uniform={value:new Float32Array(4)};
+    const smooth=u=>u*u*(3-2*u);
+    function weather(k){
+        const strength=cottageShapes.hash(k,37,8);
+        const angle=(cottageShapes.hash(k,19,5)-.5)*3.8;
+        const speed=strength<.22?0:.2+.85*strength;
+        return [Math.cos(angle)*speed,Math.sin(angle)*speed];
+    }
+    let epoch=-1,from,to;
+    function update(t){
+        const k=Math.floor(t/22);
+        if(k!==epoch){epoch=k;from=weather(k);to=weather(k+1);}
+        const u=smooth(Math.min(1,Math.max(0,(t/22-k-.25)/.65)));
+        uniform.value.set([from[0]+(to[0]-from[0])*u,from[1]+(to[1]-from[1])*u,t*.47,t*.21]);
+    }
+    const hash=i=>{const n=((i%289)+289)%289;return (((34*n+1)*n)%289)/288;};
+    function noise(x){const i=Math.floor(x);return hash(i)+(hash(i+1)-hash(i))*smooth(x-i);}
+    function at(x,z){
+        const [a,b,t,s]=uniform.value;
+        const pulse=.10+1.05*noise(.16*x+.09*z-t)+.23*noise(.31*z-.11*x+s+31);
+        return {x:a*pulse,z:b*pulse};
+    }
+    const glsl=`
+        uniform vec4 fieldAir;
+        float airHash(float x){x=mod(x,289.);return mod((34.*x+1.)*x,289.)/288.;}
+        float airNoise(float x){float i=floor(x),f=fract(x);return mix(airHash(i),airHash(i+1.),f*f*(3.-2.*f));}
+        vec2 airAt(vec2 p){return fieldAir.xy*(.10+1.05*airNoise(dot(p,vec2(.16,.09))-fieldAir.z)
+            +.23*airNoise(dot(p,vec2(-.11,.31))+fieldAir.w+31.));}
+    `;
+    function shaderAir(shader){
+        shader.uniforms.fieldAir=uniform;
+        shader.vertexShader=glsl+shader.vertexShader;
+    }
+    // Convert world wind to the instance's local axes, including rotated plants.
+    function bend(shader,compliance){
+        shaderAir(shader);
+        shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+            vec2 wind=airAt(instanceMatrix[3].xz);
+            float flex=${compliance};
+            transformed.x+=dot(wind,normalize(instanceMatrix[0].xz))*flex;
+            transformed.z+=dot(wind,normalize(instanceMatrix[2].xz))*flex;
+            transformed.y-=dot(wind,wind)*flex*.08;
+        `);
+    }
+    function material(mat,flex){
+        mat.onBeforeCompile=shader=>bend(shader,flex);
+        mat.customProgramCacheKey=()=>flex;
+        return mat;
+    }
+    return {update,at,shaderAir,bend,material};
+})();
+
 
 // Keep Canvas and WebGL on the same germination clock and canopy footprint.
 // Old gardens stored only planted. New seeds have no visible shoot until covered.
@@ -40,7 +95,7 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
     const reach = low ? 11 : 16;
     const grassBudget = low ? 440 : 1150;
     const cropBudget = low ? 100 : 180;
-    const clock = { value: 0 }, center = { value: new THREE.Vector2() };
+    const center = { value: new THREE.Vector2() };
     const pose = new THREE.Object3D();
     const up = new THREE.Vector3(0,1,0), normal = new THREE.Vector3(), spin = new THREE.Quaternion();
     const colors = new Map();
@@ -210,13 +265,12 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
     function instanced(geometry,capacity,grass=false) {
         const material=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
         material.onBeforeCompile=shader=>{
-            shader.uniforms.gardenTime=clock;
-            shader.uniforms.gardenEye=center;
-            const breeze=grass
-                ? 'float extent=1.-smoothstep('+String(reach-2)+'.0,'+String(reach)+'.0,length(instanceMatrix[3].xz-gardenEye));transformed*=vec3(extent);transformed.x+=sway*height*height*.64*extent;transformed.z+=sway*height*.054*extent;'
-                : 'transformed.x+=sway*height*height*.095;transformed.z+=sway*height*height*.028;';
-            shader.vertexShader='uniform float gardenTime;uniform vec2 gardenEye;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-                '#include <begin_vertex>\nfloat height=max(0.,position.y);float gust=dot(instanceMatrix[3].xz,vec2(.73,.31));float sway=sin(gardenTime*1.6+gust)+.3*sin(gardenTime*3.1-gust*.72);'+breeze);
+            fieldWind.bend(shader,grass?'.42*position.y*position.y':'.13*position.y*position.y');
+            if(grass){
+                shader.uniforms.gardenEye=center;
+                shader.vertexShader='uniform vec2 gardenEye;\n'+shader.vertexShader.replace('#include <project_vertex>',
+                    'transformed*=1.-smoothstep('+String(reach-2)+'.0,'+String(reach)+'.0,length(instanceMatrix[3].xz-gardenEye));\n#include <project_vertex>');
+            }
         };
         material.customProgramCacheKey=()=>grass?'meadow-blades':'garden-crops';
         const mesh=new THREE.InstancedMesh(geometry,material,capacity);
@@ -244,13 +298,14 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
     }
     const views=new THREE.TextureLoader().load('models/garden-crop-stages.webp');
     views.colorSpace=THREE.SRGBColorSpace;
-    const card=new THREE.PlaneGeometry(1,1);
+    const card=new THREE.PlaneGeometry(1,1,1,4);
     const rows=new THREE.InstancedBufferAttribute(new Float32Array(cropBudget),1);
     card.setAttribute('cropRow',rows.setUsage(THREE.DynamicDrawUsage));
     const illustrated=new THREE.MeshBasicMaterial({map:views,alphaTest:.38,side:THREE.DoubleSide});
     // Select the illustrated angle relative to the plant's own heading. Keep
     // the foot of the side views on the soil and centre overhead views on the bed.
     illustrated.onBeforeCompile=shader=>{
+        fieldWind.shaderAir(shader);
         shader.vertexShader='attribute float cropRow;\n'+shader.vertexShader.replace('#include <project_vertex>',`
             vec3 root=instanceMatrix[3].xyz;
             vec3 eye=normalize(cameraPosition-root);
@@ -273,6 +328,7 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
             vec3 vertical=mix(vec3(0.,1.,0.),vec3(right.y,0.,-right.x),overhead);
             vec3 worldPoint=root+size*(position.x*vec3(right.x,0.,right.y)
                 +(position.y+.5*(1.-overhead))*vertical+vec3(0.,.35*overhead,0.));
+            worldPoint.xz+=airAt(root.xz)*.09*size*uv.y*uv.y;
             vec4 mvPosition=viewMatrix*vec4(worldPoint,1.);
             gl_Position=projectionMatrix*mvPosition;
         `);
@@ -386,7 +442,7 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
     return {carry,update(x,z,time,work){
         const lifted=work?.kind==='harvest'&&!gardenCrops[work.crop].regrows&&work.time>=work.duration*.44?earth.bedAt(work.x,work.z):null;
         if(lifted!==lifting){lifting=lifted;checked=-Infinity;}
-        clock.value=time;center.value.set(x,z);
+        center.value.set(x,z);
         const shifted=Math.round(x)!==gx || Math.round(z)!==gz;
         const dirty=earth.revision!==rev||imprint!==earth.imprintRevision;imprint=earth.imprintRevision;
         if(shifted||dirty){

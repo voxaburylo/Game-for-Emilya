@@ -184,7 +184,6 @@ async function mapWalk(world,earth,poses) {
     hint.textContent='Коснись земли, чтобы выбрать действие, или реки, чтобы рыбачить';
     document.querySelector('#center').onclick=()=>{x=-4;z=36;scale=12;mapAngle=0;followCamera.pause();target=null;motionState.stop();garden.cancel();fishing.reset();};
     const soilArt=new Image();soilArt.src='models/soil-turn.webp';
-    const bankArt=new Image();bankArt.src='models/bank-foliage.webp';
     const bankPlants=bankPlantPatch(world,earth,ground);
     const gardenViews=new Image();gardenViews.src='models/garden-crop-stages.webp';
     const caughtIcons={};
@@ -247,6 +246,7 @@ async function mapWalk(world,earth,poses) {
     const stepSoil=soilFootsteps(earth);
     let last=performance.now();
     function frame(now){
+        fieldWind.update(now/1000);
         const dt=Math.min(.15,(now-last)/1000);last=now;
         const steering=followCamera.heading(mapAngle),c=Math.cos(steering),s=Math.sin(steering);
         const editing=garden.building||garden.enabled;
@@ -291,6 +291,8 @@ async function mapWalk(world,earth,poses) {
                 const col=spec.regrows?((Math.round(mapAngle/(Math.PI/2))%4)+4)%4:3;
                 const sx=(4*(shoot.view%2)+col)*128,sy=Math.floor(shoot.view/2)*128;
                 if(spec.regrows)ctx.rotate(-mapAngle);
+                const wind=fieldWind.at(bed.x,bed.z);
+                ctx.transform(1,0,-.09*(spec.regrows?wind.x*cosine+wind.z*sine:wind.x),1,0,0);
                 ctx.drawImage(gardenViews,sx,sy,128,128,-size/2,spec.regrows?-size:-size/2,size,size);ctx.restore();
             }else if(shoot?.stage===2&&icon?.complete&&icon.naturalWidth){
                 const size=Math.max(.42,shoot.height+.22);
@@ -314,7 +316,7 @@ async function mapWalk(world,earth,poses) {
             ctx.moveTo(wx+dx-.42,tz);ctx.quadraticCurveTo(wx+dx,tz+.12,wx+dx+.42,tz+.03);
         }
         ctx.stroke();
-        drawBankFoliage(ctx,bankArt,bankPlants(x,z,Math.ceil(Math.hypot(w,h)/(2*scale))+2),now/1000,mapAngle);
+        drawBankFoliage(ctx,bankPlants(x,z,Math.ceil(Math.hypot(w,h)/(2*scale))+2),mapAngle);
         const visible=[];
         const kinds=['forest_oak','forest_birch','forest_pine','forest_spruce'];
         for(const [tx,tz,type] of overview){
@@ -360,7 +362,11 @@ async function mapWalk(world,earth,poses) {
                 ctx.drawImage(motion,Math.floor(phase*8)*80,row*80,80,80,
                     -span*(rodRow?1.25:.5),-span*(rodRow?1.60:waterRow?.52:.85),size,size);
             }
-            else ctx.drawImage(sprites,kind*160,0,160,160,-span*.5,-span*.78,span,span);
+            else{
+                const wind=fieldWind.at(tx,tz);
+                ctx.transform(1,0,-wind.x*.03,1,0,0);
+                ctx.drawImage(sprites,kind*160,0,160,160,-span*.5,-span*.78,span,span);
+            }
             ctx.restore();
         }
         if(surveyHeight(world,x,z)<riverLevel && (a||b)){
@@ -565,12 +571,14 @@ async function play() {
         shader.vertexShader=riverShader+shader.vertexShader.replace('#include <beginnormal_vertex>',`
             #include <beginnormal_vertex>
             riverXZ=(modelMatrix*vec4(position,1.)).xz;
+            surfaceWind=length(airAt(riverXZ));
             float elevation=riverWave(riverXZ);
             float slopeX=(riverWave(riverXZ+vec2(.13,0.))-elevation)/.13;
             float slopeZ=(riverWave(riverXZ+vec2(0.,.13))-elevation)/.13;
             objectNormal=normalize(vec3(-slopeX,slopeZ,1.));
         `).replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.z+=elevation;');
-        shader.fragmentShader='uniform float forestTime; varying vec2 riverXZ;\n'+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
+        fieldWind.shaderAir(shader);shader.vertexShader='varying float surfaceWind;\n'+shader.vertexShader;
+        shader.fragmentShader='varying float surfaceWind;uniform float forestTime; varying vec2 riverXZ;\n'+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
             #include <normal_fragment_maps>
             vec2 grain=vec2(.035*cos(riverXZ.x*3.8+riverXZ.y+forestTime),.028*sin(riverXZ.y*4.2-forestTime));
             normal=normalize(normal+mat3(viewMatrix)*vec3(grain.x,0.,grain.y));
@@ -579,7 +587,7 @@ async function play() {
             float wind=dot(riverXZ,vec2(.71,2.7))-2.05*forestTime;
             float bend=.72*sin(riverXZ.x*1.37+riverXZ.y*.19-.63*forestTime);
             float glint=pow(max(0.,cos(wind+bend)),12.);
-            float gustMask=.5+.5*sin(riverXZ.x*2.2-riverXZ.y*.22+.47*forestTime);
+            float gustMask=clamp(surfaceWind,0.,1.);
             float fine=pow(max(0.,cos(wind*2.25+bend*1.6)),9.);
             outgoingLight=mix(outgoingLight,vec3(.49,.74,.83),.06+.32*fresnel);
             outgoingLight+=vec3(.07,.12,.13)*(glint*gustMask+.22*fine*gustMask*gustMask);
@@ -602,13 +610,12 @@ async function play() {
         }
         const entries=groups.get(type), mesh=new THREE.InstancedMesh(model,cutout(map,side),entries.length);
         const isTree=type.startsWith('forest_');
-        if(isTree) mesh.material.onBeforeCompile=shader=>{
-            shader.uniforms.windTime=breeze;
-            shader.vertexShader='uniform float windTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-                '#include <begin_vertex>\nfloat crown=smoothstep(2.,9.,position.y); transformed.x+=crown*(.065*sin(windTime+instanceMatrix[3].x*.6)+.032*sin(2.2*windTime+position.z));');
-        };
         model.computeBoundingBox();
         const positions=model.getAttribute('position'),bottom=model.boundingBox.min.y;
+        if(type!=='wild_rock'){
+            const flex=isTree?'.27*smoothstep(2.,9.,position.y)':'.16*pow(max(0.,position.y-('+bottom.toFixed(5)+')),2.)';
+            fieldWind.material(mesh.material,flex);
+        }
         const roots=[];
         for(let i=0;i<positions.count;i++)if(positions.getY(i)<bottom+.035){
             roots.push([positions.getX(i),positions.getY(i),positions.getZ(i)]);
@@ -783,7 +790,7 @@ async function play() {
     const stepSoil=soilFootsteps(earth);
     let last=0, elapsed=0;
     function frame(now) {
-        const dt=last?Math.min(.15,(now-last)/1000):0;last=now;elapsed+=dt;
+        const dt=last?Math.min(.15,(now-last)/1000):0;last=now;elapsed+=dt;fieldWind.update(elapsed);
         const editing=garden.building||garden.enabled;
         const f=editing?0:forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=editing?0:side+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
@@ -854,7 +861,7 @@ async function play() {
         }
 
         if(landscapeRevision!==earth.revision){light.syncLandscape(earth.landscape);landscapeRevision=earth.revision;}
-        cottage.update(p.x,p.z,elapsed);updateBank(p.x,p.z,elapsed);
+        cottage.update(p.x,p.z);updateBank(p.x,p.z);
         soilVisual.update(garden,spade,joints);
         if(dig)soilStroke.set(work.x,work.z,digSoilStage(work),spadeSoilAngle(work));
         else soilStroke.z=-2;
