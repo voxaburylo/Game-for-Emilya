@@ -1,0 +1,155 @@
+'use strict';
+
+// Soft shadows and contact shade.
+//
+// 1. The sun's shadow map covers only the area around the hero. Its edge used to
+//    end in a hard line; now the shadow fades out before the edge, and further
+//    away the baked tree shade (garden-light.js) carries on.
+// 2. Contact shade in rooms: floors darken softly along walls, walls darken
+//    softly near the floor and in inner corners. It is worked out in the shader
+//    from a tiny map of where the walls stand, so it costs no extra drawing.
+// 3. A soft shade under each piece of furniture, so it stands on the floor.
+
+THREE.ShaderChunk.shadowmap_pars_fragment=THREE.ShaderChunk.shadowmap_pars_fragment.replace(
+    'return shadow;',
+    `vec2 shadowEdge=abs(shadowCoord.xy-.5)*2.;
+        return mix(shadow,1.,smoothstep(.70,.97,max(shadowEdge.x,shadowEdge.y)));`);
+
+function createContactShade(THREE,scene,renderer,{earth,sun,mobile=false}={}){
+
+    // ---- wall map: one texel per metre cell ----
+    // r: wall along x on the cell's north edge, g: wall along z on its west edge,
+    // b+a: floor height of the cell (16 bit, centimetres, +100 m).
+    let width=1,depth=1,pixels=new Uint8Array(4);
+    const map=new THREE.DataTexture(pixels,1,1);
+    map.magFilter=map.minFilter=THREE.NearestFilter;map.needsUpdate=true;
+    const grid=new THREE.Vector4(0,0,1,1);
+    let revision=-1,wallCount=-1;
+    function rebuild(){
+        const cells=[];
+        for(const w of earth.walls.values())cells.push([w.x,w.z,w.deck]);
+        for(const c of earth.landscape.values())if(c.type==='foundation')cells.push([c.x,c.z,c.deck]);
+        if(!cells.length){grid.set(0,0,1,1);return;}
+        let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
+        for(const [x,z] of cells){x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);}
+        x0-=2;z0-=2;x1+=2;z1+=2;
+        const w=Math.min(512,x1-x0+1),d=Math.min(512,z1-z0+1);
+        if(w!==width||d!==depth){width=w;depth=d;pixels=new Uint8Array(w*d*4);map.image={data:pixels,width:w,height:d};}
+        else pixels.fill(0);
+        const at=(x,z)=>{const i=x-x0,j=z-z0;return i>=0&&j>=0&&i<w&&j<d?4*(j*w+i):-1;};
+        const setDeck=(x,z,deck,force)=>{
+            const k=at(x,z);if(k<0||(!force&&(pixels[k+2]||pixels[k+3])))return;
+            const v=Math.max(0,Math.min(65535,Math.round((deck+100)*100)));pixels[k+2]=v>>8;pixels[k+3]=v&255;
+        };
+        for(const c of earth.landscape.values())if(c.type==='foundation')setDeck(c.x,c.z,c.deck,true);
+        for(const wl of earth.walls.values()){
+            const k=at(wl.x,wl.z);if(k<0)continue;
+            pixels[k+(wl.axis==='x'?0:1)]=255;
+            // the outer face of a wall stands on the cell outside the house
+            setDeck(wl.x,wl.z,wl.deck);
+            if(wl.axis==='x')setDeck(wl.x,wl.z-1,wl.deck);else setDeck(wl.x-1,wl.z,wl.deck);
+        }
+        grid.set(x0,z0,1/w,1/d);map.needsUpdate=true;
+    }
+
+    const receivers=new WeakSet();
+    function receive(material){
+        if(!material||receivers.has(material))return;
+        receivers.add(material);
+        const previous=material.onBeforeCompile,previousKey=material.customProgramCacheKey();
+        material.onBeforeCompile=function(shader,r){
+            previous.call(this,shader,r);
+            shader.uniforms.contactMap={value:map};
+            shader.uniforms.contactGrid={value:grid};
+            shader.vertexShader='varying vec3 contactPos; varying vec3 contactNormal;\n'+shader.vertexShader.replace(
+                '#include <project_vertex>',`#include <project_vertex>
+                contactPos=(modelMatrix*vec4(transformed,1.)).xyz;
+                contactNormal=normalize(mat3(modelMatrix)*objectNormal);`);
+            shader.fragmentShader=`uniform sampler2D contactMap; uniform vec4 contactGrid;
+                varying vec3 contactPos; varying vec3 contactNormal;
+                vec4 contactCell(vec2 c){return texture2D(contactMap,(c-contactGrid.xy+.5)*contactGrid.zw);}
+                float contactFall(float d){return 1.-smoothstep(.08,.62,d);}
+                float contactShade(){
+                    vec2 c=floor(contactPos.xz+.5);
+                    vec4 here=contactCell(c);
+                    if(here.b+here.a<=0.)return 0.;
+                    float h=contactPos.y-((here.b*65280.+here.a*255.)/100.-100.);
+                    if(h<-.03||h>2.7)return 0.;
+                    vec3 n=abs(contactNormal);
+                    bool flat_=n.y>.5;
+                    if(flat_&&h>.05)return 0.;   // wall tops and shelves: no shade
+                    float shade=0.;
+                    for(int i=-1;i<=1;i++)for(int j=-1;j<=1;j++){
+                        vec2 k=c+vec2(i,j);vec4 t=contactCell(k);
+                        if(t.r>.5)shade+=(1.-n.z)*contactFall(length(vec2(max(abs(contactPos.x-k.x)-.5,0.),contactPos.z-k.y+.5)));
+                        if(t.g>.5)shade+=(1.-n.x)*contactFall(length(vec2(contactPos.x-k.x+.5,max(abs(contactPos.z-k.y)-.5,0.))));
+                    }
+                    shade*=flat_?1.:mix(1.,.55,smoothstep(0.,1.6,h));
+                    if(!flat_)shade+=.9*exp(-max(h,0.)/.22);
+                    return clamp(shade,0.,1.)*.62;
+                }
+            `+shader.fragmentShader.replace('#include <lights_fragment_end>',`#include <lights_fragment_end>
+                float contact=contactShade();
+                reflectedLight.indirectDiffuse*=1.-contact;
+                reflectedLight.directDiffuse*=1.-contact*.65;`);
+        };
+        material.customProgramCacheKey=()=>previousKey+'|contact-shade-v1';
+        material.needsUpdate=true;
+    }
+
+    // ---- soft shade under furniture ----
+    // A soft round patch: dark in the middle, fading to nothing at the rim (alpha per vertex).
+    const blobGeometry=(()=>{
+        const pos=[],col=[],ring=(r,a)=>[r,a],rings=[ring(0,.6),ring(.3,.56),ring(.42,.24),ring(.5,0)],n=24;
+        for(let k=0;k<rings.length-1;k++)for(let i=0;i<n;i++){
+            const [r0,a0]=rings[k],[r1,a1]=rings[k+1],t0=i/n*Math.PI*2,t1=(i+1)/n*Math.PI*2;
+            const p=(r,t,a)=>{pos.push(Math.cos(t)*r,0,Math.sin(t)*r);col.push(0,0,0,a);};
+            p(r0,t0,a0);p(r1,t1,a1);p(r1,t0,a1);
+            p(r0,t0,a0);p(r0,t1,a0);p(r1,t1,a1);
+        }
+        const g=new THREE.BufferGeometry();
+        g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(col,4));
+        return g;
+    })();
+    let blobMaterial=null;
+    const makeBlobMaterial=()=>new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,side:THREE.DoubleSide,
+        polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
+    const blobs=new THREE.Group();blobs.name='furniture-contact';scene.add(blobs);
+    const pool=[],box=new THREE.Box3(),size=new THREE.Vector3();
+    let furniture=null;const castShadows=!!sun?.castShadow;
+    function updateBlobs(){
+        furniture??=scene.getObjectByName('furniture');
+        let used=0;
+        for(const obj of furniture?.children||[]){
+            if(!obj.visible)continue;
+            if(castShadows&&!obj.userData.shadowsSet){
+                obj.userData.shadowsSet=true;
+                obj.traverse(o=>{if(o.isMesh&&!(o.material?.transparent)){o.castShadow=true;o.receiveShadow=true;}});
+            }
+            box.setFromObject(obj);if(box.isEmpty())continue;
+            box.getSize(size);
+            const thin=Math.min(size.x,size.z);
+            if(thin<.22||size.y<.05||(size.y>1.5&&thin<.4))continue;   // doors and windows sit in walls
+            let blob=pool[used];
+            if(!blob){blobMaterial??=makeBlobMaterial();blob=new THREE.Mesh(blobGeometry,blobMaterial);blob.raycast=()=>{};blob.renderOrder=1;pool.push(blob);blobs.add(blob);}
+            blob.visible=true;
+            blob.position.set((box.min.x+box.max.x)/2,box.min.y+.004,(box.min.z+box.max.z)/2);
+            blob.scale.set(size.x*1.3+.1,1,size.z*1.3+.1);
+            used++;
+        }
+        for(let i=used;i<pool.length;i++)pool[i].visible=false;
+    }
+
+    let scan=0,blobTime=0;
+    function update(dt){
+        if(earth.revision!==revision||earth.walls.size!==wallCount){revision=earth.revision;wallCount=earth.walls.size;rebuild();}
+        scan-=dt;
+        if(scan<=0){
+            scan=1;
+            for(const o of scene.children)if(o.isMesh&&/^(wall|foundation)-/.test(o.name))receive(o.material);
+        }
+        blobTime-=dt;
+        if(blobTime<=0){blobTime=mobile?.5:.2;updateBlobs();}
+    }
+    return {update};
+}

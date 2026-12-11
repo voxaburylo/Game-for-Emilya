@@ -9,7 +9,8 @@
 // It replaces the flat two-colour hemisphere light: walls facing away from the
 // sun now get blue light from the sky above and warm light bounced off the
 // ground. It costs nothing to download and almost nothing to draw, so phones
-// get it too.
+// get it too. (No sky reflections: making them with PMREMGenerator here
+// switched off the sun's shadows.)
 const skyLightSH=[
     [2.0627,2.1269,2.734],[.6615,1.1055,1.997],[.1969,.3441,.5964],[-.3732,-.526,-.8184],
     [-.6496,-.7145,-.936],[.5427,.5816,.7589],[-.3089,-.2769,-.3026],[-.3146,-.3467,-.4751],[-.2217,-.1164,-.0853]
@@ -35,7 +36,7 @@ THREE.ShaderChunk.tonemapping_pars_fragment=THREE.ShaderChunk.tonemapping_pars_f
         return mix( color, vec3( newPeak ), g );
     }`);
 
-function createSkyLight(THREE,scene,renderer,{sky,earth,mobile=false}={}){
+function createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile=false}={}){
     renderer.toneMapping=THREE.CustomToneMapping;
     renderer.toneMappingExposure=1;
 
@@ -45,34 +46,21 @@ function createSkyLight(THREE,scene,renderer,{sky,earth,mobile=false}={}){
         const k=i===0?1:i===1?.9:.7;
         c.fromArray(skyLightSH[i]).multiplyScalar(k);
     });
-    probe.intensity=1.15;
+    probe.intensity=.75;
     scene.add(probe);
     const hemisphere=scene.children.find(light=>light.isHemisphereLight);
-    if(hemisphere)hemisphere.intensity=.18;   // a little green from the grass under eaves
-
-    // Reflections for metal and glass only (lamps, taps, frames): they look black without them.
-    let reflections=null;
-    function makeReflections(){
-        if(reflections||!sky||sky.image?.length!==6||!sky.image.every(i=>i?.complete&&i.width))return;
-        const pmrem=new THREE.PMREMGenerator(renderer);
-        reflections=pmrem.fromCubemap(sky).texture;pmrem.dispose();
-    }
+    if(hemisphere)hemisphere.intensity=.3;   // a little green from the grass under eaves
+    // Sun a bit stronger so sunlit walls are near white and shadows keep their shape.
+    if(sun)sun.intensity=3;
 
     // «White» covers and bricks are dark in their photos: bring them up to a real white.
     const brighter={'wall-cover:white_plaster_02':1.5,'wall-cover:castle_brick_02_white':1.3,'wall-cover:beige_wall_001':1.2,'wall-white-brick':1.12};
     const seen=new WeakSet();
     function tune(){
-        makeReflections();
         scene.traverse(o=>{
             if(!o.isMesh)return;
             const lift=brighter[o.name];
             if(lift&&!seen.has(o.material)){seen.add(o.material);o.material.color.multiplyScalar(lift);}
-            if(!reflections)return;
-            for(const m of Array.isArray(o.material)?o.material:[o.material]){
-                if(!m?.isMeshStandardMaterial||m.envMap||seen.has(m))continue;
-                seen.add(m);
-                if(m.metalness>=.4||m.transparent&&m.roughness<.2){m.envMap=reflections;m.envMapIntensity=.8;m.needsUpdate=true;}
-            }
         });
     }
 
