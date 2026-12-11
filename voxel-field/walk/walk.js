@@ -654,6 +654,7 @@ async function play() {
     const bedMap=new THREE.DataTexture(bedPixels,width,depth);bedMap.needsUpdate=true;
     const soilArt=await texture('models/soil-turn.webp');
     const soilStroke=new THREE.Vector4(0,0,-2,0);
+    const paint=createGroundPaint(THREE,world,earth,texture,mobile);await paint.ready;paint.update();
     const groundDetailShader=`            float grit=texture2D(soilDetail,soilXZ*.47).r+texture2D(soilDetail,vec2(soilXZ.y,-soilXZ.x)*.23).r-1.;
             diffuseColor.rgb*=1.+grit*.62;
             // Large soft patches of lush and sun-dried grass so the ground never looks tiled.
@@ -664,11 +665,13 @@ async function play() {
         shader.uniforms.sandAtlas={value:sandAtlas};shader.uniforms.sandMask={value:sandMask};
         shader.uniforms.soilArt={value:soilArt};shader.uniforms.soilStroke={value:soilStroke};
         shader.uniforms.soilDetail={value:grain};shader.uniforms.bedMap={value:bedMap};
+        paint.apply(shader);
         shader.vertexShader='attribute float soilChurn;varying float disturbedDepth;varying vec2 soilXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;disturbedDepth=soilChurn;');
         shader.fragmentShader=riverSandShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D bedMap;varying vec2 soilXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
             diffuseColor.rgb=riverSand(diffuseColor.rgb,soilXZ,texture2D(sandMask,vec2(vMapUv.x,1.-vMapUv.y)).rg);
-${groundDetailShader}
+${paint.shader}
+${groundDetailShader.replace('grit*.62','grit*.30')}
             vec2 cell=soilXZ-vec2(${x0.toFixed(1)},${z0.toFixed(1)});
             vec2 maskUV=(floor(cell)+.5)/vec2(${width}.0,${depth}.0);
             vec4 bedData=texture2D(bedMap,maskUV);
@@ -677,7 +680,11 @@ ${groundDetailShader}
             float micro=texture2D(soilDetail,soilXZ*3.3).r-.5;
             vec2 plot=floor(soilXZ+.5);
             bool working=soilStroke.z>=-1. && all(equal(plot,soilStroke.xy));
-            if(bedData.r>.5 || working){
+            if(bedData.r>.5 && !working){
+                float bedAngle=(bedData.b-.5)*6.2831853;
+                float furrow=sin(dot(soilXZ,vec2(cos(bedAngle),sin(bedAngle)))*20.94);
+                diffuseColor.rgb*=1.+gardenCover*(.10*furrow-.04+micro*.10+clamp(disturbedDepth*1.2,-.15,.12));
+            }else if(working){
                 vec2 texel=1./vec2(${width}.0,${depth}.0);
                 vec2 neighbor=vec2(texture2D(bedMap,maskUV+vec2(sign(local.x)*texel.x,0.)).r,
                                    texture2D(bedMap,maskUV+vec2(0.,sign(local.y)*texel.y)).r);
@@ -693,6 +700,8 @@ ${groundDetailShader}
                 vec2 uv=(vec2(first,1.-mod(plot.x+plot.y,2.))+vec2(inset.x,1.-inset.y))/vec2(6.,2.);
                 vec3 soil=texture2D(soilArt,uv).rgb;
                 if(fract(frame)>.001)soil=mix(soil,texture2D(soilArt,uv+vec2(1./6.,0.)).rgb,fract(frame));
+${paint.bedShader}
+                soil=mix(soil,dugSoil,smoothstep(2.,3.,stage));
                 soil*=1.+micro*.17+grit*.20+clamp(disturbedDepth*1.2,-.15,.12);
                 diffuseColor.rgb=mix(diffuseColor.rgb,soil,cover*clamp(stage+1.,0.,1.));
             }
@@ -1335,7 +1344,7 @@ ${groundDetailShader}
         }
 
         if(landscapeRevision!==earth.revision){light.syncLandscape(earth.landscape);landscapeRevision=earth.revision;}
-        cottage.update(p.x,p.z);updateBank(p.x,p.z);
+        cottage.update(p.x,p.z);updateBank(p.x,p.z);paint.update();
         soilVisual.update(garden,spade,joints);updateTimber(work,dt);logs.update();
         if(dig)soilStroke.set(work.x,work.z,digSoilStage(work),spadeSoilAngle(work));
         else soilStroke.z=-2;

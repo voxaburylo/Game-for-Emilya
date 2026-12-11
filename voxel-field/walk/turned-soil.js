@@ -76,10 +76,10 @@ function createTurnedSoil(THREE,scene,earth,ground){
             const radius=([.96,1,.55][r])*(.85+.12*crag);
             verts.push(radius*Math.cos(a)+.10*r*crag,[-.42,.28,.86][r]+(r?.14*crag:0),radius*Math.sin(a));
             const light=[.48,.79,1.15][r]+.07*crag;
-            colors.push(.205*light,.091*light,.038*light);
+            colors.push(.118*light,.058*light,.024*light);   // matches the photographed garden soil
             if(r>0){const k=r*7+i,n=r*7+(i+1)%7;indices.push(k-7,k,n,n,n-7,k-7);}
         }
-        verts.push(.12,1.03,.08);colors.push(.23,.106,.047);
+        verts.push(.12,1.03,.08);colors.push(.13,.064,.027);
         for(let i=0;i<7;i++)indices.push(14+i,21,14+(i+1)%7);
         const geom=new THREE.BufferGeometry();
         geom.setAttribute('position',new THREE.Float32BufferAttribute(verts,3));

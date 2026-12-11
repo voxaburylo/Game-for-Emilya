@@ -7,3 +7,7 @@ The other three residents use the MakeHuman hm08 base mesh, body shape targets, 
 Quaternius created the stag, deer, fox, horse, wolf and husky in Ultimate Animated Animals. The game bundles compact GLBs with idle, grazing, walking and galloping clips. [Original pack and CC0 licence](https://quaternius.com/packs/ultimateanimatedanimals.html) · [glTF source files](https://github.com/benjaminpjones/catch-the-animal/tree/main/models/glTF)
 
 The fishing rod, reel, guides, line and lightweight catch mesh are original game geometry.
+
+# Ground textures
+
+The lawn, dry grass, garden soil, path earth and gravel textures (`ground-grass.webp`, `ground-grass-dry.webp`, `ground-soil.webp`, `ground-dirt.webp`, `ground-gravel.webp`) are the 1K diffuse maps of `sparse_grass`, `leafy_grass`, `farm_soil`, `stony_dirt_path` and `gravel` from Poly Haven, converted to WebP. [Poly Haven textures, CC0 licence](https://polyhaven.com/textures)
