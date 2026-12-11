@@ -5,12 +5,9 @@
 function createAmbience(THREE,scene,world,ground,riverLevel){
     // ---------- sound ----------
     let audio=null,master=null,riverGain=null,windGain=null,windFilter=null,noise=null;
-    let muted=localStorage.getItem('walk-muted')==='1',nextBird=2,stepClock=0;
-    const button=document.createElement('button');
-    button.type='button';button.setAttribute('aria-label','Звук');
-    button.style.cssText='position:fixed;right:max(12px,env(safe-area-inset-right));top:calc(max(12px,env(safe-area-inset-top)) + 54px);width:44px;height:44px;padding:0;border-radius:50%;font-size:20px;z-index:5;background:#f2f5edd9';
-    const paint=()=>{button.textContent=muted?'🔇':'🔊';};paint();
-    document.body.append(button);
+    // Muting lives in the game menu (⚙ → «Звук включён / выключен»), shared with garden sounds.
+    const isMuted=()=>typeof gardenSoundEnabled!=='undefined'&&!gardenSoundEnabled;
+    let muted=isMuted(),nextBird=2,stepClock=0;
     function start(){
         if(audio){if(audio.state==='suspended')audio.resume();return;}
         const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)return;
@@ -28,8 +25,6 @@ function createAmbience(THREE,scene,world,ground,riverLevel){
         const river=loop('bandpass',620,.6);riverGain=river.gain;
         const wind=loop('lowpass',380,.4);windGain=wind.gain;windFilter=wind.filter;
     }
-    button.onclick=e=>{e.stopPropagation();muted=!muted;localStorage.setItem('walk-muted',muted?'1':'0');paint();start();
-        if(master)master.gain.setTargetAtTime(muted?0:.8,audio.currentTime,.1);};
     window.addEventListener('pointerdown',start,{passive:true});
     window.addEventListener('keydown',start);
 
@@ -106,6 +101,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel){
     let waterCheck=0,shore=40;
     function update(dt,t,p,pace,wet){
         updateButterflies(dt,t,p);
+        if(muted!==isMuted()){muted=isMuted();if(master)master.gain.setTargetAtTime(muted?0:.8,audio.currentTime,.1);}
         if(!audio||muted)return;
         waterCheck-=dt;if(waterCheck<=0){waterCheck=.5;shore=waterNear(p);}
         const now=audio.currentTime;
