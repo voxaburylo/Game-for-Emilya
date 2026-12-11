@@ -52,7 +52,8 @@ const floorMaterials=Object.freeze({
     'marble-2':'Серо-зелёный мрамор',
     'marble-4':'Кремовый мрамор',
     'marble-1':'Сиреневый мрамор',
-    'marble-6':'Персиковый мрамор'
+    'marble-6':'Персиковый мрамор',
+    ...Object.fromEntries(Object.entries(typeof decorFloors!=='undefined'?decorFloors:{}).map(([id,f])=>[decorFloorId(id),f.name]))
 });
 function foundationFinish(cell){
     return Object.hasOwn(foundationMaterials,cell.finish)?cell.finish:'stone';
@@ -697,7 +698,7 @@ function forestEarth(world){
         }
         revision++;return true;
     }
-    return {replayBuild,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {touch(){revision++;save();},replayBuild,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -767,7 +768,9 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     const undoButton=document.querySelector('#build-undo'),redoButton=document.querySelector('#build-redo');
     const demolishButton=document.querySelector('#build-demolish'),catalogButton=document.querySelector('#build-catalog');
     const tabs=document.querySelector('#build-tabs');
-    const buildPages=new Set(['foundations','walls','floors','laminate','marble','sitework']);
+    const buildPageSet=new Set(['foundations','walls','floors','laminate','marble','sitework']);
+    // Pages added later (wallpaper, extra floors) join the build catalog with data-build.
+    const buildPages={has:k=>buildPageSet.has(k)||menu.querySelector(`[data-page="${k}"]`)?.dataset.build==='1'};
     const toolLabels=new Map(Array.from(menu.querySelectorAll('[data-tool]'),button=>
         [button.dataset.tool,button.querySelector('span').textContent]));
     toolLabels.set('level-land','Выровнять землю');toolLabels.set('removeWall','Снести стену');
@@ -818,10 +821,11 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         }
         if(buildPages.has(key)){
             lastBuildPage=key;
-            const category=currentPage.dataset.parent==='floors'?'floors':key;
+            let top=currentPage;while(top.dataset.parent&&top.dataset.parent!=='building')top=menu.querySelector(`[data-page="${top.dataset.parent}"]`)||{dataset:{}};
+            const category=top.dataset?.page||key;
             for(const tab of tabs.querySelectorAll('button'))
                 tab.setAttribute('aria-current',tab.dataset.buildTab===category?'page':'false');
-            catalogTitle.textContent=category===key?'Строительство дома':'Полы / '+currentPage.dataset.title;
+            catalogTitle.textContent=category===key?'Строительство дома':(tabs.querySelector(`[data-build-tab="${category}"]`)?.textContent||'')+' / '+currentPage.dataset.title;
         }
         design.textContent='Предметы';syncBuildBar();
         (currentPage.querySelector(focusKey?'[data-open="'+focusKey+'"]':'button')||catalogBack).focus();

@@ -28,7 +28,7 @@ const furnitureOpenings={ // span in wall sections, opening from/to height above
 };
 globalThis.wallOpenings=globalThis.wallOpenings||new Map();
 
-function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,message}){
+function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,message,openBuild}){
     const kindOf=id=>furnitureOpenings[id]?'opening':Object.keys(furnitureKinds).find(k=>furnitureKinds[k].includes(id))||'free';
     const storage='riverside.walk.furniture.v1',root=new THREE.Group();root.name='furniture';scene.add(root);
     const loader=new THREE.GLTFLoader(),models=new Map();
@@ -325,14 +325,14 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         return 'Столы';
     }
     const shelf=document.createElement('div');shelf.id='furn-shelf';shelf.hidden=true;
-    shelf.innerHTML=`<div class="fs-top"><div class="fs-modes"><button type="button" data-act="back">‹ Предметы</button><button type="button" data-mode="room">По комнатам</button><button type="button" data-mode="type">По типу</button><button type="button" data-mode="build">Двери и окна</button></div>
+    shelf.innerHTML=`<div class="fs-top"><div class="fs-modes"><button type="button" data-act="back">‹ Стройка</button><button type="button" data-mode="room">По комнатам</button><button type="button" data-mode="type">По типу</button><button type="button" data-mode="build">Двери и окна</button></div>
 <div class="fs-act"><button type="button" data-act="edit">✥ Переставить</button><button type="button" data-act="close" aria-label="Закрыть">✕</button></div></div>
 <div class="fs-cats"></div><div class="fs-items"></div>`;
     document.body.append(shelf);
     const css2=document.createElement('style');css2.textContent=`#furn-shelf[hidden]{display:none!important}
 #furn-shelf{position:fixed;left:0;right:0;bottom:0;z-index:29;background:#fbfaf5f5;border-top:1px solid #d9dccf;box-shadow:0 -6px 24px #0002;padding:6px 8px max(6px,env(safe-area-inset-bottom));font:600 13px system-ui;color:#24302a;border-radius:16px 16px 0 0}
 #furn-shelf .fs-top{display:flex;justify-content:space-between;gap:6px;align-items:center}
-#furn-shelf .fs-modes,#furn-shelf .fs-act{display:flex;gap:4px}
+#furn-shelf .fs-modes,#furn-shelf .fs-act{display:flex;gap:4px;flex-wrap:wrap}#furn-shelf .fs-top{align-items:flex-start!important}
 #furn-shelf button{border:1px solid #cfd6c6;background:#eef1e8;border-radius:10px;padding:6px 10px;font:inherit;color:inherit;white-space:nowrap}
 #furn-shelf .fs-modes button[aria-pressed=true]{background:#3d7a52;color:#fff;border-color:#3d7a52}
 #furn-shelf .fs-cats{display:flex;gap:5px;overflow-x:auto;overflow-y:hidden;padding:6px 0 4px;scrollbar-width:none}
@@ -367,15 +367,15 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         if(b.dataset.mode){shopMode=b.dataset.mode;shopCat=null;renderShelf();}
         else if(b.dataset.cat){shopCat=b.dataset.cat;renderShelf();}
         else if(b.dataset.furn){hideShelf();begin(b.dataset.furn);}
-        else if(b.dataset.act==='back'){shopping=false;hideShelf();finish();document.querySelector('#design')?.click();}
+        else if(b.dataset.act==='back'){shopping=false;hideShelf();finish();openBuild?.();}
         else if(b.dataset.act==='close'){shopping=false;hideShelf();finish();}
         else if(b.dataset.act==='edit'){hideShelf();selected=null;showBar('none','Коснись предмета, чтобы его изменить');btn('rotate').hidden=true;}
     };
     async function buildMenu(){
         catalog=await (await fetch('furniture/catalog.json')).json();
-        const building=menu.querySelector('[data-page="building"]');
-        const entry=document.createElement('button');entry.type='button';entry.dataset.furnShop='1';
-        entry.innerHTML='<img src="furniture/thumbs/Sofa_01.jpg" alt=""><span>Мебель, двери, окна</span>';building.prepend(entry);
+        // «Мебель» is the last build tab; it opens the furniture shelf
+        const entry=document.createElement('button');entry.type='button';entry.dataset.furnShop='1';entry.textContent='Мебель';
+        document.querySelector('#build-tabs').append(entry);
         menu.addEventListener('click',e=>{if(e.target.closest('[data-furn-shop]')){e.stopPropagation();openShelf();}},true);
     }
 

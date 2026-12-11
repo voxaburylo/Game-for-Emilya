@@ -28,6 +28,10 @@
         if(rendering||menu.hidden)return;rendering=true;
         try{
             const current=[...menu.querySelectorAll('[data-page]')].find(p=>!p.hidden);if(!current)return;
+            // The build catalog has its own row of tabs (Фундамент, Стены, Полы…): show that one only.
+            const buildTabs=document.querySelector('#build-tabs');
+            nav.hidden=!!buildTabs&&!buildTabs.hidden;menu.classList.toggle('shelf-build',nav.hidden);
+            if(nav.hidden)return;
             if(current.dataset.page==='root'){open(lastTab);return;}
             const tab=tabOf(current);lastTab=tab.dataset.page;
             const children=[...tab.querySelectorAll(':scope > button[data-open]')];
@@ -56,14 +60,20 @@
             else rootBtn(tab.dataset.page)?.click();
         }
     },true);
-    new MutationObserver(list=>{if(list.some(m=>m.target===menu||m.target.dataset?.page))queueMicrotask(render);}).observe(menu,{subtree:true,attributes:true,attributeFilter:['hidden']});
+    new MutationObserver(list=>{if(list.some(m=>m.target===menu||m.target.dataset?.page||m.target.id==='build-tabs'))queueMicrotask(render);}).observe(menu,{subtree:true,attributes:true,attributeFilter:['hidden']});
     const css=document.createElement('style');css.textContent=`
 #landscape-menu{left:0!important;right:0!important;top:auto!important;bottom:0!important;width:auto!important;max-height:none!important;height:auto!important;
   border-radius:16px 16px 0 0!important;padding:6px 10px max(8px,env(safe-area-inset-bottom))!important;overflow:visible!important;z-index:28!important}
 #landscape-menu .catalog-head{position:absolute!important;right:10px!important;top:6px!important;left:auto!important;width:auto!important;height:auto!important;min-height:0!important;margin:0!important;padding:0!important;background:none!important;border:0!important;box-shadow:none!important;display:flex!important;gap:4px;align-items:center;z-index:1}
 #landscape-menu .catalog-head h2{display:none}
 #landscape-menu .catalog-head button{min-height:34px!important;width:34px;justify-content:center!important;padding:0!important}
-#landscape-menu .shelf-nav{padding-right:84px}
+#landscape-menu .shelf-nav{padding-right:84px}#landscape-menu .shelf-nav[hidden]{display:none}
+#landscape-menu #build-tabs:not([hidden]){display:flex!important;flex-wrap:wrap;gap:5px;margin:0 84px 6px 0!important;padding:3px 0 2px!important;background:none!important;border-radius:0}
+body:has(#build-bar:not([hidden])) #landscape-menu{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 86px)!important;left:8px!important;right:8px!important;width:auto!important;margin:0!important;border-radius:16px!important}
+#landscape-menu .shelf-tabs{flex-wrap:wrap}
+#landscape-menu #build-tabs button{flex:0 0 auto!important;display:flex!important;align-items:center!important;justify-content:center!important;text-align:center!important;
+  min-height:34px!important;padding:4px 13px!important;border-radius:999px!important;border:1px solid #cfd6c6!important;background:#eef1e8!important;color:#24302a!important;font-size:13px!important;font-weight:600!important;white-space:nowrap}
+#landscape-menu #build-tabs button[aria-current=page]{background:#24302a!important;color:#fff!important;border-color:#24302a!important}
 #landscape-menu .shelf-tabs,#landscape-menu .shelf-chips{display:flex;gap:5px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;padding:3px 0 5px}
 #landscape-menu .shelf-tabs button,#landscape-menu .shelf-chips button{flex:0 0 auto;min-height:34px!important;padding:4px 11px;white-space:nowrap;font-size:13px!important;font-weight:600}
 #landscape-menu .shelf-tabs button[aria-pressed=true]{background:#3d7a52!important;color:#fff!important;border-color:#3d7a52!important}

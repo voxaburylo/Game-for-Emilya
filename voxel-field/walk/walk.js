@@ -1001,7 +1001,9 @@ ${groundDetailShader}
     const spade=await loadGardenSpade();spade.visible=false;scene.add(spade);
     const cottage=createCottageGarden(THREE,scene,world,ground,earth,light);
     const furniture=createFurniture(THREE,scene,{earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
-        menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),
+        menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
+        message:t=>{hint.textContent=t;hint.hidden=!t;}});
+    const decor=createDecor(THREE,{earth,cottage,menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});let landscapeRevision=-1;
     const updateBuiltGrid=overlay.builtGrid(scene,earth,ground);
     const updateBank=createBankFoliage(THREE,scene,bankPlantPatch(world,earth,ground));
@@ -1090,11 +1092,12 @@ ${groundDetailShader}
     function lookUp(e){
         if(!look)return;
         if(garden.enabled){garden.finish(fieldPoint(e));look=null;return;}
-        if(garden.building&&!furniture.active){look=null;return;}
+        if(garden.building&&!furniture.active&&!decor.active){look=null;return;}
         if(look.moved<7) {
             const r=canvas.getBoundingClientRect();
             ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
             const now=performance.now()/1000,hit=ray.intersectObjects([land,...wilderness.lands],false)[0];
+            if(decor.tap(ray)){look=null;return;}
             if(furniture.tap(ray,hit?.point)){look=null;return;}
             if(garden.building){look=null;return;}
             const foundation=cottage.pickFoundation(ray,hit?.distance??Infinity);
@@ -1158,7 +1161,7 @@ ${groundDetailShader}
     function frame(now) {
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;paceRenderer(dt);fieldWind.update(elapsed);
         furniture.update();
-        const editing=garden.building||garden.enabled||furniture.active;
+        const editing=garden.building||garden.enabled||furniture.active||decor.active;
         const f=garden.building?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=garden.building?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
         const steering=followCamera.heading(yaw);
