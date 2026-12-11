@@ -710,6 +710,7 @@ async function play() {
     window.addEventListener('keyup',e=>keys.delete(e.code));
     window.addEventListener('blur',()=>{keys.clear();release();look=null;});
     const stepSoil=soilFootsteps(earth);
+    const ambience=createAmbience(THREE,scene,world,ground,riverLevel);
     let last=0, elapsed=0, stuck=0;
     function frame(now) {
         const dt=last?Math.min(.15,(now-last)/1000):0;last=now;elapsed+=dt;
@@ -868,7 +869,7 @@ async function play() {
         },fishing);
         rewardPoint.copy(p);rewardPoint.y+=2.05;rewardPoint.project(camera);
         fishing.positionReward((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2,now/1000);
-        walker.value.copy(p);followSun(p);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);renderer.render(scene,camera);requestAnimationFrame(frame);
+        walker.value.copy(p);ambience.update(dt,elapsed,p,pace,depthHere>.05);followSun(p);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);renderer.render(scene,camera);requestAnimationFrame(frame);
     }
     canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();statusBox.hidden=false;statusBox.textContent='Система приостановила 3D. Обнови страницу для продолжения.';});
     frame(performance.now());statusBox.hidden=true;
