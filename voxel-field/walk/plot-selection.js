@@ -109,6 +109,35 @@ function createPlotSelection(){
             #include <opaque_fragment>
         `);
     }
+    // The terrain shader is hidden by built surfaces. Trace their selected
+    // cell edges on top as well, including where borders cross a slope.
+    function builtGrid(scene,earth,ground){
+        const material=new THREE.LineBasicMaterial({color:0xf5fff8,transparent:true,depthTest:false,depthWrite:false});
+        const lines=new THREE.LineSegments(new THREE.BufferGeometry(),material);
+        lines.renderOrder=20;lines.frustumCulled=false;lines.visible=false;scene.add(lines);
+        let previous='';
+        return ()=>{
+            const alpha=uniforms.plotAlpha.value;
+            if(alpha<=.001){lines.visible=false;return;}
+            const key=goal.join(',')+'/'+earth.revision;
+            if(previous!==key){
+                previous=key;
+                const points=[];
+                for(const tile of earth.landscape.values()){
+                    const {x,z}=tile;
+                    if(x<goal[0]||x>goal[2]||z<goal[1]||z>goal[3])continue;
+                    const rim=[[x-.5,z-.5],[x+.5,z-.5],[x+.5,z+.5],[x-.5,z+.5]];
+                    for(let i=0;i<4;i++){
+                        const [ax,az]=rim[i],[bx,bz]=rim[(i+1)%4];
+                        points.push(ax,ground(ax,az)+.04,az,bx,ground(bx,bz)+.04,bz);
+                    }
+                }
+                lines.geometry.dispose();lines.geometry=new THREE.BufferGeometry();
+                lines.geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+            }
+            lines.visible=lines.geometry.attributes.position.count>0;material.opacity=.88*alpha;
+        };
+    }
     function drawMap(ctx){
         const alpha=uniforms.plotAlpha.value;if(alpha<.001)return;
         const [x,z,r,t]=bounds,w=r-x,h=t-z,flash=uniforms.plotFlash.value;
@@ -125,5 +154,5 @@ function createPlotSelection(){
         ctx.stroke();ctx.restore();
         ctx.strokeStyle='rgba(255,255,252,.97)';ctx.lineWidth=.155+.055*flash;ctx.strokeRect(x,z,w,h);ctx.restore();
     }
-    return {begin,drag,finish,cancel,update,applyShader,drawMap};
+    return {begin,drag,finish,cancel,update,applyShader,drawMap,builtGrid};
 }

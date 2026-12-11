@@ -59,13 +59,14 @@
 <button type="button" data-open="ground" data-art="garden-spade"><span>Обработка земли</span></button>
 <button type="button" data-open="remove" data-art="tools"><span>Демонтаж</span></button></div>
 <div class="garden-options" data-page="ground" data-title="Обработка земли" data-parent="tools" hidden>
-<button type="button" data-action="dig-one" data-art="garden-spade"><span>Вскопать клетку</span></button>
+<button type="button" data-action="dig-one" data-art="garden-spade"><span>Лопата</span></button>
 <button type="button" data-action="dig-area" data-art="garden-soil"><span>Вскопать площадь</span><small>С уровня 2</small></button></div>
 <div class="garden-options" data-page="remove" data-title="Демонтаж" data-parent="tools" hidden>
 <button type="button" data-tool="unedge" data-art="yard-edge"><span>Снять бордюр</span></button>
 <button type="button" data-tool="clear" data-art="trash"><span>Убрать оформление</span></button></div>
 </section>
 <div id="gardening"><button id="design" data-art="menu-garden" aria-controls="landscape-menu" aria-expanded="false">Предметы</button></div>
+<button type="button" id="corner-mode" aria-pressed="false" hidden>По углам</button>
 <button id="area-cancel" hidden>Отменить выделение</button>
 <dialog id="sale-phone" aria-labelledby="phone-title"><header><h2 id="phone-title">Продажа</h2><button id="phone-close" aria-label="Закрыть">×</button></header><p>Выбери продукт, чтобы продать одну штуку.</p><div id="sale-stock"></div><output id="sale-note" role="status"></output></dialog>
 <p id="hint">Джойстик — идти. Свайп — осмотреться. Коснись реки, чтобы забросить удочку.</p>

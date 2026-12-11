@@ -398,7 +398,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
     const menu=document.querySelector('#landscape-menu'),design=document.querySelector('#design'),badge=document.querySelector('#plot-size');
     menu.hidden=true;
     const tools=Object.keys(landscapePrices);
-    let singleCell=false;
+    const cornerButton=document.querySelector('#corner-mode');
+    let singleCell=false,byCorners=false;
     let mode='walk',job=null,flying=null,queue=[],selection=null,done=0,skipped=0;
     const ground=(x,z)=>surveyHeight(world,x,z);
     const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
@@ -409,7 +410,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         job=null;queue=[];selection=null;done=skipped=0;
     }
     function selectMode(value){
-        cancel();interruptFishing();walkTo(null);singleCell=false;mode=value;
+        cancel();interruptFishing();walkTo(null);singleCell=false;byCorners=false;mode=value;
+        updateCornerButton();
         cancelArea.hidden=value==='walk'||tools.includes(value);
         design.setAttribute('aria-pressed',String(tools.includes(value)));
         menu.hidden=true;design.setAttribute('aria-expanded','false');
@@ -418,6 +420,14 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         message(value==='walk'?'Коснись тропы, чтобы идти, или воды, чтобы рыбачить.':
             borderMaterials.includes(value)||value==='unedge'?'Выбери клумбу для бордюра.':tools.includes(value)?'Коснись земли или выдели участок для оформления.':value==='dig'?'Коснись клетки или протяни палец, чтобы вскопать грядку.':'Выдели вскопанные клетки для посева.');
     }
+    function updateCornerButton(){
+        cornerButton.hidden=mode==='walk'||singleCell;
+        cornerButton.setAttribute('aria-pressed',String(byCorners));
+    }
+    cornerButton.onclick=()=>{
+        cancel();byCorners=!byCorners;updateCornerButton();
+        message(byCorners?'Коснись двух противоположных углов участка.':'Протяни от первой клетки до последней.');
+    };
     for(const option of menu.querySelectorAll('button[data-tool]')){
         const price=landscapePrices[option.dataset.tool];
         if(price){
@@ -473,8 +483,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         if(tool){selectMode(tool);return;}
         if(action==='dig-area'){selectArea('dig');return;}
         if(seed||action==='dig-one'){
-            selectMode(seed||'dig');singleCell=true;
-            message(seed?'Коснись пустой грядки для посева.':'Коснись клетки, которую нужно вскопать.');
+            selectMode(seed||'dig');singleCell=!!seed||earth.level()<2;updateCornerButton();
+            message(seed?'Коснись пустой грядки для посева.':singleCell?'Коснись клетки, которую нужно вскопать.':'Коснись клетки или протяни до противоположного угла.');
         }
     };
     cancelArea.onclick=()=>selectMode('walk');
@@ -486,7 +496,13 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
     }
     function begin(p){
         if(mode==='walk'||!p)return false;
-        cancel();walkTo(null);interruptFishing();selection={a:cell(p),b:cell(p)};overlay.begin(selection.a);updateBadge();badge.hidden=false;hint.hidden=true;return true;
+        if(selection?.awaitingCorner){
+            selection.awaitingCorner=false;selection.secondCorner=true;
+            drag(p);hint.hidden=true;return true;
+        }
+        cancel();walkTo(null);interruptFishing();
+        selection={a:cell(p),b:cell(p),awaitingCorner:false,secondCorner:false};
+        overlay.begin(selection.a);updateBadge();badge.hidden=false;hint.hidden=true;return true;
     }
     function drag(p){
         if(!selection||!p||singleCell)return;
@@ -505,8 +521,12 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         return out;
     }
     function finish(p){
-        if(!selection)return;
-        drag(p);const list=cells();overlay.finish();selection=null;badge.hidden=true;
+        if(!selection||selection.awaitingCorner)return;
+        drag(p);
+        if(byCorners&&!selection.secondCorner&&selection.a.x===selection.b.x&&selection.a.z===selection.b.z){
+            selection.awaitingCorner=true;message('Первый угол выбран. Коснись противоположного угла.');return;
+        }
+        const list=cells();overlay.finish();selection=null;badge.hidden=true;
         if(tools.includes(mode)){
             const change=earth.decorate(list,mode);
             if(change.error)message('Не удалось сохранить покупку.');
@@ -520,7 +540,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
             return mode==='dig'?!bed&&!earth.landscapeAt(v.x,v.z)&&earth.workable(v.x,v.z):bed&&!bed.crop;
         }).map(v=>({...v,tool:mode}));
         skipped=list.length-queue.length;
-        const digging=mode==='dig';mode='walk';cancelArea.hidden=true;
+        const digging=mode==='dig';mode='walk';cancelArea.hidden=true;updateCornerButton();
+        if(queue.length)message((digging?'К вскопке: ':'К посеву: ')+queue.length+' кл.');
         if(!queue.length){skipped=0;message(digging?'Выбери свободную землю вдали от воды, камней и стволов.':'Для посева нужны пустые вскопанные клетки.');}
     }
     function choose(x,z,tool){
@@ -652,7 +673,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
     function selectArea(tool){
         const required=tool==='dig'?2:gardenCrops[tool]?3:1;
         if(earth.level()<required){message('Доступно с уровня '+required+'.');return;}
-        selectMode(tool);
+        selectMode(tool);byCorners=true;updateCornerButton();
+        message('Протяни палец по участку или коснись двух противоположных углов.');
     }
     return {showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return selection;},get building(){return tools.includes(mode)||!menu.hidden;},get enabled(){return mode!=='walk';},get action(){return job?.started?job:null;},get flying(){return flying;}};
 }

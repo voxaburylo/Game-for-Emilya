@@ -80,6 +80,7 @@ function walkingCamera(){
 // every finger lifts. Releasing the first finger must never commit a plot.
 function bindScenePointers(canvas, single, orbit){
     const contacts=new Map();
+    canvas.oncontextmenu=e=>e.preventDefault();
     let cameraGesture=false;
     function pair(){
         const [a,b]=contacts.values();
@@ -115,7 +116,7 @@ function bindScenePointers(canvas, single, orbit){
     canvas.onpointerup=e=>finish(e,false);
     canvas.onpointercancel=canvas.onlostpointercapture=e=>finish(e,true);
     window.addEventListener('blur',()=>{
-        if(contacts.size&&!cameraGesture)single.cancel();
+        single.cancel();
         contacts.clear();cameraGesture=false;
     });
     return ()=>contacts.size>0;
@@ -248,7 +249,8 @@ async function mapWalk(world,earth,poses) {
     function frame(now){
         const dt=Math.min(.15,(now-last)/1000);last=now;
         const steering=followCamera.heading(mapAngle),c=Math.cos(steering),s=Math.sin(steering);
-        let a=garden.building?0:c*dx-s*dz,b=garden.building?0:s*dx+c*dz,remaining=null;
+        const editing=garden.building||garden.enabled;
+        let a=editing?0:c*dx-s*dz,b=editing?0:s*dx+c*dz,remaining=null;
         if(target){
             remaining=Math.hypot(target[0]-x,target[1]-z);
             if(remaining<.035){target=null;motionState.stop();}
@@ -304,7 +306,6 @@ async function mapWalk(world,earth,poses) {
             const h=earth.hole;ctx.fillStyle='#493121';ctx.beginPath();
             ctx.ellipse(h.x,h.z,.18*h.amount,.14*h.amount,0,0,Math.PI*2);ctx.fill();
         }
-        overlay.drawMap(ctx);
         ctx.beginPath();ctx.strokeStyle='rgba(201,239,222,.35)';ctx.lineWidth=.065;
         for(const [wx,wz] of currents){
             if(Math.abs(wx-x)>viewW/2+2 || Math.abs(wz-z)>viewH/2+2)continue;
@@ -408,6 +409,7 @@ async function mapWalk(world,earth,poses) {
             ctx.fillStyle='#e8bc68';ctx.beginPath();ctx.ellipse(handX+(action.x-handX)*u,handZ+(action.z-handZ)*u,.043,.064,.4,0,Math.PI*2);ctx.fill();
         }
         drawCottageGardenMap(ctx,earth,ground,x,z,viewW,viewH,'plants');
+        overlay.drawMap(ctx);
         fishing.positionReward(w/2,h/2-2.1*scale,now/1000);
         ctx.restore();
         life.update(now,{x,z},(b,height)=>({x:w/2+((b.x-x)*cosine+(b.z-z)*sine)*scale,y:h/2+((b.x-x)*sine-(b.z-z)*cosine)*scale-(height?height*scale:7)}),fishing);
@@ -695,6 +697,7 @@ async function play() {
     scene.add(focusRing);
     const spade=await loadGardenSpade();spade.visible=false;scene.add(spade);
     const cottage=createCottageGarden(THREE,scene,world,ground,earth,light);let landscapeRevision=-1;
+    const updateBuiltGrid=overlay.builtGrid(scene,earth,ground);
     const updateBank=createBankFoliage(THREE,scene,bankPlantPatch(world,earth,ground));
     const updateClumps=createTurnedSoil(THREE,scene,earth,ground);
     const plants=createGardenPlants(THREE,scene,world,ground,earth);
@@ -740,7 +743,7 @@ async function play() {
     }
     function lookMove(e){
         if(!look)return;
-        if(garden.selection){look.fieldEvent=e;return;}
+        if(garden.enabled){if(garden.selection){garden.drag(fieldPoint(e));movePlotBadge(e);}return;}
         const dx=e.clientX-look.x,dy=e.clientY-look.y;
         followCamera.pause();look.moved+=Math.hypot(dx,dy);yaw+=dx*.005;pitch=clamp(pitch+dy*.003,.16,.95);
         look.x=e.clientX;look.y=e.clientY;
@@ -781,11 +784,9 @@ async function play() {
     let last=0, elapsed=0;
     function frame(now) {
         const dt=last?Math.min(.15,(now-last)/1000):0;last=now;elapsed+=dt;
-        if(look?.fieldEvent&&garden.selection){
-            const e=look.fieldEvent;look.fieldEvent=null;garden.drag(fieldPoint(e));movePlotBadge(e);
-        }
-        const f=garden.building?0:forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
-        const h=garden.building?0:side+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
+        const editing=garden.building||garden.enabled;
+        const f=editing?0:forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
+        const h=editing?0:side+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
         const steering=followCamera.heading(yaw);
         let dx=f*Math.sin(steering)-h*Math.cos(steering),dz=f*Math.cos(steering)+h*Math.sin(steering);
         const p=resident.position;
@@ -956,7 +957,7 @@ async function play() {
         },fishing);
         rewardPoint.copy(p);rewardPoint.y+=2.05;rewardPoint.project(camera);
         fishing.positionReward((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2,now/1000);
-        renderer.render(scene,camera);requestAnimationFrame(frame);
+        updateBuiltGrid();renderer.render(scene,camera);requestAnimationFrame(frame);
     }
     canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();statusBox.hidden=false;statusBox.textContent='Система приостановила 3D. Обнови страницу для продолжения.';});
     frame(performance.now());statusBox.hidden=true;
