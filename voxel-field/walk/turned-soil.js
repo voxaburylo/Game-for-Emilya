@@ -59,7 +59,7 @@ function bedClods(bed){
 // Crumbs lift out of the slice in sequence and roll onto its shoulders.
 function clodPose(bed,c){
     const t=soilLooseness.get(bed)??1;
-    const u=Math.max(0,Math.min(1,(t-c.delay)/.73));
+    const u=Math.max(0,Math.min(1,(t-c.delay)/(.96-c.delay)));
     const arc=4*u*(1-u),spread=.58+.42*u;
     return {x:bed.x+c.x*spread,z:bed.z+c.z*spread,lift:c.rise*arc,
         size:Math.min(1,u*5),tilt:c.roll*arc};
