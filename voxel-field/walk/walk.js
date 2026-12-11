@@ -1246,7 +1246,9 @@ ${groveShader}
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
     const services=createServices(THREE,scene,{city,earth,ground,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const clinic=createClinic(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
-    globalThis.cityServices={services,clinic};   // для проверки и для других частей игры
+    const police=createPolice(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
+    const appliances=createAppliances(services,{scene,furniture,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
+    globalThis.cityServices={services,clinic,police,appliances};   // для проверки и для других частей игры
     // Звери не заходят в дома (даже в двери: держатся в стороне от фундамента) и
     // обходят всё твёрдое из общих столкновений (collision.js): мебель, курятник, забор,
     // дома и фонари города. Плюс стены и лавки участков-бизнесов.
@@ -1499,7 +1501,7 @@ ${groveShader}
         city.update(dt,p,resident);
         estate.update(dt,p,camera);
         oddJobs.update(p);
-        services.update(dt);clinic.update(dt,p);
+        services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;
         strideSpeed+=(measured-strideSpeed)*(-Math.expm1(-dt*12));
         const pace=strideSpeed;

@@ -118,6 +118,35 @@ function createClinic(services,{city,earth,message,react}){
         });
     }
 
+    // ---------- work: a shift as the doctor's helper (3 patients, ₵ 18) ----------
+    const shiftPay=18;
+    const patients=[
+        ['У Ани насморк и она чихает. Что ей дать?',['Тёплый чай с мёдом','Мороженое','Пластырь'],'Тёплое питьё помогает при простуде.'],
+        ['Мальчик упал с велосипеда и поцарапал коленку.',['Промыть и наклеить пластырь','Намазать вареньем','Ничего не делать'],'Ранку промывают и закрывают пластырем.'],
+        ['Дедушка очень устал после огорода.',['Отдохнуть и попить воды','Бегать по лестнице','Пить газировку'],'Усталость лечат отдыхом и водой.'],
+        ['Котёнок чихает и плохо ест.',['Показать ветеринару','Дать конфету','Искупать в холодной воде'],'Зверей лечит ветеринар.'],
+        ['Девочка обожглась о горячую кружку, чуть-чуть покраснело.',['Подержать под прохладной водой','Помазать маслом','Подуть и забыть'],'Небольшой ожог охлаждают прохладной водой.'],
+        ['Тётя не может уснуть, болит голова от шума.',['Тихая комната и отдых','Громкая музыка','Ещё кофе'],'Голове нужен покой и тишина.'],
+    ];
+    function shift(){
+        const order=[...patients].sort(()=>Math.random()-.5).slice(0,3);let i=0,good=0;
+        const next=()=>{
+            if(i>=order.length){
+                earth.pay(-shiftPay);react?.('smile');
+                try{window.dispatchEvent(new CustomEvent('riverside:joy',{detail:{text:'Я помог доктору!'}}));}catch{}
+                services.show('👩‍⚕️ Смена окончена!',`Ты помог ${order.length} пациентам${good===order.length?' и ни разу не ошибся':''}! Доктор говорит спасибо. Заработано ₵ ${shiftPay}.`,[['Ура! 🎉',()=>services.close(),true]]);return;
+            }
+            const [q,opts,why]=order[i];const right=opts[0];
+            const shuffled=[...opts].sort(()=>Math.random()-.5);
+            services.show(`👩‍⚕️ Пациент ${i+1} из ${order.length}`,q,shuffled.map(o=>[o,()=>{
+                i++;if(o===right){good++;services.show('✅ Правильно!',why,[['Следующий пациент',next,true]]);}
+                else services.show('🙂 Почти!','Доктор мягко поправляет: «'+right+'». '+why,[['Понятно, дальше',next,true]]);
+            }]));
+        };
+        next();
+    }
+    services.boardRow('👩‍⚕️','Помощник врача','больница · помоги 3 пациентам · ₵ '+shiftPay,'Как?',()=>message('Зайди в больницу (белое здание с красным крестом) и выбери «Смена помощника врача».'));
+
     // ---------- inside the hospital (city.js asks globalThis.cityInside) ----------
     const inside=globalThis.cityInside=globalThis.cityInside||{};
     inside.hospital=(box,leave)=>{
@@ -142,6 +171,7 @@ function createClinic(services,{city,earth,message,react}){
                 services.show('🩺 Всё отлично!','Ты здоров и полон сил. Доктор дал витаминку — теперь простуда тебе какое-то время не страшна.',[['Спасибо! 👋',()=>services.close(),true]]);
             });
         },true);
+        btn('👩‍⚕️ Смена помощника врача · ₵ '+shiftPay,()=>{leave();shift();});
         if(pets.length)btn('🐾 Полечить питомца ('+pets.map(p=>p.name).join(', ')+')',()=>{leave();treatPets(pets,'Ветеринар','doctor');});
         btn('🚪 Выйти на улицу',leave);
         return true;
@@ -173,5 +203,5 @@ function createClinic(services,{city,earth,message,react}){
         }
     }
     // For checks and for other parts of the game.
-    return {update,ask,callAmbulance};
+    return {update,ask,callAmbulance,shift};
 }

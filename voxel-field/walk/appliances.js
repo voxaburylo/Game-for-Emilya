@@ -1,0 +1,264 @@
+'use strict';
+// Электроприборы в доме и пожарная безопасность.
+// Плита, телевизор, микроволновка и настольная лампа со временем изнашиваются: каждое
+// включение немного стирает шнур и розетку. Изношенный прибор предупреждает («шнур потёрся»),
+// сломанный — искрит. Если всё равно включить сломанный прибор, может загореться маленький
+// огонёк. Его тушат огнетушителем (продаётся в пожарной части) или вызывают пожарных (101).
+// После пожара остаётся только копоть; прибор надо починить. Никто не получает травм:
+// игра учит правилам безопасности. window.Appliances.{wear(id),repair(id)} — для экономики.
+
+const applianceInfo={
+    electric_stove:{name:'Плита',use:'Приготовить еду',done:'Вкусно пахнет! Еда готова.',wear:.09},
+    Television_01:{name:'Телевизор',use:'Посмотреть мультики',done:'Отличный мультик!',wear:.07},
+    vintage_microwave:{name:'Микроволновка',use:'Подогреть еду',done:'Еда тёплая.',wear:.08},
+    desk_lamp_arm_01:{name:'Настольная лампа',use:'Включить свет',done:'Стало светло и уютно.',wear:.05},
+};
+const repairPrice=8,extinguisherPrice=25,keepCoins=30;
+const fireTips=[
+    'Сломанным прибором пользоваться нельзя: сначала почини его.',
+    'Не включай много приборов в одну розетку.',
+    'Уходя из дома, выключай плиту и утюг.',
+    'Если что-то горит, сразу скажи взрослым и звони 101. Не прячься — выходи на улицу.',
+    'Огнетушитель держи на кухне, на видном месте.',
+];
+
+function createAppliances(services,{scene,furniture,earth,message,react}){
+    const KEY='riverside.walk.appliances.v1';
+    let st={wear:{},fire:null,ext:0,soot:[],tip:0};
+    try{Object.assign(st,JSON.parse(localStorage.getItem(KEY)||'{}'));}catch{}
+    const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(st));}catch{}};
+    const keyOf=o=>o.id+'@'+Math.round(o.x*4)+','+Math.round(o.z*4);
+    let list=[],lastRead=-9,hero=null,near=null;
+    function read(now){
+        if(now-lastRead<1.5)return;lastRead=now;
+        let data=[];try{data=JSON.parse(localStorage.getItem(furniture?.storage||'riverside.walk.furniture.v1')||'[]');}catch{}
+        list=data.filter(o=>applianceInfo[o.id]).map(o=>({...o,key:keyOf(o)}));
+    }
+    const wear=k=>st.wear[k]||0;
+    const stateOf=k=>{const w=wear(k);return w>=.85?'broken':w>=.6?'worn':'ok';};
+
+    // ---------- the flames: soft sprites, additive, with smoke ----------
+    function glowTexture(inner,outer){
+        const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');
+        const r=g.createRadialGradient(32,36,2,32,32,30);r.addColorStop(0,inner);r.addColorStop(.45,outer);r.addColorStop(1,'rgba(0,0,0,0)');
+        g.fillStyle=r;g.fillRect(0,0,64,64);const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;
+    }
+    const flameMat=new THREE.SpriteMaterial({map:glowTexture('rgba(255,240,180,1)','rgba(255,120,20,.75)'),blending:THREE.AdditiveBlending,depthWrite:false,transparent:true});
+    const smokeMat=new THREE.SpriteMaterial({map:glowTexture('rgba(70,70,70,.55)','rgba(90,90,90,.25)'),depthWrite:false,transparent:true});
+    const sprayMat=new THREE.SpriteMaterial({map:glowTexture('rgba(255,255,255,.9)','rgba(220,235,255,.45)'),depthWrite:false,transparent:true});
+    const fireGroup=new THREE.Group();fireGroup.visible=false;scene.add(fireGroup);
+    const flames=[...Array(14)].map((_,i)=>{const s=new THREE.Sprite(flameMat);s.userData.seed=i*1.7;fireGroup.add(s);return s;});
+    const smoke=[...Array(8)].map((_,i)=>{const s=new THREE.Sprite(smokeMat);s.userData.seed=i*2.3;fireGroup.add(s);return s;});
+    const light=new THREE.PointLight(0xff7a2a,0,7);light.position.y=.8;fireGroup.add(light);
+    const spray=[...Array(22)].map(()=>{const s=new THREE.Sprite(sprayMat);s.visible=false;scene.add(s);return s;});
+    let spraying=null;   // {from:{x,y,z}, t, done}
+    const sootGroup=new THREE.Group();scene.add(sootGroup);
+    const sootMat=new THREE.MeshBasicMaterial({map:glowTexture('rgba(20,18,16,.7)','rgba(30,28,25,.35)'),transparent:true,depthWrite:false});
+    function drawSoot(){
+        sootGroup.clear();
+        for(const s of st.soot){const m=new THREE.Mesh(new THREE.PlaneGeometry(1.6,1.6),sootMat);m.rotation.x=-Math.PI/2;m.position.set(s.x,s.y+.02,s.z);sootGroup.add(m);}
+    }
+    drawSoot();
+
+    // ---------- the button near an appliance ----------
+    const css=document.createElement('style');css.textContent=`
+#appl-act{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 84px);z-index:6;
+ border:0;border-radius:999px;padding:10px 18px;min-height:44px;background:#fbfaf3;color:#24302a;font:800 15px var(--ui-font,system-ui);box-shadow:0 3px 12px #0004}
+#appl-act.warn{background:#fff4d6}#appl-act.bad{background:#ffe2d8}
+#fire-act{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 84px);z-index:7;
+ border:0;border-radius:999px;padding:12px 20px;min-height:48px;background:#c0392b;color:#fff;font:900 16px var(--ui-font,system-ui);box-shadow:0 3px 14px #0005;animation:fire-pulse 1s ease-in-out infinite}
+@keyframes fire-pulse{50%{transform:translateX(-50%) scale(1.06)}}
+body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:none}`;
+    document.head.append(css);
+    const act=document.createElement('button');act.type='button';act.id='appl-act';act.hidden=true;document.body.append(act);
+    const fireBtn=document.createElement('button');fireBtn.type='button';fireBtn.id='fire-act';fireBtn.hidden=true;fireBtn.textContent='🔥 Пожар! Что делать?';document.body.append(fireBtn);
+    act.onclick=()=>{if(near)menu(near);};
+    fireBtn.onclick=()=>fireMenu();
+
+    const coins=()=>earth.family?.coins??0;
+    function payFor(price){
+        // Обязательные траты не трогают последние 30 ₵: тогда мастер чинит бесплатно.
+        if(coins()-price<keepCoins)return 'free';
+        return earth.pay(price)?'paid':'fail';
+    }
+    function repair(item,quiet){
+        const r=payFor(repairPrice);if(r==='fail')return false;
+        st.wear[item.key]=0;save();
+        if(!quiet)services.show('🔧 Починили!',`Мастер заменил шнур и проверил розетку. ${applianceInfo[item.id].name} снова как новая.${r==='free'?' Денег мало, поэтому мастер помог бесплатно.':' Ремонт: ₵ '+repairPrice+'.'}`,[['Отлично!',()=>services.close(),true]],`<p class="svc-tip">${fireTips[st.tip++%fireTips.length]}</p>`);
+        return true;
+    }
+    function use(item){
+        const A=applianceInfo[item.id];
+        st.wear[item.key]=Math.min(1,wear(item.key)+A.wear*(.7+Math.random()*.6));save();
+        message('✨ '+A.done+(stateOf(item.key)==='worn'?' Но шнур уже потёрся — лучше починить.':''));
+        try{window.dispatchEvent(new CustomEvent('riverside:joy',{detail:{text:A.done}}));}catch{}
+    }
+    function menu(item){
+        const A=applianceInfo[item.id],s=stateOf(item.key);
+        const pct=Math.round((1-wear(item.key))*100);
+        const status={ok:'Работает хорошо ('+pct+'%).',worn:'⚠️ Шнур потёрся, вилка шатается ('+pct+'%). Пора починить.',broken:'⚡ Сломалась и искрит! Пользоваться опасно.'}[s];
+        const fix=['🔧 Починить · '+(coins()-repairPrice<keepCoins?'бесплатно':'₵ '+repairPrice),()=>{services.close();repair(item);},s!=='ok'];
+        const acts=[];
+        if(s==='broken'){
+            acts.push(fix);
+            acts.push(['Всё равно включить',()=>{
+                services.show('⚡ Осторожно!','Сломанный прибор может загореться. Точно включить?',[
+                    ['Нет, сначала починю',()=>{services.close();repair(item);},true],
+                    ['Включить',()=>{services.close();if(Math.random()<.65)ignite(item);else{message('⚡ Искры! Прибор не включился. Хорошо, что ничего не загорелось — почини его.');}}],
+                ]);
+            }]);
+        }else{
+            acts.push(['▶️ '+A.use,()=>{services.close();use(item);},true]);
+            if(s==='worn')acts.push(fix);
+        }
+        acts.push(['Закрыть',()=>services.close()]);
+        services.show('🔌 '+A.name,status,acts);
+    }
+
+    // ---------- fire ----------
+    function ignite(item){
+        const y=(item.y??0)+(item.id==='electric_stove'?.85:item.id==='Television_01'||item.id==='vintage_microwave'?.75:.6);
+        st.fire={key:item.key,id:item.id,x:item.x,y,z:item.z,ground:item.y??0,t:0,size:.35};save();
+        alarm.start();react?.('open');
+        message('🔥 Ой! '+applianceInfo[item.id].name+' загорелась! Не бойся: отойди и нажми красную кнопку.');
+        setTimeout(()=>fireMenu(),600);
+    }
+    function fireMenu(){
+        if(!st.fire||spraying||services.trip?.kind==='fire')return;
+        const acts=[];
+        if(st.ext>0)acts.push(['🧯 Потушить огнетушителем',()=>{services.close();extinguish('ext');},true]);
+        acts.push(['📞 Позвонить пожарным 101',()=>{services.close();callFire();},!st.ext]);
+        acts.push(['Отойти подальше',()=>{services.close();message('Правильно: от огня нужно отойти. Теперь позвони 101.');}]);
+        services.show('🔥 Пожар!',st.ext>0?'Огонь ещё маленький. У тебя есть огнетушитель: направь его на огонь. Или позвони пожарным.':'Огонь маленький, но тушить его водой нельзя: это электричество! Позвони пожарным — они быстро приедут.',acts);
+    }
+    function extinguish(how,from){
+        const f=st.fire;if(!f)return;
+        const src=from||(hero?{x:hero.x,y:hero.y+1.1,z:hero.z}:{x:f.x+1.5,y:f.y,z:f.z});
+        spraying={from:src,t:0,how};
+        if(how==='ext'){st.ext--;save();}
+    }
+    function putOut(how){
+        const f=st.fire;st.fire=null;
+        st.soot.push({x:f.x,y:f.ground,z:f.z});if(st.soot.length>6)st.soot.shift();
+        st.wear[f.key]=1;save();drawSoot();alarm.stop();
+        fireGroup.visible=false;light.intensity=0;
+        return f;
+    }
+    function callFire(){
+        if(!hero)return;
+        services.call('fire',hero,done=>{
+            if(!st.fire){
+                services.show('🚒 Пожарные приехали','Огня нет — всё в порядке! Пожарные проверили дом и рассказали правило: '+fireTips[st.tip++%fireTips.length]+' Звони 101, только когда правда что-то горит.',[['Понятно! 👋',()=>{services.close();done();},true]]);save();return;
+            }
+            const v=services.trip?.v?.group;
+            const from=v?{x:v.position.x,y:v.position.y+2.4,z:v.position.z}:null;
+            extinguish('truck',from);
+            const wait=setInterval(()=>{if(!spraying){clearInterval(wait);
+                services.show('🚒 Огонь потушен!','Пожарные потушили огонь пеной. Никто не пострадал! Осталась только копоть, а прибор надо починить.',[['Спасибо, пожарные! 👋',()=>{services.close();done();},true]],`<p class="svc-tip">${fireTips[st.tip++%fireTips.length]}</p>`);save();}},300);
+        });
+    }
+    services.onCall('fire',callFire);
+
+    // A quiet beeping smoke alarm (WebAudio).
+    const alarm=(()=>{let ctx=null,timer=0;return {
+        start(){try{if(document.querySelector('#life-sound')?.getAttribute('aria-pressed')==='false')return;ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
+            clearInterval(timer);timer=setInterval(()=>{const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=3100;g.gain.value=.02;o.connect(g).connect(ctx.destination);o.start();o.stop(ctx.currentTime+.12);},900);}catch{}},
+        stop(){clearInterval(timer);}};})();
+
+    // ---------- the fire station: extinguisher and safety lesson ----------
+    const inside=globalThis.cityInside=globalThis.cityInside||{};
+    inside.fire=(box,leave)=>{
+        box.innerHTML=`<h2>🚒 Пожарная часть</h2><p>Блестящие красные машины, шлемы и рукава на стене. Пожарный машет тебе рукой.${st.ext?' У тебя есть огнетушитель: '+st.ext+' шт.':''}</p><div class="svc-acts" style="display:grid;gap:8px"></div>`;
+        const acts=box.querySelector('.svc-acts');
+        const btn=(label,fn,go,dis)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=!!dis;if(!go){b.style.background='var(--ui-paper-2,#f3efe2)';b.style.color='var(--ui-ink,#22362b)';}b.onclick=fn;acts.append(b);};
+        btn('🧯 Купить огнетушитель · ₵ '+extinguisherPrice,()=>{
+            if(!earth.pay(extinguisherPrice)){message('Не хватает монет на огнетушитель.');return;}
+            st.ext++;save();leave();
+            services.show('🧯 Огнетушитель','Теперь у тебя есть огнетушитель. Если что-то загорится, нажми красную кнопку «Пожар» и выбери огнетушитель.',[['Понятно!',()=>services.close(),true]]);
+        },true,coins()<extinguisherPrice);
+        btn('🧯 Пожарный инспектор · ₵ '+inspectPay,()=>{leave();if(!inspect)startInspect();});
+        btn('📖 Урок безопасности',()=>{leave();services.show('📖 Пожарный рассказывает',fireTips[st.tip++%fireTips.length],[['Запомню!',()=>services.close(),true]]);save();});
+        if(st.soot.length)btn('🧽 Помочь отмыть копоть дома',()=>{st.soot=[];save();drawSoot();leave();message('Пожарные дали губку и средство. Копоть отмыта — дома снова чисто!');});
+        btn('🚪 Выйти на улицу',leave);
+        return true;
+    };
+
+    // ---------- work: fire inspector (check the smoke alarms in 4 buildings, ₵ 18) ----------
+    const inspectPay=18;
+    let inspect=null;   // {left:[door ids]}
+    const ring=new THREE.Mesh(new THREE.RingGeometry(.55,.72,40),new THREE.MeshBasicMaterial({color:0xff8a5c,side:THREE.DoubleSide,transparent:true,opacity:.85,depthWrite:false}));
+    ring.rotation.x=-Math.PI/2;ring.renderOrder=3;ring.visible=false;
+    const arrow=new THREE.Mesh(new THREE.ConeGeometry(.28,.6,4),new THREE.MeshBasicMaterial({color:0xff6a3d}));arrow.rotation.x=Math.PI;arrow.visible=false;
+    scene.add(ring,arrow);
+    const cityDoors=()=>services.city?.doors||[];
+    function startInspect(){
+        const doors=cityDoors().filter(d=>d.b.s!=='fire');
+        if(!doors.length){message('В городе пока нет зданий для проверки.');return;}
+        inspect={left:[...doors].sort(()=>Math.random()-.5).slice(0,4).map(d=>d.id)};
+        message('🧯 Проверь датчики дыма: первое здание — '+doorById(inspect.left[0])?.b.name+'. Оно отмечено оранжевой стрелкой.');
+    }
+    const doorById=id=>cityDoors().find(d=>d.id===id);
+    function inspectUpdate(p){
+        if(!inspect){ring.visible=arrow.visible=false;return;}
+        const d=doorById(inspect.left[0]);
+        if(!d){inspect.left.shift();if(!inspect.left.length)inspect=null;return;}
+        const x=d.x+d.ox*1.6,z=d.z+d.oz*1.6,y=(typeof cityPlan!=='undefined'?cityPlan.level:p.y)+.2;
+        ring.visible=arrow.visible=true;ring.position.set(x,y,z);arrow.position.set(x,y+1.8+.2*Math.sin(time*5),z);arrow.rotation.y+=.03;
+        if(Math.hypot(p.x-x,p.z-z)>1.6)return;
+        inspect.left.shift();
+        const ok=Math.random()<.75;
+        if(inspect.left.length){message((ok?'✅ ':'🔋 ')+d.b.name+(ok?': датчик дыма пищит, всё работает!':': в датчике села батарейка — ты её заменил!')+' Дальше: '+doorById(inspect.left[0])?.b.name+'.');return;}
+        inspect=null;ring.visible=arrow.visible=false;earth.pay(-inspectPay);react?.('smile');
+        services.show('🧯 Проверка окончена!','Все датчики дыма в порядке. Пожарные благодарят тебя! Заработано ₵ '+inspectPay+'.',[['Ура! 🎉',()=>services.close(),true]],`<p class="svc-tip">${fireTips[st.tip++%fireTips.length]}</p>`);save();
+    }
+    services.boardRow('🧯','Пожарный инспектор','проверь датчики дыма в 4 зданиях · ₵ '+inspectPay,'Взять',()=>{if(inspect)message('Проверка уже идёт: '+doorById(inspect.left[0])?.b.name+'.');else startInspect();});
+
+    // ---------- every frame ----------
+    let time=0;
+    function update(dt,p){
+        hero=p;time+=dt;read(time);inspectUpdate(p);
+        // The nearest appliance within reach (only while no fire).
+        near=null;
+        if(!st.fire){let bd=1.6;for(const o of list){const d=Math.hypot(o.x-p.x,o.z-p.z);if(d<bd&&Math.abs((o.y??0)-p.y)<2){bd=d;near=o;}}}
+        if(near){
+            const s=stateOf(near.key),label={ok:'🔌 '+applianceInfo[near.id].name,worn:'⚠️ '+applianceInfo[near.id].name+': шнур потёрся',broken:'⚡ '+applianceInfo[near.id].name+' искрит!'}[s];
+            if(act.textContent!==label)act.textContent=label;
+            act.className=s==='ok'?'':s==='worn'?'warn':'bad';
+        }
+        const cityBtn=document.getElementById('city-act');
+        act.hidden=!near||(cityBtn&&!cityBtn.hidden);
+        fireBtn.hidden=!st.fire||!!spraying||services.trip?.kind==='fire';
+        const f=st.fire;
+        if(f){
+            f.t+=dt;f.size=Math.min(1,f.size+dt/90);   // grows slowly, never beyond a small fire
+            fireGroup.visible=true;fireGroup.position.set(f.x,f.y,f.z);
+            const k=spraying?Math.max(.05,1-spraying.t/3):1;
+            flames.forEach((s,i)=>{const ph=(time*1.6+s.userData.seed)%1;const r=.25*f.size;
+                s.position.set(Math.sin(s.userData.seed*3)*r,ph*.9*f.size*k,Math.cos(s.userData.seed*5)*r);
+                const sc=(.55-.35*ph)*(.6+f.size)*k;s.scale.set(sc,sc*1.4,1);s.material.opacity=1-ph;});
+            smoke.forEach(s=>{const ph=(time*.35+s.userData.seed)%1;s.position.set(Math.sin(s.userData.seed)*.3,.6+ph*2.2,Math.cos(s.userData.seed)*.3);const sc=.5+ph*1.4;s.scale.set(sc,sc,1);});
+            light.intensity=(1.4+.5*Math.sin(time*23)+.3*Math.sin(time*7))*f.size*k;
+        }
+        if(spraying&&f){
+            spraying.t+=dt;
+            const a=spraying.from,b={x:f.x,y:f.y+.3,z:f.z};
+            spray.forEach((s,i)=>{const ph=((time*2.2+i/spray.length)%1);s.visible=true;
+                s.position.set(a.x+(b.x-a.x)*ph+(Math.random()-.5)*.12,a.y+(b.y-a.y)*ph+Math.sin(ph*Math.PI)*.35,a.z+(b.z-a.z)*ph+(Math.random()-.5)*.12);
+                const sc=.15+ph*.45;s.scale.set(sc,sc,1);});
+            if(spraying.t>3){
+                const how=spraying.how;spraying=null;spray.forEach(s=>s.visible=false);putOut(how);
+                if(how==='ext'){react?.('smile');
+                    services.show('🧯 Потушил!','Молодец! Ты не растерялся и потушил огонь огнетушителем. Осталась только копоть. Прибор теперь нужно починить.',[['Ура!',()=>services.close(),true]],`<p class="svc-tip">${fireTips[st.tip++%fireTips.length]}</p>`);save();}
+            }
+        }else if(spraying&&!f){spraying=null;spray.forEach(s=>s.visible=false);}
+    }
+    const api={update,ignite,menu,putOut,
+        get fire(){return st.fire;},get extinguishers(){return st.ext;},
+        wear(id){const o=list.find(x=>x.key===id||x.id===id);return o?wear(o.key):0;},
+        repair(id){const o=list.find(x=>x.key===id||x.id===id);return o?repair(o,true):false;},
+        list(){return list.map(o=>({key:o.key,id:o.id,name:applianceInfo[o.id].name,wear:wear(o.key),state:stateOf(o.key)}));},
+        setWear(key,w){st.wear[key]=w;save();},giveExtinguisher(){st.ext++;save();}};
+    globalThis.Appliances=api;
+    if(st.fire)setTimeout(()=>{alarm.start();},1000);
+    return api;
+}

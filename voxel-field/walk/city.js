@@ -949,7 +949,7 @@ body:has(#landscape-menu:not([hidden])) #city-act,body:has(#build-bar:not([hidde
     document.head.append(css);
     const act=document.createElement('button');act.type='button';act.id='city-act';act.hidden=true;act.textContent='📋 Доска объявлений';document.body.append(act);
     const dlg=document.createElement('dialog');dlg.id='city-board';dlg.setAttribute('aria-label','Доска объявлений');
-    const jobs=[['🛒','Продавец','магазин · сканировать товары'],['📦','Курьер','по всем районам · доставка посылок'],['☕','Официант','кафе · разносить заказы'],['🏥','Помощник в больнице','больница · забота о пациентах'],['🗂️','Офисный работник','офис · разбирать документы']];
+    const jobs=[['🛒','Продавец','магазин · сканировать товары'],['📦','Курьер','по всем районам · доставка посылок'],['☕','Официант','кафе · разносить заказы'],['🗂️','Офисный работник','офис · разбирать документы']];
     dlg.innerHTML=`<header><h2>📋 Доска объявлений</h2><button type="button" aria-label="Закрыть">×</button></header>
 <div class="cb-body"><p style="margin:0">Здесь будут вакансии города. Работа откроется в следующем обновлении, а пока посмотри, кого будут искать:</p>
 ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</small></span><i>скоро</i></div>`).join('')}</div>`;

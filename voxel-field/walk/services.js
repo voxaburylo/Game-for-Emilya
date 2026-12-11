@@ -7,9 +7,9 @@
 // останавливаются в нескольких метрах от героя и ездят только по вызову).
 
 const serviceKinds={
-    ambulance:{label:'Скорая',phone:'103',emoji:'🚑',station:'hospital',body:0xf4f4f0,stripe:'#d8342b',light:[0x2f7bff,0xff3b30],text:'СКОРАЯ',cab:'van'},
-    police:{label:'Полиция',phone:'102',emoji:'🚓',station:'police',body:0xf2f3f5,stripe:'#1f4e8c',light:[0x2f7bff,0x2f7bff],text:'ПОЛИЦИЯ',cab:'car'},
-    fire:{label:'Пожарные',phone:'101',emoji:'🚒',station:'fire',body:0xb3261e,stripe:'#f2efe8',light:[0x2f7bff,0xff3b30],text:'ПОЖАРНАЯ',cab:'truck'},
+    ambulance:{label:'Скорая',came:'приехала',phone:'103',emoji:'🚑',station:'hospital',body:0xf4f4f0,stripe:'#d8342b',light:[0x2f7bff,0xff3b30],text:'СКОРАЯ',cab:'van'},
+    police:{label:'Полиция',came:'приехала',phone:'102',emoji:'🚓',station:'police',body:0xf2f3f5,stripe:'#1f4e8c',light:[0x2f7bff,0x2f7bff],text:'ПОЛИЦИЯ',cab:'car'},
+    fire:{label:'Пожарные',came:'приехали',phone:'101',emoji:'🚒',station:'fire',body:0xb3261e,stripe:'#f2efe8',light:[0x2f7bff,0xff3b30],text:'ПОЖАРНАЯ',cab:'truck'},
 };
 
 // ---------- the vehicles ----------
@@ -204,7 +204,7 @@ function createServices(THREE,scene,{city,earth,ground,message,react}){
         const speed=Math.max(11,total/22);
         trip={kind,v,path,s:0,speed,phase:'go',onArrive,t:0,home};
         const K=serviceKinds[kind];
-        message(K.emoji+' '+K.label+' ('+K.phone+') уже едет к тебе!');
+        message(K.emoji+' '+K.label+' ('+K.phone+') '+(kind==='fire'?'уже едут':'уже едет')+' к тебе!');
         place(0);siren.start(kind);
         return true;
     }
@@ -234,7 +234,7 @@ function createServices(THREE,scene,{city,earth,ground,message,react}){
             // Slow down for the last metres.
             const left=total-T.s,v=Math.min(T.speed,Math.max(2.2,left*1.4));
             T.s+=v*dt;
-            if(T.s>=total){T.s=total;T.phase='stay';T.t=0;siren.stop();message(serviceKinds[T.kind].emoji+' '+serviceKinds[T.kind].label+' приехала!');
+            if(T.s>=total){T.s=total;T.phase='stay';T.t=0;siren.stop();message(serviceKinds[T.kind].emoji+' '+serviceKinds[T.kind].label+' '+serviceKinds[T.kind].came+'!');
                 T.onArrive?.(()=>{if(trip===T){T.phase='back';T.t=0;T.s=total;}});}
         }else if(T.phase==='back'){
             T.s-=Math.min(T.speed,2+T.t*4)*dt;
@@ -283,7 +283,7 @@ function createServices(THREE,scene,{city,earth,ground,message,react}){
     const sos=document.createElement('section');sos.id='sos-phone';
     sos.innerHTML=`<h3>Экстренные службы</h3><div class="sos-row">${Object.entries(serviceKinds).map(([k,K])=>`<button type="button" data-k="${k}"><b>${K.emoji}</b>${K.label}<small>${K.phone}</small></button>`).join('')}</div><p>Звони, если кому-то нужна помощь. Машина приедет к тебе.</p>`;
     const phone=document.getElementById('sale-phone');
-    if(phone){const h=phone.querySelector('header');h?h.after(sos):phone.prepend(sos);}
+    if(phone){const h=phone.querySelector('header');h?h.after(sos):phone.prepend(sos);const t=phone.querySelector('#phone-title');if(t)t.textContent='Телефон';}
     sos.onclick=e=>{
         const k=e.target.closest('[data-k]')?.dataset.k;if(!k)return;
         phone?.close?.();
@@ -312,7 +312,19 @@ function createServices(THREE,scene,{city,earth,ground,message,react}){
 
     // A parked vehicle (for pictures and tests): returns the group, remove it with scene.remove.
     function park(kind,x,z,yaw=0){const v=buildServiceVehicle(THREE,kind);v.group.position.set(x,heightAt({x,z,y:null})+.02,z);v.group.rotation.y=yaw;scene.add(v.group);return v.group;}
-    return {update,call,show,close,progress,park,kinds:serviceKinds,
+    // Rows on the notice board in town: work at the hospital, the police and the fire station.
+    let boardBox=null;
+    function boardRow(emoji,title,sub,label,fn){
+        const body=city.board?.querySelector('.cb-body');if(!body)return;
+        if(!boardBox){boardBox=document.createElement('div');boardBox.innerHTML='<p style="margin:10px 0 4px;font-weight:800">Работа в городских службах:</p>';
+            const odd=body.querySelector('#odd-job');odd?odd.after(boardBox):body.prepend(boardBox);}
+        const row=document.createElement('div');row.className='cb-job';
+        row.innerHTML=`<b>${emoji}</b><span>${title}<small>${sub}</small></span>`;
+        const b=document.createElement('button');b.type='button';b.textContent=label;
+        b.style.cssText='margin-left:auto;border:0;border-radius:999px;padding:9px 14px;min-height:40px;background:#2f6f4f;color:#fff;font:700 14px system-ui';
+        b.onclick=()=>{city.board.close();fn();};row.append(b);boardBox.append(row);
+    }
+    return {update,call,show,close,progress,park,boardRow,city,kinds:serviceKinds,
         onCall(kind,fn){listeners.call[kind]=fn;},
         get busy(){return !!trip;},get trip(){return trip;}};
 }
