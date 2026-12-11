@@ -43,16 +43,20 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false,transparent:true}));
         s.scale.set(1.2,.3,1);s.renderOrder=10;return s;
     }
+    // Names come from other players' games, so keep only plain short text.
+    const safeName=text=>String(text||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16)||'Гость';
     function remote(msg){
+        msg.name=safeName(msg.name);
         let o=others.get(msg.id);
         if(!o){
             o={x:msg.x,z:msg.z,yaw:msg.yaw,tx:msg.x,tz:msg.z,tyaw:msg.yaw,anim:'idle',rate:24,model:msg.model,seen:0,actor:null};
             others.set(msg.id,o);paintBadge();
             loadResident(msg.model).then(actor=>{
                 if(!others.has(msg.id)){scene.remove(actor.body);return;}
-                o.actor=actor;o.tag=nameTag(msg.name||'Гость');scene.add(o.tag);
+                o.actor=actor;o.tag=nameTag(o.name);scene.add(o.tag);
             }).catch(()=>{});
         }
+        if(o.tag&&o.name!==msg.name){scene.remove(o.tag);o.tag=nameTag(msg.name);scene.add(o.tag);}
         Object.assign(o,{tx:msg.x,tz:msg.z,ty:msg.y,tyaw:msg.yaw,anim:msg.anim||'idle',rate:msg.rate||24,seen:performance.now(),name:msg.name});
     }
     function drop(pid){

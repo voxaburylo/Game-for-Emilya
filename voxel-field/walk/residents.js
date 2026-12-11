@@ -38,7 +38,7 @@ const ResidentChoice=(()=>{
         dialog.addEventListener('cancel',event=>event.preventDefault());
         return new Promise(resolve=>{form.onsubmit=event=>{
             event.preventDefault();
-            const n=nickInput.value.replace(/\s+/g,' ').trim().slice(0,16);
+            const n=nickInput.value.replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16);
             if(!n){nickInput.focus();nickInput.reportValidity?.();return;}
             nick=n;try{localStorage.setItem('riverside.nick',nick);}catch{}
             selected=form.elements.resident.value;

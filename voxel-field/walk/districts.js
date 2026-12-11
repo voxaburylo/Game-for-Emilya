@@ -199,7 +199,9 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
         const ps=people();peopleBox.textContent='';peopleHead.hidden=!ps.length;
         for(const o of ps){
             const b=document.createElement('button');b.type='button';
-            b.innerHTML=`<i style="background:#d9534f"></i>В гости: ${o.name}<small>${nameAt(o.x,o.z)}</small>`;
+            const dot=document.createElement('i');dot.style.background='#d9534f';
+            const where=document.createElement('small');where.textContent=nameAt(o.x,o.z);
+            b.append(dot,'В гости: '+o.name,where);
             b.onclick=()=>go(o.x+1.5,o.z+1.5);peopleBox.append(b);
         }
     }
