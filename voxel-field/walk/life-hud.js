@@ -34,7 +34,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         }
         if(earth.treeAt(p.x,p.z)){
             title.textContent='Дерево';
-            if(family.tools.axe)row('Срубить дерево','3 бревна на землю','yard-axe',()=>garden.chop(p));
+            if(family.tools.axe)row('Срубить дерево','3 бревна · ₵ '+3*logSale+' при продаже','yard-axe',()=>garden.chop(p));
             else row('Купить топор','В инструменты · ₵ '+handTools.axe.price,'yard-axe',()=>garden.showPage('tools'));
             return;
         }
@@ -89,7 +89,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     }
     const toggle=find('hero-toggle'),phone=find('sale-phone');
     const pantry=find('produce'),detail=find('pantry-detail'),note=find('food-note'),sales=find('sale-stock');
-    const stockItems={...foodStock,...handTools,log:{name:'Бревно'}};
+    const stockItems={...foodStock,...handTools,log:{name:'Бревно',sale:logSale}};
     const art={rod:'fishing-rod',spade:'garden-spade',axe:'yard-axe',log:'yard-lumber',...Object.fromEntries([...Object.keys(gardenCrops),...Object.keys(wildGoods)].map(id=>[id,'harvest-'+id])),fish:'fishing-silver-fish',
         egg:'kitchen-eggs',perch:'catch-perch',salmon:'catch-salmon',catfish:'catch-catfish',trout:'fishing-trout',fishCooked:'kitchen-meal',perchCooked:'catch-perchCooked',salmonCooked:'catch-salmonCooked',catfishCooked:'catch-catfishCooked',troutCooked:'kitchen-meal'};
     const groups=[['Урожай',{...gardenCrops,...wildGoods}],['Ферма',farmGoods],['Улов',fishStock],['Готовые блюда',family.cooked],['Материалы',{log:true}],['Инструменты',handTools]];
@@ -154,7 +154,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     function use(id,action){
         const before=earth.satiety(hero),ok=earth.useFood(id,action,hero);
         if(ok&&action==='eat')react(Object.hasOwn(fishStock,id)?'sad':'smile');
-        const result=action==='sell'?'Продано · +₵ '+foodStock[id].sale:
+        const result=action==='sell'?'Продано · +₵ '+stockItems[id].sale:
             action==='cook'?'Блюдо готово.':
             'Сытость +'+(earth.satiety(hero)-before);
         (action==='sell'?find('sale-note'):note).textContent=ok?result:'Сейчас это недоступно.';
@@ -180,7 +180,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         if(Object.hasOwn(handTools,id)){
             action(handTools[id].use,()=>{hidePantry();garden.useTool(id);},true);return;
         }
-        if(id==='log')return;
+        if(id==='log'){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+logSale+' за штуку. Продать: «Продажа через телефон».';actions.append(price);return;}
         if(isRaw)action('Приготовить',()=>use(id,'cook'),true);
         if(isRaw||Object.hasOwn(family.cooked,id)||Object.hasOwn(wildGoods,id)){
             const gain=Math.min(100-visibleSatiety,isRaw?5:wildGoods[id]?.satiety??25);
@@ -222,7 +222,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                     tile.setAttribute('aria-label',spec.name+', в запасе '+count);name.textContent=spec.name;quantity.textContent='×'+count;
                     tile.append(name,quantity);if(bagGroup===label){tiles.set(id,tile);grid.append(tile);}
                     tile.onclick=()=>{selected=id;note.textContent='';renderDetail();find('pantry-scroll').scrollTop=0;find('pantry-back').focus();};
-                    if(id==='log'||Object.hasOwn(handTools,id))continue;
+                    if(Object.hasOwn(handTools,id))continue;
                     hasSales=true;
                     const sell=document.createElement('button'),price=document.createElement('b');
                     sell.type='button';sell.setAttribute('data-sale',id);sell.setAttribute('data-art',art[id]);sell.textContent=spec.name+' × '+count;
