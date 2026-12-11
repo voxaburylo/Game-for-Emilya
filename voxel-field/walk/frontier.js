@@ -190,7 +190,7 @@ function frontierTint(h,slope){
 
 function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMeshes,treeSlots,waterMat){
     const radius=mobile?2:3,lands=[];
-    const shallow=new THREE.Color(0x5e9f8c),deep=new THREE.Color(0x1f6c78),waterTint=new THREE.Color();
+    const shallow=new THREE.Color(riverShallow),deep=new THREE.Color(riverDeep),waterTint=new THREE.Color();
     const leafMat=new THREE.MeshLambertMaterial({map:atlas,alphaTest:.42,side:THREE.DoubleSide});
     const place=new THREE.Object3D();
     let playerX=0,playerZ=0;
@@ -215,7 +215,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
             for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
                 const depth=Math.min(1,Math.max(0,(riverLevel-c.heights[j*stride+i])/2.3));
                 waterTint.copy(shallow).lerp(deep,Math.sqrt(depth));
-                points.push(c.x+i,-c.z-j,0);tints.push(waterTint.r,waterTint.g,waterTint.b,.34+.52*depth);
+                points.push(c.x+i,-c.z-j,0);tints.push(waterTint.r,waterTint.g,waterTint.b,riverAlpha(depth));
             }
             const wg=new THREE.BufferGeometry();wg.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
             wg.setAttribute('color',new THREE.Float32BufferAttribute(tints,4));wg.setIndex(wet);wg.computeVertexNormals();

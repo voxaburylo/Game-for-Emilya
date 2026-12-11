@@ -14,6 +14,10 @@ The fishing rod, reel, guides, line and lightweight catch mesh are original game
 
 The lawn, garden soil, path earth and gravel textures (`ground-grass.webp`, `ground-soil.webp`, `ground-dirt.webp`, `ground-gravel.webp`) are the 1K diffuse maps of `sparse_grass`, `farm_soil`, `stony_dirt_path` and `gravel` from Poly Haven, converted to WebP. `ground-grass-relief.webp` and `ground-soil-relief.webp` pack the normal map (red, green) and height map (blue) of `sparse_grass` and `farm_soil`. [Poly Haven textures, CC0 licence](https://polyhaven.com/textures)
 
+# River water
+
+`water-normals.jpg` is the `waternormals.jpg` ripple normal map from the three.js examples, resized to 512 px. The river shader scrolls three copies of it at different scales and directions. [three.js examples](https://github.com/mrdoob/three.js/blob/r160/examples/textures/waternormals.jpg) · [MIT licence](../THREE-LICENSE.txt)
+
 # Farm hens
 
 The four hen breeds in `models/hens/` are Sketchfab models. They were converted to compact GLBs with 512 px WebP textures and resampled animations.

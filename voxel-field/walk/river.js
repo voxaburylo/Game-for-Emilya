@@ -26,6 +26,34 @@ function surveyHeight(world, x, z) {
     return .5+.5*height+(world.earth?.offset(x,z)||0)+(world.bedLift?world.bedLift(x,z):0);
 }
 
+// Вода: цвет мелководья и глубины, прозрачность по глубине (0 — берег, 1 — глубоко).
+const riverShallow=0x6f7d5c, riverDeep=0x1f4245;
+const riverAlpha=depth=>.22+.68*Math.pow(depth,.7);
+// Пологая зыбь: четыре маленькие волны в разные стороны, а не две большие.
+// Одна и та же формула в JS (поплавок) и в шейдере (сетка воды).
+const riverSwellWaves=[[.018,.83,.56,1.5],[.012,-.52,1.42,1.8],[.008,1.37,-.71,2.3],[.006,.31,2.17,2.9]];
+function riverSwellAt(x,z,t){
+    let y=0;for(const [a,kx,kz,w] of riverSwellWaves)y+=a*Math.sin(kx*x+kz*z-w*t);
+    return y;
+}
+const riverSwellShader=`
+    float riverSwell(vec2 p,float t){
+        return `+riverSwellWaves.map(([a,kx,kz,w])=>`${a.toFixed(3)}*sin(dot(p,vec2(${kx.toFixed(2)},${kz.toFixed(2)}))-${w.toFixed(2)}*t)`).join('+')+`;
+    }
+`;
+// Рябь из карты нормалей (waternormals из примеров three.js, MIT): три масштаба,
+// течение вдоль реки. Возвращает наклон (xy) и «шероховатость» для пены (z).
+const riverRippleShader=`
+    vec3 riverRipples(vec2 p,float t){
+        vec2 flow=vec2(.02,.11)*t;
+        vec3 a=texture2D(waterNormals,p*.085+flow).rgb*2.-1.;
+        vec3 b=texture2D(waterNormals,mat2(.8,-.6,.6,.8)*p*.23-flow*1.7+vec2(.37,.11)).rgb*2.-1.;
+        vec3 c=texture2D(waterNormals,mat2(-.44,.9,-.9,-.44)*p*.031+vec2(-.008,.035)*t).rgb*2.-1.;
+        vec2 slope=a.xy*.55+b.xy*.35+c.xy*.6;
+        return vec3(slope,.5+.5*(a.x*b.y));
+    }
+`;
+
 // The same wave field drives the mesh, flotation and hit testing. Transient
 // disturbances propagate outwards from a splash and decay in time and distance.
 function riverSurface() {
@@ -36,7 +64,7 @@ function riverSurface() {
         next = (next+1)%ripples.length;
     }
     function height(x,z,t) {
-        let y=.066*Math.sin(.83*x+.56*z-1.8*t)+.035*Math.sin(-.52*x+1.42*z-2.1*t);
+        let y=riverSwellAt(x,z,t);
         for(const r of ripples){
             const age=t-r.time;
             if(age<0 || age>3)continue;
@@ -51,10 +79,10 @@ function riverSurface() {
 function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=>{}) {
     const label=document.querySelector('#catch');
     const reward=document.querySelector('#fish-reward');
-    let cast=null,bank=null,bite=0,missed=0,biting=false,landed=null;
+    let cast=null,bank=null,bite=0,missed=0,biting=false,landed=null,approach=null;
     function show(text){label.textContent=text;label.hidden=!text;}
     function reset(){
-        cast=bank=null;biting=false;show('');
+        cast=bank=approach=null;biting=false;show('');
     }
     function positionReward(x,y,now){
         const age=landed?now-landed.at:Infinity;
@@ -75,6 +103,8 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
             if(h<.10||h>1.35)continue;
             const reach=Math.hypot(tx-x,tz-z);
             if(reach<.75||reach>13)continue;
+            // Не выбирать берег, где стоит дерево, камень или забор: туда не подойти.
+            if(globalThis.walkCollision&&!globalThis.walkCollision.free(x,z))continue;
             const score=Math.hypot(x-p.x,z-p.z)+reach*.85+Math.abs(reach-3)*.3;
             if(score<best){best=score;spot={x,z,float:{x:tx,z:tz}};}
         }
@@ -107,11 +137,23 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
         bank=next;
         const p=position();
         if(Math.hypot(bank.x-p.x,bank.z-p.z)<.8)start(now);
-        else {walkTo(bank);show('Идём к берегу');}
+        else {walkTo(bank);approach={best:Infinity,at:now};show('Идём к берегу');}
     }
     function update(now){
         const p=position();
-        if(bank&&Math.hypot(bank.x-p.x,bank.z-p.z)<.42)start(now);
+        if(bank){
+            const left=Math.hypot(bank.x-p.x,bank.z-p.z);
+            if(left<.42){start(now);}
+            else if(approach){
+                // Герой упёрся и не подходит ближе: закидываем отсюда, если вода рядом.
+                if(left<approach.best-.05){approach.best=left;approach.at=now;}
+                else if(now-approach.at>1.4){
+                    const reach=Math.hypot(bank.float.x-p.x,bank.float.z-p.z);
+                    if(reach<13&&surveyHeight(world,p.x,p.z)>riverLevel+.05){walkTo(null);start(now);}
+                    else {walkTo(null);reset();show('К этому месту не подойти. Коснись воды в другом месте.');}
+                }
+            }
+        }
         if(!cast)return;
         if(cast.landing){if(now-cast.landing.start>=1.25)reset();return;}
         if(Math.hypot(p.x-cast.origin.x,p.z-cast.origin.z)>1){reset();return;}

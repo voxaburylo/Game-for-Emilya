@@ -712,13 +712,18 @@ ${paint.bedShader}
     land.material.onBeforeCompile=function(shader,...args){shade.call(this,shader,...args);overlay.applyShader(shader);
         shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n'+paint.normalShader);};
     scene.add(land);
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(width-1,depth-1,width-1,depth-1),new THREE.MeshPhongMaterial({transparent:true,depthWrite:false,vertexColors:true,color:0xffffff,shininess:140,specular:0x2c4a48,envMap:sky,reflectivity:.11}));
+    const waterNormals={value:null};
+    textureLoader.loadAsync('models/water-normals.jpg').then(t=>{
+        t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
+        waterNormals.value=t;
+    });
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(width-1,depth-1,width-1,depth-1),new THREE.MeshPhongMaterial({transparent:true,depthWrite:false,vertexColors:true,color:0xffffff,shininess:90,specular:0x1a1d1c,envMap:sky,reflectivity:0}));
     water.rotation.x=-Math.PI/2; water.position.set(x0+(width-1)/2,riverLevel,z0+(depth-1)/2); scene.add(water);
     const waterVerts=water.geometry.getAttribute('position'),waterColors=[];
     for(let i=0;i<waterVerts.count;i++){
         const depthHere=clamp((riverLevel-ground(water.position.x+waterVerts.getX(i),water.position.z-waterVerts.getY(i)))/2.3,0,1);
-        const color=new THREE.Color(0x5e9f8c).lerp(new THREE.Color(0x1f6c78),Math.sqrt(depthHere));
-        waterColors.push(color.r,color.g,color.b,.34+.52*depthHere);
+        const color=new THREE.Color(riverShallow).lerp(new THREE.Color(riverDeep),Math.sqrt(depthHere));
+        waterColors.push(color.r,color.g,color.b,riverAlpha(depthHere));
     }
     water.geometry.setAttribute('color',new THREE.Float32BufferAttribute(waterColors,4));
     const groups = new Map(),undergrowth=new Map(),treeMeshes=[],treeSlots=new Map();
@@ -772,13 +777,13 @@ ${paint.bedShader}
         shader.uniforms.disturbances={value:disturbances};
         // Evaluate ripples per vertex. Their slopes bend the surface normals even
         // when the only moving object in frame is a single bobber.
-        const riverShader=`
+        const riverShader=riverSwellShader+`
             uniform float forestTime;
             uniform vec4 disturbances[6];
             varying vec2 riverXZ;
             float riverWave(vec2 p){
                 float t=forestTime;
-                float h=.066*sin(dot(p,vec2(.83,.56))-1.8*t)+.035*sin(dot(p,vec2(-.52,1.42))-2.1*t);
+                float h=riverSwell(p,t);
                 for(int i=0;i<6;i++){
                     vec4 r=disturbances[i];float age=t-r.z;
                     if(age>=0. && age<3.){
@@ -800,27 +805,33 @@ ${paint.bedShader}
         `).replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.z+=elevation;');
         shader.uniforms.sunView=sunView;
         fieldWind.shaderAir(shader);shader.vertexShader='varying float surfaceWind;\n'+shader.vertexShader;
-        shader.fragmentShader='varying float surfaceWind;uniform vec3 sunView;uniform float forestTime; varying vec2 riverXZ;\n'+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
+        shader.uniforms.waterNormals=waterNormals;
+        shader.fragmentShader='varying float surfaceWind;uniform vec3 sunView;uniform float forestTime;uniform sampler2D waterNormals;varying vec2 riverXZ;\n'+riverRippleShader+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
             #include <normal_fragment_maps>
-            vec2 grain=vec2(.035*cos(riverXZ.x*3.8+riverXZ.y+forestTime),.028*sin(riverXZ.y*4.2-forestTime));
-            normal=normalize(normal+mat3(viewMatrix)*vec3(grain.x,0.,grain.y));
+            // Мелкая рябь: три слоя карты нормалей плывут в разные стороны, поэтому нет полос.
+            float gust=clamp(surfaceWind,0.,1.);
+            vec3 ripple=riverRipples(riverXZ,forestTime);
+            normal=normalize(normal+mat3(viewMatrix)*vec3(ripple.x,0.,ripple.y)*(.34+.34*gust));
         `).replace('#include <opaque_fragment>',`
-            float fresnel=pow(1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.),3.);
-            float wind=dot(riverXZ,vec2(.71,2.7))-2.05*forestTime;
-            float bend=.72*sin(riverXZ.x*1.37+riverXZ.y*.19-.63*forestTime);
-            float glint=pow(max(0.,cos(wind+bend)),12.);
-            float gustMask=clamp(surfaceWind,0.,1.);
-            float fine=pow(max(0.,cos(wind*2.25+bend*1.6)),9.);
-            outgoingLight=mix(outgoingLight,vec3(.42,.66,.76),.03+.24*fresnel);
-            vec3 halfDir=normalize(sunView+normalize(vViewPosition));
-            float sunGlint=pow(max(dot(normal,halfDir),0.),220.);
-            outgoingLight+=vec3(1.,.9,.7)*sunGlint*(1.6+2.4*fine);
-            float shallow=1.-clamp((vColor.a-.34)/.035,0.,1.);
-            float foamNoise=.5+.5*sin(riverXZ.x*7.1+riverXZ.y*5.3+forestTime*1.3)*sin(riverXZ.y*6.2-riverXZ.x*2.9-forestTime);
-            float foam=smoothstep(.45,.95,shallow*(.55+.6*foamNoise));
-            outgoingLight=mix(outgoingLight,vec3(.93,.96,.95),foam*.35);
-            diffuseColor.a=max(diffuseColor.a,foam*.45);
-            outgoingLight+=vec3(.07,.12,.13)*(glint*gustMask+.22*fine*gustMask*gustMask);
+            // Вода как в жизни: под прямым взглядом видно дно и толщу,
+            // у горизонта — отражение неба (закон Френеля для воды).
+            vec3 toEye=normalize(vViewPosition);
+            float facing=clamp(dot(normal,toEye),0.,1.);
+            float fresnel=.02+.98*pow(1.-facing,5.);
+            vec3 mirror=inverseTransformDirection(reflect(-toEye,normal),viewMatrix);
+            mirror.y=abs(mirror.y);
+            vec3 skyColor=textureCube(envMap,vec3(flipEnvMap*mirror.x,mirror.yz)).rgb;
+            outgoingLight=mix(outgoingLight,skyColor*.82,clamp(fresnel*.9,0.,.9));
+            vec3 halfDir=normalize(sunView+toEye);
+            // Солнечные блики: мелкие искры и мягкая дорожка к солнцу.
+            float sunCos=max(dot(normal,halfDir),0.);
+            float sunGlint=pow(sunCos,2600.);
+            outgoingLight+=vec3(1.,.93,.8)*(sunGlint*.9+pow(sunCos,70.)*.07);
+            // У самого берега вода почти прозрачная, у песка — тонкая пена от ряби.
+            float shallow=1.-clamp((vColor.a-.22)/.05,0.,1.);
+            float foam=smoothstep(.55,1.,shallow*(.5+.8*ripple.z));
+            outgoingLight=mix(outgoingLight,vec3(.86,.88,.85),foam*.28);
+            diffuseColor.a=clamp(max(diffuseColor.a,fresnel*.85)+sunGlint+foam*.3,0.,1.);
             #include <opaque_fragment>
         `);
     };
