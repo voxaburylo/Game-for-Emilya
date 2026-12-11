@@ -1183,6 +1183,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     function begin(p){
         if(mode==='walk'||!p)return false;
         if(world.frontier&&!world.frontier.home(p.x,p.z)){message('Для стройки и посадок вернись на свой участок через карту мира.');return false;}
+        if(globalThis.landOwns&&!globalThis.landOwns(p.x,p.z)){message('Эта земля ещё не твоя. Купи её у таблички «Продаётся».');return false;}
         // «Комната»: a touch on a wall, or on the floor or foundation right beside it,
         // grabs that whole side of the room to move it.
         const edge=mode==='room'?nearestWallEdge(p):null;
@@ -1240,7 +1241,29 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         }
         return out;
     }
+    // Покупка земли (land.js): строить можно только на своих участках.
+    function offLand(){
+        const owns=globalThis.landOwns;if(!owns)return false;
+        const rect=(x0,z0,x1,z1)=>{
+            for(let z=Math.min(z0,z1);z<=Math.max(z0,z1);z++)for(let x=Math.min(x0,x1);x<=Math.max(x0,x1);x++)if(!owns(x,z))return true;
+            return false;
+        };
+        // Стена — край между двумя клетками: годится, если хотя бы одна из них своя.
+        const edge=(axis,line,from,to)=>{
+            for(let a=Math.min(from,to);a<=Math.max(from,to);a++)
+                if(axis==='x'?!owns(a,line-1)&&!owns(a,line):!owns(line-1,a)&&!owns(line,a))return true;
+            return false;
+        };
+        if(roomMove?.run&&roomMove.n){const r=roomMove.run;return edge(r.axis,r.line+roomMove.n,r.from,r.to);}
+        if(wallLine){
+            const a=wallLine.anchor,e=wallLine.end??(a.axis==='x'?a.x:a.z);
+            return a.axis==='x'?edge('x',a.z,a.x,e):edge('z',a.x,a.z,e);
+        }
+        if(selection)return rect(selection.a.x,selection.a.z,selection.b.x,selection.b.z);
+        return false;
+    }
     function reviewBuild(plan,extent){
+        if(offLand()){cancel();message('Часть выделения на чужой земле. Купи этот участок у таблички «Продаётся».');return;}
         if(plan.reason||!plan.count){
             cancel();message(plan.reason||'На выбранном участке ничего не изменится.');
             return;
@@ -1342,6 +1365,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     function choose(x,z,tool){
         const digging=tool==='dig',p=position(),harvesting=tool==='harvest';
         const bed=earth.bedAt(x,z);
+        if(globalThis.landOwns&&!globalThis.landOwns(x,z))return false;
         if(digging&&(!earth.family.tools.spade||bed||earth.landscapeAt(x,z)||!earth.workable(x,z)))return false;
         if(!digging&&!harvesting&&(!bed||bed.crop||!gardenCrops[tool]))return false;
         if(harvesting&&(!bed?.covered||earth.growth(bed)<1))return false;

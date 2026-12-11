@@ -490,7 +490,8 @@ ${closed?'':'<button type="button" data-farm-panel="fence">Поставить з
     function coopPlan(x,z,yaw=0){ // lastHero объявлен ниже, к моменту касания уже есть
         const cells=[[x,z],[x+1,z],[x,z+1],[x+1,z+1]];
         let reason=null;
-        if(cells.some(([a,b])=>!earth.workable(a,b)||earth.bedAt(a,b)||earth.landscapeAt(a,b)))reason='Здесь нельзя: нужна свободная ровная земля';
+        if(cells.some(([a,b])=>globalThis.landOwns&&!globalThis.landOwns(a,b)))reason='Это не твоя земля: купи участок у таблички «Продаётся»';
+        else if(cells.some(([a,b])=>!earth.workable(a,b)||earth.bedAt(a,b)||earth.landscapeAt(a,b)))reason='Здесь нельзя: нужна свободная ровная земля';
         else if(lastHero&&lastHero.x>x-.9&&lastHero.x<x+1.9&&lastHero.z>z-.9&&lastHero.z<z+1.9)reason='Отойди, ты стоишь на этом месте';
         else if(coops.some(c=>Math.abs(c.x-x)<3&&Math.abs(c.z-z)<3))reason='Слишком близко к другому курятнику';
         else if([wallKey(x+1,z,'z'),wallKey(x+1,z+1,'z'),wallKey(x,z+1,'x'),wallKey(x+1,z+1,'x')].some(k=>fences.has(k)))reason='Внутри курятника стоит забор';

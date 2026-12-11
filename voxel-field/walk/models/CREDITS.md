@@ -26,3 +26,7 @@ The coop, fence and gate are original game geometry with Poly Haven plank textur
 # Forest trees, bushes and grass
 
 The leaf clusters of the oak, birch, pine and spruce crowns are rendered from Poly Haven models `island_tree_02`, `pine_sapling_small` and `fir_sapling` (`forest-*.webp`); the trunks use the Poly Haven bark textures `jolcham_oak_bark_01`, `pine_bark`, `bark_brown_02` and a lightened `japanese_sycamore` for the birch. The bilberry bushes, ferns, grass, flowers and meadow plants (`wild-plants.webp`) are rendered from Poly Haven models `shrub_04`, `fern_02`, `grass_medium_01`, `grass_medium_02`, `periwinkle_plant`, `celandine_01` and `flower_heliophila`; the berries were added for the game. [Poly Haven models and textures, CC0 licence](https://polyhaven.com/models)
+
+# Market stalls and business plots
+
+The stalls, signs, survey pegs and open crates in `land.js` are original game geometry with Poly Haven textures (`brown_planks_05`, `oak_wood_planks`, `dark_wooden_planks`, and `hessian_230` lightened into `market/canvas.jpg` for the awnings). The props in `market/` are Poly Haven models converted to compact GLBs with 256–512 px WebP textures: `wooden_crate_02` (crate.glb), `wicker_basket_01` (basket.glb), `wooden_bucket_01` (bucket.glb), `outdoor_table_chair_set_01` (table-set.glb), `yellow_onion` (onion.glb), `sweet_potato` (potato.glb), `food_apple_01` (apple.glb), `lemon` (lemon.glb). [Poly Haven models, CC0 licence](https://polyhaven.com/models)

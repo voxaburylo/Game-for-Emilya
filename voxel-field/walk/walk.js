@@ -1130,6 +1130,8 @@ ${paint.bedShader}
     createDistrictMap({field:world.frontier,position:()=>resident.position,people:()=>net.people||[],
         travel:(x,z)=>{garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
     const city=createCity(THREE,scene,{ground,mobile});
+    // Покупка земли у дома и участки под бизнес (land.js).
+    const estate=createLand(THREE,scene,{earth,ground,world,message:t=>{hint.textContent=t;hint.hidden=!t;}});
     const input=bindWalkStick(()=>{
         target=null;garden.cancel();fishing.interrupt();hint.hidden=true;
     },motionState.stop);
@@ -1298,7 +1300,7 @@ ${paint.bedShader}
                     p.x=slide.x;p.z=slide.z;
                     const wall=city.collide(p.x,p.z,x,z);if(wall&&!city.busy){p.x=wall.x;p.z=wall.z;}
                 }
-                const wall=earth.wallMove(x,z,p.x,p.z),next=farm.blockMove(x,z,wall.x,wall.z);p.x=next.x;p.z=next.z;
+                const wall=earth.wallMove(x,z,p.x,p.z),fenced=farm.blockMove(x,z,wall.x,wall.z),next=estate.blockMove(x,z,fenced.x,fenced.z);p.x=next.x;p.z=next.z;
             }
             const displacement=Math.hypot(p.x-oldX,p.z-oldZ);
             stuck=target&&displacement<length*.10?stuck+dt:0;
@@ -1312,6 +1314,7 @@ ${paint.bedShader}
             }
         }
         city.update(dt,p,resident);
+        estate.update(dt,p,camera);
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;
         strideSpeed+=(measured-strideSpeed)*(-Math.expm1(-dt*12));
         const pace=strideSpeed;
