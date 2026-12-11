@@ -313,6 +313,12 @@ async function play() {
     try { renderer = new THREE.WebGLRenderer({antialias:true, alpha:false, powerPreference:'low-power'}); }
     catch { return mapWalk(world,earth,poses); }
     renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    // Real sun shadows: a soft shadow map that travels with the resident.
+    const phone=Math.min(screen.width,screen.height)<760;
+    renderer.shadowMap.enabled=true;
+    renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+    renderer.toneMapping=THREE.ACESFilmicToneMapping;
+    renderer.toneMappingExposure=1.12;
     host.append(renderer.domElement);
     const scene = new THREE.Scene();
     const sky = new THREE.CubeTextureLoader().setPath('../district/textures/').load(
@@ -329,7 +335,31 @@ async function play() {
     resize(); window.addEventListener('resize',resize);
     scene.add(new THREE.HemisphereLight(0xd8eeff,0x9d956c,1.22));
     const sun = new THREE.DirectionalLight(0xffe5af,1.85);
-    sun.position.set(-40,70,22); scene.add(sun);
+    sun.position.set(-40,70,22); scene.add(sun); scene.add(sun.target);
+    sun.castShadow=true;
+    sun.shadow.mapSize.set(phone?1024:2048,phone?1024:2048);
+    const shadowReach=phone?20:28;
+    Object.assign(sun.shadow.camera,{left:-shadowReach,right:shadowReach,top:shadowReach,bottom:-shadowReach,near:1,far:170});
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.bias=-.0006; sun.shadow.normalBias=.04; sun.shadow.radius=3;
+    let shadowsReady=false;const sunDir=new THREE.Vector3();
+    function castShadows(){
+        scene.traverse(o=>{
+            if(!o.isMesh||o===land)return;
+            const m=Array.isArray(o.material)?o.material[0]:o.material;
+            if(!m||m.transparent||o.renderOrder>0)return;
+            o.castShadow=true;o.receiveShadow=true;
+        });
+        land.receiveShadow=true;shadowsReady=true;
+    }
+    function followSun(p){
+        if(!shadowsReady)castShadows();
+        const step=2*shadowReach/sun.shadow.mapSize.x*4;
+        const x=Math.round(p.x/step)*step,z=Math.round(p.z/step)*step,y=p.y;
+        sunDir.copy(sun.userData.dir||(sun.userData.dir=sun.position.clone().normalize()));
+        sun.target.position.set(x,y,z);
+        sun.position.set(x+sunDir.x*90,y+sunDir.y*90,z+sunDir.z*90);
+    }
     const textureLoader = new THREE.TextureLoader();
     const textures = new Map();
     function texture(url) {
@@ -771,7 +801,7 @@ async function play() {
         },fishing);
         rewardPoint.copy(p);rewardPoint.y+=2.05;rewardPoint.project(camera);
         fishing.positionReward((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2,now/1000);
-        renderer.render(scene,camera);requestAnimationFrame(frame);
+        followSun(p);renderer.render(scene,camera);requestAnimationFrame(frame);
     }
     canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();statusBox.hidden=false;statusBox.textContent='Система приостановила 3D. Обнови страницу для продолжения.';});
     frame(performance.now());statusBox.hidden=true;
