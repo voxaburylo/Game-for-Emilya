@@ -973,7 +973,19 @@ async function play() {
         return base||terrainPoint;
     }
     const camFocus=new THREE.Vector3();
-    let freeCam=false,buildZoom=1.7;
+    let freeCam=false,buildZoom=1.7,walkPitch=pitch,viewFocus=null,viewHeight=1.4,viewDistance=0,viewPitch=null;
+    const lookGoal=new THREE.Vector3();
+    // Centre of the foundations near the resident, with a zoom that fits them on screen.
+    function buildSite(p){
+        let n=0,sx=0,sz=0,minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+        for(const cell of earth.landscape.values()){
+            if(cell.type!=='foundation'||Math.hypot(cell.x-p.x,cell.z-p.z)>45)continue;
+            n++;sx+=cell.x;sz+=cell.z;minX=Math.min(minX,cell.x);maxX=Math.max(maxX,cell.x);minZ=Math.min(minZ,cell.z);maxZ=Math.max(maxZ,cell.z);
+        }
+        if(!n)return {center:new THREE.Vector3(p.x,p.y,p.z),zoom:1.7};
+        const x=sx/n,z=sz/n,span=Math.max(maxX-minX,maxZ-minZ)+4;
+        return {center:new THREE.Vector3(x,floor(x,z),z),zoom:clamp(span/7,1.3,3.4)};
+    }
     function panBy(dx,dy){
         const k=18*buildZoom*Math.tan(camera.fov*Math.PI/360)/Math.max(1,canvas.clientHeight);
         const c=Math.cos(yaw),s=Math.sin(yaw);
@@ -984,7 +996,7 @@ async function play() {
     canvas.addEventListener('wheel',e=>{
         if(!freeCam)return;
         e.preventDefault();
-        buildZoom=clamp(buildZoom*Math.exp(e.deltaY*.0012),.45,3.4);
+        buildZoom=clamp(buildZoom*Math.exp(e.deltaY*.0012),.35,4.5);
     },{passive:false});
     function lookDown(e){
         if(garden.enabled){garden.begin(fieldPoint(e));movePlotBadge(e);}
@@ -1048,7 +1060,7 @@ async function play() {
     function lookCancel(){if(garden.selection)garden.cancel();look=null;}
     const sceneTouched=bindScenePointers(canvas,{down:lookDown,move:lookMove,up:lookUp,cancel:lookCancel},(dx,dy,twist,zoom)=>{
         if(freeCam){
-            panBy(dx,dy);yaw+=twist;buildZoom=clamp(buildZoom/zoom,.45,3.4);
+            panBy(dx,dy);yaw+=twist;buildZoom=clamp(buildZoom/zoom,.35,4.5);
             hint.hidden=true;return;
         }
         followCamera.pause();yaw+=dx*.005+twist;pitch=clamp(pitch+dy*.003,.16,.95);
@@ -1237,20 +1249,27 @@ async function play() {
         const reach=cast?Math.hypot(cast.x-p.x,cast.z-p.z):0;
         if(editing!==freeCam){
             freeCam=editing;
-            if(freeCam){camFocus.copy(p);buildZoom=1.7;}
+            if(freeCam){
+                // Entering construction: fly to the building site and look down on it.
+                walkPitch=pitch;const site=buildSite(p);camFocus.copy(site.center);buildZoom=site.zoom;pitch=.95;
+            }else pitch=walkPitch;
         }
         if(freeCam&&(f||h)){
             camFocus.x=clamp(camFocus.x+p.x-oldX,x0+3,x0+width-4);
             camFocus.z=clamp(camFocus.z+p.z-oldZ,z0+3,z0+depth-4);
             camFocus.y=floor(camFocus.x,camFocus.z);
         }
-        const fc=freeCam?camFocus:p;
+        // The view glides between the resident and the building site instead of jumping.
+        const goal=freeCam?camFocus:lookGoal.set(p.x+(cast?(cast.x-p.x)*.23:0),p.y,p.z+(cast?(cast.z-p.z)*.23:0));
+        const glide=1-Math.exp(-dt*(freeCam?7:5));
+        if(!viewFocus)viewFocus=goal.clone();
+        viewFocus.lerp(goal,glide);viewHeight+=((freeCam?.6:1.4)-viewHeight)*glide;
         const follow=(9+(freeCam?0:Math.max(0,reach-4)*.48))*(freeCam?buildZoom:zoomScale);
-        const distance=follow*Math.cos(pitch);
-        const cx=fc.x-Math.sin(yaw)*distance,cz=fc.z-Math.cos(yaw)*distance;
-        camera.position.set(cx,Math.max(fc.y+1.35+follow*Math.sin(pitch),floor(cx,cz)+1.4),cz);
-        if(freeCam)camera.lookAt(fc.x,fc.y+.6,fc.z);
-        else camera.lookAt(p.x+(cast?(cast.x-p.x)*.23:0),p.y+1.4,p.z+(cast?(cast.z-p.z)*.23:0));
+        viewDistance=viewDistance?viewDistance+(follow-viewDistance)*glide:follow;viewPitch=viewPitch??pitch;viewPitch+=(pitch-viewPitch)*glide;
+        const distance=viewDistance*Math.cos(viewPitch);
+        const cx=viewFocus.x-Math.sin(yaw)*distance,cz=viewFocus.z-Math.cos(yaw)*distance;
+        camera.position.set(cx,Math.max(viewFocus.y+1.35+viewDistance*Math.sin(viewPitch),floor(cx,cz)+1.4),cz);
+        camera.lookAt(viewFocus.x,viewFocus.y+viewHeight,viewFocus.z);
         camera.updateMatrixWorld();
         focusRing.visible=ground(p.x,p.z)>=riverLevel-.05;
         if(focusRing.visible&&(focusRing.position.x!==p.x||focusRing.position.z!==p.z||earth.hole||
