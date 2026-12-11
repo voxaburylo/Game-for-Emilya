@@ -1,0 +1,477 @@
+'use strict';
+// Настраиваемый житель: формы тела и лица (цели MakeHuman, CC0), тон кожи,
+// цвет волос и макияж в одном материале, причёски и одежда из гардероба игры.
+const Person=(()=>{
+    const loader=new THREE.GLTFLoader();
+    const cache=new Map();
+    function fetchData(id){
+        if(!cache.has(id))cache.set(id,Promise.all([
+            fetch('models/'+id+'-morphs.json').then(r=>r.json()),
+            Assets.need('models/'+id+'-morphs.bin').then(u=>fetch(u)).then(r=>r.arrayBuffer()),
+            Assets.need('models/'+id+'.glb')
+        ]));
+        return cache.get(id).then(([m,b])=>loader.loadAsync('models/'+id+'.glb').then(g=>[g,m,b]));
+    }
+    function decode(geo,manifestPrim,names,bin){
+        const n=geo.attributes.position.count,list=[];
+        names.forEach((name,t)=>{
+            for(let dir=0;dir<2;dir++){
+                const arr=new Float32Array(n*3),slot=manifestPrim[t][dir];
+                if(slot){
+                    const [off,count]=slot,idx=new Uint32Array(bin,off,count),q=new Int16Array(bin,off+count*4,count*3);
+                    for(let k=0;k<count;k++){const i=idx[k]*3;arr[i]=q[k*3]*2e-6;arr[i+1]=q[k*3+1]*2e-6;arr[i+2]=q[k*3+2]*2e-6;}
+                }
+                const a=new THREE.BufferAttribute(arr,3);a.name=name+(dir?'+':'-');list.push(a);
+            }
+        });
+        geo.morphAttributes.position=list;geo.morphTargetsRelative=true;
+    }
+    // Средний цвет участка атласа: нужен, чтобы перекрашивать кожу и волосы, сохраняя детали.
+    function average(img,x0,y0,x1,y1,skipDark){
+        const c=document.createElement('canvas');c.width=c.height=128;const g=c.getContext('2d',{willReadFrequently:true});
+        g.drawImage(img,x0*img.width,y0*img.height,(x1-x0)*img.width,(y1-y0)*img.height,0,0,128,128);
+        const d=g.getImageData(0,0,128,128).data;let r=0,gg=0,b=0,k=0;
+        for(let i=0;i<d.length;i+=4){
+            const l=d[i]+d[i+1]+d[i+2];
+            if(d[i+3]<200||l<(skipDark?120:30)||l>720)continue;r+=d[i];gg+=d[i+1];b+=d[i+2];k++;
+        }
+        return new THREE.Color().setRGB(r/k/255,gg/k/255,b/k/255,THREE.SRGBColorSpace);
+    }
+    function makeMaterial(base,marks){
+        const m=base.clone();
+        const u={
+            uSkinGain:{value:new THREE.Vector3(1,1,1)},uHairGain:{value:new THREE.Vector3(1,1,1)},uHairOn:{value:0},
+            uLip:{value:new THREE.Vector4(.7,.2,.25,0)},uBlush:{value:new THREE.Vector4(.9,.4,.4,0)},
+            uShadow:{value:new THREE.Vector4(.5,.3,.6,0)},uLiner:{value:0},uLash:{value:0},uCloth:{value:new THREE.Vector4(1,1,1,0)},uClothAvg:{value:.3},
+            uEyeL:{value:marks.eyeL},uEyeR:{value:marks.eyeR},uMouth:{value:marks.mouth},uScale:{value:marks.scale}
+        };
+        m.userData.u=u;
+        m.onBeforeCompile=sh=>{
+            Object.assign(sh.uniforms,u);
+            sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vBind;')
+                .replace('#include <morphtarget_vertex>','#include <morphtarget_vertex>\nvBind=transformed;');
+            sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
+varying vec3 vBind;uniform vec3 uSkinGain,uHairGain,uEyeL,uEyeR,uMouth;uniform float uHairOn,uLiner,uLash,uScale;uniform vec4 uLip,uBlush,uShadow,uCloth;uniform float uClothAvg;
+float blob(vec3 p,vec3 c,vec3 r){vec3 d=(p-c)/(r*uScale);return exp(-dot(d,d));}
+float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
+            .replace('#include <map_fragment>',`#include <map_fragment>
+{
+ vec2 st=vMapUv;
+ if(st.x<.5&&st.y<.5){
+  vec3 base=diffuseColor.rgb;
+  diffuseColor.rgb*=uSkinGain;
+  vec3 p=vBind;
+  // Помада: только там, где на текстуре губы (они краснее кожи) и рядом со ртом.
+  float lipZone=blob(p,uMouth,vec3(.028,.0115,.03));
+  float ratio=base.r/(base.g+.02);float pig=smoothstep(1.33,1.5,ratio);
+  float lip=uLip.w*lipZone*pig;
+  diffuseColor.rgb=mix(diffuseColor.rgb,uLip.rgb*clamp(lumi(base)/.36,.55,1.35),clamp(lip*1.1,0.,.92));
+  // Румяна на скулах.
+  float side=sign(p.x);vec3 cheek=vec3(side*.037,uMouth.y+.030,uMouth.z-.016);
+  float bl=uBlush.w*blob(p,cheek,vec3(.017,.013,.02));
+  diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*uBlush.rgb*1.2,clamp(bl*.45,0.,.5));
+  // Тени и подводка над глазами.
+  vec3 eye=p.x>0.?uEyeL:uEyeR;vec3 q=(p-eye)/uScale;
+  float lid=smoothstep(-.002,.004,q.y)*exp(-pow(q.x/.017,2.)-pow((q.y-.006)/.008,2.))*step(-.012,q.z);
+  diffuseColor.rgb=mix(diffuseColor.rgb,uShadow.rgb*(.4+lumi(base)*1.6),clamp(uShadow.w*lid*.85,0.,.85));
+  float rim=exp(-pow((length(q.xy*vec2(.82,1.35))-.0128)/.0022,2.))*smoothstep(-.001,.003,q.y)*step(-.01,q.z);
+  diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.03,.02,.025),clamp(uLiner*rim,0.,.9));
+ } else if(st.x>=.5&&st.y<.5&&uCloth.w>.5){
+  float l=lumi(diffuseColor.rgb);diffuseColor.rgb=mix(diffuseColor.rgb,uCloth.rgb*(l/uClothAvg)*.9,.88);
+ } else if(st.x<.5&&uHairOn>.5){
+  float l=lumi(diffuseColor.rgb);diffuseColor.rgb=uHairGain*(.25+2.2*l);
+ }
+}`);
+        };
+        m.customProgramCacheKey=()=>'person-v1';
+        return m;
+    }
+    async function create(id){
+        const [gltf,manifest,bin]=await fetchData(id);
+        const scene=gltf.scene;
+        const meshes=[];scene.traverse(o=>{if(o.isSkinnedMesh){meshes.push(o);o.frustumCulled=false;o.castShadow=true;}});
+        const names=manifest.targets;
+        let skin,eyes=[];
+        meshes.forEach((mesh,i)=>{
+            mesh.geometry=mesh.geometry.clone();
+            decode(mesh.geometry,manifest.prims[i],names,bin);mesh.updateMorphTargets();
+            const uv=mesh.geometry.attributes.uv,x=uv.getX(0),y=uv.getY(0);
+            if(x<.5&&y<.5)skin=mesh;
+            if(x>=.5&&y>=.5&&x<.7&&y<.7)eyes.push(mesh);
+        });
+        // Ориентиры лица в позе привязки.
+        const eyeL=new THREE.Vector3(),eyeR=new THREE.Vector3();let nl=0,nr=0;
+        for(const e of eyes){const p=e.geometry.attributes.position;for(let i=0;i<p.count;i++){if(p.getX(i)>0){eyeL.x+=p.getX(i);eyeL.y+=p.getY(i);eyeL.z+=p.getZ(i);nl++;}else{eyeR.x+=p.getX(i);eyeR.y+=p.getY(i);eyeR.z+=p.getZ(i);nr++;}}}
+        eyeL.divideScalar(nl);eyeR.divideScalar(nr);
+        const pos=skin.geometry.attributes.position,suv=skin.geometry.attributes.uv;
+        let best=Infinity,mi=0;
+        for(let i=0;i<pos.count;i++){const d=(2048*suv.getX(i)-930)**2+(2048*suv.getY(i)-529)**2;if(d<best){best=d;mi=i;}}
+        const mouth=new THREE.Vector3().fromBufferAttribute(pos,mi);
+        const scale=(eyeL.x-eyeR.x)/.060;
+        const base=skin.material,img=base.map.image;
+        const skinAvg=average(img,.05,.05,.45,.45,true),hairAvg=average(img,.05,.55,.45,.95,false),clothAvg=average(img,.55,.05,.95,.45,false);
+        const material=makeMaterial(base,{eyeL,eyeR,mouth,scale});material.userData.u.uClothAvg.value=Math.max(.08,clothAvg.r*.3+clothAvg.g*.55+clothAvg.b*.15);
+        for(const m of meshes)if(m.material===base||m.material.map?.image===img)m.material=material;
+        const mixer=new THREE.AnimationMixer(scene);
+        const clips=new Map(gltf.animations.map(c=>[c.name,c]));
+        const bones={};scene.traverse(o=>{if(o.isBone)bones[o.name]=o;});
+        // Рост по сцене: измеряем в позе «Idle».
+        mixer.clipAction(clips.get('Idle')).play();mixer.update(.01);scene.updateMatrixWorld(true);
+        const box=new THREE.Box3().setFromObject(scene,true);
+        mixer.stopAllAction();
+        const root=new THREE.Group();const holder=new THREE.Group();root.add(holder);holder.add(scene);
+        const natural=box.max.y-box.min.y;
+        scene.position.y=-box.min.y;
+        const state={};
+        const u=material.userData.u;
+        function setShape(name,v){
+            const t=names.indexOf(name);if(t<0)return;
+            for(const m of meshes){m.morphTargetInfluences[2*t]=Math.max(0,-v);m.morphTargetInfluences[2*t+1]=Math.max(0,v);}
+            for(const m of worn){m.morphTargetInfluences&&(m.morphTargetInfluences[2*t]=Math.max(0,-v),m.morphTargetInfluences[2*t+1]=Math.max(0,v));}
+        }
+        let worn=[];
+        // Перенос форм тела на надетую одежду: каждая вершина берёт смещение ближайшей вершины тела.
+        function transfer(mesh){
+            const g=mesh.geometry=mesh.geometry.clone(),p=g.attributes.position,n=p.count;
+            const cell=.02,grid=new Map(),pts=[];
+            meshes.forEach((m,mi)=>{if(eyes.includes(m))return;const q=m.geometry.attributes.position;for(let i=0;i<q.count;i+=1){
+                const k=Math.floor(q.getX(i)/cell)+','+Math.floor(q.getY(i)/cell)+','+Math.floor(q.getZ(i)/cell);
+                if(!grid.has(k))grid.set(k,[]);grid.get(k).push(pts.length);pts.push([mi,i,q.getX(i),q.getY(i),q.getZ(i)]);}});
+            const list=names.flatMap(nm=>[nm+'-',nm+'+']).map(nm=>{const a=new THREE.BufferAttribute(new Float32Array(n*3),3);a.name=nm;return a;});
+            for(let i=0;i<n;i++){
+                const x=p.getX(i),y=p.getY(i),z=p.getZ(i);let bd=Infinity,bp=null;
+                for(let r=0;r<3&&!bp;r++){
+                    const cx=Math.floor(x/cell),cy=Math.floor(y/cell),cz=Math.floor(z/cell);
+                    for(let a=-1-r;a<=1+r;a++)for(let b=-1-r;b<=1+r;b++)for(let c=-1-r;c<=1+r;c++){
+                        const s=grid.get((cx+a)+','+(cy+b)+','+(cz+c));if(!s)continue;
+                        for(const k of s){const P=pts[k],d=(P[2]-x)**2+(P[3]-y)**2+(P[4]-z)**2;if(d<bd){bd=d;bp=P;}}
+                    }
+                }
+                if(!bp)continue;
+                const src=meshes[bp[0]].geometry.morphAttributes.position;
+                for(let t=0;t<list.length;t++){const s=src[t].array,o=bp[1]*3;list[t].array[i*3]=s[o];list[t].array[i*3+1]=s[o+1];list[t].array[i*3+2]=s[o+2];}
+            }
+            g.morphAttributes.position=list;g.morphTargetsRelative=true;mesh.updateMorphTargets();
+            if(mesh.material.map?.image===img)mesh.material=material;
+            worn.push(mesh);
+        }
+        // Гардероб игры: причёски, шапки, очки, одежда.
+        let outfit=null,wear=null,sheetPromise=null;
+        function wardrobeSetup(){
+            if(outfit)return;
+            const center=(u0,v0)=>{let b=Infinity,k=0;for(let i=0;i<pos.count;i++){const d=(2048*suv.getX(i)-u0)**2+(2048*suv.getY(i)-v0)**2;if(d<b){b=d;k=i;}}return new THREE.Vector3().fromBufferAttribute(pos,k);};
+            const ears=[671,387].map(v=>({center:center(860,v),lobe:center(884,v),helix:center(842,v)}));
+            let originalClothes=null;
+            for(const m of meshes){const uv=m.geometry.attributes.uv;if(uv.getX(0)>=.5&&uv.getY(0)<.5)originalClothes=m;}
+            outfit=ResidentClothing.fit(skin,originalClothes);
+            wear=ResidentWardrobe.headwear(skin,center(867,530),center(670,530),center(865,387),id,ears);
+        }
+        let look={hair:-1,hat:-1,glasses:-1,ears:-1,outfit:-1,bottom:-1,bag:-1};
+        let originalHair=meshes.find(m=>{const uv=m.geometry.attributes.uv;return uv.getX(0)<.5&&uv.getY(0)>=.5;});
+        async function setWardrobe(part){
+            Object.assign(look,part);wardrobeSetup();
+            const images=await ResidentWardrobe.assets({...look,brows:-1,eyes:-1,nose:-1,lips:-1},id);
+            wear.apply(look,images);outfit.apply(look,images);
+            if(originalHair)originalHair.visible=!(look.hair>=0||look.hat>=0||ResidentClothing.hood(look.outfit));
+            worn=worn.filter(m=>m.parent);
+            skin.parent.traverse(o=>{if(o.isSkinnedMesh&&o.name.startsWith('worn-')&&!worn.includes(o))transfer(o);});
+            for(const [k,v] of Object.entries(state))setShape(k,v);
+            if(dressGroup)dressVisibility();
+            // Вязаная причёска игры тоже перекрашивается.
+            hairTint();
+        }
+        let hairColor=null;
+        function recolor(m){
+            if(m.userData.recolor)return;
+            m.userData.recolor={value:new THREE.Vector4(0,0,0,0)};
+            m.onBeforeCompile=sh=>{sh.uniforms.uRe=m.userData.recolor;
+                sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform vec4 uRe;')
+                .replace('#include <map_fragment>','#include <map_fragment>\nif(uRe.w>.5){float l=dot(diffuseColor.rgb,vec3(.3,.55,.15));diffuseColor.rgb=uRe.rgb*(.25+2.2*l);}');};
+            m.customProgramCacheKey=()=>'hair-recolor';m.needsUpdate=true;
+        }
+        function hairTint(){
+            const target=hairColor?new THREE.Color(hairColor):null;
+            u.uHairOn.value=target?1:0;
+            if(target)u.uHairGain.value.set(target.r,target.g,target.b);
+            skin.parent.parent.traverse(o=>{
+                if(!o.isMesh||o.isSkinnedMesh||!o.material?.userData?.hair)return;
+                recolor(o.material);const r=o.material.userData.recolor.value;
+                if(target)r.set(target.r,target.g,target.b,1);else r.w=0;
+            });
+        }
+        let clothColor=null;
+        function clothTint(){
+            const t=clothColor?new THREE.Color(clothColor):null;
+            u.uCloth.value.set(t?t.r:1,t?t.g:1,t?t.b:1,t?1:0);
+        }
+        // ---------- Одежда: оболочка поверх тела с ровными краями ----------
+        // Ткань — копия поверхности тела, чуть раздутая по нормалям. Края кроятся в шейдере
+        // по координатам позы привязки, поэтому вырез и рукава ровные при любой сетке,
+        // а полнота и рост меняют одежду вместе с телом.
+        const sk=skin.skeleton,invBind=skin.bindMatrix.clone().invert();
+        const J=n=>{const i=sk.bones.findIndex(b=>b.name===n);return new THREE.Vector3().setFromMatrixPosition(sk.boneInverses[i].clone().invert()).applyMatrix4(invBind);};
+        const joints={uNeck:J('neck'),uChestJ:J('chest'),uHipsJ:J('hips'),uSh:J('upperarml'),uEl:J('lowerarml'),uWr:J('handl'),uKn:J('shinl'),uAn:J('footl')};
+        const REGION=`
+uniform vec3 uNeck,uChestJ,uHipsJ,uSh,uEl,uWr,uKn,uAn;uniform float uShrink;
+float armT(vec3 p){vec3 a=vec3(abs(p.x),p.y,p.z);vec3 u=uEl-uSh;float t=dot(a-uSh,u)/dot(u,u);
+ if(t>1.){vec3 v=uWr-uEl;t=1.+dot(a-uEl,v)/dot(v,v);}return t;}
+bool isArm(vec3 p){if(abs(p.x)<uSh.x*.8||armT(p)<=0.||p.y<uHipsJ.y-.05)return false;
+ vec3 a=vec3(abs(p.x),p.y,p.z);vec3 u=uWr-uSh;float t=clamp(dot(a-uSh,u)/dot(u,u),0.,1.);
+ vec3 u2=uEl-uSh;float t2=clamp(dot(a-uSh,u2)/dot(u2,u2),0.,1.);
+ if(a.x<uSh.x+.035&&a.y<uSh.y-.04)return false;return armT(p)>.95||min(length(a-uSh-u*t),length(a-uSh-u2*t2))<.075;}
+float legT(vec3 p){if(p.y>uKn.y)return (uHipsJ.y-p.y)/(uHipsJ.y-uKn.y);return 1.+(uKn.y-p.y)/(uKn.y-uAn.y);}
+// g: x — вид (1 верх, 2 низ, 3 обувь), y — длина рукава/штанины, z — низ кофты или высота пояса, w — вырез.
+bool covers(vec3 p,vec4 g){
+ if(g.x<.5)return false;
+ if(g.x<1.5){
+  if(p.y<uHipsJ.y+.07-g.z*.14-(uShrink>0.?0.:.02)&&!isArm(p))return false;
+  if(isArm(p))return armT(p)<g.y-uShrink*4.;
+  float front=clamp((p.z-uNeck.z+.01)/.05,0.,1.),ax=abs(p.x);
+  float r=length(vec2(p.x,p.z-uNeck.z));
+  if(g.w>2.5)return p.y<uNeck.y+.045;
+  float cut=uNeck.y-.012,wide=0.;
+  if(g.w<.5){cut-=.03*front;wide=.06;}
+  else if(g.w<1.5){cut-=front*max(.025,.13*(1.-ax/.075));wide=.075;}
+  else{cut-=front*.09*max(0.,1.-pow(ax/.11,2.))+(1.-front)*.03;wide=.11;
+   if(g.y<0.){if(p.y<uChestJ.y+.03-uShrink)return true;return ax>.05+uShrink&&ax<.1-uShrink&&p.y<uNeck.y+.09&&r>.072+uShrink;}}
+  cut-=uShrink;bool neck=r<.072+uShrink||(front>.3&&ax<wide+uShrink);
+  float top=neck?cut:uNeck.y+.09;
+  return p.y<top;
+ }
+ if(g.x<2.5){
+  if(isArm(p)||abs(p.x)>.3)return false;
+  if(p.y>uHipsJ.y+.07-g.z*.05)return false;
+  if(p.y<uHipsJ.y)return legT(p)<g.y-uShrink*4.;
+  return true;
+ }
+ if(abs(p.x)>.3||isArm(p))return false;
+ return p.y<uHipsJ.y&&legT(p)>g.y+uShrink*4.;
+}`;
+        // Самая выступающая точка груди: от неё строим гладкий купол, чтобы ткань не облегала соски.
+        const bust={value:new THREE.Vector3()};
+        {let best=-Infinity;for(const m of meshes){if(eyes.includes(m))continue;const p=m.geometry.attributes.position;for(let i=0;i<p.count;i++){const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+            if(x>.035&&x<.15&&y>joints.uChestJ.y-.12&&y<joints.uChestJ.y+.06&&z>best){best=z;bust.value.set(x,y,z);}}}}
+        const garmentUniform=()=>({value:new THREE.Vector4(0,0,0,0)});
+        const covered={uG0:garmentUniform(),uG1:garmentUniform(),uG2:garmentUniform()};
+        // Кожа под одеждой не рисуется: так тело не проступает сквозь ткань на сгибах.
+        const prevCompile=material.onBeforeCompile;
+        material.onBeforeCompile=sh=>{prevCompile(sh);
+            for(const [k,v] of Object.entries(joints))sh.uniforms[k]={value:v};Object.assign(sh.uniforms,covered);sh.uniforms.uShrink={value:.012};
+            sh.fragmentShader=sh.fragmentShader.replace('varying vec3 vBind;','varying vec3 vBind;'+REGION+'\nuniform vec4 uG0,uG1,uG2;')
+                .replace('#include <map_fragment>','{vec3 q=vBind;vec4 s0=uG0;vec4 s1=uG1;vec4 s2=uG2;\n if(!(vMapUv.x<.5&&vMapUv.y>=.5)&&(vHide>.999||covers(q,s0)||covers(q,s1)||covers(q,s2)))discard;}\n#include <map_fragment>')
+                .replace('#include <common>','#include <common>\nvarying float vHide;');
+            sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute float aHide;varying float vHide;').replace('#include <begin_vertex>','#include <begin_vertex>\nvHide=aHide;');
+        };
+        material.customProgramCacheKey=()=>'person-v3';material.needsUpdate=true;
+        function fabric(spec,g,offset){
+            const m=new THREE.MeshStandardMaterial({color:spec.color,roughness:spec.kind==='jeans'?.95:.85,side:THREE.FrontSide});
+            const pat={plain:0,stripes:1,check:2,dots:3,knit:4,denim:5}[spec.pattern||'plain']||0;
+            const uu={uG:{value:new THREE.Vector4(...g)},uOff:{value:offset},uPat:{value:pat},uC2:{value:new THREE.Color(spec.color2||'#ffffff')}};
+            m.onBeforeCompile=sh=>{
+                for(const [k,v] of Object.entries(joints))sh.uniforms[k]={value:v};Object.assign(sh.uniforms,uu);sh.uniforms.uShrink={value:0};sh.uniforms.uBust=bust;
+                sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec3 vBind;uniform float uOff;uniform vec3 uChestJ,uBust;attribute vec3 shellN;')
+                    .replace('#include <beginnormal_vertex>','#include <beginnormal_vertex>\nif(uOff>.006&&uBust.z>0.){vec2 dn=vec2(abs(position.x)-uBust.x,position.y-uBust.y);float wn=smoothstep(.085,.045,length(dn))*step(0.,position.z-uChestJ.z);objectNormal=normalize(mix(objectNormal,normalize(vec3(sign(position.x)*12.*dn.x,12.*dn.y,1.)),wn));}')
+                    .replace('#include <morphtarget_vertex>','#include <morphtarget_vertex>\nvBind=transformed;vec3 sn=length(shellN)>.1?normalize(shellN):normalize(normal);transformed+=sn*uOff;\n if(uOff>.006&&uBust.z>0.){vec2 d=vec2(abs(transformed.x)-uBust.x,transformed.y-uBust.y);float env=uBust.z-.002-6.*dot(d,d)+uOff;\n  float w=smoothstep(.085,.045,length(d))*step(0.,transformed.z-uChestJ.z);transformed.z=mix(transformed.z,env+(transformed.z-sn.z*uOff-position.z),w);}');
+                sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\n#define DBGFLAG '+(window.DBG?'false':'true')+'\nvarying vec3 vBind;uniform vec4 uG;uniform float uPat;uniform vec3 uC2;'+REGION)
+                    .replace('#include <map_fragment>',`#include <map_fragment>
+ if(!covers(vBind,uG)){if(DBGFLAG)discard; else {gl_FragColor=vec4(1.,0.,0.,1.);return;}}
+ vec3 p=vBind;float k=0.;
+ if(uPat>.5&&uPat<1.5)k=step(.5,fract(p.y*26.));
+ else if(uPat<2.5&&uPat>1.5)k=.5*step(.5,fract(p.x*18.+.25))+.5*step(.5,fract(p.y*18.));
+ else if(uPat<3.5&&uPat>2.5){vec2 c=fract(vec2(atan(p.x,p.z)*.14*22.,p.y*22.))-.5;k=step(length(c),.2);}
+ diffuseColor.rgb=mix(diffuseColor.rgb,uC2,k*.85);
+ if(uPat>3.5&&uPat<4.5)diffuseColor.rgb*=.84+.16*smoothstep(.1,.9,abs(sin(atan(p.x,p.z)*.14*700.)));
+ if(uPat>4.5)diffuseColor.rgb*=.9+.1*fract(sin(dot(floor(p.xy*900.),vec2(12.9898,78.233)))*43758.5453);
+ float hem=0.;`);
+            };
+            m.customProgramCacheKey=()=>'fabric-v1'+(window.DBG?'d':'');
+            return m;
+        }
+        // Юбка: конус от пояса до колен, привязанный к тазу и бёдрам.
+        function skirt(spec,len){
+            const hipY=joints.uHipsJ.y,top=hipY+.06,bottom=joints.uKn.y+(joints.uHipsJ.y-joints.uKn.y)*(1-len);
+            // Ширина таза по вершинам тела.
+            let rx=0,zmin=Infinity,zmax=-Infinity;
+            for(const m of bodySurfaces()){const p=m.geometry.attributes.position;for(let i=0;i<p.count;i++){const y=p.getY(i);if(Math.abs(y-(hipY-.03))<.03&&Math.abs(p.getX(i))<.3){rx=Math.max(rx,Math.abs(p.getX(i)));zmin=Math.min(zmin,p.getZ(i));zmax=Math.max(zmax,p.getZ(i));}}}
+            const rz=(zmax-zmin)/2,cz=(zmin+zmax)/2;
+            const rows=14,cols=48,pos=[],idx=[],ji=[],wt=[];
+            const hips=sk.bones.findIndex(b=>b.name==='hips'),tl=sk.bones.findIndex(b=>b.name==='thighl'),tr=sk.bones.findIndex(b=>b.name==='thighr');
+            for(let r=0;r<=rows;r++){const t=r/rows,y=top+(bottom-top)*t,f=1+.04+t*spec.flare;
+                for(let c=0;c<=cols;c++){const a=Math.PI+c/cols*Math.PI*2,x=Math.sin(a)*(rx+.012)*f,z=cz+Math.cos(a)*(rz+.014)*f;
+                    pos.push(x,y,z);const front=Math.cos(a)>-.45?1:.6,tw=Math.min(1,t*1.7)*front,k=(rx+.012)*f*.5,sl=Math.min(1,Math.max(0,(x/k+1)/2)),sm=sl*sl*(3-2*sl);ji.push(hips,tl,tr,0);wt.push(1-tw,tw*sm,tw*(1-sm),0);
+                    if(r&&c){const i=r*(cols+1)+c;idx.push(i-cols-2,i-1,i,i-cols-2,i,i-cols-1);}}}
+            const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+            g.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(ji,4));g.setAttribute('skinWeight',new THREE.Float32BufferAttribute(wt,4));
+            g.setIndex(idx);g.computeVertexNormals();
+            const m=fabric(spec,[0,0,0,0],0);m.side=THREE.DoubleSide;
+            m.onBeforeCompile=(orig=>sh=>{orig(sh);sh.fragmentShader=sh.fragmentShader.replace('if(!covers(vBind,uG))','if(false)');})(m.onBeforeCompile);
+            m.customProgramCacheKey=()=>'skirt-v2';
+            const mesh=new THREE.SkinnedMesh(g,m);mesh.name='worn-skirt';mesh.frustumCulled=false;mesh.castShadow=true;
+            mesh.bind(sk,skin.bindMatrix);return mesh;
+        }
+        let pack=null,dressGroup=null,dressPieces=[],dressSpec={};
+        const originalClothes=meshes.find(m=>{const uv=m.geometry.attributes.uv;return uv.getX(0)>=.5&&uv.getY(0)<.5;});
+        function bodySurfaces(){return [skin,...dressPieces.filter(m=>/skin/.test(m.name))];}
+        function bindPiece(name){
+            const rootNode=pack.scene.getObjectByName(name);const out=[];if(!rootNode)return out;
+            rootNode.traverse(part=>{if(!part.isMesh)return;
+                const mesh=new THREE.SkinnedMesh(part.geometry,material);mesh.name='worn-'+name;mesh.frustumCulled=false;mesh.castShadow=true;
+                mesh.bind(sk,skin.bindMatrix);dressGroup.add(mesh);transfer(mesh);out.push(mesh);});
+            return out;
+        }
+        function dressVisibility(){if(originalClothes)originalClothes.visible=!dressGroup||!dressGroup.children.length;}
+        // ---- Готовая одежда MakeHuman: каждая вещь описана через вершины базового тела MakeHuman. ----
+        let baseFit=null;const mhCache=new Map();
+        async function loadBin(name){const url=await Assets.need(name);return await (await fetch(url)).arrayBuffer();}
+        async function mhGarment(slug){
+            if(mhCache.has(slug))return mhCache.get(slug);
+            const pr=(async()=>{
+                const J=await (await fetch(await Assets.need('mh/'+slug+'.json'))).json(),buf=await loadBin('mh/'+slug+'.bin');let o=0;
+                const take=(T,n,b)=>{const a=new T(buf.slice(o,o+n*b));o+=n*b;return a;};
+                const refs=take(Uint16Array,J.n*3,2),w=take(Float32Array,J.n*6,4),rv=take(Uint16Array,J.nr,2),uv=take(Float32Array,J.nr*2,4);
+                const tris=J.nr<65536?take(Uint16Array,J.nt*3,2):take(Uint32Array,J.nt*3,4),del=take(Uint16Array,J.nd,2);
+                const tl=new THREE.TextureLoader();
+                const tex=J.tex?await tl.loadAsync(await Assets.need('mh/'+J.tex)):null,nrm=J.nrm?await tl.loadAsync(await Assets.need('mh/'+J.nrm)):null;
+                if(tex){tex.colorSpace=THREE.SRGBColorSpace;tex.flipY=true;}if(nrm)nrm.flipY=true;
+                return {J,refs,w,rv,uv,tris,del,tex,nrm};
+            })();
+            mhCache.set(slug,pr);return pr;
+        }
+        function nearestIndex(points){ // ближайшая вершина тела для каждой точки
+            const cell=.03,grid=new Map(),pts=[];
+            dressPieces.concat([skin]).forEach((m,mi)=>{const q=m.geometry.attributes.position;for(let i=0;i<q.count;i++){
+                const k=Math.floor(q.getX(i)/cell)+','+Math.floor(q.getY(i)/cell)+','+Math.floor(q.getZ(i)/cell);
+                if(!grid.has(k))grid.set(k,[]);grid.get(k).push(pts.length);pts.push([m,i,q.getX(i),q.getY(i),q.getZ(i)]);}});
+            const out=[];
+            for(let j=0;j<points.length;j+=3){const x=points[j],y=points[j+1],z=points[j+2];let bd=Infinity,bp=null;
+                for(let r=0;r<4&&!bp;r++){const cx=Math.floor(x/cell),cy=Math.floor(y/cell),cz=Math.floor(z/cell);
+                    for(let a=-1-r;a<=1+r;a++)for(let b=-1-r;b<=1+r;b++)for(let c=-1-r;c<=1+r;c++){const s=grid.get((cx+a)+','+(cy+b)+','+(cz+c));if(!s)continue;
+                        for(const k of s){const P=pts[k],d=(P[2]-x)**2+(P[3]-y)**2+(P[4]-z)**2;if(d<bd){bd=d;bp=P;}}}}
+                out.push(bp);}
+            return out;
+        }
+        async function wearMH(slugs,tint){
+            if(!baseFit)baseFit=new Float32Array(await loadBin('models/'+id+'-basefit.bin'));
+            const B=baseFit,near=nearestIndex(B);
+            const hide=new Map();for(const m of [skin,...dressPieces])hide.set(m,new Float32Array(m.geometry.attributes.position.count));
+            // какой вершине базового тела соответствует каждая вершина кожи жителя
+            const bodyGrid=(()=>{const cell=.03,g=new Map();for(let i=0;i<13380;i++){const k=Math.floor(B[i*3]/cell)+','+Math.floor(B[i*3+1]/cell)+','+Math.floor(B[i*3+2]/cell);if(!g.has(k))g.set(k,[]);g.get(k).push(i);}
+                return (x,y,z)=>{let bd=Infinity,bi=-1;for(let r=0;r<3&&bi<0;r++)for(let a=-1-r;a<=1+r;a++)for(let b=-1-r;b<=1+r;b++)for(let c=-1-r;c<=1+r;c++){const s=g.get((Math.floor(x/cell)+a)+','+(Math.floor(y/cell)+b)+','+(Math.floor(z/cell)+c));if(!s)continue;for(const i of s){const d=(B[i*3]-x)**2+(B[i*3+1]-y)**2+(B[i*3+2]-z)**2;if(d<bd){bd=d;bi=i;}}}return bi;};})();
+            const bodyBase=new Map();for(const m of hide.keys()){const q=m.geometry.attributes.position,a=new Int32Array(q.count);for(let i=0;i<q.count;i++)a[i]=bodyGrid(q.getX(i),q.getY(i),q.getZ(i));bodyBase.set(m,a);}
+            for(const slug of slugs){
+                const G=await mhGarment(slug),{J,refs,w,rv,uv,tris,del}=G,n=J.n;
+                const sc=['x','y','z'].map((ax,k)=>{const s=J.scale[ax];return s?Math.abs(B[s[0]*3+k]-B[s[1]*3+k])/s[2]:.1;});
+                const P=new Float32Array(n*3),SI=new Uint16Array(n*4),SW=new Float32Array(n*4);
+                const morphSrc=names.flatMap((nm,t)=>[t*2,t*2+1]),M=morphSrc.map(()=>new Float32Array(n*3));
+                const hideSet=new Set(del.length?del:Array.from(refs.filter((_,i)=>i%3===0)));
+                for(let i=0;i<n;i++){
+                    const acc=new Map();
+                    for(let k=0;k<3;k++){const r=refs[i*3+k],wk=w[i*6+k];if(!wk)continue;
+                        for(let c=0;c<3;c++)P[i*3+c]+=wk*B[r*3+c];
+                        const nb=near[r];if(!nb)continue;const g=nb[0].geometry,si=g.attributes.skinIndex,sw=g.attributes.skinWeight;
+                        for(let q=0;q<4;q++){const bone=si.getComponent(nb[1],q),bw=sw.getComponent(nb[1],q)*wk;if(bw>0)acc.set(bone,(acc.get(bone)||0)+bw);}
+                        const src=g.morphAttributes.position;for(let t=0;t<M.length;t++){const a=src[t].array,o=nb[1]*3;M[t][i*3]+=wk*a[o];M[t][i*3+1]+=wk*a[o+1];M[t][i*3+2]+=wk*a[o+2];}
+                    }
+                    for(let c=0;c<3;c++)P[i*3+c]+=w[i*6+3+c]*sc[c];
+                    const top=[...acc.entries()].sort((a,b)=>b[1]-a[1]).slice(0,4),tot=top.reduce((s,e)=>s+e[1],0)||1;
+                    top.forEach((e,q)=>{SI[i*4+q]=e[0];SW[i*4+q]=e[1]/tot;});
+                }
+                // разворачиваем по вершинам с разной развёрткой
+                const nr=J.nr,g=new THREE.BufferGeometry(),pos=new Float32Array(nr*3),si=new Uint16Array(nr*4),sw=new Float32Array(nr*4),mt=M.map(()=>new Float32Array(nr*3));
+                for(let v=0;v<nr;v++){const i=rv[v];pos.set(P.subarray(i*3,i*3+3),v*3);si.set(SI.subarray(i*4,i*4+4),v*4);sw.set(SW.subarray(i*4,i*4+4),v*4);for(let t=0;t<M.length;t++)mt[t].set(M[t].subarray(i*3,i*3+3),v*3);}
+                g.setAttribute('position',new THREE.BufferAttribute(pos,3));g.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+                g.setAttribute('skinIndex',new THREE.BufferAttribute(si,4));g.setAttribute('skinWeight',new THREE.BufferAttribute(sw,4));
+                g.setIndex(new THREE.BufferAttribute(tris,1));g.computeVertexNormals();
+                g.morphAttributes.position=mt.map((a,t)=>{const b=new THREE.BufferAttribute(a,3);b.name=names[t>>1]+(t%2?'+':'-');return b;});g.morphTargetsRelative=true;
+                const mat=new THREE.MeshStandardMaterial({map:G.tex,normalMap:G.nrm,roughness:.85,metalness:0,side:THREE.DoubleSide,alphaTest:.5});
+                if(!G.tex&&J.color)mat.color.setRGB(...J.color);
+                if(tint&&tint[slug])mat.color.set(tint[slug]);
+                const mesh=new THREE.SkinnedMesh(g,mat);mesh.name='worn-mh';mesh.frustumCulled=false;mesh.castShadow=true;
+                mesh.bind(sk,skin.bindMatrix);dressGroup.add(mesh);mesh.updateMorphTargets();worn.push(mesh);
+                let minY=Infinity;for(let i=0;i<n;i++)minY=Math.min(minY,P[i*3+1]);
+                if(minY>joints.uNeck.y-.02)continue; // очки и шляпы кожу не прячут
+                for(const [m,a] of bodyBase){const h=hide.get(m);for(let i=0;i<a.length;i++)if(del.length&&hideSet.has(a[i]))h[i]=1;}
+                // Кожа прямо под тканью прячется: луч из кожи по нормали упирается в ткань.
+                {const cell=.04,tg=new Map(),T=tris,nt=T.length/3;
+                 for(let t=0;t<nt;t++){let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
+                  for(let k=0;k<3;k++){const v=T[t*3+k];x0=Math.min(x0,pos[v*3]);x1=Math.max(x1,pos[v*3]);y0=Math.min(y0,pos[v*3+1]);y1=Math.max(y1,pos[v*3+1]);z0=Math.min(z0,pos[v*3+2]);z1=Math.max(z1,pos[v*3+2]);}
+                  for(let X=Math.floor(x0/cell);X<=Math.floor(x1/cell);X++)for(let Y=Math.floor(y0/cell);Y<=Math.floor(y1/cell);Y++)for(let Z=Math.floor(z0/cell);Z<=Math.floor(z1/cell);Z++){const k=X+','+Y+','+Z;if(!tg.has(k))tg.set(k,[]);tg.get(k).push(t);}}
+                 const hit=(ox,oy,oz,dx,dy,dz,t)=>{const a=T[t*3]*3,b=T[t*3+1]*3,c=T[t*3+2]*3;
+                  const e1x=pos[b]-pos[a],e1y=pos[b+1]-pos[a+1],e1z=pos[b+2]-pos[a+2],e2x=pos[c]-pos[a],e2y=pos[c+1]-pos[a+1],e2z=pos[c+2]-pos[a+2];
+                  const px=dy*e2z-dz*e2y,py=dz*e2x-dx*e2z,pz=dx*e2y-dy*e2x,det=e1x*px+e1y*py+e1z*pz;if(Math.abs(det)<1e-12)return Infinity;
+                  const inv=1/det,sx=ox-pos[a],sy=oy-pos[a+1],sz=oz-pos[a+2],u=(sx*px+sy*py+sz*pz)*inv;if(u<-.02||u>1.02)return Infinity;
+                  const qx=sy*e1z-sz*e1y,qy=sz*e1x-sx*e1z,qz=sx*e1y-sy*e1x,v=(dx*qx+dy*qy+dz*qz)*inv;if(v<-.02||u+v>1.04)return Infinity;
+                  return (e2x*qx+e2y*qy+e2z*qz)*inv;};
+                 for(const m of hide.keys()){const q=m.geometry.attributes.position,nn=m.geometry.attributes.normal,h=hide.get(m);
+                  for(let i=0;i<q.count;i++){if(h[i])continue;const x=q.getX(i),y=q.getY(i),z=q.getZ(i),nx=nn.getX(i),ny=nn.getY(i),nz=nn.getZ(i);
+                   const seen=new Set();let ok=false;
+                   for(let s2=-1;s2<=1&&!ok;s2+=2)for(let st=0;st<=2&&!ok;st++){const px=x+nx*s2*st*.03,py=y+ny*s2*st*.03,pz=z+nz*s2*st*.03,l=tg.get(Math.floor(px/cell)+','+Math.floor(py/cell)+','+Math.floor(pz/cell));if(!l)continue;
+                    for(const t of l){if(seen.has(t))continue;seen.add(t);const d=hit(x,y,z,nx,ny,nz,t);if(d>-.03&&d<.07){ok=true;break;}}}
+                   if(ok)h[i]=1;}}}
+            }
+            for(const [m,h] of hide)m.geometry.setAttribute('aHide',new THREE.BufferAttribute(h,1));
+            for(const nm of names)setShape(nm,state[nm]||0);
+        }
+        function clearHide(){for(const m of [skin,...dressPieces])if(m.geometry.attributes.aHide)m.geometry.deleteAttribute('aHide');}
+        async function dress(spec){
+            dressSpec=JSON.parse(JSON.stringify(spec||{}));
+            const any=['top','bottom','dress','shoes'].some(k=>spec&&spec[k]);
+            if(!dressGroup){dressGroup=new THREE.Group();skin.parent.add(dressGroup);}
+            for(const m of dressGroup.children){if(m.material!==material)m.material.dispose();}
+            dressGroup.clear();dressPieces=[];worn=worn.filter(m=>m.parent);
+            for(const k of ['uG0','uG1','uG2'])covered[k].value.set(0,0,0,0);
+            clearHide();
+            if(spec&&spec.mh&&spec.mh.length){if(!pack){await Assets.need('models/'+id+'-wardrobe.glb');pack=await loader.loadAsync('models/'+id+'-wardrobe.glb');}
+                dressPieces.push(...bindPiece('skinTop'),...bindPiece('skinLegs'));await wearMH(spec.mh,spec.tint);dressVisibility();return;}
+            if(!any){dressVisibility();return;}
+            if(!pack){await Assets.need('models/'+id+'-wardrobe.glb');pack=await loader.loadAsync('models/'+id+'-wardrobe.glb');}
+            const top=spec.dress||spec.top,bottom=spec.dress?null:spec.bottom;
+            dressPieces.push(...bindPiece(top?'skinTop':'stockTop'));
+            dressPieces.push(...bindPiece(bottom||spec.dress||(spec.shoes&&!spec.bottom&&false)?'skinLegs':'stockLegs'));
+            const surfaces=bodySurfaces();
+            // Общие нормали на швах между кусками тела, чтобы ткань не расходилась щелями.
+            const key=(p,i)=>Math.round(p.getX(i)*2e3)+','+Math.round(p.getY(i)*2e3)+','+Math.round(p.getZ(i)*2e3);
+            const acc=new Map();
+            for(const m of surfaces){const p=m.geometry.attributes.position,n=m.geometry.attributes.normal;for(let i=0;i<p.count;i++){const k=key(p,i);const a=acc.get(k)||[0,0,0];a[0]+=n.getX(i);a[1]+=n.getY(i);a[2]+=n.getZ(i);acc.set(k,a);}}
+            for(const m of surfaces){const p=m.geometry.attributes.position,arr=new Float32Array(p.count*3);for(let i=0;i<p.count;i++){const a=acc.get(key(p,i));arr.set(a,i*3);}m.geometry.setAttribute('shellN',new THREE.BufferAttribute(arr,3));}
+            const add=(s,g,off,slot)=>{
+                covered[slot].value.set(...g);
+                for(const src of surfaces){
+                    const mesh=new THREE.SkinnedMesh(src.geometry,fabric(s,g,off));mesh.name='worn-fabric';mesh.frustumCulled=false;mesh.castShadow=true;
+                    mesh.bind(sk,skin.bindMatrix);dressGroup.add(mesh);worn.push(mesh);
+                }
+            };
+            const TOP={tee:[.42,0,0],tank:[-1,0,2],longsleeve:[1.92,0,0],sweater:[1.95,.25,3],crop:[.42,-.55,1],polo:[.38,0,1]};
+            const BOT={jeans:[1.96,0],trousers:[1.97,.2],shorts:[.38,0],leggings:[1.96,0]};
+            if(top){const d=TOP[top.kind]||TOP.tee;add(top,[1,d[0],d[1],d[2]],top.kind==='sweater'?.011:.0065,'uG0');}
+            if(spec.dress){add(spec.dress,[2,.05,0,0],.004,'uG1');const s=skirt({...spec.dress,flare:spec.dress.kind==='maxi'?.45:.32},spec.dress.kind==='maxi'?1.75:spec.dress.kind==='mini'?.55:1.05);dressGroup.add(s);transfer(s);}
+            if(bottom){
+                if(bottom.kind==='skirt'||bottom.kind==='miniskirt'){add(bottom,[2,.05,0,0],.004,'uG1');const s=skirt({...bottom,flare:.3},bottom.kind==='miniskirt'?.5:1.0);dressGroup.add(s);transfer(s);}
+                else{const d=BOT[bottom.kind]||BOT.jeans;add(bottom,[2,d[0],d[1],0],bottom.kind==='leggings'?.003:bottom.kind==='trousers'?.012:bottom.kind==='jeans'?.008:.0055,'uG1');}
+            }
+            if(spec.shoes){add(spec.shoes,[3,spec.shoes.kind==='boots'?1.4:1.86,0,0],.009,'uG2');}
+            for(const [k,v] of Object.entries(state))setShape(k,v);
+            dressVisibility();
+        }
+        const person={id,root,holder,scene,mixer,clips,bones,meshes,skin,natural,material,names,dress,get outfit(){return dressSpec;},
+            set(name,v){state[name]=v;setShape(name,v);},
+            get(name){return state[name]||0;},
+            height(h){holder.scale.setScalar(h/natural);},
+            skinTone(hex){const t=new THREE.Color(hex);u.uSkinGain.value.set(t.r/skinAvg.r,t.g/skinAvg.g,t.b/skinAvg.b);},
+            resetSkin(){u.uSkinGain.value.set(1,1,1);},
+            hair(hex){hairColor=hex;hairTint();},
+            cloth(hex){clothColor=hex;clothTint();},
+            makeup(m){
+                const c=hex=>new THREE.Color(hex);
+                if(m.lip!==undefined){const k=c(m.lipColor||'#b03050');u.uLip.value.set(k.r,k.g,k.b,m.lip);}
+                if(m.blush!==undefined){const k=c(m.blushColor||'#e07b7b');u.uBlush.value.set(k.r,k.g,k.b,m.blush);}
+                if(m.shadow!==undefined){const k=c(m.shadowColor||'#8a5a9a');u.uShadow.value.set(k.r,k.g,k.b,m.shadow);}
+                if(m.liner!==undefined)u.uLiner.value=m.liner;
+            },
+            wardrobe:setWardrobe,get look(){return {...look};},
+            marks:{eyeL,eyeR,mouth}
+        };
+        return person;
+    }
+    return {create};
+})();
