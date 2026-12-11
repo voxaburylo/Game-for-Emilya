@@ -171,8 +171,8 @@ html body :is(#landscape-menu #build-tabs button[aria-current=page],#landscape-m
 html body #build-bar:not([hidden]){border-radius:999px!important}
 html body #build-bar .build-actions button{background:var(--ui-paper-2)!important;color:var(--ui-ink)!important;border:1px solid var(--ui-line)!important;font-weight:700!important}
 html body #build-bar .build-actions button:disabled{background:transparent!important;color:#9a9f93!important;border-color:transparent!important}
-html body #build-bar #build-demolish{background:var(--ui-danger-soft)!important;color:var(--ui-danger-dark)!important;border-color:#ecc7b9!important}
-html body #build-bar #build-demolish[aria-pressed=true]{background:var(--ui-danger)!important;color:#fff!important;border-color:var(--ui-danger-dark)!important}
+html body #build-bar :is(#build-demolish,#build-demolish-room){background:var(--ui-danger-soft)!important;color:var(--ui-danger-dark)!important;border-color:#ecc7b9!important}
+html body #build-bar :is(#build-demolish,#build-demolish-room)[aria-pressed=true]{background:var(--ui-danger)!important;color:#fff!important;border-color:var(--ui-danger-dark)!important}
 html body #build-bar #build-active{font-weight:800!important;color:var(--ui-ink)}
 
 /* ---------- Экран «За кого играть?» ---------- */

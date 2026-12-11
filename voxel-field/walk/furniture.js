@@ -563,6 +563,11 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         }
         save();
     };
+    // «Снести комнату» (earth.js) asks whether anything still stands on the room's floor.
+    globalThis.furnitureOnCells=cells=>{
+        const keys=new Set(cells.map(c=>c.x+','+c.z));
+        return placed.some(item=>keys.has(Math.round(item.x)+','+Math.round(item.z)));
+    };
     const ready=buildMenu().then(restoreAll).catch(e=>console.warn('furniture',e));
     function exit(){shopping=false;shelf.hidden=true;cancelGhost();selected=null;editing=false;bar.hidden=true;}
     // Only one bottom panel at a time: another panel opening closes this one.

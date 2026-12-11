@@ -111,7 +111,7 @@ body.build-in-shelf #landscape-menu{bottom:0!important;left:0!important;right:0!
 #build-bar .build-actions{display:flex!important;gap:4px}
 #build-bar .build-actions button{display:flex!important;align-items:center;gap:4px;min-height:36px!important;padding:3px 10px!important;border-radius:999px!important;font-size:12px!important;white-space:nowrap}
 #build-bar .build-actions b{font:16px/1 system-ui!important}
-@media (max-width:520px){#build-bar .build-actions button{font-size:11px!important;padding:3px 8px!important;gap:3px!important}#build-bar #build-active{display:none}}
+@media (max-width:520px){#build-bar .build-actions button{font-size:11px!important;padding:3px 8px!important;gap:3px!important}#build-bar #build-active{display:none}#build-bar .bar-text{display:none}}
 body:has(#build-bar:not([hidden])):not(.build-in-shelf) #hint{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 52px)!important}
 
 body:has(#furn-shelf:not([hidden])) :is(#pad,#hero-toggle,#goals-toggle,#harvest-pins),body:has(#furn-bar:not([hidden])) :is(#pad,#hero-toggle,#goals-toggle,#harvest-pins),

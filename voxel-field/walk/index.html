@@ -60,7 +60,8 @@
 <button type="button" data-open="garden" data-art="menu-garden"><span>Сад</span></button>
 <button type="button" data-open="tools" data-art="menu-tools"><span>Инструменты</span></button></div>
 <div class="garden-options" data-page="rooms" data-title="Комната" data-parent="building" hidden>
-<button type="button" data-tool="room" data-art="foundation-block"><span>Комната</span><small>Фундамент, пол и стены</small></button></div>
+<button type="button" data-tool="room" data-art="foundation-block"><span>Комната</span><small>Фундамент, пол и стены</small></button>
+<button type="button" data-tool="removeRoom" data-art="trash"><span>Снести комнату</span><small>Пол, фундамент и стены</small></button></div>
 <div class="garden-options" data-page="foundations" data-title="Фундамент" data-parent="building" hidden>
 <button type="button" data-tool="foundation" data-art="foundation-block"><span>Каменный фундамент</span></button>
 <button type="button" data-tool="brickFoundation" data-art="foundation-brick"><span>Кирпичный фундамент</span></button>
@@ -133,9 +134,10 @@
 <strong id="build-active"></strong>
 <div class="build-actions">
 <button type="button" id="build-catalog"><b aria-hidden="true">▦</b>Каталог</button>
-<button type="button" id="build-undo" disabled><b aria-hidden="true">↶</b>Отменить</button>
-<button type="button" id="build-redo" disabled><b aria-hidden="true">↷</b>Повторить</button>
-<button type="button" id="build-demolish" aria-pressed="false"><b aria-hidden="true">⚒</b>Снести стену</button>
+<button type="button" id="build-undo" aria-label="Отменить" disabled><b aria-hidden="true">↶</b><span class="bar-text">Отменить</span></button>
+<button type="button" id="build-redo" aria-label="Повторить" disabled><b aria-hidden="true">↷</b><span class="bar-text">Повторить</span></button>
+<button type="button" id="build-demolish" aria-label="Снести стену" aria-pressed="false"><b aria-hidden="true">⚒</b><span class="bar-text">Снести </span>стену</button>
+<button type="button" id="build-demolish-room" aria-label="Снести комнату" aria-pressed="false"><b aria-hidden="true">⚒</b><span class="bar-text">Снести </span>комнату</button>
 </div></nav>
 <div id="gardening"><button id="design" data-art="menu-garden" aria-controls="landscape-menu" aria-expanded="false">Предметы</button></div>
 <button type="button" id="corner-mode" aria-pressed="false" hidden>По углам</button>
