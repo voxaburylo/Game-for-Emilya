@@ -98,7 +98,7 @@ function createTurnedSoil(THREE,scene,earth,ground){
             const p=clodPose(bed,c);
             pose.position.set(p.x,ground(p.x,p.z)-.009+p.lift,p.z);
             pose.rotation.set(p.tilt,c.yaw,p.tilt*.37);
-            pose.scale.set(c.w*p.size,c.h*p.size,c.l*p.size);pose.updateMatrix();
+            pose.scale.set(c.w*p.size*.55,c.h*p.size*.5,c.l*p.size*.55);   // small crumbs, not potatoespose.updateMatrix();
             tiltGardenBase(pose.matrix.elements,ground,p.x,p.z,.08);
             groups[c.shape].setMatrixAt(indices[n],pose.matrix);
         });

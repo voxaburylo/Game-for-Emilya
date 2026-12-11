@@ -10,4 +10,4 @@ The fishing rod, reel, guides, line and lightweight catch mesh are original game
 
 # Ground textures
 
-The lawn, dry grass, garden soil, path earth and gravel textures (`ground-grass.webp`, `ground-grass-dry.webp`, `ground-soil.webp`, `ground-dirt.webp`, `ground-gravel.webp`) are the 1K diffuse maps of `sparse_grass`, `leafy_grass`, `farm_soil`, `stony_dirt_path` and `gravel` from Poly Haven, converted to WebP. [Poly Haven textures, CC0 licence](https://polyhaven.com/textures)
+The lawn, garden soil, path earth and gravel textures (`ground-grass.webp`, `ground-soil.webp`, `ground-dirt.webp`, `ground-gravel.webp`) are the 1K diffuse maps of `sparse_grass`, `farm_soil`, `stony_dirt_path` and `gravel` from Poly Haven, converted to WebP. `ground-grass-relief.webp` and `ground-soil-relief.webp` pack the normal map (red, green) and height map (blue) of `sparse_grass` and `farm_soil`. [Poly Haven textures, CC0 licence](https://polyhaven.com/textures)
