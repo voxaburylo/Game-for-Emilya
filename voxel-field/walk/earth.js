@@ -908,6 +908,24 @@ function forestEarth(world){
     function growth(bed,now=Date.now()){
         return bed.crop?clamp((now-bed.planted)/(gardenCrops[bed.crop].seconds*1000),0,1):0;
     }
+    // Fill dug beds back in: the soil is levelled and the lawn returns.
+    // Shared edge samples stay dug while a neighbouring bed still uses them.
+    function fillBeds(cells){
+        const gone=cells.map(c=>bedAt(c.x,c.z)).filter(Boolean);
+        if(!gone.length||turning&&gone.includes(turning))return 0;
+        for(const b of gone)beds.delete(b.x+','+b.z);
+        const nearBed=(k)=>{const p=coords(k);
+            for(const [dx,dz] of [[-.5,-.5],[.5,-.5],[-.5,.5],[.5,.5]])if(bedAt(p.x+dx*.999,p.z+dz*.999))return true;
+            return false;};
+        for(const b of gone){
+            const center=(b.z-top)*2*cols+(b.x-left)*2;
+            for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){
+                const k=center+j*cols+i;
+                if(changed.has(k)&&!nearBed(k)){delta[k]=0;changed.delete(k);}
+            }
+        }
+        terrainRevision++;revision++;save();return gone.length;
+    }
     function harvest(x,z){
         const bed=bedAt(x,z);
         if(!bed?.covered||growth(bed)<1)return false;
@@ -920,7 +938,7 @@ function forestEarth(world){
         }
         revision++;return true;
     }
-    return {touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {fillBeds,touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -1584,6 +1602,7 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
         }
         if(lastTerrain===earth.terrainRevision)return;
         lastTerrain=earth.terrainRevision;
+        for(let k=0;k<pixels.length;k+=4)pixels[k]=0;   // filled-in beds turn back to lawn
         for(const b of earth.beds.values()){
             const k=4*((b.z-world.z)*world.width+b.x-world.x);
             pixels[k]=255;
