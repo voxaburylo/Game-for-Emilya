@@ -22,6 +22,20 @@ const gardenCrops=Object.freeze({
 });
 const pathMaterials=['dirtPath', 'boardPath', 'path', 'gravelPath', 'brickPath'];
 const borderMaterials=['logEdge', 'boardEdge', 'wovenEdge', 'edge', 'cutEdge'];
+const wallTools=Object.freeze({stoneWall:'stone',brickWall:'brick',whiteWall:'white-brick',agedWall:'aged-brick',removeWall:null});
+const wallHeight=2.6,wallWidth=.16;
+function wallKey(x,z,axis){return axis+':'+x+','+z;}
+// Each edge has one address, independent of which adjacent tile was touched.
+function nearestWallEdge(p){
+    const x=Math.round(p.x),z=Math.round(p.z);
+    if(Math.abs(p.x-x)>Math.abs(p.z-z))return {x:x+Number(p.x>x),z,axis:'z'};
+    return {x,z:z+Number(p.z>z),axis:'x'};
+}
+function wallBounds(w){
+    const alongX=w.axis==='x';
+    const x=w.x-(alongX?0:.5),z=w.z-(alongX?.5:0);
+    return {x,z,width:alongX?1:wallWidth,depth:alongX?wallWidth:1};
+}
 const foundationFinishes=Object.freeze({
     foundation:'stone',brickFoundation:'brick',whiteBrickFoundation:'white-brick',agedBrickFoundation:'aged-brick'
 });
@@ -172,7 +186,7 @@ function forestEarth(world){
     }
     const cols=2*(world.width-1)+1,rows=2*(world.depth-1)+1;
     const left=world.x-.5,top=world.z-.5,delta=new Float32Array(cols*rows);
-    const changed=new Set(),beds=new Map(),landscape=new Map(),storage='riverside.walk.earth.v1';
+    const changed=new Set(),beds=new Map(),landscape=new Map(),walls=new Map(),storage='riverside.walk.earth.v1';
     const water=riverLevel+.17;
     const grades=new Float32Array(cols*rows),graded=new Set();
     const rocks=new Set(world.plants.filter(p=>p[2]==='wild_rock').map(p=>p[0]+','+p[1]));
@@ -195,7 +209,7 @@ function forestEarth(world){
             if((localStorage.getItem(storage)??null)!==lastSave){
                 globalThis.location?.reload();return false;
             }
-            const next=JSON.stringify({family,piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],beds:[...beds.values()],grades:Array.from(graded,k=>[k,grades[k]]),cells:Array.from(changed,k=>[k,delta[k]]),pending});
+            const next=JSON.stringify({family,piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],walls:[...walls.values()],beds:[...beds.values()],grades:Array.from(graded,k=>[k,grades[k]]),cells:Array.from(changed,k=>[k,delta[k]]),pending});
             localStorage.setItem(storage,next);lastSave=next;return true;
         }catch{return false;}
     }
@@ -377,6 +391,58 @@ function forestEarth(world){
         const cell=landscapeAt(x,z);
         return cell?.type==='foundation'?cell:null;
     }
+    function wallBase(x,z,axis){
+        return foundationAt(x,z)??foundationAt(x-Number(axis==='z'),z-Number(axis==='x'));
+    }
+    function editWalls(anchor,end,tool,preview=false){
+        const alongX=anchor.axis==='x',axis=anchor.axis;
+        const first=alongX?anchor.x:anchor.z;
+        const from=Math.min(first,end),to=Math.max(first,end),edits=[];
+        if(!Object.hasOwn(wallTools,tool)||!Number.isSafeInteger(end))return {reason:'Выбери край блока.'};
+        const material=wallTools[tool];
+        let deck=null;
+        for(let n=from;n<=to;n++){
+            const x=alongX?n:anchor.x,z=alongX?anchor.z:n,key=wallKey(x,z,axis);
+            const base=wallBase(x,z,axis),old=walls.get(key);
+            if(!base||(deck!==null&&deck!==base.deck))return {reason:'Проведи стену по краю фундамента на одной высоте.'};
+            deck=base.deck;
+            if((old?.material??null)!==material)edits.push([key,old,material?{x,z,axis,material,deck}:null]);
+        }
+        if(!preview&&edits.length){
+            for(const [key,,wall] of edits){if(wall)walls.set(key,wall);else walls.delete(key);}
+            if(!save()){
+                for(const [key,old] of edits){if(old)walls.set(key,old);else walls.delete(key);}
+                return {reason:'Не удалось сохранить стены.'};
+            }
+            revision++;
+        }
+        return {deck,count:edits.length};
+    }
+    function wallMove(x,z,goalX,goalZ){
+        if(!walls.size)return {x:goalX,z:goalZ};
+        // Sweep one axis at a time to slide along the face and around its end.
+        function limit(start,goal,across,axis){
+            if(start===goal)return start;
+            const radius=.22,forward=goal>start,moveX=axis==='z';
+            let result=goal;
+            for(let i=Math.floor(Math.min(start,goal)-1);i<=Math.ceil(Math.max(start,goal)+1);i++){
+                for(let j=Math.floor(across-1);j<=Math.ceil(across+1);j++){
+                    for(const direction of ['x','z']){
+                        const w=walls.get(moveX?wallKey(i,j,direction):wallKey(j,i,direction));
+                        if(!w)continue;
+                        const b=wallBounds(w),center=moveX?b.x:b.z;
+                        if(Math.abs(across-(moveX?b.z:b.x))>=(moveX?b.depth:b.width)/2+radius)continue;
+                        const clearance=(moveX?b.width:b.depth)/2+radius;
+                        if(forward&&start<center)result=Math.min(result,Math.max(start,center-clearance));
+                        if(!forward&&start>center)result=Math.max(result,Math.min(start,center+clearance));
+                    }
+                }
+            }
+            return result;
+        }
+        const nextX=limit(x,goalX,z,'z');
+        return {x:nextX,z:limit(z,goalZ,nextX,'x')};
+    }
     function planFoundation(cells,edits,finish){
         let highest=-Infinity,joining=null;
         for(const {x,z} of cells){
@@ -422,7 +488,11 @@ function forestEarth(world){
                 if(old.floor!==tool)edits.set(key,{...old,floor:tool});
                 continue;
             }
-            if(tool==='clear'){if(old)edits.set(key,null);continue;}
+            if(tool==='clear'){
+                if(old?.type==='foundation'&&[wallKey(x,z,'x'),wallKey(x,z+1,'x'),wallKey(x,z,'z'),wallKey(x+1,z,'z')].some(k=>walls.has(k)))
+                    return {count:0,cost:0,reason:'Сначала разбери стены у этого блока.'};
+                if(old)edits.set(key,null);continue;
+            }
             if(borderMaterials.includes(tool)||tool==='unedge'){
                 if(old?.type!=='flowers')continue;
                 const current=old.edged?(old.border||'edge'):null;
@@ -505,6 +575,11 @@ function forestEarth(world){
                     landscape.set(b.x+','+b.z,b);
             }
         }
+        for(const w of data?.walls||[]){
+            if(!w||!Number.isInteger(w.x)||!Number.isInteger(w.z)||!['x','z'].includes(w.axis)||!Object.hasOwn(foundationMaterials,w.material))continue;
+            const base=wallBase(w.x,w.z,w.axis);
+            if(base)walls.set(wallKey(w.x,w.z,w.axis),{...w,deck:base.deck});
+        }
         const p=data?.pending;
         if(p&&[p.x,p.z,p.amount].every(Number.isFinite)&&p.amount>0&&p.amount<5&&brush(p.x,p.z,.59).length){pending=p;deposit();}
     }catch{}
@@ -556,7 +631,7 @@ function forestEarth(world){
         }
         revision++;return true;
     }
-    return {family,buyTool,piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {family,buyTool,piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -565,11 +640,11 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     const cancelArea=document.querySelector('#area-cancel');
     const menu=document.querySelector('#landscape-menu'),design=document.querySelector('#design'),badge=document.querySelector('#plot-size');
     menu.hidden=true;
-    const tools=Object.keys(landscapePrices);
+    const tools=[...Object.keys(landscapePrices),...Object.keys(wallTools)];
     const cornerButton=document.querySelector('#corner-mode');
     const brushControls=document.querySelector('#level-controls'),sizeInput=document.querySelector('#level-size');
     const resetHeight=document.querySelector('#level-reset');
-    let stroke=null,targetHeight=null;
+    let stroke=null,targetHeight=null,wallLine=null;
     resetHeight.onclick=()=>{
         cancel();targetHeight=null;
         message('Коснись свободной земли на нужной высоте.');
@@ -580,6 +655,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
     function message(s){hint.textContent=s;hint.hidden=false;}
     function cancel(){
+        if(wallLine){wallLine=null;overlay.previewWall(null);}
         if(stroke){stroke=null;overlay.showBrush(null);}
         if(job?.volume&&!flying)earth.deposit();
         earth.closeHole();if(selection)overlay.cancel();badge.hidden=true;
@@ -595,11 +671,11 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         menu.hidden=true;design.setAttribute('aria-expanded','false');
         for(const option of menu.querySelectorAll('button[data-tool]'))option.setAttribute('aria-pressed',String(value===option.dataset.tool));
         design.textContent=tools.includes(value)?'Готово':'Предметы';
-        message(Object.hasOwn(floorMaterials,value)?'Коснись блока фундамента или выдели площадь для укладки пола.':Object.hasOwn(foundationFinishes,value)?'Коснись клетки для одного блока или протяни до противоположного угла фундамента.':value==='level-land'?'Начни мазок на нужной высоте. Проведи кистью и отпусти, чтобы выровнять землю.':value==='walk'?'Коснись тропы, чтобы идти, или воды, чтобы рыбачить.':
+        message(Object.hasOwn(wallTools,value)?'Коснись края блока или протяни вдоль него.':Object.hasOwn(floorMaterials,value)?'Коснись блока фундамента или выдели площадь для укладки пола.':Object.hasOwn(foundationFinishes,value)?'Коснись клетки для одного блока или протяни до противоположного угла фундамента.':value==='level-land'?'Начни мазок на нужной высоте. Проведи кистью и отпусти, чтобы выровнять землю.':value==='walk'?'Коснись тропы, чтобы идти, или воды, чтобы рыбачить.':
             borderMaterials.includes(value)||value==='unedge'?'Выбери клумбу для бордюра.':tools.includes(value)?'Коснись земли или выдели участок для оформления.':value==='dig'?'Коснись клетки или протяни палец, чтобы вскопать грядку.':'Выдели вскопанные клетки для посева.');
     }
     function updateCornerButton(){
-        cornerButton.hidden=mode==='walk'||mode==='level-land'||singleCell;
+        cornerButton.hidden=Object.hasOwn(wallTools,mode)||mode==='walk'||mode==='level-land'||singleCell;
         cornerButton.setAttribute('aria-pressed',String(byCorners));
     }
     cornerButton.onclick=()=>{
@@ -695,8 +771,23 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         const cost=plan?.cost||null;
         badge.textContent=(Math.abs(b.x-a.x)+1)+' × '+(Math.abs(b.z-a.z)+1)+(plan?.reason?' · нельзя строить':cost===null?'':' · ₵ '+cost);
     }
+    function updateWallLine(p){
+        const a=wallLine.anchor,alongX=a.axis==='x',end=Math.round(alongX?p.x:p.z);
+        if(end===wallLine.end)return;
+        wallLine.end=end;
+        const plan=earth.editWalls(a,end,mode,true),b=wallBounds(a);
+        const start=alongX?a.x:a.z,length=Math.abs(end-start)+1;
+        if(alongX){b.x=(start+end)/2;b.width=length;}else{b.z=(start+end)/2;b.depth=length;}
+        overlay.previewWall({...b,deck:plan.deck??ground(b.x,b.z),invalid:!!plan.reason,remove:mode==='removeWall'});
+        badge.textContent=length+' м'+(plan.reason?' · нужен фундамент':'');
+    }
     function begin(p){
         if(mode==='walk'||!p)return false;
+        if(Object.hasOwn(wallTools,mode)){
+            cancel();walkTo(null);interruptFishing();
+            wallLine={anchor:nearestWallEdge(p),end:null};
+            updateWallLine(p);badge.hidden=false;hint.hidden=true;return true;
+        }
         if(mode==='level-land'){
             cancel();walkTo(null);interruptFishing();
             if(!earth.gradeable(p.x,p.z)){message('Начни мазок на свободной сухой земле.');return false;}
@@ -713,6 +804,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         overlay.begin(selection.a);updateBadge();badge.hidden=false;hint.hidden=true;return true;
     }
     function drag(p){
+        if(wallLine&&p){updateWallLine(p);return;}
         if(stroke&&p){
             const last=stroke.points[stroke.points.length-1];
             if(Math.hypot(last.x-p.x,last.z-p.z)>.09){
@@ -736,6 +828,13 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         return out;
     }
     function finish(p){
+        if(wallLine){
+            if(p)updateWallLine(p);
+            const result=earth.editWalls(wallLine.anchor,wallLine.end,mode);
+            wallLine=null;overlay.previewWall(null);badge.hidden=true;
+            message(result.reason||(result.count?(mode==='removeWall'?'Снято секций: ':'Готово секций: ')+result.count+'.':'На этом краю ничего не изменилось.'));
+            return;
+        }
         if(stroke){
             drag(p);
             const result=earth.levelStroke(stroke.points,stroke.radius,stroke.height);
@@ -950,7 +1049,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         selectMode(tool);byCorners=true;updateCornerButton();
         message('Протяни палец по участку или коснись двух противоположных углов.');
     }
-    return {pickup,chop,get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return stroke||selection;},get building(){return tools.includes(mode)||!menu.hidden;},get enabled(){return mode!=='walk'&&mode!=='axe';},get action(){return job?.started?job:null;},get flying(){return flying;}};
+    return {pickup,chop,get wallMode(){return Object.hasOwn(wallTools,mode);},get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return wallLine||stroke||selection;},get building(){return tools.includes(mode)||!menu.hidden;},get enabled(){return mode!=='walk'&&mode!=='axe';},get action(){return job?.started?job:null;},get flying(){return flying;}};
 }
 
 function restTool(tool,body,pose){

@@ -11,7 +11,8 @@ function createPlotSelection(){
     let anchor=null,last=null,state='off',age=0,fadeStart=0,context=null,lastTick=-1;
     let brush=null,brushVersion=0;
     function showBrush(next){brush=next;brushVersion++;}
-    let previewDeck=null,blocked=false;
+    let previewDeck=null,blocked=false,wall=null;
+    function previewWall(line){wall=line;}
     function previewFoundation(y,invalid){previewDeck=y;blocked=invalid;}
     function rectangle(x,z){
         goal[0]=Math.min(anchor.x,x)-.5;goal[1]=Math.min(anchor.z,z)-.5;
@@ -148,8 +149,12 @@ function createPlotSelection(){
         }
         let previous='';
         return ()=>{
-            ghost.visible=previewDeck!==null;
-            if(ghost.visible){
+            ghost.visible=!!wall||previewDeck!==null;
+            if(wall){
+                ghost.scale.set(wall.width+.012,wallHeight+.012,wall.depth+.012);
+                ghost.position.set(wall.x,wall.deck+wallHeight/2,wall.z);
+                ghost.material.color.setHex(wall.invalid||wall.remove?0xd7614e:0xa5ddb6);
+            }else if(ghost.visible){
                 ghost.scale.set(goal[2]-goal[0],1,goal[3]-goal[1]);
                 ghost.position.set((goal[2]+goal[0])/2,previewDeck-.49,(goal[3]+goal[1])/2);
                 ghost.material.color.setHex(blocked?0xc44736:0xa5ddb6);
@@ -177,6 +182,10 @@ function createPlotSelection(){
         };
     }
     function drawMap(ctx){
+        if(wall){
+            ctx.fillStyle=wall.invalid||wall.remove?'#da6651':'#9ce9b6';
+            ctx.fillRect(wall.x-wall.width/2,wall.z-wall.depth/2,wall.width,wall.depth);
+        }
         if(brush){
             const path=brush.points,end=path[path.length-1];
             ctx.save();ctx.lineWidth=.12;ctx.strokeStyle='#f7fff4';ctx.fillStyle='rgba(230,254,220,.17)';
@@ -204,5 +213,5 @@ function createPlotSelection(){
         ctx.stroke();ctx.restore();
         ctx.strokeStyle='rgba(255,255,252,.97)';ctx.lineWidth=.155+.055*flash;ctx.strokeRect(x,z,w,h);ctx.restore();
     }
-    return {showBrush,previewFoundation,begin,drag,finish,cancel,update,applyShader,drawMap,builtGrid};
+    return {showBrush,previewWall,previewFoundation,begin,drag,finish,cancel,update,applyShader,drawMap,builtGrid};
 }

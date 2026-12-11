@@ -291,8 +291,12 @@ async function mapWalk(world,earth,poses) {
         const movement=motionState.update(a,b,remaining,waterDepth,dt);
         const step=remaining===null?dt:Math.min(dt,remaining/(movement.speed||1));
         const oldX=x,oldZ=z;
-        x=clamp(x+movement.vx*step,world.x+1,world.x+world.width-2);
-        z=clamp(z+movement.vz*step,world.z+1,world.z+world.depth-2);
+        const next=earth.wallMove(x,z,x+movement.vx*step,z+movement.vz*step);
+        x=clamp(next.x,world.x+1,world.x+world.width-2);
+        z=clamp(next.z,world.z+1,world.z+world.depth-2);
+        if(target&&remaining>.035&&Math.hypot(x-oldX,z-oldZ)<.00001&&Math.hypot(movement.vx,movement.vz)*step>.00001&&earth.walls.size){
+            target=null;motionState.stop();garden.cancel();
+        }
         mapAngle=followCamera.update(mapAngle,oldX-x,z-oldZ,dt,sceneTouched());
         const cosine=Math.cos(mapAngle),sine=Math.sin(mapAngle);
         stepSoil(x,z,movement.vx,movement.vz,step);
@@ -827,7 +831,12 @@ async function play() {
         const terrainPoint=plotGroundPoint(ray.ray,world,land);
         const distance=terrainPoint?Math.hypot(terrainPoint.x-ray.ray.origin.x,
             ground(terrainPoint.x,terrainPoint.z)-ray.ray.origin.y,terrainPoint.z-ray.ray.origin.z):Infinity;
-        return cottage.pickFoundation(ray,distance)||terrainPoint;
+        const base=cottage.pickFoundation(ray,distance);
+        if(garden.wallMode){
+            const wall=cottage.pickWall(ray,base?ray.ray.origin.distanceTo(base)+.001:distance);
+            if(wall)return wall;
+        }
+        return base||terrainPoint;
     }
     function lookDown(e){
         if(garden.enabled){garden.begin(fieldPoint(e));movePlotBadge(e);}
@@ -916,8 +925,12 @@ async function play() {
         const oldX=p.x,oldZ=p.z;
         if(pace>.01){
             const step=remaining===null?dt:Math.min(dt,remaining/pace);
-            p.x=clamp(p.x+movement.vx*step,x0+3,x0+width-4);
-            p.z=clamp(p.z+movement.vz*step,z0+3,z0+depth-4);
+            const next=earth.wallMove(p.x,p.z,p.x+movement.vx*step,p.z+movement.vz*step);
+            p.x=clamp(next.x,x0+3,x0+width-4);
+            p.z=clamp(next.z,z0+3,z0+depth-4);
+            if(target&&step>0&&Math.hypot(p.x-oldX,p.z-oldZ)<.00001&&earth.walls.size){
+                target=null;motionState.stop();garden.cancel();
+            }
             const desired=Math.atan2(movement.vx,movement.vz)+Math.PI;
             const turn=Math.atan2(Math.sin(desired-resident.rotation.y),Math.cos(desired-resident.rotation.y));
             resident.rotation.y+=clamp(turn,-dt*9,dt*9);

@@ -503,6 +503,57 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         mesh.name='foundation-'+layer;mesh.visible=false;scene.add(mesh);
         return mesh;
     });
+    const wallMeshes=new Map();
+    for(const finish of Object.keys(foundationMaterials)){
+        const material=foundationMeshes[foundationLayers.indexOf(finish)].material;
+        const mesh=new THREE.Mesh(new THREE.BufferGeometry(),material);
+        mesh.name='wall-'+finish;mesh.visible=false;scene.add(mesh);wallMeshes.set(finish,mesh);
+    }
+    function rebuildWalls(){
+        for(const mesh of wallMeshes.values())mesh.userData.sections=[];
+        const wallGeometry=new Map();
+        for(const w of earth.walls.values()){
+            if(!wallGeometry.has(w.material))wallGeometry.set(w.material,geometryBuilder());
+            layWall(wallGeometry.get(w.material),w);wallMeshes.get(w.material).userData.sections.push(w);
+        }
+        for(const [id,mesh] of wallMeshes){
+            const builder=wallGeometry.get(id);mesh.visible=!!builder;
+            mesh.geometry.dispose();mesh.geometry=builder?builder.finish():new THREE.BufferGeometry();
+        }
+    }
+    function pickWall(ray,maxDistance){
+        const hit=ray.intersectObjects([...wallMeshes.values()].filter(mesh=>mesh.visible),false)[0];
+        if(!hit||hit.distance>maxDistance)return null;
+        // Each section has five visible quads: its cap and four upright faces.
+        const wall=hit.object.userData.sections[Math.floor(hit.faceIndex/10)];
+        return wallBounds(wall);
+    }
+    function layWall(g,w){
+        const b=wallBounds(w),base=w.deck,top=base+wallHeight,scale=foundationMaterials[w.material].scale;
+        let x0=b.x-b.width/2,x1=b.x+b.width/2,z0=b.z-b.depth/2,z1=b.z+b.depth/2;
+        const has=(x,z,axis)=>earth.walls.has(wallKey(x,z,axis));
+        // At a corner the horizontal run owns the square where the two caps meet.
+        if(w.axis==='x'){
+            const joins=i=>has(i,w.z,'z')||has(i,w.z-1,'z');
+            if(joins(w.x)&&!has(w.x-1,w.z,'x'))x0-=wallWidth/2;
+            if(joins(w.x+1)&&!has(w.x+1,w.z,'x'))x1+=wallWidth/2;
+        }else{
+            const joins=j=>has(w.x,j,'x')||has(w.x-1,j,'x');
+            if(joins(w.z))z0+=wallWidth/2;
+            if(joins(w.z+1))z1-=wallWidth/2;
+        }
+        const rim=[[x0,z0],[x0,z1],[x1,z1],[x1,z0]];
+        const cap=rim.map(([x,z])=>g.point(V(x,top,z),0xffffff,x*scale,z*scale));
+        g.quad(...cap);
+        for(let i=0;i<4;i++){
+            const [ax,az]=rim[i],[bx,bz]=rim[(i+1)%4];
+            const u=(ax===bx?az:ax)*scale,v=(ax===bx?bz:bx)*scale;
+            g.quad(g.point(V(ax,top,az),0xffffff,u,wallHeight*scale),
+                   g.point(V(ax,base,az),0xffffff,u,0),
+                   g.point(V(bx,base,bz),0xffffff,v,0),
+                   g.point(V(bx,top,bz),0xffffff,v,wallHeight*scale));
+        }
+    }
     function layFoundation(layers,cell){
         const {sand}=layers,hasFloor=Object.hasOwn(floorMaterials,cell.floor);
         const slab=hasFloor?layers[cell.floor]:layers.slab,finish=foundationFinish(cell),wall=layers[finish];
@@ -658,6 +709,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                 }
             }
         }
+        if(revision!==earth.revision)rebuildWalls();
         foundationMeshes.forEach((mesh,i)=>{
             mesh.geometry.dispose();mesh.geometry=foundation[foundationLayers[i]].finish();
             mesh.visible=mesh.geometry.index.count>0;
@@ -668,7 +720,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         for(const mesh of all){mesh.visible=mesh.count>0;if(mesh.visible)mesh.instanceMatrix.needsUpdate=true;}
     }
     let revision=-1,gx=Infinity,gz=Infinity;
-    return {pickFoundation,update(x,z){
+    return {pickFoundation,pickWall,update(x,z){
         if(revision!==earth.revision || Math.abs(x-gx)>3 || Math.abs(z-gz)>3){
             rebuild(x,z);revision=earth.revision;gx=x;gz=z;
         }
@@ -808,6 +860,12 @@ function drawCottageGardenMap(ctx,earth,ground,x,z,widthMetres,heightMetres,pass
         }else if(c.type==='willow'){
             ctx.fillStyle='rgba(49,63,37,.19)';ctx.beginPath();ctx.ellipse(c.x+.29,c.z+.31,1.87,1.18,.2,0,Math.PI*2);ctx.fill();
         }
+    }
+    if(base)for(const w of earth.walls.values()){
+        if(Math.abs(w.x-x)>widthMetres/2+2||Math.abs(w.z-z)>heightMetres/2+2)continue;
+        const b=wallBounds(w);
+        ctx.fillStyle=foundationMaterials[w.material].color;
+        ctx.fillRect(b.x-b.width/2,b.z-b.depth/2,b.width,b.depth);
     }
     if(plants){
         near.sort((a,b)=>b.z-a.z);
