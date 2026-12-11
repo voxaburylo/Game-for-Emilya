@@ -108,7 +108,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
     function makeCoopModel(){
         const parts={red:[],trim:[],pine:[],roof:[],dark:[]};
         const W=1.8,D=1.4,base=.55,wall=.95,top=base+wall,rise=.55;
-        for(const sx of[-1,1])for(const sz of[-1,1])parts.pine.push(box(.09,base+.02,.09,sx*(W/2-.08),(base)/2,sz*(D/2-.08)));
+        for(const sx of[-1,1])for(const sz of[-1,1])parts.pine.push(box(.09,base+.62,.09,sx*(W/2-.08),(base-.6)/2,sz*(D/2-.08)));
         parts.pine.push(box(W,.08,D,0,base,0));
         parts.red.push(box(W-.04,wall,D-.04,0,base+wall/2,0));
         for(const sx of[-1,1])for(const sz of[-1,1])parts.trim.push(box(.07,wall,.07,sx*W/2,base+wall/2,sz*D/2));
@@ -207,7 +207,11 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
             const e=new THREE.Mesh(eggGeometry,eggMaterial);e.scale.set(.035,.048,.035);
             e.position.set(-.55+(k%6)*.16,.05,.95+Math.floor(k/6)*.14);turn.add(e);eggs.push(e);
         }
-        const {x,z}=coopCenter(c);g.position.set(x,Math.min(...coopCells(c).map(([a,b])=>ground(a,b))),z);
+        // На склоне курятник встаёт на самую высокую точку под собой, а ножки уходят
+        // вниз до земли, чтобы он не проваливался в горку.
+        const {x,z}=coopCenter(c);let top=-Infinity;
+        for(let dx=-.9;dx<=.91;dx+=.3)for(let dz=-.9;dz<=.91;dz+=.3)top=Math.max(top,ground(x+dx,z+dz));
+        g.position.set(x,top,z);
         g.userData.sign=sign;g.userData.eggs=eggs;root.add(g);return g;
     }
     function refreshCoops(){
@@ -591,8 +595,10 @@ ${Object.entries(fenceStyles).map(([id,st])=>`<button type="button" data-farm="f
                 return true;
             }
         }
-        const coopHit=ray.intersectObjects(coopGroups,true)[0];
-        if(coopHit){let o=coopHit.object;while(o&&o.userData.coop===undefined)o=o.parent;if(o){openPanel(o.userData.coop);return true;}}
+        // Курятник открывается касанием по любой его части, крыше в том числе.
+        let coop=-1,near=1.25*1.25;
+        coopGroups.forEach((g,i)=>{spot.copy(g.position);spot.y+=1.1;const d=ray.ray.distanceSqToPoint(spot);if(d<near){near=d;coop=i;}});
+        if(coop>=0){openPanel(coop);return true;}
         return false;
     }
 
