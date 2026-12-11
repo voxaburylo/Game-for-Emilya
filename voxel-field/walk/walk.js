@@ -217,7 +217,7 @@ const plotGroundPoint=(()=>{
 
 // Browsers that cannot create a WebGL context can still explore the same map.
 async function mapWalk(world,earth,poses) {
-    const field=world.frontier,mapTiles=frontierMap(field);
+    const field=world.frontier,mapTiles=frontierMap(field,()=>atlas);
     const overlay=createPlotSelection(),ground=(x,z)=>surveyHeight(world,x,z);
     const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d');
     host.append(canvas);
@@ -880,24 +880,28 @@ ${groundDetailShader}
         if(isTree){mesh.userData.trunks=entries;treeMeshes.push(mesh);}
         scene.add(mesh);
     }));
-    const [grass,rock]=await Promise.all(['grass','stone'].map(kind=>texture('../district/textures/district_terrain_'+kind+'.png')));
+    
     const outsideMaterial=new THREE.MeshLambertMaterial({map:land.material.map});
     outsideMaterial.onBeforeCompile=shader=>{
-        Object.assign(shader.uniforms,{grassTile:{value:grass},rockTile:{value:rock},soilDetail:{value:grain},
+        Object.assign(shader.uniforms,{soilDetail:{value:grain},
             sandAtlas:{value:sandAtlas},sandMask:{value:sandMask}});
         shader.vertexShader='varying vec3 terrainPoint;varying float incline;\n'+shader.vertexShader.replace('#include <begin_vertex>',
             '#include <begin_vertex>\nterrainPoint=position;incline=1.-normal.y;');
-        shader.fragmentShader=riverSandShader+'uniform sampler2D grassTile,rockTile,soilDetail;varying vec3 terrainPoint;varying float incline;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.fragmentShader=riverSandShader+'uniform sampler2D soilDetail;varying vec3 terrainPoint;varying float incline;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             vec2 soilXZ=terrainPoint.xz;
             vec2 span=vec2(${width-1}.0,${depth-1}.0);
             vec2 homeUV=(soilXZ-vec2(${x0},${z0}))/span;
             vec2 edge=clamp(homeUV,0.,1.);
             float blend=smoothstep(0.,5.,length((homeUV-edge)*span));
-            vec2 uv=sandMirror(soilXZ*.31);
             float stone=smoothstep(.08,.38,incline+(terrainPoint.y-25.)*.009);
-            vec3 groundColor=mix(texture2D(grassTile,uv).rgb,texture2D(rockTile,uv).rgb,stone);
+            // Sample meadow and exposed stone from the same painted terrain as the district.
+            vec2 meadowUV=sandMirror(soilXZ*.048+vec2(.13*sin(soilXZ.y*.12),.09*cos(soilXZ.x*.16)));
+            vec3 meadow=texture2D(map,vec2(.018,.74)+meadowUV*vec2(.21,.23)).rgb;
+            vec2 cliffUV=sandMirror(vec2(soilXZ.x+soilXZ.y,terrainPoint.y)*.09);
+            vec3 crag=texture2D(map,vec2(.012,.22)+cliffUV*vec2(.22,.20)).rgb;
+            vec3 groundColor=mix(meadow,crag,stone);
             groundColor=mix(groundColor,vec3(.81,.84,.83),smoothstep(44.,55.,terrainPoint.y)*(1.-incline));
-            groundColor=mix(texture2D(map,vec2(edge.x,1.-edge.y)).rgb,groundColor,blend);
+            groundColor=mix(texture2D(map,sandMirror(vec2(homeUV.x,1.-homeUV.y))).rgb,groundColor,blend);
             float height=terrainPoint.y-${riverLevel.toFixed(2)};
             float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27);
             vec2 shore=mix(texture2D(sandMask,edge).rg,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.),blend);
