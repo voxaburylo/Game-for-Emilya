@@ -1,0 +1,107 @@
+'use strict';
+// Окно зверя: коснись зверя — видно, кто это, что он чувствует и чем занят.
+// Можно угостить едой из рюкзака, погладить, приручить, дать имя,
+// попросить ждать или идти за тобой. Мозг зверей — в wildlife.js.
+function createAnimalCare({wildlife,earth,message,point}){
+    // угостить или погладить можно с 3 м плюс размер зверя (до лошади — около 4 м)
+    const reach=a=>3+a.spec.body;
+    const css=document.createElement('style');css.textContent=`
+#animal-panel{position:fixed;left:12px;top:calc(env(safe-area-inset-top) + 72px);z-index:29;width:min(340px,calc(100vw - 24px));padding:12px 14px;border-radius:16px;background:#fbfaf5f5;border:1px solid #cfd6c6;box-shadow:0 6px 24px #0004;font:14px/1.35 system-ui;color:#24302a}
+#animal-panel[hidden]{display:none}
+#animal-panel h2{margin:0 0 4px;font-size:17px;display:flex;justify-content:space-between;align-items:center;gap:8px}
+#animal-panel p{margin:2px 0}
+#animal-panel .trust{height:9px;border-radius:9px;background:#e4e7dc;overflow:hidden;margin:6px 0 2px}
+#animal-panel .trust i{display:block;height:100%;background:linear-gradient(90deg,#d58b3a,#3d7a52)}
+#animal-panel small{color:#5d6a5f}
+#animal-panel .row{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+#animal-panel button{min-height:36px;padding:4px 11px;border-radius:999px;border:1px solid #cfd6c6;background:#eef1e8;color:#24302a;font:600 13px system-ui;white-space:nowrap}
+#animal-panel button.ok{background:#3d7a52;color:#fff;border-color:#3d7a52}
+#animal-panel button:disabled{opacity:.45}
+#animal-panel input{min-height:34px;border-radius:10px;border:1px solid #cfd6c6;padding:0 8px;font:14px system-ui;flex:1;min-width:0}`;
+    document.head.append(css);
+    const panel=document.createElement('section');panel.id='animal-panel';panel.hidden=true;
+    panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Зверь');document.body.append(panel);
+    let chosen=null,hero={x:0,z:0},naming=false,clock=0;
+    const have=id=>earth.quantity(id);
+    const label=id=>(typeof foodStock!=='undefined'&&foodStock[id]?.name)||id;
+    function spend(id){
+        if(have(id)<1)return false;
+        if(typeof fishStock!=='undefined'&&Object.hasOwn(fishStock,id))earth.family.fishUsed[id]++;
+        else earth.family.harvest[id]--;
+        earth.touch();return true;
+    }
+    function open(a){chosen=a;naming=false;panel.hidden=false;render();}
+    function close(){chosen=null;panel.hidden=true;}
+    function render(){
+        const a=chosen;if(!a)return;
+        const max=a.kind.maxTrust||100,d=Math.hypot(a.x-hero.x,a.z-hero.z),close=d<=reach(a);
+        const foods=Object.keys(a.kind.food).sort((p,q)=>a.kind.food[q]-a.kind.food[p]);
+        const owned=foods.filter(id=>have(id)>0);
+        const needs=wildlife.needs(a);
+        let html=`<h2><span>${wildlife.title(a)}${a.name?' <small>('+(a.kind.tameName||a.kind.name).toLowerCase()+')</small>':''}</span><button type="button" data-care="close" aria-label="Закрыть">×</button></h2>
+<p><b>${wildlife.feeling(a)}</b>${wildlife.doing(a)?' · сейчас '+wildlife.doing(a):''}${needs.length?' · '+needs.join(', '):''}</p>
+<div class="trust" title="Доверие"><i style="width:${Math.round(a.trust/max*100)}%"></i></div>
+<small>Доверие ${Math.round(a.trust)} из ${max}.${a.tamed?'':' Любит: '+foods.slice(0,3).map(label).join(', ').toLowerCase()+'.'}</small>`;
+        if(!close&&!a.tamed)html+=`<p><small>Подойди ближе. Иди шагом и остановись рядом: если стоять спокойно, зверь подойдёт сам. Бег пугает.</small></p>`;
+        if(naming){
+            html+=`<div class="row"><input data-care="name" maxlength="24" placeholder="Имя" value="${a.name}"><button type="button" class="ok" data-care="save-name">Готово</button></div>`;
+        }else{
+            html+='<div class="row">';
+            for(const id of owned.slice(0,3))html+=`<button type="button" data-care="feed" data-food="${id}" ${close?'':'disabled'}>Угостить: ${label(id).toLowerCase()} · ${have(id)}</button>`;
+            if(!owned.length)html+=`<button type="button" disabled>Нет подходящей еды</button>`;
+            html+=`<button type="button" data-care="pet" ${close?'':'disabled'}>Погладить</button>`;
+            if(!a.tamed&&a.kind.tame&&a.trust>=100)html+=`<button type="button" class="ok" data-care="tame" ${close?'':'disabled'}>Приручить</button>`;
+            if(a.tamed){
+                html+=a.stay?`<button type="button" class="ok" data-care="follow">Идём со мной</button>`:`<button type="button" data-care="stay">Жди здесь</button>`;
+                html+=`<button type="button" data-care="naming">${a.name?'Сменить имя':'Дать имя'}</button><button type="button" data-care="release">Отпустить</button>`;
+            }
+            html+='</div>';
+        }
+        if(panel.dataset.html!==html){panel.dataset.html=html;panel.innerHTML=html;if(naming)panel.querySelector('input')?.focus();}
+    }
+    panel.addEventListener('click',e=>{
+        const b=e.target.closest('button[data-care]');if(!b||!chosen)return;
+        const a=chosen,act=b.dataset.care;
+        if(act==='close')return close();
+        if(act==='feed'){
+            const id=b.dataset.food;
+            if(!a.kind.food[id]||!spend(id))message('Этой еды нет в рюкзаке.');
+            else message(wildlife.feed(a,id));
+        }
+        if(act==='pet')message(wildlife.pet(a));
+        if(act==='tame')message(wildlife.tame(a,hero));
+        if(act==='stay')message(wildlife.stay(a,true));
+        if(act==='follow')message(wildlife.stay(a,false));
+        if(act==='release')message(wildlife.release(a));
+        if(act==='naming')naming=true;
+        if(act==='save-name'){wildlife.rename(a,panel.querySelector('input')?.value);naming=false;}
+        render();
+    });
+    panel.addEventListener('keydown',e=>{
+        e.stopPropagation();
+        if(e.key==='Enter'&&chosen&&naming){wildlife.rename(chosen,e.target.value);naming=false;render();}
+    });
+    // Касание: ищем зверя, ближайшего к лучу. point(a) даёт центр туловища {x,y,z,r}.
+    const spot=new THREE.Vector3();
+    function tap(ray,heroAt){
+        hero=heroAt;
+        let best=null,bestDistance=Infinity;
+        for(const a of wildlife.animals){
+            if(a.sleeping||!a.actor)continue;
+            const p=point(a);if(!p)continue;
+            spot.set(p.x,p.y,p.z);
+            if(ray.ray.distanceSqToPoint(spot)>p.r*p.r)continue;
+            const along=ray.ray.origin.distanceTo(spot);
+            if(along<bestDistance){bestDistance=along;best=a;}
+        }
+        if(!best)return false;
+        open(best);return true;
+    }
+    function update(dt,heroAt){
+        hero=heroAt;
+        if(!chosen)return;
+        if(chosen.sleeping)return close();
+        clock+=dt;if(clock>.4&&!naming){clock=0;render();}
+    }
+    return {tap,update,close,get open(){return chosen;}};
+}

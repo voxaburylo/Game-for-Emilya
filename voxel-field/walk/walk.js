@@ -1171,6 +1171,27 @@ ${paint.bedShader}
     // Покупка земли у дома и участки под бизнес (land.js).
     const estate=createLand(THREE,scene,{earth,ground,world,message:t=>{hint.textContent=t;hint.hidden=!t;}});
     const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
+    // Звери не заходят в дома (даже в двери: держатся в стороне от фундамента) и
+    // обходят всё твёрдое из общих столкновений (collision.js): мебель, курятник, забор,
+    // дома и фонари города. Плюс стены и лавки участков-бизнесов.
+    const moved=(p,x,z)=>Math.abs(p.x-x)>1e-4||Math.abs(p.z-z)>1e-4;
+    wildlife.setObstacles({
+        blocked(x,z,r){
+            for(let k=-1;k<8;k++){
+                const px=k<0?x:x+Math.cos(k*Math.PI/4)*r,pz=k<0?z:z+Math.sin(k*Math.PI/4)*r;
+                if(earth.foundationAt(px,pz))return true;
+            }
+            return !collision.free(x,z,r*.8);
+        },
+        cross(x0,z0,x1,z1){
+            return moved(earth.wallMove(x0,z0,x1,z1),x1,z1)||moved(farm.blockMove(x0,z0,x1,z1),x1,z1)||moved(estate.blockMove(x0,z0,x1,z1),x1,z1);
+        }
+    });
+    const care=createAnimalCare({wildlife,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},
+        point(a){
+            const h=heights[a.type];
+            return {x:a.x+Math.sin(a.yaw)*h*.15,y:floor(a.x,a.z)+h*.55,z:a.z+Math.cos(a.yaw)*h*.15,r:Math.max(.55,a.spec.body+.35)};
+        }});
     const input=bindWalkStick(()=>{
         target=null;garden.cancel();fishing.interrupt();hint.hidden=true;
     },motionState.stop);
@@ -1242,6 +1263,7 @@ ${paint.bedShader}
             const now=performance.now()/1000,hit=ray.intersectObjects([land,...wilderness.lands],false)[0];
             if(decor.tap(ray)){look=null;return;}
             if(furniture.tap(ray,hit?.point)){look=null;return;}
+            if(care.tap(ray,resident.position)){look=null;return;}
             if(farm.tap(ray,resident.position)){look=null;return;}
             if(garden.building){look=null;return;}
             const foundation=cottage.pickFoundation(ray,hit?.distance??Infinity);
@@ -1515,7 +1537,7 @@ ${paint.bedShader}
             ripple.position.set(rx,waves.height(rx,rz,elapsed)+.025,rz);
             ripple.scale.setScalar(.14+wave*(cast?.56:1.0));ripple.material.opacity=(1-wave)*.50;
         }
-        wildlife.update(dt,p);
+        wildlife.update(dt,p);care.update(dt,p);
         for(const a of animals){
             if(!a.actor)continue;
             a.actor.body.visible=!a.sleeping;
