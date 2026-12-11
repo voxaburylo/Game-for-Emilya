@@ -1325,6 +1325,7 @@ ${groveShader}
     const litter=createLitter(THREE,scene,{earth,ground,field,city,collision,
         walkTo:p=>{fishing.interrupt();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();},
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
+    createEconomy(earth,{message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Звери не заходят в дома (даже в двери: держатся в стороне от фундамента) и
     // обходят всё твёрдое из общих столкновений (collision.js): мебель, курятник, забор,
     // дома и фонари города. Плюс стены и лавки участков-бизнесов.

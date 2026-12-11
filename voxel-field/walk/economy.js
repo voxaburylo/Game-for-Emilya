@@ -1,0 +1,218 @@
+'use strict';
+// Кошелёк семьи: мечты, на которые копить, и маленький счёт за дом раз в день.
+// Нажми на монеты вверху слева — откроется окно кошелька.
+// Правила сделаны мягкими для детей: долгов и штрафов нет, баланс не уходит в минус,
+// а последние 30 ₵ счёт никогда не забирает — на лопату, удочку или топор хватит всегда.
+// Все цифры здесь, наверху: их легко поменять.
+const economyRules=Object.freeze({
+    perSquareMetre:.2,   // ₵ в день за каждый м² дома (свет, вода, отопление)
+    perShop:5,           // ₵ в день за каждую лавку или ресторан
+    perLand:3,           // ₵ в день за каждый докупленный кусок земли у дома
+    perCoop:2,           // ₵ в день за курятник
+    keep:30,             // счёт не трогает последние ₵ кошелька
+    maxDays:3,           // если долго не играл, придёт счёт максимум за 3 дня
+    dreamXp:60,          // опыт за сбывшуюся мечту
+});
+
+// Мечты: большие цели. price — сколько примерно нужно накопить; done — сбылось ли.
+const economyDreams=[
+    {id:'coop',emoji:'🐔',name:'Курятник с курами',price:200,how:'Предметы → Ферма → Курятник, потом забор вокруг.',done:s=>s.coops>0},
+    {id:'shop',emoji:'🥕',name:'Своя лавка',price:320,how:'Участок под бизнес в конце дороги района (200 ₵) и лавка на нём (120 ₵).',done:s=>s.shops>0},
+    {id:'land',emoji:'🌳',name:'Большой участок: ещё 2 куска земли',price:650,how:'Подойди к краю своей земли — там табличка «Продаётся».',done:s=>s.land>=2},
+    {id:'house',emoji:'🏡',name:'Дом мечты на 80 м²',price:900,how:'Предметы → Стройка → Комната. Построй несколько комнат.',done:s=>s.area>=80},
+    {id:'restaurant',emoji:'🍽️',name:'Ресторан в «Центре»',price:750,how:'Участок на улице «Центра» (400 ₵) и ресторан на нём (350 ₵).',done:s=>s.restaurant},
+    {id:'rich',emoji:'💰',name:'Накопить 2000 ₵',price:2000,how:'Просто копи: огород, рыбалка, лавки.',done:s=>s.coins>=2000},
+];
+
+function createEconomy(earth,{message}={}){
+    const storage='riverside.walk.economy.v1',family=earth.family;
+    const find=id=>document.getElementById(id);
+    const dayKey=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+    const dayIndex=k=>{const [y,m,d]=k.split('-').map(Number);return Math.round(Date.UTC(y,m-1,d)/864e5);};
+    let state=null;
+    try{state=JSON.parse(localStorage.getItem(storage)||'null');}catch{}
+    if(!state||typeof state!=='object')state={};
+    // Первый счёт приходит только завтра: сегодня можно спокойно осмотреться.
+    state={lastDay:typeof state.lastDay==='string'?state.lastDay:dayKey(),pending:Math.max(0,state.pending|0),
+        paid:Math.max(0,state.paid|0),dream:economyDreams.some(d=>d.id===state.dream)?state.dream:null,
+        done:Array.isArray(state.done)?state.done.filter(id=>economyDreams.some(d=>d.id===id)):[],
+        today:state.today&&state.today.day===dayKey()?state.today:{day:dayKey(),earned:0,spent:0,bill:0},
+        ready:!!state.ready};
+    function save(){try{localStorage.setItem(storage,JSON.stringify(state));}catch{}}
+    const emit=(type,detail={})=>dispatchEvent(new CustomEvent('economy',{detail:{type,...detail}}));
+
+    // ---------- что есть у семьи ----------
+    function readJSON(key){try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}}
+    function assets(){
+        let area=0;
+        for(const cell of earth.landscape.values())if(cell?.type==='foundation')area++;
+        const land=readJSON('riverside.walk.land.v1')||{},shops=Object.values(land.shops||{});
+        const homeExtra=(land.owned||[]).filter(id=>String(id).startsWith('home-')&&id!=='home-1-0').length;
+        const coops=(readJSON('riverside.walk.farm.v1')?.coops||[]).length;
+        return {area,shops:shops.length,restaurant:shops.some(s=>s?.kind==='food'),land:homeExtra,coops,coins:family.coins};
+    }
+    function billParts(s=assets()){
+        const parts=[];
+        if(s.area)parts.push(['🏠 Дом '+s.area+' м²',s.area*economyRules.perSquareMetre]);
+        if(s.shops)parts.push(['🏪 Лавки: '+s.shops,s.shops*economyRules.perShop]);
+        if(s.land)parts.push(['🌳 Земля: '+s.land+' '+word(s.land,'кусок','куска','кусков'),s.land*economyRules.perLand]);
+        if(s.coops)parts.push(['🐔 Курятник',s.coops*economyRules.perCoop]);
+        return parts.map(([t,n])=>[t,Math.round(n)]).filter(p=>p[1]>0);
+    }
+    const billTotal=parts=>parts.reduce((a,p)=>a+p[1],0);
+    function word(n,one,few,many){n=Math.abs(n)%100;const k=n%10;return n>10&&n<20?many:k===1?one:k>=2&&k<=4?few:many;}
+
+    // ---------- счёт за день ----------
+    function rollDay(){
+        const today=dayKey();
+        if(state.today.day!==today)state.today={day:today,earned:0,spent:0,bill:0};
+        if(state.lastDay===today)return;
+        const days=Math.max(0,Math.min(economyRules.maxDays,dayIndex(today)-dayIndex(state.lastDay)));
+        state.lastDay=today;
+        const bill=billTotal(billParts())*days;
+        if(bill>0){state.pending+=bill;toast('🧾 Пришёл счёт за дом · ₵ '+bill,days>1?'за '+days+' '+word(days,'день','дня','дней')+' · свет, вода, налог на землю':'свет, вода, налог на землю');}
+        save();
+    }
+    // Оплата сама, но только из денег сверх запаса: игрок не остаётся без монет.
+    function payBills(){
+        if(!state.pending)return;
+        const can=Math.min(state.pending,Math.max(0,family.coins-economyRules.keep));
+        if(can<=0)return;
+        family.coins-=can;state.pending-=can;state.paid+=can;state.today.bill+=can;
+        lastCoins=family.coins;earth.touch();save();
+        emit('bill-paid',{amount:can});
+        if(!state.pending)message?.('Счёт за дом оплачен · ₵ '+can+'.');
+    }
+
+    // ---------- приход и расход за день (по изменению кошелька) ----------
+    let lastCoins=family.coins;
+    function watchCoins(){
+        const d=family.coins-lastCoins;lastCoins=family.coins;
+        if(!d)return;
+        if(d>0)state.today.earned+=d;else state.today.spent-=d;
+        save();
+    }
+
+    // ---------- мечты ----------
+    function checkDreams(){
+        const s=assets();
+        for(const d of economyDreams){
+            if(state.done.includes(d.id)||!d.done(s))continue;
+            state.done.push(d.id);family.xp+=economyRules.dreamXp;earth.touch();
+            if(state.dream===d.id){state.dream=null;state.ready=false;}
+            save();emit('dream-done',{id:d.id});
+            toast('🌟 Мечта сбылась: '+d.name,'+'+economyRules.dreamXp+' опыта · выбери новую мечту в кошельке',4500);
+        }
+        const dream=economyDreams.find(d=>d.id===state.dream);
+        if(dream){
+            const enough=family.coins>=dream.price;
+            if(enough&&!state.ready)toast(dream.emoji+' На мечту хватает!',dream.how,4500);
+            if(enough!==state.ready){state.ready=enough;save();}
+        }
+    }
+
+    // ---------- окно кошелька ----------
+    const style=document.createElement('style');
+    style.textContent=`
+#wallet{cursor:pointer;pointer-events:auto}
+#wallet .eco-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#e2a33a;margin-left:6px;vertical-align:middle}
+#eco-dream-bar{position:absolute;left:14px;right:14px;bottom:3px;display:block;height:3px;border-radius:2px;background:#e6e0cf;overflow:hidden}
+#eco-dream-bar>i{display:block;height:100%;background:#d9a531}
+#economy-panel{position:fixed;z-index:25;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,400px);max-height:min(86vh,640px);overflow:auto}
+#economy-panel h2{display:flex;justify-content:space-between;align-items:center;margin:0 0 8px;font-size:18px}
+#economy-panel h3{font-size:15px;margin:14px 0 6px}
+#economy-panel p{margin:4px 0;font-size:13px;color:#4c5a4f}
+#economy-panel .eco-big{font-size:26px;font-weight:800;color:#2e3b2f}
+#economy-panel .eco-row{display:flex;justify-content:space-between;gap:8px;font-size:14px;padding:3px 0}
+#economy-panel .eco-dream{display:grid;grid-template-columns:28px 1fr auto;gap:8px;align-items:center;width:100%;text-align:left;
+ border:1px solid #d9d3c0;border-radius:12px;background:#fffdf6;padding:8px 10px;margin:5px 0;font:inherit;color:inherit;cursor:pointer}
+#economy-panel .eco-dream.on{border-color:#d9a531;background:#fff4d6}
+#economy-panel .eco-dream.done{opacity:.6;cursor:default}
+#economy-panel .eco-dream i{font-style:normal;font-size:22px}
+#economy-panel .eco-dream small{display:block;color:#6a6f63;font-size:12px}
+#economy-panel progress{width:100%;height:10px;accent-color:#d9a531}
+#economy-panel .eco-close{border:0;background:none;font-size:24px;line-height:1;cursor:pointer;color:#55604f}
+#eco-toast{position:fixed;left:50%;top:calc(max(10px,env(safe-area-inset-top)) + 140px);transform:translateX(-50%);z-index:30;
+ background:#fff8e0;border:1px solid #d9b65c;border-radius:14px;padding:10px 16px;box-shadow:0 6px 20px #18322240;
+ color:#3b2f12;text-align:center;max-width:min(90vw,380px);pointer-events:none}
+#eco-toast b{display:block;font-size:15px}#eco-toast span{font-size:13px}`;
+    document.head.append(style);
+
+    let toastTimer=0;
+    function toast(title,detail='',ms=3500){
+        let t=find('eco-toast');
+        if(!t){t=document.createElement('div');t.id='eco-toast';t.setAttribute('role','status');document.body.append(t);}
+        t.replaceChildren(el('b',{textContent:title}),el('span',{textContent:detail}));
+        t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{t.hidden=true;},ms);
+    }
+    function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e;}
+    const coin=n=>'₵ '+Math.round(n).toLocaleString('ru-RU');
+
+    const panel=el('section',{id:'economy-panel',className:'ui-panel',hidden:true});
+    panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Кошелёк');
+    document.body.append(panel);
+    function render(){
+        if(panel.hidden)return;
+        const s=assets(),parts=billParts(s),daily=billTotal(parts);
+        const close=el('button',{className:'eco-close',type:'button',textContent:'×'});close.setAttribute('aria-label','Закрыть');close.onclick=hide;
+        const kids=[el('h2',{},el('span',{textContent:'👛 Кошелёк'}),close),
+            el('div',{className:'eco-big',textContent:coin(family.coins)}),
+            el('div',{className:'eco-row'},el('span',{textContent:'Сегодня заработано'}),el('b',{textContent:'+'+coin(state.today.earned)})),
+            el('div',{className:'eco-row'},el('span',{textContent:'Сегодня потрачено'}),el('b',{textContent:'−'+coin(state.today.spent)}))];
+        if(state.today.bill)kids.push(el('div',{className:'eco-row'},el('span',{textContent:'Сегодня оплачен счёт'}),el('b',{textContent:'−'+coin(state.today.bill)})));
+
+        kids.push(el('h3',{textContent:'🌟 Мечта'}));
+        const dream=economyDreams.find(d=>d.id===state.dream);
+        if(dream){
+            const bar=el('progress',{max:dream.price,value:Math.min(dream.price,family.coins)});
+            kids.push(el('p',{},el('b',{textContent:dream.emoji+' '+dream.name})),bar,
+                el('p',{textContent:family.coins>=dream.price?'Хватает! '+dream.how:'Накоплено '+coin(Math.min(family.coins,dream.price))+' из '+coin(dream.price)+'. Ещё '+coin(dream.price-family.coins)+'.'}));
+        }else kids.push(el('p',{textContent:'Выбери мечту — большую цель, на которую будешь копить. Когда сбудется, получишь звезду и опыт.'}));
+        for(const d of economyDreams){
+            const done=state.done.includes(d.id);
+            const b=el('button',{type:'button',className:'eco-dream'+(done?' done':'')+(d.id===state.dream?' on':'')},
+                el('i',{textContent:done?'⭐':d.emoji}),el('span',{},d.name,el('small',{textContent:done?'Сбылась!':d.how})),
+                el('b',{textContent:done?'':coin(d.price)}));
+            if(done)b.disabled=true;
+            else b.onclick=()=>{state.dream=d.id===state.dream?null:d.id;state.ready=family.coins>=d.price;save();refreshBar();render();};
+            kids.push(b);
+        }
+
+        kids.push(el('h3',{textContent:'🧾 Счёт за дом'}));
+        if(!parts.length)kids.push(el('p',{textContent:'Пока платить не за что. Когда построишь дом, откроешь лавку или купишь землю, раз в день будет приходить небольшой счёт: свет, вода и налог на землю.'}));
+        else{
+            for(const [t,n] of parts)kids.push(el('div',{className:'eco-row'},el('span',{textContent:t}),el('span',{textContent:coin(n)+' в день'})));
+            kids.push(el('div',{className:'eco-row'},el('b',{textContent:'Всего'}),el('b',{textContent:coin(daily)+' в день'})));
+        }
+        kids.push(el('p',{textContent:state.pending?'Ждёт оплаты: '+coin(state.pending)+'. Оплатится само, когда в кошельке будет больше '+coin(economyRules.keep)+'. Штрафов нет.':
+            'Все счета оплачены ✅. Оплата идёт сама, последние '+coin(economyRules.keep)+' никогда не забираются.'}));
+        panel.replaceChildren(...kids);
+    }
+    function show(){panel.hidden=false;render();}
+    function hide(){panel.hidden=true;}
+    addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden)hide();});
+
+    // Тонкая золотая полоска мечты под монетами вверху.
+    const wallet=find('wallet');
+    let bar=null;
+    if(wallet){
+        wallet.setAttribute('role','button');wallet.tabIndex=0;wallet.title='Кошелёк';
+        wallet.addEventListener('click',()=>panel.hidden?show():hide());
+        wallet.addEventListener('keydown',e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();panel.hidden?show():hide();}});
+        bar=el('span',{id:'eco-dream-bar',hidden:true},el('i'));
+        wallet.parentElement?.append(bar);
+    }
+    function refreshBar(){
+        if(!bar)return;
+        const dream=economyDreams.find(d=>d.id===state.dream);
+        bar.hidden=!dream;
+        if(dream)bar.firstChild.style.width=Math.min(100,family.coins/dream.price*100)+'%';
+    }
+
+    function tick(){rollDay();watchCoins();payBills();checkDreams();refreshBar();render();}
+    tick();
+    setInterval(tick,1000);
+    const api={get state(){return state;},assets,billParts,show,hide,tick,dreams:economyDreams,rules:economyRules};
+    globalThis.Economy=api;
+    return api;
+}
