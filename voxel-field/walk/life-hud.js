@@ -5,7 +5,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     const panel=find('cell-actions'), list=find('action-list'),title=find('action-title');
     const goals=find('goals-panel'), profile=find('hero-panel');
     const family=earth.family, format=n=>n.toLocaleString('ru-RU');
-    const goalsText=['Вскопай клетку','Посади овощи','Собери урожай'];
+    const tasks=Object.entries(gardenTasks);
     const hero=ResidentChoice.selected;
     const names={resident:'Алёна',mark:'Марк',lina:'Лина',ilya:'Илья'};
     find('hero-name').textContent=names[hero];find('hero-face').src=(typeof ResidentFace!=='undefined'&&ResidentFace.portrait(hero))||'models/'+hero+'-portrait.jpg';
@@ -34,12 +34,12 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             for(const [id,c] of Object.entries(gardenCrops)){
                 row((areaSeeds?'Засеять · ':'Посадить · ')+c.name,'₵ '+c.price+' за клетку · рост '+c.seconds+' с',id==='carrot'?'garden-carrot':'garden-seeds',areaSeeds?()=>garden.selectArea(id):()=>garden.startAt(p,id),family.coins<c.price);
             }
-            if(!areaSeeds)row('Засеять площадь','Выбрать культуру','garden-planter',()=>{
+            if(!areaSeeds)row('Засеять площадь',earth.level()<3?'С уровня 3':'Выбрать культуру','garden-planter',()=>{
                 open(p,{clientX:menuPoint.x,clientY:menuPoint.y},true);
-            });
+            },earth.level()<3);
         }else if(!earth.landscapeAt(p.x,p.z)&&earth.workable(p.x,p.z)){
             row('Вскопать','3 с · +2 опыта','garden-spade',()=>garden.startAt(p,'dig'));
-            row('Вскопать площадь','Выделить клетки','garden-soil',()=>garden.selectArea('dig'));
+            row('Вскопать площадь',earth.level()<2?'С уровня 2':'Выделить клетки','garden-soil',()=>garden.selectArea('dig'),earth.level()<2);
         }
         row('Идти сюда','','arrow',()=>{garden.cancel();walkTo(p);});
     }
@@ -77,6 +77,19 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         if(!profile.hidden){if(selected)showShelf();else dismissPantry();}
     });
     find('goals-toggle').onclick=()=>{goals.hidden=!goals.hidden;};
+    const jobButton=find('garden-job-action');
+    jobButton.onclick=()=>{
+        const claiming=family.workStart!==null;
+        const ok=claiming?earth.collectPay():earth.takeWork();
+        find('job-note').textContent=ok?(claiming?'Оплата получена · ₵ '+gardenContract.pay:'Заказ принят.'):'Действие недоступно.';
+        updateJob();
+    };
+    function updateJob(){
+        const active=family.workStart!==null,count=earth.workProgress(),total=gardenContract.cells;
+        find('job-progress').textContent=active?'Вскопано '+count+' из '+total+' · ₵ '+gardenContract.pay:'Вскопать '+total+' новые клетки · ₵ '+gardenContract.pay;
+        jobButton.disabled=active&&count<total;
+        jobButton.textContent=active?(count===total?'Получить оплату':'Заказ в работе'):'Взять заказ';
+    }
     toggle.onclick=()=>{
         if(!profile.hidden){dismissPantry();return;}
         selected=null;note.textContent='';profile.hidden=false;toggle.setAttribute('aria-expanded','true');
@@ -201,14 +214,20 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         const sec=Math.floor(Date.now()/1000),changed=lastRevision!==earth.revision;
         if(changed){
             find('wallet').textContent='₵ '+format(family.coins);
-            find('level').textContent='Ур. '+(1+Math.floor(family.xp/50));
+            find('level').textContent='Ур. '+earth.level();
             find('xp').value=family.xp%50;find('xp').title=family.xp%50+' / 50 опыта';
-            const counts=[family.dug,family.sown,family.picked];
-            const index=counts.findIndex(n=>n===0);
-            find('goal-name').textContent=index<0?'Первые дела выполнены':goalsText[index];
-            find('goals-list').replaceChildren(...goalsText.map((text,i)=>{
-                const li=document.createElement('li');li.textContent=(counts[i]?'✓ ':'○ ')+text;return li;
+            const next=tasks.find(([key])=>family[key]===0);
+            const progress=family.picked%3,repeat='Собери 3 урожая · '+progress+'/3';
+            find('goal-name').textContent=next?next[1].label:repeat;
+            const labels=tasks.map(([key,task])=>(family[key]?'✓ ':'○ ')+task.label+' · '+task.bonus+' опыта');
+            if(!next)labels.push(repeat+' · 15 опыта');
+            find('goals-list').replaceChildren(...labels.map(text=>{
+                const li=document.createElement('li');li.textContent=text;return li;
             }));
+            const level=earth.level(),unlock=find('next-unlock');
+            unlock.hidden=level>=3;
+            unlock.textContent=level===1?'Уровень 2 · вскапывание площади':'Уровень 3 · посев на площади';
+            updateJob();
             if(!profile.hidden||phone.open)inventory();
         }
         if(!profile.hidden&&lastSecond!==sec&&earth.satiety(hero)!==visibleSatiety)inventory();

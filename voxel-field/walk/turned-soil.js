@@ -12,6 +12,13 @@ function bedClods(bed){
     if(turnedClods.has(bed))return turnedClods.get(bed);
     let state=(Math.imul(bed.x,2531011)^Math.imul(bed.z,15731)^0x139bc5)>>>0;
     function random(){state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;}
+    // Recover the furrow axis from its cut samples, including saved beds.
+    let xx=0,xz=0,zz=0;
+    for(let j=1;j<soilSteps;j++)for(let i=1;i<soilSteps;i++){
+        const weight=Math.max(0,-bed.relief[j*soilWidth+i]),x=i/soilSteps-.5,z=j/soilSteps-.5;
+        xx+=weight*x*x;xz+=weight*x*z;zz+=weight*z*z;
+    }
+    const axis=.5*Math.atan2(2*xz,xx-zz),dx=Math.cos(axis),dz=Math.sin(axis);
     const pieces=[],lean=(random()-.5)*.4;
     // Two broken shoulders around the seed furrow, interspersed with crumbs.
     for(const side of [-1,1])for(let j=0;j<4;j++){
@@ -21,6 +28,11 @@ function bedClods(bed){
             yaw:(random()-.5)*1.4,shape:Math.floor(random()*3),tint:random()});
         pieces.push({x:x+side*(.06+random()*.05),z:z+.065,w:.028+random()*.032,l:.025+random()*.026,
             h:.025+random()*.03,yaw:random()*6.28,shape:Math.floor(random()*3),tint:random()});
+    }
+    for(const c of pieces){
+        const across=c.x,along=c.z;
+        c.x=along*dx+across*dz;c.z=along*dz-across*dx;
+        c.yaw+=Math.PI/2-axis;
     }
     turnedClods.set(bed,pieces);return pieces;
 }
@@ -62,7 +74,7 @@ function createTurnedSoil(THREE,scene,earth,ground){
         for(const {bed} of near.slice(0,limit))for(const c of bedClods(bed)){
             const px=bed.x+c.x,pz=bed.z+c.z;
             pose.position.set(px,ground(px,pz)-.008,pz);
-            pose.rotation.set(0,c.yaw,0);pose.scale.set(c.w*.72,c.h*.44,c.l*.72);pose.updateMatrix();
+            pose.rotation.set(0,c.yaw,0);pose.scale.set(c.w*.82,c.h*.82,c.l*.82);pose.updateMatrix();
             tiltGardenBase(pose.matrix.elements,ground,px,pz,.08);
             const mesh=groups[c.shape],i=mesh.count++;
             mesh.setMatrixAt(i,pose.matrix);mesh.setColorAt(i,shade.setScalar(.75+.34*c.tint));

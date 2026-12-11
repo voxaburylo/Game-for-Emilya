@@ -45,3 +45,12 @@
 .harvest-pin{width:42px;height:42px;min-width:42px;padding:3px;background:transparent;border:0;box-shadow:none;display:grid;place-items:center}
 .harvest-pin img{width:34px;height:34px;object-fit:contain;pointer-events:none;filter:drop-shadow(0 1px 1px #fff) drop-shadow(0 2px 3px #263c24aa)}
 .harvest-pin:focus-visible{outline:2px solid white}
+
+#goals-panel{max-height:60vh;overflow:auto}
+#goals-panel h2,#goals-panel h3,#goals-panel p{margin:0}
+#goals-panel #next-unlock{font-size:.9rem;color:#415e49;margin:.5rem 0}
+.garden-job{border-top:1px solid #d5c9ae;padding-top:.7rem;display:grid;gap:.4rem}
+.garden-job h3{font-size:1rem}
+.garden-job button{background:#315c49;color:#fff;border:0;border-radius:.65rem;min-height:42px;padding:.45rem .8rem;font:inherit}
+.garden-job button:disabled{background:#ece7da;color:#655e50}
+#job-note:empty{display:none}

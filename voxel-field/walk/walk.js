@@ -308,6 +308,7 @@ async function mapWalk(world,earth,poses) {
 async function play() {
     const chosen=await ResidentChoice.choose();
     const world = await (await getAsset('valley.json')).json();
+    shapeMeadow(world);
     const earth=forestEarth(world),poses=(await (await getAsset('models/tool-poses.json')).json())[chosen];
     let renderer;
     try { renderer = new THREE.WebGLRenderer({antialias:true, alpha:false, powerPreference:'low-power'}); }
@@ -375,8 +376,16 @@ async function play() {
             vec2 local=fract(cell)-.5;
             if(bedData.g>.5 && dot(local,local)<.19*.19)discard;
             float micro=texture2D(soilDetail,soilXZ*3.3).r-.5;
-            float rowLight=.92+micro*.27;
-            diffuseColor.rgb=mix(diffuseColor.rgb,mix(vec3(.085,.045,.027),vec3(.235,.134,.070),smoothstep(-.083,.060,disturbedDepth))*rowLight*(1.+grit*.85),bedData.r);
+            if(bedData.r>.5){
+                vec2 texel=1./vec2(${width}.0,${depth}.0);
+                vec2 neighbor=vec2(texture2D(bedMap,maskUV+vec2(sign(local.x)*texel.x,0.)).r,
+                                   texture2D(bedMap,maskUV+vec2(0.,sign(local.y)*texel.y)).r);
+                vec2 rim=.5-abs(local)+neighbor;
+                float edge=min(rim.x,rim.y)-.032*micro-.026*grit;
+                float cover=smoothstep(.015,.128,edge);
+                vec3 earthColor=mix(vec3(.069,.036,.021),vec3(.27,.16,.086),smoothstep(-.085,.052,disturbedDepth));
+                diffuseColor.rgb=mix(diffuseColor.rgb,earthColor*(1.+micro*.30+grit*.75),cover);
+            }
         `);
     };
     light.applyTerrain(land.material);
@@ -545,7 +554,11 @@ async function play() {
     },person.react);
     const focusRing=new THREE.Mesh(new THREE.RingGeometry(.45,.50,40),
         new THREE.MeshBasicMaterial({color:0xbaf5cf,side:THREE.DoubleSide,transparent:true,opacity:.88,depthWrite:false}));
-    const ringNormal=new THREE.Vector3(),ringAxis=new THREE.Vector3(0,0,1),pinPoint=new THREE.Vector3();
+    focusRing.geometry.rotateX(-Math.PI/2);
+    const ringVertices=focusRing.geometry.attributes.position,pinPoint=new THREE.Vector3();
+    ringVertices.setUsage(THREE.DynamicDrawUsage);
+    focusRing.frustumCulled=false;
+    let ringRevision=-1,ringImprint=-1;
     scene.add(focusRing);
     const spade=await loadGardenSpade();spade.visible=false;scene.add(spade);
     const cottage=createCottageGarden(THREE,scene,world,ground,earth,light);let landscapeRevision=-1;
@@ -670,9 +683,16 @@ async function play() {
         const haul=landing?clamp((now/1000-landing.start)/1.2,0,1):0;
         const work=garden.action,dig=work?.kind==='dig',phase=work?work.time/work.duration:0;
         const equip=cast?clamp((now/1000-cast.time)/1.2,0,1):1;
-        resident.rotation.x=work?work.pitch:0;
-        if(work){resident.rotation.y=work.yaw;resident.position.y=work.floor;person.play(work.kind,24,dt,phase);
-            if(work.kind==='harvest')fitHarvestContacts(joints,work,phase,ground);}
+        const stance=work?THREE.MathUtils.smoothstep(phase,0,.19)*(1-THREE.MathUtils.smoothstep(phase,.83,1)):0;
+        resident.rotation.x=work?work.pitch*stance:0;
+        resident.rotation.z=work?work.roll*stance:0;
+        if(work){
+            work.entryYaw??=resident.rotation.y;
+            const turn=work.yaw-work.entryYaw;
+            resident.rotation.y=work.entryYaw+Math.atan2(Math.sin(turn),Math.cos(turn))*THREE.MathUtils.smoothstep(phase,0,.19);
+            resident.position.y=work.floor;person.play(work.kind,24,dt,phase);
+            fitGardenContacts(person,work,phase,ground);
+        }
         else if(landing)person.play('reel',24,dt);
         else if(cast&&equip<1)person.play('equip',24,dt,equip);
         else if(cast)person.play('fish',24,dt);
@@ -761,9 +781,16 @@ async function play() {
         camera.lookAt(p.x+(cast?(cast.x-p.x)*.23:0),p.y+1.4,p.z+(cast?(cast.z-p.z)*.23:0));
         camera.updateMatrixWorld();
         focusRing.visible=ground(p.x,p.z)>=riverLevel-.05;
-        focusRing.position.set(p.x,ground(p.x,p.z)+.065,p.z);
-        ringNormal.set(ground(p.x-.3,p.z)-ground(p.x+.3,p.z),.6,ground(p.x,p.z-.3)-ground(p.x,p.z+.3)).normalize();
-        focusRing.quaternion.setFromUnitVectors(ringAxis,ringNormal);
+        if(focusRing.visible&&(focusRing.position.x!==p.x||focusRing.position.z!==p.z||earth.hole||
+            ringRevision!==earth.revision||ringImprint!==earth.imprintRevision)){
+            ringRevision=earth.revision;ringImprint=earth.imprintRevision;
+            focusRing.position.set(p.x,ground(p.x,p.z),p.z);
+            for(let i=0;i<ringVertices.count;i++){
+                const height=ground(p.x+ringVertices.getX(i),p.z+ringVertices.getZ(i));
+                ringVertices.setY(i,height-focusRing.position.y+.026);
+            }
+            ringVertices.needsUpdate=true;
+        }
         life.update(now,p,(b,height)=>{
             pinPoint.set(b.x,ground(b.x,b.z)+(height??(b.crop==='wheat'?1.02:.48)),b.z).project(camera);
             if(pinPoint.z < -1||pinPoint.z>1||Math.abs(pinPoint.x)>1||Math.abs(pinPoint.y)>1)return null;

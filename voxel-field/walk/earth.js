@@ -14,8 +14,14 @@ for(const [id,spec] of Object.entries(fishStock)){
     const name={fish:'Приготовленная рыба',perch:'Запечённый окунь',trout:'Запечённая форель'}[id];
     foodStock[id+'Cooked']={name,sale:spec.sale+8};
 }
+const gardenTasks={
+    dug:{label:'Вскопай клетку',bonus:10},
+    sown:{label:'Посади овощи',bonus:15},
+    picked:{label:'Собери урожай',bonus:25}
+};
+const gardenContract={cells:3,pay:24};
 function forestEarth(world){
-    const family={coins:4500,xp:0,dug:0,sown:0,picked:0,harvest:{lettuce:0,carrot:0,wheat:0}};
+    const family={coins:0,workStart:null,xp:0,dug:0,sown:0,picked:0,harvest:{lettuce:0,carrot:0,wheat:0}};
     family.fishUsed={fish:0,perch:0,trout:0};
     family.cooked={fishCooked:0,perchCooked:0,troutCooked:0};
     family.satiety={resident:45,mark:45,lina:45,ilya:45};
@@ -91,8 +97,38 @@ function forestEarth(world){
         const corner=delta[k+dx+dz],middle=delta[k+(ax>=az?dx:dz)];
         return (1-Math.max(ax,az))*delta[k]+Math.abs(ax-az)*middle+Math.min(ax,az)*corner;
     }
+    let lastSave=null;
     function save(){
-        try{localStorage.setItem(storage,JSON.stringify({family,landscape:[...landscape.values()],beds:[...beds.values()],cells:Array.from(changed,k=>[k,delta[k]]),pending}));return true;}catch{return false;}
+        try{
+            // A tab left open on an older balance must never write it back over
+            // a later purchase or claim made by another member of the family.
+            if((localStorage.getItem(storage)??null)!==lastSave){
+                globalThis.location?.reload();return false;
+            }
+            const next=JSON.stringify({family,landscape:[...landscape.values()],beds:[...beds.values()],cells:Array.from(changed,k=>[k,delta[k]]),pending});
+            localStorage.setItem(storage,next);lastSave=next;return true;
+        }catch{return false;}
+    }
+    function level(){return 1+Math.floor(family.xp/50);}
+    function recordTask(key,xp){
+        family[key]++;
+        family.xp+=xp+(family[key]===1?gardenTasks[key].bonus:0);
+        if(key==='picked'&&family.picked%3===0)family.xp+=15;
+    }
+    function workProgress(){
+        return family.workStart===null?0:Math.min(gardenContract.cells,family.dug-family.workStart);
+    }
+    function takeWork(){
+        if(family.workStart!==null)return false;
+        family.workStart=family.dug;
+        if(!save()){family.workStart=null;return false;}
+        revision++;return true;
+    }
+    function collectPay(){
+        if(workProgress()!==gardenContract.cells)return false;
+        const start=family.workStart;family.workStart=null;family.coins+=gardenContract.pay;
+        if(!save()){family.workStart=start;family.coins-=gardenContract.pay;return false;}
+        revision++;return true;
     }
     function alter(k,amount){delta[k]+=amount;changed.add(k);}
     function brush(x,z,radius){
@@ -111,7 +147,7 @@ function forestEarth(world){
         return !world.plants.some(([px,pz,type])=>(type.startsWith('forest_')||type==='wild_rock')&&Math.hypot(px-x,pz-z)<1);
     }
     function scoop(x,z,pile,direction){
-        if(pending||!workable(x,z))return 0;
+        if(pending||bedAt(x,z)||landscapeAt(x,z)||!workable(x,z))return 0;
         let amount=0;
         const center=(z-top)*2*cols+(x-left)*2;
         // Four tiles share a corner sample and two share an edge. Cutting each
@@ -137,7 +173,7 @@ function forestEarth(world){
         beds.set(x+","+z,bed);
         if(turning){soilLooseness.delete(turning);deform(turning);}
         turning=bed;turnTime=0;soilLooseness.set(bed,0);
-        family.dug++;family.xp+=2;
+        recordTask('dug',2);
         pending={x:pile.x,z:pile.z,amount};terrainRevision++;revision++;save();return amount*.25;
     }
     function deposit(fragments){
@@ -236,11 +272,13 @@ function forestEarth(world){
         revision++;return {count:edits.size,cost};
     }
     try{
-        const data=JSON.parse(localStorage.getItem(storage));
+        lastSave=localStorage.getItem(storage)??null;
+        const data=JSON.parse(lastSave);
         const valid=n=>Number.isSafeInteger(n)&&n>=0;
         for(const key of ['coins','xp','dug','sown','picked']){
             if(valid(data?.family?.[key]))family[key]=data.family[key];
         }
+        if(valid(data?.family?.workStart)&&data.family.workStart<=family.dug)family.workStart=data.family.workStart;
         for(const crop of Object.keys(gardenCrops)){
             if(valid(data?.family?.harvest?.[crop]))family.harvest[crop]=data.family.harvest[crop];
         }
@@ -294,8 +332,10 @@ function forestEarth(world){
         const bed=bedAt(x,z);
         const spec=gardenCrops[crop];
         if(!hole||hole.x!==x||hole.z!==z||!bed||bed.crop||!spec||family.coins<spec.price)return false;
-        family.coins-=spec.price;family.xp+=3;family.sown++;
-        bed.crop=crop;bed.planted=Date.now();bed.covered=0;revision++;save();return true;
+        const xp=family.xp;family.coins-=spec.price;recordTask('sown',3);
+        bed.crop=crop;bed.planted=Date.now();bed.covered=0;
+        if(!save()){bed.crop=null;bed.planted=0;family.coins+=spec.price;family.xp=xp;family.sown--;return false;}
+        revision++;return true;
     }
     function closeHole(){
         if(!hole)return;
@@ -309,11 +349,15 @@ function forestEarth(world){
     function harvest(x,z){
         const bed=bedAt(x,z);
         if(!bed?.covered||growth(bed)<1)return false;
-        const crop=bed.crop;family.xp+=5;
-        family.picked++;family.harvest[crop]++;
-        Object.assign(bed,{crop:null,planted:0,covered:0});revision++;save();return true;
+        const {crop,planted,covered}=bed,xp=family.xp;
+        recordTask('picked',5);family.harvest[crop]++;
+        Object.assign(bed,{crop:null,planted:0,covered:0});
+        if(!save()){
+            Object.assign(bed,{crop,planted,covered});family.xp=xp;family.picked--;family.harvest[crop]--;return false;
+        }
+        revision++;return true;
     }
-    return {family,save,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {family,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -404,34 +448,40 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         if(!digging&&!harvesting&&(!bed||bed.crop||!gardenCrops[tool]))return false;
         if(harvesting&&(!bed?.covered||earth.growth(bed)<1))return false;
         const reachPoint=digging?poses.digImpact.toe:poses.plantRelease.origin;
-        const [lx,ly,lz]=reachPoint,approach=Math.atan2(x-p.x,z-p.z);
-        const sides=[0,.55,-.55,1.15,-1.15,2.3,-2.3,Math.PI];
-        if(harvesting){
-            const r=Math.hypot(lx,lz);
-            const score=a=>Math.abs(ground(x-r*Math.sin(approach+a),z-r*Math.cos(approach+a))-ground(x,z))+.009*Math.abs(a);
-            sides.sort((a,b)=>score(a)-score(b));
-        }
-        for(const side of sides){
-            const angle=approach+side;
-            let pitch=0,yaw=0,stand;
-            // Solve the tilted pose against both the floor beneath the boots and
-            // the measured height at the working point on the slope.
+        const ly=reachPoint[1],approach=Math.atan2(x-p.x,z-p.z);
+        const surface=ground(x,z);
+        // Read the hillside at the rim, outside the hollow left by the spade.
+        const gx=(ground(x+.65,z)-ground(x-.65,z))/1.3,gz=(ground(x,z+.65)-ground(x,z-.65))/1.3;
+        let best=null;
+        for(let side=0;side<12;side++){
+            const angle=approach+side*Math.PI/6,dx=Math.sin(angle),dz=Math.cos(angle);
+            let pitch=0,roll=0,yaw,stand,floor;
             for(let i=0;i<5;i++){
-                const tz=lz*Math.cos(pitch)+ly*Math.sin(pitch),reach=Math.hypot(lx,tz);
-                yaw=angle-Math.atan2(lx,tz);
-                stand={x:x-Math.sin(angle)*reach,z:z-Math.cos(angle)*reach};
-                if(harvesting)break;
-                const dy=ground(x,z)-ground(stand.x,stand.z);
-                const ideal=dy+(digging?ly:-.055);
-                const error=ideal-(ly*Math.cos(pitch)-lz*Math.sin(pitch));
-                pitch=clamp(pitch+error/Math.max(.2,-tz),-.52,.52);
+                const reach=tiltedPoint(reachPoint,pitch,roll),r=Math.hypot(reach.x,reach.z);
+                yaw=angle-Math.atan2(reach.x,reach.z);
+                stand={x:x-r*dx,z:z-r*dz};floor=ground(stand.x,stand.z);
+                if(i===4)break;
+                const sy=Math.sin(yaw),cy=Math.cos(yaw),span=.56;
+                // The torso follows the hillside; the ankles handle the smaller
+                // bumps and the lip directly under each foot.
+                const fx=.65*gx+.35*(ground(stand.x+.28,stand.z)-ground(stand.x-.28,stand.z))/span;
+                const fz=.65*gz+.35*(ground(stand.x,stand.z+.28)-ground(stand.x,stand.z-.28))/span;
+                roll=clamp(Math.atan(fx*cy-fz*sy),-.30,.30);
+                pitch=digging?clamp(pitch+(surface-floor+ly-reach.y)/Math.max(.25,-reach.z),-.60,.60)
+                    :clamp(-Math.atan(fx*sy+fz*cy),-.45,.45);
             }
-            if(!earth.workable(stand.x,stand.z))continue;
-            const floor=ground(stand.x,stand.z),surface=ground(x,z);
-            if(Math.abs(floor-surface)>.35)continue;
+            if(!earth.workable(stand.x,stand.z)||Math.abs(floor-surface)>.55)continue;
+            // Prefer an uphill reach and a level pair of feet. On level ground
+            // the shortest approach wins, including when obstacles block it.
+            const score=.045*(1-Math.cos(angle-approach))-.85*(gx*dx+gz*dz)
+                +.19*Math.abs(roll)+.16*Math.abs(surface-floor);
+            if(!best||score<best.score)best={score,pitch,roll,yaw,stand,floor,angle};
+        }
+        if(best){
+            const {pitch,roll,yaw,stand,floor,angle}=best;
             const pile={x:x+Math.cos(angle)*.46,z:z-Math.sin(angle)*.46};
             job={x,z,kind:digging?'dig':harvesting?'harvest':'plant',crop:harvesting?bed.crop:tool,yaw,stand,pile,time:0,duration:digging?2.8:harvesting?2.85:2.7,
-                started:false,volume:0,pitch,floor,surface,maxDepth:0};
+                started:false,volume:0,pitch,roll,floor,surface,maxDepth:0};
             walkTo(stand);hint.hidden=true;return true;
         }
         return false;
@@ -461,10 +511,14 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         }
         job.time=Math.min(job.duration,job.time+dt);
     }
+    function tiltedPoint(v,pitch,roll){
+        const c=Math.cos(roll),s=Math.sin(roll),y=v[0]*s+v[1]*c;
+        return {x:v[0]*c-v[1]*s,y:y*Math.cos(pitch)-v[2]*Math.sin(pitch),
+            z:y*Math.sin(pitch)+v[2]*Math.cos(pitch)};
+    }
     function worldPoint(v){
-        const c=Math.cos(job.pitch),s=Math.sin(job.pitch),z=v[2]*c+v[1]*s;
-        const cy=Math.cos(job.yaw),sy=Math.sin(job.yaw),p=position();
-        return {x:p.x+v[0]*cy+z*sy,y:job.floor+v[1]*c-v[2]*s,z:p.z-v[0]*sy+z*cy};
+        const r=tiltedPoint(v,job.pitch,job.roll),c=Math.cos(job.yaw),s=Math.sin(job.yaw),p=position();
+        return {x:p.x+r.x*c+r.z*s,y:job.floor+r.y,z:p.z-r.x*s+r.z*c};
     }
     // Called after posing the character. In 3D the samples are live joint/tool
     // positions. The Canvas view uses the markers exported from the same clips.
@@ -513,7 +567,12 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         selectMode('walk');
         queue=[{...cell(p),tool}];
     }
-    return {startAt,selectArea:selectMode,begin,drag,finish,cells,update,interact,cancel,get selection(){return selection;},get building(){return tools.includes(mode)||!menu.hidden;},get enabled(){return mode!=='walk';},get action(){return job?.started?job:null;},get flying(){return flying;}};
+    function selectArea(tool){
+        const required=tool==='dig'?2:gardenCrops[tool]?3:1;
+        if(earth.level()<required){message('Доступно с уровня '+required+'.');return;}
+        selectMode(tool);
+    }
+    return {startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return selection;},get building(){return tools.includes(mode)||!menu.hidden;},get enabled(){return mode!=='walk';},get action(){return job?.started?job:null;},get flying(){return flying;}};
 }
 
 function restTool(tool,body,pose){

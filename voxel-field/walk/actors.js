@@ -51,7 +51,7 @@ async function loadForestActor(type, height, model=type) {
         action.timeScale=Math.max(.02,Math.min(2.6,rate/24));
         if(progress!==undefined){action.timeScale=0;action.time=Math.min(.999999,progress)*action.getClip().duration;}
         mixer.update(dt);expression?.update(dt);
-        restoreContacts=name==='harvest';
+        restoreContacts=name==='harvest'||name==='plant'||name==='dig';
         if(restoreContacts)for(const b of contactBones){
             b.position.copy(b.bone.position);b.rotation.copy(b.bone.quaternion);
         }
@@ -104,9 +104,10 @@ function makeCatchFish(){
     fish.userData.coat=coat;return fish;
 }
 
-// Apply contact offsets to the articulated chains after sampling the harvest clip.
+// Apply contact offsets to the articulated chains after sampling the gardening clip.
 // Keep the animation's bend plane and the orientation of the ankle or wrist.
-function fitHarvestContacts(joints,job,t,ground){
+function fitGardenContacts(actor,job,t,ground){
+    const joints=actor.joints;
     const v=()=>new THREE.Vector3(),q=()=>new THREE.Quaternion();
     function aim(bone,from,to){
         if(from.lengthSq()<1e-8||to.lengthSq()<1e-8)return;
@@ -136,12 +137,13 @@ function fitHarvestContacts(joints,job,t,ground){
     const stance=THREE.MathUtils.smoothstep(t,.12,.39)*(1-THREE.MathUtils.smoothstep(t,.62,.94));
     const soles=['l','r'].map(s=>{
         const point=joints['foot'+s].getWorldPosition(v());
-        point.y+=ground(point.x,point.z)-job.floor;
+        const ankleHeight=actor.body.worldToLocal(point.clone()).y;
+        point.y=ground(point.x,point.z)+ankleHeight;
         return point;
     });
     // A recessed furrow needs a deeper squat. Keep both planted feet in place
     // while lowering the pelvis; leaning the actor root would move both boots.
-    const lowering=stance*Math.max(0,Math.min(.36,job.floor-ground(job.x,job.z)+.045));
+    const lowering=job.kind==='dig'?0:stance*Math.max(0,Math.min(.36,job.floor-job.surface+.045));
     if(lowering>0){
         const hip=joints.hips,target=hip.getWorldPosition(v());target.y-=lowering;
         hip.position.copy(hip.parent.worldToLocal(target));hip.updateWorldMatrix(false,true);
@@ -152,11 +154,12 @@ function fitHarvestContacts(joints,job,t,ground){
     }
     // During the grip the fingers meet the crown. The terrain correction fades
     // as the harvested plant comes up towards the chest.
+    if(job.kind==='dig')return;
     const grip=THREE.MathUtils.smoothstep(t,.19,.405)*(1-THREE.MathUtils.smoothstep(t,.55,.83));
     if(grip>0){
         const hand=joints.seedr.getWorldPosition(v());
-        const pull=.034*THREE.MathUtils.smoothstep(t,.44,.52)+.26*THREE.MathUtils.smoothstep(t,.52,.65);
-        const desired=v().set(job.x,ground(job.x,job.z)+.055+pull,job.z);
+        const pull=job.kind==='plant'?0:.034*THREE.MathUtils.smoothstep(t,.44,.52)+.26*THREE.MathUtils.smoothstep(t,.52,.65);
+        const desired=v().set(job.x,(job.kind==='plant'?job.surface+.065:ground(job.x,job.z)+.055+pull),job.z);
         fit(joints.upperarmr,joints.lowerarmr,joints.handr,desired.sub(hand).multiplyScalar(grip));
     }
 }

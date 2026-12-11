@@ -1,6 +1,18 @@
 'use strict';
 const riverLevel = 4.38;
 
+// Add small undulations to the dry meadow before any terrain, props or contacts
+// are sampled. Keep the surveyed waterline and submerged riverbed intact.
+function shapeMeadow(world){
+    for(let j=0;j<world.depth;j++)for(let i=0;i<world.width;i++){
+        const k=j*world.width+i,x=world.x+i-.5,z=world.z+j-.5;
+        const dry=clamp((.5+.5*world.heights[k]-riverLevel-.16)/.80,0,1);
+        const hummock=.105*Math.sin(.82*x+.27*z)*Math.cos(.58*z-.19*x)
+            +.045*Math.sin(1.51*z-.90*x);
+        world.heights[k]+=2*hummock*dry*dry*(3-2*dry);
+    }
+}
+
 function surveyHeight(world, x, z) {
     const u = clamp(x - world.x + .5, 0, world.width - 1.001);
     const v = clamp(z - world.z + .5, 0, world.depth - 1.001);
