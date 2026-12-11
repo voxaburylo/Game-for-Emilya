@@ -63,3 +63,5 @@
 body:has(#level-controls:not([hidden])) :is(#pad,#harvest-pins){display:none}
 #landscape-menu [data-art="foundation-block"]::before{background:transparent url(models/foundation-icon.webp) center/contain no-repeat}
 #landscape-menu [data-art="foundation-brick"]::before{background:transparent url(models/foundation-brick-icon.webp) center/contain no-repeat}
+#landscape-menu [data-art="foundation-white-brick"]::before{background:transparent url(models/foundation-white-brick-icon.webp) center/contain no-repeat}
+#landscape-menu [data-art="foundation-aged-brick"]::before{background:transparent url(models/foundation-aged-brick-icon.webp) center/contain no-repeat}

@@ -492,8 +492,9 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     light?.applyTerrain(yardMaterial);
     const yardMesh=new THREE.Mesh(new THREE.BufferGeometry(),yardMaterial);
     yardMesh.frustumCulled=false;scene.add(yardMesh);
-    const foundationMeshes=['slab','stone','sand','brick'].map(layer=>{
-        const texture=new THREE.TextureLoader().load('models/foundation-'+layer+'.webp');
+    const foundationLayers=['slab','sand',...Object.keys(foundationMaterials)];
+    const foundationMeshes=foundationLayers.map(layer=>{
+        const texture=new THREE.TextureLoader().load('models/foundation-'+layer+'.'+(foundationMaterials[layer]?.extension??'webp'));
         texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
         const material=new THREE.MeshLambertMaterial({map:texture});
         light?.applyTerrain(material);
@@ -501,8 +502,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         mesh.name='foundation-'+layer;mesh.visible=false;scene.add(mesh);
         return mesh;
     });
-    function layFoundation([slab,stone,sand,brick],cell){
-        const wall=cell.finish==='brick'?brick:stone;
+    function layFoundation(layers,cell){
+        const {slab,sand}=layers,finish=foundationFinish(cell),wall=layers[finish];
         const {x,z,deck}=cell;
         const corners=[[x-.5,z-.5],[x-.5,z+.5],[x+.5,z+.5],[x+.5,z-.5]];
         const cap=corners.map(([u,v])=>slab.point(V(u,deck,v),0xffffff,(u+.5)/2,(v+.5)/2));
@@ -516,7 +517,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                 const w=u+(bx-ax)/2,t=v+(bz-az)/2;
                 const y=ground(u,v),h=ground(w,t);
                 const band=(mesh,topA,topB,baseA,baseB)=>{
-                    const scale=mesh===brick?1:.5;
+                    const scale=mesh===wall?foundationMaterials[finish].scale:.5;
                     const point=(px,py,pz)=>mesh.point(V(px,py,pz),0xffffff,(dx?pz:px)*scale,py*scale);
                     mesh.quad(point(u,topA,v),point(u,baseA,v),point(w,baseB,t),point(w,topB,t));
                 };
@@ -624,7 +625,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         visibleSignature=signature;
         for(const mesh of all)mesh.count=0;
         const grit=geometryBuilder(),yard=geometryBuilder();
-        const foundation=foundationMeshes.map(()=>geometryBuilder());
+        const foundation=Object.fromEntries(foundationLayers.map(layer=>[layer,geometryBuilder()]));
         for(const [c,detail] of selected){
             if(c.type==='foundation'){layFoundation(foundation,c);continue;}
             const turn=hash(c.x,c.z,14)*6.283, s=hash(c.x,c.z,7);
@@ -656,7 +657,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             }
         }
         foundationMeshes.forEach((mesh,i)=>{
-            mesh.geometry.dispose();mesh.geometry=foundation[i].finish();
+            mesh.geometry.dispose();mesh.geometry=foundation[foundationLayers[i]].finish();
             mesh.visible=mesh.geometry.index.count>0;
         });
         yardMesh.geometry.dispose();yardMesh.geometry=yard.finish();yardMesh.visible=yardMesh.geometry.index.count>0;
@@ -763,7 +764,7 @@ function drawCottageGardenMap(ctx,earth,ground,x,z,widthMetres,heightMetres,pass
                 const half=foundationMap.naturalWidth/2;
                 ctx.drawImage(foundationMap,(c.x&1)*half,(c.z&1)*half,half,half,left,back,1,1);
             }
-            ctx.strokeStyle=c.finish==='brick'?'#90462f':'#685c48';ctx.lineWidth=.08;ctx.beginPath();
+            ctx.strokeStyle=foundationMaterials[foundationFinish(c)].color;ctx.lineWidth=.08;ctx.beginPath();
             for(const [dx,dz] of [[-1,0],[1,0],[0,1],[0,-1]]){
                 if(earth.foundationAt(c.x+dx,c.z+dz))continue;
                 const u=c.x+dx*.5,v=c.z+dz*.5;

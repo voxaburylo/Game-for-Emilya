@@ -22,8 +22,19 @@ const gardenCrops=Object.freeze({
 });
 const pathMaterials=['dirtPath', 'boardPath', 'path', 'gravelPath', 'brickPath'];
 const borderMaterials=['logEdge', 'boardEdge', 'wovenEdge', 'edge', 'cutEdge'];
-const foundationFinishes=Object.freeze({foundation:'stone',brickFoundation:'brick'});
-const landscapePrices=Object.freeze({foundation:0,brickFoundation:0,dirtPath:4,boardPath:10,gravelPath:9,brickPath:18,logEdge:8,boardEdge:7,wovenEdge:5,cutEdge:12,path:12,tuft:4,cattail:8,meadow:8,rose:18,lavender:14,willow:75,edge:6,unedge:2,clear:3});
+const foundationFinishes=Object.freeze({
+    foundation:'stone',brickFoundation:'brick',whiteBrickFoundation:'white-brick',agedBrickFoundation:'aged-brick'
+});
+const foundationMaterials=Object.freeze({
+    stone:{title:'Каменный фундамент',color:'#685c48',scale:.5,extension:'webp'},
+    brick:{title:'Кирпичный фундамент',color:'#90462f',scale:1,extension:'webp'},
+    'white-brick':{title:'Фундамент из белёного кирпича',color:'#c7c3b8',scale:1,extension:'jpg'},
+    'aged-brick':{title:'Фундамент из состаренного кирпича',color:'#9d6350',scale:.67,extension:'jpg'}
+});
+function foundationFinish(cell){
+    return Object.hasOwn(foundationMaterials,cell.finish)?cell.finish:'stone';
+}
+const landscapePrices=Object.freeze({...Object.fromEntries(Object.keys(foundationFinishes).map(tool=>[tool,0])),dirtPath:4,boardPath:10,gravelPath:9,brickPath:18,logEdge:8,boardEdge:7,wovenEdge:5,cutEdge:12,path:12,tuft:4,cattail:8,meadow:8,rose:18,lavender:14,willow:75,edge:6,unedge:2,clear:3});
 const fishStock={
     fish:{name:'Рыба',sale:12},perch:{name:'Окунь',sale:18},trout:{name:'Форель',sale:28},
     salmon:{name:'Сёмга',sale:32},catfish:{name:'Сом',sale:34}
@@ -369,7 +380,7 @@ function forestEarth(world){
                     highest=Math.max(highest,y);
                 }
                 edits.set(key,{x,z,type:'foundation',finish});
-            }else if((existing.finish??'stone')!==finish){
+            }else if(foundationFinish(existing)!==finish){
                 edits.set(key,{...existing,finish});
             }
             for(const [dx,dz] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]){
