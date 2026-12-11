@@ -492,9 +492,10 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     light?.applyTerrain(yardMaterial);
     const yardMesh=new THREE.Mesh(new THREE.BufferGeometry(),yardMaterial);
     yardMesh.frustumCulled=false;scene.add(yardMesh);
-    const foundationLayers=['slab','sand',...Object.keys(foundationMaterials)];
+    const foundationLayers=['slab','sand',...Object.keys(foundationMaterials),...Object.keys(floorMaterials)];
     const foundationMeshes=foundationLayers.map(layer=>{
-        const texture=new THREE.TextureLoader().load('models/foundation-'+layer+'.'+(foundationMaterials[layer]?.extension??'webp'));
+        const file=Object.hasOwn(floorMaterials,layer)?layer+'.jpg':'foundation-'+layer+'.'+(foundationMaterials[layer]?.extension??'webp');
+        const texture=new THREE.TextureLoader().load('models/'+file);
         texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
         const material=new THREE.MeshLambertMaterial({map:texture});
         light?.applyTerrain(material);
@@ -503,10 +504,11 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         return mesh;
     });
     function layFoundation(layers,cell){
-        const {slab,sand}=layers,finish=foundationFinish(cell),wall=layers[finish];
+        const {sand}=layers,hasFloor=Object.hasOwn(floorMaterials,cell.floor);
+        const slab=hasFloor?layers[cell.floor]:layers.slab,finish=foundationFinish(cell),wall=layers[finish];
         const {x,z,deck}=cell;
         const corners=[[x-.5,z-.5],[x-.5,z+.5],[x+.5,z+.5],[x+.5,z-.5]];
-        const cap=corners.map(([u,v])=>slab.point(V(u,deck,v),0xffffff,(u+.5)/2,(v+.5)/2));
+        const cap=corners.map(([u,v])=>slab.point(V(u,deck,v),0xffffff,(u+.5)/2,(hasFloor?-1:1)*(v+.5)/2));
         slab.quad(...cap);
         for(let side=0;side<4;side++){
             const [ax,az]=corners[side],[bx,bz]=corners[(side+1)%4];
@@ -745,11 +747,11 @@ function cottageMapSprite(type,variant){
     cottageMapSprites.set(key,c);return c;
 }
 
-let yardMap,foundationMap;
+let yardMap;
+const floorMapImages=new Map();
 function drawCottageGardenMap(ctx,earth,ground,x,z,widthMetres,heightMetres,pass='all'){
     const {hash,tile,edges}=cottageShapes,near=[];
     if(!yardMap){yardMap=new Image();yardMap.src='models/yard-materials.webp';}
-    if(!foundationMap){foundationMap=new Image();foundationMap.src='models/foundation-slab.webp';}
     const ready=yardMap.complete&&yardMap.naturalWidth;
     for(const c of earth.landscape.values()){
         if(Math.abs(c.x-x)<=widthMetres*.5+3 && Math.abs(c.z-z)<=heightMetres*.5+5)near.push(c);
@@ -760,6 +762,11 @@ function drawCottageGardenMap(ctx,earth,ground,x,z,widthMetres,heightMetres,pass
         if(c.type==='foundation'){
             const left=c.x-.5,back=c.z-.5;
             ctx.fillStyle='#c7bba5';ctx.fillRect(left,back,1,1);
+            const file=Object.hasOwn(floorMaterials,c.floor)?c.floor+'.jpg':'foundation-slab.webp';
+            if(!floorMapImages.has(file)){
+                const image=new Image();image.src='models/'+file;floorMapImages.set(file,image);
+            }
+            const foundationMap=floorMapImages.get(file);
             if(foundationMap.complete&&foundationMap.naturalWidth){
                 const half=foundationMap.naturalWidth/2;
                 ctx.drawImage(foundationMap,(c.x&1)*half,(c.z&1)*half,half,half,left,back,1,1);

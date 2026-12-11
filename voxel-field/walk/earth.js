@@ -31,10 +31,15 @@ const foundationMaterials=Object.freeze({
     'white-brick':{title:'Фундамент из белёного кирпича',color:'#c7c3b8',scale:1,extension:'jpg'},
     'aged-brick':{title:'Фундамент из состаренного кирпича',color:'#9d6350',scale:.67,extension:'jpg'}
 });
+const floorMaterials=Object.freeze({
+    'laminate-3':'Медовый ламинат',
+    'laminate-8':'Тёмный ламинат',
+    'laminate-4':'Серо-оливковый ламинат'
+});
 function foundationFinish(cell){
     return Object.hasOwn(foundationMaterials,cell.finish)?cell.finish:'stone';
 }
-const landscapePrices=Object.freeze({...Object.fromEntries(Object.keys(foundationFinishes).map(tool=>[tool,0])),dirtPath:4,boardPath:10,gravelPath:9,brickPath:18,logEdge:8,boardEdge:7,wovenEdge:5,cutEdge:12,path:12,tuft:4,cattail:8,meadow:8,rose:18,lavender:14,willow:75,edge:6,unedge:2,clear:3});
+const landscapePrices=Object.freeze({...Object.fromEntries([...Object.keys(foundationFinishes),...Object.keys(floorMaterials)].map(tool=>[tool,0])),dirtPath:4,boardPath:10,gravelPath:9,brickPath:18,logEdge:8,boardEdge:7,wovenEdge:5,cutEdge:12,path:12,tuft:4,cattail:8,meadow:8,rose:18,lavender:14,willow:75,edge:6,unedge:2,clear:3});
 const fishStock={
     fish:{name:'Рыба',sale:12},perch:{name:'Окунь',sale:18},trout:{name:'Форель',sale:28},
     salmon:{name:'Сёмга',sale:32},catfish:{name:'Сом',sale:34}
@@ -408,6 +413,11 @@ function forestEarth(world){
         }else for(const {x,z} of cells){
             const key=x+','+z,old=landscape.get(key);
             if(edits.has(key))continue;
+            if(Object.hasOwn(floorMaterials,tool)){
+                if(old?.type!=='foundation')return {count:0,cost:0,reason:'Выдели только клетки фундамента для укладки пола.'};
+                if(old.floor!==tool)edits.set(key,{...old,floor:tool});
+                continue;
+            }
             if(tool==='clear'){if(old)edits.set(key,null);continue;}
             if(borderMaterials.includes(tool)||tool==='unedge'){
                 if(old?.type!=='flowers')continue;
@@ -581,7 +591,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         menu.hidden=true;design.setAttribute('aria-expanded','false');
         for(const option of menu.querySelectorAll('button[data-tool]'))option.setAttribute('aria-pressed',String(value===option.dataset.tool));
         design.textContent=tools.includes(value)?'Готово':'Предметы';
-        message(Object.hasOwn(foundationFinishes,value)?'Коснись клетки для одного блока или протяни до противоположного угла фундамента.':value==='level-land'?'Начни мазок на нужной высоте. Проведи кистью и отпусти, чтобы выровнять землю.':value==='walk'?'Коснись тропы, чтобы идти, или воды, чтобы рыбачить.':
+        message(Object.hasOwn(floorMaterials,value)?'Коснись блока фундамента или выдели площадь для укладки пола.':Object.hasOwn(foundationFinishes,value)?'Коснись клетки для одного блока или протяни до противоположного угла фундамента.':value==='level-land'?'Начни мазок на нужной высоте. Проведи кистью и отпусти, чтобы выровнять землю.':value==='walk'?'Коснись тропы, чтобы идти, или воды, чтобы рыбачить.':
             borderMaterials.includes(value)||value==='unedge'?'Выбери клумбу для бордюра.':tools.includes(value)?'Коснись земли или выдели участок для оформления.':value==='dig'?'Коснись клетки или протяни палец, чтобы вскопать грядку.':'Выдели вскопанные клетки для посева.');
     }
     function updateCornerButton(){
@@ -741,6 +751,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             const change=earth.decorate(list,mode);
             if(change.reason)message(change.reason);
             else if(change.error)message('Не удалось сохранить изменения.');
+            else if(Object.hasOwn(floorMaterials,mode))message(change.count?'Покрытие уложено. Клеток: '+change.count+'.':'На участке уже уложено это покрытие.');
             else if(Object.hasOwn(foundationFinishes,mode))message(change.count?'Готово блоков: '+change.count+'.':'Здесь уже есть фундамент с такой кладкой.');
             else if(change.count)message('Клеток: '+change.count+' · Потрачено ₵ '+change.cost);
             else if(change.cost)message('Для участка нужно ₵ '+change.cost+'.');
