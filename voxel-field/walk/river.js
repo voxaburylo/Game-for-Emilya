@@ -166,8 +166,7 @@ const riverSandShader=`
         vec2 uv=(slot+mix(vec2(.006),vec2(.994),clamp(local,0.,1.)))*vec2(.5,.25);
         return texture2D(sandAtlas,vec2(uv.x,1.-uv.y)).rgb;
     }
-    vec3 riverSand(vec3 grass,vec2 p,vec2 mapUV){
-        vec2 shore=texture2D(sandMask,mapUV).rg;
+    vec3 riverSand(vec3 grass,vec2 p,vec2 shore){
         if(shore.r>=.996)return grass;
         float m=shore.r*3.-1.5;
         vec2 uv=sandMirror(p*.215+vec2(.14*sin(p.y*.43),.1*cos(p.x*.91)));

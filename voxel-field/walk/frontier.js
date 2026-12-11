@@ -130,21 +130,17 @@ function frontierTint(h,slope){
     return [106+38*stone+60*snow+77*bank,139+2*stone+66*snow+24*bank,76+59*stone+78*snow+38*bank];
 }
 
-function frontierScene(field,scene,mobile,templates,atlas,grain,earth,treeMeshes,treeSlots,waterMat){
+function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMeshes,treeSlots,waterMat){
     const radius=mobile?2:3,lands=[];
-    const groundMat=new THREE.MeshLambertMaterial({vertexColors:true,map:grain});
     const shallow=new THREE.Color(0x5e9f8c),deep=new THREE.Color(0x1f6c78),waterTint=new THREE.Color();
     const leafMat=new THREE.MeshLambertMaterial({map:atlas,alphaTest:.42,side:THREE.DoubleSide});
     const place=new THREE.Object3D();
     let playerX=0,playerZ=0;
     function surface(c){
-        const pos=[],colors=[],uv=[],idx=[],wet=[],n=field.size,stride=n+1;
+        const pos=[],uv=[],idx=[],wet=[],n=field.size,stride=n+1;
         for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
             const k=j*stride+i,y=c.heights[k],x=c.x+i,z=c.z+j;
             pos.push(x,y,z);uv.push(x/4,z/4);
-            const dx=c.heights[i<n?k+1:k-1]-y,dz=c.heights[j<n?k+stride:k-stride]-y;
-            const rgb=frontierTint(y,Math.hypot(dx,dz));
-            colors.push(...rgb.map(v=>(v/255)**1.7*1.7));
             if(i===n||j===n||field.home(x+.5,z+.5))continue;
             idx.push(k,k+stride,k+1,k+1,k+stride,k+stride+1);
             if(Math.min(y,c.heights[k+1],c.heights[k+stride],c.heights[k+stride+1])<riverLevel+.12){
@@ -153,7 +149,6 @@ function frontierScene(field,scene,mobile,templates,atlas,grain,earth,treeMeshes
         }
         const g=new THREE.BufferGeometry();
         g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-        g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
         g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
         g.setIndex(idx);g.computeVertexNormals();c.land=new THREE.Mesh(g,groundMat);
         c.land.receiveShadow=true;scene.add(c.land);lands.push(c.land);
@@ -171,7 +166,7 @@ function frontierScene(field,scene,mobile,templates,atlas,grain,earth,treeMeshes
     }
     function detail(c){
         const dx=Math.max(c.x-playerX,playerX-c.x-field.size,0),dz=Math.max(c.z-playerZ,playerZ-c.z-field.size,0);
-        return Math.hypot(dx,dz)<(c.near?18:12);
+        return Math.hypot(dx,dz)<(c.near?38:30);
     }
     function populate(c){
         c.near=detail(c);c.models=[];c.keys=[];

@@ -653,6 +653,12 @@ async function play() {
     const bedMap=new THREE.DataTexture(bedPixels,width,depth);bedMap.needsUpdate=true;
     const soilArt=await texture('models/soil-turn.webp');
     const soilStroke=new THREE.Vector4(0,0,-2,0);
+    const groundDetailShader=`            float grit=texture2D(soilDetail,soilXZ*.47).r+texture2D(soilDetail,vec2(soilXZ.y,-soilXZ.x)*.23).r-1.;
+            diffuseColor.rgb*=1.+grit*.62;
+            // Large soft patches of lush and sun-dried grass so the ground never looks tiled.
+            float macro=texture2D(soilDetail,soilXZ*.019).r*.6+texture2D(soilDetail,soilXZ*.0071+.31).r*.4;
+            diffuseColor.rgb*=mix(vec3(.86,.95,.80),vec3(1.10,1.04,.86),smoothstep(.32,.68,macro));
+`;
     land.material.onBeforeCompile=shader=>{
         shader.uniforms.sandAtlas={value:sandAtlas};shader.uniforms.sandMask={value:sandMask};
         shader.uniforms.soilArt={value:soilArt};shader.uniforms.soilStroke={value:soilStroke};
@@ -660,12 +666,8 @@ async function play() {
         shader.vertexShader='attribute float soilChurn;varying float disturbedDepth;varying vec2 soilXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;disturbedDepth=soilChurn;');
         shader.fragmentShader=riverSandShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D soilDetail;uniform sampler2D bedMap;varying vec2 soilXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
-            diffuseColor.rgb=riverSand(diffuseColor.rgb,soilXZ,vec2(vMapUv.x,1.-vMapUv.y));
-            float grit=texture2D(soilDetail,soilXZ*.47).r+texture2D(soilDetail,vec2(soilXZ.y,-soilXZ.x)*.23).r-1.;
-            diffuseColor.rgb*=1.+grit*.62;
-            // Large soft patches of lush and sun-dried grass so the ground never looks tiled.
-            float macro=texture2D(soilDetail,soilXZ*.019).r*.6+texture2D(soilDetail,soilXZ*.0071+.31).r*.4;
-            diffuseColor.rgb*=mix(vec3(.86,.95,.80),vec3(1.10,1.04,.86),smoothstep(.32,.68,macro));
+            diffuseColor.rgb=riverSand(diffuseColor.rgb,soilXZ,texture2D(sandMask,vec2(vMapUv.x,1.-vMapUv.y)).rg);
+${groundDetailShader}
             vec2 cell=soilXZ-vec2(${x0.toFixed(1)},${z0.toFixed(1)});
             vec2 maskUV=(floor(cell)+.5)/vec2(${width}.0,${depth}.0);
             vec4 bedData=texture2D(bedMap,maskUV);
@@ -878,7 +880,32 @@ async function play() {
         if(isTree){mesh.userData.trunks=entries;treeMeshes.push(mesh);}
         scene.add(mesh);
     }));
-    const wilderness=frontierScene(field,scene,mobile,templates,await texture('map-sprites.png'),grain,earth,treeMeshes,treeSlots,water.material);
+    const [grass,rock]=await Promise.all(['grass','stone'].map(kind=>texture('../district/textures/district_terrain_'+kind+'.png')));
+    const outsideMaterial=new THREE.MeshLambertMaterial({map:land.material.map});
+    outsideMaterial.onBeforeCompile=shader=>{
+        Object.assign(shader.uniforms,{grassTile:{value:grass},rockTile:{value:rock},soilDetail:{value:grain},
+            sandAtlas:{value:sandAtlas},sandMask:{value:sandMask}});
+        shader.vertexShader='varying vec3 terrainPoint;varying float incline;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+            '#include <begin_vertex>\nterrainPoint=position;incline=1.-normal.y;');
+        shader.fragmentShader=riverSandShader+'uniform sampler2D grassTile,rockTile,soilDetail;varying vec3 terrainPoint;varying float incline;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+            vec2 soilXZ=terrainPoint.xz;
+            vec2 span=vec2(${width-1}.0,${depth-1}.0);
+            vec2 homeUV=(soilXZ-vec2(${x0},${z0}))/span;
+            vec2 edge=clamp(homeUV,0.,1.);
+            float blend=smoothstep(0.,5.,length((homeUV-edge)*span));
+            vec2 uv=sandMirror(soilXZ*.31);
+            float stone=smoothstep(.08,.38,incline+(terrainPoint.y-25.)*.009);
+            vec3 groundColor=mix(texture2D(grassTile,uv).rgb,texture2D(rockTile,uv).rgb,stone);
+            groundColor=mix(groundColor,vec3(.81,.84,.83),smoothstep(44.,55.,terrainPoint.y)*(1.-incline));
+            groundColor=mix(texture2D(map,vec2(edge.x,1.-edge.y)).rgb,groundColor,blend);
+            float height=terrainPoint.y-${riverLevel.toFixed(2)};
+            float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27);
+            vec2 shore=mix(texture2D(sandMask,edge).rg,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.),blend);
+            diffuseColor.rgb=riverSand(groundColor,soilXZ,shore);
+            ${groundDetailShader}
+        `);
+    };
+    const wilderness=frontierScene(field,scene,mobile,templates,await texture('map-sprites.png'),outsideMaterial,earth,treeMeshes,treeSlots,water.material);
     // Small contact shadows follow the feet without a second scene render.
     const pixels=new Uint8Array(32*32*4);
     for(let y=0;y<32;y++) for(let x=0;x<32;x++){
