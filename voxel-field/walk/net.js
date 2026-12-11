@@ -139,6 +139,8 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             o.tag.position.set(o.x,y+2.15,o.z);
         }
     }
+    const people=()=>[...others.values()].map(o=>({name:o.name||'Гость',uid:o.uid,friend:!!(o.uid&&friendsApi?.isFriend(o.uid)),x:o.x,z:o.z}));
+    window.riversidePeople=people;   // for «Карта мира» (frontier.js)
     return {update,get online(){return online;},get players(){return others.size+1;},
-        get people(){return [...others.values()].map(o=>({name:o.name||'Гость',uid:o.uid,friend:!!(o.uid&&friendsApi?.isFriend(o.uid)),x:o.x,z:o.z}));}};
+        get people(){return people();}};
 }

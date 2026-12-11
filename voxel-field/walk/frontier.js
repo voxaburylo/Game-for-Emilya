@@ -357,6 +357,14 @@ function bindFrontierAtlas(world,position,travel){
                 const tx=Math.min(w-ctx.measureText(name).width-2,px+5),ty=Math.max(11,py-3);
                 ctx.strokeText(name,tx,ty);ctx.fillText(name,tx,ty);
             }
+            // other players (net.js): friends green, the rest red
+            for(const o of (typeof window.riversidePeople==='function'?window.riversidePeople():[])){
+                const px=w/2+(o.x-cx)/metres,py=h/2-(o.z-cz)/metres;
+                if(px<0||py<0||px>=w||py>=h)continue;
+                ctx.fillStyle=o.friend?'#2fa35a':'#d9534f';ctx.beginPath();ctx.arc(px,py,3.5,0,Math.PI*2);ctx.fill();ctx.stroke();
+                if(!overview||o.friend){const name=(o.friend?'💚 ':'')+o.name,tx=Math.min(w-ctx.measureText(name).width-2,px+5),ty=Math.max(11,py-4);
+                    ctx.fillStyle='#fff';ctx.strokeText(name,tx,ty);ctx.fillText(name,tx,ty);}
+            }
             ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(w/2+(p.x-cx)/metres,h/2-(p.z-cz)/metres,3,0,Math.PI*2);ctx.fill();ctx.stroke();
         }
         here.textContent='Вы здесь · X '+Math.round(p.x)+' · Z '+Math.round(p.z)+'   |   '+(overview?'8,2 × 8,2 км':'Ширина карты '+w*metres+' м');

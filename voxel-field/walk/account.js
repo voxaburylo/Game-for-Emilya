@@ -118,7 +118,7 @@ const Account=(()=>{
 .account-note{font-size:13px;color:#5b6a60;margin:4px 0 8px}
 .account-error{color:#b3352a;font-weight:600;min-height:1.2em;margin:4px 0 8px}
 .account-box button[type=submit]{width:100%}
-.account-guest{display:block;margin:10px auto 0;border:0;background:none;color:#5b6a60;text-decoration:underline;font:14px system-ui}
+.account-box .account-guest{display:block;width:auto;min-height:0;margin:10px auto 0;padding:4px 8px;border:0!important;background:none!important;box-shadow:none!important;color:#5b6a60!important;text-decoration:underline;font:14px system-ui;text-shadow:none}
 body.signed-in .resident-choice .nick-field{display:none}`;
     document.head.append(css);
     if(typeof ResidentChoice!=='undefined'){

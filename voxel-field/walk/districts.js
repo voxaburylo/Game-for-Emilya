@@ -48,7 +48,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
 #district-map .dm-view canvas{width:100%;height:100%;display:block}
 #district-map .dm-labels{position:absolute;inset:0;pointer-events:none}
 #district-map .dm-labels span{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;font:700 12px system-ui;padding:3px 8px;border-radius:999px;background:#fbfaf3e6;color:#24302a;box-shadow:0 1px 4px #0003;pointer-events:auto;cursor:pointer}
-#district-map .dm-labels span.p{background:#d9534f;color:#fff}#district-map .dm-labels span.me{background:#2a6fdb;color:#fff;transform:translate(-50%,30%)}
+#district-map .dm-labels span.p{background:#d9534f;color:#fff}#district-map .dm-labels span.p.friend{background:#2f8f4e}#district-map .dm-labels span.me{background:#2a6fdb;color:#fff;transform:translate(-50%,30%)}
 #district-map .dm-labels span i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
 #district-map .dm-hint{position:absolute;left:10px;bottom:8px;font:600 11px system-ui;color:#fff;text-shadow:0 1px 3px #000a;pointer-events:none}
 #district-map aside{grid-row:2;min-height:0;overflow:auto;padding:0 10px 10px;display:flex;flex-direction:column;gap:6px}
@@ -232,7 +232,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
             e.onclick=onclick||null;
         };
         for(const d of D)put(d.name,d.x,field.mapHeight(d.x,d.z)+(d.home?12:9),d.z,`<i style="background:${d.color}"></i>${d.name}${d.home?' 🏠':''}`,'',()=>go(d.x,d.z));
-        ps.forEach((o,i)=>put('pl'+i+(o.friend?'f':''),o.x,field.mapHeight(o.x,o.z)+13,o.z,(o.friend?'💚 ':'')+o.name,'p',()=>go(o.x+1.5,o.z+1.5)));
+        ps.forEach((o,i)=>put('pl'+i+(o.friend?'f':''),o.x,field.mapHeight(o.x,o.z)+13,o.z,(o.friend?'💚 ':'')+o.name,o.friend?'p friend':'p',()=>go(o.x+1.5,o.z+1.5)));
         put('me',p.x,field.mapHeight(p.x,p.z),p.z,'Вы','me');
         for(const [k,e] of labelEls)if(!used.has(k)){e.remove();labelEls.delete(k);}
         spreadLabels(shown,W,H);
