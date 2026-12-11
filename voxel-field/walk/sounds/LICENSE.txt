@@ -1,0 +1,12 @@
+Sounds in this folder (all CC0 1.0, public domain: https://creativecommons.org/publicdomain/zero/1.0/)
+
+steps-grass/wood/stone/gravel/carpet.mp3
+  Kenney "Impact Sounds" (www.kenney.nl), footstep_grass/wood/concrete/snow/carpet_000-004.ogg.
+  Trimmed, levelled, packed several steps per file (one every 0.9 s), mono mp3.
+steps-dirt.mp3
+  Kenney "RPG Audio" (www.kenney.nl), footstep00-03, 06-08.ogg. Same processing.
+river-loop.mp3, wind-loop.mp3
+  "Ninja Adventure" asset pack by Pixel-boy and AAA (https://pixel-boy.itch.io/ninja-adventure-asset-pack),
+  Audio/Sounds/Ambient/River.wav and Wind.wav. Made into seamless loops (crossfade), levelled, mono mp3.
+
+Copies were taken from github.com/series-ai/jam-ready-assets, which keeps each pack's original License.txt.
