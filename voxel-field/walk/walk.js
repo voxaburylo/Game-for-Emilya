@@ -1039,6 +1039,7 @@ ${paint.bedShader}
     const chips=woodChips(scene);
     const spade=await loadGardenSpade();spade.visible=false;scene.add(spade);
     const cottage=createCottageGarden(THREE,scene,world,ground,earth,light);
+    const roofs=createRoofs(THREE,scene,earth);
     const furniture=createFurniture(THREE,scene,{earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
@@ -1302,7 +1303,7 @@ ${paint.bedShader}
     let last=0, elapsed=0, stuck=0,strideSpeed=0,runningGait=false;
     function frame(now) {
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;paceRenderer(dt);fieldWind.update(elapsed);
-        furniture.update();syncPanelButton();updateWallView();updateBuildCamera(dt);net.update(dt);farm.update(dt,resident.position);
+        furniture.update();syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update();net.update(dt);farm.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active;
         const f=garden.building||city.busy?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=garden.building||city.busy?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
