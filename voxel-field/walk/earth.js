@@ -90,6 +90,8 @@ function emptyFishStock(suffix=''){
     return Object.fromEntries(Object.keys(fishStock).map(id=>[id+suffix,0]));
 }
 const startingCoins=300;
+// Брёвна от срубленных деревьев можно продать через телефон.
+const logSale=4;
 const handTools={
     spade:{name:'Лопата',price:12,use:'Вскопать землю'},
     rod:{name:'Удочка',price:16,use:'Рыбачить'},
@@ -196,6 +198,12 @@ function forestEarth(world){
         return family.harvest[id]??family.cooked[id]??0;
     }
     function useFood(id,action,hero){
+        if(id==='log'){
+            if(action!=='sell'||family.logs<1)return false;
+            family.logs--;family.coins+=logSale;
+            if(!save()){family.logs++;family.coins-=logSale;return false;}
+            revision++;return true;
+        }
         if(!Object.hasOwn(foodStock,id)||!Object.hasOwn(family.satiety,hero)||quantity(id)<1)return false;
         const raw=Object.hasOwn(fishStock,id),ready=Object.hasOwn(family.cooked,id),wild=Object.hasOwn(wildGoods,id);
         if(action==='cook'&&!raw || action==='eat'&&(!raw&&!ready&&!wild||satiety(hero)>=100))return false;
@@ -1452,7 +1460,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(job.kind==='pickup'){
             if(!job.finished&&job.time>=job.duration*.52){
                 job.finished=true;
-                message(earth.collectLogs(job.x,job.z)?'Подобрано: 3 бревна':'Не удалось подобрать брёвна.');
+                message(earth.collectLogs(job.x,job.z)?'Подобрано: 3 бревна · продать можно через телефон, ₵ '+logSale+' за штуку':'Не удалось подобрать брёвна.');
             }
             if(job.time>=job.duration)job=null;
             return;
