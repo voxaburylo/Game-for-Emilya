@@ -47,50 +47,108 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     function open(p,event,area=false){
         areaSeeds=area;menuPoint={x:event.clientX,y:event.clientY};
         cell={x:Math.round(p.x),z:Math.round(p.z)};
-        profile.hidden=goals.hidden=true;drawMenu();panel.hidden=false;
+        hidePantry();goals.hidden=true;drawMenu();panel.hidden=false;
         const r=panel.getBoundingClientRect();
         panel.style.left=Math.max(8,Math.min(innerWidth-r.width-8,event.clientX-r.width/2))+'px';
         panel.style.top=Math.max(8,Math.min(innerHeight-r.height-8,event.clientY-r.height-12))+'px';
     }
+    const toggle=find('hero-toggle'),phone=find('sale-phone');
+    const pantry=find('produce'),detail=find('pantry-detail'),note=find('food-note'),sales=find('sale-stock');
+    const art={lettuce:'harvest-lettuce',carrot:'garden-carrot',wheat:'harvest-wheat',fish:'fishing-silver-fish',
+        perch:'fishing-perch',trout:'fishing-trout',fishCooked:'kitchen-meal',perchCooked:'kitchen-meal',troutCooked:'kitchen-meal'};
+    const groups=[['Урожай',gardenCrops],['Улов',fishStock],['Готовые блюда',family.cooked]];
+    let selected=null,visibleSatiety=-1,stockKey=null;
+    const tiles=new Map();
+    find('satiety-hero').textContent=names[hero];
+    function hidePantry(){
+        profile.hidden=true;toggle.setAttribute('aria-expanded','false');
+    }
+    function dismissPantry(){
+        hidePantry();toggle.focus();
+    }
     find('close-actions').onclick=close;
     document.addEventListener('pointerdown',e=>{if(!panel.contains(e.target))close();
         if(!goals.contains(e.target)&&!find('goals-toggle').contains(e.target))goals.hidden=true;
-        if(!profile.contains(e.target)&&!find('hero-toggle').contains(e.target))profile.hidden=true;
+        if(!profile.hidden&&!phone.open&&!profile.contains(e.target)&&!toggle.contains(e.target))hidePantry();
     },true);
-    document.addEventListener('keydown',e=>{if(e.key==='Escape'){close();goals.hidden=profile.hidden=true;}});
+    document.addEventListener('keydown',e=>{
+        if(e.key!=='Escape'||phone.open)return;
+        close();goals.hidden=true;
+        if(!profile.hidden){if(selected)showShelf();else dismissPantry();}
+    });
     find('goals-toggle').onclick=()=>{goals.hidden=!goals.hidden;};
-    find('hero-toggle').onclick=()=>{profile.hidden=!profile.hidden;if(!profile.hidden){find('food-note').textContent='';inventory();}};
-    const phone=find('sale-phone');
-    let visibleSatiety=-1;
-    function inventory(){
-        const satiety=earth.satiety(hero);visibleSatiety=satiety;
-        find('satiety').textContent='Сытость · '+satiety+' / 100';
-        const pantry=find('produce'),sales=find('sale-stock');
-        pantry.replaceChildren();sales.replaceChildren();
-        const items=Object.entries(foodStock).filter(([id])=>earth.quantity(id)>0);
-        if(!items.length){pantry.textContent='Запасы пока пусты.';sales.textContent='Пока нечего продать.';}
-        for(const [id,spec] of items){
-            const count=earth.quantity(id),label=spec.name+' × '+count;
-            const group=document.createElement('div');group.className='food-stack';
-            const name=document.createElement('strong');name.textContent=label;group.append(name);
-            const button=(parent,label,action,disabled=false)=>{
-                const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=disabled;
-                b.onclick=()=>{
-                    const ok=earth.useFood(id,action,hero);
-                    if(ok&&action==='eat')react(Object.hasOwn(fishStock,id)?'sad':'smile');
-                    const result=action==='sell'?spec.name+' −1 · +₵ '+spec.sale:action==='cook'?'Готово. Рыба в запасах.':
-                        Object.hasOwn(fishStock,id)?'Сырая рыба невкусная. Сытость +'+Math.min(5,100-satiety)+'.':'Вкусно! Сытость +'+Math.min(25,100-satiety)+'.';
-                    find(action==='sell'?'sale-note':'food-note').textContent=ok?result:'Действие недоступно.';
-                    inventory();
-                };parent.append(b);
-            };
-            if(Object.hasOwn(fishStock,id)){
-                button(group,'Приготовить','cook');
-                button(group,'Съесть без готовки · +5','eat',satiety>=100);
-            }else if(Object.hasOwn(family.cooked,id))button(group,'Съесть · +25','eat',satiety>=100);
-            pantry.append(group);
-            button(sales,label+' · Продать за ₵ '+spec.sale,'sell');
+    toggle.onclick=()=>{
+        if(!profile.hidden){dismissPantry();return;}
+        selected=null;note.textContent='';profile.hidden=false;toggle.setAttribute('aria-expanded','true');
+        inventory();find('pantry-scroll').scrollTop=0;find('pantry-close').focus();
+    };
+    find('pantry-close').onclick=dismissPantry;
+    function showShelf(){
+        const last=selected;selected=null;note.textContent='';renderDetail();
+        (tiles.get(last)||find('pantry-close')).focus();
+    }
+    find('pantry-back').onclick=showShelf;
+    function use(id,action){
+        const before=earth.satiety(hero),ok=earth.useFood(id,action,hero);
+        if(ok&&action==='eat')react(Object.hasOwn(fishStock,id)?'sad':'smile');
+        const result=action==='sell'?'Продано · +₵ '+foodStock[id].sale:
+            action==='cook'?'Блюдо готово.':
+            'Сытость +'+(earth.satiety(hero)-before);
+        (action==='sell'?find('sale-note'):note).textContent=ok?result:'Сейчас это недоступно.';
+        if(ok&&action==='cook')selected=id+'Cooked';
+        inventory();
+        if(action==='sell'){
+            (sales.querySelector('[data-sale="'+id+'"]')||sales.querySelector('button')||find('phone-close')).focus();
+        }else (selected?find('pantry-back'):find('pantry-close')).focus();
+    }
+    function renderDetail(){
+        pantry.hidden=!!selected;detail.hidden=!selected;
+        if(!selected)return;
+        const id=selected,isRaw=Object.hasOwn(fishStock,id),actions=find('food-actions');
+        find('food-picture').setAttribute('data-art',art[id]);
+        find('food-name').textContent=foodStock[id].name;
+        find('food-count').textContent='В запасе: '+earth.quantity(id);
+        actions.replaceChildren();
+        function action(label,fn,primary=false,disabled=false){
+            const button=document.createElement('button');button.type='button';button.className=primary?'food-primary':'food-secondary';
+            button.textContent=label;button.disabled=disabled;button.onclick=fn;actions.append(button);
         }
+        if(isRaw)action('Приготовить',()=>use(id,'cook'),true);
+        if(isRaw||Object.hasOwn(family.cooked,id)){
+            const gain=Math.min(100-visibleSatiety,isRaw?5:25);
+            action(gain?(isRaw?'Съесть без готовки':'Съесть')+' · +'+gain+' сытости':'Сытость полная',()=>use(id,'eat'),!isRaw,!gain);
+        }else{
+            const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+foodStock[id].sale+' за штуку.';actions.append(price);
+        }
+    }
+    function inventory(){
+        const current=earth.satiety(hero),satietyChanged=current!==visibleSatiety;
+        visibleSatiety=current;find('satiety').textContent=current+' / 100';find('satiety-meter').value=current;
+        const key=Object.keys(foodStock).map(id=>earth.quantity(id)).join(',');
+        if(selected&&earth.quantity(selected)===0)selected=null;
+        if(key!==stockKey){
+            stockKey=key;tiles.clear();pantry.replaceChildren();sales.replaceChildren();
+            for(const [label,stock] of groups){
+                const ids=Object.keys(stock).filter(id=>earth.quantity(id)>0);
+                if(!ids.length)continue;
+                const section=document.createElement('section'),heading=document.createElement('h3'),grid=document.createElement('div');
+                heading.textContent=label;grid.className='pantry-grid';section.append(heading,grid);pantry.append(section);
+                for(const id of ids){
+                    const spec=foodStock[id],count=earth.quantity(id);
+                    const tile=document.createElement('button'),name=document.createElement('span'),quantity=document.createElement('small');
+                    tile.type='button';tile.className='pantry-tile';tile.setAttribute('data-art',art[id]);
+                    tile.setAttribute('aria-label',spec.name+', в запасе '+count);name.textContent=spec.name;quantity.textContent='×'+count;
+                    tile.append(name,quantity);tiles.set(id,tile);grid.append(tile);
+                    tile.onclick=()=>{selected=id;note.textContent='';renderDetail();find('pantry-scroll').scrollTop=0;find('pantry-back').focus();};
+                    const sell=document.createElement('button'),price=document.createElement('b');
+                    sell.type='button';sell.setAttribute('data-sale',id);sell.setAttribute('data-art',art[id]);sell.textContent=spec.name+' × '+count;
+                    price.textContent='₵ '+spec.sale;sell.append(price);sell.onclick=()=>use(id,'sell');sales.append(sell);
+                }
+            }
+            if(!tiles.size){pantry.textContent='Пока пусто. Здесь появятся урожай и улов.';sales.textContent='Пока нечего продать.';}
+        }
+        if(!selected||satietyChanged||detail.hidden||find('food-name').textContent!==foodStock[selected].name||
+            find('food-count').textContent!=='В запасе: '+earth.quantity(selected))renderDetail();
     }
     function openPhone(){
         find('life-menu').open=false;inventory();find('sale-note').textContent='';phone.showModal();

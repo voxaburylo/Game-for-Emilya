@@ -7,8 +7,14 @@
 <button id="center" data-art="town-compass" type="button">К началу тропы</button><a data-art="room" href="../?world=riverside&amp;engine=luanti">Полная игра</a></div></details>
 <button id="goals-toggle" data-art="utility-checklist" class="life-card"><b>Задачи</b><span id="goal-name"></span></button>
 <section id="goals-panel" class="life-card" hidden><h2>Задачи</h2><ul id="goals-list"></ul></section>
-<button id="hero-toggle" class="life-card"><img id="hero-face" alt=""><b id="hero-name"></b></button>
-<section id="hero-panel" class="life-card" hidden><h2>Запасы семьи</h2><p id="satiety"></p><div id="produce"></div><p id="food-note" role="status"></p><button id="open-phone" data-art="life-phone">Телефон</button></section>
+<button id="hero-toggle" aria-controls="hero-panel" aria-expanded="false" class="life-card"><img id="hero-face" alt=""><b id="hero-name"></b></button>
+<section id="hero-panel" class="life-card" aria-labelledby="pantry-title" hidden>
+<div class="pantry-head"><h2 id="pantry-title">Кладовая</h2><button id="pantry-close" type="button" aria-label="Закрыть кладовую">×</button></div>
+<div class="pantry-vitals"><label for="satiety-meter"><span id="satiety-hero"></span> · сытость</label><span id="satiety"></span><progress id="satiety-meter" value="0" max="100"></progress></div>
+<div id="pantry-scroll"><div id="produce"></div><div id="pantry-detail" hidden><button id="pantry-back" type="button">‹ Все продукты</button><div class="food-item"><i id="food-picture" aria-hidden="true"></i><div><h3 id="food-name"></h3><span id="food-count"></span></div></div><div id="food-actions"></div></div></div>
+<output id="food-note" role="status"></output>
+<button id="open-phone" type="button" data-art="life-phone">Продажа через телефон<span aria-hidden="true">›</span></button>
+</section>
 <div id="hero-thought" aria-hidden="true" hidden><span id="thought-picture"></span><i id="harvest-smile" data-art="emotions-grin" hidden></i></div>
 <div id="harvest-pins"></div>
 <section id="cell-actions" class="life-card" aria-label="Действия на участке" hidden><div><h2 id="action-title"></h2><button id="close-actions" data-art="cancel" aria-label="Закрыть"></button></div><div id="action-list"></div></section>
@@ -24,6 +30,6 @@
 <button data-tool="walk" data-art="arrow">Вернуться к прогулке</button></section>
 <div id="gardening"><button id="design" data-art="tools" aria-controls="landscape-menu" aria-expanded="false">Стройка</button></div>
 <button id="area-cancel" hidden>Отменить выделение</button>
-<dialog id="sale-phone" aria-labelledby="phone-title"><header><h2 id="phone-title">Телефон · Продажа</h2><button id="phone-close" aria-label="Закрыть">×</button></header><p>Тестовая продажа по одной штуке. Здесь появятся рынок и доска объявлений.</p><div id="sale-stock"></div><output id="sale-note" role="status"></output></dialog>
+<dialog id="sale-phone" aria-labelledby="phone-title"><header><h2 id="phone-title">Продажа</h2><button id="phone-close" aria-label="Закрыть">×</button></header><p>Выбери продукт, чтобы продать одну штуку.</p><div id="sale-stock"></div><output id="sale-note" role="status"></output></dialog>
 <p id="hint">Джойстик — идти. Свайп — осмотреться. Коснись реки, чтобы забросить удочку.</p>
 <script src="three.min.js"></script><script src="gltf-loader.js"></script><script src="clothing.js"></script><script src="wardrobe.js"></script><script src="face-shape.js"></script><script src="face-editor.js"></script><script src="residents.js"></script><script src="actors.js"></script><script src="tools.js"></script><script src="turned-soil.js"></script><script src="garden-plants.js"></script><output id="plot-size" hidden aria-live="off"></output><script src="clods.js"></script><script src="plot-selection.js"></script><script src="cottage-garden.js"></script><script src="garden-light.js"></script><script src="life-hud.js"></script><script src="earth.js"></script><script src="river.js"></script><script src="wildlife.js"></script><script src="walk.js"></script></body></html>

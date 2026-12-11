@@ -43,7 +43,7 @@
 #life-menu a,#life-menu button,#life-menu #center{display:flex;align-items:center;gap:8px;min-height:44px;background:transparent;color:#493925}
 #life-menu button:hover,#life-menu a:hover{background:#e9d7b9}
 #life-menu button#life-sound{padding-left:10px}
-#landscape-menu h2,#goals-panel h2,#hero-panel h2,.resident-choice h1 {
+.resident-choice h1 {
     justify-self:center;box-sizing:border-box;width:fit-content;max-width:100%;
     margin:0 auto 9px;padding:5px 24px 9px;line-height:1.2;color:white;
     background:url(title-ribbon.webp) center/100% 100% no-repeat;text-shadow:0 1px 2px #19495d;text-align:center;
@@ -123,20 +123,80 @@
     @keyframes smile-arrive{from{opacity:0;transform:scale(.6)}to{opacity:1;transform:scale(1)}}
 }
 #fish-reward::before,#catch::before{--icon-size:26px;margin-right:4px;vertical-align:-6px}
-#goals-panel h2{background-image:url(gold-ribbon.webp);color:#583716;text-shadow:none;padding:8px 24px 10px}
-#hero-panel h2{background-image:url(coral-ribbon.webp);color:#4e231a;text-shadow:none;padding:8px 24px 10px}
-
 #gardening{top:max(10px,env(safe-area-inset-top));right:calc(max(10px,env(safe-area-inset-right)) + 52px);bottom:auto}
 #landscape-menu{top:calc(max(10px,env(safe-area-inset-top)) + 51px);bottom:auto}
 #area-cancel{position:fixed;top:calc(max(10px,env(safe-area-inset-top)) + 56px);right:12px}
-#hero-panel{width:min(330px,89vw);max-height:65dvh;overflow:auto}
-.food-stack{padding:6px 0;border-bottom:1px solid #d6c4a6}
-.food-stack strong{display:block}.food-stack button,#open-phone,#sale-stock button,#phone-close{min-height:44px;font-size:14px}
-#sale-phone{box-sizing:border-box;width:min(350px,92vw);max-height:82dvh;overflow:auto;color:#493725;background:#fff4e1;border:2px solid #c6a785;border-radius:18px;padding:16px;font:15px system-ui}
-#sale-phone::backdrop{background:#26382eb9}
-#sale-phone header{position:static;pointer-events:auto;display:flex;justify-content:space-between}
-#sale-phone h2{font-size:19px;margin:0}#sale-stock{display:grid;gap:4px}#sale-note{display:block;margin-top:8px}
-
 body:has(#life-hud[hidden]) #gardening,body:has(#design[aria-expanded=true],#design[aria-pressed=true]) :is(#pad,#harvest-pins){visibility:hidden}
 
 [data-art="garden-spade"]{--sheet:url(wardrobe/clothes/spade-views.webp);--grid:500% 100%;--col:0%;--row:0%}
+
+/* The pantry stays anchored to the resident. Only its contents scroll. */
+#life-hud #hero-panel,#sale-phone{
+    --ink:#25382e;--muted:#516357;--line:#d8ddcd;--paper:#faf9f1;
+    color:var(--ink);background:var(--paper);border:1px solid #bdc8b8;border-image:none;
+    border-radius:18px;box-shadow:0 10px 32px #17291e35;font-family:system-ui,sans-serif;
+}
+#life-hud #hero-panel:not([hidden]){
+    display:flex;flex-direction:column;overflow:hidden;padding:0;width:350px;
+    max-width:calc(100vw - var(--inset-l) - var(--inset-r));
+    max-height:min(550px,calc(100dvh - var(--bottom) - var(--top) - 72px));
+    bottom:calc(var(--bottom) + 58px);
+}
+#hero-panel .pantry-head,#sale-phone header{
+    display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 10px 4px 18px;flex:none;
+}
+#life-hud #pantry-title,#sale-phone h2,#life-hud #goals-panel h2,#landscape-menu h2{
+    font:600 23px/1.18 Georgia,serif;letter-spacing:-.025em;margin:0;color:#25382e;text-align:left;
+}
+#life-hud #goals-panel h2,#landscape-menu h2{font-size:20px;margin:2px 0 10px}
+#pantry-close,#phone-close{width:44px;height:44px;padding:0;font:24px/1 system-ui;color:#506255;background:transparent;border-radius:12px}
+#hero-panel .pantry-vitals{display:grid;grid-template-columns:1fr auto;gap:6px 12px;align-items:center;
+    padding:0 18px 14px;border-bottom:1px solid var(--line);font-size:13px;color:var(--muted);flex:none}
+#satiety{font-weight:650;font-variant-numeric:tabular-nums;color:var(--ink)}
+#satiety-meter{width:100%;height:6px;grid-column:1/-1;appearance:none;border:0;border-radius:6px;overflow:hidden;background:#e1e6d6;color:#68845a}
+#satiety-meter::-webkit-progress-bar{background:#e1e6d6}#satiety-meter::-webkit-progress-value{background:#68845a;border-radius:6px}
+#satiety-meter::-moz-progress-bar{background:#68845a}
+#pantry-scroll{min-height:0;overflow:auto;overscroll-behavior:contain;padding:12px 16px 16px}
+#produce{margin:0}#produce section+section{margin-top:13px}
+#produce h3{font-size:13px;font-weight:650;color:var(--muted);margin:0 0 7px}
+.pantry-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+.pantry-tile{position:relative;display:flex;flex-direction:column;gap:3px;align-items:flex-start;justify-content:flex-end;
+    min-height:78px;padding:8px 9px 7px;background:#edf0e4;border:1px solid #dde2d4;border-radius:10px;
+    font:600 13px/1.22 system-ui;color:var(--ink);text-align:left;overflow-wrap:anywhere;--icon-size:35px}
+.pantry-tile small{position:absolute;top:6px;right:7px;font-size:12px;font-weight:600;color:#4c614e}
+[data-art^="harvest-"]::before{background-size:contain;background-position:center}
+#pantry-back{background:transparent;color:#426b51;padding:0 5px;min-height:44px;font-size:14px;font-weight:600}
+.food-item{display:flex;align-items:center;gap:12px;margin:0 0 14px}
+#food-picture{display:grid;place-items:center;flex:none;width:64px;height:64px;border-radius:14px;background:#ebefdf;--icon-size:50px}
+#food-name{font-size:18px;line-height:1.2;margin:0 0 4px}#food-count,#food-actions p{font-size:14px;color:var(--muted)}
+#food-actions{display:grid;gap:6px}#food-actions p{margin:0}
+#food-actions button{min-height:44px;padding:9px 12px;border-radius:10px;font-size:14px;font-weight:600}
+.food-primary{background:#345941;color:white}.food-secondary{background:transparent;color:#314c39;border:1px solid #b9c8b7}
+#food-actions button:disabled{opacity:.58}
+#food-note:empty,#sale-note:empty{display:none}#food-note,#sale-note{display:block;padding:6px 18px;font-size:13px;color:#365e44}
+#open-phone{display:flex;align-items:center;gap:9px;flex:none;width:100%;min-height:47px;border-radius:0;
+    padding:9px 18px;background:#edf0e6;border-top:1px solid var(--line);color:#314e39;font:600 14px system-ui;--icon-size:22px}
+#open-phone span{margin-left:auto;font-size:22px}
+#sale-phone{width:min(350px,92vw);max-height:82dvh;padding:0 0 12px;overflow:auto}
+#sale-phone::backdrop{background:#213329a6}
+#sale-phone header{position:static;pointer-events:auto}#sale-phone>p{margin:0 18px 12px;font-size:14px;color:var(--muted)}
+#sale-stock{display:grid;gap:4px;margin:0 14px}
+#sale-stock button{display:flex;align-items:center;gap:6px;text-align:left;min-height:44px;padding:8px;border-radius:9px;background:#edf0e4;font-size:14px}
+#sale-stock b{margin-left:auto;white-space:nowrap;color:#34573c}
+@media(hover:hover){.pantry-tile:hover,#open-phone:hover,#pantry-close:hover,#phone-close:hover,#sale-stock button:hover{background:#e1e8d8}}
+@media(max-height:440px){#hero-panel .pantry-head{padding-top:0}#hero-panel .pantry-vitals{padding-bottom:7px}}
+
+#life-hud :is(#family-bar,#hero-toggle,#goals-toggle,#goals-panel,#cell-actions),#life-menu>.life-card,#landscape-menu{
+    border-image:none;border:1px solid #bdc8b8;border-radius:14px;background:#faf9f1;
+    color:#293e31;box-shadow:0 3px 12px #18322229;
+}
+#life-hud #hero-toggle,#life-hud #goals-toggle{min-height:48px;padding:6px 12px}
+#hero-face{border:0;border-radius:50%}#goal-name{color:#526455}
+#family-bar{min-height:44px}#gardening #design,#life-menu summary{
+    border-image:none;text-shadow:none;border:1px solid #becab8;box-shadow:0 3px 12px #18322229;border-radius:13px;
+}
+#gardening #design{background:#365f47;color:white;padding:8px 12px}
+#life-menu summary{background:#faf9f1;--icon-size:25px}
+#landscape-menu button,#life-hud #action-list button{border:1px solid #dce2d4;background:#edf0e6;box-shadow:none;color:#293e31}
+#landscape-menu button[aria-pressed=true]{border-color:#52745a;background:#dae7d6}
+#hero-toggle[aria-expanded=true]{outline:2px solid #729179;outline-offset:-2px}
