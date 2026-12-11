@@ -9,9 +9,9 @@
 <section id="goals-panel" class="life-card" hidden><h2>Задачи</h2><ul id="goals-list"></ul><p id="next-unlock"></p><div class="garden-job"><h3>Подработка в саду</h3><p id="job-progress"></p><button type="button" id="garden-job-action"></button><output id="job-note" role="status"></output></div></section>
 <button id="hero-toggle" aria-controls="hero-panel" aria-expanded="false" class="life-card"><img id="hero-face" alt=""><b id="hero-name"></b></button>
 <section id="hero-panel" class="life-card" aria-labelledby="pantry-title" hidden>
-<div class="pantry-head"><h2 id="pantry-title">Кладовая</h2><button id="pantry-close" type="button" aria-label="Закрыть кладовую">×</button></div>
+<div class="pantry-head"><button type="button" id="bag-up" aria-label="Назад" hidden>‹</button><h2 id="pantry-title">Рюкзак</h2><button id="pantry-close" type="button" aria-label="Закрыть рюкзак">×</button></div>
 <div class="pantry-vitals"><label for="satiety-meter"><span id="satiety-hero"></span> · сытость</label><span id="satiety"></span><progress id="satiety-meter" value="0" max="100"></progress></div>
-<div id="pantry-scroll"><div id="produce"></div><div id="pantry-detail" hidden><button id="pantry-back" type="button">‹ Все продукты</button><div class="food-item"><i id="food-picture" aria-hidden="true"></i><div><h3 id="food-name"></h3><span id="food-count"></span></div></div><div id="food-actions"></div></div></div>
+<div id="pantry-scroll"><div id="produce"></div><div id="pantry-detail" hidden><button id="pantry-back" type="button">‹ К предметам</button><div class="food-item"><i id="food-picture" aria-hidden="true"></i><div><h3 id="food-name"></h3><span id="food-count"></span></div></div><div id="food-actions"></div></div></div>
 <output id="food-note" role="status"></output>
 <button id="open-phone" type="button" data-art="life-phone">Продажа через телефон<span aria-hidden="true">›</span></button>
 </section>
@@ -23,12 +23,47 @@
 <div id="pad" aria-label="Джойстик движения"><i></i></div>
 <span id="fish-reward" data-art="fishing-perch" role="status" hidden></span>
 <aside id="angling"><span id="catch" data-art="fishing-float" role="status" hidden></span></aside>
-<section id="landscape-menu" aria-label="Стройка · Двор" hidden><h2>Стройка · Двор</h2>
-<h3>Тропы</h3><div class="garden-options"><button data-tool="dirtPath" data-art="yard-dirtPath">Грунтовая</button><button data-tool="boardPath" data-art="yard-boardPath">Дощатая</button><button data-tool="path" data-art="yard-path">Каменная</button><button data-tool="gravelPath" data-art="yard-gravelPath">Гравийная</button><button data-tool="brickPath" data-art="yard-brickPath">Кирпичная</button></div>
-<h3>Бордюры клумб</h3><div class="garden-options"><button data-tool="logEdge" data-art="yard-logEdge">Бревенчатый</button><button data-tool="boardEdge" data-art="yard-boardEdge">Дощатый</button><button data-tool="wovenEdge" data-art="yard-wovenEdge">Плетёный</button><button data-tool="edge" data-art="yard-edge">Каменный</button><button data-tool="cutEdge" data-art="yard-cutEdge">Тёсаный камень</button><button data-tool="unedge" data-art="tools">Снять бордюр</button></div>
-<h3>Посадки</h3><div class="garden-options"><button data-tool="willow" data-art="plants">Плакучая ива</button><button data-tool="rose" data-art="outdoors-roses">Розы</button><button data-tool="lavender" data-art="sprout">Лаванда</button><button data-tool="meadow" data-art="outdoors-flowerbed">Луговые цветы</button><button data-tool="clear" data-art="trash">Убрать оформление</button></div>
-<button data-tool="walk" data-art="arrow">Вернуться к прогулке</button></section>
-<div id="gardening"><button id="design" data-art="tools" aria-controls="landscape-menu" aria-expanded="false">Стройка</button></div>
+<section id="landscape-menu" aria-labelledby="catalog-title" hidden>
+<header class="catalog-head"><button type="button" id="catalog-back" aria-label="Назад">‹</button><h2 id="catalog-title">Предметы</h2><button type="button" id="catalog-close" aria-label="Закрыть">×</button></header>
+<div class="garden-options" data-page="root" data-title="Предметы" data-parent="" hidden>
+<button type="button" data-open="bag" data-art="menu-bag"><span>Рюкзак</span></button>
+<button type="button" data-open="garden" data-art="menu-garden"><span>Сад</span></button>
+<button type="button" data-open="tools" data-art="menu-tools"><span>Инструменты</span></button></div>
+<div class="garden-options" data-page="garden" data-title="Сад" data-parent="root" hidden>
+<button type="button" data-open="paths" data-art="yard-path"><span>Дорожки</span></button>
+<button type="button" data-open="borders" data-art="yard-logEdge"><span>Бордюры</span></button>
+<button type="button" data-open="planting" data-art="plants"><span>Посадки</span></button>
+<button type="button" data-open="seeds" data-art="garden-seeds"><span>Семена</span></button></div>
+<div class="garden-options" data-page="paths" data-title="Дорожки" data-parent="garden" hidden>
+<button type="button" data-tool="dirtPath" data-art="yard-dirtPath"><span>Грунтовая</span></button>
+<button type="button" data-tool="boardPath" data-art="yard-boardPath"><span>Дощатая</span></button>
+<button type="button" data-tool="path" data-art="yard-path"><span>Каменная</span></button>
+<button type="button" data-tool="gravelPath" data-art="yard-gravelPath"><span>Гравийная</span></button>
+<button type="button" data-tool="brickPath" data-art="yard-brickPath"><span>Кирпичная</span></button></div>
+<div class="garden-options" data-page="borders" data-title="Бордюры клумб" data-parent="garden" hidden>
+<button type="button" data-tool="logEdge" data-art="yard-logEdge"><span>Бревенчатый</span></button>
+<button type="button" data-tool="boardEdge" data-art="yard-boardEdge"><span>Дощатый</span></button>
+<button type="button" data-tool="wovenEdge" data-art="yard-wovenEdge"><span>Плетёный</span></button>
+<button type="button" data-tool="edge" data-art="yard-edge"><span>Каменный</span></button>
+<button type="button" data-tool="cutEdge" data-art="yard-cutEdge"><span>Тёсаный камень</span></button></div>
+<div class="garden-options" data-page="planting" data-title="Посадки" data-parent="garden" hidden>
+<button type="button" data-tool="willow" data-art="plants"><span>Плакучая ива</span></button>
+<button type="button" data-tool="rose" data-art="outdoors-roses"><span>Розы</span></button>
+<button type="button" data-tool="lavender" data-art="sprout"><span>Лаванда</span></button>
+<button type="button" data-tool="meadow" data-art="outdoors-flowerbed"><span>Луговые цветы</span></button></div>
+<div class="garden-options" data-page="seeds" data-title="Семена" data-parent="garden" hidden>
+</div>
+<div class="garden-options" data-page="tools" data-title="Инструменты" data-parent="root" hidden>
+<button type="button" data-open="ground" data-art="garden-spade"><span>Обработка земли</span></button>
+<button type="button" data-open="remove" data-art="tools"><span>Демонтаж</span></button></div>
+<div class="garden-options" data-page="ground" data-title="Обработка земли" data-parent="tools" hidden>
+<button type="button" data-action="dig-one" data-art="garden-spade"><span>Вскопать клетку</span></button>
+<button type="button" data-action="dig-area" data-art="garden-soil"><span>Вскопать площадь</span><small>С уровня 2</small></button></div>
+<div class="garden-options" data-page="remove" data-title="Демонтаж" data-parent="tools" hidden>
+<button type="button" data-tool="unedge" data-art="yard-edge"><span>Снять бордюр</span></button>
+<button type="button" data-tool="clear" data-art="trash"><span>Убрать оформление</span></button></div>
+</section>
+<div id="gardening"><button id="design" data-art="menu-garden" aria-controls="landscape-menu" aria-expanded="false">Предметы</button></div>
 <button id="area-cancel" hidden>Отменить выделение</button>
 <dialog id="sale-phone" aria-labelledby="phone-title"><header><h2 id="phone-title">Продажа</h2><button id="phone-close" aria-label="Закрыть">×</button></header><p>Выбери продукт, чтобы продать одну штуку.</p><div id="sale-stock"></div><output id="sale-note" role="status"></output></dialog>
 <p id="hint">Джойстик — идти. Свайп — осмотреться. Коснись реки, чтобы забросить удочку.</p>

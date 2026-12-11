@@ -396,6 +396,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
     const menu=document.querySelector('#landscape-menu'),design=document.querySelector('#design'),badge=document.querySelector('#plot-size');
     menu.hidden=true;
     const tools=Object.keys(landscapePrices);
+    let singleCell=false;
     let mode='walk',job=null,flying=null,queue=[],selection=null,done=0,skipped=0;
     const ground=(x,z)=>surveyHeight(world,x,z);
     const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
@@ -406,14 +407,14 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         job=null;queue=[];selection=null;done=skipped=0;
     }
     function selectMode(value){
-        cancel();interruptFishing();walkTo(null);mode=value;
+        cancel();interruptFishing();walkTo(null);singleCell=false;mode=value;
         cancelArea.hidden=value==='walk'||tools.includes(value);
         design.setAttribute('aria-pressed',String(tools.includes(value)));
         menu.hidden=true;design.setAttribute('aria-expanded','false');
         for(const option of menu.querySelectorAll('button[data-tool]'))option.setAttribute('aria-pressed',String(value===option.dataset.tool));
-        design.textContent=tools.includes(value)?'Готово':'Стройка';
+        design.textContent=tools.includes(value)?'Готово':'Предметы';
         message(value==='walk'?'Коснись тропы, чтобы идти, или воды, чтобы рыбачить.':
-            tools.includes(value)?'Коснись земли или выдели участок для оформления.':value==='dig'?'Коснись клетки или протяни палец, чтобы вскопать грядку.':'Выдели вскопанные клетки для посева.');
+            borderMaterials.includes(value)||value==='unedge'?'Выбери клумбу для бордюра.':tools.includes(value)?'Коснись земли или выдели участок для оформления.':value==='dig'?'Коснись клетки или протяни палец, чтобы вскопать грядку.':'Выдели вскопанные клетки для посева.');
     }
     for(const option of menu.querySelectorAll('button[data-tool]')){
         const price=landscapePrices[option.dataset.tool];
@@ -422,11 +423,58 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
             option.append(cost);
         }
     }
+    const pages=Array.from(menu.querySelectorAll('[data-page]'));
+    const catalogBack=document.querySelector('#catalog-back'),catalogTitle=document.querySelector('#catalog-title');
+    let currentPage=null;
+    function showPage(key,focusKey){
+        currentPage=pages.find(p=>p.dataset.page===key);
+        if(!currentPage)return;
+        for(const page of pages)page.hidden=page!==currentPage;
+        catalogTitle.textContent=currentPage.dataset.title;
+        catalogBack.hidden=!currentPage.dataset.parent;
+        menu.hidden=false;menu.scrollTop=0;design.setAttribute('aria-expanded','true');
+        const area=currentPage.querySelector('[data-action="dig-area"]');
+        if(area){area.disabled=earth.level()<2;area.querySelector('small').hidden=!area.disabled;}
+        if(key==='seeds')for(const option of currentPage.querySelectorAll('[data-seed]')){
+            option.disabled=earth.family.coins<gardenCrops[option.dataset.seed].price;
+        }
+        (currentPage.querySelector(focusKey?'[data-open="'+focusKey+'"]':'button')||catalogBack).focus();
+    }
+    const seeds=pages.find(p=>p.dataset.page==='seeds');
+    if(seeds)for(const [id,crop] of Object.entries(gardenCrops)){
+        const button=document.createElement('button'),label=document.createElement('span'),cost=document.createElement('small');
+        button.type='button';button.dataset.seed=id;button.setAttribute('data-art','harvest-'+id);
+        label.textContent=crop.name;cost.textContent='₵ '+crop.price+' · '+crop.seconds+' с';button.append(label,cost);seeds.append(button);
+    }
+    function closeCatalog(){
+        menu.hidden=true;design.setAttribute('aria-expanded','false');design.focus();
+    }
+    function catalogUp(){
+        if(currentPage?.dataset.parent)showPage(currentPage.dataset.parent,currentPage.dataset.page);
+        else closeCatalog();
+    }
+    catalogBack.onclick=catalogUp;document.querySelector('#catalog-close').onclick=closeCatalog;
+    document.addEventListener('keydown',e=>{
+        if(e.key==='Escape'&&!menu.hidden){e.preventDefault();catalogUp();}
+    });
     design.onclick=()=>{
-        if(tools.includes(mode)||!menu.hidden){selectMode('walk');return;}
-        selectMode('walk');menu.hidden=false;design.textContent='Готово';design.setAttribute('aria-expanded','true');
+        if(!menu.hidden){closeCatalog();return;}
+        if(tools.includes(mode)){selectMode('walk');return;}
+        selectMode('walk');showPage('root');
     };
-    menu.onclick=e=>{const option=e.target.closest('button[data-tool]');if(option)selectMode(option.dataset.tool);};
+    menu.onclick=e=>{
+        const option=e.target.closest('button');
+        if(!option||option.disabled)return;
+        const {open,tool,action,seed}=option.dataset;
+        if(open==='bag')return;
+        if(open){showPage(open);return;}
+        if(tool){selectMode(tool);return;}
+        if(action==='dig-area'){selectArea('dig');return;}
+        if(seed||action==='dig-one'){
+            selectMode(seed||'dig');singleCell=true;
+            message(seed?'Коснись пустой грядки для посева.':'Коснись клетки, которую нужно вскопать.');
+        }
+    };
     cancelArea.onclick=()=>selectMode('walk');
     function cell(p){return {x:Math.round(p.x),z:Math.round(p.z)};}
     function updateBadge(){
@@ -439,7 +487,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         cancel();walkTo(null);interruptFishing();selection={a:cell(p),b:cell(p)};overlay.begin(selection.a);updateBadge();badge.hidden=false;hint.hidden=true;return true;
     }
     function drag(p){
-        if(!selection||!p)return;
+        if(!selection||!p||singleCell)return;
         const b=cell(p);
         if(b.x===selection.b.x&&b.z===selection.b.z)return;
         selection.b=b;overlay.drag(b);updateBadge();
@@ -604,7 +652,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         if(earth.level()<required){message('Доступно с уровня '+required+'.');return;}
         selectMode(tool);
     }
-    return {startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return selection;},get building(){return tools.includes(mode)||!menu.hidden;},get enabled(){return mode!=='walk';},get action(){return job?.started?job:null;},get flying(){return flying;}};
+    return {showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return selection;},get building(){return tools.includes(mode)||!menu.hidden;},get enabled(){return mode!=='walk';},get action(){return job?.started?job:null;},get flying(){return flying;}};
 }
 
 function restTool(tool,body,pose){

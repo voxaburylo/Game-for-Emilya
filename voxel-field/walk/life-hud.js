@@ -67,8 +67,9 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     function hidePantry(){
         profile.hidden=true;toggle.setAttribute('aria-expanded','false');
     }
+    let bagGroup=null,fromCatalog=false;
     function dismissPantry(){
-        hidePantry();toggle.focus();
+        hidePantry();(fromCatalog?find('design'):toggle).focus();
     }
     find('close-actions').onclick=close;
     document.addEventListener('pointerdown',e=>{if(!panel.contains(e.target))close();
@@ -78,9 +79,9 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     document.addEventListener('keydown',e=>{
         if(e.key!=='Escape'||phone.open)return;
         close();goals.hidden=true;
-        if(!profile.hidden){if(selected)showShelf();else dismissPantry();}
+        if(!profile.hidden)bagBack();
     });
-    find('goals-toggle').onclick=()=>{goals.hidden=!goals.hidden;};
+    find('goals-toggle').onclick=()=>{if(!find('landscape-menu').hidden)garden.closeCatalog();goals.hidden=!goals.hidden;};
     const jobButton=find('garden-job-action');
     jobButton.onclick=()=>{
         const claiming=family.workStart!==null;
@@ -94,11 +95,23 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         jobButton.disabled=active&&count<total;
         jobButton.textContent=active?(count===total?'Получить оплату':'Заказ в работе'):'Взять заказ';
     }
-    toggle.onclick=()=>{
-        if(!profile.hidden){dismissPantry();return;}
-        selected=null;note.textContent='';profile.hidden=false;toggle.setAttribute('aria-expanded','true');
+    function openBag(catalog){
+        fromCatalog=catalog;bagGroup=null;selected=null;stockKey=null;
+        garden.closeCatalog();close();goals.hidden=true;
+        note.textContent='';profile.hidden=false;toggle.setAttribute('aria-expanded','true');
         inventory();find('pantry-scroll').scrollTop=0;find('pantry-close').focus();
-    };
+    }
+    toggle.onclick=()=>{if(profile.hidden)openBag(false);else dismissPantry();};
+    document.querySelector('[data-open="bag"]').onclick=()=>openBag(true);
+    function bagBack(){
+        if(selected){showShelf();return;}
+        if(bagGroup!==null){
+            const previous=bagGroup;bagGroup=null;stockKey=null;inventory();
+            (pantry.querySelector('[data-stock-group="'+previous+'"]')||find('pantry-close')).focus();return;
+        }
+        dismissPantry();if(fromCatalog)garden.showPage('root','bag');
+    }
+    find('bag-up').onclick=bagBack;
     find('pantry-close').onclick=dismissPantry;
     function showShelf(){
         const last=selected;selected=null;note.textContent='';renderDetail();
@@ -112,7 +125,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             action==='cook'?'Блюдо готово.':
             'Сытость +'+(earth.satiety(hero)-before);
         (action==='sell'?find('sale-note'):note).textContent=ok?result:'Сейчас это недоступно.';
-        if(ok&&action==='cook')selected=id+'Cooked';
+        if(ok&&action==='cook'){selected=id+'Cooked';bagGroup='Готовые блюда';}
         inventory();
         if(action==='sell'){
             (sales.querySelector('[data-sale="'+id+'"]')||sales.querySelector('button')||find('phone-close')).focus();
@@ -120,6 +133,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     }
     function renderDetail(){
         pantry.hidden=!!selected;detail.hidden=!selected;
+        find('bag-up').hidden=!!selected||(bagGroup===null&&!fromCatalog);
         if(!selected)return;
         const id=selected,isRaw=Object.hasOwn(fishStock,id),actions=find('food-actions');
         find('food-picture').setAttribute('data-art',art[id]);
@@ -141,28 +155,42 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     function inventory(){
         const current=earth.satiety(hero),satietyChanged=current!==visibleSatiety;
         visibleSatiety=current;find('satiety').textContent=current+' / 100';find('satiety-meter').value=current;
-        const key=Object.keys(foodStock).map(id=>earth.quantity(id)).join(',');
+        const key=bagGroup+'/'+Object.keys(foodStock).map(id=>earth.quantity(id)).join(',');
+        find('pantry-title').textContent=bagGroup||'Рюкзак';
+        find('bag-up').hidden=!!selected||(bagGroup===null&&!fromCatalog);
         if(selected&&earth.quantity(selected)===0)selected=null;
         if(key!==stockKey){
             stockKey=key;tiles.clear();pantry.replaceChildren();sales.replaceChildren();
-            for(const [label,stock] of groups){
+            const covers=['harvest-carrot','catch-perch','catch-salmonCooked'];
+            let total=0;
+            for(const [index,[label,stock]] of groups.entries()){
                 const ids=Object.keys(stock).filter(id=>earth.quantity(id)>0);
-                if(!ids.length)continue;
-                const section=document.createElement('section'),heading=document.createElement('h3'),grid=document.createElement('div');
-                heading.textContent=label;grid.className='pantry-grid';section.append(heading,grid);pantry.append(section);
+                const count=ids.reduce((n,id)=>n+earth.quantity(id),0);total+=count;
+                const grid=document.createElement('div');grid.className='pantry-grid';
+                if(bagGroup===null){
+                    const group=document.createElement('button'),name=document.createElement('span'),qty=document.createElement('small');
+                    group.type='button';group.className='pantry-tile';group.setAttribute('data-stock-group',label);
+                    group.setAttribute('data-art',ids.length?art[ids[0]]:covers[index]);
+                    name.textContent=label;qty.textContent=String(count);group.append(name,qty);pantry.append(group);
+                    group.onclick=()=>{bagGroup=label;note.textContent='';inventory();find('pantry-scroll').scrollTop=0;find('bag-up').focus();};
+                }else if(bagGroup===label){
+                    pantry.append(grid);
+                    if(!ids.length)grid.textContent='Здесь пока пусто.';
+                }
                 for(const id of ids){
                     const spec=foodStock[id],count=earth.quantity(id);
                     const tile=document.createElement('button'),name=document.createElement('span'),quantity=document.createElement('small');
                     tile.type='button';tile.className='pantry-tile';tile.setAttribute('data-art',art[id]);
                     tile.setAttribute('aria-label',spec.name+', в запасе '+count);name.textContent=spec.name;quantity.textContent='×'+count;
-                    tile.append(name,quantity);tiles.set(id,tile);grid.append(tile);
+                    tile.append(name,quantity);if(bagGroup===label){tiles.set(id,tile);grid.append(tile);}
                     tile.onclick=()=>{selected=id;note.textContent='';renderDetail();find('pantry-scroll').scrollTop=0;find('pantry-back').focus();};
                     const sell=document.createElement('button'),price=document.createElement('b');
                     sell.type='button';sell.setAttribute('data-sale',id);sell.setAttribute('data-art',art[id]);sell.textContent=spec.name+' × '+count;
                     price.textContent='₵ '+spec.sale;sell.append(price);sell.onclick=()=>use(id,'sell');sales.append(sell);
                 }
             }
-            if(!tiles.size){pantry.textContent='Пока пусто. Здесь появятся урожай и улов.';sales.textContent='Пока нечего продать.';}
+            pantry.className=bagGroup===null?'bag-groups':'';
+            if(!total)sales.textContent='Пока нечего продать.';
         }
         if(!selected||satietyChanged||detail.hidden||find('food-name').textContent!==foodStock[selected].name||
             find('food-count').textContent!=='В запасе: '+earth.quantity(selected))renderDetail();

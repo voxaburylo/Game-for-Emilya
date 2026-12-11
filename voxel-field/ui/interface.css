@@ -243,3 +243,24 @@ body:has(#life-hud[hidden]) #gardening,body:has(#design[aria-expanded=true],#des
 #landscape-menu .garden-options button{display:grid;grid-template-columns:auto 1fr;gap:1px 6px;padding:5px;text-align:left;align-content:center;overflow-wrap:anywhere}
 #landscape-menu .garden-options button::before{grid-row:1/3;--icon-size:32px}
 #landscape-menu .garden-options small{grid-column:2;color:#536553;font-size:12px}
+
+[data-art^="menu-"]::before{background-size:contain;background-position:center}
+[data-art="menu-bag"]{--sheet:url(../walk/models/menu-bag.webp)}
+[data-art="menu-garden"]{--sheet:url(../walk/models/menu-garden.webp)}
+[data-art="menu-tools"]{--sheet:url(../walk/models/menu-tools.webp)}
+#landscape-menu{width:min(360px,calc(100vw - 24px));box-sizing:border-box;padding:8px 12px 14px}
+#landscape-menu .catalog-head{position:sticky;top:-8px;background:#fcfaf3;z-index:1;display:flex;align-items:center;gap:5px;padding:3px 0 7px}
+#landscape-menu .catalog-head h2{flex:1;margin:0;text-align:left}
+#landscape-menu .catalog-head button,#bag-up{display:grid;place-content:center;width:42px;height:42px;padding:0;border:0;background:transparent;font-size:24px;color:#33483a}
+#landscape-menu .garden-options{grid-template-columns:repeat(3,minmax(0,1fr));gap:7px;margin:0}
+#landscape-menu .garden-options button{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-width:0;padding:7px 3px;text-align:center;font-size:13px;line-height:1.15}
+#landscape-menu .garden-options button::before{--icon-size:clamp(42px,13vw,60px)}
+#landscape-menu [data-page=root] button::before{--icon-size:clamp(54px,17vw,77px)}
+#landscape-menu .garden-options button:disabled{opacity:.55}
+#landscape-menu [hidden],#hero-panel #bag-up[hidden]{display:none}
+#produce.bag-groups{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px}
+#produce.bag-groups[hidden]{display:none}
+#produce .pantry-tile{align-items:center;text-align:center;--icon-size:42px}
+#hero-panel .pantry-head h2{flex:1}
+
+#landscape-menu .catalog-head button[hidden]{display:none}
