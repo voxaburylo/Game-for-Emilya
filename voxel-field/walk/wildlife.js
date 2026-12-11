@@ -21,7 +21,10 @@ const forestSpecies={
     husky:{walk:1.05,run:3.2,stride:.94,gallop:1.55,fear:0,range:7,leg:1,rest:3,turn:3.8,space:1.5,browse:.22,frames:[25.6,13.6],sprite:7,span:1.9,body:.45},
     horse:{walk:1.32,run:4.7,stride:1.90,gallop:3.05,fear:2.7,range:9,leg:1.15,rest:8,turn:1.8,space:2.8,browse:.86,frames:[28,14.4],sprite:8,span:3.5,body:1.05},
     deer:{walk:1.02,run:3.65,stride:1.28,gallop:2.4,fear:6,range:8,leg:1,rest:6,turn:2.9,space:2.25,browse:.70,frames:[28,12.8],sprite:5,span:3.15,body:.8},
-    stag:{walk:1.10,run:4.15,stride:1.58,gallop:2.65,fear:7,range:10,leg:1.25,rest:6,turn:2.4,space:2.6,browse:.67,frames:[28,12.8],sprite:9,span:3.25,body:.9},
+    // Олень — реалистичная модель (models/elk.glb): шаг 1 с, бег 0,4 с.
+    stag:{walk:1.10,run:4.15,stride:1.10,gallop:1.66,fear:7,range:10,leg:1.25,rest:6,turn:2.4,space:2.6,browse:.67,frames:[24,9.6],sprite:9,span:3.25,body:.9},
+    // Медведь (models/bear.glb): шаг 1,67 с, бег 0,53 с. На карте сверху не рисуется.
+    bear:{walk:.95,run:3.6,stride:1.58,gallop:1.92,fear:5,range:11,leg:1.2,rest:7,turn:2.2,space:2.8,browse:.4,frames:[40,12.8],span:3.2,body:.95},
     fox:{walk:.86,run:2.95,stride:.75,gallop:1.42,fear:5,range:9,leg:1.1,rest:2.4,turn:3.9,space:1.5,browse:.45,frames:[25.6,13.6],sprite:6,span:1.9,body:.4},
     wolf:{walk:1.27,run:3.9,stride:1.2,gallop:2.05,fear:8,range:12,leg:1.8,rest:2.8,turn:2.7,space:2.5,browse:.15,frames:[25.6,13.6],sprite:10,span:2.3,body:.6},
 };
@@ -33,11 +36,13 @@ const animalKinds={
     deer:{name:'Косуля',she:true,tame:true,trust:0,herd:['deer','stag'],food:{cabbage:22,lettuce:22,carrot:18,bilberry:12,raspberry:12}},
     stag:{name:'Олень',she:false,tame:true,trust:0,herd:['deer'],food:{cabbage:15,lettuce:15,carrot:12,corn:12}},
     fox:{name:'Лиса',she:true,tame:true,trust:0,herd:[],food:{egg:25,fish:20,perch:20,trout:20,salmon:20,catfish:20}},
+    bear:{name:'Медведь',she:false,tame:false,trust:0,maxTrust:80,herd:[],food:{bilberry:20,raspberry:20,strawberry:15,fish:20,perch:20,trout:20,salmon:25,catfish:20,corn:10}},
     wolf:{name:'Волк',she:false,tame:false,trust:0,maxTrust:60,herd:[],food:{fish:15,perch:15,trout:15,salmon:15,catfish:15}},
 };
 const forestHabitats=[
     ['husky',-10,38],['horse',-26,31],['deer',-33,60],['deer',-39,63],
     ['stag',-17,93],['wolf',-60,95],['fox',17,66],['fox',-65,39],
+    ['bear',-48,108],
 ];
 const wildlifeStorage='riverside.walk.animals.v1';
 function createWildlife(world){
@@ -263,7 +268,7 @@ function createWildlife(world){
                 if(r&&d<r){threat=person;a.wary=Math.min(40,a.wary+8);a.trust=Math.max(0,a.trust-(running?3:1));}
                 else if(r&&d<r*1.8&&!a.goal&&a.intent!=='curious')a.lookAt=person; // насторожился и смотрит
                 if((a.type==='deer'||a.type==='stag')&&!a.tamed){
-                    const wolf=animals.find(b=>b.type==='wolf'&&!b.sleeping&&b.trust<40&&Math.hypot(b.x-a.x,b.z-a.z)<9);
+                    const wolf=animals.find(b=>(b.type==='wolf'||b.type==='bear')&&!b.sleeping&&b.trust<40&&Math.hypot(b.x-a.x,b.z-a.z)<9);
                     if(wolf)threat=wolf;
                 }
             }
@@ -327,7 +332,7 @@ function createWildlife(world){
         a.goal=null;a.velocity=0;a.mood='browse';a.intent='graze';a.wait=2.5;a.alert=0;a.wary=0;
         save();
         if(a.trust>=max&&a.kind.tame&&!a.tamed)return 'Ням! '+title(a)+' тебе полностью доверяет. Можно приручить!';
-        if(!a.kind.tame&&a.trust>=max)return 'Волк больше не боится тебя, но он остаётся диким: его не приручить.';
+        if(!a.kind.tame&&a.trust>=max)return title(a)+' больше не боится тебя, но остаётся диким: его не приручить.';
         return 'Ням! Доверие выросло'+(hungry?' (голодный зверь радуется угощению сильнее)':'')+'.';
     }
     function pet(a){

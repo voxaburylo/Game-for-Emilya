@@ -452,7 +452,7 @@ async function mapWalk(world,earth,poses) {
         ctx.strokeStyle='#b7f8d6';ctx.lineWidth=.10;ctx.stroke();
         visible.push([x,z,ResidentChoice.index?10+ResidentChoice.index:4,2.7,personRow,phase,facing]);
         for(const animal of wildlife.animals){
-            if(animal.sleeping)continue;
+            if(animal.sleeping||animalRows[animal.type]===undefined)continue;
             const row=animalRows[animal.type]*4+cycles[animal.mood];
             visible.push([animal.x,animal.z,animal.spec.sprite,animal.spec.span,row,animal.phase,Math.sin(animal.yaw)>0?-1:1]);
         }
@@ -941,11 +941,13 @@ ${paint.bedShader}
     const shadePlane=new THREE.PlaneGeometry(1,1);
     const actorShadows=[];
     const shadeAxis=new THREE.Vector3(0,0,1);
-    const heights={resident:1.76,horse:1.75,wolf:.86,husky:.66,stag:1.9,deer:1.43,fox:.57};
+    const heights={resident:1.76,horse:1.75,wolf:.86,husky:.66,stag:2.2,deer:1.43,fox:.57,bear:1.25};
+    // Реалистичные модели со Sketchfab (авторы в models/CREDITS.md); остальные звери пока Quaternius.
+    const animalModels={stag:'elk',bear:'bear'};
     async function spawn(type){
-        const actor=await loadForestActor(type,heights[type],type==='resident'?chosen:type,type==='resident'&&typeof PersonLook!=='undefined'?PersonLook.mine():null);
+        const actor=await loadForestActor(type,heights[type],type==='resident'?chosen:animalModels[type]||type,type==='resident'&&typeof PersonLook!=='undefined'?PersonLook.mine():null);
         const shadow=new THREE.Mesh(shadePlane,shadeMaterial);
-        const size=type==='fox'?.85:['deer','horse','stag'].includes(type)?1.8:1;
+        const size=type==='fox'?.85:['deer','horse','stag','bear'].includes(type)?1.8:1;
         shadow.scale.set(size,size*1.2,1);
         actorShadows.push({body:actor.body,shadow});scene.add(actor.body,shadow);
         return actor;
