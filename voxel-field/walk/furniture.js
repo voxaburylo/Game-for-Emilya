@@ -219,7 +219,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     const css=document.createElement('style');css.textContent=`#furn-bar[hidden],#furn-bar [hidden]{display:none!important}#furn-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));z-index:30;background:#fbfaf5f2;border:1px solid #d9dccf;border-radius:16px;padding:8px 10px;box-shadow:0 4px 18px #0003;display:flex;flex-direction:column;gap:6px;align-items:center;max-width:96vw;color:#24302a;font:14px system-ui,sans-serif}
 #furn-bar div{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}#furn-bar button{border:1px solid #cfd6c6;background:#eef1e8;border-radius:11px;padding:9px 12px;font:600 14px system-ui;color:#24302a}
 #furn-bar button[data-f=place]{background:#3d7a52;color:#fff;border-color:#3d7a52}#furn-bar button:disabled{opacity:.4}
-.garden-options button[data-furn]::before,.garden-options button[data-furn-open]::before{display:none}.garden-options button img{width:min(60px,13vw);height:min(60px,13vw);border-radius:8px;object-fit:cover}`;
+.garden-options button[data-furn-shop]::before{display:none}.garden-options button img{width:min(60px,13vw);height:min(60px,13vw);border-radius:8px;object-fit:cover}`;
     document.head.append(css);
     const nameEl=bar.querySelector('#furn-name'),btn=k=>bar.querySelector(`[data-f=${k}]`);
     const tintRed=new THREE.MeshBasicMaterial({color:0xff3b30,transparent:true,opacity:.35,depthWrite:false});
@@ -259,10 +259,16 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         const item=ghost;ghost=null;if(redShell){item.obj.remove(redShell);redShell=null;}
         item.obj.traverse(o=>{if(o.isMesh)o.castShadow=true;});delete item.from;
         placed.push(item);if(item.wall)openWall(item);save();
-        selected=item;showBar('selected',nameEl.textContent);
+        selected=null;bar.hidden=true;
+        if(!shelfBack())finish();
         message('Поставлено. Коснись предмета, чтобы повернуть, переставить или убрать.');
     }
-    function finish(){cancelGhost();selected=null;editing=false;bar.hidden=true;message('Коснись тропы, чтобы идти, или воды, чтобы рыбачить.');}
+    function finish(){
+        cancelGhost();selected=null;bar.hidden=true;
+        if(shelfBack())return;
+        shopping=false;editing=false;shelf.hidden=true;message('Коснись тропы, чтобы идти, или воды, чтобы рыбачить.');
+    }
+    function shelfBack(){if(!shopping)return false;renderShelf();shelf.hidden=false;message('');return true;}
     bar.onclick=e=>{
         const k=e.target.closest('button')?.dataset.f;if(!k)return;
         if(k==='rotate'){
@@ -291,39 +297,85 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         if(hit&&(!groundHit||hit.distance<=ray.ray.origin.distanceTo(groundHit)+.05)){
             let o=hit.object;while(o.parent&&o.parent!==root)o=o.parent;
             const item=placed.find(p=>p.obj===o);
-            if(item){selected=item;editing=true;showBar('selected',catalog.find(c=>c.id===item.id)?.name||item.id);return true;}
+            if(item){selected=item;editing=true;shelf.hidden=true;showBar('selected',catalog.find(c=>c.id===item.id)?.name||item.id);return true;}
         }
         if(editing&&selected){selected=null;showBar('none','Выбери предмет');btn('rotate').hidden=true;return true;}
         return false;
     }
 
-    // ---------- menu ----------
-    const order=['Гостиная','Спальня','Кухня','Хранение','Свет','Декор','Двери','Окна'];
+    // ---------- menu: a shop shelf along the bottom of the screen ----------
+    // Three levels, like a shop: a mode tab (by room / by type / doors and windows),
+    // a row of category chips, then a scrolling row of item cards.
+    const rooms={'Гостиная':'🛋','Спальня':'🛏','Кухня':'🍳','Всё':'🏠'};
+    const types={'Диваны и кресла':'🛋','Кровати':'🛏','Столы':'🪑','Стулья':'🪑','Хранение':'🗄','Техника':'📺','Свет':'💡','Декор':'🖼'};
+    const build={'Двери':'🚪','Окна':'🪟'};
+    const roomOf={wooden_bookshelf_worn:'Гостиная',wooden_display_shelves_01:'Гостиная',modern_wooden_cabinet:'Гостиная',chinese_cabinet:'Гостиная',
+        painted_wooden_cabinet:'Кухня',GothicCabinet_01:'Спальня',Chandelier_01:'Гостиная',modern_ceiling_lamp_01:'Кухня',desk_lamp_arm_01:'Спальня',
+        vintage_oil_lamp:'Спальня',fancy_picture_frame_01:'Гостиная',hanging_picture_frame_02:'Спальня',wall_clock:'Кухня',
+        vintage_grandfather_clock_01:'Гостиная',scandinavian_masonry_heater:'Гостиная'};
+    function typeOf(it){
+        const id=it.id,n=it.name.toLowerCase();
+        if(it.cat==='Свет'||it.cat==='Декор'||it.cat==='Хранение')return it.cat==='Хранение'?'Хранение':it.cat;
+        if(/кроват|кушетк/.test(n))return 'Кровати';
+        if(/диван|кресл|пуф/.test(n))return 'Диваны и кресла';
+        if(/стул/.test(n))return 'Стулья';
+        if(/телевиз|плита|микровол/.test(n))return 'Техника';
+        if(/зеркал/.test(n))return 'Декор';
+        if(/тумб|комод|консол/.test(n))return 'Хранение';
+        return 'Столы';
+    }
+    const shelf=document.createElement('div');shelf.id='furn-shelf';shelf.hidden=true;
+    shelf.innerHTML=`<div class="fs-top"><div class="fs-modes"><button type="button" data-mode="room">По комнатам</button><button type="button" data-mode="type">По типу</button><button type="button" data-mode="build">Двери и окна</button></div>
+<div class="fs-act"><button type="button" data-act="edit">✥ Переставить</button><button type="button" data-act="close" aria-label="Закрыть">✕</button></div></div>
+<div class="fs-cats"></div><div class="fs-items"></div>`;
+    document.body.append(shelf);
+    const css2=document.createElement('style');css2.textContent=`#furn-shelf[hidden]{display:none!important}
+#furn-shelf{position:fixed;left:0;right:0;bottom:0;z-index:29;background:#fbfaf5f5;border-top:1px solid #d9dccf;box-shadow:0 -6px 24px #0002;padding:6px 8px max(6px,env(safe-area-inset-bottom));font:600 13px system-ui;color:#24302a;border-radius:16px 16px 0 0}
+#furn-shelf .fs-top{display:flex;justify-content:space-between;gap:6px;align-items:center}
+#furn-shelf .fs-modes,#furn-shelf .fs-act{display:flex;gap:4px}
+#furn-shelf button{border:1px solid #cfd6c6;background:#eef1e8;border-radius:10px;padding:6px 10px;font:inherit;color:inherit;white-space:nowrap}
+#furn-shelf .fs-modes button[aria-pressed=true]{background:#3d7a52;color:#fff;border-color:#3d7a52}
+#furn-shelf .fs-cats{display:flex;gap:5px;overflow-x:auto;padding:6px 0 4px;scrollbar-width:none}
+#furn-shelf .fs-cats button{border-radius:999px;padding:5px 11px}
+#furn-shelf .fs-cats button[aria-pressed=true]{background:#24302a;color:#fff;border-color:#24302a}
+#furn-shelf .fs-items{display:flex;gap:7px;overflow-x:auto;padding:2px 0;scroll-snap-type:x proximity}
+#furn-shelf .fs-items button{flex:0 0 auto;width:92px;padding:4px;display:flex;flex-direction:column;align-items:center;gap:3px;background:#fff;scroll-snap-align:start;white-space:normal;font-weight:500;font-size:11px;line-height:1.15}
+#furn-shelf .fs-items img{width:80px;height:64px;object-fit:cover;border-radius:7px;background:#eef1e8}
+#furn-shelf .fs-items span{height:2.3em;overflow:hidden}
+@media (max-height:430px){#furn-shelf .fs-items button{width:78px}#furn-shelf .fs-items img{width:68px;height:52px}}`;
+    document.head.append(css2);
+    const catsEl=shelf.querySelector('.fs-cats'),itemsEl=shelf.querySelector('.fs-items');
+    let shopMode='room',shopCat='Гостиная',shopping=false;
+    function groupsFor(mode){return mode==='room'?rooms:mode==='type'?types:build;}
+    function itemsFor(mode,cat){
+        if(mode==='build')return catalog.filter(c=>c.cat===cat);
+        const furniture=catalog.filter(c=>c.cat!=='Двери'&&c.cat!=='Окна');
+        if(mode==='room')return cat==='Всё'?furniture:furniture.filter(c=>(roomOf[c.id]||c.cat)===cat);
+        return furniture.filter(c=>typeOf(c)===cat);
+    }
+    function renderShelf(){
+        for(const b of shelf.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',b.dataset.mode===shopMode);
+        const groups=groupsFor(shopMode);if(!(shopCat in groups))shopCat=Object.keys(groups)[0];
+        catsEl.innerHTML=Object.entries(groups).map(([k,icon])=>`<button type="button" data-cat="${k}" aria-pressed="${k===shopCat}">${icon} ${k}</button>`).join('');
+        itemsEl.innerHTML=itemsFor(shopMode,shopCat).map(it=>`<button type="button" data-furn="${it.id}"><img loading="lazy" src="furniture/thumbs/${it.id}.jpg" alt=""><span>${it.name}</span></button>`).join('');
+        itemsEl.scrollLeft=0;
+    }
+    function openShelf(){closeCatalog();shopping=true;editing=true;bar.hidden=true;renderShelf();shelf.hidden=false;message('');}
+    function hideShelf(){shelf.hidden=true;}
+    shelf.onclick=e=>{
+        const b=e.target.closest('button');if(!b)return;
+        if(b.dataset.mode){shopMode=b.dataset.mode;shopCat=null;renderShelf();}
+        else if(b.dataset.cat){shopCat=b.dataset.cat;renderShelf();}
+        else if(b.dataset.furn){hideShelf();begin(b.dataset.furn);}
+        else if(b.dataset.act==='close'){shopping=false;hideShelf();finish();}
+        else if(b.dataset.act==='edit'){hideShelf();selected=null;showBar('none','Коснись предмета, чтобы его изменить');btn('rotate').hidden=true;}
+    };
     async function buildMenu(){
         catalog=await (await fetch('furniture/catalog.json')).json();
         const building=menu.querySelector('[data-page="building"]');
-        const entry=document.createElement('button');entry.type='button';entry.dataset.open='furniture';entry.dataset.furnOpen='1';
+        const entry=document.createElement('button');entry.type='button';entry.dataset.furnShop='1';
         entry.innerHTML='<img src="furniture/thumbs/Sofa_01.jpg" alt=""><span>Мебель, двери, окна</span>';building.prepend(entry);
-        const page=document.createElement('div');page.className='garden-options';Object.assign(page.dataset,{page:'furniture',title:'Мебель, двери, окна',parent:'building'});page.hidden=true;
-        for(const cat of order){
-            const first=catalog.find(c=>c.cat===cat);if(!first)continue;
-            const b=document.createElement('button');b.type='button';b.dataset.open='furn-'+cat;b.dataset.furnOpen='1';
-            b.innerHTML=`<img src="furniture/thumbs/${first.id}.jpg" alt=""><span>${cat}</span>`;page.append(b);
-            const sub=document.createElement('div');sub.className='garden-options';Object.assign(sub.dataset,{page:'furn-'+cat,title:cat,parent:'furniture'});sub.hidden=true;
-            for(const it of catalog.filter(c=>c.cat===cat)){
-                const ib=document.createElement('button');ib.type='button';ib.dataset.furn=it.id;
-                ib.innerHTML=`<img loading="lazy" src="furniture/thumbs/${it.id}.jpg" alt=""><span>${it.name}</span>`;sub.append(ib);
-            }
-            menu.append(sub);
-        }
-        const editB=document.createElement('button');editB.type='button';editB.dataset.furnEdit='1';editB.dataset.furnOpen='1';
-        editB.innerHTML='<img src="furniture/thumbs/ArmChair_01.jpg" alt=""><span>Переставить мебель</span>';page.append(editB);
-        menu.append(page);
-        menu.addEventListener('click',e=>{
-            const b=e.target.closest('button');if(!b)return;
-            if(b.dataset.furn){e.stopPropagation();begin(b.dataset.furn);}
-            else if(b.dataset.furnEdit){e.stopPropagation();closeCatalog();editing=true;selected=null;showBar('none','Коснись предмета, чтобы его изменить');btn('rotate').hidden=true;}
-        },true);
+        menu.addEventListener('click',e=>{if(e.target.closest('[data-furn-shop]')){e.stopPropagation();openShelf();}},true);
     }
 
     // ---------- saving ----------
