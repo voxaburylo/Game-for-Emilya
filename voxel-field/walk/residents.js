@@ -27,11 +27,36 @@ const ResidentChoice=(()=>{
         const nickInput=document.createElement('input');nickInput.name='nick';nickInput.required=true;nickInput.maxLength=16;
         nickInput.placeholder='Например, Солнышко';nickInput.autocomplete='nickname';nickInput.value=nick;nickInput.enterKeyHint='go';
         nickBox.append(nickInput);
-        form.append(title,nickBox,options);
+        // Характер: две черты из списка Mood (mood.js). Третья снимает самую старую.
+        let traitBox=null;
+        if(typeof Mood!=='undefined'){
+            traitBox=document.createElement('fieldset');traitBox.className='trait-choice';
+            const legend=document.createElement('legend');legend.textContent='Характер · выбери 2 черты';traitBox.append(legend);
+            let picked=Mood.traits();
+            if(!picked.length){const all=Mood.traitList.map(t=>t.id);while(picked.length<2){const id=all[Math.floor(Math.random()*all.length)];if(!picked.includes(id))picked.push(id);}}
+            const boxes=[];
+            for(const t of Mood.traitList){
+                const chip=document.createElement('label');chip.title=t.text;
+                const box=document.createElement('input');box.type='checkbox';box.value=t.id;box.checked=picked.includes(t.id);
+                box.onchange=()=>{
+                    picked=picked.filter(id=>id!==t.id);if(box.checked)picked.push(t.id);
+                    while(picked.length>2){const old=picked.shift();boxes.find(b=>b.value===old).checked=false;}
+                    hint.textContent=t.text;
+                };
+                boxes.push(box);
+                const text=document.createElement('span');text.textContent=t.icon+' '+t.name;
+                chip.append(box,text);traitBox.append(chip);
+            }
+            const hint=document.createElement('p');hint.className='trait-hint';hint.textContent='Черты немного меняют, чему герой радуется и что ему хочется.';
+            traitBox.append(hint);
+            traitBox.save=()=>Mood.setTraits(picked);
+        }
+        form.append(title,nickBox);if(traitBox)form.append(traitBox);form.append(options);
         {
             // Внешность настраивается в отдельном редакторе: лицо, тело, причёска и одежда.
             const edit=document.createElement('button');edit.type='button';edit.textContent='Настроить внешность';
             edit.onclick=()=>{
+                traitBox?.save();
                 try{localStorage.setItem('riverside.resident',form.elements.resident.value);
                     const n=nickInput.value.replace(/[\u0000-\u001f<>&"'`]/g,'').trim().slice(0,16);if(n)localStorage.setItem('riverside.nick',n);}catch{}
                 location.href='people.html'+location.search;
@@ -44,6 +69,7 @@ const ResidentChoice=(()=>{
             event.preventDefault();
             const n=nickInput.value.replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16);
             if(!n){nickInput.focus();nickInput.reportValidity?.();return;}
+            traitBox?.save();
             nick=n;try{localStorage.setItem('riverside.nick',nick);}catch{}
             selected=form.elements.resident.value;
             try{localStorage.setItem('riverside.resident',selected);}catch{}

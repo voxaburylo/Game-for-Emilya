@@ -62,3 +62,10 @@
 .resident-choice label.nick-field span{padding:0;white-space:nowrap;font-size:14px;color:#4c5d50}
 .resident-choice label.nick-field input{position:static;opacity:1;flex:1;min-width:0;font:600 17px system-ui;padding:8px 10px;border:0;border-radius:10px;background:#f1f4ec;color:#24302a;min-height:40px}
 .resident-choice label.nick-field input:focus{outline:none}
+
+.resident-choice fieldset.trait-choice{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 14px}
+.trait-choice legend{font-weight:600;margin-bottom:6px;padding:0}
+.resident-choice .trait-choice label{display:inline-flex;border:2px solid #c9d2c1;border-radius:20px;background:#fff;overflow:visible}
+.resident-choice .trait-choice label:has(:checked){border-color:#226650;background:#d2e6d4}
+.resident-choice .trait-choice span{padding:5px 11px;font-weight:500;font-size:15px}
+.trait-hint{flex-basis:100%;margin:2px 0 0;font-size:13px;color:#56685c}
