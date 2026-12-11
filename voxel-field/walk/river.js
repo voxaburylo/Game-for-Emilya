@@ -159,6 +159,7 @@ function riverSandMask(world){
 // The same material is baked into the overhead map. Each photograph has an
 // inset at its atlas boundary; mirrored coordinates keep filtering continuous.
 const riverSandShader=`
+    uniform sampler2D soilDetail;
     uniform sampler2D sandAtlas;
     uniform sampler2D sandMask;
     vec2 sandMirror(vec2 p){return 1.-abs(mod(p,2.)-1.);}
@@ -177,11 +178,8 @@ const riverSandShader=`
         float wrack=smoothstep(.43,.79,sandVariation)*(.38+.48*(1.-shore.g));
         sand=mix(sand,sandTile(vec2(0.,2.),sandMirror(p*.157)),wrack);
         sand*=mix(vec3(.45,.47,.50),vec3(.93,.95,.96),smoothstep(.0,.95,shore.g));
-        float along=sandMirror(vec2(p.y*.166+p.x*.045,0.)).x;
-        vec2 edgeUV=vec2(1.-smoothstep(-.54,1.12,m),along);
-        vec3 edge=mix(sandTile(vec2(1.,2.),edgeUV),sandTile(vec2(0.,3.),edgeUV),smoothstep(.28,.75,sandVariation));
-        edge=mix(edge,sandTile(vec2(1.,3.),edgeUV),smoothstep(.10,.86,.5+.5*sin(p.y*.115-p.x*.13)));
-        sand=mix(sand,edge,smoothstep(-.78,-.26,m));
-        return mix(sand,grass,smoothstep(.27,1.07,m));
+        // Cover follows the bank, while individual grains retain their scale on a slope.
+        float speckle=texture2D(soilDetail,p*.41).r-.5;
+        return mix(sand,grass,smoothstep(-.35,.94,m+speckle*.75));
     }
 `;

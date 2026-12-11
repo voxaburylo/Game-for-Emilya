@@ -198,6 +198,32 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 }
             }
         }
+        if(c.near){
+            const patches=new Map();
+            for(let j=0;j<10;j++)for(let i=0;i<10;i++){
+                const seed=field.hash(c.cx*10+i,c.cz*10+j,76);
+                const x=c.x+(i+.12+(seed%73)/100)*field.size/10;
+                const z=c.z+(j+.12+(Math.floor(seed/73)%73)/100)*field.size/10;
+                if(field.home(x,z))continue;
+                const y=field.height(x,z);
+                if(y<riverLevel+.35||y>35)continue;
+                const type=y<riverLevel+2?'wild_grass':['wild_grass','wild_grass','wild_fern','wild_heather','wild_flowers'][seed%5];
+                if(!patches.has(type))patches.set(type,[]);
+                patches.get(type).push({x,y,z,seed});
+            }
+            for(const [type,plants] of patches){
+                const model=templates.get(type);
+                if(!model)continue;
+                const mesh=new THREE.InstancedMesh(model.geometry,model.material,plants.length);
+                plants.forEach(({x,y,z,seed},i)=>{
+                    const size=.72+(seed%61)*.01;
+                    place.rotation.y=seed*.1;place.scale.setScalar(size);
+                    place.position.set(x,y-model.geometry.boundingBox.min.y*size-.05,z);place.updateMatrix();
+                    mesh.setMatrixAt(i,place.matrix);
+                });
+                c.models.push(mesh);scene.add(mesh);
+            }
+        }
         if(pos.length){
             const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
             g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();
@@ -223,7 +249,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
     return {update,lands};
 }
 
-function frontierMap(field){
+function frontierMap(field,atlas){
     function paint(c){
         const n=field.size,tile=document.createElement('canvas');tile.width=tile.height=n;
         const ctx=tile.getContext('2d'),pixels=ctx.createImageData(n,n);
@@ -234,7 +260,15 @@ function frontierMap(field){
             const i=4*(z*n+x);for(let v=0;v<3;v++)pixels.data[i+v]=shade*rgb[v];
             pixels.data[i+3]=255;
         }
-        ctx.putImageData(pixels,0,0);c.tile=tile;
+        ctx.putImageData(pixels,0,0);
+        const painted=document.createElement('canvas');
+        painted.width=painted.height=n*8;
+        const brush=painted.getContext('2d');
+        brush.drawImage(tile,0,0,painted.width,painted.height);
+        const image=atlas();
+        brush.globalCompositeOperation='soft-light';
+        brush.drawImage(image,16,16,350,330,0,0,painted.width,painted.height);
+        c.tile=painted;
     }
     const stream=streamFrontier(field,3,paint,c=>{c.tile.width=c.tile.height=0;});
     function draw(ctx,x,z,w,h){
