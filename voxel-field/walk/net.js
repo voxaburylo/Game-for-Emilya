@@ -57,6 +57,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             }).catch(()=>{});
         }
         if(o.tag&&o.name!==msg.name){scene.remove(o.tag);o.tag=nameTag(msg.name);scene.add(o.tag);}
+        if(typeof msg.pid==='string'&&/^[a-z0-9]{8,32}$/.test(msg.pid))o.pid=msg.pid;
         Object.assign(o,{tx:msg.x,tz:msg.z,ty:msg.y,tyaw:msg.yaw,anim:msg.anim||'idle',rate:msg.rate||24,seen:performance.now(),name:msg.name});
     }
     function drop(pid){
@@ -110,13 +111,18 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         }else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'){online=false;paintBadge();}
     });
 
+    // ---------- friends and voice (friends.js) ----------
+    const friendsApi=typeof createFriends==='function'?createFriends({client,
+        people:()=>[...others.values()].map(o=>({pid:o.pid,name:o.name})),
+        nick:()=>(typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names[self().model]||'Гость'}):null;
+
     // ---------- every frame ----------
     let lastSend=0,lastSent='';
     function update(dt){
         const now=performance.now();
         if(online&&now-lastSend>120){
             const s=self();
-            const msg={id,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,name:(typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names[s.model]||'Гость'};
+            const msg={id,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,pid:friendsApi?.pid,name:(typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names[s.model]||'Гость'};
             const key=msg.x+','+msg.z+','+msg.yaw+','+msg.anim;
             if(key!==lastSent||now-lastSend>1500){channel.send({type:'broadcast',event:'pos',payload:msg});lastSent=key;lastSend=now;}
         }
@@ -133,5 +139,5 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         }
     }
     return {update,get online(){return online;},get players(){return others.size+1;},
-        get people(){return [...others.values()].map(o=>({name:o.name||'Гость',x:o.x,z:o.z}));}};
+        get people(){return [...others.values()].map(o=>({name:o.name||'Гость',pid:o.pid,x:o.x,z:o.z}));}};
 }
