@@ -43,6 +43,25 @@ function emptyFishStock(suffix=''){
 }
 function forestEarth(world){
     const family={coins:0,workStart:null,xp:0,dug:0,sown:0,picked:0,harvest:Object.fromEntries(Object.keys(gardenCrops).map(id=>[id,0]))};
+    const felled=new Set(),forest=new Map();
+    for(const [x,z,type] of world.plants)if(type.startsWith('forest_'))forest.set(x+','+z,type);
+    function treeAt(x,z){
+        const key=x+','+z;
+        if(landscape.get(key)?.type==='willow')return 'willow';
+        return felled.has(key)?null:forest.get(key);
+    }
+    function fellTree(x,z,type){
+        if(!type||treeAt(x,z)!==type)return false;
+        const key=x+','+z,willow=landscape.get(key);
+        if(type==='willow')landscape.delete(key);else felled.add(key);
+        family.logs+=3;
+        if(!save()){
+            if(type==='willow')landscape.set(key,willow);else felled.delete(key);
+            family.logs-=3;return false;
+        }
+        revision++;return true;
+    }
+    family.logs=0;
     family.fishUsed=emptyFishStock();
     family.cooked=emptyFishStock('Cooked');
     family.satiety={resident:45,mark:45,lina:45,ilya:45};
@@ -83,6 +102,7 @@ function forestEarth(world){
         catches[id]++;revision++;return true;
     }
     function quantity(id){
+        if(id==='log')return family.logs;
         if(Object.hasOwn(fishStock,id))return Math.max(0,catches[id]-family.fishUsed[id]);
         return family.harvest[id]??family.cooked[id]??0;
     }
@@ -126,7 +146,7 @@ function forestEarth(world){
             if((localStorage.getItem(storage)??null)!==lastSave){
                 globalThis.location?.reload();return false;
             }
-            const next=JSON.stringify({family,landscape:[...landscape.values()],beds:[...beds.values()],cells:Array.from(changed,k=>[k,delta[k]]),pending});
+            const next=JSON.stringify({family,felled:[...felled],landscape:[...landscape.values()],beds:[...beds.values()],cells:Array.from(changed,k=>[k,delta[k]]),pending});
             localStorage.setItem(storage,next);lastSave=next;return true;
         }catch{return false;}
     }
@@ -162,10 +182,10 @@ function forestEarth(world){
         }
         return points;
     }
-    function workable(x,z){
+    function workable(x,z,ignoreTree=null){
         if(x<left+3||z<top+3||x>left+(cols-1)*.5-3||z>top+(rows-1)*.5-3)return false;
         if(surveyHeight(world,x,z)<water||offset(x,z)<-.88)return false;
-        return !world.plants.some(([px,pz,type])=>(type.startsWith('forest_')||type==='wild_rock')&&Math.hypot(px-x,pz-z)<1);
+        return !world.plants.some(([px,pz,type])=>((type.startsWith('forest_')&&!felled.has(px+','+pz)&&ignoreTree!==px+','+pz)||type==='wild_rock')&&Math.hypot(px-x,pz-z)<1);
     }
     function scoop(x,z,pile,direction){
         if(pending||bedAt(x,z)||landscapeAt(x,z)||!workable(x,z))return 0;
@@ -305,7 +325,8 @@ function forestEarth(world){
         lastSave=localStorage.getItem(storage)??null;
         const data=JSON.parse(lastSave);
         const valid=n=>Number.isSafeInteger(n)&&n>=0;
-        for(const key of ['coins','xp','dug','sown','picked']){
+        for(const key of data?.felled||[])if(forest.has(key))felled.add(key);
+        for(const key of ['coins','logs','xp','dug','sown','picked']){
             if(valid(data?.family?.[key]))family[key]=data.family[key];
         }
         if(valid(data?.family?.workStart)&&data.family.workStart<=family.dug)family.workStart=data.family.workStart;
@@ -388,11 +409,11 @@ function forestEarth(world){
         }
         revision++;return true;
     }
-    return {family,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {family,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
-function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
+function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,barkRadius){
     const hint=document.querySelector('#hint');
     const cancelArea=document.querySelector('#area-cancel');
     const menu=document.querySelector('#landscape-menu'),design=document.querySelector('#design'),badge=document.querySelector('#plot-size');
@@ -413,6 +434,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         cancel();interruptFishing();walkTo(null);singleCell=false;byCorners=false;mode=value;
         updateCornerButton();
         cancelArea.hidden=value==='walk'||tools.includes(value);
+        cancelArea.textContent=value==='axe'?'Убрать топор':'Отменить выделение';
         design.setAttribute('aria-pressed',String(tools.includes(value)));
         menu.hidden=true;design.setAttribute('aria-expanded','false');
         for(const option of menu.querySelectorAll('button[data-tool]'))option.setAttribute('aria-pressed',String(value===option.dataset.tool));
@@ -481,6 +503,9 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         if(open==='bag')return;
         if(open){showPage(open);return;}
         if(tool){selectMode(tool);return;}
+        if(action==='axe'){
+            selectMode('axe');singleCell=true;updateCornerButton();message('Коснись дерева, которое хочешь срубить.');return;
+        }
         if(action==='dig-area'){selectArea('dig');return;}
         if(seed||action==='dig-one'){
             selectMode(seed||'dig');singleCell=!!seed||earth.level()<2;updateCornerButton();
@@ -627,6 +652,15 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
     // positions. The Canvas view uses the markers exported from the same clips.
     function interact(toe,bowl,pinch){
         if(!job?.started)return;
+        if(job.kind==='chop'){
+            if(job.time>=2.78&&!job.finished){
+                job.finished=true;
+                job.felled=earth.fellTree(job.x,job.z,job.tree);
+                message(job.felled?'Брёвна ×3 · в рюкзаке':'Не удалось собрать древесину.');
+            }
+            if(job.time>=job.duration)job=null;
+            return;
+        }
         const t=job.time/job.duration;
         if(job.kind==='dig'){
             if(t>=.36&&t<=.63&&!job.volume){
@@ -666,6 +700,23 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
             earth.closeHole();job=null;
         }
     }
+    function chop(p){
+        const tree=p&&earth.treeAt(p.x,p.z);
+        if(!tree){message('Выбери дерево со стволом.');return false;}
+        selectMode('walk');
+        const pos=position(),approach=Math.atan2(p.x-pos.x,p.z-pos.z);
+        const key=p.x+','+p.z;
+        for(let i=0;i<16;i++){
+            const a=approach+(i%2?1:-1)*Math.ceil(i/2)*Math.PI/8;
+            const bark=barkRadius?.(p,a)??(tree==='forest_birch'?.13:.29);
+            const distance=.78+bark;
+            const stand={x:p.x-distance*Math.sin(a)+.13*Math.cos(a),z:p.z-distance*Math.cos(a)-.13*Math.sin(a)};
+            if(!earth.workable(stand.x,stand.z,key)||stand.x<world.x+3||stand.z<world.z+3||stand.x>world.x+world.width-4||stand.z>world.z+world.depth-4||Math.abs(ground(stand.x,stand.z)-ground(p.x,p.z))>.65)continue;
+            job={...p,tree,kind:'chop',stand,yaw:a+Math.PI,pitch:0,roll:0,floor:ground(stand.x,stand.z),time:0,duration:3.6};
+            walkTo(stand);message('Рубка дерева');return true;
+        }
+        message('У этого ствола нет места для рубки.');return false;
+    }
     function startAt(p,tool){
         selectMode('walk');
         queue=[{...cell(p),tool}];
@@ -676,7 +727,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
         selectMode(tool);byCorners=true;updateCornerButton();
         message('Протяни палец по участку или коснись двух противоположных углов.');
     }
-    return {showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return selection;},get building(){return tools.includes(mode)||!menu.hidden;},get enabled(){return mode!=='walk';},get action(){return job?.started?job:null;},get flying(){return flying;}};
+    return {chop,get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return selection;},get building(){return tools.includes(mode)||!menu.hidden;},get enabled(){return mode!=='walk'&&mode!=='axe';},get action(){return job?.started?job:null;},get flying(){return flying;}};
 }
 
 function restTool(tool,body,pose){

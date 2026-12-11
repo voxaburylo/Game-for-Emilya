@@ -169,6 +169,7 @@ async function mapWalk(world,earth,poses) {
     host.append(canvas);
     const atlas=new Image(); atlas.src='map-ground.jpg';
     const sprites=new Image(); sprites.src='map-sprites.png';
+    const axeIcon=new Image();axeIcon.src='models/wood-axe.webp';
     const motion=new Image();motion.src='map-motion.webp';
     const [tackle]=await Promise.all([getAsset('map-tackle.json').then(r=>r.json()),sprites.decode(),atlas.decode(),motion.decode()]);
     const animalRows={husky:4,horse:5,deer:6,stag:7,fox:8,wolf:9};
@@ -236,8 +237,18 @@ async function mapWalk(world,earth,poses) {
         const {x:tx,z:tz}=mapPoint(e);
         const now=performance.now()/1000,f=fishing.cast;
         hint.hidden=true;
+        let tree=null,best=Infinity;
+        for(const [px,pz] of overview){
+            if(!earth.treeAt(px,pz))continue;
+            const d=Math.hypot(tx-px,tz-pz);
+            if(d<1.45&&d<best){best=d;tree={x:px,z:pz};}
+        }
+        const cell={x:Math.round(tx),z:Math.round(tz)};
+        if(earth.treeAt(cell.x,cell.z))tree=cell;
+        if(garden.axeMode){garden.chop(tree);return;}
+        if(tree){life.open(tree,e);return;}
         if(f&&Math.hypot(tx-f.x,tz-f.z)*scale<24)fishing.reel(now);
-        else if(surveyHeight(world,tx,tz)<riverLevel)fishing.tap(tx,tz,now);
+        else if(surveyHeight(world,tx,tz)<riverLevel){garden.cancel();fishing.tap(tx,tz,now);}
         else life.open({x:tx,z:tz},e);
     }
     const sceneTouched=bindScenePointers(canvas,{down:mapDown,move:mapMove,up:mapUp,cancel:mapCancel},(dx,dy,twist,zoom)=>{
@@ -320,7 +331,7 @@ async function mapWalk(world,earth,poses) {
         const visible=[];
         const kinds=['forest_oak','forest_birch','forest_pine','forest_spruce'];
         for(const [tx,tz,type] of overview){
-            if(Math.abs(tx-x)<viewW/2+6&&Math.abs(tz-z)<viewH/2+8)
+            if(!earth.felled.has(tx+','+tz)&&Math.abs(tx-x)<viewW/2+6&&Math.abs(tz-z)<viewH/2+8)
                 visible.push([tx,tz,kinds.indexOf(type),7.4]);
         }
         garden.update(dt);garden.interact();fishing.update(now/1000);
@@ -333,6 +344,7 @@ async function mapWalk(world,earth,poses) {
         const extra=40+ResidentChoice.index*4;
         if(garden.action){
             personRow=garden.action.kind==='dig'?57+2*ResidentChoice.index:64+ResidentChoice.index;phase=Math.min(.999,garden.action.time/garden.action.duration);
+            if(garden.action.kind==='chop'){personRow=ResidentChoice.index*4;phase=.25;}
             if(garden.action.kind==='harvest')personRow=68+ResidentChoice.index;
             facing=Math.sin(garden.action.yaw)>0?1:-1;
         }else if(cast&&now/1000-cast.time<1.2){
@@ -361,6 +373,11 @@ async function mapWalk(world,earth,poses) {
                 const size=rodRow?1.75*span:span;
                 ctx.drawImage(motion,Math.floor(phase*8)*80,row*80,80,80,
                     -span*(rodRow?1.25:.5),-span*(rodRow?1.60:waterRow?.52:.85),size,size);
+                if(tx===x&&tz===z&&garden.action?.kind==='chop'&&axeIcon.naturalWidth){
+                    const {lift}=axeStroke(garden.action.time);
+                    ctx.save();ctx.translate(-.31,-1.03-.25*lift);ctx.rotate(-1.05+1.85*lift);
+                    ctx.drawImage(axeIcon,-.12,-.66,.32,.80);ctx.restore();
+                }
             }
             else{
                 const wind=fieldWind.at(tx,tz);
@@ -479,7 +496,7 @@ async function play() {
     const grain=await texture('soil-detail.jpg');
     grain.colorSpace=THREE.NoColorSpace; grain.wrapS=grain.wrapT=THREE.RepeatWrapping;
     const land = new THREE.Mesh(terrain,new THREE.MeshLambertMaterial({map:await texture('ground.jpg')}));
-    const overlay=createPlotSelection(),light=createGardenLight(THREE,scene,world,ground,sun);
+    const overlay=createPlotSelection(),light=createGardenLight(THREE,scene,world,ground,sun,{exclude:(x,z,type)=>type.startsWith('forest_')&&earth.felled.has(x+','+z)});
     const bedPixels=new Uint8Array(width*depth*4);
     const bedMap=new THREE.DataTexture(bedPixels,width,depth);bedMap.needsUpdate=true;
     const soilArt=await texture('models/soil-turn.webp');
@@ -534,7 +551,7 @@ async function play() {
         waterColors.push(color.r,color.g,color.b,.34+.52*depthHere);
     }
     water.geometry.setAttribute('color',new THREE.Float32BufferAttribute(waterColors,4));
-    const groups = new Map(),undergrowth=new Map();
+    const groups = new Map(),undergrowth=new Map(),treeMeshes=[],treeSlots=new Map();
     for(const [x,z,type,rotation] of world.plants) {
         if (!groups.has(type)) groups.set(type,[]);
         groups.get(type).push([x,z,rotation]);
@@ -634,6 +651,10 @@ async function play() {
                 seat=Math.min(seat,ground(wx,wz)-(m[1]*rx+m[5]*ry+m[9]*rz));
             }
             m[13]=seat-(isTree?.045:.018);
+            if(isTree){
+                treeSlots.set(x+','+z,{mesh,i,base:pose.matrix.clone()});
+                if(earth.felled.has(x+','+z))pose.matrix.makeScale(0,0,0);
+            }
             mesh.setMatrixAt(i,pose.matrix);
             if(!isTree && type!=='wild_rock'){
                 const key=Math.round(x)+','+Math.round(z);
@@ -641,6 +662,7 @@ async function play() {
                 undergrowth.get(key).push([mesh,i]);
             }
         });
+        if(isTree){mesh.userData.trunks=entries;treeMeshes.push(mesh);}
         scene.add(mesh);
     }));
     // Small contact shadows follow the feet without a second scene render.
@@ -688,9 +710,19 @@ async function play() {
     const fishing=fishingTrip(world,earth,()=>resident.position,p=>{
         target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();hint.hidden=true;
     },person.react);
+    function barkRadius(p,angle){
+        const slot=treeSlots.get(p.x+','+p.z);
+        if(!slot)return;
+        const trunk=new THREE.Mesh(slot.mesh.geometry,slot.mesh.material);
+        trunk.matrixWorld.copy(slot.base);
+        const dir=new THREE.Vector3(Math.sin(angle),0,Math.cos(angle));
+        const origin=new THREE.Vector3(p.x,ground(p.x,p.z)+1.08,p.z).addScaledVector(dir,-1.8);
+        const hit=new THREE.Raycaster(origin,dir,0,2.8).intersectObject(trunk)[0];
+        if(hit)return Math.max(.04,1.8-hit.distance);
+    }
     const garden=gardenWork(world,earth,poses,()=>resident.position,p=>{
         target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();
-    },()=>fishing.interrupt(),overlay);
+    },()=>fishing.interrupt(),overlay,barkRadius);
     const life=lifeHud(earth,garden,p=>{
         fishing.interrupt();target=new THREE.Vector3(p.x,ground(p.x,p.z),p.z);
     },person.react);
@@ -702,6 +734,23 @@ async function play() {
     focusRing.frustumCulled=false;
     let ringRevision=-1,ringImprint=-1;
     scene.add(focusRing);
+    const axe=makeWoodAxe();axe.visible=false;scene.add(axe);
+    let falling=null,felledCount=earth.felled.size;
+    function updateTimber(work,dt){
+        if(work?.felled&&work.tree!=='willow'&&!work.fallStarted){
+            work.fallStarted=true;
+            falling={...treeSlots.get(work.x+','+work.z),yaw:work.yaw,t:0};
+        }
+        if(falling){
+            const f=falling;f.t=Math.min(1,f.t+dt/.76);
+            const turn=new THREE.Matrix4().makeRotationAxis(new THREE.Vector3(-Math.cos(f.yaw),0,Math.sin(f.yaw)),1.47*f.t*f.t);
+            const pose=turn.multiply(f.base).copyPosition(f.base);
+            if(f.t===1){pose.makeScale(0,0,0);falling=null;}
+            f.mesh.setMatrixAt(f.i,pose);f.mesh.instanceMatrix.needsUpdate=true;
+        }
+        if(earth.felled.size!==felledCount){felledCount=earth.felled.size;light.refreshForest();}
+    }
+    const chips=woodChips(scene);
     const spade=await loadGardenSpade();spade.visible=false;scene.add(spade);
     const cottage=createCottageGarden(THREE,scene,world,ground,earth,light);let landscapeRevision=-1;
     const updateBuiltGrid=overlay.builtGrid(scene,earth,ground);
@@ -771,10 +820,28 @@ async function play() {
                 ray.ray.intersectPlane(waterPlane,waterHit);
                 waterPlane.constant=-riverLevel;
             }
-            if(nearFloat)fishing.reel(now);
+            const treeHit=ray.intersectObjects(treeMeshes,false).find(v=>{
+                if(hit&&v.distance>hit.distance+.1)return false;
+                const [x,z]=v.object.userData.trunks[v.instanceId];return !!earth.treeAt(x,z);
+            });
+            let tree=treeHit?treeHit.object.userData.trunks[treeHit.instanceId]:null;
+            let nearest=treeHit?.distance??hit?.distance??Infinity;
+            for(const cell of earth.landscape.values()){
+                if(cell.type!=='willow')continue;
+                const base=new THREE.Vector3(cell.x,ground(cell.x,cell.z),cell.z);
+                const top=base.clone();top.y+=2.8;
+                const onRay=new THREE.Vector3();
+                const gap=ray.ray.distanceSqToSegment(base,top,onRay);
+                const distance=ray.ray.origin.distanceTo(onRay);
+                if(gap<.3*.3&&distance<nearest){nearest=distance;tree=[cell.x,cell.z];}
+            }
+            if(!tree&&hit&&earth.treeAt(Math.round(hit.point.x),Math.round(hit.point.z)))tree=[Math.round(hit.point.x),Math.round(hit.point.z)];
+            if(garden.axeMode){garden.chop(tree?{x:tree[0],z:tree[1]}:null);look=null;return;}
+            if(tree){life.open({x:tree[0],z:tree[1]},e);}
+            else if(nearFloat)fishing.reel(now);
             else if(surface && surface.x>=x0 && surface.x<x0+width-1 && surface.z>=z0 && surface.z<z0+depth-1
                 && ground(surface.x,surface.z)<surface.y && (!hit || ray.ray.origin.distanceTo(surface)<hit.distance+.035)){
-                fishing.tap(surface.x,surface.z,now);waves.disturb(surface.x,surface.z,elapsed,.09);
+                garden.cancel();fishing.tap(surface.x,surface.z,now);waves.disturb(surface.x,surface.z,elapsed,.09);
             }else if(hit){life.open(hit.point,e);}
         }
         hint.hidden=true;look=null;
@@ -843,7 +910,8 @@ async function play() {
             const turn=work.yaw-work.entryYaw;
             resident.rotation.y=work.entryYaw+Math.atan2(Math.sin(turn),Math.cos(turn))*THREE.MathUtils.smoothstep(phase,0,.19);
             resident.position.y=work.floor;person.play(work.kind,24,dt,phase);
-            fitGardenContacts(person,work,phase,ground);
+            if(work.kind==='chop')poseWoodAxe(person,axe,work.time);
+            else fitGardenContacts(person,work,phase,ground);
         }
         else if(landing)person.play('reel',24,dt);
         else if(cast&&equip<1)person.play('equip',24,dt,equip);
@@ -854,6 +922,8 @@ async function play() {
         else person.play('run',24*.72*pace/2.14,dt);
         const fishView=landing&&fishViews[landing.species];
         prize.visible=!!landing&&!fishView;hookFish.visible=!!fishView;
+        axe.visible=work?.kind==='chop';
+        chips(work,axe,dt);
         spade.visible=!!dig;
         if(dig){
             if(phase<.20||phase>=.92)restTool(spade,resident,phase<.20?poses.digPickup:poses.digDrop);
@@ -862,7 +932,7 @@ async function play() {
 
         if(landscapeRevision!==earth.revision){light.syncLandscape(earth.landscape);landscapeRevision=earth.revision;}
         cottage.update(p.x,p.z);updateBank(p.x,p.z);
-        soilVisual.update(garden,spade,joints);
+        soilVisual.update(garden,spade,joints);updateTimber(work,dt);
         if(dig)soilStroke.set(work.x,work.z,digSoilStage(work),spadeSoilAngle(work));
         else soilStroke.z=-2;
         plants.update(p.x,p.z,elapsed,work);plants.carry(work,joints.seedr);updateClumps(p.x,p.z);

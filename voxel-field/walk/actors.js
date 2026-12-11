@@ -6,7 +6,7 @@ async function loadForestActor(type, height, model=type) {
     body.add(scene);
     const mixer=new THREE.AnimationMixer(scene);
     const actions=new Map(animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
-    const clips=type==='resident'?{idle:'Idle',walk:'Walking_A',run:'Running_A',swim:'Swim',tread:'Tread',fish:'Fishing',reel:'Reel',equip:'EquipRod',dig:'Dig',plant:'Plant',harvest:'Harvest'}:{idle:'Idle',browse:'Eating',walk:'Walk',run:'Gallop'};
+    const clips=type==='resident'?{chop:'Fishing',idle:'Idle',walk:'Walking_A',run:'Running_A',swim:'Swim',tread:'Tread',fish:'Fishing',reel:'Reel',equip:'EquipRod',dig:'Dig',plant:'Plant',harvest:'Harvest'}:{idle:'Idle',browse:'Eating',walk:'Walk',run:'Gallop'};
     const joints={};
     scene.traverse(node=>{
         if(node.isBone)joints[node.name]=node;
@@ -51,7 +51,7 @@ async function loadForestActor(type, height, model=type) {
         action.timeScale=Math.max(.02,Math.min(2.6,rate/24));
         if(progress!==undefined){action.timeScale=0;action.time=Math.min(.999999,progress)*action.getClip().duration;}
         mixer.update(dt);expression?.update(dt);
-        restoreContacts=name==='harvest'||name==='plant'||name==='dig';
+        restoreContacts=name==='chop'||name==='harvest'||name==='plant'||name==='dig';
         if(restoreContacts)for(const b of contactBones){
             b.position.copy(b.bone.position);b.rotation.copy(b.bone.quaternion);
         }
@@ -106,34 +106,37 @@ function makeCatchFish(){
 
 // Apply contact offsets to the articulated chains after sampling the gardening clip.
 // Keep the animation's bend plane and the orientation of the ankle or wrist.
+function aimLimb(bone,from,to){
+    const q=()=>new THREE.Quaternion();
+    if(from.lengthSq()<1e-8||to.lengthSq()<1e-8)return;
+    const world=bone.getWorldQuaternion(q()),parent=bone.parent.getWorldQuaternion(q());
+    const delta=q().setFromUnitVectors(from.normalize(),to.normalize());
+    bone.quaternion.copy(parent.invert().multiply(delta).multiply(world));
+    bone.updateWorldMatrix(false,true);
+}
+function fitLimb(a,b,c,offset){
+    const v=()=>new THREE.Vector3(),q=()=>new THREE.Quaternion();
+    if(offset.lengthSq()<1e-8)return;
+    const start=a.getWorldPosition(v()),mid=b.getWorldPosition(v()),end=c.getWorldPosition(v());
+    const endRotation=c.getWorldQuaternion(q()),target=end.clone().add(offset);
+    const upper=mid.clone().sub(start),lower=end.clone().sub(mid),line=target.clone().sub(start);
+    const lenA=upper.length(),lenB=lower.length();
+    const d=Math.max(Math.abs(lenA-lenB)+.0001,Math.min(lenA+lenB-.0001,line.length()));
+    line.normalize();
+    const along=(lenA*lenA-lenB*lenB+d*d)/(2*d);
+    const bend=upper.clone().addScaledVector(line,-upper.dot(line));
+    if(bend.lengthSq()<1e-8)return;
+    const elbow=start.clone().addScaledVector(line,along).addScaledVector(bend.normalize(),Math.sqrt(Math.max(0,lenA*lenA-along*along)));
+    aimLimb(a,upper,elbow.clone().sub(start));
+    const joint=b.getWorldPosition(v());
+    aimLimb(b,c.getWorldPosition(v()).sub(joint),target.sub(joint));
+    c.quaternion.copy(c.parent.getWorldQuaternion(q()).invert().multiply(endRotation));
+    c.updateWorldMatrix(false,true);
+}
+
 function fitGardenContacts(actor,job,t,ground){
     const joints=actor.joints;
-    const v=()=>new THREE.Vector3(),q=()=>new THREE.Quaternion();
-    function aim(bone,from,to){
-        if(from.lengthSq()<1e-8||to.lengthSq()<1e-8)return;
-        const world=bone.getWorldQuaternion(q()),parent=bone.parent.getWorldQuaternion(q());
-        const delta=q().setFromUnitVectors(from.normalize(),to.normalize());
-        bone.quaternion.copy(parent.invert().multiply(delta).multiply(world));
-        bone.updateWorldMatrix(false,true);
-    }
-    function fit(a,b,c,offset){
-        if(offset.lengthSq()<1e-8)return;
-        const start=a.getWorldPosition(v()),mid=b.getWorldPosition(v()),end=c.getWorldPosition(v());
-        const endRotation=c.getWorldQuaternion(q()),target=end.clone().add(offset);
-        const upper=mid.clone().sub(start),lower=end.clone().sub(mid),line=target.clone().sub(start);
-        const lenA=upper.length(),lenB=lower.length();
-        const d=Math.max(Math.abs(lenA-lenB)+.0001,Math.min(lenA+lenB-.0001,line.length()));
-        line.normalize();
-        const along=(lenA*lenA-lenB*lenB+d*d)/(2*d);
-        const bend=upper.clone().addScaledVector(line,-upper.dot(line));
-        if(bend.lengthSq()<1e-8)return;
-        const elbow=start.clone().addScaledVector(line,along).addScaledVector(bend.normalize(),Math.sqrt(Math.max(0,lenA*lenA-along*along)));
-        aim(a,upper,elbow.clone().sub(start));
-        const joint=b.getWorldPosition(v());
-        aim(b,c.getWorldPosition(v()).sub(joint),target.sub(joint));
-        c.quaternion.copy(c.parent.getWorldQuaternion(q()).invert().multiply(endRotation));
-        c.updateWorldMatrix(false,true);
-    }
+    const v=()=>new THREE.Vector3();
     const stance=THREE.MathUtils.smoothstep(t,.12,.39)*(1-THREE.MathUtils.smoothstep(t,.62,.94));
     const soles=['l','r'].map(s=>{
         const point=joints['foot'+s].getWorldPosition(v());
@@ -150,7 +153,7 @@ function fitGardenContacts(actor,job,t,ground){
     }
     for(const [i,s] of ['l','r'].entries()){
         const foot=joints['foot'+s],p=foot.getWorldPosition(v());
-        fit(joints['thigh'+s],joints['shin'+s],foot,soles[i].sub(p));
+        fitLimb(joints['thigh'+s],joints['shin'+s],foot,soles[i].sub(p));
     }
     // During the grip the fingers meet the crown. The terrain correction fades
     // as the harvested plant comes up towards the chest.
@@ -160,6 +163,6 @@ function fitGardenContacts(actor,job,t,ground){
         const hand=joints.seedr.getWorldPosition(v());
         const pull=job.kind==='plant'?0:.034*THREE.MathUtils.smoothstep(t,.44,.52)+.26*THREE.MathUtils.smoothstep(t,.52,.65);
         const desired=v().set(job.x,(job.kind==='plant'?job.surface+.065:ground(job.x,job.z)+.055+pull),job.z);
-        fit(joints.upperarmr,joints.lowerarmr,joints.handr,desired.sub(hand).multiplyScalar(grip));
+        fitLimb(joints.upperarmr,joints.lowerarmr,joints.handr,desired.sub(hand).multiplyScalar(grip));
     }
 }

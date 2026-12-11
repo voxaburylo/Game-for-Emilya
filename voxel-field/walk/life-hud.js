@@ -27,6 +27,10 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         title.textContent=bed?(gardenCrops[bed.crop]?.name||(areaSeeds?'Засеять площадь':'Посадить на грядке')):'Участок';
         list.className=bed&&!bed.crop?'seed-catalog':'';
         list.replaceChildren();
+        if(earth.treeAt(p.x,p.z)){
+            title.textContent='Дерево';
+            row('Срубить дерево','3 бревна в рюкзак','yard-axe',()=>garden.chop(p));return;
+        }
         if(bed?.crop){
             const crop=gardenCrops[bed.crop],seconds=Math.max(0,Math.ceil((bed.planted+crop.seconds*1000-Date.now())/1000));
             if(seconds===0&&bed.covered)row('Собрать урожай','3 с · +1 в запасы · +5 опыта','confirm',()=>garden.startAt(p,'harvest'));
@@ -58,9 +62,10 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     }
     const toggle=find('hero-toggle'),phone=find('sale-phone');
     const pantry=find('produce'),detail=find('pantry-detail'),note=find('food-note'),sales=find('sale-stock');
-    const art={...Object.fromEntries(Object.keys(gardenCrops).map(id=>[id,'harvest-'+id])),fish:'fishing-silver-fish',
+    const stockItems={...foodStock,log:{name:'Бревно'}};
+    const art={log:'yard-lumber',...Object.fromEntries(Object.keys(gardenCrops).map(id=>[id,'harvest-'+id])),fish:'fishing-silver-fish',
         perch:'catch-perch',salmon:'catch-salmon',catfish:'catch-catfish',trout:'fishing-trout',fishCooked:'kitchen-meal',perchCooked:'catch-perchCooked',salmonCooked:'catch-salmonCooked',catfishCooked:'catch-catfishCooked',troutCooked:'kitchen-meal'};
-    const groups=[['Урожай',gardenCrops],['Улов',fishStock],['Готовые блюда',family.cooked]];
+    const groups=[['Урожай',gardenCrops],['Улов',fishStock],['Готовые блюда',family.cooked],['Материалы',{log:true}]];
     let selected=null,visibleSatiety=-1,stockKey=null;
     const tiles=new Map();
     find('satiety-hero').textContent=names[hero];
@@ -137,13 +142,14 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         if(!selected)return;
         const id=selected,isRaw=Object.hasOwn(fishStock,id),actions=find('food-actions');
         find('food-picture').setAttribute('data-art',art[id]);
-        find('food-name').textContent=foodStock[id].name;
+        find('food-name').textContent=stockItems[id].name;
         find('food-count').textContent='В запасе: '+earth.quantity(id);
         actions.replaceChildren();
         function action(label,fn,primary=false,disabled=false){
             const button=document.createElement('button');button.type='button';button.className=primary?'food-primary':'food-secondary';
             button.textContent=label;button.disabled=disabled;button.onclick=fn;actions.append(button);
         }
+        if(id==='log')return;
         if(isRaw)action('Приготовить',()=>use(id,'cook'),true);
         if(isRaw||Object.hasOwn(family.cooked,id)){
             const gain=Math.min(100-visibleSatiety,isRaw?5:25);
@@ -155,17 +161,17 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     function inventory(){
         const current=earth.satiety(hero),satietyChanged=current!==visibleSatiety;
         visibleSatiety=current;find('satiety').textContent=current+' / 100';find('satiety-meter').value=current;
-        const key=bagGroup+'/'+Object.keys(foodStock).map(id=>earth.quantity(id)).join(',');
+        const key=bagGroup+'/'+Object.keys(stockItems).map(id=>earth.quantity(id)).join(',');
         find('pantry-title').textContent=bagGroup||'Рюкзак';
         find('bag-up').hidden=!!selected||(bagGroup===null&&!fromCatalog);
         if(selected&&earth.quantity(selected)===0)selected=null;
         if(key!==stockKey){
             stockKey=key;tiles.clear();pantry.replaceChildren();sales.replaceChildren();
-            const covers=['harvest-carrot','catch-perch','menu-dishes'];
-            let total=0;
+            const covers=['harvest-carrot','catch-perch','menu-dishes','yard-lumber'];
+            let hasSales=false;
             for(const [index,[label,stock]] of groups.entries()){
                 const ids=Object.keys(stock).filter(id=>earth.quantity(id)>0);
-                const count=ids.reduce((n,id)=>n+earth.quantity(id),0);total+=count;
+                const count=ids.reduce((n,id)=>n+earth.quantity(id),0);
                 const grid=document.createElement('div');grid.className='pantry-grid';
                 if(bagGroup===null){
                     const group=document.createElement('button'),name=document.createElement('span'),qty=document.createElement('small');
@@ -178,21 +184,23 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                     if(!ids.length)grid.textContent='Здесь пока пусто.';
                 }
                 for(const id of ids){
-                    const spec=foodStock[id],count=earth.quantity(id);
+                    const spec=stockItems[id],count=earth.quantity(id);
                     const tile=document.createElement('button'),name=document.createElement('span'),quantity=document.createElement('small');
                     tile.type='button';tile.className='pantry-tile';tile.setAttribute('data-art',art[id]);
                     tile.setAttribute('aria-label',spec.name+', в запасе '+count);name.textContent=spec.name;quantity.textContent='×'+count;
                     tile.append(name,quantity);if(bagGroup===label){tiles.set(id,tile);grid.append(tile);}
                     tile.onclick=()=>{selected=id;note.textContent='';renderDetail();find('pantry-scroll').scrollTop=0;find('pantry-back').focus();};
+                    if(id==='log')continue;
+                    hasSales=true;
                     const sell=document.createElement('button'),price=document.createElement('b');
                     sell.type='button';sell.setAttribute('data-sale',id);sell.setAttribute('data-art',art[id]);sell.textContent=spec.name+' × '+count;
                     price.textContent='₵ '+spec.sale;sell.append(price);sell.onclick=()=>use(id,'sell');sales.append(sell);
                 }
             }
             pantry.className=bagGroup===null?'bag-groups':'';
-            if(!total)sales.textContent='Пока нечего продать.';
+            if(!hasSales)sales.textContent='Пока нечего продать.';
         }
-        if(!selected||satietyChanged||detail.hidden||find('food-name').textContent!==foodStock[selected].name||
+        if(!selected||satietyChanged||detail.hidden||find('food-name').textContent!==stockItems[selected].name||
             find('food-count').textContent!=='В запасе: '+earth.quantity(selected))renderDetail();
     }
     function openPhone(){
@@ -225,7 +233,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     }
     function update(time,position,project,fishing){
         const action=garden.action;
-        const activity=fishing?.biting?'fishing-float':action?.kind==='dig'?'garden-spade':action?.kind==='plant'?'garden-seeds':'';
+        const activity=fishing?.biting?'fishing-float':action?.kind==='chop'?'yard-axe':action?.kind==='dig'?'garden-spade':action?.kind==='plant'?'garden-seeds':'';
         const harvested=family.picked>previousPicked && action?.kind==='harvest';
         if(harvested)react('smile');
         const newAction=activity && activity!==lastActivity;

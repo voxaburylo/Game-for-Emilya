@@ -111,11 +111,14 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
             }
         }
     }
-    for(const [x,z,type,rotation] of world.plants){
-        if(options.exclude?.(x,z,type))continue;
-        if(crowns[type])paintPlant({x,z,type,rotation:rotation*Math.PI/2,scale:.94+.11*(.5+.5*Math.sin(x*13+z*7))});
-        else if(type==='wild_rock')paintPlant({x,z,type:'rock',rotation:rotation*Math.PI/2});
+    function bakeForest(){
+        for(const [x,z,type,rotation] of world.plants){
+            if(options.exclude?.(x,z,type))continue;
+            if(crowns[type])paintPlant({x,z,type,rotation:rotation*Math.PI/2,scale:.94+.11*(.5+.5*Math.sin(x*13+z*7))});
+            else if(type==='wild_rock')paintPlant({x,z,type:'rock',rotation:rotation*Math.PI/2});
+        }
     }
+    bakeForest();
     const surveyed=pixels.slice(),permanent=[];
     let landscapeKey='',editable=[];
     texture.needsUpdate=true;
@@ -172,5 +175,5 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
         material.customProgramCacheKey=()=>previousKey+'|garden-shade-v1';
         material.needsUpdate=true;
     }
-    return {applyTerrain,syncLandscape,addPlant(plant){permanent.push(plant);repaint();}};
+    return {applyTerrain,syncLandscape,refreshForest(){pixels.fill(0);bakeForest();surveyed.set(pixels);repaint();},addPlant(plant){permanent.push(plant);repaint();}};
 }

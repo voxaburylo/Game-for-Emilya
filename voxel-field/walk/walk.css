@@ -54,3 +54,5 @@
 .garden-job button{background:#315c49;color:#fff;border:0;border-radius:.65rem;min-height:42px;padding:.45rem .8rem;font:inherit}
 .garden-job button:disabled{background:#ece7da;color:#655e50}
 #job-note:empty{display:none}
+[data-art="yard-axe"]{--sheet:url(models/wood-axe.webp)}
+[data-art="yard-lumber"]{--sheet:url(models/wood-log.webp)}
