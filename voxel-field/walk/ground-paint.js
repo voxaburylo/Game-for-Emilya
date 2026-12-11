@@ -73,6 +73,19 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
         blurChannel(0,1,out);blurChannel(1,2,out);blurChannel(2,1,out);blurChannel(3,1,out);
         mask.needsUpdate=true;
     }
+    // Dug beds stand a little proud of the lawn, like loosened, heaped soil.
+    // The rise follows the same soft outline as the painted soil and is zero
+    // on the bed's outer border, so it never leaves a step on the grass.
+    const bedRise=.12;
+    world.bedLift=(x,z)=>{
+        const u=(x-x0)*res-.5,v=(z-z0)*res-.5;
+        if(u<0||v<0||u>=W-1||v>=H-1)return 0;
+        const i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,d=mask.image.data,k=4*(j*W+i);
+        const r=((d[k]*(1-a)+d[k+4]*a)*(1-b)+(d[k+4*W]*(1-a)+d[k+4*W+4]*a)*b)/255;
+        if(r<=.5)return 0;
+        const t=Math.min(1,(r-.5)/.45);
+        return bedRise*t*t*(3-2*t);
+    };
 
     // GLSL run right after the base colour is read. `soilXZ` is the world
     // position, `soilDetail` the existing grey noise texture.
