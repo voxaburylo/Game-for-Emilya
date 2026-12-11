@@ -35,6 +35,12 @@ const cityServer=(()=>{
             if(error)throw new Error(/wrong code/.test(error.message)?'неверный пароль':'сервер не принял: '+error.message);
             return data;
         },
+        async change(code,next){
+            const c=get();if(!c)throw new Error('нет связи с сервером');
+            const {error}=await c.rpc('change_city_secret',{old_code:code,new_code:next});
+            if(error)throw new Error(/wrong code/.test(error.message)?'старый пароль не подошёл':/short code/.test(error.message)?'новый пароль слишком короткий':
+                /function|schema cache/.test(error.message)?'на сервере ещё нет функции смены пароля (нужен SQL)':'сервер не принял: '+error.message);
+        },
         watch(fn){
             const c=get();if(!c)return;
             try{c.channel('city-layout').on('postgres_changes',{event:'*',schema:'public',table:'city_layout'},m=>{if(m.new?.data)fn(m.new);}).subscribe();}catch{}
@@ -172,9 +178,16 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
         'Улица':[['lamp','🏮','Фонарь'],['bench','🪑','Лавочка'],['bin','🗑️','Урна'],['planter','🌷','Кадка с цветами'],['table','☕','Столик кафе'],['crossing','🦓','Зебра'],['fountain','⛲','Фонтан'],['board','📋','Доска объявлений']],
         'Здания':Object.entries(S).map(([k,s])=>['building:'+k,{shop:'🛒',cafe:'☕',bakery:'🥐',office:'🏢',hospital:'🏥',police:'🚓',fire:'🚒',school:'🏫',house:'🏠'}[k]||'🏠',s.label]),
         'Готовые дома':[...P.models.values()].map(m=>['model:'+m.id,m.pack===3?(/Ворота/.test(m.name)?'🚧':/Мостик/.test(m.name)?'🌉':'⛩️'):'🏛️',m.name]),
-        'Дороги':[['road:asphalt','🛣️','Дорога'],['road:lane','🛤️','Узкая дорога'],['road:dirt','🟫','Грунтовка'],['road:path','🚶','Тротуар']],
+        'Дороги':[['road:asphalt','🛣️','Дорога'],['road:lane','🛤️','Узкая дорога'],['road:dirt','🟫','Грунтовка'],['road:path','🚶','Тротуар'],['road:trail','👣','Тропинка']],
         'Площади':[['area:cobble','🧱','Брусчатка'],['area:pavers','▦','Плитка'],['area:asphalt','⬛','Асфальт']],
+        'Кисти':[['brush:grass','🌱','Трава'],['brush:meadow','🌾','Луг'],['brush:flowers','🌼','Цветы'],['brush:fern','🌿','Папоротник'],['brush:bush','🪴','Кусты'],
+            ['brush:leafy','🌳','Деревья'],['brush:conifer','🌲','Ели и сосны'],['brush:stone','🪨','Камни'],['brush:boulder','⛰️','Валуны'],['brush:trail','👣','Тропинка'],['brush:erase','🧽','Ластик']],
     };
+    // What each brush grows: [kind, share].
+    const brushes={grass:[['grass',.85],['meadow',.15]],meadow:[['meadow',.7],['grass',.3]],flowers:[['flowers',.6],['grass',.4]],fern:[['fern',.8],['grass',.2]],
+        bush:[['bush',1]],leafy:[['oak',.55],['birch',.45]],conifer:[['pine',.5],['spruce',.5]],stone:[['stone',1]],boulder:[['boulder',1]]};
+    const brushSizes=[['Маленькая',1.2],['Средняя',2.8],['Большая',5.5]],brushDensity=[['Редко',.35],['Обычно',.7],['Густо',1.15]];
+    let brushSize=1,brushDense=1;
     let tab='Улица';
     const names={lamp:'Фонарь',bench:'Лавочка',bin:'Урна',planter:'Кадка с цветами',table:'Столик кафе',crossing:'Зебра',fountain:'Фонтан',board:'Доска объявлений'};
     function paintCatalog(){
@@ -196,7 +209,12 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
         try{localStorage.setItem(DRAFT,JSON.stringify({base:shared?.at||null,layout:layout()}));}catch{}
         if(fast){pending=true;if(!applyTimer)applyTimer=setTimeout(()=>{applyTimer=0;if(pending){pending=false;city.setLayout(layout());paintSelection();}},60);return;}
         clearTimeout(applyTimer);applyTimer=0;pending=false;
-        city.setLayout(layout());paintSelection();
+        city.setLayout(layout());
+        // A road, a square or a house put over painted plants: they go (trees and rocks too).
+        const L=layout(),n=L.plants.length;
+        L.plants=L.plants.filter(p=>!P.paved(p[1],p[2]));
+        if(L.plants.length!==n)city.setLayout(L);
+        paintSelection();
     }
     function paintTop(){
         ui.querySelector('[data-a=undo]').disabled=!undo.length;ui.querySelector('[data-a=redo]').disabled=!redo.length;
@@ -241,6 +259,14 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
     const deg=r=>Math.round(((r*180/Math.PI)%360+360)%360);
     function paintPanel(){
         const o=selected&&find(selected);
+        if(tool?.startsWith('brush:')){
+            selBox.hidden=false;const b=tool.slice(6),label=catalog['Кисти'].find(c=>c[0]===tool)[2];
+            selBox.innerHTML=`<div class="title">Кисть: ${label}</div>
+<div class="row">${brushSizes.map(([n],i)=>`<button type="button" data-s="bsize:${i}" aria-pressed="${i===brushSize}">${n}</button>`).join('')}</div>
+${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<button type="button" data-s="bdense:${i}" aria-pressed="${i===brushDense}">${n}</button>`).join('')}</div>`}
+<div class="row"><button type="button" data-s="bstop" class="go">✓ Хватит</button></div>`;
+            return;
+        }
         if(road){
             selBox.hidden=false;
             selBox.innerHTML=`<div class="title">${P.roadKinds[road.kind].label}: точек ${road.pts.length}</div>
@@ -278,6 +304,9 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
         if(a==='road-back'){road.pts.pop();paintSelection();return;}
         if(a==='road-cancel'){road=null;paintSelection();hint('');return;}
         if(a==='road-done'){finishRoad();return;}
+        if(a.startsWith('bsize:')){brushSize=+a.slice(6);paintPanel();return;}
+        if(a.startsWith('bdense:')){brushDense=+a.slice(7);paintPanel();return;}
+        if(a==='bstop'){setTool(null);return;}
         const o=find(selected);if(!o)return;
         if(a==='done'){select(null);return;}
         if(a==='del'){snapshot();layout().items.splice(layout().items.indexOf(o),1);selected=null;commit();hint('Удалено. Вернуть: ↶');return;}
@@ -304,6 +333,13 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
     // ---------- tools ----------
     function setTool(k,quiet){
         tool=k;if(k)select(null);
+        if(k?.startsWith('brush:')){
+            const b=k.slice(6);
+            hint(b==='trail'?'Веди пальцем по земле — за ним протянется тропинка. Двигать камеру: кнопка «✋ Двигать» справа.':
+                b==='erase'?'Води пальцем — посаженные кистями растения и камни исчезнут. Двигать камеру: кнопка «✋ Двигать» справа.':
+                'Води пальцем по земле — там всё вырастет. На дорогах и в домах ничего не растёт. Двигать камеру: кнопка «✋ Двигать» справа.',true);
+            paintCatalog();paintSelection();return;
+        }
         if(k?.startsWith('road:')){road={kind:k.slice(5),pts:[]};tool=null;hint('Нажимай на землю по очереди: каждая точка — изгиб дороги. Потом «✓ Готово».',true);}
         else if(k&&!quiet){const label=catalog[tab].find(c=>c[0]===k)?.[2]||'';hint(`Нажми на землю, чтобы поставить: ${label}. Можно ставить много подряд. Ещё раз на кнопку — хватит.`,true);}
         else if(!quiet)hint('');
@@ -398,9 +434,97 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
         return area;
     }
 
+    // ---------- brushes: paint nature, rub it out, draw a trail ----------
+    const K=P.plantKinds,layerOf=k=>['grass','meadow','flowers','fern'].includes(k)?'herb':K[k].src==='rock'?'rock':k==='bush'?'bush':'tree';
+    const reach={herb:0,bush:.9,tree:1.6,rock:0};
+    let stroke=null;
+    function plantGrid(){
+        const g=new Map();
+        for(const p of layout().plants){const key=Math.floor(p[1]/2)+','+Math.floor(p[2]/2);if(!g.has(key))g.set(key,[]);g.get(key).push(p);}
+        return g;
+    }
+    function crowded(g,kind,x,z){
+        const L=layerOf(kind),space=K[kind].space,n=Math.ceil(space/2);
+        const cx=Math.floor(x/2),cz=Math.floor(z/2);
+        for(let i=-n;i<=n;i++)for(let j=-n;j<=n;j++)for(const p of g.get((cx+i)+','+(cz+j))||[]){
+            const d=Math.hypot(p[1]-x,p[2]-z),other=layerOf(p[0]);
+            if(other===L&&d<(L==='herb'&&p[0]!==kind?.22:Math.max(space,K[p[0]].space)*.85))return true;
+            if(L!=='herb'&&other!=='herb'&&d<1.2)return true;   // a tree never grows out of a rock
+        }
+        return false;
+    }
+    function freeSpot(kind,x,z){
+        if(typeof riverLevel!=='undefined'&&ground(x,z)<riverLevel+.2)return false;
+        const r=kind==='boulder'?1.4:reach[layerOf(kind)];
+        if(P.paved(x,z))return false;
+        if(r)for(let k=0;k<6;k++){const a=k*Math.PI/3;if(P.paved(x+Math.cos(a)*r,z+Math.sin(a)*r))return false;}
+        return true;
+    }
+    function dab(pt){
+        const b=tool.slice(6),R=brushSizes[brushSize][1];
+        stroke.last={x:pt.x,z:pt.z};
+        if(b==='erase'){
+            const before=layout().plants.length;
+            layout().plants=layout().plants.filter(p=>Math.hypot(p[1]-pt.x,p[2]-pt.z)>R);
+            if(layout().plants.length!==before){stroke.changed=true;stroke.grid=plantGrid();commit(true);}
+            return;
+        }
+        const mix=brushes[b],dense=brushDensity[brushDense][1];
+        const space=mix.reduce((s,[k,w])=>s+K[k].space*w,0);
+        const tries=Math.max(1,Math.round(Math.PI*R*R/(space*space)*dense*1.3));
+        let added=0;
+        for(let t=0;t<tries;t++){
+            let roll=Math.random(),kind=mix[0][0];for(const [k,w] of mix){if(roll<w){kind=k;break;}roll-=w;}
+            const a=Math.random()*Math.PI*2,d=R*Math.sqrt(Math.random());
+            const x=Math.round((pt.x+Math.cos(a)*d)*10)/10,z=Math.round((pt.z+Math.sin(a)*d)*10)/10;
+            if(Math.random()>dense&&dense<1)continue;
+            if(!freeSpot(kind,x,z)||crowded(stroke.grid,kind,x,z))continue;
+            const p=[kind,x,z];layout().plants.push(p);added++;
+            const key=Math.floor(x/2)+','+Math.floor(z/2);if(!stroke.grid.has(key))stroke.grid.set(key,[]);stroke.grid.get(key).push(p);
+        }
+        if(added){stroke.changed=true;commit(true);}
+        if(layout().plants.length>=40000)hint('Растений уже очень много (40 000) — больше не поместится. Сотри лишнее ластиком.');
+    }
+    function brushRing(x,z,r){const c=[];for(let k=0;k<=28;k++)c.push([x+Math.cos(k/28*Math.PI*2)*r,z+Math.sin(k/28*Math.PI*2)*r]);return c;}
+    function paintStroke(){
+        clearMarks();if(!stroke)return;
+        if(stroke.trail){if(stroke.trail.length>1)loop(stroke.trail);}
+        else if(stroke.last)loop(brushRing(stroke.last.x,stroke.last.z,brushSizes[brushSize][1]),true);
+    }
+    function brushDown(pt){
+        snapshot();
+        stroke={grid:plantGrid(),changed:false,last:null};
+        if(tool==='brush:trail'){stroke.trail=[roadPoint(pt)];paintStroke();return;}
+        dab(pt);paintStroke();
+    }
+    function brushMove(pt){
+        if(stroke.trail){
+            const l=stroke.trail[stroke.trail.length-1];
+            if(Math.hypot(pt.x-l[0],pt.z-l[1])>=2&&stroke.trail.length<200){stroke.trail.push([+pt.x.toFixed(2),+pt.z.toFixed(2)]);paintStroke();}
+            return;
+        }
+        if(!stroke.last||Math.hypot(pt.x-stroke.last.x,pt.z-stroke.last.z)>brushSizes[brushSize][1]*.4){dab(pt);paintStroke();}
+    }
+    function brushUp(pt){
+        const s=stroke;stroke=null;
+        if(s.trail){
+            if(pt){const l=s.trail[s.trail.length-1];if(Math.hypot(pt.x-l[0],pt.z-l[1])>.8)s.trail.push([+pt.x.toFixed(2),+pt.z.toFixed(2)]);}
+            if(s.trail.length>=2){
+                s.trail[s.trail.length-1]=roadPoint({x:s.trail[s.trail.length-1][0],z:s.trail[s.trail.length-1][1]});
+                const line=P.smoothLine(s.trail),half=P.roadKinds.trail.half+.35;
+                layout().plants=layout().plants.filter(p=>P.lineGap(line,p[1],p[2])>half);   // nothing grows on the trail itself
+                layout().items.push({id:P.uid(),t:'road',k:'trail',pts:s.trail});hint('Тропинка готова. Ещё одна — веди снова.');commit();
+            }else{undo.pop();clearMarks();hint('Чтобы получилась тропинка, веди пальцем по земле, не отпуская.');}
+            paintSelection();return;
+        }
+        if(!s.changed){undo.pop();hint(tool==='brush:erase'?'Тут нечего стирать: ластик убирает только то, что посажено кистями.':'Здесь ничего не выросло: тут дорога, площадь, дом или вода, или уже густо.');}
+        commit();
+    }
+
     // ---------- pointer (called from walk.js) ----------
     function down(e,pt){
         if(!active)return false;
+        if(tool?.startsWith('brush:')){if(!pt)return false;brushDown(pt);return true;}
         const o=selected&&find(selected);
         if(!o||!pt||tool||road)return false;
         if(o.t==='road'){
@@ -415,6 +539,7 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
         return false;
     }
     function move(e,pt){
+        if(stroke){if(pt)brushMove(pt);return;}
         if(!drag||!pt)return;
         const o=find(drag.id);if(!o)return;
         if(drag.point!==undefined){o.pts[drag.point]=roadPoint(pt,o.id);}
@@ -427,6 +552,7 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
     }
     function up(e,pt,tap){
         if(!active)return;
+        if(stroke){brushUp(pt);return;}
         if(drag){
             const o=find(drag.id);
             // Dropped where it was: not a change.
@@ -471,17 +597,42 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
         dialog(`<h2>Ещё</h2><div class="col">
 <button type="button" data-m="server">⬇ Взять версию с сервера (что видят все)</button>
 <button type="button" data-m="default">↩ Вернуть город, как его сделали сначала</button>
+<button type="button" data-m="password">🔑 Сменить пароль</button>
 <button type="button" data-m="empty" class="bad">🧹 Убрать всё в городе и строить с нуля</button>
 <button type="button" data-m="close">Закрыть</button></div>
 <p style="margin:12px 0 0;font-size:13px">Это меняет только черновик. Другие игроки увидят изменения, когда ты нажмёшь «Сохранить для всех». Ошибся — «↶».</p>`,d=>{
             d.onclick=e=>{
                 const m=e.target.closest('[data-m]')?.dataset.m;if(!m)return;d.close();if(m==='close')return;
+                if(m==='password'){changePassword();return;}
                 snapshot();selected=null;
                 if(m==='server')P.setLayout(shared?.layout||P.defaultLayout());
                 if(m==='default')P.setLayout(P.defaultLayout());
                 if(m==='empty'){P.setLayout({v:1,items:[]});hint('Город пуст. Дорога от дома и мост остались, остальное ставь сам.');}
                 commit();if(m==='server'){dirty=false;try{localStorage.removeItem(DRAFT);}catch{}paintTop();}
             };
+        });
+    }
+
+    function changePassword(){
+        dialog(`<h2>🔑 Сменить пароль</h2><p>Новый пароль — не короче 6 знаков. Он сразу заменит старый на всех устройствах.</p><form method="dialog">
+<input type="password" name="old" autocomplete="current-password" placeholder="Старый пароль"><input type="password" name="new" autocomplete="new-password" placeholder="Новый пароль">
+<input type="password" name="again" autocomplete="new-password" placeholder="Новый пароль ещё раз"><div class="err"></div>
+<div class="row"><button type="button" value="no">Отмена</button><button class="go" value="ok">Сменить</button></div></form>`,d=>{
+            const f=d.querySelector('form'),err=d.querySelector('.err');
+            f.old.value=savedCode();
+            d.querySelector('[value=no]').onclick=()=>d.close();
+            f.onsubmit=async e=>{
+                e.preventDefault();
+                const old=f.old.value.trim(),next=f.new.value.trim();
+                if(!old){err.textContent='Введи старый пароль.';return;}
+                if(next.length<6){err.textContent='Новый пароль слишком короткий: нужно хотя бы 6 знаков.';return;}
+                if(next!==f.again.value.trim()){err.textContent='Новые пароли не совпадают.';return;}
+                err.textContent='Меняю…';
+                try{await cityServer.change(old,next);}catch(x){err.textContent='Не получилось: '+x.message+'.';return;}
+                try{sessionStorage.setItem('riverside.city.code',next);}catch{}
+                d.close();hint('Пароль изменён. Запомни новый!');
+            };
+            setTimeout(()=>f.new.focus(),50);
         });
     }
 

@@ -1242,7 +1242,7 @@ ${groveShader}
     });
     createDistrictMap({field:world.frontier,position:()=>resident.position,people:()=>net.people||[],
         travel:(x,z)=>{garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
-    const city=createCity(THREE,scene,{ground,mobile});
+    const city=createCity(THREE,scene,{ground,mobile,plants:templates});
     // Покупка земли у дома и участки под бизнес (land.js).
     const estate=createLand(THREE,scene,{earth,ground,world,message:t=>{hint.textContent=t;hint.hidden=!t;}});
     const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
@@ -1321,7 +1321,7 @@ ${groveShader}
     }
     bindZoom(canvas,adjustZoom);
     function lookDown(e){
-        if(cityDev.active){look={x:e.clientX,y:e.clientY,moved:0,dev:cityDev.down(e,fieldPoint(e))};return;}
+        if(cityDev.active&&!camPan){look={x:e.clientX,y:e.clientY,moved:0,dev:cityDev.down(e,fieldPoint(e))};return;}
         if(farm.active){farm.down(fieldPoint(e));look={x:e.clientX,y:e.clientY,moved:0,farm:true};return;}
         if(garden.enabled&&!camPan){garden.begin(fieldPoint(e));movePlotBadge(e);}
         look={x:e.clientX,y:e.clientY,moved:0};
@@ -1340,7 +1340,7 @@ ${groveShader}
     function lookUp(e){
         if(!look)return;
         if(look.farm){farm.up(fieldPoint(e));look=null;return;}
-        if(cityDev.active){cityDev.up(e,fieldPoint(e),look.moved<7);look=null;return;}
+        if(cityDev.active){if(look.dev||!camPan)cityDev.up(e,fieldPoint(e),look.moved<7);look=null;return;}
         if(garden.enabled&&!camPan){garden.finish(fieldPoint(e));look=null;return;}
         if(camPan&&freeCam){look=null;return;}
         if(garden.building&&!furniture.active&&!decor.active){look=null;return;}

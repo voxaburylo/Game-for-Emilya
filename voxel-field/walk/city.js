@@ -165,7 +165,30 @@ const cityPlan=(()=>{
     };
     const walls=['painted_brick','yellow_plaster','brick_wall_001','castle_brick_02_white','white_stucco','beige_wall_001','white_plaster_02','blue_plaster_wall','patterned_plaster_wall'];
     const roadKinds={asphalt:{label:'Дорога',half:3.5,lift:.05},lane:{label:'Узкая дорога',half:2.2,lift:.05},
-        dirt:{label:'Грунтовка',half:1.7,lift:.035},path:{label:'Тротуар',half:1.25,lift:.13}};
+        dirt:{label:'Грунтовка',half:1.7,lift:.035},path:{label:'Тротуар',half:1.25,lift:.13},trail:{label:'Тропинка',half:.75,lift:.03}};
+    // Nature painted with the brushes of the developer mode: [kind, x, z] in layout.plants.
+    // src: the model (the game's own Poly Haven plants and trees, or a Poly Haven mossy rock);
+    // space: how close two of the same kind may grow; s: size range; solid: trunk radius.
+    const plantKinds={
+        grass:{src:'wild_grass',space:.45,s:[.75,1.15]},
+        meadow:{src:'wild_heather',space:.5,s:[.75,1.1]},
+        flowers:{src:'wild_flowers',space:.5,s:[.8,1.15]},
+        fern:{src:'wild_fern',space:.8,s:[.75,1.15]},
+        bush:{src:'wild_bush',space:1.7,s:[.8,1.3]},
+        oak:{src:'forest_oak',space:4.2,s:[.85,1.12],solid:.42},
+        birch:{src:'forest_birch',space:3.4,s:[.85,1.12],solid:.24},
+        pine:{src:'forest_pine',space:3.6,s:[.85,1.12],solid:.32},
+        spruce:{src:'forest_spruce',space:3.6,s:[.85,1.12],solid:.36},
+        stone:{src:'rock',space:1.2,s:[.14,.3],solid:1},
+        boulder:{src:'rock',space:3.2,s:[.42,.8],solid:1},
+    };
+    // Looks of one plant from its place alone: turn, size, which rock.
+    function plantLook(p){
+        let h=Math.imul(Math.round(p[1]*10)|0,73856093)^Math.imul(Math.round(p[2]*10)|0,19349663);
+        h=Math.imul(h^(h>>>13),1274126177);h^=h>>>16;
+        const u=(h>>>0)/4294967296,v=((h>>>11)&1023)/1024,K=plantKinds[p[0]];
+        return {ry:u*Math.PI*2,s:K.s[0]+(K.s[1]-K.s[0])*v,variant:(h>>>21)%6};
+    }
     const areaKinds={cobble:{label:'Брусчатка',lift:.1},pavers:{label:'Плитка',lift:.14},asphalt:{label:'Асфальт',lift:.05}};
     const uid=()=>Math.random().toString(36).slice(2,10);
     const rot=(dx,dz,r)=>[dx*Math.cos(r)+dz*Math.sin(r),-dx*Math.sin(r)+dz*Math.cos(r)];   // local → world offset
@@ -261,7 +284,10 @@ const cityPlan=(()=>{
             }
             items.push(it);
         }
-        return {v:1,items};
+        const plants=[];
+        for(const p of Array.isArray(l?.plants)?l.plants.slice(0,40000):[])
+            if(Array.isArray(p)&&plantKinds[p[0]])plants.push([p[0],Math.round(num(p[1])*10)/10,Math.round(num(p[2])*10)/10]);
+        return {v:1,items,plants};
     }
     // What grass, trees and the map ask about: roads, areas and houses of the current layout.
     const live={roads:[],areas:[],houses:[],box:null};
@@ -359,11 +385,11 @@ const cityPlan=(()=>{
         setLayout(saved?.layout||defaultLayout());
     }
     return {level,deckY,pad,street,key,samples,roads,dirt,bridges,ends,bridge,B0,B1,bdir,buildings,square,fountain,board,center,shape,deck,clear,paved,collide,nearest,near,inBound,
-        styles,walls,roadKinds,areaKinds,models,dims,uid,rot,smoothLine,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
+        styles,walls,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
         get layout(){return layout;},get revision(){return revision;}};
 })();
 
-function createCity(THREE,scene,{ground,mobile}){
+function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
     const P=cityPlan,root=new THREE.Group();root.name='city';scene.add(root);
     // Roads and squares of the layout can be anywhere, so they never hide with the town.
     const lanes=new THREE.Group();lanes.name='city-lanes';scene.add(lanes);
@@ -696,7 +722,7 @@ function createCity(THREE,scene,{ground,mobile}){
     }
 
     // ---------- roads and squares of the layout ----------
-    const roadLook={asphalt:[mat.asphalt,7],lane:[mat.asphalt,7],dirt:[dirtMat,3],path:[mat.pavers,2.4]};
+    const roadLook={asphalt:[mat.asphalt,7],lane:[mat.asphalt,7],dirt:[dirtMat,3],path:[mat.pavers,2.4],trail:[dirtMat,3]};
     function makeRoad(o,others,index){
         const K=P.roadKinds[o.k],[material,uv]=roadLook[o.k],s=P.smoothLine(o.pts),g=new THREE.Group();
         const lift=K.lift+(index%6)*.003;
@@ -785,6 +811,60 @@ function createCity(THREE,scene,{ground,mobile}){
         }
     }
 
+    // ---------- nature painted with the brushes: grass, flowers, bushes, trees, rocks ----------
+    // The game's own plants (walk.js templates, with their wind) and Poly Haven mossy rocks
+    // (city/rocks.glb, CC0). Grouped by kind and by 24 m square: a stroke rebuilds only
+    // the squares it touched, and squares out of view are not drawn.
+    const nature=new THREE.Group();nature.name='city-nature';scene.add(nature);
+    const rocks=[];let rocksLoading=false;
+    function loadRocks(){
+        if(rocksLoading||!gltf)return;rocksLoading=true;
+        gltf.load('city/rocks.glb',g=>{
+            g.scene.updateMatrixWorld(true);
+            g.scene.traverse(o=>{
+                if(!o.isMesh)return;
+                const geo=o.geometry.clone().applyMatrix4(o.matrixWorld);geo.computeBoundingBox();
+                const b=geo.boundingBox;geo.translate(-(b.min.x+b.max.x)/2,0,-(b.min.z+b.max.z)/2);geo.computeBoundingBox();geo.computeBoundingSphere();
+                shared.add(o.material);rocks.push({geometry:geo,material:o.material});
+            });
+            plantSig.clear();if(current)apply(current);
+        },undefined,()=>{});
+    }
+    const plantSig=new Map(),plantMeshes=new Map(),CELL=24;
+    function plantModel(kind,variant){
+        const src=P.plantKinds[kind].src;
+        if(src==='rock'){loadRocks();return rocks.length?rocks[variant%rocks.length]:null;}
+        const t=plantModels?.get?.(src);if(!t)return null;
+        if(!t.geometry.boundingBox)t.geometry.computeBoundingBox();
+        return t;
+    }
+    function buildPlants(list){
+        const buckets=new Map();
+        for(const p of list){
+            const L=P.plantLook(p),src=P.plantKinds[p[0]].src,v=src==='rock'?L.variant%Math.max(1,rocks.length):0;
+            const key=src+'|'+v+'|'+Math.floor(p[1]/CELL)+','+Math.floor(p[2]/CELL);
+            if(!buckets.has(key))buckets.set(key,{src,v,list:[]});
+            buckets.get(key).list.push(p);
+        }
+        for(const [key,b] of buckets){
+            const sig=b.list.map(p=>p.join(',')).join(';');
+            if(plantSig.get(key)===sig)continue;
+            plantSig.set(key,sig);
+            const old=plantMeshes.get(key);if(old){nature.remove(old);old.dispose();plantMeshes.delete(key);}
+            const M=plantModel(b.list[0][0],b.v);if(!M)continue;
+            const im=new THREE.InstancedMesh(M.geometry,M.material,b.list.length),bottom=M.geometry.boundingBox.min.y;
+            const tree=b.src.startsWith('forest_'),rock=b.src==='rock';
+            b.list.forEach((p,i)=>{
+                const L=P.plantLook(p),x=p[1],z=p[2];
+                const y=rock?ground(x,z)-.02:ground(x,z)-bottom*L.s-(tree?.045:.018);
+                im.setMatrixAt(i,at(x,y,z,L.ry,L.s));
+            });
+            im.computeBoundingSphere();im.castShadow=tree||rock||b.src==='wild_bush';im.receiveShadow=true;
+            nature.add(im);plantMeshes.set(key,im);
+        }
+        for(const [key,im] of plantMeshes)if(!buckets.has(key)){nature.remove(im);im.dispose();plantMeshes.delete(key);plantSig.delete(key);}
+    }
+
     // ---------- apply a layout: build what is new or changed, drop what is gone ----------
     const built=new Map();   // id → {sig,obj,door,lanterns}
     let current=null,obstacles=[],boards=[];
@@ -835,6 +915,7 @@ function createCity(THREE,scene,{ground,mobile}){
         const lsig=JSON.stringify(lanterns);
         if(smallSig.lantern!==lsig){smallSig.lantern=lsig;buildSmall('lantern',lanterns);}
         boards=items.filter(o=>o.t==='board');
+        buildPlants(layout.plants||[]);
         // Solid things for collision.js.
         obstacles=[];
         for(const o of items){
@@ -845,6 +926,7 @@ function createCity(THREE,scene,{ground,mobile}){
             else if(o.t==='fountain')obstacles.push({x:o.x,z:o.z,r:3.14});
             else if(o.t==='board')obstacles.push({x:o.x,z:o.z,hw:BD.w/2+.06,hd:BD.d/2+.06,rot:o.r});
         }
+        for(const p of layout.plants||[]){const K=P.plantKinds[p[0]];if(K.solid)obstacles.push({x:p[1],z:p[2],r:K.src==='rock'?1.1*P.plantLook(p).s:K.solid});}
     }
     function setLayout(layout){P.setLayout(layout);apply(P.layout);}
     apply(P.layout);

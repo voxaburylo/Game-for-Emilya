@@ -46,6 +46,18 @@ do $$ begin
     alter publication supabase_realtime add table public.city_layout;
 exception when duplicate_object then null; end $$;
 
+-- Смена пароля прямо в игре (⋯ → Сменить пароль): нужен старый пароль.
+create or replace function public.change_city_secret(old_code text,new_code text) returns boolean
+language plpgsql security definer set search_path='' as $$
+begin
+  if not public.city_dev_check(old_code) then raise exception 'wrong code'; end if;
+  if length(coalesce(new_code,''))<6 then raise exception 'short code'; end if;
+  update public.city_secret set hash=extensions.crypt(new_code,extensions.gen_salt('bf',10)) where id=1;
+  return true;
+end $$;
+revoke all on function public.change_city_secret(text,text) from public;
+grant execute on function public.change_city_secret(text,text) to anon,authenticated;
+
 -- Пароль задаётся отдельно (в репозитории его нет):
 -- insert into public.city_secret(id,hash) values(1,extensions.crypt('ПАРОЛЬ',extensions.gen_salt('bf',10)))
 --     on conflict(id) do update set hash=excluded.hash;
