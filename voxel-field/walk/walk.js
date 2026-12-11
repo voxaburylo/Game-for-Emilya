@@ -399,6 +399,9 @@ async function play() {
             #include <map_fragment>
             float grit=texture2D(soilDetail,soilXZ*.47).r+texture2D(soilDetail,vec2(soilXZ.y,-soilXZ.x)*.23).r-1.;
             diffuseColor.rgb*=1.+grit*.62;
+            // Large soft patches of lush and sun-dried grass so the ground never looks tiled.
+            float macro=texture2D(soilDetail,soilXZ*.019).r*.6+texture2D(soilDetail,soilXZ*.0071+.31).r*.4;
+            diffuseColor.rgb*=mix(vec3(.86,.95,.80),vec3(1.10,1.04,.86),smoothstep(.32,.68,macro));
             vec2 cell=soilXZ-vec2(${x0.toFixed(1)},${z0.toFixed(1)});
             vec2 maskUV=(floor(cell)+.5)/vec2(${width}.0,${depth}.0);
             vec4 bedData=texture2D(bedMap,maskUV);
@@ -430,7 +433,7 @@ async function play() {
     // Leaf and blade edges are cut out of textures that carry leaf colour under the
     // cut, so the smaller mip levels stay green and distant crowns stay steady.
     const cutout=(map,side=THREE.DoubleSide)=>new THREE.MeshLambertMaterial({map,side,alphaTest:.4});
-    const breeze={value:0};
+    const breeze={value:0},sunView={value:new THREE.Vector3(0,1,0)};
     const waves=riverSurface();
     const disturbances=waves.ripples.map(()=>new THREE.Vector4(0,0,-100,0));
     const waterPlane=new THREE.Plane(new THREE.Vector3(0,1,0),-riverLevel),waterHit=new THREE.Vector3();
@@ -464,7 +467,8 @@ async function play() {
             float slopeZ=(riverWave(riverXZ+vec2(0.,.13))-elevation)/.13;
             objectNormal=normalize(vec3(-slopeX,slopeZ,1.));
         `).replace('#include <begin_vertex>','#include <begin_vertex>\ntransformed.z+=elevation;');
-        shader.fragmentShader='uniform float forestTime; varying vec2 riverXZ;\n'+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
+        shader.uniforms.sunView=sunView;
+        shader.fragmentShader='uniform float forestTime; uniform vec3 sunView; varying vec2 riverXZ;\n'+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
             #include <normal_fragment_maps>
             vec2 grain=vec2(.035*cos(riverXZ.x*3.8+riverXZ.y+forestTime),.028*sin(riverXZ.y*4.2-forestTime));
             normal=normalize(normal+mat3(viewMatrix)*vec3(grain.x,0.,grain.y));
@@ -476,6 +480,14 @@ async function play() {
             float gustMask=.5+.5*sin(riverXZ.x*2.2-riverXZ.y*.22+.47*forestTime);
             float fine=pow(max(0.,cos(wind*2.25+bend*1.6)),9.);
             outgoingLight=mix(outgoingLight,vec3(.49,.74,.83),.06+.32*fresnel);
+            vec3 halfDir=normalize(sunView+normalize(vViewPosition));
+            float sunGlint=pow(max(dot(normal,halfDir),0.),220.);
+            outgoingLight+=vec3(1.,.9,.7)*sunGlint*(1.6+2.4*fine);
+            float shallow=1.-clamp((vColor.a-.34)/.035,0.,1.);
+            float foamNoise=.5+.5*sin(riverXZ.x*7.1+riverXZ.y*5.3+forestTime*1.3)*sin(riverXZ.y*6.2-riverXZ.x*2.9-forestTime);
+            float foam=smoothstep(.45,.95,shallow*(.55+.6*foamNoise));
+            outgoingLight=mix(outgoingLight,vec3(.93,.96,.95),foam*.35);
+            diffuseColor.a=max(diffuseColor.a,foam*.45);
             outgoingLight+=vec3(.07,.12,.13)*(glint*gustMask+.22*fine*gustMask*gustMask);
             #include <opaque_fragment>
         `);
@@ -496,10 +508,17 @@ async function play() {
         }
         const entries=groups.get(type), mesh=new THREE.InstancedMesh(model,cutout(map,side),entries.length);
         const isTree=type.startsWith('forest_');
-        if(isTree) mesh.material.onBeforeCompile=shader=>{
+        const isGrass=type.startsWith('wild_')&&type!=='wild_rock';
+        if(isTree||isGrass) mesh.material.onBeforeCompile=shader=>{
             shader.uniforms.windTime=breeze;
-            shader.vertexShader='uniform float windTime;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-                '#include <begin_vertex>\nfloat crown=smoothstep(2.,9.,position.y); transformed.x+=crown*(.065*sin(windTime+instanceMatrix[3].x*.6)+.032*sin(2.2*windTime+position.z));');
+            const sway=isTree
+                ?'float crown=smoothstep(2.,9.,position.y); transformed.x+=crown*(.065*sin(windTime+instanceMatrix[3].x*.6)+.032*sin(2.2*windTime+position.z));'
+                :'float crown=smoothstep(0.,.9,position.y); transformed.x+=crown*.045*sin(1.7*windTime+instanceMatrix[3].x*.9+instanceMatrix[3].z*.4); transformed.z+=crown*.03*sin(2.3*windTime+instanceMatrix[3].z);';
+            shader.vertexShader='uniform float windTime;varying float leafHeight;varying vec3 leafTint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+                '#include <begin_vertex>\n'+sway+'\nleafHeight=crown;float seed=fract(sin(dot(instanceMatrix[3].xz,vec2(12.9898,78.233)))*43758.5453);leafTint=mix(vec3(.90,1.,.86),vec3(1.08,1.02,.82),seed);');
+            shader.fragmentShader='varying float leafHeight;varying vec3 leafTint;\n'+shader.fragmentShader
+                .replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=leafTint*mix(.62,1.08,leafHeight);')
+                .replace('#include <opaque_fragment>','outgoingLight+=diffuseColor.rgb*vec3(.20,.24,.08)*leafHeight;\n#include <opaque_fragment>');
         };
         model.computeBoundingBox();
         const positions=model.getAttribute('position'),bottom=model.boundingBox.min.y;
@@ -801,7 +820,7 @@ async function play() {
         },fishing);
         rewardPoint.copy(p);rewardPoint.y+=2.05;rewardPoint.project(camera);
         fishing.positionReward((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2,now/1000);
-        followSun(p);renderer.render(scene,camera);requestAnimationFrame(frame);
+        followSun(p);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);renderer.render(scene,camera);requestAnimationFrame(frame);
     }
     canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();statusBox.hidden=false;statusBox.textContent='Система приостановила 3D. Обнови страницу для продолжения.';});
     frame(performance.now());statusBox.hidden=true;
