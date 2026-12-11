@@ -11,6 +11,8 @@ function createPlotSelection(){
     let anchor=null,last=null,state='off',age=0,fadeStart=0,context=null,lastTick=-1;
     let brush=null,brushVersion=0;
     function showBrush(next){brush=next;brushVersion++;}
+    let previewDeck=null,blocked=false;
+    function previewFoundation(y,invalid){previewDeck=y;blocked=invalid;}
     function rectangle(x,z){
         goal[0]=Math.min(anchor.x,x)-.5;goal[1]=Math.min(anchor.z,z)-.5;
         goal[2]=Math.max(anchor.x,x)+.5;goal[3]=Math.max(anchor.z,z)+.5;
@@ -54,12 +56,14 @@ function createPlotSelection(){
         }
     }
     function finish(){
+        previewDeck=null;
         if(state!=='active')return;
         age=0;fadeStart=uniforms.plotAlpha.value=Math.max(.78,uniforms.plotAlpha.value);
         state='confirmed';
         note(392,.003,.18,.023);note(493.88,.024,.19,.022);note(659.25,.052,.24,.022);
     }
     function cancel(){
+        previewDeck=null;
         if(state==='off'||state==='cancelled')return;
         age=0;fadeStart=uniforms.plotAlpha.value;state='cancelled';uniforms.plotFlash.value=0;
     }
@@ -119,6 +123,10 @@ function createPlotSelection(){
         lines.renderOrder=20;lines.frustumCulled=false;lines.visible=false;scene.add(lines);
         const cursor=new THREE.LineSegments(new THREE.BufferGeometry(),material.clone());
         cursor.frustumCulled=false;cursor.renderOrder=21;cursor.visible=false;scene.add(cursor);
+        const ghost=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),new THREE.MeshBasicMaterial({
+            transparent:true,opacity:.32,depthWrite:false
+        }));
+        ghost.visible=false;ghost.renderOrder=19;scene.add(ghost);
         let lastBrush=-1;
         function updateBrush(){
             cursor.visible=!!brush;
@@ -140,6 +148,12 @@ function createPlotSelection(){
         }
         let previous='';
         return ()=>{
+            ghost.visible=previewDeck!==null;
+            if(ghost.visible){
+                ghost.scale.set(goal[2]-goal[0],1,goal[3]-goal[1]);
+                ghost.position.set((goal[2]+goal[0])/2,previewDeck-.49,(goal[3]+goal[1])/2);
+                ghost.material.color.setHex(blocked?0xc44736:0xa5ddb6);
+            }
             updateBrush();
             const alpha=uniforms.plotAlpha.value;
             if(alpha<=.001){lines.visible=false;return;}
@@ -153,7 +167,7 @@ function createPlotSelection(){
                     const rim=[[x-.5,z-.5],[x+.5,z-.5],[x+.5,z+.5],[x-.5,z+.5]];
                     for(let i=0;i<4;i++){
                         const [ax,az]=rim[i],[bx,bz]=rim[(i+1)%4];
-                        points.push(ax,ground(ax,az)+.04,az,bx,ground(bx,bz)+.04,bz);
+                        points.push(ax,(tile.deck??ground(ax,az))+.04,az,bx,(tile.deck??ground(bx,bz))+.04,bz);
                     }
                 }
                 lines.geometry.dispose();lines.geometry=new THREE.BufferGeometry();
@@ -171,6 +185,10 @@ function createPlotSelection(){
             for(const p of path)ctx.lineTo(p.x,p.z);
             ctx.stroke();ctx.restore();
         }
+        if(previewDeck!==null){
+            ctx.save();ctx.fillStyle=blocked?'rgba(195,67,50,.38)':'rgba(126,192,141,.32)';
+            ctx.fillRect(goal[0],goal[1],goal[2]-goal[0],goal[3]-goal[1]);ctx.restore();
+        }
         const alpha=uniforms.plotAlpha.value;if(alpha<.001)return;
         const [x,z,r,t]=bounds,w=r-x,h=t-z,flash=uniforms.plotFlash.value;
         ctx.save();ctx.globalAlpha*=alpha;ctx.lineJoin='round';
@@ -186,5 +204,5 @@ function createPlotSelection(){
         ctx.stroke();ctx.restore();
         ctx.strokeStyle='rgba(255,255,252,.97)';ctx.lineWidth=.155+.055*flash;ctx.strokeRect(x,z,w,h);ctx.restore();
     }
-    return {showBrush,begin,drag,finish,cancel,update,applyShader,drawMap,builtGrid};
+    return {showBrush,previewFoundation,begin,drag,finish,cancel,update,applyShader,drawMap,builtGrid};
 }

@@ -22,7 +22,7 @@ const gardenCrops=Object.freeze({
 });
 const pathMaterials=['dirtPath', 'boardPath', 'path', 'gravelPath', 'brickPath'];
 const borderMaterials=['logEdge', 'boardEdge', 'wovenEdge', 'edge', 'cutEdge'];
-const landscapePrices=Object.freeze({dirtPath:4,boardPath:10,gravelPath:9,brickPath:18,logEdge:8,boardEdge:7,wovenEdge:5,cutEdge:12,path:12,tuft:4,cattail:8,meadow:8,rose:18,lavender:14,willow:75,edge:6,unedge:2,clear:3});
+const landscapePrices=Object.freeze({foundation:0,dirtPath:4,boardPath:10,gravelPath:9,brickPath:18,logEdge:8,boardEdge:7,wovenEdge:5,cutEdge:12,path:12,tuft:4,cattail:8,meadow:8,rose:18,lavender:14,willow:75,edge:6,unedge:2,clear:3});
 const fishStock={
     fish:{name:'Рыба',sale:12},perch:{name:'Окунь',sale:18},trout:{name:'Форель',sale:28},
     salmon:{name:'Сёмга',sale:32},catfish:{name:'Сом',sale:34}
@@ -255,6 +255,7 @@ function forestEarth(world){
         return eligible?'level':'blocked';
     }
     function workable(x,z,ignoreTree=null){
+        if(foundationAt(x,z))return false;
         if(piles.has(Math.round(x)+','+Math.round(z)))return false;
         if(x<left+3||z<top+3||x>left+(cols-1)*.5-3||z>top+(rows-1)*.5-3)return false;
         if(surveyHeight(world,x,z)<water||offset(x,z)<-.88)return false;
@@ -351,10 +352,46 @@ function forestEarth(world){
     let initialGarden=true;
     const flowerTypes=['meadow','rose','lavender','tuft','cattail'];
     function landscapeAt(x,z){return landscape.get(Math.round(x)+','+Math.round(z));}
+    function foundationAt(x,z){
+        const cell=landscapeAt(x,z);
+        return cell?.type==='foundation'?cell:null;
+    }
+    function planFoundation(cells,edits){
+        let highest=-Infinity,joining=null;
+        for(const {x,z} of cells){
+            const key=x+','+z,existing=landscape.get(key);
+            if(existing?.type!=='foundation'){
+                if(existing||beds.has(key)||!workable(x,z))return 'Для фундамента нужен свободный сухой участок.';
+                for(const dx of [-.5,0,.5])for(const dz of [-.5,0,.5]){
+                    const y=surveyHeight(world,x+dx,z+dz);
+                    if(y<water)return 'Край фундамента попадает в воду.';
+                    highest=Math.max(highest,y);
+                }
+                edits.set(key,{x,z,type:'foundation'});
+            }
+            for(const [dx,dz] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]){
+                const neighbour=foundationAt(x+dx,z+dz);
+                if(!neighbour)continue;
+                if(joining!==null&&joining!==neighbour.deck)return 'Эти фундаменты стоят на разной высоте.';
+                joining=neighbour.deck;
+            }
+        }
+        const deck=joining??(highest+1);
+        if(highest>deck-.12)return 'Грунт выше края фундамента. Сначала выровняй участок кистью.';
+        for(const block of edits.values())block.deck=deck;
+        return null;
+    }
     function decorate(cells,tool,preview=false){
         if(!Object.hasOwn(landscapePrices,tool))return {count:0,cost:0};
         const edits=new Map(),willows=new Set([...landscape.values()].filter(v=>v.type==='willow'));
-        for(const {x,z} of cells){
+        if(tool==='foundation'){
+            const reason=planFoundation(cells,edits);
+            if(reason)return {count:0,cost:0,reason};
+            if(preview){
+                const first=edits.values().next().value||landscapeAt(cells[0]?.x,cells[0]?.z);
+                return {count:edits.size,cost:0,deck:first?.deck};
+            }
+        }else for(const {x,z} of cells){
             const key=x+','+z,old=landscape.get(key);
             if(edits.has(key))continue;
             if(tool==='clear'){if(old)edits.set(key,null);continue;}
@@ -365,7 +402,7 @@ function forestEarth(world){
                 if(current!==border)edits.set(key,{...old,edged:!!border,border});
                 continue;
             }
-            if(beds.has(key)||!workable(x,z))continue;
+            if(old?.type==='foundation'||beds.has(key)||!workable(x,z))continue;
             const type=pathMaterials.includes(tool)?'path':flowerTypes.includes(tool)?'flowers':tool;
             if(type==='willow'&&[...willows].some(v=>Math.hypot(x-v.x,z-v.z)<4))continue;
             if(old?.type===type){
@@ -436,7 +473,7 @@ function forestEarth(world){
         if(Array.isArray(data?.landscape)){
             initialGarden=false;
             for(const b of data.landscape){
-                if(Number.isInteger(b?.x)&&Number.isInteger(b.z)&&['flowers','path','willow'].includes(b.type)&&!beds.has(b.x+','+b.z))
+                if(Number.isInteger(b?.x)&&Number.isInteger(b.z)&&(['flowers','path','willow'].includes(b.type)||(b.type==='foundation'&&Number.isFinite(b.deck)&&b.x>=world.x&&b.z>=world.z&&b.x<world.x+world.width-1&&b.z<world.z+world.depth-1))&&!beds.has(b.x+','+b.z))
                     landscape.set(b.x+','+b.z,b);
             }
         }
@@ -491,7 +528,7 @@ function forestEarth(world){
         }
         revision++;return true;
     }
-    return {family,buyTool,piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {family,buyTool,piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -530,7 +567,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         menu.hidden=true;design.setAttribute('aria-expanded','false');
         for(const option of menu.querySelectorAll('button[data-tool]'))option.setAttribute('aria-pressed',String(value===option.dataset.tool));
         design.textContent=tools.includes(value)?'Готово':'Предметы';
-        message(value==='level-land'?'Начни мазок на нужной высоте. Проведи кистью и отпусти, чтобы выровнять землю.':value==='walk'?'Коснись тропы, чтобы идти, или воды, чтобы рыбачить.':
+        message(value==='foundation'?'Коснись клетки для одного блока или протяни до противоположного угла фундамента.':value==='level-land'?'Начни мазок на нужной высоте. Проведи кистью и отпусти, чтобы выровнять землю.':value==='walk'?'Коснись тропы, чтобы идти, или воды, чтобы рыбачить.':
             borderMaterials.includes(value)||value==='unedge'?'Выбери клумбу для бордюра.':tools.includes(value)?'Коснись земли или выдели участок для оформления.':value==='dig'?'Коснись клетки или протяни палец, чтобы вскопать грядку.':'Выдели вскопанные клетки для посева.');
     }
     function updateCornerButton(){
@@ -625,8 +662,10 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     function cell(p){return {x:Math.round(p.x),z:Math.round(p.z)};}
     function updateBadge(){
         const {a,b}=selection;
-        const cost=tools.includes(mode)?earth.decorate(cells(),mode,true).cost:null;
-        badge.textContent=(Math.abs(b.x-a.x)+1)+' × '+(Math.abs(b.z-a.z)+1)+(cost===null?'':' · ₵ '+cost);
+        const plan=tools.includes(mode)?earth.decorate(cells(),mode,true):null;
+        if(mode==='foundation')overlay.previewFoundation(plan.deck??(ground(a.x,a.z)+1),!!plan.reason);
+        const cost=plan?.cost||null;
+        badge.textContent=(Math.abs(b.x-a.x)+1)+' × '+(Math.abs(b.z-a.z)+1)+(plan?.reason?' · нельзя строить':cost===null?'':' · ₵ '+cost);
     }
     function begin(p){
         if(mode==='walk'||!p)return false;
@@ -686,7 +725,9 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         const list=cells();overlay.finish();selection=null;badge.hidden=true;
         if(tools.includes(mode)){
             const change=earth.decorate(list,mode);
-            if(change.error)message('Не удалось сохранить покупку.');
+            if(change.reason)message(change.reason);
+            else if(change.error)message('Не удалось сохранить изменения.');
+            else if(mode==='foundation')message(change.count?'Уложено блоков: '+change.count+'.':'Здесь уже есть фундамент.');
             else if(change.count)message('Клеток: '+change.count+' · Потрачено ₵ '+change.cost);
             else if(change.cost)message('Для участка нужно ₵ '+change.cost+'.');
             else message(borderMaterials.includes(mode)||mode==='unedge'?'Выдели клумбу с цветами.':'На выбранных клетках ничего не изменилось.');

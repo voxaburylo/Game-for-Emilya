@@ -61,3 +61,4 @@
 #level-controls select,#level-controls button{min-height:40px;color:inherit;font:inherit}
 #level-controls select{background:transparent;border:0}#level-controls button{padding:4px 8px;border-radius:8px;background:#e5ecdf}
 body:has(#level-controls:not([hidden])) :is(#pad,#harvest-pins){display:none}
+#landscape-menu [data-art="foundation-block"]::before{background:transparent url(models/foundation-icon.webp) center/contain no-repeat}

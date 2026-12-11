@@ -507,6 +507,7 @@ async function play() {
     const {width,depth} = world;
     const x0=world.x-.5, z0=world.z-.5;
     const ground=(x,z)=>surveyHeight(world,x,z);
+    const floor=(x,z)=>earth.foundationAt(x,z)?.deck??ground(x,z);
     const vertices=[], uvs=[], triangles=[];
     const {cols,rows}=earth;
     for(let j=0;j<rows;j++) for(let i=0;i<cols;i++) {
@@ -823,7 +824,10 @@ async function play() {
     function fieldPoint(e){
         const r=canvas.getBoundingClientRect();
         ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
-        return plotGroundPoint(ray.ray,world,land);
+        const terrainPoint=plotGroundPoint(ray.ray,world,land);
+        const distance=terrainPoint?Math.hypot(terrainPoint.x-ray.ray.origin.x,
+            ground(terrainPoint.x,terrainPoint.z)-ray.ray.origin.y,terrainPoint.z-ray.ray.origin.z):Infinity;
+        return cottage.pickFoundation(ray,distance)||terrainPoint;
     }
     function lookDown(e){
         if(garden.enabled){garden.begin(fieldPoint(e));movePlotBadge(e);}
@@ -844,6 +848,8 @@ async function play() {
             const r=canvas.getBoundingClientRect();
             ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
             const now=performance.now()/1000,hit=ray.intersectObject(land)[0];
+            const foundation=cottage.pickFoundation(ray,hit?.distance??Infinity);
+            if(foundation&&!garden.axeMode){life.open(foundation,e);look=null;return;}
             const marker=float.position.clone().project(camera);
             const nearFloat=fishing.cast && Math.hypot((marker.x+1)*r.width/2+r.left-e.clientX,(1-marker.y)*r.height/2+r.top-e.clientY)<26;
             const surface=ray.ray.intersectPlane(waterPlane,waterHit);
@@ -918,7 +924,7 @@ async function play() {
         }
         yaw=followCamera.update(yaw,p.x-oldX,p.z-oldZ,dt,sceneTouched());
         stepSoil(p.x,p.z,movement.vx,movement.vz,dt);
-        const floorY=ground(p.x,p.z),depthHere=riverLevel-floorY;
+        const floorY=floor(p.x,p.z),depthHere=riverLevel-floorY;
         const swimming=clamp((depthHere-.68)/.57,0,1);
         if(swimming>0){
             const stroke=clamp((pace-.05)/.9,0,1);
@@ -1030,13 +1036,13 @@ async function play() {
         }
         wildlife.update(dt,p);
         for(const a of animals){
-            a.actor.body.position.set(a.x,ground(a.x,a.z),a.z);
+            a.actor.body.position.set(a.x,floor(a.x,a.z),a.z);
             a.actor.body.rotation.y=a.yaw+Math.PI;
             a.actor.play(a.mood,a.rate,dt);
         }
         for(const {body,shadow} of actorShadows){
             const {x,y,z}=body.position;
-            const normal=shadow.up.set(ground(x-.3,z)-ground(x+.3,z),.6,ground(x,z-.3)-ground(x,z+.3)).normalize();
+            const normal=earth.foundationAt(x,z)?shadow.up.set(0,1,0):shadow.up.set(ground(x-.3,z)-ground(x+.3,z),.6,ground(x,z-.3)-ground(x,z+.3)).normalize();
             shadow.visible=ground(x,z)>=riverLevel;
             shadow.position.set(x,y+.045,z);
             shadow.quaternion.setFromUnitVectors(shadeAxis,normal);
@@ -1047,16 +1053,16 @@ async function play() {
         const follow=(9+Math.max(0,reach-4)*.48)*zoomScale;
         const distance=follow*Math.cos(pitch);
         const cx=p.x-Math.sin(yaw)*distance,cz=p.z-Math.cos(yaw)*distance;
-        camera.position.set(cx,Math.max(p.y+1.35+follow*Math.sin(pitch),ground(cx,cz)+1.4),cz);
+        camera.position.set(cx,Math.max(p.y+1.35+follow*Math.sin(pitch),floor(cx,cz)+1.4),cz);
         camera.lookAt(p.x+(cast?(cast.x-p.x)*.23:0),p.y+1.4,p.z+(cast?(cast.z-p.z)*.23:0));
         camera.updateMatrixWorld();
         focusRing.visible=ground(p.x,p.z)>=riverLevel-.05;
         if(focusRing.visible&&(focusRing.position.x!==p.x||focusRing.position.z!==p.z||earth.hole||
             ringRevision!==earth.revision||ringImprint!==earth.imprintRevision)){
             ringRevision=earth.revision;ringImprint=earth.imprintRevision;
-            focusRing.position.set(p.x,ground(p.x,p.z),p.z);
+            focusRing.position.set(p.x,floor(p.x,p.z),p.z);
             for(let i=0;i<ringVertices.count;i++){
-                const height=ground(p.x+ringVertices.getX(i),p.z+ringVertices.getZ(i));
+                const height=floor(p.x+ringVertices.getX(i),p.z+ringVertices.getZ(i));
                 ringVertices.setY(i,height-focusRing.position.y+.026);
             }
             ringVertices.needsUpdate=true;

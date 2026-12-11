@@ -492,6 +492,44 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     light?.applyTerrain(yardMaterial);
     const yardMesh=new THREE.Mesh(new THREE.BufferGeometry(),yardMaterial);
     yardMesh.frustumCulled=false;scene.add(yardMesh);
+    const foundationMeshes=['slab','stone','sand'].map(layer=>{
+        const texture=new THREE.TextureLoader().load('models/foundation-'+layer+'.webp');
+        texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+        const material=new THREE.MeshLambertMaterial({map:texture});
+        light?.applyTerrain(material);
+        const mesh=new THREE.Mesh(new THREE.BufferGeometry(),material);
+        mesh.name='foundation-'+layer;mesh.visible=false;scene.add(mesh);
+        return mesh;
+    });
+    function layFoundation([slab,stone,sand],cell){
+        const {x,z,deck}=cell;
+        const corners=[[x-.5,z-.5],[x-.5,z+.5],[x+.5,z+.5],[x+.5,z-.5]];
+        const cap=corners.map(([u,v])=>slab.point(V(u,deck,v),0xffffff,(u+.5)/2,(v+.5)/2));
+        slab.quad(...cap);
+        for(let side=0;side<4;side++){
+            const [ax,az]=corners[side],[bx,bz]=corners[(side+1)%4];
+            const dx=bz-az,dz=ax-bx;
+            if(earth.foundationAt(x-dx,z-dz))continue;
+            for(let part=0;part<2;part++){
+                const u=ax+(bx-ax)*part/2,v=az+(bz-az)*part/2;
+                const w=u+(bx-ax)/2,t=v+(bz-az)/2;
+                const y=ground(u,v),h=ground(w,t);
+                const band=(mesh,topA,topB,baseA,baseB)=>{
+                    const point=(px,py,pz)=>mesh.point(V(px,py,pz),0xffffff,(dx?pz:px)/2,py/2);
+                    mesh.quad(point(u,topA,v),point(u,baseA,v),point(w,baseB,t),point(w,topB,t));
+                };
+                const seamA=Math.min(deck-.025,y+.105),seamB=Math.min(deck-.025,h+.105);
+                band(stone,deck,deck,seamA,seamB);band(sand,seamA,seamB,y-.04,h-.04);
+            }
+        }
+    }
+    function pickFoundation(ray,maxDistance){
+        const hits=ray.intersectObjects(foundationMeshes.filter(mesh=>mesh.visible),false);
+        const hit=hits[0];
+        if(!hit||hit.distance>maxDistance)return null;
+        // Nudge side hits inside their cell so demolition selects the block we see.
+        return hit.point.clone().addScaledVector(hit.face.normal,-.0001);
+    }
     function yardPoint(g,x,z,h,col,row,u,v){
         return g.point(V(x,ground(x,z)+h,z),0xffffff,(col+.004+.992*u)/5,1-(row+.008+.984*v)/3);
     }
@@ -565,13 +603,14 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const entries=[];
         for(const cell of earth.landscape.values()){
             const d=(cell.x-x)**2+(cell.z-z)**2;
-            if(d<(cell.type==='willow'?46:32)**2)entries.push([d,cell]);
+            if(cell.type==='foundation'||d<(cell.type==='willow'?46:32)**2)entries.push([d,cell]);
         }
         entries.sort((a,b)=>a[0]-b[0]);
         const selected=[];
         let paved=0,planted=0,trees=0;
         for(const [,c] of entries){
-            if(c.type==='willow'){
+            if(c.type==='foundation'){selected.push([c,false]);}
+            else if(c.type==='willow'){
                 if(trees++<tw.instanceMatrix.count)selected.push([c,true]);
             }else if(paved++<(low?240:480)){
                 selected.push([c,c.type==='flowers' && planted++<(low?44:85)]);
@@ -583,7 +622,9 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         visibleSignature=signature;
         for(const mesh of all)mesh.count=0;
         const grit=geometryBuilder(),yard=geometryBuilder();
+        const foundation=foundationMeshes.map(()=>geometryBuilder());
         for(const [c,detail] of selected){
+            if(c.type==='foundation'){layFoundation(foundation,c);continue;}
             const turn=hash(c.x,c.z,14)*6.283, s=hash(c.x,c.z,7);
             if(c.type==='willow'){
                 instance(tw,c.x,c.z,turn,.91+.28*s);instance(canopy,c.x,c.z,turn,.91+.28*s);
@@ -612,13 +653,17 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                 }
             }
         }
+        foundationMeshes.forEach((mesh,i)=>{
+            mesh.geometry.dispose();mesh.geometry=foundation[i].finish();
+            mesh.visible=mesh.geometry.index.count>0;
+        });
         yardMesh.geometry.dispose();yardMesh.geometry=yard.finish();yardMesh.visible=yardMesh.geometry.index.count>0;
         groundMesh.geometry.dispose();groundMesh.geometry=grit.finish();
         groundMesh.visible=groundMesh.geometry.index.count>0;
         for(const mesh of all){mesh.visible=mesh.count>0;if(mesh.visible)mesh.instanceMatrix.needsUpdate=true;}
     }
     let revision=-1,gx=Infinity,gz=Infinity;
-    return {update(x,z){
+    return {pickFoundation,update(x,z){
         if(revision!==earth.revision || Math.abs(x-gx)>3 || Math.abs(z-gz)>3){
             rebuild(x,z);revision=earth.revision;gx=x;gz=z;
         }
@@ -697,10 +742,11 @@ function cottageMapSprite(type,variant){
     cottageMapSprites.set(key,c);return c;
 }
 
-let yardMap;
+let yardMap,foundationMap;
 function drawCottageGardenMap(ctx,earth,ground,x,z,widthMetres,heightMetres,pass='all'){
     const {hash,tile,edges}=cottageShapes,near=[];
     if(!yardMap){yardMap=new Image();yardMap.src='models/yard-materials.webp';}
+    if(!foundationMap){foundationMap=new Image();foundationMap.src='models/foundation-slab.webp';}
     const ready=yardMap.complete&&yardMap.naturalWidth;
     for(const c of earth.landscape.values()){
         if(Math.abs(c.x-x)<=widthMetres*.5+3 && Math.abs(c.z-z)<=heightMetres*.5+5)near.push(c);
@@ -708,7 +754,21 @@ function drawCottageGardenMap(ctx,earth,ground,x,z,widthMetres,heightMetres,pass
     const base=pass==='ground'||pass==='all',plants=pass==='plants'||pass==='all';
     ctx.save();
     if(base)for(const c of near){
-        if(c.type==='path'&&ready&&pathMaterials.includes(c.material)){
+        if(c.type==='foundation'){
+            const left=c.x-.5,back=c.z-.5;
+            ctx.fillStyle='#c7bba5';ctx.fillRect(left,back,1,1);
+            if(foundationMap.complete&&foundationMap.naturalWidth){
+                const half=foundationMap.naturalWidth/2;
+                ctx.drawImage(foundationMap,(c.x&1)*half,(c.z&1)*half,half,half,left,back,1,1);
+            }
+            ctx.strokeStyle='#685c48';ctx.lineWidth=.08;ctx.beginPath();
+            for(const [dx,dz] of [[-1,0],[1,0],[0,1],[0,-1]]){
+                if(earth.foundationAt(c.x+dx,c.z+dz))continue;
+                const u=c.x+dx*.5,v=c.z+dz*.5;
+                ctx.moveTo(u-dz*.5,v+dx*.5);ctx.lineTo(u+dz*.5,v-dx*.5);
+            }
+            ctx.stroke();
+        }else if(c.type==='path'&&ready&&pathMaterials.includes(c.material)){
             ctx.save();ctx.translate(c.x,c.z);
             if(cottageShapes.runsNorth(c,earth.landscape))ctx.rotate(Math.PI/2);
             ctx.drawImage(yardMap,256*pathMaterials.indexOf(c.material),0,256,128,-.5,-.5,1,1);ctx.restore();
@@ -742,7 +802,7 @@ function drawCottageGardenMap(ctx,earth,ground,x,z,widthMetres,heightMetres,pass
     if(plants){
         near.sort((a,b)=>b.z-a.z);
         for(const c of near){
-            if(c.type==='path'||bankPlantType(c.flowers))continue;
+            if(c.type==='path'||c.type==='foundation'||bankPlantType(c.flowers))continue;
             const tree=c.type==='willow',type=tree?'willow':(c.flowers||'meadow'),seed=hash(c.x,c.z,24);
             const sprite=cottageMapSprite(type,Math.floor(seed*5));
             const width=(tree?5.4:1.37)*(.91+seed*.15);
