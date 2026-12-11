@@ -493,9 +493,10 @@ function createCity(THREE,scene,{ground,mobile}){
     }
     instances('city/cafe-table.glb',[at(79.2,L+.13,2.2,.3),at(82.6,L+.13,2.25,-.2)],root);
     // Round litter bins.
+    const binSpots=[[53,2],[75.5,2],[60,12.3],[68,12.3],[S.x0+1,S.z+S.half+1.2]];
     {
         const bins=merger(),bin=new THREE.CylinderGeometry(.27,.24,.85,14,1),rim=new THREE.TorusGeometry(.27,.03,6,16);
-        for(const [x,z] of [[53,2],[75.5,2],[60,12.3],[68,12.3],[S.x0+1,S.z+S.half+1.2]]){
+        for(const [x,z] of binSpots){
             bins.add(bin,x,L+.55,z);bins.add(rim,x,L+.98,z,0,Math.PI/2);
         }
         bins.mesh(lambert({color:0x355a45}));
@@ -581,11 +582,11 @@ function createCity(THREE,scene,{ground,mobile}){
     }
 
     // ---------- benches (Poly Haven «Painted Wooden Bench», CC0) ----------
+    const benchSpots=[[0,-1],[0,1],[-1,0],[1,0]].map(([dx,dz])=>[F.x+dx*5.6,F.z+dz*5.4,Math.atan2(-dx,-dz)]);
+    benchSpots.push([sq.x1-1.6,sq.z0+1.3,0],[sq.x0+3.2,sq.z0+1.3,0]);
     if(THREE.GLTFLoader)new THREE.GLTFLoader().load('city/bench.gltf',gltf=>{
         const src=gltf.scene;src.updateMatrixWorld(true);
-        const spots=[[0,-1],[0,1],[-1,0],[1,0]].map(([dx,dz])=>[F.x+dx*5.6,F.z+dz*5.4,Math.atan2(-dx,-dz)]);
-        spots.push([sq.x1-1.6,sq.z0+1.3,0],[sq.x0+3.2,sq.z0+1.3,0]);
-        for(const [x,z,ry] of spots){const b=src.clone();b.position.set(x,L+.1,z);b.rotation.y=ry;root.add(b);}
+        for(const [x,z,ry] of benchSpots){const b=src.clone();b.position.set(x,L+.1,z);b.rotation.y=ry;root.add(b);}
     },undefined,()=>{});
 
     // ---------- the notice board button and window ----------
@@ -689,6 +690,14 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
         const show=!visit&&(near||!!doorNear);
         if(act.hidden===show)act.hidden=!show;
     }
-    return {root,update,collide:P.collide,board:dlg,doors,
+    // Фонари, урны, кадки, столики кафе и скамейки: сквозь них не пройти (collision.js).
+    const obstacles=[
+        ...lamps.map(([x,z])=>({x,z,r:.14})),
+        ...binSpots.map(([x,z])=>({x,z,r:.3})),
+        ...planters.map(([x,z,ry])=>({x,z,hw:.75,hd:.32,rot:ry})),
+        {x:79.2,z:2.2,r:.5},{x:82.6,z:2.25,r:.5},
+        ...benchSpots.map(([x,z,ry])=>({x,z,hw:.8,hd:.3,rot:ry})),
+    ];
+    return {root,update,collide:P.collide,board:dlg,doors,obstacles,
         get busy(){return !!visit;},get goal(){return goal;}};
 }

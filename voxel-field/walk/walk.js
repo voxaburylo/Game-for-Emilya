@@ -745,15 +745,14 @@ ${paint.bedShader}
         const cx=Math.floor(x/4),cz=Math.floor(z/4);
         for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){const list=map.get((cx+i)+','+(cz+j));if(list)for(const e of list)fn(e);}
     }
-    function collide(p,oldX,oldZ){
-        let bumped=null;
-        for(let pass=0;pass<2;pass++)nearby(solids,p.x,p.z,([x,z,r,tree])=>{
-            if(tree&&!earth.treeAt(x,z))return;
-            const slide=slideAround(p.x,p.z,oldX,oldZ,x,z,r+.28);
-            if(slide){p.x=slide.x;p.z=slide.z;if(tree)bumped=[x,z];}
-        });
-        return bumped;
-    }
+    // Стволы и камни своего участка — в общие столкновения (collision.js).
+    const collision=createCollision();
+    collision.add((x0,z0,x1,z1,out)=>{
+        for(let cx=Math.floor(x0/4);cx<=Math.floor(x1/4);cx++)for(let cz=Math.floor(z0/4);cz<=Math.floor(z1/4);cz++){
+            const list=solids.get(cx+','+cz);if(!list)continue;
+            for(const [x,z,r,tree] of list){if(tree&&!earth.treeAt(x,z))continue;out.push({x,z,r:r+.02,tag:tree?[x,z]:undefined});}
+        }
+    });
     function thicket(x,z){
         let drag=0;
         nearby(brush,x,z,([bx,bz,r,key])=>{
@@ -1304,6 +1303,36 @@ ${paint.bedShader}
     const stepSoil=soilFootsteps(earth);
     const ambience=createAmbience(THREE,scene,world,ground,riverLevel);
     let last=0, elapsed=0, stuck=0,strideSpeed=0,runningGait=false;
+    const route={for:null,gx:0,gz:0,points:[],retried:false};
+    // Остальные препятствия: стены (кроме проёмов с дверью), ферма, мебель, деревья
+    // и камни вне участка, дома и вещи города.
+    collision.add((x0,z0,x1,z1,out)=>{
+        for(const w of earth.walls.values()){
+            const b=wallBounds(w);
+            if(b.x+.6<x0||b.x-.6>x1||b.z+.6<z0||b.z-.6>z1)continue;
+            const hole=globalThis.wallOpenings?.get(wallKey(w.x,w.z,w.axis));
+            if(hole&&hole.bottom<.3)continue;          // дверь: проход открыт
+            out.push({x:b.x,z:b.z,hw:b.width/2,hd:b.depth/2,rot:0});
+        }
+    });
+    collision.add((x0,z0,x1,z1,out)=>{for(const b of farm.solids(x0,z0,x1,z1))out.push({x:b.x,z:b.z,hw:b.w/2,hd:b.d/2,rot:0});});
+    collision.add((x0,z0,x1,z1,out)=>furniture.solids(x0,z0,x1,z1,out));
+    collision.add((x0,z0,x1,z1,out)=>{
+        for(let gx=Math.floor(x0/8);gx<=Math.floor(x1/8);gx++)for(let gz=Math.floor(z0/8);gz<=Math.floor(z1/8);gz++){
+            const q=field.prop(gx,gz);if(!q||earth.felled.has(q.x+','+q.z))continue;
+            out.push({x:q.x,z:q.z,r:(q.kind===4?.62:.34)*q.scale+.02,tag:q.kind===4?undefined:[q.x,q.z]});
+        }
+    });
+    collision.add((x0,z0,x1,z1,out)=>{
+        if(city.busy||typeof cityPlan==='undefined')return;
+        const P=cityPlan,inside=s=>s.x+3>x0&&s.x-3<x1&&s.z+3>z0&&s.z-3<z1;
+        for(const b of P.buildings){if(b.x1<x0-1||b.x0>x1+1||b.z1<z0-1||b.z0>z1+1)continue;
+            out.push({x:(b.x0+b.x1)/2,z:(b.z0+b.z1)/2,hw:(b.x1-b.x0)/2+.06,hd:(b.z1-b.z0)/2+.06,rot:0});}
+        if(inside(P.fountain))out.push({x:P.fountain.x,z:P.fountain.z,r:P.fountain.r+.04});
+        if(inside(P.board))out.push({x:P.board.x,z:P.board.z,hw:P.board.w/2+.06,hd:P.board.d/2+.06,rot:0});
+        for(const o of city.obstacles||[])if(inside(o))out.push(o);
+    });
+    globalThis.walkCollision=collision;   // для проверки и для других частей игры
     function frame(now) {
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;paceRenderer(dt);fieldWind.update(elapsed);
         furniture.update();syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update();net.update(dt);farm.update(dt,resident.position);
@@ -1317,10 +1346,19 @@ ${paint.bedShader}
         if(city.busy)target=city.goal;
         let remaining=null;
         if(target){
-            dx=target.x-p.x;dz=target.z-p.z;remaining=Math.hypot(dx,dz);
-            if(remaining<.035){dx=dz=0;target=null;motionState.stop();}
-            else {dx/=remaining;dz/=remaining;}
-        }
+            // Идём по нажатию: путь в обход мебели, стен и деревьев (collision.route).
+            if(route.for!==target||route.gx!==target.x||route.gz!==target.z){
+                route.for=target;route.gx=target.x;route.gz=target.z;route.retried=false;
+                route.points=collision.route(p.x,p.z,target.x,target.z);
+            }
+            const pts=route.points;
+            while(pts.length>1&&Math.hypot(pts[0].x-p.x,pts[0].z-p.z)<.15)pts.shift();
+            const way=pts[0];
+            dx=way.x-p.x;dz=way.z-p.z;const toWay=Math.hypot(dx,dz);
+            remaining=toWay;for(let i=1;i<pts.length;i++)remaining+=Math.hypot(pts[i].x-pts[i-1].x,pts[i].z-pts[i-1].z);
+            if(pts.length===1&&toWay<.035){dx=dz=0;target=null;motionState.stop();}
+            else if(toWay>1e-6){dx/=toWay;dz/=toWay;}
+        }else route.for=null;
         const movement=motionState.update(dx,dz,remaining,riverLevel-ground(p.x,p.z),dt);
         const oldX=p.x,oldZ=p.z,speed=movement.speed;
         if(speed>.01){
@@ -1335,16 +1373,18 @@ ${paint.bedShader}
                 const x=p.x,z=p.z;
                 p.x=clamp(x+ux*length/steps,-field.limit,field.limit);
                 p.z=clamp(z+uz*length/steps,-field.limit,field.limit);
-                bumped=collide(p,x,z)||bumped;
-                if(!field.home(p.x,p.z)){
-                    const slide=field.collide(p.x,p.z,earth.felled,x,z);
-                    p.x=slide.x;p.z=slide.z;
-                    const wall=city.collide(p.x,p.z,x,z);if(wall&&!city.busy){p.x=wall.x;p.z=wall.z;}
-                }
-                const wall=earth.wallMove(x,z,p.x,p.z),fenced=farm.blockMove(x,z,wall.x,wall.z),next=estate.blockMove(x,z,fenced.x,fenced.z);p.x=next.x;p.z=next.z;
+                // Все препятствия сразу: стены, мебель, деревья, ферма, город.
+                const next=collision.move(x,z,p.x,p.z);p.x=next.x;p.z=next.z;
+                if(Array.isArray(next.hit))bumped=next.hit;
+                // перила моста (у них своя логика в city.js)
+                if(!city.busy&&!field.home(p.x,p.z)){const rail=city.collide(p.x,p.z,x,z);if(rail){p.x=rail.x;p.z=rail.z;}}
+                // лавки и рестораны на участках (land.js)
+                {const shop=estate.blockMove(x,z,p.x,p.z);p.x=shop.x;p.z=shop.z;}
             }
             const displacement=Math.hypot(p.x-oldX,p.z-oldZ);
             stuck=target&&displacement<length*.10?stuck+dt:0;
+            // Упёрся: один раз ищем путь заново (вдруг поставили мебель), потом сдаёмся.
+            if(stuck>.9&&target&&!route.retried){route.retried=true;route.points=collision.route(p.x,p.z,target.x,target.z);stuck=0;}
             if(stuck>.9){target=null;motionState.stop();garden.cancel();stuck=0;}
             if(bumped&&(treeBump.value.x!==bumped[0]||treeBump.value.y!==bumped[1]||elapsed-treeBump.value.z>1.2))
                 treeBump.value.set(bumped[0],bumped[1],elapsed,Math.min(.35,speed*.09));

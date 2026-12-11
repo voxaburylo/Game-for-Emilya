@@ -568,7 +568,17 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         for(const item of placed){root.remove(item.obj);if(item.wall)for(const k of item.wall)wallOpenings.delete(k);}
         placed=[];selected=null;await restoreAll();
     }
-    return {ready,reload,storage,tap,exit,get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
+    // Что стоит на полу и мешает пройти (для общих столкновений collision.js):
+    // мебель, лестницы, перила. Ковры, парковка и ступеньки (по ним ходят) — нет.
+    function solids(x0,z0,x1,z1,out){
+        for(const o of placed){
+            const kind=kindOf(o.id);if((kind!=='free'&&kind!=='wallBack')||!o.size||o.size.y<.2||parkingIds.includes(o.id))continue;
+            const half=Math.max(o.size.x,o.size.z)/2;if(o.x+half<x0||o.x-half>x1||o.z+half<z0||o.z-half>z1)continue;
+            // модель чуть меньше своей рамки (ножки, спинки), поэтому 0.9
+            out.push({x:o.x,z:o.z,hw:Math.max(.08,o.size.x*.45),hd:Math.max(.08,o.size.z*.45),rot:o.rot||0,tag:'furniture'});
+        }
+    }
+    return {ready,reload,storage,tap,exit,solids,get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
         // walls taken away by the builder close their door or window too
         update(){const low=globalThis.loweredWalls;for(const item of placed)if(item.wall&&item.obj)item.obj.visible=!low?.size||!item.wall.some(k=>low.has(k));
             for(const item of [...placed])if(item.wall&&!item.wall.every(k=>earth.walls.has(k))){root.remove(item.obj);closeWall(item);placed=placed.filter(o=>o!==item);save();}}};

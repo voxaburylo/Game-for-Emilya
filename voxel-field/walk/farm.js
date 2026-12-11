@@ -294,18 +294,18 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
 
     // ---------- столкновения ----------
     // Сквозь забор и курятник не пройти; через калитку — можно (куры через неё не выходят).
-    function solids(x,z){
+    function solids(x,z,reach){
         const list=[];
         for(const f of fences.values()){
             if(f.gate)continue;
             const alongX=f.axis==='x',cx=alongX?f.x:f.x-.5,cz=alongX?f.z-.5:f.z;
-            if(Math.abs(cx-x)<3&&Math.abs(cz-z)<3)list.push({x:cx,z:cz,w:alongX?1.1:.14,d:alongX?.14:1.1});
+            if(Math.abs(cx-x)<(reach??3)&&Math.abs(cz-z)<(reach??3))list.push({x:cx,z:cz,w:alongX?1.1:.14,d:alongX?.14:1.1});
         }
         for(const c of coops){
             const {x:cx,z:cz}=coopCenter(c),turn=c.yaw*Math.PI/2,odd=c.yaw&1;
             // корпус с гнездом: по X от -1.25 до 0.95, по Z ±0.75 (в своих осях)
             const lx=-.15,ox=lx*Math.cos(turn),oz=-lx*Math.sin(turn);
-            if(Math.abs(cx-x)<4&&Math.abs(cz-z)<4)list.push({x:cx+ox,z:cz+oz,w:odd?1.5:2.2,d:odd?2.2:1.5});
+            if(Math.abs(cx-x)<(reach??4)&&Math.abs(cz-z)<(reach??4))list.push({x:cx+ox,z:cz+oz,w:odd?1.5:2.2,d:odd?2.2:1.5});
         }
         return list;
     }
@@ -638,6 +638,8 @@ ${Object.entries(fenceStyles).map(([id,st])=>`<button type="button" data-farm="f
     load();
     ready.then(()=>{refreshCoops();refreshFences();});
     return {down,move,up,tap,update,start,stop,ready,blockMove,
+        // все сплошные части фермы (для общих столкновений collision.js)
+        solids:(x0,z0,x1,z1)=>solids((x0+x1)/2,(z0+z1)/2,Math.max(x1-x0,z1-z0)/2+3),
         get active(){return !!mode;},
         focus(p){const c=coops[0];return c?coopCenter(c):p;},
         get coops(){return coops;},get hens(){return hens;},fences,enclosed};
