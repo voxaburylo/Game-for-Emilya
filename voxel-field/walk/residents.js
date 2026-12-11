@@ -2,7 +2,8 @@
 const ResidentChoice=(()=>{
     const base=new URL('models/',document.currentScript.src);
     const cast=[['resident','Алёна'],['mark','Марк'],['lina','Лина'],['ilya','Илья']];
-    let selected='resident';
+    let selected='resident',nick='';
+    try{nick=localStorage.getItem('riverside.nick')||'';}catch{}
     try{const saved=localStorage.getItem('riverside.resident');if(cast.some(([id])=>id===saved))selected=saved;}catch{}
     function choose(){
         const dialog=document.createElement('dialog');
@@ -17,7 +18,12 @@ const ResidentChoice=(()=>{
             const label=document.createElement('span');label.textContent=name;card.append(radio,image,label);options.append(card);
         }
         const start=document.createElement('button');start.type='submit';start.textContent='Начать игру';
-        form.append(title,options);
+        const nickBox=document.createElement('label');nickBox.className='nick-field';
+        nickBox.innerHTML='<span>Твой ник в игре</span>';
+        const nickInput=document.createElement('input');nickInput.name='nick';nickInput.required=true;nickInput.maxLength=16;
+        nickInput.placeholder='Например, Солнышко';nickInput.autocomplete='nickname';nickInput.value=nick;nickInput.enterKeyHint='go';
+        nickBox.append(nickInput);
+        form.append(title,nickBox,options);
         if(typeof editResidentFace==='function'){
             const edit=document.createElement('button');edit.type='button';edit.textContent='Настроить внешность';
             edit.onclick=async()=>{
@@ -31,10 +37,14 @@ const ResidentChoice=(()=>{
         form.append(start);dialog.append(form);document.body.append(dialog);dialog.showModal();
         dialog.addEventListener('cancel',event=>event.preventDefault());
         return new Promise(resolve=>{form.onsubmit=event=>{
-            event.preventDefault();selected=form.elements.resident.value;
+            event.preventDefault();
+            const n=nickInput.value.replace(/\s+/g,' ').trim().slice(0,16);
+            if(!n){nickInput.focus();nickInput.reportValidity?.();return;}
+            nick=n;try{localStorage.setItem('riverside.nick',nick);}catch{}
+            selected=form.elements.resident.value;
             try{localStorage.setItem('riverside.resident',selected);}catch{}
             dialog.close();dialog.remove();resolve(selected);
         };});
     }
-    return {choose,get selected(){return selected;},get index(){return cast.findIndex(([id])=>id===selected);}};
+    return {choose,get nick(){return nick;},setNick(n){nick=n;try{localStorage.setItem('riverside.nick',n);}catch{}},get selected(){return selected;},get index(){return cast.findIndex(([id])=>id===selected);}};
 })();

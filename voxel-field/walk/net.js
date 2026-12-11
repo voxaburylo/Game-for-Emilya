@@ -112,7 +112,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         const now=performance.now();
         if(online&&now-lastSend>120){
             const s=self();
-            const msg={id,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,name:names[s.model]||'Гость'};
+            const msg={id,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,name:(typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names[s.model]||'Гость'};
             const key=msg.x+','+msg.z+','+msg.yaw+','+msg.anim;
             if(key!==lastSent||now-lastSend>1500){channel.send({type:'broadcast',event:'pos',payload:msg});lastSent=key;lastSend=now;}
         }

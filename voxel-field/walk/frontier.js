@@ -93,7 +93,7 @@ function createFrontier(world){
         for(let j=0;j<4;j++)for(let i=0;i<4;i++){const p=prop(cx*4+i,cz*4+j);if(p)props.push(p);}
         return {cx,cz,x,z,heights,props};
     }
-    return {id:'riverside-v1',size,limit,within,home,height,mapHeight:(x,z)=>heightVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,propAt,collide,hash,types};
+    return {id:'riverside-v1',size,limit,within,home,height,mapHeight:(x,z)=>heightVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,prop,propAt,collide,hash,types};
 }
 
 // Reprioritize from the current position, including after fast travel. Never keep

@@ -56,3 +56,9 @@
     .feature-grid button,.face-options button{transition:background-color .14s,transform .14s}
     .feature-grid button:active,.face-options button:active{transform:scale(.96)}
 }
+
+.resident-choice label.nick-field{display:flex;flex-direction:row;align-items:center;gap:10px;margin:0 0 12px;padding:6px 6px 6px 12px;border:2px solid #b9c7b5;border-radius:14px;background:#fff;overflow:visible;cursor:text}
+.resident-choice label.nick-field:has(input:focus){border-color:#3d7a52}
+.resident-choice label.nick-field span{padding:0;white-space:nowrap;font-size:14px;color:#4c5d50}
+.resident-choice label.nick-field input{position:static;opacity:1;flex:1;min-width:0;font:600 17px system-ui;padding:8px 10px;border:0;border-radius:10px;background:#f1f4ec;color:#24302a;min-height:40px}
+.resident-choice label.nick-field input:focus{outline:none}
