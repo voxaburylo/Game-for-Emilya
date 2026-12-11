@@ -812,7 +812,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
                 el('p',{className:'note'},'Ребёнок будет жить там, где вы сейчас. Своего характера у него пока немного, он сложится от того, чем вы будете вместе заниматься.'),btn('Назад',()=>open()));
             return;
         }
-        if(view.page==='kid'&&data.kids[view.id]){panel.replaceChildren(el('div',{className:'head'},el('h2',{},'👶 '+data.kids[view.id].name),close),...kidDetails(data.kids[view.id]),btn('Назад',()=>open()));return;}
+        if(view.page==='kid'&&data.kids[view.id]){const k=data.kids[view.id];const school=typeof School!=='undefined'&&School.openDiary&&(k.stage==='child'||k.stage==='teen')?btn('📒 Школьный дневник',()=>{panel.close();School.openDiary(k.id);}):null;panel.replaceChildren(el('div',{className:'head'},el('h2',{},'👶 '+k.name),close),...kidDetails(k),el('div',{className:'actions'},school,btn('Назад',()=>open())));return;}
         const parts=[];
         if(invitesIn.size){
             parts.push(el('h3',{},'Зовут в семью'));
@@ -914,7 +914,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
     // ---------- школа и другие файлы ----------
     addEventListener('riverside:school',e=>{
         const d=e.detail||{},k=data.kids[d.childId];if(!k||!KID_LIKES[d.subject])return;
-        const grade=clamp(Math.round(+d.grade||3),1,5);
+        const grade=d.grade==null?3:clamp(Math.round(+d.grade||3),1,5);
         learnLike(k,d.subject,(grade-3)*.03+(d.homeworkDone?.03:0));
         k.skills[d.subject]=clamp(k.skills[d.subject]+grade*.06+(d.homeworkDone?.15:0),0,10);
         k.growth+=1+(d.homeworkDone?1:0);
