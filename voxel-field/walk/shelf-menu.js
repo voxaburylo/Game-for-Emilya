@@ -6,7 +6,7 @@
 // and their actions stay exactly as they were; this only arranges and navigates them.
 (()=>{
     const menu=document.querySelector('#landscape-menu');if(!menu)return;
-    const icons={building:'🧱',garden:'🌷',tools:'🧰',bag:'🎒',furniture:'🛋'};
+    const icons={building:'🧱',garden:'🌷',tools:'🧰',bag:'🎒',furniture:'🛋',farm:'🐔'};
     const ownLabel={building:'Фундамент',root:'Всё'};
     const head=menu.querySelector('.catalog-head');
     const nav=document.createElement('nav');nav.className='shelf-nav';

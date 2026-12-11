@@ -74,8 +74,8 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     const pantry=find('produce'),detail=find('pantry-detail'),note=find('food-note'),sales=find('sale-stock');
     const stockItems={...foodStock,...handTools,log:{name:'Бревно'}};
     const art={rod:'fishing-rod',spade:'garden-spade',axe:'yard-axe',log:'yard-lumber',...Object.fromEntries(Object.keys(gardenCrops).map(id=>[id,'harvest-'+id])),fish:'fishing-silver-fish',
-        perch:'catch-perch',salmon:'catch-salmon',catfish:'catch-catfish',trout:'fishing-trout',fishCooked:'kitchen-meal',perchCooked:'catch-perchCooked',salmonCooked:'catch-salmonCooked',catfishCooked:'catch-catfishCooked',troutCooked:'kitchen-meal'};
-    const groups=[['Урожай',gardenCrops],['Улов',fishStock],['Готовые блюда',family.cooked],['Материалы',{log:true}],['Инструменты',handTools]];
+        egg:'kitchen-eggs',perch:'catch-perch',salmon:'catch-salmon',catfish:'catch-catfish',trout:'fishing-trout',fishCooked:'kitchen-meal',perchCooked:'catch-perchCooked',salmonCooked:'catch-salmonCooked',catfishCooked:'catch-catfishCooked',troutCooked:'kitchen-meal'};
+    const groups=[['Урожай',gardenCrops],['Ферма',farmGoods],['Улов',fishStock],['Готовые блюда',family.cooked],['Материалы',{log:true}],['Инструменты',handTools]];
     let selected=null,visibleSatiety=-1,stockKey=null;
     const tiles=new Map();
     find('satiety-hero').textContent=names[hero];
@@ -181,7 +181,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         if(selected&&earth.quantity(selected)===0)selected=null;
         if(key!==stockKey){
             stockKey=key;tiles.clear();pantry.replaceChildren();sales.replaceChildren();
-            const covers=['harvest-carrot','catch-perch','menu-dishes','yard-lumber','menu-tools'];
+            const covers=['harvest-carrot','kitchen-eggs','catch-perch','menu-dishes','yard-lumber','menu-tools'];
             let hasSales=false;
             for(const [index,[label,stock]] of groups.entries()){
                 const ids=Object.keys(stock).filter(id=>earth.quantity(id)>0);

@@ -1032,6 +1032,8 @@ ${paint.bedShader}
     const furniture=createFurniture(THREE,scene,{earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
+    const farm=createFarm(THREE,scene,{earth,ground,closeCatalog:()=>garden.closeCatalog(),
+        message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // The «Предметы» button doubles as «Готово» while furniture or paint panels are open.
     const designButton=document.querySelector('#design'),panelOpen=()=>furnitureOpen()||decor.active;
     const furnitureOpen=()=>furniture.active||!document.querySelector('#furn-shelf')?.hidden;
@@ -1163,11 +1165,13 @@ ${paint.bedShader}
     }
     bindZoom(canvas,adjustZoom);
     function lookDown(e){
+        if(farm.active){farm.down(fieldPoint(e));look={x:e.clientX,y:e.clientY,moved:0,farm:true};return;}
         if(garden.enabled){garden.begin(fieldPoint(e));movePlotBadge(e);}
         look={x:e.clientX,y:e.clientY,moved:0};
     }
     function lookMove(e){
         if(!look)return;
+        if(look.farm){farm.move(fieldPoint(e));return;}
         if(garden.enabled){if(garden.selection){garden.drag(fieldPoint(e));movePlotBadge(e);}return;}
         const dx=e.clientX-look.x,dy=e.clientY-look.y;
         look.moved+=Math.hypot(dx,dy);
@@ -1177,6 +1181,7 @@ ${paint.bedShader}
     }
     function lookUp(e){
         if(!look)return;
+        if(look.farm){farm.up(fieldPoint(e));look=null;return;}
         if(garden.enabled){garden.finish(fieldPoint(e));look=null;return;}
         if(garden.building&&!furniture.active&&!decor.active){look=null;return;}
         if(look.moved<7) {
@@ -1185,6 +1190,7 @@ ${paint.bedShader}
             const now=performance.now()/1000,hit=ray.intersectObjects([land,...wilderness.lands],false)[0];
             if(decor.tap(ray)){look=null;return;}
             if(furniture.tap(ray,hit?.point)){look=null;return;}
+            if(farm.tap(ray,resident.position)){look=null;return;}
             if(garden.building){look=null;return;}
             const foundation=cottage.pickFoundation(ray,hit?.distance??Infinity);
             if(foundation&&!garden.axeMode){life.open(foundation,e);look=null;return;}
@@ -1246,8 +1252,8 @@ ${paint.bedShader}
     let last=0, elapsed=0, stuck=0,strideSpeed=0,runningGait=false;
     function frame(now) {
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;paceRenderer(dt);fieldWind.update(elapsed);
-        furniture.update();syncPanelButton();updateWallView();net.update(dt);
-        const editing=garden.building||garden.enabled||furniture.active||decor.active;
+        furniture.update();syncPanelButton();updateWallView();net.update(dt);farm.update(dt,resident.position);
+        const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active;
         const f=garden.building||city.busy?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=garden.building||city.busy?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
         const steering=followCamera.heading(yaw);
@@ -1281,7 +1287,7 @@ ${paint.bedShader}
                     p.x=slide.x;p.z=slide.z;
                     const wall=city.collide(p.x,p.z,x,z);if(wall&&!city.busy){p.x=wall.x;p.z=wall.z;}
                 }
-                const next=earth.wallMove(x,z,p.x,p.z);p.x=next.x;p.z=next.z;
+                const wall=earth.wallMove(x,z,p.x,p.z),next=farm.blockMove(x,z,wall.x,wall.z);p.x=next.x;p.z=next.z;
             }
             const displacement=Math.hypot(p.x-oldX,p.z-oldZ);
             stuck=target&&displacement<length*.10?stuck+dt:0;
@@ -1434,7 +1440,7 @@ ${paint.bedShader}
             freeCam=editing;
             if(freeCam){
                 // Entering construction: fly to the building site and look down on it.
-                walkPitch=pitch;const site=buildSite(p);camFocus.copy(site.center);buildZoom=site.zoom;pitch=.95;
+                walkPitch=pitch;const site=farm.active?{center:new THREE.Vector3(farm.focus(p).x,floor(farm.focus(p).x,farm.focus(p).z),farm.focus(p).z),zoom:1.5}:buildSite(p);camFocus.copy(site.center);buildZoom=site.zoom;pitch=.95;
             }else pitch=walkPitch;
         }
         if(freeCam&&(f||h)){

@@ -71,7 +71,9 @@ const fishStock={
     fish:{name:'Рыба',sale:12},perch:{name:'Окунь',sale:18},trout:{name:'Форель',sale:28},
     salmon:{name:'Сёмга',sale:32},catfish:{name:'Сом',sale:34}
 };
-const foodStock={...gardenCrops,...fishStock};
+// Продукты фермы (farm.js) лежат в рюкзаке рядом с урожаем.
+const farmGoods={egg:{name:'Яйцо',sale:6}};
+const foodStock={...gardenCrops,...fishStock,...farmGoods};
 for(const [id,spec] of Object.entries(fishStock)){
     const name={fish:'Приготовленная рыба',perch:'Запечённый окунь',trout:'Запечённая форель',salmon:'Жареная сёмга',catfish:'Жареный сом'}[id];
     foodStock[id+'Cooked']={name,sale:spec.sale+8};
@@ -92,7 +94,7 @@ const handTools={
     axe:{name:'Топор',price:18,use:'Рубить дерево'}
 };
 function forestEarth(world){
-    const family={coins:startingCoins,starterBudget:true,buildBudget:true,workStart:null,xp:0,dug:0,sown:0,picked:0,harvest:Object.fromEntries(Object.keys(gardenCrops).map(id=>[id,0]))};
+    const family={coins:startingCoins,starterBudget:true,buildBudget:true,workStart:null,xp:0,dug:0,sown:0,picked:0,harvest:Object.fromEntries([...Object.keys(gardenCrops),...Object.keys(farmGoods)].map(id=>[id,0]))};
     family.tools={spade:false,rod:false,axe:false};
     const felled=new Set(),forest=new Map(),piles=new Map();
     let settling=null;
@@ -823,7 +825,7 @@ function forestEarth(world){
         // Building used to be free; games saved before it cost money get the new starting budget once.
         if(data?.family && !data.family.buildBudget)family.coins=Math.max(family.coins,startingCoins);
         if(valid(data?.family?.workStart)&&data.family.workStart<=family.dug)family.workStart=data.family.workStart;
-        for(const crop of Object.keys(gardenCrops)){
+        for(const crop of [...Object.keys(gardenCrops),...Object.keys(farmGoods)]){
             if(valid(data?.family?.harvest?.[crop]))family.harvest[crop]=data.family.harvest[crop];
         }
         for(const group of ['fishUsed','cooked','satiety','mealTime']){
