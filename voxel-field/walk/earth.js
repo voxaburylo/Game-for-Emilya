@@ -27,6 +27,12 @@ const wallHeight=2.6,wallWidth=.16;
 function wallKey(x,z,axis){return axis+':'+x+','+z;}
 // Refunds are rounded down, prices up: half of 5 ₵ gives back 2 ₵.
 function priceRound(n){return n<0?-Math.floor(-n+1e-9):Math.ceil(n-1e-9);}
+// Навыки (skills.js). Без skills.js всё работает как раньше.
+// «Стройка»: скидка до 20% на то, что покупаешь; возврат за снос не меняется.
+function buildPrice(cost){return cost>0?priceRound(cost*(globalThis.Skills?.bonus('build')??1)):cost;}
+function buildXp(cost){if(cost>0)globalThis.Skills?.addXp('build',Math.max(1,Math.round(cost/3)));}
+// «Огород и ферма»: грядки растут до 30% быстрее.
+function cropSeconds(id){return Math.max(1,Math.round(gardenCrops[id].seconds*(globalThis.Skills?.bonus('garden')??1)));}
 // Each edge has one address, independent of which adjacent tile was touched.
 function nearestWallEdge(p){
     const x=Math.round(p.x),z=Math.round(p.z);
@@ -119,8 +125,12 @@ function forestEarth(world){
         const pile=pileAt(x,z);
         if(!pile)return false;
         const key=pile.x+','+pile.z;
-        piles.delete(key);family.logs+=3;
-        if(!save()){family.logs-=3;piles.set(key,pile);return false;}
+        // «Рубка дерева»: иногда в куче лишнее бревно.
+        const logs=3+(globalThis.Skills?.lucky('wood')?1:0);
+        piles.delete(key);family.logs+=logs;
+        if(!save()){family.logs-=logs;piles.set(key,pile);return false;}
+        globalThis.Skills?.addXp('wood',3);
+        if(logs>3)globalThis.Skills?.cheer('🍀 Лишнее бревно!');
         revision++;return true;
     }
     for(const [x,z,type] of world.plants)if(type.startsWith('forest_'))forest.set(x+','+z,type);
@@ -202,6 +212,7 @@ function forestEarth(world){
             if(action!=='sell'||family.logs<1)return false;
             family.logs--;family.coins+=logSale;
             if(!save()){family.logs++;family.coins-=logSale;return false;}
+            globalThis.Skills?.addXp('trade',1);
             revision++;return true;
         }
         if(!Object.hasOwn(foodStock,id)||!Object.hasOwn(family.satiety,hero)||quantity(id)<1)return false;
@@ -211,14 +222,19 @@ function forestEarth(world){
         const stack=raw?family.fishUsed:ready?family.cooked:family.harvest;
         const before=stack[id],balance=family.coins,full=family.satiety[hero],time=family.mealTime[hero];
         stack[id]+=raw?1:-1;
-        if(action==='cook')family.cooked[id+'Cooked']++;
-        if(action==='eat'){family.satiety[hero]=Math.min(100,satiety(hero)+(raw?5:wild?wildGoods[id].satiety:25));family.mealTime[hero]=Date.now();}
+        // «Готовка»: иногда двойная порция; приготовленное блюдо сытнее.
+        const portions=action==='cook'?1+(globalThis.Skills?.lucky('cooking')?1:0):0;
+        if(action==='cook')family.cooked[id+'Cooked']+=portions;
+        const meal=raw?5:wild?wildGoods[id].satiety:Math.round(globalThis.Skills?.bonus('cooking')??25);
+        if(action==='eat'){family.satiety[hero]=Math.min(100,satiety(hero)+meal);family.mealTime[hero]=Date.now();}
         if(action==='sell')family.coins+=foodStock[id].sale;
         if(!save()){
             stack[id]=before;family.coins=balance;family.satiety[hero]=full;family.mealTime[hero]=time;
-            if(action==='cook')family.cooked[id+'Cooked']--;
+            if(action==='cook')family.cooked[id+'Cooked']-=portions;
             return false;
         }
+        if(action==='cook'){globalThis.Skills?.addXp('cooking',6);if(portions>1)globalThis.Skills?.cheer('🍀 Двойная порция!');}
+        if(action==='sell')globalThis.Skills?.addXp('trade',2);
         revision++;return true;
     }
     const cols=2*(world.width-1)+1,rows=2*(world.depth-1)+1;
@@ -444,7 +460,7 @@ function forestEarth(world){
         beds.set(x+","+z,bed);
         if(turning){soilLooseness.delete(turning);deform(turning);}
         turning=bed;turnTime=0;soilLooseness.set(bed,0);
-        recordTask('dug',2);
+        recordTask('dug',2);globalThis.Skills?.addXp('garden',1);
         pending={x:pile.x,z:pile.z,amount};terrainRevision++;revision++;save();return amount*.25;
     }
     function deposit(fragments){
@@ -533,7 +549,7 @@ function forestEarth(world){
             }
         }
         // New sections cost their full price; a demolished one gives back half.
-        const cost=priceRound(edits.reduce((sum,[,old,wall])=>sum+(wall?wallValue(wall):-refundWall(old)),0));
+        const cost=buildPrice(priceRound(edits.reduce((sum,[,old,wall])=>sum+(wall?wallValue(wall):-refundWall(old)),0)));
         if(!preview&&edits.length){
             if(family.coins<cost)return {reason:'Не хватает ₵ '+(cost-family.coins)+'.',cost};
             for(const [key,,wall] of edits){if(wall)walls.set(key,wall);else walls.delete(key);}
@@ -543,7 +559,7 @@ function forestEarth(world){
                 family.coins+=cost;
                 return {reason:'Не удалось сохранить стены.'};
             }
-            rememberBuild(walls,edits,cost,tool);revision++;
+            rememberBuild(walls,edits,cost,tool);revision++;buildXp(cost);
         }
         return {deck,count:edits.length,cost};
     }
@@ -644,10 +660,10 @@ function forestEarth(world){
             if(type==='willow')willows.add(next);
         }
         // Clearing a foundation block gives back half of what the block and its floor cost.
-        const cost=priceRound([...edits.keys()].reduce((sum,key)=>{
+        const cost=buildPrice(priceRound([...edits.keys()].reduce((sum,key)=>{
             const old=landscape.get(key);
             return sum+(tool==='clear'&&old?.type==='foundation'?-refundCell(old):landscapePrices[tool]);
-        },0));
+        },0)));
         if(preview)return {count:edits.size,cost};
         if(!edits.size||family.coins<cost)return {count:0,cost};
         const previous=new Map();
@@ -661,7 +677,7 @@ function forestEarth(world){
             family.coins+=cost;return {count:0,cost,error:true};
         }
         rememberBuild(landscape,Array.from(edits,([key,value])=>[key,previous.get(key),value]),cost,tool);
-        revision++;return {count:edits.size,cost};
+        revision++;buildXp(cost);return {count:edits.size,cost};
     }
     // ---------- rooms ----------
     // «Комната»: one rectangle becomes foundation, floor and four walls. Walls already
@@ -677,7 +693,7 @@ function forestEarth(world){
         if(family.coins<cost)return {reason:'Не хватает ₵ '+(cost-family.coins)+'.'};
         set(2);family.coins-=cost;
         if(!save()){set(1);family.coins+=cost;return {reason:'Не удалось сохранить стройку.'};}
-        rememberParts(parts,cost,tool);revision++;
+        rememberParts(parts,cost,tool);revision++;buildXp(cost);
         return {cost,count:parts.reduce((n,p)=>n+(p.edits?.length||0),0)};
     }
     function planRoom(a,b,style=roomStyle){
@@ -705,7 +721,7 @@ function forestEarth(world){
         for(let x=x0;x<=x1;x++){edge(x,z0,'x');edge(x,z1+1,'x');}
         for(let z=z0;z<=z1;z++){edge(x0,z,'z');edge(x1+1,z,'z');}
         const landEdits=Array.from(land,([key,value])=>[key,landscape.get(key)??null,value]);
-        return {...plan,deck,cost,count:landEdits.length+wallEdits.length,
+        return {...plan,deck,cost:buildPrice(cost),count:landEdits.length+wallEdits.length,
             parts:[{target:landscape,edits:landEdits},{target:walls,edits:wallEdits}]};
     }
     function buildRoom(a,b,style=roomStyle){
@@ -804,7 +820,7 @@ function forestEarth(world){
         }
         const wallEdits=[...wallMap.values()].filter(([,old,value])=>old!==value);
         const landEdits=[...land.values()];
-        plan.cost=priceRound(cost);plan.count=wallEdits.length+landEdits.length;
+        plan.cost=buildPrice(priceRound(cost));plan.count=wallEdits.length+landEdits.length;
         plan.parts=[{target:landscape,edits:landEdits},{target:walls,edits:wallEdits}];
         plan.deck=run.deck;
         return plan;
@@ -905,6 +921,7 @@ function forestEarth(world){
         const xp=family.xp;family.coins-=spec.price;recordTask('sown',3);
         bed.crop=crop;bed.planted=Date.now();bed.covered=0;
         if(!save()){bed.crop=null;bed.planted=0;family.coins+=spec.price;family.xp=xp;family.sown--;return false;}
+        globalThis.Skills?.addXp('garden',1);
         revision++;return true;
     }
     function closeHole(){
@@ -914,7 +931,7 @@ function forestEarth(world){
         revision++;
     }
     function growth(bed,now=Date.now()){
-        return bed.crop?clamp((now-bed.planted)/(gardenCrops[bed.crop].seconds*1000),0,1):0;
+        return bed.crop?clamp((now-bed.planted)/(cropSeconds(bed.crop)*1000),0,1):0;
     }
     // Fill dug beds back in: the soil is levelled and the lawn returns.
     // Shared edge samples stay dug while a neighbouring bed still uses them.
@@ -938,12 +955,15 @@ function forestEarth(world){
         const bed=bedAt(x,z);
         if(!bed?.covered||growth(bed)<1)return false;
         const {crop,planted,covered}=bed,xp=family.xp;
-        recordTask('picked',5);family.harvest[crop]++;
+        const extra=globalThis.Skills?.lucky('garden')?1:0;
+        recordTask('picked',5);family.harvest[crop]+=1+extra;
         if(gardenCrops[crop].regrows)bed.planted=Date.now();
         else Object.assign(bed,{crop:null,planted:0,covered:0});
         if(!save()){
-            Object.assign(bed,{crop,planted,covered});family.xp=xp;family.picked--;family.harvest[crop]--;return false;
+            Object.assign(bed,{crop,planted,covered});family.xp=xp;family.picked--;family.harvest[crop]-=1+extra;return false;
         }
+        globalThis.Skills?.addXp('garden',4);
+        if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
     return {fillBeds,touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
@@ -1092,7 +1112,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     if(seeds)for(const [id,crop] of Object.entries(gardenCrops)){
         const button=document.createElement('button'),label=document.createElement('span'),cost=document.createElement('small');
         button.type='button';button.dataset.seed=id;button.setAttribute('data-art',crop.seedArt||'harvest-'+id);
-        label.textContent=crop.name;cost.textContent='₵ '+crop.price+' · '+crop.seconds+' с';button.append(label,cost);seeds.append(button);
+        label.textContent=crop.name;cost.textContent='₵ '+crop.price+' · '+cropSeconds(id)+' с';button.append(label,cost);seeds.append(button);
     }
     function closeCatalog(){
         menu.hidden=true;design.setAttribute('aria-expanded','false');design.textContent='Предметы';syncBuildBar();design.focus();
@@ -1493,6 +1513,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             if(job.time>=2.78&&!job.finished){
                 job.finished=true;
                 job.felled=earth.fellTree(job.x,job.z,job.tree,job.yaw);
+                if(job.felled)globalThis.Skills?.addXp('wood',5);
                 message(job.felled?'Коснись брёвен после падения, чтобы подобрать их.':'Не удалось собрать древесину.');
             }
             if(job.time>=job.duration)job=null;

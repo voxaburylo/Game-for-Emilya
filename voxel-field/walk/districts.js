@@ -249,7 +249,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
             const dot=document.createElement('i');dot.style.background=o.friend?'#2fa35a':'#d9534f';
             const where=document.createElement('small');where.textContent=nameAt(o.x,o.z);
             b.append(dot,'В гости: '+o.name,where);
-            b.onclick=()=>go(o.x+1.5,o.z+1.5);peopleBox.append(b);
+            b.onclick=()=>{go(o.x+1.5,o.z+1.5);globalThis.Skills?.visitGift();};peopleBox.append(b);
         }
     }
     function choose(x,z){

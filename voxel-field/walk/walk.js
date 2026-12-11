@@ -555,7 +555,8 @@ async function play() {
     stage.textContent='Загружаем участок…';
     const world = await (await getAsset('valley.json')).json();
     shapeMeadow(world);world.frontier=createFrontier(world);
-    const earth=forestEarth(world),poses=(await (await getAsset('models/tool-poses.json')).json())[chosen];
+    const earth=forestEarth(world);globalThis.walkEarth=earth;
+    const poses=(await (await getAsset('models/tool-poses.json')).json())[chosen];
     if(window.location.hash==='#map')return mapWalk(world,earth,poses);
     const mobile=Math.min(screen.width,screen.height)<760 || /iPad|iPhone|iPod/.test(navigator.userAgent) ||
         (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);

@@ -99,7 +99,7 @@ function createFriends({client,me,people}){
         if(friends.has(p.id)){toast(`${safe(p.nick)} уже твой друг`);return;}
         ask(p.id,p.nick);
     }
-    async function answerRequest(id,yes){requests.delete(id);paint();await rpc('answer_friend_request',{other:id,yes});load();}
+    async function answerRequest(id,yes){requests.delete(id);paint();if(yes)globalThis.Skills?.addXp('social',15);await rpc('answer_friend_request',{other:id,yes});load();}
     async function unfriend(id){if(call?.with===id)hangUp();await rpc('remove_friend',{other:id});load();}
     async function block(id,nick){
         if(call?.with===id)hangUp();
@@ -157,6 +157,8 @@ function createFriends({client,me,people}){
     function hangUp(){if(!call)return;toFriend(call.with,{t:'hangup'});endCall('');}
     function endCall(note){
         if(!call)return;
+        // «Общение»: 5 опыта за каждую минуту разговора (до 30 за звонок).
+        if(call.state==='talking'&&call.started)globalThis.Skills?.addXp('social',Math.min(30,5*Math.floor((Date.now()-call.started)/60000)));
         clearTimeout(call.timer);stopBeep();
         call.pc?.close();call.mic?.getTracks().forEach(t=>t.stop());
         voice.srcObject=null;call=null;paintCall();if(note)toast(note);

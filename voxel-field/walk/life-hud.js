@@ -39,7 +39,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             return;
         }
         if(bed?.crop){
-            const crop=gardenCrops[bed.crop],seconds=Math.max(0,Math.ceil((bed.planted+crop.seconds*1000-Date.now())/1000));
+            const crop=gardenCrops[bed.crop],seconds=Math.max(0,Math.ceil((bed.planted+cropSeconds(bed.crop)*1000-Date.now())/1000));
             if(seconds===0&&bed.covered)row('Собрать урожай','3 с · +1 в запасы · +5 опыта','confirm',()=>garden.startAt(p,'harvest'));
             else row('Растёт',seconds+' с до сбора','garden-seedling',()=>{},true);
         }else if(bed){
@@ -47,10 +47,10 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                 open(p,{clientX:menuPoint.x,clientY:menuPoint.y},true);
             },earth.level()<3);
             for(const [id,c] of Object.entries(gardenCrops)){
-                const button=row(c.name,'₵ '+c.price+' · '+c.seconds+' с',c.seedArt||'harvest-'+id,
+                const button=row(c.name,'₵ '+c.price+' · '+cropSeconds(id)+' с',c.seedArt||'harvest-'+id,
                     areaSeeds?()=>garden.selectArea(id):()=>garden.startAt(p,id),family.coins<c.price);
                 button.className='seed-option';
-                button.setAttribute('aria-label',(areaSeeds?'Засеять площадь':'Посадить')+' · '+c.name+', ₵ '+c.price+' за клетку, рост '+c.seconds+' с');
+                button.setAttribute('aria-label',(areaSeeds?'Засеять площадь':'Посадить')+' · '+c.name+', ₵ '+c.price+' за клетку, рост '+cropSeconds(id)+' с');
             }
         }
         if(bed&&areaSeeds){

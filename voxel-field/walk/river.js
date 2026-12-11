@@ -88,7 +88,7 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
         const age=landed?now-landed.at:Infinity;
         reward.hidden=age<0 || age>=1.65;
         if(reward.hidden)return;
-        reward.textContent=landed.name+' +1';
+        reward.textContent=landed.name+' +'+(landed.count||1);
         reward.style.left=x+'px';reward.style.top=(y-17*age)+'px';
         reward.style.opacity=String(Math.min(1,age/.15,(1.65-age)/.5));
     }
@@ -112,7 +112,7 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
     }
     function start(now){
         const p=position(); cast={...bank.float,origin:{x:p.x,z:p.z},time:now};
-        bank=null;walkTo(null);bite=now+4.2+Math.random()*3;missed=bite+3.5;
+        bank=null;walkTo(null);bite=now+(4.2+Math.random()*3)*(globalThis.Skills?.bonus('fishing')??1);missed=bite+3.5;
         show('Следи за поплавком');
     }
     function reel(now){
@@ -125,9 +125,12 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
         if(!earth.recordCatch(species)){
             show('Не удалось сохранить улов. Освободи место и попробуй снова.');return;
         }
+        // Навык «Рыбалка»: опыт за улов и иногда двойной улов.
+        let count=1;
+        if(globalThis.Skills){Skills.addXp('fishing',6);if(Skills.lucky('fishing')&&earth.recordCatch(species))count=2;}
         cast.landing={start:now,name,species};react('smile');
         reward.setAttribute('data-art',species==='trout'?'fishing-trout':'catch-'+species);
-        landed={name,at:now+1.08};biting=false;show('');
+        landed={name,count,at:now+1.08};biting=false;show('');
     }
     function tap(x,z,now){
         if(!earth.family.tools.rod){openTools();return;}

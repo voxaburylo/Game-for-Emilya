@@ -394,7 +394,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
     }
     function collectEggs(i){
         const c=coops[i];if(!c.eggs){message('Яиц пока нет.');return;}
-        const n=c.eggs;earth.family.harvest.egg=(earth.family.harvest.egg||0)+n;c.eggs=0;earth.touch();save();
+        const n=c.eggs;earth.family.harvest.egg=(earth.family.harvest.egg||0)+n;c.eggs=0;earth.touch();save();globalThis.Skills?.addXp('garden',Math.min(12,2*n));
         message('Собрано яиц: '+n+'. Они в рюкзаке, их можно продать.');
     }
     function feed(i){
