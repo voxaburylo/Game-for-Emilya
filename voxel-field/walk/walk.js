@@ -275,10 +275,10 @@ async function mapWalk(world,earth,poses) {
         followCamera.pause();mapAngle+=twist+dx*.005;scale=clamp(scale*zoom,6,28);
     });
     const stepSoil=soilFootsteps(earth);
-    let last=performance.now();
+    let last=null;
     function frame(now){
         fieldWind.update(now/1000);
-        const dt=Math.min(.15,(now-last)/1000);last=now;
+        const dt=last===null?0:clamp((now-last)/1000,0,.15);last=now;
         const steering=followCamera.heading(mapAngle),c=Math.cos(steering),s=Math.sin(steering);
         const editing=garden.building||garden.enabled;
         let a=editing?0:c*dx-s*dz,b=editing?0:s*dx+c*dz,remaining=null;
@@ -1031,7 +1031,7 @@ async function play() {
     const ambience=createAmbience(THREE,scene,world,ground,riverLevel);
     let last=0, elapsed=0, stuck=0;
     function frame(now) {
-        const dt=last?Math.min(.15,(now-last)/1000):0;last=now;elapsed+=dt;fieldWind.update(elapsed);
+        const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;fieldWind.update(elapsed);
         const editing=garden.building||garden.enabled;
         const f=editing?0:forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=editing?0:side+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
