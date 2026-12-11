@@ -118,6 +118,7 @@ async function mapWalk(world,earth,poses) {
     const life=lifeHud(earth,garden,p=>{fishing.interrupt();walkTo(p);});
     hint.textContent='Коснись земли, чтобы выбрать действие, или реки, чтобы рыбачить';
     document.querySelector('#center').onclick=()=>{x=-4;z=36;target=null;motionState.stop();garden.cancel();fishing.reset();};
+    const soilArt=new Image();soilArt.src='models/soil-work.webp';
     const gardenViews=new Image();gardenViews.src='models/garden-crop-views.webp';
     const caughtIcons={};
     for(const id of ['salmon','perch','catfish']){
@@ -182,10 +183,13 @@ async function mapWalk(world,earth,poses) {
         ctx.save();ctx.translate(w/2,h/2);ctx.scale(scale,-scale);ctx.translate(-x,-z);
         ctx.drawImage(atlas,world.x-.5,world.z-.5,world.width-1,world.depth-1);
         drawCottageGardenMap(ctx,earth,ground,x,z,w/scale,h/scale,'ground');
+        const digging=garden.action?.kind==='dig'?garden.action:null;
+        if(digging&&!earth.bedAt(digging.x,digging.z))
+            drawSoilFrame(ctx,soilArt,digging.x,digging.z,spadeSoilAngle(digging),digSoilStage(digging));
         for(const bed of earth.beds.values()){
             if(Math.abs(bed.x-x)>w/(2*scale)+1||Math.abs(bed.z-z)>h/(2*scale)+1)continue;
             ctx.fillStyle='#73523a';ctx.fillRect(bed.x-.51,bed.z-.51,1.02,1.02);
-            drawTurnedSoil(ctx,bed);
+            drawTurnedSoil(ctx,bed,soilArt,digging&&bed.x===digging.x&&bed.z===digging.z?digSoilStage(digging):3);
             const shoot=gardenShoot(bed,earth.growth(bed));
             const gathering=garden.action;
             if(gathering?.kind==='harvest'&&gathering.x===bed.x&&gathering.z===bed.z&&gathering.time>=.44*gathering.duration)continue;
@@ -378,10 +382,13 @@ async function play() {
     const overlay=createPlotSelection(),light=createGardenLight(THREE,scene,world,ground,sun);
     const bedPixels=new Uint8Array(width*depth*4);
     const bedMap=new THREE.DataTexture(bedPixels,width,depth);bedMap.needsUpdate=true;
+    const soilArt=await texture('models/soil-work.webp');
+    const soilStroke=new THREE.Vector4(0,0,-2,0);
     land.material.onBeforeCompile=shader=>{
+        shader.uniforms.soilArt={value:soilArt};shader.uniforms.soilStroke={value:soilStroke};
         shader.uniforms.soilDetail={value:grain};shader.uniforms.bedMap={value:bedMap};
         shader.vertexShader='attribute float soilChurn;varying float disturbedDepth;varying vec2 soilXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;disturbedDepth=soilChurn;');
-        shader.fragmentShader='varying float disturbedDepth;uniform sampler2D soilDetail;uniform sampler2D bedMap;varying vec2 soilXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.fragmentShader='uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D soilDetail;uniform sampler2D bedMap;varying vec2 soilXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
             float grit=texture2D(soilDetail,soilXZ*.47).r+texture2D(soilDetail,vec2(soilXZ.y,-soilXZ.x)*.23).r-1.;
             diffuseColor.rgb*=1.+grit*.62;
@@ -391,15 +398,26 @@ async function play() {
             vec2 local=fract(cell)-.5;
             if(bedData.g>.5 && dot(local,local)<.19*.19)discard;
             float micro=texture2D(soilDetail,soilXZ*3.3).r-.5;
-            if(bedData.r>.5){
+            vec2 plot=floor(soilXZ+.5);
+            bool working=soilStroke.z>=-1. && all(equal(plot,soilStroke.xy));
+            if(bedData.r>.5 || working){
                 vec2 texel=1./vec2(${width}.0,${depth}.0);
                 vec2 neighbor=vec2(texture2D(bedMap,maskUV+vec2(sign(local.x)*texel.x,0.)).r,
                                    texture2D(bedMap,maskUV+vec2(0.,sign(local.y)*texel.y)).r);
                 vec2 rim=.5-abs(local)+neighbor;
                 float edge=min(rim.x,rim.y)-.032*micro-.026*grit;
                 float cover=smoothstep(.015,.128,edge);
-                vec3 earthColor=mix(vec3(.069,.036,.021),vec3(.27,.16,.086),smoothstep(-.085,.052,disturbedDepth));
-                diffuseColor.rgb=mix(diffuseColor.rgb,earthColor*(1.+micro*.30+grit*.75),cover);
+                float stage=working?soilStroke.z:3.;
+                float angle=working?soilStroke.w:(bedData.b-.5)*6.2831853;
+                vec2 axis=vec2(cos(angle),sin(angle));
+                vec2 within=vec2(dot(local,axis),dot(local,vec2(-axis.y,axis.x)))/(abs(axis.x)+abs(axis.y))+.5;
+                vec2 inset=mix(vec2(.007),vec2(.993),within);
+                float frame=max(0.,stage),first=floor(frame);
+                vec2 uv=(vec2(first,1.-mod(plot.x+plot.y,2.))+vec2(inset.x,1.-inset.y))/vec2(4.,2.);
+                vec3 soil=texture2D(soilArt,uv).rgb;
+                if(fract(frame)>.001)soil=mix(soil,texture2D(soilArt,uv+vec2(.25,0.)).rgb,fract(frame));
+                soil*=1.+micro*.17+grit*.20+clamp(disturbedDepth*1.2,-.15,.12);
+                diffuseColor.rgb=mix(diffuseColor.rgb,soil,cover*clamp(stage+1.,0.,1.));
             }
         `);
     };
@@ -733,6 +751,8 @@ async function play() {
         if(landscapeRevision!==earth.revision){light.syncLandscape(earth.landscape);landscapeRevision=earth.revision;}
         cottage.update(p.x,p.z,elapsed);
         soilVisual.update(garden,spade,joints);
+        if(dig)soilStroke.set(work.x,work.z,digSoilStage(work),spadeSoilAngle(work));
+        else soilStroke.z=-2;
         plants.update(p.x,p.z,elapsed,work);plants.carry(work,joints.seedr);updateClumps(p.x,p.z);
         rod.visible=!!cast;thread.visible=float.visible=!!cast && equip>=1;
         if(cast){

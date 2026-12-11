@@ -659,7 +659,11 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
         }
         if(lastTerrain===earth.terrainRevision)return;
         lastTerrain=earth.terrainRevision;
-        for(const b of earth.beds.values())pixels[4*((b.z-world.z)*world.width+b.x-world.x)]=255;
+        for(const b of earth.beds.values()){
+            const k=4*((b.z-world.z)*world.width+b.x-world.x);
+            pixels[k]=255;
+            pixels[k+2]=Math.round((furrowAngle(b)/(2*Math.PI)+.5)*255);
+        }
         const geometry=land.geometry,old=geometry.attributes.position;
         const total=baseCount+earth.beds.size*soilWidth*soilWidth;
         geometry.dispose();

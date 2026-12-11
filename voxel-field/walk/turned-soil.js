@@ -7,18 +7,34 @@ function tiltGardenBase(m,ground,x,z,r){
     m[1]+=sx*m[0]+sz*m[2];m[9]+=sx*m[8]+sz*m[10];
 }
 
-const turnedClods=new WeakMap();
-function bedClods(bed){
-    if(turnedClods.has(bed))return turnedClods.get(bed);
-    let state=(Math.imul(bed.x,2531011)^Math.imul(bed.z,15731)^0x139bc5)>>>0;
-    function random(){state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;}
+// Texture coordinates run along the same axis as the loosened soil.
+function furrowAngle(bed){
+    if(Number.isFinite(bed.furrowAngle))return bed.furrowAngle;
     // Recover the furrow axis from its cut samples, including saved beds.
     let xx=0,xz=0,zz=0;
     for(let j=1;j<soilSteps;j++)for(let i=1;i<soilSteps;i++){
         const weight=Math.max(0,-bed.relief[j*soilWidth+i]),x=i/soilSteps-.5,z=j/soilSteps-.5;
         xx+=weight*x*x;xz+=weight*x*z;zz+=weight*z*z;
     }
-    const axis=.5*Math.atan2(2*xz,xx-zz),dx=Math.cos(axis),dz=Math.sin(axis);
+    bed.furrowAngle=.5*Math.atan2(2*xz,xx-zz);
+    return bed.furrowAngle;
+}
+function digSoilStage(job){
+    const t=job.time/job.duration;
+    const fade=(a,b)=>{const u=Math.min(1,Math.max(0,(t-a)/(b-a)));return u*u*(3-2*u);};
+    if(job.thrown)return 2+fade(.76,.94);
+    if(job.volume)return 1+fade(.58,.67);
+    if(job.maxDepth>.012)return fade(.36,.48);
+    return fade(.07,.31)-1;
+}
+function spadeSoilAngle(job){return Math.atan2(Math.cos(job.yaw),Math.sin(job.yaw));}
+
+const turnedClods=new WeakMap();
+function bedClods(bed){
+    if(turnedClods.has(bed))return turnedClods.get(bed);
+    let state=(Math.imul(bed.x,2531011)^Math.imul(bed.z,15731)^0x139bc5)>>>0;
+    function random(){state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;}
+    const axis=furrowAngle(bed),dx=Math.cos(axis),dz=Math.sin(axis);
     const pieces=[],lean=(random()-.5)*.4;
     // Two broken shoulders around the seed furrow, interspersed with crumbs.
     for(const side of [-1,1])for(let j=0;j<4;j++){
@@ -87,7 +103,19 @@ function createTurnedSoil(THREE,scene,earth,ground){
 }
 
 const soilTiles=new WeakMap();
-function drawTurnedSoil(ctx,bed){
+function drawSoilFrame(ctx,image,x,z,axis,stage){
+    if(!image?.naturalWidth||stage<=-1)return;
+    const row=(x+z)&1,index=Math.max(0,Math.floor(stage));
+    const extent=Math.abs(Math.cos(axis))+Math.abs(Math.sin(axis));
+    ctx.save();ctx.translate(x,z);ctx.beginPath();ctx.rect(-.5,-.5,1,1);ctx.clip();
+    ctx.rotate(axis);
+    const paint=frame=>ctx.drawImage(image,frame*192,row*192,192,192,-extent/2,-extent/2,extent,extent);
+    if(stage<0)ctx.globalAlpha=1+stage;
+    paint(index);
+    if(stage>index){ctx.globalAlpha=stage-index;paint(index+1);}
+    ctx.restore();
+}
+function drawTurnedSoil(ctx,bed,image,stage=3){
     let tile=soilTiles.get(bed);
     const version=(bed.imprints||0)*12+Math.round((soilLooseness.get(bed)??1)*10);
     if(!tile||tile.version!==version){
@@ -104,6 +132,12 @@ function drawTurnedSoil(ctx,bed){
         tile={canvas,version};soilTiles.set(bed,tile);
     }
     ctx.drawImage(tile.canvas,bed.x-.5,bed.z-.5,1,1);
+    if(image?.naturalWidth){
+        drawSoilFrame(ctx,image,bed.x,bed.z,furrowAngle(bed),stage);
+        // Keep the local relief and the player's footprints visible over the art.
+        ctx.save();ctx.globalCompositeOperation='soft-light';ctx.globalAlpha=.48;
+        ctx.drawImage(tile.canvas,bed.x-.5,bed.z-.5,1,1);ctx.restore();
+    }
     for(const c of bedClods(bed)){
         const x=bed.x+c.x,z=bed.z+c.z;
         ctx.fillStyle=c.tint>.5?'#64462f':'#533a28';
@@ -119,6 +153,7 @@ const soilSteps=12,soilWidth=soilSteps+1,soilLooseness=new WeakMap();
 function makeSoilField(bed,dirX=1,dirZ=0,slopeX=0,slopeZ=0){
     const n=soilSteps,stride=soilWidth,h=Array(stride*stride).fill(0),bank=[];
     const length=Math.hypot(dirX,dirZ)||1,dx=dirX/length,dz=dirZ/length;
+    bed.furrowAngle=Math.atan2(dz,dx);
     let removed=0,totalWeight=0;
     for(let j=1;j<n;j++)for(let i=1;i<n;i++){
         const x=i/n-.5,z=j/n-.5,k=j*stride+i;
@@ -126,9 +161,11 @@ function makeSoilField(bed,dirX=1,dirZ=0,slopeX=0,slopeZ=0){
         const crack=.025*Math.sin(14*along+bed.x*3+bed.z);
         const width=Math.abs(across-crack);
         const lip=Math.min(1,5*(.5-Math.max(Math.abs(x),Math.abs(z))));
-        const bite=Math.round(124*Math.exp(-((width/.114)**2)-((along/.34)**4))*lip);
+        const ends=Math.exp(-((along/.41)**4));
+        const furrows=111*Math.exp(-((width/.080)**2))+43*Math.exp(-(((width-.32)/.066)**2));
+        const bite=Math.round(furrows*ends*lip);
         const bankNoise=.85+.15*Math.sin(i*7+j*3+bed.x);
-        const weight=lip*bankNoise*Math.exp(-(((width-.235)/.103)**2)-((along/.39)**4));
+        const weight=lip*bankNoise*Math.exp(-(((width-.166)/.090)**2)-((along/.39)**4));
         h[k]=-bite;removed+=bite;bank.push([k,weight]);totalWeight+=weight;
     }
     let assigned=0,running=0;
