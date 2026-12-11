@@ -10,7 +10,13 @@ function gardenShoot(bed,growth,now=Date.now()) {
     const g=Math.max(0,Math.min(1,growth));
     const stage=g<.17?0:g<.69?1:2;
     const progress=stage===0?g/.17:stage===1?(g-.17)/.52:(g-.69)/.31;
-    const shape=shootShapes[bed.crop][stage];
+    const spec=gardenCrops[bed.crop];
+    if(spec.view!==undefined&&stage===2){
+        const scale=.78+.22*progress;
+        return {stage,scale,radius:spec.size*.43*scale,height:spec.size*scale};
+    }
+    const shapes=shootShapes[bed.crop]||shootShapes[spec.habit==='stalk'?'wheat':'lettuce'];
+    const shape=shapes[stage];
     const scale=(shape[2]+(shape[3]-shape[2])*progress)*emerging*emerging*(3-2*emerging);
     return {stage,scale,radius:shape[0]*scale,height:shape[1]*scale};
 }
@@ -219,6 +225,53 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
     for(const species of ['carrot','lettuce','wheat']){
         crops[species]=Array.from({length:3},(_,i)=>instanced(cropGeometry(species,i),cropBudget));
     }
+    // Young vines spread over the bed; bush crops develop leaves along a stem.
+    // Their first cotyledons can share the existing broadleaf seedling.
+    const young={};
+    for(const habit of ['vine','bush']){
+        const g=buffer(),vine=habit==='vine',height=vine?.09:.25,reach=vine?.21:.025;
+        spindle(g,0,0,0,height,.009,0x416d32,0x79a24c,reach,0);
+        for(let i=1;i<=5;i++){
+            const t=i/6,angle=i*2.40;
+            leaf(g,reach*t,height*t,0,angle,.055,.095,.038,0x3e702e,0x608c3b,0x82a750,.15);
+        }
+        young[habit]=instanced(g.finish(),cropBudget);
+    }
+    const views=new THREE.TextureLoader().load('models/garden-crop-views.webp');
+    views.colorSpace=THREE.SRGBColorSpace;
+    const card=new THREE.PlaneGeometry(1,1);
+    const rows=new THREE.InstancedBufferAttribute(new Float32Array(cropBudget),1);
+    card.setAttribute('cropRow',rows.setUsage(THREE.DynamicDrawUsage));
+    const illustrated=new THREE.MeshBasicMaterial({map:views,alphaTest:.38,side:THREE.DoubleSide});
+    // Select the illustrated angle relative to the plant's own heading. Keep
+    // the foot of the side views on the soil and centre overhead views on the bed.
+    illustrated.onBeforeCompile=shader=>{
+        shader.vertexShader='attribute float cropRow;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+            vec3 root=instanceMatrix[3].xyz;
+            vec3 eye=normalize(cameraPosition-root);
+            float heading=dot(normalize(eye.xz+vec2(.00001)),normalize(instanceMatrix[2].xz));
+            float side=acos(clamp(abs(heading),0.,1.));
+            float col=side<.47?0.:(side<1.05?1.:2.);
+            float overhead=smoothstep(.71,.91,eye.y);
+            if(overhead>.5) col=3.;
+            vec2 frameUv=uv;
+            if(heading<0. && col<3.)frameUv.x=1.-frameUv.x;
+            vMapUv=(vec2(col,15.-cropRow)+frameUv*0.996+.002)/vec2(4.,16.);
+            float size=length(instanceMatrix[0].xyz);
+            vec2 right=normalize(vec2(eye.z,-eye.x)+vec2(.00001));
+            vec3 vertical=mix(vec3(0.,1.,0.),vec3(right.y,0.,-right.x),overhead);
+            vec3 worldPoint=root+size*(position.x*vec3(right.x,0.,right.y)
+                +(position.y+.5*(1.-overhead))*vertical+vec3(0.,.35*overhead,0.));
+            vec4 mvPosition=viewMatrix*vec4(worldPoint,1.);
+            gl_Position=projectionMatrix*mvPosition;
+        `);
+    };
+    const mature=new THREE.InstancedMesh(card,illustrated,cropBudget);
+    mature.count=0;mature.frustumCulled=false;mature.instanceMatrix.setUsage(THREE.DynamicDrawUsage);scene.add(mature);
+    const produce=new THREE.Sprite(new THREE.SpriteMaterial({transparent:true,depthWrite:false}));
+    const productImages=new Map();
+    produce.visible=false;scene.add(produce);
+    const growingMeshes=[...Object.values(crops).flat(),...Object.values(young)];
     const offsets=[];
     for(let z=-reach;z<=reach;z++)for(let x=-reach;x<=reach;x++){
         const distance=x*x+z*z;
@@ -260,12 +313,13 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
     function beds(x,z) {
         const nearby=[];
         for(const bed of earth.beds.values()){
-            if(!crops[bed.crop]||bed===lifting)continue;
+            if(!bed.crop||bed===lifting)continue;
             const d2=(bed.x-x)**2+(bed.z-z)**2;
             if(d2<36*36)nearby.push([d2,bed]);
         }
         nearby.sort((a,b)=>a[0]-b[0]);
-        for(const levels of Object.values(crops))for(const mesh of levels)mesh.count=0;
+        for(const mesh of growingMeshes)mesh.count=0;
+        mature.count=0;
         const now=Date.now();
         let n=0,germinating=false;
         for(const [,bed] of nearby){
@@ -273,18 +327,24 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
             if(cover>0 && now-cover<4800)germinating=true;
             const shoot=gardenShoot(bed,earth.growth(bed,now),now);
             if(!shoot)continue;
-            const mesh=crops[bed.crop][shoot.stage];
+            const spec=gardenCrops[bed.crop],pictured=shoot.stage===2&&spec.view!==undefined;
+            const levels=crops[bed.crop]||crops[spec.habit==='stalk'?'wheat':'lettuce'];
+            const mesh=pictured?mature:(shoot.stage===1&&young[spec.habit])||levels[shoot.stage];
             // One seed, one crown. Leaves, roots, and wheat tillers share its origin.
             pose.position.set(bed.x,ground(bed.x,bed.z)-Math.min(.022,.15*shoot.height),bed.z);
             pose.rotation.set(0,6.28*hash(bed.x,bed.z,1),0);
-            pose.scale.setScalar(shoot.scale);
-            pose.updateMatrix();tiltGardenBase(pose.matrix.elements,ground,bed.x,bed.z,Math.max(.035,shoot.radius));
+            pose.scale.setScalar(pictured?spec.size*shoot.scale:shoot.scale);
+            pose.updateMatrix();
+            if(pictured)rows.setX(mesh.count,spec.view);
+            else tiltGardenBase(pose.matrix.elements,ground,bed.x,bed.z,Math.max(.035,shoot.radius));
             mesh.setMatrixAt(mesh.count++,pose.matrix);
             if(++n===cropBudget)break;
         }
-        for(const levels of Object.values(crops))for(const mesh of levels){
+        for(const mesh of growingMeshes){
             mesh.visible=mesh.count>0;if(mesh.visible)mesh.instanceMatrix.needsUpdate=true;
         }
+        mature.visible=mature.count>0;
+        if(mature.visible){rows.needsUpdate=true;mature.instanceMatrix.needsUpdate=true;}
         return germinating;
     }
 
@@ -292,7 +352,17 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
     const held=new THREE.Mesh(crops.lettuce[2].geometry,new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}));
     held.visible=false;scene.add(held);
     function carry(work,joint){
-        held.visible=work?.kind==='harvest'&&work.time>=work.duration*.44&&work.time<work.duration*.96;
+        const carrying=work?.kind==='harvest'&&work.time>=work.duration*.44&&work.time<work.duration*.96;
+        produce.visible=carrying&&gardenCrops[work.crop].view!==undefined;
+        if(produce.visible){
+            if(!productImages.has(work.crop)){
+                const texture=new THREE.TextureLoader().load('models/harvest-'+work.crop+'.png');
+                texture.colorSpace=THREE.SRGBColorSpace;productImages.set(work.crop,texture);
+            }
+            produce.material.map=productImages.get(work.crop);joint.getWorldPosition(produce.position);
+            produce.position.y-=.04;produce.scale.setScalar(.13+.14*gardenCrops[work.crop].size);
+        }
+        held.visible=carrying&&!produce.visible;
         if(!held.visible)return;
         held.geometry=crops[work.crop][2].geometry;joint.getWorldPosition(held.position);
         const t=work.time/work.duration,free=THREE.MathUtils.smoothstep(t,.58,.83);

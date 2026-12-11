@@ -107,6 +107,20 @@
 #harvest-smile{position:absolute;right:-5px;bottom:5px;line-height:0;--icon-size:18px}
 #thought-picture[data-art^="harvest-"]::before{background-size:contain;background-position:center}
 [data-art="harvest-carrot"]{--sheet:url(../walk/models/harvest-carrot.png)}
+[data-art="harvest-tomato"]{--sheet:url(../walk/models/harvest-tomato.png)}
+[data-art="harvest-cabbage"]{--sheet:url(../walk/models/harvest-cabbage.png)}
+[data-art="harvest-eggplant"]{--sheet:url(../walk/models/harvest-eggplant.png)}
+[data-art="harvest-strawberry"]{--sheet:url(../walk/models/harvest-strawberry.png)}
+[data-art="harvest-pumpkin"]{--sheet:url(../walk/models/harvest-pumpkin.png)}
+[data-art="harvest-corn"]{--sheet:url(../walk/models/harvest-corn.png)}
+[data-art="harvest-pepper"]{--sheet:url(../walk/models/harvest-pepper.png)}
+[data-art="harvest-sunflower"]{--sheet:url(../walk/models/harvest-sunflower.png)}
+[data-art="harvest-beet"]{--sheet:url(../walk/models/harvest-beet.png)}
+[data-art="harvest-cucumber"]{--sheet:url(../walk/models/harvest-cucumber.png)}
+[data-art="harvest-peas"]{--sheet:url(../walk/models/harvest-peas.png)}
+[data-art="harvest-zucchini"]{--sheet:url(../walk/models/harvest-zucchini.png)}
+[data-art="harvest-garlic"]{--sheet:url(../walk/models/harvest-garlic.png)}
+[data-art="harvest-watermelon"]{--sheet:url(../walk/models/harvest-watermelon.png)}
 [data-art="harvest-lettuce"]{--sheet:url(../walk/models/harvest-lettuce.png)}
 [data-art="harvest-wheat"]{--sheet:url(../walk/models/harvest-wheat.png)}
 @media(prefers-reduced-motion:no-preference){
@@ -200,3 +214,8 @@ body:has(#life-hud[hidden]) #gardening,body:has(#design[aria-expanded=true],#des
 #landscape-menu button,#life-hud #action-list button{border:1px solid #dce2d4;background:#edf0e6;box-shadow:none;color:#293e31}
 #landscape-menu button[aria-pressed=true]{border-color:#52745a;background:#dae7d6}
 #hero-toggle[aria-expanded=true]{outline:2px solid #729179;outline-offset:-2px}
+
+#life-hud #action-list.seed-catalog{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}
+#action-list.seed-catalog>button{grid-column:1/-1}
+#life-hud #action-list .seed-option{grid-column:auto;display:grid;grid-template-columns:1fr;justify-items:center;gap:2px;text-align:center;min-height:78px;padding:6px 3px;font-size:14px;--icon-size:30px}
+#life-hud #action-list .seed-option small{margin:0;text-align:center;font-size:12px}

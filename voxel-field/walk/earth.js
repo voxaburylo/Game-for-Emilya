@@ -2,8 +2,22 @@
 // Half-metre soil cells. Heights and transported volumes are measured in metres and m³.
 const gardenCrops=Object.freeze({
     lettuce:{name:'Салат',price:4,sale:10,seconds:25},
-    carrot:{name:'Морковь',price:6,sale:16,seconds:45},
-    wheat:{name:'Пшеница',price:8,sale:24,seconds:75}
+    wheat:{name:'Пшеница',price:8,sale:24,seconds:75},
+    tomato:{name:'Томат',price:7,sale:20,seconds:60,view:0,size:0.82,habit:'bush'},
+    carrot:{name:'Морковь',price:6,sale:16,seconds:45,view:1,size:0.52,habit:'root'},
+    cabbage:{name:'Капуста',price:6,sale:17,seconds:50,view:2,size:0.6,habit:'rosette'},
+    eggplant:{name:'Баклажан',price:9,sale:26,seconds:80,view:3,size:0.81,habit:'bush'},
+    strawberry:{name:'Клубника',price:8,sale:22,seconds:60,view:4,size:0.56,habit:'rosette'},
+    pumpkin:{name:'Тыква',price:12,sale:36,seconds:110,view:5,size:0.9,habit:'vine'},
+    corn:{name:'Кукуруза',price:9,sale:26,seconds:85,view:6,size:1.18,habit:'stalk'},
+    pepper:{name:'Сладкий перец',price:8,sale:23,seconds:70,view:7,size:0.73,habit:'bush'},
+    sunflower:{name:'Подсолнечник',price:8,sale:24,seconds:75,view:8,size:1.2,habit:'stalk'},
+    beet:{name:'Свёкла',price:5,sale:14,seconds:40,view:9,size:0.52,habit:'root'},
+    cucumber:{name:'Огурец',price:7,sale:20,seconds:58,view:10,size:1.02,habit:'vine'},
+    peas:{name:'Горох',price:6,sale:17,seconds:48,view:11,size:0.87,habit:'vine'},
+    zucchini:{name:'Кабачок',price:8,sale:23,seconds:65,view:12,size:0.68,habit:'rosette'},
+    garlic:{name:'Чеснок',price:5,sale:15,seconds:48,view:13,size:0.53,habit:'root'},
+    watermelon:{name:'Арбуз',price:14,sale:42,seconds:125,view:14,size:0.88,habit:'vine'}
 });
 const landscapePrices=Object.freeze({path:12,meadow:8,rose:18,lavender:14,willow:75,edge:6,unedge:2,clear:3});
 const fishStock={
@@ -21,7 +35,7 @@ const gardenTasks={
 };
 const gardenContract={cells:3,pay:24};
 function forestEarth(world){
-    const family={coins:0,workStart:null,xp:0,dug:0,sown:0,picked:0,harvest:{lettuce:0,carrot:0,wheat:0}};
+    const family={coins:0,workStart:null,xp:0,dug:0,sown:0,picked:0,harvest:Object.fromEntries(Object.keys(gardenCrops).map(id=>[id,0]))};
     family.fishUsed={fish:0,perch:0,trout:0};
     family.cooked={fishCooked:0,perchCooked:0,troutCooked:0};
     family.satiety={resident:45,mark:45,lina:45,ilya:45};
@@ -293,7 +307,7 @@ function forestEarth(world){
         }
         for(const bed of data?.beds||[]){
             if(Number.isInteger(bed.x)&&Number.isInteger(bed.z)&&brush(bed.x,bed.z,.59).length){
-                if(!['carrot','lettuce','wheat'].includes(bed.crop)||!Number.isFinite(bed.planted)){bed.crop=null;bed.planted=0;}
+                if(!Object.hasOwn(gardenCrops,bed.crop)||!Number.isFinite(bed.planted)){bed.crop=null;bed.planted=0;}
                 if(bed.crop&&!bed.covered)bed.covered=bed.planted;
                 if(!Array.isArray(bed.relief)||bed.relief.length!==soilWidth*soilWidth||
                     !bed.relief.every(n=>Number.isFinite(n)&&Math.abs(n)<1500))bed.relief=makeSoilField(bed);

@@ -118,6 +118,7 @@ async function mapWalk(world,earth,poses) {
     const life=lifeHud(earth,garden,p=>{fishing.interrupt();walkTo(p);});
     hint.textContent='Коснись земли, чтобы выбрать действие, или реки, чтобы рыбачить';
     document.querySelector('#center').onclick=()=>{x=-4;z=36;target=null;motionState.stop();garden.cancel();fishing.reset();};
+    const gardenViews=new Image();gardenViews.src='models/garden-crop-views.webp';
     const harvestIcons={};
     for(const crop of Object.keys(gardenCrops)){
         const image=new Image();image.src='models/harvest-'+crop+'.png';harvestIcons[crop]=image;
@@ -185,7 +186,12 @@ async function mapWalk(world,earth,poses) {
             const gathering=garden.action;
             if(gathering?.kind==='harvest'&&gathering.x===bed.x&&gathering.z===bed.z&&gathering.time>=.44*gathering.duration)continue;
             const icon=harvestIcons[bed.crop];
-            if(shoot?.stage===2&&icon?.complete&&icon.naturalWidth){
+            const spec=gardenCrops[bed.crop];
+            if(shoot?.stage===2&&spec.view!==undefined&&gardenViews.complete&&gardenViews.naturalWidth){
+                const size=shoot.height;
+                ctx.save();ctx.translate(bed.x,bed.z);ctx.scale(1,-1);
+                ctx.drawImage(gardenViews,384,128*spec.view,128,128,-size/2,-size/2,size,size);ctx.restore();
+            }else if(shoot?.stage===2&&icon?.complete&&icon.naturalWidth){
                 const size=Math.max(.42,shoot.height+.22);
                 ctx.save();ctx.translate(bed.x,bed.z);ctx.scale(1,-1);
                 const above=bed.crop==='carrot'?.49:1;
@@ -792,7 +798,7 @@ async function play() {
             ringVertices.needsUpdate=true;
         }
         life.update(now,p,(b,height)=>{
-            pinPoint.set(b.x,ground(b.x,b.z)+(height??(b.crop==='wheat'?1.02:.48)),b.z).project(camera);
+            pinPoint.set(b.x,ground(b.x,b.z)+(height??((gardenCrops[b.crop]?.size??(b.crop==='wheat'?.86:.32))+.16)),b.z).project(camera);
             if(pinPoint.z < -1||pinPoint.z>1||Math.abs(pinPoint.x)>1||Math.abs(pinPoint.y)>1)return null;
             return {x:(1+pinPoint.x)*host.clientWidth/2,y:(1-pinPoint.y)*host.clientHeight/2};
         },fishing);
