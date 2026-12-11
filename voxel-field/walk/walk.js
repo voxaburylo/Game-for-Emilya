@@ -44,11 +44,28 @@ function residentMotion(){
         const tx=dx/length*wanted,tz=dz/length*wanted;
         if(remaining===null){
             // Manual steering changes heading immediately, while stride speed eases up.
-            if(pressure<.04){stop();return {vx:0,vz:0,speed:0};}
+            if(pressure<.04){
+                // Отпустили кнопку: не замираем мгновенно, а за пару шагов (с бега ~0.3 с).
+                const was=Math.hypot(vx,vz),left=Math.max(0,was-18*dt);
+                if(left<.05){stop();return {vx:0,vz:0,speed:0};}
+                vx*=left/was;vz*=left/was;return {vx,vz,speed:left};
+            }
+            // Поворот плавный: на бегу резко назад — сначала тормозим, потом разгон.
+            // Небольшие повороты (до ~60°) — почти сразу, чтобы управление не «плыло».
             const previous=Math.hypot(vx,vz);
-            const speed=previous+clamp(wanted-previous,-24*dt,16*dt);
-            vx=dx/length*speed;vz=dz/length*speed;
-            return {vx,vz,speed};
+            const ux=dx/length,uz=dz/length;
+            const along=previous>.05?(vx*ux+vz*uz)/previous:1;
+            if(along>.5||previous<.3){
+                const base=along>.85?previous:previous*along,speed=Math.max(0,base+clamp(wanted-base,-24*dt,16*dt));
+                const keep=Math.exp(-dt*(along>.85?40:14));
+                const hx=previous>.05?vx/previous:ux,hz=previous>.05?vz/previous:uz;
+                let nx=ux+(hx-ux)*keep,nz=uz+(hz-uz)*keep;const nl=Math.hypot(nx,nz)||1;
+                vx=nx/nl*speed;vz=nz/nl*speed;
+            }else{
+                // крутой разворот: гасим скорость (около 0.3 с с бега)
+                const brake=Math.max(0,previous-18*dt);vx*=brake/previous;vz*=brake/previous;
+            }
+            return {vx,vz,speed:Math.hypot(vx,vz)};
         }
         const diff=Math.hypot(tx-vx,tz-vz);
         const acceleration=pressure<.04?14:swim>.5?4.4:6.2;
@@ -1489,6 +1506,9 @@ ${groveShader}
         for(const o of city.obstacles||[])if(inside(o))out.push(o);
     });
     globalThis.walkCollision=collision;   // для проверки и для других частей игры
+    // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
+    const body=createBodyPhysics({floor,steps:()=>furniture.steps?.()||[]});
+    globalThis.walkBody=body;
     function frame(now) {
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;paceRenderer(dt);fieldWind.update(elapsed);
         furniture.update();syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update();net.update(dt);family?.update(dt);farm.update(dt,resident.position);
@@ -1517,12 +1537,12 @@ ${groveShader}
         }else route.for=null;
         const movement=motionState.update(dx,dz,remaining,riverLevel-ground(p.x,p.z),dt);
         const oldX=p.x,oldZ=p.z,speed=movement.speed;
-        if(speed>.01){
+        if(speed>.01&&!body.climbing){
             const step=remaining===null?dt:Math.min(dt,remaining/speed);
             const ux=movement.vx/speed,uz=movement.vz/speed;
             const grade=(ground(p.x+ux*.6,p.z+uz*.6)-ground(p.x,p.z))/.6;
             const traction=(1-.30*thicket(p.x,p.z))/(1+.70*Math.max(grade,0));
-            const length=speed*step*clamp(traction,.36,1);
+            const length=speed*step*clamp(traction,.36,1)*body.pace;
             const steps=Math.max(1,Math.ceil(length/.16));
             let bumped=null;
             for(let i=0;i<steps;i++){
@@ -1536,6 +1556,12 @@ ${groveShader}
                 if(!city.busy&&!field.home(p.x,p.z)){const rail=city.collide(p.x,p.z,x,z);if(rail){p.x=rail.x;p.z=rail.z;}}
                 // лавки и рестораны на участках (land.js)
                 {const shop=estate.blockMove(x,z,p.x,p.z);p.x=shop.x;p.z=shop.z;}
+                // Впереди высокий край (пол дома без ступенек): не «телепорт» наверх, а забраться.
+                if(body.reach(x,z,p.x,p.z,p.y)==='climb'){
+                    let tx=p.x+ux*.3,tz=p.z+uz*.3;
+                    if(!collision.free(tx,tz))tx=p.x,tz=p.z;
+                    p.x=x;p.z=z;body.startClimb(p,tx,tz);break;
+                }
             }
             const displacement=Math.hypot(p.x-oldX,p.z-oldZ);
             stuck=target&&displacement<length*.10?stuck+dt:0;
@@ -1571,7 +1597,8 @@ ${groveShader}
             p.y=Math.max(floorY,height+(offset+impulse*dt)*decay);
             buoySpeed=(buoySpeed-7*impulse*dt)*decay;
             p.z=clamp(p.z+swimming*.09*dt,-field.limit,field.limit);
-        }else {p.y=floorY;buoySpeed=0;}
+        }else {body.update(p,dt,pace);buoySpeed=0;}
+        if(swimming>0)body.reset();
         garden.update(dt);fishing.update(now/1000);
         const cast=fishing.cast;
         const landing=cast&&cast.landing;
@@ -1597,6 +1624,7 @@ ${groveShader}
         else if(cast&&equip<1)person.play('equip',24,dt,equip);
         else if(cast)person.play('fish',24,dt);
         else if(swimming>.4)person.play(pace>.18?'swim':'tread',pace>.18?24*(.72+.2*pace):24,dt);
+        else if(body.climbing){walkingGait=true;person.play('walk',24*.55,dt);}
         else if(pace<(walkingGait?.12:.22)){walkingGait=false;person.play('idle',24,dt);}
         else if(!runningGait){walkingGait=true;person.play('walk',24*1.05*pace/1.38,dt);}
         else {walkingGait=true;person.play('run',24*.72*pace/2.14,dt);}

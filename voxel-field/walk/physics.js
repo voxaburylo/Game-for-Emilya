@@ -1,0 +1,83 @@
+// Физика тела жителя по высоте: на что он опирается, шаг на ступеньку,
+// подъём на высокий край (пол дома), падение с силой тяжести и приземление.
+// По горизонтали тело двигает walk.js и collision.js; здесь только «вверх-вниз».
+//
+// support(x,z)  — высота опоры: земля, пол дома или ступеньки.
+// body.reach(fromX,fromZ,toX,toZ) — можно ли шагнуть туда как обычно:
+//     'walk' — да; 'climb' — впереди высокий край, надо забираться.
+// body.update(p,dt,moving) — двигает p.y; возвращает состояние для анимации.
+function createBodyPhysics({floor,steps}){
+    const STEP=.42;          // такую высоту человек перешагивает, не останавливаясь
+    const GRAVITY=9.8;
+    let vy=0,falling=false,fell=0,recover=0,climb=null,lastX=null,lastZ=null;
+
+    // Ступеньки у дома: 4 ступени вдоль своей длины, растянуты по высоте до пола.
+    function stepHeight(x,z){
+        let best=-Infinity;
+        for(const o of steps()){
+            const c=Math.cos(o.rot||0),s=Math.sin(o.rot||0),dx=x-o.x,dz=z-o.z;
+            const lx=dx*c-dz*s,lz=dx*s+dz*c,hw=(o.size.x||1.2)/2,run=o.size.z||1.2;
+            if(Math.abs(lx)>hw+.05||Math.abs(lz)>run/2+.02)continue;
+            const i=Math.min(3,Math.max(0,Math.floor((lz+run/2)/(run/4))));
+            best=Math.max(best,o.y+(i+1)/4*(o.sy||1));
+        }
+        return best;
+    }
+    function support(x,z){return Math.max(floor(x,z),stepHeight(x,z));}
+
+    function reach(fromX,fromZ,toX,toZ,y){
+        // сравниваем с тем, на чём стоим сейчас: подъём в гору не считается «краем»
+        return support(toX,toZ)>Math.max(y,support(fromX,fromZ))+STEP?'climb':'walk';
+    }
+    // Забраться на край: тело поднимается, потом переносится чуть вперёд.
+    function startClimb(p,toX,toZ){
+        const top=support(toX,toZ),rise=top-p.y;
+        climb={x0:p.x,z0:p.z,y0:p.y,x1:toX,z1:toZ,y1:top,t:0,dur:.35+.4*Math.min(2,rise)};
+        vy=0;falling=false;
+    }
+    function update(p,dt,moving){
+        // Телепорт (поездка, «В гости», загрузка) — сразу на опору, без падения.
+        if(lastX===null||Math.hypot(p.x-lastX,p.z-lastZ)>3){
+            p.y=support(p.x,p.z);vy=0;falling=false;climb=null;lastX=p.x;lastZ=p.z;return state();
+        }
+        if(climb){
+            climb.t+=dt;const k=Math.min(1,climb.t/climb.dur);
+            const up=1-Math.pow(1-Math.min(1,k/.7),2);               // сначала вверх
+            const fwd=k<.55?0:(k-.55)/.45;                            // потом вперёд
+            p.y=climb.y0+(climb.y1-climb.y0)*up;
+            p.x=climb.x0+(climb.x1-climb.x0)*fwd;p.z=climb.z0+(climb.z1-climb.z0)*fwd;
+            if(k>=1){p.y=support(p.x,p.z);climb=null;}
+            lastX=p.x;lastZ=p.z;return state();
+        }
+        const ground=support(p.x,p.z);
+        // На бегу вниз по склону земля уходит быстрее, чем за кадр: это не падение.
+        const follow=.15+Math.min(.6,(moving||0)*dt*1.6);
+        if(p.y<ground){
+            // Ниже опоры: пологий подъём — сразу, ступенька — плавно за доли секунды.
+            const gap=ground-p.y;
+            p.y=gap<follow||gap>1.5?ground:ground-gap*Math.exp(-dt*14);
+            vy=0;if(falling)land();
+        }else if(p.y>ground){
+            if(!falling&&p.y-ground<follow){p.y=ground;vy=0;}
+            else{
+                if(!falling){falling=true;fell=p.y;vy=0;}
+                vy-=GRAVITY*dt;p.y+=vy*dt;
+                if(p.y<=ground){p.y=ground;land();}
+            }
+        }
+        if(recover>0)recover=Math.max(0,recover-dt);
+        lastX=p.x;lastZ=p.z;
+        return state();
+        function land(){
+            const drop=fell-ground;falling=false;vy=0;
+            // С высоты больше полуметра — короткая заминка после приземления.
+            if(drop>.5)recover=Math.min(.45,.18+.2*drop);
+        }
+    }
+    function state(){return {climbing:!!climb,falling,recover};}
+    return {support,reach,startClimb,update,
+        get climbing(){return !!climb;},get falling(){return falling;},
+        // множитель скорости: после приземления ноги «пружинят»
+        get pace(){return climb?0:recover>0?.35:1;},
+        reset(){climb=null;vy=0;falling=false;recover=0;lastX=null;}};
+}

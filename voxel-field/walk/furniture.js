@@ -580,7 +580,9 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
             out.push({x:o.x,z:o.z,hw:Math.max(.08,o.size.x*.45),hd:Math.max(.08,o.size.z*.45),rot:o.rot||0,tag:'furniture'});
         }
     }
-    return {ready,reload,storage,tap,exit,solids,get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
+    // Ступеньки у дома: по ним поднимаются (physics.js считает высоту каждой ступени).
+    const steps=()=>placed.filter(o=>o.size&&kindOf(o.id)==='steps');
+    return {ready,reload,storage,tap,exit,solids,steps,get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
         // walls taken away by the builder close their door or window too
         update(){const low=globalThis.loweredWalls;for(const item of placed)if(item.wall&&item.obj)item.obj.visible=!low?.size||!item.wall.some(k=>low.has(k));
             for(const item of [...placed])if(item.wall&&!item.wall.every(k=>earth.walls.has(k))){root.remove(item.obj);closeWall(item);placed=placed.filter(o=>o!==item);save();}}};
