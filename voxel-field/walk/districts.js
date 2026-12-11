@@ -54,7 +54,9 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
 #district-map aside h3{margin:6px 2px 0;font-size:13px;color:#5b6a5f;font-weight:600}
 #district-map aside button{flex:0 0 auto;display:flex;align-items:center;gap:8px;text-align:left;min-height:40px;padding:6px 10px;border-radius:10px;border:1px solid #d8ddd0;background:#fff;font:600 13px system-ui;color:#24302a}
 #district-map aside button i{width:12px;height:12px;border-radius:50%;flex:0 0 auto}
-#district-map aside button small{margin-left:auto;color:#6b776d;font-weight:500}
+#district-map aside .dm-list button{padding:5px 10px 5px 5px;gap:10px}
+#district-map aside button b.th{flex:0 0 auto;width:64px;height:46px;border-radius:8px;background:var(--c) center/cover no-repeat;box-shadow:inset 0 0 0 2px var(--c),0 1px 3px #0002}
+#district-map aside button small{margin-left:auto;color:#6b776d;font-weight:500;white-space:nowrap}
 #district-map aside .dm-go{background:#3d7a52;color:#fff;border-color:#3d7a52;justify-content:center}
 #district-map aside .dm-go:disabled{opacity:.5}
 #district-map .dm-pick{font-size:13px;margin:2px;display:flex;flex-direction:column;gap:6px}
@@ -74,7 +76,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
     dlg.querySelector('.dm-close').onclick=()=>dlg.close();
     for(const d of D){
         const b=document.createElement('button');b.type='button';
-        b.innerHTML=`<i style="background:${d.color}"></i>${d.name}${d.home?' 🏠':''}<small></small>`;
+        b.innerHTML=`<b class="th" style="--c:${d.color}"></b><span>${d.name}${d.home?' 🏠':''}</span><small></small>`;
         b.onclick=()=>go(d.x,d.z);d.button=b;list.append(b);
     }
 
@@ -166,9 +168,32 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
     function label(key,html,cls){
         let e=labelEls.get(key);
         if(!e){e=document.createElement('span');labels.append(e);labelEls.set(key,e);}
-        if(e.className!==(cls||''))e.className=cls||'';if(e._h!==html){e.innerHTML=html;e._h=html;}return e;
+        if(e.className!==(cls||''))e.className=cls||'';if(e._h!==html){e.innerHTML=html;e._h=html;e._w=0;}return e;
     }
     const v3=new THREE.Vector3();
+    // Keep the labels from covering each other: «Вы» stays where it is, the rest are
+    // placed nearest first; a label that would cover another moves up (or down) a step,
+    // and if there is no free spot it fades out until the view changes.
+    const hint=dlg.querySelector('.dm-hint');
+    function spreadLabels(shown,W,H){
+        const taken=[];
+        if(hint.offsetWidth){const h=hint.offsetHeight;taken.push({x:6,y:H-8-h-2,w:hint.offsetWidth+8,h:h+4});}
+        shown.sort((a,b)=>(b.me-a.me)||(a.depth-b.depth));
+        const hit=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;
+        for(const o of shown){
+            const w=o.e._w||(o.e._w=o.e.offsetWidth),h=o.e._hh||(o.e._hh=o.e.offsetHeight);
+            const dx=Math.max(4-(o.sx-w/2),Math.min(0,W-4-(o.sx+w/2))),x=o.sx-w/2+dx,y=o.me?o.sy+h*.3:o.sy-h;
+            let dy=0,ok=o.me;
+            if(!ok)for(const step of [0,-1,1,-2,2,-3]){
+                const box={x:x-2,y:y+step*(h+3)-2,w:w+4,h:h+4};
+                if(box.y<0||box.y+box.h>H)continue;
+                if(!taken.some(t=>hit(box,t))){dy=step*(h+3);ok=true;break;}
+            }
+            o.e.style.marginTop=dy?dy+'px':'';o.e.style.marginLeft=dx?dx+'px':'';
+            o.e.style.opacity=ok?'':'0';o.e.style.pointerEvents=ok?'':'none';
+            if(ok)taken.push({x:x-2,y:y+dy-2,w:w+4,h:h+4});
+        }
+    }
     function render(){
         if(!dlg.open||!model?.renderer)return;
         const {renderer,scene,camera,me}=model,r=view.getBoundingClientRect();
@@ -179,18 +204,19 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
         ps.forEach((o,i)=>{const k='p'+i;seen.add(k);let m=model.others.get(k);if(!m){m=model.pin(0xd9534f);model.group.add(m);model.others.set(k,m);}m.position.set(o.x,field.mapHeight(o.x,o.z),o.z);});
         for(const [k,m] of model.others)if(!seen.has(k)){model.group.remove(m);model.others.delete(k);}
         placeCamera();renderer.render(scene,camera);
-        const used=new Set();
+        const used=new Set(),shown=[];
         const put=(key,x,y,z,html,cls,onclick)=>{
             v3.set(x,y,z).project(camera);
             const e=label(key,html,cls);used.add(key);
             const vis=v3.z<1&&Math.abs(v3.x)<1.05&&Math.abs(v3.y)<1.05;e.style.display=vis?'':'none';
-            if(vis){e.style.left=((v3.x+1)/2*W)+'px';e.style.top=((1-v3.y)/2*H)+'px';}
+            if(vis){const sx=(v3.x+1)/2*W,sy=(1-v3.y)/2*H;e.style.left=sx+'px';e.style.top=sy+'px';shown.push({e,sx,sy,me:cls==='me',depth:v3.z});}
             e.onclick=onclick||null;
         };
         for(const d of D)put(d.name,d.x,field.mapHeight(d.x,d.z)+(d.home?12:9),d.z,`<i style="background:${d.color}"></i>${d.name}${d.home?' 🏠':''}`,'',()=>go(d.x,d.z));
         ps.forEach((o,i)=>put('pl'+i,o.x,field.mapHeight(o.x,o.z)+13,o.z,o.name,'p',()=>go(o.x+1.5,o.z+1.5)));
         put('me',p.x,field.mapHeight(p.x,p.z),p.z,'Вы','me');
         for(const [k,e] of labelEls)if(!used.has(k)){e.remove();labelEls.delete(k);}
+        spreadLabels(shown,W,H);
         requestAnimationFrame(render);
     }
     function lists(){
@@ -238,6 +264,23 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
     view.addEventListener('wheel',e=>{e.preventDefault();cam.dist=Math.min(700,Math.max(50,cam.dist*Math.exp(e.deltaY*.0012)));},{passive:false});
     dlg.querySelector('.dm-me').onclick=()=>{const p=position();cam.tx=p.x;cam.tz=p.z;cam.dist=150;};
 
+    // Miniatures for the district list: one small 3D shot of each district, taken from
+    // the same model the first time the map opens, then kept as pictures.
+    let thumbsDone=false;
+    function thumbs(){
+        if(thumbsDone)return;thumbsDone=true;
+        const {renderer,scene,me}=model,w=192,h=138,cam2=new THREE.PerspectiveCamera(40,w/h,2,2500);
+        renderer.setSize(w,h,false);me.visible=false;
+        for(const d of D){
+            const y=field.mapHeight(d.x,d.z),dist=d.home?52:62,yaw=.6,pitch=.7;
+            cam2.position.set(d.x+Math.sin(yaw)*Math.cos(pitch)*dist,y+Math.sin(pitch)*dist,d.z+Math.cos(yaw)*Math.cos(pitch)*dist);
+            cam2.lookAt(d.x,y+3,d.z);
+            try{renderer.render(scene,cam2);const url=renderer.domElement.toDataURL('image/jpeg',.82);
+                d.button.querySelector('.th').style.backgroundImage=`url(${url})`;}catch{}
+        }
+        me.visible=true;renderer.setSize(1,1,false);
+    }
+
     let timer=0;
     function open(){
         document.getElementById('life-menu')?.removeAttribute('open');
@@ -248,6 +291,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
             r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=1.05;
             view.prepend(r.domElement);model.renderer=r;
         }
+        thumbs();
         const p=position();cam.tx=p.x;cam.tz=p.z;cam.dist=470;
         pickBox.textContent='Нажми на карту, чтобы выбрать место, или на название района.';
         dlg.showModal();lists();requestAnimationFrame(render);
