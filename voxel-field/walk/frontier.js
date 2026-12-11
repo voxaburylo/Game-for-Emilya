@@ -109,16 +109,16 @@ function streamFrontier(field,radius,load,release){
 }
 
 function frontierTint(h,slope){
-    if(h<riverLevel+.75)return [183,163,114];
+    const bank=Math.max(0,Math.min(1,(riverLevel+1.6-h)/1.3));
     const stone=Math.min(1,Math.max(0,(h-23)/14+slope*.34));
     const snow=Math.min(1,Math.max(0,(h-44)/9));
-    return [106+38*stone+60*snow,139+2*stone+66*snow,76+59*stone+78*snow];
+    return [106+38*stone+60*snow+77*bank,139+2*stone+66*snow+24*bank,76+59*stone+78*snow+38*bank];
 }
 
-function frontierScene(field,scene,mobile,templates,atlas,grain,earth,treeMeshes,treeSlots){
+function frontierScene(field,scene,mobile,templates,atlas,grain,earth,treeMeshes,treeSlots,waterMat){
     const radius=mobile?2:3,lands=[];
     const groundMat=new THREE.MeshLambertMaterial({vertexColors:true,map:grain});
-    const waterMat=new THREE.MeshPhongMaterial({color:0x4c9397,transparent:true,opacity:.80,shininess:65});
+    const shallow=new THREE.Color(0x5e9f8c),deep=new THREE.Color(0x1f6c78),waterTint=new THREE.Color();
     const leafMat=new THREE.MeshLambertMaterial({map:atlas,alphaTest:.42,side:THREE.DoubleSide});
     const place=new THREE.Object3D();
     let playerX=0,playerZ=0;
@@ -132,9 +132,8 @@ function frontierScene(field,scene,mobile,templates,atlas,grain,earth,treeMeshes
             colors.push(...rgb.map(v=>(v/255)**1.7*1.7));
             if(i===n||j===n||field.home(x+.5,z+.5))continue;
             idx.push(k,k+stride,k+1,k+1,k+stride,k+stride+1);
-            if(Math.min(y,c.heights[k+1],c.heights[k+stride],c.heights[k+stride+1])<riverLevel){
-                wet.push(x,riverLevel,z,x,riverLevel,z+1,x+1,riverLevel,z,
-                    x+1,riverLevel,z,x,riverLevel,z+1,x+1,riverLevel,z+1);
+            if(Math.min(y,c.heights[k+1],c.heights[k+stride],c.heights[k+stride+1])<riverLevel+.12){
+                wet.push(k,k+stride,k+1,k+1,k+stride,k+stride+1);
             }
         }
         const g=new THREE.BufferGeometry();
@@ -144,8 +143,15 @@ function frontierScene(field,scene,mobile,templates,atlas,grain,earth,treeMeshes
         g.setIndex(idx);g.computeVertexNormals();c.land=new THREE.Mesh(g,groundMat);
         c.land.receiveShadow=true;scene.add(c.land);lands.push(c.land);
         if(wet.length){
-            const wg=new THREE.BufferGeometry();wg.setAttribute('position',new THREE.Float32BufferAttribute(wet,3));
-            wg.computeVertexNormals();c.water=new THREE.Mesh(wg,waterMat);scene.add(c.water);
+            const points=[],tints=[];
+            for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
+                const depth=Math.min(1,Math.max(0,(riverLevel-c.heights[j*stride+i])/2.3));
+                waterTint.copy(shallow).lerp(deep,Math.sqrt(depth));
+                points.push(c.x+i,-c.z-j,0);tints.push(waterTint.r,waterTint.g,waterTint.b,.34+.52*depth);
+            }
+            const wg=new THREE.BufferGeometry();wg.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+            wg.setAttribute('color',new THREE.Float32BufferAttribute(tints,4));wg.setIndex(wet);wg.computeVertexNormals();
+            c.water=new THREE.Mesh(wg,waterMat);c.water.rotation.x=-Math.PI/2;c.water.position.y=riverLevel;scene.add(c.water);
         }
     }
     function detail(c){
@@ -255,7 +261,7 @@ function bindFrontierAtlas(world,position,travel){
     }catch{}
     window.addEventListener('pagehide',checkpoint);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)checkpoint();});
-    const destinations=[['Участок',-4,36],['Горный перевал',81,-57],['Берег притока',-128,168]];
+    const destinations=[['Участок',-4,36],['Горный перевал',63,-55],['Берег притока',-128,168]];
     const here=document.getElementById('atlas-position');
     dialog.querySelector('.atlas-head button').onclick=()=>dialog.close();
     for(const [name,x,z] of destinations){

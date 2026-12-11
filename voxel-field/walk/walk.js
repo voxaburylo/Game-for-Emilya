@@ -862,7 +862,7 @@ async function play() {
         if(isTree){mesh.userData.trunks=entries;treeMeshes.push(mesh);}
         scene.add(mesh);
     }));
-    const wilderness=frontierScene(field,scene,mobile,templates,await texture('map-sprites.png'),grain,earth,treeMeshes,treeSlots);
+    const wilderness=frontierScene(field,scene,mobile,templates,await texture('map-sprites.png'),grain,earth,treeMeshes,treeSlots,water.material);
     // Small contact shadows follow the feet without a second scene render.
     const pixels=new Uint8Array(32*32*4);
     for(let y=0;y<32;y++) for(let x=0;x<32;x++){
@@ -979,6 +979,7 @@ async function play() {
     reset(); document.querySelector('#center').onclick=reset;
     bindFrontierAtlas(world,()=>resident.position,(x,z)=>{
         garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);
+        if(x===63&&z===-55){yaw=1.66;pitch=.44;followCamera.pause();}
     });
     const input=bindWalkStick(()=>{
         target=null;garden.cancel();fishing.interrupt();hint.hidden=true;
