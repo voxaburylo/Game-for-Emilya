@@ -1,0 +1,122 @@
+'use strict';
+
+// Smooth ground paint.
+// Garden beds, paths and flower beds are still stored per 1×1 m cell, but the
+// ground no longer shows those squares. The cells are painted into a soft mask
+// (4 texels per metre, blurred), and the terrain shader blends real textures
+// (Poly Haven, CC0) along an uneven, noisy edge: grass → trodden grass → soil.
+//
+// Channels of the mask: R garden bed, G trodden earth around paths,
+// B gravel spill around gravel paths, A dark earth around flower beds.
+function createGroundPaint(THREE,world,earth,texture,mobile){
+    const res=4,W=world.width*res,H=world.depth*res;
+    const x0=world.x-.5,z0=world.z-.5;
+    const cells=new Uint8Array(W*H*4),swap=new Float32Array(W*H),blur=new Float32Array(W*H);
+    const mask=new THREE.DataTexture(new Uint8Array(W*H*4),W,H);
+    mask.magFilter=mask.minFilter=THREE.LinearFilter;mask.needsUpdate=true;
+    const maps={grass:'models/ground-grass.webp',dry:'models/ground-grass-dry.webp',soil:'models/ground-soil.webp',
+        dirt:'models/ground-dirt.webp',gravel:'models/ground-gravel.webp'};
+    const uniforms={groundPaint:{value:mask}};
+    const ready=Promise.all(Object.entries(maps).map(async([name,url])=>{
+        const t=await texture(url);
+        t.wrapS=t.wrapT=THREE.RepeatWrapping;
+        uniforms['paint_'+name]={value:t};
+    }));
+
+    // Fill whole cells, then blur twice with a box a little under one metre wide.
+    // Two box passes give a soft, rounded falloff; the shader adds the ragged edge.
+    function stamp(x,z,channel,grow){
+        const i0=Math.floor((x-.5-grow-x0)*res),i1=Math.ceil((x+.5+grow-x0)*res);
+        const j0=Math.floor((z-.5-grow-z0)*res),j1=Math.ceil((z+.5+grow-z0)*res);
+        for(let j=Math.max(0,j0);j<Math.min(H,j1);j++)for(let i=Math.max(0,i0);i<Math.min(W,i1);i++)
+            cells[4*(j*W+i)+channel]=255;
+    }
+    function blurChannel(channel,radius,out){
+        for(let k=0;k<W*H;k++)blur[k]=cells[4*k+channel];
+        for(let pass=0;pass<2;pass++){
+            const span=2*radius+1;
+            for(let j=0;j<H;j++){
+                let sum=0;const row=j*W;
+                for(let i=-radius;i<=radius;i++)sum+=blur[row+Math.min(W-1,Math.max(0,i))];
+                for(let i=0;i<W;i++){
+                    swap[row+i]=sum/span;
+                    sum+=blur[row+Math.min(W-1,i+radius+1)]-blur[row+Math.max(0,i-radius)];
+                }
+            }
+            for(let i=0;i<W;i++){
+                let sum=0;
+                for(let j=-radius;j<=radius;j++)sum+=swap[Math.min(H-1,Math.max(0,j))*W+i];
+                for(let j=0;j<H;j++){
+                    blur[j*W+i]=sum/span;
+                    sum+=swap[Math.min(H-1,j+radius+1)*W+i]-swap[Math.max(0,j-radius)*W+i];
+                }
+            }
+        }
+        for(let k=0;k<W*H;k++)out[4*k+channel]=Math.round(blur[k]);
+    }
+    let signature='';
+    function update(){
+        const next=earth.revision+':'+earth.terrainRevision+':'+earth.beds.size+':'+earth.landscape.size;
+        if(next===signature)return;
+        signature=next;
+        cells.fill(0);
+        for(const b of earth.beds.values())stamp(b.x,b.z,0,0);
+        for(const c of earth.landscape.values()){
+            if(c.type==='path'){
+                stamp(c.x,c.z,1,.18);
+                if(c.material==='gravelPath')stamp(c.x,c.z,2,.12);
+            }else if(c.type==='flowers')stamp(c.x,c.z,3,.08);
+        }
+        const out=mask.image.data;
+        blurChannel(0,1,out);blurChannel(1,2,out);blurChannel(2,1,out);blurChannel(3,1,out);
+        mask.needsUpdate=true;
+    }
+
+    // GLSL run right after the base colour is read. `soilXZ` is the world
+    // position, `soilDetail` the existing grey noise texture.
+    const shader=`
+            vec2 paintUV=(soilXZ-vec2(${x0.toFixed(1)},${z0.toFixed(1)}))/vec2(${world.width.toFixed(1)},${world.depth.toFixed(1)});
+            vec4 paint=texture2D(groundPaint,paintUV);
+            float paintNoise=(texture2D(soilDetail,soilXZ*.61).r-.5)*.62+(texture2D(soilDetail,soilXZ*.15+.37).r-.5)*.58;
+            float paintSpeck=texture2D(soilDetail,soilXZ*2.7+.11).r;
+            float paintPatch=smoothstep(.30,.72,texture2D(soilDetail,soilXZ*.021+.53).r);
+            // Grass blades and clover from a photographed lawn. Only brightness and a
+            // little hue are taken from the photo, so the valley keeps its colours.
+            vec3 lawnA=texture2D(paint_grass,soilXZ*.43).rgb;
+            vec3 lawnB=texture2D(paint_dry,vec2(soilXZ.y,-soilXZ.x)*.37+.21).rgb;
+            float lumA=dot(lawnA,vec3(.2126,.7152,.0722))/.0478,lumB=dot(lawnB,vec3(.2126,.7152,.0722))/.2404;
+            float green=smoothstep(.004,.05,diffuseColor.g-max(diffuseColor.r*.92,diffuseColor.b));
+            vec3 lawn=vec3(mix(lumA,lumB,paintPatch*.55));
+            lawn*=mix(vec3(1.),mix(vec3(.97,1.04,.90),vec3(1.10,1.0,.84),paintPatch),.8);
+            diffuseColor.rgb*=mix(vec3(1.),clamp(lawn,.35,1.9),green*.78);
+            // Trodden grass and bare earth beside paths: wide and soft, ragged edge.
+            vec3 dirt=texture2D(paint_dirt,soilXZ*.38).rgb*1.12;
+            float trod=smoothstep(.10,.55,paint.g+paintNoise*.30);
+            diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.05,.95,.80),trod*.55);
+            diffuseColor.rgb=mix(diffuseColor.rgb,dirt,smoothstep(.42,.72,paint.g+paintNoise*.34+(paintSpeck-.5)*.25)*.92);
+            vec3 gravel=texture2D(paint_gravel,soilXZ*.55).rgb*1.25;
+            diffuseColor.rgb=mix(diffuseColor.rgb,gravel,smoothstep(.40,.66,paint.b+paintNoise*.30+(paintSpeck-.5)*.35));
+            // Flower beds sit in dark crumbly earth that fades out into the lawn.
+            vec3 bedSoil=texture2D(paint_soil,soilXZ*.71).rgb;
+            diffuseColor.rgb=mix(diffuseColor.rgb,bedSoil*.62,smoothstep(.36,.62,paint.a+paintNoise*.32)*.85);
+            // Garden soil: one continuous surface across neighbouring beds, with
+            // crumbs scattered onto the grass just outside its uneven border.
+            float gardenEdge=paint.r+paintNoise*.48+(paintSpeck-.5)*.10;
+            float gardenCover=smoothstep(.40,.58,gardenEdge);
+            float crumbs=smoothstep(.16,.40,gardenEdge)*step(.58,paintSpeck+gardenEdge*.35);
+            diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.92,.86,.74),smoothstep(.10,.42,gardenEdge)*.35);
+            diffuseColor.rgb=mix(diffuseColor.rgb,bedSoil*.88,max(gardenCover,crumbs*.8));
+`;
+    // Final look of a dug bed: the same soil as the painted ground, with soft
+    // shading along the furrow direction so neighbouring cells join up.
+    const bedShader=`
+            vec2 bedTex=soilXZ*.71;
+            vec3 dugSoil=texture2D(paint_soil,bedTex).rgb;
+            dugSoil=mix(dugSoil,texture2D(paint_soil,vec2(-bedTex.y,bedTex.x)*.63+.4).rgb,.35)*.86;
+`;
+    function apply(target){
+        Object.assign(target.uniforms,uniforms);
+        target.fragmentShader='uniform sampler2D groundPaint,paint_grass,paint_dry,paint_soil,paint_dirt,paint_gravel;\n'+target.fragmentShader;
+    }
+    return {ready,update,shader,bedShader,apply};
+}
