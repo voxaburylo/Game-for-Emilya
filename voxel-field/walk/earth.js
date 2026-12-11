@@ -34,7 +34,11 @@ const foundationMaterials=Object.freeze({
 const floorMaterials=Object.freeze({
     'laminate-3':'Медовый ламинат',
     'laminate-8':'Тёмный ламинат',
-    'laminate-4':'Серо-оливковый ламинат'
+    'laminate-4':'Серо-оливковый ламинат',
+    'marble-2':'Серо-зелёный мрамор',
+    'marble-4':'Кремовый мрамор',
+    'marble-1':'Сиреневый мрамор',
+    'marble-6':'Персиковый мрамор'
 });
 function foundationFinish(cell){
     return Object.hasOwn(foundationMaterials,cell.finish)?cell.finish:'stone';

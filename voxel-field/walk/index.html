@@ -1,4 +1,4 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#263e34"><title>Лесная тропа · Прибрежный район</title><link rel="stylesheet" href="walk.css?v=48"><link rel="stylesheet" href="residents.css"><link rel="stylesheet" href="../ui/interface.css"></head><body>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#263e34"><title>Лесная тропа · Прибрежный район</title><link rel="stylesheet" href="walk.css?v=49"><link rel="stylesheet" href="residents.css"><link rel="stylesheet" href="../ui/interface.css"></head><body>
 <main id="scene" aria-label="Лесная прогулка"></main>
 <div id="life-hud" hidden>
 <div id="family-bar" class="life-card"><div><strong id="level">Ур. 1</strong><progress id="xp" max="50" value="0" aria-label="Опыт до следующего уровня"></progress></div><b id="wallet" data-art="coin" aria-label="Монеты семьи"></b></div>
@@ -40,6 +40,14 @@
 <button type="button" data-tool="agedBrickFoundation" data-art="foundation-aged-brick"><span>Состаренный кирпич</span></button>
 <button type="button" data-action="level-land" data-art="garden-soil"><span>Выровнять землю</span></button></div>
 <div class="garden-options" data-page="floors" data-title="Полы" data-parent="building" hidden>
+<button type="button" data-open="laminate" data-art="laminate-3"><span>Ламинат</span></button>
+<button type="button" data-open="marble" data-art="marble-2"><span>Мрамор</span></button></div>
+<div class="garden-options" data-page="marble" data-title="Мрамор" data-parent="floors" hidden>
+<button type="button" data-tool="marble-2" data-art="marble-2"><span>Серо-зелёный мрамор</span></button>
+<button type="button" data-tool="marble-4" data-art="marble-4"><span>Кремовый мрамор</span></button>
+<button type="button" data-tool="marble-1" data-art="marble-1"><span>Сиреневый мрамор</span></button>
+<button type="button" data-tool="marble-6" data-art="marble-6"><span>Персиковый мрамор</span></button></div>
+<div class="garden-options" data-page="laminate" data-title="Ламинат" data-parent="floors" hidden>
 <button type="button" data-tool="laminate-3" data-art="laminate-3"><span>Медовый ламинат</span></button>
 <button type="button" data-tool="laminate-8" data-art="laminate-8"><span>Тёмный ламинат</span></button>
 <button type="button" data-tool="laminate-4" data-art="laminate-4"><span>Серо-оливковый ламинат</span></button></div>
@@ -87,4 +95,4 @@
 <button id="area-cancel" hidden>Отменить выделение</button>
 <dialog id="sale-phone" aria-labelledby="phone-title"><header><h2 id="phone-title">Продажа</h2><button id="phone-close" aria-label="Закрыть">×</button></header><p>Выбери продукт, чтобы продать одну штуку.</p><div id="sale-stock"></div><output id="sale-note" role="status"></output></dialog>
 <p id="hint">Джойстик — идти. Свайп — осмотреться. Коснись реки, чтобы забросить удочку.</p>
-<script src="three.min.js"></script><script src="gltf-loader.js"></script><script src="clothing.js"></script><script src="wardrobe.js"></script><script src="face-shape.js"></script><script src="face-editor.js"></script><script src="residents.js"></script><script src="actors.js"></script><script src="tools.js"></script><script src="turned-soil.js"></script><script src="garden-plants.js?v=44"></script><output id="plot-size" hidden aria-live="off"></output><script src="clods.js"></script><script src="plot-selection.js?v=45"></script><script src="cottage-garden.js?v=48"></script><script src="garden-light.js"></script><script src="life-hud.js?v=48"></script><script src="earth.js?v=48"></script><script src="river.js?v=43"></script><script src="wildlife.js"></script><script src="walk.js?v=45"></script></body></html>
+<script src="three.min.js"></script><script src="gltf-loader.js"></script><script src="clothing.js"></script><script src="wardrobe.js"></script><script src="face-shape.js"></script><script src="face-editor.js"></script><script src="residents.js"></script><script src="actors.js"></script><script src="tools.js"></script><script src="turned-soil.js"></script><script src="garden-plants.js?v=44"></script><output id="plot-size" hidden aria-live="off"></output><script src="clods.js"></script><script src="plot-selection.js?v=45"></script><script src="cottage-garden.js?v=48"></script><script src="garden-light.js"></script><script src="life-hud.js?v=48"></script><script src="earth.js?v=49"></script><script src="river.js?v=43"></script><script src="wildlife.js"></script><script src="walk.js?v=45"></script></body></html>

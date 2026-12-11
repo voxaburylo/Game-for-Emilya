@@ -68,3 +68,7 @@ body:has(#level-controls:not([hidden])) :is(#pad,#harvest-pins){display:none}
 #landscape-menu [data-art="laminate-3"]::before{background:url(models/laminate-3.jpg) center/cover;border-radius:5px}
 #landscape-menu [data-art="laminate-8"]::before{background:url(models/laminate-8.jpg) center/cover;border-radius:5px}
 #landscape-menu [data-art="laminate-4"]::before{background:url(models/laminate-4.jpg) center/cover;border-radius:5px}
+#landscape-menu [data-art="marble-2"]::before{background:url(models/marble-2.jpg) center/cover;border-radius:5px}
+#landscape-menu [data-art="marble-4"]::before{background:url(models/marble-4.jpg) center/cover;border-radius:5px}
+#landscape-menu [data-art="marble-1"]::before{background:url(models/marble-1.jpg) center/cover;border-radius:5px}
+#landscape-menu [data-art="marble-6"]::before{background:url(models/marble-6.jpg) center/cover;border-radius:5px}
