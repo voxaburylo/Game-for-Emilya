@@ -1,0 +1,624 @@
+'use strict';
+
+// Ферма: курятник, забор с калиткой и куры.
+// Курятник, забор и калитка собраны из досок с текстурами Poly Haven (CC0), под стиль дома.
+// Курица пока своя, из простых фигур: готовой бесплатной курицы в подходящем стиле не нашлось.
+//
+// Правила:
+//  - курятник стоит 150 ₵ и сразу приносит 3 курицы и мешок зерна на сутки;
+//  - забор ставится по краям клеток, как стены (3 ₵ за метр), калитка — 10 ₵;
+//  - игра ищет замкнутый загон вокруг курятника: заборы, калитки и стены дома считаются;
+//  - без загона куры уходят всё дальше и через 3 минуты убегают в лес,
+//    над курятником висит ⚠; убежавшую курицу ловят касанием, и она идёт за тобой;
+//  - в загоне сытые куры несут по яйцу раз в 3 минуты; голодные не несутся;
+//  - кормить раз в сутки: одна пшеница с огорода.
+const farmPrices=Object.freeze({coop:150,gate:10});
+// Виды забора. Новый вид (например, низкую каменную стенку у огорода) добавляют сюда:
+// build получает помощников {box,merge,wood,tex,looks} и возвращает {geometry,material}
+// одного пролёта длиной 1 м вдоль оси X (столбы на x = ±0.5, низ на y = 0).
+// Любой вид закрывает загон для кур и не пропускает героя.
+const fenceStyles={
+    wood:{name:'Забор',price:3,art:'outdoors-fence',build:({box,merge,looks})=>({material:looks.weathered,geometry:merge([
+        box(.1,1.06,.1,-.5,.5,0),box(.1,1.06,.1,.5,.5,0),
+        box(1.02,.1,.03,0,.3,.06),box(1.02,.1,.03,0,.62,.06),box(1.02,.1,.03,0,.94,.06)])})},
+};
+const fencePrice=f=>f?.gate?farmPrices.gate:(fenceStyles[f?.style]||fenceStyles.wood).price;
+const farmRules=Object.freeze({hens:3,layMinutes:3,feedHours:24,wanderMinutes:3,eggCap:12,catchDistance:4});
+
+function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog}){
+    const storage='riverside.walk.farm.v1',root=new THREE.Group();root.name='farm';scene.add(root);
+    const fences=new Map();         // key как у стен: 'x:5,7' → {x,z,axis,gate}
+    let coops=[],hens=[];           // курятники и куры
+    let mode=null,plan=null,pressed=null,dirtyAt=0;
+    const now=()=>Date.now();
+
+    // ---------- сохранение ----------
+    function save(){
+        try{localStorage.setItem(storage,JSON.stringify({coops,fences:[...fences.values()],
+            hens:hens.map(h=>({coop:h.coop,x:+h.x.toFixed(2),z:+h.z.toFixed(2),state:h.state,loose:Math.round(h.loose),tint:h.tint}))}));return true;}
+        catch{return false;}
+    }
+    function load(){
+        let data=null;try{data=JSON.parse(localStorage.getItem(storage));}catch{}
+        const int=Number.isSafeInteger;
+        for(const c of data?.coops||[])if(int(c.x)&&int(c.z))coops.push({x:c.x,z:c.z,yaw:(c.yaw|0)&3,fedAt:+c.fedAt||0,lastLay:+c.lastLay||now(),eggs:Math.min(farmRules.eggCap,c.eggs|0)});
+        for(const f of data?.fences||[])if(int(f.x)&&int(f.z)&&(f.axis==='x'||f.axis==='z'))fences.set(wallKey(f.x,f.z,f.axis),{x:f.x,z:f.z,axis:f.axis,gate:!!f.gate,style:Object.hasOwn(fenceStyles,f.style)?f.style:'wood'});
+        for(const h of data?.hens||[]){
+            if(!coops[h.coop]||!Number.isFinite(h.x)||!Number.isFinite(h.z))continue;
+            hens.push(makeHen(h.coop,h.x,h.z,['home','loose','gone','follow'].includes(h.state)?h.state:'loose',h.tint|0,+h.loose||0));
+        }
+    }
+
+    // ---------- деньги ----------
+    function pay(cost){
+        const family=earth.family;
+        if(family.coins<cost){message('Не хватает ₵ '+(cost-family.coins)+'.');return false;}
+        family.coins-=cost;earth.touch();return true;
+    }
+    function refund(amount){earth.family.coins+=amount;earth.touch();}
+
+    // ---------- модели ----------
+    // Курятник, забор и калитка собраны из досок прямо здесь, с фото-текстурами дерева
+    // Poly Haven (CC0), как мебель и стены дома. Готовые модели Quaternius по стилю
+    // оказались мультяшными и рядом с домом смотрелись чужими. Размеры — в метрах.
+    const texLoader=new THREE.TextureLoader(),texCache=new Map();
+    function tex(url){
+        if(texCache.has(url))return texCache.get(url);
+        const t=texLoader.load(url);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;
+        texCache.set(url,t);return t;
+    }
+    const planks='decor/brown_planks_05.jpg',oak='decor/oak_wood_planks.jpg';
+    const wood=(color,url=planks)=>new THREE.MeshLambertMaterial({color,map:tex(url)});
+    const looks={
+        red:wood(0xe0563c),                       // доски, крашенные в амбарный красный
+        trim:wood(0xffffff),                      // белёные наличники
+        pine:wood(0xffffff,oak),                  // некрашеное дерево
+        roof:wood(0xffffff,'decor/dark_wooden_planks.jpg'),
+        weathered:wood(0xd9c9b2),                 // серое от погоды дерево забора
+        gate:wood(0xffffff,oak),
+        dark:new THREE.MeshLambertMaterial({color:0x221912}),
+    };
+    // Доска-брусок с UV в метрах: текстура ложится одинаково на любые размеры.
+    const box=(()=>{
+        const m=new THREE.Matrix4(),q=new THREE.Quaternion(),e=new THREE.Euler();
+        return (w,h,d,x,y,z,rx=0,ry=0,rz=0,uvSize=1)=>{
+            const g=new THREE.BoxGeometry(w,h,d),uv=g.attributes.uv;
+            const faces=[[d,h],[d,h],[w,d],[w,d],[w,h],[w,h]];
+            for(let k=0;k<uv.count;k++){const [a,b]=faces[Math.floor(k/4)];uv.setXY(k,uv.getX(k)*a/uvSize,uv.getY(k)*b/uvSize);}
+            g.applyMatrix4(m.compose(new THREE.Vector3(x,y,z),q.setFromEuler(e.set(rx,ry,rz)),new THREE.Vector3(1,1,1)));
+            return g.toNonIndexed();
+        };
+    })();
+    // Треугольник фронтона: ширина w, высота h, толщина t, плоскость XY в точке z.
+    function gable(w,h,t,y,z){
+        const shape=new THREE.Shape([new THREE.Vector2(-w/2,0),new THREE.Vector2(w/2,0),new THREE.Vector2(0,h)]);
+        const g=new THREE.ExtrudeGeometry(shape,{depth:t,bevelEnabled:false});g.translate(0,y,z-t/2);return g.toNonIndexed();
+    }
+    function merge(list){
+        const out=new THREE.BufferGeometry();
+        for(const name of ['position','normal','uv']){
+            const arrays=list.map(g=>g.attributes[name].array),size=list[0].attributes[name].itemSize;
+            const all=new Float32Array(arrays.reduce((n,a)=>n+a.length,0));let o=0;
+            for(const a of arrays){all.set(a,o);o+=a.length;}
+            out.setAttribute(name,new THREE.BufferAttribute(all,size));
+        }
+        out.computeBoundingSphere();return out;
+    }
+    // Курятник 1,8 × 1,4 м на ножках, дверца с лесенкой смотрит в +Z, гнездо — сбоку.
+    function makeCoopModel(){
+        const parts={red:[],trim:[],pine:[],roof:[],dark:[]};
+        const W=1.8,D=1.4,base=.55,wall=.95,top=base+wall,rise=.55;
+        for(const sx of[-1,1])for(const sz of[-1,1])parts.pine.push(box(.09,base+.02,.09,sx*(W/2-.08),(base)/2,sz*(D/2-.08)));
+        parts.pine.push(box(W,.08,D,0,base,0));
+        parts.red.push(box(W-.04,wall,D-.04,0,base+wall/2,0));
+        for(const sx of[-1,1])for(const sz of[-1,1])parts.trim.push(box(.07,wall,.07,sx*W/2,base+wall/2,sz*D/2));
+        parts.trim.push(box(W+.06,.06,D+.06,0,top,0));
+        for(const sz of[-1,1])parts.red.push(gable(W-.04,rise,.04,top,sz*(D/2-.02)));
+        const over=.13,half=W/2+over,drop=rise*half/(W/2),len=Math.hypot(half,drop),tilt=Math.atan2(rise,W/2);
+        for(const sx of[-1,1])parts.roof.push(box(len,.05,D+.26,sx*half/2,top+rise-drop/2+.03,0,0,0,-sx*tilt));
+        parts.roof.push(box(.12,.07,D+.28,0,top+rise+.04,0));
+        // дверца и наличник
+        parts.dark.push(box(.32,.36,.02,.38,base+.22,D/2+.005));
+        parts.trim.push(box(.44,.05,.03,.38,base+.42,D/2+.01),box(.05,.4,.03,.18,base+.22,D/2+.01),box(.05,.4,.03,.58,base+.22,D/2+.01));
+        // лесенка до земли с перекладинами
+        const run=.8,slope=Math.atan2(base+.04,run),plank=Math.hypot(base+.04,run);
+        parts.pine.push(box(.3,.03,plank,.38,(base+.04)/2,D/2+run/2,slope));
+        for(let k=1;k<5;k++){const t=k/5;parts.pine.push(box(.3,.025,.03,.38,(base+.04)*(1-t)+.03,D/2+run*t,slope));}
+        // окошко сбоку
+        parts.dark.push(box(.02,.26,.34,W/2+.005,base+.55,0));
+        parts.trim.push(box(.03,.05,.44,W/2+.01,base+.7,0),box(.03,.05,.44,W/2+.01,base+.4,0));
+        // ящик-гнездо снаружи с наклонной крышкой
+        parts.red.push(box(.34,.4,.9,-W/2-.17,base+.32,0));
+        parts.roof.push(box(.46,.04,.98,-W/2-.19,base+.56,0,0,0,.35));
+        const g=new THREE.Group();
+        for(const [look,list] of Object.entries(parts))if(list.length)g.add(new THREE.Mesh(merge(list),looks[look]));
+        return g;
+    }
+    const styleParts=Object.fromEntries(Object.entries(fenceStyles).map(([id,style])=>[id,style.build({box,merge,wood,tex,looks})]));
+    let fenceStyle='wood';
+    // Калитка: столбы, рама, штакетник и раскос.
+    const gateGeometry=merge([
+        box(.11,1.12,.11,-.5,.53,0),box(.11,1.12,.11,.5,.53,0),
+        box(.86,.09,.035,0,.22,.05),box(.86,.09,.035,0,.9,.05),
+        ...[-.36,-.18,0,.18,.36].map(x=>box(.08,.88,.025,x,.56,.02)),
+        box(.07,1.0,.035,0,.56,.075,0,0,Math.atan2(.86,.68)),
+    ]);
+    const models={coop:makeCoopModel()};
+    const ready=Promise.resolve();
+
+    // Курица из простых фигур. Начало координат — между лапами, клюв смотрит в +Z.
+    const henParts=(()=>{
+        const mat=c=>new THREE.MeshLambertMaterial({color:c});
+        return {feathers:[mat(0xf4efe4),mat(0xb36a35),mat(0x3a3330)],comb:mat(0xd8312a),beak:mat(0xf0a030),eye:mat(0x1a1a1a),
+            ball:new THREE.SphereGeometry(1,12,9),cone:new THREE.ConeGeometry(1,1,8),leg:new THREE.CylinderGeometry(.012,.012,.16,5)};
+    })();
+    function henModel(tint){
+        const g=new THREE.Group(),p=henParts,f=p.feathers[tint%3];
+        const part=(geo,mat,[x,y,z],[sx,sy,sz],rx=0)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.scale.set(sx,sy,sz);m.rotation.x=rx;g.add(m);return m;};
+        const body=new THREE.Group();g.add(body);
+        const add=(...a)=>{const m=part(...a);body.add(m);return m;};
+        add(p.ball,f,[0,.25,0],[.13,.12,.17]);                    // туловище
+        add(p.cone,f,[0,.33,-.15],[.08,.16,.05],-.7);              // хвост
+        add(p.ball,f,[.11,.26,-.01],[.03,.08,.12]);add(p.ball,f,[-.11,.26,-.01],[.03,.08,.12]); // крылья
+        const head=new THREE.Group();head.position.set(0,.38,.13);body.add(head);
+        const h=(geo,mat,pos,scale,rx=0)=>{const m=new THREE.Mesh(geo,mat);m.position.set(...pos);m.scale.set(...scale);m.rotation.x=rx;head.add(m);};
+        h(p.ball,f,[0,0,0],[.065,.07,.065]);
+        h(p.ball,p.comb,[0,.07,.01],[.015,.03,.04]);h(p.ball,p.comb,[0,.065,-.03],[.013,.025,.025]);  // гребешок
+        h(p.ball,p.comb,[0,-.045,.05],[.012,.025,.012]);                                              // бородка
+        h(p.cone,p.beak,[0,0,.08],[.02,.04,.02],Math.PI/2);                                           // клюв
+        h(p.ball,p.eye,[.05,.015,.035],[.01,.01,.01]);h(p.ball,p.eye,[-.05,.015,.035],[.01,.01,.01]);
+        for(const s of[-1,1]){const leg=new THREE.Mesh(p.leg,p.beak);leg.position.set(s*.04,.08,0);g.add(leg);}
+        g.userData={body,head};
+        return g;
+    }
+    function makeHen(coop,x,z,state='home',tint=0,loose=0){
+        const model=henModel(tint);root.add(model);
+        const hen={coop,x,z,state,tint,loose,model,goal:null,wait:Math.random()*2,peck:0,heading:Math.random()*6.28,phase:Math.random()*6};
+        model.userData.hen=hen;return hen;
+    }
+
+    // ---------- курятник ----------
+    const coopGroups=[];
+    function coopCells(c){return [[c.x,c.z],[c.x+1,c.z],[c.x,c.z+1],[c.x+1,c.z+1]];}
+    function coopCenter(c){return {x:c.x+.5,z:c.z+.5};}
+    // Табличка над курятником: ⚠ или «покорми».
+    function badge(){
+        const canvas=document.createElement('canvas');canvas.width=512;canvas.height=128;
+        const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;
+        const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,depthTest:false,transparent:true}));
+        sprite.scale.set(2.8,.7,1);sprite.renderOrder=9;sprite.userData.text='';
+        sprite.userData.set=(text,color)=>{
+            sprite.visible=!!text;if(!text||sprite.userData.text===text+color)return;
+            sprite.userData.text=text+color;const x=canvas.getContext('2d');x.clearRect(0,0,512,128);
+            x.font='600 40px system-ui,sans-serif';const w=Math.min(500,x.measureText(text).width+48);
+            x.fillStyle=color;x.beginPath();x.roundRect((512-w)/2,20,w,88,40);x.fill();
+            x.fillStyle='#fff';x.textAlign='center';x.textBaseline='middle';x.fillText(text,256,66,470);tex.needsUpdate=true;
+        };
+        return sprite;
+    }
+    const eggGeometry=new THREE.SphereGeometry(1,10,8),eggMaterial=new THREE.MeshLambertMaterial({color:0xf3e6cf});
+    function buildCoop(c,i){
+        const g=new THREE.Group();g.userData.coop=i;
+        const model=models.coop.clone();
+        const turn=new THREE.Group();turn.add(model);turn.rotation.y=c.yaw*Math.PI/2;g.add(turn);
+        const sign=badge();sign.position.y=2.6;g.add(sign);
+        const eggs=[];
+        for(let k=0;k<farmRules.eggCap;k++){
+            const e=new THREE.Mesh(eggGeometry,eggMaterial);e.scale.set(.035,.048,.035);
+            e.position.set(-.55+(k%6)*.16,.05,.95+Math.floor(k/6)*.14);turn.add(e);eggs.push(e);
+        }
+        const {x,z}=coopCenter(c);g.position.set(x,Math.min(...coopCells(c).map(([a,b])=>ground(a,b))),z);
+        g.userData.sign=sign;g.userData.eggs=eggs;root.add(g);return g;
+    }
+    function refreshCoops(){
+        for(const g of coopGroups.splice(0))root.remove(g);
+        coops.forEach((c,i)=>coopGroups.push(buildCoop(c,i)));
+    }
+
+    // ---------- забор ----------
+    let fenceMeshes=[],previewMeshes=[];
+    const previewOk=new THREE.MeshBasicMaterial({color:0x5fd07a,transparent:true,opacity:.55,depthWrite:false});
+    const previewBad=new THREE.MeshBasicMaterial({color:0xe0533c,transparent:true,opacity:.55,depthWrite:false});
+    function geometryOf(id){return id==='gate'?gateGeometry:(styleParts[id]||styleParts.wood).geometry;}
+    function materialOf(id){return id==='gate'?looks.gate:(styleParts[id]||styleParts.wood).material;}
+    const pose=new THREE.Object3D();
+    function edgePose(f){
+        const alongX=f.axis==='x',x=alongX?f.x:f.x-.5,z=alongX?f.z-.5:f.z;
+        pose.position.set(x,ground(x,z)-.02,z);pose.rotation.set(0,alongX?0:Math.PI/2,0);pose.scale.set(1,1,1);pose.updateMatrix();
+        return pose.matrix;
+    }
+    function instanced(list,id,material){
+        const mesh=new THREE.InstancedMesh(geometryOf(id),material||materialOf(id),Math.max(1,list.length));
+        list.forEach((f,i)=>mesh.setMatrixAt(i,edgePose(f)));mesh.count=list.length;mesh.userData.edges=list;
+        mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();root.add(mesh);return mesh;
+    }
+    function refreshFences(){
+        for(const m of fenceMeshes){root.remove(m);m.dispose();}
+        const all=[...fences.values()];
+        fenceMeshes=[...Object.keys(fenceStyles).map(id=>instanced(all.filter(f=>!f.gate&&(f.style||'wood')===id),id)),instanced(all.filter(f=>f.gate),'gate')];
+    }
+    function showPreview(edges,bad){
+        for(const m of previewMeshes){root.remove(m);m.dispose();}
+        previewMeshes=edges?.length?[instanced(edges,edges[0].gate?'gate':fenceStyle,bad?previewBad:previewOk)]:[];
+    }
+
+    // ---------- загон ----------
+    // Клетка (x,z) занимает x-0.5…x+0.5. Край 'z:x,z' лежит между клетками (x-1,z) и (x,z),
+    // край 'x:x,z' — между (x,z-1) и (x,z). Так же устроены стены дома.
+    const blocked=key=>fences.has(key)||earth.walls.has(key);
+    const pens=new Map();let penRevision=-1,fenceRevision=0;
+    function penOf(i){
+        const stamp=fenceRevision+':'+earth.revision;
+        if(penRevision!==stamp){pens.clear();penRevision=stamp;}
+        if(pens.has(i))return pens.get(i);
+        const start=coopCells(coops[i]),seen=new Set(start.map(([x,z])=>x+','+z)),queue=[...start];
+        let open=false;
+        while(queue.length&&!open){
+            const [x,z]=queue.pop();
+            for(const [dx,dz,key] of [[1,0,wallKey(x+1,z,'z')],[-1,0,wallKey(x,z,'z')],[0,1,wallKey(x,z+1,'x')],[0,-1,wallKey(x,z,'x')]]){
+                if(blocked(key))continue;
+                const k=(x+dx)+','+(z+dz);if(seen.has(k))continue;
+                seen.add(k);queue.push([x+dx,z+dz]);
+                if(seen.size>900){open=true;break;}
+            }
+        }
+        const pen=open?null:seen;pens.set(i,pen);return pen;
+    }
+    const enclosed=i=>!!penOf(i);
+    function inside(i,x,z){return !!penOf(i)?.has(Math.round(x)+','+Math.round(z));}
+    function freeCells(i){
+        const pen=penOf(i);if(!pen)return [];
+        const own=new Set(coopCells(coops[i]).map(([x,z])=>x+','+z));
+        return [...pen].filter(k=>!own.has(k)).map(k=>k.split(',').map(Number));
+    }
+    const fed=c=>now()-c.fedAt<farmRules.feedHours*3600e3;
+
+    // ---------- столкновения ----------
+    // Сквозь забор и курятник не пройти; через калитку — можно (куры через неё не выходят).
+    function solids(x,z){
+        const list=[];
+        for(const f of fences.values()){
+            if(f.gate)continue;
+            const alongX=f.axis==='x',cx=alongX?f.x:f.x-.5,cz=alongX?f.z-.5:f.z;
+            if(Math.abs(cx-x)<3&&Math.abs(cz-z)<3)list.push({x:cx,z:cz,w:alongX?1.1:.14,d:alongX?.14:1.1});
+        }
+        for(const c of coops){
+            const {x:cx,z:cz}=coopCenter(c),turn=c.yaw*Math.PI/2,odd=c.yaw&1;
+            // корпус с гнездом: по X от -1.25 до 0.95, по Z ±0.75 (в своих осях)
+            const lx=-.15,ox=lx*Math.cos(turn),oz=-lx*Math.sin(turn);
+            if(Math.abs(cx-x)<4&&Math.abs(cz-z)<4)list.push({x:cx+ox,z:cz+oz,w:odd?1.5:2.2,d:odd?2.2:1.5});
+        }
+        return list;
+    }
+    function blockMove(x,z,goalX,goalZ){
+        if(!fences.size&&!coops.length)return {x:goalX,z:goalZ};
+        const boxes=solids(x,z),radius=.22;
+        function limit(start,goal,across,alongX){
+            let result=goal;const forward=goal>start;
+            for(const b of boxes){
+                const [center,side,half,halfAcross]=alongX?[b.x,b.z,b.w/2,b.d/2]:[b.z,b.x,b.d/2,b.w/2];
+                if(Math.abs(across-side)>=halfAcross+radius)continue;
+                const clearance=half+radius;
+                if(forward&&start<center)result=Math.min(result,Math.max(start,center-clearance));
+                if(!forward&&start>center)result=Math.max(result,Math.min(start,center+clearance));
+            }
+            return result;
+        }
+        const nextX=goalX===x?x:limit(x,goalX,z,true);
+        return {x:nextX,z:goalZ===z?z:limit(z,goalZ,nextX,false)};
+    }
+
+    // ---------- куры ----------
+    function pickGoal(hen){
+        const c=coops[hen.coop],center=coopCenter(c);
+        if(hen.state==='home'){
+            const cells=freeCells(hen.coop);
+            if(!cells.length){hen.goal={x:center.x+1.3*Math.sin(hen.phase),z:center.z+1.3*Math.cos(hen.phase)};return;}
+            // шаг на соседнюю клетку загона, чтобы не проходить сквозь забор
+            const near=cells.filter(([x,z])=>Math.abs(x-Math.round(hen.x))+Math.abs(z-Math.round(hen.z))<=1);
+            const [x,z]=(near.length?near:cells)[Math.floor(Math.random()*(near.length||cells.length))];
+            hen.goal={x:x+(Math.random()-.5)*.7,z:z+(Math.random()-.5)*.7};
+        }else if(hen.state==='loose'){
+            const r=2.5+hen.loose/12,a=Math.random()*Math.PI*2,d=r*(.6+.4*Math.random());
+            hen.goal={x:center.x+Math.sin(a)*d,z:center.z+Math.cos(a)*d};
+        }else if(hen.state==='gone'){
+            if(!hen.hideout){const a=hen.phase*7.3;hen.hideout={x:center.x+Math.sin(a)*24,z:center.z+Math.cos(a)*24};}
+            const a=Math.random()*Math.PI*2;hen.goal={x:hen.hideout.x+Math.sin(a)*1.5,z:hen.hideout.z+Math.cos(a)*1.5};
+        }
+    }
+    function updateHen(hen,dt,hero,followIndex){
+        const i=hen.coop,closed=enclosed(i);
+        if(hen.state==='home'&&!closed){hen.state='loose';hen.loose=0;hen.goal=null;dirtyAt=now();}
+        if(hen.state==='loose'){
+            if(closed&&inside(i,hen.x,hen.z)){hen.state='home';hen.loose=0;hen.goal=null;dirtyAt=now();}
+            else if(!closed){hen.loose+=dt;if(hen.loose>farmRules.wanderMinutes*60){hen.state='gone';hen.goal=null;dirtyAt=now();}}
+        }
+        if(hen.state==='follow'&&closed&&inside(i,hen.x,hen.z)){
+            hen.state='home';hen.loose=0;hen.goal=null;dirtyAt=now();
+            message('Курица дома! Кур дома: '+hens.filter(h=>h.coop===i&&h.state==='home').length+' из '+hens.filter(h=>h.coop===i).length+'.');
+        }
+        let speed=.9;
+        if(hen.state==='follow'){
+            const back=1.1+.55*followIndex,dx=hen.x-hero.x,dz=hen.z-hero.z,d=Math.hypot(dx,dz);
+            hen.goal=d>back?{x:hero.x+dx/d*back,z:hero.z+dz/d*back}:null;speed=Math.min(6,1.2+d*1.4);
+        }else if(hen.state==='gone'&&!hen.goal?.far)speed=2.2;
+        if(!hen.goal&&hen.state!=='follow'){
+            hen.wait-=dt;if(hen.wait<=0){pickGoal(hen);hen.wait=1.5+Math.random()*3;}
+        }
+        let moving=false;
+        if(hen.goal){
+            const dx=hen.goal.x-hen.x,dz=hen.goal.z-hen.z,d=Math.hypot(dx,dz);
+            if(d<.05){hen.goal=null;if(Math.random()<.6)hen.peck=1.2;}
+            else{
+                const step=Math.min(d,speed*dt);hen.x+=dx/d*step;hen.z+=dz/d*step;moving=true;
+                const want=Math.atan2(dx,dz);let turn=want-hen.heading;turn=Math.atan2(Math.sin(turn),Math.cos(turn));
+                hen.heading+=turn*Math.min(1,dt*8);
+            }
+        }
+        hen.phase+=dt*(moving?speed*9:2);hen.peck=Math.max(0,hen.peck-dt);
+        const {body,head}=hen.model.userData;
+        hen.model.position.set(hen.x,ground(hen.x,hen.z),hen.z);hen.model.rotation.y=hen.heading;
+        body.position.y=moving?Math.abs(Math.sin(hen.phase))*.025:0;
+        const peck=hen.peck>0?Math.max(0,Math.sin(hen.peck*Math.PI*2.5)):0;
+        body.rotation.x=peck*.55;head.position.z=.13+(moving?Math.sin(hen.phase)*.02:0);
+    }
+
+    // ---------- яйца и корм ----------
+    function updateLaying(){
+        const lay=farmRules.layMinutes*60e3;
+        coops.forEach((c,i)=>{
+            const layers=hens.filter(h=>h.coop===i&&h.state==='home').length;
+            if(!layers||!enclosed(i)||!fed(c)){c.lastLay=now();return;}
+            while(now()-c.lastLay>=lay){
+                c.lastLay+=lay;
+                if(c.lastLay>c.fedAt+farmRules.feedHours*3600e3)break;
+                c.eggs=Math.min(farmRules.eggCap,c.eggs+layers);dirtyAt=now();
+            }
+        });
+    }
+    function collectEggs(i){
+        const c=coops[i];if(!c.eggs){message('Яиц пока нет.');return;}
+        const n=c.eggs;earth.family.harvest.egg=(earth.family.harvest.egg||0)+n;c.eggs=0;earth.touch();save();
+        message('Собрано яиц: '+n+'. Они в рюкзаке, их можно продать.');
+    }
+    function feed(i){
+        const c=coops[i],harvest=earth.family.harvest;
+        if(fed(c)&&now()-c.fedAt<farmRules.feedHours*3600e3/2){message('Куры ещё сыты.');return;}
+        if(!(harvest.wheat>0)){message('Нужна пшеница. Посади её в огороде: «Предметы → Сад → Семена».');return;}
+        harvest.wheat--;c.fedAt=now();c.lastLay=now();earth.touch();save();message('Зерно насыпано. Куры сыты на сутки.');
+    }
+
+    // ---------- окно курятника ----------
+    const css=document.createElement('style');css.textContent=`
+#farm-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:max(10px,env(safe-area-inset-bottom));z-index:27;display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:center;
+  max-width:calc(100vw - 16px);padding:5px;border-radius:999px;background:#fbfaf5f2;border:1px solid #cfd6c6;box-shadow:0 2px 10px #0003;font:600 13px system-ui}
+#farm-bar[hidden],#farm-panel[hidden]{display:none}
+#farm-bar strong{margin:0 6px 0 10px;white-space:nowrap;color:#24302a}
+#farm-bar button,#farm-panel button{min-height:38px;padding:4px 12px;border-radius:999px;border:1px solid #cfd6c6;background:#eef1e8;color:#24302a;font:600 13px system-ui;white-space:nowrap}
+#farm-bar button[aria-pressed=true]{background:#24302a;color:#fff;border-color:#24302a}
+#farm-bar button.ok,#farm-panel button.ok{background:#3d7a52;color:#fff;border-color:#3d7a52}
+#farm-bar button:disabled,#farm-panel button:disabled{opacity:.5}
+#farm-panel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:29;width:min(320px,calc(100vw - 24px));padding:14px;border-radius:16px;background:#fbfaf5;border:1px solid #cfd6c6;box-shadow:0 6px 24px #0004;font:14px/1.35 system-ui;color:#24302a}
+#farm-panel h2{margin:0 0 8px;font-size:17px;display:flex;justify-content:space-between;align-items:center}
+#farm-panel ul{margin:0 0 10px;padding-left:18px}#farm-panel .warn{color:#b3361f;font-weight:600}
+#farm-panel .row{display:flex;gap:6px;flex-wrap:wrap}`;
+    document.head.append(css);
+    const bar=document.createElement('div');bar.id='farm-bar';bar.hidden=true;document.body.append(bar);
+    const panel=document.createElement('section');panel.id='farm-panel';panel.hidden=true;panel.setAttribute('role','dialog');
+    panel.setAttribute('aria-label','Курятник');document.body.append(panel);
+    let panelCoop=null;
+    function openPanel(i){panelCoop=i;panel.hidden=false;renderPanel();}
+    function closePanel(){panel.hidden=true;panelCoop=null;}
+    function renderPanel(){
+        if(panelCoop===null||!coops[panelCoop])return closePanel();
+        const i=panelCoop,c=coops[i],own=hens.filter(h=>h.coop===i);
+        const count=s=>own.filter(h=>h.state===s).length,closed=enclosed(i);
+        const hoursLeft=Math.max(0,Math.ceil((c.fedAt+farmRules.feedHours*3600e3-now())/3600e3));
+        const lines=[
+            closed?'Загон закрыт — куры не разбегаются.':'<span class="warn">⚠ Нет забора! Куры разбегаются. Поставь забор вокруг курятника.</span>',
+            'Куры дома: '+count('home')+' из '+own.length+(count('gone')?' · в лесу: '+count('gone'):'')+(count('loose')?' · бродят: '+count('loose'):'')+(count('follow')?' · идут за тобой: '+count('follow'):''),
+            fed(c)?'Сыты ещё примерно '+hoursLeft+' ч.':'<span class="warn">Куры голодные и не несутся. Насыпь зерно (1 пшеница).</span>',
+            'Яиц в гнезде: '+c.eggs+'.'+(closed&&fed(c)?' Новые — каждые '+farmRules.layMinutes+' мин.':'')
+        ];
+        const html=`<h2>Курятник <button type="button" data-farm-panel="close" aria-label="Закрыть">×</button></h2><ul>${lines.map(l=>'<li>'+l+'</li>').join('')}</ul>
+<div class="row"><button type="button" class="ok" data-farm-panel="eggs" ${c.eggs?'':'disabled'}>Собрать яйца (${c.eggs})</button>
+<button type="button" data-farm-panel="feed">Насыпать зерно · 🌾 ${earth.family.harvest.wheat||0}</button>
+${closed?'':'<button type="button" data-farm-panel="fence">Поставить забор</button>'}</div>`;
+        if(panel.dataset.html!==html){panel.dataset.html=html;panel.innerHTML=html;}
+    }
+    panel.addEventListener('click',e=>{
+        const b=e.target.closest('[data-farm-panel]');if(!b)return;const i=panelCoop,act=b.dataset.farmPanel;
+        if(act==='close')return closePanel();
+        if(act==='eggs')collectEggs(i);
+        if(act==='feed')feed(i);
+        if(act==='fence'){closePanel();start('fence');return;}
+        renderPanel();
+    });
+
+    // ---------- режимы стройки ----------
+    const labels={coop:'Курятник · ₵ '+farmPrices.coop,get fence(){const st=fenceStyles[fenceStyle];return st.name+' · ₵ '+st.price+' за метр';},gate:'Калитка · ₵ '+farmPrices.gate,remove:'Убрать забор или курятник'};
+    const hints={coop:'Коснись земли, где поставить курятник (2 × 2 м).',fence:'Протяни пальцем вдоль края клеток. Забор должен замкнуться вокруг курятника.',
+        gate:'Коснись забора или края клетки, где нужна калитка.',remove:'Коснись забора, калитки или курятника. Вернётся половина цены.'};
+    function start(m,style){
+        if(style&&Object.hasOwn(fenceStyles,style))fenceStyle=style;
+        closeCatalog?.();closePanel();mode=m;plan=null;pressed=null;showPreview(null);ghost(null);renderBar();message(hints[m]);
+    }
+    function stop(){mode=null;plan=null;pressed=null;showPreview(null);ghost(null);bar.hidden=true;}
+    function renderBar(){
+        bar.hidden=!mode;if(!mode)return;
+        const tool=(m,t)=>`<button type="button" data-farm-mode="${m}" aria-pressed="${mode===m}">${t}</button>`;
+        let confirm='';
+        if(plan)confirm=`<button type="button" data-farm-bar="turn" ${plan.kind==='coop'?'':'hidden'}>↻ Повернуть</button>
+<button type="button" class="ok" data-farm-bar="apply" ${plan.reason?'disabled':''}>✓ ${plan.reason||plan.caption}</button><button type="button" data-farm-bar="discard" aria-label="Отменить">✕</button>`;
+        bar.innerHTML=`<strong>${labels[mode]}</strong>${confirm||tool('fence',fenceStyles[fenceStyle].name)+tool('gate','Калитка')+tool('remove','Убрать')}<button type="button" data-farm-bar="done">Готово</button>`;
+    }
+    bar.addEventListener('click',e=>{
+        const b=e.target.closest('button');if(!b)return;
+        if(b.dataset.farmMode)return start(b.dataset.farmMode);
+        const act=b.dataset.farmBar;
+        if(act==='done')return stop();
+        if(act==='discard'){plan=null;showPreview(null);ghost(null);renderBar();message(hints[mode]);return;}
+        if(act==='turn'&&plan?.kind==='coop'){plan=coopPlan(plan.x,plan.z,(plan.yaw+1)&3);ghost(plan);renderBar();return;}
+        if(act==='apply'&&plan&&!plan.reason)apply();
+    });
+
+    // Призрак курятника на выбранном месте.
+    let ghostGroup=null;
+    function ghost(p){
+        if(ghostGroup){root.remove(ghostGroup);ghostGroup=null;}
+        if(!p||p.kind!=='coop')return;
+        ghostGroup=buildCoop({x:p.x,z:p.z,yaw:p.yaw,eggs:0},-1);
+        ghostGroup.userData.sign.visible=false;
+        ghostGroup.traverse(o=>{if(o.isMesh)o.material=p.reason?previewBad:previewOk;});
+    }
+    function coopPlan(x,z,yaw=0){ // lastHero объявлен ниже, к моменту касания уже есть
+        const cells=[[x,z],[x+1,z],[x,z+1],[x+1,z+1]];
+        let reason=null;
+        if(cells.some(([a,b])=>!earth.workable(a,b)||earth.bedAt(a,b)||earth.landscapeAt(a,b)))reason='Здесь нельзя: нужна свободная ровная земля';
+        else if(lastHero&&lastHero.x>x-.9&&lastHero.x<x+1.9&&lastHero.z>z-.9&&lastHero.z<z+1.9)reason='Отойди, ты стоишь на этом месте';
+        else if(coops.some(c=>Math.abs(c.x-x)<3&&Math.abs(c.z-z)<3))reason='Слишком близко к другому курятнику';
+        else if([wallKey(x+1,z,'z'),wallKey(x+1,z+1,'z'),wallKey(x,z+1,'x'),wallKey(x+1,z+1,'x')].some(k=>fences.has(k)))reason='Внутри курятника стоит забор';
+        else if(earth.family.coins<farmPrices.coop)reason='Не хватает ₵ '+(farmPrices.coop-earth.family.coins);
+        return {kind:'coop',x,z,yaw,reason,caption:'Купить · ₵ '+farmPrices.coop};
+    }
+    const insideCoop=e=>coops.some(c=>(e.axis==='z'&&e.x===c.x+1&&(e.z===c.z||e.z===c.z+1))||(e.axis==='x'&&e.z===c.z+1&&(e.x===c.x||e.x===c.x+1)));
+    function fencePlan(anchor,end){
+        const alongX=anchor.axis==='x',from=Math.min(alongX?anchor.x:anchor.z,end),to=Math.max(alongX?anchor.x:anchor.z,end);
+        const edges=[];
+        for(let n=from;n<=to&&edges.length<60;n++){
+            const e={x:alongX?n:anchor.x,z:alongX?anchor.z:n,axis:anchor.axis,gate:false,style:fenceStyle};
+            if(!fences.has(wallKey(e.x,e.z,e.axis))&&!earth.walls.has(wallKey(e.x,e.z,e.axis))&&!insideCoop(e))edges.push(e);
+        }
+        const cost=edges.length*fenceStyles[fenceStyle].price;
+        const reason=!edges.length?'Здесь уже есть забор':earth.family.coins<cost?'Не хватает ₵ '+(cost-earth.family.coins):null;
+        return {kind:'fence',anchor,end,edges,cost,reason,caption:'Построить '+edges.length+' м · ₵ '+cost};
+    }
+    function edgeAt(p){return p?nearestWallEdge(p):null;}
+    function coopAt(p){return coops.findIndex(c=>p&&p.x>c.x-.5&&p.x<c.x+1.5&&p.z>c.z-.5&&p.z<c.z+1.5);}
+    function down(p){if(!mode||!p)return;pressed={p,moved:false};if(mode==='fence'){plan=fencePlan(edgeAt(p),null);plan.end=edgeAlong(plan.anchor,p);plan=fencePlan(plan.anchor,plan.end);showPreview(plan.edges,!!plan.reason);renderBar();}}
+    function edgeAlong(a,p){return Math.round(a.axis==='x'?p.x:p.z);}
+    function move(p){
+        if(!mode||!pressed||!p)return;
+        if(mode==='fence'&&plan?.kind==='fence'){const end=edgeAlong(plan.anchor,p);if(end!==plan.end){plan=fencePlan(plan.anchor,end);showPreview(plan.edges,!!plan.reason);renderBar();}}
+        if(mode==='coop'){plan=coopPlan(Math.round(p.x-.5),Math.round(p.z-.5),plan?.yaw||0);ghost(plan);renderBar();}
+    }
+    function up(p){
+        if(!mode)return;const was=pressed;pressed=null;if(!p&&!was)return;p=p||was.p;
+        if(mode==='coop'){plan=coopPlan(Math.round(p.x-.5),Math.round(p.z-.5),plan?.yaw||0);ghost(plan);renderBar();message(plan.reason?plan.reason+'.':'Нажми «Купить», чтобы поставить курятник.');}
+        else if(mode==='fence'){if(plan)message(plan.reason?plan.reason+'.':'Нажми «Построить», чтобы поставить забор.');renderBar();}
+        else if(mode==='gate'){
+            const e=edgeAt(p),old=fences.get(wallKey(e.x,e.z,e.axis));
+            if(old?.gate){message('Здесь уже калитка.');return;}
+            if(insideCoop(e)||earth.walls.has(wallKey(e.x,e.z,e.axis))){message('Здесь калитку не поставить.');return;}
+            const cost=Math.max(0,farmPrices.gate-(old?fencePrice(old):0));
+            plan={kind:'gate',edge:e,cost,reason:earth.family.coins<cost?'Не хватает ₵ '+(cost-earth.family.coins):null,caption:'Поставить калитку · ₵ '+cost};
+            showPreview([{...e,gate:true}],!!plan.reason);renderBar();
+        }else if(mode==='remove'){
+            const i=coopAt(p);
+            if(i>=0){plan={kind:'removeCoop',coop:i,caption:'Убрать курятник · +₵ '+Math.floor(farmPrices.coop/2)};renderBar();message('Куры уйдут вместе с курятником.');return;}
+            const e=edgeAt(p),old=fences.get(wallKey(e.x,e.z,e.axis));
+            if(!old){message('Здесь нет забора.');return;}
+            plan={kind:'removeFence',edge:old,caption:'Убрать · +₵ '+Math.floor(fencePrice(old)/2)};
+            showPreview([old],true);renderBar();
+        }
+    }
+    function apply(){
+        const p=plan;plan=null;showPreview(null);ghost(null);
+        if(p.kind==='coop'){
+            if(!pay(farmPrices.coop))return renderBar();
+            const c={x:p.x,z:p.z,yaw:p.yaw,fedAt:now(),lastLay:now(),eggs:0};coops.push(c);const i=coops.length-1;
+            const {x,z}=coopCenter(c);
+            for(let k=0;k<farmRules.hens;k++)hens.push(makeHen(i,x+Math.sin(k*2.1)*1.6,z+Math.cos(k*2.1)*1.6,'home',k));
+            refreshCoops();fenceRevision++;save();
+            start('fence');
+            message('Курятник куплен, в нём 3 курицы! Теперь протяни забор вокруг курятника, иначе куры разбегутся.');return;
+        }
+        if(p.kind==='fence'){
+            if(!pay(p.cost))return renderBar();
+            for(const e of p.edges)fences.set(wallKey(e.x,e.z,e.axis),e);
+            fenceRevision++;refreshFences();save();
+            const open=coops.map((c,i)=>i).filter(i=>!enclosed(i));
+            message(coops.length&&!open.length?'Загон закрыт! Куры больше не разбегутся.':'Забор поставлен: '+p.edges.length+' м.'+(coops.length?' Загон пока не замкнут.':''));
+        }
+        if(p.kind==='gate'){
+            if(!pay(p.cost))return renderBar();
+            fences.set(wallKey(p.edge.x,p.edge.z,p.edge.axis),{...p.edge,gate:true});fenceRevision++;refreshFences();save();message('Калитка готова.');
+        }
+        if(p.kind==='removeFence'){
+            fences.delete(wallKey(p.edge.x,p.edge.z,p.edge.axis));fenceRevision++;refreshFences();
+            refund(Math.floor(fencePrice(p.edge)/2));save();message('Убрано.');
+        }
+        if(p.kind==='removeCoop'){
+            const i=p.coop;coops.splice(i,1);
+            hens=hens.filter(h=>{if(h.coop===i){root.remove(h.model);return false;}if(h.coop>i)h.coop--;return true;});
+            refreshCoops();fenceRevision++;refund(Math.floor(farmPrices.coop/2));save();message('Курятник убран.');
+        }
+        renderBar();
+    }
+
+    // ---------- каталог ----------
+    const menu=document.querySelector('#landscape-menu');
+    const root0=menu?.querySelector('[data-page="root"]');
+    if(root0&&!menu.querySelector('[data-page="farm"]')){
+        const open=document.createElement('button');open.type='button';open.dataset.open='farm';open.dataset.art='outdoors-shed';open.innerHTML='<span>Ферма</span>';
+        root0.querySelector('[data-open="tools"]')?.before(open)??root0.append(open);
+        const page=document.createElement('div');page.className='garden-options';page.dataset.page='farm';page.dataset.title='Ферма';page.dataset.parent='root';page.hidden=true;
+        page.innerHTML=`<button type="button" data-farm="coop" data-art="outdoors-shed"><span>Курятник</span><small>₵ ${farmPrices.coop} · 3 курицы</small></button>
+${Object.entries(fenceStyles).map(([id,st])=>`<button type="button" data-farm="fence" data-style="${id}" data-art="${st.art}"><span>${st.name}</span><small>₵ ${st.price} за метр</small></button>`).join('')}
+<button type="button" data-farm="gate" data-art="outdoors-gate"><span>Калитка</span><small>₵ ${farmPrices.gate}</small></button>
+<button type="button" data-farm="remove" data-art="trash"><span>Убрать</span><small>вернётся половина</small></button>`;
+        menu.querySelector('[data-page="tools"]')?.before(page)??menu.append(page);
+        page.addEventListener('click',e=>{const b=e.target.closest('[data-farm]');if(b)start(b.dataset.farm,b.dataset.style);});
+    }
+
+    // ---------- касания вне режима стройки ----------
+    const spot=new THREE.Vector3();
+    function tap(ray,hero){
+        if(mode)return false;
+        // Курица маленькая: ловим касание рядом с ней, а не только точно по перьям.
+        let hen=null,best=.45*.45;
+        for(const h of hens){
+            spot.set(h.x,ground(h.x,h.z)+.25,h.z);const d=ray.ray.distanceSqToPoint(spot);
+            if(d<best){best=d;hen=h;}
+        }
+        {
+            if(hen){
+                if(hen.state==='home'){message('Ко-ко-ко! Курица дома.');return true;}
+                if(hen.state==='follow'){message('Курица уже идёт за тобой. Отведи её в загон.');return true;}
+                if(Math.hypot(hen.x-hero.x,hen.z-hero.z)>farmRules.catchDistance){message('Подойди к курице поближе.');return true;}
+                hen.state='follow';hen.goal=null;dirtyAt=now();
+                message(enclosed(hen.coop)?'Поймал! Курица идёт за тобой. Зайди с ней в загон.':'Поймал! Но загона нет — поставь забор вокруг курятника.');
+                return true;
+            }
+        }
+        const coopHit=ray.intersectObjects(coopGroups,true)[0];
+        if(coopHit){let o=coopHit.object;while(o&&o.userData.coop===undefined)o=o.parent;if(o){openPanel(o.userData.coop);return true;}}
+        return false;
+    }
+
+    // ---------- кадр ----------
+    let clock=0;
+    let lastHero=null;
+    function update(dt,hero){
+        clock+=dt;lastHero=hero;
+        let followIndex=0;
+        for(const hen of hens)updateHen(hen,dt,hero,hen.state==='follow'?followIndex++:0);
+        if(clock>1){clock=0;updateLaying();if(!panel.hidden)renderPanel();}
+        coops.forEach((c,i)=>{
+            const g=coopGroups[i];if(!g)return;
+            const own=hens.filter(h=>h.coop===i),away=own.filter(h=>h.state!=='home').length;
+            const sign=!enclosed(i)?['⚠ Куры разбегаются! Поставь забор','#c2412b']:away?['🐔 Сбежало кур: '+away+'. Найди их','#c27a1f']:!fed(c)?['🌾 Куры голодные — насыпь зерно','#b8862a']:c.eggs?['🥚 Яиц: '+c.eggs,'#3d7a52']:[null,''];
+            g.userData.sign.userData.set(...sign);
+            g.userData.eggs.forEach((e,k)=>e.visible=k<c.eggs);
+        });
+        if(dirtyAt&&now()-dirtyAt>300){dirtyAt=0;save();}
+    }
+    setInterval(()=>{if(hens.some(h=>h.state!=='home'))save();},10000);
+
+    load();
+    ready.then(()=>{refreshCoops();refreshFences();});
+    return {down,move,up,tap,update,start,stop,ready,blockMove,
+        get active(){return !!mode;},
+        focus(p){const c=coops[0];return c?coopCenter(c):p;},
+        get coops(){return coops;},get hens(){return hens;},fences,enclosed};
+}
