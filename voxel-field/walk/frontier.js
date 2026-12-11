@@ -273,7 +273,10 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 const grove=groveChunk?field.groveMask(x,z):0;
                 if(grove>.2&&field.trailDistance(x,z)<1.1)continue;
                 if(!grove&&n>14&&seed%3)continue;
-                const type=grove>.4?['wild_fern','wild_fern','wild_grass','wild_fern','wild_heather','wild_grass','wild_flowers'][seed%7]:
+                // Leafy bushes: a real thicket in the dense forest, a few along the edges
+                // of other woods and meadows; never on the trails themselves.
+                const bushy=grove>.3?seed%9<3:!grove&&seed%23===0&&y>riverLevel+2;
+                const type=bushy&&field.trailDistance(x,z)>2.2?'wild_bush':grove>.4?['wild_fern','wild_fern','wild_grass','wild_fern','wild_heather','wild_grass','wild_flowers'][seed%7]:
                     y<riverLevel+2?'wild_grass':['wild_grass','wild_grass','wild_fern','wild_heather','wild_flowers'][seed%5];
                 if(!patches.has(type))patches.set(type,[]);
                 patches.get(type).push({x,y,z,seed});
@@ -283,8 +286,8 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 if(!model)continue;
                 const mesh=new THREE.InstancedMesh(model.geometry,model.material,plants.length);
                 plants.forEach(({x,y,z,seed},i)=>{
-                    const size=.72+(seed%61)*.01;
-                    place.rotation.y=seed*.1;place.scale.setScalar(size);
+                    const size=type==='wild_bush'?.8+(seed%53)*.012:.72+(seed%61)*.01;
+                    place.rotation.y=seed*.1;place.scale.setScalar(size);if(type==='wild_bush')place.scale.set(size*(1+(seed%7)*.07),size*(.7+(seed%5)*.06),size*(.9+(seed%11)*.03));
                     place.position.set(x,y-model.geometry.boundingBox.min.y*size-.05,z);place.updateMatrix();
                     mesh.setMatrixAt(i,place.matrix);
                 });

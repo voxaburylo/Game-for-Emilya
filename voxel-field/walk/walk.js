@@ -726,6 +726,8 @@ ${paint.bedShader}
         if (!groups.has(type)) groups.set(type,[]);
         groups.get(type).push([x,z,rotation]);
     }
+    // Leafy bushes (cards from the oak crown atlas) grow only out in the wild forest.
+    if(!groups.has('wild_bush'))groups.set('wild_bush',[]);
     // Leaf and blade edges are cut out of textures that carry leaf colour under the
     // cut, so the smaller mip levels stay green and distant crowns stay steady.
     const cutout=(map,side=THREE.DoubleSide)=>new THREE.MeshLambertMaterial({map,side,alphaTest:.4});
@@ -735,7 +737,7 @@ ${paint.bedShader}
     const walker={value:new THREE.Vector3(0,-99,0)},treeBump={value:new THREE.Vector4(0,0,-100,0)};
     const solids=new Map(),brush=new Map(),cellOf=(x,z)=>Math.floor(x/4)+','+Math.floor(z/4);
     const trunkRadius={forest_oak:.42,forest_birch:.24,forest_pine:.32,forest_spruce:.36,wild_rock:.5};
-    const brushRadius={wild_berry:.55,wild_fern:.5,wild_heather:.42,wild_flowers:.3,wild_grass:.3};
+    const brushRadius={wild_bush:.8,wild_berry:.55,wild_fern:.5,wild_heather:.42,wild_flowers:.3,wild_grass:.3};
     for(const [x,z,type] of world.plants){
         const r=trunkRadius[type],b=brushRadius[type],key=cellOf(x,z);
         if(r){if(!solids.has(key))solids.set(key,[]);solids.get(key).push([x,z,r,type!=='wild_rock']);}
@@ -824,7 +826,7 @@ ${paint.bedShader}
     };
     await Promise.all([...groups.keys()].map(async type=>{
         const skin=type.startsWith('wild_')?'wild_plants':type;
-        const [file,map]=await Promise.all([getAsset(type+'.mesh').then(r=>r.arrayBuffer()),texture(type.startsWith('forest_')?'models/forest-'+type.slice(7)+'.webp':type!=='wild_rock'?'models/wild-plants.webp':'../district/textures/district_'+skin+'.png')]);
+        const [file,map]=await Promise.all([getAsset(type+'.mesh').then(r=>r.arrayBuffer()),texture(type==='wild_bush'?'models/forest-oak.webp':type.startsWith('forest_')?'models/forest-'+type.slice(7)+'.webp':type!=='wild_rock'?'models/wild-plants.webp':'../district/textures/district_'+skin+'.png')]);
         // Tree crowns already carry a back for every leaf card. Drawing both sides of
         // both copies made lit and shaded leaves fight for the same pixels and flicker.
         const model=geometry(file);
@@ -898,8 +900,8 @@ ${paint.bedShader}
     }));
     
     const outsideMaterial=new THREE.MeshLambertMaterial({map:land.material.map});
-    const [forestFloor,forestPath]=await Promise.all([texture('models/ground-forest.webp'),texture('models/ground-dirt.webp')]);
-    for(const t of [forestFloor,forestPath])t.wrapS=t.wrapT=THREE.RepeatWrapping;
+    const [forestFloor,forestPath,meadowPhoto]=await Promise.all([texture('models/ground-forest.webp'),texture('models/ground-dirt.webp'),texture('models/ground-grass.webp')]);
+    for(const t of [forestFloor,forestPath,meadowPhoto])t.wrapS=t.wrapT=THREE.RepeatWrapping;
     // The dense forest (frontier.js grove and trails): leaf litter under the trees and
     // earth footpaths, computed from the same curves that keep trees off the paths.
     const g=field.grove;
@@ -910,18 +912,21 @@ ${paint.bedShader}
 ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz',n=x=>x.toFixed(3);
     return `            if(${u}>${n(t.from)}&&${u}<${n(t.to)})trail=min(trail,abs(${v}-(${n(t.c)}+${n(t.a1)}*sin(${u}*${n(t.f1)}+${n(t.p1)})+${n(t.a2)}*sin(${u}*${n(t.f2)}+${n(t.p2)})))/length(vec2(1.,${n(t.a1*t.f1)}*cos(${u}*${n(t.f1)}+${n(t.p1)})+${n(t.a2*t.f2)}*cos(${u}*${n(t.f2)}+${n(t.p2)}))));`;}).join('\n')}
             if(grove>.001||trail<3.){
-                vec3 litter=texture2D(forestFloor,soilXZ*.33).rgb;
-                groundColor=mix(groundColor,litter*vec3(.78,.86,.66),grove*.85*(1.-stone));
+                float litterMix=smoothstep(.3,.7,texture2D(soilDetail,soilXZ*.05+.7).r);
+                vec3 litter=mix(texture2D(forestFloor,soilXZ*.33).rgb,texture2D(forestFloor,vec2(-soilXZ.y,soilXZ.x)*.23+.4).rgb,litterMix);
+                litter*=mix(.82,1.1,smoothstep(.3,.7,texture2D(soilDetail,soilXZ*.11+.2).r));
+                groundColor=mix(groundColor,litter*vec3(.70,.84,.58),grove*mix(.45,.8,litterMix)*(1.-stone));
                 float edge=.85+.35*texture2D(soilDetail,soilXZ*.21).r;
                 float path=1.-smoothstep(edge*.75,edge,trail);
-                groundColor=mix(groundColor,texture2D(forestPath,soilXZ*.4).rgb*1.08,path*.9*(1.-stone));
+                vec3 pathDirt=mix(texture2D(forestPath,soilXZ*.4).rgb,texture2D(forestPath,vec2(soilXZ.y,-soilXZ.x)*.27+.3).rgb,litterMix);
+                groundColor=mix(groundColor,pathDirt*1.08,path*.9*(1.-stone));
             }`;
     outsideMaterial.onBeforeCompile=shader=>{
         Object.assign(shader.uniforms,{soilDetail:{value:grain},
-            sandAtlas:{value:sandAtlas},sandMask:{value:sandMask},forestFloor:{value:forestFloor},forestPath:{value:forestPath}});
+            sandAtlas:{value:sandAtlas},sandMask:{value:sandMask},forestFloor:{value:forestFloor},forestPath:{value:forestPath},meadowPhoto:{value:meadowPhoto}});
         shader.vertexShader='varying vec3 terrainPoint;varying float incline;\n'+shader.vertexShader.replace('#include <begin_vertex>',
             '#include <begin_vertex>\nterrainPoint=position;incline=1.-normal.y;');
-        shader.fragmentShader=riverSandShader+'uniform sampler2D forestFloor,forestPath;varying vec3 terrainPoint;varying float incline;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.fragmentShader=riverSandShader+'uniform sampler2D forestFloor,forestPath,meadowPhoto;const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             vec2 soilXZ=terrainPoint.xz;
             vec2 span=vec2(${width-1}.0,${depth-1}.0);
             vec2 homeUV=(soilXZ-vec2(${x0},${z0}))/span;
@@ -932,7 +937,15 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
             // Sample meadow and exposed stone from the same painted terrain as the district.
             // A clean patch of the district's own sunny meadow, at the district's 16 px per metre.
             vec2 meadowUV=sandMirror(soilXZ*.0533+vec2(.13*sin(soilXZ.y*.12),.09*cos(soilXZ.x*.16)));
-            vec3 meadow=texture2D(map,vec2(.80,.72)+meadowUV*vec2(.165,.185)).rgb;
+            // The meadow colour is the district's, its pattern a photographed lawn sampled
+            // twice at different sizes and angles, with wide fresher and drier patches,
+            // so no repeating square shows from any height.
+            float meadowPatch=smoothstep(.25,.75,texture2D(soilDetail,soilXZ*.021+.53).r);
+            float meadowClump=smoothstep(.30,.70,texture2D(soilDetail,soilXZ*.083+.19).r);
+            vec3 lawnA=texture2D(meadowPhoto,soilXZ*.43).rgb,lawnB=texture2D(meadowPhoto,vec2(soilXZ.y,-soilXZ.x)*.29+.21).rgb;
+            float lawnLum=mix(dot(lawnA,vec3(.2126,.7152,.0722)),dot(lawnB,vec3(.2126,.7152,.0722)),.3+.4*meadowClump)/.0478;
+            vec3 lawnTint=mix(vec3(.80,1.00,.74),vec3(1.08,1.02,.78),meadowPatch)*mix(.84,1.08,meadowClump);
+            vec3 meadow=meadowMean*clamp(lawnLum*lawnTint,.25,2.);
             vec2 cliffUV=sandMirror(vec2(soilXZ.x+soilXZ.y,terrainPoint.y)*.09);
             vec3 crag=texture2D(map,vec2(.012,.22)+cliffUV*vec2(.22,.20)).rgb;
             vec3 groundColor=mix(meadow,crag,stone);
@@ -947,6 +960,33 @@ ${groveShader}
         `);
     };
     const wilderness=frontierScene(field,scene,mobile,templates,await texture('map-sprites.png'),outsideMaterial,earth,treeMeshes,treeSlots,water.material);
+    // Real grass blades around the resident, out in the wild (not on paths, roads, water or rock).
+    // On the home plot the blades grow on the painted lawn only: not on beds, paths,
+    // flower beds, foundations or the sand by the river.
+    const lawnPixels=(()=>{const img=land.material.map.image,c=document.createElement('canvas');c.width=img.width;c.height=img.height;
+        const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(img,0,0);return {w:c.width,h:c.height,data:g.getImageData(0,0,c.width,c.height).data};})();
+    const homeLawn=(x,z)=>{
+        const u=(x-x0)/(world.width-1),v=(z-z0)/(world.depth-1);
+        const i=Math.min(lawnPixels.w-1,Math.max(0,Math.floor(u*lawnPixels.w))),j=Math.min(lawnPixels.h-1,Math.max(0,Math.floor(v*lawnPixels.h)));
+        const k=4*(j*lawnPixels.w+i),r=lawnPixels.data[k],g=lawnPixels.data[k+1],b=lawnPixels.data[k+2];
+        return Math.max(0,Math.min(1,(g-Math.max(r*.97,b)-6)/18));
+    };
+    const grassBlades=createGrassBlades(THREE,{scene,mobile,ground,windTime:breeze,walker,allow:(x,z)=>{
+        let lawn=1;
+        if(field.home(x,z)){
+            if(earth.foundationAt(x,z))return 0;
+            lawn=homeLawn(x,z)*Math.max(0,1-paint.cover(x,z)*3);
+            if(lawn<=0)return 0;
+        }else if(typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))return 0;
+        const y=ground(x,z);
+        if(y<riverLevel+.3||y>36)return 0;
+        const slope=Math.hypot(ground(x+1,z)-ground(x-1,z),ground(x,z+1)-ground(x,z-1))/2;
+        if(slope>.9)return 0;
+        const trail=field.trailDistance(x,z);
+        if(trail<1)return 0;
+        return lawn*(trail<1.8?.35:.9)*(1-.3*field.groveMask(x,z))*(1-Math.min(1,Math.max(0,(slope-.55)/.35)));
+    }});
+    let grassRevision='';
     // Small contact shadows follow the feet without a second scene render.
     const pixels=new Uint8Array(32*32*4);
     for(let y=0;y<32;y++) for(let x=0;x<32;x++){
@@ -1590,7 +1630,7 @@ ${groveShader}
             camFocus.z=clamp(camFocus.z+p.z-oldZ,-field.limit,field.limit);
             camFocus.y=floor(camFocus.x,camFocus.z);
         }
-        const fc=freeCam?camFocus:p;wilderness.update(fc.x,fc.z);
+        const fc=freeCam?camFocus:p;wilderness.update(fc.x,fc.z);if(grassRevision!==earth.revision+':'+earth.terrainRevision){grassRevision=earth.revision+':'+earth.terrainRevision;grassBlades.forget();}grassBlades.update(fc.x,fc.z);
         if(cast){
             fishHeading=Math.atan2(cast.x-p.x,cast.z-p.z);
             fishReach=Math.min(3.6,Math.hypot(cast.x-p.x,cast.z-p.z)*.44);

@@ -149,5 +149,12 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
         Object.assign(target.uniforms,uniforms);
         target.fragmentShader='uniform sampler2D groundPaint,paint_grass,paint_soil,paint_dirt,paint_gravel,paint_grassRelief,paint_soilRelief;\n'+target.fragmentShader;
     }
-    return {ready,update,shader,normalShader,bedShader,apply};
+    // How much bed, path, gravel or flower-bed earth covers a point (0 = plain lawn).
+    function cover(x,z){
+        const i=Math.floor((x-x0)*res),j=Math.floor((z-z0)*res);
+        if(i<0||j<0||i>=W||j>=H)return 0;
+        const d=mask.image.data,k=4*(j*W+i);
+        return Math.max(d[k],d[k+1],d[k+2],d[k+3])/255;
+    }
+    return {ready,update,shader,normalShader,bedShader,apply,cover};
 }
