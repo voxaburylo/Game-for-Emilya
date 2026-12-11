@@ -119,3 +119,68 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}) {
     reset();
     return {reset,update,tap,reel,positionReward,interrupt(){if(cast||bank)reset();},get cast(){return cast;},get biting(){return biting;}};
 }
+
+// Exposed bars widen at bends. Their shoulders taper inland with the surveyed
+// elevation; the two banks each have their own pockets of sand.
+function sandMargin(x,z,height){
+    if(height>riverLevel+8)return 1.5;
+    let edge=1.65+.70*Math.sin(z*.122+x*.16)+.45*Math.sin(z*.29-x*.27)
+        +.17*Math.sin(z*.91+x*.47);
+    for(const bar of sandBars){
+        const along=(z-bar.z)/bar.length;
+        if(Math.abs(along)>=1||Math.sign(x-4)!==bar.side)continue;
+        const taper=1-along*along;
+        edge+=bar.rise*taper*taper*(.88+.12*Math.cos(.93*z+.62*x));
+    }
+    return height-riverLevel-edge;
+}
+const sandBars=[
+    {z:49.5,length:8.8,rise:3.45,side:-1},
+    {z:72,length:11.7,rise:2.94,side:1},
+    {z:99,length:6.6,rise:2.45,side:-1}
+];
+
+function riverSandMask(world){
+    const cols=(world.width-1)*4,rows=(world.depth-1)*4,bytes=new Uint8Array(cols*rows*4);
+    // Sample the original deposit. Earthworks and planting draw over this layer.
+    const survey={...world,earth:null};
+    for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
+        const x=world.x-.5+(col+.5)/4,z=world.z-.5+(row+.5)/4;
+        const height=surveyHeight(survey,x,z),k=(row*cols+col)*4;
+        bytes[k]=Math.round(clamp((sandMargin(x,z,height)+1.5)/3,0,1)*255);
+        bytes[k+1]=Math.round(clamp((height-riverLevel+.45)/1.45,0,1)*255);
+        bytes[k+2]=0;bytes[k+3]=255;
+    }
+    return {cols,rows,bytes};
+}
+
+// The same material is baked into the overhead map. Each photograph has an
+// inset at its atlas boundary; mirrored coordinates keep filtering continuous.
+const riverSandShader=`
+    uniform sampler2D sandAtlas;
+    uniform sampler2D sandMask;
+    vec2 sandMirror(vec2 p){return 1.-abs(mod(p,2.)-1.);}
+    vec3 sandTile(vec2 slot,vec2 local){
+        vec2 uv=(slot+mix(vec2(.006),vec2(.994),clamp(local,0.,1.)))*vec2(.5,.25);
+        return texture2D(sandAtlas,vec2(uv.x,1.-uv.y)).rgb;
+    }
+    vec3 riverSand(vec3 grass,vec2 p,vec2 mapUV){
+        vec2 shore=texture2D(sandMask,mapUV).rg;
+        if(shore.r>=.996)return grass;
+        float m=shore.r*3.-1.5;
+        vec2 uv=sandMirror(p*.215+vec2(.14*sin(p.y*.43),.1*cos(p.x*.91)));
+        float patch=.5+.30*sin(p.y*.41+p.x*.27)+.20*cos(p.x*.51-p.y*.19);
+        vec3 fine=mix(sandTile(vec2(0.,0.),uv),sandTile(vec2(0.,1.),uv.yx),patch);
+        vec3 coarse=mix(sandTile(vec2(1.,0.),uv.yx),sandTile(vec2(1.,1.),uv),patch);
+        vec3 sand=mix(coarse,fine,smoothstep(.08,.92,shore.g));
+        float wrack=smoothstep(.43,.79,patch)*(.38+.48*(1.-shore.g));
+        sand=mix(sand,sandTile(vec2(0.,2.),sandMirror(p*.157)),wrack);
+        sand*=mix(vec3(.45,.47,.50),vec3(.93,.95,.96),smoothstep(.0,.95,shore.g));
+        float along=sandMirror(vec2(p.y*.166+p.x*.045,0.)).x;
+        vec2 edgeUV=vec2(1.-smoothstep(-.54,1.12,m),along);
+        vec3 edge=mix(sandTile(vec2(1.,2.),edgeUV),sandTile(vec2(0.,3.),edgeUV),smoothstep(.28,.75,patch));
+        edge=mix(edge,sandTile(vec2(1.,3.),edgeUV),smoothstep(.10,.86,.5+.5*sin(p.y*.115-p.x*.13)));
+        sand=mix(sand,edge,smoothstep(-.78,-.26,m));
+        return mix(sand,grass,smoothstep(.27,1.07,m));
+    }
+`;

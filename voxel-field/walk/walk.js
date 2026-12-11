@@ -493,7 +493,9 @@ async function play() {
     terrain.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
     terrain.setAttribute('soilChurn',new THREE.BufferAttribute(new Float32Array(vertices.length/3),1));
     terrain.setIndex(triangles); terrain.computeVertexNormals();
-    const grain=await texture('soil-detail.jpg');
+    const mask=riverSandMask(world),sandMask=new THREE.DataTexture(mask.bytes,mask.cols,mask.rows);
+    sandMask.minFilter=sandMask.magFilter=THREE.LinearFilter;sandMask.needsUpdate=true;
+    const [grain,sandAtlas]=await Promise.all([texture('soil-detail.jpg'),texture('models/river-sand.webp')]);
     grain.colorSpace=THREE.NoColorSpace; grain.wrapS=grain.wrapT=THREE.RepeatWrapping;
     const land = new THREE.Mesh(terrain,new THREE.MeshLambertMaterial({map:await texture('ground.jpg')}));
     const overlay=createPlotSelection(),light=createGardenLight(THREE,scene,world,ground,sun,{exclude:(x,z,type)=>type.startsWith('forest_')&&earth.felled.has(x+','+z)});
@@ -502,11 +504,13 @@ async function play() {
     const soilArt=await texture('models/soil-turn.webp');
     const soilStroke=new THREE.Vector4(0,0,-2,0);
     land.material.onBeforeCompile=shader=>{
+        shader.uniforms.sandAtlas={value:sandAtlas};shader.uniforms.sandMask={value:sandMask};
         shader.uniforms.soilArt={value:soilArt};shader.uniforms.soilStroke={value:soilStroke};
         shader.uniforms.soilDetail={value:grain};shader.uniforms.bedMap={value:bedMap};
         shader.vertexShader='attribute float soilChurn;varying float disturbedDepth;varying vec2 soilXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;disturbedDepth=soilChurn;');
-        shader.fragmentShader='uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D soilDetail;uniform sampler2D bedMap;varying vec2 soilXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.fragmentShader=riverSandShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D soilDetail;uniform sampler2D bedMap;varying vec2 soilXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
+            diffuseColor.rgb=riverSand(diffuseColor.rgb,soilXZ,vec2(vMapUv.x,1.-vMapUv.y));
             float grit=texture2D(soilDetail,soilXZ*.47).r+texture2D(soilDetail,vec2(soilXZ.y,-soilXZ.x)*.23).r-1.;
             diffuseColor.rgb*=1.+grit*.62;
             vec2 cell=soilXZ-vec2(${x0.toFixed(1)},${z0.toFixed(1)});

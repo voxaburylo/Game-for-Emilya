@@ -100,7 +100,7 @@ function bankPlantPatch(world,earth,ground){
         if(Math.abs(x-world.trail[row])<1.35||blocked.has(x+','+z))continue;
         const height=surveyHeight(field,x,z)-riverLevel,seed=hash(x,z,72);
         if(height>-.22&&height<.46&&seed<.26)wild.push(plant(x,z,'cattail',false));
-        else if(height>.48&&world.turf[row*world.width+col]!=='0'&&seed<.045)
+        else if(height>.48&&sandMargin(x,z,height+riverLevel)>.15&&world.turf[row*world.width+col]!=='0'&&seed<.045)
             wild.push(plant(x,z,'tuft',false));
     }
     let cx=Infinity,cz=Infinity,rev=-1,reach=0,visible=[];
