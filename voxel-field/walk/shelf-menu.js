@@ -1,0 +1,84 @@
+'use strict';
+
+// Turns the «Предметы» catalog into a shop shelf along the bottom of the screen:
+// a row of section tabs (Стройка, Сад, Мебель, Инструменты, Рюкзак), a row of category
+// chips for the open section, then a scrolling row of item cards. The pages, buttons
+// and their actions stay exactly as they were; this only arranges and navigates them.
+(()=>{
+    const menu=document.querySelector('#landscape-menu');if(!menu)return;
+    const icons={building:'🧱',garden:'🌷',tools:'🧰',bag:'🎒',furniture:'🛋'};
+    const ownLabel={building:'Фундамент',root:'Всё'};
+    const head=menu.querySelector('.catalog-head');
+    const nav=document.createElement('nav');nav.className='shelf-nav';
+    nav.innerHTML='<div class="shelf-tabs"></div><div class="shelf-chips"></div>';
+    head.after(nav);
+    const tabsEl=nav.querySelector('.shelf-tabs'),chipsEl=nav.querySelector('.shelf-chips');
+    const page=k=>menu.querySelector(`[data-page="${k}"]`);
+    const rootBtn=k=>page('root')?.querySelector(`[data-open="${k}"]`);
+    let lastTab='building',rendering=false;
+    function tabOf(p){
+        while(p&&p.dataset.parent&&p.dataset.parent!=='root')p=page(p.dataset.parent);
+        return p;
+    }
+    function open(k){
+        if(k==='furniture'){document.querySelector('[data-furn-shop]')?.click();return;}
+        const b=page('root')?.querySelector(`[data-open="${k}"]`)||menu.querySelector(`[data-open="${k}"]`);b?.click();
+    }
+    function render(){
+        if(rendering||menu.hidden)return;rendering=true;
+        try{
+            const current=[...menu.querySelectorAll('[data-page]')].find(p=>!p.hidden);if(!current)return;
+            if(current.dataset.page==='root'){open(lastTab);return;}
+            const tab=tabOf(current);lastTab=tab.dataset.page;
+            const children=[...tab.querySelectorAll(':scope > button[data-open]')];
+            const own=[...tab.querySelectorAll(':scope > button:not([data-open])')];
+            // a section made only of categories opens its first category straight away
+            if(current===tab&&!own.length&&children.length){children[0].click();return;}
+            const tabs=[...page('root').querySelectorAll(':scope > button[data-open]')].map(b=>[b.dataset.open,b.textContent.trim()]);
+            if(document.querySelector('[data-furn-shop]'))tabs.splice(2,0,['furniture','Мебель']);
+            tabsEl.innerHTML=tabs.map(([k,t])=>`<button type="button" data-shelf-tab="${k}" aria-pressed="${k===tab.dataset.page}">${icons[k]||''} ${t}</button>`).join('');
+            const activeChild=(()=>{let p=current;while(p&&p.dataset.parent!==tab.dataset.page&&p!==tab)p=page(p.dataset.parent);return p===tab?null:p;})();
+            const chips=[];
+            if(own.length&&children.length)chips.push(['',ownLabel[tab.dataset.page]||'Основное',!activeChild]);
+            for(const b of children)chips.push([b.dataset.open,b.textContent.trim(),activeChild?.dataset.page===b.dataset.open]);
+            chipsEl.innerHTML=chips.map(([k,t,on])=>`<button type="button" data-shelf-chip="${k}" aria-pressed="${on}">${t}</button>`).join('');
+            chipsEl.hidden=!chips.length;
+            for(const b of children)b.classList.add('shelf-as-chip');
+            menu.classList.toggle('shelf-deep',!!activeChild&&current!==activeChild);
+        }finally{rendering=false;}
+    }
+    nav.addEventListener('click',e=>{
+        const b=e.target.closest('button');if(!b)return;e.stopPropagation();
+        if(b.dataset.shelfTab!==undefined){open(b.dataset.shelfTab);}
+        else if(b.dataset.shelfChip!==undefined){
+            const tab=tabOf([...menu.querySelectorAll('[data-page]')].find(p=>!p.hidden));
+            if(b.dataset.shelfChip)tab.querySelector(`:scope > [data-open="${b.dataset.shelfChip}"]`)?.click();
+            else rootBtn(tab.dataset.page)?.click();
+        }
+    },true);
+    new MutationObserver(list=>{if(list.some(m=>m.target===menu||m.target.dataset?.page))queueMicrotask(render);}).observe(menu,{subtree:true,attributes:true,attributeFilter:['hidden']});
+    const css=document.createElement('style');css.textContent=`
+#landscape-menu{left:0!important;right:0!important;top:auto!important;bottom:0!important;width:auto!important;max-height:none!important;height:auto!important;
+  border-radius:16px 16px 0 0!important;padding:6px 10px max(8px,env(safe-area-inset-bottom))!important;overflow:visible!important;z-index:28!important}
+#landscape-menu .catalog-head{position:absolute!important;right:10px!important;top:6px!important;left:auto!important;width:auto!important;height:auto!important;min-height:0!important;margin:0!important;padding:0!important;background:none!important;border:0!important;box-shadow:none!important;display:flex!important;gap:4px;align-items:center;z-index:1}
+#landscape-menu .catalog-head h2{display:none}
+#landscape-menu .catalog-head button{min-height:34px!important;width:34px;justify-content:center!important;padding:0!important}
+#landscape-menu .shelf-nav{padding-right:84px}
+#landscape-menu .shelf-tabs,#landscape-menu .shelf-chips{display:flex;gap:5px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;padding:3px 0 5px}
+#landscape-menu .shelf-tabs button,#landscape-menu .shelf-chips button{flex:0 0 auto;min-height:34px!important;padding:4px 11px;white-space:nowrap;font-size:13px!important;font-weight:600}
+#landscape-menu .shelf-tabs button[aria-pressed=true]{background:#3d7a52!important;color:#fff!important;border-color:#3d7a52!important}
+#landscape-menu .shelf-chips button{border-radius:999px!important}
+#landscape-menu .shelf-chips button[aria-pressed=true]{background:#24302a!important;color:#fff!important;border-color:#24302a!important}
+#landscape-menu .shelf-chips[hidden]{display:none}
+#landscape-menu .garden-options:not([hidden]){display:flex!important;gap:7px;overflow-x:auto;padding:2px 0 2px;margin:0;scroll-snap-type:x proximity}
+#landscape-menu .garden-options button{flex:0 0 auto;width:92px;min-height:96px!important;display:flex!important;flex-direction:column;align-items:center!important;justify-content:flex-start!important;
+  text-align:center!important;gap:3px!important;padding:6px 4px!important;font-size:12px!important;line-height:1.15;scroll-snap-align:start}
+#landscape-menu .garden-options button::before{--icon-size:52px;margin:0!important}
+#landscape-menu .garden-options button small{margin:0!important;text-align:center!important;font-size:11px}
+#landscape-menu .garden-options button img{width:72px!important;height:56px!important}
+#landscape-menu .garden-options button.shelf-as-chip,#landscape-menu .garden-options button[data-furn-shop]{display:none!important}
+#landscape-menu #tool-shop-note{margin:0 0 4px}
+@media (max-height:430px){#landscape-menu .garden-options button{width:78px;min-height:0!important;padding:4px 3px!important;font-size:11px!important}#landscape-menu .garden-options button::before{--icon-size:36px}
+ #landscape-menu .shelf-tabs button,#landscape-menu .shelf-chips button{min-height:30px!important;padding:3px 9px;font-size:12px!important}#landscape-menu .shelf-tabs,#landscape-menu .shelf-chips{padding-bottom:3px;padding-top:2px}}`;
+    document.head.append(css);
+})();

@@ -223,7 +223,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                 return colors.length/3-1;
             },
             tri(a,b,c){indices.push(a,b,c);},
-            quad(a,b,c,d){indices.push(a,b,c,a,c,d);},
+            quad(a,b,c,d){indices.push(a,b,c,a,c,d);this.quads=(this.quads||0)+1;},
             finish(){
                 const g=new THREE.BufferGeometry();
                 g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
@@ -510,11 +510,14 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         mesh.name='wall-'+finish;mesh.visible=false;scene.add(mesh);wallMeshes.set(finish,mesh);
     }
     function rebuildWalls(){
-        for(const mesh of wallMeshes.values())mesh.userData.sections=[];
+        for(const mesh of wallMeshes.values()){mesh.userData.sections=[];mesh.userData.faces=[];}
         const wallGeometry=new Map();
         for(const w of earth.walls.values()){
             if(!wallGeometry.has(w.material))wallGeometry.set(w.material,geometryBuilder());
-            layWall(wallGeometry.get(w.material),w);wallMeshes.get(w.material).userData.sections.push(w);
+            const mesh=wallMeshes.get(w.material),before=wallGeometry.get(w.material).quads||0;
+            layWall(wallGeometry.get(w.material),w);mesh.userData.sections.push(w);
+            // Every quad is two triangles; remember which wall section owns each one.
+            for(let q=before;q<(wallGeometry.get(w.material).quads||0);q++)mesh.userData.faces.push(w,w);
         }
         for(const [id,mesh] of wallMeshes){
             const builder=wallGeometry.get(id);mesh.visible=!!builder;
@@ -525,7 +528,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const hit=ray.intersectObjects([...wallMeshes.values()].filter(mesh=>mesh.visible),false)[0];
         if(!hit||hit.distance>maxDistance)return null;
         // Each section has five visible quads: its cap and four upright faces.
-        const wall=hit.object.userData.sections[Math.floor(hit.faceIndex/10)];
+        const wall=hit.object.userData.faces[hit.faceIndex]||hit.object.userData.sections[Math.floor(hit.faceIndex/10)];
         return wallBounds(wall);
     }
     function layWall(g,w){
@@ -543,15 +546,22 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             if(joins(w.z+1))z1-=wallWidth/2;
         }
         const rim=[[x0,z0],[x0,z1],[x1,z1],[x1,z0]];
-        const cap=rim.map(([x,z])=>g.point(V(x,top,z),0xffffff,x*scale,z*scale));
-        g.quad(...cap);
-        for(let i=0;i<4;i++){
-            const [ax,az]=rim[i],[bx,bz]=rim[(i+1)%4];
-            const u=(ax===bx?az:ax)*scale,v=(ax===bx?bz:bx)*scale;
-            g.quad(g.point(V(ax,top,az),0xffffff,u,wallHeight*scale),
-                   g.point(V(ax,base,az),0xffffff,u,0),
-                   g.point(V(bx,base,bz),0xffffff,v,0),
-                   g.point(V(bx,top,bz),0xffffff,v,wallHeight*scale));
+        // A door or window cuts its opening out of the section: what stays is the
+        // part under the sill and the lintel above, each a closed block.
+        const hole=globalThis.wallOpenings?.get(wallKey(w.x,w.z,w.axis));
+        const spans=hole?[[0,hole.bottom],[hole.top,wallHeight]].filter(([a,b])=>b-a>.01):[[0,wallHeight]];
+        for(const [s0,s1] of spans){
+            const lo=base+s0,hi=base+s1;
+            g.quad(...rim.map(([x,z])=>g.point(V(x,hi,z),0xffffff,x*scale,z*scale)));
+            if(s0>0)g.quad(...[...rim].reverse().map(([x,z])=>g.point(V(x,lo,z),0xffffff,x*scale,z*scale)));
+            for(let i=0;i<4;i++){
+                const [ax,az]=rim[i],[bx,bz]=rim[(i+1)%4];
+                const u=(ax===bx?az:ax)*scale,v=(ax===bx?bz:bx)*scale;
+                g.quad(g.point(V(ax,hi,az),0xffffff,u,s1*scale),
+                       g.point(V(ax,lo,az),0xffffff,u,s0*scale),
+                       g.point(V(bx,lo,bz),0xffffff,v,s0*scale),
+                       g.point(V(bx,hi,bz),0xffffff,v,s1*scale));
+            }
         }
     }
     function layFoundation(layers,cell){
@@ -720,7 +730,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         for(const mesh of all){mesh.visible=mesh.count>0;if(mesh.visible)mesh.instanceMatrix.needsUpdate=true;}
     }
     let revision=-1,gx=Infinity,gz=Infinity;
-    return {pickFoundation,pickWall,update(x,z){
+    return {pickFoundation,pickWall,refreshWalls:rebuildWalls,update(x,z){
         if(revision!==earth.revision || Math.abs(x-gx)>3 || Math.abs(z-gz)>3){
             rebuild(x,z);revision=earth.revision;gx=x;gz=z;
         }

@@ -903,8 +903,10 @@ async function play() {
     }
 
     const wildlife=createWildlife(world),animals=wildlife.animals;
-    stage.textContent='Загружаем персонажа и животных…';
-    const [person]=await Promise.all([spawn('resident'),...animals.map(async a=>{a.actor=await spawn(a.type);})]);
+    stage.textContent='Загружаем персонажа…';
+    // Only the resident is needed to start playing; animals arrive in the background.
+    const person=await spawn('resident');
+    animals.forEach(a=>{spawn(a.type).then(actor=>{a.actor=actor;}).catch(()=>{});});
     const resident=person.body;
     resident.rotation.order='YXZ';
     const joints=person.joints;
@@ -970,7 +972,10 @@ async function play() {
     }
     const chips=woodChips(scene);
     const spade=await loadGardenSpade();spade.visible=false;scene.add(spade);
-    const cottage=createCottageGarden(THREE,scene,world,ground,earth,light);let landscapeRevision=-1;
+    const cottage=createCottageGarden(THREE,scene,world,ground,earth,light);
+    const furniture=createFurniture(THREE,scene,{earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
+        menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),
+        message:t=>{hint.textContent=t;hint.hidden=!t;}});let landscapeRevision=-1;
     const updateBuiltGrid=overlay.builtGrid(scene,earth,ground);
     const updateBank=createBankFoliage(THREE,scene,bankPlantPatch(world,earth,ground));
     const updateClumps=createTurnedSoil(THREE,scene,earth,ground);
@@ -1017,7 +1022,18 @@ async function play() {
         return ray.intersectObjects(wilderness.lands,false)[0]?.point||null;
     }
     const camFocus=new THREE.Vector3();
-    let freeCam=false,buildZoom=1.7;
+    let freeCam=false,buildZoom=1.7,walkPitch=pitch;
+    // Centre of the foundations near the resident, with a zoom that fits them on screen.
+    function buildSite(p){
+        let n=0,sx=0,sz=0,minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+        for(const cell of earth.landscape.values()){
+            if(cell.type!=='foundation'||Math.hypot(cell.x-p.x,cell.z-p.z)>45)continue;
+            n++;sx+=cell.x;sz+=cell.z;minX=Math.min(minX,cell.x);maxX=Math.max(maxX,cell.x);minZ=Math.min(minZ,cell.z);maxZ=Math.max(maxZ,cell.z);
+        }
+        if(!n)return {center:new THREE.Vector3(p.x,p.y,p.z),zoom:1.7};
+        const x=sx/n,z=sz/n,span=Math.max(maxX-minX,maxZ-minZ)+4;
+        return {center:new THREE.Vector3(x,floor(x,z),z),zoom:clamp(span/7,1.3,3.4)};
+    }
     function panBy(dx,dy){
         const k=18*buildZoom*Math.tan(camera.fov*Math.PI/360)/Math.max(1,canvas.clientHeight);
         const c=Math.cos(yaw),s=Math.sin(yaw);
@@ -1047,11 +1063,13 @@ async function play() {
     function lookUp(e){
         if(!look)return;
         if(garden.enabled){garden.finish(fieldPoint(e));look=null;return;}
-        if(garden.building){look=null;return;}
+        if(garden.building&&!furniture.active){look=null;return;}
         if(look.moved<7) {
             const r=canvas.getBoundingClientRect();
             ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
             const now=performance.now()/1000,hit=ray.intersectObjects([land,...wilderness.lands],false)[0];
+            if(furniture.tap(ray,hit?.point)){look=null;return;}
+            if(garden.building){look=null;return;}
             const foundation=cottage.pickFoundation(ray,hit?.distance??Infinity);
             if(foundation&&!garden.axeMode){life.open(foundation,e);look=null;return;}
             const marker=float.position.clone().project(camera);
@@ -1112,7 +1130,8 @@ async function play() {
     let last=0, elapsed=0, stuck=0,strideSpeed=0,runningGait=false;
     function frame(now) {
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;paceRenderer(dt);fieldWind.update(elapsed);
-        const editing=garden.building||garden.enabled;
+        furniture.update();
+        const editing=garden.building||garden.enabled||furniture.active;
         const f=garden.building?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=garden.building?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
         const steering=followCamera.heading(yaw);
@@ -1275,6 +1294,7 @@ async function play() {
         }
         wildlife.update(dt,p);
         for(const a of animals){
+            if(!a.actor)continue;
             a.actor.body.visible=!a.sleeping;
             if(a.sleeping)continue;
             a.actor.body.position.set(a.x,floor(a.x,a.z),a.z);
@@ -1293,7 +1313,10 @@ async function play() {
         breeze.value=elapsed;
         if(editing!==freeCam){
             freeCam=editing;
-            if(freeCam){camFocus.copy(p);buildZoom=1.7;}
+            if(freeCam){
+                // Entering construction: fly to the building site and look down on it.
+                walkPitch=pitch;const site=buildSite(p);camFocus.copy(site.center);buildZoom=site.zoom;pitch=.95;
+            }else pitch=walkPitch;
         }
         if(freeCam&&(f||h)){
             camFocus.x=clamp(camFocus.x+p.x-oldX,-field.limit,field.limit);

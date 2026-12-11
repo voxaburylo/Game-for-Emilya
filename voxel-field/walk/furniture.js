@@ -1,0 +1,400 @@
+'use strict';
+
+// Furniture, doors and windows. Items are chosen in «Предметы → Стройка → Мебель»,
+// shown as a ghost, moved by tapping the floor and turned with a button.
+// Placement rules:
+//  - everything snaps to a 25 cm grid and stands on the foundation deck (or the ground);
+//  - beds, sofas, cupboards and the like turn their back to a nearby wall and slide flush to it;
+//  - pictures, mirrors and clocks hang on the nearest wall at eye level;
+//  - lamps for the ceiling hang under the top of the walls;
+//  - TVs, microwaves and small lamps stand on the furniture under them;
+//  - doors and windows sit inside a wall and cut their opening out of it;
+//  - a ghost that would overlap other furniture or a wall turns red and cannot be placed.
+const furnitureKinds={
+    wallBack:['Sofa_01','sofa_02','sofa_03','painted_wooden_sofa','GothicBed_01','old_bed_frame','vintage_day_bed','ClassicNightstand_01',
+        'painted_wooden_nightstand','GothicCommode_01','vintage_wooden_drawer_01','drawer_cabinet','ClassicConsole_01','electric_stove',
+        'wooden_bookshelf_worn','wooden_display_shelves_01','modern_wooden_cabinet','painted_wooden_cabinet','chinese_cabinet','GothicCabinet_01',
+        'vintage_grandfather_clock_01','scandinavian_masonry_heater','gallinera_table'],
+    wallHang:['fancy_picture_frame_01','hanging_picture_frame_02','wall_clock','ornate_mirror_01'],
+    ceiling:['Chandelier_01','modern_ceiling_lamp_01'],
+    tabletop:['Television_01','vintage_microwave','desk_lamp_arm_01','vintage_oil_lamp'],
+};
+const furnitureOpenings={ // span in wall sections, opening from/to height above the floor
+    door_oak_panel:{span:1,bottom:0,top:2.15},door_white_panel:{span:1,bottom:0,top:2.15},door_green_front:{span:1,bottom:0,top:2.15},
+    door_walnut_glass:{span:1,bottom:0,top:2.15},door_flush_oak:{span:1,bottom:0,top:2.15},door_flush_anthracite:{span:1,bottom:0,top:2.15},
+    door_french:{span:2,bottom:0,top:2.15},door_barn:{span:1,bottom:0,top:2.15},
+    win_classic_white:{span:1,bottom:.85,top:2.15},win_classic_oak:{span:1,bottom:.85,top:2.15},win_shutters_blue:{span:1,bottom:.85,top:2.15},
+    win_arched:{span:1,bottom:.85,top:2.25},win_dark_wood:{span:2,bottom:.85,top:2.15},win_picture:{span:2,bottom:.55,top:2.15},
+};
+globalThis.wallOpenings=globalThis.wallOpenings||new Map();
+
+function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,message}){
+    const kindOf=id=>furnitureOpenings[id]?'opening':Object.keys(furnitureKinds).find(k=>furnitureKinds[k].includes(id))||'free';
+    const storage='riverside.walk.furniture.v1',root=new THREE.Group();root.name='furniture';scene.add(root);
+    const loader=new THREE.GLTFLoader(),models=new Map();
+    let catalog=[],placed=[],ghost=null,selected=null,editing=false;
+
+    // ---------- models ----------
+    const texLoader=new THREE.TextureLoader(),texCache=new Map();
+    function wood(name,rep=[1,2]){
+        const key=name+rep;if(texCache.has(key))return texCache.get(key);
+        const m=new THREE.MeshStandardMaterial({roughness:1});
+        const set=(k,f,srgb)=>{const t=texLoader.load('furniture/tex/'+name+'_'+f+'.jpg');t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(...rep);if(srgb)t.colorSpace=THREE.SRGBColorSpace;m[k]=t;};
+        set('map','Diffuse',1);set('normalMap','nor_gl');set('roughnessMap','Rough');texCache.set(key,m);return m;
+    }
+    const paint=(c,r=.45)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
+    const metal=(c=0xc9a86a)=>new THREE.MeshStandardMaterial({color:c,metalness:1,roughness:.3});
+    const glass=new THREE.MeshStandardMaterial({color:0x9fb6bf,metalness:.9,roughness:.05,transparent:true,opacity:.38,depthWrite:false});
+    function box(w,h,d,mat,x=0,y=0,z=0){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);return m;}
+    // Trim on both faces so the opening looks finished from the room and from the street.
+    function casing(g,w,h,mat,y0=0,sill=false){
+        const c=.08,d=.03;
+        for(const s of[-1,1]){const z=s*(.08+d/2);
+            g.add(box(c,h+c,d,mat,-w/2-c/2,y0+(h+c)/2,z),box(c,h+c,d,mat,w/2+c/2,y0+(h+c)/2,z),box(w+2*c,c,d,mat,0,y0+h+c/2,z));
+            if(sill)g.add(box(w+.24,.04,.12,mat,0,y0-.02,s*.12));}
+    }
+    function panelDoor(leaf,frame,{panels=4,glassTop=false,w=.8,h=2.05,handle=metal()}={}){
+        const g=new THREE.Group(),t=.045;g.add(box(w,h,t,leaf,0,h/2,0));
+        const rows=panels/2,pw=w*.32,ph=(glassTop?h*.42:h*.78)/rows-.06;
+        for(const face of[-1,1])for(let r=0;r<rows;r++)for(const s of[-1,1]){
+            if(glassTop&&r===rows-1)continue;const y=h*.08+ph/2+r*(ph+.08)+.05;
+            g.add(box(pw,ph,.02,leaf,s*w*.22,y,face*(t/2+.006)),box(pw-.08,ph-.08,.03,leaf,s*w*.22,y,face*(t/2+.012)));}
+        if(glassTop){const gy=h*.72;g.add(box(w*.74,h*.38,.012,glass,0,gy,0));
+            for(const x of[-1,0,1])g.add(box(.025,h*.38,.05,leaf,x*w*.12,gy,0));g.add(box(w*.74,.025,.05,leaf,0,gy,0));}
+        for(const s of[-1,1]){const k=new THREE.Mesh(new THREE.SphereGeometry(.03,20,14),handle);k.position.set(w*.38,1.0,s*(t/2+.05));g.add(k,box(.05,.14,.01,handle,w*.38,1.0,s*(t/2+.005)));}
+        casing(g,w,h,frame);return g;
+    }
+    function flushDoor(mat,{w=.8,h=2.05}={}){
+        const g=new THREE.Group(),t=.045;g.add(box(w,h,t,mat,0,h/2,0));const hm=metal(0x2b2b2b);
+        for(const s of[-1,1])g.add(box(.025,1.0,.025,hm,w*.36,1.05,s*(t/2+.06)),box(.02,.02,.06,hm,w*.36,.65,s*(t/2+.03)),box(.02,.02,.06,hm,w*.36,1.45,s*(t/2+.03)));
+        casing(g,w,h,paint(0xf4f2ee));return g;
+    }
+    function frenchDoors(mat){
+        const g=new THREE.Group(),w=1.8,h=2.05,t=.045,lw=w/2,f=.08;
+        for(const s of[-1,1]){const x=s*lw/2;
+            g.add(box(lw,f,t,mat,x,h-f/2,0),box(lw,f*2,t,mat,x,f,0),box(f,h,t,mat,x-lw/2+f/2,h/2,0),box(f,h,t,mat,x+lw/2-f/2,h/2,0),box(lw-2*f,h-3*f,.01,glass,x,h/2+f/2,0));
+            for(let i=1;i<5;i++)g.add(box(lw-2*f,.022,.035,mat,x,f*2+i*(h-3*f)/5,0));g.add(box(.022,h-3*f,.035,mat,x,h/2+f/2,0));
+            g.add(box(.02,.16,.08,metal(),x-s*(lw/2-.13),1.0,0));}
+        casing(g,w,h,mat);return g;
+    }
+    function barnDoor(mat){
+        const g=new THREE.Group(),w=.8,h=2.05;
+        for(let i=0;i<5;i++)g.add(box(w/5-.006,h,.04,mat,-w/2+w/10+i*w/5,h/2,0));
+        const iron=metal(0x1f1f1f);iron.roughness=.5;
+        for(const s of[-1,1]){g.add(box(w*.9,.12,.02,mat,0,h*.85,s*.03),box(w*.9,.12,.02,mat,0,h*.15,s*.03));
+            const diag=box(.1,Math.hypot(w*.8,h*.7),.02,mat,0,h/2,s*.03);diag.rotation.z=Math.atan2(w*.8,h*.7);g.add(diag);}
+        g.add(box(1.4,.05,.02,iron,.3,h+.12,.1));for(const x of[-.25,.25])g.add(box(.03,.2,.012,iron,x,h+.03,.09));
+        casing(g,w,h,paint(0xf4f2ee));return g;
+    }
+    function windowClassic(frame,{w=.8,h=1.3,y=.85,cols=2,rows=3,shutters=null,arch=false}={}){
+        const g=new THREE.Group(),f=.06,t=.08;
+        g.add(box(w,f,t,frame,0,y+h-f/2,0),box(w,f*1.2,t,frame,0,y+f*.6,0),box(f,h,t,frame,-w/2+f/2,y+h/2,0),box(f,h,t,frame,w/2-f/2,y+h/2,0));
+        g.add(box(w-2*f,.05,t*.9,frame,0,y+h/2,0),box(w-2*f,h-2*f,.008,glass,0,y+h/2,0));
+        for(let i=1;i<cols;i++)g.add(box(.022,h-2*f,.03,frame,-w/2+f+i*(w-2*f)/cols,y+h/2,0));
+        for(let j=1;j<rows*2;j++)if(j!==rows)g.add(box(w-2*f,.022,.03,frame,0,y+f+j*(h-2*f)/(rows*2),0));
+        if(arch){const a=new THREE.Mesh(new THREE.TorusGeometry(w/2-f/2,f/2,8,32,Math.PI),frame);a.position.set(0,y+h,0);g.add(a);
+            const ag=new THREE.Mesh(new THREE.CircleGeometry(w/2-f,32,0,Math.PI),glass);ag.position.set(0,y+h,0);g.add(ag);
+            // the wall above an arched window stays closed: fill the corners
+            const fill=paint(0xe9e3d8,.9);for(const s of[-1,1])g.add(box(.001,.001,.001,fill,s,0,0));}
+        if(shutters)for(const s of[-1,1]){const sh=new THREE.Group(),sw=w/2;
+            sh.add(box(sw,h,.035,shutters,0,0,0));for(let k=0;k<12;k++){const sl=box(sw-.07,.05,.01,shutters,0,-h/2+.08+k*(h-.16)/11,.03);sl.rotation.x=-.5;sh.add(sl);}
+            sh.position.set(s*(w/2+sw/2+.09),y+h/2,.14);g.add(sh);}
+        casing(g,w,h+(arch?w/2:0),frame,y,true);return g;
+    }
+    function pictureWindow(frame){
+        const g=new THREE.Group(),w=1.8,h=1.6,y=.55,f=.06,t=.08;
+        g.add(box(w,f,t,frame,0,y+h-f/2,0),box(w,f,t,frame,0,y+f/2,0),box(f,h,t,frame,-w/2+f/2,y+h/2,0),box(f,h,t,frame,w/2-f/2,y+h/2,0),box(f,h,t,frame,0,y+h/2,0));
+        g.add(box(w-2*f,h-2*f,.008,glass,0,y+h/2,0));casing(g,w,h,paint(0xf4f2ee),y,true);return g;
+    }
+    function buildOpening(id){
+        const white=paint(0xf5f3ee,.35),oak=wood('oak_veneer_01'),walnut=wood('american_walnut_veneer'),pine=wood('rough_pine_door',[1,1]),dark=wood('dark_wood');
+        return {
+            door_oak_panel:()=>panelDoor(oak,white),door_walnut_glass:()=>panelDoor(walnut,walnut,{glassTop:true}),
+            door_white_panel:()=>panelDoor(white,white,{handle:metal(0xb9bcc0)}),door_green_front:()=>panelDoor(paint(0x3f5f4a,.5),white,{panels:6}),
+            door_flush_oak:()=>flushDoor(oak),door_flush_anthracite:()=>flushDoor(paint(0x3a3d40,.4)),door_french:()=>frenchDoors(white),door_barn:()=>barnDoor(pine),
+            win_classic_white:()=>windowClassic(white),win_classic_oak:()=>windowClassic(oak,{rows:2}),win_shutters_blue:()=>windowClassic(white,{shutters:paint(0x6f8fa8,.5)}),
+            win_arched:()=>windowClassic(white,{arch:true,h:1.0}),win_picture:()=>pictureWindow(paint(0x3a3d40,.4)),
+            win_dark_wood:()=>windowClassic(dark,{cols:3,rows:2,w:1.8,h:1.3}),
+        }[id]();
+    }
+    // Every model is wrapped so its footprint is centred on the origin and it stands on y=0.
+    function load(id){
+        if(models.has(id))return models.get(id);
+        const promise=(async()=>{
+            let obj;
+            if(furnitureOpenings[id])obj=buildOpening(id);
+            else obj=(await loader.loadAsync('furniture/'+id+'/'+id+'.gltf')).scene;
+            const wrap=new THREE.Group();wrap.add(obj);
+            if(!furnitureOpenings[id]){
+                const b=new THREE.Box3().setFromObject(obj),c=b.getCenter(new THREE.Vector3());
+                obj.position.set(-c.x,-b.min.y,-c.z);
+            }
+            wrap.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+            const size=new THREE.Box3().setFromObject(wrap).getSize(new THREE.Vector3());
+            wrap.userData.size=size;return wrap;
+        })();
+        models.set(id,promise);return promise;
+    }
+    async function instance(id){const m=await load(id),c=m.clone(true);c.userData.size=m.userData.size;return c;}
+
+    // ---------- placement rules ----------
+    const snap=(v,step=.25)=>Math.round(v/step)*step;
+    function footprint(item){ // axis-aligned XZ rectangle for a placement
+        const {size}=item,turned=Math.abs(Math.sin(item.rot))>.5;
+        const w=turned?size.z:size.x,d=turned?size.x:size.z;
+        return {x0:item.x-w/2,x1:item.x+w/2,z0:item.z-d/2,z1:item.z+d/2};
+    }
+    const overlaps=(a,b,gap=.02)=>a.x0<b.x1-gap&&a.x1>b.x0+gap&&a.z0<b.z1-gap&&a.z1>b.z0+gap;
+    function nearestWall(x,z,limit){
+        let best=null,bestD=limit;
+        for(const w of earth.walls.values()){
+            const b=wallBounds(w),along=w.axis==='x';
+            const da=along?Math.max(0,Math.abs(x-b.x)-.5):Math.max(0,Math.abs(z-b.z)-.5);
+            const dn=along?Math.abs(z-b.z):Math.abs(x-b.x);
+            const d=Math.hypot(da,dn);if(d<bestD){bestD=d;best={w,b,side:along?Math.sign(z-b.z)||1:Math.sign(x-b.x)||1,dist:d};}
+        }
+        return best;
+    }
+    // Rotation that makes the model's front (+Z) point away from the wall, into the room.
+    const faceAway=(axis,side)=>axis==='x'?(side>0?0:Math.PI):(side>0?Math.PI/2:-Math.PI/2);
+    function arrange(item,px,pz){
+        const kind=kindOf(item.id),size=item.size;
+        item.wall=null;item.px=px;item.pz=pz;
+        if(kind==='opening'){
+            const near=nearestWall(px,pz,1.2);if(!near){item.x=snap(px);item.z=snap(pz);item.y=floorAt(item.x,item.z);item.valid=false;return;}
+            const {w,b}=near,span=furnitureOpenings[item.id].span,along=w.axis==='x';
+            let keys=[wallKey(w.x,w.z,w.axis)],cx=b.x,cz=b.z;
+            if(span===2){
+                const t=along?px-b.x:pz-b.z,dir=t>=0?1:-1;
+                const nx=w.x+(along?dir:0),nz=w.z+(along?0:dir);
+                keys.push(wallKey(nx,nz,w.axis));if(along)cx+=dir*.5;else cz+=dir*.5;
+            }
+            item.x=cx;item.z=cz;item.y=w.deck;item.rot=faceAway(w.axis,near.side)+(item.flip?Math.PI:0);item.wall=keys;
+            item.valid=keys.every(k=>earth.walls.has(k)&&!placed.some(o=>o!==item&&o.wall?.includes(k)));
+            return;
+        }
+        if(kind==='wallHang'){
+            const near=nearestWall(px,pz,1.5);
+            if(near){const {w,b,side}=near,along=w.axis==='x',off=wallWidth/2+size.z/2+.005;
+                item.rot=faceAway(w.axis,side);
+                item.x=along?snap(px):b.x+side*off;item.z=along?b.z+side*off:snap(pz);
+                item.x=along?Math.min(b.x+.5,Math.max(b.x-.5,item.x)):item.x;item.z=along?item.z:Math.min(b.z+.5,Math.max(b.z-.5,item.z));
+                item.y=w.deck+Math.max(.9,1.55-size.y/2);item.valid=true;item.hang=true;return;}
+            item.x=snap(px);item.z=snap(pz);item.y=floorAt(item.x,item.z)+1.4;item.valid=false;return;
+        }
+        item.x=snap(px);item.z=snap(pz);const floor=floorAt(item.x,item.z);item.y=floor;
+        if(kind==='wallBack'){
+            const near=item.manual?null:nearestWall(px,pz,Math.max(size.x,size.z)/2+.8);
+            if(near){const {w,b,side}=near,along=w.axis==='x';item.rot=faceAway(w.axis,side);
+                const turned=Math.abs(Math.sin(item.rot))>.5,depth=turned?size.x:size.z,off=wallWidth/2+depth/2+.01;
+                if(along)item.z=b.z+side*off;else item.x=b.x+side*off;}
+            else item.rot=item.userRot;
+        }else item.rot=item.userRot;
+        if(kind==='ceiling'){
+            const deck=earth.foundationAt(item.x,item.z)?.deck;item.y=(deck??floor)+wallHeight-size.y-.02;
+        }
+        if(kind==='tabletop'){
+            const me=footprint(item);let top=floor;
+            for(const o of placed){if(o===item||kindOf(o.id)!=='free'&&kindOf(o.id)!=='wallBack')continue;
+                const f=footprint(o);if(item.x>f.x0&&item.x<f.x1&&item.z>f.z0&&item.z<f.z1)top=Math.max(top,o.y+o.size.y);}
+            item.y=top;item.valid=true;void me;return;
+        }
+        // Standing furniture must not overlap other furniture or walls.
+        const me=footprint(item);
+        const solid=o=>['free','wallBack'].includes(kindOf(o.id));
+        let valid=!placed.some(o=>o!==item&&solid(o)&&overlaps(me,footprint(o)));
+        if(valid&&kind!=='ceiling')for(const w of earth.walls.values()){
+            const b=wallBounds(w);if(overlaps(me,{x0:b.x-b.width/2,x1:b.x+b.width/2,z0:b.z-b.depth/2,z1:b.z+b.depth/2},0)){valid=false;break;}
+        }
+        item.valid=valid;
+    }
+    function pose(item){
+        item.obj.position.set(item.x,item.y,item.z);item.obj.rotation.y=item.rot;
+    }
+
+    // ---------- ghost and selection ----------
+    const bar=document.createElement('div');bar.id='furn-bar';bar.hidden=true;
+    bar.innerHTML='<b id="furn-name"></b><div><button type="button" data-f="rotate">⟳ Повернуть</button><button type="button" data-f="place">✓ Поставить</button><button type="button" data-f="move" hidden>✥ Переставить</button><button type="button" data-f="remove" hidden>🗑 Убрать</button><button type="button" data-f="close">Готово</button></div>';
+    document.body.append(bar);
+    const css=document.createElement('style');css.textContent=`#furn-bar[hidden],#furn-bar [hidden]{display:none!important}#furn-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));z-index:30;background:#fbfaf5f2;border:1px solid #d9dccf;border-radius:16px;padding:8px 10px;box-shadow:0 4px 18px #0003;display:flex;flex-direction:column;gap:6px;align-items:center;max-width:96vw;color:#24302a;font:14px system-ui,sans-serif}
+#furn-bar div{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}#furn-bar button{border:1px solid #cfd6c6;background:#eef1e8;border-radius:11px;padding:9px 12px;font:600 14px system-ui;color:#24302a}
+#furn-bar button[data-f=place]{background:#3d7a52;color:#fff;border-color:#3d7a52}#furn-bar button:disabled{opacity:.4}
+.garden-options button[data-furn-shop]::before{display:none}.garden-options button img{width:min(60px,13vw);height:min(60px,13vw);border-radius:8px;object-fit:cover}`;
+    document.head.append(css);
+    const nameEl=bar.querySelector('#furn-name'),btn=k=>bar.querySelector(`[data-f=${k}]`);
+    const tintRed=new THREE.MeshBasicMaterial({color:0xff3b30,transparent:true,opacity:.35,depthWrite:false});
+    let redShell=null;
+    function refreshGhost(){
+        if(!ghost?.obj)return;pose(ghost);btn('place').disabled=!ghost.valid;
+        if(redShell){ghost.obj.remove(redShell);redShell=null;}
+        if(!ghost.valid){const s=ghost.size;redShell=box(s.x+.04,s.y+.04,s.z+.04,tintRed,0,s.y/2,0);ghost.obj.add(redShell);}
+    }
+    function showBar(mode,label){
+        bar.hidden=false;nameEl.textContent=label;
+        btn('rotate').hidden=false;btn('place').hidden=mode!=='ghost';btn('move').hidden=mode!=='selected';btn('remove').hidden=mode!=='selected';
+    }
+    async function begin(id,from=null){
+        cancelGhost();selected=null;editing=true;closeCatalog();
+        const info=catalog.find(c=>c.id===id)||{name:id};
+        const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from};
+        ghost=item;showBar('ghost',info.name);btn('place').disabled=true;
+        message(kindOf(id)==='opening'?'Коснись стены, где будет '+(id.startsWith('door')?'дверь':'окно')+'.':kindOf(id)==='wallHang'?'Коснись стены, чтобы повесить.':'Коснись пола, куда поставить. Кнопкой ⟳ поверни.');
+        const obj=await instance(id);if(ghost!==item){return;}
+        item.obj=obj;item.size=obj.userData.size;root.add(obj);
+        obj.traverse(o=>{if(o.isMesh){o.castShadow=false;}});
+        if(from){arrange(item,from.x,from.z);}else{const c=focusPoint();arrange(item,c.x,c.z);}
+        refreshGhost();
+    }
+    function cancelGhost(){
+        if(!ghost)return;
+        if(ghost.obj)root.remove(ghost.obj);
+        if(ghost.from){restore(ghost.from);}
+        ghost=null;if(redShell)redShell=null;
+    }
+    function restore(item){placed.push(item);root.add(item.obj);if(item.wall)openWall(item);}
+    function openWall(item){for(const k of item.wall)wallOpenings.set(k,furnitureOpenings[item.id]);cottage.refreshWalls?.();}
+    function closeWall(item){if(!item.wall)return;for(const k of item.wall)wallOpenings.delete(k);cottage.refreshWalls?.();}
+    function place(){
+        if(!ghost?.obj||!ghost.valid)return;
+        const item=ghost;ghost=null;if(redShell){item.obj.remove(redShell);redShell=null;}
+        item.obj.traverse(o=>{if(o.isMesh)o.castShadow=true;});delete item.from;
+        placed.push(item);if(item.wall)openWall(item);save();
+        selected=null;bar.hidden=true;
+        if(!shelfBack())finish();
+        message('Поставлено. Коснись предмета, чтобы повернуть, переставить или убрать.');
+    }
+    function finish(){
+        cancelGhost();selected=null;bar.hidden=true;
+        if(shelfBack())return;
+        shopping=false;editing=false;shelf.hidden=true;message('Коснись тропы, чтобы идти, или воды, чтобы рыбачить.');
+    }
+    function shelfBack(){if(!shopping)return false;renderShelf();shelf.hidden=false;message('');return true;}
+    bar.onclick=e=>{
+        const k=e.target.closest('button')?.dataset.f;if(!k)return;
+        if(k==='rotate'){
+            const target=ghost||selected;if(!target)return;const kind=kindOf(target.id);
+            if(kind==='opening'||kind==='wallHang')target.flip=!target.flip;   // turn to face the other side of the wall
+            else{target.manual=true;target.userRot=(target.userRot??target.rot)+(kind==='free'?Math.PI/4:Math.PI/2);}
+            if(target===ghost){arrange(target,target.px??target.x,target.pz??target.z);refreshGhost();}
+            else{const was={...target};arrange(target,target.px??target.x,target.pz??target.z);
+                if(!target.valid&&kind!=='opening'){Object.assign(target,{x:was.x,y:was.y,z:was.z,rot:was.rot});}
+                pose(target);save();}
+            return;
+        }
+        if(k==='place')place();
+        if(k==='close')finish();
+        if(k==='remove'&&selected){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;save();showBar('none','Убрано');btn('rotate').hidden=true;}
+        if(k==='move'&&selected){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;begin(s.id,s);}
+    };
+    let focusPoint=()=>({x:0,z:0});
+    // Returns true when the tap was used by furniture editing.
+    function tap(ray,groundHit){
+        if(ghost){
+            if(groundHit&&ghost.obj){arrange(ghost,groundHit.x,groundHit.z);refreshGhost();}
+            return true;
+        }
+        const hit=ray.intersectObject(root,true)[0];
+        if(hit&&(!groundHit||hit.distance<=ray.ray.origin.distanceTo(groundHit)+.05)){
+            let o=hit.object;while(o.parent&&o.parent!==root)o=o.parent;
+            const item=placed.find(p=>p.obj===o);
+            if(item){selected=item;editing=true;shelf.hidden=true;showBar('selected',catalog.find(c=>c.id===item.id)?.name||item.id);return true;}
+        }
+        if(editing&&selected){selected=null;showBar('none','Выбери предмет');btn('rotate').hidden=true;return true;}
+        return false;
+    }
+
+    // ---------- menu: a shop shelf along the bottom of the screen ----------
+    // Three levels, like a shop: a mode tab (by room / by type / doors and windows),
+    // a row of category chips, then a scrolling row of item cards.
+    const rooms={'Гостиная':'🛋','Спальня':'🛏','Кухня':'🍳','Всё':'🏠'};
+    const types={'Диваны и кресла':'🛋','Кровати':'🛏','Столы':'🪑','Стулья':'🪑','Хранение':'🗄','Техника':'📺','Свет':'💡','Декор':'🖼'};
+    const build={'Двери':'🚪','Окна':'🪟'};
+    const roomOf={wooden_bookshelf_worn:'Гостиная',wooden_display_shelves_01:'Гостиная',modern_wooden_cabinet:'Гостиная',chinese_cabinet:'Гостиная',
+        painted_wooden_cabinet:'Кухня',GothicCabinet_01:'Спальня',Chandelier_01:'Гостиная',modern_ceiling_lamp_01:'Кухня',desk_lamp_arm_01:'Спальня',
+        vintage_oil_lamp:'Спальня',fancy_picture_frame_01:'Гостиная',hanging_picture_frame_02:'Спальня',wall_clock:'Кухня',
+        vintage_grandfather_clock_01:'Гостиная',scandinavian_masonry_heater:'Гостиная'};
+    function typeOf(it){
+        const id=it.id,n=it.name.toLowerCase();
+        if(it.cat==='Свет'||it.cat==='Декор'||it.cat==='Хранение')return it.cat==='Хранение'?'Хранение':it.cat;
+        if(/кроват|кушетк/.test(n))return 'Кровати';
+        if(/диван|кресл|пуф/.test(n))return 'Диваны и кресла';
+        if(/стул/.test(n))return 'Стулья';
+        if(/телевиз|плита|микровол/.test(n))return 'Техника';
+        if(/зеркал/.test(n))return 'Декор';
+        if(/тумб|комод|консол/.test(n))return 'Хранение';
+        return 'Столы';
+    }
+    const shelf=document.createElement('div');shelf.id='furn-shelf';shelf.hidden=true;
+    shelf.innerHTML=`<div class="fs-top"><div class="fs-modes"><button type="button" data-act="back">‹ Предметы</button><button type="button" data-mode="room">По комнатам</button><button type="button" data-mode="type">По типу</button><button type="button" data-mode="build">Двери и окна</button></div>
+<div class="fs-act"><button type="button" data-act="edit">✥ Переставить</button><button type="button" data-act="close" aria-label="Закрыть">✕</button></div></div>
+<div class="fs-cats"></div><div class="fs-items"></div>`;
+    document.body.append(shelf);
+    const css2=document.createElement('style');css2.textContent=`#furn-shelf[hidden]{display:none!important}
+#furn-shelf{position:fixed;left:0;right:0;bottom:0;z-index:29;background:#fbfaf5f5;border-top:1px solid #d9dccf;box-shadow:0 -6px 24px #0002;padding:6px 8px max(6px,env(safe-area-inset-bottom));font:600 13px system-ui;color:#24302a;border-radius:16px 16px 0 0}
+#furn-shelf .fs-top{display:flex;justify-content:space-between;gap:6px;align-items:center}
+#furn-shelf .fs-modes,#furn-shelf .fs-act{display:flex;gap:4px}
+#furn-shelf button{border:1px solid #cfd6c6;background:#eef1e8;border-radius:10px;padding:6px 10px;font:inherit;color:inherit;white-space:nowrap}
+#furn-shelf .fs-modes button[aria-pressed=true]{background:#3d7a52;color:#fff;border-color:#3d7a52}
+#furn-shelf .fs-cats{display:flex;gap:5px;overflow-x:auto;overflow-y:hidden;padding:6px 0 4px;scrollbar-width:none}
+#furn-shelf .fs-cats button{border-radius:999px;padding:5px 11px}
+#furn-shelf .fs-cats button[aria-pressed=true]{background:#24302a;color:#fff;border-color:#24302a}
+#furn-shelf .fs-items{display:flex;gap:7px;overflow-x:auto;padding:2px 0;scroll-snap-type:x proximity}
+#furn-shelf .fs-items button{flex:0 0 auto;width:92px;padding:4px;display:flex;flex-direction:column;align-items:center;gap:3px;background:#fff;scroll-snap-align:start;white-space:normal;font-weight:500;font-size:11px;line-height:1.15}
+#furn-shelf .fs-items img{width:80px;height:64px;object-fit:cover;border-radius:7px;background:#eef1e8}
+#furn-shelf .fs-items span{height:2.3em;overflow:hidden}
+@media (max-height:430px){#furn-shelf .fs-items button{width:78px}#furn-shelf .fs-items img{width:68px;height:52px}}`;
+    document.head.append(css2);
+    const catsEl=shelf.querySelector('.fs-cats'),itemsEl=shelf.querySelector('.fs-items');
+    let shopMode='room',shopCat='Гостиная',shopping=false;
+    function groupsFor(mode){return mode==='room'?rooms:mode==='type'?types:build;}
+    function itemsFor(mode,cat){
+        if(mode==='build')return catalog.filter(c=>c.cat===cat);
+        const furniture=catalog.filter(c=>c.cat!=='Двери'&&c.cat!=='Окна');
+        if(mode==='room')return cat==='Всё'?furniture:furniture.filter(c=>(roomOf[c.id]||c.cat)===cat);
+        return furniture.filter(c=>typeOf(c)===cat);
+    }
+    function renderShelf(){
+        for(const b of shelf.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',b.dataset.mode===shopMode);
+        const groups=groupsFor(shopMode);if(!(shopCat in groups))shopCat=Object.keys(groups)[0];
+        catsEl.innerHTML=Object.entries(groups).map(([k,icon])=>`<button type="button" data-cat="${k}" aria-pressed="${k===shopCat}">${icon} ${k}</button>`).join('');
+        itemsEl.innerHTML=itemsFor(shopMode,shopCat).map(it=>`<button type="button" data-furn="${it.id}"><img loading="lazy" src="furniture/thumbs/${it.id}.jpg" alt=""><span>${it.name}</span></button>`).join('');
+        itemsEl.scrollLeft=0;
+    }
+    function openShelf(){closeCatalog();shopping=true;editing=true;bar.hidden=true;renderShelf();shelf.hidden=false;message('');}
+    function hideShelf(){shelf.hidden=true;}
+    shelf.onclick=e=>{
+        const b=e.target.closest('button');if(!b)return;
+        if(b.dataset.mode){shopMode=b.dataset.mode;shopCat=null;renderShelf();}
+        else if(b.dataset.cat){shopCat=b.dataset.cat;renderShelf();}
+        else if(b.dataset.furn){hideShelf();begin(b.dataset.furn);}
+        else if(b.dataset.act==='back'){shopping=false;hideShelf();finish();document.querySelector('#design')?.click();}
+        else if(b.dataset.act==='close'){shopping=false;hideShelf();finish();}
+        else if(b.dataset.act==='edit'){hideShelf();selected=null;showBar('none','Коснись предмета, чтобы его изменить');btn('rotate').hidden=true;}
+    };
+    async function buildMenu(){
+        catalog=await (await fetch('furniture/catalog.json')).json();
+        const building=menu.querySelector('[data-page="building"]');
+        const entry=document.createElement('button');entry.type='button';entry.dataset.furnShop='1';
+        entry.innerHTML='<img src="furniture/thumbs/Sofa_01.jpg" alt=""><span>Мебель, двери, окна</span>';building.prepend(entry);
+        menu.addEventListener('click',e=>{if(e.target.closest('[data-furn-shop]')){e.stopPropagation();openShelf();}},true);
+    }
+
+    // ---------- saving ----------
+    function save(){
+        try{localStorage.setItem(storage,JSON.stringify(placed.map(({id,x,y,z,rot,wall,manual,flip})=>({id,x,y,z,rot,wall,manual,flip}))));}catch{}
+    }
+    async function restoreAll(){
+        let data=[];try{data=JSON.parse(localStorage.getItem(storage)||'[]');}catch{}
+        for(const d of data){
+            try{const obj=await instance(d.id);const item={...d,userRot:d.rot,obj,size:obj.userData.size};
+                if(item.wall&&!item.wall.every(k=>earth.walls.has(k)))item.wall=null;
+                if(furnitureOpenings[item.id]&&!item.wall)continue;
+                pose(item);placed.push(item);root.add(obj);if(item.wall)for(const k of item.wall)wallOpenings.set(k,furnitureOpenings[item.id]);}catch{}
+        }
+        cottage.refreshWalls?.();
+    }
+    const ready=buildMenu().then(restoreAll).catch(e=>console.warn('furniture',e));
+    return {ready,tap,get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
+        // walls taken away by the builder close their door or window too
+        update(){for(const item of [...placed])if(item.wall&&!item.wall.every(k=>earth.walls.has(k))){root.remove(item.obj);closeWall(item);placed=placed.filter(o=>o!==item);save();}}};
+}

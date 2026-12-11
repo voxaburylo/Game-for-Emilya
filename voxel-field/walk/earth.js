@@ -802,6 +802,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     function showPage(key,focusKey){
         if(awaitingBuild)cancel();
         if(key==='building')key=lastBuildPage;
+        const pages=Array.from(menu.querySelectorAll('[data-page]'));
         currentPage=pages.find(p=>p.dataset.page===key);
         if(!currentPage)return;
         for(const page of pages)page.hidden=page!==currentPage;
