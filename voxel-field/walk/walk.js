@@ -1104,6 +1104,8 @@ ${groundDetailShader}
         garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);
         if(x===63&&z===-55){yaw=1.66;pitch=.44;followCamera.pause();}
     });
+    createDistrictMap({field:world.frontier,position:()=>resident.position,people:()=>net.people||[],
+        travel:(x,z)=>{garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
     const input=bindWalkStick(()=>{
         target=null;garden.cancel();fishing.interrupt();hint.hidden=true;
     },motionState.stop);

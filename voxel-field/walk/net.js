@@ -13,7 +13,7 @@ const NET_KEY='sb_publishable_6G_lLbkUOuX2kiDDNb3mtg_4_0bcFxn';
 
 function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,names}){
     const params=new URLSearchParams(location.search);
-    if(params.get('online')==='0'||typeof supabase==='undefined')return {update(){}};
+    if(params.get('online')==='0'||typeof supabase==='undefined')return {update(){},people:[]};
     const room=(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
     const id=Math.random().toString(36).slice(2,10);
     const client=supabase.createClient(NET_URL,NET_KEY,{auth:{persistSession:false},realtime:{params:{eventsPerSecond:20}}});
@@ -128,5 +128,6 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             o.tag.position.set(o.x,y+2.15,o.z);
         }
     }
-    return {update,get online(){return online;},get players(){return others.size+1;}};
+    return {update,get online(){return online;},get players(){return others.size+1;},
+        get people(){return [...others.values()].map(o=>({name:o.name||'Гость',x:o.x,z:o.z}));}};
 }
