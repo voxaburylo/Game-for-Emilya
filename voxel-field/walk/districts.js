@@ -307,7 +307,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
         document.getElementById('life-menu')?.removeAttribute('open');
         if(!model)build();
         if(!model.renderer){
-            const r=new THREE.WebGLRenderer({antialias:true});r.setPixelRatio(Math.min(2,devicePixelRatio||1));
+            const r=new THREE.WebGLRenderer({antialias:true});r.setPixelRatio(Math.min(matchMedia('(pointer:coarse)').matches?1.5:2,devicePixelRatio||1));
             r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFSoftShadowMap;r.outputColorSpace=THREE.SRGBColorSpace;
             r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=1.05;
             view.prepend(r.domElement);model.renderer=r;

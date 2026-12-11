@@ -532,7 +532,24 @@ async function mapWalk(world,earth,poses) {
     statusBox.hidden=true;requestAnimationFrame(frame);
 }
 
+// Картинки земли и леса, нужные для первого кадра.
+const startTextures=['soil-detail.jpg','models/river-sand.webp','ground.jpg','models/soil-turn.webp',
+    'models/ground-forest.webp','models/ground-dirt.webp','models/ground-grass.webp','models/ground-soil.webp',
+    'models/ground-gravel.webp','models/ground-grass-relief.webp','models/ground-soil-relief.webp',
+    'models/forest-oak.webp','models/forest-pine.webp','models/forest-spruce.webp','models/forest-birch.webp',
+    'models/wild-plants.webp','map-sprites.png'];
+// Пока игрок вводит ник и выбирает жителя, уже скачиваем картинки земли и леса:
+// после «Начать игру» они берутся из памяти браузера, и ждать почти не надо.
+function warmStart(){
+    try{
+        for(const url of startTextures){const img=new Image();img.crossOrigin='anonymous';img.src=url;}
+        // Модель жителя качаем заранее только если игрок уже выбирал его раньше (обычно выберет снова).
+        let saved=null;try{saved=localStorage.getItem('riverside.resident');}catch{}
+        if(saved&&saved===ResidentChoice.selected)new THREE.FileLoader().setResponseType('arraybuffer').load('models/'+saved+'.glb',()=>{},undefined,()=>{});
+    }catch{}
+}
 async function play() {
+    warmStart();
     const chosen=await ResidentChoice.choose();
     const stage=document.querySelector('#load-stage');
     stage.textContent='Загружаем участок…';
@@ -624,6 +641,11 @@ async function play() {
         }));
         return textures.get(url);
     }
+    // Быстрый старт: всё, что нужно для первого кадра, просим у сервера сразу и одновременно,
+    // а не по одному файлу в очереди. Ниже код берёт уже начатые загрузки (тот же адрес — та же загрузка).
+    for(const url of startTextures)texture(url).catch(()=>{});
+    // Модель жителя — самый большой файл старта: начинаем качать её параллельно с землёй.
+    new THREE.FileLoader().setResponseType('arraybuffer').load('models/'+chosen+'.glb',()=>{},undefined,()=>{});
     const {width,depth,frontier:field} = world;
     const templates=new Map();
     const x0=world.x-.5, z0=world.z-.5;
@@ -1027,7 +1049,6 @@ ${groveShader}
     stage.textContent='Загружаем персонажа…';
     // Only the resident is needed to start playing; animals arrive in the background.
     const person=await spawn('resident');
-    animals.forEach(a=>{spawn(a.type).then(actor=>{a.actor=actor;}).catch(()=>{});});
     const resident=person.body;
     // remember what the resident is doing so other players can see the same motion
     let selfAnim='idle',selfRate=24;
@@ -1626,8 +1647,10 @@ ${groveShader}
         wildlife.update(dt,p);care.update(dt,p);
         for(const a of animals){
             if(!a.actor)continue;
-            a.actor.body.visible=!a.sleeping;
-            if(a.sleeping)continue;
+            // Зверь дальше тумана всё равно не виден: не рисуем и не двигаем ему лапы (экономит силы телефона).
+            const far=(a.x-camera.position.x)**2+(a.z-camera.position.z)**2>((scene.fog?.far??170)+6)**2;
+            a.actor.body.visible=!a.sleeping&&!far;
+            if(a.sleeping||far)continue;
             a.actor.body.position.set(a.x,floor(a.x,a.z),a.z);
             a.actor.body.rotation.y=a.yaw+Math.PI;
             a.actor.play(a.mood,a.rate,dt);
@@ -1701,9 +1724,15 @@ ${groveShader}
         rewardPoint.copy(p);rewardPoint.y+=2.05;rewardPoint.project(camera);
         fishing.positionReward((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2,now/1000);
         updateBuiltGrid();
-        walker.value.copy(p);ambience.update(dt,elapsed,p,dt>0?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0,depthHere>.05);followSun(freeCam?camFocus:p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);renderer.render(scene,camera);requestAnimationFrame(frame);
+        walker.value.copy(p);ambience.update(dt,elapsed,p,dt>0?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0,depthHere>.05);followSun(freeCam?camFocus:p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        // Пока открыта большая карта районов (она рисует свой 3D-мир), игру под тёмным фоном не перерисовываем.
+        if(!document.querySelector('#district-map[open]'))renderer.render(scene,camera);
+        requestAnimationFrame(frame);
     }
     frame(performance.now());statusBox.hidden=true;
+    // Звери грузятся после того, как игра уже показалась: на медленном интернете
+    // их 8 МБ моделей не задерживают первый кадр.
+    setTimeout(()=>animals.forEach(a=>{spawn(a.type).then(actor=>{a.actor=actor;}).catch(()=>{});}),600);
 }
 play().catch(err=>{
     statusBox.hidden=false;

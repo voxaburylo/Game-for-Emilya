@@ -92,7 +92,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
     // Треугольник фронтона: ширина w, высота h, толщина t, плоскость XY в точке z.
     function gable(w,h,t,y,z){
         const shape=new THREE.Shape([new THREE.Vector2(-w/2,0),new THREE.Vector2(w/2,0),new THREE.Vector2(0,h)]);
-        const g=new THREE.ExtrudeGeometry(shape,{depth:t,bevelEnabled:false});g.translate(0,y,z-t/2);return g.toNonIndexed();
+        const g=new THREE.ExtrudeGeometry(shape,{depth:t,bevelEnabled:false});g.translate(0,y,z-t/2);return g.index?g.toNonIndexed():g;
     }
     function merge(list){
         const out=new THREE.BufferGeometry();
