@@ -1325,7 +1325,8 @@ ${paint.bedShader}
     window.addEventListener('keyup',e=>keys.delete(e.code));
     window.addEventListener('blur',()=>{keys.clear();look=null;});
     const stepSoil=soilFootsteps(earth);
-    const ambience=createAmbience(THREE,scene,world,ground,riverLevel);
+    const ambience=createAmbience(THREE,scene,world,ground,riverLevel,earth);
+    globalThis.walkAmbience=ambience;   // для проверки звуков
     let last=0, elapsed=0, stuck=0,strideSpeed=0,runningGait=false;
     const route={for:null,gx:0,gz:0,points:[],retried:false};
     // Остальные препятствия: стены (кроме проёмов с дверью), ферма, мебель, деревья

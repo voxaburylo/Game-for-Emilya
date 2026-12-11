@@ -1,29 +1,48 @@
 'use strict';
 
-// Life around the resident: synthesized forest sounds (no audio files to download)
-// and butterflies that flutter over the meadow flowers.
-function createAmbience(THREE,scene,world,ground,riverLevel){
+// Life around the resident: footsteps, the stream and the wind (recordings in sounds/),
+// synthesized birds, and butterflies that flutter over the meadow flowers.
+function createAmbience(THREE,scene,world,ground,riverLevel,earth){
     // ---------- sound ----------
-    let audio=null,master=null,riverGain=null,windGain=null,windFilter=null,noise=null;
+    // Real recordings (CC0, see sounds/LICENSE.txt): footsteps per surface, a gentle stream
+    // near water and soft wind. Birds stay synthesized. Each steps-*.mp3 holds several
+    // steps, one every STEP_SLOT seconds, so the same step never plays twice in a row.
+    const STEP_SLOT=.9;
+    const stepSets={grass:[.198,.186,.191,.178,.159],dirt:[.257,.301,.252,.286,.251,.26,.272],gravel:[.219,.22,.225,.224,.22],
+        stone:[.123,.125,.13,.128,.131],wood:[.291,.269,.268,.269,.265],carpet:[.185,.162,.162,.119,.119]};
+    // How loud and how bright each surface is: the recordings are crisp, a soft filter keeps them calm.
+    const stepTone={grass:{gain:.42,cut:5200},dirt:{gain:.40,cut:4200},gravel:{gain:.30,cut:5200},
+        stone:{gain:.30,cut:3600},wood:{gain:.36,cut:4200},carpet:{gain:.45,cut:3000}};
+    let audio=null,master=null,riverGain=null,riverFilter=null,windGain=null;
+    const buffers={};
     // Muting lives in the game menu (⚙ → «Звук включён / выключен»), shared with garden sounds.
     const isMuted=()=>typeof gardenSoundEnabled!=='undefined'&&!gardenSoundEnabled;
-    let muted=isMuted(),nextBird=2,stepClock=0;
+    let muted=isMuted(),nextBird=2,stepClock=0,lastStep='',stepSide=1;
+    function load(name){
+        return fetch('sounds/'+name+'.mp3').then(r=>r.ok?r.arrayBuffer():Promise.reject(r.status))
+            .then(data=>new Promise((ok,fail)=>audio.decodeAudioData(data,ok,fail)))
+            .then(buffer=>{buffers[name]=buffer;return buffer;}).catch(()=>null);
+    }
+    function bed(name,gainNode,filter){
+        load(name).then(buffer=>{
+            if(!buffer)return;
+            const src=audio.createBufferSource();src.buffer=buffer;src.loop=true;
+            // Skip the mp3 padding so the loop has no click.
+            src.loopStart=.06;src.loopEnd=buffer.duration-.06;
+            (filter?src.connect(filter):src).connect(gainNode);
+            src.start(0,Math.random()*(buffer.duration-1));
+        });
+    }
     function start(){
         if(audio){if(audio.state==='suspended')audio.resume();return;}
         const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)return;
         audio=new Ctx();master=audio.createGain();master.gain.value=muted?0:.8;master.connect(audio.destination);
-        const length=audio.sampleRate*2,buffer=audio.createBuffer(1,length,audio.sampleRate),data=buffer.getChannelData(0);
-        for(let i=0;i<length;i++)data[i]=Math.random()*2-1;
-        noise=buffer;
-        const loop=(type,frequency,q)=>{
-            const src=audio.createBufferSource();src.buffer=buffer;src.loop=true;
-            const filter=audio.createBiquadFilter();filter.type=type;filter.frequency.value=frequency;filter.Q.value=q;
-            const gain=audio.createGain();gain.gain.value=0;
-            src.connect(filter).connect(gain).connect(master);src.start();
-            return {gain,filter};
-        };
-        const river=loop('bandpass',620,.6);riverGain=river.gain;
-        const wind=loop('lowpass',380,.4);windGain=wind.gain;windFilter=wind.filter;
+        riverGain=audio.createGain();riverGain.gain.value=0;riverGain.connect(master);
+        riverFilter=audio.createBiquadFilter();riverFilter.type='lowpass';riverFilter.frequency.value=1200;riverFilter.Q.value=.5;riverFilter.connect(riverGain);
+        windGain=audio.createGain();windGain.gain.value=0;windGain.connect(master);
+        const windFilter=audio.createBiquadFilter();windFilter.type='lowpass';windFilter.frequency.value=1800;windFilter.connect(windGain);
+        bed('river-loop',riverFilter,null);bed('wind-loop',windFilter,null);
+        for(const name of Object.keys(stepSets))load('steps-'+name);
     }
     window.addEventListener('pointerdown',start,{passive:true});
     window.addEventListener('keydown',start);
@@ -35,18 +54,57 @@ function createAmbience(THREE,scene,world,ground,riverLevel){
             const o=audio.createOscillator(),g=audio.createGain(),at=t+i*(.09+Math.random()*.05);
             o.type='sine';o.frequency.setValueAtTime(base*(1+.15*Math.random()),at);
             o.frequency.exponentialRampToValueAtTime(base*(.7+.6*Math.random()),at+.08);
-            g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(.05,at+.012);g.gain.exponentialRampToValueAtTime(.0005,at+.09);
+            g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(.035,at+.012);g.gain.exponentialRampToValueAtTime(.0005,at+.09);
             o.connect(g);if(pan){g.connect(pan);}else g.connect(master);
             o.start(at);o.stop(at+.1);
         }
         if(pan){pan.pan.value=Math.random()*1.6-.8;pan.connect(master);}
     }
-    function footstep(wet){
-        const t=audio.currentTime,src=audio.createBufferSource();src.buffer=noise;
-        const filter=audio.createBiquadFilter();filter.type=wet?'lowpass':'bandpass';
-        filter.frequency.value=wet?900:300+Math.random()*250;filter.Q.value=wet?.7:1.2;
-        const g=audio.createGain();g.gain.setValueAtTime(wet?.22:.12,t);g.gain.exponentialRampToValueAtTime(.001,t+(wet?.22:.09));
-        src.connect(filter).connect(g).connect(master);src.start(t,Math.random()*1.5,.25);
+    // What is underfoot: floors and paths the player built, garden beds, the town's
+    // streets and bridges, otherwise grass.
+    function surfaceAt(x,z){
+        const cell=earth&&earth.landscapeAt?earth.landscapeAt(x,z):null;
+        if(cell?.type==='foundation'){
+            const f=String(cell.floor||''),id=f.replace(/^floor-/,''),group=typeof decorFloors!=='undefined'&&decorFloors[id]?.group;
+            if(group==='soft')return 'carpet';
+            if(group==='tile'||f.startsWith('marble'))return 'stone';
+            return f?'wood':'stone';
+        }
+        if(cell?.type==='path'){
+            const m=cell.material||'path';
+            return m==='dirtPath'?'dirt':m==='boardPath'?'wood':m==='gravelPath'?'gravel':'stone';
+        }
+        if(earth&&earth.bedAt&&earth.bedAt(x,z))return 'dirt';
+        if(typeof cityPlan!=='undefined'){
+            const road=cityPlan.nearest(x,z);
+            if(cityPlan.deck(x,z)!=null)return road.road?.kind==='dirt'?'wood':'stone';
+            if(road.road?.kind==='dirt'&&road.d<road.road.half+.6)return 'dirt';
+            if(cityPlan.paved(x,z))return 'stone';
+        }
+        return 'grass';
+    }
+    function footstep(p,wet,pace){
+        const t=audio.currentTime;stepSide=-stepSide;
+        const out=audio.createGain(),pan=audio.createStereoPanner?audio.createStereoPanner():null;
+        if(pan){pan.pan.value=stepSide*.12;out.connect(pan).connect(master);}else out.connect(master);
+        const run=Math.min(1.25,.8+pace*.15);
+        if(wet&&buffers['river-loop']){
+            // Wading: a short slosh cut from the stream recording.
+            const src=audio.createBufferSource();src.buffer=buffers['river-loop'];src.playbackRate.value=.85+Math.random()*.3;
+            const f=audio.createBiquadFilter();f.type='bandpass';f.frequency.value=700+Math.random()*400;f.Q.value=.6;
+            const g=audio.createGain();g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.9*run,t+.03);g.gain.exponentialRampToValueAtTime(.001,t+.38);
+            src.connect(f).connect(g).connect(out);src.start(t,1+Math.random()*(src.buffer.duration-3),.42);
+            return;
+        }
+        const kind=surfaceAt(p.x,p.z),buffer=buffers['steps-'+kind]||buffers['steps-grass'];
+        if(!buffer)return;
+        const set=buffers['steps-'+kind]?kind:'grass',lens=stepSets[set],tone=stepTone[set];
+        let i=Math.floor(Math.random()*lens.length);
+        if(set+i===lastStep)i=(i+1)%lens.length;lastStep=set+i;
+        const src=audio.createBufferSource();src.buffer=buffer;src.playbackRate.value=.93+Math.random()*.12;
+        const f=audio.createBiquadFilter();f.type='lowpass';f.frequency.value=tone.cut*(.9+Math.random()*.2);f.Q.value=.4;
+        const g=audio.createGain();g.gain.value=tone.gain*run*(.8+Math.random()*.2);
+        src.connect(f).connect(g).connect(out);src.start(t,i*STEP_SLOT+.04,lens[i]+.03);
     }
     // Distance to the nearest water, measured on a coarse ring of samples.
     function waterNear(p){
@@ -105,11 +163,13 @@ function createAmbience(THREE,scene,world,ground,riverLevel){
         if(!audio||muted)return;
         waterCheck-=dt;if(waterCheck<=0){waterCheck=.5;shore=waterNear(p);}
         const now=audio.currentTime;
-        riverGain.gain.setTargetAtTime(0,now,.3);
-        windGain.gain.setTargetAtTime(.05+.035*Math.sin(t*.21)+.02*Math.sin(t*.53),now,.8);
-        windFilter.frequency.setTargetAtTime(330+140*Math.sin(t*.31),now,.8);
-        nextBird-=dt;if(nextBird<=0){chirp();nextBird=1.5+Math.random()*5;}
-        if(pace>.3){stepClock+=dt*pace*1.15;if(stepClock>1){stepClock=0;footstep(wet);}}else stepClock=.7;
+        // The stream is heard from about 30 m away and gets clearer as you come close.
+        const close=Math.max(0,1-shore/32),swim=wet?1:0;
+        riverGain.gain.setTargetAtTime(.35*close*close+.08*swim,now,.8);
+        riverFilter.frequency.setTargetAtTime(700+2600*close,now,.8);
+        windGain.gain.setTargetAtTime(.28+.08*Math.sin(t*.13)+.05*Math.sin(t*.37),now,1.5);
+        nextBird-=dt;if(nextBird<=0){chirp();nextBird=2.5+Math.random()*6;}
+        if(pace>.3){stepClock+=dt*pace*1.15;if(stepClock>1){stepClock=0;footstep(p,wet,pace);}}else stepClock=.7;
     }
-    return {update};
+    return {update,surfaceAt,get loaded(){return Object.keys(buffers);}};
 }
