@@ -771,7 +771,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
             return [geoParts(m,mat.iron)];},solid:{r:.14},y:'ground'},
         lantern:{url:'city/wall-lantern.glb',stand:()=>[],y:'given'},
         bench:{url:'city/bench.gltf',stand:()=>{const m=merger();m.box(1.6,.08,.45,0,.45,0);m.box(1.6,.4,.06,0,.7,-.2);return [geoParts(m,mat.wood)];},solid:{hw:.8,hd:.3}},
-        bin:{stand:()=>{const m=merger();m.add(new THREE.CylinderGeometry(.27,.24,.85,14,1),0,.43,0);m.add(new THREE.TorusGeometry(.27,.03,6,16),0,.86,0,0,Math.PI/2);return [geoParts(m,mat.bin)];},solid:{r:.3}},
+        bin:{url:'city/bin.glb',stand:()=>{const m=merger();m.add(new THREE.CylinderGeometry(.27,.24,.85,14,1),0,.43,0);m.add(new THREE.TorusGeometry(.27,.03,6,16),0,.86,0,0,Math.PI/2);return [geoParts(m,mat.bin)];},solid:{r:.3}},
         planter:{url:'city/planter.glb',scale:1.5,stand:()=>[],extra:()=>{
             const leaves=merger(),bloom=merger(),leaf=new THREE.IcosahedronGeometry(.26,1),flower=new THREE.IcosahedronGeometry(.07,0);
             for(let k=-2;k<=2;k++){const px=k*.25;leaves.add(leaf,px,.62+(k%2)*.04,0,k);for(let f=0;f<3;f++)bloom.add(flower,px+Math.sin(k*3+f*2)*.18,.8+f*.03,Math.cos(k*5+f)*.12);}

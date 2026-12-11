@@ -1012,6 +1012,7 @@ ${groveShader}
             lawn=homeLawn(x,z)*Math.max(0,1-paint.cover(x,z)*3);
             if(lawn<=0)return 0;
         }else if(typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))return 0;
+        if(typeof litterDumpClear==='function'&&litterDumpClear(x,z))return 0;
         const y=ground(x,z);
         if(y<riverLevel+.3||y>36)return 0;
         const slope=Math.hypot(ground(x+1,z)-ground(x-1,z),ground(x,z+1)-ground(x,z-1))/2;
@@ -1291,6 +1292,10 @@ ${groveShader}
     const police=createPolice(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const appliances=createAppliances(services,{scene,furniture,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     globalThis.cityServices={services,clinic,police,appliances};   // для проверки и для других частей игры
+    // Мусор у дорог и в лесу, урны города и свалка за городом (litter.js).
+    const litter=createLitter(THREE,scene,{earth,ground,field,city,collision,
+        walkTo:p=>{fishing.interrupt();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();},
+        message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     // Звери не заходят в дома (даже в двери: держатся в стороне от фундамента) и
     // обходят всё твёрдое из общих столкновений (collision.js): мебель, курятник, забор,
     // дома и фонари города. Плюс стены и лавки участков-бизнесов.
@@ -1421,6 +1426,7 @@ ${groveShader}
             const pile=logs.pick(ray,nearest)||(hit&&earth.pileAt(hit.point.x,hit.point.z));
             if(pile){garden.pickup(pile);look=null;return;}
             if(garden.axeMode){garden.chop(tree?{x:tree[0],z:tree[1]}:null);look=null;return;}
+            if(!tree&&!nearFloat&&litter.tap(ray,hit,resident.position)){look=null;return;}
             if(!tree&&!nearFloat&&berries.tap(ray,hit,resident.position)){look=null;return;}
             if(tree){life.open({x:tree[0],z:tree[1]},e);}
             else if(nearFloat)fishing.reel(now);
@@ -1492,7 +1498,7 @@ ${groveShader}
         const steering=followCamera.heading(yaw);
         let dx=f*Math.sin(steering)-h*Math.cos(steering),dz=f*Math.cos(steering)+h*Math.sin(steering);
         const p=resident.position;
-        if(f||h){target=null;berries.cancel();}
+        if(f||h){target=null;berries.cancel();litter.cancel();}
         if(city.busy)target=city.goal;
         let remaining=null;
         if(target){
@@ -1572,6 +1578,7 @@ ${groveShader}
         const haul=landing?clamp((now/1000-landing.start)/1.2,0,1):0;
         const work=garden.action,dig=work?.kind==='dig',phase=work?work.time/work.duration:0;
         berries.update(resident.position,dt,!!work||!!cast);
+        litter.update(resident.position,dt,!!work||!!cast);
         const equip=cast?clamp((now/1000-cast.time)/1.2,0,1):1;
         const stance=work?THREE.MathUtils.smoothstep(phase,0,.19)*(1-THREE.MathUtils.smoothstep(phase,.83,1)):0;
         resident.rotation.x=work?work.pitch*stance:0;
@@ -1584,6 +1591,7 @@ ${groveShader}
             if(work.kind==='chop')poseWoodAxe(person,axe,work.time);
             else fitGardenContacts(person,work,phase,ground);
         }
+        else if(litter.picking){resident.rotation.y=litter.picking.yaw;person.play('harvest',24,dt,litter.picking.phase);}
         else if(berries.picking){resident.rotation.y=berries.picking.yaw;person.play('harvest',24,dt,berries.picking.phase);}
         else if(landing)person.play('reel',24,dt);
         else if(cast&&equip<1)person.play('equip',24,dt,equip);

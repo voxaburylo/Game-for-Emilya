@@ -105,7 +105,7 @@ function createFrontier(world){
             const r=hash(gx*3+i,gz*3+j,57),x=gx*8+1+3*i+r%2,z=gz*8+1+3*j+Math.floor(r/5)%2;
             if(main&&Math.abs(main.x-x)<2&&Math.abs(main.z-z)<2)continue;
             const m=groveMask(x,z);
-            if(m<.3||(r>>3)%100>=96*m||trailDistance(x,z)<2.4||home(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z))continue;
+            if(m<.3||(r>>3)%100>=96*m||trailDistance(x,z)<2.4||home(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z,3))continue;
             const y=height(x,z);
             if(y<riverLevel+1.15||y>38)continue;
             const patch=Math.sin(x*.05+1.3)+Math.cos(z*.043);
@@ -116,7 +116,7 @@ function createFrontier(world){
     }
     function prop(gx,gz){
         const r=hash(gx,gz,31),x=gx*8+1+r%6,z=gz*8+1+Math.floor(r/9)%6;
-        if(home(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z))return null;
+        if(home(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z,3))return null;
         const y=height(x,z),roll=Math.floor(r/19)%100;
         if(y<riverLevel+.12)return null;
         const dense=groveMask(x,z);
@@ -267,7 +267,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 const seed=field.hash(c.cx*n+i,c.cz*n+j,76);
                 const x=c.x+(i+.12+(seed%73)/100)*field.size/n;
                 const z=c.z+(j+.12+(Math.floor(seed/73)%73)/100)*field.size/n;
-                if(field.home(x,z)||typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))continue;
+                if(field.home(x,z)||typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z))continue;
                 const y=field.height(x,z);
                 if(y<riverLevel+.35||y>35)continue;
                 const grove=groveChunk?field.groveMask(x,z):0;

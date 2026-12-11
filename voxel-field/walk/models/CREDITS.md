@@ -53,3 +53,6 @@ The houses, pavilions, gazebos, gates and the footbridge in `walk/city/houses/` 
 - `villa`, `museum`: This work is based on "European Buildings Asset Pack 4" (https://sketchfab.com/3d-models/european-buildings-asset-pack-4-527d2af97314413d96f80f0f9c2ee49c) by EddyNL (https://sketchfab.com/EddyNL) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
 
 The stones and boulders of the developer-mode brushes (`city/rocks.glb`) are the six rocks of the Poly Haven model `rock_moss_set_01`, simplified, with 1K JPEG textures. [Poly Haven models, CC0 licence](https://polyhaven.com/models)
+
+# Litter and the dump (`litter.js`, `litter/`, `city/bin.glb`)
+The litter and dump props are Poly Haven models converted to compact GLBs with 256 px WebP textures (512 px for the bins): `trashbag` (bag.glb), `cardboard_box_01` (box.glb), `can_rusted` (can.glb), `plastic_bottle_gallon` (bottle.glb), `old_tyre` (tyre.glb), `rusted_wheel_rim_01` (rim.glb), `television_02` (tv.glb), `metal_trash_can` (cans.glb; one clean can of it is the town bin `city/bin.glb`). The dump floor and fence use the game's Poly Haven textures `gravel`, `stony_dirt_path` and `brown_planks_05`. [Poly Haven models, CC0 licence](https://polyhaven.com/models)
