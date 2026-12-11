@@ -19,13 +19,16 @@ const gardenCrops=Object.freeze({
     garlic:{name:'Чеснок',price:5,sale:15,seconds:48,view:13,size:0.53,habit:'root'},
     watermelon:{name:'Арбуз',price:14,sale:42,seconds:125,view:14,size:0.88,habit:'vine'}
 });
-const landscapePrices=Object.freeze({path:12,meadow:8,rose:18,lavender:14,willow:75,edge:6,unedge:2,clear:3});
+const pathMaterials=['dirtPath', 'boardPath', 'path', 'gravelPath', 'brickPath'];
+const borderMaterials=['logEdge', 'boardEdge', 'wovenEdge', 'edge', 'cutEdge'];
+const landscapePrices=Object.freeze({dirtPath:4,boardPath:10,gravelPath:9,brickPath:18,logEdge:8,boardEdge:7,wovenEdge:5,cutEdge:12,path:12,meadow:8,rose:18,lavender:14,willow:75,edge:6,unedge:2,clear:3});
 const fishStock={
-    fish:{name:'Рыба',sale:12},perch:{name:'Окунь',sale:18},trout:{name:'Форель',sale:28}
+    fish:{name:'Рыба',sale:12},perch:{name:'Окунь',sale:18},trout:{name:'Форель',sale:28},
+    salmon:{name:'Сёмга',sale:32},catfish:{name:'Сом',sale:34}
 };
 const foodStock={...gardenCrops,...fishStock};
 for(const [id,spec] of Object.entries(fishStock)){
-    const name={fish:'Приготовленная рыба',perch:'Запечённый окунь',trout:'Запечённая форель'}[id];
+    const name={fish:'Приготовленная рыба',perch:'Запечённый окунь',trout:'Запечённая форель',salmon:'Жареная сёмга',catfish:'Жареный сом'}[id];
     foodStock[id+'Cooked']={name,sale:spec.sale+8};
 }
 const gardenTasks={
@@ -34,10 +37,13 @@ const gardenTasks={
     picked:{label:'Собери урожай',bonus:25}
 };
 const gardenContract={cells:3,pay:24};
+function emptyFishStock(suffix=''){
+    return Object.fromEntries(Object.keys(fishStock).map(id=>[id+suffix,0]));
+}
 function forestEarth(world){
     const family={coins:0,workStart:null,xp:0,dug:0,sown:0,picked:0,harvest:Object.fromEntries(Object.keys(gardenCrops).map(id=>[id,0]))};
-    family.fishUsed={fish:0,perch:0,trout:0};
-    family.cooked={fishCooked:0,perchCooked:0,troutCooked:0};
+    family.fishUsed=emptyFishStock();
+    family.cooked=emptyFishStock('Cooked');
     family.satiety={resident:45,mark:45,lina:45,ilya:45};
     family.mealTime={resident:0,mark:0,lina:0,ilya:0};
     function satiety(hero){
@@ -45,9 +51,9 @@ function forestEarth(world){
         return Math.max(0,family.satiety[hero]-Math.floor(minutes/3));
     }
     const catchPrefix='riverside.walk.inventory.';
-    let catches={fish:0,perch:0,trout:0};
+    let catches=emptyFishStock();
     function refreshCatches(){
-        const totals={fish:0,perch:0,trout:0};
+        const totals=emptyFishStock();
         try{
             for(let i=0;i<localStorage.length;i++){
                 const key=localStorage.key(i);
@@ -258,15 +264,24 @@ function forestEarth(world){
             const key=x+','+z,old=landscape.get(key);
             if(edits.has(key))continue;
             if(tool==='clear'){if(old)edits.set(key,null);continue;}
-            if(tool==='edge'||tool==='unedge'){
-                if(old?.type==='flowers'&&old.edged!==(tool==='edge'))edits.set(key,{...old,edged:tool==='edge'});
+            if(borderMaterials.includes(tool)||tool==='unedge'){
+                if(old?.type!=='flowers')continue;
+                const current=old.edged?(old.border||'edge'):null;
+                const border=tool==='unedge'?null:tool;
+                if(current!==border)edits.set(key,{...old,edged:!!border,border});
                 continue;
             }
             if(beds.has(key)||!workable(x,z))continue;
-            const type=flowerTypes.includes(tool)?'flowers':tool;
+            const type=pathMaterials.includes(tool)?'path':flowerTypes.includes(tool)?'flowers':tool;
             if(type==='willow'&&[...willows].some(v=>Math.hypot(x-v.x,z-v.z)<4))continue;
-            if(old?.type===type&&(type!=='flowers'||old.flowers===tool))continue;
+            if(old?.type===type){
+                if(type==='path'&&(old.material||'path')===tool)continue;
+                if(type==='flowers'&&old.flowers===tool)continue;
+                if(type==='willow')continue;
+            }
             const next={x,z,type,flowers:type==='flowers'?tool:null,edged:old?.edged===true&&type==='flowers'};
+            if(type==='path')next.material=tool;
+            if(next.edged)next.border=old.border||'edge';
             edits.set(key,next);
             if(type==='willow')willows.add(next);
         }
@@ -380,7 +395,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
     const cancelArea=document.querySelector('#area-cancel');
     const menu=document.querySelector('#landscape-menu'),design=document.querySelector('#design'),badge=document.querySelector('#plot-size');
     menu.hidden=true;
-    const tools=['path','meadow','rose','lavender','edge','unedge','willow','clear'];
+    const tools=Object.keys(landscapePrices);
     let mode='walk',job=null,flying=null,queue=[],selection=null,done=0,skipped=0;
     const ground=(x,z)=>surveyHeight(world,x,z);
     const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
@@ -402,7 +417,10 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
     }
     for(const option of menu.querySelectorAll('button[data-tool]')){
         const price=landscapePrices[option.dataset.tool];
-        if(price)option.append(' · ₵ '+price);
+        if(price){
+            const cost=document.createElement('small');cost.textContent='₵ '+price;
+            option.append(cost);
+        }
     }
     design.onclick=()=>{
         if(tools.includes(mode)||!menu.hidden){selectMode('walk');return;}
@@ -444,7 +462,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
             if(change.error)message('Не удалось сохранить покупку.');
             else if(change.count)message('Клеток: '+change.count+' · Потрачено ₵ '+change.cost);
             else if(change.cost)message('Для участка нужно ₵ '+change.cost+'.');
-            else message(mode==='edge'||mode==='unedge'?'Выдели клумбу с цветами.':'На выбранных клетках ничего не изменилось.');
+            else message(borderMaterials.includes(mode)||mode==='unedge'?'Выдели клумбу с цветами.':'На выбранных клетках ничего не изменилось.');
             return;
         }
         queue=list.filter(v=>{

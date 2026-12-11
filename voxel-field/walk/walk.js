@@ -119,6 +119,10 @@ async function mapWalk(world,earth,poses) {
     hint.textContent='Коснись земли, чтобы выбрать действие, или реки, чтобы рыбачить';
     document.querySelector('#center').onclick=()=>{x=-4;z=36;target=null;motionState.stop();garden.cancel();fishing.reset();};
     const gardenViews=new Image();gardenViews.src='models/garden-crop-views.webp';
+    const caughtIcons={};
+    for(const id of ['salmon','perch','catfish']){
+        const icon=new Image();icon.src='models/catch-'+id+'.webp';caughtIcons[id]=icon;
+    }
     const harvestIcons={};
     for(const crop of Object.keys(gardenCrops)){
         const image=new Image();image.src='models/harvest-'+crop+'.png';harvestIcons[crop]=image;
@@ -277,8 +281,13 @@ async function mapWalk(world,earth,poses) {
             ctx.fillStyle='#e65a38';ctx.beginPath();ctx.ellipse(fx,fz,.085,fishing.biting?.09:.14,0,0,Math.PI*2);ctx.fill();
             if(f.landing){
                 ctx.save();ctx.translate(fx,fz-.22);ctx.rotate(t*5);
-                ctx.fillStyle='#bec590';ctx.beginPath();ctx.ellipse(0,0,.29,.13,0,0,2*Math.PI);ctx.fill();
-                ctx.beginPath();ctx.moveTo(-.19,0);ctx.lineTo(-.43,.17);ctx.lineTo(-.43,-.17);ctx.fill();ctx.restore();
+                const image=caughtIcons[f.landing.species];
+                if(image?.complete&&image.naturalWidth){
+                    ctx.scale(1,-1);ctx.drawImage(image,-.34,-.15,.68,.30);
+                }else{
+                    ctx.fillStyle='#bec590';ctx.beginPath();ctx.ellipse(0,0,.29,.13,0,0,2*Math.PI);ctx.fill();
+                    ctx.beginPath();ctx.moveTo(-.19,0);ctx.lineTo(-.43,.17);ctx.lineTo(-.43,-.17);ctx.fill();
+                }ctx.restore();
             }
         }
         const action=garden.action;
@@ -546,6 +555,13 @@ async function play() {
     const [swimLine,restLine]={resident:[1.02,1.41],mark:[1.10,1.42],lina:[1.12,1.43],ilya:[1.12,1.45]}[chosen];
     const prize=makeCatchFish(),rewardPoint=new THREE.Vector3();
     prize.visible=false;scene.add(prize);
+    const hookFish=new THREE.Sprite(new THREE.SpriteMaterial({transparent:true,depthWrite:false}));
+    const fishViews={};
+    for(const id of ['salmon','perch','catfish']){
+        const tex=new THREE.TextureLoader().load('models/landing-'+id+'.webp');
+        tex.colorSpace=THREE.SRGBColorSpace;tex.repeat.x=.25;fishViews[id]=tex;
+    }
+    hookFish.visible=false;scene.add(hookFish);
     let yaw=0, pitch=.39, side=0, forward=0, look=null, joystick=null, target=null;
     const keys=new Set(), ray=new THREE.Raycaster();
     const motionState=residentMotion();
@@ -706,7 +722,8 @@ async function play() {
         else if(pace<.2)person.play('idle',24,dt);
         else if(pace<2.2)person.play('walk',24*1.05*pace/1.38,dt);
         else person.play('run',24*.72*pace/2.14,dt);
-        prize.visible=!!landing;
+        const fishView=landing&&fishViews[landing.species];
+        prize.visible=!!landing&&!fishView;hookFish.visible=!!fishView;
         spade.visible=!!dig;
         if(dig){
             if(phase<.20||phase>=.92)restTool(spade,resident,phase<.20?poses.digPickup:poses.digDrop);
@@ -744,7 +761,18 @@ async function play() {
                     cast.z+(end.z-cast.z)*t);
                 prize.position.copy(float.position);prize.position.y-=.19;
                 prize.rotation.set(Math.sin(haul*29)*.28,resident.rotation.y+.65,1.17+.22*Math.sin(haul*35));
-                prize.userData.coat.color.set(landing.perch?0xa6ad70:0xc4a4a2);
+                prize.userData.coat.color.set(0xc4a4a2);
+                if(fishView){
+                    hookFish.position.copy(prize.position);
+                    const dx=camera.position.x-prize.position.x,dz=camera.position.z-prize.position.z;
+                    const heading=Math.atan2(dx,dz)-resident.rotation.y-.7*Math.sin(haul*13);
+                    const elevation=(camera.position.y-prize.position.y)/Math.max(.01,Math.hypot(dx,dz));
+                    const side=Math.abs(Math.sin(heading));
+                    const view=elevation>1.55?3:side>.83?1:side>.28?2:0;
+                    fishView.offset.x=view*.25;hookFish.material.map=fishView;
+                    hookFish.material.rotation=(view===3?0:-1.12)+.22*Math.sin(haul*30);
+                    hookFish.scale.setScalar(landing.species==='catfish'?.74:.60);
+                }
             }
             const points=thread.geometry.attributes.position;
             for(let i=0;i<points.count;i++){

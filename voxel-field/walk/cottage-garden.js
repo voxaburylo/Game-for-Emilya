@@ -73,7 +73,12 @@ const cottageShapes = (() => {
             return !(other?.type==='flowers'&&other.edged);
         });
     }
-    return {hash,tile,edges,clip};
+    function runsNorth(cell,landscape){
+        const matches=(x,z)=>landscape.get(x+','+z)?.type==='path'?1:0;
+        return matches(cell.x,cell.z-1)+matches(cell.x,cell.z+1)>
+            matches(cell.x-1,cell.z)+matches(cell.x+1,cell.z);
+    }
+    return {hash,tile,edges,clip,runsNorth};
 })();
 
 function createCottageGarden(THREE,scene,world,ground,earth,light){
@@ -356,6 +361,42 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     const groundMesh=new THREE.Mesh(new THREE.BufferGeometry(),pavingMaterial);
     groundMesh.frustumCulled=false;scene.add(groundMesh);
 
+    const yardTexture=new THREE.TextureLoader().load('models/yard-materials.webp');
+    yardTexture.colorSpace=THREE.SRGBColorSpace;
+    const yardMaterial=new THREE.MeshLambertMaterial({map:yardTexture,side:THREE.DoubleSide,alphaTest:.45});
+    light?.applyTerrain(yardMaterial);
+    const yardMesh=new THREE.Mesh(new THREE.BufferGeometry(),yardMaterial);
+    yardMesh.frustumCulled=false;scene.add(yardMesh);
+    function yardPoint(g,x,z,h,col,row,u,v){
+        return g.point(V(x,ground(x,z)+h,z),0xffffff,(col+.004+.992*u)/5,1-(row+.008+.984*v)/3);
+    }
+    function layPath(g,c,col){
+        // Each tile shares its edge samples with its neighbour. Triangulating
+        // about a centre point also follows the cut shoulders of adjoining beds.
+        const turn=cottageShapes.runsNorth(c,earth.landscape);
+        for(let j=0;j<4;j++)for(let i=0;i<4;i++){
+            const vertex=(u,v)=>yardPoint(g,c.x+u-.5,c.z+v-.5,.024,col,0,turn?v:u,turn?1-u:v);
+            const u=i/4,v=j/4,h=.25;
+            const a=vertex(u,v),b=vertex(u+h,v),e=vertex(u+h,v+h),f=vertex(u,v+h);
+            const mid=vertex(u+h/2,v+h/2);
+            g.tri(mid,b,a);g.tri(mid,e,b);g.tri(mid,f,e);g.tri(mid,a,f);
+        }
+    }
+    function layBorder(g,c,dx,dz,col){
+        const height=[.24,.21,.20,.185,.16][col],width=[.12,.065,.068,.14,.13][col];
+        function at(u,across,h,row,v){
+            const x=c.x+dx*(.45+across)+dz*(u-.5),z=c.z+dz*(.45+across)-dx*(u-.5);
+            return yardPoint(g,x,z,h,col,row,u,v);
+        }
+        for(let i=0;i<4;i++){
+            const a=i/4,b=(i+1)/4,half=width/2;
+            for(const side of [-half,half]){
+                g.quad(at(a,side,0,1,1),at(b,side,0,1,1),at(b,side,height,1,0),at(a,side,height,1,0));
+            }
+            g.quad(at(a,-half,height*.94,2,0),at(b,-half,height*.94,2,0),
+                   at(b,half,height*.94,2,1),at(a,half,height*.94,2,1));
+        }
+    }
     function surface(g,polygon,color,height){
         if(polygon.length<3)return;
         const ids=polygon.map(([x,z,h=0])=>g.point(V(x,ground(x,z)+height+h,z),color,x*1.29,z*1.29));
@@ -416,7 +457,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         if(visibleSignature===signature&&revision===earth.revision)return;
         visibleSignature=signature;
         for(const mesh of all)mesh.count=0;
-        const grit=geometryBuilder();
+        const grit=geometryBuilder(),yard=geometryBuilder();
         for(const [c,detail] of selected){
             const turn=hash(c.x,c.z,14)*6.283, s=hash(c.x,c.z,7);
             if(c.type==='willow'){
@@ -424,7 +465,9 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                 continue;
             }
             const square=[[c.x-.5,c.z-.5],[c.x+.5,c.z-.5],[c.x+.5,c.z+.5],[c.x-.5,c.z+.5]];
-            if(c.type==='path'){
+            if(c.type==='path'&&pathMaterials.includes(c.material)){
+                layPath(yard,c,pathMaterials.indexOf(c.material));
+            }else if(c.type==='path'){
                 surface(grit,square,0x817d68,.016);
                 for(const stone of tile(c.x,c.z)){
                     for(const band of stone.bands)surface(grit,band,stone.color,stone.height);
@@ -432,7 +475,11 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                 }
             }else if(c.type==='flowers'){
                 surface(grit,square,0x604c38,.021);
-                for(const [dx,dz] of edges(c,earth.landscape))border(grit,c,dx,dz);
+                for(const [dx,dz] of edges(c,earth.landscape)){
+                    const col=borderMaterials.indexOf(c.border);
+                    if(col>=0)layBorder(yard,c,dx,dz,col);
+                    else border(grit,c,dx,dz);
+                }
                 const name=flowers[c.flowers]?c.flowers:'meadow';
                 if(detail){
                     instance(flowers[name],c.x,c.z,turn,.93+.12*s);
@@ -440,6 +487,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                 }
             }
         }
+        yardMesh.geometry.dispose();yardMesh.geometry=yard.finish();yardMesh.visible=yardMesh.geometry.index.count>0;
         groundMesh.geometry.dispose();groundMesh.geometry=grit.finish();
         groundMesh.visible=groundMesh.geometry.index.count>0;
         for(const mesh of all){mesh.visible=mesh.count>0;if(mesh.visible)mesh.instanceMatrix.needsUpdate=true;}
@@ -525,15 +573,22 @@ function cottageMapSprite(type,variant){
     cottageMapSprites.set(key,c);return c;
 }
 
+let yardMap;
 function drawCottageGardenMap(ctx,earth,ground,x,z,widthMetres,heightMetres,pass='all'){
     const {hash,tile,edges}=cottageShapes,near=[];
+    if(!yardMap){yardMap=new Image();yardMap.src='models/yard-materials.webp';}
+    const ready=yardMap.complete&&yardMap.naturalWidth;
     for(const c of earth.landscape.values()){
         if(Math.abs(c.x-x)<=widthMetres*.5+3 && Math.abs(c.z-z)<=heightMetres*.5+5)near.push(c);
     }
     const base=pass==='ground'||pass==='all',plants=pass==='plants'||pass==='all';
     ctx.save();
     if(base)for(const c of near){
-        if(c.type==='path'){
+        if(c.type==='path'&&ready&&pathMaterials.includes(c.material)){
+            ctx.save();ctx.translate(c.x,c.z);
+            if(cottageShapes.runsNorth(c,earth.landscape))ctx.rotate(Math.PI/2);
+            ctx.drawImage(yardMap,256*pathMaterials.indexOf(c.material),0,256,128,-.5,-.5,1,1);ctx.restore();
+        }else if(c.type==='path'){
             ctx.fillStyle='#817d68';ctx.fillRect(c.x-.5,c.z-.5,1,1);
             for(const s of tile(c.x,c.z)){
                 ctx.fillStyle=s.color;ctx.beginPath();ctx.moveTo(...s.poly[0]);
@@ -543,10 +598,18 @@ function drawCottageGardenMap(ctx,earth,ground,x,z,widthMetres,heightMetres,pass
         }else if(c.type==='flowers'){
             ctx.fillStyle='#634e3b';ctx.fillRect(c.x-.5,c.z-.5,1,1);
             ctx.lineCap='round';
-            for(const [dx,dz] of edges(c,earth.landscape))for(let i=-1;i<=1;i++){
+            for(const [dx,dz] of edges(c,earth.landscape)){
+                const col=borderMaterials.indexOf(c.border);
+                if(ready&&col>=0){
+                    ctx.save();ctx.translate(c.x+dx*.45,c.z+dz*.45);ctx.rotate(Math.atan2(-dx,dz));
+                    ctx.drawImage(yardMap,col*256,256,256,128,-.5,-.062,1,.124);ctx.restore();
+                    continue;
+                }
+                for(let i=-1;i<=1;i++){
                 const ex=c.x+dx*.45+dz*i/3,ez=c.z+dz*.45+dx*i/3;
                 ctx.strokeStyle=i===0?'#a49a84':'#b2a58e';ctx.lineWidth=.105;
                 ctx.beginPath();ctx.moveTo(ex-dz*.101,ez-dx*.101);ctx.lineTo(ex+dz*.101,ez+dx*.101);ctx.stroke();
+                }
             }
         }else if(c.type==='willow'){
             ctx.fillStyle='rgba(49,63,37,.19)';ctx.beginPath();ctx.ellipse(c.x+.29,c.z+.31,1.87,1.18,.2,0,Math.PI*2);ctx.fill();

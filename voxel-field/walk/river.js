@@ -89,13 +89,13 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}) {
         if(now<bite||now>missed){
             reset();react('sad');show('Рыба ушла. Коснись воды для нового заброса.');return;
         }
-        const perch=Math.random()<.65;
-        const name=perch?'Окунь':'Форель';
-        if(!earth.recordCatch(perch?'perch':'trout')){
+        const roll=Math.random(),species=roll<.44?'perch':roll<.70?'trout':roll<.88?'salmon':'catfish';
+        const name=fishStock[species].name;
+        if(!earth.recordCatch(species)){
             show('Не удалось сохранить улов. Освободи место и попробуй снова.');return;
         }
-        cast.landing={start:now,name,perch};react('smile');
-        reward.setAttribute('data-art',perch?'fishing-perch':'fishing-trout');
+        cast.landing={start:now,name,species};react('smile');
+        reward.setAttribute('data-art',species==='trout'?'fishing-trout':'catch-'+species);
         landed={name,at:now+1.08};biting=false;show('');
     }
     function tap(x,z,now){

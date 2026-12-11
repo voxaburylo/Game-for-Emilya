@@ -219,3 +219,27 @@ body:has(#life-hud[hidden]) #gardening,body:has(#design[aria-expanded=true],#des
 #action-list.seed-catalog>button{grid-column:1/-1}
 #life-hud #action-list .seed-option{grid-column:auto;display:grid;grid-template-columns:1fr;justify-items:center;gap:2px;text-align:center;min-height:78px;padding:6px 3px;font-size:14px;--icon-size:30px}
 #life-hud #action-list .seed-option small{margin:0;text-align:center;font-size:12px}
+
+#landscape-menu h3{margin:10px 0 5px;font-size:15px}
+#landscape-menu{overflow:auto}
+[data-art^="yard-"]::before,[data-art^="catch-"]::before{background-size:contain;background-position:center}
+[data-art="yard-dirtPath"]{--sheet:url(../walk/models/yard-dirtPath.webp)}
+[data-art="yard-boardPath"]{--sheet:url(../walk/models/yard-boardPath.webp)}
+[data-art="yard-path"]{--sheet:url(../walk/models/yard-path.webp)}
+[data-art="yard-gravelPath"]{--sheet:url(../walk/models/yard-gravelPath.webp)}
+[data-art="yard-brickPath"]{--sheet:url(../walk/models/yard-brickPath.webp)}
+[data-art="yard-logEdge"]{--sheet:url(../walk/models/yard-logEdge.webp)}
+[data-art="yard-boardEdge"]{--sheet:url(../walk/models/yard-boardEdge.webp)}
+[data-art="yard-wovenEdge"]{--sheet:url(../walk/models/yard-wovenEdge.webp)}
+[data-art="yard-edge"]{--sheet:url(../walk/models/yard-edge.webp)}
+[data-art="yard-cutEdge"]{--sheet:url(../walk/models/yard-cutEdge.webp)}
+[data-art="catch-perch"]{--sheet:url(../walk/models/catch-perch.webp)}
+[data-art="catch-perchCooked"]{--sheet:url(../walk/models/catch-perchCooked.webp)}
+[data-art="catch-salmon"]{--sheet:url(../walk/models/catch-salmon.webp)}
+[data-art="catch-salmonCooked"]{--sheet:url(../walk/models/catch-salmonCooked.webp)}
+[data-art="catch-catfish"]{--sheet:url(../walk/models/catch-catfish.webp)}
+[data-art="catch-catfishCooked"]{--sheet:url(../walk/models/catch-catfishCooked.webp)}
+
+#landscape-menu .garden-options button{display:grid;grid-template-columns:auto 1fr;gap:1px 6px;padding:5px;text-align:left;align-content:center;overflow-wrap:anywhere}
+#landscape-menu .garden-options button::before{grid-row:1/3;--icon-size:32px}
+#landscape-menu .garden-options small{grid-column:2;color:#536553;font-size:12px}

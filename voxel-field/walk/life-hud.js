@@ -59,7 +59,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     const toggle=find('hero-toggle'),phone=find('sale-phone');
     const pantry=find('produce'),detail=find('pantry-detail'),note=find('food-note'),sales=find('sale-stock');
     const art={...Object.fromEntries(Object.keys(gardenCrops).map(id=>[id,'harvest-'+id])),fish:'fishing-silver-fish',
-        perch:'fishing-perch',trout:'fishing-trout',fishCooked:'kitchen-meal',perchCooked:'kitchen-meal',troutCooked:'kitchen-meal'};
+        perch:'catch-perch',salmon:'catch-salmon',catfish:'catch-catfish',trout:'fishing-trout',fishCooked:'kitchen-meal',perchCooked:'catch-perchCooked',salmonCooked:'catch-salmonCooked',catfishCooked:'catch-catfishCooked',troutCooked:'kitchen-meal'};
     const groups=[['Урожай',gardenCrops],['Улов',fishStock],['Готовые блюда',family.cooked]];
     let selected=null,visibleSatiety=-1,stockKey=null;
     const tiles=new Map();
