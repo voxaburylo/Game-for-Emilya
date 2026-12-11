@@ -118,7 +118,7 @@ async function mapWalk(world,earth,poses) {
     const life=lifeHud(earth,garden,p=>{fishing.interrupt();walkTo(p);});
     hint.textContent='Коснись земли, чтобы выбрать действие, или реки, чтобы рыбачить';
     document.querySelector('#center').onclick=()=>{x=-4;z=36;target=null;motionState.stop();garden.cancel();fishing.reset();};
-    const soilArt=new Image();soilArt.src='models/soil-work.webp';
+    const soilArt=new Image();soilArt.src='models/soil-turn.webp';
     const gardenViews=new Image();gardenViews.src='models/garden-crop-views.webp';
     const caughtIcons={};
     for(const id of ['salmon','perch','catfish']){
@@ -382,7 +382,7 @@ async function play() {
     const overlay=createPlotSelection(),light=createGardenLight(THREE,scene,world,ground,sun);
     const bedPixels=new Uint8Array(width*depth*4);
     const bedMap=new THREE.DataTexture(bedPixels,width,depth);bedMap.needsUpdate=true;
-    const soilArt=await texture('models/soil-work.webp');
+    const soilArt=await texture('models/soil-turn.webp');
     const soilStroke=new THREE.Vector4(0,0,-2,0);
     land.material.onBeforeCompile=shader=>{
         shader.uniforms.soilArt={value:soilArt};shader.uniforms.soilStroke={value:soilStroke};
@@ -412,10 +412,10 @@ async function play() {
                 vec2 axis=vec2(cos(angle),sin(angle));
                 vec2 within=vec2(dot(local,axis),dot(local,vec2(-axis.y,axis.x)))/(abs(axis.x)+abs(axis.y))+.5;
                 vec2 inset=mix(vec2(.007),vec2(.993),within);
-                float frame=max(0.,stage),first=floor(frame);
-                vec2 uv=(vec2(first,1.-mod(plot.x+plot.y,2.))+vec2(inset.x,1.-inset.y))/vec2(4.,2.);
+                float frame=max(0.,min(stage,1.)*3.+max(stage-1.,0.)),first=floor(frame);
+                vec2 uv=(vec2(first,1.-mod(plot.x+plot.y,2.))+vec2(inset.x,1.-inset.y))/vec2(6.,2.);
                 vec3 soil=texture2D(soilArt,uv).rgb;
-                if(fract(frame)>.001)soil=mix(soil,texture2D(soilArt,uv+vec2(.25,0.)).rgb,fract(frame));
+                if(fract(frame)>.001)soil=mix(soil,texture2D(soilArt,uv+vec2(1./6.,0.)).rgb,fract(frame));
                 soil*=1.+micro*.17+grit*.20+clamp(disturbedDepth*1.2,-.15,.12);
                 diffuseColor.rgb=mix(diffuseColor.rgb,soil,cover*clamp(stage+1.,0.,1.));
             }

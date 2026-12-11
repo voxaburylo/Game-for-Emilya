@@ -24,7 +24,7 @@ function digSoilStage(job){
     const fade=(a,b)=>{const u=Math.min(1,Math.max(0,(t-a)/(b-a)));return u*u*(3-2*u);};
     if(job.thrown)return 2+fade(.76,.94);
     if(job.volume)return 1+fade(.58,.67);
-    if(job.maxDepth>.012)return fade(.36,.48);
+    if(job.maxDepth>.012)return fade(.36,.57);
     return fade(.07,.31)-1;
 }
 function spadeSoilAngle(job){return Math.atan2(Math.cos(job.yaw),Math.sin(job.yaw));}
@@ -47,10 +47,22 @@ function bedClods(bed){
     }
     for(const c of pieces){
         const across=c.x,along=c.z;
+        c.delay=.19*(along+.5)+.12*random();
+        c.rise=(c.w<.07?.24:.12)+.12*random();
+        c.roll=(random()-.5)*2;
         c.x=along*dx+across*dz;c.z=along*dz-across*dx;
         c.yaw+=Math.PI/2-axis;
     }
     turnedClods.set(bed,pieces);return pieces;
+}
+
+// Crumbs lift out of the slice in sequence and roll onto its shoulders.
+function clodPose(bed,c){
+    const t=soilLooseness.get(bed)??1;
+    const u=Math.max(0,Math.min(1,(t-c.delay)/.73));
+    const arc=4*u*(1-u),spread=.58+.42*u;
+    return {x:bed.x+c.x*spread,z:bed.z+c.z*spread,lift:c.rise*arc,
+        size:Math.min(1,u*5),tilt:c.roll*arc};
 }
 
 function createTurnedSoil(THREE,scene,earth,ground){
@@ -76,28 +88,51 @@ function createTurnedSoil(THREE,scene,earth,ground){
         const mesh=new THREE.InstancedMesh(geom,material,limit*16);
         mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);groups.push(mesh);
     }
-    let rev=-1,lastX=Infinity,lastZ=Infinity;
+    let rev=-1,lastX=Infinity,lastZ=Infinity,lastTurning=null,lastImprint=-1;
+    const slots=new Map(),imprints=new Map();
+    function place(bed){
+        const pieces=bedClods(bed),indices=slots.get(bed);
+        if(!indices)return;
+        imprints.set(bed,bed.imprints);
+        pieces.forEach((c,n)=>{
+            const p=clodPose(bed,c);
+            pose.position.set(p.x,ground(p.x,p.z)-.009+p.lift,p.z);
+            pose.rotation.set(p.tilt,c.yaw,p.tilt*.37);
+            pose.scale.set(c.w*p.size,c.h*p.size,c.l*p.size);pose.updateMatrix();
+            tiltGardenBase(pose.matrix.elements,ground,p.x,p.z,.08);
+            groups[c.shape].setMatrixAt(indices[n],pose.matrix);
+        });
+    }
     return function update(x,z){
-        if(rev===earth.terrainRevision&&Math.hypot(x-lastX,z-lastZ)<2)return;
-        rev=earth.terrainRevision;lastX=x;lastZ=z;
-        const near=[];
-        for(const bed of earth.beds.values()){
-            const distance=(x-bed.x)**2+(z-bed.z)**2;
-            if(distance<24*24)near.push({distance,bed});
-        }
-        near.sort((a,b)=>a.distance-b.distance);
-        for(const mesh of groups)mesh.count=0;
-        for(const {bed} of near.slice(0,limit))for(const c of bedClods(bed)){
-            const px=bed.x+c.x,pz=bed.z+c.z;
-            pose.position.set(px,ground(px,pz)-.008,pz);
-            pose.rotation.set(0,c.yaw,0);pose.scale.set(c.w*.82,c.h*.82,c.l*.82);pose.updateMatrix();
-            tiltGardenBase(pose.matrix.elements,ground,px,pz,.08);
-            const mesh=groups[c.shape],i=mesh.count++;
-            mesh.setMatrixAt(i,pose.matrix);mesh.setColorAt(i,shade.setScalar(.75+.34*c.tint));
-        }
+        const rebuild=rev!==earth.terrainRevision||Math.hypot(x-lastX,z-lastZ)>=2;
+        if(rebuild){
+            rev=earth.terrainRevision;lastX=x;lastZ=z;
+            const near=[];
+            for(const bed of earth.beds.values()){
+                const distance=(x-bed.x)**2+(z-bed.z)**2;
+                if(distance<24*24)near.push({distance,bed});
+            }
+            near.sort((a,b)=>a.distance-b.distance);
+            slots.clear();imprints.clear();
+            for(const mesh of groups)mesh.count=0;
+            for(const {bed} of near.slice(0,limit)){
+                slots.set(bed,bedClods(bed).map(c=>{
+                    const mesh=groups[c.shape],i=mesh.count++;
+                    mesh.setColorAt(i,shade.setScalar(.74+.41*c.tint));
+                    return i;
+                }));
+                place(bed);
+            }
+        }else if(lastImprint!==earth.imprintRevision){
+            // Only the working bed and newly trodden beds move between rebuilds.
+            if(lastTurning&&lastTurning!==earth.turningBed)place(lastTurning);
+            if(earth.turningBed)place(earth.turningBed);
+            for(const bed of slots.keys())if(bed.imprints!==imprints.get(bed))place(bed);
+        }else return;
+        lastTurning=earth.turningBed;lastImprint=earth.imprintRevision;
         for(const mesh of groups){
             mesh.visible=mesh.count>0;mesh.instanceMatrix.needsUpdate=true;
-            if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+            if(rebuild&&mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
         }
     };
 }
@@ -105,14 +140,14 @@ function createTurnedSoil(THREE,scene,earth,ground){
 const soilTiles=new WeakMap();
 function drawSoilFrame(ctx,image,x,z,axis,stage){
     if(!image?.naturalWidth||stage<=-1)return;
-    const row=(x+z)&1,index=Math.max(0,Math.floor(stage));
+    const row=(x+z)&1,frame=Math.min(stage,1)*3+Math.max(stage-1,0),index=Math.max(0,Math.floor(frame));
     const extent=Math.abs(Math.cos(axis))+Math.abs(Math.sin(axis));
     ctx.save();ctx.translate(x,z);ctx.beginPath();ctx.rect(-.5,-.5,1,1);ctx.clip();
     ctx.rotate(axis);
     const paint=frame=>ctx.drawImage(image,frame*192,row*192,192,192,-extent/2,-extent/2,extent,extent);
     if(stage<0)ctx.globalAlpha=1+stage;
     paint(index);
-    if(stage>index){ctx.globalAlpha=stage-index;paint(index+1);}
+    if(frame>index){ctx.globalAlpha=frame-index;paint(index+1);}
     ctx.restore();
 }
 function drawTurnedSoil(ctx,bed,image,stage=3){
@@ -139,11 +174,13 @@ function drawTurnedSoil(ctx,bed,image,stage=3){
         ctx.drawImage(tile.canvas,bed.x-.5,bed.z-.5,1,1);ctx.restore();
     }
     for(const c of bedClods(bed)){
-        const x=bed.x+c.x,z=bed.z+c.z;
+        const p=clodPose(bed,c),x=p.x,z=p.z+.78*p.lift;
+        if(!p.size)continue;
+        ctx.save();ctx.translate(x,z);ctx.rotate(p.tilt*.45);ctx.scale(p.size,p.size);
         ctx.fillStyle=c.tint>.5?'#64462f':'#533a28';
-        ctx.beginPath();ctx.ellipse(x,z,c.w*.62,c.l*.62,c.yaw,0,2*Math.PI);ctx.fill();
+        ctx.beginPath();ctx.ellipse(0,0,c.w*.72,c.l*.62,c.yaw,0,2*Math.PI);ctx.fill();
         ctx.fillStyle=c.tint>.5?'#947050':'#846042';
-        ctx.beginPath();ctx.ellipse(x-.010,z+.012,c.w*.45,c.l*.45,c.yaw,0,2*Math.PI);ctx.fill();
+        ctx.beginPath();ctx.ellipse(-.010,.012,c.w*.52,c.l*.45,c.yaw,0,2*Math.PI);ctx.fill();ctx.restore();
     }
 }
 
@@ -162,7 +199,7 @@ function makeSoilField(bed,dirX=1,dirZ=0,slopeX=0,slopeZ=0){
         const width=Math.abs(across-crack);
         const lip=Math.min(1,5*(.5-Math.max(Math.abs(x),Math.abs(z))));
         const ends=Math.exp(-((along/.41)**4));
-        const furrows=111*Math.exp(-((width/.080)**2))+43*Math.exp(-(((width-.32)/.066)**2));
+        const furrows=152*Math.exp(-((width/.080)**2))+59*Math.exp(-(((width-.32)/.066)**2));
         const bite=Math.round(furrows*ends*lip);
         const bankNoise=.85+.15*Math.sin(i*7+j*3+bed.x);
         const weight=lip*bankNoise*Math.exp(-(((width-.166)/.090)**2)-((along/.39)**4));
@@ -181,7 +218,7 @@ function makeSoilField(bed,dirX=1,dirZ=0,slopeX=0,slopeZ=0){
             if(i+di===n||j+dj===n)continue;
             const other=k+di+dj*stride;
             const drop=h[k]-h[other]-(di*slopeX+dj*slopeZ)*1000/n;
-            const slip=Math.trunc(Math.sign(drop)*Math.max(0,Math.abs(drop)-78)*.28);
+            const slip=Math.trunc(Math.sign(drop)*Math.max(0,Math.abs(drop)-92)*.28);
             h[k]-=slip;h[other]+=slip;
         }
     }
@@ -194,7 +231,14 @@ function soilHeight(bed,x,z){
     const i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,k=j*soilWidth+i,h=bed.relief;
     const nw=h[k],ne=h[k+1],sw=h[k+soilWidth],se=h[k+soilWidth+1];
     const main=(i<soilSteps/2)===(j<soilSteps/2);
-    const metres=.001*(soilLooseness.get(bed)??1);
+    const time=soilLooseness.get(bed);
+    let metres=.001;
+    if(time!==undefined){
+        // A roll travels along the blade cut. Each section swells then settles.
+        const along=(x-bed.x)*Math.cos(bed.furrowAngle)+(z-bed.z)*Math.sin(bed.furrowAngle);
+        const u=Math.max(0,Math.min(1,(time-.24*(along+.72))/.65));
+        metres*=u*u*(3-2*u)+.48*Math.sin(Math.PI*u)**2;
+    }
     if(main)return metres*(a>b?nw*(1-a)+ne*(a-b)+se*b:nw*(1-b)+sw*(b-a)+se*a);
     return metres*(a+b<=1?nw*(1-a-b)+ne*a+sw*b:se*(a+b-1)+sw*(1-a)+ne*(1-b));
 }

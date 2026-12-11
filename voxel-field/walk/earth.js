@@ -245,8 +245,8 @@ function forestEarth(world){
     function deform(bed){dirtyPatches.add(bed);imprintRevision++;}
     function settleTurn(dt){
         if(!turning)return;
-        turnTime=Math.min(1,turnTime+dt/.38);
-        soilLooseness.set(turning,turnTime*turnTime*(3-2*turnTime));deform(turning);
+        turnTime=Math.min(1,turnTime+dt/.87);
+        soilLooseness.set(turning,turnTime);deform(turning);
         if(turnTime===1){soilLooseness.delete(turning);turning=null;}
     }
     function footprint(x,z,yaw){
@@ -386,7 +386,7 @@ function forestEarth(world){
         }
         revision++;return true;
     }
-    return {family,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {family,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
