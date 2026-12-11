@@ -978,7 +978,16 @@ ${groundDetailShader}
     ringVertices.setUsage(THREE.DynamicDrawUsage);
     focusRing.frustumCulled=false;
     let ringRevision=-1,ringImprint=-1;
-    scene.add(focusRing);
+    scene.add(focusRing);focusRing.visible=false;
+    // The chosen resident is marked by a green crystal that floats and turns above the head.
+    const crystal=new THREE.Group();
+    {
+        const gem=new THREE.OctahedronGeometry(.12,0);gem.scale(1,1.85,1);
+        const body=new THREE.Mesh(gem,new THREE.MeshPhongMaterial({color:0x3fd25e,emissive:0x1d7a32,emissiveIntensity:.55,specular:0xd8ffe0,shininess:90,flatShading:true,transparent:true,opacity:.93}));
+        const glow=new THREE.Mesh(new THREE.OctahedronGeometry(.16,0).scale(1,1.85,1),new THREE.MeshBasicMaterial({color:0x8dffa6,transparent:true,opacity:.18,depthWrite:false}));
+        crystal.add(body,glow);crystal.renderOrder=5;scene.add(crystal);
+    }
+    let headHeight=0;
     const axe=makeWoodAxe();axe.visible=false;scene.add(axe);
     const logs=groundTimber(scene,earth,ground);
     let falling=null,felledCount=earth.felled.size;
@@ -1425,8 +1434,11 @@ ${groundDetailShader}
         const ahead=fishReach*viewBlend;
         camera.lookAt(fc.x+Math.sin(fishHeading)*ahead,focusHeight+(freeCam?.6:1.4)-viewBlend*.48,fc.z+Math.cos(fishHeading)*ahead);
         camera.updateMatrixWorld();
-        focusRing.visible=ground(p.x,p.z)>=riverLevel-.05;
-        if(focusRing.visible&&(focusRing.position.x!==p.x||focusRing.position.z!==p.z||earth.hole||
+        if(!headHeight&&resident){const box=new THREE.Box3().setFromObject(resident);if(box.max.y-box.min.y>.5)headHeight=box.max.y-box.min.y;}
+        crystal.position.set(p.x,resident.position.y+(headHeight||1.7)+.2+Math.sin(elapsed*2.2)*.05,p.z);
+        crystal.rotation.y=elapsed*1.4;
+        focusRing.visible=false;
+        if(false&&(focusRing.position.x!==p.x||focusRing.position.z!==p.z||earth.hole||
             ringRevision!==earth.revision||ringImprint!==earth.imprintRevision)){
             ringRevision=earth.revision;ringImprint=earth.imprintRevision;
             focusRing.position.set(p.x,floor(p.x,p.z),p.z);
