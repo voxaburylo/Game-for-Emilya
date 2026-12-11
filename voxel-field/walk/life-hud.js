@@ -52,6 +52,23 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                 button.className='seed-option';
                 button.setAttribute('aria-label',(areaSeeds?'Засеять площадь':'Посадить')+' · '+c.name+', ₵ '+c.price+' за клетку, рост '+c.seconds+' с');
             }
+        }
+        if(bed&&areaSeeds){
+        }else if(bed){
+            // Neighbouring beds (side by side) form one garden plot.
+            const plot=[],seen=new Set([bed.x+','+bed.z]),queue=[bed];
+            while(queue.length){
+                const b=queue.pop();plot.push(b);
+                for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
+                    const n=earth.bedAt(b.x+dx,b.z+dz),key=(b.x+dx)+','+(b.z+dz);
+                    if(n&&!seen.has(key)){seen.add(key);queue.push(n);}
+                }
+            }
+            const loss=c=>c.some(b=>b.crop)?' · посадки пропадут':'';
+            // Shown first, so they are not lost below the long list of seeds.
+            const fill=[row('Засыпать грядку','Вернуть траву'+loss([bed]),'cancel',()=>earth.fillBeds([bed]))];
+            if(plot.length>1)fill.push(row('Засыпать весь огород',plot.length+' клеток · вернуть траву'+loss(plot),'cancel',()=>earth.fillBeds(plot)));
+            list.prepend(...fill);
         }else if(!earth.landscapeAt(p.x,p.z)&&earth.workable(p.x,p.z)){
             if(!family.tools.spade)row('Купить лопату','В инструменты · ₵ '+handTools.spade.price,'garden-spade',()=>garden.showPage('tools'));
             else {
