@@ -864,8 +864,10 @@ async function play() {
     }
 
     const wildlife=createWildlife(world),animals=wildlife.animals;
-    stage.textContent='Загружаем персонажа и животных…';
-    const [person]=await Promise.all([spawn('resident'),...animals.map(async a=>{a.actor=await spawn(a.type);})]);
+    stage.textContent='Загружаем персонажа…';
+    // Only the resident is needed to start playing; animals arrive in the background.
+    const person=await spawn('resident');
+    animals.forEach(a=>{spawn(a.type).then(actor=>{a.actor=actor;}).catch(()=>{});});
     const resident=person.body;
     resident.rotation.order='YXZ';
     const joints=person.joints;
@@ -1218,6 +1220,7 @@ async function play() {
         }
         wildlife.update(dt,p);
         for(const a of animals){
+            if(!a.actor)continue;
             a.actor.body.position.set(a.x,floor(a.x,a.z),a.z);
             a.actor.body.rotation.y=a.yaw+Math.PI;
             a.actor.play(a.mood,a.rate,dt);
