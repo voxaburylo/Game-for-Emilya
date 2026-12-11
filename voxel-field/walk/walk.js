@@ -1247,12 +1247,13 @@ ${paint.bedShader}
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;paceRenderer(dt);fieldWind.update(elapsed);
         furniture.update();syncPanelButton();updateWallView();net.update(dt);
         const editing=garden.building||garden.enabled||furniture.active||decor.active;
-        const f=garden.building?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
-        const h=garden.building?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
+        const f=garden.building||city.busy?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
+        const h=garden.building||city.busy?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
         const steering=followCamera.heading(yaw);
         let dx=f*Math.sin(steering)-h*Math.cos(steering),dz=f*Math.cos(steering)+h*Math.sin(steering);
         const p=resident.position;
         if(f||h)target=null;
+        if(city.busy)target=city.goal;
         let remaining=null;
         if(target){
             dx=target.x-p.x;dz=target.z-p.z;remaining=Math.hypot(dx,dz);
@@ -1277,7 +1278,7 @@ ${paint.bedShader}
                 if(!field.home(p.x,p.z)){
                     const slide=field.collide(p.x,p.z,earth.felled,x,z);
                     p.x=slide.x;p.z=slide.z;
-                    const wall=city.collide(p.x,p.z,x,z);if(wall){p.x=wall.x;p.z=wall.z;}
+                    const wall=city.collide(p.x,p.z,x,z);if(wall&&!city.busy){p.x=wall.x;p.z=wall.z;}
                 }
                 const next=earth.wallMove(x,z,p.x,p.z);p.x=next.x;p.z=next.z;
             }
@@ -1292,7 +1293,7 @@ ${paint.bedShader}
                 resident.rotation.y+=clamp(Math.atan2(Math.sin(turn),Math.cos(turn)),-dt*9,dt*9);
             }
         }
-        city.update(dt,p);
+        city.update(dt,p,resident);
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;
         strideSpeed+=(measured-strideSpeed)*(-Math.expm1(-dt*12));
         const pace=strideSpeed;

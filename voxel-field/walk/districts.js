@@ -155,6 +155,11 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
             }
             const pts=P.samples.map(s=>new T.Vector3(s.x,(s.bridge?P.deckY:field.mapHeight(s.x,s.z))+.7,s.z));
             group.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts),pts.length,1.6,4,false),new T.MeshStandardMaterial({color:0x5c5f63,roughness:.9})));
+            const dirtM=new T.MeshStandardMaterial({color:0xa98a5e,roughness:1});
+            for(const r of P.dirt){
+                const dp=r.samples.filter((_,i)=>i%2===0||i===r.samples.length-1).map(s=>new T.Vector3(s.x,(s.bridge?s.y:field.mapHeight(s.x,s.z))+.6,s.z));
+                group.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(dp),dp.length,1.1,4,false),dirtM));
+            }
             const sq=new T.Mesh(new T.BoxGeometry(P.square.x1-P.square.x0,.6,P.square.z1-P.square.z0),new T.MeshStandardMaterial({color:0xcbbfa8}));
             sq.position.set((P.square.x0+P.square.x1)/2,P.level+.3,(P.square.z0+P.square.z1)/2);group.add(sq);
         }

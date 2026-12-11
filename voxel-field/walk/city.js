@@ -9,8 +9,8 @@ const cityPlan=(()=>{
     const pad={x0:38,x1:92,z0:-15,z1:25,blend:14};
     const street={z:7,x0:36,x1:92,half:3.5,walk:2.5};
     // Дорога: точки [x,z,высота]. Между B0 и B1 — мост.
-    const key=[[-10.5,18.3,9.25],[-10,15,9.1],[-8,12.5,deckY],[11,10.5,deckY],[20,8.6,9.1],[30,7.4,9.25],[street.x0,street.z,level],[street.x1,street.z,level]];
-    const bridge={a:2,b:3,half:3.8,rail:3.35};
+    const key=[[-13.5,14.6,9.1],[-8,12.5,deckY],[11,10.5,deckY],[20,8.6,9.1],[30,7.4,9.25],[street.x0,street.z,level],[street.x1,street.z,level]];
+    const bridge={a:1,b:2,half:3.8,rail:3.35};
     // Сглаженная линия дороги через каждые ~1 м (мост остаётся прямым).
     const samples=[];
     function push(x,z,y,onBridge){samples.push({x,z,y,bridge:onBridge});}
@@ -34,6 +34,17 @@ const cityPlan=(()=>{
         }
     }
     push(...key[key.length-1],false);
+    // Even spacing of about 1 m along the whole road.
+    {
+        const src=samples.splice(0),out=[src[0]];let carry=0;
+        for(let i=0;i<src.length-1;i++){
+            const a=src[i],b=src[i+1],l=Math.hypot(b.x-a.x,b.z-a.z);let t=1-carry;
+            while(t<=l){const k=t/l;out.push({x:a.x+(b.x-a.x)*k,z:a.z+(b.z-a.z)*k,y:a.y+(b.y-a.y)*k,bridge:a.bridge&&b.bridge});t+=1;}
+            carry=l-(t-1);
+        }
+        const end=src[src.length-1];if(Math.hypot(end.x-out[out.length-1].x,end.z-out[out.length-1].z)>.3)out.push(end);else out[out.length-1]=end;
+        samples.push(...out);
+    }
     const B0=key[bridge.a],B1=key[bridge.b],bx=B1[0]-B0[0],bz=B1[1]-B0[1],blen=Math.hypot(bx,bz);
     const bdir={x:bx/blen,z:bz/blen,len:blen};
     const buildings=[
@@ -47,59 +58,107 @@ const cityPlan=(()=>{
     const board={x:57.2,z:-0.2,w:2.6,d:.5};
     const center={x:64,z:4};
     const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
-    function nearest(x,z){
-        let best=Infinity,y=level,onBridge=false;
-        for(let i=0;i<samples.length-1;i++){
-            const a=samples[i],b=samples[i+1],dx=b.x-a.x,dz=b.z-a.z,l2=dx*dx+dz*dz;
-            const t=l2?Math.max(0,Math.min(1,((x-a.x)*dx+(z-a.z)*dz)/l2)):0;
-            const d=Math.hypot(x-a.x-dx*t,z-a.z-dz*t);
-            if(d<best){best=d;y=a.y+(b.y-a.y)*t;onBridge=a.bridge;}
+    // All roads: the asphalt one and the dirt roads to the districts (city-roads.js).
+    const dirt=(typeof cityDirtRoads==='undefined'?[]:cityDirtRoads).map(r=>({
+        ...r,kind:'dirt',half:1.7,core:2.4,blend:5,
+        samples:r.pts.map(([x,z,y,b])=>({x,z,y,bridge:!!b})),
+    }));
+    const roads=[{kind:'asphalt',to:'Центр',half:street.half,core:4.5,blend:7.5,samples},...dirt];
+    // Bridges: the stone one into town and a small wooden one wherever a dirt road meets water.
+    const bridges=[{a:B0,b:B1,y:deckY,half:bridge.half,rail:bridge.rail,stone:true}];
+    for(const r of dirt){
+        const s=r.samples;
+        for(let i=0;i<s.length;i++){
+            if(!s[i].bridge||s[i-1]?.bridge)continue;
+            let e=i;while(s[e+1]?.bridge)e++;
+            const a=s[i],b=s[e];
+            bridges.push({a:[a.x,a.z],b:[b.x,b.z],y:s[i].y,half:1.9,rail:1.5,stone:false,road:r});
         }
-        return {d:best,y,bridge:onBridge};
     }
-    const outsideRect=(x,z,r)=>Math.hypot(Math.max(r.x0-x,0,x-r.x1),Math.max(r.z0-z,0,z-r.z1));
-    // Coarse limits so the rest of the world pays almost nothing.
-    const bound={x0:-24,x1:108,z0:-32,z1:42};
+    for(const b of bridges){const dx=b.b[0]-b.a[0],dz=b.b[1]-b.a[1],l=Math.hypot(dx,dz);b.dir={x:dx/l,z:dz/l,len:l};}
+    // Round little squares where a dirt road reaches its district: the road never just stops.
+    const ends=dirt.map(r=>{const p=r.samples[r.samples.length-1];return {x:p.x,z:p.z,y:p.y,r:4.5,name:r.to};});
+    // Spatial index of road pieces in 8 m cells so the ground can ask quickly.
+    const CELL=8,index=new Map(),reach=12;
+    let bx0=Infinity,bx1=-Infinity,bz0=Infinity,bz1=-Infinity;
+    roads.forEach((r,ri)=>{
+        for(let i=0;i<r.samples.length-1;i++){
+            const a=r.samples[i],b=r.samples[i+1];
+            const x0=Math.floor((Math.min(a.x,b.x)-reach)/CELL),x1=Math.floor((Math.max(a.x,b.x)+reach)/CELL);
+            const z0=Math.floor((Math.min(a.z,b.z)-reach)/CELL),z1=Math.floor((Math.max(a.z,b.z)+reach)/CELL);
+            for(let cz=z0;cz<=z1;cz++)for(let cx=x0;cx<=x1;cx++){const k=cx+','+cz;if(!index.has(k))index.set(k,[]);index.get(k).push(ri,i);}
+            bx0=Math.min(bx0,a.x);bx1=Math.max(bx1,a.x);bz0=Math.min(bz0,a.z);bz1=Math.max(bz1,a.z);
+        }
+    });
+    const bound={x0:Math.min(bx0,pad.x0)-reach-pad.blend,x1:Math.max(bx1,pad.x1)+reach+pad.blend,z0:Math.min(bz0,pad.z0)-reach-pad.blend,z1:Math.max(bz1,pad.z1)+reach+pad.blend};
     const inBound=(x,z)=>x>=bound.x0&&x<=bound.x1&&z>=bound.z0&&z<=bound.z1;
-    // Shape the terrain: level ground for the town and a gentle bed for the road.
-    // homeGap is how far the point is from the home plot (0 on its rim).
+    // Nearest point of each road near (x,z): [{road,d,y,bridge}], closest first.
+    function near(x,z){
+        const list=index.get(Math.floor(x/CELL)+','+Math.floor(z/CELL));if(!list)return [];
+        const best=new Map();
+        for(let n=0;n<list.length;n+=2){
+            const r=roads[list[n]],i=list[n+1],a=r.samples[i],b=r.samples[i+1],dx=b.x-a.x,dz=b.z-a.z,l2=dx*dx+dz*dz;
+            const t=l2?Math.max(0,Math.min(1,((x-a.x)*dx+(z-a.z)*dz)/l2)):0;
+            const d=Math.hypot(x-a.x-dx*t,z-a.z-dz*t),o=best.get(r);
+            if(!o||d<o.d)best.set(r,{road:r,d,y:a.y+(b.y-a.y)*t,bridge:a.bridge&&b.bridge||a.bridge&&t<.5||b.bridge&&t>=.5});
+        }
+        return [...best.values()].sort((p,q)=>p.d-q.d);
+    }
+    function nearest(x,z){return near(x,z)[0]||{d:Infinity,y:level,bridge:false,road:null};}
+    const outsideRect=(x,z,r)=>Math.hypot(Math.max(r.x0-x,0,x-r.x1),Math.max(r.z0-z,0,z-r.z1));
+    // Shape the terrain: level ground for the town, a gentle bed for every road, flat
+    // little squares at the road ends. homeGap is how far the point is from the home plot.
     function shape(x,z,h,homeGap){
         if(!inBound(x,z))return h;
         const fade=smooth(0,6,homeGap);
         const p=outsideRect(x,z,pad);
         if(p<pad.blend)h+=(level-h)*(1-smooth(0,pad.blend,p))*fade;
-        const r=nearest(x,z);
-        // Near the bridge the ground is only cut down to the deck, never raised.
-        if(r.d<12&&(!r.bridge||h>r.y)){
-            let w=1-smooth(4.5,12,r.d);
-            // Never fill the river: the bridge carries the road over the water.
-            if(r.y>h)w*=smooth(riverLevel+.4,riverLevel+2.2,h);
+        for(const e of ends){
+            const d=Math.hypot(x-e.x,z-e.z);
+            if(d<e.r+5)h+=(e.y-h)*(1-smooth(e.r,e.r+5,d));
+        }
+        // Dirt first, asphalt last: where they meet, the asphalt wins.
+        const hits=near(x,z).sort((a,b)=>(a.road.kind==='asphalt')-(b.road.kind==='asphalt')||b.d-a.d);
+        for(const r of hits){
+            const R=r.road;
+            if(r.d>=R.core+R.blend||r.bridge&&h<=r.y)continue;
+            let w=1-smooth(R.core,R.core+R.blend,r.d);
+            // Never fill the river: bridges carry the roads over the water.
+            if(r.y>h)w*=smooth(riverLevel+.1,riverLevel+.9,h);
             h+=(r.y-h)*w*fade;
         }
         return h;
     }
-    // Height of the bridge deck under (x,z), or null when not on it.
+    const onBridge=(b,x,z)=>{const ox=x-b.a[0],oz=z-b.a[1];return [ox*b.dir.x+oz*b.dir.z,-ox*b.dir.z+oz*b.dir.x];};
+    // Height of a bridge deck under (x,z), or null when not on one.
     function deck(x,z){
         if(!inBound(x,z))return null;
-        const ox=x-B0[0],oz=z-B0[1],t=ox*bdir.x+oz*bdir.z,s=-ox*bdir.z+oz*bdir.x;
-        return t>=-.5&&t<=bdir.len+.5&&Math.abs(s)<=bridge.half?deckY:null;
+        for(const b of bridges){
+            const [t,s]=onBridge(b,x,z);
+            if(t>=-.5&&t<=b.dir.len+.5&&Math.abs(s)<=b.half)return b.y;
+        }
+        return null;
     }
-    // No wild trees or rocks on the town, the road or the bridge.
+    // No wild trees or rocks on the town, the roads, the bridges and the road ends.
     function clear(x,z){
         if(!inBound(x,z))return false;
         if(outsideRect(x,z,pad)<5)return true;
-        return nearest(x,z).d<7.5;
+        for(const e of ends)if(Math.hypot(x-e.x,z-e.z)<e.r+3)return true;
+        const r=nearest(x,z);
+        return r.d<(r.road?.kind==='asphalt'?7.5:r.road?r.road.half+2.4:0);
     }
-    // Asphalt, paving, the square and the houses: no wild grass grows through them.
+    // Asphalt, paving, dirt, the square and the houses: no wild grass grows through them.
     function paved(x,z){
         if(!inBound(x,z))return false;
         const m=.6,S=street;
         if(x>S.x0-1&&x<S.x1+1&&Math.abs(z-S.z)<S.half+S.walk+m)return true;
         if(x>square.x0-m&&x<square.x1+m&&z>square.z0-m&&z<square.z1+m)return true;
         for(const b of buildings)if(x>b.x0-m&&x<b.x1+m&&z>b.z0-m&&z<b.z1+m)return true;
-        return nearest(x,z).d<street.half+1.2;
+        for(const e of ends)if(Math.hypot(x-e.x,z-e.z)<e.r+.6)return true;
+        const r=nearest(x,z);
+        return !!r.road&&r.d<r.road.half+(r.road.kind==='asphalt'?1.2:.5);
     }
-    // Keep the resident out of walls, the fountain, the notice board and off the bridge rails.
+    // Keep the resident out of walls, the fountain, the notice board and off the bridge sides.
     function collide(x,z,oldX,oldZ){
         if(!inBound(x,z))return null;
         let moved=false;
@@ -117,16 +176,16 @@ const cityPlan=(()=>{
             const ex=bw-Math.abs(x-board.x),ez=bd-Math.abs(z-board.z);
             if(ex<ez)x+=Math.sign(x-board.x||1)*ex;else z+=Math.sign(z-board.z||1)*ez;moved=true;
         }
-        // Bridge rails: on the deck, stay between them.
-        const st=(px,pz)=>{const ox=px-B0[0],oz=pz-B0[1];return [ox*bdir.x+oz*bdir.z,-ox*bdir.z+oz*bdir.x];};
-        const [t0,s0]=st(oldX,oldZ),[t1,s1]=st(x,z);
-        if(t1>.3&&t1<bdir.len-.3&&Math.abs(s0)<=bridge.rail&&Math.abs(s1)>bridge.rail){
-            const s=Math.sign(s1)*bridge.rail;
-            x=B0[0]+bdir.x*t1-bdir.z*s;z=B0[1]+bdir.z*t1+bdir.x*s;moved=true;
+        for(const b of bridges){
+            const [t0,s0]=onBridge(b,oldX,oldZ),[t1,s1]=onBridge(b,x,z);
+            if(t1>.3&&t1<b.dir.len-.3&&Math.abs(s0)<=b.rail&&Math.abs(s1)>b.rail){
+                const s=Math.sign(s1)*b.rail;
+                x=b.a[0]+b.dir.x*t1-b.dir.z*s;z=b.a[1]+b.dir.z*t1+b.dir.x*s;moved=true;
+            }
         }
         return moved?{x,z}:null;
     }
-    return {level,deckY,pad,street,key,samples,bridge,B0,B1,bdir,buildings,square,fountain,board,center,shape,deck,clear,paved,collide,nearest,inBound};
+    return {level,deckY,pad,street,key,samples,roads,dirt,bridges,ends,bridge,B0,B1,bdir,buildings,square,fountain,board,center,shape,deck,clear,paved,collide,nearest,near,inBound};
 })();
 
 function createCity(THREE,scene,{ground,mobile}){
@@ -189,7 +248,7 @@ function createCity(THREE,scene,{ground,mobile}){
     const L=P.level;
 
     // ---------- road ribbon (draped on the shaped ground, over the deck on the bridge) ----------
-    function ribbon(points,half,lift,material,uScale,vScale,from=-half,to=half){
+    function ribbon(points,half,lift,material,uScale,vScale,from=-half,to=half,parent=root){
         const pos=[],uv=[],idx=[];let run=0;
         for(let i=0;i<points.length;i++){
             const a=points[Math.max(0,i-1)],b=points[Math.min(points.length-1,i+1)];
@@ -204,7 +263,7 @@ function createCity(THREE,scene,{ground,mobile}){
         const g=new THREE.BufferGeometry();
         g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
         g.setIndex(idx);g.computeVertexNormals();
-        const m=new THREE.Mesh(g,material);m.matrixAutoUpdate=false;m.receiveShadow=true;root.add(m);return m;
+        const m=new THREE.Mesh(g,material);m.matrixAutoUpdate=false;m.receiveShadow=true;parent.add(m);return m;
     }
     const road=P.samples;
     ribbon(road,P.street.half,.05,mat.asphalt,7,7);
@@ -250,6 +309,15 @@ function createCity(THREE,scene,{ground,mobile}){
         for(let i=0;i<8;i++){g.fillStyle=i%2?b:a;g.fillRect(i*16,0,16,16);}
         const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;
     }
+    function hallTexture(){
+        const c=document.createElement('canvas');c.width=64;c.height=128;const g=c.getContext('2d');
+        const v=g.createLinearGradient(0,0,0,128);v.addColorStop(0,'#6b4a2c');v.addColorStop(.55,'#e8c58c');v.addColorStop(.72,'#b98d58');v.addColorStop(1,'#5a3f27');
+        g.fillStyle=v;g.fillRect(0,0,64,128);
+        const r=g.createRadialGradient(32,40,2,32,40,40);r.addColorStop(0,'#fff3d0cc');r.addColorStop(1,'#fff3d000');g.fillStyle=r;g.fillRect(0,0,64,128);
+        const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;
+    }
+    const doors=[];
+    const doorGlass=new THREE.MeshPhongMaterial({color:0x5d7a86,specular:0xb8d0da,shininess:90,transparent:true,opacity:.55});
     for(const b of P.buildings){
         const w=b.x1-b.x0,d=b.z1-b.z0,cx=(b.x0+b.x1)/2,cz=(b.z0+b.z1)/2,base=L+.05;
         const g=new THREE.Group();g.position.set(cx,base,cz);g.rotation.y=b.face>0?0:Math.PI;root.add(g);
@@ -272,10 +340,10 @@ function createCity(THREE,scene,{ground,mobile}){
         const doorW=1.4,doorH=2.4;
         const shopW=(w-doorW-2.4)/2;
         if(b.id==='office'||b.id==='hospital'){
-            glassBox(doorW*1.4,doorH,0,doorH/2+.1,fz+.02);frame(doorW*1.4,doorH,0,doorH/2+.1,fz+.05);
+            frame(doorW*1.4,doorH,0,doorH/2+.1,fz+.05);
             for(const s of [-1,1])for(let k=1;k<=Math.floor((w/2-1.6)/2.2);k++){const x=s*(1.2+k*2.1);glassBox(1.2,1.5,x,1.55,fz+.02);frame(1.2,1.5,x,1.55,fz+.05);}
         }else{
-            glassBox(doorW,doorH,0,doorH/2+.1,fz+.02);frame(doorW,doorH,0,doorH/2+.1,fz+.05);
+            frame(doorW,doorH,0,doorH/2+.1,fz+.05);
             for(const s of [-1,1]){const x=s*(doorW/2+.5+shopW/2);glassBox(shopW,2.1,x,1.55,fz+.02);frame(shopW,2.1,x,1.55,fz+.05);}
         }
         for(let f=1;f<floors;f++){
@@ -293,6 +361,21 @@ function createCity(THREE,scene,{ground,mobile}){
         tm.mesh(trim)&&g.add(...root.children.splice(-1));
         gm.mesh(mat.glass)&&g.add(...root.children.splice(-1));
         rm.mesh(mat.roof)&&g.add(...root.children.splice(-1));
+        // The door: a warm lit hall behind it and a glass leaf that swings inwards.
+        {
+            const dw=b.id==='office'||b.id==='hospital'?doorW*1.4:doorW;
+            const hall=new THREE.Mesh(new THREE.PlaneGeometry(dw,doorH),new THREE.MeshBasicMaterial({map:hallTexture()}));
+            hall.position.set(0,doorH/2+.1,fz+.015);g.add(hall);
+            const hinge=new THREE.Group();hinge.position.set(-dw/2,doorH/2+.1,fz+.04);g.add(hinge);
+            const leafTrim=lambert({color:b.trim}),edge=.09;
+            const pane=new THREE.Mesh(new THREE.BoxGeometry(dw-2*edge,doorH-2*edge,.03),doorGlass);pane.position.x=dw/2;hinge.add(pane);
+            for(const [w2,h2,x2,y2] of [[dw,edge,dw/2,doorH/2-edge/2],[dw,edge,dw/2,-doorH/2+edge/2],[edge,doorH,edge/2,0],[edge,doorH,dw-edge/2,0]]){
+                const m=new THREE.Mesh(new THREE.BoxGeometry(w2,h2,.06),leafTrim);m.position.set(x2,y2,0);hinge.add(m);
+            }
+            const handle=new THREE.Mesh(new THREE.BoxGeometry(.05,.5,.1),mat.metal||lambert({color:0x9a9a9a}));handle.position.set(dw-.2,0,.05);hinge.add(handle);
+            const s=b.face>0?1:-1;
+            doors.push({b,hinge,x:cx,z:s>0?b.z1:b.z0,s,open:0});
+        }
         // Name sign above the ground floor.
         const signW=Math.min(w-1,b.cross?6.2:4.6);
         const sign=new THREE.Mesh(new THREE.PlaneGeometry(signW,signW*96/512),lambert({map:shopfrontSign(b.name.toUpperCase(),b.sign,b.cross)}));
@@ -359,10 +442,63 @@ function createCity(THREE,scene,{ground,mobile}){
     const headGeo=new THREE.BoxGeometry(.34,.16,.55);headGeo.translate(0,4.25,.95);
     const lightGeo=new THREE.BoxGeometry(.26,.03,.42);lightGeo.translate(0,4.16,.95);
     const dummy=new THREE.Object3D();
+    // Simple poles show at once; the real cast-iron lamps replace them when loaded.
+    const simpleLamps=[];
     for(const [geo,m] of [[poleGeo,mat.iron],[armGeo,mat.iron],[headGeo,mat.iron],[lightGeo,mat.bulb]]){
         const im=new THREE.InstancedMesh(geo,m,lamps.length);
         lamps.forEach(([x,z,ry],i)=>{dummy.position.set(x,ground(x,z),z);dummy.rotation.set(0,ry,0);dummy.updateMatrix();im.setMatrixAt(i,dummy.matrix);});
-        root.add(im);
+        im.computeBoundingSphere();root.add(im);simpleLamps.push(im);
+    }
+    // Real 3D models from Poly Haven (CC0), simplified for phones, drawn as instances:
+    // one draw call per part however many there are.
+    const gltf=THREE.GLTFLoader?new THREE.GLTFLoader():null;
+    const at=(x,y,z,ry=0,sc=1)=>new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),ry),new THREE.Vector3(sc,sc,sc));
+    function instances(url,placed,parent,done){
+        if(!gltf||!placed.length)return;
+        gltf.load(url,g=>{
+            g.scene.updateMatrixWorld(true);const made=[];
+            g.scene.traverse(o=>{
+                if(!o.isMesh)return;
+                const im=new THREE.InstancedMesh(o.geometry,o.material,placed.length);
+                placed.forEach((m,i)=>im.setMatrixAt(i,new THREE.Matrix4().multiplyMatrices(m,o.matrixWorld)));
+                im.computeBoundingSphere();parent.add(im);made.push(im);
+            });
+            done&&done(made);
+        },undefined,()=>{});
+    }
+    instances('city/street-lamp.glb',lamps.map(([x,z,ry])=>at(x,ground(x,z),z,ry)),root,()=>{
+        for(const im of simpleLamps){root.remove(im);im.dispose();}
+    });
+    // Wall lanterns beside every door.
+    const lanterns=[];
+    for(const b of P.buildings){
+        const cx=(b.x0+b.x1)/2,cz=(b.z0+b.z1)/2,fz=cz+b.face*(b.z1-b.z0)/2,ry=b.face>0?0:Math.PI;
+        const off=b.id==='office'||b.id==='hospital'?1.5:1.15;
+        for(const sd of [-1,1])lanterns.push(at(cx+sd*off*b.face,L+2.15,fz,ry));
+    }
+    instances('city/wall-lantern.glb',lanterns,root);
+    // Wooden planters with shrubs on the square, and café tables on the pavement.
+    const planters=[[sq.x0+1,sq.z0+1,0],[sq.x1-1,sq.z0+1,0],[sq.x0+.8,sq.z1-1.2,Math.PI/2],[sq.x1-.8,sq.z1-1.2,Math.PI/2]];
+    instances('city/planter.glb',planters.map(([x,z,ry])=>at(x,L+.1,z,ry,1.5)),root);
+    {
+        const leaves=merger(),bloom=merger(),leaf=new THREE.IcosahedronGeometry(.26,1),flower=new THREE.IcosahedronGeometry(.07,0);
+        for(const [x,z,ry] of planters){
+            const ax=Math.cos(ry),az=-Math.sin(ry);
+            for(let k=-2;k<=2;k++){
+                const px=x+ax*k*.25,pz=z+az*k*.25;leaves.add(leaf,px,L+.72+(k%2)*.04,pz,k);
+                for(let f=0;f<3;f++)bloom.add(flower,px+Math.sin(k*3+f*2)*.18,L+.9+f*.03,pz+Math.cos(k*5+f)*.12);
+            }
+        }
+        leaves.mesh(lambert({color:0x4f7d3a}));bloom.mesh(lambert({color:0xe6a8c0}));
+    }
+    instances('city/cafe-table.glb',[at(79.2,L+.13,2.2,.3),at(82.6,L+.13,2.25,-.2)],root);
+    // Round litter bins.
+    {
+        const bins=merger(),bin=new THREE.CylinderGeometry(.27,.24,.85,14,1),rim=new THREE.TorusGeometry(.27,.03,6,16);
+        for(const [x,z] of [[53,2],[75.5,2],[60,12.3],[68,12.3],[S.x0+1,S.z+S.half+1.2]]){
+            bins.add(bin,x,L+.55,z);bins.add(rim,x,L+.98,z,0,Math.PI/2);
+        }
+        bins.mesh(lambert({color:0x355a45}));
     }
 
     // ---------- bridge ----------
@@ -393,8 +529,8 @@ function createCity(THREE,scene,{ground,mobile}){
         lines.forEach(([t,size],k)=>{g.font=`700 ${size}px system-ui,sans-serif`;g.fillText(t,256,(k+.5)*180/lines.length+4);});
         const tx=new THREE.CanvasTexture(c);tx.colorSpace=THREE.SRGBColorSpace;tx.anisotropy=4;return tx;
     }
-    function signpost(x,z,ry,texture,w=1.6){
-        const g=new THREE.Group();g.position.set(x,ground(x,z),z);g.rotation.y=ry;root.add(g);
+    function signpost(x,z,ry,texture,w=1.6,parent=root){
+        const g=new THREE.Group();g.position.set(x,ground(x,z),z);g.rotation.y=ry;parent.add(g);
         const pole=new THREE.Mesh(new THREE.CylinderGeometry(.05,.05,2.4,6),mat.iron);pole.position.y=1.2;
         const face=lambert({map:texture});
         const plate=new THREE.Mesh(new THREE.BoxGeometry(w,w*180/512,.05),[mat.iron,mat.iron,mat.iron,mat.iron,face,face]);plate.position.y=2.1;
@@ -403,6 +539,46 @@ function createCity(THREE,scene,{ground,mobile}){
     const k0=P.key[0];
     signpost(k0[0]+4.6,k0[1]-1.5,Math.PI*.15,signTexture([['ЦЕНТР  →',64],['город, площадь, работа',30]]));
     signpost(S.x0-1,S.z-S.half-1.2,Math.PI/2,signTexture([['Добро пожаловать',38],['в город ЦЕНТР',52]],'#7a3b4a'),2.4);
+
+    // ---------- dirt roads to every district ----------
+    // Always shown (each piece is culled on its own), unlike the town, which hides far away.
+    const trails=new THREE.Group();trails.name='city-trails';scene.add(trails);
+    const dirtMat=lambert({map:tex('models/ground-dirt.webp'),color:0xf2e6d0,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+    const plankMat=lambert({map:tex('furniture/tex/rough_pine_door_Diffuse.jpg'),color:0xb79b78});
+    for(const r of P.dirt){
+        const s=r.samples;let run=[];
+        const flush=()=>{for(let k=0;k<run.length-1;k+=40)ribbon(run.slice(k,k+41),r.half,.035,dirtMat,3,3,-r.half,r.half,trails);run=[];};
+        for(const p of s){if(p.bridge){flush();continue;}run.push(p);}
+        flush();
+        // A sign where the road leaves: «→ Сосновый бор».
+        const a=s[Math.min(4,s.length-1)],b=s[Math.min(6,s.length-1)],ang=Math.atan2(b.x-a.x,b.z-a.z);
+        const nx=Math.cos(ang),nz=-Math.sin(ang);
+        signpost(a.x+nx*(r.half+.9),a.z+nz*(r.half+.9),ang+Math.PI/2,signTexture([['→ '+r.to,r.to.length>13?44:54]],'#5a4632'),1.7,trails);
+    }
+    // Wooden bridges where a dirt road crosses a stream.
+    for(const b of P.bridges){
+        if(b.stone)continue;
+        const len=b.dir.len+1.2,g=new THREE.Group();
+        g.position.set((b.a[0]+b.b[0])/2,0,(b.a[1]+b.b[1])/2);g.rotation.y=Math.atan2(b.dir.x,b.dir.z);trails.add(g);
+        const wood=merger();
+        for(let z=-len/2;z<len/2;z+=.5)wood.box(b.half*2,.12,.46,0,b.y-.06,z+.25,0,1);
+        for(const sd of [-1,1]){
+            wood.box(.12,.12,len,sd*(b.half-.1),b.y+.95,0,0,1);
+            wood.box(.18,.22,len,sd*(b.half-.15),b.y-.2,0,0,1);
+            for(let z=-len/2+.3;z<=len/2-.2;z+=1.6){
+                wood.box(.12,1.0,.12,sd*(b.half-.1),b.y+.45,z,0,1);
+                const legH=b.y-riverLevel+1.6;wood.box(.2,legH,.2,sd*(b.half-.35),b.y-.2-legH/2,z,0,1);
+            }
+        }
+        wood.mesh(plankMat);g.add(...root.children.splice(-1));
+    }
+    // Every dirt road ends on a little round square with the district's sign.
+    for(const e of P.ends){
+        const disc=new THREE.Mesh(new THREE.CircleGeometry(e.r,28),dirtMat);
+        disc.geometry.attributes.uv.array.forEach((v,i,a)=>{a[i]=(v-.5)*e.r*2/3;});
+        disc.rotation.x=-Math.PI/2;disc.position.set(e.x,e.y+.04,e.z);trails.add(disc);
+        signpost(e.x+e.r+.6,e.z,-Math.PI/2,signTexture([[e.name,e.name.length>13?46:58]],'#2f5d46'),1.9,trails);
+    }
 
     // ---------- benches (Poly Haven «Painted Wooden Bench», CC0) ----------
     if(THREE.GLTFLoader)new THREE.GLTFLoader().load('city/bench.gltf',gltf=>{
@@ -425,6 +601,11 @@ function createCity(THREE,scene,{ground,mobile}){
 #city-board .cb-job{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:#fff;border:1px solid #dfe3d6}
 #city-board .cb-job b{font-size:22px}#city-board .cb-job small{display:block;color:#6b776d}
 #city-board .cb-job i{margin-left:auto;font-style:normal;font-size:12px;font-weight:700;color:#8a6d1f;background:#fbefc8;border-radius:999px;padding:3px 9px}
+#city-fade{position:fixed;inset:0;background:#120d08;opacity:0;pointer-events:none;z-index:7}
+#city-inside{border:0;border-radius:16px;padding:18px 18px 16px;width:min(380px,90vw);background:#fbfaf3;color:#24302a;text-align:center}
+#city-inside::backdrop{background:transparent}
+#city-inside h2{margin:0 0 8px;font-size:21px}#city-inside p{margin:0 0 14px;font-size:15px;line-height:1.4}
+#city-inside button{border:0;border-radius:999px;padding:11px 20px;min-height:44px;background:#2f6f4f;color:#fff;font:700 15px system-ui}
 body:has(#landscape-menu:not([hidden])) #city-act,body:has(#build-bar:not([hidden])) #city-act{display:none}`;
     document.head.append(css);
     const act=document.createElement('button');act.type='button';act.id='city-act';act.hidden=true;act.textContent='📋 Доска объявлений';document.body.append(act);
@@ -438,16 +619,76 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
     dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close();});
     act.onclick=()=>{dlg.showModal();};
 
+    // ---------- going into a building ----------
+    const fade=document.createElement('div');fade.id='city-fade';document.body.append(fade);
+    const inside=document.createElement('dialog');inside.id='city-inside';document.body.append(inside);
+    const blurbs={shop:['🛒','Внутри полки с продуктами. Скоро здесь можно будет работать продавцом и покупать товары.'],
+        cafe:['☕','Пахнет кофе и булочками. Скоро здесь можно будет работать официантом.'],
+        office:['🗂️','Столы, компьютеры и шкафы с папками. Скоро здесь появится офисная работа.'],
+        hospital:['🏥','Чистый светлый холл и стойка регистрации. Скоро здесь можно будет помогать врачам.']};
+    let visit=null,goal=null,doorNear=null;
+    const ease=t=>t<.5?2*t*t:1-2*(1-t)*(1-t);
+    function enter(d){visit={d,step:'approach',t:0};goal={x:d.x,z:d.z+d.s*1.35};act.hidden=true;}
+    function leave(){
+        inside.close();
+        visit.step='exit';visit.t=0;visit.jump=true;
+    }
+    act.onclick=()=>{if(doorNear)enter(doorNear);else dlg.showModal();};
+    function turnTo(body,yaw,dt){if(!body)return;const d=yaw-body.rotation.y;body.rotation.y+=Math.atan2(Math.sin(d),Math.cos(d))*Math.min(1,dt*8);}
+    function runScene(dt,p,body){
+        const S=visit,d=S.d;S.t+=dt;
+        const inward=Math.atan2(0,-d.s)+Math.PI,outward=Math.atan2(0,d.s)+Math.PI;
+        if(S.step==='approach'){
+            if(Math.hypot(p.x-goal.x,p.z-goal.z)<.12||S.t>8){S.step='open';S.t=0;goal=null;}
+        }else if(S.step==='open'){
+            turnTo(body,inward,dt);
+            d.open=ease(Math.min(1,S.t/.7));
+            if(S.t>.75){S.step='in';S.t=0;goal={x:d.x,z:d.z-d.s*1.6};}
+        }else if(S.step==='in'){
+            const depth=(d.z-p.z)*d.s;
+            fade.style.opacity=Math.max(0,Math.min(1,(depth+.6)/1.4));
+            if(depth>.95||S.t>4){
+                fade.style.opacity=1;S.step='inside';S.t=0;goal=null;d.open=0;
+                const [e,text]=blurbs[d.b.id]||['🚪',''];
+                inside.innerHTML=`<h2>${e} ${d.b.name}</h2><p>${text}</p><button type="button">🚪 Выйти на улицу</button>`;
+                inside.querySelector('button').onclick=leave;
+                inside.addEventListener('cancel',ev=>{ev.preventDefault();leave();},{once:true});
+                inside.showModal();
+            }
+        }else if(S.step==='inside'){
+            fade.style.opacity=1;
+        }else if(S.step==='exit'){
+            if(S.jump){S.jump=false;p.x=d.x;p.z=d.z-d.s*.7;if(body)body.rotation.y=outward;}
+            d.open=ease(Math.min(1,S.t/.6));
+            fade.style.opacity=Math.max(0,1-S.t/.6);
+            if(S.t>.6){S.step='out';S.t=0;goal={x:d.x,z:d.z+d.s*2.2};}
+        }else if(S.step==='out'){
+            fade.style.opacity=0;
+            if(Math.hypot(p.x-goal.x,p.z-goal.z)<.12||S.t>5){S.step='close';S.t=0;goal=null;}
+        }else if(S.step==='close'){
+            d.open=1-ease(Math.min(1,S.t/.6));
+            if(S.t>.6){d.open=0;visit=null;}
+        }
+    }
+
     let time=0;
-    function update(dt,p){
+    function update(dt,p,body){
+        if(visit)runScene(dt,p,body);
+        for(const d of doors)d.hinge.rotation.y=d.open*1.65;
         time+=dt;
         const far=Math.hypot(p.x-40,p.z-8)>240;root.visible=!far;
-        if(far){act.hidden=true;return;}
+        if(far){act.hidden=true;doorNear=null;return;}
         const pulse=1+.07*Math.sin(time*5.3);spray.scale.set(pulse,1+.1*Math.sin(time*3.7),pulse);
         fall.scale.set(1,.96+.04*Math.sin(time*4.1),1);
         mat.water.color.setHSL(.53,.38,.47+.02*Math.sin(time*1.7));
         const near=Math.hypot(p.x-BD.x,p.z-(BD.z+1.2))<3.6;
-        if(act.hidden===near)act.hidden=!near;
+        doorNear=null;
+        if(!near&&!visit)for(const d of doors){const out=(p.z-d.z)*d.s;if(out>-.2&&out<3.2&&Math.abs(p.x-d.x)<2.2){doorNear=d;break;}}
+        const label=doorNear?'🚪 Войти: '+doorNear.b.name:'📋 Доска объявлений';
+        if(act.textContent!==label)act.textContent=label;
+        const show=!visit&&(near||!!doorNear);
+        if(act.hidden===show)act.hidden=!show;
     }
-    return {root,update,collide:P.collide,board:dlg};
+    return {root,update,collide:P.collide,board:dlg,
+        get busy(){return !!visit;},get goal(){return goal;}};
 }
