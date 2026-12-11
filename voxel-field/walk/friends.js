@@ -276,7 +276,7 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
             if(requests.size)openBtn.append(el('b',{},String(requests.size)));
         }
         if(!panel.open)return;
-        const sig=JSON.stringify([me,loaded,[...requests],[...friends].map(([id,f])=>[id,f.nick,f.online]),people().map(p=>[p.uid,p.name]),[...asked.keys()],[...blocked.keys()],!!call]);
+        const sig=JSON.stringify([me,loaded,[...requests],[...friends].map(([id,f])=>[id,f.nick,f.online]),people().map(p=>[p.uid,p.name]),[...asked.keys()],[...blocked.keys()],!!call,globalThis.Family?.sig]);
         if(sig===painted&&force!==true)return;painted=sig;
         const close=btn('×',()=>panel.close());close.setAttribute('aria-label','Закрыть');
         const head=el('div',{className:'head'},el('h2',{},'Друзья'),close);
@@ -291,7 +291,7 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
             const more=btn('⋯',()=>{more.replaceWith(btn('Удалить',()=>unfriend(id)),btn('🚫 Заблокировать',()=>block(id,f.nick),'warn'));});
             more.setAttribute('aria-label','Ещё');
             const callBtn=btn('📞',()=>{panel.close();ring(id);},'main');callBtn.disabled=!f.online||!!call;callBtn.setAttribute('aria-label','Позвонить');
-            return row(label,callBtn,more);
+            return row(label,callBtn,...(globalThis.Family?.friendButtons?.(id,f.nick)||[]),more);
         });
         const out=[...asked].map(([id,name])=>row(el('span',{},name),el('em',{className:'empty'},'ждём ответа')));
         const near=[];const seen=new Set();
@@ -308,6 +308,7 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
         byNick.onsubmit=e=>{e.preventDefault();const n=nickField.value.trim();if(n.length>=2){askByNick(n);nickField.value='';}};
         const bl=[...blocked].map(([id,name])=>row(el('span',{},name),btn('Разблокировать',()=>unblock(id))));
         panel.replaceChildren(head,
+            ...(globalThis.Family?.panelTop?.()||[]),
             ...(reqs.length?section('Хотят дружить',reqs,''):[]),
             ...section('Мои друзья',fr,loaded?'Пока никого. Добавь игроков, которые сейчас рядом, или найди друга по нику.':'Загружаем…'),
             byNick,

@@ -49,6 +49,8 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     const safeName=text=>String(text||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16)||'Гость';
     function remote(msg){
         msg.name=safeName(msg.name);
+        // фамилия семьи (family.js) — после ника
+        if(msg.fam)msg.name=msg.name+' '+safeName(msg.fam);
         let o=others.get(msg.id);
         if(!o){
             o={x:msg.x,z:msg.z,yaw:msg.yaw,tx:msg.x,tz:msg.z,tyaw:msg.yaw,anim:'idle',rate:24,model:msg.model,seen:0,actor:null,lookKey:null};
@@ -160,7 +162,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         const now=performance.now();
         if(online&&now-lastSend>120){
             const s=self();
-            const msg={id,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,uid:me||undefined,name:(typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names[s.model]||'Гость'};
+            const msg={id,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,uid:me||undefined,name:(typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names[s.model]||'Гость',fam:(typeof Family!=='undefined'&&Family.surname)||undefined};
             const key=msg.x+','+msg.z+','+msg.yaw+','+msg.anim;
             if(key!==lastSent||now-lastSend>1500){
                 // Своя внешность уходит с каждым редким сообщением, чтобы её увидели и те, кто зашёл позже.
