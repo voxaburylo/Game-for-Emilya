@@ -22,7 +22,7 @@ const gardenCrops=Object.freeze({
 });
 const pathMaterials=['dirtPath', 'boardPath', 'path', 'gravelPath', 'brickPath'];
 const borderMaterials=['logEdge', 'boardEdge', 'wovenEdge', 'edge', 'cutEdge'];
-const landscapePrices=Object.freeze({dirtPath:4,boardPath:10,gravelPath:9,brickPath:18,logEdge:8,boardEdge:7,wovenEdge:5,cutEdge:12,path:12,meadow:8,rose:18,lavender:14,willow:75,edge:6,unedge:2,clear:3});
+const landscapePrices=Object.freeze({dirtPath:4,boardPath:10,gravelPath:9,brickPath:18,logEdge:8,boardEdge:7,wovenEdge:5,cutEdge:12,path:12,tuft:4,cattail:8,meadow:8,rose:18,lavender:14,willow:75,edge:6,unedge:2,clear:3});
 const fishStock={
     fish:{name:'Рыба',sale:12},perch:{name:'Окунь',sale:18},trout:{name:'Форель',sale:28},
     salmon:{name:'Сёмга',sale:32},catfish:{name:'Сом',sale:34}
@@ -256,7 +256,7 @@ function forestEarth(world){
         deform(bed);save();
     }
     let initialGarden=true;
-    const flowerTypes=['meadow','rose','lavender'];
+    const flowerTypes=['meadow','rose','lavender','tuft','cattail'];
     function landscapeAt(x,z){return landscape.get(Math.round(x)+','+Math.round(z));}
     function decorate(cells,tool,preview=false){
         if(!Object.hasOwn(landscapePrices,tool))return {count:0,cost:0};

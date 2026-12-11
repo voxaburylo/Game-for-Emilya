@@ -81,6 +81,105 @@ const cottageShapes = (() => {
     return {hash,tile,edges,clip,runsNorth};
 })();
 
+function bankPlantType(id){return id==='tuft'||id==='cattail';}
+
+// Keep the same wild patches in both views and across saved games. A constructed
+// cell takes precedence over the naturally occurring plant underneath it.
+function bankPlantPatch(world,earth,ground){
+    const field={...world,earth:null},wild=[],blocked=new Set();
+    const hash=cottageShapes.hash;
+    for(const [x,z,kind] of world.plants){
+        if(kind.startsWith('forest_')||kind==='wild_rock')blocked.add(Math.round(x)+','+Math.round(z));
+    }
+    function plant(x,z,kind,planted){
+        const seed=hash(x,z,19),size=(kind==='cattail'?1.28:.84)*(.87+.25*seed);
+        return {x,z,kind,size,seed,planted};
+    }
+    for(let row=1;row<world.depth-1;row++)for(let col=1;col<world.width-1;col++){
+        const x=world.x+col,z=world.z+row;
+        if(Math.abs(x-world.trail[row])<1.35||blocked.has(x+','+z))continue;
+        const height=surveyHeight(field,x,z)-riverLevel,seed=hash(x,z,72);
+        if(height>-.22&&height<.46&&seed<.26)wild.push(plant(x,z,'cattail',false));
+        else if(height>.48&&world.turf[row*world.width+col]!=='0'&&seed<.045)
+            wild.push(plant(x,z,'tuft',false));
+    }
+    let cx=Infinity,cz=Infinity,rev=-1,reach=0,visible=[];
+    return function nearby(x,z,radius){
+        if(rev===earth.revision&&radius===reach&&Math.hypot(x-cx,z-cz)<1)return visible;
+        cx=x;cz=z;rev=earth.revision;reach=radius;
+        const around=p=>Math.hypot(x-p.x,z-p.z)<radius;
+        visible=wild.filter(p=>around(p)&&!earth.bedAt(p.x,p.z)&&!earth.landscapeAt(p.x,p.z));
+        for(const c of earth.landscape.values())if(bankPlantType(c.flowers)&&around(c))
+            visible.push(plant(c.x,c.z,c.flowers,true));
+        visible.sort((a,b)=>Number(b.planted)-Number(a.planted)||((a.x-x)**2+(a.z-z)**2)-((b.x-x)**2+(b.z-z)**2));
+        visible=visible.slice(0,240);
+        for(const p of visible)p.y=ground(p.x,p.z)+(p.planted?.026:0);
+        return visible;
+    };
+}
+
+function createBankFoliage(THREE,scene,nearby){
+    const tex=new THREE.TextureLoader().load('models/bank-foliage.webp');tex.colorSpace=THREE.SRGBColorSpace;
+    const geometry=new THREE.PlaneGeometry(1,1);
+    const params=new THREE.InstancedBufferAttribute(new Float32Array(240*2),2);
+    geometry.setAttribute('bankPlant',params);
+    const material=new THREE.MeshBasicMaterial({map:tex,alphaTest:.36,side:THREE.DoubleSide});
+    const clock={value:0};
+    material.onBeforeCompile=shader=>{
+        shader.uniforms.bankTime=clock;
+        shader.vertexShader='attribute vec2 bankPlant; uniform float bankTime; varying vec2 bankBlend;\n'+shader.vertexShader.replace('#include <project_vertex>',`
+            vec3 root=instanceMatrix[3].xyz;
+            float seed=bankPlant.y;
+            vec3 eye=normalize(cameraPosition-root);
+            float angle=atan(eye.x,eye.z+.00001)+seed*6.28318;
+            float columns=bankPlant.x>.5?3.:6.;
+            float col=mod(floor(angle*columns/6.28318+.5),columns);
+            float overhead=smoothstep(.72,.94,eye.y);
+            if(bankPlant.x>.5 && overhead>.5)col=3.;
+            float wind=sin(bankTime*1.55+seed*6.28+root.x*.09+root.z*.06);
+            float strength=wind<0.?-wind:wind*2.;
+            float rowA=wind<0.?0.:floor(strength);
+            float rowB=wind<0.?3.:min(2.,rowA+1.);
+            bankBlend=vec2((rowA-rowB)/8.,wind<0.?strength:fract(strength));
+            vMapUv=(vec2(col,7.-4.*bankPlant.x-rowA)+uv*.992+.004)/vec2(6.,8.);
+            vec4 mvPosition=viewMatrix*vec4(root,1.);
+            float size=length(instanceMatrix[0].xyz);
+            mvPosition.xy+=size*vec2(position.x,position.y+.45*(1.-overhead));
+            gl_Position=projectionMatrix*mvPosition;
+        `);
+        shader.fragmentShader='varying vec2 bankBlend;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+            vec4 a=texture2D(map,vMapUv),b=texture2D(map,vMapUv+vec2(0.,bankBlend.x));
+            float alpha=mix(a.a,b.a,bankBlend.y);
+            diffuseColor*=vec4(mix(a.rgb*a.a,b.rgb*b.a,bankBlend.y)/max(.001,alpha),alpha);
+        `);
+    };
+    const mesh=new THREE.InstancedMesh(geometry,material,240),pose=new THREE.Object3D();
+    mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);
+    let previous=null;
+    return (x,z,time)=>{
+        clock.value=time;
+        const plants=nearby(x,z,29);
+        if(plants===previous)return;
+        previous=plants;mesh.count=plants.length;
+        plants.forEach((p,i)=>{
+            pose.position.set(p.x,p.y,p.z);pose.scale.setScalar(p.size);pose.updateMatrix();
+            mesh.setMatrixAt(i,pose.matrix);params.setXY(i,Number(p.kind==='cattail'),p.seed);
+        });
+        mesh.instanceMatrix.needsUpdate=params.needsUpdate=true;
+    };
+}
+
+function drawBankFoliage(ctx,image,plants,time,angle){
+    if(!image.complete||!image.naturalWidth)return;
+    for(const p of plants){
+        const reed=p.kind==='cattail',wind=Math.sin(time*1.55+p.seed*6.28+p.x*.09+p.z*.06);
+        const row=wind<0?(wind<-.5?3:0):Math.round(wind*2);
+        const col=reed?3:((Math.round((angle/(2*Math.PI)+p.seed)*6)%6)+6)%6;
+        ctx.save();ctx.translate(p.x,p.z);ctx.scale(1,-1);ctx.rotate(-angle);ctx.transform(1,0,-.055*wind,1,0,0);
+        ctx.drawImage(image,col*128,((reed?4:0)+row)*128,128,128,-p.size/2,-p.size*.56,p.size,p.size);ctx.restore();
+    }
+}
+
 function createCottageGarden(THREE,scene,world,ground,earth,light){
     const {hash,tile,edges}=cottageShapes, pigments=new Map();
     const low=(navigator.deviceMemory||8)<=4 || (navigator.hardwareConcurrency||8)<=4;
@@ -481,7 +580,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                     else border(grit,c,dx,dz);
                 }
                 const name=flowers[c.flowers]?c.flowers:'meadow';
-                if(detail){
+                if(detail&&!bankPlantType(c.flowers)){
                     instance(flowers[name],c.x,c.z,turn,.93+.12*s);
                     instance(mounds[name],c.x,c.z,turn,.96+.09*s);
                 }
@@ -618,7 +717,7 @@ function drawCottageGardenMap(ctx,earth,ground,x,z,widthMetres,heightMetres,pass
     if(plants){
         near.sort((a,b)=>b.z-a.z);
         for(const c of near){
-            if(c.type==='path')continue;
+            if(c.type==='path'||bankPlantType(c.flowers))continue;
             const tree=c.type==='willow',type=tree?'willow':(c.flowers||'meadow'),seed=hash(c.x,c.z,24);
             const sprite=cottageMapSprite(type,Math.floor(seed*5));
             const width=(tree?5.4:1.37)*(.91+seed*.15);

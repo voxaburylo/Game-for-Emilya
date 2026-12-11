@@ -183,6 +183,8 @@ async function mapWalk(world,earth,poses) {
     hint.textContent='Коснись земли, чтобы выбрать действие, или реки, чтобы рыбачить';
     document.querySelector('#center').onclick=()=>{x=-4;z=36;scale=12;mapAngle=0;followCamera.pause();target=null;motionState.stop();garden.cancel();fishing.reset();};
     const soilArt=new Image();soilArt.src='models/soil-turn.webp';
+    const bankArt=new Image();bankArt.src='models/bank-foliage.webp';
+    const bankPlants=bankPlantPatch(world,earth,ground);
     const gardenViews=new Image();gardenViews.src='models/garden-crop-stages.webp';
     const caughtIcons={};
     for(const id of ['salmon','perch','catfish']){
@@ -311,6 +313,7 @@ async function mapWalk(world,earth,poses) {
             ctx.moveTo(wx+dx-.42,tz);ctx.quadraticCurveTo(wx+dx,tz+.12,wx+dx+.42,tz+.03);
         }
         ctx.stroke();
+        drawBankFoliage(ctx,bankArt,bankPlants(x,z,Math.ceil(Math.hypot(w,h)/(2*scale))+2),now/1000,mapAngle);
         const visible=[];
         const kinds=['forest_oak','forest_birch','forest_pine','forest_spruce'];
         for(const [tx,tz,type] of overview){
@@ -692,6 +695,7 @@ async function play() {
     scene.add(focusRing);
     const spade=await loadGardenSpade();spade.visible=false;scene.add(spade);
     const cottage=createCottageGarden(THREE,scene,world,ground,earth,light);let landscapeRevision=-1;
+    const updateBank=createBankFoliage(THREE,scene,bankPlantPatch(world,earth,ground));
     const updateClumps=createTurnedSoil(THREE,scene,earth,ground);
     const plants=createGardenPlants(THREE,scene,world,ground,earth);
     const soilVisual=gardenSoilVisuals(scene,earth,land,bedPixels,bedMap,world,ground,undergrowth);
@@ -849,7 +853,7 @@ async function play() {
         }
 
         if(landscapeRevision!==earth.revision){light.syncLandscape(earth.landscape);landscapeRevision=earth.revision;}
-        cottage.update(p.x,p.z,elapsed);
+        cottage.update(p.x,p.z,elapsed);updateBank(p.x,p.z,elapsed);
         soilVisual.update(garden,spade,joints);
         if(dig)soilStroke.set(work.x,work.z,digSoilStage(work),spadeSoilAngle(work));
         else soilStroke.z=-2;
