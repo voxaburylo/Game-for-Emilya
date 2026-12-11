@@ -471,7 +471,7 @@ async function mapWalk(world,earth,poses) {
         visible.push([x,z,ResidentChoice.index?10+ResidentChoice.index:4,2.7,personRow,phase,facing]);
         for(const animal of wildlife.animals){
             if(animal.sleeping||animalRows[animal.type]===undefined)continue;
-            const row=animalRows[animal.type]*4+cycles[animal.mood];
+            const row=animalRows[animal.type]*4+(cycles[animal.mood]??0);
             visible.push([animal.x,animal.z,animal.spec.sprite,animal.spec.span,row,animal.phase,Math.sin(animal.yaw)>0?-1:1]);
         }
         visible.sort((a,b)=>b[1]-a[1]);
