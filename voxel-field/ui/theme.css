@@ -1,0 +1,220 @@
+/* ==========================================================================
+   Общий стиль интерфейса игры («тема»).
+   Подключается ПОСЛЕДНИМ (в конце <body>), поэтому перекрывает старые стили.
+
+   Как пользоваться в новых кнопках и окнах (друзья, звонки, участки, звери…):
+     <button class="ui-btn">Обычная</button>
+     <button class="ui-btn ui-btn--primary">Главная (зелёная)</button>
+     <button class="ui-btn ui-btn--danger">Опасная (снести, удалить)</button>
+     <button class="ui-icon-btn" aria-label="Закрыть">×</button>
+     <button class="ui-chip" aria-pressed="true">Вкладка</button>
+     <section class="ui-panel"><h2 class="ui-title">Заголовок</h2>…</section>
+     <span class="ui-pill">📍 Подсказка-плашка</span>
+   Цвета и размеры — переменные ниже (--ui-*), их можно брать в своём CSS.
+
+   Где что стоит на экране (чтобы новые кнопки ничего не закрывали):
+     верх слева  — уровень и монеты; под ними (на телефоне) — район и «онлайн»;
+     верх справа — «Предметы» и меню ⚙; ниже справа — вид стен/крыши, камера стройки;
+     низ слева   — джойстик и «Задачи»; низ справа — персонаж (рюкзак);
+     низ по центру — полоска стройки («Каталог / Отменить / Повторить / Снести»).
+   ========================================================================== */
+
+@font-face{font-family:'Nunito';font-style:normal;font-weight:400 900;font-display:swap;
+    src:url(fonts/nunito-cyrillic.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:'Nunito';font-style:normal;font-weight:400 900;font-display:swap;
+    src:url(fonts/nunito-latin.woff2) format('woff2');
+    unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+
+:root{
+    --ui-font:'Nunito',system-ui,-apple-system,'Segoe UI',Roboto,'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif;
+    --ui-ink:#22362b;          /* основной текст */
+    --ui-muted:#5d6f62;        /* подписи */
+    --ui-paper:#fffbf2;        /* фон окон */
+    --ui-paper-2:#f3efe2;      /* фон обычных кнопок внутри окон */
+    --ui-line:#e2dccb;         /* тонкие линии */
+    --ui-line-strong:#d3cbb5;
+    --ui-primary:#2f7a52;      /* главный зелёный */
+    --ui-primary-dark:#225c3d;
+    --ui-primary-soft:#e1f0e3;
+    --ui-danger:#b5523f;
+    --ui-danger-dark:#8a3a2b;
+    --ui-danger-soft:#f8e4dc;
+    --ui-gold:#e8a92e;
+    --ui-radius:16px;
+    --ui-radius-sm:12px;
+    --ui-shadow:0 6px 20px #1a2e2230,0 1px 3px #1a2e2222;
+    --ui-shadow-float:0 3px 10px #1a2e2233;
+    --ui-tap:44px;             /* минимальный размер кнопки для пальца */
+}
+
+/* ---------- Шрифт: один для всей игры ---------- */
+body,body :is(button,input,select,textarea,dialog,summary,label,output,h1,h2,h3,h4,p,li,small,b,strong,span,a,div,section,nav,header,aside,footer,details){
+    font-family:var(--ui-font)!important;
+}
+body :is(h1,h2,h3){letter-spacing:-.01em!important}
+
+/* ---------- Общие классы для новых кнопок и окон ---------- */
+.ui-btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:var(--ui-tap);padding:8px 16px;
+    border:1px solid var(--ui-line-strong);border-radius:var(--ui-radius-sm);background:#fff;color:var(--ui-ink);
+    font:700 15px/1.15 var(--ui-font);cursor:pointer;box-shadow:0 2px 0 var(--ui-line-strong);text-decoration:none}
+.ui-btn--primary{background:var(--ui-primary);border-color:var(--ui-primary-dark);color:#fff;box-shadow:0 3px 0 var(--ui-primary-dark)}
+.ui-btn--danger{background:var(--ui-danger);border-color:var(--ui-danger-dark);color:#fff;box-shadow:0 3px 0 var(--ui-danger-dark)}
+.ui-btn:disabled,.ui-chip:disabled,.ui-icon-btn:disabled{opacity:.5;cursor:not-allowed;box-shadow:none}
+.ui-icon-btn{display:inline-grid;place-items:center;width:var(--ui-tap);height:var(--ui-tap);padding:0;border:0;border-radius:50%;
+    background:var(--ui-paper-2);color:var(--ui-ink);font:700 22px/1 var(--ui-font);cursor:pointer}
+.ui-chip{display:inline-flex;align-items:center;gap:5px;min-height:38px;padding:5px 14px;border:1px solid var(--ui-line-strong);border-radius:999px;
+    background:#fff;color:var(--ui-ink);font:700 14px/1.1 var(--ui-font);white-space:nowrap;cursor:pointer}
+.ui-chip[aria-pressed=true],.ui-chip[aria-current=page]{background:var(--ui-primary);border-color:var(--ui-primary);color:#fff}
+.ui-panel{background:var(--ui-paper);color:var(--ui-ink);border:1px solid var(--ui-line);border-radius:20px;box-shadow:var(--ui-shadow);padding:14px 16px}
+.ui-title{margin:0 0 10px;font:800 20px/1.2 var(--ui-font);color:var(--ui-ink)}
+.ui-pill{display:inline-flex;align-items:center;gap:6px;min-height:36px;padding:6px 14px;border-radius:999px;background:var(--ui-paper);
+    color:var(--ui-ink);border:1px solid var(--ui-line-strong);box-shadow:var(--ui-shadow-float);font:700 14px/1.1 var(--ui-font)}
+@media(prefers-reduced-motion:no-preference){
+    :is(.ui-btn,.ui-chip,.ui-icon-btn):active:not(:disabled){transform:translateY(2px);box-shadow:none}
+}
+
+/* ==========================================================================
+   Старые элементы игры — приводим к тому же виду
+   ========================================================================== */
+
+/* ---------- Плавающие кнопки и плашки поверх игры ---------- */
+html body :is(#family-bar,#goals-toggle,#hero-toggle,#district-chip,#net-badge,#wall-view,#roof-view,#corner-mode,#area-cancel,#level-controls,#city-act),
+html body #life-menu>summary,html body #build-camera button{
+    background:var(--ui-paper)!important;color:var(--ui-ink)!important;border:1px solid var(--ui-line-strong)!important;border-image:none!important;
+    box-shadow:var(--ui-shadow-float)!important;text-shadow:none!important;font-weight:700!important;
+}
+html body :is(#goals-toggle,#hero-toggle,#family-bar){border-radius:var(--ui-radius)!important}
+html body :is(#district-chip,#net-badge){border-radius:999px!important;min-height:36px;padding:6px 14px!important;font-size:14px!important;cursor:pointer}
+html body :is(#wall-view,#roof-view,#corner-mode,#area-cancel,#city-act){border-radius:var(--ui-radius-sm)!important;min-height:var(--ui-tap)!important;font-size:14px!important}
+html body #build-camera button{border-radius:var(--ui-radius-sm)!important;min-height:var(--ui-tap)!important;font-size:14px!important}
+html body :is(#build-camera button,#corner-mode,#roof-view,#wall-view)[aria-pressed=true]{background:var(--ui-primary)!important;border-color:var(--ui-primary-dark)!important;color:#fff!important}
+html body #roof-view[aria-pressed=false]{background:var(--ui-paper-2)!important;color:var(--ui-muted)!important}
+
+/* Уровень и монеты */
+#life-hud #family-bar{padding:7px 14px!important;gap:12px!important}
+#life-hud #level{font-weight:800}
+#life-hud #wallet{font-weight:800;font-size:16px;color:var(--ui-ink);border-color:var(--ui-line)!important}
+#family-bar progress{border-color:var(--ui-line-strong)!important;background:#efe7d4!important}
+#xp::-webkit-progress-bar{background:#efe7d4!important}
+#xp::-webkit-progress-value{background:var(--ui-primary)!important}
+#xp::-moz-progress-bar{background:var(--ui-primary)!important}
+
+/* «Задачи» и персонаж внизу */
+#life-hud #goals-toggle b{font-size:15px;font-weight:800}
+#life-hud #goal-name{font-size:12px;color:var(--ui-muted)!important;font-weight:600}
+#life-hud #hero-name{font-weight:800}
+#life-hud :is(#hero-toggle,#goals-toggle)[aria-expanded=true],#life-hud #hero-toggle[aria-expanded=true]{outline:2px solid var(--ui-primary)!important;outline-offset:-2px}
+
+/* Меню ⚙ — простая шестерёнка вместо голубой картинки */
+html body #life-menu{display:flex!important;flex-direction:column;align-items:flex-end}
+html body #life-menu>summary{width:var(--ui-tap)!important;height:var(--ui-tap)!important;border-radius:var(--ui-radius-sm)!important}
+html body #life-menu>summary::before{--icon-size:24px;background:var(--ui-ink)!important;
+    -webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 6.5h16M4 12h16M4 17.5h16' stroke='black' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat;
+    mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Cpath d='M4 6.5h16M4 12h16M4 17.5h16' stroke='black' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E") center/contain no-repeat}
+html body #life-menu[open]>summary{background:var(--ui-primary)!important;border-color:var(--ui-primary-dark)!important}
+html body #life-menu[open]>summary::before{background:#fff!important}
+
+/* ---------- Главная кнопка «Предметы» / «Готово» ---------- */
+html body #gardening #design{
+    background:var(--ui-primary)!important;color:#fff!important;border:1px solid var(--ui-primary-dark)!important;border-image:none!important;
+    border-radius:var(--ui-radius-sm)!important;box-shadow:0 3px 0 var(--ui-primary-dark),var(--ui-shadow-float)!important;
+    min-height:var(--ui-tap);padding:6px 14px 6px 10px!important;font-size:15px!important;font-weight:800!important;text-shadow:none!important}
+
+/* ---------- Окна (панели) ---------- */
+html body :is(#goals-panel,#hero-panel,#cell-actions,#sale-phone,#frontier-atlas,#district-map,.resident-choice,.face-editor,#build-review,#build-bar),
+html body #life-menu>div,html body #landscape-menu{
+    background:var(--ui-paper)!important;color:var(--ui-ink)!important;border:1px solid var(--ui-line)!important;border-image:none!important;
+    box-shadow:var(--ui-shadow)!important;
+}
+html body :is(#goals-panel,#hero-panel,#cell-actions,#sale-phone,#frontier-atlas,.resident-choice,.face-editor),html body #life-menu>div{border-radius:20px!important}
+html body #landscape-menu .catalog-head{background:var(--ui-paper)!important}
+:is(#sale-phone,#frontier-atlas,.resident-choice,.face-editor,#district-map)::backdrop{background:#16261dc4!important}
+
+/* Заголовки окон — один шрифт, без «книжного» Georgia */
+html body :is(#pantry-title,#phone-title,#frontier-title,#action-title,#goals-panel h2,#landscape-menu h2,#district-map h2,.resident-choice h1,.face-editor h2,#sale-phone h2){
+    font:800 20px/1.2 var(--ui-font)!important;color:var(--ui-ink)!important;letter-spacing:-.01em;text-shadow:none!important}
+html body #action-title{font-size:16px!important}
+html body #goals-panel h3,html body .garden-job h3{font-weight:800}
+
+/* Кнопки внутри окон: светлые, с чёткой рамкой */
+html body :is(#life-menu>div) :is(button,a){border-radius:var(--ui-radius-sm)!important;font-weight:700!important;color:var(--ui-ink)!important}
+html body #life-menu>div :is(button,a):hover{background:var(--ui-paper-2)!important}
+html body #life-menu .lens-controls button{background:var(--ui-paper-2)!important;border-radius:50%!important}
+html body :is(#action-list button,#sale-stock button,.pantry-tile,#landscape-menu .garden-options button,.feature-grid button,.face-options button,#district-map aside button:not(.dm-go)){
+    background:#fff!important;border:1px solid var(--ui-line)!important;border-radius:var(--ui-radius-sm)!important;color:var(--ui-ink)!important;box-shadow:0 1px 0 var(--ui-line)!important}
+html body :is(#landscape-menu .garden-options button,#action-list button)[aria-pressed=true]{background:var(--ui-primary-soft)!important;border-color:var(--ui-primary)!important;box-shadow:inset 0 0 0 1px var(--ui-primary)!important}
+@media(hover:hover){html body :is(#action-list button,#sale-stock button,.pantry-tile,#landscape-menu .garden-options button):hover:not(:disabled){background:#f7f3e8!important}}
+
+/* Главные (зелёные) кнопки в окнах */
+html body :is(#garden-job-action,.food-primary,.dm-go,.atlas-destinations button,.face-save,#build-apply,.resident-choice form>button,.resident-choice button[type=submit]){
+    background:var(--ui-primary)!important;color:#fff!important;border:1px solid var(--ui-primary-dark)!important;border-image:none!important;
+    border-radius:var(--ui-radius-sm)!important;box-shadow:0 3px 0 var(--ui-primary-dark)!important;font-weight:800!important;text-shadow:none!important}
+html body :is(#garden-job-action,.food-primary,.dm-go,.resident-choice form>button):disabled{background:#d9d4c4!important;border-color:#c9c2ad!important;color:#6d6656!important;box-shadow:none!important}
+html body .food-secondary{background:#fff!important;border:1px solid var(--ui-line-strong)!important;color:var(--ui-ink)!important}
+html body #build-discard{background:var(--ui-danger)!important;border:1px solid var(--ui-danger-dark)!important;box-shadow:0 3px 0 var(--ui-danger-dark)!important;border-radius:var(--ui-radius-sm)!important}
+html body #build-review{border-radius:var(--ui-radius)!important}
+html body #build-quote{font-weight:800!important}
+
+/* Кнопки «×» и «‹» в шапках окон */
+html body :is(#pantry-close,#phone-close,#catalog-close,#catalog-back,#bag-up,.atlas-head button,.dm-close,.face-close,#close-actions){
+    display:grid!important;place-items:center!important;width:40px!important;height:40px!important;min-height:40px!important;padding:0!important;
+    border:0!important;border-radius:50%!important;background:var(--ui-paper-2)!important;color:var(--ui-ink)!important;font:700 22px/1 var(--ui-font)!important;box-shadow:none!important}
+html body #close-actions::before{--icon-size:22px}
+
+/* Вкладки и «чипсы» — одинаковые таблетки, выбранная — зелёная */
+html body :is(#landscape-menu #build-tabs button,#landscape-menu .shelf-tabs button,#landscape-menu .shelf-chips button,.atlas-scale button){
+    border-radius:999px!important;border:1px solid var(--ui-line-strong)!important;background:#fff!important;color:var(--ui-ink)!important;font-weight:700!important;box-shadow:none!important}
+html body :is(#landscape-menu #build-tabs button[aria-current=page],#landscape-menu .shelf-tabs button[aria-pressed=true],#landscape-menu .shelf-chips button[aria-pressed=true],.atlas-scale button[aria-pressed=true]){
+    background:var(--ui-primary)!important;border-color:var(--ui-primary)!important;color:#fff!important}
+
+/* ---------- Полоска стройки внизу (расположение не меняем, только вид) ---------- */
+html body #build-bar:not([hidden]){border-radius:999px!important}
+html body #build-bar .build-actions button{background:var(--ui-paper-2)!important;color:var(--ui-ink)!important;border:1px solid var(--ui-line)!important;font-weight:700!important}
+html body #build-bar .build-actions button:disabled{background:transparent!important;color:#9a9f93!important;border-color:transparent!important}
+html body #build-bar #build-demolish{background:var(--ui-danger-soft)!important;color:var(--ui-danger-dark)!important;border-color:#ecc7b9!important}
+html body #build-bar #build-demolish[aria-pressed=true]{background:var(--ui-danger)!important;color:#fff!important;border-color:var(--ui-danger-dark)!important}
+html body #build-bar #build-active{font-weight:800!important;color:var(--ui-ink)}
+
+/* ---------- Экран «За кого играть?» ---------- */
+html body .resident-choice{padding:clamp(16px,4vw,28px)!important}
+html body .resident-choice h1{background:none!important;padding:0!important;margin:0 0 14px!important;font-size:clamp(24px,6vw,30px)!important;text-align:center;justify-self:center}
+html body .resident-choice label:not(.nick-field){background:#fff!important;border:2px solid var(--ui-line)!important;border-radius:var(--ui-radius)!important;box-shadow:none!important}
+html body .resident-choice label:not(.nick-field):has(:checked){border-color:var(--ui-primary)!important;background:var(--ui-primary-soft)!important;box-shadow:0 0 0 2px var(--ui-primary)!important}
+html body .resident-choice label span{font-weight:800}
+html body .resident-choice label.nick-field{border:2px solid var(--ui-line-strong)!important;border-radius:var(--ui-radius)!important;background:#fff!important}
+html body .resident-choice label.nick-field:has(input:focus){border-color:var(--ui-primary)!important}
+html body .resident-choice label.nick-field span{font-weight:700;color:var(--ui-muted)}
+html body .resident-choice label.nick-field input{font-weight:700!important;background:var(--ui-paper-2)!important}
+html body .resident-choice form>button{display:block;width:100%!important;max-width:360px;margin:12px auto 0!important;min-height:50px;font-size:17px!important;padding:10px 20px!important}
+/* «Настроить внешность» — второстепенная кнопка, светлая */
+html body .resident-choice form>button[type=button]:not(#_){background:#fff!important;color:var(--ui-ink)!important;border:1px solid var(--ui-line-strong)!important;box-shadow:0 2px 0 var(--ui-line-strong)!important}
+
+/* ---------- Подсказка внизу и строка загрузки ---------- */
+html body #hint,html body #status{
+    background:#1d3227e6!important;color:#fff!important;border-radius:var(--ui-radius)!important;
+    font-weight:600!important;font-size:14px!important;line-height:1.3;padding:9px 16px!important;box-shadow:var(--ui-shadow-float)}
+/* Подсказка не лезет поверх открытых окон */
+body:has(#goals-panel:not([hidden]),#life-menu[open],#cell-actions:not([hidden]),#hero-panel:not([hidden])) #hint{display:none!important}
+
+/* ---------- Раскладка на телефоне: ничего не налезает ---------- */
+@media(max-width:700px){
+    /* район — под монетами слева, а не поверх них */
+    html body #district-chip{left:max(10px,env(safe-area-inset-left))!important;right:auto!important;transform:none!important;
+        top:calc(max(10px,env(safe-area-inset-top)) + 56px)!important;max-width:calc(100vw - 150px);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:13px!important}
+    html body #net-badge{left:max(10px,env(safe-area-inset-left))!important;right:auto!important;transform:none!important;
+        top:calc(max(10px,env(safe-area-inset-top)) + 98px)!important;font-size:13px!important}
+    html body #hint{font-size:13px!important;max-width:calc(100vw - 28px)!important}
+    #life-hud #family-bar{padding:6px 12px!important}
+}
+/* Когда открыто меню ⚙, плашки района не просвечивают из-под него */
+body:has(#life-menu[open]) :is(#district-chip,#net-badge){visibility:hidden}
+/* В режимах «выровнять землю» и «по углам» верх слева занят их кнопками */
+body:has(#level-controls:not([hidden]),#corner-mode:not([hidden])) :is(#district-chip,#net-badge){display:none!important}
+
+/* Фокус с клавиатуры — заметная зелёная рамка */
+body :is(button,a,summary,select):focus-visible{outline:3px solid var(--ui-primary)!important;outline-offset:2px}
+
+/* Поле ника: одна рамка, без второй оранжевой */
+html body .resident-choice label.nick-field:has(:focus-visible){outline:none!important}
+/* Джойстик не просвечивает из-под окна выбора героя */
+body:has(dialog.resident-choice[open],.face-editor[open]) #pad{display:none}
