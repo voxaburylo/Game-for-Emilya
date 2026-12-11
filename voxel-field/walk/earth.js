@@ -704,6 +704,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     const shopNote=document.querySelector('#tool-shop-note');
     let currentPage=null;
     function showPage(key,focusKey){
+        const pages=Array.from(menu.querySelectorAll('[data-page]'));
         currentPage=pages.find(p=>p.dataset.page===key);
         if(!currentPage)return;
         for(const page of pages)page.hidden=page!==currentPage;
