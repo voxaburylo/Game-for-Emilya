@@ -898,12 +898,30 @@ ${paint.bedShader}
     }));
     
     const outsideMaterial=new THREE.MeshLambertMaterial({map:land.material.map});
+    const [forestFloor,forestPath]=await Promise.all([texture('models/ground-forest.webp'),texture('models/ground-dirt.webp')]);
+    for(const t of [forestFloor,forestPath])t.wrapS=t.wrapT=THREE.RepeatWrapping;
+    // The dense forest (frontier.js grove and trails): leaf litter under the trees and
+    // earth footpaths, computed from the same curves that keep trees off the paths.
+    const g=field.grove;
+    const groveShader=`
+            float gd=length((soilXZ-vec2(${g.cx}.,${g.cz}.))/vec2(${g.rx}.,${g.rz}.))+.10*sin(soilXZ.x*.21+soilXZ.y*.13)+.07*sin(soilXZ.y*.31-soilXZ.x*.17);
+            float grove=1.-smoothstep(.82,1.,gd);
+            float pz=soilXZ.y,px=soilXZ.x,trail=1e3;
+${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz',n=x=>x.toFixed(3);
+    return `            if(${u}>${n(t.from)}&&${u}<${n(t.to)})trail=min(trail,abs(${v}-(${n(t.c)}+${n(t.a1)}*sin(${u}*${n(t.f1)}+${n(t.p1)})+${n(t.a2)}*sin(${u}*${n(t.f2)}+${n(t.p2)})))/length(vec2(1.,${n(t.a1*t.f1)}*cos(${u}*${n(t.f1)}+${n(t.p1)})+${n(t.a2*t.f2)}*cos(${u}*${n(t.f2)}+${n(t.p2)}))));`;}).join('\n')}
+            if(grove>.001||trail<3.){
+                vec3 litter=texture2D(forestFloor,soilXZ*.33).rgb;
+                groundColor=mix(groundColor,litter*vec3(.78,.86,.66),grove*.85*(1.-stone));
+                float edge=.85+.35*texture2D(soilDetail,soilXZ*.21).r;
+                float path=1.-smoothstep(edge*.75,edge,trail);
+                groundColor=mix(groundColor,texture2D(forestPath,soilXZ*.4).rgb*1.08,path*.9*(1.-stone));
+            }`;
     outsideMaterial.onBeforeCompile=shader=>{
         Object.assign(shader.uniforms,{soilDetail:{value:grain},
-            sandAtlas:{value:sandAtlas},sandMask:{value:sandMask}});
+            sandAtlas:{value:sandAtlas},sandMask:{value:sandMask},forestFloor:{value:forestFloor},forestPath:{value:forestPath}});
         shader.vertexShader='varying vec3 terrainPoint;varying float incline;\n'+shader.vertexShader.replace('#include <begin_vertex>',
             '#include <begin_vertex>\nterrainPoint=position;incline=1.-normal.y;');
-        shader.fragmentShader=riverSandShader+'varying vec3 terrainPoint;varying float incline;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.fragmentShader=riverSandShader+'uniform sampler2D forestFloor,forestPath;varying vec3 terrainPoint;varying float incline;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             vec2 soilXZ=terrainPoint.xz;
             vec2 span=vec2(${width-1}.0,${depth-1}.0);
             vec2 homeUV=(soilXZ-vec2(${x0},${z0}))/span;
@@ -919,6 +937,7 @@ ${paint.bedShader}
             vec3 crag=texture2D(map,vec2(.012,.22)+cliffUV*vec2(.22,.20)).rgb;
             vec3 groundColor=mix(meadow,crag,stone);
             groundColor=mix(groundColor,vec3(.81,.84,.83),smoothstep(44.,55.,terrainPoint.y)*(1.-incline));
+${groveShader}
             groundColor=mix(texture2D(map,sandMirror(vec2(homeUV.x,1.-homeUV.y))).rgb,groundColor,blend);
             float height=terrainPoint.y-${riverLevel.toFixed(2)};
             float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27);

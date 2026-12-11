@@ -68,12 +68,60 @@ function createFrontier(world){
         if(u+v<=1){const a=heightVertex(ax,az);return a+u*(b-a)+v*(c-a);}
         const d=heightVertex(ax+1,az+1);return d+(1-u)*(c-d)+(1-v)*(b-d);
     }
+    // The dense forest («Густой лес») in the lowland west of the mountains: trees every
+    // few metres and footpaths through it. The same numbers drive the ground shader.
+    const grove={cx:-176,cz:-92,rx:38,rz:42};
+    function groveMask(x,z){
+        const d=Math.hypot((x-grove.cx)/grove.rx,(z-grove.cz)/grove.rz)+.10*Math.sin(x*.21+z*.13)+.07*Math.sin(z*.31-x*.17);
+        return 1-smooth(.82,1,d);
+    }
+    // Footpaths: x=f(z) or z=f(x), f(u)=c+a1·sin(u·f1+p1)+a2·sin(u·f2+p2). The first one
+    // continues the dirt road that comes to «Сосновый бор» from the home street.
+    const trails=[
+        {along:'x',from:-218,to:-148,c:-90,a1:6,f1:.08,p1:12,a2:2,f2:.19,p2:0},
+        {along:'z',from:-138,to:-48,c:-178,a1:6,f1:.07,p1:1,a2:3,f2:.17,p2:0},
+        {along:'x',from:-208,to:-158,c:-112,a1:5,f1:.1,p1:1,a2:0,f2:0,p2:0}
+    ];
+    for(const t of trails){
+        t.f=u=>t.c+t.a1*Math.sin(u*t.f1+t.p1)+t.a2*Math.sin(u*t.f2+t.p2);
+        t.d=u=>t.a1*t.f1*Math.cos(u*t.f1+t.p1)+t.a2*t.f2*Math.cos(u*t.f2+t.p2);
+    }
+    function trailDistance(x,z){
+        let best=Infinity;
+        for(const t of trails){
+            const u=t.along==='z'?z:x,v=t.along==='z'?x:z;
+            if(u<t.from||u>t.to)continue;
+            best=Math.min(best,Math.abs(v-t.f(u))/Math.hypot(1,t.d(u)));
+        }
+        return best;
+    }
+    const groveKinds=[3,3,2,3,2,0,1,3];
+    // Extra trees of the dense forest, on a 3 m lattice inside each 8 m cell.
+    function extras(gx,gz){
+        const list=[];
+        if(groveMask(gx*8+4,gz*8+4)<.05)return list;
+        const main=prop(gx,gz);
+        for(let j=0;j<3;j++)for(let i=0;i<3;i++){
+            const r=hash(gx*3+i,gz*3+j,57),x=gx*8+1+3*i+r%2,z=gz*8+1+3*j+Math.floor(r/5)%2;
+            if(main&&Math.abs(main.x-x)<2&&Math.abs(main.z-z)<2)continue;
+            const m=groveMask(x,z);
+            if(m<.3||(r>>3)%100>=96*m||trailDistance(x,z)<2.4||home(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z))continue;
+            const y=height(x,z);
+            if(y<riverLevel+1.15||y>38)continue;
+            const patch=Math.sin(x*.05+1.3)+Math.cos(z*.043);
+            const kind=patch>.9?(r%3===0?1:0):groveKinds[(r>>5)%groveKinds.length];
+            list.push({x,z,y,kind,type:types[kind],turn:(r>>9)%4,scale:.8+hash(x,z,43)%36*.01,grove:true});
+        }
+        return list;
+    }
     function prop(gx,gz){
         const r=hash(gx,gz,31),x=gx*8+1+r%6,z=gz*8+1+Math.floor(r/9)%6;
         if(home(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z))return null;
         const y=height(x,z),roll=Math.floor(r/19)%100;
         if(y<riverLevel+.12)return null;
-        const forest=.5+.26*Math.sin(x*.047+z*.023)+.24*Math.cos(z*.053-x*.011);
+        const dense=groveMask(x,z);
+        if(dense>.3&&trailDistance(x,z)<2.4)return null;
+        const forest=.5+.26*Math.sin(x*.047+z*.023)+.24*Math.cos(z*.053-x*.011)+dense;
         const tree=y>riverLevel+1.15&&y<37&&roll<24+60*forest;
         if(!tree&&roll%4!==0)return null;
         const kind=tree?(y>20||r%7<3?2+r%2:r%2):4;
@@ -81,22 +129,29 @@ function createFrontier(world){
     }
     function propAt(x,z){
         if(home(x,z)||!within(x,z))return null;
-        const p=prop(Math.floor(x/8),Math.floor(z/8));
-        return p&&p.x===x&&p.z===z?p:null;
+        const gx=Math.floor(x/8),gz=Math.floor(z/8),p=prop(gx,gz);
+        if(p&&p.x===x&&p.z===z)return p;
+        return extras(gx,gz).find(e=>e.x===x&&e.z===z)||null;
     }
     function collide(x,z,felled,oldX=x,oldZ=z){
-        const p=prop(Math.floor(x/8),Math.floor(z/8));
-        if(!p||felled.has(p.x+','+p.z))return {x,z};
-        return slideAround(x,z,oldX,oldZ,p.x,p.z,(p.kind===4?.62:.34)*p.scale+.28)||{x,z};
+        const gx=Math.floor(x/8),gz=Math.floor(z/8),p=prop(gx,gz);
+        const near=p&&!felled.has(p.x+','+p.z)?[p]:[];
+        if(groveMask(x,z)>.02)for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)
+            for(const e of extras(gx+i,gz+j))if(!felled.has(e.x+','+e.z)&&Math.abs(e.x-x)<1.5&&Math.abs(e.z-z)<1.5)near.push(e);
+        for(const t of near){
+            const slide=slideAround(x,z,oldX,oldZ,t.x,t.z,(t.kind===4?.62:.34)*t.scale+.28);
+            if(slide){x=slide.x;z=slide.z;}
+        }
+        return {x,z};
     }
     function chunk(cx,cz){
         const x=cx*size-.5,z=cz*size-.5,props=[];
         const heights=new Float32Array((size+1)**2);
         for(let j=0;j<=size;j++)for(let i=0;i<=size;i++)heights[j*(size+1)+i]=heightVertex(x+i,z+j);
-        for(let j=0;j<4;j++)for(let i=0;i<4;i++){const p=prop(cx*4+i,cz*4+j);if(p)props.push(p);}
+        for(let j=0;j<4;j++)for(let i=0;i<4;i++){const p=prop(cx*4+i,cz*4+j);if(p)props.push(p);props.push(...extras(cx*4+i,cz*4+j));}
         return {cx,cz,x,z,heights,props};
     }
-    return {id:'riverside-v1',size,limit,within,home,height,mapHeight:(x,z)=>heightVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,prop,propAt,collide,hash,types};
+    return {id:'riverside-v1',size,limit,within,home,height,mapHeight:(x,z)=>heightVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,prop,propAt,collide,hash,types,grove,groveMask,trailDistance,trails};
 }
 
 // Reprioritize from the current position, including after fast travel. Never keep
@@ -175,7 +230,9 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         c.near=detail(c);c.models=[];c.keys=[];
         const pos=[],uv=[];
         for(const [kind,type] of field.types.entries()){
-            const props=c.props.filter(p=>p.kind===kind&&!earth.felled.has(p.x+','+p.z));
+            // Far away the dense forest keeps one tree in three (none extra on phones): the
+            // crowns still close up at that distance and the phone draws far fewer leaves.
+            const props=c.props.filter(p=>p.kind===kind&&!earth.felled.has(p.x+','+p.z)&&(!p.grove||c.near||!mobile&&(p.x+p.z)%3===0));
             if(!props.length)continue;
             if(true){   // every tree is a real 3D model, near or far, as in the district
                 const template=templates.get(type);
@@ -203,14 +260,21 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         }
         if(c.near){
             const patches=new Map();
-            for(let j=0;j<14;j++)for(let i=0;i<14;i++){
-                const seed=field.hash(c.cx*14+i,c.cz*14+j,76);
-                const x=c.x+(i+.12+(seed%73)/100)*field.size/14;
-                const z=c.z+(j+.12+(Math.floor(seed/73)%73)/100)*field.size/14;
+            // The dense forest has a thicker undergrowth of ferns and grass, kept off the paths.
+            const groveChunk=field.groveMask(c.x+16,c.z+16)>.05||field.groveMask(c.x,c.z)>.05||field.groveMask(c.x+32,c.z+32)>.05||field.groveMask(c.x+32,c.z)>.05||field.groveMask(c.x,c.z+32)>.05;
+            const n=groveChunk?(mobile?20:24):14;
+            for(let j=0;j<n;j++)for(let i=0;i<n;i++){
+                const seed=field.hash(c.cx*n+i,c.cz*n+j,76);
+                const x=c.x+(i+.12+(seed%73)/100)*field.size/n;
+                const z=c.z+(j+.12+(Math.floor(seed/73)%73)/100)*field.size/n;
                 if(field.home(x,z)||typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))continue;
                 const y=field.height(x,z);
                 if(y<riverLevel+.35||y>35)continue;
-                const type=y<riverLevel+2?'wild_grass':['wild_grass','wild_grass','wild_fern','wild_heather','wild_flowers'][seed%5];
+                const grove=groveChunk?field.groveMask(x,z):0;
+                if(grove>.2&&field.trailDistance(x,z)<1.1)continue;
+                if(!grove&&n>14&&seed%3)continue;
+                const type=grove>.4?['wild_fern','wild_fern','wild_grass','wild_fern','wild_heather','wild_grass','wild_flowers'][seed%7]:
+                    y<riverLevel+2?'wild_grass':['wild_grass','wild_grass','wild_fern','wild_heather','wild_flowers'][seed%5];
                 if(!patches.has(type))patches.set(type,[]);
                 patches.get(type).push({x,y,z,seed});
             }
@@ -308,7 +372,7 @@ function bindFrontierAtlas(world,position,travel){
     }catch{}
     window.addEventListener('pagehide',checkpoint);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)checkpoint();});
-    const destinations=[['Участок',-4,36],['Горный перевал',63,-55],['Берег притока',-128,168]];
+    const destinations=[['Участок',-4,36],['Сосновый бор',-170,Math.round(field.trails[0].f(-170))],['Горный перевал',63,-55],['Берег притока',-128,168]];
     const here=document.getElementById('atlas-position');
     dialog.querySelector('.atlas-head button').onclick=()=>dialog.close();
     for(const [name,x,z] of destinations){

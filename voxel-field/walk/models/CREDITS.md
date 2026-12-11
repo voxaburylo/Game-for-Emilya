@@ -32,3 +32,5 @@ The leaf clusters of the oak, birch, pine and spruce crowns are rendered from Po
 # Market stalls and business plots
 
 The stalls, signs, survey pegs and open crates in `land.js` are original game geometry with Poly Haven textures (`brown_planks_05`, `oak_wood_planks`, `dark_wooden_planks`, and `hessian_230` lightened into `market/canvas.jpg` for the awnings). The props in `market/` are Poly Haven models converted to compact GLBs with 256–512 px WebP textures: `wooden_crate_02` (crate.glb), `wicker_basket_01` (basket.glb), `wooden_bucket_01` (bucket.glb), `outdoor_table_chair_set_01` (table-set.glb), `yellow_onion` (onion.glb), `sweet_potato` (potato.glb), `food_apple_01` (apple.glb), `lemon` (lemon.glb). [Poly Haven models, CC0 licence](https://polyhaven.com/models)
+
+The forest floor of «Сосновый бор» (`ground-forest.webp`) is the Poly Haven texture `forest_leaves_02` (CC0).
