@@ -53,7 +53,7 @@ function createDecor(THREE,{earth,cottage,menu,closeCatalog,message}){
 
     let mode=null,cover=null,tint='#ffffff',scope='room',last=null;
     function start(kind,id){
-        closeCatalog();mode=kind;cover=id;last=null;bar.hidden=false;scopeEl.hidden=false;
+        closeCatalog();document.dispatchEvent(new CustomEvent('ui-mode',{detail:'decor'}));mode=kind;cover=id;last=null;bar.hidden=false;scopeEl.hidden=false;
         if(kind==='wall'){const info=decorWalls[id];title.textContent=info.name;thumb.src=decorThumb(id);
             scope==='room'?message('Коснись стены изнутри комнаты — обои лягут на всю комнату. Выбери цвет внизу.'):message('Коснись стены, которую хочешь оклеить.');
             scopeEl.querySelector('[data-scope=one]').textContent='Одна стена';}
@@ -120,5 +120,6 @@ function createDecor(THREE,{earth,cottage,menu,closeCatalog,message}){
         last={kind:'floor',cells:scope==='room'?room(x,z).cells:[cell]};
         apply(last);return true;
     }
+    document.addEventListener('ui-mode',e=>{if(e.detail!=='decor'&&mode){mode=null;bar.hidden=true;last=null;}});
     return {tap,get active(){return !!mode;},stop};
 }

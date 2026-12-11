@@ -1003,6 +1003,23 @@ ${groundDetailShader}
     const furniture=createFurniture(THREE,scene,{earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
+    // The «Предметы» button doubles as «Готово» while furniture or paint panels are open.
+    const designButton=document.querySelector('#design'),panelOpen=()=>furnitureOpen()||decor.active;
+    const furnitureOpen=()=>furniture.active||!document.querySelector('#furn-shelf')?.hidden;
+    let panelWasOpen=false;
+    function syncPanelButton(){
+        const open=panelOpen();
+        if(open)designButton.textContent='Готово';
+        else if(panelWasOpen&&document.querySelector('#landscape-menu').hidden&&document.querySelector('#build-bar')?.hidden!==false)designButton.textContent='Предметы';
+        panelWasOpen=open;
+    }
+    designButton.addEventListener('click',e=>{
+        if(!panelOpen())return;
+        e.stopImmediatePropagation();furniture.exit();decor.stop();syncPanelButton();
+    },true);
+    document.addEventListener('keydown',e=>{
+        if(e.key==='Escape'&&panelOpen()){e.preventDefault();e.stopImmediatePropagation();furniture.exit();decor.stop();syncPanelButton();}
+    },true);
     const decor=createDecor(THREE,{earth,cottage,menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});let landscapeRevision=-1;
     const updateBuiltGrid=overlay.builtGrid(scene,earth,ground);
@@ -1160,7 +1177,7 @@ ${groundDetailShader}
     let last=0, elapsed=0, stuck=0,strideSpeed=0,runningGait=false;
     function frame(now) {
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;paceRenderer(dt);fieldWind.update(elapsed);
-        furniture.update();
+        furniture.update();syncPanelButton();
         const editing=garden.building||garden.enabled||furniture.active||decor.active;
         const f=garden.building?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=garden.building?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));

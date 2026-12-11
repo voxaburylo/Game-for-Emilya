@@ -234,7 +234,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         btn('rotate').hidden=false;btn('place').hidden=mode!=='ghost';btn('move').hidden=mode!=='selected';btn('remove').hidden=mode!=='selected';
     }
     async function begin(id,from=null){
-        cancelGhost();selected=null;editing=true;closeCatalog();
+        document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));cancelGhost();selected=null;editing=true;closeCatalog();
         const info=catalog.find(c=>c.id===id)||{name:id};
         const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from};
         ghost=item;showBar('ghost',info.name);btn('place').disabled=true;
@@ -360,7 +360,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         itemsEl.innerHTML=itemsFor(shopMode,shopCat).map(it=>`<button type="button" data-furn="${it.id}"><img loading="lazy" src="furniture/thumbs/${it.id}.jpg" alt=""><span>${it.name}</span></button>`).join('');
         itemsEl.scrollLeft=0;
     }
-    function openShelf(){closeCatalog();shopping=true;editing=true;bar.hidden=true;renderShelf();shelf.hidden=false;message('');}
+    function openShelf(){closeCatalog();document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));shopping=true;editing=true;bar.hidden=true;renderShelf();shelf.hidden=false;message('');}
     function hideShelf(){shelf.hidden=true;}
     shelf.onclick=e=>{
         const b=e.target.closest('button');if(!b)return;
@@ -374,8 +374,8 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     async function buildMenu(){
         catalog=await (await fetch('furniture/catalog.json')).json();
         // «Мебель» is the last build tab; it opens the furniture shelf
-        const entry=document.createElement('button');entry.type='button';entry.dataset.furnShop='1';entry.textContent='Мебель';
-        document.querySelector('#build-tabs').append(entry);
+        const entry=document.createElement('button');entry.type='button';entry.dataset.furnShop='1';entry.textContent='Мебель';entry.hidden=true;
+        menu.append(entry);   // opened from the «Мебель» tab of the catalog
         menu.addEventListener('click',e=>{if(e.target.closest('[data-furn-shop]')){e.stopPropagation();openShelf();}},true);
     }
 
@@ -394,7 +394,10 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         cottage.refreshWalls?.();
     }
     const ready=buildMenu().then(restoreAll).catch(e=>console.warn('furniture',e));
-    return {ready,tap,get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
+    function exit(){shopping=false;shelf.hidden=true;cancelGhost();selected=null;editing=false;bar.hidden=true;}
+    // Only one bottom panel at a time: another panel opening closes this one.
+    document.addEventListener('ui-mode',e=>{if(e.detail!=='furniture'&&(editing||ghost||!shelf.hidden))exit();});
+    return {ready,tap,exit,get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
         // walls taken away by the builder close their door or window too
         update(){for(const item of [...placed])if(item.wall&&!item.wall.every(k=>earth.walls.has(k))){root.remove(item.obj);closeWall(item);placed=placed.filter(o=>o!==item);save();}}};
 }

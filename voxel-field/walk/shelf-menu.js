@@ -29,15 +29,18 @@
         try{
             const current=[...menu.querySelectorAll('[data-page]')].find(p=>!p.hidden);if(!current)return;
             // The build catalog has its own row of tabs (Фундамент, Стены, Полы…): show that one only.
-            const buildTabs=document.querySelector('#build-tabs');
-            nav.hidden=!!buildTabs&&!buildTabs.hidden;menu.classList.toggle('shelf-build',nav.hidden);
-            if(nav.hidden)return;
+            const buildTabs=document.querySelector('#build-tabs'),inBuild=!!buildTabs&&!buildTabs.hidden;
             if(current.dataset.page==='root'){open(lastTab);return;}
-            const tab=tabOf(current);lastTab=tab.dataset.page;
+            // build pages hang under a «building» page that is only an address
+            const tab=inBuild?{dataset:{page:'building'},querySelectorAll:()=>[]}:tabOf(current);lastTab=tab.dataset.page;
+            // «‹» only where there is a level to go up to inside the section
+            const parent=current.dataset.parent;
+            document.querySelector('#catalog-back').hidden=!parent||parent==='root'||parent==='building'||current===tab||(!inBuild&&page(parent)===tab&&!tab.querySelector(':scope > button:not([data-open])'));
             const children=[...tab.querySelectorAll(':scope > button[data-open]')];
             const own=[...tab.querySelectorAll(':scope > button:not([data-open])')];
             // a section made only of categories opens its first category straight away
             if(current===tab&&!own.length&&children.length){children[0].click();return;}
+            chipsEl.hidden=inBuild;
             const tabs=[...page('root').querySelectorAll(':scope > button[data-open]')].map(b=>[b.dataset.open,b.textContent.trim()]);
             if(document.querySelector('[data-furn-shop]'))tabs.splice(2,0,['furniture','Мебель']);
             tabsEl.innerHTML=tabs.map(([k,t])=>`<button type="button" data-shelf-tab="${k}" aria-pressed="${k===tab.dataset.page}">${icons[k]||''} ${t}</button>`).join('');
@@ -46,7 +49,7 @@
             if(own.length&&children.length)chips.push(['',ownLabel[tab.dataset.page]||'Основное',!activeChild]);
             for(const b of children)chips.push([b.dataset.open,b.textContent.trim(),activeChild?.dataset.page===b.dataset.open]);
             chipsEl.innerHTML=chips.map(([k,t,on])=>`<button type="button" data-shelf-chip="${k}" aria-pressed="${on}">${t}</button>`).join('');
-            chipsEl.hidden=!chips.length;
+            chipsEl.hidden=inBuild||!chips.length;
             for(const b of children)b.classList.add('shelf-as-chip');
             menu.classList.toggle('shelf-deep',!!activeChild&&current!==activeChild);
         }finally{rendering=false;}
@@ -60,6 +63,8 @@
             else rootBtn(tab.dataset.page)?.click();
         }
     },true);
+    let wasOpen=false;
+    new MutationObserver(()=>{if(!menu.hidden&&!wasOpen)document.dispatchEvent(new CustomEvent('ui-mode',{detail:'catalog'}));wasOpen=!menu.hidden;}).observe(menu,{attributes:true,attributeFilter:['hidden']});
     new MutationObserver(list=>{if(list.some(m=>m.target===menu||m.target.dataset?.page||m.target.id==='build-tabs'))queueMicrotask(render);}).observe(menu,{subtree:true,attributes:true,attributeFilter:['hidden']});
     const css=document.createElement('style');css.textContent=`
 #landscape-menu{left:0!important;right:0!important;top:auto!important;bottom:0!important;width:auto!important;max-height:none!important;height:auto!important;
@@ -71,6 +76,8 @@
 #landscape-menu #build-tabs:not([hidden]){display:flex!important;flex-wrap:wrap;gap:5px;margin:0 84px 6px 0!important;padding:3px 0 2px!important;background:none!important;border-radius:0}
 body:has(#build-bar:not([hidden])) #landscape-menu{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 86px)!important;left:8px!important;right:8px!important;width:auto!important;margin:0!important;border-radius:16px!important}
 #landscape-menu .shelf-tabs{flex-wrap:wrap}
+body:has(#furn-shelf:not([hidden])) :is(#pad,#hero-toggle,#goals-toggle,#harvest-pins),body:has(#furn-bar:not([hidden])) :is(#pad,#hero-toggle,#goals-toggle,#harvest-pins),
+body:has(#decor-bar:not([hidden])) :is(#pad,#hero-toggle,#goals-toggle,#harvest-pins),body:has(#landscape-menu:not([hidden])) :is(#pad,#hero-toggle,#goals-toggle){display:none!important}
 #landscape-menu #build-tabs button{flex:0 0 auto!important;display:flex!important;align-items:center!important;justify-content:center!important;text-align:center!important;
   min-height:34px!important;padding:4px 13px!important;border-radius:999px!important;border:1px solid #cfd6c6!important;background:#eef1e8!important;color:#24302a!important;font-size:13px!important;font-weight:600!important;white-space:nowrap}
 #landscape-menu #build-tabs button[aria-current=page]{background:#24302a!important;color:#fff!important;border-color:#24302a!important}
