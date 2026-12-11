@@ -230,6 +230,11 @@ const cityPlan=(()=>{
         add({t:'building',s:'police',name:'Полиция',x:27,z:-3,r:0,w:12,d:9,h:7.2});
         add({t:'area',k:'pavers',x:27,z:2.7,r:0,w:4,d:2.4});
         for(const b of startBuildings)add({t:'building',s:b.id,name:b.name,x:(b.x0+b.x1)/2,z:(b.z0+b.z1)/2,r:b.face>0?0:Math.PI,w:b.x1-b.x0,d:b.z1-b.z0,h:b.h});
+        // The school (school.js): behind the café, its door facing the square, a paved path to it.
+        // (The street is full: fire station and police at the gate, business plots of land.js
+        // between the office and the hospital.)
+        add({t:'building',s:'school',name:'Школа',x:84,z:-13.25,r:-Math.PI/2,w:10.5,d:9,h:7.6});
+        add({t:'area',k:'pavers',x:76.8,z:-12.4,r:0,w:5.8,d:2.6});
         add({t:'fountain',x:fountain.x,z:fountain.z,r:0});
         add({t:'board',x:board.x,z:board.z,r:0});
         // Street lamps stand on the pavement by the kerb, never on the asphalt.
@@ -928,8 +933,11 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
         }
         for(const p of layout.plants||[]){const K=P.plantKinds[p[0]];if(K.solid)obstacles.push({x:p[1],z:p[2],r:K.src==='rock'?1.1*P.plantLook(p).s:K.solid});}
     }
-    function setLayout(layout){P.setLayout(layout);apply(P.layout);}
-    apply(P.layout);
+    // The school's yard, classroom and lessons (school.js), if it is loaded.
+    const school=typeof createSchool==='function'?createSchool(THREE,{root,ground,surface,mobile,gltf,
+        find:()=>{const o=current?.items.find(i=>i.t==='building'&&i.s==='school');return o&&{item:o,door:built.get(o.id)?.door};}}):null;
+    function setLayout(layout){P.setLayout(layout);apply(P.layout);school?.relayout();}
+    apply(P.layout);school?.relayout();
     // Lift of each piece above everything around it is recomputed when the layout changes.
 
     // ---------- bridge ----------
@@ -1076,6 +1084,7 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
             fade.style.opacity=Math.max(0,Math.min(1,(depth+.6)/1.4));
             if(depth>.95||S.t>4){
                 fade.style.opacity=1;S.step='inside';S.t=0;goal=null;d.open=0;
+                if(d.b.s==='school'&&school){school.enter(leave);return;}
                 const [e,text]=blurbs[d.b.s]||['🚪',''];
                 // City services (clinic.js, police.js, appliances.js…) can show their own room.
                 if(!globalThis.cityInside?.[d.b.s]?.(inside,leave,d.b)){
@@ -1104,6 +1113,7 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
     let time=0,showAll=false;
     function update(dt,p,body){
         if(visit)runScene(dt,p,body);
+        school?.update(dt,p);
         for(const d of doors)d.hinge.rotation.y=d.open*1.65;
         time+=dt;
         const far=!showAll&&Math.hypot(p.x-40,p.z-8)>240;root.visible=!far;
@@ -1137,8 +1147,8 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
         }
         return null;
     }
-    return {root,lanes,update,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,
-        get obstacles(){return obstacles;},
+    return {root,lanes,update,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,
+        get obstacles(){return school?obstacles.concat(school.obstacles):obstacles;},
         set showAll(v){showAll=!!v;},get showAll(){return showAll;},
         get busy(){return !!visit;},get goal(){return goal;}};
 }
