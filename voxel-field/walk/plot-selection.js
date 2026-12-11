@@ -11,8 +11,11 @@ function createPlotSelection(){
     let anchor=null,last=null,state='off',age=0,fadeStart=0,context=null,lastTick=-1;
     let brush=null,brushVersion=0;
     function showBrush(next){brush=next;brushVersion++;}
-    let previewDeck=null,blocked=false,wall=null;
-    function previewWall(line){wall=line;}
+    let previewDeck=null,blocked=false,wall=null,handles=null,handleVersion=0;
+    // One ghost wall, or a list of them (the outline of a planned room).
+    function previewWall(line){wall=Array.isArray(line)?(line.length?line:null):line;}
+    // Double arrows in the middle of walls that can be moved («Комната» tool).
+    function showHandles(list){handles=list&&list.length?list:null;handleVersion++;}
     function previewFoundation(y,invalid){previewDeck=y;blocked=invalid;}
     function rectangle(x,z){
         goal[0]=Math.min(anchor.x,x)-.5;goal[1]=Math.min(anchor.z,z)-.5;
@@ -128,6 +131,32 @@ function createPlotSelection(){
             transparent:true,opacity:.32,depthWrite:false
         }));
         ghost.visible=false;ghost.renderOrder=19;scene.add(ghost);
+        const wallGhosts=[];
+        function wallGhost(i){
+            while(wallGhosts.length<=i){
+                const m=new THREE.Mesh(ghost.geometry,ghost.material.clone());
+                m.visible=false;m.renderOrder=19;scene.add(m);wallGhosts.push(m);
+            }
+            return wallGhosts[i];
+        }
+        // A flat double arrow, drawn over everything so it shows through walls.
+        const arrowShape=new THREE.Shape(
+            [[-.62,0],[-.3,-.24],[-.3,-.09],[.3,-.09],[.3,-.24],[.62,0],[.3,.24],[.3,.09],[-.3,.09],[-.3,.24]].map(([x,y])=>new THREE.Vector2(x,y)));
+        const arrowGeometry=new THREE.ShapeGeometry(arrowShape);arrowGeometry.rotateX(Math.PI/2);
+        const arrowMaterial=new THREE.MeshBasicMaterial({color:0xffb347,side:THREE.DoubleSide,transparent:true,opacity:.95,depthTest:false,depthWrite:false});
+        const arrows=[];let arrowVersion=-1;
+        function updateHandles(){
+            if(arrowVersion===handleVersion&&!globalThis.loweredWalls?.size)return;
+            arrowVersion=handleVersion;
+            const list=handles||[];
+            while(arrows.length<list.length){const m=new THREE.Mesh(arrowGeometry,arrowMaterial);m.renderOrder=22;m.frustumCulled=false;scene.add(m);arrows.push(m);}
+            arrows.forEach((m,i)=>{
+                const h=list[i];m.visible=!!h;if(!h)return;
+                const low=globalThis.loweredWalls?.has(h.key);
+                m.position.set(h.x,h.deck+(low?.6:1.35),h.z);
+                m.rotation.y=h.axis==='x'?Math.PI/2:0;
+            });
+        }
         let lastBrush=-1;
         function updateBrush(){
             cursor.visible=!!brush;
@@ -149,12 +178,17 @@ function createPlotSelection(){
         }
         let previous='';
         return ()=>{
-            ghost.visible=!!wall||previewDeck!==null;
-            if(wall){
-                ghost.scale.set(wall.width+.012,wallHeight+.012,wall.depth+.012);
-                ghost.position.set(wall.x,wall.deck+wallHeight/2,wall.z);
-                ghost.material.color.setHex(wall.invalid||wall.remove?0xd7614e:0xa5ddb6);
-            }else if(ghost.visible){
+            const wallList=Array.isArray(wall)?wall:wall?[wall]:[];
+            ghost.visible=previewDeck!==null;
+            wallList.forEach((w,i)=>{
+                const g=wallGhost(i);g.visible=true;
+                g.scale.set(w.width+.012,wallHeight+.012,w.depth+.012);
+                g.position.set(w.x,w.deck+wallHeight/2,w.z);
+                g.material.color.setHex(w.invalid||w.remove?0xd7614e:0xa5ddb6);
+            });
+            for(let i=wallList.length;i<wallGhosts.length;i++)wallGhosts[i].visible=false;
+            updateHandles();
+            if(ghost.visible){
                 ghost.scale.set(goal[2]-goal[0],1,goal[3]-goal[1]);
                 ghost.position.set((goal[2]+goal[0])/2,previewDeck-.49,(goal[3]+goal[1])/2);
                 ghost.material.color.setHex(blocked?0xc44736:0xa5ddb6);
@@ -182,9 +216,9 @@ function createPlotSelection(){
         };
     }
     function drawMap(ctx){
-        if(wall){
-            ctx.fillStyle=wall.invalid||wall.remove?'#da6651':'#9ce9b6';
-            ctx.fillRect(wall.x-wall.width/2,wall.z-wall.depth/2,wall.width,wall.depth);
+        for(const w of Array.isArray(wall)?wall:wall?[wall]:[]){
+            ctx.fillStyle=w.invalid||w.remove?'#da6651':'#9ce9b6';
+            ctx.fillRect(w.x-w.width/2,w.z-w.depth/2,w.width,w.depth);
         }
         if(brush){
             const path=brush.points,end=path[path.length-1];
@@ -213,5 +247,5 @@ function createPlotSelection(){
         ctx.stroke();ctx.restore();
         ctx.strokeStyle='rgba(255,255,252,.97)';ctx.lineWidth=.155+.055*flash;ctx.strokeRect(x,z,w,h);ctx.restore();
     }
-    return {showBrush,previewWall,previewFoundation,begin,drag,finish,cancel,update,applyShader,drawMap,builtGrid};
+    return {showBrush,previewWall,showHandles,previewFoundation,begin,drag,finish,cancel,update,applyShader,drawMap,builtGrid};
 }

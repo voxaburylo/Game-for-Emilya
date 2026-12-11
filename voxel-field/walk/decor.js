@@ -87,7 +87,15 @@ function createDecor(THREE,{earth,cottage,menu,closeCatalog,message}){
         }
         return {cells,sides};
     }
+    // Repainting is cheap: 1 ₵ per wall section or floor block, 2 ₵ for wallpaper and tiles.
+    // Picking another colour right away for the same spot is free.
     function apply(target,recolor){
+        if(!recolor){
+            const units=target.kind==='wall'?target.sides.length:target.cells.length;
+            const cost=units*(target.kind==='wall'&&decorWalls[target.cover]?.group!=='paint'?2:1);
+            if(!earth.pay(cost)){last=null;message('Нужно ₵ '+cost+', не хватает ₵ '+Math.max(0,cost-earth.family.coins)+'.');return;}
+            target.cost=cost;
+        }
         if(target.kind==='wall'){
             for(const [key,side] of target.sides){
                 const w=earth.walls.get(key);if(!w)continue;
@@ -98,7 +106,7 @@ function createDecor(THREE,{earth,cottage,menu,closeCatalog,message}){
             for(const c of target.cells){if(tint==='#ffffff')delete c.floorTint;else c.floorTint=tint;}
             earth.touch();
         }
-        if(!recolor)message(target.kind==='wall'?'Готово! Можно сразу выбрать другой цвет внизу или коснуться другой стены.':'Пол покрашен. Можно выбрать другой цвет.');
+        if(!recolor)message((target.kind==='wall'?'Готово! Можно сразу выбрать другой цвет внизу или коснуться другой стены.':'Пол покрашен. Можно выбрать другой цвет.')+' · ₵ '+target.cost);
     }
     function tap(ray){
         if(!mode)return false;

@@ -47,6 +47,7 @@
 <section id="landscape-menu" aria-labelledby="catalog-title" hidden>
 <header class="catalog-head"><button type="button" id="catalog-back" aria-label="Назад">‹</button><h2 id="catalog-title">Предметы</h2><button type="button" id="catalog-close" aria-label="Закрыть">×</button></header>
 <nav id="build-tabs" aria-label="Разделы строительства" hidden>
+<button type="button" data-build-tab="rooms">Комната</button>
 <button type="button" data-build-tab="foundations">Фундамент</button>
 <button type="button" data-build-tab="walls">Стены</button>
 <button type="button" data-build-tab="floors">Полы</button>
@@ -58,6 +59,8 @@
 <button type="button" data-open="building" data-art="foundation-block"><span>Стройка</span></button>
 <button type="button" data-open="garden" data-art="menu-garden"><span>Сад</span></button>
 <button type="button" data-open="tools" data-art="menu-tools"><span>Инструменты</span></button></div>
+<div class="garden-options" data-page="rooms" data-title="Комната" data-parent="building" hidden>
+<button type="button" data-tool="room" data-art="foundation-block"><span>Комната</span><small>Фундамент, пол и стены</small></button></div>
 <div class="garden-options" data-page="foundations" data-title="Фундамент" data-parent="building" hidden>
 <button type="button" data-tool="foundation" data-art="foundation-block"><span>Каменный фундамент</span></button>
 <button type="button" data-tool="brickFoundation" data-art="foundation-brick"><span>Кирпичный фундамент</span></button>

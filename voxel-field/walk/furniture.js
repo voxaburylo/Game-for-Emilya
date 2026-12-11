@@ -27,6 +27,9 @@ const furnitureOpenings={ // span in wall sections, opening from/to height above
     win_arched:{span:1,bottom:.85,top:2.25},win_dark_wood:{span:2,bottom:.85,top:2.15},win_picture:{span:2,bottom:.55,top:2.15},
 };
 globalThis.wallOpenings=globalThis.wallOpenings||new Map();
+// Prices: a door 25 ₵, a window 20 ₵ (double ones more), furniture 15–150 ₵ by kind.
+const furniturePrices={'Кровати':120,'Диваны и кресла':80,'Столы':45,'Стулья':15,'Хранение':60,'Техника':90,'Свет':30,'Декор':25};
+const furnitureSpecial={scandinavian_masonry_heater:150,vintage_grandfather_clock_01:110,Chandelier_01:70,GothicBed_01:140,GothicCabinet_01:90};
 
 function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,message,openBuild}){
     const kindOf=id=>furnitureOpenings[id]?'opening':Object.keys(furnitureKinds).find(k=>furnitureKinds[k].includes(id))||'free';
@@ -224,8 +227,15 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     const nameEl=bar.querySelector('#furn-name'),btn=k=>bar.querySelector(`[data-f=${k}]`);
     const tintRed=new THREE.MeshBasicMaterial({color:0xff3b30,transparent:true,opacity:.35,depthWrite:false});
     let redShell=null;
+    function priceOf(id){
+        const o=furnitureOpenings[id];
+        if(o)return id.startsWith('door')?(o.span>1?40:25):(o.span>1?30:20);
+        if(furnitureSpecial[id])return furnitureSpecial[id];
+        const it=catalog.find(c=>c.id===id);
+        return it?furniturePrices[typeOf(it)]??40:40;
+    }
     function refreshGhost(){
-        if(!ghost?.obj)return;pose(ghost);btn('place').disabled=!ghost.valid;
+        if(!ghost?.obj)return;pose(ghost);btn('place').disabled=!ghost.valid||(!ghost.from&&priceOf(ghost.id)>earth.family.coins);
         if(redShell){ghost.obj.remove(redShell);redShell=null;}
         if(!ghost.valid){const s=ghost.size;redShell=box(s.x+.04,s.y+.04,s.z+.04,tintRed,0,s.y/2,0);ghost.obj.add(redShell);}
     }
@@ -237,8 +247,9 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));cancelGhost();selected=null;editing=true;closeCatalog();
         const info=catalog.find(c=>c.id===id)||{name:id};
         const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from};
-        ghost=item;showBar('ghost',info.name);btn('place').disabled=true;
-        message(kindOf(id)==='opening'?'Коснись стены, где будет '+(id.startsWith('door')?'дверь':'окно')+'.':kindOf(id)==='wallHang'?'Коснись стены, чтобы повесить.':'Коснись пола, куда поставить. Кнопкой ⟳ поверни.');
+        const price=from?0:priceOf(id),short=price-earth.family.coins;
+        ghost=item;showBar('ghost',info.name+(price?' · ₵ '+price:''));btn('place').disabled=true;
+        if(short>0)message('Не хватает ₵ '+short+'. Заработай на огороде или рыбалке.');else message(kindOf(id)==='opening'?'Коснись стены, где будет '+(id.startsWith('door')?'дверь':'окно')+'.':kindOf(id)==='wallHang'?'Коснись стены, чтобы повесить.':'Коснись пола, куда поставить. Кнопкой ⟳ поверни.');
         const obj=await instance(id);if(ghost!==item){return;}
         item.obj=obj;item.size=obj.userData.size;root.add(obj);
         obj.traverse(o=>{if(o.isMesh){o.castShadow=false;}});
@@ -256,6 +267,11 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     function closeWall(item){if(!item.wall)return;for(const k of item.wall)wallOpenings.delete(k);cottage.refreshWalls?.();}
     function place(){
         if(!ghost?.obj||!ghost.valid)return;
+        if(!ghost.from){
+            const price=priceOf(ghost.id);
+            if(!earth.pay(price)){message(earth.family.coins<price?'Не хватает ₵ '+(price-earth.family.coins)+'.':'Покупка не сохранилась.');return;}
+            ghost.paid=true;
+        }else ghost.paid=ghost.from.paid;
         const item=ghost;ghost=null;if(redShell){item.obj.remove(redShell);redShell=null;}
         item.obj.traverse(o=>{if(o.isMesh)o.castShadow=true;});delete item.from;
         placed.push(item);if(item.wall)openWall(item);save();
@@ -283,7 +299,10 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         }
         if(k==='place')place();
         if(k==='close')finish();
-        if(k==='remove'&&selected){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;save();showBar('none','Убрано');btn('rotate').hidden=true;}
+        if(k==='remove'&&selected){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;save();
+            // what was bought gives back half its price
+            const back=s.paid?Math.floor(priceOf(s.id)/2):0;if(back)earth.pay(-back);
+            showBar('none',back?'Убрано · вернули ₵ '+back:'Убрано');btn('rotate').hidden=true;}
         if(k==='move'&&selected){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;begin(s.id,s);}
     };
     let focusPoint=()=>({x:0,z:0});
@@ -342,6 +361,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
 #furn-shelf .fs-items button{flex:0 0 auto;width:92px;padding:4px;display:flex;flex-direction:column;align-items:center;gap:3px;background:#fff;scroll-snap-align:start;white-space:normal;font-weight:500;font-size:11px;line-height:1.15}
 #furn-shelf .fs-items img{width:80px;height:64px;object-fit:cover;border-radius:7px;background:#eef1e8}
 #furn-shelf .fs-items span{height:2.3em;overflow:hidden}
+#furn-shelf .fs-items small{color:#2f6b45;font-weight:700}
 @media (max-height:430px){#furn-shelf .fs-items button{width:78px}#furn-shelf .fs-items img{width:68px;height:52px}}`;
     document.head.append(css2);
     const catsEl=shelf.querySelector('.fs-cats'),itemsEl=shelf.querySelector('.fs-items');
@@ -357,7 +377,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         for(const b of shelf.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',b.dataset.mode===shopMode);
         const groups=groupsFor(shopMode);if(!(shopCat in groups))shopCat=Object.keys(groups)[0];
         catsEl.innerHTML=Object.entries(groups).map(([k,icon])=>`<button type="button" data-cat="${k}" aria-pressed="${k===shopCat}">${icon} ${k}</button>`).join('');
-        itemsEl.innerHTML=itemsFor(shopMode,shopCat).map(it=>`<button type="button" data-furn="${it.id}"><img loading="lazy" src="furniture/thumbs/${it.id}.jpg" alt=""><span>${it.name}</span></button>`).join('');
+        itemsEl.innerHTML=itemsFor(shopMode,shopCat).map(it=>`<button type="button" data-furn="${it.id}"><img loading="lazy" src="furniture/thumbs/${it.id}.jpg" alt=""><span>${it.name}</span><small>₵ ${priceOf(it.id)}</small></button>`).join('');
         itemsEl.scrollLeft=0;
     }
     function openShelf(){closeCatalog();document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));shopping=true;editing=true;bar.hidden=true;renderShelf();shelf.hidden=false;message('');}
@@ -381,7 +401,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
 
     // ---------- saving ----------
     function save(){
-        try{localStorage.setItem(storage,JSON.stringify(placed.map(({id,x,y,z,rot,wall,manual,flip})=>({id,x,y,z,rot,wall,manual,flip}))));}catch{}
+        try{localStorage.setItem(storage,JSON.stringify(placed.map(({id,x,y,z,rot,wall,manual,flip,paid})=>({id,x,y,z,rot,wall,manual,flip,paid}))));}catch{}
     }
     async function restoreAll(){
         let data=[];try{data=JSON.parse(localStorage.getItem(storage)||'[]');}catch{}
@@ -393,6 +413,24 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         }
         cottage.refreshWalls?.();
     }
+    // A moved wall («Комната» tool) takes its doors and windows along, and the furniture
+    // standing by it on the side it leaves or in the strip it sweeps over.
+    globalThis.shiftFurniture=(run,n)=>{
+        const {axis,line,from,to}=run,keyOf=(a,l)=>axis==='x'?wallKey(a,l,'x'):wallKey(l,a,'z');
+        const keys=new Map();for(let a=from;a<=to;a++)keys.set(keyOf(a,line),keyOf(a,line+n));
+        const edge=line-.5,dir=Math.sign(n),reach=Math.abs(n)+.9;
+        for(const item of placed){
+            if(item.wall){if(!item.wall.some(k=>keys.has(k)))continue;}
+            else{
+                const along=axis==='x'?item.x:item.z,across=axis==='x'?item.z:item.x,s=(across-edge)*dir;
+                if(along<from-.5||along>to+.5||s<-.9||s>reach)continue;
+            }
+            if(item.wall){closeWall(item);item.wall=item.wall.map(k=>keys.get(k)??k);}
+            if(axis==='x'){item.z+=n;if(item.pz!==undefined)item.pz+=n;}else{item.x+=n;if(item.px!==undefined)item.px+=n;}
+            pose(item);if(item.wall)openWall(item);
+        }
+        save();
+    };
     const ready=buildMenu().then(restoreAll).catch(e=>console.warn('furniture',e));
     function exit(){shopping=false;shelf.hidden=true;cancelGhost();selected=null;editing=false;bar.hidden=true;}
     // Only one bottom panel at a time: another panel opening closes this one.
