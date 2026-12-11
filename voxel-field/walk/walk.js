@@ -169,6 +169,7 @@ async function mapWalk(world,earth,poses) {
     host.append(canvas);
     const atlas=new Image(); atlas.src='map-ground.jpg';
     const sprites=new Image(); sprites.src='map-sprites.png';
+    const logIcon=new Image();logIcon.src='models/wood-log.webp';
     const axeIcon=new Image();axeIcon.src='models/wood-axe.webp';
     const motion=new Image();motion.src='map-motion.webp';
     const [tackle]=await Promise.all([getAsset('map-tackle.json').then(r=>r.json()),sprites.decode(),atlas.decode(),motion.decode()]);
@@ -237,6 +238,8 @@ async function mapWalk(world,earth,poses) {
         const {x:tx,z:tz}=mapPoint(e);
         const now=performance.now()/1000,f=fishing.cast;
         hint.hidden=true;
+        const pile=earth.pileAt(tx,tz);
+        if(pile){garden.pickup(pile);return;}
         let tree=null,best=Infinity;
         for(const [px,pz] of overview){
             if(!earth.treeAt(px,pz))continue;
@@ -328,6 +331,12 @@ async function mapWalk(world,earth,poses) {
         }
         ctx.stroke();
         drawBankFoliage(ctx,bankPlants(x,z,Math.ceil(Math.hypot(w,h)/(2*scale))+2),mapAngle);
+        if(logIcon.naturalWidth)for(const pile of earth.piles.values()){
+            if(!earth.pileAt(pile.x,pile.z)||Math.abs(pile.x-x)>viewW/2+1||Math.abs(pile.z-z)>viewH/2+1)continue;
+            ctx.save();ctx.translate(pile.x,pile.z);ctx.rotate(pile.yaw+.42);ctx.scale(1,-1);
+            for(let i=0;i<3;i++)ctx.drawImage(logIcon,-.54+i*.03,-.39+i*.24,1.08-i*.06,.34);
+            ctx.restore();
+        }
         const visible=[];
         const kinds=['forest_oak','forest_birch','forest_pine','forest_spruce'];
         for(const [tx,tz,type] of overview){
@@ -345,7 +354,7 @@ async function mapWalk(world,earth,poses) {
         if(garden.action){
             personRow=garden.action.kind==='dig'?57+2*ResidentChoice.index:64+ResidentChoice.index;phase=Math.min(.999,garden.action.time/garden.action.duration);
             if(garden.action.kind==='chop'){personRow=ResidentChoice.index*4;phase=.25;}
-            if(garden.action.kind==='harvest')personRow=68+ResidentChoice.index;
+            if(garden.action.kind==='harvest'||garden.action.kind==='pickup')personRow=68+ResidentChoice.index;
             facing=Math.sin(garden.action.yaw)>0?1:-1;
         }else if(cast&&now/1000-cast.time<1.2){
             personRow=56+2*ResidentChoice.index;phase=clamp((now/1000-cast.time)/1.2,0,.999);
@@ -739,6 +748,7 @@ async function play() {
     let ringRevision=-1,ringImprint=-1;
     scene.add(focusRing);
     const axe=makeWoodAxe();axe.visible=false;scene.add(axe);
+    const logs=groundTimber(scene,earth,ground);
     let falling=null,felledCount=earth.felled.size;
     function updateTimber(work,dt){
         if(work?.felled&&work.tree!=='willow'&&!work.fallStarted){
@@ -840,6 +850,8 @@ async function play() {
                 if(gap<.3*.3&&distance<nearest){nearest=distance;tree=[cell.x,cell.z];}
             }
             if(!tree&&hit&&earth.treeAt(Math.round(hit.point.x),Math.round(hit.point.z)))tree=[Math.round(hit.point.x),Math.round(hit.point.z)];
+            const pile=logs.pick(ray,nearest)||(hit&&earth.pileAt(hit.point.x,hit.point.z));
+            if(pile){garden.pickup(pile);look=null;return;}
             if(garden.axeMode){garden.chop(tree?{x:tree[0],z:tree[1]}:null);look=null;return;}
             if(tree){life.open({x:tree[0],z:tree[1]},e);}
             else if(nearFloat)fishing.reel(now);
@@ -913,7 +925,7 @@ async function play() {
             work.entryYaw??=resident.rotation.y;
             const turn=work.yaw-work.entryYaw;
             resident.rotation.y=work.entryYaw+Math.atan2(Math.sin(turn),Math.cos(turn))*THREE.MathUtils.smoothstep(phase,0,.19);
-            resident.position.y=work.floor;person.play(work.kind,24,dt,phase);
+            resident.position.y=work.floor;person.play(work.kind==='pickup'?'harvest':work.kind,24,dt,phase);
             if(work.kind==='chop')poseWoodAxe(person,axe,work.time);
             else fitGardenContacts(person,work,phase,ground);
         }
@@ -936,7 +948,7 @@ async function play() {
 
         if(landscapeRevision!==earth.revision){light.syncLandscape(earth.landscape);landscapeRevision=earth.revision;}
         cottage.update(p.x,p.z);updateBank(p.x,p.z);
-        soilVisual.update(garden,spade,joints);updateTimber(work,dt);
+        soilVisual.update(garden,spade,joints);updateTimber(work,dt);logs.update();
         if(dig)soilStroke.set(work.x,work.z,digSoilStage(work),spadeSoilAngle(work));
         else soilStroke.z=-2;
         plants.update(p.x,p.z,elapsed,work);plants.carry(work,joints.seedr);updateClumps(p.x,p.z);

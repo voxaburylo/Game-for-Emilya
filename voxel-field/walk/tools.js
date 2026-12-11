@@ -108,3 +108,68 @@ function woodChips(scene){
         mesh.instanceMatrix.needsUpdate=true;
     };
 }
+
+// Build a bark cylinder with two cut faces. All timber on the ground shares a draw call.
+function groundTimber(scene,earth,ground){
+    const vertices=[],colors=[],indices=[],color=new THREE.Color(),segments=14;
+    function ring(x,r,tint,bark){
+        const start=vertices.length/3;
+        for(let j=0;j<segments;j++){
+            const a=j*2*Math.PI/segments,radius=r*(1+.045*Math.sin(3*a)+.032*Math.cos(5*a));
+            vertices.push(x,radius*Math.cos(a),radius*Math.sin(a));
+            color.setHex(tint).multiplyScalar(bark ? .81+.25*Math.cos(j*4.2) : 1);
+            colors.push(color.r,color.g,color.b);
+        }
+        return start;
+    }
+    function join(a,b,reverse=false){
+        for(let j=0;j<segments;j++){
+            const k=(j+1)%segments;
+            if(reverse)indices.push(a+j,b+j,a+k,a+k,b+j,b+k);
+            else indices.push(a+j,a+k,b+j,a+k,b+k,b+j);
+        }
+    }
+    join(ring(-.53,.135,0x77563d,true),ring(.53,.126,0x876047,true));
+    for(const sign of [-1,1]){
+        let prev=ring(sign*.53,sign<0?.135:.126,0x684933,false);
+        for(const [radius,tint] of [[.112,0xd7aa70],[.084,0xe9c18c],[.079,0xb98654],[.051,0xe3b783],[.046,0xbc8c5b],[0,0xdbad77]]){
+            const next=ring(sign*.531,radius,tint,false);join(prev,next,sign<0);prev=next;
+        }
+    }
+    const geometry=new THREE.BufferGeometry();geometry.setIndex(indices);
+    geometry.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
+    geometry.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geometry.computeVertexNormals();
+    const material=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+    const pose=new THREE.Object3D(),along=new THREE.Vector3(),axis=new THREE.Vector3(1,0,0);
+    let mesh=null,capacity=0,revision=-1;
+    const owners=[];
+    function update(){
+        if(revision===earth.revision)return;
+        revision=earth.revision;owners.length=0;
+        const needed=3*earth.piles.size;
+        if(needed>capacity){
+            if(mesh){scene.remove(mesh);mesh.dispose();}
+            capacity=Math.max(needed,capacity*2,12);
+            mesh=new THREE.InstancedMesh(geometry,material,capacity);mesh.frustumCulled=false;scene.add(mesh);
+        }
+        if(!mesh)return;
+        for(const pile of earth.piles.values()){
+            if(!earth.pileAt(pile.x,pile.z))continue;
+            for(let i=0;i<3;i++){
+                const a=pile.yaw+.42+(i-1)*.11,dx=Math.cos(a),dz=Math.sin(a);
+                const x=pile.x-dz*(i-1)*.26,z=pile.z+dx*(i-1)*.26;
+                const low=ground(x-.51*dx,z-.51*dz),high=ground(x+.51*dx,z+.51*dz);
+                pose.position.set(x,Math.max(ground(x,z),(low+high)/2)+.13,z);
+                pose.quaternion.setFromUnitVectors(axis,along.set(dx,(high-low)/1.02,dz).normalize());
+                pose.scale.set(1-.08*i,1,1);pose.updateMatrix();
+                mesh.setMatrixAt(owners.length,pose.matrix);owners.push(pile);
+            }
+        }
+        mesh.count=owners.length;mesh.instanceMatrix.needsUpdate=true;mesh.visible=mesh.count>0;
+        mesh.computeBoundingSphere();
+    }
+    return {update,pick(ray,limit){
+        if(!mesh?.count)return null;
+        const hit=ray.intersectObject(mesh)[0];return hit&&hit.distance<limit+.08?owners[hit.instanceId]:null;
+    }};
+}

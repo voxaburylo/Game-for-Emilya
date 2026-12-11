@@ -41,25 +41,49 @@ const gardenContract={cells:3,pay:24};
 function emptyFishStock(suffix=''){
     return Object.fromEntries(Object.keys(fishStock).map(id=>[id+suffix,0]));
 }
+const handTools={spade:{name:'Лопата',price:12},axe:{name:'Топор',price:18}};
 function forestEarth(world){
     const family={coins:0,workStart:null,xp:0,dug:0,sown:0,picked:0,harvest:Object.fromEntries(Object.keys(gardenCrops).map(id=>[id,0]))};
-    const felled=new Set(),forest=new Map();
+    family.tools={spade:false,axe:false};
+    const felled=new Set(),forest=new Map(),piles=new Map();
+    let settling=null;
+    function buyTool(id){
+        if(!Object.hasOwn(handTools,id)||family.tools[id]||family.coins<handTools[id].price)return false;
+        family.coins-=handTools[id].price;family.tools[id]=true;
+        if(!save()){family.coins+=handTools[id].price;family.tools[id]=false;return false;}
+        revision++;return true;
+    }
+    function pileAt(x,z){
+        const pile=piles.get(Math.round(x)+','+Math.round(z));
+        return pile&&pile!==settling?.pile?pile:null;
+    }
+    function settleLogs(dt){
+        if(settling&&(settling.left-=dt)<=0){settling=null;revision++;}
+    }
+    function collectLogs(x,z){
+        const pile=pileAt(x,z);
+        if(!pile)return false;
+        const key=pile.x+','+pile.z;
+        piles.delete(key);family.logs+=3;
+        if(!save()){family.logs-=3;piles.set(key,pile);return false;}
+        revision++;return true;
+    }
     for(const [x,z,type] of world.plants)if(type.startsWith('forest_'))forest.set(x+','+z,type);
     function treeAt(x,z){
         const key=x+','+z;
         if(landscape.get(key)?.type==='willow')return 'willow';
         return felled.has(key)?null:forest.get(key);
     }
-    function fellTree(x,z,type){
-        if(!type||treeAt(x,z)!==type)return false;
+    function fellTree(x,z,type,yaw=0){
+        if(!family.tools.axe||!type||treeAt(x,z)!==type||piles.has(x+','+z))return false;
         const key=x+','+z,willow=landscape.get(key);
         if(type==='willow')landscape.delete(key);else felled.add(key);
-        family.logs+=3;
+        const pile={x,z,yaw};piles.set(key,pile);
         if(!save()){
             if(type==='willow')landscape.set(key,willow);else felled.delete(key);
-            family.logs-=3;return false;
+            piles.delete(key);return false;
         }
-        revision++;return true;
+        settling={pile,left:.76};revision++;return true;
     }
     family.logs=0;
     family.fishUsed=emptyFishStock();
@@ -102,6 +126,7 @@ function forestEarth(world){
         catches[id]++;revision++;return true;
     }
     function quantity(id){
+        if(Object.hasOwn(handTools,id))return Number(family.tools[id]);
         if(id==='log')return family.logs;
         if(Object.hasOwn(fishStock,id))return Math.max(0,catches[id]-family.fishUsed[id]);
         return family.harvest[id]??family.cooked[id]??0;
@@ -146,7 +171,7 @@ function forestEarth(world){
             if((localStorage.getItem(storage)??null)!==lastSave){
                 globalThis.location?.reload();return false;
             }
-            const next=JSON.stringify({family,felled:[...felled],landscape:[...landscape.values()],beds:[...beds.values()],cells:Array.from(changed,k=>[k,delta[k]]),pending});
+            const next=JSON.stringify({family,piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],beds:[...beds.values()],cells:Array.from(changed,k=>[k,delta[k]]),pending});
             localStorage.setItem(storage,next);lastSave=next;return true;
         }catch{return false;}
     }
@@ -183,12 +208,13 @@ function forestEarth(world){
         return points;
     }
     function workable(x,z,ignoreTree=null){
+        if(piles.has(Math.round(x)+','+Math.round(z)))return false;
         if(x<left+3||z<top+3||x>left+(cols-1)*.5-3||z>top+(rows-1)*.5-3)return false;
         if(surveyHeight(world,x,z)<water||offset(x,z)<-.88)return false;
         return !world.plants.some(([px,pz,type])=>((type.startsWith('forest_')&&!felled.has(px+','+pz)&&ignoreTree!==px+','+pz)||type==='wild_rock')&&Math.hypot(px-x,pz-z)<1);
     }
     function scoop(x,z,pile,direction){
-        if(pending||bedAt(x,z)||landscapeAt(x,z)||!workable(x,z))return 0;
+        if(!family.tools.spade||pending||bedAt(x,z)||landscapeAt(x,z)||!workable(x,z))return 0;
         let amount=0;
         const center=(z-top)*2*cols+(x-left)*2;
         // Four tiles share a corner sample and two share an edge. Cutting each
@@ -325,6 +351,12 @@ function forestEarth(world){
         lastSave=localStorage.getItem(storage)??null;
         const data=JSON.parse(lastSave);
         const valid=n=>Number.isSafeInteger(n)&&n>=0;
+        for(const id of Object.keys(handTools))family.tools[id]=data?.family?.tools?.[id]===true;
+        for(const p of data?.piles||[]){
+            if(p&&Number.isInteger(p.x)&&Number.isInteger(p.z)&&Number.isFinite(p.yaw)&&
+                p.x>=world.x&&p.z>=world.z&&p.x<world.x+world.width&&p.z<world.z+world.depth)
+                piles.set(p.x+','+p.z,{x:p.x,z:p.z,yaw:p.yaw});
+        }
         for(const key of data?.felled||[])if(forest.has(key))felled.add(key);
         for(const key of ['coins','logs','xp','dug','sown','picked']){
             if(valid(data?.family?.[key]))family[key]=data.family[key];
@@ -409,7 +441,7 @@ function forestEarth(world){
         }
         revision++;return true;
     }
-    return {family,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {family,buyTool,piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -459,16 +491,25 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     }
     const pages=Array.from(menu.querySelectorAll('[data-page]'));
     const catalogBack=document.querySelector('#catalog-back'),catalogTitle=document.querySelector('#catalog-title');
+    const shopNote=document.querySelector('#tool-shop-note');
     let currentPage=null;
     function showPage(key,focusKey){
         currentPage=pages.find(p=>p.dataset.page===key);
         if(!currentPage)return;
         for(const page of pages)page.hidden=page!==currentPage;
-        catalogTitle.textContent=currentPage.dataset.title;
+        shopNote.hidden=true;catalogTitle.textContent=currentPage.dataset.title;
         catalogBack.hidden=!currentPage.dataset.parent;
         menu.hidden=false;menu.scrollTop=0;design.setAttribute('aria-expanded','true');
+        for(const button of currentPage.querySelectorAll('[data-hand-tool]')){
+            const id=button.dataset.handTool,owned=earth.family.tools[id];
+            button.querySelector('small').textContent=owned?'Взять':('Купить · ₵ '+handTools[id].price);
+        }
         const area=currentPage.querySelector('[data-action="dig-area"]');
-        if(area){area.disabled=earth.level()<2;area.querySelector('small').hidden=!area.disabled;}
+        if(area){
+            area.disabled=earth.level()<2||!earth.family.tools.spade;
+            const label=area.querySelector('small');label.hidden=!area.disabled;
+            label.textContent=earth.level()<2?'С уровня 2':'Нужна лопата';
+        }
         if(key==='seeds')for(const option of currentPage.querySelectorAll('[data-seed]')){
             option.disabled=earth.family.coins<gardenCrops[option.dataset.seed].price;
         }
@@ -503,6 +544,14 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(open==='bag')return;
         if(open){showPage(open);return;}
         if(tool){selectMode(tool);return;}
+        if(option.dataset.handTool&&!earth.family.tools[option.dataset.handTool]){
+            const id=option.dataset.handTool;
+            if(!earth.buyTool(id)){
+                shopNote.textContent=earth.family.coins<handTools[id].price?'Недостаточно монет. Поймай рыбу и продай улов через телефон.':'Покупка не сохранена.';shopNote.hidden=false;return;
+            }
+            showPage(currentPage.dataset.page);shopNote.textContent=handTools[id].name+' теперь в рюкзаке.';shopNote.hidden=false;return;
+        }
+        if((action==='axe'&&!earth.family.tools.axe)||(action==='dig-one'&&!earth.family.tools.spade))return;
         if(action==='axe'){
             selectMode('axe');singleCell=true;updateCornerButton();message('Коснись дерева, которое хочешь срубить.');return;
         }
@@ -572,7 +621,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     function choose(x,z,tool){
         const digging=tool==='dig',p=position(),harvesting=tool==='harvest';
         const bed=earth.bedAt(x,z);
-        if(digging&&(bed||earth.landscapeAt(x,z)||!earth.workable(x,z)))return false;
+        if(digging&&(!earth.family.tools.spade||bed||earth.landscapeAt(x,z)||!earth.workable(x,z)))return false;
         if(!digging&&!harvesting&&(!bed||bed.crop||!gardenCrops[tool]))return false;
         if(harvesting&&(!bed?.covered||earth.growth(bed)<1))return false;
         const reachPoint=digging?poses.digImpact.toe:poses.plantRelease.origin;
@@ -615,7 +664,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         return false;
     }
     function update(dt){
-        overlay.update(dt);earth.settleTurn(dt);
+        overlay.update(dt);earth.settleTurn(dt);earth.settleLogs(dt);
         if(flying){flying.update(dt);if(flying.settled){earth.deposit(flying.deposits);flying=null;}}
         if(!job&&!flying){
             while(queue.length&&!job){
@@ -652,11 +701,19 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     // positions. The Canvas view uses the markers exported from the same clips.
     function interact(toe,bowl,pinch){
         if(!job?.started)return;
+        if(job.kind==='pickup'){
+            if(!job.finished&&job.time>=job.duration*.52){
+                job.finished=true;
+                message(earth.collectLogs(job.x,job.z)?'Подобрано: 3 бревна':'Не удалось подобрать брёвна.');
+            }
+            if(job.time>=job.duration)job=null;
+            return;
+        }
         if(job.kind==='chop'){
             if(job.time>=2.78&&!job.finished){
                 job.finished=true;
-                job.felled=earth.fellTree(job.x,job.z,job.tree);
-                message(job.felled?'Брёвна ×3 · в рюкзаке':'Не удалось собрать древесину.');
+                job.felled=earth.fellTree(job.x,job.z,job.tree,job.yaw);
+                message(job.felled?'Коснись брёвен после падения, чтобы подобрать их.':'Не удалось собрать древесину.');
             }
             if(job.time>=job.duration)job=null;
             return;
@@ -700,7 +757,18 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             earth.closeHole();job=null;
         }
     }
+    function pickup(p){
+        const pile=earth.pileAt(p.x,p.z);if(!pile)return false;
+        selectMode('walk');
+        const pos=position(),a=Math.atan2(pile.x-pos.x,pile.z-pos.z);
+        const stand={x:clamp(pile.x-.50*Math.sin(a),world.x+3,world.x+world.width-4),
+            z:clamp(pile.z-.50*Math.cos(a),world.z+3,world.z+world.depth-4)};
+        job={x:pile.x,z:pile.z,kind:'pickup',stand,yaw:a+Math.PI,time:0,duration:1.3,
+            pitch:0,roll:0,floor:ground(stand.x,stand.z),surface:ground(pile.x,pile.z)};
+        walkTo(stand);return true;
+    }
     function chop(p){
+        if(!earth.family.tools.axe)return false;
         const tree=p&&earth.treeAt(p.x,p.z);
         if(!tree){message('Выбери дерево со стволом.');return false;}
         selectMode('walk');
@@ -718,16 +786,18 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         message('У этого ствола нет места для рубки.');return false;
     }
     function startAt(p,tool){
+        if(tool==='dig'&&!earth.family.tools.spade)return;
         selectMode('walk');
         queue=[{...cell(p),tool}];
     }
     function selectArea(tool){
+        if(tool==='dig'&&!earth.family.tools.spade)return;
         const required=tool==='dig'?2:gardenCrops[tool]?3:1;
         if(earth.level()<required){message('Доступно с уровня '+required+'.');return;}
         selectMode(tool);byCorners=true;updateCornerButton();
         message('Протяни палец по участку или коснись двух противоположных углов.');
     }
-    return {chop,get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return selection;},get building(){return tools.includes(mode)||!menu.hidden;},get enabled(){return mode!=='walk'&&mode!=='axe';},get action(){return job?.started?job:null;},get flying(){return flying;}};
+    return {pickup,chop,get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return selection;},get building(){return tools.includes(mode)||!menu.hidden;},get enabled(){return mode!=='walk'&&mode!=='axe';},get action(){return job?.started?job:null;},get flying(){return flying;}};
 }
 
 function restTool(tool,body,pose){

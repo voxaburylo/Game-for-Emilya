@@ -27,9 +27,14 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         title.textContent=bed?(gardenCrops[bed.crop]?.name||(areaSeeds?'Засеять площадь':'Посадить на грядке')):'Участок';
         list.className=bed&&!bed.crop?'seed-catalog':'';
         list.replaceChildren();
+        if(earth.pileAt(p.x,p.z)){
+            title.textContent='Брёвна';row('Подобрать','3 бревна','yard-lumber',()=>garden.pickup(p));return;
+        }
         if(earth.treeAt(p.x,p.z)){
             title.textContent='Дерево';
-            row('Срубить дерево','3 бревна в рюкзак','yard-axe',()=>garden.chop(p));return;
+            if(family.tools.axe)row('Срубить дерево','3 бревна на землю','yard-axe',()=>garden.chop(p));
+            else row('Купить топор','В инструменты · ₵ '+handTools.axe.price,'yard-axe',()=>garden.showPage('tools'));
+            return;
         }
         if(bed?.crop){
             const crop=gardenCrops[bed.crop],seconds=Math.max(0,Math.ceil((bed.planted+crop.seconds*1000-Date.now())/1000));
@@ -46,8 +51,11 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                 button.setAttribute('aria-label',(areaSeeds?'Засеять площадь':'Посадить')+' · '+c.name+', ₵ '+c.price+' за клетку, рост '+c.seconds+' с');
             }
         }else if(!earth.landscapeAt(p.x,p.z)&&earth.workable(p.x,p.z)){
-            row('Вскопать','3 с · +2 опыта','garden-spade',()=>garden.startAt(p,'dig'));
-            row('Вскопать площадь',earth.level()<2?'С уровня 2':'Выделить клетки','garden-soil',()=>garden.selectArea('dig'),earth.level()<2);
+            if(!family.tools.spade)row('Купить лопату','В инструменты · ₵ '+handTools.spade.price,'garden-spade',()=>garden.showPage('tools'));
+            else {
+                row('Вскопать','3 с · +2 опыта','garden-spade',()=>garden.startAt(p,'dig'));
+                row('Вскопать площадь',earth.level()<2?'С уровня 2':'Выделить клетки','garden-soil',()=>garden.selectArea('dig'),earth.level()<2);
+            }
         }
         row('Идти сюда','','arrow',()=>{garden.cancel();walkTo(p);});
     }
@@ -62,10 +70,10 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     }
     const toggle=find('hero-toggle'),phone=find('sale-phone');
     const pantry=find('produce'),detail=find('pantry-detail'),note=find('food-note'),sales=find('sale-stock');
-    const stockItems={...foodStock,log:{name:'Бревно'}};
-    const art={log:'yard-lumber',...Object.fromEntries(Object.keys(gardenCrops).map(id=>[id,'harvest-'+id])),fish:'fishing-silver-fish',
+    const stockItems={...foodStock,...handTools,log:{name:'Бревно'}};
+    const art={spade:'garden-spade',axe:'yard-axe',log:'yard-lumber',...Object.fromEntries(Object.keys(gardenCrops).map(id=>[id,'harvest-'+id])),fish:'fishing-silver-fish',
         perch:'catch-perch',salmon:'catch-salmon',catfish:'catch-catfish',trout:'fishing-trout',fishCooked:'kitchen-meal',perchCooked:'catch-perchCooked',salmonCooked:'catch-salmonCooked',catfishCooked:'catch-catfishCooked',troutCooked:'kitchen-meal'};
-    const groups=[['Урожай',gardenCrops],['Улов',fishStock],['Готовые блюда',family.cooked],['Материалы',{log:true}]];
+    const groups=[['Урожай',gardenCrops],['Улов',fishStock],['Готовые блюда',family.cooked],['Материалы',{log:true}],['Инструменты',handTools]];
     let selected=null,visibleSatiety=-1,stockKey=null;
     const tiles=new Map();
     find('satiety-hero').textContent=names[hero];
@@ -149,6 +157,9 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             const button=document.createElement('button');button.type='button';button.className=primary?'food-primary':'food-secondary';
             button.textContent=label;button.disabled=disabled;button.onclick=fn;actions.append(button);
         }
+        if(Object.hasOwn(handTools,id)){
+            action('К инструментам',()=>{hidePantry();garden.showPage('tools');},true);return;
+        }
         if(id==='log')return;
         if(isRaw)action('Приготовить',()=>use(id,'cook'),true);
         if(isRaw||Object.hasOwn(family.cooked,id)){
@@ -167,7 +178,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         if(selected&&earth.quantity(selected)===0)selected=null;
         if(key!==stockKey){
             stockKey=key;tiles.clear();pantry.replaceChildren();sales.replaceChildren();
-            const covers=['harvest-carrot','catch-perch','menu-dishes','yard-lumber'];
+            const covers=['harvest-carrot','catch-perch','menu-dishes','yard-lumber','menu-tools'];
             let hasSales=false;
             for(const [index,[label,stock]] of groups.entries()){
                 const ids=Object.keys(stock).filter(id=>earth.quantity(id)>0);
@@ -190,7 +201,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                     tile.setAttribute('aria-label',spec.name+', в запасе '+count);name.textContent=spec.name;quantity.textContent='×'+count;
                     tile.append(name,quantity);if(bagGroup===label){tiles.set(id,tile);grid.append(tile);}
                     tile.onclick=()=>{selected=id;note.textContent='';renderDetail();find('pantry-scroll').scrollTop=0;find('pantry-back').focus();};
-                    if(id==='log')continue;
+                    if(id==='log'||Object.hasOwn(handTools,id))continue;
                     hasSales=true;
                     const sell=document.createElement('button'),price=document.createElement('b');
                     sell.type='button';sell.setAttribute('data-sale',id);sell.setAttribute('data-art',art[id]);sell.textContent=spec.name+' × '+count;

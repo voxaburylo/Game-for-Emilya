@@ -25,6 +25,7 @@
 <aside id="angling"><span id="catch" data-art="fishing-float" role="status" hidden></span></aside>
 <section id="landscape-menu" aria-labelledby="catalog-title" hidden>
 <header class="catalog-head"><button type="button" id="catalog-back" aria-label="Назад">‹</button><h2 id="catalog-title">Предметы</h2><button type="button" id="catalog-close" aria-label="Закрыть">×</button></header>
+<p id="tool-shop-note" role="status" hidden></p>
 <div class="garden-options" data-page="root" data-title="Предметы" data-parent="" hidden>
 <button type="button" data-open="bag" data-art="menu-bag"><span>Рюкзак</span></button>
 <button type="button" data-open="garden" data-art="menu-garden"><span>Сад</span></button>
@@ -56,11 +57,12 @@
 <div class="garden-options" data-page="seeds" data-title="Семена" data-parent="garden" hidden>
 </div>
 <div class="garden-options" data-page="tools" data-title="Инструменты" data-parent="root" hidden>
-<button type="button" data-action="axe" data-art="yard-axe"><span>Топор</span></button>
+<button type="button" data-action="axe" data-hand-tool="axe" data-art="yard-axe"><span>Топор</span><small>Купить · ₵ 18</small></button>
+<button type="button" data-action="dig-one" data-hand-tool="spade" data-art="garden-spade"><span>Лопата</span><small>Купить · ₵ 12</small></button>
 <button type="button" data-open="ground" data-art="garden-spade"><span>Обработка земли</span></button>
 <button type="button" data-open="remove" data-art="tools"><span>Демонтаж</span></button></div>
 <div class="garden-options" data-page="ground" data-title="Обработка земли" data-parent="tools" hidden>
-<button type="button" data-action="dig-one" data-art="garden-spade"><span>Лопата</span></button>
+<button type="button" data-action="dig-one" data-hand-tool="spade" data-art="garden-spade"><span>Лопата</span><small>Купить · ₵ 12</small></button>
 <button type="button" data-action="dig-area" data-art="garden-soil"><span>Вскопать площадь</span><small>С уровня 2</small></button></div>
 <div class="garden-options" data-page="remove" data-title="Демонтаж" data-parent="tools" hidden>
 <button type="button" data-tool="unedge" data-art="yard-edge"><span>Снять бордюр</span></button>
