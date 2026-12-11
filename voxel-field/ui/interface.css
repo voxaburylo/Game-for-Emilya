@@ -123,6 +123,7 @@
 [data-art="harvest-watermelon"]{--sheet:url(../walk/models/harvest-watermelon.png)}
 [data-art="harvest-lettuce"]{--sheet:url(../walk/models/harvest-lettuce.png)}
 [data-art="harvest-wheat"]{--sheet:url(../walk/models/harvest-wheat.png)}
+[data-art="harvest-bilberry"]{--sheet:url(../walk/models/harvest-bilberry.png)}
 @media(prefers-reduced-motion:no-preference){
     #thought-picture[data-art="fishing-float"]::before{animation:float-bite 620ms ease-in-out 2}
     #thought-picture[data-art="emotions-wave"]::before{animation:hello-wave 490ms ease-in-out 2;transform-origin:55% 82%}

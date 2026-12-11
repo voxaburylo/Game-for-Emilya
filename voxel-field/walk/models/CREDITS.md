@@ -22,3 +22,7 @@ The four hen breeds in `models/hens/` are Sketchfab models. They were converted 
 - `hen-speckled.glb`: "Chicken - Stylized 3D Model" by AnimalMesh 3D. [Source](https://sketchfab.com/3d-models/chicken-stylized-3d-model-cf5bdf537e6a4f86af8261dae2605d2d) · [CC BY-NC 4.0](http://creativecommons.org/licenses/by-nc/4.0/), non-commercial use only: remove it before the game is sold.
 
 The coop, fence and gate are original game geometry with Poly Haven plank textures.
+
+# Forest trees, bushes and grass
+
+The leaf clusters of the oak, birch, pine and spruce crowns are rendered from Poly Haven models `island_tree_02`, `pine_sapling_small` and `fir_sapling` (`forest-*.webp`); the trunks use the Poly Haven bark textures `jolcham_oak_bark_01`, `pine_bark`, `bark_brown_02` and a lightened `japanese_sycamore` for the birch. The bilberry bushes, ferns, grass, flowers and meadow plants (`wild-plants.webp`) are rendered from Poly Haven models `shrub_04`, `fern_02`, `grass_medium_01`, `grass_medium_02`, `periwinkle_plant`, `celandine_01` and `flower_heliophila`; the berries were added for the game. [Poly Haven models and textures, CC0 licence](https://polyhaven.com/models)

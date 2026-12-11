@@ -73,7 +73,9 @@ const fishStock={
 };
 // Продукты фермы (farm.js) лежат в рюкзаке рядом с урожаем.
 const farmGoods={egg:{name:'Яйцо',sale:6}};
-const foodStock={...gardenCrops,...fishStock,...farmGoods};
+// Gathered in the forest, not sown: eaten raw or sold.
+const wildGoods={bilberry:{name:'Черника',sale:5,satiety:6}};
+const foodStock={...gardenCrops,...fishStock,...farmGoods,...wildGoods};
 for(const [id,spec] of Object.entries(fishStock)){
     const name={fish:'Приготовленная рыба',perch:'Запечённый окунь',trout:'Запечённая форель',salmon:'Жареная сёмга',catfish:'Жареный сом'}[id];
     foodStock[id+'Cooked']={name,sale:spec.sale+8};
@@ -94,7 +96,7 @@ const handTools={
     axe:{name:'Топор',price:18,use:'Рубить дерево'}
 };
 function forestEarth(world){
-    const family={coins:startingCoins,starterBudget:true,buildBudget:true,workStart:null,xp:0,dug:0,sown:0,picked:0,harvest:Object.fromEntries([...Object.keys(gardenCrops),...Object.keys(farmGoods)].map(id=>[id,0]))};
+    const family={coins:startingCoins,starterBudget:true,buildBudget:true,workStart:null,xp:0,dug:0,sown:0,picked:0,harvest:Object.fromEntries([...Object.keys(gardenCrops),...Object.keys(farmGoods),...Object.keys(wildGoods)].map(id=>[id,0]))};
     family.tools={spade:false,rod:false,axe:false};
     const felled=new Set(),forest=new Map(),piles=new Map();
     let settling=null;
@@ -181,6 +183,12 @@ function forestEarth(world){
         catch{return false;}
         catches[id]++;revision++;return true;
     }
+    function gather(id,n){
+        if(!Object.hasOwn(wildGoods,id)||!(n>0))return false;
+        family.harvest[id]+=n;
+        if(!save()){family.harvest[id]-=n;return false;}
+        revision++;return true;
+    }
     function quantity(id){
         if(Object.hasOwn(handTools,id))return Number(family.tools[id]);
         if(id==='log')return family.logs;
@@ -189,14 +197,14 @@ function forestEarth(world){
     }
     function useFood(id,action,hero){
         if(!Object.hasOwn(foodStock,id)||!Object.hasOwn(family.satiety,hero)||quantity(id)<1)return false;
-        const raw=Object.hasOwn(fishStock,id),ready=Object.hasOwn(family.cooked,id);
-        if(action==='cook'&&!raw || action==='eat'&&(!raw&&!ready||satiety(hero)>=100))return false;
+        const raw=Object.hasOwn(fishStock,id),ready=Object.hasOwn(family.cooked,id),wild=Object.hasOwn(wildGoods,id);
+        if(action==='cook'&&!raw || action==='eat'&&(!raw&&!ready&&!wild||satiety(hero)>=100))return false;
         if(!['cook','eat','sell'].includes(action))return false;
         const stack=raw?family.fishUsed:ready?family.cooked:family.harvest;
         const before=stack[id],balance=family.coins,full=family.satiety[hero],time=family.mealTime[hero];
         stack[id]+=raw?1:-1;
         if(action==='cook')family.cooked[id+'Cooked']++;
-        if(action==='eat'){family.satiety[hero]=Math.min(100,satiety(hero)+(raw?5:25));family.mealTime[hero]=Date.now();}
+        if(action==='eat'){family.satiety[hero]=Math.min(100,satiety(hero)+(raw?5:wild?wildGoods[id].satiety:25));family.mealTime[hero]=Date.now();}
         if(action==='sell')family.coins+=foodStock[id].sale;
         if(!save()){
             stack[id]=before;family.coins=balance;family.satiety[hero]=full;family.mealTime[hero]=time;
@@ -825,7 +833,7 @@ function forestEarth(world){
         // Building used to be free; games saved before it cost money get the new starting budget once.
         if(data?.family && !data.family.buildBudget)family.coins=Math.max(family.coins,startingCoins);
         if(valid(data?.family?.workStart)&&data.family.workStart<=family.dug)family.workStart=data.family.workStart;
-        for(const crop of [...Object.keys(gardenCrops),...Object.keys(farmGoods)]){
+        for(const crop of [...Object.keys(gardenCrops),...Object.keys(farmGoods),...Object.keys(wildGoods)]){
             if(valid(data?.family?.harvest?.[crop]))family.harvest[crop]=data.family.harvest[crop];
         }
         for(const group of ['fishUsed','cooked','satiety','mealTime']){
@@ -912,7 +920,7 @@ function forestEarth(world){
         }
         revision++;return true;
     }
-    return {touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.

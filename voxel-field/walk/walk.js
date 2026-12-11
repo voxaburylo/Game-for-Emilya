@@ -825,7 +825,7 @@ ${paint.bedShader}
     };
     await Promise.all([...groups.keys()].map(async type=>{
         const skin=type.startsWith('wild_')?'wild_plants':type;
-        const [file,map]=await Promise.all([getAsset(type+'.mesh').then(r=>r.arrayBuffer()),texture('../district/textures/district_'+skin+'.png')]);
+        const [file,map]=await Promise.all([getAsset(type+'.mesh').then(r=>r.arrayBuffer()),texture(type.startsWith('forest_')?'models/forest-'+type.slice(7)+'.webp':type!=='wild_rock'?'models/wild-plants.webp':'../district/textures/district_'+skin+'.png')]);
         // Tree crowns already carry a back for every leaf card. Drawing both sides of
         // both copies made lit and shaded leaves fight for the same pixels and flicker.
         const model=geometry(file);
@@ -857,6 +857,8 @@ ${paint.bedShader}
                 shader.fragmentShader='varying float leafHeight;varying vec3 leafTint;\n'+shader.fragmentShader
                     .replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=leafTint*mix(.62,1.08,leafHeight);')
                     .replace('#include <opaque_fragment>','outgoingLight+=diffuseColor.rgb*vec3(.20,.24,.08)*leafHeight;\n#include <opaque_fragment>');
+                // A picked bilberry bush shows the next row of the plant atlas: the same bush without berries.
+                if(type==='wild_berry')shader.vertexShader='attribute float picked;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nvMapUv.y-=picked*'+(1/6).toFixed(6)+';');
             };
         }
         const roots=[];
@@ -870,12 +872,16 @@ ${paint.bedShader}
             if(isTree) pose.scale.setScalar(.94+.11*(.5+.5*Math.sin(x*13+z*7)));
             pose.updateMatrix();
             const m=pose.matrix.elements;
-            if(!isTree&&type!=='wild_rock')tiltGardenBase(m,ground,x,z,.34);
-            let seat=Infinity;
+            // Wild plants grow upright: lean them only a little with the slope and seat
+            // them by the average ground under their stems, so wide cards never lie flat.
+            const upright=!isTree&&type!=='wild_rock';
+            if(upright){tiltGardenBase(m,ground,x,z,.34);m[1]*=.3;m[9]*=.3;}
+            let seat=Infinity,sum=0;
             for(const [rx,ry,rz] of roots){
-                const wx=x+m[0]*rx+m[8]*rz,wz=z+m[2]*rx+m[10]*rz;
-                seat=Math.min(seat,ground(wx,wz)-(m[1]*rx+m[5]*ry+m[9]*rz));
+                const wx=x+m[0]*rx+m[8]*rz,wz=z+m[2]*rx+m[10]*rz,y=ground(wx,wz)-(m[1]*rx+m[5]*ry+m[9]*rz);
+                seat=Math.min(seat,y);sum+=y;
             }
+            if(upright&&roots.length)seat=Math.min(sum/roots.length,ground(x,z)-(m[5]*bottom));
             m[13]=seat-(isTree?.045:.018);
             if(isTree){
                 treeSlots.set(x+','+z,{mesh,i,base:pose.matrix.clone()});
@@ -992,6 +998,9 @@ ${paint.bedShader}
         fishing.interrupt();target=new THREE.Vector3(p.x,ground(p.x,p.z),p.z);
     },person.react);
     createQuests(earth,{showPage:p=>garden.showPage(p)});
+    const berries=templates.has('wild_berry')?createWildBerries(THREE,{mesh:templates.get('wild_berry'),entries:groups.get('wild_berry'),earth,
+        walkTo:p=>{fishing.interrupt();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();},
+        message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react}):{tap:()=>false,update(){},cancel(){},picking:null};
     const focusRing=new THREE.Mesh(new THREE.RingGeometry(.45,.50,40),
         new THREE.MeshBasicMaterial({color:0xbaf5cf,side:THREE.DoubleSide,transparent:true,opacity:.88,depthWrite:false}));
     focusRing.geometry.rotateX(-Math.PI/2);
@@ -1222,6 +1231,7 @@ ${paint.bedShader}
             const pile=logs.pick(ray,nearest)||(hit&&earth.pileAt(hit.point.x,hit.point.z));
             if(pile){garden.pickup(pile);look=null;return;}
             if(garden.axeMode){garden.chop(tree?{x:tree[0],z:tree[1]}:null);look=null;return;}
+            if(!tree&&!nearFloat&&berries.tap(ray,hit,resident.position)){look=null;return;}
             if(tree){life.open({x:tree[0],z:tree[1]},e);}
             else if(nearFloat)fishing.reel(now);
             else if(surface && field.within(surface.x,surface.z)
@@ -1260,7 +1270,7 @@ ${paint.bedShader}
         const steering=followCamera.heading(yaw);
         let dx=f*Math.sin(steering)-h*Math.cos(steering),dz=f*Math.cos(steering)+h*Math.sin(steering);
         const p=resident.position;
-        if(f||h)target=null;
+        if(f||h){target=null;berries.cancel();}
         if(city.busy)target=city.goal;
         let remaining=null;
         if(target){
@@ -1325,6 +1335,7 @@ ${paint.bedShader}
         const landing=cast&&cast.landing;
         const haul=landing?clamp((now/1000-landing.start)/1.2,0,1):0;
         const work=garden.action,dig=work?.kind==='dig',phase=work?work.time/work.duration:0;
+        berries.update(resident.position,dt,!!work||!!cast);
         const equip=cast?clamp((now/1000-cast.time)/1.2,0,1):1;
         const stance=work?THREE.MathUtils.smoothstep(phase,0,.19)*(1-THREE.MathUtils.smoothstep(phase,.83,1)):0;
         resident.rotation.x=work?work.pitch*stance:0;
@@ -1337,6 +1348,7 @@ ${paint.bedShader}
             if(work.kind==='chop')poseWoodAxe(person,axe,work.time);
             else fitGardenContacts(person,work,phase,ground);
         }
+        else if(berries.picking){resident.rotation.y=berries.picking.yaw;person.play('harvest',24,dt,berries.picking.phase);}
         else if(landing)person.play('reel',24,dt);
         else if(cast&&equip<1)person.play('equip',24,dt,equip);
         else if(cast)person.play('fish',24,dt);

@@ -73,9 +73,9 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     const toggle=find('hero-toggle'),phone=find('sale-phone');
     const pantry=find('produce'),detail=find('pantry-detail'),note=find('food-note'),sales=find('sale-stock');
     const stockItems={...foodStock,...handTools,log:{name:'Бревно'}};
-    const art={rod:'fishing-rod',spade:'garden-spade',axe:'yard-axe',log:'yard-lumber',...Object.fromEntries(Object.keys(gardenCrops).map(id=>[id,'harvest-'+id])),fish:'fishing-silver-fish',
+    const art={rod:'fishing-rod',spade:'garden-spade',axe:'yard-axe',log:'yard-lumber',...Object.fromEntries([...Object.keys(gardenCrops),...Object.keys(wildGoods)].map(id=>[id,'harvest-'+id])),fish:'fishing-silver-fish',
         egg:'kitchen-eggs',perch:'catch-perch',salmon:'catch-salmon',catfish:'catch-catfish',trout:'fishing-trout',fishCooked:'kitchen-meal',perchCooked:'catch-perchCooked',salmonCooked:'catch-salmonCooked',catfishCooked:'catch-catfishCooked',troutCooked:'kitchen-meal'};
-    const groups=[['Урожай',gardenCrops],['Ферма',farmGoods],['Улов',fishStock],['Готовые блюда',family.cooked],['Материалы',{log:true}],['Инструменты',handTools]];
+    const groups=[['Урожай',{...gardenCrops,...wildGoods}],['Ферма',farmGoods],['Улов',fishStock],['Готовые блюда',family.cooked],['Материалы',{log:true}],['Инструменты',handTools]];
     let selected=null,visibleSatiety=-1,stockKey=null;
     const tiles=new Map();
     find('satiety-hero').textContent=names[hero];
@@ -165,9 +165,10 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         }
         if(id==='log')return;
         if(isRaw)action('Приготовить',()=>use(id,'cook'),true);
-        if(isRaw||Object.hasOwn(family.cooked,id)){
-            const gain=Math.min(100-visibleSatiety,isRaw?5:25);
+        if(isRaw||Object.hasOwn(family.cooked,id)||Object.hasOwn(wildGoods,id)){
+            const gain=Math.min(100-visibleSatiety,isRaw?5:wildGoods[id]?.satiety??25);
             action(gain?(isRaw?'Съесть без готовки':'Съесть')+' · +'+gain+' сытости':'Сытость полная',()=>use(id,'eat'),!isRaw,!gain);
+            if(Object.hasOwn(wildGoods,id)){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+foodStock[id].sale+' за штуку.';actions.append(price);}
         }else{
             const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+foodStock[id].sale+' за штуку.';actions.append(price);
         }
