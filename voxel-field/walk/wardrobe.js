@@ -38,6 +38,7 @@ const ResidentWardrobe=(()=>{
         function clear(){
             const disposable=new Set();
             group.traverse(obj=>{if(obj.isMesh){disposable.add(obj.geometry);disposable.add(obj.material);if(obj.material.map)disposable.add(obj.material.map);}});
+            for(const obj of group.children)if(obj.isInstancedMesh)obj.dispose();
             group.clear();for(const item of disposable)item.dispose();
         }
         function mat(color,props={}){
@@ -53,8 +54,8 @@ const ResidentWardrobe=(()=>{
             const curve=new THREE.CatmullRomCurve3(points.map(p=>new THREE.Vector3(...p)));
             return mesh(new THREE.TubeGeometry(curve,Math.max(8,points.length*2),r,5,false),m);
         }
-        function surface(point,index,rows,img){
-            const positions=[],uv=[],indices=[],cols=48,bands=18;
+        function surface(point,index,rows,img,cols=48,bands=24){
+            const positions=[],uv=[],indices=[];
             for(let y=0;y<=bands;y++)for(let x=0;x<=cols;x++){
                 const u=x/cols,v=y/bands,a=(u-.5)*Math.PI*2;
                 positions.push(...point(a,v));
@@ -66,21 +67,95 @@ const ResidentWardrobe=(()=>{
             const map=new THREE.Texture(img);map.colorSpace=THREE.SRGBColorSpace;map.needsUpdate=true;
             return mesh(geo,mat(0xffffff,{map,side:THREE.DoubleSide}));
         }
+        // Measure horizontal sections of the actual skull in head-accessory coordinates.
+        let scalp;
+        function measureScalp(){
+            const pos=skin.geometry.attributes.position,points=[];
+            let crown=-Infinity;
+            for(let i=0;i<pos.count;i++){
+                const x=pos.getX(i)/scale,y=(pos.getY(i)-origin.y)/scale,z=(pos.getZ(i)-origin.z)/scale;
+                if(y<-.074||Math.abs(x)>.12)continue;
+                points.push([x,y,z]);crown=Math.max(crown,y);
+            }
+            const count=32,low=-.065,step=(crown-low)/count,rows=[];
+            for(let j=0;j<=count;j++){
+                const y=low+j*step;
+                const band=points.filter(p=>Math.abs(p[1]-y)<step*1.15);
+                if(!band.length){rows.push(rows[j-1]);continue;}
+                const z=band.map(p=>p[2]),cz=(Math.max(...z)+Math.min(...z))/2;
+                const radius=[];
+                for(let k=0;k<48;k++){
+                    const a=k*2*Math.PI/48,x=Math.sin(a),f=Math.cos(a);
+                    radius.push(Math.max(...band.map(p=>x*p[0]+f*(p[2]-cz))));
+                }
+                rows.push({cz,radius});
+            }
+            // Smooth sparse horizontal sections while preserving clearance around the skin.
+            const raw=rows.map(row=>({cz:row.cz,radius:row.radius.slice()}));
+            for(let j=1;j<count;j++){
+                const prev=raw[j-1],cur=raw[j],next=raw[j+1];
+                rows[j].cz=(prev.cz+2*cur.cz+next.cz)/4;
+                for(let k=0;k<48;k++)rows[j].radius[k]=(prev.radius[k]+2*cur.radius[k]+next.radius[k])/4;
+            }
+            return {crown,at(a,y){
+                const t=Math.max(0,Math.min(count,(y-low)/step)),i=Math.floor(t),v=t-i;
+                const angle=(a/(2*Math.PI)+1)*48,k=Math.floor(angle)%48,f=angle-Math.floor(angle);
+                const radial=row=>row.radius[k]*(1-f)+row.radius[(k+1)%48]*f;
+                const r=rows[i],q=rows[Math.min(count,i+1)];
+                return [r.cz+(q.cz-r.cz)*v,radial(r)*(1-v)+radial(q)*v];
+            }};
+        }
         function hair(index,img,covered){
             const style=profiles[index],long={long:.143,wave:.130,bob:.081,shag:.073,braid:.043,tail:.048,bun:.032,buns:.044,locs:.052}[style]||.026;
             const curled=style==='curl'||style==='locs',spiked=style==='spike'||style==='quiff';
             const volume=covered?.001:curled?.017:spiked?.011:style==='buzz'?.001:.007;
-            surface((a,v)=>{
-                const front=Math.cos(a),side=Math.sin(a),hairline=Math.min(1,Math.max(0,(front-.14)/.72));
-                const fringe=style==='sweep'?.021*(1+side):style==='shag'||style==='bob'?.018:.004;
-                const tip=.045-fringe+(1-hairline)*(-long-.033);
-                const theta=Math.min(1,v/.66)*Math.PI*.5;
-                const ripple=style==='buzz'?0:(curled?.0038:.0017)*Math.sin(a*(curled?22:17)+v*(curled?19:5))*Math.sin(theta);
-                const radius=Math.sin(theta)*(1+volume*6)*(1-.06*Math.max(0,(v-.66)/.34));
-                const y=v<.66?.038+(.080+volume)*Math.cos(theta):.038+(tip-.038)*(v-.66)/.34;
-                return [side*radius*(.079+ripple),y+(spiked?.004*Math.sin(a*9+v*3)*Math.sin(theta):0),-.012+front*radius*(.101+ripple)];
-            },index,6,img);
+            scalp??=measureScalp();
+            const crown=scalp.crown;
+            const hairPoint=(a,v)=>{
+                const front=Math.cos(a),side=Math.sin(a),hairline=THREE.MathUtils.smoothstep(front,.12,.85);
+                const fringe=style==='sweep'?.019*(1+side):style==='shag'||style==='bob'?.016:.003;
+                const end=(.050-fringe)*hairline+(-long-.015)*(1-hairline);
+                const short=['crop','buzz','sweep','spike','quiff','curl','slick'].includes(style);
+                const temple=(short?.032:.010)*Math.pow(Math.abs(side),5);
+                const tip=end+temple+.003*Math.sin(9*a+.8)*(style==='buzz'?0:1);
+                const topY=covered?.059:crown+volume+.006;
+                const depth=covered?v:1-Math.cos(v*Math.PI/2);
+                const y=topY+(tip-topY)*depth;
+                const sampleY=Math.max(-.026,Math.min(crown,y-(covered?0:volume+.006)));
+                const [cz,baseRadius]=scalp.at(a,sampleY);
+                const pole=covered?1:Math.min(1,Math.sin(v*Math.PI/2)*7);
+                const strand=(curled?.0027:style==='buzz'?0:.0012)*Math.sin(a*(curled?22:17)+v*(curled?18:5));
+                const lower=THREE.MathUtils.smoothstep(v,.65,1);
+                const bulk=volume*(1-(short?.87:.40)*lower);
+                const coil=curled&&!covered?.004*(.5+.5*Math.cos(24*a+1.7*Math.sin(v*21)))*(.5+.5*Math.cos(48*v+1.2*Math.sin(a*23))):0;
+                let radius=(baseRadius+.003+bulk+strand+coil)*pole;
+                if(!covered&&topY-y<.022){
+                    const cap=scalp.at(a,crown-.022)[1]+volume+.005;
+                    radius=Math.min(radius,cap*Math.sqrt((topY-y)/.022));
+                }
+                return [side*radius,y,cz+front*radius];
+            };
+            const wig=surface(hairPoint,index,6,img,curled?120:72,curled?50:32);
+            wig.name='fitted-hair';
             const tone=mat([0x382018,0x281e21,0x211913,0x533626,0x31251f,0xc7a16a,0xc2b7a1,0x60412e,0x3f2a20,0x27262a,0x3c2a24,0x95532b,0x39271e,0xc1a073,0x352821,0x533726,0x242328,0x81452f][index%18]);
+            if(curled&&!covered){
+                const locks=[],up=new THREE.Vector3(0,1,0);
+                for(let band=0;band<13;band++){
+                    const v=(band+.5)/13,n=Math.max(5,Math.round(36*Math.sin(v*Math.PI*.63)));
+                    for(let k=0;k<n;k++){
+                        const a=2*Math.PI*(k+(band%2)*.5)/n;
+                        const at=new THREE.Vector3(...hairPoint(a,v));
+                        const direction=new THREE.Vector3(Math.sin(a),1.4*(1-v),Math.cos(a)).normalize();
+                        const size=.0065+.002*Math.sin(5*k+3*band);
+                        at.addScaledVector(direction,-size*.30);
+                        locks.push(new THREE.Matrix4().compose(at,new THREE.Quaternion().setFromUnitVectors(up,direction),
+                            new THREE.Vector3(size*1.35,size,size*1.18)));
+                    }
+                }
+                const material=mat(index===27?0x604233:0x322620),curls=new THREE.InstancedMesh(new THREE.SphereGeometry(1,9,6),material,locks.length);
+                locks.forEach((m,i)=>{curls.setMatrixAt(i,m);curls.setColorAt(i,new THREE.Color().setScalar(.73+.23*(.5+.5*Math.sin(i*13.13))));});
+                curls.name='curl-locks';group.add(curls);
+            }
             if(style==='braid'||style==='tail'||style==='locs'){
                 const count=style==='locs'?8:6;
                 for(let i=0;i<count;i++){
@@ -94,9 +169,14 @@ const ResidentWardrobe=(()=>{
             if(!group.children.some(o=>o.material===tone))tone.dispose();
         }
         function hat(i,img){
+            scalp??=measureScalp();
             if(i===20){
                 const m=mat(0xeab0a4),cream=mat(0xffdfcd);
-                const path=Array.from({length:17},(_,j)=>{const a=(j/16-.5)*Math.PI*1.12;return [.083*Math.sin(a),.020+.101*Math.cos(a),-.005];});
+                const path=Array.from({length:33},(_,j)=>{
+                    const a=(j/32-.5)*Math.PI*1.13,cy=.015+(scalp.crown-.015)*Math.cos(a);
+                    const [cz,r]=scalp.at(a<0?-Math.PI/2:Math.PI/2,cy);
+                    return [Math.sign(a)*(r+.012)*Math.min(1,Math.abs(Math.sin(a))*4),cy+.014*Math.cos(a),cz];
+                });
                 line(path,.0055,m);
                 for(const side of [-1,1]){
                     const ear=mesh(new THREE.ConeGeometry(.024,.052,3),m,side*.057,.118,-.005);ear.rotation.z=-side*.47;
@@ -105,16 +185,32 @@ const ResidentWardrobe=(()=>{
             }
             const widths=[.086,.09,.093,.086,.09,.083,.089,.088,.103,.092,.096,.094,.092,.105,.09,.091,.094,.084,.086,.092,.084,.103];
             const heights=[.061,.081,.060,.061,.085,.016,.055,.072,.045,.067,.046,.076,.065,.104,.145,.078,.081,.028,.061,.058,.020,.046];
-            const bottom=.056,w=widths[i],h=heights[i],cone=i===14;
-            surface((a,v)=>{
-                let r=(i===5||i===17)?1:cone?v:Math.sin(Math.min(1,v*(i===13?2.4:1.6))*Math.PI/2);
-                if(i===13&&v>.6)r*=1-.23*(v-.6)/.4;
-                return [Math.sin(a)*w*r+(i===8||i===21?-.015*(1-v):0),bottom+h*(1-v),-.012+Math.cos(a)*w*1.23*r];
+            const bottom=.052,w=widths[i],open=i===5||i===17,cone=i===14;
+            const h=open?heights[i]:Math.max(heights[i],scalp.crown-bottom+.017);
+            const crownMesh=surface((a,v)=>{
+                const y=bottom+h*(1-v);
+                const [cz,skinRadius]=scalp.at(a,Math.min(y,scalp.crown));
+                const bucket=v<.15?.82*Math.sin(v/.15*Math.PI/2):.82+.18*(v-.15)/.85;
+                const fac=open?1:cone?v:i===2?bucket:Math.sqrt(v*(2-v));
+                const taper=y>scalp.crown?Math.sqrt(Math.max(0,(bottom+h-y)/(bottom+h-scalp.crown))):1;
+                const clearance=open?.024:.006;
+                const radius=Math.max(w*fac*(1+.17*Math.cos(a)**2),taper*(skinRadius+clearance));
+                const slant=(i===8||i===21)?-.010*(1-v):0;
+                return [Math.sin(a)*radius+slant,y,cz+Math.cos(a)*radius];
             },i,4,img);
+            crownMesh.name='fitted-hat';
             const trim=[0xce8146,0x397786,0xb69e77,0x3c3945,0xc08d36,0xc5d9df,0xb7955d,0xb69b76,0x933d4b,0x777153,0x6d5a4b,0xb69c7c,0xc7a369,0xf1eadd,0xdac4a1,0xdbbf9c,0x895d3e,0x508778,0x243147,0xc9a575,0xe4a8a1,0xc99596][i];
             const m=mat(trim);
             if([0,3,5,10,18].includes(i))oval(0,bottom,-.012+(i===3||i===18?-.088:.088),.072,.006,.057,m);
-            if([2,6,7,9,12,16,19].includes(i))oval(0,bottom,-.012,w*(i===2?1.22:1.48),.007,w*1.62,m);
+            if(i===2){
+                const brim=surface((a,v)=>{
+                    const [cz,r]=scalp.at(a,bottom);
+                    const radius=Math.max(w*(1+.17*Math.cos(a)**2),r+.006)+v*.027;
+                    return [Math.sin(a)*radius,bottom+.002-.017*v*v,cz+Math.cos(a)*radius];
+                },i,4,img);
+                brim.name='bucket-brim';
+            }
+            if([6,7,9,12,16,19].includes(i))oval(0,bottom,-.012,w*(i===2?1.22:1.48),.007,w*1.62,m);
             if(i===19){
                 const ribbon=mat(0xcf847b);
                 for(const side of [-1,1])oval(.081,bottom+.015,-.012+side*.013,.008,.011,.016,ribbon);

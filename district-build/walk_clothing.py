@@ -5,6 +5,8 @@ import sys
 from pathlib import Path
 
 import numpy as np
+from scipy.sparse import coo_matrix, csgraph
+from scipy.sparse.linalg import spsolve
 from scipy.spatial import cKDTree
 from system_residents import build
 
@@ -52,6 +54,53 @@ class MeshPack:
                          hdr+struct.pack('<I4s',len(self.data),b'BIN\0')+self.data)
 
 
+def complete_imported_body(native, template):
+    """Fit missing panels to the visible skin using the two models' common UV topology."""
+    pos, _, uv, joints, weights, tri = template
+    distance, match = cKDTree(native[2]).query(uv)
+    known = distance < 6e-6
+    # Weld UV seams before propagating offsets, so separate islands cannot pull apart.
+    points, weld = np.unique(pos.round(7), axis=0, return_inverse=True)
+    faces = weld[tri]
+    edges = np.unique(np.sort(faces[:, [0, 1, 1, 2, 2, 0]].reshape(-1, 2), axis=1), axis=0)
+    edges = edges[edges[:, 0] != edges[:, 1]]
+    edges = np.concatenate((edges, edges[:, ::-1]))
+    length = np.linalg.norm(points[edges[:, 0]] - points[edges[:, 1]], axis=1)
+    graph = coo_matrix((1 / length, edges.T), shape=(len(points), len(points))).tocsr()
+    lap = csgraph.laplacian(graph).tocsr()
+    anchored = np.zeros(len(points), dtype=bool)
+    anchored[weld[known]] = True
+    offset = np.zeros_like(points)
+    offset[weld[known]] = native[0][match[known]] - pos[known]
+    free = ~anchored
+    offset[free] = spsolve(lap[free][:, free], -lap[free][:, anchored] @ offset[anchored])
+    fitted = pos + offset[weld]
+    normals = np.zeros_like(points)
+    area = np.cross(fitted[tri[:, 1]] - fitted[tri[:, 0]], fitted[tri[:, 2]] - fitted[tri[:, 0]])
+    for col in faces.T:
+        np.add.at(normals, col, area)
+    normals /= np.maximum(np.linalg.norm(normals, axis=1, keepdims=True), 1e-10)
+    joints = joints.copy()
+    weights = weights.copy()
+    joints[known], weights[known] = native[3][match[known]], native[4][match[known]]
+    # The imported and template meshes sometimes split the same quad on opposite diagonals.
+    # Test coverage in UV space instead of interpreting a different diagonal as a hole.
+    native_tris = native[2][native[-1]].astype(float)
+    centers = uv[tri].mean(axis=1)
+    near = cKDTree(native_tris.mean(axis=1)).query(centers, k=12)[1]
+    corners = native_tris[near]
+    a = corners[:, :, 1] - corners[:, :, 0]
+    b = corners[:, :, 2] - corners[:, :, 0]
+    q = centers[:, None] - corners[:, :, 0]
+    def cross(u, v):
+        return u[..., 0] * v[..., 1] - u[..., 1] * v[..., 0]
+    den = cross(a, b)
+    den[abs(den) < 1e-15] = np.nan
+    u, v = cross(q, b) / den, cross(a, q) / den
+    covered = np.any((u >= -.001) & (v >= -.001) & (u + v <= 1.001), axis=1)
+    return (fitted, normals[weld], uv, joints, weights, tri), tri[~covered]
+
+
 def build_pack(kind,core,archive):
     raw=(MODELS/(kind+'.glb')).read_bytes()
     length=struct.unpack_from('<I',raw,12)[0]
@@ -72,8 +121,13 @@ def build_pack(kind,core,archive):
     for i,node in enumerate(src['nodes']):
         origin=np.array(node.get('translation',[0,0,0]))+bones.get(parents.get(i),0)
         bones[i]=origin;bones[node['name']]=origin
-    # The first resident's imported skin is already complete.
-    body=native if kind=='resident' else build(core,archive,kind,names,full_body=True)[1][-1]
+    if kind=='resident':
+        template=build(core,archive,'lina',names,full_body=True)[1][-1]
+        body,missing=complete_imported_body(native,template)
+    else:
+        body=build(core,archive,kind,names,full_body=True)[1][-1]
+        old=cKDTree(native[2][native[-1]].mean(axis=1))
+        missing=body[-1][old.query(body[2][body[-1]].mean(axis=1))[0]>1.e-6]
     p,n,uv,j,w,tri=body
     hip,waist,neck=bones['hips'][1],bones['spine'][1],bones['neck'][1]
     shoulder=bones['upperarml'][0];arm=bones['lowerarml'][0];wrist=bones['handl'][0]
@@ -81,12 +135,7 @@ def build_pack(kind,core,archive):
     upper=hip+(waist-hip)*.57
     pack=MeshPack()
     for label,part in [('stock',stock),('skin',body)]:
-        tr=part[-1]
-        if label=='skin':
-            if kind=='resident':continue
-            # Restore only polygons that were removed under the stock outfit.
-            old=cKDTree(native[2][native[-1]].mean(axis=1))
-            tr=tr[old.query(uv[tr].mean(axis=1))[0]>1.e-6]
+        tr=missing if label=='skin' else part[-1]
         centers=part[0][tr].mean(axis=1)
         top=(centers[:,1]>=upper)|(abs(centers[:,0])>arm)
         for suffix,subset in [('Top',top),('Legs',~top)]:

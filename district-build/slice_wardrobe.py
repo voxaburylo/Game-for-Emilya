@@ -36,31 +36,43 @@ def mouth_art(item):
     dist=np.sqrt((x/.82)**2+(y/.53)**2)
     rgb[:,:,3]=(rgb[:,:,3]*np.clip((1.05-dist)/.3,0,1)).astype('uint8')
     return Image.fromarray(rgb)
-def wrap(item, views=None):
+def wrap(item, views=None, hair=False, curls=False):
     # Sample strips around the circumference. The mapped texture stays attached
     # to the head as it turns. Avoid empty holes in the original sticker.
     a=np.linspace(-np.pi,np.pi,160)[None,:]
     v=np.linspace(0,1,112)[:,None]
+    def fabric_pixels(img):
+        p=np.asarray(img)
+        # The sticker alpha includes enclosed white holes and pale anti-aliased outlines.
+        # Extend interior pigment under those areas before making an opaque surface map.
+        mask=(p[:,:,3]>245)&(p[:,:,:3].min(axis=2)<(194 if hair else 225))
+        inside=ndimage.binary_erosion(mask,iterations=2)
+        if not inside.any(): inside=mask
+        if not inside.any():return p[:,:,:3]
+        ix=ndimage.distance_transform_edt(~inside,return_distances=False,return_indices=True)
+        return p[ix[0],ix[1],:3]
     def sample(img,angle):
-        p=np.asarray(img); mask=p[:,:,3]>85
-        _,ix=ndimage.distance_transform_edt(~mask,return_indices=True)
-        rgb=p[ix[0],ix[1],:3]
+        rgb=fabric_pixels(img)
         xx=np.clip((.5+.46*np.sin(a-angle))* (img.width-1),0,img.width-1).astype(int)
         yy=((.04+v*.77)*(img.height-1)).astype(int)
+        if curls:
+            # Tile actual locks from the crown. The empty space under the fringe is the face.
+            xx=((.21+.55*np.abs((3*a/np.pi+.11*np.sin(7*v))%2-1))*(img.width-1)).astype(int)
+            yy=((.10+.35*np.abs((3.2*v+.06*np.sin(3*a))%2-1))*(img.height-1)).astype(int)
         return rgb[yy,xx]
     if views:
         angles=[0,np.pi/4,np.pi/2,np.pi,-np.pi/2,-np.pi/4]
         imgs=[views[0],views[1],views[2],views[3],views[2].transpose(Image.Transpose.FLIP_LEFT_RIGHT),views[1].transpose(Image.Transpose.FLIP_LEFT_RIGHT)]
         weights=[np.maximum(0,np.cos(a-ang))**12 for ang in angles]
         colors=sum(sample(im,ang)*w[:,:,None] for im,ang,w in zip(imgs,angles,weights))/sum(weights)[:,:,None]
-        crown=np.asarray(views[4].resize((160,112)).convert('RGB'))
+        crown=np.asarray(Image.fromarray(fabric_pixels(views[4])).resize((160,112)))
         blend=np.clip((.18-v)/.18,0,1)[:,:,None]*.45
         colors=colors*(1-blend)+crown*blend
     else: colors=sample(item,0)
     return Image.fromarray(np.uint8(colors))
 def wrap_atlas(name,items,views=None):
     atlas_img=Image.new('RGB',(6*160,((len(items)+5)//6)*112))
-    for i,item in enumerate(items):atlas_img.paste(wrap(item,(views or {}).get(i)),(i%6*160,i//6*112))
+    for i,item in enumerate(items):atlas_img.paste(wrap(item,(views or {}).get(i),hair=name=='hair',curls=name=='hair' and i in (2,20,27)),(i%6*160,i//6*112))
     atlas_img.save(out/(name+'-wrap.webp'),quality=86,method=6)
 hair=cells('hair-a',6,3)+cells('hair-b',6,3)
 hats=cells('hats',6,3)
