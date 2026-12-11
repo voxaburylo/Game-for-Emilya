@@ -1106,6 +1106,7 @@ ${groundDetailShader}
     });
     createDistrictMap({field:world.frontier,position:()=>resident.position,people:()=>net.people||[],
         travel:(x,z)=>{garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
+    const city=createCity(THREE,scene,{ground,mobile});
     const input=bindWalkStick(()=>{
         target=null;garden.cancel();fishing.interrupt();hint.hidden=true;
     },motionState.stop);
@@ -1266,6 +1267,7 @@ ${groundDetailShader}
                 if(!field.home(p.x,p.z)){
                     const slide=field.collide(p.x,p.z,earth.felled,x,z);
                     p.x=slide.x;p.z=slide.z;
+                    const wall=city.collide(p.x,p.z,x,z);if(wall){p.x=wall.x;p.z=wall.z;}
                 }
                 const next=earth.wallMove(x,z,p.x,p.z);p.x=next.x;p.z=next.z;
             }
@@ -1280,6 +1282,7 @@ ${groundDetailShader}
                 resident.rotation.y+=clamp(Math.atan2(Math.sin(turn),Math.cos(turn)),-dt*9,dt*9);
             }
         }
+        city.update(dt,p);
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;
         strideSpeed+=(measured-strideSpeed)*(-Math.expm1(-dt*12));
         const pace=strideSpeed;

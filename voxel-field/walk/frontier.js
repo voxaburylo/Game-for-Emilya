@@ -56,10 +56,13 @@ function createFrontier(world){
         const creek=Math.abs(side-320*Math.round((side-160)/320)-160);
         h=Math.min(h,1.8+.91*Math.max(0,Math.abs(x-channel)-2.4),2.8+creek*.74);
         const rimX=Math.max(west,Math.min(east,x)),rimZ=Math.max(north,Math.min(south,z));
-        const blend=smooth(0,15,Math.hypot(x-rimX,z-rimZ));
-        return mix(.5+.5*world.heights[Math.round(rimZ-north)*world.width+Math.round(rimX-west)],h+.5,blend);
+        const gap=Math.hypot(x-rimX,z-rimZ),blend=smooth(0,15,gap);
+        const y=mix(.5+.5*world.heights[Math.round(rimZ-north)*world.width+Math.round(rimX-west)],h+.5,blend);
+        return typeof cityPlan==='undefined'?y:cityPlan.shape(x,z,y,gap);
     }
     function height(x,z){
+        const deck=typeof cityPlan==='undefined'?null:cityPlan.deck(x,z);
+        if(deck!==null)return deck;
         const ax=Math.floor(x+.5)-.5,az=Math.floor(z+.5)-.5,u=x-ax,v=z-az;
         const b=heightVertex(ax+1,az),c=heightVertex(ax,az+1);
         if(u+v<=1){const a=heightVertex(ax,az);return a+u*(b-a)+v*(c-a);}
@@ -67,7 +70,7 @@ function createFrontier(world){
     }
     function prop(gx,gz){
         const r=hash(gx,gz,31),x=gx*8+1+r%6,z=gz*8+1+Math.floor(r/9)%6;
-        if(home(x,z)||!within(x,z))return null;
+        if(home(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z))return null;
         const y=height(x,z),roll=Math.floor(r/19)%100;
         if(y<riverLevel+.12)return null;
         const forest=.5+.26*Math.sin(x*.047+z*.023)+.24*Math.cos(z*.053-x*.011);
@@ -204,7 +207,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 const seed=field.hash(c.cx*14+i,c.cz*14+j,76);
                 const x=c.x+(i+.12+(seed%73)/100)*field.size/14;
                 const z=c.z+(j+.12+(Math.floor(seed/73)%73)/100)*field.size/14;
-                if(field.home(x,z))continue;
+                if(field.home(x,z)||typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))continue;
                 const y=field.height(x,z);
                 if(y<riverLevel+.35||y>35)continue;
                 const type=y<riverLevel+2?'wild_grass':['wild_grass','wild_grass','wild_fern','wild_heather','wild_flowers'][seed%5];

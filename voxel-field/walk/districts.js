@@ -7,6 +7,7 @@
 function createDistrictMap({field,position,travel,people}){
     const D=[
         {name:'Липовая аллея',x:-4,z:36,home:true,color:'#e0b75a'},
+        {name:'Центр',x:64,z:4,color:'#c8586f',city:true},
         {name:'Сосновый бор',x:-150,z:-90,color:'#3f7d4f'},
         {name:'Горный перевал',x:63,z:-120,color:'#9a8d78'},
         {name:'Берег притока',x:-128,z:168,color:'#4a93a8'},
@@ -135,7 +136,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
         const wallM=new T.MeshStandardMaterial({color:0xf1e8d6,roughness:.9}),roofM=new T.MeshStandardMaterial({color:0xa5523f,roughness:.8,flatShading:true});
         for(const d of D){
             const y=field.mapHeight(d.x,d.z);
-            for(let k=0;k<(d.home?1:3);k++){
+            for(let k=0;k<(d.home?1:d.city?0:3);k++){
                 const a=k*2.1+d.x*.01,r=d.home?0:9,hx=d.x+Math.cos(a)*r,hz=d.z+Math.sin(a)*r,hy=field.mapHeight(hx,hz);
                 if(hy<riverLevel+.3)continue;
                 const s=d.home?1.6:1;
@@ -143,6 +144,19 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
                 const roof=new T.Mesh(new T.ConeGeometry(4.8*s,3*s,4),roofM);roof.position.set(hx,hy+5.5*s,hz);roof.rotation.y=a+Math.PI/4;roof.castShadow=true;group.add(roof);
             }
             const plate=new T.Mesh(new T.CylinderGeometry(.9,.9,1,14),new T.MeshStandardMaterial({color:d.color}));plate.position.set(d.x,y+.5,d.z);group.add(plate);
+        }
+        // The town: its real buildings and the road with the bridge.
+        if(typeof cityPlan!=='undefined'){
+            const P=cityPlan,townM=new T.MeshStandardMaterial({color:0xe9e1d3,roughness:.85}),roofT=new T.MeshStandardMaterial({color:0x6b6f73,roughness:.8});
+            for(const b of P.buildings){
+                const w=b.x1-b.x0,dd=b.z1-b.z0,y=field.mapHeight((b.x0+b.x1)/2,(b.z0+b.z1)/2);
+                const m=new T.Mesh(new T.BoxGeometry(w,b.h*1.6,dd),townM);m.position.set((b.x0+b.x1)/2,y+b.h*.8,(b.z0+b.z1)/2);m.castShadow=true;group.add(m);
+                const r=new T.Mesh(new T.BoxGeometry(w+.6,.8,dd+.6),roofT);r.position.set(m.position.x,y+b.h*1.6+.4,m.position.z);group.add(r);
+            }
+            const pts=P.samples.map(s=>new T.Vector3(s.x,(s.bridge?P.deckY:field.mapHeight(s.x,s.z))+.7,s.z));
+            group.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts),pts.length,1.6,4,false),new T.MeshStandardMaterial({color:0x5c5f63,roughness:.9})));
+            const sq=new T.Mesh(new T.BoxGeometry(P.square.x1-P.square.x0,.6,P.square.z1-P.square.z0),new T.MeshStandardMaterial({color:0xcbbfa8}));
+            sq.position.set((P.square.x0+P.square.x1)/2,P.level+.3,(P.square.z0+P.square.z1)/2);group.add(sq);
         }
         const pin=color=>{const g=new T.Group();const head=new T.Mesh(new T.SphereGeometry(2.2,16,12),new T.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.35}));head.position.y=9;
             const stem=new T.Mesh(new T.ConeGeometry(1.2,7,10),new T.MeshStandardMaterial({color}));stem.rotation.x=Math.PI;stem.position.y=4.5;g.add(head,stem);return g;};
