@@ -565,6 +565,8 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     document.addEventListener('ui-mode',e=>{if(e.detail!=='furniture'&&(editing||ghost||!shelf.hidden))exit();});
     // Replace every placed item with the saved list (used when another player changes the house).
     async function reload(){
+        // wait for the first load to finish, or its items would be added on top of the new list
+        await ready;
         for(const item of placed){root.remove(item.obj);if(item.wall)for(const k of item.wall)wallOpenings.delete(k);}
         placed=[];selected=null;await restoreAll();
     }

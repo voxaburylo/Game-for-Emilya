@@ -93,9 +93,37 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             earth.touch();await furniture.reload();cottage.refreshWalls();
         }finally{applying=false;synced=snapshot();}
     }
+    // The first copy from the room is joined with what is saved on this device, so a house
+    // built while offline or before the room was last saved is never wiped on the next visit:
+    // anything the room lacks is added to it and saved back. Later updates from other
+    // players replace the house as before.
+    let joined=false;
+    function mergeLocal(server){
+        let local=[];try{local=JSON.parse(localStorage.getItem(furnitureKey)||'[]');}catch{}
+        const land=new Map(),walls=new Map(),items=new Map(),itemKey=i=>[i?.id,i?.x,i?.z,i?.rot].join('|');
+        for(const b of server.landscape||[])if(Number.isInteger(b?.x)&&Number.isInteger(b?.z))land.set(b.x+','+b.z,b);
+        for(const w of server.walls||[])if(w&&['x','z'].includes(w.axis))walls.set(wallKey(w.x,w.z,w.axis),w);
+        for(const i of server.furniture||[])items.set(itemKey(i),i);
+        let added=0;
+        for(const [k,b] of earth.landscape)if(!land.has(k)){land.set(k,b);added++;}
+        for(const [k,w] of earth.walls)if(!walls.has(k)){walls.set(k,w);added++;}
+        for(const i of local)if(!items.has(itemKey(i))){items.set(itemKey(i),i);added++;}
+        return {data:{landscape:[...land.values()],walls:[...walls.values()],furniture:[...items.values()]},added};
+    }
     async function pull(){
         const {data,error}=await client.from('world_state').select('data').eq('id',room).maybeSingle();
         if(error)throw error;
+        if(!joined){
+            joined=true;
+            // a spare copy of this device's house, just in case
+            try{localStorage.setItem('riverside.walk.house.backup',snapshot());}catch{}
+            if(data?.data){
+                const merged=mergeLocal(data.data);
+                await apply(merged.data);
+                if(merged.added)await push();
+            }else{synced=snapshot();await push();}
+            return;
+        }
         if(data?.data)await apply(data.data);
         else{synced=snapshot();await push();}
     }
