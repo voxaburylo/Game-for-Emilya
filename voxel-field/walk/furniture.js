@@ -10,12 +10,18 @@
 //  - TVs, microwaves and small lamps stand on the furniture under them;
 //  - doors and windows sit inside a wall and cut their opening out of it;
 //  - a ghost that would overlap other furniture or a wall turns red and cannot be placed.
+// Built here rather than loaded: curtains hang by a wall from the floor up, steps lead from
+// the ground up to a foundation, a parking pad lies on the ground.
+const curtainColors={curtain_linen:[0xe9e1d0,.95,1],curtain_blue:[0x55708f,.9,1],curtain_green:[0x4e6b4a,.85,1],
+    curtain_red:[0x8c2f2f,.8,1],curtain_sheer:[0xf8f6f0,.9,.55]};
+const stepMaterials={steps_stone:0x9c968c,steps_wood:'oak',steps_brick:0x95503a};
+const parkingIds=['parking_pad'],stairIds=['stair_wood','stair_white'],railingIds=['railing_wood','railing_metal','railing_white'];
 const furnitureKinds={
     wallBack:['Sofa_01','sofa_02','sofa_03','painted_wooden_sofa','GothicBed_01','old_bed_frame','vintage_day_bed','ClassicNightstand_01',
         'painted_wooden_nightstand','GothicCommode_01','vintage_wooden_drawer_01','drawer_cabinet','ClassicConsole_01','electric_stove',
         'wooden_bookshelf_worn','wooden_display_shelves_01','modern_wooden_cabinet','painted_wooden_cabinet','chinese_cabinet','GothicCabinet_01',
         'vintage_grandfather_clock_01','scandinavian_masonry_heater','gallinera_table'],
-    wallHang:['fancy_picture_frame_01','hanging_picture_frame_02','wall_clock','ornate_mirror_01'],
+    wallHang:[...Object.keys(curtainColors),'fancy_picture_frame_01','hanging_picture_frame_02','wall_clock','ornate_mirror_01'],
     ceiling:['Chandelier_01','modern_ceiling_lamp_01'],
     tabletop:['Television_01','vintage_microwave','desk_lamp_arm_01','vintage_oil_lamp'],
 };
@@ -25,6 +31,10 @@ const furnitureOpenings={ // span in wall sections, opening from/to height above
     door_french:{span:2,bottom:0,top:2.15},door_barn:{span:1,bottom:0,top:2.15},
     win_classic_white:{span:1,bottom:.85,top:2.15},win_classic_oak:{span:1,bottom:.85,top:2.15},win_shutters_blue:{span:1,bottom:.85,top:2.15},
     win_arched:{span:1,bottom:.85,top:2.25},win_dark_wood:{span:2,bottom:.85,top:2.15},win_picture:{span:2,bottom:.55,top:2.15},
+    door_red_front:{span:1,bottom:0,top:2.15},door_blue_cottage:{span:1,bottom:0,top:2.15},door_glass_modern:{span:1,bottom:0,top:2.15},
+    door_double_oak:{span:2,bottom:0,top:2.15},door_sliding_glass:{span:2,bottom:0,top:2.15},
+    win_tall_white:{span:1,bottom:.3,top:2.25},win_small_oak:{span:1,bottom:1.3,top:2.0},win_shutters_green:{span:1,bottom:.85,top:2.15},
+    win_wide_white:{span:2,bottom:.85,top:2.15},win_dark_cross:{span:1,bottom:.85,top:2.15},
 };
 globalThis.wallOpenings=globalThis.wallOpenings||new Map();
 // Prices: a door 25 ₵, a window 20 ₵ (double ones more), furniture 15–150 ₵ by kind.
@@ -32,7 +42,7 @@ const furniturePrices={'Кровати':120,'Диваны и кресла':80,'�
 const furnitureSpecial={scandinavian_masonry_heater:150,vintage_grandfather_clock_01:110,Chandelier_01:70,GothicBed_01:140,GothicCabinet_01:90};
 
 function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,message,openBuild}){
-    const kindOf=id=>furnitureOpenings[id]?'opening':Object.keys(furnitureKinds).find(k=>furnitureKinds[k].includes(id))||'free';
+    const kindOf=id=>furnitureOpenings[id]?'opening':stepMaterials[id]?'steps':Object.keys(furnitureKinds).find(k=>furnitureKinds[k].includes(id))||'free';
     const storage='riverside.walk.furniture.v1',root=new THREE.Group();root.name='furniture';scene.add(root);
     const loader=new THREE.GLTFLoader(),models=new Map();
     let catalog=[],placed=[],ghost=null,selected=null,editing=false;
@@ -109,6 +119,73 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         g.add(box(w,f,t,frame,0,y+h-f/2,0),box(w,f,t,frame,0,y+f/2,0),box(f,h,t,frame,-w/2+f/2,y+h/2,0),box(f,h,t,frame,w/2-f/2,y+h/2,0),box(f,h,t,frame,0,y+h/2,0));
         g.add(box(w-2*f,h-2*f,.008,glass,0,y+h/2,0));casing(g,w,h,paint(0xf4f2ee),y,true);return g;
     }
+    function glassDoor(frame,{w=.8,h=2.05}={}){
+        const g=new THREE.Group(),f=.07,t=.05;
+        g.add(box(w,f,t,frame,0,h-f/2,0),box(w,f*1.6,t,frame,0,f*.8,0),box(f,h,t,frame,-w/2+f/2,h/2,0),box(f,h,t,frame,w/2-f/2,h/2,0),box(w-2*f,h-2.6*f,.01,glass,0,h/2+f*.3,0));
+        for(const s of[-1,1])g.add(box(.025,.9,.025,metal(0xb9bcc0),w*.34,1.05,s*(t/2+.05)));
+        casing(g,w,h,frame);return g;
+    }
+    function doubleDoor(mat,frame){
+        const g=new THREE.Group(),w=1.8,h=2.05,t=.045,lw=w/2;
+        for(const s of[-1,1]){const x=s*lw/2;g.add(box(lw-.01,h,t,mat,x,h/2,0));
+            for(const face of[-1,1])for(const r of[0,1]){const ph=r?h*.42:h*.36,y=r?h*.72:h*.28;
+                g.add(box(lw*.62,ph,.02,mat,x,y,face*(t/2+.008)));}
+            for(const face of[-1,1]){const k=new THREE.Mesh(new THREE.SphereGeometry(.03,16,12),metal());k.position.set(x-s*(lw/2-.1),1.0,face*(t/2+.05));g.add(k);}}
+        casing(g,w,h,frame);return g;
+    }
+    // Two gathered panels and a rail. Folds are a wave across the cloth.
+    function buildCurtain(id){
+        const [color,rough,opacity]=curtainColors[id],g=new THREE.Group(),w=1.5,h=2.3;
+        const cloth=new THREE.MeshStandardMaterial({color,roughness:rough,side:THREE.DoubleSide,transparent:opacity<1,opacity,depthWrite:opacity===1});
+        for(const s of[-1,1]){
+            const geo=new THREE.PlaneGeometry(.46,h-.06,24,1),pos=geo.attributes.position;
+            for(let i=0;i<pos.count;i++){const x=pos.getX(i);pos.setZ(i,.035*Math.sin(x*44));}
+            geo.computeVertexNormals();const m=new THREE.Mesh(geo,cloth);m.position.set(s*(w/2-.23),h/2-.04,0);g.add(m);
+            const tie=box(.48,.04,.09,cloth,s*(w/2-.23),1.0,0);g.add(tie);
+        }
+        const rail=new THREE.Mesh(new THREE.CylinderGeometry(.018,.018,w+.1,12),metal(0x6b5a44));rail.rotation.z=Math.PI/2;rail.position.set(0,h-.02,0);g.add(rail);
+        for(const s of[-1,1]){const end=new THREE.Mesh(new THREE.SphereGeometry(.035,12,10),metal(0x6b5a44));end.position.set(s*(w/2+.07),h-.02,0);g.add(end);}
+        return g;
+    }
+    // Four steps one metre tall; each placed copy is stretched to the height of its foundation.
+    function buildSteps(id){
+        const g=new THREE.Group(),kind=stepMaterials[id];
+        const mat=kind==='oak'?wood('oak_veneer_01',[1,1]):paint(kind,.9),n=4,run=1.2,w=1.2;
+        for(let i=0;i<n;i++){const top=(i+1)/n,d=run/n;g.add(box(w,top,d,mat,0,top/2,-run/2+d/2+i*d));}
+        return g;
+    }
+    // A straight staircase up to the top of the walls, with a handrail on one side.
+    function buildStair(id){
+        const g=new THREE.Group(),n=13,h=wallHeight,run=3.2,w=.95,d=run/n;
+        const tread=id==='stair_white'?paint(0xf1eee6,.5):wood('oak_veneer_01',[1,1]),side=id==='stair_white'?paint(0xf7f5ef,.5):wood('dark_wood',[1,1]);
+        for(let i=0;i<n;i++){const top=(i+1)*h/n;g.add(box(w,.05,d+.02,tread,0,top-.025,-run/2+d/2+i*d),box(w-.02,h/n,.02,side,0,top-h/n/2,-run/2+i*d));}
+        const slope=Math.atan2(h,run),len=Math.hypot(h,run);
+        for(const s of[-1,1]){const st=box(.05,.3,len,side,s*(w/2+.025),h/2-.1,0);st.rotation.x=-slope;g.add(st);}
+        const rail=box(.05,.05,len,side,w/2+.025,h/2+.82,0);rail.rotation.x=-slope;g.add(rail);
+        for(let i=0;i<n;i+=2){const top=(i+1)*h/n;g.add(box(.025,.9,.025,side,w/2+.025,top+.45,-run/2+d/2+i*d));}
+        return g;
+    }
+    // One metre of railing: posts, balusters and a top rail.
+    function buildRailing(id){
+        const g=new THREE.Group(),mat=id==='railing_metal'?metal(0x2c2c2c):id==='railing_white'?paint(0xf3f1ea,.5):wood('dark_wood',[1,1]),h=.95,l=1;
+        if(id==='railing_metal')mat.roughness=.45;
+        for(const s of[-1,1])g.add(box(.07,h,.07,mat,s*(l/2-.035),h/2,0));
+        g.add(box(l,.06,.08,mat,0,h-.03,0),box(l,.04,.05,mat,0,.12,0));
+        for(let i=1;i<8;i++)g.add(box(.025,h-.2,.025,mat,-l/2+i*l/8,h/2+.02,0));
+        return g;
+    }
+    function buildParking(){
+        const g=new THREE.Group(),w=2.6,l=5;
+        g.add(box(w,.08,l,paint(0x3d3f42,.95),0,.04,0));
+        const line=paint(0xf2f0e8,.6);for(const s of[-1,1])g.add(box(.08,.01,l,line,s*(w/2-.08),.085,0));g.add(box(w,.01,.08,line,0,.085,-l/2+.08));
+        const c=document.createElement('canvas');c.width=c.height=128;const x=c.getContext('2d');
+        x.fillStyle='#2d5fa8';x.fillRect(0,0,128,128);x.fillStyle='#fff';x.font='bold 100px system-ui';x.textAlign='center';x.textBaseline='middle';x.fillText('P',64,70);
+        const tex=new THREE.CanvasTexture(c);tex.colorSpace=THREE.SRGBColorSpace;
+        const post=new THREE.Mesh(new THREE.CylinderGeometry(.03,.03,2,10),metal(0x9a9ea3));post.position.set(w/2-.15,1,-l/2+.15);g.add(post);
+        const sign=new THREE.Mesh(new THREE.BoxGeometry(.45,.45,.02),[paint(0x2d5fa8),paint(0x2d5fa8),paint(0x2d5fa8),paint(0x2d5fa8),new THREE.MeshStandardMaterial({map:tex,roughness:.5}),new THREE.MeshStandardMaterial({map:tex,roughness:.5})]);
+        sign.position.set(w/2-.15,1.85,-l/2+.15);g.add(sign);
+        return g;
+    }
     function buildOpening(id){
         const white=paint(0xf5f3ee,.35),oak=wood('oak_veneer_01'),walnut=wood('american_walnut_veneer'),pine=wood('rough_pine_door',[1,1]),dark=wood('dark_wood');
         return {
@@ -118,6 +195,11 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             win_classic_white:()=>windowClassic(white),win_classic_oak:()=>windowClassic(oak,{rows:2}),win_shutters_blue:()=>windowClassic(white,{shutters:paint(0x6f8fa8,.5)}),
             win_arched:()=>windowClassic(white,{arch:true,h:1.0}),win_picture:()=>pictureWindow(paint(0x3a3d40,.4)),
             win_dark_wood:()=>windowClassic(dark,{cols:3,rows:2,w:1.8,h:1.3}),
+            door_red_front:()=>panelDoor(paint(0x8e2f2a,.45),white,{panels:6}),door_blue_cottage:()=>panelDoor(paint(0x4f6f8f,.5),white,{glassTop:true}),
+            door_glass_modern:()=>glassDoor(paint(0x2f3133,.4)),door_double_oak:()=>doubleDoor(oak,white),door_sliding_glass:()=>frenchDoors(paint(0x3a3d40,.4)),
+            win_tall_white:()=>windowClassic(white,{y:.3,h:1.95,rows:4}),win_small_oak:()=>windowClassic(oak,{y:1.3,h:.7,w:.6,cols:1,rows:1}),
+            win_shutters_green:()=>windowClassic(white,{shutters:paint(0x5d7a4e,.5)}),win_wide_white:()=>windowClassic(white,{w:1.8,cols:4,rows:2}),
+            win_dark_cross:()=>windowClassic(paint(0x2f3133,.4),{rows:1,cols:2}),
         }[id]();
     }
     // Every model is wrapped so its footprint is centred on the origin and it stands on y=0.
@@ -126,6 +208,11 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         const promise=(async()=>{
             let obj;
             if(furnitureOpenings[id])obj=buildOpening(id);
+            else if(curtainColors[id])obj=buildCurtain(id);
+            else if(stepMaterials[id])obj=buildSteps(id);
+            else if(parkingIds.includes(id))obj=buildParking();
+            else if(stairIds.includes(id))obj=buildStair(id);
+            else if(railingIds.includes(id))obj=buildRailing(id);
             else obj=(await loader.loadAsync('furniture/'+id+'/'+id+'.gltf')).scene;
             const wrap=new THREE.Group();wrap.add(obj);
             if(!furnitureOpenings[id]){
@@ -176,13 +263,37 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             item.valid=keys.every(k=>earth.walls.has(k)&&!placed.some(o=>o!==item&&o.wall?.includes(k)));
             return;
         }
+        if(kind==='steps'){
+            // Steps stand on the ground against the edge of a foundation and climb to its deck.
+            // the free cell beside a foundation edge closest to the finger
+            let best=null,x=0,z=0;
+            for(let cx=Math.round(px)-2;cx<=Math.round(px)+2;cx++)for(let cz=Math.round(pz)-2;cz<=Math.round(pz)+2;cz++){
+                if(earth.foundationAt(cx,cz))continue;
+                for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
+                    const f=earth.foundationAt(cx+dx,cz+dz);if(!f)continue;
+                    const d=Math.hypot(px-(cx+dx*.5),pz-(cz+dz*.5));if(!best||d<best.d){best={dx,dz,f,d};x=cx;z=cz;}
+                }
+            }
+            if(best&&best.d>1.6)best=null;
+            if(!best){item.x=snap(px);item.z=snap(pz);item.y=floorAt(item.x,item.z);item.sy=1;item.valid=false;return;}
+            const {dx,dz,f}=best,run=size.z;
+            item.x=dx?x+dx*.5-dx*run/2:x;
+            item.z=dz?z+dz*.5-dz*run/2:z;
+            item.rot=Math.atan2(dx,dz);
+            const ground=Math.min(floorAt(item.x,item.z),floorAt(item.x-dx*run/2,item.z-dz*run/2))-.12,rise=f.deck-ground;
+            item.y=ground;item.sy=rise;
+            item.valid=rise>.15&&rise<4.5&&!placed.some(o=>o!==item&&['free','wallBack','steps'].includes(kindOf(o.id))&&overlaps(footprint(item),footprint(o)));
+            return;
+        }
         if(kind==='wallHang'){
             const near=nearestWall(px,pz,1.5);
             if(near){const {w,b,side}=near,along=w.axis==='x',off=wallWidth/2+size.z/2+.005;
                 item.rot=faceAway(w.axis,side);
                 item.x=along?snap(px):b.x+side*off;item.z=along?b.z+side*off:snap(pz);
                 item.x=along?Math.min(b.x+.5,Math.max(b.x-.5,item.x)):item.x;item.z=along?item.z:Math.min(b.z+.5,Math.max(b.z-.5,item.z));
-                item.y=w.deck+Math.max(.9,1.55-size.y/2);item.valid=true;item.hang=true;return;}
+                item.y=w.deck+Math.max(.9,1.55-size.y/2);item.valid=true;item.hang=true;
+                if(curtainColors[item.id]){if(along)item.x=b.x;else item.z=b.z;item.y=w.deck+.02;}   // curtains hang from the floor, centred on the section
+                return;}
             item.x=snap(px);item.z=snap(pz);item.y=floorAt(item.x,item.z)+1.4;item.valid=false;return;
         }
         item.x=snap(px);item.z=snap(pz);const floor=floorAt(item.x,item.z);item.y=floor;
@@ -212,7 +323,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         item.valid=valid;
     }
     function pose(item){
-        item.obj.position.set(item.x,item.y,item.z);item.obj.rotation.y=item.rot;
+        item.obj.position.set(item.x,item.y,item.z);item.obj.rotation.y=item.rot;item.obj.scale.y=item.sy||1;
     }
 
     // ---------- ghost and selection ----------
@@ -220,7 +331,11 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     bar.innerHTML='<b id="furn-name"></b><div><button type="button" data-f="rotate">⟳ Повернуть</button><button type="button" data-f="place">✓ Поставить</button><button type="button" data-f="move" hidden>✥ Переставить</button><button type="button" data-f="remove" hidden>🗑 Убрать</button><button type="button" data-f="close">Готово</button></div>';
     document.body.append(bar);
     const css=document.createElement('style');css.textContent=`#furn-bar[hidden],#furn-bar [hidden]{display:none!important}#furn-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));z-index:30;background:#fbfaf5f2;border:1px solid #d9dccf;border-radius:16px;padding:8px 10px;box-shadow:0 4px 18px #0003;display:flex;flex-direction:column;gap:6px;align-items:center;max-width:96vw;color:#24302a;font:14px system-ui,sans-serif}
-#furn-bar div{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}#furn-bar button{border:1px solid #cfd6c6;background:#eef1e8;border-radius:11px;padding:9px 12px;font:600 14px system-ui;color:#24302a}
+#furn-bar div{display:flex;gap:6px;flex-wrap:nowrap;justify-content:center}#furn-bar button{border:1px solid #cfd6c6;background:#eef1e8;border-radius:11px;padding:9px 11px;font:600 14px system-ui;color:#24302a;white-space:nowrap}
+#furn-bar{width:max-content}@media(max-width:420px){#furn-bar button{padding:9px 8px;font-size:13px}}
+body:has(#build-bar:not([hidden])) #furn-shelf{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 52px);left:8px;right:8px;border-radius:16px;padding-bottom:6px}
+body:has(#build-bar:not([hidden])) #furn-bar{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 54px)}
+body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 168px)!important}
 #furn-bar button[data-f=place]{background:#3d7a52;color:#fff;border-color:#3d7a52}#furn-bar button:disabled{opacity:.4}
 .garden-options button[data-furn-shop]::before{display:none}.garden-options button img{width:min(60px,13vw);height:min(60px,13vw);border-radius:8px;object-fit:cover}`;
     document.head.append(css);
@@ -231,6 +346,11 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         const o=furnitureOpenings[id];
         if(o)return id.startsWith('door')?(o.span>1?40:25):(o.span>1?30:20);
         if(furnitureSpecial[id])return furnitureSpecial[id];
+        if(curtainColors[id])return id==='curtain_sheer'?20:id==='curtain_red'||id==='curtain_green'?35:25;
+        if(stepMaterials[id])return id==='steps_stone'?30:40;
+        if(parkingIds.includes(id))return 60;
+        if(stairIds.includes(id))return 120;
+        if(railingIds.includes(id))return 12;
         const it=catalog.find(c=>c.id===id);
         return it?furniturePrices[typeOf(it)]??40:40;
     }
@@ -249,7 +369,10 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from};
         const price=from?0:priceOf(id),short=price-earth.family.coins;
         ghost=item;showBar('ghost',info.name+(price?' · ₵ '+price:''));btn('place').disabled=true;
-        if(short>0)message('Не хватает ₵ '+short+'. Заработай на огороде или рыбалке.');else message(kindOf(id)==='opening'?'Коснись стены, где будет '+(id.startsWith('door')?'дверь':'окно')+'.':kindOf(id)==='wallHang'?'Коснись стены, чтобы повесить.':'Коснись пола, куда поставить. Кнопкой ⟳ поверни.');
+        if(short>0)message('Не хватает ₵ '+short+'. Заработай на огороде или рыбалке.');
+        else if(stepMaterials[id])message('Коснись земли у края дома: ступеньки встанут к фундаменту.');
+        else if(curtainColors[id])message('Коснись стены изнутри, лучше там, где окно.');
+        else message(kindOf(id)==='opening'?'Коснись стены, где будет '+(id.startsWith('door')?'дверь':'окно')+'.':kindOf(id)==='wallHang'?'Коснись стены, чтобы повесить.':'Коснись пола, куда поставить. Кнопкой ⟳ поверни.');
         const obj=await instance(id);if(ghost!==item){return;}
         item.obj=obj;item.size=obj.userData.size;root.add(obj);
         obj.traverse(o=>{if(o.isMesh){o.castShadow=false;}});
@@ -309,7 +432,12 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     // Returns true when the tap was used by furniture editing.
     function tap(ray,groundHit){
         if(ghost){
-            if(groundHit&&ghost.obj){arrange(ghost,groundHit.x,groundHit.z);refreshGhost();}
+            // Aim at what the finger is on: the face of a wall for doors, windows and
+            // things that hang, the floor of the house (which stands above the ground) for the rest.
+            const far=groundHit?ray.ray.origin.distanceTo(groundHit)+.05:Infinity,kind=kindOf(ghost.id);
+            const onWall=['opening','wallHang'].includes(kind)?cottage.pickWallRecord?.(ray,far)?.point:null;
+            const point=onWall||cottage.pickFoundation?.(ray,far)||groundHit;
+            if(point&&ghost.obj){arrange(ghost,point.x,point.z);refreshGhost();}
             return true;
         }
         const hit=ray.intersectObject(root,true)[0];
@@ -327,7 +455,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     // a row of category chips, then a scrolling row of item cards.
     const rooms={'Гостиная':'🛋','Спальня':'🛏','Кухня':'🍳','Всё':'🏠'};
     const types={'Диваны и кресла':'🛋','Кровати':'🛏','Столы':'🪑','Стулья':'🪑','Хранение':'🗄','Техника':'📺','Свет':'💡','Декор':'🖼'};
-    const build={'Двери':'🚪','Окна':'🪟'};
+    const build={'Двери':'🚪','Окна':'🪟','Шторы':'🎀','Лестницы':'🪜','Перила':'🚧','Парковка':'🅿️'};
     const roomOf={wooden_bookshelf_worn:'Гостиная',wooden_display_shelves_01:'Гостиная',modern_wooden_cabinet:'Гостиная',chinese_cabinet:'Гостиная',
         painted_wooden_cabinet:'Кухня',GothicCabinet_01:'Спальня',Chandelier_01:'Гостиная',modern_ceiling_lamp_01:'Кухня',desk_lamp_arm_01:'Спальня',
         vintage_oil_lamp:'Спальня',fancy_picture_frame_01:'Гостиная',hanging_picture_frame_02:'Спальня',wall_clock:'Кухня',
@@ -369,7 +497,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     function groupsFor(mode){return mode==='room'?rooms:mode==='type'?types:build;}
     function itemsFor(mode,cat){
         if(mode==='build')return catalog.filter(c=>c.cat===cat);
-        const furniture=catalog.filter(c=>c.cat!=='Двери'&&c.cat!=='Окна');
+        const furniture=catalog.filter(c=>!(c.cat in build));
         if(mode==='room')return cat==='Всё'?furniture:furniture.filter(c=>(roomOf[c.id]||c.cat)===cat);
         return furniture.filter(c=>typeOf(c)===cat);
     }
@@ -401,7 +529,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
 
     // ---------- saving ----------
     function save(){
-        try{localStorage.setItem(storage,JSON.stringify(placed.map(({id,x,y,z,rot,wall,manual,flip,paid})=>({id,x,y,z,rot,wall,manual,flip,paid}))));}catch{}
+        try{localStorage.setItem(storage,JSON.stringify(placed.map(({id,x,y,z,rot,wall,manual,flip,paid,sy})=>({id,x,y,z,rot,wall,manual,flip,paid,sy}))));}catch{}
     }
     async function restoreAll(){
         let data=[];try{data=JSON.parse(localStorage.getItem(storage)||'[]');}catch{}

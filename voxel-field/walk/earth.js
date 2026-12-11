@@ -967,6 +967,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         for(const option of menu.querySelectorAll('button[data-tool]'))option.setAttribute('aria-pressed',String(value===option.dataset.tool));
         design.textContent=tools.includes(value)?'Готово':'Предметы';
         syncBuildBar();
+        if(value!=='walk')document.dispatchEvent(new CustomEvent('ui-mode',{detail:'build'}));
         handleRevision=-1;
         message(value==='room'?'Протяни пальцем от угла до угла — получится комната. Стену можно подвинуть: потяни за стрелку.':value==='removeWall'?'Коснись стены для сноса одной секции или протяни вдоль стены для сноса ряда.':Object.hasOwn(wallTools,value)?'Коснись края блока или протяни вдоль него.':Object.hasOwn(floorMaterials,value)?'Коснись блока фундамента или выдели площадь для укладки пола.':Object.hasOwn(foundationFinishes,value)?'Коснись клетки для одного блока или протяни до противоположного угла фундамента.':value==='level-land'?'Начни мазок на нужной высоте. Проведи кистью и отпусти, чтобы выровнять землю.':value==='walk'?'Коснись тропы, чтобы идти, или воды, чтобы рыбачить.':
             borderMaterials.includes(value)||value==='unedge'?'Выбери клумбу для бордюра.':tools.includes(value)?'Коснись земли или выдели участок для оформления.':value==='dig'?'Коснись клетки или протяни палец, чтобы вскопать грядку.':'Выдели вскопанные клетки для посева.');
@@ -1001,13 +1002,17 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         [button.dataset.tool,button.querySelector('span').textContent]));
     toolLabels.set('level-land','Выровнять землю');toolLabels.set('moveWall','Сдвиг стены');toolLabels.set('removeWall','Снести стену');
     let currentPage=null,lastBuildPage='rooms';
+    // The build strip shows in every building state: catalog, a tool on site, furniture, paint.
+    const panelShown=id=>{const el=document.getElementById(id);return !!el&&!el.hidden;};
+    const furnishing=()=>panelShown('furn-shelf')||panelShown('furn-bar')||panelShown('decor-bar');
+    let lastFurnishing=false;
     function syncBuildBar(){
         const catalogOpen=!menu.hidden;
         const onSite=toolLabels.has(mode);
-        const visible=catalogOpen?buildPages.has(currentPage?.dataset.page):onSite;
+        const visible=catalogOpen?buildPages.has(currentPage?.dataset.page):onSite||furnishing();
         buildBar.hidden=!visible;tabs.hidden=!(visible&&catalogOpen);
         if(!visible)return;
-        activeLabel.textContent=catalogOpen?'Режим строительства':toolLabels.get(mode);
+        activeLabel.textContent=catalogOpen?'Режим строительства':toolLabels.get(mode)||'Обстановка';
         undoButton.disabled=!earth.canUndo;redoButton.disabled=!earth.canRedo;
         catalogButton.setAttribute('aria-expanded',String(catalogOpen));
         catalogButton.disabled=catalogOpen;
@@ -1120,6 +1125,9 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         }
     };
     cancelArea.onclick=()=>selectMode('walk');
+    // Furniture, doors and paint take the screen taps: put the build tool down, or a tap
+    // on a wall would grab the wall instead of placing the door.
+    document.addEventListener('ui-mode',e=>{if((e.detail==='furniture'||e.detail==='decor')&&mode!=='walk')selectMode('walk');});
     function cell(p){return {x:Math.round(p.x),z:Math.round(p.z)};}
     function priceText(cost){return cost>0?'₵ '+cost:cost<0?'вернётся ₵ '+(-cost):'бесплатно';}
     function updateBadge(){
@@ -1385,7 +1393,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         return false;
     }
     function update(dt){
-        overlay.update(dt);updateHandles();earth.settleTurn(dt);earth.settleLogs(dt);
+        overlay.update(dt);updateHandles();
+        const f=furnishing();if(f!==lastFurnishing||(f&&buildBar.hidden&&menu.hidden)){lastFurnishing=f;syncBuildBar();}earth.settleTurn(dt);earth.settleLogs(dt);
         if(flying){flying.update(dt);if(flying.settled){earth.deposit(flying.deposits);flying=null;}}
         if(!job&&!flying){
             while(queue.length&&!job){
