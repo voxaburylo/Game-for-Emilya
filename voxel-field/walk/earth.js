@@ -8,6 +8,7 @@ const gardenCrops=Object.freeze({
     cabbage:{name:'Капуста',price:6,sale:17,seconds:50,view:2,size:0.6,habit:'rosette'},
     eggplant:{name:'Баклажан',price:9,sale:26,seconds:80,view:3,size:0.81,habit:'bush'},
     strawberry:{name:'Клубника',price:8,sale:22,seconds:60,view:4,size:0.56,habit:'rosette'},
+    raspberry:{name:'Малина',price:12,sale:24,seconds:90,view:16,size:1.12,habit:'bush',regrows:true,seedArt:'seed-raspberry'},
     pumpkin:{name:'Тыква',price:12,sale:36,seconds:110,view:5,size:0.9,habit:'vine'},
     corn:{name:'Кукуруза',price:9,sale:26,seconds:85,view:6,size:1.18,habit:'stalk'},
     pepper:{name:'Сладкий перец',price:8,sale:23,seconds:70,view:7,size:0.73,habit:'bush'},
@@ -380,7 +381,8 @@ function forestEarth(world){
         if(!bed?.covered||growth(bed)<1)return false;
         const {crop,planted,covered}=bed,xp=family.xp;
         recordTask('picked',5);family.harvest[crop]++;
-        Object.assign(bed,{crop:null,planted:0,covered:0});
+        if(gardenCrops[crop].regrows)bed.planted=Date.now();
+        else Object.assign(bed,{crop:null,planted:0,covered:0});
         if(!save()){
             Object.assign(bed,{crop,planted,covered});family.xp=xp;family.picked--;family.harvest[crop]--;return false;
         }
@@ -443,7 +445,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay){
     const seeds=pages.find(p=>p.dataset.page==='seeds');
     if(seeds)for(const [id,crop] of Object.entries(gardenCrops)){
         const button=document.createElement('button'),label=document.createElement('span'),cost=document.createElement('small');
-        button.type='button';button.dataset.seed=id;button.setAttribute('data-art','harvest-'+id);
+        button.type='button';button.dataset.seed=id;button.setAttribute('data-art',crop.seedArt||'harvest-'+id);
         label.textContent=crop.name;cost.textContent='₵ '+crop.price+' · '+crop.seconds+' с';button.append(label,cost);seeds.append(button);
     }
     function closeCatalog(){

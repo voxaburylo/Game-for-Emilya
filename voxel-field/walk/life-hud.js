@@ -36,7 +36,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                 open(p,{clientX:menuPoint.x,clientY:menuPoint.y},true);
             },earth.level()<3);
             for(const [id,c] of Object.entries(gardenCrops)){
-                const button=row(c.name,'₵ '+c.price+' · '+c.seconds+' с','harvest-'+id,
+                const button=row(c.name,'₵ '+c.price+' · '+c.seconds+' с',c.seedArt||'harvest-'+id,
                     areaSeeds?()=>garden.selectArea(id):()=>garden.startAt(p,id),family.coins<c.price);
                 button.className='seed-option';
                 button.setAttribute('aria-label',(areaSeeds?'Засеять площадь':'Посадить')+' · '+c.name+', ₵ '+c.price+' за клетку, рост '+c.seconds+' с');
@@ -161,7 +161,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         if(selected&&earth.quantity(selected)===0)selected=null;
         if(key!==stockKey){
             stockKey=key;tiles.clear();pantry.replaceChildren();sales.replaceChildren();
-            const covers=['harvest-carrot','catch-perch','catch-salmonCooked'];
+            const covers=['harvest-carrot','catch-perch','menu-dishes'];
             let total=0;
             for(const [index,[label,stock]] of groups.entries()){
                 const ids=Object.keys(stock).filter(id=>earth.quantity(id)>0);
@@ -170,7 +170,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                 if(bagGroup===null){
                     const group=document.createElement('button'),name=document.createElement('span'),qty=document.createElement('small');
                     group.type='button';group.className='pantry-tile';group.setAttribute('data-stock-group',label);
-                    group.setAttribute('data-art',ids.length?art[ids[0]]:covers[index]);
+                    group.setAttribute('data-art',label==='Готовые блюда'||!ids.length?covers[index]:art[ids[0]]);
                     name.textContent=label;qty.textContent=String(count);group.append(name,qty);pantry.append(group);
                     group.onclick=()=>{bagGroup=label;note.textContent='';inventory();find('pantry-scroll').scrollTop=0;find('bag-up').focus();};
                 }else if(bagGroup===label){

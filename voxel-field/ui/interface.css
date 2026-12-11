@@ -247,6 +247,12 @@ body:has(#life-hud[hidden]) #gardening,body:has(#design[aria-expanded=true],#des
 [data-art^="menu-"]::before{background-size:contain;background-position:center}
 [data-art="menu-bag"]{--sheet:url(../walk/models/menu-bag.webp)}
 [data-art="menu-garden"]{--sheet:url(../walk/models/menu-garden.webp)}
+[data-art="menu-paths"]{--sheet:url(../walk/models/menu-paths.webp)}
+[data-art="menu-borders"]{--sheet:url(../walk/models/menu-borders.webp)}
+[data-art="menu-dishes"]{--sheet:url(../walk/models/menu-dishes.webp)}
+[data-art="seed-raspberry"]{--sheet:url(../walk/models/seed-raspberry.webp)}
+[data-art="harvest-raspberry"]{--sheet:url(../walk/models/harvest-raspberry.png)}
+[data-art="seed-raspberry"]::before{background-size:contain;background-position:center}
 [data-art="menu-tools"]{--sheet:url(../walk/models/menu-tools.webp)}
 #landscape-menu{width:min(360px,calc(100vw - 24px));box-sizing:border-box;padding:8px 12px 14px}
 #landscape-menu .catalog-head{position:sticky;top:-8px;background:#fcfaf3;z-index:1;display:flex;align-items:center;gap:5px;padding:3px 0 7px}

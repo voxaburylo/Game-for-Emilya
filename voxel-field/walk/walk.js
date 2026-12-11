@@ -163,7 +163,7 @@ async function mapWalk(world,earth,poses) {
     hint.textContent='Коснись земли, чтобы выбрать действие, или реки, чтобы рыбачить';
     document.querySelector('#center').onclick=()=>{x=-4;z=36;scale=12;mapAngle=0;target=null;motionState.stop();garden.cancel();fishing.reset();};
     const soilArt=new Image();soilArt.src='models/soil-turn.webp';
-    const gardenViews=new Image();gardenViews.src='models/garden-crop-views.webp';
+    const gardenViews=new Image();gardenViews.src='models/garden-crop-stages.webp';
     const caughtIcons={};
     for(const id of ['salmon','perch','catfish']){
         const icon=new Image();icon.src='models/catch-'+id+'.webp';caughtIcons[id]=icon;
@@ -254,13 +254,16 @@ async function mapWalk(world,earth,poses) {
             drawTurnedSoil(ctx,bed,soilArt,digging&&bed.x===digging.x&&bed.z===digging.z?digSoilStage(digging):3);
             const shoot=gardenShoot(bed,earth.growth(bed));
             const gathering=garden.action;
-            if(gathering?.kind==='harvest'&&gathering.x===bed.x&&gathering.z===bed.z&&gathering.time>=.44*gathering.duration)continue;
+            if(gathering?.kind==='harvest'&&!gardenCrops[gathering.crop].regrows&&gathering.x===bed.x&&gathering.z===bed.z&&gathering.time>=.44*gathering.duration)continue;
             const icon=harvestIcons[bed.crop];
             const spec=gardenCrops[bed.crop];
-            if(shoot?.stage===2&&spec.view!==undefined&&gardenViews.complete&&gardenViews.naturalWidth){
+            if(shoot?.view!==undefined&&gardenViews.complete&&gardenViews.naturalWidth){
                 const size=shoot.height;
                 ctx.save();ctx.translate(bed.x,bed.z);ctx.scale(1,-1);
-                ctx.drawImage(gardenViews,384,128*spec.view,128,128,-size/2,-size/2,size,size);ctx.restore();
+                const col=spec.regrows?((Math.round(mapAngle/(Math.PI/2))%4)+4)%4:3;
+                const sx=(4*(shoot.view%2)+col)*128,sy=Math.floor(shoot.view/2)*128;
+                if(spec.regrows)ctx.rotate(-mapAngle);
+                ctx.drawImage(gardenViews,sx,sy,128,128,-size/2,spec.regrows?-size:-size/2,size,size);ctx.restore();
             }else if(shoot?.stage===2&&icon?.complete&&icon.naturalWidth){
                 const size=Math.max(.42,shoot.height+.22);
                 ctx.save();ctx.translate(bed.x,bed.z);ctx.scale(1,-1);

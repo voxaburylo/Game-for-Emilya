@@ -11,9 +11,14 @@ function gardenShoot(bed,growth,now=Date.now()) {
     const stage=g<.17?0:g<.69?1:2;
     const progress=stage===0?g/.17:stage===1?(g-.17)/.52:(g-.69)/.31;
     const spec=gardenCrops[bed.crop];
+    if(spec.regrows){
+        const fruitStage=g>=1?3:g>=.63?2:g>=.33?1:0;
+        const scale=(.8+.2*g)*emerging;
+        return {stage:fruitStage,view:spec.view+fruitStage,scale,radius:spec.size*.46*scale,height:spec.size*scale};
+    }
     if(spec.view!==undefined&&stage===2){
         const scale=.78+.22*progress;
-        return {stage,scale,radius:spec.size*.43*scale,height:spec.size*scale};
+        return {stage,view:spec.view,scale,radius:spec.size*.43*scale,height:spec.size*scale};
     }
     const shapes=shootShapes[bed.crop]||shootShapes[spec.habit==='stalk'?'wheat':'lettuce'];
     const shape=shapes[stage];
@@ -237,7 +242,7 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
         }
         young[habit]=instanced(g.finish(),cropBudget);
     }
-    const views=new THREE.TextureLoader().load('models/garden-crop-views.webp');
+    const views=new THREE.TextureLoader().load('models/garden-crop-stages.webp');
     views.colorSpace=THREE.SRGBColorSpace;
     const card=new THREE.PlaneGeometry(1,1);
     const rows=new THREE.InstancedBufferAttribute(new Float32Array(cropBudget),1);
@@ -254,9 +259,15 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
             float col=side<.47?0.:(side<1.05?1.:2.);
             float overhead=smoothstep(.71,.91,eye.y);
             if(overhead>.5) col=3.;
+            if(cropRow>=16.){
+                vec2 front=normalize(instanceMatrix[2].xz);
+                vec2 dir=normalize(eye.xz+vec2(.00001));
+                float bearing=atan(dir.x*front.y-dir.y*front.x,dot(dir,front));
+                col=mod(floor(bearing/1.5707963+.5)+4.,4.);
+            }
             vec2 frameUv=uv;
-            if(heading<0. && col<3.)frameUv.x=1.-frameUv.x;
-            vMapUv=(vec2(col,15.-cropRow)+frameUv*0.996+.002)/vec2(4.,16.);
+            if(cropRow<16. && heading<0. && col<3.)frameUv.x=1.-frameUv.x;
+            vMapUv=(vec2(col+4.*mod(cropRow,2.),9.-floor(cropRow*.5))+frameUv*0.996+.002)/vec2(8.,10.);
             float size=length(instanceMatrix[0].xyz);
             vec2 right=normalize(vec2(eye.z,-eye.x)+vec2(.00001));
             vec3 vertical=mix(vec3(0.,1.,0.),vec3(right.y,0.,-right.x),overhead);
@@ -327,7 +338,7 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
             if(cover>0 && now-cover<4800)germinating=true;
             const shoot=gardenShoot(bed,earth.growth(bed,now),now);
             if(!shoot)continue;
-            const spec=gardenCrops[bed.crop],pictured=shoot.stage===2&&spec.view!==undefined;
+            const spec=gardenCrops[bed.crop],pictured=shoot.view!==undefined;
             const levels=crops[bed.crop]||crops[spec.habit==='stalk'?'wheat':'lettuce'];
             const mesh=pictured?mature:(shoot.stage===1&&young[spec.habit])||levels[shoot.stage];
             // One seed, one crown. Leaves, roots, and wheat tillers share its origin.
@@ -335,7 +346,7 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
             pose.rotation.set(0,6.28*hash(bed.x,bed.z,1),0);
             pose.scale.setScalar(pictured?spec.size*shoot.scale:shoot.scale);
             pose.updateMatrix();
-            if(pictured)rows.setX(mesh.count,spec.view);
+            if(pictured)rows.setX(mesh.count,shoot.view);
             else tiltGardenBase(pose.matrix.elements,ground,bed.x,bed.z,Math.max(.035,shoot.radius));
             mesh.setMatrixAt(mesh.count++,pose.matrix);
             if(++n===cropBudget)break;
@@ -373,7 +384,7 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
 
     let lifting=null,imprint=-1,gx=Infinity,gz=Infinity,rev=-1,checked=-Infinity,germinating=false;
     return {carry,update(x,z,time,work){
-        const lifted=work?.kind==='harvest'&&work.time>=work.duration*.44?earth.bedAt(work.x,work.z):null;
+        const lifted=work?.kind==='harvest'&&!gardenCrops[work.crop].regrows&&work.time>=work.duration*.44?earth.bedAt(work.x,work.z):null;
         if(lifted!==lifting){lifting=lifted;checked=-Infinity;}
         clock.value=time;center.value.set(x,z);
         const shifted=Math.round(x)!==gx || Math.round(z)!==gz;
