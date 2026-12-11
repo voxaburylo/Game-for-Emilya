@@ -11,3 +11,14 @@ The fishing rod, reel, guides, line and lightweight catch mesh are original game
 # Ground textures
 
 The lawn, garden soil, path earth and gravel textures (`ground-grass.webp`, `ground-soil.webp`, `ground-dirt.webp`, `ground-gravel.webp`) are the 1K diffuse maps of `sparse_grass`, `farm_soil`, `stony_dirt_path` and `gravel` from Poly Haven, converted to WebP. `ground-grass-relief.webp` and `ground-soil-relief.webp` pack the normal map (red, green) and height map (blue) of `sparse_grass` and `farm_soil`. [Poly Haven textures, CC0 licence](https://polyhaven.com/textures)
+
+# Farm hens
+
+The four hen breeds in `models/hens/` are Sketchfab models. They were converted to compact GLBs with 512 px WebP textures and resampled animations.
+
+- `hen-brown.glb`: "Chicken" by MAXDESIGN-3D. [Source](https://sketchfab.com/3d-models/chicken-4ab19d3a675343959815ae770f8b178e) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
+- `hen-white.glb`: "Chicken from wolf online original" by MUD. [Source](https://sketchfab.com/3d-models/chicken-from-wolf-online-original-126693b613e545c28bcbaa7b5f3c6742) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
+- `hen-round.glb`: "fantasy chicken animation" by hino. [Source](https://sketchfab.com/3d-models/fantasy-chicken-animation-f2b473b72a4048f7b45bc116a00547a3) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
+- `hen-speckled.glb`: "Chicken - Stylized 3D Model" by AnimalMesh 3D. [Source](https://sketchfab.com/3d-models/chicken-stylized-3d-model-cf5bdf537e6a4f86af8261dae2605d2d) · [CC BY-NC 4.0](http://creativecommons.org/licenses/by-nc/4.0/), non-commercial use only: remove it before the game is sold.
+
+The coop, fence and gate are original game geometry with Poly Haven plank textures.

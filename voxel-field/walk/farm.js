@@ -2,7 +2,7 @@
 
 // Ферма: курятник, забор с калиткой и куры.
 // Курятник, забор и калитка собраны из досок с текстурами Poly Haven (CC0), под стиль дома.
-// Курица пока своя, из простых фигур: готовой бесплатной курицы в подходящем стиле не нашлось.
+// Куры — четыре породы, готовые модели со Sketchfab (CC BY), авторы в models/CREDITS.md.
 //
 // Правила:
 //  - курятник стоит 150 ₵ и сразу приносит 3 курицы и мешок зерна на сутки;
@@ -146,30 +146,45 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
     const models={coop:makeCoopModel()};
     const ready=Promise.resolve();
 
-    // Курица из простых фигур. Начало координат — между лапами, клюв смотрит в +Z.
-    const henParts=(()=>{
-        const mat=c=>new THREE.MeshLambertMaterial({color:c});
-        return {feathers:[mat(0xf4efe4),mat(0xb36a35),mat(0x3a3330)],comb:mat(0xd8312a),beak:mat(0xf0a030),eye:mat(0x1a1a1a),
-            ball:new THREE.SphereGeometry(1,12,9),cone:new THREE.ConeGeometry(1,1,8),leg:new THREE.CylinderGeometry(.012,.012,.16,5)};
-    })();
+    // ---------- куры ----------
+    // Четыре породы — готовые модели со Sketchfab (CC BY, авторы в models/CREDITS.md).
+    // У каждой своя анимация ходьбы и покоя. yaw поворачивает модель клювом в +Z.
+    const henBreeds=[
+        {url:'models/hens/hen-white.glb',walk:'walk',idle:'idle1',yaw:Math.PI},
+        {url:'models/hens/hen-brown.glb',walk:[4.75,7.55],yaw:0},
+        {url:'models/hens/hen-speckled.glb',walk:'Chicken_Walk',idle:'Chicken_IdlePecking',yaw:-Math.PI/2},
+        {url:'models/hens/hen-round.glb',walk:'walk',idle:'idle',yaw:0},
+    ];
+    const henHeight=.42,henFiles=new Map(),henLoader=new THREE.GLTFLoader();
+    function henFile(url){
+        if(!henFiles.has(url))henFiles.set(url,fetch(url).then(r=>{if(!r.ok)throw new Error(url);return r.arrayBuffer();}));
+        return henFiles.get(url);
+    }
+    // Каждая курица разбирает файл заново: так у неё свой скелет и своя анимация.
     function henModel(tint){
-        const g=new THREE.Group(),p=henParts,f=p.feathers[tint%3];
-        const part=(geo,mat,[x,y,z],[sx,sy,sz],rx=0)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);m.scale.set(sx,sy,sz);m.rotation.x=rx;g.add(m);return m;};
-        const body=new THREE.Group();g.add(body);
-        const add=(...a)=>{const m=part(...a);body.add(m);return m;};
-        add(p.ball,f,[0,.25,0],[.13,.12,.17]);                    // туловище
-        add(p.cone,f,[0,.33,-.15],[.08,.16,.05],-.7);              // хвост
-        add(p.ball,f,[.11,.26,-.01],[.03,.08,.12]);add(p.ball,f,[-.11,.26,-.01],[.03,.08,.12]); // крылья
-        const head=new THREE.Group();head.position.set(0,.38,.13);body.add(head);
-        const h=(geo,mat,pos,scale,rx=0)=>{const m=new THREE.Mesh(geo,mat);m.position.set(...pos);m.scale.set(...scale);m.rotation.x=rx;head.add(m);};
-        h(p.ball,f,[0,0,0],[.065,.07,.065]);
-        h(p.ball,p.comb,[0,.07,.01],[.015,.03,.04]);h(p.ball,p.comb,[0,.065,-.03],[.013,.025,.025]);  // гребешок
-        h(p.ball,p.comb,[0,-.045,.05],[.012,.025,.012]);                                              // бородка
-        h(p.cone,p.beak,[0,0,.08],[.02,.04,.02],Math.PI/2);                                           // клюв
-        h(p.ball,p.eye,[.05,.015,.035],[.01,.01,.01]);h(p.ball,p.eye,[-.05,.015,.035],[.01,.01,.01]);
-        for(const s of[-1,1]){const leg=new THREE.Mesh(p.leg,p.beak);leg.position.set(s*.04,.08,0);g.add(leg);}
-        g.userData={body,head};
+        const g=new THREE.Group(),breed=henBreeds[tint%henBreeds.length];
+        henFile(breed.url).then(buffer=>henLoader.parseAsync(buffer,'models/hens/')).then(gltf=>{
+            const o=gltf.scene;o.updateMatrixWorld(true);
+            const box=new THREE.Box3().setFromObject(o),size=box.max.y-box.min.y||1,k=henHeight/size;
+            o.scale.multiplyScalar(k);o.position.set(-(box.min.x+box.max.x)/2*k,-box.min.y*k,-(box.min.z+box.max.z)/2*k);
+            o.traverse(m=>{if(m.isMesh){m.frustumCulled=false;m.castShadow=true;}});
+            const turn=new THREE.Group();turn.rotation.y=breed.yaw;turn.add(o);g.add(turn);
+            const mixer=new THREE.AnimationMixer(o),clip=n=>gltf.animations.find(a=>a.name===n);
+            let walk=Array.isArray(breed.walk)?THREE.AnimationUtils.subclip(gltf.animations[0],'walk',Math.round(breed.walk[0]*30),Math.round(breed.walk[1]*30),30):clip(breed.walk);
+            const idle=breed.idle?clip(breed.idle):null;
+            const actions={walk:walk&&mixer.clipAction(walk),idle:idle&&mixer.clipAction(idle)};
+            for(const a of Object.values(actions))if(a){a.play();a.setEffectiveWeight(0);a.time=Math.random()*a.getClip().duration;}
+            g.userData.anim={mixer,actions};
+        }).catch(()=>{});
         return g;
+    }
+    function animateHen(hen,dt,moving,speed){
+        const anim=hen.model.userData.anim;if(!anim)return;
+        const {walk,idle}=anim.actions,w=moving?1:0;
+        hen.blend=(hen.blend??w)+(w-(hen.blend??w))*Math.min(1,dt*6);
+        if(walk){walk.setEffectiveWeight(idle?hen.blend:1);walk.timeScale=idle?Math.max(.6,speed/.9):(moving?Math.max(.6,speed/.9):.12);}
+        if(idle)idle.setEffectiveWeight(1-hen.blend);
+        anim.mixer.update(dt);
     }
     function makeHen(coop,x,z,state='home',tint=0,loose=0){
         const model=henModel(tint);root.add(model);
@@ -360,11 +375,8 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
             }
         }
         hen.phase+=dt*(moving?speed*9:2);hen.peck=Math.max(0,hen.peck-dt);
-        const {body,head}=hen.model.userData;
         hen.model.position.set(hen.x,ground(hen.x,hen.z),hen.z);hen.model.rotation.y=hen.heading;
-        body.position.y=moving?Math.abs(Math.sin(hen.phase))*.025:0;
-        const peck=hen.peck>0?Math.max(0,Math.sin(hen.peck*Math.PI*2.5)):0;
-        body.rotation.x=peck*.55;head.position.z=.13+(moving?Math.sin(hen.phase)*.02:0);
+        animateHen(hen,dt,moving,speed);
     }
 
     // ---------- яйца и корм ----------
@@ -532,7 +544,8 @@ ${closed?'':'<button type="button" data-farm-panel="fence">Поставить з
             if(!pay(farmPrices.coop))return renderBar();
             const c={x:p.x,z:p.z,yaw:p.yaw,fedAt:now(),lastLay:now(),eggs:0};coops.push(c);const i=coops.length-1;
             const {x,z}=coopCenter(c);
-            for(let k=0;k<farmRules.hens;k++)hens.push(makeHen(i,x+Math.sin(k*2.1)*1.6,z+Math.cos(k*2.1)*1.6,'home',k));
+            const first=Math.floor(Math.random()*henBreeds.length);
+            for(let k=0;k<farmRules.hens;k++)hens.push(makeHen(i,x+Math.sin(k*2.1)*1.6,z+Math.cos(k*2.1)*1.6,'home',first+k));
             refreshCoops();fenceRevision++;save();
             start('fence');
             message('Курятник куплен, в нём 3 курицы! Теперь протяни забор вокруг курятника, иначе куры разбегутся.');return;
