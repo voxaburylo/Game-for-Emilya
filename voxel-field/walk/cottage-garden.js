@@ -492,7 +492,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     light?.applyTerrain(yardMaterial);
     const yardMesh=new THREE.Mesh(new THREE.BufferGeometry(),yardMaterial);
     yardMesh.frustumCulled=false;scene.add(yardMesh);
-    const foundationMeshes=['slab','stone','sand'].map(layer=>{
+    const foundationMeshes=['slab','stone','sand','brick'].map(layer=>{
         const texture=new THREE.TextureLoader().load('models/foundation-'+layer+'.webp');
         texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
         const material=new THREE.MeshLambertMaterial({map:texture});
@@ -501,7 +501,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         mesh.name='foundation-'+layer;mesh.visible=false;scene.add(mesh);
         return mesh;
     });
-    function layFoundation([slab,stone,sand],cell){
+    function layFoundation([slab,stone,sand,brick],cell){
+        const wall=cell.finish==='brick'?brick:stone;
         const {x,z,deck}=cell;
         const corners=[[x-.5,z-.5],[x-.5,z+.5],[x+.5,z+.5],[x+.5,z-.5]];
         const cap=corners.map(([u,v])=>slab.point(V(u,deck,v),0xffffff,(u+.5)/2,(v+.5)/2));
@@ -515,11 +516,12 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                 const w=u+(bx-ax)/2,t=v+(bz-az)/2;
                 const y=ground(u,v),h=ground(w,t);
                 const band=(mesh,topA,topB,baseA,baseB)=>{
-                    const point=(px,py,pz)=>mesh.point(V(px,py,pz),0xffffff,(dx?pz:px)/2,py/2);
+                    const scale=mesh===brick?1:.5;
+                    const point=(px,py,pz)=>mesh.point(V(px,py,pz),0xffffff,(dx?pz:px)*scale,py*scale);
                     mesh.quad(point(u,topA,v),point(u,baseA,v),point(w,baseB,t),point(w,topB,t));
                 };
                 const seamA=Math.min(deck-.025,y+.105),seamB=Math.min(deck-.025,h+.105);
-                band(stone,deck,deck,seamA,seamB);band(sand,seamA,seamB,y-.04,h-.04);
+                band(wall,deck,deck,seamA,seamB);band(sand,seamA,seamB,y-.04,h-.04);
             }
         }
     }
@@ -761,7 +763,7 @@ function drawCottageGardenMap(ctx,earth,ground,x,z,widthMetres,heightMetres,pass
                 const half=foundationMap.naturalWidth/2;
                 ctx.drawImage(foundationMap,(c.x&1)*half,(c.z&1)*half,half,half,left,back,1,1);
             }
-            ctx.strokeStyle='#685c48';ctx.lineWidth=.08;ctx.beginPath();
+            ctx.strokeStyle=c.finish==='brick'?'#90462f':'#685c48';ctx.lineWidth=.08;ctx.beginPath();
             for(const [dx,dz] of [[-1,0],[1,0],[0,1],[0,-1]]){
                 if(earth.foundationAt(c.x+dx,c.z+dz))continue;
                 const u=c.x+dx*.5,v=c.z+dz*.5;

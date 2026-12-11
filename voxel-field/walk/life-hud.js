@@ -25,7 +25,8 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     function drawMenu(){
         const p=cell,bed=earth.bedAt(p.x,p.z);
         title.textContent=bed?(gardenCrops[bed.crop]?.name||(areaSeeds?'Засеять площадь':'Посадить на грядке')):'Участок';
-        if(earth.foundationAt(p.x,p.z))title.textContent='Фундамент';
+        const block=earth.foundationAt(p.x,p.z);
+        if(block)title.textContent=block.finish==='brick'?'Кирпичный фундамент':'Каменный фундамент';
         list.className=bed&&!bed.crop?'seed-catalog':'';
         list.replaceChildren();
         if(earth.pileAt(p.x,p.z)){
