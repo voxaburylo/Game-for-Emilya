@@ -112,7 +112,12 @@ function forestEarth(world){
     function treeAt(x,z){
         const key=x+','+z;
         if(landscape.get(key)?.type==='willow')return 'willow';
-        return felled.has(key)?null:forest.get(key);
+        if(felled.has(key))return null;
+        return forest.get(key)||wildTree(x,z);
+    }
+    function wildTree(x,z){
+        const p=world.frontier?.propAt(x,z);
+        return p&&p.kind!==4?p.type:null;
     }
     function fellTree(x,z,type,yaw=0){
         if(!family.tools.axe||!type||treeAt(x,z)!==type||piles.has(x+','+z))return false;
@@ -589,10 +594,13 @@ function forestEarth(world){
         for(const id of Object.keys(handTools))family.tools[id]=data?.family?.tools?.[id]===true;
         for(const p of data?.piles||[]){
             if(p&&Number.isInteger(p.x)&&Number.isInteger(p.z)&&Number.isFinite(p.yaw)&&
-                p.x>=world.x&&p.z>=world.z&&p.x<world.x+world.width&&p.z<world.z+world.depth)
+                (world.frontier?world.frontier.within(p.x,p.z):p.x>=world.x&&p.z>=world.z&&p.x<world.x+world.width&&p.z<world.z+world.depth))
                 piles.set(p.x+','+p.z,{x:p.x,z:p.z,yaw:p.yaw});
         }
-        for(const key of data?.felled||[])if(forest.has(key))felled.add(key);
+        for(const key of data?.felled||[])if(typeof key==='string'){
+            const [x,z]=key.split(',').map(Number);
+            if(forest.has(key)||(Number.isInteger(x)&&Number.isInteger(z)&&wildTree(x,z)))felled.add(key);
+        }
         for(const key of ['coins','logs','xp','dug','sown','picked']){
             if(valid(data?.family?.[key]))family[key]=data.family[key];
         }
@@ -900,6 +908,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     }
     function begin(p){
         if(mode==='walk'||!p)return false;
+        if(world.frontier&&!world.frontier.home(p.x,p.z)){message('Для стройки и посадок вернись на свой участок через карту мира.');return false;}
         if(Object.hasOwn(wallTools,mode)){
             cancel();walkTo(null);interruptFishing();
             wallLine={anchor:nearestWallEdge(p),end:null};
@@ -1161,8 +1170,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         const pile=earth.pileAt(p.x,p.z);if(!pile)return false;
         selectMode('walk');
         const pos=position(),a=Math.atan2(pile.x-pos.x,pile.z-pos.z);
-        const stand={x:clamp(pile.x-.50*Math.sin(a),world.x+3,world.x+world.width-4),
-            z:clamp(pile.z-.50*Math.cos(a),world.z+3,world.z+world.depth-4)};
+        const stand={x:pile.x-.50*Math.sin(a),z:pile.z-.50*Math.cos(a)};
         job={x:pile.x,z:pile.z,kind:'pickup',stand,yaw:a+Math.PI,time:0,duration:1.3,
             pitch:0,roll:0,floor:ground(stand.x,stand.z),surface:ground(pile.x,pile.z)};
         walkTo(stand);return true;
@@ -1179,7 +1187,9 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             const bark=barkRadius?.(p,a)??(tree==='forest_birch'?.13:.29);
             const distance=.78+bark;
             const stand={x:p.x-distance*Math.sin(a)+.13*Math.cos(a),z:p.z-distance*Math.cos(a)-.13*Math.sin(a)};
-            if(!earth.workable(stand.x,stand.z,key)||stand.x<world.x+3||stand.z<world.z+3||stand.x>world.x+world.width-4||stand.z>world.z+world.depth-4||Math.abs(ground(stand.x,stand.z)-ground(p.x,p.z))>.65)continue;
+            const outside=world.frontier&&!world.frontier.home(p.x,p.z);
+            if(outside?(!world.frontier.within(stand.x,stand.z)||ground(stand.x,stand.z)<riverLevel):!earth.workable(stand.x,stand.z,key))continue;
+            if(Math.abs(ground(stand.x,stand.z)-ground(p.x,p.z))>.65)continue;
             job={...p,tree,kind:'chop',stand,yaw:a+Math.PI,pitch:0,roll:0,floor:ground(stand.x,stand.z),time:0,duration:3.6};
             walkTo(stand);message('Рубка дерева');return true;
         }
@@ -1197,7 +1207,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         selectMode(tool);byCorners=true;updateCornerButton();
         message('Протяни палец по участку или коснись двух противоположных углов.');
     }
-    return {pickup,chop,useTool,get wallMode(){return Object.hasOwn(wallTools,mode);},get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return awaitingBuild?null:wallLine||stroke||selection;},get building(){return tools.includes(mode)||mode==='level-land'||!menu.hidden;},get enabled(){return menu.hidden&&mode!=='walk'&&mode!=='axe';},get action(){return job?.started?job:null;},get flying(){return flying;}};
+    return {pickup,chop,useTool,resumeWalk:()=>selectMode('walk'),get wallMode(){return Object.hasOwn(wallTools,mode);},get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return awaitingBuild?null:wallLine||stroke||selection;},get building(){return tools.includes(mode)||mode==='level-land'||!menu.hidden;},get enabled(){return menu.hidden&&mode!=='walk'&&mode!=='axe';},get action(){return job?.started?job:null;},get flying(){return flying;}};
 }
 
 function restTool(tool,body,pose){

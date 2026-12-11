@@ -1,0 +1,314 @@
+'use strict';
+
+// Version 1. World positions in metres; a chunk starts at (32 * index - .5).
+// Integer coordinates identify trees independently of who visits a chunk first.
+function createFrontier(world){
+    const size=32,limit=4096,types=['forest_oak','forest_birch','forest_pine','forest_spruce','wild_rock'];
+    const west=world.x-.5,north=world.z-.5,east=west+world.width-1,south=north+world.depth-1;
+    const home=(x,z)=>x>=west&&x<=east&&z>=north&&z<=south;
+    const within=(x,z)=>Math.abs(x)<=limit&&Math.abs(z)<=limit;
+    const mix=(a,b,t)=>a+(b-a)*t;
+    function smooth(a,b,x){const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);}
+    // Match the summit lattice and main river of district/wilderness.lua.
+    function hash(x,z,n){
+        const v=((x*928371+z*52213+x*z*17+n*19391)%65521+65521)%65521;
+        return (v*(v+31)+173)%65521;
+    }
+    const summits=[[-42,72,43],[-59,92,47],[32,79,45],[46,105,55],[-37,130,56],[57,47,31],[-85,-82,52],[84,-57,49],[-73,43,38]];
+    let lastX,lastZ,peaks=[];
+    function heightVertex(x,z){
+        if(home(x,z))return .5+.5*world.heights[Math.round(z-north)*world.width+Math.round(x-west)];
+        const cx=Math.floor(x/86),cz=Math.floor(z/86);
+        if(cx!==lastX||cz!==lastZ){
+            lastX=cx;lastZ=cz;peaks=[];
+            for(let j=cz-1;j<=cz+1;j++)for(let i=cx-1;i<=cx+1;i++){
+                const px=i*86+16+hash(i,j,2)%54,pz=j*86+15+hash(i,j,5)%54;
+                if(Math.abs(px)>80||Math.abs(pz)>125)peaks.push([px,pz,33+hash(i,j,9)%28]);
+            }
+            for(const p of summits)if(Math.abs(p[0]/86-cx)<2&&Math.abs(p[1]/86-cz)<2)peaks.push(p);
+        }
+        let h=9+1.7*Math.sin(x*.072+z*.032)+1.5*Math.cos(z*.056-x*.022);
+        for(const [px,pz,elevation] of peaks){
+            const dx=x-px,dz=z-pz;
+            h=Math.max(h,elevation-Math.sqrt(.75*dx*dx+.68*dz*dz+1));
+        }
+        h+=.65*Math.sin(x*.11+z*.047)+.36*Math.cos(z*.131-x*.065);
+        const u=z-10;
+        const channel=2.3*Math.sin(u*.058)+.9*Math.sin(u*.12)+smooth(24,64,Math.abs(u))*(7*Math.sin(u*.027)+2*Math.sin(u*.063));
+        // Repeating tributaries cut side valleys and meet the main channel.
+        const side=z-.27*Math.abs(x)-24*Math.sin(x*.014);
+        const creek=Math.abs(side-320*Math.round((side-160)/320)-160);
+        h=Math.min(h,1.8+.91*Math.max(0,Math.abs(x-channel)-2.4),2.8+creek*.74);
+        const rimX=Math.max(west,Math.min(east,x)),rimZ=Math.max(north,Math.min(south,z));
+        const blend=smooth(0,15,Math.hypot(x-rimX,z-rimZ));
+        return mix(.5+.5*world.heights[Math.round(rimZ-north)*world.width+Math.round(rimX-west)],h+.5,blend);
+    }
+    function height(x,z){
+        const ax=Math.floor(x+.5)-.5,az=Math.floor(z+.5)-.5,u=x-ax,v=z-az;
+        const b=heightVertex(ax+1,az),c=heightVertex(ax,az+1);
+        if(u+v<=1){const a=heightVertex(ax,az);return a+u*(b-a)+v*(c-a);}
+        const d=heightVertex(ax+1,az+1);return d+(1-u)*(c-d)+(1-v)*(b-d);
+    }
+    function prop(gx,gz){
+        const r=hash(gx,gz,31),x=gx*8+1+r%6,z=gz*8+1+Math.floor(r/9)%6;
+        if(home(x,z)||!within(x,z))return null;
+        const y=height(x,z),roll=Math.floor(r/19)%100;
+        if(y<riverLevel+.12)return null;
+        const forest=.5+.26*Math.sin(x*.047+z*.023)+.24*Math.cos(z*.053-x*.011);
+        const tree=y>riverLevel+1.15&&y<37&&roll<24+60*forest;
+        if(!tree&&roll%4!==0)return null;
+        const kind=tree?(y>20||r%7<3?2+r%2:r%2):4;
+        return {x,z,y,kind,type:types[kind],turn:r%4,scale:.87+hash(gx,gz,41)%31*.01};
+    }
+    function propAt(x,z){
+        if(home(x,z)||!within(x,z))return null;
+        const p=prop(Math.floor(x/8),Math.floor(z/8));
+        return p&&p.x===x&&p.z===z?p:null;
+    }
+    function collide(x,z,felled){
+        const p=prop(Math.floor(x/8),Math.floor(z/8));
+        if(!p||felled.has(p.x+','+p.z))return {x,z};
+        const dx=x-p.x,dz=z-p.z,d=Math.hypot(dx,dz),r=(p.kind===4?.62:.34)*p.scale+.28;
+        return d<r?{x:p.x+(d?dx/d:1)*r,z:p.z+(d?dz/d:0)*r}:{x,z};
+    }
+    function chunk(cx,cz){
+        const x=cx*size-.5,z=cz*size-.5,props=[];
+        const heights=new Float32Array((size+1)**2);
+        for(let j=0;j<=size;j++)for(let i=0;i<=size;i++)heights[j*(size+1)+i]=heightVertex(x+i,z+j);
+        for(let j=0;j<4;j++)for(let i=0;i<4;i++){const p=prop(cx*4+i,cz*4+j);if(p)props.push(p);}
+        return {cx,cz,x,z,heights,props};
+    }
+    return {id:'riverside-v1',size,limit,within,home,height,mapHeight:(x,z)=>heightVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,propAt,collide,hash,types};
+}
+
+// Reprioritize from the current position, including after fast travel. Never keep
+// an old queue or rebuild the whole visible window in one frame.
+function streamFrontier(field,radius,load,release){
+    const active=new Map();
+    let centerX,centerZ,queue=[];
+    function update(x,z){
+        const cx=Math.floor((x+.5)/field.size),cz=Math.floor((z+.5)/field.size);
+        if(cx!==centerX||cz!==centerZ){
+            centerX=cx;centerZ=cz;queue=[];
+            for(const [key,c] of active)if(Math.max(Math.abs(cx-c.cx),Math.abs(cz-c.cz))>radius){
+                release(c);active.delete(key);
+            }
+            for(let j=-radius;j<=radius;j++)for(let i=-radius;i<=radius;i++){
+                const a=cx+i,b=cz+j,k=a+','+b,s=field.size,ox=a*s-.5,oz=b*s-.5;
+                if(active.has(k)||(field.home(ox,oz)&&field.home(ox+s,oz+s)))continue;
+                queue.push({a,b,k,d:i*i+j*j});
+            }
+            queue.sort((a,b)=>a.d-b.d);
+        }
+        const next=queue.shift();
+        if(next){
+            const c=field.chunk(next.a,next.b);load(c);active.set(next.k,c);
+        }
+    }
+    return {active,update};
+}
+
+function frontierTint(h,slope){
+    if(h<riverLevel+.75)return [183,163,114];
+    const stone=Math.min(1,Math.max(0,(h-23)/14+slope*.34));
+    const snow=Math.min(1,Math.max(0,(h-44)/9));
+    return [106+38*stone+60*snow,139+2*stone+66*snow,76+59*stone+78*snow];
+}
+
+function frontierScene(field,scene,mobile,templates,atlas,grain,earth,treeMeshes,treeSlots){
+    const radius=mobile?2:3,lands=[];
+    const groundMat=new THREE.MeshLambertMaterial({vertexColors:true,map:grain});
+    const waterMat=new THREE.MeshPhongMaterial({color:0x4c9397,transparent:true,opacity:.80,shininess:65});
+    const leafMat=new THREE.MeshLambertMaterial({map:atlas,alphaTest:.42,side:THREE.DoubleSide});
+    const place=new THREE.Object3D();
+    let playerX=0,playerZ=0;
+    function surface(c){
+        const pos=[],colors=[],uv=[],idx=[],wet=[],n=field.size,stride=n+1;
+        for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
+            const k=j*stride+i,y=c.heights[k],x=c.x+i,z=c.z+j;
+            pos.push(x,y,z);uv.push(x/4,z/4);
+            const dx=c.heights[i<n?k+1:k-1]-y,dz=c.heights[j<n?k+stride:k-stride]-y;
+            const rgb=frontierTint(y,Math.hypot(dx,dz));
+            colors.push(...rgb.map(v=>(v/255)**1.7*1.7));
+            if(i===n||j===n||field.home(x+.5,z+.5))continue;
+            idx.push(k,k+stride,k+1,k+1,k+stride,k+stride+1);
+            if(Math.min(y,c.heights[k+1],c.heights[k+stride],c.heights[k+stride+1])<riverLevel){
+                wet.push(x,riverLevel,z,x,riverLevel,z+1,x+1,riverLevel,z,
+                    x+1,riverLevel,z,x,riverLevel,z+1,x+1,riverLevel,z+1);
+            }
+        }
+        const g=new THREE.BufferGeometry();
+        g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+        g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+        g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+        g.setIndex(idx);g.computeVertexNormals();c.land=new THREE.Mesh(g,groundMat);
+        c.land.receiveShadow=true;scene.add(c.land);lands.push(c.land);
+        if(wet.length){
+            const wg=new THREE.BufferGeometry();wg.setAttribute('position',new THREE.Float32BufferAttribute(wet,3));
+            wg.computeVertexNormals();c.water=new THREE.Mesh(wg,waterMat);scene.add(c.water);
+        }
+    }
+    function detail(c){
+        const dx=Math.max(c.x-playerX,playerX-c.x-field.size,0),dz=Math.max(c.z-playerZ,playerZ-c.z-field.size,0);
+        return Math.hypot(dx,dz)<(c.near?18:12);
+    }
+    function populate(c){
+        c.near=detail(c);c.models=[];c.keys=[];
+        const pos=[],uv=[];
+        for(const [kind,type] of field.types.entries()){
+            const props=c.props.filter(p=>p.kind===kind&&!earth.felled.has(p.x+','+p.z));
+            if(!props.length)continue;
+            if(kind===4||c.near){
+                const template=templates.get(type);
+                const mesh=new THREE.InstancedMesh(template.geometry,template.material,props.length);
+                const trunks=[];
+                for(let i=0;i<props.length;i++){
+                    const p=props[i];place.rotation.y=p.turn*Math.PI/2;
+                    place.scale.setScalar(p.scale);place.position.set(p.x,p.y-template.geometry.boundingBox.min.y*p.scale-.05,p.z);place.updateMatrix();
+                    mesh.setMatrixAt(i,place.matrix);
+                    if(kind!==4){
+                        const key=p.x+','+p.z;c.keys.push(key);trunks.push([p.x,p.z]);
+                        treeSlots.set(key,{mesh,i,base:place.matrix.clone()});
+                    }
+                }
+                if(kind!==4){mesh.userData.trunks=trunks;treeMeshes.push(mesh);}
+                c.models.push(mesh);scene.add(mesh);
+            }else for(const p of props){
+                const h=7.6*p.scale,w=h*.43,v0=(kind+.005)/14,v1=(kind+.995)/14;
+                for(const [dx,dz] of [[w,0],[0,w]]){
+                    const x=p.x,z=p.z,y=p.y-.15;
+                    pos.push(x-dx,y,z-dz,x+dx,y,z+dz,x-dx,y+h,z-dz,x+dx,y,z+dz,x+dx,y+h,z+dz,x-dx,y+h,z-dz);
+                    uv.push(v0,0,v1,0,v0,1,v1,0,v1,1,v0,1);
+                }
+            }
+        }
+        if(pos.length){
+            const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+            g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();
+            c.crowns=new THREE.Mesh(g,leafMat);scene.add(c.crowns);
+        }
+    }
+    function clearProps(c){
+        for(const key of c.keys)treeSlots.delete(key);
+        for(const mesh of c.models){
+            const i=treeMeshes.indexOf(mesh);if(i>=0)treeMeshes.splice(i,1);
+            scene.remove(mesh);mesh.dispose();
+        }
+        if(c.crowns){scene.remove(c.crowns);c.crowns.geometry.dispose();c.crowns=null;}
+    }
+    const stream=streamFrontier(field,radius,c=>{surface(c);populate(c);},c=>{
+        clearProps(c);lands.splice(lands.indexOf(c.land),1);
+        for(const mesh of [c.land,c.water])if(mesh){scene.remove(mesh);mesh.geometry.dispose();}
+    });
+    function update(x,z){
+        playerX=x;playerZ=z;stream.update(x,z);
+        for(const c of stream.active.values())if(c.near!==detail(c)){clearProps(c);populate(c);break;}
+    }
+    return {update,lands};
+}
+
+function frontierMap(field){
+    function paint(c){
+        const n=field.size,tile=document.createElement('canvas');tile.width=tile.height=n;
+        const ctx=tile.getContext('2d'),pixels=ctx.createImageData(n,n);
+        for(let z=0;z<n;z++)for(let x=0;x<n;x++){
+            const k=z*(n+1)+x,h=c.heights[k],dx=c.heights[k+1]-h,dz=c.heights[k+n+1]-h;
+            const shade=Math.max(.65,Math.min(1.2,1-.28*dx+.18*dz));
+            const rgb=h<riverLevel?[59,135,142]:frontierTint(h,Math.hypot(dx,dz));
+            const i=4*(z*n+x);for(let v=0;v<3;v++)pixels.data[i+v]=shade*rgb[v];
+            pixels.data[i+3]=255;
+        }
+        ctx.putImageData(pixels,0,0);c.tile=tile;
+    }
+    const stream=streamFrontier(field,3,paint,c=>{c.tile.width=c.tile.height=0;});
+    function draw(ctx,x,z,w,h){
+        stream.update(x,z);
+        for(const c of stream.active.values())if(Math.abs(c.x+16-x)<w/2+16&&Math.abs(c.z+16-z)<h/2+16)
+            ctx.drawImage(c.tile,c.x,c.z,field.size,field.size);
+    }
+    function objects(ctx,visible,earth,x,z,w,h){
+        for(const c of stream.active.values())for(const p of c.props){
+            if(Math.abs(p.x-x)>w/2+4||Math.abs(p.z-z)>h/2+6)continue;
+            if(p.kind!==4){if(!earth.felled.has(p.x+','+p.z))visible.push([p.x,p.z,p.kind,7.4*p.scale]);}
+            else{
+                ctx.fillStyle='#747465';ctx.beginPath();ctx.ellipse(p.x,p.z,.66*p.scale,.46*p.scale,p.turn,0,Math.PI*2);ctx.fill();
+            }
+        }
+    }
+    return {draw,objects};
+}
+
+// The overview samples a small fixed raster when opened. It does not visit or
+// generate render chunks. Destinations use the same coordinates in either view.
+function bindFrontierAtlas(world,position,travel){
+    const field=world.frontier,dialog=document.getElementById('frontier-atlas');
+    const canvas=dialog.querySelector('canvas'),ctx=canvas.getContext('2d');
+    const key=field.id+'.position.'+ResidentChoice.selected;
+    let previous='';
+    function checkpoint(){
+        const {x,z}=position(),next=JSON.stringify([Math.round(x*10)/10,Math.round(z*10)/10]);
+        if(next!==previous)try{localStorage.setItem(key,next);previous=next;}catch{}
+    }
+    try{
+        const saved=JSON.parse(localStorage.getItem(key));
+        if(Array.isArray(saved)&&saved.length===2&&saved.every(Number.isFinite)&&field.within(...saved))travel(...saved);
+    }catch{}
+    window.addEventListener('pagehide',checkpoint);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)checkpoint();});
+    const destinations=[['Участок',-4,36],['Горный перевал',81,-57],['Берег притока',-128,168]];
+    const here=document.getElementById('atlas-position');
+    dialog.querySelector('.atlas-head button').onclick=()=>dialog.close();
+    for(const [name,x,z] of destinations){
+        const button=document.createElement('button');button.type='button';button.textContent=name;
+        button.onclick=()=>{dialog.close();travel(x,z);checkpoint();};
+        dialog.querySelector('.atlas-destinations').append(button);
+    }
+    let overview=false,paintId=0;
+    for(const button of dialog.querySelectorAll('[data-scale]'))button.onclick=()=>{
+        overview=button.dataset.scale==='world';paint();
+    };
+    function paint(){
+        const p=position(),w=canvas.width,h=canvas.height,metres=overview?field.limit*2/Math.min(w,h):3;
+        const cx=overview?0:Math.round(p.x),cz=overview?0:Math.round(p.z),pixels=ctx.createImageData(w,h);
+        for(const button of dialog.querySelectorAll('[data-scale]'))
+            button.setAttribute('aria-pressed',String((button.dataset.scale==='world')===overview));
+        const id=++paintId;
+        let row=0;
+        function drawRows(){
+            if(!dialog.open||id!==paintId)return;
+            const start=row,until=performance.now()+3;
+            do{
+                let previous=0;
+                for(let i=0;i<w;i++){
+                    const x=cx+(i-w/2)*metres,z=cz+(h/2-row)*metres;
+                    const y=field.mapHeight(x,z),slope=i?(y-previous)/metres:0;previous=y;
+                    const shade=Math.min(1.16,Math.max(.69,1-.31*slope));
+                    const rgb=!field.within(x,z)?[189,199,181]:y<riverLevel?[58,128,148]:frontierTint(y,Math.abs(slope));
+                    const k=4*(row*w+i);
+                    for(let v=0;v<3;v++)pixels.data[k+v]=shade*rgb[v];
+                    pixels.data[k+3]=255;
+                }
+                row++;
+            }while(row<h&&performance.now()<until);
+            ctx.putImageData(pixels,0,0,0,start,w,row-start);
+            if(row<h)requestAnimationFrame(drawRows);else markers();
+        }
+        ctx.clearRect(0,0,w,h);requestAnimationFrame(drawRows);
+        function markers(){
+            ctx.font='bold 10px system-ui';ctx.lineWidth=2;ctx.strokeStyle='#26382d';
+            for(const [name,x,z] of destinations){
+                if(overview&&name!=='Участок')continue;
+                const px=w/2+(x-cx)/metres,py=h/2-(z-cz)/metres;
+                if(px<0||py<0||px>=w||py>=h)continue;
+                ctx.fillStyle='#fae3a1';ctx.fillRect(px-2,py-2,4,4);
+                const tx=Math.min(w-ctx.measureText(name).width-2,px+5),ty=Math.max(11,py-3);
+                ctx.strokeText(name,tx,ty);ctx.fillText(name,tx,ty);
+            }
+            ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(w/2+(p.x-cx)/metres,h/2-(p.z-cz)/metres,3,0,Math.PI*2);ctx.fill();ctx.stroke();
+        }
+        here.textContent='Вы здесь · X '+Math.round(p.x)+' · Z '+Math.round(p.z)+'   |   '+(overview?'8,2 × 8,2 км':'Ширина карты '+w*metres+' м');
+    }
+    document.getElementById('world-atlas').onclick=()=>{
+        document.getElementById('life-menu').open=false;overview=false;paint();dialog.showModal();
+    };
+}

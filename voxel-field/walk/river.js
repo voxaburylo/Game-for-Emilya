@@ -14,6 +14,7 @@ function shapeMeadow(world){
 }
 
 function surveyHeight(world, x, z) {
+    if(world.frontier&&!world.frontier.home(x,z))return world.frontier.height(x,z);
     const u = clamp(x - world.x + .5, 0, world.width - 1.001);
     const v = clamp(z - world.z + .5, 0, world.depth - 1.001);
     const i = Math.floor(u), j = Math.floor(v), k = j * world.width + i;
@@ -67,8 +68,8 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
     function shore(tx,tz){
         const p=position();
         let best=Infinity,spot=null;
-        const minX=Math.max(world.x+3,Math.floor(tx)-13), maxX=Math.min(world.x+world.width-4,Math.ceil(tx)+13);
-        const minZ=Math.max(world.z+3,Math.floor(tz)-13), maxZ=Math.min(world.z+world.depth-4,Math.ceil(tz)+13);
+        const minX=Math.max(world.frontier?-world.frontier.limit:world.x+3,Math.floor(tx)-13), maxX=Math.min(world.frontier?.limit??(world.x+world.width-4),Math.ceil(tx)+13);
+        const minZ=Math.max(world.frontier?-world.frontier.limit:world.z+3,Math.floor(tz)-13), maxZ=Math.min(world.frontier?.limit??(world.z+world.depth-4),Math.ceil(tz)+13);
         for(let z=minZ;z<=maxZ;z++) for(let x=minX;x<=maxX;x++){
             const h=surveyHeight(world,x,z)-riverLevel;
             if(h<.10||h>1.35)continue;

@@ -14,14 +14,20 @@ const forestHabitats=[
 ];
 function createWildlife(world){
     const ground=(x,z)=>surveyHeight(world,x,z);
-    const trunks=new Map();
+    const trunks=new Map(),noFelled=new Set();
     const key=(x,z)=>Math.floor(x/4)+','+Math.floor(z/4);
     for(const [x,z,type] of world.plants){
         if(!type.startsWith('forest_'))continue;
         const k=key(x,z);if(!trunks.has(k))trunks.set(k,[]);trunks.get(k).push([x,z]);
     }
     function clear(x,z){
-        if(x<=world.x+1||x>=world.x+world.width-2||z<=world.z+1||z>=world.z+world.depth-2||ground(x,z)<4.9)return false;
+        if(ground(x,z)<4.9)return false;
+        if(world.frontier&&!world.frontier.home(x,z)){
+            if(!world.frontier.within(x,z))return false;
+            const moved=world.frontier.collide(x,z,noFelled);
+            return moved.x===x&&moved.z===z;
+        }
+        if(!world.frontier&&(x<=world.x+1||x>=world.x+world.width-2||z<=world.z+1||z>=world.z+world.depth-2))return false;
         for(const dx of [-1,0,1])for(const dz of [-1,0,1]){
             const near=trunks.get(key(x+dx*4,z+dz*4));
             if(near&&near.some(([tx,tz])=>(x-tx)**2+(z-tz)**2<.85**2))return false;
@@ -82,8 +88,34 @@ function createWildlife(world){
         }
         rest(a,true);
     }
+    // Reuse the existing animal rigs. Only relocate an off-screen animal;
+    // habitat selection uses coordinates and species slot, never frame order.
+    let region='';
+    function refreshHabitats(person){
+        const field=world.frontier;if(!field)return;
+        const gx=Math.floor(person.x/32),gz=Math.floor(person.z/32),key=gx+','+gz;
+        if(key===region)return;region=key;
+        animals.forEach((a,i)=>{
+            if(i<2||Math.hypot(a.x-person.x,a.z-person.z)<58)return;
+            const [,homeX,homeZ]=forestHabitats[i];
+            let bx=homeX,bz=homeZ,best=Math.hypot(bx-person.x,bz-person.z),id='home:'+i;
+            const cx=Math.floor(person.x/96),cz=Math.floor(person.z/96);
+            for(let j=cz-1;j<=cz+1;j++)for(let k=cx-1;k<=cx+1;k++){
+                const x=k*96+9+field.hash(k,j,70+i)%78,z=j*96+9+field.hash(k,j,97+i)%78;
+                const d=Math.hypot(x-person.x,z-person.z);
+                if(d>=best||d<13||field.home(x,z)||!clear(x,z))continue;
+                bx=x;bz=z;best=d;id=k+','+j+':'+i;
+            }
+            if(a.habitat===id||(!a.habitat&&id==='home:'+i))return;
+            a.habitat=id;a.home={x:bx,z:bz};a.x=bx;a.z=bz;
+            a.seed=1+field.hash(bx,bz,90+i);rest(a);a.velocity=0;a.alert=0;
+        });
+    }
     function update(dt,person){
+        refreshHabitats(person);
         for(const a of animals){
+            a.sleeping=Math.abs(a.x-person.x)>60||Math.abs(a.z-person.z)>60;
+            if(a.sleeping)continue;
             a.alert=Math.max(0,a.alert-dt);
             let threat=null;const s=a.spec;
             if(a.alert===0){

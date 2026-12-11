@@ -206,6 +206,7 @@ const plotGroundPoint=(()=>{
 
 // Browsers that cannot create a WebGL context can still explore the same map.
 async function mapWalk(world,earth,poses) {
+    const field=world.frontier,mapTiles=frontierMap(field);
     const overlay=createPlotSelection(),ground=(x,z)=>surveyHeight(world,x,z);
     const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d');
     host.append(canvas);
@@ -257,6 +258,9 @@ async function mapWalk(world,earth,poses) {
     }
     let scale=12,mapAngle=0;
     const followCamera=walkingCamera();
+    bindFrontierAtlas(world,()=>({x,z}),(px,pz)=>{
+        garden.resumeWalk();document.querySelector('#center').onclick();x=px;z=pz;
+    });
     const currents=[];
     for(let j=1;j<world.depth-1;j+=2)for(let i=1;i<world.width-1;i+=3){
         const wx=world.x+i,wz=world.z+j;
@@ -273,7 +277,7 @@ async function mapWalk(world,earth,poses) {
     }
     const plotPoint=e=>{
         const p=mapPoint(e);
-        return {x:clamp(p.x,world.x+2,world.x+world.width-3),z:clamp(p.z,world.z+2,world.z+world.depth-3)};
+        return p;
     };
     function mapDown(e){
         if(garden.enabled){garden.begin(plotPoint(e));movePlotBadge(e);}
@@ -328,8 +332,8 @@ async function mapWalk(world,earth,poses) {
         const step=remaining===null?dt:Math.min(dt,remaining/(movement.speed||1));
         const oldX=x,oldZ=z;
         const next=earth.wallMove(x,z,x+movement.vx*step,z+movement.vz*step);
-        x=clamp(next.x,world.x+1,world.x+world.width-2);
-        z=clamp(next.z,world.z+1,world.z+world.depth-2);
+        const moved=field.home(next.x,next.z)?next:field.collide(next.x,next.z,earth.felled);
+        x=clamp(moved.x,-field.limit,field.limit);z=clamp(moved.z,-field.limit,field.limit);
         if(target&&remaining>.035&&Math.hypot(x-oldX,z-oldZ)<.00001&&Math.hypot(movement.vx,movement.vz)*step>.00001&&earth.walls.size){
             target=null;motionState.stop();garden.cancel();
         }
@@ -342,6 +346,7 @@ async function mapWalk(world,earth,poses) {
         ctx.save();ctx.translate(w/2,h/2);ctx.rotate(mapAngle);ctx.scale(scale,-scale);ctx.translate(-x,-z);
         const viewW=(Math.abs(cosine)*w+Math.abs(sine)*h)/scale;
         const viewH=(Math.abs(sine)*w+Math.abs(cosine)*h)/scale;
+        mapTiles.draw(ctx,x,z,viewW,viewH);
         ctx.drawImage(atlas,world.x-.5,world.z-.5,world.width-1,world.depth-1);
         drawGrading();
         drawCottageGardenMap(ctx,earth,ground,x,z,viewW,viewH,'ground');
@@ -395,7 +400,7 @@ async function mapWalk(world,earth,poses) {
             for(let i=0;i<3;i++)ctx.drawImage(logIcon,-.54+i*.03,-.39+i*.24,1.08-i*.06,.34);
             ctx.restore();
         }
-        const visible=[];
+        const visible=[];mapTiles.objects(ctx,visible,earth,x,z,viewW,viewH);
         const kinds=['forest_oak','forest_birch','forest_pine','forest_spruce'];
         for(const [tx,tz,type] of overview){
             if(!earth.felled.has(tx+','+tz)&&Math.abs(tx-x)<viewW/2+6&&Math.abs(tz-z)<viewH/2+8)
@@ -429,6 +434,7 @@ async function mapWalk(world,earth,poses) {
         ctx.strokeStyle='#b7f8d6';ctx.lineWidth=.10;ctx.stroke();
         visible.push([x,z,ResidentChoice.index?10+ResidentChoice.index:4,2.7,personRow,phase,facing]);
         for(const animal of wildlife.animals){
+            if(animal.sleeping)continue;
             const row=animalRows[animal.type]*4+cycles[animal.mood];
             visible.push([animal.x,animal.z,animal.spec.sprite,animal.spec.span,row,animal.phase,Math.sin(animal.yaw)>0?-1:1]);
         }
@@ -513,7 +519,7 @@ async function play() {
     const stage=document.querySelector('#load-stage');
     stage.textContent='Загружаем участок…';
     const world = await (await getAsset('valley.json')).json();
-    shapeMeadow(world);
+    shapeMeadow(world);world.frontier=createFrontier(world);
     const earth=forestEarth(world),poses=(await (await getAsset('models/tool-poses.json')).json())[chosen];
     if(window.location.hash==='#map')return mapWalk(world,earth,poses);
     const mobile=Math.min(screen.width,screen.height)<760 || /iPad|iPhone|iPod/.test(navigator.userAgent) ||
@@ -525,7 +531,21 @@ async function play() {
         event.preventDefault();
         window.location.replace('#map');
     },{once:true});
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1,mobile?1:1.5));
+    const nativeRatio=Math.min(window.devicePixelRatio||1,mobile?1:1.5);
+    let renderRatio=nativeRatio,frameTime=0,frameCount=0,fastWindows=0;
+    renderer.setPixelRatio(renderRatio);
+    function paceRenderer(dt){
+        if(dt<=0||document.hidden)return;
+        frameTime+=dt;frameCount++;
+        if(frameTime<2)return;
+        const average=frameTime/frameCount;
+        fastWindows=average<.021?fastWindows+1:0;
+        let next=renderRatio;
+        if(average>.040)next=Math.max(nativeRatio*.7,renderRatio-.1);
+        else if(fastWindows>=3){next=Math.min(nativeRatio,renderRatio+.05);fastWindows=0;}
+        if(next!==renderRatio){renderRatio=next;renderer.setPixelRatio(next);}
+        frameTime=0;frameCount=0;
+    }
     // Real sun shadows: a soft shadow map that travels with the resident.
     renderer.shadowMap.enabled=!mobile;
     renderer.shadowMap.type=THREE.PCFSoftShadowMap;
@@ -542,7 +562,7 @@ async function play() {
         ['east','west','up','down','south','north'].map(face=>'district_terrain_sky_'+face+'.jpg'));
     sky.colorSpace=THREE.SRGBColorSpace;
     scene.background = sky;
-    scene.fog = new THREE.FogExp2(0xbdd9e3, .008);
+    scene.fog = new THREE.Fog(0xbdd9e3,mobile?36:64,mobile?61:95);
     const camera = new THREE.PerspectiveCamera(52, 1, .12, 175);
     function resize() {
         renderer.setSize(host.clientWidth, host.clientHeight);
@@ -588,7 +608,8 @@ async function play() {
         }));
         return textures.get(url);
     }
-    const {width,depth} = world;
+    const {width,depth,frontier:field} = world;
+    const templates=new Map();
     const x0=world.x-.5, z0=world.z-.5;
     const ground=(x,z)=>surveyHeight(world,x,z);
     const floor=(x,z)=>earth.foundationAt(x,z)?.deck??ground(x,z);
@@ -788,6 +809,7 @@ async function play() {
             model.setIndex(order); side=THREE.FrontSide;
         }
         const entries=groups.get(type), mesh=new THREE.InstancedMesh(model,cutout(map,side),entries.length);
+        templates.set(type,mesh);
         const isTree=type.startsWith('forest_');
         model.computeBoundingBox();
         const positions=model.getAttribute('position'),bottom=model.boundingBox.min.y;
@@ -840,6 +862,7 @@ async function play() {
         if(isTree){mesh.userData.trunks=entries;treeMeshes.push(mesh);}
         scene.add(mesh);
     }));
+    const wilderness=frontierScene(field,scene,mobile,templates,await texture('map-sprites.png'),grain,earth,treeMeshes,treeSlots);
     // Small contact shadows follow the feet without a second scene render.
     const pixels=new Uint8Array(32*32*4);
     for(let y=0;y<32;y++) for(let x=0;x<32;x++){
@@ -916,7 +939,8 @@ async function play() {
     function updateTimber(work,dt){
         if(work?.felled&&work.tree!=='willow'&&!work.fallStarted){
             work.fallStarted=true;
-            falling={...treeSlots.get(work.x+','+work.z),yaw:work.yaw,t:0};
+            const slot=treeSlots.get(work.x+','+work.z);
+            if(slot)falling={...slot,yaw:work.yaw,t:0};
         }
         if(falling){
             const f=falling;f.t=Math.min(1,f.t+dt/.76);
@@ -953,6 +977,9 @@ async function play() {
         yaw=-1.17; pitch=.65; zoomScale=1; followCamera.pause(); target=null;
     }
     reset(); document.querySelector('#center').onclick=reset;
+    bindFrontierAtlas(world,()=>resident.position,(x,z)=>{
+        garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);
+    });
     const input=bindWalkStick(()=>{
         target=null;garden.cancel();fishing.interrupt();hint.hidden=true;
     },motionState.stop);
@@ -968,15 +995,16 @@ async function play() {
             const wall=cottage.pickWall(ray,base?ray.ray.origin.distanceTo(base)+.001:distance);
             if(wall)return wall;
         }
-        return base||terrainPoint;
+        if(base||terrainPoint)return base||terrainPoint;
+        return ray.intersectObjects(wilderness.lands,false)[0]?.point||null;
     }
     const camFocus=new THREE.Vector3();
     let freeCam=false,buildZoom=1.7;
     function panBy(dx,dy){
         const k=18*buildZoom*Math.tan(camera.fov*Math.PI/360)/Math.max(1,canvas.clientHeight);
         const c=Math.cos(yaw),s=Math.sin(yaw);
-        camFocus.x=clamp(camFocus.x+(dx*c+dy*s/Math.max(.3,Math.sin(pitch)))*k,x0+3,x0+width-4);
-        camFocus.z=clamp(camFocus.z+(-dx*s+dy*c/Math.max(.3,Math.sin(pitch)))*k,z0+3,z0+depth-4);
+        camFocus.x=clamp(camFocus.x+(dx*c+dy*s/Math.max(.3,Math.sin(pitch)))*k,-field.limit,field.limit);
+        camFocus.z=clamp(camFocus.z+(-dx*s+dy*c/Math.max(.3,Math.sin(pitch)))*k,-field.limit,field.limit);
         camFocus.y=floor(camFocus.x,camFocus.z);
     }
     canvas.addEventListener('wheel',e=>{
@@ -1004,7 +1032,7 @@ async function play() {
         if(look.moved<7) {
             const r=canvas.getBoundingClientRect();
             ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
-            const now=performance.now()/1000,hit=ray.intersectObject(land)[0];
+            const now=performance.now()/1000,hit=ray.intersectObjects([land,...wilderness.lands],false)[0];
             const foundation=cottage.pickFoundation(ray,hit?.distance??Infinity);
             if(foundation&&!garden.axeMode){life.open(foundation,e);look=null;return;}
             const marker=float.position.clone().project(camera);
@@ -1036,7 +1064,7 @@ async function play() {
             if(garden.axeMode){garden.chop(tree?{x:tree[0],z:tree[1]}:null);look=null;return;}
             if(tree){life.open({x:tree[0],z:tree[1]},e);}
             else if(nearFloat)fishing.reel(now);
-            else if(surface && surface.x>=x0 && surface.x<x0+width-1 && surface.z>=z0 && surface.z<z0+depth-1
+            else if(surface && field.within(surface.x,surface.z)
                 && ground(surface.x,surface.z)<surface.y && (!hit || ray.ray.origin.distanceTo(surface)<hit.distance+.035)){
                 garden.cancel();fishing.tap(surface.x,surface.z,now);waves.disturb(surface.x,surface.z,elapsed,.09);
             }else if(hit){life.open(hit.point,e);}
@@ -1064,7 +1092,7 @@ async function play() {
     const ambience=createAmbience(THREE,scene,world,ground,riverLevel);
     let last=0, elapsed=0, stuck=0;
     function frame(now) {
-        const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;fieldWind.update(elapsed);
+        const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;paceRenderer(dt);fieldWind.update(elapsed);
         const editing=garden.building||garden.enabled;
         const f=garden.building?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=garden.building?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
@@ -1091,9 +1119,10 @@ async function play() {
             if(grade>.85)terrain=0;
             terrain*=1-.42*thicket(p.x,p.z);
             const stride=remaining===null?step*terrain:Math.min(step*terrain,remaining/pace);
-            p.x=clamp(p.x+movement.vx*stride,x0+3,x0+width-4);
-            p.z=clamp(p.z+movement.vz*stride,z0+3,z0+depth-4);
+            p.x=clamp(p.x+movement.vx*stride,-field.limit,field.limit);
+            p.z=clamp(p.z+movement.vz*stride,-field.limit,field.limit);
             const bumped=collide(p,.28);
+            if(!field.home(p.x,p.z)){const v=field.collide(p.x,p.z,earth.felled);p.x=v.x;p.z=v.z;}
             const next=earth.wallMove(oldX,oldZ,p.x,p.z);
             p.x=next.x;p.z=next.z;
             stuck=target&&Math.hypot(p.x-oldX,p.z-oldZ)<pace*step*.25?stuck+dt:0;
@@ -1116,7 +1145,7 @@ async function play() {
             const offset=p.y-height,impulse=buoySpeed+7*offset,decay=Math.exp(-7*dt);
             p.y=Math.max(floorY,height+(offset+impulse*dt)*decay);
             buoySpeed=(buoySpeed-7*impulse*dt)*decay;
-            p.z=clamp(p.z+swimming*.09*dt,z0+3,z0+depth-4);
+            p.z=clamp(p.z+swimming*.09*dt,-field.limit,field.limit);
         }else {p.y=floorY;buoySpeed=0;}
         garden.update(dt);fishing.update(now/1000);
         const cast=fishing.cast;
@@ -1218,11 +1247,14 @@ async function play() {
         }
         wildlife.update(dt,p);
         for(const a of animals){
+            a.actor.body.visible=!a.sleeping;
+            if(a.sleeping)continue;
             a.actor.body.position.set(a.x,floor(a.x,a.z),a.z);
             a.actor.body.rotation.y=a.yaw+Math.PI;
             a.actor.play(a.mood,a.rate,dt);
         }
         for(const {body,shadow} of actorShadows){
+            if(!body.visible){shadow.visible=false;continue;}
             const {x,y,z}=body.position;
             const normal=earth.foundationAt(x,z)?shadow.up.set(0,1,0):shadow.up.set(ground(x-.3,z)-ground(x+.3,z),.6,ground(x,z-.3)-ground(x,z+.3)).normalize();
             shadow.visible=ground(x,z)>=riverLevel;
@@ -1237,11 +1269,11 @@ async function play() {
             if(freeCam){camFocus.copy(p);buildZoom=1.7;}
         }
         if(freeCam&&(f||h)){
-            camFocus.x=clamp(camFocus.x+p.x-oldX,x0+3,x0+width-4);
-            camFocus.z=clamp(camFocus.z+p.z-oldZ,z0+3,z0+depth-4);
+            camFocus.x=clamp(camFocus.x+p.x-oldX,-field.limit,field.limit);
+            camFocus.z=clamp(camFocus.z+p.z-oldZ,-field.limit,field.limit);
             camFocus.y=floor(camFocus.x,camFocus.z);
         }
-        const fc=freeCam?camFocus:p;
+        const fc=freeCam?camFocus:p;wilderness.update(fc.x,fc.z);
         const follow=(9+(freeCam?0:Math.max(0,reach-4)*.48))*(freeCam?buildZoom:zoomScale);
         const distance=follow*Math.cos(pitch);
         const cx=fc.x-Math.sin(yaw)*distance,cz=fc.z-Math.cos(yaw)*distance;

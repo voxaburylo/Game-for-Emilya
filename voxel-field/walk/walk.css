@@ -78,3 +78,14 @@ body:has(#level-controls:not([hidden])) :is(#pad,#harvest-pins){display:none}
 #landscape-menu [data-art="wall-aged"]::before{background:url(models/foundation-aged-brick.jpg) center/cover;border-radius:5px}
 
 #status{z-index:12}#map-start{display:inline-block;margin:6px 0;padding:6px 10px;font-size:.9rem}#map-start[hidden]{display:none}
+
+#frontier-atlas{width:min(430px,94vw);max-height:90dvh;overflow:auto;border:0;border-radius:17px;padding:14px;background:#fcfaf3;color:#293e31}
+#frontier-atlas::backdrop{background:#17291dc2}
+#frontier-atlas .atlas-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:8px}
+.atlas-head h2{margin:0;font-size:20px}.atlas-head button{padding:0;width:44px;height:44px;font-size:25px}
+#frontier-atlas canvas{width:100%;max-height:47dvh;object-fit:contain;background:#d6dfcd;border-radius:9px}
+#atlas-position{font-size:14px;margin:8px 0}.atlas-destinations{display:flex;gap:4px;flex-wrap:wrap}
+.atlas-destinations button{min-height:44px;flex:1;padding:4px 7px;color:#fff;background:#365f47;font-size:14px}
+.atlas-scale{display:flex;gap:4px;margin-top:6px}
+.atlas-scale button{min-height:40px;flex:1;padding:4px 6px;border-radius:7px;font-size:14px}
+.atlas-scale button[aria-pressed=true]{color:white;background:#286367}
