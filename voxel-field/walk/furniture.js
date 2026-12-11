@@ -397,7 +397,12 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     function exit(){shopping=false;shelf.hidden=true;cancelGhost();selected=null;editing=false;bar.hidden=true;}
     // Only one bottom panel at a time: another panel opening closes this one.
     document.addEventListener('ui-mode',e=>{if(e.detail!=='furniture'&&(editing||ghost||!shelf.hidden))exit();});
-    return {ready,tap,exit,get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
+    // Replace every placed item with the saved list (used when another player changes the house).
+    async function reload(){
+        for(const item of placed){root.remove(item.obj);if(item.wall)for(const k of item.wall)wallOpenings.delete(k);}
+        placed=[];selected=null;await restoreAll();
+    }
+    return {ready,reload,storage,tap,exit,get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
         // walls taken away by the builder close their door or window too
         update(){const low=globalThis.loweredWalls;for(const item of placed)if(item.wall&&item.obj)item.obj.visible=!low?.size||!item.wall.some(k=>low.has(k));
             for(const item of [...placed])if(item.wall&&!item.wall.every(k=>earth.walls.has(k))){root.remove(item.obj);closeWall(item);placed=placed.filter(o=>o!==item);save();}}};

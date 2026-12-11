@@ -941,6 +941,9 @@ ${groundDetailShader}
     const person=await spawn('resident');
     animals.forEach(a=>{spawn(a.type).then(actor=>{a.actor=actor;}).catch(()=>{});});
     const resident=person.body;
+    // remember what the resident is doing so other players can see the same motion
+    let selfAnim='idle',selfRate=24;
+    {const play=person.play.bind(person);person.play=(mood,rate,dt,phase)=>{selfAnim=mood;selfRate=rate;return play(mood,rate,dt,phase);};}
     resident.rotation.order='YXZ';
     const joints=person.joints;
     const [swimLine,restLine]={resident:[1.02,1.41],mark:[1.10,1.42],lina:[1.12,1.43],ilya:[1.12,1.45]}[chosen];
@@ -1068,6 +1071,10 @@ ${groundDetailShader}
         const signature=wallView+':'+[...low].join('|');
         if(signature!==wallSignature){wallSignature=signature;cottage.refreshWalls();}
     }
+    const net=createNet(THREE,scene,{earth,cottage,furniture,floor,
+        loadResident:async model=>{const actor=await loadForestActor('resident',heights.resident,model);scene.add(actor.body);return actor;},
+        names:{resident:'Алёна',mark:'Марк',lina:'Лина',ilya:'Илья'},
+        self:()=>({x:resident.position.x,y:resident.position.y,z:resident.position.z,yaw:resident.rotation.y,anim:selfAnim,rate:selfRate,model:chosen})});
     const decor=createDecor(THREE,{earth,cottage,menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});let landscapeRevision=-1;
     const updateBuiltGrid=overlay.builtGrid(scene,earth,ground);
@@ -1225,7 +1232,7 @@ ${groundDetailShader}
     let last=0, elapsed=0, stuck=0,strideSpeed=0,runningGait=false;
     function frame(now) {
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;paceRenderer(dt);fieldWind.update(elapsed);
-        furniture.update();syncPanelButton();updateWallView();
+        furniture.update();syncPanelButton();updateWallView();net.update(dt);
         const editing=garden.building||garden.enabled||furniture.active||decor.active;
         const f=garden.building?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=garden.building?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));

@@ -1,0 +1,132 @@
+'use strict';
+
+// Playing together over the internet. Every open game joins one room (the link's
+// ?room=…, «riverside» by default) on the game's own Supabase project:
+//  - each player sends where their resident stands, which way they face and what they
+//    are doing about eight times a second; the others draw that resident walking there;
+//  - the house (foundations, walls, floors, wallpaper) and the furniture are one shared
+//    copy kept in the room's row; whoever changes it saves the row and tells the others,
+//    who load it. The last change wins.
+// Coins, crops, the bag and tools stay each player's own.
+const NET_URL='https://wvbqkedzsijveyhuldqp.supabase.co';
+const NET_KEY='sb_publishable_6G_lLbkUOuX2kiDDNb3mtg_4_0bcFxn';
+
+function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,names}){
+    const params=new URLSearchParams(location.search);
+    if(params.get('online')==='0'||typeof supabase==='undefined')return {update(){}};
+    const room=(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
+    const id=Math.random().toString(36).slice(2,10);
+    const client=supabase.createClient(NET_URL,NET_KEY,{auth:{persistSession:false},realtime:{params:{eventsPerSecond:20}}});
+
+    // ---------- badge ----------
+    const badge=document.createElement('button');badge.type='button';badge.id='net-badge';badge.textContent='🌐 Подключаемся…';
+    document.body.append(badge);
+    const css=document.createElement('style');css.textContent=`#net-badge{position:fixed;left:50%;transform:translateX(-50%);top:max(10px,env(safe-area-inset-top));z-index:6;
+      padding:6px 12px;border-radius:999px;border:1px solid #cfd6c6;background:#fbfaf5ee;color:#24302a;font:600 13px system-ui;box-shadow:0 2px 8px #0002}
+      body:has(#landscape-menu:not([hidden])) #net-badge{display:none}`;
+    document.head.append(css);
+    let online=false;
+    const paintBadge=()=>{badge.textContent=online?`🌐 В игре: ${others.size+1} · Пригласить`:'🌐 Нет связи';};
+    badge.onclick=async()=>{
+        const link=location.origin+location.pathname+(room==='riverside'?'':'?room='+room);
+        try{if(navigator.share)await navigator.share({title:'Прибрежный район',text:'Заходи ко мне в игру!',url:link});
+            else{await navigator.clipboard.writeText(link);badge.textContent='🔗 Ссылка скопирована';setTimeout(paintBadge,1800);}}catch{}
+    };
+
+    // ---------- other players ----------
+    const others=new Map();
+    function nameTag(text){
+        const c=document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d');
+        g.font='600 30px system-ui';const w=Math.min(250,g.measureText(text).width+28);
+        g.fillStyle='rgba(251,250,245,.92)';g.beginPath();g.roundRect((256-w)/2,10,w,44,22);g.fill();
+        g.fillStyle='#24302a';g.textAlign='center';g.textBaseline='middle';g.fillText(text,128,33);
+        const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false,transparent:true}));
+        s.scale.set(1.2,.3,1);s.renderOrder=10;return s;
+    }
+    function remote(msg){
+        let o=others.get(msg.id);
+        if(!o){
+            o={x:msg.x,z:msg.z,yaw:msg.yaw,tx:msg.x,tz:msg.z,tyaw:msg.yaw,anim:'idle',rate:24,model:msg.model,seen:0,actor:null};
+            others.set(msg.id,o);paintBadge();
+            loadResident(msg.model).then(actor=>{
+                if(!others.has(msg.id)){scene.remove(actor.body);return;}
+                o.actor=actor;o.tag=nameTag(msg.name||'Гость');scene.add(o.tag);
+            }).catch(()=>{});
+        }
+        Object.assign(o,{tx:msg.x,tz:msg.z,ty:msg.y,tyaw:msg.yaw,anim:msg.anim||'idle',rate:msg.rate||24,seen:performance.now(),name:msg.name});
+    }
+    function drop(pid){
+        const o=others.get(pid);if(!o)return;
+        if(o.actor)scene.remove(o.actor.body);if(o.tag)scene.remove(o.tag);
+        others.delete(pid);paintBadge();
+    }
+
+    // ---------- shared house ----------
+    const furnitureKey=furniture.storage;
+    function snapshot(){
+        let items=[];try{items=JSON.parse(localStorage.getItem(furnitureKey)||'[]');}catch{}
+        return JSON.stringify({landscape:[...earth.landscape.values()],walls:[...earth.walls.values()],furniture:items});
+    }
+    let synced=null,applying=false,saving=null;
+    async function apply(data){
+        applying=true;
+        try{
+            earth.landscape.clear();for(const b of data.landscape||[])if(Number.isInteger(b?.x)&&Number.isInteger(b?.z))earth.landscape.set(b.x+','+b.z,b);
+            earth.walls.clear();for(const w of data.walls||[])if(w&&['x','z'].includes(w.axis))earth.walls.set(wallKey(w.x,w.z,w.axis),w);
+            localStorage.setItem(furnitureKey,JSON.stringify(data.furniture||[]));
+            earth.touch();await furniture.reload();cottage.refreshWalls();
+        }finally{applying=false;synced=snapshot();}
+    }
+    async function pull(){
+        const {data,error}=await client.from('world_state').select('data').eq('id',room).maybeSingle();
+        if(error)throw error;
+        if(data?.data)await apply(data.data);
+        else{synced=snapshot();await push();}
+    }
+    async function push(){
+        const body=snapshot();synced=body;
+        const {error}=await client.from('world_state').upsert({id:room,data:JSON.parse(body),author:id,updated_at:new Date().toISOString()});
+        if(!error)channel.send({type:'broadcast',event:'house',payload:{id}});
+    }
+    // look for local building changes a few times a second, save them shortly after the last one
+    setInterval(()=>{
+        if(!online||applying||synced===null)return;
+        if(snapshot()!==synced){clearTimeout(saving);saving=setTimeout(push,700);}
+    },600);
+
+    // ---------- connection ----------
+    const channel=client.channel('room:'+room,{config:{broadcast:{self:false},presence:{key:id}}});
+    channel.on('broadcast',{event:'pos'},({payload})=>remote(payload));
+    channel.on('broadcast',{event:'house'},()=>{pull().catch(()=>{});});
+    channel.on('presence',{event:'leave'},({key})=>drop(key));
+    channel.subscribe(async status=>{
+        if(status==='SUBSCRIBED'){
+            online=true;paintBadge();channel.track({at:Date.now()});
+            try{await pull();}catch(e){console.warn('net',e);}
+        }else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'){online=false;paintBadge();}
+    });
+
+    // ---------- every frame ----------
+    let lastSend=0,lastSent='';
+    function update(dt){
+        const now=performance.now();
+        if(online&&now-lastSend>120){
+            const s=self();
+            const msg={id,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,name:names[s.model]||'Гость'};
+            const key=msg.x+','+msg.z+','+msg.yaw+','+msg.anim;
+            if(key!==lastSent||now-lastSend>1500){channel.send({type:'broadcast',event:'pos',payload:msg});lastSent=key;lastSend=now;}
+        }
+        const k=1-Math.exp(-dt*10);
+        for(const [pid,o] of others){
+            if(now-o.seen>8000){drop(pid);continue;}
+            o.x+=(o.tx-o.x)*k;o.z+=(o.tz-o.z)*k;
+            let d=o.tyaw-o.yaw;d=Math.atan2(Math.sin(d),Math.cos(d));o.yaw+=d*k;
+            if(!o.actor)continue;
+            const y=Number.isFinite(o.ty)?o.ty:floor(o.x,o.z);
+            o.actor.body.position.set(o.x,y,o.z);o.actor.body.rotation.y=o.yaw;
+            o.actor.play(o.anim,o.rate,dt);
+            o.tag.position.set(o.x,y+2.15,o.z);
+        }
+    }
+    return {update,get online(){return online;},get players(){return others.size+1;}};
+}
