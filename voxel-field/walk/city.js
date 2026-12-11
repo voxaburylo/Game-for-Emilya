@@ -689,6 +689,6 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
         const show=!visit&&(near||!!doorNear);
         if(act.hidden===show)act.hidden=!show;
     }
-    return {root,update,collide:P.collide,board:dlg,
+    return {root,update,collide:P.collide,board:dlg,doors,
         get busy(){return !!visit;},get goal(){return goal;}};
 }

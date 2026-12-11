@@ -1130,6 +1130,7 @@ ${paint.bedShader}
     createDistrictMap({field:world.frontier,position:()=>resident.position,people:()=>net.people||[],
         travel:(x,z)=>{garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
     const city=createCity(THREE,scene,{ground,mobile});
+    const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const input=bindWalkStick(()=>{
         target=null;garden.cancel();fishing.interrupt();hint.hidden=true;
     },motionState.stop);
@@ -1312,6 +1313,7 @@ ${paint.bedShader}
             }
         }
         city.update(dt,p,resident);
+        oddJobs.update(p);
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;
         strideSpeed+=(measured-strideSpeed)*(-Math.expm1(-dt*12));
         const pace=strideSpeed;

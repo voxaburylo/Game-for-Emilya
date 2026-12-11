@@ -1108,7 +1108,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(option.dataset.handTool){
             const id=option.dataset.handTool;
             if(!earth.family.tools[id]&&!earth.buyTool(id)){
-                shopNote.textContent=earth.family.coins<handTools[id].price?'Не хватает ₵ '+(handTools[id].price-earth.family.coins)+'.':'Покупка не сохранена.';
+                shopNote.textContent=earth.family.coins<handTools[id].price?'Не хватает ₵ '+(handTools[id].price-earth.family.coins)+'. Заработать без инструментов: собери чернику в лесу и продай её из рюкзака или разнеси письма — доска объявлений в городе.':'Покупка не сохранена.';
                 shopNote.hidden=false;return;
             }
             useTool(id);return;
