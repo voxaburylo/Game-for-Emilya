@@ -1,0 +1,531 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Внешность жителя</title>
+<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#f4efe6,#16191d);--panel:light-dark(#ffffff,#20252b);--ink:light-dark(#232019,#eee9df);--soft:light-dark(#6d665a,#a9a397);--line:light-dark(#e6dccb,#323941);--acc:#e2553b;--acc2:light-dark(#2f6f62,#6cc2ad);--chip:light-dark(#f3ece0,#2a3038)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+[hidden]{display:none!important}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.45 Nunito,system-ui,sans-serif;overflow:hidden}
+header{display:flex;align-items:center;gap:14px;padding:10px 16px;border-bottom:1px solid var(--line);background:var(--panel)}
+h1{font-size:22px;line-height:1.05;margin:0;font-weight:900;letter-spacing:-.01em}
+header p{margin:0;color:var(--soft);font-size:14px;flex:1}
+.back{color:var(--soft);font-weight:700;font-size:14px}
+.done{border:0;background:var(--acc);color:#fff;font:900 16px Nunito,sans-serif;padding:10px 22px;border-radius:999px;cursor:pointer;min-height:44px}
+.seg{display:flex;background:var(--chip);border-radius:999px;padding:4px;gap:2px}
+.seg button{border:0;background:none;color:var(--ink);font:800 15px Nunito,sans-serif;padding:9px 16px;border-radius:999px;cursor:pointer;min-height:40px}
+.seg button[aria-pressed=true]{background:var(--acc);color:#fff}
+main{display:grid;grid-template-columns:minmax(0,1fr) 400px;height:calc(100% - 63px)}
+#view{position:relative;background:radial-gradient(circle at 50% 35%,light-dark(#fffaf1,#2b3038),light-dark(#e7dccb,#15181c))}
+#view canvas{display:block;width:100%;height:100%;touch-action:none;cursor:grab}
+#status{position:absolute;left:16px;bottom:14px;background:var(--panel);border:1px solid var(--line);padding:8px 14px;border-radius:12px;font-weight:700;font-size:14px;max-width:calc(100% - 32px)}
+#status:empty{display:none}
+.viewtools{position:absolute;right:12px;top:12px;display:flex;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.viewtools button{border:1px solid var(--line);background:var(--panel);color:var(--ink);font:700 14px Nunito,sans-serif;border-radius:12px;padding:8px 12px;min-height:40px;cursor:pointer}
+.viewtools button[aria-pressed=true]{border-color:var(--acc2);color:var(--acc2)}
+aside{background:var(--panel);border-left:1px solid var(--line);display:flex;flex-direction:column;overflow:hidden}
+.people{display:flex;gap:8px;overflow-x:auto;padding:12px 12px 10px;scroll-snap-type:x mandatory;border-bottom:1px solid var(--line);flex:none}
+.people button{flex:none;width:70px;border:2px solid transparent;background:none;color:var(--ink);padding:3px;border-radius:14px;cursor:pointer;scroll-snap-align:start;font:700 12.5px Nunito,sans-serif}
+.people button[aria-pressed=true]{border-color:var(--acc)}
+.people img,.people i{display:block;width:60px;height:60px;border-radius:50%;object-fit:cover;margin:0 auto 3px;background:var(--chip)}
+.people i{display:grid;place-items:center;font:900 22px Nunito;font-style:normal;color:var(--soft)}
+.name{display:flex;gap:8px;padding:10px 12px 0;align-items:center;flex:none}
+.name input{flex:1;font:800 18px Nunito,sans-serif;border:1px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--bg);color:var(--ink);min-height:44px}
+.tabs{display:flex;gap:6px;overflow-x:auto;padding:10px 12px;flex:none}
+.tabs button{flex:none;border:0;background:var(--chip);color:var(--ink);font:800 14px Nunito,sans-serif;padding:8px 13px;border-radius:999px;cursor:pointer;min-height:38px}
+.tabs button[aria-selected=true]{background:var(--ink);color:var(--panel)}
+#pane{flex:1;overflow-y:auto;padding:4px 16px 16px}
+.row{display:grid;grid-template-columns:120px minmax(0,1fr);align-items:center;gap:10px;padding:7px 0}
+.row label{font-weight:700;font-size:15px}
+.row small{display:flex;justify-content:space-between;color:var(--soft);font-size:12.5px;grid-column:2;margin-top:-6px}
+input[type=range]{width:100%;accent-color:var(--acc);height:30px}
+h3{font-size:15px;margin:14px 0 6px;font-weight:900}
+.sw{display:flex;flex-wrap:wrap;gap:8px}
+.sw button{width:38px;height:38px;border-radius:50%;border:3px solid var(--panel);box-shadow:0 0 0 1px var(--line);cursor:pointer}
+.sw button[aria-pressed=true]{box-shadow:0 0 0 3px var(--acc)}
+.sw button.none{background:repeating-linear-gradient(45deg,var(--chip) 0 6px,var(--panel) 6px 12px)}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chips button{border:1px solid var(--line);background:var(--bg);color:var(--ink);font:700 14px Nunito,sans-serif;padding:7px 11px;border-radius:12px;cursor:pointer;min-height:38px}
+.chips button[aria-pressed=true]{background:var(--acc2);border-color:var(--acc2);color:light-dark(#fff,#10201c)}
+.foot{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);flex:none}
+.foot button{flex:1;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:800 15px Nunito,sans-serif;border-radius:12px;min-height:44px;cursor:pointer}
+.foot button.main{background:var(--acc);border-color:var(--acc);color:#fff}
+.acts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;padding-top:8px}
+.acts button{display:flex;align-items:center;gap:10px;text-align:left;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:800 15px Nunito,sans-serif;border-radius:14px;padding:10px 12px;min-height:58px;cursor:pointer}
+.acts button[aria-pressed=true]{border-color:var(--acc);box-shadow:inset 0 0 0 1px var(--acc)}
+.acts svg{flex:none;width:30px;height:30px}
+.note{color:var(--soft);font-size:14px;margin:10px 0 0}
+button:focus-visible,input:focus-visible{outline:3px solid var(--acc2);outline-offset:2px}
+#loading{position:absolute;inset:0;display:grid;place-items:center;font-weight:800;font-size:18px;color:var(--soft);pointer-events:none}
+@media(max-width:860px){
+ body{overflow:auto}
+ header p{display:none}
+ main{grid-template-columns:1fr;height:auto}
+ #view{height:58vh}
+ aside{border-left:0;border-top:1px solid var(--line);overflow:visible}
+ #pane{overflow:visible}
+}
+@media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style>
+</head>
+<body>
+<header>
+ <h1>Внешность жителя</h1>
+ <p>Настрой лицо, тело и одежду. Потом нажми «Готово», и житель придёт в игру таким.</p>
+ <div class="seg" role="group" aria-label="Режим" hidden>
+  <button id="m-look" aria-pressed="true">Внешность</button>
+  <button id="m-home" aria-pressed="false">Дом</button>
+ </div>
+ <a class="back" href="./">Назад без изменений</a>
+ <button id="done" class="done">Готово</button>
+</header>
+<main>
+ <section id="view" aria-label="Житель в 3D. Проведи пальцем или мышью, чтобы повернуть.">
+  <div id="loading">Загружаем жителя…</div>
+  <div class="viewtools">
+   <button id="v-face">Лицо крупно</button>
+   <button id="v-body">Во весь рост</button>
+   <button id="v-spin" aria-pressed="false">Крутить</button>
+  </div>
+  <div id="status" role="status"></div>
+ </section>
+ <aside>
+  <div class="people" id="people" aria-label="Готовые жители"></div>
+  <div class="name"><input id="nick" aria-label="Имя жителя" maxlength="16"></div>
+  <div class="tabs" id="tabs" role="tablist" aria-label="Что настраиваем"></div>
+  <div id="pane" role="tabpanel"></div>
+  <div class="foot">
+   <button id="undo">Отменить</button>
+   <button id="rand">Случайно</button>
+   <button id="reset">Сбросить</button>
+  </div>
+ </aside>
+</main>
+<script src="three.min.js"></script>
+<script src="gltf-loader.js"></script>
+<script src="person-look.js"></script>
+<script src="clothing.js"></script>
+<script src="wardrobe.js"></script>
+<script src="person.js"></script>
+<script src="person-motion.js"></script>
+<script src="person-home.js"></script>
+<script src="person-acts.js"></script>
+<script>
+{
+const $=s=>document.querySelector(s);
+const view=$('#view'),statusEl=$('#status');
+const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
+renderer.setPixelRatio(Math.min(2,devicePixelRatio));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+view.prepend(renderer.domElement);
+const scene=new THREE.Scene();
+const hemi=new THREE.HemisphereLight('#fff7ea','#6b5a48',1.25);scene.add(hemi);
+const sun=new THREE.DirectionalLight('#fff3df',1.7);sun.position.set(2.5,5,3.5);sun.castShadow=true;sun.shadow.mapSize.set(2048,2048);
+Object.assign(sun.shadow.camera,{left:-4,right:4,top:4,bottom:-4,near:.5,far:15});sun.shadow.bias=-.0004;scene.add(sun);
+const fill=new THREE.DirectionalLight('#dbe8ff',.55);fill.position.set(-3,2.5,2);scene.add(fill);
+const camera=new THREE.PerspectiveCamera(32,1,.05,60);
+const stage=new THREE.Mesh(new THREE.CircleGeometry(.9,64),new THREE.MeshStandardMaterial({color:'#d8ccb8',roughness:1}));
+stage.rotation.x=-Math.PI/2;stage.receiveShadow=true;scene.add(stage);
+
+// ---------- Данные ----------
+// Ползунки (SL) лежат в person-look.js: игра и редактор берут их оттуда.
+const SKIN=['#f6dcc8','#efcfb2','#e3b994','#d6a47c','#c58d62','#a96f47','#8e5a38','#70452b','#573421','#3f2618'];
+const HAIRC=['#16110e','#3a2418','#5b3a24','#8a5a34','#b07a46','#d8b071','#efd9a3','#a23a20','#d4672e','#9a9aa0','#ececec','#e08ab0','#5a6fd0','#3f9a8a'];
+const LIPC=['#b0304a','#d8506a','#e0808e','#c86048','#8a2440','#6a2a52','#c03020','#e09080'];
+const BLUSHC=['#e8807a','#f09aa0','#d8705a','#c86a8a'];
+const SHADOWC=['#8a5a9a','#5a7ab0','#b08060','#d0a050','#4a8a6a','#c06a8a','#6a5040','#3a3a4a'];
+// Готовая одежда MakeHuman (CC0). g: для кого (f, m или обоим).
+const WARD={
+ suit:[['toigo_female_suit','Деловой костюм','f'],['toigo_female_suit_2','Брючный костюм','f'],['toigo_male_suit_3','Деловой костюм','m'],['toigo_male_suit_tie_and_jacket','Пиджак и галстук','m'],['toigo_suit_with_jacket_and_bowtie','Костюм с бабочкой','m'],['female_casualsuit01','Футболка и джинсы','f'],['female_casualsuit02','Футболка и шорты','f'],['female_elegantsuit01','Блузка и юбка','f'],['female_sportsuit01','Спортивный','f'],
+  ['male_casualsuit01','Рубашка и джинсы','m'],['male_casualsuit02','Лонгслив и джинсы','m'],['male_casualsuit03','Рубашка в полоску','m'],['male_casualsuit04','Футболка и джинсы','m'],['male_casualsuit05','Свитер и брюки','m'],['male_casualsuit06','Кофта и брюки','m'],['male_elegantsuit01','Костюм с галстуком','m'],['male_worksuit01','Рабочий комбинезон','m']],
+ top:[['elvs_hooded_sweat_jacket1','Толстовка'],['mindfront_knitted_sweater_01','Светлый свитер'],['mindfront_knitted_sweater_02','Свитер с косами'],['ews_striped_shirt','Кофта в полоску'],['elvs_male_shirt_untucked_bd1','Рубашка навыпуск','m'],['elvs_male_shirt_tie_tucked1','Рубашка с галстуком','m'],['elvs_male_tankshirt1','Майка','m'],['mindfront_tank_top_01','Спортивная майка'],['janexx_old_female_sweater','Длинный свитер','f'],['punkduck_lace_up_blouse','Блузка','f'],['elvs_ruffle_sleeve_peasant_blouse_1','Блузка с оборками','f'],['punkduck_off-shoulder_long-sleeve_top','Открытые плечи','f'],['punkduck_v_neck_top','Футболка с V-вырезом','f'],['punkduck_sleeveless_shirt','Рубашка без рукавов','f'],['punkduck_spaghetti_strap_tank_top','Топ на тонких бретелях','f'],['punkduck_retro_top','Ретро-топ','f'],['elvs_ladies_tank1','Женская майка','f'],['toigo_basic_tucked_t-shirt','Футболка'],['joepal_crude_t-shirt_female','Простая футболка','f'],['elvs_crude_t-shirt_male','Простая футболка','m'],['namuhekam_male_polo_shirt','Поло'],['toigo_fisherman_sweater','Вязаный свитер'],['toigo_keyhole_tank_top','Майка','f'],['toigo_camisole_top','Топ на бретелях','f'],['toigo_bodice-style_top','Корсетный топ','f'],['toigo_turtleneck_halter_top','Топ с горлом','f']],
+ bottom:[['elvs_jeans_straight_leg','Прямые джинсы'],['elvs_jeans_bootcut','Джинсы клёш'],['punkduck_male_classic_jeans','Классические джинсы','m'],['elvs_male_trouser','Классические брюки','m'],['mindfront_male_trousers_1','Брюки чинос','m'],['punkduck_female_tight_jeans','Узкие джинсы','f'],['mindfront_female_trousers_1','Женские брюки','f'],['elvs_pencil_skirt','Юбка-карандаш','f'],['punkduck_jeans_skirt','Джинсовая юбка','f'],['punkduck_retro_polka_dot_skirt','Юбка в горошек','f'],['elvs_pleated_plaid_mini_skirt','Клетчатая мини','f'],['punkduck_black_mini_skirt','Чёрная мини','f'],['toigo_wool_pants','Брюки'],['cortu_cargo_pants','Карго'],['cortu_jeans_shorts','Джинсовые шорты'],['elvs_male_trouser_short_1','Шорты с ремнём','m'],['mindfront_male_swimming_trunks_01','Пляжные шорты','m'],['elvs_male_swim_shorts1','Яркие плавки-шорты','m'],['punkduck_female_short_jeans','Короткие джинсы','f'],['elvs_retro_girly_shorts1','Шорты с бантом','f'],['toigo_harem_pants','Шаровары','f'],['toigo_tiered_mini_skirt','Мини-юбка','f'],['toigo_skirt_with_lace_ruffle','Юбка с кружевом','f']],
+ dress:[['toigo_halter_dress_knee_length','До колена','f'],['toigo_halter_dress_midi','Миди','f'],['toigo_shift_dress','Прямое','f'],['toigo_camisole_dress_with_full_skirt','Пышное','f'],['toigo_keyhole_neck_dress','С вырезом','f'],['toigo_cut_out_dress','С вырезами на боках','f'],['toigo_dress_with_tiered_skirt','Юбка ярусами','f'],['toigo_bodice_dress_with_lace_ruffle_skirt','С кружевом','f'],['aethelraed_flapper_dress','Ретро','f']],
+ glasses:[['spamrakuen_tbm_glasses_frames_01','Чёрная оправа'],['kwnet_at_optical_glasses','Тонкая оправа'],['toigo_round_glasses_leopard','Круглые'],['punkduck_glasses_modern_form','Модные'],['elvs_ladies_sunglass1','Солнечные авиаторы'],['punkduck_sport-sunglasses','Спортивные тёмные']],
+ hat:[['mindfront_patrol_cap','Кепка'],['elvs_male_flat_cap1','Кепка-восьмиклинка'],['elvs_male_trilby_hat','Шляпа'],['mindfront_fishing_hat_01','Панама'],['mindfront_sherpa_hat','Шапка с ушами']],
+ shoes:[['punkduck_running_shoes_01','Беговые кроссовки'],['punkduck_tennis_shoes','Теннисные кеды'],['punkduck_comfortable_sneakers','Мягкие кроссовки'],['dressupdoc_sandals1','Сандалии'],['elvs_male_flip_flop_sandals1','Шлёпанцы'],['punkduck_winter_boots','Зимние ботинки'],['mindfront_shoes_oxford_male','Оксфорды','m'],['mindfront_shoes_biker_boots_male','Байкерские ботинки','m'],['mindfront_shoes_oxford_female','Оксфорды','f'],['mindfront_shoes_biker_boots_female','Байкерские ботинки','f'],['punkduck_female_knee_boots','Сапоги','f'],['punkduck_female_half-boots','Полусапожки','f'],['dressupdoc_maryjane1','Туфли мэри-джейн','f'],['elvs_flatshoe_bow1','Туфли с бантом','f'],['shoes01','Туфли'],['shoes03','Полуботинки','m'],['shoes04','Ботинки','m'],['toigo_ankle_boots_male','Кроссовки','m'],['toigo_mj_cloth_shoes','Кеды'],['toigo_ankle_boots_female','Ботильоны','f'],['toigo_ballet_flats','Балетки','f'],['toigo_flats','Сабо','f'],['cortu_t-bar','Туфли с ремешком','f']]};
+const PIECES=[['suit','Комплект'],['top','Верх'],['bottom','Низ'],['dress','Платье'],['shoes','Обувь'],['glasses','Очки'],['hat','Головной убор']];
+const TINT=['#ffffff','#f0d8d0','#d8a0a0','#c06060','#e0b070','#a0c080','#70a0c0','#8080c0','#a070a0','#909090','#505050'];
+const forSex=(list,girl)=>list.filter(x=>!x[2]||x[2]===(girl?'f':'m'));
+const defaultOutfit=girl=>girl?{suit:'female_casualsuit01',top:null,bottom:null,dress:null,shoes:'shoes01',tint:{}}:{suit:'male_casualsuit04',top:null,bottom:null,dress:null,shoes:'shoes01',tint:{}};
+let piece='suit';
+const CLOTH=['#2f5d9e','#3a8a5a','#8a2a3a','#d8a23a','#e07a3a','#6a4a9a','#e0b8c8','#f2efe6','#2a2a2e','#7a8a9a'];
+const L=ResidentWardrobe.labels;
+const PRESETS=[
+ {name:'Алёна',base:'resident'},
+ {name:'Марк',base:'mark'},
+ {name:'Лина',base:'lina'},
+ {name:'Илья',base:'ilya'},
+ {name:'Катя',base:'resident',height:1.62,shape:{weight:-.3,nose_tip:.6,lips_upper:.5,eyes_size:.5,cheeks:.3},skin:'#f6dcc8',hairStyle:13,hairColor:'#a23a20',cloth:'#3a8a5a',makeup:{lip:.6,lipColor:'#d8506a',blush:.6,blushColor:'#f09aa0'},outfit:{dress:'toigo_halter_dress_knee_length',shoes:'toigo_ballet_flats',tint:{}}},
+ {name:'Света',base:'lina',height:1.70,shape:{weight:.45,bust:.4,lips_lower:.6,face_fat:.3,nose_size:-.3},skin:'#e3b994',hairStyle:35,hairColor:'#5b3a24',cloth:'#8a2a3a',makeup:{lip:.85,lipColor:'#8a2440',shadow:.7,shadowColor:'#6a5040',liner:.8}},
+ {name:'Дима',base:'mark',height:1.80,shape:{weight:1,face_fat:.6,cheeks:.6,nose_size:.3},skin:'#c58d62',hairStyle:21,hairColor:'#16110e',cloth:'#3a8a5a',outfit:{suit:'male_casualsuit01',shoes:'shoes01',tint:{}}},
+ {name:'Артём',base:'ilya',height:1.88,shape:{muscle:1,weight:.2,jaw:.7,chin:.4,nose_hump:.7,nose_size:.3},skin:'#d6a47c',hairStyle:20,hairColor:'#3a2418',cloth:'#2a2a2e',outfit:{top:'toigo_fisherman_sweater',bottom:'cortu_cargo_pants',shoes:'toigo_ankle_boots_male',tint:{}}},
+ {name:'Зарина',base:'lina',height:1.66,shape:{lips_upper:.8,lips_lower:.8,nose_width:.5,cheekbones:.6,eyes_size:.4},skin:'#70452b',hairStyle:32,hairColor:'#16110e',cloth:'#d8a23a',makeup:{lip:.7,lipColor:'#6a2a52',shadow:.6,shadowColor:'#d0a050',liner:.6},earrings:13},
+ {name:'Олег',base:'ilya',height:1.76,shape:{weight:.8,face_fat:.5,nose_length:.4,brows:-.4},skin:'#efcfb2',hairStyle:4,hairColor:'#9a9aa0',cloth:'#7a8a9a',glasses:2},
+ {name:'Ника',base:'resident',height:1.68,shape:{weight:.15,nose_tip:.3,mouth_corners:.6,cupid:.6},skin:'#8e5a38',hairStyle:16,hairColor:'#3a2418',cloth:'#e07a3a',makeup:{lip:.6,lipColor:'#c86048',blush:.5,blushColor:'#d8705a',shadow:.5,shadowColor:'#b08060'},outfit:{top:'toigo_keyhole_tank_top',bottom:'cortu_jeans_shorts',shoes:'toigo_ankle_boots_female',tint:{}}},
+ {name:'Ваня',base:'mark',height:1.72,shape:{weight:-.6,muscle:-.3,nose_tip:.5,face_long:.4},skin:'#efcfb2',hairStyle:28,hairColor:'#d4672e',cloth:'#2f5d9e',hat:1,outfit:{suit:'male_worksuit01',shoes:'toigo_mj_cloth_shoes',tint:{}}}
+];
+const GIRL={resident:true,lina:true,mark:false,ilya:false};
+const fresh=p=>({name:p.name,base:p.base,height:p.height||({resident:1.66,lina:1.68,mark:1.82,ilya:1.78})[p.base],shape:{...(p.shape||{})},skin:p.skin||null,hairStyle:p.hairStyle??-1,hairColor:p.hairColor||null,cloth:p.cloth||null,
+ makeup:{lip:0,lipColor:'#b0304a',blush:0,blushColor:'#e8807a',shadow:0,shadowColor:'#8a5a9a',liner:0,...(p.makeup||{})},glasses:p.glasses??-1,hat:p.hat??-1,earrings:p.earrings??-1,outfit:p.outfit?JSON.parse(JSON.stringify(p.outfit)):null});
+
+// ---------- Житель ----------
+let person=null,motion=null,state=null,presetIndex=0,loadToken=0;
+const undoStack=[];
+async function applyAll(p,s,{wardrobe=true}={}){
+ for(const n of p.names)p.set(n,0);
+ for(const [k,v] of Object.entries(s.shape)){const def=Object.values(SL).flat().find(d=>d[0]===k);p.set(k,v*(def?.[7]||1));}
+ p.height(s.height);
+ s.skin?p.skinTone(s.skin):p.resetSkin();
+ p.hair(s.hairColor);p.cloth(s.cloth);
+ p.makeup({...s.makeup});
+ if(wardrobe)await p.wardrobe({hair:s.hairStyle,hat:s.hat,glasses:s.glasses,ears:s.earrings});
+ await applyDress(p,s);
+}
+// Одежда: собираем по очереди, чтобы быстрые клики не перемешались.
+let dressChain=Promise.resolve();
+function outfitSpec(o){if(!o)return {};const mh=(o.dress?[o.dress]:o.suit?[o.suit]:[o.top,o.bottom]).concat([o.shoes,o.glasses,o.hat]).filter(Boolean);const tint={};for(const k of mh)if(o.tint?.[k])tint[k]=o.tint[k];return {mh,tint};}
+function applyDress(p,s){
+ dressChain=dressChain.then(async()=>{const spec=outfitSpec(s.outfit);if(JSON.stringify(spec)===JSON.stringify(p.outfit||{}))return;await p.dress(spec);}).catch(e=>console.error(e));
+ return dressChain;
+}
+async function loadPerson(s){
+ piece=s.outfit?.dress?'dress':s.outfit?.suit?'suit':s.outfit?'top':'suit';
+ const token=++loadToken;$('#loading').textContent='Загружаем жителя…';$('#loading').hidden=false;
+ const p=await Person.create(s.base);
+ if(token!==loadToken)return;
+ await applyAll(p,s);
+ if(token!==loadToken)return;
+ if(person){scene.remove(person.root);}
+ person=p;state=s;
+ person.root.traverse(o=>{if(o.isMesh){o.castShadow=true;}});
+ scene.add(person.root);
+ motion=Motion.attach(person);
+ life.reset();
+ $('#loading').hidden=true;
+ renderTabs();
+}
+function snapshot(){undoStack.push(JSON.stringify(state));if(undoStack.length>60)undoStack.shift();}
+let pending=null;
+function change(fn,{wardrobe=false}={}){
+ snapshot();fn(state);
+ if(!person)return;
+ if(wardrobe){applyAll(person,state);}else applyAll(person,state,{wardrobe:false});
+}
+
+// ---------- Панель ----------
+const TABS=[['body','Тело'],['face','Лицо'],['nose','Нос'],['lips','Губы'],['eyes','Глаза и брови'],['skin','Кожа'],['makeup','Макияж','girl'],['hair','Волосы'],['acc','Аксессуары'],['cloth','Одежда']];
+let tab='body';
+const faceTabs=new Set(['face','nose','lips','eyes','makeup']);
+function renderTabs(){
+ const girl=GIRL[state.base];
+ if(!girl&&tab==='makeup')tab='body';
+ $('#tabs').innerHTML=TABS.filter(t=>!t[2]||girl).map(([id,label])=>`<button role="tab" id="t-${id}" aria-selected="${id===tab}">${label}</button>`).join('');
+ $('#nick').value=state.name;
+ renderPane();
+}
+function slider([key,label,min,max,step,lo,hi,,who]){
+ if(who==='girl'&&!GIRL[state.base])return '';
+ const v=key==='height'?state.height:(state.shape[key]||0);
+ const shown=key==='height'?v.toFixed(2).replace('.',',')+' м':'';
+ return `<div class="row"><label for="s-${key}">${label}</label><input type="range" id="s-${key}" data-k="${key}" min="${min}" max="${max}" step="${step}" value="${v}" aria-valuetext="${shown||Math.round(v*100)}">
+ <small><span>${lo}</span><span>${shown}</span><span>${hi}</span></small></div>`;
+}
+const swatches=(id,list,cur,none)=>`<div class="sw" data-sw="${id}">${none?`<button class="none" data-v="" aria-pressed="${!cur}" aria-label="${none}" title="${none}"></button>`:''}${list.map(c=>`<button data-v="${c}" style="background:${c}" aria-pressed="${cur===c}" aria-label="Цвет ${c}"></button>`).join('')}</div>`;
+const chips=(id,names,cur,none,offset=0)=>`<div class="chips" data-ch="${id}"><button data-v="-1" aria-pressed="${cur===-1}">${none}</button>${names.map((n,i)=>`<button data-v="${i+offset}" aria-pressed="${cur===i+offset}">${n}</button>`).join('')}</div>`;
+function clothPane(){
+ const o=state.outfit,girl=!!GIRL[state.base];
+ let h=`<h3>Что надето</h3><div class="chips" data-of="mode"><button data-v="hero" aria-pressed="${!o}">Как у героя</button><button data-v="own" aria-pressed="${!!o}">Готовая одежда</button></div>`;
+ if(!o)return h+`<h3>Цвет одежды</h3>${swatches('cloth',CLOTH,state.cloth,'Как у героя')}`;
+ const avail=PIECES.filter(([k])=>girl||k!=='dress');
+ h+=`<h3>Что выбираем</h3><div class="chips" data-of="piece">${avail.map(([k,n])=>`<button data-v="${k}" aria-pressed="${piece===k}">${n}</button>`).join('')}</div>`;
+ const cur=o[piece],none=piece==='suit'?'Без комплекта':piece==='dress'?'Без платья':piece==='shoes'?'Босиком':piece==='glasses'?'Без очков':piece==='hat'?'Без шапки':'';
+ h+=`<h3>Вещь</h3><div class="chips" data-of="item">${none?`<button data-v="" aria-pressed="${!cur}">${none}</button>`:''}${forSex(WARD[piece],girl).map(([k,n])=>`<button data-v="${k}" aria-pressed="${cur===k}">${n}</button>`).join('')}</div>`;
+ if(cur)h+=`<h3>Оттенок</h3>${swatches('of-tint',TINT,o.tint?.[cur]||'#ffffff')}<p class="note">Белый кружок — родной цвет вещи. Остальные подкрашивают ткань.</p>`;
+ h+=`<p class="note">Комплект заменяет верх и низ, платье заменяет всё, кроме обуви. Одежда из бесплатной библиотеки MakeHuman (лицензия CC0).</p>`;
+ return h;
+}
+function renderPane(){
+ const pane=$('#pane');
+ if(mode==='home'){renderActs();return;}
+ let h='';
+ if(SL[tab])h=SL[tab].map(slider).join('');
+ if(tab==='skin')h=`<h3>Цвет кожи</h3>${swatches('skin',SKIN,state.skin,'Как у героя')}<p class="note">Оттенок меняется плавно, родинки и тени на коже остаются.</p>`;
+ if(tab==='makeup'){const m=state.makeup;
+  h=`<h3>Помада</h3>${swatches('lipColor',LIPC,m.lipColor)}${slider(['mk-lip','Яркость',0,1,.02,'нет','ярко'])}
+  <h3>Румяна</h3>${swatches('blushColor',BLUSHC,m.blushColor)}${slider(['mk-blush','Яркость',0,1,.02,'нет','ярко'])}
+  <h3>Тени для век</h3>${swatches('shadowColor',SHADOWC,m.shadowColor)}${slider(['mk-shadow','Яркость',0,1,.02,'нет','ярко'])}
+  <h3>Подводка</h3>${slider(['mk-liner','Подводка',0,1,.02,'нет','чёткая'])}`;}
+ if(tab==='hair')h=`<h3>Цвет волос</h3>${swatches('hairColor',HAIRC,state.hairColor,'Родной цвет')}<h3>Причёска</h3>${chips('hairStyle',L.hair,state.hairStyle,'Родная')}`;
+ if(tab==='acc')h=`<h3>Очки</h3>${chips('glasses',L.glasses,state.glasses,'Без очков')}<h3>Головной убор</h3>${chips('hat',L.hat,state.hat,'Без шапки')}<h3>Серьги</h3>${chips('earrings',L.ears.slice(10),state.earrings,'Без серёг',10)}`;
+ if(tab==='cloth')h=clothPane();
+ pane.innerHTML=h;
+ for(const r of pane.querySelectorAll('input[type=range]')){
+  const k=r.dataset.k;
+  if(k.startsWith('mk-'))r.value=state.makeup[k.slice(3)];
+  r.addEventListener('pointerdown',()=>snapshot());r.addEventListener('keydown',()=>snapshot(),{once:true});
+  r.addEventListener('input',()=>{
+   const v=+r.value;
+   if(k==='height'){state.height=v;person?.height(v);r.nextElementSibling.children[1].textContent=v.toFixed(2).replace('.',',')+' м';}
+   else if(k.startsWith('mk-')){state.makeup[k.slice(3)]=v;person?.makeup({...state.makeup});}
+   else{state.shape[k]=v;const def=Object.values(SL).flat().find(d=>d[0]===k);person?.set(k,v*(def?.[7]||1));}
+  });
+ }
+}
+$('#pane').addEventListener('click',e=>{
+ const b=e.target.closest('button');if(!b)return;
+ const sw=b.parentElement.dataset.sw,ch=b.parentElement.dataset.ch;
+ const of=b.parentElement.dataset.of;
+ if(of){outfitClick(of,b.dataset.v);renderPane();return;}
+ if(sw==='of-tint'){change(s=>{const k=s.outfit[piece];s.outfit.tint={...(s.outfit.tint||{})};if(b.dataset.v==='#ffffff')delete s.outfit.tint[k];else s.outfit.tint[k]=b.dataset.v;});renderPane();return;}
+ if(sw){
+  const v=b.dataset.v||null;
+  if(['lipColor','blushColor','shadowColor'].includes(sw)){change(s=>{s.makeup[sw]=v;const k=sw.replace('Color','');if(!s.makeup[k])s.makeup[k]=.7;});}
+  else change(s=>{s[sw]=v;});
+  renderPane();
+ }
+ if(ch){change(s=>{s[ch]=+b.dataset.v;},{wardrobe:true});renderPane();}
+});
+function outfitClick(of,v){
+ if(of==='piece'){piece=v;return;}
+ change(s=>{
+  if(of==='mode'){s.outfit=v==='own'?(s.outfit||defaultOutfit(!!GIRL[s.base])):null;piece='suit';return;}
+  const o=s.outfit;o[piece]=v||null;
+  if(v&&piece==='suit'){o.top=o.bottom=o.dress=null;}
+  if(v&&(piece==='top'||piece==='bottom')){o.suit=null;o.dress=null;}
+  if(v&&piece==='dress'){o.suit=null;}
+  // Житель не остаётся раздетым: если сняли комплект или платье, надеваем базовые верх и низ.
+  if(!o.suit&&!o.dress){const girl=!!GIRL[s.base];if(!o.top)o.top=girl?'toigo_basic_tucked_t-shirt':'elvs_crude_t-shirt_male';if(!o.bottom)o.bottom=girl?'punkduck_female_tight_jeans':'punkduck_male_classic_jeans';}
+ });
+}
+$('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;tab=b.id.slice(2);renderTabs();aimCamera();});
+$('#nick').addEventListener('input',e=>{state.name=e.target.value;});
+$('#undo').onclick=()=>{const prev=undoStack.pop();if(!prev)return;const s=JSON.parse(prev);if(s.base!==state.base){loadPerson(s);}else{state=s;applyAll(person,state);renderTabs();}};
+$('#reset').onclick=()=>{snapshot();loadPerson(fresh(PRESETS[presetIndex]));};
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+$('#rand').onclick=()=>{
+ snapshot();
+ const s=fresh({name:state.name,base:state.base});const r=()=>Math.round((Math.random()*2-1)*.8*50)/50;
+ for(const list of Object.values(SL))for(const d of list){if(d[0]==='height')continue;if(d[8]==='girl'&&!GIRL[s.base])continue;s.shape[d[0]]=r();}
+ s.shape.weight=Math.round((Math.random()*1.6-.6)*50)/50;
+ s.height=Math.round(((GIRL[s.base]?1.58:1.68)+Math.random()*.2)*100)/100;
+ s.skin=pick(SKIN);s.hairColor=pick(HAIRC.slice(0,10));s.hairStyle=Math.random()<.25?-1:Math.floor(Math.random()*36);s.cloth=pick(CLOTH);
+ if(GIRL[s.base])s.makeup={lip:Math.random()*.9,lipColor:pick(LIPC),blush:Math.random()*.7,blushColor:pick(BLUSHC),shadow:Math.random()*.8,shadowColor:pick(SHADOWC),liner:Math.random()<.5?.7:0};
+ s.glasses=Math.random()<.2?Math.floor(Math.random()*14):-1;
+ if(Math.random()<.85){const girl=!!GIRL[s.base],P=k=>pick(forSex(WARD[k],girl))[0],r=Math.random();
+  s.outfit={suit:null,top:null,bottom:null,dress:null,shoes:P('shoes'),glasses:Math.random()<.2?P('glasses'):null,hat:Math.random()<.15?P('hat'):null,tint:{}};
+  if(girl&&r<.3)s.outfit.dress=P('dress');else if(r<.6)s.outfit.suit=P('suit');else{s.outfit.top=P('top');s.outfit.bottom=P('bottom');}}
+ state=s;applyAll(person,s);renderTabs();
+};
+
+// Готовые жители и их портреты.
+const people=$('#people');
+people.innerHTML=PRESETS.map((p,i)=>`<button aria-pressed="${i===0}" data-i="${i}"><i>${p.name[0]}</i>${p.name}</button>`).join('');
+people.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;presetIndex=+b.dataset.i;
+ for(const x of people.children)x.setAttribute('aria-pressed',x===b);snapshot();loadPerson(fresh(PRESETS[presetIndex]));});
+// Портрет для карточки при входе в игру.
+function portraitOf(){
+ try{
+  // Снимок с основного холста сразу после отрисовки: тот же свет, что в редакторе.
+  const c=renderer.domElement,rot=person.root.rotation.y;person.root.rotation.y=0;person.root.updateMatrixWorld(true);
+  const cam=new THREE.PerspectiveCamera(20,c.width/c.height,.05,20),h=new THREE.Vector3();
+  person.bones.head.getWorldPosition(h);h.y+=.02;cam.position.set(h.x+.2,h.y,h.z+2.1);cam.lookAt(h);
+  renderer.render(scene,cam);
+  const o=document.createElement('canvas');o.width=o.height=200;const g=o.getContext('2d'),s=Math.min(c.width,c.height)*.62;
+  g.fillStyle='#ece4d6';g.fillRect(0,0,200,200);g.drawImage(c,(c.width-s)/2,(c.height-s)/2,s,s,0,0,200,200);
+  person.root.rotation.y=rot;
+  return o.toDataURL('image/jpeg',.85);
+ }catch(e){console.warn(e);return null;}
+}
+async function portraits(){
+ const r=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});r.setSize(120,120);
+ const sc=new THREE.Scene();sc.add(new THREE.HemisphereLight('#fff','#776',1.3));const d=new THREE.DirectionalLight('#fff',1.4);d.position.set(1,2,3);sc.add(d);
+ const cam=new THREE.PerspectiveCamera(26,1,.05,10);
+ for(let i=0;i<PRESETS.length;i++){
+  try{
+   const s=fresh(PRESETS[i]);const p=await Person.create(s.base);await applyAll(p,s);
+   p.mixer.clipAction(p.clips.get('Idle')).play();p.mixer.update(.3);sc.add(p.root);p.root.updateMatrixWorld(true);
+   const h=new THREE.Vector3();p.bones.head.getWorldPosition(h);h.y+=.06;cam.position.set(h.x+.12,h.y+.02,h.z+.62);cam.lookAt(h);
+   r.render(sc,cam);const img=new Image();img.alt='';img.src=r.domElement.toDataURL('image/png');
+   const b=people.children[i];b.querySelector('i')?.replaceWith(img);sc.remove(p.root);
+   p.root.traverse(o=>{if(o.isMesh){o.geometry.dispose();}});
+  }catch(e){console.warn(e);}
+  await new Promise(r=>setTimeout(r,60));
+ }
+ r.dispose();
+}
+
+// ---------- Камера ----------
+let yaw=.25,pitch=.06,dist=3.6,target=new THREE.Vector3(0,1,0),want={yaw,pitch,dist,target:target.clone()},spin=false;
+function aimCamera(kind){
+ if(mode==='home'){want.dist=Math.max(want.dist,6.2);want.target.set(-.2,.7,-.3);want.pitch=.55;return;}
+ const face=kind?kind==='face':faceTabs.has(tab);
+ if(!person)return;
+ person.root.updateMatrixWorld(true);
+ const h=new THREE.Vector3();person.bones.head.getWorldPosition(h);
+ if(face){want.target.set(h.x,h.y+.05,h.z);want.dist=.85;want.pitch=.04;}
+ else{want.target.set(0,state.height*.52,0);want.dist=3.7;want.pitch=.06;}
+}
+$('#v-face').onclick=()=>aimCamera('face');$('#v-body').onclick=()=>aimCamera('body');
+$('#v-spin').onclick=e=>{spin=!spin;e.currentTarget.setAttribute('aria-pressed',spin);};
+let drag=null;
+const cv=renderer.domElement;
+cv.addEventListener('pointerdown',e=>{drag={x:e.clientX,y:e.clientY,moved:0};cv.setPointerCapture(e.pointerId);});
+cv.addEventListener('pointermove',e=>{if(!drag)return;const dx=e.clientX-drag.x,dy=e.clientY-drag.y;drag.moved+=Math.abs(dx)+Math.abs(dy);drag.x=e.clientX;drag.y=e.clientY;
+ want.yaw-=dx*.008;want.pitch=Math.max(-.3,Math.min(1.2,want.pitch+dy*.005));});
+cv.addEventListener('pointerup',e=>{if(drag&&drag.moved<6)clickScene(e);drag=null;});
+cv.addEventListener('wheel',e=>{e.preventDefault();want.dist=Math.max(.5,Math.min(9,want.dist*(1+Math.sign(e.deltaY)*.1)));},{passive:false});
+cv.addEventListener('keydown',e=>{if(e.key==='ArrowLeft')want.yaw+=.15;if(e.key==='ArrowRight')want.yaw-=.15;});
+cv.tabIndex=0;
+
+// ---------- Дом и действия ----------
+let mode='look',home=null,homeReady=null;
+const propSet=Acts.props();
+const ICON={tv:'<rect x="4" y="6" width="24" height="16" rx="2"/><path d="M11 27h10"/>',read:'<path d="M5 8c4-2 8-2 11 1 3-3 7-3 11-1v17c-4-2-8-2-11 1-3-3-7-3-11-1z"/><path d="M16 9v16"/>',eat:'<circle cx="16" cy="17" r="9"/><circle cx="16" cy="17" r="4"/>',cook:'<path d="M6 14h20v8a5 5 0 0 1-5 5H11a5 5 0 0 1-5-5z"/><path d="M12 9c0-2 2-2 2-4M18 9c0-2 2-2 2-4"/>',sleep:'<path d="M4 24V12M4 19h24v5M8 19v-4h8v4"/>',phone:'<rect x="10" y="4" width="12" height="24" rx="2"/><path d="M15 24h2"/>',wave:'<path d="M12 27c-4-3-6-8-5-12l2-6 2 6 1-9 2 9 1-8 2 8 1-6 1 9c1 5-1 8-4 9"/>',dance:'<circle cx="16" cy="6" r="2.5"/><path d="M16 9v9l-5 9M16 18l5 9M9 11l7 2 7-4"/>'};
+function renderActs(){
+ const cur=life.current;
+ $('#pane').innerHTML=`<p class="note">Нажми действие или кликни по мебели в комнате. Житель подойдёт сам.</p><div class="acts">${Object.entries(Acts.list).map(([k,a])=>`<button data-a="${k}" aria-pressed="${cur===k}"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON[k]}</svg>${a.label}</button>`).join('')}<button data-a="stand" aria-pressed="${!cur}"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="16" cy="6" r="2.5"/><path d="M16 9v10l-4 8M16 19l4 8M10 13h12"/></svg>Просто постоять</button></div>`;
+}
+$('#pane').addEventListener('click',e=>{const b=e.target.closest('[data-a]');if(!b)return;const a=b.dataset.a;a==='stand'?life.stand():life.go(a);});
+async function setMode(m){
+ mode=m;$('#m-look').setAttribute('aria-pressed',m==='look');$('#m-home').setAttribute('aria-pressed',m==='home');
+ stage.visible=m==='look';
+ if(m==='home'){
+  if(!homeReady){statusEl.textContent='Расставляем мебель…';homeReady=Home.build(scene).then(h=>{home=h;statusEl.textContent='';});}
+  await homeReady;home.group.visible=true;$('#tabs').hidden=true;
+ }else{if(home)home.group.visible=false;$('#tabs').hidden=false;life.reset();}
+ renderPane();aimCamera();
+}
+$('#done').onclick=async()=>{
+ const b=$('#done');b.disabled=true;b.textContent='Сохраняем…';
+ await dressChain;PersonLook.save(state);
+ try{localStorage.setItem('riverside.resident',state.base);const n=(state.name||'').replace(/[\u0000-\u001f<>&"'`]/g,'').trim().slice(0,16);if(n)localStorage.setItem('riverside.nick',n);
+  const shot=portraitOf();if(shot)localStorage.setItem('riverside.look.portrait',shot);}catch{}
+ location.href='./'+location.search;
+};
+$('#m-look').onclick=()=>setMode('look');$('#m-home').onclick=()=>setMode('home');
+const ray=new THREE.Raycaster();
+const ITEM_ACT={sofa:'tv',tvstand:'tv',tv:'tv',table:'eat',chair:'eat',stove:'cook',bed:'sleep'};
+function clickScene(e){
+ if(mode!=='home'||!home)return;
+ const r=cv.getBoundingClientRect();
+ ray.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1),camera);
+ const hit=ray.intersectObjects(home.group.children,true)[0];if(!hit)return;
+ let o=hit.object;while(o&&!o.userData.item&&o.name!=='floor')o=o.parent;
+ if(o?.userData.item){const a=ITEM_ACT[o.userData.item];if(a){if(life.current===a&&o.userData.item==='sofa')life.go('read');else life.go(a);}}
+ else if(hit.object.name==='floor'){life.walkTo(hit.point);}
+}
+
+// Управление жителем: идти к месту, сесть/лечь, выполнять действие.
+const life=(()=>{
+ const pos=new THREE.Vector3(0,0,.4);let rot=0,job=null,t=0,w=0,current=null,path=[],after=null,anchor=null,lie=0,held=null,extras=[];
+ const hipRest=new THREE.Vector3();let boneList=[],baseQ=[];
+ function clearProps(){if(held){held.removeFromParent();held=null;}for(const x of extras)x.removeFromParent();extras=[];home&&(home.screen.material.color.set('#1d2430'));}
+ function reset(){clearProps();job=null;current=null;path=[];anchor=null;lie=0;pos.set(0,0,mode==='home'?.4:0);rot=0;if(motion){motion.play('Idle',.2);hipRest.copy(person.bones.hips.position);boneList=Object.values(person.bones);baseQ=boneList.map(b=>b.quaternion.clone());}place();}
+ function place(){if(!person)return;person.root.position.copy(pos);person.root.rotation.y=rot;person.holder.rotation.x=-Math.PI/2*lie;}
+ function begin(name){
+  const a=Acts.list[name];clearProps();job=a;current=name;t=0;w=0;
+  motion.play(a.clip,.45,1);
+  if(a.prop&&a.propPose){held=propSet[a.prop].clone();person.scene.add(held);}
+  else if(a.prop){held=propSet[a.prop].clone();const hand=person.bones['hand'+(a.hand||'r')];
+   const k=1/person.holder.scale.x;held.scale.setScalar(k);held.position.set(...a.propAt.pos).multiplyScalar(k);held.rotation.set(...a.propAt.rot);hand.add(held);}
+  if(a.plate&&home){const p=propSet.plate.clone();p.position.set(Home.layout.table.x-.06,.765,Home.layout.table.z-.2);home.group.add(p);extras.push(p);}
+  if(a.pot&&home){const p=propSet.pot.clone();p.position.set(Home.layout.stove.x+.07,.865,Home.layout.stove.z-.12);p.userData.steam=p.children[p.children.length-1];home.group.add(p);extras.push(p);}
+  if(a.tv&&home)home.screen.material.color.set('#7fb6e8');
+  renderPane();
+ }
+ function go(name){
+  const a=Acts.list[name];if(!person)return;
+  clearProps();anchor=null;
+  if(!a.spot||mode!=='home'){lie=0;place();begin(name);return;}
+  current=name;renderPane();
+  const app=a.approach();
+  path=[];if(lie||job?.clip==='Sit_Chair_Idle'){/* сначала встать */}
+  job=null;lie=0;
+  path.push(new THREE.Vector3((pos.x+app.x)/2,0,(pos.z+app.z)/2+.0001),app);
+  after=()=>{const sp=a.spot();anchor={from:pos.clone(),fromRot:rot,to:sp.pos,toRot:sp.rot,seat:sp.seat,lie:!!a.lie,k:0};begin(name);};
+  statusEl.textContent=person&&state?`${state.name} идёт: ${a.label.toLowerCase()}`:'';
+ }
+ function walkTo(p){clearProps();job=null;current=null;lie=0;anchor=null;path=[new THREE.Vector3(p.x,0,p.z)];after=()=>{motion.play('Idle',.3);};renderPane();}
+ function stand(){clearProps();job=null;current=null;lie=0;anchor=null;path=[];motion.play('Idle',.4);place();renderPane();statusEl.textContent='';}
+ function update(dt){
+  if(!person)return;
+  // Каждую позу считаем заново от позы клипа, чтобы повороты не накапливались.
+  // (Миксер записывает значение кости только когда оно меняется, поэтому возвращаем последнее записанное.)
+  boneList.forEach((b,i)=>{b.quaternion.copy(baseQ[i]);});person.bones.hips.position.copy(hipRest);
+  if(path.length){
+   const goal=path[0];const d=new THREE.Vector3(goal.x-pos.x,0,goal.z-pos.z);const len=d.length();
+   motion.play('Walking_A',.25,1.05);
+   if(len<.04){path.shift();if(!path.length){after?.();after=null;statusEl.textContent='';}}
+   else{const step=Math.min(len,1.15*dt);pos.addScaledVector(d.normalize(),step);
+    const want=Math.atan2(d.x,d.z);let diff=((want-rot+Math.PI*3)%(Math.PI*2))-Math.PI;rot+=diff*Math.min(1,dt*9);}
+  }
+  person.mixer.update(job?.timeScale?dt*job.timeScale:dt);
+  boneList.forEach((b,i)=>baseQ[i].copy(b.quaternion));hipRest.copy(person.bones.hips.position);
+  if(anchor){
+   anchor.k=Math.min(1,anchor.k+dt/(anchor.lie?1.1:.7));const e=Motion.ease(anchor.k);
+   pos.lerpVectors(anchor.from,anchor.to,e);
+   let diff=((anchor.toRot-anchor.fromRot+Math.PI*3)%(Math.PI*2))-Math.PI;rot=anchor.fromRot+diff*e;
+   if(anchor.lie){lie=e;pos.y=anchor.to.y*e;}
+   if(anchor.seat){
+    // Опустить так, чтобы таз лёг на сиденье, какого бы роста ни был житель.
+    person.root.position.set(pos.x,0,pos.z);person.root.rotation.y=rot;person.root.updateMatrixWorld(true);
+    const hp=new THREE.Vector3();person.bones.thighl.getWorldPosition(hp);
+    pos.y=(anchor.seat+SEAT_OFF-hp.y)*e;
+   }
+  }
+  place();
+  if(job){t+=dt;w=Math.min(1,w+dt*2.2);person.root.updateMatrixWorld(true);job.pose(motion,t,Motion.ease(w));if(job.propPose&&held)job.propPose(motion,t,held);}
+  for(const x of extras){const st=x.userData.steam;if(st)st.children.forEach((s,i)=>{const k=(t*.5+i/3)%1;s.position.set(Math.sin(i*2+t)*.03,.12+k*.3,0);s.scale.setScalar(.6+k*1.4);s.material.opacity=.35*(1-k);});}
+ }
+ return {reset,go,walkTo,stand,update,get current(){return current;}};
+})();
+
+// ---------- Цикл ----------
+function resize(){const r=view.getBoundingClientRect();renderer.setSize(r.width,r.height,false);camera.aspect=r.width/r.height;camera.updateProjectionMatrix();}
+new ResizeObserver(resize).observe(view);resize();
+const clock=new THREE.Clock();
+const SEAT_OFF=+(new URLSearchParams(location.search).get('so')||.13);
+const WARP=+new URLSearchParams(location.search).get('warp')||1;
+const reduce=matchMedia('(prefers-reduced-motion: reduce)').matches;
+function frame(){
+ const dt=Math.min(.05,clock.getDelta());
+ if(person){
+  if(mode==='look'&&!life.current){if(!motion.action)motion.play('Idle',.2);}
+  for(let i=0;i<WARP;i++)life.update(dt);
+ }
+ if(spin&&!reduce)want.yaw+=dt*.5;
+ const k=1-Math.pow(.002,dt);
+ yaw+=(want.yaw-yaw)*k;pitch+=(want.pitch-pitch)*k;dist+=(want.dist-dist)*k;target.lerp(want.target,k);
+ camera.position.set(target.x+Math.sin(yaw)*Math.cos(pitch)*dist,target.y+Math.sin(pitch)*dist,target.z+Math.cos(yaw)*Math.cos(pitch)*dist);
+ camera.lookAt(target);
+ renderer.render(scene,camera);
+ requestAnimationFrame(frame);
+}
+// Режим проверки для скриншотов: ?act=eat&t=3
+const Q=new URLSearchParams(location.search);
+(async()=>{
+ {const saved=PersonLook.mine();let chosen='resident';try{chosen=localStorage.getItem('riverside.resident')||chosen;}catch{}
+  presetIndex=Q.has('p')?+Q.get('p'):Math.max(0,PRESETS.findIndex(p=>p.base===chosen));
+  if(!Q.has('p')&&saved&&saved.base===chosen){state={...fresh({name:'',base:saved.base}),...saved};presetIndex=-1;}
+  else state=fresh(PRESETS[presetIndex]);
+  try{const n=localStorage.getItem('riverside.nick');if(n&&!state.name)state.name=n;}catch{}}
+ for(const x of people.children)x.setAttribute('aria-pressed',x.dataset.i==presetIndex);
+ await loadPerson(state);aimCamera();
+ yaw=want.yaw;pitch=want.pitch;dist=want.dist;target.copy(want.target);
+ requestAnimationFrame(frame);
+ if(Q.get('tab')){tab=Q.get('tab');renderTabs();aimCamera();}
+ if(Q.get('act')){await setMode('home');life.go(Q.get('act'));}
+ if(Q.get('cam')){const c=Q.get('cam').split(',').map(Number);setTimeout(()=>{Object.assign(want,{yaw:c[0],pitch:c[1],dist:c[2]});want.target.set(c[3],c[4],c[5]);},50);}
+ if(!Q.get('noportraits'))setTimeout(portraits,800);
+ window.__studio={life,want,setMode,get person(){return person;},motion:()=>motion,aimCamera};
+})().catch(e=>{$('#loading').textContent='Не получилось загрузить жителя.';console.error(e);});
+}
+</script>
+</body>
+</html>

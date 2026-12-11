@@ -11,7 +11,7 @@
 const NET_URL='https://wvbqkedzsijveyhuldqp.supabase.co';
 const NET_KEY='sb_publishable_6G_lLbkUOuX2kiDDNb3mtg_4_0bcFxn';
 
-function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,names}){
+function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,names,look}){
     const params=new URLSearchParams(location.search);
     if(params.get('online')==='0'||typeof supabase==='undefined')return {update(){},people:[]};
     const room=(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
@@ -51,12 +51,21 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         msg.name=safeName(msg.name);
         let o=others.get(msg.id);
         if(!o){
-            o={x:msg.x,z:msg.z,yaw:msg.yaw,tx:msg.x,tz:msg.z,tyaw:msg.yaw,anim:'idle',rate:24,model:msg.model,seen:0,actor:null};
+            o={x:msg.x,z:msg.z,yaw:msg.yaw,tx:msg.x,tz:msg.z,tyaw:msg.yaw,anim:'idle',rate:24,model:msg.model,seen:0,actor:null,lookKey:null};
             others.set(msg.id,o);paintBadge();
-            loadResident(msg.model).then(actor=>{
-                if(!others.has(msg.id)){scene.remove(actor.body);return;}
-                o.actor=actor;o.tag=nameTag(o.name);scene.add(o.tag);
-            }).catch(()=>{});
+        }
+        // Внешность из редактора приходит время от времени; когда она меняется, жителя собираем заново.
+        if(msg.look!==undefined||!o.lookKey){
+            const l=typeof PersonLook!=='undefined'&&msg.look?PersonLook.clean(msg.look):null;
+            const key=l&&l.base===msg.model?JSON.stringify(l):'plain:'+msg.model;
+            if(key!==o.lookKey&&(msg.look!==undefined||!o.actor)){
+                o.lookKey=key;const token=key;
+                loadResident(msg.model,key.startsWith('plain:')?null:l).then(actor=>{
+                    if(!others.has(msg.id)||o.lookKey!==token){scene.remove(actor.body);return;}
+                    if(o.actor)scene.remove(o.actor.body);
+                    o.actor=actor;if(!o.tag){o.tag=nameTag(o.name);scene.add(o.tag);}
+                }).catch(e=>console.warn('net resident',e));
+            }
         }
         if(o.tag&&o.name!==msg.name){scene.remove(o.tag);o.tag=nameTag(msg.name);scene.add(o.tag);}
         o.uid=typeof msg.uid==='string'&&/^[0-9a-f-]{36}$/.test(msg.uid)?msg.uid:null;
@@ -118,14 +127,17 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         people:()=>[...others.values()].map(o=>({uid:o.uid,name:o.name}))}):null;
 
     // ---------- every frame ----------
-    let lastSend=0,lastSent='';
+    let lastSend=0,lastSent='',lastLook=0;
     function update(dt){
         const now=performance.now();
         if(online&&now-lastSend>120){
             const s=self();
             const msg={id,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,uid:me||undefined,name:(typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names[s.model]||'Гость'};
             const key=msg.x+','+msg.z+','+msg.yaw+','+msg.anim;
-            if(key!==lastSent||now-lastSend>1500){channel.send({type:'broadcast',event:'pos',payload:msg});lastSent=key;lastSend=now;}
+            if(key!==lastSent||now-lastSend>1500){
+                // Своя внешность уходит с каждым редким сообщением, чтобы её увидели и те, кто зашёл позже.
+                if(now-lastLook>3000){msg.look=(look&&look())||null;lastLook=now;}
+                channel.send({type:'broadcast',event:'pos',payload:msg});lastSent=key;lastSend=now;}
         }
         const k=1-Math.exp(-dt*10);
         for(const [pid,o] of others){

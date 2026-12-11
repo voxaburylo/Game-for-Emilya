@@ -5,6 +5,10 @@ const ResidentChoice=(()=>{
     let selected='resident',nick='';
     try{nick=localStorage.getItem('riverside.nick')||'';}catch{}
     try{const saved=localStorage.getItem('riverside.resident');if(cast.some(([id])=>id===saved))selected=saved;}catch{}
+    function lookPortrait(id){
+        try{const l=JSON.parse(localStorage.getItem('riverside.look')||'null');if(l&&l.base===id)return localStorage.getItem('riverside.look.portrait');}catch{}
+        return null;
+    }
     function choose(){
         const dialog=document.createElement('dialog');
         dialog.className='resident-choice';dialog.setAttribute('aria-labelledby','resident-title');
@@ -14,7 +18,7 @@ const ResidentChoice=(()=>{
         for(const [id,name] of cast){
             const card=document.createElement('label');
             const radio=document.createElement('input');radio.type='radio';radio.name='resident';radio.value=id;radio.checked=id===selected;
-            const image=document.createElement('img');image.src=(typeof ResidentFace!=='undefined'&&ResidentFace.portrait(id))||new URL(id+'-portrait.jpg',base);image.alt='';
+            const image=document.createElement('img');image.src=lookPortrait(id)||(typeof ResidentFace!=='undefined'&&ResidentFace.portrait(id))||new URL(id+'-portrait.jpg',base);image.alt='';
             const label=document.createElement('span');label.textContent=name;card.append(radio,image,label);options.append(card);
         }
         const start=document.createElement('button');start.type='submit';start.textContent='Начать игру';
@@ -24,13 +28,13 @@ const ResidentChoice=(()=>{
         nickInput.placeholder='Например, Солнышко';nickInput.autocomplete='nickname';nickInput.value=nick;nickInput.enterKeyHint='go';
         nickBox.append(nickInput);
         form.append(title,nickBox,options);
-        if(typeof editResidentFace==='function'){
+        {
+            // Внешность настраивается в отдельном редакторе: лицо, тело, причёска и одежда.
             const edit=document.createElement('button');edit.type='button';edit.textContent='Настроить внешность';
-            edit.onclick=async()=>{
-                const id=form.elements.resident.value;
-                if(await editResidentFace(id,cast.find(([key])=>key===id)[1])){
-                    options.querySelector('input:checked + img').src=ResidentFace.portrait(id)||new URL(id+'-portrait.jpg',base);
-                }
+            edit.onclick=()=>{
+                try{localStorage.setItem('riverside.resident',form.elements.resident.value);
+                    const n=nickInput.value.replace(/[\u0000-\u001f<>&"'`]/g,'').trim().slice(0,16);if(n)localStorage.setItem('riverside.nick',n);}catch{}
+                location.href='people.html'+location.search;
             };
             form.append(edit);
         }
@@ -46,5 +50,5 @@ const ResidentChoice=(()=>{
             dialog.close();dialog.remove();resolve(selected);
         };});
     }
-    return {choose,get nick(){return nick;},setNick(n){nick=n;try{localStorage.setItem('riverside.nick',n);}catch{}},get selected(){return selected;},get index(){return cast.findIndex(([id])=>id===selected);}};
+    return {choose,portrait:lookPortrait,get nick(){return nick;},setNick(n){nick=n;try{localStorage.setItem('riverside.nick',n);}catch{}},get selected(){return selected;},get index(){return cast.findIndex(([id])=>id===selected);}};
 })();

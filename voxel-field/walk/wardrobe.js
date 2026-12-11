@@ -136,8 +136,8 @@ const ResidentWardrobe=(()=>{
                 return [side*radius,y,cz+front*radius];
             };
             const wig=surface(hairPoint,index,6,img,curled?120:72,curled?50:32);
-            wig.name='fitted-hair';
-            const tone=mat([0x382018,0x281e21,0x211913,0x533626,0x31251f,0xc7a16a,0xc2b7a1,0x60412e,0x3f2a20,0x27262a,0x3c2a24,0x95532b,0x39271e,0xc1a073,0x352821,0x533726,0x242328,0x81452f][index%18]);
+            wig.name='fitted-hair';wig.material.userData.hair=true;
+            const tone=mat([0x382018,0x281e21,0x211913,0x533626,0x31251f,0xc7a16a,0xc2b7a1,0x60412e,0x3f2a20,0x27262a,0x3c2a24,0x95532b,0x39271e,0xc1a073,0x352821,0x533726,0x242328,0x81452f][index%18]);tone.userData.hair=true;
             if(curled&&!covered){
                 const locks=[],up=new THREE.Vector3(0,1,0);
                 for(let band=0;band<13;band++){

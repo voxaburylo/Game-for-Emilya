@@ -944,7 +944,7 @@ ${paint.bedShader}
     const shadeAxis=new THREE.Vector3(0,0,1);
     const heights={resident:1.76,horse:1.75,wolf:.86,husky:.66,stag:1.9,deer:1.43,fox:.57};
     async function spawn(type){
-        const actor=await loadForestActor(type,heights[type],type==='resident'?chosen:type);
+        const actor=await loadForestActor(type,heights[type],type==='resident'?chosen:type,type==='resident'&&typeof PersonLook!=='undefined'?PersonLook.mine():null);
         const shadow=new THREE.Mesh(shadePlane,shadeMaterial);
         const size=type==='fox'?.85:['deer','horse','stag'].includes(type)?1.8:1;
         shadow.scale.set(size,size*1.2,1);
@@ -1133,7 +1133,8 @@ ${paint.bedShader}
         if(signature!==wallSignature){wallSignature=signature;cottage.refreshWalls();}
     }
     const net=createNet(THREE,scene,{earth,cottage,furniture,floor,
-        loadResident:async model=>{const actor=await loadForestActor('resident',heights.resident,model);scene.add(actor.body);return actor;},
+        loadResident:async(model,look)=>{const actor=await loadForestActor('resident',heights.resident,model,look);scene.add(actor.body);return actor;},
+        look:()=>{const l=typeof PersonLook!=='undefined'&&PersonLook.mine();return l&&l.base===chosen?l:null;},
         names:{resident:'Алёна',mark:'Марк',lina:'Лина',ilya:'Илья'},
         self:()=>({x:resident.position.x,y:resident.position.y,z:resident.position.z,yaw:resident.rotation.y,anim:selfAnim,rate:selfRate,model:chosen})});
     const decor=createDecor(THREE,{earth,cottage,menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),

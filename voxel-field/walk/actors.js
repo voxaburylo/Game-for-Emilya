@@ -1,6 +1,15 @@
 'use strict';
-async function loadForestActor(type, height, model=type) {
-    const {scene,animations}=await new THREE.GLTFLoader().loadAsync('models/'+model+'.glb');
+async function loadForestActor(type, height, model=type, look=null) {
+    // Житель, настроенный в редакторе (people.html): та же модель, но со своим лицом, телом и одеждой.
+    let person=null,scene,animations;
+    if(type==='resident'&&look&&look.base===model&&typeof Person!=='undefined'){
+        try{
+            person=await Person.create(model);await PersonLook.apply(person,look);
+            person.holder.scale.setScalar(1);person.root.traverse(o=>{if(o.isMesh)o.castShadow=true;});
+            scene=person.root;animations=[...person.clips.values()];height*=PersonLook.ratio(look);
+        }catch(e){console.warn('look',e);person=null;}
+    }
+    if(!person)({scene,animations}=await new THREE.GLTFLoader().loadAsync('models/'+model+'.glb'));
     const body=new THREE.Group();
     body.name=type;
     body.add(scene);
@@ -16,16 +25,16 @@ async function loadForestActor(type, height, model=type) {
     // skinned vertices in the posed skeleton before placing the feet on terrain.
     let running=actions.get('Idle');
     running.play();mixer.update(.001);scene.updateMatrixWorld(true);
-    const box=new THREE.Box3().setFromObject(scene,true);
+    const box=new THREE.Box3().setFromObject(person?person.skin:scene,true);
     const scale=height/(box.max.y-box.min.y);
-    if(type==='resident'&&typeof ResidentFace!=='undefined'){
+    if(type==='resident'&&!person&&typeof ResidentFace!=='undefined'){
         const face=ResidentFace.read(model);
         if(ResidentFace.keys.some(key=>face[key]>=0)){
             const [sheet,images]=await Promise.all([face.brows>=0?ResidentFace.artwork():null,ResidentWardrobe.assets(face,model)]);
             ResidentFace.prepare(scene,model)?.apply(face,sheet,images);
         }
     }
-    const expression=type==='resident'&&typeof residentExpressions==='function'?residentExpressions(scene):null;
+    const expression=type==='resident'&&!person&&typeof residentExpressions==='function'?residentExpressions(scene):null;
     scene.scale.setScalar(scale);
     scene.position.y=-box.min.y*scale;
     scene.rotation.y=Math.PI;
