@@ -1020,6 +1020,39 @@ ${groundDetailShader}
     document.addEventListener('keydown',e=>{
         if(e.key==='Escape'&&panelOpen()){e.preventDefault();e.stopImmediatePropagation();furniture.exit();decor.stop();syncPanelButton();}
     },true);
+    // Wall view, as in a house builder: walls up, cutaway (the walls between the camera
+    // and a room are lowered) or all walls down.
+    globalThis.loweredWalls=new Set();
+    const wallViews=[['up','▮','Стены'],['cut','◧','Срез'],['down','▁','Ниже']];
+    let wallView=localStorage.getItem('riverside.walk.wallview')||'up',wallSignature='';
+    const wallButton=document.createElement('button');wallButton.id='wall-view';wallButton.type='button';
+    document.body.append(wallButton);
+    const wallCss=document.createElement('style');wallCss.textContent=`#wall-view{position:fixed;right:max(10px,env(safe-area-inset-right));top:calc(max(10px,env(safe-area-inset-top)) + 58px);z-index:6;
+      display:flex;align-items:center;gap:6px;min-height:40px;padding:6px 12px;border-radius:12px;border:1px solid #cfd6c6;background:#fbfaf5f2;color:#24302a;font:600 14px system-ui;box-shadow:0 2px 8px #0002}
+      #wall-view b{font-size:18px;line-height:1}#wall-view[hidden]{display:none}`;
+    document.head.append(wallCss);
+    function paintWallButton(){const [,icon,label]=wallViews.find(v=>v[0]===wallView);wallButton.innerHTML=`<b>${icon}</b>${label}`;wallButton.title='Вид стен: стены целиком, срез или все стены опущены';}
+    paintWallButton();
+    wallButton.onclick=()=>{
+        wallView=wallViews[(wallViews.findIndex(v=>v[0]===wallView)+1)%3][0];
+        localStorage.setItem('riverside.walk.wallview',wallView);paintWallButton();
+        hint.textContent=wallView==='up'?'Стены подняты.':wallView==='cut'?'Срез: стены перед комнатой опущены, видно, что внутри.':'Все стены опущены.';hint.hidden=false;
+    };
+    function updateWallView(){
+        const building=!document.querySelector('#landscape-menu').hidden||document.querySelector('#build-bar')?.hidden===false||panelOpen();
+        wallButton.hidden=!earth.walls.size||(!building&&wallView==='up');
+        const low=globalThis.loweredWalls;low.clear();
+        if(wallView!=='up')for(const [key,w] of earth.walls){
+            if(wallView==='down'){low.add(key);continue;}
+            // lower a wall when the camera is on its outer side and a floor lies behind it
+            const alongX=w.axis==='x',plane=alongX?w.z-.5:w.x-.5,cam=alongX?camera.position.z:camera.position.x;
+            const side=cam>plane?-1:0;   // cell index on the far side
+            const far=alongX?earth.foundationAt(w.x,w.z+side):earth.foundationAt(w.x+side,w.z);
+            if(far)low.add(key);
+        }
+        const signature=wallView+':'+[...low].join('|');
+        if(signature!==wallSignature){wallSignature=signature;cottage.refreshWalls();}
+    }
     const decor=createDecor(THREE,{earth,cottage,menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});let landscapeRevision=-1;
     const updateBuiltGrid=overlay.builtGrid(scene,earth,ground);
@@ -1177,7 +1210,7 @@ ${groundDetailShader}
     let last=0, elapsed=0, stuck=0,strideSpeed=0,runningGait=false;
     function frame(now) {
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;paceRenderer(dt);fieldWind.update(elapsed);
-        furniture.update();syncPanelButton();
+        furniture.update();syncPanelButton();updateWallView();
         const editing=garden.building||garden.enabled||furniture.active||decor.active;
         const f=garden.building?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=garden.building?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));

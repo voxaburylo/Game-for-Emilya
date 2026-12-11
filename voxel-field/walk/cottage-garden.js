@@ -567,7 +567,9 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         // A door or window cuts its opening out of the section: what stays is the
         // part under the sill and the lintel above, each a closed block.
         const hole=globalThis.wallOpenings?.get(wallKey(w.x,w.z,w.axis));
-        const spans=hole?[[0,hole.bottom],[hole.top,wallHeight]].filter(([a,b])=>b-a>.01):[[0,wallHeight]];
+        // A lowered wall (cutaway view) is a low kerb so the room behind it can be seen.
+        const low=globalThis.loweredWalls?.has(wallKey(w.x,w.z,w.axis));
+        const spans=low?[[0,.42]]:hole?[[0,hole.bottom],[hole.top,wallHeight]].filter(([a,b])=>b-a>.01):[[0,wallHeight]];
         for(const [s0,s1] of spans){
             const lo=base+s0,hi=base+s1;
             g.quad(...rim.map(([x,z])=>g.point(V(x,hi,z),0xffffff,x*scale,z*scale)));
