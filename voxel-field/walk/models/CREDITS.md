@@ -41,3 +41,13 @@ The stalls, signs, survey pegs and open crates in `land.js` are original game ge
 
 The forest floor of «Сосновый бор» (`ground-forest.webp`) is the Poly Haven texture `forest_leaves_02` (CC0).
 The leafy forest bushes (`wild_bush.mesh`) are cards cut from the same oak crown atlas (`forest-oak.webp`, Poly Haven `island_tree_02`). The 3D grass blades (`grass-blades.js`) are generated in code; the meadow ground uses the Poly Haven texture `grass` from `ground-grass.webp`.
+
+# Ready-made town houses (developer mode, `city/houses/`)
+
+The houses, pavilions, gazebos, gates and the footbridge in `walk/city/houses/` are cut out of these Sketchfab packs (one GLB per building, textures shrunk to 768–1024 px, specular-glossiness turned into metal-roughness). The list of which file comes from which pack is in `walk/city-models.js`.
+
+- `tenement`, `narrow`, `townhouse`: This work is based on "European building facades" (https://sketchfab.com/3d-models/european-building-facades-4d16a815c650402a9ecdc4a270f48ec5) by bean(alwayshasbean) (https://sketchfab.com/alwayshasbean) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+- `guildhall`, `tiled`, `twin`, `brick`, `mansion`, `stone`: This work is based on "European Buildings Asset Pack 1" (https://sketchfab.com/3d-models/european-buildings-asset-pack-1-b35bb99dac624919b40fb3fdf59b438a) by EddyNL (https://sketchfab.com/EddyNL) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+- `pavilion`, `townhall`, `corner-shop`, `row`, `slim`, `flowers`, `hotel`, `red`: This work is based on "European Buildings Asset Pack 2" (https://sketchfab.com/3d-models/european-buildings-asset-pack-2-43bcba64950045d586fd571b46b573f5) by EddyNL (https://sketchfab.com/EddyNL) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+- `bandstand`, `gazebo`, `rotunda`, `gate`, `gate2`, `footbridge`: This work is based on "European Buildings Asset Pack 3" (https://sketchfab.com/3d-models/european-buildings-asset-pack-3-b4fe252345214a3ea1abc834af42944d) by EddyNL (https://sketchfab.com/EddyNL) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)
+- `villa`, `museum`: This work is based on "European Buildings Asset Pack 4" (https://sketchfab.com/3d-models/european-buildings-asset-pack-4-527d2af97314413d96f80f0f9c2ee49c) by EddyNL (https://sketchfab.com/EddyNL) licensed under CC-BY-4.0 (http://creativecommons.org/licenses/by/4.0/)

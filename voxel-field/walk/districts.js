@@ -160,8 +160,10 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
                 const dp=r.samples.filter((_,i)=>i%2===0||i===r.samples.length-1).map(s=>new T.Vector3(s.x,(s.bridge?s.y:field.mapHeight(s.x,s.z))+.6,s.z));
                 group.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(dp),dp.length,1.1,4,false),dirtM));
             }
-            const sq=new T.Mesh(new T.BoxGeometry(P.square.x1-P.square.x0,.6,P.square.z1-P.square.z0),new T.MeshStandardMaterial({color:0xcbbfa8}));
-            sq.position.set((P.square.x0+P.square.x1)/2,P.level+.3,(P.square.z0+P.square.z1)/2);group.add(sq);
+            // Площади и тротуары города (их можно менять в режиме разработчика).
+            for(const a of P.live?.areas||[]){const o=a.item;
+                const sq=new T.Mesh(new T.BoxGeometry(o.w,.6,o.d),new T.MeshStandardMaterial({color:0xcbbfa8}));
+                sq.position.set(o.x,field.mapHeight(o.x,o.z)+.3,o.z);sq.rotation.y=o.r;group.add(sq);}
         }
         const pin=color=>{const g=new T.Group();const head=new T.Mesh(new T.SphereGeometry(2.2,16,12),new T.MeshStandardMaterial({color,emissive:color,emissiveIntensity:.35}));head.position.y=9;
             const stem=new T.Mesh(new T.ConeGeometry(1.2,7,10),new T.MeshStandardMaterial({color}));stem.rotation.x=Math.PI;stem.position.y=4.5;g.add(head,stem);return g;};

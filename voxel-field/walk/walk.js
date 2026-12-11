@@ -1284,6 +1284,9 @@ ${groveShader}
     }
     const camFocus=new THREE.Vector3();
     let freeCam=false,buildZoom=1.7,walkPitch=pitch;
+    // Режим разработчика: владелец строит город (city-editor.js).
+    const cityDev=createCityEditor(THREE,scene,{city,camera,canvas,ground,message:t=>{hint.textContent=t;hint.hidden=!t;},
+        rayAt:e=>{const r=canvas.getBoundingClientRect();ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);return ray;}});
     // Centre of the foundations near the resident, with a zoom that fits them on screen.
     function buildSite(p){
         let n=0,sx=0,sz=0,minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
@@ -1303,12 +1306,13 @@ ${groveShader}
         camFocus.y=floor(camFocus.x,camFocus.z);
     }
     function adjustZoom(factor){
-        if(freeCam)buildZoom=clamp(buildZoom*factor,.45,3.4);
+        if(freeCam)buildZoom=clamp(buildZoom*factor,.45,cityDev.active?9:3.4);
         else if(fishing.cast)fishZoom=clamp(fishZoom*factor,.64,1.5);
         else zoomScale=clamp(zoomScale*factor,.38,1.85);
     }
     bindZoom(canvas,adjustZoom);
     function lookDown(e){
+        if(cityDev.active){look={x:e.clientX,y:e.clientY,moved:0,dev:cityDev.down(e,fieldPoint(e))};return;}
         if(farm.active){farm.down(fieldPoint(e));look={x:e.clientX,y:e.clientY,moved:0,farm:true};return;}
         if(garden.enabled&&!camPan){garden.begin(fieldPoint(e));movePlotBadge(e);}
         look={x:e.clientX,y:e.clientY,moved:0};
@@ -1316,6 +1320,7 @@ ${groveShader}
     function lookMove(e){
         if(!look)return;
         if(look.farm){farm.move(fieldPoint(e));return;}
+        if(look.dev){look.moved+=Math.hypot(e.clientX-look.x,e.clientY-look.y);look.x=e.clientX;look.y=e.clientY;cityDev.move(e,fieldPoint(e));return;}
         if(garden.enabled&&!camPan){if(garden.selection){garden.drag(fieldPoint(e));movePlotBadge(e);}return;}
         const dx=e.clientX-look.x,dy=e.clientY-look.y;
         look.moved+=Math.hypot(dx,dy);
@@ -1326,6 +1331,7 @@ ${groveShader}
     function lookUp(e){
         if(!look)return;
         if(look.farm){farm.up(fieldPoint(e));look=null;return;}
+        if(cityDev.active){cityDev.up(e,fieldPoint(e),look.moved<7);look=null;return;}
         if(garden.enabled&&!camPan){garden.finish(fieldPoint(e));look=null;return;}
         if(camPan&&freeCam){look=null;return;}
         if(garden.building&&!furniture.active&&!decor.active){look=null;return;}
@@ -1420,18 +1426,15 @@ ${groveShader}
     });
     collision.add((x0,z0,x1,z1,out)=>{
         if(city.busy||typeof cityPlan==='undefined')return;
-        const P=cityPlan,inside=s=>s.x+3>x0&&s.x-3<x1&&s.z+3>z0&&s.z-3<z1;
-        for(const b of P.buildings){if(b.x1<x0-1||b.x0>x1+1||b.z1<z0-1||b.z0>z1+1)continue;
-            out.push({x:(b.x0+b.x1)/2,z:(b.z0+b.z1)/2,hw:(b.x1-b.x0)/2+.06,hd:(b.z1-b.z0)/2+.06,rot:0});}
-        if(inside(P.fountain))out.push({x:P.fountain.x,z:P.fountain.z,r:P.fountain.r+.04});
-        if(inside(P.board))out.push({x:P.board.x,z:P.board.z,hw:P.board.w/2+.06,hd:P.board.d/2+.06,rot:0});
+        // Дома, фонтаны, доски, фонари, лавочки… — всё из списка города (его меняет режим разработчика).
+        const inside=s=>{const m=Math.max(s.r||0,s.hw||0,s.hd||0)+3;return s.x+m>x0&&s.x-m<x1&&s.z+m>z0&&s.z-m<z1;};
         for(const o of city.obstacles||[])if(inside(o))out.push(o);
     });
     globalThis.walkCollision=collision;   // для проверки и для других частей игры
     function frame(now) {
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;paceRenderer(dt);fieldWind.update(elapsed);
         furniture.update();syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update();net.update(dt);farm.update(dt,resident.position);
-        const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active;
+        const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
         const f=garden.building||city.busy?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=garden.building||city.busy?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
         const steering=followCamera.heading(yaw);
@@ -1636,7 +1639,7 @@ ${groveShader}
             freeCam=editing;
             if(freeCam){
                 // Entering construction: fly to the building site and look down on it.
-                walkPitch=pitch;const site=farm.active?{center:new THREE.Vector3(farm.focus(p).x,floor(farm.focus(p).x,farm.focus(p).z),farm.focus(p).z),zoom:1.5}:buildSite(p);camFocus.copy(site.center);buildZoom=site.zoom;pitch=.95;
+                walkPitch=pitch;const site=cityDev.active?{center:new THREE.Vector3(cityDev.focus().x,floor(cityDev.focus().x,cityDev.focus().z),cityDev.focus().z),zoom:4.2}:farm.active?{center:new THREE.Vector3(farm.focus(p).x,floor(farm.focus(p).x,farm.focus(p).z),farm.focus(p).z),zoom:1.5}:buildSite(p);camFocus.copy(site.center);buildZoom=site.zoom;pitch=cityDev.active?1.12:.95;
             }else pitch=walkPitch;
         }
         if(freeCam&&(f||h)){

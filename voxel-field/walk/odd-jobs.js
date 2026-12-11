@@ -21,7 +21,7 @@ function createOddJobs(city,earth,{message,react}){
     arrow.rotation.x=Math.PI;arrow.visible=false;
     city.root.parent?.add(ring,arrow);
     const groundY=typeof cityPlan!=='undefined'?cityPlan.level+.2:0;
-    const spot=d=>({x:d.x,z:d.z+d.s*1.6});
+    const spot=d=>({x:d.x+(d.ox??0)*1.6,z:d.z+(d.oz??d.s)*1.6});
 
     // Строка задания вверху доски объявлений.
     const row=document.createElement('div');row.className='cb-job';row.id='odd-job';
@@ -56,7 +56,10 @@ function createOddJobs(city,earth,{message,react}){
 
     function update(p){
         if(!job){ring.visible=arrow.visible=false;return;}
-        const d=doors[job.left[0]],s=spot(d);
+        const d=doors[job.left[0]];
+        // Город перестроили (режим разработчика): старое задание больше не подходит.
+        if(!d||job.left.some(i=>!doors[i])){job=null;save();render();ring.visible=arrow.visible=false;return;}
+        const s=spot(d);
         ring.visible=arrow.visible=true;ring.position.set(s.x,groundY,s.z);
         arrow.position.set(s.x,groundY+2.0+.2*Math.sin(Date.now()/300),s.z);arrow.rotation.y+=.03;
         ring.material.opacity=.6+.3*Math.sin(Date.now()/250);

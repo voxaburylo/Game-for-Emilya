@@ -1,0 +1,51 @@
+-- Город, который строит владелец в режиме разработчика (voxel-field/walk/city-editor.js).
+-- city_layout: один ряд с городом (список вещей), его читают все игроки.
+-- city_secret: хеш пароля разработчика (bcrypt). Прочитать его нельзя никому: правил нет.
+-- Поменять город можно только функцией save_city_layout с верным паролем.
+create extension if not exists pgcrypto with schema extensions;
+
+create table if not exists public.city_layout(
+    id int primary key default 1 check (id=1),
+    data jsonb not null,
+    updated_at timestamptz not null default now()
+);
+alter table public.city_layout enable row level security;
+drop policy if exists "anyone can read the city" on public.city_layout;
+create policy "anyone can read the city" on public.city_layout for select using (true);
+
+create table if not exists public.city_secret(
+    id int primary key default 1 check (id=1),
+    hash text not null
+);
+alter table public.city_secret enable row level security;
+
+create or replace function public.city_dev_check(code text) returns boolean
+language sql security definer set search_path='' stable as $$
+    select exists(select 1 from public.city_secret s where s.hash=extensions.crypt(coalesce(code,''),s.hash));
+$$;
+
+create or replace function public.save_city_layout(code text,layout jsonb) returns timestamptz
+language plpgsql security definer set search_path='' as $$
+declare t timestamptz;
+begin
+    if not public.city_dev_check(code) then raise exception 'wrong code'; end if;
+    if jsonb_typeof(layout->'items')<>'array' or pg_column_size(layout)>3000000 then raise exception 'bad layout'; end if;
+    insert into public.city_layout(id,data,updated_at) values(1,layout,now())
+        on conflict(id) do update set data=excluded.data,updated_at=excluded.updated_at
+        returning updated_at into t;
+    return t;
+end $$;
+
+revoke all on function public.city_dev_check(text) from public;
+revoke all on function public.save_city_layout(text,jsonb) from public;
+grant execute on function public.city_dev_check(text) to anon,authenticated;
+grant execute on function public.save_city_layout(text,jsonb) to anon,authenticated;
+
+-- Игроки с открытой игрой видят новый город сразу.
+do $$ begin
+    alter publication supabase_realtime add table public.city_layout;
+exception when duplicate_object then null; end $$;
+
+-- Пароль задаётся отдельно (в репозитории его нет):
+-- insert into public.city_secret(id,hash) values(1,extensions.crypt('ПАРОЛЬ',extensions.gen_salt('bf',10)))
+--     on conflict(id) do update set hash=excluded.hash;
