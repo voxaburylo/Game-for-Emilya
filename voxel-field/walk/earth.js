@@ -153,16 +153,19 @@ function forestEarth(world){
     const left=world.x-.5,top=world.z-.5,delta=new Float32Array(cols*rows);
     const changed=new Set(),beds=new Map(),landscape=new Map(),storage='riverside.walk.earth.v1';
     const water=riverLevel+.17;
+    const grades=new Float32Array(cols*rows),graded=new Set();
+    const rocks=new Set(world.plants.filter(p=>p[2]==='wild_rock').map(p=>p[0]+','+p[1]));
     let pending=null,hole=null,revision=0,terrainRevision=0;
     function coords(i){return {x:left+(i%cols)*.5,z:top+Math.floor(i/cols)*.5};}
-    function offset(x,z){
+    function offset(x,z,samples=delta){
         const u=clamp(x-left,0,world.width-1.0001),v=clamp(z-top,0,world.depth-1.0001);
         const col=Math.floor(u),row=Math.floor(v),k=(2*row+1)*cols+2*col+1;
         const a=2*(u-col)-1,b=2*(v-row)-1,ax=Math.abs(a),az=Math.abs(b);
         const dx=Math.sign(a),dz=Math.sign(b)*cols;
-        const corner=delta[k+dx+dz],middle=delta[k+(ax>=az?dx:dz)];
-        return (1-Math.max(ax,az))*delta[k]+Math.abs(ax-az)*middle+Math.min(ax,az)*corner;
+        const corner=samples[k+dx+dz],middle=samples[k+(ax>=az?dx:dz)];
+        return (1-Math.max(ax,az))*samples[k]+Math.abs(ax-az)*middle+Math.min(ax,az)*corner;
     }
+    function gradeOffset(x,z){return graded.size?offset(x,z,grades):0;}
     let lastSave=null;
     function save(){
         try{
@@ -171,7 +174,7 @@ function forestEarth(world){
             if((localStorage.getItem(storage)??null)!==lastSave){
                 globalThis.location?.reload();return false;
             }
-            const next=JSON.stringify({family,piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],beds:[...beds.values()],cells:Array.from(changed,k=>[k,delta[k]]),pending});
+            const next=JSON.stringify({family,piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],beds:[...beds.values()],grades:Array.from(graded,k=>[k,grades[k]]),cells:Array.from(changed,k=>[k,delta[k]]),pending});
             localStorage.setItem(storage,next);lastSave=next;return true;
         }catch{return false;}
     }
@@ -206,6 +209,50 @@ function forestEarth(world){
             }
         }
         return points;
+    }
+    function gradeable(x,z){
+        if(x<left+2||z<top+2||x>left+(cols-1)*.5-2||z>top+(rows-1)*.5-2)return false;
+        if(surveyHeight(world,x,z)<water)return false;
+        // Preserve the shared rim of occupied cells as well as their centres.
+        for(let j=Math.ceil(z-1);j<=z+1;j++)for(let i=Math.ceil(x-1);i<=x+1;i++){
+            const key=i+','+j;
+            if(rocks.has(key)||treeAt(i,j))return false;
+            if(Math.abs(x-i)<=.5&&Math.abs(z-j)<=.5&&(beds.has(key)||landscape.has(key)||piles.has(key)))return false;
+        }
+        return true;
+    }
+    function levelStroke(points,radius,height){
+        const weights=new Map(),previous=new Map();
+        const reach=radius+1.25;
+        function dab(x,z){
+            for(const [k] of brush(x,z,reach)){
+                const p=coords(k),t=clamp((reach-Math.hypot(p.x-x,p.z-z))/1.25,0,1);
+                const w=t*t*(3-2*t);
+                if(w>(weights.get(k)||0))weights.set(k,w);
+            }
+        }
+        for(let i=0;i<points.length;i++){
+            const b=points[i],a=points[i-1]||b;
+            const steps=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)/.4));
+            for(let j=1;j<=steps;j++)dab(a.x+(b.x-a.x)*j/steps,a.z+(b.z-a.z)*j/steps);
+        }
+        let eligible=false;
+        for(const [k,w] of weights){
+            const {x,z}=coords(k);
+            if(!gradeable(x,z))continue;
+            eligible=true;
+            const change=(height-surveyHeight(world,x,z))*w;
+            if(Math.abs(change)<.0001)continue;
+            previous.set(k,grades[k]);grades[k]+=change;graded.add(k);
+        }
+        if(previous.size){
+            if(!save()){
+                for(const [k,v] of previous){grades[k]=v;if(v===0)graded.delete(k);}
+                return 'error';
+            }
+            terrainRevision++;revision++;
+        }
+        return eligible?'level':'blocked';
     }
     function workable(x,z,ignoreTree=null){
         if(piles.has(Math.round(x)+','+Math.round(z)))return false;
@@ -285,7 +332,7 @@ function forestEarth(world){
         const lip=.030*Math.max(0,1-Math.abs(r-.79)/.21);
         return hole.amount*(hollow+lip);
     }
-    world.earth={offset:(x,z)=>offset(x,z)+soilHeight(bedAt(x,z),x,z)+holeOffset(x,z)};
+    world.earth={offset:(x,z)=>offset(x,z)+gradeOffset(x,z)+soilHeight(bedAt(x,z),x,z)+holeOffset(x,z)};
     let imprintRevision=0;
     const dirtyPatches=new Set();
     let turning=null,turnTime=0;
@@ -371,6 +418,9 @@ function forestEarth(world){
                 if(valid(n))family[group][key]=group==='satiety'?Math.min(100,n):n;
             }
         }
+        for(const [k,v] of data?.grades||[]){
+            if(Number.isInteger(k)&&k>=0&&k<grades.length&&Number.isFinite(v)){grades[k]=v;graded.add(k);}
+        }
         for(const [k,v] of data?.cells||[]){
             if(Number.isInteger(k)&&k>=0&&k<delta.length&&Number.isFinite(v)&&v>=-1&&v<100){delta[k]=v;changed.add(k);}
         }
@@ -441,7 +491,7 @@ function forestEarth(world){
         }
         revision++;return true;
     }
-    return {family,buyTool,piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {family,buyTool,piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -452,30 +502,39 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     menu.hidden=true;
     const tools=Object.keys(landscapePrices);
     const cornerButton=document.querySelector('#corner-mode');
+    const brushControls=document.querySelector('#level-controls'),sizeInput=document.querySelector('#level-size');
+    const resetHeight=document.querySelector('#level-reset');
+    let stroke=null,targetHeight=null;
+    resetHeight.onclick=()=>{
+        cancel();targetHeight=null;
+        message('Коснись свободной земли на нужной высоте.');
+    };
     let singleCell=false,byCorners=false;
     let mode='walk',job=null,flying=null,queue=[],selection=null,done=0,skipped=0;
     const ground=(x,z)=>surveyHeight(world,x,z);
     const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
     function message(s){hint.textContent=s;hint.hidden=false;}
     function cancel(){
+        if(stroke){stroke=null;overlay.showBrush(null);}
         if(job?.volume&&!flying)earth.deposit();
         earth.closeHole();if(selection)overlay.cancel();badge.hidden=true;
         job=null;queue=[];selection=null;done=skipped=0;
     }
     function selectMode(value){
         cancel();interruptFishing();walkTo(null);singleCell=false;byCorners=false;mode=value;
+        targetHeight=null;brushControls.hidden=value!=='level-land';
         updateCornerButton();
         cancelArea.hidden=value==='walk'||tools.includes(value);
-        cancelArea.textContent=value==='axe'?'Убрать топор':'Отменить выделение';
+        cancelArea.textContent=value==='level-land'?'Готово':value==='axe'?'Убрать топор':'Отменить выделение';
         design.setAttribute('aria-pressed',String(tools.includes(value)));
         menu.hidden=true;design.setAttribute('aria-expanded','false');
         for(const option of menu.querySelectorAll('button[data-tool]'))option.setAttribute('aria-pressed',String(value===option.dataset.tool));
         design.textContent=tools.includes(value)?'Готово':'Предметы';
-        message(value==='walk'?'Коснись тропы, чтобы идти, или воды, чтобы рыбачить.':
+        message(value==='level-land'?'Начни мазок на нужной высоте. Проведи кистью и отпусти, чтобы выровнять землю.':value==='walk'?'Коснись тропы, чтобы идти, или воды, чтобы рыбачить.':
             borderMaterials.includes(value)||value==='unedge'?'Выбери клумбу для бордюра.':tools.includes(value)?'Коснись земли или выдели участок для оформления.':value==='dig'?'Коснись клетки или протяни палец, чтобы вскопать грядку.':'Выдели вскопанные клетки для посева.');
     }
     function updateCornerButton(){
-        cornerButton.hidden=mode==='walk'||singleCell;
+        cornerButton.hidden=mode==='walk'||mode==='level-land'||singleCell;
         cornerButton.setAttribute('aria-pressed',String(byCorners));
     }
     cornerButton.onclick=()=>{
@@ -552,6 +611,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             showPage(currentPage.dataset.page);shopNote.textContent=handTools[id].name+' теперь в рюкзаке.';shopNote.hidden=false;return;
         }
         if((action==='axe'&&!earth.family.tools.axe)||(action==='dig-one'&&!earth.family.tools.spade))return;
+        if(action==='level-land'){selectMode(action);return;}
         if(action==='axe'){
             selectMode('axe');singleCell=true;updateCornerButton();message('Коснись дерева, которое хочешь срубить.');return;
         }
@@ -570,6 +630,13 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     }
     function begin(p){
         if(mode==='walk'||!p)return false;
+        if(mode==='level-land'){
+            cancel();walkTo(null);interruptFishing();
+            if(!earth.gradeable(p.x,p.z)){message('Начни мазок на свободной сухой земле.');return false;}
+            const radius=Number(sizeInput.value)||2;
+            stroke={points:[{x:p.x,z:p.z}],height:targetHeight??ground(p.x,p.z),radius};
+            overlay.showBrush(stroke);hint.hidden=true;return true;
+        }
         if(selection?.awaitingCorner){
             selection.awaitingCorner=false;selection.secondCorner=true;
             drag(p);hint.hidden=true;return true;
@@ -579,6 +646,13 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         overlay.begin(selection.a);updateBadge();badge.hidden=false;hint.hidden=true;return true;
     }
     function drag(p){
+        if(stroke&&p){
+            const last=stroke.points[stroke.points.length-1];
+            if(Math.hypot(last.x-p.x,last.z-p.z)>.09){
+                stroke.points.push({x:p.x,z:p.z});overlay.showBrush(stroke);
+            }
+            return;
+        }
         if(!selection||!p||singleCell)return;
         const b=cell(p);
         if(b.x===selection.b.x&&b.z===selection.b.z)return;
@@ -595,6 +669,15 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         return out;
     }
     function finish(p){
+        if(stroke){
+            drag(p);
+            const result=earth.levelStroke(stroke.points,stroke.radius,stroke.height);
+            if(result==='level')targetHeight=stroke.height;
+            stroke=null;overlay.showBrush(null);
+            message(result==='level'?'Площадка выровнена. Продолжай на той же высоте.':
+                result==='blocked'?'Выбери свободную землю.':'Мазок не сохранился. Попробуй ещё раз.');
+            return;
+        }
         if(!selection||selection.awaitingCorner)return;
         drag(p);
         if(byCorners&&!selection.secondCorner&&selection.a.x===selection.b.x&&selection.a.z===selection.b.z){
@@ -797,7 +880,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         selectMode(tool);byCorners=true;updateCornerButton();
         message('Протяни палец по участку или коснись двух противоположных углов.');
     }
-    return {pickup,chop,get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return selection;},get building(){return tools.includes(mode)||!menu.hidden;},get enabled(){return mode!=='walk'&&mode!=='axe';},get action(){return job?.started?job:null;},get flying(){return flying;}};
+    return {pickup,chop,get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return stroke||selection;},get building(){return tools.includes(mode)||!menu.hidden;},get enabled(){return mode!=='walk'&&mode!=='axe';},get action(){return job?.started?job:null;},get flying(){return flying;}};
 }
 
 function restTool(tool,body,pose){
@@ -837,7 +920,8 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
     let seenImprint=-1;
     function refresh(){
         for(const [key,entries] of undergrowth){
-            const covered=earth.beds.has(key)||earth.landscape.has(key);
+            const [x,z]=key.split(',').map(Number);
+            const covered=earth.beds.has(key)||earth.landscape.has(key)||Math.abs(earth.gradeOffset(x,z))>.025;
             if(covered&&!hidden.has(key)){
                 const original=[];
                 for(const [mesh,index] of entries){
@@ -881,13 +965,14 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
                 start++;
             }
         }
-        for(const k of earth.changed){
+        const edited=new Set([...earth.changed,...earth.graded]);
+        for(const k of edited){
             const p=earth.coords(k);vertices.setY(k,ground(p.x,p.z)-earth.holeOffset(p.x,p.z));
         }
         // Only disturbed terrain needs half-metre triangles. Undisturbed meadow
         // keeps its coarse mesh, with a shared midpoint at each refined edge.
         const fine=new Set(),w=world.width-1,h=world.depth-1,stride=earth.cols;
-        for(const k of earth.changed){
+        for(const k of edited){
             const i=Math.floor(k%stride/2),j=Math.floor(Math.floor(k/stride)/2);
             for(let z=Math.max(0,j-1);z<=Math.min(h-1,j+1);z++)
                 for(let x=Math.max(0,i-1);x<=Math.min(w-1,i+1);x++)fine.add(z*w+x);

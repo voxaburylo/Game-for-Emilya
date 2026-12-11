@@ -9,6 +9,8 @@ function createPlotSelection(){
     const uniforms={plotRect:{value:bounds},plotAlpha:{value:0},plotFlash:{value:0},plotHeight:{value:720}};
     const reduced=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
     let anchor=null,last=null,state='off',age=0,fadeStart=0,context=null,lastTick=-1;
+    let brush=null,brushVersion=0;
+    function showBrush(next){brush=next;brushVersion++;}
     function rectangle(x,z){
         goal[0]=Math.min(anchor.x,x)-.5;goal[1]=Math.min(anchor.z,z)-.5;
         goal[2]=Math.max(anchor.x,x)+.5;goal[3]=Math.max(anchor.z,z)+.5;
@@ -115,8 +117,30 @@ function createPlotSelection(){
         const material=new THREE.LineBasicMaterial({color:0xf5fff8,transparent:true,depthTest:false,depthWrite:false});
         const lines=new THREE.LineSegments(new THREE.BufferGeometry(),material);
         lines.renderOrder=20;lines.frustumCulled=false;lines.visible=false;scene.add(lines);
+        const cursor=new THREE.LineSegments(new THREE.BufferGeometry(),material.clone());
+        cursor.frustumCulled=false;cursor.renderOrder=21;cursor.visible=false;scene.add(cursor);
+        let lastBrush=-1;
+        function updateBrush(){
+            cursor.visible=!!brush;
+            if(!brush||lastBrush===brushVersion)return;
+            lastBrush=brushVersion;
+            const points=[],path=brush.points,end=path[path.length-1];
+            const add=(x,z)=>points.push(x,ground(x,z)+.09,z);
+            for(let i=0;i<48;i++){
+                for(const n of [i,i+1]){
+                    const a=n*Math.PI/24;
+                    add(end.x+brush.radius*Math.cos(a),end.z+brush.radius*Math.sin(a));
+                }
+            }
+            for(let i=1;i<path.length;i++){
+                const a=path[i-1],b=path[i];add(a.x,a.z);add(b.x,b.z);
+            }
+            cursor.geometry.dispose();cursor.geometry=new THREE.BufferGeometry();
+            cursor.geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+        }
         let previous='';
         return ()=>{
+            updateBrush();
             const alpha=uniforms.plotAlpha.value;
             if(alpha<=.001){lines.visible=false;return;}
             const key=goal.join(',')+'/'+earth.revision;
@@ -139,6 +163,14 @@ function createPlotSelection(){
         };
     }
     function drawMap(ctx){
+        if(brush){
+            const path=brush.points,end=path[path.length-1];
+            ctx.save();ctx.lineWidth=.12;ctx.strokeStyle='#f7fff4';ctx.fillStyle='rgba(230,254,220,.17)';
+            ctx.beginPath();ctx.arc(end.x,end.z,brush.radius,0,Math.PI*2);ctx.fill();ctx.stroke();
+            ctx.beginPath();ctx.moveTo(path[0].x,path[0].z);
+            for(const p of path)ctx.lineTo(p.x,p.z);
+            ctx.stroke();ctx.restore();
+        }
         const alpha=uniforms.plotAlpha.value;if(alpha<.001)return;
         const [x,z,r,t]=bounds,w=r-x,h=t-z,flash=uniforms.plotFlash.value;
         ctx.save();ctx.globalAlpha*=alpha;ctx.lineJoin='round';
@@ -154,5 +186,5 @@ function createPlotSelection(){
         ctx.stroke();ctx.restore();
         ctx.strokeStyle='rgba(255,255,252,.97)';ctx.lineWidth=.155+.055*flash;ctx.strokeRect(x,z,w,h);ctx.restore();
     }
-    return {begin,drag,finish,cancel,update,applyShader,drawMap,builtGrid};
+    return {showBrush,begin,drag,finish,cancel,update,applyShader,drawMap,builtGrid};
 }

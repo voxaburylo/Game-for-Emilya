@@ -56,3 +56,8 @@
 #job-note:empty{display:none}
 [data-art="yard-axe"]{--sheet:url(models/wood-axe.webp)}
 [data-art="yard-lumber"]{--sheet:url(models/wood-log.webp)}
+
+#level-controls:not([hidden]){position:fixed;z-index:3;top:calc(max(10px,env(safe-area-inset-top)) + 56px);left:max(10px,env(safe-area-inset-left));display:flex;align-items:center;gap:5px;padding:3px 6px;border-radius:12px;background:#faf9f1;color:#264c3b;font:600 13px system-ui}
+#level-controls select,#level-controls button{min-height:40px;color:inherit;font:inherit}
+#level-controls select{background:transparent;border:0}#level-controls button{padding:4px 8px;border-radius:8px;background:#e5ecdf}
+body:has(#level-controls:not([hidden])) :is(#pad,#harvest-pins){display:none}

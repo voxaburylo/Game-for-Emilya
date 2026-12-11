@@ -358,7 +358,7 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
             const copies=d2<25?(low?2:4):d2<81?(low?1:3):1;
             for(let i=0;i<copies;i++){
                 const px=gx+(hash(gx,gz,i*7)-.5)*.95, pz=gz+(hash(gx,gz,i*7+1)-.5)*.95;
-                if(Math.abs(earth.offset(px,pz))>.025)continue;
+                if(Math.abs(earth.offset(px,pz))>.025||Math.abs(earth.gradeOffset(px,pz))>.025)continue;
                 const y=ground(px,pz);
                 if(y<riverLevel+.13)continue;
                 const meadow=clamp((sandMargin(px,pz,y)+.15)/1.4,0,1);

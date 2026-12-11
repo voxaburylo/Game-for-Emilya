@@ -177,6 +177,23 @@ async function mapWalk(world,earth,poses) {
     const cycles={idle:0,walk:1,run:2,browse:3};
     let stridePhase=0,swimPhase=0,facing=1;
     const wildlife=createWildlife(world),motionState=residentMotion();
+    const gradedMap=document.createElement('canvas');
+    gradedMap.width=earth.cols;gradedMap.height=earth.rows;
+    const gradedContext=gradedMap.getContext('2d');
+    let mapTerrainRevision=-1;
+    function drawGrading(){
+        if(!earth.graded.size)return;
+        if(mapTerrainRevision!==earth.terrainRevision){
+            gradedContext.clearRect(0,0,earth.cols,earth.rows);
+            for(const k of earth.graded){
+                const p=earth.coords(k),amount=Math.abs(earth.gradeOffset(p.x,p.z));
+                gradedContext.fillStyle='rgba(175,149,98,'+Math.min(.42,amount*1.8)+')';
+                gradedContext.fillRect(k%earth.cols,Math.floor(k/earth.cols),1,1);
+            }
+            mapTerrainRevision=earth.terrainRevision;
+        }
+        ctx.drawImage(gradedMap,world.x-.75,world.z-.75,earth.cols*.5,earth.rows*.5);
+    }
     const overview=Array.from(world.plants).filter(row=>row[2].startsWith('forest_'));
     let x=-4,z=36,dx=0,dz=0,target=null,active=null;
     const walkTo=p=>{target=p?[p.x,p.z]:null;if(!p)motionState.stop();hint.hidden=true;};
@@ -233,7 +250,7 @@ async function mapWalk(world,earth,poses) {
     function mapUp(e){
         const start=tapStart;tapStart=null;
         if(!start||garden.building&&!garden.enabled)return;
-        if(garden.selection){garden.finish(plotPoint(e));return;}
+        if(garden.enabled){garden.finish(plotPoint(e));return;}
         if(Math.hypot(e.clientX-start.x,e.clientY-start.y)>8)return;
         const {x:tx,z:tz}=mapPoint(e);
         const now=performance.now()/1000,f=fishing.cast;
@@ -286,6 +303,7 @@ async function mapWalk(world,earth,poses) {
         const viewW=(Math.abs(cosine)*w+Math.abs(sine)*h)/scale;
         const viewH=(Math.abs(sine)*w+Math.abs(cosine)*h)/scale;
         ctx.drawImage(atlas,world.x-.5,world.z-.5,world.width-1,world.depth-1);
+        drawGrading();
         drawCottageGardenMap(ctx,earth,ground,x,z,viewW,viewH,'ground');
         const digging=garden.action?.kind==='dig'?garden.action:null;
         if(digging&&!earth.bedAt(digging.x,digging.z))
