@@ -439,6 +439,35 @@ async function play() {
     // cut, so the smaller mip levels stay green and distant crowns stay steady.
     const cutout=(map,side=THREE.DoubleSide)=>new THREE.MeshLambertMaterial({map,side,alphaTest:.4});
     const breeze={value:0},sunView={value:new THREE.Vector3(0,1,0)};
+    // Physical contact with the forest: trunks and rocks are solid, bushes bend away
+    // from the resident and slow them down, a bumped tree shakes its crown.
+    const walker={value:new THREE.Vector3(0,-99,0)},treeBump={value:new THREE.Vector4(0,0,-100,0)};
+    const solids=new Map(),brush=new Map(),cellOf=(x,z)=>Math.floor(x/4)+','+Math.floor(z/4);
+    const trunkRadius={forest_oak:.42,forest_birch:.24,forest_pine:.32,forest_spruce:.36,wild_rock:.5};
+    const brushRadius={wild_berry:.55,wild_fern:.5,wild_heather:.42,wild_flowers:.3,wild_grass:.3};
+    for(const [x,z,type] of world.plants){
+        const r=trunkRadius[type],b=brushRadius[type],key=cellOf(x,z);
+        if(r){if(!solids.has(key))solids.set(key,[]);solids.get(key).push([x,z,r,type!=='wild_rock']);}
+        if(b){if(!brush.has(key))brush.set(key,[]);brush.get(key).push([x,z,b]);}
+    }
+    function nearby(map,x,z,fn){
+        const cx=Math.floor(x/4),cz=Math.floor(z/4);
+        for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){const list=map.get((cx+i)+','+(cz+j));if(list)for(const e of list)fn(e);}
+    }
+    // Push the body out of trunks and rocks so it slides around them, not through.
+    function collide(p,body){
+        let bumped=null;
+        for(let pass=0;pass<2;pass++)nearby(solids,p.x,p.z,([x,z,r,tree])=>{
+            const dx=p.x-x,dz=p.z-z,d=Math.hypot(dx,dz),min=r+body;
+            if(d<min&&d>1e-4){p.x=x+dx/d*min;p.z=z+dz/d*min;if(tree)bumped=[x,z];}
+        });
+        return bumped;
+    }
+    function thicket(x,z){
+        let drag=0;
+        nearby(brush,x,z,([bx,bz,r])=>{const d=Math.hypot(x-bx,z-bz);if(d<r+.25)drag=Math.max(drag,1-d/(r+.25));});
+        return drag;
+    }
     const waves=riverSurface();
     const disturbances=waves.ripples.map(()=>new THREE.Vector4(0,0,-100,0));
     const waterPlane=new THREE.Plane(new THREE.Vector3(0,1,0),-riverLevel),waterHit=new THREE.Vector3();
@@ -515,12 +544,15 @@ async function play() {
         const isTree=type.startsWith('forest_');
         const isGrass=type.startsWith('wild_')&&type!=='wild_rock';
         if(isTree||isGrass) mesh.material.onBeforeCompile=shader=>{
-            shader.uniforms.windTime=breeze;
+            shader.uniforms.windTime=breeze;shader.uniforms.walker=walker;shader.uniforms.treeBump=treeBump;
+            const touch=isTree
+                ?'{vec2 off=instanceMatrix[3].xz-treeBump.xy;float age=windTime-treeBump.z;if(dot(off,off)<.04&&age>0.&&age<2.5){float k=treeBump.w*exp(-2.2*age)*sin(age*13.);transformed.x+=crown*k*.5;transformed.z+=crown*k*.3;}}'
+                :'{vec2 away=instanceMatrix[3].xz-walker.xz;float d=length(away);float near=1.-smoothstep(.15,1.05,d);if(near>0.){vec2 dir=away/max(d,.05);transformed.xz+=dir*crown*near*.38;transformed.y-=crown*near*.12;}}';
             const sway=isTree
                 ?'float crown=smoothstep(2.,9.,position.y); transformed.x+=crown*(.065*sin(windTime+instanceMatrix[3].x*.6)+.032*sin(2.2*windTime+position.z));'
                 :'float crown=smoothstep(0.,.9,position.y); transformed.x+=crown*.045*sin(1.7*windTime+instanceMatrix[3].x*.9+instanceMatrix[3].z*.4); transformed.z+=crown*.03*sin(2.3*windTime+instanceMatrix[3].z);';
-            shader.vertexShader='uniform float windTime;varying float leafHeight;varying vec3 leafTint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-                '#include <begin_vertex>\n'+sway+'\nleafHeight=crown;float seed=fract(sin(dot(instanceMatrix[3].xz,vec2(12.9898,78.233)))*43758.5453);leafTint=mix(vec3(.90,1.,.86),vec3(1.08,1.02,.82),seed);');
+            shader.vertexShader='uniform float windTime;uniform vec3 walker;uniform vec4 treeBump;varying float leafHeight;varying vec3 leafTint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+                '#include <begin_vertex>\n'+sway+touch+'\nleafHeight=crown;float seed=fract(sin(dot(instanceMatrix[3].xz,vec2(12.9898,78.233)))*43758.5453);leafTint=mix(vec3(.90,1.,.86),vec3(1.08,1.02,.82),seed);');
             shader.fragmentShader='varying float leafHeight;varying vec3 leafTint;\n'+shader.fragmentShader
                 .replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=leafTint*mix(.62,1.08,leafHeight);')
                 .replace('#include <opaque_fragment>','outgoingLight+=diffuseColor.rgb*vec3(.20,.24,.08)*leafHeight;\n#include <opaque_fragment>');
@@ -678,7 +710,7 @@ async function play() {
     window.addEventListener('keyup',e=>keys.delete(e.code));
     window.addEventListener('blur',()=>{keys.clear();release();look=null;});
     const stepSoil=soilFootsteps(earth);
-    let last=0, elapsed=0;
+    let last=0, elapsed=0, stuck=0;
     function frame(now) {
         const dt=last?Math.min(.15,(now-last)/1000):0;last=now;elapsed+=dt;
         if(look?.fieldEvent&&garden.selection){
@@ -699,8 +731,19 @@ async function play() {
         const pace=movement.speed;
         if(pace>.01){
             const step=remaining===null?dt:Math.min(dt,remaining/pace);
-            p.x=clamp(p.x+movement.vx*step,x0+3,x0+width-4);
-            p.z=clamp(p.z+movement.vz*step,z0+3,z0+depth-4);
+            // Ground physics: uphill is slower, downhill a little faster, a cliff
+            // steeper than about 40 degrees cannot be climbed; bushes hold the legs back.
+            const ahead=.45/pace,nx=p.x+movement.vx*ahead,nz=p.z+movement.vz*ahead;
+            const grade=(ground(nx,nz)-ground(p.x,p.z))/.45;
+            let terrain=grade>0?1/(1+grade*1.6):1+Math.min(.25,-grade*.5);
+            if(grade>.85)terrain=0;
+            terrain*=1-.42*thicket(p.x,p.z);
+            p.x=clamp(p.x+movement.vx*step*terrain,x0+3,x0+width-4);
+            p.z=clamp(p.z+movement.vz*step*terrain,z0+3,z0+depth-4);
+            const bx=p.x,bz=p.z,bumped=collide(p,.28);
+            // A tapped spot behind a trunk or up a cliff: give up instead of pushing forever.
+            if(target){stuck=(Math.hypot(p.x-bx+movement.vx*step*terrain,p.z-bz+movement.vz*step*terrain)<pace*step*.25)?stuck+dt:0;if(stuck>.9){target=null;motionState.stop();stuck=0;}}
+            if(bumped&&(treeBump.value.x!==bumped[0]||elapsed-treeBump.value.z>1.2))treeBump.value.set(bumped[0],bumped[1],elapsed,Math.min(.35,pace*.09));
             const desired=Math.atan2(movement.vx,movement.vz)+Math.PI;
             const turn=Math.atan2(Math.sin(desired-resident.rotation.y),Math.cos(desired-resident.rotation.y));
             resident.rotation.y+=clamp(turn,-dt*9,dt*9);
@@ -825,7 +868,7 @@ async function play() {
         },fishing);
         rewardPoint.copy(p);rewardPoint.y+=2.05;rewardPoint.project(camera);
         fishing.positionReward((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2,now/1000);
-        followSun(p);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);renderer.render(scene,camera);requestAnimationFrame(frame);
+        walker.value.copy(p);followSun(p);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);renderer.render(scene,camera);requestAnimationFrame(frame);
     }
     canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();statusBox.hidden=false;statusBox.textContent='Система приостановила 3D. Обнови страницу для продолжения.';});
     frame(performance.now());statusBox.hidden=true;
