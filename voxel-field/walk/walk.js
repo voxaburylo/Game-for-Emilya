@@ -42,6 +42,14 @@ function residentMotion(){
         const wanted=pressure*(wade+(2.55-wade)*swim);
         const length=Math.hypot(dx,dz)||1;
         const tx=dx/length*wanted,tz=dz/length*wanted;
+        if(remaining===null){
+            // Manual steering changes heading immediately, while stride speed eases up.
+            if(pressure<.04){stop();return {vx:0,vz:0,speed:0};}
+            const previous=Math.hypot(vx,vz);
+            const speed=previous+clamp(wanted-previous,-24*dt,16*dt);
+            vx=dx/length*speed;vz=dz/length*speed;
+            return {vx,vz,speed};
+        }
         const diff=Math.hypot(tx-vx,tz-vz);
         const acceleration=pressure<.04?14:swim>.5?4.4:6.2;
         const factor=diff?Math.min(1,dt*acceleration/diff):1;
@@ -49,6 +57,40 @@ function residentMotion(){
         return {vx,vz,speed:Math.hypot(vx,vz)};
     }
     return {update,stop};
+}
+
+function bindWalkStick(onStart,onStop){
+    const axes={right:0,forward:0};
+    let pointer=null,centerX=0,centerY=0,radius=1;
+    function rest(){
+        const moving=axes.right!==0||axes.forward!==0;
+        axes.right=axes.forward=0;stick.style.transform='';
+        if(moving)onStop();
+    }
+    function move(e){
+        if(e.pointerId!==pointer)return;
+        const x=(e.clientX-centerX)/radius,y=(centerY-e.clientY)/radius;
+        const distance=Math.hypot(x,y);
+        const pressure=clamp((distance-.08)/.92,0,1);
+        if(!pressure){rest();return;}
+        if(!axes.right&&!axes.forward)onStart();
+        axes.right=x/distance*pressure;axes.forward=y/distance*pressure;
+        stick.style.transform='translate('+axes.right*radius+'px,'+(-axes.forward*radius)+'px)';
+    }
+    function release(){pointer=null;rest();}
+    function finish(e){if(e.pointerId===pointer)release();}
+    pad.onpointerdown=e=>{
+        if(pointer!==null||e.button!==0)return;
+        const r=pad.getBoundingClientRect();
+        centerX=r.left+r.width/2;centerY=r.top+r.height/2;
+        radius=Math.max(1,(Math.min(r.width,r.height)-stick.offsetWidth)/2);
+        pointer=e.pointerId;pad.setPointerCapture(pointer);move(e);
+    };
+    pad.onpointermove=move;
+    pad.onpointerup=pad.onpointercancel=pad.onlostpointercapture=finish;
+    window.addEventListener('blur',release);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)release();});
+    return axes;
 }
 
 function movePlotBadge(e){
@@ -195,7 +237,7 @@ async function mapWalk(world,earth,poses) {
         ctx.drawImage(gradedMap,world.x-.75,world.z-.75,earth.cols*.5,earth.rows*.5);
     }
     const overview=Array.from(world.plants).filter(row=>row[2].startsWith('forest_'));
-    let x=-4,z=36,dx=0,dz=0,target=null,active=null;
+    let x=-4,z=36,target=null;
     const walkTo=p=>{target=p?[p.x,p.z]:null;if(!p)motionState.stop();hint.hidden=true;};
     const fishing=fishingTrip(world,earth,()=>({x,z}),walkTo,undefined,()=>garden.showPage('tools'));
     const garden=gardenWork(world,earth,poses,()=>({x,z}),walkTo,()=>fishing.interrupt(),overlay);
@@ -220,15 +262,9 @@ async function mapWalk(world,earth,poses) {
         const wx=world.x+i,wz=world.z+j;
         if(surveyHeight(world,wx,wz)<riverLevel-.5)currents.push([wx,wz]);
     }
-    function steer(e){
-        garden.cancel();fishing.interrupt();
-        const r=pad.getBoundingClientRect(), a=(e.clientX-r.left-r.width/2)/35,b=(e.clientY-r.top-r.height/2)/35;
-        const d=Math.max(1,Math.hypot(a,b));dx=a/d;dz=-b/d;target=null;
-        stick.style.transform='translate('+dx*24+'px,'+(-dz*24)+'px)';
-    }
-    pad.onpointerdown=e=>{active=e.pointerId;pad.setPointerCapture(active);steer(e);};
-    pad.onpointermove=e=>{if(e.pointerId===active)steer(e);};
-    pad.onlostpointercapture=()=>{active=null;dx=dz=0;stick.style.transform='';};
+    const input=bindWalkStick(()=>{
+        target=null;garden.cancel();fishing.interrupt();hint.hidden=true;
+    },motionState.stop);
     let tapStart=null;
     function mapPoint(e){
         const rect=canvas.getBoundingClientRect(),c=Math.cos(mapAngle),s=Math.sin(mapAngle);
@@ -280,8 +316,8 @@ async function mapWalk(world,earth,poses) {
         fieldWind.update(now/1000);
         const dt=last===null?0:clamp((now-last)/1000,0,.15);last=now;
         const steering=followCamera.heading(mapAngle),c=Math.cos(steering),s=Math.sin(steering);
-        const editing=garden.building||garden.enabled;
-        let a=editing?0:c*dx-s*dz,b=editing?0:s*dx+c*dz,remaining=null;
+        const {right,forward}=input;
+        let a=garden.building?0:c*right-s*forward,b=garden.building?0:s*right+c*forward,remaining=null;
         if(target){
             remaining=Math.hypot(target[0]-x,target[1]-z);
             if(remaining<.035){target=null;motionState.stop();}
@@ -843,7 +879,7 @@ async function play() {
         tex.colorSpace=THREE.SRGBColorSpace;tex.repeat.x=.25;fishViews[id]=tex;
     }
     hookFish.visible=false;scene.add(hookFish);
-    let yaw=0, pitch=.39, zoomScale=1, side=0, forward=0, look=null, joystick=null, target=null;
+    let yaw=0, pitch=.39, zoomScale=1, look=null, target=null;
     const followCamera=walkingCamera();
     const keys=new Set(), ray=new THREE.Raycaster();
     const motionState=residentMotion();
@@ -917,17 +953,9 @@ async function play() {
         yaw=-1.17; pitch=.65; zoomScale=1; followCamera.pause(); target=null;
     }
     reset(); document.querySelector('#center').onclick=reset;
-    function setStick(e) {
-        garden.cancel();fishing.interrupt();
-        const r=pad.getBoundingClientRect();
-        let x=(e.clientX-r.left-r.width/2)/35, y=(r.top+r.height/2-e.clientY)/35;
-        const mag=Math.max(1,Math.hypot(x,y)); side=x/mag;forward=y/mag;
-        stick.style.transform='translate('+side*24+'px,'+(-forward*24)+'px)'; target=null;
-    }
-    pad.onpointerdown=e=>{if(joystick!==null)return;joystick=e.pointerId;pad.setPointerCapture(joystick);setStick(e);hint.hidden=true;};
-    pad.onpointermove=e=>{if(e.pointerId===joystick)setStick(e);};
-    function release() {joystick=null;side=forward=0;stick.style.transform='';}
-    pad.onlostpointercapture=release;
+    const input=bindWalkStick(()=>{
+        target=null;garden.cancel();fishing.interrupt();hint.hidden=true;
+    },motionState.stop);
     const canvas=renderer.domElement;
     function fieldPoint(e){
         const r=canvas.getBoundingClientRect();
@@ -1024,21 +1052,26 @@ async function play() {
         followCamera.pause();yaw+=dx*.005+twist;pitch=clamp(pitch+dy*.003,.16,.95);
         zoomScale=clamp(zoomScale/zoom,.52,1.8);hint.hidden=true;
     });
-    window.addEventListener('keydown',e=>{keys.add(e.code);});
+    window.addEventListener('keydown',e=>{
+        if(!keys.has(e.code)&&!garden.building&&['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)){
+            target=null;garden.cancel();fishing.interrupt();
+        }
+        keys.add(e.code);
+    });
     window.addEventListener('keyup',e=>keys.delete(e.code));
-    window.addEventListener('blur',()=>{keys.clear();release();look=null;});
+    window.addEventListener('blur',()=>{keys.clear();look=null;});
     const stepSoil=soilFootsteps(earth);
     const ambience=createAmbience(THREE,scene,world,ground,riverLevel);
     let last=0, elapsed=0, stuck=0;
     function frame(now) {
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;fieldWind.update(elapsed);
         const editing=garden.building||garden.enabled;
-        const f=editing?0:forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
-        const h=editing?0:side+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
+        const f=garden.building?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
+        const h=garden.building?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
         const steering=followCamera.heading(yaw);
         let dx=f*Math.sin(steering)-h*Math.cos(steering),dz=f*Math.cos(steering)+h*Math.sin(steering);
         const p=resident.position;
-        if(f||h){target=null;garden.cancel();fishing.interrupt();}
+        if(f||h)target=null;
         let remaining=null;
         if(target){
             dx=target.x-p.x;dz=target.z-p.z;remaining=Math.hypot(dx,dz);
@@ -1202,6 +1235,11 @@ async function play() {
         if(editing!==freeCam){
             freeCam=editing;
             if(freeCam){camFocus.copy(p);buildZoom=1.7;}
+        }
+        if(freeCam&&(f||h)){
+            camFocus.x=clamp(camFocus.x+p.x-oldX,x0+3,x0+width-4);
+            camFocus.z=clamp(camFocus.z+p.z-oldZ,z0+3,z0+depth-4);
+            camFocus.y=floor(camFocus.x,camFocus.z);
         }
         const fc=freeCam?camFocus:p;
         const follow=(9+(freeCam?0:Math.max(0,reach-4)*.48))*(freeCam?buildZoom:zoomScale);
