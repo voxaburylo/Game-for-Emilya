@@ -73,7 +73,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     const toggle=find('hero-toggle'),phone=find('sale-phone');
     const pantry=find('produce'),detail=find('pantry-detail'),note=find('food-note'),sales=find('sale-stock');
     const stockItems={...foodStock,...handTools,log:{name:'Бревно'}};
-    const art={spade:'garden-spade',axe:'yard-axe',log:'yard-lumber',...Object.fromEntries(Object.keys(gardenCrops).map(id=>[id,'harvest-'+id])),fish:'fishing-silver-fish',
+    const art={rod:'fishing-rod',spade:'garden-spade',axe:'yard-axe',log:'yard-lumber',...Object.fromEntries(Object.keys(gardenCrops).map(id=>[id,'harvest-'+id])),fish:'fishing-silver-fish',
         perch:'catch-perch',salmon:'catch-salmon',catfish:'catch-catfish',trout:'fishing-trout',fishCooked:'kitchen-meal',perchCooked:'catch-perchCooked',salmonCooked:'catch-salmonCooked',catfishCooked:'catch-catfishCooked',troutCooked:'kitchen-meal'};
     const groups=[['Урожай',gardenCrops],['Улов',fishStock],['Готовые блюда',family.cooked],['Материалы',{log:true}],['Инструменты',handTools]];
     let selected=null,visibleSatiety=-1,stockKey=null;
@@ -96,6 +96,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         close();goals.hidden=true;
         if(!profile.hidden)bagBack();
     });
+    find('first-tool').onclick=()=>{goals.hidden=true;garden.showPage('tools');};
     find('goals-toggle').onclick=()=>{if(!find('landscape-menu').hidden)garden.closeCatalog();goals.hidden=!goals.hidden;};
     const jobButton=find('garden-job-action');
     jobButton.onclick=()=>{
@@ -160,7 +161,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             button.textContent=label;button.disabled=disabled;button.onclick=fn;actions.append(button);
         }
         if(Object.hasOwn(handTools,id)){
-            action('К инструментам',()=>{hidePantry();garden.showPage('tools');},true);return;
+            action(handTools[id].use,()=>{hidePantry();garden.useTool(id);},true);return;
         }
         if(id==='log')return;
         if(isRaw)action('Приготовить',()=>use(id,'cook'),true);
@@ -271,8 +272,15 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             find('xp').value=family.xp%50;find('xp').title=family.xp%50+' / 50 опыта';
             const next=tasks.find(([key])=>family[key]===0);
             const progress=family.picked%3,repeat='Собери 3 урожая · '+progress+'/3';
-            find('goal-name').textContent=next?next[1].label:repeat;
+            const needsTool=!family.tools.spade&&!family.tools.rod;
+            const fishingStart=family.tools.rod&&!family.tools.spade&&!family.dug;
+            const haveCatch=Object.keys(fishStock).some(id=>earth.quantity(id)>0);
+            const readyForGarden=fishingStart&&earth.hasCaughtFish&&!haveCatch&&family.coins>=handTools.spade.price;
+            const starterGoal=needsTool?'Купи лопату или удочку':fishingStart?(haveCatch?'Продай улов через телефон':readyForGarden?'Купи лопату для первой грядки':'Забрось удочку у берега'):null;
+            find('first-tool').hidden=!(needsTool||readyForGarden);
+            find('goal-name').textContent=starterGoal||(next?next[1].label:repeat);
             const labels=tasks.map(([key,task])=>(family[key]?'✓ ':'○ ')+task.label+' · '+task.bonus+' опыта');
+            if(starterGoal)labels.unshift('○ '+starterGoal);
             if(!next)labels.push(repeat+' · 15 опыта');
             find('goals-list').replaceChildren(...labels.map(text=>{
                 const li=document.createElement('li');li.textContent=text;return li;

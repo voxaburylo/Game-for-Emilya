@@ -197,7 +197,7 @@ async function mapWalk(world,earth,poses) {
     const overview=Array.from(world.plants).filter(row=>row[2].startsWith('forest_'));
     let x=-4,z=36,dx=0,dz=0,target=null,active=null;
     const walkTo=p=>{target=p?[p.x,p.z]:null;if(!p)motionState.stop();hint.hidden=true;};
-    const fishing=fishingTrip(world,earth,()=>({x,z}),walkTo);
+    const fishing=fishingTrip(world,earth,()=>({x,z}),walkTo,undefined,()=>garden.showPage('tools'));
     const garden=gardenWork(world,earth,poses,()=>({x,z}),walkTo,()=>fishing.interrupt(),overlay);
     const life=lifeHud(earth,garden,p=>{fishing.interrupt();walkTo(p);});
     hint.textContent='Коснись земли, чтобы выбрать действие, или реки, чтобы рыбачить';
@@ -849,7 +849,7 @@ async function play() {
     const motionState=residentMotion();
     const fishing=fishingTrip(world,earth,()=>resident.position,p=>{
         target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();hint.hidden=true;
-    },person.react);
+    },person.react,()=>garden.showPage('tools'));
     function barkRadius(p,angle){
         const slot=treeSlots.get(p.x+','+p.z);
         if(!slot)return;

@@ -47,7 +47,7 @@ function riverSurface() {
     return {ripples,height,disturb};
 }
 
-function fishingTrip(world, earth, position, walkTo, react=()=>{}) {
+function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=>{}) {
     const label=document.querySelector('#catch');
     const reward=document.querySelector('#fish-reward');
     let cast=null,bank=null,bite=0,missed=0,biting=false,landed=null;
@@ -99,6 +99,7 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}) {
         landed={name,at:now+1.08};biting=false;show('');
     }
     function tap(x,z,now){
+        if(!earth.family.tools.rod){openTools();return;}
         if(cast){reel(now);return;}
         const next=shore(x,z);
         if(!next){show('Здесь далеко до берега. Выбери место ближе.');return;}

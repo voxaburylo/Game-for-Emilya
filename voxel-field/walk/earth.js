@@ -76,10 +76,15 @@ const gardenContract={cells:3,pay:24};
 function emptyFishStock(suffix=''){
     return Object.fromEntries(Object.keys(fishStock).map(id=>[id+suffix,0]));
 }
-const handTools={spade:{name:'Лопата',price:12},axe:{name:'Топор',price:18}};
+const startingCoins=32;
+const handTools={
+    spade:{name:'Лопата',price:12,use:'Вскопать землю'},
+    rod:{name:'Удочка',price:16,use:'Рыбачить'},
+    axe:{name:'Топор',price:18,use:'Рубить дерево'}
+};
 function forestEarth(world){
-    const family={coins:0,workStart:null,xp:0,dug:0,sown:0,picked:0,harvest:Object.fromEntries(Object.keys(gardenCrops).map(id=>[id,0]))};
-    family.tools={spade:false,axe:false};
+    const family={coins:startingCoins,starterBudget:true,workStart:null,xp:0,dug:0,sown:0,picked:0,harvest:Object.fromEntries(Object.keys(gardenCrops).map(id=>[id,0]))};
+    family.tools={spade:false,rod:false,axe:false};
     const felled=new Set(),forest=new Map(),piles=new Map();
     let settling=null;
     function buyTool(id){
@@ -154,7 +159,7 @@ function forestEarth(world){
         if(e.key===null||e.key.startsWith(catchPrefix)){refreshCatches();revision++;}
     });
     function recordCatch(id){
-        if(!Object.hasOwn(fishStock,id))return false;
+        if(!family.tools.rod||!Object.hasOwn(fishStock,id))return false;
         const token=globalThis.crypto?.randomUUID?.()||Date.now()+'-'+Math.random();
         try{localStorage.setItem(catchPrefix+token,JSON.stringify({item:id,quantity:1,owner:ResidentChoice.selected}));}
         catch{return false;}
@@ -543,6 +548,11 @@ function forestEarth(world){
         for(const key of ['coins','logs','xp','dug','sown','picked']){
             if(valid(data?.family?.[key]))family[key]=data.family[key];
         }
+        // Old games allowed fishing without buying a rod. Keep it for families with a catch.
+        if(data?.family?.tools?.rod===undefined && Object.values(catches).some(n=>n>0))family.tools.rod=true;
+        if(data?.family && !data.family.starterBudget && !family.tools.spade && !family.tools.rod && !family.dug){
+            family.coins=Math.max(family.coins,startingCoins);
+        }
         if(valid(data?.family?.workStart)&&data.family.workStart<=family.dug)family.workStart=data.family.workStart;
         for(const crop of Object.keys(gardenCrops)){
             if(valid(data?.family?.harvest?.[crop]))family.harvest[crop]=data.family.harvest[crop];
@@ -631,7 +641,7 @@ function forestEarth(world){
         }
         revision++;return true;
     }
-    return {family,buyTool,piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -702,13 +712,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         menu.hidden=false;menu.scrollTop=0;design.setAttribute('aria-expanded','true');
         for(const button of currentPage.querySelectorAll('[data-hand-tool]')){
             const id=button.dataset.handTool,owned=earth.family.tools[id];
-            button.querySelector('small').textContent=owned?'Взять':('Купить · ₵ '+handTools[id].price);
-        }
-        const area=currentPage.querySelector('[data-action="dig-area"]');
-        if(area){
-            area.disabled=earth.level()<2||!earth.family.tools.spade;
-            const label=area.querySelector('small');label.hidden=!area.disabled;
-            label.textContent=earth.level()<2?'С уровня 2':'Нужна лопата';
+            button.querySelector('small').textContent=owned?handTools[id].use:('Купить · ₵ '+handTools[id].price);
         }
         if(key==='seeds')for(const option of currentPage.querySelectorAll('[data-seed]')){
             option.disabled=earth.family.coins<gardenCrops[option.dataset.seed].price;
@@ -737,6 +741,15 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(tools.includes(mode)){selectMode('walk');return;}
         selectMode('walk');showPage('root');
     };
+    function useTool(id){
+        if(!earth.family.tools[id])return;
+        if(id==='rod'){
+            selectMode('walk');message('Коснись воды рядом с берегом, чтобы забросить удочку.');return;
+        }
+        selectMode(id==='spade'?'dig':'axe');
+        singleCell=id==='axe'||earth.level()<2;updateCornerButton();
+        message(id==='axe'?'Коснись дерева, которое хочешь срубить.':singleCell?'Коснись клетки, которую нужно вскопать.':'Коснись клетки или протяни до противоположного угла.');
+    }
     menu.onclick=e=>{
         const option=e.target.closest('button');
         if(!option||option.disabled)return;
@@ -744,22 +757,18 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(open==='bag')return;
         if(open){showPage(open);return;}
         if(tool){selectMode(tool);return;}
-        if(option.dataset.handTool&&!earth.family.tools[option.dataset.handTool]){
+        if(option.dataset.handTool){
             const id=option.dataset.handTool;
-            if(!earth.buyTool(id)){
-                shopNote.textContent=earth.family.coins<handTools[id].price?'Недостаточно монет. Поймай рыбу и продай улов через телефон.':'Покупка не сохранена.';shopNote.hidden=false;return;
+            if(!earth.family.tools[id]&&!earth.buyTool(id)){
+                shopNote.textContent=earth.family.coins<handTools[id].price?'Не хватает ₵ '+(handTools[id].price-earth.family.coins)+'.':'Покупка не сохранена.';
+                shopNote.hidden=false;return;
             }
-            showPage(currentPage.dataset.page);shopNote.textContent=handTools[id].name+' теперь в рюкзаке.';shopNote.hidden=false;return;
+            useTool(id);return;
         }
-        if((action==='axe'&&!earth.family.tools.axe)||(action==='dig-one'&&!earth.family.tools.spade))return;
         if(action==='level-land'){selectMode(action);return;}
-        if(action==='axe'){
-            selectMode('axe');singleCell=true;updateCornerButton();message('Коснись дерева, которое хочешь срубить.');return;
-        }
-        if(action==='dig-area'){selectArea('dig');return;}
-        if(seed||action==='dig-one'){
-            selectMode(seed||'dig');singleCell=!!seed||earth.level()<2;updateCornerButton();
-            message(seed?'Коснись пустой грядки для посева.':singleCell?'Коснись клетки, которую нужно вскопать.':'Коснись клетки или протяни до противоположного угла.');
+        if(seed){
+            selectMode(seed);singleCell=true;updateCornerButton();
+            message('Коснись пустой грядки для посева.');
         }
     };
     cancelArea.onclick=()=>selectMode('walk');
@@ -1049,7 +1058,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         selectMode(tool);byCorners=true;updateCornerButton();
         message('Протяни палец по участку или коснись двух противоположных углов.');
     }
-    return {pickup,chop,get wallMode(){return Object.hasOwn(wallTools,mode);},get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return wallLine||stroke||selection;},get building(){return tools.includes(mode)||!menu.hidden;},get enabled(){return mode!=='walk'&&mode!=='axe';},get action(){return job?.started?job:null;},get flying(){return flying;}};
+    return {pickup,chop,useTool,get wallMode(){return Object.hasOwn(wallTools,mode);},get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return wallLine||stroke||selection;},get building(){return tools.includes(mode)||!menu.hidden;},get enabled(){return mode!=='walk'&&mode!=='axe';},get action(){return job?.started?job:null;},get flying(){return flying;}};
 }
 
 function restTool(tool,body,pose){

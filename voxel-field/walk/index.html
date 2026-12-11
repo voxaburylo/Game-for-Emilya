@@ -6,7 +6,7 @@
 <button id="menu-phone" data-art="life-phone">Телефон</button><button id="life-save" data-art="confirm">Сохранить прогресс</button><button id="life-sound" data-art="utility-sound" aria-pressed="true">Звук включён</button>
 <button id="center" data-art="town-compass" type="button">К началу тропы</button><a data-art="room" href="../?world=riverside&amp;engine=luanti">Полная игра</a></div></details>
 <button id="goals-toggle" data-art="utility-checklist" class="life-card"><b>Задачи</b><span id="goal-name"></span></button>
-<section id="goals-panel" class="life-card" hidden><h2>Задачи</h2><ul id="goals-list"></ul><p id="next-unlock"></p><div class="garden-job"><h3>Подработка в саду</h3><p id="job-progress"></p><button type="button" id="garden-job-action"></button><output id="job-note" role="status"></output></div></section>
+<section id="goals-panel" class="life-card" hidden><h2>Задачи</h2><button type="button" id="first-tool" data-art="menu-tools" hidden>Выбрать инструмент</button><ul id="goals-list"></ul><p id="next-unlock"></p><div class="garden-job"><h3>Подработка в саду</h3><p id="job-progress"></p><button type="button" id="garden-job-action"></button><output id="job-note" role="status"></output></div></section>
 <button id="hero-toggle" aria-controls="hero-panel" aria-expanded="false" class="life-card"><img id="hero-face" alt=""><b id="hero-name"></b></button>
 <section id="hero-panel" class="life-card" aria-labelledby="pantry-title" hidden>
 <div class="pantry-head"><button type="button" id="bag-up" aria-label="Назад" hidden>‹</button><h2 id="pantry-title">Рюкзак</h2><button id="pantry-close" type="button" aria-label="Закрыть рюкзак">×</button></div>
@@ -49,7 +49,6 @@
 <button type="button" data-open="bag" data-art="menu-bag"><span>Рюкзак</span></button>
 <button type="button" data-open="building" data-art="foundation-block"><span>Стройка</span></button>
 <button type="button" data-open="garden" data-art="menu-garden"><span>Сад</span></button>
-<button type="button" data-action="level-land" data-art="garden-soil"><span>Рельеф</span><small>Выровнять землю</small></button>
 <button type="button" data-open="tools" data-art="menu-tools"><span>Инструменты</span></button></div>
 <div class="garden-options" data-page="building" data-title="Стройка" data-parent="root" hidden>
 <button type="button" data-open="walls" data-art="wall-brick"><span>Стены</span></button>
@@ -58,7 +57,8 @@
 <button type="button" data-tool="brickFoundation" data-art="foundation-brick"><span>Кирпичный фундамент</span></button>
 <button type="button" data-tool="whiteBrickFoundation" data-art="foundation-white-brick"><span>Белёный кирпич</span></button>
 <button type="button" data-tool="agedBrickFoundation" data-art="foundation-aged-brick"><span>Состаренный кирпич</span></button>
-<button type="button" data-action="level-land" data-art="garden-soil"><span>Выровнять землю</span></button></div>
+<button type="button" data-action="level-land" data-art="garden-soil"><span>Выровнять землю</span></button>
+<button type="button" data-open="remove" data-art="tools"><span>Демонтаж</span></button></div>
 <div class="garden-options" data-page="walls" data-title="Стены" data-parent="building" hidden>
 <button type="button" data-tool="stoneWall" data-art="wall-stone"><span>Камень</span></button>
 <button type="button" data-tool="brickWall" data-art="wall-brick"><span>Красный кирпич</span></button>
@@ -104,14 +104,10 @@
 <div class="garden-options" data-page="seeds" data-title="Семена" data-parent="garden" hidden>
 </div>
 <div class="garden-options" data-page="tools" data-title="Инструменты" data-parent="root" hidden>
-<button type="button" data-action="axe" data-hand-tool="axe" data-art="yard-axe"><span>Топор</span><small>Купить · ₵ 18</small></button>
-<button type="button" data-action="dig-one" data-hand-tool="spade" data-art="garden-spade"><span>Лопата</span><small>Купить · ₵ 12</small></button>
-<button type="button" data-open="ground" data-art="garden-spade"><span>Обработка земли</span></button>
-<button type="button" data-open="remove" data-art="tools"><span>Демонтаж</span></button></div>
-<div class="garden-options" data-page="ground" data-title="Обработка земли" data-parent="tools" hidden>
-<button type="button" data-action="dig-one" data-hand-tool="spade" data-art="garden-spade"><span>Лопата</span><small>Купить · ₵ 12</small></button>
-<button type="button" data-action="dig-area" data-art="garden-soil"><span>Вскопать площадь</span><small>С уровня 2</small></button></div>
-<div class="garden-options" data-page="remove" data-title="Демонтаж" data-parent="tools" hidden>
+<button type="button" data-hand-tool="spade" data-art="garden-spade"><span>Лопата</span><small></small></button>
+<button type="button" data-hand-tool="rod" data-art="fishing-rod"><span>Удочка</span><small></small></button>
+<button type="button" data-hand-tool="axe" data-art="yard-axe"><span>Топор</span><small></small></button></div>
+<div class="garden-options" data-page="remove" data-title="Демонтаж" data-parent="building" hidden>
 <button type="button" data-tool="unedge" data-art="yard-edge"><span>Снять бордюр</span></button>
 <button type="button" data-tool="clear" data-art="trash"><span>Убрать оформление</span></button></div>
 </section>
