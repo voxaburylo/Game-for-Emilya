@@ -254,6 +254,7 @@ async function mapWalk(world,earth,poses) {
     const fishing=fishingTrip(world,earth,()=>({x,z}),walkTo,undefined,()=>garden.showPage('tools'));
     const garden=gardenWork(world,earth,poses,()=>({x,z}),walkTo,()=>fishing.interrupt(),overlay);
     const life=lifeHud(earth,garden,p=>{fishing.interrupt();walkTo(p);});
+    createQuests(earth,{showPage:p=>garden.showPage(p)});
     hint.textContent='Коснись земли, чтобы выбрать действие, или реки, чтобы рыбачить';
     document.querySelector('#center').onclick=()=>{x=-4;z=36;scale=mapScale=10.5;mapAngle=0;followCamera.pause();target=null;motionState.stop();garden.cancel();fishing.reset();};
     const soilArt=new Image();soilArt.src='models/soil-turn.webp';
@@ -980,6 +981,7 @@ ${groundDetailShader}
     const life=lifeHud(earth,garden,p=>{
         fishing.interrupt();target=new THREE.Vector3(p.x,ground(p.x,p.z),p.z);
     },person.react);
+    createQuests(earth,{showPage:p=>garden.showPage(p)});
     const focusRing=new THREE.Mesh(new THREE.RingGeometry(.45,.50,40),
         new THREE.MeshBasicMaterial({color:0xbaf5cf,side:THREE.DoubleSide,transparent:true,opacity:.88,depthWrite:false}));
     focusRing.geometry.rotateX(-Math.PI/2);
