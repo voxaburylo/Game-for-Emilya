@@ -5,7 +5,7 @@
 function createGardenLight(THREE,scene,world,ground,sun,options={}){
     sun.color.setHex(0xffd9a0);
     sun.intensity=2.55;
-    sun.position.set(-46,56,32);
+    sun.position.set(-38,92,26);
     const sky=scene.children.find(light=>light.isHemisphereLight);
     if(sky){
         sky.color.setHex(0xdceafb);

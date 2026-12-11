@@ -320,6 +320,11 @@ async function play() {
     renderer.toneMapping=THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure=1.12;
     host.append(renderer.domElement);
+    // Final grade for the whole picture: a touch more colour and depth, plus a soft vignette.
+    renderer.domElement.style.filter='saturate(1.1) contrast(1.05)';
+    const vignette=document.createElement('div');
+    vignette.style.cssText='position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,transparent 55%,rgba(20,30,20,.28) 100%)';
+    host.append(vignette);
     const scene = new THREE.Scene();
     const sky = new THREE.CubeTextureLoader().setPath('../district/textures/').load(
         ['east','west','up','down','south','north'].map(face=>'district_terrain_sky_'+face+'.jpg'));
@@ -341,7 +346,7 @@ async function play() {
     const shadowReach=phone?20:28;
     Object.assign(sun.shadow.camera,{left:-shadowReach,right:shadowReach,top:shadowReach,bottom:-shadowReach,near:1,far:170});
     sun.shadow.camera.updateProjectionMatrix();
-    sun.shadow.bias=-.0006; sun.shadow.normalBias=.04; sun.shadow.radius=3;
+    sun.shadow.bias=-.0006; sun.shadow.normalBias=.04; sun.shadow.radius=5;sun.shadow.blurSamples=12;
     let shadowsReady=false;const sunDir=new THREE.Vector3();
     function castShadows(){
         scene.traverse(o=>{
@@ -416,12 +421,12 @@ async function play() {
     const shade=land.material.onBeforeCompile;
     land.material.onBeforeCompile=function(shader,...args){shade.call(this,shader,...args);overlay.applyShader(shader);};
     scene.add(land);
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(width-1,depth-1,width-1,depth-1),new THREE.MeshPhongMaterial({transparent:true,depthWrite:false,vertexColors:true,color:0xffffff,shininess:70,specular:0xa6e2d9,envMap:sky,reflectivity:.24}));
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(width-1,depth-1,width-1,depth-1),new THREE.MeshPhongMaterial({transparent:true,depthWrite:false,vertexColors:true,color:0xffffff,shininess:140,specular:0x2c4a48,envMap:sky,reflectivity:.11}));
     water.rotation.x=-Math.PI/2; water.position.set(x0+(width-1)/2,riverLevel,z0+(depth-1)/2); scene.add(water);
     const waterVerts=water.geometry.getAttribute('position'),waterColors=[];
     for(let i=0;i<waterVerts.count;i++){
         const depthHere=clamp((riverLevel-ground(water.position.x+waterVerts.getX(i),water.position.z-waterVerts.getY(i)))/2.3,0,1);
-        const color=new THREE.Color(0x8fcab1).lerp(new THREE.Color(0x257e88),depthHere);
+        const color=new THREE.Color(0x5e9f8c).lerp(new THREE.Color(0x1f6c78),Math.sqrt(depthHere));
         waterColors.push(color.r,color.g,color.b,.34+.52*depthHere);
     }
     water.geometry.setAttribute('color',new THREE.Float32BufferAttribute(waterColors,4));
@@ -479,7 +484,7 @@ async function play() {
             float glint=pow(max(0.,cos(wind+bend)),12.);
             float gustMask=.5+.5*sin(riverXZ.x*2.2-riverXZ.y*.22+.47*forestTime);
             float fine=pow(max(0.,cos(wind*2.25+bend*1.6)),9.);
-            outgoingLight=mix(outgoingLight,vec3(.49,.74,.83),.06+.32*fresnel);
+            outgoingLight=mix(outgoingLight,vec3(.42,.66,.76),.03+.24*fresnel);
             vec3 halfDir=normalize(sunView+normalize(vViewPosition));
             float sunGlint=pow(max(dot(normal,halfDir),0.),220.);
             outgoingLight+=vec3(1.,.9,.7)*sunGlint*(1.6+2.4*fine);
