@@ -277,3 +277,44 @@ body:has(#life-hud[hidden]) #gardening,body:has(#design[aria-expanded=true],#des
 #corner-mode[aria-pressed=true]{background:#315f49;color:white}
 #corner-mode[hidden],body:has(#corner-mode:not([hidden])) #harvest-pins{display:none}
 #scene canvas{touch-action:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+
+#build-bar:not([hidden]){
+    position:fixed;z-index:5;bottom:max(8px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+    width:min(410px,calc(100% - 20px));padding:7px 8px 8px;border-radius:16px;
+    background:#fcfaf3;color:#273e32;border:1px solid #b9c7b5;box-shadow:0 3px 15px #20382f40;
+}
+#build-active{display:block;margin:0 4px 5px;font-size:14px}
+.build-actions{display:grid;grid-template-columns:1fr 1fr 1fr 1.18fr;gap:4px}
+.build-actions button{display:grid;justify-items:center;align-content:center;gap:1px;min-height:45px;padding:3px 1px;
+    border-radius:9px;background:#e9eee4;color:#243e32;font-size:12px;font-weight:600}
+.build-actions b{font:22px/1 system-ui}
+.build-actions button:disabled{background:#f1f1eb;color:#737d71}
+#build-demolish{background:#f2e3d8;color:#733d28}
+#build-demolish[aria-pressed=true]{background:#854931;color:white}
+body:has(#build-bar:not([hidden])) :is(#hero-toggle,#goals-toggle,#pad,#harvest-pins,#area-cancel){display:none}
+body:has(#build-bar:not([hidden])) #landscape-menu{
+    top:auto;bottom:calc(max(8px,env(safe-area-inset-bottom)) + 90px);left:0;right:0;margin-inline:auto;
+    width:min(410px,calc(100% - 20px));max-height:calc(100dvh - 162px);
+}
+body:has(#build-bar:not([hidden])) #hint{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 86px);margin:0}
+body:has(#landscape-menu:not([hidden])) :is(#level-controls,#corner-mode,#hint){visibility:hidden}
+#build-tabs:not([hidden]){display:grid;grid-template-columns:1.2fr 1fr 1fr 1fr;gap:3px;margin:0 0 8px;padding:3px;background:#e0eeea;border-radius:10px}
+#landscape-menu #build-tabs button{min-height:42px;padding:3px 1px;text-align:center;border:0;background:transparent;color:#24575a;font-size:13px;font-weight:650}
+#landscape-menu #build-tabs button[aria-current=page]{background:#276b70;color:white}
+#build-review:not([hidden]){
+    position:fixed;z-index:4;left:clamp(8px,calc(var(--pick-x) - 95px),calc(100vw - 202px));
+    top:clamp(64px,calc(var(--pick-y) - 44px),calc(100dvh - 180px));
+    width:194px;display:grid;grid-template-columns:48px 1fr;gap:4px;padding:5px;border-radius:14px;
+    background:#fbfaf3;color:#243a31;box-shadow:0 2px 9px #18362966;text-align:center;
+}
+#build-quote{grid-column:span 2;font-size:13px;font-weight:650}
+#build-review button{min-height:44px;padding:4px;border-radius:9px;color:white;font-size:15px;font-weight:650}
+#build-discard{background:#98493f}
+#build-apply{background:#35704b}
+#landscape-menu #build-tabs button{display:grid;place-items:center}
+@media(min-width:365px){
+    #landscape-menu :is([data-page=foundations],[data-page=walls],[data-page=marble]){grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(orientation:landscape) and (min-width:600px){
+    body:has(#build-bar:not([hidden])) #landscape-menu{width:min(620px,calc(100% - 24px))}
+}

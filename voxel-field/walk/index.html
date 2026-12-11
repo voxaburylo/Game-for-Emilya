@@ -44,27 +44,28 @@
 <aside id="angling"><span id="catch" data-art="fishing-float" role="status" hidden></span></aside>
 <section id="landscape-menu" aria-labelledby="catalog-title" hidden>
 <header class="catalog-head"><button type="button" id="catalog-back" aria-label="Назад">‹</button><h2 id="catalog-title">Предметы</h2><button type="button" id="catalog-close" aria-label="Закрыть">×</button></header>
+<nav id="build-tabs" aria-label="Разделы строительства" hidden>
+<button type="button" data-build-tab="foundations">Фундамент</button>
+<button type="button" data-build-tab="walls">Стены</button>
+<button type="button" data-build-tab="floors">Полы</button>
+<button type="button" data-build-tab="sitework">Участок</button>
+</nav>
 <p id="tool-shop-note" role="status" hidden></p>
 <div class="garden-options" data-page="root" data-title="Предметы" data-parent="" hidden>
 <button type="button" data-open="bag" data-art="menu-bag"><span>Рюкзак</span></button>
 <button type="button" data-open="building" data-art="foundation-block"><span>Стройка</span></button>
 <button type="button" data-open="garden" data-art="menu-garden"><span>Сад</span></button>
 <button type="button" data-open="tools" data-art="menu-tools"><span>Инструменты</span></button></div>
-<div class="garden-options" data-page="building" data-title="Стройка" data-parent="root" hidden>
-<button type="button" data-open="walls" data-art="wall-brick"><span>Стены</span></button>
-<button type="button" data-open="floors" data-art="laminate-3"><span>Полы</span></button>
+<div class="garden-options" data-page="foundations" data-title="Фундамент" data-parent="building" hidden>
 <button type="button" data-tool="foundation" data-art="foundation-block"><span>Каменный фундамент</span></button>
 <button type="button" data-tool="brickFoundation" data-art="foundation-brick"><span>Кирпичный фундамент</span></button>
 <button type="button" data-tool="whiteBrickFoundation" data-art="foundation-white-brick"><span>Белёный кирпич</span></button>
-<button type="button" data-tool="agedBrickFoundation" data-art="foundation-aged-brick"><span>Состаренный кирпич</span></button>
-<button type="button" data-action="level-land" data-art="garden-soil"><span>Выровнять землю</span></button>
-<button type="button" data-open="remove" data-art="tools"><span>Демонтаж</span></button></div>
+<button type="button" data-tool="agedBrickFoundation" data-art="foundation-aged-brick"><span>Состаренный кирпич</span></button></div>
 <div class="garden-options" data-page="walls" data-title="Стены" data-parent="building" hidden>
 <button type="button" data-tool="stoneWall" data-art="wall-stone"><span>Камень</span></button>
 <button type="button" data-tool="brickWall" data-art="wall-brick"><span>Красный кирпич</span></button>
 <button type="button" data-tool="whiteWall" data-art="wall-white"><span>Белёный кирпич</span></button>
-<button type="button" data-tool="agedWall" data-art="wall-aged"><span>Состаренный кирпич</span></button>
-<button type="button" data-tool="removeWall" data-art="trash"><span>Разобрать стену</span></button></div>
+<button type="button" data-tool="agedWall" data-art="wall-aged"><span>Состаренный кирпич</span></button></div>
 <div class="garden-options" data-page="floors" data-title="Полы" data-parent="building" hidden>
 <button type="button" data-open="laminate" data-art="laminate-3"><span>Ламинат</span></button>
 <button type="button" data-open="marble" data-art="marble-2"><span>Мрамор</span></button></div>
@@ -107,14 +108,28 @@
 <button type="button" data-hand-tool="spade" data-art="garden-spade"><span>Лопата</span><small></small></button>
 <button type="button" data-hand-tool="rod" data-art="fishing-rod"><span>Удочка</span><small></small></button>
 <button type="button" data-hand-tool="axe" data-art="yard-axe"><span>Топор</span><small></small></button></div>
-<div class="garden-options" data-page="remove" data-title="Демонтаж" data-parent="building" hidden>
+<div class="garden-options" data-page="sitework" data-title="Участок" data-parent="building" hidden>
+<button type="button" data-action="level-land" data-art="garden-soil"><span>Выровнять землю</span></button>
 <button type="button" data-tool="unedge" data-art="yard-edge"><span>Снять бордюр</span></button>
-<button type="button" data-tool="clear" data-art="trash"><span>Убрать оформление</span></button></div>
+<button type="button" data-tool="clear" data-art="trash"><span>Очистить клетку</span></button></div>
 </section>
+<div id="build-review" role="group" aria-label="Подтверждение изменения" hidden>
+<span id="build-quote" role="status"></span>
+<button type="button" id="build-discard" aria-label="Отменить выделенное изменение">✕</button>
+<button type="button" id="build-apply"><b aria-hidden="true">✓</b> <span>Построить</span></button>
+</div>
+<nav id="build-bar" aria-label="Действия строительства" hidden>
+<strong id="build-active"></strong>
+<div class="build-actions">
+<button type="button" id="build-catalog"><b aria-hidden="true">▦</b>Каталог</button>
+<button type="button" id="build-undo" disabled><b aria-hidden="true">↶</b>Отменить</button>
+<button type="button" id="build-redo" disabled><b aria-hidden="true">↷</b>Повторить</button>
+<button type="button" id="build-demolish" aria-pressed="false"><b aria-hidden="true">⚒</b>Снести стену</button>
+</div></nav>
 <div id="gardening"><button id="design" data-art="menu-garden" aria-controls="landscape-menu" aria-expanded="false">Предметы</button></div>
 <button type="button" id="corner-mode" aria-pressed="false" hidden>По углам</button>
 <div id="level-controls" hidden><label>Кисть <select id="level-size" aria-label="Диаметр кисти"><option value="1">2 м</option><option value="2" selected>4 м</option><option value="3">6 м</option></select></label><button type="button" id="level-reset">Новая высота</button></div>
 <button id="area-cancel" hidden>Отменить выделение</button>
 <dialog id="sale-phone" aria-labelledby="phone-title"><header><h2 id="phone-title">Продажа</h2><button id="phone-close" aria-label="Закрыть">×</button></header><p>Выбери продукт, чтобы продать одну штуку.</p><div id="sale-stock"></div><output id="sale-note" role="status"></output></dialog>
-<p id="hint">Джойстик — идти. Свайп — осмотреться. Коснись реки, чтобы забросить удочку.</p>
+<p id="hint" role="status">Джойстик — идти. Свайп — осмотреться. Коснись реки, чтобы забросить удочку.</p>
 <script src="three.min.js"></script><script src="gltf-loader.js"></script><script src="clothing.js"></script><script src="wardrobe.js"></script><script src="face-shape.js"></script><script src="face-editor.js"></script><script src="residents.js"></script><script src="actors.js"></script><script src="tools.js"></script><script src="turned-soil.js"></script><script src="garden-plants.js"></script><output id="plot-size" hidden aria-live="off"></output><script src="clods.js"></script><script src="plot-selection.js"></script><script src="cottage-garden.js"></script><script src="garden-light.js"></script><script src="life-hud.js"></script><script src="earth.js"></script><script src="river.js"></script><script src="wildlife.js"></script><script src="ambience.js"></script><script src="walk.js"></script></body></html>
