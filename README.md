@@ -1,15 +1,19 @@
 # Прибрежный район
 
-Игра про жизнь и строительство у реки на движке Luanti (VoxeLibre).
-Вся игра лежит в папке `voxel-field/`: описание, управление и запуск — в
-[voxel-field/README.md](voxel-field/README.md).
+Браузерная игра в духе The Sims: житель, участок у реки, стройка дома, мебель, обои,
+огород, рыбалка и игра по сети с другими игроками.
 
-[План первого игрового теста и порядок разработки](STAGE-1.md)
+- Играть: https://pribrezhny-rayon.vercel.app/
+- Код игры: `voxel-field/walk/` (Three.js, без сборки).
+- Игра по сети: Supabase (realtime-канал и таблица `world_state`), см. `voxel-field/walk/net.js`.
+- Модели и лицензии: `voxel-field/walk/models/CREDITS.md`.
 
-Быстрый запуск на компьютере:
+Запуск на компьютере:
 
 ```sh
 python3 -m http.server 8000 --bind 127.0.0.1 --directory voxel-field
 ```
 
-Затем откройте `http://127.0.0.1:8000/`.
+Затем откройте `http://127.0.0.1:8000/` (параметр `?online=0` отключает сеть).
+
+[План развития](STAGE-1.md)

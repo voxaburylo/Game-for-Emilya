@@ -336,7 +336,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
 #furn-shelf button{border:1px solid #cfd6c6;background:#eef1e8;border-radius:10px;padding:6px 10px;font:inherit;color:inherit;white-space:nowrap}
 #furn-shelf .fs-modes button[aria-pressed=true]{background:#3d7a52;color:#fff;border-color:#3d7a52}
 #furn-shelf .fs-cats{display:flex;gap:5px;overflow-x:auto;overflow-y:hidden;padding:6px 0 4px;scrollbar-width:none}
-#furn-shelf .fs-cats button{border-radius:999px;padding:5px 11px}
+#furn-shelf .fs-cats button{border-radius:999px;padding:5px 11px;min-height:34px}
 #furn-shelf .fs-cats button[aria-pressed=true]{background:#24302a;color:#fff;border-color:#24302a}
 #furn-shelf .fs-items{display:flex;gap:7px;overflow-x:auto;padding:2px 0;scroll-snap-type:x proximity}
 #furn-shelf .fs-items button{flex:0 0 auto;width:92px;padding:4px;display:flex;flex-direction:column;align-items:center;gap:3px;background:#fff;scroll-snap-align:start;white-space:normal;font-weight:500;font-size:11px;line-height:1.15}

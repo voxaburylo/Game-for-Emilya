@@ -86,6 +86,7 @@
         new MutationObserver(()=>{if(document.body.classList.contains('build-in-shelf')&&slot.parentNode!==tabsEl)tabsEl.append(slot);}).observe(tabsEl,{childList:true});
         place();
     }
+    document.addEventListener('keydown',e=>{if(e.key==='Escape'){const h=document.querySelector('#hero-panel');if(h&&!h.hidden)document.querySelector('#pantry-close')?.click();}});
     const css=document.createElement('style');css.textContent=`
 #landscape-menu{left:0!important;right:0!important;top:auto!important;bottom:0!important;width:auto!important;max-height:none!important;height:auto!important;
   border-radius:16px 16px 0 0!important;padding:6px 10px max(8px,env(safe-area-inset-bottom))!important;overflow:visible!important;z-index:28!important}
@@ -96,6 +97,8 @@
 #landscape-menu #build-tabs:not([hidden]){display:flex!important;flex-wrap:wrap;gap:5px;margin:0 84px 6px 0!important;padding:3px 0 2px!important;background:none!important;border-radius:0}
 body:not(.build-in-shelf):has(#build-bar:not([hidden])) #landscape-menu{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 86px)!important;left:8px!important;right:8px!important;width:auto!important;margin:0!important;border-radius:16px!important}
 #landscape-menu .shelf-tabs{flex-wrap:wrap}
+#hero-panel:not([hidden]){top:calc(max(8px,env(safe-area-inset-top)) + 58px)!important;max-height:calc(100dvh - 70px)!important}
+body:has(#hero-panel:not([hidden])) #hint{display:none!important}
 body.build-in-shelf #build-bar{display:none!important}
 body.build-in-shelf #landscape-menu{bottom:0!important;left:0!important;right:0!important;border-radius:16px 16px 0 0!important}
 #landscape-menu .shelf-actions{margin-left:auto;display:flex}
