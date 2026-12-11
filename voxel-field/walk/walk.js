@@ -673,12 +673,33 @@ async function play() {
         ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
         return plotGroundPoint(ray.ray,world,land);
     }
-    canvas.onpointerdown=e=>{if(look)return;if(garden.enabled){garden.begin(fieldPoint(e));movePlotBadge(e);}look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0};canvas.setPointerCapture(e.pointerId);};
+    // Free build camera: in «Стройка» and while marking out ground the view leaves the
+    // resident. One finger pans (when no tool is drawing), two fingers pan and pinch.
+    const camFocus=new THREE.Vector3(),touches=new Map();let zoom=1,freeCam=false,pinch=null;
+    const panBy=(dx,dy)=>{
+        const k=.018*follow0()*zoom,c=Math.cos(yaw),s=Math.sin(yaw);
+        camFocus.x+=(dx*c+dy*s)*k;camFocus.z+=(-dx*s+dy*c)*k;
+        camFocus.x=clamp(camFocus.x,x0+3,x0+width-4);camFocus.z=clamp(camFocus.z,z0+3,z0+depth-4);
+        camFocus.y=ground(camFocus.x,camFocus.z);
+    };
+    function follow0(){return 9;}
+    canvas.addEventListener('wheel',e=>{if(!freeCam)return;e.preventDefault();zoom=clamp(zoom*Math.exp(e.deltaY*.0012),.45,3.4);},{passive:false});
+    canvas.addEventListener('pointerdown',e=>{touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+        if(freeCam&&touches.size===2){if(garden.selection)garden.cancel();look=null;
+            const [a,b]=[...touches.values()];pinch={d:Math.hypot(a.x-b.x,a.y-b.y),mx:(a.x+b.x)/2,my:(a.y+b.y)/2};}},true);
+    canvas.addEventListener('pointermove',e=>{if(!touches.has(e.pointerId))return;touches.set(e.pointerId,{x:e.clientX,y:e.clientY});
+        if(pinch&&touches.size===2){const [a,b]=[...touches.values()],d=Math.hypot(a.x-b.x,a.y-b.y),mx=(a.x+b.x)/2,my=(a.y+b.y)/2;
+            zoom=clamp(zoom*pinch.d/Math.max(20,d),.45,3.4);panBy(-(mx-pinch.mx),-(my-pinch.my));pinch={d,mx,my};e.stopImmediatePropagation();}},true);
+    const lift=e=>{touches.delete(e.pointerId);if(touches.size<2)pinch=null;};
+    canvas.addEventListener('pointerup',lift,true);canvas.addEventListener('pointercancel',lift,true);
+    canvas.onpointerdown=e=>{if(look||pinch)return;if(garden.enabled){garden.begin(fieldPoint(e));movePlotBadge(e);}look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0};canvas.setPointerCapture(e.pointerId);};
     canvas.onpointermove=e=>{
         if(!look||e.pointerId!==look.id)return;
         if(garden.selection){look.fieldEvent=e;return;}
         const dx=e.clientX-look.x,dy=e.clientY-look.y;
-        look.moved+=Math.hypot(dx,dy);yaw+=dx*.005;pitch=clamp(pitch+dy*.003,.16,.95);
+        look.moved+=Math.hypot(dx,dy);
+        if(freeCam&&!garden.enabled)panBy(-dx,-dy);
+        else {yaw+=dx*.005;pitch=clamp(pitch+dy*.003,.16,.95);}
         look.x=e.clientX;look.y=e.clientY;
     };
     canvas.onpointerup=e=>{
@@ -852,11 +873,16 @@ async function play() {
         waves.ripples.forEach((r,i)=>disturbances[i].set(r.x,r.z,r.time,r.force));
         breeze.value=elapsed;
         const reach=cast?Math.hypot(cast.x-p.x,cast.z-p.z):0;
-        const follow=9+Math.max(0,reach-4)*.48;
+        if(garden.building!==freeCam){freeCam=garden.building;
+            if(freeCam){camFocus.copy(p);zoom=1.7;}else {zoom=1;pinch=null;}}
+        if(!freeCam&&zoom!==1)zoom=1;
+        const fc=freeCam?camFocus:p;
+        const follow=(9+(freeCam?0:Math.max(0,reach-4)*.48))*zoom;
         const distance=follow*Math.cos(pitch);
-        const cx=p.x-Math.sin(yaw)*distance,cz=p.z-Math.cos(yaw)*distance;
-        camera.position.set(cx,Math.max(p.y+1.35+follow*Math.sin(pitch),ground(cx,cz)+1.4),cz);
-        camera.lookAt(p.x+(cast?(cast.x-p.x)*.23:0),p.y+1.4,p.z+(cast?(cast.z-p.z)*.23:0));
+        const cx=fc.x-Math.sin(yaw)*distance,cz=fc.z-Math.cos(yaw)*distance;
+        camera.position.set(cx,Math.max(fc.y+1.35+follow*Math.sin(pitch),ground(cx,cz)+1.4),cz);
+        if(freeCam)camera.lookAt(fc.x,fc.y+.6,fc.z);
+        else camera.lookAt(p.x+(cast?(cast.x-p.x)*.23:0),p.y+1.4,p.z+(cast?(cast.z-p.z)*.23:0));
         camera.updateMatrixWorld();
         focusRing.visible=ground(p.x,p.z)>=riverLevel-.05;
         focusRing.position.set(p.x,ground(p.x,p.z)+.065,p.z);
@@ -869,7 +895,7 @@ async function play() {
         },fishing);
         rewardPoint.copy(p);rewardPoint.y+=2.05;rewardPoint.project(camera);
         fishing.positionReward((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2,now/1000);
-        walker.value.copy(p);ambience.update(dt,elapsed,p,pace,depthHere>.05);followSun(p);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);renderer.render(scene,camera);requestAnimationFrame(frame);
+        walker.value.copy(p);ambience.update(dt,elapsed,p,pace,depthHere>.05);followSun(freeCam?camFocus:p);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);renderer.render(scene,camera);requestAnimationFrame(frame);
     }
     canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();statusBox.hidden=false;statusBox.textContent='Система приостановила 3D. Обнови страницу для продолжения.';});
     frame(performance.now());statusBox.hidden=true;
