@@ -1011,9 +1011,9 @@ ${groveShader}
     const shadePlane=new THREE.PlaneGeometry(1,1);
     const actorShadows=[];
     const shadeAxis=new THREE.Vector3(0,0,1);
-    const heights={resident:1.76,horse:1.75,wolf:.86,husky:.66,stag:2.2,deer:1.43,fox:.57,bear:1.25};
+    const heights={resident:1.76,horse:1.85,wolf:.86,husky:.66,stag:2.2,deer:1.43,fox:.57,bear:1.25};
     // Реалистичные модели со Sketchfab (авторы в models/CREDITS.md); остальные звери пока Quaternius.
-    const animalModels={stag:'elk',bear:'bear'};
+    const animalModels={stag:'elk',bear:'bear',horse:'horse-real'};
     async function spawn(type){
         const actor=await loadForestActor(type,heights[type],type==='resident'?chosen:animalModels[type]||type,type==='resident'&&typeof PersonLook!=='undefined'?PersonLook.mine():null);
         const shadow=new THREE.Mesh(shadePlane,shadeMaterial);
@@ -1618,6 +1618,9 @@ ${groveShader}
             a.actor.body.position.set(a.x,floor(a.x,a.z),a.z);
             a.actor.body.rotation.y=a.yaw+Math.PI;
             a.actor.play(a.mood,a.rate,dt);
+            // седло и уздечка видны только у ручной лошади
+            if(a.actor.tack===undefined){a.actor.tack=[];a.actor.body.traverse(n=>{if(n.name.startsWith('tack_'))a.actor.tack.push(n);});}
+            for(const t of a.actor.tack)t.visible=a.tamed;
         }
         for(const {body,shadow} of actorShadows){
             if(!body.visible){shadow.visible=false;continue;}

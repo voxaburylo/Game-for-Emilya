@@ -19,7 +19,8 @@
 // body — радиус туловища: настолько зверь держится от стен.
 const forestSpecies={
     husky:{walk:1.05,run:3.2,stride:.94,gallop:1.55,fear:0,range:7,leg:1,rest:3,turn:3.8,space:1.5,browse:.22,frames:[25.6,13.6],sprite:7,span:1.9,body:.45},
-    horse:{walk:1.32,run:4.7,stride:1.90,gallop:3.05,fear:2.7,range:9,leg:1.15,rest:8,turn:1.8,space:2.8,browse:.86,frames:[28,14.4],sprite:8,span:3.5,body:1.05},
+    // Лошадь — реалистичная модель (models/horse-real.glb): шаг 1 с, галоп 0,96 с.
+    horse:{walk:1.32,run:4.7,stride:1.32,gallop:4.5,fear:2.7,range:9,leg:1.15,rest:8,turn:1.8,space:2.8,browse:.86,frames:[24,23],sprite:8,span:3.5,body:1.05},
     deer:{walk:1.02,run:3.65,stride:1.28,gallop:2.4,fear:6,range:8,leg:1,rest:6,turn:2.9,space:2.25,browse:.70,frames:[28,12.8],sprite:5,span:3.15,body:.8},
     // Олень — реалистичная модель (models/elk.glb): шаг 1 с, бег 0,4 с.
     stag:{walk:1.10,run:4.15,stride:1.10,gallop:1.66,fear:7,range:10,leg:1.25,rest:6,turn:2.4,space:2.6,browse:.67,frames:[24,9.6],sprite:9,span:3.25,body:.9},
