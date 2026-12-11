@@ -174,7 +174,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         for(const [kind,type] of field.types.entries()){
             const props=c.props.filter(p=>p.kind===kind&&!earth.felled.has(p.x+','+p.z));
             if(!props.length)continue;
-            if(kind===4||c.near){
+            if(true){   // every tree is a real 3D model, near or far, as in the district
                 const template=templates.get(type);
                 const mesh=new THREE.InstancedMesh(template.geometry,template.material,props.length);
                 const trunks=[];
@@ -200,10 +200,10 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         }
         if(c.near){
             const patches=new Map();
-            for(let j=0;j<10;j++)for(let i=0;i<10;i++){
-                const seed=field.hash(c.cx*10+i,c.cz*10+j,76);
-                const x=c.x+(i+.12+(seed%73)/100)*field.size/10;
-                const z=c.z+(j+.12+(Math.floor(seed/73)%73)/100)*field.size/10;
+            for(let j=0;j<14;j++)for(let i=0;i<14;i++){
+                const seed=field.hash(c.cx*14+i,c.cz*14+j,76);
+                const x=c.x+(i+.12+(seed%73)/100)*field.size/14;
+                const z=c.z+(j+.12+(Math.floor(seed/73)%73)/100)*field.size/14;
                 if(field.home(x,z))continue;
                 const y=field.height(x,z);
                 if(y<riverLevel+.35||y>35)continue;

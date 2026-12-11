@@ -893,10 +893,12 @@ ${groundDetailShader}
             vec2 homeUV=(soilXZ-vec2(${x0},${z0}))/span;
             vec2 edge=clamp(homeUV,0.,1.);
             float blend=smoothstep(0.,5.,length((homeUV-edge)*span));
-            float stone=smoothstep(.08,.38,incline+(terrainPoint.y-25.)*.009);
+            // only real cliffs and the high pass turn to rock; ordinary hillsides stay meadow
+            float stone=smoothstep(.34,.62,incline+max(terrainPoint.y-38.,0.)*.012);
             // Sample meadow and exposed stone from the same painted terrain as the district.
-            vec2 meadowUV=sandMirror(soilXZ*.048+vec2(.13*sin(soilXZ.y*.12),.09*cos(soilXZ.x*.16)));
-            vec3 meadow=texture2D(map,vec2(.018,.74)+meadowUV*vec2(.21,.23)).rgb;
+            // A clean patch of the district's own sunny meadow, at the district's 16 px per metre.
+            vec2 meadowUV=sandMirror(soilXZ*.0533+vec2(.13*sin(soilXZ.y*.12),.09*cos(soilXZ.x*.16)));
+            vec3 meadow=texture2D(map,vec2(.80,.72)+meadowUV*vec2(.165,.185)).rgb;
             vec2 cliffUV=sandMirror(vec2(soilXZ.x+soilXZ.y,terrainPoint.y)*.09);
             vec3 crag=texture2D(map,vec2(.012,.22)+cliffUV*vec2(.22,.20)).rgb;
             vec3 groundColor=mix(meadow,crag,stone);
