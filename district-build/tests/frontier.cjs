@@ -39,3 +39,18 @@ for(let i=0;i<250;i++)fauna.update(.04,person);
 assert(fauna.animals.some(a=>!a.sleeping&&Math.hypot(a.x-person.x,a.z-person.z)<60));
 assert.equal(fauna.animals.length,8);
 console.log('Deterministic terrain, shared rims, collision heights, wildlife and bounded streaming passed. Peak chunks:',peak,'evicted:',retired);
+
+// Driving straight into a trunk should carry the resident around its surface,
+// including on devices with short per-frame displacements.
+const trunk=left.props.find(p=>p.kind!==4);
+assert(trunk);
+for(const step of [.02,.12]){
+    let x=trunk.x,z=trunk.z-1.8;
+    const felled=new Set();
+    for(let travelled=0;travelled<6;travelled+=step){
+        const next=field.collide(x,z+step,felled,x,z);
+        x=next.x;z=next.z;
+        assert(Math.hypot(x-trunk.x,z-trunk.z)>=.34*trunk.scale+.28-1e-6);
+    }
+    assert(z>trunk.z+1.5);
+}

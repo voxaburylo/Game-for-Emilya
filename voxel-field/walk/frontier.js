@@ -2,6 +2,22 @@
 
 // Version 1. World positions in metres; a chunk starts at (32 * index - .5).
 // Integer coordinates identify trees independently of who visits a chunk first.
+function slideAround(x,z,oldX,oldZ,cx,cz,radius){
+    const ox=x-cx,oz=z-cz,d=Math.hypot(ox,oz);
+    if(d>=radius-1e-7)return null;
+    // At a head-on contact radial projection alone erases every subsequent step.
+    // Use the untravelled part of this short step to slide along the rim.
+    const dx=x-oldX,dz=z-oldZ,length=Math.hypot(dx,dz);
+    let nx=d>1e-6?ox/d:1,nz=d>1e-6?oz/d:0;
+    if(length>1e-6){
+        const side=nx*dz-nz*dx;
+        const arc=Math.min(length,radius-d)*.82/radius*(side< -1e-8?-1:1);
+        const c=Math.cos(arc),s=Math.sin(arc);
+        [nx,nz]=[c*nx-s*nz,s*nx+c*nz];
+    }
+    return {x:cx+nx*radius,z:cz+nz*radius};
+}
+
 function createFrontier(world){
     const size=32,limit=4096,types=['forest_oak','forest_birch','forest_pine','forest_spruce','wild_rock'];
     const west=world.x-.5,north=world.z-.5,east=west+world.width-1,south=north+world.depth-1;
@@ -65,11 +81,10 @@ function createFrontier(world){
         const p=prop(Math.floor(x/8),Math.floor(z/8));
         return p&&p.x===x&&p.z===z?p:null;
     }
-    function collide(x,z,felled){
+    function collide(x,z,felled,oldX=x,oldZ=z){
         const p=prop(Math.floor(x/8),Math.floor(z/8));
         if(!p||felled.has(p.x+','+p.z))return {x,z};
-        const dx=x-p.x,dz=z-p.z,d=Math.hypot(dx,dz),r=(p.kind===4?.62:.34)*p.scale+.28;
-        return d<r?{x:p.x+(d?dx/d:1)*r,z:p.z+(d?dz/d:0)*r}:{x,z};
+        return slideAround(x,z,oldX,oldZ,p.x,p.z,(p.kind===4?.62:.34)*p.scale+.28)||{x,z};
     }
     function chunk(cx,cz){
         const x=cx*size-.5,z=cz*size-.5,props=[];

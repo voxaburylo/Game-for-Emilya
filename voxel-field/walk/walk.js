@@ -93,6 +93,17 @@ function bindWalkStick(onStart,onStop){
     return axes;
 }
 
+// A factor below one moves the lens closer. Both renderers expose the same controls.
+function bindZoom(canvas,change){
+    canvas.addEventListener('wheel',e=>{
+        e.preventDefault();
+        const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1);
+        change(Math.exp(clamp(pixels*.0015,-.7,.7)));
+    },{passive:false});
+    document.querySelector('#zoom-in').onclick=()=>change(1/1.2);
+    document.querySelector('#zoom-out').onclick=()=>change(1.2);
+}
+
 function movePlotBadge(e){
     const badge=document.querySelector('#plot-size');
     badge.style.left=clamp(e.clientX+12,8,host.clientWidth-78)+'px';
@@ -244,7 +255,7 @@ async function mapWalk(world,earth,poses) {
     const garden=gardenWork(world,earth,poses,()=>({x,z}),walkTo,()=>fishing.interrupt(),overlay);
     const life=lifeHud(earth,garden,p=>{fishing.interrupt();walkTo(p);});
     hint.textContent='Коснись земли, чтобы выбрать действие, или реки, чтобы рыбачить';
-    document.querySelector('#center').onclick=()=>{x=-4;z=36;scale=12;mapAngle=0;followCamera.pause();target=null;motionState.stop();garden.cancel();fishing.reset();};
+    document.querySelector('#center').onclick=()=>{x=-4;z=36;scale=mapScale=10.5;mapAngle=0;followCamera.pause();target=null;motionState.stop();garden.cancel();fishing.reset();};
     const soilArt=new Image();soilArt.src='models/soil-turn.webp';
     const bankPlants=bankPlantPatch(world,earth,ground);
     const gardenViews=new Image();gardenViews.src='models/garden-crop-stages.webp';
@@ -256,7 +267,7 @@ async function mapWalk(world,earth,poses) {
     for(const crop of Object.keys(gardenCrops)){
         const image=new Image();image.src='models/harvest-'+crop+'.png';harvestIcons[crop]=image;
     }
-    let scale=12,mapAngle=0;
+    let mapScale=10.5,scale=mapScale,fishScale=17,mapAngle=0;
     const followCamera=walkingCamera();
     bindFrontierAtlas(world,()=>({x,z}),(px,pz)=>{
         garden.resumeWalk();document.querySelector('#center').onclick();x=px;z=pz;
@@ -311,14 +322,20 @@ async function mapWalk(world,earth,poses) {
         else if(surveyHeight(world,tx,tz)<riverLevel){garden.cancel();fishing.tap(tx,tz,now);}
         else life.open({x:tx,z:tz},e);
     }
+    function zoomMap(factor){
+        if(fishing.cast)fishScale=clamp(fishScale/factor,8,34);
+        else mapScale=clamp(mapScale/factor,6,28);
+    }
+    bindZoom(canvas,zoomMap);
     const sceneTouched=bindScenePointers(canvas,{down:mapDown,move:mapMove,up:mapUp,cancel:mapCancel},(dx,dy,twist,zoom)=>{
-        followCamera.pause();mapAngle+=twist+dx*.005;scale=clamp(scale*zoom,6,28);
+        followCamera.pause();mapAngle+=twist+dx*.005;zoomMap(1/zoom);
     });
     const stepSoil=soilFootsteps(earth);
     let last=null;
     function frame(now){
         fieldWind.update(now/1000);
         const dt=last===null?0:clamp((now-last)/1000,0,.15);last=now;
+        scale+=((fishing.cast?fishScale:mapScale)-scale)*(-Math.expm1(-dt*8));
         const steering=followCamera.heading(mapAngle),c=Math.cos(steering),s=Math.sin(steering);
         const {right,forward}=input;
         let a=garden.building?0:c*right-s*forward,b=garden.building?0:s*right+c*forward,remaining=null;
@@ -332,7 +349,7 @@ async function mapWalk(world,earth,poses) {
         const step=remaining===null?dt:Math.min(dt,remaining/(movement.speed||1));
         const oldX=x,oldZ=z;
         const next=earth.wallMove(x,z,x+movement.vx*step,z+movement.vz*step);
-        const moved=field.home(next.x,next.z)?next:field.collide(next.x,next.z,earth.felled);
+        const moved=field.home(next.x,next.z)?next:field.collide(next.x,next.z,earth.felled,x,z);
         x=clamp(moved.x,-field.limit,field.limit);z=clamp(moved.z,-field.limit,field.limit);
         if(target&&remaining>.035&&Math.hypot(x-oldX,z-oldZ)<.00001&&Math.hypot(movement.vx,movement.vz)*step>.00001&&earth.walls.size){
             target=null;motionState.stop();garden.cancel();
@@ -715,13 +732,12 @@ async function play() {
         const cx=Math.floor(x/4),cz=Math.floor(z/4);
         for(let i=-1;i<=1;i++)for(let j=-1;j<=1;j++){const list=map.get((cx+i)+','+(cz+j));if(list)for(const e of list)fn(e);}
     }
-    // Push the body out of trunks and rocks so it slides around them, not through.
-    function collide(p,body){
+    function collide(p,oldX,oldZ){
         let bumped=null;
         for(let pass=0;pass<2;pass++)nearby(solids,p.x,p.z,([x,z,r,tree])=>{
             if(tree&&!earth.treeAt(x,z))return;
-            const dx=p.x-x,dz=p.z-z,d=Math.hypot(dx,dz),min=r+body;
-            if(d<min&&d>1e-4){p.x=x+dx/d*min;p.z=z+dz/d*min;if(tree)bumped=[x,z];}
+            const slide=slideAround(p.x,p.z,oldX,oldZ,x,z,r+.28);
+            if(slide){p.x=slide.x;p.z=slide.z;if(tree)bumped=[x,z];}
         });
         return bumped;
     }
@@ -902,7 +918,8 @@ async function play() {
         tex.colorSpace=THREE.SRGBColorSpace;tex.repeat.x=.25;fishViews[id]=tex;
     }
     hookFish.visible=false;scene.add(hookFish);
-    let yaw=0, pitch=.39, zoomScale=1, look=null, target=null;
+    let yaw=0,pitch=.58,zoomScale=1,fishZoom=1,look=null,target=null;
+    let viewBlend=0,fishHeading=0,fishReach=0,followDistance=11.5,focusHeight=null;
     const followCamera=walkingCamera();
     const keys=new Set(), ray=new THREE.Raycaster();
     const motionState=residentMotion();
@@ -974,7 +991,7 @@ async function play() {
     function reset() {
         buoySpeed=floatSpeed=0;garden.cancel();motionState.stop();fishing.reset();
         resident.position.set(-4,ground(-4,36),36); resident.rotation.y=Math.PI-1.17;
-        yaw=-1.17; pitch=.65; zoomScale=1; followCamera.pause(); target=null;
+        yaw=-1.17;pitch=.58;zoomScale=1;viewBlend=0;followDistance=11.5;focusHeight=null;followCamera.pause();target=null;
     }
     reset(); document.querySelector('#center').onclick=reset;
     bindFrontierAtlas(world,()=>resident.position,(x,z)=>{
@@ -1008,11 +1025,12 @@ async function play() {
         camFocus.z=clamp(camFocus.z+(-dx*s+dy*c/Math.max(.3,Math.sin(pitch)))*k,-field.limit,field.limit);
         camFocus.y=floor(camFocus.x,camFocus.z);
     }
-    canvas.addEventListener('wheel',e=>{
-        if(!freeCam)return;
-        e.preventDefault();
-        buildZoom=clamp(buildZoom*Math.exp(e.deltaY*.0012),.45,3.4);
-    },{passive:false});
+    function adjustZoom(factor){
+        if(freeCam)buildZoom=clamp(buildZoom*factor,.45,3.4);
+        else if(fishing.cast)fishZoom=clamp(fishZoom*factor,.64,1.5);
+        else zoomScale=clamp(zoomScale*factor,.38,1.85);
+    }
+    bindZoom(canvas,adjustZoom);
     function lookDown(e){
         if(garden.enabled){garden.begin(fieldPoint(e));movePlotBadge(e);}
         look={x:e.clientX,y:e.clientY,moved:0};
@@ -1023,7 +1041,7 @@ async function play() {
         const dx=e.clientX-look.x,dy=e.clientY-look.y;
         look.moved+=Math.hypot(dx,dy);
         if(freeCam)panBy(dx,dy);
-        else {followCamera.pause();yaw+=dx*.005;pitch=clamp(pitch+dy*.003,.16,.95);}
+        else if(!fishing.cast){followCamera.pause();yaw+=dx*.005;pitch=clamp(pitch+dy*.003,.16,.95);}
         look.x=e.clientX;look.y=e.clientY;
     }
     function lookUp(e){
@@ -1075,11 +1093,11 @@ async function play() {
     function lookCancel(){if(garden.selection)garden.cancel();look=null;}
     const sceneTouched=bindScenePointers(canvas,{down:lookDown,move:lookMove,up:lookUp,cancel:lookCancel},(dx,dy,twist,zoom)=>{
         if(freeCam){
-            panBy(dx,dy);yaw+=twist;buildZoom=clamp(buildZoom/zoom,.45,3.4);
+            panBy(dx,dy);yaw+=twist;adjustZoom(1/zoom);
             hint.hidden=true;return;
         }
-        followCamera.pause();yaw+=dx*.005+twist;pitch=clamp(pitch+dy*.003,.16,.95);
-        zoomScale=clamp(zoomScale/zoom,.52,1.8);hint.hidden=true;
+        if(!fishing.cast){followCamera.pause();yaw+=dx*.005+twist;pitch=clamp(pitch+dy*.003,.16,.95);}
+        adjustZoom(1/zoom);hint.hidden=true;
     });
     window.addEventListener('keydown',e=>{
         if(!keys.has(e.code)&&!garden.building&&['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)){
@@ -1091,7 +1109,7 @@ async function play() {
     window.addEventListener('blur',()=>{keys.clear();look=null;});
     const stepSoil=soilFootsteps(earth);
     const ambience=createAmbience(THREE,scene,world,ground,riverLevel);
-    let last=0, elapsed=0, stuck=0;
+    let last=0, elapsed=0, stuck=0,strideSpeed=0,runningGait=false;
     function frame(now) {
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;paceRenderer(dt);fieldWind.update(elapsed);
         const editing=garden.building||garden.enabled;
@@ -1108,32 +1126,41 @@ async function play() {
             else {dx/=remaining;dz/=remaining;}
         }
         const movement=motionState.update(dx,dz,remaining,riverLevel-ground(p.x,p.z),dt);
-        const pace=movement.speed;
-        const oldX=p.x,oldZ=p.z;
-        if(pace>.01){
-            const step=remaining===null?dt:Math.min(dt,remaining/pace);
-            // Ground physics: uphill is slower, downhill a little faster, a cliff
-            // steeper than about 40 degrees cannot be climbed; bushes hold the legs back.
-            const ahead=.45/pace,nx=p.x+movement.vx*ahead,nz=p.z+movement.vz*ahead;
-            const grade=(ground(nx,nz)-ground(p.x,p.z))/.45;
-            let terrain=grade>0?1/(1+grade*1.6):1+Math.min(.25,-grade*.5);
-            if(grade>.85)terrain=0;
-            terrain*=1-.42*thicket(p.x,p.z);
-            const stride=remaining===null?step*terrain:Math.min(step*terrain,remaining/pace);
-            p.x=clamp(p.x+movement.vx*stride,-field.limit,field.limit);
-            p.z=clamp(p.z+movement.vz*stride,-field.limit,field.limit);
-            const bumped=collide(p,.28);
-            if(!field.home(p.x,p.z)){const v=field.collide(p.x,p.z,earth.felled);p.x=v.x;p.z=v.z;}
-            const next=earth.wallMove(oldX,oldZ,p.x,p.z);
-            p.x=next.x;p.z=next.z;
-            stuck=target&&Math.hypot(p.x-oldX,p.z-oldZ)<pace*step*.25?stuck+dt:0;
+        const oldX=p.x,oldZ=p.z,speed=movement.speed;
+        if(speed>.01){
+            const step=remaining===null?dt:Math.min(dt,remaining/speed);
+            const ux=movement.vx/speed,uz=movement.vz/speed;
+            const grade=(ground(p.x+ux*.6,p.z+uz*.6)-ground(p.x,p.z))/.6;
+            const traction=(1-.30*thicket(p.x,p.z))/(1+.70*Math.max(grade,0));
+            const length=speed*step*clamp(traction,.36,1);
+            const steps=Math.max(1,Math.ceil(length/.16));
+            let bumped=null;
+            for(let i=0;i<steps;i++){
+                const x=p.x,z=p.z;
+                p.x=clamp(x+ux*length/steps,-field.limit,field.limit);
+                p.z=clamp(z+uz*length/steps,-field.limit,field.limit);
+                bumped=collide(p,x,z)||bumped;
+                if(!field.home(p.x,p.z)){
+                    const slide=field.collide(p.x,p.z,earth.felled,x,z);
+                    p.x=slide.x;p.z=slide.z;
+                }
+                const next=earth.wallMove(x,z,p.x,p.z);p.x=next.x;p.z=next.z;
+            }
+            const displacement=Math.hypot(p.x-oldX,p.z-oldZ);
+            stuck=target&&displacement<length*.10?stuck+dt:0;
             if(stuck>.9){target=null;motionState.stop();garden.cancel();stuck=0;}
             if(bumped&&(treeBump.value.x!==bumped[0]||treeBump.value.y!==bumped[1]||elapsed-treeBump.value.z>1.2))
-                treeBump.value.set(bumped[0],bumped[1],elapsed,Math.min(.35,pace*.09));
-            const desired=Math.atan2(movement.vx,movement.vz)+Math.PI;
-            const turn=Math.atan2(Math.sin(desired-resident.rotation.y),Math.cos(desired-resident.rotation.y));
-            resident.rotation.y+=clamp(turn,-dt*9,dt*9);
+                treeBump.value.set(bumped[0],bumped[1],elapsed,Math.min(.35,speed*.09));
+            if(displacement>.001){
+                const desired=Math.atan2(p.x-oldX,p.z-oldZ)+Math.PI;
+                const turn=desired-resident.rotation.y;
+                resident.rotation.y+=clamp(Math.atan2(Math.sin(turn),Math.cos(turn)),-dt*9,dt*9);
+            }
         }
+        const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;
+        strideSpeed+=(measured-strideSpeed)*(-Math.expm1(-dt*12));
+        const pace=strideSpeed;
+        runningGait=pace>(runningGait?2.05:2.45);
         yaw=followCamera.update(yaw,p.x-oldX,p.z-oldZ,dt,sceneTouched());
         stepSoil(p.x,p.z,movement.vx,movement.vz,dt);
         const floorY=floor(p.x,p.z),depthHere=riverLevel-floorY;
@@ -1170,7 +1197,7 @@ async function play() {
         else if(cast)person.play('fish',24,dt);
         else if(swimming>.4)person.play(pace>.18?'swim':'tread',pace>.18?24*(.72+.2*pace):24,dt);
         else if(pace<.2)person.play('idle',24,dt);
-        else if(pace<2.2)person.play('walk',24*1.05*pace/1.38,dt);
+        else if(!runningGait)person.play('walk',24*1.05*pace/1.38,dt);
         else person.play('run',24*.72*pace/2.14,dt);
         const fishView=landing&&fishViews[landing.species];
         prize.visible=!!landing&&!fishView;hookFish.visible=!!fishView;
@@ -1264,7 +1291,6 @@ async function play() {
         }
         waves.ripples.forEach((r,i)=>disturbances[i].set(r.x,r.z,r.time,r.force));
         breeze.value=elapsed;
-        const reach=cast?Math.hypot(cast.x-p.x,cast.z-p.z):0;
         if(editing!==freeCam){
             freeCam=editing;
             if(freeCam){camFocus.copy(p);buildZoom=1.7;}
@@ -1275,12 +1301,26 @@ async function play() {
             camFocus.y=floor(camFocus.x,camFocus.z);
         }
         const fc=freeCam?camFocus:p;wilderness.update(fc.x,fc.z);
-        const follow=(9+(freeCam?0:Math.max(0,reach-4)*.48))*(freeCam?buildZoom:zoomScale);
-        const distance=follow*Math.cos(pitch);
-        const cx=fc.x-Math.sin(yaw)*distance,cz=fc.z-Math.cos(yaw)*distance;
-        camera.position.set(cx,Math.max(fc.y+1.35+follow*Math.sin(pitch),floor(cx,cz)+1.4),cz);
-        if(freeCam)camera.lookAt(fc.x,fc.y+.6,fc.z);
-        else camera.lookAt(p.x+(cast?(cast.x-p.x)*.23:0),p.y+1.4,p.z+(cast?(cast.z-p.z)*.23:0));
+        if(cast){
+            fishHeading=Math.atan2(cast.x-p.x,cast.z-p.z);
+            fishReach=Math.min(3.6,Math.hypot(cast.x-p.x,cast.z-p.z)*.44);
+        }
+        const ease=-Math.expm1(-dt*5.5);
+        viewBlend+=((cast&&!freeCam?1:0)-viewBlend)*ease;
+        const aim=fishHeading-yaw;
+        const heading=yaw+viewBlend*Math.atan2(Math.sin(aim),Math.cos(aim));
+        const tilt=pitch+viewBlend*(.30-pitch);
+        const walkDistance=freeCam?9*buildZoom:11.5*zoomScale;
+        const desiredDistance=walkDistance+(4.6*fishZoom-walkDistance)*viewBlend;
+        followDistance+=(desiredDistance-followDistance)*(-Math.expm1(-dt*10));
+        const distance=followDistance*Math.cos(tilt),side=.54*viewBlend;
+        const cx=fc.x-Math.sin(heading)*distance+Math.cos(heading)*side;
+        const cz=fc.z-Math.cos(heading)*distance-Math.sin(heading)*side;
+        if(focusHeight===null||Math.abs(fc.y-focusHeight)>2)focusHeight=fc.y;
+        else focusHeight+=(fc.y-focusHeight)*(-Math.expm1(-dt*10));
+        camera.position.set(cx,Math.max(focusHeight+1.35+followDistance*Math.sin(tilt),floor(cx,cz)+.65),cz);
+        const ahead=fishReach*viewBlend;
+        camera.lookAt(fc.x+Math.sin(fishHeading)*ahead,focusHeight+(freeCam?.6:1.4)-viewBlend*.48,fc.z+Math.cos(fishHeading)*ahead);
         camera.updateMatrixWorld();
         focusRing.visible=ground(p.x,p.z)>=riverLevel-.05;
         if(focusRing.visible&&(focusRing.position.x!==p.x||focusRing.position.z!==p.z||earth.hole||
