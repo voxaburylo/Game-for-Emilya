@@ -58,13 +58,13 @@
     },true);
     new MutationObserver(list=>{if(list.some(m=>m.target===menu||m.target.dataset?.page))queueMicrotask(render);}).observe(menu,{subtree:true,attributes:true,attributeFilter:['hidden']});
     const css=document.createElement('style');css.textContent=`
-#landscape-menu{left:0!important;right:0!important;top:auto!important;bottom:0!important;width:auto!important;max-height:min(52dvh,300px)!important;
-  border-radius:16px 16px 0 0!important;padding:6px 10px max(8px,env(safe-area-inset-bottom))!important;overflow:hidden!important;z-index:28!important}
+#landscape-menu{left:0!important;right:0!important;top:auto!important;bottom:0!important;width:auto!important;max-height:none!important;height:auto!important;
+  border-radius:16px 16px 0 0!important;padding:6px 10px max(8px,env(safe-area-inset-bottom))!important;overflow:visible!important;z-index:28!important}
 #landscape-menu .catalog-head{position:absolute!important;right:10px!important;top:6px!important;left:auto!important;width:auto!important;height:auto!important;min-height:0!important;margin:0!important;padding:0!important;background:none!important;border:0!important;box-shadow:none!important;display:flex!important;gap:4px;align-items:center;z-index:1}
 #landscape-menu .catalog-head h2{display:none}
 #landscape-menu .catalog-head button{min-height:34px!important;width:34px;justify-content:center!important;padding:0!important}
 #landscape-menu .shelf-nav{padding-right:84px}
-#landscape-menu .shelf-tabs,#landscape-menu .shelf-chips{display:flex;gap:5px;overflow-x:auto;scrollbar-width:none;padding-bottom:5px}
+#landscape-menu .shelf-tabs,#landscape-menu .shelf-chips{display:flex;gap:5px;overflow-x:auto;overflow-y:hidden;scrollbar-width:none;padding:3px 0 5px}
 #landscape-menu .shelf-tabs button,#landscape-menu .shelf-chips button{flex:0 0 auto;min-height:34px!important;padding:4px 11px;white-space:nowrap;font-size:13px!important;font-weight:600}
 #landscape-menu .shelf-tabs button[aria-pressed=true]{background:#3d7a52!important;color:#fff!important;border-color:#3d7a52!important}
 #landscape-menu .shelf-chips button{border-radius:999px!important}
@@ -78,6 +78,7 @@
 #landscape-menu .garden-options button img{width:72px!important;height:56px!important}
 #landscape-menu .garden-options button.shelf-as-chip,#landscape-menu .garden-options button[data-furn-shop]{display:none!important}
 #landscape-menu #tool-shop-note{margin:0 0 4px}
-@media (max-height:430px){#landscape-menu .garden-options button{width:80px;min-height:84px!important}#landscape-menu .garden-options button::before{--icon-size:42px}}`;
+@media (max-height:430px){#landscape-menu .garden-options button{width:78px;min-height:0!important;padding:4px 3px!important;font-size:11px!important}#landscape-menu .garden-options button::before{--icon-size:36px}
+ #landscape-menu .shelf-tabs button,#landscape-menu .shelf-chips button{min-height:30px!important;padding:3px 9px;font-size:12px!important}#landscape-menu .shelf-tabs,#landscape-menu .shelf-chips{padding-bottom:3px;padding-top:2px}}`;
     document.head.append(css);
 })();
