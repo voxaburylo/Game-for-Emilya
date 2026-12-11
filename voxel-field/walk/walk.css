@@ -93,3 +93,4 @@ body:has(#level-controls:not([hidden])) :is(#pad,#harvest-pins){display:none}
 #life-menu .lens-controls{display:flex;align-items:center;gap:5px;color:#294238;font:600 14px system-ui}
 .lens-controls span{flex:1}
 #life-menu .lens-controls button{display:grid;place-items:center;min-width:44px;min-height:44px;padding:0;font-size:20px}
+#build-review button:disabled{filter:grayscale(1);opacity:.55;cursor:not-allowed}

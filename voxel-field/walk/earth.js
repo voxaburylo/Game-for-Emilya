@@ -25,6 +25,8 @@ const borderMaterials=['logEdge', 'boardEdge', 'wovenEdge', 'edge', 'cutEdge'];
 const wallTools=Object.freeze({stoneWall:'stone',brickWall:'brick',whiteWall:'white-brick',agedWall:'aged-brick',removeWall:null});
 const wallHeight=2.6,wallWidth=.16;
 function wallKey(x,z,axis){return axis+':'+x+','+z;}
+// Refunds are rounded down, prices up: half of 5 ₵ gives back 2 ₵.
+function priceRound(n){return n<0?-Math.floor(-n+1e-9):Math.ceil(n-1e-9);}
 // Each edge has one address, independent of which adjacent tile was touched.
 function nearestWallEdge(p){
     const x=Math.round(p.x),z=Math.round(p.z);
@@ -58,7 +60,13 @@ const floorMaterials=Object.freeze({
 function foundationFinish(cell){
     return Object.hasOwn(foundationMaterials,cell.finish)?cell.finish:'stone';
 }
-const landscapePrices=Object.freeze({...Object.fromEntries([...Object.keys(foundationFinishes),...Object.keys(floorMaterials)].map(tool=>[tool,0])),dirtPath:4,boardPath:10,gravelPath:9,brickPath:18,logEdge:8,boardEdge:7,wovenEdge:5,cutEdge:12,path:12,tuft:4,cattail:8,meadow:8,rose:18,lavender:14,willow:75,edge:6,unedge:2,clear:3});
+// Building prices, per metre of wall or square metre of foundation and floor.
+// Demolition gives back half; undo gives back everything.
+const finishPrices=Object.freeze({stone:3,brick:4,'white-brick':4,'aged-brick':4});
+const wallPrices=Object.freeze({stone:5,brick:6,'white-brick':6,'aged-brick':7});
+const floorPrice=tool=>String(tool).startsWith('marble')?5:3;
+const landscapePrices=Object.freeze({...Object.fromEntries(Object.entries(foundationFinishes).map(([tool,finish])=>[tool,finishPrices[finish]])),
+    ...Object.fromEntries(Object.keys(floorMaterials).map(tool=>[tool,floorPrice(tool)])),dirtPath:4,boardPath:10,gravelPath:9,brickPath:18,logEdge:8,boardEdge:7,wovenEdge:5,cutEdge:12,path:12,tuft:4,cattail:8,meadow:8,rose:18,lavender:14,willow:75,edge:6,unedge:2,clear:3});
 const fishStock={
     fish:{name:'Рыба',sale:12},perch:{name:'Окунь',sale:18},trout:{name:'Форель',sale:28},
     salmon:{name:'Сёмга',sale:32},catfish:{name:'Сом',sale:34}
@@ -77,14 +85,14 @@ const gardenContract={cells:3,pay:24};
 function emptyFishStock(suffix=''){
     return Object.fromEntries(Object.keys(fishStock).map(id=>[id+suffix,0]));
 }
-const startingCoins=32;
+const startingCoins=300;
 const handTools={
     spade:{name:'Лопата',price:12,use:'Вскопать землю'},
     rod:{name:'Удочка',price:16,use:'Рыбачить'},
     axe:{name:'Топор',price:18,use:'Рубить дерево'}
 };
 function forestEarth(world){
-    const family={coins:startingCoins,starterBudget:true,workStart:null,xp:0,dug:0,sown:0,picked:0,harvest:Object.fromEntries(Object.keys(gardenCrops).map(id=>[id,0]))};
+    const family={coins:startingCoins,starterBudget:true,buildBudget:true,workStart:null,xp:0,dug:0,sown:0,picked:0,harvest:Object.fromEntries(Object.keys(gardenCrops).map(id=>[id,0]))};
     family.tools={spade:false,rod:false,axe:false};
     const felled=new Set(),forest=new Map(),piles=new Map();
     let settling=null;
@@ -225,50 +233,87 @@ function forestEarth(world){
         }catch{return false;}
     }
     // One entry per completed gesture. Keep only the cells it changed.
+    // An entry may touch several stores at once (a room is foundation, floor and walls);
+    // a hook part runs code of its own, such as sliding furniture with a moved wall.
     const undoStack=[],redoStack=[];
-    function rememberBuild(target,edits,cost,tool){
-        undoStack.push({target,edits,cost,tool});
+    function rememberParts(parts,cost,tool){
+        undoStack.push({parts,cost,tool});
         if(undoStack.length>40)undoStack.shift();
         redoStack.length=0;
     }
+    function rememberBuild(target,edits,cost,tool){rememberParts([{target,edits}],cost,tool);}
     function replayBuild(redo=false){
         const from=redo?redoStack:undoStack,to=redo?undoStack:redoStack;
         const action=from.at(-1);
         if(!action)return {reason:'История пуста.'};
-        const {target,edits,cost,tool}=action;
+        const {parts,cost,tool}=action;
         const source=redo?1:2,destination=redo?2:1;
-        if(redo&&family.coins<cost)return {reason:'Для повтора нужно ₵ '+cost+'.'};
-        for(const change of edits){
-            const key=change[0];
-            const current=target===grades?grades[key]:target.get(key);
-            if((current??null)!==(change[source]??null)||
-                (target===landscape&&change[destination]&&(beds.has(key)||piles.has(key))))
-                return {reason:'Участок изменился после стройки.'};
-            if(target===grades){
-                const {x,z}=coords(key);
-                if(!gradeable(x,z))return {reason:'На участке уже есть объекты.'};
+        const refund=redo?-cost:cost;
+        if(family.coins+refund<0)return {reason:(redo?'Для повтора':'Для отмены')+' нужно ₵ '+(-refund)+'.'};
+        const moves=parts.some(p=>p.hook);
+        for(const {target,edits} of parts){
+            if(!edits)continue;
+            // a door or window would lose its wall (a moved wall takes them along instead)
+            if(target===walls&&!moves&&edits.some(change=>!change[destination]&&globalThis.wallOpenings?.has(change[0])))
+                return {reason:'Сначала убери дверь или окно с этой стены.'};
+            for(const change of edits){
+                const key=change[0];
+                const current=target===grades?grades[key]:target.get(key);
+                if(!sameValue(current,change[source])||
+                    (target===landscape&&change[destination]&&(beds.has(key)||piles.has(key))))
+                    return {reason:'Участок изменился после стройки.'};
+                if(target===grades){
+                    const {x,z}=coords(key);
+                    if(!gradeable(x,z))return {reason:'На участке уже есть объекты.'};
+                }
             }
         }
         function apply(column){
-            for(const change of edits){
-                const key=change[0],value=change[column];
-                if(target===grades){
-                    grades[key]=value;
-                    if(value)graded.add(key);else graded.delete(key);
-                }else if(value)target.set(key,value);
-                else target.delete(key);
+            for(const {target,edits,hook} of parts){
+                if(hook){hook(column===2);continue;}
+                for(const change of edits){
+                    const key=change[0],value=change[column];
+                    if(target===grades){
+                        grades[key]=value;
+                        if(value)graded.add(key);else graded.delete(key);
+                    }else if(value)target.set(key,value);
+                    else target.delete(key);
+                }
             }
         }
-        const refund=redo?-cost:cost;
         apply(destination);family.coins+=refund;
         if(!save()){
             apply(source);family.coins-=refund;
             return {reason:'Не удалось сохранить изменение.'};
         }
         from.pop();to.push(action);
-        if(target===grades)terrainRevision++;
+        if(parts.some(p=>p.target===grades))terrainRevision++;
         revision++;
-        return {tool,count:edits.length};
+        return {tool,count:parts.reduce((n,p)=>n+(p.edits?.length||0),0),refund};
+    }
+    // Stored blocks and walls are replaced, never edited in place, except for paint
+    // (decor.js writes cover and floorTint into them). Compare by content so that
+    // undo still works after a wall was painted.
+    function sameValue(a,b){
+        if((a??null)===(b??null))return true;
+        if(!a||!b||typeof a!=='object')return false;
+        const strip=v=>{const {cover,floorTint,...rest}=v;return JSON.stringify(rest);};
+        return strip(a)===strip(b);
+    }
+    function cellValue(cell){
+        if(cell?.type!=='foundation')return 0;
+        return finishPrices[foundationFinish(cell)]+(Object.hasOwn(floorMaterials,cell.floor)?floorPrice(cell.floor):0);
+    }
+    function wallValue(w){return w?wallPrices[w.material]??0:0;}
+    // Only what was bought gives money back: houses built while building was free do not.
+    function refundCell(cell){return cell?.paid?cellValue(cell)/2:0;}
+    function refundWall(w){return w?.paid?wallValue(w)/2:0;}
+    // Spending outside the build tools (furniture, paint). A negative amount is a refund.
+    function pay(amount){
+        if(!Number.isFinite(amount)||family.coins<amount)return false;
+        family.coins-=amount;
+        if(!save()){family.coins+=amount;return false;}
+        revision++;return true;
     }
     function level(){return 1+Math.floor(family.xp/50);}
     function recordTask(key,xp){
@@ -464,17 +509,25 @@ function forestEarth(world){
             const base=wallBase(x,z,axis),old=walls.get(key);
             if(!base||(deck!==null&&deck!==base.deck))return {reason:'Проведи стену по краю фундамента на одной высоте.'};
             deck=base.deck;
-            if((old?.material??null)!==material)edits.push([key,old,material?{x,z,axis,material,deck}:null]);
+            if((old?.material??null)!==material){
+                if(!material&&globalThis.wallOpenings?.has(key))return {reason:'Сначала убери дверь или окно с этой стены.'};
+                edits.push([key,old,material?{x,z,axis,material,deck,paid:true}:null]);
+            }
         }
+        // New sections cost their full price; a demolished one gives back half.
+        const cost=priceRound(edits.reduce((sum,[,old,wall])=>sum+(wall?wallValue(wall):-refundWall(old)),0));
         if(!preview&&edits.length){
+            if(family.coins<cost)return {reason:'Не хватает ₵ '+(cost-family.coins)+'.',cost};
             for(const [key,,wall] of edits){if(wall)walls.set(key,wall);else walls.delete(key);}
+            family.coins-=cost;
             if(!save()){
                 for(const [key,old] of edits){if(old)walls.set(key,old);else walls.delete(key);}
+                family.coins+=cost;
                 return {reason:'Не удалось сохранить стены.'};
             }
-            rememberBuild(walls,edits,0,tool);revision++;
+            rememberBuild(walls,edits,cost,tool);revision++;
         }
-        return {deck,count:edits.length};
+        return {deck,count:edits.length,cost};
     }
     function wallMove(x,z,goalX,goalZ){
         if(!walls.size)return {x:goalX,z:goalZ};
@@ -501,7 +554,7 @@ function forestEarth(world){
         const nextX=limit(x,goalX,z,'z');
         return {x:nextX,z:limit(z,goalZ,nextX,'x')};
     }
-    function planFoundation(cells,edits,finish){
+    function planFoundation(cells,edits,finish,keepFinish=false){
         let highest=-Infinity,joining=null;
         for(const {x,z} of cells){
             const key=x+','+z,existing=landscape.get(key);
@@ -512,8 +565,8 @@ function forestEarth(world){
                     if(y<water)return 'Край фундамента попадает в воду.';
                     highest=Math.max(highest,y);
                 }
-                edits.set(key,{x,z,type:'foundation',finish});
-            }else if(foundationFinish(existing)!==finish){
+                edits.set(key,{x,z,type:'foundation',finish,paid:true});
+            }else if(!keepFinish&&foundationFinish(existing)!==finish){
                 edits.set(key,{...existing,finish});
             }
             for(const [dx,dz] of [[0,0],[1,0],[-1,0],[0,1],[0,-1]]){
@@ -536,7 +589,7 @@ function forestEarth(world){
             if(reason)return {count:0,cost:0,reason};
             if(preview){
                 const first=edits.values().next().value||landscapeAt(cells[0]?.x,cells[0]?.z);
-                return {count:edits.size,cost:0,deck:first?.deck};
+                return {count:edits.size,cost:edits.size*landscapePrices[tool],deck:first?.deck};
             }
         }else for(const {x,z} of cells){
             const key=x+','+z,old=landscape.get(key);
@@ -572,7 +625,11 @@ function forestEarth(world){
             edits.set(key,next);
             if(type==='willow')willows.add(next);
         }
-        const cost=edits.size*landscapePrices[tool];
+        // Clearing a foundation block gives back half of what the block and its floor cost.
+        const cost=priceRound([...edits.keys()].reduce((sum,key)=>{
+            const old=landscape.get(key);
+            return sum+(tool==='clear'&&old?.type==='foundation'?-refundCell(old):landscapePrices[tool]);
+        },0));
         if(preview)return {count:edits.size,cost};
         if(!edits.size||family.coins<cost)return {count:0,cost};
         const previous=new Map();
@@ -587,6 +644,159 @@ function forestEarth(world){
         }
         rememberBuild(landscape,Array.from(edits,([key,value])=>[key,previous.get(key),value]),cost,tool);
         revision++;return {count:edits.size,cost};
+    }
+    // ---------- rooms ----------
+    // «Комната»: one rectangle becomes foundation, floor and four walls. Walls already
+    // standing on its edge are shared, so two rooms side by side never get a double wall.
+    const roomStyle=Object.freeze({foundation:'foundation',wall:'whiteWall',floor:'laminate-3'});
+    function commit(parts,cost,tool){
+        const set=column=>{
+            for(const {target,edits,hook} of parts){
+                if(hook){hook(column===2);continue;}
+                for(const change of edits){if(change[column])target.set(change[0],change[column]);else target.delete(change[0]);}
+            }
+        };
+        if(family.coins<cost)return {reason:'Не хватает ₵ '+(cost-family.coins)+'.'};
+        set(2);family.coins-=cost;
+        if(!save()){set(1);family.coins+=cost;return {reason:'Не удалось сохранить стройку.'};}
+        rememberParts(parts,cost,tool);revision++;
+        return {cost,count:parts.reduce((n,p)=>n+(p.edits?.length||0),0)};
+    }
+    function planRoom(a,b,style=roomStyle){
+        const x0=Math.min(a.x,b.x),x1=Math.max(a.x,b.x),z0=Math.min(a.z,b.z),z1=Math.max(a.z,b.z);
+        const width=x1-x0+1,depth=z1-z0+1,plan={width,depth,cost:0,count:0,x0,x1,z0,z1};
+        if(width<2||depth<2)return {...plan,reason:'Комната — хотя бы 2 × 2 м.'};
+        if(width>12||depth>12)return {...plan,reason:'Слишком большая: не больше 12 × 12 м.'};
+        const cells=[];
+        for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)cells.push({x,z});
+        const land=new Map();
+        const reason=planFoundation(cells,land,foundationFinishes[style.foundation],true);
+        if(reason)return {...plan,reason};
+        let cost=land.size*landscapePrices[style.foundation];
+        const deck=land.values().next().value?.deck??foundationAt(x0,z0)?.deck;
+        for(const {x,z} of cells){
+            const key=x+','+z,cell=land.get(key)||landscape.get(key);
+            if(cell.floor)continue;   // a floor that is already laid stays
+            land.set(key,{...cell,floor:style.floor});cost+=floorPrice(style.floor);
+        }
+        const material=wallTools[style.wall],wallEdits=[];
+        const edge=(x,z,axis)=>{
+            const key=wallKey(x,z,axis);if(walls.has(key))return;
+            const wall={x,z,axis,material,deck,paid:true};wallEdits.push([key,null,wall]);cost+=wallValue(wall);
+        };
+        for(let x=x0;x<=x1;x++){edge(x,z0,'x');edge(x,z1+1,'x');}
+        for(let z=z0;z<=z1;z++){edge(x0,z,'z');edge(x1+1,z,'z');}
+        const landEdits=Array.from(land,([key,value])=>[key,landscape.get(key)??null,value]);
+        return {...plan,deck,cost,count:landEdits.length+wallEdits.length,
+            parts:[{target:landscape,edits:landEdits},{target:walls,edits:wallEdits}]};
+    }
+    function buildRoom(a,b,style=roomStyle){
+        const plan=planRoom(a,b,style);
+        if(plan.reason)return plan;
+        if(!plan.count)return {...plan,reason:'Здесь уже стоит такая комната.'};
+        return {...plan,...commit(plan.parts,plan.cost,'room')};
+    }
+    // ---------- moving a wall ----------
+    // A run is one straight side of a room: the sections in line with the touched one,
+    // up to the corners or to where another wall meets it.
+    function wallRun(key){
+        const w=walls.get(key);if(!w)return null;
+        const axis=w.axis,line=axis==='x'?w.z:w.x,at=n=>walls.has(axis==='x'?wallKey(n,line,'x'):wallKey(line,n,'z'));
+        const junction=v=>axis==='x'?walls.has(wallKey(v,line-1,'z'))||walls.has(wallKey(v,line,'z'))
+            :walls.has(wallKey(line-1,v,'x'))||walls.has(wallKey(line,v,'x'));
+        let from=axis==='x'?w.x:w.z,to=from;
+        while(at(from-1)&&!junction(from))from--;
+        while(at(to+1)&&!junction(to+1))to++;
+        return {axis,line,from,to,deck:w.deck};
+    }
+    // Slide a run by n metres across itself. The room grows (new foundation and floor
+    // like the room's own) or shrinks (half of the removed blocks is given back); the
+    // side walls at both ends are stretched or shortened to keep the room closed.
+    function planMove(run,n){
+        const {axis,line,from,to}=run,dir=Math.sign(n),target=line+n;
+        const plan={run,n,cost:0,count:0,parts:[]};
+        if(!n)return plan;
+        const runKey=(a,l)=>axis==='x'?wallKey(a,l,'x'):wallKey(l,a,'z');
+        const sideKey=(v,c)=>axis==='x'?wallKey(v,c,'z'):wallKey(c,v,'x');
+        const xz=(a,c)=>axis==='x'?{x:a,z:c}:{x:c,z:a};
+        const cellAt=(a,c)=>{const p=xz(a,c);return foundationAt(p.x,p.z);};
+        const c0=dir>0?line:target,c1=dir>0?target-1:line-1,behind=dir>0?line-1:line;
+        const wallMap=new Map(),land=new Map();
+        const setWall=(key,value)=>{if(wallMap.has(key))wallMap.get(key)[2]=value;else wallMap.set(key,[key,walls.get(key)??null,value]);};
+        let cost=0;
+        for(let a=from;a<=to;a++){
+            const key=runKey(a,line);
+            if(!walls.has(key))return {...plan,reason:'Стена изменилась. Коснись её ещё раз.'};
+            setWall(key,null);
+        }
+        for(let a=from;a<=to;a++){
+            const w=walls.get(runKey(a,line)),key=runKey(a,target),p=xz(a,target);
+            if(walls.has(key)&&!wallMap.has(key))continue;   // meets a wall that is already there
+            setWall(key,{...w,x:p.x,z:p.z});
+        }
+        const grow=[];
+        for(let a=from;a<=to;a++){
+            const back=cellAt(a,behind);
+            for(let c=c0;c<=c1;c++){
+                const cell=cellAt(a,c),p=xz(a,c),key=p.x+','+p.z;
+                if(!back){
+                    if(cell){land.set(key,[key,cell,null]);cost-=refundCell(cell);}
+                }else if(!cell)grow.push({...p,from:back});
+            }
+        }
+        if(grow.length){
+            const fresh=new Map();
+            const reason=planFoundation(grow,fresh,foundationFinish(grow[0].from));
+            if(reason)return {...plan,reason};
+            for(const g of grow){
+                const key=g.x+','+g.z,cell={...fresh.get(key),finish:foundationFinish(g.from)};
+                if(Math.abs(cell.deck-g.from.deck)>.01)return {...plan,reason:'Здесь земля на другой высоте.'};
+                if(g.from.floor)cell.floor=g.from.floor;
+                if(g.from.floorTint)cell.floorTint=g.from.floorTint;
+                land.set(key,[key,null,cell]);cost+=cellValue(cell);
+            }
+        }
+        for(const v of [from,to+1]){
+            const back=walls.get(sideKey(v,behind)),ahead=walls.get(sideKey(v,dir>0?line:line-1));
+            for(let c=c0;c<=c1;c++){
+                const key=sideKey(v,c),p=axis==='x'?{x:v,z:c}:{x:c,z:v};
+                if(back&&!ahead&&!walls.has(key)){const wall={...back,...p,paid:true};setWall(key,wall);cost+=wallValue(wall);}
+                else if(ahead&&!back&&walls.has(key)){
+                    if(globalThis.wallOpenings?.has(key))return {...plan,reason:'Сначала убери дверь или окно с боковой стены.'};
+                    setWall(key,null);cost-=refundWall(walls.get(key));
+                }
+            }
+        }
+        // Every wall left standing must keep a foundation block beside it.
+        const finalCell=(x,z)=>{const k=x+','+z;if(land.has(k))return land.get(k)[2]?.type==='foundation';return !!foundationAt(x,z);};
+        const finalWall=k=>wallMap.has(k)?!!wallMap.get(k)[2]:walls.has(k);
+        for(const [key,,value] of wallMap.values()){
+            if(!value)continue;
+            const other=value.axis==='x'?[value.x,value.z-1]:[value.x-1,value.z];
+            if(!finalCell(value.x,value.z)&&!finalCell(...other))return {...plan,reason:'Так стена окажется без фундамента.'};
+        }
+        for(const [key,,value] of land.values()){
+            if(value)continue;
+            const [x,z]=key.split(',').map(Number);
+            for(const k of [wallKey(x,z,'x'),wallKey(x,z+1,'x'),wallKey(x,z,'z'),wallKey(x+1,z,'z')])
+                if(finalWall(k)){
+                    const w=wallMap.get(k)?.[2]||walls.get(k),other=w.axis==='x'?(w.z===z?[x,z-1]:[x,z+1]):(w.x===x?[x-1,z]:[x+1,z]);
+                    if(!finalCell(...other))return {...plan,reason:'Внутри мешает другая стена.'};
+                }
+        }
+        const wallEdits=[...wallMap.values()].filter(([,old,value])=>old!==value);
+        const landEdits=[...land.values()];
+        plan.cost=priceRound(cost);plan.count=wallEdits.length+landEdits.length;
+        plan.parts=[{target:landscape,edits:landEdits},{target:walls,edits:wallEdits}];
+        plan.deck=run.deck;
+        return plan;
+    }
+    function moveWall(run,n){
+        const plan=planMove(run,n);
+        if(plan.reason||!plan.n)return plan;
+        // doors, windows and furniture by the wall travel with it
+        plan.parts.push({hook:forward=>globalThis.shiftFurniture?.(forward?run:{...run,line:run.line+n},forward?n:-n)});
+        return {...plan,...commit(plan.parts,plan.cost,'moveWall')};
     }
     try{
         lastSave=localStorage.getItem(storage)??null;
@@ -610,6 +820,8 @@ function forestEarth(world){
         if(data?.family && !data.family.starterBudget && !family.tools.spade && !family.tools.rod && !family.dug){
             family.coins=Math.max(family.coins,startingCoins);
         }
+        // Building used to be free; games saved before it cost money get the new starting budget once.
+        if(data?.family && !data.family.buildBudget)family.coins=Math.max(family.coins,startingCoins);
         if(valid(data?.family?.workStart)&&data.family.workStart<=family.dug)family.workStart=data.family.workStart;
         for(const crop of Object.keys(gardenCrops)){
             if(valid(data?.family?.harvest?.[crop]))family.harvest[crop]=data.family.harvest[crop];
@@ -698,7 +910,7 @@ function forestEarth(world){
         }
         revision++;return true;
     }
-    return {touch(){revision++;save();},replayBuild,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -707,11 +919,11 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     const cancelArea=document.querySelector('#area-cancel');
     const menu=document.querySelector('#landscape-menu'),design=document.querySelector('#design'),badge=document.querySelector('#plot-size');
     menu.hidden=true;
-    const tools=[...Object.keys(landscapePrices),...Object.keys(wallTools)];
+    const tools=[...Object.keys(landscapePrices),...Object.keys(wallTools),'room'];
     const cornerButton=document.querySelector('#corner-mode');
     const brushControls=document.querySelector('#level-controls'),sizeInput=document.querySelector('#level-size');
     const resetHeight=document.querySelector('#level-reset');
-    let stroke=null,targetHeight=null,wallLine=null;
+    let stroke=null,targetHeight=null,wallLine=null,roomMove=null,handleRevision=-1;
     resetHeight.onclick=()=>{
         cancel();targetHeight=null;
         message('Коснись свободной земли на нужной высоте.');
@@ -727,6 +939,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     function cancel(){
         awaitingBuild=false;review.hidden=true;
         if(wallLine){wallLine=null;overlay.previewWall(null);}
+        roomMove=null;overlay.previewWall(null);
+        applyBuild.disabled=false;
         if(stroke){stroke=null;overlay.showBrush(null);}
         if(job?.volume&&!flying)earth.deposit();
         earth.closeHole();if(selection)overlay.cancel();badge.hidden=true;
@@ -743,11 +957,12 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         for(const option of menu.querySelectorAll('button[data-tool]'))option.setAttribute('aria-pressed',String(value===option.dataset.tool));
         design.textContent=tools.includes(value)?'Готово':'Предметы';
         syncBuildBar();
-        message(value==='removeWall'?'Коснись стены для сноса одной секции или протяни вдоль стены для сноса ряда.':Object.hasOwn(wallTools,value)?'Коснись края блока или протяни вдоль него.':Object.hasOwn(floorMaterials,value)?'Коснись блока фундамента или выдели площадь для укладки пола.':Object.hasOwn(foundationFinishes,value)?'Коснись клетки для одного блока или протяни до противоположного угла фундамента.':value==='level-land'?'Начни мазок на нужной высоте. Проведи кистью и отпусти, чтобы выровнять землю.':value==='walk'?'Коснись тропы, чтобы идти, или воды, чтобы рыбачить.':
+        handleRevision=-1;
+        message(value==='room'?'Протяни пальцем от угла до угла — получится комната. Стену можно подвинуть: потяни за стрелку.':value==='removeWall'?'Коснись стены для сноса одной секции или протяни вдоль стены для сноса ряда.':Object.hasOwn(wallTools,value)?'Коснись края блока или протяни вдоль него.':Object.hasOwn(floorMaterials,value)?'Коснись блока фундамента или выдели площадь для укладки пола.':Object.hasOwn(foundationFinishes,value)?'Коснись клетки для одного блока или протяни до противоположного угла фундамента.':value==='level-land'?'Начни мазок на нужной высоте. Проведи кистью и отпусти, чтобы выровнять землю.':value==='walk'?'Коснись тропы, чтобы идти, или воды, чтобы рыбачить.':
             borderMaterials.includes(value)||value==='unedge'?'Выбери клумбу для бордюра.':tools.includes(value)?'Коснись земли или выдели участок для оформления.':value==='dig'?'Коснись клетки или протяни палец, чтобы вскопать грядку.':'Выдели вскопанные клетки для посева.');
     }
     function updateCornerButton(){
-        cornerButton.hidden=Object.hasOwn(wallTools,mode)||mode==='walk'||mode==='level-land'||singleCell;
+        cornerButton.hidden=Object.hasOwn(wallTools,mode)||mode==='room'||mode==='walk'||mode==='level-land'||singleCell;
         cornerButton.setAttribute('aria-pressed',String(byCorners));
     }
     cornerButton.onclick=()=>{
@@ -755,9 +970,10 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         message(byCorners?'Коснись двух противоположных углов участка.':'Протяни от первой клетки до последней.');
     };
     for(const option of menu.querySelectorAll('button[data-tool]')){
-        const price=landscapePrices[option.dataset.tool];
+        const tool=option.dataset.tool,price=landscapePrices[tool]??wallPrices[wallTools[tool]];
         if(price){
-            const cost=document.createElement('small');cost.textContent='₵ '+price;
+            const cost=document.createElement('small');
+            cost.textContent='₵ '+price+(Object.hasOwn(wallTools,tool)?' за метр':Object.hasOwn(foundationFinishes,tool)||Object.hasOwn(floorMaterials,tool)?' за м²':'');
             option.append(cost);
         }
     }
@@ -768,13 +984,13 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     const undoButton=document.querySelector('#build-undo'),redoButton=document.querySelector('#build-redo');
     const demolishButton=document.querySelector('#build-demolish'),catalogButton=document.querySelector('#build-catalog');
     const tabs=document.querySelector('#build-tabs');
-    const buildPageSet=new Set(['foundations','walls','floors','laminate','marble','sitework']);
+    const buildPageSet=new Set(['rooms','foundations','walls','floors','laminate','marble','sitework']);
     // Pages added later (wallpaper, extra floors) join the build catalog with data-build.
     const buildPages={has:k=>buildPageSet.has(k)||menu.querySelector(`[data-page="${k}"]`)?.dataset.build==='1'};
     const toolLabels=new Map(Array.from(menu.querySelectorAll('[data-tool]'),button=>
         [button.dataset.tool,button.querySelector('span').textContent]));
-    toolLabels.set('level-land','Выровнять землю');toolLabels.set('removeWall','Снести стену');
-    let currentPage=null,lastBuildPage='foundations';
+    toolLabels.set('level-land','Выровнять землю');toolLabels.set('moveWall','Сдвиг стены');toolLabels.set('removeWall','Снести стену');
+    let currentPage=null,lastBuildPage='rooms';
     function syncBuildBar(){
         const catalogOpen=!menu.hidden;
         const onSite=toolLabels.has(mode);
@@ -792,7 +1008,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(buildBar.hidden)return;
         cancel();
         const result=earth.replayBuild(redo);
-        const feedback=result.reason||((redo?'Повторено · ':'Отменено · ')+toolLabels.get(result.tool));
+        const money=result.refund>0?' · вернули ₵ '+result.refund:result.refund<0?' · ₵ '+(-result.refund):'';
+        const feedback=result.reason||((redo?'Повторено · ':'Отменено · ')+toolLabels.get(result.tool)+money);
         message(feedback);syncBuildBar();
         if(!menu.hidden)activeLabel.textContent=feedback;
     }
@@ -894,12 +1111,54 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     };
     cancelArea.onclick=()=>selectMode('walk');
     function cell(p){return {x:Math.round(p.x),z:Math.round(p.z)};}
+    function priceText(cost){return cost>0?'₵ '+cost:cost<0?'вернётся ₵ '+(-cost):'бесплатно';}
     function updateBadge(){
         const {a,b}=selection;
+        if(mode==='room'){
+            const plan=earth.planRoom(a,b);
+            overlay.previewFoundation(plan.deck??(ground(a.x,a.z)+1),!!plan.reason);
+            overlay.previewWall(plan.reason?null:roomOutline(plan));
+            badge.textContent=plan.width+' × '+plan.depth+' м'+(plan.reason?' · '+(plan.width<2||plan.depth<2?'тяни дальше':'нельзя строить'):' · '+priceText(plan.cost)+(plan.cost>earth.family.coins?' · не хватает':''));
+            return;
+        }
         const plan=tools.includes(mode)?earth.decorate(cells(),mode,true):null;
         if(Object.hasOwn(foundationFinishes,mode))overlay.previewFoundation(plan.deck??(ground(a.x,a.z)+1),!!plan.reason);
         const cost=plan?.cost||null;
         badge.textContent=(Math.abs(b.x-a.x)+1)+' × '+(Math.abs(b.z-a.z)+1)+(plan?.reason?' · нельзя строить':cost===null?'':' · ₵ '+cost);
+    }
+    // Ghost walls: the outline of a planned room, or a run of wall at its new place.
+    function roomOutline(plan){
+        const {x0,x1,z0,z1,deck}=plan,t=wallWidth;
+        return [{x:(x0+x1)/2,z:z0-.5,width:x1-x0+1+t,depth:t,deck},{x:(x0+x1)/2,z:z1+.5,width:x1-x0+1+t,depth:t,deck},
+            {x:x0-.5,z:(z0+z1)/2,width:t,depth:z1-z0+1,deck},{x:x1+.5,z:(z0+z1)/2,width:t,depth:z1-z0+1,deck}];
+    }
+    function runBox(run,line){
+        const mid=(run.from+run.to)/2,length=run.to-run.from+1;
+        return run.axis==='x'?{x:mid,z:line-.5,width:length,depth:wallWidth,deck:run.deck}:{x:line-.5,z:mid,width:wallWidth,depth:length,deck:run.deck};
+    }
+    function updateRoomMove(p){
+        const {run}=roomMove,n=Math.round((run.axis==='x'?p.z:p.x)+.5)-run.line;
+        if(n===roomMove.n&&roomMove.plan)return;
+        roomMove.n=n;roomMove.plan=earth.planMove(run,n);
+        const plan=roomMove.plan,box=runBox(run,run.line+n);
+        overlay.previewWall(n?{...box,invalid:!!plan.reason}:{...box});
+        badge.textContent=!n?'Тяни стену в сторону':(n>0?'+':'−')+Math.abs(n)+' м · '+(plan.reason?'нельзя':priceText(plan.cost)+(plan.cost>earth.family.coins?' · не хватает':''));
+    }
+    // Arrows in the middle of every straight wall while the «Комната» tool is on.
+    function updateHandles(){
+        if(mode!=='room'||roomMove||selection||awaitingBuild){if(handleRevision!==-2){overlay.showHandles?.(null);handleRevision=-2;}return;}
+        if(handleRevision===earth.revision)return;
+        handleRevision=earth.revision;
+        const seen=new Set(),list=[];
+        for(const [key,w] of earth.walls){
+            if(seen.has(key))continue;
+            if(world.frontier&&!world.frontier.home(w.x,w.z))continue;
+            const run=earth.wallRun(key);if(!run)continue;
+            for(let a=run.from;a<=run.to;a++)seen.add(run.axis==='x'?wallKey(a,run.line,'x'):wallKey(run.line,a,'z'));
+            const box=runBox(run,run.line);
+            list.push({x:box.x,z:box.z,deck:run.deck,axis:run.axis,key});
+        }
+        overlay.showHandles?.(list);
     }
     function updateWallLine(p){
         const a=wallLine.anchor,alongX=a.axis==='x',end=Math.round(alongX?p.x:p.z);
@@ -914,6 +1173,18 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     function begin(p){
         if(mode==='walk'||!p)return false;
         if(world.frontier&&!world.frontier.home(p.x,p.z)){message('Для стройки и посадок вернись на свой участок через карту мира.');return false;}
+        // «Комната»: a touch on a wall, or on the floor or foundation right beside it,
+        // grabs that whole side of the room to move it.
+        const edge=mode==='room'?nearestWallEdge(p):null;
+        const nearWall=edge&&earth.walls.has(wallKey(edge.x,edge.z,edge.axis))&&(p.width!==undefined||
+            (edge.axis==='x'?Math.abs(p.z-(edge.z-.5)):Math.abs(p.x-(edge.x-.5)))<.35);
+        if(nearWall){
+            cancel();walkTo(null);interruptFishing();
+            const run=earth.wallRun(wallKey(edge.x,edge.z,edge.axis));
+            if(!run){message('Коснись стены или протяни комнату по земле.');return false;}
+            roomMove={run,n:null,plan:null};
+            updateRoomMove(p);badge.hidden=false;hint.hidden=true;return true;
+        }
         if(Object.hasOwn(wallTools,mode)){
             cancel();walkTo(null);interruptFishing();
             wallLine={anchor:nearestWallEdge(p),end:null};
@@ -936,6 +1207,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     }
     function drag(p){
         if(wallLine&&p){updateWallLine(p);return;}
+        if(roomMove&&p){updateRoomMove(p);return;}
         if(stroke&&p){
             const last=stroke.points[stroke.points.length-1];
             if(Math.hypot(last.x-p.x,last.z-p.z)>.09){
@@ -959,13 +1231,16 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         return out;
     }
     function reviewBuild(plan,extent){
-        if(plan.reason||!plan.count||plan.cost>earth.family.coins){
-            cancel();message(plan.reason||(plan.cost>earth.family.coins?'Нужно ₵ '+plan.cost+'.':'На выбранном участке ничего не изменится.'));
+        if(plan.reason||!plan.count){
+            cancel();message(plan.reason||'На выбранном участке ничего не изменится.');
             return;
         }
+        // The price is shown before buying. Without enough money the button stays grey.
+        const short=plan.cost-earth.family.coins;
         const removing=['removeWall','clear','unedge'].includes(mode);
-        const caption=removing?'Снести':Object.hasOwn(floorMaterials,mode)?'Уложить':Object.hasOwn(wallTools,mode)||Object.hasOwn(foundationFinishes,mode)?'Построить':'Применить';
-        quote.textContent=extent+' · '+(plan.cost?'₵ '+plan.cost:'Бесплатно');
+        const caption=roomMove?'Подвинуть':removing?'Снести':Object.hasOwn(floorMaterials,mode)?'Уложить':Object.hasOwn(wallTools,mode)||Object.hasOwn(foundationFinishes,mode)||mode==='room'?'Построить':'Применить';
+        quote.textContent=extent+': '+priceText(plan.cost)+(short>0?' · не хватает ₵ '+short:'');
+        applyBuild.disabled=short>0;
         applyBuild.querySelector('span').textContent=caption;
         review.style.setProperty('--pick-x',badge.style.left||'50vw');
         review.style.setProperty('--pick-y',badge.style.top||'45dvh');
@@ -980,6 +1255,28 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     };
     function finish(p,approved=false){
         if(awaitingBuild)return;
+        if(roomMove){
+            if(p)updateRoomMove(p);
+            if(!roomMove.n){cancel();message('Потяни стену в сторону, чтобы комната стала больше или меньше.');return;}
+            if(!approved){reviewBuild(roomMove.plan,'Сдвиг стены на '+Math.abs(roomMove.n)+' м');return;}
+            const result=earth.moveWall(roomMove.run,roomMove.n);
+            roomMove=null;overlay.previewWall(null);badge.hidden=true;syncBuildBar();
+            message(result.reason||'Стена сдвинута'+(result.cost>0?' · потрачено ₵ '+result.cost:result.cost<0?' · вернули ₵ '+(-result.cost):'')+'.');
+            return;
+        }
+        if(mode==='room'&&selection&&!selection.awaitingCorner){
+            drag(p);
+            const {a,b}=selection;
+            if(!approved){
+                const plan=earth.planRoom(a,b);
+                if(plan.reason&&plan.width<2&&plan.depth<2){cancel();message('Протяни пальцем от одного угла комнаты до другого.');return;}
+                reviewBuild(plan,'Комната '+plan.width+' × '+plan.depth+' м');return;
+            }
+            overlay.finish();selection=null;badge.hidden=true;overlay.previewWall(null);
+            const result=earth.buildRoom(a,b);syncBuildBar();
+            message(result.reason||'Комната '+result.width+' × '+result.depth+' м готова · потрачено ₵ '+result.cost+'.');
+            return;
+        }
         if(wallLine){
             if(p)updateWallLine(p);
             if(!approved){
@@ -1078,7 +1375,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         return false;
     }
     function update(dt){
-        overlay.update(dt);earth.settleTurn(dt);earth.settleLogs(dt);
+        overlay.update(dt);updateHandles();earth.settleTurn(dt);earth.settleLogs(dt);
         if(flying){flying.update(dt);if(flying.settled){earth.deposit(flying.deposits);flying=null;}}
         if(!job&&!flying){
             while(queue.length&&!job){
@@ -1212,7 +1509,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         selectMode(tool);byCorners=true;updateCornerButton();
         message('Протяни палец по участку или коснись двух противоположных углов.');
     }
-    return {pickup,chop,useTool,resumeWalk:()=>selectMode('walk'),get wallMode(){return Object.hasOwn(wallTools,mode);},get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return awaitingBuild?null:wallLine||stroke||selection;},get building(){return tools.includes(mode)||mode==='level-land'||!menu.hidden;},get enabled(){return menu.hidden&&mode!=='walk'&&mode!=='axe';},get action(){return job?.started?job:null;},get flying(){return flying;}};
+    return {pickup,chop,useTool,resumeWalk:()=>selectMode('walk'),get wallMode(){return Object.hasOwn(wallTools,mode)||(mode==='room'&&!selection&&!roomMove&&!awaitingBuild);},get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return awaitingBuild?null:wallLine||roomMove||stroke||selection;},get building(){return tools.includes(mode)||mode==='level-land'||!menu.hidden;},get enabled(){return menu.hidden&&mode!=='walk'&&mode!=='axe';},get action(){return job?.started?job:null;},get flying(){return flying;}};
 }
 
 function restTool(tool,body,pose){

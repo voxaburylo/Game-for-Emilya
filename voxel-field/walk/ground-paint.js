@@ -14,12 +14,14 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
     const cells=new Uint8Array(W*H*4),swap=new Float32Array(W*H),blur=new Float32Array(W*H);
     const mask=new THREE.DataTexture(new Uint8Array(W*H*4),W,H);
     mask.magFilter=mask.minFilter=THREE.LinearFilter;mask.needsUpdate=true;
-    const maps={grass:'models/ground-grass.webp',dry:'models/ground-grass-dry.webp',soil:'models/ground-soil.webp',
-        dirt:'models/ground-dirt.webp',gravel:'models/ground-gravel.webp'};
+    const maps={grass:'models/ground-grass.webp',soil:'models/ground-soil.webp',dirt:'models/ground-dirt.webp',
+        gravel:'models/ground-gravel.webp',grassRelief:'models/ground-grass-relief.webp',soilRelief:'models/ground-soil-relief.webp'};
     const uniforms={groundPaint:{value:mask}};
     const ready=Promise.all(Object.entries(maps).map(async([name,url])=>{
         const t=await texture(url);
         t.wrapS=t.wrapT=THREE.RepeatWrapping;
+        // Relief maps hold surface directions and heights, not colours.
+        if(name.endsWith('Relief')){t.colorSpace=THREE.NoColorSpace;t.needsUpdate=true;}
         uniforms['paint_'+name]={value:t};
     }));
 
@@ -71,6 +73,19 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
         blurChannel(0,1,out);blurChannel(1,2,out);blurChannel(2,1,out);blurChannel(3,1,out);
         mask.needsUpdate=true;
     }
+    // Dug beds stand a little proud of the lawn, like loosened, heaped soil.
+    // The rise follows the same soft outline as the painted soil and is zero
+    // on the bed's outer border, so it never leaves a step on the grass.
+    const bedRise=.12;
+    world.bedLift=(x,z)=>{
+        const u=(x-x0)*res-.5,v=(z-z0)*res-.5;
+        if(u<0||v<0||u>=W-1||v>=H-1)return 0;
+        const i=Math.floor(u),j=Math.floor(v),a=u-i,b=v-j,d=mask.image.data,k=4*(j*W+i);
+        const r=((d[k]*(1-a)+d[k+4]*a)*(1-b)+(d[k+4*W]*(1-a)+d[k+4*W+4]*a)*b)/255;
+        if(r<=.5)return 0;
+        const t=Math.min(1,(r-.5)/.45);
+        return bedRise*t*t*(3-2*t);
+    };
 
     // GLSL run right after the base colour is read. `soilXZ` is the world
     // position, `soilDetail` the existing grey noise texture.
@@ -79,44 +94,60 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
             vec4 paint=texture2D(groundPaint,paintUV);
             float paintNoise=(texture2D(soilDetail,soilXZ*.61).r-.5)*.62+(texture2D(soilDetail,soilXZ*.15+.37).r-.5)*.58;
             float paintSpeck=texture2D(soilDetail,soilXZ*2.7+.11).r;
-            float paintPatch=smoothstep(.30,.72,texture2D(soilDetail,soilXZ*.021+.53).r);
-            // Grass blades and clover from a photographed lawn. Only brightness and a
-            // little hue are taken from the photo, so the valley keeps its colours.
-            vec3 lawnA=texture2D(paint_grass,soilXZ*.43).rgb;
-            vec3 lawnB=texture2D(paint_dry,vec2(soilXZ.y,-soilXZ.x)*.37+.21).rgb;
-            float lumA=dot(lawnA,vec3(.2126,.7152,.0722))/.0478,lumB=dot(lawnB,vec3(.2126,.7152,.0722))/.2404;
+            float paintPatch=smoothstep(.25,.75,texture2D(soilDetail,soilXZ*.021+.53).r);
+            float paintClump=smoothstep(.30,.70,texture2D(soilDetail,soilXZ*.083+.19).r);
+            // Lawn from a photographed meadow: two samples at different sizes and
+            // angles hide the repeat. Only brightness and a little hue are taken
+            // from the photo, so the valley keeps its colours.
+            vec2 lawnUV=soilXZ*.43;
+            vec3 lawnA=texture2D(paint_grass,lawnUV).rgb;
+            vec3 lawnB=texture2D(paint_grass,vec2(soilXZ.y,-soilXZ.x)*.29+.21).rgb;
+            vec3 lawnRelief=texture2D(paint_grassRelief,lawnUV).rgb;
+            float lumA=dot(lawnA,vec3(.2126,.7152,.0722))/.0478,lumB=dot(lawnB,vec3(.2126,.7152,.0722))/.0478;
             float green=smoothstep(.004,.05,diffuseColor.g-max(diffuseColor.r*.92,diffuseColor.b));
-            vec3 lawn=vec3(mix(lumA,lumB,paintPatch*.55));
-            lawn*=mix(vec3(1.),mix(vec3(.97,1.04,.90),vec3(1.10,1.0,.84),paintPatch),.8);
-            diffuseColor.rgb*=mix(vec3(1.),clamp(lawn,.35,1.9),green*.78);
+            float lawnShade=mix(lumA,lumB,.38)*(.62+.76*lawnRelief.b);
+            // Real lawns are never one colour: dense dark-green clumps, paler dry
+            // patches and a cooler tone than the painted map underneath.
+            vec3 lawnTint=mix(vec3(.80,1.00,.74),vec3(1.06,1.02,.80),paintPatch);
+            lawnTint*=mix(.84,1.08,paintClump);
+            diffuseColor.rgb*=mix(vec3(1.),clamp(lawnShade*lawnTint,.25,2.0),green*.9);
             // Trodden grass and bare earth beside paths: wide and soft, ragged edge.
             vec3 dirt=texture2D(paint_dirt,soilXZ*.38).rgb*1.12;
             float trod=smoothstep(.10,.55,paint.g+paintNoise*.30);
-            diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.05,.95,.80),trod*.55);
+            diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.04,.96,.84),trod*.5);
             diffuseColor.rgb=mix(diffuseColor.rgb,dirt,smoothstep(.42,.72,paint.g+paintNoise*.34+(paintSpeck-.5)*.25)*.92);
             vec3 gravel=texture2D(paint_gravel,soilXZ*.55).rgb*1.25;
             diffuseColor.rgb=mix(diffuseColor.rgb,gravel,smoothstep(.40,.66,paint.b+paintNoise*.30+(paintSpeck-.5)*.35));
-            // Flower beds sit in dark crumbly earth that fades out into the lawn.
-            vec3 bedSoil=texture2D(paint_soil,soilXZ*.71).rgb;
-            diffuseColor.rgb=mix(diffuseColor.rgb,bedSoil*.62,smoothstep(.36,.62,paint.a+paintNoise*.32)*.85);
+            // Garden and flower-bed soil, photographed: colour, plus its height map
+            // to darken the gaps between crumbs.
+            vec2 soilUV=soilXZ*.62;
+            vec3 bedSoil=texture2D(paint_soil,soilUV).rgb;
+            vec3 soilRelief=texture2D(paint_soilRelief,soilUV).rgb;
+            bedSoil*=.50+1.0*soilRelief.b;
+            float flowerSoil=smoothstep(.36,.62,paint.a+paintNoise*.32)*.85;
+            diffuseColor.rgb=mix(diffuseColor.rgb,bedSoil*.62,flowerSoil);
             // Garden soil: one continuous surface across neighbouring beds, with
             // crumbs scattered onto the grass just outside its uneven border.
             float gardenEdge=paint.r+paintNoise*.48+(paintSpeck-.5)*.10;
-            float gardenCover=smoothstep(.40,.58,gardenEdge);
-            float crumbs=smoothstep(.16,.40,gardenEdge)*step(.58,paintSpeck+gardenEdge*.35);
-            diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.92,.86,.74),smoothstep(.10,.42,gardenEdge)*.35);
-            diffuseColor.rgb=mix(diffuseColor.rgb,bedSoil*.88,max(gardenCover,crumbs*.8));
+            float gardenCover=smoothstep(.42,.54,gardenEdge);
+            float crumbs=smoothstep(.20,.42,gardenEdge)*step(.60,paintSpeck+gardenEdge*.30);
+            diffuseColor.rgb=mix(diffuseColor.rgb,bedSoil*.82,max(gardenCover,crumbs*.75));
+            float soilBump=max(max(gardenCover,crumbs*.75),flowerSoil);
+            float lawnBump=green*(1.-soilBump)*(1.-trod);
 `;
-    // Final look of a dug bed: the same soil as the painted ground, with soft
-    // shading along the furrow direction so neighbouring cells join up.
+    // Light falls on the photographed relief: each blade clump and soil crumb
+    // gets its own lit and shaded side. Runs after the surface normal is ready.
+    const normalShader=`
+            vec2 bumpXZ=(lawnRelief.rg*2.-1.)*lawnBump*.85+(soilRelief.rg*2.-1.)*soilBump*1.25;
+            normal=normalize(normal+(viewMatrix*vec4(bumpXZ.x,0.,bumpXZ.y,0.)).xyz);
+`;
+    // Final look of a dug bed while the spade is still finishing it.
     const bedShader=`
-            vec2 bedTex=soilXZ*.71;
-            vec3 dugSoil=texture2D(paint_soil,bedTex).rgb;
-            dugSoil=mix(dugSoil,texture2D(paint_soil,vec2(-bedTex.y,bedTex.x)*.63+.4).rgb,.35)*.86;
+            vec3 dugSoil=bedSoil*.82;
 `;
     function apply(target){
         Object.assign(target.uniforms,uniforms);
-        target.fragmentShader='uniform sampler2D groundPaint,paint_grass,paint_dry,paint_soil,paint_dirt,paint_gravel;\n'+target.fragmentShader;
+        target.fragmentShader='uniform sampler2D groundPaint,paint_grass,paint_soil,paint_dirt,paint_gravel,paint_grassRelief,paint_soilRelief;\n'+target.fragmentShader;
     }
-    return {ready,update,shader,bedShader,apply};
+    return {ready,update,shader,normalShader,bedShader,apply};
 }
