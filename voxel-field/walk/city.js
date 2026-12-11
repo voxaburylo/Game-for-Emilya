@@ -7,6 +7,8 @@
 const cityPlan=(()=>{
     const level=9.3,deckY=9.0;
     const pad={x0:38,x1:92,z0:-15,z1:25,blend:14};
+    // The town's entrance from the bridge: level ground for the police station and the fire station.
+    const annex={x0:21,x1:38,z0:-10,z1:27,blend:8};
     const street={z:7,x0:36,x1:92,half:3.5,walk:2.5};
     // Дорога: точки [x,z,высота]. Между B0 и B1 — мост.
     const key=[[-13.5,14.6,9.1],[-8,12.5,deckY],[11,10.5,deckY],[20,8.6,9.1],[30,7.4,9.25],[street.x0,street.z,level],[street.x1,street.z,level]];
@@ -117,6 +119,8 @@ const cityPlan=(()=>{
         const fade=smooth(0,6,homeGap);
         const p=outsideRect(x,z,pad);
         if(p<pad.blend)h+=(level-h)*(1-smooth(0,pad.blend,p))*fade;
+        const q=outsideRect(x,z,annex);
+        if(q<annex.blend)h+=(level-h)*(1-smooth(0,annex.blend,q))*fade;
         for(const e of ends){
             const d=Math.hypot(x-e.x,z-e.z);
             if(d<e.r+5)h+=(e.y-h)*(1-smooth(e.r,e.r+5,d));
@@ -154,6 +158,8 @@ const cityPlan=(()=>{
         bakery:{label:'Пекарня',name:'Пекарня',wall:'brick_wall_001',wallSize:2,trim:0xf6ead2,sign:0x7a4a26,awning:['#7a4a26','#f6ead2'],w:9,d:8,h:4.8},
         office:{label:'Офис',name:'Офис',wall:'castle_brick_02_white',wallSize:2.5,trim:0x50565e,sign:0x2b4f7a,big:true,w:10,d:9,h:10.6},
         hospital:{label:'Больница',name:'Больница',wall:'white_stucco',wallSize:2,trim:0xc8d4dc,sign:0xc0392b,cross:true,big:true,w:16,d:10,h:7.8},
+        police:{label:'Полиция',name:'Полиция',wall:'white_plaster_02',wallSize:2,trim:0x2c3e66,sign:0x1f4e8c,big:true,beacon:0x2f7bff,w:12,d:9,h:7.2},
+        fire:{label:'Пожарная часть',name:'Пожарная часть',wall:'brick_wall_001',wallSize:2,trim:0xf2efe8,sign:0xb3261e,big:true,garage:true,tower:true,w:17,d:11,h:7.6},
         school:{label:'Школа',name:'Школа',wall:'beige_wall_001',wallSize:2,trim:0xffffff,sign:0x3a6b35,big:true,w:18,d:11,h:7.6},
         house:{label:'Жилой дом',name:'',wall:'white_plaster_02',wallSize:2,trim:0x6d5a48,sign:null,w:9,d:8,h:7},
     };
@@ -195,6 +201,11 @@ const cityPlan=(()=>{
         for(const side of [-1,1])add({t:'area',k:'pavers',x:(S.x0+S.x1)/2,z:S.z+side*(S.half+S.walk/2),r:0,w:S.x1-S.x0,d:S.walk});
         add({t:'area',k:'cobble',x:(square.x0+square.x1)/2,z:(square.z0+square.z1)/2,r:0,w:square.x1-square.x0,d:square.z1-square.z0});
         add({t:'crossing',x:center.x,z:S.z,r:0});
+        // City services at the entrance: the fire station north of the road, the police south of it.
+        add({t:'building',s:'fire',name:'Пожарная часть',x:29.5,z:19,r:Math.PI,w:17,d:11,h:7.6});
+        add({t:'area',k:'asphalt',x:29.5,z:12.2,r:0,w:15,d:2.6});   // the engines' driveway
+        add({t:'building',s:'police',name:'Полиция',x:27,z:-3,r:0,w:12,d:9,h:7.2});
+        add({t:'area',k:'pavers',x:27,z:2.7,r:0,w:4,d:2.4});
         for(const b of startBuildings)add({t:'building',s:b.id,name:b.name,x:(b.x0+b.x1)/2,z:(b.z0+b.z1)/2,r:b.face>0?0:Math.PI,w:b.x1-b.x0,d:b.z1-b.z0,h:b.h});
         add({t:'fountain',x:fountain.x,z:fountain.z,r:0});
         add({t:'board',x:board.x,z:board.z,r:0});
@@ -221,7 +232,9 @@ const cityPlan=(()=>{
         for(const [x,z] of [[53,2],[75.5,2],[60,12.3],[68,12.3],[S.x0+1,S.z+S.half+1.2]])add({t:'bin',x,z,r:0});
         for(const [x,z,r] of [[square.x0+1,square.z0+1,0],[square.x1-1,square.z0+1,0],[square.x0+.8,square.z1-1.2,Math.PI/2],[square.x1-.8,square.z1-1.2,Math.PI/2]])add({t:'planter',x,z,r:R(r)});
         add({t:'table',x:79.2,z:2.2,r:.3});add({t:'table',x:82.6,z:2.25,r:-.2});
-        return {v:1,items};
+        // No lamp in front of the service doors and gates.
+        const keepOut=[[21,38,10,15],[21,34,0,5]];
+        return {v:1,items:items.filter(o=>o.t!=='lamp'||!keepOut.some(([x0,x1,z0,z1])=>o.x>x0&&o.x<x1&&o.z>z0&&o.z<z1))};
     }
     const kinds=['lamp','bench','bin','planter','table','crossing','fountain','board','building','area','road','model'];
     // Ready-made houses from Sketchfab (city-models.js): footprint from the catalogue.
@@ -495,6 +508,17 @@ function createCity(THREE,scene,{ground,mobile}){
         for(let i=0;i<8;i++){g.fillStyle=i%2?b:a;g.fillRect(i*16,0,16,16);}
         const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;
     }
+    let shutterTex=null;
+    function shutterTexture(){
+        // A red sectional garage gate: panels, a row of small windows, a handle.
+        if(shutterTex)return shutterTex;
+        const c=document.createElement('canvas');c.width=256;c.height=256;const g=c.getContext('2d');
+        g.fillStyle='#a8231c';g.fillRect(0,0,256,256);
+        for(let i=0;i<6;i++){const y=i*256/6;const v=g.createLinearGradient(0,y,0,y+256/6);v.addColorStop(0,'#c0372c');v.addColorStop(.85,'#9b2018');v.addColorStop(1,'#6e140f');g.fillStyle=v;g.fillRect(0,y,256,256/6);}
+        g.fillStyle='#2b3a42';for(let k=0;k<5;k++)g.fillRect(14+k*48,52,36,22);
+        g.fillStyle='#d8d8d8';g.fillRect(118,214,20,6);
+        shutterTex=new THREE.CanvasTexture(c);shutterTex.colorSpace=THREE.SRGBColorSpace;shutterTex.anisotropy=4;return shutterTex;
+    }
     let hallTex=null;
     function hallTexture(){
         if(hallTex)return hallTex;
@@ -532,7 +556,15 @@ function createCity(THREE,scene,{ground,mobile}){
         };
         const doorW=big?1.96:1.4,doorH=2.4;
         const shopW=(w-doorW-2.4)/2;
-        if(big||!b.awning){
+        if(b.garage){
+            // Two wide gates for the fire engines, either side of the people's door.
+            frame(doorW,doorH,0,doorH/2+.1,fz+.05);
+            const gw=Math.min(4.2,(w/2-doorW/2-1.4)),gh=Math.min(4,b.h/2+.2);
+            for(const s of [-1,1]){const x=s*(doorW/2+.8+gw/2);
+                const gate=new THREE.Mesh(new THREE.PlaneGeometry(gw,gh),lambert({map:shutterTexture()}));gate.position.set(x,gh/2+.1,fz+.03);g.add(gate);
+                tm.box(gw+.36,.28,.3,x,gh+.24,fz+.1);tm.box(.18,gh,.3,x-gw/2-.09,gh/2+.1,fz+.1);tm.box(.18,gh,.3,x+gw/2+.09,gh/2+.1,fz+.1);
+                tm.box(gw,.05,.9,x,.03,fz+.45);}
+        }else if(big||!b.awning){
             frame(doorW,doorH,0,doorH/2+.1,fz+.05);
             for(const s of [-1,1])for(let k=1;k<=Math.floor((w/2-1.6)/2.2);k++){const x=s*(1.2+k*2.1);glassBox(1.2,1.5,x,1.55,fz+.02);frame(1.2,1.5,x,1.55,fz+.05);}
         }else{
@@ -549,6 +581,18 @@ function createCity(THREE,scene,{ground,mobile}){
                 for(const s of [-1,1]){glassBox(1.1,1.3,s*(w/2+.02),y,z,Math.PI/2);frame(1.1,1.3,s*(w/2+.05),y,z,Math.PI/2);}
             }
             if(f>0||big||!b.awning){const n2=Math.max(2,Math.floor(w/3));for(let k=0;k<n2;k++){const x=-w/2+(k+.5)*w/n2;glassBox(1.1,1.3,x,y,-fz-.02);frame(1.1,1.3,x,y,-fz-.05);}}
+        }
+        if(b.tower){
+            // The tall drying tower for the hoses, at the back corner.
+            const tw=2.8,th=b.h+4.2,tx=w/2-tw/2-.3,tz=-d/2+tw/2+.3;
+            const tower=new THREE.Mesh(boxGeo(tw,th,tw,b.wallSize),walls.material);tower.position.set(tx,th/2,tz);g.add(tower);
+            tm.box(tw+.4,.35,tw+.4,tx,th+.05,tz);rm.box(tw-.1,.2,tw-.1,tx,th+.3,tz);
+            glassBox(.7,1.1,tx,th-1.2,tz+tw/2+.02);frame(.7,1.1,tx,th-1.2,tz+tw/2+.05);
+        }
+        if(b.beacon){
+            // A blue lamp over the door, as police stations have.
+            const lamp=new THREE.Mesh(new THREE.BoxGeometry(.5,.32,.22),new THREE.MeshBasicMaterial({color:b.beacon}));
+            lamp.position.set(0,doorH+1.72,fz+.16);g.add(lamp);tm.box(.62,.08,.3,0,doorH+1.54,fz+.14);
         }
         for(const [m,material] of [[tm,trim],[gm,mat.glass],[rm,mat.roof]]){const mesh=m.mesh(material,g);if(mesh)mesh.matrixAutoUpdate=true;}
         // The door: a warm lit hall behind it and a glass leaf that swings inwards.
@@ -922,6 +966,8 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
         bakery:['🥐','Пахнет свежим хлебом. Скоро здесь можно будет покупать булочки и работать пекарем.'],
         office:['🗂️','Столы, компьютеры и шкафы с папками. Скоро здесь появится офисная работа.'],
         hospital:['🏥','Чистый светлый холл и стойка регистрации. Скоро здесь можно будет помогать врачам.'],
+        police:['🚓','Дежурный полицейский за стойкой улыбается: «Здравствуй! Если потерялся питомец или нужна помощь — звони 102».'],
+        fire:['🚒','Блестящие красные машины, шлемы и рукава на стене. Пожарные всегда наготове. Телефон пожарных — 101.'],
         school:['🎒','Светлые классы и доска с мелом. Скоро здесь можно будет учиться.'],
         house:['🏠','Подъезд жилого дома. Здесь живут горожане.']};
     let visit=null,goal=null,doorNear=null;
@@ -949,8 +995,11 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
             if(depth>.95||S.t>4){
                 fade.style.opacity=1;S.step='inside';S.t=0;goal=null;d.open=0;
                 const [e,text]=blurbs[d.b.s]||['🚪',''];
-                inside.innerHTML=`<h2>${e} ${d.b.name}</h2><p>${text}</p><button type="button">🚪 Выйти на улицу</button>`;
-                inside.querySelector('button').onclick=leave;
+                // City services (clinic.js, police.js, appliances.js…) can show their own room.
+                if(!globalThis.cityInside?.[d.b.s]?.(inside,leave,d.b)){
+                    inside.innerHTML=`<h2>${e} ${d.b.name}</h2><p>${text}</p><button type="button">🚪 Выйти на улицу</button>`;
+                    inside.querySelector('button').onclick=leave;
+                }
                 inside.addEventListener('cancel',ev=>{ev.preventDefault();leave();},{once:true});
                 inside.showModal();
             }
