@@ -1039,6 +1039,7 @@ ${paint.bedShader}
     const chips=woodChips(scene);
     const spade=await loadGardenSpade();spade.visible=false;scene.add(spade);
     const cottage=createCottageGarden(THREE,scene,world,ground,earth,light);
+    const roofs=createRoofs(THREE,scene,earth);
     const furniture=createFurniture(THREE,scene,{earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
@@ -1079,6 +1080,43 @@ ${paint.bedShader}
         localStorage.setItem('riverside.walk.wallview',wallView);paintWallButton();
         hint.textContent=wallView==='up'?'Стены подняты.':wallView==='cut'?'Срез: стены перед комнатой опущены, видно, что внутри.':'Все стены опущены.';hint.hidden=false;
     };
+    // Building camera: turn around the house by 45°, look from above or from the side,
+    // and a hand mode in which one finger moves the camera even while a build tool is on.
+    let yawGoal=null,camPan=false;
+    const camPanel=document.createElement('div');camPanel.id='build-camera';camPanel.hidden=true;
+    camPanel.innerHTML='<button type="button" data-cam="left" aria-label="Повернуть камеру влево">⟲</button><button type="button" data-cam="right" aria-label="Повернуть камеру вправо">⟳</button>'+
+        '<button type="button" data-cam="top" aria-label="Вид сверху или сбоку">⬒ Сверху</button><button type="button" data-cam="pan" aria-pressed="false" aria-label="Двигать камеру пальцем">✋ Двигать</button>';
+    document.body.append(camPanel);
+    const camCss=document.createElement('style');camCss.textContent=`#build-camera{position:fixed;right:max(10px,env(safe-area-inset-right));top:calc(max(10px,env(safe-area-inset-top)) + 106px);z-index:6;
+      display:grid;grid-template-columns:1fr 1fr;gap:5px;width:116px}#build-camera[hidden]{display:none}
+      #build-camera button{min-height:40px;border-radius:12px;border:1px solid #cfd6c6;background:#fbfaf5f2;color:#24302a;font:600 14px system-ui;box-shadow:0 2px 8px #0002;padding:4px}
+      #build-camera button[data-cam=left],#build-camera button[data-cam=right]{font-size:20px}
+      #build-camera button[data-cam=top],#build-camera button[data-cam=pan]{grid-column:span 2}
+      #build-camera button[aria-pressed=true]{background:#276b70;color:#fff;border-color:#276b70}`;
+    document.head.append(camCss);
+    let topView=false,sidePitch=null;
+    function paintCamPanel(){
+        camPanel.querySelector('[data-cam=top]').textContent=topView?'⬓ Сбоку':'⬒ Сверху';
+        camPanel.querySelector('[data-cam=pan]').setAttribute('aria-pressed',String(camPan));
+    }
+    camPanel.onclick=e=>{
+        const k=e.target.closest('button')?.dataset.cam;if(!k)return;
+        if(k==='left'||k==='right'){const step=Math.PI/4*(k==='left'?-1:1);yawGoal=(yawGoal??yaw)+step;}
+        if(k==='top'){topView=!topView;if(topView){sidePitch=pitch;pitch=1.38;}else pitch=sidePitch??.62;}
+        if(k==='pan'){camPan=!camPan;hint.textContent=camPan?'Двигай камеру одним пальцем. Нажми «✋ Двигать» ещё раз, чтобы снова строить.':'Можно строить.';hint.hidden=false;}
+        paintCamPanel();
+    };
+    window.addEventListener('keydown',e=>{
+        if(camPanel.hidden||e.target.closest?.('input,textarea,select'))return;
+        if(e.code==='KeyQ')yawGoal=(yawGoal??yaw)-Math.PI/4;
+        if(e.code==='KeyE')yawGoal=(yawGoal??yaw)+Math.PI/4;
+    });
+    function updateBuildCamera(dt){
+        camPanel.hidden=!freeCam;
+        if(!freeCam){if(camPan||topView){camPan=false;topView=false;paintCamPanel();}yawGoal=null;return;}
+        if(yawGoal!==null){const k=-Math.expm1(-dt*8);yaw+=(yawGoal-yaw)*k;if(Math.abs(yawGoal-yaw)<.002){yaw=yawGoal;yawGoal=null;}}
+    }
+    paintCamPanel();
     function updateWallView(){
         const building=!document.querySelector('#landscape-menu').hidden||document.querySelector('#build-bar')?.hidden===false||panelOpen();
         wallButton.hidden=!earth.walls.size||(!building&&wallView==='up');
@@ -1132,6 +1170,7 @@ ${paint.bedShader}
     const city=createCity(THREE,scene,{ground,mobile});
     // Покупка земли у дома и участки под бизнес (land.js).
     const estate=createLand(THREE,scene,{earth,ground,world,message:t=>{hint.textContent=t;hint.hidden=!t;}});
+    const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const input=bindWalkStick(()=>{
         target=null;garden.cancel();fishing.interrupt();hint.hidden=true;
     },motionState.stop);
@@ -1178,13 +1217,13 @@ ${paint.bedShader}
     bindZoom(canvas,adjustZoom);
     function lookDown(e){
         if(farm.active){farm.down(fieldPoint(e));look={x:e.clientX,y:e.clientY,moved:0,farm:true};return;}
-        if(garden.enabled){garden.begin(fieldPoint(e));movePlotBadge(e);}
+        if(garden.enabled&&!camPan){garden.begin(fieldPoint(e));movePlotBadge(e);}
         look={x:e.clientX,y:e.clientY,moved:0};
     }
     function lookMove(e){
         if(!look)return;
         if(look.farm){farm.move(fieldPoint(e));return;}
-        if(garden.enabled){if(garden.selection){garden.drag(fieldPoint(e));movePlotBadge(e);}return;}
+        if(garden.enabled&&!camPan){if(garden.selection){garden.drag(fieldPoint(e));movePlotBadge(e);}return;}
         const dx=e.clientX-look.x,dy=e.clientY-look.y;
         look.moved+=Math.hypot(dx,dy);
         if(freeCam)panBy(dx,dy);
@@ -1194,7 +1233,8 @@ ${paint.bedShader}
     function lookUp(e){
         if(!look)return;
         if(look.farm){farm.up(fieldPoint(e));look=null;return;}
-        if(garden.enabled){garden.finish(fieldPoint(e));look=null;return;}
+        if(garden.enabled&&!camPan){garden.finish(fieldPoint(e));look=null;return;}
+        if(camPan&&freeCam){look=null;return;}
         if(garden.building&&!furniture.active&&!decor.active){look=null;return;}
         if(look.moved<7) {
             const r=canvas.getBoundingClientRect();
@@ -1265,7 +1305,7 @@ ${paint.bedShader}
     let last=0, elapsed=0, stuck=0,strideSpeed=0,runningGait=false;
     function frame(now) {
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;paceRenderer(dt);fieldWind.update(elapsed);
-        furniture.update();syncPanelButton();updateWallView();net.update(dt);farm.update(dt,resident.position);
+        furniture.update();syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update();net.update(dt);farm.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active;
         const f=garden.building||city.busy?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=garden.building||city.busy?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
@@ -1315,6 +1355,7 @@ ${paint.bedShader}
         }
         city.update(dt,p,resident);
         estate.update(dt,p,camera);
+        oddJobs.update(p);
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;
         strideSpeed+=(measured-strideSpeed)*(-Math.expm1(-dt*12));
         const pace=strideSpeed;

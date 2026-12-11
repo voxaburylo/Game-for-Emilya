@@ -16,7 +16,9 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     if(params.get('online')==='0'||typeof supabase==='undefined')return {update(){},people:[]};
     const room=(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
     const id=Math.random().toString(36).slice(2,10);
-    const client=supabase.createClient(NET_URL,NET_KEY,{auth:{persistSession:false},realtime:{params:{eventsPerSecond:20}}});
+    // one connection for everything; with an account (account.js) it is the signed-in one
+    const client=(typeof Account!=='undefined'&&Account.client)||supabase.createClient(NET_URL,NET_KEY,{auth:{persistSession:false},realtime:{params:{eventsPerSecond:20}}});
+    const me=(typeof Account!=='undefined'&&Account.signedIn&&Account.id)||null;
 
     // ---------- badge ----------
     const badge=document.createElement('button');badge.type='button';badge.id='net-badge';badge.textContent='🌐 Подключаемся…';
@@ -57,6 +59,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             }).catch(()=>{});
         }
         if(o.tag&&o.name!==msg.name){scene.remove(o.tag);o.tag=nameTag(msg.name);scene.add(o.tag);}
+        o.uid=typeof msg.uid==='string'&&/^[0-9a-f-]{36}$/.test(msg.uid)?msg.uid:null;
         Object.assign(o,{tx:msg.x,tz:msg.z,ty:msg.y,tyaw:msg.yaw,anim:msg.anim||'idle',rate:msg.rate||24,seen:performance.now(),name:msg.name});
     }
     function drop(pid){
@@ -110,13 +113,17 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         }else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'){online=false;paintBadge();}
     });
 
+    // ---------- friends and voice (friends.js) ----------
+    const friendsApi=typeof createFriends==='function'?createFriends({client,me,
+        people:()=>[...others.values()].map(o=>({uid:o.uid,name:o.name}))}):null;
+
     // ---------- every frame ----------
     let lastSend=0,lastSent='';
     function update(dt){
         const now=performance.now();
         if(online&&now-lastSend>120){
             const s=self();
-            const msg={id,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,name:(typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names[s.model]||'Гость'};
+            const msg={id,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,uid:me||undefined,name:(typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names[s.model]||'Гость'};
             const key=msg.x+','+msg.z+','+msg.yaw+','+msg.anim;
             if(key!==lastSent||now-lastSend>1500){channel.send({type:'broadcast',event:'pos',payload:msg});lastSent=key;lastSend=now;}
         }
@@ -132,6 +139,8 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             o.tag.position.set(o.x,y+2.15,o.z);
         }
     }
+    const people=()=>[...others.values()].map(o=>({name:o.name||'Гость',uid:o.uid,friend:!!(o.uid&&friendsApi?.isFriend(o.uid)),x:o.x,z:o.z}));
+    window.riversidePeople=people;   // for «Карта мира» (frontier.js)
     return {update,get online(){return online;},get players(){return others.size+1;},
-        get people(){return [...others.values()].map(o=>({name:o.name||'Гость',x:o.x,z:o.z}));}};
+        get people(){return people();}};
 }

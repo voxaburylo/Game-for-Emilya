@@ -40,6 +40,7 @@ function createDecor(THREE,{earth,cottage,menu,closeCatalog,message}){
 <div class="db-palette">${decorPalette.map(([n,c])=>`<button type="button" data-color="${c}" title="${n}" aria-label="${n}" style="background:${c}"></button>`).join('')}</div>`;
     document.body.append(bar);
     const css=document.createElement('style');css.textContent=`#decor-bar[hidden],#decor-bar [hidden]{display:none!important}
+body:has(#build-bar:not([hidden])) #decor-bar{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 52px);left:8px;right:8px;border-radius:16px;padding-bottom:7px}
 #decor-bar{position:fixed;left:0;right:0;bottom:0;z-index:29;background:#fbfaf5f5;border-top:1px solid #d9dccf;box-shadow:0 -6px 24px #0002;border-radius:16px 16px 0 0;padding:7px 10px max(8px,env(safe-area-inset-bottom));font:600 13px system-ui;color:#24302a}
 #decor-bar .db-top{display:flex;align-items:center;gap:8px}#decor-bar .db-top img{width:34px;height:34px;border-radius:7px;object-fit:cover}#decor-bar .db-top b{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 #decor-bar button{border:1px solid #cfd6c6;background:#eef1e8;border-radius:10px;padding:7px 11px;font:inherit;color:inherit}

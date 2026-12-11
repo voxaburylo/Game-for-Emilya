@@ -48,7 +48,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
 #district-map .dm-view canvas{width:100%;height:100%;display:block}
 #district-map .dm-labels{position:absolute;inset:0;pointer-events:none}
 #district-map .dm-labels span{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;font:700 12px system-ui;padding:3px 8px;border-radius:999px;background:#fbfaf3e6;color:#24302a;box-shadow:0 1px 4px #0003;pointer-events:auto;cursor:pointer}
-#district-map .dm-labels span.p{background:#d9534f;color:#fff}#district-map .dm-labels span.me{background:#2a6fdb;color:#fff;transform:translate(-50%,30%)}
+#district-map .dm-labels span.p{background:#d9534f;color:#fff}#district-map .dm-labels span.p.friend{background:#2f8f4e}#district-map .dm-labels span.me{background:#2a6fdb;color:#fff;transform:translate(-50%,30%)}
 #district-map .dm-labels span i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
 #district-map .dm-hint{position:absolute;left:10px;bottom:8px;font:600 11px system-ui;color:#fff;text-shadow:0 1px 3px #000a;pointer-events:none}
 #district-map aside{grid-row:2;min-height:0;overflow:auto;padding:0 10px 10px;display:flex;flex-direction:column;gap:6px}
@@ -220,7 +220,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
         if(renderer.domElement.width!==Math.round(W*pr)||renderer.domElement.height!==Math.round(H*pr)){renderer.setSize(W,H,false);camera.aspect=W/H;camera.updateProjectionMatrix();}
         const p=position();me.position.set(p.x,field.mapHeight(p.x,p.z),p.z);
         const ps=people(),seen=new Set();
-        ps.forEach((o,i)=>{const k='p'+i;seen.add(k);let m=model.others.get(k);if(!m){m=model.pin(0xd9534f);model.group.add(m);model.others.set(k,m);}m.position.set(o.x,field.mapHeight(o.x,o.z),o.z);});
+        ps.forEach((o,i)=>{const k='p'+i+(o.friend?'f':'');seen.add(k);let m=model.others.get(k);if(!m){m=model.pin(o.friend?0x2fa35a:0xd9534f);model.group.add(m);model.others.set(k,m);}m.position.set(o.x,field.mapHeight(o.x,o.z),o.z);});
         for(const [k,m] of model.others)if(!seen.has(k)){model.group.remove(m);model.others.delete(k);}
         placeCamera();renderer.render(scene,camera);
         const used=new Set(),shown=[];
@@ -232,7 +232,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
             e.onclick=onclick||null;
         };
         for(const d of D)put(d.name,d.x,field.mapHeight(d.x,d.z)+(d.home?12:9),d.z,`<i style="background:${d.color}"></i>${d.name}${d.home?' 🏠':''}`,'',()=>go(d.x,d.z));
-        ps.forEach((o,i)=>put('pl'+i,o.x,field.mapHeight(o.x,o.z)+13,o.z,o.name,'p',()=>go(o.x+1.5,o.z+1.5)));
+        ps.forEach((o,i)=>put('pl'+i+(o.friend?'f':''),o.x,field.mapHeight(o.x,o.z)+13,o.z,(o.friend?'💚 ':'')+o.name,o.friend?'p friend':'p',()=>go(o.x+1.5,o.z+1.5)));
         put('me',p.x,field.mapHeight(p.x,p.z),p.z,'Вы','me');
         for(const [k,e] of labelEls)if(!used.has(k)){e.remove();labelEls.delete(k);}
         spreadLabels(shown,W,H);
@@ -244,7 +244,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
         const ps=people();peopleBox.textContent='';peopleHead.hidden=!ps.length;
         for(const o of ps){
             const b=document.createElement('button');b.type='button';
-            const dot=document.createElement('i');dot.style.background='#d9534f';
+            const dot=document.createElement('i');dot.style.background=o.friend?'#2fa35a':'#d9534f';
             const where=document.createElement('small');where.textContent=nameAt(o.x,o.z);
             b.append(dot,'В гости: '+o.name,where);
             b.onclick=()=>go(o.x+1.5,o.z+1.5);peopleBox.append(b);

@@ -90,6 +90,8 @@ function emptyFishStock(suffix=''){
     return Object.fromEntries(Object.keys(fishStock).map(id=>[id+suffix,0]));
 }
 const startingCoins=300;
+// Брёвна от срубленных деревьев можно продать через телефон.
+const logSale=4;
 const handTools={
     spade:{name:'Лопата',price:12,use:'Вскопать землю'},
     rod:{name:'Удочка',price:16,use:'Рыбачить'},
@@ -196,6 +198,12 @@ function forestEarth(world){
         return family.harvest[id]??family.cooked[id]??0;
     }
     function useFood(id,action,hero){
+        if(id==='log'){
+            if(action!=='sell'||family.logs<1)return false;
+            family.logs--;family.coins+=logSale;
+            if(!save()){family.logs++;family.coins-=logSale;return false;}
+            revision++;return true;
+        }
         if(!Object.hasOwn(foodStock,id)||!Object.hasOwn(family.satiety,hero)||quantity(id)<1)return false;
         const raw=Object.hasOwn(fishStock,id),ready=Object.hasOwn(family.cooked,id),wild=Object.hasOwn(wildGoods,id);
         if(action==='cook'&&!raw || action==='eat'&&(!raw&&!ready&&!wild||satiety(hero)>=100))return false;
@@ -908,6 +916,24 @@ function forestEarth(world){
     function growth(bed,now=Date.now()){
         return bed.crop?clamp((now-bed.planted)/(gardenCrops[bed.crop].seconds*1000),0,1):0;
     }
+    // Fill dug beds back in: the soil is levelled and the lawn returns.
+    // Shared edge samples stay dug while a neighbouring bed still uses them.
+    function fillBeds(cells){
+        const gone=cells.map(c=>bedAt(c.x,c.z)).filter(Boolean);
+        if(!gone.length||turning&&gone.includes(turning))return 0;
+        for(const b of gone)beds.delete(b.x+','+b.z);
+        const nearBed=(k)=>{const p=coords(k);
+            for(const [dx,dz] of [[-.5,-.5],[.5,-.5],[-.5,.5],[.5,.5]])if(bedAt(p.x+dx*.999,p.z+dz*.999))return true;
+            return false;};
+        for(const b of gone){
+            const center=(b.z-top)*2*cols+(b.x-left)*2;
+            for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){
+                const k=center+j*cols+i;
+                if(changed.has(k)&&!nearBed(k)){delta[k]=0;changed.delete(k);}
+            }
+        }
+        terrainRevision++;revision++;save();return gone.length;
+    }
     function harvest(x,z){
         const bed=bedAt(x,z);
         if(!bed?.covered||growth(bed)<1)return false;
@@ -920,7 +946,7 @@ function forestEarth(world){
         }
         revision++;return true;
     }
-    return {touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {fillBeds,touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -967,6 +993,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         for(const option of menu.querySelectorAll('button[data-tool]'))option.setAttribute('aria-pressed',String(value===option.dataset.tool));
         design.textContent=tools.includes(value)?'Готово':'Предметы';
         syncBuildBar();
+        if(value!=='walk')document.dispatchEvent(new CustomEvent('ui-mode',{detail:'build'}));
         handleRevision=-1;
         message(value==='room'?'Протяни пальцем от угла до угла — получится комната. Стену можно подвинуть: потяни за стрелку.':value==='removeWall'?'Коснись стены для сноса одной секции или протяни вдоль стены для сноса ряда.':Object.hasOwn(wallTools,value)?'Коснись края блока или протяни вдоль него.':Object.hasOwn(floorMaterials,value)?'Коснись блока фундамента или выдели площадь для укладки пола.':Object.hasOwn(foundationFinishes,value)?'Коснись клетки для одного блока или протяни до противоположного угла фундамента.':value==='level-land'?'Начни мазок на нужной высоте. Проведи кистью и отпусти, чтобы выровнять землю.':value==='walk'?'Коснись тропы, чтобы идти, или воды, чтобы рыбачить.':
             borderMaterials.includes(value)||value==='unedge'?'Выбери клумбу для бордюра.':tools.includes(value)?'Коснись земли или выдели участок для оформления.':value==='dig'?'Коснись клетки или протяни палец, чтобы вскопать грядку.':'Выдели вскопанные клетки для посева.');
@@ -1001,13 +1028,17 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         [button.dataset.tool,button.querySelector('span').textContent]));
     toolLabels.set('level-land','Выровнять землю');toolLabels.set('moveWall','Сдвиг стены');toolLabels.set('removeWall','Снести стену');
     let currentPage=null,lastBuildPage='rooms';
+    // The build strip shows in every building state: catalog, a tool on site, furniture, paint.
+    const panelShown=id=>{const el=document.getElementById(id);return !!el&&!el.hidden;};
+    const furnishing=()=>panelShown('furn-shelf')||panelShown('furn-bar')||panelShown('decor-bar');
+    let lastFurnishing=false;
     function syncBuildBar(){
         const catalogOpen=!menu.hidden;
         const onSite=toolLabels.has(mode);
-        const visible=catalogOpen?buildPages.has(currentPage?.dataset.page):onSite;
+        const visible=catalogOpen?buildPages.has(currentPage?.dataset.page):onSite||furnishing();
         buildBar.hidden=!visible;tabs.hidden=!(visible&&catalogOpen);
         if(!visible)return;
-        activeLabel.textContent=catalogOpen?'Режим строительства':toolLabels.get(mode);
+        activeLabel.textContent=catalogOpen?'Режим строительства':toolLabels.get(mode)||'Обстановка';
         undoButton.disabled=!earth.canUndo;redoButton.disabled=!earth.canRedo;
         catalogButton.setAttribute('aria-expanded',String(catalogOpen));
         catalogButton.disabled=catalogOpen;
@@ -1108,7 +1139,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(option.dataset.handTool){
             const id=option.dataset.handTool;
             if(!earth.family.tools[id]&&!earth.buyTool(id)){
-                shopNote.textContent=earth.family.coins<handTools[id].price?'Не хватает ₵ '+(handTools[id].price-earth.family.coins)+'.':'Покупка не сохранена.';
+                shopNote.textContent=earth.family.coins<handTools[id].price?'Не хватает ₵ '+(handTools[id].price-earth.family.coins)+'. Заработать без инструментов: собери чернику в лесу и продай её из рюкзака или разнеси письма — доска объявлений в городе.':'Покупка не сохранена.';
                 shopNote.hidden=false;return;
             }
             useTool(id);return;
@@ -1120,6 +1151,9 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         }
     };
     cancelArea.onclick=()=>selectMode('walk');
+    // Furniture, doors and paint take the screen taps: put the build tool down, or a tap
+    // on a wall would grab the wall instead of placing the door.
+    document.addEventListener('ui-mode',e=>{if((e.detail==='furniture'||e.detail==='decor')&&mode!=='walk')selectMode('walk');});
     function cell(p){return {x:Math.round(p.x),z:Math.round(p.z)};}
     function priceText(cost){return cost>0?'₵ '+cost:cost<0?'вернётся ₵ '+(-cost):'бесплатно';}
     function updateBadge(){
@@ -1409,7 +1443,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         return false;
     }
     function update(dt){
-        overlay.update(dt);updateHandles();earth.settleTurn(dt);earth.settleLogs(dt);
+        overlay.update(dt);updateHandles();
+        const f=furnishing();if(f!==lastFurnishing||(f&&buildBar.hidden&&menu.hidden)){lastFurnishing=f;syncBuildBar();}earth.settleTurn(dt);earth.settleLogs(dt);
         if(flying){flying.update(dt);if(flying.settled){earth.deposit(flying.deposits);flying=null;}}
         if(!job&&!flying){
             while(queue.length&&!job){
@@ -1449,7 +1484,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(job.kind==='pickup'){
             if(!job.finished&&job.time>=job.duration*.52){
                 job.finished=true;
-                message(earth.collectLogs(job.x,job.z)?'Подобрано: 3 бревна':'Не удалось подобрать брёвна.');
+                message(earth.collectLogs(job.x,job.z)?'Подобрано: 3 бревна · продать можно через телефон, ₵ '+logSale+' за штуку':'Не удалось подобрать брёвна.');
             }
             if(job.time>=job.duration)job=null;
             return;
@@ -1599,6 +1634,7 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
         }
         if(lastTerrain===earth.terrainRevision)return;
         lastTerrain=earth.terrainRevision;
+        for(let k=0;k<pixels.length;k+=4)pixels[k]=0;   // filled-in beds turn back to lawn
         for(const b of earth.beds.values()){
             const k=4*((b.z-world.z)*world.width+b.x-world.x);
             pixels[k]=255;
