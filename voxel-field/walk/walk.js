@@ -474,22 +474,30 @@ async function mapWalk(world,earth,poses) {
 
 async function play() {
     const chosen=await ResidentChoice.choose();
+    const stage=document.querySelector('#load-stage');
+    stage.textContent='Загружаем участок…';
     const world = await (await getAsset('valley.json')).json();
     shapeMeadow(world);
     const earth=forestEarth(world),poses=(await (await getAsset('models/tool-poses.json')).json())[chosen];
+    if(window.location.hash==='#map')return mapWalk(world,earth,poses);
+    const mobile=Math.min(screen.width,screen.height)<760 || /iPad|iPhone|iPod/.test(navigator.userAgent) ||
+        (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
     let renderer;
-    try { renderer = new THREE.WebGLRenderer({antialias:true, alpha:false, powerPreference:'low-power'}); }
+    try { renderer = new THREE.WebGLRenderer({antialias:!mobile, alpha:false, powerPreference:'low-power'}); }
     catch { return mapWalk(world,earth,poses); }
-    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+    renderer.domElement.addEventListener('webglcontextlost',event=>{
+        event.preventDefault();
+        window.location.replace('#map');
+    },{once:true});
+    renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1,mobile?1:1.5));
     // Real sun shadows: a soft shadow map that travels with the resident.
-    const phone=Math.min(screen.width,screen.height)<760;
-    renderer.shadowMap.enabled=true;
+    renderer.shadowMap.enabled=!mobile;
     renderer.shadowMap.type=THREE.PCFSoftShadowMap;
     renderer.toneMapping=THREE.ACESFilmicToneMapping;
     renderer.toneMappingExposure=1.12;
     host.append(renderer.domElement);
     // Final grade for the whole picture: a touch more colour and depth, plus a soft vignette.
-    renderer.domElement.style.filter='saturate(1.1) contrast(1.05)';
+    if(!mobile)renderer.domElement.style.filter='saturate(1.1) contrast(1.05)';
     const vignette=document.createElement('div');
     vignette.style.cssText='position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,transparent 55%,rgba(20,30,20,.28) 100%)';
     host.append(vignette);
@@ -509,9 +517,9 @@ async function play() {
     scene.add(new THREE.HemisphereLight(0xd8eeff,0x9d956c,1.22));
     const sun = new THREE.DirectionalLight(0xffe5af,1.85);
     sun.position.set(-40,70,22); scene.add(sun); scene.add(sun.target);
-    sun.castShadow=true;
-    sun.shadow.mapSize.set(phone?1024:2048,phone?1024:2048);
-    const shadowReach=phone?20:28;
+    sun.castShadow=renderer.shadowMap.enabled;
+    sun.shadow.mapSize.set(2048,2048);
+    const shadowReach=28;
     Object.assign(sun.shadow.camera,{left:-shadowReach,right:shadowReach,top:shadowReach,bottom:-shadowReach,near:1,far:170});
     sun.shadow.camera.updateProjectionMatrix();
     sun.shadow.bias=-.0006; sun.shadow.normalBias=.04; sun.shadow.radius=5;sun.shadow.blurSamples=12;
@@ -526,6 +534,7 @@ async function play() {
         land.receiveShadow=true;shadowsReady=true;
     }
     function followSun(p){
+        if(!sun.castShadow)return;
         if(!shadowsReady)castShadows();
         const step=2*shadowReach/sun.shadow.mapSize.x*4;
         const x=Math.round(p.x/step)*step,z=Math.round(p.z/step)*step,y=p.y;
@@ -819,6 +828,7 @@ async function play() {
     }
 
     const wildlife=createWildlife(world),animals=wildlife.animals;
+    stage.textContent='Загружаем персонажа и животных…';
     const [person]=await Promise.all([spawn('resident'),...animals.map(async a=>{a.actor=await spawn(a.type);})]);
     const resident=person.body;
     resident.rotation.order='YXZ';
@@ -1222,11 +1232,10 @@ async function play() {
         updateBuiltGrid();
         walker.value.copy(p);ambience.update(dt,elapsed,p,dt>0?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0,depthHere>.05);followSun(freeCam?camFocus:p);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);renderer.render(scene,camera);requestAnimationFrame(frame);
     }
-    canvas.addEventListener('webglcontextlost',e=>{e.preventDefault();statusBox.hidden=false;statusBox.textContent='Система приостановила 3D. Обнови страницу для продолжения.';});
     frame(performance.now());statusBox.hidden=true;
 }
 play().catch(err=>{
     statusBox.hidden=false;
-    statusBox.textContent='Не удалось открыть тропу. '+err.message;
+    document.querySelector('#load-stage').textContent='Не удалось открыть тропу. '+err.message;
     const reload=document.createElement('button');reload.textContent='Повторить';reload.onclick=()=>location.reload();statusBox.append(document.createElement('br'),reload);
 });

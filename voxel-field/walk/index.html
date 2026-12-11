@@ -1,4 +1,4 @@
-<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#263e34"><title>Лесная тропа · Прибрежный район</title><link rel="stylesheet" href="walk.css?v=50"><link rel="stylesheet" href="residents.css"><link rel="stylesheet" href="../ui/interface.css"></head><body>
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta name="theme-color" content="#263e34"><title>Лесная тропа · Прибрежный район</title><link rel="stylesheet" href="walk.css"><link rel="stylesheet" href="residents.css"><link rel="stylesheet" href="../ui/interface.css"></head><body>
 <main id="scene" aria-label="Лесная прогулка"></main>
 <div id="life-hud" hidden>
 <div id="family-bar" class="life-card"><div><strong id="level">Ур. 1</strong><progress id="xp" max="50" value="0" aria-label="Опыт до следующего уровня"></progress></div><b id="wallet" data-art="coin" aria-label="Монеты семьи"></b></div>
@@ -19,7 +19,26 @@
 <div id="harvest-pins"></div>
 <section id="cell-actions" class="life-card" aria-label="Действия на участке" hidden><div><h2 id="action-title"></h2><button id="close-actions" data-art="cancel" aria-label="Закрыть"></button></div><div id="action-list"></div></section>
 </div>
-<div id="status" role="status">Загружаем тропу…</div>
+<div id="status" role="status"><span id="load-stage">Загружаем тропу…</span> <a id="map-start" href="#map">Открыть лёгкий режим</a></div>
+<script>
+(function(){
+    var mapMode=location.hash==='#map';
+    document.getElementById('map-start').hidden=mapMode;
+    window.addEventListener('hashchange',function(){
+        if((location.hash==='#map')!==mapMode)location.reload();
+    });
+    window.addEventListener('error',function(event){
+        if(event.target && event.target.tagName==='SCRIPT'){
+            document.getElementById('load-stage').textContent='Не загрузился файл игры. ';
+            var retry=document.getElementById('retry-load');
+            if(!retry){
+                retry=document.createElement('button');retry.id='retry-load';retry.textContent='Повторить';
+                retry.onclick=function(){location.reload();};document.getElementById('status').appendChild(retry);
+            }
+        }
+    },true);
+})();
+</script>
 <div id="pad" aria-label="Джойстик движения"><i></i></div>
 <span id="fish-reward" data-art="fishing-perch" role="status" hidden></span>
 <aside id="angling"><span id="catch" data-art="fishing-float" role="status" hidden></span></aside>
@@ -102,4 +121,4 @@
 <button id="area-cancel" hidden>Отменить выделение</button>
 <dialog id="sale-phone" aria-labelledby="phone-title"><header><h2 id="phone-title">Продажа</h2><button id="phone-close" aria-label="Закрыть">×</button></header><p>Выбери продукт, чтобы продать одну штуку.</p><div id="sale-stock"></div><output id="sale-note" role="status"></output></dialog>
 <p id="hint">Джойстик — идти. Свайп — осмотреться. Коснись реки, чтобы забросить удочку.</p>
-<script src="three.min.js"></script><script src="gltf-loader.js"></script><script src="clothing.js"></script><script src="wardrobe.js"></script><script src="face-shape.js"></script><script src="face-editor.js"></script><script src="residents.js"></script><script src="actors.js"></script><script src="tools.js"></script><script src="turned-soil.js"></script><script src="garden-plants.js?v=44"></script><output id="plot-size" hidden aria-live="off"></output><script src="clods.js"></script><script src="plot-selection.js?v=50"></script><script src="cottage-garden.js?v=50"></script><script src="garden-light.js"></script><script src="life-hud.js?v=48"></script><script src="earth.js?v=50"></script><script src="river.js?v=43"></script><script src="wildlife.js"></script><script src="ambience.js"></script><script src="walk.js?v=51"></script></body></html>
+<script src="three.min.js"></script><script src="gltf-loader.js"></script><script src="clothing.js"></script><script src="wardrobe.js"></script><script src="face-shape.js"></script><script src="face-editor.js"></script><script src="residents.js"></script><script src="actors.js"></script><script src="tools.js"></script><script src="turned-soil.js"></script><script src="garden-plants.js"></script><output id="plot-size" hidden aria-live="off"></output><script src="clods.js"></script><script src="plot-selection.js"></script><script src="cottage-garden.js"></script><script src="garden-light.js"></script><script src="life-hud.js"></script><script src="earth.js"></script><script src="river.js"></script><script src="wildlife.js"></script><script src="ambience.js"></script><script src="walk.js"></script></body></html>
