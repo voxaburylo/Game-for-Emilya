@@ -105,7 +105,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel){
         if(!audio||muted)return;
         waterCheck-=dt;if(waterCheck<=0){waterCheck=.5;shore=waterNear(p);}
         const now=audio.currentTime;
-        riverGain.gain.setTargetAtTime(wet?.32:.26*Math.max(0,1-shore/26),now,.4);
+        riverGain.gain.setTargetAtTime(0,now,.3);
         windGain.gain.setTargetAtTime(.05+.035*Math.sin(t*.21)+.02*Math.sin(t*.53),now,.8);
         windFilter.frequency.setTargetAtTime(330+140*Math.sin(t*.31),now,.8);
         nextBird-=dt;if(nextBird<=0){chirp();nextBird=1.5+Math.random()*5;}

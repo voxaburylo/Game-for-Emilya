@@ -66,6 +66,26 @@
     let wasOpen=false;
     new MutationObserver(()=>{if(!menu.hidden&&!wasOpen)document.dispatchEvent(new CustomEvent('ui-mode',{detail:'catalog'}));wasOpen=!menu.hidden;}).observe(menu,{attributes:true,attributeFilter:['hidden']});
     new MutationObserver(list=>{if(list.some(m=>m.target===menu||m.target.dataset?.page||m.target.id==='build-tabs'))queueMicrotask(render);}).observe(menu,{subtree:true,attributes:true,attributeFilter:['hidden']});
+
+    // The build actions (Отменить / Повторить / Снести) live in the shelf's top row while
+    // the catalog is open, so no second panel covers the screen; on site they go back to a
+    // slim strip at the bottom.
+    const buildBar=document.querySelector('#build-bar'),actions=buildBar?.querySelector('.build-actions');
+    if(actions){
+        const slot=document.createElement('span');slot.className='shelf-actions';
+        const place=()=>{
+            const inMenu=!menu.hidden&&!buildBar.hidden;
+            document.body.classList.toggle('build-in-shelf',inMenu);
+            if(inMenu&&actions.parentNode!==slot){slot.append(actions);}
+            if(!inMenu&&actions.parentNode!==buildBar)buildBar.append(actions);
+            if(inMenu&&slot.parentNode!==tabsEl)tabsEl.append(slot);
+            if(!inMenu)slot.remove();
+        };
+        new MutationObserver(place).observe(buildBar,{attributes:true,attributeFilter:['hidden']});
+        new MutationObserver(place).observe(menu,{attributes:true,attributeFilter:['hidden']});
+        new MutationObserver(()=>{if(document.body.classList.contains('build-in-shelf')&&slot.parentNode!==tabsEl)tabsEl.append(slot);}).observe(tabsEl,{childList:true});
+        place();
+    }
     const css=document.createElement('style');css.textContent=`
 #landscape-menu{left:0!important;right:0!important;top:auto!important;bottom:0!important;width:auto!important;max-height:none!important;height:auto!important;
   border-radius:16px 16px 0 0!important;padding:6px 10px max(8px,env(safe-area-inset-bottom))!important;overflow:visible!important;z-index:28!important}
@@ -74,8 +94,24 @@
 #landscape-menu .catalog-head button{min-height:34px!important;width:34px;justify-content:center!important;padding:0!important}
 #landscape-menu .shelf-nav{padding-right:84px}#landscape-menu .shelf-nav[hidden]{display:none}
 #landscape-menu #build-tabs:not([hidden]){display:flex!important;flex-wrap:wrap;gap:5px;margin:0 84px 6px 0!important;padding:3px 0 2px!important;background:none!important;border-radius:0}
-body:has(#build-bar:not([hidden])) #landscape-menu{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 86px)!important;left:8px!important;right:8px!important;width:auto!important;margin:0!important;border-radius:16px!important}
+body:not(.build-in-shelf):has(#build-bar:not([hidden])) #landscape-menu{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 86px)!important;left:8px!important;right:8px!important;width:auto!important;margin:0!important;border-radius:16px!important}
 #landscape-menu .shelf-tabs{flex-wrap:wrap}
+body.build-in-shelf #build-bar{display:none!important}
+body.build-in-shelf #landscape-menu{bottom:0!important;left:0!important;right:0!important;border-radius:16px 16px 0 0!important}
+#landscape-menu .shelf-actions{margin-left:auto;display:flex}
+#landscape-menu .shelf-actions .build-actions{display:flex!important;gap:4px}
+#landscape-menu .shelf-actions #build-catalog{display:none!important}
+#landscape-menu .shelf-actions button{display:flex!important;align-items:center;gap:4px;min-height:34px!important;padding:3px 10px!important;border-radius:999px!important;font-size:12px!important;white-space:nowrap}
+#landscape-menu .shelf-actions b{font:16px/1 system-ui!important}
+@media (max-width:900px){#landscape-menu .shelf-tabs .shelf-actions .build-actions button{font-size:0!important;gap:0!important;padding:3px 11px!important}}
+#build-bar:not([hidden]){width:auto!important;padding:4px!important;border-radius:999px!important;display:flex;align-items:center;gap:6px}
+#build-bar #build-active{margin:0 6px 0 10px!important;font-size:12px!important;white-space:nowrap;max-width:34vw;overflow:hidden;text-overflow:ellipsis}
+#build-bar .build-actions{display:flex!important;gap:4px}
+#build-bar .build-actions button{display:flex!important;align-items:center;gap:4px;min-height:36px!important;padding:3px 10px!important;border-radius:999px!important;font-size:12px!important;white-space:nowrap}
+#build-bar .build-actions b{font:16px/1 system-ui!important}
+@media (max-width:520px){#build-bar .build-actions button,#landscape-menu .shelf-actions button{font-size:0!important;padding:3px 9px!important}#build-bar #build-active{display:none}}
+body:has(#build-bar:not([hidden])):not(.build-in-shelf) #hint{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 52px)!important}
+
 body:has(#furn-shelf:not([hidden])) :is(#pad,#hero-toggle,#goals-toggle,#harvest-pins),body:has(#furn-bar:not([hidden])) :is(#pad,#hero-toggle,#goals-toggle,#harvest-pins),
 body:has(#decor-bar:not([hidden])) :is(#pad,#hero-toggle,#goals-toggle,#harvest-pins),body:has(#landscape-menu:not([hidden])) :is(#pad,#hero-toggle,#goals-toggle){display:none!important}
 #landscape-menu #build-tabs button{flex:0 0 auto!important;display:flex!important;align-items:center!important;justify-content:center!important;text-align:center!important;
