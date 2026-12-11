@@ -664,7 +664,7 @@ async function play() {
         shader.uniforms.soilArt={value:soilArt};shader.uniforms.soilStroke={value:soilStroke};
         shader.uniforms.soilDetail={value:grain};shader.uniforms.bedMap={value:bedMap};
         shader.vertexShader='attribute float soilChurn;varying float disturbedDepth;varying vec2 soilXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;disturbedDepth=soilChurn;');
-        shader.fragmentShader=riverSandShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D soilDetail;uniform sampler2D bedMap;varying vec2 soilXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.fragmentShader=riverSandShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D bedMap;varying vec2 soilXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
             diffuseColor.rgb=riverSand(diffuseColor.rgb,soilXZ,texture2D(sandMask,vec2(vMapUv.x,1.-vMapUv.y)).rg);
 ${groundDetailShader}
@@ -887,7 +887,7 @@ ${groundDetailShader}
             sandAtlas:{value:sandAtlas},sandMask:{value:sandMask}});
         shader.vertexShader='varying vec3 terrainPoint;varying float incline;\n'+shader.vertexShader.replace('#include <begin_vertex>',
             '#include <begin_vertex>\nterrainPoint=position;incline=1.-normal.y;');
-        shader.fragmentShader=riverSandShader+'uniform sampler2D soilDetail;varying vec3 terrainPoint;varying float incline;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.fragmentShader=riverSandShader+'varying vec3 terrainPoint;varying float incline;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             vec2 soilXZ=terrainPoint.xz;
             vec2 span=vec2(${width-1}.0,${depth-1}.0);
             vec2 homeUV=(soilXZ-vec2(${x0},${z0}))/span;
