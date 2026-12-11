@@ -54,8 +54,8 @@
 .garden-job button{background:#315c49;color:#fff;border:0;border-radius:.65rem;min-height:42px;padding:.45rem .8rem;font:inherit}
 .garden-job button:disabled{background:#ece7da;color:#655e50}
 #job-note:empty{display:none}
-[data-art="yard-axe"]{--sheet:url(models/wood-axe.webp)}
-[data-art="yard-lumber"]{--sheet:url(models/wood-log.webp)}
+[data-art="yard-axe"]{--sheet:url(../walk/models/wood-axe.webp)}
+[data-art="yard-lumber"]{--sheet:url(../walk/models/wood-log.webp)}
 
 #level-controls:not([hidden]){position:fixed;z-index:3;top:calc(max(10px,env(safe-area-inset-top)) + 56px);left:max(10px,env(safe-area-inset-left));display:flex;align-items:center;gap:5px;padding:3px 6px;border-radius:12px;background:#faf9f1;color:#264c3b;font:600 13px system-ui}
 #level-controls select,#level-controls button{min-height:40px;color:inherit;font:inherit}

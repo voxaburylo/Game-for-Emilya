@@ -325,7 +325,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         return 'Столы';
     }
     const shelf=document.createElement('div');shelf.id='furn-shelf';shelf.hidden=true;
-    shelf.innerHTML=`<div class="fs-top"><div class="fs-modes"><button type="button" data-mode="room">По комнатам</button><button type="button" data-mode="type">По типу</button><button type="button" data-mode="build">Двери и окна</button></div>
+    shelf.innerHTML=`<div class="fs-top"><div class="fs-modes"><button type="button" data-act="back">‹ Предметы</button><button type="button" data-mode="room">По комнатам</button><button type="button" data-mode="type">По типу</button><button type="button" data-mode="build">Двери и окна</button></div>
 <div class="fs-act"><button type="button" data-act="edit">✥ Переставить</button><button type="button" data-act="close" aria-label="Закрыть">✕</button></div></div>
 <div class="fs-cats"></div><div class="fs-items"></div>`;
     document.body.append(shelf);
@@ -367,6 +367,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         if(b.dataset.mode){shopMode=b.dataset.mode;shopCat=null;renderShelf();}
         else if(b.dataset.cat){shopCat=b.dataset.cat;renderShelf();}
         else if(b.dataset.furn){hideShelf();begin(b.dataset.furn);}
+        else if(b.dataset.act==='back'){shopping=false;hideShelf();finish();document.querySelector('#design')?.click();}
         else if(b.dataset.act==='close'){shopping=false;hideShelf();finish();}
         else if(b.dataset.act==='edit'){hideShelf();selected=null;showBar('none','Коснись предмета, чтобы его изменить');btn('rotate').hidden=true;}
     };
