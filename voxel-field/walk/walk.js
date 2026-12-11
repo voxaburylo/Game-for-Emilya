@@ -57,6 +57,50 @@ function movePlotBadge(e){
     badge.style.top=clamp(e.clientY-41,8,host.clientHeight-36)+'px';
 }
 
+// Once two contacts meet, the whole gesture belongs to the camera until
+// every finger lifts. Releasing the first finger must never commit a plot.
+function bindScenePointers(canvas, single, orbit){
+    const contacts=new Map();
+    let cameraGesture=false;
+    function pair(){
+        const [a,b]=contacts.values();
+        const dx=b.x-a.x,dy=b.y-a.y;
+        return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,angle:Math.atan2(dy,dx),span:Math.hypot(dx,dy)};
+    }
+    canvas.onpointerdown=e=>{
+        if(contacts.has(e.pointerId))return;
+        contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+        canvas.setPointerCapture(e.pointerId);
+        if(contacts.size===1&&!cameraGesture)single.down(e);
+        else if(!cameraGesture){cameraGesture=true;single.cancel();}
+    };
+    canvas.onpointermove=e=>{
+        if(!contacts.has(e.pointerId))return;
+        const before=cameraGesture&&contacts.size>=2?pair():null;
+        contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+        if(!cameraGesture){single.move(e);return;}
+        if(!before)return;
+        const after=pair(),angle=after.angle-before.angle;
+        // Nearly coincident fingers have no reliable twist direction.
+        const separated=Math.min(before.span,after.span)>14;
+        const twist=separated?Math.atan2(Math.sin(angle),Math.cos(angle)):0;
+        orbit(after.x-before.x,after.y-before.y,twist,separated?after.span/before.span:1);
+    };
+    function finish(e,cancelled){
+        if(!contacts.delete(e.pointerId))return;
+        if(!cameraGesture){
+            if(cancelled)single.cancel();else single.up(e);
+        }
+        if(!contacts.size)cameraGesture=false;
+    }
+    canvas.onpointerup=e=>finish(e,false);
+    canvas.onpointercancel=canvas.onlostpointercapture=e=>finish(e,true);
+    window.addEventListener('blur',()=>{
+        if(contacts.size&&!cameraGesture)single.cancel();
+        contacts.clear();cameraGesture=false;
+    });
+}
+
 // Step through the cells crossed by the ray, and test only the triangles in
 // each cell. Border picks use the same displaced geometry that is on screen.
 const plotGroundPoint=(()=>{
@@ -117,7 +161,7 @@ async function mapWalk(world,earth,poses) {
     const garden=gardenWork(world,earth,poses,()=>({x,z}),walkTo,()=>fishing.interrupt(),overlay);
     const life=lifeHud(earth,garden,p=>{fishing.interrupt();walkTo(p);});
     hint.textContent='Коснись земли, чтобы выбрать действие, или реки, чтобы рыбачить';
-    document.querySelector('#center').onclick=()=>{x=-4;z=36;target=null;motionState.stop();garden.cancel();fishing.reset();};
+    document.querySelector('#center').onclick=()=>{x=-4;z=36;scale=12;mapAngle=0;target=null;motionState.stop();garden.cancel();fishing.reset();};
     const soilArt=new Image();soilArt.src='models/soil-turn.webp';
     const gardenViews=new Image();gardenViews.src='models/garden-crop-views.webp';
     const caughtIcons={};
@@ -128,7 +172,7 @@ async function mapWalk(world,earth,poses) {
     for(const crop of Object.keys(gardenCrops)){
         const image=new Image();image.src='models/harvest-'+crop+'.png';harvestIcons[crop]=image;
     }
-    const scale=12;
+    let scale=12,mapAngle=0;
     const currents=[];
     for(let j=1;j<world.depth-1;j+=2)for(let i=1;i<world.width-1;i+=3){
         const wx=world.x+i,wz=world.z+j;
@@ -144,28 +188,44 @@ async function mapWalk(world,earth,poses) {
     pad.onpointermove=e=>{if(e.pointerId===active)steer(e);};
     pad.onlostpointercapture=()=>{active=null;dx=dz=0;stick.style.transform='';};
     let tapStart=null;
-    const mapPoint=e=>({x:clamp(x+(e.clientX-host.clientWidth/2)/scale,world.x+2,world.x+world.width-3),
-        z:clamp(z-(e.clientY-host.clientHeight/2)/scale,world.z+2,world.z+world.depth-3)});
-    canvas.onpointermove=e=>{if(tapStart?.id===e.pointerId&&garden.selection){garden.drag(mapPoint(e));movePlotBadge(e);}};
-    canvas.onpointercancel=()=>{tapStart=null;garden.cancel();};
-    canvas.onpointerdown=e=>{if(garden.enabled){garden.begin(mapPoint(e));movePlotBadge(e);canvas.setPointerCapture(e.pointerId);}tapStart={x:e.clientX,y:e.clientY,id:e.pointerId};};
-    canvas.onpointerup=e=>{
-        if(tapStart?.id===e.pointerId&&garden.building&&!garden.enabled){tapStart=null;return;}
-        if(tapStart?.id===e.pointerId&&garden.selection){garden.finish(mapPoint(e));tapStart=null;return;}
-        if(!tapStart || e.pointerId!==tapStart.id || Math.hypot(e.clientX-tapStart.x,e.clientY-tapStart.y)>8)return;
-        tapStart=null;
-        const tx=x+(e.clientX-host.clientWidth/2)/scale,tz=z-(e.clientY-host.clientHeight/2)/scale;
+    function mapPoint(e){
+        const rect=canvas.getBoundingClientRect(),c=Math.cos(mapAngle),s=Math.sin(mapAngle);
+        const right=(e.clientX-rect.left-rect.width/2)/scale,up=(rect.top+rect.height/2-e.clientY)/scale;
+        return {x:x+c*right-s*up,z:z+s*right+c*up};
+    }
+    const plotPoint=e=>{
+        const p=mapPoint(e);
+        return {x:clamp(p.x,world.x+2,world.x+world.width-3),z:clamp(p.z,world.z+2,world.z+world.depth-3)};
+    };
+    function mapDown(e){
+        if(garden.enabled){garden.begin(plotPoint(e));movePlotBadge(e);}
+        tapStart={x:e.clientX,y:e.clientY};
+    }
+    function mapMove(e){
+        if(tapStart&&garden.selection){garden.drag(plotPoint(e));movePlotBadge(e);}
+    }
+    function mapCancel(){tapStart=null;if(garden.selection)garden.cancel();}
+    function mapUp(e){
+        const start=tapStart;tapStart=null;
+        if(!start||garden.building&&!garden.enabled)return;
+        if(garden.selection){garden.finish(plotPoint(e));return;}
+        if(Math.hypot(e.clientX-start.x,e.clientY-start.y)>8)return;
+        const {x:tx,z:tz}=mapPoint(e);
         const now=performance.now()/1000,f=fishing.cast;
         hint.hidden=true;
         if(f&&Math.hypot(tx-f.x,tz-f.z)*scale<24)fishing.reel(now);
         else if(surveyHeight(world,tx,tz)<riverLevel)fishing.tap(tx,tz,now);
         else life.open({x:tx,z:tz},e);
-    };
+    }
+    bindScenePointers(canvas,{down:mapDown,move:mapMove,up:mapUp,cancel:mapCancel},(dx,dy,twist,zoom)=>{
+        mapAngle+=twist+dx*.005;scale=clamp(scale*zoom,6,28);
+    });
     const stepSoil=soilFootsteps(earth);
     let last=performance.now();
     function frame(now){
         const dt=Math.min(.15,(now-last)/1000);last=now;
-        let a=garden.building?0:dx,b=garden.building?0:dz,remaining=null;
+        const cosine=Math.cos(mapAngle),sine=Math.sin(mapAngle);
+        let a=garden.building?0:cosine*dx-sine*dz,b=garden.building?0:sine*dx+cosine*dz,remaining=null;
         if(target){
             remaining=Math.hypot(target[0]-x,target[1]-z);
             if(remaining<.035){target=null;motionState.stop();}
@@ -180,14 +240,16 @@ async function mapWalk(world,earth,poses) {
         const w=host.clientWidth,h=host.clientHeight;
         if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
         ctx.fillStyle='#728975';ctx.fillRect(0,0,w,h);
-        ctx.save();ctx.translate(w/2,h/2);ctx.scale(scale,-scale);ctx.translate(-x,-z);
+        ctx.save();ctx.translate(w/2,h/2);ctx.rotate(mapAngle);ctx.scale(scale,-scale);ctx.translate(-x,-z);
+        const viewW=(Math.abs(cosine)*w+Math.abs(sine)*h)/scale;
+        const viewH=(Math.abs(sine)*w+Math.abs(cosine)*h)/scale;
         ctx.drawImage(atlas,world.x-.5,world.z-.5,world.width-1,world.depth-1);
-        drawCottageGardenMap(ctx,earth,ground,x,z,w/scale,h/scale,'ground');
+        drawCottageGardenMap(ctx,earth,ground,x,z,viewW,viewH,'ground');
         const digging=garden.action?.kind==='dig'?garden.action:null;
         if(digging&&!earth.bedAt(digging.x,digging.z))
             drawSoilFrame(ctx,soilArt,digging.x,digging.z,spadeSoilAngle(digging),digSoilStage(digging));
         for(const bed of earth.beds.values()){
-            if(Math.abs(bed.x-x)>w/(2*scale)+1||Math.abs(bed.z-z)>h/(2*scale)+1)continue;
+            if(Math.abs(bed.x-x)>viewW/2+1||Math.abs(bed.z-z)>viewH/2+1)continue;
             ctx.fillStyle='#73523a';ctx.fillRect(bed.x-.51,bed.z-.51,1.02,1.02);
             drawTurnedSoil(ctx,bed,soilArt,digging&&bed.x===digging.x&&bed.z===digging.z?digSoilStage(digging):3);
             const shoot=gardenShoot(bed,earth.growth(bed));
@@ -216,7 +278,7 @@ async function mapWalk(world,earth,poses) {
         overlay.drawMap(ctx);
         ctx.beginPath();ctx.strokeStyle='rgba(201,239,222,.35)';ctx.lineWidth=.065;
         for(const [wx,wz] of currents){
-            if(Math.abs(wx-x)>w/scale/2+2 || Math.abs(wz-z)>h/scale/2+2)continue;
+            if(Math.abs(wx-x)>viewW/2+2 || Math.abs(wz-z)>viewH/2+2)continue;
             const phase=(now/1900+wx*.37+wz*.22)%1;
             const tz=wz+phase*.78,dx=Math.sin(wx+wz)*.35;
             ctx.moveTo(wx+dx-.42,tz);ctx.quadraticCurveTo(wx+dx,tz+.12,wx+dx+.42,tz+.03);
@@ -225,7 +287,7 @@ async function mapWalk(world,earth,poses) {
         const visible=[];
         const kinds=['forest_oak','forest_birch','forest_pine','forest_spruce'];
         for(const [tx,tz,type] of overview){
-            if(Math.abs(tx-x)*scale<w/2+65&&Math.abs(tz-z)*scale<h/2+90)
+            if(Math.abs(tx-x)<viewW/2+6&&Math.abs(tz-z)<viewH/2+8)
                 visible.push([tx,tz,kinds.indexOf(type),7.4]);
         }
         garden.update(dt);garden.interact();fishing.update(now/1000);
@@ -315,10 +377,10 @@ async function mapWalk(world,earth,poses) {
             const handX=x+facing*(uv[0]-.5)*2.7,handZ=z+(.85-uv[1])*2.7;
             ctx.fillStyle='#e8bc68';ctx.beginPath();ctx.ellipse(handX+(action.x-handX)*u,handZ+(action.z-handZ)*u,.043,.064,.4,0,Math.PI*2);ctx.fill();
         }
-        drawCottageGardenMap(ctx,earth,ground,x,z,w/scale,h/scale,'plants');
+        drawCottageGardenMap(ctx,earth,ground,x,z,viewW,viewH,'plants');
         fishing.positionReward(w/2,h/2-2.1*scale,now/1000);
         ctx.restore();
-        life.update(now,{x,z},(b,height)=>({x:w/2+(b.x-x)*scale,y:h/2-(b.z-z)*scale-(height?height*scale:7)}),fishing);
+        life.update(now,{x,z},(b,height)=>({x:w/2+((b.x-x)*cosine+(b.z-z)*sine)*scale,y:h/2+((b.x-x)*sine-(b.z-z)*cosine)*scale-(height?height*scale:7)}),fishing);
         requestAnimationFrame(frame);
     }
     statusBox.hidden=true;requestAnimationFrame(frame);
@@ -580,7 +642,7 @@ async function play() {
         tex.colorSpace=THREE.SRGBColorSpace;tex.repeat.x=.25;fishViews[id]=tex;
     }
     hookFish.visible=false;scene.add(hookFish);
-    let yaw=0, pitch=.39, side=0, forward=0, look=null, joystick=null, target=null;
+    let yaw=0, pitch=.39, zoomScale=1, side=0, forward=0, look=null, joystick=null, target=null;
     const keys=new Set(), ray=new THREE.Raycaster();
     const motionState=residentMotion();
     const fishing=fishingTrip(world,earth,()=>resident.position,p=>{
@@ -620,7 +682,7 @@ async function play() {
     function reset() {
         buoySpeed=floatSpeed=0;garden.cancel();motionState.stop();fishing.reset();
         resident.position.set(-4,ground(-4,36),36); resident.rotation.y=Math.PI-1.17;
-        yaw=-1.17; pitch=.65; target=null;
+        yaw=-1.17; pitch=.65; zoomScale=1; target=null;
     }
     reset(); document.querySelector('#center').onclick=reset;
     function setStick(e) {
@@ -640,16 +702,19 @@ async function play() {
         ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
         return plotGroundPoint(ray.ray,world,land);
     }
-    canvas.onpointerdown=e=>{if(look)return;if(garden.enabled){garden.begin(fieldPoint(e));movePlotBadge(e);}look={id:e.pointerId,x:e.clientX,y:e.clientY,moved:0};canvas.setPointerCapture(e.pointerId);};
-    canvas.onpointermove=e=>{
-        if(!look||e.pointerId!==look.id)return;
+    function lookDown(e){
+        if(garden.enabled){garden.begin(fieldPoint(e));movePlotBadge(e);}
+        look={x:e.clientX,y:e.clientY,moved:0};
+    }
+    function lookMove(e){
+        if(!look)return;
         if(garden.selection){look.fieldEvent=e;return;}
         const dx=e.clientX-look.x,dy=e.clientY-look.y;
         look.moved+=Math.hypot(dx,dy);yaw+=dx*.005;pitch=clamp(pitch+dy*.003,.16,.95);
         look.x=e.clientX;look.y=e.clientY;
-    };
-    canvas.onpointerup=e=>{
-        if(!look||e.pointerId!==look.id)return;
+    }
+    function lookUp(e){
+        if(!look)return;
         if(garden.enabled){garden.finish(fieldPoint(e));look=null;return;}
         if(garden.building){look=null;return;}
         if(look.moved<7) {
@@ -671,8 +736,12 @@ async function play() {
             }else if(hit){life.open(hit.point,e);}
         }
         hint.hidden=true;look=null;
-    };
-    canvas.onlostpointercapture=()=>{if(look&&garden.selection)garden.cancel();look=null;};
+    }
+    function lookCancel(){if(garden.selection)garden.cancel();look=null;}
+    bindScenePointers(canvas,{down:lookDown,move:lookMove,up:lookUp,cancel:lookCancel},(dx,dy,twist,zoom)=>{
+        yaw+=dx*.005+twist;pitch=clamp(pitch+dy*.003,.16,.95);
+        zoomScale=clamp(zoomScale/zoom,.52,1.8);hint.hidden=true;
+    });
     window.addEventListener('keydown',e=>{keys.add(e.code);});
     window.addEventListener('keyup',e=>keys.delete(e.code));
     window.addEventListener('blur',()=>{keys.clear();release();look=null;});
@@ -828,7 +897,7 @@ async function play() {
         waves.ripples.forEach((r,i)=>disturbances[i].set(r.x,r.z,r.time,r.force));
         breeze.value=elapsed;
         const reach=cast?Math.hypot(cast.x-p.x,cast.z-p.z):0;
-        const follow=9+Math.max(0,reach-4)*.48;
+        const follow=(9+Math.max(0,reach-4)*.48)*zoomScale;
         const distance=follow*Math.cos(pitch);
         const cx=p.x-Math.sin(yaw)*distance,cz=p.z-Math.cos(yaw)*distance;
         camera.position.set(cx,Math.max(p.y+1.35+follow*Math.sin(pitch),ground(cx,cz)+1.4),cz);
