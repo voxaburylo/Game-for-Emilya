@@ -494,10 +494,16 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     yardMesh.frustumCulled=false;scene.add(yardMesh);
     const foundationLayers=['slab','sand',...Object.keys(foundationMaterials),...Object.keys(floorMaterials)];
     const foundationMeshes=foundationLayers.map(layer=>{
-        const file=Object.hasOwn(floorMaterials,layer)?layer+'.jpg':'foundation-'+layer+'.'+(foundationMaterials[layer]?.extension??'webp');
-        const texture=new THREE.TextureLoader().load('models/'+file);
-        texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
-        const material=new THREE.MeshLambertMaterial({map:texture});
+        const decorId=layer.startsWith('floor-')?layer.slice(6):null;
+        let texture=null;
+        if(!decorId){
+            const file=Object.hasOwn(floorMaterials,layer)?layer+'.jpg':'foundation-'+layer+'.'+(foundationMaterials[layer]?.extension??'webp');
+            texture=new THREE.TextureLoader().load('models/'+file);
+            texture.colorSpace=THREE.SRGBColorSpace;texture.wrapS=texture.wrapT=THREE.RepeatWrapping;
+        }
+        // Floors take a paint tint through vertex colours; decor floors load their picture on first use.
+        const material=new THREE.MeshLambertMaterial({map:texture,vertexColors:Object.hasOwn(floorMaterials,layer)});
+        if(decorId)material.userData.decorFloor=decorId;
         light?.applyTerrain(material);
         const mesh=new THREE.Mesh(new THREE.BufferGeometry(),material);
         mesh.name='foundation-'+layer;mesh.visible=false;scene.add(mesh);
@@ -509,15 +515,27 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const mesh=new THREE.Mesh(new THREE.BufferGeometry(),material);
         mesh.name='wall-'+finish;mesh.visible=false;scene.add(mesh);wallMeshes.set(finish,mesh);
     }
+    function coverMesh(id){
+        const key='cover:'+id;
+        if(!wallMeshes.has(key)){
+            const material=new THREE.MeshLambertMaterial({map:decorTexture(THREE,id,'wall'),vertexColors:true});
+            light?.applyTerrain(material);
+            const mesh=new THREE.Mesh(new THREE.BufferGeometry(),material);mesh.name='wall-'+key;mesh.visible=false;scene.add(mesh);
+            mesh.userData.sections=[];mesh.userData.faces=[];wallMeshes.set(key,mesh);
+        }
+        return key;
+    }
     function rebuildWalls(){
         for(const mesh of wallMeshes.values()){mesh.userData.sections=[];mesh.userData.faces=[];}
         const wallGeometry=new Map();
+        const builder=key=>{if(!wallGeometry.has(key))wallGeometry.set(key,geometryBuilder());return wallGeometry.get(key);};
         for(const w of earth.walls.values()){
-            if(!wallGeometry.has(w.material))wallGeometry.set(w.material,geometryBuilder());
-            const mesh=wallMeshes.get(w.material),before=wallGeometry.get(w.material).quads||0;
-            layWall(wallGeometry.get(w.material),w);mesh.userData.sections.push(w);
+            const keys=[w.material,...Object.values(w.cover||{}).filter(c=>decorWalls[c?.id]).map(c=>coverMesh(c.id))];
+            const before=new Map(keys.map(k=>[k,builder(k).quads||0]));
+            layWall(builder(w.material),w,id=>builder(coverMesh(id)));
+            wallMeshes.get(w.material).userData.sections.push(w);
             // Every quad is two triangles; remember which wall section owns each one.
-            for(let q=before;q<(wallGeometry.get(w.material).quads||0);q++)mesh.userData.faces.push(w,w);
+            for(const [k,q0] of before)for(let q=q0;q<(builder(k).quads||0);q++)wallMeshes.get(k).userData.faces.push(w,w);
         }
         for(const [id,mesh] of wallMeshes){
             const builder=wallGeometry.get(id);mesh.visible=!!builder;
@@ -531,7 +549,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const wall=hit.object.userData.faces[hit.faceIndex]||hit.object.userData.sections[Math.floor(hit.faceIndex/10)];
         return wallBounds(wall);
     }
-    function layWall(g,w){
+    function layWall(g,w,coverBuilder){
         const b=wallBounds(w),base=w.deck,top=base+wallHeight,scale=foundationMaterials[w.material].scale;
         let x0=b.x-b.width/2,x1=b.x+b.width/2,z0=b.z-b.depth/2,z1=b.z+b.depth/2;
         const has=(x,z,axis)=>earth.walls.has(wallKey(x,z,axis));
@@ -556,11 +574,15 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             if(s0>0)g.quad(...[...rim].reverse().map(([x,z])=>g.point(V(x,lo,z),0xffffff,x*scale,z*scale)));
             for(let i=0;i<4;i++){
                 const [ax,az]=rim[i],[bx,bz]=rim[(i+1)%4];
-                const u=(ax===bx?az:ax)*scale,v=(ax===bx?bz:bx)*scale;
-                g.quad(g.point(V(ax,hi,az),0xffffff,u,s1*scale),
-                       g.point(V(ax,lo,az),0xffffff,u,s0*scale),
-                       g.point(V(bx,lo,bz),0xffffff,v,s0*scale),
-                       g.point(V(bx,hi,bz),0xffffff,v,s1*scale));
+                // The two long faces may carry paint or wallpaper: '+' looks toward larger x or z.
+                const side=w.axis==='x'?(i===1?'+':i===3?'-':null):(i===2?'+':i===0?'-':null);
+                const cover=side&&w.cover?.[side],info=cover&&decorWalls[cover.id];
+                const gg=info&&coverBuilder?coverBuilder(cover.id):g,k=info?1/info.size:scale,tint=info?(cover.tint||0xffffff):0xffffff;
+                const u=(ax===bx?az:ax)*k,v=(ax===bx?bz:bx)*k;
+                gg.quad(gg.point(V(ax,hi,az),tint,u,s1*k),
+                       gg.point(V(ax,lo,az),tint,u,s0*k),
+                       gg.point(V(bx,lo,bz),tint,v,s0*k),
+                       gg.point(V(bx,hi,bz),tint,v,s1*k));
             }
         }
     }
@@ -569,7 +591,9 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const slab=hasFloor?layers[cell.floor]:layers.slab,finish=foundationFinish(cell),wall=layers[finish];
         const {x,z,deck}=cell;
         const corners=[[x-.5,z-.5],[x-.5,z+.5],[x+.5,z+.5],[x+.5,z-.5]];
-        const cap=corners.map(([u,v])=>slab.point(V(u,deck,v),0xffffff,(u+.5)/2,(hasFloor?-1:1)*(v+.5)/2));
+        const decor=hasFloor&&cell.floor.startsWith('floor-')?decorFloors[cell.floor.slice(6)]:null;
+        const repeat=decor?1/decor.size:.5,tint=hasFloor&&cell.floorTint?cell.floorTint:0xffffff;
+        const cap=corners.map(([u,v])=>slab.point(V(u,deck,v),tint,decor?u*repeat:(u+.5)/2,(hasFloor?-1:1)*(decor?v*repeat:(v+.5)/2)));
         slab.quad(...cap);
         for(let side=0;side<4;side++){
             const [ax,az]=corners[side],[bx,bz]=corners[(side+1)%4];
@@ -722,6 +746,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         if(revision!==earth.revision)rebuildWalls();
         foundationMeshes.forEach((mesh,i)=>{
             mesh.geometry.dispose();mesh.geometry=foundation[foundationLayers[i]].finish();
+            const lazy=mesh.material.userData.decorFloor;
+            if(lazy&&!mesh.material.map&&mesh.geometry.index?.count){mesh.material.map=decorTexture(THREE,lazy,'floor');mesh.material.needsUpdate=true;}
             mesh.visible=mesh.geometry.index.count>0;
         });
         yardMesh.geometry.dispose();yardMesh.geometry=yard.finish();yardMesh.visible=yardMesh.geometry.index.count>0;
@@ -730,7 +756,12 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         for(const mesh of all){mesh.visible=mesh.count>0;if(mesh.visible)mesh.instanceMatrix.needsUpdate=true;}
     }
     let revision=-1,gx=Infinity,gz=Infinity;
-    return {pickFoundation,pickWall,refreshWalls:rebuildWalls,update(x,z){
+    function pickWallRecord(ray,maxDistance=Infinity){
+        const hit=ray.intersectObjects([...wallMeshes.values()].filter(mesh=>mesh.visible),false)[0];
+        if(!hit||hit.distance>maxDistance)return null;
+        return {wall:hit.object.userData.faces[hit.faceIndex]||null,point:hit.point,distance:hit.distance};
+    }
+    return {pickFoundation,pickWall,pickWallRecord,refreshWalls:rebuildWalls,update(x,z){
         if(revision!==earth.revision || Math.abs(x-gx)>3 || Math.abs(z-gz)>3){
             rebuild(x,z);revision=earth.revision;gx=x;gz=z;
         }
@@ -824,7 +855,7 @@ function drawCottageGardenMap(ctx,earth,ground,x,z,widthMetres,heightMetres,pass
         if(c.type==='foundation'){
             const left=c.x-.5,back=c.z-.5;
             ctx.fillStyle='#c7bba5';ctx.fillRect(left,back,1,1);
-            const file=Object.hasOwn(floorMaterials,c.floor)?c.floor+'.jpg':'foundation-slab.webp';
+            const file=String(c.floor).startsWith('floor-')?'../decor/thumb-'+c.floor.slice(6)+'.jpg':Object.hasOwn(floorMaterials,c.floor)?c.floor+'.jpg':'foundation-slab.webp';
             if(!floorMapImages.has(file)){
                 const image=new Image();image.src='models/'+file;floorMapImages.set(file,image);
             }

@@ -52,7 +52,8 @@ const floorMaterials=Object.freeze({
     'marble-2':'Серо-зелёный мрамор',
     'marble-4':'Кремовый мрамор',
     'marble-1':'Сиреневый мрамор',
-    'marble-6':'Персиковый мрамор'
+    'marble-6':'Персиковый мрамор',
+    ...Object.fromEntries(Object.entries(typeof decorFloors!=='undefined'?decorFloors:{}).map(([id,f])=>[decorFloorId(id),f.name]))
 });
 function foundationFinish(cell){
     return Object.hasOwn(foundationMaterials,cell.finish)?cell.finish:'stone';
@@ -641,7 +642,7 @@ function forestEarth(world){
         }
         revision++;return true;
     }
-    return {family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {touch(){revision++;save();},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
