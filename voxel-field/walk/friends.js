@@ -1,128 +1,114 @@
 'use strict';
 
-// Friends and voice chat.
-//  - Every game keeps a long random player number (riverside.pid) and a secret word
-//    (riverside.palkey). The number is shown to the other players in the same room;
-//    the secret word is only given to friends.
-//  - A friend request goes to the other player's public mailbox «hi:<number>». Nothing
-//    else is accepted there. When the request is accepted, both players swap their
-//    secret words, and from then on they talk through private mailboxes
-//    «pal:<number>:<secret>». Messages from anybody who is not a friend are ignored.
-//  - Blocking somebody removes them from friends and changes the secret word, so the
-//    blocked player cannot even ring the bell any more; the other friends get the new word.
-//  - Voice goes straight from one browser to the other (WebRTC). The mailboxes only carry
-//    the short «handshake» messages. Calls are only possible between friends, the other
-//    side has to press «Ответить», and both have a microphone button and «Положить трубку».
-//  - Friends, requests and the block list are kept in this browser (localStorage).
-function createFriends({client,people,nick}){
-    const store={
-        get(key,fallback){try{const v=JSON.parse(localStorage.getItem(key));return v??fallback;}catch{return fallback;}},
-        set(key,value){try{localStorage.setItem(key,JSON.stringify(value));}catch{}}
-    };
-    const token=()=>{const a=new Uint8Array(12);crypto.getRandomValues(a);return [...a].map(b=>(b%36).toString(36)).join('');};
-    const okId=v=>typeof v==='string'&&/^[a-z0-9]{8,32}$/.test(v);
-    const safe=text=>String(text||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16)||'Гость';
-    let pid=store.get('riverside.pid',null);if(!okId(pid)){pid=token();store.set('riverside.pid',pid);}
-    let key=store.get('riverside.palkey',null);if(!okId(key)){key=token();store.set('riverside.palkey',key);}
-    const friends=new Map(Object.entries(store.get('riverside.friends',{})).filter(([id,f])=>okId(id)&&okId(f?.key)));
-    const blocked=new Map(Object.entries(store.get('riverside.blocked',{})).filter(([id])=>okId(id)));
-    const saveFriends=()=>store.set('riverside.friends',Object.fromEntries([...friends].map(([id,f])=>[id,{nick:f.nick,key:f.key}])));
-    const saveBlocked=()=>store.set('riverside.blocked',Object.fromEntries(blocked));
-    const requests=new Map();   // pid -> nick: people who asked to be my friend
-    const asked=new Set();      // pids I asked
-    const accepted=new Set();   // pids whose request I accepted, waiting for their secret word
-    const online=new Map();     // friend pid -> last time heard
+// Friends and voice chat between player accounts (account.js).
+//  - The friend list, requests and blocks live on the server (tables friendships and
+//    blocks), so they follow the player to any phone or computer.
+//  - Asking, answering, removing and blocking go through server functions that check
+//    the rules (no requests to or from somebody who blocked you, at most 20 open requests).
+//  - Two friends talk through their own private channel «pair:<a>:<b>:<secret>». The
+//    server lets only those two accounts in, so nobody else can listen or pretend to be
+//    a friend. When a friendship ends, the channel closes for good.
+//  - The same channel tells whether the friend is in the game right now, and carries
+//    the short «handshake» messages of a voice call. The voice itself goes straight from
+//    one browser to the other (WebRTC).
+//  - Calls only between friends, the other side has to press «Ответить», both have a
+//    microphone button and «Положить трубку». Guests without an account cannot do any of this.
+function createFriends({client,me,people}){
+    const safe=text=>String(text||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16)||'Игрок';
+    const okId=v=>typeof v==='string'&&/^[0-9a-f-]{36}$/.test(v);
+    const friends=new Map();    // uid -> {nick,topic,ch,online}
+    const requests=new Map();   // uid -> nick: asked to be my friend
+    const asked=new Map();      // uid -> nick: I asked them
+    const blocked=new Map();    // uid -> nick
+    let loaded=false;
 
-    // ---------- mailboxes ----------
-    const outbox=new Map();
-    function sendTo(topic,payload){
-        let box=outbox.get(topic);
-        if(!box){
-            box={ch:client.channel(topic,{config:{broadcast:{self:false}}}),ready:false,queue:[],used:0};
-            outbox.set(topic,box);
-            box.ch.subscribe(status=>{
-                if(status==='SUBSCRIBED'){box.ready=true;for(const p of box.queue.splice(0))box.ch.send({type:'broadcast',event:'m',payload:p});}
-                else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'){box.ready=false;}
-            });
-        }
-        box.used=performance.now();
-        payload={...payload,from:pid,nick:safe(nick())};
-        if(box.ready)box.ch.send({type:'broadcast',event:'m',payload});else box.queue.push(payload);
+    // ---------- loading the lists from the server ----------
+    let loading=null,again=false;
+    function load(){
+        if(!me)return;
+        if(loading){again=true;return loading;}
+        loading=(async()=>{
+            try{
+                const [{data:rows,error},{data:bl}]=await Promise.all([
+                    client.from('friendships').select('a,b,requester,status,secret'),
+                    client.from('blocks').select('blocked')]);
+                if(error)throw error;
+                const ids=new Set();for(const r of rows||[])ids.add(r.a===me?r.b:r.a);for(const r of bl||[])ids.add(r.blocked);
+                const names=new Map();
+                if(ids.size){const {data:ps}=await client.from('profiles').select('id,nick').in('id',[...ids]);for(const p of ps||[])names.set(p.id,safe(p.nick));}
+                const keep=new Set();requests.clear();asked.clear();blocked.clear();
+                for(const r of rows||[]){
+                    const other=r.a===me?r.b:r.a,nick=names.get(other)||'Игрок';
+                    if(r.status==='accepted'){
+                        keep.add(other);
+                        const topic=`pair:${r.a}:${r.b}:${r.secret}`;
+                        let f=friends.get(other);
+                        if(f&&f.topic!==topic){client.removeChannel(f.ch);friends.delete(other);f=null;}
+                        if(!f){f={nick,topic,ch:null,online:false};friends.set(other,f);join(other,f);if(loaded)toast(`${nick} теперь твой друг`);}
+                        f.nick=nick;
+                    }else if(r.requester===me)asked.set(other,nick);
+                    else{if(loaded&&!requests.has(other))toast(`${nick} хочет дружить`);requests.set(other,nick);}
+                }
+                for(const [id,f] of friends)if(!keep.has(id)){client.removeChannel(f.ch);friends.delete(id);if(call?.with===id)endCall('');}
+                for(const r of bl||[])blocked.set(r.blocked,names.get(r.blocked)||'Игрок');
+                loaded=true;
+            }catch(e){console.warn('friends',e);}
+            finally{loading=null;paint();if(again){again=false;load();}}
+        })();
+        return loading;
     }
-    // forget mailboxes nobody wrote to for two minutes
-    setInterval(()=>{const now=performance.now();for(const [t,b] of outbox)if(now-b.used>120000){client.removeChannel(b.ch);outbox.delete(t);}},30000);
-    const toFriend=(id,payload)=>{const f=friends.get(id);if(f)sendTo(`pal:${id}:${f.key}`,payload);};
-    const toPublic=(id,payload)=>sendTo('hi:'+id,payload);
+    function join(id,f){
+        f.ch=client.channel(f.topic,{config:{private:true,broadcast:{self:false},presence:{key:me}}});
+        f.ch.on('broadcast',{event:'m'},({payload})=>{if(friends.get(id)===f)voiceMail({...(payload||{}),from:id});});
+        f.ch.on('presence',{event:'sync'},()=>{
+            const on=Object.keys(f.ch.presenceState()).includes(id);
+            if(on!==f.online){f.online=on;paint();if(!on&&call?.with===id&&call.state!=='talking')endCall(`${f.nick} вышел из игры`);}
+        });
+        f.ch.subscribe(status=>{if(status==='SUBSCRIBED')f.ch.track({at:Date.now()});});
+    }
+    const toFriend=(id,payload)=>{const f=friends.get(id);if(f?.ch)f.ch.send({type:'broadcast',event:'m',payload});};
 
-    let hiBox=null,palBox=null;
-    function listen(){
-        if(hiBox)client.removeChannel(hiBox);
-        if(palBox)client.removeChannel(palBox);
-        hiBox=client.channel('hi:'+pid,{config:{broadcast:{self:false}}});
-        hiBox.on('broadcast',{event:'m'},({payload})=>publicMail(payload||{}));hiBox.subscribe();
-        palBox=client.channel(`pal:${pid}:${key}`,{config:{broadcast:{self:false}}});
-        palBox.on('broadcast',{event:'m'},({payload})=>privateMail(payload||{}));
-        palBox.subscribe(status=>{if(status==='SUBSCRIBED')pingAll();});
+    // the server rings this when somebody asks, answers or removes
+    let notices=null;
+    if(me){
+        notices=client.channel('notice:'+me,{config:{private:true}});
+        notices.on('broadcast',{event:'friends'},()=>load());
+        notices.subscribe();
+        load();setInterval(load,60000);
     }
-
-    function publicMail(m){
-        if(!okId(m.from)||m.from===pid||blocked.has(m.from))return;
-        const who=safe(m.nick);
-        if(m.t==='req'){
-            if(friends.has(m.from)){toPublic(m.from,{t:'ok',key});return;}
-            if(requests.size>=8&&!requests.has(m.from))return;
-            const fresh=!requests.has(m.from);requests.set(m.from,who);
-            if(fresh)toast(`${who} хочет дружить`);paint();
-        }else if(m.t==='ok'&&asked.has(m.from)&&okId(m.key)){
-            asked.delete(m.from);
-            friends.set(m.from,{nick:who,key:m.key});saveFriends();
-            toFriend(m.from,{t:'hello',key});
-            online.set(m.from,performance.now());toast(`${who} теперь твой друг`);paint();
-        }else if(m.t==='no'&&asked.has(m.from)){
-            asked.delete(m.from);paint();
-        }
-    }
-    function privateMail(m){
-        if(!okId(m.from)||blocked.has(m.from))return;
-        if(m.t==='hello'&&accepted.has(m.from)&&okId(m.key)){
-            accepted.delete(m.from);friends.set(m.from,{nick:safe(m.nick),key:m.key});saveFriends();
-            online.set(m.from,performance.now());toast(`${safe(m.nick)} теперь твой друг`);paint();return;
-        }
-        const f=friends.get(m.from);if(!f)return;   // only friends may talk here
-        online.set(m.from,performance.now());
-        const name=safe(m.nick);if(name!==f.nick){f.nick=name;saveFriends();}
-        if(m.t==='ping')toFriend(m.from,{t:'pong'});
-        else if(m.t==='bye')online.delete(m.from);
-        else if(m.t==='key'&&okId(m.key)){f.key=m.key;saveFriends();}
-        else if(m.t==='unfriend'){friends.delete(m.from);online.delete(m.from);saveFriends();if(call?.with===m.from)endCall('');}
-        else voiceMail(m);
-        paint();
-    }
-    function pingAll(){for(const id of friends.keys())toFriend(id,{t:'ping'});}
-    setInterval(()=>{
-        pingAll();
-        const now=performance.now();let changed=false;
-        for(const [id,t] of online)if(now-t>70000){online.delete(id);changed=true;}
-        if(changed)paint();
-    },25000);
-    addEventListener('pagehide',()=>{for(const id of friends.keys())toFriend(id,{t:'bye'});if(call)hangUp();});
 
     // ---------- friend actions ----------
-    function ask(id){if(!okId(id)||friends.has(id))return;asked.add(id);toPublic(id,{t:'req'});paint();}
-    function accept(id){if(!requests.has(id))return;requests.delete(id);accepted.add(id);toPublic(id,{t:'ok',key});paint();}
-    function decline(id){if(!requests.has(id))return;requests.delete(id);toPublic(id,{t:'no'});paint();}
-    function unfriend(id){toFriend(id,{t:'unfriend'});friends.delete(id);online.delete(id);saveFriends();if(call?.with===id)hangUp();paint();}
-    function block(id,name){
-        if(call?.with===id)hangUp();
-        friends.delete(id);online.delete(id);requests.delete(id);asked.delete(id);accepted.delete(id);
-        blocked.set(id,safe(name));saveFriends();saveBlocked();
-        // a new secret word, given only to the friends who stay
-        key=token();store.set('riverside.palkey',key);
-        for(const fid of friends.keys())toFriend(fid,{t:'key',key});
-        setTimeout(listen,1500);
-        paint();
+    const said={pending:'Запрос отправлен',friends:'Теперь вы друзья',blocked:'Не получилось: этот игрок недоступен',too_many:'Слишком много запросов. Подожди ответа.',bad:'Не получилось'};
+    async function rpc(name,args){
+        const {data,error}=await client.rpc(name,args);
+        if(error){console.warn(name,error);toast('Нет связи с сервером. Попробуй ещё раз.');return null;}
+        return data;
     }
-    function unblock(id){blocked.delete(id);saveBlocked();paint();}
+    async function ask(id,nick){
+        if(!okId(id)||id===me)return;
+        asked.set(id,safe(nick));paint();
+        const r=await rpc('send_friend_request',{target:id});
+        if(r&&said[r])toast(said[r]);
+        load();
+    }
+    async function askByNick(nick){
+        const {data,error}=await client.rpc('find_player',{p_nick:nick});
+        if(error){toast('Нет связи с сервером. Попробуй ещё раз.');return;}
+        const p=data?.[0];
+        if(!p){toast('Игрока с таким ником нет');return;}
+        if(friends.has(p.id)){toast(`${safe(p.nick)} уже твой друг`);return;}
+        ask(p.id,p.nick);
+    }
+    async function answerRequest(id,yes){requests.delete(id);paint();await rpc('answer_friend_request',{other:id,yes});load();}
+    async function unfriend(id){if(call?.with===id)hangUp();await rpc('remove_friend',{other:id});load();}
+    async function block(id,nick){
+        if(call?.with===id)hangUp();
+        const f=friends.get(id);if(f){client.removeChannel(f.ch);friends.delete(id);}
+        requests.delete(id);asked.delete(id);blocked.set(id,safe(nick));paint();
+        await rpc('block_player',{other:id});toast(`${safe(nick)} заблокирован`);load();
+    }
+    async function unblock(id){blocked.delete(id);paint();await rpc('unblock_player',{other:id});load();}
+    addEventListener('pagehide',()=>{if(call)hangUp();});
 
     // ---------- voice ----------
     // Free public STUN servers help two browsers find each other. On some mobile and
@@ -149,7 +135,7 @@ function createFriends({client,people,nick}){
     }
     async function ring(id){
         if(call||!friends.has(id))return;
-        if(!online.has(id)){toast('Друг сейчас не в игре');return;}
+        if(!friends.get(id).online){toast('Друг сейчас не в игре');return;}
         call={with:id,nick:friends.get(id).nick,state:'calling',pc:null,mic:null,pending:[]};
         paintCall();
         try{call.mic=await microphone();}catch{endCall('Нет доступа к микрофону. Разреши его в браузере.');return;}
@@ -250,6 +236,10 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
 #friends-panel .empty,#friends-panel .note{color:#6c776f;font-size:13px;margin:4px 0}
 #friends-panel .note{margin-top:14px;padding:9px 11px;border-radius:12px;background:#eef3e8}
 #voice-bar span{white-space:nowrap}
+#friends-panel .by-nick{display:flex;gap:6px;margin:10px 0 0}
+#friends-panel .by-nick input{flex:1;min-width:0;min-height:36px;border-radius:10px;border:1px solid #cfd6c6;padding:0 10px;font:15px system-ui}
+#friends-panel .by-nick button{border-radius:10px;padding:6px 10px;font:600 13px system-ui;background:#2f7d4f;border:1px solid #2f7d4f;color:#fff}
+#friends-panel > button.main{width:100%;min-height:42px;border-radius:12px;border:0;background:#2f7d4f;color:#fff;font:600 15px system-ui}
 #voice-bar{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 44px);z-index:41;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;
   max-width:calc(100vw - 20px);padding:8px 10px;border-radius:16px;background:#fbfaf5f5;color:#24302a;font:600 14px system-ui;box-shadow:0 4px 18px #0004}
 #friends-toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 96px);z-index:42;padding:8px 14px;border-radius:12px;
@@ -280,42 +270,52 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
     }
     let painted='';
     function paint(force){
-        const label='👥 Друзья'+(requests.size?requests.size:'');
-        if(openBtn.dataset.label!==label){openBtn.dataset.label=label;openBtn.replaceChildren('👥',el('span',{className:'word'},' Друзья'));openBtn.setAttribute('aria-label','Друзья');if(requests.size)openBtn.append(el('b',{},String(requests.size)));}
+        const label='👥'+(requests.size||'');
+        if(openBtn.dataset.label!==label){
+            openBtn.dataset.label=label;openBtn.replaceChildren('👥',el('span',{className:'word'},' Друзья'));openBtn.setAttribute('aria-label','Друзья');
+            if(requests.size)openBtn.append(el('b',{},String(requests.size)));
+        }
         if(!panel.open)return;
-        // rebuild only when something changed, so buttons do not jump under the finger
-        const sig=JSON.stringify([[...requests],[...friends].map(([id,f])=>[id,f.nick,online.has(id)]),people().map(p=>[p.pid,p.name]),
-            [...asked],[...accepted],[...blocked],!!call]);
+        const sig=JSON.stringify([me,loaded,[...requests],[...friends].map(([id,f])=>[id,f.nick,f.online]),people().map(p=>[p.uid,p.name]),[...asked.keys()],[...blocked.keys()],!!call]);
         if(sig===painted&&force!==true)return;painted=sig;
         const close=btn('×',()=>panel.close());close.setAttribute('aria-label','Закрыть');
-        const reqs=[...requests].map(([id,name])=>row(el('span',{},name),btn('Принять',()=>accept(id),'main'),btn('Нет',()=>decline(id)),btn('🚫',()=>block(id,name),'warn')));
-        const fr=[...friends].sort((a,b)=>(online.has(b[0])-online.has(a[0]))||a[1].nick.localeCompare(b[1].nick)).map(([id,f])=>{
-            const on=online.has(id);
-            const label=el('span',{},el('i',{className:on?'on':''}),f.nick);label.title=on?'В игре':'Не в игре';
-            const more=btn('⋯',()=>{
-                more.replaceWith(btn('Удалить',()=>unfriend(id)),btn('🚫 Заблокировать',()=>block(id,f.nick),'warn'));
-            });more.setAttribute('aria-label','Ещё');
-            const callBtn=btn('📞',()=>{panel.close();ring(id);},'main');callBtn.disabled=!on||!!call;callBtn.setAttribute('aria-label','Позвонить');
+        const head=el('div',{className:'head'},el('h2',{},'Друзья'),close);
+        if(!me){
+            const signIn=btn('Войти или создать аккаунт',()=>Account.signOut(),'main');
+            panel.replaceChildren(head,el('p',{className:'note'},'Дружить и звонить можно только с аккаунтом. Так друзья сохранятся на любом телефоне и компьютере.'),signIn);
+            return;
+        }
+        const reqs=[...requests].map(([id,name])=>row(el('span',{},name),btn('Принять',()=>answerRequest(id,true),'main'),btn('Нет',()=>answerRequest(id,false)),btn('🚫',()=>block(id,name),'warn')));
+        const fr=[...friends].sort((a,b)=>(b[1].online-a[1].online)||a[1].nick.localeCompare(b[1].nick)).map(([id,f])=>{
+            const label=el('span',{},el('i',{className:f.online?'on':''}),f.nick);label.title=f.online?'В игре':'Не в игре';
+            const more=btn('⋯',()=>{more.replaceWith(btn('Удалить',()=>unfriend(id)),btn('🚫 Заблокировать',()=>block(id,f.nick),'warn'));});
+            more.setAttribute('aria-label','Ещё');
+            const callBtn=btn('📞',()=>{panel.close();ring(id);},'main');callBtn.disabled=!f.online||!!call;callBtn.setAttribute('aria-label','Позвонить');
             return row(label,callBtn,more);
         });
+        const out=[...asked].map(([id,name])=>row(el('span',{},name),el('em',{className:'empty'},'ждём ответа')));
         const near=[];const seen=new Set();
         for(const p of people()){
-            if(!okId(p.pid)||p.pid===pid||friends.has(p.pid)||blocked.has(p.pid)||seen.has(p.pid))continue;seen.add(p.pid);
+            if(p.uid===me||seen.has(p.uid||p.name))continue;seen.add(p.uid||p.name);
+            if(p.uid&&(friends.has(p.uid)||blocked.has(p.uid)||asked.has(p.uid)))continue;
             const name=safe(p.name);
-            near.push(row(el('span',{},name),
-                asked.has(p.pid)||accepted.has(p.pid)?el('em',{className:'empty'},'ждём ответа'):btn('➕ Дружить',()=>ask(p.pid),'main'),
-                btn('🚫',()=>block(p.pid,name),'warn')));
+            near.push(okId(p.uid)?row(el('span',{},name),btn('➕ Дружить',()=>ask(p.uid,name),'main'),btn('🚫',()=>block(p.uid,name),'warn'))
+                :row(el('span',{},name),el('em',{className:'empty'},'без аккаунта')));
         }
-        const bl=[...blocked].map(([id,name])=>row(el('span',{},name||'Игрок'),btn('Разблокировать',()=>unblock(id))));
-        panel.replaceChildren(
-            el('div',{className:'head'},el('h2',{},'Друзья'),close),
+        const byNick=el('form',{className:'by-nick'});
+        const nickField=el('input',{placeholder:'Ник друга',maxLength:16,required:true,autocomplete:'off'});nickField.setAttribute('aria-label','Ник друга');
+        byNick.append(nickField,el('button',{type:'submit',className:'main'},'➕ Добавить'));
+        byNick.onsubmit=e=>{e.preventDefault();const n=nickField.value.trim();if(n.length>=2){askByNick(n);nickField.value='';}};
+        const bl=[...blocked].map(([id,name])=>row(el('span',{},name),btn('Разблокировать',()=>unblock(id))));
+        panel.replaceChildren(head,
             ...(reqs.length?section('Хотят дружить',reqs,''):[]),
-            ...section('Мои друзья',fr,'Пока никого. Добавь игроков, которые сейчас рядом.'),
+            ...section('Мои друзья',fr,loaded?'Пока никого. Добавь игроков, которые сейчас рядом, или найди друга по нику.':'Загружаем…'),
+            byNick,
+            ...(out.length?section('Ждут ответа',out,''):[]),
             ...section('Сейчас в игре',near,'Других игроков сейчас нет.'),
             ...(bl.length?section('Заблокированы',bl,''):[]),
             el('p',{className:'note'},'🔒 Позвонить можно только другу, и он сам решает, ответить или нет. Не говори в игре свой адрес, школу и телефон. Если кто-то обижает — нажми 🚫.'));
     }
-    // refresh the «Сейчас в игре» list while the panel is open
     setInterval(()=>{if(panel.open)paint();},3000);
 
     const bar=el('div',{id:'voice-bar',hidden:true});document.body.append(bar);
@@ -343,6 +343,7 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
         paint();
     }
 
-    listen();paint();
-    return {pid,get friends(){return friends;},ask,ring};
+
+    paint();
+    return {get friendIds(){return new Set(friends.keys());},isFriend:id=>friends.has(id),ask,ring};
 }
