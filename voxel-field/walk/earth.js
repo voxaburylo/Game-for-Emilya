@@ -1184,7 +1184,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     let currentPage=null,lastBuildPage='rooms';
     // The build strip shows in every building state: catalog, a tool on site, furniture, paint.
     const panelShown=id=>{const el=document.getElementById(id);return !!el&&!el.hidden;};
-    const furnishing=()=>panelShown('furn-shelf')||panelShown('furn-bar')||panelShown('decor-bar');
+    // build-menu.js: «свернуть» оставляет режим стройки включённым (globalThis.buildDocked)
+    const furnishing=()=>panelShown('furn-shelf')||panelShown('furn-bar')||panelShown('decor-bar')||!!globalThis.buildDocked;
     let lastFurnishing=false;
     function syncBuildBar(){
         const catalogOpen=!menu.hidden;
@@ -1200,6 +1201,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         demolishRoom?.setAttribute('aria-pressed',String(!catalogOpen&&mode==='removeRoom'));
         design.textContent='Готово';
     }
+    globalThis.syncBuildBar=syncBuildBar;
     function historyAction(redo){
         if(buildBar.hidden)return;
         cancel();
@@ -1755,7 +1757,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         selectMode(tool);byCorners=true;updateCornerButton();
         message('Протяни палец по участку или коснись двух противоположных углов.');
     }
-    return {pickup,chop,useTool,resumeWalk:()=>selectMode('walk'),get wallMode(){return Object.hasOwn(wallTools,mode)||(mode==='room'&&!selection&&!roomMove&&!awaitingBuild);},get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return awaitingBuild?null:wallLine||roomMove||stroke||selection;},get building(){return tools.includes(mode)||mode==='level-land'||!menu.hidden;},get enabled(){return menu.hidden&&mode!=='walk'&&mode!=='axe';},get action(){return job?.started?job:null;},get flying(){return flying;}};
+    return {pickup,chop,useTool,resumeWalk:()=>selectMode('walk'),get wallMode(){return Object.hasOwn(wallTools,mode)||(mode==='room'&&!selection&&!roomMove&&!awaitingBuild);},get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return awaitingBuild?null:wallLine||roomMove||stroke||selection;},get building(){return tools.includes(mode)||mode==='level-land'||!menu.hidden||!!globalThis.buildDocked;},get enabled(){return menu.hidden&&mode!=='walk'&&mode!=='axe';},get action(){return job?.started?job:null;},get flying(){return flying;}};
 }
 
 function restTool(tool,body,pose){

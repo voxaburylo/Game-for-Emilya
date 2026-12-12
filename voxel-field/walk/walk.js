@@ -137,7 +137,7 @@ function bindZoom(canvas,change){
     canvas.addEventListener('wheel',e=>{
         e.preventDefault();
         const pixels=e.deltaY*(e.deltaMode===1?16:e.deltaMode===2?canvas.clientHeight:1);
-        change(Math.exp(clamp(pixels*.0015,-.7,.7)));
+        change(Math.exp(clamp(pixels*.0015,-.7,.7)),e);
     },{passive:false});
     document.querySelector('#zoom-in').onclick=()=>change(1/1.2);
     document.querySelector('#zoom-out').onclick=()=>change(1.2);
@@ -1326,41 +1326,104 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         localStorage.setItem('riverside.walk.wallview',wallView);paintWallButton();
         hint.textContent=wallView==='up'?'Стены подняты.':wallView==='cut'?'Срез: стены перед комнатой опущены, видно, что внутри.':'Все стены опущены.';hint.hidden=false;
     };
-    // Building camera: turn around the house by 45°, look from above or from the side,
-    // and a hand mode in which one finger moves the camera even while a build tool is on.
-    let yawGoal=null,camPan=false;
+    // Камера стройки (12.12.2026, «чтобы было удобно»):
+    //  кнопки справа — ⟲ ⟳ повернуть на 45°, угол (сбоку → под углом → сверху), ⌂ к дому, ✋ двигать пальцем;
+    //  компьютер — правая кнопка мыши крутит и наклоняет, средняя (или пробел + левая) двигает,
+    //  колесо приближает к курсору, WASD/стрелки двигают камеру, Q/E поворачивают, R — угол, H — к дому;
+    //  телефон/планшет — двумя пальцами двигать, щипок — приблизить, поворот пальцев — повернуть.
+    //  Всё плавное: камера доезжает до цели, а не прыгает. Низ экрана, закрытый меню, не считается —
+    //  дом виден над меню (сдвиг кадра, setViewOffset).
+    let yawGoal=null,camPan=false,pitchGoal=null,focusGoal=null,spaceHeld=false;
+    const camAngles=[['side',.62,'Сбоку'],['tilt',.95,'Под углом'],['top',1.38,'Сверху']];
+    let camAngle=1;
+    const camIcon={
+        left:'<svg viewBox="0 0 24 24"><path d="M4 12a8 8 0 1 0 2.4-5.7"/><path d="M4 4v4.5h4.5"/></svg>',
+        right:'<svg viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.4-5.7"/><path d="M20 4v4.5h-4.5"/></svg>',
+        side:'<svg viewBox="0 0 24 24"><path d="M3 18h18"/><path d="M6 18v-6l5-4 5 4v6"/><circle cx="20" cy="11" r="1.6"/></svg>',
+        tilt:'<svg viewBox="0 0 24 24"><path d="M3 19h18"/><path d="M6 19v-6l5-4 5 4v6"/><circle cx="19.5" cy="5" r="1.6"/><path d="m18 6.5-3 3" stroke-dasharray="1.5 1.5"/></svg>',
+        top:'<svg viewBox="0 0 24 24"><rect x="5" y="9" width="14" height="11" rx="1"/><path d="M9 9v11M5 14.5h4"/><circle cx="12" cy="3.5" r="1.6"/></svg>',
+        home:'<svg viewBox="0 0 24 24"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 9.8V20h13V9.8"/><circle cx="12" cy="14.5" r="2.2"/></svg>',
+        pan:'<svg viewBox="0 0 24 24"><path d="M8 13V6.5a1.5 1.5 0 0 1 3 0V12V4.5a1.5 1.5 0 0 1 3 0V12V6a1.5 1.5 0 0 1 3 0v7"/><path d="M17 10.5a1.5 1.5 0 0 1 3 0V14a7 7 0 0 1-7 7h-1a6 6 0 0 1-5-2.7L4.3 14a1.5 1.5 0 0 1 2.4-1.8L8 14"/></svg>',
+    };
     const camPanel=document.createElement('div');camPanel.id='build-camera';camPanel.hidden=true;
-    camPanel.innerHTML='<button type="button" data-cam="left" aria-label="Повернуть камеру влево">⟲</button><button type="button" data-cam="right" aria-label="Повернуть камеру вправо">⟳</button>'+
-        '<button type="button" data-cam="top" aria-label="Вид сверху или сбоку">⬒ Сверху</button><button type="button" data-cam="pan" aria-pressed="false" aria-label="Двигать камеру пальцем">✋ Двигать</button>';
+    camPanel.innerHTML=`<button type="button" data-cam="left" title="Повернуть влево (Q)" aria-label="Повернуть камеру влево">${camIcon.left}</button><button type="button" data-cam="right" title="Повернуть вправо (E)" aria-label="Повернуть камеру вправо">${camIcon.right}</button>`+
+        `<button type="button" data-cam="top" class="bc-wide" title="Угол камеры (R)" aria-label="Угол камеры"></button>`+
+        `<button type="button" data-cam="home" title="К дому (H)" aria-label="Камера к дому">${camIcon.home}</button><button type="button" data-cam="pan" aria-pressed="false" title="Двигать камеру пальцем" aria-label="Двигать камеру пальцем">${camIcon.pan}</button>`;
     document.body.append(camPanel);
     const camCss=document.createElement('style');camCss.textContent=`#build-camera{position:fixed;right:max(10px,env(safe-area-inset-right));top:calc(max(10px,env(safe-area-inset-top)) + 106px);z-index:6;
       display:grid;grid-template-columns:1fr 1fr;gap:5px;width:116px}#build-camera[hidden]{display:none}
-      #build-camera button{min-height:40px;border-radius:12px;border:1px solid #cfd6c6;background:#fbfaf5f2;color:#24302a;font:600 14px system-ui;box-shadow:0 2px 8px #0002;padding:4px}
-      #build-camera button[data-cam=left],#build-camera button[data-cam=right]{font-size:20px}
-      #build-camera button[data-cam=top],#build-camera button[data-cam=pan]{grid-column:span 2}
-      #build-camera button[aria-pressed=true]{background:#276b70;color:#fff;border-color:#276b70}`;
+      #build-camera:not([hidden]){animation:bc-in .25s ease-out}@keyframes bc-in{from{opacity:0;transform:translateX(14px)}}
+      #build-camera button{min-height:42px;border-radius:12px;border:1px solid #cfd6c6;background:#fbfaf5f2;color:#24302a;font:700 12px var(--ui-font,system-ui);box-shadow:0 2px 8px #0002;padding:4px;
+        display:flex;align-items:center;justify-content:center;gap:5px;transition:background .15s,transform .12s,color .15s}
+      #build-camera button:active{transform:scale(.93)}
+      #build-camera svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:2;stroke-linecap:round;stroke-linejoin:round;flex:0 0 auto}
+      #build-camera .bc-wide{grid-column:span 2;flex-direction:column;gap:1px;min-height:50px}
+      #build-camera .bc-dots{display:flex;gap:3px}#build-camera .bc-dots i{width:5px;height:5px;border-radius:50%;background:#c9d0c0;transition:background .2s}#build-camera .bc-dots i.on{background:#3d7a52}
+      #build-camera button[aria-pressed=true]{background:#276b70;color:#fff;border-color:#276b70}
+      @media (max-height:460px){#build-camera button{min-height:36px}#build-camera .bc-wide{min-height:40px}#build-camera .bc-wide span{display:none}}`;
     document.head.append(camCss);
-    let topView=false,sidePitch=null;
     function paintCamPanel(){
-        camPanel.querySelector('[data-cam=top]').textContent=topView?'⬓ Сбоку':'⬒ Сверху';
+        const [k,,label]=camAngles[camAngle];
+        camPanel.querySelector('[data-cam=top]').innerHTML=`<span style="display:flex;align-items:center;gap:5px">${camIcon[k]}<span>${label}</span></span><span class="bc-dots">${camAngles.map((_,i)=>`<i class="${i===camAngle?'on':''}"></i>`).join('')}</span>`;
         camPanel.querySelector('[data-cam=pan]').setAttribute('aria-pressed',String(camPan));
     }
+    function setCamAngle(i){camAngle=(i+camAngles.length)%camAngles.length;pitchGoal=camAngles[camAngle][1];paintCamPanel();}
+    function camHome(){const site=buildSite(resident.position);focusGoal=site.center;buildZoom=site.zoom;}
     camPanel.onclick=e=>{
         const k=e.target.closest('button')?.dataset.cam;if(!k)return;
         if(k==='left'||k==='right'){const step=Math.PI/4*(k==='left'?-1:1);yawGoal=(yawGoal??yaw)+step;}
-        if(k==='top'){topView=!topView;if(topView){sidePitch=pitch;pitch=1.38;}else pitch=sidePitch??.62;}
-        if(k==='pan'){camPan=!camPan;hint.textContent=camPan?'Двигай камеру одним пальцем. Нажми «✋ Двигать» ещё раз, чтобы снова строить.':'Можно строить.';hint.hidden=false;}
+        if(k==='top')setCamAngle(camAngle+1);
+        if(k==='home')camHome();
+        if(k==='pan'){camPan=!camPan;hint.textContent=camPan?'Двигай камеру одним пальцем. Нажми ✋ ещё раз, чтобы снова строить.':'Можно строить.';hint.hidden=false;}
         paintCamPanel();
     };
+    const typing=e=>e.target.closest?.('input,textarea,select,[contenteditable=true]');
     window.addEventListener('keydown',e=>{
-        if(camPanel.hidden||e.target.closest?.('input,textarea,select'))return;
+        if(e.code==='Space'&&!typing(e)&&!camPanel.hidden){spaceHeld=true;if(e.target===document.body)e.preventDefault();}
+        if(camPanel.hidden||typing(e)||e.ctrlKey||e.metaKey||e.altKey)return;
         if(e.code==='KeyQ')yawGoal=(yawGoal??yaw)-Math.PI/4;
         if(e.code==='KeyE')yawGoal=(yawGoal??yaw)+Math.PI/4;
+        if(e.code==='KeyR')setCamAngle(camAngle+1);
+        if(e.code==='KeyH')camHome();
     });
+    window.addEventListener('keyup',e=>{if(e.code==='Space')spaceHeld=false;});
+    window.addEventListener('blur',()=>{spaceHeld=false;});
+    // Сколько пикселей снизу закрыто панелями стройки — на столько поднимаем картинку (наполовину).
+    let viewShift=0,keptCover=0;
+    function bottomCover(){
+        let top=innerHeight;
+        for(const id of ['bm','build-bar','furn-bar','decor-bar']){
+            const el=document.getElementById(id);if(!el||el.hidden||el.classList.contains('bm-leaving'))continue;
+            const r=el.getBoundingClientRect();if(r.height&&r.width>innerWidth*.3&&r.top>innerHeight*.35)top=Math.min(top,r.top);
+        }
+        return Math.max(0,innerHeight-top);
+    }
     function updateBuildCamera(dt){
         camPanel.hidden=!freeCam;
-        if(!freeCam){if(camPan||topView){camPan=false;topView=false;paintCamPanel();}yawGoal=null;return;}
+        // сдвиг запоминаем по раскрытому меню и держим всю стройку — дом не прыгает, когда меню сворачивается
+        const cover=bottomCover();if(cover>keptCover||!document.getElementById('bm')?.hidden)keptCover=cover;
+        if(!freeCam)keptCover=0;
+        const want=freeCam?Math.min(keptCover*.5,innerHeight*.22):0;
+        viewShift+=(want-viewShift)*(-Math.expm1(-dt*7));if(Math.abs(want-viewShift)<.5)viewShift=want;
+        const w=host.clientWidth,h=Math.max(1,host.clientHeight);
+        if(viewShift>.5)camera.setViewOffset(w,h,0,Math.round(viewShift),w,h);
+        else if(camera.view?.enabled)camera.clearViewOffset();
+        if(!freeCam){if(camPan||camAngle!==1){camPan=false;camAngle=1;paintCamPanel();}yawGoal=null;pitchGoal=null;focusGoal=null;return;}
         if(yawGoal!==null){const k=-Math.expm1(-dt*8);yaw+=(yawGoal-yaw)*k;if(Math.abs(yawGoal-yaw)<.002){yaw=yawGoal;yawGoal=null;}}
+        if(pitchGoal!==null){const k=-Math.expm1(-dt*7);pitch+=(pitchGoal-pitch)*k;if(Math.abs(pitchGoal-pitch)<.002){pitch=pitchGoal;pitchGoal=null;}}
+        if(focusGoal){const k=-Math.expm1(-dt*6);camFocus.x+=(focusGoal.x-camFocus.x)*k;camFocus.z+=(focusGoal.z-camFocus.z)*k;camFocus.y=floor(camFocus.x,camFocus.z);
+            if(Math.hypot(focusGoal.x-camFocus.x,focusGoal.z-camFocus.z)<.02)focusGoal=null;}
+        // WASD и стрелки двигают камеру (житель в стройке стоит)
+        if(!document.activeElement?.closest?.('input,textarea,select')){
+            const fw=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
+            const rt=Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
+            if(fw||rt){
+                focusGoal=null;const v=dt*(5+4*buildZoom)*(keys.has('ShiftLeft')||keys.has('ShiftRight')?2:1),sy=Math.sin(yaw),cy=Math.cos(yaw);
+                camFocus.x=clamp(camFocus.x+(sy*fw-cy*rt)*v,-field.limit,field.limit);
+                camFocus.z=clamp(camFocus.z+(cy*fw+sy*rt)*v,-field.limit,field.limit);
+                camFocus.y=floor(camFocus.x,camFocus.z);
+            }
+        }
     }
     paintCamPanel();
     function updateWallView(){
@@ -1527,13 +1590,23 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         camFocus.z=clamp(camFocus.z+(-dx*s+dy*c/Math.max(.3,Math.sin(pitch)))*k,-field.limit,field.limit);
         camFocus.y=floor(camFocus.x,camFocus.z);
     }
-    function adjustZoom(factor){
-        if(freeCam)buildZoom=clamp(buildZoom*factor,.45,cityDev.active?9:3.4);
+    function adjustZoom(factor,e){
+        if(freeCam){
+            const was=buildZoom;buildZoom=clamp(buildZoom*factor,.45,cityDev.active?9:3.4);
+            // колесо мыши: приближаем к тому месту, на которое смотрит курсор
+            const k=buildZoom/was,pt=e&&e.clientX!==undefined&&k!==1?fieldPoint(e):null;
+            if(pt&&Math.hypot(pt.x-camFocus.x,pt.z-camFocus.z)<40){focusGoal=null;
+                camFocus.x=clamp(pt.x+(camFocus.x-pt.x)*k,-field.limit,field.limit);camFocus.z=clamp(pt.z+(camFocus.z-pt.z)*k,-field.limit,field.limit);camFocus.y=floor(camFocus.x,camFocus.z);}
+        }
         else if(fishing.cast)fishZoom=clamp(fishZoom*factor,.64,1.5);
         else zoomScale=clamp(zoomScale*factor,.38,1.85);
     }
     bindZoom(canvas,adjustZoom);
     function lookDown(e){
+        // мышь в стройке: правая кнопка — крутить и наклонять, средняя или пробел + левая — двигать
+        if(freeCam&&!cityDev.active&&e.pointerType==='mouse'&&(e.button===2||e.button===1||(e.button===0&&spaceHeld))){
+            look={x:e.clientX,y:e.clientY,moved:99,cam:e.button===2?'orbit':'pan'};focusGoal=null;return;
+        }
         if(cityDev.active&&!camPan){look={x:e.clientX,y:e.clientY,moved:0,dev:cityDev.down(e,fieldPoint(e))};return;}
         if(farm.active){farm.down(fieldPoint(e));look={x:e.clientX,y:e.clientY,moved:0,farm:true};return;}
         if(garden.enabled&&!camPan){garden.begin(fieldPoint(e));movePlotBadge(e);}
@@ -1541,6 +1614,12 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     }
     function lookMove(e){
         if(!look)return;
+        if(look.cam){
+            const dx=e.clientX-look.x,dy=e.clientY-look.y;look.x=e.clientX;look.y=e.clientY;
+            if(look.cam==='orbit'){yawGoal=null;pitchGoal=null;yaw+=dx*.006;pitch=clamp(pitch+dy*.004,.3,1.45);}
+            else panBy(dx,dy);
+            return;
+        }
         if(look.farm){farm.move(fieldPoint(e));return;}
         if(look.dev){look.moved+=Math.hypot(e.clientX-look.x,e.clientY-look.y);look.x=e.clientX;look.y=e.clientY;cityDev.move(e,fieldPoint(e));return;}
         if(garden.enabled&&!camPan){if(garden.selection){garden.drag(fieldPoint(e));movePlotBadge(e);}return;}
@@ -1552,6 +1631,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     }
     function lookUp(e){
         if(!look)return;
+        if(look.cam){look=null;return;}
         if(look.farm){farm.up(fieldPoint(e));look=null;return;}
         if(cityDev.active){if(look.dev||!camPan)cityDev.up(e,fieldPoint(e),look.moved<7);look=null;return;}
         if(garden.enabled&&!camPan){garden.finish(fieldPoint(e));look=null;return;}
@@ -1616,6 +1696,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     function lookCancel(){if(garden.selection)garden.cancel();look=null;}
     const sceneTouched=bindScenePointers(canvas,{down:lookDown,move:lookMove,up:lookUp,cancel:lookCancel},(dx,dy,twist,zoom)=>{
         if(freeCam){
+            focusGoal=null;yawGoal=null;
             panBy(dx,dy);yaw+=twist;adjustZoom(1/zoom);
             hint.hidden=true;return;
         }
@@ -1676,8 +1757,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;fieldWind.update(elapsed);
         furniture.update();syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update();net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
-        const f=garden.building||city.busy?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
-        const h=garden.building||city.busy?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
+        const f=garden.building||city.busy||freeCam?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
+        const h=garden.building||city.busy||freeCam?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
         const steering=followCamera.heading(yaw);
         let dx=f*Math.sin(steering)-h*Math.cos(steering),dz=f*Math.cos(steering)+h*Math.sin(steering);
         const p=resident.position;
@@ -1937,7 +2018,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             freeCam=editing;
             if(freeCam){
                 // Entering construction: fly to the building site and look down on it.
-                walkPitch=pitch;const site=cityDev.active?{center:new THREE.Vector3(cityDev.focus().x,floor(cityDev.focus().x,cityDev.focus().z),cityDev.focus().z),zoom:4.2}:farm.active?{center:new THREE.Vector3(farm.focus(p).x,floor(farm.focus(p).x,farm.focus(p).z),farm.focus(p).z),zoom:1.5}:buildSite(p);camFocus.copy(site.center);buildZoom=site.zoom;pitch=cityDev.active?1.12:.95;
+                walkPitch=pitch;const site=cityDev.active?{center:new THREE.Vector3(cityDev.focus().x,floor(cityDev.focus().x,cityDev.focus().z),cityDev.focus().z),zoom:4.2}:farm.active?{center:new THREE.Vector3(farm.focus(p).x,floor(farm.focus(p).x,farm.focus(p).z),farm.focus(p).z),zoom:1.5}:buildSite(p);camFocus.copy(site.center);buildZoom=site.zoom;pitch=cityDev.active?1.12:.95;camAngle=1;pitchGoal=null;focusGoal=null;paintCamPanel();
             }else pitch=walkPitch;
         }
         if(freeCam&&(f||h)){
