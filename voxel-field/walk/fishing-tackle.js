@@ -70,10 +70,15 @@ const FishingTackle=(()=>{
         if(baits[bait]?.needs==='lure'&&!rods[state.rod].lure)bait=Object.keys(state.baits).find(b=>state.baits[b]>0&&!baits[b].needs)||bait;
         return {rod:rods[state.rod],reel:reels[state.reel],bait:baits[bait],rodId:state.rod,reelId:state.reel,baitId:bait,baitLeft:state.baits[bait]||0};
     }
-    function record(species,kg){
+    // Рыба в ведре за сегодня (только те, что оставили себе).
+    function addToday(species,kg){
         load();const day=Math.floor(Date.now()/864e5);
         if(state.today.day!==day)state.today={day,list:[]};
-        state.today.list.push(species);
+        state.today.list.push(species);(state.today.kg??=[]).push(+kg.toFixed(2));
+        state.coach=(state.coach||0)+1;save();
+    }
+    function record(species,kg){
+        load();const day=Math.floor(Date.now()/864e5);
         const best=state.records[species]||0;const isRecord=kg>best;
         if(isRecord)state.records[species]=kg;
         save();return isRecord;
@@ -301,5 +306,6 @@ const FishingTackle=(()=>{
         async lure(THREE){return (await realLure(THREE).catch(()=>null))||makeLure(THREE);}
     };
 
-    return {rods,reels,baits,load,save,owned,buy,choose,useBait,loseBait,current,record,makeRod,makeReel,makeFloat,makeLure,models,get state(){return load();}};
+    const prefetch=()=>Promise.all(['rod.glb','float.glb','lure.glb'].map(fetchOnce));
+    return {rods,reels,baits,load,save,owned,buy,choose,useBait,loseBait,current,record,makeRod,makeReel,makeFloat,makeLure,models,prefetch,addToday,get state(){return load();}};
 })();
