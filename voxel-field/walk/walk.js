@@ -267,10 +267,12 @@ function bindScenePointers(canvas, single, orbit){
     }
     canvas.onpointerup=e=>finish(e,false);
     canvas.onpointercancel=canvas.onlostpointercapture=e=>finish(e,true);
-    window.addEventListener('blur',()=>{
-        single.cancel();
+    function resetGesture(){
+        if(contacts.size&&!cameraGesture)single.cancel();
         contacts.clear();cameraGesture=false;
-    });
+    }
+    window.addEventListener('blur',resetGesture);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)resetGesture();});
     return ()=>contacts.size>0;
 }
 
