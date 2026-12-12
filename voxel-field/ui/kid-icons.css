@@ -96,12 +96,11 @@ html body #hint.kh[data-move=swipe]::after,html body #hint.kh[data-move=stick]::
 
 /* ---------- Значок «кто в игре» вместо слов ---------- */
 html body #net-badge[data-net]{font-size:0!important;display:inline-flex;align-items:center;gap:4px;padding:3px 12px 3px 4px!important;min-height:40px}
-html body #net-badge[data-net]::before{content:"";width:34px;height:34px;flex:none;background:url(icons/heroes.webp) center/contain no-repeat}
+/* Это не «Друзья»: без картинки с человечками (иначе два одинаковых кружка), просто зелёная точка «в сети» и число. */
+html body #net-badge[data-net]::before{content:"";width:14px;height:14px;margin:0 2px 0 8px;flex:none;border-radius:50%;background:#2fbf62;box-shadow:0 0 0 3px #2fbf6233}
 html body #net-badge[data-net=on]::after{content:attr(data-count) " ＋";font-size:16px;font-weight:800;color:var(--ui-primary,#2f6f4f)}
-html body #net-badge[data-net=off]{padding:3px 8px 3px 4px!important;opacity:.75}
-html body #net-badge[data-net=off]::before{filter:grayscale(1)}
-html body #net-badge[data-net=off]::after{content:"✕";font-size:15px;font-weight:900;color:#c0392b}
-html body #net-badge[data-net=wait]::after{content:"…";font-size:18px;font-weight:800}
+/* Нет связи или ещё подключаемся — значок не показываем вовсе */
+html body #net-badge:is([data-net=off],[data-net=wait]){display:none!important}
 html body #net-badge[data-net=copied]::after{content:"🔗✓";font-size:16px}
 /* картинки у заданий в окне «Задачи» */
 #goals-panel .quest-now.kh-q{display:flex;align-items:center;gap:10px}
