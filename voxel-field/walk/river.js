@@ -13,6 +13,78 @@ function shapeMeadow(world){
     }
 }
 
+// Пологие берега. e — расстояние (м) от уреза воды: e>0 — суша, e<0 — вода.
+// У воды уклон ~0.1 (можно спокойно зайти), дальше берег плавно становится круче,
+// чтобы догнать холмы и не срезать их слишком далеко от реки. Урез воды не двигается:
+// мосты и рыбалка остаются на своих местах. Работает и для дома, и для дальних рек (frontier.js).
+function bankShape(x,z){
+    // Чуть разная крутизна вдоль реки: где-то пляж шире, где-то уже.
+    return .045+.012*Math.sin(x*.043+z*.061)+.006*Math.sin(z*.17-x*.11);
+}
+function bankRise(e,x,z){
+    const k=bankShape(x,z);
+    // Уклон .1+2k·e растёт с расстоянием, но не круче 2.
+    const bend=(2-.1)/(2*k);
+    return e<bend?.1*e+k*e*e:.1*bend+k*bend*bend+2*(e-bend);
+}
+function bankDepth(u,slope){
+    // Под водой: мелководье у кромки (уклон 0.3), за 2.4 м уклон плавно
+    // доходит до прежнего откоса русла (интеграл плавной ступеньки).
+    const L=2.4,t=Math.min(u/L,1),ramp=L*(t*t*t-t*t*t*t/2)+Math.max(0,u-L);
+    return .3*u+(slope-.3)*ramp;
+}
+// У мостов берег оставляем прежним: опоры и въезды моста рассчитаны на него.
+// 1 — рядом с мостом (старый берег), 0 — дальше 11 м (новый пологий).
+function bridgeKeep(x,z){
+    if(typeof cityPlan==='undefined')return 0;
+    let keep=0;
+    for(const b of cityPlan.bridges){
+        const ax=b.a[0],az=b.a[1],dx=b.b[0]-ax,dz=b.b[1]-az,far=b.half+11;
+        if(x<Math.min(ax,ax+dx)-far||x>Math.max(ax,ax+dx)+far||z<Math.min(az,az+dz)-far||z>Math.max(az,az+dz)+far)continue;
+        const t=clamp(((x-ax)*dx+(z-az)*dz)/(dx*dx+dz*dz||1),0,1),d=Math.hypot(x-ax-dx*t,z-az-dz*t);
+        const w=clamp((far-d)/8,0,1);keep=Math.max(keep,w*w*(3-2*w));
+    }
+    return keep;
+}
+// Новая высота точки берега: old — прежняя высота (м), e — расстояние от уреза.
+function bankHeight(old,e,x,z,slope=1){
+    return e>=0?Math.min(old,riverLevel+bankRise(e,x,z)):Math.max(old,riverLevel-bankDepth(-e,slope));
+}
+// Высота берега, вырезанного в ровной земле (дальние реки и ручьи).
+function riverBank(e,x,z,slope,maxDepth){
+    return e>=0?riverLevel+bankRise(e,x,z):riverLevel-Math.min(maxDepth,bankDepth(-e,slope));
+}
+// Сгладить берега реки у дома (сетка valley.json, шаг 1 м). Ищем линию уреза
+// между соседними клетками и для каждой клетки считаем расстояние до неё.
+function softenBanks(world){
+    const W=world.width,D=world.depth,h=world.heights,y=k=>.5+.5*h[k],shore=[];
+    for(let j=0;j<D;j++)for(let i=0;i<W;i++){
+        const k=j*W+i;
+        for(const [di,dj] of [[1,0],[0,1]]){
+            if(i+di>=W||j+dj>=D)continue;
+            const a=y(k),b=y(k+dj*W+di);
+            if((a<riverLevel)===(b<riverLevel))continue;
+            const t=(riverLevel-a)/(b-a);
+            shore.push(i+di*t,j+dj*t);
+        }
+    }
+    if(!shore.length)return;
+    const out=new Float32Array(h.length);
+    for(let j=0;j<D;j++)for(let i=0;i<W;i++){
+        const k=j*W+i,old=y(k);
+        if(Math.abs(old-riverLevel)>30){out[k]=h[k];continue;}
+        let best=Infinity;
+        for(let n=0;n<shore.length;n+=2){
+            const dx=shore[n]-i,dz=shore[n+1]-j,d=dx*dx+dz*dz;
+            if(d<best)best=d;
+        }
+        const e=Math.sqrt(best)*(old<riverLevel?-1:1);
+        const x=world.x+i-.5,z=world.z+j-.5,keep=bridgeKeep(x,z);
+        out[k]=(bankHeight(old,e,x,z)+(old-bankHeight(old,e,x,z))*keep-.5)*2;
+    }
+    for(let k=0;k<h.length;k++)h[k]=out[k];
+}
+
 function surveyHeight(world, x, z) {
     if(world.frontier&&!world.frontier.home(x,z))return world.frontier.height(x,z);
     const u = clamp(x - world.x + .5, 0, world.width - 1.001);

@@ -5,12 +5,14 @@ const WALK=path.join(__dirname,'..','walk');
 function load({roads=true}={}){
     const ctx={console,Math,JSON};vm.createContext(ctx);
     const run=f=>vm.runInContext(fs.readFileSync(path.join(WALK,f),'utf8'),ctx,{filename:f});
-    vm.runInContext('const riverLevel=4.38;',ctx);
+    vm.runInContext('const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));',ctx);
     if(roads&&fs.existsSync(path.join(WALK,'city-roads.js')))run('city-roads.js');
     else vm.runInContext('const cityDirtRoads=[];',ctx);
     run('city.js');
     run('frontier.js');
+    run('river.js');
     const world=JSON.parse(fs.readFileSync(path.join(WALK,'valley.json'),'utf8'));
+    vm.runInContext('shapeMeadow',ctx)(world);vm.runInContext('softenBanks',ctx)(world);
     const field=vm.runInContext('createFrontier',ctx)(world);
     const plan=vm.runInContext('cityPlan',ctx),riverLevel=vm.runInContext('riverLevel',ctx);
     // District centres exactly as districts.js places them (moved off water).

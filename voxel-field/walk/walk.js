@@ -572,6 +572,8 @@ async function play() {
     stage.textContent='Загружаем участок…';
     const world = await (await getAsset('valley.json')).json();
     shapeMeadow(world);
+    // Пологие берега реки (river.js) — до площадок, чтобы они считались по новым берегам.
+    softenBanks(world);
     // Площадки под дома на участках игроков (homestead.js): плавно, но не идеально ровно.
     if(typeof shapeHomePlots==='function')shapeHomePlots(world);
     world.frontier=createFrontier(world);

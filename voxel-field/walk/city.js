@@ -132,7 +132,7 @@ const cityPlan=(()=>{
             if(r.d>=R.core+R.blend||r.bridge&&h<=r.y)continue;
             let w=1-smooth(R.core,R.core+R.blend,r.d);
             // Never fill the river: bridges carry the roads over the water.
-            if(r.y>h)w*=smooth(riverLevel+.1,riverLevel+.9,h);
+            if(r.y>h)w*=smooth(riverLevel+.05,riverLevel+.45,h);
             h+=(r.y-h)*w*fade;
         }
         return h;

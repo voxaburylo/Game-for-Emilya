@@ -54,7 +54,11 @@ function createFrontier(world){
         // Repeating tributaries cut side valleys and meet the main channel.
         const side=z-.27*Math.abs(x)-24*Math.sin(x*.014);
         const creek=Math.abs(side-320*Math.round((side-160)/320)-160);
-        h=Math.min(h,1.8+.91*Math.max(0,Math.abs(x-channel)-2.4),2.8+creek*.74);
+        // Русло и ручьи с пологими берегами (riverBank в river.js); урез воды прежний.
+        const keep=bridgeKeep(x,z),steep=keep>0?Math.min(h,1.8+.91*Math.max(0,Math.abs(x-channel)-2.4),2.8+creek*.74):0;
+        h=Math.min(h,riverBank(Math.abs(x-channel)-2.4-(riverLevel-1.8)/.91,x,z,.91,riverLevel-1.8),
+            riverBank(creek-(riverLevel-2.8)/.74,x,z,.74,riverLevel-2.8));
+        if(keep>0)h+=(steep-h)*keep;
         const rimX=Math.max(west,Math.min(east,x)),rimZ=Math.max(north,Math.min(south,z));
         const gap=Math.hypot(x-rimX,z-rimZ),blend=smooth(0,15,gap);
         const y=mix(.5+.5*world.heights[Math.round(rimZ-north)*world.width+Math.round(rimX-west)],h+.5,blend);
