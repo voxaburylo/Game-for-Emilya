@@ -77,8 +77,10 @@ function createCityEditor(THREE,scene,{city,camera,canvas,ground,message,rayAt})
 
     // ---------- styles ----------
     const css=document.createElement('style');css.textContent=`
-#cdev-open{position:fixed;right:max(10px,env(safe-area-inset-right));top:calc(max(10px,env(safe-area-inset-top)) + 58px);z-index:6;
+/* 🛠 живёт в меню ☰ (своё постоянное место, ничего не закрывает). Запасной вид — если меню нет. */
+body>#cdev-open{position:fixed;left:max(10px,env(safe-area-inset-left));bottom:calc(max(10px,env(safe-area-inset-bottom)) + 150px);z-index:6;
  border:0;border-radius:14px;min-width:46px;min-height:46px;background:#fbfaf3;color:#24302a;font:800 15px var(--ui-font,system-ui);box-shadow:0 3px 12px #0003;padding:0 12px}
+#cdev-open[hidden]{display:none!important}
 body.city-dev #cdev-open{display:none}
 body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-panel,#design,#district-chip,#city-act,#land-act,#net-badge,#wall-view,#roof-view,#center,#zoom-in,#zoom-out,#family-bar,#quest-toast,#harvest-pins,#life-menu,#hint){display:none!important}
 #cdev{position:fixed;inset:0;pointer-events:none;z-index:8;font:600 14px var(--ui-font,system-ui);color:#22362b}
@@ -156,14 +158,17 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
     const savedCode=()=>{try{return sessionStorage.getItem('riverside.city.code')||'';}catch{return '';}};
 
     // ---------- the 🛠 button ----------
-    const open=document.createElement('button');open.type='button';open.id='cdev-open';open.textContent='🛠';open.title='Режим разработчика: строить город';
+    // Кнопка стоит в меню ☰ (раньше висела справа вверху и налезала на «Стены»/«Крыша»).
+    const menu=document.querySelector('#life-menu .life-card');
+    const open=document.createElement('button');open.type='button';open.id='cdev-open';open.textContent=menu?'🛠 Строить город':'🛠';open.title='Режим разработчика: строить город';
     open.setAttribute('aria-label','Режим разработчика');
     let flagged=false;try{flagged=localStorage.getItem(FLAG)==='1';}catch{}
     open.hidden=!(params.has('dev')||flagged);
-    document.body.append(open);
+    (menu||document.body).append(open);
     let builder=false;   // signed in with a builder account: 🛠 without a password
     cityServer.isDev().then(ok=>{if(ok){builder=true;open.hidden=false;}}).catch(()=>{});
     open.onclick=()=>{
+        const lifeMenu=document.getElementById('life-menu');if(lifeMenu)lifeMenu.open=false;
         if(builder){enter();return;}
         if(!cityServer.online){enter();hint('Нет связи с сервером: строить можно, а сохранить для всех получится только онлайн.');return;}
         if(savedCode())enter();else askCode('🛠 Режим разработчика',()=>enter());

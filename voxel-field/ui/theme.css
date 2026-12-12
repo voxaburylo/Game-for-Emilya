@@ -14,7 +14,10 @@
 
    Где что стоит на экране (чтобы новые кнопки ничего не закрывали):
      верх слева  — уровень и монеты; под ними (на телефоне) — район и «онлайн»;
-     верх справа — «Предметы» и меню ⚙; ниже справа — вид стен/крыши, камера стройки;
+     верх справа — «Предметы» и меню ☰ (в меню же 🛠 «Строить город»);
+     правый столбик под ними (у каждой кнопки СВОЁ место, ширина 116px):
+        1) «Крыша ▾»  2) «Стены»  3) камера стройки ⟲ ⟳ / Сверху / Двигать;
+     окошко крыши открывается слева от столбика (на телефоне — под «Крышей»);
      низ слева   — джойстик и «Задачи»; низ справа — персонаж (рюкзак);
      низ по центру — полоска стройки («Каталог / Отменить / Повторить / Снести»).
    ========================================================================== */
@@ -218,3 +221,31 @@ body :is(button,a,summary,select):focus-visible{outline:3px solid var(--ui-prima
 html body .resident-choice label.nick-field:has(:focus-visible){outline:none!important}
 /* Джойстик не просвечивает из-под окна выбора героя */
 body:has(dialog.resident-choice[open],.face-editor[open]) #pad{display:none}
+
+/* ==========================================================================
+   Постоянные места справа вверху (12.12.2026: кнопки налезали друг на друга).
+   Столбик под «Предметы»/☰, у каждой кнопки своё место — даже если соседней нет:
+     «Крыша ▾» — 58px от верха, «Стены» — 108px, камера стройки — 158px.
+   Новые кнопки сюда не ставить — места заняты; лучше в меню ☰.
+   ========================================================================== */
+:root{--hud-top:max(10px,env(safe-area-inset-top));--hud-right:max(10px,env(safe-area-inset-right));--hud-col:116px}
+html body #roof-view{right:var(--hud-right)!important;top:calc(var(--hud-top) + 58px)!important;min-width:var(--hud-col);justify-content:center;white-space:nowrap}
+html body #wall-view{right:var(--hud-right)!important;top:calc(var(--hud-top) + 108px)!important;min-width:var(--hud-col);justify-content:center;white-space:nowrap}
+html body #build-camera{right:var(--hud-right)!important;top:calc(var(--hud-top) + 158px)!important;width:var(--hud-col)!important}
+/* окошко «Крыша»: слева от столбика, чтобы не закрывать кнопки */
+html body #roof-panel{right:calc(var(--hud-right) + var(--hud-col) + 8px)!important;top:calc(var(--hud-top) + 58px)!important;max-height:calc(100dvh - 80px);overflow:auto}
+/* пузырь над головой героя: когда он спрятан — его не видно (раньше оставался пустой белый кружок) */
+html body #mood-bubble[hidden]{display:none!important}
+
+@media(max-width:700px){
+    /* узкий экран: окошко крыши под кнопкой «Крыша», во всю ширину */
+    html body #roof-panel{right:var(--hud-right)!important;top:calc(var(--hud-top) + 108px)!important;width:auto!important;left:max(10px,env(safe-area-inset-left))!important;max-height:calc(100dvh - 200px)}
+    /* кнопки посреди верха (трактор, участок) — ниже плашек слева и столбика справа */
+    html body :is(#land-act,#tractor-bar){top:calc(var(--hud-top) + 160px)!important}
+    /* «Велосипед · Слезть» — справа над героем, не на джойстике */
+    html body #ride-bar{left:auto!important;right:var(--hud-right)!important;transform:none!important}
+}
+/* Низкий экран (телефон лёжа): каталог стройки не заходит на правый столбик */
+@media(max-height:560px){
+    body:has(#build-camera:not([hidden])) #landscape-menu:not([hidden]){right:calc(var(--hud-right) + var(--hud-col) + 8px)!important;left:max(8px,env(safe-area-inset-left))!important;width:auto!important;max-width:none!important}
+}
