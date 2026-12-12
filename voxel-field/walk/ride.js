@@ -128,7 +128,7 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         lean=pitch=0;
         lastYaw=resident.rotation.y;
         lastX=resident.position.x;lastZ=resident.position.z;
-        roadName=surfaceAt(lastX,lastZ);road=rideSurface[roadName]??.6;
+        roadName=surfaceAt(lastX,lastZ);road=rideSurface[roadName]??.6;roadTimer=.25;
         state.riding=id;model(id).visible=true;save();refresh();
         message(rideKinds[id].name+': держи джойстик дальше от центра, чтобы ехать быстрее.');
     }
@@ -225,7 +225,9 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
             if(!state.riding){lastX=resident.position.x;lastZ=resident.position.z;return;}
             if(busy){dismount(busy===true?'':busy);return;}
             const kind=rideKinds[state.riding],m=models[state.riding],p=resident.position;
-            if((roadTimer-=dt)<=0){roadTimer=.25;roadName=surfaceAt(p.x,p.z);}
+            // Сохраняем остаток кадра, чтобы покрытие менялось с одной частотой при любом FPS.
+            if(roadTimer<=1e-9){roadTimer+=.25;roadName=surfaceAt(p.x,p.z);}
+            roadTimer-=dt;
             road+=((rideSurface[roadName]??.6)-road)*(-Math.expm1(-dt*3));
             // Опыт «Спорта»: каждые 60 м езды (на велосипеде больше, чем на самокате).
             const moved=Math.hypot(p.x-lastX,p.z-lastZ);lastX=p.x;lastZ=p.z;
