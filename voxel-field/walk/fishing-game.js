@@ -111,17 +111,21 @@ const FishingGame=(()=>{
         const onPier=opts.place==='pier';
         const world=createFishingWorld(THREE,{renderer,scene,camera,weather:W,economy:economy||!renderer.capabilities.isWebGL2,shore:onPier?4:1,land:!onPier});
         const UNDER=world.UNDER;
-        session={close:()=>close()};
+        // Escape can arrive before any model or shader is ready.
+        const current={close};
+        session=current;
+        let raf=0,zoomTimer=0;
+        window.dispatchEvent(new Event('fishing-start'));
         // Переход: основной мир плавно приближается к воде, пока грузится рыбалка; потом рыбалка проявляется.
         const zoomed=[...document.querySelectorAll('canvas')].filter(c=>!root.contains(c)&&c.getBoundingClientRect().width>100&&getComputedStyle(c).visibility!=='hidden');
         const zx=opts.at?.x??innerWidth/2,zy=opts.at?.y??innerHeight*.55;
         for(const c of zoomed){c.style.transformOrigin=zx+'px '+zy+'px';c.style.transition='transform 1.1s cubic-bezier(.45,0,.2,1),filter 1.1s';
-            requestAnimationFrame(()=>{c.style.transform='scale(1.7)';c.style.filter='blur(2px) brightness(.9)';});}
+            requestAnimationFrame(()=>{if(session!==current)return;c.style.transform='scale(1.7)';c.style.filter='blur(2px) brightness(.9)';});}
         function unzoom(){for(const c of zoomed){c.style.transition='none';c.style.transform='';c.style.filter='';}}
         function reveal(){
             globalThis.FishingGame.active=true;
             root.classList.add('fg-in');
-            setTimeout(unzoom,700);
+            zoomTimer=setTimeout(unzoom,700);
         }
 
         function applyScale(){
@@ -144,6 +148,7 @@ const FishingGame=(()=>{
             try{
                 const buf=await pierBuffer();if(!buf)throw new Error('pier');
                 const {scene:pier}=await new Promise((ok,no)=>new THREE.GLTFLoader().parse(buf.slice(0),'fishing/',ok,no));
+                if(session!==current)return;
                 const box=new THREE.Box3().setFromObject(pier),size=box.getSize(new THREE.Vector3());
                 const wrap=new THREE.Group();wrap.add(pier);
                 if(size.x>size.z)pier.rotation.y=Math.PI/2;
@@ -213,6 +218,7 @@ const FishingGame=(()=>{
         let actor=null;
         // Всё грузится одновременно (житель, снасти, мостки) — так вход быстрее.
         const actorP=loadForestActor('resident',1.72,hero,opts.look||null).then(a=>{
+            if(session!==current)return;
             actor=a;
             actor.body.position.copy(stand);actor.body.rotation.y=0;
             actor.body.traverse(o=>{if(o.isMesh)o.castShadow=true;});
@@ -228,7 +234,7 @@ const FishingGame=(()=>{
             const token=++gearToken;
             gear=FishingTackle.current();
             const next=await FishingTackle.models.rod(THREE,gear.rod,gear.reel);
-            if(token!==gearToken)return;
+            if(session!==current||token!==gearToken)return;
             if(rod)rodHolder.remove(rod);
             rod=next;
             if(rod.userData.real){reelApi=rod.userData;}
@@ -243,6 +249,7 @@ const FishingGame=(()=>{
             updateBaitButton();
         }
         const floatP=Promise.all([FishingTackle.models.float(THREE),FishingTackle.models.lure(THREE)]).then(([fl,lu])=>{
+            if(session!==current)return;
             float=fl;scene.add(float);float.visible=false;
             lure=lu;lure.traverse(o=>o.layers?.enable(UNDER));scene.add(lure);lure.visible=false;
         });
@@ -258,6 +265,7 @@ const FishingGame=(()=>{
         const area={x0:-14,x1:14,z0:-34,z1:-2};
         async function spawnFish(id,kg){
             const model=await FishModels.get(id);
+            if(session!==current)return;
             const len=FishSpecies.length(id,kg);
             model.scale.setScalar(len);
             model.traverse(o=>{o.layers.set(UNDER);});
@@ -353,7 +361,10 @@ const FishingGame=(()=>{
             }
             if(G.state==='fight'){pressing=true;}
         });
-        addEventListener('pointerup',()=>{pressing=false;});
+        const release=()=>{pressing=false;};
+        const releaseEvents=['pointerup','pointercancel','blur'];
+        for(const name of releaseEvents)addEventListener(name,release,true);
+        document.addEventListener('visibilitychange',release);
         ui.action.addEventListener('pointerdown',e=>{e.stopPropagation();S.wake();
             if(ui.action.dataset.kind==='hook')strike();
             else pressing=true;
@@ -579,14 +590,19 @@ const FishingGame=(()=>{
 
         if(opts.debug)globalThis.__fg={G,fishes,startBite,hooked,world,camera,get rod(){return rod;},get actor(){return actor;},get reel(){return reelApi;},THREE,scene,get time(){return time;}};
         // Рыбы доплывают сами, ждать их не нужно.
-        await Promise.all([pierReady,reedsReady,actorP,gearP,floatP]);
+        try{await Promise.all([pierReady,reedsReady,actorP,gearP,floatP]);}
+        catch(error){
+            if(session!==current)return;
+            close();throw error;
+        }
+        if(session!==current)return;
         // Шейдеры готовим заранее, чтобы первый кадр не «дёрнулся».
         try{await renderer.compileAsync?.(scene,camera);}catch{}
-        if(!session)return;
+        if(session!==current)return;
         reveal();
 
         // ---------- кадр ----------
-        let last=performance.now(),time=0,raf=0;
+        let last=performance.now(),time=0;
         const camPos=new THREE.Vector3(),camLook=new THREE.Vector3(),camInit={v:false};
         function frame(now){
             raf=requestAnimationFrame(frame);
@@ -952,8 +968,10 @@ const FishingGame=(()=>{
         }
 
         function close(){
-            if(!session)return;
-            cancelAnimationFrame(raf);
+            if(session!==current)return;
+            cancelAnimationFrame(raf);clearTimeout(zoomTimer);
+            for(const name of releaseEvents)removeEventListener(name,release,true);
+            document.removeEventListener('visibilitychange',release);
             removeEventListener('resize',resize);removeEventListener('keydown',keys,true);removeEventListener('keyup',keys,true);
             S.ambient(false);
             try{world.dispose();renderer.dispose();renderer.forceContextLoss?.();}catch{}

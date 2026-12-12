@@ -87,3 +87,22 @@ test('Нажатие на препятствие прямо под ногами 
     const path=c.route(0,-.5,0,-.42);
     assert.ok(path.length>0&&c.free(path[0].x,path[0].z));
 });
+
+test('Вход в рыбалку сбрасывает джойстик и игнорирует старое касание',()=>{
+    const stick={offsetWidth:20,style:{}};
+    const pad={querySelector:()=>stick,getBoundingClientRect:()=>({left:0,top:0,width:100,height:100}),setPointerCapture(){}};
+    const handlers=new Map();
+    const zone=vm.createContext({document:{querySelector:()=>pad,addEventListener(){}},
+        window:{addEventListener:(k,fn)=>handlers.set(k,fn)}});
+    vm.runInContext(read('walk.js').split('// Step through the cells')[0],zone);
+    const axes=zone.bindWalkStick(()=>{},()=>{});
+    const touch={pointerId:2,button:0,clientX:90,clientY:50};
+    pad.onpointerdown(touch);
+    assert.ok(axes.right>0);
+    handlers.get('fishing-start')();
+    pad.onpointermove(touch);
+    assert.equal(axes.right,0);
+    assert.equal(stick.style.transform,'');
+    pad.onpointerdown({...touch,pointerId:3});
+    assert.ok(axes.right>0);
+});

@@ -23,13 +23,22 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     // ---------- badge ----------
     const badge=document.createElement('button');badge.type='button';badge.id='net-badge';badge.textContent='🌐 Подключаемся…';
     document.body.append(badge);
+    // The player-count chip can be hidden by the mobile theme. Resolving
+    // edits must remain accessible independently of that preference.
+    const conflict=document.createElement('button');
+    conflict.id='home-conflict';conflict.type='button';conflict.hidden=true;
+    conflict.textContent='Правки дома · Выбрать версию';
+    document.body.append(conflict);
     const css=document.createElement('style');css.textContent=`#net-badge{position:fixed;left:50%;transform:translateX(-50%);top:max(10px,env(safe-area-inset-top));z-index:6;
       padding:6px 12px;border-radius:999px;border:1px solid #cfd6c6;background:#fbfaf5ee;color:#24302a;font:600 13px system-ui;box-shadow:0 2px 8px #0002}
-      body:has(#landscape-menu:not([hidden])) #net-badge{display:none}`;
+      body:has(#landscape-menu:not([hidden])) #net-badge{display:none}
+      #home-conflict{position:fixed;top:calc(max(10px,env(safe-area-inset-top)) + 96px);left:50%;transform:translateX(-50%);z-index:7;
+        width:max-content;max-width:95vw;min-height:44px;border-radius:16px;padding:8px 14px;border:1px solid #bf8726;background:#fff2c6;color:#543913;font:600 14px system-ui}
+      #home-conflict[hidden]{display:none}`;
     document.head.append(css);
     let online=false;
-    const paintBadge=()=>{badge.textContent=paused?'⚠ Конфликт правок · Выбрать':online?`🌐 В игре: ${others.size+1} · Пригласить`:'🌐 Нет связи';};
-    badge.onclick=async()=>{
+    const paintBadge=()=>{conflict.hidden=!paused;badge.textContent=online?`🌐 В игре: ${others.size+1} · Пригласить`:'🌐 Нет связи';};
+    conflict.onclick=async()=>{
         if(paused){
             if(!online||furniture.active){alert('Подключись к сети и закончи расстановку мебели.');return;}
             if(confirm('Вы изменили один объект одновременно. Загрузить общий дом? Местная копия останется в резерве. При отмене обмен домом останется на паузе.')){
@@ -39,8 +48,9 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
                     await enqueue(()=>readRoom(2,copy));
                 }catch{alert('Не удалось загрузить дом. Повтори позже.');}
             }
-            return;
         }
+    };
+    badge.onclick=async()=>{
         const link=location.origin+location.pathname+(room==='riverside'?'':'?room='+room);
         try{if(navigator.share)await navigator.share({title:'Прибрежный район',text:'Заходи ко мне в игру!',url:link});
             else{await navigator.clipboard.writeText(link);badge.textContent='🔗 Ссылка скопирована';setTimeout(paintBadge,1800);}}catch{}
@@ -92,13 +102,20 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
 
     // ---------- shared house ----------
     const furnitureKey=furniture.storage,orchardKey='riverside.walk.orchard.v1';   // фруктовые деревья (plant-life.js)
-    const readList=key=>{try{const v=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(v)?v:[];}catch{return [];}};
+    // Reject corrupt rows before clearing the current room or sending a
+    // partial snapshot. A missing list on older clients is not a deletion.
+    const validTree=t=>Number.isFinite(t?.x)&&Number.isFinite(t?.z);
+    function localOrchard(){
+        const trees=JSON.parse(localStorage.getItem(orchardKey)??'[]');
+        if(!Array.isArray(trees)||!trees.every(validTree))throw new Error('Не удалось прочитать сад');
+        return trees;
+    }
     function localFurniture(){
         return furnitureRecords(JSON.parse(localStorage.getItem(furnitureKey)??'[]'));
     }
     function snapshot(){
         const items=localFurniture();
-        return JSON.stringify({landscape:[...earth.landscape.values()],walls:[...earth.walls.values()],furniture:items,orchard:readList(orchardKey)});
+        return JSON.stringify({landscape:[...earth.landscape.values()],walls:[...earth.walls.values()],furniture:items,orchard:localOrchard()});
     }
     let synced=null,applying=false,saving=null;
     // Supabase broadcasts can arrive during a model download or a write.
@@ -145,7 +162,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             else{items.push(item);}
         }
         const trees=new Map();for(const t of server.orchard||[])if(Number.isFinite(t?.x)&&Number.isFinite(t?.z))trees.set(t.x+','+t.z,t);
-        for(const t of readList(orchardKey))if(Number.isFinite(t?.x)&&!trees.has(t.x+','+t.z)){trees.set(t.x+','+t.z,t);}
+        for(const t of localOrchard())if(Number.isFinite(t?.x)&&!trees.has(t.x+','+t.z)){trees.set(t.x+','+t.z,t);}
         return {landscape:[...land.values()],walls:[...walls.values()],furniture:items,orchard:[...trees.values()]};
     }
     // Compare each edit with the last acknowledged room. A catalog id is
@@ -180,6 +197,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     const conflictKey='riverside.walk.house.conflict.'+room;
     let revision=null,paused=false,pendingRead=false;
     try{paused=!!localStorage.getItem(conflictKey);}catch{paused=true;}
+    paintBadge();
     function pull(){return enqueue(()=>readRoom(2));}
     async function readRoom(retries,acceptRemote=false){
         if(paused&&!acceptRemote)return;
@@ -190,7 +208,14 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         if(data&&(!state||!Array.isArray(state.landscape)||!Array.isArray(state.walls)||
             (state.orchard!==undefined&&!Array.isArray(state.orchard))))
             throw new Error('Неподдерживаемый формат дома');
-        if(data)furnitureRecords(state.furniture);
+        if(data){
+            furnitureRecords(state.furniture);
+            const gridCell=r=>Number.isInteger(r?.x)&&Number.isInteger(r?.z);
+            if(!state.landscape.every(gridCell)||!state.walls.every(w=>gridCell(w)&&['x','z'].includes(w.axis))||
+                (state.orchard!==undefined&&!state.orchard.every(validTree)))
+                throw new Error('Повреждённые данные дома или сада');
+            if(state.orchard===undefined)state.orchard=localOrchard();
+        }
         const local=snapshot();
         let next=state;
         if(acceptRemote){

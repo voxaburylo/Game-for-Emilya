@@ -166,6 +166,7 @@ function bindWalkStick(onStart,onStop){
     pad.onpointermove=move;
     pad.onpointerup=pad.onpointercancel=pad.onlostpointercapture=finish;
     window.addEventListener('blur',release);
+    window.addEventListener('fishing-start',release);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)release();});
     return axes;
 }
@@ -272,6 +273,7 @@ function bindScenePointers(canvas, single, orbit){
         contacts.clear();cameraGesture=false;
     }
     window.addEventListener('blur',resetGesture);
+    window.addEventListener('fishing-start',resetGesture);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)resetGesture();});
     return ()=>contacts.size>0;
 }
@@ -1862,17 +1864,23 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(!fishing.cast){followCamera.pause();yaw+=dx*.005+twist;pitch=clamp(pitch+dy*.003,.16,.95);}
         adjustZoom(1/zoom);hint.hidden=true;
     });
+    const movementKeys=new Set(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']);
     window.addEventListener('keydown',e=>{
-        if(!keys.has(e.code)&&!garden.building&&['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)){
+        if(typing(e)||e.ctrlKey||e.metaKey||e.altKey)return;
+        const movement=movementKeys.has(e.code);
+        if(!movement&&e.code!=='ShiftLeft'&&e.code!=='ShiftRight')return;
+        if(!keys.has(e.code)&&!garden.building&&movement){
             target=null;garden.cancel();fishing.interrupt();
         }
         keys.add(e.code);
     });
     window.addEventListener('keyup',e=>keys.delete(e.code));
     function stopInput(){
-        keys.clear();look=null;motionState.stop();
+        keys.clear();look=null;spaceHeld=false;motionState.stop();
     }
     window.addEventListener('blur',stopInput);
+    window.addEventListener('fishing-start',stopInput);
+    document.addEventListener('focusin',e=>{if(typing(e))stopInput();});
     document.addEventListener('visibilitychange',()=>{if(document.hidden)stopInput();});
     const stepSoil=soilFootsteps(earth);
     const ambience=createAmbience(THREE,scene,world,ground,riverLevel,earth);

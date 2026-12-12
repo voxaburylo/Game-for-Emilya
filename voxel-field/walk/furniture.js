@@ -392,7 +392,15 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         else if(stepMaterials[id])message('Коснись земли у края дома: ступеньки встанут к фундаменту.');
         else if(curtainColors[id])message('Коснись стены изнутри, лучше там, где окно.');
         else message(kindOf(id)==='opening'?'Коснись стены, где будет '+(id.startsWith('door')?'дверь':'окно')+'.':kindOf(id)==='wallHang'?'Коснись стены, чтобы повесить.':'Коснись пола, куда поставить. Кнопкой ⟳ поверни.');
-        const obj=await instance(id);if(ghost!==item){return;}
+        let obj;
+        try{obj=await instance(id);}
+        catch(error){
+            if(ghost!==item)return;
+            finish(); // restores the source of a move before returning to the shelf
+            message?.('Не удалось загрузить предмет. Попробуй выбрать его ещё раз.');
+            return;
+        }
+        if(ghost!==item)return;
         item.obj=obj;item.size=obj.userData.size;root.add(obj);
         obj.traverse(o=>{if(o.isMesh){o.castShadow=false;}});
         if(from){arrange(item,from.x,from.z);}else{const c=focusPoint();arrange(item,c.x,c.z);}

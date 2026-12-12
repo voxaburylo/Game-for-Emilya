@@ -107,6 +107,7 @@ test('Подмена сервера в памяти: добавления син
     const {ctx,records}=sandbox();
     const a={id:'GreenChair_01',x:1,y:1,z:0,rot:0};
     const b={...a,id:'future',custom:'kept'};
+    const orchard="riverside.walk.orchard.v1",trees=[{x:3,z:4}];records.set(orchard,JSON.stringify(trees));
     records.set(items,JSON.stringify([a,b]));
     let room={landscape:[],walls:[],furniture:[a,a]},subscribe;
     const uploads=[],channel={on(){},track(){},send(){},subscribe(fn){subscribe=fn;}};
@@ -126,6 +127,7 @@ test('Подмена сервера в памяти: добавления син
     assert.equal(uploads.length,1);
     assert.deepEqual(JSON.parse(records.get(items)),[a,a,b]);
     assert.deepEqual(JSON.parse(records.get(items+backup)),[a,b]);
+    assert.deepEqual(JSON.parse(records.get(orchard)),trees);
     room={landscape:{},walls:[],furniture:[]};
     await subscribe('SUBSCRIBED');
     assert.deepEqual(JSON.parse(records.get(items)),[a,a,b]);
@@ -133,6 +135,11 @@ test('Подмена сервера в памяти: добавления син
     await subscribe('SUBSCRIBED');
     assert.equal(uploads.length,1);
     assert.deepEqual(JSON.parse(records.get(items)),[a,a,b]);
+    for(const fields of [{walls:[null]},{landscape:[{x:1}]},{orchard:[{x:null,z:1}]}]){
+        room={landscape:[],walls:[],furniture:[],...fields};
+        await subscribe('SUBSCRIBED');
+        assert.deepEqual(JSON.parse(records.get(items)),[a,a,b]);
+    }
     records.set(items,'broken');
     room={landscape:[],walls:[],furniture:[]};
     await subscribe('SUBSCRIBED');
@@ -148,7 +155,7 @@ function roomFixture(initial=[]){
     function player(){
         const {ctx,records,warnings}=sandbox();
         let tick,save,connect,receive,badge;
-        ctx.document.body.append=node=>{if(node.id==='net-badge')badge=node;};
+        ctx.document.body.append=node=>{if(node.id==='home-conflict')badge=node;};
         ctx.setInterval=f=>tick=f;
         ctx.setTimeout=f=>save=f;
         const channel={on(_,opts,f){if(opts.event==='house')receive=f;},subscribe(f){connect=f;},send(){},track(){}};
@@ -177,7 +184,7 @@ function roomFixture(initial=[]){
         ctx.location.search='';ctx.supabase={createClient:()=>client};
         const earth={landscape:new Map(),walls:new Map(),touch(){}};
         ctx.createNet(THREE,{}, {earth,cottage:{refreshWalls(){}},furniture:{storage:items,async reload(){}}});
-        return {earth,warnings,records,resolve:accept=>{ctx.confirm=()=>accept;return badge.onclick();},join:()=>connect('SUBSCRIBED'),notify:async()=>{receive();await new Promise(setImmediate);},
+        return {earth,warnings,records,get choosing(){return !badge.hidden;},resolve:accept=>{ctx.confirm=()=>accept;return badge.onclick();},join:()=>connect('SUBSCRIBED'),notify:async()=>{receive();await new Promise(setImmediate);},
             edit:data=>records.set(items,JSON.stringify(data)),read:()=>JSON.parse(records.get(items)),
             async flush(){tick();const f=save;save=null;f?.();await new Promise(setImmediate);}};
     }
@@ -211,9 +218,12 @@ test('Одновременный перенос одного стула не с�
     assert.deepEqual(b.read(),[chair(2)]);
     const key='riverside.walk.house.conflict.riverside';
     assert.deepEqual(JSON.parse(b.records.get(key)).furniture,b.read());
+    assert.equal(b.choosing,true);
     await b.resolve(false);
+    assert.equal(b.choosing,true);
     assert.deepEqual(b.read(),[chair(2)]);
     await b.resolve(true);
+    assert.equal(b.choosing,false);
     assert.deepEqual(b.read(),[chair(1)]);
     assert.deepEqual(JSON.parse(b.records.get(key+'.backup')).furniture,[chair(2)]);
     assert.ok(!b.records.has(key));
