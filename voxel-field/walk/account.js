@@ -60,9 +60,9 @@ const Account=(()=>{
         return new Promise(resolve=>{
             const box=document.createElement('dialog');box.className='resident-choice account-box';box.setAttribute('aria-labelledby','account-title');
             const form=document.createElement('form');
-            // Кто уже играл на этом устройстве, тому сразу «Войти», новичку — «Создать аккаунт».
-            let known=false;try{known=!!(localStorage.getItem('riverside.nick')||localStorage.getItem('riverside.account.known'));}catch{}
-            let mode=known?'in':'up';
+            // Окно всегда открывается на «Войти»: так просил пользователь (12.12.2026).
+            // Новичок нажмёт «Создать аккаунт», а если введёт незнакомый ник — появится кнопка «Создать аккаунт „ник“».
+            let mode='in';
             const title=document.createElement('h1');title.id='account-title';
             const tabs=document.createElement('div');tabs.className='account-tabs';tabs.setAttribute('role','tablist');
             const tabIn=Object.assign(document.createElement('button'),{type:'button',textContent:'Войти'});
