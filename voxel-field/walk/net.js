@@ -13,7 +13,7 @@ const NET_KEY='sb_publishable_6G_lLbkUOuX2kiDDNb3mtg_4_0bcFxn';
 
 function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,names,look}){
     const params=new URLSearchParams(location.search);
-    if(params.get('online')==='0'||typeof supabase==='undefined')return {update(){},people:[]};
+    if(params.get('online')==='0'||typeof supabase==='undefined')return {update(){},people:[],friendIds:new Set()};
     const room=(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
     const id=Math.random().toString(36).slice(2,10);
     // one connection for everything; with an account (account.js) it is the signed-in one
@@ -126,11 +126,11 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             if(data?.data){
                 const merged=mergeLocal(data.data);
                 await apply(merged.data);
-                if(merged.added)await push();
+                if(merged.added||earth.dropStarterGarden?.()){earth.touch();await push();}
             }else{synced=snapshot();await push();}
             return;
         }
-        if(data?.data)await apply(data.data);
+        if(data?.data){await apply(data.data);if(earth.dropStarterGarden?.()){earth.touch();await push();}}
         else{synced=snapshot();await push();}
     }
     async function push(){
@@ -193,5 +193,5 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     const people=()=>[...others.values()].map(o=>({name:o.name||'Гость',uid:o.uid,friend:!!(o.uid&&friendsApi?.isFriend(o.uid)),x:o.x,z:o.z}));
     window.riversidePeople=people;   // for «Карта мира» (frontier.js)
     return {update,get online(){return online;},get players(){return others.size+1;},
-        get people(){return people();}};
+        get people(){return people();},get friendIds(){return friendsApi?.friendIds||new Set();}};
 }

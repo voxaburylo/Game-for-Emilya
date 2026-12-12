@@ -571,7 +571,10 @@ async function play() {
     const stage=document.querySelector('#load-stage');
     stage.textContent='Загружаем участок…';
     const world = await (await getAsset('valley.json')).json();
-    shapeMeadow(world);world.frontier=createFrontier(world);
+    shapeMeadow(world);
+    // Площадки под дома на участках игроков (homestead.js): плавно, но не идеально ровно.
+    if(typeof shapeHomePlots==='function')shapeHomePlots(world);
+    world.frontier=createFrontier(world);
     const earth=forestEarth(world);globalThis.walkEarth=earth;
     const poses=(await (await getAsset('models/tool-poses.json')).json())[chosen];
     if(window.location.hash==='#map')return mapWalk(world,earth,poses);
@@ -1308,9 +1311,12 @@ ${groveShader}
     const up=new THREE.Vector3(0,1,0),hand=new THREE.Vector3(),tip=new THREE.Vector3(),along=new THREE.Vector3();
 
     let buoySpeed=0,floatSpeed=0,lastCast=null,lastStroke=-1,lastBite=false;
+    // Свой участок (homestead.js): игрок появляется на площадке своего участка.
+    const homestead=createHomestead({world});globalThis.Homestead=homestead;
     function reset() {
         buoySpeed=floatSpeed=0;garden.cancel();motionState.stop();fishing.reset();
-        resident.position.set(-4,ground(-4,36),36); resident.rotation.y=Math.PI-1.17;
+        const home=homestead.spawn()||{x:-4,z:36};
+        resident.position.set(home.x,ground(home.x,home.z),home.z); resident.rotation.y=Math.PI-1.17;
         yaw=-1.17;pitch=.58;zoomScale=1;viewBlend=0;followDistance=11.5;focusHeight=null;followCamera.pause();target=null;
     }
     reset(); document.querySelector('#center').onclick=reset;
@@ -1319,7 +1325,13 @@ ${groveShader}
         if(x===63&&z===-55){yaw=1.66;pitch=.44;followCamera.pause();}
     });
     createDistrictMap({field:world.frontier,position:()=>resident.position,people:()=>net.people||[],
-        travel:(x,z)=>{garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
+        travel:(x,z)=>{
+            // «Липовая аллея» на карте — это долина с участками: идём к своему.
+            if(x===-4&&z===36){const h=homestead.spawn();if(h){x=h.x;z=h.z;}}
+            garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
+    const homePicker=createHomePicker(THREE,scene,{homestead,world,ground,friendIds:()=>net.friendIds,
+        message:t=>{hint.textContent=t;hint.hidden=!t;},
+        go:(x,z)=>{garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
     const city=createCity(THREE,scene,{ground,mobile,plants:templates});
     // Покупка земли у дома и участки под бизнес (land.js).
     const estate=createLand(THREE,scene,{earth,ground,world,message:t=>{hint.textContent=t;hint.hidden=!t;}});
@@ -1795,6 +1807,7 @@ ${groveShader}
         const ahead=fishReach*viewBlend;
         camera.lookAt(fc.x+Math.sin(fishHeading)*ahead,focusHeight+(freeCam?.6:1.4)-viewBlend*.48,fc.z+Math.cos(fishHeading)*ahead);
         camera.updateMatrixWorld();
+        homePicker.view(camera,dt,host);
         if(!headHeight&&resident){const box=new THREE.Box3().setFromObject(resident);if(box.max.y-box.min.y>.5)headHeight=box.max.y-box.min.y;}
         crystal.position.set(p.x,resident.position.y+(headHeight||1.7)+.2+Math.sin(elapsed*2.2)*.05,p.z);
         crystal.rotation.y=elapsed*1.4;
@@ -1824,6 +1837,12 @@ ${groveShader}
         requestAnimationFrame(frame);
     }
     frame(performance.now());statusBox.hidden=true;
+    // Новичок сначала выбирает участок. У кого участок уже есть, тот сразу у своего дома.
+    homestead.ready.then(()=>{
+        const home=homestead.spawn(),p=resident.position;
+        if(!home){setTimeout(()=>homePicker.show(),900);return;}
+        if(Math.hypot(p.x+4,p.z-36)<3){resident.position.set(home.x,ground(home.x,home.z),home.z);wilderness.update(home.x,home.z);}
+    });
     // Звери грузятся после того, как игра уже показалась: на медленном интернете
     // их 8 МБ моделей не задерживают первый кадр.
     setTimeout(()=>animals.forEach(a=>{spawn(a.type).then(actor=>{a.actor=actor;}).catch(()=>{});}),600);

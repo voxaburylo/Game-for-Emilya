@@ -532,7 +532,6 @@ function forestEarth(world){
         if(!bed||!pressSole(bed,x,z,yaw))return;
         deform(bed);save();
     }
-    let initialGarden=true;
     const flowerTypes=['meadow','rose','lavender','tuft','cattail'];
     function landscapeAt(x,z){return landscape.get(Math.round(x)+','+Math.round(z));}
     function foundationAt(x,z){
@@ -893,7 +892,6 @@ function forestEarth(world){
             }
         }
         if(Array.isArray(data?.landscape)){
-            initialGarden=false;
             for(const b of data.landscape){
                 if(Number.isInteger(b?.x)&&Number.isInteger(b.z)&&(['flowers','path','willow'].includes(b.type)||(b.type==='foundation'&&Number.isFinite(b.deck)&&b.x>=world.x&&b.z>=world.z&&b.x<world.x+world.width-1&&b.z<world.z+world.depth-1))&&!beds.has(b.x+','+b.z))
                     landscape.set(b.x+','+b.z,b);
@@ -907,18 +905,26 @@ function forestEarth(world){
         const p=data?.pending;
         if(p&&[p.x,p.z,p.amount].every(Number.isFinite)&&p.amount>0&&p.amount<5&&brush(p.x,p.z,.59).length){pending=p;deposit();}
     }catch{}
-    if(initialGarden){
-        // A small editable garden on the clearing beside the starting trail.
-        const place=(x,z,type,flowers=null,edged=false)=>{
-            if(!beds.has(x+','+z)&&workable(x,z))landscape.set(x+','+z,{x,z,type,flowers,edged});
-        };
-        for(const [x,z] of [[-7,35],[-8,35],[-9,35],[-10,35],[-10,36],[-11,36],[-12,36],
-            [-13,36],[-13,37],[-13,38],[-12,38],[-11,38],[-10,38],[-9,38]])place(x,z,'path');
-        for(let x=-12;x<=-11;x++)for(let z=33;z<=34;z++)place(x,z,'flowers','lavender',true);
-        for(let x=-9;x<=-8;x++)for(let z=36;z<=37;z++)place(x,z,'flowers','rose',true);
-        for(let x=-12;x<=-11;x++)place(x,37,'flowers','meadow',true);
-        place(-14,40,'willow');revision++;
+    // Пробный садик у места появления (дорожка, клумбы, ива) больше не создаётся. Тем, у кого
+    // он уже сохранился (и в общей комнате), он убирается: только клетки ровно с тем, что
+    // ставил старый садик, а всё, что игрок построил сам, остаётся.
+    const starterGarden=new Map();
+    for(const [x,z] of [[-7,35],[-8,35],[-9,35],[-10,35],[-10,36],[-11,36],[-12,36],
+        [-13,36],[-13,37],[-13,38],[-12,38],[-11,38],[-10,38],[-9,38]])starterGarden.set(x+','+z,['path',null]);
+    for(let x=-12;x<=-11;x++)for(let z=33;z<=34;z++)starterGarden.set(x+','+z,['flowers','lavender']);
+    for(let x=-9;x<=-8;x++)for(let z=36;z<=37;z++)starterGarden.set(x+','+z,['flowers','rose']);
+    for(let x=-12;x<=-11;x++)starterGarden.set(x+','+37,['flowers','meadow']);
+    starterGarden.set('-14,40',['willow',null]);
+    function dropStarterGarden(){
+        let n=0;
+        for(const [k,[type,flowers]] of starterGarden){
+            const b=landscape.get(k);
+            if(b&&b.type===type&&(b.flowers??null)===flowers){landscape.delete(k);n++;}
+        }
+        if(n)revision++;
+        return n;
     }
+    if(dropStarterGarden())save();
     function bedAt(x,z){return beds.get(Math.round(x)+','+Math.round(z));}
     function openHole(x,z){
         const bed=bedAt(x,z);
@@ -991,7 +997,7 @@ function forestEarth(world){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {fillBeds,touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {fillBeds,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.

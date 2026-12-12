@@ -55,13 +55,9 @@ function createLand(THREE,scene,{earth,ground,world,message}){
     const wet=(x,z)=>ground(x,z)<riverLevel+.25;
 
     // ---------- куски земли у дома (клетки — целые метры, края на .5) ----------
-    const X=[world.x,-33,0,world.x+world.width-1],Z=[world.z,51,85,world.z+world.depth-1];
-    const homeNames=[['Западный луг','Дом','Речной берег'],['Дальний склон','Южный сад','Тихая заводь'],['Старый лес','Холм у ручья','Нижний берег']];
-    const homeLots=[];
-    for(let r=0;r<3;r++)for(let c=0;c<3;c++){
-        const x0=c?X[c]:X[0],x1=c<2?X[c+1]-1:X[3],z0=r?Z[r]:Z[0],z1=r<2?Z[r+1]-1:Z[3];
-        homeLots.push({id:'home-'+c+'-'+r,c,r,name:homeNames[r][c],x0,x1,z0,z1,w:x1-x0+1,d:z1-z0+1,start:c===1&&r===0});
-    }
+    // Участки долины и их хозяева — в homestead.js (у каждого игрока свой участок).
+    const H=globalThis.Homestead;
+    const homeLots=H?H.lots:homePlotGrid(world);
     const homeLotAt=(x,z)=>{
         x=Math.round(x);z=Math.round(z);
         return homeLots.find(l=>x>=l.x0&&x<=l.x1&&z>=l.z0&&z<=l.z1)||null;
@@ -106,14 +102,14 @@ function createLand(THREE,scene,{earth,ground,world,message}){
     const bizPrice=l=>l.city?landRules.cityLot:landRules.districtLot;
 
     // ---------- сохранение ----------
-    let owned=new Set(['home-1-0']),shops={};
+    let owned=new Set(),shops={};
     function save(){
         try{localStorage.setItem(storage,JSON.stringify({owned:[...owned],shops}));return true;}catch{return false;}
     }
     try{
         const data=JSON.parse(localStorage.getItem(storage)||'null');
         if(data){
-            for(const id of data.owned||[])if(homeLots.some(l=>l.id===id)||bizLots.some(l=>l.id===id))owned.add(id);
+            for(const id of data.owned||[])if(bizLots.some(l=>l.id===id))owned.add(id);
             for(const [id,s] of Object.entries(data.shops||{})){
                 if(!owned.has(id)||!s||!Object.hasOwn(shopKinds,s.kind))continue;
                 const stock={};for(const [g,n] of Object.entries(s.stock||{}))if(Object.hasOwn(foodStock,g)&&n>0)stock[g]=Math.min(landRules.levels.at(-1).shelf,n|0);
@@ -129,16 +125,24 @@ function createLand(THREE,scene,{earth,ground,world,message}){
         for(const v of earth.landscape.values())spots.push([v.x,v.z]);
         for(const v of earth.walls.values())spots.push([v.x,v.z]);
         try{for(const c of JSON.parse(localStorage.getItem('riverside.walk.farm.v1')||'null')?.coops||[])spots.push([c.x,c.z]);}catch{}
-        let added=false;
-        for(const [x,z] of spots){const l=homeLotAt(x,z);if(l&&!owned.has(l.id)){owned.add(l.id);added=true;}}
-        if(added)save();
+        const ids=new Set();
+        for(const [x,z] of spots){const l=homeLotAt(x,z);if(l)ids.add(l.id);}
+        H?.grantLocal(ids);
     }
-    grantBuilt();
+    // Свои участки долины берём у Homestead (он знает, кто где живёт).
+    function syncHome(){
+        for(const l of homeLots)owned.delete(l.id);
+        for(const id of H?.mine||[])owned.add(id);
+    }
+    syncHome();
+    H?.ready.then(()=>{if(!H.server)grantBuilt();});
     const owns=(x,z)=>{const l=homeLotAt(x,z);return !l||owned.has(l.id);};
     globalThis.landOwns=owns;
-    const homeOwnedCount=()=>homeLots.filter(l=>owned.has(l.id)&&!l.start).length;
-    const homePrice=l=>Math.round(l.w*l.d*landRules.homePerSquareMetre*(1+landRules.homeGrowth*homeOwnedCount())/10)*10;
-    const buyable=l=>!owned.has(l.id)&&homeLots.some(o=>owned.has(o.id)&&neighbours(o,l));
+    const homeOwnedCount=()=>homeLots.filter(l=>owned.has(l.id)).length;
+    // Первый участок бесплатный, каждый следующий дороже.
+    const homePrice=l=>homeOwnedCount()?Math.round(l.w*l.d*landRules.homePerSquareMetre*(1+landRules.homeGrowth*(homeOwnedCount()-1))/10)*10:0;
+    const takenBy=l=>H?.ownerOf(l.id)||null;
+    const buyable=l=>!owned.has(l.id)&&!takenBy(l)&&(homeOwnedCount()===0||homeOwnedCount()<homePlotRules.maxPlots&&homeLots.some(o=>owned.has(o.id)&&neighbours(o,l)));
 
     // ---------- материалы (те же фото-текстуры Poly Haven, что у дома и фермы) ----------
     const texLoader=new THREE.TextureLoader(),texCache=new Map();
@@ -382,8 +386,16 @@ function createLand(THREE,scene,{earth,ground,world,message}){
         signs.clear();interactables.length=0;
         for(const l of homeLots){
             if(owned.has(l.id))continue;
-            const s=homeSignSpot(l),ok=buyable(l);
-            signPost(signs,s.x,s.z,s.yaw,ok?[['ПРОДАЁТСЯ',64],[l.w+' × '+l.d+' м · '+homePrice(l)+' ₵',44]]:[['ПРОДАЁТСЯ',64],['сначала соседний',38]]);
+            const s=homeSignSpot(l),who=takenBy(l);
+            if(who){
+                // Чужой участок: просто табличка с ником хозяина, купить нельзя.
+                const pad=world.homePads?.[l.id];
+                if(pad&&!wet(pad.x,pad.z+7.5))signPost(signs,pad.x,pad.z+7.5,0,[['УЧАСТОК',56],[who.nick.slice(0,16),46]],'#e8eef2');
+                continue;
+            }
+            const ok=buyable(l),first=homeOwnedCount()===0;
+            signPost(signs,s.x,s.z,s.yaw,first?[['СВОБОДНО',64],['поселиться · бесплатно',38]]:
+                ok?[['ПРОДАЁТСЯ',64],[l.w+' × '+l.d+' м · '+homePrice(l)+' ₵',44]]:[['ПРОДАЁТСЯ',64],['сначала соседний',38]]);
             interactables.push({type:'home',lot:l,x:s.x,z:s.z,r:2.6});
         }
         for(const l of bizLots){
@@ -427,6 +439,7 @@ function createLand(THREE,scene,{earth,ground,world,message}){
         for(const [id,b] of built)b.goods.visible=Object.values(shops[id].stock).some(n=>n>0);
     }
     function refresh(){rebuildBorder();rebuildSigns();rebuildShops();}
+    H?.onChange(()=>{syncHome();refresh();});
     refresh();
 
     // Нельзя пройти сквозь прилавок.
@@ -533,16 +546,26 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
         const it=openLot;if(!it)return;
         const coins=earth.family.coins;
         if(it.type==='home'){
-            const l=it.lot,price=homePrice(l),ok=buyable(l);
+            const l=it.lot,price=homePrice(l),ok=buyable(l),first=homeOwnedCount()===0;
             frame('🏷️ Участок «'+l.name+'»',b=>{
-                b.append(el('p',null,'Размер '+l.w+' × '+l.d+' м. Купишь — и здесь можно копать, сажать, строить и ставить курятник.'));
-                if(!ok)b.append(el('p',null,'Этот кусок не граничит с твоей землёй. Сначала купи соседний.'));
-                b.append(el('p',null,'Цена: '+coinText(price)+' · у тебя '+coinText(coins)+(coins<price?' · не хватает '+coinText(price-coins):'')));
-                const buy=el('button','ld-main','Купить за '+coinText(price));buy.type='button';buy.disabled=!ok||coins<price;
-                buy.onclick=()=>{
-                    if(!buyable(l)||!earth.pay(price))return;
-                    owned.add(l.id);save();refresh();dlg.close();
-                    message?.('Участок «'+l.name+'» теперь твой · потрачено ₵ '+price+'.');
+                b.append(el('p',null,'Размер '+l.w+' × '+l.d+' м. '+(first?'Поселишься':'Купишь')+' — и здесь можно копать, сажать, строить и ставить курятник.'));
+                if(first)b.append(el('p',null,'Это будет твой первый участок, он бесплатный.'));
+                else if(!ok)b.append(el('p',null,homeOwnedCount()>=homePlotRules.maxPlots?'У тебя уже '+homePlotRules.maxPlots+' участка, больше нельзя.':'Этот участок не граничит с твоей землёй. Сначала купи соседний.'));
+                if(!first)b.append(el('p',null,'Цена: '+coinText(price)+' · у тебя '+coinText(coins)+(coins<price?' · не хватает '+coinText(price-coins):'')));
+                const buy=el('button','ld-main',first?'Поселиться здесь':'Купить за '+coinText(price));buy.type='button';buy.disabled=!ok||coins<price;
+                buy.onclick=async()=>{
+                    if(!buyable(l)||buy.disabled)return;
+                    if(price&&!earth.pay(price))return;
+                    buy.disabled=true;buy.textContent='Минутку…';
+                    const res=H?await H.claim(l.id):{ok:true};
+                    if(!res.ok){
+                        // Участок успел занять кто-то другой: монеты возвращаем.
+                        if(price){earth.family.coins+=price;earth.save();}
+                        message?.(res.why||'Не получилось купить участок.');dlg.close();return;
+                    }
+                    if(!H)owned.add(l.id);
+                    syncHome();save();refresh();dlg.close();
+                    message?.('Участок «'+l.name+'» теперь твой'+(price?' · потрачено ₵ '+price:'')+'.');
                 };
                 b.append(buy,el('small',null,'Цены земли — первая прикидка, их можно поменять.'));
             });
@@ -632,7 +655,7 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
     dlg.addEventListener('close',()=>{openLot=null;});
 
     function label(it){
-        if(it.type==='home')return '🏷️ Купить участок · '+homePrice(it.lot)+' ₵';
+        if(it.type==='home')return homeOwnedCount()?'🏷️ Купить участок · '+homePrice(it.lot)+' ₵':'🏡 Поселиться здесь · бесплатно';
         if(it.type==='biz')return owned.has(it.lot.id)?'🏗️ Открыть бизнес':'🏷️ Участок под бизнес · '+bizPrice(it.lot)+' ₵';
         const s=shops[it.lot.id];return shopKinds[s.kind].emoji+' '+shopKinds[s.kind].name+(s.till?' · касса '+s.till+' ₵':'');
     }
