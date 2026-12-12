@@ -310,7 +310,8 @@ function createRoofs(THREE,scene,earth){
             button.style.right=wallButton&&!wallButton.hidden?`calc(max(10px,env(safe-area-inset-right)) + ${wallButton.offsetWidth+8}px)`:'max(10px,env(safe-area-inset-right))';
             panel.style.right=button.style.right;if(button.hidden)panel.hidden=true;
             // lowered walls (cutaway or all down) need the roof out of the way
-            group.visible=shown&&!globalThis.loweredWalls?.size;
+            // и пока расставляем мебель или кладём пол/обои (build-menu.js) — крыша не мешает смотреть внутрь
+            group.visible=shown&&!globalThis.loweredWalls?.size&&!(globalThis.roofAway&&panel.hidden);
         }
     };
 }
