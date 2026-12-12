@@ -108,4 +108,10 @@ html body #net-badge[data-net=copied]::after{content:"🔗✓";font-size:16px}
 #goals-panel .quest-daily li>span.kh-q::before{--icon-size:32px}
 #goals-panel .quest-chain summary>span.kh-q::before{display:none}
 /* всплывашка не закрывает открытое меню или окно — уходит под него */
-body:has(#life-menu[open],#goals-panel:not([hidden]),#hero-panel:not([hidden])) #quest-toast{z-index:2!important}
+body:has(#life-menu[open],#goals-panel:not([hidden]),#hero-panel:not([hidden]),#cell-actions:not([hidden]),#landscape-menu:not([hidden]),dialog[open]) #quest-toast,body.bm-open #quest-toast{visibility:hidden!important}
+/* джойстик не торчит из-под открытого окна */
+body:has(#goals-panel:not([hidden]),#hero-panel:not([hidden]),#cell-actions:not([hidden])) #pad{visibility:hidden!important}
+/* окно «Задачи» не заезжает на монеты сверху (особенно телефон лёжа) */
+html body #goals-panel{max-height:min(680px,calc(100dvh - 140px))!important}
+/* низкий экран (телефон лёжа): пока открыто меню ☰, нижние кнопки прячем — меню их не накрывает */
+@media (max-height:500px){body:has(#life-menu[open]) :is(#hero-toggle,#goals-toggle,#pad,#mood-bubble){visibility:hidden!important}}
