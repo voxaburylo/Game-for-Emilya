@@ -107,3 +107,12 @@ The tractor blade (`blade.js`) is original game geometry with Poly Haven texture
 The backhoe loader `jcb.glb` is "JCB Backhoe Loader 3CX Tractor" by Kyle Burton (chimeracreations) on Sketchfab, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) — https://sketchfab.com/3d-models/5b2d02e1c1c14deba0f9c8d75fff54b6. Changed for the game: split into body, loader arm with bucket and four wheels (so the bucket can lift and the wheels turn), simplified, textures reduced to WebP.
 
 The road asphalt (`walk/city/asphalt2.webp`, `walk/city/relief/asphalt2_nor.webp`) is Poly Haven "asphalt_02" (CC0), shrunk to 1K WebP.
+
+# Wild birds and butterflies
+
+The nearest wild birds and the butterflies are Sketchfab models, converted to compact GLBs (`models/birds/`) with 512 px WebP textures (256 px for the butterfly), fewer triangles and only the clips the game uses. Birds further away are still drawn by code (`bird-shapes.js`). [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
+
+- `robin.glb` (plays the small garden bird): "Eurasian Robin (Free download)" by Nestaeric. [Source](https://sketchfab.com/3d-models/eurasian-robin-free-download-1fe1c2ba2c854eaca7703cce3c296b57)
+- `pigeon.glb`: "Pigeon" by kenchoo. [Source](https://sketchfab.com/3d-models/pigeon-ddd5ef4a94eb4159937a9de25c45697c)
+- `crow.glb`: "Crow" by alexanders823. [Source](https://sketchfab.com/3d-models/crow-d5a9b0df4da3493688b63ce42c8a83e2)
+- `butterfly.glb`: "Monarch Butterfly (Danaus plexippus) - Animated" by animalanimator. [Source](https://sketchfab.com/3d-models/monarch-butterfly-danaus-plexippus-animated-9682aebc9f93491b9cf1d0b2f021a87f)

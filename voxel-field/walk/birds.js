@@ -9,10 +9,11 @@
 //
 // Птицы живут только рядом с игроком (в радиусе REACH): дальние улетают и
 // исчезают, новые прилетают издалека. Так их немного и телефон не тормозит.
-// Формы и окраска — bird-shapes.js.
+// Формы и окраска — bird-shapes.js. Ближние к игроку воробьи (зарянки), голуби и
+// вороны рисуются настоящими 3D-моделями (creature-models.js), дальние — кодом.
 //
 // Distances in metres, speeds in m/s, times in seconds.
-function createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,call}){
+function createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,call,models}){
     const REACH=mobile?34:46;
     // fear: how close a walking player may come; flap: wing beats per second.
     const habits={
@@ -23,6 +24,9 @@ function createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,call
         drake:{fear:4,flap:7.5,amp:.8,speed:10,walk:0,hop:0,cap:mobile?3:4,talk:[8,20]},
         duck:{fear:4,flap:7.5,amp:.8,speed:10,walk:0,hop:0,cap:mobile?3:4,talk:[8,20]}
     };
+    // How many birds of a kind get a real model, and how far from the player.
+    const real=mobile?{sparrow:{n:4,reach:14},pigeon:{n:4,reach:18},crow:{n:2,reach:22}}
+        :{sparrow:{n:10,reach:26},pigeon:{n:10,reach:30},crow:{n:5,reach:40}};
     const meshes={},birds=[],groups=[];
     const matrix=new THREE.Matrix4(),quat=new THREE.Quaternion(),euler=new THREE.Euler(0,0,0,'YXZ'),
         at=new THREE.Vector3(),one=new THREE.Vector3(1,1,1);
@@ -382,9 +386,41 @@ function createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,call
                 if(b.talk<=0){b.talk=rand(...H.talk);if(dist<REACH)call(b.kind,b,p,0);}
             }
         }
+        // ---- real models for the nearest birds ----
+        for(const b of birds)b.real=false;
+        if(models)for(const kind in real){
+            if(!models.ready(kind))continue;
+            const L=real[kind],flies=models.flies(kind),near=[];
+            for(const b of birds){
+                if(b.kind!==kind||(b.state==='fly'&&!flies))continue;
+                const d=Math.hypot(b.x-p.x,b.z-p.z);
+                if(d<L.reach+(b.__model?3:0))near.push([d,b]);
+            }
+            near.sort((a,c)=>a[0]-c[0]);
+            for(let i=0;i<near.length&&i<L.n;i++){
+                const b=near[i][1],c=models.take(kind,b);if(!c)break;
+                b.real=true;
+                c.root.position.set(b.x,b.y,b.z);
+                c.root.rotation.set(b.state==='fly'?b.pitch:0,b.yaw,0);
+                // what the bird is doing → which clip plays
+                let role='idle',speed=1;
+                if(b.state==='fly'){
+                    const since=b.path?b.path.t*b.path.dur:1;
+                    role=since<.35&&kind==='sparrow'?'takeoff':'fly';
+                    speed=kind==='sparrow'?1.3:1.1;
+                }else if(b.peck>0)role='peck';
+                else if(b.walk>0&&!b.high){role='walk';speed=kind==='pigeon'?1.6:1.2;}
+                else if(Math.abs(b.look)>.6)role='look';
+                c.hold=(c.hold||0)-dt;
+                if(role!==c.role&&(c.hold<=0||role==='fly'||role==='takeoff'||c.role==='fly'||c.role==='takeoff')){models.play(c,role,{speed});c.hold=.7;}
+                else if(c.role===role)c.actions[role].timeScale=speed;
+            }
+            models.sweep(kind,dt);
+        }
         // ---- write the instances ----
         for(const k in meshes)meshes[k].used=0;
         for(const b of birds){
+            if(b.real)continue;
             const M=meshes[b.kind];if(M.used>=M.mesh.instanceMatrix.count)continue;
             const i=M.used++;
             euler.set(b.pitch+(b.state==='fly'?birdKinds[b.kind].tilt:0),b.yaw,0);quat.setFromEuler(euler);
