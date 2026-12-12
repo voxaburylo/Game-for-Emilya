@@ -275,7 +275,7 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
     function paint(force){
         const label='👥'+(requests.size||'');
         if(openBtn.dataset.label!==label){
-            openBtn.dataset.label=label;openBtn.replaceChildren('👥',el('span',{className:'word'},' Друзья'));openBtn.setAttribute('aria-label','Друзья');
+            openBtn.dataset.label=label;openBtn.replaceChildren(el('span',{className:'kid-emoji'},'👥'),el('span',{className:'word'},' Друзья'));openBtn.setAttribute('aria-label','Друзья');
             if(requests.size)openBtn.append(el('b',{},String(requests.size)));
         }
         if(!panel.open)return;

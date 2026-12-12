@@ -1,0 +1,63 @@
+/* ==========================================================================
+   Значки-картинки для детей, которые ещё не читают (kid-icons.css + kid-icons.js)
+   Подключён ПОСЛЕ theme.css. Картинки в ui/icons/ — снимки из самой игры
+   (кусок 3D-карты районов, дом из города, жители, зеркало из мебели).
+   ========================================================================== */
+:is([data-art="kid-map"],[data-art="kid-home"],[data-art="kid-friends"],[data-art="kid-look"],[data-art="kid-heroes"]){--grid:contain;--col:50%;--row:50%}
+[data-art="kid-map"]{--sheet:url(icons/map.webp)}
+[data-art="kid-home"]{--sheet:url(icons/home.webp)}
+[data-art="kid-friends"]{--sheet:url(icons/friends.webp)}
+[data-art="kid-look"]{--sheet:url(icons/look.webp)}
+[data-art="kid-heroes"]{--sheet:url(icons/heroes.webp)}
+
+/* ---------- Меню ☰: плитки «большая картинка + одно слово» ---------- */
+html body #life-menu>div.kid-grid{display:grid!important;grid-template-columns:repeat(3,96px);gap:6px!important;padding:10px!important;width:max-content;max-width:calc(100vw - 20px)}
+html body #life-menu>div.kid-grid>:is(button,a)[data-art]{
+    display:flex!important;flex-direction:column;align-items:center;justify-content:flex-start;gap:4px!important;
+    width:96px!important;min-height:96px!important;padding:8px 4px 6px!important;text-align:center!important;
+    font-size:12.5px!important;line-height:1.15!important;white-space:normal;border-radius:16px!important;
+    background:var(--ui-paper-2,#f3ecdc)!important;border:1px solid var(--ui-line,#e3d8c2)!important}
+html body #life-menu>div.kid-grid>:is(button,a)[data-art]::before{--icon-size:54px;border-radius:12px}
+html body #life-menu>div.kid-grid>:is(button,a)[data-art]:hover{background:#eadfc6!important}
+html body #life-menu>div.kid-grid>button[hidden]{display:none!important}
+/* камера и графика — на всю ширину внизу */
+html body #life-menu>div.kid-grid>:is(.lens-controls,.graphics-control){grid-column:1/-1;order:10}
+html body #life-menu>div.kid-grid>.graphics-control{order:11}
+html body #life-menu>div.kid-grid>.lens-controls{justify-content:center;gap:10px!important;padding-top:4px;border-top:1px solid var(--ui-line,#e3d8c2)}
+html body #life-menu>div.kid-grid>.lens-controls>span{display:inline-flex;align-items:center;gap:6px}
+html body #life-menu>div.kid-grid>.lens-controls>span::before{content:"";width:30px;height:30px;background:url(utility.webp) no-repeat;background-size:600% 200%;background-position:20% 100%}
+html body #life-menu>div.kid-grid>.lens-controls button{min-width:56px!important;min-height:48px!important;font-size:26px!important;font-weight:800!important}
+@media (max-width:360px){html body #life-menu>div.kid-grid{grid-template-columns:repeat(3,88px)}html body #life-menu>div.kid-grid>:is(button,a)[data-art]{width:88px!important}}
+@media (max-height:460px){
+    html body #life-menu>div.kid-grid{grid-template-columns:repeat(5,86px)}
+    html body #life-menu>div.kid-grid>:is(button,a)[data-art]{width:86px!important;min-height:80px!important;padding:5px 3px!important}
+    html body #life-menu>div.kid-grid>:is(button,a)[data-art]::before{--icon-size:42px}
+}
+
+/* ---------- Кнопки внизу и сверху: картинка крупнее ---------- */
+#life-hud #goals-toggle[data-art]{grid-template-columns:36px 1fr!important;column-gap:8px!important}
+#life-hud #goals-toggle[data-art]::before{--icon-size:36px}
+html body #friends-open{display:inline-flex;align-items:center;gap:6px}
+html body #friends-open::before{content:"";width:34px;height:34px;flex:none;background:url(icons/friends.webp) center/contain no-repeat}
+html body #friends-open .kid-emoji{display:none}
+
+/* ---------- Плашки сверху в одном ряду: не налезают друг на друга ---------- */
+#top-chips{position:fixed;z-index:6;left:50%;transform:translateX(-50%);top:max(10px,env(safe-area-inset-top));
+    display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;max-width:calc(100vw - 520px);pointer-events:none}
+#top-chips>*{pointer-events:auto}
+html body #top-chips>:is(#district-chip,#net-badge,#friends-open,#home-pick-chip){position:static!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;transform:none!important;margin:0!important}
+html body #top-chips>#friends-open{min-height:40px;padding:3px 12px 3px 4px!important;border-radius:999px!important}
+@media (max-width:900px){#top-chips{max-width:calc(100vw - 420px)}}
+/* узкий экран (телефон стоя): ряд под монетами, слева */
+@media (max-width:640px){
+    #top-chips{left:max(10px,env(safe-area-inset-left));transform:none;top:calc(max(10px,env(safe-area-inset-top)) + 54px);
+        justify-content:flex-start;max-width:calc(100vw - 20px)}
+    html body #top-chips>#friends-open .word{display:none}
+    html body #top-chips>#friends-open{padding:3px 6px 3px 4px!important}
+}
+/* пока открыто окно — плашки прячем, чтобы не торчали из-под него */
+body:has(#goals-panel:not([hidden]),#hero-panel:not([hidden]),#cell-actions:not([hidden]),#life-menu[open],#landscape-menu:not([hidden]),#skills-panel:not([hidden]),#friends-panel[open],dialog[open]) #top-chips{visibility:hidden}
+body:is(.home-picking,.city-dev) #top-chips{display:none}
+
+/* ---------- Выбор участка: игра под окном не мешает ---------- */
+body.home-picking :is(#goals-toggle,#hero-toggle,#family-bar,#life-menu,#gardening,#pad,#mood-bubble){visibility:hidden!important}

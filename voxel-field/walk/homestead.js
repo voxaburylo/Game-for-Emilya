@@ -364,6 +364,27 @@ body:is(.home-picking,.city-dev) #home-pick-chip{display:none!important}`;docume
             v.set(p.x,ground(p.x,p.z)+1,p.z).project(camera);
             b.style.left=((v.x+1)/2*w)+'px';b.style.top=((1-v.y)/2*h)+'px';
         }
+        unclutter();
+    }
+    // Подписи участков не должны налезать друг на друга (на телефоне они близко):
+    // если две подписи перекрываются, верхнюю сдвигаем вверх, нижнюю — вниз.
+    function unclutter(){
+        const items=[];
+        for(const b of buttons.values()){
+            const x=parseFloat(b.style.left),y=parseFloat(b.style.top);if(!isFinite(x)||!isFinite(y))continue;
+            items.push({b,x,y,w:b.offsetWidth+4,h:b.offsetHeight+4});
+        }
+        for(let pass=0;pass<6;pass++){
+            let moved=false;
+            for(let i=0;i<items.length;i++)for(let j=i+1;j<items.length;j++){
+                const a=items[i],c=items[j];
+                const ox=(a.w+c.w)/2-Math.abs(a.x-c.x),oy=(a.h+c.h)/2-Math.abs(a.y-c.y);
+                if(ox<=0||oy<=0)continue;
+                const s=oy/2+.5,up=a.y<=c.y?a:c,down=up===a?c:a;up.y-=s;down.y+=s;moved=true;
+            }
+            if(!moved)break;
+        }
+        for(const it of items)it.b.style.top=it.y+'px';
     }
     return {show,close,view,chipState,get open(){return open;}};
 }
