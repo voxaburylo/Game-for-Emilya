@@ -6,15 +6,22 @@ const ResidentMotions=(()=>{
     let loading=null;
     const load=()=>loading??=fetch('models/motions.json').then(r=>r.ok?r.json():[]).catch(()=>[]);
     const legs=/^(hips|thigh[lr]|shin[lr]|foot[lr])\./;
-    async function clips(idle){
-        const list=await load();
-        return list.map(c=>{
+    // Для верхних клипов делаем ещё и сидячий вариант «Sit»+имя: ноги и таз из Sit_Chair_Idle.
+    async function clips(idle,sit){
+        const list=await load(),out=[];
+        const make=(c,base,name)=>{
             const clip=THREE.AnimationClip.parse(c);
+            clip.name=name;
             clip.uuid=THREE.MathUtils.generateUUID();   // parse() оставляет uuid пустым, а миксер различает клипы по нему
-            if(c.upper&&idle)for(const t of idle.tracks)if(legs.test(t.name))clip.tracks.push(t.clone());
+            if(c.upper&&base)for(const t of base.tracks)if(legs.test(t.name))clip.tracks.push(t.clone());
             clip.userData={loop:!!c.loop};
             return clip;
-        });
+        };
+        for(const c of list){
+            out.push(make(c,idle,c.name));
+            if(c.upper&&sit)out.push(make(c,sit,'Sit'+c.name));
+        }
+        return out;
     }
     return {load,clips};
 })();
@@ -30,7 +37,7 @@ async function loadForestActor(type, height, model=type, look=null) {
     }
     if(!person)({scene,animations}=await new THREE.GLTFLoader().loadAsync('models/'+model+'.glb'));
     if(type==='resident'){
-        const extra=await ResidentMotions.clips(animations.find(c=>c.name==='Idle'));
+        const extra=await ResidentMotions.clips(animations.find(c=>c.name==='Idle'),animations.find(c=>c.name==='Sit_Chair_Idle'));
         animations=[...animations,...extra.filter(c=>!animations.some(a=>a.name===c.name))];
     }
     const body=new THREE.Group();
@@ -40,7 +47,8 @@ async function loadForestActor(type, height, model=type, look=null) {
     const actions=new Map(animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
     const clips=type==='resident'?{chop:'Fishing',idle:'Idle',walk:'Walking_A',run:'Running_A',swim:'Swim',tread:'Tread',fish:'Fishing',reel:'Reel',equip:'EquipRod',dig:'Dig',plant:'Plant',harvest:'Harvest',sit:'Sit_Chair_Idle',
         wave:'Wave',pick:'PickUp',stretch:'Stretch',yawn:'Stretch',happy:'Happy',sad:'Sad',laugh:'Laugh',lie:'Lie',
-        eat:'Eat',cook:'Cook',computer:'Typing',phone:'Phone',wash:'Wash',shower:'Wash',drink:'Drink',hug:'Hug',hand:'HoldHand'}:{idle:'Idle',browse:'Eating',walk:'Walk',run:'Gallop'};
+        eat:'Eat',cook:'Cook',computer:'Typing',phone:'Phone',wash:'Wash',shower:'Wash',drink:'Drink',hug:'Hug',hand:'HoldHand',
+        sit_eat:'SitEat',sit_cook:'SitCook',sit_computer:'SitTyping',sit_phone:'SitPhone',sit_drink:'SitDrink',sit_wave:'SitWave',sit_laugh:'SitLaugh',sit_sad:'SitSad',sit_happy:'SitHappy'}:{idle:'Idle',browse:'Eating',walk:'Walk',run:'Gallop'};
     const joints={};
     scene.traverse(node=>{
         if(node.isBone)joints[node.name]=node;

@@ -447,7 +447,8 @@ function createObjectActs(THREE,{furniture,earth,person,resident,camera,walkTo,c
             resident.rotation.order='YXZ';resident.rotation.x=Math.PI/2*e;resident.rotation.z=0;
             const floorY=act.from.y;p.y=floorY+(s.y+.1-floorY)*e;
         }else if(sit&&e>.05){
-            play(mood==='idle'?'sit':mood,dt);
+            // Сидя: верхние движения в сидячем варианте (sit_eat, sit_computer…), иначе просто сидеть.
+            play(mood==='idle'||mood==='sit'?'sit':person.has?.('sit_'+mood)?'sit_'+mood:'sit',dt);
             resident.updateMatrixWorld(true);
             const thigh=person.joints?.thighl;
             if(thigh){thigh.getWorldPosition(tmp);const off=tmp.y-p.y;const floorY=act.from.y;p.y=floorY+((s.y+.13-off)-floorY)*e;}
