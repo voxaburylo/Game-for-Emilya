@@ -1424,7 +1424,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Меню действий у мебели: сесть, поспать, смотреть ТВ… (object-acts.js)
-    const acts=createObjectActs(THREE,{furniture,earth,person,resident,camera,hero:()=>ResidentChoice.selected,
+    const acts=createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,hero:()=>ResidentChoice.selected,
         walkTo:p=>{fishing.interrupt();garden.cancel();berries.cancel();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();return target;},
         currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
     globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
