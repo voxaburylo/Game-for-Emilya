@@ -19,13 +19,13 @@ function shapeMeadow(world){
 // мосты и рыбалка остаются на своих местах. Работает и для дома, и для дальних рек (frontier.js).
 function bankShape(x,z){
     // Чуть разная крутизна вдоль реки: где-то пляж шире, где-то уже.
-    return .045+.012*Math.sin(x*.043+z*.061)+.006*Math.sin(z*.17-x*.11);
+    return .03+.008*Math.sin(x*.043+z*.061)+.004*Math.sin(z*.17-x*.11);
 }
 function bankRise(e,x,z){
     const k=bankShape(x,z);
-    // Уклон .1+2k·e растёт с расстоянием, но не круче 2.
-    const bend=(2-.1)/(2*k);
-    return e<bend?.1*e+k*e*e:.1*bend+k*bend*bend+2*(e-bend);
+    // Уклон .08+2k·e растёт с расстоянием, но не круче 2.
+    const bend=(2-.08)/(2*k);
+    return e<bend?.08*e+k*e*e:.08*bend+k*bend*bend+2*(e-bend);
 }
 function bankDepth(u,slope){
     // Под водой: мелководье у кромки (уклон 0.3), за 2.4 м уклон плавно
