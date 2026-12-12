@@ -108,3 +108,8 @@ body:has(#level-controls:not([hidden])) :is(#pad,#harvest-pins){display:none}
  @keyframes quest-pop{from{opacity:0;transform:translate(-50%,-8px) scale(.94)}to{opacity:1;transform:translate(-50%,0)}}
 }
 body.bm-open #home-pick-chip{display:none}
+
+#life-menu .fps-setting{grid-column:1/-1;order:12;display:flex;align-items:center;gap:7px;padding:4px 8px;min-height:36px;font:600 14px system-ui;color:#294238;cursor:pointer}
+#show-fps{width:18px;height:18px;margin:0;accent-color:#237449}
+#life-menu .fps-setting small{margin-left:auto;color:#67634f}
+#frame-stats{position:fixed;z-index:4;bottom:calc(var(--bottom) + 14%);left:50%;transform:translateX(-50%);pointer-events:none;white-space:nowrap;color:#fff;background:#102d26df;padding:5px 11px;border-radius:12px;font:600 13px system-ui;font-variant-numeric:tabular-nums}

@@ -100,7 +100,33 @@ function renderQuality(deviceRatio,mobile,limited=false){
     return {configure,sample,reset,get ratio(){return scale;}};
 }
 
+// Count world frames using real elapsed time, independent of the physics cap.
+function createFrameStats(canvas,toggle,panel){
+    let start=null,frames=0;
+    function reset(){
+        start=null;frames=0;
+        if(!panel.hidden)panel.hidden=true;
+    }
+    toggle.addEventListener('change',reset);
+    return {reset,sample(now){
+        if(!toggle.checked)return;
+        if(start===null){
+            start=now;panel.textContent='Замер FPS…';panel.hidden=false;
+            return;
+        }
+        frames++;
+        const ms=now-start;
+        if(ms<1000)return;
+        const fps=frames*1000/ms;
+        panel.textContent=fps.toFixed(fps<10?1:0)+' FPS · '+canvas.width+'×'+canvas.height;
+        start=now;frames=0;
+    }};
+}
+
 function attachRenderQuality(renderer,host,mobile){
+    const toggle=document.getElementById('show-fps');
+    if(toggle&&new URLSearchParams(location.search).get('fps')==='1')toggle.checked=true;
+    const stats=toggle?createFrameStats(renderer.domElement,toggle,document.getElementById('frame-stats')):null;
     const select=document.getElementById('graphics-mode');
     const limited=limitedGraphicsDevice()||!renderer.capabilities.isWebGL2||renderer.capabilities.maxTextureSize<4096;
     const quality=renderQuality(window.devicePixelRatio,mobile,limited);
@@ -111,7 +137,7 @@ function attachRenderQuality(renderer,host,mobile){
         if(renderer.getPixelRatio()!==quality.ratio)renderer.setPixelRatio(quality.ratio);
     }
     function resize(){
-        lastFrame=null;
+        lastFrame=null;stats?.reset();
         mode=quality.configure(mode,host.clientWidth,host.clientHeight);
         select.value=mode;apply();
     }
@@ -120,7 +146,7 @@ function attachRenderQuality(renderer,host,mobile){
         mode=select.value;resize();
         try{localStorage.setItem(graphicsKey,mode);}catch{}
     });
-    function resetTiming(){lastFrame=null;quality.reset();}
+    function resetTiming(){lastFrame=null;quality.reset();stats?.reset();}
     document.addEventListener('visibilitychange',resetTiming);
     resize();
     return {resize,pace(dt,paused){
@@ -130,7 +156,7 @@ function attachRenderQuality(renderer,host,mobile){
         const now=performance.now();
         if(lastFrame!==null&&dt>=.15)dt=Math.min(.5,(now-lastFrame)/1000);
         lastFrame=now;
-        quality.sample(dt);apply();
+        quality.sample(dt);apply();stats?.sample(now);
     }};
 }
 

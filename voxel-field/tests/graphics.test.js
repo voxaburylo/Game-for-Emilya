@@ -253,3 +253,19 @@ test('Рыбалка освобождает свои текстуры и мат�
     assert.equal(textures.length,12);assert.equal(new Set(textures).size,12);
     assert.equal(materials.length,9);assert.equal(new Set(materials).size,9);
 });
+
+test('Счётчик FPS учитывает длинные кадры, смену буфера и паузу',()=>{
+    const canvas={width:780,height:1688},panel={hidden:true};
+    let change;
+    const toggle={checked:false,addEventListener(_,fn){change=fn;}};
+    const stats=ctx.createFrameStats(canvas,toggle,panel);
+    stats.sample(0);assert.ok(panel.hidden);
+    toggle.checked=true;change();stats.sample(200);
+    for(let i=1;i<=60;i++)stats.sample(200+i*1000/60);
+    assert.equal(panel.textContent,'60 FPS · 780×1688');
+    stats.reset();assert.ok(panel.hidden);
+    canvas.width=390;canvas.height=844;
+    stats.sample(9000);stats.sample(11000);
+    assert.equal(panel.textContent,'0.5 FPS · 390×844');
+    toggle.checked=false;change();stats.sample(13000);assert.ok(panel.hidden);
+});
