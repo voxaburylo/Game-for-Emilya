@@ -233,10 +233,12 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
     const place=new THREE.Object3D();
     let playerX=0,playerZ=0;
     function surface(c){
-        const pos=[],uv=[],idx=[],wet=[],n=field.size,stride=n+1;
+        const n=field.size,stride=n+1,count=stride*stride;
+        // Fill the final vertex buffers directly. Only triangle counts vary by tile.
+        const pos=new Float32Array(count*3),uv=new Float32Array(count*2),idx=[],wet=[];
         for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
             const k=j*stride+i,y=c.heights[k],x=c.x+i,z=c.z+j;
-            pos.push(x,y,z);uv.push(x/4,z/4);
+            pos[k*3]=x;pos[k*3+1]=y;pos[k*3+2]=z;uv[k*2]=x/4;uv[k*2+1]=z/4;
             if(i===n||j===n||field.home(x+.5,z+.5))continue;
             idx.push(k,k+stride,k+1,k+1,k+stride,k+stride+1);
             if(Math.min(y,c.heights[k+1],c.heights[k+stride],c.heights[k+stride+1])<riverLevel+.12){
@@ -244,32 +246,34 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
             }
         }
         const g=new THREE.BufferGeometry();
-        g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-        g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+        g.setAttribute('position',new THREE.BufferAttribute(pos,3));
+        g.setAttribute('uv',new THREE.BufferAttribute(uv,2));
         g.setIndex(idx);g.computeVertexNormals();
         // Both tiles at a seam must use the same slope, including their corners.
         const normals=g.attributes.normal,normal=new THREE.Vector3();
+        // Round outside samples to the same precision as the adjacent tile.
+        const sample=(i,j)=>i>=0&&i<=n&&j>=0&&j<=n?c.heights[j*stride+i]:
+            Math.fround(field.mapHeight(c.x+i,c.z+j));
         for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
             if(i&&j&&i<n&&j<n)continue;
-            const x=c.x+i,z=c.z+j;
-            normal.set(field.mapHeight(x-1,z)-field.mapHeight(x+1,z),2,
-                field.mapHeight(x,z-1)-field.mapHeight(x,z+1)).normalize();
+            normal.set(sample(i-1,j)-sample(i+1,j),2,sample(i,j-1)-sample(i,j+1)).normalize();
             normals.setXYZ(j*stride+i,normal.x,normal.y,normal.z);
         }
         c.land=new THREE.Mesh(g,groundMat);
         c.land.receiveShadow=true;scene.add(c.land);lands.push(c.land);
         if(wet.length){
-            const points=[],tints=[],clearance=[];
+            const points=new Float32Array(count*3),tints=new Float32Array(count*4),clearance=new Float32Array(count);
             for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
-                const depthHere=riverLevel-c.heights[j*stride+i];
-                clearance.push(depthHere);
+                const k=j*stride+i,depthHere=riverLevel-c.heights[k];
+                clearance[k]=depthHere;
                 const depth=Math.min(1,Math.max(0,depthHere/2.3));
                 waterTint.copy(shallow).lerp(deep,Math.sqrt(depth));
-                points.push(c.x+i,-c.z-j,0);tints.push(waterTint.r,waterTint.g,waterTint.b,riverAlpha(depth));
+                points[k*3]=c.x+i;points[k*3+1]=-c.z-j;
+                tints[k*4]=waterTint.r;tints[k*4+1]=waterTint.g;tints[k*4+2]=waterTint.b;tints[k*4+3]=riverAlpha(depth);
             }
-            const wg=new THREE.BufferGeometry();wg.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
-            wg.setAttribute('riverBed',new THREE.Float32BufferAttribute(clearance,1));
-            wg.setAttribute('color',new THREE.Float32BufferAttribute(tints,4));wg.setIndex(wet);wg.computeVertexNormals();
+            const wg=new THREE.BufferGeometry();wg.setAttribute('position',new THREE.BufferAttribute(points,3));
+            wg.setAttribute('riverBed',new THREE.BufferAttribute(clearance,1));
+            wg.setAttribute('color',new THREE.BufferAttribute(tints,4));wg.setIndex(wet);wg.computeVertexNormals();
             c.water=new THREE.Mesh(wg,waterMat);c.water.rotation.x=-Math.PI/2;c.water.position.y=riverLevel;scene.add(c.water);
         }
     }

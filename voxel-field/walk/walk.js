@@ -238,7 +238,7 @@ function bindScenePointers(canvas, single, orbit){
     function pair(){
         const [a,b]=contacts.values();
         const dx=b.x-a.x,dy=b.y-a.y;
-        return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,angle:Math.atan2(dy,dx),span:Math.hypot(dx,dy)};
+        return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,dx,dy,span:Math.hypot(dx,dy)};
     }
     canvas.onpointerdown=e=>{
         if(contacts.has(e.pointerId))return;
@@ -253,10 +253,14 @@ function bindScenePointers(canvas, single, orbit){
         contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
         if(!cameraGesture){single.move(e);return;}
         if(!before)return;
-        const after=pair(),angle=after.angle-before.angle;
-        // Nearly coincident fingers have no reliable twist direction.
-        const separated=Math.min(before.span,after.span)>14;
-        const twist=separated?Math.atan2(Math.sin(angle),Math.cos(angle)):0;
+        const after=pair();
+        // A coalesced event can jump across the other finger without ever
+        // reporting a short span. Check the closest point of the whole move.
+        const vx=after.dx-before.dx,vy=after.dy-before.dy,len2=vx*vx+vy*vy;
+        const t=len2?clamp(-(before.dx*vx+before.dy*vy)/len2,0,1):0;
+        const separated=Math.hypot(before.dx+t*vx,before.dy+t*vy)>14;
+        const twist=separated?Math.atan2(before.dx*after.dy-before.dy*after.dx,
+            before.dx*after.dx+before.dy*after.dy):0;
         orbit(after.x-before.x,after.y-before.y,twist,separated?after.span/before.span:1);
     };
     function finish(e,cancelled){

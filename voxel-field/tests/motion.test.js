@@ -106,3 +106,22 @@ test('Вход в рыбалку сбрасывает джойстик и игн
     pad.onpointerdown({...touch,pointerId:3});
     assert.ok(axes.right>0);
 });
+
+test('Пересечение пальцев не разворачивает камеру, следующий поворот и зум работают',()=>{
+    const zone=vm.createContext({document:{querySelector:()=>({querySelector:()=>null}),addEventListener(){}},
+        window:{addEventListener(){}}});
+    vm.runInContext(read('walk.js').split('// Step through the cells')[0],zone);
+    const canvas={setPointerCapture(){}},moves=[];
+    zone.bindScenePointers(canvas,{down(){},cancel(){},up(){assert.fail('ложное касание');}},
+        (x,y,twist,zoom)=>moves.push({twist,zoom}));
+    const touch=(pointerId,clientX,clientY)=>({pointerId,clientX,clientY});
+    canvas.onpointerdown(touch(1,100,100));
+    canvas.onpointerdown(touch(2,122,100));
+    canvas.onpointermove(touch(2,78,100));
+    canvas.onpointermove(touch(2,78,89));
+    assert.deepEqual(moves[0],{twist:0,zoom:1});
+    assert.ok(Math.abs(moves[1].twist-Math.atan(.5))<1e-10);
+    assert.ok(Math.abs(moves[1].zoom-Math.sqrt(1.25))<1e-10);
+    canvas.onpointerup(touch(2,78,89));
+    canvas.onpointerup(touch(1,100,100));
+});
