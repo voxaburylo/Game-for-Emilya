@@ -60,3 +60,9 @@ The stones and boulders of the developer-mode brushes (`city/rocks.glb`) are the
 
 # Litter and the dump (`litter.js`, `litter/`, `city/bin.glb`)
 The litter and dump props are Poly Haven models converted to compact GLBs with 256 px WebP textures (512 px for the bins): `trashbag` (bag.glb), `cardboard_box_01` (box.glb), `can_rusted` (can.glb), `plastic_bottle_gallon` (bottle.glb), `old_tyre` (tyre.glb), `rusted_wheel_rim_01` (rim.glb), `television_02` (tv.glb), `metal_trash_can` (cans.glb; one clean can of it is the town bin `city/bin.glb`). The dump floor and fence use the game's Poly Haven textures `gravel`, `stony_dirt_path` and `brown_planks_05`. [Poly Haven models, CC0 licence](https://polyhaven.com/models)
+
+# House pets (`pets.js`)
+
+- `pet-cat.glb`: "Sphynx Cat – Rigged & Animated (10 Anims)" by animalanimator on Sketchfab, converted to a compact GLB with 1024 px WebP textures and eight of its clips. [Source](https://sketchfab.com/3d-models/0b86bde7a8b64fd7a459035b339a790f) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
+- `pet-dog.glb`: "Animated Dog, Shiba Inu" by quander on Sketchfab, converted from FBX to a compact GLB with a 1024 px WebP texture. The model has no walk clip; the game builds a trot from its standing pose. [Source](https://sketchfab.com/3d-models/9abfce885a834399b2c3ccaed51cd474) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
+- The food and water bowls use the Poly Haven model `wooden_bowl_01` (`furniture/extra/wooden_bowl_01.glb`); the pet bed is original game geometry with the Poly Haven fabric `wool_boucle`. [Poly Haven, CC0](https://polyhaven.com/models)
