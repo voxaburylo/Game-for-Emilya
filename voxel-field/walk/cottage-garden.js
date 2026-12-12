@@ -217,7 +217,7 @@ function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground){
     const pools={};
     for(const kind of ['tuft','cattail']){
         const mesh=new THREE.InstancedMesh(bankGeometry(THREE,kind==='cattail'),material,240);
-        mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);pools[kind]=mesh;
+        mesh.userData.viewMargin=.65;mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);pools[kind]=mesh;
     }
     // Near the resident the waterside plants are real 3D models with photo leaves;
     // further away the light hand-made rosettes stand in for them.
@@ -237,7 +237,7 @@ function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground){
             g.setIndex(new THREE.BufferAttribute(new Uint16Array(buffer,8+count*32,indices),1));
             const map=loader.load(url+'.webp');map.colorSpace=THREE.SRGBColorSpace;map.flipY=false;
             mesh.material=fieldWind.material(new THREE.MeshLambertMaterial({map,side:THREE.DoubleSide}),'.10*position.y*position.y');
-            mesh.geometry.dispose();mesh.geometry=g;previous=null;
+            mesh.geometry.dispose();mesh.geometry=g;mesh.userData.viewMargin=.55;previous=null;
         }).catch(()=>{});
         return mesh;
     });

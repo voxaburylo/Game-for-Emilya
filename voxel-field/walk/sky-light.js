@@ -22,7 +22,7 @@ THREE.ShaderChunk.tonemapping_pars_fragment=THREE.ShaderChunk.tonemapping_pars_f
     /vec3 CustomToneMapping\( vec3 color \) \{[^}]*\}/,
     `vec3 CustomToneMapping( vec3 color ) {
         const float startCompression = 0.8 - 0.04;
-        const float desaturation = 0.15;
+        const float desaturation = 0.1;
         color *= toneMappingExposure;
         float x = min( color.r, min( color.g, color.b ) );
         float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
@@ -42,9 +42,11 @@ function createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile=false}={}){
 
     // Sky light. The side-to-side part is softened a little so no wall is left dull.
     const probe=new THREE.LightProbe();
+    // Linear RGB gains for the SH vectors. Keep some cool sky fill on shaded faces.
+    const skyTint=new THREE.Vector3(1,.99,.92);
     probe.sh.coefficients.forEach((c,i)=>{
         const k=i===0?1:i===1?.9:.7;
-        c.fromArray(skyLightSH[i]).multiplyScalar(k);
+        c.fromArray(skyLightSH[i]).multiplyScalar(k).multiply(skyTint);
     });
     probe.intensity=.75;
     scene.add(probe);
@@ -99,7 +101,7 @@ function createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile=false}={}){
             if(h)want=1;
             else if(lowered&&house&&Math.hypot(focus.x-house.x,focus.z-house.z)<house.size+6)want=1;
         }
-        level+=(want-level)*Math.min(1,dt*3);
+        level+=(want-level)*(-Math.expm1(-dt*3));
         if(level<.01||!house){lamp.intensity=0;return;}
         lamp.position.set(house.x,house.deck+2.25,house.z);
         lamp.distance=house.size+2.5;

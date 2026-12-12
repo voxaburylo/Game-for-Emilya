@@ -706,7 +706,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         const speed=S.speed*(L.run?2:1)*(k.traits.includes('active')?1.12:1),v=Math.min(d,speed*dt);
         const ox=L.x,oz=L.z;move(L,L.x+dx/d*v,L.z+dz/d*v);
         if(Math.hypot(L.x-ox,L.z-oz)<v*.2){L.stuck=(L.stuck||0)+dt;if(L.stuck>3){L.path=null;L.stuck=0;return;}}else L.stuck=0;
-        let dy=Math.atan2(dx,dz)-L.yaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));L.yaw+=dy*Math.min(1,dt*8);
+        let dy=Math.atan2(dx,dz)-L.yaw;dy=Math.atan2(Math.sin(dy),Math.cos(dy));L.yaw+=dy*(-Math.expm1(-dt*9));
         L.anim=L.run?'run':'walk';
     }
     function move(L,x,z){
@@ -728,8 +728,9 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
                 b.position.x+=L.x-(h.x+f.x)/2;b.position.z+=L.z-(h.z+f.z)/2;
                 if(L.blanket&&L.blanket.parent!==b)b.add(L.blanket);
             }else{
-                b.rotation.set(0,L.yaw,0);b.position.set(L.x,y0,L.z);
-                L.actor.play(L.anim||'idle',L.anim==='walk'?20*S.speed/1.1:24,dt);
+                b.rotation.set(0,L.yaw+Math.PI,0);b.position.set(L.x,y0,L.z);
+                if(!L.anim||L.anim==='idle'||L.anim==='walk'||L.anim==='run')L.actor.locomote(dt,floor);
+                else L.actor.play(L.anim,24,dt);
                 if(L.head)L.head.scale.setScalar(L.headScale||1);
                 if(L.blanket&&L.blanket.parent===b)b.remove(L.blanket);
             }

@@ -255,9 +255,17 @@ function createHomestead({world}){
     const acc=typeof Account!=='undefined'?Account:null;
     let server=!!(acc&&acc.client&&acc.signedIn);
     const owners=new Map();   // plot → {uid,nick}
-    let local=[],homeId=null;
-    try{const d=JSON.parse(localStorage.getItem(storage)||'{}');local=d.mine||[];homeId=d.home||null;}catch{}
-    local=local.filter(id=>byId.has(id));
+    let local=[],homeId=null,raw,record;
+    try{
+        raw=localStorage.getItem(storage);
+        const data=JSON.parse(raw??'{}');
+        if(!data||typeof data!=='object'||Array.isArray(data)||
+            (data.mine!==undefined&&(!Array.isArray(data.mine)||data.mine.some(id=>typeof id!=='string')))||
+            (data.home!=null&&typeof data.home!=='string'))throw new Error('Неизвестный формат участков.');
+        record=data;
+        local=(data.mine||[]).filter(id=>byId.has(id));
+        homeId=data.home||null;
+    }catch(error){console.warn('homestead',error);}
     const listeners=new Set();
     const changed=()=>{for(const f of listeners)try{f();}catch(e){console.warn(e);}};
     let loaded=!server;
@@ -270,7 +278,16 @@ function createHomestead({world}){
     const neighbours=(a,b)=>a.group===b.group&&Math.abs(a.c-b.c)+Math.abs(a.r-b.r)===1;
     function ownerOf(id){const o=owners.get(id);return o&&o.uid!==me()?o:null;}
     const taken=id=>!!ownerOf(id)||mine().has(id);
-    function saveLocal(){try{localStorage.setItem(storage,JSON.stringify({mine:local,home:homeId}));}catch{}}
+    function saveLocal(){
+        if(!record)return false;
+        // Keep IDs and metadata from districts this client cannot display.
+        const mine=[...new Set([...(record.mine||[]),...local])];
+        const home=record.home&&!byId.has(record.home)?record.home:homeId;
+        try{
+            raw=writeHomeSave(storage,raw,{...record,mine,home});
+            return true;
+        }catch(error){console.warn('homestead',error);return false;}
+    }
     async function load(){
         if(!server){loaded=true;return;}
         const {data,error}=await acc.client.rpc('home_plot_list',{p_room:room});
@@ -296,7 +313,17 @@ function createHomestead({world}){
         if(taken(id))return {ok:false,why:'Этот участок уже занят.'};
         if(have.size>=homePlotRules.maxPlots)return {ok:false,why:'Больше '+homePlotRules.maxPlots+' участков взять нельзя.'};
         if(have.size&&![...have].some(o=>neighbours(byId.get(o),l)))return {ok:false,why:'Докупать можно только соседний участок.'};
-        if(!server){local.push(id);if(first)homeId=id;saveLocal();changed();return {ok:true};}
+        if(!server){
+            if(!record||(record.home&&!byId.has(record.home))||record.mine?.some(k=>!byId.has(k)))
+                return {ok:false,why:'Не все участки распознаны. Обнови игру перед выбором дома.'};
+            const previous=homeId;
+            local.push(id);if(first)homeId=id;
+            if(!saveLocal()){
+                local.pop();homeId=previous;
+                return {ok:false,why:'Участок не сохранён. Проверь свободное место и перезагрузи игру.'};
+            }
+            changed();return {ok:true};
+        }
         const {data,error}=await acc.client.rpc('claim_home_plot',{p_room:room,p_plot:id});
         if(data&&first){homeId=id;saveLocal();}
         await load();
@@ -323,7 +350,7 @@ function createHomestead({world}){
     // Запоминаем на устройстве, где дом: по этому строится мир при следующем запуске.
     function rememberHome(){
         const have=[...mine()];if(!have.length)return;
-        homeId=homeOf(have);saveLocal();
+        homeId=homeOf(have);return saveLocal()&&JSON.parse(raw).home===homeId;
     }
     function spawn(){
         const have=[...mine()];if(!have.length)return null;

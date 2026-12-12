@@ -120,7 +120,8 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
             vec3 lawnB=texture2D(paint_grass,vec2(soilXZ.y,-soilXZ.x)*.29+.21).rgb;
             vec3 lawnRelief=texture2D(paint_grassRelief,lawnUV).rgb;
             float lumA=dot(lawnA,vec3(.2126,.7152,.0722))/.0478,lumB=dot(lawnB,vec3(.2126,.7152,.0722))/.0478;
-            float green=smoothstep(.004,.05,diffuseColor.g-max(diffuseColor.r*.92,diffuseColor.b));
+            // A green cast alone cannot distinguish turf from wet sand or shaded stone.
+            float green=turfMask*smoothstep(.004,.05,diffuseColor.g-max(diffuseColor.r*.92,diffuseColor.b));
             float lawnShade=mix(lumA,lumB,.38)*(.62+.76*lawnRelief.b);
             // Real lawns are never one colour: dense dark-green clumps, paler dry
             // patches and a cooler tone than the painted map underneath.
@@ -141,9 +142,11 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
 ${lawnShader}
             // Trodden grass and bare earth beside paths: wide and soft, ragged edge.
             vec3 dirt=texture2D(paint_dirt,soilXZ*.38).rgb*1.12;
-            float trod=smoothstep(.10,.55,paint.g+paintNoise*.30);
+            // Carry dirt under the gravel edge so lawn relief also fades out here.
+            float pathWear=paint.g+paint.b*.35;
+            float trod=smoothstep(.10,.55,pathWear+paintNoise*.30);
             diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.04,.96,.84),trod*.5);
-            diffuseColor.rgb=mix(diffuseColor.rgb,dirt,smoothstep(.42,.72,paint.g+paintNoise*.34+(paintSpeck-.5)*.25)*.92);
+            diffuseColor.rgb=mix(diffuseColor.rgb,dirt,smoothstep(.42,.72,pathWear+paintNoise*.34+(paintSpeck-.5)*.25)*.92);
             vec3 gravel=texture2D(paint_gravel,soilXZ*.55).rgb*1.25;
             diffuseColor.rgb=mix(diffuseColor.rgb,gravel,smoothstep(.40,.66,paint.b+paintNoise*.30+(paintSpeck-.5)*.35));
             // Garden and flower-bed soil, photographed: colour, plus its height map

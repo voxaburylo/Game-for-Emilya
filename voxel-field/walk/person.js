@@ -99,6 +99,7 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
             if(x<.5&&y<.5)skin=mesh;
             if(x>=.5&&y>=.5&&x<.7&&y<.7)eyes.push(mesh);
         });
+        refineResident(scene);
         // Ориентиры лица в позе привязки.
         const eyeL=new THREE.Vector3(),eyeR=new THREE.Vector3();let nl=0,nr=0;
         for(const e of eyes){const p=e.geometry.attributes.position;for(let i=0;i<p.count;i++){if(p.getX(i)>0){eyeL.x+=p.getX(i);eyeL.y+=p.getY(i);eyeL.z+=p.getZ(i);nl++;}else{eyeR.x+=p.getX(i);eyeR.y+=p.getY(i);eyeR.z+=p.getZ(i);nr++;}}}
@@ -111,7 +112,7 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         const base=skin.material,img=base.map.image;
         const skinAvg=average(img,.05,.05,.45,.45,true),hairAvg=average(img,.05,.55,.45,.95,false),clothAvg=average(img,.55,.05,.95,.45,false);
         const material=makeMaterial(base,{eyeL,eyeR,mouth,scale});material.userData.u.uClothAvg.value=Math.max(.08,clothAvg.r*.3+clothAvg.g*.55+clothAvg.b*.15);
-        for(const m of meshes)if(m.material===base||m.material.map?.image===img)m.material=material;
+        for(const m of meshes)if(!m.material.transparent&&(m.material===base||m.material.map?.image===img))m.material=material;
         const mixer=new THREE.AnimationMixer(scene);
         const clips=new Map(gltf.animations.map(c=>[c.name,c]));
         const bones={};scene.traverse(o=>{if(o.isBone)bones[o.name]=o;});

@@ -1,0 +1,89 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const {WALK}=require('../tools/harness');
+const ctx=vm.createContext({document:{querySelector:()=>({querySelector:()=>null})}});
+const read=name=>fs.readFileSync(path.join(WALK,name),'utf8');
+vm.runInContext(read('walk.js').split('function bindWalkStick')[0],ctx);
+for(const name of ['physics.js','collision.js','frontier.js','ride.js']){
+    vm.runInContext(read(name),ctx,{filename:name});
+}
+const rides=vm.runInContext('rideKinds',ctx);
+function drive(kind,hz,grade=0){
+    const motion=ctx.residentMotion();
+    ctx.walkRide={braking:false,gait:()=>kind?{...rides[kind],grade}:null};
+    let x=0,z=0,speed=0;
+    function tick(seconds,dx,dz){
+        for(let i=0;i<seconds*hz;i++){
+            const m=motion.update(dx,dz,null,0,1/hz);
+            x+=m.vx/hz;z+=m.vz/hz;speed=m.speed;
+        }
+    }
+    tick(1,0,0);assert.equal(speed,0);
+    tick(2,0,1);tick(1,1,0);tick(1,0,0);
+    const coast=speed;
+    ctx.walkRide.braking=true;
+    tick(1,0,0);assert.equal(speed,0);
+    return {x,z,coast};
+}
+for(const kind of [null,'bike','scooter']){
+    test('Путь при разгоне, повороте и остановке одинаков на 10–60 кадрах/с: '+(kind||'пешком'),()=>{
+        const ref=drive(kind,60);
+        assert.ok(ref.x>0&&ref.z>0);
+        for(const hz of [10,15,20,30]){
+            const p=drive(kind,hz);
+            assert.ok(Math.hypot(p.x-ref.x,p.z-ref.z)<.001);
+        }
+        if(kind){
+            assert.ok(drive(kind,30,.3).coast<ref.coast);
+            assert.ok(drive(kind,30,-.3).coast>ref.coast);
+        }
+    });
+}
+test('Падение с края и остаток времени приземления не зависят от длины кадра',()=>{
+    for(const hz of [10,30,60]){
+        const body=ctx.createBodyPhysics({floor:x=>x<0?1:0,steps:()=>[]});
+        const p={x:-.01,z:0};
+        body.update(p,0);
+        p.x=.6;
+        for(let i=0;i<hz*.2;i++)body.update(p,1/hz);
+        assert.equal(body.falling,true);
+        assert.ok(Math.abs(p.y-(1-4.9*.2*.2))<1e-6);
+        for(let i=0;i<Math.round(hz*.3);i++)body.update(p,1/hz);
+        assert.equal(p.y,0);
+        assert.equal(body.falling,false);
+        assert.ok(Math.abs(body.update(p,0).recover-(.38+Math.sqrt(2/9.8)-.5))<1e-6);
+        p.x=10;
+        assert.equal(body.update(p,.01).recover,0);
+    }
+});
+test('Быстрый спуск по ровному склону не считается прыжком',()=>{
+    const body=ctx.createBodyPhysics({floor:x=>1-.8*x,steps:()=>[]});
+    const p={x:0,z:0};
+    body.update(p,0);p.x=1;
+    assert.equal(body.update(p,.15).falling,false);
+    assert.ok(Math.abs(p.y-.2)<1e-6);
+});
+test('Дополнительное дерево на границе чанков блокирует путь только до рубки',()=>{
+    const c=ctx.createCollision(),felled=new Set();
+    const chunks=new Map([['0,0',{solids:[{x:32,z:15,kind:0,scale:1,grove:true}]}]]);
+    c.add(ctx.frontierObstacles({size:32,prop:()=>null},chunks,felled));
+    assert.equal(c.free(32.4,15),false);
+    const path=c.route(30,15,32,15);
+    assert.ok(path.length>0);
+    const end=path.at(-1);
+    assert.ok(c.free(end.x,end.z)&&Math.hypot(end.x-32,end.z-15)<1);
+    assert.ok(c.route(30,15,34,15).length>1);
+    felled.add('32,15');
+    assert.equal(c.free(32,15),true);
+    assert.equal(c.route(30,15,34,15).length,1);
+});
+test('Нажатие на препятствие прямо под ногами всегда возвращает точку',()=>{
+    const c=ctx.createCollision();
+    c.add((a,b,d,e,out)=>out.push({x:0,z:0,hw:1,hd:.2}));
+    const path=c.route(0,-.5,0,-.42);
+    assert.ok(path.length>0&&c.free(path[0].x,path[0].z));
+});

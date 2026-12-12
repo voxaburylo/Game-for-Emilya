@@ -686,11 +686,14 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             const throttle=(pedals.gas?1:0)-(pedals.brake?1:0)+input.forward;
             const steer=pedals.steer+input.right;
             const steps=Math.max(1,Math.ceil(dt*60));
+            // Считаем путь каждого шага до остановки и смены направления.
+            let wheelTravel=0;
             for(let i=0;i<steps;i++){
                 const step=drive(dt/steps,throttle,steer,pedals.hand);
                 moved.dx+=step.dx;moved.dz+=step.dz;
+                wheelTravel+=Math.sign(car.v)*Math.hypot(step.dx,step.dz);
             }
-            spinWheels(Math.sign(car.v)*Math.hypot(moved.dx,moved.dz));
+            spinWheels(wheelTravel);
             ruts(dt,Math.hypot(moved.dx,moved.dz));
             // Подсказка: стоя на месте трактор не поворачивает.
             if(steer&&!throttle&&Math.abs(car.v)<.05){steerIdle+=dt;if(steerIdle>1.2&&!steerTold){steerTold=true;message('Трактор поворачивает только на ходу: жми «Газ» и руль вместе.');}}else steerIdle=0;
