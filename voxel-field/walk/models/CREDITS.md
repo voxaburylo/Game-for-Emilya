@@ -94,7 +94,7 @@ All Sketchfab models below are [CC BY 4.0](http://creativecommons.org/licenses/b
 - `rod.glb`: "Fishing Rod, Rigged and Animated" by Ergin ERYILDIR. [Source](https://sketchfab.com/3d-models/fishing-rod-rigged-and-animated-78991bf44cf54acb8660bef317d72c7a)
 - `float.glb`: "bobber, Fishing float" by usp05. [Source](https://sketchfab.com/3d-models/bobber-fishing-float-1228159338c74666aabdc0acd54f8ab6)
 - `lure.glb`: "Fishing lure Chubby 38 #3" by Zverev Kirill. [Source](https://sketchfab.com/3d-models/fishing-lure-chubby-38-3-209706089c414a73b4c2907f2d34024d)
-- Pier `pier.glb` (Poly Haven `modular_wooden_pier`), riverbed `bed-*.jpg` (Poly Haven `brown_mud_rocks_01`), skies `sky-*.jpg` baked from Poly Haven HDRIs `lakeside`, `resting_place`, `dresden_moat`, `golf_course_sunrise`, `qwantani_dusk_2`. [Poly Haven, CC0](https://polyhaven.com)
+- Pier `pier.glb` (Poly Haven `modular_wooden_pier`), bucket `wooden_bucket_01.glb` (Poly Haven `wooden_bucket_01`), riverbed `bed-*.jpg` (Poly Haven `brown_mud_rocks_01`), skies `sky-*.jpg` baked from Poly Haven HDRIs `lakeside`, `resting_place`, `dresden_moat`, `golf_course_sunrise`, `qwantani_dusk_2`. [Poly Haven, CC0](https://polyhaven.com)
 
 Added 12.12.2026 from packs the player downloaded himself (files in `walk/city/houses/`, textures shrunk to 512–1024 px WebP, normal maps dropped). Sketchfab pages and exact licenses still to be confirmed with the player:
 - `asia-tall`, `asia-shop`, `asia-mid`, `asia-low`, `asia-row`: cut out of "Asian buildings set" (Sketchfab).
