@@ -577,6 +577,8 @@ async function play() {
     softenBanks(world);
     // Площадки под дома на участках игроков (homestead.js): плавно, но не идеально ровно.
     if(typeof shapeHomePlots==='function')shapeHomePlots(world);
+    // Дороги у края долины лежат на ровном, а не на склоне (city.js).
+    if(typeof cityPlan!=='undefined')cityPlan.levelHomeRoads(world);
     world.frontier=createFrontier(world);
     const earth=forestEarth(world);globalThis.walkEarth=earth;
     const poses=(await (await getAsset('models/tool-poses.json')).json())[chosen];

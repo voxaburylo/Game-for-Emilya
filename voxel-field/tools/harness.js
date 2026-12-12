@@ -11,8 +11,10 @@ function load({roads=true}={}){
     run('city.js');
     run('frontier.js');
     run('river.js');
+    run('homestead.js');
     const world=JSON.parse(fs.readFileSync(path.join(WALK,'valley.json'),'utf8'));
     vm.runInContext('shapeMeadow',ctx)(world);vm.runInContext('softenBanks',ctx)(world);
+    vm.runInContext('shapeHomePlots',ctx)(world);vm.runInContext('cityPlan',ctx).levelHomeRoads(world);
     const field=vm.runInContext('createFrontier',ctx)(world);
     const plan=vm.runInContext('cityPlan',ctx),riverLevel=vm.runInContext('riverLevel',ctx);
     // District centres exactly as districts.js places them (moved off water).

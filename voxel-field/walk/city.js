@@ -137,6 +137,26 @@ const cityPlan=(()=>{
         }
         return h;
     }
+    // The roads start right at the edge of the home valley (its own height grid, which
+    // shape() never touches): level that grid under the roads too, or the asphalt lies on a
+    // slope there and the grass shows through it. Called after shapeHomePlots.
+    function levelHomeRoads(world){
+        const W=world.width,west=world.x-.5,north=world.z-.5,h=world.heights,pads=Object.values(world.homePads||{});
+        for(let j=0;j<world.depth;j++)for(let i=0;i<W;i++){
+            const x=west+i,z=north+j,hits=near(x,z);if(!hits.length)continue;
+            let y=.5+.5*h[j*W+i];const y0=y;
+            for(const r of hits.sort((a,b)=>(a.road.kind==='asphalt')-(b.road.kind==='asphalt')||b.d-a.d)){
+                const R=r.road,core=R.kind==='asphalt'?R.half+1.2:R.half+.8,blend=R.kind==='asphalt'?4:3;
+                if(r.d>=core+blend||r.bridge)continue;
+                let w=1-smooth(core,core+blend,r.d);
+                if(r.y>y)w*=smooth(riverLevel+.05,riverLevel+.45,y);
+                y+=(r.y-y)*w;
+            }
+            // A house pad of a player keeps its own height.
+            for(const p of pads){const g=Math.max(Math.abs(x-p.x),Math.abs(z-p.z))-6;if(g<3)y=y0+(y-y0)*smooth(0,3,g);}
+            h[j*W+i]=(y-.5)*2;
+        }
+    }
     const onBridge=(b,x,z)=>{const ox=x-b.a[0],oz=z-b.a[1];return [ox*b.dir.x+oz*b.dir.z,-ox*b.dir.z+oz*b.dir.x];};
     // Height of a bridge deck under (x,z), or null when not on one.
     function deck(x,z){
@@ -389,7 +409,7 @@ const cityPlan=(()=>{
         try{saved=typeof localStorage!=='undefined'&&JSON.parse(localStorage.getItem('riverside.city.v1')||'null');}catch{}
         setLayout(saved?.layout||defaultLayout());
     }
-    return {level,deckY,pad,street,key,samples,roads,dirt,bridges,ends,bridge,B0,B1,bdir,buildings,square,fountain,board,center,shape,deck,clear,paved,collide,nearest,near,inBound,
+    return {level,deckY,pad,street,key,samples,roads,dirt,bridges,ends,bridge,B0,B1,bdir,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,collide,nearest,near,inBound,
         styles,walls,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
         get layout(){return layout;},get revision(){return revision;}};
 })();
@@ -465,40 +485,62 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
 
     // ---------- road ribbons (draped on the ground, over the deck on a bridge) ----------
     // worldUV: the texture is laid by world position, so two roads that meet join without a seam.
+    // The ribbon has a row of vertices every ~0.6 m across and every ~0.5 m along, each on the
+    // ground: with only two edges a wide road hung over bumps and the grass showed through it.
     function ribbon(points,half,lift,material,uScale,vScale,from=-half,to=half,parent=root,worldUV=false){
+        const dense=[];
+        for(let i=0;i<points.length;i++){
+            const p=points[i],q=points[i+1];dense.push(p);
+            if(!q)break;
+            const n=Math.floor(Math.hypot(q.x-p.x,q.z-p.z)/.5);
+            for(let k=1;k<n;k++)dense.push({x:p.x+(q.x-p.x)*k/n,z:p.z+(q.z-p.z)*k/n});
+        }
+        points=dense;
+        const across=Math.max(1,Math.ceil((to-from)/.6)),row=across+1;
         const pos=[],uv=[],idx=[];let run=0;
         for(let i=0;i<points.length;i++){
             const a=points[Math.max(0,i-1)],b=points[Math.min(points.length-1,i+1)];
             let tx=b.x-a.x,tz=b.z-a.z;const tl=Math.hypot(tx,tz)||1;tx/=tl;tz/=tl;
             if(i)run+=Math.hypot(points[i].x-points[i-1].x,points[i].z-points[i-1].z);
-            for(const s of [from,to]){
-                const x=points[i].x-tz*s,z=points[i].z+tx*s;
+            for(let c=0;c<=across;c++){
+                const s=from+(to-from)*c/across,x=points[i].x-tz*s,z=points[i].z+tx*s;
                 pos.push(x,ground(x,z)+lift,z);
                 if(worldUV)uv.push(x/uScale,z/uScale);else uv.push((s-from)/uScale,run/vScale);
             }
-            if(i){const k=i*2;idx.push(k-2,k-1,k,k-1,k+1,k);}
+            if(i)for(let c=0;c<across;c++){const k=i*row+c,p=k-row;idx.push(p,p+1,k,p+1,k+1,k);}
         }
         const g=new THREE.BufferGeometry();
         g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
         g.setIndex(idx);g.computeVertexNormals();
         const m=new THREE.Mesh(g,material);m.matrixAutoUpdate=false;m.receiveShadow=true;parent.add(m);return m;
     }
-    // A rounded end: the road never stops with a square cut where another road begins.
-    function roundEnd(p,q,half,lift,material,uScale,parent){
-        const dx=p.x-q.x,dz=p.z-q.z,l=Math.hypot(dx,dz)||1,ux=dx/l,uz=dz/l,nx=-uz,nz=ux;
-        const pos=[p.x,ground(p.x,p.z)+lift,p.z],uv=[p.x/uScale,p.z/uScale],idx=[],n=12;
-        for(let k=0;k<=n;k++){
-            const a=Math.PI*k/n,c=Math.cos(a),s=Math.sin(a);
-            const x=p.x+(nx*c+ux*s)*half,z=p.z+(nz*c+uz*s)*half;
+    // A round patch on the ground (rings every ~0.6 m so it follows the bumps): a half circle
+    // for a road end (arc from a0 to a1 around direction p-q), a whole one for a road's square.
+    function groundFan(p,ux,uz,radius,lift,material,uScale,parent,a0,a1){
+        const nx=-uz,nz=ux,rings=Math.max(1,Math.ceil(radius/.6)),n=Math.max(12,Math.ceil((a1-a0)*radius/.6));
+        const pos=[p.x,ground(p.x,p.z)+lift,p.z],uv=[p.x/uScale,p.z/uScale],idx=[];
+        for(let r=1;r<=rings;r++)for(let k=0;k<=n;k++){
+            const a=a0+(a1-a0)*k/n,c=Math.cos(a),s=Math.sin(a),R=radius*r/rings;
+            const x=p.x+(nx*c+ux*s)*R,z=p.z+(nz*c+uz*s)*R;
             pos.push(x,ground(x,z)+lift,z);uv.push(x/uScale,z/uScale);
-            if(k)idx.push(0,k+1,k);
         }
+        const at=(r,k)=>r?1+(r-1)*(n+1)+k:0;
+        for(let k=0;k<n;k++)idx.push(0,at(1,k+1),at(1,k));
+        for(let r=1;r<rings;r++)for(let k=0;k<n;k++)idx.push(at(r,k),at(r,k+1),at(r+1,k),at(r,k+1),at(r+1,k+1),at(r+1,k));
         const g=new THREE.BufferGeometry();
         g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
         g.setIndex(idx);g.computeVertexNormals();
         // Wind the fan to face up whichever way the road runs.
-        if(g.attributes.normal.getY(0)<0){idx.reverse();g.setIndex(idx);g.computeVertexNormals();}
+        if(g.attributes.normal.getY(0)<0){
+            for(let i=0;i<idx.length;i+=3)[idx[i+1],idx[i+2]]=[idx[i+2],idx[i+1]];
+            g.setIndex(idx);g.computeVertexNormals();
+        }
         const m=new THREE.Mesh(g,material);m.matrixAutoUpdate=false;m.receiveShadow=true;parent.add(m);return m;
+    }
+    // A rounded end: the road never stops with a square cut where another road begins.
+    function roundEnd(p,q,half,lift,material,uScale,parent){
+        const dx=p.x-q.x,dz=p.z-q.z,l=Math.hypot(dx,dz)||1;
+        return groundFan(p,dx/l,dz/l,half,lift,material,uScale,parent,0,Math.PI);
     }
     // Paint on asphalt, but not where another road crosses or joins it.
     function markings(points,half,parent,others,withCentre=true){
@@ -518,9 +560,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
     const baseRoad=P.samples.filter(p=>p.x<=S.x0+.01);
     {
         const g=new THREE.Group();g.name='home-road';lanes.add(g);
-        ribbon(baseRoad,S.half,.045,mat.asphalt,7,7,-S.half,S.half,g,true);
-        roundEnd(baseRoad[0],baseRoad[1],S.half,.045,mat.asphalt,7,g);
-        roundEnd(baseRoad[baseRoad.length-1],baseRoad[baseRoad.length-2],S.half,.045,mat.asphalt,7,g);
+        ribbon(baseRoad,S.half,.055,mat.asphalt,7,7,-S.half,S.half,g,true);
+        roundEnd(baseRoad[0],baseRoad[1],S.half,.055,mat.asphalt,7,g);
+        roundEnd(baseRoad[baseRoad.length-1],baseRoad[baseRoad.length-2],S.half,.055,mat.asphalt,7,g);
         const trimmed=baseRoad.filter((p,i)=>i>2&&i<baseRoad.length-2);
         markings(trimmed,S.half,g,[]);
     }
@@ -950,7 +992,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
         const pierH=deckY-.8-1;
         for(const t of [-1/6,1/6])stone.box(bridge.half*2-.4,pierH,1.3,0,1+pierH/2,t*len,0,2.5);
         const endH=deckY-riverLevel+1.2;
-        for(const s of [-1,1])stone.box(bridge.half*2+1,endH,2.4,0,deckY-endH/2,s*(len/2+.5),0,2.5);
+        for(const s of [-1,1])stone.box(bridge.half*2+1,endH,2.4,0,deckY-.12-endH/2,s*(len/2+.5),0,2.5);
         stone.mesh(mat.stone,g).matrixAutoUpdate=true;
         for(const s of [-1,1]){
             iron.box(.07,.07,len,s*(bridge.half-.16),deckY+1.05,0);
@@ -984,10 +1026,17 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
     for(const r of P.dirt){
         const s=r.samples;let run=[];
         const flush=()=>{for(let k=0;k<run.length-1;k+=40)ribbon(run.slice(k,k+41),r.half,.035,dirtMat,3,3,-r.half,r.half,trails,true);run=[];};
-        for(const p of s){if(p.bridge){flush();continue;}run.push(p);}
+        // Next to a bridge the road goes on up to the planks (the ground there is the deck),
+        // so no strip of grass is left between the road and the bridge.
+        const toward=(p,b)=>{const dx=b.x-p.x,dz=b.z-p.z,l=Math.hypot(dx,dz)||1,k=Math.max(0,l-.4)/l;return {x:p.x+dx*k,z:p.z+dz*k};};
+        s.forEach((p,i)=>{
+            if(p.bridge){if(run.length)run.push(toward(run[run.length-1],p));flush();return;}
+            if(i&&s[i-1].bridge)run.push(toward(p,s[i-1]));
+            run.push(p);
+        });
         flush();
         // Where a dirt road leaves the asphalt, it widens a little and has a rounded mouth.
-        if(s.length>1)roundEnd(s[0],s[1],r.half,.035,dirtMat,3,trails);
+        if(s.length>1)groundFan(s[0],1,0,r.half*2,.035,dirtMat,3,trails,0,Math.PI*2);
         const a=s[Math.min(4,s.length-1)],b=s[Math.min(6,s.length-1)],ang=Math.atan2(b.x-a.x,b.z-a.z);
         const nx=Math.cos(ang),nz=-Math.sin(ang);
         signpost(a.x+nx*(r.half+.9),a.z+nz*(r.half+.9),ang+Math.PI/2,signTexture([['→ '+r.to,r.to.length>13?44:54]],'#5a4632'),1.7,trails);
@@ -1011,9 +1060,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
     }
     // Every dirt road ends on a little round square with the district's sign.
     for(const e of P.ends){
-        const disc=new THREE.Mesh(new THREE.CircleGeometry(e.r,28),dirtMat);
-        disc.geometry.attributes.uv.array.forEach((v,i,a)=>{a[i]=(v-.5)*e.r*2/3;});
-        disc.rotation.x=-Math.PI/2;disc.position.set(e.x,e.y+.04,e.z);trails.add(disc);
+        groundFan(e,1,0,e.r,.04,dirtMat,3,trails,0,Math.PI*2);
         signpost(e.x+e.r+.6,e.z,-Math.PI/2,signTexture([[e.name,e.name.length>13?46:58]],'#2f5d46'),1.9,trails);
     }
 
