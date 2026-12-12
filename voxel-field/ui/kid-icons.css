@@ -45,7 +45,7 @@ html body #friends-open .kid-emoji{display:none}
 #top-chips{position:fixed;z-index:6;left:50%;transform:translateX(-50%);top:max(10px,env(safe-area-inset-top));
     display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:6px;max-width:calc(100vw - 520px);pointer-events:none}
 #top-chips>*{pointer-events:auto}
-html body #top-chips>:is(#district-chip,#net-badge,#friends-open,#home-pick-chip){position:static!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;transform:none!important;margin:0!important}
+html body #top-chips>:is(#district-chip,#net-badge,#friends-open,#home-pick-chip,#health-badge){position:static!important;left:auto!important;right:auto!important;top:auto!important;bottom:auto!important;transform:none!important;margin:0!important}
 html body #top-chips>#friends-open{min-height:40px;padding:3px 12px 3px 4px!important;border-radius:999px!important}
 @media (max-width:900px){#top-chips{max-width:calc(100vw - 420px)}}
 /* узкий экран (телефон стоя): ряд под монетами, слева */
@@ -56,11 +56,11 @@ html body #top-chips>#friends-open{min-height:40px;padding:3px 12px 3px 4px!impo
     html body #top-chips>#friends-open{padding:3px 6px 3px 4px!important}
 }
 /* пока открыто окно — плашки прячем, чтобы не торчали из-под него */
-body:has(#goals-panel:not([hidden]),#hero-panel:not([hidden]),#cell-actions:not([hidden]),#life-menu[open],#landscape-menu:not([hidden]),#skills-panel:not([hidden]),#friends-panel[open],dialog[open]) #top-chips{visibility:hidden}
+body:has(#goals-panel:not([hidden]),#hero-panel:not([hidden]),#cell-actions:not([hidden]),#life-menu[open],#landscape-menu:not([hidden]),#skills-panel:not([hidden]),#friends-panel[open],dialog[open]) #top-chips{display:none!important}
 body:is(.home-picking,.city-dev) #top-chips{display:none}
 
 /* ---------- Выбор участка: игра под окном не мешает ---------- */
-body.home-picking :is(#goals-toggle,#hero-toggle,#family-bar,#life-menu,#gardening,#pad,#mood-bubble){visibility:hidden!important}
+body.home-picking :is(#goals-toggle,#hero-toggle,#family-bar,#life-menu,#gardening,#pad,#mood-bubble){display:none!important}
 
 /* ==========================================================================
    Подсказки картинками (kid-hints.js): картинка слева, палец-жест, цвет
@@ -108,10 +108,10 @@ html body #net-badge[data-net=copied]::after{content:"🔗✓";font-size:16px}
 #goals-panel .quest-daily li>span.kh-q::before{--icon-size:32px}
 #goals-panel .quest-chain summary>span.kh-q::before{display:none}
 /* всплывашка не закрывает открытое меню или окно — уходит под него */
-body:has(#life-menu[open],#goals-panel:not([hidden]),#hero-panel:not([hidden]),#cell-actions:not([hidden]),#landscape-menu:not([hidden]),dialog[open]) #quest-toast,body.bm-open #quest-toast{visibility:hidden!important}
+body:has(#life-menu[open],#goals-panel:not([hidden]),#hero-panel:not([hidden]),#cell-actions:not([hidden]),#landscape-menu:not([hidden]),dialog[open]) #quest-toast,body.bm-open #quest-toast{display:none!important}
 /* джойстик не торчит из-под открытого окна */
-body:has(#goals-panel:not([hidden]),#hero-panel:not([hidden]),#cell-actions:not([hidden])) #pad{visibility:hidden!important}
+body:has(#goals-panel:not([hidden]),#hero-panel:not([hidden]),#cell-actions:not([hidden])) #pad{display:none!important}
 /* окно «Задачи» не заезжает на монеты сверху (особенно телефон лёжа) */
 html body #goals-panel{max-height:min(680px,calc(100dvh - 140px))!important}
 /* низкий экран (телефон лёжа): пока открыто меню ☰, нижние кнопки прячем — меню их не накрывает */
-@media (max-height:500px){body:has(#life-menu[open]) :is(#hero-toggle,#goals-toggle,#pad,#mood-bubble){visibility:hidden!important}}
+@media (max-height:500px){body:has(#life-menu[open]) :is(#hero-toggle,#goals-toggle,#pad,#mood-bubble){display:none!important}}

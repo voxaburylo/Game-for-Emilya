@@ -18,7 +18,7 @@
         'sign-out':['arrow',null],
         'cdev-open':['tools',null]
     };
-    const CHIPS=['net-badge','district-chip','friends-open','home-pick-chip'];
+    const CHIPS=['net-badge','district-chip','friends-open','home-pick-chip','health-badge'];
     let dock=null;
     function fixMenu(){
         const card=document.querySelector('#life-menu>.life-card');if(!card)return;
@@ -42,7 +42,7 @@
             if(el&&el.parentElement!==dock)dock.append(el);
         }
         // держим порядок: друзья, район, связь, участок
-        const order=['friends-open','district-chip','net-badge','home-pick-chip'];
+        const order=['friends-open','district-chip','net-badge','health-badge','home-pick-chip'];
         let prev=null;
         for(const id of order){const el=document.getElementById(id);if(!el||el.parentElement!==dock)continue;
             if(prev?prev.nextSibling!==el:dock.firstChild!==el)dock.insertBefore(el,prev?prev.nextSibling:dock.firstChild);prev=el;}
