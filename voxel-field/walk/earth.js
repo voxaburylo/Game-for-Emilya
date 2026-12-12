@@ -601,7 +601,7 @@ function forestEarth(world){
     // How high a new foundation stands over the ground (Sims-like low plinth).
     const plinth=.35;
     function planFoundation(cells,edits,finish,keepFinish=false,heightAt=(x,z)=>surveyHeight(world,x,z)){
-        let highest=-Infinity,joining=null;
+        let highest=-Infinity,lowest=Infinity,joining=null;
         for(const {x,z} of cells){
             const key=x+','+z,existing=landscape.get(key);
             if(existing?.type!=='foundation'){
@@ -609,7 +609,7 @@ function forestEarth(world){
                 for(const dx of [-.5,0,.5])for(const dz of [-.5,0,.5]){
                     const y=heightAt(x+dx,z+dz);
                     if(y<water)return 'Край фундамента попадает в воду.';
-                    highest=Math.max(highest,y);
+                    highest=Math.max(highest,y);lowest=Math.min(lowest,y);
                 }
                 edits.set(key,{x,z,type:'foundation',finish,paid:true});
             }else if(!keepFinish&&foundationFinish(existing)!==finish){
@@ -624,6 +624,9 @@ function forestEarth(world){
         }
         const deck=joining??(highest+plinth);
         if(highest>deck-.12)return 'Грунт выше края фундамента. Сначала выровняй участок кистью.';
+        // no towers: where the ground can't be levelled (trees, stones, paths nearby) a steep
+        // slope would leave a foundation taller than a person on its low side
+        if(deck-lowest>1.2)return 'Здесь слишком крутой склон. Выбери место ровнее или выровняй землю кистью («Участок» → «Выровнять землю»).';
         for(const block of edits.values())block.deck=deck;
         return null;
     }
@@ -631,11 +634,20 @@ function forestEarth(world){
         if(!Object.hasOwn(landscapePrices,tool))return {count:0,cost:0};
         const edits=new Map(),willows=new Set([...landscape.values()].filter(v=>v.type==='willow'));
         if(Object.hasOwn(foundationFinishes,tool)){
-            const reason=planFoundation(cells,edits,foundationFinishes[tool]);
+            // the ground under new foundation blocks is levelled first, as for «Фундамент под комнату»
+            const xs=cells.map(c=>c.x),zs=cells.map(c=>c.z);
+            const level=cells.length?planLevel(Math.min(...xs),Math.max(...xs),Math.min(...zs),Math.max(...zs)):{edits:[]};
+            const reason=planFoundation(cells,edits,foundationFinishes[tool],false,level.heightAt);
             if(reason)return {count:0,cost:0,reason};
             if(preview){
                 const first=edits.values().next().value||landscapeAt(cells[0]?.x,cells[0]?.z);
                 return {count:edits.size,cost:edits.size*landscapePrices[tool],deck:first?.deck};
+            }
+            if(level.edits.length&&[...edits.keys()].some(k=>!landscape.get(k))){
+                const cost=buildPrice(edits.size*landscapePrices[tool]);
+                const parts=[{target:grades,edits:level.edits},{target:landscape,edits:Array.from(edits,([key,value])=>[key,landscape.get(key)??null,value])}];
+                const result=commit(parts,cost,tool);
+                return result.reason?{count:0,cost,reason:result.reason}:{count:edits.size,cost};
             }
         }else for(const {x,z} of cells){
             const key=x+','+z,old=landscape.get(key);
