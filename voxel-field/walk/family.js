@@ -426,6 +426,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         k.growth+=A.like?3:2;
         if(a!=='sleep'&&a!=='walk'){L.busy={act:a,until:now()+(A.run?9000:6000),face:uid};L.plan=null;}
         say(k,line);L.act=a;
+        if((a==='hug'||a==='talk')&&k.stage!=='baby')L.actor?.gesture?.('hug');
         if(uid===me){globalThis.Skills?.addXp?.('social',2);joy(`${A.e} ${k.name}: ${line}`);}
         touch(k);grow(k);sendState();paintCard(true);
     }
