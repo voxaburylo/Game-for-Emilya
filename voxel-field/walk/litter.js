@@ -229,10 +229,12 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,walkTo,mess
     };
     renderJob();
 
-    function deliver(where){
-        const n=st.bag.length,each=where==='dump'?litterDumpPay:litterBinPay;
-        if(!n||!earth.pay(-n*each))return;
-        st.bag=[];let text='Мусор сдан: '+n+' шт. · +₵ '+n*each;
+    // load — сколько штук сдаёт прицеп трактора (tractor.js); без него сдаётся мешок.
+    function deliver(where,load){
+        const n=load===undefined?st.bag.length:load,each=where==='dump'?litterDumpPay:litterBinPay;
+        if(!n||!earth.pay(-n*each))return false;
+        if(load===undefined)st.bag=[];
+        let text=(load===undefined?'Мусор сдан: ':'Прицеп разгружен: ')+n+' шт. · +₵ '+n*each;
         if(st.job){
             st.job.got=Math.min(litterJobNeed,st.job.got+n);
             if(st.job.got>=litterJobNeed&&earth.pay(-litterJobPay)){
@@ -243,7 +245,23 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,walkTo,mess
         st.delivered=(st.delivered||0)+n;save();renderJob();
         globalThis.Skills?.addXp?.('social',n);
         message(text+(where==='dump'?' Спасибо, что помогаешь держать округу в чистоте!':''));react?.('smile');
+        return true;
     }
+    // ---------- для трактора с прицепом (tractor.js) ----------
+    // Подобрать весь мусор в радиусе r от точки (не больше max штук); вернуть, что подобрали.
+    function grabNear(x,z,r,max){
+        const out=[];
+        for(const s of spots){
+            if(out.length>=max)break;
+            if(!s.obj||Math.hypot(s.x-x,s.z-z)>r)continue;
+            out.push(s.kind);st.picked[s.key]=Date.now();st.times[s.key]=(st.times[s.key]||0)+1;
+            root.remove(s.obj);s.obj=null;if(pending===s)pending=null;
+        }
+        if(out.length)save();
+        return out;
+    }
+    // Высыпать мешок (например, в прицеп): мешок пустеет, возвращается, что в нём было.
+    function takeBag(){const b=st.bag;st.bag=[];save();renderChip();return b;}
 
     // ---------- касание и подбор ----------
     let pending=null,picking=null,hinted=false;
@@ -302,5 +320,6 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,walkTo,mess
         for(let i=ri;i<rings.length;i++)rings[i].visible=false;
     }
     return {tap,update,cancel(){pending=null;picking=null;},get picking(){return picking;},spots,dump:D,
-        get bag(){return st.bag.length;},get job(){return st.job;}};
+        get bag(){return st.bag.length;},get job(){return st.job;},
+        grabNear,takeBag,deliverLoad:n=>deliver('dump',n),model,gate:()=>gate};
 }

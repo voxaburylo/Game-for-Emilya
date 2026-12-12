@@ -76,3 +76,7 @@ The litter and dump props are Poly Haven models converted to compact GLBs with 2
 - Flowerbed tulips, narcissus, anemone, ranunculus (`models/flowers/`): "Gardening flowers and tools pack" by assetfactory, Sketchfab (Sketchfab Standard licence).
 - Wild rocks (`wild_rock.mesh`, simplified; `models/rock.webp`, `models/rock-normal.webp`): "Low poly Rock pack" by assetfactory, https://sketchfab.com/3d-models/low-poly-rock-pack-550e34b3fb1e45fa9e55322a069b5e90 (Sketchfab Standard licence).
 - Bicycle and kick scooter (`models/ride/`): "City commute transport pack" by assetfactory, https://sketchfab.com/3d-models/city-commute-transport-pack-9fae31484d5446bc9b4411a86fbafe76 (Sketchfab Standard licence). Simplified.
+
+# Tractor and trailer
+
+The tractor (`tractor.glb`) is "David Brown 25D tractor" by Lassi Kaukonen (a photo scan) and the trailer (`trailer.glb`) is "tractor trailer_farm trailer_21_MB" by Mehdi Shahsavan, both on Sketchfab. They were simplified and converted to compact GLBs with 1024 px WebP textures. [Tractor source](https://sketchfab.com/3d-models/david-brown-25d-tractor-85720bad20b341ec8508ddbc84f11795) · [Trailer source](https://sketchfab.com/3d-models/tractor-trailer-farm-trailer-21-mb-e4cdf59e867a4e3ca1cd49cf19ca19c2) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)

@@ -1363,6 +1363,18 @@ ${groveShader}
     const litter=createLitter(THREE,scene,{earth,ground,field,city,collision,
         walkTo:p=>{fishing.interrupt();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();},
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
+    // Трактор и прицеп: покупка у «Сельхозтехника», езда, вывоз мусора на свалку (tractor.js).
+    const tractor=createTractor(THREE,scene,{ground,collision,litter,limit:field.limit,
+        message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
+        coins:()=>earth.family.coins,pay:n=>earth.pay(n)});
+    tractor.walkTo=(x,z)=>{fishing.interrupt();target=new THREE.Vector3(x,ground(x,z),z);};
+    tractor.onExit=spot=>{
+        if(!spot)return;
+        const p=resident.position;p.set(spot.x,floor(spot.x,spot.z),spot.z);
+        resident.rotation.set(0,resident.rotation.y,0);body.reset();motionState.stop();target=null;
+    };
+    globalThis.walkTractor=tractor;globalThis.walkLitter=litter;   // для проверки
+    let driveCamHold=0;const seatProbe=new THREE.Vector3();
     createEconomy(earth,{message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Звери не заходят в дома (даже в двери: держатся в стороне от фундамента) и
     // обходят всё твёрдое из общих столкновений (collision.js): мебель, курятник, забор,
@@ -1456,6 +1468,7 @@ ${groveShader}
         if(garden.enabled&&!camPan){garden.finish(fieldPoint(e));look=null;return;}
         if(camPan&&freeCam){look=null;return;}
         if(garden.building&&!furniture.active&&!decor.active){look=null;return;}
+        if(look.moved<7&&tractor.driving){look=null;return;}   // за рулём касания не ведут жителя
         if(look.moved<7) {
             const r=canvas.getBoundingClientRect();
             ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
@@ -1467,6 +1480,7 @@ ${groveShader}
             if(care.tap(ray,resident.position)){look=null;return;}
             if(pets?.tap(ray)){look=null;return;}
             if(farm.tap(ray,resident.position)){look=null;return;}
+            if(!garden.building&&tractor.tap(ray)){look=null;return;}
             if(garden.building){look=null;return;}
             const foundation=cottage.pickFoundation(ray,hit?.distance??Infinity);
             if(foundation&&!garden.axeMode){life.open(foundation,e);look=null;return;}
@@ -1576,6 +1590,9 @@ ${groveShader}
         const p=resident.position;
         if(f||h){target=null;berries.cancel();litter.cancel();acts.cancel();}
         if(city.busy)target=city.goal;
+        // За рулём трактора джойстик — газ и руль, житель сам не ходит.
+        const driving=tractor.driving;
+        if(driving){target=null;dx=dz=0;}
         let remaining=null;
         if(target){
             // Идём по нажатию: путь в обход мебели, стен и деревьев (collision.route).
@@ -1632,6 +1649,8 @@ ${groveShader}
                 resident.rotation.y+=clamp(Math.atan2(Math.sin(turn),Math.cos(turn)),-dt*9,dt*9);
             }
         }
+        tractor.update(dt,resident,{forward:driving?f:0,right:driving?h:0});
+        if(tractor.driving){const s=tractor.seat();p.x=s.x;p.z=s.z;resident.rotation.y=s.yaw+Math.PI;}
         city.update(dt,p,resident);
         estate.update(dt,p,camera);
         oddJobs.update(p);
@@ -1640,7 +1659,12 @@ ${groveShader}
         strideSpeed+=(measured-strideSpeed)*(-Math.expm1(-dt*12));
         const pace=strideSpeed;
         runningGait=pace>(runningGait?2.05:2.45);
-        yaw=followCamera.update(yaw,p.x-oldX,p.z-oldZ,dt,sceneTouched());
+        if(tractor.driving){
+            // Камера едет за трактором (после свайпа ждёт 2 секунды, потом снова встаёт сзади).
+            if(sceneTouched())driveCamHold=2;
+            else if((driveCamHold-=dt)<=0){const turn=tractor.seat().yaw-yaw;yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*(-Math.expm1(-dt*2.2));}
+            followCamera.pause();
+        }else yaw=followCamera.update(yaw,p.x-oldX,p.z-oldZ,dt,sceneTouched());
         stepSoil(p.x,p.z,movement.vx,movement.vz,dt);
         const floorY=floor(p.x,p.z),depthHere=riverLevel-floorY;
         const swimming=clamp((depthHere-.68)/.57,0,1);
@@ -1653,8 +1677,8 @@ ${groveShader}
             p.y=Math.max(floorY,height+(offset+impulse*dt)*decay);
             buoySpeed=(buoySpeed-7*impulse*dt)*decay;
             p.z=clamp(p.z+swimming*.09*dt,-field.limit,field.limit);
-        }else {body.update(p,dt,pace);buoySpeed=0;}
-        if(swimming>0||acts.acting)body.reset();
+        }else if(!tractor.driving){body.update(p,dt,pace);buoySpeed=0;}
+        if(swimming>0||acts.acting||tractor.driving)body.reset();
         garden.update(dt);fishing.update(now/1000);acts.update(dt);flowers.update();orchard.update(dt);
         const cast=fishing.cast;
         const landing=cast&&cast.landing;
@@ -1673,6 +1697,13 @@ ${groveShader}
             resident.position.y=work.floor;person.play(work.kind==='pickup'?'harvest':work.kind,24,dt,phase);
             if(work.kind==='chop')poseWoodAxe(person,axe,work.time);
             else fitGardenContacts(person,work,phase,ground);
+        }
+        else if(tractor.driving){
+            // Сидит на сиденье трактора: бедро на высоте сиденья (как на стуле в object-acts.js).
+            person.play('sit',24,dt);const s=tractor.seat();
+            resident.position.y=s.y;resident.updateMatrixWorld(true);
+            const thigh=person.joints?.thighl;
+            if(thigh){thigh.getWorldPosition(seatProbe);resident.position.y=s.y+.13-(seatProbe.y-s.y);}
         }
         else if(acts.pose(dt)){}
         else if(litter.picking){resident.rotation.y=litter.picking.yaw;person.play('harvest',24,dt,litter.picking.phase);}
@@ -1814,7 +1845,7 @@ ${groveShader}
         const aim=fishHeading-yaw;
         const heading=yaw+viewBlend*Math.atan2(Math.sin(aim),Math.cos(aim));
         const tilt=pitch+viewBlend*(.30-pitch);
-        const walkDistance=freeCam?9*buildZoom:11.5*zoomScale;
+        const walkDistance=freeCam?9*buildZoom:11.5*zoomScale*(tractor.driving?1.25:1);
         const desiredDistance=walkDistance+(4.6*fishZoom-walkDistance)*viewBlend;
         followDistance+=(desiredDistance-followDistance)*(-Math.expm1(-dt*10));
         const distance=followDistance*Math.cos(tilt),side=.54*viewBlend;
