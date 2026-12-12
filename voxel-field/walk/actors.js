@@ -42,27 +42,58 @@ async function loadForestActor(type, height, model=type, look=null) {
         bone:joints[n],position:new THREE.Vector3(),rotation:new THREE.Quaternion()
     })):[];
     let restoreContacts=false;
-    return {body,joints,react:kind=>expression?.react(kind),duration:name=>actions.get(clips[name]).getClip().duration,play(name,rate,dt,progress){
+    // Живой слой (дыхание, взгляд, эмоции) только у жителей.
+    const life=type==='resident'&&typeof AnimLayers!=='undefined'?AnimLayers.attach(scene,joints):null;
+    // Плавное смешивание: у каждого клипа свой вес, веса плавно перетекают к выбранному клипу.
+    // Ходьба, бег и стойка смешиваются дольше, чтобы шаг начинался и останавливался мягко.
+    const loco=new Set(['idle','walk','run']);
+    const weights=new Map([[running,1]]);
+    let runningName='idle',fade=.22;
+    const travelPair=()=>[actions.get(clips.walk),actions.get(clips.run)];
+    return {body,joints,life,react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress){
         if(restoreContacts)for(const b of contactBones){
             b.bone.position.copy(b.position);b.bone.quaternion.copy(b.rotation);
         }
+        life?.restore();
+        // Неизвестное действие (клипа ещё нет) показываем стойкой, а не ломаем игру.
+        if(!actions.get(clips[name]))name='idle';
         const action=actions.get(clips[name]);
         if(action!==running){
             const travel=name==='walk'||name==='run';
-            const previousTravel=running===actions.get(clips.walk)||running===actions.get(clips.run);
+            const previousTravel=runningName==='walk'||runningName==='run';
             const phase=running.time/running.getClip().duration;
-            action.reset().setEffectiveWeight(1).play();
+            if((weights.get(action)||0)<.02){action.reset();weights.set(action,weights.get(action)||0);}
+            action.enabled=true;action.play();
             if(travel&&previousTravel)action.time=phase*action.getClip().duration;
             if(name==='reel'||name==='dig'||name==='equip'||name==='plant'||name==='harvest'){action.setLoop(THREE.LoopOnce,1);action.clampWhenFinished=true;}
-            if(running)running.crossFadeTo(action,.22,false);
-            running=action;
+            fade=loco.has(name)&&loco.has(runningName)?(name==='idle'?.42:travel&&previousTravel?.35:.3):.22;
+            running=action;runningName=name;
         }
         action.timeScale=Math.max(.02,Math.min(2.6,rate/24));
         if(progress!==undefined){action.timeScale=0;action.time=Math.min(.999999,progress)*action.getClip().duration;}
+        // Веса: экспоненциально к цели, за время fade проходит ~95% пути.
+        const k=dt>0?1-Math.exp(-dt*3/fade):0;
+        let sum=0;
+        for(const [a,w] of weights){
+            const nw=w+((a===running?1:0)-w)*k;
+            if(a!==running&&nw<.004){a.stop();weights.delete(a);continue;}
+            weights.set(a,nw);sum+=nw;
+        }
+        for(const [a,w] of weights)a.setEffectiveWeight(w/sum);
+        // Ходьба и бег во время смешивания шагают в ногу.
+        const [walkA,runA]=travelPair();
+        if(walkA&&runA&&(running===walkA||running===runA)){
+            const other=running===walkA?runA:walkA;
+            if(weights.has(other))other.time=running.time/running.getClip().duration*other.getClip().duration;
+        }
         mixer.update(dt);expression?.update(dt);
         restoreContacts=name==='chop'||name==='harvest'||name==='plant'||name==='dig';
         if(restoreContacts)for(const b of contactBones){
             b.position.copy(b.bone.position);b.rotation.copy(b.bone.quaternion);
+        }
+        if(life){
+            const w=a=>a?(weights.get(a)||0)/sum:0;
+            life.apply(dt,w(actions.get(clips.idle)),w(walkA)+w(runA));
         }
     }};
 }
