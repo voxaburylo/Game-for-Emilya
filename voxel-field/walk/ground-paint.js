@@ -33,28 +33,45 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
         for(let j=Math.max(0,j0);j<Math.min(H,j1);j++)for(let i=Math.max(0,i0);i<Math.min(W,i1);i++)
             cells[4*(j*W+i)+channel]=255;
     }
+    // Мир может быть больше долины (усадьба в районе): красим только внутри долины и усадьбы,
+    // остальное всегда пусто. Каждая область размывается отдельно (с запасом по краям).
+    const regions=[];
+    {
+        const pad=8,rect=(x0r,z0r,x1r,z1r)=>{
+            const i0=Math.max(0,Math.floor((x0r-x0)*res)-pad),i1=Math.min(W,Math.ceil((x1r-x0)*res)+pad);
+            const j0=Math.max(0,Math.floor((z0r-z0)*res)-pad),j1=Math.min(H,Math.ceil((z1r-z0)*res)+pad);
+            regions.push([i0,i1,j0,j1]);
+        };
+        const V=world.valley||world,E=world.estate;
+        if(E){rect(V.x-.5,V.z-.5,V.x+V.width-1.5,V.z+V.depth-1.5);rect(E.x0-.5,E.z0-.5,E.x1+.5,E.z1+.5);}
+        else regions.push([0,W,0,H]);
+    }
     function blurChannel(channel,radius,out){
-        for(let k=0;k<W*H;k++)blur[k]=cells[4*k+channel];
+        for(const [i0,i1,j0,j1] of regions)blurRegion(channel,radius,out,i0,i1,j0,j1);
+    }
+    function blurRegion(channel,radius,out,i0,i1,j0,j1){
+        const last=i1-1,bottom=j1-1;
+        for(let j=j0;j<j1;j++)for(let i=i0;i<i1;i++){const k=j*W+i;blur[k]=cells[4*k+channel];}
         for(let pass=0;pass<2;pass++){
             const span=2*radius+1;
-            for(let j=0;j<H;j++){
+            for(let j=j0;j<j1;j++){
                 let sum=0;const row=j*W;
-                for(let i=-radius;i<=radius;i++)sum+=blur[row+Math.min(W-1,Math.max(0,i))];
-                for(let i=0;i<W;i++){
+                for(let i=-radius;i<=radius;i++)sum+=blur[row+Math.min(last,Math.max(i0,i0+i))];
+                for(let i=i0;i<i1;i++){
                     swap[row+i]=sum/span;
-                    sum+=blur[row+Math.min(W-1,i+radius+1)]-blur[row+Math.max(0,i-radius)];
+                    sum+=blur[row+Math.min(last,i+radius+1)]-blur[row+Math.max(i0,i-radius)];
                 }
             }
-            for(let i=0;i<W;i++){
+            for(let i=i0;i<i1;i++){
                 let sum=0;
-                for(let j=-radius;j<=radius;j++)sum+=swap[Math.min(H-1,Math.max(0,j))*W+i];
-                for(let j=0;j<H;j++){
+                for(let j=-radius;j<=radius;j++)sum+=swap[Math.min(bottom,Math.max(j0,j0+j))*W+i];
+                for(let j=j0;j<j1;j++){
                     blur[j*W+i]=sum/span;
-                    sum+=swap[Math.min(H-1,j+radius+1)*W+i]-swap[Math.max(0,j-radius)*W+i];
+                    sum+=swap[Math.min(bottom,j+radius+1)*W+i]-swap[Math.max(j0,j-radius)*W+i];
                 }
             }
         }
-        for(let k=0;k<W*H;k++)out[4*k+channel]=Math.round(blur[k]);
+        for(let j=j0;j<j1;j++)for(let i=i0;i<i1;i++){const k=j*W+i;out[4*k+channel]=Math.round(blur[k]);}
     }
     let signature='';
     function update(){

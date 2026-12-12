@@ -22,7 +22,7 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
     // crossing a chunk border, without loading neighbours or re-projecting trees.
     const px=4,pz=4,span=128,resolution=span*px;
     const tile=(x0,z0,side)=>({x0,z0,resolution:side*px,pixels:new Uint8Array((side*px)**2*2)});
-    const home=tile(world.x-8,world.z-8,span);
+    const home=tile((world.valley||world).x-8,(world.valley||world).z-8,span);
     const bounds=new THREE.Vector4(home.x0,home.z0,1/span,1/span);
     const output=new Uint8Array(resolution*resolution*4);
     const texture=new THREE.DataTexture(output,resolution,resolution,THREE.RGBAFormat);

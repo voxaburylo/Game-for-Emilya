@@ -426,7 +426,7 @@ async function mapWalk(world,earth,poses) {
         const viewW=(Math.abs(cosine)*w+Math.abs(sine)*h)/scale;
         const viewH=(Math.abs(sine)*w+Math.abs(cosine)*h)/scale;
         mapTiles.draw(ctx,x,z,viewW,viewH);
-        ctx.drawImage(atlas,world.x-.5,world.z-.5,world.width-1,world.depth-1);
+        ctx.drawImage(atlas,(world.valley||world).x-.5,(world.valley||world).z-.5,(world.valley||world).width-1,(world.valley||world).depth-1);
         drawGrading();
         drawCottageGardenMap(ctx,earth,ground,x,z,viewW,viewH,'ground');
         const digging=garden.action?.kind==='dig'?garden.action:null;
@@ -622,6 +622,8 @@ async function play() {
     if(typeof shapeHomePlots==='function')shapeHomePlots(world);
     // Дороги у края долины лежат на ровном, а не на склоне (city.js).
     if(typeof cityPlan!=='undefined')cityPlan.levelHomeRoads(world);
+    // Кто живёт в районе, тому к долине добавляется его усадьба: там тоже можно строить (homestead.js).
+    if(typeof expandHomeWorld==='function'){expandHomeWorld(world,savedHomeEstate());shapeEstatePads(world);}
     world.frontier=createFrontier(world);
     const earth=forestEarth(world);globalThis.walkEarth=earth;
     const poses=(await (await getAsset('models/tool-poses.json')).json())[chosen];
@@ -705,22 +707,33 @@ async function play() {
     const {width,depth,frontier:field} = world;
     const templates=new Map();
     const x0=world.x-.5, z0=world.z-.5;
+    // Долина у реки: её картинка земли, вода и песок. Если мир расширен усадьбой в районе,
+    // world больше долины, а рисуются только «живые» клетки (world.live).
+    const valley=world.valley||world,vx0=valley.x-.5,vz0=valley.z-.5;
+    const liveCell=(i,j)=>!world.live||world.live[j*width+i]===1;
     const ground=(x,z)=>surveyHeight(world,x,z);
     const floor=(x,z)=>earth.foundationAt(x,z)?.deck??ground(x,z);
     const vertices=[], uvs=[], triangles=[];
     const {cols,rows}=earth;
+    // Вершина нужна, если касается хотя бы одной «живой» клетки (иначе высоту не считаем: это долго).
+    const usedVertex=(i,j)=>{
+        if(!world.live)return true;
+        const ci=i>>1,cj=j>>1;
+        for(let b=cj-1;b<=cj;b++)for(let a=ci-1;a<=ci;a++)if(a>=0&&b>=0&&a<width-1&&b<depth-1&&world.live[b*width+a])return true;
+        return false;
+    };
     for(let j=0;j<rows;j++) for(let i=0;i<cols;i++) {
         const x=x0+i*.5,z=z0+j*.5;
-        vertices.push(x,ground(x,z),z);uvs.push(i/(cols-1),1-j/(rows-1));
+        vertices.push(x,usedVertex(i,j)?ground(x,z):0,z);uvs.push((x-vx0)/(valley.width-1),1-(z-vz0)/(valley.depth-1));
         const k=j*cols+i;
-        if(i%2===0&&j%2===0&&i+2<cols&&j+2<rows)triangles.push(k,k+2*cols,k+2,k+2,k+2*cols,k+2*cols+2);
+        if(i%2===0&&j%2===0&&i+2<cols&&j+2<rows&&liveCell(i/2,j/2))triangles.push(k,k+2*cols,k+2,k+2,k+2*cols,k+2*cols+2);
     }
     const terrain = new THREE.BufferGeometry();
     terrain.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
     terrain.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
     terrain.setAttribute('soilChurn',new THREE.BufferAttribute(new Float32Array(vertices.length/3),1));
     terrain.setIndex(triangles); terrain.computeVertexNormals();
-    const mask=riverSandMask(world),sandMask=new THREE.DataTexture(mask.bytes,mask.cols,mask.rows);
+    const mask=riverSandMask(world,valley),sandMask=new THREE.DataTexture(mask.bytes,mask.cols,mask.rows);
     sandMask.minFilter=sandMask.magFilter=THREE.LinearFilter;sandMask.needsUpdate=true;
     const [grain,sandAtlas]=await Promise.all([texture('soil-detail.jpg'),texture('models/river-sand.webp')]);
     grain.colorSpace=THREE.NoColorSpace; grain.wrapS=grain.wrapT=THREE.RepeatWrapping;
@@ -739,15 +752,39 @@ async function play() {
             float macro=texture2D(soilDetail,soilXZ*.019).r*.6+texture2D(soilDetail,soilXZ*.0071+.31).r*.4;
             diffuseColor.rgb*=mix(vec3(.86,.95,.80),vec3(1.10,1.04,.86),smoothstep(.32,.68,macro));
 `;
+    // Земля усадьбы в районе красится так же, как лес вокруг (код ниже, у outsideMaterial).
+    const wildFloor={floor:{value:null},path:{value:null}};
+    const wildGroundShader=()=>`
+            float weathering=texture2D(soilDetail,soilXZ*.073).r-.5;
+            float stone=smoothstep(.29,.53,incline+max(terrainPoint.y-35.,0.)*.015+weathering*.14);
+            vec3 groundColor=meadowMean;
+            if(stone>.001){
+                vec2 byX=sandMirror(terrainPoint.zy*.09),byZ=sandMirror(terrainPoint.xy*.09+.35);
+                vec3 cragX=texture2D(map,vec2(.012,.22)+byX*vec2(.22,.20)).rgb;
+                vec3 cragZ=texture2D(map,vec2(.012,.22)+byZ*vec2(.22,.20)).rgb;
+                groundColor=mix(groundColor,mix(cragZ,cragX,cliffSide),stone);
+            }
+            float snow=smoothstep(43.,54.,terrainPoint.y+weathering*4.)*(1.-incline);
+            groundColor=mix(groundColor,vec3(.81,.84,.83),snow);
+${groveShader}
+            float height=terrainPoint.y-${riverLevel.toFixed(2)};
+            float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
+            diffuseColor.rgb=riverSand(groundColor,soilXZ,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.));`;
     land.material.onBeforeCompile=shader=>{
         shader.uniforms.sandAtlas={value:sandAtlas};shader.uniforms.sandMask={value:sandMask};
         shader.uniforms.soilArt={value:soilArt};shader.uniforms.soilStroke={value:soilStroke};
         shader.uniforms.soilDetail={value:grain};shader.uniforms.bedMap={value:bedMap};
         paint.apply(shader);
-        shader.vertexShader='attribute float soilChurn;varying float disturbedDepth;varying vec2 soilXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;disturbedDepth=soilChurn;');
-        shader.fragmentShader=riverSandShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D bedMap;varying vec2 soilXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.uniforms.forestFloor=wildFloor.floor;shader.uniforms.forestPath=wildFloor.path;
+        shader.vertexShader='attribute float soilChurn;varying float disturbedDepth;varying vec2 soilXZ;varying float landY,landIncline,landCliff;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;disturbedDepth=soilChurn;landY=position.y;landIncline=1.-normal.y;landCliff=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
+        shader.fragmentShader=riverSandShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D bedMap;varying vec2 soilXZ;varying float landY,landIncline,landCliff;uniform sampler2D forestFloor,forestPath;const vec3 meadowMean=vec3(.157,.261,.072);\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
-            diffuseColor.rgb=riverSand(diffuseColor.rgb,soilXZ,texture2D(sandMask,vec2(vMapUv.x,1.-vMapUv.y)).rg);
+            vec2 valleyUV=(soilXZ-vec2(${vx0.toFixed(1)},${vz0.toFixed(1)}))/vec2(${(valley.width-1).toFixed(1)},${(valley.depth-1).toFixed(1)});
+            if(any(notEqual(valleyUV,clamp(valleyUV,0.,1.)))){
+                // Усадьба в районе: та же земля, что и в лесу вокруг (как outsideMaterial).
+                vec3 terrainPoint=vec3(soilXZ.x,landY,soilXZ.y);float incline=landIncline,cliffSide=landCliff;
+${wildGroundShader()}
+            }else diffuseColor.rgb=riverSand(diffuseColor.rgb,soilXZ,texture2D(sandMask,vec2(vMapUv.x,1.-vMapUv.y)).rg);
 ${paint.shader}
 ${groundDetailShader.replace('grit*.62','grit*.30')}
             vec2 cell=soilXZ-vec2(${x0.toFixed(1)},${z0.toFixed(1)});
@@ -795,8 +832,8 @@ ${paint.bedShader}
         t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
         waterNormals.value=t;
     });
-    const water = new THREE.Mesh(new THREE.PlaneGeometry(width-1,depth-1,width-1,depth-1),new THREE.MeshPhongMaterial({transparent:true,depthWrite:false,vertexColors:true,color:0xffffff,shininess:90,specular:0x1a1d1c,envMap:sky,reflectivity:0}));
-    water.rotation.x=-Math.PI/2; water.position.set(x0+(width-1)/2,riverLevel,z0+(depth-1)/2); scene.add(water);
+    const water = new THREE.Mesh(new THREE.PlaneGeometry(valley.width-1,valley.depth-1,valley.width-1,valley.depth-1),new THREE.MeshPhongMaterial({transparent:true,depthWrite:false,vertexColors:true,color:0xffffff,shininess:90,specular:0x1a1d1c,envMap:sky,reflectivity:0}));
+    water.rotation.x=-Math.PI/2; water.position.set(vx0+(valley.width-1)/2,riverLevel,vz0+(valley.depth-1)/2); scene.add(water);
     const waterVerts=water.geometry.getAttribute('position');
     let shoreRevision=null;
     function updateShore(){
@@ -1040,6 +1077,7 @@ ${paint.bedShader}
     const outsideMaterial=new THREE.MeshLambertMaterial({map:land.material.map});
     const [forestFloor,forestPath]=await Promise.all([texture('models/ground-forest.webp'),texture('models/ground-dirt.webp')]);
     for(const t of [forestFloor,forestPath])t.wrapS=t.wrapT=THREE.RepeatWrapping;
+    wildFloor.floor.value=forestFloor;wildFloor.path.value=forestPath;
     // The dense forest (frontier.js grove and trails): leaf litter under the trees and
     // earth footpaths, computed from the same curves that keep trees off the paths.
     const g=field.grove;
@@ -1070,8 +1108,8 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
             '#include <begin_vertex>\nterrainPoint=position;incline=1.-normal.y;cliffSide=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
         shader.fragmentShader=riverSandShader+'uniform sampler2D forestFloor,forestPath;const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             vec2 soilXZ=terrainPoint.xz;
-            vec2 span=vec2(${width-1}.0,${depth-1}.0);
-            vec2 homeUV=(soilXZ-vec2(${x0},${z0}))/span;
+            vec2 span=vec2(${valley.width-1}.0,${valley.depth-1}.0);
+            vec2 homeUV=(soilXZ-vec2(${vx0},${vz0}))/span;
             vec2 edge=clamp(homeUV,0.,1.);
             float blend=smoothstep(0.,5.,length((homeUV-edge)*span));
             // Project the rock onto the face of the cliff, including slopes parallel
@@ -1109,7 +1147,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const lawnPixels=(()=>{const img=land.material.map.image,c=document.createElement('canvas');c.width=img.width;c.height=img.height;
         const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(img,0,0);return {w:c.width,h:c.height,data:g.getImageData(0,0,c.width,c.height).data};})();
     const homeLawn=(x,z)=>{
-        const u=(x-x0)/(world.width-1),v=(z-z0)/(world.depth-1);
+        const u=(x-vx0)/(valley.width-1),v=(z-vz0)/(valley.depth-1);
+        if(u<0||v<0||u>1||v>1)return 1;   // усадьба в районе: обычная трава
         const i=Math.min(lawnPixels.w-1,Math.max(0,Math.floor(u*lawnPixels.w))),j=Math.min(lawnPixels.h-1,Math.max(0,Math.floor(v*lawnPixels.h)));
         const k=4*(j*lawnPixels.w+i),r=lawnPixels.data[k],g=lawnPixels.data[k+1],b=lawnPixels.data[k+2];
         return Math.max(0,Math.min(1,(g-Math.max(r*.97,b)-6)/18));
@@ -2037,9 +2076,10 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             camFocus.z=clamp(camFocus.z+p.z-oldZ,-field.limit,field.limit);
             camFocus.y=floor(camFocus.x,camFocus.z);
         }
-        const fc=freeCam?camFocus:p;
-        wilderness.update(fc.x,fc.z);
-        light.focus(fc.x,fc.z,wilderness.chunks);
+        // Пока выбираем участок в районе, лес и земля подгружаются вокруг того места.
+        const fc=freeCam?camFocus:p,pf=homePicker.focus()||fc;
+        wilderness.update(pf.x,pf.z);
+        light.focus(pf.x,pf.z,wilderness.chunks);
         if(grassRevision!==earth.revision+':'+earth.terrainRevision){grassRevision=earth.revision+':'+earth.terrainRevision;grassBlades.forget();}
         grassBlades.update(fc.x,fc.z);
         if(cast){
@@ -2107,7 +2147,21 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(!home){setTimeout(()=>homePicker.show(),900);return;}
         if(Math.hypot(p.x+4,p.z-36)<3){resident.position.set(home.x,ground(home.x,home.z),home.z);wilderness.update(home.x,home.z);}
     };
+    // Дом в районе, а мир построен без его усадьбы: перезапускаем игру (один раз),
+    // и тогда на своём участке можно копать, сажать и строить.
+    const reloadHome=()=>{
+        if(!homestead.loaded||!homestead.needsReload())return;
+        homestead.rememberHome();
+        let tries=0;try{tries=+sessionStorage.getItem('riverside.homeReload')||0;}catch{}
+        if(tries>=2)return;
+        try{sessionStorage.setItem('riverside.homeReload',String(tries+1));}catch{}
+        hint.textContent='Готовим твой участок…';hint.hidden=false;
+        setTimeout(()=>location.reload(),700);
+    };
+    homestead.onChange(reloadHome);
+    if(!homestead.needsReload())try{sessionStorage.removeItem('riverside.homeReload');}catch{}
     homestead.ready.then(()=>{
+        reloadHome();
         homePicker.chipState();
         if(homestead.loaded)return settleHome();
         hint.textContent='Нет связи с сервером: твой участок появится, когда вернётся интернет.';hint.hidden=false;

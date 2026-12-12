@@ -57,12 +57,12 @@ function createLand(THREE,scene,{earth,ground,world,message}){
     // ---------- куски земли у дома (клетки — целые метры, края на .5) ----------
     // Участки долины и их хозяева — в homestead.js (у каждого игрока свой участок).
     const H=globalThis.Homestead;
-    const homeLots=H?H.lots:homePlotGrid(world);
+    const homeLots=H?H.lots:allHomeLots(world);
     const homeLotAt=(x,z)=>{
         x=Math.round(x);z=Math.round(z);
         return homeLots.find(l=>x>=l.x0&&x<=l.x1&&z>=l.z0&&z<=l.z1)||null;
     };
-    const neighbours=(a,b)=>Math.abs(a.c-b.c)+Math.abs(a.r-b.r)===1;
+    const neighbours=H?H.neighbours:(a,b)=>(a.group||'home')===(b.group||'home')&&Math.abs(a.c-b.c)+Math.abs(a.r-b.r)===1;
 
     // ---------- участки под бизнес ----------
     const plan=typeof cityPlan==='undefined'?null:cityPlan;

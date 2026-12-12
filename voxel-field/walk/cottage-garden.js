@@ -100,6 +100,7 @@ function bankPlantPatch(world,earth,ground,chunks=null){
     }
     for(let row=1;row<world.depth-1;row++)for(let col=1;col<world.width-1;col++){
         const x=world.x+col,z=world.z+row;
+        if(world.live&&!world.live[row*world.width+col])continue;   // вне долины и усадьбы — лес (frontier)
         if(Math.abs(x-world.trail[row])<1.35||blocked.has(x+','+z))continue;
         const height=surveyHeight(field,x,z)-riverLevel,seed=hash(x,z,72);
         if(Math.hypot(x+4,z-36)<1.65)continue; // keep the initial landing clear

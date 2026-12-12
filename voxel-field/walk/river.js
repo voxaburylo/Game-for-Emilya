@@ -274,12 +274,12 @@ const sandBars=[
     {z:99,length:6.6,rise:2.45,side:-1}
 ];
 
-function riverSandMask(world){
-    const cols=(world.width-1)*4,rows=(world.depth-1)*4,bytes=new Uint8Array(cols*rows*4);
+function riverSandMask(world,rect=world){
+    const cols=(rect.width-1)*4,rows=(rect.depth-1)*4,bytes=new Uint8Array(cols*rows*4);
     // Sample the original deposit. Earthworks and planting draw over this layer.
     const survey={...world,earth:null};
     for(let row=0;row<rows;row++)for(let col=0;col<cols;col++){
-        const x=world.x-.5+(col+.5)/4,z=world.z-.5+(row+.5)/4;
+        const x=rect.x-.5+(col+.5)/4,z=rect.z-.5+(row+.5)/4;
         const height=surveyHeight(survey,x,z),k=(row*cols+col)*4;
         bytes[k]=Math.round(clamp((sandMargin(x,z,height)+1.5)/3,0,1)*255);
         bytes[k+1]=Math.round(clamp((height-riverLevel+.45)/1.45,0,1)*255);

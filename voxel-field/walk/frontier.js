@@ -20,8 +20,13 @@ function slideAround(x,z,oldX,oldZ,cx,cz,radius){
 
 function createFrontier(world){
     const size=32,limit=4096,types=['forest_oak','forest_birch','forest_pine','forest_spruce','wild_rock'];
-    const west=world.x-.5,north=world.z-.5,east=west+world.width-1,south=north+world.depth-1;
-    const home=(x,z)=>x>=west&&x<=east&&z>=north&&z<=south;
+    // world.heights may cover a larger box than the valley (a district estate, homestead.js):
+    // «home» is the valley plus that estate only; the rest of the box is ordinary wild land.
+    const west=world.x-.5,north=world.z-.5;
+    const V=world.valley||world,vw=V.x-.5,vn=V.z-.5,ve=vw+V.width-1,vs=vn+V.depth-1,E=world.estate||null;
+    const home=(x,z)=>x>=vw&&x<=ve&&z>=vn&&z<=vs||!!E&&x>=E.x0-.5&&x<=E.x1+.5&&z>=E.z0-.5&&z<=E.z1+.5;
+    // No trees on the house pads of district plots, whoever lives there (homestead.js).
+    const padClear=(x,z)=>typeof estatePadAt==='function'&&estatePadAt(x,z,1);
     const within=(x,z)=>Math.abs(x)<=limit&&Math.abs(z)<=limit;
     const mix=(a,b,t)=>a+(b-a)*t;
     function smooth(a,b,x){const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);}
@@ -69,7 +74,7 @@ function createFrontier(world){
         h=Math.min(h,riverBank(Math.abs(x-channel)-2.4-(riverLevel-1.8)/.91,x,z,.91,riverLevel-1.8),
             riverBank(creek-(riverLevel-2.8)/.74,x,z,.74,riverLevel-2.8));
         if(keep>0)h+=(steep-h)*keep;
-        const rimX=Math.max(west,Math.min(east,x)),rimZ=Math.max(north,Math.min(south,z));
+        const rimX=Math.max(vw,Math.min(ve,x)),rimZ=Math.max(vn,Math.min(vs,z));
         const gap=Math.hypot(x-rimX,z-rimZ),blend=smooth(0,15,gap);
         const y=mix(.5+.5*world.heights[Math.round(rimZ-north)*world.width+Math.round(rimX-west)],h+.5,blend);
         return typeof cityPlan==='undefined'?y:cityPlan.shape(x,z,y,gap);
@@ -126,7 +131,7 @@ function createFrontier(world){
             const r=hash(gx*3+i,gz*3+j,57),x=gx*8+1+3*i+r%2,z=gz*8+1+3*j+Math.floor(r/5)%2;
             if(main&&Math.abs(main.x-x)<2&&Math.abs(main.z-z)<2)continue;
             const m=groveMask(x,z);
-            if(m<.3||(r>>3)%100>=96*m||trailDistance(x,z)<2.4||home(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z,3))continue;
+            if(m<.3||(r>>3)%100>=96*m||trailDistance(x,z)<2.4||home(x,z)||padClear(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z,3))continue;
             const y=height(x,z);
             if(y<riverLevel+1.15||y>38)continue;
             const patch=Math.sin(x*.05+1.3)+Math.cos(z*.043);
@@ -137,7 +142,7 @@ function createFrontier(world){
     }
     function prop(gx,gz){
         const r=hash(gx,gz,31),x=gx*8+1+r%6,z=gz*8+1+Math.floor(r/9)%6;
-        if(home(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z,3))return null;
+        if(home(x,z)||padClear(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z,3))return null;
         const y=height(x,z),roll=Math.floor(r/19)%100;
         if(y<riverLevel+.12)return null;
         const dense=groveMask(x,z);
@@ -172,7 +177,7 @@ function createFrontier(world){
         for(let j=0;j<4;j++)for(let i=0;i<4;i++){const p=prop(cx*4+i,cz*4+j);if(p)props.push(p);props.push(...extras(cx*4+i,cz*4+j));}
         return {cx,cz,x,z,heights,props};
     }
-    return {id:'riverside-v1',size,limit,within,home,height,mapHeight:(x,z)=>heightVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,prop,propAt,collide,hash,types,grove,mushroomMount,groveMask,trailDistance,trails};
+    return {id:'riverside-v1',size,limit,within,home,height,mapHeight:(x,z)=>heightVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,prop,extras,propAt,collide,hash,types,grove,mushroomMount,groveMask,trailDistance,trails};
 }
 
 // Reprioritize from the current position, including after fast travel. Never keep

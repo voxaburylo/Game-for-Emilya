@@ -278,7 +278,7 @@ function forestEarth(world){
             if((localStorage.getItem(storage)??null)!==lastSave){
                 globalThis.location?.reload();return false;
             }
-            const next=JSON.stringify({family,piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],walls:[...walls.values()],beds:[...beds.values()],grades:Array.from(graded,k=>[k,grades[k]]),scraped:[...scraped],cells:Array.from(changed,k=>[k,delta[k]]),pending});
+            const next=JSON.stringify({family,piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],walls:[...walls.values()],beds:[...beds.values()],grades:Array.from(graded,k=>[k,grades[k]]),scraped:[...scraped],cells:Array.from(changed,k=>[k,delta[k]]),grid:[left,top,cols],pending});
             localStorage.setItem(storage,next);lastSave=next;return true;
         }catch{return false;}
     }
@@ -397,8 +397,14 @@ function forestEarth(world){
         }
         return points;
     }
+    // Мир может быть больше долины (усадьба в районе): править землю можно только в долине
+    // и усадьбе, не ближе m метров к их краю (там земля сходится с лесом вокруг).
+    function inHome(x,z,m){
+        const f=world.frontier;if(!f||!world.estate)return true;
+        return f.home(x-m,z-m)&&f.home(x+m,z-m)&&f.home(x-m,z+m)&&f.home(x+m,z+m);
+    }
     function gradeable(x,z){
-        if(x<left+2||z<top+2||x>left+(cols-1)*.5-2||z>top+(rows-1)*.5-2)return false;
+        if(x<left+2||z<top+2||x>left+(cols-1)*.5-2||z>top+(rows-1)*.5-2||!inHome(x,z,2))return false;
         if(surveyHeight(world,x,z)<water)return false;
         // Preserve the shared rim of occupied cells as well as their centres.
         for(let j=Math.ceil(z-1);j<=z+1;j++)for(let i=Math.ceil(x-1);i<=x+1;i++){
@@ -542,7 +548,7 @@ function forestEarth(world){
     function workable(x,z,ignoreTree=null){
         if(foundationAt(x,z))return false;
         if(piles.has(Math.round(x)+','+Math.round(z)))return false;
-        if(x<left+3||z<top+3||x>left+(cols-1)*.5-3||z>top+(rows-1)*.5-3)return false;
+        if(x<left+3||z<top+3||x>left+(cols-1)*.5-3||z>top+(rows-1)*.5-3||!inHome(x,z,3))return false;
         if(surveyHeight(world,x,z)<water||offset(x,z)<-.88)return false;
         return !world.plants.some(([px,pz,type])=>((type.startsWith('forest_')&&!felled.has(px+','+pz)&&ignoreTree!==px+','+pz)||type==='wild_rock')&&Math.hypot(px-x,pz-z)<1);
     }
@@ -1081,11 +1087,22 @@ function forestEarth(world){
                 if(valid(n))family[group][key]=group==='satiety'?Math.min(100,n):n;
             }
         }
-        for(const [k,v] of data?.grades||[]){
+        // Номера клеток зависят от размера мира (у живущих в районе он больше долины).
+        // Старые сохранения — по сетке долины; переводим номер через координаты.
+        const V=world.valley||world,grid=Array.isArray(data?.grid)&&data.grid.length===3&&data.grid.every(Number.isFinite)?data.grid:[V.x-.5,V.z-.5,2*(V.width-1)+1];
+        const same=grid[0]===left&&grid[1]===top&&grid[2]===cols;
+        const remap=k=>{
+            if(same||!Number.isInteger(k))return k;
+            const i=Math.round((grid[0]+(k%grid[2])*.5-left)*2),j=Math.round((grid[1]+Math.floor(k/grid[2])*.5-top)*2);
+            return i<0||j<0||i>=cols||j>=rows?-1:j*cols+i;
+        };
+        for(let [k,v] of data?.grades||[]){
+            k=remap(k);
             if(Number.isInteger(k)&&k>=0&&k<grades.length&&Number.isFinite(v)){grades[k]=v;graded.add(k);}
         }
         for(const c of data?.scraped||[])if(typeof c==='string'&&/^-?\d+,-?\d+$/.test(c))scraped.add(c);
-        for(const [k,v] of data?.cells||[]){
+        for(let [k,v] of data?.cells||[]){
+            k=remap(k);
             if(Number.isInteger(k)&&k>=0&&k<delta.length&&Number.isFinite(v)&&v>=-1&&v<100){delta[k]=v;changed.add(k);}
         }
         for(const bed of data?.beds||[]){
@@ -1963,6 +1980,7 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
             for(let j=0;j<h;j++)for(let i=0;i<w;i++){
                 const cell=j*w+i,k=(j*stride+i)*2,sw=k+2*stride,se=sw+2,ne=k+2;
                 offsets[cell]=indices.length;
+                if(world.live&&!world.live[j*world.width+i])continue;   // лес вокруг рисует frontier
                 const bed=earth.bedAt(world.x+i,world.z+j);
                 if(bed){
                     const start=patchStarts.get(bed);
