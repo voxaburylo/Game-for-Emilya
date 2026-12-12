@@ -549,17 +549,35 @@ body:is(.home-picking,.city-dev) #home-pick-chip{display:none!important}`;docume
         camera.updateMatrixWorld();
         if(!open)return;
         const w=host.clientWidth,h=host.clientHeight;
+        const lo=top.getBoundingClientRect().bottom+6,hi=bottom.getBoundingClientRect().top-6;
+        const tagsList=[];
         for(const l of placeLots(place.id)){
             const b=buttons.get(l.id);if(!b)continue;
             // Подпись — посередине участка (если там вода — над площадкой под дом).
             let p={x:(l.x0+l.x1)/2,z:(l.z0+l.z1)/2};
             if(ground(p.x,p.z)<riverLevel+.3&&(world.homePads?.[l.id]||l.pad))p=world.homePads?.[l.id]||l.pad;
             v.set(p.x,ground(p.x,p.z)+1,p.z).project(camera);
-            // Подпись не уходит под окна сверху и снизу.
-            const lo=top.getBoundingClientRect().bottom+22,hi=bottom.getBoundingClientRect().top-22;
-            b.style.left=((v.x+1)/2*w)+'px';b.style.top=Math.max(lo,Math.min(hi,(1-v.y)/2*h))+'px';
-            b.style.visibility=v.z<1?'':'hidden';
+            if(!b._w){b._w=b.offsetWidth;b._h=b.offsetHeight;}
+            tagsList.push({b,x:(v.x+1)/2*w,y:(1-v.y)/2*h,w:b._w+6,h:b._h+4,hidden:v.z>=1});
         }
+        // Подписи не налезают друг на друга и не уходят под окна сверху и снизу:
+        // раздвигаем пересекающиеся пары по той оси, где нужно сдвинуть меньше.
+        const fit=t=>{t.x=Math.max(t.w/2+4,Math.min(w-t.w/2-4,t.x));t.y=Math.max(lo+t.h/2,Math.min(hi-t.h/2,t.y));};
+        tagsList.forEach(fit);
+        for(let n=0;n<30;n++){
+            let moved=false;
+            for(let i=0;i<tagsList.length;i++)for(let j=i+1;j<tagsList.length;j++){
+                const a=tagsList[i],c=tagsList[j];
+                const ox=(a.w+c.w)/2-Math.abs(a.x-c.x),oy=(a.h+c.h)/2-Math.abs(a.y-c.y);
+                if(ox<=0||oy<=0)continue;
+                moved=true;
+                if(ox<oy*1.6){const d=(ox/2+.5)*(a.x<c.x?-1:1);a.x+=d;c.x-=d;}
+                else{const d=(oy/2+.5)*(a.y<c.y?-1:1);a.y+=d;c.y-=d;}
+                fit(a);fit(c);
+            }
+            if(!moved)break;
+        }
+        for(const t of tagsList){t.b.style.left=t.x+'px';t.b.style.top=t.y+'px';t.b.style.visibility=t.hidden?'hidden':'';}
     }
     // Куда грузить лес и землю, пока открыт выбор (место может быть далеко от жителя).
     const focus=()=>open?{x:place.cx,z:place.cz}:null;
