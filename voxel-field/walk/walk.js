@@ -6,10 +6,32 @@ const stick = pad.querySelector('i');
 const hint = document.querySelector('#hint');
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
-async function getAsset(url) {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error('Не удалось загрузить ' + url);
-    return response;
+async function getAsset(url,format='json') {
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),20000);
+    try{
+        const response=await fetch(url,{signal:controller.signal});
+        if(!response.ok)throw new Error('Не удалось загрузить '+url);
+        // Keep the timeout active while the body is streaming.
+        return await response[format]();
+    }catch(error){
+        if(controller.signal.aborted)throw new Error('Истекло время ожидания файла '+url+'.');
+        throw error;
+    }finally{clearTimeout(timer);}
+}
+
+function recovery(message){
+    statusBox.hidden=false;
+    document.querySelector('#load-stage').textContent=message;
+    if(statusBox.querySelector('button'))return;
+    const retry=document.createElement('button');
+    retry.textContent='Повторить';retry.onclick=()=>location.reload();
+    statusBox.append(document.createElement('br'),retry);
+    if(location.hash!=='#map'){
+        const map=document.createElement('button');
+        map.textContent='Открыть карту';map.onclick=()=>location.replace('#map');
+        statusBox.append(map);
+    }
 }
 
 function geometry(buffer) {
@@ -28,12 +50,11 @@ function geometry(buffer) {
 function residentMotion(){
     let vx=0,vz=0,travel=0;
     function stop(){vx=vz=travel=0;}
-    function update(dx,dz,remaining,depth,dt){
+    function advance(dx,dz,remaining,depth,dt,ride){
         const pressure=Math.min(1,Math.hypot(dx,dz));
         const swim=clamp((depth-.68)/.57,0,1);
         if(pressure<.04)travel=0;
         else travel+=dt;
-        const ride=globalThis.walkRide?.gait?.();   // на велосипеде/самокате быстрее (ride.js)
         const walk=ride?ride.walk:1.65,run=ride?ride.run:4.85;
         const near=remaining===null?1:clamp((remaining-1.0)/4,0,1);
         const effort=remaining===null?clamp((pressure-.55)/.45,0,1):near;
@@ -49,28 +70,33 @@ function residentMotion(){
                 const speed=Math.max(0,previous-9*dt);
                 const ratio=previous>0?speed/previous:0;
                 vx*=ratio;vz*=ratio;travel=0;
-                return {vx,vz,speed};
+                return;
             }
             const heading=previous>.001?Math.atan2(vx,vz):Math.atan2(dx,dz);
             const turn=Math.atan2(dx,dz)-heading;
             const angle=Math.atan2(Math.sin(turn),Math.cos(turn));
             const reversing=pressure>=.04 && Math.abs(angle)>2.25 && previous>.4;
-            const goal=pressure<.04||reversing?0:wanted;
-            const drag=ride.drag+.14*previous*previous;
-            const rate=reversing?6.5:pressure<.04?drag:ride.acceleration;
-            const speed=previous+clamp(goal-previous,-rate*dt,rate*dt);
+            let speed;
+            if(pressure<.04){
+                // Накат по уклону колёс. Стоящий транспорт сам не трогается.
+                const resistance=ride.drag+.14*previous*previous+6.5*clamp(ride.grade||0,-.6,.6);
+                speed=previous>0?clamp(previous-resistance*dt,0,Math.max(previous,run)):0;
+            }else{
+                const rate=reversing?6.5:ride.acceleration;
+                speed=previous+clamp((reversing?0:wanted)-previous,-rate*dt,rate*dt);
+            }
             const limit=ride.turnRate*dt/(1+previous*.16);
             const yaw=heading+(pressure>=.04?clamp(angle,-limit,limit):0);
             vx=Math.sin(yaw)*speed;vz=Math.cos(yaw)*speed;
-            return {vx,vz,speed};
+            return;
         }
         if(remaining===null){
             // Manual steering changes heading immediately, while stride speed eases up.
             if(pressure<.04){
                 // Отпустили кнопку: не замираем мгновенно, а за пару шагов (с бега ~0.3 с).
                 const was=Math.hypot(vx,vz),left=Math.max(0,was-18*dt);
-                if(left<.05){stop();return {vx:0,vz:0,speed:0};}
-                vx*=left/was;vz*=left/was;return {vx,vz,speed:left};
+                if(left<.05){stop();return;}
+                vx*=left/was;vz*=left/was;return;
             }
             // Поворот плавный: на бегу резко назад — сначала тормозим, потом разгон.
             // Небольшие повороты (до ~60°) — почти сразу, чтобы управление не «плыло».
@@ -87,13 +113,25 @@ function residentMotion(){
                 // крутой разворот: гасим скорость (около 0.3 с с бега)
                 const brake=Math.max(0,previous-18*dt);vx*=brake/previous;vz*=brake/previous;
             }
-            return {vx,vz,speed:Math.hypot(vx,vz)};
+            return;
         }
         const diff=Math.hypot(tx-vx,tz-vz);
         const acceleration=pressure<.04?14:swim>.5?4.4:6.2;
         const factor=diff?Math.min(1,dt*acceleration/diff):1;
         vx+=(tx-vx)*factor;vz+=(tz-vz)*factor;
-        return {vx,vz,speed:Math.hypot(vx,vz)};
+    }
+    function update(dx,dz,remaining,depth,dt){
+        const ride=globalThis.walkRide?.gait?.();
+        // Интегрируем пройденный путь, а не умножаем конечную скорость на весь кадр.
+        const n=Math.max(1,Math.ceil(dt*60)),step=dt/n;
+        let x=0,z=0;
+        for(let i=0;i<n;i++){
+            const ax=vx,az=vz;
+            advance(dx,dz,remaining,depth,step,ride);
+            x+=(ax+vx)*.5;z+=(az+vz)*.5;
+        }
+        x/=n;z/=n;
+        return {vx:x,vz:z,speed:Math.hypot(x,z)};
     }
     return {update,stop};
 }
@@ -229,10 +267,12 @@ function bindScenePointers(canvas, single, orbit){
     }
     canvas.onpointerup=e=>finish(e,false);
     canvas.onpointercancel=canvas.onlostpointercapture=e=>finish(e,true);
-    window.addEventListener('blur',()=>{
-        single.cancel();
+    function resetGesture(){
+        if(contacts.size&&!cameraGesture)single.cancel();
         contacts.clear();cameraGesture=false;
-    });
+    }
+    window.addEventListener('blur',resetGesture);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)resetGesture();});
     return ()=>contacts.size>0;
 }
 
@@ -287,7 +327,7 @@ async function mapWalk(world,earth,poses) {
     const logIcon=new Image();logIcon.src='models/wood-log.webp';
     const axeIcon=new Image();axeIcon.src='models/wood-axe.webp';
     const motion=new Image();motion.src='map-motion.webp';
-    const [tackle]=await Promise.all([getAsset('map-tackle.json').then(r=>r.json()),sprites.decode(),atlas.decode(),motion.decode()]);
+    const [tackle]=await Promise.all([getAsset('map-tackle.json'),sprites.decode(),atlas.decode(),motion.decode()]);
     const animalRows={husky:4,horse:5,deer:6,stag:7,fox:8,wolf:9};
     const cycles={idle:0,walk:1,run:2,browse:3};
     let stridePhase=0,swimPhase=0,facing=1;
@@ -613,8 +653,13 @@ async function play() {
     warmStart();
     const chosen=await ResidentChoice.choose();
     const stage=document.querySelector('#load-stage');
+    // Third-party texture and actor loaders can stall independently of fetch.
+    const slowStart=setTimeout(()=>{
+        if(!statusBox.hidden&&!statusBox.querySelector('button'))
+            recovery('Загрузка затянулась. Можно подождать или повторить попытку.');
+    },45000);
     stage.textContent='Загружаем участок…';
-    const world = await (await getAsset('valley.json')).json();
+    const world = await getAsset('valley.json');
     shapeMeadow(world);
     // Пологие берега реки (river.js) — до площадок, чтобы они считались по новым берегам.
     softenBanks(world);
@@ -626,16 +671,24 @@ async function play() {
     if(typeof expandHomeWorld==='function'){expandHomeWorld(world,savedHomeEstate());shapeEstatePads(world);}
     world.frontier=createFrontier(world);
     const earth=forestEarth(world);globalThis.walkEarth=earth;
-    const poses=(await (await getAsset('models/tool-poses.json')).json())[chosen];
+    const poses=(await getAsset('models/tool-poses.json'))[chosen];
     if(window.location.hash==='#map')return mapWalk(world,earth,poses);
-    const mobile=Math.min(screen.width,screen.height)<760 || /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-        (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+    const mobile=mobileViewport()||(limitedGraphicsDevice()&&graphicsMode()!=='high');
     let renderer;
-    try { renderer = new THREE.WebGLRenderer({antialias:!mobile, alpha:false, powerPreference:'low-power'}); }
+    try { renderer = new THREE.WebGLRenderer({antialias:!mobile||(!limitedGraphicsDevice()&&graphicsMode()==='ultra'), alpha:false,
+        powerPreference:graphicsMode()==='ultra'?'high-performance':'low-power'}); }
     catch { return mapWalk(world,earth,poses); }
+    if(!renderer.capabilities.isWebGL2&&(!renderer.capabilities.floatVertexTextures||
+        !renderer.extensions.has('ANGLE_instanced_arrays')||!renderer.extensions.has('OES_element_index_uint'))){
+        renderer.dispose();
+        return mapWalk(world,earth,poses);
+    }
+    enableLegacySkinning(THREE,renderer);
+    let lost=false;
     renderer.domElement.addEventListener('webglcontextlost',event=>{
         event.preventDefault();
-        window.location.replace('#map');
+        lost=true;
+        recovery('Прервана работа 3D. Перезапустите игру или откройте карту.');
     },{once:true});
     const graphics=attachRenderQuality(renderer,host,mobile);
     // Real sun shadows: a soft shadow map that travels with the resident.
@@ -666,6 +719,7 @@ async function play() {
     sun.position.set(-40,70,22); scene.add(sun); scene.add(sun.target);
     sun.castShadow=renderer.shadowMap.enabled;
     sun.shadow.mapSize.set(2048,2048);
+    const drawWorld=createWorldRenderer(THREE,renderer,scene,camera,sun);
     const shadowReach=28;
     Object.assign(sun.shadow.camera,{left:-shadowReach,right:shadowReach,top:shadowReach,bottom:-shadowReach,near:1,far:170});
     sun.shadow.camera.updateProjectionMatrix();
@@ -680,14 +734,21 @@ async function play() {
         });
         land.receiveShadow=true;shadowsReady=true;
     }
+    const shadowRight=new THREE.Vector3(),shadowUp=new THREE.Vector3();
     function followSun(p){
         if(!sun.castShadow)return;
         if(!shadowsReady)castShadows();
-        const step=2*shadowReach/sun.shadow.mapSize.x*4;
-        const x=Math.round(p.x/step)*step,z=Math.round(p.z/step)*step,y=p.y;
+        const step=2*shadowReach/sun.shadow.mapSize.x;
         sunDir.copy(sun.userData.dir||(sun.userData.dir=sun.position.clone().normalize()));
-        sun.target.position.set(x,y,z);
-        sun.position.set(x+sunDir.x*90,y+sunDir.y*90,z+sunDir.z*90);
+        // Align in shadow-camera space. Snapping world XZ still shifts the texels
+        // sideways when the resident climbs a slope or the sun is oblique.
+        shadowRight.crossVectors(sun.shadow.camera.up,sunDir).normalize();
+        shadowUp.crossVectors(sunDir,shadowRight);
+        const u=shadowRight.dot(p),v=shadowUp.dot(p);
+        sun.target.position.copy(p)
+            .addScaledVector(shadowRight,Math.round(u/step)*step-u)
+            .addScaledVector(shadowUp,Math.round(v/step)*step-v);
+        sun.position.copy(sun.target.position).addScaledVector(sunDir,90);
     }
     const textureLoader = new THREE.TextureLoader();
     const textures = new Map();
@@ -779,12 +840,18 @@ ${groveShader}
         shader.vertexShader='attribute float soilChurn;varying float disturbedDepth;varying vec2 soilXZ;varying float landY,landIncline,landCliff;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;disturbedDepth=soilChurn;landY=position.y;landIncline=1.-normal.y;landCliff=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
         shader.fragmentShader=riverSandShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D bedMap;varying vec2 soilXZ;varying float landY,landIncline,landCliff;uniform sampler2D forestFloor,forestPath;const vec3 meadowMean=vec3(.157,.261,.072);\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
+            float turfMask;
             vec2 valleyUV=(soilXZ-vec2(${vx0.toFixed(1)},${vz0.toFixed(1)}))/vec2(${(valley.width-1).toFixed(1)},${(valley.depth-1).toFixed(1)});
             if(any(notEqual(valleyUV,clamp(valleyUV,0.,1.)))){
                 // Усадьба в районе: та же земля, что и в лесу вокруг (как outsideMaterial).
                 vec3 terrainPoint=vec3(soilXZ.x,landY,soilXZ.y);float incline=landIncline,cliffSide=landCliff;
 ${wildGroundShader()}
-            }else diffuseColor.rgb=riverSand(diffuseColor.rgb,soilXZ,texture2D(sandMask,vec2(vMapUv.x,1.-vMapUv.y)).rg);
+                            turfMask=smoothstep(.38,.82,clamp((margin+1.5)/3.,0.,1.))*(1.-stone)*(1.-snow);
+            }else{
+                vec2 shore=texture2D(sandMask,vec2(vMapUv.x,1.-vMapUv.y)).rg;
+                diffuseColor.rgb=riverSand(diffuseColor.rgb,soilXZ,shore);
+                turfMask=smoothstep(.38,.82,shore.r);
+            }
 ${paint.shader}
 ${groundDetailShader.replace('grit*.62','grit*.30')}
             vec2 cell=soilXZ-vec2(${x0.toFixed(1)},${z0.toFixed(1)});
@@ -835,6 +902,9 @@ ${paint.bedShader}
     const water = new THREE.Mesh(new THREE.PlaneGeometry(valley.width-1,valley.depth-1,valley.width-1,valley.depth-1),new THREE.MeshPhongMaterial({transparent:true,depthWrite:false,vertexColors:true,color:0xffffff,shininess:90,specular:0x1a1d1c,envMap:sky,reflectivity:0}));
     water.rotation.x=-Math.PI/2; water.position.set(vx0+(valley.width-1)/2,riverLevel,vz0+(valley.depth-1)/2); scene.add(water);
     const waterVerts=water.geometry.getAttribute('position');
+    // Keep the original topology for later terrain edits, but submit only wet
+    // faces. Leave a margin for waves and the rings made by a landing bobber.
+    const riverFaces=water.geometry.index.array.slice();
     let shoreRevision=null;
     function updateShore(){
         if(shoreRevision===earth.terrainRevision)return;
@@ -848,7 +918,15 @@ ${paint.bedShader}
             color.setXYZW(i,tint.r,tint.g,tint.b,riverAlpha(depthHere));
             bed.setX(i,gap);
         }
-        bed.needsUpdate=color.needsUpdate=true;
+        const index=water.geometry.index;
+        let n=0;
+        for(let i=0;i<riverFaces.length;i+=3){
+            const a=riverFaces[i],b=riverFaces[i+1],c=riverFaces[i+2];
+            if(Math.max(bed.getX(a),bed.getX(b),bed.getX(c))<-.4)continue;
+            index.array[n++]=a;index.array[n++]=b;index.array[n++]=c;
+        }
+        water.geometry.setDrawRange(0,n);
+        index.needsUpdate=bed.needsUpdate=color.needsUpdate=true;
     }
     water.geometry.setAttribute('color',new THREE.BufferAttribute(new Float32Array(waterVerts.count*4),4));
     water.geometry.setAttribute('riverBed',new THREE.BufferAttribute(new Float32Array(waterVerts.count),1));
@@ -943,6 +1021,9 @@ ${paint.bedShader}
             // Мелкая рябь: три слоя карты нормалей плывут в разные стороны, поэтому нет полос.
             float gust=clamp(surfaceWind,0.,1.);
             vec3 ripple=riverRipples(riverXZ,forestTime);
+            // As the ripples get smaller than a pixel, keep the large swell.
+            float detail=1.-smoothstep(10.,48.,vViewPosition.z);
+            ripple.xy*=mix(.24,1.,detail);
             normal=normalize(normal+mat3(viewMatrix)*vec3(ripple.x,0.,ripple.y)*(.34+.34*gust));
         `).replace('#include <opaque_fragment>',`
             // Вода как в жизни: под прямым взглядом видно дно и толщу,
@@ -958,9 +1039,9 @@ ${paint.bedShader}
             #endif
             vec3 halfDir=(sunView+toEye)/max(length(sunView+toEye),.001);
             // Солнечные блики: мелкие искры и мягкая дорожка к солнцу.
-            float sunCos=max(dot(normal,halfDir),0.);
+            float sunCos=clamp(dot(normal,halfDir),0.,1.);
             float exponent=1000.;
-            #if __VERSION__ >= 300 || defined(GL_OES_standard_derivatives)
+            #if __VERSION__ >= 300
             exponent=2600./(1.+2600.*fwidth(sunCos));
             #endif
             float sunGlint=pow(sunCos,exponent)*(exponent/2600.);
@@ -971,29 +1052,33 @@ ${paint.bedShader}
             float shallow=1.-smoothstep(.03,.75,waterDepth);
             float lace=abs(waterDepth-.045+.065*ripple.x);
             float foam=(1.-smoothstep(.009,.047,lace))*smoothstep(.06,.31,abs(ripple.y)+.09*gust);
-            float sunFilament=1.-smoothstep(.01,.105,abs(ripple.x+.65*ripple.y));
-            outgoingLight+=vec3(.03,.10,.08)*shallow+vec3(.074,.085,.058)*sunFilament*shallow;
+            // Reuse the two flowing wave fields for light refracted onto the bed.
+            // Let the sand show through at the waterline, including dry vertices.
+            float band=abs(ripple.x+.65*ripple.y+.38*(ripple.z-.5));
+            float caustic=(1.-smoothstep(.012,.10,band))*detail*facing*shallow;
+            outgoingLight+=vec3(.03,.10,.08)*shallow+vec3(.19,.20,.105)*caustic;
             outgoingLight=mix(outgoingLight,vec3(.82,.89,.83),foam*.54);
-            float coverage=smoothstep(-.01,.17,waterDepth);
-            diffuseColor.a=clamp((max(diffuseColor.a,fresnel*.85)+sunGlint)*coverage+foam*.49,0.,1.);
+            float coverage=smoothstep(.0,.17,waterDepth);
+            diffuseColor.a=clamp((max(diffuseColor.a,fresnel*.85)+sunGlint)*coverage+
+                foam*.49*smoothstep(.0,.028,waterDepth),0.,1.);
             #include <opaque_fragment>
         `);
     };
     await Promise.all([...groups.keys()].map(async type=>{
         const skin=type.startsWith('wild_')?'wild_plants':type;
-        const [file,map]=await Promise.all([getAsset(type+'.mesh').then(r=>r.arrayBuffer()),texture(type==='wild_bush'?'models/forest-oak.webp':type.startsWith('forest_')?'models/forest-'+type.slice(7)+'.webp':type!=='wild_rock'?'models/wild-plants.webp':'models/rock.webp')]);
+        const [file,map]=await Promise.all([getAsset(type+'.mesh','arrayBuffer'),texture(type==='wild_bush'?'models/forest-oak.webp':type.startsWith('forest_')?'models/forest-'+type.slice(7)+'.webp':type!=='wild_rock'?'models/wild-plants.webp':'models/rock.webp')]);
         // Tree crowns already carry a back for every leaf card. Drawing both sides of
         // both copies made lit and shaded leaves fight for the same pixels and flicker.
         const model=geometry(file);
         let side=type.startsWith('forest_')?THREE.FrontSide:THREE.DoubleSide;
         if(type.startsWith('wild_')&&type!=='wild_rock'){
             // Small plants are single cards: light both faces like the ground beneath.
-            const count=model.getAttribute('position').count, order=Array.from(model.index.array);
-            model.setAttribute('normal',new THREE.Float32BufferAttribute(new Array(count).fill([0,1,0]).flat(),3));
-            for(let i=0,n=order.length;i<n;i+=3) order.push(order[i],order[i+2],order[i+1]);
-            model.setIndex(order); side=THREE.FrontSide;
+            const count=model.getAttribute('position').count,normals=new Float32Array(count*3);
+            for(let i=1;i<normals.length;i+=3)normals[i]=1;
+            model.setAttribute('normal',new THREE.BufferAttribute(normals,3));
         }
         const entries=groups.get(type), mesh=new THREE.InstancedMesh(model,cutout(map,side),entries.length);
+        if(type!=='wild_berry')mesh.userData.viewMargin=.55;
         // Rocks: a real scanned-looking boulder (Sketchfab «Low poly Rock pack») with its relief map.
         if(type==='wild_rock')texture('models/rock-normal.webp').then(n=>{n.colorSpace=THREE.NoColorSpace;n.needsUpdate=true;mesh.material.normalMap=n;mesh.material.alphaTest=0;mesh.material.color.setScalar(1.45);mesh.material.needsUpdate=true;});
         templates.set(type,mesh);
@@ -1015,7 +1100,20 @@ ${paint.bedShader}
                 shader.fragmentShader='varying float leafHeight;varying vec3 leafTint;\n'+shader.fragmentShader
                     .replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=leafTint*mix(.62,1.08,leafHeight);')
                     .replace('#include <opaque_fragment>','outgoingLight+=diffuseColor.rgb*vec3(.20,.24,.08)*leafHeight;\n#include <opaque_fragment>');
-                if(isTree){
+                if(!isTree){
+                    // Two-sided plants keep the upward light on their backs without
+                    // duplicating every face or changing the wind deformation.
+                    shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
+                        '#include <normal_fragment_begin>\nnormal*=faceDirection;');
+                }else{
+                    // Light through thin leaves warms the shaded side of the crown.
+                    shader.uniforms.sunView=sunView;
+                    shader.fragmentShader='uniform vec3 sunView;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+                        float backLight=max(0.,-dot(normal,sunView));
+                        float through=smoothstep(-.4,.85,-dot(normalize(vViewPosition),sunView));
+                        outgoingLight+=diffuseColor.rgb*vec3(.47,.36,.13)*leafHeight*backLight*(.42+through);
+                        #include <opaque_fragment>
+                    `);
                     // Project the foreground onto a plane through the resident. Fixed
                     // screen-space dithering leaves depth testing and sun shadows intact.
                     shader.uniforms.sightTarget=sightTarget;
@@ -1027,7 +1125,7 @@ ${paint.bedShader}
                             vec2 delta=vViewPosition.xy*ratio-sightTarget.xy;
                             delta.y*=.72;
                             float width=1.+.18*smoothstep(1.,4.,ratio);
-                            float clearView=(1.-smoothstep(.87,1.81,length(delta)/width))*smoothstep(.08,.65,ahead);
+                            float clearView=(1.-smoothstep(.97,1.54,length(delta)/width))*smoothstep(.08,.65,ahead);
                             float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
                             if(noise<clearView)discard;
                         }
@@ -1134,8 +1232,10 @@ ${groveShader}
             float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
             vec2 shore=mix(texture2D(sandMask,edge).rg,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.),blend);
             diffuseColor.rgb=riverSand(groundColor,soilXZ,shore);
+            // Match the home mesh at blend=0, including the normal perturbation.
+            float turfMask=smoothstep(.38,.82,shore.r)*mix(1.,(1.-stone)*(1.-snow),blend);
 ${paint.lawnShader}
-            float turf=green*(1.-stone)*(1.-snow)*(1.-.84*grove)*smoothstep(.9,1.5,trail);
+            float turf=green*mix(1.,(1.-.84*grove)*smoothstep(.9,1.5,trail),blend);
 ${groundDetailShader.replace('grit*.62','grit*.30')}
         `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
             vec2 meadowSlope=(lawnRelief.rg*2.-1.)*turf*.85;
@@ -1221,7 +1321,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(Number.isFinite(d.x)&&Number.isFinite(d.z))resident.rotation.y=Math.atan2(d.x-resident.position.x,d.z-resident.position.z)+Math.PI;
         person.gesture?.(d.kind==='hand'?'hand':'hug');
     });
-    const lookPoint=new THREE.Vector3();let lookTimer=0,lookFound=false,walkingGait=false;
+    const lookPoint=new THREE.Vector3();let lookTimer=0,lookFound=false;
     // Каждые 0.3 с ищем, на кого посмотреть: другой игрок ближе 7 м или зверь ближе 6 м.
     function findLook(p){
         let best=Infinity;lookFound=false;
@@ -1651,7 +1751,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
                 camFocus.x=clamp(pt.x+(camFocus.x-pt.x)*k,-field.limit,field.limit);camFocus.z=clamp(pt.z+(camFocus.z-pt.z)*k,-field.limit,field.limit);camFocus.y=floor(camFocus.x,camFocus.z);}
         }
         else if(fishing.cast)fishZoom=clamp(fishZoom*factor,.64,1.5);
-        else zoomScale=clamp(zoomScale*factor,.38,1.85);
+        else zoomScale=clamp(zoomScale*factor,.105,1.85);
     }
     bindZoom(canvas,adjustZoom);
     function lookDown(e){
@@ -1781,7 +1881,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     globalThis.walkBirds=birds;   // для проверки
     const butterflies=createButterflies(THREE,scene,{ground,riverLevel,earth,mobile,models:creatureModels});
     globalThis.walkButterflies=butterflies;
-    let last=0, elapsed=0, stuck=0,strideSpeed=0,runningGait=false;
+    let last=0, elapsed=0, stuck=0,strideSpeed=0;
     const route={for:null,gx:0,gz:0,points:[],retried:false};
     // Остальные препятствия: стены (кроме проёмов с дверью), ферма, мебель, деревья
     // и камни вне участка, дома и вещи города.
@@ -1796,12 +1896,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     });
     collision.add((x0,z0,x1,z1,out)=>{for(const b of farm.solids(x0,z0,x1,z1))out.push({x:b.x,z:b.z,hw:b.w/2,hd:b.d/2,rot:0});});
     collision.add((x0,z0,x1,z1,out)=>furniture.solids(x0,z0,x1,z1,out));
-    collision.add((x0,z0,x1,z1,out)=>{
-        for(let gx=Math.floor(x0/8);gx<=Math.floor(x1/8);gx++)for(let gz=Math.floor(z0/8);gz<=Math.floor(z1/8);gz++){
-            const q=field.prop(gx,gz);if(!q||earth.felled.has(q.x+','+q.z))continue;
-            out.push({x:q.x,z:q.z,r:(q.kind===4?.62:.34)*q.scale+.02,tag:q.kind===4?undefined:[q.x,q.z]});
-        }
-    });
+    collision.add(frontierObstacles(field,wilderness.chunks,earth.felled));
     collision.add((x0,z0,x1,z1,out)=>{
         if(city.busy||typeof cityPlan==='undefined')return;
         // Дома, фонтаны, доски, фонари, лавочки… — всё из списка города (его меняет режим разработчика).
@@ -1813,6 +1908,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const body=createBodyPhysics({floor,steps:()=>furniture.steps?.()||[]});
     globalThis.walkBody=body;
     function frame(now) {
+        if(lost)return;
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;fieldWind.update(elapsed);
         furniture.update();syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update();net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
@@ -1828,7 +1924,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(driving){target=null;dx=dz=0;motionState.stop();if(ride.riding)ride.dismount();}
         if(ride.braking)target=null;
         if(ride.riding&&editing){target=null;dx=dz=0;motionState.stop();}
-        let remaining=null;
+        let remaining=null,leg=null;
         if(target){
             // Идём по нажатию: путь в обход мебели, стен и деревьев (collision.route).
             if(route.for!==target||route.gx!==target.x||route.gz!==target.z){
@@ -1839,14 +1935,14 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             while(pts.length>1&&Math.hypot(pts[0].x-p.x,pts[0].z-p.z)<.15)pts.shift();
             const way=pts[0];
             dx=way.x-p.x;dz=way.z-p.z;const toWay=Math.hypot(dx,dz);
-            remaining=toWay;for(let i=1;i<pts.length;i++)remaining+=Math.hypot(pts[i].x-pts[i-1].x,pts[i].z-pts[i-1].z);
+            leg=toWay;remaining=toWay;for(let i=1;i<pts.length;i++)remaining+=Math.hypot(pts[i].x-pts[i-1].x,pts[i].z-pts[i-1].z);
             if(pts.length===1&&toWay<.035){dx=dz=0;target=null;motionState.stop();}
             else if(toWay>1e-6){dx/=toWay;dz/=toWay;}
         }else route.for=null;
         const movement=motionState.update(dx,dz,remaining,riverLevel-ground(p.x,p.z),dt);
         const oldX=p.x,oldZ=p.z,speed=movement.speed;
         if(speed>.01&&!body.climbing){
-            const step=remaining===null?dt:Math.min(dt,remaining/speed);
+            const step=leg===null?dt:Math.min(dt,leg/speed);
             const ux=movement.vx/speed,uz=movement.vz/speed;
             const grade=(ground(p.x+ux*.6,p.z+uz*.6)-ground(p.x,p.z))/.6;
             const traction=(1-.30*thicket(p.x,p.z))/(1+.70*Math.max(grade,0));
@@ -1895,7 +1991,6 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;
         strideSpeed+=(measured-strideSpeed)*(-Math.expm1(-dt*12));
         const pace=strideSpeed;
-        runningGait=pace>(runningGait?2.05:2.45);
         if(tractor.driving){
             // Камера едет за трактором (после свайпа ждёт 2 секунды, потом снова встаёт сзади).
             if(sceneTouched())driveCamHold=2;
@@ -1914,7 +2009,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             p.y=Math.max(floorY,height+(offset+impulse*dt)*decay);
             buoySpeed=(buoySpeed-7*impulse*dt)*decay;
             p.z=clamp(p.z+swimming*.09*dt,-field.limit,field.limit);
-        }else if(!tractor.driving){body.update(p,dt,pace);buoySpeed=0;}
+        }else if(!tractor.driving){body.update(p,dt);buoySpeed=0;}
         if(swimming>0||acts.acting||tractor.driving)body.reset();
         garden.update(dt);fishing.update(now/1000);acts.update(dt);flowers.update();orchard.update(dt);
         const cast=fishing.cast;
@@ -1954,10 +2049,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         else if(cast)person.play('fish',24,dt);
         else if(ride.riding&&swimming<.4&&!body.climbing)person.play(ride.pose(),24,dt,undefined,true);
         else if(swimming>.4)person.play(pace>.18?'swim':'tread',pace>.18?24*(.72+.2*pace):24,dt);
-        else if(body.climbing){walkingGait=true;person.play('walk',24*.55,dt);}
-        else if(pace<(walkingGait?.12:.22)){walkingGait=false;person.play('idle',24,dt);}
-        else if(!runningGait){walkingGait=true;person.play('walk',24*1.05*pace/1.38,dt);}
-        else {walkingGait=true;person.play('run',24*.72*pace/2.14,dt);}
+        else if(body.climbing)person.play('walk',24*.55,dt);
+        else person.locomote(dt,body.support,body.falling);
         ride.update(dt,{
             pace,support:body.support,falling:body.falling,pedaling:!ride.braking&&!!(f||h||target),
             busy:swimming>.3?'Пришлось слезть: впереди вода.':!!(work||cast||acts.acting||body.climbing||litter.picking||berries.picking)
@@ -2101,20 +2194,24 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         viewBlend+=((cast&&!freeCam?1:0)-viewBlend)*ease;
         const aim=fishHeading-yaw;
         const heading=yaw+viewBlend*Math.atan2(Math.sin(aim),Math.cos(aim));
-        const tilt=pitch+viewBlend*(.30-pitch);
-        const walkDistance=freeCam?9*buildZoom:11.5*zoomScale*(tractor.driving?1.2+.2*Math.min(1,Math.abs(tractor.speed)/6):1);
+        const zoom=tractor.driving||ride.riding?Math.max(.38,zoomScale):zoomScale;
+        const walkDistance=freeCam?9*buildZoom:11.5*zoom*(tractor.driving?1.2+.2*Math.min(1,Math.abs(tractor.speed)/6):1);
         const desiredDistance=walkDistance+(4.6*fishZoom-walkDistance)*viewBlend;
         followDistance+=(desiredDistance-followDistance)*(-Math.expm1(-dt*10));
+        // Ease to eye level only at portrait zoom. Keep the default, fishing and build views.
+        const close=freeCam||tractor.driving?0:(1-viewBlend)*(1-THREE.MathUtils.smoothstep(followDistance,1.2,4.37));
+        const tilt=pitch+viewBlend*(.30-pitch)-close*Math.min(.38,pitch-.03);
+        const portraitLift=close*((headHeight||1.76)-1.56);
         const distance=followDistance*Math.cos(tilt),side=.54*viewBlend;
         const cx=fc.x-Math.sin(heading)*distance+Math.cos(heading)*side;
         const cz=fc.z-Math.cos(heading)*distance-Math.sin(heading)*side;
         if(focusHeight===null||Math.abs(fc.y-focusHeight)>2)focusHeight=fc.y;
         else focusHeight+=(fc.y-focusHeight)*(-Math.expm1(-dt*10));
-        camera.position.set(cx,Math.max(focusHeight+1.35+followDistance*Math.sin(tilt),floor(cx,cz)+.65),cz);
+        camera.position.set(cx,Math.max(focusHeight+1.35+portraitLift+followDistance*Math.sin(tilt),floor(cx,cz)+.65),cz);
         // Удар трактора о препятствие: камера коротко вздрагивает.
         if(tractor.driving&&tractor.shake>.05){const k=tractor.shake*.12;camera.position.x+=Math.sin(elapsed*53)*k;camera.position.y+=Math.sin(elapsed*61)*k;}
         const ahead=fishReach*viewBlend;
-        camera.lookAt(fc.x+Math.sin(fishHeading)*ahead,focusHeight+(freeCam?.6:1.4)-viewBlend*.48,fc.z+Math.cos(fishHeading)*ahead);
+        camera.lookAt(fc.x+Math.sin(fishHeading)*ahead,focusHeight+portraitLift+(freeCam?.6:1.4)-viewBlend*.48,fc.z+Math.cos(fishHeading)*ahead);
         camera.updateMatrixWorld();
         // Lambert's vViewPosition points back towards the eye.
         sightTarget.value.set(fc.x,fc.y+1.02,fc.z).applyMatrix4(camera.matrixWorldInverse).negate();
@@ -2122,6 +2219,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(!headHeight&&resident){const box=new THREE.Box3().setFromObject(resident);if(box.max.y-box.min.y>.5)headHeight=box.max.y-box.min.y;}
         crystal.position.set(p.x,resident.position.y+(headHeight||1.7)+.2+Math.sin(elapsed*2.2)*.05,p.z);
         crystal.rotation.y=elapsed*1.4;
+        crystal.visible=close<.92;
+        if(crystal.visible)crystal.scale.setScalar(1-THREE.MathUtils.smoothstep(close,0,.92));
         focusRing.visible=false;
         if(false&&(focusRing.position.x!==p.x||focusRing.position.z!==p.z||earth.hole||
             ringRevision!==earth.revision||ringImprint!==earth.imprintRevision)){
@@ -2146,14 +2245,17 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         // Карта и рыбалка рисуют собственную сцену. Их кадры не влияют на качество основного мира.
         const worldPaused=!!document.querySelector('#district-map[open]')||!!globalThis.FishingGame?.active;
         graphics.pace(dt,worldPaused);
-        if(!worldPaused)renderer.render(scene,camera);
+        if(!worldPaused)drawWorld();
         requestAnimationFrame(frame);
     }
+    if(lost)return;
     // Build the video card's programs and copy the pictures now, behind the loading
     // screen, instead of freezing the first seconds of play (gpu-warm.js).
     const gpuWarm=createGpuWarm(THREE,renderer,scene,camera);
     stage.textContent='Готовим картинку…';
     camera.updateMatrixWorld();await gpuWarm.now();gpuWarm.start();
+    clearTimeout(slowStart);
+    if(lost)return;
     frame(performance.now());statusBox.hidden=true;
     // Новичок сначала выбирает участок. У кого участок уже есть, тот сразу у своего дома.
     // Если сервер участков пока не ответил (нет интернета), не предлагаем «новый» участок:
@@ -2187,8 +2289,4 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // их 8 МБ моделей не задерживают первый кадр.
     setTimeout(()=>animals.forEach(a=>{spawn(a.type).then(actor=>{a.actor=actor;}).catch(()=>{});}),600);
 }
-play().catch(err=>{
-    statusBox.hidden=false;
-    document.querySelector('#load-stage').textContent='Не удалось открыть тропу. '+err.message;
-    const reload=document.createElement('button');reload.textContent='Повторить';reload.onclick=()=>location.reload();statusBox.append(document.createElement('br'),reload);
-});
+play().catch(err=>recovery('Не удалось открыть тропу. '+(err?.message||'Проверьте соединение.')));

@@ -2,36 +2,7 @@
 // Реальные модели и анимации без WebGL. Запуск: node --test voxel-field/tests/ride.test.js
 const {test}=require('node:test');
 const assert=require('node:assert/strict');
-const fs=require('node:fs');
-const path=require('node:path');
-const vm=require('node:vm');
-const THREE=require('../walk/three.min.js');
-const read=file=>fs.readFileSync(path.join(__dirname,'../walk',file));
-const noop=()=>{};
-const context=vm.createContext({
-    THREE,console,URL,Blob,TextDecoder,Uint8Array,Uint16Array,Uint32Array,Float32Array,ArrayBuffer,
-    fetch:async file=>new Response(read(file)),
-    addEventListener:noop,clamp:(v,min,max)=>Math.max(min,Math.min(max,v)),
-    document:{
-        head:{append:noop},body:{append:noop},addEventListener:noop,querySelectorAll:()=>[],
-        createElement:()=>({querySelector:()=>({classList:{remove:noop}})})
-    }
-});
-context.self=context;
-for(const file of ['gltf-loader.js','actors.js','anim-layers.js','ride.js']){
-    vm.runInContext(read(file).toString(),context,{filename:file});
-}
-// В Node нет декодера изображений браузера. Для проверки скелета достаточно пустой текстуры.
-THREE.TextureLoader.prototype.load=function(url,ready){
-    const texture=new THREE.Texture();
-    queueMicrotask(()=>ready(texture));
-    return texture;
-};
-let lastLoad;
-THREE.GLTFLoader.prototype.loadAsync=function(file){
-    const b=read(file);
-    return lastLoad=this.parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),'');
-};
+const {context,THREE,noop,loaded}=require('../tools/actor-harness');
 
 for(const model of ['resident','mark','ilya','lina']){
     test('Посадка, накат и остановка на подъёме — '+model,async()=>{
@@ -43,7 +14,7 @@ for(const model of ['resident','mark','ilya','lina']){
                 getItem:()=>JSON.stringify({owned:{[id]:true},riding:id}),setItem:noop
             };
             const ride=context.createRide(THREE,{resident:body,person,stop:noop,message:noop});
-            await lastLoad;
+            await loaded();
             const frame=body.children.find(c=>c.userData.ride&&c.visible);
             const parts=frame.userData.parts;
             const local=node=>frame.worldToLocal(node.getWorldPosition(new THREE.Vector3()));

@@ -181,7 +181,8 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             if(!o.actor)continue;
             const y=Number.isFinite(o.ty)?o.ty:floor(o.x,o.z);
             o.actor.body.position.set(o.x,y,o.z);o.actor.body.rotation.y=o.yaw;
-            o.actor.play(o.anim,o.rate,dt);
+            if(o.anim==='walk'||o.anim==='run'||o.anim==='idle')o.actor.locomote(dt,floor);
+            else o.actor.play(o.anim,o.rate,dt);
             o.tag.position.set(o.x,y+2.15,o.z);
         }
     }
