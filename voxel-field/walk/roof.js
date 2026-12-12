@@ -23,6 +23,7 @@ function createRoofs(THREE,scene,earth){
     const textures=()=>{const id=colors[color][2];return sets[id]??=id==='clay'?tileSet('clay_roof_tiles_02',2.5):tileSet('grey_roof_tiles_02',1.5);};
     const tiles=new THREE.MeshStandardMaterial({roughness:1,side:THREE.DoubleSide});
     const capMat=new THREE.MeshStandardMaterial({roughness:.75});
+    const fascia=new THREE.MeshStandardMaterial({color:0xefe9dd,roughness:.8,side:THREE.DoubleSide});
     const soffit=new THREE.MeshStandardMaterial({color:0xd8cdbb,roughness:.9,side:THREE.DoubleSide});
     const gable=new THREE.MeshStandardMaterial({color:0xe8e2d4,roughness:.9,side:THREE.DoubleSide});
     const trim=new THREE.MeshStandardMaterial({color:0xf3efe6,roughness:.7});
@@ -32,26 +33,51 @@ function createRoofs(THREE,scene,earth){
         tiles.color.setHex(tint);capMat.color.setHex(cap);flatMat.color.setHex(swatch);
     }
     // Volume: a real roof is thick. Under every slope goes a soffit a little lower, the open
-    // edges (eaves and verges) get a rounded nose, and every ridge and hip gets a round cap.
+    // edges (eaves and verges) get a fascia board, and every ridge and hip is covered with ridge tiles.
     const thick=.12;
-    function rods(list,r,dy){
-        const out=[],ends=new Map();
-        for(const [a,b] of list){
-            const len=a.distanceTo(b);if(len<1e-4)continue;
-            const c=new THREE.CylinderGeometry(r,r,len,10,1,true),mid=a.clone().add(b).multiplyScalar(.5);mid.y+=dy;
-            const q=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),b.clone().sub(a).normalize());
-            c.applyMatrix4(new THREE.Matrix4().compose(mid,q,new THREE.Vector3(1,1,1)));out.push(c.toNonIndexed());
-            for(const p of [a,b])ends.set(p.x.toFixed(3)+','+p.y.toFixed(3)+','+p.z.toFixed(3),p);
+    // Ridge and hip tiles: separate half-round tiles laid one over the next along the line.
+    const capTiles={};
+    function capMaterial(){
+        const id=colors[color][2];
+        if(!capTiles[id]){
+            const name=id==='clay'?'clay_roof_tiles_02':'grey_roof_tiles_02',rx=id==='clay'?.09:.15,ry=id==='clay'?.16:.25;
+            const load=(file,srgb)=>{const t=loader.load('roof/'+name+'_'+file+'.jpg');t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t;};
+            capTiles[id]=new THREE.MeshStandardMaterial({map:load('diff',true),normalMap:load('nor_gl'),roughness:.9,side:THREE.DoubleSide});
         }
-        // a ball at every joint keeps the corners round
-        for(const p of ends.values()){const sp=new THREE.SphereGeometry(r,10,6);sp.translate(p.x,p.y+dy,p.z);out.push(sp.toNonIndexed());}
-        return merge(out);
+        capTiles[id].color.setHex(colors[color][3]);return capTiles[id];
     }
-    function merge(list){
+    function ridgeTiles(list){
+        const out=[],up=new THREE.Vector3(0,1,0);
+        for(const [a,b] of list){
+            const dir=b.clone().sub(a),len=dir.length();if(len<1e-4)continue;dir.normalize();
+            const side=new THREE.Vector3().crossVectors(dir,up);if(side.lengthSq()<1e-6)continue;side.normalize();
+            const arch=new THREE.Vector3().crossVectors(side,dir).normalize();
+            const n=Math.max(1,Math.round(len/.3)),step=len/n;
+            for(let i=0;i<n;i++){
+                // each tile is a little wider at its lower end and overlaps the next one
+                const t=new THREE.CylinderGeometry(.092,.108,step*1.16,10,1,true,-Math.PI/2,Math.PI);
+                const centre=a.clone().addScaledVector(dir,(i+.5)*step).addScaledVector(arch,.035);
+                t.applyMatrix4(new THREE.Matrix4().makeBasis(side,dir,arch).setPosition(centre));
+                out.push(t.toNonIndexed());
+            }
+        }
+        return out.length?merge(out,true):null;
+    }
+    // Eaves and verges: a straight fascia board under the edge of the tiles.
+    function boards(list){
+        const pos=[];
+        for(const [a,b] of list){
+            const a2=a.clone(),b2=b.clone();a2.y-=thick+.04;b2.y-=thick+.04;
+            pos.push(a.x,a.y,a.z,b.x,b.y,b.z,b2.x,b2.y,b2.z, a.x,a.y,a.z,b2.x,b2.y,b2.z,a2.x,a2.y,a2.z);
+        }
+        const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));geo.computeVertexNormals();return geo;
+    }
+    function merge(list,withUv=false){
         let n=0;for(const g of list)n+=g.attributes.position.count;
-        const pos=new Float32Array(n*3),nor=new Float32Array(n*3);let o=0;
-        for(const g of list){pos.set(g.attributes.position.array,o*3);nor.set(g.attributes.normal.array,o*3);o+=g.attributes.position.count;g.dispose();}
-        const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('normal',new THREE.BufferAttribute(nor,3));return geo;
+        const pos=new Float32Array(n*3),nor=new Float32Array(n*3),uv=new Float32Array(n*2);let o=0;
+        for(const g of list){pos.set(g.attributes.position.array,o*3);nor.set(g.attributes.normal.array,o*3);if(withUv)uv.set(g.attributes.uv.array,o*2);o+=g.attributes.position.count;g.dispose();}
+        const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('normal',new THREE.BufferAttribute(nor,3));
+        if(withUv)geo.setAttribute('uv',new THREE.BufferAttribute(uv,2));return geo;
     }
     function dress(geo,g){
         const under=new THREE.Mesh(geo.clone().translate(0,-thick,0),soffit);under.receiveShadow=true;g.add(under);
@@ -76,8 +102,9 @@ function createRoofs(THREE,scene,earth){
                 if(t1.n.dot(new THREE.Vector3().subVectors(t2.far,t1.a))<-1e-4)ridges.push([e.a,e.b]);
             }
         }
-        if(open.length){const m=new THREE.Mesh(rods(open,thick/2+.01,-thick/2),capMat);m.castShadow=true;g.add(m);}
-        if(ridges.length){const m=new THREE.Mesh(rods(ridges,.09,.03),capMat);m.castShadow=true;g.add(m);}
+        if(open.length)g.add(new THREE.Mesh(boards(open),fascia));
+        const caps=ridgeTiles(ridges);
+        if(caps){const m=new THREE.Mesh(caps,capMaterial());m.castShadow=true;g.add(m);}
     }
 
     // Closed rooms: flood fill over foundation cells without crossing walls. A room that
