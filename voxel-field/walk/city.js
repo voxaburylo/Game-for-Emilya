@@ -421,7 +421,7 @@ const cityPlan=(()=>{
         get layout(){return layout;},get revision(){return revision;}};
 })();
 
-function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
+function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
     const P=cityPlan,root=new THREE.Group();root.name='city';scene.add(root);
     // Roads and squares of the layout can be anywhere, so they never hide with the town.
     const lanes=new THREE.Group();lanes.name='city-lanes';scene.add(lanes);
@@ -455,6 +455,28 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
         bin:lambert({color:0x355a45}),leaf:lambert({color:0x4f7d3a}),bloom:lambert({color:0xe6a8c0}),
     };
     const dirtMat=lambert({map:tex('models/ground-dirt.webp'),color:0xf2e6d0,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+    // Distance to the verge and to the centreline travel with the road mesh.
+    // The texture stays in world space where two runs meet or turn into a square.
+    dirtMat.onBeforeCompile=shader=>{
+        shader.vertexShader='attribute vec2 roadProfile; varying vec2 roadAcross;\n'+shader.vertexShader.replace(
+            '#include <begin_vertex>','#include <begin_vertex>\nroadAcross=roadProfile;');
+        shader.fragmentShader='varying vec2 roadAcross;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+            #include <map_fragment>
+            vec3 dust=texture2D(map,vMapUv.yx*.34+.13).rgb;
+            float grit=dot(diffuseColor.rgb,vec3(.37,.52,.11));
+            float dustMix=clamp(dot(dust,vec3(1.2,1.8,.4)),0.,1.);
+            float verge=roadAcross.x+clamp((grit-.09)*.7+(dustMix-.35)*.32,-.2,.2);
+            if(verge<.014)discard;
+            float rut=abs(abs(roadAcross.y)-.72+(dustMix-.4)*.12);
+            float tracks=1.-smoothstep(.08,.23,rut);
+            float shoulder=1.-smoothstep(.02,.49,verge);
+            vec3 packedSoil=diffuseColor.rgb*.64+vec3(.117,.082,.047)*(.75+dustMix*.5);
+            packedSoil*=1.+tracks*.24-.13*smoothstep(.18,.34,rut);
+            vec3 moss=vec3(.136,.202,.048)*(.58+grit*2.1+dustMix*.64);
+            diffuseColor.rgb=mix(packedSoil,moss,shoulder*.84);
+        `);
+    };
+    light?.applyTerrain(dirtMat);
     const plankMat=lambert({map:tex('furniture/tex/rough_pine_door_Diffuse.jpg'),color:0xb79b78});
     const shared=new Set(Object.values(mat).concat(dirtMat,plankMat));
     // Repeat a texture by real size: UVs of each box face scaled to metres/size.
@@ -510,7 +532,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
         }
         points=dense;
         const across=Math.max(1,Math.ceil((to-from)/.6)),row=across+1;
-        const pos=[],uv=[],idx=[];let run=0;
+        const pos=[],uv=[],idx=[],profile=[];let run=0;
         for(let i=0;i<points.length;i++){
             const a=points[Math.max(0,i-1)],b=points[Math.min(points.length-1,i+1)];
             let tx=b.x-a.x,tz=b.z-a.z;const tl=Math.hypot(tx,tz)||1;tx/=tl;tz/=tl;
@@ -518,12 +540,14 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
             for(let c=0;c<=across;c++){
                 const s=from+(to-from)*c/across,x=points[i].x-tz*s,z=points[i].z+tx*s;
                 pos.push(x,ground(x,z)+lift,z);
+                if(material===dirtMat)profile.push(Math.min(s-from,to-s),s);
                 if(worldUV)uv.push(x/uScale,z/uScale);else uv.push((s-from)/uScale,run/vScale);
             }
             if(i)for(let c=0;c<across;c++){const k=i*row+c,p=k-row;idx.push(p,p+1,k,p+1,k+1,k);}
         }
         const g=new THREE.BufferGeometry();
         g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+        if(material===dirtMat)g.setAttribute('roadProfile',new THREE.Float32BufferAttribute(profile,2));
         g.setIndex(idx);g.computeVertexNormals();
         const m=new THREE.Mesh(g,material);m.matrixAutoUpdate=false;m.receiveShadow=true;parent.add(m);return m;
     }
@@ -532,16 +556,19 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
     function groundFan(p,ux,uz,radius,lift,material,uScale,parent,a0,a1){
         const nx=-uz,nz=ux,rings=Math.max(1,Math.ceil(radius/.6)),n=Math.max(12,Math.ceil((a1-a0)*radius/.6));
         const pos=[p.x,ground(p.x,p.z)+lift,p.z],uv=[p.x/uScale,p.z/uScale],idx=[];
+        const profile=[radius,0];
         for(let r=1;r<=rings;r++)for(let k=0;k<=n;k++){
             const a=a0+(a1-a0)*k/n,c=Math.cos(a),s=Math.sin(a),R=radius*r/rings;
             const x=p.x+(nx*c+ux*s)*R,z=p.z+(nz*c+uz*s)*R;
             pos.push(x,ground(x,z)+lift,z);uv.push(x/uScale,z/uScale);
+            if(material===dirtMat)profile.push(radius-R,0);
         }
         const at=(r,k)=>r?1+(r-1)*(n+1)+k:0;
         for(let k=0;k<n;k++)idx.push(0,at(1,k+1),at(1,k));
         for(let r=1;r<rings;r++)for(let k=0;k<n;k++)idx.push(at(r,k),at(r,k+1),at(r+1,k),at(r,k+1),at(r+1,k+1),at(r+1,k));
         const g=new THREE.BufferGeometry();
         g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+        if(material===dirtMat)g.setAttribute('roadProfile',new THREE.Float32BufferAttribute(profile,2));
         g.setIndex(idx);g.computeVertexNormals();
         // Wind the fan to face up whichever way the road runs.
         if(g.attributes.normal.getY(0)<0){

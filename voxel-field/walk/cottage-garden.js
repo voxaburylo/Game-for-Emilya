@@ -85,7 +85,7 @@ function bankPlantType(id){return id==='tuft'||id==='cattail';}
 
 // Keep the same wild patches in both views and across saved games. A constructed
 // cell takes precedence over the naturally occurring plant underneath it.
-function bankPlantPatch(world,earth,ground){
+function bankPlantPatch(world,earth,ground,chunks=null){
     const field={...world,earth:null},wild=[],blocked=new Set();
     const hash=cottageShapes.hash;
     for(const [x,z,kind] of world.plants){
@@ -102,16 +102,44 @@ function bankPlantPatch(world,earth,ground){
         const x=world.x+col,z=world.z+row;
         if(Math.abs(x-world.trail[row])<1.35||blocked.has(x+','+z))continue;
         const height=surveyHeight(field,x,z)-riverLevel,seed=hash(x,z,72);
+        if(Math.hypot(x+4,z-36)<1.65)continue; // keep the initial landing clear
         if(height>-.22&&height<.46&&seed<.26)wild.push(plant(x,z,'cattail',false,height));
         else if(height>.48&&sandMargin(x,z,height+riverLevel)>.15&&world.turf[row*world.width+col]!=='0'&&seed<.045)
             wild.push(plant(x,z,'tuft',false));
     }
-    let cx=Infinity,cz=Infinity,rev=-1,reach=0,visible=[];
+    // Use heights from the streamed tile, never search the entire river.
+    // Patches follow the bank in groups with gaps for fishing and crossings.
+    const reeds=new WeakMap();
+    function bankOf(chunk){
+        if(reeds.has(chunk))return reeds.get(chunk);
+        const plants=[],size=world.frontier.size,row=size+1;
+        for(let j=0;j<size;j++)for(let i=0;i<size;i++){
+            const k=j*row+i,h=(chunk.heights[k+1]+chunk.heights[k+row])*.5-riverLevel;
+            if(h<-.25||h>.41)continue;
+            const x=chunk.x+i+.5,z=chunk.z+j+.5;
+            if(world.frontier.home(x,z))continue;
+            const cluster=hash(Math.floor(x/4),Math.floor(z/4),31);
+            if(hash(x,z,72)>.045+cluster*cluster*.57||bridgeKeep(x,z)>.28)continue;
+            if(typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))continue;
+            const p=plant(x,z,'cattail',false,h);
+            p.x+=(hash(x,z,12)-.5)*.48;p.z+=(hash(x,z,13)-.5)*.48;
+            plants.push(p);
+        }
+        reeds.set(chunk,plants);
+        return plants;
+    }
+    let cx=Infinity,cz=Infinity,rev=-1,reach=0,visible=[],chunkCount=0;
     return function nearby(x,z,radius){
-        if(rev===earth.revision&&radius===reach&&Math.hypot(x-cx,z-cz)<1)return visible;
+        if(rev===earth.revision&&radius===reach&&Math.hypot(x-cx,z-cz)<1&&chunkCount===(chunks?.size||0))return visible;
+        chunkCount=chunks?.size||0;
         cx=x;cz=z;rev=earth.revision;reach=radius;
         const around=p=>Math.hypot(x-p.x,z-p.z)<radius;
         visible=wild.filter(p=>around(p)&&!earth.bedAt(p.x,p.z)&&!earth.landscapeAt(p.x,p.z));
+        if(chunks)for(const c of chunks.values()){
+            const size=world.frontier.size;
+            if(!c.water||x+radius<c.x||z+radius<c.z||x-radius>c.x+size||z-radius>c.z+size)continue;
+            for(const p of bankOf(c))if(around(p))visible.push(p);
+        }
         for(const c of earth.landscape.values())if(bankPlantType(c.flowers)&&around(c))
             visible.push(plant(c.x,c.z,c.flowers,true));
         visible.sort((a,b)=>Number(b.planted)-Number(a.planted)||((a.x-x)**2+(a.z-z)**2)-((b.x-x)**2+(b.z-z)**2));
@@ -167,7 +195,20 @@ function bankGeometry(THREE,reed){
     geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.setIndex(index);geo.computeVertexNormals();
     return geo;
 }
-function createBankFoliage(THREE,scene,nearby){
+function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground){
+    // A single instanced draw anchors all nearby reeds to the bank on phones.
+    const shade=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),shadeMaterial,240);
+    shade.count=0;shade.frustumCulled=false;scene.add(shade);
+    const spot=new THREE.Object3D(),up=new THREE.Vector3(0,0,1),normal=new THREE.Vector3();
+    function shadeRoots(p){
+        const {x,y,z}=p;
+        if(y<riverLevel-.12)return;
+        normal.set(ground(x-.22,z)-ground(x+.22,z),.44,ground(x,z-.22)-ground(x,z+.22)).normalize();
+        spot.quaternion.setFromUnitVectors(up,normal);
+        spot.position.set(x+.055,y+.035,z-.035);
+        spot.scale.set(p.size*1.12,p.size*.94,1);
+        spot.updateMatrix();shade.setMatrixAt(shade.count++,spot.matrix);
+    }
     const material=fieldWind.material(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),
         '.14*position.y*position.y');
     const pools={};
@@ -200,20 +241,25 @@ function createBankFoliage(THREE,scene,nearby){
     const pose=new THREE.Object3D();let previous=null;
     return (x,z)=>{
         const plants=nearby(x,z,29);if(plants===previous)return;previous=plants;
+        shade.count=0;
         for(const mesh of Object.values(pools))mesh.count=0;
         for(const list of Object.values(modelPools))for(const mesh of list)mesh.count=0;
         for(const p of plants){
             const variant=p.variant||p.kind,list=modelPools[variant];
             pose.position.set(p.x,p.y,p.z);pose.rotation.y=p.seed*6.283;
-            if(list&&list[0].count<cap&&Math.hypot(p.x-x,p.z-z)<near&&list[0].geometry.index){
+            const distance=Math.hypot(p.x-x,p.z-z);
+            const detailed=list&&list[0].count<cap&&distance<near&&list[0].geometry.index;
+            if(!detailed&&variant==='arrowhead')continue;
+            if(distance<near+3)shadeRoots(p);
+            if(detailed){
                 pose.scale.setScalar(p.size*(variant==='sedge'?1.25:1.6));pose.updateMatrix();
                 for(const mesh of list)mesh.setMatrixAt(mesh.count++,pose.matrix);
                 continue;
             }
-            if(variant==='arrowhead')continue;
             const mesh=pools[variant==='sedge'?'tuft':p.kind];
             pose.scale.setScalar(p.size);pose.updateMatrix();mesh.setMatrixAt(mesh.count++,pose.matrix);
         }
+        shade.visible=shade.count>0;shade.instanceMatrix.needsUpdate=true;
         for(const mesh of Object.values(pools)){mesh.visible=mesh.count>0;mesh.instanceMatrix.needsUpdate=true;}
         for(const list of Object.values(modelPools))for(const mesh of list){mesh.visible=mesh.count>0;mesh.instanceMatrix.needsUpdate=true;}
     };

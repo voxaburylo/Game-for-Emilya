@@ -153,3 +153,55 @@ function createContactShade(THREE,scene,renderer,{earth,sun,mobile=false}={}){
     }
     return {update};
 }
+
+// On phones the main sun shadow pass is disabled. Project the animated skeleton
+// onto the local slope instead. One small, softly filtered mask replaces the
+// resident's usual contact spot. Maximum coverage keeps joints from going black.
+function mobilePoseShade(THREE,actor,sun){
+    const {body,joints}=actor;
+    const size=96,span=3.8,units=size/span;
+    const pixels=new Uint8Array(size*size*4);
+    const map=new THREE.DataTexture(pixels,size,size);
+    map.magFilter=map.minFilter=THREE.LinearFilter;
+    const material=new THREE.MeshBasicMaterial({map,transparent:true,depthWrite:false,
+        opacity:.43,polygonOffset:true,polygonOffsetFactor:-2});
+    const bones=[['hips','chest',.19],['chest','neck',.15],['neck','head',.14]];
+    for(const s of ['l','r'])bones.push(['thigh'+s,'shin'+s,.11],['shin'+s,'foot'+s,.078],
+        ['upperarm'+s,'lowerarm'+s,.07],['lowerarm'+s,'hand'+s,.058]);
+    const points={};
+    for(const name of new Set(bones.flatMap(([a,b])=>[a,b])))points[name]=new THREE.Vector3();
+    const segments=bones.filter(([a,b])=>joints[a]&&joints[b]);
+    const inverse=new THREE.Quaternion(),dir=new THREE.Vector3();
+    function stroke(a,b,width){
+        const dx=b.x-a.x,dy=b.y-a.y,len=dx*dx+dy*dy||1;
+        const r=width*units+1.3;
+        const x0=Math.max(0,Math.floor(Math.min(a.x,b.x)-r)),x1=Math.min(size-1,Math.ceil(Math.max(a.x,b.x)+r));
+        const y0=Math.max(0,Math.floor(Math.min(a.y,b.y)-r)),y1=Math.min(size-1,Math.ceil(Math.max(a.y,b.y)+r));
+        for(let y=y0;y<=y1;y++)for(let x=x0;x<=x1;x++){
+            const u=x-a.x,v=y-a.y,t=Math.max(0,Math.min(1,(u*dx+v*dy)/len));
+            const d2=(u-dx*t)**2+(v-dy*t)**2;
+            if(d2>=r*r)continue;
+            const k=(y*size+x)*4;
+            pixels[k]=21;pixels[k+1]=32;pixels[k+2]=44;
+            pixels[k+3]=Math.max(pixels[k+3],Math.min(255,(r-Math.sqrt(d2))*95));
+        }
+    }
+    let last=-Infinity;
+    return function update(shadow,now){
+        shadow.material=material;shadow.scale.set(span,span,1);
+        if(now-last<40)return;
+        last=now;
+        inverse.copy(shadow.quaternion).invert();
+        dir.copy(sun.position).sub(sun.target.position).normalize().applyQuaternion(inverse);
+        body.updateMatrixWorld(true);
+        for(const name in points){
+            if(!joints[name])continue;
+            const p=points[name].setFromMatrixPosition(joints[name].matrixWorld).sub(body.position).applyQuaternion(inverse);
+            p.addScaledVector(dir,-p.z/Math.max(.48,dir.z));
+            p.x=p.x*units+size/2;p.y=p.y*units+size/2;
+        }
+        pixels.fill(0);
+        for(const [a,b,r] of segments)stroke(points[a],points[b],r);
+        map.needsUpdate=true;
+    };
+}

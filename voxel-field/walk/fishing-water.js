@@ -97,7 +97,6 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/'
         skyMat.uniforms.fogColor.value.copy(horizonColor);
         api.onSky?.(horizonColor,zenithColor);
     }
-    if(skyMap.image)sampleSky(skyMap.image);else skyMap.onUpdate=()=>{sampleSky(skyMap.image);skyMap.onUpdate=null;};
 
     // --- Слои: 1 = подводное (дно, рыбы, сваи) — рисуется в текстуру преломления ---
     const UNDER=1;
@@ -282,14 +281,23 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/'
         // Панорама неполная (только верх), PMREM всё равно даёт правдоподобный свет.
         try{scene.environment=pmrem.fromEquirectangular(tex).texture;}catch(e){}
     }
-    if(skyMap.image)useEnvironment();else{const prev=skyMap.onUpdate;skyMap.onUpdate=()=>{prev?.();useEnvironment();};}
+    let skyReady=false;
 
     const api={
         UNDER,water,bed,sky,sun,sunDir,hemi,bedHeight,horizonColor,
         surface(x,z,t){return fishingWaveHeight(x,z,t,W.wind);},
         ring(x,z,strength=1,t=waterUniforms.time.value){rings[ringIndex].set(x,z,t,strength);ringIndex=(ringIndex+1)%RINGS;},
         resize(w,h){refraction.setSize(Math.max(2,w*.5|0),Math.max(2,h*.5|0));waterUniforms.screen.value.set(w,h);},
-        update(t){waterUniforms.time.value=t;caustic.time.value=t;},
+        update(t){
+            // PMREM сам рисует сцену. Вызов из Texture.onUpdate менял активный
+            // шейдер посреди отрисовки неба. Готовим отражения до обоих проходов.
+            if(!skyReady&&skyMap.image){
+                skyReady=true;
+                sampleSky(skyMap.image);
+                useEnvironment();
+            }
+            waterUniforms.time.value=t;caustic.time.value=t;
+        },
         // Перед кадром: подводный слой в текстуру преломления.
         renderUnder(){
             const mask=camera.layers.mask;water.visible=false;sky.visible=false;

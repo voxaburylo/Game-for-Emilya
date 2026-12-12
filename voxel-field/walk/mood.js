@@ -155,8 +155,8 @@ const Mood=(()=>{
         earth.family.coins+=coins;earth.touch();
         state.wishesDone++;state.wish=null;state.nextWishAt=now()+45000;
         setJoy(joy()+20);save();
-        bubble('⭐','Мечта сбылась! +₵ '+coins);react('smile');emote('happy');
-        toast('⭐ Желание исполнено: '+w.text.replace(/^Хочу /,''),'+₵ '+coins+' · радость +20');
+        react('smile');emote('happy');
+        walkNotice('⭐ Желание исполнено: '+w.text.replace(/^Хочу /,''),'+₵ '+coins+' · радость +20');
     }
     function skipWish(){state.wish=null;state.nextWishAt=now()+1000;save();tick();}
 
@@ -210,15 +210,12 @@ const Mood=(()=>{
 #mood-bubble::after{content:'';position:absolute;left:50%;bottom:-6px;width:10px;height:10px;background:#fffdf4;border:solid #e3d6a7;border-width:0 1px 1px 0;transform:translateX(-50%) rotate(45deg)}
 #mood-night{position:fixed;inset:0;z-index:40;background:#0d1730;color:#e8ecff;display:grid;place-items:center;font-size:22px;opacity:0;transition:opacity .9s}
 #mood-night.on{opacity:.94}
-#mood-toast{position:fixed;left:50%;top:calc(max(10px,env(safe-area-inset-top)) + 140px);transform:translateX(-50%);z-index:30;background:#fff8e0;border:1px solid #d9b65c;
- border-radius:14px;padding:9px 15px;box-shadow:0 6px 20px #18322240;color:#3b2f12;text-align:center;max-width:min(90vw,380px);pointer-events:none}
-#mood-toast b{display:block;font-size:15px}#mood-toast span{font-size:13px}
 @media(prefers-reduced-motion:no-preference){#mood-bubble:not([hidden]){animation:mood-pop .3s ease-out}
  @keyframes mood-pop{from{opacity:0;transform:translate(-50%,-80%) scale(.8)}to{opacity:1;transform:translate(-50%,-100%)}}}
 `;
     document.head.append(style);
     const el=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e;};
-    let box=null,badge=null,bubbleEl=null,bubbleUntil=0,toastTimer=0,lastKey='';
+    let box=null,badge=null,bubbleEl=null,bubbleUntil=0,lastKey='';
     function bubble(icon,text){
         if(!bubbleEl){bubbleEl=el('div',{id:'mood-bubble',hidden:true});bubbleEl.setAttribute('aria-hidden','true');document.body.append(bubbleEl);}
         bubbleEl.replaceChildren(el('i',{textContent:icon}),text);bubbleUntil=now()+2300;
@@ -230,12 +227,6 @@ const Mood=(()=>{
         const show=now()<bubbleUntil&&Number.isFinite(x)&&Number.isFinite(y);
         if(show){bubbleEl.style.left=x+'px';bubbleEl.style.top=(y-34)+'px';}
         if(bubbleEl.hidden===show)bubbleEl.hidden=!show;
-    }
-    function toast(title,detail){
-        let t=document.getElementById('mood-toast');
-        if(!t){t=el('div',{id:'mood-toast'});t.setAttribute('role','status');document.body.append(t);}
-        t.replaceChildren(el('b',{textContent:title}),el('span',{textContent:detail}));t.hidden=false;
-        clearTimeout(toastTimer);toastTimer=setTimeout(()=>{t.hidden=true;},3600);
     }
     function render(){
         if(!box)return;

@@ -237,6 +237,7 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
 #friends-panel li button.warn,#voice-bar button.warn{background:#c8483a;border-color:#c8483a;color:#fff}
 #friends-panel .empty,#friends-panel .note{color:#6c776f;font-size:13px;margin:4px 0}
 #friends-panel .note{margin-top:14px;padding:9px 11px;border-radius:12px;background:#eef3e8}
+#voice-bar[hidden]{display:none}
 #voice-bar span{white-space:nowrap}
 #friends-panel .by-nick{display:flex;gap:6px;margin:10px 0 0}
 #friends-panel .by-nick input{flex:1;min-width:0;min-height:36px;border-radius:10px;border:1px solid #cfd6c6;padding:0 10px;font:15px system-ui}

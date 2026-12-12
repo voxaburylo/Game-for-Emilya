@@ -127,10 +127,10 @@ function createEconomy(earth,{message}={}){
         state.lastDay=today;
         if(state.piggy>0&&days>0){
             let grow=0;for(let i=0;i<days;i++){const g=Math.floor(Math.min(state.piggy,economyRules.piggyCap)*economyRules.piggyRate);state.piggy+=g;grow+=g;}
-            if(grow>0){toast('🐷 Копилка выросла · +₵ '+grow,'теперь в копилке ₵ '+state.piggy);emit('piggy-grew',{amount:grow});}
+            if(grow>0){walkNotice('🐷 Копилка выросла · +₵ '+grow,'теперь в копилке ₵ '+state.piggy);emit('piggy-grew',{amount:grow});}
         }
         const bill=billTotal(billParts())*days;
-        if(bill>0){state.pending+=bill;toast('🧾 Пришёл счёт за дом · ₵ '+bill,days>1?'за '+days+' '+word(days,'день','дня','дней')+' · свет, вода, налог на землю':'свет, вода, налог на землю');}
+        if(bill>0){state.pending+=bill;walkNotice('🧾 Пришёл счёт за дом · ₵ '+bill,days>1?'за '+days+' '+word(days,'день','дня','дней')+' · свет, вода, налог на землю':'свет, вода, налог на землю');}
         save();
     }
     // Оплата сама, но только из денег сверх запаса: игрок не остаётся без монет.
@@ -161,12 +161,12 @@ function createEconomy(earth,{message}={}){
             state.done.push(d.id);family.xp+=economyRules.dreamXp;earth.touch();
             if(state.dream===d.id){state.dream=null;state.ready=false;}
             save();emit('dream-done',{id:d.id});
-            toast('🌟 Мечта сбылась: '+d.name,'+'+economyRules.dreamXp+' опыта · выбери новую мечту в кошельке',4500);
+            walkNotice('🌟 Мечта сбылась: '+d.name,'+'+economyRules.dreamXp+' опыта · выбери новую мечту в кошельке',4500);
         }
         const dream=economyDreams.find(d=>d.id===state.dream);
         if(dream){
             const enough=savings()>=dream.price;
-            if(enough&&!state.ready)toast(dream.emoji+' На мечту хватает!',dream.how,4500);
+            if(enough&&!state.ready)walkNotice(dream.emoji+' На мечту хватает!',dream.how,4500);
             if(enough!==state.ready){state.ready=enough;save();}
         }
     }
@@ -193,19 +193,9 @@ function createEconomy(earth,{message}={}){
 #economy-panel .eco-pig{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}#economy-panel .eco-pig button{flex:1 1 40%;min-height:40px}
 #economy-panel progress{width:100%;height:10px;accent-color:#d9a531}
 #economy-panel .eco-close{border:0;background:none;font-size:24px;line-height:1;cursor:pointer;color:#55604f}
-#eco-toast{position:fixed;left:50%;top:calc(max(10px,env(safe-area-inset-top)) + 140px);transform:translateX(-50%);z-index:30;
- background:#fff8e0;border:1px solid #d9b65c;border-radius:14px;padding:10px 16px;box-shadow:0 6px 20px #18322240;
- color:#3b2f12;text-align:center;max-width:min(90vw,380px);pointer-events:none}
-#eco-toast b{display:block;font-size:15px}#eco-toast span{font-size:13px}`;
+`;
     document.head.append(style);
 
-    let toastTimer=0;
-    function toast(title,detail='',ms=3500){
-        let t=find('eco-toast');
-        if(!t){t=document.createElement('div');t.id='eco-toast';t.setAttribute('role','status');document.body.append(t);}
-        t.replaceChildren(el('b',{textContent:title}),el('span',{textContent:detail}));
-        t.hidden=false;clearTimeout(toastTimer);toastTimer=setTimeout(()=>{t.hidden=true;},ms);
-    }
     function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e;}
     const coin=n=>'₵ '+Math.round(n).toLocaleString('ru-RU');
 

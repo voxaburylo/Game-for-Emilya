@@ -89,11 +89,8 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
 
     // GLSL run right after the base colour is read. `soilXZ` is the world
     // position, `soilDetail` the existing grey noise texture.
-    const shader=`
-            vec2 paintUV=(soilXZ-vec2(${x0.toFixed(1)},${z0.toFixed(1)}))/vec2(${world.width.toFixed(1)},${world.depth.toFixed(1)});
-            vec4 paint=texture2D(groundPaint,paintUV);
-            float paintNoise=(texture2D(soilDetail,soilXZ*.61).r-.5)*.62+(texture2D(soilDetail,soilXZ*.15+.37).r-.5)*.58;
-            float paintSpeck=texture2D(soilDetail,soilXZ*2.7+.11).r;
+    // Both the garden and streamed terrain use the same world-space turf and relief.
+    const lawnShader=`
             float paintPatch=smoothstep(.25,.75,texture2D(soilDetail,soilXZ*.021+.53).r);
             float paintClump=smoothstep(.30,.70,texture2D(soilDetail,soilXZ*.083+.19).r);
             // Lawn from a photographed meadow: two samples at different sizes and
@@ -111,6 +108,18 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
             vec3 lawnTint=mix(vec3(.80,1.00,.74),vec3(1.06,1.02,.80),paintPatch);
             lawnTint*=mix(.84,1.08,paintClump);
             diffuseColor.rgb*=mix(vec3(1.),clamp(lawnShade*lawnTint,.25,2.0),green*.9);
+`;
+    function applyLawn(target){
+        target.uniforms.paint_grass=uniforms.paint_grass;
+        target.uniforms.paint_grassRelief=uniforms.paint_grassRelief;
+        target.fragmentShader='uniform sampler2D paint_grass,paint_grassRelief;\n'+target.fragmentShader;
+    }
+    const shader=`
+            vec2 paintUV=(soilXZ-vec2(${x0.toFixed(1)},${z0.toFixed(1)}))/vec2(${world.width.toFixed(1)},${world.depth.toFixed(1)});
+            vec4 paint=texture2D(groundPaint,paintUV);
+            float paintNoise=(texture2D(soilDetail,soilXZ*.61).r-.5)*.62+(texture2D(soilDetail,soilXZ*.15+.37).r-.5)*.58;
+            float paintSpeck=texture2D(soilDetail,soilXZ*2.7+.11).r;
+${lawnShader}
             // Trodden grass and bare earth beside paths: wide and soft, ragged edge.
             vec3 dirt=texture2D(paint_dirt,soilXZ*.38).rgb*1.12;
             float trod=smoothstep(.10,.55,paint.g+paintNoise*.30);
@@ -156,5 +165,5 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
         const d=mask.image.data,k=4*(j*W+i);
         return Math.max(d[k],d[k+1],d[k+2],d[k+3])/255;
     }
-    return {ready,update,shader,normalShader,bedShader,apply,cover};
+    return {ready,update,shader,lawnShader,applyLawn,normalShader,bedShader,apply,cover};
 }

@@ -1,5 +1,34 @@
 'use strict';
 
+// A single action can finish a quest, fulfil a wish and pay out at once.
+// Keep each message readable without stacking cards across the play area.
+const walkNotice=(()=>{
+    const pending=[];
+    let card;
+    function show(){
+        const {title,detail,ms}=pending[0];
+        if(!card){
+            card=document.createElement('div');
+            card.id='quest-toast';
+            card.setAttribute('role','status');
+            card.append(document.createElement('b'),document.createElement('span'));
+            document.body.append(card);
+        }
+        card.firstChild.textContent=title;
+        card.lastChild.textContent=detail;
+        card.hidden=false;
+        setTimeout(()=>{
+            card.hidden=true;
+            pending.shift();
+            if(pending.length)setTimeout(show,150);
+        },ms);
+    }
+    return (title,detail='',ms=3500)=>{
+        pending.push({title,detail,ms});
+        if(pending.length===1)show();
+    };
+})();
+
 function lifeHud(earth,garden,walkTo,react=()=>{}){
     const find=id=>document.getElementById(id);
     const panel=find('cell-actions'), list=find('action-list'),title=find('action-title');
