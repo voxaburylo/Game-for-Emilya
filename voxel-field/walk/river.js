@@ -184,11 +184,13 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
     }
     // Новая рыбалка — отдельная мини-игра (fishing-game.js). Старый поплавок остаётся запасным вариантом.
     const mini=()=>typeof FishingGame==='object'&&typeof FishingGame.open==='function';
-    let pointer=null;
+    let pointer=null,offerAt=null;
     addEventListener('pointerdown',e=>{pointer={x:e.clientX,y:e.clientY};},true);
+    // Через полминуты игры, когда всё уже загрузилось, тихо подкачиваем рыбалку.
+    if(mini())setTimeout(()=>(globalThis.requestIdleCallback||setTimeout)(()=>FishingGame.preload()),30000);
     function openMini(){
         bank=approach=null;walkTo(null);show('');
-        FishingGame.open({earth,hero:globalThis.ResidentChoice?.selected,look:typeof PersonLook==='object'?PersonLook.mine():null,
+        FishingGame.open({earth,at:offerAt,hero:globalThis.ResidentChoice?.selected,look:typeof PersonLook==='object'?PersonLook.mine():null,
             onClose(){reset();react('smile');}}).catch(e=>{console.warn('fishing game',e);show('');});
     }
     function start(now){
@@ -226,7 +228,7 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
             else {walkTo(bank);approach={best:Infinity,at:performance.now()/1000};show('Идём к берегу');}
         };
         // Сначала над водой появляется значок «рыба с удочкой»; нажали его — идём к берегу и садимся рыбачить.
-        if(mini()&&pointer){if(!FishingGame.active)FishingGame.offer(pointer.x,pointer.y,go);return;}
+        if(mini()&&pointer){if(!FishingGame.active){offerAt={...pointer};FishingGame.preload();FishingGame.offer(pointer.x,pointer.y,go);}return;}
         go();
     }
     function update(now){
