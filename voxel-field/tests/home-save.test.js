@@ -13,7 +13,7 @@ function sandbox(){
     const records=new Map(),warnings=[];
     const ctx=vm.createContext({
         console:{warn:(...args)=>warnings.push(args)},URLSearchParams,location:{search:'?online=0'},
-        localStorage:{getItem:k=>records.get(k)??null,setItem:(k,v)=>records.set(k,v)},
+        localStorage:{removeItem:k=>records.delete(k),getItem:k=>records.get(k)??null,setItem:(k,v)=>records.set(k,v)},
         document:{head:el(),body:el(),createElement:el,addEventListener(){}},
         setInterval(){},addEventListener(){},wallKey:(x,z,axis)=>axis+':'+x+','+z,
         fetch:async url=>{
@@ -112,8 +112,12 @@ test('Подмена сервера в памяти: добавления син
     const uploads=[],channel={on(){},track(){},send(){},subscribe(fn){subscribe=fn;}};
     const client={channel:()=>channel,from(name){
         assert.equal(name,'world_state');
-        return {select(){return this;},eq(){return this;},maybeSingle:async()=>({data:{data:room}}),
-            async upsert({data}){uploads.push(data);return {};}};
+        let update;
+        return {select(){return this;},eq(){return this;},update(row){update=row;return this;},
+            async maybeSingle(){
+                if(update){uploads.push(update.data);return {data:update};}
+                return {data:{data:room,updated_at:'2026-01-01T00:00:00Z',author:'seed'}};
+            }};
     }};
     ctx.location.search='';ctx.supabase={createClient:()=>client};
     const earth={landscape:new Map(),walls:new Map(),touch(){}};
@@ -134,4 +138,113 @@ test('Подмена сервера в памяти: добавления син
     await subscribe('SUBSCRIBED');
     assert.equal(records.get(items),'broken');
     assert.equal(uploads.length,1);
+});
+
+// Two independent clients. Delay broadcasts until both timers have fired.
+function roomFixture(initial=[]){
+    let row=initial===null?null:{id:'riverside',author:'seed',updated_at:'2026-01-01T00:00:00Z',
+        data:{landscape:[],walls:[],orchard:[],furniture:initial}};
+    let collisions=0;
+    function player(){
+        const {ctx,records,warnings}=sandbox();
+        let tick,save,connect,receive,badge;
+        ctx.document.body.append=node=>{if(node.id==='net-badge')badge=node;};
+        ctx.setInterval=f=>tick=f;
+        ctx.setTimeout=f=>save=f;
+        const channel={on(_,opts,f){if(opts.event==='house')receive=f;},subscribe(f){connect=f;},send(){},track(){}};
+        // Use the bundled PostgREST builder. Replace its transport so no
+        // request or realtime connection can reach the live project.
+        const sdk=vm.runInThisContext('(function(){'+read('supabase.js')+';return supabase;})()');
+        async function transport(url,options){
+            const q=new URL(url).searchParams;
+            if(options.method==='GET')return Response.json(row?[row]:[]);
+            const body=JSON.parse(options.body);
+            if(options.method==='POST'){
+                if(row){collisions++;return Response.json({code:'23505'},{status:409});}
+                row=body;
+            }else{
+                assert.equal(options.method,'PATCH');
+                if(['id','author','updated_at'].some(k=>q.get(k)!=='eq.'+row[k])){
+                    collisions++;return Response.json([]);
+                }
+                row={...row,...body};
+            }
+            return Response.json([{author:row.author,updated_at:row.updated_at}]);
+        }
+        const rest=sdk.createClient('http://127.0.0.1','fixture',{
+            auth:{persistSession:false,autoRefreshToken:false},global:{fetch:transport}});
+        const client={channel:()=>channel,from:name=>rest.from(name)};
+        ctx.location.search='';ctx.supabase={createClient:()=>client};
+        const earth={landscape:new Map(),walls:new Map(),touch(){}};
+        ctx.createNet(THREE,{}, {earth,cottage:{refreshWalls(){}},furniture:{storage:items,async reload(){}}});
+        return {earth,warnings,records,resolve:accept=>{ctx.confirm=()=>accept;return badge.onclick();},join:()=>connect('SUBSCRIBED'),notify:async()=>{receive();await new Promise(setImmediate);},
+            edit:data=>records.set(items,JSON.stringify(data)),read:()=>JSON.parse(records.get(items)),
+            async flush(){tick();const f=save;save=null;f?.();await new Promise(setImmediate);}};
+    }
+    return {player,server:()=>row.data,collisions:()=>collisions};
+}
+const chair=x=>({id:'GreenChair_01',x,y:1,z:0,rot:0});
+test('Два игрока ставят разные стулья до прихода уведомлений',async()=>{
+    const db=roomFixture(),a=db.player(),b=db.player();
+    await Promise.all([a.join(),b.join()]);
+    a.edit([chair(1)]);b.edit([chair(2)]);
+    await Promise.all([a.flush(),b.flush()]);
+    await Promise.all([a.notify(),b.notify()]);
+    assert.deepEqual(db.server().furniture,[chair(1),chair(2)]);
+    assert.deepEqual(a.read(),b.read());
+    assert.equal(db.collisions(),1);
+});
+test('Уведомление до таймера сохраняет местную стройку и удаление мебели соседом',async()=>{
+    const db=roomFixture([chair(1)]),a=db.player(),b=db.player();
+    await a.join();await b.join();
+    a.edit([]);b.earth.landscape.set('3,4',{x:3,z:4});
+    await a.flush();await b.notify();await b.flush();
+    assert.deepEqual(db.server().landscape,[{x:3,z:4}]);
+    assert.deepEqual(db.server().furniture,[]);
+});
+test('Одновременный перенос одного стула не создаёт дубликат и сохраняет местную копию',async()=>{
+    const db=roomFixture([chair(0)]),a=db.player(),b=db.player();
+    await a.join();await b.join();
+    a.edit([chair(1)]);b.edit([chair(2)]);
+    await a.flush();await b.flush();await b.notify();await b.flush();
+    assert.deepEqual(db.server().furniture,[chair(1)]);
+    assert.deepEqual(b.read(),[chair(2)]);
+    const key='riverside.walk.house.conflict.riverside';
+    assert.deepEqual(JSON.parse(b.records.get(key)).furniture,b.read());
+    await b.resolve(false);
+    assert.deepEqual(b.read(),[chair(2)]);
+    await b.resolve(true);
+    assert.deepEqual(b.read(),[chair(1)]);
+    assert.deepEqual(JSON.parse(b.records.get(key+'.backup')).furniture,[chair(2)]);
+    assert.ok(!b.records.has(key));
+});
+
+test('Одновременное создание комнаты не затирает первую запись',async()=>{
+    const db=roomFixture(null),a=db.player(),b=db.player();
+    a.edit([chair(1)]);b.edit([chair(2)]);
+    await Promise.all([a.join(),b.join()]);
+    assert.equal(db.collisions(),1);
+    assert.deepEqual(db.server().furniture,[chair(1),chair(2)]);
+    assert.deepEqual([...a.warnings,...b.warnings],[]);
+});
+
+test('Длительная сессия двух игроков — 100 пар одновременных правок и повторный вход',async()=>{
+    const db=roomFixture(),a=db.player(),b=db.player();
+    await Promise.all([a.join(),b.join()]);
+    for(let n=1;n<=100;n++){
+        a.earth.landscape.set('1,0',{x:1,z:0,n});
+        b.earth.walls.set('x:2,0',{x:2,z:0,axis:'x',n});
+        const pair=n%2?[a,b]:[b,a];
+        await Promise.all(pair.map(p=>p.flush()));
+        await Promise.all(pair.map(p=>p.notify()));
+        for(const p of pair){
+            assert.equal(p.earth.landscape.get('1,0')?.n,n);
+            assert.equal(p.earth.walls.get('x:2,0')?.n,n);
+        }
+    }
+    const c=db.player();await c.join();
+    assert.equal(c.earth.walls.get('x:2,0').n,100);
+    assert.equal(c.earth.landscape.get('1,0').n,100);
+    assert.equal(db.collisions(),100);
+    assert.deepEqual([...a.warnings,...b.warnings,...c.warnings],[]);
 });
