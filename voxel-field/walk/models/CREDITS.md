@@ -66,3 +66,9 @@ The litter and dump props are Poly Haven models converted to compact GLBs with 2
 - Rustic split-rail fence (`fence-rustic.js`, `models/fence-rustic.webp`): "Wood Fence" by Unec, https://sketchfab.com/3d-models/wood-fence-aac4aefc4cf848178ca2bb3a03cacb35 (Sketchfab Standard licence).
 - Floor «Старые серые доски» (`decor/rustic_boards.jpg`): texture of the same "Wood Fence" model by Unec (Sketchfab Standard licence).
 - Floor «Ламинат медовый» (`decor/honey_laminate.jpg`): "Material Wood Laminated" by Nicolai Kilstrup, https://sketchfab.com/3d-models/material-wood-laminated-427bb745e9d74971a10d59d888b9bf80 (Sketchfab Standard licence).
+
+# House pets (`pets.js`)
+
+- `pet-cat.glb`: "Sphynx Cat – Rigged & Animated (10 Anims)" by animalanimator on Sketchfab, converted to a compact GLB with 1024 px WebP textures and eight of its clips. [Source](https://sketchfab.com/3d-models/0b86bde7a8b64fd7a459035b339a790f) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
+- `pet-dog.glb`: "Animated Dog, Shiba Inu" by quander on Sketchfab, converted from FBX to a compact GLB with a 1024 px WebP texture. The model has no walk clip; the game builds a trot from its standing pose. [Source](https://sketchfab.com/3d-models/9abfce885a834399b2c3ccaed51cd474) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
+- The food and water bowls use the Poly Haven model `wooden_bowl_01` (`furniture/extra/wooden_bowl_01.glb`); the pet bed is original game geometry with the Poly Haven fabric `wool_boucle`. [Poly Haven, CC0](https://polyhaven.com/models)

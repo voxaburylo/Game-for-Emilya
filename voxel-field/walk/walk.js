@@ -1191,6 +1191,9 @@ ${groveShader}
     globalThis.orchard=orchard;
     const farm=createFarm(THREE,scene,{earth,ground,closeCatalog:()=>garden.closeCatalog(),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
+    // Домашние питомцы: кошка и собака живут в доме (pets.js).
+    const pets=typeof createPets==='function'?createPets(THREE,scene,{earth,floor,furniture,
+        get collision(){return collision;},message:t=>{hint.textContent=t;hint.hidden=!t;},hero:()=>resident.position}):null;
     // The «Предметы» button doubles as «Готово» while furniture or paint panels are open.
     const designButton=document.querySelector('#design'),panelOpen=()=>furnitureOpen()||decor.active;
     const furnitureOpen=()=>furniture.active||!document.querySelector('#furn-shelf')?.hidden;
@@ -1433,6 +1436,7 @@ ${groveShader}
             acts.closeMenu();
             if(furniture.tap(ray,hit?.point)){look=null;return;}
             if(care.tap(ray,resident.position)){look=null;return;}
+            if(pets?.tap(ray)){look=null;return;}
             if(farm.tap(ray,resident.position)){look=null;return;}
             if(garden.building){look=null;return;}
             const foundation=cottage.pickFoundation(ray,hit?.distance??Infinity);
@@ -1534,7 +1538,7 @@ ${groveShader}
     globalThis.walkBody=body;
     function frame(now) {
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;paceRenderer(dt);fieldWind.update(elapsed);
-        furniture.update();syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update();net.update(dt);family?.update(dt);farm.update(dt,resident.position);
+        furniture.update();syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update();net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
         const f=garden.building||city.busy?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=garden.building||city.busy?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));

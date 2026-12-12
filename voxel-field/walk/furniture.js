@@ -454,8 +454,8 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     // ---------- menu: a shop shelf along the bottom of the screen ----------
     // Three levels, like a shop: a mode tab (by room / by type / doors and windows),
     // a row of category chips, then a scrolling row of item cards.
-    const rooms={'Гостиная':'🛋','Спальня':'🛏','Кухня':'🍳','Ванная':'🛁','Всё':'🏠'};
-    const types={'Диваны и кресла':'🛋','Кровати':'🛏','Столы':'🪑','Стулья':'🪑','Хранение':'🗄','Техника':'📺','Сантехника':'🚿','Свет':'💡','Декор':'🖼'};
+    const rooms={'Гостиная':'🛋','Спальня':'🛏','Кухня':'🍳','Ванная':'🛁','Питомцы':'🐾','Всё':'🏠'};
+    const types={'Диваны и кресла':'🛋','Кровати':'🛏','Столы':'🪑','Стулья':'🪑','Хранение':'🗄','Техника':'📺','Сантехника':'🚿','Свет':'💡','Декор':'🖼','Питомцы':'🐾'};
     const build={'Двери':'🚪','Окна':'🪟','Шторы':'🎀','Лестницы':'🪜','Перила':'🚧','Парковка':'🅿️'};
     const roomOf={wooden_bookshelf_worn:'Гостиная',wooden_display_shelves_01:'Гостиная',modern_wooden_cabinet:'Гостиная',chinese_cabinet:'Гостиная',
         painted_wooden_cabinet:'Кухня',GothicCabinet_01:'Спальня',Chandelier_01:'Гостиная',modern_ceiling_lamp_01:'Кухня',desk_lamp_arm_01:'Спальня',
@@ -463,6 +463,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         vintage_grandfather_clock_01:'Гостиная',scandinavian_masonry_heater:'Гостиная'};
     function typeOf(it){
         const id=it.id,n=it.name.toLowerCase();
+        if(it.cat==='Питомцы')return 'Питомцы';
         if(it.cat==='Свет'||it.cat==='Декор'||it.cat==='Хранение')return it.cat==='Хранение'?'Хранение':it.cat;
         if(/кроват|кушетк/.test(n))return 'Кровати';
         if(/диван|кресл|пуф/.test(n))return 'Диваны и кресла';
