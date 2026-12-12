@@ -404,7 +404,8 @@ const cityPlan=(()=>{
         let moved=false;
         for(const b of bridges){
             const [t0,s0]=onBridge(b,oldX,oldZ),[t1,s1]=onBridge(b,x,z);
-            if(t1>.3&&t1<b.dir.len-.3&&Math.abs(s0)<=b.rail&&Math.abs(s1)>b.rail){
+            // The previous clamped point may project a few ulps outside the rail.
+            if(t1>.3&&t1<b.dir.len-.3&&Math.abs(s0)<=b.rail+1e-8&&Math.abs(s1)>b.rail){
                 const s=Math.sign(s1)*b.rail;
                 x=b.a[0]+b.dir.x*t1-b.dir.z*s;z=b.a[1]+b.dir.z*t1+b.dir.x*s;moved=true;
             }
