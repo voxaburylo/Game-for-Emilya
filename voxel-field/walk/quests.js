@@ -1,7 +1,7 @@
 'use strict';
 // Задания игры:
 //  1. «Новый житель» — сюжетная цепочка для новичка;
-//  2. приключения — семь коротких цепочек (лес, лошадь, ферма, город, дом, своё дело, друзья),
+//  2. приключения — восемь коротких цепочек (лес, лошадь, ферма, город, дом, своё дело, кошелёк, друзья),
 //     они идут одновременно, каждая своим шагом;
 //  3. три задания дня и сундук, награда растёт за дни подряд;
 //  4. долгие цели со ступенями 🥉🥈🥇.
@@ -77,6 +77,11 @@ const questChains=[
         {title:'Открой лавку',hint:'На своём участке выбери: овощная, рыбная лавка или ресторан.',count:'shops',need:1,coins:30,xp:30},
         {title:'Выложи товар на прилавок',hint:'У лавки: выложи урожай или рыбу из рюкзака.',count:'stocked',need:1,coins:10,xp:10},
         {title:'Забери выручку',hint:'Покупатели берут товар даже без тебя. Деньги копятся в кассе.',count:'collects',need:1,coins:20,xp:20}]},
+    {id:'money',icon:'🐷',name:'Кошелёк и мечты',steps:[
+        {title:'Положи монеты в копилку',hint:'Нажми на монеты вверху слева → Копилка.',count:'saved',need:1,coins:10,xp:15,open:'wallet'},
+        {title:'Оплати счёт за дом',hint:'Счёт за свет и воду приходит сам раз в день, когда заходишь в игру.',count:'bills',need:1,coins:10,xp:10,open:'wallet'},
+        {title:'Дождись, пока копилка подрастёт',hint:'Каждый новый день деньги в копилке растут на 3%.',count:'piggyGrew',need:1,coins:15,xp:15,open:'wallet'},
+        {title:'Исполни мечту',hint:'Кошелёк → выбери мечту и копи на неё.',count:'dreams',need:1,coins:50,xp:40,open:'wallet'}]},
     {id:'friends',icon:'🤝',name:'Друзья',steps:[
         {title:'Добавь друга',hint:'Кнопка «👥 Друзья» сверху. Нужен аккаунт и игра по сети.',count:'friendsMade',need:1,coins:20,xp:20},
         {title:'Сходи в гости к игроку',hint:'Карта районов → «В гости: …».',count:'visits',need:1,coins:20,xp:20,open:'map'},
@@ -139,7 +144,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
     try{state=JSON.parse(localStorage.getItem(questStorage)||'null');}catch{state=null;}
     if(!state||typeof state!=='object')state={};
     state.counts={caught:0,cooked:0,ate:0,sold:0,soldVeg:0,soldFish:0,jobs:0,travels:0,slept:0,
-        logsGot:0,logsSold:0,feeds:0,letters:0,collects:0,friendsMade:0,visits:0,calls:0,insideVisits:0,earned:0,...state.counts};
+        logsGot:0,logsSold:0,feeds:0,saved:0,bills:0,piggyGrew:0,dreams:0,letters:0,collects:0,friendsMade:0,visits:0,calls:0,insideVisits:0,earned:0,...state.counts};
     state.got={...state.got};state.soldItems={...state.soldItems};
     state.story={step:0,base:null,...state.story};
     state.chains=state.chains&&typeof state.chains==='object'?state.chains:{};
@@ -211,7 +216,8 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         let caught=0;for(const id of Object.keys(fishStock))caught+=earth.quantity(id)+family.fishUsed[id];
         const farm=read('riverside.walk.farm.v1'),land=read('riverside.walk.land.v1'),job=read('riverside.walk.oddjobs.v1');
         const coops=farm?.coops||[];
-        return {coins:family.coins,harvest:{...family.harvest},cooked:sum(family.cooked),fishUsed:sum(family.fishUsed),caught,
+        // Деньги в копилке тоже свои: перекладывание туда-сюда не считается заработком.
+        return {coins:family.coins+Math.max(0,read('riverside.walk.economy.v1')?.piggy|0),harvest:{...family.harvest},cooked:sum(family.cooked),fishUsed:sum(family.fishUsed),caught,
             work:family.workStart,logs:family.logs,coops:coops.length,fed:Math.max(0,...coops.map(c=>+c.fedAt||0)),
             till:Object.values(land?.shops||{}).reduce((s,x)=>s+(x.till|0),0),letters:!!job};
     }
@@ -355,6 +361,11 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
             if(/теперь твой друг|Теперь вы друзья/.test(toast)){state.counts.friendsMade++;save();}
         }
     }
+    // События кошелька (economy.js).
+    addEventListener('economy',e=>{
+        const k={'saved':'saved','bill-paid':'bills','piggy-grew':'piggyGrew','dream-done':'dreams'}[e.detail?.type];
+        if(k){state.counts[k]++;save();}
+    });
     document.addEventListener('click',e=>{
         const b=e.target.closest?.('button');if(!b)return;
         if(b.textContent.startsWith('В гости')){state.counts.visits++;save();}
@@ -438,10 +449,11 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
         if(kind==='map'){find('district-chip')?.click();return;}
         if(kind==='home'){find('center')?.click();return;}
         if(kind==='phone'){find('open-phone')?.click();return;}
+        if(kind==='wallet'){find('wallet')?.click();return;}
         if(kind==='bag'){if(openBag)openBag();else find('hero-toggle')?.click();return;}
         showPage(kind);
     }
-    const helpLabels={tools:'Открыть инструменты',bag:'Открыть рюкзак',phone:'Открыть телефон',building:'Открыть стройку',map:'Открыть карту районов',home:'Домой'};
+    const helpLabels={tools:'Открыть инструменты',bag:'Открыть рюкзак',phone:'Открыть телефон',building:'Открыть стройку',map:'Открыть карту районов',home:'Домой',wallet:'Открыть кошелёк'};
     function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e;}
     function helpButton(step){
         if(step.sleep)return el('button',{type:'button',textContent:'🛏 Лечь спать',onclick:sleep});
