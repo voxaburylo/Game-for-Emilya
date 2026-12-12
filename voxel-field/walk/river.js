@@ -189,9 +189,10 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
     // Через полминуты игры, когда всё уже загрузилось, тихо подкачиваем рыбалку.
     if(mini())setTimeout(()=>(globalThis.requestIdleCallback||setTimeout)(()=>FishingGame.preload()),30000);
     function openMini(){
+        // С мостков (fishing-piers.js) — рыбалка на мостках, иначе — с травяного берега с камышом, как в игре.
+        const place=bank?.pier?'pier':'bank';
         bank=approach=null;walkTo(null);show('');
-        // В игре у реки пока нет мостков — рыбачим с травяного берега с камышом, как в игре.
-        FishingGame.open({earth,at:offerAt,place:'bank',hero:globalThis.ResidentChoice?.selected,look:typeof PersonLook==='object'?PersonLook.mine():null,
+        FishingGame.open({earth,at:offerAt,place,hero:globalThis.ResidentChoice?.selected,look:typeof PersonLook==='object'?PersonLook.mine():null,
             onClose(){reset();react('smile');}}).catch(e=>{console.warn('fishing game',e);show('');});
     }
     function start(now){
@@ -220,13 +221,17 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
     function tap(x,z,now){
         if(!earth.family.tools.rod){openTools();return;}
         if(cast){reel(now);return;}
-        const next=shore(x,z);
+        // Рядом мостки — идём на их край (сначала на начало настила, потом по нему).
+        const pier=globalThis.fishingPiers?.near(x,z,13);
+        const next=pier?{x:pier.end.x,z:pier.end.z,float:{x,z},pier:true,via:{x:pier.x0-pier.dir*.8,z:pier.z}}:shore(x,z);
         if(!next){show('Здесь далеко до берега. Выбери место ближе.');return;}
         const go=()=>{
             bank=next;
             const p=position();
             if(Math.hypot(bank.x-p.x,bank.z-p.z)<.8)start(performance.now()/1000);
-            else {walkTo(bank);approach={best:Infinity,at:performance.now()/1000};show('Идём к берегу');}
+            else if(bank.via&&globalThis.fishingPiers?.deckAt(p.x,p.z)==null){// ещё не на мостках — сначала к их началу
+                walkTo(bank.via);approach={best:Infinity,at:performance.now()/1000};show('Идём к мосткам');}
+            else {bank.via=null;walkTo(bank);approach={best:Infinity,at:performance.now()/1000};show('Идём к берегу');}
         };
         // Сначала над водой появляется значок «рыба с удочкой»; нажали его — идём к берегу и садимся рыбачить.
         if(mini()&&pointer){if(!FishingGame.active){offerAt={...pointer};FishingGame.preload();FishingGame.offer(pointer.x,pointer.y,go);}return;}
@@ -234,6 +239,12 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
     }
     function update(now){
         const p=position();
+        if(bank?.via){
+            // Дошли до начала мостков — дальше по настилу к краю.
+            if(Math.hypot(bank.via.x-p.x,bank.via.z-p.z)<.7){bank.via=null;walkTo(bank);approach={best:Infinity,at:now};}
+            else if(approach){const l=Math.hypot(bank.via.x-p.x,bank.via.z-p.z);if(l<approach.best-.05){approach.best=l;approach.at=now;}else if(now-approach.at>5){bank.via=null;walkTo(bank);approach={best:Infinity,at:now};}}
+            return;
+        }
         if(bank){
             const left=Math.hypot(bank.x-p.x,bank.z-p.z);
             if(left<.42){start(now);}
@@ -242,7 +253,7 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
                 if(left<approach.best-.05){approach.best=left;approach.at=now;}
                 else if(now-approach.at>1.4){
                     const reach=Math.hypot(bank.float.x-p.x,bank.float.z-p.z);
-                    if(reach<13&&surveyHeight(world,p.x,p.z)>riverLevel+.05){walkTo(null);start(now);}
+                    if(reach<13&&(surveyHeight(world,p.x,p.z)>riverLevel+.05||globalThis.fishingPiers?.deckAt(p.x,p.z)!=null)){walkTo(null);start(now);}
                     else {walkTo(null);reset();show('К этому месту не подойти. Коснись воды в другом месте.');}
                 }
             }
