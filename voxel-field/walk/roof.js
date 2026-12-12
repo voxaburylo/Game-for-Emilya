@@ -10,26 +10,75 @@ function createRoofs(THREE,scene,earth){
     const overhang=.5,pitch=.85,lift=.1;   // pitch: rise per metre (about 40°); lift: the roof sits just above the wall tops
     // Roof styles and colours, kept on this device.
     const styles={hip:'Общая',gable:'Двускатная',flat:'Плоская'};
-    const colors={red:['Красная',0xb0563a],brown:['Коричневая',0x7a5038],graphite:['Графит',0x4a4d52],green:['Зелёная',0x4f6b45],blue:['Синяя',0x3f5a78],sand:['Песочная',0xc7a878]};
+    // Colours: real Poly Haven tiles (clay or slate), tinted; caps and rounded edges in a plain matching colour.
+    const colors={red:['Красная',0xb0563a,'clay',0xffffff,0x9a4a30],brown:['Коричневая',0x7a5038,'clay',0x9c7c6c,0x6a4834],sand:['Песочная',0xc7a878,'clay',0xffe6bf,0xb98e62],
+        graphite:['Графит',0x4a4d52,'slate',0xffffff,0x55585d],green:['Зелёная',0x4f6b45,'slate',0x9cc29a,0x4c6844],blue:['Синяя',0x3f5a78,'slate',0x9db6de,0x3f5a78]};
     let style='hip',color='red';
     try{const s=JSON.parse(localStorage.getItem('riverside.walk.roofStyle')||'{}');if(styles[s.style])style=s.style;if(colors[s.color])color=s.color;}catch{}
-    // Tiles drawn on a canvas in light greys; the chosen colour tints them.
-    function tileTexture(){
-        const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
-        g.fillStyle='#5a5a5a';g.fillRect(0,0,256,256);
-        for(let row=0;row<8;row++)for(let col=-1;col<9;col++){
-            const x=col*32+(row%2)*16,y=row*32,shade=190+((row*7+col*13)%5)*12;
-            const grad=g.createLinearGradient(x,0,x+32,0);
-            grad.addColorStop(0,`rgb(${shade-55},${shade-55},${shade-55})`);grad.addColorStop(.5,`rgb(${shade},${shade},${shade})`);grad.addColorStop(1,`rgb(${shade-65},${shade-65},${shade-65})`);
-            g.fillStyle=grad;g.beginPath();g.moveTo(x+1,y);g.lineTo(x+31,y);g.lineTo(x+31,y+26);g.quadraticCurveTo(x+16,y+33,x+1,y+26);g.closePath();g.fill();
-            g.fillStyle='rgba(0,0,0,.3)';g.fillRect(x+1,y+26,30,3);
-        }
-        const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;
+    const loader=new THREE.TextureLoader(),sets={};
+    function tileSet(name,size){
+        const load=(file,srgb)=>{const t=loader.load('roof/'+name+'_'+file+'.jpg');t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(1/size,1/size);t.anisotropy=8;if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t;};
+        return {map:load('diff',true),normalMap:load('nor_gl'),roughnessMap:load('rough')};
     }
-    const tiles=new THREE.MeshStandardMaterial({map:tileTexture(),roughness:.85,side:THREE.DoubleSide});
+    const textures=()=>{const id=colors[color][2];return sets[id]??=id==='clay'?tileSet('clay_roof_tiles_02',2.5):tileSet('grey_roof_tiles_02',1.5);};
+    const tiles=new THREE.MeshStandardMaterial({roughness:1,side:THREE.DoubleSide});
+    const capMat=new THREE.MeshStandardMaterial({roughness:.75});
+    const soffit=new THREE.MeshStandardMaterial({color:0xd8cdbb,roughness:.9,side:THREE.DoubleSide});
     const gable=new THREE.MeshStandardMaterial({color:0xe8e2d4,roughness:.9,side:THREE.DoubleSide});
     const trim=new THREE.MeshStandardMaterial({color:0xf3efe6,roughness:.7});
-    const paintRoof=()=>{tiles.color.setHex(colors[color][1]).multiplyScalar(1.6);flatMat.color.setHex(colors[color][1]);};
+    function paintRoof(){
+        const [,swatch,,tint,cap]=colors[color],t=textures();
+        if(tiles.map!==t.map){Object.assign(tiles,t);tiles.needsUpdate=true;}
+        tiles.color.setHex(tint);capMat.color.setHex(cap);flatMat.color.setHex(swatch);
+    }
+    // Volume: a real roof is thick. Under every slope goes a soffit a little lower, the open
+    // edges (eaves and verges) get a rounded nose, and every ridge and hip gets a round cap.
+    const thick=.12;
+    function rods(list,r,dy){
+        const out=[],ends=new Map();
+        for(const [a,b] of list){
+            const len=a.distanceTo(b);if(len<1e-4)continue;
+            const c=new THREE.CylinderGeometry(r,r,len,10,1,true),mid=a.clone().add(b).multiplyScalar(.5);mid.y+=dy;
+            const q=new THREE.Quaternion().setFromUnitVectors(new THREE.Vector3(0,1,0),b.clone().sub(a).normalize());
+            c.applyMatrix4(new THREE.Matrix4().compose(mid,q,new THREE.Vector3(1,1,1)));out.push(c.toNonIndexed());
+            for(const p of [a,b])ends.set(p.x.toFixed(3)+','+p.y.toFixed(3)+','+p.z.toFixed(3),p);
+        }
+        // a ball at every joint keeps the corners round
+        for(const p of ends.values()){const sp=new THREE.SphereGeometry(r,10,6);sp.translate(p.x,p.y+dy,p.z);out.push(sp.toNonIndexed());}
+        return merge(out);
+    }
+    function merge(list){
+        let n=0;for(const g of list)n+=g.attributes.position.count;
+        const pos=new Float32Array(n*3),nor=new Float32Array(n*3);let o=0;
+        for(const g of list){pos.set(g.attributes.position.array,o*3);nor.set(g.attributes.normal.array,o*3);o+=g.attributes.position.count;g.dispose();}
+        const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('normal',new THREE.BufferAttribute(nor,3));return geo;
+    }
+    function dress(geo,g){
+        const under=new THREE.Mesh(geo.clone().translate(0,-thick,0),soffit);under.receiveShadow=true;g.add(under);
+        const p=(geo.index?geo.toNonIndexed():geo).attributes.position;
+        const key=v=>v.x.toFixed(3)+','+v.y.toFixed(3)+','+v.z.toFixed(3),edges=new Map();
+        for(let i=0;i<p.count;i+=3){
+            const v=[0,1,2].map(k=>new THREE.Vector3().fromBufferAttribute(p,i+k));
+            const n=new THREE.Vector3().subVectors(v[1],v[0]).cross(new THREE.Vector3().subVectors(v[2],v[0]));
+            if(n.lengthSq()<1e-10)continue;n.normalize();if(n.y<0)n.negate();
+            for(let k=0;k<3;k++){
+                const a=v[k],b=v[(k+1)%3],ka=key(a),kb=key(b),ek=ka<kb?ka+'|'+kb:kb+'|'+ka;
+                let e=edges.get(ek);if(!e){e={a,b,tris:[]};edges.set(ek,e);}
+                e.tris.push({n,far:v[(k+2)%3],a});
+            }
+        }
+        const open=[],ridges=[];
+        for(const e of edges.values()){
+            if(e.tris.length===1)open.push([e.a,e.b]);
+            else if(e.tris.length===2){
+                const [t1,t2]=e.tris;if(t1.n.dot(t2.n)>.999)continue;
+                // a ridge or hip bulges up: the other slope's far corner lies under this slope
+                if(t1.n.dot(new THREE.Vector3().subVectors(t2.far,t1.a))<-1e-4)ridges.push([e.a,e.b]);
+            }
+        }
+        if(open.length){const m=new THREE.Mesh(rods(open,thick/2+.01,-thick/2),capMat);m.castShadow=true;g.add(m);}
+        if(ridges.length){const m=new THREE.Mesh(rods(ridges,.09,.03),capMat);m.castShadow=true;g.add(m);}
+    }
 
     // Closed rooms: flood fill over foundation cells without crossing walls. A room that
     // reaches an edge of the foundation where no wall stands is open (a porch) and gets no roof.
@@ -83,8 +132,8 @@ function createRoofs(THREE,scene,earth){
         quad(pos,uv,idx,P(u0,v0,base),P(u1,v0,base),P(u1,vm,top),P(u0,vm,top),[u0,0],[u1,0],[u1,slope],[u0,slope]);
         quad(pos,uv,idx,P(u1,v1,base),P(u0,v1,base),P(u0,vm,top),P(u1,vm,top),[u1,0],[u0,0],[u0,slope],[u1,slope]);
         const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
-        geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv.map(n=>n/2),2));geo.setIndex(idx);geo.computeVertexNormals();
-        const roof=new THREE.Mesh(geo,tiles);roof.castShadow=true;roof.receiveShadow=true;g.add(roof);
+        geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.setIndex(idx);geo.computeVertexNormals();
+        const roof=new THREE.Mesh(geo,tiles);roof.castShadow=true;roof.receiveShadow=true;g.add(roof);dress(geo,g);
         // the triangles at both ends, standing on the walls
         const wallTop=r.deck+wallHeight+lift,ue=[(alongX?r.x0:r.z0)-.5,(alongX?r.x1:r.z1)+.5];
         for(const u of ue){
@@ -93,9 +142,6 @@ function createRoofs(THREE,scene,earth){
             const gg=new THREE.BufferGeometry();gg.setAttribute('position',new THREE.Float32BufferAttribute(gp,3));gg.setIndex(gi);gg.computeVertexNormals();
             g.add(new THREE.Mesh(gg,gable));
         }
-        // ridge cap
-        const ridge=new THREE.Mesh(new THREE.BoxGeometry(alongX?u1-u0:.14,.08,alongX?.14:u1-u0),trim);
-        ridge.position.set(...P((u0+u1)/2,vm,top+.02));g.add(ridge);
         return g;
     }
     // Houses: closed cells joined side by side at the same height.
@@ -151,7 +197,7 @@ function createRoofs(THREE,scene,earth){
             // tile rows follow the eaves: across = along the slope's level line, up = height along the slope
             const n=new THREE.Vector3().crossVectors(new THREE.Vector3(...b).sub(new THREE.Vector3(...a)),new THREE.Vector3(...c).sub(new THREE.Vector3(...a)));
             const facingX=Math.abs(n.x)>Math.abs(n.z);
-            for(const p of [a,b,c]){pos.push(...p);uv.push((facingX?p[2]:p[0])/2,(p[1]-top)*along/2);}
+            for(const p of [a,b,c]){pos.push(...p);uv.push(facingX?p[2]:p[0],(p[1]-top)*along);}
         }
         for(let j=0;j<nz;j++)for(let i=0;i<nx;i++){
             const ha=h[j*(nx+1)+i],hb=h[j*(nx+1)+i+1],hc=h[(j+1)*(nx+1)+i+1],hd=h[(j+1)*(nx+1)+i];
@@ -164,7 +210,7 @@ function createRoofs(THREE,scene,earth){
         }
         const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
         geo.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));geo.computeVertexNormals();
-        const mesh=new THREE.Mesh(geo,tiles);mesh.castShadow=true;mesh.receiveShadow=true;return mesh;
+        const g=new THREE.Group(),mesh=new THREE.Mesh(geo,tiles);mesh.castShadow=true;mesh.receiveShadow=true;g.add(mesh);dress(geo,g);return g;
     }
     // «Плоская»: one flat slab over the whole house with a low rim around its outside.
     const flatMat=new THREE.MeshStandardMaterial({roughness:.95});
