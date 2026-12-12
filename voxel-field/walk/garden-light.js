@@ -17,22 +17,37 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
         scene.fog.density=.0048;
     }
 
-    const x0=world.x-.5,z0=world.z-.5;
-    const spanX=world.width-1,spanZ=world.depth-1;
-    const resolution=512,pixels=new Uint8Array(resolution*resolution*4);
-    const px=resolution/spanX,pz=resolution/spanZ;
-    const texture=new THREE.DataTexture(pixels,resolution,resolution,THREE.RGBAFormat);
+    // One fixed-size GPU texture follows the camera. Cache baked shadow tiles
+    // on the CPU only while their chunk is active. The margin keeps branches
+    // crossing a chunk border, without loading neighbours or re-projecting trees.
+    const px=4,pz=4,span=128,resolution=span*px;
+    const tile=(x0,z0,side)=>({x0,z0,resolution:side*px,pixels:new Uint8Array((side*px)**2*2)});
+    const home=tile(world.x-8,world.z-8,span);
+    const bounds=new THREE.Vector4(home.x0,home.z0,1/span,1/span);
+    const output=new Uint8Array(resolution*resolution*4);
+    const texture=new THREE.DataTexture(output,resolution,resolution,THREE.RGBAFormat);
+    let dirty=true;
     texture.minFilter=THREE.LinearMipmapLinearFilter;
     texture.magFilter=THREE.LinearFilter;
     texture.generateMipmaps=true;
     texture.name='Garden canopy shade';
     const rayX=-sun.position.x/sun.position.y,rayZ=-sun.position.z/sun.position.y;
-    function projected(x,z,height){
+    // The streamed mesh already holds heights. Avoid re-running the full
+    // terrain and road generators several times for every branch of a tree.
+    function elevation(chunk,x,z){
+        if(!chunk)return ground(x,z);
+        const n=world.frontier.size,h=chunk.heights;
+        const a=Math.max(0,Math.min(x-chunk.x,n)),b=Math.max(0,Math.min(z-chunk.z,n));
+        const i=Math.min(a|0,n-1),j=Math.min(b|0,n-1),u=a-i,v=b-j,k=i+j*(n+1);
+        return u+v<=1?h[k]*(1-u-v)+h[k+1]*u+h[k+n+1]*v:
+            h[k+n+2]*(u+v-1)+h[k+1]*(1-v)+h[k+n+1]*(1-u);
+    }
+    function projected(chunk,x,z,height){
         // Intersect the sun ray with the surveyed slope; shadows on rising ground shorten.
-        const top=ground(x,z)+height;
+        const top=elevation(chunk,x,z)+height;
         let drop=height;
         for(let i=0;i<3;i++){
-            const floor=ground(x+rayX*drop,z+rayZ*drop);
+            const floor=elevation(chunk,x+rayX*drop,z+rayZ*drop);
             drop=Math.max(0,Math.min(height*2.4,drop*.4+(top-floor)*.6));
         }
         return [x+rayX*drop,z+rayZ*drop];
@@ -40,7 +55,8 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
 
     // A dab is an elliptical patch of partial cover. Red stores direct canopy shade
     // and green stores local contact shade at the trunk, feet of shrubs, and rocks.
-    function dab(x,z,radiusX,radiusZ,angle,density,contact=0){
+    function dab(target,x,z,radiusX,radiusZ,angle,density,contact=0){
+        const {pixels,resolution,x0,z0}=target;
         const cos=Math.cos(angle),sin=Math.sin(angle);
         const rx=Math.hypot(radiusX*cos,radiusZ*sin),rz=Math.hypot(radiusX*sin,radiusZ*cos);
         const firstX=Math.max(0,Math.floor((x-rx-x0)*px)),lastX=Math.min(resolution-1,Math.ceil((x+rx-x0)*px));
@@ -53,7 +69,7 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
                 const fade=1-u*u-v*v;
                 if(fade<=0)continue;
                 const weight=fade*fade*(3-2*fade);
-                const n=4*(iz*resolution+ix);
+                const n=2*(iz*resolution+ix);
                 pixels[n]+=Math.round((255-pixels[n])*density*weight);
                 pixels[n+1]+=Math.round((255-pixels[n+1])*contact*weight);
             }
@@ -70,12 +86,12 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
         forest_spruce:[8.5,1.65,.15],forest_pine:[9.5,2.20,-.12],
         willow:[4.2,2.12,0],tree:[5.8,2.5,0]
     };
-    function paintPlant({x,z,type,height,radius,rotation=0,scale=1}){
+    function paintPlant({x,z,type,height,radius,rotation=0,scale=1},target=home){
         if(type==='rock'||type==='shrub'||type==='rose'){
-            const r=radius??(type==='rock'?.57:type==='rose'?.43:.71);
-            const [sx,sz]=projected(x,z,height??(type==='rock'?.18:.38));
-            dab(sx,sz,r*.95,r*.78,rotation,.36);
-            dab(x,z,r*.90,r*.72,rotation,.19,.50);
+            const r=radius??(type==='rock'?.96*scale:type==='rose'?.43:.71);
+            const [sx,sz]=projected(target.chunk,x,z,height??(type==='rock'?.52:.38));
+            dab(target,sx,sz,r*.95,r*.78,rotation,.52);
+            dab(target,x,z,r*.90,r*.72,rotation,.38,.70);
             return;
         }
         const crown=crowns[type];
@@ -83,20 +99,20 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
         const h=height??crown[0]*scale,r=radius??crown[1]*scale;
         const conifer=type==='forest_pine'||type==='forest_spruce';
         const offset=crown[2]*scale,cx=x+Math.sin(rotation)*offset,cz=z+Math.cos(rotation)*offset;
-        const [tx,tz]=projected(x,z,h*.42);
+        const [tx,tz]=projected(target.chunk,x,z,h*.42);
         const dx=tx-x,dz=tz-z,len=Math.hypot(dx,dz);
-        dab(x,z,r*.54,r*.49,rotation,.12,.53);
-        dab(x,z,r*.18+.15,r*.14+.14,rotation,.24,.63);
-        dab(x+dx*.48,z+dz*.48,len*.56+.16,.15+r*.042,Math.atan2(dz,dx),.52);
+        dab(target,x,z,r*.54,r*.49,rotation,.12,.53);
+        dab(target,x,z,r*.18+.15,r*.14+.14,rotation,.24,.63);
+        dab(target,x+dx*.48,z+dz*.48,len*.56+.16,.15+r*.042,Math.atan2(dz,dx),.52);
 
         // Gaps between uneven boughs let patches of sunlight through. Conifer
         // rings narrow higher up; willow and oak spread around a lower, broader dome.
         const rings=conifer?4:2;
         for(let ring=0;ring<rings;ring++){
             const t=ring/(rings-1),y=h*(conifer?.40+.49*t:.52+.22*t);
-            const [bx,bz]=projected(cx,cz,y);
+            const [bx,bz]=projected(target.chunk,cx,cz,y);
             const spread=r*(conifer?1-.67*t:1-.31*t);
-            dab(bx,bz,spread*.84,spread*.75,rotation,conifer?.32:.34);
+            dab(target,bx,bz,spread*.84,spread*.75,rotation,conifer?.32:.34);
             const count=conifer?6:10;
             for(let i=0;i<count;i++){
                 const k=ring*count+i,seed=hash(x,z,k);
@@ -104,9 +120,9 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
                 const radial=spread*(.43+.47*seed);
                 const lx=bx+Math.cos(a)*radial,lz=bz+Math.sin(a)*radial;
                 const soft=spread*(.39+.24*hash(x,z,k+43));
-                dab(lx,lz,soft*1.22,soft*.78,a,.53);
+                dab(target,lx,lz,soft*1.22,soft*.78,a,.53);
                 // A smaller leaf cluster at the outer edge breaks up the silhouette.
-                dab(lx+Math.cos(a+.48)*soft*.70,lz+Math.sin(a+.48)*soft*.70,
+                dab(target,lx+Math.cos(a+.48)*soft*.70,lz+Math.sin(a+.48)*soft*.70,
                     soft*.51,soft*.32,a-.55,.37);
             }
         }
@@ -119,14 +135,13 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
         }
     }
     bakeForest();
-    const surveyed=pixels.slice(),permanent=[];
+    const surveyed=home.pixels.slice(),permanent=[];
     let landscapeKey='',editable=[];
-    texture.needsUpdate=true;
     function repaint(){
-        pixels.set(surveyed);
+        home.pixels.set(surveyed);
         for(const plant of permanent)paintPlant(plant);
         for(const plant of editable)paintPlant(plant);
-        texture.needsUpdate=true;
+        dirty=true;
     }
     function syncLandscape(landscape){
         const items=[];
@@ -143,6 +158,61 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
         if(key===landscapeKey)return;
         editable=items;landscapeKey=key;repaint();
     }
+    const cache=new WeakMap();
+    function forestTile(chunk){
+        const target=tile(chunk.x-8,chunk.z-8,world.frontier.size+16);
+        target.chunk=chunk;
+        for(const p of chunk.props){
+            if(p.grove&&!chunk.near||options.exclude?.(p.x,p.z,p.type))continue;
+            paintPlant({x:p.x,z:p.z,type:p.kind===4?'rock':p.type,
+                rotation:p.turn*Math.PI/2,scale:p.scale},target);
+        }
+        return target;
+    }
+    function composite(tile){
+        const dx=(tile.x0-bounds.x)*px,dz=(tile.z0-bounds.y)*pz;
+        const endX=Math.min(tile.resolution,resolution-dx),endZ=Math.min(tile.resolution,resolution-dz);
+        for(let z=Math.max(0,-dz);z<endZ;z++){
+            const row=(z+dz)*resolution+dx;
+            for(let x=Math.max(0,-dx);x<endX;x++){
+                const i=(z*tile.resolution+x)*2;
+                if(!(tile.pixels[i]|tile.pixels[i+1]))continue;
+                const j=(row+x)*4;
+                output[j]=Math.max(output[j],tile.pixels[i]);
+                output[j+1]=Math.max(output[j+1],tile.pixels[i+1]);
+            }
+        }
+    }
+    let revision=0;
+    function focus(x,z,chunks){
+        const left=Math.round(x/16)*16-span/2,top=Math.round(z/16)*16-span/2;
+        if(left!==bounds.x||top!==bounds.y){
+            bounds.set(left,top,1/span,1/span);
+            dirty=true;
+        }
+        for(const c of chunks.values()){
+            if(!c.props.length)continue;
+            const end=world.frontier.size+8;
+            if(c.x+end<left||c.z+end<top||c.x-8>left+span||c.z-8>top+span)continue;
+            const old=cache.get(c);
+            if(old&&old.near===c.near&&old.revision===revision)continue;
+            // On a tree cut, only re-bake the chunk that contained the tree.
+            const cuts=c.props.reduce((n,p)=>n+Number(!!options.exclude?.(p.x,p.z,p.type)),0);
+            if(old&&old.near===c.near&&old.cuts===cuts){old.revision=revision;continue;}
+            const patch=forestTile(c);
+            cache.set(c,{patch,near:c.near,cuts,revision});
+            if(old)dirty=true;
+            if(!dirty){composite(patch);texture.needsUpdate=true;}
+        }
+        if(!dirty)return;
+        output.fill(0);composite(home);
+        for(const c of chunks.values()){
+            const entry=cache.get(c);
+            if(entry)composite(entry.patch);
+        }
+        texture.needsUpdate=true;
+        dirty=false;
+    }
     // Compose with the terrain's tilled-soil and plot-selection transforms.
     // Works on both instanced and merged Lambert/Standard garden surfaces.
     const receivers=new WeakSet();
@@ -154,7 +224,7 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
         material.onBeforeCompile=function(shader,renderer){
             previous.call(this,shader,renderer);
             shader.uniforms.gardenShade={value:texture};
-            shader.uniforms.gardenBounds={value:new THREE.Vector4(x0,z0,1/spanX,1/spanZ)};
+            shader.uniforms.gardenBounds={value:bounds};
             shader.vertexShader='uniform vec4 gardenBounds; varying vec2 gardenShadeUV;\n'+shader.vertexShader.replace(
                 '#include <project_vertex>',`
                     vec4 gardenWorld=vec4(transformed,1.);
@@ -168,6 +238,8 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
                 '#include <lights_fragment_end>',`
                     #include <lights_fragment_end>
                     vec2 canopy=texture2D(gardenShade,gardenShadeUV).rg;
+                    vec2 rim=abs(gardenShadeUV-.5);
+                    canopy*=1.-smoothstep(.38,.49,max(rim.x,rim.y));
                     reflectedLight.directDiffuse*=1.-canopy.r*vec3(.76,.71,.62);
                     reflectedLight.indirectDiffuse*=1.-canopy.g*vec3(.40,.36,.28)-canopy.r*vec3(.12,.10,.05);
                 `);
@@ -175,5 +247,5 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
         material.customProgramCacheKey=()=>previousKey+'|garden-shade-v1';
         material.needsUpdate=true;
     }
-    return {applyTerrain,syncLandscape,refreshForest(){pixels.fill(0);bakeForest();surveyed.set(pixels);repaint();},addPlant(plant){permanent.push(plant);repaint();}};
+    return {applyTerrain,syncLandscape,focus,refreshForest(){revision++;home.pixels.fill(0);bakeForest();surveyed.set(home.pixels);repaint();},addPlant(plant){permanent.push(plant);repaint();}};
 }

@@ -94,3 +94,5 @@ body:has(#level-controls:not([hidden])) :is(#pad,#harvest-pins){display:none}
 .lens-controls span{flex:1}
 #life-menu .lens-controls button{display:grid;place-items:center;min-width:44px;min-height:44px;padding:0;font-size:20px}
 #build-review button:disabled{filter:grayscale(1);opacity:.55;cursor:not-allowed}
+#life-menu .graphics-control:not([hidden]){display:flex;align-items:center;justify-content:space-between;gap:12px;padding:2px 4px 2px 10px;font:700 14px system-ui;color:var(--ui-ink,#294238)}
+#graphics-mode{appearance:none;min-height:44px;border:1px solid var(--ui-line,#ddd3bd);border-radius:12px;padding:0 26px 0 10px;color:inherit;font:inherit;font-size:16px;cursor:pointer;background:var(--ui-paper-2,#f1ecdf) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='14' height='10'%3E%3Cpath d='m2 2 5 5 5-5' fill='none' stroke='%23345740' stroke-width='2' stroke-linecap='round'/%3E%3C/svg%3E") no-repeat right 8px center}

@@ -635,21 +635,7 @@ async function play() {
         event.preventDefault();
         window.location.replace('#map');
     },{once:true});
-    const nativeRatio=Math.min(window.devicePixelRatio||1,mobile?1:1.5);
-    let renderRatio=nativeRatio,frameTime=0,frameCount=0,fastWindows=0;
-    renderer.setPixelRatio(renderRatio);
-    function paceRenderer(dt){
-        if(dt<=0||document.hidden)return;
-        frameTime+=dt;frameCount++;
-        if(frameTime<2)return;
-        const average=frameTime/frameCount;
-        fastWindows=average<.021?fastWindows+1:0;
-        let next=renderRatio;
-        if(average>.040)next=Math.max(nativeRatio*.7,renderRatio-.1);
-        else if(fastWindows>=3){next=Math.min(nativeRatio,renderRatio+.05);fastWindows=0;}
-        if(next!==renderRatio){renderRatio=next;renderer.setPixelRatio(next);}
-        frameTime=0;frameCount=0;
-    }
+    const graphics=attachRenderQuality(renderer,host,mobile);
     // Real sun shadows: a soft shadow map that travels with the resident.
     renderer.shadowMap.enabled=!mobile;
     renderer.shadowMap.type=THREE.PCFSoftShadowMap;
@@ -667,6 +653,7 @@ async function play() {
     scene.fog = new THREE.Fog(0xbdd9e3,mobile?36:64,mobile?61:95);
     const camera = new THREE.PerspectiveCamera(52, 1, .12, 175);
     function resize() {
+        graphics.resize();
         renderer.setSize(host.clientWidth, host.clientHeight);
         camera.aspect = host.clientWidth / Math.max(1,host.clientHeight);
         camera.updateProjectionMatrix();
@@ -684,7 +671,7 @@ async function play() {
     let shadowsReady=false;const sunDir=new THREE.Vector3();
     function castShadows(){
         scene.traverse(o=>{
-            if(!o.isMesh||o===land)return;
+            if(!o.isMesh||o===land||o.userData.skipSunCast)return;
             const m=Array.isArray(o.material)?o.material[0]:o.material;
             if(!m||m.transparent||o.renderOrder>0)return;
             o.castShadow=true;o.receiveShadow=true;
@@ -810,13 +797,25 @@ ${paint.bedShader}
     });
     const water = new THREE.Mesh(new THREE.PlaneGeometry(width-1,depth-1,width-1,depth-1),new THREE.MeshPhongMaterial({transparent:true,depthWrite:false,vertexColors:true,color:0xffffff,shininess:90,specular:0x1a1d1c,envMap:sky,reflectivity:0}));
     water.rotation.x=-Math.PI/2; water.position.set(x0+(width-1)/2,riverLevel,z0+(depth-1)/2); scene.add(water);
-    const waterVerts=water.geometry.getAttribute('position'),waterColors=[];
-    for(let i=0;i<waterVerts.count;i++){
-        const depthHere=clamp((riverLevel-ground(water.position.x+waterVerts.getX(i),water.position.z-waterVerts.getY(i)))/2.3,0,1);
-        const color=new THREE.Color(riverShallow).lerp(new THREE.Color(riverDeep),Math.sqrt(depthHere));
-        waterColors.push(color.r,color.g,color.b,riverAlpha(depthHere));
+    const waterVerts=water.geometry.getAttribute('position');
+    let shoreRevision=null;
+    function updateShore(){
+        if(shoreRevision===earth.terrainRevision)return;
+        shoreRevision=earth.terrainRevision;
+        const bed=water.geometry.attributes.riverBed,color=water.geometry.attributes.color;
+        const tint=new THREE.Color(),shallow=new THREE.Color(riverShallow),deep=new THREE.Color(riverDeep);
+        for(let i=0;i<waterVerts.count;i++){
+            const gap=riverLevel-ground(water.position.x+waterVerts.getX(i),water.position.z-waterVerts.getY(i));
+            const depthHere=clamp(gap/2.3,0,1);
+            tint.copy(shallow).lerp(deep,Math.sqrt(depthHere));
+            color.setXYZW(i,tint.r,tint.g,tint.b,riverAlpha(depthHere));
+            bed.setX(i,gap);
+        }
+        bed.needsUpdate=color.needsUpdate=true;
     }
-    water.geometry.setAttribute('color',new THREE.Float32BufferAttribute(waterColors,4));
+    water.geometry.setAttribute('color',new THREE.BufferAttribute(new Float32Array(waterVerts.count*4),4));
+    water.geometry.setAttribute('riverBed',new THREE.BufferAttribute(new Float32Array(waterVerts.count),1));
+    updateShore();
     const groups = new Map(),undergrowth=new Map(),treeMeshes=[],treeSlots=new Map();
     for(const [x,z,type,rotation] of world.plants) {
         if (!groups.has(type)) groups.set(type,[]);
@@ -831,6 +830,7 @@ ${paint.bedShader}
     // Physical contact with the forest: trunks and rocks are solid, bushes bend away
     // from the resident and slow them down, a bumped tree shakes its crown.
     const walker={value:new THREE.Vector3(0,-99,0)},treeBump={value:new THREE.Vector4(0,0,-100,0)};
+    const sightTarget={value:new THREE.Vector3()};
     fieldWind.walker.value=walker.value;   // грядки и цветы у дома тоже пригибаются
     const solids=new Map(),brush=new Map(),cellOf=(x,z)=>Math.floor(x/4)+','+Math.floor(z/4);
     const trunkRadius={forest_oak:.42,forest_birch:.24,forest_pine:.32,forest_spruce:.36,wild_rock:.5};
@@ -870,6 +870,8 @@ ${paint.bedShader}
         // Evaluate ripples per vertex. Their slopes bend the surface normals even
         // when the only moving object in frame is a single bobber.
         const riverShader=riverSwellShader+`
+            attribute float riverBed;
+            varying float waterColumn;
             uniform float forestTime;
             uniform vec4 disturbances[6];
             varying vec2 riverXZ;
@@ -891,6 +893,7 @@ ${paint.bedShader}
             riverXZ=(modelMatrix*vec4(position,1.)).xz;
             surfaceWind=length(airAt(riverXZ));
             float elevation=riverWave(riverXZ);
+            waterColumn=riverBed+elevation;
             float slopeX=(riverWave(riverXZ+vec2(.13,0.))-elevation)/.13;
             float slopeZ=(riverWave(riverXZ+vec2(0.,.13))-elevation)/.13;
             objectNormal=normalize(vec3(-slopeX,slopeZ,1.));
@@ -898,7 +901,7 @@ ${paint.bedShader}
         shader.uniforms.sunView=sunView;
         fieldWind.shaderAir(shader);shader.vertexShader='varying float surfaceWind;\n'+shader.vertexShader;
         shader.uniforms.waterNormals=waterNormals;
-        shader.fragmentShader='varying float surfaceWind;uniform vec3 sunView;uniform float forestTime;uniform sampler2D waterNormals;varying vec2 riverXZ;\n'+riverRippleShader+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
+        shader.fragmentShader='varying float waterColumn,surfaceWind;uniform vec3 sunView;uniform float forestTime;uniform sampler2D waterNormals;varying vec2 riverXZ;\n'+riverRippleShader+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
             #include <normal_fragment_maps>
             // Мелкая рябь: три слоя карты нормалей плывут в разные стороны, поэтому нет полос.
             float gust=clamp(surfaceWind,0.,1.);
@@ -925,11 +928,17 @@ ${paint.bedShader}
             #endif
             float sunGlint=pow(sunCos,exponent)*(exponent/2600.);
             outgoingLight+=vec3(1.,.93,.8)*(sunGlint*.9+pow(sunCos,70.)*.07);
-            // У самого берега вода почти прозрачная, у песка — тонкая пена от ряби.
-            float shallow=1.-clamp((vColor.a-.22)/.05,0.,1.);
-            float foam=smoothstep(.55,1.,shallow*(.5+.8*ripple.z));
-            outgoingLight=mix(outgoingLight,vec3(.86,.88,.85),foam*.28);
-            diffuseColor.a=clamp(max(diffuseColor.a,fresnel*.85)+sunGlint+foam*.3,0.,1.);
+            // Signed water depth interpolates across the dry part of a shore triangle.
+            // A narrow, broken line follows the swell instead of tinting a full grid cell.
+            float waterDepth=max(0.,waterColumn);
+            float shallow=1.-smoothstep(.03,.75,waterDepth);
+            float lace=abs(waterDepth-.045+.065*ripple.x);
+            float foam=(1.-smoothstep(.009,.047,lace))*smoothstep(.06,.31,abs(ripple.y)+.09*gust);
+            float sunFilament=1.-smoothstep(.01,.105,abs(ripple.x+.65*ripple.y));
+            outgoingLight+=vec3(.03,.10,.08)*shallow+vec3(.074,.085,.058)*sunFilament*shallow;
+            outgoingLight=mix(outgoingLight,vec3(.82,.89,.83),foam*.54);
+            float coverage=smoothstep(-.01,.17,waterDepth);
+            diffuseColor.a=clamp((max(diffuseColor.a,fresnel*.85)+sunGlint)*coverage+foam*.49,0.,1.);
             #include <opaque_fragment>
         `);
     };
@@ -969,6 +978,24 @@ ${paint.bedShader}
                 shader.fragmentShader='varying float leafHeight;varying vec3 leafTint;\n'+shader.fragmentShader
                     .replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=leafTint*mix(.62,1.08,leafHeight);')
                     .replace('#include <opaque_fragment>','outgoingLight+=diffuseColor.rgb*vec3(.20,.24,.08)*leafHeight;\n#include <opaque_fragment>');
+                if(isTree){
+                    // Project the foreground onto a plane through the resident. Fixed
+                    // screen-space dithering leaves depth testing and sun shadows intact.
+                    shader.uniforms.sightTarget=sightTarget;
+                    shader.fragmentShader='uniform vec3 sightTarget;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`
+                        #include <alphatest_fragment>
+                        float ahead=sightTarget.z-vViewPosition.z;
+                        if(ahead>.08){
+                            float ratio=sightTarget.z/max(.1,vViewPosition.z);
+                            vec2 delta=vViewPosition.xy*ratio-sightTarget.xy;
+                            delta.y*=.72;
+                            float width=1.+.36*smoothstep(1.,4.,ratio);
+                            float clearView=(1.-smoothstep(.93,2.25,length(delta)/width))*smoothstep(.08,.65,ahead);
+                            float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
+                            if(noise<clearView)discard;
+                        }
+                    `);
+                }
                 // A picked bilberry bush shows the next row of the plant atlas: the same bush without berries.
                 if(type==='wild_berry')shader.vertexShader='attribute float picked;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nvMapUv.y-=picked*'+(1/6).toFixed(6)+';');
             };
@@ -1011,8 +1038,8 @@ ${paint.bedShader}
     }));
     
     const outsideMaterial=new THREE.MeshLambertMaterial({map:land.material.map});
-    const [forestFloor,forestPath,meadowPhoto]=await Promise.all([texture('models/ground-forest.webp'),texture('models/ground-dirt.webp'),texture('models/ground-grass.webp')]);
-    for(const t of [forestFloor,forestPath,meadowPhoto])t.wrapS=t.wrapT=THREE.RepeatWrapping;
+    const [forestFloor,forestPath]=await Promise.all([texture('models/ground-forest.webp'),texture('models/ground-dirt.webp')]);
+    for(const t of [forestFloor,forestPath])t.wrapS=t.wrapT=THREE.RepeatWrapping;
     // The dense forest (frontier.js grove and trails): leaf litter under the trees and
     // earth footpaths, computed from the same curves that keep trees off the paths.
     const g=field.grove;
@@ -1034,42 +1061,44 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
             }`;
     outsideMaterial.onBeforeCompile=shader=>{
         Object.assign(shader.uniforms,{soilDetail:{value:grain},
-            sandAtlas:{value:sandAtlas},sandMask:{value:sandMask},forestFloor:{value:forestFloor},forestPath:{value:forestPath},meadowPhoto:{value:meadowPhoto}});
-        shader.vertexShader='varying vec3 terrainPoint;varying float incline;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-            '#include <begin_vertex>\nterrainPoint=position;incline=1.-normal.y;');
-        shader.fragmentShader=riverSandShader+'uniform sampler2D forestFloor,forestPath,meadowPhoto;const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+            sandAtlas:{value:sandAtlas},sandMask:{value:sandMask},forestFloor:{value:forestFloor},forestPath:{value:forestPath}});
+        paint.applyLawn(shader);
+        shader.vertexShader='varying vec3 terrainPoint;varying float incline,cliffSide;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+            '#include <begin_vertex>\nterrainPoint=position;incline=1.-normal.y;cliffSide=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
+        shader.fragmentShader=riverSandShader+'uniform sampler2D forestFloor,forestPath;const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             vec2 soilXZ=terrainPoint.xz;
             vec2 span=vec2(${width-1}.0,${depth-1}.0);
             vec2 homeUV=(soilXZ-vec2(${x0},${z0}))/span;
             vec2 edge=clamp(homeUV,0.,1.);
             float blend=smoothstep(0.,5.,length((homeUV-edge)*span));
-            // only real cliffs and the high pass turn to rock; ordinary hillsides stay meadow
-            float stone=smoothstep(.34,.62,incline+max(terrainPoint.y-38.,0.)*.012);
-            // Sample meadow and exposed stone from the same painted terrain as the district.
-            // A clean patch of the district's own sunny meadow, at the district's 16 px per metre.
-            vec2 meadowUV=sandMirror(soilXZ*.0533+vec2(.13*sin(soilXZ.y*.12),.09*cos(soilXZ.x*.16)));
-            // The meadow colour is the district's, its pattern a photographed lawn sampled
-            // twice at different sizes and angles, with wide fresher and drier patches,
-            // so no repeating square shows from any height.
-            float meadowPatch=smoothstep(.25,.75,texture2D(soilDetail,soilXZ*.021+.53).r);
-            float meadowClump=smoothstep(.30,.70,texture2D(soilDetail,soilXZ*.083+.19).r);
-            vec3 lawnA=texture2D(meadowPhoto,soilXZ*.43).rgb,lawnB=texture2D(meadowPhoto,vec2(soilXZ.y,-soilXZ.x)*.29+.21).rgb;
-            float lawnLum=mix(dot(lawnA,vec3(.2126,.7152,.0722)),dot(lawnB,vec3(.2126,.7152,.0722)),.3+.4*meadowClump)/.0478;
-            vec3 lawnTint=mix(vec3(.80,1.00,.74),vec3(1.08,1.02,.78),meadowPatch)*mix(.84,1.08,meadowClump);
-            vec3 meadow=meadowMean*clamp(lawnLum*lawnTint,.25,2.);
-            vec2 cliffUV=sandMirror(vec2(soilXZ.x+soilXZ.y,terrainPoint.y)*.09);
-            vec3 crag=texture2D(map,vec2(.012,.22)+cliffUV*vec2(.22,.20)).rgb;
-            vec3 groundColor=mix(meadow,crag,stone);
-            groundColor=mix(groundColor,vec3(.81,.84,.83),smoothstep(44.,55.,terrainPoint.y)*(1.-incline));
+            // Project the rock onto the face of the cliff, including slopes parallel
+            // to x = -z where the previous diagonal mapping collapsed to a stripe.
+            float weathering=texture2D(soilDetail,soilXZ*.073).r-.5;
+            float stone=smoothstep(.29,.53,incline+max(terrainPoint.y-35.,0.)*.015+weathering*.14);
+            vec3 groundColor=meadowMean;
+            if(stone>.001){
+                vec2 byX=sandMirror(terrainPoint.zy*.09),byZ=sandMirror(terrainPoint.xy*.09+.35);
+                vec3 cragX=texture2D(map,vec2(.012,.22)+byX*vec2(.22,.20)).rgb;
+                vec3 cragZ=texture2D(map,vec2(.012,.22)+byZ*vec2(.22,.20)).rgb;
+                groundColor=mix(groundColor,mix(cragZ,cragX,cliffSide),stone);
+            }
+            float snow=smoothstep(43.,54.,terrainPoint.y+weathering*4.)*(1.-incline);
+            groundColor=mix(groundColor,vec3(.81,.84,.83),snow);
 ${groveShader}
             groundColor=mix(texture2D(map,sandMirror(vec2(homeUV.x,1.-homeUV.y))).rgb,groundColor,blend);
             float height=terrainPoint.y-${riverLevel.toFixed(2)};
-            float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27);
+            float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
             vec2 shore=mix(texture2D(sandMask,edge).rg,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.),blend);
             diffuseColor.rgb=riverSand(groundColor,soilXZ,shore);
-            ${groundDetailShader}
+${paint.lawnShader}
+            float turf=green*(1.-stone)*(1.-snow)*(1.-.84*grove)*smoothstep(.9,1.5,trail);
+${groundDetailShader.replace('grit*.62','grit*.30')}
+        `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+            vec2 meadowSlope=(lawnRelief.rg*2.-1.)*turf*.85;
+            normal=normalize(normal+(viewMatrix*vec4(meadowSlope.x,0.,meadowSlope.y,0.)).xyz);
         `);
     };
+    light.applyTerrain(outsideMaterial);
     const wilderness=frontierScene(field,scene,mobile,templates,await texture('map-sprites.png'),outsideMaterial,earth,treeMeshes,treeSlots,water.material);
     // Real grass blades around the resident, out in the wild (not on paths, roads, water or rock).
     // On the home plot the blades grow on the painted lawn only: not on beds, paths,
@@ -1082,7 +1111,7 @@ ${groveShader}
         const k=4*(j*lawnPixels.w+i),r=lawnPixels.data[k],g=lawnPixels.data[k+1],b=lawnPixels.data[k+2];
         return Math.max(0,Math.min(1,(g-Math.max(r*.97,b)-6)/18));
     };
-    const grassBlades=createGrassBlades(THREE,{scene,mobile,ground,windTime:breeze,walker,allow:(x,z)=>{
+    const grassBlades=createGrassBlades(THREE,{scene,mobile,ground,walker,allow:(x,z)=>{
         let lawn=1;
         if(field.home(x,z)){
             if(earth.foundationAt(x,z))return 0;
@@ -1092,12 +1121,17 @@ ${groveShader}
         if(typeof litterDumpClear==='function'&&litterDumpClear(x,z))return 0;
         const y=ground(x,z);
         if(y<riverLevel+.3||y>36)return 0;
+        // Thin the meadow into sparse fringe tufts before it reaches bare sand.
+        lawn*=clamp((sandMargin(x,z,y)+.32)*1.13,0,1);
+        if(!lawn)return 0;
         const slope=Math.hypot(ground(x+1,z)-ground(x-1,z),ground(x,z+1)-ground(x,z-1))/2;
         if(slope>.9)return 0;
         const trail=field.trailDistance(x,z);
         if(trail<1)return 0;
         return lawn*(trail<1.8?.35:.9)*(1-.3*field.groveMask(x,z))*(1-Math.min(1,Math.max(0,(slope-.55)/.35)));
     }});
+    grassBlades.mesh.userData.skipSunCast=true;
+    light.applyTerrain(grassBlades.mesh.material);
     let grassRevision='';
     // Small contact shadows follow the feet without a second scene render.
     const pixels=new Uint8Array(32*32*4);
@@ -1129,6 +1163,7 @@ ${groveShader}
     // Only the resident is needed to start playing; animals arrive in the background.
     const person=await spawn('resident');
     const resident=person.body;
+    const poseShade=mobile?mobilePoseShade(THREE,person,sun):null;
     // remember what the resident is doing so other players can see the same motion
     let selfAnim='idle',selfRate=24;
     {const play=person.play.bind(person);person.play=(mood,...args)=>{selfAnim=mood;selfRate=args[0];return play(mood,...args);};}
@@ -1354,7 +1389,7 @@ ${groveShader}
     const decor=createDecor(THREE,{earth,cottage,menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});let landscapeRevision=-1;
     const updateBuiltGrid=overlay.builtGrid(scene,earth,ground);
-    const updateBank=createBankFoliage(THREE,scene,bankPlantPatch(world,earth,ground));
+    const updateBank=createBankFoliage(THREE,scene,bankPlantPatch(world,earth,ground,wilderness.chunks),shadeMaterial,ground);
     const updateClumps=createTurnedSoil(THREE,scene,earth,ground);
     const plants=createGardenPlants(THREE,scene,world,ground,earth);
     const soilVisual=gardenSoilVisuals(scene,earth,land,bedPixels,bedMap,world,ground,undergrowth);
@@ -1400,7 +1435,7 @@ ${groveShader}
     const homePicker=createHomePicker(THREE,scene,{homestead,world,ground,friendIds:()=>net.friendIds,
         message:t=>{hint.textContent=t;hint.hidden=!t;},
         go:(x,z)=>{garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
-    const city=createCity(THREE,scene,{ground,mobile,plants:templates});
+    const city=createCity(THREE,scene,{ground,mobile,plants:templates,light});
     // Покупка земли у дома и участки под бизнес (land.js).
     const estate=createLand(THREE,scene,{earth,ground,world,message:t=>{hint.textContent=t;hint.hidden=!t;}});
     const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
@@ -1638,7 +1673,7 @@ ${groveShader}
     const body=createBodyPhysics({floor,steps:()=>furniture.steps?.()||[]});
     globalThis.walkBody=body;
     function frame(now) {
-        const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;paceRenderer(dt);fieldWind.update(elapsed);
+        const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;fieldWind.update(elapsed);
         furniture.update();syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update();net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
         const f=garden.building||city.busy?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
@@ -1803,7 +1838,7 @@ ${groveShader}
         }
 
         if(landscapeRevision!==earth.revision){light.syncLandscape(earth.landscape);landscapeRevision=earth.revision;}
-        cottage.update(p.x,p.z);updateBank(p.x,p.z);paint.update();
+        cottage.update(p.x,p.z);updateBank(p.x,p.z);paint.update();updateShore();
         soilVisual.update(garden,spade,joints);updateTimber(work,dt);logs.update();
         if(dig)soilStroke.set(work.x,work.z,digSoilStage(work),spadeSoilAngle(work));
         else soilStroke.z=-2;
@@ -1886,12 +1921,15 @@ ${groveShader}
             const normal=earth.foundationAt(x,z)?shadow.up.set(0,1,0):shadow.up.set(ground(x-.3,z)-ground(x+.3,z),.6,ground(x,z-.3)-ground(x,z+.3)).normalize();
             shadow.visible=ground(x,z)>=riverLevel&&!(body===resident&&tractor.driving);
             if(body===resident){
+                shadow.material=shadeMaterial;
                 shadow.scale.y=ride.riding?1.65:1.2;
                 shadow.scale.x=ride.riding?.82:1;
             }
-            shadow.position.set(x,y+.045,z);
+            const lift=body===resident?Math.max(.075,cityPlan.lift(x,z)+.035):.045;
+            shadow.position.set(x,y+lift,z);
             shadow.quaternion.setFromUnitVectors(shadeAxis,normal);
             if(body===resident&&ride.riding)shadow.rotateZ(resident.rotation.y);
+            else if(body===resident&&shadow.visible&&poseShade&&!acts.acting&&!editing)poseShade(shadow,now);
         }
         waves.ripples.forEach((r,i)=>disturbances[i].set(r.x,r.z,r.time,r.force));
         breeze.value=elapsed;
@@ -1907,7 +1945,11 @@ ${groveShader}
             camFocus.z=clamp(camFocus.z+p.z-oldZ,-field.limit,field.limit);
             camFocus.y=floor(camFocus.x,camFocus.z);
         }
-        const fc=freeCam?camFocus:p;wilderness.update(fc.x,fc.z);if(grassRevision!==earth.revision+':'+earth.terrainRevision){grassRevision=earth.revision+':'+earth.terrainRevision;grassBlades.forget();}grassBlades.update(fc.x,fc.z);
+        const fc=freeCam?camFocus:p;
+        wilderness.update(fc.x,fc.z);
+        light.focus(fc.x,fc.z,wilderness.chunks);
+        if(grassRevision!==earth.revision+':'+earth.terrainRevision){grassRevision=earth.revision+':'+earth.terrainRevision;grassBlades.forget();}
+        grassBlades.update(fc.x,fc.z);
         if(cast){
             fishHeading=Math.atan2(cast.x-p.x,cast.z-p.z);
             fishReach=Math.min(3.6,Math.hypot(cast.x-p.x,cast.z-p.z)*.44);
@@ -1931,6 +1973,8 @@ ${groveShader}
         const ahead=fishReach*viewBlend;
         camera.lookAt(fc.x+Math.sin(fishHeading)*ahead,focusHeight+(freeCam?.6:1.4)-viewBlend*.48,fc.z+Math.cos(fishHeading)*ahead);
         camera.updateMatrixWorld();
+        // Lambert's vViewPosition points back towards the eye.
+        sightTarget.value.set(fc.x,fc.y+1.02,fc.z).applyMatrix4(camera.matrixWorldInverse).negate();
         homePicker.view(camera,dt,host);
         if(!headHeight&&resident){const box=new THREE.Box3().setFromObject(resident);if(box.max.y-box.min.y>.5)headHeight=box.max.y-box.min.y;}
         crystal.position.set(p.x,resident.position.y+(headHeight||1.7)+.2+Math.sin(elapsed*2.2)*.05,p.z);
@@ -1957,7 +2001,9 @@ ${groveShader}
         updateBuiltGrid();
         walker.value.copy(p);ambience.update(dt,elapsed,p,driving||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);followSun(freeCam?camFocus:p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Пока открыта большая карта районов (она рисует свой 3D-мир), игру под тёмным фоном не перерисовываем.
-        if(!document.querySelector('#district-map[open]'))renderer.render(scene,camera);
+        const mapOpen=!!document.querySelector('#district-map[open]');
+        graphics.pace(dt,mapOpen);
+        if(!mapOpen)renderer.render(scene,camera);
         requestAnimationFrame(frame);
     }
     frame(performance.now());statusBox.hidden=true;

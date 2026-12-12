@@ -212,16 +212,29 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         const g=new THREE.BufferGeometry();
         g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
         g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
-        g.setIndex(idx);g.computeVertexNormals();c.land=new THREE.Mesh(g,groundMat);
+        g.setIndex(idx);g.computeVertexNormals();
+        // Both tiles at a seam must use the same slope, including their corners.
+        const normals=g.attributes.normal,normal=new THREE.Vector3();
+        for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
+            if(i&&j&&i<n&&j<n)continue;
+            const x=c.x+i,z=c.z+j;
+            normal.set(field.mapHeight(x-1,z)-field.mapHeight(x+1,z),2,
+                field.mapHeight(x,z-1)-field.mapHeight(x,z+1)).normalize();
+            normals.setXYZ(j*stride+i,normal.x,normal.y,normal.z);
+        }
+        c.land=new THREE.Mesh(g,groundMat);
         c.land.receiveShadow=true;scene.add(c.land);lands.push(c.land);
         if(wet.length){
-            const points=[],tints=[];
+            const points=[],tints=[],clearance=[];
             for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
-                const depth=Math.min(1,Math.max(0,(riverLevel-c.heights[j*stride+i])/2.3));
+                const depthHere=riverLevel-c.heights[j*stride+i];
+                clearance.push(depthHere);
+                const depth=Math.min(1,Math.max(0,depthHere/2.3));
                 waterTint.copy(shallow).lerp(deep,Math.sqrt(depth));
                 points.push(c.x+i,-c.z-j,0);tints.push(waterTint.r,waterTint.g,waterTint.b,riverAlpha(depth));
             }
             const wg=new THREE.BufferGeometry();wg.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+            wg.setAttribute('riverBed',new THREE.Float32BufferAttribute(clearance,1));
             wg.setAttribute('color',new THREE.Float32BufferAttribute(tints,4));wg.setIndex(wet);wg.computeVertexNormals();
             c.water=new THREE.Mesh(wg,waterMat);c.water.rotation.x=-Math.PI/2;c.water.position.y=riverLevel;scene.add(c.water);
         }
@@ -241,6 +254,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
             if(true){   // every tree is a real 3D model, near or far, as in the district
                 const template=templates.get(type);
                 const mesh=new THREE.InstancedMesh(template.geometry,template.material,props.length);
+                mesh.castShadow=!mobile&&c.near;mesh.receiveShadow=true;
                 const trunks=[];
                 for(let i=0;i<props.length;i++){
                     const p=props[i];place.rotation.y=p.turn*Math.PI/2;
@@ -274,6 +288,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 if(field.home(x,z)||typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z))continue;
                 const y=field.height(x,z);
                 if(y<riverLevel+.35||y>35)continue;
+                if(y<riverLevel+3.2&&sandMargin(x,z,y)<.05+(seed%19)*.018)continue;
                 const grove=groveChunk?field.groveMask(x,z):0;
                 if(grove>.2&&field.trailDistance(x,z)<1.1)continue;
                 if(!grove&&n>14&&seed%3)continue;
@@ -289,6 +304,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 const model=templates.get(type);
                 if(!model)continue;
                 const mesh=new THREE.InstancedMesh(model.geometry,model.material,plants.length);
+                mesh.receiveShadow=true;
                 plants.forEach(({x,y,z,seed},i)=>{
                     const size=type==='wild_bush'?.8+(seed%53)*.012:.72+(seed%61)*.01;
                     place.rotation.y=seed*.1;place.scale.setScalar(size);if(type==='wild_bush')place.scale.set(size*(1+(seed%7)*.07),size*(.7+(seed%5)*.06),size*(.9+(seed%11)*.03));
@@ -320,7 +336,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         playerX=x;playerZ=z;stream.update(x,z);
         for(const c of stream.active.values())if(c.near!==detail(c)){clearProps(c);populate(c);break;}
     }
-    return {update,lands};
+    return {update,lands,chunks:stream.active};
 }
 
 function frontierMap(field,atlas){

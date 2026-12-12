@@ -1,0 +1,88 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const {WALK}=require('../tools/harness');
+const THREE=require('../walk/three.min.js');
+const ctx=vm.createContext({THREE,Math});
+for(const file of ['render-quality.js','garden-light.js','grass-blades.js']){
+    vm.runInContext(fs.readFileSync(path.join(WALK,file),'utf8'),ctx,{filename:file});
+}
+
+test('Авто пропускает загрузку, реагирует на устойчивое замедление и возвращает чёткость',()=>{
+    const q=ctx.renderQuality(3,true);
+    assert.equal(q.configure('bad',390,720),'auto');
+    const frames=(n,dt)=>{while(n-->0)q.sample(dt);};
+    const initial=q.ratio;
+    frames(55,.05);
+    assert.equal(q.ratio,initial);
+    frames(120,.05);
+    assert.ok(q.ratio<initial&&q.ratio>=.9);
+    const reduced=q.ratio;
+    frames(60,1/60);
+    assert.equal(q.ratio,reduced);
+    frames(540,1/60);
+    assert.ok(q.ratio>reduced&&q.ratio<=1.5);
+    frames(1200,1/60);
+    assert.equal(q.ratio,1.5);
+    q.configure('high',390,720);
+    frames(200,.07);
+    assert.equal(q.ratio,2);
+    q.configure('eco',390,720);
+    assert.equal(q.ratio,1);
+    q.configure('auto',2048,1536);
+    assert.ok(q.ratio*q.ratio*2048*1536<=930001);
+});
+
+test('Тень переходит через край участка, остаётся на месте при движении и исчезает после рубки',()=>{
+    const world={x:-50,z:10,plants:[],frontier:{size:32}};
+    const felled=new Set();
+    const light=ctx.createGardenLight(THREE,new THREE.Scene(),world,()=>0,new THREE.DirectionalLight(),
+        {exclude:(x,z)=>felled.has(x+','+z)});
+    const chunk={x:95.5,z:-.5,near:true,heights:new Float32Array(33*33),
+        props:[{x:127,z:14,type:'forest_oak',turn:0,scale:1,kind:0}]};
+    const chunks=new Map([['3,0',chunk]]);
+    const mat=new THREE.MeshLambertMaterial();
+    light.applyTerrain(mat);
+    const shader={vertexShader:'',fragmentShader:'',uniforms:{}};
+    mat.onBeforeCompile(shader);
+    const {gardenBounds:{value:box},gardenShade:{value:map}}=shader.uniforms;
+    const shade=(x,z)=>map.image.data[4*((z-box.y)*4*512+(x-box.x)*4)];
+    light.focus(118,14,chunks);
+    const otherSide=shade(129,14);
+    assert.ok(otherSide>0);
+    const version=map.version;
+    light.focus(119,14,chunks);
+    assert.equal(map.version,version);
+    light.focus(135,14,chunks);
+    assert.equal(shade(129,14),otherSide);
+    light.focus(-409,260,new Map());
+    assert.ok(!map.image.data.some(Boolean));
+    light.focus(135,14,chunks);
+    assert.equal(shade(129,14),otherSide);
+    felled.add('127,14');light.refreshForest();
+    light.focus(135,14,chunks);
+    assert.ok(!map.image.data.some(Boolean));
+});
+
+test('При смене сетки травы не пропадают видимые пучки',()=>{
+    const {mesh,update}=ctx.createGrassBlades(THREE,{scene:new THREE.Scene(),mobile:true,
+        ground:()=>0,allow:()=>1,walker:{value:new THREE.Vector3()}});
+    function visible(x){
+        update(x,.9);
+        const points=[];
+        for(let i=0;i<mesh.count;i++){
+            const m=new THREE.Matrix4();
+            mesh.getMatrixAt(i,m);
+            const [px,,pz]=m.elements.slice(12);
+            const reach=mesh.geometry.attributes.grassReach.getX(i);
+            if(Math.hypot(px-1,pz-.9)<reach)points.push(px+','+pz);
+        }
+        return points.sort();
+    }
+    const before=visible(.999);
+    assert.ok(before.length>100);
+    assert.deepEqual(visible(1.001),before);
+});

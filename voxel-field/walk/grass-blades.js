@@ -3,8 +3,9 @@
 // The tufts sit on a fixed world grid (they never slide when you walk), are
 // re-laid when the resident has moved a couple of metres, shrink away towards
 // the edge of the circle, sway in the wind and bend away from the resident's feet.
-function createGrassBlades(THREE,{scene,mobile,ground,allow,windTime,walker}){
+function createGrassBlades(THREE,{scene,mobile,ground,allow,walker}){
     const R=mobile?10:16,step=mobile?.36:.30,blades=mobile?6:8,snap=2;
+    const guard=snap*Math.SQRT1_2+.02;
     // ---- one tuft: blades of three segments and a pointed tip ----
     const pos=[],uv=[],idx=[];
     let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
@@ -31,22 +32,33 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,windTime,walker}){
     const centre={value:new THREE.Vector3()};
     material.customProgramCacheKey=()=>'grass-blades';
     material.onBeforeCompile=shader=>{
-        Object.assign(shader.uniforms,{windTime,walker,grassCentre:centre});
-        shader.vertexShader='uniform float windTime;uniform vec3 walker,grassCentre;varying vec2 bladeUv;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+        fieldWind.shaderAir(shader);
+        Object.assign(shader.uniforms,{walker,grassCentre:centre});
+        shader.vertexShader='uniform vec3 walker,grassCentre;attribute float grassReach;varying vec2 bladeUv;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
             bladeUv=uv;
             vec2 root=instanceMatrix[3].xz;
-            float fade=1.-smoothstep(${(R*.5).toFixed(2)},${(R*.98).toFixed(2)},length(root-grassCentre.xz));
-            transformed*=fade;
-            float t=uv.y*uv.y;
-            float gust=sin(windTime*1.6+root.x*.35+root.y*.27)*.6+sin(windTime*2.9+root.x*1.3-root.y*.9)*.25;
-            transformed.x+=gust*.07*t;transformed.z+=gust*.045*t;
-            vec2 away=root-walker.xz;float d=length(away);float near=(1.-smoothstep(.1,.75,d))*step(abs(walker.y-instanceMatrix[3].y),2.);
-            if(near>0.){transformed.xz+=away/max(d,.05)*near*.22*uv.y;transformed.y-=near*.10*uv.y;}`);
-        shader.fragmentShader='varying vec2 bladeUv;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
-            vec3 bladeBase=vec3(.12,.20,.05),bladeTip=mix(vec3(.30,.46,.11),vec3(.44,.50,.17),bladeUv.x*bladeUv.x*bladeUv.x);
-            diffuseColor.rgb*=mix(bladeBase,bladeTip,smoothstep(0.,1.,bladeUv.y));`);
+            float fade=1.-smoothstep(grassReach*.65,grassReach,length(root-grassCentre.xz));
+            vec2 away=root-walker.xz;
+            float d=length(away);
+            float push=(1.-smoothstep(.1,.75,d))*step(abs(walker.y-instanceMatrix[3].y),1.2);
+            // Work in world space first. Two randomly rotated tufts bend in the same gust.
+            vec2 wind=airAt(root);
+            vec2 offset=wind*.125*uv.y*uv.y+away/max(d,.05)*push*.22*uv.y;
+            transformed.x+=dot(offset,normalize(instanceMatrix[0].xz));
+            transformed.z+=dot(offset,normalize(instanceMatrix[2].xz));
+            transformed.y-=(.09*push+.024*dot(wind,wind))*uv.y*uv.y;
+            transformed*=fade;`);
+        shader.fragmentShader='varying vec2 bladeUv;\n'+shader.fragmentShader
+            // Back faces transmit sunlight. Flipping the upward normal made half the blades black.
+            .replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
+                normal*=faceDirection;`)
+            .replace('#include <map_fragment>',`#include <map_fragment>
+                vec3 bladeBase=vec3(.071,.135,.032),bladeTip=mix(vec3(.225,.37,.076),vec3(.41,.46,.14),bladeUv.x*bladeUv.x*bladeUv.x);
+                diffuseColor.rgb*=mix(bladeBase,bladeTip,smoothstep(.04,.96,bladeUv.y));`);
     };
-    const cells=Math.ceil(R/step),capacity=Math.ceil(Math.PI*(cells+1)*(cells+1));
+    const cells=Math.ceil((R+guard)/step),capacity=Math.ceil(Math.PI*(cells+1)*(cells+1));
+    const reaches=new THREE.InstancedBufferAttribute(new Float32Array(capacity),1);
+    tuft.setAttribute('grassReach',reaches);
     const mesh=new THREE.InstancedMesh(tuft,material,capacity);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(capacity*3),3);
@@ -66,15 +78,17 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,windTime,walker}){
     let lastKey='';
     function layout(px,pz){
         const sx=Math.round(px/snap)*snap,sz=Math.round(pz/snap)*snap,key=sx+','+sz;
+        centre.value.set(px,0,pz);
         if(key===lastKey)return;lastKey=key;
-        centre.value.set(sx,0,sz);
         const gi=Math.round(sx/step),gj=Math.round(sz/step);let n=0;
         for(let j=gj-cells;j<=gj+cells;j++)for(let i=gi-cells;i<=gi+cells;i++){
             const x=(i+hash(i,j,1))*step,z=(j+hash(i,j,2))*step;
-            if((x-sx)**2+(z-sz)**2>R*R||n>=capacity)continue;
-            const d=density(x,z);
-            const far=Math.sqrt((x-sx)**2+(z-sz)**2)/R,thin=far<.45?1:Math.max(0,1-(far-.45)/.55);
-            if(d<=0||hash(i,j,3)>d*(.25+.75*thin*thin))continue;
+            // Cull only after the whole tuft has faded, even at the furthest
+            // corner of this layout cell. Stable radii remove rings of popping grass.
+            const reach=R*(.55+.45*hash(i,j,8));
+            if((x-sx)**2+(z-sz)**2>(reach+guard)**2||n>=capacity)continue;
+            if(hash(i,j,3)>=density(x,z))continue;
+            reaches.setX(n,reach);
             const s=.75+hash(i,j,4)*.55;
             place.position.set(x,ground(x,z)-.02,z);place.rotation.set(0,hash(i,j,5)*6.283,0);
             place.scale.set(s,s*(.8+hash(i,j,6)*.5),s);place.updateMatrix();
@@ -84,7 +98,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,windTime,walker}){
             tint.setRGB(.92+.2*patch,1.02+.08*(1-patch),.9+.1*patch).multiplyScalar(.9+hash(i,j,7)*.2);
             mesh.setColorAt(n,tint);n++;
         }
-        mesh.count=n;mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;
+        mesh.count=n;reaches.needsUpdate=true;mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;
     }
     return {update:layout,mesh,forget(){allowCache.clear();lastKey='';}};
 }
