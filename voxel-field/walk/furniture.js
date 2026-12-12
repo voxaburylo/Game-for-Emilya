@@ -484,7 +484,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         if(it.cat==='Свет'||it.cat==='Декор'||it.cat==='Хранение')return it.cat==='Хранение'?'Хранение':it.cat;
         if(/кроват|кушетк/.test(n))return 'Кровати';
         if(/диван|кресл|пуф/.test(n))return 'Диваны и кресла';
-        if(/стул/.test(n))return 'Стулья';
+        if(/стул|табурет/.test(n))return 'Стулья';
         if(/телевиз|плита|микровол|холодил|компьют/.test(n))return 'Техника';
         if(/душ|раковин|мойк/.test(n))return 'Сантехника';
         if(/игрушк/.test(n))return 'Декор';
