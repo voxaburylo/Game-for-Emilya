@@ -27,7 +27,7 @@ const tractorRules=Object.freeze({
     dealer:{x:-25,z:11,yaw:1.57}
 });
 
-function createTractor(THREE,scene,{ground,collision,litter,limit,message,react,coins,pay}){
+function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,message,react,coins,pay}){
     const R=tractorRules,storage='riverside.walk.tractor.v1';
     const wet=(x,z)=>ground(x,z)<(typeof riverLevel==='number'?riverLevel:4.38)+.12;
     // Размеры. Настоящий David Brown 25D совсем маленький (2,9 м), рядом с жителем он смотрелся
@@ -108,7 +108,7 @@ function createTractor(THREE,scene,{ground,collision,litter,limit,message,react,
     function lie(o,len,width){
         const f=fwd(o.yaw,len*.42),s=side(o.yaw,width*.42);
         const yf=ground(o.x+f.x,o.z+f.z),yb=ground(o.x-f.x,o.z-f.z),yl=ground(o.x-s.x,o.z-s.z),yr=ground(o.x+s.x,o.z+s.z);
-        return {y:Math.max((yf+yb)/2,(yl+yr)/2),pitch:Math.atan2(yb-yf,len*.84),roll:Math.atan2(yr-yl,width*.84)};
+        return {y:Math.max((yf+yb)/2,(yl+yr)/2),pitch:Math.atan2(yb-yf,len*.84),roll:Math.atan2(yl-yr,width*.84)};
     }
     function settle(obj,o,len,width,sp,dt,extra){
         const t=lie(o,len,width);
@@ -123,10 +123,35 @@ function createTractor(THREE,scene,{ground,collision,litter,limit,message,react,
         obj.position.set(o.x,sp.y+ex.y,o.z);
         e.set(sp.pitch+ex.pitch,o.yaw,sp.roll+ex.roll);obj.quaternion.setFromEuler(e);
     }
+    // Soft contact on phones, where the sun shadow pass is disabled.
+    const footprint=new THREE.PlaneGeometry(1,1,4,6);
+    footprint.rotateX(-Math.PI/2);
+    function vehicleShade(vehicle,dimensions){
+        const shadow=new THREE.Mesh(footprint.clone(),shadeMaterial);
+        root.add(shadow);
+        let lastX,lastZ,lastYaw;
+        return o=>{
+            shadow.visible=!!vehicle.userData.ready;
+            if(!shadow.visible||(lastX===o.x&&lastZ===o.z&&lastYaw===o.yaw))return;
+            lastX=o.x;lastZ=o.z;lastYaw=o.yaw;
+            const src=footprint.attributes.position,dest=shadow.geometry.attributes.position;
+            const cos=Math.cos(o.yaw),sin=Math.sin(o.yaw);
+            shadow.position.copy(vehicle.position);
+            for(let i=0;i<src.count;i++){
+                const u=src.getX(i)*dimensions.width*1.32,v=src.getZ(i)*dimensions.len*1.23;
+                const dx=u*cos+v*sin,dz=v*cos-u*sin;
+                dest.setXYZ(i,dx,ground(o.x+dx,o.z+dz)-shadow.position.y+.042,dz);
+            }
+            dest.needsUpdate=true;
+            shadow.geometry.computeBoundingSphere();
+        };
+    }
+    const shadeTractor=vehicleShade(tractor,T),shadeTrailer=vehicleShade(trailer,P);
     const springT={},springP={},sway={y:0,pitch:0,roll:0};
     function place(dt=0){
         tractor.visible=true;trailer.visible=true;
         settle(tractor,st.tractor,T.len,T.width,springT,dt,sway);settle(trailer,st.trailer,P.len,P.width,springP,dt);
+        shadeTractor(st.tractor);shadeTrailer(st.trailer);
     }
     place();
 
@@ -190,7 +215,7 @@ function createTractor(THREE,scene,{ground,collision,litter,limit,message,react,
         // Уклон под трактором по ходу движения (плюс — в гору).
         const f=fwd(o.yaw,T.len*.45);
         const grade=(ground(o.x+f.x,o.z+f.z)-ground(o.x-f.x,o.z-f.z))/(T.len*.9);
-        const dir=Math.abs(car.v)>.05?Math.sign(car.v):Math.sign(throttle);
+        const dir=Math.sign(throttle)||Math.sign(car.v);
         const up=grade*dir;   // >0 — едем в гору
         // Сколько можно разогнаться: в гору меньше, с горы чуть больше.
         const hill=Math.max(.3,Math.min(1.15,1-up*1.3));
@@ -205,7 +230,7 @@ function createTractor(THREE,scene,{ground,collision,litter,limit,message,react,
         const rate=pressingBrake||braking||hand?8:want===0?1.8:(Math.abs(want)>Math.abs(car.v)?2.4:2);
         const dv=want-car.v;car.v+=Math.sign(dv)*Math.min(Math.abs(dv),rate*dt);
         // Склон тянет вниз, пока едешь (стоя на месте трактор держит ручник).
-        if(Math.abs(car.v)>.3||throttle)car.v-=grade*9.8*.18*dt;
+        if(!hand&&(Math.abs(car.v)>.3||throttle))car.v-=grade*9.8*.18*dt;
         if(!throttle&&Math.abs(car.v)<.12)car.v=0;
         car.accel=(car.v-v0)/Math.max(dt,1e-3);
         // Руль: плавно, к центру возвращается быстрее; на скорости угол меньше.
@@ -379,7 +404,13 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(ev.code==='KeyH'&&!ev.repeat)engine.horn();
     });
     addEventListener('keyup',ev=>{if(ev.code==='Space')pedals.hand=false;});
-    addEventListener('blur',()=>{pedals.hand=false;});
+    function suspendDriving(){
+        releasePedals();
+        car.v=car.accel=car.steer=car.yawRate=0;
+        if(driving)save();
+    }
+    addEventListener('blur',suspendDriving);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendDriving();});
     function releasePedals(){pedals.gas=pedals.brake=pedals.hand=false;pedals.steer=0;wheelId=null;showWheel();drivePad.querySelectorAll('.on').forEach(b=>b.classList.remove('on'));}
     const dlg=document.createElement('dialog');dlg.id='tractor-dialog';dlg.setAttribute('aria-label','Сельхозтехника');document.body.append(dlg);
     dlg.addEventListener('click',ev=>{if(ev.target===dlg)dlg.close();});
@@ -601,7 +632,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     const seatV=new THREE.Vector3();
     function seat(){
         seatV.set(T.seat.x,T.seat.y,T.seat.z);tractor.localToWorld(seatV);
-        return {x:seatV.x,z:seatV.z,y:seatV.y,yaw:st.tractor.yaw,pitch:tractor.rotation.x};
+        return {x:seatV.x,z:seatV.z,y:seatV.y,yaw:st.tractor.yaw,pitch:springT.pitch+sway.pitch,roll:springT.roll+sway.roll};
     }
     // Нажали на трактор/прицеп/табличку пешком — то же, что кнопка.
     function tap(ray){

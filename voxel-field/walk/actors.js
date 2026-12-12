@@ -83,7 +83,7 @@ async function loadForestActor(type, height, model=type, look=null) {
     scene.scale.setScalar(scale);
     scene.position.y=-box.min.y*scale;
     scene.rotation.y=Math.PI;
-    const contactBones=type==='resident'?['hips','thighl','shinl','footl','thighr','shinr','footr','upperarmr','lowerarmr','handr'].map(n=>({
+    const contactBones=type==='resident'?['hips','thighl','shinl','footl','thighr','shinr','footr','upperarmr','lowerarmr','handr','upperarml','lowerarml','handl','neck'].filter(n=>joints[n]).map(n=>({
         bone:joints[n],position:new THREE.Vector3(),rotation:new THREE.Quaternion()
     })):[];
     let restoreContacts=false;
@@ -99,7 +99,7 @@ async function loadForestActor(type, height, model=type, look=null) {
     let gesture=null;
     const gestureFn=n=>{const a=actions.get(clips[n]);if(!a)return false;const c=a.getClip();gesture={name:n,left:c.userData&&c.userData.loop?Math.max(3.5,c.duration):c.duration};return true;};
     if(life)life.gesture=gestureFn;
-    return {body,joints,life,morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress){
+    return {body,joints,life,morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false){
         if(restoreContacts)for(const b of contactBones){
             b.bone.position.copy(b.position);b.bone.quaternion.copy(b.rotation);
         }
@@ -142,7 +142,7 @@ async function loadForestActor(type, height, model=type, look=null) {
             if(weights.has(other))other.time=running.time/running.getClip().duration*other.getClip().duration;
         }
         mixer.update(dt);expression?.update(dt);
-        restoreContacts=name==='chop'||name==='harvest'||name==='plant'||name==='dig';
+        restoreContacts=keepPose||name==='chop'||name==='harvest'||name==='plant'||name==='dig';
         if(restoreContacts)for(const b of contactBones){
             b.position.copy(b.bone.position);b.rotation.copy(b.bone.quaternion);
         }
@@ -209,7 +209,7 @@ function aimLimb(bone,from,to){
     bone.quaternion.copy(parent.invert().multiply(delta).multiply(world));
     bone.updateWorldMatrix(false,true);
 }
-function fitLimb(a,b,c,offset){
+function fitLimb(a,b,c,offset,pole=null){
     const v=()=>new THREE.Vector3(),q=()=>new THREE.Quaternion();
     if(offset.lengthSq()<1e-8)return;
     const start=a.getWorldPosition(v()),mid=b.getWorldPosition(v()),end=c.getWorldPosition(v());
@@ -219,7 +219,8 @@ function fitLimb(a,b,c,offset){
     const d=Math.max(Math.abs(lenA-lenB)+.0001,Math.min(lenA+lenB-.0001,line.length()));
     line.normalize();
     const along=(lenA*lenA-lenB*lenB+d*d)/(2*d);
-    const bend=upper.clone().addScaledVector(line,-upper.dot(line));
+    const bend=(pole||upper).clone();
+    bend.addScaledVector(line,-bend.dot(line));
     if(bend.lengthSq()<1e-8)return;
     const elbow=start.clone().addScaledVector(line,along).addScaledVector(bend.normalize(),Math.sqrt(Math.max(0,lenA*lenA-along*along)));
     aimLimb(a,upper,elbow.clone().sub(start));

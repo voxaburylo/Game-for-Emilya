@@ -45,12 +45,19 @@ function residentMotion(){
         const tx=dx/length*wanted,tz=dz/length*wanted;
         if(ride && remaining===null){
             const previous=Math.hypot(vx,vz);
+            if(globalThis.walkRide.braking){
+                const speed=Math.max(0,previous-9*dt);
+                const ratio=previous>0?speed/previous:0;
+                vx*=ratio;vz*=ratio;travel=0;
+                return {vx,vz,speed};
+            }
             const heading=previous>.001?Math.atan2(vx,vz):Math.atan2(dx,dz);
             const turn=Math.atan2(dx,dz)-heading;
             const angle=Math.atan2(Math.sin(turn),Math.cos(turn));
             const reversing=pressure>=.04 && Math.abs(angle)>2.25 && previous>.4;
             const goal=pressure<.04||reversing?0:wanted;
-            const rate=reversing?6.5:pressure<.04?ride.drag:ride.acceleration;
+            const drag=ride.drag+.14*previous*previous;
+            const rate=reversing?6.5:pressure<.04?drag:ride.acceleration;
             const speed=previous+clamp(goal-previous,-rate*dt,rate*dt);
             const limit=ride.turnRate*dt/(1+previous*.16);
             const yaw=heading+(pressure>=.04?clamp(angle,-limit,limit):0);
@@ -1124,7 +1131,7 @@ ${groveShader}
     const resident=person.body;
     // remember what the resident is doing so other players can see the same motion
     let selfAnim='idle',selfRate=24;
-    {const play=person.play.bind(person);person.play=(mood,rate,dt,phase)=>{selfAnim=mood;selfRate=rate;return play(mood,rate,dt,phase);};}
+    {const play=person.play.bind(person);person.play=(mood,...args)=>{selfAnim=mood;selfRate=args[0];return play(mood,...args);};}
     resident.rotation.order='YXZ';
     // Живой слой героя: эмоции зовут через AnimLayers.emote(...), взгляд ищем ниже в кадре.
     if(typeof AnimLayers!=='undefined')AnimLayers.hero=person.life;
@@ -1236,7 +1243,7 @@ ${groveShader}
         currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
     globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
     // Велосипед и самокат (ride.js): купить в «Инструментах».
-    const ride=createRide(THREE,{resident,person,earth,field,message:t=>{hint.textContent=t;hint.hidden=!t;},closeCatalog:()=>garden.closeCatalog()});
+    const ride=createRide(THREE,{resident,person,earth,field,stop:motionState.stop,message:t=>{hint.textContent=t;hint.hidden=!t;},closeCatalog:()=>garden.closeCatalog()});
     globalThis.walkRide=ride;
     const flowers=templates.has('wild_flowers')?createFlowerPicking(THREE,{mesh:templates.get('wild_flowers'),entries:groups.get('wild_flowers'),earth,acts,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react}):{tap:()=>false,update(){}};
@@ -1408,7 +1415,7 @@ ${groveShader}
         walkTo:p=>{fishing.interrupt();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();},
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     // Трактор и прицеп: покупка у «Сельхозтехника», езда, вывоз мусора на свалку (tractor.js).
-    const tractor=createTractor(THREE,scene,{ground,collision,litter,limit:field.limit,
+    const tractor=createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit:field.limit,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         coins:()=>earth.family.coins,pay:n=>earth.pay(n)});
     tractor.walkTo=(x,z)=>{fishing.interrupt();target=new THREE.Vector3(x,ground(x,z),z);};
@@ -1446,7 +1453,7 @@ ${groveShader}
     wildlife.setPantry(id=>earth.quantity(id));
     const input=bindWalkStick(()=>{
         target=null;garden.cancel();fishing.interrupt();hint.hidden=true;
-    },motionState.stop);
+    },()=>{if(!ride.riding)motionState.stop();});
     const canvas=renderer.domElement;
     function fieldPoint(e){
         const r=canvas.getBoundingClientRect();
@@ -1587,7 +1594,11 @@ ${groveShader}
         keys.add(e.code);
     });
     window.addEventListener('keyup',e=>keys.delete(e.code));
-    window.addEventListener('blur',()=>{keys.clear();look=null;});
+    function stopInput(){
+        keys.clear();look=null;motionState.stop();
+    }
+    window.addEventListener('blur',stopInput);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)stopInput();});
     const stepSoil=soilFootsteps(earth);
     const ambience=createAmbience(THREE,scene,world,ground,riverLevel,earth);
     globalThis.walkAmbience=ambience;   // для проверки звуков
@@ -1640,6 +1651,8 @@ ${groveShader}
         // За рулём трактора джойстик — газ и руль, житель сам не ходит.
         const driving=tractor.driving;
         if(driving){target=null;dx=dz=0;motionState.stop();if(ride.riding)ride.dismount();}
+        if(ride.braking)target=null;
+        if(ride.riding&&editing){target=null;dx=dz=0;motionState.stop();}
         let remaining=null;
         if(target){
             // Идём по нажатию: путь в обход мебели, стен и деревьев (collision.route).
@@ -1684,6 +1697,8 @@ ${groveShader}
                 }
             }
             const displacement=Math.hypot(p.x-oldX,p.z-oldZ);
+            // Discard wheel momentum against a wall, so turning away works immediately.
+            if(ride.riding&&displacement<length*.12)motionState.stop();
             stuck=target&&displacement<length*.10?stuck+dt:0;
             // Упёрся: один раз ищем путь заново (вдруг поставили мебель), потом сдаёмся.
             if(stuck>.9&&target&&!route.retried){route.retried=true;route.points=collision.route(p.x,p.z,target.x,target.z);stuck=0;}
@@ -1712,7 +1727,7 @@ ${groveShader}
             else if((driveCamHold-=dt)<=0){const turn=tractor.seat().yaw-yaw;yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*(-Math.expm1(-dt*2.2));}
             followCamera.pause();
         }else yaw=followCamera.update(yaw,p.x-oldX,p.z-oldZ,dt,sceneTouched());
-        stepSoil(p.x,p.z,movement.vx,movement.vz,dt);
+        if(!driving&&!ride.riding)stepSoil(p.x,p.z,movement.vx,movement.vz,dt);
         const floorY=floor(p.x,p.z),depthHere=riverLevel-floorY;
         const swimming=clamp((depthHere-.68)/.57,0,1);
         if(swimming>0){
@@ -1748,6 +1763,8 @@ ${groveShader}
         else if(tractor.driving){
             // Сидит на сиденье трактора: бедро на высоте сиденья (как на стуле в object-acts.js).
             person.play('sit',24,dt);const s=tractor.seat();
+            resident.rotation.x=-s.pitch;
+            resident.rotation.z=-s.roll;
             resident.position.y=s.y;resident.updateMatrixWorld(true);
             const thigh=person.joints?.thighl;
             if(thigh){thigh.getWorldPosition(seatProbe);resident.position.y=s.y+.13-(seatProbe.y-s.y);}
@@ -1758,13 +1775,16 @@ ${groveShader}
         else if(landing)person.play('reel',24,dt);
         else if(cast&&equip<1)person.play('equip',24,dt,equip);
         else if(cast)person.play('fish',24,dt);
-        else if(ride.riding&&swimming<.4&&!body.climbing)person.play(ride.pose(),24,dt);
+        else if(ride.riding&&swimming<.4&&!body.climbing)person.play(ride.pose(),24,dt,undefined,true);
         else if(swimming>.4)person.play(pace>.18?'swim':'tread',pace>.18?24*(.72+.2*pace):24,dt);
         else if(body.climbing){walkingGait=true;person.play('walk',24*.55,dt);}
         else if(pace<(walkingGait?.12:.22)){walkingGait=false;person.play('idle',24,dt);}
         else if(!runningGait){walkingGait=true;person.play('walk',24*1.05*pace/1.38,dt);}
         else {walkingGait=true;person.play('run',24*.72*pace/2.14,dt);}
-        ride.update(dt,{pace,busy:swimming>.3?'Пришлось слезть: впереди вода.':(work||cast||acts.acting||body.climbing)?true:false});
+        ride.update(dt,{
+            pace,support:body.support,falling:body.falling,pedaling:!ride.braking&&!!(f||h||target),
+            busy:swimming>.3?'Пришлось слезть: впереди вода.':!!(work||cast||acts.acting||body.climbing||litter.picking||berries.picking)
+        });
         if(person.life){
             if((lookTimer-=dt)<=0){lookTimer=.3;findLook(p);}
             person.life.lookAt(lookFound&&!work&&!cast?lookPoint:null);
@@ -1864,9 +1884,14 @@ ${groveShader}
             if(!body.visible){shadow.visible=false;continue;}
             const {x,y,z}=body.position;
             const normal=earth.foundationAt(x,z)?shadow.up.set(0,1,0):shadow.up.set(ground(x-.3,z)-ground(x+.3,z),.6,ground(x,z-.3)-ground(x,z+.3)).normalize();
-            shadow.visible=ground(x,z)>=riverLevel;
+            shadow.visible=ground(x,z)>=riverLevel&&!(body===resident&&tractor.driving);
+            if(body===resident){
+                shadow.scale.y=ride.riding?1.65:1.2;
+                shadow.scale.x=ride.riding?.82:1;
+            }
             shadow.position.set(x,y+.045,z);
             shadow.quaternion.setFromUnitVectors(shadeAxis,normal);
+            if(body===resident&&ride.riding)shadow.rotateZ(resident.rotation.y);
         }
         waves.ripples.forEach((r,i)=>disturbances[i].set(r.x,r.z,r.time,r.force));
         breeze.value=elapsed;
@@ -1930,7 +1955,7 @@ ${groveShader}
         fishing.positionReward((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2,now/1000);
         if(rewardPoint.z<1)globalThis.Mood?.place((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2);else globalThis.Mood?.place(NaN,NaN);
         updateBuiltGrid();
-        walker.value.copy(p);ambience.update(dt,elapsed,p,dt>0?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);followSun(freeCam?camFocus:p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);followSun(freeCam?camFocus:p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Пока открыта большая карта районов (она рисует свой 3D-мир), игру под тёмным фоном не перерисовываем.
         if(!document.querySelector('#district-map[open]'))renderer.render(scene,camera);
         requestAnimationFrame(frame);
