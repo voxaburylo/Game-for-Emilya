@@ -644,7 +644,8 @@ async function play() {
     if(window.location.hash==='#map')return mapWalk(world,earth,poses);
     const mobile=mobileViewport()||(limitedGraphicsDevice()&&graphicsMode()!=='high');
     let renderer;
-    try { renderer = new THREE.WebGLRenderer({antialias:!mobile, alpha:false, powerPreference:'low-power'}); }
+    try { renderer = new THREE.WebGLRenderer({antialias:!mobile||(!limitedGraphicsDevice()&&graphicsMode()==='ultra'), alpha:false,
+        powerPreference:graphicsMode()==='ultra'?'high-performance':'low-power'}); }
     catch { return mapWalk(world,earth,poses); }
     if(!renderer.capabilities.isWebGL2&&(!renderer.capabilities.floatVertexTextures||
         !renderer.extensions.has('ANGLE_instanced_arrays')||!renderer.extensions.has('OES_element_index_uint'))){
