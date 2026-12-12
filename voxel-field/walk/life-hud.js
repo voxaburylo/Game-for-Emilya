@@ -168,9 +168,9 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     }
     find('pantry-back').onclick=showShelf;
     function use(id,action){
-        const before=earth.satiety(hero),ok=earth.useFood(id,action,hero);
+        const before=earth.satiety(hero),paid=action==='sell'?salePrice(id):0,ok=earth.useFood(id,action,hero);
         if(ok&&action==='eat')react(Object.hasOwn(fishStock,id)?'sad':'smile');
-        const result=action==='sell'?'Продано · +₵ '+stockItems[id].sale:
+        const result=action==='sell'?'Продано · +₵ '+paid:
             action==='cook'?'Блюдо готово.':
             'Сытость +'+(earth.satiety(hero)-before);
         (action==='sell'?find('sale-note'):note).textContent=ok?result:'Сейчас это недоступно.';
@@ -196,14 +196,14 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         if(Object.hasOwn(handTools,id)){
             action(handTools[id].use,()=>{hidePantry();garden.useTool(id);},true);return;
         }
-        if(id==='log'){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+logSale+' за штуку. Продать: «Продажа через телефон».';actions.append(price);return;}
+        if(id==='log'){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+salePrice('log')+' за штуку. Продать: «Продажа через телефон».';actions.append(price);return;}
         if(isRaw)action('Приготовить',()=>use(id,'cook'),true);
         if(isRaw||Object.hasOwn(family.cooked,id)||Object.hasOwn(wildGoods,id)&&wildGoods[id].satiety>0){
             const gain=Math.min(100-visibleSatiety,isRaw?5:wildGoods[id]?.satiety??25);
             action(gain?(isRaw?'Съесть без готовки':'Съесть')+' · +'+gain+' сытости':'Сытость полная',()=>use(id,'eat'),!isRaw,!gain);
-            if(Object.hasOwn(wildGoods,id)){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+foodStock[id].sale+' за штуку.';actions.append(price);}
+            if(Object.hasOwn(wildGoods,id)){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+salePrice(id)+' за штуку.'+(globalThis.Economy?.note(id)||'');actions.append(price);}
         }else{
-            const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+foodStock[id].sale+' за штуку.';actions.append(price);
+            const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+salePrice(id)+' за штуку.'+(globalThis.Economy?.note(id)||'');actions.append(price);
         }
     }
     function inventory(){
@@ -242,7 +242,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                     hasSales=true;
                     const sell=document.createElement('button'),price=document.createElement('b');
                     sell.type='button';sell.setAttribute('data-sale',id);sell.setAttribute('data-art',art[id]);sell.textContent=spec.name+' × '+count;
-                    price.textContent='₵ '+spec.sale;sell.append(price);sell.onclick=()=>use(id,'sell');sales.append(sell);
+                    price.textContent='₵ '+salePrice(id)+(globalThis.Economy?.badge(id)||'');sell.append(price);sell.onclick=()=>use(id,'sell');sales.append(sell);
                 }
             }
             pantry.className=bagGroup===null?'bag-groups':'';

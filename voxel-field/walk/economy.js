@@ -12,6 +12,12 @@ const economyRules=Object.freeze({
     keep:30,             // счёт не трогает последние ₵ кошелька
     maxDays:3,           // если долго не играл, придёт счёт максимум за 3 дня
     dreamXp:60,          // опыт за сбывшуюся мечту
+    // Живой рынок: если продавать одно и то же подряд, цена ненадолго падает.
+    freeSales:5,         // столько штук одного товара рынок берёт без скидки
+    dropPerSale:.04,     // дальше каждая штука −4% цены
+    lowest:.6,           // но не дешевле 60% от обычной
+    recoverSeconds:90,   // каждые 90 с рынок «забывает» одну проданную штуку
+    hotBonus:1.5,        // товар дня продаётся в 1,5 раза дороже
 });
 
 // Мечты: большие цели. price — сколько примерно нужно накопить; done — сбылось ли.
@@ -37,9 +43,53 @@ function createEconomy(earth,{message}={}){
         paid:Math.max(0,state.paid|0),dream:economyDreams.some(d=>d.id===state.dream)?state.dream:null,
         done:Array.isArray(state.done)?state.done.filter(id=>economyDreams.some(d=>d.id===id)):[],
         today:state.today&&state.today.day===dayKey()?state.today:{day:dayKey(),earned:0,spent:0,bill:0},
-        ready:!!state.ready};
+        ready:!!state.ready,market:state.market};
     function save(){try{localStorage.setItem(storage,JSON.stringify(state));}catch{}}
     const emit=(type,detail={})=>dispatchEvent(new CustomEvent('economy',{detail:{type,...detail}}));
+
+    // ---------- живой рынок ----------
+    const market=state.market&&typeof state.market==='object'?state.market:{};
+    state.market=market;
+    function recent(id){
+        const m=market[id];if(!m)return 0;
+        const gone=Math.floor((Date.now()-m.t)/1000/economyRules.recoverSeconds);
+        if(gone>0){m.n=Math.max(0,m.n-gone);m.t+=gone*economyRules.recoverSeconds*1000;if(!m.n)delete market[id];}
+        return market[id]?.n||0;
+    }
+    function hash(str){let h=2166136261;for(const c of str)h=Math.imul(h^c.charCodeAt(0),16777619);return h>>>0;}
+    // Товар дня: один овощ и одна рыба (или яйцо, черника), каждый день новые, у всех игроков одинаковые.
+    function hotGoods(day=dayKey()){
+        const crops=typeof gardenCrops==='object'?Object.keys(gardenCrops):[];
+        const other=[...(typeof fishStock==='object'?Object.keys(fishStock):[]),'egg','bilberry'];
+        const out=[];
+        if(crops.length)out.push(crops[hash(day+'c')%crops.length]);
+        if(other.length)out.push(other[hash(day+'f')%other.length]);
+        return out;
+    }
+    const baseId=id=>String(id).replace(/Cooked$/,'');
+    function factor(id){
+        let f=Math.max(economyRules.lowest,1-economyRules.dropPerSale*Math.max(0,recent(id)-economyRules.freeSales+1));
+        if(hotGoods().includes(baseId(id)))f*=economyRules.hotBonus;
+        return f;
+    }
+    function price(id,base){
+        return Math.max(1,Math.round(base*factor(id)*(globalThis.Skills?.bonus('trade')??1)));
+    }
+    function sold(id){
+        recent(id);const m=market[id]||(market[id]={n:0,t:Date.now()});
+        if(!m.n)m.t=Date.now();m.n++;save();
+    }
+    function note(id){
+        const hot=hotGoods().includes(baseId(id)),n=recent(id),low=n>=economyRules.freeSales;
+        if(hot)return ' 🔥 Сегодня это товар дня: платят в 1,5 раза больше!';
+        if(low)return ' Рынок уже завален этим товаром, цена ниже. Продай что-то другое или подожди пару минут.';
+        return '';
+    }
+    function badge(id){
+        if(hotGoods().includes(baseId(id)))return ' 🔥';
+        return recent(id)>=economyRules.freeSales?' ↓':'';
+    }
+    const goodName=id=>(typeof foodStock==='object'&&foodStock[id]?.name)||(id==='log'?'Бревно':id);
 
     // ---------- что есть у семьи ----------
     function readJSON(key){try{return JSON.parse(localStorage.getItem(key)||'null');}catch{return null;}}
@@ -178,6 +228,11 @@ function createEconomy(earth,{message}={}){
             kids.push(b);
         }
 
+        kids.push(el('h3',{textContent:'🛒 Рынок сегодня'}));
+        kids.push(el('p',{textContent:'🔥 Товар дня (платят в 1,5 раза больше): '+hotGoods().map(goodName).join(' и ').toLowerCase()+'. Завтра будет другой.'}));
+        const cheap=Object.keys(market).filter(id=>recent(id)>=economyRules.freeSales);
+        kids.push(el('p',{textContent:cheap.length?'↓ Сейчас дешевле, потому что ты много продал: '+cheap.map(goodName).join(', ').toLowerCase()+'. Цена вернётся сама через несколько минут.':
+            'Продавай разное: если продать одного товара больше '+economyRules.freeSales+' штук подряд, цена на него ненадолго падает.'}));
         kids.push(el('h3',{textContent:'🧾 Счёт за дом'}));
         if(!parts.length)kids.push(el('p',{textContent:'Пока платить не за что. Когда построишь дом, откроешь лавку или купишь землю, раз в день будет приходить небольшой счёт: свет, вода и налог на землю.'}));
         else{
@@ -212,7 +267,7 @@ function createEconomy(earth,{message}={}){
     function tick(){rollDay();watchCoins();payBills();checkDreams();refreshBar();render();}
     tick();
     setInterval(tick,1000);
-    const api={get state(){return state;},assets,billParts,show,hide,tick,dreams:economyDreams,rules:economyRules};
+    const api={get state(){return state;},price,sold,note,badge,hotGoods,assets,billParts,show,hide,tick,dreams:economyDreams,rules:economyRules};
     globalThis.Economy=api;
     return api;
 }

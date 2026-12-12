@@ -33,6 +33,13 @@ function buildPrice(cost){return cost>0?priceRound(cost*(globalThis.Skills?.bonu
 function buildXp(cost){if(cost>0)globalThis.Skills?.addXp('build',Math.max(1,Math.round(cost/3)));}
 // «Огород и ферма»: грядки растут до 30% быстрее.
 function cropSeconds(id){return Math.max(1,Math.round(gardenCrops[id].seconds*(globalThis.Skills?.bonus('garden')??1)));}
+// Цена продажи сейчас: живой рынок и товар дня (economy.js) плюс навык «Торговля».
+// Без economy.js — обычная цена с бонусом торговли.
+function salePrice(id){
+    const base=id==='log'?logSale:foodStock[id]?.sale??0;
+    if(globalThis.Economy?.price)return globalThis.Economy.price(id,base);
+    return Math.max(1,Math.round(base*(globalThis.Skills?.bonus('trade')??1)));
+}
 // Each edge has one address, independent of which adjacent tile was touched.
 function nearestWallEdge(p){
     const x=Math.round(p.x),z=Math.round(p.z);
@@ -211,8 +218,9 @@ function forestEarth(world){
     function useFood(id,action,hero){
         if(id==='log'){
             if(action!=='sell'||family.logs<1)return false;
-            family.logs--;family.coins+=logSale;
-            if(!save()){family.logs++;family.coins-=logSale;return false;}
+            const price=salePrice('log');family.logs--;family.coins+=price;
+            if(!save()){family.logs++;family.coins-=price;return false;}
+            globalThis.Economy?.sold('log');
             globalThis.Skills?.addXp('trade',1);
             revision++;return true;
         }
@@ -228,7 +236,8 @@ function forestEarth(world){
         if(action==='cook')family.cooked[id+'Cooked']+=portions;
         const meal=raw?5:wild?wildGoods[id].satiety:Math.round(globalThis.Skills?.bonus('cooking')??25);
         if(action==='eat'){family.satiety[hero]=Math.min(100,satiety(hero)+meal);family.mealTime[hero]=Date.now();}
-        if(action==='sell')family.coins+=foodStock[id].sale;
+        const price=action==='sell'?salePrice(id):0;
+        if(action==='sell')family.coins+=price;
         if(!save()){
             stack[id]=before;family.coins=balance;family.satiety[hero]=full;family.mealTime[hero]=time;
             if(action==='cook')family.cooked[id+'Cooked']-=portions;
@@ -236,6 +245,7 @@ function forestEarth(world){
         }
         if(action==='cook'){globalThis.Skills?.addXp('cooking',6);if(portions>1)globalThis.Skills?.cheer('🍀 Двойная порция!');}
         if(action==='sell')globalThis.Skills?.addXp('trade',2);
+        if(action==='sell')globalThis.Economy?.sold(id);
         revision++;return true;
     }
     const cols=2*(world.width-1)+1,rows=2*(world.depth-1)+1;
