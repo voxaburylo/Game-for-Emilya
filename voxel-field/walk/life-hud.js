@@ -8,7 +8,8 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     const tasks=Object.entries(gardenTasks);
     const hero=ResidentChoice.selected;
     const names={resident:'Алёна',mark:'Марк',lina:'Лина',ilya:'Илья'};
-    find('hero-name').textContent=names[hero];find('hero-face').src=(typeof ResidentChoice!=='undefined'&&ResidentChoice.portrait(hero))||(typeof ResidentFace!=='undefined'&&ResidentFace.portrait(hero))||'models/'+hero+'-portrait.jpg';
+    const heroCard=typeof ResidentChoice!=='undefined'&&ResidentChoice.card?.name&&ResidentChoice.card;
+    find('hero-name').textContent=heroCard?.name||names[hero];find('hero-face').src=heroCard?.portrait||(typeof ResidentChoice!=='undefined'&&ResidentChoice.portrait(hero))||(typeof ResidentFace!=='undefined'&&ResidentFace.portrait(hero))||'models/'+hero+'-portrait.jpg';
     let areaSeeds=false,cell=null,lastSecond=-1,lastRevision=-1,refreshMarkers=0;
     const pins=new Map();
     function close(){

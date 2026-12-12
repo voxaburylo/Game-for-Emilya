@@ -69,3 +69,8 @@
 .resident-choice .trait-choice label:has(:checked){border-color:#226650;background:#d2e6d4}
 .resident-choice .trait-choice span{padding:5px 11px;font-weight:500;font-size:15px}
 .trait-hint{flex-basis:100%;margin:2px 0 0;font-size:13px;color:#56685c}
+
+/* 12 жителей: шесть в ряд, на телефоне три; лишнее прокручивается */
+.resident-choice fieldset.many{grid-template-columns:repeat(6,minmax(0,1fr));max-height:46dvh;overflow-y:auto}
+.resident-choice fieldset.many img{aspect-ratio:1;object-fit:cover;object-position:50% 20%}
+@media(max-width:640px){.resident-choice fieldset.many{grid-template-columns:repeat(3,minmax(0,1fr))}}

@@ -2,12 +2,34 @@
 const ResidentChoice=(()=>{
     const base=new URL('models/',document.currentScript.src);
     const cast=[['resident','Алёна'],['mark','Марк'],['lina','Лина'],['ilya','Илья']];
-    let selected='resident',nick='';
+    // Карточки выбора: 4 модели и готовые жители из редактора (look-0…), у каждого своя внешность.
+    const presets=typeof PersonLook!=='undefined'?PersonLook.presets:[];
+    const cards=[...cast.map(([id,name])=>({id,name,base:id})),...presets.map((p,i)=>({id:'look-'+i,name:p.name,base:p.base,look:p}))];
+    let selected='resident',nick='',card='resident';
+    try{card=localStorage.getItem('riverside.hero.card')||'';}catch{}
     try{nick=localStorage.getItem('riverside.nick')||'';}catch{}
     try{const saved=localStorage.getItem('riverside.resident');if(cast.some(([id])=>id===saved))selected=saved;}catch{}
+    if(!cards.some(c=>c.id===card))card=selected;
     function lookPortrait(id){
         try{const l=JSON.parse(localStorage.getItem('riverside.look')||'null');if(l&&l.base===id)return localStorage.getItem('riverside.look.portrait');}catch{}
         return null;
+    }
+    // Выбранная карточка: модель жителя и его внешность (у готовых жителей своя, у моделей — та, что настроена в редакторе).
+    function pick(id){
+        const c=cards.find(x=>x.id===id)||cards[0];
+        try{
+            if(c.id!==localStorage.getItem('riverside.hero.card')){
+                if(c.look&&typeof PersonLook!=='undefined')PersonLook.save(c.look);else localStorage.removeItem('riverside.look');
+                localStorage.removeItem('riverside.look.portrait');
+            }
+            localStorage.setItem('riverside.hero.card',c.id);localStorage.setItem('riverside.resident',c.base);
+        }catch{}
+        card=c.id;selected=c.base;return c;
+    }
+    function cardPortrait(c){
+        if(c.id===card){const own=lookPortrait(c.base);if(own)return own;}
+        if(c.look)return new URL(c.id+'.jpg',base);
+        return (typeof ResidentFace!=='undefined'&&ResidentFace.portrait(c.id))||new URL(c.id+'-portrait.jpg',base);
     }
     // Жителя выбирают один раз: потом игра сразу пускает в мир. Сменить можно в меню.
     function remembered(){try{return localStorage.getItem('riverside.hero.chosen')==='1'&&cast.some(([id])=>id===selected)&&!!nick;}catch{return false;}}
@@ -27,11 +49,12 @@ const ResidentChoice=(()=>{
         const form=document.createElement('form');form.method='dialog';
         const title=document.createElement('h1');title.id='resident-title';title.textContent='За кого играть?';
         const options=document.createElement('fieldset');options.setAttribute('aria-labelledby',title.id);
-        for(const [id,name] of cast){
-            const card=document.createElement('label');
-            const radio=document.createElement('input');radio.type='radio';radio.name='resident';radio.value=id;radio.checked=id===selected;
-            const image=document.createElement('img');image.src=lookPortrait(id)||(typeof ResidentFace!=='undefined'&&ResidentFace.portrait(id))||new URL(id+'-portrait.jpg',base);image.alt='';
-            const label=document.createElement('span');label.textContent=name;card.append(radio,image,label);options.append(card);
+        options.classList.add('many');
+        for(const c of cards){
+            const box=document.createElement('label');
+            const radio=document.createElement('input');radio.type='radio';radio.name='resident';radio.value=c.id;radio.checked=c.id===card;
+            const image=document.createElement('img');image.src=cardPortrait(c);image.alt='';image.loading='lazy';
+            const label=document.createElement('span');label.textContent=c.name;box.append(radio,image,label);options.append(box);
         }
         const start=document.createElement('button');start.type='submit';start.textContent='Начать игру';
         const nickBox=document.createElement('label');nickBox.className='nick-field';
@@ -69,8 +92,8 @@ const ResidentChoice=(()=>{
             const edit=document.createElement('button');edit.type='button';edit.textContent='Настроить внешность';
             edit.onclick=()=>{
                 traitBox?.save();
-                try{localStorage.setItem('riverside.resident',form.elements.resident.value);
-                    const n=nickInput.value.replace(/[\u0000-\u001f<>&"'`]/g,'').trim().slice(0,16);if(n)localStorage.setItem('riverside.nick',n);}catch{}
+                pick(form.elements.resident.value);
+                try{const n=nickInput.value.replace(/[\u0000-\u001f<>&"'`]/g,'').trim().slice(0,16);if(n)localStorage.setItem('riverside.nick',n);}catch{}
                 location.href='people.html'+location.search;
             };
             form.append(edit);
@@ -83,10 +106,10 @@ const ResidentChoice=(()=>{
             if(!n){nickInput.focus();nickInput.reportValidity?.();return;}
             traitBox?.save();
             nick=n;try{localStorage.setItem('riverside.nick',nick);}catch{}
-            selected=form.elements.resident.value;
-            try{localStorage.setItem('riverside.resident',selected);localStorage.setItem('riverside.hero.chosen','1');}catch{}
+            pick(form.elements.resident.value);
+            try{localStorage.setItem('riverside.hero.chosen','1');}catch{}
             dialog.close();dialog.remove();setTimeout(menuButtons);resolve(selected);
         };});
     }
-    return {choose,portrait:lookPortrait,remembered,forget,set selected(id){if(cast.some(([k])=>k===id))selected=id;},get nick(){return nick;},setNick(n){nick=n;try{localStorage.setItem('riverside.nick',n);}catch{}},get selected(){return selected;},get index(){return cast.findIndex(([id])=>id===selected);}};
+    return {choose,portrait:lookPortrait,get card(){const c=cards.find(x=>x.id===card)||cards[0];return {name:c.name,portrait:String(cardPortrait(c))};},remembered,forget,set selected(id){if(cast.some(([k])=>k===id))selected=id;},get nick(){return nick;},setNick(n){nick=n;try{localStorage.setItem('riverside.nick',n);}catch{}},get selected(){return selected;},get index(){return cast.findIndex(([id])=>id===selected);}};
 })();
