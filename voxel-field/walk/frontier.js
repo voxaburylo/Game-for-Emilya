@@ -152,7 +152,8 @@ function createFrontier(world){
         if(home(x,z)||!within(x,z))return null;
         const gx=Math.floor(x/8),gz=Math.floor(z/8),p=prop(gx,gz);
         if(p&&p.x===x&&p.z===z)return p;
-        return extras(gx,gz).find(e=>e.x===x&&e.z===z)||null;
+        // Крайний ряд дополнительных деревьев может попасть на границу соседней ячейки.
+        return extras(Math.floor((x-1)/8),Math.floor((z-1)/8)).find(e=>e.x===x&&e.z===z)||null;
     }
     function collide(x,z,felled,oldX=x,oldZ=z){
         const gx=Math.floor(x/8),gz=Math.floor(z/8),p=prop(gx,gz);
@@ -261,13 +262,14 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         return Math.hypot(dx,dz)<(c.near?38:30);
     }
     function populate(c){
-        c.near=detail(c);c.models=[];c.keys=[];
+        c.near=detail(c);c.models=[];c.keys=[];c.solids=[];
         const pos=[],uv=[];
         for(const [kind,type] of field.types.entries()){
             // Far away the dense forest keeps one tree in three (none extra on phones): the
             // crowns still close up at that distance and the phone draws far fewer leaves.
             const props=c.props.filter(p=>p.kind===kind&&!earth.felled.has(p.x+','+p.z)&&(!p.grove||c.near||!mobile&&(p.x+p.z)%3===0));
             if(!props.length)continue;
+            c.solids.push(...props);
             if(true){   // every tree is a real 3D model, near or far, as in the district
                 const template=templates.get(type);
                 const mesh=new THREE.InstancedMesh(template.geometry,template.material,props.length);
@@ -283,6 +285,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                     }
                 }
                 if(kind!==4){mesh.userData.trunks=trunks;treeMeshes.push(mesh);}
+                mesh.userData.viewMargin=.55;
                 c.models.push(mesh);scene.add(mesh);
             }else for(const p of props){
                 const h=7.6*p.scale,w=h*.43,v0=(kind+.005)/14,v1=(kind+.995)/14;
@@ -328,6 +331,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                     place.position.set(x,y-model.geometry.boundingBox.min.y*size-.05,z);place.updateMatrix();
                     mesh.setMatrixAt(i,place.matrix);
                 });
+                mesh.userData.viewMargin=.55;
                 c.models.push(mesh);scene.add(mesh);
             }
         }
@@ -354,6 +358,26 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         for(const c of stream.active.values())if(c.near!==detail(c)){clearProps(c);populate(c);break;}
     }
     return {update,lands,chunks:stream.active};
+}
+
+// Use the same trees and rocks as populate(), including dense stands and edge
+// trees at x/z = 32 * chunk + 32. Regenerate only when walking ahead of streaming.
+function frontierObstacles(field,chunks,felled){
+    return function gather(x0,z0,x1,z1,out){
+        const size=field.size;
+        function add(p){
+            if(!p||p.x<x0||p.x>x1||p.z<z0||p.z>z1||felled.has(p.x+','+p.z))return;
+            out.push({x:p.x,z:p.z,r:(p.kind===4?.62:.34)*p.scale+.02,tag:p.kind===4?undefined:[p.x,p.z]});
+        }
+        for(let cx=Math.floor((x0-1)/size);cx<=Math.floor(x1/size);cx++)
+        for(let cz=Math.floor((z0-1)/size);cz<=Math.floor(z1/size);cz++){
+            const chunk=chunks.get(cx+','+cz);
+            if(chunk){for(const p of chunk.solids)add(p);continue;}
+            for(let gx=Math.max(cx*4,Math.floor(x0/8));gx<=Math.min(cx*4+3,Math.floor(x1/8));gx++)
+            for(let gz=Math.max(cz*4,Math.floor(z0/8));gz<=Math.min(cz*4+3,Math.floor(z1/8));gz++)
+                add(field.prop(gx,gz));
+        }
+    };
 }
 
 function frontierMap(field,atlas){

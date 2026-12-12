@@ -1,8 +1,64 @@
 'use strict';
 
+const graphicsKey='riverside.graphics.v1';
+function graphicsMode(){
+    const select=document.getElementById('graphics-mode');
+    if(select&&!select.closest('label').hidden)return select.value;
+    try{return localStorage.getItem(graphicsKey)||'auto';}catch{return 'auto';}
+}
+
+function limitedGraphicsDevice(){
+    return navigator.deviceMemory<=3||navigator.hardwareConcurrency<=4;
+}
+
+function mobileViewport(){
+    return Math.min(screen.width,screen.height)<760||/iPad|iPhone|iPod/.test(navigator.userAgent)||
+        (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
+}
+
+// Three r159 reads skeletons with texelFetch even in its WebGL 1 renderer.
+// On older devices sample the centres of the same four texels instead. Use
+// the real skeleton texture width, including for shared and shadow materials.
+function enableLegacySkinning(THREE,renderer){
+    if(renderer.capabilities.isWebGL2)return;
+    const chunks=THREE.ShaderChunk;
+    if(!chunks.skinning_pars_vertex.includes('BONE_MAP_WIDTH')){
+        chunks.skinning_pars_vertex=`
+            #if defined(USE_SKINNING) && defined(BONE_MAP_WIDTH) && __VERSION__ < 300
+                uniform mat4 bindMatrix;
+                uniform mat4 bindMatrixInverse;
+                uniform highp sampler2D boneTexture;
+                mat4 getBoneMatrix(const in float i){
+                    float size=float(BONE_MAP_WIDTH);
+                    float first=i*4.;
+                    vec2 uv=(vec2(mod(first,size),floor(first/size))+.5)/size;
+                    vec2 dx=vec2(1./size,0.);
+                    return mat4(texture2D(boneTexture,uv),texture2D(boneTexture,uv+dx),
+                        texture2D(boneTexture,uv+2.*dx),texture2D(boneTexture,uv+3.*dx));
+                }
+            #else
+                ${chunks.skinning_pars_vertex}
+            #endif
+        `;
+    }
+    const render=renderer.renderBufferDirect;
+    renderer.renderBufferDirect=function(camera,scene,geometry,material,object,group){
+        if(object?.isSkinnedMesh){
+            const skeleton=object.skeleton;
+            if(!skeleton.boneTexture)skeleton.computeBoneTexture();
+            const width=skeleton.boneTexture.image.width;
+            if(material.defines?.BONE_MAP_WIDTH!==width){
+                material.defines={...material.defines,BONE_MAP_WIDTH:width};
+                material.needsUpdate=true;
+            }
+        }
+        return render.call(this,camera,scene,geometry,material,object,group);
+    };
+}
+
 // Scale the drawing buffer independently of the HUD. A pixel budget matters on
 // tablets and rotated phone screens, where a fixed 2x can cost several MP/frame.
-function renderQuality(deviceRatio,mobile){
+function renderQuality(deviceRatio,mobile,limited=false){
     const dpr=Math.max(.5,Number(deviceRatio)||1);
     let mode='auto',scale=1,ceiling=1,floor=1;
     let seconds=0,frames=0,fast=0,slow=0,warmup=0;
@@ -10,10 +66,11 @@ function renderQuality(deviceRatio,mobile){
     function configure(value,width,height){
         mode=['eco','high'].includes(value)?value:'auto';
         const cap=mobile?{eco:420000,auto:930000,high:1650000}:{eco:1150000,auto:2600000,high:4400000};
-        const limit=Math.sqrt(cap[mode]/Math.max(1,width*height));
-        ceiling=Math.min(dpr,{eco:1,auto:1.5,high:2}[mode],limit);
-        floor=Math.min(ceiling,mode==='eco'?.7:mode==='high'?ceiling:.9);
-        scale=mode==='auto'&&mobile?Math.min(1.25,ceiling):ceiling;
+        const light=limited&&mode==='auto';
+        const limit=Math.sqrt((light?Math.min(cap.auto,680000):cap[mode])/Math.max(1,width*height));
+        ceiling=Math.min(dpr,light?1.25:{eco:1,auto:1.5,high:2}[mode],limit);
+        floor=Math.min(ceiling,mode==='eco'?.7:mode==='high'?ceiling:light?.8:.9);
+        scale=light?Math.min(1,ceiling):mode==='auto'&&mobile?Math.min(1.25,ceiling):ceiling;
         reset();
         return mode;
     }
@@ -34,10 +91,9 @@ function renderQuality(deviceRatio,mobile){
 }
 
 function attachRenderQuality(renderer,host,mobile){
-    const key='riverside.graphics.v1',select=document.getElementById('graphics-mode');
-    const quality=renderQuality(window.devicePixelRatio,mobile);
-    let mode='auto';
-    try{mode=localStorage.getItem(key)||mode;}catch{}
+    const select=document.getElementById('graphics-mode');
+    const quality=renderQuality(window.devicePixelRatio,mobile,limitedGraphicsDevice()||!renderer.capabilities.isWebGL2);
+    let mode=graphicsMode();
     function apply(){
         if(renderer.getPixelRatio()!==quality.ratio)renderer.setPixelRatio(quality.ratio);
     }
@@ -48,7 +104,7 @@ function attachRenderQuality(renderer,host,mobile){
     select.closest('label').hidden=false;
     select.addEventListener('change',()=>{
         mode=select.value;resize();
-        try{localStorage.setItem(key,mode);}catch{}
+        try{localStorage.setItem(graphicsKey,mode);}catch{}
     });
     document.addEventListener('visibilitychange',quality.reset);
     resize();
@@ -56,4 +112,80 @@ function attachRenderQuality(renderer,host,mobile){
         if(paused||document.hidden){quality.reset();return;}
         quality.sample(dt);apply();
     }};
+}
+
+// Three culls an InstancedMesh as one object. A forest, a street or a whole
+// mountain of mushrooms can straddle the view even if no instance is visible.
+// Only opt in batches with matrix-only transforms and no per-instance colours.
+function createWorldRenderer(THREE,renderer,scene,camera,sun){
+    const view=new THREE.Frustum(),projection=new THREE.Matrix4(),matrix=new THREE.Matrix4();
+    const records=new WeakMap(),active=[];
+    let shadows=null,far=Infinity;
+    function prepare(mesh){
+        if(!mesh.isInstancedMesh||!mesh.count||mesh.userData.viewMargin===undefined||mesh.instanceColor)return;
+        const g=mesh.geometry,attr=mesh.instanceMatrix;
+        if(!g.boundingSphere)g.computeBoundingSphere();
+        mesh.updateWorldMatrix(true,false);
+        let row=records.get(mesh);
+        if(!row||row.source!==attr.array||row.geometry!==g){
+            row={mesh,source:attr.array,geometry:g,packed:new Float32Array(attr.array.length),
+                world:new THREE.Matrix4(),spheres:[],ids:new Int32Array(attr.count)};
+            records.set(mesh,row);
+        }
+        const refresh=row.version!==attr.version||row.total!==mesh.count||!row.world.equals(mesh.matrixWorld);
+        if(refresh){
+            row.world.copy(mesh.matrixWorld);
+            row.total=mesh.count;
+            mesh.computeBoundingSphere();
+            for(let i=0;i<mesh.count;i++){
+                mesh.getMatrixAt(i,matrix);
+                const s=row.spheres[i]??=new THREE.Sphere();
+                s.copy(g.boundingSphere).applyMatrix4(matrix.premultiply(row.world));
+                if(s.radius>0)s.radius+=mesh.userData.viewMargin; // wind and contact deformation
+            }
+        }
+        let n=0,changed=refresh;
+        const e=camera.matrixWorldInverse.elements;
+        for(let i=0;i<mesh.count;i++){
+            const s=row.spheres[i],p=s.center;
+            if(!s.radius)continue; // felled or collected
+            const depth=-(e[2]*p.x+e[6]*p.y+e[10]*p.z+e[14]);
+            if((depth>far+s.radius||!view.intersectsSphere(s))&&
+                !(mesh.castShadow&&shadows?.intersectsSphere(s)))continue;
+            if(n>=row.drawn||row.ids[n]!==i||refresh){
+                row.ids[n]=i;
+                for(let k=0;k<16;k++)row.packed[n*16+k]=row.source[i*16+k];
+                changed=true;
+            }
+            n++;
+        }
+        if(changed||row.drawn!==n)attr.needsUpdate=true;
+        row.version=attr.version;row.drawn=n;
+        row.culled=mesh.frustumCulled;
+        active.push(row);
+        mesh.frustumCulled=false;mesh.visible=n>0;
+        attr.array=row.packed;mesh.count=n;
+    }
+    return function drawWorld(){
+        camera.updateMatrixWorld();
+        view.setFromProjectionMatrix(projection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+        far=scene.fog?.far??Infinity;
+        if(renderer.shadowMap.enabled&&sun.castShadow){
+            sun.updateWorldMatrix(true,false);sun.target.updateWorldMatrix(true,false);
+            sun.shadow.updateMatrices(sun);
+            shadows=sun.shadow.getFrustum();
+        }else shadows=null;
+        try{
+            scene.traverseVisible(prepare);
+            renderer.render(scene,camera);
+        }finally{
+            // Picking, cutting trees and plant regrowth use permanent instance IDs.
+            for(const row of active){
+                const mesh=row.mesh;
+                mesh.instanceMatrix.array=row.source;mesh.count=row.total;
+                mesh.frustumCulled=row.culled;mesh.visible=true;
+            }
+            active.length=0;
+        }
+    };
 }

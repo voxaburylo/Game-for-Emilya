@@ -28,12 +28,11 @@ function geometry(buffer) {
 function residentMotion(){
     let vx=0,vz=0,travel=0;
     function stop(){vx=vz=travel=0;}
-    function update(dx,dz,remaining,depth,dt){
+    function advance(dx,dz,remaining,depth,dt,ride){
         const pressure=Math.min(1,Math.hypot(dx,dz));
         const swim=clamp((depth-.68)/.57,0,1);
         if(pressure<.04)travel=0;
         else travel+=dt;
-        const ride=globalThis.walkRide?.gait?.();   // на велосипеде/самокате быстрее (ride.js)
         const walk=ride?ride.walk:1.65,run=ride?ride.run:4.85;
         const near=remaining===null?1:clamp((remaining-1.0)/4,0,1);
         const effort=remaining===null?clamp((pressure-.55)/.45,0,1):near;
@@ -49,28 +48,33 @@ function residentMotion(){
                 const speed=Math.max(0,previous-9*dt);
                 const ratio=previous>0?speed/previous:0;
                 vx*=ratio;vz*=ratio;travel=0;
-                return {vx,vz,speed};
+                return;
             }
             const heading=previous>.001?Math.atan2(vx,vz):Math.atan2(dx,dz);
             const turn=Math.atan2(dx,dz)-heading;
             const angle=Math.atan2(Math.sin(turn),Math.cos(turn));
             const reversing=pressure>=.04 && Math.abs(angle)>2.25 && previous>.4;
-            const goal=pressure<.04||reversing?0:wanted;
-            const drag=ride.drag+.14*previous*previous;
-            const rate=reversing?6.5:pressure<.04?drag:ride.acceleration;
-            const speed=previous+clamp(goal-previous,-rate*dt,rate*dt);
+            let speed;
+            if(pressure<.04){
+                // Накат по уклону колёс. Стоящий транспорт сам не трогается.
+                const resistance=ride.drag+.14*previous*previous+6.5*clamp(ride.grade||0,-.6,.6);
+                speed=previous>0?clamp(previous-resistance*dt,0,Math.max(previous,run)):0;
+            }else{
+                const rate=reversing?6.5:ride.acceleration;
+                speed=previous+clamp((reversing?0:wanted)-previous,-rate*dt,rate*dt);
+            }
             const limit=ride.turnRate*dt/(1+previous*.16);
             const yaw=heading+(pressure>=.04?clamp(angle,-limit,limit):0);
             vx=Math.sin(yaw)*speed;vz=Math.cos(yaw)*speed;
-            return {vx,vz,speed};
+            return;
         }
         if(remaining===null){
             // Manual steering changes heading immediately, while stride speed eases up.
             if(pressure<.04){
                 // Отпустили кнопку: не замираем мгновенно, а за пару шагов (с бега ~0.3 с).
                 const was=Math.hypot(vx,vz),left=Math.max(0,was-18*dt);
-                if(left<.05){stop();return {vx:0,vz:0,speed:0};}
-                vx*=left/was;vz*=left/was;return {vx,vz,speed:left};
+                if(left<.05){stop();return;}
+                vx*=left/was;vz*=left/was;return;
             }
             // Поворот плавный: на бегу резко назад — сначала тормозим, потом разгон.
             // Небольшие повороты (до ~60°) — почти сразу, чтобы управление не «плыло».
@@ -87,13 +91,25 @@ function residentMotion(){
                 // крутой разворот: гасим скорость (около 0.3 с с бега)
                 const brake=Math.max(0,previous-18*dt);vx*=brake/previous;vz*=brake/previous;
             }
-            return {vx,vz,speed:Math.hypot(vx,vz)};
+            return;
         }
         const diff=Math.hypot(tx-vx,tz-vz);
         const acceleration=pressure<.04?14:swim>.5?4.4:6.2;
         const factor=diff?Math.min(1,dt*acceleration/diff):1;
         vx+=(tx-vx)*factor;vz+=(tz-vz)*factor;
-        return {vx,vz,speed:Math.hypot(vx,vz)};
+    }
+    function update(dx,dz,remaining,depth,dt){
+        const ride=globalThis.walkRide?.gait?.();
+        // Интегрируем пройденный путь, а не умножаем конечную скорость на весь кадр.
+        const n=Math.max(1,Math.ceil(dt*60)),step=dt/n;
+        let x=0,z=0;
+        for(let i=0;i<n;i++){
+            const ax=vx,az=vz;
+            advance(dx,dz,remaining,depth,step,ride);
+            x+=(ax+vx)*.5;z+=(az+vz)*.5;
+        }
+        x/=n;z/=n;
+        return {vx:x,vz:z,speed:Math.hypot(x,z)};
     }
     return {update,stop};
 }
@@ -626,11 +642,16 @@ async function play() {
     const earth=forestEarth(world);globalThis.walkEarth=earth;
     const poses=(await (await getAsset('models/tool-poses.json')).json())[chosen];
     if(window.location.hash==='#map')return mapWalk(world,earth,poses);
-    const mobile=Math.min(screen.width,screen.height)<760 || /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-        (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+    const mobile=mobileViewport()||(limitedGraphicsDevice()&&graphicsMode()!=='high');
     let renderer;
     try { renderer = new THREE.WebGLRenderer({antialias:!mobile, alpha:false, powerPreference:'low-power'}); }
     catch { return mapWalk(world,earth,poses); }
+    if(!renderer.capabilities.isWebGL2&&(!renderer.capabilities.floatVertexTextures||
+        !renderer.extensions.has('ANGLE_instanced_arrays')||!renderer.extensions.has('OES_element_index_uint'))){
+        renderer.dispose();
+        return mapWalk(world,earth,poses);
+    }
+    enableLegacySkinning(THREE,renderer);
     renderer.domElement.addEventListener('webglcontextlost',event=>{
         event.preventDefault();
         window.location.replace('#map');
@@ -664,6 +685,7 @@ async function play() {
     sun.position.set(-40,70,22); scene.add(sun); scene.add(sun.target);
     sun.castShadow=renderer.shadowMap.enabled;
     sun.shadow.mapSize.set(2048,2048);
+    const drawWorld=createWorldRenderer(THREE,renderer,scene,camera,sun);
     const shadowReach=28;
     Object.assign(sun.shadow.camera,{left:-shadowReach,right:shadowReach,top:shadowReach,bottom:-shadowReach,near:1,far:170});
     sun.shadow.camera.updateProjectionMatrix();
@@ -798,6 +820,9 @@ ${paint.bedShader}
     const water = new THREE.Mesh(new THREE.PlaneGeometry(width-1,depth-1,width-1,depth-1),new THREE.MeshPhongMaterial({transparent:true,depthWrite:false,vertexColors:true,color:0xffffff,shininess:90,specular:0x1a1d1c,envMap:sky,reflectivity:0}));
     water.rotation.x=-Math.PI/2; water.position.set(x0+(width-1)/2,riverLevel,z0+(depth-1)/2); scene.add(water);
     const waterVerts=water.geometry.getAttribute('position');
+    // Keep the original topology for later terrain edits, but submit only wet
+    // faces. Leave a margin for waves and the rings made by a landing bobber.
+    const riverFaces=water.geometry.index.array.slice();
     let shoreRevision=null;
     function updateShore(){
         if(shoreRevision===earth.terrainRevision)return;
@@ -811,7 +836,15 @@ ${paint.bedShader}
             color.setXYZW(i,tint.r,tint.g,tint.b,riverAlpha(depthHere));
             bed.setX(i,gap);
         }
-        bed.needsUpdate=color.needsUpdate=true;
+        const index=water.geometry.index;
+        let n=0;
+        for(let i=0;i<riverFaces.length;i+=3){
+            const a=riverFaces[i],b=riverFaces[i+1],c=riverFaces[i+2];
+            if(Math.max(bed.getX(a),bed.getX(b),bed.getX(c))<-.4)continue;
+            index.array[n++]=a;index.array[n++]=b;index.array[n++]=c;
+        }
+        water.geometry.setDrawRange(0,n);
+        index.needsUpdate=bed.needsUpdate=color.needsUpdate=true;
     }
     water.geometry.setAttribute('color',new THREE.BufferAttribute(new Float32Array(waterVerts.count*4),4));
     water.geometry.setAttribute('riverBed',new THREE.BufferAttribute(new Float32Array(waterVerts.count),1));
@@ -906,6 +939,9 @@ ${paint.bedShader}
             // Мелкая рябь: три слоя карты нормалей плывут в разные стороны, поэтому нет полос.
             float gust=clamp(surfaceWind,0.,1.);
             vec3 ripple=riverRipples(riverXZ,forestTime);
+            // As the ripples get smaller than a pixel, keep the large swell.
+            float detail=1.-smoothstep(10.,48.,vViewPosition.z);
+            ripple.xy*=mix(.24,1.,detail);
             normal=normalize(normal+mat3(viewMatrix)*vec3(ripple.x,0.,ripple.y)*(.34+.34*gust));
         `).replace('#include <opaque_fragment>',`
             // Вода как в жизни: под прямым взглядом видно дно и толщу,
@@ -921,9 +957,9 @@ ${paint.bedShader}
             #endif
             vec3 halfDir=(sunView+toEye)/max(length(sunView+toEye),.001);
             // Солнечные блики: мелкие искры и мягкая дорожка к солнцу.
-            float sunCos=max(dot(normal,halfDir),0.);
+            float sunCos=clamp(dot(normal,halfDir),0.,1.);
             float exponent=1000.;
-            #if __VERSION__ >= 300 || defined(GL_OES_standard_derivatives)
+            #if __VERSION__ >= 300
             exponent=2600./(1.+2600.*fwidth(sunCos));
             #endif
             float sunGlint=pow(sunCos,exponent)*(exponent/2600.);
@@ -934,11 +970,15 @@ ${paint.bedShader}
             float shallow=1.-smoothstep(.03,.75,waterDepth);
             float lace=abs(waterDepth-.045+.065*ripple.x);
             float foam=(1.-smoothstep(.009,.047,lace))*smoothstep(.06,.31,abs(ripple.y)+.09*gust);
-            float sunFilament=1.-smoothstep(.01,.105,abs(ripple.x+.65*ripple.y));
-            outgoingLight+=vec3(.03,.10,.08)*shallow+vec3(.074,.085,.058)*sunFilament*shallow;
+            // Reuse the two flowing wave fields for light refracted onto the bed.
+            // Let the sand show through at the waterline, including dry vertices.
+            float band=abs(ripple.x+.65*ripple.y+.38*(ripple.z-.5));
+            float caustic=(1.-smoothstep(.012,.10,band))*detail*facing*shallow;
+            outgoingLight+=vec3(.03,.10,.08)*shallow+vec3(.19,.20,.105)*caustic;
             outgoingLight=mix(outgoingLight,vec3(.82,.89,.83),foam*.54);
-            float coverage=smoothstep(-.01,.17,waterDepth);
-            diffuseColor.a=clamp((max(diffuseColor.a,fresnel*.85)+sunGlint)*coverage+foam*.49,0.,1.);
+            float coverage=smoothstep(.0,.17,waterDepth);
+            diffuseColor.a=clamp((max(diffuseColor.a,fresnel*.85)+sunGlint)*coverage+
+                foam*.49*smoothstep(.0,.028,waterDepth),0.,1.);
             #include <opaque_fragment>
         `);
     };
@@ -951,12 +991,12 @@ ${paint.bedShader}
         let side=type.startsWith('forest_')?THREE.FrontSide:THREE.DoubleSide;
         if(type.startsWith('wild_')&&type!=='wild_rock'){
             // Small plants are single cards: light both faces like the ground beneath.
-            const count=model.getAttribute('position').count, order=Array.from(model.index.array);
-            model.setAttribute('normal',new THREE.Float32BufferAttribute(new Array(count).fill([0,1,0]).flat(),3));
-            for(let i=0,n=order.length;i<n;i+=3) order.push(order[i],order[i+2],order[i+1]);
-            model.setIndex(order); side=THREE.FrontSide;
+            const count=model.getAttribute('position').count,normals=new Float32Array(count*3);
+            for(let i=1;i<normals.length;i+=3)normals[i]=1;
+            model.setAttribute('normal',new THREE.BufferAttribute(normals,3));
         }
         const entries=groups.get(type), mesh=new THREE.InstancedMesh(model,cutout(map,side),entries.length);
+        if(type!=='wild_berry')mesh.userData.viewMargin=.55;
         // Rocks: a real scanned-looking boulder (Sketchfab «Low poly Rock pack») with its relief map.
         if(type==='wild_rock')texture('models/rock-normal.webp').then(n=>{n.colorSpace=THREE.NoColorSpace;n.needsUpdate=true;mesh.material.normalMap=n;mesh.material.alphaTest=0;mesh.material.color.setScalar(1.45);mesh.material.needsUpdate=true;});
         templates.set(type,mesh);
@@ -978,7 +1018,20 @@ ${paint.bedShader}
                 shader.fragmentShader='varying float leafHeight;varying vec3 leafTint;\n'+shader.fragmentShader
                     .replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=leafTint*mix(.62,1.08,leafHeight);')
                     .replace('#include <opaque_fragment>','outgoingLight+=diffuseColor.rgb*vec3(.20,.24,.08)*leafHeight;\n#include <opaque_fragment>');
-                if(isTree){
+                if(!isTree){
+                    // Two-sided plants keep the upward light on their backs without
+                    // duplicating every face or changing the wind deformation.
+                    shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
+                        '#include <normal_fragment_begin>\nnormal*=faceDirection;');
+                }else{
+                    // Light through thin leaves warms the shaded side of the crown.
+                    shader.uniforms.sunView=sunView;
+                    shader.fragmentShader='uniform vec3 sunView;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+                        float backLight=max(0.,-dot(normal,sunView));
+                        float through=smoothstep(-.4,.85,-dot(normalize(vViewPosition),sunView));
+                        outgoingLight+=diffuseColor.rgb*vec3(.47,.36,.13)*leafHeight*backLight*(.42+through);
+                        #include <opaque_fragment>
+                    `);
                     // Project the foreground onto a plane through the resident. Fixed
                     // screen-space dithering leaves depth testing and sun shadows intact.
                     shader.uniforms.sightTarget=sightTarget;
@@ -990,7 +1043,7 @@ ${paint.bedShader}
                             vec2 delta=vViewPosition.xy*ratio-sightTarget.xy;
                             delta.y*=.72;
                             float width=1.+.18*smoothstep(1.,4.,ratio);
-                            float clearView=(1.-smoothstep(.87,1.81,length(delta)/width))*smoothstep(.08,.65,ahead);
+                            float clearView=(1.-smoothstep(.97,1.54,length(delta)/width))*smoothstep(.08,.65,ahead);
                             float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
                             if(noise<clearView)discard;
                         }
@@ -1746,12 +1799,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     });
     collision.add((x0,z0,x1,z1,out)=>{for(const b of farm.solids(x0,z0,x1,z1))out.push({x:b.x,z:b.z,hw:b.w/2,hd:b.d/2,rot:0});});
     collision.add((x0,z0,x1,z1,out)=>furniture.solids(x0,z0,x1,z1,out));
-    collision.add((x0,z0,x1,z1,out)=>{
-        for(let gx=Math.floor(x0/8);gx<=Math.floor(x1/8);gx++)for(let gz=Math.floor(z0/8);gz<=Math.floor(z1/8);gz++){
-            const q=field.prop(gx,gz);if(!q||earth.felled.has(q.x+','+q.z))continue;
-            out.push({x:q.x,z:q.z,r:(q.kind===4?.62:.34)*q.scale+.02,tag:q.kind===4?undefined:[q.x,q.z]});
-        }
-    });
+    collision.add(frontierObstacles(field,wilderness.chunks,earth.felled));
     collision.add((x0,z0,x1,z1,out)=>{
         if(city.busy||typeof cityPlan==='undefined')return;
         // Дома, фонтаны, доски, фонари, лавочки… — всё из списка города (его меняет режим разработчика).
@@ -1778,7 +1826,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(driving){target=null;dx=dz=0;motionState.stop();if(ride.riding)ride.dismount();}
         if(ride.braking)target=null;
         if(ride.riding&&editing){target=null;dx=dz=0;motionState.stop();}
-        let remaining=null;
+        let remaining=null,leg=null;
         if(target){
             // Идём по нажатию: путь в обход мебели, стен и деревьев (collision.route).
             if(route.for!==target||route.gx!==target.x||route.gz!==target.z){
@@ -1789,14 +1837,14 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             while(pts.length>1&&Math.hypot(pts[0].x-p.x,pts[0].z-p.z)<.15)pts.shift();
             const way=pts[0];
             dx=way.x-p.x;dz=way.z-p.z;const toWay=Math.hypot(dx,dz);
-            remaining=toWay;for(let i=1;i<pts.length;i++)remaining+=Math.hypot(pts[i].x-pts[i-1].x,pts[i].z-pts[i-1].z);
+            leg=toWay;remaining=toWay;for(let i=1;i<pts.length;i++)remaining+=Math.hypot(pts[i].x-pts[i-1].x,pts[i].z-pts[i-1].z);
             if(pts.length===1&&toWay<.035){dx=dz=0;target=null;motionState.stop();}
             else if(toWay>1e-6){dx/=toWay;dz/=toWay;}
         }else route.for=null;
         const movement=motionState.update(dx,dz,remaining,riverLevel-ground(p.x,p.z),dt);
         const oldX=p.x,oldZ=p.z,speed=movement.speed;
         if(speed>.01&&!body.climbing){
-            const step=remaining===null?dt:Math.min(dt,remaining/speed);
+            const step=leg===null?dt:Math.min(dt,leg/speed);
             const ux=movement.vx/speed,uz=movement.vz/speed;
             const grade=(ground(p.x+ux*.6,p.z+uz*.6)-ground(p.x,p.z))/.6;
             const traction=(1-.30*thicket(p.x,p.z))/(1+.70*Math.max(grade,0));
@@ -1864,7 +1912,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             p.y=Math.max(floorY,height+(offset+impulse*dt)*decay);
             buoySpeed=(buoySpeed-7*impulse*dt)*decay;
             p.z=clamp(p.z+swimming*.09*dt,-field.limit,field.limit);
-        }else if(!tractor.driving){body.update(p,dt,pace);buoySpeed=0;}
+        }else if(!tractor.driving){body.update(p,dt);buoySpeed=0;}
         if(swimming>0||acts.acting||tractor.driving)body.reset();
         garden.update(dt);fishing.update(now/1000);acts.update(dt);flowers.update();orchard.update(dt);
         const cast=fishing.cast;
@@ -2095,7 +2143,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         // Карта и рыбалка рисуют собственную сцену. Их кадры не влияют на качество основного мира.
         const worldPaused=!!document.querySelector('#district-map[open]')||!!globalThis.FishingGame?.active;
         graphics.pace(dt,worldPaused);
-        if(!worldPaused)renderer.render(scene,camera);
+        if(!worldPaused)drawWorld();
         requestAnimationFrame(frame);
     }
     frame(performance.now());statusBox.hidden=true;

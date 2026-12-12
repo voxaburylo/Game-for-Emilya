@@ -111,3 +111,77 @@ test('Одновременные награды не перекрываются 
     assert.equal(cards[0].hidden,true);
     assert.equal(timers.length,0);
 });
+
+test('Слабое устройство начинает с 1x, режим высокого качества остаётся доступным',()=>{
+    const quality=ctx.renderQuality(3,true,true);
+    quality.configure('auto',390,720);
+    assert.equal(quality.ratio,1);
+    for(let i=0;i<1000;i++)quality.sample(1/60);
+    assert.equal(quality.ratio,1.25);
+    for(let i=0;i<200;i++)quality.sample(.08);
+    assert.equal(quality.ratio,.8);
+    quality.configure('high',390,720);
+    assert.equal(quality.ratio,2);
+});
+
+test('Отбор для камеры, тени и тумана сохраняет номера деревьев и собранных грибов',()=>{
+    const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(65,1,.1,200);
+    scene.fog=new THREE.Fog(0,10,30);
+    const sun=new THREE.DirectionalLight();
+    sun.position.set(0,10,0);sun.castShadow=true;
+    const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial(),4);
+    mesh.userData.viewMargin=.2;mesh.castShadow=true;
+    scene.add(mesh,sun,sun.target);
+    const move=(i,z)=>{
+        mesh.setMatrixAt(i,z?new THREE.Matrix4().makeTranslation(0,0,z):new THREE.Matrix4().makeScale(0,0,0));
+        mesh.instanceMatrix.needsUpdate=true;
+    };
+    move(0,3);move(1,-4);move(2,-60);move(3,-7);
+    const source=mesh.instanceMatrix.array;
+    let visible;
+    const renderer={shadowMap:{enabled:false},render(){
+        visible=Array.from({length:mesh.count},(_,i)=>mesh.instanceMatrix.array[i*16+14]);
+    }};
+    const draw=ctx.createWorldRenderer(THREE,renderer,scene,camera,sun);
+    draw();
+    assert.deepEqual(visible,[-4,-7]);
+    const version=mesh.instanceMatrix.version;
+    draw();assert.equal(mesh.instanceMatrix.version,version);
+    assert.equal(mesh.instanceMatrix.array,source);
+    assert.equal(mesh.count,4);
+    assert.deepEqual(new THREE.Raycaster(new THREE.Vector3(),new THREE.Vector3(0,0,-1))
+        .intersectObject(mesh).map(hit=>hit.instanceId).filter((v,i,a)=>a.indexOf(v)===i),[1,3,2]);
+    move(1,0);draw();
+    assert.deepEqual(visible,[-7]);
+    move(1,-6);draw();
+    assert.deepEqual(visible,[-6,-7]);
+    camera.rotation.y=Math.PI;draw();assert.deepEqual(visible,[3]);
+    camera.rotation.y=0;renderer.shadowMap.enabled=true;draw();
+    assert.deepEqual(visible,[3,-6,-7]);
+    renderer.render=()=>{throw new Error('test');};
+    assert.throws(draw,/test/);
+    assert.equal(mesh.instanceMatrix.array,source);
+    assert.equal(mesh.count,4);
+    assert.equal(mesh.frustumCulled,true);
+    assert.equal(mesh.visible,true);
+});
+
+test('WebGL 1 использует размер текстуры текущего скелета для модели и тени',()=>{
+    const lib={ShaderChunk:{skinning_pars_vertex:THREE.ShaderChunk.skinning_pars_vertex}};
+    const widths=[];
+    const render=(camera,scene,geometry,material)=>widths.push(material.defines.BONE_MAP_WIDTH);
+    const modern={capabilities:{isWebGL2:true},renderBufferDirect:render};
+    ctx.enableLegacySkinning(lib,modern);
+    assert.equal(modern.renderBufferDirect,render);
+    const legacy={capabilities:{isWebGL2:false},renderBufferDirect:render};
+    ctx.enableLegacySkinning(lib,legacy);
+    const body=new THREE.SkinnedMesh(),shared=new THREE.MeshStandardMaterial();
+    for(const count of [3,70,42]){
+        body.bind(new THREE.Skeleton(Array.from({length:count},()=>new THREE.Bone())));
+        for(const mat of [shared,new THREE.MeshDepthMaterial()]){
+            legacy.renderBufferDirect(null,null,body.geometry,mat,body,null);
+            assert.equal(widths.at(-1),body.skeleton.boneTexture.image.width);
+        }
+    }
+    assert.deepEqual(widths,[4,4,20,20,16,16]);
+});

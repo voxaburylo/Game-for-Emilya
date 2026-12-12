@@ -78,7 +78,7 @@ function createCollision(){
         for(let i=1;i<=n;i++){const t=i/n;if(hits(shapes,ax+(bx-ax)*t,az+(bz-az)*t,r))return false;}
         return true;
     }
-    // Возвращает список точек (без начальной), последняя — сама цель.
+    // Возвращает список точек (без начальной), последняя — цель или ближайшая свободная клетка.
     // Если прямо пройти можно — просто [цель]. Если пути нет — тоже [цель] (как раньше).
     function route(fromX,fromZ,toX,toZ,r=BODY){
         const far=Math.hypot(toX-fromX,toZ-fromZ);
@@ -86,7 +86,7 @@ function createCollision(){
         const margin=Math.min(8,2+far*.5);
         const x0=Math.min(fromX,toX)-margin,z0=Math.min(fromZ,toZ)-margin,x1=Math.max(fromX,toX)+margin,z1=Math.max(fromZ,toZ)+margin;
         const shapes=gather(x0-1,z0-1,x1+1,z1+1);
-        const rr=r*.92;
+        const rr=r;
         if(!shapes.length||clearLine(shapes,fromX,fromZ,toX,toZ,rr))return [{x:toX,z:toZ}];
         const W=Math.ceil((x1-x0)/CELL)+1,H=Math.ceil((z1-z0)/CELL)+1,N=W*H;
         const state=new Int8Array(N);              // 0 — не проверено, 1 — свободно, 2 — занято
@@ -128,7 +128,11 @@ function createCollision(){
         if(!found)return [{x:toX,z:toZ}];
         const cells=[];for(let i=goal;i!==-1&&i!==start;i=came[i])cells.push(i);cells.reverse();
         const pts=cells.map(i=>({x:x0+(i%W)*CELL,z:z0+Math.floor(i/W)*CELL}));
-        pts[pts.length-1]={x:toX,z:toZ};
+        // Do not put a blocked destination back into the route. When the
+        // nearest free cell is the start, the caller still needs a waypoint.
+        if(!pts.length)return [{x:fromX,z:fromZ}];
+        const end=pts[pts.length-1];
+        if(clearLine(shapes,end.x,end.z,toX,toZ,rr))pts.push({x:toX,z:toZ});
         // выпрямить: пропускать точки, если до следующей видно напрямую
         const out=[];let ax=fromX,az=fromZ,k=0;
         while(k<pts.length){

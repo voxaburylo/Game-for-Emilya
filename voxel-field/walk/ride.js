@@ -214,7 +214,7 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         gait(){
             const k=rideKinds[state.riding];if(!k)return null;
             const fit=typeof Skills!=='undefined'?Skills.bonus('sport'):1,f=road*fit;
-            return {drag:k.drag,acceleration:k.acceleration,turnRate:k.turnRate,walk:k.walk*Math.max(.75,f),run:Math.max(2.2,k.run*f)};
+            return {grade:Math.sin(pitch),drag:k.drag,acceleration:k.acceleration,turnRate:k.turnRate,walk:k.walk*Math.max(.75,f),run:Math.max(2.2,k.run*f)};
         },
         get road(){return roadName;},
         pose(){return rideKinds[state.riding]?.pose||'idle';},
@@ -226,7 +226,7 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
             if(busy){dismount(busy===true?'':busy);return;}
             const kind=rideKinds[state.riding],m=models[state.riding],p=resident.position;
             if((roadTimer-=dt)<=0){roadTimer=.25;roadName=surfaceAt(p.x,p.z);}
-            road+=((rideSurface[roadName]??.6)-road)*Math.min(1,dt*3);
+            road+=((rideSurface[roadName]??.6)-road)*(-Math.expm1(-dt*3));
             // Опыт «Спорта»: каждые 60 м езды (на велосипеде больше, чем на самокате).
             const moved=Math.hypot(p.x-lastX,p.z-lastZ);lastX=p.x;lastZ=p.z;
             if(moved<3){distance+=moved;if(distance>=60){distance-=60;globalThis.Skills?.addXp?.('sport',state.riding==='bike'?3:2);}}

@@ -190,7 +190,7 @@ function createMushrooms(THREE,scene,{field,earth,walkTo,message,react}){
         const list=spots.filter(s=>s.kind===kind);
         if(!list.length)continue;
         const mesh=new THREE.InstancedMesh(mushroomGeometry(THREE,kind),mushroomMaterial(THREE,kind),list.length);
-        mesh.castShadow=true;mesh.receiveShadow=true;mesh.frustumCulled=false;mesh.userData.spots=list;
+        mesh.castShadow=true;mesh.receiveShadow=true;mesh.frustumCulled=false;mesh.userData.spots=list;mesh.userData.viewMargin=.04;
         list.forEach((s,i)=>{s.mesh=mesh;s.i=i;});
         meshes.set(kind,mesh);group.add(mesh);
     }

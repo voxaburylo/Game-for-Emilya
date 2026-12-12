@@ -980,7 +980,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
         for(const part of K.parts){
             const im=new THREE.InstancedMesh(part.geometry,part.material,list.length);
             mats.forEach((m,i)=>im.setMatrixAt(i,new THREE.Matrix4().multiplyMatrices(m,part.matrix)));
-            im.computeBoundingSphere();im.userData.cityKind=kind;im.userData.ids=list.map(o=>o.id);
+            im.userData.viewMargin=.1;im.computeBoundingSphere();im.userData.cityKind=kind;im.userData.ids=list.map(o=>o.id);
             root.add(im);smallMeshes[kind].push(im);
         }
     }
