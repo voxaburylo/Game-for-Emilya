@@ -182,7 +182,17 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
         }
         return spot;
     }
+    // Новая рыбалка — отдельная мини-игра (fishing-game.js). Старый поплавок остаётся запасным вариантом.
+    const mini=()=>typeof FishingGame==='object'&&typeof FishingGame.open==='function';
+    let pointer=null;
+    addEventListener('pointerdown',e=>{pointer={x:e.clientX,y:e.clientY};},true);
+    function openMini(){
+        bank=approach=null;walkTo(null);show('');
+        FishingGame.open({earth,hero:globalThis.ResidentChoice?.selected,look:typeof PersonLook==='object'?PersonLook.mine():null,
+            onClose(){reset();react('smile');}}).catch(e=>{console.warn('fishing game',e);show('');});
+    }
     function start(now){
+        if(mini()){openMini();return;}
         const p=position(); cast={...bank.float,origin:{x:p.x,z:p.z},time:now};
         bank=null;walkTo(null);bite=now+(4.2+Math.random()*3)*(globalThis.Skills?.bonus('fishing')??1);missed=bite+3.5;
         show('Следи за поплавком');
@@ -209,10 +219,15 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
         if(cast){reel(now);return;}
         const next=shore(x,z);
         if(!next){show('Здесь далеко до берега. Выбери место ближе.');return;}
-        bank=next;
-        const p=position();
-        if(Math.hypot(bank.x-p.x,bank.z-p.z)<.8)start(now);
-        else {walkTo(bank);approach={best:Infinity,at:now};show('Идём к берегу');}
+        const go=()=>{
+            bank=next;
+            const p=position();
+            if(Math.hypot(bank.x-p.x,bank.z-p.z)<.8)start(performance.now()/1000);
+            else {walkTo(bank);approach={best:Infinity,at:performance.now()/1000};show('Идём к берегу');}
+        };
+        // Сначала над водой появляется значок «рыба с удочкой»; нажали его — идём к берегу и садимся рыбачить.
+        if(mini()&&pointer){if(!FishingGame.active)FishingGame.offer(pointer.x,pointer.y,go);return;}
+        go();
     }
     function update(now){
         const p=position();
@@ -236,7 +251,7 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
         if(now>=bite&&!biting){biting=true;react('open');show('Клюёт! Коснись поплавка или воды');}
     }
     reset();
-    return {reset,update,tap,reel,positionReward,interrupt(){if(cast||bank)reset();},get cast(){return cast;},get biting(){return biting;}};
+    return {reset,update,tap,reel,positionReward,interrupt(){if(mini())FishingGame.hideOffer();if(cast||bank)reset();},get cast(){return cast;},get biting(){return biting;}};
 }
 
 // Exposed bars widen at bends. Their shoulders taper inland with the surveyed

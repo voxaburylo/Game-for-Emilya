@@ -1993,7 +1993,8 @@ ${groveShader}
         updateBuiltGrid();
         walker.value.copy(p);ambience.update(dt,elapsed,p,dt>0?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);followSun(freeCam?camFocus:p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Пока открыта большая карта районов (она рисует свой 3D-мир), игру под тёмным фоном не перерисовываем.
-        if(!document.querySelector('#district-map[open]'))renderer.render(scene,camera);
+        // Пока открыта мини-игра рыбалки, основной мир не рисуем (экономим силы телефона).
+        if(!document.querySelector('#district-map[open]')&&!globalThis.FishingGame?.active)renderer.render(scene,camera);
         requestAnimationFrame(frame);
     }
     frame(performance.now());statusBox.hidden=true;

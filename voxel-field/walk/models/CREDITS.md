@@ -80,3 +80,18 @@ The litter and dump props are Poly Haven models converted to compact GLBs with 2
 # Tractor and trailer
 
 The tractor (`tractor.glb`) is "David Brown 25D tractor" by Lassi Kaukonen (a photo scan) and the trailer (`trailer.glb`) is "tractor trailer_farm trailer_21_MB" by Mehdi Shahsavan, both on Sketchfab. They were simplified and converted to compact GLBs with 1024 px WebP textures. [Tractor source](https://sketchfab.com/3d-models/david-brown-25d-tractor-85720bad20b341ec8508ddbc84f11795) · [Trailer source](https://sketchfab.com/3d-models/tractor-trailer-farm-trailer-21-mb-e4cdf59e867a4e3ca1cd49cf19ca19c2) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
+
+# Fishing mini-game (`walk/fishing/`, `fishing-*.js`)
+
+All Sketchfab models below are [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/); they were re-oriented, simplified and packed as compact GLBs with WebP textures. The backpack icons `models/catch-{carp,bream,pike,zander}.webp` are renders of these fish.
+
+- `fish-trout.glb`: "Rainbow Trout - Redband" by eb78 (E.A.Cornell). [Source](https://sketchfab.com/3d-models/rainbow-trout-redband-442ab10476d0486e8eb689941bc4ad6e)
+- `fish-carp.glb`: "Carp Fish" by huykhoi2407. [Source](https://sketchfab.com/3d-models/carp-fish-ef0c406d4ca84242a0464abecb7d7037)
+- `fish-bream.glb`: "Bream (Abramis Brama)" by fdehell. [Source](https://sketchfab.com/3d-models/bream-abramis-brama-4d4cded6977c470ebdfd18f226700009)
+- `fish-pike.glb`: "Northern Pike (Esox lucius)" by fdehell. [Source](https://sketchfab.com/3d-models/northern-pike-esox-lucius-925bde79283242cf98b93d281259aa20)
+- `fish-zander.glb`: "Zander (Sander lucioperca)" by fdehell. [Source](https://sketchfab.com/3d-models/zander-sander-lucioperca-156dd9edfeda42649a394b65f710211d)
+- `fish-catfish.glb`: "Wels catfish" by faerbogdan99. [Source](https://sketchfab.com/3d-models/wels-catfish-4669484ccda94289b19efbcd275d4646)
+- `rod.glb`: "Fishing Rod, Rigged and Animated" by Ergin ERYILDIR. [Source](https://sketchfab.com/3d-models/fishing-rod-rigged-and-animated-78991bf44cf54acb8660bef317d72c7a)
+- `float.glb`: "bobber, Fishing float" by usp05. [Source](https://sketchfab.com/3d-models/bobber-fishing-float-1228159338c74666aabdc0acd54f8ab6)
+- `lure.glb`: "Fishing lure Chubby 38 #3" by Zverev Kirill. [Source](https://sketchfab.com/3d-models/fishing-lure-chubby-38-3-209706089c414a73b4c2907f2d34024d)
+- Pier `pier.glb` (Poly Haven `modular_wooden_pier`), riverbed `bed-*.jpg` (Poly Haven `brown_mud_rocks_01`), skies `sky-*.jpg` baked from Poly Haven HDRIs `lakeside`, `resting_place`, `dresden_moat`, `golf_course_sunrise`, `qwantani_dusk_2`. [Poly Haven, CC0](https://polyhaven.com)

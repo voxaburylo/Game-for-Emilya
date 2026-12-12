@@ -108,7 +108,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     const pantry=find('produce'),detail=find('pantry-detail'),note=find('food-note'),sales=find('sale-stock');
     const stockItems={...foodStock,...handTools,log:{name:'Бревно',sale:logSale}};
     const art={rod:'fishing-rod',spade:'garden-spade',axe:'yard-axe',log:'yard-lumber',...Object.fromEntries([...Object.keys(gardenCrops),...Object.keys(wildGoods)].map(id=>[id,'harvest-'+id])),fish:'fishing-silver-fish',
-        egg:'kitchen-eggs',perch:'catch-perch',salmon:'catch-salmon',catfish:'catch-catfish',trout:'fishing-trout',fishCooked:'kitchen-meal',perchCooked:'catch-perchCooked',salmonCooked:'catch-salmonCooked',catfishCooked:'catch-catfishCooked',troutCooked:'kitchen-meal'};
+        egg:'kitchen-eggs',perch:'catch-perch',salmon:'catch-salmon',catfish:'catch-catfish',trout:'fishing-trout',fishCooked:'kitchen-meal',perchCooked:'catch-perchCooked',salmonCooked:'catch-salmonCooked',catfishCooked:'catch-catfishCooked',troutCooked:'kitchen-meal',bream:'catch-bream',carp:'catch-carp',pike:'catch-pike',zander:'catch-zander',breamCooked:'kitchen-meal',carpCooked:'kitchen-meal',pikeCooked:'kitchen-meal',zanderCooked:'kitchen-meal'};
     const groups=[['Урожай',{...gardenCrops,...wildGoods}],['Ферма',farmGoods],['Улов',fishStock],['Готовые блюда',family.cooked],['Материалы',{log:true}],['Инструменты',handTools]];
     let selected=null,visibleSatiety=-1,stockKey=null;
     const tiles=new Map();
