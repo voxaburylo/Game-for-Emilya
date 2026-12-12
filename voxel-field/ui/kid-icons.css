@@ -120,3 +120,6 @@ html body #goals-panel{max-height:min(680px,calc(100dvh - 140px))!important}
 @media (max-width:640px){body:has(#goals-panel:not([hidden]),#hero-panel:not([hidden]),#cell-actions:not([hidden])) :is(#roof-view,#wall-view,#build-camera){display:none!important}}
 /* пока выбираем участок, награды-всплывашки не закрывают карту */
 body.home-picking #quest-toast{display:none!important}
+/* телефон: всплывашка ниже двух рядов плашек сверху */
+@media (max-width:640px){html body #quest-toast{top:calc(max(10px,env(safe-area-inset-top)) + 164px)!important}}
+@media (max-width:640px){body:has(#home-pick-chip:not([hidden]),#health-badge:not([hidden])) #quest-toast{top:calc(max(10px,env(safe-area-inset-top)) + 212px)!important}}
