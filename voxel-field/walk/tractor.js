@@ -5,8 +5,9 @@
 // там продаются трактор и прицеп. Подойди — появится кнопка, в окне можно купить.
 // Купленный трактор остаётся там, где ты его оставил (сохраняется в браузере).
 //
-// Езда: подойди к своему трактору → «Сесть в трактор». Джойстик (или W/S) — газ и задний
-// ход, вправо/влево (A/D) — руль. «Выйти» — житель спрыгивает рядом.
+// Езда: подойди к своему трактору → «Сесть в трактор». На телефоне и планшете вместо джойстика
+// появляются большие кнопки: слева руль ◀ ▶, справа педали «Газ» и «Тормоз» (держишь «Тормоз»
+// стоя — едешь назад). На компьютере — W/S и A/D (или стрелки). «Выйти» — житель спрыгивает рядом.
 // Трактор не проезжает сквозь дома, деревья, заборы и мебель и не заезжает в реку.
 //
 // Прицеп: подъедь задом к прицепу (сцепка ближе 2,5 м) → «Прицепить». С прицепом:
@@ -29,9 +30,11 @@ const tractorRules=Object.freeze({
 function createTractor(THREE,scene,{ground,collision,litter,limit,message,react,coins,pay}){
     const R=tractorRules,storage='riverside.walk.tractor.v1';
     const wet=(x,z)=>ground(x,z)<(typeof riverLevel==='number'?riverLevel:4.38)+.12;
-    // Размеры (метры): трактор ~2,9 × 1,5, прицеп ~2,8 × 1,9 (+ дышло).
-    const T={scale:.136,len:2.9,width:1.5,hitch:-1.5,seat:{x:0,z:-.5,y:1.0}};
-    const P={scale:.005,len:2.5,width:1.7,tongue:1.25};
+    // Размеры. Настоящий David Brown 25D совсем маленький (2,9 м), рядом с жителем он смотрелся
+    // игрушечным, поэтому трактор увеличен в 1,4 раза (~4 × 2,1 м), прицеп — в 1,45 раза (~3,6 × 2,5 м).
+    const TK=1.4,PK=1.45;
+    const T={scale:.136*TK,len:2.9*TK,width:1.5*TK,hitch:-1.5*TK,seat:{x:0,z:-.5*TK,y:1.0*TK}};
+    const P={scale:.005*PK,len:2.5*PK,width:1.7*PK,tongue:1.25*PK};
 
     // ---------- сохранение ----------
     let st={};
@@ -40,7 +43,7 @@ function createTractor(THREE,scene,{ground,collision,litter,limit,message,react,
     const fwd=(yaw,d)=>({x:Math.sin(yaw)*d,z:Math.cos(yaw)*d});
     const side=(yaw,d)=>({x:-Math.cos(yaw)*d,z:Math.sin(yaw)*d});   // вправо от направления yaw
     function dealerSpot(which){
-        const s=side(D.yaw,which==='trailer'?3.2:-1);
+        const s=side(D.yaw,which==='trailer'?4.4:-1.2);
         return {x:D.x+s.x,z:D.z+s.z,yaw:D.yaw};
     }
     const okPos=o=>o&&[o.x,o.z,o.yaw].every(Number.isFinite);
@@ -75,8 +78,8 @@ function createTractor(THREE,scene,{ground,collision,litter,limit,message,react,
         st.load.forEach((k,i)=>{
             const g=new THREE.Group();
             const col=i%4,row=Math.floor(i/4)%4,layer=Math.floor(i/16);
-            g.position.set(-.45+col*.3,.42+layer*.2+(i%3)*.03,-.75+row*.3);
-            g.rotation.y=i*1.7;g.scale.setScalar(.72);cargo.add(g);
+            g.position.set((-.45+col*.3)*PK,(.42+layer*.2+(i%3)*.03)*PK,(-.75+row*.3)*PK);
+            g.rotation.y=i*1.7;g.scale.setScalar(.72*PK);cargo.add(g);
             litter?.model?.(k,m=>{if(m)g.add(m.clone());});
         });
     }
@@ -96,7 +99,7 @@ function createTractor(THREE,scene,{ground,collision,litter,limit,message,react,
     board.position.y=1.55;sign.add(board);
     const postMat=new THREE.MeshLambertMaterial({color:0x5a4632});
     for(const x of [-.7,.7]){const post=new THREE.Mesh(new THREE.BoxGeometry(.08,1.95,.08),postMat);post.position.set(x,.97,0);post.castShadow=true;sign.add(post);}
-    {const s=side(D.yaw,-2.4),f=fwd(D.yaw,1.6);sign.position.set(D.x+s.x+f.x,ground(D.x+s.x+f.x,D.z+s.z+f.z),D.z+s.z+f.z);sign.rotation.y=D.yaw;}
+    {const s=side(D.yaw,-3.4),f=fwd(D.yaw,2.2);sign.position.set(D.x+s.x+f.x,ground(D.x+s.x+f.x,D.z+s.z+f.z),D.z+s.z+f.z);sign.rotation.y=D.yaw;}
 
     // ---------- поставить машину на землю (наклон по колёсам) ----------
     const e=new THREE.Euler(0,0,0,'YXZ');
@@ -161,7 +164,7 @@ function createTractor(THREE,scene,{ground,collision,litter,limit,message,react,
         car.steer+=(steerIn*.62-car.steer)*Math.min(1,dt*5);
         if(Math.abs(car.v)<.01)return {dx:0,dz:0};
         // Вправо: yaw уменьшается (см. side()).
-        const yawRate=-car.v/1.9*Math.tan(car.steer);
+        const yawRate=-car.v/(1.9*TK)*Math.tan(car.steer);
         const next={x:o.x+Math.sin(o.yaw)*car.v*dt,z:o.z+Math.cos(o.yaw)*car.v*dt,yaw:o.yaw+yawRate*dt};
         if(!clear(next,T.len,T.width)){
             const nose=fwd(next.yaw,T.len*.5*Math.sign(car.v));
@@ -192,7 +195,29 @@ function createTractor(THREE,scene,{ground,collision,litter,limit,message,react,
 #tractor-bar button{border:0;border-radius:999px;padding:10px 18px;min-height:44px;background:#fbfaf3;color:#24302a;font:700 15px var(--ui-font,system-ui);box-shadow:0 3px 12px #0004;white-space:nowrap}
 #tractor-bar button.main{background:#2f7a52;color:#fff}
 body.driving #land-act{display:none}
-#tractor-speed{position:fixed;right:max(12px,env(safe-area-inset-right));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 76px);z-index:6;background:#203b32dc;color:#fff;border-radius:12px;padding:6px 12px;font:700 14px var(--ui-font,system-ui);pointer-events:none}
+#tractor-speed{position:fixed;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));z-index:6;background:#203b32dc;color:#fff;border-radius:12px;padding:6px 12px;font:700 14px var(--ui-font,system-ui);pointer-events:none;white-space:nowrap}
+/* Управление трактором пальцами: руль слева, педали справа (как в играх-гонках).
+   Кнопки можно жать одновременно (газ + поворот). Размер растёт на планшете. */
+body.driving #pad{display:none}
+#tractor-drive{--k:clamp(62px,12vmin,96px);position:fixed;inset:auto 0 0 0;z-index:6;pointer-events:none;
+ -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#tractor-drive[hidden]{display:none}
+#tractor-drive button{position:absolute;pointer-events:auto;touch-action:none;border:3px solid #fffc;color:#fff;
+ font:800 calc(var(--k)*.2) var(--ui-font,system-ui);display:grid;place-items:center;padding:0;box-shadow:0 4px 14px #0005;
+ background:#213b36b0;-webkit-tap-highlight-color:transparent}
+#tractor-drive button.on{background:#2f7a52;transform:scale(.94)}
+#tractor-drive .steer{width:var(--k);height:var(--k);border-radius:50%;font-size:calc(var(--k)*.42);
+ bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px)}
+#tractor-drive .left{left:max(14px,env(safe-area-inset-left))}
+#tractor-drive .right{left:calc(max(14px,env(safe-area-inset-left)) + var(--k) + 14px)}
+#tractor-drive .gas{right:max(14px,env(safe-area-inset-right));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px);
+ width:calc(var(--k)*1.05);height:calc(var(--k)*1.55);border-radius:18px;background:#2f6f4fc8}
+#tractor-drive .brake{right:calc(max(14px,env(safe-area-inset-right)) + var(--k)*1.05 + 12px);bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px);
+ width:var(--k);height:calc(var(--k)*1.1);border-radius:18px;background:#8a3a2bc0;line-height:1.1;text-align:center}
+#tractor-drive .gas.on{background:#3fa06b}#tractor-drive .brake.on{background:#b5523f}
+#tractor-drive small{display:block;font-size:calc(var(--k)*.15);font-weight:700;opacity:.9}
+body.driving #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px + var(--tk,96px)*1.6 + 12px)}
+@media(max-height:460px){body.driving #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 44px);max-width:44vw}}
 #tractor-speed[hidden]{display:none}
 #tractor-dialog{border:0;border-radius:16px;padding:0;width:min(420px,94vw);background:#fbfaf3;color:#24302a}
 #tractor-dialog::backdrop{background:#14231bcc}
@@ -208,6 +233,22 @@ body.driving #land-act{display:none}
     document.head.append(css);
     const bar=document.createElement('div');bar.id='tractor-bar';bar.hidden=true;document.body.append(bar);
     const speedo=document.createElement('div');speedo.id='tractor-speed';speedo.hidden=true;document.body.append(speedo);
+    // Кнопки езды для телефона и планшета. Держишь — работает, отпустил — перестаёт.
+    const pedals={gas:false,brake:false,left:false,right:false};
+    const drivePad=document.createElement('div');drivePad.id='tractor-drive';drivePad.hidden=true;
+    drivePad.innerHTML='<button type="button" class="steer left" data-k="left" aria-label="Руль влево">◀</button>'+
+        '<button type="button" class="steer right" data-k="right" aria-label="Руль вправо">▶</button>'+
+        '<button type="button" class="brake" data-k="brake" aria-label="Тормоз и задний ход">Тормоз<small>и назад</small></button>'+
+        '<button type="button" class="gas" data-k="gas" aria-label="Газ">Газ<small>▲</small></button>';
+    document.body.append(drivePad);
+    for(const b of drivePad.querySelectorAll('button')){
+        const k=b.dataset.k;
+        const set=(on,ev)=>{pedals[k]=on;b.classList.toggle('on',on);if(ev){ev.preventDefault();ev.stopPropagation();}};
+        b.addEventListener('pointerdown',ev=>{try{b.setPointerCapture(ev.pointerId);}catch{}set(true,ev);});
+        for(const t of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(t,ev=>set(false,ev));
+        b.addEventListener('contextmenu',ev=>ev.preventDefault());
+    }
+    function releasePedals(){for(const k in pedals)pedals[k]=false;drivePad.querySelectorAll('.on').forEach(b=>b.classList.remove('on'));}
     const dlg=document.createElement('dialog');dlg.id='tractor-dialog';dlg.setAttribute('aria-label','Сельхозтехника');document.body.append(dlg);
     dlg.addEventListener('click',ev=>{if(ev.target===dlg)dlg.close();});
     const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
@@ -248,20 +289,20 @@ body.driving #land-act{display:none}
     let api=null,resident=null,exitAt=null;
     function enter(){
         if(!st.tractor.owned||driving)return;
-        driving=true;car.v=0;car.steer=0;document.body.classList.add('driving');
+        driving=true;car.v=0;car.steer=0;document.body.classList.add('driving');releasePedals();drivePad.hidden=false;
         engine.start();
-        message('Поехали! Джойстик вверх — газ, вниз — назад, вбок — руль.'+(st.trailer.owned&&!car.hitched?' Подъедь задом к прицепу, чтобы прицепить.':''));
+        message('Поехали! Справа педали: держи «Газ», чтобы ехать, и «Тормоз», чтобы остановиться или ехать назад. Слева руль ◀ ▶.'+(st.trailer.owned&&!car.hitched?' Подъедь задом к прицепу, чтобы прицепить.':''));
         render(true);
     }
     function exit(){
         if(!driving)return;
         const o=st.tractor;
         // Слезаем слева, если там свободно, иначе справа, сзади или спереди.
-        const spots=[side(o.yaw,-1.25),side(o.yaw,1.25),fwd(o.yaw,-2.2),fwd(o.yaw,2.2)];
+        const spots=[side(o.yaw,-1.6),side(o.yaw,1.6),fwd(o.yaw,-2.9),fwd(o.yaw,2.9)];
         exitAt=null;
         for(const s of spots){const x=o.x+s.x,z=o.z+s.z;if(!wet(x,z)&&(!collision||collision.free(x,z,.3))){exitAt={x,z};break;}}
         if(!exitAt){message('Здесь негде слезть. Отъедь на свободное место.');return;}
-        driving=false;car.v=0;document.body.classList.remove('driving');engine.stop();
+        driving=false;car.v=0;document.body.classList.remove('driving');engine.stop();releasePedals();drivePad.hidden=true;
         st.trailer.hitched=car.hitched;save();render(true);
         return exitAt;
     }
@@ -293,8 +334,8 @@ body.driving #land-act{display:none}
             if(car.hitched&&Math.abs(car.v)<.3)list.push({label:'Отцепить прицеп',run:unhitch});
         }else{
             const atDealer=near(p,D,7);
-            if(near(p,st.tractor,3.2)&&st.tractor.owned)list.push({label:'🚜 Сесть в трактор',main:true,run:enter});
-            if(st.trailer.owned&&(litter?.bag||0)>0&&near(p,st.trailer,3))list.push({label:'🗑 Высыпать мешок в прицеп',run:pourBag});
+            if(near(p,st.tractor,3.8)&&st.tractor.owned)list.push({label:'🚜 Сесть в трактор',main:true,run:enter});
+            if(st.trailer.owned&&(litter?.bag||0)>0&&near(p,st.trailer,3.5))list.push({label:'🗑 Высыпать мешок в прицеп',run:pourBag});
             if(atDealer&&(!st.tractor.owned||!st.trailer.owned))list.push({label:'🛒 Сельхозтехника',run:openShop});
         }
         setActions(list);
@@ -325,7 +366,10 @@ body.driving #land-act{display:none}
         clock+=dt;
         let moved={dx:0,dz:0};
         if(driving){
-            moved=drive(dt,input.forward,input.right);
+            // Педали и руль на экране + джойстик/клавиши (W A S D, стрелки) на компьютере.
+            const throttle=(pedals.gas?1:0)-(pedals.brake?1:0)+input.forward;
+            const steer=(pedals.right?1:0)-(pedals.left?1:0)+input.right;
+            moved=drive(dt,throttle,steer);
             engine.set(Math.min(1,Math.abs(car.v)/R.maxSpeed));
             speedo.hidden=false;speedo.textContent='🚜 '+Math.round(Math.abs(car.v)*3.6)+' км/ч'+(car.hitched?' · прицеп '+st.load.length+'/'+R.capacity:'');
             // Мусор у дороги грузится в прицеп сам.
@@ -361,8 +405,8 @@ body.driving #land-act{display:none}
         const p=resident?.position;
         if(o===sign||!st.tractor.owned&&o===tractor||!st.trailer.owned&&o===trailer){openShop();return true;}
         if(o===tractor){
-            if(p&&near(p,st.tractor,3.2)){enter();return true;}
-            api.walkTo?.(st.tractor.x+side(st.tractor.yaw,-1.3).x,st.tractor.z+side(st.tractor.yaw,-1.3).z);
+            if(p&&near(p,st.tractor,3.8)){enter();return true;}
+            api.walkTo?.(st.tractor.x+side(st.tractor.yaw,-1.7).x,st.tractor.z+side(st.tractor.yaw,-1.7).z);
             message('Подойди к трактору и нажми «Сесть в трактор».');return true;
         }
         if(o===trailer){message(st.load.length?'В прицепе '+st.load.length+' из '+R.capacity+'. Вези на свалку за городом.':'Прицеп пустой. Прицепи его к трактору.');return true;}
