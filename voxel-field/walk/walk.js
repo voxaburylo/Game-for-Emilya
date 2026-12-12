@@ -43,6 +43,20 @@ function residentMotion(){
         const wanted=pressure*(wade+(2.55-wade)*swim);
         const length=Math.hypot(dx,dz)||1;
         const tx=dx/length*wanted,tz=dz/length*wanted;
+        if(ride && remaining===null){
+            const previous=Math.hypot(vx,vz);
+            const heading=previous>.001?Math.atan2(vx,vz):Math.atan2(dx,dz);
+            const turn=Math.atan2(dx,dz)-heading;
+            const angle=Math.atan2(Math.sin(turn),Math.cos(turn));
+            const reversing=pressure>=.04 && Math.abs(angle)>2.25 && previous>.4;
+            const goal=pressure<.04||reversing?0:wanted;
+            const rate=reversing?6.5:pressure<.04?ride.drag:ride.acceleration;
+            const speed=previous+clamp(goal-previous,-rate*dt,rate*dt);
+            const limit=ride.turnRate*dt/(1+previous*.16);
+            const yaw=heading+(pressure>=.04?clamp(angle,-limit,limit):0);
+            vx=Math.sin(yaw)*speed;vz=Math.cos(yaw)*speed;
+            return {vx,vz,speed};
+        }
         if(remaining===null){
             // Manual steering changes heading immediately, while stride speed eases up.
             if(pressure<.04){
@@ -891,12 +905,18 @@ ${paint.bedShader}
             float fresnel=.02+.98*pow(1.-facing,5.);
             vec3 mirror=inverseTransformDirection(reflect(-toEye,normal),viewMatrix);
             mirror.y=abs(mirror.y);
+            #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE)
             vec3 skyColor=textureCube(envMap,vec3(flipEnvMap*mirror.x,mirror.yz)).rgb;
             outgoingLight=mix(outgoingLight,skyColor*.82,clamp(fresnel*.9,0.,.9));
-            vec3 halfDir=normalize(sunView+toEye);
+            #endif
+            vec3 halfDir=(sunView+toEye)/max(length(sunView+toEye),.001);
             // Солнечные блики: мелкие искры и мягкая дорожка к солнцу.
             float sunCos=max(dot(normal,halfDir),0.);
-            float sunGlint=pow(sunCos,2600.);
+            float exponent=1000.;
+            #if __VERSION__ >= 300 || defined(GL_OES_standard_derivatives)
+            exponent=2600./(1.+2600.*fwidth(sunCos));
+            #endif
+            float sunGlint=pow(sunCos,exponent)*(exponent/2600.);
             outgoingLight+=vec3(1.,.93,.8)*(sunGlint*.9+pow(sunCos,70.)*.07);
             // У самого берега вода почти прозрачная, у песка — тонкая пена от ряби.
             float shallow=1.-clamp((vColor.a-.22)/.05,0.,1.);
@@ -1619,7 +1639,7 @@ ${groveShader}
         if(city.busy)target=city.goal;
         // За рулём трактора джойстик — газ и руль, житель сам не ходит.
         const driving=tractor.driving;
-        if(driving){target=null;dx=dz=0;}
+        if(driving){target=null;dx=dz=0;motionState.stop();if(ride.riding)ride.dismount();}
         let remaining=null;
         if(target){
             // Идём по нажатию: путь в обход мебели, стен и деревьев (collision.route).

@@ -559,7 +559,11 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             // Педали и руль на экране + джойстик/клавиши (W A S D, стрелки) на компьютере.
             const throttle=(pedals.gas?1:0)-(pedals.brake?1:0)+input.forward;
             const steer=pedals.steer+input.right;
-            moved=drive(dt,throttle,steer,pedals.hand);
+            const steps=Math.max(1,Math.ceil(dt*60));
+            for(let i=0;i<steps;i++){
+                const step=drive(dt/steps,throttle,steer,pedals.hand);
+                moved.dx+=step.dx;moved.dz+=step.dz;
+            }
             // Подсказка: стоя на месте трактор не поворачивает.
             if(steer&&!throttle&&Math.abs(car.v)<.05){steerIdle+=dt;if(steerIdle>1.2&&!steerTold){steerTold=true;message('Трактор поворачивает только на ходу: жми «Газ» и руль вместе.');}}else steerIdle=0;
             const push=Math.abs(car.v)<R.maxSpeed*.95&&throttle?Math.abs(throttle):0;

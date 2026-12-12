@@ -1,8 +1,8 @@
 // Велосипед и самокат: купить в «Инструментах», сесть и ездить быстрее, чем пешком.
 // Модели: «City commute transport pack» (assetfactory, Sketchfab), облегчены (models/ride/).
 const rideKinds={
-    bike:{name:'Велосипед',price:120,url:'models/ride/bike.glb',scale:.72,walk:3.4,run:7.2,pose:'sit',seat:.97,lean:.18,shift:-.4},
-    scooter:{name:'Самокат',price:80,url:'models/ride/scooter.glb',scale:.86,walk:2.8,run:5.6,pose:'idle',deck:.13,lean:.12,shift:-.12}
+    bike:{name:'Велосипед',price:120,url:'models/ride/bike.glb',drag:1.9,acceleration:3.1,turnRate:3.5,scale:.72,walk:3.4,run:7.2,pose:'sit',seat:.97,lean:.18,shift:-.4},
+    scooter:{name:'Самокат',price:80,url:'models/ride/scooter.glb',drag:2.8,acceleration:3.8,turnRate:4.5,scale:.86,walk:2.8,run:5.6,pose:'idle',deck:.13,lean:.12,shift:-.12}
 };
 // Дорога под колёсами: по асфальту, плитке и доскам быстрее всего, по грунтовке и тропе тяжелее,
 // по траве ещё медленнее, в лесной чаще совсем трудно.
@@ -47,7 +47,10 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog}){
                 }
             });
             g.add(o);
-        }).catch(()=>{});
+        }).catch(()=>{
+            delete models[id];resident.remove(g);
+            if(state.riding===id)dismount('Модель транспорта не загрузилась. Выбери её снова в инструментах.');
+        });
         return g;
     }
     // Детали жителя (всё, кроме транспорта) поднимаем на сиденье.
@@ -114,7 +117,7 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog}){
         gait(){
             const k=rideKinds[state.riding];if(!k)return null;
             const fit=typeof Skills!=='undefined'?Skills.bonus('sport'):1,f=road*fit;
-            return {walk:k.walk*Math.max(.75,f),run:Math.max(2.2,k.run*f)};
+            return {drag:k.drag,acceleration:k.acceleration,turnRate:k.turnRate,walk:k.walk*Math.max(.75,f),run:Math.max(2.2,k.run*f)};
         },
         get road(){return roadName;},
         pose(){return rideKinds[state.riding]?.pose||'idle';},
