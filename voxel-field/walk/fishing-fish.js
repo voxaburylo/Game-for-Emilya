@@ -132,12 +132,23 @@ const FishModels=(()=>{
     }
     // Готовая реалистичная модель (если её положили в fishing/fish-<id>.glb): нормируем — голова в +X, длина 1.
     // Готовая реалистичная модель fishing/fish-<id>.glb (уже повёрнута: голова в +X, длина 1, по центру).
+    // Сжатые (квантованные) модели: перед «запеканием» поворота переводим вершины в обычные числа.
+    function toFloat(g){
+        const get=['getX','getY','getZ','getW'];
+        for(const k of Object.keys(g.attributes)){
+            const a=g.attributes[k];if(a.array instanceof Float32Array&&!a.normalized)continue;
+            const f=new Float32Array(a.count*a.itemSize);
+            for(let i=0;i<a.count;i++)for(let j=0;j<a.itemSize;j++)f[i*a.itemSize+j]=a[get[j]](i);
+            g.setAttribute(k,new THREE.BufferAttribute(f,a.itemSize));
+        }
+        return g;
+    }
     async function real(id){
         try{
             const {scene}=await new THREE.GLTFLoader().loadAsync('fishing/fish-'+id+'.glb');
             scene.updateMatrixWorld(true);
             const flat=new THREE.Group();
-            scene.traverse(o=>{if(o.isMesh){const g=o.geometry.clone();g.applyMatrix4(o.matrixWorld);const m=new THREE.Mesh(g,o.material);m.castShadow=true;flat.add(m);}});
+            scene.traverse(o=>{if(o.isMesh){const g=toFloat(o.geometry.clone());g.applyMatrix4(o.matrixWorld);const m=new THREE.Mesh(g,o.material);m.castShadow=true;flat.add(m);}});
             return flat;
         }catch(e){return null;}
     }

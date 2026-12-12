@@ -37,13 +37,14 @@ const farmRules=Object.freeze({hens:3,layMinutes:3,feedHours:24,wanderMinutes:3,
 function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog}){
     const storage='riverside.walk.farm.v1',root=new THREE.Group();root.name='farm';scene.add(root);
     const fences=new Map();         // key как у стен: 'x:5,7' → {x,z,axis,gate}
+    const wrecks=new Map();         // сломанный техникой забор лежит на земле: key → {…забор, side (куда упал), jit, t0}
     let coops=[],hens=[];           // курятники и куры
     let mode=null,plan=null,pressed=null,dirtyAt=0;
     const now=()=>Date.now();
 
     // ---------- сохранение ----------
     function save(){
-        try{localStorage.setItem(storage,JSON.stringify({coops,fences:[...fences.values()],
+        try{localStorage.setItem(storage,JSON.stringify({coops,fences:[...fences.values()],wrecks:[...wrecks.values()].map(({t0,...w})=>w),
             hens:hens.map(h=>({coop:h.coop,x:+h.x.toFixed(2),z:+h.z.toFixed(2),state:h.state,loose:Math.round(h.loose),tint:h.tint}))}));return true;}
         catch{return false;}
     }
@@ -52,6 +53,8 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         const int=Number.isSafeInteger;
         for(const c of data?.coops||[])if(int(c.x)&&int(c.z))coops.push({x:c.x,z:c.z,yaw:(c.yaw|0)&3,fedAt:+c.fedAt||0,lastLay:+c.lastLay||now(),eggs:Math.min(farmRules.eggCap,c.eggs|0)});
         for(const f of data?.fences||[])if(int(f.x)&&int(f.z)&&(f.axis==='x'||f.axis==='z'))fences.set(wallKey(f.x,f.z,f.axis),{x:f.x,z:f.z,axis:f.axis,gate:!!f.gate,style:Object.hasOwn(fenceStyles,f.style)?f.style:'wood'});
+        for(const w of data?.wrecks||[])if(int(w.x)&&int(w.z)&&(w.axis==='x'||w.axis==='z')&&!fences.has(wallKey(w.x,w.z,w.axis)))
+            wrecks.set(wallKey(w.x,w.z,w.axis),{x:w.x,z:w.z,axis:w.axis,gate:!!w.gate,style:Object.hasOwn(fenceStyles,w.style)?w.style:'wood',side:w.side<0?-1:1,jit:+w.jit||0,t0:0});
         for(const h of data?.hens||[]){
             if(!coops[h.coop]||!Number.isFinite(h.x)||!Number.isFinite(h.z))continue;
             hens.push(makeHen(h.coop,h.x,h.z,['home','loose','gone','follow'].includes(h.state)?h.state:'loose',h.tint|0,+h.loose||0));
@@ -264,7 +267,57 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         for(const m of fenceMeshes){root.remove(m);m.dispose();}
         const all=[...fences.values()];
         fenceMeshes=[...Object.keys(fenceStyles).map(id=>instanced(all.filter(f=>!f.gate&&(f.style||'wood')===id),id)),instanced(all.filter(f=>f.gate),'gate')];
+        refreshWrecks();
     }
+    // ---------- сломанный забор ----------
+    // Трактор или погрузчик въехал в забор — пролёт ломается и падает плашмя туда, куда толкали.
+    // Лежит, пока на этом месте не поставят новый забор (или не уберут обломки инструментом «Убрать»).
+    let wreckMeshes=[],falling=false;
+    const fallen=1.42;              // почти плашмя: лежит на столбах
+    function wreckPose(w,t){
+        const alongX=w.axis==='x',x=alongX?w.x:w.x-.5,z=alongX?w.z-.5:w.z;
+        const k=w.t0?Math.min(1,(t-w.t0)/650):1,e=k*k*(3-2*k);   // падает с ускорением
+        const tilt=fallen*k*k;
+        // столб уходит в сторону падения, верх ложится на землю
+        const nx=alongX?0:w.side,nz=alongX?w.side:0;
+        pose.position.set(x+nx*.5*e,ground(x+nx*.5*e,z+nz*.5*e)+.02+.05*e,z+nz*.5*e);
+        pose.rotation.set(w.side*tilt,(alongX?0:Math.PI/2)+w.jit*e,w.jit*.25*e,'YXZ');
+        pose.scale.set(1,1,1);pose.updateMatrix();return pose.matrix;
+    }
+    function refreshWrecks(){
+        for(const m of wreckMeshes){root.remove(m);m.dispose();}
+        const all=[...wrecks.values()],t=performance.now();
+        wreckMeshes=[...Object.keys(fenceStyles),'gate'].map(id=>{
+            const list=all.filter(w=>id==='gate'?w.gate:!w.gate&&(w.style||'wood')===id);
+            const mesh=new THREE.InstancedMesh(geometryOf(id),materialOf(id),Math.max(1,list.length));
+            list.forEach((w,i)=>mesh.setMatrixAt(i,wreckPose(w,t)));mesh.count=list.length;mesh.userData.edges=list;
+            mesh.castShadow=true;mesh.frustumCulled=false;root.add(mesh);return mesh;
+        });
+        falling=all.some(w=>w.t0&&t-w.t0<700);
+    }
+    function animateWrecks(){
+        if(!falling)return;
+        const t=performance.now();
+        for(const m of wreckMeshes){m.userData.edges.forEach((w,i)=>m.setMatrixAt(i,wreckPose(w,t)));m.instanceMatrix.needsUpdate=true;}
+        falling=[...wrecks.values()].some(w=>w.t0&&t-w.t0<700);
+    }
+    // Сломать пролёты забора, которых касается круг (x,z,r). dx,dz — куда едет машина.
+    // Калитка ломается так же. Возвращает, сколько пролётов сломано.
+    function smash(x,z,r,dx,dz){
+        let n=0;
+        for(const [k,f] of fences){
+            const alongX=f.axis==='x',cx=alongX?f.x:f.x-.5,cz=alongX?f.z-.5:f.z;
+            if(Math.abs(cx-x)>r+1||Math.abs(cz-z)>r+1)continue;
+            const px=alongX?Math.max(cx-.55,Math.min(cx+.55,x)):cx,pz=alongX?cz:Math.max(cz-.55,Math.min(cz+.55,z));
+            if(Math.hypot(px-x,pz-z)>r+.08)continue;
+            const push=alongX?dz:dx,away=alongX?cz-z:cx-x;
+            const side=Math.sign(Math.abs(push)>.2?push:away)||1;
+            fences.delete(k);wrecks.set(k,{...f,side,jit:(Math.random()-.5)*.6,t0:performance.now()});n++;
+        }
+        if(n){fenceRevision++;refreshFences();save();}
+        return n;
+    }
+    const clearWreck=e=>{const k=wallKey(e.x,e.z,e.axis);if(wrecks.delete(k))return true;return false;};
     function showPreview(edges,bad){
         for(const m of previewMeshes){root.remove(m);m.dispose();}
         previewMeshes=edges?.length?[instanced(edges,edges[0].gate?'gate':fenceStyle,bad?previewBad:previewOk)]:[];
@@ -543,6 +596,7 @@ ${closed?'':'<button type="button" data-farm-panel="fence">Поставить з
             const i=coopAt(p);
             if(i>=0){plan={kind:'removeCoop',coop:i,caption:'Убрать курятник · +₵ '+Math.floor(farmPrices.coop/2)};renderBar();message('Куры уйдут вместе с курятником.');return;}
             const e=edgeAt(p),old=fences.get(wallKey(e.x,e.z,e.axis));
+            if(!old&&wrecks.has(wallKey(e.x,e.z,e.axis))){plan={kind:'removeWreck',edge:e,caption:'Убрать обломки'};renderBar();message('Сломанный забор уберём бесплатно.');return;}
             if(!old){message('Здесь нет забора.');return;}
             plan={kind:'removeFence',edge:old,caption:'Убрать · +₵ '+Math.floor(fencePrice(old)/2)};
             showPreview([old],true);renderBar();
@@ -562,15 +616,16 @@ ${closed?'':'<button type="button" data-farm-panel="fence">Поставить з
         }
         if(p.kind==='fence'){
             if(!pay(p.cost))return renderBar();
-            for(const e of p.edges)fences.set(wallKey(e.x,e.z,e.axis),e);
+            for(const e of p.edges){fences.set(wallKey(e.x,e.z,e.axis),e);clearWreck(e);}
             fenceRevision++;refreshFences();save();
             const open=coops.map((c,i)=>i).filter(i=>!enclosed(i));
             message(coops.length&&!open.length?'Загон закрыт! Куры больше не разбегутся.':'Забор поставлен: '+p.edges.length+' м.'+(coops.length?' Загон пока не замкнут.':''));
         }
         if(p.kind==='gate'){
             if(!pay(p.cost))return renderBar();
-            fences.set(wallKey(p.edge.x,p.edge.z,p.edge.axis),{...p.edge,gate:true});fenceRevision++;refreshFences();save();message('Калитка готова.');
+            fences.set(wallKey(p.edge.x,p.edge.z,p.edge.axis),{...p.edge,gate:true});clearWreck(p.edge);fenceRevision++;refreshFences();save();message('Калитка готова.');
         }
+        if(p.kind==='removeWreck'){clearWreck(p.edge);refreshWrecks();save();message('Обломки убраны.');}
         if(p.kind==='removeFence'){
             fences.delete(wallKey(p.edge.x,p.edge.z,p.edge.axis));fenceRevision++;refreshFences();
             refund(Math.floor(fencePrice(p.edge)/2));save();message('Убрано.');
@@ -629,7 +684,7 @@ ${Object.entries(fenceStyles).map(([id,st])=>`<button type="button" data-farm="f
     let clock=0;
     let lastHero=null;
     function update(dt,hero){
-        clock+=dt;lastHero=hero;
+        clock+=dt;lastHero=hero;animateWrecks();
         let followIndex=0;
         for(const hen of hens)updateHen(hen,dt,hero,hen.state==='follow'?followIndex++:0);
         if(clock>1){clock=0;updateLaying();if(!panel.hidden)renderPanel();}
@@ -651,5 +706,5 @@ ${Object.entries(fenceStyles).map(([id,st])=>`<button type="button" data-farm="f
         solids:(x0,z0,x1,z1)=>solids((x0+x1)/2,(z0+z1)/2,Math.max(x1-x0,z1-z0)/2+3),
         get active(){return !!mode;},
         focus(p){const c=coops[0];return c?coopCenter(c):p;},
-        get coops(){return coops;},get hens(){return hens;},fences,enclosed};
+        get coops(){return coops;},get hens(){return hens;},fences,wrecks,smash,enclosed};
 }

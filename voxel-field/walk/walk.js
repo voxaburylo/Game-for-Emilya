@@ -1543,6 +1543,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const city=createCity(THREE,scene,{ground,mobile,plants:templates,light});
     // Покупка земли у дома и участки под бизнес (land.js).
     const estate=createLand(THREE,scene,{earth,ground,world,message:t=>{hint.textContent=t;hint.hidden=!t;}});
+    globalThis.walkEstate=estate;   // для проверки
     const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
     const services=createServices(THREE,scene,{city,earth,ground,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
@@ -1562,7 +1563,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // Трактор и прицеп: покупка у «Сельхозтехника», езда, вывоз мусора на свалку (tractor.js).
     const tractor=createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit:field.limit,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
-        coins:()=>earth.family.coins,pay:n=>earth.pay(n),earth});
+        coins:()=>earth.family.coins,pay:n=>earth.pay(n),earth,
+        smash:(x,z,r,dx,dz)=>farm.smash(x,z,r,dx,dz)+(estate?.knock?.(x,z,r,dx,dz)?0:0)});
     tractor.walkTo=(x,z)=>{fishing.interrupt();target=new THREE.Vector3(x,ground(x,z),z);};
     tractor.onExit=spot=>{
         if(!spot)return;

@@ -62,11 +62,23 @@ class Agents(unittest.TestCase):
     @patch('run.urllib.request.build_opener')
     def test_api(self, opener):
         message = dict(content=json.dumps(dict(edits=[dict(old='a', new='b')])))
-        response = dict(choices=[dict(finish_reason='stop', message=message)], usage=dict(total_tokens=7))
+        response = dict(model='deepseek-v4-pro', choices=[dict(finish_reason='stop', message=message)], usage=dict(total_tokens=7))
         send = opener.return_value.open
         send.return_value.__enter__.return_value.read.return_value = json.dumps(response)
-        edits, count = run.request('prompt', 'model', 'fake-key')
+        edits, count = run.request('prompt', run.DEFAULT_MODEL, 'fake-key')
         req = send.call_args.args[0]
         self.assertEqual(req.get_header('Authorization'), 'Bearer fake-key')
+        payload = json.loads(req.data)
+        self.assertEqual(payload['model'], 'deepseek-v4-pro')
+        self.assertEqual(payload['thinking'], {'type': 'enabled'})
+        self.assertEqual(payload['reasoning_effort'], 'max')
+        self.assertEqual(payload['max_tokens'], 16384)
         self.assertNotIn(b'fake-key', req.data)
         self.assertEqual((edits[0]['new'], count), ('b', 7))
+
+    @patch('run.urllib.request.build_opener')
+    def test_wrong_model(self, opener):
+        send = opener.return_value.open
+        send.return_value.__enter__.return_value.read.return_value = '{"model":"deepseek-flash"}'
+        with self.assertRaisesRegex(ValueError, 'Unexpected model'):
+            run.request('prompt', run.DEFAULT_MODEL, 'fake-key')
