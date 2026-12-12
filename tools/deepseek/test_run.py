@@ -25,6 +25,20 @@ class Agents(unittest.TestCase):
             self.assertEqual(len(patches), 3)
             subprocess.run(['git', 'apply', '--check', *patches], cwd=run.GAME.parent, check=True)
 
+    def test_twelve_parallel_jobs(self):
+        barrier = threading.Barrier(12, timeout=5)
+        jobs = {f'walk/{i}.js': ('old', str(i)) for i in range(12)}
+
+        def ask(prompt):
+            barrier.wait()
+            return [dict(old='old', new=prompt)], 1
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertEqual(run.run(jobs, ask, Path(tmp)), 0)
+            self.assertEqual(len(list(Path(tmp).glob('*.patch'))), 12)
+        with self.assertRaises(ValueError):
+            run.prepare([{}] * 25)
+
     def test_bad_edits(self):
         for edits in [[dict(old='a', new='b')], [dict(old='abc', new='z'), dict(old='bc', new='x')]]:
             with self.assertRaises(ValueError):

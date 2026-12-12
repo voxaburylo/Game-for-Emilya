@@ -27,8 +27,8 @@ def source(name):
 
 
 def prepare(plan):
-    if not isinstance(plan, list) or not 1 <= len(plan) <= 8:
-        raise ValueError('Expected 1–8 tasks')
+    if not isinstance(plan, list) or not 1 <= len(plan) <= 24:
+        raise ValueError('Expected 1–24 tasks')
     jobs = {}
     for job in plan:
         target = job['file']
@@ -48,7 +48,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 
 
 def request(prompt, model, key):
-    payload = dict(model=model, max_tokens=4096, response_format={'type': 'json_object'},
+    payload = dict(model=model, thinking={"type": "disabled"}, max_tokens=4096, response_format={'type': 'json_object'},
                    messages=[dict(role='system', content=SYSTEM), dict(role='user', content=prompt)])
     req = urllib.request.Request('https://api.deepseek.com/chat/completions',
                                  json.dumps(payload).encode(),
@@ -86,7 +86,7 @@ def patch(name, original, edits):
 
 def run(jobs, ask, directory):
     failures = 0
-    with ThreadPoolExecutor(max_workers=3) as pool:
+    with ThreadPoolExecutor(max_workers=12) as pool:
         pending = {pool.submit(ask, prompt): name for name, (_, prompt) in jobs.items()}
         for future in as_completed(pending):
             name = pending[future]
@@ -113,7 +113,7 @@ if __name__ == '__main__':
         print(name, len(prompt.encode()), 'bytes')
     if args.live:
         key = getpass.getpass('DeepSeek API key: ') if args.ask_key else os.getenv('DEEPSEEK_API_KEY')
-        model = os.getenv('DEEPSEEK_MODEL', 'deepseek-v4-flash')
+        model = os.getenv('DEEPSEEK_MODEL', 'deepseek-flash')
         if not key:
             parser.error('Missing DEEPSEEK_API_KEY')
         directory = Path(tempfile.mkdtemp(prefix='deepseek-'))

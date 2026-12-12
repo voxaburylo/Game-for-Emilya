@@ -11,6 +11,12 @@ let fails=0;const check=(ok,text)=>{console.log((ok?'✓ ':'✗ ')+text);if(!ok)
 const overlap=(a,b,m)=>a.x0-m<=b.x1&&b.x0-m<=a.x1&&a.z0-m<=b.z1&&b.z0-m<=a.z1;
 check(E.length===8&&new Set(E.map(e=>e.id)).size===8,'8 усадеб с разными id');
 for(const e of E){
+    check(Number.isFinite(e.x0)&&Number.isFinite(e.x1)&&Number.isFinite(e.z0)&&Number.isFinite(e.z1),`«${e.name}» (${e.id}): конечные координаты`);
+    check(e.x1>e.x0&&e.z1>e.z0,`«${e.name}» (${e.id}): положительные ширина и глубина`);
+    check(typeof e.id==='string'&&e.id.length>0,`«${e.name}»: непустой id`);
+}
+if(fails)process.exit(1);
+for(const e of E){
     let wet=0,road=Infinity;
     for(let z=e.z0;z<=e.z1;z+=2)for(let x=e.x0;x<=e.x1;x+=2){
         if(field.mapHeight(x,z)<riverLevel+1)wet++;

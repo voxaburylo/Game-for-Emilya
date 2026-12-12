@@ -6,14 +6,19 @@
     const hint=document.getElementById('hint');if(!hint)return;
     const KEY='riverside.hints.seen',TIMES=2;
     const lesson=/^(Джойстик|Коснись|Нажми|Протяни|Проведи|Начни мазок|Свайп|Шаг \d)/;
-    let seen={};try{seen=JSON.parse(localStorage.getItem(KEY)||'{}')||{};}catch{}
+    let seen={};
+    try{
+        const saved=JSON.parse(localStorage.getItem(KEY));
+        if(saved&&typeof saved==='object'&&!Array.isArray(saved))seen=saved;
+    }catch{}
     let last='',timer=0;
     function check(){
         const text=(hint.textContent||'').trim();
         if(hint.hidden||!text){last='';clearTimeout(timer);return;}
         if(text===last)return;last=text;clearTimeout(timer);
         if(lesson.test(text)){
-            const n=seen[text]||0;
+            const count=seen[text];
+            const n=Number.isSafeInteger(count)&&count>0?count:0;
             if(n>=TIMES){hint.hidden=true;return;}
             seen[text]=n+1;try{localStorage.setItem(KEY,JSON.stringify(seen));}catch{}
         }
