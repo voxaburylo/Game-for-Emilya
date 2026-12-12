@@ -428,19 +428,57 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
     const loader=new THREE.TextureLoader(),texCache=new Map();
     function tex(url){
         if(texCache.has(url))return texCache.get(url);
-        const t=loader.load(url);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;
+        const t=loader.load(url);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;
         texCache.set(url,t);return t;
     }
     // Relief maps (normal maps): Poly Haven ones for the walls, the paving's made from its own photo.
     function texN(url){
         if(texCache.has(url))return texCache.get(url);
-        const t=loader.load(url);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;texCache.set(url,t);return t;
+        const t=loader.load(url);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;texCache.set(url,t);return t;
     }
     const relief=(name,k=1)=>({normalMap:texN('city/relief/'+name+'_nor.webp'),normalScale:new THREE.Vector2(k,k)});
     const lambert=(o)=>new THREE.MeshLambertMaterial(o);
+    // Asphalt photo (Poly Haven asphalt_02) without a visible repeat: the photo is mixed with a
+    // turned, larger copy of itself, and big soft patches (old repairs, wear) darken or lighten it.
+    // Road paint is a little worn: grey speckles and rubbed-off patches where wheels run.
+    function wornPaint(m){
+        m.onBeforeCompile=sh=>{
+            sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nvarying vec2 vPaintXZ;')
+                .replace('#include <begin_vertex>','#include <begin_vertex>\nvPaintXZ=(modelMatrix*vec4(transformed,1.)).xz;');
+            sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
+                varying vec2 vPaintXZ;
+                float pHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+                float pNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+                    return mix(mix(pHash(i),pHash(i+vec2(1,0)),f.x),mix(pHash(i+vec2(0,1)),pHash(i+vec2(1,1)),f.x),f.y);}`)
+            .replace('#include <color_fragment>',`#include <color_fragment>
+                float grain=pNoise(vPaintXZ*38.)*.5+pNoise(vPaintXZ*9.)*.5;
+                float rub=smoothstep(.55,.85,pNoise(vPaintXZ*1.7)*.7+pNoise(vPaintXZ*6.)*.3);
+                diffuseColor.rgb*=mix(.78+.22*grain,.45,rub*.6);`);
+        };
+        m.customProgramCacheKey=()=>'road-paint-worn';
+        return m;
+    }
+    function noTiling(m){
+        m.onBeforeCompile=sh=>{
+            sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
+                float aHash(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+                float aNoise(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+                    return mix(mix(aHash(i),aHash(i+vec2(1,0)),f.x),mix(aHash(i+vec2(0,1)),aHash(i+vec2(1,1)),f.x),f.y);}`)
+            .replace('#include <map_fragment>',`
+                vec4 sampledDiffuseColor=texture2D(map,vMapUv);
+                vec3 second=texture2D(map,mat2(.8,-.6,.6,.8)*vMapUv*.43+vec2(.31,.17)).rgb;
+                float n=aNoise(vMapUv*1.3);
+                sampledDiffuseColor.rgb=mix(sampledDiffuseColor.rgb,second,smoothstep(.3,.7,n)*.6);
+                float wear=aNoise(vMapUv*.35+7.)*.65+aNoise(vMapUv*1.1+3.)*.35;
+                sampledDiffuseColor.rgb*=.84+.3*smoothstep(.25,.75,wear);
+                diffuseColor*=sampledDiffuseColor;`);
+        };
+        m.customProgramCacheKey=()=>'asphalt-no-tiling';
+        return m;
+    }
     const mat={
-        asphalt:lambert({map:tex('city/asphalt.jpg'),...relief('asphalt',.8),color:0xe2e2e2,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),
-        paint:lambert({color:0xf2f2ec,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4}),
+        asphalt:noTiling(lambert({map:tex('city/asphalt2.webp'),...relief('asphalt2',1.1),color:0xf4f4f4,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})),
+        paint:wornPaint(lambert({color:0xe4e4dc,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4})),
         pavers:lambert({map:tex('city/pavers.jpg'),...relief('pavers',1.3),color:0xd8d4cc,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),
         cobble:lambert({map:tex('city/cobble.jpg'),...relief('cobble',1.5),color:0xd0c8bc,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),
         curb:lambert({color:0xb9b6ae}),
