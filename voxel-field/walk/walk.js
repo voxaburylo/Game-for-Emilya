@@ -1328,6 +1328,15 @@ ${groveShader}
         yaw=-1.17;pitch=.58;zoomScale=1;viewBlend=0;followDistance=11.5;focusHeight=null;followCamera.pause();target=null;
     }
     reset(); document.querySelector('#center').onclick=reset;
+    // Переодевание в шкафу: игра открывает редактор, а после «Готово» житель возвращается на то же место.
+    globalThis.openWardrobe=()=>{
+        try{sessionStorage.setItem('riverside.return',JSON.stringify({x:resident.position.x,y:resident.position.y,z:resident.position.z,r:resident.rotation.y}));}catch{}
+        location.href='people.html'+location.search;
+    };
+    try{
+        const back=JSON.parse(sessionStorage.getItem('riverside.return')||'null');sessionStorage.removeItem('riverside.return');
+        if(back&&[back.x,back.y,back.z,back.r].every(Number.isFinite)){resident.position.set(back.x,back.y,back.z);resident.rotation.y=back.r;}
+    }catch{}
     bindFrontierAtlas(world,()=>resident.position,(x,z)=>{
         garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);
         if(x===63&&z===-55){yaw=1.66;pitch=.44;followCamera.pause();}

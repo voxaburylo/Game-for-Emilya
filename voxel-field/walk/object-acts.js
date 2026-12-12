@@ -21,6 +21,7 @@ const objectActGroups={
     microwave:['vintage_microwave'],
     heater:['scandinavian_masonry_heater'],
     mirror:['ornate_mirror_01'],
+    wardrobe:['GothicCabinet_01','modern_wooden_cabinet','chinese_cabinet'],
     clock:['wall_clock','vintage_grandfather_clock_01'],
     fridge:['fridge_retro'],
     sink:['kitchen_sink'],
@@ -159,6 +160,9 @@ function createObjectActs(THREE,{furniture,earth,person,resident,camera,walkTo,c
         }
         if(g==='toys')add('Поиграть с игрушками','🧸',()=>go('play',item,{spot:faceSpot(standSpot(item,.35),item),approach:standIn(item,.5),seconds:10}));
         if(g==='heater')add('Погреться у печи','🔥',()=>go('warm',item,{spot:faceSpot(standSpot(item,.5),item),approach:standIn(item,.6),seconds:8}));
+        // Шкаф и зеркало: житель подходит и открывается редактор одежды и внешности.
+        if(g==='wardrobe'||g==='mirror')add('Переодеться','👗',()=>go('mirror',item,{spot:faceSpot(standSpot(item,.6),item),approach:standIn(item,.7),seconds:1.5,
+            done:()=>{if(typeof globalThis.openWardrobe==='function')globalThis.openWardrobe();}}));
         if(g==='mirror')add('Посмотреться','🪞',()=>go('mirror',item,{spot:faceSpot(standSpot(item,.6),item),approach:standIn(item,.7),seconds:4,
             done:()=>react('smile')}));
         if(g==='clock')add('Сколько времени?','🕰',()=>{const d=new Date();message('Сейчас '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}));});

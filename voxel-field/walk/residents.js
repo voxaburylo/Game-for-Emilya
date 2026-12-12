@@ -9,7 +9,19 @@ const ResidentChoice=(()=>{
         try{const l=JSON.parse(localStorage.getItem('riverside.look')||'null');if(l&&l.base===id)return localStorage.getItem('riverside.look.portrait');}catch{}
         return null;
     }
+    // Жителя выбирают один раз: потом игра сразу пускает в мир. Сменить можно в меню.
+    function remembered(){try{return localStorage.getItem('riverside.hero.chosen')==='1'&&cast.some(([id])=>id===selected)&&!!nick;}catch{return false;}}
+    function forget(){try{localStorage.removeItem('riverside.hero.chosen');}catch{}}
+    function menuButtons(){
+        const menu=document.querySelector('#life-menu .life-card');if(!menu||document.getElementById('change-hero'))return;
+        const look=Object.assign(document.createElement('button'),{id:'edit-look',type:'button',textContent:'Настроить внешность'});
+        look.onclick=()=>{location.href='people.html'+location.search;};
+        const change=Object.assign(document.createElement('button'),{id:'change-hero',type:'button',textContent:'Сменить жителя'});
+        change.onclick=()=>{forget();location.reload();};
+        menu.append(look,change);
+    }
     function choose(){
+        if(remembered()){setTimeout(menuButtons);return Promise.resolve(selected);}
         const dialog=document.createElement('dialog');
         dialog.className='resident-choice';dialog.setAttribute('aria-labelledby','resident-title');
         const form=document.createElement('form');form.method='dialog';
@@ -72,9 +84,9 @@ const ResidentChoice=(()=>{
             traitBox?.save();
             nick=n;try{localStorage.setItem('riverside.nick',nick);}catch{}
             selected=form.elements.resident.value;
-            try{localStorage.setItem('riverside.resident',selected);}catch{}
-            dialog.close();dialog.remove();resolve(selected);
+            try{localStorage.setItem('riverside.resident',selected);localStorage.setItem('riverside.hero.chosen','1');}catch{}
+            dialog.close();dialog.remove();setTimeout(menuButtons);resolve(selected);
         };});
     }
-    return {choose,portrait:lookPortrait,get nick(){return nick;},setNick(n){nick=n;try{localStorage.setItem('riverside.nick',n);}catch{}},get selected(){return selected;},get index(){return cast.findIndex(([id])=>id===selected);}};
+    return {choose,portrait:lookPortrait,remembered,forget,set selected(id){if(cast.some(([k])=>k===id))selected=id;},get nick(){return nick;},setNick(n){nick=n;try{localStorage.setItem('riverside.nick',n);}catch{}},get selected(){return selected;},get index(){return cast.findIndex(([id])=>id===selected);}};
 })();
