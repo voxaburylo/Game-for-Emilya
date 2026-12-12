@@ -42,11 +42,11 @@ const forestSpecies={
 // herd — с кем зверь держится вместе. trust — доверие при первой встрече.
 const animalKinds={
     husky:{name:'Хаски',she:false,tame:true,trust:60,herd:[],food:{fish:30,perch:30,trout:30,salmon:30,catfish:30,egg:20}},
-    horse:{name:'Дикая лошадь',tameName:'Лошадь',she:true,tame:true,trust:0,herd:[],food:{carrot:25,corn:18,wheat:12,lettuce:10,cabbage:10,strawberry:15}},
-    deer:{name:'Косуля',she:true,tame:true,trust:0,herd:['deer','stag'],food:{cabbage:22,lettuce:22,carrot:18,bilberry:12,raspberry:12}},
-    stag:{name:'Олень',she:false,tame:true,trust:0,herd:['deer'],food:{cabbage:15,lettuce:15,carrot:12,corn:12}},
+    horse:{name:'Дикая лошадь',tameName:'Лошадь',she:true,tame:true,trust:0,herd:[],food:{carrot:25,apple:20,corn:18,pear:15,wheat:12,lettuce:10,cabbage:10,strawberry:15}},
+    deer:{name:'Косуля',she:true,tame:true,trust:0,herd:['deer','stag'],food:{cabbage:22,lettuce:22,apple:20,carrot:18,pear:15,bilberry:12,raspberry:12}},
+    stag:{name:'Олень',she:false,tame:true,trust:0,herd:['deer'],food:{cabbage:15,lettuce:15,apple:15,carrot:12,corn:12,pear:12}},
     fox:{name:'Лиса',she:true,tame:true,trust:0,herd:[],food:{egg:25,fish:20,perch:20,trout:20,salmon:20,catfish:20}},
-    bear:{name:'Медведь',she:false,tame:false,trust:0,maxTrust:80,herd:[],food:{bilberry:20,raspberry:20,strawberry:15,fish:20,perch:20,trout:20,salmon:25,catfish:20,corn:10}},
+    bear:{name:'Медведь',she:false,tame:false,trust:0,maxTrust:80,herd:[],food:{bilberry:20,raspberry:20,strawberry:15,fish:20,perch:20,trout:20,salmon:25,catfish:20,apple:12,pear:12,corn:10}},
     wolf:{name:'Волк',she:false,tame:false,trust:0,maxTrust:60,herd:['wolf'],food:{fish:15,perch:15,trout:15,salmon:15,catfish:15}},
 };
 // Трюк, которому можно научить ручного зверя. clip — своё движение модели (есть у лошади),
@@ -72,6 +72,9 @@ function createWildlife(world){
     }
     // obstacles = {blocked(x,z,radius), cross(x0,z0,x1,z1)} — дома, стены, ферма, город.
     let obstacles=null;
+    // Кормушки (wild-feeder.js) и рюкзак игрока: list() → [{x,z,has(ids),take(ids)}], pantry(id) → сколько есть.
+    let feeders=()=>[],pantry=()=>0,notify=()=>{};
+    const predator=a=>a.type==='wolf'||a.type==='bear';
     function clear(x,z,a=null){
         if(ground(x,z)<4.9)return false;
         if(world.frontier&&!world.frontier.home(x,z)){
@@ -202,6 +205,25 @@ function createWildlife(world){
         for(const b of animals)if(b!==a&&!b.sleeping&&a.kind.herd.includes(b.type)){const e=near(a,b);if(e<d){d=e;best=b;}}
         return best&&{b:best,d};
     }
+    // Кормушка, к которой зверь пойдёт: в ней есть его еда, и он достаточно доверяет людям.
+    function feederFor(a){
+        if(a.trust<(predator(a)?45:25)&&!a.tamed)return null;
+        const likes=Object.keys(a.kind.food);let best=null,bd=70;
+        for(const f of feeders()){const d=Math.hypot(f.x-a.x,f.z-a.z);if(d<bd&&f.has(likes)){bd=d;best=f;}}
+        return best&&{f:best,d:bd};
+    }
+    function eatAt(a,f){
+        const id=f.take(Object.keys(a.kind.food).sort((p,q)=>a.kind.food[q]-a.kind.food[p]));
+        a.goal=null;a.velocity=0;a.lookAt={x:f.x,z:f.z};
+        if(!id){rest(a,true);return;}
+        const max=a.kind.maxTrust||100;
+        a.hunger=Math.max(0,a.hunger-.6);a.trust=Math.min(max,a.trust+a.kind.food[id]*.25);
+        if(!a.tamed)remember(a,'food',a.x,a.z,.5);
+        a.mood='browse';a.wait=7+random(a)*3;a.intent='feeder';a.eating=Date.now();
+        notify(a,'feeder',id);save();
+    }
+    // Есть ли у игрока в рюкзаке что-то вкусное для этого зверя.
+    const treatFor=a=>Object.keys(a.kind.food).some(id=>pantry(id)>0);
     const preyFor=a=>animals.find(b=>(b.type==='deer'||b.type==='stag')&&!b.sleeping&&!b.tamed&&near(a,b)<18);
     // Главное решение зверя: что ему сейчас нужнее всего. У каждого варианта
     // есть «важность»; побеждает самый важный (с капелькой случайности).
@@ -221,8 +243,17 @@ function createWildlife(world){
         const s=a.spec,homeDistance=Math.hypot(a.x-a.home.x,a.z-a.home.z),dPerson=near(a,person);
         const choices=[];
         const add=(intent,score,target=null)=>choices.push([intent,score+random(a)*.25,target]);
+        const feeder=(!a.tamed||a.stay)&&a.hunger>.25?feederFor(a):null;
+        const t=Date.now(),wantsTreat=(!a.tamed||a.stay)&&!predator(a)&&a.trust>=40&&a.hunger>.3&&dPerson<35&&t-(a.begAt||0)>90000&&treatFor(a);
         if(a.tamed&&!a.stay){if(dPerson>3.2)add('follow',3);}
-        else if(homeDistance>s.range*.8)add('home',a.type==='wolf'&&preyFor(a)?.6:1.4+homeDistance/s.range);
+        else if(homeDistance>s.range*.8)add('home',a.type==='wolf'&&preyFor(a)||feeder||wantsTreat?.6:1.4+homeDistance/s.range);
+        // Кормушка: голодный зверь, который доверяет людям, идёт туда поесть.
+        if(feeder)add('feeder',1.5+a.hunger*1.2,feeder.f);
+        // Попросить угощение: зверь, который тебе доверяет, подходит, если у тебя есть его любимая еда.
+        if(wantsTreat){
+            if(!a.begSince||t-a.begSince<40000)add('beg',1.3+a.hunger*.8+(dPerson<20?1:0));
+            else{a.begAt=t;a.begSince=0;}   // долго не угощали — обиделся и ушёл
+        }
         // Привычки: пастись и отдыхать на своих любимых местах, если они недалеко.
         const graze=strongest(a,'graze',s.range*1.5),nap=strongest(a,'rest',s.range*1.5);
         add('graze',a.hunger*1.3,graze&&near(a,graze.p)>3.5&&random(a)<.4+graze.w*.5?graze.p:null);
@@ -256,6 +287,24 @@ function createWildlife(world){
         }else if(intent==='visit'||(intent==='graze'||intent==='rest')&&target){
             const d=near(a,target);ok=head(a,toward(target),Math.min(d,6),.7,'walk');
             if(!ok&&intent!=='visit')ok=false;
+        }else if(intent==='feeder'){
+            const d=near(a,target),reach=target.r+a.spec.body+.35;
+            if(d<=reach+.5){eatAt(a,target);return;}
+            const back=Math.atan2(a.z-target.z,a.x-target.x);
+            for(let i=0;i<8&&!ok;i++){
+                // подойти к кормушке с ближней стороны, а издалека — шагами по 8 м
+                const ang=back+(i%2?1:-1)*Math.ceil(i/2)*.45,x=target.x+Math.cos(ang)*reach,z=target.z+Math.sin(ang)*reach;
+                const dd=Math.hypot(x-a.x,z-a.z);
+                if(dd<=8){if(route(a,x,z)){a.goal={x,z};a.mood='walk';ok=true;}}
+                else ok=head(a,Math.atan2(z-a.z,x-a.x),8,.8,'walk');
+            }
+        }else if(intent==='beg'){
+            if(dPerson<=a.spec.body+3.2){
+                // пришёл и ждёт, глядя на тебя
+                if(!a.begSince){a.begSince=Date.now();notify(a,'beg');}
+                a.goal=null;a.velocity=0;a.mood='idle';a.lookAt=person;a.wait=3+random(a)*2;return;
+            }
+            ok=head(a,toward(person),Math.min(dPerson-1.8-s.body,7),.5,dPerson>14?'run':'walk',person);a.lookAt=person;
         }else if(intent==='curious'){
             ok=head(a,toward(person),Math.min(3.5,dPerson-2.1-s.body+(a.trust>60?.6:0)),.5,'walk',person);
             a.lookAt=person;
@@ -400,7 +449,7 @@ function createWildlife(world){
                 const want=Math.atan2(a.lookAt.x-a.x,a.lookAt.z-a.z);
                 const delta=Math.atan2(Math.sin(want-a.yaw),Math.cos(want-a.yaw));
                 a.yaw+=clamp(delta,-s.turn*.6*dt,s.turn*.6*dt);
-                if(a.mood==='browse'&&a.intent!=='graze')a.mood='idle';
+                if(a.mood==='browse'&&a.intent!=='graze'&&a.intent!=='feeder')a.mood='idle';
             }
             const run=a.mood==='run',travel=run||a.mood==='walk';
             const frequency=travel?a.velocity/(run?s.gallop:s.stride):a.mood==='browse'?.32:.24;
@@ -424,7 +473,8 @@ function createWildlife(world){
     function doing(a){
         return {graze:'щиплет траву',rest:'отдыхает',herd:'идёт к своим',wander:'гуляет',curious:'разглядывает тебя',
             hunt:'выслеживает добычу',home:'возвращается к себе',follow:'идёт за тобой',flee:'убегает',
-            visit:'идёт туда, где кормили'}[a.intent]||'';
+            visit:'идёт туда, где кормили',feeder:a.mood==='browse'?'ест из кормушки':'идёт к кормушке',
+            beg:a.begSince?'просит угощение':'идёт к тебе за угощением'}[a.intent]||'';
     }
     function needs(a){
         const list=[];
@@ -448,7 +498,7 @@ function createWildlife(world){
             praised=' '+title(a)+' поняла: за команду дают вкусное!';
             if(!a.kind.she)praised=' '+title(a)+' понял: за команду дают вкусное!';
         }
-        a.goal=null;a.velocity=0;a.mood='browse';a.intent='graze';a.wait=2.5;a.alert=0;a.wary=0;
+        a.goal=null;a.velocity=0;a.mood='browse';a.intent='graze';a.wait=2.5;a.alert=0;a.wary=0;a.begAt=Date.now();a.begSince=0;
         save();
         if(praised){save();return 'Ням!'+praised;}
         if(a.trust>=max&&a.kind.tame&&!a.tamed)return 'Ням! '+title(a)+' тебе полностью доверяет. Можно приручить!';
@@ -517,6 +567,7 @@ function createWildlife(world){
     }
     function rename(a,name){a.name=String(name||'').replace(/[<>&"]/g,'').trim().slice(0,24);save();}
     return {animals,update,setObstacles(o){obstacles=o;},save,
+        setFeeders(fn){feeders=fn;},setPantry(fn){pantry=fn;},onNotice(fn){notify=fn;},
         title,feeling,doing,needs,feed,pet,tame,stay,release,rename,command,trickName,memories,
         commands:animalCommands};
 }

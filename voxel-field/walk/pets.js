@@ -3,7 +3,7 @@
 //
 // Как это устроено (просто):
 //  - взять питомца и купить корм можно в телефоне, раздел «Зоомагазин»;
-//  - лежанка и миска продаются в каталоге мебели, вкладка «Питомцы»;
+//  - лежанка и миска продаются в каталоге мебели, вкладка «Домашние звери»;
 //  - у питомца четыре потребности: сытость, игра, бодрость и любовь к хозяину.
 //    Они понемногу падают со временем (и пока игра закрыта, но медленнее);
 //  - раз в пару секунд питомец «думает»: считает, что ему сейчас важнее всего
@@ -442,7 +442,7 @@ function createPets(THREE,scene,{earth,floor,collision,furniture,message,hero}){
 ${p.lost?`<button data-pet="find" class="go" ${near?'':'disabled'}>🐾 Нашёл! Идём</button>`:p.mode==='follow'?'<button data-pet="home" class="go">🏠 Иди домой</button>':'<button data-pet="follow" class="go">🐾 Идём со мной</button>'}
 ${p.mode==='follow'&&!p.lost?'<button data-pet="stay">✋ Жди здесь</button>':''}
 </div>
-<p class="tip">${p.lost?'Подойди к питомцу поближе или позвони в полицию (телефон).':food?'':'Корм кончился. Купи в телефоне → «Зоомагазин». '}${!p.lost&&(!bowls||!beds)?'В каталоге мебели, вкладка «Питомцы», есть '+(!bowls?'миска':'')+(!bowls&&!beds?' и ':'')+(!beds?'лежанка':'')+'.':''}${!near&&!p.lost?' Подойди ближе, чтобы поиграть или погладить.':''}</p>`;
+<p class="tip">${p.lost?'Подойди к питомцу поближе или позвони в полицию (телефон).':food?'':'Корм кончился. Купи в телефоне → «Зоомагазин». '}${!p.lost&&(!bowls||!beds)?'В каталоге мебели, вкладка «Домашние звери», есть '+(!bowls?'миска':'')+(!bowls&&!beds?' и ':'')+(!beds?'лежанка':'')+'.':''}${!near&&!p.lost?' Подойди ближе, чтобы поиграть или погладить.':''}</p>`;
         if(panel.dataset.html!==html){panel.dataset.html=html;panel.innerHTML=html;}
     }
     const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -496,7 +496,7 @@ ${p.mode==='follow'&&!p.lost?'<button data-pet="stay">✋ Жди здесь</but
 <button type="button" data-shop="cat"><b>🐈</b>Кошка<small>₵ ${petKinds.cat.price}</small></button>
 <button type="button" data-shop="dog"><b>🐕</b>Собака<small>₵ ${petKinds.dog.price}</small></button>
 <button type="button" data-shop="food"><b>🍖</b>Корм ×${petRules.foodPack}<small>₵ ${petRules.foodPrice} · есть ${food}</small></button></div>
-<p>${pets.length?'Твои питомцы: '+pets.map(p=>esc(p.name)).join(', ')+'.':'Возьми питомца: он будет жить у тебя дома.'} Лежанка и миска — в каталоге мебели, вкладка «Питомцы».</p>`;
+<p>${pets.length?'Твои питомцы: '+pets.map(p=>esc(p.name)).join(', ')+'.':'Возьми питомца: он будет жить у тебя дома.'} Лежанка и миска — в каталоге мебели, вкладка «Домашние звери».</p>`;
     }
     function attachShop(){
         const phone=document.getElementById('sale-phone');if(!phone){setTimeout(attachShop,1000);return;}

@@ -1397,6 +1397,9 @@ ${groveShader}
             const h=heights[a.type];
             return {x:a.x+Math.sin(a.yaw)*h*.15,y:floor(a.x,a.z)+h*.55,z:a.z+Math.cos(a.yaw)*h*.15,r:Math.max(.55,a.spec.body+.35)};
         }});
+    // Кормушка для лесных зверей (wild-feeder.js) и рюкзак: звери, которые доверяют, приходят за угощением.
+    const wildFeeder=typeof createWildFeeder==='function'?createWildFeeder(THREE,{furniture,wildlife,earth,message:t=>{hint.textContent=t;hint.hidden=!t;}}):null;
+    wildlife.setPantry(id=>earth.quantity(id));
     const input=bindWalkStick(()=>{
         target=null;garden.cancel();fishing.interrupt();hint.hidden=true;
     },motionState.stop);
@@ -1799,7 +1802,7 @@ ${groveShader}
             ripple.position.set(rx,waves.height(rx,rz,elapsed)+.025,rz);
             ripple.scale.setScalar(.14+wave*(cast?.56:1.0));ripple.material.opacity=(1-wave)*.50;
         }
-        wildlife.update(dt,p);care.update(dt,p);
+        wildlife.update(dt,p);care.update(dt,p);wildFeeder?.update(dt);
         for(const a of animals){
             if(!a.actor)continue;
             // Зверь дальше тумана всё равно не виден: не рисуем и не двигаем ему лапы (экономит силы телефона).

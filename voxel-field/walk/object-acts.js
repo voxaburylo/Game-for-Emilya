@@ -165,6 +165,9 @@ function createObjectActs(THREE,{furniture,earth,person,resident,camera,walkTo,c
             done:()=>{if(typeof globalThis.openWardrobe==='function')globalThis.openWardrobe();}}));
         if(g==='mirror')add('Посмотреться','🪞',()=>go('mirror',item,{spot:faceSpot(standSpot(item,.6),item),approach:standIn(item,.7),seconds:4,
             done:()=>react('smile')}));
+        // Строки от других частей игры (например, кормушка для зверей — wild-feeder.js).
+        const extra=globalThis.objectActExtras?.[item.id];
+        if(extra)out.push(...extra(item));
         if(g==='clock')add('Сколько времени?','🕰',()=>{const d=new Date();message('Сейчас '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}));});
         return out;
     }

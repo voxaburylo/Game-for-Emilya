@@ -24,6 +24,16 @@ function createAnimalCare({wildlife,earth,message,point}){
     const panel=document.createElement('section');panel.id='animal-panel';panel.hidden=true;
     panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Зверь');document.body.append(panel);
     let chosen=null,hero={x:0,z:0},naming=false,clock=0;
+    // Зверь сам пришёл за угощением или поел из кормушки рядом — сказать игроку.
+    const kindIcon={horse:'🐴',deer:'🦌',stag:'🦌',fox:'🦊',husky:'🐺',wolf:'🐺',bear:'🐻'};
+    let lastNotice=0;
+    wildlife.onNotice?.((a,what,id)=>{
+        const d=Math.hypot(a.x-hero.x,a.z-hero.z),t=Date.now();
+        if(d>30||t-lastNotice<8000)return;lastNotice=t;
+        const icon=kindIcon[a.type]||'🐾',name=wildlife.title(a);
+        if(what==='beg')message(icon+' '+name+(a.kind.she?' пришла':' пришёл')+' к тебе за угощением! Коснись, чтобы угостить.');
+        else if(what==='feeder')message(icon+' '+name+' ест из кормушки: '+label(id).toLowerCase()+'.');
+    });
     const have=id=>earth.quantity(id);
     const label=id=>(typeof foodStock!=='undefined'&&foodStock[id]?.name)||id;
     function spend(id){
@@ -41,9 +51,11 @@ function createAnimalCare({wildlife,earth,message,point}){
         const owned=foods.filter(id=>have(id)>0);
         const needs=wildlife.needs(a);
         let html=`<h2><span>${wildlife.title(a)}${a.name?' <small>('+(a.kind.tameName||a.kind.name).toLowerCase()+')</small>':''}</span><button type="button" data-care="close" aria-label="Закрыть">×</button></h2>
+<p><small>🌲 Лесной зверь${a.tamed?', приручённый':''}</small></p>
 <p><b>${wildlife.feeling(a)}</b>${wildlife.doing(a)?' · сейчас '+wildlife.doing(a):''}${needs.length?' · '+needs.join(', '):''}</p>
 <div class="trust" title="Доверие"><i style="width:${Math.round(a.trust/max*100)}%"></i></div>
 <small>Доверие ${Math.round(a.trust)} из ${max}.${a.tamed?'':' Любит: '+foods.slice(0,3).map(label).join(', ').toLowerCase()+'.'}</small>`;
+        if(!a.tamed&&a.trust>=25)html+=`<p><small>🌾 Поставь кормушку (Предметы → Лесные звери) и положи туда еду — ${a.kind.she?'она':'он'} будет приходить поесть.</small></p>`;
         const memory=wildlife.memories(a);
         if(memory.length)html+=`<p><small>🧠 ${memory.join(', ')}.</small></p>`;
         if(a.tamed){
