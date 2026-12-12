@@ -355,14 +355,46 @@ function createLand(THREE,scene,{earth,ground,world,message}){
         }
         const pm=new THREE.InstancedMesh(peg,mats.post,Math.max(1,posts.length));pm.count=posts.length;
         const rm=new THREE.InstancedMesh(ropeGeo,mats.rope,Math.max(1,ropes.length));rm.count=ropes.length;
-        const d=new THREE.Object3D();
-        posts.forEach(([x,y,z],i)=>{d.position.set(x,y,z);d.rotation.set(0,0,0);d.scale.set(1,1,1);d.updateMatrix();pm.setMatrixAt(i,d.matrix);});
+        pm.castShadow=true;stakes.add(pm,rm);
+        border={pm,rm,posts,ropes};drawBorder(performance.now());
+    }
+    // Колышки с верёвкой техника сбивает: колышек падает туда, куда ехали, верёвка ложится на землю.
+    // Сбитые колышки помним (riverside.walk.stakes.v1), пока граница не поменяется.
+    let border=null,falling=0;
+    const knocked=new Map();try{for(const [k,v] of JSON.parse(localStorage.getItem('riverside.walk.stakes.v1')||'[]'))knocked.set(k,{...v,t0:0});}catch{}
+    const postKey=p=>p[0].toFixed(1)+','+p[2].toFixed(1);
+    function postPose(p,t,d){
+        const k=knocked.get(postKey(p)),f=k?(k.t0?Math.min(1,(t-k.t0)/500):1):0,a=1.35*f*f;
+        d.position.set(p[0],p[1]-.05*f,p[2]);d.rotation.set(0,0,0);
+        if(k){d.rotation.set(Math.cos(k.dir)*a,0,-Math.sin(k.dir)*a,'XYZ');}
+        d.scale.set(1,1,1);d.updateMatrix();return f;
+    }
+    function drawBorder(t){
+        if(!border)return;
+        const {pm,rm,posts,ropes}=border,d=new THREE.Object3D();let moving=false;
+        posts.forEach((p,i)=>{const f=postPose(p,t,d);if(f<1&&knocked.has(postKey(p)))moving=true;pm.setMatrixAt(i,d.matrix);});
         ropes.forEach(([a,b],i)=>{
+            const down=Math.max(...[a,b].map(p=>{const k=knocked.get(postKey(p));return k?(k.t0?Math.min(1,(t-k.t0)/500):1):0;}));
             const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],l=Math.hypot(dx,dy,dz);
-            d.position.set((a[0]+b[0])/2,(a[1]+b[1])/2+.55,(a[2]+b[2])/2);
+            d.position.set((a[0]+b[0])/2,(a[1]+b[1])/2+.55-.5*down,(a[2]+b[2])/2);
             d.rotation.set(0,-Math.atan2(dz,dx),Math.atan2(dy,Math.hypot(dx,dz)));d.scale.set(l,1,1);d.updateMatrix();rm.setMatrixAt(i,d.matrix);
         });
-        pm.castShadow=true;stakes.add(pm,rm);
+        pm.instanceMatrix.needsUpdate=rm.instanceMatrix.needsUpdate=true;
+        falling=moving;
+    }
+    function knock(x,z,r,dx,dz){
+        if(!border)return 0;
+        let n=0;const t=performance.now();
+        for(const p of border.posts){
+            if(Math.abs(p[0]-x)>r||Math.abs(p[2]-z)>r||Math.hypot(p[0]-x,p[2]-z)>r)continue;
+            const k=postKey(p);if(knocked.has(k))continue;
+            knocked.set(k,{dir:Math.atan2(dx,dz),t0:t});n++;
+        }
+        if(n){
+            drawBorder(t);
+            try{localStorage.setItem('riverside.walk.stakes.v1',JSON.stringify([...knocked].map(([k,{dir}])=>[k,{dir:+dir.toFixed(2)}])));}catch{}
+        }
+        return n;
     }
     // Табличка «Продаётся» — у края, где кусок граничит с твоей землёй.
     function homeSignSpot(l){
@@ -670,6 +702,7 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
     }
     let clock=0,lastLabel='';
     function update(dt,p,cam){
+        if(falling)drawBorder(performance.now());
         camera=cam||camera;clock+=dt;
         if(clock>=1){clock=0;tick();}
         let best=null,bd=Infinity;
@@ -683,7 +716,7 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
     const lots=()=>({home:homeLots.map(l=>({...l,owned:owned.has(l.id),buyable:buyable(l),price:homePrice(l)})),
         business:bizLots.map(l=>({...l,owned:owned.has(l.id),price:bizPrice(l),shop:shops[l.id]||null}))});
     const signSpots=()=>interactables.map(i=>({type:i.type,id:i.lot.id,x:i.x,z:i.z}));
-    const api={update,blockMove,owns,lots,signSpots,tick,get near(){return near;}};
+    const api={knock,get stakes(){return border?.posts||[];},update,blockMove,owns,lots,signSpots,tick,get near(){return near;}};
     globalThis.riversideLand=api;
     return api;
 }

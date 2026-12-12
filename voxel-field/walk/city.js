@@ -53,6 +53,15 @@ const cityPlan=(()=>{
     }
     const B0=key[bridge.a],B1=key[bridge.b],bx=B1[0]-B0[0],bz=B1[1]-B0[1],blen=Math.hypot(bx,bz);
     const bdir={x:bx/blen,z:bz/blen,len:blen};
+    // The bridge into town is a brick railway viaduct (city/viaduct.glb, a photo scan) at 0.72 of
+    // its real size: three arches, the big one over the river. at: its middle, metres from B0;
+    // y0: height of the model's zero (its deck top is 10.4 m above it, at the road).
+    // half: half width of the brick walls; side: the outer edge of the side arches; abut: end of
+    // the brickwork. The ground is cut away under the arches and built up at its ends (viaductGround).
+    const viaduct={scale:.72,at:9,half:3.9,side:8.6,abut:11.2,end:11.8};
+    viaduct.y0=deckY-.03-10.4*viaduct.scale;
+    viaduct.x=B0[0]+bdir.x*viaduct.at;viaduct.z=B0[1]+bdir.z*viaduct.at;
+    const viaLocal=(x,z)=>{const ox=x-viaduct.x,oz=z-viaduct.z;return [ox*bdir.x+oz*bdir.z,-ox*bdir.z+oz*bdir.x];};
     const startBuildings=[
         {id:'shop',name:'Магазин',x0:41,x1:51,z0:-8,z1:1,h:6.4,face:1,wall:'painted_brick',wallSize:1.8,trim:0xf3efe6,sign:0x2f6f4f,awning:['#2f6f4f','#f3efe6']},
         {id:'cafe',name:'Кафе',x0:77,x1:87,z0:-7,z1:1,h:4.6,face:1,wall:'yellow_plaster',wallSize:2,trim:0xffffff,sign:0x8a3b2e,awning:['#b5413a','#fbf3e6']},
@@ -112,6 +121,24 @@ const cityPlan=(()=>{
     }
     function nearest(x,z){return near(x,z)[0]||{d:Infinity,y:level,bridge:false,road:null};}
     const outsideRect=(x,z,r)=>Math.hypot(Math.max(r.x0-x,0,x-r.x1),Math.max(r.z0-z,0,z-r.z1));
+    // The ground round the viaduct: a dry floor just above the river under the side arches,
+    // rising to the road at the ends of the brickwork, and banks that meet its walls.
+    function viaductGround(x,z,h){
+        const V=viaduct,[t,o]=viaLocal(x,z),at=Math.abs(t),a=Math.max(0,Math.abs(o)-V.half-.4);
+        if(at>19||a>11)return h;
+        const floor=riverLevel+.2,top=deckY-.15;
+        // Cut: never deeper than the river, never fills it.
+        // Under the deck the floor climbs inside the solid brickwork past the side arches, so the
+        // road at the bridge ends never dips; outside the walls the bank climbs more gently.
+        const base=floor+(top-floor)*smooth(V.side,Math.min(V.abut+.4,V.side+.7+a*.8),at)+a*.4;
+        const wc=(1-smooth(2,11,a))*(1-smooth(V.abut+1,V.abut+5,at));
+        if(base<h)h+=(base-h)*wc;
+        // Fill: earth heaped against the ends of the brickwork.
+        const bank=top-a*.75-Math.max(0,at-V.end-1)*.35;
+        const wf=(1-smooth(2,8,a))*smooth(V.abut-.6,V.abut+.2,at)*(1-smooth(V.end+3,V.end+7,at));
+        if(bank>h)h+=(bank-h)*wf;
+        return h;
+    }
     // Shape the terrain: level ground for the town, a gentle bed for every road, flat
     // little squares at the road ends. homeGap is how far the point is from the home plot.
     function shape(x,z,h,homeGap){
@@ -125,6 +152,7 @@ const cityPlan=(()=>{
             const d=Math.hypot(x-e.x,z-e.z);
             if(d<e.r+5)h+=(e.y-h)*(1-smooth(e.r,e.r+5,d));
         }
+        h=viaductGround(x,z,h);
         // Dirt first, asphalt last: where they meet, the asphalt wins.
         const hits=near(x,z).sort((a,b)=>(a.road.kind==='asphalt')-(b.road.kind==='asphalt')||b.d-a.d);
         for(const r of hits){
@@ -143,8 +171,10 @@ const cityPlan=(()=>{
     function levelHomeRoads(world){
         const W=world.width,west=world.x-.5,north=world.z-.5,h=world.heights,pads=Object.values(world.homePads||{});
         for(let j=0;j<world.depth;j++)for(let i=0;i<W;i++){
-            const x=west+i,z=north+j,hits=near(x,z);if(!hits.length)continue;
+            const x=west+i,z=north+j,hits=near(x,z);
             let y=.5+.5*h[j*W+i];const y0=y;
+            y=viaductGround(x,z,y);
+            if(!hits.length){if(y!==y0)h[j*W+i]=(y-.5)*2;continue;}
             for(const r of hits.sort((a,b)=>(a.road.kind==='asphalt')-(b.road.kind==='asphalt')||b.d-a.d)){
                 const R=r.road,core=R.kind==='asphalt'?R.half+1.2:R.half+.8,blend=R.kind==='asphalt'?4:3;
                 if(r.d>=core+blend||r.bridge)continue;
@@ -162,6 +192,12 @@ const cityPlan=(()=>{
     function deck(x,z){
         if(!inBound(x,z))return null;
         for(const b of bridges){
+            if(b.stone){
+                // The viaduct's deck runs a little past the road's bridge at both ends.
+                const [t,s]=viaLocal(x,z);
+                if(Math.abs(t)<=viaduct.end-.2&&Math.abs(s)<=b.half)return b.y;
+                continue;
+            }
             const [t,s]=onBridge(b,x,z);
             if(t>=-.5&&t<=b.dir.len+.5&&Math.abs(s)<=b.half)return b.y;
         }
@@ -403,10 +439,27 @@ const cityPlan=(()=>{
         if(!inBound(x,z))return null;
         let moved=false;
         for(const b of bridges){
+            if(b.stone){
+                // The viaduct's railing runs its whole length, a little past the road's bridge.
+                const [t0,s0]=viaLocal(oldX,oldZ),[t1,s1]=viaLocal(x,z);
+                if(Math.abs(t1)<viaduct.end-.5&&Math.abs(s0)<=b.rail&&Math.abs(s1)>b.rail){
+                    const s=Math.sign(s1)*b.rail;
+                    x=viaduct.x+bdir.x*t1-bdir.z*s;z=viaduct.z+bdir.z*t1+bdir.x*s;moved=true;
+                }
+                continue;
+            }
             const [t0,s0]=onBridge(b,oldX,oldZ),[t1,s1]=onBridge(b,x,z);
             if(t1>.3&&t1<b.dir.len-.3&&Math.abs(s0)<=b.rail&&Math.abs(s1)>b.rail){
                 const s=Math.sign(s1)*b.rail;
                 x=b.a[0]+b.dir.x*t1-b.dir.z*s;z=b.a[1]+b.dir.z*t1+b.dir.x*s;moved=true;
+            }
+        }
+        // The viaduct's brick walls: nobody walks in under the deck from the side (the deck
+        // above would lift them onto the road).
+        {
+            const V=viaduct,[t0,o0]=viaLocal(oldX,oldZ),[t1,o1]=viaLocal(x,z),w=V.half+.3;
+            if(Math.abs(t1)<V.side+.4&&Math.abs(o0)>=w&&Math.abs(o1)<w){
+                const s=Math.sign(o0)*w;x=viaduct.x+bdir.x*t1-bdir.z*s;z=viaduct.z+bdir.z*t1+bdir.x*s;moved=true;
             }
         }
         return moved?{x,z}:null;
@@ -416,7 +469,7 @@ const cityPlan=(()=>{
         try{saved=typeof localStorage!=='undefined'&&JSON.parse(localStorage.getItem('riverside.city.v1')||'null');}catch{}
         setLayout(saved?.layout||defaultLayout());
     }
-    return {level,deckY,pad,street,key,samples,roads,dirt,bridges,ends,bridge,B0,B1,bdir,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,collide,nearest,near,inBound,
+    return {level,deckY,pad,street,key,samples,roads,dirt,bridges,ends,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,collide,nearest,near,inBound,
         styles,walls,signKinds,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
         get layout(){return layout;},get revision(){return revision;}};
 })();
@@ -1160,12 +1213,28 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
         for(const t of [-1/6,1/6])stone.box(bridge.half*2-.4,pierH,1.3,0,1+pierH/2,t*len,0,2.5);
         const endH=deckY-riverLevel+1.2;
         for(const s of [-1,1])stone.box(bridge.half*2+1,endH,2.4,0,deckY-.12-endH/2,s*(len/2+.5),0,2.5);
-        stone.mesh(mat.stone,g).matrixAutoUpdate=true;
+        // The plain stone bridge stands only until the viaduct model has loaded (or if it can't).
+        const plain=stone.mesh(mat.stone,g);plain.matrixAutoUpdate=true;
         for(const s of [-1,1]){
             iron.box(.07,.07,len,s*(bridge.half-.16),deckY+1.05,0);
             for(let z=-len/2+.5;z<=len/2-.4;z+=1.5)iron.box(.05,.35,.05,s*(bridge.half-.16),deckY+.88,z);
         }
-        iron.mesh(mat.iron,g).matrixAutoUpdate=true;
+        const plainRail=iron.mesh(mat.iron,g);plainRail.matrixAutoUpdate=true;
+        // Brick railway viaduct (photo scan, see CREDITS.md): its own deck is the road's bed,
+        // with an iron railing along both edges.
+        if(gltf)gltf.load('city/viaduct.glb',m=>{
+            const V=P.viaduct,v=new THREE.Group();
+            v.position.set(V.x,V.y0,V.z);v.rotation.y=ang;v.scale.setScalar(V.scale);
+            m.scene.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;o.material.side=THREE.DoubleSide;}});
+            v.add(m.scene);lanes.add(v);
+            g.remove(plain,plainRail);plain.geometry.dispose();plainRail.geometry.dispose();
+            const rail=merger(),L=V.end*2-.6,off=V.half-.22,dt=V.at-bdir.len/2;
+            for(const s of [-1,1]){
+                rail.box(.07,.07,L,s*off,deckY+1.05,dt);rail.box(.05,.05,L,s*off,deckY+.55,dt);
+                for(let z=-L/2;z<=L/2+.01;z+=L/Math.round(L/1.6))rail.box(.06,1.08,.06,s*off,deckY+.54,dt+z);
+            }
+            rail.mesh(mat.iron,g).matrixAutoUpdate=true;
+        },undefined,()=>{});
     }
 
     // ---------- signs: «Центр →» at the edge of the plot, a welcome sign at the town ----------
