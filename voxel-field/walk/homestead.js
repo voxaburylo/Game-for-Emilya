@@ -25,6 +25,8 @@ const homePlotRules=Object.freeze({
     bump:.35,       // …но не выше 35 см
     dryMargin:1.4,  // площадка не ближе к воде: не ниже уровня реки + столько метров
 });
+// Здесь все появлялись до участков и могли построить дом.
+const oldSpawn=Object.freeze({x:0,z:37,r:11});
 const homePlotNames=[
     ['Западный луг','Сосновая опушка','Липовая аллея','Речной берег'],
     ['Дальний склон','Южный сад','Тихая заводь','Ивовый берег'],
@@ -94,6 +96,8 @@ function shapeHomePlots(world){
             const v=metres(i,j);
             // У воды землю не трогаем: берег и русло остаются как есть.
             w*=Math.min(1,Math.max(0,(v-riverLevel-.8)/1.5));
+            // Старое место появления: тут игроки уже строили дома — землю под ними не двигаем.
+            const old=Math.min(1,Math.max(0,(Math.hypot(x-oldSpawn.x,z-oldSpawn.z)-oldSpawn.r)/6));w*=old*old*(3-2*old);
             if(w<=0)continue;
             const plane=p.a+p.bx*dx+p.bz*dz,soft=p.a+(p.bx*dx+p.bz*dz)*p.k;
             // Холмики остаются, но не выше R.bump: площадка неровная, но удобная.
