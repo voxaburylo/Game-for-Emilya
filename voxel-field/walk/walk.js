@@ -1845,7 +1845,7 @@ ${groveShader}
         const aim=fishHeading-yaw;
         const heading=yaw+viewBlend*Math.atan2(Math.sin(aim),Math.cos(aim));
         const tilt=pitch+viewBlend*(.30-pitch);
-        const walkDistance=freeCam?9*buildZoom:11.5*zoomScale*(tractor.driving?1.25:1);
+        const walkDistance=freeCam?9*buildZoom:11.5*zoomScale*(tractor.driving?1.2+.2*Math.min(1,Math.abs(tractor.speed)/6):1);
         const desiredDistance=walkDistance+(4.6*fishZoom-walkDistance)*viewBlend;
         followDistance+=(desiredDistance-followDistance)*(-Math.expm1(-dt*10));
         const distance=followDistance*Math.cos(tilt),side=.54*viewBlend;
@@ -1854,6 +1854,8 @@ ${groveShader}
         if(focusHeight===null||Math.abs(fc.y-focusHeight)>2)focusHeight=fc.y;
         else focusHeight+=(fc.y-focusHeight)*(-Math.expm1(-dt*10));
         camera.position.set(cx,Math.max(focusHeight+1.35+followDistance*Math.sin(tilt),floor(cx,cz)+.65),cz);
+        // Удар трактора о препятствие: камера коротко вздрагивает.
+        if(tractor.driving&&tractor.shake>.05){const k=tractor.shake*.12;camera.position.x+=Math.sin(elapsed*53)*k;camera.position.y+=Math.sin(elapsed*61)*k;}
         const ahead=fishReach*viewBlend;
         camera.lookAt(fc.x+Math.sin(fishHeading)*ahead,focusHeight+(freeCam?.6:1.4)-viewBlend*.48,fc.z+Math.cos(fishHeading)*ahead);
         camera.updateMatrixWorld();
