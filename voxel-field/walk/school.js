@@ -335,6 +335,7 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
 #school .sc-mark.g5{background:#d9f0de}#school .sc-mark.g2{background:#f8e4dc}
 #school .sc-row{display:flex;gap:8px;flex-wrap:wrap}
 #school p.sc-note{font-size:14px;color:var(--ui-muted,#5d6f62);margin:4px 0 8px}
+#school-diary[hidden]{display:none!important}
 #school-diary{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 136px);z-index:6}
 body:has(#landscape-menu:not([hidden])) #school-diary,body:has(#build-bar:not([hidden])) #school-diary{display:none}`;
     document.head.append(css);

@@ -300,12 +300,12 @@ function createPets(THREE,scene,{earth,floor,collision,furniture,message,hero}){
     function trick(p,greet){
         const K=petKinds[p.kind],name=K.tricks[Math.floor(Math.random()*K.tricks.length)];
         const t=play(p,name,{once:true,fade:.2});p.doing='trick';p.until=now()+Math.max(1.2,t)*1000;
-        if(greet){p.love=clamp(p.love+2);say(p,K.sounds[Math.floor(Math.random()*K.sounds.length)]);}
+        if(greet){p.love=clamp(p.love+2);}
         else{p.fun=clamp(p.fun+12);p.energy=clamp(p.energy-4);}
         dirty=true;
     }
     function faceTo(p,o){if(o)p.yaw=Math.atan2(o.x-p.x,o.z-p.z);}
-    function say(p,text){if(now()-p.said<8e3)return;p.said=now();message(p.name+': '+text);}
+    function say(p,text){if(now()-p.said<60e3)return;p.said=now();message(p.name+': '+text);}
 
     // ---------- движение ----------
     function walk(p,dt,h){

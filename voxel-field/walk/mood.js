@@ -292,7 +292,6 @@ const Mood=(()=>{
             else if(['shower','wash'].includes(d.act))happen('fun',1,'Чистота!');
             else if(d.act==='water'||d.act==='pick')happen('plants',1);
         });
-        setTimeout(()=>bubble(mood().icon,'Привет!'),1500);
         tick();setInterval(tick,500);
     }
     function setTraits(list){

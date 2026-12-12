@@ -29,10 +29,10 @@ function createAnimalCare({wildlife,earth,message,point}){
     let lastNotice=0;
     wildlife.onNotice?.((a,what,id)=>{
         const d=Math.hypot(a.x-hero.x,a.z-hero.z),t=Date.now();
-        if(d>30||t-lastNotice<8000)return;lastNotice=t;
+        if(d>30||t-lastNotice<45000)return;lastNotice=t;
         const icon=kindIcon[a.type]||'🐾',name=wildlife.title(a);
         if(what==='beg')message(icon+' '+name+(a.kind.she?' пришла':' пришёл')+' к тебе за угощением! Коснись, чтобы угостить.');
-        else if(what==='feeder')message(icon+' '+name+' ест из кормушки: '+label(id).toLowerCase()+'.');
+
     });
     const have=id=>earth.quantity(id);
     const label=id=>(typeof foodStock!=='undefined'&&foodStock[id]?.name)||id;
