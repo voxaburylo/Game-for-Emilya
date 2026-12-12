@@ -100,7 +100,8 @@ html body #net-badge[data-net]{font-size:0!important;display:inline-flex;align-i
 html body #net-badge[data-net]::before{content:"";width:14px;height:14px;margin:0 2px 0 8px;flex:none;border-radius:50%;background:#2fbf62;box-shadow:0 0 0 3px #2fbf6233}
 html body #net-badge[data-net=on]::after{content:attr(data-count) " ＋";font-size:16px;font-weight:800;color:var(--ui-primary,#2f6f4f)}
 /* Нет связи или ещё подключаемся — значок не показываем вовсе */
-html body #net-badge:is([data-net=off],[data-net=wait]){display:none!important}
+/* Пользователь (12.12.2026): значок «кто в игре» не нужен — прячем всегда */
+html body #net-badge{display:none!important}
 html body #net-badge[data-net=copied]::after{content:"🔗✓";font-size:16px}
 /* картинки у заданий в окне «Задачи» */
 #goals-panel .quest-now.kh-q{display:flex;align-items:center;gap:10px}
