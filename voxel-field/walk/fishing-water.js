@@ -56,7 +56,7 @@ function fishingWaveHeight(x,z,t,wind){
     return y;
 }
 
-function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/'}){
+function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/',shore=4,land=false}){
     const W=weather;
     const loader=new THREE.TextureLoader();
     const skyMap=loader.load(base+'sky-'+W.sky+'.jpg');
@@ -256,7 +256,7 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/'
     const bedGeo=new THREE.PlaneGeometry(bedSize,bedSize,bedSeg,bedSeg);bedGeo.rotateX(-Math.PI/2);
     // Берег на +Z (за спиной игрока), глубина растёт к -Z.
     function bedHeight(x,z){
-        const d=Math.max(0,4-z);// расстояние от кромки берега (z=4)
+        const d=Math.max(0,shore-z);// расстояние от кромки берега
         const n=.18*Math.sin(x*.31+z*.17)+.12*Math.sin(x*.71-z*.43)+.06*Math.sin(x*1.7+z*1.3);
         return .45-Math.min(4.2,d*.32+d*d*.006)+n*Math.min(1,d/3);
     }
@@ -266,6 +266,32 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/'
     {const uv=bedGeo.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*bedSize/3,uv.getY(i)*bedSize/3);}
     const bed=new THREE.Mesh(bedGeo,bedMat);bed.receiveShadow=true;
     bed.layers.enable(UNDER);scene.add(bed);
+
+    // --- Травяной берег (как в игре: та же текстура травы) — когда рыбачим с берега, а не с мостков ---
+    const landNoise=(x,z)=>.05*Math.sin(x*.9+z*.4)+.03*Math.sin(x*2.3-z*1.7);
+    function landHeight(x,z){
+        const b=bedHeight(x,z);
+        // Чуть выше дна; за кромкой берег плавно поднимается от воды.
+        return b+.02+Math.max(0,z-shore)*.07+landNoise(x,z)*Math.min(1,Math.max(0,b)/.3);
+    }
+    let landMesh=null;
+    if(land){
+        const lg=new THREE.PlaneGeometry(90,26,180,52);lg.rotateX(-Math.PI/2);lg.translate(0,0,11);
+        const lp=lg.attributes.position,colors=new Float32Array(lp.count*3);
+        for(let i=0;i<lp.count;i++){
+            const x=lp.getX(i),z=lp.getZ(i),b=bedHeight(x,z);
+            // Ниже уровня воды трава прячется под илистое дно: у воды видна полоска мокрой земли.
+            const y=b>.05?landHeight(x,z):b-.06;lp.setY(i,y);
+            const wet=Math.min(1,Math.max(0,(y-.05)/.18));
+            colors[i*3]=.55+.45*wet;colors[i*3+1]=.5+.5*wet;colors[i*3+2]=.42+.58*wet;
+        }
+        lg.setAttribute('color',new THREE.BufferAttribute(colors,3));
+        lg.computeVertexNormals();
+        {const uv=lg.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*90/2.2,uv.getY(i)*26/2.2);}
+        const grass=loader.load('models/ground-grass.webp');grass.wrapS=grass.wrapT=THREE.RepeatWrapping;grass.colorSpace=THREE.SRGBColorSpace;grass.anisotropy=4;
+        landMesh=new THREE.Mesh(lg,new THREE.MeshStandardMaterial({map:grass,vertexColors:true,roughness:.95}));
+        landMesh.receiveShadow=true;landMesh.layers.enable(UNDER);scene.add(landMesh);
+    }
 
     // Свет: солнце из панорамы + мягкий свет неба.
     const hemi=new THREE.HemisphereLight(0xbfd6ff,0x4a4030,.9*W.light);scene.add(hemi);
@@ -284,7 +310,7 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/'
     let skyReady=false;
 
     const api={
-        UNDER,water,bed,sky,sun,sunDir,hemi,bedHeight,horizonColor,
+        UNDER,water,bed,sky,sun,sunDir,hemi,bedHeight,landHeight,land:landMesh,horizonColor,
         surface(x,z,t){return fishingWaveHeight(x,z,t,W.wind);},
         ring(x,z,strength=1,t=waterUniforms.time.value){rings[ringIndex].set(x,z,t,strength);ringIndex=(ringIndex+1)%RINGS;},
         resize(w,h){refraction.setSize(Math.max(2,w*.5|0),Math.max(2,h*.5|0));waterUniforms.screen.value.set(w,h);},

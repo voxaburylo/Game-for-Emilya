@@ -712,7 +712,8 @@ async function play() {
     const valley=world.valley||world,vx0=valley.x-.5,vz0=valley.z-.5;
     const liveCell=(i,j)=>!world.live||world.live[j*width+i]===1;
     const ground=(x,z)=>surveyHeight(world,x,z);
-    const floor=(x,z)=>earth.foundationAt(x,z)?.deck??ground(x,z);
+    // Пол под ногами: пол дома, настил мостков для рыбалки (fishing-piers.js) или земля.
+    const floor=(x,z)=>earth.foundationAt(x,z)?.deck??globalThis.fishingPiers?.deckAt(x,z)??ground(x,z);
     const vertices=[], uvs=[], triangles=[];
     const {cols,rows}=earth;
     // Вершина нужна, если касается хотя бы одной «живой» клетки (иначе высоту не считаем: это долго).
@@ -834,6 +835,7 @@ ${paint.bedShader}
     });
     const water = new THREE.Mesh(new THREE.PlaneGeometry(valley.width-1,valley.depth-1,valley.width-1,valley.depth-1),new THREE.MeshPhongMaterial({transparent:true,depthWrite:false,vertexColors:true,color:0xffffff,shininess:90,specular:0x1a1d1c,envMap:sky,reflectivity:0}));
     water.rotation.x=-Math.PI/2; water.position.set(vx0+(valley.width-1)/2,riverLevel,vz0+(valley.depth-1)/2); scene.add(water);
+    if(typeof createFishingPiers==='function')globalThis.fishingPiers=createFishingPiers(THREE,scene,world);
     const waterVerts=water.geometry.getAttribute('position');
     let shoreRevision=null;
     function updateShore(){
@@ -853,6 +855,8 @@ ${paint.bedShader}
     water.geometry.setAttribute('color',new THREE.BufferAttribute(new Float32Array(waterVerts.count*4),4));
     water.geometry.setAttribute('riverBed',new THREE.BufferAttribute(new Float32Array(waterVerts.count),1));
     updateShore();
+    // У мостков для рыбалки деревья и камни не растут — к настилу свободный проход (fishing-piers.js).
+    if(typeof fishingPierClear==='function')world.plants=world.plants.filter(([x,z])=>!fishingPierClear(x,z,surveyHeight(world,x,z)));
     const groups = new Map(),undergrowth=new Map(),treeMeshes=[],treeSlots=new Map();
     for(const [x,z,type,rotation] of world.plants) {
         if (!groups.has(type)) groups.set(type,[]);
@@ -1843,7 +1847,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             if(pts.length===1&&toWay<.035){dx=dz=0;target=null;motionState.stop();}
             else if(toWay>1e-6){dx/=toWay;dz/=toWay;}
         }else route.for=null;
-        const movement=motionState.update(dx,dz,remaining,riverLevel-ground(p.x,p.z),dt);
+        const movement=motionState.update(dx,dz,remaining,riverLevel-floor(p.x,p.z),dt);
         const oldX=p.x,oldZ=p.z,speed=movement.speed;
         if(speed>.01&&!body.climbing){
             const step=remaining===null?dt:Math.min(dt,remaining/speed);

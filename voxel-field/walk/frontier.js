@@ -134,6 +134,7 @@ function createFrontier(world){
             if(m<.3||(r>>3)%100>=96*m||trailDistance(x,z)<2.4||home(x,z)||padClear(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z,3))continue;
             const y=height(x,z);
             if(y<riverLevel+1.15||y>38)continue;
+            if(typeof fishingPierClear==='function'&&fishingPierClear(x,z,y))continue;
             const patch=Math.sin(x*.05+1.3)+Math.cos(z*.043);
             const kind=patch>.9?(r%3===0?1:0):groveKinds[(r>>5)%groveKinds.length];
             list.push({x,z,y,kind,type:types[kind],turn:(r>>9)%4,scale:.8+hash(x,z,43)%36*.01,grove:true});
@@ -145,6 +146,7 @@ function createFrontier(world){
         if(home(x,z)||padClear(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z,3))return null;
         const y=height(x,z),roll=Math.floor(r/19)%100;
         if(y<riverLevel+.12)return null;
+        if(typeof fishingPierClear==='function'&&fishingPierClear(x,z,y))return null;
         const dense=groveMask(x,z);
         if(dense>.3&&trailDistance(x,z)<2.4)return null;
         const forest=.5+.26*Math.sin(x*.047+z*.023)+.24*Math.cos(z*.053-x*.011)+dense;

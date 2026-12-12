@@ -122,6 +122,7 @@ function bankPlantPatch(world,earth,ground,chunks=null){
             const cluster=hash(Math.floor(x/4),Math.floor(z/4),31);
             if(hash(x,z,72)>.045+cluster*cluster*.57||bridgeKeep(x,z)>.28)continue;
             if(typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))continue;
+            if(typeof fishingPierSpots!=='undefined'&&fishingPierSpots.some(q=>Math.abs(z-q.z)<2.2&&(x-3)*q.side>0))continue;// проход к мосткам
             const p=plant(x,z,'cattail',false,h);
             p.x+=(hash(x,z,12)-.5)*.48;p.z+=(hash(x,z,13)-.5)*.48;
             plants.push(p);
