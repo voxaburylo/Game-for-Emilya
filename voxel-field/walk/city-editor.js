@@ -35,6 +35,11 @@ const cityServer=(()=>{
             if(error)throw new Error(/wrong code/.test(error.message)?'неверный пароль':'сервер не принял: '+error.message);
             return data;
         },
+        // A game account the owner marked as a builder (table city_devs): no password needed.
+        async isDev(){
+            const c=get();if(!c||typeof Account==='undefined'||!Account.signedIn)return false;
+            const {data,error}=await c.rpc('city_dev_me');return !error&&data===true;
+        },
         async change(code,next){
             const c=get();if(!c)throw new Error('нет связи с сервером');
             const {error}=await c.rpc('change_city_secret',{old_code:code,new_code:next});
@@ -156,7 +161,10 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
     let flagged=false;try{flagged=localStorage.getItem(FLAG)==='1';}catch{}
     open.hidden=!(params.has('dev')||flagged);
     document.body.append(open);
+    let builder=false;   // signed in with a builder account: 🛠 without a password
+    cityServer.isDev().then(ok=>{if(ok){builder=true;open.hidden=false;}}).catch(()=>{});
     open.onclick=()=>{
+        if(builder){enter();return;}
         if(!cityServer.online){enter();hint('Нет связи с сервером: строить можно, а сохранить для всех получится только онлайн.');return;}
         if(savedCode())enter();else askCode('🛠 Режим разработчика',()=>enter());
     };
@@ -591,7 +599,7 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
                 else hint('Не сохранилось: '+err.message);
             }finally{saveBtn.disabled=false;paintTop();}
         };
-        const code=savedCode();if(code)go(code);else askCode('☁ Сохранить для всех',go);
+        const code=savedCode();if(code||builder)go(code);else askCode('☁ Сохранить для всех',go);
     }
     function more(){
         dialog(`<h2>Ещё</h2><div class="col">

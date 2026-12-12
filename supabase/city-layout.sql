@@ -24,11 +24,21 @@ language sql security definer set search_path='' stable as $$
     select exists(select 1 from public.city_secret s where s.hash=extensions.crypt(coalesce(code,''),s.hash));
 $$;
 
+-- Аккаунты строителей: войдя под таким ником, можно строить без пароля разработчика.
+create table if not exists public.city_devs(user_id uuid primary key references auth.users(id) on delete cascade);
+alter table public.city_devs enable row level security;
+create or replace function public.city_dev_me() returns boolean
+language sql security definer set search_path='' stable as $$
+    select auth.uid() is not null and exists(select 1 from public.city_devs d where d.user_id=auth.uid());
+$$;
+revoke all on function public.city_dev_me() from public;
+grant execute on function public.city_dev_me() to anon,authenticated;
+
 create or replace function public.save_city_layout(code text,layout jsonb) returns timestamptz
 language plpgsql security definer set search_path='' as $$
 declare t timestamptz;
 begin
-    if not public.city_dev_check(code) then raise exception 'wrong code'; end if;
+    if not (public.city_dev_check(code) or public.city_dev_me()) then raise exception 'wrong code'; end if;
     if jsonb_typeof(layout->'items')<>'array' or pg_column_size(layout)>3000000 then raise exception 'bad layout'; end if;
     insert into public.city_layout(id,data,updated_at) values(1,layout,now())
         on conflict(id) do update set data=excluded.data,updated_at=excluded.updated_at
@@ -57,6 +67,9 @@ begin
 end $$;
 revoke all on function public.change_city_secret(text,text) from public;
 grant execute on function public.change_city_secret(text,text) to anon,authenticated;
+
+-- Сделать аккаунт строителем (ник как в игре):
+-- insert into public.city_devs select id from public.profiles where nick_key=lower('НИК') on conflict do nothing;
 
 -- Пароль задаётся отдельно (в репозитории его нет):
 -- insert into public.city_secret(id,hash) values(1,extensions.crypt('ПАРОЛЬ',extensions.gen_salt('bf',10)))
