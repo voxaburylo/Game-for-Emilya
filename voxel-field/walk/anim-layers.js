@@ -104,5 +104,6 @@ const AnimLayers=(()=>{
     let hero=null;
     return {attach,
         set hero(l){hero=l;},get hero(){return hero;},
-        emote(kind){hero?.emote(kind);}};
+        // Сначала настоящее движение (если есть клип), иначе лёгкий наклон корпуса.
+        emote(kind){if(!hero)return;if(!(hero.gesture&&hero.gesture(kind)))hero.emote(kind);}};
 })();

@@ -1,4 +1,23 @@
 'use strict';
+// Движения людей из базы захвата движений CMU (mocap.cs.cmu.edu, свободно и для коммерческих проектов),
+// перенесённые на скелет жителей скриптом retarget.py (project-files/animations/). Грузятся один раз на всех.
+// upper: клип только для верха тела, ноги и таз берутся из стойки Idle.
+const ResidentMotions=(()=>{
+    let loading=null;
+    const load=()=>loading??=fetch('models/motions.json').then(r=>r.ok?r.json():[]).catch(()=>[]);
+    const legs=/^(hips|thigh[lr]|shin[lr]|foot[lr])\./;
+    async function clips(idle){
+        const list=await load();
+        return list.map(c=>{
+            const clip=THREE.AnimationClip.parse(c);
+            clip.uuid=THREE.MathUtils.generateUUID();   // parse() оставляет uuid пустым, а миксер различает клипы по нему
+            if(c.upper&&idle)for(const t of idle.tracks)if(legs.test(t.name))clip.tracks.push(t.clone());
+            clip.userData={loop:!!c.loop};
+            return clip;
+        });
+    }
+    return {load,clips};
+})();
 async function loadForestActor(type, height, model=type, look=null) {
     // Житель, настроенный в редакторе (people.html): та же модель, но со своим лицом, телом и одеждой.
     let person=null,scene,animations;
@@ -10,12 +29,18 @@ async function loadForestActor(type, height, model=type, look=null) {
         }catch(e){console.warn('look',e);person=null;}
     }
     if(!person)({scene,animations}=await new THREE.GLTFLoader().loadAsync('models/'+model+'.glb'));
+    if(type==='resident'){
+        const extra=await ResidentMotions.clips(animations.find(c=>c.name==='Idle'));
+        animations=[...animations,...extra.filter(c=>!animations.some(a=>a.name===c.name))];
+    }
     const body=new THREE.Group();
     body.name=type;
     body.add(scene);
     const mixer=new THREE.AnimationMixer(scene);
     const actions=new Map(animations.map(clip=>[clip.name,mixer.clipAction(clip)]));
-    const clips=type==='resident'?{chop:'Fishing',idle:'Idle',walk:'Walking_A',run:'Running_A',swim:'Swim',tread:'Tread',fish:'Fishing',reel:'Reel',equip:'EquipRod',dig:'Dig',plant:'Plant',harvest:'Harvest',sit:'Sit_Chair_Idle'}:{idle:'Idle',browse:'Eating',walk:'Walk',run:'Gallop'};
+    const clips=type==='resident'?{chop:'Fishing',idle:'Idle',walk:'Walking_A',run:'Running_A',swim:'Swim',tread:'Tread',fish:'Fishing',reel:'Reel',equip:'EquipRod',dig:'Dig',plant:'Plant',harvest:'Harvest',sit:'Sit_Chair_Idle',
+        wave:'Wave',pick:'PickUp',stretch:'Stretch',yawn:'Stretch',happy:'Happy',sad:'Sad',laugh:'Laugh',lie:'Lie',
+        eat:'Eat',cook:'Cook',computer:'Typing',phone:'Phone',wash:'Wash',shower:'Wash',drink:'Drink',hug:'Hug',hand:'HoldHand'}:{idle:'Idle',browse:'Eating',walk:'Walk',run:'Gallop'};
     const joints={};
     scene.traverse(node=>{
         if(node.isBone)joints[node.name]=node;
@@ -50,13 +75,22 @@ async function loadForestActor(type, height, model=type, look=null) {
     const weights=new Map([[running,1]]);
     let runningName='idle',fade=.22;
     const travelPair=()=>[actions.get(clips.walk),actions.get(clips.run)];
-    return {body,joints,life,has:name=>!!actions.get(clips[name]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress){
+    // Жест (помахать, обнять, потянуться…): играет один раз вместо стойки и сам заканчивается.
+    let gesture=null;
+    const gestureFn=n=>{const a=actions.get(clips[n]);if(!a)return false;const c=a.getClip();gesture={name:n,left:c.userData&&c.userData.loop?Math.max(3.5,c.duration):c.duration};return true;};
+    if(life)life.gesture=gestureFn;
+    return {body,joints,life,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress){
         if(restoreContacts)for(const b of contactBones){
             b.bone.position.copy(b.position);b.bone.quaternion.copy(b.rotation);
         }
         life?.restore();
         // Неизвестное действие (клипа ещё нет) показываем стойкой, а не ломаем игру.
         if(!actions.get(clips[name]))name='idle';
+        if(gesture){
+            if(name!=='idle')gesture=null;
+            else if((gesture.left-=dt)<=0)gesture=null;
+            else name=gesture.name;
+        }
         const action=actions.get(clips[name]);
         if(action!==running){
             const travel=name==='walk'||name==='run';
@@ -65,7 +99,8 @@ async function loadForestActor(type, height, model=type, look=null) {
             if((weights.get(action)||0)<.02){action.reset();weights.set(action,weights.get(action)||0);}
             action.enabled=true;action.play();
             if(travel&&previousTravel)action.time=phase*action.getClip().duration;
-            if(name==='reel'||name==='dig'||name==='equip'||name==='plant'||name==='harvest'){action.setLoop(THREE.LoopOnce,1);action.clampWhenFinished=true;}
+            const clip=action.getClip();
+            if(name==='reel'||name==='dig'||name==='equip'||name==='plant'||name==='harvest'||(clip.userData&&clip.userData.loop===false)){action.setLoop(THREE.LoopOnce,1);action.clampWhenFinished=true;}
             fade=loco.has(name)&&loco.has(runningName)?(name==='idle'?.42:travel&&previousTravel?.35:.3):.22;
             running=action;runningName=name;
         }
