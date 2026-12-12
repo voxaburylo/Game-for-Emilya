@@ -190,7 +190,8 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
     if(mini())setTimeout(()=>(globalThis.requestIdleCallback||setTimeout)(()=>FishingGame.preload()),30000);
     function openMini(){
         bank=approach=null;walkTo(null);show('');
-        FishingGame.open({earth,at:offerAt,hero:globalThis.ResidentChoice?.selected,look:typeof PersonLook==='object'?PersonLook.mine():null,
+        // В игре у реки пока нет мостков — рыбачим с травяного берега с камышом, как в игре.
+        FishingGame.open({earth,at:offerAt,place:'bank',hero:globalThis.ResidentChoice?.selected,look:typeof PersonLook==='object'?PersonLook.mine():null,
             onClose(){reset();react('smile');}}).catch(e=>{console.warn('fishing game',e);show('');});
     }
     function start(now){

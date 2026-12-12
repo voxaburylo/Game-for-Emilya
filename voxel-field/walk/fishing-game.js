@@ -104,7 +104,9 @@ const FishingGame=(()=>{
         const scene=new THREE.Scene();
         const camera=new THREE.PerspectiveCamera(52,1,.05,1500);
         camera.layers.enable(1);
-        const world=createFishingWorld(THREE,{renderer,scene,camera,weather:W});
+        // Где стоит житель в игре: на мостках (place:'pier') или на берегу с камышом (по умолчанию).
+        const onPier=opts.place==='pier';
+        const world=createFishingWorld(THREE,{renderer,scene,camera,weather:W,shore:onPier?4:1,land:!onPier});
         const UNDER=world.UNDER;
         session={close:()=>close()};
         // Переход: основной мир плавно приближается к воде, пока грузится рыбалка; потом рыбалка проявляется.
@@ -129,8 +131,9 @@ const FishingGame=(()=>{
         resize();addEventListener('resize',resize);
 
         // ---------- мостки, на которых стоит житель ----------
-        const deckY=.62,stand=new THREE.Vector3(0,deckY,.2);
+        const deckY=onPier?.62:world.landHeight(0,.35),stand=new THREE.Vector3(0,deckY,.35);
         const pierReady=(async()=>{
+            if(!onPier)return;
             try{
                 const buf=await pierBuffer();if(!buf)throw new Error('pier');
                 const {scene:pier}=await new Promise((ok,no)=>new THREE.GLTFLoader().parse(buf.slice(0),'fishing/',ok,no));
@@ -163,10 +166,40 @@ const FishingGame=(()=>{
                 for(const x of [-.8,.8])for(const z of [-.7,2,5]){const p=new THREE.Mesh(new THREE.CylinderGeometry(.08,.09,3,10),wood);p.position.set(x,deckY-1.5,z);p.layers.enable(UNDER);scene.add(p);}
             }
         })();
-        // Камыш по бокам (модели из игры, Sketchfab assetfactory).
-        const reedsReady=(async()=>{
-            if(typeof loadPackedMesh!=='function')return;
-        })();
+        // Камыш и стрелолист у кромки воды — те же модели, что растут у реки в игре (models/reeds).
+        const reedSway={value:0};
+        const reedsReady=onPier?Promise.resolve():(async()=>{
+            const load=async name=>{
+                const buf=await fetch('models/reeds/'+name+'.mesh').then(r=>r.ok?r.arrayBuffer():null);if(!buf)return null;
+                const [count,indices]=new Uint32Array(buf,0,2),data=new Float32Array(buf,8,count*8),g=new THREE.BufferGeometry();
+                const packed=new THREE.InterleavedBuffer(data,8);
+                g.setAttribute('position',new THREE.InterleavedBufferAttribute(packed,3,0));
+                g.setAttribute('normal',new THREE.InterleavedBufferAttribute(packed,3,3));
+                g.setAttribute('uv',new THREE.InterleavedBufferAttribute(packed,2,6));
+                g.setIndex(new THREE.BufferAttribute(new Uint16Array(buf,8+count*32,indices),1));
+                const map=await new THREE.TextureLoader().loadAsync('models/reeds/'+name+'.webp');map.colorSpace=THREE.SRGBColorSpace;map.flipY=false;
+                const mat=new THREE.MeshStandardMaterial({map,side:THREE.DoubleSide,alphaTest:.4,roughness:.85});
+                // Лёгкое покачивание на ветру.
+                mat.onBeforeCompile=sh=>{sh.uniforms.sway=reedSway;sh.vertexShader='uniform float sway;\n'+sh.vertexShader.replace('#include <begin_vertex>',
+                    '#include <begin_vertex>\nfloat h=position.y*position.y;vec4 wp=instanceMatrix*vec4(0.,0.,0.,1.);transformed.x+=h*.09*sin(sway*1.7+wp.x*.8+wp.z*.5);transformed.z+=h*.05*sin(sway*1.3+wp.x*.6);');};
+                return {g,mat};
+            };
+            const [sedge,arrow]=await Promise.all([load('sedge-1'),load('arrowhead-2')]);
+            const rnd=(i,k)=>{const v=Math.sin(i*127.1+k*311.7)*43758.5453;return v-Math.floor(v);};
+            const place=(kind,count,scale,inWater)=>{
+                if(!kind)return;const m=new THREE.InstancedMesh(kind.g,kind.mat,count);const o=new THREE.Object3D();let n=0;
+                for(let i=0;i<count*3&&n<count;i++){
+                    const r0=rnd(i,inWater?3:1),x=(r0<.5?-1:1)*(1.3+Math.pow(rnd(i,11),1.7)*16);// гуще рядом с жителем, перед ним — чисто, чтобы видеть поплавок
+                    // Вдоль кромки воды: где дно чуть ниже/выше уровня воды.
+                    let z=0;for(let t=0;t<20;t++){const y=world.bedHeight(x,z);z-=(y-(inWater?-.22:.06))*2.2;}
+                    z+=(rnd(i,7)-.5)*(inWater?1.2:.7);
+                    o.position.set(x,Math.max(world.bedHeight(x,z),-.5),z);o.rotation.set(0,rnd(i,5)*6.28,0);
+                    o.scale.setScalar(scale*(.75+.5*rnd(i,9)));o.updateMatrix();m.setMatrixAt(n++,o.matrix);
+                }
+                m.count=n;m.castShadow=true;m.layers.enable(UNDER);scene.add(m);
+            };
+            place(sedge,46,1.3,false);place(sedge,18,1.15,true);place(arrow,26,1.6,true);
+        })().catch(e=>console.warn('reeds',e));
 
         // ---------- житель ----------
         const hero=opts.hero||globalThis.ResidentChoice?.selected||'resident';
@@ -479,20 +512,20 @@ const FishingGame=(()=>{
 
         // ---------- ведро на мостках ----------
         let bucket3d=null;const flights=[];
-        const bucketPos=new THREE.Vector3(stand.x+.5,deckY,stand.z-.62);
+        const bucketPos=new THREE.Vector3(stand.x+.5,0,stand.z-(onPier?.62:.1));bucketPos.y=onPier?deckY:world.landHeight(bucketPos.x,bucketPos.z);
         const bucketReady=fetch('fishing/wooden_bucket_01.glb').then(r=>r.ok?r.arrayBuffer():null).then(buf=>buf&&new Promise((ok,no)=>new THREE.GLTFLoader().parse(buf,'fishing/',ok,no))).then(g=>{
             if(!g)return;const b=g.scene;const box=new THREE.Box3().setFromObject(b),h=box.max.y-box.min.y;
             b.scale.setScalar(.34/h);b.position.copy(bucketPos);b.position.y-=box.min.y*.34/h;b.rotation.y=.6;
             b.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;}});
             // Вода внутри ведра.
             const water=new THREE.Mesh(new THREE.CircleGeometry(.125,24),new THREE.MeshStandardMaterial({color:0x2b3a33,roughness:.15,metalness:.1}));
-            water.rotation.x=-Math.PI/2;water.position.set(bucketPos.x,deckY+.27,bucketPos.z);
+            water.rotation.x=-Math.PI/2;water.position.set(bucketPos.x,bucketPos.y+.27,bucketPos.z);
             bucket3d=new THREE.Group();bucket3d.add(b,water);scene.add(bucket3d);
         }).catch(()=>{});
         function stepFlights(dt){
             for(let i=flights.length-1;i>=0;i--){
                 const fl=flights[i];fl.t+=dt/.75;const k=Math.min(1,fl.t);
-                const to=tmp.set(bucketPos.x,deckY+.3,bucketPos.z);
+                const to=tmp.set(bucketPos.x,bucketPos.y+.3,bucketPos.z);
                 fl.model.position.lerpVectors(fl.from,to,k);fl.model.position.y+=Math.sin(k*Math.PI)*.6;
                 fl.model.scale.setScalar(fl.s0*(1-.6*k));fl.model.rotateZ(dt*6);
                 if(k>=1){scene.remove(fl.model);flights.splice(i,1);S.splash(.35);bucketBump=1;renderToday();
@@ -539,7 +572,7 @@ const FishingGame=(()=>{
 
         if(opts.debug)globalThis.__fg={G,fishes,startBite,hooked,world,camera,get rod(){return rod;},get actor(){return actor;},get reel(){return reelApi;},THREE,scene,get time(){return time;}};
         // Рыбы доплывают сами, ждать их не нужно.
-        await Promise.all([pierReady,actorP,gearP,floatP]);
+        await Promise.all([pierReady,reedsReady,actorP,gearP,floatP]);
         // Шейдеры готовим заранее, чтобы первый кадр не «дёрнулся».
         try{await renderer.compileAsync?.(scene,camera);}catch{}
         if(!session)return;
@@ -551,7 +584,7 @@ const FishingGame=(()=>{
         function frame(now){
             raf=requestAnimationFrame(frame);
             const dt=Math.min(globalThis.__fgDtMax||.05,(now-last)/1000);last=now;time+=dt;
-            world.update(time);
+            world.update(time);reedSway.value=time;
             stepGame(dt);
             stepFish(dt);
             poseHero(dt);
