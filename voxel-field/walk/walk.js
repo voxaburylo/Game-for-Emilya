@@ -700,14 +700,21 @@ async function play() {
         });
         land.receiveShadow=true;shadowsReady=true;
     }
+    const shadowRight=new THREE.Vector3(),shadowUp=new THREE.Vector3();
     function followSun(p){
         if(!sun.castShadow)return;
         if(!shadowsReady)castShadows();
-        const step=2*shadowReach/sun.shadow.mapSize.x*4;
-        const x=Math.round(p.x/step)*step,z=Math.round(p.z/step)*step,y=p.y;
+        const step=2*shadowReach/sun.shadow.mapSize.x;
         sunDir.copy(sun.userData.dir||(sun.userData.dir=sun.position.clone().normalize()));
-        sun.target.position.set(x,y,z);
-        sun.position.set(x+sunDir.x*90,y+sunDir.y*90,z+sunDir.z*90);
+        // Align in shadow-camera space. Snapping world XZ still shifts the texels
+        // sideways when the resident climbs a slope or the sun is oblique.
+        shadowRight.crossVectors(sun.shadow.camera.up,sunDir).normalize();
+        shadowUp.crossVectors(sunDir,shadowRight);
+        const u=shadowRight.dot(p),v=shadowUp.dot(p);
+        sun.target.position.copy(p)
+            .addScaledVector(shadowRight,Math.round(u/step)*step-u)
+            .addScaledVector(shadowUp,Math.round(v/step)*step-v);
+        sun.position.copy(sun.target.position).addScaledVector(sunDir,90);
     }
     const textureLoader = new THREE.TextureLoader();
     const textures = new Map();
