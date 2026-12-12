@@ -64,7 +64,17 @@ function renderQuality(deviceRatio,mobile,limited=false){
     let seconds=0,frames=0,fast=0,slow=0,warmup=0;
     function reset(){seconds=frames=fast=slow=0;warmup=1.5;}
     function configure(value,width,height){
-        mode=['eco','high'].includes(value)?value:'auto';
+        mode=['eco','high','ultra'].includes(value)?value:'auto';
+        if(limited && mode==='ultra') mode='high';
+        if(mode==='ultra'){
+            const longSide = Math.max(width, height) || 1;
+            const shortSide = Math.min(width, height) || 1;
+            ceiling = Math.min(dpr, 3840 / longSide, 2160 / shortSide);
+            floor = ceiling;
+            scale = ceiling;
+            reset();
+            return mode;
+        }
         const cap=mobile?{eco:420000,auto:930000,high:1650000}:{eco:1150000,auto:2600000,high:4400000};
         const light=limited&&mode==='auto';
         const limit=Math.sqrt((light?Math.min(cap.auto,680000):cap[mode])/Math.max(1,width*height));
@@ -75,7 +85,7 @@ function renderQuality(deviceRatio,mobile,limited=false){
         return mode;
     }
     function sample(dt){
-        if(mode==='high'||!(dt>0))return;
+        if(mode==='high'||mode==='ultra'||!(dt>0))return;
         if(warmup>0){warmup-=dt;return;}
         seconds+=Math.min(dt,.15);frames++;
         if(seconds<1.5)return;
@@ -92,7 +102,10 @@ function renderQuality(deviceRatio,mobile,limited=false){
 
 function attachRenderQuality(renderer,host,mobile){
     const select=document.getElementById('graphics-mode');
-    const quality=renderQuality(window.devicePixelRatio,mobile,limitedGraphicsDevice()||!renderer.capabilities.isWebGL2);
+    const limited=limitedGraphicsDevice()||!renderer.capabilities.isWebGL2||renderer.capabilities.maxTextureSize<4096;
+    const quality=renderQuality(window.devicePixelRatio,mobile,limited);
+    const ultra=select.querySelector('option[value="ultra"]');
+    if(ultra)ultra.disabled=limited;
     let mode=graphicsMode();
     function apply(){
         if(renderer.getPixelRatio()!==quality.ratio)renderer.setPixelRatio(quality.ratio);
