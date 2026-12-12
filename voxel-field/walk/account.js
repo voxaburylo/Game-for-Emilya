@@ -66,7 +66,15 @@ const Account=(()=>{
             const error=document.createElement('p');error.className='account-error';error.setAttribute('role','alert');
             const go=Object.assign(document.createElement('button'),{type:'submit'});
             const guest=Object.assign(document.createElement('button'),{type:'button',className:'account-guest',textContent:'Играть без аккаунта'});
-            form.append(title,tabs,field('Ник',nickInput),field('Пароль',pass),repeat,note,error,go,guest);
+            // Глаз: показать или скрыть пароль (чтобы видеть, что набрал).
+            const passField=field('Пароль',pass);
+            const eye=Object.assign(document.createElement('button'),{type:'button',className:'account-eye',textContent:'👁'});
+            eye.setAttribute('aria-label','Показать пароль');eye.setAttribute('aria-pressed','false');
+            eye.onclick=e=>{e.preventDefault();const show=pass.type==='password';pass.type=pass2.type=show?'text':'password';
+                eye.textContent=show?'🙈':'👁';eye.setAttribute('aria-pressed',String(show));eye.setAttribute('aria-label',show?'Скрыть пароль':'Показать пароль');};
+            passField.classList.add('pass-field');passField.append(eye);
+            for(const [k,v] of [['flex','0 0 44px'],['width','44px'],['min-width','44px'],['max-width','44px'],['padding','0']])eye.style.setProperty(k,v,'important');
+            form.append(title,tabs,field('Ник',nickInput),passField,repeat,note,error,go,guest);
             box.append(form);document.body.append(box);box.showModal();
             box.addEventListener('cancel',e=>e.preventDefault());
             function paint(){
@@ -114,6 +122,8 @@ const Account=(()=>{
 .account-tabs button[aria-selected=true]{background:#2f7d4f;border-color:#2f7d4f;color:#fff}
 .account-box .nick-field{display:grid;gap:4px;margin:0 0 10px}
 .account-box .nick-field[hidden]{display:none}
+.account-box .pass-field{display:flex!important;flex-direction:row;align-items:center}.account-box .pass-field input{flex:1 1 auto;min-width:0}
+.account-box .account-eye{flex:0 0 44px;width:44px;max-width:44px;min-height:40px;padding:0;margin:0;border:0!important;border-radius:10px;background:#eef2ea!important;box-shadow:none!important;font-size:20px;line-height:1;cursor:pointer}
 .account-box input{min-height:42px;border-radius:10px;border:1px solid #cfd6c6;padding:0 12px;font:16px system-ui}
 .account-note{font-size:13px;color:#5b6a60;margin:4px 0 8px}
 .account-error{color:#b3352a;font-weight:600;min-height:1.2em;margin:4px 0 8px}
