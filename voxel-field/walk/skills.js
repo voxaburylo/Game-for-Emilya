@@ -39,7 +39,10 @@ const skillBook=Object.freeze({
         perk:l=>'продаёшь дороже на '+Math.round(25*(l-1)/9)+'%'},
     social:{icon:'😊',name:'Общение',how:'Дружи, звони друзьям и ходи в гости.',
         bonus:t=>3*Math.round(1+9*t),luck:()=>0,
-        perk:l=>'подарок в гостях раз в день: ₵ '+3*l}
+        perk:l=>'подарок в гостях раз в день: ₵ '+3*l},
+    sport:{icon:'💪',name:'Спорт',how:'Катайся на велосипеде и самокате.',
+        bonus:t=>1+.25*t,luck:()=>0,
+        perk:l=>'едешь быстрее на '+Math.round(25*(l-1)/9)+'%, мышцы крепче'}
 });
 
 const Skills=(()=>{

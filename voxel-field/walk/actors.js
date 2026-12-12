@@ -87,7 +87,7 @@ async function loadForestActor(type, height, model=type, look=null) {
     let gesture=null;
     const gestureFn=n=>{const a=actions.get(clips[n]);if(!a)return false;const c=a.getClip();gesture={name:n,left:c.userData&&c.userData.loop?Math.max(3.5,c.duration):c.duration};return true;};
     if(life)life.gesture=gestureFn;
-    return {body,joints,life,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress){
+    return {body,joints,life,morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress){
         if(restoreContacts)for(const b of contactBones){
             b.bone.position.copy(b.position);b.bone.quaternion.copy(b.rotation);
         }

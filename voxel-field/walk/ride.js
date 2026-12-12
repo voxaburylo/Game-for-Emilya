@@ -4,13 +4,34 @@ const rideKinds={
     bike:{name:'Велосипед',price:120,url:'models/ride/bike.glb',scale:.72,walk:3.4,run:7.2,pose:'sit',seat:.97,lean:.18,shift:-.4},
     scooter:{name:'Самокат',price:80,url:'models/ride/scooter.glb',scale:.86,walk:2.8,run:5.6,pose:'idle',deck:.13,lean:.12,shift:-.12}
 };
-function createRide(THREE,{resident,person,earth,message,closeCatalog}){
+// Дорога под колёсами: по асфальту, плитке и доскам быстрее всего, по грунтовке и тропе тяжелее,
+// по траве ещё медленнее, в лесной чаще совсем трудно.
+const rideSurface={stone:1,wood:1,gravel:.85,dirt:.72,carpet:.9,trail:.75,grass:.58,thicket:.42};
+function createRide(THREE,{resident,person,earth,field,message,closeCatalog}){
     const key='riverside.walk.ride.v1';
     const state={owned:{},riding:null};
     try{const s=JSON.parse(localStorage.getItem(key)||'{}');Object.assign(state.owned,s.owned||{});if(rideKinds[s.riding]&&state.owned[s.riding])state.riding=s.riding;}catch{}
     const save=()=>{try{localStorage.setItem(key,JSON.stringify({owned:state.owned,riding:state.riding}));}catch{}};
     const loader=new THREE.GLTFLoader(),models={};
     let lift=0,lean=0,lastYaw=resident.rotation.y,uiTimer=0;
+    let road=1,roadTimer=0,roadName='grass',distance=0,lastX=resident.position.x,lastZ=resident.position.z;
+    // Какая дорога под колёсами (звуки шагов уже умеют это определять: ambience.js).
+    function surfaceAt(x,z){
+        let kind=globalThis.walkAmbience?.surfaceAt?.(x,z)||'grass';
+        if(kind==='grass'){
+            if(field?.trailDistance&&field.trailDistance(x,z)<1.3)kind='trail';
+            else if(field?.groveMask&&field.groveMask(x,z)>.35)kind='thicket';
+        }
+        return kind;
+    }
+    // Мышцы: чем выше навык «Спорт», тем рельефнее житель (если у него настроенная внешность).
+    function muscles(){
+        if(!person.morph||typeof Skills==='undefined')return;
+        const base=+(typeof PersonLook!=='undefined'&&PersonLook.mine()?.shape?.muscle)||0;
+        person.morph('muscle',Math.min(1,base+.06*(Skills.level('sport')-1)));
+    }
+    muscles();
+    addEventListener('skill-levelup',e=>{if(e.detail?.id==='sport'){muscles();message('💪 Мышцы окрепли! «Спорт» — уровень '+e.detail.level+'.');}});
     function model(id){
         if(models[id])return models[id];
         const kind=rideKinds[id],g=new THREE.Group();g.visible=false;g.userData.ride=true;resident.add(g);models[id]=g;
@@ -90,15 +111,25 @@ function createRide(THREE,{resident,person,earth,message,closeCatalog}){
         get riding(){return state.riding;},
         kinds:rideKinds,
         // скорость шага и бега, когда едем (residentMotion в walk.js)
-        gait(){const k=rideKinds[state.riding];return k?{walk:k.walk,run:k.run}:null;},
+        gait(){
+            const k=rideKinds[state.riding];if(!k)return null;
+            const fit=typeof Skills!=='undefined'?Skills.bonus('sport'):1,f=road*fit;
+            return {walk:k.walk*Math.max(.75,f),run:Math.max(2.2,k.run*f)};
+        },
+        get road(){return roadName;},
         pose(){return rideKinds[state.riding]?.pose||'idle';},
         dismount,
         // Вызывается каждый кадр после выбора анимации.
         update(dt,{busy,pace}){
             if((uiTimer-=dt)<=0){uiTimer=.5;refresh();}
-            if(!state.riding)return;
+            if(!state.riding){lastX=resident.position.x;lastZ=resident.position.z;return;}
             if(busy){dismount(busy===true?'':busy);return;}
-            const kind=rideKinds[state.riding],m=models[state.riding];
+            const kind=rideKinds[state.riding],m=models[state.riding],p=resident.position;
+            if((roadTimer-=dt)<=0){roadTimer=.25;roadName=surfaceAt(p.x,p.z);}
+            road+=((rideSurface[roadName]??.6)-road)*Math.min(1,dt*3);
+            // Опыт «Спорта»: каждые 60 м езды (на велосипеде больше, чем на самокате).
+            const moved=Math.hypot(p.x-lastX,p.z-lastZ);lastX=p.x;lastZ=p.z;
+            if(moved<3){distance+=moved;if(distance>=60){distance-=60;globalThis.Skills?.addXp?.('sport',state.riding==='bike'?3:2);}}
             let want=kind.deck||0;
             if(kind.seat){
                 // таз жителя — на седло (сидячая поза у всех жителей разная по росту)
