@@ -409,14 +409,9 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
 .quest-goals li i{font-style:normal;letter-spacing:1px;white-space:nowrap}
 .quest-goals li i .off{opacity:.25}
 details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
-#quest-toast{position:fixed;left:50%;top:calc(max(10px,env(safe-area-inset-top)) + 92px);transform:translateX(-50%);z-index:30;
- background:#fff8e0;border:1px solid #d9b65c;border-radius:14px;padding:10px 16px;box-shadow:0 6px 20px #18322240;
- color:#3b2f12;text-align:center;max-width:min(90vw,380px);pointer-events:none}
-#quest-toast b{display:block;font-size:15px}#quest-toast span{font-size:13px}
 #quest-night{position:fixed;inset:0;z-index:40;background:#0d1730;color:#e8ecff;display:grid;place-items:center;font-size:22px;opacity:0;transition:opacity .9s}
 #quest-night.on{opacity:.94}
 @keyframes quest-wiggle{0%,100%{transform:none}20%{transform:rotate(-9deg)}40%{transform:rotate(8deg)}60%{transform:rotate(-4deg)}}
-@keyframes quest-pop{from{opacity:0;transform:translate(-50%,-8px) scale(.94)}to{opacity:1;transform:translate(-50%,0)}}
 `;
     document.head.append(style);
     const panel=find('goals-panel'),heading=panel?.querySelector('h2');
@@ -425,17 +420,8 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
     storyBox.className=chainBox.className=dailyBox.className=goalBox.className='quest-box';
     heading?.after(storyBox,dailyBox,chainBox,goalBox);
 
-    // Очередь праздников: если за раз выполнено несколько дел, показываем по одному.
-    const toasts=[];let toastBusy=false;
-    function celebrate(title,detail,big=false){toasts.push({title,detail,big});if(!toastBusy)nextToast();}
-    function nextToast(){
-        const t=toasts.shift();if(!t){toastBusy=false;return;}
-        toastBusy=true;
-        let toast=find('quest-toast');
-        if(!toast){toast=document.createElement('div');toast.id='quest-toast';toast.setAttribute('role','status');document.body.append(toast);}
-        toast.replaceChildren(Object.assign(document.createElement('b'),{textContent:(t.big?'🎁 ':'⭐ ')+t.title}),Object.assign(document.createElement('span'),{textContent:t.detail}));
-        toast.hidden=false;toast.style.animation='none';void toast.offsetWidth;toast.style.animation='quest-pop .25s ease-out';
-        setTimeout(()=>{toast.hidden=true;setTimeout(nextToast,250);},t.big?4200:3200);
+    function celebrate(title,detail,big=false){
+        walkNotice((big?'🎁 ':'⭐ ')+title,detail,big?4200:3200);
     }
     function sleep(){
         if(!(read('riverside.walk.furniture.v1')||[]).some(f=>questBedIds.includes(f.id))){celebrate('Сначала поставь кровать','Предметы → Мебель → Спальня');return;}

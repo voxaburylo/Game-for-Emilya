@@ -989,8 +989,8 @@ ${paint.bedShader}
                             float ratio=sightTarget.z/max(.1,vViewPosition.z);
                             vec2 delta=vViewPosition.xy*ratio-sightTarget.xy;
                             delta.y*=.72;
-                            float width=1.+.36*smoothstep(1.,4.,ratio);
-                            float clearView=(1.-smoothstep(.93,2.25,length(delta)/width))*smoothstep(.08,.65,ahead);
+                            float width=1.+.18*smoothstep(1.,4.,ratio);
+                            float clearView=(1.-smoothstep(.87,1.81,length(delta)/width))*smoothstep(.08,.65,ahead);
                             float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
                             if(noise<clearView)discard;
                         }

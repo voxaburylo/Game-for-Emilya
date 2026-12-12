@@ -86,3 +86,28 @@ test('При смене сетки травы не пропадают видим
     assert.ok(before.length>100);
     assert.deepEqual(visible(1.001),before);
 });
+
+test('Одновременные награды не перекрываются и не теряются между сообщениями',()=>{
+    const timers=[],cards=[];
+    const document={
+        createElement:()=>({append(first,last){this.firstChild=first;this.lastChild=last;},setAttribute(){}}),
+        body:{append:card=>cards.push(card)}
+    };
+    const hud=vm.createContext({document,setTimeout:fn=>timers.push(fn)});
+    const show=vm.runInContext(fs.readFileSync(path.join(WALK,'life-hud.js'),'utf8')+'\nwalkNotice',hud);
+    show('Задача','+15');
+    show('Желание','+10');
+    assert.equal(cards[0].firstChild.textContent,'Задача');
+    timers.shift()();
+    assert.equal(cards[0].hidden,true);
+    show('Копилка','+5');
+    timers.shift()();
+    assert.equal(cards[0].firstChild.textContent,'Желание');
+    timers.shift()();
+    timers.shift()();
+    assert.equal(cards[0].lastChild.textContent,'+5');
+    timers.shift()();
+    assert.equal(cards.length,1);
+    assert.equal(cards[0].hidden,true);
+    assert.equal(timers.length,0);
+});

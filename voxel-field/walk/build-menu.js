@@ -297,7 +297,7 @@
 .bm-head{display:flex;align-items:center;gap:8px;touch-action:none}
 .bm-seg{position:relative;display:grid;grid-template-columns:1fr 1fr;background:#e9ede2;border-radius:14px;padding:3px;min-width:min(300px,56vw)}
 .bm-seg button{position:relative;z-index:1;display:flex;align-items:center;justify-content:center;gap:7px;min-height:40px;padding:4px 14px;border:0;background:none;border-radius:11px;font-size:15px;font-weight:800;transition:color .2s}
-.bm-seg button[aria-selected=true]{color:#fff}
+#bm .bm-seg button[aria-selected=true]{color:#fff;font-weight:750}
 .bm-seg-thumb{position:absolute;z-index:0;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);border-radius:11px;background:var(--bm-green);box-shadow:0 2px 6px #2a5a3a55;transition:transform .28s cubic-bezier(.3,.9,.3,1.1)}
 .bm-seg[data-on=furn] .bm-seg-thumb{transform:translateX(100%)}
 .bm-other{display:flex;gap:4px;margin-left:auto}
