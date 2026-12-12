@@ -4,6 +4,8 @@
 // Ставятся в режиме разработчика (city-editor.js, вкладка «Готовые дома»). Авторы — в models/CREDITS.md.
 //   f — «European building facades», bean (alwayshasbean)
 //   1–4 — «European Buildings Asset Pack 1–4», EddyNL
+//   a — «Asian buildings set», g — «building» (граффити), s — «Low poly street gameready», k — «Monument to the little founders of Kyiv» (скан)
+//   (присланы пользователем 12.12.2026, у a/g/s/k текстуры webp 512–1024, нормали убраны для лёгкости)
 const cityModels=[{"id":"tenement","name":"Доходный дом","pack":"f","w":13.47,"d":8.43,"h":9.75,"solid":true},
     {"id":"narrow","name":"Узкий дом","pack":"f","w":7.85,"d":5.27,"h":9.75,"solid":true},
     {"id":"townhouse","name":"Городской дом","pack":"f","w":8.3,"d":8.03,"h":9.75,"solid":true},
@@ -28,4 +30,12 @@ const cityModels=[{"id":"tenement","name":"Доходный дом","pack":"f","
     {"id":"rotunda","name":"Ротонда","pack":3,"w":5.34,"d":4.68,"h":5.95,"solid":true},
     {"id":"gate","name":"Ворота с оградой","pack":3,"w":6.46,"d":5.83,"h":3.78,"solid":false},
     {"id":"gate2","name":"Ворота","pack":3,"w":7.4,"d":5.07,"h":3.78,"solid":false},
-    {"id":"footbridge","name":"Мостик","pack":3,"w":6.42,"d":1.86,"h":2.56,"solid":false}];
+    {"id":"footbridge","name":"Мостик","pack":3,"w":6.42,"d":1.86,"h":2.56,"solid":false},
+    {"id":"asia-tall","name":"Азиатский дом высокий","pack":"a","w":16.4,"d":14.26,"h":18.36,"solid":true},
+    {"id":"asia-shop","name":"Азиатский дом с лавками","pack":"a","w":16.24,"d":14.16,"h":15.72,"solid":true},
+    {"id":"asia-mid","name":"Азиатский кирпичный дом","pack":"a","w":15.48,"d":12.24,"h":15.13,"solid":true},
+    {"id":"asia-low","name":"Азиатская лавка","pack":"a","w":8.42,"d":12.82,"h":7.94,"solid":true},
+    {"id":"asia-row","name":"Азиатский дом с балконом","pack":"a","w":18.94,"d":9.22,"h":11.16,"solid":true},
+    {"id":"graffiti","name":"Дом с граффити","pack":"g","w":13.2,"d":6.82,"h":11.03,"solid":true},
+    {"id":"street","name":"Кусок улицы (макет)","pack":"s","w":12.2,"d":15.34,"h":6.04,"solid":false},
+    {"id":"monument","name":"Памятник основателям Киева","pack":"k","w":3.94,"d":3.98,"h":1.09,"solid":true}];

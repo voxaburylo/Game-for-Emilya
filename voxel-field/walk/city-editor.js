@@ -192,7 +192,7 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
     const catalog={
         'Улица':[['lamp','🏮','Фонарь'],['bench','🪑','Лавочка'],['bin','🗑️','Урна'],['planter','🌷','Кадка с цветами'],['table','☕','Столик кафе'],['crossing','🦓','Зебра'],['fountain','⛲','Фонтан'],['board','📋','Доска объявлений']],
         'Здания':Object.entries(S).map(([k,s])=>['building:'+k,{shop:'🛒',cafe:'☕',bakery:'🥐',office:'🏢',hospital:'🏥',police:'🚓',fire:'🚒',school:'🏫',house:'🏠'}[k]||'🏠',s.label]),
-        'Готовые дома':[...P.models.values()].map(m=>['model:'+m.id,m.pack===3?(/Ворота/.test(m.name)?'🚧':/Мостик/.test(m.name)?'🌉':'⛩️'):'🏛️',m.name]),
+        'Готовые дома':[...P.models.values()].map(m=>['model:'+m.id,m.pack==='k'?'🗿':m.pack==='s'?'🛣️':m.pack==='a'?'🏮':m.pack===3?(/Ворота/.test(m.name)?'🚧':/Мостик/.test(m.name)?'🌉':'⛩️'):'🏛️',m.name]),
         'Дороги':[['road:asphalt','🛣️','Дорога'],['road:lane','🛤️','Узкая дорога'],['road:dirt','🟫','Грунтовка'],['road:path','🚶','Тротуар'],['road:trail','👣','Тропинка']],
         'Знаки':Object.entries(P.signKinds).map(([k,n])=>['sign:'+k,'🚸',n]),
         'Площади':[['area:cobble','🧱','Брусчатка'],['area:pavers','▦','Плитка'],['area:asphalt','⬛','Асфальт']],
