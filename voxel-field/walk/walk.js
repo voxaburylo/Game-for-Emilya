@@ -1451,6 +1451,10 @@ ${groveShader}
     const stepSoil=soilFootsteps(earth);
     const ambience=createAmbience(THREE,scene,world,ground,riverLevel,earth);
     globalThis.walkAmbience=ambience;   // для проверки звуков
+    // Дикие птицы (birds.js): воробьи, голуби, вороны, утки, стаи скворцов.
+    const birds=createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,
+        call:(kind,bird,p,loud)=>ambience.birdCall(kind,bird,camera,loud)});
+    globalThis.walkBirds=birds;   // для проверки
     let last=0, elapsed=0, stuck=0,strideSpeed=0,runningGait=false;
     const route={for:null,gx:0,gz:0,points:[],retried:false};
     // Остальные препятствия: стены (кроме проёмов с дверью), ферма, мебель, деревья
@@ -1750,7 +1754,7 @@ ${groveShader}
         fishing.positionReward((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2,now/1000);
         if(rewardPoint.z<1)globalThis.Mood?.place((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2);else globalThis.Mood?.place(NaN,NaN);
         updateBuiltGrid();
-        walker.value.copy(p);ambience.update(dt,elapsed,p,dt>0?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0,depthHere>.05);followSun(freeCam?camFocus:p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        walker.value.copy(p);ambience.update(dt,elapsed,p,dt>0?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);followSun(freeCam?camFocus:p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Пока открыта большая карта районов (она рисует свой 3D-мир), игру под тёмным фоном не перерисовываем.
         if(!document.querySelector('#district-map[open]'))renderer.render(scene,camera);
         requestAnimationFrame(frame);

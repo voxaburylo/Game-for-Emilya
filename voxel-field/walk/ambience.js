@@ -43,11 +43,12 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth){
         const windFilter=audio.createBiquadFilter();windFilter.type='lowpass';windFilter.frequency.value=1800;windFilter.connect(windGain);
         bed('river-loop',riverFilter,null);bed('wind-loop',windFilter,null);
         for(const name of Object.keys(stepSets))load('steps-'+name);
+        for(const name of Object.keys(birdSounds))load(name);
     }
     window.addEventListener('pointerdown',start,{passive:true});
     window.addEventListener('keydown',start);
 
-    function chirp(){
+    function chirp(into){
         const t=audio.currentTime,notes=2+Math.floor(Math.random()*4),base=2300+Math.random()*1900;
         const pan=audio.createStereoPanner?audio.createStereoPanner():null;
         for(let i=0;i<notes;i++){
@@ -55,10 +56,33 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth){
             o.type='sine';o.frequency.setValueAtTime(base*(1+.15*Math.random()),at);
             o.frequency.exponentialRampToValueAtTime(base*(.7+.6*Math.random()),at+.08);
             g.gain.setValueAtTime(0,at);g.gain.linearRampToValueAtTime(.035,at+.012);g.gain.exponentialRampToValueAtTime(.0005,at+.09);
-            o.connect(g);if(pan){g.connect(pan);}else g.connect(master);
+            o.connect(g);if(into)g.connect(into);else if(pan){g.connect(pan);}else g.connect(master);
             o.start(at);o.stop(at+.1);
         }
-        if(pan){pan.pan.value=Math.random()*1.6-.8;pan.connect(master);}
+        if(pan&&!into){pan.pan.value=Math.random()*1.6-.8;pan.connect(master);}
+    }
+    // Calls of the birds that live around the player (birds.js). Each recording holds
+    // several calls one after another; [start, length] of each call in seconds.
+    // Without a recording, small birds fall back to the synthesized chirp.
+    const birdSounds={};
+    const birdFile={sparrow:'bird-sparrow',starling:'bird-sparrow',pigeon:'bird-pigeon',crow:'bird-crow',drake:'bird-duck',duck:'bird-duck',wings:'bird-wings'};
+    const birdPan=new THREE.Vector3();
+    function birdCall(kind,bird,camera,loud){
+        if(!audio||muted)return;
+        const dist=camera?birdPan.set(bird.x,bird.y,bird.z).distanceTo(camera.position):10;
+        const level=Math.min(1,6/Math.max(3,dist))*(loud?1.2:.8);
+        if(level<.08)return;
+        const name=birdFile[kind],buffer=buffers[name],parts=birdSounds[name];
+        const out=audio.createGain(),pan=audio.createStereoPanner?audio.createStereoPanner():null;
+        if(pan&&camera){birdPan.set(bird.x,bird.y,bird.z).applyMatrix4(camera.matrixWorldInverse);pan.pan.value=Math.max(-.85,Math.min(.85,birdPan.x/Math.max(2,-birdPan.z+2)));}
+        // far birds sound softer and duller
+        const f=audio.createBiquadFilter();f.type='lowpass';f.frequency.value=2500+12000*Math.min(1,6/Math.max(3,dist));
+        out.gain.value=level;f.connect(out);if(pan)out.connect(pan).connect(master);else out.connect(master);
+        if(buffer&&parts){
+            const [at,len]=parts[Math.floor(Math.random()*parts.length)];
+            const src=audio.createBufferSource();src.buffer=buffer;src.playbackRate.value=.94+Math.random()*.12;
+            src.connect(f);src.start(audio.currentTime,at,len);
+        }else if(kind==='sparrow'||kind==='starling')chirp(f,level);
     }
     // What is underfoot: floors and paths the player built, garden beds, the town's
     // streets and bridges, otherwise grass.
@@ -171,5 +195,5 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth){
         nextBird-=dt;if(nextBird<=0){chirp();nextBird=2.5+Math.random()*6;}
         if(pace>.3){stepClock+=dt*pace*1.15;if(stepClock>1){stepClock=0;footstep(p,wet,pace);}}else stepClock=.7;
     }
-    return {update,surfaceAt,get loaded(){return Object.keys(buffers);}};
+    return {update,surfaceAt,birdCall,get loaded(){return Object.keys(buffers);}};
 }
