@@ -284,7 +284,10 @@ const cityPlan=(()=>{
         const keepOut=[[21,38,10,15],[21,34,0,5]];
         return {v:1,items:items.filter(o=>o.t!=='lamp'||!keepOut.some(([x0,x1,z0,z1])=>o.x>x0&&o.x<x1&&o.z>z0&&o.z<z1))};
     }
-    const kinds=['lamp','bench','bin','planter','table','crossing','fountain','board','building','area','road','model'];
+    const kinds=['lamp','bench','bin','planter','table','crossing','fountain','board','building','area','road','model','sign'];
+    // Road signs (drawn like the real European ones on a grey post).
+    const signKinds={stop:'Стоп',giveway:'Уступи дорогу',main:'Главная дорога',noentry:'Въезд запрещён',speed20:'Ограничение 20',speed40:'Ограничение 40',
+        crossing:'Пешеходный переход',children:'Осторожно, дети',parking:'Парковка',bus:'Остановка автобуса',oneway:'Одностороннее движение',noparking:'Стоянка запрещена'};
     // Ready-made houses from Sketchfab (city-models.js): footprint from the catalogue.
     const models=new Map((typeof cityModels==='undefined'?[]:cityModels).map(m=>[m.id,m]));
     const dims=o=>o.t==='model'?models.get(o.m):o;
@@ -300,8 +303,12 @@ const cityPlan=(()=>{
                 if(walls.includes(o.wall))it.wall=o.wall;
             }else if(o.t==='area'){
                 Object.assign(it,{k:areaKinds[o.k]?o.k:'pavers',w:num(o.w,8,1,120),d:num(o.d,8,1,120)});
+            }else if(o.t==='sign'){
+                it.k=signKinds[o.k]?o.k:'stop';
             }else if(o.t==='model'){
                 if(!models.has(o.m))continue;it.m=o.m;
+                // What the house is inside (a shop, the police…): then it has a door to go in.
+                if(styles[o.use]){it.use=o.use;it.name=String(o.name??styles[o.use].name??'').replace(/[<>]/g,'').slice(0,24);}
             }else if(o.t==='road'){
                 const pts=(Array.isArray(o.pts)?o.pts:[]).slice(0,200).map(p=>[num(p?.[0]),num(p?.[1])]);
                 if(pts.length<2)continue;
@@ -410,7 +417,7 @@ const cityPlan=(()=>{
         setLayout(saved?.layout||defaultLayout());
     }
     return {level,deckY,pad,street,key,samples,roads,dirt,bridges,ends,bridge,B0,B1,bdir,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,collide,nearest,near,inBound,
-        styles,walls,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
+        styles,walls,signKinds,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
         get layout(){return layout;},get revision(){return revision;}};
 })();
 
@@ -424,18 +431,24 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
         const t=loader.load(url);t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;
         texCache.set(url,t);return t;
     }
+    // Relief maps (normal maps): Poly Haven ones for the walls, the paving's made from its own photo.
+    function texN(url){
+        if(texCache.has(url))return texCache.get(url);
+        const t=loader.load(url);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;texCache.set(url,t);return t;
+    }
+    const relief=(name,k=1)=>({normalMap:texN('city/relief/'+name+'_nor.webp'),normalScale:new THREE.Vector2(k,k)});
     const lambert=(o)=>new THREE.MeshLambertMaterial(o);
     const mat={
-        asphalt:lambert({map:tex('city/asphalt.jpg'),color:0xe2e2e2,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),
+        asphalt:lambert({map:tex('city/asphalt.jpg'),...relief('asphalt',.8),color:0xe2e2e2,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),
         paint:lambert({color:0xf2f2ec,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4}),
-        pavers:lambert({map:tex('city/pavers.jpg'),color:0xd8d4cc,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),
-        cobble:lambert({map:tex('city/cobble.jpg'),color:0xd0c8bc,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),
+        pavers:lambert({map:tex('city/pavers.jpg'),...relief('pavers',1.3),color:0xd8d4cc,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),
+        cobble:lambert({map:tex('city/cobble.jpg'),...relief('cobble',1.5),color:0xd0c8bc,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),
         curb:lambert({color:0xb9b6ae}),
-        stone:lambert({map:tex('decor/castle_brick_02_white.jpg'),color:0xcfc6b8,side:THREE.DoubleSide}),
+        stone:lambert({map:tex('decor/castle_brick_02_white.jpg'),...relief('castle_brick_02_white'),color:0xcfc6b8,side:THREE.DoubleSide}),
         iron:lambert({color:0x2e3a36}),
         wood:lambert({map:tex('furniture/tex/oak_veneer_01_Diffuse.jpg'),color:0xb08560}),
         glass:new THREE.MeshPhongMaterial({color:0x37505c,specular:0x9fb8c4,shininess:90}),
-        roof:lambert({color:0x5b5e60}),
+        roof:lambert({map:tex('city/relief/tarred_gravel.webp'),...relief('tarred_gravel',1.2),color:0xd6d6d6}),
         water:new THREE.MeshPhongMaterial({color:0x4f9db0,transparent:true,opacity:.78,shininess:120,specular:0xffffff,depthWrite:false}),
         spray:new THREE.MeshBasicMaterial({color:0xdff3f8,transparent:true,opacity:.45,depthWrite:false}),
         bulb:new THREE.MeshBasicMaterial({color:0xfff0c4}),
@@ -615,10 +628,18 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
         const w=o.w,d=o.d,base=baseOf(o,w,d)+.05,big=!!st.big;
         const g=new THREE.Group();g.position.set(o.x,base,o.z);g.rotation.y=o.r;
         // In the group, the front is +z, width along x.
-        const walls=new THREE.Mesh(boxGeo(w,b.h,d,b.wallSize),lambert({map:tex('decor/'+b.wall+'.jpg')}));walls.position.y=b.h/2;g.add(walls);
-        const trim=lambert({color:b.trim}),tm=merger(),gm=merger(),rm=merger();
+        const tm=merger();
+        const wallMat=lambert({map:tex('decor/'+b.wall+'.jpg'),...relief(b.wall,1.4)});
+        const walls=new THREE.Mesh(boxGeo(w,b.h,d,b.wallSize),wallMat);walls.position.y=b.h/2;walls.castShadow=walls.receiveShadow=true;g.add(walls);
+        // A parapet round the flat roof, in the wall's own stone, standing on the cornice.
+        const pm=merger(),pw=.25,ph=.7,py=b.h+.225+ph/2;
+        for(const s of [-1,1]){pm.box(w+.4,ph,pw,0,py,s*(d/2+.2-pw/2),0,b.wallSize);pm.box(pw,ph,d+.4-2*pw,s*(w/2+.2-pw/2),py,0,0,b.wallSize);}
+        tm.box(w+.5,.08,pw+.1,0,py+ph/2+.04,d/2+.2-pw/2);tm.box(w+.5,.08,pw+.1,0,py+ph/2+.04,-(d/2+.2-pw/2));
+        tm.box(pw+.1,.08,d+.4,w/2+.2-pw/2,py+ph/2+.04,0);tm.box(pw+.1,.08,d+.4,-(w/2+.2-pw/2),py+ph/2+.04,0);
+        {const pmesh=pm.mesh(wallMat,g);if(pmesh){pmesh.matrixAutoUpdate=true;pmesh.castShadow=true;}}
+        const trim=lambert({color:b.trim}),gm=merger(),rm=merger();
         tm.box(w+.12,.45,d+.12,0,.22,0);tm.box(w+.4,.35,d+.4,0,b.h+.05,0);
-        rm.box(w-.2,.2,d-.2,0,b.h+.3,0);
+        rm.box(w-.2,.2,d-.2,0,b.h+.3,0,0,3);
         const floors=Math.max(1,Math.round(b.h/3.4)),fh=b.h/floors,fz=d/2;
         const glassBox=(ww,hh,x,y,z,ry=0)=>{gm.box(ww,hh,.06,x,y,z,ry);};
         const frame=(ww,hh,x,y,z,ry=0)=>{
@@ -749,6 +770,49 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
         return {obj:boardG};
     }
 
+    // ---------- road signs ----------
+    const signFaces=new Map();
+    function signFace(k){
+        if(signFaces.has(k))return signFaces.get(k);
+        const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
+        const red='#c8202a',blue='#1f5fae',W='#ffffff',K='#1b1b1b',Y='#f4c21b';
+        const poly=(pts,fill,stroke,lw)=>{g.beginPath();pts.forEach(([x,y],i)=>i?g.lineTo(x,y):g.moveTo(x,y));g.closePath();if(fill){g.fillStyle=fill;g.fill();}if(stroke){g.lineWidth=lw;g.strokeStyle=stroke;g.stroke();}};
+        const circle=(r,fill)=>{g.beginPath();g.arc(128,128,r,0,7);g.fillStyle=fill;g.fill();};
+        const text=(t,size,color,y=128)=>{g.fillStyle=color;g.font=`800 ${size}px Arial,sans-serif`;g.textAlign='center';g.textBaseline='middle';g.fillText(t,128,y);};
+        const square=fill=>{g.fillStyle=W;g.beginPath();g.roundRect(14,14,228,228,22);g.fill();g.fillStyle=fill;g.beginPath();g.roundRect(24,24,208,208,16);g.fill();};
+        const walker=(x,y,s,color)=>{g.save();g.translate(x,y);g.scale(s,s);g.fillStyle=g.strokeStyle=color;g.lineCap='round';g.lineWidth=9;
+            g.beginPath();g.arc(4,-42,10,0,7);g.fill();g.beginPath();g.moveTo(2,-28);g.lineTo(-4,6);g.moveTo(-4,6);g.lineTo(-20,40);g.moveTo(-4,6);g.lineTo(14,38);
+            g.moveTo(0,-20);g.lineTo(-20,-2);g.moveTo(0,-20);g.lineTo(20,-6);g.stroke();g.restore();};
+        if(k==='stop'){const p=[];for(let i=0;i<8;i++){const a=Math.PI/8+i*Math.PI/4;p.push([128+118*Math.cos(a),128+118*Math.sin(a)]);}poly(p,W);
+            const q=[];for(let i=0;i<8;i++){const a=Math.PI/8+i*Math.PI/4;q.push([128+108*Math.cos(a),128+108*Math.sin(a)]);}poly(q,red);text('STOP',66,W);}
+        else if(k==='giveway'){poly([[12,30],[244,30],[128,236]],red);poly([[48,50],[208,50],[128,190]],W);}
+        else if(k==='main'){poly([[128,6],[250,128],[128,250],[6,128]],W);poly([[128,40],[216,128],[128,216],[40,128]],Y);}
+        else if(k==='noentry'){circle(120,W);circle(110,red);g.fillStyle=W;g.fillRect(48,110,160,36);}
+        else if(k==='speed20'||k==='speed40'){circle(120,W);circle(112,red);circle(86,W);text(k.slice(5),104,K,134);}
+        else if(k==='crossing'){square(blue);poly([[128,42],[222,206],[34,206]],W);g.fillStyle=K;for(let i=0;i<4;i++)g.fillRect(70+i*32,186,18,10);walker(128,140,.95,K);}
+        else if(k==='children'){poly([[128,10],[248,222],[8,222]],red);poly([[128,46],[214,200],[42,200]],W);walker(104,150,.8,K);walker(150,158,.62,K);}
+        else if(k==='parking'){square(blue);text('P',170,W,138);}
+        else if(k==='bus'){square(blue);g.fillStyle=W;g.beginPath();g.roundRect(64,70,128,92,14);g.fill();g.fillStyle=blue;g.fillRect(76,82,104,40);g.fillStyle=W;g.fillRect(126,82,4,40);
+            g.beginPath();g.arc(88,170,13,0,7);g.arc(168,170,13,0,7);g.fill();text('A',40,W,206);}
+        else if(k==='oneway'){square(blue);poly([[128,46],[188,112],[150,112],[150,210],[106,210],[106,112],[68,112]],W);}
+        else if(k==='noparking'){circle(120,red);circle(104,blue);g.save();g.translate(128,128);g.rotate(Math.PI/4);g.fillStyle=red;g.fillRect(-106,-13,212,26);g.restore();}
+        const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;
+        const m=new THREE.MeshLambertMaterial({map:t,transparent:true,alphaTest:.5});shared.add(m);
+        signFaces.set(k,m);return m;
+    }
+    const signPost=lambert({color:0x8d9396}),signBack=lambert({color:0x9aa0a3});shared.add(signPost).add(signBack);
+    const signPostGeo=new THREE.CylinderGeometry(.04,.04,2.6,10);
+    function makeSign(o){
+        const g=new THREE.Group();g.position.set(o.x,surface(o.x,o.z)-.03,o.z);g.rotation.y=o.r;
+        const post=new THREE.Mesh(signPostGeo,signPost);post.position.y=1.3;post.userData.sharedGeo=true;post.castShadow=true;g.add(post);
+        const face=new THREE.Mesh(new THREE.PlaneGeometry(.72,.72),signFace(o.k));face.position.set(0,2.32,.055);g.add(face);
+        // The back: a grey plate of the same shape (the face texture, darkened).
+        const back=new THREE.Mesh(new THREE.PlaneGeometry(.72,.72),new THREE.MeshLambertMaterial({map:signFace(o.k).map,color:0x3a3d3f,transparent:true,alphaTest:.5}));
+        back.position.set(0,2.32,.045);back.rotation.y=Math.PI;g.add(back);
+        g.userData.cityItem=o.id;
+        return {obj:g};
+    }
+
     // ---------- ready-made houses (Sketchfab, city-models.js) ----------
     const modelLoads=new Map();
     function modelScene(id){
@@ -765,7 +829,28 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
         const M=P.models.get(o.m),g=new THREE.Group();
         g.position.set(o.x,baseOf(o,M.w,M.d),o.z);g.rotation.y=o.r;g.userData.cityItem=o.id;
         modelScene(o.m).then(s=>{if(s)g.add(s.clone());});
-        return {obj:g};
+        if(!o.use)return {obj:g};
+        // A door in the middle of the front: no leaf of its own (the model draws its door),
+        // the same way in as the town's other houses (shops, police, school…).
+        const st=P.styles[o.use],[ox,oz]=P.rot(0,1,o.r),fz=M.d/2;
+        const hinge=new THREE.Group();g.add(hinge);
+        const door={b:{...st,s:o.use,id:o.id,name:o.name||st.name||st.label},hinge,x:o.x+ox*fz,z:o.z+oz*fz,ox,oz,s:oz>=0?1:-1,open:0,id:o.id};
+        return {obj:g,door};
+    }
+    // A look at one thing of the catalogue, for the pictures on the developer mode's buttons.
+    function preview(k){
+        const item={id:'preview',x:0,z:0,r:0};
+        const centre=obj=>{obj.position.set(0,0,0);obj.rotation.set(0,0,0);return obj;};
+        if(k.startsWith('building:')){const s=k.slice(9),st=P.styles[s];return Promise.resolve(centre(makeBuilding({...item,t:'building',s,name:st.name,w:st.w,d:st.d,h:st.h}).obj));}
+        if(k.startsWith('model:'))return modelScene(k.slice(6)).then(s=>s?s.clone():null);
+        if(k==='fountain')return Promise.resolve(centre(makeFountain(item).obj));
+        if(k==='board')return Promise.resolve(centre(makeBoard(item).obj));
+        if(k.startsWith('sign:'))return Promise.resolve(centre(makeSign({...item,k:k.slice(5)}).obj));
+        const K=smallKinds[k];if(!K)return Promise.resolve(null);
+        const fromParts=parts=>{const g=new THREE.Group();for(const p of parts){const m=new THREE.Mesh(p.geometry,p.material);m.applyMatrix4(p.matrix);m.userData.sharedGeo=true;g.add(m);}g.scale.setScalar(K.scale||1);return g;};
+        const extra=()=>K.extra?K.extra():[];
+        if(!K.url||!gltf)return Promise.resolve(fromParts([...K.stand(),...extra()]));
+        return new Promise(ok=>gltf.load(K.url,gl=>{gl.scene.updateMatrixWorld(true);const parts=[];gl.scene.traverse(o=>{if(o.isMesh)parts.push({geometry:o.geometry,material:o.material,matrix:o.matrixWorld.clone()});});ok(fromParts([...parts,...extra()]));},undefined,()=>ok(fromParts([...K.stand(),...extra()]))));
     }
 
     // ---------- roads and squares of the layout ----------
@@ -799,9 +884,24 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
         if(K.lift>.06){
             const ring=[];for(let i=0;i<nx;i++)ring.push(at(i,0));for(let j=0;j<nz;j++)ring.push(at(nx,j));for(let i=nx;i>0;i--)ring.push(at(i,nz));for(let j=nz;j>0;j--)ring.push(at(0,j));
             const cp=[],ci=[];
-            ring.forEach(([x,z],k)=>{const y=ground(x,z);cp.push(x,y+K.lift,z,x,y-.08,z);const a=k*2,b=((k+1)%ring.length)*2;ci.push(a,a+1,b,b,a+1,b+1);});
+            ring.forEach(([x,z],k)=>{const y=ground(x,z);cp.push(x,y+K.lift+.025,z,x,y-.08,z);const a=k*2,b=((k+1)%ring.length)*2;ci.push(a,a+1,b,b,a+1,b+1);});
             const cg=new THREE.BufferGeometry();cg.setAttribute('position',new THREE.Float32BufferAttribute(cp,3));cg.setIndex(ci);cg.computeVertexNormals();
             const curbMat=mat.curb.clone();curbMat.side=THREE.DoubleSide;g.add(new THREE.Mesh(cg,curbMat));
+            // A stone border along the edge, a little above the paving: the kerb's top.
+            const bp=[],bi=[],inset=.24;
+            const loc=[];for(let i=0;i<nx;i++)loc.push([-o.w/2+o.w*i/nx,-o.d/2]);for(let j=0;j<nz;j++)loc.push([o.w/2,-o.d/2+o.d*j/nz]);
+            for(let i=nx;i>0;i--)loc.push([-o.w/2+o.w*i/nx,o.d/2]);for(let j=nz;j>0;j--)loc.push([-o.w/2,-o.d/2+o.d*j/nz]);
+            const cl=(v,m)=>Math.max(-m,Math.min(m,v));
+            loc.forEach(([lx,lz],k)=>{
+                const [ax,az]=P.rot(lx,lz,o.r),[bx,bz]=P.rot(cl(lx,o.w/2-inset),cl(lz,o.d/2-inset),o.r);
+                const x1=o.x+ax,z1=o.z+az,x2=o.x+bx,z2=o.z+bz;
+                bp.push(x1,ground(x1,z1)+K.lift+.025,z1,x2,ground(x2,z2)+K.lift+.025,z2);
+                const a=k*2,b=((k+1)%loc.length)*2;bi.push(a,b,a+1,a+1,b,b+1);
+            });
+            const bg=new THREE.BufferGeometry();bg.setAttribute('position',new THREE.Float32BufferAttribute(bp,3));bg.setIndex(bi);bg.computeVertexNormals();
+            if(bg.attributes.normal.getY(0)<0){bi.reverse();bg.setIndex(bi);bg.computeVertexNormals();}
+            const edge=new THREE.Mesh(bg,mat.curb);edge.receiveShadow=true;g.add(edge);
+
         }
         g.userData.cityItem=o.id;
         return {obj:g};
@@ -932,7 +1032,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
         const baseLine={id:'base',half:S.half,gap:(x,z)=>P.lineGap(baseRoad,x,z)};
         let ri=0;
         for(const o of items){
-            if(!['building','fountain','board','road','area','model'].includes(o.t))continue;
+            if(!['building','fountain','board','road','area','model','sign'].includes(o.t))continue;
             seen.add(o.id);
             const sig=JSON.stringify(o)+(o.t==='road'?roadsSig:o.t==='area'?'':areasSig);
             const old=built.get(o.id);
@@ -940,6 +1040,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
             if(old)dispose(old.obj);
             let made;
             if(o.t==='building')made=makeBuilding(o);
+            else if(o.t==='sign')made=makeSign(o);
             else if(o.t==='fountain')made=makeFountain(o);
             else if(o.t==='board')made=makeBoard(o);
             else if(o.t==='model')made=makeModel(o);
@@ -972,6 +1073,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
             else if(o.t==='model'){const M=P.models.get(o.m);if(M.solid)obstacles.push({x:o.x,z:o.z,hw:M.w/2*.92,hd:M.d/2*.92,rot:o.r});}
             else if(o.t==='fountain')obstacles.push({x:o.x,z:o.z,r:3.14});
             else if(o.t==='board')obstacles.push({x:o.x,z:o.z,hw:BD.w/2+.06,hd:BD.d/2+.06,rot:o.r});
+            else if(o.t==='sign')obstacles.push({x:o.x,z:o.z,r:.12});
         }
         for(const p of layout.plants||[]){const K=P.plantKinds[p[0]];if(K.solid)obstacles.push({x:p[1],z:p[2],r:K.src==='rock'?1.1*P.plantLook(p).s:K.solid});}
     }
@@ -1194,7 +1296,7 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
         }
         return null;
     }
-    return {root,lanes,update,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,
+    return {root,lanes,update,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,preview,disposePreview:dispose,
         get obstacles(){return school?obstacles.concat(school.obstacles):obstacles;},
         set showAll(v){showAll=!!v;},get showAll(){return showAll;},
         get busy(){return !!visit;},get goal(){return goal;}};

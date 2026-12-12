@@ -1445,7 +1445,7 @@ ${groveShader}
     const camFocus=new THREE.Vector3();
     let freeCam=false,buildZoom=1.7,walkPitch=pitch;
     // Режим разработчика: владелец строит город (city-editor.js).
-    const cityDev=createCityEditor(THREE,scene,{city,camera,canvas,ground,message:t=>{hint.textContent=t;hint.hidden=!t;},
+    const cityDev=createCityEditor(THREE,scene,{city,camera,canvas,ground,renderer,message:t=>{hint.textContent=t;hint.hidden=!t;},
         rayAt:e=>{const r=canvas.getBoundingClientRect();ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);return ray;}});
     // Centre of the foundations near the resident, with a zoom that fits them on screen.
     function buildSite(p){

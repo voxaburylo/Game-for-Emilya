@@ -53,7 +53,7 @@ const cityServer=(()=>{
     };
 })();
 
-function createCityEditor(THREE,scene,{city,camera,canvas,ground,message,rayAt}){
+function createCityEditor(THREE,scene,{city,camera,canvas,ground,renderer,message,rayAt}){
     const P=cityPlan;
     const CACHE='riverside.city.v1',DRAFT='riverside.city.draft',FLAG='riverside.city.dev';
     const params=new URLSearchParams(location.search);
@@ -114,6 +114,8 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
 #cdev-list{display:flex;gap:6px;overflow-x:auto;padding-bottom:2px}
 #cdev-list button{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;justify-content:center;min-width:74px;min-height:58px;padding:4px 8px;font-size:12px;line-height:1.15}
 #cdev-list button span{font-size:22px;line-height:1.1}
+#cdev-list button img{width:80px;height:60px;object-fit:cover;border-radius:8px;margin-bottom:3px;display:block}
+@media (max-width:560px){#cdev-list button img{width:64px;height:48px}}
 #cdev-hint{position:absolute;left:50%;transform:translateX(-50%);top:calc(max(8px,env(safe-area-inset-top)) + 62px);background:#22362bde;color:#fff;border-radius:999px;padding:8px 14px;
  font-size:13px;max-width:calc(100vw - 24px);text-align:center}
 #cdev-hint:empty{display:none}
@@ -187,6 +189,7 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
         'Здания':Object.entries(S).map(([k,s])=>['building:'+k,{shop:'🛒',cafe:'☕',bakery:'🥐',office:'🏢',hospital:'🏥',police:'🚓',fire:'🚒',school:'🏫',house:'🏠'}[k]||'🏠',s.label]),
         'Готовые дома':[...P.models.values()].map(m=>['model:'+m.id,m.pack===3?(/Ворота/.test(m.name)?'🚧':/Мостик/.test(m.name)?'🌉':'⛩️'):'🏛️',m.name]),
         'Дороги':[['road:asphalt','🛣️','Дорога'],['road:lane','🛤️','Узкая дорога'],['road:dirt','🟫','Грунтовка'],['road:path','🚶','Тротуар'],['road:trail','👣','Тропинка']],
+        'Знаки':Object.entries(P.signKinds).map(([k,n])=>['sign:'+k,'🚸',n]),
         'Площади':[['area:cobble','🧱','Брусчатка'],['area:pavers','▦','Плитка'],['area:asphalt','⬛','Асфальт']],
         'Кисти':[['brush:grass','🌱','Трава'],['brush:meadow','🌾','Луг'],['brush:flowers','🌼','Цветы'],['brush:fern','🌿','Папоротник'],['brush:bush','🪴','Кусты'],
             ['brush:leafy','🌳','Деревья'],['brush:conifer','🌲','Ели и сосны'],['brush:stone','🪨','Камни'],['brush:boulder','⛰️','Валуны'],['brush:trail','👣','Тропинка'],['brush:erase','🧽','Ластик']],
@@ -200,7 +203,53 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
     const names={lamp:'Фонарь',bench:'Лавочка',bin:'Урна',planter:'Кадка с цветами',table:'Столик кафе',crossing:'Зебра',fountain:'Фонтан',board:'Доска объявлений'};
     function paintCatalog(){
         tabsBox.innerHTML=Object.keys(catalog).map(t=>`<button type="button" data-tab="${t}" aria-pressed="${t===tab}">${t}</button>`).join('');
-        listBox.innerHTML=catalog[tab].map(([k,e,n])=>`<button type="button" data-k="${k}" aria-pressed="${tool===k}"><span>${e}</span>${n}</button>`).join('');
+        listBox.innerHTML=catalog[tab].map(([k,e,n])=>`<button type="button" data-k="${k}" aria-pressed="${tool===k}">${thumbs.get(k)?`<img src="${thumbs.get(k)}" alt="">`:`<span>${e}</span>`}${n}</button>`).join('');
+        for(const [k] of catalog[tab])if(canThumb(k)&&!thumbs.has(k))queueThumb(k);
+    }
+    // ---------- pictures of the real models on the buttons ----------
+    // Each thing is drawn once, in a little scene of its own, into a picture (data URL).
+    // Kept on the device, so they are drawn only the first time (bump v when the looks change).
+    const THUMBS='riverside.city.thumbs.v2',thumbs=new Map(),thumbQueue=[];let thumbBusy=false;
+    try{for(const [k,v] of Object.entries(JSON.parse(localStorage.getItem(THUMBS)||'{}')))thumbs.set(k,v);}catch{}
+    function keepThumbs(){try{localStorage.setItem(THUMBS,JSON.stringify(Object.fromEntries([...thumbs].filter(([,v])=>v))));}catch{}}
+    const canThumb=k=>!!renderer&&!!city.preview&&!k.startsWith('road:')&&!k.startsWith('area:')&&!k.startsWith('brush:')&&k!=='crossing';
+    function queueThumb(k){if(!thumbQueue.includes(k)){thumbQueue.push(k);thumbs.set(k,null);}if(!thumbBusy)nextThumb();}
+    let shot=null;
+    function nextThumb(){
+        const k=thumbQueue.shift();if(!k){thumbBusy=false;return;}
+        thumbBusy=true;
+        city.preview(k).then(obj=>{
+            if(obj){try{thumbs.set(k,drawThumb(obj,k));if(!thumbQueue.length)keepThumbs();}catch(e){console.warn('thumb',k,e);}city.disposePreview?.(obj);}
+            const b=listBox.querySelector(`[data-k="${CSS.escape(k)}"]`);
+            if(b&&thumbs.get(k)){const span=b.querySelector('span');if(span){const img=new Image();img.src=thumbs.get(k);img.alt='';span.replaceWith(img);}}
+            requestAnimationFrame(nextThumb);
+        }).catch(()=>requestAnimationFrame(nextThumb));
+    }
+    function drawThumb(obj,k){
+        if(!shot){
+            const sc=new THREE.Scene();sc.background=new THREE.Color(0xe9efe6);
+            sc.add(new THREE.HemisphereLight(0xffffff,0x8a8f80,1.6));const sun=new THREE.DirectionalLight(0xffffff,1.8);sun.position.set(4,8,6);sc.add(sun);
+            const rt=new THREE.WebGLRenderTarget(160,120,{samples:4});rt.texture.colorSpace=THREE.SRGBColorSpace;
+            const cv=document.createElement('canvas');cv.width=160;cv.height=120;
+            shot={sc,rt,cam:new THREE.PerspectiveCamera(32,160/120,.05,500),cv,px:new Uint8Array(160*120*4)};
+        }
+        const {sc,rt,cam,cv,px}=shot;
+        sc.add(obj);obj.updateMatrixWorld(true);
+        const box=new THREE.Box3().setFromObject(obj),size=box.getSize(new THREE.Vector3()),c=box.getCenter(new THREE.Vector3());
+        let r=Math.max(size.x,size.y*1.1,size.z)*.5||1;
+        if(k.startsWith('sign:')){c.set(0,2.2,0);r=.62;}   // the plate, not the whole post
+        const dist=r/Math.tan(16*Math.PI/180)*1.15;
+        const dir=k.startsWith('sign:')?new THREE.Vector3(.15,.12,1).normalize():new THREE.Vector3(.75,.55,1).normalize();
+        cam.position.copy(c).addScaledVector(dir,dist);cam.near=dist/50;cam.far=dist*4;cam.updateProjectionMatrix();cam.lookAt(c);
+        const prev=renderer.getRenderTarget(),tone=renderer.toneMapping,sh=renderer.shadowMap.autoUpdate;
+        renderer.shadowMap.autoUpdate=false;
+        renderer.setRenderTarget(rt);renderer.clear();renderer.render(sc,cam);
+        renderer.readRenderTargetPixels(rt,0,0,160,120,px);
+        renderer.setRenderTarget(prev);renderer.shadowMap.autoUpdate=sh;renderer.toneMapping=tone;
+        sc.remove(obj);
+        const ctx=cv.getContext('2d'),img=ctx.createImageData(160,120);
+        for(let y=0;y<120;y++)img.data.set(px.subarray((119-y)*640,(120-y)*640),y*640);
+        ctx.putImageData(img,0,0);return cv.toDataURL('image/webp',.85);
     }
     tabsBox.onclick=e=>{const t=e.target.closest('[data-tab]')?.dataset.tab;if(t){tab=t;paintCatalog();}};
     listBox.onclick=e=>{const k=e.target.closest('[data-k]')?.dataset.k;if(!k)return;setTool(tool===k?null:k);};
@@ -241,10 +290,18 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
         const l=new(closed?THREE.LineLoop:THREE.Line)(g,markMat);l.renderOrder=20;marks.add(l);
     }
     function dot(x,z,end){const m=new THREE.Mesh(dotGeo,end?dotEnd:dotMat);m.position.set(x,city.surface(x,z)+.3,z);m.renderOrder=21;marks.add(m);}
-    const radius={lamp:.8,bench:1.1,bin:.6,planter:1,table:1.1,crossing:3.3,fountain:3.6,board:1.6};
+    const radius={lamp:.8,bench:1.1,bin:.6,planter:1,table:1.1,crossing:3.3,fountain:3.6,board:1.6,sign:.6};
+    // The blue handle in front of the selected thing: drag it round to turn the thing.
+    function handleOf(o){
+        if(!o||o.t==='road')return null;
+        const reach=o.t==='building'||o.t==='area'||o.t==='model'?P.dims(o).d/2+2.6:(radius[o.t]||1)+1.3;
+        const [dx,dz]=P.rot(0,reach,o.r);return {x:o.x+dx,z:o.z+dz,reach};
+    }
     function paintSelection(){
         clearMarks();
         const o=selected&&find(selected);
+        const h=handleOf(o);
+        if(h){loop([[o.x,o.z],[h.x,h.z]]);dot(h.x,h.z,true);}
         if(o){
             if(o.t==='road'){const s=P.smoothLine(o.pts);loop(s.map(p=>[p.x,p.z]));o.pts.forEach(([x,z],i)=>dot(x,z,i===0||i===o.pts.length-1));}
             else if(o.t==='building'||o.t==='area'||o.t==='model'){
@@ -298,13 +355,17 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
 <div class="row">${rotRow}${tail}</div>`;
         }else if(o.t==='model'){
             const M=P.models.get(o.m);
-            selBox.innerHTML=`<div class="title">${M.name} · ${M.w.toFixed(0)}×${M.d.toFixed(0)} м</div><div style="font-weight:500;font-size:13px">Жёлтая чёрточка показывает, куда смотрит фасад. Тяни, чтобы сдвинуть.</div><div class="row">${rotRow}${tail}</div>`;
+            const use=o.use?S[o.use].label:'ничего (просто дом)';
+            selBox.innerHTML=`<div class="title">${M.name} · ${M.w.toFixed(0)}×${M.d.toFixed(0)} м</div><div style="font-weight:500;font-size:13px;text-align:center">Синий кружок — тяни, чтобы крутить. Сам дом тяни, чтобы сдвинуть.</div>
+<div class="row"><button type="button" data-s="use">🚪 Внутри: ${use}</button>${o.use?`<input type="text" maxlength="24" placeholder="Название" value="${(o.name||'').replace(/[<>&"]/g,'')}">`:''}</div><div class="row">${rotRow}${tail}</div>`;
+            const input=selBox.querySelector('input');
+            if(input)input.onchange=()=>{snapshot();o.name=input.value.replace(/[<>]/g,'').slice(0,24);commit();};
         }else if(o.t==='road'){
             selBox.innerHTML=`<div class="title">${P.roadKinds[o.k].label} · точек ${o.pts.length}</div>
 <div style="font-weight:500;font-size:13px;text-align:center">Тяни жёлтые кружки, чтобы изогнуть дорогу. Тяни саму дорогу, чтобы сдвинуть её целиком.</div>
 <div class="row"><button type="button" data-s="kind">🔁 Вид</button><button type="button" data-s="extend">➕ Продолжить</button><button type="button" data-s="del" class="bad">🗑 Удалить</button><button type="button" data-s="done">✓</button></div>`;
         }else{
-            selBox.innerHTML=`<div class="title">${names[o.t]} · ${deg(o.r)}°</div><div style="font-weight:500;font-size:13px">Тяни, чтобы сдвинуть.</div><div class="row">${rotRow}${tail}</div>`;
+            selBox.innerHTML=`<div class="title">${o.t==='sign'?'Знак «'+P.signKinds[o.k]+'»':names[o.t]} · ${deg(o.r)}°</div><div style="font-weight:500;font-size:13px">Тяни, чтобы сдвинуть. Синий кружок — крутить.</div><div class="row">${rotRow}${tail}</div>`;
         }
     }
     selBox.onclick=e=>{
@@ -331,6 +392,8 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
         else if(k==='w'||k==='d'){const lim=o.t==='building'?[4,40]:[1,120];o[k]=Math.max(lim[0],Math.min(lim[1],o[k]+(+v)));}
         else if(k==='h')o.h=Math.max(3,Math.min(30,+(o.h+(+v)*1.7).toFixed(1)));
         else if(k==='style'){const keys=Object.keys(S),i=keys.indexOf(o.s),n=keys[(i+1)%keys.length];if(!o.name||o.name===S[o.s].name)o.name=S[n].name;o.s=n;delete o.wall;}
+        else if(k==='use'){const keys=['',...Object.keys(S)],n=keys[(keys.indexOf(o.use||'')+1)%keys.length];if(n){o.use=n;o.name=S[n].name||S[n].label;}else{delete o.use;delete o.name;}
+            hint(n?'Теперь в этот дом можно зайти: у середины фасада появится кнопка «Войти».':'Это просто дом, зайти в него нельзя.');}
         else if(k==='wall'){const i=P.walls.indexOf(o.wall||S[o.s].wall);o.wall=P.walls[(i+1)%P.walls.length];}
         else if(k==='kind'){
             const keys=Object.keys(o.t==='road'?P.roadKinds:P.areaKinds);o.k=keys[(keys.indexOf(o.k)+1)%keys.length];
@@ -387,6 +450,15 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
             const kind=k.slice(5),size={cobble:[14,12],pavers:[10,3],asphalt:[12,8]}[kind];
             o={t:'area',k:kind,x,z,r:0,w:size[0],d:size[1]};
             if(near&&near.gap<10)o.r=Math.atan2(-near.tz,near.tx);
+        }else if(k.startsWith('sign:')){
+            o={t:'sign',k:k.slice(5),x,z,r:0};
+            // On the verge, facing the cars that come towards it.
+            if(near&&near.gap<6&&near.d>.01){
+                const ux=(x-near.x)/near.d,uz=(z-near.z)/near.d;
+                if(near.gap<.5){o.x=snap(near.x+ux*(near.half+.5));o.z=snap(near.z+uz*(near.half+.5));}
+                // Right-hand traffic: on the right of the road the cars come along −t.
+                const right=(ux*near.tz-uz*near.tx)>0;o.r=right?Math.atan2(-near.tx,-near.tz):Math.atan2(near.tx,near.tz);
+            }
         }else if(k==='crossing'){
             if(!near||near.gap>2||!['asphalt','lane'].includes(near.kind)){hint('Зебру кладут на асфальтовую дорогу: нажми прямо на дорогу.');undo.pop();return;}
             o={t:'crossing',x:snap(near.x),z:snap(near.z),r:Math.atan2(near.tx,near.tz)+Math.PI/2};
@@ -535,6 +607,8 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
         if(tool?.startsWith('brush:')){if(!pt)return false;brushDown(pt);return true;}
         const o=selected&&find(selected);
         if(!o||!pt||tool||road)return false;
+        const h=handleOf(o);
+        if(h&&Math.hypot(h.x-pt.x,h.z-pt.z)<1.3){snapshot();drag={id:o.id,turn:true};return true;}
         if(o.t==='road'){
             const i=o.pts.findIndex(([x,z])=>Math.hypot(x-pt.x,z-pt.z)<1.4);
             if(i>=0){snapshot();drag={id:o.id,point:i};return true;}
@@ -550,7 +624,8 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
         if(stroke){if(pt)brushMove(pt);return;}
         if(!drag||!pt)return;
         const o=find(drag.id);if(!o)return;
-        if(drag.point!==undefined){o.pts[drag.point]=roadPoint(pt,o.id);}
+        if(drag.turn){const a=Math.atan2(pt.x-o.x,pt.z-o.z),step=Math.PI/36;o.r=+((Math.round(a/step)*step+Math.PI*2)%(Math.PI*2)).toFixed(4);}
+        else if(drag.point!==undefined){o.pts[drag.point]=roadPoint(pt,o.id);}
         else{
             const dx=pt.x-drag.from.x,dz=pt.z-drag.from.z;
             if(o.t==='road')o.pts=drag.orig.map(([x,z])=>[+(x+dx).toFixed(2),+(z+dz).toFixed(2)]);
@@ -647,6 +722,7 @@ ${b==='trail'||b==='erase'?'':`<div class="row">${brushDensity.map(([n],i)=>`<bu
     // ---------- entering and leaving ----------
     let view=null;
     function enter(){
+        if(document.body.classList.contains('home-picking'))document.querySelector('#home-pick .hp-later')?.click();   // «выбрать участок» later
         active=true;city.showAll=true;document.body.classList.add('city-dev');ui.hidden=false;marks.visible=true;
         let draft=null;try{draft=JSON.parse(localStorage.getItem(DRAFT)||'null');}catch{}
         if(draft?.layout){P.setLayout(draft.layout);city.setLayout(P.layout);dirty=true;hint('Продолжаю твой несохранённый черновик.');}
