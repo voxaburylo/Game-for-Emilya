@@ -87,7 +87,7 @@ function renderQuality(deviceRatio,mobile,limited=false){
     function sample(dt){
         if(mode==='high'||mode==='ultra'||!(dt>0))return;
         if(warmup>0){warmup-=dt;return;}
-        seconds+=Math.min(dt,.15);frames++;
+        seconds+=Math.min(dt,.5);frames++;
         if(seconds<1.5)return;
         const average=seconds/frames;
         // Isolated tile loads or a shader compilation should not blur the view.
@@ -106,11 +106,12 @@ function attachRenderQuality(renderer,host,mobile){
     const quality=renderQuality(window.devicePixelRatio,mobile,limited);
     const ultra=select.querySelector('option[value="ultra"]');
     if(ultra)ultra.disabled=limited;
-    let mode=graphicsMode();
+    let mode=graphicsMode(),lastFrame=null;
     function apply(){
         if(renderer.getPixelRatio()!==quality.ratio)renderer.setPixelRatio(quality.ratio);
     }
     function resize(){
+        lastFrame=null;
         mode=quality.configure(mode,host.clientWidth,host.clientHeight);
         select.value=mode;apply();
     }
@@ -119,10 +120,16 @@ function attachRenderQuality(renderer,host,mobile){
         mode=select.value;resize();
         try{localStorage.setItem(graphicsKey,mode);}catch{}
     });
-    document.addEventListener('visibilitychange',quality.reset);
+    function resetTiming(){lastFrame=null;quality.reset();}
+    document.addEventListener('visibilitychange',resetTiming);
     resize();
     return {resize,pace(dt,paused){
-        if(paused||document.hidden){quality.reset();return;}
+        if(paused||document.hidden){resetTiming();return;}
+        // Physics clamps long frames to 150 ms. Use elapsed time for persistent
+        // stalls, but require at least three samples per slowdown window.
+        const now=performance.now();
+        if(lastFrame!==null&&dt>=.15)dt=Math.min(.5,(now-lastFrame)/1000);
+        lastFrame=now;
         quality.sample(dt);apply();
     }};
 }
