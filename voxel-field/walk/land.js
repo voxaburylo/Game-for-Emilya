@@ -37,6 +37,15 @@ const landRules=Object.freeze({
     saleSeconds:{city:30,district:45},
     shelf:40,          // сколько вещей помещается на прилавке
     offlineHours:8,    // сколько часов лавка торгует без тебя
+    // Улучшения лавки: цена — во сколько раз дороже самой лавки; полка, скорость покупателей, наценка.
+    levels:[
+        {name:'Простая',shelf:40,speed:1,price:1},
+        {name:'Хорошая',cost:1,shelf:60,speed:.8,price:1.1},
+        {name:'Лучшая в районе',cost:2,shelf:80,speed:.65,price:1.2},
+    ],
+    wearPerSale:1/3,   // износ навеса и прилавка: +1% за каждые 3 проданные вещи
+    repairShare:.3,    // полный ремонт стоит 30% цены лавки
+    sellerHours:24,    // с продавцом лавка торгует без тебя сутки (продавец — 8 ₵ в день в счёте за дом)
 });
 
 function createLand(THREE,scene,{earth,ground,world,message}){
@@ -107,8 +116,9 @@ function createLand(THREE,scene,{earth,ground,world,message}){
             for(const id of data.owned||[])if(homeLots.some(l=>l.id===id)||bizLots.some(l=>l.id===id))owned.add(id);
             for(const [id,s] of Object.entries(data.shops||{})){
                 if(!owned.has(id)||!s||!Object.hasOwn(shopKinds,s.kind))continue;
-                const stock={};for(const [g,n] of Object.entries(s.stock||{}))if(Object.hasOwn(foodStock,g)&&n>0)stock[g]=Math.min(landRules.shelf,n|0);
-                shops[id]={kind:s.kind,stock,till:Math.max(0,s.till|0),sold:Math.max(0,s.sold|0),last:+s.last||Date.now()};
+                const stock={};for(const [g,n] of Object.entries(s.stock||{}))if(Object.hasOwn(foodStock,g)&&n>0)stock[g]=Math.min(landRules.levels.at(-1).shelf,n|0);
+                shops[id]={kind:s.kind,stock,till:Math.max(0,s.till|0),sold:Math.max(0,s.sold|0),last:+s.last||Date.now(),
+                    level:Math.min(landRules.levels.length-1,Math.max(0,s.level|0)),wear:Math.min(100,Math.max(0,+s.wear||0)),seller:!!s.seller};
             }
         }
     }catch{}
@@ -450,7 +460,13 @@ function createLand(THREE,scene,{earth,ground,world,message}){
         if(fish&&/озёр|берег/i.test(l.place))return 1.3;
         return 1;
     }
-    const unitPrice=(l,kind,id)=>Math.max(1,Math.round(foodStock[id].sale*shopKinds[kind].markup*placeBonus(l,id)));
+    const lvl=s=>landRules.levels[s?.level|0]||landRules.levels[0];
+    const shelfOf=s=>lvl(s).shelf;
+    // Потрёпанная лавка торгует медленнее: с 50% износа на четверть, с 90% вдвое. Совсем не закрывается.
+    const wearSlow=s=>(s?.wear||0)>=90?2:(s?.wear||0)>=50?1.25:1;
+    const repairCost=s=>Math.ceil((s?.wear||0)/100*shopKinds[s.kind].price*landRules.repairShare);
+    const upgradeCost=s=>{const next=landRules.levels[(s.level|0)+1];return next?Math.round(shopKinds[s.kind].price*next.cost):0;};
+    const unitPrice=(l,kind,id,s=shops[l.id])=>Math.max(1,Math.round(foodStock[id].sale*shopKinds[kind].markup*placeBonus(l,id)*lvl(s).price));
     function takeFromBag(id,n){
         const f=earth.family,have=earth.quantity(id);n=Math.min(n,have);if(n<1)return 0;
         if(fishIds.includes(id))f.fishUsed[id]+=n;
@@ -458,18 +474,20 @@ function createLand(THREE,scene,{earth,ground,world,message}){
         else f.harvest[id]-=n;
         return n;
     }
-    const interval=l=>landRules.saleSeconds[l.city?'city':'district']*1000;
+    const interval=l=>landRules.saleSeconds[l.city?'city':'district']*1000*lvl(shops[l.id]).speed*wearSlow(shops[l.id]);
     function tick(now=Date.now()){
         let changed=false;
         for(const l of bizLots){
             const s=shops[l.id];if(!s)continue;
             const step=interval(l);
-            if(now-s.last>landRules.offlineHours*3600e3)s.last=now-landRules.offlineHours*3600e3;
+            const hours=s.seller?landRules.sellerHours:landRules.offlineHours;
+            if(now-s.last>hours*3600e3)s.last=now-hours*3600e3;
             while(now-s.last>=step){
                 const id=Object.keys(s.stock).find(k=>s.stock[k]>0);
                 if(!id){s.last=now;break;}
                 s.stock[id]--;if(!s.stock[id])delete s.stock[id];
                 s.till+=unitPrice(l,s.kind,id);s.sold++;s.last+=step;changed=true;
+                s.wear=Math.min(100,(s.wear||0)+landRules.wearPerSale);
                 if(near?.lot===l)popCoins(l,unitPrice(l,s.kind,id));
             }
         }
@@ -487,7 +505,7 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
 #land-dialog h2{margin:0;font-size:19px;flex:1}
 #land-dialog header button{width:40px;height:40px;padding:0;border-radius:50%;font-size:22px;background:#eef1e8;border:0;color:#24302a}
 #land-dialog .ld-body{padding:4px 16px 16px;display:flex;flex-direction:column;gap:8px;font-size:15px;line-height:1.4}
-#land-dialog p{margin:0}#land-dialog small{color:#6b776d}
+#land-dialog h3{margin:8px 0 0;font-size:16px}#land-dialog p{margin:0}#land-dialog small{color:#6b776d}
 #land-dialog .ld-main{border:0;border-radius:999px;padding:11px 20px;min-height:44px;background:#2f6f4f;color:#fff;font:700 15px system-ui}
 #land-dialog .ld-main:disabled{background:#b9c2b5}
 #land-dialog .ld-row{display:flex;align-items:center;gap:10px;padding:9px 12px;border-radius:12px;background:#fff;border:1px solid #dfe3d6;font:600 14px system-ui;color:#24302a;text-align:left}
@@ -546,7 +564,7 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
                     row.append(el('b',null,spec.emoji));const t=el('span',null,spec.name);t.append(el('small',null,spec.note));row.append(t,el('i',null,coinText(spec.price)));
                     row.onclick=()=>{
                         if(shops[l.id]||!earth.pay(spec.price))return;
-                        shops[l.id]={kind,stock:{},till:0,sold:0,last:Date.now()};save();refresh();
+                        shops[l.id]={kind,stock:{},till:0,sold:0,last:Date.now(),level:0,wear:0,seller:false};save();refresh();
                         openLot=interactables.find(i=>i.lot===l)||openLot;
                         message?.(spec.name+' открыта! Выложи товар из рюкзака.');render();
                     };
@@ -561,7 +579,7 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
                 take.onclick=()=>{const n=s.till;if(!n)return;earth.family.coins+=n;s.till=0;earth.touch();save();message?.('Забрали выручку · +₵ '+n+'.');render();};
                 till.append(take);b.append(till);
                 const onShelf=Object.entries(s.stock).filter(([,n])=>n>0),total=onShelf.reduce((a,[,n])=>a+n,0);
-                b.append(el('p',null,total?'На прилавке '+total+' из '+landRules.shelf+'. Покупатель берёт одну вещь примерно раз в '+Math.round(interval(l)/1000)+' с, даже когда тебя нет рядом.':'Прилавок пустой. Выложи товар — и покупатели начнут его брать.'));
+                b.append(el('p',null,total?'На прилавке '+total+' из '+shelfOf(s)+'. Покупатель берёт одну вещь примерно раз в '+Math.round(interval(l)/1000)+' с, даже когда тебя нет рядом.':'Прилавок пустой. Выложи товар — и покупатели начнут его брать.'));
                 if(onShelf.length){const g=el('div','ld-goods');for(const [id,n] of onShelf)g.append(el('span',null,foodStock[id].name+' × '+n+' · '+coinText(unitPrice(l,s.kind,id))));b.append(g);}
                 const bag=Object.keys(foodStock).filter(id=>accepts(s.kind,id)&&earth.quantity(id)>0);
                 b.append(el('p',null,bag.length?'Выложить из рюкзака (цена за штуку здесь, в скобках — по телефону):':'В рюкзаке нет товара для этой лавки. '+spec.note));
@@ -569,15 +587,43 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
                     const n=earth.quantity(id),row=el('button','ld-row');row.type='button';
                     const name=s.kind==='food'&&!cookedIds.includes(id)?'Блюдо: '+foodStock[id].name.toLowerCase():foodStock[id].name;
                     const t=el('span',null,name+' × '+n);row.append(t,el('i',null,coinText(unitPrice(l,s.kind,id))+' ('+foodStock[id].sale+')'));
-                    row.disabled=total>=landRules.shelf;
+                    row.disabled=total>=shelfOf(s);
                     row.onclick=()=>{
-                        const room=landRules.shelf-Object.values(s.stock).reduce((a,v)=>a+v,0);
+                        const room=shelfOf(s)-Object.values(s.stock).reduce((a,v)=>a+v,0);
                         const moved=takeFromBag(id,Math.min(room,earth.quantity(id)));if(!moved)return;
                         if(!total)s.last=Date.now();
                         s.stock[id]=(s.stock[id]||0)+moved;earth.touch();save();rebuildShops();render();
                     };
                     b.append(row);
                 }
+                b.append(el('h3',null,'🛠️ Твоя лавка'));
+                const state=el('div','ld-goods');
+                state.append(el('span',null,'Уровень: '+lvl(s).name),el('span',null,'Состояние: '+Math.round(100-(s.wear||0))+'%'),el('span',null,s.seller?'🧑‍💼 Есть продавец':'Продавца нет'));
+                b.append(state);
+                if((s.wear||0)>=50)b.append(el('p',null,(s.wear>=90?'Навес порван, прилавок шатается: покупатели заходят вдвое реже.':'Навес потрепался: покупатели заходят чуть реже.')+' Почини — и всё станет как новое.'));
+                const fix=repairCost(s);
+                if(fix>0){
+                    const row=el('button','ld-row');row.type='button';row.disabled=coins<fix||(s.wear||0)<5;
+                    const t=el('span',null,'Починить навес и прилавок');t.append(el('small',null,'Износ растёт, пока лавка торгует.'));
+                    row.append(el('b',null,'🔨'),t,el('i',null,coinText(fix)));
+                    row.onclick=()=>{const c=repairCost(s);if(!earth.pay(c))return;s.wear=0;save();message?.('Лавка как новая · потрачено ₵ '+c+'.');render();};
+                    b.append(row);
+                }
+                const up=upgradeCost(s),next=landRules.levels[(s.level|0)+1];
+                if(next){
+                    const row=el('button','ld-row');row.type='button';row.disabled=coins<up;
+                    const t=el('span',null,'Улучшить: «'+next.name+'»');
+                    t.append(el('small',null,'Полка '+next.shelf+' вещей, покупатели чаще, цены +'+Math.round((next.price-1)*100)+'%.'));
+                    row.append(el('b',null,'⬆️'),t,el('i',null,coinText(up)));
+                    row.onclick=()=>{const c=upgradeCost(s);if(!c||!earth.pay(c))return;s.level=(s.level|0)+1;s.wear=0;save();rebuildShops();message?.('Лавка улучшена: «'+lvl(s).name+'»!');render();};
+                    b.append(row);
+                }else b.append(el('p',null,'⭐ Лавка улучшена до самого высокого уровня.'));
+                const hire=el('button','ld-row');hire.type='button';
+                const ht=el('span',null,s.seller?'Отпустить продавца':'Нанять продавца');
+                ht.append(el('small',null,s.seller?'Лавка снова будет торговать без тебя только 8 часов.':'Лавка торгует без тебя целые сутки, а не 8 часов. Зарплата 8 ₵ в день приходит в счёте за дом.'));
+                hire.append(el('b',null,'🧑‍💼'),ht,el('i',null,s.seller?'':'8 ₵/день'));
+                hire.onclick=()=>{s.seller=!s.seller;save();message?.(s.seller?'Продавец нанят.':'Продавец ушёл домой.');render();};
+                b.append(hire);
                 b.append(el('small',null,'Продано всего: '+s.sold+'. Цены — первая прикидка: '+(l.city?'в городе +25%.':placeBonus(l,s.kind==='fish'?'fish':'carrot')>1?'этот район доплачивает за свой товар.':'обычный район.')));
             });
         }

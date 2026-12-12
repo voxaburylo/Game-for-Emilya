@@ -9,6 +9,7 @@ const economyRules=Object.freeze({
     perShop:5,           // ₵ в день за каждую лавку или ресторан
     perLand:3,           // ₵ в день за каждый докупленный кусок земли у дома
     perCoop:2,           // ₵ в день за курятник
+    perSeller:8,         // ₵ в день зарплата продавцу в лавке
     keep:30,             // счёт не трогает последние ₵ кошелька
     maxDays:3,           // если долго не играл, придёт счёт максимум за 3 дня
     dreamXp:60,          // опыт за сбывшуюся мечту
@@ -99,7 +100,7 @@ function createEconomy(earth,{message}={}){
         const land=readJSON('riverside.walk.land.v1')||{},shops=Object.values(land.shops||{});
         const homeExtra=(land.owned||[]).filter(id=>String(id).startsWith('home-')&&id!=='home-1-0').length;
         const coops=(readJSON('riverside.walk.farm.v1')?.coops||[]).length;
-        return {area,shops:shops.length,restaurant:shops.some(s=>s?.kind==='food'),land:homeExtra,coops,coins:family.coins};
+        return {area,shops:shops.length,sellers:shops.filter(s=>s?.seller).length,restaurant:shops.some(s=>s?.kind==='food'),land:homeExtra,coops,coins:family.coins};
     }
     function billParts(s=assets()){
         const parts=[];
@@ -107,6 +108,7 @@ function createEconomy(earth,{message}={}){
         if(s.shops)parts.push(['🏪 Лавки: '+s.shops,s.shops*economyRules.perShop]);
         if(s.land)parts.push(['🌳 Земля: '+s.land+' '+word(s.land,'кусок','куска','кусков'),s.land*economyRules.perLand]);
         if(s.coops)parts.push(['🐔 Курятник',s.coops*economyRules.perCoop]);
+        if(s.sellers)parts.push(['🧑‍💼 Продавцы: '+s.sellers,s.sellers*economyRules.perSeller]);
         return parts.map(([t,n])=>[t,Math.round(n)]).filter(p=>p[1]>0);
     }
     const billTotal=parts=>parts.reduce((a,p)=>a+p[1],0);
