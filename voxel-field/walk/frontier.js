@@ -181,8 +181,15 @@ function createFrontier(world){
 function streamFrontier(field,radius,load,release){
     const active=new Map();
     let centerX,centerZ,queue=[];
+    // A one metre dead band keeps a whole row from churning on a boundary.
+    // The retained window still covers the fog range (2×32−1 or 3×32−1).
+    function center(pos,previous){
+        const offset=pos+.5-previous*field.size;
+        if(previous!==undefined&&offset>=-1&&offset<field.size+1)return previous;
+        return Math.floor((pos+.5)/field.size);
+    }
     function update(x,z){
-        const cx=Math.floor((x+.5)/field.size),cz=Math.floor((z+.5)/field.size);
+        const cx=center(x,centerX),cz=center(z,centerZ);
         if(cx!==centerX||cz!==centerZ){
             centerX=cx;centerZ=cz;queue=[];
             for(const [key,c] of active)if(Math.max(Math.abs(cx-c.cx),Math.abs(cz-c.cz))>radius){
@@ -191,7 +198,9 @@ function streamFrontier(field,radius,load,release){
             for(let j=-radius;j<=radius;j++)for(let i=-radius;i<=radius;i++){
                 const a=cx+i,b=cz+j,k=a+','+b,s=field.size,ox=a*s-.5,oz=b*s-.5;
                 if(active.has(k)||(field.home(ox,oz)&&field.home(ox+s,oz+s)))continue;
-                queue.push({a,b,k,d:i*i+j*j});
+                // After a teleport near a corner, fill the tiles underfoot first.
+                const dx=Math.max(ox-x,x-ox-s,0),dz=Math.max(oz-z,z-oz-s,0);
+                queue.push({a,b,k,d:x>=ox&&x<ox+s&&z>=oz&&z<oz+s?-1:dx*dx+dz*dz});
             }
             queue.sort((a,b)=>a.d-b.d);
         }
