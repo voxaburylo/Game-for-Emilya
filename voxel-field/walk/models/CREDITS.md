@@ -12,6 +12,10 @@ Quaternius created the deer, fox, wolf and husky (and the older stag and horse, 
 
 The fishing rod, reel, guides, line and lightweight catch mesh are original game geometry.
 
+# Resident motions
+
+`motions.json` (wave, pick up, stretch, happy, sad, laugh, lie, eat, cook, typing, phone, wash, drink, hug, hold hand) is motion-capture data from the CMU Graphics Lab Motion Capture Database (subjects 22, 79 and 111), using the BVH conversion by Bruce Hahne. It was retargeted onto the residents' skeleton for the game. The data was obtained from mocap.cs.cmu.edu. The database was created with funding from NSF EIA-0196217. [CMU Motion Capture Database](http://mocap.cs.cmu.edu/) · free for research and commercial use
+
 # Ground textures
 
 The lawn, garden soil, path earth and gravel textures (`ground-grass.webp`, `ground-soil.webp`, `ground-dirt.webp`, `ground-gravel.webp`) are the 1K diffuse maps of `sparse_grass`, `farm_soil`, `stony_dirt_path` and `gravel` from Poly Haven, converted to WebP. `ground-grass-relief.webp` and `ground-soil-relief.webp` pack the normal map (red, green) and height map (blue) of `sparse_grass` and `farm_soil`. [Poly Haven textures, CC0 licence](https://polyhaven.com/textures)

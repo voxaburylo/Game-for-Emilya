@@ -1076,6 +1076,12 @@ ${groveShader}
     resident.rotation.order='YXZ';
     // Живой слой героя: эмоции зовут через AnimLayers.emote(...), взгляд ищем ниже в кадре.
     if(typeof AnimLayers!=='undefined')AnimLayers.hero=person.life;
+    // Объятия и «за руку» из семей: повернуться к партнёру и сыграть движение.
+    addEventListener('riverside:hug',e=>{
+        const d=e.detail||{};
+        if(Number.isFinite(d.x)&&Number.isFinite(d.z))resident.rotation.y=Math.atan2(d.x-resident.position.x,d.z-resident.position.z)+Math.PI;
+        person.gesture?.(d.kind==='hand'?'hand':'hug');
+    });
     const lookPoint=new THREE.Vector3();let lookTimer=0,lookFound=false,walkingGait=false;
     // Каждые 0.3 с ищем, на кого посмотреть: другой игрок ближе 7 м или зверь ближе 6 м.
     function findLook(p){
