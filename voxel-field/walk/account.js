@@ -30,8 +30,18 @@ const Account=(()=>{
     }
     async function signIn(n,password){
         const {data,error}=await client.auth.signInWithPassword({email:await mailFor(n),password});
-        if(error)throw new Error(/invalid/i.test(error.message)?'Неверный ник или пароль':'Не получилось войти. Проверь интернет.');
+        if(error){
+            if(!/invalid/i.test(error.message))throw new Error('Не получилось войти. Проверь интернет.');
+            // Подсказка: такого ника нет (и какой похож) или ник есть, а пароль другой (supabase/login-help.sql).
+            const hint=await nickHint(n);
+            if(hint&&!hint.exists)throw Object.assign(new Error('Такого ника нет.'+(hint.similar?' Может, ты «'+hint.similar+'»?':' Проверь буквы или создай аккаунт.')),{code:'nonick',similar:hint.similar||''});
+            if(hint&&hint.exists)throw Object.assign(new Error('Ник верный, а пароль не подходит. Проверь раскладку и большие буквы (нажми 👁, чтобы увидеть пароль).'),{code:'badpass'});
+            throw new Error('Неверный ник или пароль');
+        }
         user=data.user;await loadProfile();
+    }
+    async function nickHint(n){
+        try{const {data,error}=await client.rpc('nick_hint',{p_nick:cleanNick(n)});return error?null:data;}catch{return null;}
     }
     async function signUp(n,password){
         let res;
@@ -39,7 +49,7 @@ const Account=(()=>{
         catch{throw new Error('Не получилось создать аккаунт. Проверь интернет.');}
         if(res.error){
             let msg='';try{msg=(await res.error.context?.json())?.error||'';}catch{}
-            throw new Error(msg||'Не получилось создать аккаунт. Проверь интернет.');
+            throw Object.assign(new Error(msg||'Не получилось создать аккаунт. Проверь интернет.'),{code:/занят/.test(msg)?'taken':''});
         }
         await signIn(n,password);
     }
@@ -50,7 +60,9 @@ const Account=(()=>{
         return new Promise(resolve=>{
             const box=document.createElement('dialog');box.className='resident-choice account-box';box.setAttribute('aria-labelledby','account-title');
             const form=document.createElement('form');
-            let mode='in';
+            // Кто уже играл на этом устройстве, тому сразу «Войти», новичку — «Создать аккаунт».
+            let known=false;try{known=!!(localStorage.getItem('riverside.nick')||localStorage.getItem('riverside.account.known'));}catch{}
+            let mode=known?'in':'up';
             const title=document.createElement('h1');title.id='account-title';
             const tabs=document.createElement('div');tabs.className='account-tabs';tabs.setAttribute('role','tablist');
             const tabIn=Object.assign(document.createElement('button'),{type:'button',textContent:'Войти'});
@@ -64,6 +76,21 @@ const Account=(()=>{
             const repeat=field('Повтори пароль',pass2);
             const note=document.createElement('p');note.className='account-note';
             const error=document.createElement('p');error.className='account-error';error.setAttribute('role','alert');
+            const fix=document.createElement('div');fix.className='account-fix';
+            const forgot=Object.assign(document.createElement('button'),{type:'button',className:'account-guest account-forgot',textContent:'Забыл пароль?'});
+            const forgotText=document.createElement('p');forgotText.className='account-note';forgotText.hidden=true;
+            forgotText.textContent='Сам пароль восстановить нельзя: в игре нет почты. Напиши создателю игры свой ник, и он поставит тебе новый пароль. Или создай новый аккаунт.';
+            forgot.onclick=()=>{forgotText.hidden=!forgotText.hidden;};
+            const fixBtn=(text,act)=>{const b=Object.assign(document.createElement('button'),{type:'button',textContent:text});b.onclick=act;fix.append(b);};
+            function showError(err,n){
+                fix.innerHTML='';error.textContent=err.message;
+                if(err.code==='nonick'){
+                    if(err.similar)fixBtn('Да, я «'+err.similar+'»',()=>{nickInput.value=err.similar;error.textContent='';fix.innerHTML='';pass.focus();});
+                    fixBtn('Создать аккаунт «'+n+'»',()=>{mode='up';paint();nickInput.value=n;pass2.focus();});
+                }
+                if(err.code==='badpass')forgotText.hidden=false;
+                if(err.code==='taken')fixBtn('Это мой ник — войти',()=>{mode='in';paint();nickInput.value=n;pass.focus();});
+            }
             const go=Object.assign(document.createElement('button'),{type:'submit'});
             const guest=Object.assign(document.createElement('button'),{type:'button',className:'account-guest',textContent:'Играть без аккаунта'});
             // Глаз: показать или скрыть пароль (чтобы видеть, что набрал).
@@ -74,7 +101,7 @@ const Account=(()=>{
                 eye.textContent=show?'🙈':'👁';eye.setAttribute('aria-pressed',String(show));eye.setAttribute('aria-label',show?'Скрыть пароль':'Показать пароль');};
             passField.classList.add('pass-field');passField.append(eye);
             for(const [k,v] of [['flex','0 0 44px'],['width','44px'],['min-width','44px'],['max-width','44px'],['padding','0']])eye.style.setProperty(k,v,'important');
-            form.append(title,tabs,field('Ник',nickInput),passField,repeat,note,error,go,guest);
+            form.append(title,tabs,field('Ник',nickInput),passField,repeat,note,error,fix,go,forgot,forgotText,guest);
             box.append(form);document.body.append(box);box.showModal();
             box.addEventListener('cancel',e=>e.preventDefault());
             function paint(){
@@ -83,9 +110,9 @@ const Account=(()=>{
                 tabIn.setAttribute('aria-selected',String(!up));tabUp.setAttribute('aria-selected',String(up));
                 repeat.hidden=!up;pass2.required=up;pass.autocomplete=up?'new-password':'current-password';
                 go.textContent=up?'Создать и играть':'Войти';
-                note.textContent=up?'Запомни ник и пароль: с ними можно войти с любого телефона или компьютера. Пароль никому не говори.'
+                note.textContent=up?'Запомни ник и пароль: с ними можно войти с любого телефона или компьютера. Пароль никому не говори. Уже есть аккаунт? Нажми «Войти».'
                     :'Нет аккаунта? Нажми «Создать аккаунт».';
-                error.textContent='';
+                error.textContent='';fix.innerHTML='';forgot.hidden=up;if(up)forgotText.hidden=true;
             }
             tabIn.onclick=()=>{mode='in';paint();};tabUp.onclick=()=>{mode='up';paint();};
             guest.onclick=()=>{box.close();box.remove();resolve(false);};
@@ -95,11 +122,12 @@ const Account=(()=>{
                 if(n.length<2){error.textContent='Ник — от 2 до 16 букв';return;}
                 if(pass.value.length<6){error.textContent='Пароль — хотя бы 6 знаков';return;}
                 if(mode==='up'&&pass.value!==pass2.value){error.textContent='Пароли не совпадают';return;}
-                go.disabled=true;go.textContent='Подождите…';
+                go.disabled=true;go.textContent='Подождите…';fix.innerHTML='';
                 try{
                     if(mode==='up')await signUp(n,pass.value);else await signIn(n,pass.value);
+                    try{localStorage.setItem('riverside.account.known','1');}catch{}
                     box.close();box.remove();resolve(true);
-                }catch(err){error.textContent=err.message;go.disabled=false;paint();error.textContent=err.message;}
+                }catch(err){go.disabled=false;paint();showError(err,n);}
             };
             paint();
         });
@@ -128,6 +156,9 @@ const Account=(()=>{
 .account-note{font-size:13px;color:#5b6a60;margin:4px 0 8px}
 .account-error{color:#b3352a;font-weight:600;min-height:1.2em;margin:4px 0 8px}
 .account-box button[type=submit]{width:100%}
+.account-fix{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}.account-fix:empty{display:none}
+.account-fix button{flex:1 1 auto;min-height:38px;border-radius:12px;border:1px solid #2f7d4f;background:#eaf4ec;color:#1f4d2c;font:600 14px system-ui;padding:4px 10px}
+.account-box .account-forgot{margin-top:8px}.account-box .account-forgot[hidden]{display:none}
 .account-box .account-guest{display:block;width:auto;min-height:0;margin:10px auto 0;padding:4px 8px;border:0!important;background:none!important;box-shadow:none!important;color:#5b6a60!important;text-decoration:underline;font:14px system-ui;text-shadow:none}
 body.signed-in .resident-choice .nick-field{display:none}`;
     document.head.append(css);

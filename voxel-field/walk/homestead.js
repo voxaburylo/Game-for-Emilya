@@ -148,8 +148,12 @@ function createHomestead({world}){
         const {data,error}=await acc.client.rpc('home_plot_list',{p_room:room});
         if(error){
             // Таблицы ещё нет (SQL не вставлен) — играем с выбором на этом устройстве.
-            console.warn('homestead: участки только на этом устройстве',error.message);
-            server=false;loaded=true;changed();return;
+            if(error.code==='PGRST202'||error.code==='42883'||error.code==='42P01'||/does not exist|schema cache/i.test(error.message||'')){
+                console.warn('homestead: участки только на этом устройстве',error.message);
+                server=false;loaded=true;changed();return;
+            }
+            // Иначе это сбой связи: не решаем, что участка нет, а спросим ещё раз.
+            throw new Error(error.message||'нет связи');
         }
         owners.clear();
         for(const r of data||[])if(byId.has(r.plot))owners.set(r.plot,{uid:r.owner,nick:r.nick||'?'});
@@ -192,9 +196,17 @@ function createHomestead({world}){
         }
         return out;
     }
-    const ready=load().catch(e=>{console.warn('homestead',e);server=false;loaded=true;changed();});
-    // Пока игра открыта, раз в минуту узнаём, кто ещё поселился.
-    setInterval(()=>{if(server&&!document.hidden)load().catch(()=>{});},60000);
+    // Первый ответ сервера: при сбое связи спрашиваем ещё 3 раза. Если связи так и нет,
+    // loaded остаётся false — игра не предлагает выбрать новый участок, а ждёт ответа.
+    const ready=(async()=>{
+        for(const wait of [0,1500,4000,8000]){
+            if(wait)await new Promise(r=>setTimeout(r,wait));
+            try{await load();return;}catch(e){console.warn('homestead: нет ответа сервера',e.message);}
+        }
+    })();
+    // Пока игра открыта, раз в минуту (а пока нет первого ответа — раз в 15 с) узнаём, кто ещё поселился.
+    setInterval(()=>{if(server&&!document.hidden&&loaded)load().catch(()=>{});},60000);
+    setInterval(()=>{if(server&&!loaded&&!document.hidden)load().catch(()=>{});},15000);
     return {lots,byId,room,ready,load,claim,grantLocal,spawn,nearFriends,neighbours,ownerOf,taken,
         get mine(){return mine();},get loaded(){return loaded;},get server(){return server;},
         get canClaim(){return !!(acc&&acc.signedIn);},
@@ -303,12 +315,22 @@ body.home-picking :is(#hint,#district-chip,#net-badge,#land-act,#mood-bubble){di
         message?.('Участок «'+l.name+'» твой! Здесь можно копать, сажать и строить.');
     };
     box.querySelector('.hp-later').onclick=()=>close();
+    // Пока своего участка нет, сверху висит кнопка, чтобы открыть выбор снова («Посмотрю сам»).
+    const chip=document.createElement('button');chip.type='button';chip.id='home-pick-chip';chip.className='ui-chip ui-btn--primary';
+    chip.textContent='🏡 Выбрать участок';chip.hidden=true;chip.onclick=()=>show();document.body.append(chip);
+    const chipCss=document.createElement('style');chipCss.textContent=`#home-pick-chip{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 84px);z-index:6;
+ min-height:38px;padding:6px 16px;border-radius:999px;border:0;background:#2f6f4f;color:#fff;font:700 14px system-ui;box-shadow:0 2px 8px #0004;cursor:pointer}
+@media (max-width:560px){#home-pick-chip{left:10px;transform:none;top:calc(max(10px,env(safe-area-inset-top)) + 140px)}}
+#home-pick-chip[hidden]{display:none!important}
+body:is(.home-picking,.city-dev) #home-pick-chip{display:none!important}`;document.head.append(chipCss);
+    function chipState(){chip.hidden=open||!H.loaded||H.mine.size>0;}
+    H.onChange(chipState);
     let off=null;
     function show(){
         if(open)return;open=true;box.hidden=false;document.body.classList.add('home-picking');lines.visible=true;selected=null;
-        off=H.onChange(paint);paint();H.load().catch(()=>{});
+        off=H.onChange(paint);paint();chipState();H.load().catch(()=>{});
     }
-    function close(){if(!open)return;open=false;box.hidden=true;document.body.classList.remove('home-picking');lines.visible=false;off?.();off=null;}
+    function close(){if(!open)return;open=false;box.hidden=true;document.body.classList.remove('home-picking');lines.visible=false;off?.();off=null;chipState();}
     // Камера над долиной. Вызывается каждый кадр после обычной камеры.
     const cx=world.x+world.width/2,cz=world.z+world.depth/2,look=new THREE.Vector3(),from=new THREE.Vector3(),v=new THREE.Vector3();
     let far=null,fog=null;
@@ -339,5 +361,5 @@ body.home-picking :is(#hint,#district-chip,#net-badge,#land-act,#mood-bubble){di
             b.style.left=((v.x+1)/2*w)+'px';b.style.top=((1-v.y)/2*h)+'px';
         }
     }
-    return {show,close,view,get open(){return open;}};
+    return {show,close,view,chipState,get open(){return open;}};
 }
