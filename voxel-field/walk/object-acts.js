@@ -33,7 +33,7 @@ const objectActGroups={
 const objectActFallback={sit:'sit',tv:'sit',read:'sit',eat:'sit',computer:'sit',nap:'idle',sleep:'idle',
     cook:'idle',wash:'idle',shower:'idle',water:'idle',pick:'harvest',shake:'chop',plant:'plant',warm:'idle',mirror:'idle',play:'harvest',fridge:'idle'};
 
-function createObjectActs(THREE,{furniture,earth,person,resident,camera,walkTo,currentTarget,message,react,hero}){
+function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,walkTo,currentTarget,message,react,hero}){
     const groupOf=id=>Object.keys(objectActGroups).find(g=>objectActGroups[g].includes(id));
     const seatGroups=['sofa','daybed','armchair','pouf','chair'];
     let menu=null,plan=null,act=null,tvOn=new Set(),lastPlay=null;
@@ -189,13 +189,17 @@ function createObjectActs(THREE,{furniture,earth,person,resident,camera,walkTo,c
     }
 
     // ---------- телевизор: мерцающий свет экрана ----------
-    const tvLights=new Map();
+    // One screen light lives in the scene all the time (dark when no TV is on).
+    // Adding or removing a light makes the video card rebuild every surface program:
+    // the whole game froze for a moment each time a TV was switched.
+    const tvLights=new Map(),tvLight=new THREE.PointLight(0x9fc4ff,0,4,1.6);
+    scene?.add(tvLight);
     function toggleTv(item){
-        if(tvOn.has(item)){tvOn.delete(item);const l=tvLights.get(item);if(l){l.parent?.remove(l);tvLights.delete(item);}return;}
+        if(tvOn.has(item)){tvOn.delete(item);tvLights.delete(item);if(!tvLights.size)tvLight.intensity=0;return;}
         tvOn.add(item);
-        const light=new THREE.PointLight(0x9fc4ff,0,4,1.6);
-        const f=front(item);light.position.set(item.x+f.x*.35,(item.y||0)+item.size.y*.6,item.z+f.z*.35);
-        item.obj.parent.add(light);tvLights.set(item,light);
+        const f=front(item),spot=new THREE.Vector3(item.x+f.x*.35,(item.y||0)+item.size.y*.6,item.z+f.z*.35);
+        item.obj.parent.localToWorld(spot);
+        tvLights.set(item,spot);
     }
 
     // ---------- реквизит ----------
@@ -386,7 +390,11 @@ function createObjectActs(THREE,{furniture,earth,person,resident,camera,walkTo,c
     function update(dt){
         updateSteam(dt);updateDrops(dt);
         const now=performance.now()/1000;
-        for(const [item,light] of tvLights){
+        // The shared screen light flickers at the TV nearest to the resident.
+        let near=null,best=Infinity;
+        for(const [item,spot] of tvLights){const d=spot.distanceToSquared(resident.position);if(d<best){best=d;near=[item,spot];}}
+        if(near){
+            const [item,spot]=near,light=tvLight;light.position.copy(spot);
             light.intensity=1.2+Math.sin(now*7.3+item.x)*.35+Math.sin(now*17.1)*.25+(Math.random()<.04?.8:0);
             light.color.setHSL(.58+Math.sin(now*.9)*.06,.5,.65);
         }
