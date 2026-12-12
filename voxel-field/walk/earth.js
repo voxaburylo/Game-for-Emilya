@@ -477,8 +477,13 @@ function forestEarth(world){
         if(!sum)return 0;
         let mobile=new Set();
         for(const [k,w] of area){shift(k,volume*w/sum/.25);mobile.add(k);}
-        const repose=.42;                // на полметра в сторону не выше 0,42 м
-        for(let n=0;n<10&&mobile.size;n++){
+        settle(mobile,10);
+        return volume;
+    }
+    // Земля осыпается, пока склон не станет не круче ~40° (на полметра в сторону не выше 0,42 м).
+    function settle(mobile,rounds){
+        const repose=.42;
+        for(let n=0;n<rounds&&mobile.size;n++){
             const next=new Set();
             for(const k of mobile){
                 const p=coords(k),h=surveyHeight(world,p.x,p.z);
@@ -496,19 +501,25 @@ function forestEarth(world){
             }
             mobile=next;
         }
-        return volume;
     }
     // Один шаг лопаты. o: {x,z,yaw (куда смотрит трактор), width, reach (глубина полосы), edge, carry, capacity}
     // Возвращает {carry, cut, fill, spilled}.
     function bladePass(o){
         const sx=Math.cos(o.yaw),sz=-Math.sin(o.yaw),fx=Math.sin(o.yaw),fz=Math.cos(o.yaw);
         const half=o.width/2,reach=o.reach||.5,edge=Math.max(o.edge,water+.08);
-        let carry=o.carry,cut=0,fill=0,spilled=0;
-        const R=half+reach+.6;
+        let carry=o.carry,cut=0,fill=0,spilled=0,berm=0;
+        const ahead=1.3;                  // вал земли перед лопатой: до 1,3 м впереди кромки
+        const R=half+reach+ahead+.6;
+        const front=[];
         for(let j=Math.max(1,Math.floor((o.z-top-R)*2));j<=Math.min(rows-2,Math.ceil((o.z-top+R)*2));j++)
             for(let i=Math.max(1,Math.floor((o.x-left-R)*2));i<=Math.min(cols-2,Math.ceil((o.x-left+R)*2));i++){
                 const k=j*cols+i,p=coords(k),dx=p.x-o.x,dz=p.z-o.z;
                 const f=dx*fx+dz*fz,s=dx*sx+dz*sz;
+                if(f>reach/2&&f<=reach/2+ahead&&Math.abs(s)<=half+.25){
+                    // Клетки перед лопатой: сюда ляжет вал; сколько там уже нагорнуто — это и есть «вал».
+                    if(bladeFree(p.x,p.z)){front.push([k,f-reach/2,s]);if(bladeEdits?.has(k))berm+=Math.max(0,grades[k]-bladeEdits.get(k))*.25;}
+                    continue;
+                }
                 if(f<-reach/2||f>reach/2||Math.abs(s)>half)continue;
                 if(!bladeFree(p.x,p.z))continue;
                 const h=surveyHeight(world,p.x,p.z);
@@ -522,13 +533,29 @@ function forestEarth(world){
                     shift(k,d);carry-=d*.25;fill+=d*.25;
                 }
             }
-        // Перегруз: лишнее уходит валиками на обе стороны лопаты.
-        if(carry>o.capacity){
-            const extra=carry-o.capacity;
-            for(const sgn of [-1,1])spill(o.x+sx*(half+.45)*sgn,o.z+sz*(half+.45)*sgn,extra/2,.8);
-            carry=o.capacity;spilled=extra;
+        // Всё, что не помещается в ковш/на лопату (hold), лопата толкает перед собой настоящим валом
+        // земли: он лежит на земле, растёт, осыпается в стороны и едет вперёд вместе с лопатой
+        // (на следующем шаге кромка снова срезает его заднюю часть и кладёт дальше).
+        const hold=o.hold??o.capacity;
+        if(carry>hold&&front.length){
+            const extra=carry-hold;
+            let sum=0;const ws=front.map(([k,d,s])=>{const w=Math.max(0,1-Math.abs(d-.35)/.95)*Math.min(1,(half+.25-Math.abs(s))/.4);sum+=w;return w;});
+            if(sum>0){
+                const mobile=new Set();
+                front.forEach(([k],i)=>{if(ws[i]>0){shift(k,extra*ws[i]/sum/.25);mobile.add(k);}});
+                settle(mobile,4);
+                carry=hold;berm+=extra;
+            }
         }
-        return {carry,cut,fill,spilled};
+        // Перегруз: вал слишком большой — лишнее уходит валиками на обе стороны лопаты.
+        if(carry+berm>o.capacity){
+            const extra=Math.min(carry,carry+berm-o.capacity);
+            if(extra>0){
+                for(const sgn of [-1,1])spill(o.x+sx*(half+.45)*sgn,o.z+sz*(half+.45)*sgn,extra/2,.8);
+                carry-=extra;spilled=extra;
+            }
+        }
+        return {carry,cut,fill,spilled,berm};
     }
     // Поднял лопату: земля, что была перед ней, остаётся кучей прямо перед трактором.
     function dumpBlade(x,z,volume,width){
@@ -545,6 +572,19 @@ function forestEarth(world){
         }
     }
     function bladeSave(){save();}
+    // Колея: колёса техники продавливают землю долины (до 7 см) и сдирают траву.
+    // Отмены нет — как настоящие следы. Дороги, дорожки, грядки и дома не трогаются.
+    const rutDepth=new Map();let rutDirty=false;
+    function rut(x,z,d){
+        if(d<=0||!bladeFree(x,z))return 0;
+        const k=Math.round((z-top)*2)*cols+Math.round((x-left)*2);
+        const had=rutDepth.get(k)||0,t=Math.min(d,.07-had);
+        if(t<=.0005)return 0;
+        rutDepth.set(k,had+t);grades[k]=Math.fround(grades[k]-t);graded.add(k);
+        scraped.add(Math.round(x)+','+Math.round(z));rutDirty=true;
+        return t;
+    }
+    function rutCommit(){if(!rutDirty)return false;rutDirty=false;terrainRevision++;revision++;return true;}
     function workable(x,z,ignoreTree=null){
         if(foundationAt(x,z))return false;
         if(piles.has(Math.round(x)+','+Math.round(z)))return false;
@@ -1220,7 +1260,7 @@ function forestEarth(world){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {fillBeds,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,bladePass,dumpBlade,bladeCommit,bladeSave,bladeFree,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {fillBeds,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,bladePass,dumpBlade,bladeCommit,bladeSave,bladeFree,rut,rutCommit,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.

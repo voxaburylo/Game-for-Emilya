@@ -7,8 +7,9 @@
 //    ещё раз ▼ — лопата копает глубже (2 ступени), на компьютере — клавиши F (вниз) и R (вверх);
 //  - едешь с опущенной лопатой: бугры выше лопаты срезаются, земля копится перед ней,
 //    ямы ниже лопаты засыпаются этой землёй — получается ровная площадка;
-//  - перед лопатой помещается ~1,2 м³; больше — земля ссыпается валиками по бокам,
-//    а трактор с полной лопатой едет тяжелее;
+//  - срезанная земля лежит перед лопатой настоящим валом (как в Spintires/MudRunner): вал растёт,
+//    осыпается в стороны и едет вперёд вместе с лопатой; ковш погрузчика сначала набирается (~1,2 м³);
+//    вал больше ~3,5 м³ ссыпается валиками по бокам, а машина с большим валом едет тяжелее;
 //  - подняла лопату — земля, что была перед ней, остаётся кучей. Так можно насыпать горку.
 // Землю лопата меняет только в долине участков, и не трогает дороги, мосты, дома, грядки и деревья.
 // Всё, что сделано одним проходом (опустил → поднял), отменяется кнопкой «Отменить» в стройке.
@@ -18,7 +19,9 @@
 const bladeRules=Object.freeze({
     price:150,
     width:2.7,          // ширина лопаты, м (трактор ~2,1 м)
-    capacity:1.2,       // сколько земли помещается перед лопатой, м³
+    capacity:1.2,       // сколько земли помещается в ковше погрузчика, м³
+    hold:.15,           // сколько земли «прилипает» к лопате; остальное лопата толкает валом по земле
+    push:3.5,           // самый большой вал перед лопатой/ковшом, м³; больше — ссыпается по бокам
     raised:.5,          // на сколько поднята лопата над землёй в транспортном положении
     steps:[0,.12,.25]   // ступени: ровнять, копать, копать глубже (м ниже точки, где опустили)
 });
@@ -106,6 +109,7 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
     st.owned=!!st.owned;st.carry=Number.isFinite(st.carry)?Math.min(B.capacity,Math.max(0,st.carry)):0;
     function save(){try{localStorage.setItem(storage,JSON.stringify({owned:st.owned,carry:st.carry}));}catch{}}
     let level=-1;          // -1 поднята, 0 ровнять, 1 копать, 2 глубже
+    let berm=0;            // сколько земли сейчас лежит валом перед лопатой, м³
     let lift=B.raised,show=0,commitClock=0,saveClock=0,dirty=false,cutting=0,toldFull=0,toldStuck=0,toldOutside=0;
     const P=new THREE.Vector3();
     function edgeWorld(o){const f=front();return {x:o.x+Math.sin(o.yaw)*f,z:o.z+Math.cos(o.yaw)*f};}
@@ -126,10 +130,10 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         if(st.carry>.02){
             const e=edgeWorld(o),f=.55+Math.sqrt(st.carry)*.3;
             earth.dumpBlade(e.x+Math.sin(o.yaw)*f,e.z+Math.cos(o.yaw)*f,st.carry,width());
-            message('Высыпали кучу земли ('+st.carry.toFixed(1).replace('.',',')+' м³).');
+            if(st.carry+berm>.3)message('Оставили кучу земли ('+(st.carry+berm).toFixed(1).replace('.',',')+' м³).');
             st.carry=0;
         }
-        earth.bladeCommit(true);dirty=false;save();ui.sync();
+        berm=0;earth.bladeCommit(true);dirty=false;save();ui.sync();
     }
     function stop(o){if(level>=0)raise(o);else{earth.bladeCommit(true);}}
 
@@ -137,7 +141,7 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
     function drag(){
         if(level<0)return 1;
         // с опущенной лопатой едут медленно (~10 км/ч), с полной и когда режет — ещё медленнее
-        return Math.max(.2,.45-.15*(st.carry/B.capacity)-.1*Math.min(1,cutting*6));
+        return Math.max(.2,.45-.17*Math.min(1,(st.carry+berm)/B.push)-.1*Math.min(1,cutting*6));
     }
 
     // Каждый кадр (трактор зовёт, даже когда за рулём никого нет — чтобы лопата стояла на месте).
@@ -204,10 +208,12 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
             // Работаем только на земле долины (дальше лопата едет над землёй).
             const inside=earth.bladeFree(e.x,e.z)||earth.bladeFree(e.x+Math.cos(o.yaw)*1.1,e.z-Math.sin(o.yaw)*1.1)||earth.bladeFree(e.x-Math.cos(o.yaw)*1.1,e.z+Math.sin(o.yaw)*1.1);
             if(Math.abs(v)>.05&&inside){
-                const r=earth.bladePass({x:e.x,z:e.z,yaw:o.yaw,width:width(),reach:.55,edge,carry:st.carry,capacity:B.capacity});
+                const hold=loaderMode()?B.capacity:B.hold;
+                const r=earth.bladePass({x:e.x,z:e.z,yaw:o.yaw,width:width(),reach:.55,edge,carry:st.carry,hold,capacity:hold+B.push});
+                berm=r.berm||0;
                 if(r.cut||r.fill||r.spilled){dirty=true;st.carry=r.carry;cutting=r.cut/Math.max(dt,1e-3)/8;}
                 const now=performance.now();
-                if(r.spilled&&now-toldFull>6000){toldFull=now;message((loaderMode()?'Ковш полный':'Лопата полная')+' — земля сыплется по бокам. Подними ▲, чтобы оставить кучу.');}
+                if(r.spilled&&now-toldFull>6000){toldFull=now;message('Вал земли слишком большой — сыплется по бокам. Подними ▲ и отъедь, чтобы оставить кучу.');}
             }else if(Math.abs(v)>.05&&!inside){
                 const now=performance.now();
                 if(now-toldOutside>8000){toldOutside=now;message('Здесь лопата землю не трогает: дорога, дом, грядка или чужая земля за долиной.');}
@@ -229,12 +235,12 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         show+=(st.carry-show)*Math.min(1,dt*6);
         mound.visible=show>.02;
         if(mound.visible){
-            const k=Math.sqrt(show/B.capacity);
+            const k=Math.sqrt(Math.min(1,show/B.hold));
             mound.scale.set(W*.46*Math.min(1,.45+k),.12+.5*k,.18+.45*k);mound.position.set(0,.02,.12+.2*k);
         }
     }
     function housekeeping(dt,o,driving){
-        if(dirty&&(commitClock+=dt)>.35){commitClock=0;earth.bladeCommit(false);}
+        if(dirty&&(commitClock+=dt)>.2){commitClock=0;earth.bladeCommit(false);}
         if(dirty&&(saveClock+=dt)>3){saveClock=0;earth.bladeSave();save();}
         if(!driving&&level>=0)raise(o);
     }
@@ -294,7 +300,7 @@ body.keys-drive #blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) +
             if(lever.hidden)return;
             const pos=[86,38,22,6][level+1];
             lever.querySelector('.gauge i').style.bottom=pos+'%';
-            lever.querySelector('.gauge b').style.height=Math.round(st.carry/B.capacity*100)+'%';
+            lever.querySelector('.gauge b').style.height=Math.round(Math.min(1,(st.carry+berm)/((loaderMode()?B.capacity:B.hold)+B.push))*100)+'%';
             lever.querySelector('.up').disabled=level<0;lever.querySelector('.down').disabled=level>=B.steps.length-1;
         }
     };
@@ -309,5 +315,5 @@ body.keys-drive #blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) +
     }
     return {get debug(){return {boom,lift,level,tw:tw.toArray()};},group,rules:B,park,update(dt,o,obj,v,driving){update(dt,o,obj,v,driving);tick(dt);},lower,raise,stop,drag,ui,
         get owned(){return st.owned;},get usable(){return usable();},buy(){st.owned=true;save();},
-        get level(){return level;},get carry(){return st.carry;}};
+        get level(){return level;},get carry(){return st.carry;},get load(){return st.carry+berm;}};
 }
