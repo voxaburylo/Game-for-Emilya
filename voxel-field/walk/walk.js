@@ -1848,10 +1848,18 @@ ${groveShader}
     }
     frame(performance.now());statusBox.hidden=true;
     // Новичок сначала выбирает участок. У кого участок уже есть, тот сразу у своего дома.
-    homestead.ready.then(()=>{
+    // Если сервер участков пока не ответил (нет интернета), не предлагаем «новый» участок:
+    // ждём ответа и тогда ставим к дому или открываем выбор.
+    const settleHome=()=>{
         const home=homestead.spawn(),p=resident.position;
         if(!home){setTimeout(()=>homePicker.show(),900);return;}
         if(Math.hypot(p.x+4,p.z-36)<3){resident.position.set(home.x,ground(home.x,home.z),home.z);wilderness.update(home.x,home.z);}
+    };
+    homestead.ready.then(()=>{
+        homePicker.chipState();
+        if(homestead.loaded)return settleHome();
+        hint.textContent='Нет связи с сервером: твой участок появится, когда вернётся интернет.';hint.hidden=false;
+        const off=homestead.onChange(()=>{if(!homestead.loaded)return;off();if(hint.textContent.startsWith('Нет связи с сервером'))hint.hidden=true;settleHome();});
     });
     // Звери грузятся после того, как игра уже показалась: на медленном интернете
     // их 8 МБ моделей не задерживают первый кадр.
