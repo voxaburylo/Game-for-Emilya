@@ -149,6 +149,12 @@ ${lawnShader}
             diffuseColor.rgb=mix(diffuseColor.rgb,dirt,smoothstep(.42,.72,pathWear+paintNoise*.34+(paintSpeck-.5)*.25)*.92);
             vec3 gravel=texture2D(paint_gravel,soilXZ*.55).rgb*1.25;
             diffuseColor.rgb=mix(diffuseColor.rgb,gravel,smoothstep(.40,.66,paint.b+paintNoise*.30+(paintSpeck-.5)*.35));
+            // Retain the valley's painted routes but break up the solid brush stroke.
+            float nativeTrack=turfMask*smoothstep(.0,.048,diffuseColor.r-diffuseColor.g*.94);
+            float wear=max(nativeTrack,smoothstep(.13,.72,pathWear+paintNoise*.45));
+            vec3 grains=mix(dirt,gravel,smoothstep(.34,.63,paintPatch+paintNoise*.28));
+            diffuseColor.rgb=mix(diffuseColor.rgb,grains,.34*wear);
+            diffuseColor.rgb=trailSurface(diffuseColor.rgb,soilXZ,wear,paintSpeck,1.-wear);
             // Garden and flower-bed soil, photographed: colour, plus its height map
             // to darken the gaps between crumbs.
             vec2 soilUV=soilXZ*.62;
@@ -189,3 +195,55 @@ ${lawnShader}
     }
     return {ready,update,shader,lawnShader,applyLawn,normalShader,bedShader,apply,cover};
 }
+
+// Ground-anchored details shared by the valley, forest trails and dirt roads.
+// Two independent scales, no sprite atlas or extra meshes. Fade subpixel marks.
+const trailSurfaceShader=`
+vec3 trailSeed(vec2 cell){
+    vec3 p=fract(vec3(cell.xyx)*vec3(.1031,.11369,.13787));
+    p+=dot(p,p.yzx+33.33);
+    return fract((p.xxy+p.yzz)*p.zyx);
+}
+vec3 trailSurface(vec3 base,vec2 worldPos,float cover,float grit,float verge){
+    if(cover<.025)return base;
+    float dist=distance(cameraPosition.xz,worldPos);
+    if(dist>32.)return base;
+    float nearFade=1.-smoothstep(9.,26.,dist);
+    vec2 p=mat2(.8,-.6,.6,.8)*worldPos;
+    vec3 pebbleSeed=trailSeed(floor(p*4.7));
+    vec2 q=fract(p*4.7)-.5+(pebbleSeed.xy-.5)*.52;
+    float rad=.055+.17*pebbleSeed.z;
+    float r=length(q*vec2(1.,1.26));
+    float aa=.016+.007*min(dist,15.);
+    float gravel=(1.-smoothstep(rad-aa,rad+aa,r))*smoothstep(.18,.6,pebbleSeed.x);
+    vec3 stone=mix(vec3(.091,.071,.048),vec3(.43,.36,.25),pebbleSeed.y);
+    stone*=.86+.4*smoothstep(-rad,rad,q.y-q.x*.45);
+    float sand=smoothstep(.30,.69,grit);
+    vec3 dirt=mix(base,vec3(.38,.26,.132),sand*.24);
+    dirt=mix(dirt,stone,gravel*.86);
+    vec2 cell=p*1.27;
+    vec3 seed=trailSeed(floor(cell)+vec2(42.,-15.));
+    if(seed.z<.18+.26*verge){
+        vec2 v=fract(cell)-.5+(seed.xy-.5)*.57;
+        vec2 dir=normalize(vec2(seed.x-.5,seed.y-.499)+vec2(.0001));
+        vec2 a=vec2(dot(dir,v),dot(vec2(-dir.y,dir.x),v));
+        float edge=.003+.0014*min(dist,14.);
+        if(seed.z<.105){
+            // A tapered cone with overlapping rows of scales.
+            vec2 cone=a*vec2(13.,23.+45.*a.x);
+            float len=length(cone);
+            float scales=sin(cone.x*16.+cos(cone.y*9.))*sin(cone.y*9.);
+            float lit=.65+.24*cone.y+.16*scales;
+            dirt=mix(dirt,vec3(.17,.072,.026)*lit,1.-smoothstep(.82,1.+edge*14.,len));
+        }else{
+            // Fallen forked twig, with a narrow highlight on the bark.
+            float stem=length(vec2(max(0.,abs(a.x)-.135),a.y-.009*sin(24.*a.x)));
+            vec2 branch=a-vec2(.014,.026);
+            float fork=length(branch-vec2(.073,.057)*clamp(dot(branch,vec2(.073,.057))/.008578,0.,1.));
+            float twig=min(stem,fork+.003);
+            dirt=mix(dirt,vec3(.102,.052,.022)*(.91+.3*sign(a.y)),1.-smoothstep(.006,.013+edge,twig));
+        }
+    }
+    return mix(base,dirt,cover*nearFade);
+}
+`;

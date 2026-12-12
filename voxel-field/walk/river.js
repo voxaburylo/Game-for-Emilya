@@ -234,7 +234,7 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
             else {bank.via=null;walkTo(bank);approach={best:Infinity,at:performance.now()/1000};show('Идём к берегу');}
         };
         // Сначала над водой появляется значок «рыба с удочкой»; нажали его — идём к берегу и садимся рыбачить.
-        if(mini()&&pointer){if(!FishingGame.active){offerAt={...pointer};FishingGame.preload();FishingGame.offer(pointer.x,pointer.y,go);}return;}
+        if(mini()&&pointer){if(!FishingGame.active){offerAt={...pointer};FishingGame.preload(!!next.pier);FishingGame.offer(pointer.x,pointer.y,go);}return;}
         go();
     }
     function update(now){

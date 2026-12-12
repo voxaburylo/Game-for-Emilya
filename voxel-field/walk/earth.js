@@ -267,8 +267,8 @@ function forestEarth(world){
         const col=Math.floor(u),row=Math.floor(v),k=(2*row+1)*cols+2*col+1;
         const a=2*(u-col)-1,b=2*(v-row)-1,ax=Math.abs(a),az=Math.abs(b);
         const dx=Math.sign(a),dz=Math.sign(b)*cols;
-        const corner=samples[k+dx+dz],middle=samples[k+(ax>=az?dx:dz)];
-        return (1-Math.max(ax,az))*samples[k]+Math.abs(ax-az)*middle+Math.min(ax,az)*corner;
+        const corner=samples[k+dx+dz]??0,middle=samples[k+(ax>=az?dx:dz)]??0;
+        return (1-Math.max(ax,az))*(samples[k]??0)+Math.abs(ax-az)*middle+Math.min(ax,az)*corner;
     }
     function gradeOffset(x,z){return graded.size?offset(x,z,grades):0;}
     let lastSave=null;
@@ -287,8 +287,8 @@ function forestEarth(world){
     // An entry may touch several stores at once (a room is foundation, floor and walls);
     // a hook part runs code of its own, such as sliding furniture with a moved wall.
     const undoStack=[],redoStack=[];
-    function rememberParts(parts,cost,tool){
-        undoStack.push({parts,cost,tool});
+    function rememberParts(parts,cost,tool,fittings){
+        undoStack.push({parts,cost,tool,fittings});
         if(undoStack.length>40)undoStack.shift();
         redoStack.length=0;
     }
@@ -301,7 +301,7 @@ function forestEarth(world){
         const source=redo?1:2,destination=redo?2:1;
         const refund=redo?-cost:cost;
         if(family.coins+refund<0)return {reason:(redo?'Для повтора':'Для отмены')+' нужно ₵ '+(-refund)+'.'};
-        const moves=parts.some(p=>p.hook);
+        const moves=parts.some(p=>p.hook)||!!action.fittings;
         for(const {target,edits} of parts){
             if(!edits)continue;
             // a door or window would lose its wall (a moved wall takes them along instead)
@@ -332,9 +332,10 @@ function forestEarth(world){
                 }
             }
         }
+        if(action.fittings&&!action.fittings.change(redo))return {reason:'Обстановка изменилась. Проверь комнату.'};
         apply(destination);family.coins+=refund;
         if(!save()){
-            apply(source);family.coins-=refund;
+            apply(source);family.coins-=refund;action.fittings?.change(!redo);
             return {reason:'Не удалось сохранить изменение.'};
         }
         from.pop();to.push(action);
@@ -704,7 +705,42 @@ function forestEarth(world){
         const lip=.030*Math.max(0,1-Math.abs(r-.79)/.21);
         return hole.amount*(hollow+lip);
     }
-    world.earth={offset:(x,z)=>offset(x,z)+gradeOffset(x,z)+soilHeight(bedAt(x,z),x,z)+holeOffset(x,z)};
+    // A reversible layer over the saved soil. Removing the last flight restores
+    // the original edits, including tractor ruts, without writing new grades.
+    const stairGrades=Object.create(null),stairVertices=new Set(),stairCells=new Set();
+    let stairSignature='';
+    function stairOffset(x,z){return stairCells.size?offset(x,z,stairGrades):0;}
+    function ungradedEntrance(x,z){return surveyHeight(world,x,z)-stairOffset(x,z);}
+    function stairAt(x,z){return stairCells.size>0&&stairCells.has(Math.round(x)+','+Math.round(z));}
+    function stairEdits(){
+        const keys=[...stairVertices];
+        stairVertices.clear();
+        for(const k of Object.keys(stairGrades))keys.push(+k);
+        return keys;
+    }
+    function setStairPads(items){
+        const key=items.map(o=>[o.x,o.z,o.y,o.rot,o.size.x,o.size.z].join(',')).join('|');
+        if(key===stairSignature)return;
+        stairSignature=key;
+        for(const k of Object.keys(stairGrades)){stairVertices.add(+k);delete stairGrades[k];}
+        stairCells.clear();
+        for(const o of items){
+            const dx=Math.round(Math.sin(o.rot)),dz=Math.round(Math.cos(o.rot));
+            const half=o.size.z/2,side=o.size.x/2,range=Math.ceil(2*(half+side+1));
+            const ix=Math.round((o.x-left)*2),iz=Math.round((o.z-top)*2);
+            for(let j=Math.max(0,iz-range);j<=Math.min(rows-1,iz+range);j++)
+                for(let i=Math.max(0,ix-range);i<=Math.min(cols-1,ix+range);i++){
+                    const x=left+i*.5,z=top+j*.5,u=x-o.x,v=z-o.z;
+                    const along=u*dx+v*dz,across=Math.abs(u*dz-v*dx);
+                    if(along>half+.01||along< -half-.52||across>side+.41||bedAt(x,z))continue;
+                    const k=j*cols+i;
+                    stairGrades[k]=o.y-ungradedEntrance(x,z);
+                    stairCells.add(Math.round(x)+','+Math.round(z));
+                }
+        }
+        terrainRevision++;revision++;
+    }
+    world.earth={offset:(x,z)=>offset(x,z)+stairOffset(x,z)+gradeOffset(x,z)+soilHeight(bedAt(x,z),x,z)+holeOffset(x,z)};
     let imprintRevision=0;
     const dirtyPatches=new Set();
     let turning=null,turnTime=0;
@@ -895,7 +931,7 @@ function forestEarth(world){
     // «Комната»: one rectangle becomes foundation, floor and four walls. Walls already
     // standing on its edge are shared, so two rooms side by side never get a double wall.
     const roomStyle=Object.freeze({foundation:'foundation',wall:'whiteWall',floor:'laminate-3'});
-    function commit(parts,cost,tool){
+    function commit(parts,cost,tool,fittings){
         const set=column=>{
             for(const {target,edits,hook} of parts){
                 if(hook){hook(column===2);continue;}
@@ -906,9 +942,10 @@ function forestEarth(world){
             }
         };
         if(family.coins<cost)return {reason:'Не хватает ₵ '+(cost-family.coins)+'.'};
+        if(fittings&&!fittings.change(true))return {reason:'Не удалось сохранить обстановку.'};
         set(2);family.coins-=cost;
-        if(!save()){set(1);family.coins+=cost;return {reason:'Не удалось сохранить стройку.'};}
-        rememberParts(parts,cost,tool);revision++;buildXp(cost);
+        if(!save()){set(1);family.coins+=cost;fittings?.change(false);return {reason:'Не удалось сохранить стройку.'};}
+        rememberParts(parts,cost,tool,fittings);revision++;buildXp(cost);
         if(parts.some(p=>p.target===grades))terrainRevision++;
         return {cost,count:parts.reduce((n,p)=>n+(p.edits?.length||0),0)};
     }
@@ -1011,17 +1048,18 @@ function forestEarth(world){
             const w=walls.get(k);if(!w||seen.has(k))continue;seen.add(k);
             // a wall between this room and another room's floor stays
             if(foundationAt(nx,nz)&&!inside.has(nx+','+nz))continue;
-            if(globalThis.wallOpenings?.has(k))return {count:0,cost:0,reason:'Сначала убери двери и окна этой комнаты.'};
+            if(!api.planFittings&&globalThis.wallOpenings?.has(k))return {count:0,cost:0,reason:'Сначала убери двери и окна этой комнаты.'};
             wallEdits.push([k,w,null]);cost-=refundWall(w);
         }
-        if(globalThis.furnitureOnCells?.(cells))return {count:0,cost:0,reason:'Сначала убери мебель из этой комнаты.'};
-        cost=priceRound(cost);
-        return {count:landEdits.length+wallEdits.length,cost,cells:cells.length,parts:[{target:walls,edits:wallEdits},{target:landscape,edits:landEdits}]};
+        const fittings=api.planFittings?.(inside,new Set(wallEdits.map(e=>e[0])));
+        if(fittings?.reason)return {count:0,cost:0,reason:fittings.reason};
+        cost=priceRound(cost)-(fittings?.refund||0);
+        return {fittings,count:landEdits.length+wallEdits.length,cost,cells:cells.length,parts:[{target:walls,edits:wallEdits},{target:landscape,edits:landEdits}]};
     }
     function removeRoom(x,z){
         const plan=planRemoveRoom(x,z);
         if(plan.reason||!plan.count)return plan;
-        return {...plan,...commit(plan.parts,plan.cost,'removeRoom')};
+        return {...plan,...commit(plan.parts,plan.cost,'removeRoom',plan.fittings)};
     }
     function buildRoom(a,b,style=roomStyle,part='walls'){
         const plan=planRoom(a,b,style,part);
@@ -1301,7 +1339,8 @@ function forestEarth(world){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {fillBeds,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,bladePass,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,loose,rut,rutCommit,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    const api={setStairPads,stairEdits,stairAt,ungradedEntrance,fillBeds,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,bladePass,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,loose,rut,rutCommit,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return api;
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -1598,7 +1637,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             // the walls that will go are shown as ghosts
             const t=wallWidth;
             overlay.previewWall(plan.parts[0].edits.map(([,w])=>w.axis==='x'?{x:w.x,z:w.z-.5,width:1+t,depth:t,deck:w.deck}:{x:w.x-.5,z:w.z,width:t,depth:1+t,deck:w.deck}));
-            reviewBuild(plan,'Снести комнату '+plan.cells+' м²');
+            reviewBuild(plan,'Снести комнату '+plan.cells+' м²'+(plan.fittings?.count?' и элементы входа/окон ('+plan.fittings.count+')':''));
             return true;
         }
         if(Object.hasOwn(wallTools,mode)){
@@ -1999,7 +2038,7 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
     function refresh(){
         for(const [key,entries] of undergrowth){
             const [x,z]=key.split(',').map(Number);
-            const covered=earth.beds.has(key)||earth.landscape.has(key)||earth.scraped.has(key)||Math.abs(earth.gradeOffset(x,z))>.025;
+            const covered=earth.stairAt(x,z)||earth.beds.has(key)||earth.landscape.has(key)||earth.scraped.has(key)||Math.abs(earth.gradeOffset(x,z))>.025;
             if(covered&&!hidden.has(key)){
                 const original=[];
                 for(const [mesh,index] of entries){
@@ -2044,7 +2083,8 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
                 start++;
             }
         }
-        const edited=new Set([...earth.changed,...earth.graded]);
+        const edited=new Set([...earth.changed,...earth.graded,...earth.stairEdits()]);
+
         for(const k of edited){
             const p=earth.coords(k);vertices.setY(k,ground(p.x,p.z)-earth.holeOffset(p.x,p.z));
         }

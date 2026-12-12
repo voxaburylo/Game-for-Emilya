@@ -121,3 +121,10 @@ body.bm-open #home-pick-chip{display:none}
 #world-diagnostics small{display:block;color:#cce4da;font-size:12px;margin:8px}
 #world-diagnostics button{font:inherit;min-height:44px;border:0;border-radius:10px;background:#f8f5e8;color:#16352e;padding:0 12px}
 #world-diagnostics #diag-save{background:#a6efbd}
+
+/* Keep both counters away from actions and the two construction shelves. */
+#world-diagnostics:not([open]),#frame-stats{left:8px;transform:none;bottom:auto;top:calc(env(safe-area-inset-top,0px) + 118px)}
+#world-diagnostics:not([open]) summary{padding:7px 10px}
+body:has(#world-diagnostics:not([hidden])) #frame-stats,
+body:has(#life-menu[open],#landscape-menu:not([hidden]),#build-bar:not([hidden]),#furn-shelf:not([hidden]),#furn-bar:not([hidden]),#goals-panel:not([hidden]),#hero-panel:not([hidden]),dialog[open],#fishing-game) :is(#world-diagnostics,#frame-stats),
+body.bm-open :is(#world-diagnostics,#frame-stats){display:none!important}

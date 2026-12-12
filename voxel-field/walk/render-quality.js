@@ -213,8 +213,14 @@ function attachDiagnostics(renderer,select){
     const meter=worldMeasurements(),profile=worldProfile(),canvas=renderer.domElement;
     const summary=panel.querySelector('summary'),details=panel.querySelector('output');
     let errors=0,losses=0,lastPaint=-Infinity;
+    const fishingEntries=[];
+    window.addEventListener('fishing-entry',({detail})=>{
+        if(fishingEntries.length>=20)fishingEntries.shift();
+        fishingEntries.push(detail);
+    });
     const snapshot=()=>({
-        version:'19.9',mode:select.value,webgl:renderer.capabilities.isWebGL2?2:1,
+        fishingEntries:fishingEntries.slice(),
+        version:'19.10',mode:select.value,webgl:renderer.capabilities.isWebGL2?2:1,
         viewport:[innerWidth,innerHeight],dpr:devicePixelRatio,
         buffer:[canvas.width,canvas.height],...meter.report(),profile:profile.report(),
         lastFrame:{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,
@@ -234,7 +240,7 @@ function attachDiagnostics(renderer,select){
         ].join('\n');
     }
     function reset(){
-        meter.reset();profile.reset();errors=losses=0;lastPaint=-Infinity;paint();
+        fishingEntries.length=0;meter.reset();profile.reset();errors=losses=0;lastPaint=-Infinity;paint();
     }
     function pause(){meter.pause();profile.pause();}
     function error(){errors++;paint();}
@@ -245,7 +251,7 @@ function attachDiagnostics(renderer,select){
     panel.querySelector('#diag-save').onclick=()=>{
         const link=document.createElement('a');
         link.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'}));
-        link.download='riverside-19.9-'+Date.now()+'.json';
+        link.download='riverside-19.10-'+Date.now()+'.json';
         document.body.append(link);link.click();link.remove();
         setTimeout(()=>URL.revokeObjectURL(link.href),30000);
     };

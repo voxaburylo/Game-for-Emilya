@@ -6,7 +6,7 @@
 <details id="life-menu"><summary aria-label="Меню" title="Меню" data-art="gear"></summary><div class="life-card">
 <button id="menu-phone" data-art="life-phone">Телефон</button><button id="life-save" data-art="confirm">Сохранить прогресс</button><button id="life-sound" data-art="utility-sound" aria-pressed="true">Звук включён</button>
 <label class="graphics-control" hidden>Графика<select id="graphics-mode" aria-label="Качество графики"><option value="auto">Авто</option><option value="high">Высокая</option><option value="ultra">Ультра (до 4K)</option><option value="eco">Экономная</option></select></label>
-<label class="fps-setting"><input type="checkbox" id="show-fps"> Показывать FPS <small>v19.9</small></label>
+<label class="fps-setting"><input type="checkbox" id="show-fps"> Показывать FPS <small>v19.10</small></label>
 <div class="lens-controls" role="group" aria-label="Дальность камеры"><span>Камера</span><button id="zoom-out" type="button" aria-label="Отдалить камеру">−</button><button id="zoom-in" type="button" aria-label="Приблизить камеру">+</button></div>
 <button id="world-atlas" data-art="town-compass">Карта мира</button><button id="center" data-art="town-compass" type="button">Домой</button></div></details>
 <div id="frame-stats" hidden></div>
@@ -68,7 +68,8 @@
 <button type="button" data-open="bag" data-art="menu-bag"><span>Рюкзак</span></button>
 <button type="button" data-open="building" data-art="foundation-block"><span>Стройка</span></button>
 <button type="button" data-open="garden" data-art="menu-garden"><span>Сад</span></button>
-<button type="button" data-open="tools" data-art="menu-tools"><span>Инструменты</span></button></div>
+<button type="button" data-open="tools" data-art="menu-tools"><span>Инструменты</span></button>
+<button type="button" data-open="transport"><span>Транспорт</span></button></div>
 <div class="garden-options" data-page="rooms" data-title="Комната" data-parent="building" hidden>
 <button type="button" data-tool="roomFoundation" data-art="foundation-block"><span>1. Фундамент под комнату</span><small>Земля выровняется сама</small></button>
 <button type="button" data-tool="room" data-art="wall-white"><span>2. Комната</span><small>Стены и пол на фундаменте</small></button>
@@ -128,9 +129,10 @@
 <div class="garden-options" data-page="tools" data-title="Инструменты" data-parent="root" hidden>
 <button type="button" data-hand-tool="spade" data-art="garden-spade"><span>Лопата</span><small></small></button>
 <button type="button" data-hand-tool="rod" data-art="fishing-rod"><span>Удочка</span><small></small></button>
-<button type="button" data-hand-tool="axe" data-art="yard-axe"><span>Топор</span><small></small></button>
-<button type="button" data-ride="bike" data-art="travel"><span>Велосипед</span><small></small></button>
-<button type="button" data-ride="scooter" data-art="travel"><span>Самокат</span><small></small></button></div>
+<button type="button" data-hand-tool="axe" data-art="yard-axe"><span>Топор</span><small></small></button></div>
+<div class="garden-options" data-page="transport" data-title="Транспорт" data-parent="root" hidden>
+<button type="button" data-ride="bike"><img src="ride-bike.svg" alt=""><span>Велосипед</span><small></small></button>
+<button type="button" data-ride="scooter"><img src="ride-scooter.svg" alt=""><span>Самокат</span><small></small></button></div>
 <div class="garden-options" data-page="sitework" data-title="Участок" data-parent="building" hidden>
 <button type="button" data-action="level-land" data-art="garden-soil"><span>Выровнять землю</span></button>
 <button type="button" data-tool="unedge" data-art="yard-edge"><span>Снять бордюр</span></button>

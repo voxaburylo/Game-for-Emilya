@@ -7,11 +7,11 @@
 #fishing-game button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 /* Пока грузится — рыбалка прозрачна, под ней приближается основной мир. */
 #fishing-game:not(.fg-in){background:transparent}
-#fishing-game:not(.fg-in)>:not(.fg-wait){opacity:0}
+#fishing-game:not(.fg-in)>:not(.fg-wait):not(.fg-close){opacity:0;pointer-events:none}
 #fishing-game>*{transition:opacity .6s}
 #fishing-game.fg-in .fg-wait{display:none}
 .fg-wait{position:absolute;left:50%;bottom:18%;width:34px;height:34px;margin-left:-17px;border-radius:50%;border:4px solid #fff6;border-top-color:#fff;
-  opacity:0;animation:fg-spin .8s linear infinite,fg-show .3s 1.3s forwards}
+  opacity:0;animation:fg-spin .8s linear infinite,fg-show .2s .15s forwards}
 @keyframes fg-spin{to{transform:rotate(360deg)}}
 @keyframes fg-show{to{opacity:1}}
 @keyframes fg-bob{50%{transform:translateY(-10px) rotate(-4deg)}}

@@ -550,9 +550,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
     // Distance to the verge and to the centreline travel with the road mesh.
     // The texture stays in world space where two runs meet or turn into a square.
     dirtMat.onBeforeCompile=shader=>{
-        shader.vertexShader='attribute vec2 roadProfile; varying vec2 roadAcross;\n'+shader.vertexShader.replace(
-            '#include <begin_vertex>','#include <begin_vertex>\nroadAcross=roadProfile;');
-        shader.fragmentShader='varying vec2 roadAcross;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.vertexShader='attribute vec2 roadProfile; varying vec2 roadAcross,roadXZ;\n'+shader.vertexShader.replace(
+            '#include <begin_vertex>','#include <begin_vertex>\nroadAcross=roadProfile;roadXZ=position.xz;');
+        shader.fragmentShader=trailSurfaceShader+'varying vec2 roadAcross,roadXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
             vec3 dust=texture2D(map,vMapUv.yx*.34+.13).rgb;
             float grit=dot(diffuseColor.rgb,vec3(.37,.52,.11));
@@ -565,6 +565,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
             vec3 packedSoil=diffuseColor.rgb*.64+vec3(.117,.082,.047)*(.75+dustMix*.5);
             packedSoil*=1.+tracks*.24-.13*smoothstep(.18,.34,rut);
             vec3 moss=vec3(.136,.202,.048)*(.58+grit*2.1+dustMix*.64);
+            packedSoil=trailSurface(packedSoil,roadXZ,1.-shoulder*.52,dustMix,shoulder);
             diffuseColor.rgb=mix(packedSoil,moss,shoulder*.84);
         `);
     };

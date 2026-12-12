@@ -847,7 +847,7 @@ ${groveShader}
         paint.apply(shader);
         shader.uniforms.forestFloor=wildFloor.floor;shader.uniforms.forestPath=wildFloor.path;
         shader.vertexShader='attribute float soilChurn;varying float disturbedDepth;varying vec2 soilXZ;varying float landY,landIncline,landCliff;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;disturbedDepth=soilChurn;landY=position.y;landIncline=1.-normal.y;landCliff=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
-        shader.fragmentShader=riverSandShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D bedMap;varying vec2 soilXZ;varying float landY,landIncline,landCliff;uniform sampler2D forestFloor,forestPath;const vec3 meadowMean=vec3(.157,.261,.072);\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.fragmentShader=trailSurfaceShader+riverSandShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D bedMap;varying vec2 soilXZ;varying float landY,landIncline,landCliff;uniform sampler2D forestFloor,forestPath;const vec3 meadowMean=vec3(.157,.261,.072);\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
             float turfMask;
             vec2 valleyUV=(soilXZ-vec2(${vx0.toFixed(1)},${vz0.toFixed(1)}))/vec2(${(valley.width-1).toFixed(1)},${(valley.depth-1).toFixed(1)});
@@ -1208,9 +1208,10 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
                 vec3 litter=mix(texture2D(forestFloor,soilXZ*.33).rgb,texture2D(forestFloor,vec2(-soilXZ.y,soilXZ.x)*.23+.4).rgb,litterMix);
                 litter*=mix(.82,1.1,smoothstep(.3,.7,texture2D(soilDetail,soilXZ*.11+.2).r));
                 groundColor=mix(groundColor,litter*vec3(.70,.84,.58),grove*mix(.45,.8,litterMix)*(1.-stone));
-                float edge=.85+.35*texture2D(soilDetail,soilXZ*.21).r;
+                float edge=.74+.48*texture2D(soilDetail,soilXZ*.21).r+.16*(texture2D(soilDetail,soilXZ*1.6).r-.5);
                 float path=1.-smoothstep(edge*.75,edge,trail);
                 vec3 pathDirt=mix(texture2D(forestPath,soilXZ*.4).rgb,texture2D(forestPath,vec2(soilXZ.y,-soilXZ.x)*.27+.3).rgb,litterMix);
+                pathDirt=trailSurface(pathDirt,soilXZ,path,litterMix,1.-path);
                 groundColor=mix(groundColor,pathDirt*1.08,path*.9*(1.-stone));
             }`;
     outsideMaterial.onBeforeCompile=shader=>{
@@ -1219,7 +1220,7 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
         paint.applyLawn(shader);
         shader.vertexShader='varying vec3 terrainPoint;varying float incline,cliffSide;\n'+shader.vertexShader.replace('#include <begin_vertex>',
             '#include <begin_vertex>\nterrainPoint=position;incline=1.-normal.y;cliffSide=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
-        shader.fragmentShader=riverSandShader+'uniform sampler2D forestFloor,forestPath;const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.fragmentShader=trailSurfaceShader+riverSandShader+'uniform sampler2D forestFloor,forestPath;const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             vec2 soilXZ=terrainPoint.xz;
             vec2 span=vec2(${valley.width-1}.0,${valley.depth-1}.0);
             vec2 homeUV=(soilXZ-vec2(${vx0},${vz0}))/span;
@@ -1271,7 +1272,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const grassBlades=createGrassBlades(THREE,{scene,mobile,ground,walker,allow:(x,z)=>{
         let lawn=1;
         if(field.home(x,z)){
-            if(earth.foundationAt(x,z))return 0;
+            if(earth.foundationAt(x,z)||earth.stairAt(x,z))return 0;
             lawn=homeLawn(x,z)*Math.max(0,1-paint.cover(x,z)*3);
             if(lawn<=0)return 0;
         }else if(typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))return 0;
@@ -1434,7 +1435,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         walkTo:p=>{fishing.interrupt();garden.cancel();berries.cancel();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();return target;},
         currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
     globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
-    // Велосипед и самокат (ride.js): купить в «Инструментах».
+    // Велосипед и самокат (ride.js): купить в «Транспорте».
     const ride=createRide(THREE,{resident,person,earth,field,stop:motionState.stop,message:t=>{hint.textContent=t;hint.hidden=!t;},closeCatalog:()=>garden.closeCatalog()});
     globalThis.walkRide=ride;
     const flowers=templates.has('wild_flowers')?createFlowerPicking(THREE,{mesh:templates.get('wild_flowers'),entries:groups.get('wild_flowers'),earth,acts,
@@ -2269,7 +2270,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         updateBuiltGrid();
         walker.value.copy(p);ambience.update(dt,elapsed,p,driving||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);followSun(freeCam?camFocus:p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Карта и рыбалка рисуют собственную сцену. Их кадры не влияют на качество основного мира.
-        const worldPaused=!!document.querySelector('#district-map[open]')||!!globalThis.FishingGame?.active;
+        const worldPaused=!!document.querySelector('#district-map[open]')||!!globalThis.FishingGame?.open_;
         graphics.pace(dt,worldPaused);
         if(!worldPaused){diag?.mark('camera');drawWorld();diag?.frame();}
         requestAnimationFrame(frame);

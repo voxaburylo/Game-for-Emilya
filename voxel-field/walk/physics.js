@@ -11,15 +11,15 @@ function createBodyPhysics({floor,steps}){
     const GRAVITY=9.8;
     let vy=0,falling=false,fell=0,recover=0,climb=null,lastX=null,lastZ=null;
 
-    // Ступеньки у дома: 4 ступени вдоль своей длины, растянуты по высоте до пола.
+    // Ступеньки у дома: ступени вдоль своей длины, растянуты по высоте до пола.
     function stepHeight(x,z){
         let best=-Infinity;
         for(const o of steps()){
             const c=Math.cos(o.rot||0),s=Math.sin(o.rot||0),dx=x-o.x,dz=z-o.z;
             const lx=dx*c-dz*s,lz=dx*s+dz*c,hw=(o.size.x||1.2)/2,run=o.size.z||1.2;
             if(Math.abs(lx)>hw+.05||Math.abs(lz)>run/2+.02)continue;
-            const i=Math.min(3,Math.max(0,Math.floor((lz+run/2)/(run/4))));
-            best=Math.max(best,o.y+(i+1)/4*(o.sy||1));
+            const n=o.treads||4,i=Math.min(n-1,Math.max(0,Math.floor((lz+run/2)/(run/n))));
+            best=Math.max(best,o.y+(i+1)/n*(o.sy||1));
         }
         return best;
     }

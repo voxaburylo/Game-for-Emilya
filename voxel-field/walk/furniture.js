@@ -41,8 +41,47 @@ globalThis.wallOpenings=globalThis.wallOpenings||new Map();
 const furniturePrices={'Сантехника':90,'Кровати':120,'Диваны и кресла':80,'Столы':45,'Стулья':15,'Хранение':60,'Техника':90,'Свет':30,'Декор':25};
 const furnitureSpecial={scandinavian_masonry_heater:150,vintage_grandfather_clock_01:110,Chandelier_01:70,GothicBed_01:140,GothicCabinet_01:90};
 
+// Exterior flights run along local +Z. Prefer an actual doorway over a nearby
+// blank wall. The foundation deck, including raised foundations, is the landing.
+function fitEntrance(earth,placed,item,px,pz,ground){
+    let best=null;
+    for(let x=Math.round(px)-2;x<=Math.round(px)+2;x++)for(let z=Math.round(pz)-2;z<=Math.round(pz)+2;z++){
+        if(earth.foundationAt(x,z))continue;
+        for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
+            const f=earth.foundationAt(x+dx,z+dz);if(!f)continue;
+            const key=wallKey(x+Math.max(dx,0),z+Math.max(dz,0),dx?'z':'x');
+            const door=placed.find(o=>o.id.startsWith('door_')&&o.wall?.includes(key));
+            if(earth.walls.has(key)&&!door)continue;
+            const tx=door?.x??x+dx*.5,tz=door?.z??z+dz*.5;
+            const dist=Math.hypot(px-tx,pz-tz);
+            if(dist>1.65)continue;
+            const score=dist-(door?1.25:0);
+            if(best&&best.score<=score)continue;
+            const rail=stairIds.includes(item.id);
+            let run=rail?1.5:1.2;
+            const approach=r=>ground(tx-dx*r,tz-dz*r);
+            // Solve the run against the ground at the foot, not under the door.
+            for(let i=0;i<3;i++){
+                const h=f.deck-approach(run);
+                run=Math.max(rail?1.2:.9,Math.min(6,Math.ceil(h/.19)*.29));
+            }
+            const base=approach(run+.08),rise=f.deck-base;
+            if(!(rise>.06&&rise<=4.5))continue;
+            let blocked=false;
+            for(let t=.25;t<run;t+=.25){
+                const bx=tx-dx*t,bz=tz-dz*t;
+                if(earth.foundationAt(bx,bz)||earth.bedAt?.(bx,bz)){blocked=true;break;}
+            }
+            if(blocked)continue;
+            best={score,x:tx-dx*run/2,z:tz-dz*run/2,rot:Math.atan2(dx,dz),
+                y:base,sy:rise,run};
+        }
+    }
+    return best;
+}
+
 function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,message,openBuild}){
-    const kindOf=id=>furnitureOpenings[id]?'opening':stepMaterials[id]?'steps':Object.keys(furnitureKinds).find(k=>furnitureKinds[k].includes(id))||'free';
+    const kindOf=id=>furnitureOpenings[id]?'opening':(stepMaterials[id]||stairIds.includes(id))?'steps':Object.keys(furnitureKinds).find(k=>furnitureKinds[k].includes(id))||'free';
     const storage='riverside.walk.furniture.v1',root=new THREE.Group();root.name='furniture';scene.add(root);
     const loader=new THREE.GLTFLoader(),models=new Map();
     let catalog=[],placed=[],ghost=null,selected=null,editing=false;
@@ -233,6 +272,37 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     }
     async function instance(id){const m=await load(id),c=m.clone(true);c.userData.size=m.userData.size;return c;}
 
+    // Reuse the same cube and materials while dragging between different heights.
+    const stairCube=new THREE.BoxGeometry(1,1,1),stairFinishes=new Map();
+    function fitFlight(item){
+        const {id,run,sy:h,obj}=item,rail=stairIds.includes(id);
+        if(!stairFinishes.has(id)){
+            const tread=rail?(id==='stair_white'?paint(0xf1eee6,.5):wood('oak_veneer_01',[1,1])):
+                stepMaterials[id]==='oak'?wood('oak_veneer_01',[1,1]):paint(stepMaterials[id],.9);
+            stairFinishes.set(id,[tread,rail&&id==='stair_wood'?wood('dark_wood',[1,1]):tread]);
+        }
+        const [tread,side]=stairFinishes.get(id);
+        const n=Math.max(2,Math.ceil(h/.19)),w=rail?1.04:1.2,d=run/n;
+        item.treads=n;
+        item.size=new THREE.Vector3(w,h+(rail?.88:0),run);
+        if(obj.userData.run===run&&obj.userData.rise===h)return;
+        obj.userData.run=run;obj.userData.rise=h;
+        obj.clear();
+        function part(a,b,c,m,x,y,z,angle=0){
+            const mesh=new THREE.Mesh(stairCube,m);
+            mesh.scale.set(a,b,c);mesh.position.set(x,y,z);mesh.rotation.x=angle;
+            mesh.castShadow=mesh.receiveShadow=true;obj.add(mesh);
+        }
+        for(let i=0;i<n;i++){
+            const top=(i+1)*h/n,z=-run/2+(i+.5)*d;
+            part(w,top+.09,d,tread,0,(top-.09)/2,z);
+            if(rail&&(i===0||i===n-1||i%3===0))
+                part(.04,.88,.04,side,w/2-.035,top+.43,z);
+        }
+        if(rail)part(.055,.06,Math.hypot(run-d,h-h/n)+.08,side,w/2-.035,
+            .86+(h+h/n)/2,0,-Math.atan2(h,run));
+    }
+
     // ---------- placement rules ----------
     const snap=(v,step=.25)=>Math.round(v/step)*step;
     function footprint(item){ // axis-aligned XZ rectangle for a placement
@@ -270,25 +340,10 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             return;
         }
         if(kind==='steps'){
-            // Steps stand on the ground against the edge of a foundation and climb to its deck.
-            // the free cell beside a foundation edge closest to the finger
-            let best=null,x=0,z=0;
-            for(let cx=Math.round(px)-2;cx<=Math.round(px)+2;cx++)for(let cz=Math.round(pz)-2;cz<=Math.round(pz)+2;cz++){
-                if(earth.foundationAt(cx,cz))continue;
-                for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
-                    const f=earth.foundationAt(cx+dx,cz+dz);if(!f)continue;
-                    const d=Math.hypot(px-(cx+dx*.5),pz-(cz+dz*.5));if(!best||d<best.d){best={dx,dz,f,d};x=cx;z=cz;}
-                }
-            }
-            if(best&&best.d>1.6)best=null;
-            if(!best){item.x=snap(px);item.z=snap(pz);item.y=floorAt(item.x,item.z);item.sy=1;item.valid=false;return;}
-            const {dx,dz,f}=best,run=size.z;
-            item.x=dx?x+dx*.5-dx*run/2:x;
-            item.z=dz?z+dz*.5-dz*run/2:z;
-            item.rot=Math.atan2(dx,dz);
-            const ground=Math.min(floorAt(item.x,item.z),floorAt(item.x-dx*run/2,item.z-dz*run/2))-.12,rise=f.deck-ground;
-            item.y=ground;item.sy=rise;
-            item.valid=rise>.15&&rise<4.5&&!placed.some(o=>o!==item&&['free','wallBack','steps'].includes(kindOf(o.id))&&overlaps(footprint(item),footprint(o)));
+            const fit=fitEntrance(earth,placed,item,px,pz,earth.ungradedEntrance??floorAt);
+            if(!fit){item.valid=false;item.x=snap(px);item.z=snap(pz);item.y=floorAt(px,pz);return;}
+            Object.assign(item,fit);fitFlight(item);
+            item.valid=!placed.some(o=>o!==item&&['free','wallBack','steps'].includes(kindOf(o.id))&&overlaps(footprint(item),footprint(o)));
             return;
         }
         if(kind==='wallHang'){
@@ -329,7 +384,8 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         item.valid=valid;
     }
     function pose(item){
-        item.obj.position.set(item.x,item.y,item.z);item.obj.rotation.y=item.rot;item.obj.scale.y=item.sy||1;
+        if(item.run)fitFlight(item);
+        item.obj.position.set(item.x,item.y,item.z);item.obj.rotation.y=item.rot;item.obj.scale.y=item.run?1:item.sy||1;
     }
 
     // ---------- ghost and selection ----------
@@ -379,7 +435,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     }
     function showBar(mode,label){
         bar.hidden=false;nameEl.textContent=label;
-        btn('rotate').hidden=false;btn('place').hidden=mode!=='ghost';btn('move').hidden=mode!=='selected';btn('remove').hidden=mode!=='selected';
+        btn('rotate').hidden=kindOf((ghost||selected)?.id)==='steps';btn('place').hidden=mode!=='ghost';btn('move').hidden=mode!=='selected';btn('remove').hidden=mode!=='selected';
     }
     async function begin(id,from=null){
         document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));cancelGhost();selected=null;editing=true;closeCatalog();
@@ -389,7 +445,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         const price=from?0:priceOf(id),short=price-earth.family.coins;
         ghost=item;showBar('ghost',info.name+(price?' · ₵ '+price:''));btn('place').disabled=true;
         if(short>0)message('Не хватает ₵ '+short+'. Заработай на огороде или рыбалке.');
-        else if(stepMaterials[id])message('Коснись земли у края дома: ступеньки встанут к фундаменту.');
+        else if(kindOf(id)==='steps')message('Коснись двери или открытого края пола. Лестница подстроится по высоте.');
         else if(curtainColors[id])message('Коснись стены изнутри, лучше там, где окно.');
         else message(kindOf(id)==='opening'?'Коснись стены, где будет '+(id.startsWith('door')?'дверь':'окно')+'.':kindOf(id)==='wallHang'?'Коснись стены, чтобы повесить.':'Коснись пола, куда поставить. Кнопкой ⟳ поверни.');
         let obj;
@@ -473,7 +529,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
             // Aim at what the finger is on: the face of a wall for doors, windows and
             // things that hang, the floor of the house (which stands above the ground) for the rest.
             const far=groundHit?ray.ray.origin.distanceTo(groundHit)+.05:Infinity,kind=kindOf(ghost.id);
-            const onWall=['opening','wallHang'].includes(kind)?cottage.pickWallRecord?.(ray,far)?.point:null;
+            const onWall=['opening','wallHang','steps'].includes(kind)?cottage.pickWallRecord?.(ray,far)?.point:null;
             const point=onWall||cottage.pickFoundation?.(ray,far)||groundHit;
             if(point&&ghost.obj){arrange(ghost,point.x,point.z);refreshGhost();}
             return true;
@@ -578,8 +634,8 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     const original=new WeakMap();
     let raw,unavailable=[],canSave=false;
     function serialize(item){
-        const {id,x,y,z,rot,wall,manual,flip,paid,sy}=item;
-        return {...original.get(item),id,x,y,z,rot,wall,manual,flip,paid,sy};
+        const {id,x,y,z,rot,wall,manual,flip,paid,sy,run}=item;
+        return {...original.get(item),id,x,y,z,rot,wall,manual,flip,paid,sy,run};
     }
     function save(){
         if(!canSave)return false;
@@ -587,8 +643,9 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         // failed to download, or the next client knows more fields.
         const items=placed.map(serialize);
         if(ghost?.from)items.push(serialize(ghost.from));
-        try{raw=writeHomeSave(storage,raw,items.concat(unavailable));return true;}
+        try{raw=writeHomeSave(storage,raw,items.concat(unavailable));}
         catch(error){message?.('Не удалось сохранить мебель. Перезагрузи игру.');console.warn('furniture',error);return false;}
+        syncPads();return true;
     }
     async function restoreAll(){
         canSave=false;
@@ -603,11 +660,13 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
                 const item={...d,userRot:d.rot,obj,size:obj.userData.size};
                 if(item.wall&&!item.wall.every(k=>earth.walls.has(k)))item.wall=null;
                 if(furnitureOpenings[item.id]&&!item.wall)continue;
+                if(!stepMaterials[item.id]&&!stairIds.includes(item.id)||!Number.isFinite(item.run)||
+                    item.run<.8||item.run>6||!Number.isFinite(item.sy)||item.sy<=0||item.sy>4.5)delete item.run;
                 pose(item);original.set(item,d);placed.push(item);root.add(obj);
                 if(item.wall)for(const k of item.wall)wallOpenings.set(k,furnitureOpenings[item.id]);
             }catch{unavailable.push(d);}
         }
-        canSave=true;
+        canSave=true;syncPads();
         cottage.refreshWalls?.();
     }
     // A moved wall («Комната» tool) takes its doors and windows along, and the furniture
@@ -628,10 +687,46 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         }
         save();
     };
-    // «Снести комнату» (earth.js) asks whether anything still stands on the room's floor.
-    globalThis.furnitureOnCells=cells=>{
-        const keys=new Set(cells.map(c=>c.x+','+c.z));
-        return placed.some(item=>keys.has(Math.round(item.x)+','+Math.round(item.z)));
+    // Keep fittings on shared walls. One undo entry owns both the structure
+    // and the exact purchased instances, including their original save fields.
+    earth.planFittings=(inside,wallKeys)=>{
+        if(!canSave||ghost||selected)return {reason:'Закончи расстановку мебели перед сносом.'};
+        const within=(x,z)=>inside.has(Math.round(x)+','+Math.round(z));
+        const take=[];
+        for(const o of placed){
+            if(o.wall){
+                if(o.wall.some(k=>wallKeys.has(k))){
+                    if(!o.wall.every(k=>wallKeys.has(k)))return {reason:'Проём захватывает соседнюю комнату.'};
+                    take.push(o);
+                }
+                continue;
+            }
+            if(kindOf(o.id)==='steps'){
+                const reach=o.size.z/2+.12;
+                if(within(o.x,o.z)||within(o.x+Math.sin(o.rot)*reach,o.z+Math.cos(o.rot)*reach))take.push(o);
+            }else if(within(o.x,o.z))return {reason:'Сначала убери мебель из этой комнаты.'};
+        }
+        if(unavailable.some(o=>o.wall?.some?.(k=>wallKeys.has(k))||within(o.x,o.z)))
+            return {reason:'Не все предметы загрузились. Повтори после загрузки.'};
+        const before=placed.slice(),after=before.filter(o=>!take.includes(o));
+        let expected=raw;
+        return {count:take.length,refund:take.reduce((n,o)=>n+(o.paid?Math.floor(priceOf(o.id)/2):0),0),
+            change(remove){
+                const current=remove?before:after;
+                if(!canSave||ghost||selected||expected!==raw||current.length!==placed.length||
+                    current.some((o,i)=>placed[i]!==o))return false;
+                if(!take.length)return true;
+                placed=(remove?after:before).slice();
+                if(!save()){placed=current.slice();return false;}
+                expected=raw;
+                for(const o of take){
+                    if(remove)root.remove(o.obj);else root.add(o.obj);
+                    for(const k of o.wall||[]){
+                        if(remove)wallOpenings.delete(k);else wallOpenings.set(k,furnitureOpenings[o.id]);
+                    }
+                }
+                return true;
+            }};
     };
     const ready=buildMenu().then(restoreAll).catch(e=>{
         message?.('Не удалось прочитать мебель. Старое сохранение защищено.');
@@ -657,7 +752,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     // мебель, лестницы, перила. Ковры, парковка и ступеньки (по ним ходят) — нет.
     function solids(x0,z0,x1,z1,out){
         for(const o of placed){
-            const kind=kindOf(o.id);if((kind!=='free'&&kind!=='wallBack')||!o.size||o.size.y<.2||parkingIds.includes(o.id))continue;
+            const kind=stairIds.includes(o.id)&&!o.run?'free':kindOf(o.id);if((kind!=='free'&&kind!=='wallBack')||!o.size||o.size.y<.2||parkingIds.includes(o.id))continue;
             const half=Math.max(o.size.x,o.size.z)/2;if(o.x+half<x0||o.x-half>x1||o.z+half<z0||o.z-half>z1)continue;
             // модель чуть меньше своей рамки (ножки, спинки), поэтому 0.9
             out.push({x:o.x,z:o.z,hw:Math.max(.08,o.size.x*.45),hd:Math.max(.08,o.size.z*.45),rot:o.rot||0,tag:'furniture'});
@@ -673,7 +768,8 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     function select(item){if(!placed.includes(item))return;selected=item;editing=true;shelf.hidden=true;showBar('selected',catalog.find(c=>c.id===item.id)?.name||item.id);}
     const nameOf=id=>catalog.find(c=>c.id===id)?.name||'';
     // Ступеньки у дома: по ним поднимаются (physics.js считает высоту каждой ступени).
-    const steps=()=>placed.filter(o=>o.size&&kindOf(o.id)==='steps');
+    const steps=()=>placed.filter(o=>o.size&&(stepMaterials[o.id]||o.run));
+    function syncPads(){earth.setStairPads?.(steps());}
     return {ready,reload,storage,tap,exit,solids,steps,pick,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
         // walls taken away by the builder close their door or window too
         update(){const low=globalThis.loweredWalls;for(const item of placed)if(item.wall&&item.obj)item.obj.visible=!low?.size||!item.wall.some(k=>low.has(k));

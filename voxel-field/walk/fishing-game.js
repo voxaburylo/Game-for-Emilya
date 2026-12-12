@@ -65,6 +65,15 @@ const FishingGame=(()=>{
 
     async function open(opts={}){
         if(session)return;
+        const started=performance.now();
+        let timing=new URLSearchParams(location.search).get('diag')==='1'
+            ?{place:opts.place==='pier'?'pier':'bank',readyMs:null,renderMs:null}:null;
+        function recordEntry(cancelled){
+            if(!timing)return;
+            const detail={...timing,cancelled,elapsedMs:Math.round(performance.now()-started)};
+            timing=null;
+            window.dispatchEvent(new CustomEvent('fishing-entry',{detail}));
+        }
         const earth=opts.earth;
         const weatherId=opts.weather||FishingWeather.pick();
         const W=FishingWeather[weatherId];
@@ -115,6 +124,14 @@ const FishingGame=(()=>{
         const current={close};
         session=current;
         let raf=0,zoomTimer=0;
+        // A slow connection must not hold up the first cast. Keep the original
+        // downloads in the asset cache for the next visit.
+        function bounded(task,fallback,ms=800){
+            let timer;
+            return Promise.race([task,new Promise(resolve=>{
+                timer=setTimeout(()=>resolve(null),ms);
+            })]).finally(()=>clearTimeout(timer)).then(value=>value??(session===current?fallback():null));
+        }
         window.dispatchEvent(new Event('fishing-start'));
         // Переход: основной мир плавно приближается к воде, пока грузится рыбалка; потом рыбалка проявляется.
         const zoomed=[...document.querySelectorAll('canvas')].filter(c=>!root.contains(c)&&c.getBoundingClientRect().width>100&&getComputedStyle(c).visibility!=='hidden');
@@ -146,7 +163,7 @@ const FishingGame=(()=>{
         const pierReady=(async()=>{
             if(!onPier)return;
             try{
-                const buf=await pierBuffer();if(!buf)throw new Error('pier');
+                const buf=await bounded(pierBuffer(),()=>null);if(session!==current)return;if(!buf)throw new Error('pier');
                 const {scene:pier}=await new Promise((ok,no)=>new THREE.GLTFLoader().parse(buf.slice(0),'fishing/',ok,no));
                 if(session!==current)return;
                 const box=new THREE.Box3().setFromObject(pier),size=box.getSize(new THREE.Vector3());
@@ -172,6 +189,7 @@ const FishingGame=(()=>{
                 wrap.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;o.layers.enable(UNDER);}});
                 scene.add(wrap);
             }catch(e){
+                if(session!==current)return;
                 // Нет модели — простые мостки из досок.
                 const wood=new THREE.MeshStandardMaterial({color:0x6b5137,roughness:.9});
                 for(let i=0;i<26;i++){const b=new THREE.Mesh(new THREE.BoxGeometry(1.8,.05,.18),wood);b.position.set(0,deckY-.025,-.8+i*.21);b.castShadow=b.receiveShadow=true;scene.add(b);}
@@ -197,6 +215,7 @@ const FishingGame=(()=>{
                 return {g,mat};
             };
             const [sedge,arrow]=await Promise.all([load('sedge-1'),load('arrowhead-2')]);
+            if(session!==current)return;
             const rnd=(i,k)=>{const v=Math.sin(i*127.1+k*311.7)*43758.5453;return v-Math.floor(v);};
             const place=(kind,count,scale,inWater)=>{
                 if(!kind)return;const m=new THREE.InstancedMesh(kind.g,kind.mat,count);const o=new THREE.Object3D();let n=0;
@@ -233,7 +252,7 @@ const FishingGame=(()=>{
         async function buildGear(){
             const token=++gearToken;
             gear=FishingTackle.current();
-            const next=await FishingTackle.models.rod(THREE,gear.rod,gear.reel);
+            const next=await bounded(FishingTackle.models.rod(THREE,gear.rod,gear.reel),()=>FishingTackle.makeRod(THREE,gear.rod));
             if(session!==current||token!==gearToken)return;
             if(rod)rodHolder.remove(rod);
             rod=next;
@@ -248,7 +267,8 @@ const FishingGame=(()=>{
             rodHolder.add(rod);
             updateBaitButton();
         }
-        const floatP=Promise.all([FishingTackle.models.float(THREE),FishingTackle.models.lure(THREE)]).then(([fl,lu])=>{
+        const floatP=Promise.all([bounded(FishingTackle.models.float(THREE),()=>FishingTackle.makeFloat(THREE)),
+            bounded(FishingTackle.models.lure(THREE),()=>FishingTackle.makeLure(THREE))]).then(([fl,lu])=>{
             if(session!==current)return;
             float=fl;scene.add(float);float.visible=false;
             lure=lu;lure.traverse(o=>o.layers?.enable(UNDER));scene.add(lure);lure.visible=false;
@@ -532,7 +552,7 @@ const FishingGame=(()=>{
         let bucket3d=null;const flights=[];
         const bucketPos=new THREE.Vector3(stand.x+.5,0,stand.z-(onPier?.62:.1));bucketPos.y=onPier?deckY:world.landHeight(bucketPos.x,bucketPos.z);
         const bucketReady=fetch('fishing/wooden_bucket_01.glb').then(r=>r.ok?r.arrayBuffer():null).then(buf=>buf&&new Promise((ok,no)=>new THREE.GLTFLoader().parse(buf,'fishing/',ok,no))).then(g=>{
-            if(!g)return;const b=g.scene;const box=new THREE.Box3().setFromObject(b),h=box.max.y-box.min.y;
+            if(!g||session!==current)return;const b=g.scene;const box=new THREE.Box3().setFromObject(b),h=box.max.y-box.min.y;
             b.scale.setScalar(.34/h);b.position.copy(bucketPos);b.position.y-=box.min.y*.34/h;b.rotation.y=.6;
             b.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;}});
             // Вода внутри ведра.
@@ -590,15 +610,15 @@ const FishingGame=(()=>{
 
         if(opts.debug)globalThis.__fg={G,fishes,startBite,hooked,world,camera,get rod(){return rod;},get actor(){return actor;},get reel(){return reelApi;},THREE,scene,get time(){return time;}};
         // Рыбы доплывают сами, ждать их не нужно.
-        try{await Promise.all([pierReady,reedsReady,actorP,gearP,floatP]);}
+        try{await Promise.all([pierReady,bounded(actorP,()=>null),gearP,floatP]);}
         catch(error){
             if(session!==current)return;
             close();throw error;
         }
         if(session!==current)return;
-        // Шейдеры готовим заранее, чтобы первый кадр не «дёрнулся».
-        try{await renderer.compileAsync?.(scene,camera);}catch{}
-        if(session!==current)return;
+        // Render only the visible passes. Compiling every material here also
+        // blocks entry on hidden fish and attachments.
+        if(timing)timing.readyMs=Math.round(performance.now()-started);
         reveal();
 
         // ---------- кадр ----------
@@ -606,6 +626,7 @@ const FishingGame=(()=>{
         const camPos=new THREE.Vector3(),camLook=new THREE.Vector3(),camInit={v:false};
         function frame(now){
             raf=requestAnimationFrame(frame);
+            if(timing&&timing.renderMs!==null)recordEntry(false);
             const frameTime=Math.max(0,(now-last)/1000);
             if(frameTime>.5)quality.reset();
             else quality.sample(frameTime);
@@ -617,9 +638,11 @@ const FishingGame=(()=>{
             poseHero(dt);
             placeLine();
             placeCamera(dt);
+            if(showcase)showCatch(dt);
             stepFlights(dt);coach();
             world.renderUnder();
             renderer.render(scene,camera);
+            if(timing)timing.renderMs=Math.round(performance.now()-started);
         }
 
         function stepGame(dt){
@@ -846,13 +869,21 @@ const FishingGame=(()=>{
                 f.model.rotation.set(0,f.heading-Math.PI/2,0);
                 if(f.jump)f.model.rotation.z=Math.cos(f.jump.t/f.jump.dur*Math.PI)*.6;
             }
-            if(showcase){
-                const f=showcase.fish;showcase.t+=dt;
-                // Поднять к камере и показать боком.
-                const p=tmp.copy(camera.position).add(tmp2.set(0,-.05,-1).applyQuaternion(camera.quaternion).multiplyScalar(.6+f.len*.9));
-                f.pos.lerp(p,Math.min(1,dt*5));f.model.position.copy(f.pos);
-                f.model.quaternion.copy(camera.quaternion);f.model.rotateY(Math.PI+Math.sin(showcase.t*.8)*.5);f.model.rotateZ(Math.sin(showcase.t*6)*.08);
-            }
+        }
+
+        // Frame the catch above the left shoulder, in camera space after camera motion.
+        function showCatch(dt){
+            const f=showcase.fish;showcase.t+=dt;
+            const tall=camera.aspect<1,halfY=Math.tan(camera.fov*Math.PI/360);
+            const width=Math.min(tall?.60:.42,.74/camera.aspect);
+            const distance=Math.max(.68,f.len/(2*halfY*camera.aspect*width));
+            const x=tall?.20:.38,y=tall?.44:.23;
+            tmp.set(x*halfY*camera.aspect,y*halfY,-1).multiplyScalar(distance);
+            f.pos.copy(tmp.applyQuaternion(camera.quaternion)).add(camera.position);
+            f.model.position.copy(f.pos);
+            f.model.quaternion.copy(camera.quaternion);
+            f.model.rotateY(Math.PI+Math.sin(showcase.t*.8)*.5);
+            f.model.rotateZ(Math.sin(showcase.t*6)*.08);
         }
 
         // ---------- поза жителя и удочка ----------
@@ -969,6 +1000,7 @@ const FishingGame=(()=>{
 
         function close(){
             if(session!==current)return;
+            recordEntry(true);
             cancelAnimationFrame(raf);clearTimeout(zoomTimer);
             for(const name of releaseEvents)removeEventListener(name,release,true);
             document.removeEventListener('visibilitychange',release);
@@ -997,16 +1029,15 @@ const FishingGame=(()=>{
     function hideOffer(){clearTimeout(offerTimer);offerEl?.remove();offerEl=null;}
     // Заранее скачать и разобрать модели и картинки рыбалки, чтобы вход был почти мгновенным.
     let preloaded=null;
-    function preload(){
+    function preload(pier=false){
+        if(pier)pierBuffer();
         if(preloaded)return preloaded;
         const W=FishingWeather[FishingWeather.pick()];
         const img=u=>new Promise(r=>{const i=new Image();i.onload=i.onerror=()=>r(i);i.src=u;keep.push(i);});
         const keep=[];
-        const fishIds=Object.keys(FishSpecies).filter(k=>typeof FishSpecies[k]==='object'&&FishSpecies[k].name);
         preloaded=Promise.all([
             img('fishing/sky-'+W.sky+'.jpg'),img('fishing/bed-diff.jpg'),img('fishing/bed-nor.jpg'),img('models/water-normals.jpg'),
-            pierBuffer(),FishingTackle.prefetch(),
-            ...fishIds.map(id=>FishModels.get(id).catch(()=>null))
+            FishingTackle.prefetch()
         ]).catch(()=>null);
         preloaded.keep=keep;
         return preloaded;
@@ -1015,10 +1046,9 @@ const FishingGame=(()=>{
     let warmed=false;
     function warm(){
         if(warmed||preloaded)return;warmed=true;
-        const W=FishingWeather[FishingWeather.pick()];
-        const fishIds=Object.keys(FishSpecies).filter(k=>typeof FishSpecies[k]==='object'&&FishSpecies[k].name);
-        const urls=['fishing/sky-'+W.sky+'.jpg','fishing/bed-diff.jpg','fishing/bed-nor.jpg','models/water-normals.jpg','fishing/pier.glb','fishing/wooden_bucket_01.glb','fishing/rod.glb','fishing/float.glb','fishing/lure.glb',...fishIds.map(id=>'fishing/fish-'+id+'.glb')];
-        (async()=>{for(const u of urls){try{await fetch(u,{priority:'low'}).then(r=>r.arrayBuffer());}catch{}}})();
+        // Prioritise the three shared tackle files. Do not parse every fish
+        // species and a 2.7 MB pier on a tap near the bank.
+        if(!navigator.connection?.saveData)FishingTackle.prefetch().catch(()=>{});
     }
     let pierBuf=null;
     function pierBuffer(){return pierBuf??=fetch('fishing/pier.glb').then(r=>r.ok?r.arrayBuffer():null).catch(()=>null);}
