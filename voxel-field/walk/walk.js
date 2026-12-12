@@ -1033,6 +1033,22 @@ ${groveShader}
     let selfAnim='idle',selfRate=24;
     {const play=person.play.bind(person);person.play=(mood,rate,dt,phase)=>{selfAnim=mood;selfRate=rate;return play(mood,rate,dt,phase);};}
     resident.rotation.order='YXZ';
+    // Живой слой героя: эмоции зовут через AnimLayers.emote(...), взгляд ищем ниже в кадре.
+    if(typeof AnimLayers!=='undefined')AnimLayers.hero=person.life;
+    const lookPoint=new THREE.Vector3();let lookTimer=0,lookFound=false,walkingGait=false;
+    // Каждые 0.3 с ищем, на кого посмотреть: другой игрок ближе 7 м или зверь ближе 6 м.
+    function findLook(p){
+        let best=Infinity;lookFound=false;
+        for(const o of (window.riversidePeople?.()||[])){
+            const d=Math.hypot(o.x-p.x,o.z-p.z);
+            if(d<7&&d<best){best=d;lookPoint.set(o.x,floor(o.x,o.z)+1.55,o.z);lookFound=true;}
+        }
+        for(const a of animals){
+            if(!a.actor||a.sleeping)continue;
+            const d=Math.hypot(a.x-p.x,a.z-p.z);
+            if(d<6&&d+1.5<best){best=d+1.5;lookPoint.set(a.x,floor(a.x,a.z)+.7,a.z);lookFound=true;}
+        }
+    }
     const joints=person.joints;
     const [swimLine,restLine]={resident:[1.02,1.41],mark:[1.10,1.42],lina:[1.12,1.43],ilya:[1.12,1.45]}[chosen];
     const prize=makeCatchFish(),rewardPoint=new THREE.Vector3();
@@ -1536,9 +1552,16 @@ ${groveShader}
         else if(cast&&equip<1)person.play('equip',24,dt,equip);
         else if(cast)person.play('fish',24,dt);
         else if(swimming>.4)person.play(pace>.18?'swim':'tread',pace>.18?24*(.72+.2*pace):24,dt);
-        else if(pace<.2)person.play('idle',24,dt);
-        else if(!runningGait)person.play('walk',24*1.05*pace/1.38,dt);
-        else person.play('run',24*.72*pace/2.14,dt);
+        else if(pace<(walkingGait?.12:.22)){walkingGait=false;person.play('idle',24,dt);}
+        else if(!runningGait){walkingGait=true;person.play('walk',24*1.05*pace/1.38,dt);}
+        else {walkingGait=true;person.play('run',24*.72*pace/2.14,dt);}
+        if(person.life){
+            if((lookTimer-=dt)<=0){lookTimer=.3;findLook(p);}
+            person.life.lookAt(lookFound&&!work&&!cast?lookPoint:null);
+            // Настроение в осанке (если есть модуль характера): усталый сутулится, радостный бодрее.
+            const M=globalThis.Mood;
+            if(M&&Number.isFinite(M.energy))person.life.mood=M.energy<15?-1:M.joy>75?.6:M.joy<25?-.6:0;
+        }
         const fishView=landing&&fishViews[landing.species];
         prize.visible=!!landing&&!fishView;hookFish.visible=!!fishView;
         axe.visible=work?.kind==='chop';
