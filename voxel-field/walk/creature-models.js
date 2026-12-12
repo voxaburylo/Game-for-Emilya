@@ -1,0 +1,114 @@
+'use strict';
+// Настоящие 3D-модели маленьких животных: зарянка, сизый голубь, ворона, бабочка-монарх
+// (Sketchfab, CC BY — авторы в models/CREDITS.md). Файл каждого вида грузится один раз,
+// потом модель копируется (свой скелет и свои движения у каждой птицы).
+//
+// Модели тяжелее птиц, нарисованных кодом, поэтому показываются только самые близкие
+// к игроку; дальние остаются прежними (birds.js решает, кому какая).
+//
+// Local frame of every copy: looks along +Z, up is +Y, feet at y=0. Sizes in metres.
+const creatureSpecs={
+    // Зарянка вместо воробья: прыгает, клюёт, оглядывается, взлетает и летает.
+    sparrow:{url:'models/birds/robin.glb',len:.15,
+        clips:{idle:'idle',look:'look',peck:'peck',walk:'hop',fly:'fly',takeoff:'takeoff'}},
+    // Сизый голубь: ходит и кивает головой. Летающего голубя в файле нет:
+    // в полёте его рисует код (bird-shapes.js).
+    pigeon:{url:'models/birds/pigeon.glb',len:.31,noFly:true,
+        clips:{idle:'idle',walk:'idle',peck:'idle',look:'idle'}},
+    // Ворона: клюёт, оглядывается, машет крыльями (кусок клипа взлёта, 8.07–8.87 с).
+    crow:{url:'models/birds/crow.glb',len:.44,
+        clips:{idle:'idle',look:'idle',peck:'peck',walk:'idle',fly:['takeoff',8.067,8.867]}},
+    // Бабочка-монарх.
+    butterfly:{url:'models/birds/butterfly.glb',len:.1,lenAxis:'x',
+        clips:{idle:'idle',fly:'fly',takeoff:'takeoff',landing:'landing'}}
+};
+
+function createCreatureModels(THREE,scene,{mobile,shadows=!mobile}){
+    const loader=new THREE.GLTFLoader(),kinds={};
+    // Copy of a skinned model with its own skeleton (as three.js SkeletonUtils.clone).
+    function cloneSkinned(source){
+        const src=new Map(),dst=new Map(),copy=source.clone();
+        (function walk(a,b){src.set(b,a);dst.set(a,b);for(let i=0;i<a.children.length;i++)walk(a.children[i],b.children[i]);})(source,copy);
+        copy.traverse(node=>{
+            if(!node.isSkinnedMesh)return;
+            const from=src.get(node);
+            node.skeleton=from.skeleton.clone();node.bindMatrix.copy(from.bindMatrix);
+            node.skeleton.bones=from.skeleton.bones.map(b=>dst.get(b));
+            node.bind(node.skeleton,node.bindMatrix);
+        });
+        return copy;
+    }
+    function load(kind){
+        const spec=creatureSpecs[kind],K={spec,ready:false,clips:{},pool:[],used:0,flies:!spec.noFly};
+        kinds[kind]=K;
+        fetch(spec.url).then(r=>{if(!r.ok)throw new Error(spec.url);return r.arrayBuffer();})
+            .then(buf=>loader.parseAsync(buf,'models/birds/')).then(gltf=>{
+                const find=n=>gltf.animations.find(a=>a.name===n);
+                for(const [role,c] of Object.entries(spec.clips)){
+                    if(Array.isArray(c)){const base=find(c[0]);if(base)K.clips[role]=THREE.AnimationUtils.subclip(base,role,Math.round(c[1]*30),Math.round(c[2]*30),30);}
+                    else if(find(c))K.clips[role]=find(c);
+                }
+                const model=gltf.scene;
+                model.traverse(m=>{if(m.isMesh){m.frustumCulled=false;m.castShadow=shadows;m.receiveShadow=false;
+                    const mat=m.material;if(mat){mat.side=kind==='butterfly'?THREE.DoubleSide:mat.side;}}});
+                // Rest pose: the idle clip at its start.
+                const mixer=new THREE.AnimationMixer(model);
+                if(K.clips.idle){mixer.clipAction(K.clips.idle).play();mixer.update(0);}
+                model.updateMatrixWorld(true);
+                // Which way the model looks: from the tail (or abdomen) to the head.
+                let head=null,tail=null;
+                model.traverse(b=>{if(!b.isBone)return;const n=b.name.toLowerCase();
+                    if(!head&&/head/.test(n))head=b;if(!tail&&/tail|queue|abdomen_04/.test(n))tail=b;});
+                const hp=new THREE.Vector3(),tp=new THREE.Vector3();
+                if(head)head.getWorldPosition(hp);if(tail)tail.getWorldPosition(tp);
+                const yaw=head&&tail?Math.atan2(hp.x-tp.x,hp.z-tp.z):0;
+                const box=new THREE.Box3().setFromObject(model);
+                // Size along the body (the bird) or across the wings (the butterfly).
+                const fx=Math.sin(yaw),fz=Math.cos(yaw);
+                const corners=[];for(const x of [box.min.x,box.max.x])for(const z of [box.min.z,box.max.z])corners.push(spec.lenAxis==='x'?x*fz-z*fx:x*fx+z*fz);
+                const len=Math.max(...corners)-Math.min(...corners)||1,k=spec.len/len;
+                mixer.stopAllAction();
+                K.template=model;K.fix={yaw:-yaw,k,lift:-box.min.y*k};K.ready=true;
+            }).catch(e=>console.warn('creature model',kind,e));
+        return K;
+    }
+    function make(K){
+        const inner=cloneSkinned(K.template);
+        inner.scale.setScalar(K.fix.k);inner.position.y=K.fix.lift;inner.rotation.y=K.fix.yaw;
+        const root=new THREE.Group();root.add(inner);root.rotation.order='YXZ';root.visible=false;scene.add(root);
+        const mixer=new THREE.AnimationMixer(inner),actions={};
+        for(const [role,clip] of Object.entries(K.clips))actions[role]=mixer.clipAction(clip);
+        return {root,mixer,actions,role:null,owner:null};
+    }
+    // Give an animal a copy (or keep its own), with the clip for what it is doing now.
+    function take(kind,owner){
+        const K=kinds[kind];if(!K?.ready)return null;
+        let c=owner.__model;
+        if(c&&c.kind===kind&&c.owner===owner){c.seen=true;c.root.visible=true;return c;}
+        c=K.pool.find(x=>!x.owner);
+        if(!c){c=make(K);c.kind=kind;K.pool.push(c);}
+        c.owner=owner;owner.__model=c;c.role=null;c.root.visible=true;c.seen=true;
+        return c;
+    }
+    function play(c,role,{fade=.2,speed=1,once=false}={}){
+        const K=kinds[c.kind];if(!K.clips[role])role='idle';if(!K.clips[role])return;
+        const a=c.actions[role];a.timeScale=speed;
+        if(c.role===role)return;
+        const prev=c.role&&c.actions[c.role];
+        a.reset();a.setLoop(once?THREE.LoopOnce:THREE.LoopRepeat);a.clampWhenFinished=once;
+        if(!prev){a.time=Math.random()*a.getClip().duration;}
+        a.play();if(prev){a.crossFadeFrom(prev,fade,false);}
+        c.role=role;
+    }
+    // Hide the copies no one used this frame (call after placing every animal).
+    function sweep(kind,dt){
+        const K=kinds[kind];if(!K)return;
+        for(const c of K.pool){
+            if(!c.owner)continue;
+            if(!c.seen){if(c.owner.__model===c)c.owner.__model=null;c.owner=null;c.root.visible=false;c.mixer.stopAllAction();c.role=null;continue;}
+            c.seen=false;c.mixer.update(dt);
+        }
+    }
+    function mark(c){c.seen=true;}
+    return {load,take,play,sweep,mark,kind:k=>kinds[k],ready:k=>!!kinds[k]?.ready,flies:k=>!!kinds[k]?.flies};
+}

@@ -1728,9 +1728,15 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const ambience=createAmbience(THREE,scene,world,ground,riverLevel,earth);
     globalThis.walkAmbience=ambience;   // для проверки звуков
     // Дикие птицы (birds.js): воробьи, голуби, вороны, утки, стаи скворцов.
-    const birds=createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,
+    // Ближних птиц и бабочек рисуют настоящие 3D-модели (creature-models.js); файлы
+    // грузятся чуть позже, чтобы не задерживать старт игры.
+    const creatureModels=createCreatureModels(THREE,scene,{mobile});
+    setTimeout(()=>['sparrow','pigeon','crow','butterfly'].forEach(k=>creatureModels.load(k)),2500);
+    const birds=createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,models:creatureModels,
         call:(kind,bird,p,loud)=>ambience.birdCall(kind,bird,camera,loud)});
     globalThis.walkBirds=birds;   // для проверки
+    const butterflies=createButterflies(THREE,scene,{ground,riverLevel,earth,mobile,models:creatureModels});
+    globalThis.walkButterflies=butterflies;
     let last=0, elapsed=0, stuck=0,strideSpeed=0,runningGait=false;
     const route={for:null,gx:0,gz:0,points:[],retried:false};
     // Остальные препятствия: стены (кроме проёмов с дверью), ферма, мебель, деревья
@@ -2091,7 +2097,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         fishing.positionReward((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2,now/1000);
         if(rewardPoint.z<1)globalThis.Mood?.place((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2);else globalThis.Mood?.place(NaN,NaN);
         updateBuiltGrid();
-        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);followSun(freeCam?camFocus:p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);followSun(freeCam?camFocus:p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Карта и рыбалка рисуют собственную сцену. Их кадры не влияют на качество основного мира.
         const worldPaused=!!document.querySelector('#district-map[open]')||!!globalThis.FishingGame?.active;
         graphics.pace(dt,worldPaused);
