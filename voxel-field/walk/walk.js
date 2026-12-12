@@ -799,7 +799,9 @@ async function play() {
         shader.vertexShader='attribute float soilChurn;varying float disturbedDepth;varying vec2 soilXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;disturbedDepth=soilChurn;');
         shader.fragmentShader=riverSandShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D bedMap;varying vec2 soilXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
-            diffuseColor.rgb=riverSand(diffuseColor.rgb,soilXZ,texture2D(sandMask,vec2(vMapUv.x,1.-vMapUv.y)).rg);
+            vec2 shore=texture2D(sandMask,vec2(vMapUv.x,1.-vMapUv.y)).rg;
+            diffuseColor.rgb=riverSand(diffuseColor.rgb,soilXZ,shore);
+            float turfMask=smoothstep(.38,.82,shore.r);
 ${paint.shader}
 ${groundDetailShader.replace('grit*.62','grit*.30')}
             vec2 cell=soilXZ-vec2(${x0.toFixed(1)},${z0.toFixed(1)});
@@ -1176,8 +1178,10 @@ ${groveShader}
             float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
             vec2 shore=mix(texture2D(sandMask,edge).rg,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.),blend);
             diffuseColor.rgb=riverSand(groundColor,soilXZ,shore);
+            // Match the home mesh at blend=0, including the normal perturbation.
+            float turfMask=smoothstep(.38,.82,shore.r)*mix(1.,(1.-stone)*(1.-snow),blend);
 ${paint.lawnShader}
-            float turf=green*(1.-stone)*(1.-snow)*(1.-.84*grove)*smoothstep(.9,1.5,trail);
+            float turf=green*mix(1.,(1.-.84*grove)*smoothstep(.9,1.5,trail),blend);
 ${groundDetailShader.replace('grit*.62','grit*.30')}
         `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
             vec2 meadowSlope=(lawnRelief.rg*2.-1.)*turf*.85;
