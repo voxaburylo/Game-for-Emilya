@@ -33,7 +33,8 @@ function residentMotion(){
         const swim=clamp((depth-.68)/.57,0,1);
         if(pressure<.04)travel=0;
         else travel+=dt;
-        const walk=1.65,run=4.85;
+        const ride=globalThis.walkRide?.gait?.();   // на велосипеде/самокате быстрее (ride.js)
+        const walk=ride?ride.walk:1.65,run=ride?ride.run:4.85;
         const near=remaining===null?1:clamp((remaining-1.0)/4,0,1);
         const effort=remaining===null?clamp((pressure-.55)/.45,0,1):near;
         const build=clamp((travel-.28)/.85,0,1);
@@ -1190,6 +1191,9 @@ ${groveShader}
         walkTo:p=>{fishing.interrupt();garden.cancel();berries.cancel();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();return target;},
         currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
     globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
+    // Велосипед и самокат (ride.js): купить в «Инструментах».
+    const ride=createRide(THREE,{resident,person,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},closeCatalog:()=>garden.closeCatalog()});
+    globalThis.walkRide=ride;
     const flowers=templates.has('wild_flowers')?createFlowerPicking(THREE,{mesh:templates.get('wild_flowers'),entries:groups.get('wild_flowers'),earth,acts,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react}):{tap:()=>false,update(){}};
     // Фруктовые деревья: посадить саженец, поливать, трясти (plant-life.js).
@@ -1667,11 +1671,13 @@ ${groveShader}
         else if(landing)person.play('reel',24,dt);
         else if(cast&&equip<1)person.play('equip',24,dt,equip);
         else if(cast)person.play('fish',24,dt);
+        else if(ride.riding&&swimming<.4&&!body.climbing)person.play(ride.pose(),24,dt);
         else if(swimming>.4)person.play(pace>.18?'swim':'tread',pace>.18?24*(.72+.2*pace):24,dt);
         else if(body.climbing){walkingGait=true;person.play('walk',24*.55,dt);}
         else if(pace<(walkingGait?.12:.22)){walkingGait=false;person.play('idle',24,dt);}
         else if(!runningGait){walkingGait=true;person.play('walk',24*1.05*pace/1.38,dt);}
         else {walkingGait=true;person.play('run',24*.72*pace/2.14,dt);}
+        ride.update(dt,{pace,busy:swimming>.3?'Пришлось слезть: впереди вода.':(work||cast||acts.acting||body.climbing)?true:false});
         if(person.life){
             if((lookTimer-=dt)<=0){lookTimer=.3;findLook(p);}
             person.life.lookAt(lookFound&&!work&&!cast?lookPoint:null);

@@ -75,3 +75,4 @@ The litter and dump props are Poly Haven models converted to compact GLBs with 2
 - Waterside sedge and arrowhead (`models/reeds/`): "Underwater plant pack" by assetfactory, https://sketchfab.com/3d-models/underwater-plant-pack-a6edeb75ef784189b20c5fc058ede913 (Sketchfab Standard licence).
 - Flowerbed tulips, narcissus, anemone, ranunculus (`models/flowers/`): "Gardening flowers and tools pack" by assetfactory, Sketchfab (Sketchfab Standard licence).
 - Wild rocks (`wild_rock.mesh`, simplified; `models/rock.webp`, `models/rock-normal.webp`): "Low poly Rock pack" by assetfactory, https://sketchfab.com/3d-models/low-poly-rock-pack-550e34b3fb1e45fa9e55322a069b5e90 (Sketchfab Standard licence).
+- Bicycle and kick scooter (`models/ride/`): "City commute transport pack" by assetfactory, https://sketchfab.com/3d-models/city-commute-transport-pack-9fae31484d5446bc9b4411a86fbafe76 (Sketchfab Standard licence). Simplified.
