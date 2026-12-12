@@ -47,11 +47,24 @@ const fishingWaves=[
     [-.30, .95, 2.3,.40,.32],
     [ .99, .12, 1.35,.35,.18]
 ];
+// The mean bed meets the water at z ≈ 2.63. Match the GPU shore fade
+// for the float, including one inverse step for horizontal displacement.
+const fishingShore=2.65;
 function fishingWaveHeight(x,z,t,wind){
-    let y=0;
-    for(const [dx,dz,L,,amp] of fishingWaves){
-        const k=2*Math.PI/L,c=Math.sqrt(9.8/k);
-        y+=amp*(.012+.075*wind)*Math.sin(k*(dx*x+dz*z)-c*k*t*.55);
+    let px=x,pz=z,y=0;
+    for(let pass=0;pass<2;pass++){
+        const u=Math.min(1,Math.max(0,pz/fishingShore));
+        const strength=(.012+.075*wind)*(1-u*u*(3-2*u));
+        let ox=0,oz=0;
+        for(const [dx,dz,L,q,amp] of fishingWaves){
+            const k=2*Math.PI/L,c=Math.sqrt(9.8/k);
+            const phase=k*(dx*px+dz*pz)-c*k*t*.55;
+            if(pass===0){
+                const offset=q*amp*strength*Math.cos(phase);
+                ox+=dx*offset;oz+=dz*offset;
+            }else y+=amp*strength*Math.sin(phase);
+        }
+        px=x+ox;pz=z+oz;
     }
     return y;
 }
@@ -132,13 +145,13 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
         rings:{value:rings},fogAmount:{value:W.fog},fogColor:{value:horizonColor}
     };
     const waveGLSL=fishingWaves.map(([dx,dz,L,q,amp],i)=>`
-        {float k=${(2*Math.PI/L).toFixed(5)};float c=${Math.sqrt(9.8/(2*Math.PI/L)).toFixed(5)};
+        {float k=${(2*Math.PI/L).toFixed(8)};float c=${Math.sqrt(9.8/(2*Math.PI/L)).toFixed(8)};
          vec2 d=vec2(${dx.toFixed(3)},${dz.toFixed(3)});float a=${amp.toFixed(3)}*(.012+.075*wind)*fade;
-         float f=k*dot(d,p.xz)-c*k*time*.55;
+         float f=k*dot(d,baseXZ)-c*k*time*.55;
          p.y+=a*sin(f);
          p.xz-=d*${q.toFixed(3)}*a*cos(f);
-         dPdx+=vec3(-d.x*d.x*${q.toFixed(3)}*a*k*sin(f),d.x*a*k*cos(f),-d.x*d.y*${q.toFixed(3)}*a*k*sin(f));
-         dPdz+=vec3(-d.x*d.y*${q.toFixed(3)}*a*k*sin(f),d.y*a*k*cos(f),-d.y*d.y*${q.toFixed(3)}*a*k*sin(f));}`).join('');
+         dPdx+=vec3(d.x*d.x*${q.toFixed(3)}*a*k*sin(f),d.x*a*k*cos(f),d.x*d.y*${q.toFixed(3)}*a*k*sin(f));
+         dPdz+=vec3(d.x*d.y*${q.toFixed(3)}*a*k*sin(f),d.y*a*k*cos(f),d.y*d.y*${q.toFixed(3)}*a*k*sin(f));}`).join('');
     const waterMat=new THREE.ShaderMaterial({
         uniforms:waterUniforms,transparent:false,
         defines:{HAS_DEPTH:depth?1:0,FILTER_GLINT:renderer.capabilities.isWebGL2?1:0},
@@ -146,10 +159,18 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
             uniform float time,wind;varying vec3 vWorld;varying vec3 vNormal;varying vec4 vClip;
             void main(){
                 vec3 p=(modelMatrix*vec4(position,1.)).xyz;
-                float dist=length(p.xz-cameraPosition.xz);
-                float fade=1.-smoothstep(60.,220.,dist);
+                vec2 baseXZ=p.xz;
+                float dist=length(baseXZ-cameraPosition.xz);
+                float shore=clamp(baseXZ.y/${fishingShore},0.,1.);
+                float fade=(1.-smoothstep(60.,220.,dist))*(1.-shore*shore*(3.-2.*shore));
                 vec3 dPdx=vec3(1.,0.,0.),dPdz=vec3(0.,0.,1.);
                 ${waveGLSL}
+                // Differentiate the shore fade as well as each wave phase.
+                if(shore>0.&&shore<1.){
+                    vec3 displaced=p-vec3(baseXZ.x,0.,baseXZ.y);
+                    float envelope=(1.-shore)*(1.-shore)*(1.+2.*shore);
+                    dPdz-=displaced*(6.*shore*(1.-shore)/(${fishingShore}*max(envelope,.0001)));
+                }
                 vWorld=p;vNormal=normalize(cross(dPdz,dPdx));
                 vClip=projectionMatrix*viewMatrix*vec4(p,1.);gl_Position=vClip;
             }`,
@@ -217,7 +238,9 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
                 // Преломление: дно и рыбы из текстуры, сдвинутые рябью.
                 vec2 suv=vClip.xy/vClip.w*.5+.5;
                 float surfaceZ=linearDepth(gl_FragCoord.z);
-                vec2 off=N.xz*.045*(1.-smoothstep(5.,60.,dist));
+                // At the waterline the bottom is too close to refract a full ripple.
+                float shallow=1.-smoothstep(0.,${fishingShore},vWorld.z);
+                vec2 off=N.xz*.045*(1.-smoothstep(5.,60.,dist))*shallow;
                 #if HAS_DEPTH
                 float sceneZ=linearDepth(texture2D(depthMap,suv+off).r);
                 if(sceneZ<surfaceZ){off=vec2(0.);sceneZ=linearDepth(texture2D(depthMap,suv).r);}
