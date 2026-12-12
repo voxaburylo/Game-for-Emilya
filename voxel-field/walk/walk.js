@@ -856,7 +856,7 @@ ${paint.bedShader}
         let drag=0;
         nearby(brush,x,z,([bx,bz,r,key])=>{
             const d=Math.hypot(x-bx,z-bz);
-            if(d>=r+.25||earth.beds.has(key)||earth.landscape.has(key)||Math.abs(earth.gradeOffset(Math.round(bx),Math.round(bz)))>.025)return;
+            if(d>=r+.25||earth.beds.has(key)||earth.landscape.has(key)||earth.scraped.has(key)||Math.abs(earth.gradeOffset(Math.round(bx),Math.round(bz)))>.025)return;
             drag=Math.max(drag,1-d/(r+.25));
         });
         return drag;
@@ -1523,7 +1523,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // Трактор и прицеп: покупка у «Сельхозтехника», езда, вывоз мусора на свалку (tractor.js).
     const tractor=createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit:field.limit,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
-        coins:()=>earth.family.coins,pay:n=>earth.pay(n)});
+        coins:()=>earth.family.coins,pay:n=>earth.pay(n),earth});
     tractor.walkTo=(x,z)=>{fishing.interrupt();target=new THREE.Vector3(x,ground(x,z),z);};
     tractor.onExit=spot=>{
         if(!spot)return;

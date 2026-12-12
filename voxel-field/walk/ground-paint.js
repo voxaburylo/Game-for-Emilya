@@ -63,6 +63,8 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
         signature=next;
         cells.fill(0);
         for(const b of earth.beds.values())stamp(b.x,b.z,0,0);
+        // Где прошла лопата трактора — голая земля, как у тропинок.
+        for(const c of earth.scraped||[]){const [x,z]=c.split(',').map(Number);stamp(x,z,1,.1);}
         for(const c of earth.landscape.values()){
             if(c.type==='path'){
                 stamp(c.x,c.z,1,.18);
