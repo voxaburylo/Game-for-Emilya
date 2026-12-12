@@ -195,12 +195,15 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
             const end=world.frontier.size+8;
             if(c.x+end<left||c.z+end<top||c.x-8>left+span||c.z-8>top+span)continue;
             const old=cache.get(c);
-            if(old&&old.near===c.near&&old.revision===revision)continue;
+            // Only dense grove extras change at the near/far threshold.
+            const hasGrove=old?.hasGrove??c.props.some(p=>p.grove);
+            const near=hasGrove&&c.near;
+            if(old&&old.near===near&&old.revision===revision)continue;
             // On a tree cut, only re-bake the chunk that contained the tree.
             const cuts=c.props.reduce((n,p)=>n+Number(!!options.exclude?.(p.x,p.z,p.type)),0);
-            if(old&&old.near===c.near&&old.cuts===cuts){old.revision=revision;continue;}
+            if(old&&old.near===near&&old.cuts===cuts){old.revision=revision;continue;}
             const patch=forestTile(c);
-            cache.set(c,{patch,near:c.near,cuts,revision});
+            cache.set(c,{patch,hasGrove,near,cuts,revision});
             if(old)dirty=true;
             if(!dirty){composite(patch);texture.needsUpdate=true;}
         }

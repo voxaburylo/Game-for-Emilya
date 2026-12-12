@@ -69,6 +69,10 @@ test('Тень переходит через край участка, остаё
     const otherSide=shade(129,14);
     assert.ok(otherSide>0);
     const version=map.version;
+    chunk.near=false;
+    light.focus(119,14,chunks);
+    assert.equal(map.version,version);
+    chunk.near=true;
     light.focus(119,14,chunks);
     assert.equal(map.version,version);
     light.focus(135,14,chunks);
@@ -268,4 +272,60 @@ test('Счётчик FPS учитывает длинные кадры, смен�
     stats.sample(9000);stats.sample(11000);
     assert.equal(panel.textContent,'0.5 FPS · 390×844');
     toggle.checked=false;change();stats.sample(13000);assert.ok(panel.hidden);
+});
+
+test('Целиком скрытая группа сохраняет тени, после поворота загружаются только нужные матрицы',()=>{
+    const scene=new THREE.Scene(),camera=new THREE.PerspectiveCamera(60,1,.1,200);
+    const sun=new THREE.DirectionalLight();
+    sun.position.set(0,10,0);sun.castShadow=true;
+    const mesh=new THREE.InstancedMesh(new THREE.BoxGeometry(),new THREE.MeshBasicMaterial(),16);
+    mesh.userData.viewMargin=.5;mesh.castShadow=true;
+    for(let i=0;i<16;i++)mesh.setMatrixAt(i,new THREE.Matrix4().makeTranslation(0,0,i+2));
+    const source=mesh.instanceMatrix.array;
+    scene.add(mesh,sun,sun.target);
+    const gpu=new Float32Array(source.length);
+    let zs=[],sent;
+    const renderer={shadowMap:{enabled:false},render(){
+        zs=[];sent=0;
+        if(!mesh.visible)return;
+        const attr=mesh.instanceMatrix;
+        for(const {start,count} of attr.updateRanges){
+            gpu.set(attr.array.subarray(start,start+count),start);sent+=count;
+        }
+        attr.clearUpdateRanges();
+        for(let i=0;i<mesh.count;i++)zs.push(gpu[i*16+14]);
+    }};
+    const draw=ctx.createWorldRenderer(THREE,renderer,scene,camera,sun);
+    draw();assert.deepEqual(zs,[]);
+    renderer.shadowMap.enabled=true;
+    draw();assert.ok(zs.includes(2)&&!zs.includes(17));
+    assert.equal(sent,zs.length*16);
+    renderer.shadowMap.enabled=false;
+    camera.rotation.y=Math.PI;
+    draw();assert.deepEqual(zs,Array.from({length:16},(_,i)=>i+2));
+    scene.fog=new THREE.Fog(0,2,7);
+    draw();assert.ok(zs.length>0&&zs.length<16);assert.equal(sent,0);
+    mesh.position.x=100;draw();assert.deepEqual(zs,[]);
+    mesh.position.x=0;
+    mesh.setMatrixAt(0,new THREE.Matrix4().makeScale(0,0,0));
+    mesh.instanceMatrix.needsUpdate=true;
+    draw();assert.equal(zs[0],3);assert.equal(sent,zs.length*16);
+    assert.equal(mesh.count,16);assert.equal(mesh.instanceMatrix.array,source);
+});
+
+test('Трава завершает отложенную загрузку и просыпается после расчистки',()=>{
+    let now=0,density=1;
+    const zone=vm.createContext({performance:{now:()=>++now},Math});
+    vm.runInContext(fs.readFileSync(path.join(WALK,'grass-blades.js'),'utf8'),zone);
+    const grass=zone.createGrassBlades(THREE,{scene:new THREE.Scene(),mobile:true,
+        ground:()=>0,allow:()=>density,walker:{value:new THREE.Vector3()},budgetMs:2});
+    const settle=()=>{for(let i=0;i<100;i++)grass.update(0,0);};
+    grass.update(0,0);
+    const partial=grass.mesh.count;
+    settle();assert.ok(grass.mesh.count>partial);
+    const done=now;
+    grass.update(.2,.1);assert.equal(now,done);
+    density=0;grass.forget();settle();
+    assert.equal(grass.mesh.count,0);
+    assert.ok(now>done);
 });

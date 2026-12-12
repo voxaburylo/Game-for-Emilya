@@ -165,7 +165,7 @@ function attachRenderQuality(renderer,host,mobile){
 // Only opt in batches with matrix-only transforms and no per-instance colours.
 function createWorldRenderer(THREE,renderer,scene,camera,sun){
     const view=new THREE.Frustum(),projection=new THREE.Matrix4(),matrix=new THREE.Matrix4();
-    const records=new WeakMap(),active=[];
+    const records=new WeakMap(),active=[],box=new THREE.Box3();
     let shadows=null,far=Infinity;
     function prepare(mesh){
         if(!mesh.isInstancedMesh||!mesh.count||mesh.userData.viewMargin===undefined||mesh.instanceColor)return;
@@ -175,29 +175,40 @@ function createWorldRenderer(THREE,renderer,scene,camera,sun){
         let row=records.get(mesh);
         if(!row||row.source!==attr.array||row.geometry!==g){
             row={mesh,source:attr.array,geometry:g,packed:new Float32Array(attr.array.length),
-                world:new THREE.Matrix4(),spheres:[],ids:new Int32Array(attr.count)};
+                world:new THREE.Matrix4(),bounds:new THREE.Box3(),spheres:[],ids:new Int32Array(attr.count)};
             records.set(mesh,row);
         }
-        const refresh=row.version!==attr.version||row.total!==mesh.count||!row.world.equals(mesh.matrixWorld);
+        const refresh=row.version!==attr.version||row.total!==mesh.count||row.margin!==mesh.userData.viewMargin||!row.world.equals(mesh.matrixWorld);
         if(refresh){
             row.world.copy(mesh.matrixWorld);
             row.total=mesh.count;
             mesh.computeBoundingSphere();
+            row.margin=mesh.userData.viewMargin;
+            row.bounds.makeEmpty();
             for(let i=0;i<mesh.count;i++){
                 mesh.getMatrixAt(i,matrix);
                 const s=row.spheres[i]??=new THREE.Sphere();
                 s.copy(g.boundingSphere).applyMatrix4(matrix.premultiply(row.world));
-                if(s.radius>0)s.radius+=mesh.userData.viewMargin; // wind and contact deformation
+                if(s.radius>0){
+                    s.radius+=row.margin; // wind and contact deformation
+                    row.bounds.union(s.getBoundingBox(box));
+                }
             }
         }
+        // Only reject the entire batch when it misses both passes. The bounds
+        // enclose the inflated spheres, including wind on the edge of a tile.
+        const coarse=mesh.count>=8&&!row.bounds.isEmpty();
+        const inView=!coarse||view.intersectsBox(row.bounds);
+        const inShadow=mesh.castShadow&&shadows&&(!coarse||shadows.intersectsBox(row.bounds));
         let n=0,changed=refresh;
         const e=camera.matrixWorldInverse.elements;
-        for(let i=0;i<mesh.count;i++){
+        const count=inView||inShadow?mesh.count:0;
+        for(let i=0;i<count;i++){
             const s=row.spheres[i],p=s.center;
             if(!s.radius)continue; // felled or collected
             const depth=-(e[2]*p.x+e[6]*p.y+e[10]*p.z+e[14]);
-            if((depth>far+s.radius||!view.intersectsSphere(s))&&
-                !(mesh.castShadow&&shadows?.intersectsSphere(s)))continue;
+            if((!inView||depth>far+s.radius||!view.intersectsSphere(s))&&
+                !(inShadow&&shadows.intersectsSphere(s)))continue;
             if(n>=row.drawn||row.ids[n]!==i||refresh){
                 row.ids[n]=i;
                 for(let k=0;k<16;k++)row.packed[n*16+k]=row.source[i*16+k];
@@ -205,7 +216,13 @@ function createWorldRenderer(THREE,renderer,scene,camera,sun){
             }
             n++;
         }
-        if(changed||row.drawn!==n)attr.needsUpdate=true;
+        // The instance count controls the draw. An unchanged shorter prefix
+        // needs no upload. Keep a pending upload until Three consumes it.
+        if(changed&&n){
+            attr.clearUpdateRanges();
+            attr.addUpdateRange(0,n*attr.itemSize);
+            attr.needsUpdate=true;
+        }
         row.version=attr.version;row.drawn=n;
         row.culled=mesh.frustumCulled;
         active.push(row);

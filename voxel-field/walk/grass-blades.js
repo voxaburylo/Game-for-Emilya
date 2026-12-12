@@ -111,7 +111,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs}){
         return {data:new Float32Array(out),stale:false};
     }
     const ck=(ci,cj)=>ci*100003+cj;
-    let lastKey='',sx=0,sz=0,dirty=false,waited=0;
+    let settled=false,lastKey='',sx=0,sz=0,dirty=false,waited=0;
     function wanted(){
         // chunks touching the circle, nearest first
         const list=[],reach=R+guard,c0=Math.floor((sx-reach)/chunk),c1=Math.floor((sx+reach)/chunk),r0=Math.floor((sz-reach)/chunk),r1=Math.floor((sz+reach)/chunk);
@@ -156,6 +156,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs}){
     function layout(px,pz){
         centre.value.set(px,0,pz);
         const nx=Math.round(px/snap)*snap,nz=Math.round(pz/snap)*snap,key=nx+','+nz;
+        if(settled&&key===lastKey)return;
         if(key!==lastKey){
             lastKey=key;sx=nx;sz=nz;need=wanted();dirty=true;
             // Forget chunks far behind.
@@ -172,10 +173,11 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs}){
             chunks.set(k,build(w.ci,w.cj));dirty=true;
             if(w.d<R*.5)urgent=true;
         }
+        settled=!pending;
         if(dirty&&(urgent||!pending||++waited>20)){dirty=false;waited=0;assemble();}
     }
     return {update:layout,mesh,forget(){
         // The land changed (planted, built, dug): re-measure, but keep showing the old grass meanwhile.
-        allowCache.clear();for(const ch of chunks.values())ch.stale=true;
+        settled=false;allowCache.clear();for(const ch of chunks.values())ch.stale=true;
     },keepAt};
 }
