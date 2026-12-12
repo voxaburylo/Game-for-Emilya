@@ -51,7 +51,7 @@ html body #top-chips>#friends-open{min-height:40px;padding:3px 12px 3px 4px!impo
 /* узкий экран (телефон стоя): ряд под монетами, слева */
 @media (max-width:640px){
     #top-chips{left:max(10px,env(safe-area-inset-left));transform:none;top:calc(max(10px,env(safe-area-inset-top)) + 54px);
-        justify-content:flex-start;max-width:calc(100vw - 20px)}
+        justify-content:flex-start;max-width:calc(100vw - 150px)}
     html body #top-chips>#friends-open .word{display:none}
     html body #top-chips>#friends-open{padding:3px 6px 3px 4px!important}
 }
@@ -115,3 +115,8 @@ body:has(#goals-panel:not([hidden]),#hero-panel:not([hidden]),#cell-actions:not(
 html body #goals-panel{max-height:min(680px,calc(100dvh - 140px))!important}
 /* низкий экран (телефон лёжа): пока открыто меню ☰, нижние кнопки прячем — меню их не накрывает */
 @media (max-height:500px){body:has(#life-menu[open]) :is(#hero-toggle,#goals-toggle,#pad,#mood-bubble){display:none!important}}
+
+/* телефон: столбик справа («Крыша», «Стены», камера) не торчит поверх окна задач/рюкзака */
+@media (max-width:640px){body:has(#goals-panel:not([hidden]),#hero-panel:not([hidden]),#cell-actions:not([hidden])) :is(#roof-view,#wall-view,#build-camera){display:none!important}}
+/* пока выбираем участок, награды-всплывашки не закрывают карту */
+body.home-picking #quest-toast{display:none!important}
