@@ -18,9 +18,20 @@ const ResidentChoice=(()=>{
     function pick(id){
         const c=cards.find(x=>x.id===id)||cards[0];
         try{
-            if(c.id!==localStorage.getItem('riverside.hero.card')){
-                if(c.look&&typeof PersonLook!=='undefined')PersonLook.save(c.look);else localStorage.removeItem('riverside.look');
-                localStorage.removeItem('riverside.look.portrait');
+            const was=localStorage.getItem('riverside.hero.card')||(cards.some(x=>x.id===selected)?selected:'');
+            if(c.id!==was){
+                // Каждый житель помнит свою внешность: при смене карточки старая сохраняется, а не стирается.
+                const kept=JSON.parse(localStorage.getItem('riverside.look.cards')||'{}');
+                const now=localStorage.getItem('riverside.look');
+                if(was&&now)kept[was]={look:JSON.parse(now),portrait:localStorage.getItem('riverside.look.portrait')};
+                const back=kept[c.id];
+                if(back?.look){localStorage.setItem('riverside.look',JSON.stringify(back.look));
+                    back.portrait?localStorage.setItem('riverside.look.portrait',back.portrait):localStorage.removeItem('riverside.look.portrait');}
+                else{
+                    if(c.look&&typeof PersonLook!=='undefined')PersonLook.save(c.look);else localStorage.removeItem('riverside.look');
+                    localStorage.removeItem('riverside.look.portrait');
+                }
+                localStorage.setItem('riverside.look.cards',JSON.stringify(kept));
             }
             localStorage.setItem('riverside.hero.card',c.id);localStorage.setItem('riverside.resident',c.base);
         }catch{}
