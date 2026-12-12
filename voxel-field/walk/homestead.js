@@ -33,14 +33,111 @@ const homePlotNames=[
     ['Старый лес','Холм у ручья','Нижний берег','Заречье'],
 ];
 // Сетка участков. Границы — целые метры, клетки x0..x1, z0..z1 включительно.
+// world.valley — долина у реки (если мир расширен усадьбой в районе, world больше долины).
 function homePlotGrid(world){
-    const X=[world.x,-50,-25,8,world.x+world.width-1],Z=[world.z,52,86,world.z+world.depth-1];
+    const V=world.valley||world;
+    const X=[V.x,-50,-25,8,V.x+V.width-1],Z=[V.z,52,86,V.z+V.depth-1];
     const lots=[];
     for(let r=0;r<3;r++)for(let c=0;c<4;c++){
         const x0=X[c],x1=c<3?X[c+1]-1:X[4],z0=Z[r],z1=r<2?Z[r+1]-1:Z[3];
-        lots.push({id:'home-'+c+'-'+r,c,r,name:homePlotNames[r][c],x0,x1,z0,z1,w:x1-x0+1,d:z1-z0+1});
+        lots.push({id:'home-'+c+'-'+r,c,r,group:'home',place:'Долина у реки',name:homePlotNames[r][c],x0,x1,z0,z1,w:x1-x0+1,d:z1-z0+1});
     }
     return lots;
+}
+
+// Участки в районах. В каждом районе — «усадьба» 60 × 60 м из 4 участков (2 × 2 по 30 × 30 м)
+// недалеко от площадки, где кончается дорога. Места подобраны заранее: сухо, не на дороге,
+// не на участке под бизнес и не в городе. Порядок и координаты не менять: по ним хранятся
+// участки игроков (id «d<номер>-<столбец>-<ряд>»).
+const homeEstates=Object.freeze([
+    {id:'d1',name:'Северные холмы',x0:7,z0:-293},
+    {id:'d2',name:'Берег притока',x0:-149,z0:228},
+    {id:'d3',name:'Дальние луга',x0:241,z0:-59},
+    {id:'d4',name:'Ольховая слобода',x0:198,z0:117},
+    {id:'d5',name:'Озёрный край',x0:23,z0:250},
+    {id:'d6',name:'Западная ферма',x0:-286,z0:-42},
+    {id:'d7',name:'Грибная гора',x0:-93,z0:-150},
+    {id:'d8',name:'Горный перевал',x0:12,z0:-93},
+].map(e=>Object.freeze({...e,x1:e.x0+59,z1:e.z0+59,cx:e.x0+30,cz:e.z0+30})));
+const estatePlot=30;
+function estateLots(e){
+    const lots=[];
+    for(let r=0;r<2;r++)for(let c=0;c<2;c++){
+        const x0=e.x0+c*estatePlot,z0=e.z0+r*estatePlot,x1=x0+estatePlot-1,z1=z0+estatePlot-1;
+        lots.push({id:e.id+'-'+c+'-'+r,c,r,group:e.id,place:e.name,name:'Участок '+(r*2+c+1),x0,x1,z0,z1,w:estatePlot,d:estatePlot,
+            pad:{x:x0+15,z:z0+15}});
+    }
+    return lots;
+}
+// Все участки: долина и районы.
+function allHomeLots(world){return [...homePlotGrid(world),...homeEstates.flatMap(estateLots)];}
+const homeEstateOf=id=>homeEstates.find(e=>typeof id==='string'&&id.startsWith(e.id+'-'))||null;
+const homeGroupOf=id=>homeEstateOf(id)?.id||'home';
+// Площадки под дом у участков в районах — в середине участка (их знают все, даже кто
+// живёт в другом месте: там не растут деревья).
+function estatePadAt(x,z,margin=0){
+    for(const e of homeEstates){
+        if(x<e.x0-1-margin||x>e.x1+1+margin||z<e.z0-1-margin||z>e.z1+1+margin)continue;
+        for(const l of estateLots(e))if(Math.abs(x-l.pad.x)<=homePlotRules.pad+1+margin&&Math.abs(z-l.pad.z)<=homePlotRules.pad+1+margin)return true;
+    }
+    return false;
+}
+// Где игрок живёт (запомнено на этом устройстве): нужно ещё до того, как построен мир.
+function savedHomeEstate(){
+    try{
+        const d=JSON.parse(localStorage.getItem('riverside.walk.homeplot.v1')||'{}');
+        return homeEstateOf(d.home)||homeEstateOf((d.mine||[])[0])||null;
+    }catch{return null;}
+}
+
+// Мир для игрока, который живёт в районе: к долине у реки добавляется его усадьба.
+// world становится прямоугольником, который покрывает и долину, и усадьбу; высоты берутся
+// из той же земли (frontier), так что на краю усадьбы нет ступеньки. Рисуется, копается
+// и строится только внутри долины и усадьбы (world.live), остальное — как и раньше, лес.
+function expandHomeWorld(world,estate){
+    const V=Object.freeze({x:world.x,z:world.z,width:world.width,depth:world.depth});
+    world.valley=V;world.estate=null;   // пока null: probe ниже видит только долину
+    if(!estate)return world;
+    const probe=createFrontier(world);   // долина как раньше, вокруг — обычная земля
+    const x=Math.min(V.x,estate.x0),z=Math.min(V.z,estate.z0);
+    const width=Math.max(V.x+V.width,estate.x1+2)-x,depth=Math.max(V.z+V.depth,estate.z1+2)-z;
+    const heights=new Float32Array(width*depth),turf=new Array(width*depth),trail=new Array(depth);
+    const inValley=(i,j)=>i>=0&&j>=0&&i<V.width&&j<V.depth;
+    for(let j=0;j<depth;j++){
+        const vj=j+z-V.z;trail[j]=vj>=0&&vj<V.depth?world.trail[vj]:-1e4;
+        for(let i=0;i<width;i++){
+            const vi=i+x-V.x,k=j*width+i;
+            if(inValley(vi,vj)){heights[k]=world.heights[vj*V.width+vi];turf[k]=world.turf[vj*V.width+vi];continue;}
+            const cx=x+i,cz=z+j,inside=cx>=estate.x0&&cx<=estate.x1&&cz>=estate.z0&&cz<=estate.z1;
+            // Между долиной и усадьбой высоты не нужны (там земля из frontier) — не считаем.
+            const vx=x-.5+i,vz=z-.5+j,edge=vx>=estate.x0-1.5&&vx<=estate.x1+1.5&&vz>=estate.z0-1.5&&vz<=estate.z1+1.5;
+            heights[k]=edge?(probe.mapHeight(vx,vz)-.5)*2:20;
+            turf[k]=inside?(probe.hash(cx,cz,88)%5?'1':'2'):'0';
+        }
+    }
+    // Деревья, камни и подлесок усадьбы — те же, что росли бы тут в лесу.
+    const plants=[...world.plants];
+    for(let gz=Math.floor(estate.z0/8);gz<=Math.floor(estate.z1/8);gz++)for(let gx=Math.floor(estate.x0/8);gx<=Math.floor(estate.x1/8);gx++){
+        const p=probe.prop(gx,gz);
+        for(const t of p?[p,...probe.extras(gx,gz)]:probe.extras(gx,gz))
+            if(t.x>=estate.x0+1&&t.x<=estate.x1-1&&t.z>=estate.z0+1&&t.z<=estate.z1-1)plants.push([t.x,t.z,t.type,t.turn]);
+    }
+    for(let cz=estate.z0+1;cz<estate.z1;cz++)for(let cx=estate.x0+1;cx<estate.x1;cx++){
+        const r=probe.hash(cx,cz,77)%100,y=probe.mapHeight(cx,cz);
+        if(y<riverLevel+.5||y>35||r>=14)continue;
+        const kind=r<6?'wild_grass':r<9?'wild_heather':r<11?'wild_fern':r<13?'wild_flowers':'wild_rock';
+        if(kind==='wild_rock'&&probe.hash(cx,cz,79)%4)continue;
+        plants.push([cx,cz,kind,probe.hash(cx,cz,78)%4]);
+    }
+    Object.assign(world,{x,z,width,depth,heights,turf:turf.join(''),trail,plants,estate});
+    // Какие клетки (между вершинами i..i+1, j..j+1) рисует и правит сама игра.
+    const live=new Uint8Array(width*depth);
+    for(let j=0;j<depth-1;j++)for(let i=0;i<width-1;i++){
+        const cx=x+i,cz=z+j;
+        if(inValley(i+x-V.x,j+z-V.z)&&i+x-V.x<V.width-1&&j+z-V.z<V.depth-1||cx>=estate.x0&&cx<=estate.x1&&cz>=estate.z0&&cz<=estate.z1)live[j*width+i]=1;
+    }
+    world.live=live;
+    return world;
 }
 
 // Площадки под дом. Вызывается один раз после shapeMeadow/softenBanks, до того как
@@ -73,16 +170,33 @@ function shapeHomePlots(world){
             if(!best||score<best.score)best={x:cx,z:cz,score};
         }
         if(!best)continue;
-        // Плоскость, которая лучше всего ложится на площадку (метод наименьших квадратов).
-        let n=0,sx=0,sz=0,sh=0,sxx=0,szz=0,sxh=0,szh=0;
-        for(let dz=-R.pad;dz<=R.pad;dz++)for(let dx=-R.pad;dx<=R.pad;dx++){
-            const v=at(best.x+dx,best.z+dz);n++;sx+=dx;sz+=dz;sh+=v;sxx+=dx*dx;szz+=dz*dz;sxh+=dx*v;szh+=dz*v;
-        }
-        const a=sh/n,bx=(sxh-sx*a)/sxx,bz=(szh-sz*a)/szz;
-        // Уклон уменьшаем до R.slope, но не меняем направление.
-        const g=Math.hypot(bx,bz),k=g>R.slope?R.slope/g:1;
-        pads.push({lot:l,x:best.x,z:best.z,a,bx,bz,k});
+        pads.push(fitPad(at,l,best.x,best.z));
     }
+    applyPads(world,pads,()=>1);
+    world.homePads={...world.homePads,...Object.fromEntries(pads.map(p=>[p.lot.id,{x:p.x,z:p.z}]))};
+    return world.homePads;
+}
+
+// Плоскость, которая лучше всего ложится на площадку (метод наименьших квадратов).
+function fitPad(at,l,x,z){
+    const R=homePlotRules;
+    let n=0,sx=0,sz=0,sh=0,sxx=0,szz=0,sxh=0,szh=0;
+    for(let dz=-R.pad;dz<=R.pad;dz++)for(let dx=-R.pad;dx<=R.pad;dx++){
+        const v=at(x+dx,z+dz);n++;sx+=dx;sz+=dz;sh+=v;sxx+=dx*dx;szz+=dz*dz;sxh+=dx*v;szh+=dz*v;
+    }
+    const a=sh/n,bx=(sxh-sx*a)/sxx,bz=(szh-sz*a)/szz;
+    // Уклон уменьшаем до R.slope, но не меняем направление.
+    const g=Math.hypot(bx,bz),k=g>R.slope?R.slope/g:1;
+    return {lot:l,x,z,a,bx,bz,k};
+}
+// Каждая площадка тянет землю к своей высоте. edge(x,z) — доля 0…1: на краю усадьбы 0,
+// чтобы земля там совпала с лесом вокруг.
+function applyPads(world,pads,edge){
+    const R=homePlotRules,W=world.width,h=world.heights;
+    const metres=(i,j)=>.5+.5*h[j*W+i];
+    const cell=(x,z)=>[Math.round(x-world.x+.5),Math.round(z-world.z+.5)];
+    const plants=Array.isArray(world.plants)?world.plants:[];
+    const blocking=t=>/^(forest_|wild_rock|wild_berry)/.test(t[2]);
     // Каждая площадка тянет землю к своей высоте; где площадки рядом, их влияние делится.
     const sumW=new Float32Array(h.length),sumT=new Float32Array(h.length),cover=new Float32Array(h.length);
     for(const p of pads){
@@ -95,7 +209,7 @@ function shapeHomePlots(world){
             let w=1-Math.min(1,out);w=w*w*(3-2*w);
             const v=metres(i,j);
             // У воды землю не трогаем: берег и русло остаются как есть.
-            w*=Math.min(1,Math.max(0,(v-riverLevel-.8)/1.5));
+            w*=Math.min(1,Math.max(0,(v-riverLevel-.8)/1.5))*edge(x,z);
             // Старое место появления: тут игроки уже строили дома — землю под ними не двигаем.
             const old=Math.min(1,Math.max(0,(Math.hypot(x-oldSpawn.x,z-oldSpawn.z)-oldSpawn.r)/6));w*=old*old*(3-2*old);
             if(w<=0)continue;
@@ -119,14 +233,23 @@ function shapeHomePlots(world){
         const clear=t=>blocking(t)&&pads.some(p=>Math.abs(t[0]-p.x)<=R.pad+1&&Math.abs(t[1]-p.z)<=R.pad+1);
         world.plants=plants.filter(t=>!clear(t));
     }
-    world.homePads=Object.fromEntries(pads.map(p=>[p.lot.id,{x:p.x,z:p.z}]));
-    return world.homePads;
+}
+
+// Площадки под дом на участках усадьбы в районе (после expandHomeWorld): в середине участка.
+function shapeEstatePads(world){
+    const E=world.estate;if(!E)return;
+    const W=world.width,h=world.heights;
+    const at=(x,z)=>{const i=Math.round(x-world.x+.5),j=Math.round(z-world.z+.5);return .5+.5*h[j*W+i];};
+    const pads=estateLots(E).map(l=>fitPad(at,l,l.pad.x,l.pad.z));
+    const s=t=>t<=0?0:t>=1?1:t*t*(3-2*t);
+    applyPads(world,pads,(x,z)=>s(Math.min(x-E.x0+.5,E.x1+.5-x,z-E.z0+.5,E.z1+.5-z)/7));
+    world.homePads={...world.homePads,...Object.fromEntries(pads.map(p=>[p.lot.id,{x:p.x,z:p.z}]))};
 }
 
 // Кто какой участок занял. Работает и без сети (тогда всё в localStorage).
 function createHomestead({world}){
     const storage='riverside.walk.homeplot.v1';
-    const lots=homePlotGrid(world),byId=new Map(lots.map(l=>[l.id,l]));
+    const lots=allHomeLots(world),byId=new Map(lots.map(l=>[l.id,l]));
     const params=new URLSearchParams(location.search);
     const room=(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
     const acc=typeof Account!=='undefined'?Account:null;
@@ -143,7 +266,8 @@ function createHomestead({world}){
         if(!server)return new Set(local);
         const s=new Set();for(const [id,o] of owners)if(o.uid===me())s.add(id);return s;
     }
-    const neighbours=(a,b)=>Math.abs(a.c-b.c)+Math.abs(a.r-b.r)===1;
+    // Соседние — только в одной и той же долине или усадьбе.
+    const neighbours=(a,b)=>a.group===b.group&&Math.abs(a.c-b.c)+Math.abs(a.r-b.r)===1;
     function ownerOf(id){const o=owners.get(id);return o&&o.uid!==me()?o:null;}
     const taken=id=>!!ownerOf(id)||mine().has(id);
     function saveLocal(){try{localStorage.setItem(storage,JSON.stringify({mine:local,home:homeId}));}catch{}}
@@ -176,6 +300,9 @@ function createHomestead({world}){
         const {data,error}=await acc.client.rpc('claim_home_plot',{p_room:room,p_plot:id});
         if(data&&first){homeId=id;saveLocal();}
         await load();
+        // Сервер ещё не знает участков в районах (не вставлен supabase/home-plots-districts.sql).
+        if(error&&l.group!=='home'&&/нет такого участка|check constraint|home_plots_plot_check/i.test(error.message||''))
+            return {ok:false,why:'Участки в районах заработают, когда на сервере обновят список участков. Пока выбери участок в долине у реки.'};
         if(error)return {ok:false,why:error.message};
         return data?{ok:true}:{ok:false,why:'Этот участок только что занял другой игрок.'};
     }
@@ -185,9 +312,22 @@ function createHomestead({world}){
         let added=false;for(const id of ids)if(byId.has(id)&&!local.includes(id)){local.push(id);added=true;}
         if(added){saveLocal();changed();}
     }
+    const homeOf=have=>have.includes(homeId)?homeId:[...have].sort()[0];
+    // Дом в районе, а мир построен без его усадьбы (участок выбран только что или на
+    // другом устройстве): игру нужно перезапустить, чтобы там можно было строить.
+    function needsReload(){
+        const have=[...mine()];if(!have.length)return false;
+        const e=homeEstateOf(homeOf(have));
+        return (e?.id||null)!==(world.estate?.id||null);
+    }
+    // Запоминаем на устройстве, где дом: по этому строится мир при следующем запуске.
+    function rememberHome(){
+        const have=[...mine()];if(!have.length)return;
+        homeId=homeOf(have);saveLocal();
+    }
     function spawn(){
         const have=[...mine()];if(!have.length)return null;
-        const id=have.includes(homeId)?homeId:have.sort()[0],pad=world.homePads?.[id],l=byId.get(id);
+        const id=homeOf(have),pad=world.homePads?.[id]||byId.get(id).pad,l=byId.get(id);
         return pad?{x:pad.x,z:pad.z}:{x:Math.round((l.x0+l.x1)/2),z:Math.round((l.z0+l.z1)/2)};
     }
     // Свободные участки рядом с участками друзей.
@@ -211,23 +351,34 @@ function createHomestead({world}){
     // Пока игра открыта, раз в минуту (а пока нет первого ответа — раз в 15 с) узнаём, кто ещё поселился.
     setInterval(()=>{if(server&&!document.hidden&&loaded)load().catch(()=>{});},60000);
     setInterval(()=>{if(server&&!loaded&&!document.hidden)load().catch(()=>{});},15000);
-    return {lots,byId,room,ready,load,claim,grantLocal,spawn,nearFriends,neighbours,ownerOf,taken,
+    return {lots,byId,room,ready,load,claim,grantLocal,spawn,nearFriends,neighbours,ownerOf,taken,needsReload,rememberHome,
         get mine(){return mine();},get loaded(){return loaded;},get server(){return server;},
         get canClaim(){return !!(acc&&acc.signedIn);},
         onChange(f){listeners.add(f);return ()=>listeners.delete(f);}};
 }
 
-// Окно «Где ты будешь жить?»: камера над долиной, границы участков на земле и подписи.
+// Окно «Где ты будешь жить?»: сверху ряд мест (долина у реки и районы), камера над
+// выбранным местом, границы участков на земле и подписи.
 function createHomePicker(THREE,scene,{homestead,world,ground,message,go,friendIds}){
-    const H=homestead,lots=H.lots;
+    const H=homestead,lots=H.lots,V=world.valley||world;
+    const places=[{id:'home',name:'Долина у реки',emoji:'🏞️',cx:V.x+V.width/2,cz:V.z+V.depth/2,big:true},
+        ...homeEstates.map(e=>({id:e.id,name:e.name,emoji:'🌲',cx:e.cx,cz:e.cz,big:false}))];
+    const placeLots=id=>lots.filter(l=>l.group===id);
     const css=document.createElement('style');css.textContent=`
 #home-pick{position:fixed;inset:0;z-index:20;pointer-events:none;font-family:system-ui}
 #home-pick[hidden]{display:none}
 body.home-picking :is(#hint,#district-chip,#net-badge,#land-act,#mood-bubble){display:none!important}
 #home-pick .hp-top{pointer-events:auto;position:absolute;left:50%;transform:translateX(-50%);top:max(10px,env(safe-area-inset-top));
- width:min(560px,94vw);box-sizing:border-box;padding:10px 14px;border-radius:14px;background:#fbfaf3f0;color:#24302a;box-shadow:0 3px 12px #0004;text-align:center}
+ width:min(640px,96vw);box-sizing:border-box;padding:10px 12px 8px;border-radius:14px;background:#fbfaf3f0;color:#24302a;box-shadow:0 3px 12px #0004;text-align:center}
 #home-pick .hp-top h2{margin:0 0 2px;font-size:18px}#home-pick .hp-top p{margin:0;font-size:13px;color:#4d5a50;line-height:1.35}
-#home-pick .hp-top .hp-tabs{display:flex;gap:6px;justify-content:center;margin-top:8px;flex-wrap:wrap}
+#home-pick .hp-row-places{display:flex;gap:6px;align-items:stretch;margin-top:8px}
+#home-pick .hp-friends{flex:0 0 auto;align-self:stretch}
+#home-pick .hp-places{flex:1;min-width:0;display:flex;gap:6px;padding:2px 2px 4px;overflow-x:auto;scrollbar-width:thin;-webkit-overflow-scrolling:touch}
+#home-pick .hp-places button{flex:0 0 auto;display:flex;flex-direction:column;align-items:center;line-height:1.15;padding:5px 11px}
+#home-pick .hp-places button small{font-weight:500;font-size:11px;opacity:.85}
+#home-pick .hp-places button.none{opacity:.55}
+#home-pick .hp-places button.has-mine{box-shadow:inset 0 0 0 2px #2a6fdb}
+#home-pick .hp-places button.has-friend{box-shadow:inset 0 0 0 2px #2f8f4e}
 #home-pick button{font:600 13px system-ui;border-radius:999px;border:1px solid #cfd6c6;background:#eef1e8;color:#24302a;min-height:34px;padding:4px 12px;cursor:pointer}
 #home-pick button[aria-pressed=true]{background:#2f6f4f;color:#fff;border-color:#2f6f4f}
 #home-pick .hp-tags{position:absolute;inset:0}
@@ -246,16 +397,22 @@ body.home-picking :is(#hint,#district-chip,#net-badge,#land-act,#mood-bubble){di
 #home-pick .hp-bottom .hp-row{display:flex;gap:8px;justify-content:flex-end;flex-wrap:wrap}
 #home-pick .hp-go{background:#2f6f4f!important;color:#fff!important;border-color:#2f6f4f!important;font-size:15px!important;min-height:42px!important;padding:6px 18px!important}
 #home-pick .hp-go:disabled{background:#b9c2b5!important;border-color:#b9c2b5!important}
-@media (max-width:560px){#home-pick .hp-tags button small{display:none}#home-pick .hp-tags button{padding:3px 8px!important;font-size:11px!important}}
+@media (max-width:560px){#home-pick .hp-tags button small{display:none}#home-pick .hp-tags button{padding:3px 8px!important;font-size:11px!important}
+ #home-pick .hp-top p{display:none}#home-pick .hp-top h2{font-size:16px}#home-pick .hp-bottom{padding:10px 12px}#home-pick .hp-bottom p{font-size:13px}}
+@media (max-width:560px),(max-height:460px){#home-pick .hp-friends span{display:none}}
+@media (max-height:460px){#home-pick .hp-tags button small{display:none}#home-pick .hp-tags button{padding:3px 8px!important;font-size:11px!important}#home-pick .hp-places button small{display:none}#home-pick .hp-row-places{margin-top:4px}#home-pick .hp-top p{display:none}#home-pick .hp-top{padding:6px 10px}#home-pick .hp-top h2{font-size:15px}
+ #home-pick .hp-bottom{flex-direction:row;align-items:center;padding:8px 10px;width:min(640px,96vw)}#home-pick .hp-bottom p{font-size:12px;flex:1}#home-pick small.hp-note{display:none}}
 #home-pick small.hp-note{color:#6b776d;font-size:12px}`;
     document.head.append(css);
     const box=document.createElement('div');box.id='home-pick';box.hidden=true;
-    box.innerHTML=`<div class="hp-top"><h2>🏡 Где ты будешь жить?</h2><p>Выбери свободный участок в долине у реки. Первый участок — бесплатно.</p><div class="hp-tabs"><button type="button" class="hp-all" aria-pressed="true">Все участки</button><button type="button" class="hp-friends" aria-pressed="false">👫 Рядом с другом</button></div></div>
+    box.innerHTML=`<div class="hp-top"><h2>🏡 Где ты будешь жить?</h2><p>Выбери место: долину у реки или любой район. Потом нажми на свободный участок. Первый участок — бесплатно.</p>
+<div class="hp-row-places"><button type="button" class="hp-friends" aria-pressed="false">👫<span> Рядом с другом</span></button><div class="hp-places" role="tablist" aria-label="Места"></div></div></div>
 <div class="hp-tags"></div><div class="hp-bottom"><p class="hp-info"></p><small class="hp-note" hidden></small><div class="hp-row"><button type="button" class="hp-later">Посмотрю сам</button><button type="button" class="hp-go" disabled>Поселиться здесь</button></div></div>`;
     document.body.append(box);
     const tags=box.querySelector('.hp-tags'),info=box.querySelector('.hp-info'),goBtn=box.querySelector('.hp-go'),note=box.querySelector('.hp-note');
-    const allBtn=box.querySelector('.hp-all'),friendsBtn=box.querySelector('.hp-friends');
-    let open=false,selected=null,friendMode=false,busy=false,blend=0;
+    const placesBox=box.querySelector('.hp-places'),friendsBtn=box.querySelector('.hp-friends');
+    const top=box.querySelector('.hp-top'),bottom=box.querySelector('.hp-bottom');
+    let open=false,selected=null,friendMode=false,busy=false,blend=0,place=places[0];
     // Границы участков на земле: светлые линии чуть над травой.
     const lines=new THREE.Group();lines.visible=false;scene.add(lines);
     const lineMats={free:0x8fe39a,mine:0x5aa2ff,taken:0xbdb6ac,friend:0x2fbf62,'friend-near':0xffd34d};
@@ -269,19 +426,39 @@ body.home-picking :is(#hint,#district-chip,#net-badge,#land-act,#mood-bubble){di
         const m=new THREE.LineBasicMaterial({color,transparent:true,opacity:.95,depthTest:false});
         const line=new THREE.Line(g,m);line.renderOrder=10;return line;
     }
-    function kind(l){
+    function kind(l,near){
         if(H.mine.has(l.id))return 'mine';
         const o=H.ownerOf(l.id);
         if(o)return friendIds()?.has(o.uid)?'friend':'taken';
-        if(friendMode&&H.nearFriends(friendIds()).has(l.id))return 'friend-near';
+        if(friendMode&&near.has(l.id))return 'friend-near';
         return 'free';
+    }
+    // Ряд мест сверху: сколько там свободно, где твой участок и где живут друзья.
+    function paintPlaces(near){
+        placesBox.innerHTML='';
+        for(const pl of places){
+            const ls=placeLots(pl.id),free=ls.filter(l=>!H.taken(l.id)).length;
+            const b=document.createElement('button');b.type='button';b.setAttribute('role','tab');
+            b.setAttribute('aria-pressed',pl===place?'true':'false');
+            const t=document.createElement('span');t.textContent=pl.emoji+' '+pl.name;
+            const sub=document.createElement('small');
+            const mineHere=ls.some(l=>H.mine.has(l.id)),friendHere=ls.some(l=>{const o=H.ownerOf(l.id);return o&&friendIds()?.has(o.uid);});
+            sub.textContent=mineHere?'твой участок':friendMode&&ls.some(l=>near.has(l.id))?'рядом с другом':free?'свободно '+free+' из '+ls.length:'всё занято';
+            if(!free&&!mineHere)b.classList.add('none');
+            if(mineHere)b.classList.add('has-mine');else if(friendHere)b.classList.add('has-friend');
+            b.append(t,sub);
+            b.onclick=()=>{if(place!==pl){place=pl;selected=null;paint();}b.scrollIntoView?.({inline:'nearest',block:'nearest'});};
+            placesBox.append(b);
+            if(pl===place)requestAnimationFrame(()=>{const r=b.getBoundingClientRect(),q=placesBox.getBoundingClientRect();if(r.left<q.left||r.right>q.right)placesBox.scrollLeft+=r.left-q.left-(q.width-r.width)/2;});
+        }
     }
     const buttons=new Map();
     function paint(){
         lines.clear();tags.innerHTML='';buttons.clear();
         const near=H.nearFriends(friendIds());
-        for(const l of lots){
-            const k=kind(l),o=H.ownerOf(l.id);
+        paintPlaces(near);
+        for(const l of placeLots(place.id)){
+            const k=kind(l,near),o=H.ownerOf(l.id);
             lines.add(lotLine(l,lineMats[k]));
             const b=document.createElement('button');b.type='button';b.className=k;
             const title=document.createElement('span');title.textContent=l.name;
@@ -296,19 +473,23 @@ body.home-picking :is(#hint,#district-chip,#net-badge,#land-act,#mood-bubble){di
         const l=selected&&H.byId.get(selected);
         if(l&&H.taken(l.id)){selected=null;}
         if(selected){
-            info.textContent='Участок «'+l.name+'», '+l.w+' × '+l.d+' м. Здесь будет твой дом, огород и всё, что построишь.';
+            info.textContent=(l.group==='home'?'Участок «'+l.name+'» в долине у реки':l.name+' в районе «'+l.place+'»')+', '+l.w+' × '+l.d+' м. Здесь будет твой дом, огород и всё, что построишь.';
             goBtn.disabled=busy;goBtn.textContent=busy?'Минутку…':'Поселиться здесь';
         }else{
             const friendsHere=near.size;
-            info.textContent=friendMode?(friendIds()?.size?(friendsHere?'Жёлтым отмечены свободные участки рядом с друзьями. Нажми на любой.':'Рядом с друзьями свободных участков нет. Выбери любой зелёный.'):'У тебя пока нет друзей в игре. Добавь их в окне друзей, а сейчас выбери любой свободный участок.'):
-                'Нажми на зелёную подпись свободного участка. Синим — твой, серым — занятые.';
+            info.textContent=friendMode?(friendIds()?.size?(friendsHere?'Жёлтым отмечены свободные участки рядом с друзьями. Выбери место сверху и нажми на участок.':'Рядом с друзьями свободных участков нет. Выбери любой зелёный.'):'У тебя пока нет друзей в игре. Добавь их в окне друзей, а сейчас выбери любой свободный участок.'):
+                placeLots(place.id).some(x=>!H.taken(x.id))?'Нажми на зелёную подпись свободного участка. Синим — твой, серым — занятые.':'Здесь всё занято. Выбери другое место сверху.';
             goBtn.disabled=true;goBtn.textContent='Поселиться здесь';
         }
         note.hidden=H.server;
         note.textContent=H.canClaim?'Участок запомнится только на этом устройстве.':'Ты играешь без аккаунта: участок запомнится только на этом устройстве, и его может занять другой игрок.';
     }
-    allBtn.onclick=()=>{friendMode=false;allBtn.setAttribute('aria-pressed','true');friendsBtn.setAttribute('aria-pressed','false');paint();};
-    friendsBtn.onclick=()=>{friendMode=true;allBtn.setAttribute('aria-pressed','false');friendsBtn.setAttribute('aria-pressed','true');paint();};
+    friendsBtn.onclick=()=>{
+        friendMode=!friendMode;friendsBtn.setAttribute('aria-pressed',String(friendMode));
+        // Сразу показываем место, где рядом с другом есть свободный участок.
+        if(friendMode){const near=H.nearFriends(friendIds());const pl=places.find(p=>placeLots(p.id).some(l=>near.has(l.id)));if(pl&&!placeLots(place.id).some(l=>near.has(l.id))){place=pl;selected=null;}}
+        paint();
+    };
     goBtn.onclick=async()=>{
         if(!selected||busy)return;
         busy=true;paint();
@@ -316,7 +497,7 @@ body.home-picking :is(#hint,#district-chip,#net-badge,#land-act,#mood-bubble){di
         if(!res.ok){message?.(res.why||'Не получилось занять участок.');selected=null;paint();return;}
         const l=H.byId.get(id);close();
         const s=H.spawn();if(s)go(s.x,s.z);
-        message?.('Участок «'+l.name+'» твой! Здесь можно копать, сажать и строить.');
+        message?.('Участок «'+l.name+'»'+(l.group==='home'?'':' в районе «'+l.place+'»')+' твой! Здесь можно копать, сажать и строить.');
     };
     box.querySelector('.hp-later').onclick=()=>close();
     // Пока своего участка нет, сверху висит кнопка, чтобы открыть выбор снова («Посмотрю сам»).
@@ -332,12 +513,15 @@ body:is(.home-picking,.city-dev) #home-pick-chip{display:none!important}`;docume
     let off=null;
     function show(){
         if(open)return;open=true;box.hidden=false;document.body.classList.add('home-picking');lines.visible=true;selected=null;
+        // Начинаем с места, где твой участок; если его нет — с долины, если там есть место, иначе с района.
+        place=places.find(p=>placeLots(p.id).some(l=>H.mine.has(l.id)))||places.find(p=>placeLots(p.id).some(l=>!H.taken(l.id)))||places[0];
+        aimReady=false;
         off=H.onChange(paint);paint();chipState();H.load().catch(()=>{});
     }
     function close(){if(!open)return;open=false;box.hidden=true;document.body.classList.remove('home-picking');lines.visible=false;off?.();off=null;chipState();}
-    // Камера над долиной. Вызывается каждый кадр после обычной камеры.
-    const cx=world.x+world.width/2,cz=world.z+world.depth/2,look=new THREE.Vector3(),from=new THREE.Vector3(),v=new THREE.Vector3();
-    let far=null,fog=null;
+    // Камера над выбранным местом. Вызывается каждый кадр после обычной камеры.
+    const look=new THREE.Vector3(),from=new THREE.Vector3(),v=new THREE.Vector3(),aim=new THREE.Vector3(),aimLook=new THREE.Vector3();
+    let far=null,fog=null,aimReady=false;
     function view(camera,dt,host){
         blend+=((open?1:0)-blend)*Math.min(1,dt*3);
         if(blend<.002){
@@ -346,45 +530,56 @@ body:is(.home-picking,.city-dev) #home-pick-chip{display:none!important}`;docume
         }
         const wide=Math.max(1,Math.min(2.4,1.2/camera.aspect));
         if(far===null){far=camera.far;camera.far=Math.max(far,700);camera.updateProjectionMatrix();if(scene.fog)fog=[scene.fog.near,scene.fog.far];}
-        // Туман сверху прячет долину: пока выбираем участок, он уходит далеко.
+        // Туман сверху прячет землю: пока выбираем участок, он уходит далеко.
         if(fog&&scene.fog){const t=blend*blend;scene.fog.near=fog[0]+(200*wide-fog[0])*t;scene.fog.far=fog[1]+(380*wide-fog[1])*t;}
         // Почти сверху, чтобы холмы не наезжали подписями друг на друга; на узком экране — выше.
-                from.set(cx,ground(cx,cz)+112*wide,cz+40*wide);look.set(cx,ground(cx,cz),cz+6);
+        const cx=place.cx,cz=place.cz;
+        // Высота — по самому высокому месту: на холмистом участке камера не врезается в склон.
+        if(place.top===undefined){let t=-Infinity,sum=0,n=0;for(const l of placeLots(place.id))for(const [x,z] of [[l.x0,l.z0],[l.x1,l.z0],[l.x0,l.z1],[l.x1,l.z1],[(l.x0+l.x1)/2,(l.z0+l.z1)/2]]){const y=ground(x,z);t=Math.max(t,y);sum+=y;n++;}place.top=t;place.mid=sum/n;}
+        const gy=place.big?ground(cx,cz):place.mid,lift=place.big?0:Math.max(0,place.top-place.mid);
+        // Сверху окно с местами: смотрим чуть севернее середины, чтобы подписи не прятались под ним.
+        if(place.big){from.set(cx,gy+124*wide,cz+38*wide);look.set(cx,gy,cz-3);}
+        else{from.set(cx,gy+lift+60*wide,cz+20*wide);look.set(cx,gy,cz-2);}
+        // Между местами камера перелетает плавно.
+        if(!aimReady){aim.copy(from);aimLook.copy(look);aimReady=true;}
+        const k=Math.min(1,dt*2.5);aim.lerp(from,k);aimLook.lerp(look,k);
         const s=blend*blend*(3-2*blend);
-        camera.position.lerp(from,s);
-        const q=camera.quaternion.clone();camera.lookAt(look);camera.quaternion.copy(q.slerp(camera.quaternion,s));
+        camera.position.lerp(aim,s);
+        const q=camera.quaternion.clone();camera.lookAt(aimLook);camera.quaternion.copy(q.slerp(camera.quaternion,s));
         camera.updateMatrixWorld();
         if(!open)return;
         const w=host.clientWidth,h=host.clientHeight;
-        for(const l of lots){
+        const lo=top.getBoundingClientRect().bottom+6,hi=bottom.getBoundingClientRect().top-6;
+        const tagsList=[];
+        for(const l of placeLots(place.id)){
             const b=buttons.get(l.id);if(!b)continue;
             // Подпись — посередине участка (если там вода — над площадкой под дом).
             let p={x:(l.x0+l.x1)/2,z:(l.z0+l.z1)/2};
-            if(ground(p.x,p.z)<riverLevel+.3&&world.homePads?.[l.id])p=world.homePads[l.id];
+            if(ground(p.x,p.z)<riverLevel+.3&&(world.homePads?.[l.id]||l.pad))p=world.homePads?.[l.id]||l.pad;
             v.set(p.x,ground(p.x,p.z)+1,p.z).project(camera);
-            b.style.left=((v.x+1)/2*w)+'px';b.style.top=((1-v.y)/2*h)+'px';
+            if(!b._w){b._w=b.offsetWidth;b._h=b.offsetHeight;}
+            tagsList.push({b,x:(v.x+1)/2*w,y:(1-v.y)/2*h,w:b._w+6,h:b._h+4,hidden:v.z>=1});
         }
-        unclutter();
-    }
-    // Подписи участков не должны налезать друг на друга (на телефоне они близко):
-    // если две подписи перекрываются, верхнюю сдвигаем вверх, нижнюю — вниз.
-    function unclutter(){
-        const items=[];
-        for(const b of buttons.values()){
-            const x=parseFloat(b.style.left),y=parseFloat(b.style.top);if(!isFinite(x)||!isFinite(y))continue;
-            items.push({b,x,y,w:b.offsetWidth+4,h:b.offsetHeight+4});
-        }
-        for(let pass=0;pass<6;pass++){
+        // Подписи не налезают друг на друга и не уходят под окна сверху и снизу:
+        // раздвигаем пересекающиеся пары по той оси, где нужно сдвинуть меньше.
+        const fit=t=>{t.x=Math.max(t.w/2+4,Math.min(w-t.w/2-4,t.x));t.y=Math.max(lo+t.h/2,Math.min(hi-t.h/2,t.y));};
+        tagsList.forEach(fit);
+        for(let n=0;n<30;n++){
             let moved=false;
-            for(let i=0;i<items.length;i++)for(let j=i+1;j<items.length;j++){
-                const a=items[i],c=items[j];
+            for(let i=0;i<tagsList.length;i++)for(let j=i+1;j<tagsList.length;j++){
+                const a=tagsList[i],c=tagsList[j];
                 const ox=(a.w+c.w)/2-Math.abs(a.x-c.x),oy=(a.h+c.h)/2-Math.abs(a.y-c.y);
                 if(ox<=0||oy<=0)continue;
-                const s=oy/2+.5,up=a.y<=c.y?a:c,down=up===a?c:a;up.y-=s;down.y+=s;moved=true;
+                moved=true;
+                if(ox<oy*1.6){const d=(ox/2+.5)*(a.x<c.x?-1:1);a.x+=d;c.x-=d;}
+                else{const d=(oy/2+.5)*(a.y<c.y?-1:1);a.y+=d;c.y-=d;}
+                fit(a);fit(c);
             }
             if(!moved)break;
         }
-        for(const it of items)it.b.style.top=it.y+'px';
+        for(const t of tagsList){t.b.style.left=t.x+'px';t.b.style.top=t.y+'px';t.b.style.visibility=t.hidden?'hidden':'';}
     }
-    return {show,close,view,chipState,get open(){return open;}};
+    // Куда грузить лес и землю, пока открыт выбор (место может быть далеко от жителя).
+    const focus=()=>open?{x:place.cx,z:place.cz}:null;
+    return {show,close,view,chipState,focus,get open(){return open;}};
 }

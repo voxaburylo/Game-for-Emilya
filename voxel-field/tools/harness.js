@@ -28,6 +28,6 @@ function load({roads=true}={}){
             if(field.within(x,z)&&!wet(x,z)){d.x=Math.round(x);d.z=Math.round(z);break found;}
         }
     }
-    return {field,plan,riverLevel,D,world};
+    return {field,plan,riverLevel,D,world,ctx};
 }
 module.exports={load,WALK};

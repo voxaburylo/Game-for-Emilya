@@ -47,13 +47,17 @@ const skillBook=Object.freeze({
 
 const Skills=(()=>{
     const storage='riverside.walk.skills.v1';
-    let all={};
-    try{all=JSON.parse(localStorage.getItem(storage))||{};}catch{all={};}
+    const isRecord=v=>v!==null&&typeof v==='object'&&!Array.isArray(v);
+    const all=Object.create(null);
+    try{
+        const saved=JSON.parse(localStorage.getItem(storage));
+        if(isRecord(saved))Object.assign(all,saved);
+    }catch{}
     const hero=()=>(typeof ResidentChoice!=='undefined'&&ResidentChoice.selected)||'resident';
     function mine(){
         const h=hero();
-        if(!all[h]||typeof all[h]!=='object')all[h]={xp:{},day:''};
-        all[h].xp||={};
+        if(!isRecord(all[h]))all[h]={xp:{},day:''};
+        if(!isRecord(all[h].xp))all[h].xp={};
         return all[h];
     }
     function save(){try{localStorage.setItem(storage,JSON.stringify(all));}catch{}}

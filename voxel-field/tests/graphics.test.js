@@ -36,6 +36,21 @@ test('Авто пропускает загрузку, реагирует на у
     assert.ok(q.ratio*q.ratio*2048*1536<=930001);
 });
 
+test('High при повороте экрана держит лимит пикселей и стабильный ratio при просадке',()=>{
+    const q=ctx.renderQuality(3,true);
+    assert.equal(q.configure('high',390,720),'high');
+    const before=q.ratio;
+    assert.ok(before*before*390*720<=1650001);
+    q.configure('high',720,390);
+    assert.ok(q.ratio*q.ratio*720*390<=1650001);
+    const r=q.ratio;
+    const frames=(n,dt)=>{while(n-->0)q.sample(dt);};
+    frames(600,.1);
+    assert.equal(q.ratio,r);
+    q.configure('high',2048,1536);
+    assert.ok(q.ratio*q.ratio*2048*1536<=1650001);
+});
+
 test('Тень переходит через край участка, остаётся на месте при движении и исчезает после рубки',()=>{
     const world={x:-50,z:10,plants:[],frontier:{size:32}};
     const felled=new Set();
@@ -110,4 +125,13 @@ test('Одновременные награды не перекрываются 
     assert.equal(cards.length,1);
     assert.equal(cards[0].hidden,true);
     assert.equal(timers.length,0);
+});
+
+test('эко-режим учитывает бюджет пикселей и плотность экрана',()=>{
+    for(const [mobile,w,h,dpr] of [[true,900,1200,2],[false,1920,1080,2],[false,640,480,.75]]){
+        const q=ctx.renderQuality(dpr,mobile);
+        q.configure('eco',w,h);
+        const budget=mobile?420000:1150000;
+        assert.ok(Math.abs(q.ratio-Math.min(1,dpr,Math.sqrt(budget/(w*h))))<1e-9);
+    }
 });

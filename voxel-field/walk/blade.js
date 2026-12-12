@@ -1,0 +1,313 @@
+'use strict';
+// Лопата (отвал) спереди трактора: сгребать и ровнять землю.
+//
+// Как играть:
+//  - купи лопату в «Сельхозтехнике» — она сама встаёт на трактор;
+//  - за рулём ▼ опускает лопату на высоту колёс, ▲ поднимает;
+//    ещё раз ▼ — лопата копает глубже (2 ступени), на компьютере — клавиши F (вниз) и R (вверх);
+//  - едешь с опущенной лопатой: бугры выше лопаты срезаются, земля копится перед ней,
+//    ямы ниже лопаты засыпаются этой землёй — получается ровная площадка;
+//  - перед лопатой помещается ~1,2 м³; больше — земля ссыпается валиками по бокам,
+//    а трактор с полной лопатой едет тяжелее;
+//  - подняла лопату — земля, что была перед ней, остаётся кучей. Так можно насыпать горку.
+// Землю лопата меняет только в долине участков, и не трогает дороги, мосты, дома, грядки и деревья.
+// Всё, что сделано одним проходом (опустил → поднял), отменяется кнопкой «Отменить» в стройке.
+//
+// Сама лопата — геометрия игры с текстурами Poly Haven (rusty_painted_metal, rusty_metal_02, CC0),
+// земля перед лопатой — текстура farm_soil (ground-soil.webp).
+const bladeRules=Object.freeze({
+    price:150,
+    width:2.7,          // ширина лопаты, м (трактор ~2,1 м)
+    capacity:1.2,       // сколько земли помещается перед лопатой, м³
+    raised:.5,          // на сколько поднята лопата над землёй в транспортном положении
+    steps:[0,.12,.25]   // ступени: ровнять, копать, копать глубже (м ниже точки, где опустили)
+});
+
+function createTractorBlade(THREE,{earth,ground,message,rig}){
+    const B=bladeRules;
+    // rig() — чем работаем сейчас: {kind:'blade',front} — отвал на старом тракторе (эта модель),
+    // {kind:'loader',node,scale,front,width} — ковш погрузчика JCB (узел «loader» его модели).
+    const front=()=>rig().front,width=()=>rig().width||B.width,loaderMode=()=>rig().kind==='loader';
+    const tl=new THREE.TextureLoader();
+    function tex(url,color){
+        const t=tl.load(url);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;
+        if(color)t.colorSpace=THREE.SRGBColorSpace;return t;
+    }
+    function metal(name,repeat,extra){
+        const maps=['diff','nor','arm'].map(k=>tex('models/blade/'+name+'-'+k+'.webp',k==='diff'));
+        for(const m of maps)m.repeat.set(repeat[0],repeat[1]);
+        return new THREE.MeshStandardMaterial({map:maps[0],normalMap:maps[1],roughnessMap:maps[2],metalnessMap:maps[2],
+            aoMap:maps[2],roughness:1,metalness:1,side:THREE.DoubleSide,...extra});
+    }
+    const paint=metal('paint',[2.2,.9],{color:0xd8c2b8});
+    const paintSmall=metal('paint',[.6,.6],{color:0xd8c2b8});
+    const steel=metal('steel',[3,.15],{color:0x77706a});
+    const chrome=new THREE.MeshStandardMaterial({color:0xd9dde0,metalness:1,roughness:.22});
+    const rubber=new THREE.MeshStandardMaterial({color:0x1b1c1c,roughness:.85});
+
+    // ---------- модель ----------
+    // Начало координат — середина режущей кромки; вперёд +Z, вверх +Y.
+    const group=new THREE.Group();group.name='tractor-blade';group.visible=false;
+    const W=B.width,H=.86;
+    // Отвал: изогнутый лист (как «C», открытый вперёд), низ на кромке, верх чуть загнут вперёд.
+    const curve=t=>-.34*Math.sin(Math.PI*t*.92)+.06*t*t*t;
+    {
+        const g=new THREE.PlaneGeometry(W,H,1,14),p=g.attributes.position;
+        for(let i=0;i<p.count;i++){const t=(p.getY(i)+H/2)/H;p.setXYZ(i,p.getX(i),t*H+.07,curve(t));}
+        g.computeVertexNormals();g.setAttribute('uv2',g.attributes.uv);
+        const m=new THREE.Mesh(g,paint);m.castShadow=m.receiveShadow=true;group.add(m);
+        // задняя сторона чуть толще (лист ~4 см)
+        const back=m.clone();back.position.z=-.04;group.add(back);
+    }
+    const box=(w,h,d,mat,x,y,z)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;group.add(m);return m;};
+    // Режущая кромка — светлая сталь, стёртая о землю.
+    box(W+.02,.1,.06,steel,0,.05,.01);
+    // Боковые щёки по форме листа.
+    {
+        const s=new THREE.Shape();s.moveTo(0,.02);
+        for(let i=0;i<=14;i++){const t=i/14;s.lineTo(curve(t),t*H+.07);}
+        s.lineTo(-.46,H*.75);s.lineTo(-.46,.12);s.lineTo(0,.02);
+        const g=new THREE.ExtrudeGeometry(s,{depth:.035,bevelEnabled:false});g.setAttribute('uv2',g.attributes.uv);
+        for(const x of [-W/2-.017,W/2-.018]){const m=new THREE.Mesh(g,paintSmall);m.rotation.y=-Math.PI/2;m.position.x=x+.035;m.castShadow=true;group.add(m);}
+    }
+    // Рёбра жёсткости сзади и поперечная балка.
+    for(const x of [-.95,-.32,.32,.95])box(.06,H*.72,.22,paintSmall,x,H*.46,-.33);
+    box(W*.92,.12,.12,paintSmall,0,.42,-.42);
+    box(W*.92,.1,.1,paintSmall,0,.78,-.33);
+    // Толкающие рамы и гидроцилиндры — тянутся от лопаты к трактору (обновляются каждый кадр).
+    const links=new THREE.Group();
+    const arm=()=>{const m=new THREE.Mesh(new THREE.BoxGeometry(.13,.13,1),paintSmall);m.castShadow=true;links.add(m);return m;};
+    const ram=()=>{
+        const g=new THREE.Group();
+        const barrel=new THREE.Mesh(new THREE.CylinderGeometry(.065,.065,1,12),paintSmall);barrel.rotation.x=Math.PI/2;barrel.castShadow=true;
+        const rod=new THREE.Mesh(new THREE.CylinderGeometry(.03,.03,1,10),chrome);rod.rotation.x=Math.PI/2;
+        const hose=new THREE.Mesh(new THREE.CylinderGeometry(.015,.015,1,6),rubber);hose.rotation.x=Math.PI/2;hose.position.set(.06,.04,0);
+        g.add(barrel,rod,hose);links.add(g);g.userData={barrel,rod,hose};return g;
+    };
+    const arms=[arm(),arm()],rams=[ram(),ram()];
+
+    // Земля перед лопатой: бугристый вал по всей ширине, растёт с грузом.
+    const soilMap=tex('models/ground-soil.webp',true);soilMap.repeat.set(2,1);
+    const soilMat=new THREE.MeshStandardMaterial({map:soilMap,color:0x9a8a78,roughness:1});
+    const mound=new THREE.Mesh((()=>{
+        const g=new THREE.SphereGeometry(1,28,10,0,Math.PI*2,0,Math.PI/2),p=g.attributes.position;
+        for(let i=0;i<p.count;i++){
+            const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+            const n=1+.16*Math.sin(x*9.1+z*3.3)*Math.cos(z*7.7-x*2.1)+.08*Math.sin(x*23+z*17);
+            p.setXYZ(i,x,y*n,z*(z<0?.35:1)*n);
+        }
+        g.computeVertexNormals();return g;
+    })(),soilMat);
+    mound.castShadow=mound.receiveShadow=true;mound.visible=false;group.add(mound);
+
+    // ---------- состояние ----------
+    const storage='riverside.walk.blade.v1';
+    let st={};try{st=JSON.parse(localStorage.getItem(storage)||'{}')||{};}catch{}
+    st.owned=!!st.owned;st.carry=Number.isFinite(st.carry)?Math.min(B.capacity,Math.max(0,st.carry)):0;
+    function save(){try{localStorage.setItem(storage,JSON.stringify({owned:st.owned,carry:st.carry}));}catch{}}
+    let level=-1;          // -1 поднята, 0 ровнять, 1 копать, 2 глубже
+    let lift=B.raised,show=0,commitClock=0,saveClock=0,dirty=false,cutting=0,toldFull=0,toldStuck=0,toldOutside=0;
+    const P=new THREE.Vector3();
+    function edgeWorld(o){const f=front();return {x:o.x+Math.sin(o.yaw)*f,z:o.z+Math.cos(o.yaw)*f};}
+
+    function lower(o){
+        if(!usable())return;
+        if(level<0){
+            level=0;
+            message((loaderMode()?'Ковш':'Лопата')+' на земле. Едь вперёд: бугры срежутся, ямы засыплются. ▼ ещё раз — копать глубже, ▲ — поднять и оставить кучу.');
+        }else if(level<B.steps.length-1){level++;message(level===1?'Копаем: лопата на 12 см ниже.':'Копаем глубоко: на 25 см ниже.');}
+        ui.sync();
+    }
+    function raise(o){
+        if(level<0)return;
+        if(level>0){level--;ui.sync();return;}
+        level=-1;
+        // земля перед лопатой остаётся кучей
+        if(st.carry>.02){
+            const e=edgeWorld(o),f=.55+Math.sqrt(st.carry)*.3;
+            earth.dumpBlade(e.x+Math.sin(o.yaw)*f,e.z+Math.cos(o.yaw)*f,st.carry,width());
+            message('Высыпали кучу земли ('+st.carry.toFixed(1).replace('.',',')+' м³).');
+            st.carry=0;
+        }
+        earth.bladeCommit(true);dirty=false;save();ui.sync();
+    }
+    function stop(o){if(level>=0)raise(o);else{earth.bladeCommit(true);}}
+
+    // Сколько тянет трактор: с полной лопатой и когда она режет землю — тяжелее.
+    function drag(){
+        if(level<0)return 1;
+        // с опущенной лопатой едут медленно (~10 км/ч), с полной и когда режет — ещё медленнее
+        return Math.max(.2,.45-.15*(st.carry/B.capacity)-.1*Math.min(1,cutting*6));
+    }
+
+    // Каждый кадр (трактор зовёт, даже когда за рулём никого нет — чтобы лопата стояла на месте).
+    const tw=new THREE.Vector3(),inv=new THREE.Matrix4();
+    const usable=()=>loaderMode()||st.owned;
+    function update(dt,o,tractorObj,v,driving){
+        const R=rig();
+        if(R.kind==='loader'){updateLoader(dt,o,tractorObj,v,driving,R);return;}
+        group.visible=st.owned;
+        if(!st.owned)return;
+        if(group.parent!==tractorObj)tractorObj.add(group);
+        const {e,g,edge}=work(dt,o,v,driving);
+        // плавный ход лопаты вверх-вниз (гидравлика)
+        const want=level<0?g+B.raised:Math.max(g-.3,Math.min(g+.6,edge));
+        lift+=(want-g-lift)*Math.min(1,dt*5);
+        tractorObj.updateMatrixWorld(true);
+        inv.copy(tractorObj.matrixWorld).invert();
+        tw.set(e.x,g+lift,e.z).applyMatrix4(inv);
+        group.position.set(0,tw.y,front());group.updateMatrixWorld(true);
+        bladeVisual(dt);
+        housekeeping(dt,o,driving);
+    }
+    // Ковш погрузчика: поворачиваем стрелу вокруг её оси так, чтобы низ ковша был на нужной высоте.
+    // Ось стрелы и низ ковша — точки модели JCB (в метрах модели, до масштаба).
+    const PIVOT=new THREE.Vector3(0,1.65,.38),TIP=new THREE.Vector3(0,.03,3.0);
+    let bucketSoil=null,boom=0;
+    function updateLoader(dt,o,tractorObj,v,driving,R){
+        const node=R.node;if(!node)return;
+        const {e,g,edge}=work(dt,o,v,driving);
+        const want=level<0?g+B.raised+.15:Math.max(g-.3,Math.min(g+.6,edge));
+        lift+=(want-g-lift)*Math.min(1,dt*4);
+        tractorObj.updateMatrixWorld(true);
+        // высота низа ковша в координатах модели (родитель стрелы, в метрах модели)
+        const par=node.parent;par.updateMatrixWorld(true);
+        inv.copy(par.matrixWorld).invert();
+        tw.set(e.x,g+lift,e.z).applyMatrix4(inv);
+        const dy=TIP.y-PIVOT.y,dz=TIP.z-PIVOT.z,r=Math.hypot(dy,dz),b=Math.atan2(dy,dz);
+        const py=node.position.y;   // узел стрелы стоит в её оси
+        const k=Math.max(-1,Math.min(1,(tw.y-py)/r));
+        const th=Math.max(-.62,Math.min(.1,b-Math.asin(k)));
+        boom+=(th-boom)*Math.min(1,dt*6);
+        node.rotation.x=boom;
+        // земля в ковше
+        if(!bucketSoil){bucketSoil=mound.clone();bucketSoil.material=soilMat;node.add(bucketSoil);}
+        show+=(st.carry-show)*Math.min(1,dt*6);
+        bucketSoil.visible=show>.02;
+        if(bucketSoil.visible){const q=Math.sqrt(show/B.capacity);bucketSoil.scale.set(1.05*Math.min(1,.5+q),.1+.45*q,.25+.2*q);bucketSoil.position.set(0,-1.45+.1*q,2.55);}
+        housekeeping(dt,o,driving);
+    }
+    // Общая часть: срезать/засыпать землю под кромкой. Возвращает точку кромки, землю под ней и высоту кромки.
+    function work(dt,o,v,driving){
+        const e=edgeWorld(o),g=ground(e.x,e.z);
+        // Как у настоящего бульдозера: кромка идёт по наклону машины (линия через её передние и задние колёса).
+        // Бугор впереди выше этой линии — срезается, яма ниже — засыпается; несколько проходов — ровно.
+        // Наклон берём на 60 %, чтобы склон с каждым проходом становился положе.
+        let edge=g+B.raised;
+        if(level>=0){
+            const f=front(),wb=Math.max(1.2,f*.55),sx=Math.sin(o.yaw),sz=Math.cos(o.yaw);
+            const yf=ground(o.x+sx*wb,o.z+sz*wb),yr=ground(o.x-sx*wb,o.z-sz*wb),mid=(yf+yr)/2;
+            edge=mid+(yf-yr)/(2*wb)*f*.6-B.steps[level];
+        }
+        cutting=0;
+        if(level>=0&&driving){
+            // Работаем только на земле долины (дальше лопата едет над землёй).
+            const inside=earth.bladeFree(e.x,e.z)||earth.bladeFree(e.x+Math.cos(o.yaw)*1.1,e.z-Math.sin(o.yaw)*1.1)||earth.bladeFree(e.x-Math.cos(o.yaw)*1.1,e.z+Math.sin(o.yaw)*1.1);
+            if(Math.abs(v)>.05&&inside){
+                const r=earth.bladePass({x:e.x,z:e.z,yaw:o.yaw,width:width(),reach:.55,edge,carry:st.carry,capacity:B.capacity});
+                if(r.cut||r.fill||r.spilled){dirty=true;st.carry=r.carry;cutting=r.cut/Math.max(dt,1e-3)/8;}
+                const now=performance.now();
+                if(r.spilled&&now-toldFull>6000){toldFull=now;message((loaderMode()?'Ковш полный':'Лопата полная')+' — земля сыплется по бокам. Подними ▲, чтобы оставить кучу.');}
+            }else if(Math.abs(v)>.05&&!inside){
+                const now=performance.now();
+                if(now-toldOutside>8000){toldOutside=now;message('Здесь лопата землю не трогает: дорога, дом, грядка или чужая земля за долиной.');}
+            }
+        }
+        return {e,g,edge};
+    }
+    function bladeVisual(dt){
+        // рамы: от задней балки лопаты к трактору
+        const back=new THREE.Vector3(),pivot=new THREE.Vector3();
+        for(let i=0;i<2;i++){
+            const sx=i?1:-1;
+            back.set(sx*.55,.42,-.42);pivot.set(sx*.5,.55-group.position.y,-front()+1.2);
+            place(arms[i],back,pivot);
+            back.set(sx*.32,.8,-.34);pivot.set(sx*.42,1.25-group.position.y,-front()+1.55);
+            placeRam(rams[i],back,pivot);
+        }
+        // земля перед лопатой
+        show+=(st.carry-show)*Math.min(1,dt*6);
+        mound.visible=show>.02;
+        if(mound.visible){
+            const k=Math.sqrt(show/B.capacity);
+            mound.scale.set(W*.46*Math.min(1,.45+k),.12+.5*k,.18+.45*k);mound.position.set(0,.02,.12+.2*k);
+        }
+    }
+    function housekeeping(dt,o,driving){
+        if(dirty&&(commitClock+=dt)>.35){commitClock=0;earth.bladeCommit(false);}
+        if(dirty&&(saveClock+=dt)>3){saveClock=0;earth.bladeSave();save();}
+        if(!driving&&level>=0)raise(o);
+    }
+    const tmp=new THREE.Vector3();
+    function place(m,a,b){
+        tmp.subVectors(b,a);const len=tmp.length();
+        m.position.addVectors(a,b).multiplyScalar(.5);m.scale.set(1,1,len);
+        m.lookAt(tmp.add(m.position).applyMatrix4(group.matrixWorld));
+    }
+    function placeRam(g,a,b){
+        place(g,a,b);
+        const {barrel,rod,hose}=g.userData,len=g.scale.z;
+        g.scale.set(1,1,1);
+        barrel.scale.y=len*.55;barrel.position.z=-len*.22;
+        rod.scale.y=len*.5;rod.position.z=len*.25;
+        hose.scale.y=len*.5;hose.position.z=-len*.2;
+    }
+    group.add(links);
+
+    // ---------- кнопки ▲ ▼ ----------
+    const css=document.createElement('style');css.textContent=`
+#blade-lever{position:fixed;z-index:6;right:max(14px,env(safe-area-inset-right));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 70px + clamp(64px,12.5vmin,100px)*1.45 + 26px);
+ display:flex;flex-direction:column;align-items:center;gap:6px;-webkit-user-select:none;user-select:none;touch-action:none}
+#blade-lever[hidden]{display:none}
+#blade-lever button{width:calc(clamp(64px,12.5vmin,100px)*.66);height:calc(clamp(64px,12.5vmin,100px)*.62);border:0;border-radius:14px;padding:0;
+ background:var(--ui-paper,#fffbf2);color:var(--ui-ink,#22362b);box-shadow:0 4px 12px #0005;display:grid;place-items:center}
+#blade-lever button:active{transform:scale(.92)}
+#blade-lever button:disabled{opacity:.45}
+#blade-lever svg{width:62%;height:62%}
+#blade-lever .gauge{position:relative;width:calc(clamp(64px,12.5vmin,100px)*.66);height:54px;border-radius:12px;background:#203b32dc;overflow:hidden}
+#blade-lever .gauge i{position:absolute;left:8px;right:8px;height:9px;border-radius:3px;background:#c9792f;box-shadow:inset 0 -3px 0 #0003;transition:bottom .25s}
+#blade-lever .gauge b{position:absolute;left:0;right:0;bottom:0;background:#7a5a3a;transition:height .25s}
+#blade-lever .gauge u{position:absolute;left:0;right:0;border-top:1px dashed #ffffff55}
+body.keys-drive #blade-lever button{display:none}
+body.keys-drive #blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px)}
+/* телефон лёжа: рычаг слева от педалей, чтобы не закрывать «Газ» */
+@media(max-height:460px){#blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 50px);
+ right:calc(max(14px,env(safe-area-inset-right)) + clamp(64px,12.5vmin,100px)*2 + 44px);gap:4px}
+ #blade-lever button{height:calc(clamp(64px,12.5vmin,100px)*.55)}
+ #blade-lever .gauge{height:34px}}`;
+    document.head.append(css);
+    const arrow=d=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'"/></svg>';
+    const lever=document.createElement('div');lever.id='blade-lever';lever.hidden=true;
+    lever.innerHTML='<button type="button" class="up" aria-label="Поднять лопату">'+arrow('M5 15l7-7 7 7')+'</button>'+
+        '<div class="gauge" aria-hidden="true"><u style="bottom:38%"></u><b></b><i></i></div>'+
+        '<button type="button" class="down" aria-label="Опустить лопату">'+arrow('M5 9l7 7 7-7')+'</button>';
+    document.body.append(lever);
+    let current=null;
+    for(const [cls,fn] of [['up',()=>raise(current)],['down',()=>lower(current)]]){
+        const b=lever.querySelector('.'+cls);
+        b.addEventListener('pointerdown',ev=>{ev.preventDefault();ev.stopPropagation();if(current)fn();try{navigator.vibrate?.(10);}catch{}});
+        b.addEventListener('contextmenu',ev=>ev.preventDefault());
+    }
+    const ui={
+        show(on,o){current=o;lever.hidden=!on||!usable();ui.sync();},
+        sync(){
+            if(lever.hidden)return;
+            const pos=[86,38,22,6][level+1];
+            lever.querySelector('.gauge i').style.bottom=pos+'%';
+            lever.querySelector('.gauge b').style.height=Math.round(st.carry/B.capacity*100)+'%';
+            lever.querySelector('.up').disabled=level<0;lever.querySelector('.down').disabled=level>=B.steps.length-1;
+        }
+    };
+    let syncClock=0;
+    function tick(dt){if((syncClock+=dt)>.2){syncClock=0;ui.sync();}}
+
+    // Отвал на стоящем тракторе (когда ездим на погрузчике или трактор только что загрузился).
+    function park(obj,z){
+        group.visible=st.owned;if(!st.owned)return;
+        if(group.parent!==obj){obj.add(group);group.position.set(0,B.raised,z);}
+        obj.updateMatrixWorld(true);bladeVisual(0);
+    }
+    return {get debug(){return {boom,lift,level,tw:tw.toArray()};},group,rules:B,park,update(dt,o,obj,v,driving){update(dt,o,obj,v,driving);tick(dt);},lower,raise,stop,drag,ui,
+        get owned(){return st.owned;},get usable(){return usable();},buy(){st.owned=true;save();},
+        get level(){return level;},get carry(){return st.carry;}};
+}

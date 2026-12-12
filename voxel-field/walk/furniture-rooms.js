@@ -7,7 +7,7 @@
 furnitureKinds.wallBack.push('bath_toilet','bath_tub','bath_basin','bath_washer','hall_shoe_cabinet');
 furnitureKinds.wallHang.push('bath_towel_rail','hall_wall_hooks');
 Object.assign(furnitureSpecial,{bath_toilet:70,bath_tub:140,bath_basin:60,bath_towel_rail:25,bath_washer:110,
-    hall_coat_stand:30,hall_wall_hooks:20,hall_shoe_cabinet:55,painted_wooden_bench:45,hall_doormat:10});
+    hall_coat_stand:30,hall_wall_hooks:20,hall_shoe_cabinet:55,painted_wooden_bench:45,hall_doormat:10,painted_wooden_stool:15,wooden_stool_01:15,Rockingchair_01:70});
 (()=>{
     let porcelainMat=null,chromeMat=null;
     const porcelain=THREE=>porcelainMat||(porcelainMat=new THREE.MeshPhysicalMaterial({color:0xf6f5f1,roughness:.16,metalness:0,clearcoat:.8,clearcoatRoughness:.12}));

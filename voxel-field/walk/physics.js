@@ -38,7 +38,7 @@ function createBodyPhysics({floor,steps}){
     function update(p,dt,moving){
         // Телепорт (поездка, «В гости», загрузка) — сразу на опору, без падения.
         if(lastX===null||Math.hypot(p.x-lastX,p.z-lastZ)>3){
-            p.y=support(p.x,p.z);vy=0;falling=false;climb=null;lastX=p.x;lastZ=p.z;return state();
+            p.y=support(p.x,p.z);vy=0;falling=false;climb=null;recover=0;lastX=p.x;lastZ=p.z;return state();
         }
         if(climb){
             climb.t+=dt;const k=Math.min(1,climb.t/climb.dur);
@@ -46,7 +46,7 @@ function createBodyPhysics({floor,steps}){
             const fwd=k<.55?0:(k-.55)/.45;                            // потом вперёд
             p.y=climb.y0+(climb.y1-climb.y0)*up;
             p.x=climb.x0+(climb.x1-climb.x0)*fwd;p.z=climb.z0+(climb.z1-climb.z0)*fwd;
-            if(k>=1){p.y=support(p.x,p.z);climb=null;}
+            if(k>=1){p.x=climb.x1;p.z=climb.z1;p.y=support(p.x,p.z);climb=null;}
             lastX=p.x;lastZ=p.z;return state();
         }
         const ground=support(p.x,p.z);

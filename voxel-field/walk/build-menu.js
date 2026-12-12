@@ -35,6 +35,7 @@
             ...group('На пол',pageItems('fl-tile'))]},
         {k:'stairs',name:'Лестницы',img:T+'stair_wood.jpg',items:()=>[...group('Ступени',furnItems(furn('Лестницы')())),...group('Перила',furnItems(furn('Перила')()))]},
         {k:'yard',name:'Участок',img:'models/ground-soil.webp',items:()=>[...pageItems('sitework'),...furnItems(furn('Парковка')())]},
+        {k:'demolish',name:'Снос',svg:'wreck',items:()=>demolishItems()},
     ];
     // Мебель по комнатам. Предмет может жить в двух комнатах (зеркало — и в ванной, и в прихожей).
     const extraRoom={wooden_bookshelf_worn:['Гостиная'],wooden_display_shelves_01:['Гостиная'],modern_wooden_cabinet:['Гостиная'],chinese_cabinet:['Гостиная'],
@@ -83,9 +84,20 @@
         return list.map(it=>({id:'f:'+it.id,label:it.name,price:'₵ '+(shop?.priceOf(it.id)??''),img:T+it.id+'.jpg',furn:it.id,run(){shop?.pick(it.id);}}));
     }
     const group=(name,items)=>items.length?[{group:name},...items]:[];
+    // Снос: те же кнопки, что были в нижней полоске, только большими карточками с картинкой
+    function demolishItems(){
+        return [['build-demolish','removeWall','Снести стену','wallX',''],['build-demolish-room','removeRoom','Снести комнату','roomX','']]
+            .filter(([id])=>$('#'+id)).map(([id,tool,label,svg,price])=>({id:'d:'+tool,label,svg,price,danger:true,on:$('#'+id)?.getAttribute('aria-pressed')==='true',run(){$('#'+id)?.click();}}));
+    }
 
     // ---------- панель ----------
     const ICON={
+        undo:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9 14 4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/></svg>',
+        redo:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 14 5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/></svg>',
+        grid:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>',
+        wallX:'<svg viewBox="0 0 64 64" aria-hidden="true" class="bm-big"><g fill="#e9c7a8" stroke="#8a5a3c" stroke-width="2"><rect x="8" y="14" width="22" height="10" rx="1.5"/><rect x="32" y="14" width="22" height="10" rx="1.5"/><rect x="4" y="26" width="14" height="10" rx="1.5"/><rect x="20" y="26" width="22" height="10" rx="1.5"/><rect x="44" y="26" width="14" height="10" rx="1.5"/><rect x="8" y="38" width="22" height="10" rx="1.5"/><rect x="32" y="38" width="22" height="10" rx="1.5"/></g><circle cx="48" cy="46" r="12" fill="#d64b3a" stroke="#fff" stroke-width="3"/><path d="m43 41 10 10m0-10-10 10" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></svg>',
+        roomX:'<svg viewBox="0 0 64 64" aria-hidden="true" class="bm-big"><path d="M8 30 30 12l22 18" fill="none" stroke="#8a5a3c" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/><path d="M13 27v25h34V27L30 14z" fill="#f3e3cf" stroke="#8a5a3c" stroke-width="2.5" stroke-linejoin="round"/><rect x="25" y="37" width="10" height="15" fill="#c79a6f" stroke="#8a5a3c" stroke-width="2"/><circle cx="48" cy="46" r="12" fill="#d64b3a" stroke="#fff" stroke-width="3"/><path d="m43 41 10 10m0-10-10 10" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></svg>',
+        wreck:'<svg viewBox="0 0 64 64" aria-hidden="true" class="bm-big"><rect x="10" y="22" width="44" height="30" rx="3" fill="#f3e3cf" stroke="#8a5a3c" stroke-width="2.5"/><path d="M10 32h44M10 42h44M24 22v10M40 22v10M17 32v10M32 32v10M47 32v10M24 42v10M40 42v10" stroke="#c9a07c" stroke-width="2"/><circle cx="46" cy="18" r="11" fill="#d64b3a" stroke="#fff" stroke-width="3"/><path d="m41.5 13.5 9 9m0-9-9 9" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/></svg>',
         build:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 9.8V20h13V9.8"/><path d="M10 20v-5.5h4V20"/></svg>',
         furn:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11V8.5A2.5 2.5 0 0 1 7.5 6h9A2.5 2.5 0 0 1 19 8.5V11"/><path d="M3.5 11.5a1.5 1.5 0 0 1 3 0V14h11v-2.5a1.5 1.5 0 0 1 3 0V17h-17z"/><path d="M5.5 17v2M18.5 17v2"/></svg>',
         fold:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
@@ -96,6 +108,7 @@
 <div class="bm-seg" role="tablist"><i class="bm-seg-thumb" aria-hidden="true"></i>
 <button type="button" role="tab" data-tab="build">${ICON.build}<span>Стройка</span></button>
 <button type="button" role="tab" data-tab="furn">${ICON.furn}<span>Мебель</span></button></div>
+<div class="bm-hist"><button type="button" data-act="undo" title="Отменить последнее (Ctrl+Z)" aria-label="Отменить">${ICON.undo}<span>Назад</span></button><button type="button" data-act="redo" title="Вернуть отменённое" aria-label="Повторить">${ICON.redo}<span>Вперёд</span></button></div>
 <div class="bm-other"><button type="button" data-go="garden" title="Сад" aria-label="Сад">🌷</button><button type="button" data-go="farm" title="Ферма" aria-label="Ферма">🐔</button><button type="button" data-go="tools" title="Инструменты" aria-label="Инструменты">🧰</button><button type="button" data-go="bag" title="Рюкзак" aria-label="Рюкзак">🎒</button></div>
 <button type="button" class="bm-round" data-act="fold" title="Свернуть" aria-label="Свернуть меню">${ICON.fold}</button>
 <button type="button" class="bm-round" data-act="close" title="Выйти из стройки" aria-label="Выйти из стройки">${ICON.close}</button></div>
@@ -111,7 +124,7 @@
         seg.dataset.on=tab;
     }
     function renderCats(){
-        catsEl.innerHTML=TABS[tab].map(c=>`<button type="button" role="tab" data-cat="${c.k}" aria-selected="${c.k===cat[tab]}"><i class="bm-pic${c.contain?' bm-contain':''}"><img alt="" src="${c.img}"${c.fallback?` data-fallback="${c.fallback}"`:''}></i><span>${c.name}</span></button>`).join('');
+        catsEl.innerHTML=TABS[tab].map(c=>`<button type="button" role="tab" data-cat="${c.k}" aria-selected="${c.k===cat[tab]}"><i class="bm-pic${c.contain?' bm-contain':''}${c.svg?' bm-svg':''}">${c.svg?ICON[c.svg]:`<img alt="" src="${c.img}"${c.fallback?` data-fallback="${c.fallback}"`:''}>`}</i><span>${c.name}</span></button>`).join('');
         for(const img of catsEl.querySelectorAll('img[data-fallback]'))img.onerror=()=>{img.onerror=null;img.src=img.dataset.fallback;};
     }
     function activeIds(){
@@ -125,12 +138,12 @@
         const list=c.items(),on=activeIds();lastItems=list.filter(i=>!i.group);
         const coins=globalThis.walkEarth?.family?.coins;
         itemsEl.innerHTML=list.length?list.map((it,i)=>it.group?`<b class="bm-group">${it.group}</b>`:
-            `<button type="button" class="bm-card${it.danger?' bm-danger':''}" data-i="${lastItems.indexOf(it)}" aria-pressed="${on.has(it.id)}">`+
-            `<i class="bm-pic">${it.img?`<img loading="lazy" alt="" src="${it.img}">`:''}${it.step?`<em>${it.step}</em>`:''}</i><span>${it.label}</span>${it.price?`<small>${it.price}</small>`:''}</button>`).join('')
+            `<button type="button" class="bm-card${it.danger?' bm-danger':''}" data-i="${lastItems.indexOf(it)}" aria-pressed="${on.has(it.id)||!!it.on}">`+
+            `<i class="bm-pic${it.svg?' bm-svg':''}">${it.svg?ICON[it.svg]:it.img?`<img loading="lazy" alt="" src="${it.img}">`:''}${it.step?`<em>${it.step}</em>`:''}</i><span>${it.label}</span>${it.price?`<small>${it.price}</small>`:''}</button>`).join('')
             :'<p class="bm-empty">Скоро здесь появятся вещи</p>';
         // картинки для кнопок без <img> (значки фундамента, стен, участка) берём у старой кнопки
         itemsEl.querySelectorAll('.bm-card').forEach(el=>{
-            const it=lastItems[+el.dataset.i];if(it.img||!it.btn)return;
+            const it=lastItems[+el.dataset.i];if(it.img||it.svg||!it.btn)return;
             const cs=getComputedStyle(it.btn,'::before'),pic=el.querySelector('.bm-pic');
             if(!cs.backgroundImage||cs.backgroundImage==='none'){pic.classList.add('bm-blank');return;}
             // значок из общего листа (сетка %) — квадрат по центру; фото фактуры — на всю карточку
@@ -185,9 +198,12 @@
         }
         if(f&&!wasFurn&&!shown){tab='furn';render();}
         wasBuild=b;wasFurn=f;
-        if(b||f){if(!shown)render();show();}
+        if(b||f){if(!shown)render();show();syncHist();}
         else hide();
     }
+    const histBtns=[...panel.querySelectorAll('[data-act=undo],[data-act=redo]')];
+    function syncHist(){for(const b of histBtns){const o=$('#build-'+b.dataset.act);b.disabled=!o||o.disabled;}}
+    for(const id of ['build-undo','build-redo']){const o=$('#'+id);if(o)new MutationObserver(syncHist).observe(o,{attributes:true,attributeFilter:['disabled']});}
     const later=()=>{if(!queued){queued=true;requestAnimationFrame(sync);}};
     new MutationObserver(later).observe(menu,{attributes:true,attributeFilter:['hidden'],subtree:true});
     if(buildTabs)new MutationObserver(later).observe(buildTabs,{attributes:true,attributeFilter:['hidden']});
@@ -238,6 +254,7 @@
         if(b.dataset.cat){setCat(b.dataset.cat);return;}
         if(b.dataset.act==='fold'){fold();return;}
         if(b.dataset.act==='close'){exitBuild();return;}
+        if(b.dataset.act==='undo'||b.dataset.act==='redo'){const o=$('#build-'+b.dataset.act);if(o&&!o.disabled)o.click();syncHist();requestAnimationFrame(later);return;}
         if(b.dataset.go){
             setDocked(false);globalThis.furnitureShop?.close?.();
             if(menu.hidden)$('#design')?.click();
@@ -275,15 +292,19 @@
     const visible=id=>{const el=document.getElementById(id);return !!el&&!el.hidden;};
     Object.defineProperty(globalThis,'roofAway',{configurable:true,get(){
         if(shown||visible('furn-bar')||visible('decor-bar'))return true;
+        if(['build-demolish','build-demolish-room'].some(id=>$('#'+id)?.getAttribute('aria-pressed')==='true'))return true;
         const tool=menu.querySelector('button[data-tool][aria-pressed=true]');
         return !!tool&&interiorPages.has(tool.closest('[data-page]')?.dataset.page);
     }});
+    for(const [id,ic] of [['build-catalog','grid'],['build-undo','undo'],['build-redo','redo']]){const b=$('#'+id+' b');if(b)b.innerHTML=ICON[ic];}
+    for(const id of ['build-demolish','build-demolish-room']){const b=$('#'+id+' b');if(b){b.innerHTML=ICON[id==='build-demolish'?'wallX':'roomX'];b.classList.add('bm-bar-big');}}
+    const cat0=$('#build-catalog');if(cat0)cat0.lastChild.textContent='Меню';
     globalThis.buildMenu={get open(){return shown;},get tab(){return tab;},setTab,setCat,fold,exit:exitBuild,refresh:()=>shown&&renderItems()};
 
     // ---------- вид ----------
     const css=document.createElement('style');css.textContent=`
 #bm{--bm-ink:#24302a;--bm-green:#3d7a52;--bm-card:#fff;--bm-line:#dfe3d6;position:fixed;z-index:29;left:50%;transform:translateX(-50%);
-  bottom:calc(max(8px,env(safe-area-inset-bottom)) + 52px);width:min(980px,calc(100vw - 16px));
+  bottom:max(10px,env(safe-area-inset-bottom));width:min(980px,calc(100vw - 16px));
   background:#fbfaf5f7;border:1px solid #d9dccf;border-radius:20px;box-shadow:0 10px 34px #0003;color:var(--bm-ink);
   font:600 13px var(--ui-font,system-ui,sans-serif);padding:8px 10px 10px;display:flex;flex-direction:column;gap:8px;
   -webkit-backdrop-filter:blur(8px);backdrop-filter:blur(8px)}
@@ -337,6 +358,20 @@
 .bm-card small.bm-short{color:#b0463a}
 .bm-card.bm-danger .bm-pic{background-color:#fbe9e6}.bm-card.bm-danger span{color:#9c3a2e}
 .bm-empty{margin:auto;color:#6b7a6f}
+/* отмена / повтор в шапке */
+.bm-hist{display:flex;gap:4px;padding:3px;background:#e9ede2;border-radius:14px}
+.bm-hist button{display:flex;align-items:center;gap:6px;min-height:36px;padding:0 12px 0 9px;border:0;border-radius:11px;background:#fff;box-shadow:0 1px 2px #0002;font-size:13px;font-weight:800;transition:transform .12s,opacity .15s}
+.bm-hist button:active{transform:scale(.93)}
+.bm-hist button:disabled{opacity:.38;box-shadow:none;background:transparent;cursor:default}
+.bm-pic.bm-svg{background:#fdeeea;display:grid;place-items:center}
+#bm .bm-pic.bm-svg svg.bm-big{width:88%;height:88%;stroke:none}
+.bm-cats .bm-pic.bm-svg svg.bm-big{width:92%;height:92%}
+.bm-card .bm-pic.bm-svg svg.bm-big{width:64px;height:64px}
+.bm-card.bm-danger[aria-pressed=true]{border-color:#c4432f;box-shadow:0 0 0 2px #c4432f}
+/* нижняя полоска не нужна, пока открыта панель: всё её есть в шапке и в «Сносе» */
+body.bm-open #build-bar{display:none!important}
+#build-bar .build-actions b svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;display:block}
+#build-bar .build-actions b.bm-bar-big svg{width:22px;height:22px;stroke:none}
 /* старые полки остаются для логики, но не видны */
 body.bm-hide-build #landscape-menu,body.bm-hide-furn #furn-shelf{display:none!important}
 body.bm-open :is(#pad,#hero-toggle,#goals-toggle,#harvest-pins){display:none!important}
@@ -346,6 +381,8 @@ body.bm-open #hint{display:none!important}
   #bm{padding:7px 7px 8px;gap:6px;border-radius:18px}
   .bm-seg{min-width:0;flex:1}.bm-seg button{font-size:14px;padding:4px 8px;min-height:38px}
   .bm-other{display:none}
+  .bm-hist button{padding:0 8px}.bm-hist button span{display:none}
+  .bm-seg button svg{display:none}.bm-seg button{padding:4px 6px}.bm-hist{padding:2px;gap:2px}.bm-hist button{min-height:34px;padding:0 6px}
   .bm-cats button{width:64px}.bm-cats .bm-pic{width:46px;height:46px;border-radius:13px}.bm-cats button span{font-size:11px}
   .bm-card{width:86px;height:124px}.bm-card .bm-pic{width:76px;height:58px}.bm-items{height:130px}
 }
@@ -355,6 +392,7 @@ body.bm-open #hint{display:none!important}
   @keyframes bm-up{from{transform:translateY(24px);opacity:0}to{transform:none;opacity:1}}
   @keyframes bm-down{from{transform:none;opacity:1}to{transform:translateY(30px);opacity:0}}
   .bm-seg button{min-height:34px;font-size:13px}.bm-round,.bm-other button{width:34px;height:34px}
+  .bm-hist button{min-height:30px}.bm-hist button span{display:none}
   .bm-body{flex-direction:row}
   .bm-cats{flex-direction:column;overflow-x:hidden;overflow-y:auto;max-height:118px;width:64px;scroll-snap-type:y proximity;flex:0 0 64px;padding:2px}
   .bm-cats button{width:60px;flex-direction:row;gap:0;justify-content:center;padding:3px}.bm-cats button span{display:none}
