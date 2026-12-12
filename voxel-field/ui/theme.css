@@ -234,6 +234,8 @@ html body #wall-view{right:var(--hud-right)!important;top:calc(var(--hud-top) + 
 html body #build-camera{right:var(--hud-right)!important;top:calc(var(--hud-top) + 158px)!important;width:var(--hud-col)!important}
 /* окошко «Крыша»: слева от столбика, чтобы не закрывать кнопки */
 html body #roof-panel{right:calc(var(--hud-right) + var(--hud-col) + 8px)!important;top:calc(var(--hud-top) + 58px)!important;max-height:calc(100dvh - 80px);overflow:auto}
+/* меню ☰ на низком экране (телефон лёжа) прокручивается — нижние пункты не уходят за край */
+html body #life-menu>div{max-height:calc(100dvh - 76px);overflow-y:auto;overscroll-behavior:contain}
 /* пузырь над головой героя: когда он спрятан — его не видно (раньше оставался пустой белый кружок) */
 html body #mood-bubble[hidden]{display:none!important}
 
