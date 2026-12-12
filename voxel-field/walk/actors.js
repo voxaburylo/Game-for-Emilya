@@ -59,6 +59,18 @@ async function loadForestActor(type, height, model=type, look=null) {
     let running=actions.get('Idle');
     running.play();mixer.update(.001);scene.updateMatrixWorld(true);
     const box=new THREE.Box3().setFromObject(person?person.skin:scene,true);
+    // Под костюмом или платьем часть тела жителя из редактора спрятана (ноги — в «worn-…» одежде),
+    // поэтому низ ищем по всему видимому: обувь и брюки тоже стоят на земле.
+    if(person){
+        const v=new THREE.Vector3();let low=Infinity;
+        person.root.traverse(o=>{
+            if(!o.isMesh||!o.geometry?.attributes.position)return;
+            for(let q=o;q&&q!==person.root.parent;q=q.parent)if(!q.visible)return;
+            const n=o.geometry.attributes.position.count,step=Math.max(1,Math.floor(n/4000));
+            for(let i=0;i<n;i+=step){o.getVertexPosition?o.getVertexPosition(i,v):v.fromBufferAttribute(o.geometry.attributes.position,i);v.applyMatrix4(o.matrixWorld);if(v.y<low)low=v.y;}
+        });
+        if(low<box.min.y)box.min.y=low;
+    }
     const scale=height/(box.max.y-box.min.y);
     if(type==='resident'&&!person&&typeof ResidentFace!=='undefined'){
         const face=ResidentFace.read(model);
