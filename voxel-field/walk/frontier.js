@@ -30,6 +30,15 @@ function createFrontier(world){
         const v=((x*928371+z*52213+x*z*17+n*19391)%65521+65521)%65521;
         return (v*(v+31)+173)%65521;
     }
+    // «Грибная гора»: отдельная лесистая гора с мягкими склонами к северу от дома.
+    // На склонах под елями растут грибы (mushrooms.js), макушка выше леса — каменистая.
+    const mushroomMount={x:-105,z:-222,r:62,top:47};
+    function mountLift(x,z){
+        const m=mushroomMount,d=Math.hypot(x-m.x,z-m.z)/m.r;
+        if(d>=1)return 0;
+        const t=1-d*d,rough=1+.05*Math.sin(x*.09+z*.05)+.04*Math.cos(z*.12-x*.07);
+        return 8.6+(m.top-8.6)*t*t*rough;
+    }
     const summits=[[-42,72,43],[-59,92,47],[32,79,45],[46,105,55],[-37,130,56],[57,47,31],[-85,-82,52],[84,-57,49],[-73,43,38]];
     let lastX,lastZ,peaks=[];
     function heightVertex(x,z){
@@ -48,6 +57,7 @@ function createFrontier(world){
             const dx=x-px,dz=z-pz;
             h=Math.max(h,elevation-Math.sqrt(.75*dx*dx+.68*dz*dz+1));
         }
+        h=Math.max(h,mountLift(x,z));
         h+=.65*Math.sin(x*.11+z*.047)+.36*Math.cos(z*.131-x*.065);
         const u=z-10;
         const channel=2.3*Math.sin(u*.058)+.9*Math.sin(u*.12)+smooth(24,64,Math.abs(u))*(7*Math.sin(u*.027)+2*Math.sin(u*.063));
@@ -77,14 +87,21 @@ function createFrontier(world){
     const grove={cx:-176,cz:-92,rx:38,rz:42};
     function groveMask(x,z){
         const d=Math.hypot((x-grove.cx)/grove.rx,(z-grove.cz)/grove.rz)+.10*Math.sin(x*.21+z*.13)+.07*Math.sin(z*.31-x*.17);
-        return 1-smooth(.82,1,d);
+        return Math.max(1-smooth(.82,1,d),mountForest(x,z));
+    }
+    // Склоны «Грибной горы» — тоже густой лес (чуть реже, чем бор), до границы леса.
+    function mountForest(x,z){
+        const m=mushroomMount,d=Math.hypot(x-m.x,z-m.z)/m.r+.06*Math.sin(x*.23+z*.17);
+        return .5*(1-smooth(.74,.96,d));
     }
     // Footpaths: x=f(z) or z=f(x), f(u)=c+a1·sin(u·f1+p1)+a2·sin(u·f2+p2). The first one
     // continues the dirt road that comes to «Сосновый бор» from the home street.
     const trails=[
         {along:'x',from:-218,to:-148,c:-90,a1:6,f1:.08,p1:12,a2:2,f2:.19,p2:0},
         {along:'z',from:-138,to:-48,c:-178,a1:6,f1:.07,p1:1,a2:3,f2:.17,p2:0},
-        {along:'x',from:-208,to:-158,c:-112,a1:5,f1:.1,p1:1,a2:0,f2:0,p2:0}
+        {along:'x',from:-208,to:-158,c:-112,a1:5,f1:.1,p1:1,a2:0,f2:0,p2:0},
+        // Тропа на «Грибную гору»: от площадки у подножия (конец грунтовки) вверх к макушке.
+        {along:'x',from:-112,to:-58,c:-202.5,a1:14,f1:.03,p1:2.55,a2:1.5,f2:.17,p2:1}
     ];
     for(const t of trails){
         t.f=u=>t.c+t.a1*Math.sin(u*t.f1+t.p1)+t.a2*Math.sin(u*t.f2+t.p2);
@@ -155,7 +172,7 @@ function createFrontier(world){
         for(let j=0;j<4;j++)for(let i=0;i<4;i++){const p=prop(cx*4+i,cz*4+j);if(p)props.push(p);props.push(...extras(cx*4+i,cz*4+j));}
         return {cx,cz,x,z,heights,props};
     }
-    return {id:'riverside-v1',size,limit,within,home,height,mapHeight:(x,z)=>heightVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,prop,propAt,collide,hash,types,grove,groveMask,trailDistance,trails};
+    return {id:'riverside-v1',size,limit,within,home,height,mapHeight:(x,z)=>heightVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,prop,propAt,collide,hash,types,grove,mushroomMount,groveMask,trailDistance,trails};
 }
 
 // Reprioritize from the current position, including after fast travel. Never keep
@@ -395,7 +412,7 @@ function bindFrontierAtlas(world,position,travel){
     }catch{}
     window.addEventListener('pagehide',checkpoint);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)checkpoint();});
-    const destinations=[['Участок',-4,36],['Сосновый бор',-170,Math.round(field.trails[0].f(-170))],['Горный перевал',63,-55],['Берег притока',-128,168]];
+    const destinations=[['Участок',-4,36],['Сосновый бор',-170,Math.round(field.trails[0].f(-170))],['Горный перевал',63,-55],['Грибная гора',-60,-192],['Берег притока',-128,168]];
     const here=document.getElementById('atlas-position');
     dialog.querySelector('.atlas-head button').onclick=()=>dialog.close();
     for(const [name,x,z] of destinations){

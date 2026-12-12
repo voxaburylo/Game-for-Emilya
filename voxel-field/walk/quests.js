@@ -1,7 +1,7 @@
 'use strict';
 // Задания игры:
 //  1. «Новый житель» — сюжетная цепочка для новичка;
-//  2. приключения — восемь коротких цепочек (лес, лошадь, ферма, город, дом, своё дело, кошелёк, друзья),
+//  2. приключения — девять коротких цепочек (лес, грибы, лошадь, ферма, город, дом, своё дело, кошелёк, друзья),
 //     они идут одновременно, каждая своим шагом;
 //  3. три задания дня и сундук, награда растёт за дни подряд;
 //  4. долгие цели со ступенями 🥉🥈🥇.
@@ -48,6 +48,12 @@ const questChains=[
         {title:'Сруби дерево',hint:'Коснись дерева и выбери «Срубить дерево».',count:'felled',need:1,coins:15,xp:15},
         {title:'Подбери брёвна',hint:'Коснись брёвен на земле.',count:'logsGot',need:3,coins:10,xp:10},
         {title:'Продай брёвна',hint:'Меню → Телефон → Бревно.',count:'logsSold',need:3,coins:15,xp:15,open:'phone'}]},
+    {id:'mushrooms',icon:'🍄',name:'Грибная гора',steps:[
+        {title:'Поднимись на Грибную гору',hint:'Карта районов → «Грибная гора». Или иди по дороге на Северные холмы и сверни на тропу в гору.',count:'onMountain',need:1,coins:15,xp:15,open:'map'},
+        {title:'Собери 5 грибов',hint:'Грибы прячутся под ёлками на склонах. Коснись гриба — житель срежет его.',count:'mushrooms',need:5,coins:20,xp:20},
+        {title:'Найди мухомор и не трогай его',hint:'Красная шляпка в белых точках. Коснись, чтобы рассмотреть: он ядовитый, его не берут.',count:'amanitaSeen',need:1,coins:10,xp:15},
+        {title:'Найди 3 белых гриба',hint:'Белый гриб — коричневая шляпка и толстая светлая ножка. Чаще растёт повыше, ближе к макушке.',count:'got:porcini',need:3,coins:25,xp:25},
+        {title:'Продай 5 грибов',hint:'Меню → Телефон → гриб. Белые стоят дороже всех.',count:'soldMushrooms',need:5,coins:20,xp:20,open:'phone'}]},
     {id:'horse',icon:'🐴',name:'Друг-лошадь',steps:[
         {title:'Вырасти морковку для лошади',hint:'Посади морковь и собери. Лошади её любят.',count:'got:carrot',need:1,coins:10,xp:10},
         {title:'Угости дикую лошадь',hint:'Лошадь пасётся недалеко от дома. Подойди медленно и угости из рюкзака.',count:'horseTrust',need:1,coins:15,xp:15},
@@ -99,6 +105,7 @@ const questGoals=[
     {id:'builder',icon:'🧱',name:'Строитель',hint:'стен построено',count:'walls',tiers:[12,40,100]},
     {id:'cook',icon:'🍲',name:'Повар',hint:'блюд приготовлено',count:'cooked',tiers:[5,30,150]},
     {id:'berries',icon:'🫐',name:'Ягодник',hint:'черники собрано',count:'got:bilberry',tiers:[20,100,500]},
+    {id:'mushrooms',icon:'🍄',name:'Грибник',hint:'грибов собрано',count:'mushrooms',tiers:[25,150,600]},
     {id:'eggs',icon:'🥚',name:'Птичница',hint:'яиц собрано',count:'got:egg',tiers:[12,100,500]},
     {id:'wood',icon:'🪓',name:'Лесоруб',hint:'деревьев срублено',count:'felled',tiers:[5,25,100]},
     {id:'post',icon:'📮',name:'Почтальон',hint:'раз разнесены письма',count:'letters',tiers:[1,10,50]},
@@ -118,6 +125,7 @@ const dailyPool=[
     {id:'travel',title:n=>n>1?'Побывай в '+n+' других районах':'Сходи в другой район',count:'travels',needs:[1,2]},
     {id:'sellFish',title:n=>'Продай '+n+' '+questWord(n,'рыбу','рыбы','рыб'),count:'soldFish',needs:[2,3],requires:'rod'},
     {id:'berries',title:n=>'Собери '+n+' черники',count:'got:bilberry',needs:[5,10,15]},
+    {id:'mushrooms',title:n=>'Собери '+n+' '+questWord(n,'гриб','гриба','грибов')+' на Грибной горе',count:'mushrooms',needs:[4,6,8]},
     {id:'eggs',title:n=>'Собери '+n+' '+questWord(n,'яйцо','яйца','яиц'),count:'got:egg',needs:[3,6],requires:'coop'},
     {id:'letters',title:()=>'Разнеси письма в городе',count:'letters',needs:[1]},
     {id:'chop',title:n=>'Сруби '+n+' '+questWord(n,'дерево','дерева','деревьев'),count:'felled',needs:[2,3],requires:'axe'},
@@ -136,7 +144,8 @@ function questRandom(seed){
     let h=2166136261;for(const c of seed)h=Math.imul(h^c.charCodeAt(0),16777619);
     return ()=>{h=Math.imul(h^h>>>15,2246822507);h=Math.imul(h^h>>>13,3266489909);return ((h^=h>>>16)>>>0)/4294967296;};
 }
-const questPresence=new Set(['spadeOwned','carrotSown','atHome','axeOwned','inPineForest','inCity','horseTamed','roof','stocked']);
+const questMushrooms=['porcini','boletus','chanterelle'];   // съедобные грибы (mushrooms.js)
+const questPresence=new Set(['spadeOwned','carrotSown','atHome','axeOwned','inPineForest','onMountain','inCity','horseTamed','roof','stocked']);
 
 function createQuests(earth,{showPage=()=>{},openBag=null}={}){
     const family=earth.family,find=id=>document.getElementById(id);
@@ -144,7 +153,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
     try{state=JSON.parse(localStorage.getItem(questStorage)||'null');}catch{state=null;}
     if(!state||typeof state!=='object')state={};
     state.counts={caught:0,cooked:0,ate:0,sold:0,soldVeg:0,soldFish:0,jobs:0,travels:0,slept:0,
-        logsGot:0,logsSold:0,feeds:0,saved:0,bills:0,piggyGrew:0,dreams:0,letters:0,collects:0,friendsMade:0,visits:0,calls:0,insideVisits:0,earned:0,...state.counts};
+        logsGot:0,logsSold:0,feeds:0,saved:0,bills:0,piggyGrew:0,dreams:0,letters:0,collects:0,friendsMade:0,visits:0,calls:0,insideVisits:0,earned:0,amanitaSeen:0,...state.counts};
     state.got={...state.got};state.soldItems={...state.soldItems};
     state.story={step:0,base:null,...state.story};
     state.chains=state.chains&&typeof state.chains==='object'?state.chains:{};
@@ -186,6 +195,9 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         case 'furniture':return (read('riverside.walk.furniture.v1')||[]).length;
         case 'atHome':return state.story.home&&district===state.story.home?1:0;
         case 'inPineForest':return district==='Сосновый бор'?1:0;
+        case 'onMountain':return district==='Грибная гора'?1:0;
+        case 'mushrooms':return questMushrooms.reduce((s,id)=>s+(state.got[id]||0),0);
+        case 'soldMushrooms':return questMushrooms.reduce((s,id)=>s+(state.soldItems[id]||0),0);
         case 'inCity':return district==='Центр'?1:0;
         case 'districts':return state.visited.length;
         case 'insides':return state.insides.length;
@@ -361,6 +373,8 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
             if(/теперь твой друг|Теперь вы друзья/.test(toast)){state.counts.friendsMade++;save();}
         }
     }
+    // Мухомор рассмотрели (mushrooms.js): шаг «найди и не трогай».
+    addEventListener('mushroom',e=>{if(e.detail?.kind==='amanita'){state.counts.amanitaSeen++;save();}});
     // События кошелька (economy.js).
     addEventListener('economy',e=>{
         const k={'saved':'saved','bill-paid':'bills','piggy-grew':'piggyGrew','dream-done':'dreams'}[e.detail?.type];

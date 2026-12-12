@@ -14,6 +14,7 @@ function createDistrictMap({field,position,travel,people}){
         {name:'Ольховая слобода',x:150,z:90,color:'#b9785a'},
         {name:'Озёрный край',x:20,z:220,color:'#5aa0c8'},
         {name:'Северные холмы',x:-20,z:-230,color:'#8aa35c'},
+        {name:'Грибная гора',x:-60,z:-192,color:'#8c6239'},   // площадка у подножия, тропа ведёт на макушку (frontier.js mushroomMount)
         {name:'Дальние луга',x:220,z:-20,color:'#c8b45a'},
         {name:'Западная ферма',x:-220,z:30,color:'#c98f4a'},
     ];

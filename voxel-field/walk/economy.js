@@ -65,7 +65,7 @@ function createEconomy(earth,{message}={}){
     // Товар дня: один овощ и одна рыба (или яйцо, черника), каждый день новые, у всех игроков одинаковые.
     function hotGoods(day=dayKey()){
         const crops=typeof gardenCrops==='object'?Object.keys(gardenCrops):[];
-        const other=[...(typeof fishStock==='object'?Object.keys(fishStock):[]),'egg','bilberry'];
+        const other=[...(typeof fishStock==='object'?Object.keys(fishStock):[]),'egg','bilberry','porcini'];
         const out=[];
         if(crops.length)out.push(crops[hash(day+'c')%crops.length]);
         if(other.length)out.push(other[hash(day+'f')%other.length]);

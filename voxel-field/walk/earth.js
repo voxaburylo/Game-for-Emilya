@@ -90,7 +90,9 @@ const fishStock={
 const farmGoods={egg:{name:'Яйцо',sale:6}};
 // Gathered in the forest, not sown: eaten raw or sold.
 const wildGoods={bilberry:{name:'Черника',sale:5,satiety:6},flowers:{name:'Полевые цветы',sale:3,satiety:0},
-    apple:{name:'Яблоко',sale:4,satiety:8},pear:{name:'Груша',sale:5,satiety:8}};
+    apple:{name:'Яблоко',sale:4,satiety:8},pear:{name:'Груша',sale:5,satiety:8},
+    // Грибы с «Грибной горы» (mushrooms.js): сырыми не едят, продают.
+    porcini:{name:'Белый гриб',sale:14,satiety:0},boletus:{name:'Подосиновик',sale:10,satiety:0},chanterelle:{name:'Лисички',sale:4,satiety:0}};
 const foodStock={...gardenCrops,...fishStock,...farmGoods,...wildGoods};
 for(const [id,spec] of Object.entries(fishStock)){
     const name={fish:'Приготовленная рыба',perch:'Запечённый окунь',trout:'Запечённая форель',salmon:'Жареная сёмга',catfish:'Жареный сом',bream:'Жареный лещ',carp:'Запечённый карп',pike:'Котлеты из щуки',zander:'Жареный судак'}[id];

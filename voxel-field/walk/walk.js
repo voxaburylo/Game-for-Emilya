@@ -1046,6 +1046,9 @@ ${paint.bedShader}
     const groveShader=`
             float gd=length((soilXZ-vec2(${g.cx}.,${g.cz}.))/vec2(${g.rx}.,${g.rz}.))+.10*sin(soilXZ.x*.21+soilXZ.y*.13)+.07*sin(soilXZ.y*.31-soilXZ.x*.17);
             float grove=1.-smoothstep(.82,1.,gd);
+            // «Грибная гора» (frontier.js mushroomMount): лесная подстилка на склонах до границы леса.
+            float mountD=length(soilXZ-vec2(${field.mushroomMount.x}.,${field.mushroomMount.z}.))/${field.mushroomMount.r}.+.06*sin(soilXZ.x*.23+soilXZ.y*.17);
+            grove=max(grove,.8*(1.-smoothstep(.74,.96,mountD))*(1.-smoothstep(35.,39.,terrainPoint.y)));
             float pz=soilXZ.y,px=soilXZ.x,trail=1e3;
 ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz',n=x=>x.toFixed(3);
     return `            if(${u}>${n(t.from)}&&${u}<${n(t.to)})trail=min(trail,abs(${v}-(${n(t.c)}+${n(t.a1)}*sin(${u}*${n(t.f1)}+${n(t.p1)})+${n(t.a2)}*sin(${u}*${n(t.f2)}+${n(t.p2)})))/length(vec2(1.,${n(t.a1*t.f1)}*cos(${u}*${n(t.f1)}+${n(t.p1)})+${n(t.a2*t.f2)}*cos(${u}*${n(t.f2)}+${n(t.p2)}))));`;}).join('\n')}
@@ -1512,6 +1515,11 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const litter=createLitter(THREE,scene,{earth,ground,field,city,collision,
         walkTo:p=>{fishing.interrupt();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();},
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
+    // Грибы на «Грибной горе» (mushrooms.js).
+    const mushrooms=createMushrooms(THREE,scene,{field,earth,
+        walkTo:p=>{fishing.interrupt();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();},
+        message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
+    globalThis.walkMushrooms=mushrooms;   // для проверки
     // Трактор и прицеп: покупка у «Сельхозтехника», езда, вывоз мусора на свалку (tractor.js).
     const tractor=createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit:field.limit,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
@@ -1683,6 +1691,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             if(garden.axeMode){garden.chop(tree?{x:tree[0],z:tree[1]}:null);look=null;return;}
             if(!tree&&!nearFloat&&litter.tap(ray,hit,resident.position)){look=null;return;}
             if(!tree&&!nearFloat&&berries.tap(ray,hit,resident.position)){look=null;return;}
+            if(!tree&&!nearFloat&&mushrooms.tap(ray,hit,resident.position)){look=null;return;}
             if(!tree&&!nearFloat&&flowers.tap(ray,hit,resident.position)){look=null;return;}
             if(tree){life.open({x:tree[0],z:tree[1]},e);}
             else if(nearFloat)fishing.reel(now);
@@ -1762,7 +1771,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const steering=followCamera.heading(yaw);
         let dx=f*Math.sin(steering)-h*Math.cos(steering),dz=f*Math.cos(steering)+h*Math.sin(steering);
         const p=resident.position;
-        if(f||h){target=null;berries.cancel();litter.cancel();acts.cancel();}
+        if(f||h){target=null;berries.cancel();litter.cancel();mushrooms.cancel();acts.cancel();}
         if(city.busy)target=city.goal;
         // За рулём трактора джойстик — газ и руль, житель сам не ходит.
         const driving=tractor.driving;
@@ -1864,6 +1873,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const work=garden.action,dig=work?.kind==='dig',phase=work?work.time/work.duration:0;
         berries.update(resident.position,dt,!!work||!!cast);
         litter.update(resident.position,dt,!!work||!!cast);
+        mushrooms.update(resident.position,dt,!!work||!!cast);
         const equip=cast?clamp((now/1000-cast.time)/1.2,0,1):1;
         const stance=work?THREE.MathUtils.smoothstep(phase,0,.19)*(1-THREE.MathUtils.smoothstep(phase,.83,1)):0;
         resident.rotation.x=work?work.pitch*stance:0;
@@ -1887,6 +1897,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         }
         else if(acts.pose(dt)){}
         else if(litter.picking){resident.rotation.y=litter.picking.yaw;person.play('harvest',24,dt,litter.picking.phase);}
+        else if(mushrooms.picking){resident.rotation.y=mushrooms.picking.yaw;person.play('harvest',24,dt,mushrooms.picking.phase);}
         else if(berries.picking){resident.rotation.y=berries.picking.yaw;person.play('harvest',24,dt,berries.picking.phase);}
         else if(landing)person.play('reel',24,dt);
         else if(cast&&equip<1)person.play('equip',24,dt,equip);
