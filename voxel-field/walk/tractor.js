@@ -183,7 +183,7 @@ function createTractor(THREE,scene,{ground,collision,litter,limit,message,react,
         else{car.v=-car.v*.3;car.shake=Math.min(1,.35+hard*.15);try{navigator.vibrate?.(hard>3?60:30);}catch{}}
         const now=performance.now();if(text&&now-bumpTold>2500){bumpTold=now;message(text);}
     }
-    function drive(dt,throttle,steerIn){
+    function drive(dt,throttle,steerIn,hand){
         const o=st.tractor;
         throttle=Math.max(-1,Math.min(1,throttle));steerIn=Math.max(-1,Math.min(1,steerIn));
         car.throttle=throttle;
@@ -195,13 +195,14 @@ function createTractor(THREE,scene,{ground,collision,litter,limit,message,react,
         // Сколько можно разогнаться: в гору меньше, с горы чуть больше.
         const hill=Math.max(.3,Math.min(1.15,1-up*1.3));
         let want=throttle>0?throttle*R.maxSpeed*hill:throttle<0?throttle*R.reverseSpeed*hill:0;
+        if(hand)want=0;   // Пробел: только тормоз, без заднего хода
         // Слишком круто (уклон больше ~42°): колёса буксуют.
         car.steep=up>.9&&Math.abs(throttle)>0?Math.min(1,car.steep+dt*2):Math.max(0,car.steep-dt*2);
         if(car.steep>.5){want=0;const now=performance.now();if(now-steepTold>4000){steepTold=now;message('Слишком круто — трактор не заедет. Объедь горку сбоку.');}}
         const v0=car.v;
         const braking=want!==0&&Math.sign(want)!==Math.sign(car.v)&&Math.abs(car.v)>.05;
         const pressingBrake=throttle<0&&car.v>.05||throttle>0&&car.v<-.05;
-        const rate=pressingBrake||braking?8:want===0?1.8:(Math.abs(want)>Math.abs(car.v)?2.4:2);
+        const rate=pressingBrake||braking||hand?8:want===0?1.8:(Math.abs(want)>Math.abs(car.v)?2.4:2);
         const dv=want-car.v;car.v+=Math.sign(dv)*Math.min(Math.abs(dv),rate*dt);
         // Склон тянет вниз, пока едешь (стоя на месте трактор держит ручник).
         if(Math.abs(car.v)>.3||throttle)car.v-=grade*9.8*.18*dt;
@@ -247,34 +248,47 @@ function createTractor(THREE,scene,{ground,collision,litter,limit,message,react,
 #tractor-bar button.main{background:#2f7a52;color:#fff}
 body.driving #land-act{display:none}
 #tractor-speed{position:fixed;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));z-index:6;background:#203b32dc;color:#fff;border-radius:12px;padding:6px 12px;font:700 14px var(--ui-font,system-ui);pointer-events:none;white-space:nowrap}
-/* Управление трактором пальцами: руль слева, педали справа (как в играх-гонках).
-   Кнопки можно жать одновременно (газ + поворот). Размер растёт на планшете. */
+/* Управление трактором.
+   Телефон/планшет: слева баранка руля (тянешь пальцем — крутится), справа две педали.
+   Компьютер: кнопок на экране нет, только клавиши (подсказка внизу слева). */
 body.driving #pad{display:none}
-#tractor-drive{--k:clamp(62px,12vmin,96px);position:fixed;inset:auto 0 0 0;z-index:6;pointer-events:none;
- -webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+#tractor-drive{--k:clamp(64px,12.5vmin,100px);--b:max(12px,env(safe-area-inset-bottom));position:fixed;inset:auto 0 0 0;z-index:6;pointer-events:none;
+ -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
 #tractor-drive[hidden]{display:none}
-#tractor-drive button{position:absolute;pointer-events:auto;touch-action:none;border:3px solid #fffc;color:#fff;
- font:800 calc(var(--k)*.2) var(--ui-font,system-ui);display:grid;place-items:center;padding:0;box-shadow:0 4px 14px #0005;
- background:#213b36b0;-webkit-tap-highlight-color:transparent}
-#tractor-drive button.on{background:#2f7a52;transform:scale(.94)}
-#tractor-drive .wheel{position:absolute;pointer-events:auto;touch-action:none;left:max(14px,env(safe-area-inset-left));
- bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px);width:calc(var(--k)*2.3);height:var(--k);border-radius:999px;
- border:3px solid #fffc;background:#213b36b0;box-shadow:0 4px 14px #0005;display:flex;align-items:center;justify-content:space-between;
- padding:0 calc(var(--k)*.16);color:#fff;font-size:calc(var(--k)*.4)}
-#tractor-drive .wheel span{pointer-events:none;transition:transform .1s}
-#tractor-drive .wheel.left .l,#tractor-drive .wheel.right .r{color:#9fe0b6;transform:scale(1.25)}
-#tractor-drive .wheel i{position:absolute;left:50%;top:50%;width:calc(var(--k)*.5);height:calc(var(--k)*.5);margin:calc(var(--k)*-.25) 0 0 calc(var(--k)*-.25);
- border-radius:50%;background:#f6fbefd8;border:2px solid #fff;pointer-events:none;transition:transform .06s}
-#tractor-drive .horn{width:calc(var(--k)*.66);height:calc(var(--k)*.66);border-radius:50%;font-size:calc(var(--k)*.3);
- left:calc(max(14px,env(safe-area-inset-left)) + var(--k)*.82);bottom:calc(max(12px,env(safe-area-inset-bottom)) + 70px + var(--k))}
-#tractor-drive .gas{right:max(14px,env(safe-area-inset-right));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px);
- width:calc(var(--k)*1.05);height:calc(var(--k)*1.55);border-radius:18px;background:#2f6f4fc8}
-#tractor-drive .brake{right:calc(max(14px,env(safe-area-inset-right)) + var(--k)*1.05 + 12px);bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px);
- width:var(--k);height:calc(var(--k)*1.1);border-radius:18px;background:#8a3a2bc0;line-height:1.1;text-align:center}
-#tractor-drive .gas.on{background:#3fa06b}#tractor-drive .brake.on{background:#b5523f}
-#tractor-drive small{display:block;font-size:calc(var(--k)*.15);font-weight:700;opacity:.9}
-body.driving #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px + var(--tk,96px)*1.6 + 12px)}
-@media(max-height:460px){body.driving #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 44px);max-width:44vw}}
+#tractor-drive>*{position:absolute;pointer-events:auto;touch-action:none}
+/* баранка */
+#tractor-drive .wheel{left:max(14px,env(safe-area-inset-left));bottom:calc(var(--b) + 56px);width:calc(var(--k)*1.75);height:calc(var(--k)*1.75);
+ border-radius:50%;background:radial-gradient(circle,#fffbf233 0 58%,#fffbf20f 60%);filter:drop-shadow(0 6px 10px #0006)}
+#tractor-drive .wheel svg{width:100%;height:100%;display:block;transition:transform .05s linear}
+#tractor-drive .wheel.on svg .rim{stroke:#2f7a52}
+/* педали */
+#tractor-drive .pedal{bottom:calc(var(--b) + 56px);border:0;padding:0;background:none;display:flex;flex-direction:column;align-items:center;gap:6px;
+ filter:drop-shadow(0 6px 10px #0006);transition:transform .08s}
+#tractor-drive .pedal svg{display:block;transition:transform .08s}
+#tractor-drive .pedal span{font:800 calc(var(--k)*.17) var(--ui-font,system-ui);color:var(--ui-ink,#22362b);background:var(--ui-paper,#fffbf2);
+ border-radius:999px;padding:3px 10px;white-space:nowrap}
+#tractor-drive .pedal.on svg{transform:translateY(4px) scaleY(.94)}
+#tractor-drive .gas{right:max(14px,env(safe-area-inset-right))}
+#tractor-drive .gas svg{width:calc(var(--k)*.95);height:calc(var(--k)*1.45)}
+#tractor-drive .brake{right:calc(max(14px,env(safe-area-inset-right)) + var(--k)*.95 + 16px)}
+#tractor-drive .brake svg{width:calc(var(--k)*1.05);height:calc(var(--k)*.95)}
+#tractor-drive .gas.on .glow{stroke:#7be0a4}#tractor-drive .brake.on .glow{stroke:#ff9b84}
+/* гудок */
+#tractor-drive .horn{left:calc(max(14px,env(safe-area-inset-left)) + var(--k)*1.75 + 8px);bottom:calc(var(--b) + 60px);
+ width:calc(var(--k)*.62);height:calc(var(--k)*.62);border-radius:50%;border:0;padding:0;font-size:calc(var(--k)*.3);
+ background:var(--ui-paper,#fffbf2);box-shadow:0 4px 10px #0005}
+#tractor-drive .horn:active{transform:scale(.9)}
+/* подсказка клавиш на компьютере */
+#tractor-keys{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px);z-index:6;
+ background:var(--ui-paper,#fffbf2);color:var(--ui-ink,#22362b);border-radius:16px;padding:10px 14px;box-shadow:0 4px 14px #0004;
+ font:600 13px var(--ui-font,system-ui);display:grid;grid-template-columns:auto auto;gap:6px 10px;align-items:center;pointer-events:none}
+#tractor-keys[hidden]{display:none}
+#tractor-keys b{display:flex;gap:3px}
+#tractor-keys kbd{min-width:24px;height:24px;padding:0 6px;border-radius:6px;background:#fff;border:1px solid var(--ui-line-strong,#d3cbb5);
+ box-shadow:0 2px 0 var(--ui-line-strong,#d3cbb5);font:800 12px var(--ui-font,system-ui);display:grid;place-items:center}
+body.driving #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 70px + clamp(64px,12.5vmin,100px)*1.75)}
+body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 52px)}
+@media(max-height:460px){body.driving #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 44px);max-width:40vw}}
 #tractor-speed[hidden]{display:none}
 #tractor-dialog{border:0;border-radius:16px;padding:0;width:min(420px,94vw);background:#fbfaf3;color:#24302a}
 #tractor-dialog::backdrop{background:#14231bcc}
@@ -291,42 +305,82 @@ body.driving #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px + va
     const bar=document.createElement('div');bar.id='tractor-bar';bar.hidden=true;document.body.append(bar);
     const speedo=document.createElement('div');speedo.id='tractor-speed';speedo.hidden=true;document.body.append(speedo);
     // Кнопки езды для телефона и планшета. Держишь — работает, отпустил — перестаёт.
-    // Руль — одна полоса с ◀ и ▶: можно жать кнопки, а можно вести пальцем влево-вправо
-    // (чем дальше от середины, тем сильнее поворот). Педали жмутся вместе с рулём.
-    const pedals={gas:false,brake:false,steer:0};
+    // Руль — баранка: тянешь пальцем вбок, она крутится (чем дальше, тем круче поворот).
+    // На компьютере экранных кнопок нет: W/↑ газ, S/↓ тормоз и назад, A D/← → руль,
+    // Пробел — тормоз, H — гудок, E — сесть/выйти.
+    const pedals={gas:false,brake:false,steer:0,hand:false};
+    const wheelSvg='<svg viewBox="-50 -50 100 100" aria-hidden="true"><defs><radialGradient id="tw-hub" cx="40%" cy="35%"><stop offset="0" stop-color="#6d7a72"/><stop offset="1" stop-color="#2b332f"/></radialGradient></defs>'+
+        '<circle r="44" fill="none" stroke="#1e2622" stroke-width="11"/><circle class="rim" r="44" fill="none" stroke="#3d4a43" stroke-width="7"/>'+
+        '<circle r="44" fill="none" stroke="#ffffff33" stroke-width="1.5" stroke-dasharray="3 5"/>'+
+        '<path d="M-40 6 L-12 4 M40 6 L12 4 M0 13 L0 40" stroke="#2b332f" stroke-width="8" stroke-linecap="round"/>'+
+        '<circle r="15" fill="url(#tw-hub)" stroke="#1e2622" stroke-width="2"/><circle cy="-44" r="4" fill="#e7b84a"/>'+
+        '<text y="5" text-anchor="middle" font-size="13">🚜</text></svg>';
+    const pedalSvg=(id,w,h,hue)=>{
+        let ribs='';for(let y=16;y<h-12;y+=9)ribs+='<rect x="10" y="'+y+'" width="'+(w-20)+'" height="3.5" rx="1.75" fill="#ffffff26"/>';
+        return '<svg viewBox="0 0 '+w+' '+h+'" aria-hidden="true"><defs><linearGradient id="tp-'+id+'" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#5e6964"/><stop offset="1" stop-color="#2c3430"/></linearGradient></defs>'+
+            '<rect x="2" y="2" width="'+(w-4)+'" height="'+(h-4)+'" rx="13" fill="url(#tp-'+id+')" stroke="#1b2320" stroke-width="2"/>'+ribs+
+            '<rect class="glow" x="4" y="4" width="'+(w-8)+'" height="'+(h-8)+'" rx="11" fill="none" stroke="'+hue+'" stroke-width="3"/></svg>';
+    };
     const drivePad=document.createElement('div');drivePad.id='tractor-drive';drivePad.hidden=true;
-    drivePad.innerHTML='<div class="wheel" aria-label="Руль: веди пальцем влево или вправо"><span class="l">◀</span><i></i><span class="r">▶</span></div>'+
+    drivePad.innerHTML='<div class="wheel" aria-label="Руль: тяни пальцем влево или вправо">'+wheelSvg+'</div>'+
         '<button type="button" class="horn" aria-label="Гудок">📯</button>'+
-        '<button type="button" class="brake" data-k="brake" aria-label="Тормоз и задний ход">Тормоз<small>и назад</small></button>'+
-        '<button type="button" class="gas" data-k="gas" aria-label="Газ">Газ<small>▲</small></button>';
+        '<button type="button" class="pedal brake" data-k="brake" aria-label="Тормоз и задний ход">'+pedalSvg('b',60,54,'#b5523f')+'<span>Тормоз / назад</span></button>'+
+        '<button type="button" class="pedal gas" data-k="gas" aria-label="Газ">'+pedalSvg('g',54,84,'#2f7a52')+'<span>Газ</span></button>';
     document.body.append(drivePad);
+    const keyHelp=document.createElement('div');keyHelp.id='tractor-keys';keyHelp.hidden=true;
+    keyHelp.innerHTML='<b><kbd>W</kbd><kbd>↑</kbd></b>газ<b><kbd>S</kbd><kbd>↓</kbd></b>тормоз, потом назад<b><kbd>A</kbd><kbd>D</kbd></b>руль (или ← →)'+
+        '<b><kbd>Пробел</kbd></b>тормоз<b><kbd>H</kbd></b>гудок<b><kbd>E</kbd></b>выйти';
+    document.body.append(keyHelp);
+    // Палец или мышь? На телефоне/планшете — экранные кнопки, на компьютере — подсказка клавиш.
+    let touchUI=matchMedia('(pointer: coarse)').matches;
+    addEventListener('pointerdown',ev=>{const t=ev.pointerType==='touch'||ev.pointerType==='pen';if(t!==touchUI){touchUI=t;showControls();}},true);
+    function showControls(){
+        drivePad.hidden=!driving||!touchUI;keyHelp.hidden=!driving||touchUI;
+        document.body.classList.toggle('keys-drive',driving&&!touchUI);
+    }
     for(const b of drivePad.querySelectorAll('button[data-k]')){
         const k=b.dataset.k;
-        const set=(on,ev)=>{pedals[k]=on;b.classList.toggle('on',on);if(ev){ev.preventDefault();ev.stopPropagation();}};
+        const set=(on,ev)=>{pedals[k]=on;b.classList.toggle('on',on);if(ev){ev.preventDefault();ev.stopPropagation();}if(on)try{navigator.vibrate?.(8);}catch{}};
         b.addEventListener('pointerdown',ev=>{try{b.setPointerCapture(ev.pointerId);}catch{}set(true,ev);});
         for(const t of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(t,ev=>set(false,ev));
         b.addEventListener('contextmenu',ev=>ev.preventDefault());
     }
-    const wheel=drivePad.querySelector('.wheel'),knob=wheel.querySelector('i');
-    let wheelId=null;
+    const wheel=drivePad.querySelector('.wheel'),wheelArt=wheel.querySelector('svg');
+    let wheelId=null,wheelX=0;
     function steerFrom(ev){
         const r=wheel.getBoundingClientRect();
-        let x=(ev.clientX-(r.left+r.width/2))/(r.width/2);   // -1 … 1
-        x=Math.max(-1,Math.min(1,x));
-        // середина — «мёртвая зона», а у края — полный поворот
-        const a=Math.abs(x);pedals.steer=a<.12?0:Math.sign(x)*Math.min(1,(a-.12)/.6);
+        // тянем от места касания: на полширины баранки — полный поворот
+        const x=(ev.clientX-wheelX)/(r.width*.5);
+        pedals.steer=Math.max(-1,Math.min(1,Math.abs(x)<.08?0:x));
         showWheel();
     }
-    function showWheel(){
-        knob.style.transform='translateX('+(pedals.steer*100)+'%)';
-        wheel.classList.toggle('left',pedals.steer<-.05);wheel.classList.toggle('right',pedals.steer>.05);
-    }
-    wheel.addEventListener('pointerdown',ev=>{wheelId=ev.pointerId;try{wheel.setPointerCapture(ev.pointerId);}catch{}steerFrom(ev);ev.preventDefault();ev.stopPropagation();});
+    function showWheel(){wheelArt.style.transform='rotate('+(pedals.steer*110)+'deg)';wheel.classList.toggle('on',wheelId!==null);}
+    wheel.addEventListener('pointerdown',ev=>{
+        wheelId=ev.pointerId;try{wheel.setPointerCapture(ev.pointerId);}catch{}
+        // коснулся края баранки — сразу поворот в ту сторону; середины — ждём, куда потянешь
+        const r=wheel.getBoundingClientRect(),off=(ev.clientX-(r.left+r.width/2))/(r.width/2);
+        wheelX=Math.abs(off)>.45?r.left+r.width/2:ev.clientX;
+        steerFrom(ev);ev.preventDefault();ev.stopPropagation();
+    });
     wheel.addEventListener('pointermove',ev=>{if(ev.pointerId===wheelId){steerFrom(ev);ev.preventDefault();}});
     for(const t of ['pointerup','pointercancel','lostpointercapture'])wheel.addEventListener(t,ev=>{if(ev.pointerId!==wheelId)return;wheelId=null;pedals.steer=0;showWheel();});
     wheel.addEventListener('contextmenu',ev=>ev.preventDefault());
     drivePad.querySelector('.horn').addEventListener('pointerdown',ev=>{ev.preventDefault();ev.stopPropagation();engine.horn();});
-    function releasePedals(){pedals.gas=pedals.brake=false;pedals.steer=0;wheelId=null;showWheel();drivePad.querySelectorAll('.on').forEach(b=>b.classList.remove('on'));}
+    // Клавиши, которых нет у обычной ходьбы.
+    const typing=t=>t?.closest?.('input,textarea,select,[contenteditable]');
+    addEventListener('keydown',ev=>{
+        if(typing(ev.target)||dlg.open)return;
+        if(ev.code==='KeyE'&&!ev.repeat){
+            if(driving){api.onExit?.(exit());ev.preventDefault();}
+            else if(st.tractor.owned&&resident&&near(resident.position,st.tractor,3.8)){enter();ev.preventDefault();}
+        }
+        if(!driving)return;
+        if(ev.code==='Space'){pedals.hand=true;ev.preventDefault();}
+        if(ev.code==='KeyH'&&!ev.repeat)engine.horn();
+    });
+    addEventListener('keyup',ev=>{if(ev.code==='Space')pedals.hand=false;});
+    addEventListener('blur',()=>{pedals.hand=false;});
+    function releasePedals(){pedals.gas=pedals.brake=pedals.hand=false;pedals.steer=0;wheelId=null;showWheel();drivePad.querySelectorAll('.on').forEach(b=>b.classList.remove('on'));}
     const dlg=document.createElement('dialog');dlg.id='tractor-dialog';dlg.setAttribute('aria-label','Сельхозтехника');document.body.append(dlg);
     dlg.addEventListener('click',ev=>{if(ev.target===dlg)dlg.close();});
     const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
@@ -367,9 +421,10 @@ body.driving #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px + va
     let api=null,resident=null,exitAt=null;
     function enter(){
         if(!st.tractor.owned||driving)return;
-        driving=true;car.v=0;car.steer=0;document.body.classList.add('driving');releasePedals();drivePad.hidden=false;
+        document.activeElement?.blur?.();   // чтобы Пробел не нажимал кнопку, которая была в фокусе
+        driving=true;car.v=0;car.steer=0;document.body.classList.add('driving');releasePedals();showControls();
         engine.start();
-        message('Поехали! Справа педали: держи «Газ», чтобы ехать, и «Тормоз», чтобы остановиться или ехать назад. Слева руль ◀ ▶.'+(st.trailer.owned&&!car.hitched?' Подъедь задом к прицепу, чтобы прицепить.':''));
+        message((touchUI?'Поехали! Справа педали: держи «Газ», чтобы ехать, и «Тормоз», чтобы остановиться или ехать назад. Слева руль: тяни его пальцем вбок.':'Поехали! W — газ, S — тормоз и назад, A и D — руль, E — выйти.')+(st.trailer.owned&&!car.hitched?' Подъедь задом к прицепу, чтобы прицепить.':''));
         render(true);
     }
     function exit(){
@@ -380,7 +435,7 @@ body.driving #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px + va
         exitAt=null;
         for(const s of spots){const x=o.x+s.x,z=o.z+s.z;if(!wet(x,z)&&(!collision||collision.free(x,z,.3))){exitAt={x,z};break;}}
         if(!exitAt){message('Здесь негде слезть. Отъедь на свободное место.');return;}
-        driving=false;car.v=0;document.body.classList.remove('driving');engine.stop();releasePedals();drivePad.hidden=true;
+        driving=false;car.v=0;document.body.classList.remove('driving');engine.stop();releasePedals();showControls();
         st.trailer.hitched=car.hitched;save();render(true);
         return exitAt;
     }
@@ -404,7 +459,7 @@ body.driving #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px + va
         const p=resident?.position;if(!p)return;
         const list=[];
         if(driving){
-            list.push({label:'⬅ Выйти из трактора',run:()=>api.onExit?.(exit())});
+            list.push({label:'⬅ Выйти из трактора'+(touchUI?'':' (E)'),run:()=>api.onExit?.(exit())});
             if(st.trailer.owned&&!car.hitched){
                 const h=hitchPoint(),t=tonguePoint();
                 if(Math.hypot(h.x-t.x,h.z-t.z)<2.5)list.push({label:'🔗 Прицепить прицеп',main:true,run:hitch});
@@ -412,7 +467,7 @@ body.driving #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px + va
             if(car.hitched&&Math.abs(car.v)<.3)list.push({label:'Отцепить прицеп',run:unhitch});
         }else{
             const atDealer=near(p,D,7);
-            if(near(p,st.tractor,3.8)&&st.tractor.owned)list.push({label:'🚜 Сесть в трактор',main:true,run:enter});
+            if(near(p,st.tractor,3.8)&&st.tractor.owned)list.push({label:'🚜 Сесть в трактор'+(touchUI?'':' (E)'),main:true,run:enter});
             if(st.trailer.owned&&(litter?.bag||0)>0&&near(p,st.trailer,3.5))list.push({label:'🗑 Высыпать мешок в прицеп',run:pourBag});
             if(atDealer&&(!st.tractor.owned||!st.trailer.owned))list.push({label:'🛒 Сельхозтехника',run:openShop});
         }
@@ -504,7 +559,7 @@ body.driving #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px + va
             // Педали и руль на экране + джойстик/клавиши (W A S D, стрелки) на компьютере.
             const throttle=(pedals.gas?1:0)-(pedals.brake?1:0)+input.forward;
             const steer=pedals.steer+input.right;
-            moved=drive(dt,throttle,steer);
+            moved=drive(dt,throttle,steer,pedals.hand);
             // Подсказка: стоя на месте трактор не поворачивает.
             if(steer&&!throttle&&Math.abs(car.v)<.05){steerIdle+=dt;if(steerIdle>1.2&&!steerTold){steerTold=true;message('Трактор поворачивает только на ходу: жми «Газ» и руль вместе.');}}else steerIdle=0;
             const push=Math.abs(car.v)<R.maxSpeed*.95&&throttle?Math.abs(throttle):0;
