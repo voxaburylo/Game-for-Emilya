@@ -1927,6 +1927,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     globalThis.walkBody=body;
     function frame(now) {
         if(lost)return;
+        const diag=graphics.diagnostics;
+        diag?.begin();
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;fieldWind.update(elapsed);
         furniture.update();syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update();net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
@@ -2002,6 +2004,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         }
         tractor.update(dt,resident,{forward:driving?f:0,right:driving?h:0});
         if(tractor.driving){const s=tractor.seat();p.x=s.x;p.z=s.z;resident.rotation.y=s.yaw+Math.PI;}
+        diag?.mark('motion');
         city.update(dt,p,resident);
         estate.update(dt,p,camera);
         oddJobs.update(p);
@@ -2090,6 +2093,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             else placeGardenSpade(spade,joints);
         }
 
+        diag?.mark('actors');
         if(landscapeRevision!==earth.revision){light.syncLandscape(earth.landscape);landscapeRevision=earth.revision;}
         cottage.update(p.x,p.z);updateBank(p.x,p.z);paint.update();updateShore();
         soilVisual.update(garden,spade,joints);updateTimber(work,dt);logs.update();
@@ -2200,10 +2204,14 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         }
         // Пока выбираем участок в районе, лес и земля подгружаются вокруг того места.
         const fc=freeCam?camFocus:p,pf=homePicker.focus()||fc;
+        diag?.mark('environment');
         wilderness.update(pf.x,pf.z);
+        diag?.mark('stream');
         light.focus(pf.x,pf.z,wilderness.chunks);
+        diag?.mark('canopy');
         if(grassRevision!==earth.revision+':'+earth.terrainRevision){grassRevision=earth.revision+':'+earth.terrainRevision;grassBlades.forget();}
         grassBlades.update(fc.x,fc.z);
+        diag?.mark('grass');
         if(cast){
             fishHeading=Math.atan2(cast.x-p.x,cast.z-p.z);
             fishReach=Math.min(3.6,Math.hypot(cast.x-p.x,cast.z-p.z)*.44);
@@ -2263,7 +2271,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         // Карта и рыбалка рисуют собственную сцену. Их кадры не влияют на качество основного мира.
         const worldPaused=!!document.querySelector('#district-map[open]')||!!globalThis.FishingGame?.active;
         graphics.pace(dt,worldPaused);
-        if(!worldPaused){drawWorld();graphics.diagnostics?.frame();}
+        if(!worldPaused){diag?.mark('camera');drawWorld();diag?.frame();}
         requestAnimationFrame(frame);
     }
     if(lost)return;

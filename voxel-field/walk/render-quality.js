@@ -152,16 +152,71 @@ function worldMeasurements(){
     return {frame,report,reset,pause(){last=null;}};
 }
 
+// End-to-end world intervals. Time between callbacks can include vsync,
+// other tasks or waiting for the GPU. Draw is wall time, not GPU timing.
+function worldProfile(){
+    const labels={gap:'Между кадрами',motion:'Управление и движение',actors:'Город и персонажи',
+        environment:'Окружение',stream:'Подгрузка мира',canopy:'Тени деревьев',grass:'Трава',
+        camera:'Камера и эффекты',draw:'Отрисовка'};
+    const keys=Object.keys(labels),parts={},sum={},peak={},slowest=[],resources=[];
+    const round=n=>Math.round(n*100)/100;
+    const values=fn=>Object.fromEntries(keys.map(k=>[k,round(fn(k))]));
+    let last,stamp,count,elapsed,nextSample,peakTextures,peakGeometries;
+    function reset(){
+        last=null;count=elapsed=nextSample=peakTextures=peakGeometries=0;
+        slowest.length=resources.length=0;
+        for(const key of keys)sum[key]=peak[key]=0;
+    }
+    reset();
+    function begin(now=performance.now()){
+        stamp=now;parts.gap=last===null?0:now-last;
+        for(const key of keys)if(key!=='gap')parts[key]=0;
+    }
+    function mark(key,now=performance.now()){
+        parts[key]=now-stamp;stamp=now;
+    }
+    function finish(now,info){
+        mark('draw',now);
+        const ms=last===null?0:now-last;last=now;
+        if(ms<=0)return;
+        count++;elapsed+=ms;
+        for(const key of keys){
+            sum[key]+=parts[key];peak[key]=Math.max(peak[key],parts[key]);
+        }
+        const {textures,geometries}=info.memory;
+        peakTextures=Math.max(peakTextures,textures);
+        peakGeometries=Math.max(peakGeometries,geometries);
+        if(elapsed>=nextSample){
+            if(resources.length===60)resources.shift();
+            resources.push({atMs:round(elapsed),textures,geometries});
+            nextSample=elapsed+5000;
+        }
+        if(ms>50&&(slowest.length<10||ms>slowest[9].ms)){
+            const {calls,triangles}=info.render;
+            slowest.push({atMs:round(elapsed),ms:round(ms),partsMs:values(k=>parts[k]),calls,triangles,textures,geometries});
+            slowest.sort((a,b)=>b.ms-a.ms);
+            if(slowest.length>10)slowest.pop();
+        }
+    }
+    function report(){
+        const largest=count?keys.reduce((a,b)=>sum[b]>sum[a]?b:a):null;
+        return {intervals:count,meanMs:values(k=>count?sum[k]/count:0),peakMs:values(k=>peak[k]),
+            largest,largestLabel:labels[largest]??null,peakTextures,peakGeometries,
+            slowest:slowest.slice(),resources:resources.slice()};
+    }
+    return {begin,mark,finish,reset,report,pause(){last=null;}};
+}
+
 function attachDiagnostics(renderer,select){
     const panel=document.getElementById('world-diagnostics');
     if(!panel||new URLSearchParams(location.search).get('diag')!=='1')return null;
-    const meter=worldMeasurements(),canvas=renderer.domElement;
+    const meter=worldMeasurements(),profile=worldProfile(),canvas=renderer.domElement;
     const summary=panel.querySelector('summary'),details=panel.querySelector('output');
     let errors=0,losses=0,lastPaint=-Infinity;
     const snapshot=()=>({
-        version:'19.8',mode:select.value,webgl:renderer.capabilities.isWebGL2?2:1,
+        version:'19.9',mode:select.value,webgl:renderer.capabilities.isWebGL2?2:1,
         viewport:[innerWidth,innerHeight],dpr:devicePixelRatio,
-        buffer:[canvas.width,canvas.height],...meter.report(),
+        buffer:[canvas.width,canvas.height],...meter.report(),profile:profile.report(),
         lastFrame:{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,
             textures:renderer.info.memory.textures,geometries:renderer.info.memory.geometries},
         errors,contextLosses:losses
@@ -173,30 +228,32 @@ function attachDiagnostics(renderer,select){
             r.mode.toUpperCase()+' · '+r.buffer.join('×')+' · WebGL '+r.webgl,
             'Средний кадр '+(r.meanMs??'—')+' мс · P95 '+(r.p95Ms??'—')+' мс',
             'Дольше 50 мс — '+r.over50+' · 100 мс — '+r.over100,
+            r.profile.largest?'Больше всего времени · '+r.profile.largestLabel+' ('+r.profile.meanMs[r.profile.largest]+' мс)':'Идёт замер…',
             'Вызовы '+f.calls+' · Треугольники '+f.triangles,
             'Текстуры '+f.textures+' · Ошибки '+errors
         ].join('\n');
     }
     function reset(){
-        meter.reset();errors=losses=0;lastPaint=-Infinity;paint();
+        meter.reset();profile.reset();errors=losses=0;lastPaint=-Infinity;paint();
     }
+    function pause(){meter.pause();profile.pause();}
     function error(){errors++;paint();}
     window.addEventListener('error',error);
     window.addEventListener('unhandledrejection',error);
-    canvas.addEventListener('webglcontextlost',()=>{losses++;meter.pause();paint();});
+    canvas.addEventListener('webglcontextlost',()=>{losses++;pause();paint();});
     panel.querySelector('#diag-reset').onclick=reset;
     panel.querySelector('#diag-save').onclick=()=>{
         const link=document.createElement('a');
         link.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'}));
-        link.download='riverside-19.8-'+Date.now()+'.json';
+        link.download='riverside-19.9-'+Date.now()+'.json';
         document.body.append(link);link.click();link.remove();
         setTimeout(()=>URL.revokeObjectURL(link.href),30000);
     };
     panel.hidden=false;
-    return {pause:meter.pause,reset,frame(){
-        if(document.hidden){meter.pause();return;}
+    return {pause,reset,begin:profile.begin,mark:profile.mark,frame(){
+        if(document.hidden){pause();return;}
         const now=performance.now();
-        meter.frame(now);
+        meter.frame(now);profile.finish(now,renderer.info);
         if(now-lastPaint>=1000){lastPaint=now;paint();}
     }};
 }

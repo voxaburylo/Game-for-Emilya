@@ -355,3 +355,51 @@ test('Диагностика считает интервалы мира без �
     assert.equal(m.report().p95Ms,60000);
     assert.equal(m.report().maxMs,70000);
 });
+
+test('Профиль кадра отделяет ожидание, подгрузку и отрисовку, пропускает паузы',()=>{
+    const p=ctx.worldProfile();
+    const info={memory:{textures:5,geometries:7},render:{calls:20,triangles:100}};
+    p.begin(2);p.finish(10,info);
+    p.begin(15);p.mark('motion',17);p.mark('stream',60);p.finish(70,info);
+    const r=p.report();
+    assert.equal(r.intervals,1);
+    assert.equal(r.meanMs.gap,5);
+    assert.equal(r.meanMs.motion,2);
+    assert.equal(r.meanMs.stream,43);
+    assert.equal(r.meanMs.draw,10);
+    assert.equal(r.largest,'stream');
+    assert.equal(r.slowest[0].ms,60);
+    assert.equal(r.slowest[0].triangles,100);
+    p.pause();p.begin(10000);p.finish(10010,info);
+    assert.equal(p.report().intervals,1);
+    p.begin(10015);p.finish(10020,info);
+    assert.equal(p.report().meanMs.stream,21.5);
+    p.reset();
+    assert.equal(p.report().largest,null);
+    assert.equal(p.report().resources.length,0);
+    assert.equal(p.report().slowest.length,0);
+});
+
+test('Час игры не увеличивает отчёт сверх 60 замеров ресурсов и 10 самых долгих кадров',()=>{
+    const p=ctx.worldProfile();
+    const info={memory:{textures:5,geometries:7},render:{calls:20,triangles:100}};
+    for(let i=0;i<=216000;i++){
+        const now=i*1000/60;
+        p.begin(now);p.mark('motion',now+1);p.finish(now+2,info);
+    }
+    const r=p.report();
+    assert.equal(r.intervals,216000);
+    assert.equal(r.resources.length,60);
+    assert.equal(r.slowest.length,0);
+    let now=3600002;
+    for(let i=1;i<=20;i++){
+        p.begin(now+1);info.memory.textures=i;
+        now+=50+i;p.finish(now,info);
+    }
+    const end=p.report();
+    assert.equal(end.slowest.length,10);
+    assert.equal(end.slowest[0].ms,70);
+    assert.equal(end.slowest[9].ms,61);
+    assert.equal(end.peakTextures,20);
+    assert.equal(end.peakGeometries,7);
+});
