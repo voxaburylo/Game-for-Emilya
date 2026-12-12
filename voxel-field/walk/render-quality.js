@@ -123,11 +123,90 @@ function createFrameStats(canvas,toggle,panel){
     }};
 }
 
+// One bounded histogram for the active session. Pauses break the frame pair,
+// without discarding earlier measurements. No player data or error text.
+function worldMeasurements(){
+    const bins=new Uint32Array(60001);
+    let last,count,total,long50,long100,worst;
+    function reset(){
+        last=null;count=total=long50=long100=worst=0;bins.fill(0);
+    }
+    reset();
+    function frame(now){
+        const ms=last===null?0:now-last;last=now;
+        if(!(ms>0))return;
+        count++;total+=ms;
+        if(ms>50)long50++;
+        if(ms>100)long100++;
+        worst=Math.max(worst,ms);
+        bins[Math.min(60000,Math.round(ms))]++;
+    }
+    function report(){
+        let remaining=Math.ceil(count*.95),p95=0;
+        while(remaining>bins[p95])remaining-=bins[p95++];
+        const round=n=>Math.round(n*100)/100;
+        return {intervals:count,activeMs:round(total),fps:total?round(count*1000/total):null,
+            meanMs:count?round(total/count):null,p95Ms:count?p95:null,p95CapMs:60000,
+            maxMs:count?round(worst):null,over50:long50,over100:long100};
+    }
+    return {frame,report,reset,pause(){last=null;}};
+}
+
+function attachDiagnostics(renderer,select){
+    const panel=document.getElementById('world-diagnostics');
+    if(!panel||new URLSearchParams(location.search).get('diag')!=='1')return null;
+    const meter=worldMeasurements(),canvas=renderer.domElement;
+    const summary=panel.querySelector('summary'),details=panel.querySelector('output');
+    let errors=0,losses=0,lastPaint=-Infinity;
+    const snapshot=()=>({
+        version:'19.8',mode:select.value,webgl:renderer.capabilities.isWebGL2?2:1,
+        viewport:[innerWidth,innerHeight],dpr:devicePixelRatio,
+        buffer:[canvas.width,canvas.height],...meter.report(),
+        lastFrame:{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,
+            textures:renderer.info.memory.textures,geometries:renderer.info.memory.geometries},
+        errors,contextLosses:losses
+    });
+    function paint(){
+        const r=snapshot(),f=r.lastFrame;
+        summary.textContent=r.fps===null?'Диагностика…':r.fps+' FPS · '+Math.round(r.activeMs/1000)+' с';
+        details.textContent=[
+            r.mode.toUpperCase()+' · '+r.buffer.join('×')+' · WebGL '+r.webgl,
+            'Средний кадр '+(r.meanMs??'—')+' мс · P95 '+(r.p95Ms??'—')+' мс',
+            'Дольше 50 мс — '+r.over50+' · 100 мс — '+r.over100,
+            'Вызовы '+f.calls+' · Треугольники '+f.triangles,
+            'Текстуры '+f.textures+' · Ошибки '+errors
+        ].join('\n');
+    }
+    function reset(){
+        meter.reset();errors=losses=0;lastPaint=-Infinity;paint();
+    }
+    function error(){errors++;paint();}
+    window.addEventListener('error',error);
+    window.addEventListener('unhandledrejection',error);
+    canvas.addEventListener('webglcontextlost',()=>{losses++;meter.pause();paint();});
+    panel.querySelector('#diag-reset').onclick=reset;
+    panel.querySelector('#diag-save').onclick=()=>{
+        const link=document.createElement('a');
+        link.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'}));
+        link.download='riverside-19.8-'+Date.now()+'.json';
+        document.body.append(link);link.click();link.remove();
+        setTimeout(()=>URL.revokeObjectURL(link.href),30000);
+    };
+    panel.hidden=false;
+    return {pause:meter.pause,reset,frame(){
+        if(document.hidden){meter.pause();return;}
+        const now=performance.now();
+        meter.frame(now);
+        if(now-lastPaint>=1000){lastPaint=now;paint();}
+    }};
+}
+
 function attachRenderQuality(renderer,host,mobile){
     const toggle=document.getElementById('show-fps');
     if(toggle&&new URLSearchParams(location.search).get('fps')==='1')toggle.checked=true;
     const stats=toggle?createFrameStats(renderer.domElement,toggle,document.getElementById('frame-stats')):null;
     const select=document.getElementById('graphics-mode');
+    const diagnostics=attachDiagnostics(renderer,select);
     const limited=limitedGraphicsDevice()||!renderer.capabilities.isWebGL2||renderer.capabilities.maxTextureSize<4096;
     const quality=renderQuality(window.devicePixelRatio,mobile,limited);
     const ultra=select.querySelector('option[value="ultra"]');
@@ -137,19 +216,19 @@ function attachRenderQuality(renderer,host,mobile){
         if(renderer.getPixelRatio()!==quality.ratio)renderer.setPixelRatio(quality.ratio);
     }
     function resize(){
-        lastFrame=null;stats?.reset();
+        lastFrame=null;stats?.reset();diagnostics?.pause();
         mode=quality.configure(mode,host.clientWidth,host.clientHeight);
         select.value=mode;apply();
     }
     select.closest('label').hidden=false;
     select.addEventListener('change',()=>{
-        mode=select.value;resize();
+        mode=select.value;resize();diagnostics?.reset();
         try{localStorage.setItem(graphicsKey,mode);}catch{}
     });
-    function resetTiming(){lastFrame=null;quality.reset();stats?.reset();}
+    function resetTiming(){lastFrame=null;quality.reset();stats?.reset();diagnostics?.pause();}
     document.addEventListener('visibilitychange',resetTiming);
     resize();
-    return {resize,pace(dt,paused){
+    return {resize,diagnostics,pace(dt,paused){
         if(paused||document.hidden){resetTiming();return;}
         // Physics clamps long frames to 150 ms. Use elapsed time for persistent
         // stalls, but require at least three samples per slowdown window.

@@ -113,3 +113,11 @@ body.bm-open #home-pick-chip{display:none}
 #show-fps{width:18px;height:18px;margin:0;accent-color:#237449}
 #life-menu .fps-setting small{margin-left:auto;color:#67634f}
 #frame-stats{position:fixed;z-index:4;bottom:calc(var(--bottom) + 14%);left:50%;transform:translateX(-50%);pointer-events:none;white-space:nowrap;color:#fff;background:#102d26df;padding:5px 11px;border-radius:12px;font:600 13px system-ui;font-variant-numeric:tabular-nums}
+
+#world-diagnostics{position:fixed;z-index:9;bottom:calc(env(safe-area-inset-bottom,0px) + 12px);left:50%;transform:translateX(-50%);color:white;background:#102d26f2;border-radius:16px;font:600 13px/1.55 system-ui;font-variant-numeric:tabular-nums;text-align:center;max-height:80vh;overflow:auto}
+#world-diagnostics[open]{bottom:50%;transform:translate(-50%,50%);width:min(330px,92vw);padding:0 10px 12px;box-sizing:border-box}
+#world-diagnostics summary{cursor:pointer;white-space:nowrap;padding:12px}
+#world-diagnostics output{display:block;white-space:pre-line}
+#world-diagnostics small{display:block;color:#cce4da;font-size:12px;margin:8px}
+#world-diagnostics button{font:inherit;min-height:44px;border:0;border-radius:10px;background:#f8f5e8;color:#16352e;padding:0 12px}
+#world-diagnostics #diag-save{background:#a6efbd}

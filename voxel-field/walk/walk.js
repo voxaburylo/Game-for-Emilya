@@ -2263,7 +2263,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         // Карта и рыбалка рисуют собственную сцену. Их кадры не влияют на качество основного мира.
         const worldPaused=!!document.querySelector('#district-map[open]')||!!globalThis.FishingGame?.active;
         graphics.pace(dt,worldPaused);
-        if(!worldPaused)drawWorld();
+        if(!worldPaused){drawWorld();graphics.diagnostics?.frame();}
         requestAnimationFrame(frame);
     }
     if(lost)return;

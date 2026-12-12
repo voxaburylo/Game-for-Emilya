@@ -329,3 +329,29 @@ test('Трава завершает отложенную загрузку и п�
     assert.equal(grass.mesh.count,0);
     assert.ok(now>done);
 });
+
+test('Диагностика считает интервалы мира без пауз и не обрезает длительные задержки',()=>{
+    const m=ctx.worldMeasurements();
+    m.frame(0);
+    assert.equal(m.report().fps,null);
+    for(let i=1;i<=17;i++)m.frame(10*i);
+    m.frame(220);
+    m.frame(320);
+    m.pause();m.pause();
+    m.frame(90320);m.frame(90520);
+    const r=m.report();
+    assert.equal(r.intervals,20);
+    assert.equal(r.activeMs,520);
+    assert.equal(r.meanMs,26);
+    assert.equal(r.fps,38.46);
+    assert.equal(r.p95Ms,100);
+    assert.equal(r.over50,2);
+    assert.equal(r.over100,1);
+    assert.equal(r.maxMs,200);
+    m.reset();m.frame(91000);m.frame(91016.7);
+    assert.equal(m.report().p95Ms,17);
+    assert.equal(m.report().over50,0);
+    m.reset();m.frame(0);m.frame(70000);
+    assert.equal(m.report().p95Ms,60000);
+    assert.equal(m.report().maxMs,70000);
+});
