@@ -502,6 +502,23 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         fieldWind.material(shrubMaterial,'.12*position.y*position.y');
         mounds[name]=pool(leafyMound(name),shrubMaterial,low?44:85);
     }
+    // Real garden flowers (Sketchfab «Gardening flowers and tools pack»): four plants to a
+    // bed cell, stems and leaves solid, petals cut out of their photo texture.
+    const flowerModels={},flowerLoader=new THREE.TextureLoader();
+    for(const name of ['tulip','narcissus','anemone','ranunculus'])flowerModels[name]=['leaf','petal'].map(part=>{
+        const mesh=pool(new THREE.BufferGeometry(),matte,low?44:85),url='models/flowers/'+name+'-'+part;
+        fetch(url+'.mesh').then(r=>r.arrayBuffer()).then(buffer=>{
+            const [count,indices]=new Uint32Array(buffer,0,2),packed=new THREE.InterleavedBuffer(new Float32Array(buffer,8,count*8),8),g=new THREE.BufferGeometry();
+            g.setAttribute('position',new THREE.InterleavedBufferAttribute(packed,3,0));
+            g.setAttribute('normal',new THREE.InterleavedBufferAttribute(packed,3,3));
+            g.setAttribute('uv',new THREE.InterleavedBufferAttribute(packed,2,6));
+            g.setIndex(new THREE.BufferAttribute(new Uint16Array(buffer,8+count*32,indices),1));
+            const map=flowerLoader.load(url+'.webp');map.colorSpace=THREE.SRGBColorSpace;
+            mesh.material=fieldWind.material(new THREE.MeshLambertMaterial({map,side:THREE.DoubleSide,alphaTest:part==='petal'?.45:0}),'.12*position.y*position.y');
+            mesh.geometry=g;
+        }).catch(()=>{});
+        return mesh;
+    });
     const [trunk,crown]=willow(),tw=pool(trunk,matte,low?9:20),canopy=pool(crown,foliage,low?9:20);
     // A small, shared mineral-grain texture breaks up large flat colors without extra geometry.
     const grainCanvas=document.createElement('canvas');grainCanvas.width=grainCanvas.height=128;
@@ -714,7 +731,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             for(let j=1;j<hi.length-1;j++)g.tri(hi[0],hi[j],hi[j+1]);
         }
     }
-    const all=[tw,canopy,...Object.values(flowers),...Object.values(mounds)];
+    const all=[tw,canopy,...Object.values(flowers),...Object.values(mounds),...Object.values(flowerModels).flat()];
     function instance(mesh,x,z,angle,size){
         pose.position.set(x,ground(x,z),z);pose.rotation.set(0,angle,0);pose.scale.setScalar(size);
         pose.updateMatrix();
@@ -771,6 +788,10 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                     const col=borderMaterials.indexOf(c.border);
                     if(col>=0)layBorder(yard,c,dx,dz,col);
                     else border(grit,c,dx,dz);
+                }
+                if(flowerModels[c.flowers]){
+                    if(detail)for(const mesh of flowerModels[c.flowers])instance(mesh,c.x,c.z,turn,.93+.12*s);
+                    continue;
                 }
                 const name=flowers[c.flowers]?c.flowers:'meadow';
                 if(detail&&!bankPlantType(c.flowers)){
@@ -948,7 +969,7 @@ function drawCottageGardenMap(ctx,earth,ground,x,z,widthMetres,heightMetres,pass
         near.sort((a,b)=>b.z-a.z);
         for(const c of near){
             if(c.type==='path'||c.type==='foundation'||bankPlantType(c.flowers))continue;
-            const tree=c.type==='willow',type=tree?'willow':(c.flowers||'meadow'),seed=hash(c.x,c.z,24);
+            const tree=c.type==='willow',type=tree?'willow':['rose','lavender'].includes(c.flowers)?c.flowers:'meadow',seed=hash(c.x,c.z,24);
             const sprite=cottageMapSprite(type,Math.floor(seed*5));
             const width=(tree?5.4:1.37)*(.91+seed*.15);
             ctx.save();ctx.translate(c.x,c.z);ctx.scale(1,-1);

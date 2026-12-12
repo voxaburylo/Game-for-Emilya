@@ -79,7 +79,7 @@ const finishPrices=Object.freeze({stone:3,brick:4,'white-brick':4,'aged-brick':4
 const wallPrices=Object.freeze({stone:5,brick:6,'white-brick':6,'aged-brick':7});
 const floorPrice=tool=>String(tool).startsWith('marble')?5:3;
 const landscapePrices=Object.freeze({...Object.fromEntries(Object.entries(foundationFinishes).map(([tool,finish])=>[tool,finishPrices[finish]])),
-    ...Object.fromEntries(Object.keys(floorMaterials).map(tool=>[tool,floorPrice(tool)])),dirtPath:4,boardPath:10,gravelPath:9,brickPath:18,logEdge:8,boardEdge:7,wovenEdge:5,cutEdge:12,path:12,tuft:4,cattail:8,meadow:8,rose:18,lavender:14,willow:75,edge:6,unedge:2,clear:3});
+    ...Object.fromEntries(Object.keys(floorMaterials).map(tool=>[tool,floorPrice(tool)])),dirtPath:4,boardPath:10,gravelPath:9,brickPath:18,logEdge:8,boardEdge:7,wovenEdge:5,cutEdge:12,path:12,tuft:4,cattail:8,meadow:8,rose:18,lavender:14,tulip:16,narcissus:14,anemone:15,ranunculus:20,willow:75,edge:6,unedge:2,clear:3});
 const fishStock={
     fish:{name:'Рыба',sale:12},perch:{name:'Окунь',sale:18},trout:{name:'Форель',sale:28},
     salmon:{name:'Сёмга',sale:32},catfish:{name:'Сом',sale:34}
@@ -532,7 +532,7 @@ function forestEarth(world){
         if(!bed||!pressSole(bed,x,z,yaw))return;
         deform(bed);save();
     }
-    const flowerTypes=['meadow','rose','lavender','tuft','cattail'];
+    const flowerTypes=['meadow','rose','lavender','tuft','cattail','tulip','narcissus','anemone','ranunculus'];
     function landscapeAt(x,z){return landscape.get(Math.round(x)+','+Math.round(z));}
     function foundationAt(x,z){
         const cell=landscapeAt(x,z);
