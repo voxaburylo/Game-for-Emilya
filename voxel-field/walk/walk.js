@@ -2269,7 +2269,10 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // и тогда на своём участке можно копать, сажать и строить.
     const reloadHome=()=>{
         if(!homestead.loaded||!homestead.needsReload())return;
-        homestead.rememberHome();
+        if(!homestead.rememberHome()){
+            hint.textContent='Не удалось сохранить адрес дома. Проверь свободное место и версию игры.';
+            hint.hidden=false;return;
+        }
         let tries=0;try{tries=+sessionStorage.getItem('riverside.homeReload')||0;}catch{}
         if(tries>=2)return;
         try{sessionStorage.setItem('riverside.homeReload',String(tries+1));}catch{}

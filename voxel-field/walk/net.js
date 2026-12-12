@@ -82,20 +82,34 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     // ---------- shared house ----------
     const furnitureKey=furniture.storage,orchardKey='riverside.walk.orchard.v1';   // фруктовые деревья (plant-life.js)
     const readList=key=>{try{const v=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(v)?v:[];}catch{return [];}};
+    function localFurniture(){
+        return furnitureRecords(JSON.parse(localStorage.getItem(furnitureKey)??'[]'));
+    }
     function snapshot(){
-        let items=[];try{items=JSON.parse(localStorage.getItem(furnitureKey)||'[]');}catch{}
+        const items=localFurniture();
         return JSON.stringify({landscape:[...earth.landscape.values()],walls:[...earth.walls.values()],furniture:items,orchard:readList(orchardKey)});
     }
     let synced=null,applying=false,saving=null;
+    // Supabase broadcasts can arrive during a model download or an upsert.
+    let queue=Promise.resolve();
+    function enqueue(work){
+        const task=queue.then(work);
+        queue=task.catch(()=>{});
+        return task;
+    }
     async function apply(data){
+        const incoming=furnitureRecords(data.furniture);
+        const previous=localStorage.getItem(furnitureKey);
+        furnitureRecords(JSON.parse(previous??'[]'));
+        writeHomeSave(furnitureKey,previous,incoming);
         applying=true;
         try{
             earth.landscape.clear();for(const b of data.landscape||[])if(Number.isInteger(b?.x)&&Number.isInteger(b?.z))earth.landscape.set(b.x+','+b.z,b);
             earth.walls.clear();for(const w of data.walls||[])if(w&&['x','z'].includes(w.axis))earth.walls.set(wallKey(w.x,w.z,w.axis),w);
-            localStorage.setItem(furnitureKey,JSON.stringify(data.furniture||[]));
             localStorage.setItem(orchardKey,JSON.stringify(Array.isArray(data.orchard)?data.orchard:[]));globalThis.orchard?.reload();
             earth.touch();await furniture.reload();cottage.refreshWalls();
-        }finally{applying=false;synced=snapshot();}
+        }catch(error){synced=null;throw error;}finally{applying=false;}
+        synced=snapshot();
     }
     // The first copy from the room is joined with what is saved on this device, so a house
     // built while offline or before the room was last saved is never wiped on the next visit:
@@ -103,24 +117,38 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     // players replace the house as before.
     let joined=false;
     function mergeLocal(server){
-        let local=[];try{local=JSON.parse(localStorage.getItem(furnitureKey)||'[]');}catch{}
-        const land=new Map(),walls=new Map(),items=new Map(),itemKey=i=>[i?.id,i?.x,i?.z,i?.rot].join('|');
+        const local=localFurniture();
+        const land=new Map(),walls=new Map();
+        const items=[...furnitureRecords(server.furniture===undefined?[]:server.furniture)];
+        const itemKey=i=>JSON.stringify([i.id,i.x,i.y,i.z,i.rot]);
+        const counts=new Map();
         for(const b of server.landscape||[])if(Number.isInteger(b?.x)&&Number.isInteger(b?.z))land.set(b.x+','+b.z,b);
         for(const w of server.walls||[])if(w&&['x','z'].includes(w.axis))walls.set(wallKey(w.x,w.z,w.axis),w);
-        for(const i of server.furniture||[])items.set(itemKey(i),i);
+        for(const item of items){
+            const key=itemKey(item);
+            counts.set(key,(counts.get(key)||0)+1);
+        }
         let added=0;
         for(const [k,b] of earth.landscape)if(!land.has(k)){land.set(k,b);added++;}
         for(const [k,w] of earth.walls)if(!walls.has(k)){walls.set(k,w);added++;}
-        for(const i of local)if(!items.has(itemKey(i))){items.set(itemKey(i),i);added++;}
+        for(const item of local){
+            const key=itemKey(item),remaining=counts.get(key);
+            if(remaining)counts.set(key,remaining-1);
+            else{items.push(item);added++;}
+        }
         const trees=new Map();for(const t of server.orchard||[])if(Number.isFinite(t?.x)&&Number.isFinite(t?.z))trees.set(t.x+','+t.z,t);
         for(const t of readList(orchardKey))if(Number.isFinite(t?.x)&&!trees.has(t.x+','+t.z)){trees.set(t.x+','+t.z,t);added++;}
-        return {data:{landscape:[...land.values()],walls:[...walls.values()],furniture:[...items.values()],orchard:[...trees.values()]},added};
+        return {data:{landscape:[...land.values()],walls:[...walls.values()],furniture:items,orchard:[...trees.values()]},added};
     }
-    async function pull(){
+    function pull(){return enqueue(readRoom);}
+    async function readRoom(){
         const {data,error}=await client.from('world_state').select('data').eq('id',room).maybeSingle();
         if(error)throw error;
+        const state=data?.data;
+        if(data&&(!state||!Array.isArray(state.landscape)||!Array.isArray(state.walls)||
+            (state.orchard!==undefined&&!Array.isArray(state.orchard))))
+            throw new Error('Неподдерживаемый формат дома');
         if(!joined){
-            joined=true;
             // a spare copy of this device's house, just in case
             try{localStorage.setItem('riverside.walk.house.backup',snapshot());}catch{}
             if(data?.data){
@@ -128,20 +156,30 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
                 await apply(merged.data);
                 if(merged.added||earth.dropStarterGarden?.()){earth.touch();await push();}
             }else{synced=snapshot();await push();}
+            joined=true;
             return;
         }
         if(data?.data){await apply(data.data);if(earth.dropStarterGarden?.()){earth.touch();await push();}}
         else{synced=snapshot();await push();}
     }
     async function push(){
-        const body=snapshot();synced=body;
+        const body=snapshot();
         const {error}=await client.from('world_state').upsert({id:room,data:JSON.parse(body),author:id,updated_at:new Date().toISOString()});
-        if(!error)channel.send({type:'broadcast',event:'house',payload:{id}});
+        if(error)throw error;
+        synced=body;
+        channel.send({type:'broadcast',event:'house',payload:{id}});
     }
     // look for local building changes a few times a second, save them shortly after the last one
     setInterval(()=>{
         if(!online||applying||synced===null)return;
-        if(snapshot()!==synced){clearTimeout(saving);saving=setTimeout(push,700);}
+        try{
+            if(snapshot()!==synced&&!saving)saving=setTimeout(()=>{
+                saving=null;
+                enqueue(async()=>{
+                    if(online&&synced!==null&&snapshot()!==synced)await push();
+                }).catch(e=>console.warn('net',e));
+            },700);
+        }catch(error){synced=null;console.warn('net',error);}
     },600);
 
     // ---------- connection ----------

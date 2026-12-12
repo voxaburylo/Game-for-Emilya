@@ -227,7 +227,9 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             const size=new THREE.Box3().setFromObject(wrap).getSize(new THREE.Vector3());
             wrap.userData.size=size;return wrap;
         })();
-        models.set(id,promise);return promise;
+        models.set(id,promise);
+        promise.catch(()=>models.delete(id));
+        return promise;
     }
     async function instance(id){const m=await load(id),c=m.clone(true);c.userData.size=m.userData.size;return c;}
 
@@ -383,6 +385,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));cancelGhost();selected=null;editing=true;closeCatalog();
         const info=catalog.find(c=>c.id===id)||{name:id};
         const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from};
+        if(from&&original.has(from))original.set(item,original.get(from));
         const price=from?0:priceOf(id),short=price-earth.family.coins;
         ghost=item;showBar('ghost',info.name+(price?' · ₵ '+price:''));btn('place').disabled=true;
         if(short>0)message('Не хватает ₵ '+short+'. Заработай на огороде или рыбалке.');
@@ -406,6 +409,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     function openWall(item){for(const k of item.wall)wallOpenings.set(k,furnitureOpenings[item.id]);cottage.refreshWalls?.();}
     function closeWall(item){if(!item.wall)return;for(const k of item.wall)wallOpenings.delete(k);cottage.refreshWalls?.();}
     function place(){
+        if(!canSave){message?.('Дождись загрузки мебели.');return;}
         if(!ghost?.obj||!ghost.valid)return;
         if(!ghost.from){
             const price=priceOf(ghost.id);
@@ -414,8 +418,15 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         }else ghost.paid=ghost.from.paid;
         holePreview([]);
         const item=ghost;ghost=null;if(redShell){item.obj.remove(redShell);redShell=null;}
-        item.obj.traverse(o=>{if(o.isMesh)o.castShadow=true;});delete item.from;
-        placed.push(item);if(item.wall)openWall(item);save();
+        item.obj.traverse(o=>{if(o.isMesh)o.castShadow=true;});const from=item.from;
+        placed.push(item);
+        if(!save()){
+            placed.pop();ghost=item;refreshGhost();
+            if(!from&&!earth.pay(-priceOf(item.id)))message('Не удалось вернуть монеты. Проверь сохранение.');
+            return;
+        }
+        delete item.from;
+        if(item.wall)openWall(item);
         selected=null;bar.hidden=true;
         if(!shelfBack())finish();
         message('Поставлено. Коснись предмета, чтобы повернуть, переставить или убрать.');
@@ -440,7 +451,8 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         }
         if(k==='place')place();
         if(k==='close')finish();
-        if(k==='remove'&&selected){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;save();
+        if(k==='remove'&&selected){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;
+            if(!save()){restore(s);selected=s;return;}
             // what was bought gives back half its price
             const back=s.paid?Math.floor(priceOf(s.id)/2):0;if(back)earth.pay(-back);
             showBar('none',back?'Убрано · вернули ₵ '+back:'Убрано');btn('rotate').hidden=true;}
@@ -555,17 +567,39 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     }
 
     // ---------- saving ----------
+    const original=new WeakMap();
+    let raw,unavailable=[],canSave=false;
+    function serialize(item){
+        const {id,x,y,z,rot,wall,manual,flip,paid,sy}=item;
+        return {...original.get(item),id,x,y,z,rot,wall,manual,flip,paid,sy};
+    }
     function save(){
-        try{localStorage.setItem(storage,JSON.stringify(placed.map(({id,x,y,z,rot,wall,manual,flip,paid,sy})=>({id,x,y,z,rot,wall,manual,flip,paid,sy}))));}catch{}
+        if(!canSave)return false;
+        // An absent mesh is not a deletion. Keep records even if a model
+        // failed to download, or the next client knows more fields.
+        const items=placed.map(serialize);
+        if(ghost?.from)items.push(serialize(ghost.from));
+        try{raw=writeHomeSave(storage,raw,items.concat(unavailable));return true;}
+        catch(error){message?.('Не удалось сохранить мебель. Перезагрузи игру.');console.warn('furniture',error);return false;}
     }
     async function restoreAll(){
-        let data=[];try{data=JSON.parse(localStorage.getItem(storage)||'[]');}catch{}
+        canSave=false;
+        raw=localStorage.getItem(storage);
+        const data=furnitureRecords(JSON.parse(raw??'[]'));
+        unavailable=[];
+        const known=new Set(catalog.map(row=>row.id));
         for(const d of data){
-            try{const obj=await instance(d.id);const item={...d,userRot:d.rot,obj,size:obj.userData.size};
+            if(!known.has(d.id)){unavailable.push(d);continue;}
+            try{
+                const obj=await instance(d.id);
+                const item={...d,userRot:d.rot,obj,size:obj.userData.size};
                 if(item.wall&&!item.wall.every(k=>earth.walls.has(k)))item.wall=null;
                 if(furnitureOpenings[item.id]&&!item.wall)continue;
-                pose(item);placed.push(item);root.add(obj);if(item.wall)for(const k of item.wall)wallOpenings.set(k,furnitureOpenings[item.id]);}catch{}
+                pose(item);original.set(item,d);placed.push(item);root.add(obj);
+                if(item.wall)for(const k of item.wall)wallOpenings.set(k,furnitureOpenings[item.id]);
+            }catch{unavailable.push(d);}
         }
+        canSave=true;
         cottage.refreshWalls?.();
     }
     // A moved wall («Комната» tool) takes its doors and windows along, and the furniture
@@ -591,12 +625,21 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         const keys=new Set(cells.map(c=>c.x+','+c.z));
         return placed.some(item=>keys.has(Math.round(item.x)+','+Math.round(item.z)));
     };
-    const ready=buildMenu().then(restoreAll).catch(e=>console.warn('furniture',e));
+    const ready=buildMenu().then(restoreAll).catch(e=>{
+        message?.('Не удалось прочитать мебель. Старое сохранение защищено.');
+        console.warn('furniture',e);
+    });
     function exit(){shopping=false;shelf.hidden=true;cancelGhost();selected=null;editing=false;bar.hidden=true;}
     // Only one bottom panel at a time: another panel opening closes this one.
     document.addEventListener('ui-mode',e=>{if(e.detail!=='furniture'&&(editing||ghost||!shelf.hidden))exit();});
     // Replace every placed item with the saved list (used when another player changes the house).
-    async function reload(){
+    let pending=ready;
+    function reload(){
+        pending=pending.then(replaceItems,replaceItems);
+        return pending;
+    }
+    async function replaceItems(){
+        cancelGhost();
         // wait for the first load to finish, or its items would be added on top of the new list
         await ready;
         for(const item of placed){root.remove(item.obj);if(item.wall)for(const k of item.wall)wallOpenings.delete(k);}

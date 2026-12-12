@@ -32,7 +32,7 @@ function createAppliances(services,{scene,furniture,earth,message,react}){
     function read(now){
         if(now-lastRead<1.5)return;lastRead=now;
         let data=[];try{data=JSON.parse(localStorage.getItem(furniture?.storage||'riverside.walk.furniture.v1')||'[]');}catch{}
-        list=data.filter(o=>applianceInfo[o.id]).map(o=>({...o,key:keyOf(o)}));
+        list=(Array.isArray(data)?data:[]).filter(o=>o&&applianceInfo[o.id]).map(o=>({...o,key:keyOf(o)}));
     }
     const wear=k=>st.wear[k]||0;
     const stateOf=k=>{const w=wear(k);return w>=.85?'broken':w>=.6?'worn':'ok';};
