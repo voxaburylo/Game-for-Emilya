@@ -105,4 +105,5 @@ Added 12.12.2026 from packs the player downloaded himself (files in `walk/city/h
 The tractor blade (`blade.js`) is original game geometry with Poly Haven textures `rusty_painted_metal` (blade and frame) and `rusty_metal_02` (cutting edge), 512 px WebP in `blade/`; the soil in front of the blade uses `ground-soil.webp`. [Poly Haven textures, CC0 licence](https://polyhaven.com/textures)
 
 The backhoe loader `jcb.glb` is "JCB Backhoe Loader 3CX Tractor" by Kyle Burton (chimeracreations) on Sketchfab, [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/) — https://sketchfab.com/3d-models/5b2d02e1c1c14deba0f9c8d75fff54b6. Changed for the game: split into body, loader arm with bucket and four wheels (so the bucket can lift and the wheels turn), simplified, textures reduced to WebP.
+
 The road asphalt (`walk/city/asphalt2.webp`, `walk/city/relief/asphalt2_nor.webp`) is Poly Haven "asphalt_02" (CC0), shrunk to 1K WebP.
