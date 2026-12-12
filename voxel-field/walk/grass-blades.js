@@ -7,13 +7,14 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker}){
     const R=mobile?10:16,step=mobile?.36:.30,blades=mobile?6:8,snap=2;
     const guard=snap*Math.SQRT1_2+.02;
     // ---- one tuft: blades of three segments and a pointed tip ----
-    const pos=[],uv=[],idx=[];
+    const pos=[],uv=[],idx=[],roots=[];
     let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
     for(let b=0;b<blades;b++){
         const a=rnd()*Math.PI*2,r=rnd()*.09,ox=Math.cos(a)*r,oz=Math.sin(a)*r;
         const h=.20+rnd()*.24,w=.013+rnd()*.009,face=rnd()*Math.PI,lean=.10+rnd()*.22,tone=rnd();
         const fx=Math.cos(face),fz=Math.sin(face),lx=Math.cos(a),lz=Math.sin(a);
         const base=pos.length/3,rows=[0,.38,.72];
+        for(let i=0;i<7;i++)roots.push(ox,oz);
         for(const t of rows){
             const half=w*(1-t*.75),bend=lean*t*t;
             const cx=ox+lx*bend,cz=oz+lz*bend,y=h*t*(1-.12*t);
@@ -26,6 +27,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker}){
     const tuft=new THREE.BufferGeometry();
     tuft.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
     tuft.setAttribute('normal',new THREE.Float32BufferAttribute(new Array(pos.length/3).fill([0,1,0]).flat(),3));
+    tuft.setAttribute('grassRoot',new THREE.Float32BufferAttribute(roots,2));
     tuft.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
     tuft.setIndex(idx);
     const material=new THREE.MeshLambertMaterial({color:0xffffff,side:THREE.DoubleSide});
@@ -34,7 +36,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker}){
     material.onBeforeCompile=shader=>{
         fieldWind.shaderAir(shader);
         Object.assign(shader.uniforms,{walker,grassCentre:centre});
-        shader.vertexShader='uniform vec3 walker,grassCentre;attribute float grassReach;varying vec2 bladeUv;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+        shader.vertexShader='uniform vec3 walker,grassCentre;attribute float grassReach;attribute vec2 grassRoot;varying vec2 bladeUv;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
             bladeUv=uv;
             vec2 root=instanceMatrix[3].xz;
             float fade=1.-smoothstep(grassReach*.65,grassReach,length(root-grassCentre.xz));
@@ -42,12 +44,16 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker}){
             float d=length(away);
             float push=(1.-smoothstep(.1,.75,d))*step(abs(walker.y-instanceMatrix[3].y),1.2);
             // Work in world space first. Two randomly rotated tufts bend in the same gust.
-            vec2 wind=airAt(root);
+            // Vary the gust phase per tuft and blade without an extra noise lookup.
+            float lag=fract(grassReach*2.31)-.5;
+            vec2 wind=airAt(root+vec2(lag,(uv.x-.5)*.65))*mix(.82,1.12,uv.x);
             vec2 offset=wind*.125*uv.y*uv.y+away/max(d,.05)*push*.22*uv.y;
             transformed.x+=dot(offset,normalize(instanceMatrix[0].xz));
             transformed.z+=dot(offset,normalize(instanceMatrix[2].xz));
             transformed.y-=(.09*push+.024*dot(wind,wind))*uv.y*uv.y;
-            transformed*=fade;`);
+            // Shrink each blade around its own foot, never the centre of the whole tuft.
+            transformed.xz=mix(grassRoot,transformed.xz,fade);
+            transformed.y*=fade;`);
         shader.fragmentShader='varying vec2 bladeUv;\n'+shader.fragmentShader
             // Back faces transmit sunlight. Flipping the upward normal made half the blades black.
             .replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
