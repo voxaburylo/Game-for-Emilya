@@ -100,5 +100,19 @@ for(const r of plan.roads){
     check(`на дороге «${r.to}» не растут деревья и не лежат камни`,!tree,tree?`(${tree.x}, ${tree.z})`:'');
 }
 
+// A clamped position must stay on the deck on the next step as well.
+for(const hz of [15,30,60])for(const b of plan.bridges){
+    const {x,z,len}=b.dir;
+    for(const sign of [-1,1]){
+        let p={x:b.a[0]+x*len/2,z:b.a[1]+z*len/2},max=0;
+        for(let i=0;i<3*hz;i++){
+            const to={x:p.x-z*sign*2/hz,z:p.z+x*sign*2/hz};
+            p=plan.collide(to.x,to.z,p.x,p.z)||to;
+            max=Math.max(max,Math.abs((p.x-b.a[0])*z-(p.z-b.a[1])*x));
+        }
+        check(`перила моста ${b.a}, сторона ${sign}, ${hz} Гц`,max<=b.rail+1e-6);
+    }
+}
+
 console.log(`\nИтог: ${passed} проверок прошло, ${failed} не прошло`);
 process.exit(failed?1:0);

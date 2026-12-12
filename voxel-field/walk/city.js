@@ -442,7 +442,7 @@ const cityPlan=(()=>{
             if(b.stone){
                 // The viaduct's railing runs its whole length, a little past the road's bridge.
                 const [t0,s0]=viaLocal(oldX,oldZ),[t1,s1]=viaLocal(x,z);
-                if(Math.abs(t1)<viaduct.end-.5&&Math.abs(s0)<=b.rail&&Math.abs(s1)>b.rail){
+                if(Math.abs(t1)<viaduct.end-.5&&Math.abs(s0)<=b.rail+1e-8&&Math.abs(s1)>b.rail){
                     const s=Math.sign(s1)*b.rail;
                     x=viaduct.x+bdir.x*t1-bdir.z*s;z=viaduct.z+bdir.z*t1+bdir.x*s;moved=true;
                 }
@@ -459,7 +459,7 @@ const cityPlan=(()=>{
         // above would lift them onto the road).
         {
             const V=viaduct,[t0,o0]=viaLocal(oldX,oldZ),[t1,o1]=viaLocal(x,z),w=V.half+.3;
-            if(Math.abs(t1)<V.side+.4&&Math.abs(o0)>=w&&Math.abs(o1)<w){
+            if(Math.abs(t1)<V.side+.4&&Math.abs(o0)>=w-1e-8&&Math.abs(o1)<w){
                 const s=Math.sign(o0)*w;x=viaduct.x+bdir.x*t1-bdir.z*s;z=viaduct.z+bdir.z*t1+bdir.x*s;moved=true;
             }
         }
