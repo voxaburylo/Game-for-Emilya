@@ -1069,8 +1069,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels}){
         for(const o of items){
             const K=smallKinds[o.t];
             if(K?.solid){const s=K.solid;obstacles.push(s.r?{x:o.x,z:o.z,r:s.r}:{x:o.x,z:o.z,hw:s.hw,hd:s.hd,rot:o.r});}
-            else if(o.t==='building')obstacles.push({x:o.x,z:o.z,hw:o.w/2+.06,hd:o.d/2+.06,rot:o.r});
-            else if(o.t==='model'){const M=P.models.get(o.m);if(M.solid)obstacles.push({x:o.x,z:o.z,hw:M.w/2*.92,hd:M.d/2*.92,rot:o.r});}
+            else if(o.t==='building')obstacles.push({x:o.x,z:o.z,hw:o.w/2+.06,hd:o.d/2+.06,rot:o.r,id:o.id});
+            else if(o.t==='model'){const M=P.models.get(o.m);if(M.solid)obstacles.push({x:o.x,z:o.z,hw:M.w/2*.92,hd:M.d/2*.92,rot:o.r,id:o.id});}
             else if(o.t==='fountain')obstacles.push({x:o.x,z:o.z,r:3.14});
             else if(o.t==='board')obstacles.push({x:o.x,z:o.z,hw:BD.w/2+.06,hd:BD.d/2+.06,rot:o.r});
             else if(o.t==='sign')obstacles.push({x:o.x,z:o.z,r:.12});
@@ -1297,7 +1297,8 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
         return null;
     }
     return {root,lanes,update,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,preview,disposePreview:dispose,
-        get obstacles(){return school?obstacles.concat(school.obstacles):obstacles;},
+        // While going in or out of a house, its own walls let the resident through the door.
+        get obstacles(){const list=visit&&visit.step!=='approach'?obstacles.filter(o=>o.id!==visit.d.id):obstacles;return school?list.concat(school.obstacles):list;},
         set showAll(v){showAll=!!v;},get showAll(){return showAll;},
         get busy(){return !!visit;},get goal(){return goal;}};
 }
