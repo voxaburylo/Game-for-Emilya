@@ -243,6 +243,10 @@ body:has(#life-hud[hidden]) #gardening,body:has(#design[aria-expanded=true],#des
 [data-art="catch-salmonCooked"]{--sheet:url(../walk/models/catch-salmonCooked.webp)}
 [data-art="catch-catfish"]{--sheet:url(../walk/models/catch-catfish.webp)}
 [data-art="catch-catfishCooked"]{--sheet:url(../walk/models/catch-catfishCooked.webp)}
+[data-art="catch-bream"]{--sheet:url(../walk/models/catch-bream.webp)}
+[data-art="catch-carp"]{--sheet:url(../walk/models/catch-carp.webp)}
+[data-art="catch-pike"]{--sheet:url(../walk/models/catch-pike.webp)}
+[data-art="catch-zander"]{--sheet:url(../walk/models/catch-zander.webp)}
 
 #landscape-menu .garden-options button{display:grid;grid-template-columns:auto 1fr;gap:1px 6px;padding:5px;text-align:left;align-content:center;overflow-wrap:anywhere}
 #landscape-menu .garden-options button::before{grid-row:1/3;--icon-size:32px}

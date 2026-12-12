@@ -82,7 +82,9 @@ const landscapePrices=Object.freeze({...Object.fromEntries(Object.entries(founda
     ...Object.fromEntries(Object.keys(floorMaterials).map(tool=>[tool,floorPrice(tool)])),dirtPath:4,boardPath:10,gravelPath:9,brickPath:18,logEdge:8,boardEdge:7,wovenEdge:5,cutEdge:12,path:12,tuft:4,cattail:8,meadow:8,rose:18,lavender:14,tulip:16,narcissus:14,anemone:15,ranunculus:20,willow:75,edge:6,unedge:2,clear:3});
 const fishStock={
     fish:{name:'Рыба',sale:12},perch:{name:'Окунь',sale:18},trout:{name:'Форель',sale:28},
-    salmon:{name:'Сёмга',sale:32},catfish:{name:'Сом',sale:34}
+    salmon:{name:'Сёмга',sale:32},catfish:{name:'Сом',sale:34},
+    // Виды из мини-игры рыбалки (fishing-game.js).
+    bream:{name:'Лещ',sale:20},carp:{name:'Карп',sale:26},pike:{name:'Щука',sale:30},zander:{name:'Судак',sale:30}
 };
 // Продукты фермы (farm.js) лежат в рюкзаке рядом с урожаем.
 const farmGoods={egg:{name:'Яйцо',sale:6}};
@@ -91,7 +93,7 @@ const wildGoods={bilberry:{name:'Черника',sale:5,satiety:6},flowers:{name
     apple:{name:'Яблоко',sale:4,satiety:8},pear:{name:'Груша',sale:5,satiety:8}};
 const foodStock={...gardenCrops,...fishStock,...farmGoods,...wildGoods};
 for(const [id,spec] of Object.entries(fishStock)){
-    const name={fish:'Приготовленная рыба',perch:'Запечённый окунь',trout:'Запечённая форель',salmon:'Жареная сёмга',catfish:'Жареный сом'}[id];
+    const name={fish:'Приготовленная рыба',perch:'Запечённый окунь',trout:'Запечённая форель',salmon:'Жареная сёмга',catfish:'Жареный сом',bream:'Жареный лещ',carp:'Запечённый карп',pike:'Котлеты из щуки',zander:'Жареный судак'}[id];
     foodStock[id+'Cooked']={name,sale:spec.sale+8};
 }
 const gardenTasks={
