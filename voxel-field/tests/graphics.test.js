@@ -6,7 +6,7 @@ const path=require('node:path');
 const vm=require('node:vm');
 const {WALK}=require('../tools/harness');
 const THREE=require('../walk/three.min.js');
-const ctx=vm.createContext({THREE,Math});
+const ctx=vm.createContext({THREE,Math,performance});
 for(const file of ['render-quality.js','garden-light.js','grass-blades.js']){
     vm.runInContext(fs.readFileSync(path.join(WALK,file),'utf8'),ctx,{filename:file});
 }
@@ -83,8 +83,8 @@ test('Тень переходит через край участка, остаё
 });
 
 test('При смене сетки травы не пропадают видимые пучки',()=>{
-    const {mesh,update}=ctx.createGrassBlades(THREE,{scene:new THREE.Scene(),mobile:true,
-        ground:()=>0,allow:()=>1,walker:{value:new THREE.Vector3()}});
+    const {mesh,update,keepAt}=ctx.createGrassBlades(THREE,{scene:new THREE.Scene(),mobile:true,
+        ground:()=>0,allow:()=>1,walker:{value:new THREE.Vector3()},budgetMs:Infinity});
     function visible(x){
         update(x,.9);
         const points=[];
@@ -92,8 +92,10 @@ test('При смене сетки травы не пропадают видим
             const m=new THREE.Matrix4();
             mesh.getMatrixAt(i,m);
             const [px,,pz]=m.elements.slice(12);
-            const reach=mesh.geometry.attributes.grassReach.getX(i);
-            if(Math.hypot(px-1,pz-.9)<reach)points.push(px+','+pz);
+            const reach=mesh.geometry.attributes.grassReach.getX(i),rank=mesh.geometry.attributes.grassReach.getY(i);
+            const d=Math.hypot(px-1,pz-.9);
+            // the shader shrinks a tuft away where its rank is above keep(d)
+            if(d<reach&&rank<keepAt(d)-.12)points.push(px+','+pz);
         }
         return points.sort();
     }

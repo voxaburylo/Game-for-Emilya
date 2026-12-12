@@ -1,0 +1,74 @@
+'use strict';
+// Prepare the video card before it is needed.
+// The first time a new kind of surface is drawn, the browser has to build a small
+// program for the video card (a "shader"), and the first time a picture is drawn it
+// has to be copied to the video card. On Windows building one shader can take
+// 50–120 ms, and the world has about 50 of them: the game froze for 1–2 seconds
+// right after loading and hitched again when new things came into view.
+// Here this work is done during the loading screen, and later in the background,
+// using the browser's parallel shader building where it exists.
+function createGpuWarm(THREE,renderer,scene,camera){
+    const seenTex=new WeakSet(),seenMat=new WeakSet();
+    function texturesOf(material,out){
+        for(const key in material){
+            const v=material[key];
+            if(v&&v.isTexture&&!seenTex.has(v))out.push(v);
+        }
+        const u=material.uniforms;
+        if(u)for(const key in u){const v=u[key]&&u[key].value;if(v&&v.isTexture&&!seenTex.has(v))out.push(v);}
+    }
+    function freshTextures(){
+        const out=[];
+        scene.traverse(o=>{
+            const m=o.material;if(!m)return;
+            for(const mat of Array.isArray(m)?m:[m]){
+                if(!mat)continue;
+                // Materials already seen keep their textures; only check them again rarely.
+                if(seenMat.has(mat)&&Math.random()>.1)continue;
+                seenMat.add(mat);texturesOf(mat,out);
+            }
+        });
+        return out;
+    }
+    const ready=t=>{const img=t.image;
+        if(!img)return false;
+        if(img.data!==undefined)return !!img.data;          // DataTexture
+        if(Array.isArray(img))return img.length>0&&img.every(i=>i&&(i.width||i.image));
+        return (img.width||img.videoWidth||0)>0&&(img.complete!==false);
+    };
+    function upload(list,budgetMs,maxPixels){
+        const t0=performance.now();
+        for(const t of list){
+            if(seenTex.has(t))continue;
+            if(!ready(t)||t.isRenderTargetTexture||t.isVideoTexture)continue;
+            const img=t.image,px=(img.width||0)*(img.height||0);
+            if(maxPixels&&px>maxPixels)continue;              // big pictures only on the loading screen
+            seenTex.add(t);
+            try{renderer.initTexture(t);}catch{}
+            if(performance.now()-t0>budgetMs)break;
+        }
+    }
+    async function compile(timeoutMs){
+        if(typeof renderer.compileAsync!=='function')return;
+        try{
+            await Promise.race([renderer.compileAsync(scene,camera),new Promise(r=>setTimeout(r,timeoutMs))]);
+        }catch{}
+    }
+    // During loading: everything, but never hold the loading screen for long.
+    async function now(){
+        upload(freshTextures(),1500,0);
+        await compile(5000);
+    }
+    // While playing: new shaders are built in parallel in the background; small new
+    // pictures are copied a few at a time.
+    let busy=false;
+    function background(){
+        if(busy||document.hidden)return;
+        busy=true;
+        compile(3000).finally(()=>{busy=false;});
+        upload(freshTextures(),3,512*512);
+    }
+    let timer=0;
+    function start(){if(!timer)timer=setInterval(background,2000);}
+    return {now,start,background};
+}

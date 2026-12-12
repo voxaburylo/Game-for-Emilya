@@ -1,27 +1,30 @@
 'use strict';
-// Real 3D grass: thin curved blades in tufts, only in a circle around the resident.
-// The tufts sit on a fixed world grid (they never slide when you walk), are
-// re-laid when the resident has moved a couple of metres, shrink away towards
-// the edge of the circle, sway in the wind and bend away from the resident's feet.
-function createGrassBlades(THREE,{scene,mobile,ground,allow,walker}){
-    const R=mobile?10:16,step=mobile?.36:.30,blades=mobile?6:8,snap=2;
+// Real 3D grass: short thin blades in dense tufts, only in a circle around the resident.
+// The tufts sit on a fixed world grid (they never slide when you walk). The grid is
+// cut into chunks; each chunk is worked out once and kept, so walking only copies
+// ready numbers into the GPU buffer instead of measuring the land again (that was
+// the hitch every couple of metres). New chunks are made a few per frame, nearest
+// first. Towards the edge of the circle the grass thins out and shrinks away in the
+// shader, sways in the wind and bends away from the resident's feet.
+function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs}){
+    const R=mobile?6.5:10,step=mobile?.2:.16,blades=mobile?16:24,snap=2;
+    const N=24,chunk=N*step;                          // cells per chunk side, chunk size in metres
     const guard=snap*Math.SQRT1_2+.02;
-    // ---- one tuft: blades of three segments and a pointed tip ----
+    const thinFrom=R*.35,thinTo=R,thinFloor=.3;      // full density near the feet, 30% at the edge
+    const keepAt=d=>{const t=Math.min(1,Math.max(0,(d-thinFrom)/(thinTo-thinFrom)));return 1-(1-thinFloor)*t*t*(3-2*t);};
+    const budget=budgetMs===undefined?(mobile?1.5:2.5):budgetMs;
+    // ---- one tuft: many short blades, each a single thin pointed triangle ----
+    // One triangle per blade lets us grow three times more blades for the same cost.
     const pos=[],uv=[],idx=[];
     let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
     for(let b=0;b<blades;b++){
-        const a=rnd()*Math.PI*2,r=rnd()*.09,ox=Math.cos(a)*r,oz=Math.sin(a)*r;
-        const h=.20+rnd()*.24,w=.013+rnd()*.009,face=rnd()*Math.PI,lean=.10+rnd()*.22,tone=rnd();
+        const a=rnd()*Math.PI*2,r=Math.sqrt(rnd())*.085,ox=Math.cos(a)*r,oz=Math.sin(a)*r;
+        const h=.10+rnd()*.15,w=.008+rnd()*.006,face=rnd()*Math.PI,lean=.02+rnd()*.07,tone=rnd();
         const fx=Math.cos(face),fz=Math.sin(face),lx=Math.cos(a),lz=Math.sin(a);
-        const base=pos.length/3,rows=[0,.38,.72];
-        for(const t of rows){
-            const half=w*(1-t*.75),bend=lean*t*t;
-            const cx=ox+lx*bend,cz=oz+lz*bend,y=h*t*(1-.12*t);
-            pos.push(cx-fx*half,y,cz-fz*half,cx+fx*half,y,cz+fz*half);uv.push(tone,t,tone,t);
-        }
-        pos.push(ox+lx*lean,h*.88,oz+lz*lean);uv.push(tone,1);
-        for(let s=0;s<2;s++){const k=base+s*2;idx.push(k,k+1,k+3,k,k+3,k+2);}
-        idx.push(base+4,base+5,base+6);
+        const base=pos.length/3;
+        pos.push(ox-fx*w,0,oz-fz*w,ox+fx*w,0,oz+fz*w,ox+lx*lean,h,oz+lz*lean);
+        uv.push(tone,0,tone,0,tone,1);
+        idx.push(base,base+1,base+2);
     }
     const tuft=new THREE.BufferGeometry();
     tuft.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
@@ -29,76 +32,132 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker}){
     tuft.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
     tuft.setIndex(idx);
     const material=new THREE.MeshLambertMaterial({color:0xffffff,side:THREE.DoubleSide});
-    const centre={value:new THREE.Vector3()};
-    material.customProgramCacheKey=()=>'grass-blades';
+    const centre={value:new THREE.Vector3()},thin={value:new THREE.Vector3(thinFrom,thinTo,thinFloor)};
+    material.customProgramCacheKey=()=>'grass-blades-2';
     material.onBeforeCompile=shader=>{
         fieldWind.shaderAir(shader);
-        Object.assign(shader.uniforms,{walker,grassCentre:centre});
-        shader.vertexShader='uniform vec3 walker,grassCentre;attribute float grassReach;varying vec2 bladeUv;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+        Object.assign(shader.uniforms,{walker,grassCentre:centre,grassThin:thin});
+        shader.vertexShader='uniform vec3 walker,grassCentre,grassThin;attribute vec2 grassReach;varying vec2 bladeUv;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
             bladeUv=uv;
             vec2 root=instanceMatrix[3].xz;
-            float fade=1.-smoothstep(grassReach*.65,grassReach,length(root-grassCentre.xz));
+            float far=length(root-grassCentre.xz);
+            float fade=1.-smoothstep(grassReach.x*.78,grassReach.x,far);
+            // Thin out smoothly with distance: tufts with a high rank shrink away first.
+            float keep=1.-(1.-grassThin.z)*smoothstep(grassThin.x,grassThin.y,far);
+            fade*=1.-smoothstep(keep-.12,keep,grassReach.y);
             vec2 away=root-walker.xz;
             float d=length(away);
-            float push=(1.-smoothstep(.1,.75,d))*step(abs(walker.y-instanceMatrix[3].y),1.2);
+            float push=(1.-smoothstep(.08,.5,d))*step(abs(walker.y-instanceMatrix[3].y),1.2);
             // Work in world space first. Two randomly rotated tufts bend in the same gust.
             vec2 wind=airAt(root);
-            vec2 offset=wind*.125*uv.y*uv.y+away/max(d,.05)*push*.22*uv.y;
+            vec2 offset=wind*.05*uv.y*uv.y+away/max(d,.05)*push*.08*uv.y;
             transformed.x+=dot(offset,normalize(instanceMatrix[0].xz));
             transformed.z+=dot(offset,normalize(instanceMatrix[2].xz));
-            transformed.y-=(.09*push+.024*dot(wind,wind))*uv.y*uv.y;
+            transformed.y-=(.04*push+.01*dot(wind,wind))*uv.y*uv.y;
             transformed*=fade;`);
         shader.fragmentShader='varying vec2 bladeUv;\n'+shader.fragmentShader
             // Back faces transmit sunlight. Flipping the upward normal made half the blades black.
             .replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
                 normal*=faceDirection;`)
             .replace('#include <map_fragment>',`#include <map_fragment>
-                vec3 bladeBase=vec3(.071,.135,.032),bladeTip=mix(vec3(.225,.37,.076),vec3(.41,.46,.14),bladeUv.x*bladeUv.x*bladeUv.x);
+                vec3 bladeBase=vec3(.045,.10,.022),bladeTip=mix(vec3(.20,.36,.07),vec3(.36,.42,.12),bladeUv.x*bladeUv.x*bladeUv.x*bladeUv.x*.7);
                 diffuseColor.rgb*=mix(bladeBase,bladeTip,smoothstep(.04,.96,bladeUv.y));`);
     };
     const cells=Math.ceil((R+guard)/step),capacity=Math.ceil(Math.PI*(cells+1)*(cells+1));
-    const reaches=new THREE.InstancedBufferAttribute(new Float32Array(capacity),1);
+    const reaches=new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2);
+    reaches.setUsage(THREE.DynamicDrawUsage);
     tuft.setAttribute('grassReach',reaches);
     const mesh=new THREE.InstancedMesh(tuft,material,capacity);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(capacity*3),3);
+    mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.count=0;scene.add(mesh);
     const hash=(i,j,n)=>{let v=Math.imul(i,73856093)^Math.imul(j,19349663)^Math.imul(n,83492791);v=Math.imul(v^v>>>13,1274126177);return ((v^v>>>16)>>>0)/4294967296;};
+    // allow() is asked once per square metre and remembered.
     const allowCache=new Map();
     function density(x,z){
-        const k=Math.floor(x)+','+Math.floor(z);
+        const fx=Math.floor(x),fz=Math.floor(z),k=(fx+32768)*65536+(fz+32768);
         let d=allowCache.get(k);
         if(d===undefined){
-            if(allowCache.size>40000)allowCache.clear();
-            d=allow(Math.floor(x)+.5,Math.floor(z)+.5);allowCache.set(k,d);
+            if(allowCache.size>60000)allowCache.clear();
+            d=allow(fx+.5,fz+.5);allowCache.set(k,d);
         }
         return d;
     }
+    // ---- chunks: per tuft 16 matrix numbers, 3 colour, reach, rank ----
+    const STRIDE=21,chunks=new Map();
     const place=new THREE.Object3D(),tint=new THREE.Color();
-    let lastKey='';
-    function layout(px,pz){
-        const sx=Math.round(px/snap)*snap,sz=Math.round(pz/snap)*snap,key=sx+','+sz;
-        centre.value.set(px,0,pz);
-        if(key===lastKey)return;lastKey=key;
-        const gi=Math.round(sx/step),gj=Math.round(sz/step);let n=0;
-        for(let j=gj-cells;j<=gj+cells;j++)for(let i=gi-cells;i<=gi+cells;i++){
+    function build(ci,cj){
+        const out=[];
+        for(let j=cj*N;j<cj*N+N;j++)for(let i=ci*N;i<ci*N+N;i++){
             const x=(i+hash(i,j,1))*step,z=(j+hash(i,j,2))*step;
-            // Cull only after the whole tuft has faded, even at the furthest
-            // corner of this layout cell. Stable radii remove rings of popping grass.
-            const reach=R*(.55+.45*hash(i,j,8));
-            if((x-sx)**2+(z-sz)**2>(reach+guard)**2||n>=capacity)continue;
             if(hash(i,j,3)>=density(x,z))continue;
-            reaches.setX(n,reach);
-            const s=.75+hash(i,j,4)*.55;
-            place.position.set(x,ground(x,z)-.02,z);place.rotation.set(0,hash(i,j,5)*6.283,0);
-            place.scale.set(s,s*(.8+hash(i,j,6)*.5),s);place.updateMatrix();
-            mesh.setMatrixAt(n,place.matrix);
+            const s=.8+hash(i,j,4)*.4;
+            place.position.set(x,ground(x,z)-.015,z);place.rotation.set(0,hash(i,j,5)*6.283,0);
+            place.scale.set(s,s*(.75+hash(i,j,6)*.6),s);place.updateMatrix();
             // Patches of fresher and drier grass, a few metres across.
             const patch=.5+.5*Math.sin(x*.21+Math.sin(z*.13)*2.)*Math.sin(z*.17-x*.05);
             tint.setRGB(.92+.2*patch,1.02+.08*(1-patch),.9+.1*patch).multiplyScalar(.9+hash(i,j,7)*.2);
-            mesh.setColorAt(n,tint);n++;
+            out.push(...place.matrix.elements,tint.r,tint.g,tint.b,R*(.72+.28*hash(i,j,8)),hash(i,j,9));
+        }
+        return {data:new Float32Array(out),stale:false};
+    }
+    const ck=(ci,cj)=>ci*100003+cj;
+    let lastKey='',sx=0,sz=0,dirty=false,waited=0;
+    function wanted(){
+        // chunks touching the circle, nearest first
+        const list=[],reach=R+guard,c0=Math.floor((sx-reach)/chunk),c1=Math.floor((sx+reach)/chunk),r0=Math.floor((sz-reach)/chunk),r1=Math.floor((sz+reach)/chunk);
+        for(let cj=r0;cj<=r1;cj++)for(let ci=c0;ci<=c1;ci++){
+            const nx=Math.max(ci*chunk,Math.min(sx,(ci+1)*chunk)),nz=Math.max(cj*chunk,Math.min(sz,(cj+1)*chunk));
+            const d=Math.hypot(nx-sx,nz-sz);
+            if(d<=reach)list.push({ci,cj,d});
+        }
+        return list.sort((a,b)=>a.d-b.d);
+    }
+    let need=[];
+    function assemble(){
+        const m=mesh.instanceMatrix.array,c=mesh.instanceColor.array,r=reaches.array,reach2=(R+guard)**2,near2=(thinFrom+guard)**2;
+        let n=0;
+        for(const {ci,cj} of need){
+            const ch=chunks.get(ck(ci,cj));if(!ch)continue;
+            const a=ch.data;
+            for(let o=0;o<a.length&&n<capacity;o+=STRIDE){
+                const dx=a[o+12]-sx,dz=a[o+14]-sz,d2=dx*dx+dz*dz;
+                const reach=a[o+19]+guard;
+                if(d2>reach*reach||d2>reach2)continue;
+                // Rank culling: hidden in the shader everywhere this layout can be seen from.
+                const rank=a[o+20];
+                if(rank>thinFloor&&d2>near2&&rank>keepAt(Math.sqrt(d2)-guard))continue;
+                const at=n*16;for(let k=0;k<16;k++)m[at+k]=a[o+k];
+                c[n*3]=a[o+16];c[n*3+1]=a[o+17];c[n*3+2]=a[o+18];
+                r[n*2]=a[o+19];r[n*2+1]=a[o+20];n++;
+            }
         }
         mesh.count=n;reaches.needsUpdate=true;mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;
     }
-    return {update:layout,mesh,forget(){allowCache.clear();lastKey='';}};
+    function layout(px,pz){
+        centre.value.set(px,0,pz);
+        const nx=Math.round(px/snap)*snap,nz=Math.round(pz/snap)*snap,key=nx+','+nz;
+        if(key!==lastKey){
+            lastKey=key;sx=nx;sz=nz;need=wanted();dirty=true;
+            // Forget chunks far behind.
+            if(chunks.size>need.length*2.5){const keepR=R+guard+chunk*2;
+                for(const [k,v] of chunks){const ci=Math.round(k/100003),cj=k-ci*100003,cx=(ci+.5)*chunk,cz=(cj+.5)*chunk;if(Math.hypot(cx-sx,cz-sz)>keepR)chunks.delete(k);}}
+        }
+        // Make missing (or outdated) chunks: the ones at the feet at once, the rest within the time budget.
+        // Far chunks are copied in together once they are all ready (a copy costs a few ms).
+        const t0=performance.now();let pending=false,urgent=false;
+        for(const w of need){
+            const k=ck(w.ci,w.cj),ch=chunks.get(k);
+            if(ch&&!ch.stale)continue;
+            if(w.d>chunk*.75&&performance.now()-t0>budget){pending=true;break;}
+            chunks.set(k,build(w.ci,w.cj));dirty=true;
+            if(w.d<R*.5)urgent=true;
+        }
+        if(dirty&&(urgent||!pending||++waited>20)){dirty=false;waited=0;assemble();}
+    }
+    return {update:layout,mesh,forget(){
+        // The land changed (planted, built, dug): re-measure, but keep showing the old grass meanwhile.
+        allowCache.clear();for(const ch of chunks.values())ch.stale=true;
+    },keepAt};
 }

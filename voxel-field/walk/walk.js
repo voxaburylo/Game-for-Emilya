@@ -1046,6 +1046,9 @@ ${paint.bedShader}
             pose.position.set(x,ground(x,z),z);
             pose.rotation.y=turn*Math.PI/2;
             if(isTree) pose.scale.setScalar(.94+.11*(.5+.5*Math.sin(x*13+z*7)));
+            // Meadow grass clumps knee-high at most, not waist-high: the 3D blades give the thickness.
+            else if(type==='wild_grass') pose.scale.setScalar(.42+.12*(.5+.5*Math.sin(x*11+z*5)));
+            else pose.scale.setScalar(1);
             pose.updateMatrix();
             const m=pose.matrix.elements;
             // Wild plants grow upright: lean them only a little with the slope and seat
@@ -2146,6 +2149,11 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(!worldPaused)renderer.render(scene,camera);
         requestAnimationFrame(frame);
     }
+    // Build the video card's programs and copy the pictures now, behind the loading
+    // screen, instead of freezing the first seconds of play (gpu-warm.js).
+    const gpuWarm=createGpuWarm(THREE,renderer,scene,camera);
+    stage.textContent='Готовим картинку…';
+    camera.updateMatrixWorld();await gpuWarm.now();gpuWarm.start();
     frame(performance.now());statusBox.hidden=true;
     // Новичок сначала выбирает участок. У кого участок уже есть, тот сразу у своего дома.
     // Если сервер участков пока не ответил (нет интернета), не предлагаем «новый» участок:

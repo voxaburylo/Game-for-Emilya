@@ -328,7 +328,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 const mesh=new THREE.InstancedMesh(model.geometry,model.material,plants.length);
                 mesh.receiveShadow=true;
                 plants.forEach(({x,y,z,seed},i)=>{
-                    const size=type==='wild_bush'?.8+(seed%53)*.012:.72+(seed%61)*.01;
+                    const size=type==='wild_bush'?.8+(seed%53)*.012:(.72+(seed%61)*.01)*(type==='wild_grass'?.5:1);
                     place.rotation.y=seed*.1;place.scale.setScalar(size);if(type==='wild_bush')place.scale.set(size*(1+(seed%7)*.07),size*(.7+(seed%5)*.06),size*(.9+(seed%11)*.03));
                     place.position.set(x,y-model.geometry.boundingBox.min.y*size-.05,z);place.updateMatrix();
                     mesh.setMatrixAt(i,place.matrix);
