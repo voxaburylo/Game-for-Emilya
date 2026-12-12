@@ -1232,7 +1232,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(Number.isFinite(d.x)&&Number.isFinite(d.z))resident.rotation.y=Math.atan2(d.x-resident.position.x,d.z-resident.position.z)+Math.PI;
         person.gesture?.(d.kind==='hand'?'hand':'hug');
     });
-    const lookPoint=new THREE.Vector3();let lookTimer=0,lookFound=false,walkingGait=false;
+    const lookPoint=new THREE.Vector3();let lookTimer=0,lookFound=false;
     // Каждые 0.3 с ищем, на кого посмотреть: другой игрок ближе 7 м или зверь ближе 6 м.
     function findLook(p){
         let best=Infinity;lookFound=false;
@@ -1660,7 +1660,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
                 camFocus.x=clamp(pt.x+(camFocus.x-pt.x)*k,-field.limit,field.limit);camFocus.z=clamp(pt.z+(camFocus.z-pt.z)*k,-field.limit,field.limit);camFocus.y=floor(camFocus.x,camFocus.z);}
         }
         else if(fishing.cast)fishZoom=clamp(fishZoom*factor,.64,1.5);
-        else zoomScale=clamp(zoomScale*factor,.38,1.85);
+        else zoomScale=clamp(zoomScale*factor,.105,1.85);
     }
     bindZoom(canvas,adjustZoom);
     function lookDown(e){
@@ -1784,7 +1784,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const birds=createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,
         call:(kind,bird,p,loud)=>ambience.birdCall(kind,bird,camera,loud)});
     globalThis.walkBirds=birds;   // для проверки
-    let last=0, elapsed=0, stuck=0,strideSpeed=0,runningGait=false;
+    let last=0, elapsed=0, stuck=0,strideSpeed=0;
     const route={for:null,gx:0,gz:0,points:[],retried:false};
     // Остальные препятствия: стены (кроме проёмов с дверью), ферма, мебель, деревья
     // и камни вне участка, дома и вещи города.
@@ -1893,7 +1893,6 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;
         strideSpeed+=(measured-strideSpeed)*(-Math.expm1(-dt*12));
         const pace=strideSpeed;
-        runningGait=pace>(runningGait?2.05:2.45);
         if(tractor.driving){
             // Камера едет за трактором (после свайпа ждёт 2 секунды, потом снова встаёт сзади).
             if(sceneTouched())driveCamHold=2;
@@ -1952,10 +1951,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         else if(cast)person.play('fish',24,dt);
         else if(ride.riding&&swimming<.4&&!body.climbing)person.play(ride.pose(),24,dt,undefined,true);
         else if(swimming>.4)person.play(pace>.18?'swim':'tread',pace>.18?24*(.72+.2*pace):24,dt);
-        else if(body.climbing){walkingGait=true;person.play('walk',24*.55,dt);}
-        else if(pace<(walkingGait?.12:.22)){walkingGait=false;person.play('idle',24,dt);}
-        else if(!runningGait){walkingGait=true;person.play('walk',24*1.05*pace/1.38,dt);}
-        else {walkingGait=true;person.play('run',24*.72*pace/2.14,dt);}
+        else if(body.climbing)person.play('walk',24*.55,dt);
+        else person.locomote(dt,body.support,body.falling);
         ride.update(dt,{
             pace,support:body.support,falling:body.falling,pedaling:!ride.braking&&!!(f||h||target),
             busy:swimming>.3?'Пришлось слезть: впереди вода.':!!(work||cast||acts.acting||body.climbing||litter.picking||berries.picking)
@@ -2098,20 +2095,24 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         viewBlend+=((cast&&!freeCam?1:0)-viewBlend)*ease;
         const aim=fishHeading-yaw;
         const heading=yaw+viewBlend*Math.atan2(Math.sin(aim),Math.cos(aim));
-        const tilt=pitch+viewBlend*(.30-pitch);
-        const walkDistance=freeCam?9*buildZoom:11.5*zoomScale*(tractor.driving?1.2+.2*Math.min(1,Math.abs(tractor.speed)/6):1);
+        const zoom=tractor.driving||ride.riding?Math.max(.38,zoomScale):zoomScale;
+        const walkDistance=freeCam?9*buildZoom:11.5*zoom*(tractor.driving?1.2+.2*Math.min(1,Math.abs(tractor.speed)/6):1);
         const desiredDistance=walkDistance+(4.6*fishZoom-walkDistance)*viewBlend;
         followDistance+=(desiredDistance-followDistance)*(-Math.expm1(-dt*10));
+        // Ease to eye level only at portrait zoom. Keep the default, fishing and build views.
+        const close=freeCam||tractor.driving?0:(1-viewBlend)*(1-THREE.MathUtils.smoothstep(followDistance,1.2,4.37));
+        const tilt=pitch+viewBlend*(.30-pitch)-close*Math.min(.38,pitch-.03);
+        const portraitLift=close*((headHeight||1.76)-1.56);
         const distance=followDistance*Math.cos(tilt),side=.54*viewBlend;
         const cx=fc.x-Math.sin(heading)*distance+Math.cos(heading)*side;
         const cz=fc.z-Math.cos(heading)*distance-Math.sin(heading)*side;
         if(focusHeight===null||Math.abs(fc.y-focusHeight)>2)focusHeight=fc.y;
         else focusHeight+=(fc.y-focusHeight)*(-Math.expm1(-dt*10));
-        camera.position.set(cx,Math.max(focusHeight+1.35+followDistance*Math.sin(tilt),floor(cx,cz)+.65),cz);
+        camera.position.set(cx,Math.max(focusHeight+1.35+portraitLift+followDistance*Math.sin(tilt),floor(cx,cz)+.65),cz);
         // Удар трактора о препятствие: камера коротко вздрагивает.
         if(tractor.driving&&tractor.shake>.05){const k=tractor.shake*.12;camera.position.x+=Math.sin(elapsed*53)*k;camera.position.y+=Math.sin(elapsed*61)*k;}
         const ahead=fishReach*viewBlend;
-        camera.lookAt(fc.x+Math.sin(fishHeading)*ahead,focusHeight+(freeCam?.6:1.4)-viewBlend*.48,fc.z+Math.cos(fishHeading)*ahead);
+        camera.lookAt(fc.x+Math.sin(fishHeading)*ahead,focusHeight+portraitLift+(freeCam?.6:1.4)-viewBlend*.48,fc.z+Math.cos(fishHeading)*ahead);
         camera.updateMatrixWorld();
         // Lambert's vViewPosition points back towards the eye.
         sightTarget.value.set(fc.x,fc.y+1.02,fc.z).applyMatrix4(camera.matrixWorldInverse).negate();
@@ -2119,6 +2120,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(!headHeight&&resident){const box=new THREE.Box3().setFromObject(resident);if(box.max.y-box.min.y>.5)headHeight=box.max.y-box.min.y;}
         crystal.position.set(p.x,resident.position.y+(headHeight||1.7)+.2+Math.sin(elapsed*2.2)*.05,p.z);
         crystal.rotation.y=elapsed*1.4;
+        crystal.visible=close<.92;
+        if(crystal.visible)crystal.scale.setScalar(1-THREE.MathUtils.smoothstep(close,0,.92));
         focusRing.visible=false;
         if(false&&(focusRing.position.x!==p.x||focusRing.position.z!==p.z||earth.hole||
             ringRevision!==earth.revision||ringImprint!==earth.imprintRevision)){

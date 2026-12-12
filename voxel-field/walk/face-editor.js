@@ -171,6 +171,7 @@ async function editResidentFace(id,name){
     try{
         renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,powerPreference:'low-power'});
         enableLegacySkinning(THREE,renderer);
+        renderer.setPixelRatio(Math.min(limitedGraphicsDevice()?1.5:2,window.devicePixelRatio||1));
         renderer.setSize(288,304,false);
         const gltf=await new THREE.GLTFLoader().loadAsync('models/'+id+'.glb');model=gltf.scene;
         if(!dialog.open){disposeModel(model);return result;}
@@ -182,7 +183,9 @@ async function editResidentFace(id,name){
         const mixer=new THREE.AnimationMixer(model);
         const idle=gltf.animations.find(clip=>clip.name==='Idle');
         if(idle){mixer.clipAction(idle).play();mixer.update(.001);}
+        refineResident(model);
         shape=ResidentFace.prepare(model,id);if(!shape)throw Error('Нет модели лица');
+        residentEyes(model);
         target=shape.focus();target.y-=.018;target.z-=.075;
         camera=new THREE.OrthographicCamera(-.143,.143,.151,-.151,.01,4);
         stage.replaceChildren(renderer.domElement);await update();

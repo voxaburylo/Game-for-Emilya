@@ -40,6 +40,7 @@ async function loadForestActor(type, height, model=type, look=null) {
         const extra=await ResidentMotions.clips(animations.find(c=>c.name==='Idle'),animations.find(c=>c.name==='Sit_Chair_Idle'));
         animations=[...animations,...extra.filter(c=>!animations.some(a=>a.name===c.name))];
     }
+    if(type==='resident'&&!person)refineResident(scene);
     const body=new THREE.Group();
     body.name=type;
     body.add(scene);
@@ -94,12 +95,20 @@ async function loadForestActor(type, height, model=type, look=null) {
     const loco=new Set(['idle','walk','run']);
     const weights=new Map([[running,1]]);
     let runningName='idle',fade=.22;
-    const travelPair=()=>[actions.get(clips.walk),actions.get(clips.run)];
+    const walkA=actions.get(clips.walk),runA=actions.get(clips.run);
+    const stride=life&&walkA&&runA?residentStride(body,scene,joints,height):null;
     // Жест (помахать, обнять, потянуться…): играет один раз вместо стойки и сам заканчивается.
     let gesture=null;
     const gestureFn=n=>{const a=actions.get(clips[n]);if(!a)return false;const c=a.getClip();gesture={name:n,left:c.userData&&c.userData.loop?Math.max(3.5,c.duration):c.duration};return true;};
     if(life)life.gesture=gestureFn;
-    return {body,joints,life,morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false){
+    return {body,joints,life,
+        locomote(dt,support,falling=false){
+            if(!stride)return this.play('idle',24,dt);
+            const step=stride.advance(dt,support,falling);
+            this.play(step.name,step.rate,dt,undefined,false,step);
+        },
+        morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false,step=null){
+        if(!step)stride?.reset();
         if(restoreContacts)for(const b of contactBones){
             b.bone.position.copy(b.position);b.bone.quaternion.copy(b.rotation);
         }
@@ -136,19 +145,24 @@ async function loadForestActor(type, height, model=type, look=null) {
         }
         for(const [a,w] of weights)a.setEffectiveWeight(w/sum);
         // Ходьба и бег во время смешивания шагают в ногу.
-        const [walkA,runA]=travelPair();
-        if(walkA&&runA&&(running===walkA||running===runA)){
+        if(step){
+            for(const clip of [walkA,runA])if(weights.has(clip)){
+                clip.time=step.phase*clip.getClip().duration;
+                clip.timeScale=0;
+            }
+        }else if(walkA&&runA&&(running===walkA||running===runA)){
             const other=running===walkA?runA:walkA;
             if(weights.has(other))other.time=running.time/running.getClip().duration*other.getClip().duration;
         }
         mixer.update(dt);expression?.update(dt);
-        restoreContacts=keepPose||name==='chop'||name==='harvest'||name==='plant'||name==='dig';
+        restoreContacts=!!step||keepPose||name==='chop'||name==='harvest'||name==='plant'||name==='dig';
         if(restoreContacts)for(const b of contactBones){
             b.position.copy(b.bone.position);b.rotation.copy(b.bone.quaternion);
         }
         if(life){
             const w=a=>a?(weights.get(a)||0)/sum:0;
-            life.apply(dt,w(actions.get(clips.idle)),w(walkA)+w(runA));
+            life.apply(dt,w(actions.get(clips.idle)),w(walkA)+w(runA),w(runA),keepPose);
+            if(step&&loco.has(name))step.apply(dt);
         }
     }};
 }
@@ -201,34 +215,37 @@ function makeCatchFish(){
 
 // Apply contact offsets to the articulated chains after sampling the gardening clip.
 // Keep the animation's bend plane and the orientation of the ankle or wrist.
-function aimLimb(bone,from,to){
-    const q=()=>new THREE.Quaternion();
-    if(from.lengthSq()<1e-8||to.lengthSq()<1e-8)return;
-    const world=bone.getWorldQuaternion(q()),parent=bone.parent.getWorldQuaternion(q());
-    const delta=q().setFromUnitVectors(from.normalize(),to.normalize());
-    bone.quaternion.copy(parent.invert().multiply(delta).multiply(world));
-    bone.updateWorldMatrix(false,true);
-}
-function fitLimb(a,b,c,offset,pole=null){
+// The same analytic two-bone solve is used by both legs each frame,
+// the tool grip and riders. Reuse scratch space across sequential calls.
+const fitLimb=(()=>{
     const v=()=>new THREE.Vector3(),q=()=>new THREE.Quaternion();
-    if(offset.lengthSq()<1e-8)return;
-    const start=a.getWorldPosition(v()),mid=b.getWorldPosition(v()),end=c.getWorldPosition(v());
-    const endRotation=c.getWorldQuaternion(q()),target=end.clone().add(offset);
-    const upper=mid.clone().sub(start),lower=end.clone().sub(mid),line=target.clone().sub(start);
-    const lenA=upper.length(),lenB=lower.length();
-    const d=Math.max(Math.abs(lenA-lenB)+.0001,Math.min(lenA+lenB-.0001,line.length()));
-    line.normalize();
-    const along=(lenA*lenA-lenB*lenB+d*d)/(2*d);
-    const bend=(pole||upper).clone();
-    bend.addScaledVector(line,-bend.dot(line));
-    if(bend.lengthSq()<1e-8)return;
-    const elbow=start.clone().addScaledVector(line,along).addScaledVector(bend.normalize(),Math.sqrt(Math.max(0,lenA*lenA-along*along)));
-    aimLimb(a,upper,elbow.clone().sub(start));
-    const joint=b.getWorldPosition(v());
-    aimLimb(b,c.getWorldPosition(v()).sub(joint),target.sub(joint));
-    c.quaternion.copy(c.parent.getWorldQuaternion(q()).invert().multiply(endRotation));
-    c.updateWorldMatrix(false,true);
-}
+    const start=v(),mid=v(),end=v(),target=v(),line=v(),upper=v(),lower=v(),bend=v(),elbow=v();
+    const world=q(),parent=q(),delta=q(),endRotation=q();
+    function aim(bone,from,to){
+        if(from.lengthSq()<1e-8||to.lengthSq()<1e-8)return;
+        bone.getWorldQuaternion(world);bone.parent.getWorldQuaternion(parent);
+        delta.setFromUnitVectors(from.normalize(),to.normalize());
+        bone.quaternion.copy(parent.invert().multiply(delta).multiply(world));
+    }
+    return function fitLimb(a,b,c,offset,pole=null){
+        if(offset.lengthSq()<1e-8)return;
+        a.getWorldPosition(start);b.getWorldPosition(mid);c.getWorldPosition(end);
+        c.getWorldQuaternion(endRotation);target.copy(end).add(offset);
+        upper.subVectors(mid,start);lower.subVectors(end,mid);line.subVectors(target,start);
+        const lenA=upper.length(),lenB=lower.length();
+        const d=Math.max(Math.abs(lenA-lenB)+.0001,Math.min(lenA+lenB-.0001,line.length()));
+        line.normalize();
+        const along=(lenA*lenA-lenB*lenB+d*d)/(2*d);
+        bend.copy(pole||upper).addScaledVector(line,-(pole||upper).dot(line));
+        if(bend.lengthSq()<1e-8)return;
+        elbow.copy(line).multiplyScalar(along).addScaledVector(bend.normalize(),Math.sqrt(Math.max(0,lenA*lenA-along*along)));
+        aim(a,upper,elbow);
+        b.getWorldPosition(mid);c.getWorldPosition(end);
+        aim(b,end.sub(mid),target.sub(mid));
+        c.quaternion.copy(c.parent.getWorldQuaternion(parent).invert().multiply(endRotation));
+        c.updateWorldMatrix(false,true);
+    };
+})();
 
 function fitGardenContacts(actor,job,t,ground){
     const joints=actor.joints;
