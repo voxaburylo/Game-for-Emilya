@@ -23,7 +23,7 @@ const AnimLayers=(()=>{
         if(!names.every(n=>joints[n]))return null;
         const bones=names.map(n=>joints[n]),saved=bones.map(b=>b.quaternion.clone());
         let t=Math.random()*20,target=null,lookYaw=0,lookPitch=0,lookW=0;
-        let glance=null,nextGlance=rnd(2,6),emote=null,mood=0;
+        let glance=null,nextGlance=rnd(2,6),emote=null,mood=0,free=1;
         // Повернуть кость на угол вокруг оси модели.
         function turn(bone,axis,angle){
             if(Math.abs(angle)<1e-5)return;
@@ -61,6 +61,9 @@ const AnimLayers=(()=>{
             // still: вес стойки (0..1), moving: вес ходьбы/бега (0..1)
             apply(dt,still,moving,running=0,holding=false){
                 bones.forEach((b,i)=>saved[i].copy(b.quaternion));
+                // Respect the grip immediately. Fade the idle layer back in on release.
+                free=holding?0:damp(free,1,14,dt);
+                still*=free;moving*=free;running*=free;
                 for(const finger of fingers){
                     finger.saved.copy(finger.bone.quaternion);
                     if(!holding)finger.bone.quaternion.multiply(qa.setFromAxisAngle(finger.palm,
@@ -68,8 +71,12 @@ const AnimLayers=(()=>{
                 }
                 scene.getWorldQuaternion(qs);
                 t+=dt;
-                const calm=holding?0:still+moving;
-                if(calm<.02){eyes?.(dt,0,0);return;}
+                const calm=still+moving;
+                if(calm<.02){
+                    // A former gaze target must not snap back after a long ride.
+                    lookW=damp(lookW,0,4,dt);
+                    eyes?.(dt,0,0);return;
+                }
                 // Дыхание: в покое медленно и глубже, при ходьбе почти незаметно.
                 const breath=Math.sin(t*2*Math.PI/4.2);
                 turn(J('chest'),AX,-breath*1.3*D*still);
@@ -117,7 +124,7 @@ const AnimLayers=(()=>{
                     const k=emote.age/emote.time;
                     if(k>=1)emote=null;
                     else{
-                        const s=Math.sin(Math.PI*Math.min(1,k*1.25))*(k<.8?1:1-(k-.8)/.2);
+                        const s=free*Math.sin(Math.PI*Math.min(1,k*1.25))*(k<.8?1:1-(k-.8)/.2);
                         turn(J('chest'),AX,emote.chest*D*s);turn(J('neck'),AX,emote.head*.4*D*s);turn(J('head'),AX,emote.head*.6*D*s);
                         if(emote.bounce)turn(J('hips'),AX,Math.sin(emote.age*14)*1.2*D*s);
                     }
