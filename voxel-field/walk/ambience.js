@@ -41,7 +41,8 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth){
         riverFilter=audio.createBiquadFilter();riverFilter.type='lowpass';riverFilter.frequency.value=1200;riverFilter.Q.value=.5;riverFilter.connect(riverGain);
         windGain=audio.createGain();windGain.gain.value=0;windGain.connect(master);
         const windFilter=audio.createBiquadFilter();windFilter.type='lowpass';windFilter.frequency.value=1800;windFilter.connect(windGain);
-        bed('river-loop',riverFilter,null);bed('wind-loop',windFilter,null);
+        // The wind loop was heard as a constant hum on open ground (12.12.2026): it is off.
+        bed('river-loop',riverFilter,null);
         for(const name of Object.keys(stepSets))load('steps-'+name);
         for(const name of Object.keys(birdSounds))load(name);
     }
@@ -191,7 +192,6 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth){
         const close=Math.max(0,1-shore/32),swim=wet?1:0;
         riverGain.gain.setTargetAtTime(.35*close*close+.08*swim,now,.8);
         riverFilter.frequency.setTargetAtTime(700+2600*close,now,.8);
-        windGain.gain.setTargetAtTime(.28+.08*Math.sin(t*.13)+.05*Math.sin(t*.37),now,1.5);
         nextBird-=dt;if(nextBird<=0){chirp();nextBird=2.5+Math.random()*6;}
         if(pace>.3){stepClock+=dt*pace*1.15;if(stepClock>1){stepClock=0;footstep(p,wet,pace);}}else stepClock=.7;
     }
