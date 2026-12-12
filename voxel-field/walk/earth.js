@@ -80,7 +80,8 @@ const fishStock={
 // Продукты фермы (farm.js) лежат в рюкзаке рядом с урожаем.
 const farmGoods={egg:{name:'Яйцо',sale:6}};
 // Gathered in the forest, not sown: eaten raw or sold.
-const wildGoods={bilberry:{name:'Черника',sale:5,satiety:6}};
+const wildGoods={bilberry:{name:'Черника',sale:5,satiety:6},flowers:{name:'Полевые цветы',sale:3,satiety:0},
+    apple:{name:'Яблоко',sale:4,satiety:8},pear:{name:'Груша',sale:5,satiety:8}};
 const foodStock={...gardenCrops,...fishStock,...farmGoods,...wildGoods};
 for(const [id,spec] of Object.entries(fishStock)){
     const name={fish:'Приготовленная рыба',perch:'Запечённый окунь',trout:'Запечённая форель',salmon:'Жареная сёмга',catfish:'Жареный сом'}[id];
@@ -217,7 +218,7 @@ function forestEarth(world){
         }
         if(!Object.hasOwn(foodStock,id)||!Object.hasOwn(family.satiety,hero)||quantity(id)<1)return false;
         const raw=Object.hasOwn(fishStock,id),ready=Object.hasOwn(family.cooked,id),wild=Object.hasOwn(wildGoods,id);
-        if(action==='cook'&&!raw || action==='eat'&&(!raw&&!ready&&!wild||satiety(hero)>=100))return false;
+        if(action==='cook'&&!raw || action==='eat'&&(!raw&&!ready&&!wild||wild&&!wildGoods[id].satiety||satiety(hero)>=100))return false;
         if(!['cook','eat','sell'].includes(action))return false;
         const stack=raw?family.fishUsed:ready?family.cooked:family.harvest;
         const before=stack[id],balance=family.coins,full=family.satiety[hero],time=family.mealTime[hero];
@@ -930,6 +931,20 @@ function forestEarth(world){
         if(bed?.crop&&!bed.covered){bed.covered=Date.now();save();}
         revision++;
     }
+    // Полив: политая грядка сразу подрастает на четверть срока. Снова полить можно,
+    // когда земля подсохнет (через треть срока роста, но не раньше чем через 20 с).
+    function waterWait(bed){
+        const spec=gardenCrops[bed?.crop];if(!spec)return 0;
+        return Math.max(0,(bed.watered||0)+Math.max(20,spec.seconds*.33)*1000-Date.now());
+    }
+    function waterBed(x,z){
+        const bed=bedAt(x,z);
+        if(!bed?.crop||!bed.covered||growth(bed)>=1||waterWait(bed)>0)return false;
+        const spec=gardenCrops[bed.crop],was={planted:bed.planted,watered:bed.watered};
+        bed.watered=Date.now();bed.planted-=spec.seconds*1000*.25;
+        if(!save()){Object.assign(bed,was);return false;}
+        revision++;return true;
+    }
     function growth(bed,now=Date.now()){
         return bed.crop?clamp((now-bed.planted)/(cropSeconds(bed.crop)*1000),0,1):0;
     }
@@ -966,7 +981,7 @@ function forestEarth(world){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {fillBeds,touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {fillBeds,touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.

@@ -38,7 +38,7 @@ const furnitureOpenings={ // span in wall sections, opening from/to height above
 };
 globalThis.wallOpenings=globalThis.wallOpenings||new Map();
 // Prices: a door 25 ₵, a window 20 ₵ (double ones more), furniture 15–150 ₵ by kind.
-const furniturePrices={'Кровати':120,'Диваны и кресла':80,'Столы':45,'Стулья':15,'Хранение':60,'Техника':90,'Свет':30,'Декор':25};
+const furniturePrices={'Сантехника':90,'Кровати':120,'Диваны и кресла':80,'Столы':45,'Стулья':15,'Хранение':60,'Техника':90,'Свет':30,'Декор':25};
 const furnitureSpecial={scandinavian_masonry_heater:150,vintage_grandfather_clock_01:110,Chandelier_01:70,GothicBed_01:140,GothicCabinet_01:90};
 
 function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,message,openBuild}){
@@ -213,6 +213,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             else if(parkingIds.includes(id))obj=buildParking();
             else if(stairIds.includes(id))obj=buildStair(id);
             else if(railingIds.includes(id))obj=buildRailing(id);
+            else if(globalThis.furnitureBuilds?.[id])obj=await furnitureBuilds[id](THREE,{wood,paint,metal,glass,loader,tex:wood}); // furniture-extra.js
             else obj=(await loader.loadAsync('furniture/'+id+'/'+id+'.gltf')).scene;
             const wrap=new THREE.Group();wrap.add(obj);
             if(!furnitureOpenings[id]){
@@ -453,8 +454,8 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     // ---------- menu: a shop shelf along the bottom of the screen ----------
     // Three levels, like a shop: a mode tab (by room / by type / doors and windows),
     // a row of category chips, then a scrolling row of item cards.
-    const rooms={'Гостиная':'🛋','Спальня':'🛏','Кухня':'🍳','Всё':'🏠'};
-    const types={'Диваны и кресла':'🛋','Кровати':'🛏','Столы':'🪑','Стулья':'🪑','Хранение':'🗄','Техника':'📺','Свет':'💡','Декор':'🖼'};
+    const rooms={'Гостиная':'🛋','Спальня':'🛏','Кухня':'🍳','Ванная':'🛁','Всё':'🏠'};
+    const types={'Диваны и кресла':'🛋','Кровати':'🛏','Столы':'🪑','Стулья':'🪑','Хранение':'🗄','Техника':'📺','Сантехника':'🚿','Свет':'💡','Декор':'🖼'};
     const build={'Двери':'🚪','Окна':'🪟','Шторы':'🎀','Лестницы':'🪜','Перила':'🚧','Парковка':'🅿️'};
     const roomOf={wooden_bookshelf_worn:'Гостиная',wooden_display_shelves_01:'Гостиная',modern_wooden_cabinet:'Гостиная',chinese_cabinet:'Гостиная',
         painted_wooden_cabinet:'Кухня',GothicCabinet_01:'Спальня',Chandelier_01:'Гостиная',modern_ceiling_lamp_01:'Кухня',desk_lamp_arm_01:'Спальня',
@@ -466,7 +467,9 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         if(/кроват|кушетк/.test(n))return 'Кровати';
         if(/диван|кресл|пуф/.test(n))return 'Диваны и кресла';
         if(/стул/.test(n))return 'Стулья';
-        if(/телевиз|плита|микровол/.test(n))return 'Техника';
+        if(/телевиз|плита|микровол|холодил|компьют/.test(n))return 'Техника';
+        if(/душ|раковин|мойк/.test(n))return 'Сантехника';
+        if(/игрушк/.test(n))return 'Декор';
         if(/зеркал/.test(n))return 'Декор';
         if(/тумб|комод|консол/.test(n))return 'Хранение';
         return 'Столы';
@@ -580,9 +583,18 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
             out.push({x:o.x,z:o.z,hw:Math.max(.08,o.size.x*.45),hd:Math.max(.08,o.size.z*.45),rot:o.rot||0,tag:'furniture'});
         }
     }
+    // Для меню действий (object-acts.js): какой предмет под пальцем, открыть его перестановку.
+    function pick(ray,groundHit){
+        const hit=ray.intersectObject(root,true)[0];
+        if(!hit||(groundHit&&hit.distance>ray.ray.origin.distanceTo(groundHit)+.05))return null;
+        let o=hit.object;while(o.parent&&o.parent!==root)o=o.parent;
+        return placed.find(p=>p.obj===o)||null;
+    }
+    function select(item){if(!placed.includes(item))return;selected=item;editing=true;shelf.hidden=true;showBar('selected',catalog.find(c=>c.id===item.id)?.name||item.id);}
+    const nameOf=id=>catalog.find(c=>c.id===id)?.name||'';
     // Ступеньки у дома: по ним поднимаются (physics.js считает высоту каждой ступени).
     const steps=()=>placed.filter(o=>o.size&&kindOf(o.id)==='steps');
-    return {ready,reload,storage,tap,exit,solids,steps,get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
+    return {ready,reload,storage,tap,exit,solids,steps,pick,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
         // walls taken away by the builder close their door or window too
         update(){const low=globalThis.loweredWalls;for(const item of placed)if(item.wall&&item.obj)item.obj.visible=!low?.size||!item.wall.some(k=>low.has(k));
             for(const item of [...placed])if(item.wall&&!item.wall.every(k=>earth.walls.has(k))){root.remove(item.obj);closeWall(item);placed=placed.filter(o=>o!==item);save();}}};

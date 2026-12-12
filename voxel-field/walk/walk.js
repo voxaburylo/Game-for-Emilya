@@ -780,6 +780,7 @@ ${paint.bedShader}
     // Physical contact with the forest: trunks and rocks are solid, bushes bend away
     // from the resident and slow them down, a bumped tree shakes its crown.
     const walker={value:new THREE.Vector3(0,-99,0)},treeBump={value:new THREE.Vector4(0,0,-100,0)};
+    fieldWind.walker.value=walker.value;   // грядки и цветы у дома тоже пригибаются
     const solids=new Map(),brush=new Map(),cellOf=(x,z)=>Math.floor(x/4)+','+Math.floor(z/4);
     const trunkRadius={forest_oak:.42,forest_birch:.24,forest_pine:.32,forest_spruce:.36,wild_rock:.5};
     const brushRadius={wild_bush:.8,wild_berry:.55,wild_fern:.5,wild_heather:.42,wild_flowers:.3,wild_grass:.3};
@@ -898,7 +899,7 @@ ${paint.bedShader}
             const flex=isTree?'.27*smoothstep(2.,9.,position.y)':'.16*pow(max(0.,position.y-('+bottom.toFixed(5)+')),2.)';
             mesh.material.customProgramCacheKey=()=>'contact-wind:'+type+flex;
             mesh.material.onBeforeCompile=shader=>{
-                fieldWind.bend(shader,flex);
+                fieldWind.bend(shader,flex,false);
                 shader.uniforms.windTime=breeze;shader.uniforms.walker=walker;shader.uniforms.treeBump=treeBump;
                 const touch=isTree
                     ?'{vec2 off=instanceMatrix[3].xz-treeBump.xy;float age=windTime-treeBump.z;if(dot(off,off)<.04&&age>0.&&age<2.5){float k=treeBump.w*exp(-2.2*age)*sin(age*13.);transformed.x+=crown*k*.5;transformed.z+=crown*k*.3;}}'
@@ -1171,6 +1172,17 @@ ${groveShader}
     const furniture=createFurniture(THREE,scene,{earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
+    // Меню действий у мебели: сесть, поспать, смотреть ТВ… (object-acts.js)
+    const acts=createObjectActs(THREE,{furniture,earth,person,resident,camera,hero:()=>ResidentChoice.selected,
+        walkTo:p=>{fishing.interrupt();garden.cancel();berries.cancel();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();return target;},
+        currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
+    globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
+    const flowers=templates.has('wild_flowers')?createFlowerPicking(THREE,{mesh:templates.get('wild_flowers'),entries:groups.get('wild_flowers'),earth,acts,
+        message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react}):{tap:()=>false,update(){}};
+    // Фруктовые деревья: посадить саженец, поливать, трясти (plant-life.js).
+    const orchard=createOrchard(THREE,{scene,template:templates.get('forest_oak'),ground,earth,acts,collision,
+        bump:(x,z)=>treeBump.value.set(x,z,elapsed,.35),message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react,openMenu:acts.menuAt});
+    globalThis.orchard=orchard;
     const farm=createFarm(THREE,scene,{earth,ground,closeCatalog:()=>garden.closeCatalog(),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // The «Предметы» button doubles as «Готово» while furniture or paint panels are open.
@@ -1410,6 +1422,8 @@ ${groveShader}
             ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
             const now=performance.now()/1000,hit=ray.intersectObjects([land,...wilderness.lands],false)[0];
             if(decor.tap(ray)){look=null;return;}
+            if(!furniture.active&&!furnitureOpen()&&acts.tap(ray,hit?.point,e)){look=null;return;}
+            acts.closeMenu();
             if(furniture.tap(ray,hit?.point)){look=null;return;}
             if(care.tap(ray,resident.position)){look=null;return;}
             if(farm.tap(ray,resident.position)){look=null;return;}
@@ -1424,6 +1438,7 @@ ${groveShader}
                 ray.ray.intersectPlane(waterPlane,waterHit);
                 waterPlane.constant=-riverLevel;
             }
+            if(!garden.axeMode&&orchard.tap(ray,hit,resident.position,e)){look=null;return;}
             const treeHit=ray.intersectObjects(treeMeshes,false).find(v=>{
                 if(hit&&v.distance>hit.distance+.1)return false;
                 const [x,z]=v.object.userData.trunks[v.instanceId];return !!earth.treeAt(x,z);
@@ -1445,6 +1460,7 @@ ${groveShader}
             if(garden.axeMode){garden.chop(tree?{x:tree[0],z:tree[1]}:null);look=null;return;}
             if(!tree&&!nearFloat&&litter.tap(ray,hit,resident.position)){look=null;return;}
             if(!tree&&!nearFloat&&berries.tap(ray,hit,resident.position)){look=null;return;}
+            if(!tree&&!nearFloat&&flowers.tap(ray,hit,resident.position)){look=null;return;}
             if(tree){life.open({x:tree[0],z:tree[1]},e);}
             else if(nearFloat)fishing.reel(now);
             else if(surface && field.within(surface.x,surface.z)
@@ -1518,7 +1534,7 @@ ${groveShader}
         const steering=followCamera.heading(yaw);
         let dx=f*Math.sin(steering)-h*Math.cos(steering),dz=f*Math.cos(steering)+h*Math.sin(steering);
         const p=resident.position;
-        if(f||h){target=null;berries.cancel();litter.cancel();}
+        if(f||h){target=null;berries.cancel();litter.cancel();acts.cancel();}
         if(city.busy)target=city.goal;
         let remaining=null;
         if(target){
@@ -1598,8 +1614,8 @@ ${groveShader}
             buoySpeed=(buoySpeed-7*impulse*dt)*decay;
             p.z=clamp(p.z+swimming*.09*dt,-field.limit,field.limit);
         }else {body.update(p,dt,pace);buoySpeed=0;}
-        if(swimming>0)body.reset();
-        garden.update(dt);fishing.update(now/1000);
+        if(swimming>0||acts.acting)body.reset();
+        garden.update(dt);fishing.update(now/1000);acts.update(dt);flowers.update();orchard.update(dt);
         const cast=fishing.cast;
         const landing=cast&&cast.landing;
         const haul=landing?clamp((now/1000-landing.start)/1.2,0,1):0;
@@ -1618,6 +1634,7 @@ ${groveShader}
             if(work.kind==='chop')poseWoodAxe(person,axe,work.time);
             else fitGardenContacts(person,work,phase,ground);
         }
+        else if(acts.pose(dt)){}
         else if(litter.picking){resident.rotation.y=litter.picking.yaw;person.play('harvest',24,dt,litter.picking.phase);}
         else if(berries.picking){resident.rotation.y=berries.picking.yaw;person.play('harvest',24,dt,berries.picking.phase);}
         else if(landing)person.play('reel',24,dt);

@@ -36,10 +36,16 @@ const fieldWind=(()=>{
         shader.vertexShader=glsl+shader.vertexShader;
     }
     // Convert world wind to the instance's local axes, including rotated plants.
-    function bend(shader,compliance){
+    // Растения ещё и пригибаются, когда житель проходит сквозь них (walker — его позиция).
+    const walker={value:{x:0,y:-99,z:0}};
+    function bend(shader,compliance,push=true){
         shaderAir(shader);
-        shader.vertexShader=shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
-            vec2 wind=airAt(instanceMatrix[3].xz);
+        shader.uniforms.fieldWalker=walker;
+        shader.vertexShader='uniform vec3 fieldWalker;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+            vec2 wind=airAt(instanceMatrix[3].xz);${push?`
+            {vec2 away=instanceMatrix[3].xz-fieldWalker.xz;float d=length(away);
+             float near=(1.-smoothstep(.12,.85,d))*step(abs(fieldWalker.y-instanceMatrix[3].y),1.2);
+             wind+=away/max(d,.05)*near*2.6;}`:''}
             float flex=${compliance};
             transformed.x+=dot(wind,normalize(instanceMatrix[0].xz))*flex;
             transformed.z+=dot(wind,normalize(instanceMatrix[2].xz))*flex;
@@ -51,7 +57,7 @@ const fieldWind=(()=>{
         mat.customProgramCacheKey=()=>flex;
         return mat;
     }
-    return {update,at,shaderAir,bend,material};
+    return {update,at,shaderAir,bend,material,walker};
 })();
 
 

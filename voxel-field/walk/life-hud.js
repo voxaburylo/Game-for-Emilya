@@ -41,7 +41,19 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         if(bed?.crop){
             const crop=gardenCrops[bed.crop],seconds=Math.max(0,Math.ceil((bed.planted+cropSeconds(bed.crop)*1000-Date.now())/1000));
             if(seconds===0&&bed.covered)row('Собрать урожай','3 с · +1 в запасы · +5 опыта','confirm',()=>garden.startAt(p,'harvest'));
-            else row('Растёт',seconds+' с до сбора','garden-seedling',()=>{},true);
+            else{
+                row('Растёт',seconds+' с до сбора','garden-seedling',()=>{},true);
+                // Полив ускоряет рост (earth.water); житель подходит с лейкой (object-acts.js).
+                if(bed.covered){
+                    const wait=Math.ceil(earth.waterWait(bed)/1000);
+                    row(wait?'Полито 💧':'Полить 💧',wait?'Снова полить через '+wait+' с':'Вырастет быстрее','garden-seedling',
+                        ()=>globalThis.objectActs?globalThis.objectActs.water([bed]):earth.water(bed.x,bed.z),!!wait);
+                    const dry=[];const seen=new Set([bed.x+','+bed.z]),queue=[bed];
+                    while(queue.length){const b=queue.pop();if(b.crop&&b.covered&&earth.growth(b)<1&&!earth.waterWait(b))dry.push(b);
+                        for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){const n=earth.bedAt(b.x+dx,b.z+dz),k=(b.x+dx)+','+(b.z+dz);if(n&&!seen.has(k)){seen.add(k);queue.push(n);}}}
+                    if(dry.length>1)row('Полить весь огород 💧',dry.length+' грядок','garden-seedling',()=>globalThis.objectActs?.water(dry));
+                }
+            }
         }else if(bed){
             if(!areaSeeds)row('Засеять площадь',earth.level()<3?'С уровня 3':'Выбрать культуру','garden-planter',()=>{
                 open(p,{clientX:menuPoint.x,clientY:menuPoint.y},true);
@@ -73,6 +85,10 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             if(!family.tools.spade)row('Купить лопату','В инструменты · ₵ '+handTools.spade.price,'garden-spade',()=>garden.showPage('tools'));
             else {
                 row('Вскопать','3 с · +2 опыта','garden-spade',()=>garden.startAt(p,'dig'));
+                // Фруктовые деревья (plant-life.js): саженец растёт ~15 мин, потом можно трясти.
+                const orchard=globalThis.orchard;
+                if(orchard?.canPlant(Math.round(p.x),Math.round(p.z)))for(const [id,k] of Object.entries(orchard.kinds))
+                    row('Посадить: '+k.name.toLowerCase(),'Саженец · ₵ '+k.price+' · растёт '+Math.round(k.grow/60e3)+' мин','harvest-'+k.fruit,()=>orchard.plantAt(p,id),family.coins<k.price);
                 row('Вскопать площадь',earth.level()<2?'С уровня 2':'Выделить клетки','garden-soil',()=>garden.selectArea('dig'),earth.level()<2);
             }
         }
@@ -182,7 +198,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         }
         if(id==='log'){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+logSale+' за штуку. Продать: «Продажа через телефон».';actions.append(price);return;}
         if(isRaw)action('Приготовить',()=>use(id,'cook'),true);
-        if(isRaw||Object.hasOwn(family.cooked,id)||Object.hasOwn(wildGoods,id)){
+        if(isRaw||Object.hasOwn(family.cooked,id)||Object.hasOwn(wildGoods,id)&&wildGoods[id].satiety>0){
             const gain=Math.min(100-visibleSatiety,isRaw?5:wildGoods[id]?.satiety??25);
             action(gain?(isRaw?'Съесть без готовки':'Съесть')+' · +'+gain+' сытости':'Сытость полная',()=>use(id,'eat'),!isRaw,!gain);
             if(Object.hasOwn(wildGoods,id)){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+foodStock[id].sale+' за штуку.';actions.append(price);}

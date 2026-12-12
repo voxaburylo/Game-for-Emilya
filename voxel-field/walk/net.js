@@ -80,10 +80,11 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     }
 
     // ---------- shared house ----------
-    const furnitureKey=furniture.storage;
+    const furnitureKey=furniture.storage,orchardKey='riverside.walk.orchard.v1';   // фруктовые деревья (plant-life.js)
+    const readList=key=>{try{const v=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(v)?v:[];}catch{return [];}};
     function snapshot(){
         let items=[];try{items=JSON.parse(localStorage.getItem(furnitureKey)||'[]');}catch{}
-        return JSON.stringify({landscape:[...earth.landscape.values()],walls:[...earth.walls.values()],furniture:items});
+        return JSON.stringify({landscape:[...earth.landscape.values()],walls:[...earth.walls.values()],furniture:items,orchard:readList(orchardKey)});
     }
     let synced=null,applying=false,saving=null;
     async function apply(data){
@@ -92,6 +93,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             earth.landscape.clear();for(const b of data.landscape||[])if(Number.isInteger(b?.x)&&Number.isInteger(b?.z))earth.landscape.set(b.x+','+b.z,b);
             earth.walls.clear();for(const w of data.walls||[])if(w&&['x','z'].includes(w.axis))earth.walls.set(wallKey(w.x,w.z,w.axis),w);
             localStorage.setItem(furnitureKey,JSON.stringify(data.furniture||[]));
+            localStorage.setItem(orchardKey,JSON.stringify(Array.isArray(data.orchard)?data.orchard:[]));globalThis.orchard?.reload();
             earth.touch();await furniture.reload();cottage.refreshWalls();
         }finally{applying=false;synced=snapshot();}
     }
@@ -110,7 +112,9 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         for(const [k,b] of earth.landscape)if(!land.has(k)){land.set(k,b);added++;}
         for(const [k,w] of earth.walls)if(!walls.has(k)){walls.set(k,w);added++;}
         for(const i of local)if(!items.has(itemKey(i))){items.set(itemKey(i),i);added++;}
-        return {data:{landscape:[...land.values()],walls:[...walls.values()],furniture:[...items.values()]},added};
+        const trees=new Map();for(const t of server.orchard||[])if(Number.isFinite(t?.x)&&Number.isFinite(t?.z))trees.set(t.x+','+t.z,t);
+        for(const t of readList(orchardKey))if(Number.isFinite(t?.x)&&!trees.has(t.x+','+t.z)){trees.set(t.x+','+t.z,t);added++;}
+        return {data:{landscape:[...land.values()],walls:[...walls.values()],furniture:[...items.values()],orchard:[...trees.values()]},added};
     }
     async function pull(){
         const {data,error}=await client.from('world_state').select('data').eq('id',room).maybeSingle();
