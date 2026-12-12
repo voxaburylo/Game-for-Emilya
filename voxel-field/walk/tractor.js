@@ -402,7 +402,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     document.body.append(drivePad);
     const keyHelp=document.createElement('div');keyHelp.id='tractor-keys';keyHelp.hidden=true;
     keyHelp.innerHTML='<b><kbd>W</kbd><kbd>↑</kbd></b>газ<b><kbd>S</kbd><kbd>↓</kbd></b>тормоз, потом назад<b><kbd>A</kbd><kbd>D</kbd></b>руль (или ← →)'+
-        '<b><kbd>Пробел</kbd></b>тормоз<b class="blade-key"><kbd>F</kbd></b><span class="blade-key bk-down">опустить лопату / глубже</span><b class="blade-key"><kbd>R</kbd></b><span class="blade-key bk-up">поднять лопату</span><b><kbd>H</kbd></b>гудок<b><kbd>E</kbd></b>выйти';
+        '<b><kbd>Пробел</kbd></b>тормоз<b class="blade-key"><kbd>F</kbd></b><span class="blade-key bk-down">опустить лопату / глубже</span><b class="blade-key"><kbd>R</kbd></b><span class="blade-key bk-up">поднять лопату</span><b class="blade-key loader-key"><kbd>G</kbd></b><span class="blade-key loader-key">высыпать ковш</span><b><kbd>H</kbd></b>гудок<b><kbd>E</kbd></b>выйти';
     document.body.append(keyHelp);
     // Палец или мышь? На телефоне/планшете — экранные кнопки, на компьютере — подсказка клавиш.
     let touchUI=matchMedia('(pointer: coarse)').matches;
@@ -410,7 +410,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     function showControls(){
         drivePad.hidden=!driving||!touchUI;keyHelp.hidden=!driving||touchUI;
         blade?.ui.show(driving,cur);
-        keyHelp.querySelectorAll('.blade-key').forEach(n=>n.hidden=!blade?.usable);
+        keyHelp.querySelectorAll('.blade-key').forEach(n=>n.hidden=!blade?.usable||n.classList.contains('loader-key')&&!T.loader);
         const tool=T.loader?'ковш':'лопату';
         keyHelp.querySelector('.bk-down').textContent='опустить '+tool+' / глубже';keyHelp.querySelector('.bk-up').textContent='поднять '+tool;
         document.body.classList.toggle('keys-drive',driving&&!touchUI);
@@ -456,6 +456,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(ev.code==='KeyH'&&!ev.repeat)engine.horn();
         if(blade?.usable&&!ev.repeat&&ev.code==='KeyF'){blade.lower(cur);ev.preventDefault();}
         if(blade?.usable&&!ev.repeat&&ev.code==='KeyR'){blade.raise(cur);ev.preventDefault();}
+        if(blade?.usable&&!ev.repeat&&ev.code==='KeyG'){blade.dump(cur);ev.preventDefault();}
     });
     addEventListener('keyup',ev=>{if(ev.code==='Space')pedals.hand=false;});
     function suspendDriving(){
@@ -517,7 +518,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         document.activeElement?.blur?.();   // чтобы Пробел не нажимал кнопку, которая была в фокусе
         driving=true;car.v=0;car.steer=0;document.body.classList.add('driving');releasePedals();showControls();
         engine.start();
-        message((touchUI?'Поехали! Справа педали: держи «Газ», чтобы ехать, и «Тормоз», чтобы остановиться или ехать назад. Слева руль: тяни его пальцем вбок.':'Поехали! W — газ, S — тормоз и назад, A и D — руль, E — выйти.')+(T.trailer&&st.trailer.owned&&!car.hitched?' Подъедь задом к прицепу, чтобы прицепить.':'')+(T.loader?' Ковш: ▼ опустить, ▲ поднять'+(touchUI?'.':' (F и R).'):''));
+        message((touchUI?'Поехали! Справа педали: держи «Газ», чтобы ехать, и «Тормоз», чтобы остановиться или ехать назад. Слева руль: тяни его пальцем вбок.':'Поехали! W — газ, S — тормоз и назад, A и D — руль, E — выйти.')+(T.trailer&&st.trailer.owned&&!car.hitched?' Подъедь задом к прицепу, чтобы прицепить.':'')+(T.loader?' Ковш: ▼ опустить и набрать землю, ▲ поднять с землёй, «Высыпать»'+(touchUI?' — высыпать.':' (G) — высыпать. Клавиши F и R — вниз и вверх.'):''));
         render(true);
     }
     function exit(){

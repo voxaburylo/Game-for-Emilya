@@ -118,3 +118,7 @@ The nearest wild birds and the butterflies are Sketchfab models, converted to co
 - `butterfly.glb`: "Monarch Butterfly (Danaus plexippus) - Animated" by animalanimator. [Source](https://sketchfab.com/3d-models/monarch-butterfly-danaus-plexippus-animated-9682aebc9f93491b9cf1d0b2f021a87f)
 
 The bridge into town (`walk/city/viaduct.glb`) is a photo scan of the brick railway viaduct at Bernhardsthal (Austria) from Sketchfab ("Viadukt", author and licence still to be confirmed). Changed for the game: cut out of its surrounding ground, railing removed, simplified to 60k triangles and its texture re-baked to one 2048 px WebP.
+## Модель земли для техники (earth.js, раздел «Земля для техники»)
+Устройство земли (плотный и рыхлый слои, разрыхление ×1,25, осыпание до угла откоса по 8 соседям,
+обвал крутых стенок) переписано по образцу LiveDirt — https://github.com/Mohith26/livedirt,
+файл app/src/sim/heightfield.ts. Лицензия MIT, Copyright (c) 2026 Mohith Gajjela.

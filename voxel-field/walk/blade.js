@@ -7,10 +7,12 @@
 //    ещё раз ▼ — лопата копает глубже (2 ступени), на компьютере — клавиши F (вниз) и R (вверх);
 //  - едешь с опущенной лопатой: бугры выше лопаты срезаются, земля копится перед ней,
 //    ямы ниже лопаты засыпаются этой землёй — получается ровная площадка;
-//  - срезанная земля лежит перед лопатой настоящим валом (как в Spintires/MudRunner): вал растёт,
-//    осыпается в стороны и едет вперёд вместе с лопатой; ковш погрузчика сначала набирается (~1,2 м³);
-//    вал больше ~3,5 м³ ссыпается валиками по бокам, а машина с большим валом едет тяжелее;
-//  - подняла лопату — земля, что была перед ней, остаётся кучей. Так можно насыпать горку.
+//  - земля «настоящая» (earth.js, модель из LiveDirt): срезанная разрыхляется, сползает до ~34°,
+//    стенки ям круче ~55° обваливаются;
+//  - ковш погрузчика сначала набирается (~1 м³), дальше земля едет перед ним валом;
+//    ▲ поднимает ковш вместе с землёй — её можно отвезти, «Высыпать» (клавиша G) — высыпать где нужно;
+//  - у лопаты трактора вся земля едет перед ней валом; подняла лопату — вал остаётся кучей;
+//  - вал больше ~3,5 м³ ссыпается валиками по бокам, а машина с большим валом едет тяжелее.
 // Землю лопата меняет только в долине участков, и не трогает дороги, мосты, дома, грядки и деревья.
 // Всё, что сделано одним проходом (опустил → поднял), отменяется кнопкой «Отменить» в стройке.
 //
@@ -19,7 +21,7 @@
 const bladeRules=Object.freeze({
     price:150,
     width:2.7,          // ширина лопаты, м (трактор ~2,1 м)
-    capacity:1.2,       // сколько земли помещается в ковше погрузчика, м³
+    capacity:1.0,       // сколько земли помещается в ковше погрузчика, м³ (у JCB 3CX ковш ~1 м³)
     hold:.15,           // сколько земли «прилипает» к лопате; остальное лопата толкает валом по земле
     push:3.5,           // самый большой вал перед лопатой/ковшом, м³; больше — ссыпается по бокам
     raised:.5,          // на сколько поднята лопата над землёй в транспортном положении
@@ -126,6 +128,11 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         if(level<0)return;
         if(level>0){level--;ui.sync();return;}
         level=-1;
+        if(loaderMode()){
+            berm=0;earth.bladeCommit(true);dirty=false;save();ui.sync();
+            if(st.carry>.05)message('Ковш поднят, в нём '+st.carry.toFixed(1).replace('.',',')+' м³ земли. Отвези и нажми «Высыпать» (G).');
+            return;
+        }
         // земля перед лопатой остаётся кучей
         if(st.carry>.02){
             const e=edgeWorld(o),f=.55+Math.sqrt(st.carry)*.3;
@@ -135,7 +142,17 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         }
         berm=0;earth.bladeCommit(true);dirty=false;save();ui.sync();
     }
+    // Высыпать ковш погрузчика: земля сыплется из ковша вперёд и сама осыпается конусом.
+    function dump(o){
+        if(!loaderMode()||st.carry<.03)return;
+        const e=edgeWorld(o),f=.3;
+        const v=earth.dumpBlade(e.x+Math.sin(o.yaw)*f,e.z+Math.cos(o.yaw)*f,st.carry,width());
+        if(!v){message('Здесь высыпать нельзя: дорога, дом, грядка или не долина.');return;}
+        message('Высыпали '+st.carry.toFixed(1).replace('.',',')+' м³ земли.');
+        st.carry=0;show=Math.min(show,st.carry);earth.bladeCommit(true);dirty=false;save();ui.sync();
+    }
     function stop(o){if(level>=0)raise(o);else{earth.bladeCommit(true);}}
+    function settle(dt){if(earth.soilStep?.(dt))dirty=true;}
 
     // Сколько тянет трактор: с полной лопатой и когда она режет землю — тяжелее.
     function drag(){
@@ -188,7 +205,8 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         if(!bucketSoil){bucketSoil=mound.clone();bucketSoil.material=soilMat;node.add(bucketSoil);}
         show+=(st.carry-show)*Math.min(1,dt*6);
         bucketSoil.visible=show>.02;
-        if(bucketSoil.visible){const q=Math.sqrt(show/B.capacity);bucketSoil.scale.set(1.05*Math.min(1,.5+q),.1+.45*q,.25+.2*q);bucketSoil.position.set(0,-1.45+.1*q,2.55);}
+        // внутри ковша (в осях стрелы): ширина ±1,14, дно y≈−1,62, задняя стенка z≈2,0, кромка z≈3,1
+        if(bucketSoil.visible){const q=Math.sqrt(Math.min(1,show/B.capacity));bucketSoil.scale.set(Math.min(1.02,.6+.45*q),.12+.8*q,.32+.28*q);bucketSoil.position.set(0,-1.58,2.5);}
         housekeeping(dt,o,driving);
     }
     // Общая часть: срезать/засыпать землю под кромкой. Возвращает точку кромки, землю под ней и высоту кромки.
@@ -240,6 +258,7 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         }
     }
     function housekeeping(dt,o,driving){
+        settle(dt);
         if(dirty&&(commitClock+=dt)>.2){commitClock=0;earth.bladeCommit(false);}
         if(dirty&&(saveClock+=dt)>3){saveClock=0;earth.bladeSave();save();}
         if(!driving&&level>=0)raise(o);
@@ -269,6 +288,8 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
  background:var(--ui-paper,#fffbf2);color:var(--ui-ink,#22362b);box-shadow:0 4px 12px #0005;display:grid;place-items:center}
 #blade-lever button:active{transform:scale(.92)}
 #blade-lever button:disabled{opacity:.45}
+#blade-lever button[hidden]{display:none}
+#blade-lever .dump{background:#c9792f;color:#fff}
 #blade-lever svg{width:62%;height:62%}
 #blade-lever .gauge{position:relative;width:calc(clamp(64px,12.5vmin,100px)*.66);height:54px;border-radius:12px;background:#203b32dc;overflow:hidden}
 #blade-lever .gauge i{position:absolute;left:8px;right:8px;height:9px;border-radius:3px;background:#c9792f;box-shadow:inset 0 -3px 0 #0003;transition:bottom .25s}
@@ -286,10 +307,11 @@ body.keys-drive #blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) +
     const lever=document.createElement('div');lever.id='blade-lever';lever.hidden=true;
     lever.innerHTML='<button type="button" class="up" aria-label="Поднять лопату">'+arrow('M5 15l7-7 7 7')+'</button>'+
         '<div class="gauge" aria-hidden="true"><u style="bottom:38%"></u><b></b><i></i></div>'+
-        '<button type="button" class="down" aria-label="Опустить лопату">'+arrow('M5 9l7 7 7-7')+'</button>';
+        '<button type="button" class="down" aria-label="Опустить лопату">'+arrow('M5 9l7 7 7-7')+'</button>'+
+        '<button type="button" class="dump" aria-label="Высыпать ковш"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h11l-2 7H5z"/><path d="M14 7l4-3"/><path d="M8 17l-1 3M11 17l0 4M14 16l2 3"/></svg></button>';
     document.body.append(lever);
     let current=null;
-    for(const [cls,fn] of [['up',()=>raise(current)],['down',()=>lower(current)]]){
+    for(const [cls,fn] of [['up',()=>raise(current)],['down',()=>lower(current)],['dump',()=>dump(current)]]){
         const b=lever.querySelector('.'+cls);
         b.addEventListener('pointerdown',ev=>{ev.preventDefault();ev.stopPropagation();if(current)fn();try{navigator.vibrate?.(10);}catch{}});
         b.addEventListener('contextmenu',ev=>ev.preventDefault());
@@ -302,6 +324,7 @@ body.keys-drive #blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) +
             lever.querySelector('.gauge i').style.bottom=pos+'%';
             lever.querySelector('.gauge b').style.height=Math.round(Math.min(1,(st.carry+berm)/((loaderMode()?B.capacity:B.hold)+B.push))*100)+'%';
             lever.querySelector('.up').disabled=level<0;lever.querySelector('.down').disabled=level>=B.steps.length-1;
+            const d=lever.querySelector('.dump');d.hidden=!loaderMode();d.disabled=st.carry<.03;
         }
     };
     let syncClock=0;
@@ -313,7 +336,7 @@ body.keys-drive #blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) +
         if(group.parent!==obj){obj.add(group);group.position.set(0,B.raised,z);}
         obj.updateMatrixWorld(true);bladeVisual(0);
     }
-    return {get debug(){return {boom,lift,level,tw:tw.toArray()};},group,rules:B,park,update(dt,o,obj,v,driving){update(dt,o,obj,v,driving);tick(dt);},lower,raise,stop,drag,ui,
+    return {get debug(){return {boom,lift,level,tw:tw.toArray()};},group,rules:B,park,update(dt,o,obj,v,driving){update(dt,o,obj,v,driving);tick(dt);},lower,raise,dump,stop,drag,ui,
         get owned(){return st.owned;},get usable(){return usable();},buy(){st.owned=true;save();},
         get level(){return level;},get carry(){return st.carry;},get load(){return st.carry+berm;}};
 }
