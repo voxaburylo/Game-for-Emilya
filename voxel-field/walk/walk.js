@@ -6,10 +6,32 @@ const stick = pad.querySelector('i');
 const hint = document.querySelector('#hint');
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
-async function getAsset(url) {
-    const response = await fetch(url);
-    if (!response.ok) throw new Error('Не удалось загрузить ' + url);
-    return response;
+async function getAsset(url,format='json') {
+    const controller=new AbortController();
+    const timer=setTimeout(()=>controller.abort(),20000);
+    try{
+        const response=await fetch(url,{signal:controller.signal});
+        if(!response.ok)throw new Error('Не удалось загрузить '+url);
+        // Keep the timeout active while the body is streaming.
+        return await response[format]();
+    }catch(error){
+        if(controller.signal.aborted)throw new Error('Истекло время ожидания файла '+url+'.');
+        throw error;
+    }finally{clearTimeout(timer);}
+}
+
+function recovery(message){
+    statusBox.hidden=false;
+    document.querySelector('#load-stage').textContent=message;
+    if(statusBox.querySelector('button'))return;
+    const retry=document.createElement('button');
+    retry.textContent='Повторить';retry.onclick=()=>location.reload();
+    statusBox.append(document.createElement('br'),retry);
+    if(location.hash!=='#map'){
+        const map=document.createElement('button');
+        map.textContent='Открыть карту';map.onclick=()=>location.replace('#map');
+        statusBox.append(map);
+    }
 }
 
 function geometry(buffer) {
@@ -303,7 +325,7 @@ async function mapWalk(world,earth,poses) {
     const logIcon=new Image();logIcon.src='models/wood-log.webp';
     const axeIcon=new Image();axeIcon.src='models/wood-axe.webp';
     const motion=new Image();motion.src='map-motion.webp';
-    const [tackle]=await Promise.all([getAsset('map-tackle.json').then(r=>r.json()),sprites.decode(),atlas.decode(),motion.decode()]);
+    const [tackle]=await Promise.all([getAsset('map-tackle.json'),sprites.decode(),atlas.decode(),motion.decode()]);
     const animalRows={husky:4,horse:5,deer:6,stag:7,fox:8,wolf:9};
     const cycles={idle:0,walk:1,run:2,browse:3};
     let stridePhase=0,swimPhase=0,facing=1;
@@ -629,8 +651,13 @@ async function play() {
     warmStart();
     const chosen=await ResidentChoice.choose();
     const stage=document.querySelector('#load-stage');
+    // Third-party texture and actor loaders can stall independently of fetch.
+    const slowStart=setTimeout(()=>{
+        if(!statusBox.hidden&&!statusBox.querySelector('button'))
+            recovery('Загрузка затянулась. Можно подождать или повторить попытку.');
+    },45000);
     stage.textContent='Загружаем участок…';
-    const world = await (await getAsset('valley.json')).json();
+    const world = await getAsset('valley.json');
     shapeMeadow(world);
     // Пологие берега реки (river.js) — до площадок, чтобы они считались по новым берегам.
     softenBanks(world);
@@ -640,7 +667,7 @@ async function play() {
     if(typeof cityPlan!=='undefined')cityPlan.levelHomeRoads(world);
     world.frontier=createFrontier(world);
     const earth=forestEarth(world);globalThis.walkEarth=earth;
-    const poses=(await (await getAsset('models/tool-poses.json')).json())[chosen];
+    const poses=(await getAsset('models/tool-poses.json'))[chosen];
     if(window.location.hash==='#map')return mapWalk(world,earth,poses);
     const mobile=mobileViewport()||(limitedGraphicsDevice()&&graphicsMode()!=='high');
     let renderer;
@@ -652,9 +679,11 @@ async function play() {
         return mapWalk(world,earth,poses);
     }
     enableLegacySkinning(THREE,renderer);
+    let lost=false;
     renderer.domElement.addEventListener('webglcontextlost',event=>{
         event.preventDefault();
-        window.location.replace('#map');
+        lost=true;
+        recovery('Прервана работа 3D. Перезапустите игру или откройте карту.');
     },{once:true});
     const graphics=attachRenderQuality(renderer,host,mobile);
     // Real sun shadows: a soft shadow map that travels with the resident.
@@ -984,7 +1013,7 @@ ${paint.bedShader}
     };
     await Promise.all([...groups.keys()].map(async type=>{
         const skin=type.startsWith('wild_')?'wild_plants':type;
-        const [file,map]=await Promise.all([getAsset(type+'.mesh').then(r=>r.arrayBuffer()),texture(type==='wild_bush'?'models/forest-oak.webp':type.startsWith('forest_')?'models/forest-'+type.slice(7)+'.webp':type!=='wild_rock'?'models/wild-plants.webp':'models/rock.webp')]);
+        const [file,map]=await Promise.all([getAsset(type+'.mesh','arrayBuffer'),texture(type==='wild_bush'?'models/forest-oak.webp':type.startsWith('forest_')?'models/forest-'+type.slice(7)+'.webp':type!=='wild_rock'?'models/wild-plants.webp':'models/rock.webp')]);
         // Tree crowns already carry a back for every leaf card. Drawing both sides of
         // both copies made lit and shaded leaves fight for the same pixels and flicker.
         const model=geometry(file);
@@ -1811,6 +1840,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const body=createBodyPhysics({floor,steps:()=>furniture.steps?.()||[]});
     globalThis.walkBody=body;
     function frame(now) {
+        if(lost)return;
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;fieldWind.update(elapsed);
         furniture.update();syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update();net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
@@ -2149,6 +2179,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(!worldPaused)drawWorld();
         requestAnimationFrame(frame);
     }
+    clearTimeout(slowStart);
+    if(lost)return;
     frame(performance.now());statusBox.hidden=true;
     // Новичок сначала выбирает участок. У кого участок уже есть, тот сразу у своего дома.
     // Если сервер участков пока не ответил (нет интернета), не предлагаем «новый» участок:
@@ -2168,8 +2200,4 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // их 8 МБ моделей не задерживают первый кадр.
     setTimeout(()=>animals.forEach(a=>{spawn(a.type).then(actor=>{a.actor=actor;}).catch(()=>{});}),600);
 }
-play().catch(err=>{
-    statusBox.hidden=false;
-    document.querySelector('#load-stage').textContent='Не удалось открыть тропу. '+err.message;
-    const reload=document.createElement('button');reload.textContent='Повторить';reload.onclick=()=>location.reload();statusBox.append(document.createElement('br'),reload);
-});
+play().catch(err=>recovery('Не удалось открыть тропу. '+(err?.message||'Проверьте соединение.')));
