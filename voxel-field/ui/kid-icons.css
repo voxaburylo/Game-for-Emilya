@@ -61,3 +61,51 @@ body:is(.home-picking,.city-dev) #top-chips{display:none}
 
 /* ---------- Выбор участка: игра под окном не мешает ---------- */
 body.home-picking :is(#goals-toggle,#hero-toggle,#family-bar,#life-menu,#gardening,#pad,#mood-bubble){visibility:hidden!important}
+
+/* ==========================================================================
+   Подсказки картинками (kid-hints.js): картинка слева, палец-жест, цвет
+   ========================================================================== */
+[data-art="kid-tractor"]{--sheet:url(icons/tractor.webp);--grid:contain;--col:50%;--row:50%}
+[data-art="kid-mushroom"]{--sheet:url(../walk/models/harvest-porcini.png);--grid:contain;--col:50%;--row:50%}
+html body #hint.kh,html body #quest-toast.kh{display:flex;align-items:center;gap:12px;text-align:left;pointer-events:auto;cursor:pointer;
+    padding:8px 14px 8px 8px!important;min-height:64px}
+html body #hint.kh[hidden],html body #quest-toast.kh[hidden]{display:none!important}
+html body #hint.kh[data-art]::before,html body #quest-toast.kh[data-art]::before{--icon-size:52px;flex:none;border-radius:12px;
+    background-color:#fffaf0;box-shadow:0 0 0 3px #fffaf0;background-origin:content-box;padding:3px;box-sizing:content-box}
+html body #quest-toast.kh[data-art]{display:grid!important;grid-template-columns:auto 1fr;column-gap:12px;row-gap:2px;align-items:center}
+html body #quest-toast.kh[data-art]::before{grid-row:1/3;grid-column:1}
+html body #quest-toast.kh[data-art]>b{grid-column:2;align-self:end}
+html body #quest-toast.kh[data-art]>span{grid-column:2;align-self:start}
+/* получилось / не получилось */
+html body #hint.kh.kh-good,html body #quest-toast.kh.kh-good{box-shadow:0 0 0 3px #4caf63,var(--ui-shadow-float)!important}
+html body #hint.kh.kh-bad{box-shadow:0 0 0 3px #e0503d,var(--ui-shadow-float)!important;background:#4a1f1ae8!important}
+html body #hint.kh.kh-bad.kh-pop{animation:kh-shake .45s ease-in-out 1}
+@keyframes kh-shake{0%,100%{translate:0}20%{translate:-7px}40%{translate:7px}60%{translate:-5px}80%{translate:4px}}
+/* палец: нажать / провести */
+html body #hint.kh[data-move=tap]::after,html body #hint.kh[data-move=swipe]::after,html body #hint.kh[data-move=stick]::after{
+    content:"👆";flex:none;font-size:30px;line-height:1;margin-left:2px;filter:drop-shadow(0 2px 2px #0006)}
+html body #hint.kh[data-move=tap]::after{animation:kh-tap 1.1s ease-in-out infinite}
+html body #hint.kh[data-move=swipe]::after,html body #hint.kh[data-move=stick]::after{animation:kh-swipe 1.6s ease-in-out infinite}
+@keyframes kh-tap{0%,100%{transform:translateY(0) scale(1)}45%{transform:translateY(6px) scale(.88)}55%{transform:translateY(6px) scale(.88)}}
+@keyframes kh-swipe{0%{transform:translateX(-10px) rotate(-10deg);opacity:.4}50%{opacity:1}100%{transform:translateX(16px) rotate(10deg);opacity:.4}}
+@media (prefers-reduced-motion:reduce){html body #hint.kh::after{animation:none!important}}
+@media (max-width:640px){html body #hint.kh[data-art]::before{--icon-size:44px}html body #hint.kh{min-height:56px;gap:9px}}
+@media (max-height:460px){html body #hint.kh[data-art]::before{--icon-size:36px}html body #hint.kh{min-height:44px}}
+
+/* ---------- Значок «кто в игре» вместо слов ---------- */
+html body #net-badge[data-net]{font-size:0!important;display:inline-flex;align-items:center;gap:4px;padding:3px 12px 3px 4px!important;min-height:40px}
+html body #net-badge[data-net]::before{content:"";width:34px;height:34px;flex:none;background:url(icons/heroes.webp) center/contain no-repeat}
+html body #net-badge[data-net=on]::after{content:attr(data-count) " ＋";font-size:16px;font-weight:800;color:var(--ui-primary,#2f6f4f)}
+html body #net-badge[data-net=off]{padding:3px 8px 3px 4px!important;opacity:.75}
+html body #net-badge[data-net=off]::before{filter:grayscale(1)}
+html body #net-badge[data-net=off]::after{content:"✕";font-size:15px;font-weight:900;color:#c0392b}
+html body #net-badge[data-net=wait]::after{content:"…";font-size:18px;font-weight:800}
+html body #net-badge[data-net=copied]::after{content:"🔗✓";font-size:16px}
+/* картинки у заданий в окне «Задачи» */
+#goals-panel .quest-now.kh-q{display:flex;align-items:center;gap:10px}
+#goals-panel .quest-now.kh-q::before{--icon-size:44px;border-radius:10px;background-color:#fffaf0}
+#goals-panel .quest-daily li>span.kh-q{display:inline-flex;align-items:center;gap:8px}
+#goals-panel .quest-daily li>span.kh-q::before{--icon-size:32px}
+#goals-panel .quest-chain summary>span.kh-q::before{display:none}
+/* всплывашка не закрывает открытое меню или окно — уходит под него */
+body:has(#life-menu[open],#goals-panel:not([hidden]),#hero-panel:not([hidden])) #quest-toast{z-index:2!important}

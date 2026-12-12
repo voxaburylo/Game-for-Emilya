@@ -47,8 +47,18 @@
         for(const id of order){const el=document.getElementById(id);if(!el||el.parentElement!==dock)continue;
             if(prev?prev.nextSibling!==el:dock.firstChild!==el)dock.insertBefore(el,prev?prev.nextSibling:dock.firstChild);prev=el;}
     }
+    // «🌐 В игре: 3 · Пригласить» → картинка-человечки и цифра; «Нет связи» → серый значок.
+    function fixNet(){
+        const b=document.getElementById('net-badge');if(!b)return;
+        const t=b.textContent||'',m=t.match(/В игре:\s*(\d+)/);
+        const state=m?'on':/Нет связи/i.test(t)?'off':/скопирована/i.test(t)?'copied':'wait';
+        if(b.dataset.net!==state)b.dataset.net=state;
+        const n=m?m[1]:'';if(b.dataset.count!==n)b.dataset.count=n;
+        const title=m?`Сейчас в игре: ${n}. Нажми, чтобы позвать друга (ссылка скопируется)`:state==='off'?'Нет связи с сервером: играешь один':t.trim();
+        if(b.title!==title){b.title=title;b.setAttribute('aria-label',title);}
+    }
     let queued=false;
-    function run(){queued=false;try{fixMenu();fixChips();}catch(e){console.warn('kid-icons',e);}}
+    function run(){queued=false;try{fixMenu();fixChips();fixNet();}catch(e){console.warn('kid-icons',e);}}
     const later=()=>{if(!queued){queued=true;requestAnimationFrame(run);}};
     new MutationObserver(later).observe(document.body,{childList:true,subtree:true,characterData:true});
     run();
