@@ -883,7 +883,7 @@ ${paint.bedShader}
     };
     await Promise.all([...groups.keys()].map(async type=>{
         const skin=type.startsWith('wild_')?'wild_plants':type;
-        const [file,map]=await Promise.all([getAsset(type+'.mesh').then(r=>r.arrayBuffer()),texture(type==='wild_bush'?'models/forest-oak.webp':type.startsWith('forest_')?'models/forest-'+type.slice(7)+'.webp':type!=='wild_rock'?'models/wild-plants.webp':'../district/textures/district_'+skin+'.png')]);
+        const [file,map]=await Promise.all([getAsset(type+'.mesh').then(r=>r.arrayBuffer()),texture(type==='wild_bush'?'models/forest-oak.webp':type.startsWith('forest_')?'models/forest-'+type.slice(7)+'.webp':type!=='wild_rock'?'models/wild-plants.webp':'models/rock.webp')]);
         // Tree crowns already carry a back for every leaf card. Drawing both sides of
         // both copies made lit and shaded leaves fight for the same pixels and flicker.
         const model=geometry(file);
@@ -896,6 +896,8 @@ ${paint.bedShader}
             model.setIndex(order); side=THREE.FrontSide;
         }
         const entries=groups.get(type), mesh=new THREE.InstancedMesh(model,cutout(map,side),entries.length);
+        // Rocks: a real scanned-looking boulder (Sketchfab «Low poly Rock pack») with its relief map.
+        if(type==='wild_rock')texture('models/rock-normal.webp').then(n=>{n.colorSpace=THREE.NoColorSpace;n.needsUpdate=true;mesh.material.normalMap=n;mesh.material.alphaTest=0;mesh.material.color.setScalar(1.45);mesh.material.needsUpdate=true;});
         templates.set(type,mesh);
         const isTree=type.startsWith('forest_');
         model.computeBoundingBox();

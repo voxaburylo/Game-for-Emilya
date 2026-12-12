@@ -91,15 +91,18 @@ function bankPlantPatch(world,earth,ground){
     for(const [x,z,kind] of world.plants){
         if(kind.startsWith('forest_')||kind==='wild_rock')blocked.add(Math.round(x)+','+Math.round(z));
     }
-    function plant(x,z,kind,planted){
+    function plant(x,z,kind,planted,height=1){
         const seed=hash(x,z,19),size=(kind==='cattail'?1.27:1.1)*(.87+.25*seed);
-        return {x,z,kind,size,seed,planted};
+        // Wild waterside patches mix cattails with two real plants (Sketchfab «Underwater plant pack»):
+        // sedge, and arrowhead only where the ground is wet.
+        const pick=hash(x,z,31),variant=kind!=='cattail'||planted?kind:pick<.2&&height<.15?'arrowhead':pick<.35?'sedge':'cattail';
+        return {x,z,kind,size,seed,planted,variant};
     }
     for(let row=1;row<world.depth-1;row++)for(let col=1;col<world.width-1;col++){
         const x=world.x+col,z=world.z+row;
         if(Math.abs(x-world.trail[row])<1.35||blocked.has(x+','+z))continue;
         const height=surveyHeight(field,x,z)-riverLevel,seed=hash(x,z,72);
-        if(height>-.22&&height<.46&&seed<.26)wild.push(plant(x,z,'cattail',false));
+        if(height>-.22&&height<.46&&seed<.26)wild.push(plant(x,z,'cattail',false,height));
         else if(height>.48&&sandMargin(x,z,height+riverLevel)>.15&&world.turf[row*world.width+col]!=='0'&&seed<.045)
             wild.push(plant(x,z,'tuft',false));
     }
@@ -172,16 +175,47 @@ function createBankFoliage(THREE,scene,nearby){
         const mesh=new THREE.InstancedMesh(bankGeometry(THREE,kind==='cattail'),material,240);
         mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);pools[kind]=mesh;
     }
+    // Near the resident the waterside plants are real 3D models with photo leaves;
+    // further away the light hand-made rosettes stand in for them.
+    const mobile=matchMedia('(pointer: coarse)').matches,near=mobile?9:14,cap=mobile?14:36;
+    const models={sedge:[['1',1]],arrowhead:[['2',1]]},modelPools={};
+    const loader=new THREE.TextureLoader();
+    for(const [variant,parts] of Object.entries(models))modelPools[variant]=parts.map(([part])=>{
+        const mesh=new THREE.InstancedMesh(new THREE.BufferGeometry(),new THREE.MeshLambertMaterial({side:THREE.DoubleSide}),cap);
+        mesh.count=0;mesh.visible=false;mesh.frustumCulled=false;scene.add(mesh);
+        const url='models/reeds/'+variant+'-'+part;
+        fetch(url+'.mesh').then(r=>r.arrayBuffer()).then(buffer=>{
+            const [count,indices]=new Uint32Array(buffer,0,2),data=new Float32Array(buffer,8,count*8),g=new THREE.BufferGeometry();
+            const packed=new THREE.InterleavedBuffer(data,8);
+            g.setAttribute('position',new THREE.InterleavedBufferAttribute(packed,3,0));
+            g.setAttribute('normal',new THREE.InterleavedBufferAttribute(packed,3,3));
+            g.setAttribute('uv',new THREE.InterleavedBufferAttribute(packed,2,6));
+            g.setIndex(new THREE.BufferAttribute(new Uint16Array(buffer,8+count*32,indices),1));
+            const map=loader.load(url+'.webp');map.colorSpace=THREE.SRGBColorSpace;map.flipY=false;
+            mesh.material=fieldWind.material(new THREE.MeshLambertMaterial({map,side:THREE.DoubleSide}),'.10*position.y*position.y');
+            mesh.geometry.dispose();mesh.geometry=g;previous=null;
+        }).catch(()=>{});
+        return mesh;
+    });
     const pose=new THREE.Object3D();let previous=null;
     return (x,z)=>{
         const plants=nearby(x,z,29);if(plants===previous)return;previous=plants;
         for(const mesh of Object.values(pools))mesh.count=0;
+        for(const list of Object.values(modelPools))for(const mesh of list)mesh.count=0;
         for(const p of plants){
-            const mesh=pools[p.kind];
-            pose.position.set(p.x,p.y,p.z);pose.rotation.y=p.seed*6.283;pose.scale.setScalar(p.size);
-            pose.updateMatrix();mesh.setMatrixAt(mesh.count++,pose.matrix);
+            const variant=p.variant||p.kind,list=modelPools[variant];
+            pose.position.set(p.x,p.y,p.z);pose.rotation.y=p.seed*6.283;
+            if(list&&list[0].count<cap&&Math.hypot(p.x-x,p.z-z)<near&&list[0].geometry.index){
+                pose.scale.setScalar(p.size*(variant==='sedge'?1.25:1.6));pose.updateMatrix();
+                for(const mesh of list)mesh.setMatrixAt(mesh.count++,pose.matrix);
+                continue;
+            }
+            if(variant==='arrowhead')continue;
+            const mesh=pools[variant==='sedge'?'tuft':p.kind];
+            pose.scale.setScalar(p.size);pose.updateMatrix();mesh.setMatrixAt(mesh.count++,pose.matrix);
         }
         for(const mesh of Object.values(pools)){mesh.visible=mesh.count>0;mesh.instanceMatrix.needsUpdate=true;}
+        for(const list of Object.values(modelPools))for(const mesh of list){mesh.visible=mesh.count>0;mesh.instanceMatrix.needsUpdate=true;}
     };
 }
 function drawBankFoliage(ctx,plants,angle){
