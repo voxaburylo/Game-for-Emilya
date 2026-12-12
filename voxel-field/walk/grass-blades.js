@@ -35,7 +35,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs}){
     tuft.setIndex(idx);
     const material=new THREE.MeshLambertMaterial({color:0xffffff,side:THREE.DoubleSide});
     const centre={value:new THREE.Vector3()},thin={value:new THREE.Vector3(thinFrom,thinTo,thinFloor)};
-    material.customProgramCacheKey=()=>'grass-blades-2';
+    material.customProgramCacheKey=()=>'grass-blades-3';
     material.onBeforeCompile=shader=>{
         fieldWind.shaderAir(shader);
         Object.assign(shader.uniforms,{walker,grassCentre:centre,grassThin:thin});
@@ -47,16 +47,20 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs}){
             // Thin out smoothly with distance: tufts with a high rank shrink away first.
             float keep=1.-(1.-grassThin.z)*smoothstep(grassThin.x,grassThin.y,far);
             fade*=1.-smoothstep(keep-.12,keep,grassReach.y);
-            vec2 away=root-walker.xz;
-            float d=length(away);
-            float push=(1.-smoothstep(.08,.5,d))*step(abs(walker.y-instanceMatrix[3].y),1.2);
-            // Work in world space first. Two randomly rotated tufts bend in the same gust.
-            float lag=fract(grassReach.x*2.31)-.5;
-            vec2 wind=airAt(root+vec2(lag,(uv.x-.5)*.65))*mix(.82,1.12,uv.x);
-            vec2 offset=wind*.05*uv.y*uv.y+away/max(d,.05)*push*.08*uv.y;
-            transformed.x+=dot(offset,normalize(instanceMatrix[0].xz));
-            transformed.z+=dot(offset,normalize(instanceMatrix[2].xz));
-            transformed.y-=(.04*push+.01*dot(wind,wind))*uv.y*uv.y;
+            // Only the tip moves. Skip gust noise for both anchored vertices
+            // and for tufts which have already faded to a point.
+            if(uv.y>0. && fade>0.){
+                vec2 away=root-walker.xz;
+                float d=length(away);
+                float push=(1.-smoothstep(.08,.5,d))*step(abs(walker.y-instanceMatrix[3].y),1.2);
+                // Work in world space first. Two randomly rotated tufts bend in the same gust.
+                float lag=fract(grassReach.x*2.31)-.5;
+                vec2 wind=airAt(root+vec2(lag,(uv.x-.5)*.65))*mix(.82,1.12,uv.x);
+                vec2 offset=wind*.05*uv.y*uv.y+away/max(d,.05)*push*.08*uv.y;
+                transformed.x+=dot(offset,normalize(instanceMatrix[0].xz));
+                transformed.z+=dot(offset,normalize(instanceMatrix[2].xz));
+                transformed.y-=(.04*push+.01*dot(wind,wind))*uv.y*uv.y;
+            }
             transformed.xz=mix(grassRoot,transformed.xz,fade);
             transformed.y*=fade;`);
         shader.fragmentShader='varying vec2 bladeUv;\n'+shader.fragmentShader
@@ -127,17 +131,27 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs}){
             const a=ch.data;
             for(let o=0;o<a.length&&n<capacity;o+=STRIDE){
                 const dx=a[o+12]-sx,dz=a[o+14]-sz,d2=dx*dx+dz*dz;
-                const reach=a[o+19]+guard;
-                if(d2>reach*reach||d2>reach2)continue;
+                if(d2>reach2)continue;
+                // The centre visits a square, not the whole circumscribed disk.
+                // Keep a small margin for float rounding at the snap boundary.
+                const ax=Math.max(0,Math.abs(dx)-snap*.5-.02),az=Math.max(0,Math.abs(dz)-snap*.5-.02);
+                const closest2=ax*ax+az*az;
+                if(closest2>a[o+19]*a[o+19])continue;
                 // Rank culling: hidden in the shader everywhere this layout can be seen from.
                 const rank=a[o+20];
-                if(rank>thinFloor&&d2>near2&&rank>keepAt(Math.sqrt(d2)-guard))continue;
+                if(rank>thinFloor&&d2>near2&&rank>keepAt(Math.sqrt(closest2)))continue;
                 const at=n*16;for(let k=0;k<16;k++)m[at+k]=a[o+k];
                 c[n*3]=a[o+16];c[n*3+1]=a[o+17];c[n*3+2]=a[o+18];
                 r[n*2]=a[o+19];r[n*2+1]=a[o+20];n++;
             }
         }
-        mesh.count=n;reaches.needsUpdate=true;mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;
+        mesh.count=n;
+        for(const attr of [reaches,mesh.instanceMatrix,mesh.instanceColor]){
+            // The next layout replaces the whole live prefix, including any
+            // pending changes from before the previous render.
+            attr.clearUpdateRanges();
+            if(n){attr.addUpdateRange(0,n*attr.itemSize);attr.needsUpdate=true;}
+        }
     }
     function layout(px,pz){
         centre.value.set(px,0,pz);

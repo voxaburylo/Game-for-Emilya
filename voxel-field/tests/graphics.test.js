@@ -211,3 +211,45 @@ test('WebGL 1 использует размер текстуры текущег�
     }
     assert.deepEqual(widths,[4,4,20,20,16,16]);
 });
+
+test('Буферы травы охватывают все активные пучки после смены участка и расчистки',()=>{
+    for(const mobile of [true,false]){
+        let density=1;
+        const g=ctx.createGrassBlades(THREE,{scene:new THREE.Scene(),mobile,
+            ground:()=>0,allow:()=>density,walker:{value:new THREE.Vector3()},budgetMs:Infinity});
+        const m=g.mesh;
+        for(const d of [1,.4,0,1]){
+            density=d;g.forget();g.update(-5.01,6.999);
+            assert.equal(m.count>0,d>0);
+            for(const attr of [m.instanceMatrix,m.instanceColor,m.geometry.attributes.grassReach]){
+                assert.ok(m.count<attr.count);
+                assert.deepEqual(attr.updateRanges,d?[{start:0,count:m.count*attr.itemSize}]:[]);
+            }
+        }
+    }
+});
+
+test('Рыбалка освобождает свои текстуры и материалы один раз даже при поздней загрузке неба',()=>{
+    const pending=[],textures=[],materials=[];
+    const T={...THREE,TextureLoader:class{
+        load(url,done){
+            const tex=new THREE.Texture();
+            tex.addEventListener('dispose',()=>textures.push(tex));
+            if(done)pending.push(()=>done(tex));
+            return tex;
+        }
+    }};
+    const context=vm.createContext({THREE:T});
+    vm.runInContext(fs.readFileSync(path.join(WALK,'fishing-water.js'),'utf8'),context);
+    const weather=vm.runInContext('FishingWeather.sunny',context);
+    for(let i=0;i<3;i++){
+        const scene=new T.Scene(),renderer={capabilities:{isWebGL2:true,maxTextureSize:4096},
+            extensions:{has:()=>false},getDrawingBufferSize:s=>s.set(390,844)};
+        const world=context.createFishingWorld(T,{scene,renderer,weather,camera:new T.PerspectiveCamera(),economy:true});
+        for(const m of [world.sky,world.water,world.bed])m.material.addEventListener('dispose',()=>materials.push(m.material));
+        world.dispose();world.dispose();
+    }
+    pending.forEach(f=>f());
+    assert.equal(textures.length,12);assert.equal(new Set(textures).size,12);
+    assert.equal(materials.length,9);assert.equal(new Set(materials).size,9);
+});

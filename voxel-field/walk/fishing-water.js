@@ -71,6 +71,7 @@ function fishingWaveHeight(x,z,t,wind){
 
 function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,base='fishing/'}){
     const W=weather;
+    let disposed=false;
     const loader=new THREE.TextureLoader();
     // Большая панорама нужна для неба, но для освещения металла хватит
     // размытой копии. Ограничиваем размер до первой отправки на видеокарту.
@@ -82,6 +83,7 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
         return c;
     }
     const skyMap=loader.load(base+'sky-'+W.sky+'.jpg',tex=>{
+        if(disposed)return;
         tex.image=fitSky(tex.image,Math.min(renderer.capabilities.maxTextureSize,economy?2048:4096));
     });
     skyMap.wrapS=THREE.RepeatWrapping;skyMap.minFilter=THREE.LinearMipmapLinearFilter;skyMap.anisotropy=4;
@@ -364,7 +366,17 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
             renderer.render(scene,camera);renderer.setRenderTarget(null);
             camera.layers.mask=mask;water.visible=true;sky.visible=true;
         },
-        dispose(){refraction.dispose();environment?.dispose();skyMap.dispose();normals.dispose();scene.traverse(o=>{o.geometry?.dispose();});}
+        dispose(){
+            if(disposed)return;
+            disposed=true;
+            if(environment&&scene.environment===environment.texture)scene.environment=null;
+            refraction.dispose();environment?.dispose();sun.shadow.dispose();
+            // These resources belong to this fishing session. Leave shared
+            // model textures and materials in the tackle cache alone.
+            for(const tex of [skyMap,normals,bedMap,bedMat.normalMap])tex.dispose();
+            for(const mat of [skyMat,waterMat,bedMat])mat.dispose();
+            scene.traverse(o=>{o.geometry?.dispose();});
+        }
     };
     return api;
 }
