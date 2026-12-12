@@ -19,6 +19,9 @@ const economyRules=Object.freeze({
     lowest:.6,           // но не дешевле 60% от обычной
     recoverSeconds:90,   // каждые 90 с рынок «забывает» одну проданную штуку
     hotBonus:1.5,        // товар дня продаётся в 1,5 раза дороже
+    // Копилка: деньги в ней каждый новый день немного растут.
+    piggyRate:.03,       // +3% в день
+    piggyCap:2000,       // проценты идут только на первые 2000 ₵ в копилке
 });
 
 // Мечты: большие цели. price — сколько примерно нужно накопить; done — сбылось ли.
@@ -44,7 +47,8 @@ function createEconomy(earth,{message}={}){
         paid:Math.max(0,state.paid|0),dream:economyDreams.some(d=>d.id===state.dream)?state.dream:null,
         done:Array.isArray(state.done)?state.done.filter(id=>economyDreams.some(d=>d.id===id)):[],
         today:state.today&&state.today.day===dayKey()?state.today:{day:dayKey(),earned:0,spent:0,bill:0},
-        ready:!!state.ready,market:state.market};
+        ready:!!state.ready,market:state.market,piggy:Math.max(0,state.piggy|0)};
+    const savings=()=>family.coins+(state.piggy||0);
     function save(){try{localStorage.setItem(storage,JSON.stringify(state));}catch{}}
     const emit=(type,detail={})=>dispatchEvent(new CustomEvent('economy',{detail:{type,...detail}}));
 
@@ -100,7 +104,7 @@ function createEconomy(earth,{message}={}){
         const land=readJSON('riverside.walk.land.v1')||{},shops=Object.values(land.shops||{});
         const homeExtra=(land.owned||[]).filter(id=>String(id).startsWith('home-')&&id!=='home-1-0').length;
         const coops=(readJSON('riverside.walk.farm.v1')?.coops||[]).length;
-        return {area,shops:shops.length,sellers:shops.filter(s=>s?.seller).length,restaurant:shops.some(s=>s?.kind==='food'),land:homeExtra,coops,coins:family.coins};
+        return {area,shops:shops.length,sellers:shops.filter(s=>s?.seller).length,restaurant:shops.some(s=>s?.kind==='food'),land:homeExtra,coops,coins:family.coins+state.piggy};
     }
     function billParts(s=assets()){
         const parts=[];
@@ -121,6 +125,10 @@ function createEconomy(earth,{message}={}){
         if(state.lastDay===today)return;
         const days=Math.max(0,Math.min(economyRules.maxDays,dayIndex(today)-dayIndex(state.lastDay)));
         state.lastDay=today;
+        if(state.piggy>0&&days>0){
+            let grow=0;for(let i=0;i<days;i++){const g=Math.floor(Math.min(state.piggy,economyRules.piggyCap)*economyRules.piggyRate);state.piggy+=g;grow+=g;}
+            if(grow>0){toast('🐷 Копилка выросла · +₵ '+grow,'теперь в копилке ₵ '+state.piggy);emit('piggy-grew',{amount:grow});}
+        }
         const bill=billTotal(billParts())*days;
         if(bill>0){state.pending+=bill;toast('🧾 Пришёл счёт за дом · ₵ '+bill,days>1?'за '+days+' '+word(days,'день','дня','дней')+' · свет, вода, налог на землю':'свет, вода, налог на землю');}
         save();
@@ -157,7 +165,7 @@ function createEconomy(earth,{message}={}){
         }
         const dream=economyDreams.find(d=>d.id===state.dream);
         if(dream){
-            const enough=family.coins>=dream.price;
+            const enough=savings()>=dream.price;
             if(enough&&!state.ready)toast(dream.emoji+' На мечту хватает!',dream.how,4500);
             if(enough!==state.ready){state.ready=enough;save();}
         }
@@ -182,6 +190,7 @@ function createEconomy(earth,{message}={}){
 #economy-panel .eco-dream.done{opacity:.6;cursor:default}
 #economy-panel .eco-dream i{font-style:normal;font-size:22px}
 #economy-panel .eco-dream small{display:block;color:#6a6f63;font-size:12px}
+#economy-panel .eco-pig{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}#economy-panel .eco-pig button{flex:1 1 40%;min-height:40px}
 #economy-panel progress{width:100%;height:10px;accent-color:#d9a531}
 #economy-panel .eco-close{border:0;background:none;font-size:24px;line-height:1;cursor:pointer;color:#55604f}
 #eco-toast{position:fixed;left:50%;top:calc(max(10px,env(safe-area-inset-top)) + 140px);transform:translateX(-50%);z-index:30;
@@ -203,8 +212,13 @@ function createEconomy(earth,{message}={}){
     const panel=el('section',{id:'economy-panel',className:'ui-panel',hidden:true});
     panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Кошелёк');
     document.body.append(panel);
-    function render(){
+    let shown='',pickDream=false;
+    function render(force){
         if(panel.hidden)return;
+        // Перерисовываем, только когда что-то поменялось: иначе кнопки «дрожат» под пальцем.
+        const key=JSON.stringify([family.coins,state,Object.keys(market).map(id=>[id,recent(id)]),assets(),dayKey()]);
+        if(key===shown&&!force)return;
+        shown=key;
         const s=assets(),parts=billParts(s),daily=billTotal(parts);
         const close=el('button',{className:'eco-close',type:'button',textContent:'×'});close.setAttribute('aria-label','Закрыть');close.onclick=hide;
         const kids=[el('h2',{},el('span',{textContent:'👛 Кошелёк'}),close),
@@ -216,20 +230,35 @@ function createEconomy(earth,{message}={}){
         kids.push(el('h3',{textContent:'🌟 Мечта'}));
         const dream=economyDreams.find(d=>d.id===state.dream);
         if(dream){
-            const bar=el('progress',{max:dream.price,value:Math.min(dream.price,family.coins)});
+            const bar=el('progress',{max:dream.price,value:Math.min(dream.price,savings())});
             kids.push(el('p',{},el('b',{textContent:dream.emoji+' '+dream.name})),bar,
-                el('p',{textContent:family.coins>=dream.price?'Хватает! '+dream.how:'Накоплено '+coin(Math.min(family.coins,dream.price))+' из '+coin(dream.price)+'. Ещё '+coin(dream.price-family.coins)+'.'}));
+                el('p',{textContent:savings()>=dream.price?'Хватает! '+(state.piggy?'Не забудь забрать деньги из копилки. ':'')+dream.how:'Накоплено '+coin(Math.min(savings(),dream.price))+' из '+coin(dream.price)+' (кошелёк и копилка). Ещё '+coin(dream.price-savings())+'.'}));
         }else kids.push(el('p',{textContent:'Выбери мечту — большую цель, на которую будешь копить. Когда сбудется, получишь звезду и опыт.'}));
-        for(const d of economyDreams){
+        if(dream&&!pickDream){
+            const change=el('button',{type:'button',className:'ui-btn',textContent:'Сменить мечту'});
+            change.onclick=()=>{pickDream=true;render(true);};kids.push(change);
+        }
+        if(!dream||pickDream)for(const d of economyDreams){
             const done=state.done.includes(d.id);
             const b=el('button',{type:'button',className:'eco-dream'+(done?' done':'')+(d.id===state.dream?' on':'')},
                 el('i',{textContent:done?'⭐':d.emoji}),el('span',{},d.name,el('small',{textContent:done?'Сбылась!':d.how})),
                 el('b',{textContent:done?'':coin(d.price)}));
             if(done)b.disabled=true;
-            else b.onclick=()=>{state.dream=d.id===state.dream?null:d.id;state.ready=family.coins>=d.price;save();refreshBar();render();};
+            else b.onclick=()=>{pickDream=false;state.dream=d.id===state.dream?null:d.id;state.ready=savings()>=d.price;save();refreshBar();render();};
             kids.push(b);
         }
 
+        kids.push(el('h3',{textContent:'🐷 Копилка'}));
+        const growth=Math.floor(Math.min(state.piggy,economyRules.piggyCap)*economyRules.piggyRate);
+        kids.push(el('div',{className:'eco-row'},el('span',{textContent:'В копилке'}),el('b',{textContent:coin(state.piggy)})));
+        kids.push(el('p',{textContent:'Каждый новый день копилка прибавляет '+Math.round(economyRules.piggyRate*100)+'%. '+(growth>0?'Завтра будет +'+coin(growth)+'.':'Положи хотя бы ₵ 34, чтобы она начала расти.')+' Деньги в копилке не тратятся на счета.'}));
+        const pig=el('div',{className:'eco-pig'});
+        const put=n=>{n=Math.min(n,family.coins);if(n<=0)return;family.coins-=n;state.piggy+=n;lastCoins=family.coins;earth.touch();save();emit('saved',{amount:n});render();refreshBar();};
+        const take=()=>{const n=state.piggy;if(!n)return;state.piggy=0;family.coins+=n;lastCoins=family.coins;earth.touch();save();render();refreshBar();};
+        for(const [t,fn,off] of [['+ ₵ 10',()=>put(10),family.coins<1],['+ ₵ 50',()=>put(50),family.coins<1],['Положить половину',()=>put(Math.floor(family.coins/2)),family.coins<2],['Забрать всё',take,!state.piggy]]){
+            const b=el('button',{type:'button',className:'ui-btn',textContent:t});b.disabled=off;b.onclick=fn;pig.append(b);
+        }
+        kids.push(pig);
         kids.push(el('h3',{textContent:'🛒 Рынок сегодня'}));
         kids.push(el('p',{textContent:'🔥 Товар дня (платят в 1,5 раза больше): '+hotGoods().map(goodName).join(' и ').toLowerCase()+'. Завтра будет другой.'}));
         const cheap=Object.keys(market).filter(id=>recent(id)>=economyRules.freeSales);
@@ -245,8 +274,8 @@ function createEconomy(earth,{message}={}){
             'Все счета оплачены ✅. Оплата идёт сама, последние '+coin(economyRules.keep)+' никогда не забираются.'}));
         panel.replaceChildren(...kids);
     }
-    function show(){panel.hidden=false;render();}
-    function hide(){panel.hidden=true;}
+    function show(){panel.hidden=false;render(true);}
+    function hide(){panel.hidden=true;pickDream=false;}
     addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden)hide();});
 
     // Тонкая золотая полоска мечты под монетами вверху.
@@ -263,7 +292,7 @@ function createEconomy(earth,{message}={}){
         if(!bar)return;
         const dream=economyDreams.find(d=>d.id===state.dream);
         bar.hidden=!dream;
-        if(dream)bar.firstChild.style.width=Math.min(100,family.coins/dream.price*100)+'%';
+        if(dream)bar.firstChild.style.width=Math.min(100,savings()/dream.price*100)+'%';
     }
 
     function tick(){rollDay();watchCoins();payBills();checkDreams();refreshBar();render();}
