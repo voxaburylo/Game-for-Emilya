@@ -788,13 +788,14 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
     const fountains=[];
     function makeFountain(o){
         const r=3.1,fountain=new THREE.Group();fountain.position.set(o.x,surface(o.x,o.z)-.05,o.z);fountain.rotation.y=o.r;
-        const seg=mobile?20:32;
+        const seg=mobile?24:48;
         const rim=new THREE.Mesh(new THREE.CylinderGeometry(r,r+.15,.6,seg,1,true),mat.stone);rim.position.y=.3;
         const rimTop=new THREE.Mesh(new THREE.RingGeometry(r-.35,r+.05,seg),mat.stone);rimTop.rotation.x=-Math.PI/2;rimTop.position.y=.6;
         const pool=new THREE.Mesh(new THREE.CircleGeometry(r-.35,seg),mat.water);pool.rotation.x=-Math.PI/2;pool.position.y=.45;pool.renderOrder=2;
         const column=new THREE.Mesh(new THREE.CylinderGeometry(.3,.45,1.7,12),mat.stone);column.position.y=.85;
-        const bowl=new THREE.Mesh(new THREE.CylinderGeometry(1.2,.45,.35,20),mat.stone);bowl.position.y=1.75;
-        const bowlWater=new THREE.Mesh(new THREE.CircleGeometry(1.05,20),mat.water);bowlWater.rotation.x=-Math.PI/2;bowlWater.position.y=1.93;bowlWater.renderOrder=2;
+        const bowlSeg=mobile?20:32;
+        const bowl=new THREE.Mesh(new THREE.CylinderGeometry(1.2,.45,.35,bowlSeg),mat.stone);bowl.position.y=1.75;
+        const bowlWater=new THREE.Mesh(new THREE.CircleGeometry(1.05,bowlSeg),mat.water);bowlWater.rotation.x=-Math.PI/2;bowlWater.position.y=1.93;bowlWater.renderOrder=2;
         const top=new THREE.Mesh(new THREE.CylinderGeometry(.12,.2,.7,8),mat.stone);top.position.y=2.25;
         const spray=new THREE.Mesh(new THREE.CylinderGeometry(.05,.55,1.25,14,1,true),mat.spray);spray.position.y=2.2;spray.renderOrder=3;
         const fall=new THREE.Mesh(new THREE.CylinderGeometry(1.15,1.5,1.3,24,1,true),mat.spray);fall.position.y=1.15;fall.renderOrder=3;
@@ -887,13 +888,18 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
                 g.scene.traverse(o=>{if(o.isMesh){o.userData.sharedGeo=true;for(const m of [].concat(o.material))shared.add(m);o.castShadow=o.receiveShadow=true;}});
                 ok(g.scene);
             },undefined,()=>ok(null));
+        }).then(scene=>{
+            // Share in-flight requests, but allow the next placement to retry a failed GLB.
+            if(!scene)modelLoads.delete(id);
+            return scene;
         }));
         return modelLoads.get(id);
     }
     function makeModel(o){
         const M=P.models.get(o.m),g=new THREE.Group();
         g.position.set(o.x,baseOf(o,M.w,M.d),o.z);g.rotation.y=o.r;g.userData.cityItem=o.id;
-        modelScene(o.m).then(s=>{if(s)g.add(s.clone());});
+        // apply() attaches g synchronously and dispose() detaches removed or rebuilt houses.
+        modelScene(o.m).then(s=>{if(s&&g.parent)g.add(s.clone());});
         if(!o.use)return {obj:g};
         // A door in the middle of the front: no leaf of its own (the model draws its door),
         // the same way in as the town's other houses (shops, police, school…).
@@ -1006,9 +1012,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
     }
     const smallMeshes={},smallSig={};
     function buildSmall(kind,list){
-        const K=smallKinds[kind];loadModel(kind);
         for(const im of smallMeshes[kind]||[])im.parent?.remove(im),im.dispose();
         smallMeshes[kind]=[];if(!list.length)return;
+        const K=smallKinds[kind];loadModel(kind);
         const sc=K.scale||1;
         const mats=list.map(o=>{
             if(kind==='lantern')return at(o[0],o[1],o[2],o[3]);
