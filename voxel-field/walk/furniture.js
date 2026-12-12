@@ -58,6 +58,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     const paint=(c,r=.45)=>new THREE.MeshStandardMaterial({color:c,roughness:r});
     const metal=(c=0xc9a86a)=>new THREE.MeshStandardMaterial({color:c,metalness:1,roughness:.3});
     const glass=new THREE.MeshStandardMaterial({color:0x9fb6bf,metalness:.9,roughness:.05,transparent:true,opacity:.38,depthWrite:false});
+    const gap=new THREE.MeshStandardMaterial({color:0x2a2622,roughness:.9});
     function box(w,h,d,mat,x=0,y=0,z=0){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);return m;}
     // Trim on both faces so the opening looks finished from the room and from the street.
     function casing(g,w,h,mat,y0=0,sill=false){
@@ -68,6 +69,8 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     }
     function panelDoor(leaf,frame,{panels=4,glassTop=false,w=.8,h=2.05,handle=metal()}={}){
         const g=new THREE.Group(),t=.045;g.add(box(w,h,t,leaf,0,h/2,0));
+        // a dark gap round the leaf, so even a white door stands out on a white wall
+        g.add(box(w+.035,h+.018,t*.7,gap,0,(h+.018)/2,0));
         const rows=panels/2,pw=w*.32,ph=(glassTop?h*.42:h*.78)/rows-.06;
         for(const face of[-1,1])for(let r=0;r<rows;r++)for(const s of[-1,1]){
             if(glassTop&&r===rows-1)continue;const y=h*.08+ph/2+r*(ph+.08)+.05;
@@ -190,7 +193,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         const white=paint(0xf5f3ee,.35),oak=wood('oak_veneer_01'),walnut=wood('american_walnut_veneer'),pine=wood('rough_pine_door',[1,1]),dark=wood('dark_wood');
         return {
             door_oak_panel:()=>panelDoor(oak,white),door_walnut_glass:()=>panelDoor(walnut,walnut,{glassTop:true}),
-            door_white_panel:()=>panelDoor(white,white,{handle:metal(0xb9bcc0)}),door_green_front:()=>panelDoor(paint(0x3f5f4a,.5),white,{panels:6}),
+            door_white_panel:()=>panelDoor(paint(0xfbf8f1,.22),white,{handle:metal(0xb9bcc0)}),door_green_front:()=>panelDoor(paint(0x3f5f4a,.5),white,{panels:6}),
             door_flush_oak:()=>flushDoor(oak),door_flush_anthracite:()=>flushDoor(paint(0x3a3d40,.4)),door_french:()=>frenchDoors(white),door_barn:()=>barnDoor(pine),
             win_classic_white:()=>windowClassic(white),win_classic_oak:()=>windowClassic(oak,{rows:2}),win_shutters_blue:()=>windowClassic(white,{shutters:paint(0x6f8fa8,.5)}),
             win_arched:()=>windowClassic(white,{arch:true,h:1.0}),win_picture:()=>pictureWindow(paint(0x3a3d40,.4)),
@@ -355,8 +358,20 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         const it=catalog.find(c=>c.id===id);
         return it?furniturePrices[typeOf(it)]??40:40;
     }
+    // While a door or window is being placed, the wall already gets its hole, so the
+    // door itself is seen, not the wall in front of it (the wall used to hide the leaf
+    // and the door looked painted the wall's colour).
+    let previewHole=[];
+    function holePreview(keys){
+        const same=keys.length===previewHole.length&&keys.every((k,i)=>k===previewHole[i]);if(same)return;
+        for(const k of previewHole)wallOpenings.delete(k);
+        previewHole=keys.filter(k=>!wallOpenings.has(k));
+        for(const k of previewHole)wallOpenings.set(k,furnitureOpenings[ghost?.id]);
+        cottage.refreshWalls?.();
+    }
     function refreshGhost(){
         if(!ghost?.obj)return;pose(ghost);btn('place').disabled=!ghost.valid||(!ghost.from&&priceOf(ghost.id)>earth.family.coins);
+        if(furnitureOpenings[ghost.id])holePreview(ghost.valid&&ghost.wall?[...ghost.wall]:[]);
         if(redShell){ghost.obj.remove(redShell);redShell=null;}
         if(!ghost.valid){const s=ghost.size;redShell=box(s.x+.04,s.y+.04,s.z+.04,tintRed,0,s.y/2,0);ghost.obj.add(redShell);}
     }
@@ -382,6 +397,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     }
     function cancelGhost(){
         if(!ghost)return;
+        holePreview([]);
         if(ghost.obj)root.remove(ghost.obj);
         if(ghost.from){restore(ghost.from);}
         ghost=null;if(redShell)redShell=null;
@@ -396,6 +412,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
             if(!earth.pay(price)){message(earth.family.coins<price?'Не хватает ₵ '+(price-earth.family.coins)+'.':'Покупка не сохранилась.');return;}
             ghost.paid=true;
         }else ghost.paid=ghost.from.paid;
+        holePreview([]);
         const item=ghost;ghost=null;if(redShell){item.obj.remove(redShell);redShell=null;}
         item.obj.traverse(o=>{if(o.isMesh)o.castShadow=true;});delete item.from;
         placed.push(item);if(item.wall)openWall(item);save();

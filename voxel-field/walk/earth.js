@@ -712,17 +712,34 @@ function forestEarth(world){
         if(parts.some(p=>p.target===grades))terrainRevision++;
         return {cost,count:parts.reduce((n,p)=>n+(p.edits?.length||0),0)};
     }
-    function planRoom(a,b,style=roomStyle){
+    // The house goes up in two steps, as the player asked: part 'foundation' lays the
+    // plinth (and levels the ground), part 'walls' puts the floor and walls on top of it.
+    function planRoom(a,b,style=roomStyle,part='walls'){
         const x0=Math.min(a.x,b.x),x1=Math.max(a.x,b.x),z0=Math.min(a.z,b.z),z1=Math.max(a.z,b.z);
-        const width=x1-x0+1,depth=z1-z0+1,plan={width,depth,cost:0,count:0,x0,x1,z0,z1};
-        if(width<2||depth<2)return {...plan,reason:'Комната — хотя бы 2 × 2 м.'};
+        const width=x1-x0+1,depth=z1-z0+1,plan={width,depth,cost:0,count:0,x0,x1,z0,z1,part};
+        if(width<2||depth<2)return {...plan,reason:(part==='foundation'?'Фундамент':'Комната')+' — хотя бы 2 × 2 м.'};
         if(width>12||depth>12)return {...plan,reason:'Слишком большая: не больше 12 × 12 м.'};
         const cells=[];
         for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)cells.push({x,z});
-        const land=new Map(),level=planLevel(x0,x1,z0,z1);
+        if(part==='walls'){
+            const first=foundationAt(x0,z0);
+            for(const {x,z} of cells){
+                const f=foundationAt(x,z);
+                if(!f)return {...plan,deck:first?.deck,reason:'Сначала построй фундамент: «Фундамент под комнату».'};
+                if(Math.abs(f.deck-first.deck)>.01)return {...plan,deck:first.deck,reason:'Фундамент здесь на разной высоте.'};
+            }
+        }
+        const land=new Map(),level=part==='foundation'?planLevel(x0,x1,z0,z1):{edits:[],heightAt:undefined};
         const reason=planFoundation(cells,land,foundationFinishes[style.foundation],true,level.heightAt);
         if(reason)return {...plan,reason};
         let cost=land.size*landscapePrices[style.foundation];
+        if(part==='foundation'){
+            if(!land.size)return {...plan,deck:foundationAt(x0,z0)?.deck,reason:'Здесь фундамент уже есть.'};
+            const landEdits=Array.from(land,([key,value])=>[key,landscape.get(key)??null,value]);
+            const parts=[{target:landscape,edits:landEdits}];
+            if(level.edits.length)parts.unshift({target:grades,edits:level.edits});
+            return {...plan,deck:land.values().next().value.deck,cost:buildPrice(cost),count:landEdits.length,parts};
+        }
         const deck=land.values().next().value?.deck??foundationAt(x0,z0)?.deck;
         for(const {x,z} of cells){
             const key=x+','+z,cell=land.get(key)||landscape.get(key);
@@ -806,11 +823,11 @@ function forestEarth(world){
         if(plan.reason||!plan.count)return plan;
         return {...plan,...commit(plan.parts,plan.cost,'removeRoom')};
     }
-    function buildRoom(a,b,style=roomStyle){
-        const plan=planRoom(a,b,style);
+    function buildRoom(a,b,style=roomStyle,part='walls'){
+        const plan=planRoom(a,b,style,part);
         if(plan.reason)return plan;
         if(!plan.count)return {...plan,reason:'Здесь уже стоит такая комната.'};
-        return {...plan,...commit(plan.parts,plan.cost,'room')};
+        return {...plan,...commit(plan.parts,plan.cost,part==='foundation'?'roomFoundation':'room')};
     }
     // ---------- moving a wall ----------
     // A run is one straight side of a room: the sections in line with the touched one,
@@ -1080,7 +1097,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     const cancelArea=document.querySelector('#area-cancel');
     const menu=document.querySelector('#landscape-menu'),design=document.querySelector('#design'),badge=document.querySelector('#plot-size');
     menu.hidden=true;
-    const tools=[...Object.keys(landscapePrices),...Object.keys(wallTools),'room','removeRoom'];
+    const tools=[...Object.keys(landscapePrices),...Object.keys(wallTools),'room','roomFoundation','removeRoom'];
     const cornerButton=document.querySelector('#corner-mode');
     const brushControls=document.querySelector('#level-controls'),sizeInput=document.querySelector('#level-size');
     const resetHeight=document.querySelector('#level-reset');
@@ -1120,11 +1137,11 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         syncBuildBar();
         if(value!=='walk')document.dispatchEvent(new CustomEvent('ui-mode',{detail:'build'}));
         handleRevision=-1;
-        message(value==='room'?'Протяни пальцем от угла до угла — получится комната. Стену можно подвинуть: потяни за стрелку.':value==='removeRoom'?'Коснись пола комнаты — она подсветится, и можно будет снести её целиком.':value==='removeWall'?'Коснись стены для сноса одной секции или протяни вдоль стены для сноса ряда.':Object.hasOwn(wallTools,value)?'Коснись края блока или протяни вдоль него.':Object.hasOwn(floorMaterials,value)?'Коснись блока фундамента или выдели площадь для укладки пола.':Object.hasOwn(foundationFinishes,value)?'Коснись клетки для одного блока или протяни до противоположного угла фундамента.':value==='level-land'?'Начни мазок на нужной высоте. Проведи кистью и отпусти, чтобы выровнять землю.':value==='walk'?'Коснись тропы, чтобы идти, или воды, чтобы рыбачить.':
+        message(value==='roomFoundation'?'Шаг 1: протяни пальцем от угла до угла — получится фундамент, земля под ним выровняется.':value==='room'?'Шаг 2: протяни по фундаменту от угла до угла — встанут стены и пол. Стену можно подвинуть: потяни за стрелку.':value==='removeRoom'?'Коснись пола комнаты — она подсветится, и можно будет снести её целиком.':value==='removeWall'?'Коснись стены для сноса одной секции или протяни вдоль стены для сноса ряда.':Object.hasOwn(wallTools,value)?'Коснись края блока или протяни вдоль него.':Object.hasOwn(floorMaterials,value)?'Коснись блока фундамента или выдели площадь для укладки пола.':Object.hasOwn(foundationFinishes,value)?'Коснись клетки для одного блока или протяни до противоположного угла фундамента.':value==='level-land'?'Начни мазок на нужной высоте. Проведи кистью и отпусти, чтобы выровнять землю.':value==='walk'?'Коснись тропы, чтобы идти, или воды, чтобы рыбачить.':
             borderMaterials.includes(value)||value==='unedge'?'Выбери клумбу для бордюра.':tools.includes(value)?'Коснись земли или выдели участок для оформления.':value==='dig'?'Коснись клетки или протяни палец, чтобы вскопать грядку.':'Выдели вскопанные клетки для посева.');
     }
     function updateCornerButton(){
-        cornerButton.hidden=Object.hasOwn(wallTools,mode)||mode==='room'||mode==='removeRoom'||mode==='walk'||mode==='level-land'||singleCell;
+        cornerButton.hidden=Object.hasOwn(wallTools,mode)||mode==='room'||mode==='roomFoundation'||mode==='removeRoom'||mode==='walk'||mode==='level-land'||singleCell;
         cornerButton.setAttribute('aria-pressed',String(byCorners));
     }
     cornerButton.onclick=()=>{
@@ -1282,13 +1299,14 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     // on a wall would grab the wall instead of placing the door.
     document.addEventListener('ui-mode',e=>{if((e.detail==='furniture'||e.detail==='decor')&&mode!=='walk')selectMode('walk');});
     function cell(p){return {x:Math.round(p.x),z:Math.round(p.z)};}
+    const roomPart=()=>mode==='roomFoundation'?'foundation':'walls';
     function priceText(cost){return cost>0?'₵ '+cost:cost<0?'вернётся ₵ '+(-cost):'бесплатно';}
     function updateBadge(){
         const {a,b}=selection;
-        if(mode==='room'){
-            const plan=earth.planRoom(a,b);
-            overlay.previewFoundation(plan.deck??(ground(a.x,a.z)+1),!!plan.reason);
-            overlay.previewWall(plan.reason?null:roomOutline(plan));
+        if(mode==='room'||mode==='roomFoundation'){
+            const plan=earth.planRoom(a,b,undefined,roomPart());
+            overlay.previewFoundation(plan.deck??(ground(a.x,a.z)+.35),!!plan.reason);
+            overlay.previewWall(plan.reason||mode==='roomFoundation'?null:roomOutline(plan));
             badge.textContent=plan.width+' × '+plan.depth+' м'+(plan.reason?' · '+(plan.width<2||plan.depth<2?'тяни дальше':'нельзя строить'):' · '+priceText(plan.cost)+(plan.cost>earth.family.coins?' · не хватает':''));
             return;
         }
@@ -1443,7 +1461,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         // The price is shown before buying. Without enough money the button stays grey.
         const short=plan.cost-earth.family.coins;
         const removing=['removeWall','clear','unedge','removeRoom'].includes(mode);
-        const caption=roomMove?'Подвинуть':removing?'Снести':Object.hasOwn(floorMaterials,mode)?'Уложить':Object.hasOwn(wallTools,mode)||Object.hasOwn(foundationFinishes,mode)||mode==='room'?'Построить':'Применить';
+        const caption=roomMove?'Подвинуть':removing?'Снести':Object.hasOwn(floorMaterials,mode)?'Уложить':Object.hasOwn(wallTools,mode)||Object.hasOwn(foundationFinishes,mode)||mode==='room'||mode==='roomFoundation'?'Построить':'Применить';
         quote.textContent=extent+': '+priceText(plan.cost)+(short>0?' · не хватает ₵ '+short:'');
         applyBuild.disabled=short>0;
         applyBuild.querySelector('span').textContent=caption;
@@ -1476,17 +1494,18 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             message(result.reason||'Стена сдвинута'+(result.cost>0?' · потрачено ₵ '+result.cost:result.cost<0?' · вернули ₵ '+(-result.cost):'')+'.');
             return;
         }
-        if(mode==='room'&&selection&&!selection.awaitingCorner){
+        if((mode==='room'||mode==='roomFoundation')&&selection&&!selection.awaitingCorner){
             drag(p);
-            const {a,b}=selection;
+            const {a,b}=selection,part=roomPart(),name=part==='foundation'?'Фундамент':'Комната';
             if(!approved){
-                const plan=earth.planRoom(a,b);
-                if(plan.reason&&plan.width<2&&plan.depth<2){cancel();message('Протяни пальцем от одного угла комнаты до другого.');return;}
-                reviewBuild(plan,'Комната '+plan.width+' × '+plan.depth+' м');return;
+                const plan=earth.planRoom(a,b,undefined,part);
+                if(plan.reason&&plan.width<2&&plan.depth<2){cancel();message('Протяни пальцем от одного угла до другого.');return;}
+                reviewBuild(plan,name+' '+plan.width+' × '+plan.depth+' м');return;
             }
             overlay.finish();selection=null;badge.hidden=true;overlay.previewWall(null);
-            const result=earth.buildRoom(a,b);syncBuildBar();
-            message(result.reason||'Комната '+result.width+' × '+result.depth+' м готова · потрачено ₵ '+result.cost+'.');
+            const result=earth.buildRoom(a,b,undefined,part);syncBuildBar();
+            message(result.reason||name+' '+result.width+' × '+result.depth+' м готов'+(part==='foundation'?'':'а')+' · потрачено ₵ '+result.cost+'.'+
+                (part==='foundation'&&!result.reason?' Теперь «Комната»: протяни по фундаменту, чтобы поставить стены.':''));
             return;
         }
         if(wallLine){

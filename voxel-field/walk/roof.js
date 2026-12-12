@@ -7,7 +7,7 @@
 // (cutaway view) the roof is hidden too, so the rooms can be seen.
 function createRoofs(THREE,scene,earth){
     const group=new THREE.Group();group.name='roofs';scene.add(group);
-    const overhang=.5,pitch=.55,lift=.1;   // lift: the roof sits just above the wall tops   // the roof rises .55 m for every metre in from the eaves
+    const overhang=.5,pitch=.85,lift=.1;   // pitch: rise per metre (about 40°); lift: the roof sits just above the wall tops
     // Roof styles and colours, kept on this device.
     const styles={hip:'Общая',gable:'Двускатная',flat:'Плоская'};
     const colors={red:['Красная',0xb0563a],brown:['Коричневая',0x7a5038],graphite:['Графит',0x4a4d52],green:['Зелёная',0x4f6b45],blue:['Синяя',0x3f5a78],sand:['Песочная',0xc7a878]};
@@ -77,9 +77,9 @@ function createRoofs(THREE,scene,earth){
         // work in local coordinates: u along the ridge, v across it
         const u0=(alongX?r.x0:r.z0)-.5-overhang,u1=(alongX?r.x1:r.z1)+.5+overhang;
         const v0=(alongX?r.z0:r.x0)-.5-overhang,v1=(alongX?r.z1:r.x1)+.5+overhang;
-        const vm=(v0+v1)/2,half=(v1-v0)/2,rise=(half-overhang)*.62,base=r.deck+wallHeight+lift-overhang*.62,top=base+half*.62;
+        const vm=(v0+v1)/2,half=(v1-v0)/2,rise=(half-overhang)*pitch,base=r.deck+wallHeight+lift-overhang*pitch,top=base+half*pitch;
         const P=(u,v,y)=>alongX?[u,y,v]:[v,y,u];
-        const pos=[],uv=[],idx=[],slope=Math.hypot(half,half*.62);
+        const pos=[],uv=[],idx=[],slope=Math.hypot(half,half*pitch);
         quad(pos,uv,idx,P(u0,v0,base),P(u1,v0,base),P(u1,vm,top),P(u0,vm,top),[u0,0],[u1,0],[u1,slope],[u0,slope]);
         quad(pos,uv,idx,P(u1,v1,base),P(u0,v1,base),P(u0,vm,top),P(u1,vm,top),[u1,0],[u0,0],[u0,slope],[u1,slope]);
         const geo=new THREE.BufferGeometry();geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
