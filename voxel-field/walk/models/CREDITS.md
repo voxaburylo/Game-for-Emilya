@@ -60,3 +60,9 @@ The stones and boulders of the developer-mode brushes (`city/rocks.glb`) are the
 
 # Litter and the dump (`litter.js`, `litter/`, `city/bin.glb`)
 The litter and dump props are Poly Haven models converted to compact GLBs with 256 px WebP textures (512 px for the bins): `trashbag` (bag.glb), `cardboard_box_01` (box.glb), `can_rusted` (can.glb), `plastic_bottle_gallon` (bottle.glb), `old_tyre` (tyre.glb), `rusted_wheel_rim_01` (rim.glb), `television_02` (tv.glb), `metal_trash_can` (cans.glb; one clean can of it is the town bin `city/bin.glb`). The dump floor and fence use the game's Poly Haven textures `gravel`, `stony_dirt_path` and `brown_planks_05`. [Poly Haven models, CC0 licence](https://polyhaven.com/models)
+
+# Rustic fence and floors from Sketchfab
+
+- Rustic split-rail fence (`fence-rustic.js`, `models/fence-rustic.webp`): "Wood Fence" by Unec, https://sketchfab.com/3d-models/wood-fence-aac4aefc4cf848178ca2bb3a03cacb35 (Sketchfab Standard licence).
+- Floor «Старые серые доски» (`decor/rustic_boards.jpg`): texture of the same "Wood Fence" model by Unec (Sketchfab Standard licence).
+- Floor «Ламинат медовый» (`decor/honey_laminate.jpg`): "Material Wood Laminated" by Nicolai Kilstrup, https://sketchfab.com/3d-models/material-wood-laminated-427bb745e9d74971a10d59d888b9bf80 (Sketchfab Standard licence).

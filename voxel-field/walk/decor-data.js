@@ -56,6 +56,8 @@ const decorFloors=Object.freeze({
     'oak_wood_planks':{name:'Дубовые доски',group:'wood',size:1.2},
     'old_wooden_floor_01':{name:'Старый паркет',group:'wood',size:2},
     'dark_wooden_planks':{name:'Тёмные доски',group:'wood',size:2},
+    'rustic_boards':{name:'Старые серые доски',group:'wood',size:1.6},
+    'honey_laminate':{name:'Ламинат медовый',group:'wood',size:1.6},
     'floor_tiles_06':{name:'Шахматная плитка',group:'tile',size:3},
     'floor_tiles_02':{name:'Каменная плитка',group:'tile',size:4},
     'terracotta_floor_tiles':{name:'Терракотовая плитка',group:'tile',size:2.1},

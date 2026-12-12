@@ -21,6 +21,15 @@ const fenceStyles={
     wood:{name:'Забор',price:3,art:'outdoors-fence',build:({box,merge,looks})=>({material:looks.weathered,geometry:merge([
         box(.1,1.06,.1,-.5,.5,0),box(.1,1.06,.1,.5,.5,0),
         box(1.02,.1,.03,0,.3,.06),box(1.02,.1,.03,0,.62,.06),box(1.02,.1,.03,0,.94,.06)])})},
+    // Жердевой забор из грубых столбов и жердей — модель «Wood Fence» (Unec, Sketchfab), fence-rustic.js.
+    rustic:{name:'Жердевой забор',price:4,art:'outdoors-fence',build:({tex})=>{
+        const g=new THREE.BufferGeometry(),raw=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer;
+        const uv=new Float32Array(raw(rusticFenceMesh.uv));for(let i=1;i<uv.length;i+=2)uv[i]=1-uv[i];
+        g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(raw(rusticFenceMesh.position)),3));
+        g.setAttribute('normal',new THREE.BufferAttribute(new Float32Array(raw(rusticFenceMesh.normal)),3));
+        g.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+        g.setIndex(new THREE.BufferAttribute(new Uint16Array(raw(rusticFenceMesh.index)),1));
+        return {material:new THREE.MeshLambertMaterial({map:tex('models/fence-rustic.webp'),side:THREE.DoubleSide}),geometry:g};}},
 };
 const fencePrice=f=>f?.gate?farmPrices.gate:(fenceStyles[f?.style]||fenceStyles.wood).price;
 const farmRules=Object.freeze({hens:3,layMinutes:3,feedHours:24,wanderMinutes:3,eggCap:12,catchDistance:4});
