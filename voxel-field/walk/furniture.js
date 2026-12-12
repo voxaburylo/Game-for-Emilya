@@ -540,6 +540,12 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         else if(b.dataset.act==='close'){shopping=false;hideShelf();finish();}
         else if(b.dataset.act==='edit'){hideShelf();selected=null;showBar('none','Коснись предмета, чтобы его изменить');btn('rotate').hidden=true;}
     };
+    // Новое меню стройки (build-menu.js) рисует свою полку и зовёт мебель через это.
+    globalThis.furnitureShop={get catalog(){return catalog;},priceOf,typeOf,
+        open:openShelf,
+        pick(id){shopping=true;hideShelf();begin(id);},
+        close(){if(!shelf.hidden||shopping){shopping=false;hideShelf();finish();}},
+        get shopping(){return shopping&&!shelf.hidden;}};
     async function buildMenu(){
         catalog=await (await fetch('furniture/catalog.json')).json();
         // «Мебель» is the last build tab; it opens the furniture shelf
