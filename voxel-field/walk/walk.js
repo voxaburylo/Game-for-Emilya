@@ -612,6 +612,8 @@ function warmStart(){
 async function play() {
     warmStart();
     const chosen=await ResidentChoice.choose();
+    // Кем играем — для мини-игр (рыбалка берёт ту же модель и внешность).
+    globalThis.walkHero={model:chosen,look:()=>{const l=typeof PersonLook!=='undefined'&&PersonLook.mine();return l&&l.base===chosen?l:null;}};
     const stage=document.querySelector('#load-stage');
     stage.textContent='Загружаем участок…';
     const world = await (await getAsset('valley.json')).json();

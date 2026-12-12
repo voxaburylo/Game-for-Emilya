@@ -104,6 +104,7 @@ function bankPlantPatch(world,earth,ground,chunks=null){
         if(Math.abs(x-world.trail[row])<1.35||blocked.has(x+','+z))continue;
         const height=surveyHeight(field,x,z)-riverLevel,seed=hash(x,z,72);
         if(Math.hypot(x+4,z-36)<1.65)continue; // keep the initial landing clear
+        if(typeof fishingPierSpots!=='undefined'&&fishingPierSpots.some(q=>Math.abs(z-q.z)<2.4&&(x-3)*q.side>0))continue;// проход к мосткам
         if(height>-.22&&height<.46&&seed<.26)wild.push(plant(x,z,'cattail',false,height));
         else if(height>.48&&sandMargin(x,z,height+riverLevel)>.15&&world.turf[row*world.width+col]!=='0'&&seed<.045)
             wild.push(plant(x,z,'tuft',false));

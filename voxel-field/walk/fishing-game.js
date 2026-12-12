@@ -202,7 +202,7 @@ const FishingGame=(()=>{
         })().catch(e=>console.warn('reeds',e));
 
         // ---------- житель ----------
-        const hero=opts.hero||globalThis.ResidentChoice?.selected||'resident';
+        const hero=opts.hero||globalThis.walkHero?.model||(typeof ResidentChoice==='object'?ResidentChoice.selected:null)||'resident';
         let actor=null;
         // Всё грузится одновременно (житель, снасти, мостки) — так вход быстрее.
         const actorP=loadForestActor('resident',1.72,hero,opts.look||null).then(a=>{
@@ -982,8 +982,17 @@ const FishingGame=(()=>{
         preloaded.keep=keep;
         return preloaded;
     }
+    // Тихо скачать файлы рыбалки в кеш браузера, ничего не разбирая (без рывков в игре).
+    let warmed=false;
+    function warm(){
+        if(warmed||preloaded)return;warmed=true;
+        const W=FishingWeather[FishingWeather.pick()];
+        const fishIds=Object.keys(FishSpecies).filter(k=>typeof FishSpecies[k]==='object'&&FishSpecies[k].name);
+        const urls=['fishing/sky-'+W.sky+'.jpg','fishing/bed-diff.jpg','fishing/bed-nor.jpg','models/water-normals.jpg','fishing/pier.glb','fishing/wooden_bucket_01.glb','fishing/rod.glb','fishing/float.glb','fishing/lure.glb',...fishIds.map(id=>'fishing/fish-'+id+'.glb')];
+        (async()=>{for(const u of urls){try{await fetch(u,{priority:'low'}).then(r=>r.arrayBuffer());}catch{}}})();
+    }
     let pierBuf=null;
     function pierBuffer(){return pierBuf??=fetch('fishing/pier.glb').then(r=>r.ok?r.arrayBuffer():null).catch(()=>null);}
-    return {open,offer,hideOffer,preload,active:false,get offering(){return !!offerEl;},get open_(){return !!session;}};
+    return {open,offer,hideOffer,preload,warm,active:false,get offering(){return !!offerEl;},get open_(){return !!session;}};
 })();
 globalThis.FishingGame=FishingGame;

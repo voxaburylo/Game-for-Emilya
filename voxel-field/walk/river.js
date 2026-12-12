@@ -187,12 +187,12 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
     let pointer=null,offerAt=null;
     addEventListener('pointerdown',e=>{pointer={x:e.clientX,y:e.clientY};},true);
     // Через полминуты игры, когда всё уже загрузилось, тихо подкачиваем рыбалку.
-    if(mini())setTimeout(()=>(globalThis.requestIdleCallback||setTimeout)(()=>FishingGame.preload()),30000);
+    if(mini())setTimeout(()=>(globalThis.requestIdleCallback||setTimeout)(()=>FishingGame.warm()),30000);
     function openMini(){
         // С мостков (fishing-piers.js) — рыбалка на мостках, иначе — с травяного берега с камышом, как в игре.
         const place=bank?.pier?'pier':'bank';
         bank=approach=null;walkTo(null);show('');
-        FishingGame.open({earth,at:offerAt,place,hero:globalThis.ResidentChoice?.selected,look:typeof PersonLook==='object'?PersonLook.mine():null,
+        FishingGame.open({earth,at:offerAt,place,hero:globalThis.walkHero?.model||(typeof ResidentChoice==='object'?ResidentChoice.selected:undefined),look:globalThis.walkHero?globalThis.walkHero.look():typeof PersonLook==='object'?PersonLook.mine():null,
             onClose(){reset();react('smile');}}).catch(e=>{console.warn('fishing game',e);show('');});
     }
     function start(now){
