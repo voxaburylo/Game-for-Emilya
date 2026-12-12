@@ -147,6 +147,28 @@ function walkingCamera(){
     return {update,pause,heading:yaw=>basis??yaw};
 }
 
+// Камера как в играх от третьего лица (GTA): пока житель идёт, камера плавно
+// заходит ему за спину. Боком (стрейф) и к камере она не крутится, чтобы не
+// «гоняться» за жителем. После свайпа ждёт немного и только потом подстраивается.
+// Чем быстрее движение (бег, велосипед), тем охотнее поворот.
+function chaseCamera(){
+    let delay=0,lean=0;
+    function pause(){delay=1.4;lean=0;}
+    function update(yaw,stepX,stepZ,dt,touching){
+        if(touching)pause();
+        if(delay>0){delay=Math.max(0,delay-dt);return yaw;}
+        const distance=Math.hypot(stepX,stepZ),speed=dt?distance/dt:0;
+        // Плавно включаемся: стоит — 0, идёт — до 1 за ~0.6 с.
+        lean+=((speed>.3?1:0)-lean)*(-Math.expm1(-dt*(speed>.3?1.8:6)));
+        if(speed<=.3||lean<.01)return yaw;
+        let diff=Math.atan2(stepX,stepZ)-yaw;diff=Math.atan2(Math.sin(diff),Math.cos(diff));
+        const facing=Math.max(0,Math.cos(diff));            // 1 — от камеры, 0 — боком или к камере
+        const rate=.9*facing*lean*Math.min(1.6,.55+speed/3.2);
+        return yaw+diff*(-Math.expm1(-dt*rate));
+    }
+    return {update,pause,heading:yaw=>yaw};
+}
+
 // Once two contacts meet, the whole gesture belongs to the camera until
 // every finger lifts. Releasing the first finger must never commit a plot.
 function bindScenePointers(canvas, single, orbit){
@@ -1119,7 +1141,7 @@ ${groveShader}
     hookFish.visible=false;scene.add(hookFish);
     let yaw=0,pitch=.58,zoomScale=1,fishZoom=1,look=null,target=null;
     let viewBlend=0,fishHeading=0,fishReach=0,followDistance=11.5,focusHeight=null;
-    const followCamera=walkingCamera();
+    const followCamera=chaseCamera();
     const keys=new Set(), ray=new THREE.Raycaster();
     const motionState=residentMotion();
     const fishing=fishingTrip(world,earth,()=>resident.position,p=>{
