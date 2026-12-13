@@ -2455,7 +2455,15 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const aim=fishHeading-yaw;
         const heading=yaw+viewBlend*Math.atan2(Math.sin(aim),Math.cos(aim));
         const zoom=tractor.driving||ride.riding?Math.max(.38,zoomScale):zoomScale;
-        const walkDistance=freeCam?9*buildZoom:11.5*zoom*(tractor.driving?1.2+.2*Math.min(1,Math.abs(tractor.speed)/6):1);
+        // See the front wheels over the rear axle when manoeuvring.
+        // Pull back smoothly at road speed or with a trailer in tow.
+        let walkDistance=freeCam?9*buildZoom:11.5*zoom;
+        if(tractor.driving&&!freeCam){
+            const speed=Math.abs(tractor.speed);
+            walkDistance*=tractor.hitched||tractor.machine!=='tractor'
+                ?1.2+.2*Math.min(1,speed/6)
+                :1+.4*THREE.MathUtils.smoothstep(speed,1,6);
+        }
         const desiredDistance=walkDistance+(4.6*fishZoom-walkDistance)*viewBlend;
         followDistance+=(desiredDistance-followDistance)*(-Math.expm1(-dt*10));
         // Ease to eye level only at portrait zoom. Keep the default, fishing and build views.

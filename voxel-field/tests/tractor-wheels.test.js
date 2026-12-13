@@ -93,6 +93,57 @@ test('На месте поворачиваются только передние
     }
 });
 
+// Track an indexed tread vertex, independently of the Euler angles or the
+// existence of a rotating pivot. A stationary mesh on a moving chassis fails.
+test('Протектор модели поворачивается на месте и катится по пройденному пути в обе стороны',async()=>{
+    const m=await fleet(()=>10);
+    m.put(0,0,0);m.enter();
+    const body=m.objects.tractor;
+    function step(n,forward,right){
+        for(let i=0;i<n;i++)m.update(.05,null,{forward,right});
+        body.updateWorldMatrix(true,true);
+    }
+    step(1,0,0);
+    const tracks=body.userData.wheels.map(w=>{
+        let pick;
+        const point=new THREE.Vector3();
+        w.o.traverseVisible(mesh=>{
+            if(!mesh.isMesh)return;
+            const {attributes,index}=mesh.geometry;
+            for(let i=0;i<index.count;i++){
+                const vertex=index.getX(i);
+                point.fromBufferAttribute(attributes.position,vertex).applyMatrix4(mesh.matrixWorld);
+                if(!pick||pick.z<point.z)pick={mesh,vertex,z:point.z};
+            }
+        });
+        const {mesh,vertex}=pick;
+        const sample=()=>new THREE.Vector3()
+            .fromBufferAttribute(mesh.geometry.attributes.position,vertex)
+            .applyMatrix4(mesh.matrixWorld)
+            .sub(w.o.getWorldPosition(new THREE.Vector3()))
+            .applyQuaternion(body.quaternion.clone().invert());
+        const start=sample();
+        assert.ok(start.z>.9*w.r);
+        return {w,sample,start};
+    });
+    step(14,0,1);
+    for(const {w,sample,start} of tracks){
+        const turned=sample();
+        if(w.front)assert.ok(turned.x<start.x-.25*w.r);
+        else assert.ok(turned.distanceTo(start)<1e-5);
+    }
+    step(45,0,0);
+    for(const [frames,direction] of [[16,1],[40,-1]]){
+        step(frames,direction,0);
+        const travel=m.state.tractor.z;
+        assert.ok(direction*travel>.3);
+        for(const {w,sample,start} of tracks){
+            const expected=start.clone().applyAxisAngle(new THREE.Vector3(1,0,0),travel/w.r);
+            assert.ok(expected.distanceTo(sample())<.001,w.o.name+' проскальзывает на сухой дороге');
+        }
+    }
+});
+
 test('После прохождения гребня с поворотом шины остаются на поверхности при 10 Гц',async()=>{
     const ground=(x,z)=>12+.22*z+.09*x+.12*Math.sin(z*1.5);
     const m=await fleet(ground);
