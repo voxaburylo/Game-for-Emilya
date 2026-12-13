@@ -15,7 +15,7 @@
     const tabsEl=nav.querySelector('.shelf-tabs'),chipsEl=nav.querySelector('.shelf-chips');
     const page=k=>menu.querySelector(`[data-page="${k}"]`);
     const rootBtn=k=>page('root')?.querySelector(`[data-open="${k}"]`);
-    let lastTab='building',rendering=false;
+    let lastTab='tools',rendering=false;
     function tabOf(p){
         while(p&&p.dataset.parent&&p.dataset.parent!=='root')p=page(p.dataset.parent);
         return p;
@@ -32,7 +32,9 @@
             const buildTabs=document.querySelector('#build-tabs'),inBuild=!!buildTabs&&!buildTabs.hidden;
             if(current.dataset.page==='root'){open(lastTab);return;}
             // build pages hang under a «building» page that is only an address
-            const tab=inBuild?{dataset:{page:'building'},querySelectorAll:()=>[]}:tabOf(current);lastTab=tab.dataset.page;
+            const tab=inBuild?{dataset:{page:'building'},querySelectorAll:()=>[]}:tabOf(current);
+            // The build panel hides the shelf. Keep a way back to the item tabs on narrow screens.
+            if(!inBuild)lastTab=tab.dataset.page;
             // «‹» only where there is a level to go up to inside the section
             const parent=current.dataset.parent;
             document.querySelector('#catalog-back').hidden=!parent||parent==='root'||parent==='building'||current===tab||(!inBuild&&page(parent)===tab&&!tab.querySelector(':scope > button:not([data-open])'));

@@ -18,13 +18,18 @@ class Handler(SimpleHTTPRequestHandler):
 
 
 def check(browser, url, case, out, repeats):
-    context = browser.new_context(viewport={'width':390,'height':844}, has_touch=True,
+    tablet=case=='tablet'
+    viewport={'width':854,'height':1280} if tablet else {'width':390,'height':844}
+    options={'user_agent':'Mozilla/5.0 (iPad; CPU OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1',
+             'is_mobile':True} if tablet else {}
+    context = browser.new_context(viewport=viewport, has_touch=True, **options,
                                   service_workers='block', device_scale_factor=1, locale='ru-RU')
     page = context.new_page()
+    page.set_default_timeout(60000)
     errors = []
     page.on('pageerror', lambda exc: errors.append((exc.stack or str(exc))[:1300]))
     page.on('console', lambda msg: errors.append(msg.text[:300]) if 'Shader Error' in msg.text
-            and case in ('8','16') else None)
+            and case not in ('double','reject') else None)
     # Keep browser caching enabled. Block external services at the network layer.
     cdp = context.new_cdp_session(page)
     cdp.send('Network.enable')
@@ -45,9 +50,46 @@ def check(browser, url, case, out, repeats):
             assert not errors
             assert bool(stats['rejected']) == (case in ('reject','double'))
             if case != 'double':
-                assert set(stats['variants'].values()) == ({'full'} if case=='16' else {'compact'})
+                assert set(stats['variants'].values()) == ({'full'} if case in ('16','tablet','phone') else {'compact'})
                 if out and run == 0:
                     page.screenshot(path=out/(case+'.png'))
+                if case == 'legacy':
+                    assert page.evaluate("terrainGL instanceof WebGLRenderingContext")
+                if case in ('tablet','phone') and run==0:
+                    page.set_viewport_size({'width':viewport['height'],'height':viewport['width']})
+                    page.evaluate('''() => {
+                        const mode=document.querySelector('#graphics-mode');
+                        mode.value='auto';
+                        mode.dispatchEvent(new Event('change'));
+                    }''')
+                    page.wait_for_function("()=>terrainGL.drawingBufferWidth>terrainGL.drawingBufferHeight")
+                    page.set_viewport_size(viewport)
+                    page.wait_for_function("()=>terrainGL.drawingBufferWidth<terrainGL.drawingBufferHeight")
+                    page.evaluate('''() => {
+                        const mode=document.querySelector('#graphics-mode');
+                        mode.value='eco';
+                        mode.dispatchEvent(new Event('change'));
+                    }''')
+                    print('orientation restored',flush=True)
+                    page.locator('#design').tap()
+                    page.wait_for_selector('[data-hand-tool="spade"]',timeout=15000)
+                    assert page.locator('[data-shelf-tab="tools"]').get_attribute("aria-pressed")=="true"
+                    print('tool shelf opened',flush=True)
+                    spade=page.locator('[data-hand-tool="spade"]')
+                    initial=page.evaluate("walkEarth.family.coins")
+                    assert initial>=12 and 'Купить' in spade.inner_text()
+                    spade.tap()
+                    assert 'Вскопать' in spade.inner_text()
+                    if out:
+                        page.screenshot(path=out/(case+'-tools.png'))
+                    spade.tap()
+                    assert page.locator('#landscape-menu').is_hidden()
+                    page.reload(wait_until='commit')
+                    page.wait_for_function('()=>draws.plot>0 && draws.world>0 && document.querySelector("#status").hidden',timeout=45000)
+                    assert page.evaluate('walkEarth.family.tools.spade')
+                    assert page.evaluate('walkEarth.family.coins')==initial-12
+                    print('spade purchase persisted',flush=True)
+                    assert not errors
                 if case == '8' and run == 0:
                     page.evaluate("terrainGL.getExtension('WEBGL_lose_context').loseContext()")
                     page.wait_for_selector('#status button',timeout=10000)
@@ -67,7 +109,8 @@ def check(browser, url, case, out, repeats):
 
 if __name__ == '__main__':
     parser=argparse.ArgumentParser()
-    parser.add_argument('--cases',nargs='+',default=['16','8','reject','double'])
+    parser.add_argument('--cases',nargs='+',choices=['16','8','legacy','tablet','phone','reject','double'],
+                        default=['16','8','reject','double'])
     parser.add_argument('--out',type=Path)
     parser.add_argument('--repeats',type=int,default=1)
     args=parser.parse_args()

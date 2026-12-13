@@ -8,6 +8,12 @@
         localStorage.setItem('riverside.walk.homeplot.v1','{"mine":["home-2-0"],"home":"home-2-0"}');
         localStorage.setItem('riverside.graphics.v1','eco');
     }
+    if(scenario==='legacy'){
+        const context=HTMLCanvasElement.prototype.getContext;
+        HTMLCanvasElement.prototype.getContext=function(kind,...args){
+            return kind==='webgl2'?null:context.call(this,kind,...args);
+        };
+    }
     const shaders=new WeakMap(),programs=new WeakMap(),active=new WeakMap();
     window.draws={plot:0,world:0};
     window.variants={};
@@ -15,7 +21,7 @@
     for(const gl of [WebGLRenderingContext.prototype,WebGL2RenderingContext.prototype]){
         const {getParameter,shaderSource,attachShader,useProgram,drawElements}=gl;
         gl.getParameter=function(k){
-            if(k===this.MAX_TEXTURE_IMAGE_UNITS)return scenario==='8'?8:16;
+            if(k===this.MAX_TEXTURE_IMAGE_UNITS)return ['legacy','8'].includes(scenario)?8:16;
             return getParameter.call(this,k);
         };
         gl.shaderSource=function(shader,src){
