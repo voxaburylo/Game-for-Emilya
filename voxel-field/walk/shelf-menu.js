@@ -132,7 +132,11 @@ body:has(#decor-bar:not([hidden])) :is(#pad,#hero-toggle,#goals-toggle,#harvest-
 #landscape-menu .garden-options button small{margin:0!important;text-align:center!important;font-size:11px}
 #landscape-menu .garden-options button img{width:72px!important;height:56px!important}
 #landscape-menu .garden-options button.shelf-as-chip,#landscape-menu .garden-options button[data-furn-shop]{display:none!important}
-#landscape-menu #tool-shop-note{margin:0 0 4px}
+#landscape-menu #tool-shop-note{margin:0 0 4px;font-size:13px;line-height:1.3;color:#345941}
+/* Match the 92px joystick and the 53px row below it on phones with a bottom inset. */
+@media(orientation:portrait) and (min-height:461px){
+  body:not(.driving) #hint{bottom:calc(var(--vb,0px) + max(10px,env(safe-area-inset-bottom)) + 160px)}
+}
 @media (max-height:430px){#landscape-menu .garden-options button{width:78px;min-height:0!important;padding:4px 3px!important;font-size:11px!important}#landscape-menu .garden-options button::before{--icon-size:36px}
  #landscape-menu .shelf-tabs button,#landscape-menu .shelf-chips button{min-height:30px!important;padding:3px 9px;font-size:12px!important}#landscape-menu .shelf-tabs,#landscape-menu .shelf-chips{padding-bottom:3px;padding-top:2px}}`;
     document.head.append(css);

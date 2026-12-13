@@ -203,10 +203,10 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         const result=action==='sell'?'Продано · +₵ '+paid:
             action==='cook'?'Блюдо готово.':
             'Сытость +'+(earth.satiety(hero)-before);
-        (action==='sell'?find('sale-note'):note).textContent=ok?result:'Сейчас это недоступно.';
+        (action==='sell'&&phone.open?find('sale-note'):note).textContent=ok?result:'Сейчас это недоступно.';
         if(ok&&action==='cook'){selected=id+'Cooked';bagGroup='Готовые блюда';}
         inventory();
-        if(action==='sell'){
+        if(action==='sell'&&phone.open){
             (sales.querySelector('[data-sale="'+id+'"]')||sales.querySelector('button')||find('phone-close')).focus();
         }else (selected?find('pantry-back'):find('pantry-close')).focus();
     }
@@ -226,14 +226,15 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         if(Object.hasOwn(handTools,id)){
             action(handTools[id].use,()=>{hidePantry();garden.useTool(id);},true);return;
         }
-        if(id==='log'){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+salePrice('log')+' за штуку. Продать: «Продажа через телефон».';actions.append(price);return;}
         if(isRaw)action('Приготовить',()=>use(id,'cook'),true);
         if(isRaw||Object.hasOwn(family.cooked,id)||Object.hasOwn(wildGoods,id)&&wildGoods[id].satiety>0){
             const gain=Math.min(100-visibleSatiety,isRaw?5:wildGoods[id]?.satiety??25);
             action(gain?(isRaw?'Съесть без готовки':'Съесть')+' · +'+gain+' сытости':'Сытость полная',()=>use(id,'eat'),!isRaw,!gain);
-            if(Object.hasOwn(wildGoods,id)){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+salePrice(id)+' за штуку.'+(globalThis.Economy?.note(id)||'');actions.append(price);}
-        }else{
-            const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+salePrice(id)+' за штуку.'+(globalThis.Economy?.note(id)||'');actions.append(price);
+        }
+        action('Продать 1 шт. · ₵ '+salePrice(id),()=>use(id,'sell'),id==='log');
+        const marketNote=globalThis.Economy?.note(id);
+        if(marketNote){
+            const price=document.createElement('p');price.textContent=marketNote;actions.append(price);
         }
     }
     function inventory(){

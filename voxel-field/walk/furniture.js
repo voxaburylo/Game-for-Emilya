@@ -732,22 +732,54 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     }
     // A moved wall («Комната» tool) takes its doors and windows along, and the furniture
     // standing by it on the side it leaves or in the strip it sweeps over.
-    globalThis.shiftFurniture=(run,n)=>{
+    earth.planShiftFurniture=(run,n)=>{
+        if(!canSave||ghost||selected)return {reason:'Закончи расстановку мебели перед сдвигом стены.'};
         const {axis,line,from,to}=run,keyOf=(a,l)=>axis==='x'?wallKey(a,l,'x'):wallKey(l,a,'z');
         const keys=new Map();for(let a=from;a<=to;a++)keys.set(keyOf(a,line),keyOf(a,line+n));
-        const edge=line-.5,dir=Math.sign(n),reach=Math.abs(n)+.9;
+        const edge=line-.5,dir=Math.sign(n),cross=axis==='x'?'z':'x',pointer='p'+cross;
+        const changes=[];
         for(const item of placed){
-            if(item.wall){if(!item.wall.some(k=>keys.has(k)))continue;}
-            else{
-                const along=axis==='x'?item.x:item.z,across=axis==='x'?item.z:item.x,s=(across-edge)*dir;
-                if(along<from-.5||along>to+.5||s<-.9||s>reach)continue;
+            if(item.wall){
+                if(!item.wall.some(k=>keys.has(k)))continue;
+                if(!item.wall.every(k=>keys.has(k)))return {reason:'Проём захватывает соседнюю стену.'};
+                if(item.wall.some(k=>wallOpenings.has(keys.get(k))))return {reason:'На пути есть дверь или окно.'};
+            }else{
+                const along=axis==='x'?item.x:item.z,s=(item[cross]-edge)*dir;
+                const box=footprint(item);
+                // A deep bed can be flush with the wall although its centre
+                // is more than a metre away. Test the edge of the furniture.
+                const gap=Math.max(.9,(box[cross+'1']-box[cross+'0'])/2+.12);
+                if(along<from-.5||along>to+.5||s< -gap||s>Math.abs(n)+gap)continue;
             }
-            if(item.wall){closeWall(item);item.wall=item.wall.map(k=>keys.get(k)??k);}
-            if(axis==='x'){item.z+=n;if(item.pz!==undefined)item.pz+=n;}else{item.x+=n;if(item.px!==undefined)item.px+=n;}
-            pose(item);if(item.wall)openWall(item);
+            const before={[cross]:item[cross]},after={[cross]:item[cross]+n};
+            if(item[pointer]!==undefined){before[pointer]=item[pointer];after[pointer]=item[pointer]+n;}
+            if(item.wall){before.wall=item.wall;after.wall=item.wall.map(k=>keys.get(k));}
+            changes.push({item,before,after});
         }
-        save();
+        // Only move these exact instances on undo. Recomputing the strip in
+        // reverse can take unrelated furniture or move a newly placed object.
+        let expected=raw;
+        return {change(forward){
+            if(!canSave||ghost||selected||raw!==expected||changes.some(c=>!placed.includes(c.item)))return false;
+            if(!changes.length)return true;
+            const next=forward?'after':'before',prev=forward?'before':'after';
+            for(const c of changes)Object.assign(c.item,c[next]);
+            if(!save()){
+                for(const c of changes)Object.assign(c.item,c[prev]);
+                return false;
+            }
+            expected=raw;
+            for(const c of changes){
+                pose(c.item);
+                for(const k of c[prev].wall||[])wallOpenings.delete(k);
+                for(const k of c[next].wall||[])wallOpenings.set(k,furnitureOpenings[c.item.id]);
+            }
+            cottage.refreshWalls?.();
+            return true;
+        }};
     };
+    // Local save migration and older callers can still request a one-shot move.
+    globalThis.shiftFurniture=(run,n)=>earth.planShiftFurniture(run,n).change?.(true)??false;
     // Keep fittings on shared walls. One undo entry owns both the structure
     // and the exact purchased instances, including their original save fields.
     earth.planFittings=(inside,wallKeys)=>{
