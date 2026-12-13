@@ -31,8 +31,8 @@ const FishingGame=(()=>{
 
     // ---------- звуки (синтез, без файлов) ----------
     function sounds(){
-        let ctx=null;
-        const ac=()=>{if(!ctx){try{ctx=new (window.AudioContext||window.webkitAudioContext)();}catch{}}if(ctx?.state==='suspended')ctx.resume();return ctx;};
+        let ctx=null,disposed=false;
+        const ac=()=>{if(disposed)return null;if(!ctx){try{ctx=new (window.AudioContext||window.webkitAudioContext)();}catch{}}if(ctx?.state==='suspended')ctx.resume().catch(()=>{});return ctx;};
         function noise(dur,f0,f1,vol,q=1){
             const c=ac();if(!c)return;
             const len=Math.max(1,dur*c.sampleRate|0),buf=c.createBuffer(1,len,c.sampleRate),d=buf.getChannelData(0);
@@ -55,15 +55,35 @@ const FishingGame=(()=>{
             click,
             drag:()=>{click(3600,.035);setTimeout(()=>click(3400,.03),18);},
             snap:()=>{noise(.12,4000,2500,.35,8);},
+            dispose(){
+                if(disposed)return;
+                disposed=true;  // delayed reel clicks must not reopen audio
+                ambience?.stop();ambience=null;
+                if(ctx&&ctx.state!=='closed')ctx.close().catch(()=>{});
+                ctx=null;
+            },
             ambient(on,rain){
-                const c=ac();if(!c)return;
                 if(!on){if(ambience){ambience.stop();ambience=null;}return;}
-                if(ambience)return;
+                if(ambience||!ac())return;
                 const a=new Audio('sounds/river-loop.mp3');a.loop=true;a.volume=rain?.32:.22;a.play().catch(()=>{});
                 let r=null;if(rain){r=new Audio('sounds/wind-loop.mp3');r.loop=true;r.volume=.18;r.play().catch(()=>{});}
                 ambience={stop(){a.pause();r?.pause();}};
             }
         };
+    }
+
+    // Only for privately created tackle. Fish and actor models can share resources.
+    function disposeTackle(group){
+        const owned=new Set();
+        group.traverse(o=>{
+            if(o.geometry)owned.add(o.geometry);
+            if(o.skeleton)owned.add(o.skeleton);
+            if(o.material)for(const mat of [].concat(o.material)){
+                owned.add(mat);
+                for(const value of Object.values(mat))if(value?.isTexture)owned.add(value);
+            }
+        });
+        for(const item of owned)item.dispose();
     }
 
     async function open(opts={}){
@@ -163,9 +183,11 @@ const FishingGame=(()=>{
         // Переход: основной мир плавно приближается к воде, пока грузится рыбалка; потом рыбалка проявляется.
         const zoomed=economy?[]:[...document.querySelectorAll('canvas')].filter(c=>!root.contains(c)&&c.getBoundingClientRect().width>100&&getComputedStyle(c).visibility!=='hidden');
         const zx=opts.at?.x??innerWidth/2,zy=opts.at?.y??innerHeight*.55;
+        const restore=zoomed.map(c=>[c,{transformOrigin:c.style.transformOrigin,transition:c.style.transition,
+            transform:c.style.transform,filter:c.style.filter}]);
         for(const c of zoomed){c.style.transformOrigin=zx+'px '+zy+'px';c.style.transition='transform 1.1s cubic-bezier(.45,0,.2,1),filter 1.1s';
             requestAnimationFrame(()=>{if(session!==current)return;c.style.transform='scale(1.7)';c.style.filter='blur(2px) brightness(.9)';});}
-        function unzoom(){for(const c of zoomed){c.style.transition='none';c.style.transform='';c.style.filter='';}}
+        function unzoom(){for(const [c,style] of restore.splice(0))Object.assign(c.style,style);}
         function reveal(){
             globalThis.FishingGame.active=true;
             root.classList.add('fg-in');
@@ -282,7 +304,7 @@ const FishingGame=(()=>{
             gear=FishingTackle.current();
             const next=economy?FishingTackle.makeRod(THREE,gear.rod):await bounded(FishingTackle.models.rod(THREE,gear.rod,gear.reel),()=>FishingTackle.makeRod(THREE,gear.rod));
             if(session!==current||token!==gearToken)return;
-            if(rod)rodHolder.remove(rod);
+            if(rod){rodHolder.remove(rod);disposeTackle(rod);}
             rod=next;
             if(rod.userData.real){reelApi=rod.userData;}
             else{
@@ -496,6 +518,7 @@ const FishingGame=(()=>{
             globalThis.Skills?.addXp?.('fishing',4+Math.round(f.kg*3));
         }
         function finishCatch(keep){
+            if(session!==current||!showcase)return;
             const f=showcase.fish;showcase=null;ui.card.hidden=true;
             if(keep){
                 // В рюкзак — своим видом (виды есть в fishStock, earth.js); незнакомый — как «Рыба».
@@ -538,8 +561,15 @@ const FishingGame=(()=>{
                 cam.position.set(0,0,.7);}
             sc.add(obj);cam.lookAt(0,0,0);
             const rt=new THREE.WebGLRenderTarget(256,256,{samples:economy?0:4});
-            renderer.setRenderTarget(rt);renderer.setClearColor(0x000000,0);renderer.clear();renderer.render(sc,cam);
-            const px=new Uint8Array(256*256*4);renderer.readRenderTargetPixels(rt,0,0,256,256,px);renderer.setRenderTarget(null);rt.dispose();
+            const previous=renderer.getRenderTarget(),background=renderer.getClearColor(new THREE.Color()),alpha=renderer.getClearAlpha();
+            const px=new Uint8Array(256*256*4);
+            try{
+                renderer.setRenderTarget(rt);renderer.setClearColor(0x000000,0);renderer.clear();renderer.render(sc,cam);
+                renderer.readRenderTargetPixels(rt,0,0,256,256,px);
+            }finally{
+                renderer.setRenderTarget(previous);renderer.setClearColor(background,alpha);
+                rt.dispose();disposeTackle(obj);
+            }
             const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');const img=g.createImageData(256,256);
             for(let y=0;y<256;y++)img.data.set(px.subarray((255-y)*1024,(256-y)*1024),y*1024);
             g.putImageData(img,0,0);
@@ -1044,8 +1074,12 @@ const FishingGame=(()=>{
             document.removeEventListener('visibilitychange',release);
             canvas.removeEventListener('webglcontextlost',close);
             sizeWatch.disconnect();removeEventListener('resize',resize);removeEventListener('keydown',keys,true);removeEventListener('keyup',keys,true);
-            S.ambient(false);
-            try{world.dispose();renderer.dispose();renderer.forceContextLoss?.();}catch{}
+            clearTimeout(flash.t);
+            if(opts.debug)delete globalThis.__fg;
+            // One failed disposer must not strand the player or leak the secondary context.
+            for(const releaseResource of [()=>S.dispose(),()=>world.dispose(),()=>renderer.dispose(),()=>renderer.forceContextLoss?.()]){
+                try{releaseResource();}catch(error){console.warn('fishing cleanup',error);}
+            }
             root.remove();session=null;globalThis.FishingGame.active=false;unzoom();
             opts.onClose?.();
         }
