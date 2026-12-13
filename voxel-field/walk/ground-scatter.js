@@ -104,11 +104,14 @@ function createGroundScatter(THREE,scene,ground,surface,grain,shadowMap){
     geometry.setIndex(index);geometry.setDrawRange(0,0);
     const material=new THREE.MeshLambertMaterial({vertexColors:true});
     const centre=new THREE.Vector3();
+    material.customProgramCacheKey=()=>grain?'scatter-grain':'scatter-plain';
     material.onBeforeCompile=shader=>{
         shader.uniforms.scatterCentre={value:centre};
-        shader.uniforms.scatterGrain={value:grain};
-        shader.fragmentShader='uniform sampler2D scatterGrain;varying vec2 gritUV;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
-            diffuseColor.rgb*=clamp(.24+texture2D(scatterGrain,gritUV).r*1.52,.46,1.6);`);
+        if(grain){
+            shader.uniforms.scatterGrain={value:grain};
+            shader.fragmentShader='uniform sampler2D scatterGrain;varying vec2 gritUV;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
+                diffuseColor.rgb*=clamp(.24+texture2D(scatterGrain,gritUV).r*1.52,.46,1.6);`);
+        }
         shader.vertexShader='varying vec2 gritUV;uniform vec3 scatterCentre;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
             gritUV=(position.xz+position.y*vec2(.68,-.81))*3.4;
             float d=distance(position.xz,scatterCentre.xz);

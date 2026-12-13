@@ -67,3 +67,20 @@ test('Детали грунта и их тени не выходят за раз
     assert.equal(mesh.geometry.drawRange.count,n);
     assert.equal(shadows.drawRange.count,s);
 });
+
+test('Камешки без текстуры зерна сохраняют цвет и используют отдельную программу',()=>{
+    const keys=new Set();
+    for(const grain of [null,new THREE.Texture()]){
+        const scene=new THREE.Scene();
+        ctx.createGroundScatter(THREE,scene,flat,()=>'earth',grain,new THREE.Texture());
+        const material=scene.getObjectByName('ground-scatter').material;
+        const shader={...THREE.ShaderLib.lambert,uniforms:{}};
+        material.onBeforeCompile(shader);
+        keys.add(material.customProgramCacheKey());
+        assert.equal(shader.fragmentShader.includes('scatterGrain'),!!grain);
+        assert.equal(!!shader.uniforms.scatterGrain,!!grain);
+        assert.match(shader.vertexShader,/scatterCentre/);
+        if(!grain)assert.equal(shader.fragmentShader,THREE.ShaderLib.lambert.fragmentShader);
+    }
+    assert.equal(keys.size,2);
+});

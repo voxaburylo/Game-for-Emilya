@@ -68,7 +68,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,ligh
             .replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
                 normal*=faceDirection;`)
             .replace('#include <map_fragment>',`#include <map_fragment>
-                vec3 bladeBase=vec3(.045,.10,.022),bladeTip=mix(vec3(.20,.36,.07),vec3(.36,.42,.12),bladeUv.x*bladeUv.x*bladeUv.x*bladeUv.x*.7);
+                vec3 bladeBase=vec3(.092,.151,.039),bladeTip=mix(vec3(.17,.31,.065),vec3(.32,.39,.105),bladeUv.x*bladeUv.x*bladeUv.x*bladeUv.x*.7);
                 diffuseColor.rgb*=mix(bladeBase,bladeTip,smoothstep(.04,.96,bladeUv.y));`);
     };
     const cells=Math.ceil((R+guard)/step),capacity=Math.ceil(Math.PI*(cells+1)*(cells+1));
@@ -83,14 +83,22 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,ligh
     const hash=(i,j,n)=>{let v=Math.imul(i,73856093)^Math.imul(j,19349663)^Math.imul(n,83492791);v=Math.imul(v^v>>>13,1274126177);return ((v^v>>>16)>>>0)/4294967296;};
     // allow() is asked once per square metre and remembered.
     const allowCache=new Map();
-    function density(x,z){
-        const fx=Math.floor(x),fz=Math.floor(z),k=(fx+32768)*65536+(fz+32768);
+    function sample(fx,fz){
+        const k=(fx+32768)*65536+(fz+32768);
         let d=allowCache.get(k);
         if(d===undefined){
             if(allowCache.size>60000)allowCache.clear();
             d=allow(fx+.5,fz+.5);allowCache.set(k,d);
         }
         return d;
+    }
+    function density(x,z){
+        const i=Math.floor(x),j=Math.floor(z),centre=sample(i,j);
+        if(!centre)return 0; // keep construction cells and paths clear
+        // Feather the inside edge of each patch, preserving the sampling budget.
+        const u=x-i-.5,v=z-j-.5;
+        const dx=sample(i+Math.sign(u),j),dz=sample(i,j+Math.sign(v));
+        return centre-Math.max(0,centre-dx)*Math.abs(u)-Math.max(0,centre-dz)*Math.abs(v);
     }
     // ---- chunks: per tuft 16 matrix numbers, 3 colour, reach, rank ----
     const STRIDE=21,chunks=new Map();
