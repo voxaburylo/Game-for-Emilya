@@ -701,6 +701,7 @@ async function play() {
         recovery('Прервана работа 3D. Перезапустите игру или откройте карту.');
     },{once:true});
     const graphics=attachRenderQuality(renderer,host,mobile);
+    globalThis.walkEconomy=()=>graphics.economy;
     // Real sun shadows: a soft shadow map that travels with the resident.
     renderer.shadowMap.enabled=!mobile;
     renderer.shadowMap.type=THREE.PCFSoftShadowMap;
@@ -716,7 +717,15 @@ async function play() {
     sky.colorSpace=THREE.SRGBColorSpace;
     scene.background = sky;
     scene.fog = new THREE.Fog(0xbdd9e3,mobile?36:64,mobile?61:95);
+    const normalFog={near:scene.fog.near,far:scene.fog.far};
     const camera = new THREE.PerspectiveCamera(52, 1, .12, 175);
+    function walkingDetail(light){
+        // Skip scenery already completely hidden by fog. Keep the full view in the editor.
+        const far=light?40:normalFog.far;
+        if(scene.fog.far===far)return;
+        scene.fog.near=light?24:normalFog.near;scene.fog.far=far;
+        camera.far=light?far+2:175;camera.updateProjectionMatrix();
+    }
     function resize() {
         graphics.resize();
         renderer.setSize(host.clientWidth, host.clientHeight);
@@ -1271,7 +1280,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const k=4*(j*lawnPixels.w+i),r=lawnPixels.data[k],g=lawnPixels.data[k+1],b=lawnPixels.data[k+2];
         return Math.max(0,Math.min(1,(g-Math.max(r*.97,b)-6)/18));
     };
-    const grassBlades=createGrassBlades(THREE,{scene,mobile,ground,walker,allow:(x,z)=>{
+    function lawnDensity(x,z){
         let lawn=1;
         if(field.home(x,z)){
             if(earth.foundationAt(x,z)||earth.stairAt(x,z))return 0;
@@ -1289,10 +1298,18 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const trail=field.trailDistance(x,z);
         if(trail<1)return 0;
         return lawn*(trail<1.8?.35:.9)*(1-.3*field.groveMask(x,z))*(1-Math.min(1,Math.max(0,(slope-.55)/.35)));
-    }});
-    grassBlades.mesh.userData.skipSunCast=true;
-    light.applyTerrain(grassBlades.mesh.material);
-    let grassRevision='';
+    }
+    const grassModes=new Map();
+    function grassFor(economy){
+        if(!grassModes.has(economy)){
+            const blades=createGrassBlades(THREE,{scene,mobile,ground,walker,light:economy,allow:lawnDensity});
+            blades.mesh.userData.skipSunCast=true;
+            light.applyTerrain(blades.mesh.material);
+            grassModes.set(economy,blades);
+        }
+        return grassModes.get(economy);
+    }
+    let grassBlades=grassFor(graphics.economy),grassRevision='';
     // Small contact shadows follow the feet without a second scene render.
     const pixels=new Uint8Array(32*32*4);
     for(let y=0;y<32;y++) for(let x=0;x<32;x++){
@@ -2002,8 +2019,16 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const diag=graphics.diagnostics;
         diag?.begin();
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;fieldWind.update(elapsed);
+        if(globalThis.FishingGame?.open_){
+            // The map is covered. Keep simulation and networking alive, skip the
+            // hidden camera, animation, streaming, picking and lighting passes.
+            net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
+            wildlife.update(dt,resident.position,visit.waiting);
+            graphics.pace(0,true);requestAnimationFrame(frame);return;
+        }
         furniture.update();syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update(closedView);net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
+        walkingDetail(graphics.economy&&!editing&&!homePicker.focus()&&!city.busy);
         const f=garden.building||city.busy||freeCam?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=garden.building||city.busy||freeCam?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
         const steering=followCamera.heading(yaw);
@@ -2248,7 +2273,11 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             if(a.sleeping||far)continue;
             a.actor.body.position.set(a.x,floor(a.x,a.z),a.z);
             a.actor.body.rotation.y=a.yaw+Math.PI;
-            a.actor.play(a.mood,a.rate,dt);
+            const distant=graphics.economy&&(p.x-a.x)**2+(p.z-a.z)**2>16*16;
+            a.poseTime=(a.poseTime||0)+dt;
+            if(!distant||a.poseTime>=1/12){
+                a.actor.play(a.mood,a.rate,a.poseTime);a.poseTime=0;
+            }
             // седло и уздечка видны только у ручной лошади
             if(a.actor.tack===undefined){a.actor.tack=[];a.actor.body.traverse(n=>{if(n.name.startsWith('tack_'))a.actor.tack.push(n);});}
             for(const t of a.actor.tack)t.visible=a.tamed;
@@ -2290,6 +2319,11 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         diag?.mark('stream');
         light.focus(pf.x,pf.z,wilderness.chunks);
         diag?.mark('canopy');
+        if(grassBlades!==grassModes.get(graphics.economy)){
+            grassBlades.mesh.visible=false;
+            grassBlades=grassFor(graphics.economy);
+            grassBlades.mesh.visible=true;grassRevision='';
+        }
         if(grassRevision!==earth.revision+':'+earth.terrainRevision){grassRevision=earth.revision+':'+earth.terrainRevision;grassBlades.forget();}
         grassBlades.update(fc.x,fc.z);
         diag?.mark('grass');

@@ -192,15 +192,17 @@ const FishingTackle=(()=>{
     }
 
     // Поплавок: перо с яркой антенной, грузило-«оливка» и крючок не видны над водой.
-    function makeFloat(THREE){
+    function makeFloat(THREE,compact=false){
         const f=new THREE.Group();f.name='float';
         const paint=new THREE.MeshPhysicalMaterial({color:0xf5f1e6,roughness:.35,clearcoat:.8});
-        const red=new THREE.MeshPhysicalMaterial({color:0xff3b1f,roughness:.3,clearcoat:.8,emissive:0x501005});
+        const red=compact?new THREE.MeshBasicMaterial({color:0xff3515,toneMapped:false}):new THREE.MeshPhysicalMaterial({color:0xff3b1f,roughness:.3,clearcoat:.8,emissive:0x501005});
         const black=new THREE.MeshStandardMaterial({color:0x1a1a1a,roughness:.4});
         const pts=[];for(let i=0;i<=14;i++){const t=i/14;pts.push(new THREE.Vector2(Math.sin(t*Math.PI)*(.012+.006*Math.sin(t*Math.PI*.9)),t*.09-.045));}
         const body=new THREE.Mesh(new THREE.LatheGeometry(pts,16),paint);f.add(body);
         const band=new THREE.Mesh(new THREE.CylinderGeometry(.0165,.0165,.008,16),black);band.position.y=.012;f.add(band);
-        const antenna=new THREE.Mesh(new THREE.CylinderGeometry(.0028,.0035,.075,8),red);antenna.position.y=.08;f.add(antenna);
+        const antenna=new THREE.Mesh(new THREE.CylinderGeometry(.0028,.0035,.075,8),red);antenna.position.y=.08;
+        if(compact)antenna.scale.set(6,1,6);
+        f.add(antenna);
         const stem=new THREE.Mesh(new THREE.CylinderGeometry(.002,.0025,.04,6),black);stem.position.y=-.062;f.add(stem);
         f.userData={top:new THREE.Vector3(0,.117,0),bottom:new THREE.Vector3(0,-.082,0)};
         f.traverse(o=>{if(o.isMesh)o.castShadow=true;});

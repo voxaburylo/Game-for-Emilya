@@ -233,11 +233,11 @@ test('Буферы травы охватывают все активные пу�
     }
 });
 
-test('Рыбалка освобождает свои текстуры и материалы один раз даже при поздней загрузке неба',()=>{
-    const pending=[],textures=[],materials=[];
+for(const economy of [true,false])test('Рыбалка освобождает все ресурсы один раз даже при поздней загрузке неба, Eco='+economy,()=>{
+    const pending=[],textures=[],materials=[],created=[];
     const T={...THREE,TextureLoader:class{
         load(url,done){
-            const tex=new THREE.Texture();
+            const tex=new THREE.Texture();created.push(tex);
             tex.addEventListener('dispose',()=>textures.push(tex));
             if(done)pending.push(()=>done(tex));
             return tex;
@@ -249,12 +249,16 @@ test('Рыбалка освобождает свои текстуры и мат�
     for(let i=0;i<3;i++){
         const scene=new T.Scene(),renderer={capabilities:{isWebGL2:true,maxTextureSize:4096},
             extensions:{has:()=>false},getDrawingBufferSize:s=>s.set(390,844)};
-        const world=context.createFishingWorld(T,{scene,renderer,weather,camera:new T.PerspectiveCamera(),economy:true});
+        const world=context.createFishingWorld(T,{scene,renderer,weather,camera:new T.PerspectiveCamera(),economy});
+        assert.equal(world.sun.castShadow,!economy);
+        assert.equal(!!world.bed.material.normalMap,!economy);
         for(const m of [world.sky,world.water,world.bed])m.material.addEventListener('dispose',()=>materials.push(m.material));
         world.dispose();world.dispose();
     }
     pending.forEach(f=>f());
-    assert.equal(textures.length,12);assert.equal(new Set(textures).size,12);
+    assert.equal(created.length,economy?9:12);
+    assert.equal(textures.length,created.length);
+    assert.deepEqual(new Set(textures),new Set(created));
     assert.equal(materials.length,9);assert.equal(new Set(materials).size,9);
 });
 
@@ -402,4 +406,16 @@ test('Час игры не увеличивает отчёт сверх 60 за�
     assert.equal(end.slowest[9].ms,61);
     assert.equal(end.peakTextures,20);
     assert.equal(end.peakGeometries,7);
+});
+
+test('Авто включает лёгкую сцену только после длительной просадки и возвращает детали при запасе FPS',()=>{
+    const q=ctx.renderQuality(2,true);
+    q.configure('auto',390,844);
+    const feed=(n,dt)=>{for(let i=0;i<n;i++)q.sample(dt);};
+    feed(35,.05);q.sample(.45);assert.equal(q.economy,false);
+    feed(70,.05);assert.equal(q.economy,true);
+    q.reset();assert.equal(q.economy,true);
+    feed(420,1/60);assert.equal(q.economy,false);
+    q.configure('eco',390,844);feed(420,1/60);assert.equal(q.economy,true);
+    q.configure('high',390,844);feed(420,.1);assert.equal(q.economy,false);
 });
