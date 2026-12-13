@@ -320,5 +320,5 @@ html body:has(#life-menu[open],dialog[open],#fishing-game,#landscape-menu:not([h
 html body.bm-open #house-levels{display:none!important}
 
 #loading-version,.account-version{display:block;text-align:center;font-size:12px;opacity:.8}
-#life-menu #release-update:not([hidden]){display:block;grid-column:1/-1;padding:12px;border-radius:12px;text-align:center;background:#2f7954;color:white;font-weight:700}
+#life-menu #release-update:not([hidden]){display:block;grid-column:1/-1;padding:12px;border-radius:12px;text-align:center;background:#2f7954;color:white!important;font-weight:700}
 #life-menu:has(#release-update:not([hidden])) summary::after{content:"";position:absolute;right:3px;top:3px;width:10px;height:10px;background:#ffbf39;border:2px solid white;border-radius:50%}

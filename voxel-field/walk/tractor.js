@@ -128,6 +128,55 @@ const farmRims={
 };
 const farmRimTurn=.8;
 
+// The scan has lighting baked into the rubber. Break up the repeating
+// tread with patches of dry soil that stay on the same lugs through a turn.
+// The four index sets share one colour buffer per source primitive. No new
+// draw calls or per-frame texture writes, including on low-end phones.
+function dressTractorTyres(THREE,source,xyz,faces,wheels){
+    const material=source.clone();
+    material.vertexColors=true;
+    // Re-light the rubber, retaining the scan's normal map and fine grain.
+    // Otherwise the black patch photographed under each fender rotates
+    // into daylight. The red hub keeps its original material response.
+    material.onBeforeCompile=shader=>{
+        shader.fragmentShader=shader.fragmentShader
+            .replace('#include <color_fragment>',`
+                vec3 rubber = vec3(0.023,0.025,0.028) + 0.045*vColor.g
+                    + 0.65*diffuseColor.rgb + vec3(0.29,0.16,0.067)*vColor.b;
+                diffuseColor.rgb = mix(diffuseColor.rgb, rubber, vColor.r);
+            `)
+            .replace('#include <emissivemap_fragment>',`
+                #include <emissivemap_fragment>
+                totalEmissiveRadiance *= 1.0 - 0.81*vColor.r;
+            `);
+    };
+    const colors=new Uint8Array(xyz.length),seen=new Uint8Array(xyz.length/3);
+    for(let i=0;i<wheels.length;i++){
+        const w=wheels[i];
+        for(const index of faces[i]){
+            const j=3*index;
+            if(seen[index])continue;
+            seen[index]=1;
+            const x=xyz[j]-w.x,y=xyz[j+1]-w.y,z=xyz[j+2]-w.z;
+            const radius=Math.hypot(y,z)/w.r;
+            const rubber=THREE.MathUtils.smoothstep(radius,.68,.84);
+            // Keep the original red rim. Vary the shoulders and the middle
+            // of the tread together, with a stagger between left and right.
+            const angle=Math.atan2(z,y)+i*1.73;
+            const band=angle-1.25*Math.abs(x);
+            const patch=Math.max(0,Math.cos(3*band)+.48*Math.sin(5*band)-.32);
+            const tread=THREE.MathUtils.smoothstep(radius,.89,.99);
+            const ridge=w.front?.72:.62+.38*Math.cos(16*band);
+            const high=tread*ridge;
+            const mud=patch*(.23+.77*high)*(.84+.16*Math.cos(33*band));
+            colors[j]=Math.round(255*rubber);
+            colors[j+1]=Math.round(255*high);
+            colors[j+2]=Math.min(255,Math.round(255*mud));
+        }
+    }
+    return {material,color:new THREE.BufferAttribute(colors,3,true)};
+}
+
 // The David Brown is a single scanned shell with two material batches.
 // Split the index buffers once, retaining original UVs, normals and the
 // shared vertex buffers. Only the tyre/rim turns, not the axle or mudguard.
@@ -219,13 +268,16 @@ function rigFarmWheels(THREE,body,model,kind){
             }
             faces[5].push(a,b,c);
         }
+        const finish=kind==='tractor'?dressTractorTyres(THREE,mesh.material,xyz,faces,wheels):null;
         for(let i=0;i<5;i++){
             if(!faces[i].length)continue;
             const part=new THREE.BufferGeometry();
             for(const [key,attr] of Object.entries(geo.attributes))part.setAttribute(key,attr);
             part.setIndex(faces[i]);
             const pivot=i===4?steering:wheels[i].o;
-            const tyre=new THREE.Mesh(part,mesh.material);
+            const rubber=i<4&&finish;
+            if(rubber)part.setAttribute('color',rubber.color);
+            const tyre=new THREE.Mesh(part,rubber?.material||mesh.material);
             tyre.castShadow=tyre.receiveShadow=true;
             matrix.decompose(tyre.position,tyre.quaternion,tyre.scale);
             tyre.position.sub(pivot.position);
@@ -804,11 +856,11 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         b.addEventListener('contextmenu',ev=>ev.preventDefault());
     }
     const wheel=drivePad.querySelector('.wheel'),wheelArt=wheel.querySelector('svg');
-    let wheelId=null,wheelX=0,rimAngle=null,rimTravel=0;
+    let wheelId=null,rimAngle=null,rimTravel=0;
     function steerFrom(ev){
         const r=wheel.getBoundingClientRect();
-        // тянем от места касания: на полширины баранки — полный поворот
-        let x=(ev.clientX-wheelX)/(r.width*.5);
+        // Use the same centre for a light tap and horizontal drag.
+        let x=(ev.clientX-r.left-r.width*.5)/(r.width*.5);
         // A grab near the top or bottom follows the circular gesture.
         // Through the centre, preserve the familiar horizontal drag.
         if(rimAngle!==null){
@@ -826,12 +878,10 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     wheel.addEventListener('pointerdown',ev=>{
         if(wheelId!==null||!captureDrive(wheel,ev))return;
         wheelId=ev.pointerId;
-        // коснулся края баранки — сразу поворот в ту сторону; середины — ждём, куда потянешь
         const r=wheel.getBoundingClientRect(),off=(ev.clientX-(r.left+r.width/2))/(r.width/2);
         const dy=(ev.clientY-r.top-r.height/2)/(r.height/2);
         rimTravel=0;
         rimAngle=Math.abs(dy)>.55&&Math.abs(dy)>Math.abs(off)?Math.atan2(dy,off):null;
-        wheelX=Math.abs(off)>.45?r.left+r.width/2:ev.clientX;
         steerFrom(ev);ev.preventDefault();ev.stopPropagation();
     });
     wheel.addEventListener('pointermove',ev=>{if(ev.pointerId===wheelId){steerFrom(ev);ev.preventDefault();}});
@@ -1157,7 +1207,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     }
 
     // ---------- каждый кадр ----------
-    let grabTold=0,steerIdle=0,steerTold=false,saveClock=0;
+    let grabTold=0,saveClock=0;
     function update(dt,res,input){
         resident=res;
         clock+=dt;
@@ -1184,8 +1234,6 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
                 // Wheel rotation includes slip. Only the actual axle trajectory leaves a rut.
                 ruts(dt/steps,distance);
             }
-            // Подсказка: стоя на месте трактор не поворачивает.
-            if(steer&&!throttle&&Math.abs(car.v)<.05){steerIdle+=dt;if(steerIdle>1.2&&!steerTold){steerTold=true;message('Трактор поворачивает только на ходу: жми «Газ» и руль вместе.');}}else steerIdle=0;
             const push=Math.abs(car.v)<R.maxSpeed*.95&&throttle?Math.abs(throttle):0;
             engine.set(Math.min(1,Math.abs(car.v)/R.maxSpeed),push);
             // Покачивание корпуса: разгон — нос вверх, тормоз — нос вниз, поворот — крен наружу.

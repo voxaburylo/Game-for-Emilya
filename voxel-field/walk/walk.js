@@ -1721,6 +1721,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     document.body.append(levelBar);
     let level=null,shownCount=0,shownIndex=-1;
     const roomFocus=new THREE.Vector3();
+    let returningToPlayer=false;
     levelBar.onclick=event=>{
         const button=event.target.closest('button');
         if(!button)return;
@@ -2496,20 +2497,31 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const aim=fishHeading-yaw;
         const heading=yaw+viewBlend*Math.atan2(Math.sin(aim),Math.cos(aim));
         const zoom=tractor.driving||ride.riding?Math.max(.38,zoomScale):zoomScale;
-        const walkDistance=freeCam?9*buildZoom:11.5*zoom*(tractor.driving?1.2+.2*Math.min(1,Math.abs(tractor.speed)/6):1);
+        // See the front wheels over the rear axle when manoeuvring.
+        // Pull back smoothly at road speed or with a trailer in tow.
+        let walkDistance=freeCam?9*buildZoom:11.5*zoom;
+        if(tractor.driving&&!freeCam){
+            const speed=Math.abs(tractor.speed);
+            walkDistance*=tractor.hitched||tractor.machine!=='tractor'
+                ?1.2+.2*Math.min(1,speed/6)
+                :1+.4*THREE.MathUtils.smoothstep(speed,1,6);
+        }
         const desiredDistance=walkDistance+(4.6*fishZoom-walkDistance)*viewBlend;
         followDistance+=(desiredDistance-followDistance)*(-Math.expm1(-dt*10));
         // Ease to eye level only at portrait zoom. Keep the default, fishing and build views.
         const close=freeCam||tractor.driving?0:(1-viewBlend)*(1-THREE.MathUtils.smoothstep(followDistance,1.2,4.37));
         const orbitPitch=pitch+viewBlend*(.30-pitch)-close*Math.min(.38,pitch-.03);
         const inspect=levels.focus;
-        if(inspect&&!freeCam){
-            const k=-Math.expm1(-dt*7);
-            roomFocus.x+=(inspect.x-roomFocus.x)*k;
-            roomFocus.z+=(inspect.z-roomFocus.z)*k;
-            roomFocus.y+=(inspect.y-roomFocus.y)*k;
+        if(freeCam||cast||tractor.driving||ride.riding) returningToPlayer=false;
+        else if(inspect) returningToPlayer=true;
+        else if(returningToPlayer&&(roomFocus.distanceToSquared(fc)<.01||roomFocus.distanceToSquared(fc)>400)) returningToPlayer=false;
+        if(returningToPlayer){
+            const dest=inspect||fc,k=-Math.expm1(-dt*(inspect?7:12));
+            roomFocus.x+=(dest.x-roomFocus.x)*k;
+            roomFocus.z+=(dest.z-roomFocus.z)*k;
+            roomFocus.y+=(dest.y-roomFocus.y)*k;
         }else roomFocus.copy(fc);
-        const eye=inspect?roomFocus:fc;
+        const eye=returningToPlayer?roomFocus:fc;
         const tilt=clearRidge(eye,heading,followDistance,orbitPitch,dt,earth.terrainRevision,
             !freeCam&&!cast&&viewBlend<.01&&!homePicker.open);
         const portraitLift=close*((headHeight||1.76)-1.56);
