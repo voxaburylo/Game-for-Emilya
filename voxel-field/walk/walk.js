@@ -48,8 +48,9 @@ function geometry(buffer) {
 
 // Input is a direction plus stick pressure; velocity is in metres per second.
 function residentMotion(){
-    let vx=0,vz=0,travel=0;
-    function stop(){vx=vz=travel=0;}
+    let vx=0,vz=0,travel=0,brakeSpeed=0,brakeTime=0;
+    function stop(){vx=vz=travel=brakeSpeed=brakeTime=0;}
+    function ease(t){return t*t*(3-2*t);}
     function advance(dx,dz,remaining,depth,dt,ride){
         const pressure=Math.min(1,Math.hypot(dx,dz));
         const swim=clamp((depth-.68)/.57,0,1);
@@ -59,7 +60,9 @@ function residentMotion(){
         const near=remaining===null?1:clamp((remaining-1.0)/4,0,1);
         const effort=remaining===null?clamp((pressure-.55)/.45,0,1):near;
         const build=clamp((travel-.28)/.85,0,1);
-        const dry=walk+(run-walk)*effort*build;
+        const manual=!ride&&remaining===null&&swim===0;
+        if(!manual||pressure>=.04)brakeSpeed=brakeTime=0;
+        const dry=walk+(run-walk)*effort*(manual?ease(build):build);
         const wade=dry/(1+.72*Math.min(.8,Math.max(0,depth)));
         const wanted=pressure*(wade+(2.55-wade)*swim);
         const length=Math.hypot(dx,dz)||1;
@@ -94,7 +97,15 @@ function residentMotion(){
             // Manual steering changes heading immediately, while stride speed eases up.
             if(pressure<.04){
                 // Отпустили кнопку: не замираем мгновенно, а за пару шагов (с бега ~0.3 с).
-                const was=Math.hypot(vx,vz),left=Math.max(0,was-18*dt);
+                const was=Math.hypot(vx,vz);
+                if(!was)return;
+                // Симметричная кривая сохраняет время и путь линейного торможения.
+                let left=Math.max(0,was-18*dt);
+                if(manual){
+                    if(!brakeSpeed)brakeSpeed=was;
+                    brakeTime+=dt;
+                    left=brakeSpeed*(1-ease(Math.min(1,brakeTime*18/brakeSpeed)));
+                }
                 if(left<.05){stop();return;}
                 vx*=left/was;vz*=left/was;return;
             }
@@ -104,13 +115,16 @@ function residentMotion(){
             const ux=dx/length,uz=dz/length;
             const along=previous>.05?(vx*ux+vz*uz)/previous:1;
             if(along>.5||previous<.3){
-                const base=along>.85?previous:previous*along,speed=Math.max(0,base+clamp(wanted-base,-24*dt,16*dt));
-                const keep=Math.exp(-dt*(along>.85?40:14));
+                // После торможения остаточная скорость не должна снова развернуть вектор назад.
+                const restart=along<=.5;
+                const base=restart?0:along>.85?previous:previous*along,speed=Math.max(0,base+clamp(wanted-base,-24*dt,16*dt));
+                const keep=restart?0:Math.exp(-dt*(along>.85?40:14));
                 const hx=previous>.05?vx/previous:ux,hz=previous>.05?vz/previous:uz;
                 let nx=ux+(hx-ux)*keep,nz=uz+(hz-uz)*keep;const nl=Math.hypot(nx,nz)||1;
                 vx=nx/nl*speed;vz=nz/nl*speed;
             }else{
                 // крутой разворот: гасим скорость (около 0.3 с с бега)
+                if(manual)travel=0;
                 const brake=Math.max(0,previous-18*dt);vx*=brake/previous;vz*=brake/previous;
             }
             return;
@@ -2083,7 +2097,20 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     });
     globalThis.walkCollision=collision;   // для проверки и для других частей игры
     // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
-    const body=createBodyPhysics({floor,steps:()=>furniture.steps?.()||[]});
+    function climbClearance(x,z,top){
+        if(!collision.free(x,z))return false;
+        const head=top+heights.resident;
+        const cell=earth.foundationAt(x,z);
+        if(cell?.roof&&head>cell.deck+wallHeight)return false;
+        for(const w of earth.walls.values()){
+            const hole=globalThis.wallOpenings?.get(wallKey(w.x,w.z,w.axis));
+            if(!hole||head<=w.deck+hole.top)continue;
+            const b=wallBounds(w);
+            if(Math.abs(x-b.x)<b.width/2+.26&&Math.abs(z-b.z)<b.depth/2+.26)return false;
+        }
+        return true;
+    }
+    const body=createBodyPhysics({floor,steps:()=>furniture.steps?.()||[],clearance:climbClearance});
     globalThis.walkBody=body;
     function frame(now) {
         // A context can become invalid one frame before the DOM loss event.
@@ -2164,9 +2191,15 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
                 {const shop=estate.blockMove(x,z,p.x,p.z);p.x=shop.x;p.z=shop.z;}
                 // Впереди высокий край (пол дома без ступенек): не «телепорт» наверх, а забраться.
                 if(body.reach(x,z,p.x,p.z,p.y)==='climb'){
-                    let tx=p.x+ux*.3,tz=p.z+uz*.3;
-                    if(!collision.free(tx,tz))tx=p.x,tz=p.z;
-                    p.x=x;p.z=z;body.startClimb(p,tx,tz);break;
+                    const edgeX=p.x,edgeZ=p.z;
+                    p.x=x;p.z=z;
+                    const tx=edgeX+ux*.3,tz=edgeZ+uz*.3;
+                    const level=body.support(edgeX,edgeZ);
+                    if(Math.abs(body.support(tx,tz)-level)>.1||!body.startClimb(p,tx,tz)){
+                        if(!body.startClimb(p,edgeX,edgeZ))motionState.stop();
+                    }
+                    if(body.climbing)resident.rotation.y=Math.atan2(ux,uz)+Math.PI;
+                    break;
                 }
             }
             const displacement=Math.hypot(p.x-oldX,p.z-oldZ);
@@ -2179,7 +2212,10 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             if(bumped&&(treeBump.value.x!==bumped[0]||treeBump.value.y!==bumped[1]||elapsed-treeBump.value.z>1.2))
                 treeBump.value.set(bumped[0],bumped[1],elapsed,Math.min(.35,speed*.09));
             if(displacement>.001){
-                const desired=Math.atan2(p.x-oldX,p.z-oldZ)+Math.PI;
+                // При развороте начинаем смотреть в новую сторону ещё на торможении.
+                const reversing=!ride.riding&&remaining===null&&!body.falling&&!body.climbing
+                    &&movement.vx*dx+movement.vz*dz<-.01&&riverLevel-floor(oldX,oldZ)<.68;
+                const desired=(reversing?Math.atan2(dx,dz):Math.atan2(p.x-oldX,p.z-oldZ))+Math.PI;
                 const turn=desired-resident.rotation.y;
                 resident.rotation.y+=clamp(Math.atan2(Math.sin(turn),Math.cos(turn)),-dt*9,dt*9);
             }
@@ -2252,8 +2288,11 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         else if(cast)person.play('fish',24,dt);
         else if(ride.riding&&swimming<.4&&!body.climbing)person.play(ride.pose(),24,dt,undefined,true);
         else if(swimming>.4)person.play(pace>.18?'swim':'tread',pace>.18?24*(.72+.2*pace):24,dt);
-        else if(body.climbing)person.play('walk',24*.55,dt);
-        else person.locomote(dt,body.support,body.falling);
+        else if(body.climbing){
+            person.play('idle',24,dt,undefined,true);
+            fitClimbContacts(person,body.climb);
+        }
+        else person.locomote(dt,body.support,body.falling,body.compression);
         ride.update(dt,{
             pace,support:body.support,falling:body.falling,pedaling:!ride.braking&&!!(f||h||target),
             busy:swimming>.3?'Пришлось слезть: впереди вода.':!!(work||cast||acts.acting||body.climbing||litter.picking||berries.picking)
