@@ -372,10 +372,10 @@ function compactTerrain(THREE,{valley,world,paint,dirt,sandAtlas,sandMask,bedMap
                 // breakup. The texture is sRGB, so work with its linear red.
                 vec3 dirt=terrainPhoto(dirtPhoto,soilXZ*.40);
                 float detail=clamp((dirt.r-.08)*3.2,-.35,.5);
-                float patch=terrainPhoto(grassPhoto,soilXZ*.055+vec2(.12,.3)).g;
+                float lawnPatch=terrainPhoto(grassPhoto,soilXZ*.055+vec2(.12,.3)).g;
                 float grass=dot(terrainPhoto(grassPhoto,soilXZ*.43),vec3(4.45,14.96,1.51));
                 float turf=smoothstep(.004,.05,base.g-max(base.r*.92,base.b));
-                vec3 tint=mix(vec3(.69,.84,.83),vec3(1.15,1.04,.83),smoothstep(.022,.074,patch));
+                vec3 tint=mix(vec3(.69,.84,.83),vec3(1.15,1.04,.83),smoothstep(.022,.074,lawnPatch));
                 base*=mix(vec3(1.),tint*clamp(.53+.47*grass,.66,1.40),turf);
                 float grove=terrainShape.z*outside;
                 base=mix(base,vec3(.18,.15,.047)+dirt*vec3(.43,.52,.28),grove*(.46+detail*.52));
@@ -384,7 +384,7 @@ function compactTerrain(THREE,{valley,world,paint,dirt,sandAtlas,sandMask,bedMap
                 base=mix(base,earthTone,track);
                 float stone=smoothstep(.28,.54,terrainShape.y+max(0.,terrainPos.y-35.)*.015+detail*.14);
                 if(stone*outside>.001)base=mix(base,cliffColour(map,terrainPos,terrainShape.w),outside*stone);
-                base=mix(base,vec3(.81,.84,.83),outside*smoothstep(43.,54.,terrainPos.y+(patch-.05)*23.)*(1.-terrainShape.y));
+                base=mix(base,vec3(.81,.84,.83),outside*smoothstep(43.,54.,terrainPos.y+(lawnPatch-.05)*23.)*(1.-terrainShape.y));
                 diffuseColor.rgb=riverSand(base,soilXZ,shore,detail)*(1.+detail*.18);
                 ${home?`
                     vec2 cell=soilXZ-plotBounds.xy;

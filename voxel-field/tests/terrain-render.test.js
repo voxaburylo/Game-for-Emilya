@@ -80,7 +80,8 @@ test('Запасной материал сохраняет тени, лунки 
         assert.match(shader.fragmentShader,/riverSand\(base/);
         assert.match(shader.fragmentShader,/cliffColour\(map/);
         assert.match(shader.vertexShader,/terrainShape=vec4/);
-        assert.doesNotMatch(shader.vertexShader+shader.fragmentShader,/undefined/);
+        // GLSL ES 3 reserves "patch" even though GLSL ES 1 accepts it.
+        assert.doesNotMatch(shader.vertexShader+shader.fragmentShader,/undefined|\bpatch\b/);
     }
     assert.equal(keys.size,4);
 });
