@@ -69,7 +69,90 @@ function poseResidentProp(actor,o,kind,weight,pour=0){
     grip.r.point(o.position).sub(anchor.applyQuaternion(o.quaternion));
 }
 
-function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,walkTo,currentTarget,message,react,hero}){
+// Seat the pelvis first. The legs swing onto the mattress independently of
+// the torso, so the resident can also reverse the motion halfway through.
+function poseBedRest(person,act,dt){
+    const {body,joints:j}=person,{from,rest,k}=act;
+    const {edge,centre,out,foot,seatHeight,height}=rest;
+    const smooth=(a,b)=>THREE.MathUtils.smoothstep(k,a,b);
+    const turn=smooth(0,.24),sit=smooth(.17,.46),pivot=smooth(.43,.79);
+    const recline=smooth(.53,.99);
+    const yaw=d=>Math.atan2(-d.x,-d.z);
+    const arc=(a,b)=>Math.atan2(Math.sin(b-a),Math.cos(b-a));
+    const start=yaw(out),swing=arc(start,yaw(foot));
+    const facing=from.yaw+arc(from.yaw,start)*turn+swing*pivot;
+    body.rotation.set(0,facing,0,'YXZ');
+    const v=(...xyz)=>new THREE.Vector3(...xyz);
+    const lateral=v(1,0,0).applyQuaternion(body.quaternion);
+    const forward=v(0,0,-1).applyQuaternion(body.quaternion);
+    const up=v(0,1,0);
+    const scale=person.height/1.76;
+    // The character rigs have different torso/limb ratios even at equal height.
+    // Measure once, before bending the chain, to avoid raised knees and elbows.
+    if(!rest.reach){
+        const span=(a,b)=>a.getWorldPosition(v()).distanceTo(b.getWorldPosition(v()));
+        const leg=span(j.thighl,j.shinl)+span(j.shinl,j.footl);
+        const arm=span(j.upperarml,j.lowerarml)+span(j.lowerarml,j.handl);
+        rest.reach={leg,arm};
+        const offset=THREE.MathUtils.clamp(span(j.hips,j.head)-.77*scale,-.14,.04);
+        centre.addScaledVector(foot,offset);
+    }
+    const {leg,arm}=rest.reach;
+    // Keep the navigation origin on the floor and move the skeleton about
+    // the hips. The camera follows the turn without diving into the mattress.
+    const base=v(from.x,from.y,from.z);
+    body.position.copy(base).lerp(edge,sit).lerp(centre,pivot);
+    body.position.y=from.y;
+    person.play('idle',24,dt,undefined,true);
+    if(k<=0)return;
+    const hips=j.hips,hip=hips.getWorldPosition(v());
+    const seated=seatHeight+.058*scale,lying=height+.088*scale;
+    hip.y+=(seated-hip.y)*sit;
+    hip.y+=(lying-hip.y)*pivot;
+    hips.position.copy(hips.parent.worldToLocal(hip.clone()));
+    const bend=(bone,angle)=>{
+        const axis=lateral.clone().applyQuaternion(bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
+        bone.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,angle));
+    };
+    const pitch=1.535*recline-.21*Math.sin(Math.PI*sit);
+    bend(hips,pitch);
+    // Tuck the chin on the way down, then settle the head last.
+    bend(j.neck,-.26*Math.sin(Math.PI*recline)-.065*recline);
+    const place=(a,b,c,point,pole,weight)=>{
+        const delta=point.sub(c.getWorldPosition(v())).multiplyScalar(weight);
+        fitLimb(a,b,c,delta,pole);
+    };
+    for(const side of ['l','r']){
+        const sign=side==='l'?-1:1;
+        const delay=sign*swing>0 ? .055 : 0;
+        const lift=smooth(.43+delay,.63+delay),extend=smooth(.66+delay,.95+delay);
+        const ankle=j['foot'+side];
+        const thigh=j['thigh'+side];
+        const reach=thigh.getWorldPosition(v()).sub(body.position).dot(forward)+leg*.995;
+        const distance=THREE.MathUtils.lerp(.405*scale,reach,extend);
+        const planted=edge.clone().addScaledVector(out,.45*scale);
+        const target=body.position.clone().addScaledVector(forward,distance);
+        const footPos=planted.lerp(target,pivot).addScaledVector(lateral,sign*.112*scale);
+        footPos.y=from.y+.078*scale+(height-from.y+.19*scale)*lift-.218*scale*extend;
+        bend(ankle,-pitch*(1-extend));
+        const knee=forward.clone().multiplyScalar(1-lift).addScaledVector(up,lift).addScaledVector(lateral,.09*sign);
+        place(thigh,j['shin'+side],ankle,footPos,knee,smooth(.17,.30));
+        // Brace near the edge, then lower the forearms beside the torso.
+        const brace=smooth(.23,.46);
+        if(brace>0){
+            const hand=j['hand'+side],shoulder=j['upperarm'+side];
+            const wrist=hip.clone().addScaledVector(lateral,sign*.255*scale).addScaledVector(forward,-.09*scale);
+            const along=shoulder.getWorldPosition(v()).sub(wrist).dot(forward)+arm*.97;
+            wrist.addScaledVector(forward,along*recline);
+            wrist.y=seatHeight+(height-seatHeight)*pivot+(.085-.03*recline)*scale;
+            bend(hand,-(.58-.31*recline)*brace);
+            const elbow=forward.clone().multiplyScalar(recline-1).addScaledVector(lateral,sign*.62).addScaledVector(up,.13*recline);
+            place(shoulder,j['lowerarm'+side],hand,wrist,elbow,brace);
+        }
+    }
+}
+
+function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident,camera,walkTo,currentTarget,message,react,hero}){
     const groupOf=id=>Object.keys(objectActGroups).find(g=>objectActGroups[g].includes(id));
     const seatGroups=['sofa','daybed','armchair','pouf','chair'];
     let menu=null,plan=null,act=null,tvOn=new Set(),lastPlay=null;
@@ -99,18 +182,30 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
         const x=item.x+f.x*push,z=item.z+f.z*push;
         return {x,z,y:topAt(item,x,z),yaw:(item.rot||0)+Math.PI,pose:'sit'};
     }
-    function lieSpot(item){
-        const g=groupOf(item.id),f=front(item);
-        if(g==='bed'){
-            // Ноги у изножья, голова к изголовью у стены.
-            const d=localDepth(item)/2-.12,x=item.x+f.x*d,z=item.z+f.z*d;
-            const mid=topAt(item,item.x+f.x*.1,item.z+f.z*.1);
-            return {x,z,y:mid,yaw:(item.rot||0)+Math.PI,pose:'lie'};
-        }
-        // Диван: вдоль, ноги у одного подлокотника.
-        const s=side(item),w=localWidth(item)/2-.12,push=localDepth(item)*.08;
-        const x=item.x+s.x*w+f.x*push,z=item.z+s.z*w+f.z*push;
-        return {x,z,y:topAt(item,item.x+f.x*push,item.z+f.z*push),yaw:Math.atan2(-s.x,-s.z),pose:'lie'};
+    function restOn(item,kind,seconds){
+        const bed=groupOf(item.id)==='bed',f=front(item),s=side(item);
+        const vector=d=>new THREE.Vector3(d.x,0,d.z);
+        const foot=vector(bed?f:s),across=vector(bed?s:f);
+        const width=bed?localWidth(item):localDepth(item);
+        const length=bed?localDepth(item):localWidth(item);
+        const centre=new THREE.Vector3(item.x,0,item.z);
+        if(!bed)centre.addScaledVector(across,width*.08);
+        const point=(dir,d)=>centre.clone().addScaledVector(dir,d);
+        // Prefer the nearest accessible long edge. Keep the foot end as a
+        // fallback for a bed boxed in by walls on both sides.
+        const choices=(bed?[across,across.clone().negate()]:[across]).map(out=>({
+            out,approach:point(out,width/2+.38),edge:point(out,width/2-.155)
+        })).sort((a,b)=>dist(resident.position,a.approach)-dist(resident.position,b.approach));
+        if(bed)choices.push({out:foot,approach:point(foot,length/2+.38),edge:point(foot,length/2-.2)});
+        const choice=choices.find(({approach:p})=>!collision||collision.free(p.x,p.z));
+        if(!choice){message('Оставьте свободный проход к спальному месту');return false;}
+        const {edge,out,approach}=choice;
+        item.obj.updateWorldMatrix(true,true);
+        const height=topAt(item,centre.x,centre.z);
+        const seatHeight=THREE.MathUtils.clamp(topAt(item,edge.x,edge.z),height-.04,height+.04);
+        const rest={edge,centre,out,foot,height,seatHeight};
+        go(kind,item,{spot:{pose:'lie',x:centre.x,z:centre.z,y:height},approach,seconds,rest});
+        return true;
     }
     // Ближайшее сиденье возле точки (например, диван напротив телевизора).
     function nearestSeat(p,limit,facing){
@@ -170,7 +265,7 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
             return true;
         }
         const approach=standIn(item,.5);
-        if(kind==='sleep')go(kind,item,{spot:lieSpot(item),approach,seconds:30});
+        if(kind==='sleep')return restOn(item,kind,30);
         else if(kind==='toilet'||kind==='bath'){
             const f=front(item),push=kind==='toilet'?.1:0;
             const spot={x:item.x+f.x*push,z:item.z+f.z*push,y:(item.y||0)+(kind==='toilet'?.42:.28),yaw:(item.rot||0)+Math.PI,pose:'sit'};
@@ -186,7 +281,7 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
         const add=(label,icon,fn)=>out.push({label,icon,fn});
         if(g==='sofa'||g==='daybed'||g==='armchair'||g==='pouf'||g==='chair'){
             add('Сесть','🪑',()=>go('sit',item,{spot:seatSpot(item),approach:standIn(item),seconds:0}));
-            if(g==='sofa'||g==='daybed')add('Вздремнуть','😴',()=>go('nap',item,{spot:lieSpot(item),approach:standIn(item),seconds:20}));
+            if(g==='sofa'||g==='daybed')add('Вздремнуть','😴',()=>restOn(item,'nap',20));
             const tv=nearestOf('tv',item,7);
             if(tv&&g!=='chair')add('Смотреть телевизор','📺',()=>watch(tv,item));
             if(g!=='pouf')add('Почитать книгу','📖',()=>go('read',item,{spot:seatSpot(item),approach:standIn(item),seconds:18,prop:'book'}));
@@ -196,7 +291,7 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
         if(g==='daybed')add('Поспать','🛏',()=>useNeed('sleep',item));
         if(g==='bed'){
             add('Поспать','🛏',()=>useNeed('sleep',item));
-            add('Вздремнуть','😴',()=>go('nap',item,{spot:lieSpot(item),approach:standIn(item,.5),seconds:12}));
+            add('Вздремнуть','😴',()=>restOn(item,'nap',12));
             add('Сесть на край','🪑',()=>{const f=front(item),d=localDepth(item)/2-.25,x=item.x+f.x*d,z=item.z+f.z*d;
                 go('sit',item,{spot:{x,z,y:topAt(item,x,z),yaw:(item.rot||0)+Math.PI,pose:'sit'},approach:standIn(item,.5),seconds:0});});
         }
@@ -373,7 +468,7 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
     const status=document.createElement('div');status.id='act-status';status.hidden=true;
     status.innerHTML='<span></span><i><s></s></i><button type="button">Встать</button>';
     document.body.append(status);
-    status.querySelector('button').onclick=()=>cancel();
+    status.querySelector('button').onclick=()=>act?.rest?finish():cancel();
     function closeMenu(){menu?.remove();menu=null;}
     function openMenu(item,x,y){
         const opts=options(item);
@@ -437,12 +532,16 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
     }
     function finish(){
         if(!act)return;
-        if(!act.leaving){act.leaving=true;act.k=1;emit(act.as||act.kind,act.item,'end',act.t);if(act.done&&act.t>=act.seconds*.95)act.done();}
+        if(!act.leaving){act.leaving=true;if(!act.rest)act.k=1;emit(act.as||act.kind,act.item,'end',act.t);if(act.done&&act.t>=act.seconds*.95)act.done();}
     }
     function cleanup(){
         if(act?.propObj){act.propObj.parent?.remove(act.propObj);}
         if(act?.kind==='tv'&&act.via)tvOn.has(act.via)&&toggleTv(act.via);
-        resident.rotation.order='XYZ';resident.rotation.x=0;
+        if(act?.rest){
+            const {x,y,z,yaw}=act.from;
+            resident.position.set(x,y,z);
+            resident.rotation.set(0,yaw,0,'YXZ');
+        }else{resident.rotation.order='XYZ';resident.rotation.x=0;}
         act=null;status.hidden=true;
     }
     // Прервать: сразу встать возле предмета (чтобы не застрять внутри дивана).
@@ -479,18 +578,18 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
         }
         if(plan){
             const p=resident.position;
-            if(dist(p,plan.approach)<.3){walkTo(null);begin();}
+            if(dist(p,plan.approach)<(plan.rest ? .14 : .3)){walkTo(null);begin();}
             else if(currentTarget()!==plan.target)plan=null;  // пошли в другое место
         }
-        if(act&&!act.leaving&&currentTarget()){cancel();}   // житель пошёл куда-то ещё
+        if(act&&!act.leaving&&currentTarget()){if(act.rest)finish();else cancel();}   // житель пошёл куда-то ещё
         if(act){
             if(!act.leaving){
-                act.k=Math.min(1,act.k+dt/.7);act.t+=dt;
+                act.k=Math.min(1,act.k+dt/(act.rest?2.65:.7));act.t+=dt;
                 if(act.seconds){status.querySelector('s').style.width=Math.min(100,act.t/act.seconds*100)+'%';if(act.t>=act.seconds)finish();}
                 if(act.kind==='cook'&&act.propObj)puff(tmp.copy(act.propObj.position).setY(act.propObj.position.y+.1),dt,6);
                 if(act.kind==='shower')puff(tmp.set(act.spot.x,(act.spot.y||0)+1.9,act.spot.z),dt,10);
             }else{
-                act.k=Math.max(0,act.k-dt/.6);
+                act.k=Math.max(0,act.k-dt/(act.rest?2.15:.6));
                 if(act.k<=0){const a=act.approach;resident.position.x=a.x;resident.position.z=a.z;cleanup();}
             }
         }
@@ -518,6 +617,7 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
     // Вызывается вместо обычной анимации, пока житель занят предметом.
     function pose(dt){
         if(!act)return false;
+        if(act.rest){poseBedRest(person,act,dt);return true;}
         const e=ease(act.k),s=act.spot,a=act.leaving?act.approach:act.from;
         const p=resident.position;
         const lie=s.pose==='lie',sit=s.pose==='sit';
@@ -559,5 +659,5 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
     }
     // Для других модулей (цветы, деревья): подойти и сделать действие.
     function perform(kind,o){waterQueue=[];go(kind,o.item||null,o);}
-    return {tap,update,pose,water,perform,useNeed,get menuOpen(){return !!menu;},menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel:()=>{waterQueue=[];cancel();},closeMenu,get acting(){return !!act;},get busy(){return !!act||!!plan;}};
+    return {tap,update,pose,water,perform,useNeed,get resting(){return !!act?.rest;},wake:finish,get menuOpen(){return !!menu;},menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel:()=>{waterQueue=[];cancel();},closeMenu,get acting(){return !!act;},get busy(){return !!act||!!plan;}};
 }
