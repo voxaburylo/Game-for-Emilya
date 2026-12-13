@@ -80,6 +80,10 @@ def check(browser, url, case, out, repeats):
                     assert initial>=12 and 'Купить' in spade.inner_text()
                     spade.tap()
                     assert 'Вскопать' in spade.inner_text()
+                    # First purchase costs 12 and completes a quest worth 10.
+                    balance=initial-12+10
+                    page.wait_for_function("coins=>walkEarth.family.coins===coins",arg=balance)
+                    assert '₵ 12' in page.locator('#tool-shop-note').inner_text()
                     if out:
                         page.screenshot(path=out/(case+'-tools.png'))
                     spade.tap()
@@ -87,7 +91,7 @@ def check(browser, url, case, out, repeats):
                     page.reload(wait_until='commit')
                     page.wait_for_function('()=>draws.plot>0 && draws.world>0 && document.querySelector("#status").hidden',timeout=45000)
                     assert page.evaluate('walkEarth.family.tools.spade')
-                    assert page.evaluate('walkEarth.family.coins')==initial-12
+                    assert page.evaluate('walkEarth.family.coins')==balance
                     print('spade purchase persisted',flush=True)
                     assert not errors
                 if case == '8' and run == 0:

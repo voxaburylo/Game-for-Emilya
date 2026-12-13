@@ -1628,7 +1628,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             const {name,price,use}=handTools[id];
             if(earth.buyTool(id)){
                 option.querySelector('small').textContent=use;
-                shopNote.textContent=name+' в рюкзаке. Осталось ₵ '+earth.family.coins+'. Нажми «'+use+'», чтобы начать.';
+                shopNote.textContent=name+' в рюкзаке. Покупка обошлась в ₵ '+price+'. Нажми «'+use+'», чтобы начать.';
             }else{
                 const missing=price-earth.family.coins;
                 shopNote.textContent=missing>0?'Не хватает ₵ '+missing+'. Собери чернику в лесу и продай её в рюкзаке, в разделе «Урожай».':'Покупка не сохранена.';
