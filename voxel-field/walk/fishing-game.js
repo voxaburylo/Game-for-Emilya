@@ -955,7 +955,7 @@ const FishingGame=(()=>{
         }
 
         // ---------- поза жителя и удочка ----------
-        const handTarget=new THREE.Vector3(),knobW=new THREE.Vector3(),wristW=new THREE.Vector3(),aim=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
+        const aim=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
         let raise=0,castSwing=0,armBlend=0;
         function poseHero(dt){
             const fighting=G.state==='fight';
@@ -980,18 +980,9 @@ const FishingGame=(()=>{
                 const down=tmp2.set(0,-1,0).addScaledVector(dir,dir.y).normalize();
                 const zA=down.clone().negate(),xA=new THREE.Vector3().crossVectors(dir,zA).normalize();zA.crossVectors(xA,dir);
                 rodHolder.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xA,dir,zA));
-                // Левая рука держит ручку катушки (когда крутит) или лежит на ручке удилища.
-                rodHolder.updateMatrixWorld(true);
-                reelApi.knob.getWorldPosition(knobW);
-                const j=actor.joints;
-                if(j.handl&&j.lowerarml&&j.upperarml){
-                    j.handl.getWorldPosition(wristW);
-                    const want=(fighting||G.state==='retrieve'||G.state==='waiting'||G.state==='bite')?1:0;
-                    armBlend+=(want-armBlend)*Math.min(1,dt*4);
-                    handTarget.copy(knobW).add(tmp.set(0,-.03,.02));
-                    const off=tmp2.copy(handTarget).sub(wristW).multiplyScalar(armBlend);
-                    if(typeof fitLimb==='function'&&armBlend>.02)fitLimb(j.upperarml,j.lowerarml,j.handl,off);
-                }
+                const want=(fighting||G.state==='retrieve'||G.state==='waiting'||G.state==='bite')?1:0;
+                armBlend+=(want-armBlend)*(1-Math.exp(-dt*10));
+                poseFishingGrip(actor,rodHolder,reelApi?.knob,armBlend);
             }else{
                 rodHolder.position.set(stand.x+.25,stand.y+1.1,stand.z-.3);
                 rodHolder.quaternion.setFromUnitVectors(up,tmp.copy(aim).multiplyScalar(.6).add(tmp2.set(0,.8,0)).normalize());

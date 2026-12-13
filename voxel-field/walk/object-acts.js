@@ -34,6 +34,41 @@ const objectActGroups={
 const objectActFallback={toilet:'sit',drink:'idle',bath:'sit',doze:'idle',sit:'sit',tv:'sit',read:'sit',eat:'sit',computer:'sit',nap:'idle',sleep:'idle',
     cook:'idle',wash:'idle',shower:'idle',water:'idle',pick:'harvest',shake:'chop',plant:'plant',warm:'idle',mirror:'idle',play:'harvest',fridge:'idle'};
 
+// Anchor props to the shoulder line so these targets follow both sitting
+// and standing poses. All points below are in metres, relative to the prop.
+function poseResidentProp(actor,o,kind,weight,pour=0){
+    const {body,joints,grip}=actor;
+    if(!grip||weight<=0)return;
+    const v=(x,y,z)=>new THREE.Vector3(x,y,z);
+    const world=body.getWorldQuaternion(new THREE.Quaternion());
+    const right=joints.upperarmr.getWorldPosition(v());
+    if(kind==='book'){
+        o.position.copy(right).lerp(joints.upperarml.getWorldPosition(v()),.5)
+            .add(v(0,-.19,-.325).applyQuaternion(world));
+        o.quaternion.copy(world);o.rotateX(-.79);
+        const axis=v(0,1,0).applyQuaternion(o.quaternion);
+        for(const side of ['r','l']){
+            const sign=side==='r'?1:-1;
+            const target=o.localToWorld(v(.076*sign,-.04,0));
+            const approach=v(-sign,0,-.24).applyQuaternion(o.quaternion);
+            grip[side].reach(target,axis,approach,v(.5*sign,-1,.2).applyQuaternion(world),weight);
+            grip[side].close(weight);
+        }
+        return;
+    }
+    const can=kind==='can';
+    o.quaternion.copy(world);o.rotateY(Math.PI);
+    if(can)o.rotateX(.55*pour);
+    const target=right.add(v(.04,can?-.31:-.25,can?-.30-.065*pour:-.33).applyQuaternion(world));
+    const axis=v(0,1,0).applyQuaternion(o.quaternion);
+    const approach=v(-.24,0,-1).applyQuaternion(world);
+    grip.r.reach(target,axis,approach,v(.52,-1,.2).applyQuaternion(world),weight);
+    grip.r.close(weight,can);
+    // Rotate the can around the rear loop, including while tilting the spout.
+    const anchor=can?v(0,.061,-.166):v(0,.085,0);
+    grip.r.point(o.position).sub(anchor.applyQuaternion(o.quaternion));
+}
+
 function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,walkTo,currentTarget,message,react,hero}){
     const groupOf=id=>Object.keys(objectActGroups).find(g=>objectActGroups[g].includes(id));
     const seatGroups=['sofa','daybed','armchair','pouf','chair'];
@@ -270,7 +305,7 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
                 const c=b.getCenter(new THREE.Vector3());o.position.set(-c.x,-b.min.y,-c.z);
                 const w=new THREE.Group();w.add(o);w.scale.setScalar(k);w.rotation.y=canTurn;return w;}).catch(()=>null);
             canModel.then(w=>{if(w)g.add(w.clone());});
-            g.userData.tip=new THREE.Vector3(0,.16,.2);
+            g.userData.tip=new THREE.Vector3(0,.13,.165);
         }
         if(kind==='flowers'){
             const stem=m(0x4f7a32);
@@ -468,29 +503,18 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
         if(has){try{person.play(mood,24,dt);return;}catch{failed.add(mood);}}
         person.play(fallback,24,dt);
     }
-    const handA=new THREE.Vector3(),handB=new THREE.Vector3(),headP=new THREE.Vector3();
-    function holdProp(){
-        const j=person.joints||{},o=act.propObj;
-        if(!j.handl||!j.handr||!j.head){o.visible=false;return;}
-        resident.updateMatrixWorld(true);
-        j.handl.getWorldPosition(handA);j.handr.getWorldPosition(handB);j.head.getWorldPosition(headP);
-        o.position.copy(handA).add(handB).multiplyScalar(.5);o.position.y+=.07;
-        o.lookAt(headP);o.rotateX(-.35);
-        o.visible=act.k>.6&&!act.leaving;
-    }
     const tip=new THREE.Vector3();
-    function holdInHand(){
-        const j=person.joints||{},o=act.propObj;
-        if(!j.handr){o.visible=false;return;}
-        resident.updateMatrixWorld(true);j.handr.getWorldPosition(o.position);
-        o.rotation.set(0,act.spot.yaw+Math.PI,0);
-        if(act.prop==='can'){
-            const pour=Math.min(1,act.t/.6)*(act.leaving?0:1);o.position.y-=.12;o.rotateX(.55*pour);
-            o.visible=act.k>.3;
-            if(pour>.9&&act.t<act.seconds-.2){tip.copy(o.userData.tip);o.localToWorld(tip);sprinkle(tip,lastDt);}
-        }else{o.position.y-=.05;o.visible=true;}
+    function holdProp(dt){
+        const o=act.propObj,book=act.prop==='book';
+        const weight=THREE.MathUtils.smoothstep(act.k,0,book?.6:.3);
+        const pour=act.prop==='can'?THREE.MathUtils.smoothstep(act.t,.22,.74)*
+            (1-THREE.MathUtils.smoothstep(act.t,act.seconds-.55,act.seconds))*weight:0;
+        o.visible=!!person.grip&&(book?weight===1:weight>.05);
+        poseResidentProp(person,o,act.prop,weight,pour);
+        if(o.visible&&pour>.9){
+            tip.copy(o.userData.tip);o.localToWorld(tip);sprinkle(tip,dt);
+        }
     }
-    let lastDt=0;
     // Вызывается вместо обычной анимации, пока житель занят предметом.
     function pose(dt){
         if(!act)return false;
@@ -516,8 +540,7 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
             play(e>.5?mood:'idle',dt);
             p.y=act.from.y;
         }
-        if(act.held&&act.propObj)holdProp();
-        if(act.inHand&&act.propObj){lastDt=dt;holdInHand();}
+        if((act.held||act.inHand)&&act.propObj)holdProp(dt);
         return true;
     }
     // Полить грядки по очереди: подойти к каждой, полить из лейки.
