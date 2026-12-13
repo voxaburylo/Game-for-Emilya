@@ -121,6 +121,10 @@ test('Камера видит ноги за гребнем, даже когда 
     const sight=pitch=>(1.35+arm*Math.sin(pitch))/(arm*Math.cos(pitch));
     assert.ok(sight(manual)<hill);
     assert.ok(sight(tilt)>hill);
+    for(let r=.125;r<3;r+=.125){
+        const rise=field.height(p.x-r*Math.sin(yaw),p.z-r*Math.cos(yaw))-p.y;
+        assert.ok(sight(tilt)*r>rise,`Гребень закрывает ноги в ${r} м от игрока`);
+    }
     assert.ok(tilt<=1.06);
 });
 

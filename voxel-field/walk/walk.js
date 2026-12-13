@@ -225,7 +225,9 @@ function ridgeCamera(ground){
         if(jumped||x!==p.x||z!==p.z||y!==p.y||heading!==yaw||Math.abs(span-reach)>.02||revision!==terrainRevision){
             x=p.x;z=p.z;y=p.y;yaw=heading;span=reach;revision=terrainRevision;
             const dx=-Math.sin(yaw),dz=-Math.cos(yaw);
-            let slope=0;
+            // The first half-cell may be steeper than the rest of the crest.
+            // Sample it separately, with a small clearance for the shoe sole.
+            let slope=Math.max(0,2*(ground(x+dx*.5,z+dz*.5)-y+.04));
             // Fixed spacing near the feet avoids a jump when the sample count changes.
             for(let run=1;run<span&&run<=15;run+=1.5){
                 const height=ground(x+dx*run,z+dz*run);
