@@ -193,7 +193,7 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
         const place=bank?.pier?'pier':'bank';
         const approachMs=bank?.goAt==null?null:Math.round(performance.now()-bank.goAt);
         bank=approach=null;walkTo(null);show('');
-        FishingGame.open({earth,approachMs,at:offerAt,place,hero:globalThis.walkHero?.model||(typeof ResidentChoice==='object'?ResidentChoice.selected:undefined),look:globalThis.walkHero?globalThis.walkHero.look():typeof PersonLook==='object'?PersonLook.mine():null,
+        FishingGame.open({earth,weather:earth.skyWeather?.(),approachMs,at:offerAt,place,hero:globalThis.walkHero?.model||(typeof ResidentChoice==='object'?ResidentChoice.selected:undefined),look:globalThis.walkHero?globalThis.walkHero.look():typeof PersonLook==='object'?PersonLook.mine():null,
             onClose(){reset();react('smile');}}).catch(e=>{console.warn('fishing game',e);show('Рыбалка не загрузилась. Коснись воды, чтобы повторить.');});
     }
     function start(now){

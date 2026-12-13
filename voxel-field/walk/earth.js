@@ -470,19 +470,27 @@ function forestEarth(world){
     const SOIL={swell:1.25,repose:Math.tan(34*Math.PI/180)*.5,bank:Math.tan(55*Math.PI/180)*.5};
     let bladeEdits=null;              // клетки, которые поменялись с последнего обновления экрана
     function bladeFree(x,z){
-        if(!gradeable(x,z))return false;
+        if(!gradeable(x,z)||stairAt(x,z)||globalThis.fishingPiers?.deckAt(x,z)!=null)return false;
         if(typeof cityPlan!=='undefined'){
-            if(cityPlan.deck?.(x,z)!=null)return false;
+            if(cityPlan.deck?.(x,z)!=null||cityPlan.paved?.(x,z))return false;
             if(cityPlan.near?.(x,z)?.some(q=>q.d<q.road.half+1.1))return false;
         }
         return true;
     }
     // Быстрые справки по клетке сетки: можно ли там двигать землю и какая там высота.
     const freeCache=new Int8Array(cols*rows),baseCache=new Float32Array(cols*rows).fill(NaN);
-    let cacheClock=0;
+    // A stair, path or house can appear between two passes. Expire only
+    // the nodes we looked up, without clearing a whole district on each pass.
+    let cacheClock=0,cacheVersion=-1;
+    const visited=[];
+    function prepareBladeGrid(){
+        if(cacheVersion===revision&&cacheClock<2)return;
+        for(const k of visited){freeCache[k]=0;baseCache[k]=NaN;}
+        visited.length=0;cacheVersion=revision;cacheClock=0;
+    }
     function isFree(k){
         let f=freeCache[k];
-        if(!f){const i=k%cols,j=(k-i)/cols;if(i<1||j<1||i>cols-2||j>rows-2)f=2;else{const p=coords(k);f=bladeFree(p.x,p.z)?1:2;}freeCache[k]=f;}
+        if(!f){visited.push(k);const i=k%cols,j=(k-i)/cols;if(i<1||j<1||i>cols-2||j>rows-2)f=2;else{const p=coords(k);f=bladeFree(p.x,p.z)?1:2;}freeCache[k]=f;}
         return f===1;
     }
     function hk(k){
@@ -555,7 +563,9 @@ function forestEarth(world){
     }
     // Каждый кадр: земля оседает. true — что-то сдвинулось (экран надо обновить).
     function soilStep(dt){
-        if((cacheClock+=dt)>2){cacheClock=0;freeCache.fill(0);baseCache.fill(NaN);}
+        cacheClock+=dt;
+        if(!active)return false;
+        prepareBladeGrid();
         return relax(2)>0;
     }
     // Один шаг ковша/лопаты. o: {x,z,yaw, width, reach (глубина полосы), edge (высота кромки), carry, hold, capacity}
@@ -564,11 +574,12 @@ function forestEarth(world){
     //  - вал больше capacity ссыпается по бокам.
     // Возвращает {carry, cut, fill, spilled, berm}.
     function bladePass(o){
+        prepareBladeGrid();
         const sx=Math.cos(o.yaw),sz=-Math.sin(o.yaw),fx=Math.sin(o.yaw),fz=Math.cos(o.yaw);
         const half=o.width/2,reach=o.reach||.5,edge=Math.max(o.edge,water+.08);
         let carry=o.carry,cut=0,fill=0,spilled=0,berm=0;
         const ahead=1.3;                  // вал земли перед лопатой: до 1,3 м впереди кромки
-        const R=half+reach+ahead+.6,front=[];
+        const R=half+reach+ahead+.6,front=[],strip=[];
         for(let j=Math.max(1,Math.floor((o.z-top-R)*2));j<=Math.min(rows-2,Math.ceil((o.z-top+R)*2));j++)
             for(let i=Math.max(1,Math.floor((o.x-left-R)*2));i<=Math.min(cols-2,Math.ceil((o.x-left+R)*2));i++){
                 const k=j*cols+i,p=coords(k),dx=p.x-o.x,dz=p.z-o.z;
@@ -580,44 +591,59 @@ function forestEarth(world){
                 }
                 if(f<-reach/2||f>reach/2||Math.abs(s)>half)continue;
                 if(!isFree(k))continue;
-                const h=hk(k);
-                // края лопаты срезают мягче — не остаётся ступеньки
-                const soft=Math.min(1,(half-Math.abs(s))/.35+.25);
-                if(h>edge+.004){
-                    const v=cutAt(k,Math.min(h-edge,.35)*soft);carry+=v;cut+=v;
-                }else if(h<edge-.004&&carry>0){
-                    const d=Math.min(edge-h,carry/.25)*soft;
-                    putAt(k,d);carry-=d*.25;fill+=d*.25;
-                }
+                strip.push([k,Math.min(1,(half-Math.abs(s))/.35+.25)]);
             }
-        // Всё, что не помещается в ковш/на лопату (hold), лопата толкает перед собой настоящим валом.
         const hold=o.hold??o.capacity;
-        if(carry>hold&&front.length){
-            const extra=carry-hold;
-            let sum=0;const ws=front.map(([k,d,s])=>{const w=Math.max(0,1-Math.abs(d-.35)/.95)*Math.min(1,(half+.25-Math.abs(s))/.4);sum+=w;return w;});
-            if(sum>0){front.forEach(([k],i)=>{if(ws[i]>0)putAt(k,extra*ws[i]/sum/.25);});carry=hold;berm+=extra;}
-        }
-        // Вал слишком большой: лишнее уходит валиками на обе стороны лопаты.
-        if(carry+berm>o.capacity){
-            const extra=Math.min(carry,carry+berm-o.capacity);
-            if(extra>0){
-                for(const sgn of [-1,1])spill(o.x+sx*(half+.45)*sgn,o.z+sz*(half+.45)*sgn,extra/2,.8);
-                carry-=extra;spilled=extra;
+        const weights=front.map(([,d,s])=>Math.max(0,1-Math.abs(d-.35)/.95)*Math.min(1,(half+.25-Math.abs(s))/.4));
+        const sum=weights.reduce((a,b)=>a+b,0);
+        // Route overflow only to allowed vertices. When surrounded, stop
+        // cutting at the available capacity rather than losing the surplus.
+        const room=sum>0?Math.max(0,o.capacity-hold-berm):0;
+        let sides=null;
+        for(const [k,soft] of strip){
+            const h=hk(k);
+            if(h>edge+.004){
+                let depth=Math.min(h-edge,.35)*soft;
+                const need=(depth+Math.max(0,depth-loose[k])*(SOIL.swell-1))*.25;
+                const available=Math.max(0,hold+room-carry);
+                if(need>available){
+                    if(!sides)sides=[-1,1].flatMap(sign=>brush(o.x+sx*(half+.45)*sign,o.z+sz*(half+.45)*sign,.8)).filter(([n])=>isFree(n));
+                    if(!sides.length){
+                        const amount=available*4;
+                        depth=Math.min(loose[k],amount)+Math.max(0,amount-loose[k])/SOIL.swell;
+                    }
+                }
+                if(depth>1e-7){const v=cutAt(k,depth);carry+=v;cut+=v;}
+            }else if(h<edge-.004&&carry>0){
+                const d=Math.min(edge-h,carry/.25)*soft;
+                putAt(k,d);carry-=d*.25;fill+=d*.25;
             }
+        }
+        if(carry>hold&&room>0){
+            const extra=Math.min(carry-hold,room);
+            front.forEach(([k],i)=>{if(weights[i]>0)putAt(k,extra*weights[i]/sum/.25);});
+            carry-=extra;berm+=extra;
+        }
+        if(carry>hold&&sides?.length){
+            const total=sides.reduce((t,[,w])=>t+w,0);
+            spilled=carry-hold;
+            for(const [k,w] of sides)putAt(k,spilled*w/total/.25);
+            carry=hold;
         }
         return {carry,cut,fill,spilled,berm};
     }
     // Высыпать ковш/лопату: земля ложится конусом и сама осыпается.
     function dumpBlade(x,z,volume,width){
-        if(volume<=.01)return 0;
+        if(!(volume>1e-4)||!bladeFree(x,z))return 0;
+        prepareBladeGrid();
         return spill(x,z,volume,Math.max(.8,Math.min(width/2,.5+Math.sqrt(volume)*.6)));
     }
     // Обновить землю на экране и сохранить (зовут несколько раз в секунду, не каждый кадр).
     // Отмены у техники нет: земля после неё сама оседает, как настоящая.
     function bladeCommit(final){
-        if(!bladeEdits?.size){if(final)bladeEdits=null;return;}
-        terrainRevision++;revision++;bladeEdits=null;
-        if(final)save();
+        if(bladeEdits?.size){terrainRevision++;revision++;bladeEdits=null;}
+        // The last visual refresh may already have consumed the pending edits.
+        if(final)return save();
     }
     function bladeSave(){save();}
     // Колея: колёса техники продавливают землю долины (до 7 см) и сдирают траву.
@@ -654,7 +680,8 @@ function forestEarth(world){
         if(!rutFree(x,z))return 0;
         const k=rutKey(x,z),y=surveyHeight(world,x,z);
         // Low banks and loose spoil yield more than the high, firm meadow.
-        const wet=clamp((water+2.4-y)/2.4,0,1);
+        const bank=clamp((water+2.4-y)/2.4,0,1);
+        const wet=bank+(1-bank)*clamp(api.moistureAt?.(x,z)??0,0,1);
         return Math.min(1,.18+.74*wet+loose[k]*3+(rutDepth.get(k)||0)*2);
     }
     function rutCommit(){if(!rutDirty)return false;rutDirty=false;terrainRevision++;revision++;return true;}

@@ -111,7 +111,9 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
         side:THREE.BackSide,depthWrite:false
     });
     const sky=new THREE.Mesh(new THREE.SphereGeometry(900,48,24),skyMat);
-    sky.renderOrder=-10;sky.frustumCulled=false;scene.add(sky);
+    // The opaque water already contains the underwater view. Fill sky only
+    // where no closer geometry has written depth, avoiding a full-screen redraw.
+    sky.renderOrder=10;sky.frustumCulled=false;scene.add(sky);
 
     // Цвет тумана и освещения берём из самой панорамы (после загрузки).
     const horizonColor=new THREE.Color(.62,.68,.72),zenithColor=new THREE.Color(.4,.55,.8);
@@ -349,6 +351,9 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
     bedGeo.computeVertexNormals();
     {const uv=bedGeo.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*bedSize/3,uv.getY(i)*bedSize/3);}
     const bed=new THREE.Mesh(bedGeo,bedMat);bed.receiveShadow=true;
+    // Draw the angler and the pier first, then the water, then the bed.
+    // Refraction still sees the entire bed in its separate pass.
+    bed.renderOrder=2;
     bed.layers.enable(UNDER);scene.add(bed);
 
     // --- Травяной берег (как в игре: та же текстура травы) — когда рыбачим с берега, а не с мостков ---
@@ -418,7 +423,7 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
         renderUnder(){
             const mask=camera.layers.mask;water.visible=false;sky.visible=false;
             camera.layers.set(UNDER);
-            renderer.setRenderTarget(refraction);renderer.setClearColor(0x2a3a2c,1);renderer.clear();
+            renderer.setRenderTarget(refraction);renderer.setClearColor(0x2a3a2c,1);
             renderer.render(scene,camera);renderer.setRenderTarget(null);
             camera.layers.mask=mask;water.visible=true;sky.visible=true;
         },

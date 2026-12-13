@@ -1,10 +1,10 @@
 'use strict';
 // Separate short-lived tread detail from the persistent half-metre height field.
 // Sampling by travelled distance keeps the tyre pitch stable even at low FPS.
-function wheelTrail(earth,draw){
+function wheelTrail(earth,draw,splash){
     const lanes=new Map();
     const spacing=.14;
-    function wheel(id,x,z,yaw,width,load,sign){
+    function wheel(id,x,z,yaw,width,load,sign,side,speed){
         let lane=lanes.get(id);
         if(!lane||Math.hypot(x-lane.x,z-lane.z)>1.6){
             lanes.set(id,{x,z,yaw,remaining:spacing,travel:0});
@@ -15,6 +15,12 @@ function wheelTrail(earth,draw){
         const turn=Math.atan2(Math.sin(yaw-lane.yaw),Math.cos(yaw-lane.yaw));
         for(;lane.remaining<=dist;lane.remaining+=spacing){
             const f=lane.remaining/dist,u=lane.x+dx*f,v=lane.z+dz*f;
+            // The spray uses the same travel samples as the tyre, before
+            // compression displaces water. A wet surface alone is not a puddle.
+            if(splash&&Math.abs(speed)>.35){
+                const water=earth.puddleAt?.(u,v)??0;
+                if(water>.03)splash(u,v,lane.yaw+turn*f,side,speed,water);
+            }
             const soft=earth.wheelSoftness(u,v);
             lane.travel+=spacing*sign;
             if(!soft){lane.last=null;continue;}
@@ -69,6 +75,21 @@ function createTyreTracks(THREE,scene,ground,earth){
     geometry.setIndex(index);geometry.setDrawRange(0,0);
     const mat=new THREE.MeshLambertMaterial({map:tyreTexture(THREE),vertexColors:true,side:THREE.DoubleSide,
         alphaTest:.35,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
+    // Draw water inside the tread too. Share the same rainfall uniform
+    // and basin test as the ground, without a reflection rendering pass.
+    const pool=attribute('poolCapacity',1);
+    mat.onBeforeCompile=shader=>{
+        shader.uniforms.soilWet=earth.soilWet||{value:0};
+        shader.vertexShader='attribute float poolCapacity;varying float basinDepth;\n'+shader.vertexShader.replace(
+            '#include <begin_vertex>','#include <begin_vertex>\nbasinDepth=poolCapacity;');
+        shader.fragmentShader='uniform float soilWet;varying float basinDepth;\n'+shader.fragmentShader.replace(
+            '#include <color_fragment>',`#include <color_fragment>
+            float ripples=.045*sin(vMapUv.y*34.+sin(vMapUv.x*19.))+.024*sin(vMapUv.y*62.);
+            float waterFilm=smoothstep(.29,.49,soilWet*basinDepth+ripples);
+            diffuseColor.rgb*=1.-soilWet*.30;
+            float glint=pow(1.-abs(dot(normalize(vViewPosition),normalize(vNormal))),3.);
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.17,.235,.30)+.31*glint+ripples*.5,waterFilm*.75);`);
+    };
     const mesh=new THREE.Mesh(geometry,mat);
     mesh.name='tyre-ribbons';mesh.frustumCulled=false;mesh.receiveShadow=true;
     mesh.userData.skipSunCast=true;mesh.visible=false;scene.add(mesh);
@@ -77,12 +98,14 @@ function createTyreTracks(THREE,scene,ground,earth){
 
     function row(k,p){
         const c=Math.cos(p.yaw),s=Math.sin(p.yaw);
+        const fill=earth.waterCapacity?.(p.x,p.z)||0;
         for(let i=0;i<n;i++){
             const u=profile[i],edge=Math.abs(u),bank=edge===.78;
             const lump=Math.sin(19*p.x+27*p.z+u*7)*.5+.5;
             const offset=u*p.width*(1+edge*edge*(lump-.5)*.24);
             const x=p.x+c*offset,z=p.z-s*offset;
             const rise=bank?(.018+p.depth*1.15)*(.32+1.34*lump*lump):0;
+            pool.setX(k+i,fill*Math.max(0,1-edge*edge*.94));
             lift[k+i]=.012+rise;
             pos.setXYZ(k+i,x,ground(x,z)+lift[k+i],z);
             uv.setXY(k+i,.5+.5*u,p.s/1.55);
@@ -99,7 +122,7 @@ function createTyreTracks(THREE,scene,ground,earth){
     function append(a,b){
         segments[cursor]=[a,b];write(cursor,a,b);
         // Merge adjacent changes, including a second range at ring wrap.
-        for(const attr of [pos,uv,color,normal]){
+        for(const attr of [pos,uv,color,normal,pool]){
             const size=2*n*attr.itemSize,last=attr.updateRanges.at(-1);
             if(last&&last.start+last.count===cursor*size)last.count+=size;
             else attr.addUpdateRange(cursor*size,size);
@@ -128,4 +151,56 @@ function createTyreTracks(THREE,scene,ground,earth){
         pos.clearUpdateRanges();pos.addUpdateRange(0,count*2*n*3);pos.needsUpdate=true;
     }
     return {append,refresh};
+}
+
+// One draw for all splashes, with a fixed pool shared by the entire vehicle.
+// The emitter uses its own random stream so splashes never change gameplay.
+function tyreSpray(THREE,scene,map){
+    const capacity=60,pool=Array.from({length:capacity},()=>({age:Infinity,life:0}));
+    const geometry=new THREE.BufferGeometry();
+    const positions=new THREE.BufferAttribute(new Float32Array(capacity*3),3);
+    const colors=new THREE.BufferAttribute(new Float32Array(capacity*3),3);
+    positions.setUsage(THREE.DynamicDrawUsage);colors.setUsage(THREE.DynamicDrawUsage);
+    geometry.setAttribute('position',positions);geometry.setAttribute('color',colors);
+    const mat=new THREE.PointsMaterial({map,vertexColors:true,size:.15,transparent:true,opacity:.91,depthWrite:false});
+    const points=new THREE.Points(geometry,mat);
+    points.name='tyre-spray';points.visible=false;points.frustumCulled=false;
+    points.userData.skipSunCast=true;scene.add(points);
+    let next=0,seed=12489,awake=false;
+    const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+    function emit(x,y,z,yaw,side,speed,water){
+        const force=Math.min(1,Math.abs(speed)/5)*Math.sqrt(water);
+        const eco=globalThis.walkEconomy?.();
+        const s=Math.sin(yaw),c=Math.cos(yaw);
+        const n=eco?1:1+Math.floor(3*force);
+        for(let k=0;k<n;k++){
+            const drop=pool[next++%(eco?16:capacity)];
+            const lateral=side*(.26+force*(.65+rand()*1.3));
+            const back=speed*(.12+rand()*.27);
+            drop.x=x;drop.y=y;drop.z=z;drop.age=0;
+            drop.vx=c*lateral-s*back;drop.vz=-s*lateral-c*back;
+            drop.vy=.78+force*(.95+rand()*1.45);
+            drop.life=2*drop.vy/9.81;
+            drop.tone=rand();
+        }
+        awake=true;
+    }
+    function update(dt){
+        if(!awake)return;
+        let count=0;
+        const eco=globalThis.walkEconomy?.();
+        for(let i=0;i<capacity;i++){
+            const d=pool[i];
+            if(eco&&i>=16)d.age=Infinity;
+            if(d.age>=d.life)continue;
+            const t=d.age;
+            positions.setXYZ(count,d.x+d.vx*t,d.y+d.vy*t-4.905*t*t,d.z+d.vz*t);
+            colors.setXYZ(count,.24+.58*d.tone,.13+.67*d.tone,.057+.69*d.tone);
+            count++;d.age+=dt;
+        }
+        awake=points.visible=count>0;
+        geometry.setDrawRange(0,count);
+        if(count)positions.needsUpdate=colors.needsUpdate=true;
+    }
+    return {emit,update};
 }

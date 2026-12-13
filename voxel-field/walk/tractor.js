@@ -31,6 +31,28 @@ const tractorRules=Object.freeze({
     dealer:{x:-25,z:11,yaw:1.57}
 });
 
+// One simulation substep. Slip can slow a loaded climb, but a gentle
+// throttle and reverse must still work on level, fully saturated ground.
+function tractorDriveStep(car,dt,throttle,grade,hand,softness,load,drag){
+    const v0=car.v,up=grade*(Math.sign(throttle)||Math.sign(v0));
+    const hill=Math.max(.3,Math.min(1.15,1-up*1.3));
+    const braking=hand||throttle*v0<0&&Math.abs(v0)>.05;
+    const mud=Math.max(0,(softness-.25)/.75);
+    const demand=.23+.22*load+.35*Math.max(0,up);
+    car.slip=braking?0:Math.min(.48,demand*mud*Math.abs(throttle));
+    const speed=throttle>0?tractorRules.maxSpeed:tractorRules.reverseSpeed;
+    let want=hand?0:throttle*speed*hill*(1-.29*softness)*(1-.4*car.slip)*drag;
+    car.steep=up>.9&&throttle?Math.min(1,car.steep+dt*2):Math.max(0,car.steep-dt*2);
+    if(car.steep>.5)want=0;
+    const accel=2.4*(1-.36*softness)*(1-.5*car.slip);
+    const rate=braking?8:want===0?1.8:Math.abs(want)>Math.abs(v0)?accel:2;
+    const dv=want-v0;
+    car.v=v0+Math.sign(dv)*Math.min(Math.abs(dv),rate*dt);
+    if(!hand&&(Math.abs(car.v)>.3||throttle))car.v-=grade*9.8*.18*dt;
+    if(!throttle&&Math.abs(car.v)<.12)car.v=0;
+    car.accel=(car.v-v0)/Math.max(dt,1e-3);
+}
+
 function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,message,react,coins,pay,earth,smash}){
     const R=tractorRules,storage='riverside.walk.tractor.v1';
     const wet=(x,z)=>ground(x,z)<(typeof riverLevel==='number'?riverLevel:4.38)+.12;
@@ -253,26 +275,11 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
         // Уклон под трактором по ходу движения (плюс — в гору).
         const f=fwd(o.yaw,T.len*.45);
         const grade=(ground(o.x+f.x,o.z+f.z)-ground(o.x-f.x,o.z-f.z))/(T.len*.9);
-        const dir=Math.sign(throttle)||Math.sign(car.v);
-        const up=grade*dir;   // >0 — едем в гору
-        // Сколько можно разогнаться: в гору меньше, с горы чуть больше.
-        const hill=Math.max(.3,Math.min(1.15,1-up*1.3));
-        let want=throttle>0?throttle*R.maxSpeed*hill:throttle<0?throttle*R.reverseSpeed*hill:0;
-        want*=1-.29*softness;
-        if(blade)want*=blade.drag();   // полная лопата и резка земли — тяжелее
-        if(hand)want=0;   // Пробел: только тормоз, без заднего хода
-        // Слишком круто (уклон больше ~42°): колёса буксуют.
-        car.steep=up>.9&&Math.abs(throttle)>0?Math.min(1,car.steep+dt*2):Math.max(0,car.steep-dt*2);
-        if(car.steep>.5){want=0;const now=performance.now();if(now-steepTold>4000){steepTold=now;message('Слишком круто — трактор не заедет. Объедь горку сбоку.');}}
-        const v0=car.v;
-        const braking=want!==0&&Math.sign(want)!==Math.sign(car.v)&&Math.abs(car.v)>.05;
-        const pressingBrake=throttle<0&&car.v>.05||throttle>0&&car.v<-.05;
-        const rate=pressingBrake||braking||hand?8:want===0?1.8:(Math.abs(want)>Math.abs(car.v)?2.4*(1-.36*softness):2);
-        const dv=want-car.v;car.v+=Math.sign(dv)*Math.min(Math.abs(dv),rate*dt);
-        // Склон тянет вниз, пока едешь (стоя на месте трактор держит ручник).
-        if(!hand&&(Math.abs(car.v)>.3||throttle))car.v-=grade*9.8*.18*dt;
-        if(!throttle&&Math.abs(car.v)<.12)car.v=0;
-        car.accel=(car.v-v0)/Math.max(dt,1e-3);
+        const trailerLoad=towing() ? .25+.75*st.load.length/R.capacity : 0;
+        const bladeLoad=blade ? blade.load/(T.loader?blade.rules.capacity:blade.rules.push) : 0;
+        const load=Math.min(1,trailerLoad+bladeLoad);
+        tractorDriveStep(car,dt,throttle,grade,hand,softness,load,blade?.drag()??1);
+        if(car.steep>.5){const now=performance.now();if(now-steepTold>4000){steepTold=now;message('Слишком круто — трактор не заедет. Объедь горку сбоку.');}}
         // Руль: плавно, к центру возвращается быстрее; на скорости угол меньше.
         const maxSteer=.62*(1-.45*Math.min(1,Math.abs(car.v)/R.maxSpeed));
         const target=steerIn*maxSteer;
@@ -666,30 +673,45 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     // Tyres compact the ground, never the paving. Only the rear axle and
     // trailer leave a detailed tread so the front axle cannot double-print.
     let tracks,softness=0,rutClock=0,unsavedTracks=false;
+    let gripClock=0,gripTarget=0;
+    function sampleGrip(dt){
+        if(!earth?.wheelSoftness)return;
+        // Sample the actual drive axle. Do not use a dry strip between ruts.
+        if((gripClock-=dt)<=0){
+            gripClock=.10;
+            const s=Math.sin(cur.yaw),c=Math.cos(cur.yaw),w=T.width*.36;
+            const x=cur.x-.3*T.len*s,z=cur.z-.3*T.len*c;
+            gripTarget=.5*(earth.wheelSoftness(x+c*w,z-s*w)+earth.wheelSoftness(x-c*w,z+s*w));
+        }
+        softness+=(gripTarget-softness)*(-Math.expm1(-dt*5));
+    }
+    let spray;
+    function splash(x,z,yaw,side,speed,amount){
+        spray??=tyreSpray(THREE,scene,puffTex);
+        spray.emit(x,ground(x,z)+.045,z,yaw,side,speed,amount);
+    }
     const trail=wheelTrail(earth,(a,b)=>{
         tracks??=createTyreTracks(THREE,scene,ground,earth);
         tracks.append(a,b);
-    });
+    },splash);
     function finishTracks(){
         if(earth?.rutCommit()||unsavedTracks)earth.save();
-        trail.reset();rutClock=softness=0;unsavedTracks=false;
+        trail.reset();gripClock=gripTarget=rutClock=softness=0;unsavedTracks=false;
     }
     function axle(o,width,along,half,load){
         const s=Math.sin(o.yaw),c=Math.cos(o.yaw);
         for(const side of [-1,1]){
             const x=o.x+along*s+side*.36*width,z=o.z+along*c-side*.36*width;
-            trail.wheel(along+':'+side,x,z,o.yaw,half,load,car.v<0?-1:1);
+            trail.wheel(along+':'+side,x,z,o.yaw,half,load,car.v<0?-1:1,side,car.v);
         }
     }
     function ruts(dt,dist){
         if(!earth?.wheelSoftness)return;
         if(dist>0){
-            const load=T.loader?1.22:1;
+            const load=(T.loader?1.22:1)*(1+.35*car.slip);
             axle(cur,T.width,.3*T.len,0,.68*load);
             axle(cur,T.width,-.3*T.len,T.loader?.35:.31,load);
             if(towing())axle(st.trailer,P.width,0,.25,.6+.4*st.load.length/R.capacity);
-            const target=earth.wheelSoftness(cur.x,cur.z);
-            softness+=(target-softness)*(-Math.expm1(-dt*5));
         }
         if((rutClock+=dt)>1.5||!dist&&rutClock>0){
             rutClock=0;
@@ -742,9 +764,10 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             // Считаем путь каждого шага до остановки и смены направления.
             let wheelTravel=0;
             for(let i=0;i<steps;i++){
+                if(throttle||car.v)sampleGrip(dt/steps);
                 const step=drive(dt/steps,throttle,steer,pedals.hand);
                 moved.dx+=step.dx;moved.dz+=step.dz;
-                wheelTravel+=Math.sign(car.v)*Math.hypot(step.dx,step.dz);
+                wheelTravel+=Math.sign(car.v)*Math.hypot(step.dx,step.dz)/(1-car.slip);
             }
             spinWheels(wheelTravel);
             ruts(dt,Math.hypot(moved.dx,moved.dz));
@@ -778,6 +801,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             if((saveClock+=dt)>1){saveClock=0;save();}
         }else{speedo.hidden=true;sway.y=sway.pitch=sway.roll=0;smoke(dt,0);}
         if(clock>.25||driving){if(!driving)clock=0;render();}
+        spray?.update(dt);
         tracks?.refresh();
         place(dt);
         blade?.update(dt,cur,tractor,car.v,driving);

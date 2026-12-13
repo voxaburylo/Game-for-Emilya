@@ -58,51 +58,81 @@ function enableLegacySkinning(THREE,renderer){
 
 // Scale the drawing buffer independently of the HUD. A pixel budget matters on
 // tablets and rotated phone screens, where a fixed 2x can cost several MP/frame.
-function renderQuality(deviceRatio,mobile,limited=false){
-    const dpr=Math.max(.5,Number(deviceRatio)||1);
-    let constrained=false,mode='auto',scale=1,ceiling=1,floor=1;
-    let seconds=0,frames=0,fast=0,slow=0,warmup=0;
+function renderQuality(deviceRatio,mobile,limited=false,maxSide=Infinity){
+    const cap=mobile?{eco:420000,auto:930000,high:1650000}:{eco:1150000,auto:2600000,high:4400000};
+    let constrained=false,mode=null,scale=1,ceiling=1,floor=1;
+    let seconds=0,frames=0,fast=0,slow=0,warmup=0,previousPixels=0;
     function reset(){seconds=frames=fast=slow=0;warmup=1.5;}
-    function configure(value,width,height){
+    function configure(value,width,height,pixelRatio=deviceRatio){
+        const dpr=Math.max(.5,Number(pixelRatio)||1);
+        const previous=mode;
         mode=['eco','high','ultra'].includes(value)?value:'auto';
-        constrained=false;
-        if(limited && mode==='ultra') mode='high';
+        if(limited&&mode==='ultra')mode='high';
+        const pixels=Math.max(1,width*height);
+        const longSide=Math.max(width,height,1),shortSide=Math.max(1,Math.min(width,height));
+        const native=Math.min(dpr,maxSide/longSide);
+        let initial;
         if(mode==='ultra'){
-            const longSide = Math.max(width, height) || 1;
-            const shortSide = Math.min(width, height) || 1;
-            ceiling = Math.min(dpr, 3840 / longSide, 2160 / shortSide);
-            floor = ceiling;
-            scale = ceiling;
-            reset();
-            return mode;
+            // Start within the High pixel budget. Earn the remaining resolution
+            // only on a display that can show it and with sustained headroom.
+            ceiling=Math.min(native,3840/longSide,2160/shortSide);
+            initial=floor=Math.min(ceiling,2,Math.sqrt(cap.high/pixels));
+        }else{
+            const light=limited&&mode==='auto';
+            const limit=Math.sqrt((light?Math.min(cap.auto,680000):cap[mode])/pixels);
+            ceiling=Math.min(native,light?1.25:{eco:1,auto:1.5,high:2}[mode],limit);
+            // A large display may already start below the usual scale floor.
+            // Retain a relative adjustment range even on those screens.
+            floor=mode==='high'?ceiling:Math.min(ceiling*.8,mode==='eco'?.7:light?.8:.9);
+            initial=light?Math.min(1,ceiling):mode==='auto'&&mobile?Math.min(1.25,ceiling):ceiling;
         }
-        const cap=mobile?{eco:420000,auto:930000,high:1650000}:{eco:1150000,auto:2600000,high:4400000};
-        const light=limited&&mode==='auto';
-        const limit=Math.sqrt((light?Math.min(cap.auto,680000):cap[mode])/Math.max(1,width*height));
-        ceiling=Math.min(dpr,light?1.25:{eco:1,auto:1.5,high:2}[mode],limit);
-        floor=Math.min(ceiling,mode==='eco'?.7:mode==='high'?ceiling:light?.8:.9);
-        scale=light?Math.min(1,ceiling):mode==='auto'&&mobile?Math.min(1.25,ceiling):ceiling;
-        reset();
+        if(mode!==previous){
+            constrained=false;scale=initial;reset();
+        }else{
+            // Browser bars and rotations must not throw away a learned scale.
+            // Fullscreen can multiply the pixel count at the same ratio.
+            // Retain a proven Ultra budget, not the smaller window's ratio.
+            if(mode==='ultra'&&pixels>previousPixels*1.25)
+                scale*=Math.sqrt(previousPixels/pixels);
+            scale=Math.min(ceiling,Math.max(floor,scale));
+            if(pixels>previousPixels*1.25||pixels<previousPixels*.8)reset();
+        }
+        previousPixels=pixels;
         return mode;
     }
     function sample(dt){
-        if(mode==='high'||mode==='ultra'||!(dt>0))return;
+        if(mode==='high'||!(dt>0)||!Number.isFinite(dt))return;
         if(warmup>0){warmup-=dt;return;}
         seconds+=Math.min(dt,.5);frames++;
         if(seconds<1.5)return;
-        const average=seconds/frames;
+        const average=seconds/frames,ultra=mode==='ultra';
         // Isolated tile loads or a shader compilation should not blur the view.
-        slow=average>1/25?slow+1:0;
-        fast=average<1/37?fast+1:0;
-        if(slow>=2){constrained=true;scale=Math.max(floor,scale-.125);slow=0;}
-        else if(fast>=3){constrained=false;scale=Math.min(ceiling,scale+.125);fast=0;}
+        slow=average>1/(ultra?32:25)?slow+1:0;
+        fast=average<1/(ultra?50:37)?fast+1:0;
+        const step=Math.min(ultra?.2:.125,ceiling*.10);
+        if(slow>=2){
+            constrained=mode==='auto'&&!limited;
+            scale=Math.max(floor,scale-step);slow=0;
+        }else if(fast>=3){
+            // Do not restore expensive scene detail and enlarge the buffer on
+            // the same frame. Re-check the cost before increasing resolution.
+            if(constrained)constrained=false;
+            else scale=Math.min(ceiling,scale+step);
+            fast=0;
+        }
         frames=seconds=0;
     }
     return {configure,sample,reset,get economy(){return mode==='eco'||mode==='auto'&&(limited||constrained);},get ratio(){return scale;}};
 }
 
+// WebGL may allocate a smaller buffer than the canvas requested. Query these
+// values only when displaying a result, never on the hot path of every frame.
+function worldBufferSize(canvas,gl){
+    return [gl?.drawingBufferWidth??canvas.width,gl?.drawingBufferHeight??canvas.height];
+}
+
 // Count world frames using real elapsed time, independent of the physics cap.
-function createFrameStats(canvas,toggle,panel){
+function createFrameStats(canvas,toggle,panel,gl){
     let start=null,frames=0;
     function reset(){
         start=null;frames=0;
@@ -119,7 +149,7 @@ function createFrameStats(canvas,toggle,panel){
         const ms=now-start;
         if(ms<1000)return;
         const fps=frames*1000/ms;
-        panel.textContent=fps.toFixed(fps<10?1:0)+' FPS · '+canvas.width+'×'+canvas.height;
+        panel.textContent=fps.toFixed(fps<10?1:0)+' FPS · '+worldBufferSize(canvas,gl).join('×');
         start=now;frames=0;
     }};
 }
@@ -221,9 +251,9 @@ function attachDiagnostics(renderer,select){
     });
     const snapshot=()=>({
         fishingEntries:fishingEntries.slice(),
-        version:'19.18',mode:select.value,webgl:renderer.capabilities.isWebGL2?2:1,
+        version:'19.24',mode:select.value,webgl:renderer.capabilities.isWebGL2?2:1,
         viewport:[innerWidth,innerHeight],dpr:devicePixelRatio,
-        buffer:[canvas.width,canvas.height],...meter.report(),profile:profile.report(),
+        buffer:worldBufferSize(canvas,renderer.getContext?.()),...meter.report(),profile:profile.report(),
         lastFrame:{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,
             textures:renderer.info.memory.textures,geometries:renderer.info.memory.geometries},
         errors,contextLosses:losses
@@ -252,7 +282,7 @@ function attachDiagnostics(renderer,select){
     panel.querySelector('#diag-save').onclick=()=>{
         const link=document.createElement('a');
         link.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'}));
-        link.download='riverside-19.18-'+Date.now()+'.json';
+        link.download='riverside-19.24-'+Date.now()+'.json';
         document.body.append(link);link.click();link.remove();
         setTimeout(()=>URL.revokeObjectURL(link.href),30000);
     };
@@ -268,25 +298,36 @@ function attachDiagnostics(renderer,select){
 function attachRenderQuality(renderer,host,mobile){
     const toggle=document.getElementById('show-fps');
     if(toggle&&new URLSearchParams(location.search).get('fps')==='1')toggle.checked=true;
-    const stats=toggle?createFrameStats(renderer.domElement,toggle,document.getElementById('frame-stats')):null;
+    const gl=renderer.getContext?.();
+    const stats=toggle?createFrameStats(renderer.domElement,toggle,document.getElementById('frame-stats'),gl):null;
     const select=document.getElementById('graphics-mode');
     const diagnostics=attachDiagnostics(renderer,select);
-    const limited=limitedGraphicsDevice()||!renderer.capabilities.isWebGL2||renderer.capabilities.maxTextureSize<4096;
-    const quality=renderQuality(window.devicePixelRatio,mobile,limited);
+    const maxSide=Math.min(renderer.capabilities.maxTextureSize,
+        gl?gl.getParameter(gl.MAX_RENDERBUFFER_SIZE):Infinity);
+    const limited=limitedGraphicsDevice()||!renderer.capabilities.isWebGL2||maxSide<4096;
+    const quality=renderQuality(window.devicePixelRatio,mobile,limited,maxSide);
     const ultra=select.querySelector('option[value="ultra"]');
     if(ultra)ultra.disabled=limited;
-    let mode=graphicsMode(),lastFrame=null;
-    function apply(){
-        if(renderer.getPixelRatio()!==quality.ratio)renderer.setPixelRatio(quality.ratio);
+    let mode=graphicsMode(),lastFrame=null,width=0,height=0;
+    function apply(resized=false){
+        if(resized||renderer.getPixelRatio()!==quality.ratio)
+            renderer.setDrawingBufferSize(width,height,quality.ratio);
     }
     function resize(){
-        lastFrame=null;stats?.reset();diagnostics?.pause();
-        mode=quality.configure(mode,host.clientWidth,host.clientHeight);
-        select.value=mode;apply();
+        const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight);
+        const resized=width!==w||height!==h;
+        if(resized){
+            width=w;height=h;
+            renderer.domElement.style.width=w+'px';
+            renderer.domElement.style.height=h+'px';
+            lastFrame=null;stats?.reset();diagnostics?.pause();
+        }
+        mode=quality.configure(mode,width,height,window.devicePixelRatio);
+        select.value=mode;apply(resized);
     }
     select.closest('label').hidden=false;
     select.addEventListener('change',()=>{
-        mode=select.value;resize();diagnostics?.reset();
+        mode=select.value;lastFrame=null;stats?.reset();resize();diagnostics?.reset();
         try{localStorage.setItem(graphicsKey,mode);}catch{}
     });
     function resetTiming(){lastFrame=null;quality.reset();stats?.reset();diagnostics?.pause();}
@@ -393,5 +434,53 @@ function createWorldRenderer(THREE,renderer,scene,camera,sun){
             }
             active.length=0;
         }
+    };
+}
+
+// The valley is one indexed, row-major mesh. Select a contiguous range of
+// visible rows without changing the index used for terrain edits and picking.
+function valleyDraw(THREE,land,world,camera,draw){
+    const matrix=new THREE.Matrix4(),frustum=new THREE.Frustum();
+    const rows=[],w=world.width-1,h=world.depth-1;
+    let previous=null;
+    function measure(index){
+        const p=land.geometry.attributes.position,offsets=land.userData.cellOffsets;
+        let cursor=0;
+        rows.length=0;
+        for(let z=0;z<h;z++){
+            const start=cursor;
+            if(offsets)cursor=offsets[(z+1)*w];
+            else if(!world.live)cursor+=w*6;
+            else for(let x=0;x<w;x++)if(world.live[z*world.width+x]===1)cursor+=6;
+            if(cursor>index.count||!(cursor>=start))return false;
+            if(cursor===start)continue;
+            let lo=Infinity,hi=-Infinity;
+            for(let i=start;i<cursor;i++){
+                const y=p.getY(index.array[i]);
+                lo=Math.min(lo,y);hi=Math.max(hi,y);
+            }
+            // Allow for local seed pockets and footprints between terrain edits.
+            const box=new THREE.Box3(new THREE.Vector3(world.x-1,lo-1,world.z+z-1),
+                new THREE.Vector3(world.x+w+1,hi+1,world.z+z+1));
+            rows.push({box,start,end:cursor});
+        }
+        return cursor===index.count;
+    }
+    return function drawRows(){
+        const g=land.geometry;
+        if(g.index!==previous){
+            previous=g.index;
+            if(!measure(previous))rows.length=0;
+        }
+        if(!rows.length)return draw();
+        camera.updateMatrixWorld();
+        frustum.setFromProjectionMatrix(matrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+        let first=0,last=rows.length-1;
+        while(first<=last&&!frustum.intersectsBox(rows[first].box))first++;
+        while(last>=first&&!frustum.intersectsBox(rows[last].box))last--;
+        const {start,count}=g.drawRange;
+        if(last<first)g.setDrawRange(0,0);
+        else g.setDrawRange(rows[first].start,rows[last].end-rows[first].start);
+        try{return draw();}finally{g.setDrawRange(start,count);}
     };
 }

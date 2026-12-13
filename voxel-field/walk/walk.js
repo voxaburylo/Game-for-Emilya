@@ -728,7 +728,6 @@ async function play() {
     }
     function resize() {
         graphics.resize();
-        renderer.setSize(host.clientWidth, host.clientHeight);
         camera.aspect = host.clientWidth / Math.max(1,host.clientHeight);
         camera.updateProjectionMatrix();
     }
@@ -824,6 +823,7 @@ async function play() {
     const contactShade=createContactShade(THREE,scene,renderer,{earth,sun,mobile});
     const bedPixels=new Uint8Array(width*depth*4);
     const bedMap=new THREE.DataTexture(bedPixels,width,depth);bedMap.needsUpdate=true;
+    const rainSoil=attachSoilWeather(THREE,scene,earth,field,ground,riverLevel,world,bedPixels,bedMap,sun);
     const soilArt=await texture('models/soil-turn.webp');
     const soilStroke=new THREE.Vector4(0,0,-2,0);
     const paint=createGroundPaint(THREE,world,earth,texture,mobile);await paint.ready;paint.update();
@@ -908,12 +908,14 @@ ${paint.bedShader}
                 diffuseColor.rgb=mix(diffuseColor.rgb,soil,cover*clamp(stage+1.,0.,1.));
             }
         `);
+        rainSoil.apply(shader,true);
     };
     light.applyTerrain(land.material);
     const shade=land.material.onBeforeCompile;
     land.material.onBeforeCompile=function(shader,...args){shade.call(this,shader,...args);overlay.applyShader(shader);
         shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n'+paint.normalShader);};
     scene.add(land);
+    const drawValley=valleyDraw(THREE,land,world,camera,drawWorld);
     const waterNormals={value:null};
     textureLoader.loadAsync('models/water-normals.jpg').then(t=>{
         t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=Math.min(4,renderer.capabilities.getMaxAnisotropy());
@@ -1265,6 +1267,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             vec2 meadowSlope=(lawnRelief.rg*2.-1.)*turf*.85;
             normal=normalize(normal+(viewMatrix*vec4(meadowSlope.x,0.,meadowSlope.y,0.)).xyz);
         `);
+        rainSoil.apply(shader,false);
     };
     light.applyTerrain(outsideMaterial);
     const wilderness=frontierScene(field,scene,mobile,templates,await texture('map-sprites.png'),outsideMaterial,earth,treeMeshes,treeSlots,water.material);
@@ -1459,6 +1462,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
     globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
     // Велосипед и самокат (ride.js): купить в «Транспорте».
+    const softPrints=createSoftPrints(THREE,scene,{earth,ground,field,water:riverLevel,sandMargin,homeLawn});
     const ride=createRide(THREE,{resident,person,earth,field,stop:motionState.stop,message:t=>{hint.textContent=t;hint.hidden=!t;},closeCatalog:()=>garden.closeCatalog()});
     globalThis.walkRide=ride;
     const flowers=templates.has('wild_flowers')?createFlowerPicking(THREE,{mesh:templates.get('wild_flowers'),entries:groups.get('wild_flowers'),earth,acts,
@@ -2286,6 +2290,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             if(a.actor.tack===undefined){a.actor.tack=[];a.actor.body.traverse(n=>{if(n.name.startsWith('tack_'))a.actor.tack.push(n);});}
             for(const t of a.actor.tack)t.visible=a.tamed;
         }
+        softPrints.update(dt,person,animals,ride.riding,driving||editing||city.busy||body.falling||body.climbing||swimming>.1||acts.acting,graphics.economy);
         for(const {body,shadow} of actorShadows){
             if(!body.visible){shadow.visible=false;continue;}
             const {x,y,z}=body.position;
@@ -2332,6 +2337,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         grassBlades.update(fc.x,fc.z,driving);
         if(driving&&earth.rutDepth.size)grassBlades.flatten(p.x,p.z);
         scatter.update(fc.x,fc.z,graphics.economy,grassRevision,driving);
+        rainSoil.update(dt,fc,graphics.economy,city.busy);
         diag?.mark('grass');
         if(cast){
             fishHeading=Math.atan2(cast.x-p.x,cast.z-p.z);
@@ -2392,7 +2398,11 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         // Карта и рыбалка рисуют собственную сцену. Их кадры не влияют на качество основного мира.
         const worldPaused=!!document.querySelector('#district-map[open]')||!!globalThis.FishingGame?.open_;
         graphics.pace(dt,worldPaused);
-        if(!worldPaused){diag?.mark('camera');drawWorld();diag?.frame();}
+        if(!worldPaused){
+            diag?.mark('camera');
+            if(graphics.economy&&!renderer.shadowMap.enabled)drawValley();else drawWorld();
+            diag?.frame();
+        }
         requestAnimationFrame(frame);
     }
     if(lost)return;

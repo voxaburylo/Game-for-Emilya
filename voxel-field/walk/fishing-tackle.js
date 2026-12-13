@@ -83,15 +83,21 @@ const FishingTackle=(()=>{
     }
 
     // ---------- 3D ----------
-    // Удилище гнётся: бланк пересчитывается по кривой каждый кадр (bend 0..1, направление в локальных осях).
-    function makeRod(THREE,spec){
+    // At phone scale the tackle has only a few pixels across its width.
+    // Avoid compiling separate metallic and clear-coat programs in Eco.
+    function tackleFinish(THREE,compact,options){
+        if(compact)return new THREE.MeshLambertMaterial({color:options.color});
+        return options.clearcoat?new THREE.MeshPhysicalMaterial(options):new THREE.MeshStandardMaterial(options);
+    }
+    // Удилище гнётся по натяжению лески и её направлению.
+    function makeRod(THREE,spec,compact=false){
         const group=new THREE.Group();group.name='rod';
         const L=spec.length*.62;// в игре удилище чуть короче настоящего, чтобы помещалось в кадр
-        const blankMat=new THREE.MeshPhysicalMaterial({color:spec.color,roughness:.32,metalness:.1,clearcoat:1,clearcoatRoughness:.12});
-        const corkMat=new THREE.MeshStandardMaterial({color:0xb88d5e,roughness:.92});
-        const evaMat=new THREE.MeshStandardMaterial({color:0x1b1b1b,roughness:.8});
-        const metal=new THREE.MeshStandardMaterial({color:0xb7bec2,metalness:.95,roughness:.22});
-        const wrapMat=new THREE.MeshStandardMaterial({color:0x7a1f1a,roughness:.45,metalness:.2});
+        const blankMat=tackleFinish(THREE,compact,{color:spec.color,roughness:.32,metalness:.1,clearcoat:1,clearcoatRoughness:.12});
+        const corkMat=tackleFinish(THREE,compact,{color:0xb88d5e,roughness:.92});
+        const evaMat=tackleFinish(THREE,compact,{color:0x1b1b1b,roughness:.8});
+        const metal=tackleFinish(THREE,compact,{color:0xb7bec2,metalness:.95,roughness:.22});
+        const wrapMat=compact?null:new THREE.MeshStandardMaterial({color:0x7a1f1a,roughness:.45,metalness:.2});
         // Ручка (пробка) и катушкодержатель — жёсткие.
         const handle=new THREE.Mesh(new THREE.CylinderGeometry(.016,.019,.36,16),spec.lure?evaMat:corkMat);
         handle.position.y=-.06;group.add(handle);
@@ -99,20 +105,24 @@ const FishingTackle=(()=>{
         const fore=new THREE.Mesh(new THREE.CylinderGeometry(.013,.015,.12,14),spec.lure?evaMat:corkMat);fore.position.y=.29;group.add(fore);
         const butt=new THREE.Mesh(new THREE.SphereGeometry(.02,12,8),evaMat);butt.position.y=-.24;butt.scale.y=.6;group.add(butt);
         // Бланк: трубка по кривой.
-        const SEG=28,RAD=8,start=.35;
+        const SEG=compact?16:28,RAD=compact?6:8,start=.35;
         const pos=new Float32Array((SEG+1)*RAD*3),idx=[];
         for(let i=0;i<SEG;i++)for(let j=0;j<RAD;j++){const a=i*RAD+j,b=i*RAD+(j+1)%RAD,c=a+RAD,d=b+RAD;idx.push(a,c,b,b,c,d);}
         const blankGeo=new THREE.BufferGeometry();blankGeo.setAttribute('position',new THREE.BufferAttribute(pos,3));blankGeo.setIndex(idx);
         const blank=new THREE.Mesh(blankGeo,blankMat);blank.frustumCulled=false;group.add(blank);
         // Кольца на бланке (пересчитываются вместе с изгибом).
-        const guideT=[.12,.3,.46,.6,.72,.82,.9,.96,1];
+        const guideT=compact?[.12,.46,.72,.9,1]:[.12,.3,.46,.6,.72,.82,.9,.96,1];
         const guides=guideT.map((t,i)=>{
             const g=new THREE.Group();
             const r=.018*(1-t*.7)+.004;
-            const ring=new THREE.Mesh(new THREE.TorusGeometry(r,.0022,6,14),metal);ring.position.z=r+.008;
-            const foot=new THREE.Mesh(new THREE.BoxGeometry(.004,.03*(1-t*.5),.004),metal);foot.position.z=.006;
-            const wrap=new THREE.Mesh(new THREE.CylinderGeometry(.0075*(1-t*.6)+.002,.0075*(1-t*.6)+.002,.03,8),wrapMat);
-            g.add(ring,foot,wrap);if(i===guideT.length-1)ring.scale.setScalar(.7);
+            const ring=new THREE.Mesh(new THREE.TorusGeometry(r,.0022,compact?4:6,compact?8:14),metal);
+            ring.position.z=r+(compact?.002:.008);g.add(ring);
+            if(!compact){
+                const foot=new THREE.Mesh(new THREE.BoxGeometry(.004,.03*(1-t*.5),.004),metal);foot.position.z=.006;
+                const wrap=new THREE.Mesh(new THREE.CylinderGeometry(.0075*(1-t*.6)+.002,.0075*(1-t*.6)+.002,.03,8),wrapMat);
+                g.add(foot,wrap);
+            }
+            if(i===guideT.length-1)ring.scale.setScalar(.7);
             group.add(g);return {g,t};
         });
         const tipLocal=new THREE.Vector3();
@@ -127,11 +137,14 @@ const FishingTackle=(()=>{
             out.y-=Math.max(0,dir.y)*0;// запас
             return out;
         };
-        const dirL=new THREE.Vector3(0,0,1);let lastBend=-1;
+        const dirL=new THREE.Vector3(0,0,1);let lastBend=-1,lastX=0,lastZ=0;
         function bend(amount,towards){
             // towards — направление изгиба в локальных координатах удилища (обычно к леске).
             amount=Math.max(0,Math.min(1.2,amount));
             dirL.set(towards.x,0,towards.z);if(dirL.lengthSq()<1e-6)dirL.set(0,0,1);dirL.normalize();
+            // Idle poses rarely change enough to move the blank even a millimetre.
+            if(compact&&Math.abs(lastBend-amount)<.0001&&Math.abs(lastX-dirL.x)+Math.abs(lastZ-dirL.z)<.002)return;
+            lastBend=amount;lastX=dirL.x;lastZ=dirL.z;
             for(let i=0;i<=SEG;i++){
                 const t=i/SEG;curve(t,amount,dirL,P);
                 curve(Math.min(1,t+.01),amount,dirL,T);T.sub(P).normalize();
@@ -141,7 +154,7 @@ const FishingTackle=(()=>{
                 for(let j=0;j<RAD;j++){
                     const a=j/RAD*Math.PI*2;
                     tmp.copy(P).addScaledVector(N,Math.cos(a)*r).addScaledVector(B,Math.sin(a)*r);
-                    pos.set([tmp.x,tmp.y,tmp.z],(i*RAD+j)*3);
+                    blankGeo.attributes.position.setXYZ(i*RAD+j,tmp.x,tmp.y,tmp.z);
                 }
             }
             blankGeo.attributes.position.needsUpdate=true;blankGeo.computeVertexNormals();
@@ -157,18 +170,18 @@ const FishingTackle=(()=>{
     }
 
     // Безынерционная катушка: корпус, шпуля с леской, дужка лесоукладывателя, ручка с крутящимся кноб.
-    function makeReel(THREE,spec){
+    function makeReel(THREE,spec,compact=false){
         const s=spec.size*.9;
         const reel=new THREE.Group();reel.name='reel';
-        const body=new THREE.MeshPhysicalMaterial({color:spec.color,metalness:.6,roughness:.3,clearcoat:.6});
-        const dark=new THREE.MeshStandardMaterial({color:0x151515,metalness:.4,roughness:.45});
-        const chrome=new THREE.MeshStandardMaterial({color:0xd9dde0,metalness:1,roughness:.12});
-        const lineMat=new THREE.MeshStandardMaterial({color:0xd6e4dc,roughness:.5});
+        const body=tackleFinish(THREE,compact,{color:spec.color,metalness:.6,roughness:.3,clearcoat:.6});
+        const dark=tackleFinish(THREE,compact,{color:0x151515,metalness:.4,roughness:.45});
+        const chrome=tackleFinish(THREE,compact,{color:0xd9dde0,metalness:1,roughness:.12});
+        const lineMat=tackleFinish(THREE,compact,{color:0xd6e4dc,roughness:.5});
         // Ножка к катушкодержателю (сверху, у бланка).
         const foot=new THREE.Mesh(new THREE.BoxGeometry(.012*s,.05*s,.06*s),body);foot.position.set(0,0,.03*s);reel.add(foot);
         const stem=new THREE.Mesh(new THREE.CylinderGeometry(.006*s,.008*s,.07*s,10),body);stem.position.set(0,0,.07*s);stem.rotation.x=Math.PI/2;reel.add(stem);
         // Корпус.
-        const housing=new THREE.Mesh(new THREE.SphereGeometry(.03*s,18,12),body);housing.scale.set(.85,1.1,1);housing.position.set(0,-.005*s,.11*s);reel.add(housing);
+        const housing=new THREE.Mesh(new THREE.SphereGeometry(.03*s,compact?10:18,compact?7:12),body);housing.scale.set(.85,1.1,1);housing.position.set(0,-.005*s,.11*s);reel.add(housing);
         // Ротор и шпуля смотрят вперёд по удилищу (+Y).
         const rotor=new THREE.Group();rotor.position.set(0,.03*s,.11*s);reel.add(rotor);
         const cup=new THREE.Mesh(new THREE.CylinderGeometry(.027*s,.022*s,.03*s,20),dark);cup.position.y=.012*s;rotor.add(cup);
@@ -176,7 +189,7 @@ const FishingTackle=(()=>{
         const lineOnSpool=new THREE.Mesh(new THREE.CylinderGeometry(.0235*s,.0235*s,.024*s,24),lineMat);lineOnSpool.position.copy(spool.position);reel.add(lineOnSpool);
         const lip=new THREE.Mesh(new THREE.CylinderGeometry(.029*s,.026*s,.004*s,24),chrome);lip.position.copy(spool.position);lip.position.y+=.016*s;reel.add(lip);
         // Дужка (полукольцо проволоки).
-        const bail=new THREE.Mesh(new THREE.TorusGeometry(.03*s,.0018*s,6,24,Math.PI),chrome);bail.rotation.y=Math.PI/2;bail.position.y=.05*s;rotor.add(bail);
+        const bail=new THREE.Mesh(new THREE.TorusGeometry(.03*s,.0018*s,compact?4:6,compact?12:24,Math.PI),chrome);bail.rotation.y=Math.PI/2;bail.position.y=.05*s;rotor.add(bail);
         // Ручка: ось сбоку корпуса, рычаг и кноб.
         const crank=new THREE.Group();crank.position.set(.034*s,-.005*s,.11*s);reel.add(crank);
         const arm=new THREE.Mesh(new THREE.BoxGeometry(.006*s,.006*s,.055*s),chrome);arm.position.set(.012*s,0,.025*s);crank.add(arm);

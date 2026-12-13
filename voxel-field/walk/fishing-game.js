@@ -31,8 +31,8 @@ const FishingGame=(()=>{
 
     // ---------- звуки (синтез, без файлов) ----------
     function sounds(){
-        let ctx=null;
-        const ac=()=>{if(!ctx){try{ctx=new (window.AudioContext||window.webkitAudioContext)();}catch{}}if(ctx?.state==='suspended')ctx.resume();return ctx;};
+        let ctx=null,disposed=false;
+        const ac=()=>{if(disposed)return null;if(!ctx){try{ctx=new (window.AudioContext||window.webkitAudioContext)();}catch{}}if(ctx?.state==='suspended')ctx.resume();return ctx;};
         function noise(dur,f0,f1,vol,q=1){
             const c=ac();if(!c)return;
             const len=Math.max(1,dur*c.sampleRate|0),buf=c.createBuffer(1,len,c.sampleRate),d=buf.getChannelData(0);
@@ -55,10 +55,13 @@ const FishingGame=(()=>{
             click,
             drag:()=>{click(3600,.035);setTimeout(()=>click(3400,.03),18);},
             snap:()=>{noise(.12,4000,2500,.35,8);},
-            ambient(on,rain){
-                const c=ac();if(!c)return;
-                if(!on){if(ambience){ambience.stop();ambience=null;}return;}
-                if(ambience)return;
+            dispose(){
+                disposed=true;
+                ambience?.stop();ambience=null;
+                ctx?.close().catch(()=>{});ctx=null;
+            },
+            ambient(rain){
+                if(ambience||!ac())return;
                 const a=new Audio('sounds/river-loop.mp3');a.loop=true;a.volume=rain?.32:.22;a.play().catch(()=>{});
                 let r=null;if(rain){r=new Audio('sounds/wind-loop.mp3');r.loop=true;r.volume=.18;r.play().catch(()=>{});}
                 ambience={stop(){a.pause();r?.pause();}};
@@ -68,6 +71,16 @@ const FishingGame=(()=>{
 
     async function open(opts={}){
         if(session)return;
+        // A failed setup must not leave a transparent overlay blocking the map.
+        // Only close the session which initiated the failing async operation.
+        const owner={};
+        try{return await prepare(opts,owner);}
+        catch(error){
+            if(session?.owner===owner)session.close();
+            throw error;
+        }
+    }
+    async function prepare(opts,owner){
         const started=performance.now();
         let timing=new URLSearchParams(location.search).get('diag')==='1'
             ?{approachMs:opts.approachMs??null,place:opts.place==='pier'?'pier':'bank',readyMs:null,renderMs:null}:null;
@@ -107,12 +120,18 @@ const FishingGame=(()=>{
         const mode=graphicsMode(),mobile=mobileViewport(),limited=limitedGraphicsDevice();
         let economy=useEconomy(mode);
         // Give the browser a paint opportunity before requesting a second GL context.
-        const loading={close:cancelLoading};
+        const loading={owner,close:cancelLoading};
+        let renderer;
+        function releaseRenderer(){
+            // A lost context can throw during disposal. Still restore the map.
+            try{renderer?.dispose();}catch{}
+            try{renderer?.forceContextLoss?.();}catch{}
+        }
         function escapeLoading(e){if(e.code==='Escape')cancelLoading();}
         function cancelLoading(){
             if(session!==loading)return;
             removeEventListener('keydown',escapeLoading,true);
-            session=null;root.remove();recordEntry(true);opts.onClose?.();
+            session=null;root.remove();releaseRenderer();recordEntry(true);opts.onClose?.();
         }
         session=loading;
         $('.fg-close').onclick=cancelLoading;
@@ -121,11 +140,9 @@ const FishingGame=(()=>{
         await new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(done)));
         if(session!==loading)return;
         removeEventListener('keydown',escapeLoading,true);
-        let renderer;
-        try{
-            renderer=new THREE.WebGLRenderer({canvas,antialias:!economy,
-                powerPreference:economy?'low-power':'high-performance'});
-        }catch(error){cancelLoading();throw error;}
+        renderer=new THREE.WebGLRenderer({canvas,antialias:!economy,
+            powerPreference:economy?'low-power':'high-performance'});
+        if(timing)timing.contextMs=Math.round(performance.now()-started);
         economy=economy||!renderer.capabilities.isWebGL2;
         enableLegacySkinning(THREE,renderer);
         const quality=renderQuality(window.devicePixelRatio,mobile,limited||!renderer.capabilities.isWebGL2);
@@ -137,20 +154,13 @@ const FishingGame=(()=>{
         camera.layers.enable(1);
         // Где стоит житель в игре: на мостках (place:'pier') или на берегу с камышом (по умолчанию).
         const onPier=opts.place==='pier';
-        let world;
-        try{
-            world=createFishingWorld(THREE,{renderer,scene,camera,weather:W,
-                economy:economy||!renderer.capabilities.isWebGL2,shore:onPier?4:1,land:!onPier});
-        }catch(error){
-            renderer.dispose();renderer.forceContextLoss?.();
-            cancelLoading();
-            throw error;
-        }
+        const world=createFishingWorld(THREE,{renderer,scene,camera,weather:W,
+            economy,shore:onPier?4:1,land:!onPier});
         const UNDER=world.UNDER;
-        // Escape can arrive before any model or shader is ready.
-        const current={close};
+        const current={owner,close};
         session=current;
-        let raf=0,zoomTimer=0;
+        let raf=0,zoomTimer=0,sizeWatch=null,zoomed=[],keys=null,release=null;
+        const releaseEvents=['pointerup','pointercancel','blur'];
         // A slow connection must not hold up the first cast. Keep the original
         // downloads in the asset cache for the next visit.
         function bounded(task,fallback,ms=800){
@@ -161,12 +171,13 @@ const FishingGame=(()=>{
         }
         window.dispatchEvent(new Event('fishing-start'));
         // Переход: основной мир плавно приближается к воде, пока грузится рыбалка; потом рыбалка проявляется.
-        const zoomed=economy?[]:[...document.querySelectorAll('canvas')].filter(c=>!root.contains(c)&&c.getBoundingClientRect().width>100&&getComputedStyle(c).visibility!=='hidden');
+        zoomed=economy?[]:[...document.querySelectorAll('canvas')].filter(c=>!root.contains(c)&&c.getBoundingClientRect().width>100&&getComputedStyle(c).visibility!=='hidden');
         const zx=opts.at?.x??innerWidth/2,zy=opts.at?.y??innerHeight*.55;
         for(const c of zoomed){c.style.transformOrigin=zx+'px '+zy+'px';c.style.transition='transform 1.1s cubic-bezier(.45,0,.2,1),filter 1.1s';
             requestAnimationFrame(()=>{if(session!==current)return;c.style.transform='scale(1.7)';c.style.filter='blur(2px) brightness(.9)';});}
         function unzoom(){for(const c of zoomed){c.style.transition='none';c.style.transform='';c.style.filter='';}}
         function reveal(){
+            if(timing)timing.castAvailableMs=Math.round(performance.now()-started);
             globalThis.FishingGame.active=true;
             root.classList.add('fg-in');
             zoomTimer=setTimeout(unzoom,700);
@@ -176,24 +187,36 @@ const FishingGame=(()=>{
             renderer.setDrawingBufferSize(root.clientWidth,root.clientHeight,quality.ratio);
             world.resize(canvas.width,canvas.height);
         }
+        // ResizeObserver also reports its initial dimensions. Reallocating the
+        // canvas on that notification wipes the first frame on some phones.
+        let width=0,height=0;
         function resize(){
+            if(session!==current)return;
             const w=root.clientWidth,h=root.clientHeight;
+            if(!w||!h||w===width&&h===height)return;
+            width=w;height=h;
             quality.configure(economy?'eco':mode,w,h);applyScale();
             camera.aspect=w/Math.max(1,h);
             // Узкий экран (телефон стоя) — шире угол, чтобы поместились рука и поплавок.
             camera.fov=w/h<.8?68:w/h<1.2?60:52;camera.updateProjectionMatrix();
         }
         resize();addEventListener('resize',resize);
-        const sizeWatch=new ResizeObserver(resize);sizeWatch.observe(root);
+        sizeWatch=new ResizeObserver(resize);sizeWatch.observe(root);
 
         // ---------- мостки, на которых стоит житель ----------
         const deckY=onPier?.62:world.landHeight(0,.35),stand=new THREE.Vector3(0,deckY,.35);
         const pierReady=(async()=>{
             if(!onPier)return;
             if(!economy)try{
-                const buf=await bounded(pierBuffer(),()=>null);if(session!==current)return;if(!buf)throw new Error('pier');
-                const {scene:pier}=await new Promise((ok,no)=>new THREE.GLTFLoader().parse(buf.slice(0),'fishing/',ok,no));
+                // Bound download AND decode. An unavailable embedded texture
+                // must not leave the pier waiting forever.
+                let expired=false;
+                const pier=await bounded(pierBuffer().then(buf=>{
+                    if(expired||!buf||session!==current)return null;
+                    return new Promise((ok,no)=>new THREE.GLTFLoader().parse(buf.slice(0),'fishing/',g=>ok(g.scene),no));
+                }),()=>{expired=true;return null;});
                 if(session!==current)return;
+                if(!pier)throw new Error('pier');
                 const box=new THREE.Box3().setFromObject(pier),size=box.getSize(new THREE.Vector3());
                 const wrap=new THREE.Group();wrap.add(pier);
                 if(size.x>size.z)pier.rotation.y=Math.PI/2;
@@ -280,13 +303,13 @@ const FishingGame=(()=>{
         async function buildGear(){
             const token=++gearToken;
             gear=FishingTackle.current();
-            const next=economy?FishingTackle.makeRod(THREE,gear.rod):await bounded(FishingTackle.models.rod(THREE,gear.rod,gear.reel),()=>FishingTackle.makeRod(THREE,gear.rod));
+            const next=economy?FishingTackle.makeRod(THREE,gear.rod,true):await bounded(FishingTackle.models.rod(THREE,gear.rod,gear.reel),()=>FishingTackle.makeRod(THREE,gear.rod));
             if(session!==current||token!==gearToken)return;
             if(rod)rodHolder.remove(rod);
             rod=next;
             if(rod.userData.real){reelApi=rod.userData;}
             else{
-                const reel=FishingTackle.makeReel(THREE,gear.reel);
+                const reel=FishingTackle.makeReel(THREE,gear.reel,economy);
                 reel.position.copy(rod.userData.reelSeat);reel.rotation.set(0,Math.PI,0);rod.add(reel);
                 rod.position.y=-.17;reelApi=reel.userData;
                 const tipLocal=rod.userData.tip;rod.userData.tipWorld=out=>rod.localToWorld(out.copy(tipLocal));
@@ -405,7 +428,7 @@ const FishingGame=(()=>{
         // ---------- ввод ----------
         let pressing=false;
         canvas.addEventListener('pointerdown',e=>{
-            S.wake();S.ambient(true,W.rain>0);
+            S.wake();S.ambient(W.rain>0);
             if(G.state==='ready'){
                 const p=waterPoint(e);
                 castTo(p&&p.z<stand.z-1.2?p:new THREE.Vector3(stand.x,0,stand.z-6));
@@ -417,8 +440,7 @@ const FishingGame=(()=>{
             }
             if(G.state==='fight'||G.state==='retrieve'){pressing=true;}
         });
-        const release=()=>{pressing=false;};
-        const releaseEvents=['pointerup','pointercancel','blur'];
+        release=()=>{pressing=false;};
         for(const name of releaseEvents)addEventListener(name,release,true);
         document.addEventListener('visibilitychange',release);
         canvas.addEventListener('webglcontextlost',close);
@@ -426,7 +448,7 @@ const FishingGame=(()=>{
             if(ui.action.dataset.kind==='back'||ui.action.dataset.kind==='hook')strike();
             else pressing=true;
         });
-        const keys=e=>{
+        keys=e=>{
             // Пока рыбачим, клавиши не доходят до основной игры (житель не уходит).
             e.stopImmediatePropagation();
             if(e.code==='Space'||e.code==='Enter'){
@@ -1043,10 +1065,12 @@ const FishingGame=(()=>{
             for(const name of releaseEvents)removeEventListener(name,release,true);
             document.removeEventListener('visibilitychange',release);
             canvas.removeEventListener('webglcontextlost',close);
-            sizeWatch.disconnect();removeEventListener('resize',resize);removeEventListener('keydown',keys,true);removeEventListener('keyup',keys,true);
-            S.ambient(false);
-            try{world.dispose();renderer.dispose();renderer.forceContextLoss?.();}catch{}
+            sizeWatch?.disconnect();removeEventListener('resize',resize);removeEventListener('keydown',keys,true);removeEventListener('keyup',keys,true);
             root.remove();session=null;globalThis.FishingGame.active=false;unzoom();
+            if(opts.debug&&globalThis.__fg?.scene===scene)delete globalThis.__fg;
+            try{S.dispose();}catch{}
+            try{world.dispose();}catch{}
+            releaseRenderer();
             opts.onClose?.();
         }
         raf=requestAnimationFrame(frame);

@@ -7,7 +7,7 @@
 // first. Towards the edge of the circle the grass thins out and shrinks away in the
 // shader, sways in the wind and bends away from the resident's feet.
 function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,light=false,pressed=null}){
-    const R=light?5:mobile?6.5:10,step=light?.24:mobile?.2:.16,blades=light?10:mobile?16:24,snap=2;
+    const R=light?5:mobile?6.5:10,step=light?.24:mobile?.2:.16,blades=light?8:mobile?16:24,snap=2;
     const N=24,chunk=N*step;                          // cells per chunk side, chunk size in metres
     const guard=snap*Math.SQRT1_2+.02;
     const thinFrom=R*.35,thinTo=R,thinFloor=.3;      // full density near the feet, 30% at the edge
