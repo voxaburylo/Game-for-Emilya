@@ -2273,7 +2273,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         spade.visible=!!dig;
         if(dig){
             if(phase<.20||phase>=.92)restTool(spade,resident,phase<.20?poses.digPickup:poses.digDrop);
-            else placeGardenSpade(spade,joints);
+            poseGardenSpade(person,spade,phase);
         }
 
         diag?.mark('actors');
@@ -2287,7 +2287,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(cast){
             resident.rotation.y=Math.atan2(cast.x-p.x,cast.z-p.z)+Math.PI;
             if(equip<.30)restTool(rod,resident,poses.equipPickup);
-            else placeGardenSpade(rod,joints);
+            else {placeGardenSpade(rod,joints);person.grip?.r.close(THREE.MathUtils.smoothstep(equip,.3,.37));}
             hand.copy(rod.position);along.copy(up).applyQuaternion(rod.quaternion);
             tip.copy(hand).addScaledVector(along,1.72);
             const arrival=Math.min(1,Math.max(0,performance.now()/1000-cast.time-1.2)/.38);

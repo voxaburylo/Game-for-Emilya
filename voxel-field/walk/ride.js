@@ -77,30 +77,38 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         bone.quaternion.premultiply(rotation.setFromAxisAngle(axis,angle));
     }
     // All targets are metres in the frame of the vehicle. Its nose points along local -Z.
+    const gripAxis=new THREE.Vector3(),approach=new THREE.Vector3();
     function ridingPose(m,kind,phase){
         const j=person.joints;
         const scale=resident.scale.y||1;
         const bike=!!kind.seat;
         setLift(0);
-        if(bike){
-            // Tilt around the pelvis while keeping the legs and the gaze independent.
-            bendTorso(j.hips,-.96);
-            bendTorso(j.thighl,.96);
-            bendTorso(j.thighr,.96);
-            bendTorso(j.neck,.70);
+        // Tall riders need a slight forward lean on the fixed-height scooter.
+        const heightM=(person.height||1.76)*scale;
+        const lean=bike?.96:clamp((heightM-1.75)*.90,0,.24);
+        if(lean){
+            bendTorso(j.hips,-lean);
+            bendTorso(j.thighl,lean);
+            bendTorso(j.thighr,lean);
+            bendTorso(j.neck,lean*.73);
         }
         const anchor=bike?j.thighl:j.footl;
-        const height=bike?kind.seat+.024:kind.deck+.073;
+        const height=(bike?kind.seat+.024:kind.deck+.073)*m.scale.y;
         resident.worldToLocal(anchor.getWorldPosition(probe));
-        setLift(m.position.y+height/scale-probe.y);
+        setLift(m.position.y+height-probe.y);
         for(const side of ['l','r']){
             const sign=side==='l'?-1:1;
-            const hand=j['hand'+side],foot=j['foot'+side];
-            if(bike)goal.set(sign*.236,.936,-.699);
-            else goal.set(sign*.176,1.203,-.327);
+            const foot=j['foot'+side];
+            if(bike)goal.set(sign*.249,.845,-.754);
+            else goal.set(sign*.172,1.129,-.380);
             m.localToWorld(goal);
             pole.set(sign*.48,-1,.45).applyQuaternion(resident.quaternion);
-            fitLimb(j['upperarm'+side],j['lowerarm'+side],hand,goal.sub(hand.getWorldPosition(probe)),pole);
+            gripAxis.set(-sign,0,bike?-.10:0).transformDirection(m.matrixWorld);
+            approach.set(0,bike?-.87:-.71,-1).transformDirection(m.matrixWorld);
+            if(person.grip){
+                person.grip[side].reach(goal,gripAxis,approach,pole);
+                person.grip[side].close();
+            }
             if(bike){
                 goal.set(sign*.135,.382-sign*.163*Math.sin(phase),-.214-sign*.163*Math.cos(phase));
             }else{
@@ -250,20 +258,23 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
             const angularSpeed=Math.atan2(Math.sin(turn),Math.cos(turn))/Math.max(.001,dt);
             const target=clamp(Math.atan(angularSpeed*pace/9.81),-kind.lean,kind.lean);
             lean+=(target-lean)*(-Math.expm1(-dt*7));
-            // Follow the wheelbase, not the single terrain sample under the resident.
+            // Size the bicycle frame to shorter legs. The same wheelbase and
+            // radius must drive suspension, rotation and both contact pairs.
+            const size=kind.seat?clamp((person.height||1.76)*resident.scale.y/1.76,.8,1):1;
+            const frontAxle=kind.front*size,rearAxle=kind.rear*size;
             const dx=-Math.sin(yaw)*Math.cos(pitch),dz=-Math.cos(yaw)*Math.cos(pitch);
-            const front=support(p.x+dx*kind.front,p.z+dz*kind.front);
-            const rear=support(p.x+dx*kind.rear,p.z+dz*kind.rear);
-            const slope=Math.atan2(front-rear,(kind.front-kind.rear)*Math.cos(pitch));
+            const front=support(p.x+dx*frontAxle,p.z+dz*frontAxle);
+            const rear=support(p.x+dx*rearAxle,p.z+dz*rearAxle);
+            const slope=Math.atan2(front-rear,(frontAxle-rearAxle)*Math.cos(pitch));
             pitch+=(clamp(slope,-.72,.72)-pitch)*(-Math.expm1(-dt*19));
             resident.rotation.x=pitch;resident.rotation.z=lean;
-            const axleHeight=Math.max(front-kind.front*Math.sin(pitch),rear-kind.rear*Math.sin(pitch));
+            const axleHeight=Math.max(front-frontAxle*Math.sin(pitch),rear-rearAxle*Math.sin(pitch));
             const offset=falling?0:clamp(axleHeight-p.y,-.12,.24);
             m.position.y=offset/(resident.scale.y*Math.cos(pitch));
-            m.scale.setScalar(1/resident.scale.x);
+            m.scale.setScalar(size/resident.scale.x);
             // Pitch is visually damped. Rolling distance follows the slope
             // under the wheels even during the first few frames of a climb.
-            const meters=moved<3?moved/Math.cos(clamp(slope,-.72,.72)):0;
+            const meters=moved<3?moved/(size*Math.cos(clamp(slope,-.72,.72))):0;
             const phase=spin(m.userData.parts,meters,pedaling,kind);
             ridingPose(m,kind,phase);
         }
