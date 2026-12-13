@@ -1320,6 +1320,10 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const shadowMap=new THREE.DataTexture(pixels,32,32);
     shadowMap.magFilter=THREE.LinearFilter;shadowMap.needsUpdate=true;
     const shadeMaterial=new THREE.MeshBasicMaterial({map:shadowMap,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2});
+    const scatter=createGroundScatter(THREE,scene,ground,scatterSurface(earth,field,homeLawn,riverLevel,
+        (x,z)=>globalThis.fishingPiers?.deckAt(x,z)!=null||cityPlan.paved(x,z)||cityPlan.deck?.(x,z)!=null||
+            (typeof litterDumpClear==='function'&&litterDumpClear(x,z))),grain,shadowMap);
+    light.applyTerrain(scatter.mesh.material);
     const shadePlane=new THREE.PlaneGeometry(1,1);
     const actorShadows=[];
     const shadeAxis=new THREE.Vector3(0,0,1);
@@ -2327,6 +2331,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(grassRevision!==earth.revision+':'+earth.terrainRevision){grassRevision=earth.revision+':'+earth.terrainRevision;grassBlades.forget();}
         grassBlades.update(fc.x,fc.z,driving);
         if(driving&&earth.rutDepth.size)grassBlades.flatten(p.x,p.z);
+        scatter.update(fc.x,fc.z,graphics.economy,grassRevision,driving);
         diag?.mark('grass');
         if(cast){
             fishHeading=Math.atan2(cast.x-p.x,cast.z-p.z);
