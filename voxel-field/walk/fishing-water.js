@@ -10,8 +10,8 @@ const FishingWeather={
     sunny:   {sky:'lakeside',            yaw:.20, sun:[.6002,.3235], sunPower:3.2, wind:.35, rain:0, fog:0,   tint:[.030,.065,.052], light:1.0,  exposure:.95},
     cloudy:  {sky:'resting_place',       yaw:.16, sun:[.6005,.2766], sunPower:1.3, wind:.55, rain:0, fog:0,   tint:[.035,.062,.05], light:.9,   exposure:.9},
     rain:    {sky:'dresden_moat',        yaw:.27, sun:[.40,.10],     sunPower:0,   wind:.80, rain:1, fog:.25, tint:[.03,.05,.042], light:.62,  exposure:.82},
-    morning: {sky:'golf_course_sunrise', yaw:-.06,sun:[.5844,.4661], sunPower:2.4, wind:.06, rain:0, fog:.55, tint:[.05,.06,.055], light:.8,   exposure:.92},
-    evening: {sky:'qwantani_dusk_2',     yaw:.20, sun:[.6039,.4119], sunPower:.9,  wind:.20, rain:0, fog:.2,  tint:[.035,.04,.05], light:.55,  exposure:.95}
+    morning: {sky:'golf_course_sunrise', yaw:.052,sun:[.5844,.4661], sunPower:2.4, wind:.06, rain:0, fog:.55, tint:[.05,.06,.055], light:.8,   exposure:.92},
+    evening: {sky:'qwantani_dusk_2',     yaw:.069,sun:[.6039,.4119], sunPower:.9,  wind:.20, rain:0, fog:.2,  tint:[.035,.04,.05], light:.55,  exposure:.95}
 };
 FishingWeather.pick=function(date=new Date()){
     // Погода меняется по дням и по времени суток (одинаково для всех игроков в этот день).
@@ -69,7 +69,54 @@ function fishingWaveHeight(x,z,t,wind,shoreOffset=0){
     return y;
 }
 
-function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,base='fishing/',shore=4,land=false}){
+// Distant layers are baked once into the session panorama, in angular space.
+// Reflections then use the same shoreline as the horizon, at no extra draw
+// calls or texture bindings. Do not consume the simulation random stream.
+function fishingTreeLine(ctx,width,height,weather){
+    let seed=915;
+    const random=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
+    const dusk=weather===FishingWeather.evening||weather===FishingWeather.morning;
+    const palettes=dusk?['#907987','#705e71','#464659','#31394a']:
+        ['#7996a7','#587c89','#395e62','#294947'];
+    const span=width/(2*Math.PI),base=height*.5/.5625;
+    ctx.save();ctx.translate(0,base);ctx.scale(span,span*.68);
+    const widthRad=2*Math.PI;
+    for(let layer=0;layer<4;layer++){
+        const phase=layer*2.1;
+        const crest=x=>.011+.006*Math.sin(13*x+phase)+
+            (1-layer/3)*(.068+.035*Math.sin(x*7+phase)+.016*Math.sin(17*x)+.009*Math.sin(35*x+phase));
+        ctx.globalAlpha=[.42,.59,.76,.95][layer]*(1-weather.fog*.37);
+        ctx.fillStyle=palettes[layer];
+        ctx.beginPath();ctx.moveTo(0,.035);
+        for(let i=0;i<=width;i++){
+            const x=i/span;
+            ctx.lineTo(x,-crest(x)-random()*.004);
+        }
+        ctx.lineTo(widthRad,.035);ctx.fill();
+        if(layer===0||(width<=1024&&layer<3))continue;
+        ctx.beginPath();
+        for(let x=0;x<widthRad;x+=.003+random()*.006){
+            const y=-crest(x)+.003;
+            const group=.58+.27*Math.cos(x*22+phase)+.15*Math.sin(x*46);
+            const h=.005+(.015+random()*.05)*group*(.58+layer*.19);
+            const w=h*(.12+random()*.21);
+            ctx.moveTo(x,y-h);
+            for(let i=1;i<5;i++){
+                ctx.lineTo(x+w*i*.25,y-h*(1-i*.25));
+                ctx.lineTo(x+w*i*.12,y-h*(1-i*.25));
+            }
+            for(let i=4;i>0;i--){
+                ctx.lineTo(x-w*i*.25,y-h*(1-i*.25));
+                ctx.lineTo(x-w*i*.12,y-h*(1-(i-1)*.25));
+            }
+            ctx.closePath();
+        }
+        ctx.fill();
+    }
+    ctx.restore();
+}
+
+function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,detail=false,base='fishing/',shore=4,land=false}){
     const W=weather;
     const shoreOffset=shore-4;
     let disposed=false;
@@ -85,7 +132,13 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
     }
     const skyMap=loader.load(base+'sky-'+W.sky+'.jpg',tex=>{
         if(disposed)return;
-        tex.image=fitSky(tex.image,Math.min(renderer.capabilities.maxTextureSize,economy?1024:4096));
+        const width=Math.min(tex.image.width,renderer.capabilities.maxTextureSize,economy?(detail?2048:1024):4096);
+        const c=document.createElement('canvas');c.width=width;c.height=Math.round(width*tex.image.height/tex.image.width);
+        const ctx=c.getContext('2d');
+        if(!ctx)return;
+        ctx.drawImage(tex.image,0,0,c.width,c.height);
+        fishingTreeLine(ctx,c.width,c.height,W);
+        tex.image=c;
     });
     skyMap.wrapS=THREE.RepeatWrapping;skyMap.minFilter=THREE.LinearMipmapLinearFilter;skyMap.anisotropy=4;
     const normals=loader.load('models/water-normals.jpg');
@@ -132,7 +185,7 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
     const hdr=renderer.capabilities.isWebGL2&&renderer.extensions.has('EXT_color_buffer_float');
     const depth=renderer.capabilities.isWebGL2||renderer.extensions.has('WEBGL_depth_texture');
     const size=new THREE.Vector2();renderer.getDrawingBufferSize(size);
-    const underScale=economy?.32:.5;
+    const underScale=economy?(detail?.4:.32):.5;
     const refraction=new THREE.WebGLRenderTarget(Math.max(2,size.x*underScale|0),Math.max(2,size.y*underScale|0),{
         type:hdr&&!economy?THREE.HalfFloatType:THREE.UnsignedByteType
     });
@@ -277,7 +330,7 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
             }`
     });
     // Same wave displacement and float rings, one normal lookup, no depth reads or rain loop.
-    if(economy)waterMat.fragmentShader=`
+    if(economy)waterMat.fragmentShader=(detail?fishingSkyGLSL:'')+`
         varying vec3 vWorld,vNormal;varying vec4 vClip;
         uniform float time,wind,rain,sunPower,lightLevel;
         uniform sampler2D normalMap,refractMap;
@@ -298,8 +351,18 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
             vec3 bed=texture2D(refractMap,uv+N.xz*.019).rgb;
             float edge=clamp(1.-dot(N,V),0.,1.);
             float glint=pow(max(0.,dot(N,normalize(V+sunDir))),180.)*sunPower;
-            vec3 base=mix(bed,tint*lightLevel,.47);
-            vec3 surface=mix(base,fogColor,.16+.78*edge*edge);
+            // Keep the original two-sampler budget on weak devices.
+            ${detail?`
+            vec3 R=reflect(-V,N);
+            R.y=abs(R.y)+.003;
+            vec3 reflected=skyAt(R);`:`
+            vec3 reflected=fogColor*mix(vec3(.56,.78,.86),vec3(1.),smoothstep(.05,.4,V.y));`}
+
+            float deep=smoothstep(0.,6.,-vWorld.z);
+            vec3 base=mix(bed,tint*lightLevel,.24+.68*deep);
+            float f=edge*edge;
+            vec3 surface=mix(base,reflected,.034+.94*f*f*edge);
+            surface=mix(surface,fogColor,.17*smoothstep(14.,120.,length(cameraPosition-vWorld)));
             gl_FragColor=vec4(surface+glint*.65,1.);
             #include <tonemapping_fragment>
             #include <colorspace_fragment>
@@ -384,8 +447,48 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
         landMesh.receiveShadow=true;landMesh.layers.enable(UNDER);scene.add(landMesh);
     }
 
+    // A narrow band of rushes frames the cast, including on the lightweight
+    // path without the optional plant downloads. One draw, open centre.
+    let rushMat;
+    if(land){
+        const xyz=[],colors=[],idx=[];
+        const frac=n=>n-Math.floor(n);
+        for(let i=0;i<124;i++){
+            const n=frac(i*.618034),q=frac(i*.34889);
+            const x=(i%2?-1:1)*(.70+.94*n),z=-.93+q*.89;
+            const y=landHeight(x,z)-.026,h=.29+.67*frac(i*.7334);
+            const dx=.23*Math.sin(i*4.2),dz=.13*Math.cos(i*.97);
+            const b=xyz.length/3,w=.009+.018*frac(i*.17);
+            xyz.push(x-w,y,z,x+w,y,z,x+dx*.27-w*.57,y+h*.63,z+dz*.4,
+                x+dx*.27+w*.57,y+h*.63,z+dz*.4,x+dx,y+h,z+dz);
+            const tint=.31+q*.58;
+            for(const shade of [.18,.21,.8,1,1.3]){
+                colors.push(.21*tint*shade,.40*tint*shade,.068*tint*shade);
+            }
+            idx.push(b,b+1,b+2,b+2,b+1,b+3,b+2,b+3,b+4);
+            // Taller brown seed heads break up the green at the waterline.
+            if(i%13===0){
+                const top=y+.68+.43*q,lean=dx*.54;
+                const strip=[[y,.005],[top-.01,.005],[top,.015],[top+.113,.015],[top+.125,.007],[top+.136,.002]];
+                for(let j=0;j<strip.length;j++){
+                    const [level,radius]=strip[j],k=xyz.length/3;
+                    const centre=x+lean*(level-y)/(top-y);
+                    xyz.push(centre-radius,level,z,centre+radius,level,z);
+                    if(j<2)colors.push(.075,.11,.025,.14,.2,.036);
+                    else colors.push(.068,.028,.012,.22,.095,.032);
+                    if(j)idx.push(k-2,k-1,k,k,k-1,k+1);
+                }
+            }
+        }
+        const g=new THREE.BufferGeometry();
+        g.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+        g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));g.setIndex(idx);
+        rushMat=new THREE.MeshBasicMaterial({vertexColors:true,side:THREE.DoubleSide,color:new THREE.Color().setScalar(W.light)});
+        scene.add(new THREE.Mesh(g,rushMat));
+    }
+
     // Свет: солнце из панорамы + мягкий свет неба.
-    const hemi=new THREE.HemisphereLight(0xbfd6ff,0x4a4030,.9*W.light);scene.add(hemi);
+    const hemi=new THREE.HemisphereLight(0xfff7ec,0x998875,(economy?2.25:1.24)*W.light);scene.add(hemi);
     const sun=new THREE.DirectionalLight(0xfff1dc,(.6+W.sunPower*.55)*W.light);
     sun.position.copy(sunDir).multiplyScalar(40);sun.target.position.set(0,0,-6);scene.add(sun,sun.target);
     const shadowSize=economy?512:1024;
@@ -433,7 +536,7 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
             if(disposed)return;
             disposed=true;
             if(environment&&scene.environment===environment.texture)scene.environment=null;
-            refraction.dispose();environment?.dispose();sun.shadow.dispose();
+            refraction.dispose();environment?.dispose();sun.shadow.dispose();rushMat?.dispose();
             // These resources belong to this fishing session. Leave shared
             // model textures and materials in the tackle cache alone.
             for(const tex of [skyMap,normals,bedMap,bedMat.normalMap])tex?.dispose();

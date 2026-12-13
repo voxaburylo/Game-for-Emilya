@@ -38,6 +38,14 @@ function fishingAnglerSlot(){
     };
 }
 
+// Low-cost geometry and drawing resolution are separate decisions. A busy
+// main world can leave an otherwise capable phone in walkEconomy on entry.
+function fishingDisplay(mode,mobile,economy,caps,device,dpr){
+    const dense=!!caps.isWebGL2&&caps.maxTextureSize>=4096&&mobile&&dpr>=2.5&&
+        !(device.deviceMemory<=3)&&!(device.hardwareConcurrency<4);
+    return {dense,mode:economy&&!(dense&&mode==='auto')?'eco':mode};
+}
+
 const FishingGame=(()=>{
     const anglers=fishingAnglerSlot();
     let session=null;
@@ -219,7 +227,9 @@ const FishingGame=(()=>{
         if(timing)timing.contextMs=Math.round(performance.now()-started);
         economy=economy||!renderer.capabilities.isWebGL2;
         enableLegacySkinning(THREE,renderer);
-        const quality=renderQuality(window.devicePixelRatio,mobile,limited||!renderer.capabilities.isWebGL2);
+        const display=fishingDisplay(mode,mobile,economy,renderer.capabilities,globalThis.navigator||{},window.devicePixelRatio);
+        const quality=renderQuality(window.devicePixelRatio,mobile,limited||economy,
+            renderer.capabilities.maxTextureSize,display.dense);
         renderer.outputColorSpace=THREE.SRGBColorSpace;
         renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1;
         renderer.shadowMap.enabled=!economy;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
@@ -229,7 +239,7 @@ const FishingGame=(()=>{
         // Где стоит житель в игре: на мостках (place:'pier') или на берегу с камышом (по умолчанию).
         const onPier=opts.place==='pier';
         const world=createFishingWorld(THREE,{renderer,scene,camera,weather:W,
-            economy,shore:onPier?4:1,land:!onPier});
+            economy,detail:display.dense&&display.mode!=='eco',shore:onPier?4:1,land:!onPier});
         const UNDER=world.UNDER;
         const current={owner,close};
         session=current;
@@ -272,7 +282,7 @@ const FishingGame=(()=>{
             const w=root.clientWidth,h=root.clientHeight;
             if(!w||!h||w===width&&h===height)return;
             width=w;height=h;
-            quality.configure(economy?'eco':mode,w,h);applyScale();
+            quality.configure(display.mode,w,h,window.devicePixelRatio);applyScale();
             camera.aspect=w/Math.max(1,h);
             // Узкий экран (телефон стоя) — шире угол, чтобы поместились рука и поплавок.
             camera.fov=w/h<.8?68:w/h<1.2?60:52;camera.updateProjectionMatrix();
@@ -408,7 +418,7 @@ const FishingGame=(()=>{
         const lineGeo=new THREE.BufferGeometry().setFromPoints(Array.from({length:40},()=>new THREE.Vector3()));
         const line=new THREE.Line(lineGeo,new THREE.LineBasicMaterial({color:0xeef6f2,transparent:true,opacity:.85}));line.frustumCulled=false;scene.add(line);
         const underGeo=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]);
-        const underLine=new THREE.Line(underGeo,new THREE.LineBasicMaterial({color:0xcfe0d8,transparent:true,opacity:.5}));underLine.layers.set(UNDER);underLine.frustumCulled=false;scene.add(underLine);
+        const underLine=new THREE.Line(underGeo,new THREE.LineBasicMaterial({color:0xcfe0d8,transparent:true,opacity:economy?.15:.4}));underLine.layers.set(UNDER);underLine.frustumCulled=false;scene.add(underLine);
         const baitBall=new THREE.Mesh(new THREE.SphereGeometry(.012,8,6),new THREE.MeshStandardMaterial({color:0xa0524a,roughness:.7}));baitBall.layers.set(UNDER);scene.add(baitBall);
         const gearP=buildGear();
 

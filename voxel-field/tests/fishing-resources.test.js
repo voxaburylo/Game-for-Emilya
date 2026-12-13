@@ -86,3 +86,43 @@ test('Отказ записи улова, повторное нажатие и �
     env.showcase={fish};env.finishCatch(offer,true);
     assert.equal(today,1);assert.equal(calls,2);
 });
+
+test('Рыбалка на плотном экране сохраняет адаптивную чёткость Auto даже после облегчённой карты',()=>{
+    const env=vm.createContext({});
+    for(const file of ['render-quality.js','fishing-game.js']){
+        vm.runInContext(fs.readFileSync(path.join(WALK,file),'utf8'),env);
+    }
+    function quality(mode,economy=true,cores=6,memory=undefined,webgl2=true){
+        const display=env.fishingDisplay(mode,true,economy,{isWebGL2:webgl2,maxTextureSize:4096},
+            {hardwareConcurrency:cores,deviceMemory:memory},3);
+        const q=env.renderQuality(3,true,economy,4096,display.dense);
+        q.configure(display.mode,393,740);
+        return q;
+    }
+    const dense=quality('auto');
+    assert.equal(dense.ratio,1.375);
+    for(let i=0;i<240;i++)dense.sample(.05);
+    assert.equal(dense.ratio,1.125);
+    assert.equal(quality('auto',false).ratio,1.625);
+    for(const low of [quality('eco'),quality('auto',true,2),quality('auto',true,6,2),
+        quality('auto',true,6,4,false)]){
+        assert.equal(low.ratio,1);
+        assert.equal(low.reason,'manual');
+    }
+});
+
+test('Дальний берег воспроизводится без участия генератора случайных событий рыбалки',()=>{
+    const math=Object.create(Math);
+    math.random=()=>assert.fail('не использовать Math.random при отрисовке');
+    const env=vm.createContext({Math:math});
+    vm.runInContext(fs.readFileSync(path.join(WALK,'fishing-water.js'),'utf8'),env);
+    function trace(){
+        let count=0,sum=0;
+        const point=(x,y)=>{count++;sum+=x+y;};
+        env.fishingTreeLine({save(){},restore(){},translate(){},scale(){},beginPath(){},
+            moveTo:point,lineTo:point,closePath(){},fill(){}},2048,576,vm.runInContext('FishingWeather.evening',env));
+        assert.ok(count>2048&&Number.isFinite(sum));
+        return [count,sum];
+    }
+    assert.deepEqual(trace(),trace());
+});
