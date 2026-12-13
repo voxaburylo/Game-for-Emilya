@@ -1615,16 +1615,22 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     function closeCatalog(){
         menu.hidden=true;design.setAttribute('aria-expanded','false');design.textContent='Предметы';syncBuildBar();design.focus();
     }
+    document.addEventListener('catalog-root',()=>{
+        selectMode('walk');
+        showPage('root');
+    });
     function catalogUp(){
+        if(currentPage?.dataset.parent==='garden'){showPage('root','garden');return;}
         if(currentPage?.dataset.parent==='building')showPage('root','building');
         else if(currentPage?.dataset.parent)showPage(currentPage.dataset.parent,currentPage.dataset.page);
         else closeCatalog();
     }
     catalogBack.onclick=catalogUp;document.querySelector('#catalog-close').onclick=closeCatalog;
     document.addEventListener('keydown',e=>{
+        if(e.defaultPrevented||document.querySelector('dialog[open]'))return;
         if(e.key==='Escape'&&awaitingBuild){e.preventDefault();discardBuild.click();return;}
         if(e.key==='Escape'&&!menu.hidden){e.preventDefault();catalogUp();return;}
-        if(buildBar.hidden||e.defaultPrevented||e.target.closest?.('input,textarea,select,[contenteditable=true]'))return;
+        if(buildBar.hidden||e.target.closest?.('input,textarea,select,[contenteditable=true]'))return;
         if((e.ctrlKey||e.metaKey)&&!e.altKey&&(e.code==='KeyZ'||e.code==='KeyY')){
             e.preventDefault();
             const redo=e.code==='KeyY'||e.shiftKey;

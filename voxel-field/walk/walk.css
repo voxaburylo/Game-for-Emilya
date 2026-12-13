@@ -129,13 +129,20 @@ body:has(#world-diagnostics:not([hidden])) #frame-stats,
 body:has(#life-menu[open],#landscape-menu:not([hidden]),#build-bar:not([hidden]),#furn-shelf:not([hidden]),#furn-bar:not([hidden]),#goals-panel:not([hidden]),#hero-panel:not([hidden]),dialog[open],#fishing-game) :is(#world-diagnostics,#frame-stats),
 body.bm-open :is(#world-diagnostics,#frame-stats){display:none!important}
 
+/* Selection, walls and camera share one right-hand column. */
+body:has(#area-cancel:not([hidden])):has(#build-bar[hidden]){--selection-gap:54px}
+html body #area-cancel:not([hidden]){top:calc(var(--hud-top) + 56px);right:var(--hud-right);height:46px}
 html body #wall-view:not([hidden]){
-    position:fixed;z-index:6;top:calc(var(--hud-top) + 58px)!important;right:var(--hud-right);
+    position:fixed;z-index:6;top:calc(var(--hud-top) + 58px + var(--selection-gap,0px))!important;right:var(--hud-right);
     white-space:normal!important;text-align:center;width:var(--hud-col);line-height:1.1;font-size:13px;font-weight:700;padding:4px 9px;
 }
 html body #wall-view[hidden]{display:none!important}
-html body #build-camera:not([hidden]){top:calc(var(--hud-top) + 108px)!important}
-html body:has(#wall-view[hidden]) #build-camera:not([hidden]){top:calc(var(--hud-top) + 58px)!important}
+body:has(#wall-view[hidden]){--wall-gap:0px}
+html body #build-camera:not([hidden]){
+    --camera-y:calc(var(--hud-top) + 58px + var(--selection-gap,0px) + var(--wall-gap,50px));
+    top:var(--camera-y)!important;
+    max-height:calc(100dvh - var(--camera-y) - 10px - env(safe-area-inset-bottom));overflow-y:auto;
+}
 html body #top-chips>:is(#friends-open,#district-chip,#net-badge),html body #litter-bag{display:none!important}
 html body #life-menu #walk-shortcuts:not(:empty){
     display:grid;grid-column:1/-1;order:-1;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;
@@ -151,12 +158,6 @@ html body #life-menu #walk-shortcuts button{
 body #build-camera #fold-camera{display:none}
 @media (max-width:760px), (max-height:500px) {
     body:has(#life-menu[open],#build-review:not([hidden])) :is(#wall-view,#build-camera){display:none!important}
-    body:has(#wall-view[hidden]){--wall-gap:0px}
-    html body #build-camera:not([hidden]){
-        --camera-y:calc(var(--hud-top) + 58px + var(--wall-gap,50px));
-        top:var(--camera-y)!important;
-        max-height:calc(100dvh - var(--camera-y) - 10px - env(safe-area-inset-bottom));overflow-y:auto;
-    }
     body #build-camera #fold-camera{display:flex;grid-column:1/-1;min-height:44px;font-size:14px}
     #build-camera #fold-camera[aria-expanded=false]~button{display:none}
     body #world-diagnostics:not([open]),body #frame-stats{
@@ -285,4 +286,18 @@ html body.bm-open :is(#wall-view,#build-camera){display:none!important}
 @container(max-width:315px){
     #furn-bar[data-mode=selected] button{font-size:11px}
     #furn-bar[data-mode=selected] .furn-actions{gap:3px}
+}
+/* Keep the spoken reward accessible beside the expanded camera controls. */
+@media(max-width:760px){
+    body:has(#build-camera:not([hidden]) #fold-camera[aria-expanded=true]) #quest-toast{
+        left:calc((100% - var(--hud-col) - var(--hud-right)) / 2);
+        max-width:calc(100% - var(--hud-col) - var(--hud-right) - 24px);
+        overflow-wrap:anywhere;
+    }
+}
+@media(max-width:420px){
+    html body:has(#build-camera:not([hidden]) #fold-camera[aria-expanded=true]) #quest-toast.kh[data-art]{
+        padding:8px;column-gap:6px;
+    }
+    html body:has(#build-camera:not([hidden]) #fold-camera[aria-expanded=true]) #quest-toast.kh[data-art]::before{--icon-size:32px}
 }
