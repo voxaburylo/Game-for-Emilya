@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {WALK}=require('../tools/harness');
 const THREE=require('../walk/three.min.js');
 const ctx=vm.createContext({THREE,Math});
-for(const file of ['ground-paint.js','river.js','cottage-garden.js']){
+for(const file of ['ground-paint.js','river.js','cottage-garden.js','garden-light.js']){
     vm.runInContext(fs.readFileSync(path.join(WALK,file),'utf8'),ctx,{filename:file});
 }
 
@@ -29,29 +29,60 @@ test('Земля помещается в 16 текстур с тенями и в
     }
 });
 
-test('Запасной материал оставляет место для теней, лунок и выделения участка',()=>{
-    const world={x:-25,z:-37,width:91,depth:110};
+test('Фотографии грунта используют фильтрацию по расстоянию и однократное преобразование цвета',async()=>{
+    const world={x:0,z:0,width:8,depth:8};
+    for(const legacy of [true,false])for(const full of [true,false]){
+        const photos=ctx.terrainPhotos(THREE,legacy);
+        const maps=new Map();
+        const paint=ctx.createGroundPaint(THREE,world,{},async name=>{
+            const tex=new THREE.Texture();
+            tex.colorSpace=THREE.SRGBColorSpace;
+            maps.set(name,tex);
+            return tex;
+        },photos,full);
+        await paint.ready;
+        assert.equal(maps.size,full?6:2);
+        for(const [name,tex] of maps){
+            assert.equal(tex.wrapS,THREE.RepeatWrapping);
+            assert.equal(tex.wrapT,THREE.RepeatWrapping);
+            assert.equal(tex.colorSpace,legacy||name.includes('relief')?THREE.NoColorSpace:THREE.SRGBColorSpace);
+            assert.ok(tex.generateMipmaps);
+            assert.equal(tex.minFilter,THREE.LinearMipmapLinearFilter);
+        }
+        assert.equal(photos.shader.includes('return c;'),!legacy);
+        assert.ok(maps.has('models/ground-dirt.webp'));
+        assert.equal(paint.grassPhoto.value,maps.get('models/ground-grass.webp'));
+    }
+});
+
+test('Запасной материал сохраняет тени, лунки и выделение даже при лимите 8 текстур',()=>{
+    const world={x:-25,z:-37,width:91,depth:110,plants:[]};
     const tex=new THREE.Texture();
-    const paint={grassPhoto:{value:tex},mask:{value:tex}};
+    const paint={grassPhoto:{value:tex},mask:{value:tex},photos:ctx.terrainPhotos(THREE,true)};
     const overlay={applyShader(shader){shader.overlay=true;}};
-    const compact=ctx.compactTerrain(THREE,{valley:world,world,paint,grain:tex,sandAtlas:tex,sandMask:tex,
-        bedMap:tex,overlay,trailDistanceShader:'float trail=3.;',level:4.38});
+    const light=ctx.createGardenLight(THREE,new THREE.Scene(),world,()=>0,new THREE.DirectionalLight());
     const keys=new Set();
-    for(const home of [true,false]){
+    for(const shadows of [true,false])for(const home of [true,false]){
+        const compact=ctx.compactTerrain(THREE,{valley:world,world,paint,dirt:tex,sandAtlas:tex,sandMask:tex,
+            bedMap:tex,overlay,trailDistanceShader:'float trail=3.;',groveMaskShader:'float grove=0.;',
+            shade:!shadows&&light.shadeTerrain,level:4.38});
         const material=new THREE.MeshLambertMaterial({map:tex});
         compact(material,home);
         keys.add(material.customProgramCacheKey());
         const shader={...THREE.ShaderLib.lambert,uniforms:{}};
         material.onBeforeCompile(shader);
-        // The built-in map and directional shadow occupy two additional slots.
         const sampled=Object.values(shader.uniforms).filter(u=>u.value?.isTexture);
-        assert.equal(sampled.length+2,home?8:6);
+        // Include the built-in map and, if enabled, the hardware shadow map.
+        assert.equal(sampled.length+1+Number(shadows),home?8:6);
+        assert.equal(!!shader.uniforms.gardenShade,!shadows);
         assert.equal(!!shader.overlay,home);
         assert.equal(shader.fragmentShader.includes('bed.g>.5'),home);
         assert.match(shader.fragmentShader,/riverSand\(base/);
-        assert.match(shader.vertexShader,/terrainShape=vec2/);
+        assert.match(shader.fragmentShader,/cliffColour\(map/);
+        assert.match(shader.vertexShader,/terrainShape=vec4/);
+        assert.doesNotMatch(shader.vertexShader+shader.fragmentShader,/undefined/);
     }
-    assert.equal(keys.size,2);
+    assert.equal(keys.size,4);
 });
 
 test('Тень рогоза закреплена у корня, следует уклону и направлена от солнца',()=>{
@@ -70,4 +101,40 @@ test('Тень рогоза закреплена у корня, следует �
     const centre=new THREE.Vector3().applyMatrix4(pose(p,true));
     assert.equal(centre.x,p.x);
     assert.equal(centre.z,p.z);
+});
+
+const walk=fs.readFileSync(path.join(WALK,'walk.js'),'utf8');
+vm.runInContext(walk.slice(walk.indexOf('function ridgeCamera('),walk.indexOf('function chaseCamera(')),ctx);
+
+test('Камера видит ноги за гребнем, даже когда под самой камерой земля уходит вниз',()=>{
+    const {field}=require('../tools/harness').load();
+    const p={x:47,y:field.height(47,103),z:103};
+    const clear=ctx.ridgeCamera(field.height);
+    const yaw=-2,arm=11.5*.92,manual=.19;
+    const tilt=clear(p,yaw,arm,manual,1/30,0,true);
+    const hill=field.height(p.x-Math.sin(yaw),p.z-Math.cos(yaw))-p.y;
+    const sight=pitch=>(1.35+arm*Math.sin(pitch))/(arm*Math.cos(pitch));
+    assert.ok(sight(manual)<hill);
+    assert.ok(sight(tilt)>hill);
+    assert.ok(tilt<=1.06);
+});
+
+test('Профиль склона обновляется после земляных работ и не меняет отдельные режимы камеры',()=>{
+    let calls=0,hill=2;
+    const clear=ctx.ridgeCamera((x,z)=>{calls++;return z<=-2&&z>=-4?hill:0;});
+    const p={x:0,z:0,y:0};
+    const angle=(rev,active=true,arm=11)=>clear(p,0,arm,.2,1/60,rev,active);
+    const raised=angle(0),first=calls;
+    assert.ok(raised>.2&&first>0&&first<=10);
+    for(let i=0;i<20;i++)angle(0);
+    assert.equal(calls,first);
+    hill=0;
+    const falling=angle(1);
+    assert.ok(falling>.2&&falling<raised);
+    for(let i=0;i<120;i++)angle(1);
+    assert.ok(angle(1)-.2<.001);
+    hill=2;
+    assert.ok(angle(2)>.2);
+    assert.equal(angle(2,false),.2);
+    assert.equal(angle(2,true,2),.2);
 });

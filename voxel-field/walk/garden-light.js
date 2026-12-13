@@ -218,6 +218,28 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
     }
     // Compose with the terrain's tilled-soil and plot-selection transforms.
     // Works on both instanced and merged Lambert/Standard garden surfaces.
+    function shadeTerrain(shader){
+        shader.uniforms.gardenShade={value:texture};
+        shader.uniforms.gardenBounds={value:bounds};
+        shader.vertexShader='uniform vec4 gardenBounds; varying vec2 gardenShadeUV;\n'+shader.vertexShader.replace(
+            '#include <project_vertex>',`
+                vec4 gardenWorld=vec4(transformed,1.);
+                #ifdef USE_INSTANCING
+                    gardenWorld=instanceMatrix*gardenWorld;
+                #endif
+                gardenShadeUV=((modelMatrix*gardenWorld).xz-gardenBounds.xy)*gardenBounds.zw;
+                #include <project_vertex>
+            `);
+        shader.fragmentShader='uniform sampler2D gardenShade; varying vec2 gardenShadeUV;\n'+shader.fragmentShader.replace(
+            '#include <lights_fragment_end>',`
+                #include <lights_fragment_end>
+                vec2 canopy=texture2D(gardenShade,gardenShadeUV).rg;
+                vec2 rim=abs(gardenShadeUV-.5);
+                canopy*=1.-smoothstep(.38,.49,max(rim.x,rim.y));
+                reflectedLight.directDiffuse*=1.-canopy.r*vec3(.76,.71,.62);
+                reflectedLight.indirectDiffuse*=1.-canopy.g*vec3(.40,.36,.28)-canopy.r*vec3(.12,.10,.05);
+            `);
+    }
     const receivers=new WeakSet();
     function applyTerrain(material){
         if(receivers.has(material))return;
@@ -226,29 +248,10 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
         const previousKey=material.customProgramCacheKey();
         material.onBeforeCompile=function(shader,renderer){
             previous.call(this,shader,renderer);
-            shader.uniforms.gardenShade={value:texture};
-            shader.uniforms.gardenBounds={value:bounds};
-            shader.vertexShader='uniform vec4 gardenBounds; varying vec2 gardenShadeUV;\n'+shader.vertexShader.replace(
-                '#include <project_vertex>',`
-                    vec4 gardenWorld=vec4(transformed,1.);
-                    #ifdef USE_INSTANCING
-                        gardenWorld=instanceMatrix*gardenWorld;
-                    #endif
-                    gardenShadeUV=((modelMatrix*gardenWorld).xz-gardenBounds.xy)*gardenBounds.zw;
-                    #include <project_vertex>
-                `);
-            shader.fragmentShader='uniform sampler2D gardenShade; varying vec2 gardenShadeUV;\n'+shader.fragmentShader.replace(
-                '#include <lights_fragment_end>',`
-                    #include <lights_fragment_end>
-                    vec2 canopy=texture2D(gardenShade,gardenShadeUV).rg;
-                    vec2 rim=abs(gardenShadeUV-.5);
-                    canopy*=1.-smoothstep(.38,.49,max(rim.x,rim.y));
-                    reflectedLight.directDiffuse*=1.-canopy.r*vec3(.76,.71,.62);
-                    reflectedLight.indirectDiffuse*=1.-canopy.g*vec3(.40,.36,.28)-canopy.r*vec3(.12,.10,.05);
-                `);
+            shadeTerrain(shader);
         };
         material.customProgramCacheKey=()=>previousKey+'|garden-shade-v1';
         material.needsUpdate=true;
     }
-    return {applyTerrain,syncLandscape,focus,refreshForest(){revision++;home.pixels.fill(0);bakeForest();surveyed.set(home.pixels);repaint();},addPlant(plant){permanent.push(plant);repaint();}};
+    return {applyTerrain,shadeTerrain,syncLandscape,focus,refreshForest(){revision++;home.pixels.fill(0);bakeForest();surveyed.set(home.pixels);repaint();},addPlant(plant){permanent.push(plant);repaint();}};
 }
