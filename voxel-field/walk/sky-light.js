@@ -36,6 +36,40 @@ THREE.ShaderChunk.tonemapping_pars_fragment=THREE.ShaderChunk.tonemapping_pars_f
         return mix( color, vec3( newPeak ), g );
     }`);
 
+// Render the existing panorama at infinite depth. Match the colour *after*
+// output conversion, in the same space as Three's fog_fragment. This avoids
+// cutting a solid blue silhouette into the clouds at the streaming boundary.
+function createHorizon(THREE,sky){
+    const material=new THREE.ShaderMaterial({
+        fog:true,uniforms:{...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),panorama:{value:sky}},
+        side:THREE.BackSide,depthWrite:false,
+        vertexShader:`
+            varying vec3 ray;
+            void main(){
+                ray=position;
+                vec4 clip=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
+                gl_Position=clip.xyww;
+            }`,
+        fragmentShader:`
+            uniform samplerCube panorama;
+            uniform vec3 fogColor;
+            varying vec3 ray;
+            void main(){
+                vec3 dir=normalize(ray);
+                gl_FragColor=textureCube(panorama,vec3(-dir.x,dir.yz));
+                #include <tonemapping_fragment>
+                #include <colorspace_fragment>
+                gl_FragColor.rgb=mix(fogColor,gl_FragColor.rgb,smoothstep(.055,.40,dir.y));
+            }`
+    });
+    const skybox=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),material);
+    skybox.name='River horizon';
+    skybox.frustumCulled=false;
+    skybox.userData.skipSunCast=true;
+    skybox.renderOrder=1; // behind opaque geometry and before transparent water
+    return skybox;
+}
+
 function createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile=false}={}){
     renderer.toneMapping=THREE.CustomToneMapping;
     renderer.toneMappingExposure=1;

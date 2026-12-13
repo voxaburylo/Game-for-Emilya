@@ -67,3 +67,19 @@ test('Детали грунта и их тени не выходят за раз
     assert.equal(mesh.geometry.drawRange.count,n);
     assert.equal(shadows.drawRange.count,s);
 });
+
+test('Компактный грунт не затемняет камни пустой текстурой и сохраняет контактную тень',()=>{
+    const keys=new Set(),shadowMap=new THREE.Texture();
+    for(const grain of [null,new THREE.Texture()]){
+        const {mesh}=ctx.createGroundScatter(THREE,new THREE.Scene(),flat,()=>'earth',grain,shadowMap);
+        const shader={...THREE.ShaderLib.lambert,uniforms:{}};
+        mesh.material.onBeforeCompile(shader);
+        keys.add(mesh.material.customProgramCacheKey());
+        assert.equal('scatterGrain' in shader.uniforms,!!grain);
+        assert.equal(shader.fragmentShader.includes('texture2D(scatterGrain'),!!grain);
+        assert.equal(shader.vertexShader.includes('gritUV'),!!grain);
+        assert.match(shader.vertexShader,/smoothstep/);
+        assert.equal(mesh.children[0].material.map,shadowMap);
+    }
+    assert.equal(keys.size,2);
+});
