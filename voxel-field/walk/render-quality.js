@@ -60,11 +60,12 @@ function enableLegacySkinning(THREE,renderer){
 // tablets and rotated phone screens, where a fixed 2x can cost several MP/frame.
 function renderQuality(deviceRatio,mobile,limited=false){
     const dpr=Math.max(.5,Number(deviceRatio)||1);
-    let mode='auto',scale=1,ceiling=1,floor=1;
+    let constrained=false,mode='auto',scale=1,ceiling=1,floor=1;
     let seconds=0,frames=0,fast=0,slow=0,warmup=0;
     function reset(){seconds=frames=fast=slow=0;warmup=1.5;}
     function configure(value,width,height){
         mode=['eco','high','ultra'].includes(value)?value:'auto';
+        constrained=false;
         if(limited && mode==='ultra') mode='high';
         if(mode==='ultra'){
             const longSide = Math.max(width, height) || 1;
@@ -93,11 +94,11 @@ function renderQuality(deviceRatio,mobile,limited=false){
         // Isolated tile loads or a shader compilation should not blur the view.
         slow=average>1/25?slow+1:0;
         fast=average<1/37?fast+1:0;
-        if(slow>=2){scale=Math.max(floor,scale-.125);slow=0;}
-        else if(fast>=3){scale=Math.min(ceiling,scale+.125);fast=0;}
+        if(slow>=2){constrained=true;scale=Math.max(floor,scale-.125);slow=0;}
+        else if(fast>=3){constrained=false;scale=Math.min(ceiling,scale+.125);fast=0;}
         frames=seconds=0;
     }
-    return {configure,sample,reset,get ratio(){return scale;}};
+    return {configure,sample,reset,get economy(){return mode==='eco'||mode==='auto'&&(limited||constrained);},get ratio(){return scale;}};
 }
 
 // Count world frames using real elapsed time, independent of the physics cap.
@@ -220,7 +221,7 @@ function attachDiagnostics(renderer,select){
     });
     const snapshot=()=>({
         fishingEntries:fishingEntries.slice(),
-        version:'19.13',mode:select.value,webgl:renderer.capabilities.isWebGL2?2:1,
+        version:'19.18',mode:select.value,webgl:renderer.capabilities.isWebGL2?2:1,
         viewport:[innerWidth,innerHeight],dpr:devicePixelRatio,
         buffer:[canvas.width,canvas.height],...meter.report(),profile:profile.report(),
         lastFrame:{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,
@@ -251,7 +252,7 @@ function attachDiagnostics(renderer,select){
     panel.querySelector('#diag-save').onclick=()=>{
         const link=document.createElement('a');
         link.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'}));
-        link.download='riverside-19.13-'+Date.now()+'.json';
+        link.download='riverside-19.18-'+Date.now()+'.json';
         document.body.append(link);link.click();link.remove();
         setTimeout(()=>URL.revokeObjectURL(link.href),30000);
     };
@@ -291,7 +292,7 @@ function attachRenderQuality(renderer,host,mobile){
     function resetTiming(){lastFrame=null;quality.reset();stats?.reset();diagnostics?.pause();}
     document.addEventListener('visibilitychange',resetTiming);
     resize();
-    return {resize,diagnostics,pace(dt,paused){
+    return {resize,diagnostics,get economy(){return quality.economy;},pace(dt,paused){
         if(paused||document.hidden){resetTiming();return;}
         // Physics clamps long frames to 150 ms. Use elapsed time for persistent
         // stalls, but require at least three samples per slowdown window.

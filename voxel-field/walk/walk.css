@@ -149,7 +149,7 @@ html body #life-menu #walk-shortcuts button{
 #walk-shortcuts button:last-child:nth-child(odd){grid-column:1/-1}
 /* Mobile walk mode reserves just the first row. Building keeps its tools on the right. */
 body #build-camera #fold-camera{display:none}
-@media (max-width:760px), (max-height:500px) and (pointer:coarse) {
+@media (max-width:760px), (max-height:500px) {
     body:has(#life-menu[open],#build-review:not([hidden])) :is(#wall-view,#build-camera){display:none!important}
     body:has(#wall-view[hidden]){--wall-gap:0px}
     html body #build-camera:not([hidden]){
@@ -214,3 +214,75 @@ html.zoom-hud body #life-menu>div.kid-grid.life-card{
     overflow:auto
 }
 html.narrow-hud body #life-menu>div.kid-grid.life-card{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+
+/* During placement the furniture dock owns the bottom edge. */
+html body:has(#furn-bar:not([hidden])) :is(#build-bar,#gardening),
+html body.bm-open #gardening{display:none!important}
+#furn-bar[hidden],#furn-bar [hidden]{display:none!important}
+#furn-bar{
+    position:fixed;z-index:30;left:calc((100% + var(--vl) - var(--vr))/2);transform:translateX(-50%);
+    bottom:calc(var(--vb) + max(10px,env(safe-area-inset-bottom)));
+    width:min(400px,calc(100vw - var(--vl) - var(--vr) - 16px));padding:9px;box-sizing:border-box;
+    background:#fffcf4;color:#23392e;border:1px solid #fff;border-radius:22px;
+    box-shadow:0 5px 22px #162b2444;font:700 15px/1.2 var(--ui-font,system-ui);
+    container-type:inline-size
+}
+#furn-bar .furn-info{display:flex;align-items:center;gap:10px;margin:0 3px 9px}
+.furn-info section{flex:1;min-width:0}
+#furn-name{display:block;overflow-wrap:anywhere}
+.furn-info img{width:48px;height:48px;border-radius:13px;object-fit:cover;background:#eeeade}
+.furn-info strong{background:#f8e9ba;color:#664612;padding:7px 9px;border-radius:13px;white-space:nowrap;font-size:14px}
+#furn-guide{display:block;margin-top:3px;font-size:12px;color:#37654e;font-weight:650}
+#furn-guide.blocked{color:#97361b}
+.furn-actions{display:flex;gap:6px}
+#furn-bar button{
+    display:flex;align-items:center;justify-content:center;gap:4px;flex:1;min-width:0;
+    font:700 13px var(--ui-font,system-ui);color:#253c2e;
+    background:#edf1e7;border:1px solid #dce3d6;border-radius:14px;padding:5px 2px;
+    min-height:48px;touch-action:manipulation
+}
+#furn-bar button svg{width:20px;height:20px;flex:none;stroke:currentColor;fill:none;stroke-width:2.4;stroke-linecap:round;stroke-linejoin:round}
+#furn-bar [data-f=place]{flex:1.18}
+#furn-bar :is([data-f=place],[data-f=move]){background:#256e4b;border-color:#256e4b;color:white}
+#furn-bar [data-f=remove]{background:#fce9de;color:#97371b;border-color:#efd1c3}
+#furn-bar [data-f=confirm]{background:#ac4025;color:white;border-color:#ac4025}
+#furn-bar button:disabled{background:#e5e5df;border-color:#dadbd5;color:#686e67}
+#furn-bar button:active:enabled{transform:scale(.96)}
+#furn-bar[data-mode=selected] button{flex-direction:column;font-size:12px}
+@container(max-width:340px){
+    #furn-bar button{flex-direction:column;gap:2px;font-size:12px}
+    .furn-info img{width:39px;height:39px}
+    .furn-info strong{padding:6px;font-size:13px}
+    #furn-name{font-size:14px}
+}
+body:has(#furn-bar:not([hidden])) #hint{bottom:calc(var(--vb) + 152px + env(safe-area-inset-bottom))!important}
+@media(max-height:500px) and (min-width:650px){
+    #furn-bar{width:min(780px,calc(100vw - var(--vl) - var(--vr) - 24px - env(safe-area-inset-left) - env(safe-area-inset-right)));display:flex;align-items:center;gap:10px}
+    #furn-bar .furn-info{flex:1;margin:0;font-size:13px;gap:6px}
+    #furn-bar .furn-actions{flex:1.25}
+    #furn-bar button{flex-direction:column;font-size:12px}
+    #furn-bar img{width:40px;height:40px}
+    #furn-guide{font-size:11px}
+}
+
+/* Keep the room and its controls clear of the catalog and placement tray. */
+html body.bm-open :is(#wall-view,#build-camera){display:none!important}
+@media(max-width:760px),(max-height:500px){
+    html body:has(#furn-bar:not([hidden])) #wall-view:not([hidden]){
+        top:calc(var(--hud-top) + 52px)!important
+    }
+    html body:has(#furn-bar:not([hidden])) #build-camera:not([hidden]){
+        max-height:calc(100dvh - var(--vt) - var(--vb) - var(--camera-y) - 155px);
+        overflow:auto
+    }
+}
+@media(max-height:500px) and (min-width:650px){
+    html body:has(#furn-bar:not([hidden])) #build-camera:not([hidden]){
+        max-height:calc(100dvh - var(--vt) - var(--vb) - var(--camera-y) - 96px)
+    }
+}
+#furn-bar [data-f=confirm]{order:-1}
+@container(max-width:315px){
+    #furn-bar[data-mode=selected] button{font-size:11px}
+    #furn-bar[data-mode=selected] .furn-actions{gap:3px}
+}

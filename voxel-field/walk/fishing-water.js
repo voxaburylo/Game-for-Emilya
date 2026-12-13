@@ -85,7 +85,7 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
     }
     const skyMap=loader.load(base+'sky-'+W.sky+'.jpg',tex=>{
         if(disposed)return;
-        tex.image=fitSky(tex.image,Math.min(renderer.capabilities.maxTextureSize,economy?2048:4096));
+        tex.image=fitSky(tex.image,Math.min(renderer.capabilities.maxTextureSize,economy?1024:4096));
     });
     skyMap.wrapS=THREE.RepeatWrapping;skyMap.minFilter=THREE.LinearMipmapLinearFilter;skyMap.anisotropy=4;
     const normals=loader.load('models/water-normals.jpg');
@@ -130,13 +130,14 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
     const hdr=renderer.capabilities.isWebGL2&&renderer.extensions.has('EXT_color_buffer_float');
     const depth=renderer.capabilities.isWebGL2||renderer.extensions.has('WEBGL_depth_texture');
     const size=new THREE.Vector2();renderer.getDrawingBufferSize(size);
-    const refraction=new THREE.WebGLRenderTarget(Math.max(2,size.x*.5|0),Math.max(2,size.y*.5|0),{
+    const underScale=economy?.32:.5;
+    const refraction=new THREE.WebGLRenderTarget(Math.max(2,size.x*underScale|0),Math.max(2,size.y*underScale|0),{
         type:hdr&&!economy?THREE.HalfFloatType:THREE.UnsignedByteType
     });
-    if(depth)refraction.depthTexture=new THREE.DepthTexture(refraction.width,refraction.height,THREE.UnsignedIntType);
+    if(depth&&!economy)refraction.depthTexture=new THREE.DepthTexture(refraction.width,refraction.height,THREE.UnsignedIntType);
 
     // Круги на воде: x, z, время начала, сила.
-    const RINGS=economy?6:12,rings=Array.from({length:RINGS},()=>new THREE.Vector4(0,0,-99,0));let ringIndex=0;
+    const RINGS=economy?4:12,rings=Array.from({length:RINGS},()=>new THREE.Vector4(0,0,-99,0));let ringIndex=0;
 
     // --- Вода ---
     const waterUniforms={
@@ -273,6 +274,34 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
                 #include <colorspace_fragment>
             }`
     });
+    // Same wave displacement and float rings, one normal lookup, no depth reads or rain loop.
+    if(economy)waterMat.fragmentShader=`
+        varying vec3 vWorld,vNormal;varying vec4 vClip;
+        uniform float time,wind,rain,sunPower,lightLevel;
+        uniform sampler2D normalMap,refractMap;
+        uniform vec3 sunDir,tint,fogColor;
+        uniform vec4 rings[${RINGS}];
+        void main(){
+            vec3 V=normalize(cameraPosition-vWorld);
+            vec2 ripple=(texture2D(normalMap,vWorld.xz*.105+time*vec2(.014,-.019)).xy-.5)*(.13+wind*.25+rain*.1);
+            for(int i=0;i<${RINGS};i++){
+                vec4 r=rings[i];float age=time-r.z;
+                if(age<0.||age>3.)continue;
+                vec2 delta=vWorld.xz-r.xy;float d=length(delta);
+                float front=d-age*(.55+.35*r.w);
+                ripple+=delta/max(.001,d)*max(0.,1.-abs(front)*7.)*(1.-age/3.)*r.w*.12;
+            }
+            vec3 N=normalize(vNormal+vec3(ripple.x,0.,ripple.y));
+            vec2 uv=vClip.xy/vClip.w*.5+.5;
+            vec3 bed=texture2D(refractMap,uv+N.xz*.019).rgb;
+            float edge=clamp(1.-dot(N,V),0.,1.);
+            float glint=pow(max(0.,dot(N,normalize(V+sunDir))),180.)*sunPower;
+            vec3 base=mix(bed,tint*lightLevel,.47);
+            vec3 surface=mix(base,fogColor,.16+.78*edge*edge);
+            gl_FragColor=vec4(surface+glint*.65,1.);
+            #include <tonemapping_fragment>
+            #include <colorspace_fragment>
+        }`;
     // Сетка воды: мелкая у игрока, крупная вдали (кольца).
     function waterGeometry(){
         const pos=[],idx=[];const radial=[];
@@ -296,9 +325,9 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
     // --- Дно: склон от берега в глубину, текстура Poly Haven brown_mud_rocks_01, каустика от солнца ---
     const bedTex=k=>{const t=loader.load(base+'bed-'+k+'.jpg');t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;return t;};
     const bedMap=bedTex('diff');bedMap.colorSpace=THREE.SRGBColorSpace;
-    const bedMat=new THREE.MeshStandardMaterial({map:bedMap,normalMap:bedTex('nor'),roughness:.95,color:0xb0a898});
+    const bedMat=economy?new THREE.MeshLambertMaterial({map:bedMap,color:0xb0a898}):new THREE.MeshStandardMaterial({map:bedMap,normalMap:bedTex('nor'),roughness:.95,color:0xb0a898});
     const caustic={time:{value:0},sunPower:{value:W.sunPower*W.light}};
-    bedMat.onBeforeCompile=sh=>{
+    if(!economy)bedMat.onBeforeCompile=sh=>{
         Object.assign(sh.uniforms,caustic);
         sh.vertexShader='varying vec3 vBed;\n'+sh.vertexShader.replace('#include <worldpos_vertex>','#include <worldpos_vertex>\nvBed=(modelMatrix*vec4(transformed,1.)).xyz;');
         sh.fragmentShader='uniform float time,sunPower;varying vec3 vBed;\nfloat cst(vec2 p){vec2 i=floor(p),f=fract(p);float m=1.;for(int a=-1;a<=1;a++)for(int b=-1;b<=1;b++){vec2 g=vec2(a,b);vec2 o=fract(sin(vec2(dot(i+g,vec2(127.1,311.7)),dot(i+g,vec2(269.5,183.3))))*43758.5453);o=.5+.5*sin(time*.8+6.2831*o);m=min(m,length(g+o-f));}return m;}\n'
@@ -307,7 +336,7 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
                  float c=pow(1.-cst(vBed.xz*1.3),5.)*.6+pow(1.-cst(vBed.xz*2.1+3.1),6.)*.4;
                  totalEmissiveRadiance+=diffuseColor.rgb*c*sunPower*.35*exp(-depth*.45)*smoothstep(0.,.25,depth);}`);
     };
-    const bedSize=120,bedSeg=economy?80:120;
+    const bedSize=120,bedSeg=economy?56:120;
     const bedGeo=new THREE.PlaneGeometry(bedSize,bedSize,bedSeg,bedSeg);bedGeo.rotateX(-Math.PI/2);
     // Берег на +Z (за спиной игрока), глубина растёт к -Z.
     function bedHeight(x,z){
@@ -331,7 +360,7 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
     }
     let landMesh=null;
     if(land){
-        const lg=new THREE.PlaneGeometry(90,26,180,52);lg.rotateX(-Math.PI/2);lg.translate(0,0,11);
+        const lg=new THREE.PlaneGeometry(90,26,economy?90:180,economy?26:52);lg.rotateX(-Math.PI/2);lg.translate(0,0,11);
         const lp=lg.attributes.position,colors=new Float32Array(lp.count*3);
         for(let i=0;i<lp.count;i++){
             const x=lp.getX(i),z=lp.getZ(i),b=bedHeight(x,z);
@@ -353,7 +382,7 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
     const sun=new THREE.DirectionalLight(0xfff1dc,(.6+W.sunPower*.55)*W.light);
     sun.position.copy(sunDir).multiplyScalar(40);sun.target.position.set(0,0,-6);scene.add(sun,sun.target);
     const shadowSize=economy?512:1024;
-    sun.castShadow=true;sun.shadow.mapSize.set(shadowSize,shadowSize);
+    sun.castShadow=!economy;sun.shadow.mapSize.set(shadowSize,shadowSize);
     Object.assign(sun.shadow.camera,{left:-8,right:8,top:8,bottom:-8,near:1,far:90});sun.shadow.bias=-.0004;sun.shadow.normalBias=.03;
     sun.layers.enable(UNDER);hemi.layers.enable(UNDER);
     // Окружение для металла и лака снастей — та же панорама.
@@ -374,14 +403,14 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
         UNDER,water,bed,sky,sun,sunDir,hemi,bedHeight,landHeight,land:landMesh,horizonColor,
         surface(x,z,t){return fishingWaveHeight(x,z,t,W.wind,shoreOffset);},
         ring(x,z,strength=1,t=waterUniforms.time.value){rings[ringIndex].set(x,z,t,strength);ringIndex=(ringIndex+1)%RINGS;},
-        resize(w,h){refraction.setSize(Math.max(2,w*.5|0),Math.max(2,h*.5|0));waterUniforms.screen.value.set(w,h);},
+        resize(w,h){refraction.setSize(Math.max(2,w*underScale|0),Math.max(2,h*underScale|0));waterUniforms.screen.value.set(w,h);},
         update(t){
             // PMREM сам рисует сцену. Вызов из Texture.onUpdate менял активный
             // шейдер посреди отрисовки неба. Готовим отражения до обоих проходов.
             if(!skyReady&&skyMap.image){
                 skyReady=true;
                 sampleSky(skyMap.image);
-                useEnvironment();
+                if(!economy)useEnvironment();
             }
             waterUniforms.time.value=t;caustic.time.value=t;
         },
@@ -400,7 +429,7 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
             refraction.dispose();environment?.dispose();sun.shadow.dispose();
             // These resources belong to this fishing session. Leave shared
             // model textures and materials in the tackle cache alone.
-            for(const tex of [skyMap,normals,bedMap,bedMat.normalMap])tex.dispose();
+            for(const tex of [skyMap,normals,bedMap,bedMat.normalMap])tex?.dispose();
             if(landMesh){landMesh.material.map.dispose();landMesh.material.dispose();}
             for(const mat of [skyMat,waterMat,bedMat])mat.dispose();
             scene.traverse(o=>{o.geometry?.dispose();});

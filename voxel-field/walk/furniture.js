@@ -348,7 +348,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         }
         if(kind==='wallHang'){
             const near=nearestWall(px,pz,1.5);
-            if(near){const {w,b,side}=near,along=w.axis==='x',off=wallWidth/2+size.z/2+.005;
+            if(near){const {w,b}=near,side=item.flip?-near.side:near.side,along=w.axis==='x',off=wallWidth/2+size.z/2+.005;
                 item.rot=faceAway(w.axis,side);
                 item.x=along?snap(px):b.x+side*off;item.z=along?b.z+side*off:snap(pz);
                 item.x=along?Math.min(b.x+.5,Math.max(b.x-.5,item.x)):item.x;item.z=along?item.z:Math.min(b.z+.5,Math.max(b.z-.5,item.z));
@@ -359,11 +359,20 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         }
         item.x=snap(px);item.z=snap(pz);const floor=floorAt(item.x,item.z);item.y=floor;
         if(kind==='wallBack'){
-            const near=item.manual?null:nearestWall(px,pz,Math.max(size.x,size.z)/2+.8);
-            if(near){const {w,b,side}=near,along=w.axis==='x';item.rot=faceAway(w.axis,side);
-                const turned=Math.abs(Math.sin(item.rot))>.5,depth=turned?size.x:size.z,off=wallWidth/2+depth/2+.01;
-                if(along)item.z=b.z+side*off;else item.x=b.x+side*off;}
-            else item.rot=item.userRot;
+            const near=nearestWall(px,pz,Math.max(size.x,size.z)/2+.8);
+            item.rot=item.userRot;
+            if(near){
+                const {w,b,side}=near,along=w.axis==='x';
+                if(!item.manual)item.rot=faceAway(w.axis,side);
+                // Clearance is measured across the wall, including after a manual turn.
+                const turned=Math.abs(Math.sin(item.rot))>.5;
+                const depth=along===turned?size.x:size.z;
+                const off=wallWidth/2+depth/2+.01;
+                if(along){
+                    if(!item.manual||side*(item.z-b.z)<off)item.z=b.z+side*off;
+                }else if(!item.manual||side*(item.x-b.x)<off)item.x=b.x+side*off;
+            }
+            item.y=floorAt(item.x,item.z);
         }else item.rot=item.userRot;
         if(kind==='ceiling'){
             const deck=earth.foundationAt(item.x,item.z)?.deck;item.y=(deck??floor)+wallHeight-size.y-.02;
@@ -377,7 +386,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         // Standing furniture must not overlap other furniture or walls.
         const me=footprint(item);
         const solid=o=>['free','wallBack'].includes(kindOf(o.id));
-        let valid=!placed.some(o=>o!==item&&solid(o)&&overlaps(me,footprint(o)));
+        let valid=!placed.some(o=>o!==item&&(kind==='ceiling'?kindOf(o.id)==='ceiling':solid(o))&&overlaps(me,footprint(o)));
         if(valid&&kind!=='ceiling')for(const w of earth.walls.values()){
             const b=wallBounds(w);if(overlaps(me,{x0:b.x-b.width/2,x1:b.x+b.width/2,z0:b.z-b.depth/2,z1:b.z+b.depth/2},0)){valid=false;break;}
         }
@@ -390,20 +399,32 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
 
     // ---------- ghost and selection ----------
     const bar=document.createElement('div');bar.id='furn-bar';bar.hidden=true;
-    bar.innerHTML='<b id="furn-name"></b><div><button type="button" data-f="rotate">⟳ Повернуть</button><button type="button" data-f="place">✓ Поставить</button><button type="button" data-f="move" hidden>✥ Переставить</button><button type="button" data-f="remove" hidden>🗑 Убрать</button><button type="button" data-f="close">Готово</button></div>';
+    const action=(key,label,path)=>`<button type="button" data-f="${key}" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg><span>${label}</span></button>`;
+    bar.innerHTML=`<section class="furn-info"><img alt="" hidden><section><b id="furn-name"></b>
+        <small id="furn-guide" role="status"></small></section><strong hidden></strong></section>
+        <div class="furn-actions">
+        ${action('close','Отмена','M6 6l12 12M18 6L6 18')}
+        ${action('rotate','Повернуть','M20 10a8 8 0 1 0-2 8M20 4v6h-6')}
+        ${action('move','Двигать','M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3')}
+        ${action('remove','Убрать','M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7')}
+        ${action('confirm','Убрать','M5 12l5 5L20 6')}
+        ${action('place','Поставить','M5 12l5 5L20 6')}</div>`;
+    const thumb=bar.querySelector('img'),amount=bar.querySelector('strong');
     document.body.append(bar);
-    const css=document.createElement('style');css.textContent=`#furn-bar[hidden],#furn-bar [hidden]{display:none!important}#furn-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));z-index:30;background:#fbfaf5f2;border:1px solid #d9dccf;border-radius:16px;padding:8px 10px;box-shadow:0 4px 18px #0003;display:flex;flex-direction:column;gap:6px;align-items:center;max-width:96vw;color:#24302a;font:14px system-ui,sans-serif}
-#furn-bar div{display:flex;gap:6px;flex-wrap:nowrap;justify-content:center}#furn-bar button{border:1px solid #cfd6c6;background:#eef1e8;border-radius:11px;padding:9px 11px;font:600 14px system-ui;color:#24302a;white-space:nowrap}
-#furn-bar{width:max-content}@media(max-width:420px){#furn-bar button{padding:9px 8px;font-size:13px}}
-body:has(#build-bar:not([hidden])) #furn-shelf{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 52px);left:8px;right:8px;border-radius:16px;padding-bottom:6px}
-body:has(#build-bar:not([hidden])) #furn-bar{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 54px)}
-body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 168px)!important}
-#furn-bar button[data-f=place]{background:#3d7a52;color:#fff;border-color:#3d7a52}#furn-bar button:disabled{opacity:.4}
+    const css=document.createElement('style');css.textContent=`body:has(#build-bar:not([hidden])) #furn-shelf{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 52px);left:8px;right:8px;border-radius:16px;padding-bottom:6px}
+
 .garden-options button[data-furn-shop]::before{display:none}.garden-options button img{width:min(60px,13vw);height:min(60px,13vw);border-radius:8px;object-fit:cover}`;
     document.head.append(css);
     const nameEl=bar.querySelector('#furn-name'),btn=k=>bar.querySelector(`[data-f=${k}]`);
     const tintRed=new THREE.MeshBasicMaterial({color:0xff3b30,transparent:true,opacity:.35,depthWrite:false});
-    let redShell=null;
+    const redShell=box(1,1,1,tintRed);
+    const guide=bar.querySelector("#furn-guide");
+    function aim(point){
+        if(!point||!ghost||!Number.isFinite(point.x)||!Number.isFinite(point.z))return;
+        if(!ghost.obj){ghost.px=point.x;ghost.pz=point.z;return;}
+        arrange(ghost,point.x,point.z);refreshGhost();
+    }
     function priceOf(id){
         const o=furnitureOpenings[id];
         if(o)return id.startsWith('door')?(o.span>1?40:25):(o.span>1?30:20);
@@ -430,24 +451,53 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     function refreshGhost(){
         if(!ghost?.obj)return;pose(ghost);btn('place').disabled=!ghost.valid||(!ghost.from&&priceOf(ghost.id)>earth.family.coins);
         if(furnitureOpenings[ghost.id])holePreview(ghost.valid&&ghost.wall?[...ghost.wall]:[]);
-        if(redShell){ghost.obj.remove(redShell);redShell=null;}
-        if(!ghost.valid){const s=ghost.size;redShell=box(s.x+.04,s.y+.04,s.z+.04,tintRed,0,s.y/2,0);ghost.obj.add(redShell);}
+        redShell.removeFromParent();
+        const kind=kindOf(ghost.id),short=ghost.from?0:priceOf(ghost.id)-earth.family.coins;
+        if(!ghost.valid){
+            const s=ghost.size;
+            redShell.position.y=s.y/2;redShell.scale.set(s.x+.04,s.y+.04,s.z+.04);ghost.obj.add(redShell);
+        }
+        const text=short>0?'🪙 Не хватает ₵ '+short:ghost.valid?'👆 Перетащи или коснись места':
+            kind==='steps'?'🚪 Подвинь к двери или краю пола':
+            kind==='wallHang'||kind==='opening'?'🧱 Выбери свободное место на стене':
+            '↔ Подвинь на свободное место';
+        if(guide.textContent!==text)guide.textContent=text;
+        guide.classList.toggle('blocked',btn('place').disabled);
+        btn('rotate').disabled=false;
     }
+    function refund(item){return item.paid?Math.floor(priceOf(item.id)/2):0;}
     function showBar(mode,label){
-        bar.hidden=false;nameEl.textContent=label;
-        btn('rotate').hidden=kindOf((ghost||selected)?.id)==='steps';btn('place').hidden=mode!=='ghost';btn('move').hidden=mode!=='selected';btn('remove').hidden=mode!=='selected';
+        const item=ghost||selected,confirm=mode==='confirm',preview=mode==='ghost',edit=mode==='selected';
+        bar.hidden=false;bar.dataset.mode=mode;
+        nameEl.textContent=label;
+        thumb.hidden=!item;
+        if(item)thumb.src='furniture/thumbs/'+item.id+'.jpg';
+        const price=confirm?refund(item):preview&&!item.from?priceOf(item.id):0;
+        amount.hidden=!price;
+        amount.textContent=(confirm?'+':'')+'₵ '+price;
+        guide.hidden=!preview&&!confirm;
+        guide.textContent=confirm?(price?'Продать и вернуть монеты?':'Убрать без возврата монет?'):'⏳ Загружаю…';
+        guide.classList.toggle('blocked',confirm);
+        btn('close').hidden=false;
+        btn('close').querySelector('span').textContent=preview||confirm?'Отмена':'Готово';
+        btn('close').querySelector('path').setAttribute('d',preview||confirm?'M6 6l12 12M18 6L6 18':'M5 12l5 5L20 6');
+        btn('rotate').disabled=preview;
+        btn('rotate').hidden=!(preview||edit)||kindOf(item?.id)==='steps';
+        btn('place').hidden=!preview;
+        btn('move').hidden=btn('remove').hidden=!edit;
+        btn('confirm').hidden=!confirm;
+        if(confirm){
+            btn('confirm').querySelector('span').textContent=price?'Продать':'Убрать';
+            btn('close').focus?.({preventScroll:true});
+        }
     }
     async function begin(id,from=null){
         document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));cancelGhost();selected=null;editing=true;closeCatalog();
         const info=catalog.find(c=>c.id===id)||{name:id};
         const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from};
         if(from&&original.has(from))original.set(item,original.get(from));
-        const price=from?0:priceOf(id),short=price-earth.family.coins;
-        ghost=item;showBar('ghost',info.name+(price?' · ₵ '+price:''));btn('place').disabled=true;
-        if(short>0)message('Не хватает ₵ '+short+'. Заработай на огороде или рыбалке.');
-        else if(kindOf(id)==='steps')message('Коснись двери или открытого края пола. Лестница подстроится по высоте.');
-        else if(curtainColors[id])message('Коснись стены изнутри, лучше там, где окно.');
-        else message(kindOf(id)==='opening'?'Коснись стены, где будет '+(id.startsWith('door')?'дверь':'окно')+'.':kindOf(id)==='wallHang'?'Коснись стены, чтобы повесить.':'Коснись пола, куда поставить. Кнопкой ⟳ поверни.');
+        ghost=item;showBar('ghost',info.name);btn('place').disabled=true;
+        message('');
         let obj;
         try{obj=await instance(id);}
         catch(error){
@@ -459,7 +509,9 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         if(ghost!==item)return;
         item.obj=obj;item.size=obj.userData.size;root.add(obj);
         obj.traverse(o=>{if(o.isMesh){o.castShadow=false;}});
-        if(from){arrange(item,from.x,from.z);}else{const c=focusPoint();arrange(item,c.x,c.z);}
+        const c=from||focusPoint();
+        if(from&&kindOf(id)==='wallHang'&&item.px===undefined)item.flip=false;
+        arrange(item,item.px??c.x,item.pz??c.z);
         refreshGhost();
     }
     function cancelGhost(){
@@ -467,7 +519,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         holePreview([]);
         if(ghost.obj)root.remove(ghost.obj);
         if(ghost.from){restore(ghost.from);}
-        ghost=null;if(redShell)redShell=null;
+        ghost=null;redShell.removeFromParent();
     }
     function restore(item){placed.push(item);root.add(item.obj);if(item.wall)openWall(item);}
     function openWall(item){for(const k of item.wall)wallOpenings.set(k,furnitureOpenings[item.id]);cottage.refreshWalls?.();}
@@ -481,7 +533,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
             ghost.paid=true;
         }else ghost.paid=ghost.from.paid;
         holePreview([]);
-        const item=ghost;ghost=null;if(redShell){item.obj.remove(redShell);redShell=null;}
+        const item=ghost;ghost=null;redShell.removeFromParent();
         item.obj.traverse(o=>{if(o.isMesh)o.castShadow=true;});const from=item.from;
         placed.push(item);
         if(!save()){
@@ -504,21 +556,30 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     bar.onclick=e=>{
         const k=e.target.closest('button')?.dataset.f;if(!k)return;
         if(k==='rotate'){
-            const target=ghost||selected;if(!target)return;const kind=kindOf(target.id);
-            if(kind==='opening'||kind==='wallHang')target.flip=!target.flip;   // turn to face the other side of the wall
-            else{target.manual=true;target.userRot=(target.userRot??target.rot)+(kind==='free'?Math.PI/4:Math.PI/2);}
-            if(target===ghost){arrange(target,target.px??target.x,target.pz??target.z);refreshGhost();}
-            else{const was={...target};arrange(target,target.px??target.x,target.pz??target.z);
-                if(!target.valid&&kind!=='opening'){Object.assign(target,{x:was.x,y:was.y,z:was.z,rot:was.rot});}
+            const target=ghost||selected;if(!target)return;const kind=kindOf(target.id),was={...target};
+            if(kind==='wallHang'&&target.px===undefined)target.flip=true;
+            else if(kind==='opening'||kind==='wallHang')target.flip=!target.flip;   // turn to face the other side of the wall
+            else{target.manual=true;target.userRot=target.rot+(kind==='free'?Math.PI/4:Math.PI/2);}
+            if(target===ghost){
+                arrange(target,target.px??target.x,target.pz??target.z);refreshGhost();
+            }
+            else{arrange(target,target.px??target.x,target.pz??target.z);
+                if(!target.valid){Object.assign(target,was);message('Сначала переставь предмет на свободное место.');return;}
                 pose(target);save();}
             return;
         }
         if(k==='place')place();
-        if(k==='close')finish();
-        if(k==='remove'&&selected){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;
+        if(k==='close'){
+            if(bar.dataset.mode==='confirm'&&selected)showBar('selected',nameOf(selected.id));
+            else finish();
+            return;
+        }
+        if(k==='remove'&&selected){showBar('confirm',nameOf(selected.id));return;}
+        if(k==='confirm'&&bar.dataset.mode==='confirm'&&selected&&placed.includes(selected)){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;
             if(!save()){restore(s);selected=s;return;}
             // what was bought gives back half its price
-            const back=s.paid?Math.floor(priceOf(s.id)/2):0;if(back)earth.pay(-back);
+            const back=refund(s);
+            if(back&&!earth.pay(-back)){restore(s);selected=s;save();showBar('selected',nameOf(s.id));message('Не удалось вернуть монеты.');return;}
             showBar('none',back?'Убрано · вернули ₵ '+back:'Убрано');btn('rotate').hidden=true;}
         if(k==='move'&&selected){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;begin(s.id,s);}
     };
@@ -531,7 +592,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
             const far=groundHit?ray.ray.origin.distanceTo(groundHit)+.05:Infinity,kind=kindOf(ghost.id);
             const onWall=['opening','wallHang','steps'].includes(kind)?cottage.pickWallRecord?.(ray,far)?.point:null;
             const point=onWall||cottage.pickFoundation?.(ray,far)||groundHit;
-            if(point&&ghost.obj){arrange(ghost,point.x,point.z);refreshGhost();}
+            aim(point);
             return true;
         }
         const hit=ray.intersectObject(root,true)[0];
@@ -770,7 +831,8 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     // Ступеньки у дома: по ним поднимаются (physics.js считает высоту каждой ступени).
     const steps=()=>placed.filter(o=>o.size&&(stepMaterials[o.id]||o.run));
     function syncPads(){earth.setStairPads?.(steps());}
-    return {ready,reload,storage,tap,exit,solids,steps,pick,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
+    return {ready,reload,storage,tap,exit,aim,get placing(){return ghost;},
+        get targetsWall(){return !!ghost&&['opening','wallHang','steps'].includes(kindOf(ghost.id));},solids,steps,pick,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
         // walls taken away by the builder close their door or window too
         update(){const low=globalThis.loweredWalls;for(const item of placed)if(item.wall&&item.obj)item.obj.visible=!low?.size||!item.wall.some(k=>low.has(k));
             for(const item of [...placed])if(item.wall&&!item.wall.every(k=>earth.walls.has(k))){root.remove(item.obj);closeWall(item);placed=placed.filter(o=>o!==item);save();}}};

@@ -112,18 +112,28 @@
 <div class="bm-seg" role="tablist"><i class="bm-seg-thumb" aria-hidden="true"></i>
 <button type="button" role="tab" data-tab="build">${ICON.build}<span>Стройка</span></button>
 <button type="button" role="tab" data-tab="furn">${ICON.furn}<span>Мебель</span></button></div>
+<button type="button" class="bm-round bm-grid" data-act="grid" aria-controls="bm-categories" aria-expanded="false" aria-label="Все категории мебели" title="Все категории мебели">${ICON.grid}</button>
 <div class="bm-hist"><button type="button" data-act="undo" title="Отменить последнее (Ctrl+Z)" aria-label="Отменить">${ICON.undo}<span>Назад</span></button><button type="button" data-act="redo" title="Вернуть отменённое" aria-label="Повторить">${ICON.redo}<span>Вперёд</span></button></div>
 <div class="bm-other"><button type="button" data-go="garden" title="Сад" aria-label="Сад">🌷</button><button type="button" data-go="farm" title="Ферма" aria-label="Ферма">🐔</button><button type="button" data-go="tools" title="Инструменты" aria-label="Инструменты">🧰</button><button type="button" data-go="bag" title="Рюкзак" aria-label="Рюкзак">🎒</button></div>
 <button type="button" class="bm-round" data-act="fold" title="Свернуть" aria-label="Свернуть меню">${ICON.fold}</button>
 <button type="button" class="bm-round" data-act="close" title="Выйти из стройки" aria-label="Выйти из стройки">${ICON.close}</button></div>
-<div class="bm-body"><div class="bm-cats" role="tablist"></div><div class="bm-items"></div></div>`;
+<div class="bm-body"><div class="bm-cats" id="bm-categories" role="tablist"></div><div class="bm-items"></div></div>`;
     document.body.append(panel);
     const seg=panel.querySelector('.bm-seg'),catsEl=panel.querySelector('.bm-cats'),itemsEl=panel.querySelector('.bm-items');
 
     let tab='build',shown=false,openTimer=0;
     const cat={build:'room',furn:'living'};
     const scrollMemo=new Map();
+    const gridButton=panel.querySelector('[data-act=grid]');
+    function categories(open){
+        panel.classList.toggle('bm-all',open);
+        gridButton.setAttribute('aria-expanded',String(open));
+        gridButton.setAttribute('aria-label',open?'Вернуться к предметам':'Все категории мебели');
+        if(open)catsEl.scrollTop=0;
+    }
     function paintTabs(){
+        categories(false);
+        panel.dataset.tab=tab;
         for(const b of seg.querySelectorAll('[data-tab]'))b.setAttribute('aria-selected',String(b.dataset.tab===tab));
         seg.dataset.on=tab;
     }
@@ -178,7 +188,7 @@
         if(!reduced.matches){panel.classList.remove('bm-entering');void panel.offsetWidth;panel.classList.add('bm-entering');}
     }
     function hide(){
-        if(!shown)return;shown=false;document.body.classList.remove('bm-open');
+        if(!shown)return;categories(false);shown=false;document.body.classList.remove('bm-open');
         if(reduced.matches||panel.hidden){panel.hidden=true;return;}
         panel.classList.remove('bm-entering');panel.classList.add('bm-leaving');
         clearTimeout(openTimer);openTimer=setTimeout(()=>{if(!shown){panel.hidden=true;panel.classList.remove('bm-leaving');}},230);
@@ -237,7 +247,7 @@
     }
     function setCat(k){
         const list=TABS[tab],from=list.findIndex(c=>c.k===cat[tab]),to=list.findIndex(c=>c.k===k);
-        if(to<0)return;cat[tab]=k;
+        if(to<0)return;categories(false);cat[tab]=k;
         for(const b of catsEl.querySelectorAll('[data-cat]'))b.setAttribute('aria-selected',String(b.dataset.cat===k));
         renderItems(Math.sign(to-from));
     }
@@ -254,6 +264,12 @@
     }
     panel.addEventListener('click',e=>{
         const b=e.target.closest('button');if(!b)return;
+        if(b.dataset.act==='grid'){
+            const open=!panel.classList.contains('bm-all');
+            categories(open);
+            if(!open)renderItems();
+            return;
+        }
         if(b.dataset.tab){setTab(b.dataset.tab);return;}
         if(b.dataset.cat){setCat(b.dataset.cat);return;}
         if(b.dataset.act==='fold'){fold();return;}
@@ -282,7 +298,7 @@
     menu.addEventListener('click',e=>{const t=e.target.closest('[data-shelf-tab]');if(t&&!['building','furniture'].includes(t.dataset.shelfTab))setDocked(false);},true);
     document.addEventListener('keydown',e=>{
         if(!shown||e.defaultPrevented||e.target.closest?.('input,textarea,select'))return;
-        if(e.key==='Escape'){e.preventDefault();fold();}
+        if(e.key==='Escape'){e.preventDefault();if(panel.classList.contains('bm-all')){categories(false);renderItems();}else fold();}
     },true);
     // свайп вниз по шапке — свернуть
     let swipe=null;
@@ -397,7 +413,38 @@ body.bm-open #hint{display:none!important}
   .bm-items{height:118px}
 }
 @media (max-height:560px) and (max-width:600px){#bm{right:max(8px,env(safe-area-inset-right))}}
-@media (prefers-reduced-motion: reduce){#bm *,#bm{animation:none!important;transition:none!important}}
+#bm .bm-grid{display:none}
+#bm[data-tab=furn] .bm-hist,#bm[data-tab=furn] .bm-other{display:none}
+#bm[data-tab=furn] .bm-grid{display:grid;margin-left:auto}
+#bm[data-tab=furn] .bm-seg{flex:1;min-width:0;max-width:380px}
+#bm[data-tab=furn] .bm-round{flex:none;width:44px;height:44px}
+#bm[data-tab=furn] .bm-seg button{min-height:40px;font-size:14px}
+#bm[data-tab=furn] .bm-card{font-size:12px;line-height:1.15;padding:4px;gap:2px;width:101px}
+#bm[data-tab=furn] .bm-card .bm-pic{width:100%;height:calc(100% - 50px)}
+#bm[data-tab=furn] .bm-card img{object-fit:contain;background:#f7f4ee}
+#bm[data-tab=furn] .bm-card small{margin-top:auto;font-size:13px}
+#bm[data-tab=furn] .bm-group{display:none}
+#bm[data-tab=furn] .bm-cats button{min-width:76px}
+#bm[data-tab=furn] .bm-cats button span{font-size:12px;opacity:1}
+#bm.bm-all .bm-grid{background:var(--bm-green);color:white}
+#bm.bm-all .bm-items{display:none}
+#bm.bm-all .bm-cats{
+    display:grid;grid-template-columns:repeat(4,minmax(0,1fr));flex:1;width:100%;max-height:55dvh;
+    overflow:auto;gap:6px;padding:6px;box-sizing:border-box;scroll-snap-type:none
+}
+#bm.bm-all .bm-cats button{width:100%;min-width:0;flex-direction:column;gap:5px}
+#bm.bm-all .bm-cats button span{display:block;font-size:clamp(10px,3vw,13px)}
+@media(max-width:370px){
+    #bm[data-tab=furn] .bm-head{gap:3px}
+    #bm[data-tab=furn] .bm-seg button{font-size:12px;padding:3px}
+}
+@media(max-height:560px){
+    #bm.bm-all .bm-cats{max-height:42dvh;grid-template-columns:repeat(auto-fit,minmax(84px,1fr))}
+    #bm.bm-all .bm-cats button{flex-direction:row;flex-wrap:wrap}
+    #bm.bm-all .bm-cats button span{font-size:11px}
+    #bm[data-tab=furn]:not(.bm-all) .bm-cats button{min-width:0}
+}
+@media(prefers-reduced-motion: reduce){#bm *,#bm{animation:none!important;transition:none!important}}
 `;
     document.head.append(css);
 })();

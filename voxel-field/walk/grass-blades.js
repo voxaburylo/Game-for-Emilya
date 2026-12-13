@@ -6,8 +6,8 @@
 // the hitch every couple of metres). New chunks are made a few per frame, nearest
 // first. Towards the edge of the circle the grass thins out and shrinks away in the
 // shader, sways in the wind and bends away from the resident's feet.
-function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs}){
-    const R=mobile?6.5:10,step=mobile?.2:.16,blades=mobile?16:24,snap=2;
+function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,light=false,pressed=null}){
+    const R=light?5:mobile?6.5:10,step=light?.24:mobile?.2:.16,blades=light?10:mobile?16:24,snap=2;
     const N=24,chunk=N*step;                          // cells per chunk side, chunk size in metres
     const guard=snap*Math.SQRT1_2+.02;
     const thinFrom=R*.35,thinTo=R,thinFloor=.3;      // full density near the feet, 30% at the edge
@@ -122,7 +122,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs}){
         }
         return list.sort((a,b)=>a.d-b.d);
     }
-    let need=[];
+    let need=[],driving=false;
     function assemble(){
         const m=mesh.instanceMatrix.array,c=mesh.instanceColor.array,r=reaches.array,reach2=(R+guard)**2,near2=(thinFrom+guard)**2;
         let n=0;
@@ -140,6 +140,8 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs}){
                 // Rank culling: hidden in the shader everywhere this layout can be seen from.
                 const rank=a[o+20];
                 if(rank>thinFloor&&d2>near2&&rank>keepAt(Math.sqrt(closest2)))continue;
+                if(light&&driving&&rank>.62)continue;
+                if(pressed?.(a[o+12],a[o+14]))continue;
                 const at=n*16;for(let k=0;k<16;k++)m[at+k]=a[o+k];
                 c[n*3]=a[o+16];c[n*3+1]=a[o+17];c[n*3+2]=a[o+18];
                 r[n*2]=a[o+19];r[n*2+1]=a[o+20];n++;
@@ -153,7 +155,8 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs}){
             if(n){attr.addUpdateRange(0,n*attr.itemSize);attr.needsUpdate=true;}
         }
     }
-    function layout(px,pz){
+    function layout(px,pz,inVehicle=false){
+        if(light&&inVehicle!==driving){driving=inVehicle;dirty=true;settled=false;}
         centre.value.set(px,0,pz);
         const nx=Math.round(px/snap)*snap,nz=Math.round(pz/snap)*snap,key=nx+','+nz;
         if(settled&&key===lastKey)return;
@@ -176,7 +179,22 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs}){
         settled=!pending;
         if(dirty&&(urgent||!pending||++waited>20)){dirty=false;waited=0;assemble();}
     }
-    return {update:layout,mesh,forget(){
+    // Flatten only tufts the wheels just reached. Never rebuild a chunk
+    // for each new tread, and leave the grass between the tyres intact.
+    let lastX=Infinity,lastZ=Infinity;
+    function flatten(x,z){
+        if(!pressed||(x-lastX)**2+(z-lastZ)**2<.09)return;
+        lastX=x;lastZ=z;
+        const matrix=mesh.instanceMatrix,m=matrix.array;
+        let dirty=false;
+        for(let i=0;i<mesh.count;i++){
+            const k=i*16,u=m[k+12],v=m[k+14];
+            if(m[k+5]<.01||Math.abs(x-u)>5||Math.abs(z-v)>5||!pressed(u,v))continue;
+            m[k+13]-=.28; m[k+5]=.001;dirty=true;
+        }
+        if(dirty)matrix.needsUpdate=true;
+    }
+    return {update:layout,mesh,flatten,forget(){
         // The land changed (planted, built, dug): re-measure, but keep showing the old grass meanwhile.
         settled=false;allowCache.clear();for(const ch of chunks.values())ch.stale=true;
     },keepAt};

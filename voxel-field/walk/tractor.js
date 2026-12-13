@@ -258,6 +258,7 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
         // Сколько можно разогнаться: в гору меньше, с горы чуть больше.
         const hill=Math.max(.3,Math.min(1.15,1-up*1.3));
         let want=throttle>0?throttle*R.maxSpeed*hill:throttle<0?throttle*R.reverseSpeed*hill:0;
+        want*=1-.29*softness;
         if(blade)want*=blade.drag();   // полная лопата и резка земли — тяжелее
         if(hand)want=0;   // Пробел: только тормоз, без заднего хода
         // Слишком круто (уклон больше ~42°): колёса буксуют.
@@ -266,7 +267,7 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
         const v0=car.v;
         const braking=want!==0&&Math.sign(want)!==Math.sign(car.v)&&Math.abs(car.v)>.05;
         const pressingBrake=throttle<0&&car.v>.05||throttle>0&&car.v<-.05;
-        const rate=pressingBrake||braking||hand?8:want===0?1.8:(Math.abs(want)>Math.abs(car.v)?2.4:2);
+        const rate=pressingBrake||braking||hand?8:want===0?1.8:(Math.abs(want)>Math.abs(car.v)?2.4*(1-.36*softness):2);
         const dv=want-car.v;car.v+=Math.sign(dv)*Math.min(Math.abs(dv),rate*dt);
         // Склон тянет вниз, пока едешь (стоя на месте трактор держит ручник).
         if(!hand&&(Math.abs(car.v)>.3||throttle))car.v-=grade*9.8*.18*dt;
@@ -536,6 +537,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         for(const s of spots){const x=o.x+s.x,z=o.z+s.z;if(!wet(x,z)&&(!collision||collision.free(x,z,.3))){exitAt={x,z};break;}}
         if(!exitAt){message('Здесь негде слезть. Отъедь на свободное место.');return;}
         blade?.stop(cur);
+        finishTracks();
         driving=false;car.v=0;document.body.classList.remove('driving');engine.stop();releasePedals();showControls();
         st.trailer.hitched=car.hitched;save();render(true);
         return exitAt;
@@ -661,19 +663,40 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         bodies.jcb.userData.wheels=w.map(o=>({o,r:(o.name.includes('F')?.47:.65)*machines.jcb.scale}));
     };
     if(blade)blade.park(bodies.tractor,machines.tractor.len/2+.55);
-    // Колея: каждое колесо продавливает землю долины (earth.rut), прицеп тоже.
-    let rutClock=0;
-    function ruts(dt,dist){
-        if(!earth?.rut)return;
-        if(dist>.002){
-            const d=dist*(T.loader?.05:.04),list=[];
-            const track=(o,len,w)=>{for(const a of [-.3,.3])for(const b of [-.36,.36]){const f=fwd(o.yaw,len*a),sx=Math.cos(o.yaw)*w*b,sz=-Math.sin(o.yaw)*w*b;list.push([o.x+f.x+sx,o.z+f.z+sz]);}};
-            track(cur,T.len,T.width);
-            if(towing())for(const b of [-.36,.36])list.push([st.trailer.x+Math.cos(st.trailer.yaw)*P.width*b,st.trailer.z-Math.sin(st.trailer.yaw)*P.width*b]);
-            for(const [x,z] of list)earth.rut(x,z,d);
-        }
-        if((rutClock+=dt)>.8){rutClock=0;earth.rutCommit();}
+    // Tyres compact the ground, never the paving. Only the rear axle and
+    // trailer leave a detailed tread so the front axle cannot double-print.
+    let tracks,softness=0,rutClock=0,unsavedTracks=false;
+    const trail=wheelTrail(earth,(a,b)=>{
+        tracks??=createTyreTracks(THREE,scene,ground,earth);
+        tracks.append(a,b);
+    });
+    function finishTracks(){
+        if(earth?.rutCommit()||unsavedTracks)earth.save();
+        trail.reset();rutClock=softness=0;unsavedTracks=false;
     }
+    function axle(o,width,along,half,load){
+        const s=Math.sin(o.yaw),c=Math.cos(o.yaw);
+        for(const side of [-1,1]){
+            const x=o.x+along*s+side*.36*width,z=o.z+along*c-side*.36*width;
+            trail.wheel(along+':'+side,x,z,o.yaw,half,load,car.v<0?-1:1);
+        }
+    }
+    function ruts(dt,dist){
+        if(!earth?.wheelSoftness)return;
+        if(dist>0){
+            const load=T.loader?1.22:1;
+            axle(cur,T.width,.3*T.len,0,.68*load);
+            axle(cur,T.width,-.3*T.len,T.loader?.35:.31,load);
+            if(towing())axle(st.trailer,P.width,0,.25,.6+.4*st.load.length/R.capacity);
+            const target=earth.wheelSoftness(cur.x,cur.z);
+            softness+=(target-softness)*(-Math.expm1(-dt*5));
+        }
+        if((rutClock+=dt)>1.5||!dist&&rutClock>0){
+            rutClock=0;
+            if(earth.rutCommit())unsavedTracks=true;
+        }
+    }
+    window.addEventListener('pagehide',()=>{if(driving)finishTracks();});
     function spinWheels(dist){for(const w of tractor.userData.wheels||[])w.o.rotation.x+=dist/w.r;}
     const puffTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');
         const r=g.createRadialGradient(32,32,2,32,32,30);r.addColorStop(0,'rgba(255,255,255,.9)');r.addColorStop(1,'rgba(255,255,255,0)');
@@ -755,6 +778,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             if((saveClock+=dt)>1){saveClock=0;save();}
         }else{speedo.hidden=true;sway.y=sway.pitch=sway.roll=0;smoke(dt,0);}
         if(clock>.25||driving){if(!driving)clock=0;render();}
+        tracks?.refresh();
         place(dt);
         blade?.update(dt,cur,tractor,car.v,driving);
         if(blade&&T.kind!=='tractor')blade.park(bodies.tractor,machines.tractor.len/2+.55);
