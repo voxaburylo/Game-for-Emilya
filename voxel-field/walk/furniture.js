@@ -106,6 +106,42 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             g.add(box(c,h+c,d,mat,-w/2-c/2,y0+(h+c)/2,z),box(c,h+c,d,mat,w/2+c/2,y0+(h+c)/2,z),box(w+2*c,c,d,mat,0,y0+h+c/2,z));
             if(sill)g.add(box(w+.24,.04,.12,mat,0,y0-.02,s*.12));}
     }
+    // Separate the moving leaf from the frame before cloning this model.
+    // Hinges are in the local frame so flipped doors also swing away from us.
+    function doorFrame(g,w,h,mat){
+        const sides=w>1?[-1,1]:[-1];
+        for(const side of sides){
+            const leaf=new THREE.Group();
+            leaf.name='door-leaf';leaf.userData.side=side;leaf.position.x=side*w/2;
+            for(const part of [...g.children]){
+                if(part.name==='door-leaf'||(sides.length===2&&part.position.x*side<=0))continue;
+                part.position.x-=leaf.position.x;
+                leaf.add(part);
+            }
+            g.add(leaf);
+        }
+        casing(g,w,h,mat);
+    }
+    function updateDoor(o,p,dt){
+        const width=furnitureOpenings[o.id].span-.2;
+        const dx=p.x-o.x,dz=p.z-o.z,s=Math.sin(o.rot||0),c=Math.cos(o.rot||0);
+        const dist=dx*s+dz*c,side=dx*c-dz*s;
+        const near=o.obj.visible&&!editing&&Math.abs(dist)<1.25&&Math.abs(side)<width/2+.16&&Math.abs(p.y-o.y)<1.8;
+        if(!near&&!o.open)return;
+        if(!o.open)o.swing=Math.sign(dist)||1;
+        const progress=(o.open||0)+(near?1:-1)*dt/.25;
+        // Keep the passage clear when a slow frame covers the whole threshold.
+        const min=near?Math.min(1,(1.1-Math.abs(dist))/.68):0;
+        o.open=Math.max(0,min,Math.min(1,progress));
+        const t=o.open*o.open*(3-2*o.open);
+        for(const leaf of o.obj.children[0].children){
+            if(leaf.name!=='door-leaf')continue;
+            const sign=leaf.userData.side;
+            if(o.id==='door_sliding_glass'||o.id==='door_barn'){
+                leaf.position.x=sign*width/2+(o.id==='door_barn'?width:sign*width/2)*t;
+            }else leaf.rotation.y=-sign*o.swing*t*Math.PI/2;
+        }
+    }
     function panelDoor(leaf,frame,{panels=4,glassTop=false,w=.8,h=2.05,handle=metal()}={}){
         const g=new THREE.Group(),t=.045;g.add(box(w,h,t,leaf,0,h/2,0));
         // a dark gap round the leaf, so even a white door stands out on a white wall
@@ -117,12 +153,12 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         if(glassTop){const gy=h*.72;g.add(box(w*.74,h*.38,.012,glass,0,gy,0));
             for(const x of[-1,0,1])g.add(box(.025,h*.38,.05,leaf,x*w*.12,gy,0));g.add(box(w*.74,.025,.05,leaf,0,gy,0));}
         for(const s of[-1,1]){const k=new THREE.Mesh(new THREE.SphereGeometry(.03,20,14),handle);k.position.set(w*.38,1.0,s*(t/2+.05));g.add(k,box(.05,.14,.01,handle,w*.38,1.0,s*(t/2+.005)));}
-        casing(g,w,h,frame);return g;
+        doorFrame(g,w,h,frame);return g;
     }
     function flushDoor(mat,{w=.8,h=2.05}={}){
         const g=new THREE.Group(),t=.045;g.add(box(w,h,t,mat,0,h/2,0));const hm=metal(0x2b2b2b);
         for(const s of[-1,1])g.add(box(.025,1.0,.025,hm,w*.36,1.05,s*(t/2+.06)),box(.02,.02,.06,hm,w*.36,.65,s*(t/2+.03)),box(.02,.02,.06,hm,w*.36,1.45,s*(t/2+.03)));
-        casing(g,w,h,paint(0xf4f2ee));return g;
+        doorFrame(g,w,h,paint(0xf4f2ee));return g;
     }
     function frenchDoors(mat){
         const g=new THREE.Group(),w=1.8,h=2.05,t=.045,lw=w/2,f=.08;
@@ -130,7 +166,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             g.add(box(lw,f,t,mat,x,h-f/2,0),box(lw,f*2,t,mat,x,f,0),box(f,h,t,mat,x-lw/2+f/2,h/2,0),box(f,h,t,mat,x+lw/2-f/2,h/2,0),box(lw-2*f,h-3*f,.01,glass,x,h/2+f/2,0));
             for(let i=1;i<5;i++)g.add(box(lw-2*f,.022,.035,mat,x,f*2+i*(h-3*f)/5,0));g.add(box(.022,h-3*f,.035,mat,x,h/2+f/2,0));
             g.add(box(.02,.16,.08,metal(),x-s*(lw/2-.13),1.0,0));}
-        casing(g,w,h,mat);return g;
+        doorFrame(g,w,h,mat);return g;
     }
     function barnDoor(mat){
         const g=new THREE.Group(),w=.8,h=2.05;
@@ -139,7 +175,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         for(const s of[-1,1]){g.add(box(w*.9,.12,.02,mat,0,h*.85,s*.03),box(w*.9,.12,.02,mat,0,h*.15,s*.03));
             const diag=box(.1,Math.hypot(w*.8,h*.7),.02,mat,0,h/2,s*.03);diag.rotation.z=Math.atan2(w*.8,h*.7);g.add(diag);}
         g.add(box(1.4,.05,.02,iron,.3,h+.12,.1));for(const x of[-.25,.25])g.add(box(.03,.2,.012,iron,x,h+.03,.09));
-        casing(g,w,h,paint(0xf4f2ee));return g;
+        doorFrame(g,w,h,paint(0xf4f2ee));return g;
     }
     function windowClassic(frame,{w=.8,h=1.3,y=.85,cols=2,rows=3,shutters=null,arch=false}={}){
         const g=new THREE.Group(),f=.06,t=.08;
@@ -165,7 +201,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         const g=new THREE.Group(),f=.07,t=.05;
         g.add(box(w,f,t,frame,0,h-f/2,0),box(w,f*1.6,t,frame,0,f*.8,0),box(f,h,t,frame,-w/2+f/2,h/2,0),box(f,h,t,frame,w/2-f/2,h/2,0),box(w-2*f,h-2.6*f,.01,glass,0,h/2+f*.3,0));
         for(const s of[-1,1])g.add(box(.025,.9,.025,metal(0xb9bcc0),w*.34,1.05,s*(t/2+.05)));
-        casing(g,w,h,frame);return g;
+        doorFrame(g,w,h,frame);return g;
     }
     function doubleDoor(mat,frame){
         const g=new THREE.Group(),w=1.8,h=2.05,t=.045,lw=w/2;
@@ -173,7 +209,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             for(const face of[-1,1])for(const r of[0,1]){const ph=r?h*.42:h*.36,y=r?h*.72:h*.28;
                 g.add(box(lw*.62,ph,.02,mat,x,y,face*(t/2+.008)));}
             for(const face of[-1,1]){const k=new THREE.Mesh(new THREE.SphereGeometry(.03,16,12),metal());k.position.set(x-s*(lw/2-.1),1.0,face*(t/2+.05));g.add(k);}}
-        casing(g,w,h,frame);return g;
+        doorFrame(g,w,h,frame);return g;
     }
     // Two gathered panels and a rail. Folds are a wave across the cloth.
     function buildCurtain(id){
@@ -909,9 +945,18 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     // Ступеньки у дома: по ним поднимаются (physics.js считает высоту каждой ступени).
     const steps=()=>placed.filter(o=>o.size&&(stepMaterials[o.id]||o.run));
     function syncPads(){earth.setStairPads?.(steps());}
-    return {ready,reload,storage,tap,exit,aim,get placing(){return ghost;},
+    function doorAt(key){
+        if(wallOpenings.get(key)?.bottom!==0||previewHole.includes(key))return null;
+        return placed.find(o=>o.wall?.includes(key)&&furnitureOpenings[o.id]?.bottom===0);
+    }
+    return {ready,reload,storage,tap,exit,aim,doorAt,get placing(){return ghost;},
         get targetsWall(){return !!ghost&&['opening','wallHang','steps'].includes(kindOf(ghost.id));},solids,steps,pick,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
         // walls taken away by the builder close their door or window too
-        update(){const low=globalThis.loweredWalls;for(const item of placed)if(item.wall&&item.obj)item.obj.visible=!low?.size||!item.wall.some(k=>low.has(k));
+        update(dt,player){
+            const low=globalThis.loweredWalls;
+            for(const item of placed)if(item.wall&&item.obj){
+                item.obj.visible=!low?.size||!item.wall.some(k=>low.has(k));
+                if(player&&dt>0&&furnitureOpenings[item.id]?.bottom===0)updateDoor(item,player,dt);
+            }
             for(const item of [...placed])if(item.wall&&!item.wall.every(k=>earth.walls.has(k))){root.remove(item.obj);closeWall(item);placed=placed.filter(o=>o!==item);save();}}};
 }

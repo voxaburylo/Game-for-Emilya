@@ -1525,7 +1525,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Меню действий у мебели: сесть, поспать, смотреть ТВ… (object-acts.js)
-    const acts=createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,hero:()=>ResidentChoice.selected,
+    const acts=createObjectActs(THREE,{scene,furniture,earth,collision,person,resident,camera,hero:()=>ResidentChoice.selected,
         floorAt:floor,
         walkTo:p=>{fishing.interrupt();garden.cancel();berries.cancel();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();return target;},
         currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
@@ -2065,20 +2065,12 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const route={for:null,gx:0,gz:0,points:[],retried:false};
     // Остальные препятствия: стены (кроме проёмов с дверью), ферма, мебель, деревья
     // и камни вне участка, дома и вещи города.
-    collision.add((x0,z0,x1,z1,out)=>{
-        for(const w of earth.walls.values()){
-            const b=wallBounds(w);
-            if(b.x+.6<x0||b.x-.6>x1||b.z+.6<z0||b.z-.6>z1)continue;
-            const hole=globalThis.wallOpenings?.get(wallKey(w.x,w.z,w.axis));
-            if(hole&&hole.bottom<.3)continue;          // дверь: проход открыт
-            out.push({x:b.x,z:b.z,hw:b.width/2,hd:b.depth/2,rot:0});
-        }
-    });
+    collision.add(cottageWalls(earth,furniture));
     collision.add((x0,z0,x1,z1,out)=>{for(const b of farm.solids(x0,z0,x1,z1))out.push({x:b.x,z:b.z,hw:b.w/2,hd:b.d/2,rot:0});});
     collision.add((x0,z0,x1,z1,out)=>furniture.solids(x0,z0,x1,z1,out));
     collision.add(frontierObstacles(field,wilderness.chunks,earth.felled));
     collision.add((x0,z0,x1,z1,out)=>{
-        if(city.busy||typeof cityPlan==='undefined')return;
+        if(typeof cityPlan==='undefined')return;
         // Дома, фонтаны, доски, фонари, лавочки… — всё из списка города (его меняет режим разработчика).
         const inside=s=>{const m=Math.max(s.r||0,s.hw||0,s.hd||0)+3;return s.x+m>x0&&s.x-m<x1&&s.z+m>z0&&s.z-m<z1;};
         for(const o of city.obstacles||[])if(inside(o))out.push(o);
@@ -2143,7 +2135,11 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const oldX=p.x,oldZ=p.z,speed=movement.speed;
         if(speed>.01&&!body.climbing){
             const step=leg===null?dt:Math.min(dt,leg/speed);
-            const ux=movement.vx/speed,uz=movement.vz/speed;
+            // Stay on the planned segment through narrow doors. The previous
+            // leg's lateral inertia can otherwise carry us past the jamb.
+            // Speed and body rotation still ease, manual input is unchanged.
+            const guided=leg!==null&&!ride.riding;
+            const ux=guided?dx:movement.vx/speed,uz=guided?dz:movement.vz/speed;
             const grade=(ground(p.x+ux*.6,p.z+uz*.6)-ground(p.x,p.z))/.6;
             const traction=(1-.30*thicket(p.x,p.z))/(1+.70*Math.max(grade,0));
             const length=speed*step*clamp(traction,.36,1)*body.pace;
@@ -2163,7 +2159,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
                 // Впереди высокий край (пол дома без ступенек): не «телепорт» наверх, а забраться.
                 if(body.reach(x,z,p.x,p.z,p.y)==='climb'){
                     let tx=p.x+ux*.3,tz=p.z+uz*.3;
-                    if(!collision.free(tx,tz))tx=p.x,tz=p.z;
+                    if(!collision.free(tx,tz)||!collision.clearWalls({x,z},{x:tx,z:tz},collision.body-.001))tx=p.x,tz=p.z;
                     p.x=x;p.z=z;body.startClimb(p,tx,tz);break;
                 }
             }
@@ -2442,7 +2438,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const ahead=fishReach*viewBlend;
         camera.lookAt(fc.x+Math.sin(fishHeading)*ahead,focusHeight+portraitLift+(freeCam?.6:1.4)-viewBlend*.48,fc.z+Math.cos(fishHeading)*ahead);
         camera.updateMatrixWorld();
-        updateWallView();furniture.update();
+        updateWallView();furniture.update(dt,resident.position);
         // Lambert's vViewPosition points back towards the eye.
         sightTarget.value.set(fc.x,fc.y+1.02,fc.z).applyMatrix4(camera.matrixWorldInverse).negate();
         homePicker.view(camera,dt,host);

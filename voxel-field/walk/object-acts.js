@@ -134,7 +134,7 @@ function groundRestPose(THREE,person){
     };
 }
 
-function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,walkTo,currentTarget,message,react,hero,floorAt}){
+function createObjectActs(THREE,{scene,furniture,earth,collision,person,resident,camera,walkTo,currentTarget,message,react,hero,floorAt}){
     const groupOf=id=>Object.keys(objectActGroups).find(g=>objectActGroups[g].includes(id));
     const seatGroups=['sofa','daybed','armchair','pouf','chair'];
     let menu=null,plan=null,act=null,tvOn=new Set(),lastPlay=null;
@@ -473,12 +473,28 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
     // ---------- ход действия ----------
     const labels={doze:'💤 Сон от усталости',toilet:'В туалете',bath:'В ванне',drink:'Пьёт воду',water:'Поливает',pick:'Собирает цветы',shake:'Трясёт дерево',plant:'Сажает',sit:'Сидит',nap:'Дремлет',sleep:'Спит',tv:'Смотрит телевизор',read:'Читает',eat:'Ест',cook:'Готовит',
         wash:'Моет руки',shower:'В душе',computer:'За компьютером',play:'Играет',warm:'Греется',mirror:'Любуется собой',fridge:'Смотрит в холодильник'};
+    // A chair can face a wall and a bed can stand with its foot against
+    // another wall. Find a real standing point for both arrival and exit.
+    function approachFor(item,spot,preferred){
+        if(!collision.clearWalls(item,spot))return null;
+        const safe=q=>collision.free(q.x,q.z)&&collision.clearWalls(q,spot);
+        if(safe(preferred))return preferred;
+        if(spot.pose==='stand'&&Math.hypot(spot.x-item.x,spot.z-item.z)>.01)return null;
+        const f=front(item),s=side(item),d=localDepth(item)/2+.38,w=localWidth(item)/2+.38;
+        const options=[[0,d],[w,0],[-w,0],[0,-d]].map(([x,z])=>({
+            x:item.x+s.x*x+f.x*z,z:item.z+s.z*x+f.z*z
+        }));
+        options.sort((a,b)=>dist(a,resident.position)-dist(b,resident.position));
+        return options.find(safe);
+    }
     function go(kind,item,o){
         if(act?.rest)return;
         cancel(true);
         const spot=o.spot;if(!spot)return;
-        plan={kind,item,...o,spot};
-        const target=walkTo(o.approach);plan.target=target;
+        const approach=collision&&item&&items().includes(item)?approachFor(item,spot,o.approach):o.approach;
+        if(!approach){message('Нет места подойти. Освободи проход рядом с мебелью.');return;}
+        plan={kind,item,...o,spot,approach};
+        const target=walkTo(approach);plan.target=target;
     }
     function emit(kind,item,phase,seconds){
         try{window.dispatchEvent(new CustomEvent('walk:act',{detail:{act:kind,item:item?.id,phase,seconds,completed:phase==='end'&&(!act.seconds||act.t>=act.seconds)}}));}catch{}
@@ -571,7 +587,14 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
         }
         if(plan){
             const p=resident.position;
-            if(dist(p,plan.approach)<.3){walkTo(null);begin();}
+            if(dist(p,plan.approach)<.3){
+                // Pose interpolation bypasses the walking solver. Test both
+                // directions again if a wall was built while approaching.
+                if(plan.item&&collision&&(!collision.clearWalls(p,plan.spot)||
+                    !collision.clearWalls(plan.approach,plan.spot))){
+                    walkTo(null);plan=null;message('Проход закрыт стеной.');
+                }else{walkTo(null);begin();}
+            }
             else if(currentTarget()!==plan.target)plan=null;  // пошли в другое место
         }
         if(act&&!act.leaving&&currentTarget()){cancel();}   // житель пошёл куда-то ещё

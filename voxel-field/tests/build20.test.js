@@ -188,3 +188,135 @@ test('Неудачные покупка и продажа возвращают �
     const next=await session(records);
     assert.equal(next.f.items.length,1);assert.equal(next.e.family.coins,160);
 });
+
+test('Предпросмотр двери сохраняет стену, поставленная дверь пускает между косяками в обе стороны',async()=>{
+    const {ctx,e,f,click,pick}=await session();
+    vm.runInContext(fs.readFileSync(path.join(WALK,'collision.js'),'utf8'),ctx);
+    assert.ok(e.pay(-500));
+    e.buildRoom(a,b,undefined,'foundation');e.buildRoom(a,b);
+    const c=ctx.createCollision();
+    c.add(ctx.cottageWalls(e,f));
+    await pick(0,2.5,'door_white_panel');
+    assert.ok(f.placing.valid);
+    assert.equal(c.free(0,2.5),false);
+    click('place');f.exit();
+    const door=f.items[0],leaf=door.obj.getObjectByName('door-leaf');
+    assert.ok(leaf);
+    const start=door.obj.position.clone();
+    assert.equal(c.free(0,2.5),true);
+    assert.equal(c.free(.21,2.5),false);
+    assert.equal(c.free(1,2.5),false);
+    ctx.loweredWalls=new Set(['x:1,3']);
+    assert.equal(c.free(1,2.5),false);
+    for(const sign of [1,-1]){
+        const update=d=>f.update(.1,{x:0,y:door.y,z:2.5+sign*d});
+        update(2);
+        assert.equal(leaf.rotation.y,0);
+        update(1);
+        assert.ok(Math.abs(leaf.rotation.y)>0);
+        update(.25);
+        const angle=leaf.rotation.y;
+        assert.ok(Math.abs(angle)>1.5);
+        update(-.25);
+        assert.equal(leaf.rotation.y,angle);
+        for(let i=0;i<4;i++)update(-2);
+        assert.ok(Math.abs(leaf.rotation.y)<1e-7);
+        assert.ok(door.obj.position.equals(start));
+    }
+    ctx.loweredWalls.add('x:0,3');
+    f.update(.1,{x:0,y:door.y,z:2.5});
+    assert.equal(door.obj.visible,false);
+    assert.equal(c.free(0,2.5),true);
+    const route=c.route(-1.9,1.8,-1.9,3.2);
+    assert.ok(route.length>1);
+    let p={x:-1.9,z:1.8},crossed=false;
+    for(const next of route){
+        const dx=next.x-p.x,dz=next.z-p.z,n=Math.ceil(Math.hypot(dx,dz)/.15);
+        for(let i=0;i<n;i++){
+            const q=c.move(p.x,p.z,p.x+dx/n,p.z+dz/n);
+            if(p.z<=2.5&&q.z>=2.5){assert.ok(Math.abs(q.x)<.15);crossed=true;}
+            p=q;
+        }
+    }
+    assert.ok(crossed&&p.z>3);
+});
+
+test('С двух сторон двери двигаются только створки, окно и углы не становятся проходом',async()=>{
+    for(const id of ['door_double_oak','door_french','door_sliding_glass','door_barn','win_tall_white']){
+        const {ctx,e,f,click,pick}=await session();
+        vm.runInContext(fs.readFileSync(path.join(WALK,'collision.js'),'utf8'),ctx);
+        assert.ok(e.pay(-500));e.buildRoom(a,b,undefined,'foundation');e.buildRoom(a,b);
+        await pick(-2.5,.1,id);click('place');f.exit();
+        const o=f.items[0],isWindow=id.startsWith('win'),leaves=[];
+        o.obj.traverse(part=>{if(part.name==='door-leaf')leaves.push(part);});
+        assert.equal(leaves.length,isWindow?0:o.wall.length);
+        const c=ctx.createCollision();
+        c.add(ctx.cottageWalls(e,f));
+        assert.equal(c.free(o.x,o.z),!isWindow);
+        assert.equal(c.free(-2.5,-2.5),false);
+        if(isWindow)continue;
+        const positions=leaves.map(l=>l.position.x);
+        f.update(.1,{x:o.x+.2,z:o.z,y:o.y});
+        assert.ok(leaves.every((l,i)=>l.position.x!==positions[i]||Math.abs(l.rotation.y)>1.5));
+        assert.equal(c.free(o.x,o.z+o.wall.length/2-.18),false);
+    }
+});
+
+test('Если у изножья стена, житель ложится и встаёт с доступной стороны кровати',async()=>{
+    const {ctx,e,f,click,pick}=await session();
+    ctx.performance=performance;
+    for(const file of ['collision','object-acts'])vm.runInContext(fs.readFileSync(path.join(WALK,file+'.js'),'utf8'),ctx);
+    assert.ok(e.pay(-500));e.buildRoom(a,b,undefined,'foundation');e.buildRoom(a,b);
+    await pick(0,0);click('place');f.exit();
+    const bed=f.items[0];
+    bed.x=0;bed.z=1.3;bed.rot=0;
+    bed.obj.position.set(0,bed.y,1.3);
+    bed.obj.updateMatrixWorld();
+    const c=ctx.createCollision();
+    c.add(ctx.cottageWalls(e,f));c.add(f.solids);
+    let target;
+    const resident=new THREE.Group(),scene=new THREE.Scene();scene.add(resident);
+    resident.position.set(-1,bed.y,1);
+    const acts=ctx.createObjectActs(THREE,{scene,furniture:f,earth:e,collision:c,resident,
+        walkTo:p=>target=p,currentTarget:()=>target,message(){},person:{play(){}}});
+    acts.useNeed('sleep',bed);
+    assert.ok(target&&target.z<2.5&&c.free(target.x,target.z));
+    resident.position.set(target.x,bed.y,target.z);
+    for(let i=0;i<12;i++){acts.update(.1);acts.pose(.1);assert.ok(resident.position.z<2.5);}
+    assert.ok(acts.acting);
+    acts.cancel();
+    assert.ok(resident.position.z<2.5&&c.free(resident.position.x,resident.position.z));
+});
+
+test('Автопуть вдоль стены с поворотом на улицу проходит в дверь без сноса за косяк',async()=>{
+    const {ctx,e,f,click,pick}=await session();
+    vm.runInContext(fs.readFileSync(path.join(WALK,'collision.js'),'utf8'),ctx);
+    assert.ok(e.pay(-500));e.buildRoom(a,b,undefined,'foundation');e.buildRoom(a,b);
+    await pick(0,2.5,'door_white_panel');click('place');f.exit();
+    const collision=ctx.createCollision();
+    collision.add(ctx.cottageWalls(e,f));collision.add(f.solids);
+    const walk=fs.readFileSync(path.join(WALK,'walk.js'),'utf8');
+    const start=walk.indexOf('let remaining=null,leg=null;'),end=walk.indexOf('const displacement=Math.hypot(p.x-oldX',start);
+    assert.ok(start>0&&end>start);
+    vm.runInContext(walk.slice(walk.indexOf('function residentMotion('),walk.indexOf('function bindWalkStick(')),ctx);
+    Object.assign(ctx,{collision,ground:()=>15,floor:()=>15,thicket:()=>0,
+        field:{limit:100,home:()=>true},ride:{riding:false},city:{busy:false},
+        estate:{blockMove:(ax,az,x,z)=>({x,z})},body:{pace:1,reach:()=> 'walk'}});
+    // Exercise the frame's actual path selection, inertia and collision substeps.
+    const advance=vm.runInContext(`(p,target,route,motionState,dt)=>{
+        let dx=0,dz=0;
+        ${walk.slice(start,end)}
+        }
+        return target;
+    }`,ctx);
+    for(const hz of [10,15,30,60])for(const side of [-1,1]){
+        const p={x:2*side,z:2,y:15},motion=ctx.residentMotion(),route={};
+        let target={x:-side,z:5};
+        for(let i=0;i<6*hz&&target;i++){
+            const prev=p.z;
+            target=advance(p,target,route,motion,1/hz);
+            if(prev<=2.5&&p.z>2.5)assert.ok(Math.abs(p.x)<.15);
+        }
+        assert.ok(p.z>4.9,hz+' Гц '+JSON.stringify(p));
+    }
+});
