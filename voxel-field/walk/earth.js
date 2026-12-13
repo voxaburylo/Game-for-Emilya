@@ -698,6 +698,33 @@ function forestEarth(world){
         if(surveyHeight(world,x,z)<water||offset(x,z)<-.88)return false;
         return !world.plants.some(([px,pz,type])=>((type.startsWith('forest_')&&!felled.has(px+','+pz)&&ignoreTree!==px+','+pz)||type==='wild_rock')&&Math.hypot(px-x,pz-z)<1);
     }
+    // Measure against the surrounding rim, not the original valley height:
+    // a previously levelled yard should be just as diggable as a meadow.
+    function pitDepth(x,z){
+        const rim=(surveyHeight(world,x+.5,z)+surveyHeight(world,x-.5,z)+
+            surveyHeight(world,x,z+.5)+surveyHeight(world,x,z-.5))*.25;
+        return Math.max(0,rim-surveyHeight(world,x,z));
+    }
+    function pitCut(x,z){
+        if(!Number.isInteger(x)||!Number.isInteger(z)||!family.tools.spade||pending||
+            !workable(x,z)||!bladeFree(x,z))return 0;
+        const depth=Math.min(.12,.36-pitDepth(x,z),surveyHeight(world,x,z)-water);
+        return depth>.008?depth:0;
+    }
+    function scoopPit(x,z,pile){
+        const depth=pitCut(x,z);
+        if(!depth||!bladeFree(pile.x,pile.z))return 0;
+        const volume=cutAt(rutKey(x,z),depth);
+        // As with a garden scoop, save the load in flight. A reload or a
+        // cancelled throw must return this exact amount to the ground once.
+        pending={x:pile.x,z:pile.z,amount:volume*4,pit:true,fromX:x,fromZ:z};
+        bladeCommit(true);
+        return volume;
+    }
+    function pressSpade(x,z,depth){
+        if(!hole)hole={x,z,amount:0,cut:true};
+        if(hole.cut)hole.amount=clamp(depth/.21,0,1);
+    }
     function scoop(x,z,pile,direction){
         if(!family.tools.spade||pending||bedAt(x,z)||landscapeAt(x,z)||!workable(x,z))return 0;
         let amount=0;
@@ -731,6 +758,19 @@ function forestEarth(world){
     function deposit(fragments){
         if(!pending)return;
         const {x,z,amount}=pending;
+        if(pending.pit){
+            const {fromX,fromZ}=pending;
+            // Keep the loose mound off the lip and out of the freshly cut hole.
+            const area=brush(x,z,.68).filter(([k])=>{
+                const p=coords(k);
+                return Math.hypot(p.x-fromX,p.z-fromZ)>.72&&bladeFree(p.x,p.z);
+            });
+            const sum=area.reduce((total,[,w])=>total+w,0);
+            if(sum)for(const [k,w] of area)putAt(k,amount*w/sum);
+            else if(Number.isInteger(fromX)&&Number.isInteger(fromZ)&&bladeFree(fromX,fromZ))
+                putAt(rutKey(fromX,fromZ),amount);
+            pending=null;bladeCommit(true);return;
+        }
         const hits=(fragments||[]).filter(p=>Number.isFinite(p.volume)&&p.volume>0&&brush(p.x,p.z,.46).length);
         if(!hits.length)hits.push({x,z,volume:amount*.25});
         const total=hits.reduce((s,p)=>s+p.volume,0);
@@ -1393,6 +1433,7 @@ function forestEarth(world){
     }
     function closeHole(){
         if(!hole)return;
+        if(hole.cut){hole=null;return;}
         const bed=bedAt(hole.x,hole.z);hole=null;
         if(bed?.crop&&!bed.covered){bed.covered=Date.now();save();}
         revision++;
@@ -1447,7 +1488,7 @@ function forestEarth(world){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    const api={closedRooms,planRoof,placeRoof,setStairPads,stairEdits,stairAt,ungradedEntrance,fillBeds,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,bladePass,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,loose,rut,rutCommit,wheelSoftness,rutAt,pressedGrass,rutDepth,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    const api={closedRooms,planRoof,placeRoof,setStairPads,stairEdits,stairAt,ungradedEntrance,fillBeds,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,bladePass,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,loose,rut,rutCommit,wheelSoftness,rutAt,pressedGrass,rutDepth,scraped,gradeOffset,coords,delta,offset,workable,pitDepth,pitCut,scoopPit,pressSpade,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
     return api;
 }
 
@@ -1969,15 +2010,16 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(!queue.length){skipped=0;message(digging?'Выбери свободную землю вдали от воды, камней и стволов.':'Для посева нужны пустые вскопанные клетки.');}
     }
     function choose(x,z,tool){
-        const digging=tool==='dig',p=position(),harvesting=tool==='harvest';
+        const pit=tool==='pit',digging=tool==='dig'||pit,p=position(),harvesting=tool==='harvest';
         const bed=earth.bedAt(x,z);
         if(globalThis.landOwns&&!globalThis.landOwns(x,z))return false;
         if(digging&&(!earth.family.tools.spade||bed||earth.landscapeAt(x,z)||!earth.workable(x,z)))return false;
         if(!digging&&!harvesting&&(!bed||bed.crop||!gardenCrops[tool]))return false;
         if(harvesting&&(!bed?.covered||earth.growth(bed)<1))return false;
+        if(pit&&!earth.pitCut(x,z))return false;
         const reachPoint=digging?poses.digImpact.toe:poses.plantRelease.origin;
         const ly=reachPoint[1],approach=Math.atan2(x-p.x,z-p.z);
-        const surface=ground(x,z);
+        const surface=ground(x,z),reachLevel=surface+(pit?earth.pitDepth(x,z):0);
         // Read the hillside at the rim, outside the hollow left by the spade.
         const gx=(ground(x+.65,z)-ground(x-.65,z))/1.3,gz=(ground(x,z+.65)-ground(x,z-.65))/1.3;
         let best=null;
@@ -1995,20 +2037,22 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
                 const fx=.65*gx+.35*(ground(stand.x+.28,stand.z)-ground(stand.x-.28,stand.z))/span;
                 const fz=.65*gz+.35*(ground(stand.x,stand.z+.28)-ground(stand.x,stand.z-.28))/span;
                 roll=clamp(Math.atan(fx*cy-fz*sy),-.30,.30);
-                pitch=digging?clamp(pitch+(surface-floor+ly-reach.y)/Math.max(.25,-reach.z),-.60,.60)
+                pitch=digging?clamp(pitch+(reachLevel-floor+ly-reach.y)/Math.max(.25,-reach.z),-.60,.60)
                     :clamp(-Math.atan(fx*sy+fz*cy),-.45,.45);
             }
             if(!earth.workable(stand.x,stand.z)||Math.abs(floor-surface)>.55)continue;
+            const distance=pit?1:.46;
+            const pile={x:x+Math.cos(angle)*distance,z:z-Math.sin(angle)*distance};
+            if(pit&&!earth.bladeFree(pile.x,pile.z))continue;
             // Prefer an uphill reach and a level pair of feet. On level ground
             // the shortest approach wins, including when obstacles block it.
             const score=.045*(1-Math.cos(angle-approach))-.85*(gx*dx+gz*dz)
                 +.19*Math.abs(roll)+.16*Math.abs(surface-floor);
-            if(!best||score<best.score)best={score,pitch,roll,yaw,stand,floor,angle};
+            if(!best||score<best.score)best={score,pitch,roll,yaw,stand,floor,pile};
         }
         if(best){
-            const {pitch,roll,yaw,stand,floor,angle}=best;
-            const pile={x:x+Math.cos(angle)*.46,z:z-Math.sin(angle)*.46};
-            job={x,z,kind:digging?'dig':harvesting?'harvest':'plant',crop:harvesting?bed.crop:tool,yaw,stand,pile,time:0,duration:digging?2.8:harvesting?2.85:2.7,
+            const {pitch,roll,yaw,stand,floor,pile}=best;
+            job={x,z,pit,reachLevel,kind:digging?'dig':harvesting?'harvest':'plant',crop:harvesting?bed.crop:tool,yaw,stand,pile,time:0,duration:digging?2.8:harvesting?2.85:2.7,
                 started:false,volume:0,pitch,roll,floor,surface,maxDepth:0};
             walkTo(stand);hint.hidden=true;return true;
         }
@@ -2023,7 +2067,10 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
                 const v=queue.shift();if(gardenCrops[v.tool]&&earth.family.coins<gardenCrops[v.tool].price){
                     queue=[];done=skipped=0;message('Недостаточно ₵ для посева.');break;
                 }
-                if(!choose(v.x,v.z,v.tool))skipped++;
+                if(!choose(v.x,v.z,v.tool)){
+                    if(v.tool==='pit')message('Нужно свободное место рядом с ямой для земли.');
+                    else skipped++;
+                }
             }
             if(!job&&(done||skipped)){
                 message('Готово клеток: '+done+(skipped?' · Пропущено: '+skipped:''));
@@ -2073,13 +2120,21 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         }
         const t=job.time/job.duration;
         if(job.kind==='dig'){
-            if(t>=.36&&t<=.63&&!job.volume){
+            if(!job.cut&&t>=.35&&t<=.65){
                 const point=toe||worldPoint(t<.44?poses.digTouch.toe:poses.digImpact.toe);
-                if(Math.hypot(point.x-job.x,point.z-job.z)<.42)
-                    job.maxDepth=Math.max(job.maxDepth,ground(point.x,point.z)-point.y);
+                // Measure penetration against undisturbed soil, not the temporary
+                // dimple made by the blade on the previous frame.
+                const depth=ground(point.x,point.z)-earth.holeOffset(point.x,point.z)-point.y;
+                if(Math.hypot(point.x-job.x,point.z-job.z)<.32&&depth>job.maxDepth){
+                    job.maxDepth=depth;
+                    earth.pressSpade(job.x,job.z,depth);
+                }
             }
-            if(!job.cut&&t>=.58&&job.maxDepth>=.14){
-                job.volume=earth.scoop(job.x,job.z,job.pile,{x:Math.sin(job.yaw),z:Math.cos(job.yaw)});job.cut=true;
+            if(!job.cut&&t>=.58&&job.maxDepth>=.12){
+                earth.closeHole();
+                job.volume=job.pit?earth.scoopPit(job.x,job.z,job.pile):
+                    earth.scoop(job.x,job.z,job.pile,{x:Math.sin(job.yaw),z:Math.cos(job.yaw)});
+                job.cut=true;
             }
             if(job.volume&&!job.thrown&&t>=.75){
                 const origin=poses.digThrow.origin,axis=poses.digThrow.axis;
@@ -2105,6 +2160,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(t>=1){
             if(job.kind==='harvest'&&job.picked){
                 const crop=gardenCrops[job.crop];message(crop.name+' +1 · в запасах семьи');
+            }else if(job.pit){
+                message(job.volume?'Глубина ямы · '+Math.round(earth.pitDepth(job.x,job.z)*100)+' см':'Лопата не достала до дна.');
             }else if(job.volume||job.sown)done++;
             else skipped++;
             earth.closeHole();job=null;
@@ -2212,7 +2269,15 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
         }
         if(lastTerrain===earth.terrainRevision)return;
         lastTerrain=earth.terrainRevision;
-        for(let k=0;k<pixels.length;k+=4)pixels[k]=0;   // filled-in beds turn back to lawn
+        // Outside planted beds blue is available for the depth of a cut.
+        // Only tag recessed centres, so a graded plateau casts no false shadow.
+        for(let k=0;k<pixels.length;k+=4)pixels[k]=pixels[k+2]=0;
+        for(const k of earth.graded){
+            const p=earth.coords(k);
+            if(!Number.isInteger(p.x)||!Number.isInteger(p.z)||!earth.scraped.has(p.x+','+p.z))continue;
+            const cut=earth.pitDepth(p.x,p.z);
+            if(cut>.06)pixels[4*((p.z-world.z)*world.width+p.x-world.x)+2]=Math.min(255,Math.round(cut*700));
+        }
         for(const b of earth.beds.values()){
             const k=4*((b.z-world.z)*world.width+b.x-world.x);
             pixels[k]=255;

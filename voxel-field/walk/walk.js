@@ -393,7 +393,8 @@ async function mapWalk(world,earth,poses) {
             gradedContext.clearRect(0,0,earth.cols,earth.rows);
             for(const k of earth.graded){
                 const p=earth.coords(k),amount=Math.abs(earth.gradeOffset(p.x,p.z));
-                gradedContext.fillStyle='rgba(175,149,98,'+Math.min(.42,amount*1.8)+')';
+                const pit=earth.scraped.has(p.x+','+p.z)&&earth.pitDepth(p.x,p.z)>.06;
+                gradedContext.fillStyle=pit?'rgba(52,28,12,.8)':'rgba(175,149,98,'+Math.min(.42,amount*1.8)+')';
                 gradedContext.fillRect(k%earth.cols,Math.floor(k/earth.cols),1,1);
             }
             mapTerrainRevision=earth.terrainRevision;
@@ -523,7 +524,7 @@ async function mapWalk(world,earth,poses) {
         drawGrading();
         drawCottageGardenMap(ctx,earth,ground,x,z,viewW,viewH,'ground');
         const digging=garden.action?.kind==='dig'?garden.action:null;
-        if(digging&&!earth.bedAt(digging.x,digging.z))
+        if(digging&&!digging.pit&&!earth.bedAt(digging.x,digging.z))
             drawSoilFrame(ctx,soilArt,digging.x,digging.z,spadeSoilAngle(digging),digSoilStage(digging));
         for(const bed of earth.beds.values()){
             if(Math.abs(bed.x-x)>viewW/2+1||Math.abs(bed.z-z)>viewH/2+1)continue;
@@ -918,7 +919,7 @@ ${groveShader}
         paint.apply(shader);
         shader.uniforms.forestFloor=wildFloor;
         shader.vertexShader='attribute float soilChurn;varying float disturbedDepth;varying vec2 soilXZ;varying float landY,landIncline,landCliff;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;disturbedDepth=soilChurn;landY=position.y;landIncline=1.-normal.y;landCliff=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
-        shader.fragmentShader=trailSurfaceShader+riverSandShader+cliffShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D bedMap;varying vec2 soilXZ;varying float landY,landIncline,landCliff;uniform sampler2D forestFloor;const vec3 meadowMean=vec3(.157,.261,.072);\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.fragmentShader=trailSurfaceShader+riverSandShader+cliffShader+pitShading+'uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D bedMap;varying vec2 soilXZ;varying float landY,landIncline,landCliff;uniform sampler2D forestFloor;const vec3 meadowMean=vec3(.157,.261,.072);\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
             float turfMask,reliefWeight=1.;
             vec2 valleyUV=(soilXZ-vec2(${vx0.toFixed(1)},${vz0.toFixed(1)}))/vec2(${(valley.width-1).toFixed(1)},${(valley.depth-1).toFixed(1)});
@@ -942,6 +943,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             float micro=texture2D(soilDetail,soilXZ*3.3).r-.5;
             vec2 plot=floor(soilXZ+.5);
             bool working=soilStroke.z>=-1. && all(equal(plot,soilStroke.xy));
+            if(!working)diffuseColor.rgb=cutSoil(diffuseColor.rgb,bedData,local,micro);
             if(bedData.r>.5 && !working){
                 float bedAngle=(bedData.b-.5)*6.2831853;
                 float furrow=sin(dot(soilXZ,vec2(cos(bedAngle),sin(bedAngle)))*20.94);
@@ -1811,7 +1813,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         resident.rotation.set(0,resident.rotation.y,0);body.reset();motionState.stop();target=null;
     };
     globalThis.walkTractor=tractor;globalThis.walkLitter=litter;   // для проверки
-    let driveCamHold=0;const seatProbe=new THREE.Vector3();
+    let driveCamHold=0;
     createEconomy(earth,{message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Звери не заходят в дома (даже в двери: держатся в стороне от фундамента) и
     // обходят всё твёрдое из общих столкновений (collision.js): мебель, курятник, забор,
@@ -2103,7 +2105,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             wildlife.update(dt,resident.position,visit.waiting);
             graphics.pace(0,true);requestAnimationFrame(frame);return;
         }
-        furniture.update();syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update(closedView);net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
+        furniture.update(dt,resident.position);syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update(closedView);net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
         walkingDetail(graphics.economy&&!editing&&!homePicker.focus()&&!city.busy);
         const f=garden.building||city.busy||freeCam?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
@@ -2235,15 +2237,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             if(work.kind==='chop')poseWoodAxe(person,axe,work.time);
             else fitGardenContacts(person,work,phase,ground);
         }
-        else if(tractor.driving){
-            // Сидит на сиденье трактора: бедро на высоте сиденья (как на стуле в object-acts.js).
-            person.play('sit',24,dt);const s=tractor.seat();
-            resident.rotation.x=-s.pitch;
-            resident.rotation.z=-s.roll;
-            resident.position.y=s.y;resident.updateMatrixWorld(true);
-            const thigh=person.joints?.thighl;
-            if(thigh){thigh.getWorldPosition(seatProbe);resident.position.y=s.y+.13-(seatProbe.y-s.y);}
-        }
+        else if(tractor.driving)tractor.poseDriver(person,dt);
         else if(feeding){
             const delta=feeding.yaw-resident.rotation.y;
             resident.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*Math.min(1,dt*14);
@@ -2278,14 +2272,14 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         spade.visible=!!dig;
         if(dig){
             if(phase<.20||phase>=.92)restTool(spade,resident,phase<.20?poses.digPickup:poses.digDrop);
-            poseGardenSpade(person,spade,phase);
+            poseGardenSpade(person,spade,phase,work);
         }
 
         diag?.mark('actors');
         if(landscapeRevision!==earth.revision){light.syncLandscape(earth.landscape);landscapeRevision=earth.revision;}
         cottage.update(p.x,p.z);updateBank(p.x,p.z);paint.update();updateShore();
         soilVisual.update(garden,spade,joints);updateTimber(work,dt);logs.update();
-        if(dig)soilStroke.set(work.x,work.z,digSoilStage(work),spadeSoilAngle(work));
+        if(dig&&!work.pit)soilStroke.set(work.x,work.z,digSoilStage(work),spadeSoilAngle(work));
         else soilStroke.z=-2;
         plants.update(p.x,p.z,elapsed,work);plants.carry(work,joints.seedr);updateClumps(p.x,p.z);
         rod.visible=!!cast;thread.visible=float.visible=!!cast && equip>=1;

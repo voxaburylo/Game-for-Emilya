@@ -84,7 +84,7 @@ async function loadForestActor(type, height, model=type, look=null) {
     scene.scale.setScalar(scale);
     scene.position.y=-box.min.y*scale;
     scene.rotation.y=Math.PI;
-    const contactBones=type==='resident'?['hips','thighl','shinl','footl','thighr','shinr','footr','upperarmr','lowerarmr','handr','upperarml','lowerarml','handl','neck'].filter(n=>joints[n]).map(n=>({
+    const contactBones=type==='resident'?['hips','thighl','shinl','footl','thighr','shinr','footr','upperarmr','lowerarmr','handr','upperarml','lowerarml','handl','neck','spine'].filter(n=>joints[n]).map(n=>({
         bone:joints[n],position:new THREE.Vector3(),rotation:new THREE.Quaternion()
     })):[];
     let restoreContacts=false;
@@ -357,7 +357,12 @@ function fitGardenContacts(actor,job,t,ground){
     });
     // A recessed furrow needs a deeper squat. Keep both planted feet in place
     // while lowering the pelvis; leaning the actor root would move both boots.
-    const lowering=job.kind==='dig'?0:stance*Math.max(0,Math.min(.36,job.floor-job.surface+.045));
+    // Push into the cut with the knees and hips. Tall residents need more
+    // travel to sink the same blade, particularly on the second scoop.
+    const push=THREE.MathUtils.smoothstep(t,.35,.53)*(1-THREE.MathUtils.smoothstep(t,.58,.73));
+    const lowering=job.kind==='dig'?
+        push*THREE.MathUtils.clamp((job.reachLevel??job.surface)-job.surface+(actor.height-1.76)*.42+.024,0,.32):
+        stance*Math.max(0,Math.min(.36,job.floor-job.surface+.045));
     if(lowering>0){
         const hip=joints.hips,target=hip.getWorldPosition(v());target.y-=lowering;
         hip.position.copy(hip.parent.worldToLocal(target));hip.updateWorldMatrix(false,true);

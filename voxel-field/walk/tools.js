@@ -19,9 +19,18 @@ const placeGardenSpade = (() => {
     };
 })();
 
-function poseGardenSpade(person,spade,phase){
+function poseGardenSpade(person,spade,phase,job){
     const held=phase>=.20&&phase<.92;
     if(held)placeGardenSpade(spade,person.joints);
+    if(held&&job&&phase>.35&&phase<.65){
+        // Align the edge during insertion, blending back into the captured
+        // throw. Solve both grips only after the blade has found the ground.
+        const ease=THREE.MathUtils.smoothstep;
+        const pin=ease(phase,.35,.44)*(1-ease(phase,.58,.65));
+        const target=new THREE.Vector3(job.x,job.surface-.215*ease(phase,.44,.54),job.z);
+        const tip=spade.localToWorld(new THREE.Vector3(0,1.04,0));
+        spade.position.add(target.sub(tip).clampLength(0,.19).multiplyScalar(pin));
+    }
     if(!person.grip)return;
     const weight=THREE.MathUtils.smoothstep(phase,.09,.20)*(1-THREE.MathUtils.smoothstep(phase,.92,1));
     const curl=THREE.MathUtils.smoothstep(phase,.16,.21)*(1-THREE.MathUtils.smoothstep(phase,.90,.95));

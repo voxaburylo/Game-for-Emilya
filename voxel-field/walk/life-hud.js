@@ -115,6 +115,9 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             if(!family.tools.spade)row('Купить лопату','В инструменты · ₵ '+handTools.spade.price,'garden-spade',()=>garden.showPage('tools'));
             else {
                 row('Вскопать','3 с · +2 опыта','garden-spade',()=>garden.startAt(p,'dig'));
+                const cut=earth.pitCut(p.x,p.z);
+                if(cut)row(earth.pitDepth(p.x,p.z)>.06?'Углубить яму':'Выкопать яму',
+                    'На '+Math.round(cut*100)+' см · земля останется рядом','garden-soil',()=>garden.startAt(p,'pit'));
                 // Фруктовые деревья (plant-life.js): саженец растёт ~15 мин, потом можно трясти.
                 const orchard=globalThis.orchard;
                 if(orchard?.canPlant(Math.round(p.x),Math.round(p.z)))for(const [id,k] of Object.entries(orchard.kinds))

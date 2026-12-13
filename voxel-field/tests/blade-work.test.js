@@ -166,3 +166,79 @@ test('Закрытие страницы до автосохранения сох
     near(loaded.gradeOffset(x,z),earth.gradeOffset(x,z));
     near(loader(loaded).blade.carry,blade.carry);
 });
+
+test('Яму можно углубить тремя взмахами. Земля остаётся рядом, даже после загрузки в середине броска',()=>{
+    let e=fresh();
+    const pile={x:x+1,z};
+    assert.equal(e.scoopPit(x,z,pile),0);
+    e.family.tools.spade=true;
+    const initial=ground(x,z);
+    e.pressSpade(x,z,.19);
+    assert.ok(ground(x,z)<initial-.1);
+    e.closeHole();
+    near(ground(x,z),initial);
+    for(let i=1;i<=3;i++){
+        near(e.scoopPit(x,z,pile),.12*.25*1.25);
+        assert.equal(e.scoopPit(x,z,pile),0);
+        if(i===2)e=ctx.forestEarth(world);
+        else e.deposit();
+        near(initial-ground(x,z),i*.12);
+        assert.equal(e.beds.size,0);
+        const volume=[...e.graded].reduce((a,k)=>a+e.loose[k]*.25,0);
+        near(volume,i*.12*.25*1.25,.001);
+        assert.ok(ground(pile.x,z)>initial);
+    }
+    assert.equal(e.pitCut(x,z),0);
+    assert.equal(e.scoopPit(x,z,pile),0);
+    const again=ctx.forestEarth(world);
+    near(again.pitDepth(x,z),.36);
+});
+
+test('Лопата сохраняет опору дома и не выбрасывает землю на соседний участок',()=>{
+    const e=fresh();e.family.tools.spade=true;
+    const pile={x:x+1,z};
+    ctx.landOwns=u=>u<x+.8;
+    try{assert.equal(e.scoopPit(x,z,pile),0);}finally{delete ctx.landOwns;}
+    e.landscape.set(x+','+z,{type:'foundation',x,z,deck:9});
+    assert.equal(e.pitCut(x,z),0);
+    assert.equal(e.graded.size,0);
+});
+
+test('Лопата фактически входит в яму до извлечения земли, в том числе при редких кадрах',async()=>{
+    const e=fresh();e.family.tools.spade=true;
+    const {context,noop}=require('../tools/actor-harness');
+    vm.runInContext(fs.readFileSync(path.join(WALK,'tools.js'),'utf8'),context);
+    vm.runInContext(fs.readFileSync(path.join(WALK,'clods.js'),'utf8'),ctx);
+    const poses=JSON.parse(fs.readFileSync(path.join(WALK,'models/tool-poses.json')));
+    const el=()=>({hidden:true,dataset:{},style:{},classList:{toggle:noop},querySelectorAll:()=>[],querySelector:()=>null,
+        addEventListener:noop,setAttribute:noop});
+    ctx.document={querySelector:el,addEventListener:noop,getElementById:()=>null,dispatchEvent:noop};
+    const tool=new THREE.Group(),v=()=>new THREE.Vector3();
+    for(const [index,height] of [1.5,1.76,1.95].entries()){
+        const actor=await context.loadForestActor('resident',height);
+        const p=actor.body.position.set(x,flat,z-2);
+        const garden=ctx.gardenWork(world,e,poses.resident,()=>p,to=>{if(to)p.set(to.x,ground(to.x,to.z),to.z);},
+            noop,{update:noop,previewWall:noop});
+        const dt=index===2 ? .15 : .04;
+        let dipped=false,thrown=false;
+        garden.startAt({x,z},'pit');
+        for(let frame=0;frame<5/dt;frame++){
+            garden.update(dt);
+            const job=garden.action;
+            if(!job)continue;
+            const t=job.time/job.duration;
+            actor.body.rotation.set(job.pitch,job.yaw,job.roll,'YXZ');
+            actor.play('dig',24,dt,t);
+            context.fitGardenContacts(actor,job,t,ground);
+            context.poseGardenSpade(actor,tool,t,job);
+            const toe=tool.localToWorld(v().set(0,1.04,0));
+            const bowl=tool.localToWorld(v().set(0,.91,.035));
+            garden.interact(toe,bowl);
+            if(e.hole?.cut&&toe.y<job.surface-.07)dipped=true;
+            if(job.thrown)thrown=true;
+        }
+        assert.ok(dipped&&thrown);
+        assert.equal(e.hole,null);
+        near(e.pitDepth(x,z),.12*(index+1));
+    }
+});

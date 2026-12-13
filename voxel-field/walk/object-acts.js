@@ -279,6 +279,8 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     function options(item){
         const g=groupOf(item.id),out=[];
         const add=(label,icon,fn)=>out.push({label,icon,fn});
+        const door=furniture.door?.(item);
+        if(door)add(door.open?'Закрыть дверь':'Открыть дверь','🚪',()=>door.toggle(resident.position));
         if(g==='sofa'||g==='daybed'||g==='armchair'||g==='pouf'||g==='chair'){
             add('Сесть','🪑',()=>go('sit',item,{spot:seatSpot(item),approach:standIn(item),seconds:0}));
             if(g==='sofa'||g==='daybed')add('Вздремнуть','😴',()=>restOn(item,'nap',20));
@@ -556,7 +558,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         if(menu){closeMenu();}
         let item=furniture.pick(ray,groundHit);
         if(!item)return false;
-        if(!groupOf(item.id)){
+        if(!groupOf(item.id)&&!furniture.door?.(item)){
             // Тумба под телевизором: меню телевизора, который на ней стоит.
             const on=items().find(o=>o!==item&&groupOf(o.id)&&o.obj&&Math.abs(o.x-item.x)<widthOf(item)/2+.1&&Math.abs(o.z-item.z)<depthOf(item)/2+.1);
             if(on)item=on;

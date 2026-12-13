@@ -169,3 +169,47 @@ test('Колёса велосипеда и самоката прокатываю
         }
     }
 });
+
+test('Водитель смягчает удар сиденья, компенсирует крен и возвращается в покой',()=>{
+    vm.runInContext(read('tractor'),context);
+    for(const hz of [10,30,60]){
+        const respond=context.driverResponse(),dt=1/hz;
+        const seat={roadY:4,accel:0,lateral:0,pitch:0,roll:0};
+        const start=respond(seat,dt);
+        assert.equal(start.compression,0);
+        let low=0,m;
+        for(let i=1;i<=hz*.2;i++){
+            m=respond({...seat,roadY:4+i*dt,pitch:i*dt,roll:i*dt*.85},dt);
+            low=Math.min(low,m.compression);
+        }
+        assert.ok(low<-.012&&low>=-.038);
+        assert.ok(m.roll>.08&&m.pitch>.04);
+        for(let i=0;i<hz*2;i++)m=respond({...seat,roadY:4.2},dt);
+        assert.ok(Math.max(Math.abs(m.compression),Math.abs(m.roll),Math.abs(m.pitch))<.001);
+    }
+});
+
+test('Крен и поворот руля не сдвигают водителя с сиденья и не отрывают ладони от обода',async()=>{
+    for(const model of ['resident','lina','mark','ilya']){
+        const actor=await context.loadForestActor('resident',1.76,model);
+        const j=actor.joints,v=()=>new THREE.Vector3();
+        const local=p=>actor.body.worldToLocal(p);
+        const point=bone=>local(bone.getWorldPosition(v()));
+        const respond=context.driverResponse();
+        for(let i=0;i<80;i++){
+            const t=i*.09,roll=.17*Math.sin(t),pitch=.2*Math.cos(t);
+            const seat={x:7,y:8,z:-12,yaw:t,pitch,roll,roadY:8+roll,steer:roll*3,accel:2,lateral:roll*8};
+            const motion=respond(seat,.033);
+            context.poseTractorDriver(actor,seat,motion,.033);
+            if(i<10)continue;
+            const mid=point(j.thighl).lerp(point(j.thighr),.5);
+            assert.ok(mid.distanceTo(v().set(0,.133+motion.compression,0))<1e-5);
+            for(const hand of ['l','r']){
+                const palm=local(actor.grip[hand].point(v()));
+                const dist=palm.distanceTo(v().set(0,.335,-.41));
+                assert.ok(Math.abs(dist-.222)<.02,model+' '+hand+' '+dist);
+                assert.ok(Math.abs(point(j['foot'+hand]).y+.315)<.015);
+            }
+        }
+    }
+});

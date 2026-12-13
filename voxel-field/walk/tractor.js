@@ -53,6 +53,62 @@ function tractorDriveStep(car,dt,throttle,grade,hand,softness,load,drag){
     car.accel=(car.v-v0)/Math.max(dt,1e-3);
 }
 
+// Seat displacement and chassis angles are measured in the vehicle frame.
+// A filtered vertical speed distinguishes a bump from a steady uphill climb.
+function driverResponse(){
+    let previous=null,velocity=0,pitch=0,roll=0,compression=0;
+    const limit=(v,m)=>Math.max(-m,Math.min(m,v));
+    return (s,dt)=>{
+        const last=previous||s;
+        previous=s;
+        const rate=1/Math.max(.001,dt),smooth=-Math.expm1(-dt*10);
+        const vy=limit((s.roadY-last.roadY)*rate,2);
+        velocity+=(vy-velocity)*(-Math.expm1(-dt*4));
+        const kick=vy-velocity;
+        const dp=limit((s.pitch-last.pitch)*rate,1.6),dr=limit((s.roll-last.roll)*rate,1.6);
+        pitch+=(limit(.42*s.pitch+.085*dp+.013*s.accel-.065*kick,.22)-pitch)*smooth;
+        roll+=(limit(.46*s.roll+.1*dr-.018*s.lateral,.23)-roll)*smooth;
+        compression+=(limit(-.036*kick,.038)-compression)*smooth;
+        return {pitch,roll,compression};
+    };
+}
+
+function poseTractorDriver(person,s,motion,dt){
+    const {body,joints:j,grip}=person;
+    const v=(...coords)=>new THREE.Vector3(...coords);
+    body.position.set(s.x,s.y,s.z);
+    body.rotation.set(-s.pitch,s.yaw+Math.PI,-s.roll,'YXZ');
+    person.play('sit',24,dt,undefined,true);
+    const scale=person.height/1.76;
+    const local=(x,y,z)=>v(x,y,z).applyQuaternion(body.quaternion);
+    const seat=(x,y,z)=>local(x,y,z).add(body.position);
+    // Move the skeleton instead of the navigation point. Both thighs stay
+    // centred on the seat in all three axes even across a tilted hillside.
+    const mid=j.thighl.getWorldPosition(v()).lerp(j.thighr.getWorldPosition(v()),.5);
+    const hip=j.hips.getWorldPosition(v()).sub(mid).add(seat(0,.133*scale+motion.compression,0));
+    j.hips.position.copy(j.hips.parent.worldToLocal(hip));
+    function lean(bone,pitch,roll){
+        const q=bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(body.quaternion);
+        const delta=new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch,0,roll));
+        bone.quaternion.premultiply(q.clone().multiply(delta).multiply(q.invert()));
+    }
+    lean(j.spine,motion.pitch-.135,motion.roll);
+    lean(j.neck,.10+.27*s.pitch-.28*motion.pitch,.28*s.roll-.3*motion.roll);
+    // Grip opposite points on the inclined steering rim. Elbows can flex
+    // while the hands and the boots follow the machine, not the torso.
+    for(const side of ['l','r']){
+        const sign=side==='r'?1:-1;
+        const a=.38+sign*s.steer*.68,r=s.loader ? .18 : .222;
+        const h=Math.sin(a)*r,x=sign*Math.cos(a)*r;
+        const goal=seat(x,(s.loader ? .30 : .335)+h*.45,-(s.loader ? .35 : .41)-h*.89);
+        const axis=local(-sign*Math.sin(a),.45*Math.cos(a),-.89*Math.cos(a));
+        grip?.[side].reach(goal,axis,local(0,-.45,-1),local(sign*.55,-1,.27));
+        grip?.[side].close(1,true);
+        const foot=j['foot'+side],pedal=seat(sign*.205,-.315*scale,-.425*scale);
+        fitLimb(j['thigh'+side],j['shin'+side],foot,pedal.sub(foot.getWorldPosition(v())),local(sign*.28,.5,-1));
+    }
+}
+
 function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,message,react,coins,pay,earth,smash}){
     const R=tractorRules,storage='riverside.walk.tractor.v1';
     const wet=(x,z)=>ground(x,z)<(typeof riverLevel==='number'?riverLevel:4.38)+.12;
@@ -144,17 +200,18 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
     // торможении и в поворотах корпус немного качается — как у настоящего трактора.
     const e=new THREE.Euler(0,0,0,'YXZ');
     function lie(o,len,width){
-        const f=fwd(o.yaw,len*.42),s=side(o.yaw,width*.42);
-        const yf=ground(o.x+f.x,o.z+f.z),yb=ground(o.x-f.x,o.z-f.z),yl=ground(o.x-s.x,o.z-s.z),yr=ground(o.x+s.x,o.z+s.z);
-        return {y:Math.max((yf+yb)/2,(yl+yr)/2),pitch:Math.atan2(yb-yf,len*.84),roll:Math.atan2(yl-yr,width*.84)};
+        // The same four tyre contacts as the rut and grip simulation.
+        const f=fwd(o.yaw,len*.3),s=side(o.yaw,width*.36);
+        const fl=ground(o.x+f.x-s.x,o.z+f.z-s.z),fr=ground(o.x+f.x+s.x,o.z+f.z+s.z);
+        const bl=ground(o.x-f.x-s.x,o.z-f.z-s.z),br=ground(o.x-f.x+s.x,o.z-f.z+s.z);
+        return {y:(fl+fr+bl+br)*.25,pitch:Math.atan2(bl+br-fl-fr,len*1.2),roll:Math.atan2(fl+bl-fr-br,width*1.44)};
     }
     function settle(obj,o,len,width,sp,dt,extra){
         const t=lie(o,len,width);
         if(!sp.ready||!dt){sp.y=t.y;sp.pitch=t.pitch;sp.roll=t.roll;sp.ready=true;}
         else{
-            const k=-Math.expm1(-dt*14),a=-Math.expm1(-dt*9);
-            // вниз корпус «падает» быстрее, чем поднимается (не проваливается в склон)
-            sp.y+=(t.y-sp.y)*(t.y>sp.y?Math.max(k,.5):k);
+            const k=-Math.expm1(-dt*(t.y>sp.y?24:14)),a=-Math.expm1(-dt*9);
+            sp.y+=(t.y-sp.y)*k;
             sp.pitch+=(t.pitch-sp.pitch)*a;sp.roll+=(t.roll-sp.roll)*a;
         }
         const ex=extra||{y:0,pitch:0,roll:0};
@@ -545,7 +602,8 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         choice=null;select(k);
         if(!cur.owned)return;
         document.activeElement?.blur?.();   // чтобы Пробел не нажимал кнопку, которая была в фокусе
-        driving=true;car.v=0;car.steer=0;document.body.classList.add('driving');releasePedals();showControls();
+        respond=driverResponse();
+        driving=true;car.v=car.accel=car.yawRate=car.steer=0;document.body.classList.add('driving');releasePedals();showControls();
         engine.start();
         message((touchUI?'Поехали! Справа педали: держи «Газ», чтобы ехать, и «Тормоз», чтобы остановиться или ехать назад. Слева руль: тяни его пальцем вбок.':'Поехали! W — газ, S — тормоз и назад, A и D — руль, E — выйти.')+(T.trailer&&st.trailer.owned&&!car.hitched?' Подъедь задом к прицепу, чтобы прицепить.':'')+(T.loader?' Ковш: ▼ опустить и набрать землю, ▲ поднять с землёй, «Высыпать»'+(touchUI?' — высыпать.':' (G) — высыпать. Клавиши F и R — вниз и вверх.'):''));
         render(true);
@@ -720,7 +778,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     function axle(o,width,along,half,load){
         const s=Math.sin(o.yaw),c=Math.cos(o.yaw);
         for(const side of [-1,1]){
-            const x=o.x+along*s+side*.36*width,z=o.z+along*c-side*.36*width;
+            const x=o.x+along*s+side*c*.36*width,z=o.z+along*c-side*s*.36*width;
             trail.wheel(along+':'+side,x,z,o.yaw,half,load,car.v<0?-1:1,side,car.v);
         }
     }
@@ -830,11 +888,13 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         return moved;
     }
     // Где сидит житель: сиденье трактора в мире.
+    let respond=driverResponse();
     const seatV=new THREE.Vector3();
     function seat(){
         seatV.set(T.seat.x,T.seat.y,T.seat.z);tractor.localToWorld(seatV);
         const sp=springs[st.drive];
-        return {x:seatV.x,z:seatV.z,y:seatV.y,yaw:cur.yaw,pitch:sp.pitch+sway.pitch,roll:sp.roll+sway.roll};
+        return {x:seatV.x,z:seatV.z,y:seatV.y,yaw:cur.yaw,pitch:sp.pitch+sway.pitch,roll:sp.roll+sway.roll,
+            roadY:seatV.y-sway.y,steer:car.steer,accel:car.accel,lateral:car.v*car.yawRate,loader:!!T.loader};
     }
     // Нажали на трактор/прицеп/табличку пешком — то же, что кнопка.
     function tap(ray){
@@ -848,7 +908,11 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(o===trailer){message(st.load.length?'В прицепе '+st.load.length+' из '+R.capacity+'. Вези на свалку за городом.':'Прицеп пустой. Прицепи его к трактору.');return true;}
         return false;
     }
-    api={update,seat,tap,offer,enter,exit,openShop,
+    function poseDriver(person,dt){
+        const s=seat();
+        poseTractorDriver(person,s,respond(s,dt),dt);
+    }
+    api={update,seat,poseDriver,tap,offer,enter,exit,openShop,
         get driving(){return driving;},get speed(){return car.v;},get shake(){return car.shake;},get hitched(){return car.hitched;},
         get state(){return st;},rules:R,objects:{tractor:bodies.tractor,jcb:bodies.jcb,trailer,sign},blade,select,get machine(){return st.drive;},
         // для проверки: поместится ли трактор, высота земли

@@ -345,6 +345,18 @@ function guardTerrain(renderer,materials,shadows,useCompact){
 // textures + either the baked canopy on phones or a directional shadow map.
 // Keep the same meshes, height edits,
 // painting, holes, selection, and shoreline on both sides of the plot.
+// A broken, sunlit lip and occluded base, using the existing terrain mask
+// and local dirt noise on both the phone and full-detail paths.
+const pitShading=`
+    vec3 cutSoil(vec3 base,vec4 bed,vec2 local,float grain){
+        if(bed.r>.5||bed.b<.15)return base;
+        float r=length(local)*(1.+.14*grain);
+        float rim=smoothstep(.23,.34,r)*(1.-smoothstep(.34,.46,r));
+        float depth=(1.-smoothstep(.055,.36,r))*(.63+.31*bed.b);
+        vec3 earth=vec3(.046,.021,.01)*(1.+.46*grain);
+        return mix(base,earth,depth)+rim*vec3(.047,.025,.008);
+    }
+`;
 function compactTerrain(THREE,{valley,world,paint,dirt,sandAtlas,sandMask,bedMap,overlay,
     trailDistanceShader,groveMaskShader,shade,level,wet={value:0},wetFocus={value:new THREE.Vector3()}}){
     const origin=new THREE.Vector4(valley.x-.5,valley.z-.5,valley.width-1,valley.depth-1);
@@ -369,7 +381,7 @@ function compactTerrain(THREE,{valley,world,paint,dirt,sandAtlas,sandMask,bedMap
                 float cliffSide=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));
                 terrainShape=vec4(min(trail,3.),1.-normal.y,grove,cliffSide);
             `);
-            shader.fragmentShader=paint.photos.shader+sandSurfaceShader+cliffShader+varyings+`
+            shader.fragmentShader=paint.photos.shader+sandSurfaceShader+cliffShader+pitShading+varyings+`
                 uniform vec4 valleyRect;
                 uniform float riverY,compactWet;
                 uniform sampler2D grassPhoto,dirtPhoto;
@@ -414,6 +426,7 @@ function compactTerrain(THREE,{valley,world,paint,dirt,sandAtlas,sandMask,bedMap
                     float rows=sin(dot(soilXZ,vec2(cos(angle),sin(angle)))*20.94);
                     vec3 soil=vec3(.155,.076,.038)*(1.+detail*.62+rows*.15*bed.r);
                     diffuseColor.rgb=mix(diffuseColor.rgb,soil,smoothstep(.29,.59,max(cover.r,cover.a)));
+                    diffuseColor.rgb=cutSoil(diffuseColor.rgb,bed,local,detail);
                 `:''}
                 if(compactWet>.001){
                     float soilWet=compactWet*(.92+.08*sin(soilXZ.x*.8+soilXZ.y*.71));
