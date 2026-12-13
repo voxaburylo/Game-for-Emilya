@@ -705,17 +705,16 @@ async function play() {
     renderer.shadowMap.enabled=!mobile;
     renderer.shadowMap.type=THREE.PCFSoftShadowMap;
     host.append(renderer.domElement);
-    // Final grade for the whole picture: a touch more colour and depth, plus a soft vignette.
-    if(!mobile)renderer.domElement.style.filter='saturate(1.1) contrast(1.05)';
+    // Use the same tone curve on every device, without an extra CSS colour pass.
     const vignette=document.createElement('div');
-    vignette.style.cssText='position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,transparent 55%,rgba(20,30,20,.28) 100%)';
+    vignette.style.cssText='position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,transparent 55%,rgba(20,30,20,.15) 100%)';
     host.append(vignette);
     const scene = new THREE.Scene();
     const sky = new THREE.CubeTextureLoader().setPath('../district/textures/').load(
         ['east','west','up','down','south','north'].map(face=>'district_terrain_sky_'+face+'.jpg'));
     sky.colorSpace=THREE.SRGBColorSpace;
-    scene.background = sky;
-    scene.fog = new THREE.Fog(0xbdd9e3,mobile?36:64,mobile?61:95);
+    scene.add(createHorizon(THREE,sky));
+    scene.fog = new THREE.Fog(0xc8dfe6,mobile?24:40,mobile?61:95);
     const camera = new THREE.PerspectiveCamera(52, 1, .12, 175);
     function resize() {
         graphics.resize();
@@ -825,7 +824,9 @@ async function play() {
             diffuseColor.rgb*=mix(vec3(.86,.95,.80),vec3(1.10,1.04,.86),smoothstep(.32,.68,macro));
 `;
     // Земля усадьбы в районе красится так же, как лес вокруг (код ниже, у outsideMaterial).
-    const wildFloor={floor:{value:null},path:{value:null}};
+    // Forest trails and garden dirt both use ground-dirt.webp. Share
+    // paint_dirt so the shadowed plot fits a 16-sampler fragment stage.
+    const wildFloor={value:null};
     const wildGroundShader=()=>`
             float weathering=texture2D(soilDetail,soilXZ*.073).r-.5;
             float stone=smoothstep(.29,.53,incline+max(terrainPoint.y-35.,0.)*.015+weathering*.14);
@@ -847,9 +848,9 @@ ${groveShader}
         shader.uniforms.soilArt={value:soilArt};shader.uniforms.soilStroke={value:soilStroke};
         shader.uniforms.soilDetail={value:grain};shader.uniforms.bedMap={value:bedMap};
         paint.apply(shader);
-        shader.uniforms.forestFloor=wildFloor.floor;shader.uniforms.forestPath=wildFloor.path;
+        shader.uniforms.forestFloor=wildFloor;
         shader.vertexShader='attribute float soilChurn;varying float disturbedDepth;varying vec2 soilXZ;varying float landY,landIncline,landCliff;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;disturbedDepth=soilChurn;landY=position.y;landIncline=1.-normal.y;landCliff=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
-        shader.fragmentShader=trailSurfaceShader+riverSandShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D bedMap;varying vec2 soilXZ;varying float landY,landIncline,landCliff;uniform sampler2D forestFloor,forestPath;const vec3 meadowMean=vec3(.157,.261,.072);\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.fragmentShader=trailSurfaceShader+riverSandShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D bedMap;varying vec2 soilXZ;varying float landY,landIncline,landCliff;uniform sampler2D forestFloor;const vec3 meadowMean=vec3(.157,.261,.072);\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
             float turfMask;
             vec2 valleyUV=(soilXZ-vec2(${vx0.toFixed(1)},${vz0.toFixed(1)}))/vec2(${(valley.width-1).toFixed(1)},${(valley.depth-1).toFixed(1)});
@@ -954,6 +955,8 @@ ${paint.bedShader}
     if(!groups.has('wild_bush'))groups.set('wild_bush',[]);
     // Leaf and blade edges are cut out of textures that carry leaf colour under the
     // cut, so the smaller mip levels stay green and distant crowns stay steady.
+    // Only use coverage on a genuinely multisampled WebGL2 drawing buffer.
+    const leafCoverage=renderer.capabilities.isWebGL2&&renderer.getContext().getContextAttributes()?.antialias;
     const cutout=(map,side=THREE.DoubleSide)=>new THREE.MeshLambertMaterial({map,side,alphaTest:.4});
     const breeze={value:0},sunView={value:new THREE.Vector3(0,1,0)};
     // Physical contact with the forest: trunks and rocks are solid, bushes bend away
@@ -1101,7 +1104,8 @@ ${paint.bedShader}
         const positions=model.getAttribute('position'),bottom=model.boundingBox.min.y;
         if(type!=='wild_rock'){
             const flex=isTree?'.27*smoothstep(2.,9.,position.y)':'.16*pow(max(0.,position.y-('+bottom.toFixed(5)+')),2.)';
-            mesh.material.customProgramCacheKey=()=>'contact-wind:'+type+flex;
+            mesh.material.alphaToCoverage=leafCoverage;
+            mesh.material.customProgramCacheKey=()=>'contact-wind:'+type+flex+leafCoverage;
             mesh.material.onBeforeCompile=shader=>{
                 fieldWind.bend(shader,flex,false);
                 shader.uniforms.windTime=breeze;shader.uniforms.walker=walker;shader.uniforms.treeBump=treeBump;
@@ -1110,10 +1114,10 @@ ${paint.bedShader}
                     :'{vec2 away=instanceMatrix[3].xz-walker.xz;float d=length(away);float near=1.-smoothstep(.15,1.05,d);if(near>0.){vec2 dir=away/max(d,.05);transformed.xz+=dir*crown*near*.38;transformed.y-=crown*near*.12;}}';
                 const sway=isTree?'float crown=smoothstep(2.,9.,position.y);':'float crown=smoothstep(0.,.9,position.y);';
                 shader.vertexShader='uniform float windTime;uniform vec3 walker;uniform vec4 treeBump;varying float leafHeight;varying vec3 leafTint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-                    '#include <begin_vertex>\n'+sway+touch+'\nleafHeight=crown;float seed=fract(sin(dot(instanceMatrix[3].xz,vec2(12.9898,78.233)))*43758.5453);leafTint=mix(vec3(.90,1.,.86),vec3(1.08,1.02,.82),seed);');
+                    '#include <begin_vertex>\n'+sway+touch+'\nleafHeight=crown;float seed=fract(sin(dot(instanceMatrix[3].xz,vec2(12.9898,78.233)))*43758.5453);leafTint=mix(vec3(.83,1.,1.14),vec3(1.06,1.02,.92),seed);');
                 shader.fragmentShader='varying float leafHeight;varying vec3 leafTint;\n'+shader.fragmentShader
                     .replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=leafTint*mix(.62,1.08,leafHeight);')
-                    .replace('#include <opaque_fragment>','outgoingLight+=diffuseColor.rgb*vec3(.20,.24,.08)*leafHeight;\n#include <opaque_fragment>');
+                    .replace('#include <opaque_fragment>','outgoingLight+=diffuseColor.rgb*vec3(.16,.21,.18)*leafHeight;\n#include <opaque_fragment>');
                 if(!isTree){
                     // Two-sided plants keep the upward light on their backs without
                     // duplicating every face or changing the wind deformation.
@@ -1144,6 +1148,16 @@ ${paint.bedShader}
                             if(noise<clearView)discard;
                         }
                     `);
+                }
+                if(leafCoverage){
+                    // Keep cutouts in the opaque pass. Three r160 resets the
+                    // output alpha to one there, so restore it after the chunk.
+                    shader.fragmentShader=shader.fragmentShader
+                        .replace('#include <alphatest_fragment>',`
+                            float penumbra=clamp(.55*fwidth(diffuseColor.a),.035,.36);
+                            float leafMask=smoothstep(alphaTest-penumbra,alphaTest+penumbra,diffuseColor.a);
+                            if(leafMask<=0.)discard;`)
+                        .replace('#include <opaque_fragment>','#include <opaque_fragment>\ngl_FragColor.a=leafMask;');
                 }
                 // A picked bilberry bush shows the next row of the plant atlas: the same bush without berries.
                 if(type==='wild_berry')shader.vertexShader='attribute float picked;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nvMapUv.y-=picked*'+(1/6).toFixed(6)+';');
@@ -1192,19 +1206,23 @@ ${paint.bedShader}
     const outsideMaterial=new THREE.MeshLambertMaterial({map:land.material.map});
     const [forestFloor,forestPath]=await Promise.all([texture('models/ground-forest.webp'),texture('models/ground-dirt.webp')]);
     for(const t of [forestFloor,forestPath])t.wrapS=t.wrapT=THREE.RepeatWrapping;
-    wildFloor.floor.value=forestFloor;wildFloor.path.value=forestPath;
+    wildFloor.value=forestFloor;
     // The dense forest (frontier.js grove and trails): leaf litter under the trees and
     // earth footpaths, computed from the same curves that keep trees off the paths.
     const g=field.grove;
+    const trailDistanceShader=`
+            float pz=soilXZ.y,px=soilXZ.x,trail=1e3;
+${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz',n=x=>x.toFixed(3);
+    return `            if(${u}>${n(t.from)}&&${u}<${n(t.to)})trail=min(trail,abs(${v}-(${n(t.c)}+${n(t.a1)}*sin(${u}*${n(t.f1)}+${n(t.p1)})+${n(t.a2)}*sin(${u}*${n(t.f2)}+${n(t.p2)})))/length(vec2(1.,${n(t.a1*t.f1)}*cos(${u}*${n(t.f1)}+${n(t.p1)})+${n(t.a2*t.f2)}*cos(${u}*${n(t.f2)}+${n(t.p2)}))));`;}).join('\n')}
+`;
     const groveShader=`
             float gd=length((soilXZ-vec2(${g.cx}.,${g.cz}.))/vec2(${g.rx}.,${g.rz}.))+.10*sin(soilXZ.x*.21+soilXZ.y*.13)+.07*sin(soilXZ.y*.31-soilXZ.x*.17);
             float grove=1.-smoothstep(.82,1.,gd);
             // «Грибная гора» (frontier.js mushroomMount): лесная подстилка на склонах до границы леса.
             float mountD=length(soilXZ-vec2(${field.mushroomMount.x}.,${field.mushroomMount.z}.))/${field.mushroomMount.r}.+.06*sin(soilXZ.x*.23+soilXZ.y*.17);
             grove=max(grove,.8*(1.-smoothstep(.74,.96,mountD))*(1.-smoothstep(35.,39.,terrainPoint.y)));
-            float pz=soilXZ.y,px=soilXZ.x,trail=1e3;
-${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz',n=x=>x.toFixed(3);
-    return `            if(${u}>${n(t.from)}&&${u}<${n(t.to)})trail=min(trail,abs(${v}-(${n(t.c)}+${n(t.a1)}*sin(${u}*${n(t.f1)}+${n(t.p1)})+${n(t.a2)}*sin(${u}*${n(t.f2)}+${n(t.p2)})))/length(vec2(1.,${n(t.a1*t.f1)}*cos(${u}*${n(t.f1)}+${n(t.p1)})+${n(t.a2*t.f2)}*cos(${u}*${n(t.f2)}+${n(t.p2)}))));`;}).join('\n')}
+
+${trailDistanceShader}
             if(grove>.001||trail<3.){
                 float litterMix=smoothstep(.3,.7,texture2D(soilDetail,soilXZ*.05+.7).r);
                 vec3 litter=mix(texture2D(forestFloor,soilXZ*.33).rgb,texture2D(forestFloor,vec2(-soilXZ.y,soilXZ.x)*.23+.4).rgb,litterMix);
@@ -1212,17 +1230,17 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
                 groundColor=mix(groundColor,litter*vec3(.70,.84,.58),grove*mix(.45,.8,litterMix)*(1.-stone));
                 float edge=.74+.48*texture2D(soilDetail,soilXZ*.21).r+.16*(texture2D(soilDetail,soilXZ*1.6).r-.5);
                 float path=1.-smoothstep(edge*.75,edge,trail);
-                vec3 pathDirt=mix(texture2D(forestPath,soilXZ*.4).rgb,texture2D(forestPath,vec2(soilXZ.y,-soilXZ.x)*.27+.3).rgb,litterMix);
+                vec3 pathDirt=mix(texture2D(paint_dirt,soilXZ*.4).rgb,texture2D(paint_dirt,vec2(soilXZ.y,-soilXZ.x)*.27+.3).rgb,litterMix);
                 pathDirt=trailSurface(pathDirt,soilXZ,path,litterMix,1.-path);
                 groundColor=mix(groundColor,pathDirt*1.08,path*.9*(1.-stone));
             }`;
     outsideMaterial.onBeforeCompile=shader=>{
         Object.assign(shader.uniforms,{soilDetail:{value:grain},
-            sandAtlas:{value:sandAtlas},sandMask:{value:sandMask},forestFloor:{value:forestFloor},forestPath:{value:forestPath}});
+            sandAtlas:{value:sandAtlas},sandMask:{value:sandMask},forestFloor:{value:forestFloor},paint_dirt:{value:forestPath}});
         paint.applyLawn(shader);
         shader.vertexShader='varying vec3 terrainPoint;varying float incline,cliffSide;\n'+shader.vertexShader.replace('#include <begin_vertex>',
             '#include <begin_vertex>\nterrainPoint=position;incline=1.-normal.y;cliffSide=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
-        shader.fragmentShader=trailSurfaceShader+riverSandShader+'uniform sampler2D forestFloor,forestPath;const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.fragmentShader=trailSurfaceShader+riverSandShader+'uniform sampler2D forestFloor,paint_dirt;const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             vec2 soilXZ=terrainPoint.xz;
             vec2 span=vec2(${valley.width-1}.0,${valley.depth-1}.0);
             vec2 homeUV=(soilXZ-vec2(${vx0},${vz0}))/span;
@@ -1258,6 +1276,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         `);
     };
     light.applyTerrain(outsideMaterial);
+    const checkTerrain=guardTerrain(renderer,[land.material,outsideMaterial],sun.castShadow,
+        compactTerrain(THREE,{valley,world,paint,grain,sandAtlas,sandMask,bedMap,overlay,trailDistanceShader,level:riverLevel}));
     const wilderness=frontierScene(field,scene,mobile,templates,await texture('map-sprites.png'),outsideMaterial,earth,treeMeshes,treeSlots,water.material);
     // Real grass blades around the resident, out in the wild (not on paths, roads, water or rock).
     // On the home plot the blades grow on the painted lawn only: not on beds, paths,
@@ -1282,7 +1302,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const y=ground(x,z);
         if(y<riverLevel+.3||y>36)return 0;
         // Thin the meadow into sparse fringe tufts before it reaches bare sand.
-        lawn*=clamp((sandMargin(x,z,y)+.32)*1.13,0,1);
+        const grassEdge=clamp((sandMargin(x,z,y)-.15)/.8,0,1);
+        lawn*=grassEdge*grassEdge*(3-2*grassEdge);
         if(!lawn)return 0;
         const slope=Math.hypot(ground(x+1,z)-ground(x-1,z),ground(x,z+1)-ground(x,z-1))/2;
         if(slope>.9)return 0;
@@ -1633,7 +1654,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const decor=createDecor(THREE,{earth,cottage,menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});let landscapeRevision=-1;
     const updateBuiltGrid=overlay.builtGrid(scene,earth,ground);
-    const updateBank=createBankFoliage(THREE,scene,bankPlantPatch(world,earth,ground,wilderness.chunks),shadeMaterial,ground);
+    const updateBank=createBankFoliage(THREE,scene,bankPlantPatch(world,earth,ground,wilderness.chunks),shadeMaterial,ground,sun);
     const updateClumps=createTurnedSoil(THREE,scene,earth,ground);
     const plants=createGardenPlants(THREE,scene,world,ground,earth);
     const soilVisual=gardenSoilVisuals(scene,earth,land,bedPixels,bedMap,world,ground,undergrowth);
@@ -2323,7 +2344,12 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         // Карта и рыбалка рисуют собственную сцену. Их кадры не влияют на качество основного мира.
         const worldPaused=!!document.querySelector('#district-map[open]')||!!globalThis.FishingGame?.open_;
         graphics.pace(dt,worldPaused);
-        if(!worldPaused){diag?.mark('camera');drawWorld();diag?.frame();}
+        if(!worldPaused){
+            diag?.mark('camera');
+            drawWorld();
+            checkTerrain();
+            diag?.frame();
+        }
         requestAnimationFrame(frame);
     }
     if(lost)return;

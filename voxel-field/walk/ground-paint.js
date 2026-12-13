@@ -193,7 +193,8 @@ ${lawnShader}
         const d=mask.image.data,k=4*(j*W+i);
         return Math.max(d[k],d[k+1],d[k+2],d[k+3])/255;
     }
-    return {ready,update,shader,lawnShader,applyLawn,normalShader,bedShader,apply,cover};
+    return {ready,update,shader,lawnShader,applyLawn,normalShader,bedShader,apply,cover,
+        get grassPhoto(){return uniforms.paint_grass;},mask:uniforms.groundPaint};
 }
 
 // Ground-anchored details shared by the valley, forest trails and dirt roads.
@@ -247,3 +248,98 @@ vec3 trailSurface(vec3 base,vec2 worldPos,float cover,float grit,float verge){
     return mix(base,dirt,cover*nearFade);
 }
 `;
+
+// Three r160 assigns one sampler slot per uniform, even for aliases of the
+// same texture. Full terrain uses 15 slots at home, 9 in the streamed world,
+// plus one directional shadow. Stay within the fragment-stage limit, not
+// MAX_COMBINED_TEXTURE_IMAGE_UNITS. Check the actual link result too: drivers
+// can reject a shader independently of the advertised texture count.
+function guardTerrain(renderer,materials,shadows,useCompact){
+    const fits=renderer.capabilities.maxTextures>=(shadows?16:15);
+    let compact=false;
+    function switchOnce(){
+        compact=true;
+        materials.forEach((material,i)=>{
+            useCompact(material,i===0);
+            material.needsUpdate=true;
+        });
+    }
+    if(!fits)switchOnce();
+    return ()=>{
+        if(compact)return;
+        for(const material of materials){
+            const program=renderer.properties.get(material).currentProgram;
+            if(program?.diagnostics?.runnable===false){
+                switchOnce();
+                return;
+            }
+        }
+    };
+}
+
+// Emergency material for small WebGL1 GPUs and shader link failures. Seven
+// textures + a possible shadow map. Keep the same meshes, height edits,
+// painting, holes, selection, and shoreline on both sides of the plot.
+function compactTerrain(THREE,{valley,world,paint,grain,sandAtlas,sandMask,bedMap,overlay,trailDistanceShader,level}){
+    const origin=new THREE.Vector4(valley.x-.5,valley.z-.5,valley.width-1,valley.depth-1);
+    const bounds=new THREE.Vector4(world.x-.5,world.z-.5,world.width,world.depth);
+    return (material,home)=>{
+        material.customProgramCacheKey=()=>home?'compact-plot':'compact-frontier';
+        material.onBeforeCompile=shader=>{
+            Object.assign(shader.uniforms,{valleyRect:{value:origin},riverY:{value:level},
+                sandAtlas:{value:sandAtlas},sandMask:{value:sandMask},soilDetail:{value:grain},
+                grassPhoto:paint.grassPhoto});
+            if(home)Object.assign(shader.uniforms,{plotBounds:{value:bounds},bedMap:{value:bedMap},groundPaint:paint.mask});
+            // Sample path distance at vertices to keep the directions of
+            // forest trails without adding any more texture lookups.
+            const varyings='varying vec3 terrainPos; varying vec2 terrainShape;\n';
+            shader.vertexShader=varyings+shader.vertexShader.replace('#include <begin_vertex>',`
+                #include <begin_vertex>
+                terrainPos=position;
+                vec2 soilXZ=position.xz;
+                ${trailDistanceShader}
+                terrainShape=vec2(min(trail,3.),1.-normal.y);
+            `);
+            shader.fragmentShader=riverSandShader+varyings+`
+                uniform vec4 valleyRect;
+                uniform float riverY;
+                uniform sampler2D grassPhoto;
+                ${home?'uniform vec4 plotBounds; uniform sampler2D bedMap,groundPaint;':''}
+            `+shader.fragmentShader.replace('#include <map_fragment>',`
+                vec2 soilXZ=terrainPos.xz;
+                vec2 valleyUV=(soilXZ-valleyRect.xy)/valleyRect.zw;
+                vec2 edgeUV=clamp(valleyUV,0.,1.);
+                float outside=smoothstep(0.,5.,length((valleyUV-edgeUV)*valleyRect.zw));
+                vec3 base=texture2D(map,vec2(edgeUV.x,1.-edgeUV.y)).rgb;
+                base=mix(base,vec3(.157,.261,.072),outside);
+                float h=terrainPos.y-riverY;
+                float margin=h-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
+                vec2 shore=mix(texture2D(sandMask,edgeUV).rg,clamp(vec2((margin+1.5)/3.,(h+.45)/1.45),0.,1.),outside);
+                float detail=texture2D(soilDetail,soilXZ*.47).r-.5;
+                vec3 grass=texture2D(grassPhoto,soilXZ*.43).rgb;
+                float turf=smoothstep(.004,.05,base.g-max(base.r*.92,base.b));
+                base*=mix(1.,clamp(dot(grass,vec3(4.45,14.96,1.51)),.45,1.65),turf*.68);
+                float track=1.-smoothstep(.38,1.32,terrainShape.x+.21*detail);
+                base=mix(base,vec3(.245,.148,.076),outside*track);
+                float stone=smoothstep(.28,.54,terrainShape.y+max(0.,terrainPos.y-35.)*.015);
+                base=mix(base,vec3(.27,.24,.20),outside*stone);
+                base=mix(base,vec3(.81,.84,.83),outside*smoothstep(43.,54.,terrainPos.y)*(1.-terrainShape.y));
+                diffuseColor.rgb=riverSand(base,soilXZ,shore)*(1.+detail*.27);
+                ${home?`
+                    vec2 cell=soilXZ-plotBounds.xy;
+                    vec2 local=fract(cell)-.5;
+                    vec4 bed=texture2D(bedMap,(floor(cell)+.5)/plotBounds.zw);
+                    if(bed.g>.5&&dot(local,local)<.19*.19)discard;
+                    vec4 cover=texture2D(groundPaint,cell/plotBounds.zw);
+                    vec3 path=mix(vec3(.29,.185,.092),vec3(.34,.30,.24),cover.b);
+                    diffuseColor.rgb=mix(diffuseColor.rgb,path*(1.+detail*.45),smoothstep(.16,.73,cover.g+cover.b));
+                    float angle=(bed.b-.5)*6.2831853;
+                    float rows=sin(dot(soilXZ,vec2(cos(angle),sin(angle)))*20.94);
+                    vec3 soil=vec3(.155,.076,.038)*(1.+detail*.62+rows*.15*bed.r);
+                    diffuseColor.rgb=mix(diffuseColor.rgb,soil,smoothstep(.29,.59,max(cover.r,cover.a)));
+                `:''}
+            `);
+            if(home)overlay.applyShader(shader);
+        };
+    };
+}

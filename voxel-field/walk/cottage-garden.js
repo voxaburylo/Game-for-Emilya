@@ -163,15 +163,17 @@ function bankGeometry(THREE,reed){
     const hash=cottageShapes.hash;
     for(let i=0;i<(reed?17:16);i++){
         const a=i*2.39996,dx=Math.cos(a),dz=Math.sin(a),variation=hash(i,23,5);
-        const reach=(reed?.24:.32)+.25*variation, height=(reed?.65:.33)+.29*hash(i,7,2);
-        const w=(reed?.032:.049)+.02*variation,root=.04+.10*variation;
+        const reach=(reed?.29:.32)+.25*variation, height=(reed?.81:.33)+.32*hash(i,7,2);
+        const w=(reed?.043:.049)+.021*variation,root=.04+.10*variation;
         const tint=[0x608545,0x829d4a,0x53763e,0x738b3b][i%4];let prev;
         for(let j=0;j<=6;j++){
             const t=j/6,span=w*(1-t*t)*(.52+.48*Math.sin(Math.PI*t));
-            const r=root+reach*t*t,y=height*t*(1.42-.52*t)-.17*variation*t*t*t;
-            const row=[vertex(dx*r-dz*span,y,dz*r+dx*span,tint,.65+.37*t),
+            const r=root+reach*t*t,y=height*t*(1.54-.60*t)-.21*variation*t*t*t;
+            const twist=.35*span*Math.sin(t*3.14+i);
+
+            const row=[vertex(dx*r-dz*span,y-twist,dz*r+dx*span,tint,.54+.64*t),
                 vertex(dx*(r-.35*span),y+.18*span,dz*(r-.35*span),tint,.83+.33*t),
-                vertex(dx*r+dz*span,y,dz*r-dx*span,tint,.70+.36*t)];
+                vertex(dx*r+dz*span,y+twist,dz*r-dx*span,tint,.58+.58*t)];
             if(prev)for(let k=0;k<2;k++)index.push(prev[k],row[k],prev[k+1],prev[k+1],row[k],row[k+1]);
             prev=row;
         }
@@ -198,20 +200,76 @@ function bankGeometry(THREE,reed){
     geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.setIndex(index);geo.computeVertexNormals();
     return geo;
 }
-function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground){
-    // A single instanced draw anchors all nearby reeds to the bank on phones.
-    const shade=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),shadeMaterial,240);
-    shade.count=0;shade.frustumCulled=false;scene.add(shade);
-    const spot=new THREE.Object3D(),up=new THREE.Vector3(0,0,1),normal=new THREE.Vector3();
-    function shadeRoots(p){
-        const {x,y,z}=p;
-        if(y<riverLevel-.12)return;
-        normal.set(ground(x-.22,z)-ground(x+.22,z),.44,ground(x,z-.22)-ground(x,z+.22)).normalize();
-        spot.quaternion.setFromUnitVectors(up,normal);
-        spot.position.set(x+.055,y+.035,z-.035);
-        spot.scale.set(p.size*1.12,p.size*.94,1);
-        spot.updateMatrix();shade.setMatrixAt(shade.count++,spot.matrix);
+// A soft footprint for phones where a second pass over the world is too
+// expensive. In UV space the root is at (.5,.25), the seed tips near .95.
+function bankShadowMap(THREE){
+    const side=96,canvas=document.createElement('canvas');
+    canvas.width=canvas.height=side;
+    const g=canvas.getContext('2d');
+    g.translate(side/2,side*.75);
+    g.scale(side,-side);
+    const contact=g.createRadialGradient(0,0,0,0,0,.24);
+    contact.addColorStop(0,'rgba(28,22,18,.72)');
+    contact.addColorStop(.46,'rgba(36,30,21,.36)');
+    contact.addColorStop(1,'rgba(42,36,27,0)');
+    g.fillStyle=contact;
+    g.fillRect(-.25,-.25,.5,.5);
+    g.lineCap='round';
+    for(let i=0;i<19;i++){
+        const tall=i<5,a=i*2.39996+.4;
+        const x=Math.cos(a)*(tall?.23:.40),y=(tall?.56:.20)+.14*Math.sin(a);
+        // Broader, fainter strokes form a penumbra around the blade.
+        for(const r of [1.9,1.35,1]){
+            g.strokeStyle='rgba(33,29,25,.09)';
+            g.lineWidth=r*(tall?.014:.032);
+            g.beginPath();g.moveTo(x*.19,0);g.quadraticCurveTo(x*.58,y*.82,x,y);g.stroke();
+            if(tall){
+                g.lineWidth=r*.034;
+                g.beginPath();g.moveTo(x*.91,y-.094);g.lineTo(x,y);g.stroke();
+            }
+        }
     }
+    const map=new THREE.CanvasTexture(canvas);
+    map.name='Bank contact and leaf penumbra';
+    return map;
+}
+
+function bankShadowPose(THREE,ground,sun){
+    const dir=new THREE.Vector3().subVectors(sun.position,sun.target.position).normalize();
+    const along=new THREE.Vector3(),across=new THREE.Vector3(),normal=new THREE.Vector3();
+    const basis=new THREE.Matrix4(),spot=new THREE.Object3D();
+    const horizontal=Math.hypot(dir.x,dir.z);
+    return (p,tall)=>{
+        const {x,y,z,size}=p;
+        normal.set(ground(x-.22,z)-ground(x+.22,z),.44,ground(x,z-.22)-ground(x,z+.22)).normalize();
+        spot.position.set(x,y+.023,z);
+        if(sun.castShadow||horizontal<.001){
+            spot.quaternion.setFromUnitVectors(across.set(0,0,1),normal);
+            spot.scale.set(size*1.12,size*.94,1);
+        }else{
+            // Project the stem parallel to the sun ray onto the local tangent
+            // plane. Limit grazing angles so the card cannot cross a whole bank.
+            along.set(-dir.x,(normal.x*dir.x+normal.z*dir.z)/normal.y,-dir.z);
+            const slope=along.length()/Math.max(.45,normal.dot(dir)/normal.y);
+            const length=size*THREE.MathUtils.clamp((tall?2.1:1.15)*slope,.88,1.60);
+            along.normalize();
+            across.crossVectors(along,normal);
+            spot.quaternion.setFromRotationMatrix(basis.makeBasis(across,along,normal));
+            spot.scale.set(size*(tall?1.10:.95),length,1);
+            spot.position.addScaledVector(along,.25*length);
+        }
+        spot.updateMatrix();
+        return spot.matrix;
+    };
+}
+
+function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground,sun){
+    const shadow=bankShadowPose(THREE,ground,sun);
+    const footprint=shadeMaterial.clone();
+    if(!sun.castShadow&&Math.hypot(sun.position.x-sun.target.position.x,sun.position.z-sun.target.position.z)>.001)
+        footprint.map=bankShadowMap(THREE);
+    const shade=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),footprint,240);
+    shade.count=0;shade.frustumCulled=false;scene.add(shade);
     const material=fieldWind.material(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),
         '.14*position.y*position.y');
     const pools={};
@@ -253,7 +311,8 @@ function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground){
             const distance=Math.hypot(p.x-x,p.z-z);
             const detailed=list&&list[0].count<cap&&distance<near&&list[0].geometry.index;
             if(!detailed&&variant==='arrowhead')continue;
-            if(distance<near+3)shadeRoots(p);
+            if(distance<near+3&&p.y>=riverLevel-.12)
+                shade.setMatrixAt(shade.count++,shadow(p,variant==='cattail'));
             if(detailed){
                 pose.scale.setScalar(p.size*(variant==='sedge'?1.25:1.6));pose.updateMatrix();
                 for(const mesh of list)mesh.setMatrixAt(mesh.count++,pose.matrix);
