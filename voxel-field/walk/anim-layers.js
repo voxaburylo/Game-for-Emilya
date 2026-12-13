@@ -154,14 +154,14 @@ function residentStride(body,scene,J,height){
         const rest=foot.getWorldPosition(V()),knee=shin.getWorldPosition(V());
         const length=thigh.getWorldPosition(V()).distanceTo(knee)+knee.distanceTo(rest);
         return {thigh,shin,foot,rest,length,offset:i*.5,goal:V(),anchor:V(),error:V(),from:V(),planted:false,
-            normal:scene.getWorldQuaternion(Q()).invert().multiply(foot.getWorldQuaternion(Q()))};
+            roll:0,stopRoll:0,bank:0,normal:scene.getWorldQuaternion(Q()).invert().multiply(foot.getWorldQuaternion(Q()))};
     });
     let ready=false,angle=0,phase=.25,speed=0,run=0,move=0,turn=0,grade=0,sink=0,flight=0;
     let scale=1,stride=1,unit=1,stance=.5,groundAt=null,stopping=0,traveling=false;
     const state={name:'idle',rate:24,phase,apply};
     function reset(){
         ready=traveling=false;speed=run=move=turn=grade=sink=flight=stopping=0;phase=.25;
-        for(const f of feet){f.planted=false;f.error.setScalar(0);}
+        for(const f of feet){f.planted=false;f.bank=f.roll=f.stopRoll=0;f.error.setScalar(0);}
     }
     function advance(dt,support,airborne=false){
         body.getWorldPosition(root);scene.getWorldQuaternion(model);
@@ -188,7 +188,7 @@ function residentStride(body,scene,J,height){
             // Place the free foot first, then bring the supporting one home.
             stopping=.36;
             for(const f of feet){
-                f.from.copy(f.goal);f.delay=f.planted?.155:0;f.error.setScalar(0);
+                f.from.copy(f.goal);f.stopRoll=f.roll;f.delay=f.planted?.155:0;f.error.setScalar(0);
             }
         }
         traveling=active;
@@ -234,26 +234,43 @@ function residentStride(body,scene,J,height){
         target.add(f.error);
         const y=groundAt?groundAt(target.x,target.z):base;
         const surface=clamp(y-base,-.23*unit,.25*unit)*(1-flight);
-        let pitch=0;
+        let pitch=0,bank=0;
         if(groundAt){
             const d=.15*unit;
             const toe=groundAt(target.x+d*forward.x,target.z+d*forward.z);
-            pitch=clamp(Math.atan((y-toe)/d),-.38,.38)*(1-flight);
+            const grade=(toe-y)/d;
+            pitch=clamp(-Math.atan(grade),-.38,.38)*(1-flight);
+            // Recover the cross-slope from the root, ankle and toe samples.
+            // A straight step or a foot crossing the midline has no stable
+            // lateral plane. Keep that sole upright instead of tipping it.
+            const dx=target.x-root.x,dz=target.z-root.z;
+            const across=side.x*dx+side.z*dz;
+            if(Math.abs(across)>.045*unit&&Math.abs(grade)<.65){
+                const slope=(y-base-grade*(forward.x*dx+forward.z*dz))/across;
+                bank=Math.atan(slope)*(1-smooth(Math.abs(slope),.4,.65))*(1-flight);
+            }
         }
+        f.bank+=(bank-f.bank)*(-Math.expm1(-dt*24));
         const push=smooth(t,stance-.13,stance+.04)*(1-smooth(swing,.06,.62));
         const heel=1-smooth(Math.min(t,1-t),0,.09);
         const roll=stopping?0:(push*(.32+.42*run)-heel*.13)*move;
-        f.pitch=pitch+roll;
+        // Keep the toe-off angle through the first frame of braking.
+        // The saved ankle already includes its pivot height, so ease only
+        // the residual rotation while the foot returns to its resting spot.
+        f.roll=stopping?f.stopRoll*(1-smooth(.36-stopping,0,.14)):roll;
+        f.pitch=pitch+f.roll;
         const arc=lift*lift*(.103+.11*run)*(1+run*(.5-swing));
         const pivot=sin(roll)*(roll>0?.16:-.052);
-        target.y=root.y+f.rest.y*scale+surface+unit*(move*arc+pivot+.065*flight);
+        target.y=root.y+f.rest.y*scale/(cos(pitch)*cos(f.bank))+surface+unit*(move*arc+pivot+.065*flight);
         if(stopping)target.y=f.from.y+(target.y-unit*move*arc-f.from.y)*settle+.047*unit*sin(PI*settle);
         // Lower the pelvis far enough that each weight-bearing leg can reach.
         const joint=f.thigh.getWorldPosition(probe);
         const dx=target.x-joint.x,dz=target.z-joint.z;
         const radius=f.length*scale-.001;
         const maxY=target.y+Math.sqrt(Math.max(0,radius*radius-dx*dx-dz*dz));
-        return Math.min(0,maxY-joint.y)*(stopping?1:1-lift*lift);
+        // At rest both soles support the pelvis even though one saved
+        // phase still lies inside the swing half of the gait.
+        return Math.min(0,maxY-joint.y)*(stopping?1:1-move*lift*lift);
     }
     function bend(bone,dir,radians){
         if(Math.abs(radians)<.0001)return;
@@ -279,7 +296,7 @@ function residentStride(body,scene,J,height){
             pole.copy(forward).addScaledVector(side,f.offset?.05:-.05);
             f.foot.getWorldPosition(probe);
             fitLimb(f.thigh,f.shin,f.foot,probe.negate().add(f.goal),pole);
-            rotation.setFromAxisAngle(side,f.pitch).multiply(model).multiply(f.normal);
+            rotation.setFromAxisAngle(forward,f.bank).multiply(q.setFromAxisAngle(side,f.pitch)).multiply(model).multiply(f.normal);
             f.foot.quaternion.copy(f.foot.parent.getWorldQuaternion(inv).invert().multiply(rotation));
         }
         // The gaze leads the shoulders. Acceleration into a corner banks the

@@ -1,4 +1,4 @@
-// Велосипед и самокат: купить в «Инструментах», сесть и ездить быстрее, чем пешком.
+// Велосипед и самокат: купить в «Транспорте», сесть и ездить быстрее, чем пешком.
 // Модели: «City commute transport pack» (assetfactory, Sketchfab), облегчены (models/ride/).
 const rideKinds={
     bike:{name:'Велосипед',price:120,url:'models/ride/bike.glb',drag:1.9,acceleration:3.1,turnRate:3.5,scale:.72,walk:3.4,run:7.2,pose:'sit',seat:.97,front:.8925,rear:-.0925,radius:.334,lean:.24,shift:-.4},
@@ -6,7 +6,7 @@ const rideKinds={
 };
 // Дорога под колёсами: по асфальту, плитке и доскам быстрее всего, по грунтовке и тропе тяжелее,
 // по траве ещё медленнее, в лесной чаще совсем трудно.
-const rideSurface={stone:1,wood:1,gravel:.85,dirt:.72,carpet:.9,trail:.75,grass:.58,thicket:.42};
+const rideSurface={stone:1,wood:1,gravel:.85,dirt:.72,carpet:.9,trail:.75,grass:.58,sand:.48,thicket:.42};
 function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop}){
     const key='riverside.walk.ride.v1';
     const state={owned:{},riding:null};
@@ -20,6 +20,7 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         let kind=globalThis.walkAmbience?.surfaceAt?.(x,z)||'grass';
         if(kind==='grass'){
             if(field?.trailDistance&&field.trailDistance(x,z)<1.3)kind='trail';
+            else if(field?.height&&typeof sandMargin==='function'&&sandMargin(x,z,field.height(x,z))<0)kind='sand';
             else if(field?.groveMask&&field.groveMask(x,z)>.35)kind='thicket';
         }
         return kind;
@@ -54,7 +55,7 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
             };
         }).catch(()=>{
             delete models[id];resident.remove(g);
-            if(state.riding===id)dismount('Модель транспорта не загрузилась. Выбери её снова в инструментах.');
+            if(state.riding===id)dismount('Модель транспорта не загрузилась. Открой «Предметы → Транспорт» и выбери ещё раз.');
         });
         return g;
     }
@@ -135,7 +136,9 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
     function dismount(text){
         if(!state.riding)return;
         const m=models[state.riding];if(m){m.visible=false;m.rotation.z=0;}
-        releaseBrake();stop();state.riding=null;setLift(0);lean=pitch=0;save();refresh();
+        releaseBrake();stop();state.riding=null;setLift(0);lean=pitch=0;
+        resident.rotation.x=resident.rotation.z=0;
+        save();refresh();
         if(text)message(text);
     }
     function buy(id){
@@ -145,7 +148,7 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         if(!earth.pay(kind.price)){message('Покупка не сохранилась.');return false;}
         state.owned[id]=true;save();return true;
     }
-    // Кнопки в «Инструментах» и кнопка «Слезть» над джойстиком.
+    // Кнопки в «Транспорте» и кнопка «Слезть» над джойстиком.
     const bar=document.createElement('div');bar.id='ride-bar';bar.hidden=true;
     bar.innerHTML='<span></span><button type="button" id="ride-brake" aria-label="Тормоз" title="Тормоз (пробел)">Тормоз</button><button type="button" id="ride-exit">Слезть</button>';
     document.body.append(bar);
@@ -157,10 +160,11 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         brake.classList.remove('held');
     }
     brake.onpointerdown=e=>{
-        if(brakePointer!==null||e.button!==0)return;
+        if(!state.riding||brakePointer!==null||e.button!==0)return;
         e.preventDefault();
+        try{brake.setPointerCapture(e.pointerId);}
+        catch(error){if(error.name==='NotFoundError')return;throw error;}
         brakePointer=e.pointerId;
-        brake.setPointerCapture(e.pointerId);
         brake.classList.add('held');
     };
     brake.onpointerup=brake.onpointercancel=brake.onlostpointercapture=e=>{
@@ -205,7 +209,10 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         if(state.riding)bar.querySelector('span').textContent=(state.riding==='bike'?'🚲 ':'🛴 ')+rideKinds[state.riding].name;
     }
     refresh();
-    if(state.riding)model(state.riding).visible=true;
+    if(state.riding){
+        roadName=surfaceAt(lastX,lastZ);road=rideSurface[roadName]??.6;
+        model(state.riding).visible=true;
+    }
     return {
         get riding(){return state.riding;},
         get braking(){return !!state.riding&&(space||brakePointer!==null);},
@@ -214,7 +221,12 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         gait(){
             const k=rideKinds[state.riding];if(!k)return null;
             const fit=typeof Skills!=='undefined'?Skills.bonus('sport'):1,f=road*fit;
-            return {grade:Math.sin(pitch),drag:k.drag,acceleration:k.acceleration,turnRate:k.turnRate,walk:k.walk*Math.max(.75,f),run:Math.max(2.2,k.run*f)};
+            // Surface transitions are smoothed by update(). Loose soil slows
+            // a free wheel, but also gives less grip for braking and steering.
+            const loose=1-road;
+            return {grade:Math.sin(pitch),drag:k.drag*(1+.8*loose),
+                acceleration:k.acceleration*(1-.62*loose),brake:9*(1-.42*loose),
+                turnRate:k.turnRate*(1-.5*loose),walk:k.walk*Math.max(.75,f),run:Math.max(2.2,k.run*f)};
         },
         get road(){return roadName;},
         pose(){return rideKinds[state.riding]?.pose||'idle';},
@@ -249,7 +261,9 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
             const offset=falling?0:clamp(axleHeight-p.y,-.12,.24);
             m.position.y=offset/(resident.scale.y*Math.cos(pitch));
             m.scale.setScalar(1/resident.scale.x);
-            const meters=moved<3?moved/Math.cos(pitch):0;
+            // Pitch is visually damped. Rolling distance follows the slope
+            // under the wheels even during the first few frames of a climb.
+            const meters=moved<3?moved/Math.cos(clamp(slope,-.72,.72)):0;
             const phase=spin(m.userData.parts,meters,pedaling,kind);
             ridingPose(m,kind,phase);
         }

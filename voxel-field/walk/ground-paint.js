@@ -314,24 +314,30 @@ function fitsFullTerrain(renderer,shadows){
 }
 function guardTerrain(renderer,materials,shadows,useCompact){
     const fits=fitsFullTerrain(renderer,shadows);
+    // A culled mesh keeps its previous program until its next draw. Don't
+    // report that stale link failure as a second failure of the fallback.
+    const replaced=new WeakSet();
     let compact=false;
     function switchOnce(){
         compact=true;
         materials.forEach((material,i)=>{
+            const previous=renderer.properties.get(material).currentProgram;
+            if(previous)replaced.add(previous);
             useCompact(material,i===0);
             material.needsUpdate=true;
         });
     }
     if(!fits)switchOnce();
     return ()=>{
-        if(compact)return;
         for(const material of materials){
             const program=renderer.properties.get(material).currentProgram;
-            if(program?.diagnostics?.runnable===false){
+            if(program?.diagnostics?.runnable===false&&!replaced.has(program)){
+                if(compact)return false;
                 switchOnce();
-                return;
+                break;
             }
         }
+        return true;
     };
 }
 
@@ -340,7 +346,7 @@ function guardTerrain(renderer,materials,shadows,useCompact){
 // Keep the same meshes, height edits,
 // painting, holes, selection, and shoreline on both sides of the plot.
 function compactTerrain(THREE,{valley,world,paint,dirt,sandAtlas,sandMask,bedMap,overlay,
-    trailDistanceShader,groveMaskShader,shade,level,wet={value:0}}){
+    trailDistanceShader,groveMaskShader,shade,level,wet={value:0},wetFocus={value:new THREE.Vector3()}}){
     const origin=new THREE.Vector4(valley.x-.5,valley.z-.5,valley.width-1,valley.depth-1);
     const bounds=new THREE.Vector4(world.x-.5,world.z-.5,world.width,world.depth);
     return (material,home)=>{
@@ -349,7 +355,7 @@ function compactTerrain(THREE,{valley,world,paint,dirt,sandAtlas,sandMask,bedMap
             Object.assign(shader.uniforms,{compactWet:wet,valleyRect:{value:origin},riverY:{value:level},
                 sandAtlas:{value:sandAtlas},sandMask:{value:sandMask},dirtPhoto:{value:dirt},
                 grassPhoto:paint.grassPhoto});
-            if(home)Object.assign(shader.uniforms,{plotBounds:{value:bounds},bedMap:{value:bedMap},groundPaint:paint.mask});
+            if(home)Object.assign(shader.uniforms,{wetFocus,plotBounds:{value:bounds},bedMap:{value:bedMap},groundPaint:paint.mask});
             // Sample path distance at vertices to keep the directions of
             // forest trails without adding any more texture lookups.
             const varyings='varying vec3 terrainPos; varying vec4 terrainShape;\n';
@@ -367,17 +373,16 @@ function compactTerrain(THREE,{valley,world,paint,dirt,sandAtlas,sandMask,bedMap
                 uniform vec4 valleyRect;
                 uniform float riverY,compactWet;
                 uniform sampler2D grassPhoto,dirtPhoto;
-                ${home?'uniform vec4 plotBounds; uniform sampler2D bedMap,groundPaint;':''}
+                ${home?'uniform vec3 wetFocus; uniform vec4 plotBounds; uniform sampler2D bedMap,groundPaint;':''}
             `+shader.fragmentShader.replace('#include <map_fragment>',`
                 vec2 soilXZ=terrainPos.xz;
                 vec2 valleyUV=(soilXZ-valleyRect.xy)/valleyRect.zw;
                 vec2 edgeUV=clamp(valleyUV,0.,1.);
                 float outside=smoothstep(0.,5.,length((valleyUV-edgeUV)*valleyRect.zw));
-                vec3 base=texture2D(map,vec2(edgeUV.x,1.-edgeUV.y)).rgb;
+                vec3 base=texture2D(map,sandMirror(vec2(valleyUV.x,1.-valleyUV.y))).rgb;
                 base=mix(base,vec3(.157,.261,.072),outside);
                 float h=terrainPos.y-riverY;
-                float margin=h-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
-                vec2 shore=mix(texture2D(sandMask,edgeUV).rg,clamp(vec2((margin+1.5)/3.,(h+.45)/1.45),0.,1.),outside);
+                vec2 shore=shoreMix(soilXZ,h,edgeUV,outside);
                 // One dirt sample supplies the trail, crumbled soil and sand
                 // breakup. The texture is sRGB, so work with its linear red.
                 vec3 dirt=terrainPhoto(dirtPhoto,soilXZ*.40);
@@ -399,7 +404,8 @@ function compactTerrain(THREE,{valley,world,paint,dirt,sandAtlas,sandMask,bedMap
                 ${home?`
                     vec2 cell=soilXZ-plotBounds.xy;
                     vec2 local=fract(cell)-.5;
-                    vec4 bed=texture2D(bedMap,(floor(cell)+.5)/plotBounds.zw);
+                    vec2 bedUV=(floor(cell)+.5)/plotBounds.zw;
+                    vec4 bed=texture2D(bedMap,bedUV);
                     if(bed.g>.5&&dot(local,local)<.19*.19)discard;
                     vec4 cover=texture2D(groundPaint,cell/plotBounds.zw);
                     vec3 path=mix(earthTone,vec3(.34,.30,.24)+.22*detail,cover.b);
@@ -409,13 +415,20 @@ function compactTerrain(THREE,{valley,world,paint,dirt,sandAtlas,sandMask,bedMap
                     vec3 soil=vec3(.155,.076,.038)*(1.+detail*.62+rows*.15*bed.r);
                     diffuseColor.rgb=mix(diffuseColor.rgb,soil,smoothstep(.29,.59,max(cover.r,cover.a)));
                 `:''}
-                // The fallback reuses the bed alpha. No additional sampler on eight-unit GPUs.
                 if(compactWet>.001){
-                    diffuseColor.rgb*=mix(vec3(1.),vec3(.55,.60,.66),compactWet);
+                    float soilWet=compactWet*(.92+.08*sin(soilXZ.x*.8+soilXZ.y*.71));
+                    diffuseColor.rgb*=mix(vec3(1.),vec3(.55,.60,.66),soilWet);
                     ${home?`
-                        float pool=smoothstep(.29,.58,compactWet*bed.a+detail*.08);
-                        if(bed.r<.5&&terrainShape.y<.018)
+                        float rainRange=distance(soilXZ,wetFocus.xz);
+                        if(rainRange<10. && bed.r<.5 && terrainShape.y<.018){
+                            // Same bilinear basin as the full terrain, reusing the centre tap.
+                            vec2 stepUV=sign(local)/plotBounds.zw;
+                            float basin=mix(mix(bed.a,texture2D(bedMap,bedUV+vec2(stepUV.x,0.)).a,abs(local.x)),
+                                mix(texture2D(bedMap,bedUV+vec2(0.,stepUV.y)).a,
+                                    texture2D(bedMap,bedUV+stepUV).a,abs(local.x)),abs(local.y));
+                            float pool=smoothstep(.29,.58,compactWet*basin+detail*.08)*(1.-smoothstep(7.,10.,rainRange));
                             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.27,.38,.43),.62*pool);
+                        }
                     `:''}
                 }
             `);

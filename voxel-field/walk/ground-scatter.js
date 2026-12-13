@@ -92,6 +92,66 @@ function groundScatterTile(i,j,surface,ground){
         normals:new Float32Array(normals),indices:new Uint16Array(indices)};
 }
 
+// Furniture can be moved on bare soil without touching earth.revision.
+// Keep a two-metre spatial index. There is no per-stone scan of the catalogue,
+// and only tiles under the old and new footprints need to be repacked.
+function scatterFurniture(){
+    const records=new Map(),buckets=new Map();
+    let tick=0;
+    function visit(b,tiles,add){
+        // Nearby stones can scatter up to .40 m past their parent tile.
+        for(let j=Math.floor((b.z-b.d-.4)/2);j<=Math.floor((b.z+b.d+.4)/2);j++)
+            for(let i=Math.floor((b.x-b.w-.4)/2);i<=Math.floor((b.x+b.w+.4)/2);i++){
+                const key=i+','+j;
+                tiles.delete(key);
+                if(add){
+                    if(!buckets.has(key))buckets.set(key,new Set());
+                    buckets.get(key).add(b);
+                }else{
+                    const set=buckets.get(key);
+                    set.delete(b);
+                    if(!set.size)buckets.delete(key);
+                }
+            }
+    }
+    function sync(items,tiles,x=0,z=0){
+        if(!items?.length&&!records.size)return false;
+        tick++;
+        const before=tiles.size;
+        let count=0;
+        for(const o of items||[]){
+            if(!o.size||o.wall)continue;
+            // Radius 8.5, plus a tile and its scatter margin. Faraway rooms
+            // need no map entries, including during the first frame of a save.
+            const reach=13+.5*(o.size.x>o.size.z?o.size.x:o.size.z);
+            const dx=o.x-x,dz=o.z-z;
+            if(dx>reach||dx< -reach||dz>reach||dz< -reach)continue;
+            count++;
+            const old=records.get(o);
+            if(old&&old.x===o.x&&old.z===o.z&&old.y===o.y&&old.rot===o.rot&&
+                old.width===o.size.x&&old.depth===o.size.z){old.seen=tick;continue;}
+            if(old)visit(old,tiles,false);
+            const turned=Math.abs(Math.sin(o.rot||0))>.5;
+            const b={x:o.x,y:o.y,z:o.z,rot:o.rot,width:o.size.x,depth:o.size.z,seen:tick,
+                w:(turned?o.size.z:o.size.x)*.5+.12,d:(turned?o.size.x:o.size.z)*.5+.12};
+            records.set(o,b);visit(b,tiles,true);
+        }
+        if(count!==records.size)for(const [o,b] of records)if(b.seen!==tick){
+            visit(b,tiles,false);records.delete(o);
+        }
+        return tiles.size!==before;
+    }
+    function mask(key,surface){
+        const list=buckets.get(key);
+        if(!list)return surface;
+        return (x,z,y)=>{
+            for(const b of list)if(b.y<=y+.35&&Math.abs(b.x-x)<=b.w&&Math.abs(b.z-z)<=b.d)return null;
+            return surface(x,z,y);
+        };
+    }
+    return {sync,mask};
+}
+
 function createGroundScatter(THREE,scene,ground,surface,grain,shadowMap){
     // Packed, bounded buffers. No individual meshes, shadow casters or colliders.
     const limit=14000,geometry=new THREE.BufferGeometry();
@@ -104,6 +164,8 @@ function createGroundScatter(THREE,scene,ground,surface,grain,shadowMap){
     geometry.setIndex(index);geometry.setDrawRange(0,0);
     const material=new THREE.MeshLambertMaterial({vertexColors:true});
     const centre=new THREE.Vector3();
+    // Compact terrain skips soil-detail.jpg. Keep vertex colours at full
+    // brightness and omit both the sampler and its interpolator in that case.
     material.customProgramCacheKey=()=>grain?'scatter-grain':'scatter-plain';
     material.onBeforeCompile=shader=>{
         shader.uniforms.scatterCentre={value:centre};
@@ -111,9 +173,10 @@ function createGroundScatter(THREE,scene,ground,surface,grain,shadowMap){
             shader.uniforms.scatterGrain={value:grain};
             shader.fragmentShader='uniform sampler2D scatterGrain;varying vec2 gritUV;\n'+shader.fragmentShader.replace('#include <map_fragment>',`#include <map_fragment>
                 diffuseColor.rgb*=clamp(.24+texture2D(scatterGrain,gritUV).r*1.52,.46,1.6);`);
+            shader.vertexShader='varying vec2 gritUV;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+                gritUV=(position.xz+position.y*vec2(.68,-.81))*3.4;`);
         }
-        shader.vertexShader='varying vec2 gritUV;uniform vec3 scatterCentre;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
-            gritUV=(position.xz+position.y*vec2(.68,-.81))*3.4;
+        shader.vertexShader='uniform vec3 scatterCentre;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
             float d=distance(position.xz,scatterCentre.xz);
             transformed.y-=.18*smoothstep(scatterCentre.y-1.6,scatterCentre.y,d);`);
     };
@@ -159,11 +222,12 @@ function createGroundScatter(THREE,scene,ground,surface,grain,shadowMap){
             if(used){attr.addUpdateRange(0,attr===index?used:vertices*3);attr.needsUpdate=true;}
         }
     }
-    function update(x,z,eco,version,rolling=false){
+    const furniture=scatterFurniture();
+    function update(x,z,eco,version,rolling=false,items){
         const radius=eco?5.5:8.5;
         centre.set(x,radius,z);
         const a=Math.floor(x),b=Math.floor(z),key=a+','+b+','+radius;
-        const changed=revision!==version||key!==last;
+        const changed=furniture.sync(items,tiles,x,z)||revision!==version||key!==last;
         if(changed){
             const wanted=[],next=new Map(),reach=radius+.72;
             for(let j=Math.floor((b+.5-reach)/2);j<=Math.floor((b+.5+reach)/2);j++)
@@ -185,7 +249,7 @@ function createGroundScatter(THREE,scene,ground,surface,grain,shadowMap){
         const until=performance.now()+(eco?.75:1.4);
         for(let k=0;queue.length&&k<8;k++){
             const w=queue.shift();
-            const tile=groundScatterTile(w.i,w.j,surface,ground);
+            const tile=groundScatterTile(w.i,w.j,furniture.mask(w.k,surface),ground);
             tile.version=version;tiles.set(w.k,tile);
             if(performance.now()>=until)break;
         }

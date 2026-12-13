@@ -61,10 +61,10 @@ test('Запасной материал сохраняет тени, лунки 
     const paint={grassPhoto:{value:tex},mask:{value:tex},photos:ctx.terrainPhotos(THREE,true)};
     const overlay={applyShader(shader){shader.overlay=true;}};
     const light=ctx.createGardenLight(THREE,new THREE.Scene(),world,()=>0,new THREE.DirectionalLight());
-    const keys=new Set();
+    const keys=new Set(),wet={value:.8},wetFocus={value:new THREE.Vector3(-3,5,2)};
     for(const shadows of [true,false])for(const home of [true,false]){
         const compact=ctx.compactTerrain(THREE,{valley:world,world,paint,dirt:tex,sandAtlas:tex,sandMask:tex,
-            bedMap:tex,overlay,trailDistanceShader:'float trail=3.;',groveMaskShader:'float grove=0.;',
+            bedMap:tex,overlay,wet,wetFocus,trailDistanceShader:'float trail=3.;',groveMaskShader:'float grove=0.;',
             shade:!shadows&&light.shadeTerrain,level:4.38});
         const material=new THREE.MeshLambertMaterial({map:tex});
         compact(material,home);
@@ -76,6 +76,10 @@ test('Запасной материал сохраняет тени, лунки 
         assert.equal(sampled.length+1+Number(shadows),home?8:6);
         assert.equal(!!shader.uniforms.gardenShade,!shadows);
         assert.equal(!!shader.overlay,home);
+        assert.equal(shader.uniforms.compactWet,wet);
+        assert.equal(shader.uniforms.wetFocus,home?wetFocus:undefined);
+        assert.equal(shader.fragmentShader.includes('smoothstep(7.,10.,rainRange)'),home);
+        assert.match(shader.fragmentShader,/shoreMix\(soilXZ,h,edgeUV,outside\)/);
         assert.equal(shader.fragmentShader.includes('bed.g>.5'),home);
         assert.match(shader.fragmentShader,/riverSand\(base/);
         assert.match(shader.fragmentShader,/cliffColour\(map/);
@@ -138,4 +142,47 @@ test('Профиль склона обновляется после землян
     assert.ok(angle(2)>.2);
     assert.equal(angle(2,false),.2);
     assert.equal(angle(2,true,2),.2);
+});
+
+test('Старый шейдер скрытого участка не вызывает ложный отказ запасного материала',()=>{
+    const bad=()=>({diagnostics:{runnable:false}});
+    for(const limit of [8,16]){
+        const mats=[{},{}];
+        const properties=new Map(mats.map(m=>[m,{}]));
+        const check=ctx.guardTerrain({capabilities:{maxTextures:limit},properties},mats,true,()=>{});
+        if(limit===16){
+            for(const m of mats)properties.get(m).currentProgram=bad();
+            assert.equal(check(),true);
+            properties.get(mats[0]).currentProgram={};
+            assert.equal(check(),true);
+        }
+        properties.get(mats[1]).currentProgram=bad();
+        assert.equal(check(),false);
+    }
+});
+
+test('После телепорта и выравнивания не вспыхивают старые лужи. Альфа не затрагивает грядки',()=>{
+    const env=vm.createContext({document:{getElementById:()=>({closest:()=>({}),value:'after',addEventListener(){}})},
+        cityPlan:{paved:()=>false,deck:()=>null}});
+    vm.runInContext(fs.readFileSync(path.join(WALK,'rain-soil.js'),'utf8'),env);
+    const scene=new THREE.Scene();scene.fog=new THREE.Fog(0xcfeeff,1,35);
+    const world={x:-40,z:-40,width:81,depth:81};
+    const pixels=new Uint8Array(81*81*4),texture=new THREE.DataTexture(pixels,81,81),k=4*(40*81+40);
+    pixels.set([3,17,131],k);
+    const earth={landscapeAt:()=>false,bedAt:()=>false,stairAt:()=>false,rutAt:()=>0,revision:1,terrainRevision:0};
+    let level=false;
+    const rain=env.attachSoilWeather(THREE,scene,earth,{home:()=>true},(x,z)=>level?6:6+(x*x+z*z)*.12,4,world,pixels,texture,{intensity:1});
+    const pos=new THREE.Vector3();
+    function sample(x,z,eco){
+        pos.set(x,6,z);rain.update(.1,pos,eco,false);
+        assert.ok(rain.focus.value.equals(pos));
+        assert.deepEqual([...pixels.slice(k,k+3)],[3,17,131]);
+        return pixels[k+3];
+    }
+    assert.equal(sample(0,0,true),255);
+    assert.equal(sample(3,0,false),255);
+    assert.equal(sample(-30,30,true),0);
+    level=true;earth.terrainRevision++;
+    assert.equal(sample(7,0,true),0);
+    assert.equal(sample(0,0,true),0);
 });

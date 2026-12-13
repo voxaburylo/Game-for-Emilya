@@ -68,19 +68,20 @@ test('Детали грунта и их тени не выходят за раз
     assert.equal(shadows.drawRange.count,s);
 });
 
-test('Камешки без текстуры зерна сохраняют цвет и используют отдельную программу',()=>{
-    const keys=new Set();
+test('Компактный грунт не затемняет камни пустой текстурой и сохраняет контактную тень',()=>{
+    const keys=new Set(),shadowMap=new THREE.Texture();
     for(const grain of [null,new THREE.Texture()]){
-        const scene=new THREE.Scene();
-        ctx.createGroundScatter(THREE,scene,flat,()=>'earth',grain,new THREE.Texture());
-        const material=scene.getObjectByName('ground-scatter').material;
+        const {mesh}=ctx.createGroundScatter(THREE,new THREE.Scene(),flat,()=>'earth',grain,shadowMap);
         const shader={...THREE.ShaderLib.lambert,uniforms:{}};
-        material.onBeforeCompile(shader);
-        keys.add(material.customProgramCacheKey());
-        assert.equal(shader.fragmentShader.includes('scatterGrain'),!!grain);
-        assert.equal(!!shader.uniforms.scatterGrain,!!grain);
+        mesh.material.onBeforeCompile(shader);
+        keys.add(mesh.material.customProgramCacheKey());
+        assert.equal('scatterGrain' in shader.uniforms,!!grain);
+        assert.equal(shader.fragmentShader.includes('texture2D(scatterGrain'),!!grain);
+        assert.equal(shader.vertexShader.includes('gritUV'),!!grain);
+        assert.match(shader.vertexShader,/smoothstep/);
         assert.match(shader.vertexShader,/scatterCentre/);
         if(!grain)assert.equal(shader.fragmentShader,THREE.ShaderLib.lambert.fragmentShader);
+        assert.equal(mesh.children[0].material.map,shadowMap);
     }
     assert.equal(keys.size,2);
 });

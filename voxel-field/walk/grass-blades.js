@@ -7,8 +7,11 @@
 // first. Towards the edge of the circle the grass thins out and shrinks away in the
 // shader, sways in the wind and bends away from the resident's feet.
 function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,light=false,pressed=null}){
-    const R=light?5:mobile?6.5:10,step=light?.24:mobile?.2:.16,blades=light?8:mobile?16:24,snap=2;
-    const N=24,chunk=N*step;                          // cells per chunk side, chunk size in metres
+    const R=light?5:mobile?6.5:10,step=mobile?.2:.16,blades=light?8:mobile?16:24,snap=2;
+    // Both quality levels sample the same world grid. Eco skips a stable
+    // subset before any terrain queries, retaining its old 24 cm density.
+    const fraction=light?(step/.24)**2:1;
+    const N=light?Math.round(5.76/step):24,chunk=N*step;                          // cells per chunk side, chunk size in metres
     const guard=snap*Math.SQRT1_2+.02;
     const thinFrom=R*.35,thinTo=R,thinFloor=.3;      // full density near the feet, 30% at the edge
     const keepAt=d=>{const t=Math.min(1,Math.max(0,(d-thinFrom)/(thinTo-thinFrom)));return 1-(1-thinFloor)*t*t*(3-2*t);};
@@ -35,7 +38,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,ligh
     tuft.setIndex(idx);
     const material=new THREE.MeshLambertMaterial({color:0xffffff,side:THREE.DoubleSide});
     const centre={value:new THREE.Vector3()},thin={value:new THREE.Vector3(thinFrom,thinTo,thinFloor)};
-    material.customProgramCacheKey=()=>'grass-blades-3';
+    material.customProgramCacheKey=()=>'grass-blades-4';
     material.onBeforeCompile=shader=>{
         fieldWind.shaderAir(shader);
         Object.assign(shader.uniforms,{walker,grassCentre:centre,grassThin:thin});
@@ -54,7 +57,8 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,ligh
                 float d=length(away);
                 float push=(1.-smoothstep(.08,.5,d))*step(abs(walker.y-instanceMatrix[3].y),1.2);
                 // Work in world space first. Two randomly rotated tufts bend in the same gust.
-                float lag=fract(grassReach.x*2.31)-.5;
+                // Radius changes with the quality preset. Rank is stable for this root.
+                float lag=grassReach.y-.5;
                 vec2 wind=airAt(root+vec2(lag,(uv.x-.5)*.65))*mix(.82,1.12,uv.x);
                 vec2 offset=wind*.05*uv.y*uv.y+away/max(d,.05)*push*.08*uv.y;
                 transformed.x+=dot(offset,normalize(instanceMatrix[0].xz));
@@ -68,7 +72,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,ligh
             .replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
                 normal*=faceDirection;`)
             .replace('#include <map_fragment>',`#include <map_fragment>
-                vec3 bladeBase=vec3(.092,.151,.039),bladeTip=mix(vec3(.17,.31,.065),vec3(.32,.39,.105),bladeUv.x*bladeUv.x*bladeUv.x*bladeUv.x*.7);
+                vec3 bladeBase=vec3(.128,.207,.052),bladeTip=mix(vec3(.194,.325,.079),vec3(.32,.40,.105),bladeUv.x*bladeUv.x*bladeUv.x*bladeUv.x*.7);
                 diffuseColor.rgb*=mix(bladeBase,bladeTip,smoothstep(.04,.96,bladeUv.y));`);
     };
     const cells=Math.ceil((R+guard)/step),capacity=Math.ceil(Math.PI*(cells+1)*(cells+1));
@@ -88,15 +92,16 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,ligh
         let d=allowCache.get(k);
         if(d===undefined){
             if(allowCache.size>60000)allowCache.clear();
-            d=allow(fx+.5,fz+.5);allowCache.set(k,d);
+            d=allow(fx,fz);allowCache.set(k,d);
         }
         return d;
     }
     function density(x,z){
-        const i=Math.floor(x),j=Math.floor(z),centre=sample(i,j);
+        // Earth cells are centred on integer coordinates, including negatives.
+        const i=Math.round(x),j=Math.round(z),centre=sample(i,j);
         if(!centre)return 0; // keep construction cells and paths clear
         // Feather the inside edge of each patch, preserving the sampling budget.
-        const u=x-i-.5,v=z-j-.5;
+        const u=x-i,v=z-j;
         const dx=sample(i+Math.sign(u),j),dz=sample(i,j+Math.sign(v));
         return centre-Math.max(0,centre-dx)*Math.abs(u)-Math.max(0,centre-dz)*Math.abs(v);
     }
@@ -106,6 +111,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,ligh
     function build(ci,cj){
         const out=[];
         for(let j=cj*N;j<cj*N+N;j++)for(let i=ci*N;i<ci*N+N;i++){
+            if(light&&hash(i,j,10)>=fraction)continue;
             const x=(i+hash(i,j,1))*step,z=(j+hash(i,j,2))*step;
             if(hash(i,j,3)>=density(x,z))continue;
             const s=.8+hash(i,j,4)*.4;

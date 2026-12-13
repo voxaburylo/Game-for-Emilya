@@ -154,21 +154,24 @@ function bankPlantPatch(world,earth,ground,chunks=null){
 
 // Rosettes and seed spikes are opaque surfaces. Their silhouettes and lighting
 // are independent of viewing angle; the leaf crease catches the light at a turn.
-function bankGeometry(THREE,reed){
+function bankGeometry(THREE,reed,distant=false){
     const points=[],colors=[],index=[],color=new THREE.Color();
     function vertex(x,y,z,tint,light=1){
         points.push(x,y,z);color.setHex(tint).multiplyScalar(light);
         colors.push(color.r,color.g,color.b);return colors.length/3-1;
     }
     const hash=cottageShapes.hash;
-    for(let i=0;i<(reed?17:16);i++){
+    // The same root, tip and random seed anchor both levels. Reduce only
+    // intermediate segments and the less visible foliage behind the stems.
+    const leaves=distant?10:(reed?17:16),segments=distant?3:6,sides=distant?5:9;
+    for(let i=0;i<leaves;i++){
         const a=i*2.39996,dx=Math.cos(a),dz=Math.sin(a),variation=hash(i,23,5);
         const reach=(reed?.29:.32)+.25*variation, height=(reed?.81:.33)+.32*hash(i,7,2);
         const w=(reed?.043:.049)+.021*variation,root=.04+.10*variation;
         const tint=[0x608545,0x829d4a,0x53763e,0x738b3b][i%4];let prev;
-        for(let j=0;j<=6;j++){
-            const t=j/6,span=w*(1-t*t)*(.52+.48*Math.sin(Math.PI*t));
-            const r=root+reach*t*t,y=height*t*(1.54-.60*t)-.21*variation*t*t*t;
+        for(let j=0;j<=segments;j++){
+            const t=j/segments,span=w*(1-t*t)*(.52+.48*Math.sin(Math.PI*t));
+            const r=root+reach*t*t,y=j===0?-.10:height*t*(1.54-.60*t)-.21*variation*t*t*t;
             const twist=.35*span*Math.sin(t*3.14+i);
 
             const row=[vertex(dx*r-dz*span,y-twist,dz*r+dx*span,tint,.54+.64*t),
@@ -180,18 +183,18 @@ function bankGeometry(THREE,reed){
     }
     if(reed)for(let i=0;i<5;i++){
         const a=i*2.39996,r=.07+.15*cottageShapes.hash(i,4,7),h=1.24+.34*hash(i,27,2);
-        const rings=[[0,.016,0x697746],[.48,.014,0x879352],[h-.28,.012,0x899253],
+        const rings=[[-.12,.016,0x697746],[.48,.014,0x879352],[h-.28,.012,0x899253],
             [h-.27,.024,0x665039],[h-.25,.033,0x755237],[h-.12,.037,0x875d3c],
             [h-.045,.033,0x7d5639],[h-.025,.024,0x715038],[h-.014,.007,0x75593d],[h+.055,.003,0x957548]];
         let prev;
-        for(const [y,w,tint] of rings){
-            const lean=.13*y*y,ox=Math.cos(a)*(r+lean),oz=Math.sin(a)*(r+lean);
+        for(const [y,w,tint] of distant?[rings[0],rings[1],rings[2],rings[4],rings[6],rings[9]]:rings){
+            const lean=.13*Math.max(0,y)**2,ox=Math.cos(a)*(r+lean),oz=Math.sin(a)*(r+lean);
             const row=[];
-            for(let j=0;j<9;j++){
-                const rad=j*2*Math.PI/9;
+            for(let j=0;j<sides;j++){
+                const rad=j*2*Math.PI/sides;
                 row.push(vertex(ox+w*Math.cos(rad),y,oz+w*Math.sin(rad),tint,.90+.16*hash(i,j,13)));
             }
-            if(prev)for(let j=0;j<9;j++){const k=(j+1)%9;index.push(prev[j],row[j],row[k],prev[j],row[k],prev[k]);}
+            if(prev)for(let j=0;j<sides;j++){const k=(j+1)%sides;index.push(prev[j],row[j],row[k],prev[j],row[k],prev[k]);}
             prev=row;
         }
     }
@@ -271,10 +274,10 @@ function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground,sun){
     const shade=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),footprint,240);
     shade.count=0;shade.frustumCulled=false;scene.add(shade);
     const material=fieldWind.material(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),
-        '.14*position.y*position.y');
+        '.14*max(0.,position.y)*max(0.,position.y)');
     const pools={};
-    for(const kind of ['tuft','cattail']){
-        const mesh=new THREE.InstancedMesh(bankGeometry(THREE,kind==='cattail'),material,240);
+    for(const kind of ['tuft','cattail','farCattail']){
+        const mesh=new THREE.InstancedMesh(bankGeometry(THREE,kind!=='tuft',kind==='farCattail'),material,240);
         mesh.userData.viewMargin=.65;mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);pools[kind]=mesh;
     }
     // Near the resident the waterside plants are real 3D models with photo leaves;
@@ -299,7 +302,7 @@ function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground,sun){
         }).catch(()=>{});
         return mesh;
     });
-    const pose=new THREE.Object3D();let previous=null;
+    const pose=new THREE.Object3D(),farReeds=new WeakSet();let previous=null;
     return (x,z)=>{
         const plants=nearby(x,z,29);if(plants===previous)return;previous=plants;
         shade.count=0;
@@ -318,7 +321,14 @@ function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground,sun){
                 for(const mesh of list)mesh.setMatrixAt(mesh.count++,pose.matrix);
                 continue;
             }
-            const mesh=pools[variant==='sedge'?'tuft':p.kind];
+            let kind=variant==='sedge'?'tuft':p.kind;
+            if(kind==='cattail'){
+                // Stagger the switch. Hysteresis stops churn on small turns.
+                const changeAt=near+2.5*p.seed+(farReeds.has(p)?-1:1);
+                if(distance>changeAt){farReeds.add(p);kind='farCattail';}
+                else farReeds.delete(p);
+            }
+            const mesh=pools[kind];
             pose.scale.setScalar(p.size);pose.updateMatrix();mesh.setMatrixAt(mesh.count++,pose.matrix);
         }
         shade.visible=shade.count>0;shade.instanceMatrix.needsUpdate=true;

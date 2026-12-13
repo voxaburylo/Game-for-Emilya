@@ -160,19 +160,58 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         if(!profile.hidden)bagBack();
     });
     find('first-tool').onclick=()=>{goals.hidden=true;garden.showPage('tools');};
-    find('goals-toggle').onclick=()=>{if(!find('landscape-menu').hidden)garden.closeCatalog();goals.hidden=!goals.hidden;};
+    find('goals-toggle').onclick=()=>{
+        if(!find('landscape-menu').hidden)garden.closeCatalog();
+        goals.hidden=!goals.hidden;
+        if(goals.hidden)return;
+        updateJob();
+        // Surface the free route beside the first task, before the longer lists.
+        const job=jobButton.closest('.garden-job');
+        if(job){
+            if(!family.tools.spade&&family.coins<handTools.spade.price)goals.querySelector('h2')?.after(job);
+            else if(goals.lastElementChild!==job)goals.append(job);
+        }
+        goals.scrollTop=0;
+    };
     const jobButton=find('garden-job-action');
+    // Even after spending the last coin, the family has a route back to work.
+    // Never replace a completed order with a shopping shortcut on an old save.
+    function jobStep(){
+        if(family.workStart!==null&&earth.workProgress()===gardenContract.cells)return 'pay';
+        if(family.tools.spade)return family.workStart===null?'take':'dig';
+        if(family.coins>=handTools.spade.price)return 'shop';
+        return Object.keys(stockItems).some(id=>!Object.hasOwn(handTools,id)&&earth.quantity(id)>0)?'sell':'gather';
+    }
     jobButton.onclick=()=>{
-        const claiming=family.workStart!==null;
+        const step=jobStep();
+        if(step==='shop'){goals.hidden=true;garden.showPage('tools');return;}
+        if(step==='sell'){goals.hidden=true;openPhone();return;}
+        if(step==='gather'){
+            goals.hidden=true;
+            announce('В лесу коснись куста с синими ягодами. Продай чернику через телефон.');
+            return;
+        }
+        if(step==='dig')return;
+        const claiming=step==='pay';
         const ok=claiming?earth.collectPay():earth.takeWork();
         find('job-note').textContent=ok?(claiming?'Оплата получена · ₵ '+gardenContract.pay:'Заказ принят.'):'Действие недоступно.';
         updateJob();
     };
     function updateJob(){
         const active=family.workStart!==null,count=earth.workProgress(),total=gardenContract.cells;
-        find('job-progress').textContent=active?'Вскопано '+count+' из '+total+' · ₵ '+gardenContract.pay:'Вскопать '+total+' новые клетки · ₵ '+gardenContract.pay;
-        jobButton.disabled=active&&count<total;
-        jobButton.textContent=active?(count===total?'Получить оплату':'Заказ в работе'):'Взять заказ';
+        const step=jobStep();
+        const job=find('job-progress');
+        if(step==='gather')job.textContent='На лопату не хватает ₵ '+(handTools.spade.price-family.coins)+'. Собери чернику в лесу.';
+        else if(step==='sell')job.textContent='Продай что-нибудь из рюкзака. На лопату нужно ₵ '+handTools.spade.price+'.';
+        else if(step==='shop')job.textContent='Для работы нужна лопата · ₵ '+handTools.spade.price;
+        else job.textContent=active?'Вскопано '+count+' из '+total+' · ₵ '+gardenContract.pay:'Вскопать '+total+' новые клетки · ₵ '+gardenContract.pay;
+        const [label,picture]={
+            shop:['Открыть инструменты','menu-tools'],sell:['Открыть продажу','life-phone'],gather:['Как собрать ягоды?','harvest-bilberry'],
+            take:['Взять заказ','garden-spade'],dig:['Заказ в работе','garden-spade'],pay:['Получить оплату','coin']
+        }[step];
+        jobButton.disabled=step==='dig';
+        jobButton.textContent=label;
+        jobButton.setAttribute('data-art',picture);
     }
     function openBag(catalog){
         fromCatalog=catalog;bagGroup=null;selected=null;stockKey=null;
@@ -203,10 +242,10 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         const result=action==='sell'?'Продано · +₵ '+paid:
             action==='cook'?'Блюдо готово.':
             'Сытость +'+(earth.satiety(hero)-before);
-        (action==='sell'?find('sale-note'):note).textContent=ok?result:'Сейчас это недоступно.';
+        (action==='sell'&&phone.open?find('sale-note'):note).textContent=ok?result:'Сейчас это недоступно.';
         if(ok&&action==='cook'){selected=id+'Cooked';bagGroup='Готовые блюда';}
         inventory();
-        if(action==='sell'){
+        if(action==='sell'&&phone.open){
             (sales.querySelector('[data-sale="'+id+'"]')||sales.querySelector('button')||find('phone-close')).focus();
         }else (selected?find('pantry-back'):find('pantry-close')).focus();
     }
@@ -226,14 +265,15 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         if(Object.hasOwn(handTools,id)){
             action(handTools[id].use,()=>{hidePantry();garden.useTool(id);},true);return;
         }
-        if(id==='log'){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+salePrice('log')+' за штуку. Продать: «Продажа через телефон».';actions.append(price);return;}
         if(isRaw)action('Приготовить',()=>use(id,'cook'),true);
         if(isRaw||Object.hasOwn(family.cooked,id)||Object.hasOwn(wildGoods,id)&&wildGoods[id].satiety>0){
             const gain=Math.min(100-visibleSatiety,isRaw?5:wildGoods[id]?.satiety??25);
             action(gain?(isRaw?'Съесть без готовки':'Съесть')+' · +'+gain+' сытости':'Сытость полная',()=>use(id,'eat'),!isRaw,!gain);
-            if(Object.hasOwn(wildGoods,id)){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+salePrice(id)+' за штуку.'+(globalThis.Economy?.note(id)||'');actions.append(price);}
-        }else{
-            const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+salePrice(id)+' за штуку.'+(globalThis.Economy?.note(id)||'');actions.append(price);
+        }
+        action('Продать 1 шт. · ₵ '+salePrice(id),()=>use(id,'sell'),id==='log');
+        const marketNote=globalThis.Economy?.note(id);
+        if(marketNote){
+            const price=document.createElement('p');price.textContent=marketNote;actions.append(price);
         }
     }
     function inventory(){
@@ -254,7 +294,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                 if(bagGroup===null){
                     const group=document.createElement('button'),name=document.createElement('span'),qty=document.createElement('small');
                     group.type='button';group.className='pantry-tile';group.setAttribute('data-stock-group',label);
-                    group.setAttribute('data-art',label==='Готовые блюда'||!ids.length?covers[index]:art[ids[0]]);
+                    group.setAttribute('data-art',ids.length?art[ids[0]]:covers[index]);
                     name.textContent=label;qty.textContent=String(count);group.append(name,qty);pantry.append(group);
                     group.onclick=()=>{bagGroup=label;note.textContent='';inventory();find('pantry-scroll').scrollTop=0;find('bag-up').focus();};
                 }else if(bagGroup===label){
