@@ -378,7 +378,9 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,economy=false,b
         lg.computeVertexNormals();
         {const uv=lg.attributes.uv;for(let i=0;i<uv.count;i++)uv.setXY(i,uv.getX(i)*90/2.2,uv.getY(i)*26/2.2);}
         const grass=loader.load('models/ground-grass.webp');grass.wrapS=grass.wrapT=THREE.RepeatWrapping;grass.colorSpace=THREE.SRGBColorSpace;grass.anisotropy=4;
-        landMesh=new THREE.Mesh(lg,new THREE.MeshStandardMaterial({map:grass,vertexColors:true,roughness:.95}));
+        const turf=economy?new THREE.MeshLambertMaterial({map:grass,vertexColors:true}):
+            new THREE.MeshStandardMaterial({map:grass,vertexColors:true,roughness:.95});
+        landMesh=new THREE.Mesh(lg,turf);
         landMesh.receiveShadow=true;landMesh.layers.enable(UNDER);scene.add(landMesh);
     }
 

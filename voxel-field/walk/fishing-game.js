@@ -4,7 +4,42 @@
 // Касание воды — заброс; поплавок сам покажет поклёвку; кнопка с крючком — подсечка;
 // держать кнопку с катушкой — подматывать (следи за кольцом натяжения, иначе леска лопнет).
 
+// A separate batch for the posts keeps the boards out of the refraction pass.
+function simpleFishingPier(THREE,scene,deckY,under,economy){
+    const wood=economy?new THREE.MeshLambertMaterial({color:0x6b5137}):
+        new THREE.MeshStandardMaterial({color:0x6b5137,roughness:.9});
+    const boards=new THREE.InstancedMesh(new THREE.BoxGeometry(1.8,.05,.18),wood,26);
+    const posts=new THREE.InstancedMesh(new THREE.CylinderGeometry(.08,.09,3,10),wood,6);
+    const m=new THREE.Matrix4();
+    for(let i=0;i<26;i++)boards.setMatrixAt(i,m.makeTranslation(0,deckY-.025,-.8+i*.21));
+    let i=0;
+    for(const x of [-.8,.8])for(const z of [-.7,2,5])posts.setMatrixAt(i++,m.makeTranslation(x,deckY-1.5,z));
+    posts.layers.enable(under);
+    boards.castShadow=boards.receiveShadow=!economy;
+    scene.add(boards,posts);
+    return ()=>{boards.dispose();posts.dispose();wood.dispose();};
+}
+
+// Only the detached angler can be reused. Never keep the fishing scene,
+// renderer or a second copy of a resident alive just to speed up a return.
+function fishingAnglerSlot(){
+    let last=null;
+    return {
+        take(key){
+            const slot=last;last=null;
+            if(!slot||slot.key!==key||performance.now()-slot.at>30000)return null;
+            const actor=slot.ref.deref();
+            return actor&&!actor.body.parent?actor:null;
+        },
+        put(key,actor){
+            if(key&&actor&&!actor.body.parent&&typeof WeakRef==='function')
+                last={key,ref:new WeakRef(actor),at:performance.now()};
+        }
+    };
+}
+
 const FishingGame=(()=>{
+    const anglers=fishingAnglerSlot();
     let session=null;
     function useEconomy(mode=graphicsMode()){
         return mode==='eco'||mode==='auto'&&(limitedGraphicsDevice()||globalThis.walkEconomy?.());
@@ -159,7 +194,8 @@ const FishingGame=(()=>{
         const UNDER=world.UNDER;
         const current={owner,close};
         session=current;
-        let raf=0,zoomTimer=0,sizeWatch=null,zoomed=[],keys=null,release=null;
+        let actor=null,actorKey=null;
+        let releasePier=null,raf=0,zoomTimer=0,sizeWatch=null,zoomed=[],keys=null,release=null;
         const releaseEvents=['pointerup','pointercancel','blur'];
         // A slow connection must not hold up the first cast. Keep the original
         // downloads in the asset cache for the next visit.
@@ -240,12 +276,7 @@ const FishingGame=(()=>{
                 wrap.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;o.layers.enable(UNDER);}});
                 scene.add(wrap);return;
             }catch(e){if(session!==current)return;}
-            {
-                // Нет модели — простые мостки из досок.
-                const wood=new THREE.MeshStandardMaterial({color:0x6b5137,roughness:.9});
-                for(let i=0;i<26;i++){const b=new THREE.Mesh(new THREE.BoxGeometry(1.8,.05,.18),wood);b.position.set(0,deckY-.025,-.8+i*.21);b.castShadow=b.receiveShadow=true;scene.add(b);}
-                for(const x of [-.8,.8])for(const z of [-.7,2,5]){const p=new THREE.Mesh(new THREE.CylinderGeometry(.08,.09,3,10),wood);p.position.set(x,deckY-1.5,z);p.layers.enable(UNDER);scene.add(p);}
-            }
+            if(session===current)releasePier=simpleFishingPier(THREE,scene,deckY,UNDER,economy);
         })();
         // Камыш и стрелолист у кромки воды — те же модели, что растут у реки в игре (models/reeds).
         const reedSway={value:0};
@@ -285,9 +316,12 @@ const FishingGame=(()=>{
 
         // ---------- житель ----------
         const hero=opts.hero||globalThis.walkHero?.model||(typeof ResidentChoice==='object'?ResidentChoice.selected:null)||'resident';
-        let actor=null;
-        // Всё грузится одновременно (житель, снасти, мостки) — так вход быстрее.
-        const actorP=loadForestActor('resident',1.72,hero,opts.look||null).then(a=>{
+        if(economy)try{
+            actorKey=JSON.stringify([hero,opts.look||null,typeof ResidentFace==='object'?ResidentFace.read(hero):null]);
+        }catch{} // A non-serializable custom look always gets its own instance.
+        const recent=anglers.take(actorKey);
+        if(timing)timing.reusedAngler=!!recent;
+        const actorP=Promise.resolve(recent||loadForestActor('resident',1.72,hero,opts.look||null)).then(a=>{
             if(session!==current)return;
             actor=a;
             actor.body.position.copy(stand);actor.body.rotation.y=0;
@@ -1069,8 +1103,13 @@ const FishingGame=(()=>{
             root.remove();session=null;globalThis.FishingGame.active=false;unzoom();
             if(opts.debug&&globalThis.__fg?.scene===scene)delete globalThis.__fg;
             try{S.dispose();}catch{}
+            try{releasePier?.();}catch{}
             try{world.dispose();}catch{}
             releaseRenderer();
+            if(actor&&actorKey&&root.classList.contains('fg-in')){
+                actor.body.removeFromParent();
+                anglers.put(actorKey,actor);
+            }
             opts.onClose?.();
         }
         raf=requestAnimationFrame(frame);
