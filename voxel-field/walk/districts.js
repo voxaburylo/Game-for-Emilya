@@ -255,7 +255,14 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
     }
     function choose(x,z){
         pickBox.textContent='';
-        const t=document.createElement('div');t.textContent='📍 '+nameAt(x,z)+(wet(x,z)?' · здесь вода':'')+' · '+Math.round(Math.hypot(x-position().x,z-position().z))+' м';
+        const p=position(),metres=Math.round(Math.hypot(x-p.x,z-p.z));
+        // Straight-line estimate at the resident's running speed. Map travel is instant.
+        const seconds=metres/4.85;
+        const time=seconds<55?Math.max(5,Math.round(seconds/5)*5)+' с':
+            String(Math.round(seconds/30)/2).replace('.',',')+' мин';
+        const t=document.createElement('div');
+        t.textContent='📍 '+nameAt(x,z)+' · '+metres+' м'+(wet(x,z)?' · здесь вода':
+            metres>=15?' · бегом ≈ '+time:'');
         const b=document.createElement('button');b.type='button';b.className='dm-go';b.textContent='Перейти сюда';
         b.disabled=wet(x,z);b.onclick=()=>go(x,z);pickBox.append(t,b);
     }
