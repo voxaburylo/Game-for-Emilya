@@ -78,3 +78,23 @@ test('Большой палец напротив остальных, после 
     a.play('idle',24,0,undefined,true);
     Object.values(a.joints).forEach((j,i)=>assert.ok(j.quaternion.equals(before[i]),j.name));
 });
+
+test('На замахе кисть ближе к линии предплечья, хват не смещается при повороте корпуса',async()=>{
+    const a=await context.loadForestActor('resident',1.76);
+    const axe=context.makeWoodAxe(),j=a.joints;
+    const position=bone=>bone.getWorldPosition(v());
+    for(const yaw of [0,1.2,-2.7]){
+        a.body.rotation.set(.12,yaw,-.08,'YXZ');
+        a.body.position.set(-14,2,9);
+        for(let i=0;i<15;i++)a.play('chop',24,1/30,.55/3.6);
+        context.poseWoodAxe(a,axe,.55);
+        const wrist=position(j.handr);
+        const forearm=wrist.clone().sub(position(j.lowerarmr));
+        const palm=position(j.middle1r).sub(wrist);
+        const angle=THREE.MathUtils.radToDeg(forearm.angleTo(palm));
+        assert.ok(angle<67,'Угол кисти на замахе '+angle);
+        const axis=position(j.rodguider).sub(position(j.rodgripr)).normalize();
+        assert.ok(axis.dot(v(0,1,0).applyQuaternion(axe.quaternion))>.9999);
+        assert.ok(axe.position.distanceTo(position(j.rodgripr))<1e-5);
+    }
+});

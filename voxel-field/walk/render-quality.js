@@ -244,7 +244,7 @@ function attachDiagnostics(renderer,select,quality){
     const snapshot=()=>({
         fishingEntries:fishingEntries.slice(),
         economyReason:quality.reason,qualityChanges:qualityChanges.slice(),
-        version:'20.0-rc3',mode:select.value,webgl:renderer.capabilities.isWebGL2?2:1,
+        version:'20.0-rc4',mode:select.value,webgl:renderer.capabilities.isWebGL2?2:1,
         viewport:[innerWidth,innerHeight],dpr:devicePixelRatio,
         buffer:[gl.drawingBufferWidth,gl.drawingBufferHeight],...meter.report(),profile:profile.report(),
         lastFrame:{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,
@@ -278,7 +278,7 @@ function attachDiagnostics(renderer,select,quality){
     panel.querySelector('#diag-save').onclick=()=>{
         const link=document.createElement('a');
         link.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'}));
-        link.download='riverside-20.0-rc3-'+Date.now()+'.json';
+        link.download='riverside-20.0-rc4-'+Date.now()+'.json';
         document.body.append(link);link.click();link.remove();
         setTimeout(()=>URL.revokeObjectURL(link.href),30000);
     };

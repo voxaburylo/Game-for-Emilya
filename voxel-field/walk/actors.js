@@ -227,6 +227,8 @@ function residentGrip(joints){
             for(const {bone,q} of slim?thin:round)bone.quaternion.slerp(q,weight);
         }
         function point(out){return hand.localToWorld(out.copy(origin));}
+        // The middle knuckle gives the anatomical direction of the hand.
+        const middle=joints['middle1'+side],forearm=vec(),knuckles=vec(),wrist=vec(),roll=quat();
         // Project the approach onto the plane normal to the shaft, then
         // solve to the palm centre. fitLimb preserves the new wrist rotation.
         function reach(target,axis,approach,pole,weight=1){
@@ -240,6 +242,20 @@ function residentGrip(joints){
             hand.quaternion.slerp(local,weight);
             const delta=point(offset).sub(target).multiplyScalar(-weight);
             fitLimb(upper,lower,hand,delta,pole);
+            if(!middle)return;
+            wrist.setFromMatrixPosition(hand.matrixWorld);
+            forearm.setFromMatrixPosition(lower.matrixWorld).sub(wrist).normalize().negate();
+            knuckles.copy(middle.position).transformDirection(hand.matrixWorld);
+            // Signed bend around the handle. Fade with the grip, correcting
+            // at most 15 degrees even when the forearm crosses the shaft.
+            const angle=.26*weight*knuckles.cross(forearm).dot(y);
+            if(Math.abs(angle)<.001)return;
+            // Preserve the current contact point during pickup and release.
+            // Convert the world-space handle axis to the parent bone frame.
+            const pivot=knuckles.copy(origin).applyMatrix4(hand.matrixWorld);
+            y.applyQuaternion(lower.getWorldQuaternion(working).invert());
+            hand.quaternion.premultiply(roll.setFromAxisAngle(y,angle));
+            fitLimb(upper,lower,hand,pivot.sub(point(offset)),pole);
         }
         const working=quat();
         return {point,reach,close};
