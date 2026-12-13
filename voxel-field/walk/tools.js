@@ -68,15 +68,28 @@ function poseWoodAxe(person,axe,time){
     const {joints,body}=person,{lift,through}=axeStroke(time);
     const v=()=>new THREE.Vector3(),q=()=>new THREE.Quaternion();
     body.updateWorldMatrix(true,true);
+    // The underlying clip holds a fishing rod with two hands. Put the
+    // unused hand beside the near hip, following the actor's rotation,
+    // scale and slope rather than leaving it across the working wrist.
+    const orientation=body.getWorldQuaternion(q());
+    const shoulder=body.worldToLocal(joints.upperarml.getWorldPosition(v()));
+    const recovery=THREE.MathUtils.smoothstep(time,2.84,3.57);
+    const balance=lift-.18*through-.35*recovery;
+    const free=body.localToWorld(shoulder.add(v().set(-.052-.042*balance,
+        -.32-.04*balance,-.20+.10*balance)));
+    const pole=v().set(-.54,-.85,.65).applyQuaternion(orientation);
+    fitLimb(joints.upperarml,joints.lowerarml,joints.handl,
+        free.sub(joints.handl.getWorldPosition(v())),pole);
     const hand=joints.handr;
     placeGardenSpade(axe,joints);
     const socket=axe.quaternion.clone(),wrist=hand.getWorldQuaternion(q());
-    const desired=body.getWorldQuaternion(q()).multiply(q().setFromEuler(new THREE.Euler(-1.12+1.94*lift-.12*through,0,-.06-.30*lift,'YXZ')));
+    // Keep the raised prop in front of the face, including for tall
+    // avatars. The impact and recovery poses stay on the existing path.
+    const desired=orientation.multiply(q().setFromEuler(new THREE.Euler(-1.12+1.24*lift-.12*through,0,-.06-.10*lift,'YXZ')));
     hand.quaternion.copy(hand.parent.getWorldQuaternion(q()).invert().multiply(desired).multiply(socket.invert()).multiply(wrist));
     hand.updateWorldMatrix(false,true);
-    const recovery=THREE.MathUtils.smoothstep(time,2.84,3.57);
-    const grip=body.localToWorld(new THREE.Vector3(.13+.16*lift+.09*recovery,
-        1.12+.40*lift-.14*recovery,-.49+.46*lift+.23*recovery));
+    const grip=body.localToWorld(new THREE.Vector3(.13+.13*lift+.09*recovery,
+        1.12+.40*lift-.14*recovery,-.49+.18*lift+.23*recovery));
     fitLimb(joints.upperarmr,joints.lowerarmr,hand,grip.sub(joints.rodgripr.getWorldPosition(v())));
     placeGardenSpade(axe,joints);
 }
