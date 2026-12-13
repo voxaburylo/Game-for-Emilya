@@ -133,3 +133,166 @@ for(const id of ['resident','lina','ilya','mark']){
         for(const i of geo.index.array)assert.ok(i<p.count);
     });
 }
+
+test('При приземлении стопы касаются пола сразу, таз опускается и возвращается в стойку',async()=>{
+    const vm=require('node:vm'),fs=require('node:fs');
+    const physics={};
+    vm.runInNewContext(fs.readFileSync(require.resolve('../walk/physics.js'),'utf8'),physics);
+    for(const model of ['resident','lina','ilya','mark'])for(const hz of [15,30,60]){
+        const actor=await context.loadForestActor('resident',1.76,model);
+        const {body,joints:j}=actor,p=body.position;
+        const sim=physics.createBodyPhysics({floor:x=>x<0?1:0,steps:()=>[]});
+        p.x=-.5;sim.update(p,0);actor.locomote(0,sim.support);
+        const rest=pos(j.hips).y-1,feet=[j.footl,j.footr],base=feet.map(f=>pos(f).y-1);
+        p.x=.5;
+        let lowest=rest;
+        for(let i=0;i<hz;i++){
+            sim.update(p,1/hz);
+            actor.locomote(1/hz,sim.support,sim.falling,sim.compression);
+            if(sim.falling)continue;
+            feet.forEach((f,k)=>assert.ok(Math.abs(pos(f).y-base[k])<.005,'Отрыв стопы '+(pos(f).y-base[k])+' при '+hz+' Гц'));
+            lowest=Math.min(lowest,pos(j.hips).y);
+        }
+        assert.ok(rest-lowest>.09&&rest-lowest<.17);
+        assert.ok(Math.abs(pos(j.hips).y-rest)<.005);
+    }
+});
+
+for(const model of ['resident','lina','ilya','mark']){
+    test('Перенос веса на опорную ногу и синхронность шага при 15–60 Гц — '+model,async()=>{
+        let reference;
+        for(const hz of [60,30,15]){
+            const actor=await context.loadForestActor('resident',1.76,model);
+            const {body,joints:j}=actor;
+            actor.locomote(0,flat);
+            const frames=[],shift=[0,0],count=[0,0];
+            for(let i=1;i<=3*hz;i++){
+                body.position.z-=1.55/hz;
+                actor.locomote(1/hz,flat);
+                if(i<=hz||i%(hz/15))continue;
+                const feet=[pos(j.footl),pos(j.footr)];
+                frames.push(feet);
+                if(Math.abs(feet[0].y-feet[1].y)<.06)continue;
+                const k=feet[0].y<feet[1].y?0:1;
+                shift[k]+=pos(j.hips).x*Math.sign(feet[k].x);
+                count[k]++;
+                assert.ok(Math.abs(pos(j.head).x)<.035,'Сильное раскачивание головы');
+            }
+            if(reference)frames.forEach((feet,i)=>feet.forEach((foot,k)=>{
+                assert.ok(foot.distanceTo(reference[i][k])<.012,'Положение стопы зависит от частоты кадров');
+            }));
+            else reference=frames;
+            shift.forEach((sum,k)=>assert.ok(sum/count[k]>.017&&sum/count[k]<.035,
+                'Смещение таза к опорной ноге '+sum/count[k]));
+        }
+    });
+}
+
+for(const model of ['resident','lina','ilya','mark']){
+    test('Развороты на месте с опорой и возвратом в стойку — '+model,async()=>{
+        for(const hz of [15,30,60]){
+            const a=await context.loadForestActor('resident',1.76,model);
+            const feet=[a.joints.footl,a.joints.footr];
+            a.locomote(0,flat);
+            const rest=feet.map(pos);
+            for(const degrees of [45,-90,135,-180]){
+                const frames=Math.ceil(Math.abs(degrees)/360*hz);
+                const peak=[0,0];
+                let previous=feet.map(pos);
+                for(let i=0;i<frames+hz;i++){
+                    if(i<frames)a.body.rotation.y+=degrees*Math.PI/(180*frames);
+                    a.locomote(1/hz,flat);
+                    const current=feet.map(pos);
+                    current.forEach((p,k)=>peak[k]=Math.max(peak[k],p.y-rest[k].y));
+                    assert.ok(current.some((p,k)=>Math.abs(p.y-rest[k].y)<.006&&
+                        p.distanceTo(previous[k])<.006),'Потеря опоры '+degrees+'° '+hz+' Гц '+i);
+                    previous=current;
+                }
+                assert.ok(peak.every(h=>h>.035&&h<.075),'Перенос стоп '+peak);
+                feet.forEach((foot,k)=>assert.ok(pos(foot).distanceTo(rest[k].clone().applyQuaternion(a.body.quaternion))<.005));
+            }
+        }
+    });
+    test('Бег с отталкиванием, полётом и встречным движением рук — '+model,async()=>{
+        for(const hz of [15,30,60]){
+            const a=await context.loadForestActor('resident',1.76,model);
+            const j=a.joints;
+            a.locomote(0,flat);
+            const floor=pos(j.footl).y;
+            let flight=0,opposite=0,reach=0;
+            for(let i=0;i<2*hz;i++){
+                a.body.position.z-=4.85/hz;
+                a.locomote(1/hz,flat);
+                if(i<hz)continue;
+                const l=pos(j.footl),r=pos(j.footr);
+                const swing=pos(j.handl).z-pos(j.handr).z;
+                reach=Math.max(reach,Math.abs(swing));
+                if(swing*(l.z-r.z)<0)opposite++;
+                if(Math.min(l.y,r.y)>floor+.012)flight++;
+                assert.ok(Math.min(l.y,r.y)>floor-.008);
+            }
+            assert.ok(flight>0&&flight<hz*.65);
+            assert.ok(opposite>hz*.65&&reach>.31,'Размах рук '+reach);
+        }
+    });
+}
+
+const terrainPhysics={};
+require('node:vm').runInNewContext(require('node:fs').readFileSync(require.resolve('../walk/physics.js'),'utf8'),terrainPhysics);
+const climbPose=require('node:vm').runInContext('fitClimbContacts',context);
+for(const model of ['resident','lina','ilya','mark']){
+    test('Лестница в обе стороны и опора на краю — '+model,async()=>{
+        for(const hz of [15,30,60]){
+            const a=await context.loadForestActor('resident',1.76,model);
+            const p=a.body.position,j=a.joints;
+            const step={x:0,z:0,y:0,sy:1,size:{x:1.2,z:1.2}};
+            const sim=terrainPhysics.createBodyPhysics({floor:(x,z)=>z>.6?1:0,steps:()=>[step]});
+            a.locomote(0,flat);
+            const ankle=pos(j.footl).y;
+            for(const dir of [-1,1]){
+                sim.reset();
+                a.body.rotation.y=dir===1?Math.PI:0;
+                a.play('idle',24,0);
+                for(let i=0;i<3*hz;i++){
+                    p.z=dir*(i/hz*.8-1.2);
+                    sim.update(p,1/hz);
+                    assert.ok(!sim.falling);
+                    a.locomote(1/hz,sim.support);
+                    for(const foot of [j.footl,j.footr]){
+                        const at=pos(foot);
+                        assert.ok(at.y>=sim.support(at.x,at.z)+ankle-.008,'Стопа ниже ступени '+hz+' Гц '+i);
+                    }
+                }
+            }
+            const edge=terrainPhysics.createBodyPhysics({floor:(x,z)=>z>0?1.2:0,steps:()=>[]});
+            p.z=-.05;edge.update(p,0);edge.startClimb(p,0,.3);
+            let best=Infinity;
+            for(let i=0;i<hz&&edge.climbing;i++){
+                edge.update(p,1/hz);
+                if(!edge.climbing)break;
+                a.play('idle',24,1/hz,undefined,true);
+                climbPose(a,edge.climb);
+                best=Math.min(best,pos(j.handl).distanceTo(new THREE.Vector3(.21,1.245,.3)));
+                checkFrame(a);
+            }
+            assert.ok(best<.1,'Кисть не достала до края '+best);
+            assert.equal(p.y,1.2);
+        }
+    });
+}
+
+test('Обе стопы наклоняются поперёк склона и выравниваются на земле',async()=>{
+    const a=await context.loadForestActor('resident',1.76,'resident');
+    const feet=[a.joints.footl,a.joints.footr];
+    const rotation=foot=>foot.getWorldQuaternion(new THREE.Quaternion());
+    a.locomote(0,flat);
+    const rest=feet.map(rotation);
+    for(const hz of [15,30,60])for(const grade of [-.22,.22,0]){
+        for(let i=0;i<hz;i++)a.locomote(1/hz,x=>grade*x);
+        feet.forEach((foot,k)=>{
+            const delta=rotation(foot).multiply(rest[k].clone().invert());
+            const normal=new THREE.Vector3(0,1,0).applyQuaternion(delta);
+            assert.ok(normal.distanceTo(new THREE.Vector3(-grade,1,0).normalize())<.005);
+        });
+    }
+});

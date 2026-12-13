@@ -47,6 +47,21 @@ function createCollision(){
     function move(oldX,oldZ,x,z,r=BODY){
         const pad=r+.8,shapes=gather(Math.min(oldX,x)-pad,Math.min(oldZ,z)-pad,Math.max(oldX,x)+pad,Math.max(oldZ,z)+pad);
         if(!shapes.length)return {x,z,hit:null};
+        const distance=Math.hypot(x-oldX,z-oldZ);
+        const n=Math.ceil(distance/Math.max(.02,Math.min(.2,r)));
+        if(n<=1)return resolve(shapes,oldX,oldZ,x,z,r);
+        // Каждый отрезок начинается в точке после коррекции предыдущего.
+        const dx=(x-oldX)/n,dz=(z-oldZ)/n;
+        let hit=null;
+        for(let i=0;i<n;i++){
+            const next=resolve(shapes,oldX,oldZ,oldX+dx,oldZ+dz,r);
+            hit??=next.hit;
+            if(next.x===oldX&&next.z===oldZ)break;
+            oldX=next.x;oldZ=next.z;
+        }
+        return {x:oldX,z:oldZ,hit};
+    }
+    function resolve(shapes,oldX,oldZ,x,z,r){
         let hit=null;
         const mx=x-oldX,mz=z-oldZ,ml=Math.hypot(mx,mz);
         for(let pass=0;pass<5;pass++){

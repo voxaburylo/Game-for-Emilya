@@ -125,3 +125,64 @@ test('Пересечение пальцев не разворачивает ка
     canvas.onpointerup(touch(2,78,89));
     canvas.onpointerup(touch(1,100,100));
 });
+
+test('Переход на бег и торможение без рывка и лишнего пути',()=>{
+    ctx.walkRide=null;
+    for(const hz of [15,30,60]){
+        const motion=ctx.residentMotion();
+        const tick=pressure=>motion.update(0,pressure,null,0,1/hz).speed;
+        let speed=0;
+        for(let i=0;i<hz*2;i++){
+            const next=tick(1);
+            if(i===hz/3-1)assert.ok(next<1.7,'Резкий переход на бег '+next);
+            assert.ok(next>=speed-1e-8);
+            speed=next;
+        }
+        assert.equal(speed,4.85);
+        let distance=0;
+        for(let i=0;i<hz;i++){
+            const next=tick(0);
+            if(i===0)assert.ok((speed-next)*hz<6,'Резкое начало торможения');
+            assert.ok(next<=speed);
+            distance+=next/hz;
+            speed=next;
+        }
+        assert.equal(speed,0);
+        assert.ok(Math.abs(distance-4.85**2/36)<.003);
+        tick(1);tick(0);tick(1);
+        motion.stop();
+        assert.equal(tick(0),0);
+    }
+});
+
+test('Резкая смена направления на бегу требует повторного разгона',()=>{
+    ctx.walkRide=null;
+    for(const hz of [15,30,60]){
+        const motion=ctx.residentMotion();
+        const tick=dz=>motion.update(0,dz,null,0,1/hz).vz;
+        for(let i=0;i<2*hz;i++)tick(1);
+        const reverse=Array.from({length:2*hz},()=>tick(-1));
+        assert.ok(reverse[0]>0);
+        assert.ok(reverse.some(v=>Math.abs(v)<.65));
+        const half=reverse[Math.floor(.5*hz)];
+        assert.ok(half<0&&half>=-1.7,'Скорость после разворота '+half);
+        assert.equal(reverse.at(-1),-4.85);
+    }
+});
+
+test('Тонкая стена, скольжение в угол, отход и дверь при 15–60 Гц',()=>{
+    for(const hz of [15,30,60]){
+        const c=ctx.createCollision();
+        c.add((x,z,u,v,out)=>out.push({x:0,z:0,hw:.03,hd:2,tag:'wall'},{x:-1,z:1,hw:1,hd:.03}));
+        const hit=c.move(-.4,0,.4,0);
+        assert.equal(hit.hit,'wall');
+        assert.ok(hit.x<=-.29);
+        let p={x:-1,z:-1};
+        for(let i=0;i<hz;i++)p=c.move(p.x,p.z,p.x+3/hz,p.z+3/hz);
+        assert.ok(Math.abs(p.x+.29)<1e-6&&Math.abs(p.z-.71)<1e-6);
+        assert.ok(c.move(p.x,p.z,p.x-.1,p.z-.1).x<p.x);
+        const door=ctx.createCollision();
+        door.add((x,z,u,v,out)=>out.push({x:0,z:1,hw:.08,hd:.6},{x:0,z:-1,hw:.08,hd:.6}));
+        assert.ok(door.move(-1,0,1,0).x>.99);
+    }
+});

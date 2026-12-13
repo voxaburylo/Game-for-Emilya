@@ -156,14 +156,16 @@ function residentStride(body,scene,J,height){
         return {thigh,shin,foot,rest,length,offset:i*.5,goal:V(),anchor:V(),error:V(),from:V(),planted:false,
             normal:scene.getWorldQuaternion(Q()).invert().multiply(foot.getWorldQuaternion(Q()))};
     });
-    let ready=false,angle=0,phase=.25,speed=0,run=0,move=0,turn=0,grade=0,sink=0,flight=0;
+    let ready=false,angle=0,phase=.25,speed=0,run=0,move=0,turn=0,grade=0,sink=0,flight=0,landing=0,brace=0;
     let scale=1,stride=1,unit=1,stance=.5,groundAt=null,stopping=0,traveling=false;
+    let stepping=null,stepTime=0,lean=0;
     const state={name:'idle',rate:24,phase,apply};
     function reset(){
-        ready=traveling=false;speed=run=move=turn=grade=sink=flight=stopping=0;phase=.25;
-        for(const f of feet){f.planted=false;f.error.setScalar(0);}
+        stepping=null;lean=0;
+        ready=traveling=false;speed=run=move=turn=grade=sink=flight=brace=stopping=0;phase=.25;
+        for(const f of feet){f.yaw=undefined;f.planted=false;f.error.setScalar(0);}
     }
-    function advance(dt,support,airborne=false){
+    function advance(dt,support,airborne=false,compression=0){
         body.getWorldPosition(root);scene.getWorldQuaternion(model);
         forward.set(0,0,1).applyQuaternion(model);forward.y=0;forward.normalize();
         side.crossVectors(up,forward);
@@ -177,13 +179,26 @@ function residentStride(body,scene,J,height){
         last.copy(root);angle=yaw;ready=true;groundAt=support;
         const ease=-Math.expm1(-dt*14);
         turn+=(clamp(rate,-5,5)-turn)*ease;
-        speed+=((dt>0?distance/dt/unit:0)-speed)*ease;
-        run=smooth(speed,1.7,2.97);
-        const walkLength=clamp(.44+speed*.60,.58,1.32);
-        stride=unit*(walkLength+(1.65+.28*clamp(speed-2.1,0,2.9)-walkLength)*run);
-        stance=.52-.21*run;
         const active=distance>.0001;
-        if(active||airborne)stopping=0;
+        // На месте поворачиваем стопы по очереди. Опора сохраняет и точку, и направление.
+        if((active&&(distance>dt*.35*unit||Math.abs(rate)<.5))||airborne||compression||(!rate&&stopping)){
+            stepping=null;
+        }else if(!stepping){
+            const left=feet[0],right=feet[1];
+            if(left.yaw!==undefined){
+                const l=cos(yaw-left.yaw),r=cos(yaw-right.yaw);
+                if(Math.abs(rate)>.5||Math.min(l,r)<.9985){
+                    const liftLeft=l===r?rate>0:l<r;
+                    stepping=liftLeft?left:right;
+                    stepTime=0;
+                    for(const f of feet){f.anchor.copy(f.goal);f.error.setScalar(0);}
+                    stepping.from.copy(stepping.goal);
+                    stepping.startYaw=stepping.yaw;
+                }
+            }
+        }
+        if(stepping)stepTime=Math.min(1,stepTime+dt/.145);
+        if(active||airborne||stepping)stopping=0;
         else if(traveling&&move>.22){
             // Place the free foot first, then bring the supporting one home.
             stopping=.36;
@@ -193,15 +208,36 @@ function residentStride(body,scene,J,height){
         }
         traveling=active;
         stopping=Math.max(0,stopping-dt);
-        move+=((active?smooth(speed,0,.48):0)-move)*(-Math.expm1(-dt*(active?22:15)));
-        if(active)phase=(phase+distance/stride)%1;
-        if(!active&&move<.005){phase=.25;move=0;}
-        flight+=((airborne?1:0)-flight)*ease;
-        if(support&&move>.01&&!airborne){
+        // Как и в физике движения, учитываем изменение скорости внутри длинного кадра.
+        // Скелет и опоры по-прежнему рассчитываются только один раз за кадр.
+        if(support&&active&&!airborne){
             const d=.34*unit;
             const slope=(support(root.x+d*forward.x,root.z+d*forward.z)-support(root.x-d*forward.x,root.z-d*forward.z))/(2*d);
             grade+=(clamp(slope,-.55,.55)-grade)*ease;
         }else grade*=1-ease;
+        const n=active?Math.max(1,Math.ceil(dt*60)):1;
+        const measured=dt>0?distance/dt/unit:0;
+        // При коротких шагах на крутом повороте частоту задаёт также дуга стопы.
+        const travel=Math.max(distance,Math.abs(rate)*dt*.115*unit);
+        const speedEase=n===1?ease:-Math.expm1(-dt*14/n);
+        const moveEase=-Math.expm1(-dt*(active?22:15)/n);
+        for(let i=0;i<n;i++){
+            speed+=(measured-speed)*speedEase;
+            run=smooth(speed,1.7,2.97);
+            const walkLength=clamp(.44+speed*.60,.58,1.32);
+            stride=unit*(1-.28*Math.abs(grade))*(walkLength+(1.65+.28*clamp(speed-2.1,0,2.9)-walkLength)*run);
+            move+=((active?smooth(speed,0,.48):0)-move)*moveEase;
+            if(active)phase=(phase+travel/n/stride)%1;
+        }
+        // Наклон реагирует на разгон и гасится при выходе на постоянную скорость.
+        const impulse=airborne||stepping?0:clamp((measured-speed)*.16,-.11,.10);
+        lean+=(impulse-lean)*(-Math.expm1(-dt*10));
+        stance=.52-.195*run;
+        if(!active&&move<.005){phase=.25;move=0;}
+        brace+=((airborne?1:0)-brace)*ease;
+        landing=compression;
+        // При касании переносим амортизацию на таз, освобождая стопы для опоры.
+        flight=landing?0:brace;
         state.name=active||move>.25?(run>.5?'run':'walk'):'idle';
         state.rate=state.name==='idle'?24:24*(run>.5?.72:1.05)*unit*speed/stride;
         state.phase=phase;
@@ -217,7 +253,7 @@ function residentStride(body,scene,J,height){
         const reach=lead-t+swing*swing*(3-2*swing);
         const target=f.goal.copy(root).addScaledVector(side,-f.rest.x*scale)
             .addScaledVector(forward,-f.rest.z*scale+reach*stride*move);
-        const planted=!stopping&&t<stance&&move>.2&&flight<.2;
+        const planted=!stepping&&!stopping&&t<stance&&move>.2&&flight<.2;
         let settle=1;
         if(stopping){
             settle=smooth(.36-stopping-f.delay,0,.205);
@@ -232,28 +268,48 @@ function residentStride(body,scene,J,height){
         }else f.error.multiplyScalar(Math.exp(-dt*20));
         f.planted=planted;
         target.add(f.error);
-        const y=groundAt?groundAt(target.x,target.z):base;
-        const surface=clamp(y-base,-.23*unit,.25*unit)*(1-flight);
-        let pitch=0;
+        if(stepping){
+            const blend=f===stepping?smooth(stepTime,0,1):0;
+            target.copy(root).addScaledVector(side,-f.rest.x*scale).addScaledVector(forward,-f.rest.z*scale);
+            if(f===stepping){
+                target.lerp(f.from,1-blend);
+                const delta=angle-f.startYaw;
+                f.yaw=f.startYaw+blend*Math.atan2(sin(delta),cos(delta));
+            }else target.copy(f.anchor);
+        }else f.yaw=angle;
+        let y=groundAt?groundAt(target.x,target.z):base;
+        if(groundAt&&grade<-.08&&y<base-.1){
+            const heel=groundAt(target.x-forward.x*.065*unit,target.z-forward.z*.065*unit);
+            if(heel-y>.1&&heel-y<=.42)y=heel;
+        }
+        // Тело сглаживает перепад, но опорная стопа должна оставаться на ступени.
+        const surface=(clamp(y-base,-.32*unit,.42*unit)+clamp(base-root.y,-.42,.42))*(1-flight);
+        let pitch=0,clearance=0;
+        f.bank=0;
         if(groundAt){
             const d=.15*unit;
             const toe=groundAt(target.x+d*forward.x,target.z+d*forward.z);
-            pitch=clamp(Math.atan((y-toe)/d),-.38,.38)*(1-flight);
+            const across=groundAt(target.x+d*side.x,target.z+d*side.z)-y;
+            // На ровной проступи носок не повторяет наклон воображаемой рампы.
+            if(Math.abs(across)<d)f.bank=clamp(Math.atan(across/d),-.32,.32)*(1-flight);
+            if(Math.abs(toe-y)<d)pitch=clamp(Math.atan((y-toe)/d),-.38,.38)*(1-flight);
+            else if(toe>y&&toe-y<=.42&&swing>0)clearance=(toe-y)*smooth(swing,0,.36)*(1-flight);
         }
         const push=smooth(t,stance-.13,stance+.04)*(1-smooth(swing,.06,.62));
         const heel=1-smooth(Math.min(t,1-t),0,.09);
-        const roll=stopping?0:(push*(.32+.42*run)-heel*.13)*move;
+        const roll=stopping||stepping?0:(push*(.32+.42*run)-heel*.13)*move;
         f.pitch=pitch+roll;
         const arc=lift*lift*(.103+.11*run)*(1+run*(.5-swing));
         const pivot=sin(roll)*(roll>0?.16:-.052);
-        target.y=root.y+f.rest.y*scale+surface+unit*(move*arc+pivot+.065*flight);
+        target.y=root.y+f.rest.y*scale+surface+clearance*move+unit*(move*arc+pivot+.065*flight);
+        if(stepping)target.y=root.y+f.rest.y*scale+surface+(f===stepping?.055*unit*sin(PI*stepTime):0);
         if(stopping)target.y=f.from.y+(target.y-unit*move*arc-f.from.y)*settle+.047*unit*sin(PI*settle);
         // Lower the pelvis far enough that each weight-bearing leg can reach.
         const joint=f.thigh.getWorldPosition(probe);
         const dx=target.x-joint.x,dz=target.z-joint.z;
         const radius=f.length*scale-.001;
         const maxY=target.y+Math.sqrt(Math.max(0,radius*radius-dx*dx-dz*dz));
-        return Math.min(0,maxY-joint.y)*(stopping?1:1-lift*lift);
+        return Math.min(0,maxY-joint.y)*(stopping||stepping?1:1-lift*lift);
     }
     function bend(bone,dir,radians){
         if(Math.abs(radians)<.0001)return;
@@ -265,8 +321,12 @@ function residentStride(body,scene,J,height){
         const cycle=2*PI*phase;
         const hip=J.hips,base=groundAt?groundAt(root.x,root.z):root.y;
         const drop=.032+.025*cos(2*cycle)+run*(.032*cos(2*cycle-1.2)-.025*cos(2*cycle));
-        const y=root.y+restHip.y*scale-unit*(drop*move+.08*flight);
+        const y=root.y+restHip.y*scale-unit*(drop*move+.08*flight+landing);
         const hipWorld=hip.getWorldPosition(probe);
+        // В середине опоры переносим вес к нагруженной стопе до решения углов ног.
+        const shift=-feet[0].rest.x*.16*sin(cycle)*move*(1-run)*(1-flight);
+        const balance=stepping?(stepping===feet[0]?-1:1)*.023*unit*sin(PI*stepTime):0;
+        hipWorld.addScaledVector(side,shift*scale+balance);
         hipWorld.y=y;
         hip.position.copy(hip.parent.worldToLocal(hipWorld));
         const left=place(feet[0],dt,base),right=place(feet[1],dt,base);
@@ -280,13 +340,16 @@ function residentStride(body,scene,J,height){
             f.foot.getWorldPosition(probe);
             fitLimb(f.thigh,f.shin,f.foot,probe.negate().add(f.goal),pole);
             rotation.setFromAxisAngle(side,f.pitch).multiply(model).multiply(f.normal);
+            if(f.bank)rotation.premultiply(q.setFromAxisAngle(forward,f.bank));
+            if(stepping)rotation.premultiply(q.setFromAxisAngle(up,f.yaw-angle));
             f.foot.quaternion.copy(f.foot.parent.getWorldQuaternion(inv).invert().multiply(rotation));
         }
+        if(stepTime===1)stepping=null;
         // The gaze leads the shoulders. Acceleration into a corner banks the
         // torso, while the upper body counters the rotation of the pelvis.
         const bank=clamp(speed*turn*.023,-.20,.20)*move;
         const lead=clamp(turn*.065,-.33,.33);
-        bend(J.spine,side,move*(.028+.085*run+.23*grade)+flight*.10);
+        bend(J.spine,side,move*(.028+.085*run+.23*grade)+flight*.10+landing+lean);
         bend(J.spine,forward,-bank);
         bend(J.chest,up,lead*.42+move*.07*cos(cycle));
         bend(J.head,up,lead*.68);
@@ -294,7 +357,8 @@ function residentStride(body,scene,J,height){
         bend(J.neck,forward,bank*.57);
         for(const s of ['l','r']){
             const sign=s==='l'?1:-1;
-            bend(J['upperarm'+s],forward,sign*(.07+.08*move+.42*flight));
+            bend(J['upperarm'+s],side,sign*.19*run*move*cos(cycle));
+            bend(J['upperarm'+s],forward,sign*(.07+.08*move+.42*brace));
             bend(J['lowerarm'+s],side,-move*(.075+.29*run));
         }
     }

@@ -102,9 +102,9 @@ async function loadForestActor(type, height, model=type, look=null) {
     const gestureFn=n=>{const a=actions.get(clips[n]);if(!a)return false;const c=a.getClip();gesture={name:n,left:c.userData&&c.userData.loop?Math.max(3.5,c.duration):c.duration};return true;};
     if(life)life.gesture=gestureFn;
     return {body,joints,life,
-        locomote(dt,support,falling=false){
+        locomote(dt,support,falling=false,compression=0){
             if(!stride)return this.play('idle',24,dt);
-            const step=stride.advance(dt,support,falling);
+            const step=stride.advance(dt,support,falling,compression);
             this.play(step.name,step.rate,dt,undefined,false,step);
         },
         morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false,step=null){
@@ -279,3 +279,38 @@ function fitGardenContacts(actor,job,t,ground){
         fitLimb(joints.upperarmr,joints.lowerarmr,joints.handr,desired.sub(hand).multiplyScalar(grip));
     }
 }
+
+// Подъём на край. Координаты контактов остаются в мире при переносе тела.
+const fitClimbContacts=(()=>{
+    const target=new THREE.Vector3(),point=new THREE.Vector3(),pole=new THREE.Vector3();
+    const smooth=THREE.MathUtils.smoothstep;
+    return function(actor,c){
+        const j=actor.joints,k=Math.min(1,c.t/c.dur);
+        const dx=c.x1-c.x0,dz=c.z1-c.z0,len=Math.hypot(dx,dz);
+        if(!len)return;
+        const x=dx/len,z=dz/len;
+        const crouch=.16*smooth(k,0,.18)*(1-smooth(k,.64,1));
+        const hip=j.hips;
+        hip.getWorldPosition(point).y-=crouch;
+        hip.position.copy(hip.parent.worldToLocal(point));
+        for(const s of ['l','r']){
+            const sign=s==='l'?1:-1;
+            const hand=j['hand'+s],arm=j['upperarm'+s];
+            const reach=1-smooth(arm.getWorldPosition(point).y-c.y1,.45,.74);
+            const grip=smooth(k,0,.16)*(1-smooth(k,.42,.7))*reach;
+            if(grip>0){
+                target.set(c.x1+z*.21*sign,c.y1+.045,c.z1-x*.21*sign);
+                pole.set(z*sign-x,-.5,-x*sign-z);
+                fitLimb(arm,j['lowerarm'+s],hand,target.sub(hand.getWorldPosition(point)).multiplyScalar(grip),pole);
+            }
+            const foot=j['foot'+s],lead=s==='l';
+            const lift=smooth(k,lead?.12:.34,lead?.59:.78);
+            const forward=smooth(k,lead?.59:.76,lead?.81:.98);
+            const y=c.y0+(c.y1-c.y0)*lift+.075+.1*Math.sin(Math.PI*lift);
+            target.set(c.x0+dx*forward+z*.09*sign,y,c.z0+dz*forward-x*.09*sign);
+            const weight=smooth(k,0,.1)*(1-smooth(k,.94,1));
+            pole.set(x,0,z);
+            fitLimb(j['thigh'+s],j['shin'+s],foot,target.sub(foot.getWorldPosition(point)).multiplyScalar(weight),pole);
+        }
+    };
+})();
