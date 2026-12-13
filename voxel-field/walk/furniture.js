@@ -311,6 +311,10 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         return {x0:item.x-w/2,x1:item.x+w/2,z0:item.z-d/2,z1:item.z+d/2};
     }
     const overlaps=(a,b,gap=.02)=>a.x0<b.x1-gap&&a.x1>b.x0+gap&&a.z0<b.z1-gap&&a.z1>b.z0+gap;
+    function meetsWall(box,w){
+        const b=wallBounds(w);
+        return overlaps(box,{x0:b.x-b.width/2,x1:b.x+b.width/2,z0:b.z-b.depth/2,z1:b.z+b.depth/2},0);
+    }
     function nearestWall(x,z,limit){
         let best=null,bestD=limit;
         for(const w of earth.walls.values()){
@@ -388,7 +392,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         const solid=o=>['free','wallBack'].includes(kindOf(o.id));
         let valid=!placed.some(o=>o!==item&&(kind==='ceiling'?kindOf(o.id)==='ceiling':solid(o))&&overlaps(me,footprint(o)));
         if(valid&&kind!=='ceiling')for(const w of earth.walls.values()){
-            const b=wallBounds(w);if(overlaps(me,{x0:b.x-b.width/2,x1:b.x+b.width/2,z0:b.z-b.depth/2,z1:b.z+b.depth/2},0)){valid=false;break;}
+            if(meetsWall(me,w)){valid=false;break;}
         }
         item.valid=valid;
     }
@@ -491,10 +495,10 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             btn('close').focus?.({preventScroll:true});
         }
     }
-    async function begin(id,from=null){
+    async function begin(id,from=null,fromIndex=placed.length){
         document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));cancelGhost();selected=null;editing=true;closeCatalog();
         const info=catalog.find(c=>c.id===id)||{name:id};
-        const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from};
+        const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from,fromIndex};
         if(from&&original.has(from))original.set(item,original.get(from));
         ghost=item;showBar('ghost',info.name);btn('place').disabled=true;
         message('');
@@ -518,10 +522,15 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         if(!ghost)return;
         holePreview([]);
         if(ghost.obj)root.remove(ghost.obj);
-        if(ghost.from){restore(ghost.from);}
+        if(ghost.from)restore(ghost.from,ghost.fromIndex);
         ghost=null;redShell.removeFromParent();
     }
-    function restore(item){placed.push(item);root.add(item.obj);if(item.wall)openWall(item);}
+    // Demolition undo checks the exact order of saved items. Cancelling a
+    // move or failing to sell must leave the original object in its slot.
+    function restore(item,index){
+        placed.splice(index,0,item);root.add(item.obj);
+        if(item.wall)openWall(item);
+    }
     function openWall(item){for(const k of item.wall)wallOpenings.set(k,furnitureOpenings[item.id]);cottage.refreshWalls?.();}
     function closeWall(item){if(!item.wall)return;for(const k of item.wall)wallOpenings.delete(k);cottage.refreshWalls?.();}
     function place(){
@@ -535,13 +544,14 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         holePreview([]);
         const item=ghost;ghost=null;redShell.removeFromParent();
         item.obj.traverse(o=>{if(o.isMesh)o.castShadow=true;});const from=item.from;
-        placed.push(item);
+        const index=from?item.fromIndex:placed.length;
+        placed.splice(index,0,item);
         if(!save()){
-            placed.pop();ghost=item;refreshGhost();
+            placed.splice(index,1);ghost=item;refreshGhost();
             if(!from&&!earth.pay(-priceOf(item.id)))message('Не удалось вернуть монеты. Проверь сохранение.');
             return;
         }
-        delete item.from;
+        delete item.from;delete item.fromIndex;
         if(item.wall)openWall(item);
         selected=null;bar.hidden=true;
         if(!shelfBack())finish();
@@ -556,16 +566,22 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     bar.onclick=e=>{
         const k=e.target.closest('button')?.dataset.f;if(!k)return;
         if(k==='rotate'){
-            const target=ghost||selected;if(!target)return;const kind=kindOf(target.id),was={...target};
+            const target=ghost||selected;
+            if(!target?.obj||bar.dataset.mode==='confirm')return;
+            const kind=kindOf(target.id),was={...target};
             if(kind==='wallHang'&&target.px===undefined)target.flip=true;
             else if(kind==='opening'||kind==='wallHang')target.flip=!target.flip;   // turn to face the other side of the wall
             else{target.manual=true;target.userRot=target.rot+(kind==='free'?Math.PI/4:Math.PI/2);}
-            if(target===ghost){
-                arrange(target,target.px??target.x,target.pz??target.z);refreshGhost();
+            arrange(target,target.px??target.x,target.pz??target.z);
+            if(target===ghost){refreshGhost();return;}
+            if(!target.valid||!save()){
+                if(!target.valid)message('Сначала переставь предмет на свободное место.');
+                // arrange() may introduce keys absent in an older save.
+                for(const key of Object.keys(target))if(!Object.hasOwn(was,key))delete target[key];
+                Object.assign(target,was);
+                return;
             }
-            else{arrange(target,target.px??target.x,target.pz??target.z);
-                if(!target.valid){Object.assign(target,was);message('Сначала переставь предмет на свободное место.');return;}
-                pose(target);save();}
+            pose(target);
             return;
         }
         if(k==='place')place();
@@ -575,13 +591,20 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             return;
         }
         if(k==='remove'&&selected){showBar('confirm',nameOf(selected.id));return;}
-        if(k==='confirm'&&bar.dataset.mode==='confirm'&&selected&&placed.includes(selected)){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;
-            if(!save()){restore(s);selected=s;return;}
-            // what was bought gives back half its price
-            const back=refund(s);
-            if(back&&!earth.pay(-back)){restore(s);selected=s;save();showBar('selected',nameOf(s.id));message('Не удалось вернуть монеты.');return;}
-            showBar('none',back?'Убрано · вернули ₵ '+back:'Убрано');btn('rotate').hidden=true;}
-        if(k==='move'&&selected){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;begin(s.id,s);}
+        const selling=k==='confirm'&&bar.dataset.mode==='confirm';
+        if(!selling&&(k!=='move'||bar.dataset.mode!=='selected'))return;
+        const s=selected,index=placed.indexOf(s);
+        if(!s||index<0)return;
+        root.remove(s.obj);closeWall(s);placed.splice(index,1);selected=null;
+        if(!selling){begin(s.id,s,index);return;}
+        const back=refund(s);
+        if(!save()){restore(s,index);selected=s;return;}
+        if(back&&!earth.pay(-back)){
+            restore(s,index);selected=s;
+            if(save())message('Не удалось вернуть монеты.');
+            showBar('selected',nameOf(s.id));return;
+        }
+        showBar('none',back?'Убрано · вернули ₵ '+back:'Убрано');btn('rotate').hidden=true;
     };
     let focusPoint=()=>({x:0,z:0});
     // Returns true when the tap was used by furniture editing.
@@ -703,7 +726,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         // An absent mesh is not a deletion. Keep records even if a model
         // failed to download, or the next client knows more fields.
         const items=placed.map(serialize);
-        if(ghost?.from)items.push(serialize(ghost.from));
+        if(ghost?.from)items.splice(ghost.fromIndex,0,serialize(ghost.from));
         try{raw=writeHomeSave(storage,raw,items.concat(unavailable));}
         catch(error){message?.('Не удалось сохранить мебель. Перезагрузи игру.');console.warn('furniture',error);return false;}
         syncPads();return true;
@@ -730,24 +753,79 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         canSave=true;syncPads();
         cottage.refreshWalls?.();
     }
+    // The support point used by floorAt is the item's centre. Keep it even
+    // while a move is unconfirmed or a saved model is still downloading.
+    earth.supportOccupied=(x,z)=>{
+        const onCell=o=>!o.wall&&Math.round(o.x)===x&&Math.round(o.z)===z;
+        return !canSave||placed.some(onCell)||unavailable.some(onCell)||!!(ghost?.from&&onCell(ghost.from));
+    };
     // A moved wall («Комната» tool) takes its doors and windows along, and the furniture
     // standing by it on the side it leaves or in the strip it sweeps over.
-    globalThis.shiftFurniture=(run,n)=>{
+    earth.planShiftFurniture=(run,n,wallEdits=[])=>{
+        if(!canSave||ghost||selected)return {reason:'Закончи расстановку мебели перед сдвигом стены.'};
         const {axis,line,from,to}=run,keyOf=(a,l)=>axis==='x'?wallKey(a,l,'x'):wallKey(l,a,'z');
         const keys=new Map();for(let a=from;a<=to;a++)keys.set(keyOf(a,line),keyOf(a,line+n));
-        const edge=line-.5,dir=Math.sign(n),reach=Math.abs(n)+.9;
+        const edge=line-.5,dir=Math.sign(n),cross=axis==='x'?'z':'x',pointer='p'+cross;
+        const changes=[];
         for(const item of placed){
-            if(item.wall){if(!item.wall.some(k=>keys.has(k)))continue;}
-            else{
-                const along=axis==='x'?item.x:item.z,across=axis==='x'?item.z:item.x,s=(across-edge)*dir;
-                if(along<from-.5||along>to+.5||s<-.9||s>reach)continue;
+            if(item.wall){
+                if(!item.wall.some(k=>keys.has(k)))continue;
+                if(!item.wall.every(k=>keys.has(k)))return {reason:'Проём захватывает соседнюю стену.'};
+                if(item.wall.some(k=>wallOpenings.has(keys.get(k))))return {reason:'На пути есть дверь или окно.'};
+            }else{
+                const along=axis==='x'?item.x:item.z,s=(item[cross]-edge)*dir;
+                const box=footprint(item);
+                // A deep bed can be flush with the wall although its centre
+                // is more than a metre away. Test the edge of the furniture.
+                const gap=Math.max(.9,(box[cross+'1']-box[cross+'0'])/2+.12);
+                if(along<from-.5||along>to+.5||s< -gap||s>Math.abs(n)+gap)continue;
             }
-            if(item.wall){closeWall(item);item.wall=item.wall.map(k=>keys.get(k)??k);}
-            if(axis==='x'){item.z+=n;if(item.pz!==undefined)item.pz+=n;}else{item.x+=n;if(item.px!==undefined)item.px+=n;}
-            pose(item);if(item.wall)openWall(item);
+            const before={[cross]:item[cross]},after={[cross]:item[cross]+n};
+            if(item[pointer]!==undefined){before[pointer]=item[pointer];after[pointer]=item[pointer]+n;}
+            if(item.wall){before.wall=item.wall;after.wall=item.wall.map(k=>keys.get(k));}
+            changes.push({item,before,after});
         }
-        save();
+        // A shrinking room must not push a bed through a stationary
+        // wardrobe. A group translating together keeps its own distances.
+        if(changes.length){
+            const moving=new Set(changes.map(c=>c.item));
+            const solid=o=>['free','wallBack','steps'].includes(kindOf(o.id));
+            const fixed=placed.filter(o=>!moving.has(o)&&solid(o)).map(footprint);
+            const finalWalls=new Map(earth.walls);
+            for(const [key,,wall] of wallEdits){
+                if(wall)finalWalls.set(key,wall);else finalWalls.delete(key);
+            }
+            for(const {item,after} of changes)if(solid(item)){
+                const box=footprint({...item,...after});
+                if(fixed.some(other=>overlaps(box,other)))return {reason:'На пути мебель. Сначала переставь её.'};
+                if(kindOf(item.id)!=='steps')for(const wall of finalWalls.values())
+                    if(meetsWall(box,wall))return {reason:'Для мебели не хватит места. Сначала переставь её.'};
+            }
+        }
+        // Only move these exact instances on undo. Recomputing the strip in
+        // reverse can take unrelated furniture or move a newly placed object.
+        let expected=raw;
+        return {change(forward){
+            if(!canSave||ghost||selected||raw!==expected||changes.some(c=>!placed.includes(c.item)))return false;
+            if(!changes.length)return true;
+            const next=forward?'after':'before',prev=forward?'before':'after';
+            for(const c of changes)Object.assign(c.item,c[next]);
+            if(!save()){
+                for(const c of changes)Object.assign(c.item,c[prev]);
+                return false;
+            }
+            expected=raw;
+            for(const c of changes){
+                pose(c.item);
+                for(const k of c[prev].wall||[])wallOpenings.delete(k);
+                for(const k of c[next].wall||[])wallOpenings.set(k,furnitureOpenings[c.item.id]);
+            }
+            cottage.refreshWalls?.();
+            return true;
+        }};
     };
+    // Local save migration and older callers can still request a one-shot move.
+    globalThis.shiftFurniture=(run,n)=>earth.planShiftFurniture(run,n).change?.(true)??false;
     // Keep fittings on shared walls. One undo entry owns both the structure
     // and the exact purchased instances, including their original save fields.
     earth.planFittings=(inside,wallKeys)=>{

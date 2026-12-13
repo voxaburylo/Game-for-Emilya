@@ -261,7 +261,7 @@
     function sections(){
         setDocked(false);
         globalThis.furnitureShop?.close?.();
-        menu.dispatchEvent(new Event('catalog-root'));
+        document.dispatchEvent(new Event('catalog-root'));
     }
     function exitBuild(){
         setDocked(false);closeUnder();

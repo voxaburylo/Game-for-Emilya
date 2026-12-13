@@ -310,6 +310,9 @@ function forestEarth(world){
             for(const change of edits){
                 const key=change[0];
                 const current=target===grades?grades[key]:target.get(key);
+                if(!moves&&target===landscape&&current?.type==='foundation'&&!change[destination]&&
+                    api.supportOccupied?.(current.x,current.z))
+                    return {reason:'Сначала переставь мебель с фундамента.'};
                 if(!sameValue(current,change[source])||
                     (target===landscape&&change[destination]&&(beds.has(key)||piles.has(key))))
                     return {reason:'Участок изменился после стройки.'};
@@ -408,6 +411,9 @@ function forestEarth(world){
     function gradeable(x,z){
         if(x<left+2||z<top+2||x>left+(cols-1)*.5-2||z>top+(rows-1)*.5-2||!inHome(x,z,2))return false;
         if(surveyHeight(world,x,z)<water)return false;
+        // The outer edge of a brush (including automatic grading under a
+        // foundation) can reach across a property line even if its centre can't.
+        if(globalThis.landOwns&&!globalThis.landOwns(x,z))return false;
         // Preserve the shared rim of occupied cells as well as their centres.
         for(let j=Math.ceil(z-1);j<=z+1;j++)for(let i=Math.ceil(x-1);i<=x+1;i++){
             const key=i+','+j;
@@ -924,7 +930,7 @@ function forestEarth(world){
             if(reason)return {count:0,cost:0,reason};
             if(preview){
                 const first=edits.values().next().value||landscapeAt(cells[0]?.x,cells[0]?.z);
-                return {count:edits.size,cost:edits.size*landscapePrices[tool],deck:first?.deck};
+                return {count:edits.size,cost:buildPrice(edits.size*landscapePrices[tool]),deck:first?.deck};
             }
             if(level.edits.length&&[...edits.keys()].some(k=>!landscape.get(k))){
                 const cost=buildPrice(edits.size*landscapePrices[tool]);
@@ -943,6 +949,8 @@ function forestEarth(world){
             if(tool==='clear'){
                 if(old?.type==='foundation'&&[wallKey(x,z,'x'),wallKey(x,z+1,'x'),wallKey(x,z,'z'),wallKey(x+1,z,'z')].some(k=>walls.has(k)))
                     return {count:0,cost:0,reason:'Сначала разбери стены у этого блока.'};
+                if(old?.type==='foundation'&&api.supportOccupied?.(x,z))
+                    return {count:0,cost:0,reason:'Сначала переставь мебель с фундамента.'};
                 if(old)edits.set(key,null);continue;
             }
             if(borderMaterials.includes(tool)||tool==='unedge'){
@@ -1247,14 +1255,14 @@ function forestEarth(world){
         plan.parts=[{target:landscape,edits:landEdits},{target:walls,edits:wallEdits}];
         if(level?.edits.length)plan.parts.unshift({target:grades,edits:level.edits});
         plan.deck=run.deck;
+        plan.fittings=api.planShiftFurniture?.(run,n,wallEdits);
+        if(plan.fittings?.reason)return {...plan,reason:plan.fittings.reason};
         return plan;
     }
     function moveWall(run,n){
         const plan=planMove(run,n);
         if(plan.reason||!plan.n)return plan;
-        // doors, windows and furniture by the wall travel with it
-        plan.parts.push({hook:forward=>globalThis.shiftFurniture?.(forward?run:{...run,line:run.line+n},forward?n:-n)});
-        return {...plan,...commit(plan.parts,plan.cost,'moveWall')};
+        return {...plan,...commit(plan.parts,plan.cost,'moveWall',plan.fittings)};
     }
     try{
         lastSave=localStorage.getItem(storage)??null;
@@ -1356,13 +1364,15 @@ function forestEarth(world){
     for(let x=-12;x<=-11;x++)starterGarden.set(x+','+37,['flowers','meadow']);
     starterGarden.set('-14,40',['willow',null]);
     function dropStarterGarden(){
-        let n=0;
+        // Only the complete legacy layout is recognisable. An isolated path
+        // or replanted flower at spawn can belong to the player or a neighbour.
         for(const [k,[type,flowers]] of starterGarden){
             const b=landscape.get(k);
-            if(b&&b.type===type&&(b.flowers??null)===flowers){landscape.delete(k);n++;}
+            if(b?.type!==type||(b.flowers??null)!==flowers||(type==='path'&&b.material&&b.material!=='path'))return 0;
         }
-        if(n)revision++;
-        return n;
+        for(const k of starterGarden.keys())landscape.delete(k);
+        revision++;
+        return starterGarden.size;
     }
     if(dropStarterGarden())save();
     function bedAt(x,z){return beds.get(Math.round(x)+','+Math.round(z));}
@@ -1569,9 +1579,18 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         shopNote.hidden=true;catalogTitle.textContent=currentPage.dataset.title;
         catalogBack.hidden=!currentPage.dataset.parent;
         menu.hidden=false;menu.scrollTop=0;design.setAttribute('aria-expanded','true');
-        for(const button of currentPage.querySelectorAll('[data-hand-tool]')){
-            const id=button.dataset.handTool,owned=earth.family.tools[id];
-            button.querySelector('small').textContent=owned?handTools[id].use:('Купить · ₵ '+handTools[id].price);
+        if(key==='tools'){
+            const {coins,tools}=earth.family;
+            for(const button of currentPage.querySelectorAll('[data-hand-tool]')){
+                const id=button.dataset.handTool;
+                button.querySelector('small').textContent=tools[id]?handTools[id].use:('Купить · ₵ '+handTools[id].price);
+            }
+            if(!tools.spade&&!tools.rod&&!tools.axe){
+                shopNote.hidden=false;
+                shopNote.textContent=coins<handTools.spade.price?
+                    'Собери чернику в лесу. Продать её можно в рюкзаке, в разделе «Урожай».':
+                    'На счету ₵ '+coins+'. Лопата нужна для грядок, удочка для рыбалки, топор для заготовки брёвен.';
+            }
         }
         if(key==='seeds')for(const option of currentPage.querySelectorAll('[data-seed]')){
             option.disabled=earth.family.coins<gardenCrops[option.dataset.seed].price;
@@ -1596,7 +1615,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     function closeCatalog(){
         menu.hidden=true;design.setAttribute('aria-expanded','false');design.textContent='Предметы';syncBuildBar();design.focus();
     }
-    menu.addEventListener('catalog-root',()=>{
+    document.addEventListener('catalog-root',()=>{
         selectMode('walk');
         showPage('root');
     });
@@ -1643,11 +1662,16 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(tool){selectMode(tool);return;}
         if(option.dataset.handTool){
             const id=option.dataset.handTool;
-            if(!earth.family.tools[id]&&!earth.buyTool(id)){
-                shopNote.textContent=earth.family.coins<handTools[id].price?'Не хватает ₵ '+(handTools[id].price-earth.family.coins)+'. Заработать без инструментов: собери чернику в лесу и продай её из рюкзака или разнеси письма — доска объявлений в городе.':'Покупка не сохранена.';
-                shopNote.hidden=false;return;
+            if(earth.family.tools[id]){useTool(id);return;}
+            const {name,price,use}=handTools[id];
+            if(earth.buyTool(id)){
+                option.querySelector('small').textContent=use;
+                shopNote.textContent=name+' в рюкзаке. Покупка обошлась в ₵ '+price+'. Нажми «'+use+'», чтобы начать.';
+            }else{
+                const missing=price-earth.family.coins;
+                shopNote.textContent=missing>0?'Не хватает ₵ '+missing+'. Собери чернику в лесу и продай её в рюкзаке, в разделе «Урожай».':'Покупка не сохранена.';
             }
-            useTool(id);return;
+            shopNote.hidden=false;return;
         }
         if(action==='level-land'){selectMode(action);return;}
         if(seed){
@@ -1673,8 +1697,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         }
         const plan=tools.includes(mode)?earth.decorate(cells(),mode,true):null;
         if(Object.hasOwn(foundationFinishes,mode))overlay.previewFoundation(plan.deck??(ground(a.x,a.z)+1),!!plan.reason);
-        const cost=plan?.cost||null;
-        badge.textContent=(Math.abs(b.x-a.x)+1)+' × '+(Math.abs(b.z-a.z)+1)+(plan?.reason?' · нельзя строить':cost===null?'':' · ₵ '+cost);
+        const cost=plan?.cost??null;
+        badge.textContent=(Math.abs(b.x-a.x)+1)+' × '+(Math.abs(b.z-a.z)+1)+(plan?.reason?' · нельзя строить':cost===null?'':' · '+priceText(cost)+(cost>earth.family.coins?' · не хватает':''));
     }
     // Ghost walls: the outline of a planned room, or a run of wall at its new place.
     function roomOutline(plan){
@@ -1930,7 +1954,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             else if(change.error)message('Не удалось сохранить изменения.');
             else if(Object.hasOwn(floorMaterials,mode))message(change.count?'Покрытие уложено. Клеток: '+change.count+'.':'На участке уже уложено это покрытие.');
             else if(Object.hasOwn(foundationFinishes,mode))message(change.count?'Готово блоков: '+change.count+'.':'Здесь уже есть фундамент с такой кладкой.');
-            else if(change.count)message('Клеток: '+change.count+' · Потрачено ₵ '+change.cost);
+            else if(change.count)message('Клеток: '+change.count+(change.cost<0?' · вернули ₵ '+(-change.cost):' · потрачено ₵ '+change.cost));
             else if(change.cost)message('Для участка нужно ₵ '+change.cost+'.');
             else message(borderMaterials.includes(mode)||mode==='unedge'?'Выдели клумбу с цветами.':'На выбранных клетках ничего не изменилось.');
             return;

@@ -6,8 +6,11 @@
 // and their actions stay exactly as they were; this only arranges and navigates them.
 (()=>{
     const menu=document.querySelector('#landscape-menu');if(!menu)return;
-    const icons={building:'🧱',garden:'🌷',tools:'🧰',transport:'🚲',bag:'🎒',furniture:'🛋',farm:'🐔'};
     const art={building:'house',garden:'menu-garden',tools:'menu-tools',bag:'menu-bag',furniture:'furnishings-chair',farm:'outdoors-shed'};
+    const icons={building:'🧱',tools:'🧰',transport:'🚲',furniture:'🛋',farm:'🐔'};
+    // Reuse the category art on the visible tabs. The original buttons are hidden.
+    const shelfArt={bag:'menu-bag',garden:'menu-garden',paths:'menu-paths',borders:'menu-borders'};
+    const picture=k=>shelfArt[k]?` data-art="${shelfArt[k]}"`:'';
     const ownLabel={building:'Фундамент',root:'Всё'};
     const head=menu.querySelector('.catalog-head');
     head.querySelector('#catalog-back').setAttribute('aria-label','Все разделы');
@@ -17,7 +20,7 @@
     const tabsEl=nav.querySelector('.shelf-tabs'),chipsEl=nav.querySelector('.shelf-chips');
     const page=k=>menu.querySelector(`[data-page="${k}"]`);
     const rootBtn=k=>page('root')?.querySelector(`[data-open="${k}"]`);
-    let lastTab='building',rendering=false;
+    let lastTab='tools',rendering=false;
     function tabOf(p){
         while(p&&p.dataset.parent&&p.dataset.parent!=='root')p=page(p.dataset.parent);
         return p;
@@ -51,6 +54,7 @@
                 b.type='button';b.dataset.shelfTab=key;
                 if(!root)b.setAttribute('aria-pressed',String(key===tab.dataset.page));
                 if(root&&art[key])b.dataset.art=art[key];
+                else if(shelfArt[key])b.dataset.art=shelfArt[key];
                 else if(root&&key==='transport'){
                     const bike=document.createElement('img');
                     bike.src='ride-bike.svg';bike.alt='';b.append(bike);
@@ -68,7 +72,7 @@
             const chips=[];
             if(own.length&&children.length)chips.push(['',ownLabel[tab.dataset.page]||'Основное',!activeChild]);
             for(const b of children)chips.push([b.dataset.open,b.textContent.trim(),activeChild?.dataset.page===b.dataset.open]);
-            chipsEl.innerHTML=chips.map(([k,t,on])=>`<button type="button" data-shelf-chip="${k}" aria-pressed="${on}">${t}</button>`).join('');
+            chipsEl.innerHTML=chips.map(([k,t,on])=>`<button type="button" data-shelf-chip="${k}"${picture(k)} aria-pressed="${on}">${t}</button>`).join('');
             chipsEl.hidden=inBuild||!chips.length;
             for(const b of children)b.classList.add('shelf-as-chip');
             menu.classList.toggle('shelf-deep',!!activeChild&&current!==activeChild);
@@ -170,7 +174,16 @@ body:has(#decor-bar:not([hidden])) :is(#pad,#hero-toggle,#goals-toggle,#harvest-
 #landscape-menu .garden-options button small{margin:0!important;text-align:center!important;font-size:11px}
 #landscape-menu .garden-options button img{width:72px!important;height:56px!important}
 #landscape-menu .garden-options button.shelf-as-chip,#landscape-menu .garden-options button[data-furn-shop]{display:none!important}
-#landscape-menu #tool-shop-note{margin:0 0 4px}
+#landscape-menu:not(.shelf-root) .shelf-nav button[data-art]::before{--icon-size:20px;margin-right:3px}
+#garden-job-action[data-art]::before{margin-right:7px}
+[data-art="harvest-porcini"]{--sheet:url(models/harvest-porcini.png)}
+[data-art="harvest-boletus"]{--sheet:url(models/harvest-boletus.png)}
+[data-art="harvest-chanterelle"]{--sheet:url(models/harvest-chanterelle.png)}
+#landscape-menu #tool-shop-note{margin:0 0 4px;font-size:13px;line-height:1.3;color:#345941}
+/* Match the 92px joystick and the 53px row below it on phones with a bottom inset. */
+@media(orientation:portrait) and (min-height:461px){
+  body:not(.driving) #hint{bottom:calc(var(--vb,0px) + max(10px,env(safe-area-inset-bottom)) + 160px)}
+}
 @media (max-height:430px){#landscape-menu .garden-options button{width:78px;min-height:0!important;padding:4px 3px!important;font-size:11px!important}#landscape-menu .garden-options button::before{--icon-size:36px}
  #landscape-menu .shelf-tabs button,#landscape-menu .shelf-chips button{min-height:30px!important;padding:3px 9px;font-size:12px!important}#landscape-menu .shelf-tabs,#landscape-menu .shelf-chips{padding-bottom:3px;padding-top:2px}}`;
     document.head.append(css);

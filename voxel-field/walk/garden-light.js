@@ -183,33 +183,46 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
             }
         }
     }
-    let revision=0;
+    let revision=0,active=new Set(),next=new Set();
     function focus(x,z,chunks){
         const left=Math.round(x/16)*16-span/2,top=Math.round(z/16)*16-span/2;
         if(left!==bounds.x||top!==bounds.y){
             bounds.set(left,top,1/span,1/span);
             dirty=true;
         }
+        next.clear();
         for(const c of chunks.values()){
             if(!c.props.length)continue;
             const end=world.frontier.size+8;
             if(c.x+end<left||c.z+end<top||c.x-8>left+span||c.z-8>top+span)continue;
+            next.add(c);
             const old=cache.get(c);
+            // A previously unloaded chunk can come back with a cached patch.
+            if(old&&!active.has(c))dirty=true;
             // Only dense grove extras change at the near/far threshold.
             const hasGrove=old?.hasGrove??c.props.some(p=>p.grove);
             const near=hasGrove&&c.near;
             if(old&&old.near===near&&old.revision===revision)continue;
             // On a tree cut, only re-bake the chunk that contained the tree.
-            const cuts=c.props.reduce((n,p)=>n+Number(!!options.exclude?.(p.x,p.z,p.type)),0);
+            // Saved plots can have the same number of cuts on different
+            // trees. Record the changed indices, not only the count.
+            let cuts='';
+            if(options.exclude)for(let i=0;i<c.props.length;i++){
+                const p=c.props[i];
+                if(options.exclude(p.x,p.z,p.type))cuts+=i+',';
+            }
             if(old&&old.near===near&&old.cuts===cuts){old.revision=revision;continue;}
             const patch=forestTile(c);
             cache.set(c,{patch,hasGrove,near,cuts,revision});
             if(old)dirty=true;
             if(!dirty){composite(patch);texture.needsUpdate=true;}
         }
+        // Remove stale shade on stream eviction even without a focus snap.
+        for(const c of active)if(!next.has(c)){dirty=true;break;}
+        const previous=active;active=next;next=previous;next.clear();
         if(!dirty)return;
         output.fill(0);composite(home);
-        for(const c of chunks.values()){
+        for(const c of active){
             const entry=cache.get(c);
             if(entry)composite(entry.patch);
         }
@@ -218,6 +231,38 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
     }
     // Compose with the terrain's tilled-soil and plot-selection transforms.
     // Works on both instanced and merged Lambert/Standard garden surfaces.
+    function shadeTerrain(shader){
+        shader.uniforms.gardenShade={value:texture};
+        shader.uniforms.gardenBounds={value:bounds};
+        shader.vertexShader='uniform vec4 gardenBounds; varying vec2 gardenShadeUV;\n'+shader.vertexShader.replace(
+            '#include <project_vertex>',`
+                vec4 gardenWorld=vec4(transformed,1.);
+                #ifdef USE_INSTANCING
+                    gardenWorld=instanceMatrix*gardenWorld;
+                #endif
+                gardenShadeUV=((modelMatrix*gardenWorld).xz-gardenBounds.xy)*gardenBounds.zw;
+                #include <project_vertex>
+            `);
+        shader.fragmentShader='uniform sampler2D gardenShade; varying vec2 gardenShadeUV;\n'+shader.fragmentShader.replace(
+            '#include <lights_fragment_end>',`
+                #include <lights_fragment_end>
+                vec2 canopy=texture2D(gardenShade,gardenShadeUV).rg;
+                vec2 rim=abs(gardenShadeUV-.5);
+                canopy*=1.-smoothstep(.38,.49,max(rim.x,rim.y));
+                // Near the camera PCF already attenuated direct sunlight. Hand
+                // over to the bake at the same edge as contact-shade.js.
+                float bakedSun=canopy.r;
+                #if defined(USE_SHADOWMAP) && NUM_DIR_LIGHT_SHADOWS > 0
+                    if(receiveShadow){
+                        vec4 sc=vDirectionalShadowCoord[0];
+                        vec2 rimSun=abs(sc.xy/sc.w-.5)*2.;
+                        bakedSun*=smoothstep(.70,.97,max(rimSun.x,rimSun.y));
+                    }
+                #endif
+                reflectedLight.directDiffuse*=1.-bakedSun*vec3(.76,.71,.62);
+                reflectedLight.indirectDiffuse*=1.-canopy.g*vec3(.40,.36,.28)-canopy.r*vec3(.12,.10,.05);
+            `);
+    }
     const receivers=new WeakSet();
     function applyTerrain(material){
         if(receivers.has(material))return;
@@ -226,29 +271,10 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
         const previousKey=material.customProgramCacheKey();
         material.onBeforeCompile=function(shader,renderer){
             previous.call(this,shader,renderer);
-            shader.uniforms.gardenShade={value:texture};
-            shader.uniforms.gardenBounds={value:bounds};
-            shader.vertexShader='uniform vec4 gardenBounds; varying vec2 gardenShadeUV;\n'+shader.vertexShader.replace(
-                '#include <project_vertex>',`
-                    vec4 gardenWorld=vec4(transformed,1.);
-                    #ifdef USE_INSTANCING
-                        gardenWorld=instanceMatrix*gardenWorld;
-                    #endif
-                    gardenShadeUV=((modelMatrix*gardenWorld).xz-gardenBounds.xy)*gardenBounds.zw;
-                    #include <project_vertex>
-                `);
-            shader.fragmentShader='uniform sampler2D gardenShade; varying vec2 gardenShadeUV;\n'+shader.fragmentShader.replace(
-                '#include <lights_fragment_end>',`
-                    #include <lights_fragment_end>
-                    vec2 canopy=texture2D(gardenShade,gardenShadeUV).rg;
-                    vec2 rim=abs(gardenShadeUV-.5);
-                    canopy*=1.-smoothstep(.38,.49,max(rim.x,rim.y));
-                    reflectedLight.directDiffuse*=1.-canopy.r*vec3(.76,.71,.62);
-                    reflectedLight.indirectDiffuse*=1.-canopy.g*vec3(.40,.36,.28)-canopy.r*vec3(.12,.10,.05);
-                `);
+            shadeTerrain(shader);
         };
-        material.customProgramCacheKey=()=>previousKey+'|garden-shade-v1';
+        material.customProgramCacheKey=()=>previousKey+'|garden-shade-v2';
         material.needsUpdate=true;
     }
-    return {applyTerrain,syncLandscape,focus,refreshForest(){revision++;home.pixels.fill(0);bakeForest();surveyed.set(home.pixels);repaint();},addPlant(plant){permanent.push(plant);repaint();}};
+    return {applyTerrain,shadeTerrain,syncLandscape,focus,refreshForest(){revision++;home.pixels.fill(0);bakeForest();surveyed.set(home.pixels);repaint();},addPlant(plant){permanent.push(plant);repaint();}};
 }

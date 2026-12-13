@@ -69,6 +69,8 @@ for k in ['building','furniture','garden','farm','transport','bag','tools']:
         tap('#bag-up')
     elif k=='tools':
         tap('[data-hand-tool=spade]')
+        assert p.locator('[data-hand-tool=spade]').is_visible()
+        tap('[data-hand-tool=spade]')
         for _ in range(3):ev('window.nextGameFrame(performance.now())')
         p.wait_for_timeout(400)
         shot('cancel')

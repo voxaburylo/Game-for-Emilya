@@ -143,3 +143,33 @@ test('Снасти Eco: меньше мешей, сохранены изгиб, 
         assert.ok(knob(reel).distanceTo(knob(full))<1e-6);
     }
 });
+
+test('Мостки Eco и запасные мостки — два пакета, в воде видны только опоры',()=>{
+    const ctx=vm.createContext({});
+    const build=vm.runInContext(fs.readFileSync(path.join(WALK,'fishing-game.js'),'utf8')+';simpleFishingPier',ctx);
+    for(const eco of [true,false]){
+        const scene=new THREE.Scene(),release=build(THREE,scene,.62,1,eco);
+        const [boards,posts]=scene.children;
+        assert.deepEqual([boards.count,posts.count],[26,6]);
+        assert.equal(boards.layers.isEnabled(1),false);
+        assert.equal(posts.layers.isEnabled(1),true);
+        assert.equal(boards.castShadow,!eco);
+        const matrix=new THREE.Matrix4();
+        boards.getMatrixAt(0,matrix);
+        assert.ok(Math.abs(matrix.elements[13]+.025-.62)<1e-6);
+        let freed=0;
+        for(const obj of [boards,posts,posts.material])obj.addEventListener('dispose',()=>freed++);
+        release();assert.equal(freed,3);
+    }
+});
+test('Повторный вход берёт только свободную модель с совпадающей внешностью',()=>{
+    let time=0;
+    const ctx=vm.createContext({performance:{now:()=>time}});
+    const slot=vm.runInContext(fs.readFileSync(path.join(WALK,'fishing-game.js'),'utf8')+';fishingAnglerSlot()',ctx);
+    const a={body:new THREE.Group()};
+    slot.put('red',a);assert.equal(slot.take('blue'),null);
+    slot.put('red',a);assert.equal(slot.take('red'),a);assert.equal(slot.take('red'),null);
+    slot.put('red',a);new THREE.Scene().add(a.body);assert.equal(slot.take('red'),null);
+    a.body.removeFromParent();slot.put('red',a);time+=30001;assert.equal(slot.take('red'),null);
+    ctx.WeakRef=undefined;slot.put('red',a);assert.equal(slot.take('red'),null);
+});

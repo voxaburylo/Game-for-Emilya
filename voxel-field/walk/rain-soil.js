@@ -54,8 +54,20 @@ function attachSoilWeather(THREE,scene,earth,field,ground,water,world,pixels,bed
     // Write only the spare alpha channel of the existing bed texture. Evaluate
     // the local mask in small batches and refresh when levelling or digging.
     let key='',pending=[],seen=new Set(),version='',drops=null;
+    const wetPixels=new Set();
     function refresh(x,z,eco){
         const u=Math.round(x/4)*4,v=Math.round(z/4)*4,next=u+','+v,rev=earth.terrainRevision+':'+earth.revision;
+        let dirty=false;
+        if(key!==next){
+            // Evict only the live alpha values; an old neighbourhood must not
+            // flash wet while rebuilding after a teleport or levelling edit.
+            for(const k of wetPixels){
+                const slot=(k-3)/4;
+                const i=world.x+slot%world.width,j=world.z+Math.floor(slot/world.width);
+                if(Math.abs(i-u)<=13&&Math.abs(j-v)<=13)continue;
+                pixels[k]=0;wetPixels.delete(k);dirty=true;
+            }
+        }
         if(key!==next||version!==rev){
             const previous=version===rev?seen:new Set();
             key=next;version=rev;seen=new Set();pending=[];
@@ -68,11 +80,13 @@ function attachSoilWeather(THREE,scene,earth,field,ground,water,world,pixels,bed
             }
             pending.sort((a,b)=>b.d-a.d);
         }
-        let dirty=false;
         for(let n=eco?36:72;n>0&&pending.length;n--){
             const {i,j,k}=pending.pop(),value=Math.round(255*weather.basin(i,j));
             seen.add(k);
-            if(pixels[k]!==value){pixels[k]=value;dirty=true;}
+            if(pixels[k]!==value){
+                if(value)wetPixels.add(k);else wetPixels.delete(k);
+                pixels[k]=value;dirty=true;
+            }
         }
         if(dirty)bedMap.needsUpdate=true;
     }
@@ -131,5 +145,5 @@ function attachSoilWeather(THREE,scene,earth,field,ground,water,world,pixels,bed
                 }`:''}
             }`);
     }
-    return {update,apply,weather};
+    return {update,apply,weather,focus};
 }

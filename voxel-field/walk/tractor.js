@@ -45,7 +45,7 @@ function tractorDriveStep(car,dt,throttle,grade,hand,softness,load,drag){
     car.steep=up>.9&&throttle?Math.min(1,car.steep+dt*2):Math.max(0,car.steep-dt*2);
     if(car.steep>.5)want=0;
     const accel=2.4*(1-.36*softness)*(1-.5*car.slip);
-    const rate=braking?8:want===0?1.8:Math.abs(want)>Math.abs(v0)?accel:2;
+    const rate=braking?8*(1-.22*softness):want===0?1.8+.65*softness:Math.abs(want)>Math.abs(v0)?accel:2;
     const dv=want-v0;
     car.v=v0+Math.sign(dv)*Math.min(Math.abs(dv),rate*dt);
     if(!hand&&(Math.abs(car.v)>.3||throttle))car.v-=grade*9.8*.18*dt;
@@ -281,7 +281,7 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
         tractorDriveStep(car,dt,throttle,grade,hand,softness,load,blade?.drag()??1);
         if(car.steep>.5){const now=performance.now();if(now-steepTold>4000){steepTold=now;message('Слишком круто — трактор не заедет. Объедь горку сбоку.');}}
         // Руль: плавно, к центру возвращается быстрее; на скорости угол меньше.
-        const maxSteer=.62*(1-.45*Math.min(1,Math.abs(car.v)/R.maxSpeed));
+        const maxSteer=.62*(1-.45*Math.min(1,Math.abs(car.v)/R.maxSpeed))*(1-.16*softness);
         const target=steerIn*maxSteer;
         car.steer+=(target-car.steer)*Math.min(1,dt*(Math.abs(target)<Math.abs(car.steer)?8:4.5));
         if(Math.abs(car.v)<.01){car.yawRate=0;return {dx:0,dz:0};}
@@ -423,11 +423,25 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         keyHelp.querySelector('.bk-down').textContent='опустить '+tool+' / глубже';keyHelp.querySelector('.bk-up').textContent='поднять '+tool;
         document.body.classList.toggle('keys-drive',driving&&!touchUI);
     }
+    // Do not latch gas or steering if the finger has already gone away
+    // before the browser delivers pointerdown. Each pedal has one owner.
+    function captureDrive(el,ev){
+        if(!driving||ev.button!==0)return false;
+        try{el.setPointerCapture(ev.pointerId);return true;}
+        catch(error){if(error.name==='NotFoundError')return false;throw error;}
+    }
+    const pedalTouches=new Map();
     for(const b of drivePad.querySelectorAll('button[data-k]')){
         const k=b.dataset.k;
         const set=(on,ev)=>{pedals[k]=on;b.classList.toggle('on',on);if(ev){ev.preventDefault();ev.stopPropagation();}if(on)try{navigator.vibrate?.(8);}catch{}};
-        b.addEventListener('pointerdown',ev=>{try{b.setPointerCapture(ev.pointerId);}catch{}set(true,ev);});
-        for(const t of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(t,ev=>set(false,ev));
+        b.addEventListener('pointerdown',ev=>{
+            if(pedalTouches.has(k)||!captureDrive(b,ev))return;
+            pedalTouches.set(k,ev.pointerId);set(true,ev);
+        });
+        for(const t of ['pointerup','pointercancel','lostpointercapture'])b.addEventListener(t,ev=>{
+            if(pedalTouches.get(k)!==ev.pointerId)return;
+            pedalTouches.delete(k);set(false,ev);
+        });
         b.addEventListener('contextmenu',ev=>ev.preventDefault());
     }
     const wheel=drivePad.querySelector('.wheel'),wheelArt=wheel.querySelector('svg');
@@ -441,7 +455,8 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     }
     function showWheel(){wheelArt.style.transform='rotate('+(pedals.steer*110)+'deg)';wheel.classList.toggle('on',wheelId!==null);}
     wheel.addEventListener('pointerdown',ev=>{
-        wheelId=ev.pointerId;try{wheel.setPointerCapture(ev.pointerId);}catch{}
+        if(wheelId!==null||!captureDrive(wheel,ev))return;
+        wheelId=ev.pointerId;
         // коснулся края баранки — сразу поворот в ту сторону; середины — ждём, куда потянешь
         const r=wheel.getBoundingClientRect(),off=(ev.clientX-(r.left+r.width/2))/(r.width/2);
         wheelX=Math.abs(off)>.45?r.left+r.width/2:ev.clientX;
@@ -474,7 +489,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     }
     addEventListener('blur',suspendDriving);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)suspendDriving();});
-    function releasePedals(){pedals.gas=pedals.brake=pedals.hand=false;pedals.steer=0;wheelId=null;showWheel();drivePad.querySelectorAll('.on').forEach(b=>b.classList.remove('on'));}
+    function releasePedals(){pedalTouches.clear();pedals.gas=pedals.brake=pedals.hand=false;pedals.steer=0;wheelId=null;showWheel();drivePad.querySelectorAll('.on').forEach(b=>b.classList.remove('on'));}
     const dlg=document.createElement('dialog');dlg.id='tractor-dialog';dlg.setAttribute('aria-label','Сельхозтехника');document.body.append(dlg);
     dlg.addEventListener('click',ev=>{if(ev.target===dlg)dlg.close();});
     const el=(tag,cls,text)=>{const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;};
@@ -541,7 +556,11 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         // Слезаем слева, если там свободно, иначе справа, сзади или спереди.
         const spots=[side(o.yaw,-1.6),side(o.yaw,1.6),fwd(o.yaw,-2.9),fwd(o.yaw,2.9)];
         exitAt=null;
-        for(const s of spots){const x=o.x+s.x,z=o.z+s.z;if(!wet(x,z)&&(!collision||collision.free(x,z,.3))){exitAt={x,z};break;}}
+        for(const s of spots){
+            const x=o.x+s.x,z=o.z+s.z;
+            if(Math.abs(x)>limit||Math.abs(z)>limit||wet(x,z))continue;
+            if(!collision||collision.free(x,z,.3)){exitAt={x,z};break;}
+        }
         if(!exitAt){message('Здесь негде слезть. Отъедь на свободное место.');return;}
         blade?.stop(cur);
         finishTracks();
@@ -706,7 +725,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         }
     }
     function ruts(dt,dist){
-        if(!earth?.wheelSoftness)return;
+        if(!earth?.wheelSoftness||!dist&&!rutClock)return;
         if(dist>0){
             const load=(T.loader?1.22:1)*(1+.35*car.slip);
             axle(cur,T.width,.3*T.len,0,.68*load);
@@ -767,10 +786,12 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
                 if(throttle||car.v)sampleGrip(dt/steps);
                 const step=drive(dt/steps,throttle,steer,pedals.hand);
                 moved.dx+=step.dx;moved.dz+=step.dz;
-                wheelTravel+=Math.sign(car.v)*Math.hypot(step.dx,step.dz)/(1-car.slip);
+                const distance=Math.hypot(step.dx,step.dz);
+                wheelTravel+=Math.sign(car.v)*distance/(1-car.slip);
+                // Wheel rotation includes slip. Only the actual axle trajectory leaves a rut.
+                ruts(dt/steps,distance);
             }
             spinWheels(wheelTravel);
-            ruts(dt,Math.hypot(moved.dx,moved.dz));
             // Подсказка: стоя на месте трактор не поворачивает.
             if(steer&&!throttle&&Math.abs(car.v)<.05){steerIdle+=dt;if(steerIdle>1.2&&!steerTold){steerTold=true;message('Трактор поворачивает только на ходу: жми «Газ» и руль вместе.');}}else steerIdle=0;
             const push=Math.abs(car.v)<R.maxSpeed*.95&&throttle?Math.abs(throttle):0;

@@ -61,8 +61,8 @@ function enableLegacySkinning(THREE,renderer){
 function renderQuality(deviceRatio,mobile,limited=false,maxSide=Infinity){
     const cap=mobile?{eco:420000,auto:930000,high:1650000}:{eco:1150000,auto:2600000,high:4400000};
     let constrained=false,mode=null,scale=1,ceiling=1,floor=1;
-    let seconds=0,frames=0,fast=0,slow=0,warmup=0,previousPixels=0;
-    function reset(){seconds=frames=fast=slow=0;warmup=1.5;}
+    let seconds=0,frames=0,fast=0,slow=0,warmup=0,previousPixels=0,worst=0,portrait=null;
+    function reset(){seconds=frames=fast=slow=worst=0;warmup=1.5;}
     function configure(value,width,height,pixelRatio=deviceRatio){
         const dpr=Math.max(.5,Number(pixelRatio)||1);
         const previous=mode;
@@ -95,19 +95,20 @@ function renderQuality(deviceRatio,mobile,limited=false,maxSide=Infinity){
             if(mode==='ultra'&&pixels>previousPixels*1.25)
                 scale*=Math.sqrt(previousPixels/pixels);
             scale=Math.min(ceiling,Math.max(floor,scale));
-            if(pixels>previousPixels*1.25||pixels<previousPixels*.8)reset();
+            if(portrait!==(height>width)||pixels>previousPixels*1.25||pixels<previousPixels*.8)reset();
         }
-        previousPixels=pixels;
+        previousPixels=pixels;portrait=height>width;
         return mode;
     }
     function sample(dt){
         if(mode==='high'||!(dt>0)||!Number.isFinite(dt))return;
         if(warmup>0){warmup-=dt;return;}
-        seconds+=Math.min(dt,.5);frames++;
+        const elapsed=Math.min(dt,.5);
+        seconds+=elapsed;frames++;worst=Math.max(worst,elapsed);
         if(seconds<1.5)return;
         const average=seconds/frames,ultra=mode==='ultra';
         // Isolated tile loads or a shader compilation should not blur the view.
-        slow=average>1/(ultra?32:25)?slow+1:0;
+        slow=(seconds-worst)/(frames-1)>1/(ultra?32:25)?slow+1:0;
         fast=average<1/(ultra?50:37)?fast+1:0;
         const step=Math.min(ultra?.2:.125,ceiling*.10);
         if(slow>=2){
@@ -118,11 +119,20 @@ function renderQuality(deviceRatio,mobile,limited=false,maxSide=Infinity){
             // the same frame. Re-check the cost before increasing resolution.
             if(constrained)constrained=false;
             else scale=Math.min(ceiling,scale+step);
-            fast=0;
+            // After three fast windows, keep a rolling history for Auto.
+            // A full additional window is required after restoring scene detail.
+            // A single slow window resets this credit, including during recovery.
+            fast=mode==='auto'?2:0;
         }
-        frames=seconds=0;
+        frames=seconds=worst=0;
     }
-    return {configure,sample,reset,get economy(){return mode==='eco'||mode==='auto'&&(limited||constrained);},get ratio(){return scale;}};
+    function economyReason(){
+        if(mode==='eco')return 'manual';
+        if(mode!=='auto')return null;
+        return limited?'device':constrained?'load':null;
+    }
+    return {configure,sample,reset,get economy(){return !!economyReason();},
+        get reason(){return economyReason();},get ratio(){return scale;}};
 }
 
 // WebGL may allocate a smaller buffer than the canvas requested. Query these
@@ -238,20 +248,30 @@ function worldProfile(){
     return {begin,mark,finish,reset,report,pause(){last=null;}};
 }
 
-function attachDiagnostics(renderer,select){
+function attachDiagnostics(renderer,select,quality){
     const panel=document.getElementById('world-diagnostics');
     if(!panel||new URLSearchParams(location.search).get('diag')!=='1')return null;
     const meter=worldMeasurements(),profile=worldProfile(),canvas=renderer.domElement;
     const summary=panel.querySelector('summary'),details=panel.querySelector('output');
     let errors=0,losses=0,lastPaint=-Infinity;
-    const fishingEntries=[];
+    const fishingEntries=[],qualityChanges=[],gl=renderer.getContext();
+    const reasons={manual:'ручной режим',device:'ограничения устройства',load:'нагрузка'};
+    function recordQuality(){
+        const last=qualityChanges[qualityChanges.length-1];
+        if(last&&last.mode===select.value&&last.reason===quality.reason&&
+            last.width===gl.drawingBufferWidth&&last.height===gl.drawingBufferHeight)return;
+        if(qualityChanges.length===30)qualityChanges.shift();
+        qualityChanges.push({atMs:meter.report().activeMs,mode:select.value,reason:quality.reason,
+            width:gl.drawingBufferWidth,height:gl.drawingBufferHeight,ratio:quality.ratio});
+    }
     window.addEventListener('fishing-entry',({detail})=>{
         if(fishingEntries.length>=20)fishingEntries.shift();
         fishingEntries.push(detail);
     });
     const snapshot=()=>({
         fishingEntries:fishingEntries.slice(),
-        version:'19.24',mode:select.value,webgl:renderer.capabilities.isWebGL2?2:1,
+        economyReason:quality.reason,qualityChanges:qualityChanges.slice(),
+        version:'20.0-rc4',mode:select.value,webgl:renderer.capabilities.isWebGL2?2:1,
         viewport:[innerWidth,innerHeight],dpr:devicePixelRatio,
         buffer:worldBufferSize(canvas,renderer.getContext?.()),...meter.report(),profile:profile.report(),
         lastFrame:{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,
@@ -263,6 +283,7 @@ function attachDiagnostics(renderer,select){
         summary.textContent=r.fps===null?'Диагностика…':r.fps+' FPS · '+Math.round(r.activeMs/1000)+' с';
         details.textContent=[
             r.mode.toUpperCase()+' · '+r.buffer.join('×')+' · WebGL '+r.webgl,
+            r.economyReason?'Экономия · '+reasons[r.economyReason]:'Полная детализация',
             'Средний кадр '+(r.meanMs??'—')+' мс · P95 '+(r.p95Ms??'—')+' мс',
             'Дольше 50 мс — '+r.over50+' · 100 мс — '+r.over100,
             r.profile.largest?'Больше всего времени · '+r.profile.largestLabel+' ('+r.profile.meanMs[r.profile.largest]+' мс)':'Идёт замер…',
@@ -271,7 +292,9 @@ function attachDiagnostics(renderer,select){
         ].join('\n');
     }
     function reset(){
-        fishingEntries.length=0;meter.reset();profile.reset();errors=losses=0;lastPaint=-Infinity;paint();
+        fishingEntries.length=qualityChanges.length=0;
+        meter.reset();profile.reset();errors=losses=0;lastPaint=-Infinity;
+        recordQuality();paint();
     }
     function pause(){meter.pause();profile.pause();}
     function error(){errors++;paint();}
@@ -282,15 +305,15 @@ function attachDiagnostics(renderer,select){
     panel.querySelector('#diag-save').onclick=()=>{
         const link=document.createElement('a');
         link.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'}));
-        link.download='riverside-19.24-'+Date.now()+'.json';
+        link.download='riverside-20.0-rc4-'+Date.now()+'.json';
         document.body.append(link);link.click();link.remove();
         setTimeout(()=>URL.revokeObjectURL(link.href),30000);
     };
     panel.hidden=false;
-    return {pause,reset,begin:profile.begin,mark:profile.mark,frame(){
+    return {pause,reset,snapshot,begin:profile.begin,mark:profile.mark,frame(){
         if(document.hidden){pause();return;}
         const now=performance.now();
-        meter.frame(now);profile.finish(now,renderer.info);
+        meter.frame(now);profile.finish(now,renderer.info);recordQuality();
         if(now-lastPaint>=1000){lastPaint=now;paint();}
     }};
 }
@@ -301,11 +324,11 @@ function attachRenderQuality(renderer,host,mobile){
     const gl=renderer.getContext?.();
     const stats=toggle?createFrameStats(renderer.domElement,toggle,document.getElementById('frame-stats'),gl):null;
     const select=document.getElementById('graphics-mode');
-    const diagnostics=attachDiagnostics(renderer,select);
     const maxSide=Math.min(renderer.capabilities.maxTextureSize,
         gl?gl.getParameter(gl.MAX_RENDERBUFFER_SIZE):Infinity);
     const limited=limitedGraphicsDevice()||!renderer.capabilities.isWebGL2||maxSide<4096;
     const quality=renderQuality(window.devicePixelRatio,mobile,limited,maxSide);
+    const diagnostics=attachDiagnostics(renderer,select,quality);
     const ultra=select.querySelector('option[value="ultra"]');
     if(ultra)ultra.disabled=limited;
     let mode=graphicsMode(),lastFrame=null,width=0,height=0;

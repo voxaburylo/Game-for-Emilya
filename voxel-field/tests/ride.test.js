@@ -4,9 +4,9 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {context,THREE,noop,loaded}=require('../tools/actor-harness');
 
-for(const model of ['resident','mark','ilya','lina']){
-    test('Посадка, накат и остановка на подъёме — '+model,async()=>{
-        const person=await context.loadForestActor('resident',1.76,model);
+for(const model of ['resident','mark','ilya','lina'])for(const height of [1.50,1.76,1.95]){
+    test('Посадка, накат и остановка на подъёме — '+model+' '+height,async()=>{
+        const person=await context.loadForestActor('resident',height,model);
         const {body,joints}=person;
         body.rotation.order='YXZ';
         for(const id of ['bike','scooter']){
@@ -32,9 +32,10 @@ for(const model of ['resident','mark','ilya','lina']){
             for(let i=0;i<50;i++){
                 tick(.092);
                 for(const [side,sign,pedal] of [['l',-1,parts.left],['r',1,parts.right]]){
-                    const grip=id==='bike'?new THREE.Vector3(sign*.236,.936,-.699):new THREE.Vector3(sign*.176,1.203,-.327);
+                    const grip=id==='bike'?new THREE.Vector3(sign*.249,.845,-.754):new THREE.Vector3(sign*.172,1.129,-.380);
                     const foot=id==='bike'?local(pedal).add(new THREE.Vector3(sign*.135,.102,.098)):new THREE.Vector3(sign*.026,.222,sign*.109);
-                    assert.ok(local(joints['hand'+side]).distanceTo(grip)<.04,id+' — рука '+side);
+                    const gap=frame.worldToLocal(person.grip[side].point(new THREE.Vector3())).distanceTo(grip);
+                    assert.ok(gap<.005,id+' — рука '+side+' '+gap);
                     assert.ok(local(joints['foot'+side]).distanceTo(foot)<.04,id+' — стопа '+side);
                 }
             }

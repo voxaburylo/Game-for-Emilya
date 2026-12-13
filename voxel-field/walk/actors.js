@@ -101,13 +101,15 @@ async function loadForestActor(type, height, model=type, look=null) {
     let gesture=null;
     const gestureFn=n=>{const a=actions.get(clips[n]);if(!a)return false;const c=a.getClip();gesture={name:n,left:c.userData&&c.userData.loop?Math.max(3.5,c.duration):c.duration};return true;};
     if(life)life.gesture=gestureFn;
-    return {body,joints,life,
+    const grip=type==='resident'?residentGrip(joints):null;
+    return {body,joints,life,grip,height,
         locomote(dt,support,falling=false){
             if(!stride)return this.play('idle',24,dt);
             const step=stride.advance(dt,support,falling);
             this.play(step.name,step.rate,dt,undefined,false,step);
         },
         morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false,step=null){
+        grip?.restore();
         if(!step)stride?.reset();
         if(restoreContacts)for(const b of contactBones){
             b.bone.position.copy(b.position);b.bone.quaternion.copy(b.rotation);
@@ -165,6 +167,102 @@ async function loadForestActor(type, height, model=type, look=null) {
             if(step&&loco.has(name))step.apply(dt);
         }
     }};
+}
+
+// Palm space: +Y follows the handle, +Z runs from wrist to knuckles.
+// The left hand mirrors the authored right-hand socket across the bind plane.
+function residentGrip(joints){
+    const {rodgripr,rodguider,toolright}=joints;
+    if(!rodgripr||!rodguider||!toolright||!joints.handl||!joints.handr)return null;
+    const vec=()=>new THREE.Vector3(),quat=()=>new THREE.Quaternion();
+    const basis=new THREE.Matrix4(),x=vec(),y=vec(),z=vec(),offset=vec(),rotation=quat();
+    const hands={},active=[];
+    function makeHand(side){
+        const sign=side==='r'?1:-1,hand=joints['hand'+side];
+        const origin=rodgripr.position.clone();
+        y.subVectors(rodguider.position,origin).normalize();
+        x.subVectors(toolright.position,origin);
+        x.addScaledVector(y,-x.dot(y)).normalize();
+        origin.x*=sign;y.x*=sign;x.y*=sign;x.z*=sign;
+        const frame=quat().setFromRotationMatrix(basis.makeBasis(x,y,z.crossVectors(x,y)));
+        const inverse=frame.clone().invert();
+        const upper=joints['upperarm'+side],lower=joints['lowerarm'+side];
+        const digits=['thumb','index','middle','ring','pinky'];
+        const bones=digits.flatMap(d=>[1,2,3].map(i=>joints[d+i+side]));
+        const saved=[upper,lower,hand,...bones].filter(Boolean).map(bone=>({bone,q:quat()}));
+        let dirty=false;
+        function begin(){
+            if(dirty)return;
+            for(const b of saved)b.q.copy(b.bone.quaternion);
+            dirty=true;active.push(restore);
+        }
+        function restore(){
+            for(const b of saved)b.bone.quaternion.copy(b.q);
+            dirty=false;
+        }
+        // Directions of the three phalanges in the palm frame. Oppose the
+        // thumb, stagger the fingertips and give thinner handles a tighter curl.
+        function pose(slim){
+            const targets=[];
+            for(let d=0;d<digits.length;d++){
+                const directions=d===0?[[.76,.13,1],[-.08,-.14,1],[-.55,-.3,1]]:
+                    [[.04+slim*.21,(2-d)*.09,1],[1,0,(d===4?.03:-.16)-slim*.32],
+                        [d===4?.67:.32,-.07,-1]];
+                let parent=quat();
+                for(let i=0;i<3;i++){
+                    const base=d*3,bone=bones[base+i],next=bones[base+Math.min(i+1,2)];
+                    if(!bone||!next)continue;
+                    const dir=vec().fromArray(directions[i]);dir.x*=sign;
+                    const absolute=quat().setFromUnitVectors(next.position.clone().normalize(),dir.normalize().applyQuaternion(frame));
+                    targets.push({bone,q:parent.invert().multiply(absolute)});
+                    parent=absolute;
+                }
+            }
+            return targets;
+        }
+        const round=pose(0),thin=pose(1);
+        function close(weight=1,slim=false){
+            if(weight<=0)return;
+            begin();
+            for(const {bone,q} of slim?thin:round)bone.quaternion.slerp(q,weight);
+        }
+        function point(out){return hand.localToWorld(out.copy(origin));}
+        // The middle knuckle gives the anatomical direction of the hand.
+        const middle=joints['middle1'+side],forearm=vec(),knuckles=vec(),wrist=vec(),roll=quat();
+        // Project the approach onto the plane normal to the shaft, then
+        // solve to the palm centre. fitLimb preserves the new wrist rotation.
+        function reach(target,axis,approach,pole,weight=1){
+            if(weight<=0||!upper||!lower)return;
+            y.copy(axis).normalize();x.crossVectors(y,approach);
+            if(x.lengthSq()<1e-8)return;
+            begin();
+            x.normalize();z.crossVectors(x,y);
+            rotation.setFromRotationMatrix(basis.makeBasis(x,y,z)).multiply(inverse);
+            const local=hand.parent.getWorldQuaternion(working).invert().multiply(rotation);
+            hand.quaternion.slerp(local,weight);
+            const delta=point(offset).sub(target).multiplyScalar(-weight);
+            fitLimb(upper,lower,hand,delta,pole);
+            if(!middle)return;
+            wrist.setFromMatrixPosition(hand.matrixWorld);
+            forearm.setFromMatrixPosition(lower.matrixWorld).sub(wrist).normalize().negate();
+            knuckles.copy(middle.position).transformDirection(hand.matrixWorld);
+            // Signed bend around the handle. Fade with the grip, correcting
+            // at most 15 degrees even when the forearm crosses the shaft.
+            const angle=.26*weight*knuckles.cross(forearm).dot(y);
+            if(Math.abs(angle)<.001)return;
+            // Preserve the current contact point during pickup and release.
+            // Convert the world-space handle axis to the parent bone frame.
+            const pivot=knuckles.copy(origin).applyMatrix4(hand.matrixWorld);
+            y.applyQuaternion(lower.getWorldQuaternion(working).invert());
+            hand.quaternion.premultiply(roll.setFromAxisAngle(y,angle));
+            fitLimb(upper,lower,hand,pivot.sub(point(offset)),pole);
+        }
+        const working=quat();
+        return {point,reach,close};
+    }
+    for(const side of ['r','l'])hands[side]=makeHand(side);
+    hands.restore=()=>{while(active.length)active.pop()();};
+    return hands;
 }
 
 function fishingRod(){

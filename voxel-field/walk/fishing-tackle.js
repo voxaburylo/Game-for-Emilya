@@ -207,9 +207,9 @@ const FishingTackle=(()=>{
     // Поплавок: перо с яркой антенной, грузило-«оливка» и крючок не видны над водой.
     function makeFloat(THREE,compact=false){
         const f=new THREE.Group();f.name='float';
-        const paint=new THREE.MeshPhysicalMaterial({color:0xf5f1e6,roughness:.35,clearcoat:.8});
+        const paint=compact?new THREE.MeshLambertMaterial({color:0xf5f1e6}):new THREE.MeshPhysicalMaterial({color:0xf5f1e6,roughness:.35,clearcoat:.8});
         const red=compact?new THREE.MeshBasicMaterial({color:0xff3515,toneMapped:false}):new THREE.MeshPhysicalMaterial({color:0xff3b1f,roughness:.3,clearcoat:.8,emissive:0x501005});
-        const black=new THREE.MeshStandardMaterial({color:0x1a1a1a,roughness:.4});
+        const black=compact?new THREE.MeshLambertMaterial({color:0x1a1a1a}):new THREE.MeshStandardMaterial({color:0x1a1a1a,roughness:.4});
         const pts=[];for(let i=0;i<=14;i++){const t=i/14;pts.push(new THREE.Vector2(Math.sin(t*Math.PI)*(.012+.006*Math.sin(t*Math.PI*.9)),t*.09-.045));}
         const body=new THREE.Mesh(new THREE.LatheGeometry(pts,16),paint);f.add(body);
         const band=new THREE.Mesh(new THREE.CylinderGeometry(.0165,.0165,.008,16),black);band.position.y=.012;f.add(band);
