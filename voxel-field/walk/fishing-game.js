@@ -99,7 +99,7 @@ const FishingGame=(()=>{
             },
             ambient(rain){
                 if(ambience||!ac())return;
-                const a=new Audio('sounds/river-loop.mp3');a.loop=true;a.volume=rain?.32:.22;a.play().catch(()=>{});
+                const a=new Audio('sounds/river-loop.mp3');a.loop=true;a.volume=rain?.16:.11;a.play().catch(()=>{});
                 let r=null;if(rain){r=new Audio('sounds/wind-loop.mp3');r.loop=true;r.volume=.18;r.play().catch(()=>{});}
                 ambience={stop(){a.pause();r?.pause();}};
             }
@@ -207,6 +207,7 @@ const FishingGame=(()=>{
             session=null;root.remove();releaseRenderer();recordEntry(true);opts.onClose?.();
         }
         session=loading;
+        globalThis.walkAmbience?.silenceRiver?.();
         $('.fg-close').onclick=cancelLoading;
         addEventListener('keydown',escapeLoading,true);
         document.body.appendChild(root);

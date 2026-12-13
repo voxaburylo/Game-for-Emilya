@@ -1,5 +1,27 @@
 'use strict';
 
+// The cutaway view and previews only change rendering. A placed door keeps
+// both jambs solid, including the outer ends of a double doorway.
+function cottageWalls(earth,furniture){
+    return (x0,z0,x1,z1,out)=>{
+        for(const [key,w] of earth.walls){
+            const b=wallBounds(w);
+            if(b.x+.6<x0||b.x-.6>x1||b.z+.6<z0||b.z-.6>z1)continue;
+            const door=furniture.doorAt(key);
+            if(!door){
+                out.push({x:b.x,z:b.z,hw:b.width/2,hd:b.depth/2,wall:true});
+                continue;
+            }
+            const along=w.axis==='x',offset=along?b.x-door.x:b.z-door.z;
+            for(const side of [-1,1]){
+                if(side*offset<-.01)continue;
+                out.push({wall:true,x:b.x+(along?side*.45:0),z:b.z+(along?0:side*.45),
+                    hw:along?.05:.08,hd:along?.08:.05});
+            }
+        }
+    };
+}
+
 // Общие столкновения: всё, сквозь что не пройти (стены, мебель, деревья, камни,
 // курятник, забор, дома города, фонари, скамейки…), собирается в простые фигуры:
 // круги и прямоугольники (их можно повернуть). Каждый «источник» сам говорит,
@@ -43,6 +65,23 @@ function createCollision(){
         return {x:px*s.c+pz*s.s,z:-px*s.s+pz*s.c,depth};
     }
     function hits(shapes,x,z,r){for(const s of shapes)if(push(s,x,z,r))return s;return null;}
+    // Short, scripted transitions (getting up from a chair, stepping onto
+    // a foundation) may legitimately overlap furniture but never a wall.
+    function clearWalls(a,b,r=.04){
+        const shapes=gather(Math.min(a.x,b.x)-r,Math.min(a.z,b.z)-r,
+            Math.max(a.x,b.x)+r,Math.max(a.z,b.z)+r).filter(s=>s.wall);
+        return !shapes.length||clearLine(shapes,a.x,a.z,b.x,b.z,r);
+    }
+    // A save or a furniture edit can put the walker inside a chair. Eject
+    // towards a free point on the original side, never through the building.
+    function recover(ax,az,r){
+        const shapes=gather(ax-3,az-3,ax+3,az+3),walls=shapes.filter(s=>s.wall);
+        for(let i=1;i<=15;i++)for(let j=0;j<16;j++){
+            const x=ax+i*.15*Math.cos(j*Math.PI/8),z=az+i*.15*Math.sin(j*Math.PI/8);
+            if(!hits(shapes,x,z,r)&&clearLine(walls,ax,az,x,z,.04))return {x,z};
+        }
+        return {x:ax,z:az};
+    }
     // Один короткий шаг (до ~0.2 м) от (oldX,oldZ) к (x,z).
     function move(oldX,oldZ,x,z,r=BODY){
         const pad=r+.8,shapes=gather(Math.min(oldX,x)-pad,Math.min(oldZ,z)-pad,Math.max(oldX,x)+pad,Math.max(oldZ,z)+pad);
@@ -79,6 +118,13 @@ function createCollision(){
             }
             if(!moved)break;
         }
+        // Corrections from another solid can be far larger than the step.
+        // A clear endpoint alone does not mean the intervening wall was clear.
+        if(Math.hypot(x-oldX,z-oldZ)>r&&shapes.some(s=>s.wall)&&
+            !clearLine(shapes.filter(s=>s.wall),oldX,oldZ,x,z,.04)){
+            const safe=hits(shapes,oldX,oldZ,r*.9)?recover(oldX,oldZ,r):{x:oldX,z:oldZ};
+            return {...safe,hit};
+        }
         // Если вытолкнуть так и не вышло (зажат между фигурами) — остаться на месте.
         if(hits(shapes,x,z,r*.9)&&!hits(shapes,oldX,oldZ,r*.9))return {x:oldX,z:oldZ,hit};
         return {x,z,hit};
@@ -98,7 +144,8 @@ function createCollision(){
     function route(fromX,fromZ,toX,toZ,r=BODY){
         const far=Math.hypot(toX-fromX,toZ-fromZ);
         if(far<.05||far>60)return [{x:toX,z:toZ}];
-        const margin=Math.min(8,2+far*.5);
+        // A click just across a wall may need a detour to a distant door.
+        const margin=Math.min(8,4+far*.5);
         const x0=Math.min(fromX,toX)-margin,z0=Math.min(fromZ,toZ)-margin,x1=Math.max(fromX,toX)+margin,z1=Math.max(fromZ,toZ)+margin;
         const shapes=gather(x0-1,z0-1,x1+1,z1+1);
         const rr=r;
@@ -157,5 +204,5 @@ function createCollision(){
         }
         return out;
     }
-    return {add,gather,move,free,route,body:BODY,shapes:gather};
+    return {add,gather,move,free,clearWalls,route,body:BODY,shapes:gather};
 }

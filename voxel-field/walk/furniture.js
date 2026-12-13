@@ -198,6 +198,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             if(sill)g.add(box(w+.24,.04,.12,mat,0,y0-.02,s*.12));}
         for(const part of g.children.slice(first))part.userData.fixed=true;
     }
+    // Separate the moving leaf from the frame before cloning this model.
     function panelDoor(leaf,frame,{panels=4,glassTop=false,w=.8,h=2.05,handle=metal()}={}){
         const g=new THREE.Group(),t=.045;g.add(box(w,h,t,leaf,0,h/2,0));
         // a dark gap round the leaf, so even a white door stands out on a white wall
@@ -1009,13 +1010,17 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     // Ступеньки у дома: по ним поднимаются (physics.js считает высоту каждой ступени).
     const steps=()=>placed.filter(o=>o.size&&(stepMaterials[o.id]||o.run));
     function syncPads(){earth.setStairPads?.(steps());}
+    function doorAt(key){
+        if(wallOpenings.get(key)?.bottom!==0||previewHole.includes(key))return null;
+        return placed.find(o=>o.wall?.includes(key)&&furnitureOpenings[o.id]?.bottom===0);
+    }
     const motions=new WeakMap();
     function door(item){
         if(!item?.obj||!item.id.startsWith('door_'))return null;
         if(!motions.has(item.obj))motions.set(item.obj,createDoorMotion(item));
         return motions.get(item.obj);
     }
-    return {door,ready,reload,storage,tap,exit,aim,get placing(){return ghost;},
+    return {doorAt,door,ready,reload,storage,tap,exit,aim,get placing(){return ghost;},
         get targetsWall(){return !!ghost&&['opening','wallHang','steps'].includes(kindOf(ghost.id));},solids,steps,pick,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
         // walls taken away by the builder close their door or window too
         update(dt=0,walker){

@@ -186,3 +186,34 @@ test('Тонкая стена, скольжение в угол, отход и �
         assert.ok(door.move(-1,0,1,0).x>.99);
     }
 });
+
+test('Толчок мебели у стены не выбрасывает персонажа на улицу',()=>{
+    for(const hz of [10,15,30,60])for(const direction of [1,-1]){
+        const c=ctx.createCollision();
+        c.add((a,b,d,e,out)=>out.push({x:0,z:0,hw:.5,hd:.08,wall:true},
+            {x:0,z:direction*.65,hw:.5,hd:.5,tag:'furniture'}));
+        const p=c.move(0,direction*.54,0,direction*(.54-.7/hz));
+        assert.ok(direction*p.z>0&&c.free(p.x,p.z));
+        assert.equal(c.clearWalls(p,{x:0,z:-direction*.5}),false);
+    }
+});
+
+test('Посещение магазина оставляет твёрдыми боковые стены, заднюю стену и соседние здания',()=>{
+    const source=read('city.js');
+    const doorway=vm.runInContext(source.slice(source.indexOf('function cityDoorway('),source.indexOf('function createCity('))+'\ncityDoorway',ctx);
+    for(const rot of [0,Math.PI/2,Math.PI,1.32]){
+        const ox=Math.sin(rot),oz=Math.cos(rot),door={x:3*ox,z:3*oz,ox,oz,id:'shop'};
+        const point=(x,z)=>[x*oz+z*ox,-x*ox+z*oz];
+        const shapes=doorway([{x:0,z:0,hw:6,hd:3,rot,id:'shop'},{x:12,z:12,r:2}],door);
+        const c=ctx.createCollision();
+        c.add((a,b,d,e,out)=>out.push(...shapes));
+        assert.ok(c.free(...point(0,1.4)));
+        assert.ok(c.free(...point(0,3)));
+        assert.ok(!c.free(...point(.62,3)));
+        assert.ok(!c.free(...point(0,0)));
+        assert.ok(!c.free(...point(0,-3)));
+        assert.ok(!c.free(...point(-6,0)));
+        assert.ok(!c.free(12,12));
+        assert.equal(c.route(...point(0,2.3),...point(0,5.2)).length,1);
+    }
+});

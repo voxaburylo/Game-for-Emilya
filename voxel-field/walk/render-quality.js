@@ -58,7 +58,7 @@ function enableLegacySkinning(THREE,renderer){
 
 // Scale the drawing buffer independently of the HUD. A pixel budget matters on
 // tablets and rotated phone screens, where a fixed 2x can cost several MP/frame.
-function renderQuality(deviceRatio,mobile,limited=false,maxSide=Infinity){
+function renderQuality(deviceRatio,mobile,limited=false,maxSide=Infinity,denseScreen=false){
     const cap=mobile?{eco:420000,auto:930000,high:1650000}:{eco:1150000,auto:2600000,high:4400000};
     let constrained=false,mode=null,scale=1,ceiling=1,floor=1;
     let seconds=0,frames=0,fast=0,slow=0,warmup=0,previousPixels=0,worst=0,portrait=null;
@@ -77,6 +77,13 @@ function renderQuality(deviceRatio,mobile,limited=false,maxSide=Infinity){
             // only on a display that can show it and with sustained headroom.
             ceiling=Math.min(native,3840/longSide,2160/shortSide);
             initial=floor=Math.min(ceiling,2,Math.sqrt(cap.high/pixels));
+        }else if(denseScreen&&mobile&&dpr>=2.5&&mode==='auto'){
+            // A 3x phone can report just four cores. Keep its lighter scene
+            // budget, but avoid magnifying a sub-CSS-resolution image by 4x.
+            const budget=limited?800000:1150000;
+            ceiling=Math.min(native,limited?1.625:2,Math.sqrt(budget/pixels));
+            floor=Math.min(ceiling*.85,limited?1.125:1.25);
+            initial=Math.min(ceiling,limited?1.375:1.625);
         }else{
             const light=limited&&mode==='auto';
             const limit=Math.sqrt((light?Math.min(cap.auto,680000):cap[mode])/pixels);
@@ -271,7 +278,7 @@ function attachDiagnostics(renderer,select,quality){
     const snapshot=()=>({
         fishingEntries:fishingEntries.slice(),
         economyReason:quality.reason,qualityChanges:qualityChanges.slice(),
-        version:'20.0-rc6',mode:select.value,webgl:renderer.capabilities.isWebGL2?2:1,
+        version:'20.0-rc7',mode:select.value,webgl:renderer.capabilities.isWebGL2?2:1,
         viewport:[innerWidth,innerHeight],dpr:devicePixelRatio,
         buffer:worldBufferSize(canvas,renderer.getContext?.()),...meter.report(),profile:profile.report(),
         lastFrame:{calls:renderer.info.render.calls,triangles:renderer.info.render.triangles,
@@ -305,7 +312,7 @@ function attachDiagnostics(renderer,select,quality){
     panel.querySelector('#diag-save').onclick=()=>{
         const link=document.createElement('a');
         link.href=URL.createObjectURL(new Blob([JSON.stringify(snapshot(),null,2)],{type:'application/json'}));
-        link.download='riverside-20.0-rc6-'+Date.now()+'.json';
+        link.download='riverside-20.0-rc7-'+Date.now()+'.json';
         document.body.append(link);link.click();link.remove();
         setTimeout(()=>URL.revokeObjectURL(link.href),30000);
     };
@@ -327,7 +334,11 @@ function attachRenderQuality(renderer,host,mobile){
     const maxSide=Math.min(renderer.capabilities.maxTextureSize,
         gl?gl.getParameter(gl.MAX_RENDERBUFFER_SIZE):Infinity);
     const limited=limitedGraphicsDevice()||!renderer.capabilities.isWebGL2||maxSide<4096;
-    const quality=renderQuality(window.devicePixelRatio,mobile,limited,maxSide);
+    // Keep WebGL 1, low-memory devices and explicitly selected Eco on their
+    // existing budgets. Safari does not expose deviceMemory.
+    const denseScreen=renderer.capabilities.isWebGL2&&maxSide>=4096&&
+        !(navigator.deviceMemory<=3)&&!(navigator.hardwareConcurrency<4);
+    const quality=renderQuality(window.devicePixelRatio,mobile,limited,maxSide,denseScreen);
     const diagnostics=attachDiagnostics(renderer,select,quality);
     const ultra=select.querySelector('option[value="ultra"]');
     if(ultra)ultra.disabled=limited;

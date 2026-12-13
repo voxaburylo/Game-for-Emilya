@@ -746,7 +746,7 @@ async function play() {
     if(window.location.hash==='#map')return mapWalk(world,earth,poses);
     const mobile=mobileViewport()||(limitedGraphicsDevice()&&graphicsMode()!=='high');
     let renderer;
-    try { renderer = new THREE.WebGLRenderer({antialias:!mobile||(!limitedGraphicsDevice()&&graphicsMode()==='ultra'), alpha:false,
+    try { renderer = new THREE.WebGLRenderer({antialias:!mobile||(!limitedGraphicsDevice()&&['high','ultra'].includes(graphicsMode())), alpha:false,
         powerPreference:graphicsMode()==='ultra'?'high-performance':'low-power'}); }
     catch { return mapWalk(world,earth,poses); }
     if(!renderer.capabilities.isWebGL2&&(!renderer.capabilities.floatVertexTextures||
@@ -1541,7 +1541,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Меню действий у мебели: сесть, поспать, смотреть ТВ… (object-acts.js)
-    const acts=createObjectActs(THREE,{scene,furniture,collision,earth,person,resident,camera,hero:()=>ResidentChoice.selected,
+    const acts=createObjectActs(THREE,{scene,furniture,earth,collision,person,resident,camera,hero:()=>ResidentChoice.selected,
+        floorAt:floor,
         walkTo:p=>{fishing.interrupt();garden.cancel();berries.cancel();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();return target;},
         currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
     globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
@@ -1585,8 +1586,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     document.addEventListener('keydown',e=>{
         if(e.key==='Escape'&&panelOpen()){e.preventDefault();e.stopImmediatePropagation();furniture.exit();decor.stop();syncPanelButton();}
     },true);
-    // Wall view, as in a house builder: walls up, cutaway (the walls between the camera
-    // and a room are lowered) or all walls down.
+    // The construction preview is manual. Walking opens just the occupied house.
     globalThis.loweredWalls=new Set();
     let closedView=false,wallSignature='';
     const wallButton=document.createElement('button');
@@ -1720,13 +1720,15 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const unavailable=!building||!earth.walls.size;
         if(wallButton.hidden!==unavailable)wallButton.hidden=unavailable;
         if(unavailable&&closedView)previewRoom(false);
+        const preview=building||furniture.active||decor.active;
+        const inside=roofs.update(!preview||closedView,preview?null:resident.position);
         const low=globalThis.loweredWalls;low.clear();
-        if(!closedView)for(const [key,w] of earth.walls){
+        if(inside||(preview&&!closedView))for(const [key,w] of earth.walls){
             // lower a wall when the camera is on its outer side and a floor lies behind it
             const alongX=w.axis==='x',plane=alongX?w.z-.5:w.x-.5,cam=alongX?camera.position.z:camera.position.x;
             const side=cam>plane?-1:0;   // cell index on the far side
             const far=alongX?earth.foundationAt(w.x,w.z+side):earth.foundationAt(w.x+side,w.z);
-            if(far)low.add(key);
+            if(far&&(!inside||inside.has(far)))low.add(key);
         }
         const signature=closedView+':'+[...low].join('|');
         if(signature!==wallSignature){wallSignature=signature;cottage.refreshWalls();}
@@ -1761,6 +1763,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // Свой участок (homestead.js): игрок появляется на площадке своего участка.
     const homestead=createHomestead({world});globalThis.Homestead=homestead;
     function reset() {
+        acts.resetRest();
         buoySpeed=floatSpeed=0;garden.cancel();motionState.stop();fishing.reset();
         const home=homestead.spawn()||{x:-4,z:36};
         resident.position.set(home.x,ground(home.x,home.z),home.z); resident.rotation.y=Math.PI-1.17;
@@ -1973,6 +1976,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(garden.enabled&&!camPan){garden.finish(fieldPoint(e));look=null;return;}
         if(camPan&&freeCam){look=null;return;}
         if(garden.building&&!furniture.active&&!decor.active){look=null;return;}
+        if(look.moved<7&&acts.resting){acts.cancel();look=null;return;}
         if(look.moved<7&&tractor.driving){look=null;return;}   // за рулём касания не ведут жителя
         if(look.moved<7) {
             const r=canvas.getBoundingClientRect();
@@ -2077,20 +2081,12 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const route={for:null,gx:0,gz:0,points:[],retried:false};
     // Остальные препятствия: стены (кроме проёмов с дверью), ферма, мебель, деревья
     // и камни вне участка, дома и вещи города.
-    collision.add((x0,z0,x1,z1,out)=>{
-        for(const w of earth.walls.values()){
-            const b=wallBounds(w);
-            if(b.x+.6<x0||b.x-.6>x1||b.z+.6<z0||b.z-.6>z1)continue;
-            const hole=globalThis.wallOpenings?.get(wallKey(w.x,w.z,w.axis));
-            if(hole&&hole.bottom<.3)continue;          // дверь: проход открыт
-            out.push({x:b.x,z:b.z,hw:b.width/2,hd:b.depth/2,rot:0});
-        }
-    });
+    collision.add(cottageWalls(earth,furniture));
     collision.add((x0,z0,x1,z1,out)=>{for(const b of farm.solids(x0,z0,x1,z1))out.push({x:b.x,z:b.z,hw:b.w/2,hd:b.d/2,rot:0});});
     collision.add((x0,z0,x1,z1,out)=>furniture.solids(x0,z0,x1,z1,out));
     collision.add(frontierObstacles(field,wilderness.chunks,earth.felled));
     collision.add((x0,z0,x1,z1,out)=>{
-        if(city.busy||typeof cityPlan==='undefined')return;
+        if(typeof cityPlan==='undefined')return;
         // Дома, фонтаны, доски, фонари, лавочки… — всё из списка города (его меняет режим разработчика).
         const inside=s=>{const m=Math.max(s.r||0,s.hw||0,s.hd||0)+3;return s.x+m>x0&&s.x-m<x1&&s.z+m>z0&&s.z-m<z1;};
         for(const o of city.obstacles||[])if(inside(o))out.push(o);
@@ -2132,7 +2128,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             wildlife.update(dt,resident.position,visit.waiting);
             graphics.pace(0,true);requestAnimationFrame(frame);return;
         }
-        furniture.update(dt,resident.position);syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update(closedView);net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
+        syncPanelButton();updateBuildCamera(dt);net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
         walkingDetail(graphics.economy&&!editing&&!homePicker.focus()&&!city.busy);
         const f=garden.building||city.busy||freeCam?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
@@ -2172,7 +2168,11 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const oldX=p.x,oldZ=p.z,speed=movement.speed;
         if(speed>.01&&!body.climbing){
             const step=leg===null?dt:Math.min(dt,leg/speed);
-            const ux=movement.vx/speed,uz=movement.vz/speed;
+            // Stay on the planned segment through narrow doors. The previous
+            // leg's lateral inertia can otherwise carry us past the jamb.
+            // Speed and body rotation still ease, manual input is unchanged.
+            const guided=leg!==null&&!ride.riding;
+            const ux=guided?dx:movement.vx/speed,uz=guided?dz:movement.vz/speed;
             const grade=(ground(p.x+ux*.6,p.z+uz*.6)-ground(p.x,p.z))/.6;
             const traction=(1-.30*thicket(p.x,p.z))/(1+.70*Math.max(grade,0));
             const length=speed*step*clamp(traction,.36,1)*body.pace;
@@ -2195,8 +2195,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
                     p.x=x;p.z=z;
                     const tx=edgeX+ux*.3,tz=edgeZ+uz*.3;
                     const level=body.support(edgeX,edgeZ);
-                    if(Math.abs(body.support(tx,tz)-level)>.1||!body.startClimb(p,tx,tz)){
-                        if(!body.startClimb(p,edgeX,edgeZ))motionState.stop();
+                    if(!collision.clearWalls({x,z},{x:tx,z:tz},collision.body-.001)||Math.abs(body.support(tx,tz)-level)>.1||!body.startClimb(p,tx,tz)){
+                        if(!collision.clearWalls({x,z},{x:edgeX,z:edgeZ},collision.body-.001)||!body.startClimb(p,edgeX,edgeZ))motionState.stop();
                     }
                     if(body.climbing)resident.rotation.y=Math.atan2(ux,uz)+Math.PI;
                     break;
@@ -2221,7 +2221,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             }
         }
         tractor.update(dt,resident,{forward:driving?f:0,right:driving?h:0});
-        if(tractor.driving){const s=tractor.seat();p.x=s.x;p.z=s.z;resident.rotation.y=s.yaw+Math.PI;}
+        if(tractor.driving){const s=tractor.seat(person.height);p.x=s.x;p.z=s.z;resident.rotation.y=s.yaw+Math.PI;}
         diag?.mark('motion');
         city.update(dt,p,resident);
         estate.update(dt,p,camera);
@@ -2256,7 +2256,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const haul=landing?clamp((now/1000-landing.start)/1.2,0,1):0;
         const work=garden.action,dig=work?.kind==='dig',phase=work?work.time/work.duration:0;
         const canRest=!editing&&!driving&&!ride.riding&&!city.busy&&!cast&&!feeding&&!work&&!acts.busy&&!acts.menuOpen
-            &&!target&&!body.falling&&!body.climbing&&depthHere<-.03&&!f&&!h&&!litter.picking&&!berries.picking&&!mushrooms.picking;
+            &&!target&&measured<.08&&!body.falling&&!body.climbing&&depthHere<-.03&&!f&&!h&&!litter.picking&&!berries.picking&&!mushrooms.picking;
         globalThis.Mood?.advance(dt,canRest,work||measured>2.3?1:measured>.15?.4:0);
         berries.update(resident.position,dt,!!work||!!cast);
         litter.update(resident.position,dt,!!work||!!cast);
@@ -2475,6 +2475,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const ahead=fishReach*viewBlend;
         camera.lookAt(fc.x+Math.sin(fishHeading)*ahead,focusHeight+portraitLift+(freeCam?.6:1.4)-viewBlend*.48,fc.z+Math.cos(fishHeading)*ahead);
         camera.updateMatrixWorld();
+        updateWallView();furniture.update(dt,resident.position);
         // Lambert's vViewPosition points back towards the eye.
         sightTarget.value.set(fc.x,fc.y+1.02,fc.z).applyMatrix4(camera.matrixWorldInverse).negate();
         homePicker.view(camera,dt,host);

@@ -187,3 +187,30 @@ test('Двери пропускают с обеих сторон, створки
     }
     assert.deepEqual(JSON.parse(records.get(storage)),data);
 });
+
+test('С улицы видны обе крыши, внутри открыт только свой дом, выход возвращает фасад',()=>{
+    const {ctx,earth:e}=setup();
+    for(const x of [0,1,4]){
+        e.landscape.set(x+',0',{x,z:0,type:'foundation',deck:6,roof:'roof:flat:green'});
+        for(const [i,j,axis] of [[x,0,'x'],[x,1,'x'],[x,0,'z'],[x+1,0,'z']])
+            e.walls.set(ctx.wallKey(i,j,axis),{x:i,z:j,axis,deck:6,material:'brick'});
+    }
+    const scene=new THREE.Scene();
+    vm.runInContext(fs.readFileSync(path.join(WALK,'roof.js'),'utf8'),ctx);
+    const r=ctx.createRoofs({...THREE,TextureLoader:class{load(){return new THREE.Texture();}}},scene,e);
+    const visible=()=>scene.getObjectByName('roofs').children.filter(o=>o.visible).length;
+    assert.equal(r.update(true,{x:3,y:6,z:0}),null);
+    assert.equal(visible(),2);
+    const inside=r.update(true,{x:0,y:6,z:0});
+    assert.ok(inside.has(e.foundationAt(1,0)));
+    assert.ok(!inside.has(e.foundationAt(4,0)));
+    assert.equal(visible(),1);
+    r.update(true,{x:1,y:6,z:0});
+    assert.equal(visible(),1);
+    r.update(true,{x:1,y:6,z:1});
+    assert.equal(visible(),2);
+    r.update(false);
+    assert.equal(scene.getObjectByName('roofs').visible,false);
+    r.update(true);
+    assert.equal(visible(),2);
+});

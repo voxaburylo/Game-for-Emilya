@@ -475,6 +475,27 @@ const cityPlan=(()=>{
         get layout(){return layout;},get revision(){return revision;}};
 })();
 
+// City interiors use a short entrance animation. Keep the whole facade
+// solid except the active doorway, even during an automatic visit.
+function cityDoorway(obstacles,door){
+    const house=obstacles.find(o=>o.id===door.id&&o.hw>0);
+    if(!house)return obstacles;
+    const list=obstacles.filter(o=>o!==house);
+    const {x,z,rot,hw,hd}=house,{ox,oz}=door;
+    const gap=Math.min(hw,(door.width||1.4)/2);
+    const back=Math.max(-hd,(door.x-x)*ox+(door.z-z)*oz-2.05);
+    const wing=(hw-gap)/2;
+    if(wing>0)for(const side of [-1,1]){
+        const offset=side*(gap+wing);
+        list.push({x:x+oz*offset,z:z-ox*offset,rot,hw:wing,hd,wall:true});
+    }
+    if(back>-hd){
+        const offset=(back-hd)/2;
+        list.push({x:x+ox*offset,z:z+oz*offset,rot,hw:gap,hd:(back+hd)/2,wall:true});
+    }
+    return list;
+}
+
 function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
     const P=cityPlan,root=new THREE.Group();root.name='city';scene.add(root);
     // Roads and squares of the layout can be anywhere, so they never hide with the town.
@@ -820,7 +841,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
         }
         const handle=new THREE.Mesh(new THREE.BoxGeometry(.05,.5,.1),handleMat);handle.position.set(doorW-.2,0,.05);hinge.add(handle);
         const ox=Math.sin(o.r),oz=Math.cos(o.r);
-        const door={b,hinge,x:o.x+ox*fz,z:o.z+oz*fz,ox,oz,s:oz>=0?1:-1,open:0,id:o.id};
+        const door={b,hinge,width:doorW,x:o.x+ox*fz,z:o.z+oz*fz,ox,oz,s:oz>=0?1:-1,open:0,id:o.id};
         // Name sign above the ground floor.
         if(b.sign!=null&&b.name){
             const signW=Math.min(w-1,b.cross?6.2:4.6);
@@ -1365,7 +1386,8 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
         const S=visit,d=S.d;S.t+=dt;
         const inward=Math.atan2(-d.ox,-d.oz)+Math.PI,outward=Math.atan2(d.ox,d.oz)+Math.PI;
         if(S.step==='approach'){
-            if(Math.hypot(p.x-goal.x,p.z-goal.z)<.12||S.t>8){S.step='open';S.t=0;goal=null;}
+            if(Math.hypot(p.x-goal.x,p.z-goal.z)<.12){S.step='open';S.t=0;goal=null;}
+            else if(S.t>8){visit=null;goal=null;}
         }else if(S.step==='open'){
             turnTo(body,inward,dt);
             d.open=ease(Math.min(1,S.t/.7));
@@ -1373,7 +1395,7 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
         }else if(S.step==='in'){
             const depth=-((p.x-d.x)*d.ox+(p.z-d.z)*d.oz);
             fade.style.opacity=Math.max(0,Math.min(1,(depth+.6)/1.4));
-            if(depth>.95||S.t>4){
+            if(depth>.95){
                 fade.style.opacity=1;S.step='inside';S.t=0;goal=null;d.open=0;
                 if(d.b.s==='school'&&school){school.enter(leave);return;}
                 const [e,text]=blurbs[d.b.s]||['🚪',''];
@@ -1384,6 +1406,8 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
                 }
                 inside.addEventListener('cancel',ev=>{ev.preventDefault();leave();},{once:true});
                 inside.showModal();
+            }else if(S.t>4){
+                fade.style.opacity=0;S.step='out';S.t=0;goal=spotAt(d,1.35);
             }
         }else if(S.step==='inside'){
             fade.style.opacity=1;
@@ -1440,7 +1464,16 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
     }
     return {root,lanes,update,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,preview,disposePreview:dispose,
         // While going in or out of a house, its own walls let the resident through the door.
-        get obstacles(){const list=visit&&visit.step!=='approach'?obstacles.filter(o=>o.id!==visit.d.id):obstacles;return school?list.concat(school.obstacles):list;},
+        get obstacles(){
+            let list=obstacles;
+            if(visit&&visit.step!=='approach'){
+                if(visit.source!==obstacles){
+                    visit.source=obstacles;visit.passage=cityDoorway(obstacles,visit.d);
+                }
+                list=visit.passage;
+            }
+            return school?list.concat(school.obstacles):list;
+        },
         set showAll(v){showAll=!!v;},get showAll(){return showAll;},
         get busy(){return !!visit;},get goal(){return goal;}};
 }
