@@ -16,6 +16,28 @@ function mobileViewport(){
         (navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1);
 }
 
+// A failed graphics context must not silently turn a saved 3D home into
+// the 2D map. Retry once on a fresh canvas, without changing saved settings.
+async function startWorldRenderer(THREE,options,pause){
+    for(let attempt=0;attempt<2;attempt++){
+        if(attempt)await pause();
+        let renderer;
+        try{
+            renderer=new THREE.WebGLRenderer(attempt?
+                {antialias:false,alpha:false,powerPreference:'default'}:options);
+            const caps=renderer.capabilities;
+            if(!renderer.getContext().isContextLost()&&(caps.isWebGL2||
+                caps.floatVertexTextures&&renderer.extensions.has('ANGLE_instanced_arrays')&&
+                renderer.extensions.has('OES_element_index_uint')))return renderer;
+        }catch(error){console.warn('WebGL',error.message);}
+        if(renderer){
+            renderer.dispose();
+            renderer.forceContextLoss?.();
+        }
+    }
+    return null;
+}
+
 // Three r159 reads skeletons with texelFetch even in its WebGL 1 renderer.
 // On older devices sample the centres of the same four texels instead. Use
 // the real skeleton texture width, including for shared and shadow materials.

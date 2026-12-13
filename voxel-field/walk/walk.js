@@ -29,7 +29,7 @@ function recovery(message){
     statusBox.append(document.createElement('br'),retry);
     if(location.hash!=='#map'){
         const map=document.createElement('button');
-        map.textContent='Открыть карту';map.onclick=()=>location.replace('#map');
+        map.textContent='Открыть 2D-карту';map.onclick=()=>location.replace('#map');
         statusBox.append(map);
     }
 }
@@ -383,7 +383,13 @@ const plotGroundPoint=(()=>{
 
 // Browsers that cannot create a WebGL context can still explore the same map.
 async function mapWalk(world,earth,poses) {
-    const field=world.frontier,mapTiles=frontierMap(field,()=>atlas);
+    const field=world.frontier,area=world.valley||world;
+    // Keep the generated river under the edge of the detailed valley map.
+    // The 3D stream and its exclusion zones stay untouched.
+    const inset=6;
+    const mapTiles=frontierMap({...field,coversChunk:(x,z)=>
+        x>=area.x-.5+inset&&z>=area.z-.5+inset&&
+        x+field.size<=area.x+area.width-1.5-inset&&z+field.size<=area.z+area.depth-1.5-inset},()=>atlas);
     const overlay=createPlotSelection(),ground=(x,z)=>surveyHeight(world,x,z);
     const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d');
     host.append(canvas);
@@ -393,6 +399,26 @@ async function mapWalk(world,earth,poses) {
     const axeIcon=new Image();axeIcon.src='models/wood-axe.webp';
     const motion=new Image();motion.src='map-motion.webp';
     const [tackle]=await Promise.all([getAsset('map-tackle.json'),sprites.decode(),atlas.decode(),motion.decode()]);
+    const back=document.createElement('button');
+    back.type='button';back.id='return-3d';back.textContent='Карта 2D  →  В 3D';
+    back.onclick=()=>{
+        const url=new URL(location.href);url.hash='';
+        location.replace(url.href);
+    };
+    document.body.append(back);
+    // Feather the aerial photo once, instead of blending on every map frame.
+    const valley=document.createElement('canvas');
+    valley.width=atlas.naturalWidth;valley.height=atlas.naturalHeight;
+    const brush=valley.getContext('2d');
+    brush.drawImage(atlas,0,0);
+    brush.globalCompositeOperation='destination-in';
+    for(const horizontal of [true,false]){
+        const gradient=brush.createLinearGradient(0,0,horizontal?valley.width:0,horizontal?0:valley.height);
+        const band=inset/((horizontal?area.width:area.depth)-1);
+        gradient.addColorStop(0,'transparent');gradient.addColorStop(band,'black');
+        gradient.addColorStop(1-band,'black');gradient.addColorStop(1,'transparent');
+        brush.fillStyle=gradient;brush.fillRect(0,0,valley.width,valley.height);
+    }
     const animalRows={husky:4,horse:5,deer:6,stag:7,fox:8,wolf:9};
     const cycles={idle:0,walk:1,run:2,browse:3};
     let stridePhase=0,swimPhase=0,facing=1;
@@ -534,7 +560,7 @@ async function mapWalk(world,earth,poses) {
         const viewW=(Math.abs(cosine)*w+Math.abs(sine)*h)/scale;
         const viewH=(Math.abs(sine)*w+Math.abs(cosine)*h)/scale;
         mapTiles.draw(ctx,x,z,viewW,viewH);
-        ctx.drawImage(atlas,(world.valley||world).x-.5,(world.valley||world).z-.5,(world.valley||world).width-1,(world.valley||world).depth-1);
+        ctx.drawImage(valley,area.x-.5,area.z-.5,area.width-1,area.depth-1);
         drawGrading();
         drawCottageGardenMap(ctx,earth,ground,x,z,viewW,viewH,'ground');
         const digging=garden.action?.kind==='dig'?garden.action:null;
@@ -743,16 +769,22 @@ async function play() {
     world.frontier=createFrontier(world);
     const earth=forestEarth(world);globalThis.walkEarth=earth;
     const poses=(await getAsset('models/tool-poses.json'))[chosen];
-    if(window.location.hash==='#map')return mapWalk(world,earth,poses);
-    const mobile=mobileViewport()||(limitedGraphicsDevice()&&graphicsMode()!=='high');
-    let renderer;
-    try { renderer = new THREE.WebGLRenderer({antialias:!mobile||(!limitedGraphicsDevice()&&['high','ultra'].includes(graphicsMode())), alpha:false,
-        powerPreference:graphicsMode()==='ultra'?'high-performance':'low-power'}); }
-    catch { return mapWalk(world,earth,poses); }
-    if(!renderer.capabilities.isWebGL2&&(!renderer.capabilities.floatVertexTextures||
-        !renderer.extensions.has('ANGLE_instanced_arrays')||!renderer.extensions.has('OES_element_index_uint'))){
-        renderer.dispose();
+    if(window.location.hash==='#map'){
+        clearTimeout(slowStart);
         return mapWalk(world,earth,poses);
+    }
+    const mobile=mobileViewport()||(limitedGraphicsDevice()&&graphicsMode()!=='high');
+    const renderer=await startWorldRenderer(THREE,{
+        antialias:!mobile||(!limitedGraphicsDevice()&&['high','ultra'].includes(graphicsMode())),
+        alpha:false,powerPreference:graphicsMode()==='ultra'?'high-performance':'low-power'
+    },async()=>{
+        stage.textContent='Повторно запускаем 3D…';
+        await new Promise(resolve=>setTimeout(resolve,600));
+    });
+    if(!renderer){
+        clearTimeout(slowStart);
+        recovery('Браузер не смог включить 3D. Закрой другие вкладки с играми и нажми «Повторить». На 2D-карте дом виден только сверху.');
+        return;
     }
     enableLegacySkinning(THREE,renderer);
     let lost=false,gpuWarm;

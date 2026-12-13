@@ -419,3 +419,35 @@ test('Авто включает лёгкую сцену только после 
     q.configure('eco',390,844);feed(420,1/60);assert.equal(q.economy,true);
     q.configure('high',390,844);feed(420,.1);assert.equal(q.economy,false);
 });
+
+test('При временном отказе WebGL запуск 3D повторяется один раз без сглаживания',async()=>{
+    const attempts=[],options={antialias:true,powerPreference:'high-performance'};
+    let pauses=0;
+    const renderer=await ctx.startWorldRenderer({WebGLRenderer:class{
+        constructor(opts){
+            attempts.push(opts);
+            if(attempts.length===1)throw Error('temporary');
+            this.capabilities={isWebGL2:true};
+        }
+        getContext(){return {isContextLost:()=>false};}
+    }},options,()=>pauses++);
+    assert.ok(renderer);
+    assert.equal(attempts.length,2);
+    assert.equal(pauses,1);
+    assert.equal(options.antialias,true);
+    assert.equal(attempts[1].antialias,false);
+    assert.equal(attempts[1].powerPreference,'default');
+});
+
+test('Непригодный WebGL освобождается, после двух попыток запуск останавливается',async()=>{
+    let disposed=0,lost=0;
+    const renderer=await ctx.startWorldRenderer({WebGLRenderer:class{
+        constructor(){this.capabilities={isWebGL2:false,floatVertexTextures:false};}
+        getContext(){return {isContextLost:()=>false};}
+        dispose(){disposed++;}
+        forceContextLoss(){lost++;}
+    }},{},async()=>{});
+    assert.equal(renderer,null);
+    assert.equal(disposed,2);
+    assert.equal(lost,2);
+});
