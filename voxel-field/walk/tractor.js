@@ -124,6 +124,28 @@ function rigFarmWheels(THREE,body,model,kind){
     return wheels;
 }
 
+// Rim centres and slopes are measured in the chassis frame, after the
+// GLB scale and pivot correction. Hands follow the rim as the driver turns.
+function farmDriverGrip(THREE){
+    const point=new THREE.Vector3(),axis=point.clone(),approach=point.clone(),pole=point.clone();
+    return (person,chassis,loader,steer)=>{
+        if(!person.grip)return;
+        chassis.updateWorldMatrix(true,false);
+        const radius=loader?.16:.225,cy=loader?1.59:1.69,cz=loader?-.123:-.28;
+        const up=loader?.51:.418,forward=Math.sqrt(1-up*up);
+        for(const side of ['l','r']){
+            const sign=side==='l'?1:-1;
+            const a=sign*steer*.8-.12,c=Math.cos(a),s=Math.sin(a);
+            point.set((loader?0:-.065)+sign*radius*c,cy+radius*s*up,cz+radius*s*forward).applyMatrix4(chassis.matrixWorld);
+            axis.set(-sign*s,c*up,c*forward).transformDirection(chassis.matrixWorld);
+            approach.set(-sign*.48,-forward,up).transformDirection(chassis.matrixWorld);
+            pole.set(sign*.65,-1,-.5).transformDirection(chassis.matrixWorld);
+            person.grip[side].reach(point,axis,approach,pole);
+            person.grip[side].close();
+        }
+    };
+}
+
 function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,message,react,coins,pay,earth,smash}){
     const R=tractorRules,storage='riverside.walk.tractor.v1';
     const wet=(x,z)=>ground(x,z)<(typeof riverLevel==='number'?riverLevel:4.38)+.12;
@@ -966,8 +988,11 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     }
     // Где сидит житель: сиденье трактора в мире.
     const seatV=new THREE.Vector3();
-    function seat(){
-        seatV.set(T.seat.x,T.seat.y,T.seat.z);tractor.localToWorld(seatV);
+    function seat(height=1.9){
+        // The scanned wheel and seat are off centre. Bring shorter drivers
+        // forward on the seat so both palms can reach a full turn.
+        const slide=T.loader?0:.02+Math.max(0,Math.min(.11,(1.9-height)*.27));
+        seatV.set(T.loader?T.seat.x:-.06,T.seat.y,T.seat.z+slide);tractor.localToWorld(seatV);
         const sp=springs[st.drive];
         return {x:seatV.x,z:seatV.z,y:seatV.y,yaw:cur.yaw,pitch:sp.pitch+sway.pitch,roll:sp.roll+sway.roll};
     }
@@ -983,7 +1008,9 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(o===trailer){message(st.load.length?'В прицепе '+st.load.length+' из '+R.capacity+'. Вези на свалку за городом.':'Прицеп пустой. Прицепи его к трактору.');return true;}
         return false;
     }
+    const grip=farmDriverGrip(THREE);
     api={update,seat,tap,offer,enter,exit,openShop,
+        poseDriver(person){grip(person,tractor,!!T.loader,car.steer);},
         get driving(){return driving;},get speed(){return car.v;},get shake(){return car.shake;},get hitched(){return car.hitched;},
         get state(){return st;},rules:R,objects:{tractor:bodies.tractor,jcb:bodies.jcb,trailer,sign},blade,select,get machine(){return st.drive;},
         // для проверки: поместится ли трактор, высота земли

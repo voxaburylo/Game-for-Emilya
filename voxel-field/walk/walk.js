@@ -2179,7 +2179,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             }
         }
         tractor.update(dt,resident,{forward:driving?f:0,right:driving?h:0});
-        if(tractor.driving){const s=tractor.seat();p.x=s.x;p.z=s.z;resident.rotation.y=s.yaw+Math.PI;}
+        if(tractor.driving){const s=tractor.seat(person.height);p.x=s.x;p.z=s.z;resident.rotation.y=s.yaw+Math.PI;}
         diag?.mark('motion');
         city.update(dt,p,resident);
         estate.update(dt,p,camera);
@@ -2233,12 +2233,13 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         }
         else if(tractor.driving){
             // Сидит на сиденье трактора: бедро на высоте сиденья (как на стуле в object-acts.js).
-            person.play('sit',24,dt);const s=tractor.seat();
+            person.play('sit',24,dt);const s=tractor.seat(person.height);
             resident.rotation.x=-s.pitch;
             resident.rotation.z=-s.roll;
             resident.position.y=s.y;resident.updateMatrixWorld(true);
             const thigh=person.joints?.thighl;
             if(thigh){thigh.getWorldPosition(seatProbe);resident.position.y=s.y+.13-(seatProbe.y-s.y);}
+            tractor.poseDriver(person);
         }
         else if(feeding){
             const delta=feeding.yaw-resident.rotation.y;

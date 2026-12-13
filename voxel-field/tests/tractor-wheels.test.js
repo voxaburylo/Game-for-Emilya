@@ -128,3 +128,32 @@ test('В загруженном прицепе колёса катятся то�
     m.exit();m.enter('jcb');drive(10,1,.5);
     assert.deepEqual(wheels.map(w=>w.o.rotation.x),before);
 });
+
+test('Ладони водителей разного роста держат обод на повороте и склоне',async()=>{
+    const {context}=require('../tools/actor-harness');
+    const m=await fleet((x,z)=>12+.12*z-.08*x);
+    const v=()=>new THREE.Vector3();
+    for(const model of ['resident','mark','lina','ilya'])for(const height of [1.50,1.75,1.95]){
+        const actor=await context.loadForestActor('resident',height,model);
+        for(const kind of ['tractor','jcb']){
+            const loader=kind==='jcb',body=m.objects[kind];
+            m.select(kind);m.put(0,0,.8);m.enter(kind);
+            for(const right of [-1,0,1]){
+                for(let i=0;i<8;i++)m.update(.1,null,{forward:0,right});
+                const s=m.seat(height),b=actor.body;
+                b.rotation.set(-s.pitch,s.yaw+Math.PI,-s.roll,'YXZ');
+                b.position.set(s.x,s.y,s.z);
+                actor.play('sit',24,.1);
+                b.position.y+=.13+s.y-actor.joints.thighl.getWorldPosition(v()).y;
+                m.poseDriver(actor);
+                for(const side of ['l','r']){
+                    const hand=body.worldToLocal(actor.grip[side].point(v()));
+                    const centre=loader?v().set(0,1.59,-.123):v().set(-.065,1.69,-.28);
+                    assert.ok(Math.abs(hand.distanceTo(centre)-(loader?.16:.225))<.005,kind+' '+model+' '+height);
+                    assert.equal(hand.x>centre.x,side==='l');
+                }
+            }
+            m.exit();
+        }
+    }
+});
