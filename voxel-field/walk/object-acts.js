@@ -69,7 +69,72 @@ function poseResidentProp(actor,o,kind,weight,pour=0){
     grip.r.point(o.position).sub(anchor.applyQuaternion(o.quaternion));
 }
 
-function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,walkTo,currentTarget,message,react,hero}){
+// Ground rest uses the standing skeleton as its reference, not a rotation
+// of the whole actor around the heels. The collision root stays in place.
+function groundRestPose(THREE,person){
+    const {body,joints:j}=person;
+    const v=()=>new THREE.Vector3(),q=()=>new THREE.Quaternion();
+    const axis=v(),right=v(),sample=v(),hips=v(),parent=q(),turn=q(),bodyQ=q();
+    const target=v(),hand=v(),pole=v(),feet={l:v(),r:v()};
+    const smooth=THREE.MathUtils.smoothstep;
+    function pitch(bone,angle){
+        // The four skeletons have different bind axes and hip offsets.
+        bone.parent.getWorldQuaternion(parent);
+        axis.copy(right).applyQuaternion(parent.invert());
+        bone.quaternion.premultiply(turn.setFromAxisAngle(axis,angle));
+    }
+    return function pose(k,elapsed,dt){
+        person.play('doze',24,dt,0,true);
+        if(!j?.hips||!k)return;
+        const sit=smooth(k,.12,.55),lie=smooth(k,.55,.98);
+        const nod=smooth(k,0,.19)*(1-smooth(k,.35,.65));
+        const fold=Math.sin(sit*Math.PI),brace=Math.sin(lie*Math.PI);
+        const breath=.018*Math.sin(elapsed*1.65)*lie;
+        body.getWorldQuaternion(bodyQ);
+        right.set(1,0,0).applyQuaternion(bodyQ);
+        const scale=person.height/1.72;
+        body.worldToLocal(j.hips.getWorldPosition(hips));
+        hips.y=THREE.MathUtils.lerp(hips.y,(.146-.033*lie)*scale,sit);
+        hips.z=THREE.MathUtils.lerp(hips.z,(.31-.24*lie)*scale,sit)+.08*fold*scale;
+        const trunk=-.43*fold+.16*sit+1.41*lie;
+
+        // Knees bend before the back reclines. Hands reach forward for
+        // balance, then brace behind the seated body as the legs unfold.
+        for(const side of ['l','r']){
+            const ankle=body.worldToLocal(j['foot'+side].getWorldPosition(feet[side]));
+            const length=body.worldToLocal(j['thigh'+side].getWorldPosition(sample)).y-ankle.y;
+            ankle.y+=(.01*sit+.01*lie)*scale;
+            ankle.z=THREE.MathUtils.lerp(ankle.z-.127*smooth(k,.37,.56)*scale,.085*scale-length,lie);
+            body.localToWorld(ankle);
+        }
+        j.hips.position.copy(j.hips.parent.worldToLocal(body.localToWorld(hips)));
+        pitch(j.hips,trunk);
+        pitch(j.chest,-.14*nod-.09*brace+breath);
+        pitch(j.neck,-.26*nod-.22*brace-.09*lie);
+        const shoulder=.85*fold-.32*sit+1.80*lie-.34*brace;
+        for(const side of ['l','r']){
+            pitch(j['thigh'+side],-trunk);
+            pitch(j['foot'+side],1.57*lie);
+            const foot=j['foot'+side];
+            pole.set(side==='l'?-.08:.08,sit,-1+lie).applyQuaternion(bodyQ);
+            fitLimb(j['thigh'+side],j['shin'+side],foot,
+                feet[side].sub(foot.getWorldPosition(sample)),pole);
+            pitch(j['upperarm'+side],shoulder-trunk+.14*nod+.09*brace-breath);
+            pitch(j['lowerarm'+side],.21*fold-.20*sit+.13*lie);
+            const wrist=j['hand'+side];
+            body.worldToLocal(wrist.getWorldPosition(hand));
+            pitch(wrist,.82*smooth(k,.37,.53)*(1-smooth(k,.63,.9)));
+            if(hand.y<.158*scale){
+                target.copy(hand);target.y=.158*scale;
+                pole.copy(right).multiplyScalar(side==='l'?-1:1);
+                fitLimb(j['upperarm'+side],j['lowerarm'+side],wrist,
+                    body.localToWorld(target).sub(wrist.getWorldPosition(sample)),pole);
+            }
+        }
+    };
+}
+
+function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,walkTo,currentTarget,message,react,hero,floorAt}){
     const groupOf=id=>Object.keys(objectActGroups).find(g=>objectActGroups[g].includes(id));
     const seatGroups=['sofa','daybed','armchair','pouf','chair'];
     let menu=null,plan=null,act=null,tvOn=new Set(),lastPlay=null;
@@ -145,6 +210,7 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
 
     // Direct taps and the resident's needs panel share the same walking and action logic.
     function useNeed(kind,item){
+        if(act?.rest)return false;
         const p=resident.position;
         if(!item&&kind!=='drink'&&kind!=='doze'&&kind!=='rest'){
             const groups={sleep:['bed','daybed'],toilet:['toilet'],clean:['shower','bath','sink']}[kind]||[];
@@ -366,6 +432,11 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
       padding:6px 8px 6px 14px;border-radius:999px;background:var(--ui-paper,#fbf7ee);border:1px solid var(--ui-line,#ddd3bd);box-shadow:0 3px 10px #0003;
       font:700 14px var(--ui-font,system-ui);color:var(--ui-ink,#2a2a22)}
     #act-status[hidden]{display:none}
+    #act-status.resting{bottom:calc(164px + env(safe-area-inset-bottom));width:max-content;max-width:calc(100vw - 24px);box-sizing:border-box}
+    @media(max-height:460px){#act-status.resting{bottom:calc(86px + env(safe-area-inset-bottom))}}
+    #act-status.resting button{min-height:42px}
+    #act-status.resting i{flex:0 1 54px}
+    #act-status.resting button[hidden]{display:none}
     #act-status i{display:block;width:70px;height:6px;border-radius:3px;background:#e6dcc6;overflow:hidden}
     #act-status i s{display:block;height:100%;width:0;background:var(--ui-primary,#3f7d4a)}
     #act-status button{border:0;border-radius:999px;padding:6px 12px;background:#efe7d4;font:inherit;cursor:pointer}`;
@@ -403,6 +474,7 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
     const labels={doze:'💤 Сон от усталости',toilet:'В туалете',bath:'В ванне',drink:'Пьёт воду',water:'Поливает',pick:'Собирает цветы',shake:'Трясёт дерево',plant:'Сажает',sit:'Сидит',nap:'Дремлет',sleep:'Спит',tv:'Смотрит телевизор',read:'Читает',eat:'Ест',cook:'Готовит',
         wash:'Моет руки',shower:'В душе',computer:'За компьютером',play:'Играет',warm:'Греется',mirror:'Любуется собой',fridge:'Смотрит в холодильник'};
     function go(kind,item,o){
+        if(act?.rest)return;
         cancel(true);
         const spot=o.spot;if(!spot)return;
         plan={kind,item,...o,spot};
@@ -430,14 +502,33 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
                 act.held=true;act.propObj.visible=false;resident.parent.add(act.propObj);
             }
         }
+        if(!act.item&&act.spot.pose==='lie'){
+            act.rest=groundRestPose(THREE,person);
+            // Tilt along the local slope only when both ends are on this floor.
+            const x=Math.sin(act.from.yaw)*.72,z=Math.cos(act.from.yaw)*.72;
+            const a=floorAt?.(pos.x+x,pos.z+z),b=floorAt?.(pos.x-x,pos.z-z);
+            act.slope=Math.max(Math.abs(a-pos.y),Math.abs(b-pos.y))<.32?Math.atan2(b-a,1.44):0;
+        }
+        status.classList.toggle('resting',!!act.rest);
+        status.querySelector('button').hidden=false;
         status.hidden=false;status.querySelector('span').textContent=labels[act.kind]||'';
         status.querySelector('button').textContent=act.kind==='doze'?'Проснуться':act.spot.pose==='stand'?'Хватит':'Встать';
         status.querySelector('i').hidden=!act.seconds;
+        status.querySelector('s').style.width='0%';
         emit(act.kind,act.item,'start',act.seconds);
     }
     function finish(){
-        if(!act)return;
-        if(!act.leaving){act.leaving=true;act.k=1;emit(act.as||act.kind,act.item,'end',act.t);if(act.done&&act.t>=act.seconds*.95)act.done();}
+        if(!act||act.leaving)return;
+        if(act.rest){
+            // Reverse from the current posture even on a very early wake-up.
+            // Keep ownership until the feet are back under the body.
+            act.leaving=true;
+            status.querySelector('button').hidden=true;
+            status.querySelector('span').textContent='Встаёт…';
+            return;
+        }
+        act.leaving=true;act.k=1;emit(act.as||act.kind,act.item,'end',act.t);
+        if(act.done&&act.t>=act.seconds*.95)act.done();
     }
     function cleanup(){
         if(act?.propObj){act.propObj.parent?.remove(act.propObj);}
@@ -445,11 +536,12 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
         resident.rotation.order='XYZ';resident.rotation.x=0;
         act=null;status.hidden=true;
     }
-    // Прервать: сразу встать возле предмета (чтобы не застрять внутри дивана).
-    function cancel(silent){
+    // Для мебели возвращаемся к точке подхода. При дремоте встаём на месте.
+    function cancel(immediate){
         plan=null;closeMenu();
         if(!act)return;
-        if(!act.leaving)emit(act.kind,act.item,'end',act.t);
+        if(act.rest&&!immediate){if(!act.leaving)finish();return;}
+        if(act.rest||!act.leaving)emit(act.kind,act.item,'end',act.t);
         const a=act.approach;resident.position.x=a.x;resident.position.z=a.z;
         cleanup();
     }
@@ -485,13 +577,16 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
         if(act&&!act.leaving&&currentTarget()){cancel();}   // житель пошёл куда-то ещё
         if(act){
             if(!act.leaving){
-                act.k=Math.min(1,act.k+dt/.7);act.t+=dt;
+                act.k=Math.min(1,act.k+dt/(act.rest?2.5:.7));act.t+=dt;
                 if(act.seconds){status.querySelector('s').style.width=Math.min(100,act.t/act.seconds*100)+'%';if(act.t>=act.seconds)finish();}
                 if(act.kind==='cook'&&act.propObj)puff(tmp.copy(act.propObj.position).setY(act.propObj.position.y+.1),dt,6);
                 if(act.kind==='shower')puff(tmp.set(act.spot.x,(act.spot.y||0)+1.9,act.spot.z),dt,10);
             }else{
-                act.k=Math.max(0,act.k-dt/.6);
-                if(act.k<=0){const a=act.approach;resident.position.x=a.x;resident.position.z=a.z;cleanup();}
+                act.k=Math.max(0,act.k-dt/(act.rest?1.9:.6));
+                if(act.k<=0){
+                    if(act.rest)emit(act.kind,act.item,'end',act.t);
+                    const a=act.approach;resident.position.x=a.x;resident.position.z=a.z;cleanup();
+                }
             }
         }
     }
@@ -525,7 +620,12 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
         const turn=Math.atan2(Math.sin(s.yaw-(act.from.yaw)),Math.cos(s.yaw-act.from.yaw));
         resident.rotation.y=act.from.yaw+turn*Math.min(1,e*1.4);
         const mood=act.mood||(lie?(act.kind==='sleep'?'sleep':'nap'):act.kind);
-        if(lie){
+        if(act.rest){
+            resident.rotation.order='YXZ';
+            resident.rotation.x=act.slope*THREE.MathUtils.smoothstep(act.k,.28,.59);
+            p.y=act.from.y;
+            act.rest(act.k,act.t,dt);
+        }else if(lie){
             play(mood,dt);
             resident.rotation.order='YXZ';resident.rotation.x=Math.PI/2*e;resident.rotation.z=0;
             const floorY=act.from.y;p.y=floorY+(s.y+.1-floorY)*e;
@@ -559,5 +659,7 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
     }
     // Для других модулей (цветы, деревья): подойти и сделать действие.
     function perform(kind,o){waterQueue=[];go(kind,o.item||null,o);}
-    return {tap,update,pose,water,perform,useNeed,get menuOpen(){return !!menu;},menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel:()=>{waterQueue=[];cancel();},closeMenu,get acting(){return !!act;},get busy(){return !!act||!!plan;}};
+    return {tap,update,pose,water,perform,useNeed,get menuOpen(){return !!menu;},menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel:()=>{waterQueue=[];cancel();},
+        resetRest(){if(act?.rest)cancel(true);},
+        get resting(){return !!act?.rest;},closeMenu,get acting(){return !!act;},get busy(){return !!act||!!plan;}};
 }

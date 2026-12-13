@@ -1526,6 +1526,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Меню действий у мебели: сесть, поспать, смотреть ТВ… (object-acts.js)
     const acts=createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,hero:()=>ResidentChoice.selected,
+        floorAt:floor,
         walkTo:p=>{fishing.interrupt();garden.cancel();berries.cancel();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();return target;},
         currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
     globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
@@ -1746,6 +1747,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // Свой участок (homestead.js): игрок появляется на площадке своего участка.
     const homestead=createHomestead({world});globalThis.Homestead=homestead;
     function reset() {
+        acts.resetRest();
         buoySpeed=floatSpeed=0;garden.cancel();motionState.stop();fishing.reset();
         const home=homestead.spawn()||{x:-4,z:36};
         resident.position.set(home.x,ground(home.x,home.z),home.z); resident.rotation.y=Math.PI-1.17;
@@ -1958,6 +1960,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(garden.enabled&&!camPan){garden.finish(fieldPoint(e));look=null;return;}
         if(camPan&&freeCam){look=null;return;}
         if(garden.building&&!furniture.active&&!decor.active){look=null;return;}
+        if(look.moved<7&&acts.resting){acts.cancel();look=null;return;}
         if(look.moved<7&&tractor.driving){look=null;return;}   // за рулём касания не ведут жителя
         if(look.moved<7) {
             const r=canvas.getBoundingClientRect();
@@ -2113,6 +2116,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         let dx=f*Math.sin(steering)-h*Math.cos(steering),dz=f*Math.cos(steering)+h*Math.sin(steering);
         const p=resident.position;
         if(f||h){target=null;berries.cancel();litter.cancel();mushrooms.cancel();acts.cancel();}
+        if(acts.resting){dx=dz=0;motionState.stop();}
         if(city.busy)target=city.goal;
         // За рулём трактора джойстик — газ и руль, житель сам не ходит.
         const driving=tractor.driving;
@@ -2121,7 +2125,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(ride.riding&&editing){target=null;dx=dz=0;motionState.stop();}
         const feeding=visit.update(dt,!!(f||h||editing||driving||ride.riding||city.busy||fishing.cast||globalThis.FishingGame?.open_));
         let remaining=null,leg=null;
-        if(target){
+        if(target&&!acts.resting){
             // Идём по нажатию: путь в обход мебели, стен и деревьев (collision.route).
             if(route.for!==target||route.gx!==target.x||route.gz!==target.z){
                 route.for=target;route.gx=target.x;route.gz=target.z;route.retried=false;
@@ -2214,7 +2218,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const haul=landing?clamp((now/1000-landing.start)/1.2,0,1):0;
         const work=garden.action,dig=work?.kind==='dig',phase=work?work.time/work.duration:0;
         const canRest=!editing&&!driving&&!ride.riding&&!city.busy&&!cast&&!feeding&&!work&&!acts.busy&&!acts.menuOpen
-            &&!target&&!body.falling&&!body.climbing&&depthHere<-.03&&!f&&!h&&!litter.picking&&!berries.picking&&!mushrooms.picking;
+            &&!target&&measured<.08&&!body.falling&&!body.climbing&&depthHere<-.03&&!f&&!h&&!litter.picking&&!berries.picking&&!mushrooms.picking;
         globalThis.Mood?.advance(dt,canRest,work||measured>2.3?1:measured>.15?.4:0);
         berries.update(resident.position,dt,!!work||!!cast);
         litter.update(resident.position,dt,!!work||!!cast);
