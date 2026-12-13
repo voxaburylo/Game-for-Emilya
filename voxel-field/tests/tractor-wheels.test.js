@@ -1,0 +1,130 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const {THREE,noop}=require('../tools/actor-harness');
+
+async function fleet(ground,profile){
+    const node=()=>({style:{},classList:{add:noop,toggle:noop,remove:noop},
+        getContext:()=>({fillRect:noop,strokeRect:noop,fillText:noop,createRadialGradient:()=>({addColorStop:noop})}),
+        setAttribute:noop,addEventListener:noop,append:noop,querySelector:node,querySelectorAll:()=>[]});
+    const document={...node(),createElement:node,head:node(),body:node()};
+    const ctx=vm.createContext({window:{addEventListener:noop},document,addEventListener:noop,
+        performance,matchMedia:()=>({matches:false}),localStorage:{getItem:()=>JSON.stringify(profile),setItem:noop}});
+    const pending=[];
+    // Match Three's typed-array realm so quantized positions can be decoded.
+    const context=vm.createContext({THREE:{...THREE},console,URL,Blob,TextDecoder,
+        Uint8Array,Uint16Array,Int16Array,Int8Array,Uint32Array,Float32Array,ArrayBuffer,
+        Image:class {set src(v){this.height=1;queueMicrotask(()=>this.onload())}}});
+    context.self=context;
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/gltf-loader.js'),'utf8'),context);
+    class Loader extends context.THREE.GLTFLoader {
+        load(url,ready){
+            const b=fs.readFileSync(path.join(__dirname,'../walk',url));
+            pending.push(this.parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),'').then(ready));
+        }
+    }
+    for(const file of ['tyre-tracks','tractor'])vm.runInContext(
+        fs.readFileSync(path.join(__dirname,'../walk',file+'.js'),'utf8'),ctx,{filename:file});
+    const machine=ctx.createTractor({...THREE,GLTFLoader:Loader},new THREE.Scene(),{ground,limit:300,message:noop});
+    await Promise.all(pending);
+    machine.state.tractor.owned=machine.state.jcb.owned=machine.state.trailer.owned=true;
+    machine.update(.1,null,{forward:0,right:0});
+    return machine;
+}
+
+// Inspect only the triangles actually drawn. Parts of a scan can share
+// the same vertex buffers while referring to different index ranges.
+function tyreBounds(wheel,ground){
+    const pos=new THREE.Vector3(),box=new THREE.Box3();
+    let gap=Infinity,count=0;
+    wheel.o.updateWorldMatrix(true,true);
+    wheel.o.traverseVisible(m=>{
+        if(!m.isMesh)return;
+        const {index,attributes}=m.geometry;
+        count+=index.count/3;
+        for(let i=0;i<index.count;i++){
+            pos.fromBufferAttribute(attributes.position,index.getX(i)).applyMatrix4(m.matrixWorld);
+            gap=Math.min(gap,pos.y-ground(pos.x,pos.z));box.expandByPoint(pos);
+        }
+    });
+    return {box,gap,count};
+}
+test('Все 12 шин исходных GLB касаются склона, включая прицеп и погрузчик на стоянке',async()=>{
+    const ground=(x,z)=>10+z*.05-x*.1,m=await fleet(ground);
+    for(const k of ['tractor','trailer','jcb']){
+        const {wheels}=m.objects[k].userData;
+        assert.equal(wheels.length,4);
+        for(const w of wheels){
+            const {count,gap}=tyreBounds(w,ground);
+            assert.ok(count>1500,k+' '+w.o.name+' без шины');
+            assert.ok(gap<.01&&gap>-.035,k+' '+w.o.name+' зазор '+gap);
+        }
+    }
+    assert.ok(m.objects.jcb.getObjectByName('loader'),'Ковш остаётся отдельным');
+});
+
+test('На месте поворачиваются только передние колёса. На дуге внешние катятся дальше, задний ход меняет направление',async()=>{
+    const ground=()=>10,m=await fleet(ground);
+    for(const k of ['tractor','jcb']){
+        m.select(k);m.put(0,0,0);m.enter(k);
+        const {wheels}=m.objects[k].userData;
+        const step=(n,forward,right)=>{for(let i=0;i<n;i++)m.update(.1,null,{forward,right});};
+        step(9,0,1);
+        for(const w of wheels){
+            assert.equal(w.o.rotation.x,0);
+            if(w.front)assert.ok(w.o.rotation.y<-.4);
+            else assert.equal(w.o.rotation.y,0);
+        }
+        const [rl,rr,fl,fr]=wheels;
+        assert.ok(fl.o.rotation.y<fr.o.rotation.y);
+        step(12,1,1);
+        assert.ok(m.state[k].yaw<0);
+        assert.ok(rr.o.rotation.x>rl.o.rotation.x);
+        assert.ok(fr.o.rotation.x>fl.o.rotation.x);
+        const driven=wheels.map(w=>w.o.rotation.x);
+        assert.ok(driven.every(a=>a>0));
+        step(37,-1,0);
+        for(const w of wheels){
+            assert.ok(Math.abs(w.o.rotation.y)<.001);
+            assert.ok(w.o.rotation.x<0);
+        }
+        m.exit();
+    }
+});
+
+test('После прохождения гребня с поворотом шины остаются на поверхности при 10 Гц',async()=>{
+    const ground=(x,z)=>12+.22*z+.09*x+.12*Math.sin(z*1.5);
+    const m=await fleet(ground);
+    for(const k of ['tractor','jcb']){
+        m.select(k);m.put(0,0,0);m.enter(k);
+        let min=Infinity,max=-Infinity;
+        for(let i=0;i<36;i++){
+            m.update(.1,null,{forward:1,right:i>=10?.75:0});
+            if(i%3!==2)continue;
+            for(const wheel of m.objects[k].userData.wheels){
+                const {gap}=tyreBounds(wheel,ground);
+                min=Math.min(min,gap);max=Math.max(max,gap);
+            }
+        }
+        assert.ok(max<.015&&min>-.05,k+' зазоры '+min+'…'+max);
+        m.exit();
+    }
+});
+
+test('В загруженном прицепе колёса катятся только вместе с трактором',async()=>{
+    const tractor={x:0,z:0,yaw:0,owned:true};
+    const trailer={...tractor,z:-4,hitched:true};
+    const m=await fleet(()=>10,{tractor,trailer});
+    assert.ok(m.hitched);
+    m.enter();
+    const wheels=m.objects.trailer.userData.wheels;
+    const drive=(n,forward,right)=>{for(let i=0;i<n;i++)m.update(.1,null,{forward,right});};
+    drive(10,1,0);
+    for(const w of wheels)assert.ok(Math.abs(w.r*w.o.rotation.x-m.state.tractor.z)<1e-6);
+    drive(8,1,1);
+    assert.ok(wheels[1].o.rotation.x>wheels[0].o.rotation.x);
+    const before=wheels.map(w=>w.o.rotation.x);
+    m.exit();m.enter('jcb');drive(10,1,.5);
+    assert.deepEqual(wheels.map(w=>w.o.rotation.x),before);
+});
