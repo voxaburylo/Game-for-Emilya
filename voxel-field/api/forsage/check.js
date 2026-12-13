@@ -3,7 +3,16 @@ const hash=s=>createHash('sha256').update(s).digest()
 module.exports=async function check(req,res){
   res.setHeader('Cache-Control','private, no-store')
   res.setHeader('X-Content-Type-Options','nosniff')
-  const fail=(n,error)=>res.status(n).json({error})
+  const respond=(n,data)=>{
+    if(!req.headers.accept?.includes('text/html')) return res.status(n).json(data)
+    res.setHeader('Content-Type','text/plain; charset=utf-8')
+    res.setHeader('Content-Disposition','inline')
+    res.statusCode=n
+    res.end(data.error || (data.binance==='OK'
+      ? 'Binance OK — публичный API доступен. Постоянный IP не подтверждён.'
+      : JSON.stringify(data,null,2)))
+  }
+  const fail=(n,error)=>respond(n,{error})
   const {FORSAGE_CHECK_PASSWORD,FORSAGE_BINANCE_KEY,FORSAGE_BINANCE_SECRET}=process.env
   res.setHeader('Cross-Origin-Resource-Policy','same-origin')
   res.setHeader('X-Frame-Options','DENY')
@@ -20,17 +29,17 @@ module.exports=async function check(req,res){
   }
   const get=async(url,headers={})=>{
     const response=await fetch(url,{headers,redirect:'error',cache:'no-store',signal:AbortSignal.timeout(5500)})
-    if(!response.ok) throw Error()
+    if(!response.ok) throw Object.assign(new Error(),{upstream:response.status})
     return response.json()
   }
   const base='https://api.binance.com'
   let stage='Binance time'
   try{
     const {serverTime}=await get(base+'/api/v3/time')
-    if(!Number.isSafeInteger(serverTime)) throw Error()
+    if(!Number.isSafeInteger(serverTime)) throw new SyntaxError()
     if(!FORSAGE_BINANCE_KEY && !FORSAGE_BINANCE_SECRET){
       const ip=await get('https://api.ipify.org?format=json').catch(()=>({}))
-      return res.status(200).json({binance:'OK',observedIP:ip.ip||'unknown',staticIPConfirmed:false})
+      return respond(200,{binance:'OK',observedIP:ip.ip||'unknown',staticIPConfirmed:false})
     }
     if(!FORSAGE_BINANCE_KEY||!FORSAGE_BINANCE_SECRET||process.env.VERCEL_ENV!=='production') return fail(503,'Production credentials required')
     const signed=async path=>{
@@ -45,6 +54,19 @@ module.exports=async function check(req,res){
       return fail(403,'Require IP restriction and read-only permissions')
     stage='Spot balance'
     const {balances}=await signed('/api/v3/account')
-    return res.status(200).json({spot:balances.filter(b=>+b.free||+b.locked).map(({asset,free,locked})=>({asset,free,locked}))})
-  } catch {return fail(502,stage+' unavailable')}
+    return respond(200,{spot:balances.filter(b=>+b.free||+b.locked).map(({asset,free,locked})=>({asset,free,locked}))})
+  } catch (err) {
+    const status=err.upstream
+    const summary={
+      451:'Ограничение доступа по правовым причинам. Проверь условия Binance.',
+      403:'Доступ отклонён. Проверь ограничения Binance.',
+      429:'Лимит запросов. Не повторяй запрос сразу.',
+      418:'Временная блокировка IP. Не повторяй запрос сразу.'
+    }
+    const reason=status ? 'HTTP '+status+' '+(summary[status]||'Ошибка ответа Binance.')
+      : ['TimeoutError','AbortError'].includes(err.name) ? 'TIMEOUT — истекло время ожидания.'
+      : err instanceof SyntaxError ? 'FORMAT — неожиданный формат ответа.'
+      : 'NETWORK — не удалось выполнить запрос.'
+    return fail(502,stage+' — '+reason+' Регион Vercel: '+(process.env.VERCEL_REGION||'неизвестен'))
+  }
 }
