@@ -33,7 +33,7 @@ function wheelTrail(earth,draw,splash){
         lane.remaining-=dist;
         lane.x=x;lane.z=z;lane.yaw=yaw;
     }
-    return {wheel,reset:()=>lanes.clear()};
+    return {wheel,lift:id=>lanes.delete(id),reset:()=>lanes.clear()};
 }
 
 // A single, fixed GPU buffer for both ruts, including the displaced banks.

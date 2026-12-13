@@ -163,3 +163,57 @@ test('Ладони водителей разного роста держат о�
         }
     }
 });
+
+test('Свободное падение с 1,4 м, упругое приземление и покой на 10/15/30/60 Гц',async()=>{
+    let height=12;
+    const m=await fleet(()=>height);
+    for(const k of ['tractor','jcb'])for(const hz of [10,15,30,60]){
+        const body=m.objects[k],idle={forward:0,right:0};
+        height=12;m.select(k);m.put(0,0,0);m.enter(k);
+        height=10.6;
+        for(let i=1;i<=hz*.4;i++){
+            m.update(1/hz,null,idle);
+            assert.equal(m.contactMask,0);
+            const y=12-4.9*(i/hz)**2;
+            assert.ok(Math.abs(body.position.y-y)<.003,k+' '+hz+' Гц, высота '+body.position.y);
+            assert.ok(body.userData.wheels.every(w=>!w.grounded&&w.y-w.o.position.y<=.16501));
+        }
+        assert.equal(m.exit(),undefined);
+        let low=Infinity;
+        for(let i=0;i<2*hz;i++){
+            m.update(1/hz,null,idle);
+            low=Math.min(low,body.position.y);
+        }
+        assert.ok(low<height-.05&&low>height-.23);
+        assert.equal(m.contactMask,15);
+        assert.ok(Math.abs(body.position.y-height)<.004);
+        assert.ok(m.exit());
+    }
+});
+
+test('Съезд с трамплина, полёт без тяги и поворота, возврат контакта обеих осей',async()=>{
+    const ground=(x,z)=>z<14?10+Math.max(0,z-11)*.22:8.6;
+    const m=await fleet(ground);
+    for(const kind of ['tractor','jcb'])for(const hz of [10,15,30,60]){
+        m.select(kind);m.put(0,0,0);m.enter(kind);
+        let left=false,frames=0,landed=false,peak=0;
+        const body=m.objects[kind];
+        for(let i=0;i<7*hz;i++){
+            const air=!m.contactMask,prev=m.speed,yaw=m.state[kind].yaw;
+            m.update(1/hz,null,air?{forward:-1,right:1}:{forward:1,right:0});
+            peak=Math.max(peak,body.position.y);
+            if(m.contactMask===3)left=true;
+            if(!m.contactMask){
+                assert.ok(left&&body.position.y>8.6);
+                if(air){
+                    assert.equal(m.speed,prev);
+                    assert.equal(m.state[kind].yaw,yaw);
+                }
+                frames++;
+            }else if(frames&&m.contactMask===15)landed=true;
+        }
+        assert.ok(peak>10.4&&frames>=2&&landed,kind+' '+hz+' Гц');
+        assert.ok(Math.abs(body.position.y-8.6)<.01);
+        m.exit();
+    }
+});
