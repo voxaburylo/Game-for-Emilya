@@ -76,6 +76,31 @@ function rigFarmWheels(THREE,body,model,kind){
         body.add(o);
         wheels.push({o,r,x,y,z,front});
     }
+    // The scanned axle ends short of the steered rim on uneven ground.
+    // Bridge each fixed axle to its sprung hub in one draw call.
+    if(kind==='tractor'){
+        const rods=new THREE.InstancedMesh(new THREE.CylinderGeometry(1,1,1,8),
+            new THREE.MeshStandardMaterial({color:0x493a34,roughness:.78,metalness:.3}),4);
+        rods.name='axleLinks';
+        rods.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        rods.boundingSphere=new THREE.Sphere(new THREE.Vector3(),3);
+        body.add(rods);
+        const up=new THREE.Vector3(0,1,0),axis=new THREE.Vector3(),pose=new THREE.Object3D();
+        body.userData.updateLinks=()=>{
+            for(let i=0;i<wheels.length;i++){
+                const w=wheels[i],radius=w.front?.063:.09;
+                pose.position.set(w.x*.37,w.y,w.z);
+                axis.subVectors(w.o.position,pose.position);
+                pose.position.addScaledVector(axis,.5);
+                pose.scale.set(radius,axis.length(),radius);
+                pose.quaternion.setFromUnitVectors(up,axis.normalize());
+                pose.updateMatrix();
+                rods.setMatrixAt(i,pose.matrix);
+            }
+            rods.instanceMatrix.needsUpdate=true;
+        };
+        body.userData.updateLinks();
+    }
     body.updateMatrixWorld(true);
     if(kind==='jcb'){
         for(const w of wheels){
@@ -279,6 +304,7 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
             const dy=ground(patch.x,patch.z)-patch.y-.009;
             w.o.position.set(w.x,w.y,w.z).addScaledVector(lift,dy);
         }
+        obj.userData.updateLinks?.();
     }
     // Soft contact on phones, where the sun shadow pass is disabled.
     const footprint=new THREE.PlaneGeometry(1,1,4,6);

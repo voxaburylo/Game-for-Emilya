@@ -102,7 +102,13 @@ test('После прохождения гребня с поворотом ши�
         for(let i=0;i<36;i++){
             m.update(.1,null,{forward:1,right:i>=10?.75:0});
             if(i%3!==2)continue;
-            for(const wheel of m.objects[k].userData.wheels){
+            for(const [index,wheel] of m.objects[k].userData.wheels.entries()){
+                if(k==='tractor'){
+                    const matrix=new THREE.Matrix4();
+                    m.objects[k].getObjectByName('axleLinks').getMatrixAt(index,matrix);
+                    const end=new THREE.Vector3(0,.5,0).applyMatrix4(matrix);
+                    assert.ok(end.distanceTo(wheel.o.position)<1e-5,'Полуось должна доходить до ступицы');
+                }
                 const {gap}=tyreBounds(wheel,ground);
                 min=Math.min(min,gap);max=Math.max(max,gap);
             }
