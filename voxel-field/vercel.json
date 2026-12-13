@@ -3,6 +3,9 @@
   "buildCommand": "",
   "installCommand": "",
   "outputDirectory": ".",
+  "functions": {
+    "api/forsage/check.js": { "regions": ["fra1"] }
+  },
   "headers": [
     { "source": "/(.*)\\.(glb|jpg|png|webp|wasm|mp3)", "headers": [{ "key": "Cache-Control", "value": "public, max-age=86400" }] }
   ]
