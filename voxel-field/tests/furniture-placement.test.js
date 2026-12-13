@@ -68,3 +68,31 @@ test('Боковая стена учитывает глубину кровати
     assert.equal(place.disabled,true);click('place');
     assert.equal(f.items.length,1);assert.equal(earth.family.coins,160);
 });
+
+test('Продажа требует подтверждения. Отмена сохраняет предмет, возврат начисляется один раз',async()=>{
+    const {pick,f,earth,click,records}=await setup();
+    pick();await tick();click('place');
+    const bed=f.items[0];
+    f.select(bed);click('remove');
+    assert.equal(earth.family.coins,160);
+    assert.equal(f.items[0],bed);
+    click('close');click('confirm');
+    assert.equal(f.items[0],bed);
+    assert.equal(JSON.parse(records.get(f.storage)).length,1);
+    click('remove');click('confirm');click('confirm');
+    assert.equal(f.items.length,0);
+    assert.equal(JSON.parse(records.get(f.storage)).length,0);
+    assert.equal(earth.family.coins,230);
+});
+
+test('Если возврат не сохранился, кровать остаётся в комнате',async()=>{
+    const {pick,f,earth,click,records}=await setup();
+    pick();await tick();click('place');
+    const bed=f.items[0];
+    f.select(bed);click('remove');
+    earth.pay=()=>false;
+    click('confirm');
+    assert.equal(earth.family.coins,160);
+    assert.equal(f.items[0],bed);
+    assert.equal(JSON.parse(records.get(f.storage))[0].id,bed.id);
+});

@@ -399,15 +399,21 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
 
     // ---------- ghost and selection ----------
     const bar=document.createElement('div');bar.id='furn-bar';bar.hidden=true;
-    bar.innerHTML='<b id="furn-name"></b><small id="furn-guide" role="status"></small><div><button type="button" data-f="rotate">⟳ Повернуть</button><button type="button" data-f="place">✓ Поставить</button><button type="button" data-f="move" hidden>✥ Переставить</button><button type="button" data-f="remove" hidden>🗑 Убрать</button><button type="button" data-f="close">Готово</button></div>';
+    const action=(key,label,path)=>`<button type="button" data-f="${key}" hidden>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg><span>${label}</span></button>`;
+    bar.innerHTML=`<section class="furn-info"><img alt="" hidden><section><b id="furn-name"></b>
+        <small id="furn-guide" role="status"></small></section><strong hidden></strong></section>
+        <div class="furn-actions">
+        ${action('close','Отмена','M6 6l12 12M18 6L6 18')}
+        ${action('rotate','Повернуть','M20 10a8 8 0 1 0-2 8M20 4v6h-6')}
+        ${action('move','Двигать','M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3')}
+        ${action('remove','Убрать','M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7')}
+        ${action('confirm','Убрать','M5 12l5 5L20 6')}
+        ${action('place','Поставить','M5 12l5 5L20 6')}</div>`;
+    const thumb=bar.querySelector('img'),amount=bar.querySelector('strong');
     document.body.append(bar);
-    const css=document.createElement('style');css.textContent=`#furn-bar[hidden],#furn-bar [hidden]{display:none!important}#furn-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));z-index:30;background:#fbfaf5f2;border:1px solid #d9dccf;border-radius:16px;padding:8px 10px;box-shadow:0 4px 18px #0003;display:flex;flex-direction:column;gap:6px;align-items:center;max-width:96vw;color:#24302a;font:14px system-ui,sans-serif}
-#furn-bar div{display:flex;gap:6px;flex-wrap:nowrap;justify-content:center}#furn-bar button{border:1px solid #cfd6c6;background:#eef1e8;border-radius:11px;padding:9px 11px;font:600 14px system-ui;color:#24302a;white-space:nowrap}
-#furn-bar{width:max-content}@media(max-width:420px){#furn-bar button{padding:9px 8px;font-size:13px}}
-body:has(#build-bar:not([hidden])) #furn-shelf{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 52px);left:8px;right:8px;border-radius:16px;padding-bottom:6px}
-body:has(#build-bar:not([hidden])) #furn-bar{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 54px)}
-body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 168px)!important}
-#furn-bar button[data-f=place]{background:#3d7a52;color:#fff;border-color:#3d7a52}#furn-bar button:disabled{opacity:.4}
+    const css=document.createElement('style');css.textContent=`body:has(#build-bar:not([hidden])) #furn-shelf{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 52px);left:8px;right:8px;border-radius:16px;padding-bottom:6px}
+
 .garden-options button[data-furn-shop]::before{display:none}.garden-options button img{width:min(60px,13vw);height:min(60px,13vw);border-radius:8px;object-fit:cover}`;
     document.head.append(css);
     const nameEl=bar.querySelector('#furn-name'),btn=k=>bar.querySelector(`[data-f=${k}]`);
@@ -451,7 +457,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
             const s=ghost.size;
             redShell.position.y=s.y/2;redShell.scale.set(s.x+.04,s.y+.04,s.z+.04);ghost.obj.add(redShell);
         }
-        const text=short>0?'🪙 Не хватает ₵ '+short:ghost.valid?'👆 Двигай пальцем и нажми «Поставить»':
+        const text=short>0?'🪙 Не хватает ₵ '+short:ghost.valid?'👆 Перетащи или коснись места':
             kind==='steps'?'🚪 Подвинь к двери или краю пола':
             kind==='wallHang'||kind==='opening'?'🧱 Выбери свободное место на стене':
             '↔ Подвинь на свободное место';
@@ -459,20 +465,38 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         guide.classList.toggle('blocked',btn('place').disabled);
         btn('rotate').disabled=false;
     }
+    function refund(item){return item.paid?Math.floor(priceOf(item.id)/2):0;}
     function showBar(mode,label){
-        bar.hidden=false;nameEl.textContent=label;
-        guide.hidden=mode!=='ghost';guide.textContent='⏳ Загружаю…';
-        btn('close').textContent=mode==='ghost'?'Отмена':'Готово';
-        btn('rotate').disabled=mode==='ghost';
-        btn('rotate').hidden=kindOf((ghost||selected)?.id)==='steps';btn('place').hidden=mode!=='ghost';btn('move').hidden=mode!=='selected';btn('remove').hidden=mode!=='selected';
+        const item=ghost||selected,confirm=mode==='confirm',preview=mode==='ghost',edit=mode==='selected';
+        bar.hidden=false;bar.dataset.mode=mode;
+        nameEl.textContent=label;
+        thumb.hidden=!item;
+        if(item)thumb.src='furniture/thumbs/'+item.id+'.jpg';
+        const price=confirm?refund(item):preview&&!item.from?priceOf(item.id):0;
+        amount.hidden=!price;
+        amount.textContent=(confirm?'+':'')+'₵ '+price;
+        guide.hidden=!preview&&!confirm;
+        guide.textContent=confirm?(price?'Продать и вернуть монеты?':'Убрать без возврата монет?'):'⏳ Загружаю…';
+        guide.classList.toggle('blocked',confirm);
+        btn('close').hidden=false;
+        btn('close').querySelector('span').textContent=preview||confirm?'Отмена':'Готово';
+        btn('close').querySelector('path').setAttribute('d',preview||confirm?'M6 6l12 12M18 6L6 18':'M5 12l5 5L20 6');
+        btn('rotate').disabled=preview;
+        btn('rotate').hidden=!(preview||edit)||kindOf(item?.id)==='steps';
+        btn('place').hidden=!preview;
+        btn('move').hidden=btn('remove').hidden=!edit;
+        btn('confirm').hidden=!confirm;
+        if(confirm){
+            btn('confirm').querySelector('span').textContent=price?'Продать':'Убрать';
+            btn('close').focus?.({preventScroll:true});
+        }
     }
     async function begin(id,from=null){
         document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));cancelGhost();selected=null;editing=true;closeCatalog();
         const info=catalog.find(c=>c.id===id)||{name:id};
         const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from};
         if(from&&original.has(from))original.set(item,original.get(from));
-        const price=from?0:priceOf(id);
-        ghost=item;showBar('ghost',info.name+(price?' · ₵ '+price:''));btn('place').disabled=true;
+        ghost=item;showBar('ghost',info.name);btn('place').disabled=true;
         message('');
         let obj;
         try{obj=await instance(id);}
@@ -545,11 +569,17 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
             return;
         }
         if(k==='place')place();
-        if(k==='close')finish();
-        if(k==='remove'&&selected){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;
+        if(k==='close'){
+            if(bar.dataset.mode==='confirm'&&selected)showBar('selected',nameOf(selected.id));
+            else finish();
+            return;
+        }
+        if(k==='remove'&&selected){showBar('confirm',nameOf(selected.id));return;}
+        if(k==='confirm'&&bar.dataset.mode==='confirm'&&selected&&placed.includes(selected)){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;
             if(!save()){restore(s);selected=s;return;}
             // what was bought gives back half its price
-            const back=s.paid?Math.floor(priceOf(s.id)/2):0;if(back)earth.pay(-back);
+            const back=refund(s);
+            if(back&&!earth.pay(-back)){restore(s);selected=s;save();showBar('selected',nameOf(s.id));message('Не удалось вернуть монеты.');return;}
             showBar('none',back?'Убрано · вернули ₵ '+back:'Убрано');btn('rotate').hidden=true;}
         if(k==='move'&&selected){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;begin(s.id,s);}
     };
