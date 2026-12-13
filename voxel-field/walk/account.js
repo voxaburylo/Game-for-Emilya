@@ -102,6 +102,8 @@ const Account=(()=>{
             passField.classList.add('pass-field');passField.append(eye);
             for(const [k,v] of [['flex','0 0 44px'],['width','44px'],['min-width','44px'],['max-width','44px'],['padding','0']])eye.style.setProperty(k,v,'important');
             form.append(title,tabs,field('Ник',nickInput),passField,repeat,note,error,fix,go,forgot,forgotText,guest);
+            const version=document.getElementById('loading-version');
+            if(version)form.append(Object.assign(document.createElement('small'),{className:'account-version',textContent:version.textContent}));
             box.append(form);document.body.append(box);box.showModal();
             box.addEventListener('cancel',e=>e.preventDefault());
             function paint(){

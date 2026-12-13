@@ -301,3 +301,24 @@ html body.bm-open :is(#wall-view,#build-camera){display:none!important}
     }
     html body:has(#build-camera:not([hidden]) #fold-camera[aria-expanded=true]) #quest-toast.kh[data-art]::before{--icon-size:32px}
 }
+
+/* Floor selection appears only beside a split-level house. */
+html body #house-levels:not([hidden]){
+    position:fixed;z-index:6;top:calc(var(--hud-top,10px) + var(--vt,0px) + 56px);
+    right:calc(var(--hud-right,10px) + var(--vr,0px));max-width:min(52vw,212px);
+    display:flex;overflow-x:auto;padding:3px;gap:2px;scrollbar-width:none;
+    background:#fffaf0;border:1px solid #e3dac5;border-radius:16px;box-shadow:0 3px 10px #1730242b
+}
+html body #house-levels button{
+    flex:none;padding:0 10px;min-width:60px;min-height:42px;
+    border:0;border-radius:12px;background:transparent;color:#263e34;
+    font:700 14px system-ui;white-space:nowrap;touch-action:manipulation
+}
+html body #house-levels button[aria-pressed=true]{background:#2f7954;color:white}
+html body #house-levels.editing:not([hidden]){left:calc(var(--vl,0px) + 10px);right:auto;max-width:calc(100vw - var(--hud-col,130px) - 32px)}
+html body:has(#life-menu[open],dialog[open],#fishing-game,#landscape-menu:not([hidden]),#status:not([hidden]),#tractor-bar:not([hidden]),#build-review:not([hidden]),#hero-panel:not([hidden]),#goals-panel:not([hidden])) #house-levels,
+html body.bm-open #house-levels{display:none!important}
+
+#loading-version,.account-version{display:block;text-align:center;font-size:12px;opacity:.8}
+#life-menu #release-update:not([hidden]){display:block;grid-column:1/-1;padding:12px;border-radius:12px;text-align:center;background:#2f7954;color:white;font-weight:700}
+#life-menu:has(#release-update:not([hidden])) summary::after{content:"";position:absolute;right:3px;top:3px;width:10px;height:10px;background:#ffbf39;border:2px solid white;border-radius:50%}

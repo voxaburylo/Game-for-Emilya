@@ -523,7 +523,9 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     function aim(point){
         if(!point||!ghost||!Number.isFinite(point.x)||!Number.isFinite(point.z))return;
         if(!ghost.obj){ghost.px=point.x;ghost.pz=point.z;return;}
-        arrange(ghost,point.x,point.z);refreshGhost();
+        arrange(ghost,point.x,point.z);
+        if(slice&&(slice.hidden.has(earth.foundationAt(ghost.x,ghost.z))||ghost.wall?.some(k=>slice.walls.has(k))))ghost.valid=false;
+        refreshGhost();
     }
     function priceOf(id){
         const o=furnitureOpenings[id];
@@ -1014,6 +1016,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         if(wallOpenings.get(key)?.bottom!==0||previewHole.includes(key))return null;
         return placed.find(o=>o.wall?.includes(key)&&furnitureOpenings[o.id]?.bottom===0);
     }
+    let slice=null;
     const motions=new WeakMap();
     function door(item){
         if(!item?.obj||!item.id.startsWith('door_'))return null;
@@ -1023,9 +1026,14 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     return {doorAt,door,ready,reload,storage,tap,exit,aim,get placing(){return ghost;},
         get targetsWall(){return !!ghost&&['opening','wallHang','steps'].includes(kindOf(ghost.id));},solids,steps,pick,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
         // walls taken away by the builder close their door or window too
-        update(dt=0,walker){
+        update(dt=0,walker,level=null){
+            const changed=level!==slice;slice=level;
             const low=globalThis.loweredWalls;
-            for(const item of placed)if(item.wall&&item.obj){
+            for(const item of placed)if(item.obj&&(item.wall||slice||changed)){
+                const upstairs=slice&&(item.wall?item.wall.some(k=>slice.walls.has(k)):
+                    slice.hidden.has(earth.foundationAt(item.x,item.z)));
+                if(upstairs){item.obj.visible=false;continue;}
+                if(!item.wall){item.obj.visible=true;continue;}
                 const lowered=!!low?.size&&item.wall.some(k=>low.has(k)),motion=door(item);
                 item.obj.visible=!!motion||!lowered;
                 motion?.update(dt,walker,lowered);

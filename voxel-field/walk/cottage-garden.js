@@ -694,11 +694,13 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         }
         return key;
     }
+    let slice=null;
     function rebuildWalls(){
         for(const mesh of wallMeshes.values()){mesh.userData.sections=[];mesh.userData.faces=[];}
         const wallGeometry=new Map();
         const builder=key=>{if(!wallGeometry.has(key))wallGeometry.set(key,geometryBuilder());return wallGeometry.get(key);};
         for(const w of earth.walls.values()){
+            if(slice?.walls.has(wallKey(w.x,w.z,w.axis)))continue;
             const keys=[w.material,...Object.values(w.cover||{}).filter(c=>decorWalls[c?.id]).map(c=>coverMesh(c.id))];
             const before=new Map(keys.map(k=>[k,builder(k).quads||0]));
             layWall(builder(w.material),w,id=>builder(coverMesh(id)));
@@ -769,11 +771,13 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         for(let side=0;side<4;side++){
             const [ax,az]=corners[side],[bx,bz]=corners[(side+1)%4];
             const dx=bz-az,dz=ax-bx;
-            if(earth.foundationAt(x-dx,z-dz))continue;
+            const neighbour=earth.foundationAt(x-dx,z-dz);
+            if(neighbour&&!slice?.hidden.has(neighbour)&&neighbour.deck>=deck-.01)continue;
             for(let part=0;part<2;part++){
                 const u=ax+(bx-ax)*part/2,v=az+(bz-az)*part/2;
                 const w=u+(bx-ax)/2,t=v+(bz-az)/2;
-                const y=ground(u,v),h=ground(w,t);
+                const bottom=neighbour&&!slice?.hidden.has(neighbour)?neighbour.deck:-Infinity;
+                const y=Math.max(bottom,ground(u,v)),h=Math.max(bottom,ground(w,t));
                 const band=(mesh,topA,topB,baseA,baseB)=>{
                     const scale=mesh===wall?foundationMaterials[finish].scale:.5;
                     const point=(px,py,pz)=>mesh.point(V(px,py,pz),0xffffff,(dx?pz:px)*scale,py*scale);
@@ -885,7 +889,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const grit=geometryBuilder(),yard=geometryBuilder();
         const foundation=Object.fromEntries(foundationLayers.map(layer=>[layer,geometryBuilder()]));
         for(const [c,detail] of selected){
-            if(c.type==='foundation'){layFoundation(foundation,c);continue;}
+            if(c.type==='foundation'){if(!slice?.hidden.has(c))layFoundation(foundation,c);continue;}
             const turn=hash(c.x,c.z,14)*6.283, s=hash(c.x,c.z,7);
             if(c.type==='willow'){
                 instance(tw,c.x,c.z,turn,.91+.28*s);instance(canopy,c.x,c.z,turn,.91+.28*s);
@@ -919,12 +923,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             }
         }
         if(revision!==earth.revision)rebuildWalls();
-        foundationMeshes.forEach((mesh,i)=>{
-            mesh.geometry.dispose();mesh.geometry=foundation[foundationLayers[i]].finish();
-            const lazy=mesh.material.userData.decorFloor;
-            if(lazy&&!mesh.material.map&&mesh.geometry.index?.count){mesh.material.map=decorTexture(THREE,lazy,'floor');mesh.material.needsUpdate=true;}
-            mesh.visible=mesh.geometry.index.count>0;
-        });
+        applyFoundation(foundation);
         yardMesh.geometry.dispose();yardMesh.geometry=yard.finish();yardMesh.visible=yardMesh.geometry.index.count>0;
         groundMesh.geometry.dispose();groundMesh.geometry=grit.finish();
         groundMesh.visible=groundMesh.geometry.index.count>0;
@@ -936,7 +935,24 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         if(!hit||hit.distance>maxDistance)return null;
         return {wall:hit.object.userData.faces[hit.faceIndex]||null,point:hit.point,distance:hit.distance};
     }
-    return {pickFoundation,pickWall,pickWallRecord,refreshWalls:rebuildWalls,update(x,z){
+    function applyFoundation(foundation){
+        foundationMeshes.forEach((mesh,i)=>{
+            mesh.geometry.dispose();mesh.geometry=foundation[foundationLayers[i]].finish();
+            const lazy=mesh.material.userData.decorFloor;
+            if(lazy&&!mesh.material.map&&mesh.geometry.index?.count){mesh.material.map=decorTexture(THREE,lazy,'floor');mesh.material.needsUpdate=true;}
+            mesh.visible=mesh.geometry.index.count>0;
+        });
+    }
+    function setLevel(level){
+        if(slice===level)return;
+        slice=level;
+        // Only rebuild the slabs here. Ground, trees and crops did not change.
+        const layers=Object.fromEntries(foundationLayers.map(key=>[key,geometryBuilder()]));
+        for(const cell of earth.landscape.values())if(cell.type==='foundation'&&!slice?.hidden.has(cell))layFoundation(layers,cell);
+        applyFoundation(layers);
+        rebuildWalls();return true;
+    }
+    return {pickFoundation,pickWall,pickWallRecord,refreshWalls:rebuildWalls,setLevel,update(x,z){
         if(revision!==earth.revision || Math.abs(x-gx)>3 || Math.abs(z-gz)>3){
             rebuild(x,z);revision=earth.revision;gx=x;gz=z;
         }

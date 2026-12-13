@@ -214,3 +214,38 @@ test('С улицы видны обе крыши, внутри открыт то
     r.update(true);
     assert.equal(visible(),2);
 });
+
+test('Этажи меняют срез комнат, не трогая персонажа, сохранение и соседний дом',()=>{
+    const {ctx,earth:e}=setup();
+    vm.runInContext(fs.readFileSync(path.join(WALK,'roof.js'),'utf8'),ctx);
+    const levels=ctx.cottageLevels(e),player={x:0,y:6,z:0};
+    for(const [x,deck] of [[0,6],[2,8.65],[6,6]]){
+        e.landscape.set(x+',0',{x,z:0,type:'foundation',deck,roof:'roof:flat:green'});
+        for(const [i,j,axis] of [[x,0,'x'],[x,1,'x'],[x,0,'z'],[x+1,0,'z']])
+            e.walls.set(ctx.wallKey(i,j,axis),{x:i,z:j,axis,deck,material:'brick'});
+    }
+    const snapshot=()=>JSON.stringify([player,...e.landscape,...e.walls]);
+    const before=snapshot(),down=levels.update(player);
+    assert.equal(levels.nearby.length,2);
+    assert.equal(down.index,0);
+    assert.ok(down.hidden.has(e.foundationAt(2,0)));
+    assert.equal(down.walls.size,4);
+    assert.ok(down.walls.has(ctx.wallKey(2,0,'x')));
+    assert.ok(!down.hidden.has(e.foundationAt(6,0)));
+    const up=levels.choose(1,player);
+    assert.equal(levels.update(player),up);
+    assert.equal(up.hidden.size+up.walls.size,0);
+    assert.equal(snapshot(),before);
+    assert.equal(levels.update({...player,x:.47}),down);
+    assert.equal(levels.focus,null);
+    assert.equal(levels.update({x:2,y:8.65,z:0}),up);
+    assert.equal(levels.update({x:2,y:5,z:0}),null);
+    assert.equal(levels.update(player,false,true),null);
+    assert.equal(levels.nearby,null);
+    assert.equal(levels.update({x:6,y:6,z:0}),null);
+    assert.equal(levels.nearby,null);
+    assert.equal(levels.update({...player,z:6},true),down);
+    e.landscape.get('2,0').deck=6.3;e.touch();
+    assert.equal(levels.update(player),null);
+    assert.equal(levels.nearby,null);
+});

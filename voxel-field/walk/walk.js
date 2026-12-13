@@ -1715,23 +1715,61 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         }
     }
     paintCamPanel();
+    const levels=cottageLevels(earth),levelBar=document.createElement('div');
+    levelBar.id='house-levels';levelBar.hidden=true;
+    levelBar.setAttribute('role','group');levelBar.setAttribute('aria-label','Этажи дома');
+    document.body.append(levelBar);
+    let level=null,shownCount=0,shownIndex=-1;
+    const roomFocus=new THREE.Vector3();
+    levelBar.onclick=event=>{
+        const button=event.target.closest('button');
+        if(!button)return;
+        previewRoom(false);
+        const index=Number(button.dataset.index);
+        const focus=levels.choose(levels.focus?.index===index?-1:index,resident.position);
+        if(focus&&freeCam)focusGoal=new THREE.Vector3(focus.x,focus.y,focus.z);
+    };
+    function floorView(p,disabled){
+        const next=levels.update(freeCam?camFocus:p,freeCam,disabled||closedView);
+        const count=levels.nearby?.length||0;
+        if(shownCount!==count){
+            levelBar.replaceChildren();shownCount=count;shownIndex=-2;
+            for(let i=0;i<count;i++){
+                const button=document.createElement('button');
+                button.type='button';button.dataset.index=i;
+                button.textContent=(i+1)+' этаж';
+                levelBar.append(button);
+            }
+            levelBar.hidden=!count;
+        }
+        const index=next?.index??-1;
+        if(shownIndex!==index){
+            for(const button of levelBar.children)
+                button.setAttribute('aria-pressed',String(Number(button.dataset.index)===index));
+            shownIndex=index;
+        }
+        if(levelBar.classList.contains('editing')!==freeCam)levelBar.classList.toggle('editing',freeCam);
+        level=next;
+    }
     function updateWallView(){
         const building=document.getElementById('build-bar')?.hidden===false;
         const unavailable=!building||!earth.walls.size;
         if(wallButton.hidden!==unavailable)wallButton.hidden=unavailable;
         if(unavailable&&closedView)previewRoom(false);
         const preview=building||furniture.active||decor.active;
-        const inside=roofs.update(!preview||closedView,preview?null:resident.position);
+        const inside=roofs.update(!preview||closedView||!!level,preview?null:resident.position,level);
         const low=globalThis.loweredWalls;low.clear();
         if(inside||(preview&&!closedView))for(const [key,w] of earth.walls){
             // lower a wall when the camera is on its outer side and a floor lies behind it
             const alongX=w.axis==='x',plane=alongX?w.z-.5:w.x-.5,cam=alongX?camera.position.z:camera.position.x;
             const side=cam>plane?-1:0;   // cell index on the far side
             const far=alongX?earth.foundationAt(w.x,w.z+side):earth.foundationAt(w.x+side,w.z);
-            if(far&&(!inside||inside.has(far)))low.add(key);
+            if(far&&(!inside||inside.has(far))&&Math.abs(far.deck-w.deck)<.01)low.add(key);
         }
         const signature=closedView+':'+[...low].join('|');
-        if(signature!==wallSignature){wallSignature=signature;cottage.refreshWalls();}
+        const changed=cottage.setLevel(level);
+        if(!changed&&signature!==wallSignature)cottage.refreshWalls();
+        wallSignature=signature;
     }
     const net=createNet(THREE,scene,{earth,cottage,furniture,floor,
         loadResident:async(model,look)=>{const actor=await loadForestActor('resident',heights.resident,model,look);scene.add(actor.body);return actor;},
@@ -1763,6 +1801,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // Свой участок (homestead.js): игрок появляется на площадке своего участка.
     const homestead=createHomestead({world});globalThis.Homestead=homestead;
     function reset() {
+        levels.choose(-1,resident.position);
         acts.resetRest();
         buoySpeed=floatSpeed=0;garden.cancel();motionState.stop();fishing.reset();
         const home=homestead.spawn()||{x:-4,z:36};
@@ -1887,6 +1926,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             const wall=cottage.pickWall(ray,base?ray.ray.origin.distanceTo(base)+.001:distance);
             if(wall)return wall;
         }
+        if(!base&&terrainPoint&&level?.hidden.has(earth.foundationAt(terrainPoint.x,terrainPoint.z)))return null;
         if(base||terrainPoint)return base||terrainPoint;
         return ray.intersectObjects(wilderness.lands,false)[0]?.point||null;
     }
@@ -2429,6 +2469,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             camFocus.y=floor(camFocus.x,camFocus.z);
         }
         // Пока выбираем участок в районе, лес и земля подгружаются вокруг того места.
+        floorView(p,!!(tractor.driving||ride.riding||cast||homePicker.open||cityDev.active||farm.active||globalThis.FishingGame?.open_));
         const fc=freeCam?camFocus:p,pf=homePicker.focus()||fc;
         diag?.mark('environment');
         wilderness.update(pf.x,pf.z);
@@ -2461,21 +2502,29 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         // Ease to eye level only at portrait zoom. Keep the default, fishing and build views.
         const close=freeCam||tractor.driving?0:(1-viewBlend)*(1-THREE.MathUtils.smoothstep(followDistance,1.2,4.37));
         const orbitPitch=pitch+viewBlend*(.30-pitch)-close*Math.min(.38,pitch-.03);
-        const tilt=clearRidge(fc,heading,followDistance,orbitPitch,dt,earth.terrainRevision,
+        const inspect=levels.focus;
+        if(inspect&&!freeCam){
+            const k=-Math.expm1(-dt*7);
+            roomFocus.x+=(inspect.x-roomFocus.x)*k;
+            roomFocus.z+=(inspect.z-roomFocus.z)*k;
+            roomFocus.y+=(inspect.y-roomFocus.y)*k;
+        }else roomFocus.copy(fc);
+        const eye=inspect?roomFocus:fc;
+        const tilt=clearRidge(eye,heading,followDistance,orbitPitch,dt,earth.terrainRevision,
             !freeCam&&!cast&&viewBlend<.01&&!homePicker.open);
         const portraitLift=close*((headHeight||1.76)-1.56);
         const distance=followDistance*Math.cos(tilt),side=.54*viewBlend;
-        const cx=fc.x-Math.sin(heading)*distance+Math.cos(heading)*side;
-        const cz=fc.z-Math.cos(heading)*distance-Math.sin(heading)*side;
-        if(focusHeight===null||Math.abs(fc.y-focusHeight)>2)focusHeight=fc.y;
-        else focusHeight+=(fc.y-focusHeight)*(-Math.expm1(-dt*10));
+        const cx=eye.x-Math.sin(heading)*distance+Math.cos(heading)*side;
+        const cz=eye.z-Math.cos(heading)*distance-Math.sin(heading)*side;
+        if(focusHeight===null||Math.abs(eye.y-focusHeight)>2)focusHeight=eye.y;
+        else focusHeight+=(eye.y-focusHeight)*(-Math.expm1(-dt*10));
         camera.position.set(cx,Math.max(focusHeight+1.35+portraitLift+followDistance*Math.sin(tilt),floor(cx,cz)+.65),cz);
         // Удар трактора о препятствие: камера коротко вздрагивает.
         if(tractor.driving&&tractor.shake>.05){const k=tractor.shake*.12;camera.position.x+=Math.sin(elapsed*53)*k;camera.position.y+=Math.sin(elapsed*61)*k;}
         const ahead=fishReach*viewBlend;
-        camera.lookAt(fc.x+Math.sin(fishHeading)*ahead,focusHeight+portraitLift+(freeCam?.6:1.4)-viewBlend*.48,fc.z+Math.cos(fishHeading)*ahead);
+        camera.lookAt(eye.x+Math.sin(fishHeading)*ahead,focusHeight+portraitLift+(freeCam?.6:1.4)-viewBlend*.48,eye.z+Math.cos(fishHeading)*ahead);
         camera.updateMatrixWorld();
-        updateWallView();furniture.update(dt,resident.position);
+        updateWallView();furniture.update(dt,resident.position,level);
         // Lambert's vViewPosition points back towards the eye.
         sightTarget.value.set(fc.x,fc.y+1.02,fc.z).applyMatrix4(camera.matrixWorldInverse).negate();
         homePicker.view(camera,dt,host);

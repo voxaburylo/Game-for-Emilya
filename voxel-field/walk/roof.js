@@ -27,6 +27,82 @@ function fillRoofTools(page){
     remove.type='button';remove.dataset.tool='roof:remove';
     remove.innerHTML='<span>Снять крышу</span>';page.append(remove);
 }
+// A save contains a single foundation per x,z. Split-level houses can have
+// contiguous slabs or a narrow gap for stairs. Keep their original coordinates.
+function cottageLevels(earth){
+    let signature='',byCell=new Map(),near=[],current=null,manual=null,anchor=null;
+    function rebuild(){
+        const cells=new Map();
+        for(const c of earth.landscape.values())if(c.type==='foundation')cells.set(c.x+','+c.z,c);
+        byCell.clear();near=[];
+        const seen=new Set();
+        for(const seed of cells.values()){
+            if(seen.has(seed))continue;
+            const queue=[seed],parts=[];
+            seen.add(seed);
+            for(let i=0;i<queue.length;i++){
+                const cell=queue[i];parts.push(cell);
+                for(let a=-2;a<=2;a++)for(let b=-2;b<=2;b++){
+                    const d=Math.abs(a)+Math.abs(b);
+                    if(!d||d>2)continue;
+                    const n=cells.get((cell.x+a)+','+(cell.z+b));
+                    if(!n||seen.has(n))continue;
+                    const rise=Math.abs(n.deck-cell.deck);
+                    if(rise>4.8||d>1&&rise<1.25)continue;
+                    seen.add(n);queue.push(n);
+                }
+            }
+            const floors=[];
+            for(const c of parts.sort((a,b)=>a.deck-b.deck)){
+                let floor=floors[floors.length-1];
+                if(!floor||c.deck-floor.y>=1.25){
+                    floor={floors,y:c.deck,x:0,z:0,index:floors.length,cells:new Set(),hidden:new Set(),walls:new Set()};
+                    floors.push(floor);
+                }
+                floor.cells.add(c);floor.x+=c.x;floor.z+=c.z;
+            }
+            if(floors.length<2)continue;
+            for(const floor of floors){
+                floor.x/=floor.cells.size;floor.z/=floor.cells.size;
+                for(const c of floor.cells){byCell.set(c,floor);near.push(c);}
+            }
+            for(const floor of floors)for(const c of parts)if(byCell.get(c).index>floor.index)floor.hidden.add(c);
+        }
+        for(const [key,w] of earth.walls){
+            const a=earth.foundationAt(w.x,w.z),b=earth.foundationAt(w.x-(w.axis==='z'?1:0),w.z-(w.axis==='x'?1:0));
+            const own=byCell.get(a&&Math.abs(a.deck-w.deck)<.01?a:b);
+            if(own)for(const f of own.floors)if(f.index<own.index)f.walls.add(key);
+        }
+        const previous=manual;
+        current=manual=null;
+        if(previous){
+            const cell=previous.cells.values().next().value;
+            manual=byCell.get(earth.foundationAt(cell.x,cell.z))||null;
+        }
+    }
+    function update(p,editing=false,disabled=false){
+        const key=earth.revision+'/'+earth.walls.size+'/'+earth.landscape.size;
+        if(key!==signature){signature=key;rebuild();}
+        const cell=earth.foundationAt(p.x,p.z),on=byCell.get(cell);
+        let nearest=on||null,best=editing?144:16;
+        if(!disabled&&!nearest&&(!cell||editing))for(const c of near){
+            const d=(p.x-c.x)**2+(p.z-c.z)**2;
+            if(d<best){nearest=byCell.get(c);best=d;}
+        }
+        if(disabled)nearest=null;
+        if(manual&&(manual.floors!==nearest?.floors||!editing&&anchor&&Math.hypot(p.x-anchor.x,p.z-anchor.z)>.45))manual=null;
+        const auto=on&&p.y>=on.y-.55&&p.y<on.y+wallHeight+.15?on:null;
+        current=nearest;
+        return current&&(manual||(editing?current:auto));
+    }
+    function choose(i,p){
+        manual=current?.floors[i]||null;
+        anchor=manual?{x:p.x,z:p.z}:null;
+        return manual;
+    }
+    return {update,choose,get focus(){return manual;},get nearby(){return current?.floors||null;}};
+}
+
 function createRoofs(THREE,scene,earth){
     const group=new THREE.Group();group.name='roofs';scene.add(group);
     const overhang=.5,pitch=.85,lift=.1;   // pitch: rise per metre (about 40°); lift: the roof sits just above the wall tops
@@ -260,11 +336,11 @@ function createRoofs(THREE,scene,earth){
     // One cutaway per connected house. Map actual foundation objects rather
     // than bounding boxes so a porch or an L-shaped courtyard stays outside.
     const houseAt=new Map(),owner=new WeakMap();
-    let signature='',lastHouse=null;
+    let signature='',lastHouse=null,lastLevel=null;
     function rebuild(){
         for(const c of [...group.children]){group.remove(c);c.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});}
         const batches=new Map(),rooms=earth.closedRooms();
-        houseAt.clear();lastHouse=null;
+        houseAt.clear();lastHouse=lastLevel=null;
         for(const cells of houses(rooms.flat())){
             const home=new Set(cells);
             for(const cell of cells)houseAt.set(cell,home);
@@ -287,17 +363,21 @@ function createRoofs(THREE,scene,earth){
             }
         }
     }
-    return {update(closed=false,viewer=null){
+    return {update(closed=false,viewer=null,level=null){
         const key=earth.revision+'/'+earth.walls.size+'/'+earth.landscape.size;
         if(key!==signature){
             signature=key;rebuild();
             earth.hasRoof=group.children.length>0;
         }
         const floor=viewer&&houseAt.size?earth.foundationAt(viewer.x,viewer.z):null;
-        const inside=floor&&viewer.y>=floor.deck-.4&&viewer.y<floor.deck+wallHeight
+        const inside=level?level.cells:floor&&viewer.y>=floor.deck-.4&&viewer.y<floor.deck+wallHeight
             ?houseAt.get(floor)||null:null;
-        if(lastHouse!==inside){
-            for(const part of group.children)part.visible=!inside||owner.get(part)!==inside;
+        if(lastHouse!==inside||lastLevel!==level){
+            for(const part of group.children){
+                const home=owner.get(part),first=home?.values().next().value;
+                part.visible=level?!level.hidden.has(first)&&!level.cells.has(first):!inside||home!==inside;
+            }
+            lastLevel=level;
             lastHouse=inside;
         }
         group.visible=closed&&!!earth.hasRoof;
