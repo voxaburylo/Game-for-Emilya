@@ -162,6 +162,7 @@ html body #build-quote{font-weight:800!important}
 html body :is(#pantry-close,#phone-close,#catalog-close,#catalog-back,#bag-up,.atlas-head button,.dm-close,.face-close,#close-actions){
     display:grid!important;place-items:center!important;width:40px!important;height:40px!important;min-height:40px!important;padding:0!important;
     border:0!important;border-radius:50%!important;background:var(--ui-paper-2)!important;color:var(--ui-ink)!important;font:700 22px/1 var(--ui-font)!important;box-shadow:none!important}
+html body :is(#catalog-back,#bag-up)[hidden]{display:none!important}
 html body #close-actions::before{--icon-size:22px}
 
 /* Вкладки и «чипсы» — одинаковые таблетки, выбранная — зелёная */
