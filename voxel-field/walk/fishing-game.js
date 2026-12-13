@@ -67,7 +67,7 @@ const FishingGame=(()=>{
         if(session)return;
         const started=performance.now();
         let timing=new URLSearchParams(location.search).get('diag')==='1'
-            ?{place:opts.place==='pier'?'pier':'bank',readyMs:null,renderMs:null}:null;
+            ?{approachMs:opts.approachMs??null,place:opts.place==='pier'?'pier':'bank',readyMs:null,renderMs:null}:null;
         function recordEntry(cancelled){
             if(!timing)return;
             const detail={...timing,cancelled,elapsedMs:Math.round(performance.now()-started)};
@@ -101,7 +101,6 @@ const FishingGame=(()=>{
             <div class="fg-flash" hidden></div>
             <section class="fg-card" hidden></section>
             <section class="fg-shop-panel" hidden></section>`;
-        document.body.appendChild(root);
         const $=s=>root.querySelector(s);
         const canvas=$('canvas');
         const mode=graphicsMode(),mobile=mobileViewport(),limited=limitedGraphicsDevice();
@@ -118,7 +117,17 @@ const FishingGame=(()=>{
         camera.layers.enable(1);
         // Где стоит житель в игре: на мостках (place:'pier') или на берегу с камышом (по умолчанию).
         const onPier=opts.place==='pier';
-        const world=createFishingWorld(THREE,{renderer,scene,camera,weather:W,economy:economy||!renderer.capabilities.isWebGL2,shore:onPier?4:1,land:!onPier});
+        let world;
+        try{
+            world=createFishingWorld(THREE,{renderer,scene,camera,weather:W,
+                economy:economy||!renderer.capabilities.isWebGL2,shore:onPier?4:1,land:!onPier});
+        }catch(error){
+            renderer.dispose();renderer.forceContextLoss?.();
+            recordEntry(true);
+            throw error;
+        }
+        // A failed WebGL setup must not leave an invisible panel blocking the game.
+        document.body.appendChild(root);
         const UNDER=world.UNDER;
         // Escape can arrive before any model or shader is ready.
         const current={close};
@@ -305,10 +314,17 @@ const FishingGame=(()=>{
             f.target.y=fishDepth(f,f.target.x,f.target.z);f.wait=0;
         }
         // Стайка: несколько рыб того, что клюёт на текущую наживку, плюс случайные.
-        const stockReady=(async()=>{
+        function stock(){
             const ids=Array.from({length:7},(_,i)=>FishSpecies.roll(i<4?gear.baitId:['worm','bread','lure'][i%3],weatherId));
-            await Promise.all(ids.map(id=>spawnFish(id,FishSpecies.weight(id))));
-        })();
+            // Start two bait-compatible fish now, spread the rest over later frames.
+            const pending=ids.map(id=>[id,FishSpecies.weight(id)]);
+            return ()=>{
+                for(const pair of pending.splice(0,2))spawnFish(...pair).catch(e=>console.warn('fish',e));
+                return pending.length;
+            };
+        }
+        const addFish=stock();
+        let pendingFish=addFish(),firstFrame=true;
 
         // ---------- состояние игры ----------
         const G={state:'ready',t:0,cast:null,hook:new THREE.Vector3(),floatPos:new THREE.Vector3(),floatVel:0,floatTilt:1,lineOut:0,
@@ -385,6 +401,7 @@ const FishingGame=(()=>{
         const releaseEvents=['pointerup','pointercancel','blur'];
         for(const name of releaseEvents)addEventListener(name,release,true);
         document.addEventListener('visibilitychange',release);
+        canvas.addEventListener('webglcontextlost',close);
         ui.action.addEventListener('pointerdown',e=>{e.stopPropagation();S.wake();
             if(ui.action.dataset.kind==='hook')strike();
             else pressing=true;
@@ -632,6 +649,8 @@ const FishingGame=(()=>{
             else quality.sample(frameTime);
             if(renderer.getPixelRatio()!==quality.ratio)applyScale();
             const dt=Math.min(globalThis.__fgDtMax||.05,frameTime);last=now;time+=dt;
+            if(!firstFrame&&pendingFish)pendingFish=addFish();
+            firstFrame=false;
             world.update(time);reedSway.value=time;
             stepGame(dt);
             stepFish(dt);
@@ -1004,6 +1023,7 @@ const FishingGame=(()=>{
             cancelAnimationFrame(raf);clearTimeout(zoomTimer);
             for(const name of releaseEvents)removeEventListener(name,release,true);
             document.removeEventListener('visibilitychange',release);
+            canvas.removeEventListener('webglcontextlost',close);
             removeEventListener('resize',resize);removeEventListener('keydown',keys,true);removeEventListener('keyup',keys,true);
             S.ambient(false);
             try{world.dispose();renderer.dispose();renderer.forceContextLoss?.();}catch{}

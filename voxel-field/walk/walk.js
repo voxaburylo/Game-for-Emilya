@@ -1928,6 +1928,13 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     globalThis.walkBody=body;
     function frame(now) {
         if(lost)return;
+        // Keep network, timers and NPCs moving at 10 Hz behind the fishing scene.
+        // Leave last untouched so the next simulation step covers skipped frames.
+        if(globalThis.FishingGame?.open_&&last&&now-last<100){
+            graphics.pace(0,true);
+            requestAnimationFrame(frame);
+            return;
+        }
         const diag=graphics.diagnostics;
         diag?.begin();
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;fieldWind.update(elapsed);
