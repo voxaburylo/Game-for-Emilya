@@ -299,7 +299,7 @@ test('Автопуть вдоль стены с поворотом на улиц
     const start=walk.indexOf('let remaining=null,leg=null;'),end=walk.indexOf('const displacement=Math.hypot(p.x-oldX',start);
     assert.ok(start>0&&end>start);
     vm.runInContext(walk.slice(walk.indexOf('function residentMotion('),walk.indexOf('function bindWalkStick(')),ctx);
-    Object.assign(ctx,{collision,ground:()=>15,floor:()=>15,thicket:()=>0,
+    Object.assign(ctx,{collision,acts:{resting:false},ground:()=>15,floor:()=>15,thicket:()=>0,
         field:{limit:100,home:()=>true},ride:{riding:false},city:{busy:false},
         estate:{blockMove:(ax,az,x,z)=>({x,z})},body:{pace:1,reach:()=> 'walk'}});
     // Exercise the frame's actual path selection, inertia and collision substeps.
