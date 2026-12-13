@@ -154,14 +154,14 @@ function residentStride(body,scene,J,height){
         const rest=foot.getWorldPosition(V()),knee=shin.getWorldPosition(V());
         const length=thigh.getWorldPosition(V()).distanceTo(knee)+knee.distanceTo(rest);
         return {thigh,shin,foot,rest,length,offset:i*.5,goal:V(),anchor:V(),error:V(),from:V(),planted:false,
-            normal:scene.getWorldQuaternion(Q()).invert().multiply(foot.getWorldQuaternion(Q()))};
+            roll:0,stopRoll:0,normal:scene.getWorldQuaternion(Q()).invert().multiply(foot.getWorldQuaternion(Q()))};
     });
     let ready=false,angle=0,phase=.25,speed=0,run=0,move=0,turn=0,grade=0,sink=0,flight=0;
     let scale=1,stride=1,unit=1,stance=.5,groundAt=null,stopping=0,traveling=false;
     const state={name:'idle',rate:24,phase,apply};
     function reset(){
         ready=traveling=false;speed=run=move=turn=grade=sink=flight=stopping=0;phase=.25;
-        for(const f of feet){f.planted=false;f.error.setScalar(0);}
+        for(const f of feet){f.planted=false;f.roll=f.stopRoll=0;f.error.setScalar(0);}
     }
     function advance(dt,support,airborne=false){
         body.getWorldPosition(root);scene.getWorldQuaternion(model);
@@ -188,7 +188,7 @@ function residentStride(body,scene,J,height){
             // Place the free foot first, then bring the supporting one home.
             stopping=.36;
             for(const f of feet){
-                f.from.copy(f.goal);f.delay=f.planted?.155:0;f.error.setScalar(0);
+                f.from.copy(f.goal);f.stopRoll=f.roll;f.delay=f.planted?.155:0;f.error.setScalar(0);
             }
         }
         traveling=active;
@@ -243,7 +243,11 @@ function residentStride(body,scene,J,height){
         const push=smooth(t,stance-.13,stance+.04)*(1-smooth(swing,.06,.62));
         const heel=1-smooth(Math.min(t,1-t),0,.09);
         const roll=stopping?0:(push*(.32+.42*run)-heel*.13)*move;
-        f.pitch=pitch+roll;
+        // Keep the toe-off angle through the first frame of braking.
+        // The saved ankle already includes its pivot height, so ease only
+        // the residual rotation while the foot returns to its resting spot.
+        f.roll=stopping?f.stopRoll*(1-smooth(.36-stopping,0,.14)):roll;
+        f.pitch=pitch+f.roll;
         const arc=lift*lift*(.103+.11*run)*(1+run*(.5-swing));
         const pivot=sin(roll)*(roll>0?.16:-.052);
         target.y=root.y+f.rest.y*scale+surface+unit*(move*arc+pivot+.065*flight);

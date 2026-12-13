@@ -37,7 +37,9 @@ function refineResident(scene){
     for(let i=0;i<size;i++){
         const x=p.getX(i)/scale,y=(p.getY(i)-eyeY)/scale,z=(p.getZ(i)-eyeZ)/scale;
         const w=Math.abs(x);
-        if(y<-.131||y>.084||w>.079||z<-.078)continue;
+        // Include the temples and crown, even behind the ear line. Never
+        // extend the split into the moving head/neck junction.
+        if(y<-.131||y>.122||w>.079||z<(y>.018?-.18:-.078))continue;
         region[i]=1;
         const mask=smooth(z,-.071,-.026)*(1-smooth(w,.056,.073))*smooth(y,-.128,-.097);
         const jaw=mask*(1-smooth(y,-.087,-.028));
@@ -52,20 +54,49 @@ function refineResident(scene){
     // Relax lighting over the new contours without averaging normals across
     // hard folds or the small UV islands at the lips and nostrils.
     const sum=new Float32Array(size*3),count=new Uint8Array(size);
+    // UV islands can meet at a common position with different indices.
+    // Keep the original seam on both sides. Independent tangent projections
+    // there would open tiny cracks on the cheek, lip and underside of the jaw.
+    const uses=new Map(),boundary=new Uint8Array(size);
+    const edgeId=(a,b)=>Math.min(a,b)*size+Math.max(a,b);
+    function record(a,b){
+        if(!region[a]&&!region[b])return;
+        const key=edgeId(a,b);
+        uses.set(key,(uses.get(key)||0)+1);
+    }
+    const curvature=new Float32Array(size);
     function add(a,b){
         if(!soften[a])return;
         const i=a*3,j=b*3,v=n.array;
         if(v[i]*v[j]+v[i+1]*v[j+1]+v[i+2]*v[j+2]<.8)return;
-        for(let k=0;k<3;k++)sum[i+k]+=v[j+k];
+        // The signed distance to the tangent plane measures local
+        // curvature without sliding landmarks tangentially along the skin.
+        for(let k=0;k<3;k++){
+            sum[i+k]+=v[j+k];
+            curvature[a]+=(p.array[j+k]-p.array[i+k])*v[i+k];
+        }
         count[a]++;
     }
     for(let i=0;i<index.length;i+=3){
         const a=index[i],b=index[i+1],c=index[i+2];
+        record(a,b);record(b,c);record(c,a);
         add(a,b);add(b,a);add(b,c);add(c,b);add(c,a);add(a,c);
+    }
+    for(const [key,degree] of uses)if(degree!==2){
+        boundary[Math.floor(key/size)]=boundary[key%size]=1;
     }
     const normal=new THREE.Vector3(),v=new THREE.Vector3();
     for(let i=0;i<size;i++)if(count[i]){
-        normal.fromBufferAttribute(n,i).lerp(v.fromArray(sum,i*3).normalize(),.58*soften[i]).normalize();
+        if(boundary[i])continue;
+        // One bounded relaxation pass in bind space only. Preserve the
+        // authored profile of the mouth and the attachment to the neck.
+        const y=(p.getY(i)-eyeY)/scale;
+        const corner=smooth(Math.abs(p.getX(i))/scale,.022,.04);
+        const mask=Math.max(corner,1-smooth(y,-.092,-.076));
+        const offset=THREE.MathUtils.clamp(curvature[i]/count[i]*.57,-.0012*scale,.0012*scale);
+        v.fromBufferAttribute(p,i).addScaledVector(normal.fromBufferAttribute(n,i),offset*soften[i]*mask);
+        p.setXYZ(i,v.x,v.y,v.z);
+        normal.lerp(v.fromArray(sum,i*3).normalize(),.58*soften[i]).normalize();
         n.setXYZ(i,normal.x,normal.y,normal.z);
     }
 
@@ -74,7 +105,8 @@ function refineResident(scene){
     const edges=new Map(),pairs=[],near=[],far=[],common=[];
     function midpoint(a,b){
         if(!region[a]||!region[b])return 0;
-        const key=Math.min(a,b)*size+Math.max(a,b);
+        const key=edgeId(a,b);
+        if(uses.get(key)!==2)return 0;
         if(edges.has(key))return edges.get(key);
         const dx=p.getX(a)-p.getX(b),dy=p.getY(a)-p.getY(b),dz=p.getZ(a)-p.getZ(b);
         if(dx*dx+dy*dy+dz*dz<(.0066*scale)**2)return 0;
