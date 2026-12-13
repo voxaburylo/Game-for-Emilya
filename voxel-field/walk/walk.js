@@ -1750,14 +1750,28 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         fishing.interrupt();hint.hidden=true;
     },()=>{if(!ride.riding)motionState.stop();});
     const canvas=renderer.domElement;
-    function fieldPoint(e){
+    furniture.setFocus(()=>{
+        const p=resident.position,c=freeCam?camFocus:buildSite(p).center;
+        // Outside the house keep the first preview clear of the resident.
+        if(!earth.foundationAt(c.x,c.z)&&Math.hypot(c.x-p.x,c.z-p.z)<1)
+            return {x:c.x-2.2*Math.sin(yaw),z:c.z-2.2*Math.cos(yaw)};
+        return c;
+    });
+    document.addEventListener('ui-mode',e=>{
+        if(e.detail==='furniture'&&camPan){camPan=false;paintCamPanel();}
+    });
+    function fieldPoint(e,placing=false){
         const r=canvas.getBoundingClientRect();
         ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
         const terrainPoint=plotGroundPoint(ray.ray,world,land);
         const distance=terrainPoint?Math.hypot(terrainPoint.x-ray.ray.origin.x,
             ground(terrainPoint.x,terrainPoint.z)-ray.ray.origin.y,terrainPoint.z-ray.ray.origin.z):Infinity;
         const base=cottage.pickFoundation(ray,distance);
-        if(garden.wallMode){
+        if(placing&&furniture.targetsWall){
+            const wall=cottage.pickWallRecord(ray,base?ray.ray.origin.distanceTo(base)+.01:distance);
+            if(wall)return wall.point;
+        }
+        if(!placing&&garden.wallMode){
             const wall=cottage.pickWall(ray,base?ray.ray.origin.distanceTo(base)+.001:distance);
             if(wall)return wall;
         }
@@ -1805,6 +1819,10 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(freeCam&&!cityDev.active&&e.pointerType==='mouse'&&(e.button===2||e.button===1||(e.button===0&&spaceHeld))){
             look={x:e.clientX,y:e.clientY,moved:99,cam:e.button===2?'orbit':'pan'};focusGoal=null;return;
         }
+        if(furniture.placing&&!camPan){
+            look={placement:furniture.placing,x:e.clientX,y:e.clientY};
+            return;
+        }
         if(cityDev.active&&!camPan){look={x:e.clientX,y:e.clientY,moved:0,dev:cityDev.down(e,fieldPoint(e))};return;}
         if(farm.active){farm.down(fieldPoint(e));look={x:e.clientX,y:e.clientY,moved:0,farm:true};return;}
         if(garden.enabled&&!camPan){garden.begin(fieldPoint(e));movePlotBadge(e);}
@@ -1812,6 +1830,13 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     }
     function lookMove(e){
         if(!look)return;
+        if(look.placement){
+            // A second contact cancels the single gesture in bindScenePointers.
+            if(look.placement===furniture.placing&&Math.hypot(e.clientX-look.x,e.clientY-look.y)>5){
+                furniture.aim(fieldPoint(e,true));
+            }
+            return;
+        }
         if(look.cam){
             const dx=e.clientX-look.x,dy=e.clientY-look.y;look.x=e.clientX;look.y=e.clientY;
             if(look.cam==='orbit'){yawGoal=null;pitchGoal=null;yaw+=dx*.006;pitch=clamp(pitch+dy*.004,.3,1.45);}
@@ -1829,6 +1854,10 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     }
     function lookUp(e){
         if(!look)return;
+        if(look.placement){
+            if(look.placement===furniture.placing)furniture.aim(fieldPoint(e,true));
+            look=null;return;
+        }
         if(look.cam){look=null;return;}
         if(look.farm){farm.up(fieldPoint(e));look=null;return;}
         if(cityDev.active){if(look.dev||!camPan)cityDev.up(e,fieldPoint(e),look.moved<7);look=null;return;}

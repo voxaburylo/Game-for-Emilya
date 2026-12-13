@@ -214,3 +214,20 @@ html.zoom-hud body #life-menu>div.kid-grid.life-card{
     overflow:auto
 }
 html.narrow-hud body #life-menu>div.kid-grid.life-card{grid-template-columns:repeat(3,minmax(0,1fr))!important}
+
+html body #furn-bar{
+    left:calc((100% + var(--vl) - var(--vr))/2);
+    max-width:calc(100vw - var(--vl) - var(--vr) - 12px);
+    bottom:calc(var(--vb) + max(10px,env(safe-area-inset-bottom)));
+    text-align:center;box-sizing:border-box
+}
+#furn-bar #furn-guide{font-size:13px;color:#276343;font-weight:600}
+#furn-bar #furn-guide.blocked{color:#99371d}
+html body #furn-bar div{max-width:100%;flex-wrap:wrap}
+html body #furn-bar button{min-height:44px;padding:8px}
+html body #furn-bar button[data-f=place]:enabled{background:#29754c;color:white}
+html body #furn-bar button:disabled{opacity:.6}
+html body:has(#build-bar:not([hidden])) #furn-bar{
+    bottom:calc(var(--vb) + max(8px,env(safe-area-inset-bottom)) + 54px)
+}
+@media(max-width:380px){html body #furn-bar button{font-size:12px;padding:5px}}
