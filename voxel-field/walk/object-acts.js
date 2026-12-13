@@ -24,13 +24,14 @@ const objectActGroups={
     wardrobe:['GothicCabinet_01','modern_wooden_cabinet','chinese_cabinet'],
     clock:['wall_clock','vintage_grandfather_clock_01'],
     fridge:['fridge_retro'],
-    sink:['kitchen_sink'],
+    sink:['kitchen_sink','bath_basin'],
+    toilet:['bath_toilet'],bath:['bath_tub'],
     shower:['shower_cabin'],
     computer:['computer_desk'],
     toys:['toy_box'],
 };
 // Запасные клипы, пока нет своих анимаций (их делает задача «Анимации»).
-const objectActFallback={sit:'sit',tv:'sit',read:'sit',eat:'sit',computer:'sit',nap:'idle',sleep:'idle',
+const objectActFallback={toilet:'sit',drink:'idle',bath:'sit',doze:'idle',sit:'sit',tv:'sit',read:'sit',eat:'sit',computer:'sit',nap:'idle',sleep:'idle',
     cook:'idle',wash:'idle',shower:'idle',water:'idle',pick:'harvest',shake:'chop',plant:'plant',warm:'idle',mirror:'idle',play:'harvest',fridge:'idle'};
 
 function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,walkTo,currentTarget,message,react,hero}){
@@ -107,6 +108,43 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
     }
     function rawFish(){return Object.keys(earth.family.fishUsed||{}).find(id=>earth.quantity(id)>0);}
 
+    // Direct taps and the resident's needs panel share the same walking and action logic.
+    function useNeed(kind,item){
+        const p=resident.position;
+        if(!item&&kind!=='drink'&&kind!=='doze'&&kind!=='rest'){
+            const groups={sleep:['bed','daybed'],toilet:['toilet'],clean:['shower','bath','sink']}[kind]||[];
+            for(const group of groups){
+                item=nearestOf(group,p,55);
+                if(item)break;
+            }
+            if(!item){
+                message(kind==='sleep'?'Нужна кровать поблизости. Мебель → Спальня.':
+                    kind==='toilet'?'Нужен унитаз поблизости. Мебель → Ванная.':'Поставь душ, ванну или раковину. Мебель → Ванная.');
+                return false;
+            }
+            if(kind==='clean')kind=({sink:'wash',shower:'shower',bath:'bath'})[groupOf(item.id)];
+        }
+        if(!item){
+            const spot={x:p.x,y:p.y,z:p.z,yaw:resident.rotation.y,pose:'stand'};
+            if(kind==='drink')go('drink',null,{spot,approach:spot,seconds:2});
+            else{
+                // Feet stay at the current spot. No teleport to a bed for a short rest.
+                spot.pose='lie';
+                go(kind==='doze'?'doze':'nap',null,{spot,approach:spot,seconds:kind==='doze'?7:12,mood:'idle'});
+            }
+            return true;
+        }
+        const approach=standIn(item,.5);
+        if(kind==='sleep')go(kind,item,{spot:lieSpot(item),approach,seconds:30});
+        else if(kind==='toilet'||kind==='bath'){
+            const f=front(item),push=kind==='toilet'?.1:0;
+            const spot={x:item.x+f.x*push,z:item.z+f.z*push,y:(item.y||0)+(kind==='toilet'?.42:.28),yaw:(item.rot||0)+Math.PI,pose:'sit'};
+            go(kind,item,{spot,approach,seconds:kind==='toilet'?5:10});
+        }else if(kind==='shower')go(kind,item,{spot:{x:item.x,z:item.z,y:item.y||0,yaw:(item.rot||0)+Math.PI,pose:'stand'},approach,seconds:10});
+        else go(kind,item,{spot:faceSpot(standSpot(item),item),approach,seconds:kind==='wash'?5:3});
+        return true;
+    }
+
     // ---------- что можно сделать с предметом ----------
     function options(item){
         const g=groupOf(item.id),out=[];
@@ -120,8 +158,9 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
             const table=nearestOf('table',item,1.6);
             if(table&&g==='chair')add('Поесть','🍽',()=>eat(item,table));
         }
+        if(g==='daybed')add('Поспать','🛏',()=>useNeed('sleep',item));
         if(g==='bed'){
-            add('Поспать','🛏',()=>go('sleep',item,{spot:lieSpot(item),approach:standIn(item,.5),seconds:30}));
+            add('Поспать','🛏',()=>useNeed('sleep',item));
             add('Вздремнуть','😴',()=>go('nap',item,{spot:lieSpot(item),approach:standIn(item,.5),seconds:12}));
             add('Сесть на край','🪑',()=>{const f=front(item),d=localDepth(item)/2-.25,x=item.x+f.x*d,z=item.z+f.z*d;
                 go('sit',item,{spot:{x,z,y:topAt(item,x,z),yaw:(item.rot||0)+Math.PI,pose:'sit'},approach:standIn(item,.5),seconds:0});});
@@ -149,8 +188,13 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
                 done:()=>{const f=foodToEat();message(f?'В холодильнике есть еда. Можно перекусить.':'Пусто. Купи продукты или поймай рыбу.');}}));
         }
         if(g==='table')add('Поесть','🍽',()=>{const chair=nearestSeat(item,1.6,item);eat(chair,item);});
-        if(g==='sink')add('Помыть руки','🧼',()=>go('wash',item,{spot:faceSpot(standSpot(item),item),approach:standIn(item,.5),seconds:5}));
-        if(g==='shower')add('Принять душ','🚿',()=>go('shower',item,{spot:{x:item.x,z:item.z,y:item.y||0,yaw:(item.rot||0)+Math.PI,pose:'stand'},approach:standIn(item,.5),seconds:10}));
+        if(g==='sink'){
+            add('Помыть руки','🧼',()=>useNeed('wash',item));
+            add('Попить воды','💧',()=>useNeed('drink',item));
+        }
+        if(g==='toilet')add('Сходить в туалет','🚽',()=>useNeed('toilet',item));
+        if(g==='bath')add('Принять ванну','🛁',()=>useNeed('bath',item));
+        if(g==='shower')add('Принять душ','🚿',()=>useNeed('shower',item));
         if(g==='computer'){
             const seat=()=>nearestSeat(item,1.4);
             const at=()=>{const s=seat();return s?{spot:faceSpot(seatSpot(s),item),approach:standIn(s)}:{spot:faceSpot(standSpot(item),item),approach:standIn(item,.5)};};
@@ -321,7 +365,7 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
     }
 
     // ---------- ход действия ----------
-    const labels={water:'Поливает',pick:'Собирает цветы',shake:'Трясёт дерево',plant:'Сажает',sit:'Сидит',nap:'Дремлет',sleep:'Спит',tv:'Смотрит телевизор',read:'Читает',eat:'Ест',cook:'Готовит',
+    const labels={doze:'💤 Сон от усталости',toilet:'В туалете',bath:'В ванне',drink:'Пьёт воду',water:'Поливает',pick:'Собирает цветы',shake:'Трясёт дерево',plant:'Сажает',sit:'Сидит',nap:'Дремлет',sleep:'Спит',tv:'Смотрит телевизор',read:'Читает',eat:'Ест',cook:'Готовит',
         wash:'Моет руки',shower:'В душе',computer:'За компьютером',play:'Играет',warm:'Греется',mirror:'Любуется собой',fridge:'Смотрит в холодильник'};
     function go(kind,item,o){
         cancel(true);
@@ -330,7 +374,7 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
         const target=walkTo(o.approach);plan.target=target;
     }
     function emit(kind,item,phase,seconds){
-        try{window.dispatchEvent(new CustomEvent('walk:act',{detail:{act:kind,item:item?.id,phase,seconds}}));}catch{}
+        try{window.dispatchEvent(new CustomEvent('walk:act',{detail:{act:kind,item:item?.id,phase,seconds,completed:phase==='end'&&(!act.seconds||act.t>=act.seconds)}}));}catch{}
     }
     function begin(p){
         const pos=resident.position;
@@ -352,7 +396,7 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
             }
         }
         status.hidden=false;status.querySelector('span').textContent=labels[act.kind]||'';
-        status.querySelector('button').textContent=act.spot.pose==='stand'?'Хватит':'Встать';
+        status.querySelector('button').textContent=act.kind==='doze'?'Проснуться':act.spot.pose==='stand'?'Хватит':'Встать';
         status.querySelector('i').hidden=!act.seconds;
         emit(act.kind,act.item,'start',act.seconds);
     }
@@ -492,5 +536,5 @@ function createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,wa
     }
     // Для других модулей (цветы, деревья): подойти и сделать действие.
     function perform(kind,o){waterQueue=[];go(kind,o.item||null,o);}
-    return {tap,update,pose,water,perform,menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel:()=>{waterQueue=[];cancel();},closeMenu,get acting(){return !!act;},get busy(){return !!act||!!plan;}};
+    return {tap,update,pose,water,perform,useNeed,get menuOpen(){return !!menu;},menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel:()=>{waterQueue=[];cancel();},closeMenu,get acting(){return !!act;},get busy(){return !!act||!!plan;}};
 }

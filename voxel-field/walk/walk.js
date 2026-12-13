@@ -1704,7 +1704,14 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         coins:()=>earth.family.coins,pay:n=>earth.pay(n),earth,
         smash:(x,z,r,dx,dz)=>farm.smash(x,z,r,dx,dz)+(estate?.knock?.(x,z,r,dx,dz)?0:0)});
-    tractor.walkTo=(x,z)=>{fishing.interrupt();target=new THREE.Vector3(x,ground(x,z),z);};
+    tractor.walkTo=(x,z)=>{fishing.interrupt();return target=new THREE.Vector3(x,ground(x,z),z);};
+    tractor.canBoard=()=>!ride.riding&&!acts.busy&&!garden.building&&!furniture.active&&!garden.action&&!globalThis.FishingGame?.open_;
+    tractor.currentTarget=()=>target;
+    document.getElementById('find-tractor').onclick=()=>{
+        garden.closeCatalog();
+        if(ride.riding||acts.busy){hint.textContent='Сначала закончи текущее дело';hint.hidden=false;return;}
+        tractor.offer('tractor');
+    };
     tractor.onExit=spot=>{
         if(!spot)return;
         const p=resident.position;p.set(spot.x,floor(spot.x,spot.z),spot.z);
@@ -2074,6 +2081,9 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const landing=cast&&cast.landing;
         const haul=landing?clamp((now/1000-landing.start)/1.2,0,1):0;
         const work=garden.action,dig=work?.kind==='dig',phase=work?work.time/work.duration:0;
+        const canRest=!editing&&!driving&&!ride.riding&&!city.busy&&!cast&&!feeding&&!work&&!acts.busy&&!acts.menuOpen
+            &&!target&&!body.falling&&!body.climbing&&depthHere<-.03&&!f&&!h&&!litter.picking&&!berries.picking&&!mushrooms.picking;
+        globalThis.Mood?.advance(dt,canRest,work||measured>2.3?1:measured>.15?.4:0);
         berries.update(resident.position,dt,!!work||!!cast);
         litter.update(resident.position,dt,!!work||!!cast);
         mushrooms.update(resident.position,dt,!!work||!!cast);
@@ -2123,7 +2133,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             person.life.lookAt(lookFound&&!work&&!cast?lookPoint:null);
             // Настроение в осанке (если есть модуль характера): усталый сутулится, радостный бодрее.
             const M=globalThis.Mood;
-            if(M&&Number.isFinite(M.energy))person.life.mood=M.energy<15?-1:M.joy>75?.6:M.joy<25?-.6:0;
+            if(M&&Number.isFinite(M.energy))person.life.mood=M.energy<15||M.mood.icon==='😠'?-1:M.joy>75?.6:M.joy<25?-.6:0;
         }
         const fishView=landing&&fishViews[landing.species];
         prize.visible=!!landing&&!fishView;hookFish.visible=!!fishView;
@@ -2361,3 +2371,19 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     setTimeout(()=>animals.forEach(a=>{spawn(a.type).then(actor=>{a.actor=actor;}).catch(()=>{});}),600);
 }
 play().catch(err=>recovery('Не удалось открыть тропу. '+(err?.message||'Проверьте соединение.')));
+
+// Keep Safari's pinch zoom available and anchor controls to the visible area.
+if(window.visualViewport){
+    const view=window.visualViewport,root=document.documentElement;
+    function fitHud(){
+        const x=Math.max(0,view.offsetLeft),y=Math.max(0,view.offsetTop);
+        const offsets={vl:x,vt:y,vr:innerWidth-view.width-x,vb:innerHeight-view.height-y};
+        for(const [name,value] of Object.entries(offsets))root.style.setProperty('--'+name,Math.max(0,value)+'px');
+        root.classList.toggle('zoom-hud',Object.values(offsets).some(v=>v>1));
+        root.classList.toggle('narrow-hud',view.width<370);
+    }
+    view.addEventListener('resize',fitHud);
+    view.addEventListener('scroll',fitHud);
+    window.addEventListener('resize',fitHud);
+    fitHud();
+}

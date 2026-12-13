@@ -33,9 +33,9 @@ const storySteps=[
     {id:'foundation',title:'Заложи фундамент комнаты',hint:'Предметы → Стройка → Фундамент. Нужно 4 клетки.',count:'foundation',need:4,coins:20,xp:20,open:'building'},
     {id:'walls',title:'Построй стены комнаты',hint:'Предметы → Стройка → Стены. Поставь 4 стены вокруг фундамента.',count:'walls',need:4,coins:25,xp:25,open:'building'},
     {id:'bed',title:'Поставь кровать',hint:'Предметы → Мебель → Спальня → любая кровать.',count:'bedsPlaced',need:1,coins:15,xp:15,open:'building'},
-    {id:'sleep',title:'Поспи в кровати',hint:'Нажми «Лечь спать» здесь, когда кровать стоит дома.',count:'slept',need:1,coins:15,xp:20,sleep:true},
+    {id:'sleep',title:'Поспи в кровати',hint:'Ляг в кровать и дождись пробуждения.',count:'slept',need:1,coins:15,xp:20,sleep:true},
     {id:'crops',title:'Собери 5 урожаев',hint:'Посади несколько грядок сразу — так быстрее.',count:'picked',need:5,coins:25,xp:25},
-    {id:'travel',title:'Сходи в соседний район',hint:'Нажми на название района сверху и выбери другой район.',count:'travels',need:1,coins:20,xp:20,open:'map'},
+    {id:'travel',title:'Сходи в соседний район',hint:'Нажми ☰, затем на название района и выбери другой район.',count:'travels',need:1,coins:20,xp:20,open:'map'},
     {id:'home',title:'Вернись домой',hint:'Меню → «Домой» или снова карта районов.',count:'atHome',need:1,coins:40,xp:40,open:'home'}
 ];
 
@@ -438,12 +438,14 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
         walkNotice((big?'🎁 ':'⭐ ')+title,detail,big?4200:3200);
     }
     function sleep(){
-        if(!(read('riverside.walk.furniture.v1')||[]).some(f=>questBedIds.includes(f.id))){celebrate('Сначала поставь кровать','Предметы → Мебель → Спальня');return;}
-        const night=document.createElement('div');night.id='quest-night';night.textContent='Спокойной ночи… 💤';document.body.append(night);
-        requestAnimationFrame(()=>night.classList.add('on'));
-        setTimeout(()=>{night.textContent='Доброе утро! ☀️';},1700);
-        setTimeout(()=>{night.classList.remove('on');setTimeout(()=>night.remove(),900);state.counts.slept++;save();lastKey='';},2800);
+        if(panel)panel.hidden=true;
+        globalThis.Mood?.sleep(true);
     }
+    addEventListener('walk:act',({detail:d})=>{
+        if(d?.phase==='end'&&d.act==='sleep'&&d.completed&&questBedIds.includes(d.item)){
+            state.counts.slept++;save();lastKey='';
+        }
+    });
     function openHelp(kind){
         if(panel)panel.hidden=true;
         if(kind==='map'){find('district-chip')?.click();return;}

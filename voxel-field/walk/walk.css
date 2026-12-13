@@ -182,3 +182,35 @@ body:has(#animal-panel:not([hidden]),#pet-panel:not([hidden]),#farm-panel:not([h
 
 /* Rewards must not cover the controls while a tool is active. */
 body:has(#build-bar:not([hidden]),#build-review:not([hidden]),#animal-panel:not([hidden]),#pet-panel:not([hidden]),#farm-panel:not([hidden])) #quest-toast{display:none!important}
+
+/* The browser can zoom a form field, leaving fixed HUD corners off screen. */
+:root{--vl:0px;--vt:0px;--vr:0px;--vb:0px}
+html.zoom-hud #family-bar{translate:var(--vl) var(--vt)}
+html.zoom-hud :is(#life-menu,#gardening){translate:calc(-1 * var(--vr)) var(--vt)}
+html.zoom-hud :is(#goals-toggle,#pad){translate:var(--vl) calc(-1 * var(--vb))}
+html.zoom-hud #hero-toggle{translate:calc(-1 * var(--vr)) calc(-1 * var(--vb))}
+html.narrow-hud body #gardening #design{font-size:0!important;gap:0!important;padding:8px!important;width:44px!important}
+html.narrow-hud body #life-hud #family-bar{gap:4px!important;padding-inline:6px!important}
+html body #tractor-bar:not([hidden]){top:calc(var(--hud-top,10px) + var(--vt) + 56px)!important;left:calc((100% + var(--vl) - var(--vr))/2);width:max-content;max-width:calc(100% - var(--vl) - var(--vr) - 12px)}
+body:has(#life-menu[open],#hero-panel:not([hidden]),#landscape-menu:not([hidden]),#goals-panel:not([hidden])) #tractor-bar{display:none!important}
+#hero-panel:has(#bag-up:not([hidden]),#pantry-detail:not([hidden])) .mood-box{display:none}
+body:has(#tractor-bar:not([hidden])) :is(#world-diagnostics:not([open]),#frame-stats){display:none!important}
+html.zoom-hud :is(#world-diagnostics:not([open]),#frame-stats){translate:var(--vl) var(--vt)}
+html.zoom-hud body:not(.build-in-shelf):not(:has(#build-bar:not([hidden]))) #landscape-menu{
+    left:var(--vl)!important;right:var(--vr)!important;bottom:var(--vb)!important;
+    max-height:calc(100dvh - var(--vt) - var(--vb) - 56px)!important;overflow-y:auto!important
+}
+html.zoom-hud body :is(#hero-panel,#goals-panel){
+    max-width:calc(100vw - var(--vl) - var(--vr) - 16px)!important;
+    max-height:calc(100dvh - var(--vt) - var(--vb) - 120px)!important;
+    bottom:calc(var(--vb) + 60px)!important
+}
+html.zoom-hud body #hero-panel{right:calc(var(--vr) + 8px)!important}
+html.zoom-hud body #goals-panel{left:calc(var(--vl) + 8px)!important}
+html.zoom-hud :is(#build-camera,#wall-view,#roof-view){translate:calc(-1 * var(--vr)) var(--vt)}
+html.zoom-hud body #life-menu>div.kid-grid.life-card{
+    max-width:calc(100vw - var(--vl) - var(--vr) - 20px)!important;
+    max-height:calc(100dvh - var(--vt) - var(--vb) - 70px)!important;
+    overflow:auto
+}
+html.narrow-hud body #life-menu>div.kid-grid.life-card{grid-template-columns:repeat(3,minmax(0,1fr))!important}

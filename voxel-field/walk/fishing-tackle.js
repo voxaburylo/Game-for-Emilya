@@ -57,18 +57,16 @@ const FishingTackle=(()=>{
     }
     function choose(kind,id){load();if(owned(kind,id)){state[kind]=id;save();return true;}return false;}
     function useBait(){
-        load();const b=baits[state.bait];
-        if(!b||(state.baits[state.bait]||0)<=0)return false;
-        if(!b.keep)state.baits[state.bait]--;
-        save();return true;
+        const {baitId,bait,free}=current();
+        if(!free&&!bait.keep){state.baits[baitId]--;save();}
+        return true;
     }
-    function loseBait(){load();if(baits[state.bait]?.keep){state.baits[state.bait]=Math.max(0,(state.baits[state.bait]||0)-1);save();}}
+    function loseBait(id=current().baitId){load();if(baits[id]?.keep){state.baits[id]=Math.max(0,(state.baits[id]||0)-1);save();}}
     function current(){
         load();
-        // Блесна только на спиннинг: на поплавочную ставим червя.
-        let bait=state.bait;
-        if(baits[bait]?.needs==='lure'&&!rods[state.rod].lure)bait=Object.keys(state.baits).find(b=>state.baits[b]>0&&!baits[b].needs)||bait;
-        return {rod:rods[state.rod],reel:reels[state.reel],bait:baits[bait],rodId:state.rod,reelId:state.reel,baitId:bait,baitLeft:state.baits[bait]||0};
+        const valid=id=>baits[id]&&state.baits[id]>0&&(!baits[id].needs||rods[state.rod].lure);
+        const bait=valid(state.bait)?state.bait:Object.keys(baits).find(valid)||'worm';
+        return {rod:rods[state.rod],reel:reels[state.reel],bait:baits[bait],rodId:state.rod,reelId:state.reel,baitId:bait,free:!valid(bait),baitLeft:state.baits[bait]||0};
     }
     // Рыба в ведре за сегодня (только те, что оставили себе).
     function addToday(species,kg){

@@ -475,9 +475,14 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         dlg.querySelector('header button').onclick=()=>dlg.close();
         const body=dlg.querySelector('.td-body');
         body.append(el('p',null,'Старый трактор с прицепом — возить мусор на свалку. Погрузчик с ковшом или лопата на трактор — сгребать и ровнять землю у дома.'));
-        const row=(emoji,name,note,price,owned,buy)=>{
+        const row=(emoji,name,note,price,owned,buy,machine)=>{
             const b=el('button','td-row');b.type='button';
             b.append(el('b',null,emoji));const t=el('span',null,name);t.append(el('small',null,note));b.append(t);
+            if(owned&&machine){
+                b.append(el('i',null,'Подойти'));
+                b.onclick=()=>{dlg.close();offer(machine);};
+                body.append(b);return;
+            }
             b.append(el('i',null,owned?'уже твой':'₵ '+price));
             b.disabled=owned||coins()<price;
             b.onclick=()=>{
@@ -487,8 +492,8 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             };
             body.append(b);
         };
-        row('🚜','Трактор','садись и катайся по округе',R.tractorPrice,st.tractor.owned,()=>{st.tractor.owned=true;message('Трактор твой! Нажми «Сесть в трактор».');});
-        row('🏗','Погрузчик JCB с ковшом','ковшом спереди сгребать и ровнять землю, насыпать горки',R.jcbPrice,st.jcb.owned,()=>{st.jcb.owned=true;message('Погрузчик твой! Подойди к нему и нажми «Сесть в погрузчик».');});
+        row('🚜','Трактор','садись и катайся по округе',R.tractorPrice,st.tractor.owned,()=>{st.tractor.owned=true;message('Трактор твой! Нажми «Подойти».');},'tractor');
+        row('🏗','Погрузчик JCB с ковшом','ковшом спереди сгребать и ровнять землю, насыпать горки',R.jcbPrice,st.jcb.owned,()=>{st.jcb.owned=true;message('Погрузчик твой! Подойди к нему и нажми «Сесть в погрузчик».');},'jcb');
         row('🛒','Прицеп','возить мусор на свалку (до '+R.capacity+' штук), ₵ 4 за штуку',R.trailerPrice,st.trailer.owned,()=>{st.trailer.owned=true;message(st.tractor.owned?'Прицеп твой! Сядь в трактор и подъедь задом к прицепу.':'Прицеп твой! Без трактора его не сдвинуть.');});
         if(blade)row('⛏','Лопата для трактора','отвал спереди: сгребать и ровнять землю',blade.rules.price,blade.owned,()=>{blade.buy();blade.park(bodies.tractor,machines.tractor.len/2+.55);message(st.tractor.owned?'Лопата на тракторе! За рулём ▼ — опустить, ▲ — поднять.':'Лопата твоя! Она встанет на трактор, когда купишь его.');});
         if(coins()<Math.min(st.tractor.owned?Infinity:R.tractorPrice,st.jcb.owned?Infinity:R.jcbPrice,st.trailer.owned?Infinity:R.trailerPrice,blade&&!blade.owned?blade.rules.price:Infinity))
@@ -513,7 +518,8 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         st.drive=k;cur=st[k];T=machines[k];tractor=bodies[k];
     }
     function enter(k=st.drive){
-        if(driving)return;select(k);
+        if(driving||api.canBoard?.()===false)return;
+        choice=null;select(k);
         if(!cur.owned)return;
         document.activeElement?.blur?.();   // чтобы Пробел не нажимал кнопку, которая была в фокусе
         driving=true;car.v=0;car.steer=0;document.body.classList.add('driving');releasePedals();showControls();
@@ -550,6 +556,19 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     // ---------- что показывать на кнопках ----------
     function near(p,o,r){return Math.hypot(p.x-o.x,p.z-o.z)<r;}
     // Своя машина рядом с жителем (ближайшая), или null.
+    let choice=null,choiceTarget=null;
+    const tractorCard=document.querySelector('#find-tractor small');
+    function offer(k){
+        if(driving||!resident||api.canBoard?.()===false)return;
+        const v=st[k],m=machines[k];
+        if(!v.owned){openShop();return;}
+        choice=k;choiceTarget=null;
+        if(!near(resident.position,v,m.len/2+1.8)){
+            const off=side(v.yaw,-(m.width/2+.7));
+            choiceTarget=api.walkTo?.(v.x+off.x,v.z+off.z);
+        }
+        render(true);
+    }
     function nearest(){
         const p=resident?.position;if(!p)return null;
         let best=null,bd=Infinity;
@@ -557,6 +576,10 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         return best;
     }
     function render(force){
+        if(tractorCard){
+            const label=st.tractor.owned?'Подойти и сесть':'Магазин';
+            if(tractorCard.textContent!==label)tractorCard.textContent=label;
+        }
         if(force)lastKey='#';
         const p=resident?.position;if(!p)return;
         const list=[];
@@ -568,9 +591,16 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             }
             if(towing()&&Math.abs(car.v)<.3)list.push({label:'Отцепить прицеп',run:unhitch});
         }else{
+            if(api.canBoard?.()===false){choice=null;setActions([]);return;}
             const atDealer=near(p,D,7);
-            const k=nearest();
-            if(k)list.push({label:(k==='jcb'?'🏗 Сесть в погрузчик':'🚜 Сесть в трактор')+(touchUI?'':' (E)'),main:true,run:()=>enter(k)});
+            if(choice&&!near(p,st[choice],machines[choice].len/2+1.8)&&(!choiceTarget||choiceTarget!==api.currentTarget?.())){
+                if(choiceTarget&&!api.currentTarget?.())message('Путь закрыт. Подойди к технике поближе.');
+                choice=null;
+            }
+            const k=choice||nearest();
+            if(k&&!near(p,st[k],machines[k].len/2+1.8)){
+                list.push({label:k==='tractor'?'🚜 Иду к трактору…':'🏗 Иду к погрузчику…',run:()=>offer(k)});
+            }else if(k)list.push({label:(k==='jcb'?'🏗 Сесть в погрузчик':'🚜 Сесть в трактор')+(touchUI?'':' (E)'),main:true,run:()=>enter(k)});
             if(st.trailer.owned&&(litter?.bag||0)>0&&near(p,st.trailer,3.5))list.push({label:'🗑 Высыпать мешок в прицеп',run:pourBag});
             if(atDealer&&(!st.tractor.owned||!st.jcb.owned||!st.trailer.owned||blade&&!blade.owned))list.push({label:'🛒 Сельхозтехника',run:openShop});
         }
@@ -743,20 +773,13 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         const hit=ray.intersectObjects([...Object.values(bodies),trailer,sign],true)[0];
         if(!hit||hit.distance>40)return false;
         let o=hit.object;while(o&&!o.userData.vehicle&&o!==sign)o=o.parent;
-        const p=resident?.position;
         const k=o?.userData?.vehicle;
         if(o===sign||machines[k]&&!st[k].owned||!st.trailer.owned&&o===trailer){openShop();return true;}
-        if(machines[k]){
-            const v=st[k],m=machines[k];
-            if(p&&near(p,v,m.len/2+1.8)){enter(k);return true;}
-            const off=side(v.yaw,-(m.width/2+.7));
-            api.walkTo?.(v.x+off.x,v.z+off.z);
-            message(k==='jcb'?'Подойди к погрузчику и нажми «Сесть в погрузчик».':'Подойди к трактору и нажми «Сесть в трактор».');return true;
-        }
+        if(machines[k]){offer(k);return true;}
         if(o===trailer){message(st.load.length?'В прицепе '+st.load.length+' из '+R.capacity+'. Вези на свалку за городом.':'Прицеп пустой. Прицепи его к трактору.');return true;}
         return false;
     }
-    api={update,seat,tap,enter,exit,openShop,
+    api={update,seat,tap,offer,enter,exit,openShop,
         get driving(){return driving;},get speed(){return car.v;},get shake(){return car.shake;},get hitched(){return car.hitched;},
         get state(){return st;},rules:R,objects:{tractor:bodies.tractor,jcb:bodies.jcb,trailer,sign},blade,select,get machine(){return st.drive;},
         // для проверки: поместится ли трактор, высота земли
