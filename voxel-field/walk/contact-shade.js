@@ -29,12 +29,16 @@ function createContactShade(THREE,scene,renderer,{earth,sun,mobile=false}={}){
         const cells=[];
         for(const w of earth.walls.values())cells.push([w.x,w.z,w.deck]);
         for(const c of earth.landscape.values())if(c.type==='foundation')cells.push([c.x,c.z,c.deck]);
-        if(!cells.length){grid.set(0,0,1,1);return;}
+        if(!cells.length){pixels.fill(0);map.needsUpdate=true;return;}
         let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
         for(const [x,z] of cells){x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);}
         x0-=2;z0-=2;x1+=2;z1+=2;
         const w=Math.min(512,x1-x0+1),d=Math.min(512,z1-z0+1);
-        if(w!==width||d!==depth){width=w;depth=d;pixels=new Uint8Array(w*d*4);map.image={data:pixels,width:w,height:d};}
+        if(w!==width||d!==depth){
+            // WebGL2 immutable storage cannot be resized with texSubImage2D.
+            map.dispose();width=w;depth=d;pixels=new Uint8Array(w*d*4);
+            map.image={data:pixels,width:w,height:d};
+        }
         else pixels.fill(0);
         const at=(x,z)=>{const i=x-x0,j=z-z0;return i>=0&&j>=0&&i<w&&j<d?4*(j*w+i):-1;};
         const setDeck=(x,z,deck,force)=>{
@@ -112,7 +116,7 @@ function createContactShade(THREE,scene,renderer,{earth,sun,mobile=false}={}){
         return g;
     })();
     let blobMaterial=null;
-    const makeBlobMaterial=()=>new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,side:THREE.DoubleSide,
+    const makeBlobMaterial=()=>new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,side:THREE.DoubleSide,opacity:castShadows?.55:1,
         polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
     const blobs=new THREE.Group();blobs.name='furniture-contact';scene.add(blobs);
     const pool=[],box=new THREE.Box3(),size=new THREE.Vector3();

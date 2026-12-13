@@ -10,12 +10,29 @@ const fieldWind=(()=>{
         const speed=strength<.22?0:.2+.85*strength;
         return [Math.cos(angle)*speed,Math.sin(angle)*speed];
     }
-    let epoch=-1,from,to;
+    // Advect the pressure field with the weather vector. Integrate the
+    // smoothstep exactly so a dropped frame or an Eco switch can't shift a gust.
+    // Each 22 s segment spends .25 holding, .65 turning and .10 holding again.
+    const period=22,travel=period*3.2;
+    let epoch=-1,from,to,ox=0,oz=0;
     function update(t){
-        const k=Math.floor(t/22);
-        if(k!==epoch){epoch=k;from=weather(k);to=weather(k+1);}
-        const u=smooth(Math.min(1,Math.max(0,(t/22-k-.25)/.65)));
-        uniform.value.set([from[0]+(to[0]-from[0])*u,from[1]+(to[1]-from[1])*u,t*.47,t*.21]);
+        const k=Math.floor(t/period);
+        if(epoch<0||k<epoch){
+            epoch=0;from=weather(0);to=weather(1);ox=oz=0;
+        }
+        while(epoch<k){
+            ox+=travel*(.575*from[0]+.425*to[0]);
+            oz+=travel*(.575*from[1]+.425*to[1]);
+            from=to;to=weather(++epoch+1);
+        }
+        const f=t/period-k,r=Math.min(1,Math.max(0,(f-.25)/.65));
+        const u=smooth(r),area=.65*r*r*r*(1-r*.5)+Math.max(0,f-.9);
+        const dx=to[0]-from[0],dz=to[1]-from[1];
+        const x=ox+travel*(from[0]*f+dx*area),z=oz+travel*(from[1]*f+dz*area);
+        const air=uniform.value;
+        air[0]=from[0]+dx*u;air[1]=from[1]+dz*u;
+        // Bound phases to the period of airHash, even in long-running games.
+        air[2]=(.16*x+.09*z)%289;air[3]=(.11*x-.31*z)%289;
     }
     const hash=i=>{const n=((i%289)+289)%289;return (((34*n+1)*n)%289)/288;};
     function noise(x){const i=Math.floor(x);return hash(i)+(hash(i+1)-hash(i))*smooth(x-i);}
@@ -168,9 +185,17 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
             const x=Math.cos(a)*r,z=Math.sin(a)*r;
             const tall=.10+.135*hash(i,5,3);
             leaf(g,x,0,z,a,tall,.034+.077*hash(i,9,4),.010+.006*hash(i,11,5),
-                0x385831, i%3===0?0x849847:0x799345, i%4===0?0xa4af62:0x8ba558);
+                0x5e7738, i%3===0?0x849847:0x799345, i%4===0?0xa4af62:0x8ba558);
         }
-        return g.finish();
+        // A narrow folded blade scatters light through either face. Bias
+        // its normals toward the sky once, keeping some of the crease.
+        const geometry=g.finish(),n=geometry.attributes.normal;
+        for(let i=0;i<n.count;i++){
+            const sign=n.getY(i)<0?-1:1;
+            normal.fromBufferAttribute(n,i).multiplyScalar(sign*.37).addScaledVector(up,.63).normalize();
+            n.setXYZ(i,normal.x,normal.y,normal.z);
+        }
+        return geometry;
     }
 
     // Ring sections form carrot shoulders, stems and individual grains.
@@ -273,12 +298,14 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
         material.onBeforeCompile=shader=>{
             fieldWind.bend(shader,grass?'.42*position.y*position.y':'.13*position.y*position.y');
             if(grass){
+                shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_begin>',
+                    '#include <normal_fragment_begin>\nnormal*=faceDirection;');
                 shader.uniforms.gardenEye=center;
                 shader.vertexShader='uniform vec2 gardenEye;\n'+shader.vertexShader.replace('#include <project_vertex>',
                     'transformed*=1.-smoothstep('+String(reach-2)+'.0,'+String(reach)+'.0,length(instanceMatrix[3].xz-gardenEye));\n#include <project_vertex>');
             }
         };
-        material.customProgramCacheKey=()=>grass?'meadow-blades':'garden-crops';
+        material.customProgramCacheKey=()=>grass?'meadow-blades-2':'garden-crops';
         const mesh=new THREE.InstancedMesh(geometry,material,capacity);
         mesh.count=0;mesh.frustumCulled=false;
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -286,6 +313,7 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
     }
 
     const grass=instanced(grassGeometry(),grassBudget,true);
+    grass.userData.skipSunCast=true;grass.receiveShadow=true;
     const crops={};
     for(const species of ['carrot','lettuce','wheat']){
         crops[species]=Array.from({length:3},(_,i)=>instanced(cropGeometry(species,i),cropBudget));
@@ -364,7 +392,7 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
             const copies=d2<25?(low?2:4):d2<81?(low?1:3):1;
             for(let i=0;i<copies;i++){
                 const px=gx+(hash(gx,gz,i*7)-.5)*.95, pz=gz+(hash(gx,gz,i*7+1)-.5)*.95;
-                if(Math.abs(earth.offset(px,pz))>.025||Math.abs(earth.gradeOffset(px,pz))>.025)continue;
+                if(earth.pressedGrass?.(px,pz)||Math.abs(earth.offset(px,pz))>.025||Math.abs(earth.gradeOffset(px,pz))>.025)continue;
                 const y=ground(px,pz);
                 if(y<riverLevel+.13)continue;
                 const meadow=clamp((sandMargin(px,pz,y)+.15)/1.4,0,1);
