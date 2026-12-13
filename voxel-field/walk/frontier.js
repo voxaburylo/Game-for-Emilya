@@ -173,10 +173,18 @@ function createFrontier(world){
         }
         return {x,z};
     }
-    function chunk(cx,cz){
+    function chunk(cx,cz,work){
         const x=cx*size-.5,z=cz*size-.5,props=[];
-        const heights=new Float32Array((size+1)**2);
-        for(let j=0;j<=size;j++)for(let i=0;i<=size;i++)heights[j*(size+1)+i]=heightVertex(x+i,z+j);
+        const heights=work?.heights??new Float32Array((size+1)**2);
+        // Far tiles may yield between rows. Never expose a partial mesh or
+        // retain this array after its request leaves the streaming window.
+        for(let j=work?.row??0;j<=size;j++){
+            for(let i=0;i<=size;i++)heights[j*(size+1)+i]=heightVertex(x+i,z+j);
+            if(work&&performance.now()>=work.until){
+                work.heights=heights;work.row=j+1;
+                return null;
+            }
+        }
         for(let j=0;j<4;j++)for(let i=0;i<4;i++){const p=prop(cx*4+i,cz*4+j);if(p)props.push(p);props.push(...extras(cx*4+i,cz*4+j));}
         return {cx,cz,x,z,heights,props};
     }
@@ -185,7 +193,7 @@ function createFrontier(world){
 
 // Reprioritize from the current position, including after fast travel. Never keep
 // an old queue or rebuild the whole visible window in one frame.
-function streamFrontier(field,radius,load,release){
+function streamFrontier(field,radius,load,release,budget=Infinity){
     const active=new Map();
     let centerX,centerZ,queue=[];
     // A one metre dead band keeps a whole row from churning on a boundary.
@@ -211,12 +219,19 @@ function streamFrontier(field,radius,load,release){
             }
             queue.sort((a,b)=>a.d-b.d);
         }
-        const next=queue.shift();
-        if(next){
-            const c=field.chunk(next.a,next.b);load(c);active.set(next.k,c);
+        const next=queue[0];
+        if(!next)return;
+        // Always build the tile underfoot and its immediate neighbours
+        // synchronously, including after fast travel. The map stays synchronous.
+        if(budget<Infinity&&next.d>=field.size*field.size){
+            if(!next.work)next.work={};
+            next.work.until=performance.now()+budget;
         }
+        const c=field.chunk(next.a,next.b,next.work);
+        if(!c)return;
+        queue.shift();load(c);active.set(next.k,c);
     }
-    return {active,update};
+    return {active,update,get pending(){return queue.length;}};
 }
 
 function frontierTint(h,slope){
@@ -251,9 +266,18 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         g.setIndex(idx);g.computeVertexNormals();
         // Both tiles at a seam must use the same slope, including their corners.
         const normals=g.attributes.normal,normal=new THREE.Vector3();
-        // Round outside samples to the same precision as the adjacent tile.
-        const sample=(i,j)=>i>=0&&i<=n&&j>=0&&j<=n?c.heights[j*stride+i]:
-            Math.fround(field.mapHeight(c.x+i,c.z+j));
+        // Reuse loaded neighbours when smoothing seams, or round to their
+        // exact Float32 precision if that side hasn't streamed in yet.
+        const neighbour=(dx,dz)=>stream.active.get((c.cx+dx)+','+(c.cz+dz))?.heights;
+        const west=neighbour(-1,0),east=neighbour(1,0),north=neighbour(0,-1),south=neighbour(0,1);
+        function sample(i,j){
+            if(i>=0&&i<=n&&j>=0&&j<=n)return c.heights[j*stride+i];
+            if(i<0&&west)return west[j*stride+n-1];
+            if(i>n&&east)return east[j*stride+1];
+            if(j<0&&north)return north[(n-1)*stride+i];
+            if(j>n&&south)return south[stride+i];
+            return Math.fround(field.mapHeight(c.x+i,c.z+j));
+        }
         for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
             if(i&&j&&i<n&&j<n)continue;
             normal.set(sample(i-1,j)-sample(i+1,j),2,sample(i,j-1)-sample(i,j+1)).normalize();
@@ -280,6 +304,16 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
     function detail(c){
         const dx=Math.max(c.x-playerX,playerX-c.x-field.size,0),dz=Math.max(c.z-playerZ,playerZ-c.z-field.size,0);
         return Math.hypot(dx,dz)<(c.near?38:30);
+    }
+    // Undergrowth sits on the triangles already built for this tile. Sampling
+    // that grid avoids regenerating up to 1,728 mountain/river vertices per tile.
+    function plantHeight(c,x,z){
+        const deck=typeof cityPlan==='undefined'?null:cityPlan.deck(x,z);
+        if(deck!==null)return deck;
+        const dx=x-c.x,dz=z-c.z,i=Math.floor(dx),j=Math.floor(dz);
+        const u=dx-i,v=dz-j,stride=field.size+1,k=j*stride+i,h=c.heights;
+        const b=h[k+1],a=h[k],d=h[k+stride+1],e=h[k+stride];
+        return u+v<=1?a+u*(b-a)+v*(e-a):d+(1-u)*(e-d)+(1-v)*(b-d);
     }
     function populate(c){
         c.near=detail(c);c.models=[];c.keys=[];c.solids=[];
@@ -326,7 +360,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 const x=c.x+(i+.12+(seed%73)/100)*field.size/n;
                 const z=c.z+(j+.12+(Math.floor(seed/73)%73)/100)*field.size/n;
                 if(field.home(x,z)||typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z))continue;
-                const y=field.height(x,z);
+                const y=plantHeight(c,x,z);
                 if(y<riverLevel+.35||y>35)continue;
                 if(y<riverLevel+3.2&&sandMargin(x,z,y)<.05+(seed%19)*.018)continue;
                 const grove=groveChunk?field.groveMask(x,z):0;
@@ -372,12 +406,12 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
     const stream=streamFrontier(field,radius,c=>{surface(c);populate(c);},c=>{
         clearProps(c);lands.splice(lands.indexOf(c.land),1);
         for(const mesh of [c.land,c.water])if(mesh){scene.remove(mesh);mesh.geometry.dispose();}
-    });
+    },mobile?3:4);
     function update(x,z){
         playerX=x;playerZ=z;stream.update(x,z);
         for(const c of stream.active.values())if(c.near!==detail(c)){clearProps(c);populate(c);break;}
     }
-    return {update,lands,chunks:stream.active};
+    return {update,lands,chunks:stream.active,get pending(){return stream.pending;}};
 }
 
 // Use the same trees and rocks as populate(), including dense stands and edge
