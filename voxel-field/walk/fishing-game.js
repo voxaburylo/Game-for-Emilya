@@ -582,23 +582,36 @@ const FishingGame=(()=>{
             const s=FishSpecies[f.id];
             const record=FishingTackle.record(f.id,f.kg);
             // Рыба крупным планом перед камерой.
-            showcase={fish:f,t:0};f.model.traverse(o=>o.layers.enableAll());
+            const offer={fish:f,t:0};
+            showcase=offer;f.model.traverse(o=>o.layers.enableAll());
             ui.card.innerHTML=`<div class="fg-card-name">${s.name}${record?' <span class="fg-record">★</span>':''}</div>
                 <div class="fg-card-kg">${f.kg.toFixed(2).replace('.',',')} <small>кг</small></div>
+                <div class="fg-save-error" hidden role="alert">Не удалось сохранить рыбу. Попробуй ещё раз.</div>
                 <div class="fg-card-row"><button class="fg-keep" aria-label="В садок">${icons.keep}<span>Забрать</span></button><button class="fg-release" aria-label="Отпустить">${icons.release}<span>Отпустить</span></button></div>`;
             ui.card.hidden=false;
-            ui.card.querySelector('.fg-keep').onclick=()=>finishCatch(true);
-            ui.card.querySelector('.fg-release').onclick=()=>finishCatch(false);
+            ui.card.querySelector('.fg-keep').onclick=()=>finishCatch(offer,true);
+            ui.card.querySelector('.fg-release').onclick=()=>finishCatch(offer,false);
             S.splash(.4);
             globalThis.Skills?.addXp?.('fishing',4+Math.round(f.kg*3));
         }
-        function finishCatch(keep){
-            if(session!==current||!showcase)return;
-            const f=showcase.fish;showcase=null;ui.card.hidden=true;
-            if(keep){
-                // В рюкзак — своим видом (виды есть в fishStock, earth.js); незнакомый — как «Рыба».
+        function finishCatch(offer,keep){
+            if(session!==current||offer!==showcase||offer.saving)return;
+            const f=offer.fish;
+            if(keep&&earth?.recordCatch){
                 const id=(typeof fishStock==='object'&&Object.hasOwn(fishStock,f.id))?f.id:'fish';
-                earth?.recordCatch?.(id);
+                // The inventory is authoritative. A failed write leaves the same
+                // fish available for retry, without duplicating it in today's list.
+                offer.saving=true;
+                let saved=false;
+                try{saved=earth.recordCatch(id);}catch(error){console.warn('catch save',error);}
+                if(!saved){
+                    offer.saving=false;
+                    ui.card.querySelector('.fg-save-error').hidden=false;
+                    return;
+                }
+            }
+            showcase=null;ui.card.hidden=true;
+            if(keep){
                 FishingTackle.addToday(f.id,f.kg);
                 // Рыба летит в ведро на мостках.
                 if(bucket3d){flights.push({model:f.model,from:f.model.position.clone(),q:f.model.quaternion.clone(),s0:f.model.scale.x,t:0});f.model=null;}

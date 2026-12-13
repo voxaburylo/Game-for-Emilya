@@ -140,3 +140,4 @@
 #fishing-game:has(.fg-action[data-kind="back"]) .fg-coach em{bottom:76px}
 #fishing-game .fg-card-row button{width:94px;padding:7px 4px;border-radius:22px;font-size:14px;font-weight:700}
 #fishing-game .fg-card-row svg{height:36px}
+#fishing-game .fg-save-error{max-width:260px;margin:8px auto 0;padding:7px 12px;border-radius:12px;background:#fff7e5;color:#71340d;font-size:15px;font-weight:800}

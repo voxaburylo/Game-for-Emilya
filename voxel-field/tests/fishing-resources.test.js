@@ -67,3 +67,22 @@ test('При подходе к воде готовится только один
     const failed=g.approachActor(opts);assert.equal(await failed.model,null);
     assert.notEqual(g.anglerRequest(opts,true,failed),failed);
 });
+
+test('Отказ записи улова, повторное нажатие и кнопка от предыдущей рыбы не дублируют улов',()=>{
+    const source=fs.readFileSync(path.join(WALK,'fishing-game.js'),'utf8');
+    const start=source.indexOf('function finishCatch('),end=source.indexOf('// ---------- магазин',start);
+    const error={hidden:true},card={hidden:false,querySelector:()=>error};
+    let calls=0,today=0;
+    const session={},fish={id:'trout',kg:2,model:{}},offer={fish};
+    const env={session,current:session,showcase:offer,ui:{card},earth:{recordCatch:()=>++calls>1},
+        FishingTackle:{addToday(){today++;}},bucket3d:null,renderToday(){},scene:{remove(){}},fishes:[fish],
+        gear:{},weatherId:'sunny',FishSpecies:{roll(){},weight(){}},spawnFish(){},reelIn(){}};
+    vm.runInNewContext(source.slice(start,end),env);
+    env.finishCatch(offer,true);
+    assert.equal(error.hidden,false);assert.equal(card.hidden,false);assert.equal(today,0);
+    assert.equal(env.showcase,offer);
+    env.finishCatch(offer,true);env.finishCatch(offer,true);
+    assert.equal(card.hidden,true);assert.equal(today,1);
+    env.showcase={fish};env.finishCatch(offer,true);
+    assert.equal(today,1);assert.equal(calls,2);
+});

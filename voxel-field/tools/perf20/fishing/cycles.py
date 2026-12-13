@@ -35,7 +35,10 @@ WORLD = """
     const t=window.testCycles;
     t.draws++;
     t.world={...renderer.info.memory,x:resident.position.x,z:resident.position.z,yaw};
-    t.open=() => FishingGame.open({earth,weather:'sunny',place:'bank',debug:true});
+    t.rod=()=>earth.family.tools.rod||earth.buyTool('rod');
+    t.setup=()=>{t.staged=FishingGame.approachActor?.({hero:'resident'});};
+    t.open=place=>FishingGame.open({earth,weather:'sunny',place,hero:'resident',approachActor:t.staged,debug:true});
+    t.clear=()=>{delete t.staged;};
 """
 FISH = """
     const t=window.testCycles;
@@ -43,21 +46,51 @@ FISH = """
         canvas.observed=true;
         canvas.addEventListener('webglcontextlost',()=>t.lost++);
     }
+    t.land=()=>landed(fishes[0]);
     t.fish={...renderer.info.memory,width:canvas.width,height:canvas.height,state:G.state};
 """
 
 
 def exercise(page, count):
     page.wait_for_function("()=>testCycles.draws>=5 && document.querySelector('#status').hidden")
+    assert page.evaluate("testCycles.rod()")
     for n in range(count):
-        page.evaluate("()=>{testCycles.fish=null;testCycles.before=testCycles.world;testCycles.open()}")
+        if n==0:
+            # Simulate a short approach. No animation, inventory or renderer is shared.
+            page.evaluate("testCycles.setup()")
+            page.wait_for_timeout(800)
+        page.evaluate("place=>{testCycles.fish=null;testCycles.before=testCycles.world;testCycles.open(place);testCycles.clear()}",
+                      'pier' if n%2 else 'bank')
         page.wait_for_function("()=>testCycles.fish?.state==='ready' && FishingGame.active")
         page.evaluate("""()=>{
             const canvas=document.querySelector('#fishing-game canvas');
             canvas.dispatchEvent(new PointerEvent('pointerdown',{bubbles:true,clientX:195,clientY:535}));
         }""")
         page.wait_for_function("()=>testCycles.fish.state==='casting'")
+        if n==0:
+            # Force a landed fish in the local harness, then exercise the actual
+            # card, inventory storage and retry path. No live profile is touched.
+            page.wait_for_function("()=>__fg.fishes.length>0 && testCycles.fish.state==='waiting'")
+            page.evaluate("testCycles.land()")
+            page.wait_for_selector('.fg-keep')
+            result=page.evaluate("""()=>{
+                const counts=()=>[Object.keys(localStorage).filter(k=>k.startsWith('riverside.walk.inventory.')).length,
+                    FishingTackle.state.today.list.length];
+                const b=document.querySelector('.fg-keep'),start=counts();
+                const save=Storage.prototype.setItem;
+                Storage.prototype.setItem=function(k,v){
+                    if(k.startsWith('riverside.walk.inventory.'))throw new DOMException('Quota','QuotaExceededError');
+                    return save.call(this,k,v);
+                };
+                try{b.click()}finally{Storage.prototype.setItem=save}
+                const failed=counts(),canRetry=!document.querySelector('.fg-save-error').hidden;
+                b.click();b.click();
+                return testCycles.catchResult={start,failed,canRetry,after:counts()};
+            }""")
+            assert result['canRetry'] and result['failed']==result['start']
+            assert result['after']==[n+1 for n in result['start']]
         page.evaluate("""()=>{
+            delete testCycles.land;
             testCycles.previous=testCycles.draws;
             document.querySelector('.fg-close').click();
         }""")
