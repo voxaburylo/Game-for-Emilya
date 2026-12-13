@@ -117,9 +117,16 @@ function poseTractorDriver(person,s,motion,dt,gripRim){
 // contact plane and the wheel tracks never jump when a model arrives.
 const farmAxles={
     tractor:{rear:[.82,.78,-.915,.76],front:[.80,.523,1.465,.512]},
-    jcb:{rear:[.756,.569,-.652,.554],front:[.801,.413,1.049,.403]},
+    jcb:{rear:[.756,.553,-.652,.554],front:[.801,.400,1.049,.403]},
     trailer:{rear:[.557,.254,-1.197,.247],front:[.557,.247,.232,.247]}
 };
+
+// In chassis coordinates, shared by the moving rim and the driver's fingers.
+const farmRims={
+    tractor:{x:-.065,y:1.69,z:-.28,r:.225,up:.418},
+    jcb:{x:0,y:1.59,z:-.123,r:.16,up:.51}
+};
+const farmRimTurn=.8;
 
 // The David Brown is a single scanned shell with two material batches.
 // Split the index buffers once, retaining original UVs, normals and the
@@ -161,51 +168,115 @@ function rigFarmWheels(THREE,body,model,kind){
         body.userData.updateLinks();
     }
     body.updateMatrixWorld(true);
-    if(kind==='jcb'){
+    const loader=kind==='jcb',rim=farmRims[kind],steering=new THREE.Group();
+    if(rim){
+        steering.name='steeringWheel';
+        steering.position.set(rim.x,rim.y,rim.z);
+        const axis=new THREE.Vector3(0,-Math.sqrt(1-rim.up**2),rim.up);
+        body.userData.turnRim=angle=>steering.quaternion.setFromAxisAngle(axis,angle*farmRimTurn);
+        body.add(steering);
+    }
+    if(loader){
+        // wheel* only contains the sidewalls and part of the tread.
+        // The remaining lugs, hub and bolts are in body-mesh.
         for(const w of wheels){
             const part=model.getObjectByName(w.o.name.replace('hub','wheel'));
             if(part)w.o.attach(part);
         }
-        return wheels;
     }
     const inv=new THREE.Matrix4().copy(body.matrixWorld).invert();
     const v=new THREE.Vector3(),trailer=kind==='trailer';
     model.traverse(mesh=>{
-        if(!mesh.isMesh||trailer&&mesh.parent.name!=='tire')return;
+        if(!mesh.isMesh||trailer&&mesh.parent.name!=='tire'||loader&&mesh.parent.name!=='body')return;
         const geo=mesh.geometry,index=geo.index,source=geo.attributes.position;
         const matrix=new THREE.Matrix4().multiplyMatrices(inv,mesh.matrixWorld);
         const xyz=new Float32Array(source.count*3);
         for(let i=0;i<source.count;i++)v.fromBufferAttribute(source,i).applyMatrix4(matrix).toArray(xyz,3*i);
-        const faces=[[],[],[],[],[]];
+        const faces=[[],[],[],[],[],[]],forward=rim&&Math.sqrt(1-rim.up**2);
         for(let i=0;i<index.count;i+=3){
             const a=index.getX(i),b=index.getX(i+1),c=index.getX(i+2);
             const x=(xyz[3*a]+xyz[3*b]+xyz[3*c])/3;
             const z=(xyz[3*a+2]+xyz[3*b+2]+xyz[3*c+2])/3;
-            const front=z>(trailer?-.48:.48);
-            const id=(front?2:0)+(x>0?1:0);
-            let wheel=trailer;
-            if(!trailer&&Math.abs(x)>(front?.635:.60)){
-                const y=(xyz[3*a+1]+xyz[3*b+1]+xyz[3*c+1])/3,w=wheels[id];
-                const radius=front?.56:.805;
-                wheel=(y-w.y)**2+(z-w.z)**2<radius*radius;
+            const y=(xyz[3*a+1]+xyz[3*b+1]+xyz[3*c+1])/3;
+            const front=z>(trailer?-.48:loader?.23:.48);
+            const id=(front?2:0)+(x>0?1:0),w=wheels[id];
+            const half=loader?(front?.66:.57):(front?.635:.60);
+            const radius=loader?w.r+.014:(front?.56:.805);
+            if(trailer||Math.abs(x)>half&&(y-w.y)**2+(z-w.z)**2<radius*radius){
+                faces[id].push(a,b,c);
+                continue;
             }
-            faces[wheel?id:4].push(a,b,c);
+            // A thin disc in the tilted steering plane excludes the column
+            // and dash. Keep the original textured spokes and centre cap.
+            if(Math.abs(x-rim.x)<rim.r+.05){
+                const dy=y-rim.y,dz=z-rim.z;
+                const depth=dy*forward-dz*rim.up;
+                const d2=(x-rim.x)**2+(dy*rim.up+dz*forward)**2;
+                if(depth>-(loader?.031:.04)&&depth<.04&&d2<(rim.r+.05)**2){
+                    faces[4].push(a,b,c);
+                    continue;
+                }
+            }
+            faces[5].push(a,b,c);
         }
-        for(let i=0;i<4;i++){
+        for(let i=0;i<5;i++){
             if(!faces[i].length)continue;
             const part=new THREE.BufferGeometry();
             for(const [key,attr] of Object.entries(geo.attributes))part.setAttribute(key,attr);
             part.setIndex(faces[i]);
+            const pivot=i===4?steering:wheels[i].o;
             const tyre=new THREE.Mesh(part,mesh.material);
             tyre.castShadow=tyre.receiveShadow=true;
             matrix.decompose(tyre.position,tyre.quaternion,tyre.scale);
-            tyre.position.sub(wheels[i].o.position);
-            wheels[i].o.add(tyre);
+            tyre.position.sub(pivot.position);
+            pivot.add(tyre);
         }
-        geo.setIndex(faces[4]);
-        if(!faces[4].length)mesh.visible=false;
+        geo.setIndex(faces[5]);
+        if(!faces[5].length)mesh.visible=false;
     });
+    if(rim){
+        const mark=new THREE.Mesh(new THREE.CylinderGeometry(.022,.022,.042,10),
+            new THREE.MeshStandardMaterial({color:0xf6bf49,roughness:.68}));
+        mark.rotation.z=Math.PI/2;
+        const markR=loader?.15:rim.r;
+        mark.position.set(0,rim.up*markR,Math.sqrt(1-rim.up**2)*markR);
+        mark.name='centreMark';
+        steering.add(mark);
+        rigTyrePaint(THREE,body,wheels,loader);
+    }
     return wheels;
+}
+
+// Two short ochre index marks on each sidewall make rolling visible
+// from a distance. One batch per machine, following the sprung hubs.
+function rigTyrePaint(THREE,body,wheels,loader){
+    const marks=new THREE.InstancedMesh(new THREE.BoxGeometry(),
+        new THREE.MeshStandardMaterial({color:0xe1be78,roughness:1}),8);
+    marks.name='tyrePaint';
+    marks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    marks.boundingSphere=new THREE.Sphere(new THREE.Vector3(),3);
+    body.add(marks);
+    const pose=new THREE.Object3D(),local=[];
+    for(const w of wheels){
+        const width=loader?(w.front?.13:.173):(w.front?(w.x<0?.134:.142):.206);
+        for(const a of [0,.22]){
+            pose.position.set(Math.sign(w.x)*width,.81*w.r*Math.cos(a),.81*w.r*Math.sin(a));
+            pose.rotation.x=a;
+            pose.scale.set(.009,.14*w.r,(a?.056:.126)*w.r);
+            pose.updateMatrix();
+            local.push(pose.matrix.clone());
+        }
+    }
+    const matrix=new THREE.Matrix4();
+    body.userData.updatePaint=()=>{
+        let i=0;
+        for(const w of wheels){
+            w.o.updateMatrix();
+            for(let j=0;j<2;j++,i++)marks.setMatrixAt(i,matrix.multiplyMatrices(w.o.matrix,local[i]));
+        }
+        marks.instanceMatrix.needsUpdate=true;
+    };
+    body.userData.updatePaint();
 }
 
 // Rim centres and slopes are measured in the chassis frame, after the
@@ -215,12 +286,12 @@ function farmDriverGrip(THREE){
     return (person,chassis,loader,steer)=>{
         if(!person.grip)return;
         chassis.updateWorldMatrix(true,false);
-        const radius=loader?.16:.225,cy=loader?1.59:1.69,cz=loader?-.123:-.28;
-        const up=loader?.51:.418,forward=Math.sqrt(1-up*up);
+        const {x,y:cy,z:cz,r:radius,up}=loader?farmRims.jcb:farmRims.tractor;
+        const forward=Math.sqrt(1-up*up);
         for(const side of ['l','r']){
             const sign=side==='l'?1:-1;
-            const a=sign*steer*.8-.12,c=Math.cos(a),s=Math.sin(a);
-            point.set((loader?0:-.065)+sign*radius*c,cy+radius*s*up,cz+radius*s*forward).applyMatrix4(chassis.matrixWorld);
+            const a=sign*steer*farmRimTurn-.12,c=Math.cos(a),s=Math.sin(a);
+            point.set(x+sign*radius*c,cy+radius*s*up,cz+radius*s*forward).applyMatrix4(chassis.matrixWorld);
             axis.set(-sign*s,c*up,c*forward).transformDirection(chassis.matrixWorld);
             approach.set(-sign*.48,-forward,up).transformDirection(chassis.matrixWorld);
             pole.set(sign*.65,-1,-.5).transformDirection(chassis.matrixWorld);
@@ -405,6 +476,8 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
             w.grounded=!!(sp.mask&(1<<((w.front?2:0)+(w.x>0?1:0))));
         }
         obj.userData.updateLinks?.();
+        obj.userData.turnRim?.(extra&&driving?car.steer:0);
+        obj.userData.updatePaint?.();
     }
     // Soft contact on phones, where the sun shadow pass is disabled.
     const footprint=new THREE.PlaneGeometry(1,1,4,6);
@@ -731,11 +804,21 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         b.addEventListener('contextmenu',ev=>ev.preventDefault());
     }
     const wheel=drivePad.querySelector('.wheel'),wheelArt=wheel.querySelector('svg');
-    let wheelId=null,wheelX=0;
+    let wheelId=null,wheelX=0,rimAngle=null,rimTravel=0;
     function steerFrom(ev){
         const r=wheel.getBoundingClientRect();
         // тянем от места касания: на полширины баранки — полный поворот
-        const x=(ev.clientX-wheelX)/(r.width*.5);
+        let x=(ev.clientX-wheelX)/(r.width*.5);
+        // A grab near the top or bottom follows the circular gesture.
+        // Through the centre, preserve the familiar horizontal drag.
+        if(rimAngle!==null){
+            const dx=ev.clientX-r.left-r.width/2,dy=ev.clientY-r.top-r.height/2;
+            if(dx*dx+dy*dy<(r.width*.12)**2)return;
+            const a=Math.atan2(dy,dx)-rimAngle;
+            rimTravel=Math.min(1,Math.max(-1,rimTravel+Math.atan2(Math.sin(a),Math.cos(a))*2/Math.PI));
+            rimAngle=Math.atan2(dy,dx);
+            x=rimTravel;
+        }
         pedals.steer=Math.max(-1,Math.min(1,Math.abs(x)<.08?0:x));
         showWheel();
     }
@@ -745,6 +828,9 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         wheelId=ev.pointerId;
         // коснулся края баранки — сразу поворот в ту сторону; середины — ждём, куда потянешь
         const r=wheel.getBoundingClientRect(),off=(ev.clientX-(r.left+r.width/2))/(r.width/2);
+        const dy=(ev.clientY-r.top-r.height/2)/(r.height/2);
+        rimTravel=0;
+        rimAngle=Math.abs(dy)>.55&&Math.abs(dy)>Math.abs(off)?Math.atan2(dy,off):null;
         wheelX=Math.abs(off)>.45?r.left+r.width/2:ev.clientX;
         steerFrom(ev);ev.preventDefault();ev.stopPropagation();
     });

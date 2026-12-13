@@ -4,11 +4,14 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {THREE,noop}=require('../tools/actor-harness');
 
-async function fleet(ground,profile){
+async function fleet(ground,profile,controls={}){
     const node=()=>({style:{},classList:{add:noop,toggle:noop,remove:noop},
         getContext:()=>({fillRect:noop,strokeRect:noop,fillText:noop,createRadialGradient:()=>({addColorStop:noop})}),
         setAttribute:noop,addEventListener:noop,append:noop,querySelector:node,querySelectorAll:()=>[]});
-    const document={...node(),createElement:node,head:node(),body:node()};
+    const wheel=Object.assign(node(),{setPointerCapture:noop,
+        addEventListener(name,fn){controls[name]=fn;},
+        getBoundingClientRect:()=>({left:0,top:0,width:100,height:100})});
+    const document={...node(),createElement:()=>({...node(),querySelector:name=>name==='.wheel'?wheel:node()}),head:node(),body:node()};
     const ctx=vm.createContext({THREE,fitLimb:vm.runInContext('fitLimb',require('../tools/actor-harness').context),window:{addEventListener:noop},document,addEventListener:noop,
         performance,matchMedia:()=>({matches:false}),localStorage:{getItem:()=>JSON.stringify(profile),setItem:noop}});
     const pending=[];
@@ -214,6 +217,46 @@ test('Съезд с трамплина, полёт без тяги и повор
         }
         assert.ok(peak>10.4&&frames>=2&&landed,kind+' '+hz+' Гц');
         assert.ok(Math.abs(body.position.y-8.6)<.01);
+        m.exit();
+    }
+});
+
+
+test('Поворот пальцем ведёт 3D-обод, ступицы и протектор обеих моделей',async()=>{
+    const touch={},m=await fleet(()=>10,undefined,touch);
+    const point=(x,y)=>({clientX:x,clientY:y,pointerId:1,button:0,stopPropagation:noop,preventDefault:noop});
+    const step=forward=>{for(let i=0;i<10;i++)m.update(.1,null,{forward,right:0});};
+    for(const k of ['tractor','jcb']){
+        m.select(k);m.put(0,0,0);m.enter(k);
+        const chassis=m.objects[k],rim=chassis.getObjectByName('steeringWheel');
+        const {wheels}=chassis.userData;
+        const paint=chassis.getObjectByName('tyrePaint');
+        assert.ok(rim.children.some(c=>c.name!=='centreMark'&&c.geometry.index.count>100));
+        const centre=rim.position.clone();
+        touch.pointerdown(point(50,5));
+        touch.pointermove(point(95,50));
+        step(0);
+        assert.ok(rim.quaternion.y<-.15);
+        assert.deepEqual(rim.position,centre);
+        for(const w of wheels){
+            assert.ok(w.front?w.o.rotation.y<-.35:w.o.rotation.y===0);
+            if(k==='jcb')assert.ok(tyreBounds(w,()=>10).count>5000,'Протектор из body-mesh остался на кузове');
+        }
+        const mark=i=>{
+            const matrix=new THREE.Matrix4();
+            paint.getMatrixAt(2*i,matrix);
+            return new THREE.Vector3().setFromMatrixPosition(matrix).sub(wheels[i].o.position);
+        };
+        const start=wheels.map((_,i)=>mark(i));
+        step(1);
+        for(const [i,w] of wheels.entries()){
+            const offset=mark(i);
+            assert.ok(offset.distanceTo(start[i])>.25);
+            assert.ok(Math.abs(offset.length()-start[i].length())<1e-5);
+        }
+        touch.pointercancel(point(95,50));
+        step(0);
+        assert.ok(Math.abs(rim.quaternion.y)<.001);
         m.exit();
     }
 });
