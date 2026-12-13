@@ -90,6 +90,16 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
         }
         const out=mask.image.data;
         blurChannel(0,1,out);blurChannel(1,2,out);blurChannel(2,1,out);blurChannel(3,1,out);
+        // Narrow tyre marks use the existing 25 cm mask, without blurring the
+        // entire metre square into bare ground or adding a terrain texture.
+        for(const [key,depth] of earth.rutDepth||[]){
+            const {x,z}=earth.coords(key),i=Math.round((x-x0)*res),j=Math.round((z-z0)*res);
+            const wear=Math.min(255,132+depth*2400);
+            for(let v=j-1;v<=j;v++)for(let u=i-1;u<=i;u++){
+                const k=4*(v*W+u)+1;
+                out[k]=Math.max(out[k],wear);
+            }
+        }
         mask.needsUpdate=true;
     }
     // Dug beds stand a little proud of the lawn, like loosened, heaped soil.

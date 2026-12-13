@@ -1302,7 +1302,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const grassModes=new Map();
     function grassFor(economy){
         if(!grassModes.has(economy)){
-            const blades=createGrassBlades(THREE,{scene,mobile,ground,walker,light:economy,allow:lawnDensity});
+            const blades=createGrassBlades(THREE,{scene,mobile,ground,walker,light:economy,allow:lawnDensity,pressed:earth.pressedGrass});
             blades.mesh.userData.skipSunCast=true;
             light.applyTerrain(blades.mesh.material);
             grassModes.set(economy,blades);
@@ -2325,7 +2325,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             grassBlades.mesh.visible=true;grassRevision='';
         }
         if(grassRevision!==earth.revision+':'+earth.terrainRevision){grassRevision=earth.revision+':'+earth.terrainRevision;grassBlades.forget();}
-        grassBlades.update(fc.x,fc.z);
+        grassBlades.update(fc.x,fc.z,driving);
+        if(driving&&earth.rutDepth.size)grassBlades.flatten(p.x,p.z);
         diag?.mark('grass');
         if(cast){
             fishHeading=Math.atan2(cast.x-p.x,cast.z-p.z);
