@@ -51,9 +51,14 @@ FISH = """
 """
 
 
-def exercise(page, count):
+def exercise(page, count, warmup):
     page.wait_for_function("()=>testCycles.draws>=5 && document.querySelector('#status').hidden")
     assert page.evaluate("testCycles.rod()")
+    if warmup:
+        # Let deferred world jobs finish. Count world draws, not wall time,
+        # because streaming has a per-frame budget on low-power profiles.
+        page.wait_for_function('n=>testCycles.draws>=n',arg=warmup,timeout=180000)
+    page.evaluate("()=>{testCycles.baseline=testCycles.world;testCycles.warmFrames=testCycles.draws}")
     for n in range(count):
         if n==0:
             # Simulate a short approach. No animation, inventory or renderer is shared.
@@ -113,6 +118,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('--out', type=Path, default=Path('/tmp/fishing-cycles.json'))
     parser.add_argument('--count', type=int, default=10)
+    parser.add_argument('--warmup-frames', type=int, default=0)
     args = parser.parse_args()
     source = Path('voxel-field').resolve()
     game = (HERE.parents[2] / 'walk/fishing-game.js').read_text()
@@ -142,7 +148,7 @@ def main():
         page.add_init_script(INIT)
         page.goto(origin+'/walk/?online=0&diag=1', wait_until='commit')
         try:
-            exercise(page,args.count)
+            exercise(page,args.count,args.warmup_frames)
         finally:
             data = page.evaluate('testCycles')
             data.update(browser=browser.version, profile='phone', mode='eco', errors=errors,
