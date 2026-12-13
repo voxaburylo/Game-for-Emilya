@@ -731,7 +731,7 @@ async function play() {
     if(window.location.hash==='#map')return mapWalk(world,earth,poses);
     const mobile=mobileViewport()||(limitedGraphicsDevice()&&graphicsMode()!=='high');
     let renderer;
-    try { renderer = new THREE.WebGLRenderer({antialias:!mobile||(!limitedGraphicsDevice()&&graphicsMode()==='ultra'), alpha:false,
+    try { renderer = new THREE.WebGLRenderer({antialias:!mobile||(!limitedGraphicsDevice()&&['high','ultra'].includes(graphicsMode())), alpha:false,
         powerPreference:graphicsMode()==='ultra'?'high-performance':'low-power'}); }
     catch { return mapWalk(world,earth,poses); }
     if(!renderer.capabilities.isWebGL2&&(!renderer.capabilities.floatVertexTextures||
@@ -1569,8 +1569,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     document.addEventListener('keydown',e=>{
         if(e.key==='Escape'&&panelOpen()){e.preventDefault();e.stopImmediatePropagation();furniture.exit();decor.stop();syncPanelButton();}
     },true);
-    // Wall view, as in a house builder: walls up, cutaway (the walls between the camera
-    // and a room are lowered) or all walls down.
+    // The construction preview is manual. Walking opens just the occupied house.
     globalThis.loweredWalls=new Set();
     let closedView=false,wallSignature='';
     const wallButton=document.createElement('button');
@@ -1704,13 +1703,15 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const unavailable=!building||!earth.walls.size;
         if(wallButton.hidden!==unavailable)wallButton.hidden=unavailable;
         if(unavailable&&closedView)previewRoom(false);
+        const preview=building||furniture.active||decor.active;
+        const inside=roofs.update(!preview||closedView,preview?null:resident.position);
         const low=globalThis.loweredWalls;low.clear();
-        if(!closedView)for(const [key,w] of earth.walls){
+        if(inside||(preview&&!closedView))for(const [key,w] of earth.walls){
             // lower a wall when the camera is on its outer side and a floor lies behind it
             const alongX=w.axis==='x',plane=alongX?w.z-.5:w.x-.5,cam=alongX?camera.position.z:camera.position.x;
             const side=cam>plane?-1:0;   // cell index on the far side
             const far=alongX?earth.foundationAt(w.x,w.z+side):earth.foundationAt(w.x+side,w.z);
-            if(far)low.add(key);
+            if(far&&(!inside||inside.has(far)))low.add(key);
         }
         const signature=closedView+':'+[...low].join('|');
         if(signature!==wallSignature){wallSignature=signature;cottage.refreshWalls();}
@@ -2103,7 +2104,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             wildlife.update(dt,resident.position,visit.waiting);
             graphics.pace(0,true);requestAnimationFrame(frame);return;
         }
-        furniture.update();syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update(closedView);net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
+        syncPanelButton();updateBuildCamera(dt);net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
         walkingDetail(graphics.economy&&!editing&&!homePicker.focus()&&!city.busy);
         const f=garden.building||city.busy||freeCam?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
@@ -2437,6 +2438,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const ahead=fishReach*viewBlend;
         camera.lookAt(fc.x+Math.sin(fishHeading)*ahead,focusHeight+portraitLift+(freeCam?.6:1.4)-viewBlend*.48,fc.z+Math.cos(fishHeading)*ahead);
         camera.updateMatrixWorld();
+        updateWallView();furniture.update();
         // Lambert's vViewPosition points back towards the eye.
         sightTarget.value.set(fc.x,fc.y+1.02,fc.z).applyMatrix4(camera.matrixWorldInverse).negate();
         homePicker.view(camera,dt,host);

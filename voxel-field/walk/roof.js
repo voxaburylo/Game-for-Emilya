@@ -257,11 +257,19 @@ function createRoofs(THREE,scene,earth){
         }
         return g;
     }
-    let signature='';
+    // One cutaway per connected house. Map actual foundation objects rather
+    // than bounding boxes so a porch or an L-shaped courtyard stays outside.
+    const houseAt=new Map(),owner=new WeakMap();
+    let signature='',lastHouse=null;
     function rebuild(){
         for(const c of [...group.children]){group.remove(c);c.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});}
-        const batches=new Map();
-        for(const room of earth.closedRooms()){
+        const batches=new Map(),rooms=earth.closedRooms();
+        houseAt.clear();lastHouse=null;
+        for(const cells of houses(rooms.flat())){
+            const home=new Set(cells);
+            for(const cell of cells)houseAt.set(cell,home);
+        }
+        for(const room of rooms){
             const roof=room[0].roof;
             if(typeof roof!=='string'||!room.every(c=>c.roof===roof))continue;
             if(!batches.has(roof))batches.set(roof,[]);
@@ -272,18 +280,27 @@ function createRoofs(THREE,scene,earth){
             if(!Object.hasOwn(roofStyles,style)||!Object.hasOwn(colors,finish))continue;
             color=finish;paintRoof();
             for(const h of houses(cells)){
-                if(style==='hip')group.add(hipRoof(h));
-                else if(style==='flat')group.add(flatRoof(h));
-                else for(const r of rectangles(h))group.add(roofFor(r));
+                const add=mesh=>{owner.set(mesh,houseAt.get(h[0]));group.add(mesh);};
+                if(style==='hip')add(hipRoof(h));
+                else if(style==='flat')add(flatRoof(h));
+                else for(const r of rectangles(h))add(roofFor(r));
             }
         }
     }
-    return {update(closed=false){
+    return {update(closed=false,viewer=null){
         const key=earth.revision+'/'+earth.walls.size+'/'+earth.landscape.size;
         if(key!==signature){
             signature=key;rebuild();
             earth.hasRoof=group.children.length>0;
         }
+        const floor=viewer&&houseAt.size?earth.foundationAt(viewer.x,viewer.z):null;
+        const inside=floor&&viewer.y>=floor.deck-.4&&viewer.y<floor.deck+wallHeight
+            ?houseAt.get(floor)||null:null;
+        if(lastHouse!==inside){
+            for(const part of group.children)part.visible=!inside||owner.get(part)!==inside;
+            lastHouse=inside;
+        }
         group.visible=closed&&!!earth.hasRoof;
+        return inside;
     }};
 }

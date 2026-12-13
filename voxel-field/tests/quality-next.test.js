@@ -115,3 +115,23 @@ test('Ultra повторно проверяет запас FPS после вых
     feed(q,60,30);
     assert.deepEqual(buffer(q,1920,1080),[3840,2160]);
 });
+
+test('Плотный мобильный экран держит чёткую картинку в Авто даже при четырёх ядрах',()=>{
+    for(const limited of [true,false]){
+        const q=renderQuality(3,true,limited,8192,true);
+        q.configure('auto',393,740);
+        const start=q.ratio;
+        assert.equal(start,limited?1.375:1.625);
+        feed(q,18,20);
+        const min=limited?1.125:1.25;
+        assert.equal(q.ratio,min);
+        q.configure('auto',740,393);
+        assert.equal(q.ratio,min);
+        feed(q,60,22);
+        assert.ok(q.ratio>=start);
+        assert.ok(q.ratio**2*393*740<=(limited?800000:1150000));
+        q.configure('eco',393,740);
+        feed(q,18,20);
+        assert.equal(q.ratio,.7);
+    }
+});
