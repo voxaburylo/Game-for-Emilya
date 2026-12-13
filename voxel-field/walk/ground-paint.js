@@ -314,24 +314,30 @@ function fitsFullTerrain(renderer,shadows){
 }
 function guardTerrain(renderer,materials,shadows,useCompact){
     const fits=fitsFullTerrain(renderer,shadows);
+    // A culled mesh keeps its previous program until its next draw. Don't
+    // report that stale link failure as a second failure of the fallback.
+    const replaced=new WeakSet();
     let compact=false;
     function switchOnce(){
         compact=true;
         materials.forEach((material,i)=>{
+            const previous=renderer.properties.get(material).currentProgram;
+            if(previous)replaced.add(previous);
             useCompact(material,i===0);
             material.needsUpdate=true;
         });
     }
     if(!fits)switchOnce();
     return ()=>{
-        if(compact)return;
         for(const material of materials){
             const program=renderer.properties.get(material).currentProgram;
-            if(program?.diagnostics?.runnable===false){
+            if(program?.diagnostics?.runnable===false&&!replaced.has(program)){
+                if(compact)return false;
                 switchOnce();
-                return;
+                break;
             }
         }
+        return true;
     };
 }
 
@@ -373,11 +379,10 @@ function compactTerrain(THREE,{valley,world,paint,dirt,sandAtlas,sandMask,bedMap
                 vec2 valleyUV=(soilXZ-valleyRect.xy)/valleyRect.zw;
                 vec2 edgeUV=clamp(valleyUV,0.,1.);
                 float outside=smoothstep(0.,5.,length((valleyUV-edgeUV)*valleyRect.zw));
-                vec3 base=texture2D(map,vec2(edgeUV.x,1.-edgeUV.y)).rgb;
+                vec3 base=texture2D(map,sandMirror(vec2(valleyUV.x,1.-valleyUV.y))).rgb;
                 base=mix(base,vec3(.157,.261,.072),outside);
                 float h=terrainPos.y-riverY;
-                float margin=h-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
-                vec2 shore=mix(texture2D(sandMask,edgeUV).rg,clamp(vec2((margin+1.5)/3.,(h+.45)/1.45),0.,1.),outside);
+                vec2 shore=shoreMix(soilXZ,h,edgeUV,outside);
                 // One dirt sample supplies the trail, crumbled soil and sand
                 // breakup. The texture is sRGB, so work with its linear red.
                 vec3 dirt=terrainPhoto(dirtPhoto,soilXZ*.40);

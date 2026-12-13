@@ -139,3 +139,20 @@ test('Профиль склона обновляется после землян
     assert.equal(angle(2,false),.2);
     assert.equal(angle(2,true,2),.2);
 });
+
+test('Старый шейдер скрытого участка не вызывает ложный отказ запасного материала',()=>{
+    const bad=()=>({diagnostics:{runnable:false}});
+    for(const limit of [8,16]){
+        const mats=[{},{}];
+        const properties=new Map(mats.map(m=>[m,{}]));
+        const check=ctx.guardTerrain({capabilities:{maxTextures:limit},properties},mats,true,()=>{});
+        if(limit===16){
+            for(const m of mats)properties.get(m).currentProgram=bad();
+            assert.equal(check(),true);
+            properties.get(mats[0]).currentProgram={};
+            assert.equal(check(),true);
+        }
+        properties.get(mats[1]).currentProgram=bad();
+        assert.equal(check(),false);
+    }
+});

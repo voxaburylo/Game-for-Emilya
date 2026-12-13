@@ -1,0 +1,52 @@
+// Injected into the local test context only. Track linked programs that
+// reached an actual GL draw, not just materials constructed at startup.
+(() => {
+    if(!localStorage.getItem('riverside.nick')){
+        localStorage.setItem('riverside.nick','Terrain');
+        localStorage.setItem('riverside.resident','resident');
+        localStorage.setItem('riverside.hero.chosen','1');
+        localStorage.setItem('riverside.walk.homeplot.v1','{"mine":["home-2-0"],"home":"home-2-0"}');
+        localStorage.setItem('riverside.graphics.v1','eco');
+    }
+    const shaders=new WeakMap(),programs=new WeakMap(),active=new WeakMap();
+    window.draws={plot:0,world:0};
+    window.variants={};
+    window.rejected=0;
+    for(const gl of [WebGLRenderingContext.prototype,WebGL2RenderingContext.prototype]){
+        const {getParameter,shaderSource,attachShader,useProgram,drawElements}=gl;
+        gl.getParameter=function(k){
+            if(k===this.MAX_TEXTURE_IMAGE_UNITS)return scenario==='8'?8:16;
+            return getParameter.call(this,k);
+        };
+        gl.shaderSource=function(shader,src){
+            if(src.includes('vec3 riverSand(')){
+                const variant=src.includes('terrainShape')?'compact':'full';
+                const part=src.includes('sampler2D bedMap')?'plot':'world';
+                shaders.set(shader,{part,variant});
+                if(scenario==='double'||(scenario==='reject'&&variant==='full')){
+                    src+='\n#error terrain_test\n';
+                    rejected++;
+                }
+            }
+            shaderSource.call(this,shader,src);
+        };
+        gl.attachShader=function(p,s){
+            if(shaders.has(s))programs.set(p,shaders.get(s));
+            attachShader.call(this,p,s);
+        };
+        gl.useProgram=function(p){
+            const info=programs.get(p);
+            active.set(this,info&&this.getProgramParameter(p,this.LINK_STATUS)?info:null);
+            useProgram.call(this,p);
+        };
+        gl.drawElements=function(...args){
+            const info=active.get(this);
+            if(info&&args[1]>0){
+                window.terrainGL=this;
+                draws[info.part]++;
+                variants[info.part]=info.variant;
+            }
+            return drawElements.apply(this,args);
+        };
+    }
+})();

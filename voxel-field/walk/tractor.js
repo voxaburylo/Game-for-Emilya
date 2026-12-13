@@ -267,14 +267,14 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
         const v0=car.v;
         const braking=want!==0&&Math.sign(want)!==Math.sign(car.v)&&Math.abs(car.v)>.05;
         const pressingBrake=throttle<0&&car.v>.05||throttle>0&&car.v<-.05;
-        const rate=pressingBrake||braking||hand?8:want===0?1.8:(Math.abs(want)>Math.abs(car.v)?2.4*(1-.36*softness):2);
+        const rate=pressingBrake||braking||hand?8*(1-.22*softness):want===0?1.8+.65*softness:(Math.abs(want)>Math.abs(car.v)?2.4*(1-.36*softness):2);
         const dv=want-car.v;car.v+=Math.sign(dv)*Math.min(Math.abs(dv),rate*dt);
         // Склон тянет вниз, пока едешь (стоя на месте трактор держит ручник).
         if(!hand&&(Math.abs(car.v)>.3||throttle))car.v-=grade*9.8*.18*dt;
         if(!throttle&&Math.abs(car.v)<.12)car.v=0;
         car.accel=(car.v-v0)/Math.max(dt,1e-3);
         // Руль: плавно, к центру возвращается быстрее; на скорости угол меньше.
-        const maxSteer=.62*(1-.45*Math.min(1,Math.abs(car.v)/R.maxSpeed));
+        const maxSteer=.62*(1-.45*Math.min(1,Math.abs(car.v)/R.maxSpeed))*(1-.16*softness);
         const target=steerIn*maxSteer;
         car.steer+=(target-car.steer)*Math.min(1,dt*(Math.abs(target)<Math.abs(car.steer)?8:4.5));
         if(Math.abs(car.v)<.01){car.yawRate=0;return {dx:0,dz:0};}
@@ -534,7 +534,11 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         // Слезаем слева, если там свободно, иначе справа, сзади или спереди.
         const spots=[side(o.yaw,-1.6),side(o.yaw,1.6),fwd(o.yaw,-2.9),fwd(o.yaw,2.9)];
         exitAt=null;
-        for(const s of spots){const x=o.x+s.x,z=o.z+s.z;if(!wet(x,z)&&(!collision||collision.free(x,z,.3))){exitAt={x,z};break;}}
+        for(const s of spots){
+            const x=o.x+s.x,z=o.z+s.z;
+            if(Math.abs(x)>limit||Math.abs(z)>limit||wet(x,z))continue;
+            if(!collision||collision.free(x,z,.3)){exitAt={x,z};break;}
+        }
         if(!exitAt){message('Здесь негде слезть. Отъедь на свободное место.');return;}
         blade?.stop(cur);
         finishTracks();
@@ -744,10 +748,13 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             for(let i=0;i<steps;i++){
                 const step=drive(dt/steps,throttle,steer,pedals.hand);
                 moved.dx+=step.dx;moved.dz+=step.dz;
-                wheelTravel+=Math.sign(car.v)*Math.hypot(step.dx,step.dz);
+                const distance=Math.hypot(step.dx,step.dz);
+                wheelTravel+=Math.sign(car.v)*distance;
+                // Follow each arc segment and gear change. Sampling only at
+                // frame end cut corners and delayed grip changes at low FPS.
+                ruts(dt/steps,distance);
             }
             spinWheels(wheelTravel);
-            ruts(dt,Math.hypot(moved.dx,moved.dz));
             // Подсказка: стоя на месте трактор не поворачивает.
             if(steer&&!throttle&&Math.abs(car.v)<.05){steerIdle+=dt;if(steerIdle>1.2&&!steerTold){steerTold=true;message('Трактор поворачивает только на ходу: жми «Газ» и руль вместе.');}}else steerIdle=0;
             const push=Math.abs(car.v)<R.maxSpeed*.95&&throttle?Math.abs(throttle):0;

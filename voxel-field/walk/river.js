@@ -328,6 +328,11 @@ const sandSurfaceShader=`
     uniform sampler2D sandAtlas;
     uniform sampler2D sandMask;
     vec2 sandMirror(vec2 p){return 1.-abs(mod(p,2.)-1.);}
+    vec2 shoreMix(vec2 p,float h,vec2 edgeUV,float blend){
+        float margin=h-1.65-.70*sin(p.y*.122+p.x*.16)-.45*sin(p.y*.29-p.x*.27)-.17*sin(p.y*.91+p.x*.47);
+        vec2 wild=clamp(vec2((margin+1.5)/3.,(h+.45)/1.45),0.,1.);
+        return mix(texture2D(sandMask,edgeUV).rg,wild,blend);
+    }
     vec3 sandTile(vec2 slot,vec2 local){
         vec2 uv=(slot+mix(vec2(.006),vec2(.994),clamp(local,0.,1.)))*vec2(.5,.25);
         return texture2D(sandAtlas,vec2(uv.x,1.-uv.y)).rgb;

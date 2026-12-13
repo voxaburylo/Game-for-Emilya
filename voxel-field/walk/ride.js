@@ -6,7 +6,7 @@ const rideKinds={
 };
 // Дорога под колёсами: по асфальту, плитке и доскам быстрее всего, по грунтовке и тропе тяжелее,
 // по траве ещё медленнее, в лесной чаще совсем трудно.
-const rideSurface={stone:1,wood:1,gravel:.85,dirt:.72,carpet:.9,trail:.75,grass:.58,thicket:.42};
+const rideSurface={stone:1,wood:1,gravel:.85,dirt:.72,carpet:.9,trail:.75,grass:.58,sand:.48,thicket:.42};
 function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop}){
     const key='riverside.walk.ride.v1';
     const state={owned:{},riding:null};
@@ -20,6 +20,7 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         let kind=globalThis.walkAmbience?.surfaceAt?.(x,z)||'grass';
         if(kind==='grass'){
             if(field?.trailDistance&&field.trailDistance(x,z)<1.3)kind='trail';
+            else if(field?.height&&typeof sandMargin==='function'&&sandMargin(x,z,field.height(x,z))<0)kind='sand';
             else if(field?.groveMask&&field.groveMask(x,z)>.35)kind='thicket';
         }
         return kind;
@@ -205,7 +206,10 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         if(state.riding)bar.querySelector('span').textContent=(state.riding==='bike'?'🚲 ':'🛴 ')+rideKinds[state.riding].name;
     }
     refresh();
-    if(state.riding)model(state.riding).visible=true;
+    if(state.riding){
+        roadName=surfaceAt(lastX,lastZ);road=rideSurface[roadName]??.6;
+        model(state.riding).visible=true;
+    }
     return {
         get riding(){return state.riding;},
         get braking(){return !!state.riding&&(space||brakePointer!==null);},
@@ -214,7 +218,12 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         gait(){
             const k=rideKinds[state.riding];if(!k)return null;
             const fit=typeof Skills!=='undefined'?Skills.bonus('sport'):1,f=road*fit;
-            return {grade:Math.sin(pitch),drag:k.drag,acceleration:k.acceleration,turnRate:k.turnRate,walk:k.walk*Math.max(.75,f),run:Math.max(2.2,k.run*f)};
+            // Surface transitions are smoothed by update(). Loose soil slows
+            // a free wheel, but also gives less grip for braking and steering.
+            const loose=1-road;
+            return {grade:Math.sin(pitch),drag:k.drag*(1+.8*loose),
+                acceleration:k.acceleration*(1-.62*loose),brake:9*(1-.42*loose),
+                turnRate:k.turnRate*(1-.5*loose),walk:k.walk*Math.max(.75,f),run:Math.max(2.2,k.run*f)};
         },
         get road(){return roadName;},
         pose(){return rideKinds[state.riding]?.pose||'idle';},

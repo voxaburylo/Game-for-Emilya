@@ -67,7 +67,7 @@ function residentMotion(){
         if(ride && remaining===null){
             const previous=Math.hypot(vx,vz);
             if(globalThis.walkRide.braking){
-                const speed=Math.max(0,previous-9*dt);
+                const speed=Math.max(0,previous-(ride.brake??9)*dt);
                 const ratio=previous>0?speed/previous:0;
                 vx*=ratio;vz*=ratio;travel=0;
                 return;
@@ -161,7 +161,10 @@ function bindWalkStick(onStart,onStop){
         const r=pad.getBoundingClientRect();
         centerX=r.left+r.width/2;centerY=r.top+r.height/2;
         radius=Math.max(1,(Math.min(r.width,r.height)-stick.offsetWidth)/2);
-        pointer=e.pointerId;pad.setPointerCapture(pointer);move(e);
+        // A delayed pointerdown can arrive after the touch has ended.
+        try{pad.setPointerCapture(e.pointerId);}
+        catch(error){if(error.name==='NotFoundError')return;throw error;}
+        pointer=e.pointerId;move(e);
     };
     pad.onpointermove=move;
     pad.onpointerup=pad.onpointercancel=pad.onlostpointercapture=finish;
@@ -246,21 +249,26 @@ function ridgeCamera(ground){
 // «гоняться» за жителем. После свайпа ждёт немного и только потом подстраивается.
 // Чем быстрее движение (бег, велосипед), тем охотнее поворот.
 function chaseCamera(){
-    let delay=0,lean=0;
-    function pause(){delay=1.4;lean=0;}
+    // Freeze the control axes for one uninterrupted stride. Feeding the
+    // automatic yaw back into a held diagonal stick steers in a circle.
+    let delay=0,lean=0,basis=null;
+    function pause(){delay=1.4;lean=0;basis=null;}
     function update(yaw,stepX,stepZ,dt,touching){
         if(touching)pause();
         if(delay>0){delay=Math.max(0,delay-dt);return yaw;}
         const distance=Math.hypot(stepX,stepZ),speed=dt?distance/dt:0;
         // Плавно включаемся: стоит — 0, идёт — до 1 за ~0.6 с.
         lean+=((speed>.3?1:0)-lean)*(-Math.expm1(-dt*(speed>.3?1.8:6)));
-        if(speed<=.3||lean<.01)return yaw;
-        let diff=Math.atan2(stepX,stepZ)-yaw;diff=Math.atan2(Math.sin(diff),Math.cos(diff));
-        const facing=Math.max(0,Math.cos(diff));            // 1 — от камеры, 0 — боком или к камере
+        if(speed<=.3){basis=null;return yaw;}
+        basis??=yaw;
+        const forward=stepX*Math.sin(basis)+stepZ*Math.cos(basis);
+        const side=stepX*Math.cos(basis)-stepZ*Math.sin(basis);
+        const facing=clamp(forward/distance,0,1);
+        const target=basis+clamp(Math.atan2(side,forward),-.40,.40);
         const rate=.9*facing*lean*Math.min(1.6,.55+speed/3.2);
-        return yaw+diff*(-Math.expm1(-dt*rate));
+        return yaw+(target-yaw)*(-Math.expm1(-dt*rate));
     }
-    return {update,pause,heading:yaw=>yaw};
+    return {update,pause,heading:yaw=>basis??yaw};
 }
 
 // Once two contacts meet, the whole gesture belongs to the camera until
@@ -276,8 +284,9 @@ function bindScenePointers(canvas, single, orbit){
     }
     canvas.onpointerdown=e=>{
         if(contacts.has(e.pointerId))return;
+        try{canvas.setPointerCapture(e.pointerId);}
+        catch(error){if(error.name==='NotFoundError')return;throw error;}
         contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
-        canvas.setPointerCapture(e.pointerId);
         if(contacts.size===1&&!cameraGesture)single.down(e);
         else if(!cameraGesture){cameraGesture=true;single.cancel();}
     };
@@ -729,11 +738,16 @@ async function play() {
         return mapWalk(world,earth,poses);
     }
     enableLegacySkinning(THREE,renderer);
-    let lost=false;
+    let lost=false,gpuWarm;
+    function stopGraphics(message){
+        lost=true;
+        clearTimeout(slowStart);
+        gpuWarm?.stop();
+        recovery(message);
+    }
     renderer.domElement.addEventListener('webglcontextlost',event=>{
         event.preventDefault();
-        lost=true;
-        recovery('Прервана работа 3D. Перезапустите игру или откройте карту.');
+        stopGraphics('Прервана работа 3D. Перезапустите игру или откройте карту.');
     },{once:true});
     const graphics=attachRenderQuality(renderer,host,mobile);
     globalThis.walkEconomy=()=>graphics.economy;
@@ -882,12 +896,19 @@ async function play() {
             float snow=smoothstep(43.,54.,terrainPoint.y+weathering*4.)*(1.-incline);
             groundColor=mix(groundColor,vec3(.81,.84,.83),snow);
 `;
+    // Expanded home plots and streamed chunks share the same five-metre
+    // transition. Mirror the colour map so its last texel never stretches.
     const wildGroundShader=()=>`
+            vec2 span=vec2(${valley.width-1}.0,${valley.depth-1}.0);
+            vec2 edge=clamp(valleyUV,0.,1.);
+            float blend=smoothstep(0.,5.,length((valleyUV-edge)*span));
 ${terrainRock}
 ${groveShader}
-            float height=terrainPoint.y-${riverLevel.toFixed(2)};
-            float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
-            diffuseColor.rgb=riverSand(groundColor,soilXZ,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.));`;
+            groundColor=mix(texture2D(map,sandMirror(vec2(valleyUV.x,1.-valleyUV.y))).rgb,groundColor,blend);
+            vec2 shore=shoreMix(soilXZ,terrainPoint.y-${riverLevel.toFixed(2)},edge,blend);
+            diffuseColor.rgb=riverSand(groundColor,soilXZ,shore);
+            turfMask=smoothstep(.38,.82,shore.r)*mix(1.,(1.-stone)*(1.-snow),blend);
+            reliefWeight=mix(1.,(1.-.84*grove)*smoothstep(.9,1.5,trail),blend);`;
     land.material.onBeforeCompile=shader=>{
         shader.uniforms.sandAtlas={value:sandAtlas};shader.uniforms.sandMask={value:sandMask};
         shader.uniforms.soilArt={value:soilArt};shader.uniforms.soilStroke={value:soilStroke};
@@ -897,19 +918,19 @@ ${groveShader}
         shader.vertexShader='attribute float soilChurn;varying float disturbedDepth;varying vec2 soilXZ;varying float landY,landIncline,landCliff;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;disturbedDepth=soilChurn;landY=position.y;landIncline=1.-normal.y;landCliff=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
         shader.fragmentShader=trailSurfaceShader+riverSandShader+cliffShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D bedMap;varying vec2 soilXZ;varying float landY,landIncline,landCliff;uniform sampler2D forestFloor;const vec3 meadowMean=vec3(.157,.261,.072);\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
-            float turfMask;
+            float turfMask,reliefWeight=1.;
             vec2 valleyUV=(soilXZ-vec2(${vx0.toFixed(1)},${vz0.toFixed(1)}))/vec2(${(valley.width-1).toFixed(1)},${(valley.depth-1).toFixed(1)});
             if(any(notEqual(valleyUV,clamp(valleyUV,0.,1.)))){
                 // Усадьба в районе: та же земля, что и в лесу вокруг (как outsideMaterial).
                 vec3 terrainPoint=vec3(soilXZ.x,landY,soilXZ.y);float incline=landIncline,cliffSide=landCliff;
 ${wildGroundShader()}
-                            turfMask=smoothstep(.38,.82,clamp((margin+1.5)/3.,0.,1.))*(1.-stone)*(1.-snow);
             }else{
                 vec2 shore=texture2D(sandMask,vec2(vMapUv.x,1.-vMapUv.y)).rg;
                 diffuseColor.rgb=riverSand(diffuseColor.rgb,soilXZ,shore);
                 turfMask=smoothstep(.38,.82,shore.r);
             }
 ${paint.shader}
+            lawnBump*=reliefWeight;
 ${groundDetailShader.replace('grit*.62','grit*.30')}
             vec2 cell=soilXZ-vec2(${x0.toFixed(1)},${z0.toFixed(1)});
             vec2 maskUV=(floor(cell)+.5)/vec2(${width}.0,${depth}.0);
@@ -1296,21 +1317,11 @@ ${trailDistanceShader}
             '#include <begin_vertex>\nterrainPoint=position;incline=1.-normal.y;cliffSide=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
         shader.fragmentShader=trailSurfaceShader+riverSandShader+cliffShader+'uniform sampler2D forestFloor,paint_dirt;const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             vec2 soilXZ=terrainPoint.xz;
-            vec2 span=vec2(${valley.width-1}.0,${valley.depth-1}.0);
-            vec2 homeUV=(soilXZ-vec2(${vx0},${vz0}))/span;
-            vec2 edge=clamp(homeUV,0.,1.);
-            float blend=smoothstep(0.,5.,length((homeUV-edge)*span));
-${terrainRock}
-${groveShader}
-            groundColor=mix(texture2D(map,sandMirror(vec2(homeUV.x,1.-homeUV.y))).rgb,groundColor,blend);
-            float height=terrainPoint.y-${riverLevel.toFixed(2)};
-            float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
-            vec2 shore=mix(texture2D(sandMask,edge).rg,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.),blend);
-            diffuseColor.rgb=riverSand(groundColor,soilXZ,shore);
-            // Match the home mesh at blend=0, including the normal perturbation.
-            float turfMask=smoothstep(.38,.82,shore.r)*mix(1.,(1.-stone)*(1.-snow),blend);
+            vec2 valleyUV=(soilXZ-vec2(${vx0},${vz0}))/vec2(${valley.width-1}.0,${valley.depth-1}.0);
+            float turfMask,reliefWeight;
+${wildGroundShader()}
 ${paint.lawnShader}
-            float turf=green*mix(1.,(1.-.84*grove)*smoothstep(.9,1.5,trail),blend);
+            float turf=green*reliefWeight;
 ${groundDetailShader.replace('grit*.62','grit*.30')}
         `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
             vec2 meadowSlope=(lawnRelief.rg*2.-1.)*turf*.85;
@@ -2067,7 +2078,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const body=createBodyPhysics({floor,steps:()=>furniture.steps?.()||[]});
     globalThis.walkBody=body;
     function frame(now) {
-        if(lost)return;
+        // A context can become invalid one frame before the DOM loss event.
+        if(lost||renderer.getContext().isContextLost())return;
         // Keep network, timers and NPCs moving at 10 Hz behind the fishing scene.
         // Leave last untouched so the next simulation step covers skipped frames.
         if(globalThis.FishingGame?.open_&&last&&now-last<100){
@@ -2386,7 +2398,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(grassRevision!==earth.revision+':'+earth.terrainRevision){grassRevision=earth.revision+':'+earth.terrainRevision;grassBlades.forget();}
         grassBlades.update(fc.x,fc.z,driving);
         if(driving&&earth.rutDepth.size)grassBlades.flatten(p.x,p.z);
-        scatter.update(fc.x,fc.z,graphics.economy,grassRevision,driving);
+        scatter.update(fc.x,fc.z,graphics.economy,grassRevision,driving,furniture.items);
         diag?.mark('grass');
         if(cast){
             fishHeading=Math.atan2(cast.x-p.x,cast.z-p.z);
@@ -2452,7 +2464,10 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(!worldPaused){
             diag?.mark('camera');
             drawWorld();
-            checkTerrain();
+            if(!checkTerrain()){
+                stopGraphics('Не удалось отобразить землю в 3D. Повторите запуск или откройте карту.');
+                return;
+            }
             diag?.frame();
         }
         requestAnimationFrame(frame);
@@ -2460,12 +2475,15 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     if(lost)return;
     // Build the video card's programs and copy the pictures now, behind the loading
     // screen, instead of freezing the first seconds of play (gpu-warm.js).
-    const gpuWarm=createGpuWarm(THREE,renderer,scene,camera);
+    gpuWarm=createGpuWarm(THREE,renderer,scene,camera);
     stage.textContent='Готовим картинку…';
-    camera.updateMatrixWorld();await gpuWarm.now();gpuWarm.start();
+    camera.updateMatrixWorld();await gpuWarm.now();
     clearTimeout(slowStart);
     if(lost)return;
-    frame(performance.now());statusBox.hidden=true;
+    gpuWarm.start();
+    frame(performance.now());
+    if(lost)return;
+    statusBox.hidden=true;
     // Новичок сначала выбирает участок. У кого участок уже есть, тот сразу у своего дома.
     // Если сервер участков пока не ответил (нет интернета), не предлагаем «новый» участок:
     // ждём ответа и тогда ставим к дому или открываем выбор.

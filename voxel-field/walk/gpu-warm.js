@@ -89,5 +89,6 @@ function createGpuWarm(THREE,renderer,scene,camera){
     }
     let timer=0;
     function start(){if(!timer)timer=setInterval(background,2000);}
-    return {now,start,background};
+    function stop(){clearInterval(timer);timer=0;}
+    return {now,start,stop,background};
 }
