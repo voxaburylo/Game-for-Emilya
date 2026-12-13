@@ -9,7 +9,10 @@ module.exports=async function check(req,res){
   res.setHeader('X-Frame-Options','DENY')
   if(req.headers['sec-fetch-mode'] && req.headers['sec-fetch-mode']!=='navigate') return fail(403,'Open directly')
   if(req.method!=='GET') return fail(405,'GET only')
-  if(!FORSAGE_CHECK_PASSWORD || FORSAGE_CHECK_PASSWORD.length<32) return fail(503,'Set FORSAGE_CHECK_PASSWORD (32+ random ASCII characters)')
+  if(!FORSAGE_CHECK_PASSWORD) return fail(503,'Set FORSAGE_CHECK_PASSWORD')
+  const appleFormat=/^(?=.*[A-Z])(?=.*[a-z])(?=.*[0-9])[A-Za-z0-9]{6}(?:-[A-Za-z0-9]{6}){2}$/
+  if(FORSAGE_CHECK_PASSWORD.length<32 && !appleFormat.test(FORSAGE_CHECK_PASSWORD))
+    return fail(503,'Use an iPhone generated password (6-6-6) or 32+ random characters')
   const expected='Basic '+Buffer.from('dot:'+FORSAGE_CHECK_PASSWORD).toString('base64')
   if(!timingSafeEqual(hash(req.headers.authorization||''),hash(expected))){
     res.setHeader('WWW-Authenticate','Basic realm="Forsage"')
