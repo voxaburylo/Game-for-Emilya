@@ -2,7 +2,7 @@
 // Окно зверя: коснись зверя — видно, кто это, что он чувствует и чем занят.
 // Можно угостить едой из рюкзака, погладить, приручить, дать имя,
 // попросить ждать или идти за тобой. Мозг зверей — в wildlife.js.
-function createAnimalCare({wildlife,earth,message,point}){
+function createAnimalCare({wildlife,earth,message,point,visit}){
     // угостить или погладить можно с 3 м плюс размер зверя (до лошади — около 4 м)
     const reach=a=>3+a.spec.body;
     const css=document.createElement('style');css.textContent=`
@@ -62,12 +62,12 @@ function createAnimalCare({wildlife,earth,message,point}){
             const names={come:'Ко мне',stay:'Жди',trick:wildlife.trickName(a)};
             html+='<div class="skills">'+wildlife.commands.filter(c=>names[c]).map(c=>`<span>${names[c]}</span><i><b style="width:${Math.round(a.skills[c]*100)}%"></b></i>`).join('')+'</div><small>Чем чаще даёшь команду и угощаешь сразу после, тем лучше слушается.</small>';
         }
-        if(!close&&!a.tamed)html+=`<p><small>Подойди ближе. Иди шагом и остановись рядом: если стоять спокойно, зверь подойдёт сам. Бег пугает.</small></p>`;
+        if(!close&&!a.tamed)html+=`<p><small>Выбери угощение, чтобы подойти. Если стоять спокойно, зверь подойдёт сам. Бег пугает.</small></p>`;
         if(naming){
             html+=`<div class="row"><input data-care="name" maxlength="24" placeholder="Имя" value="${a.name}"><button type="button" class="ok" data-care="save-name">Готово</button></div>`;
         }else{
             html+='<div class="row">';
-            for(const id of owned.slice(0,3))html+=`<button type="button" data-care="feed" data-food="${id}" ${close?'':'disabled'}>Угостить: ${label(id).toLowerCase()} · ${have(id)}</button>`;
+            for(const id of owned.slice(0,3))html+=`<button type="button" data-care="feed" data-food="${id}">Угостить: ${label(id).toLowerCase()} · ${have(id)}</button>`;
             if(!owned.length)html+=`<button type="button" disabled>Нет подходящей еды</button>`;
             html+=`<button type="button" data-care="pet" ${close?'':'disabled'}>Погладить</button>`;
             if(!a.tamed&&a.kind.tame&&a.trust>=100)html+=`<button type="button" class="ok" data-care="tame" ${close?'':'disabled'}>Приручить</button>`;
@@ -87,8 +87,12 @@ function createAnimalCare({wildlife,earth,message,point}){
         if(act==='close')return close();
         if(act==='feed'){
             const id=b.dataset.food;
-            if(!a.kind.food[id]||!spend(id))message('Этой еды нет в рюкзаке.');
-            else message(wildlife.feed(a,id));
+            close();
+            visit.start(a,.65+a.spec.body,()=>{
+                if(!a.kind.food[id]||!spend(id))return message('Этой еды нет в рюкзаке.');
+                message(wildlife.feed(a,id));
+            },()=>!a.sleeping&&wildlife.animals.includes(a));
+            return;
         }
         if(act==='pet')message(wildlife.pet(a));
         if(act==='tame')message(wildlife.tame(a,hero));
@@ -126,4 +130,49 @@ function createAnimalCare({wildlife,earth,message,point}){
         clock+=dt;if(clock>.4&&!naming){clock=0;render();}
     }
     return {tap,update,close,get open(){return chosen;}};
+}
+// Keep a single walking target. Spend food only at the hand-off in the reach animation.
+function createAnimalVisit({position,walk,stop,current,free,prepare,message}){
+    let job=null;
+    function cancel(note){
+        if(!job)return;
+        if(current()===job.goal)stop();
+        job=null;
+        if(note)message(note);
+    }
+    function approach(){
+        const p=position(),a=job.subject;
+        const start=Math.atan2(p.x-a.x,p.z-a.z);
+        for(const turn of [0,1,-1,2,-2,3,-3,4]){
+            const angle=start+turn*Math.PI/4;
+            const x=a.x+Math.sin(angle)*job.reach,z=a.z+Math.cos(angle)*job.reach;
+            if(!free(x,z))continue;
+            job.goal=walk(x,z);job.next=job.age+.45;return;
+        }
+        cancel('Здесь не подойти. Попробуй с другой стороны.');
+    }
+    function start(subject,reach,give,valid=()=>true){
+        cancel();prepare();
+        job={subject,reach,give,valid,age:0,pose:0,done:false,goal:null,next:0};
+        message('Подхожу с угощением…');
+    }
+    function update(dt,interrupted){
+        if(!job)return;
+        const j=job,a=j.subject,p=position();
+        if(interrupted||current()&&current()!==j.goal||!j.valid())return cancel();
+        j.age+=dt;
+        const dx=a.x-p.x,dz=a.z-p.z,d=Math.hypot(dx,dz);
+        if(!j.done&&d>j.reach+.16){
+            if(j.age>16||d>55)return cancel('Не получилось подойти. Еда осталась у тебя.');
+            j.pose=0;
+            if(j.age>=j.next&&(!current()||Math.hypot(j.goal.x-a.x,j.goal.z-a.z)>j.reach+.35))approach();
+            return;
+        }
+        if(j.goal&&current()===j.goal)stop();
+        j.pose+=dt;
+        if(!j.done&&j.pose>=.65){j.done=true;j.give();}
+        if(j.pose>=1.35){cancel();return;}
+        return {yaw:Math.atan2(dx,dz)+Math.PI,phase:j.pose/1.35};
+    }
+    return {start,cancel,update,waiting:a=>job?.subject===a&&!job.done};
 }

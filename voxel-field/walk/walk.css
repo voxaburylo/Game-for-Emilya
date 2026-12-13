@@ -128,3 +128,57 @@ body.bm-open #home-pick-chip{display:none}
 body:has(#world-diagnostics:not([hidden])) #frame-stats,
 body:has(#life-menu[open],#landscape-menu:not([hidden]),#build-bar:not([hidden]),#furn-shelf:not([hidden]),#furn-bar:not([hidden]),#goals-panel:not([hidden]),#hero-panel:not([hidden]),dialog[open],#fishing-game) :is(#world-diagnostics,#frame-stats),
 body.bm-open :is(#world-diagnostics,#frame-stats){display:none!important}
+
+html body #wall-view:not([hidden]){
+    position:fixed;z-index:6;top:calc(var(--hud-top) + 58px)!important;right:var(--hud-right);
+    white-space:normal!important;text-align:center;width:var(--hud-col);line-height:1.1;font-size:13px;font-weight:700;padding:4px 9px;
+}
+html body #wall-view[hidden]{display:none!important}
+html body #build-camera:not([hidden]){top:calc(var(--hud-top) + 108px)!important}
+html body:has(#wall-view[hidden]) #build-camera:not([hidden]){top:calc(var(--hud-top) + 58px)!important}
+html body #top-chips>:is(#friends-open,#district-chip,#net-badge),html body #litter-bag{display:none!important}
+html body #life-menu #walk-shortcuts:not(:empty){
+    display:grid;grid-column:1/-1;order:-1;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;
+    padding-bottom:8px;border-bottom:1px solid var(--ui-line);
+}
+html body #life-menu #walk-shortcuts button{
+    justify-content:center;min-width:0;text-align:center;gap:4px;line-height:1.2;
+    background:#e7f1e8;border:1px solid #cbdccd;font-size:13px;min-height:44px;padding:5px;
+    overflow-wrap:anywhere;--icon-size:28px;
+}
+#walk-shortcuts button:last-child:nth-child(odd){grid-column:1/-1}
+/* Mobile walk mode reserves just the first row. Building keeps its tools on the right. */
+body #build-camera #fold-camera{display:none}
+@media (max-width:760px), (max-height:500px) and (pointer:coarse) {
+    body:has(#life-menu[open],#build-review:not([hidden])) :is(#wall-view,#build-camera){display:none!important}
+    body:has(#wall-view[hidden]){--wall-gap:0px}
+    html body #build-camera:not([hidden]){
+        --camera-y:calc(var(--hud-top) + 58px + var(--wall-gap,50px));
+        top:var(--camera-y)!important;
+        max-height:calc(100dvh - var(--camera-y) - 10px - env(safe-area-inset-bottom));overflow-y:auto;
+    }
+    body #build-camera #fold-camera{display:flex;grid-column:1/-1;min-height:44px;font-size:14px}
+    #build-camera #fold-camera[aria-expanded=false]~button{display:none}
+    body #world-diagnostics:not([open]),body #frame-stats{
+        left:max(10px,env(safe-area-inset-left));top:calc(max(10px,env(safe-area-inset-top)) + 52px);
+        font-size:12px;border-radius:12px;
+    }
+    body:has(#health-badge:not([hidden]),#home-pick-chip:not([hidden])) :is(#frame-stats,#world-diagnostics:not([open])){display:none}
+    html body #life-hud #family-bar{gap:7px!important;padding:6px 10px!important}
+}
+@media (max-width:410px){
+    html body #gardening #design[data-art]{padding:6px 8px!important;font-size:13px!important;--icon-size:20px}
+    html body #life-hud #wallet{font-size:14px;padding-left:6px}
+    html body #life-hud #family-bar{padding:5px 7px!important;gap:5px!important}
+    html body #family-bar #xp{width:40px}
+}
+@media (max-width:365px){
+    html body #gardening #design[data-art]{font-size:0!important;gap:0;width:44px;--icon-size:26px;justify-content:center}
+    html body #life-menu>div.kid-grid.life-card{grid-template-columns:repeat(3,minmax(0,1fr))!important;width:calc(100vw - 20px)!important;box-sizing:border-box}
+    html body #life-menu>div.kid-grid.life-card>:is(button,a)[data-art]{width:100%!important;min-width:0}
+}
+
+body:has(#animal-panel:not([hidden]),#pet-panel:not([hidden]),#farm-panel:not([hidden]),#build-review:not([hidden])) :is(#world-diagnostics,#frame-stats){display:none!important}
+
+/* Rewards must not cover the controls while a tool is active. */
+body:has(#build-bar:not([hidden]),#build-review:not([hidden]),#animal-panel:not([hidden]),#pet-panel:not([hidden]),#farm-panel:not([hidden])) #quest-toast{display:none!important}

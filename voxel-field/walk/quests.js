@@ -72,7 +72,7 @@ const questChains=[
         {title:'Разнеси письма',hint:'Доска объявлений на площади → «Разнести письма».',count:'letters',need:1,coins:20,xp:20},
         {title:'Побывай в 4 зданиях города',hint:'Пекарня, офис, больница, школа…',count:'insides',need:4,coins:25,xp:25}]},
     {id:'house',icon:'🏠',name:'Свой дом',steps:[
-        {title:'Поставь крышу',hint:'Крыша появляется сама над закрытой комнатой: замкни стены.',count:'roof',need:1,coins:20,xp:20,open:'building'},
+        {title:'Поставь крышу',hint:'Стройка → Крыша. Выбери форму и цвет, коснись пола и нажми «Поставить».',count:'roof',need:1,coins:20,xp:20,open:'roofs'},
         {title:'Построй ещё 8 стен',hint:'Вторая комната: Стройка → «Комната» или стены по одной.',count:'walls',need:8,coins:25,xp:25,open:'building'},
         {title:'Обставь кухню: 3 предмета',hint:'Предметы → Мебель → Кухня.',count:'furn:Кухня',need:3,coins:20,xp:20},
         {title:'Обставь спальню: 3 предмета',hint:'Предметы → Мебель → Спальня.',count:'furn:Спальня',need:3,coins:20,xp:20},
@@ -201,7 +201,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         case 'inCity':return district==='Центр'?1:0;
         case 'districts':return state.visited.length;
         case 'insides':return state.insides.length;
-        case 'roof':return find('roof-view')&&!find('roof-view').hidden?1:0;
+        case 'roof':return earth.hasRoof?1:0;
         case 'horseTrust':return animals().filter(a=>a.type==='horse').reduce((s,a)=>s+a.trust,0);
         case 'horseTamed':return animals().some(a=>a.type==='horse'&&a.tamed)?1:0;
         case 'tamed':return animals().filter(a=>a.tamed).length;

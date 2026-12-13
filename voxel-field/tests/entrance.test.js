@@ -78,3 +78,57 @@ test('Снос, отмена и повтор сохраняют общую ст�
     assert.equal(f.items.length,1);
     assert.equal(earth.family.coins,balance+82);
 });
+
+test('Крыша ставится на выбранную замкнутую комнату, снимается и восстанавливается',()=>{
+    const {ctx,earth:e,records}=setup();
+    for(const x of [0,1])e.landscape.set(x+',0',{x,z:0,type:'foundation',deck:6});
+    const wall=(x,z,axis)=>e.walls.set(ctx.wallKey(x,z,axis),{x,z,axis,deck:6,material:'brick'});
+    for(const x of [0,1]){wall(x,0,'x');wall(x,1,'x');wall(x,0,'z');}
+    assert.ok(e.placeRoof(1,0,'roof:hip:red').reason);
+    wall(2,0,'z');
+    const scene=new THREE.Scene();
+    vm.runInContext(fs.readFileSync(path.join(WALK,'roof.js'),'utf8'),ctx);
+    const r=ctx.createRoofs({...THREE,TextureLoader:class{load(){return new THREE.Texture();}}},scene,e);
+    const group=scene.getObjectByName('roofs');
+    r.update(true);assert.equal(group.children.length,0);
+    assert.equal(e.placeRoof(0,0,'roof:hip:red').count,1);
+    r.update();assert.equal(group.visible,false);
+    r.update(true);assert.equal(group.children.length,1);
+    assert.equal(e.foundationAt(1,0).roof,undefined);
+    assert.equal(e.placeRoof(1,0,'roof:gable:blue').count,1);
+    r.update(true);assert.equal(group.children.length,2);
+    assert.equal(e.placeRoof(1,0,'roof:flat:green').count,1);
+    r.update(true);assert.equal(group.children.length,2);
+    e.placeRoof(0,0,'roof:remove');r.update(true);assert.equal(group.children.length,1);
+    e.replayBuild();r.update(true);assert.equal(group.children.length,2);
+    e.replayBuild(true);r.update(true);assert.equal(group.children.length,1);
+    const load=()=>ctx.forestEarth({x:-6,z:-6,width:14,depth:14,plants:[],heights:Array(196).fill(10)});
+    const restored=load();
+    assert.equal(restored.foundationAt(1,0).roof,'roof:flat:green');
+    assert.equal(restored.foundationAt(0,0).roof,null);
+    const key='riverside.walk.earth.v1',old=JSON.parse(records.get(key));
+    delete old.roofVersion;for(const c of old.landscape)delete c.roof;
+    records.set(key,JSON.stringify(old));
+    records.set('riverside.walk.roofStyle',JSON.stringify({style:'gable',color:'sand'}));
+    assert.equal(load().foundationAt(0,0).roof,'roof:gable:sand');
+});
+
+test('Кормление требует подхода, тратит одну порцию и отменяется движением',()=>{
+    const ctx=vm.createContext({});
+    vm.runInContext(fs.readFileSync(path.join(WALK,'animal-care.js'),'utf8'),ctx);
+    const p={x:0,z:0},a={x:4,z:0};
+    let food=3,target=null;
+    const visit=ctx.createAnimalVisit({position:()=>p,current:()=>target,walk:(x,z)=>target={x,z},
+        stop:()=>target=null,free:()=>true,message(){},prepare(){}});
+    const start=()=>visit.start(a,1,()=>food--);
+    start();visit.update(.1,false);assert.ok(target);assert.equal(food,3);
+    visit.update(.1,true);assert.equal(target,null);assert.equal(food,3);
+    start();visit.update(.1,false);Object.assign(p,target);
+    for(let n=0;n<5;n++)visit.update(.1,false);
+    assert.equal(food,3);
+    for(let n=0;n<20;n++)visit.update(.1,false);
+    assert.equal(food,2);
+    start();visit.update(.1,false);a.x=8;
+    for(let n=0;n<170;n++)visit.update(.1,false);
+    assert.equal(food,2);assert.equal(target,null);
+});

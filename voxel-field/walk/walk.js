@@ -386,7 +386,9 @@ async function mapWalk(world,earth,poses) {
         if(surveyHeight(world,wx,wz)<riverLevel-.5)currents.push([wx,wz]);
     }
     const input=bindWalkStick(()=>{
-        target=null;garden.cancel();fishing.interrupt();hint.hidden=true;
+        target=null;
+        if(garden.digging)garden.resumeWalk();else garden.cancel();
+        fishing.interrupt();hint.hidden=true;
     },motionState.stop);
     let tapStart=null;
     function mapPoint(e){
@@ -1444,10 +1446,18 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const orchard=createOrchard(THREE,{scene,template:templates.get('forest_oak'),ground,earth,acts,collision,
         bump:(x,z)=>treeBump.value.set(x,z,elapsed,.35),message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react,openMenu:acts.menuAt});
     globalThis.orchard=orchard;
-    const farm=createFarm(THREE,scene,{earth,ground,closeCatalog:()=>garden.closeCatalog(),
+    const visit=createAnimalVisit({
+        position:()=>resident.position,current:()=>target,
+        prepare(){garden.resumeWalk();fishing.interrupt();acts.cancel();berries.cancel();litter.cancel();mushrooms.cancel();},
+        walk(x,z){return target=new THREE.Vector3(x,ground(x,z),z);},
+        stop(){target=null;motionState.stop();},
+        free:(x,z)=>collision.free(x,z)&&floor(x,z)>riverLevel-.12,
+        message:t=>{hint.textContent=t;hint.hidden=false;}
+    });
+    const farm=createFarm(THREE,scene,{earth,ground,visit,closeCatalog:()=>garden.closeCatalog(),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Домашние питомцы: кошка и собака живут в доме (pets.js).
-    const pets=typeof createPets==='function'?createPets(THREE,scene,{earth,floor,furniture,
+    const pets=typeof createPets==='function'?createPets(THREE,scene,{earth,floor,furniture,visit,
         get collision(){return collision;},message:t=>{hint.textContent=t;hint.hidden=!t;},hero:()=>resident.position}):null;
     // The «Предметы» button doubles as «Готово» while furniture or paint panels are open.
     const designButton=document.querySelector('#design'),panelOpen=()=>furnitureOpen()||decor.active;
@@ -1469,21 +1479,19 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // Wall view, as in a house builder: walls up, cutaway (the walls between the camera
     // and a room are lowered) or all walls down.
     globalThis.loweredWalls=new Set();
-    const wallViews=[['up','▮','Стены'],['cut','◧','Срез'],['down','▁','Ниже']];
-    let wallView=localStorage.getItem('riverside.walk.wallview')||'up',wallSignature='';
-    const wallButton=document.createElement('button');wallButton.id='wall-view';wallButton.type='button';
+    let closedView=false,wallSignature='';
+    const wallButton=document.createElement('button');
+    wallButton.id='wall-view';wallButton.type='button';wallButton.hidden=true;
     document.body.append(wallButton);
-    const wallCss=document.createElement('style');wallCss.textContent=`#wall-view{position:fixed;right:max(10px,env(safe-area-inset-right));top:calc(max(10px,env(safe-area-inset-top)) + 58px);z-index:6;
-      display:flex;align-items:center;gap:6px;min-height:40px;padding:6px 12px;border-radius:12px;border:1px solid #cfd6c6;background:#fbfaf5f2;color:#24302a;font:600 14px system-ui;box-shadow:0 2px 8px #0002}
-      #wall-view b{font-size:18px;line-height:1}#wall-view[hidden]{display:none}`;
-    document.head.append(wallCss);
-    function paintWallButton(){const [,icon,label]=wallViews.find(v=>v[0]===wallView);wallButton.innerHTML=`<b>${icon}</b>${label}`;wallButton.title='Вид стен: стены целиком, срез или все стены опущены';}
-    paintWallButton();
-    wallButton.onclick=()=>{
-        wallView=wallViews[(wallViews.findIndex(v=>v[0]===wallView)+1)%3][0];
-        localStorage.setItem('riverside.walk.wallview',wallView);paintWallButton();
-        hint.textContent=wallView==='up'?'Стены подняты.':wallView==='cut'?'Срез: стены перед комнатой опущены, видно, что внутри.':'Все стены опущены.';hint.hidden=false;
-    };
+    function previewRoom(closed){
+        closedView=closed;
+        wallButton.textContent=closed?'Закрытая комната':'Открытая комната';
+        wallButton.title=closed?'Показать интерьер':'Показать фасад и установленную крышу';
+        wallButton.setAttribute('aria-pressed',String(closed));
+    }
+    previewRoom(false);
+    wallButton.onclick=()=>previewRoom(!closedView);
+    document.addEventListener('room-preview',e=>previewRoom(e.detail));
     // Камера стройки (12.12.2026, «чтобы было удобно»):
     //  кнопки справа — ⟲ ⟳ повернуть на 45°, угол (сбоку → под углом → сверху), ⌂ к дому, ✋ двигать пальцем;
     //  компьютер — правая кнопка мыши крутит и наклоняет, средняя (или пробел + левая) двигает,
@@ -1507,6 +1515,19 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     camPanel.innerHTML=`<button type="button" data-cam="left" title="Повернуть влево (Q)" aria-label="Повернуть камеру влево">${camIcon.left}</button><button type="button" data-cam="right" title="Повернуть вправо (E)" aria-label="Повернуть камеру вправо">${camIcon.right}</button>`+
         `<button type="button" data-cam="top" class="bc-wide" title="Угол камеры (R)" aria-label="Угол камеры"></button>`+
         `<button type="button" data-cam="home" title="К дому (H)" aria-label="Камера к дому">${camIcon.home}</button><button type="button" data-cam="pan" aria-pressed="false" title="Двигать камеру пальцем" aria-label="Двигать камеру пальцем">${camIcon.pan}</button>`;
+    const foldCamera=document.createElement('button');
+    foldCamera.type='button';foldCamera.id='fold-camera';
+    function expandCamera(open){
+        foldCamera.setAttribute('aria-expanded',String(open));
+        foldCamera.textContent=open?'Камера ▴':'Камера ▾';
+    }
+    foldCamera.onclick=()=>{
+        const open=foldCamera.getAttribute('aria-expanded')!=='true';
+        if(!open&&camPan)camPanel.querySelector('[data-cam=pan]').click();
+        expandCamera(open);
+    };
+    expandCamera(false);
+    camPanel.prepend(foldCamera);
     document.body.append(camPanel);
     const camCss=document.createElement('style');camCss.textContent=`#build-camera{position:fixed;right:max(10px,env(safe-area-inset-right));top:calc(max(10px,env(safe-area-inset-top)) + 106px);z-index:6;
       display:grid;grid-template-columns:1fr 1fr;gap:5px;width:116px}#build-camera[hidden]{display:none}
@@ -1557,6 +1578,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         return Math.max(0,innerHeight-top);
     }
     function updateBuildCamera(dt){
+        if(!freeCam&&!camPanel.hidden)expandCamera(false);
         camPanel.hidden=!freeCam;
         // сдвиг запоминаем по раскрытому меню и держим всю стройку — дом не прыгает, когда меню сворачивается
         const cover=bottomCover();if(cover>keptCover||!document.getElementById('bm')?.hidden)keptCover=cover;
@@ -1585,18 +1607,19 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     }
     paintCamPanel();
     function updateWallView(){
-        const building=!document.querySelector('#landscape-menu').hidden||document.querySelector('#build-bar')?.hidden===false||panelOpen();
-        wallButton.hidden=!earth.walls.size||(!building&&wallView==='up');
+        const building=document.getElementById('build-bar')?.hidden===false;
+        const unavailable=!building||!earth.walls.size;
+        if(wallButton.hidden!==unavailable)wallButton.hidden=unavailable;
+        if(unavailable&&closedView)previewRoom(false);
         const low=globalThis.loweredWalls;low.clear();
-        if(wallView!=='up')for(const [key,w] of earth.walls){
-            if(wallView==='down'){low.add(key);continue;}
+        if(!closedView)for(const [key,w] of earth.walls){
             // lower a wall when the camera is on its outer side and a floor lies behind it
             const alongX=w.axis==='x',plane=alongX?w.z-.5:w.x-.5,cam=alongX?camera.position.z:camera.position.x;
             const side=cam>plane?-1:0;   // cell index on the far side
             const far=alongX?earth.foundationAt(w.x,w.z+side):earth.foundationAt(w.x+side,w.z);
             if(far)low.add(key);
         }
-        const signature=wallView+':'+[...low].join('|');
+        const signature=closedView+':'+[...low].join('|');
         if(signature!==wallSignature){wallSignature=signature;cottage.refreshWalls();}
     }
     const net=createNet(THREE,scene,{earth,cottage,furniture,floor,
@@ -1706,7 +1729,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             return moved(earth.wallMove(x0,z0,x1,z1),x1,z1)||moved(farm.blockMove(x0,z0,x1,z1),x1,z1)||moved(estate.blockMove(x0,z0,x1,z1),x1,z1);
         }
     });
-    const care=createAnimalCare({wildlife,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},
+    const care=createAnimalCare({wildlife,earth,visit,message:t=>{hint.textContent=t;hint.hidden=!t;},
         point(a){
             const h=heights[a.type];
             return {x:a.x+Math.sin(a.yaw)*h*.15,y:floor(a.x,a.z)+h*.55,z:a.z+Math.cos(a.yaw)*h*.15,r:Math.max(.55,a.spec.body+.35)};
@@ -1715,7 +1738,9 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const wildFeeder=typeof createWildFeeder==='function'?createWildFeeder(THREE,{furniture,wildlife,earth,message:t=>{hint.textContent=t;hint.hidden=!t;}}):null;
     wildlife.setPantry(id=>earth.quantity(id));
     const input=bindWalkStick(()=>{
-        target=null;garden.cancel();fishing.interrupt();hint.hidden=true;
+        visit.cancel();target=null;
+        if(garden.digging)garden.resumeWalk();else garden.cancel();
+        fishing.interrupt();hint.hidden=true;
     },()=>{if(!ride.riding)motionState.stop();});
     const canvas=renderer.domElement;
     function fieldPoint(e){
@@ -1768,6 +1793,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     }
     bindZoom(canvas,adjustZoom);
     function lookDown(e){
+        visit.cancel();
         // мышь в стройке: правая кнопка — крутить и наклонять, средняя или пробел + левая — двигать
         if(freeCam&&!cityDev.active&&e.pointerType==='mouse'&&(e.button===2||e.button===1||(e.button===0&&spaceHeld))){
             look={x:e.clientX,y:e.clientY,moved:99,cam:e.button===2?'orbit':'pan'};focusGoal=null;return;
@@ -1875,12 +1901,14 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const movement=movementKeys.has(e.code);
         if(!movement&&e.code!=='ShiftLeft'&&e.code!=='ShiftRight')return;
         if(!keys.has(e.code)&&!garden.building&&movement){
+            if(garden.digging)garden.resumeWalk();
             target=null;garden.cancel();fishing.interrupt();
         }
         keys.add(e.code);
     });
     window.addEventListener('keyup',e=>keys.delete(e.code));
     function stopInput(){
+        visit.cancel();
         keys.clear();look=null;spaceHeld=false;motionState.stop();
     }
     window.addEventListener('blur',stopInput);
@@ -1938,7 +1966,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const diag=graphics.diagnostics;
         diag?.begin();
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;fieldWind.update(elapsed);
-        furniture.update();syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update();net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
+        furniture.update();syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update(closedView);net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
         const f=garden.building||city.busy||freeCam?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=garden.building||city.busy||freeCam?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
@@ -1952,6 +1980,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(driving){target=null;dx=dz=0;motionState.stop();if(ride.riding)ride.dismount();}
         if(ride.braking)target=null;
         if(ride.riding&&editing){target=null;dx=dz=0;motionState.stop();}
+        const feeding=visit.update(dt,!!(f||h||editing||driving||ride.riding||city.busy||fishing.cast||globalThis.FishingGame?.open_));
         let remaining=null,leg=null;
         if(target){
             // Идём по нажатию: путь в обход мебели, стен и деревьев (collision.route).
@@ -2069,6 +2098,11 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             const thigh=person.joints?.thighl;
             if(thigh){thigh.getWorldPosition(seatProbe);resident.position.y=s.y+.13-(seatProbe.y-s.y);}
         }
+        else if(feeding){
+            const delta=feeding.yaw-resident.rotation.y;
+            resident.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*Math.min(1,dt*14);
+            person.play('harvest',24,dt,feeding.phase);
+        }
         else if(acts.pose(dt)){}
         else if(litter.picking){resident.rotation.y=litter.picking.yaw;person.play('harvest',24,dt,litter.picking.phase);}
         else if(mushrooms.picking){resident.rotation.y=mushrooms.picking.yaw;person.play('harvest',24,dt,mushrooms.picking.phase);}
@@ -2166,7 +2200,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             ripple.position.set(rx,waves.height(rx,rz,elapsed)+.025,rz);
             ripple.scale.setScalar(.14+wave*(cast?.56:1.0));ripple.material.opacity=(1-wave)*.50;
         }
-        wildlife.update(dt,p);care.update(dt,p);wildFeeder?.update(dt);
+        wildlife.update(dt,p,visit.waiting);care.update(dt,p);wildFeeder?.update(dt);
         for(const a of animals){
             if(!a.actor)continue;
             // Зверь дальше тумана всё равно не виден: не рисуем и не двигаем ему лапы (экономит силы телефона).

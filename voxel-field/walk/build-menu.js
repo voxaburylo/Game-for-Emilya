@@ -22,6 +22,10 @@
         {k:'room',name:'Комната',img:'models/foundation-white-brick.jpg',icon:'room',items:()=>pageItems('rooms')},
         {k:'foundation',name:'Фундамент',img:'models/foundation-icon.webp',contain:true,items:()=>pageItems('foundations')},
         {k:'walls',name:'Стены',img:'models/foundation-brick.webp',items:()=>pageItems('walls')},
+        {k:'roofs',name:'Крыша',img:'../ui/icons/home.webp',contain:true,items:()=>{
+            const items=pageItems('roofs');
+            return items.length?[...items.slice(0,-1),{...items.at(-1),svg:'wallX',danger:true}]:[];
+        }},
         {k:'doors',name:'Двери',img:T+'door_oak_panel.jpg',items:()=>furnItems(furn('Двери')())},
         {k:'windows',name:'Окна',img:T+'win_shutters_green.jpg',items:()=>furnItems(furn('Окна')())},
         {k:'floor',name:'Пол',img:D+'herringbone_parquet.jpg',items:()=>[
@@ -185,7 +189,7 @@
     const buildTabs=$('#build-tabs'),furnShelf=()=>$('#furn-shelf');
     const buildCatalogOpen=()=>!menu.hidden&&!!buildTabs&&!buildTabs.hidden;
     const furnShelfOpen=()=>{const s=furnShelf();return !!s&&!s.hidden;};
-    const pageToCat={rooms:'room',foundations:'foundation',walls:'walls',floors:'floor',laminate:'floor',marble:'floor',wallpaper:'wallpaper',sitework:'yard'};
+    const pageToCat={rooms:'room',foundations:'foundation',walls:'walls',roofs:'roofs',floors:'floor',laminate:'floor',marble:'floor',wallpaper:'wallpaper',sitework:'yard'};
     let wasBuild=false,wasFurn=false,queued=false;
     function sync(){
         queued=false;
@@ -287,16 +291,6 @@
     panel.addEventListener('pointercancel',()=>{swipe=null;});
     // колесо мыши крутит ряд карточек вбок
     for(const row of [itemsEl,catsEl])row.addEventListener('wheel',e=>{if(Math.abs(e.deltaY)>Math.abs(e.deltaX)&&row.scrollWidth>row.clientWidth){row.scrollLeft+=e.deltaY;e.preventDefault();}},{passive:false});
-    // Крыша прячется, пока открыто меню или ставим мебель, пол, обои (как в «Симс»), и возвращается, когда меню свёрнуто.
-    const interiorPages=new Set(['floors','laminate','marble','fl-wood','fl-tile','fl-soft','wallpaper','wp-paint','wp-paper','wp-solid']);
-    const visible=id=>{const el=document.getElementById(id);return !!el&&!el.hidden;};
-    Object.defineProperty(globalThis,'roofAway',{configurable:true,get(){
-        if(shown||visible('furn-bar')||visible('decor-bar'))return true;
-        if(['build-demolish','build-demolish-room'].some(id=>$('#'+id)?.getAttribute('aria-pressed')==='true'))return true;
-        const tool=menu.querySelector('button[data-tool][aria-pressed=true]');
-        return !!tool&&interiorPages.has(tool.closest('[data-page]')?.dataset.page);
-    }});
-    for(const [id,ic] of [['build-catalog','grid'],['build-undo','undo'],['build-redo','redo']]){const b=$('#'+id+' b');if(b)b.innerHTML=ICON[ic];}
     for(const id of ['build-demolish','build-demolish-room']){const b=$('#'+id+' b');if(b){b.innerHTML=ICON[id==='build-demolish'?'wallX':'roomX'];b.classList.add('bm-bar-big');}}
     const cat0=$('#build-catalog');if(cat0)cat0.lastChild.textContent='Меню';
     globalThis.buildMenu={get open(){return shown;},get tab(){return tab;},setTab,setCat,fold,exit:exitBuild,refresh:()=>shown&&renderItems()};
