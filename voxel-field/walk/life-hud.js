@@ -155,9 +155,9 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         if(!profile.hidden&&!phone.open&&!profile.contains(e.target)&&!toggle.contains(e.target))hidePantry();
     },true);
     document.addEventListener('keydown',e=>{
-        if(e.key!=='Escape'||phone.open)return;
+        if(e.key!=='Escape'||e.defaultPrevented||phone.open)return;
         close();goals.hidden=true;
-        if(!profile.hidden)bagBack();
+        if(!profile.hidden){e.preventDefault();bagBack();}
     });
     find('first-tool').onclick=()=>{goals.hidden=true;garden.showPage('tools');};
     find('goals-toggle').onclick=()=>{if(!find('landscape-menu').hidden)garden.closeCatalog();goals.hidden=!goals.hidden;};

@@ -67,7 +67,7 @@
     display:flex;flex-direction:column;animation:fg-up .3s ease-out;padding-bottom:env(safe-area-inset-bottom)}
 @media (min-width:900px){.fg-shop-panel{inset:auto auto 20px 50%;transform:translateX(-50%);width:780px;border-radius:24px;max-height:82%}}
 @keyframes fg-up{from{transform:translateY(40px);opacity:0}}
-.fg-shop-panel header{display:flex;align-items:center;gap:10px;padding:12px 14px 6px}
+.fg-shop-panel > header{position:static;pointer-events:auto;display:flex;flex-wrap:wrap;flex-shrink:0;align-items:center;gap:10px;padding:12px 14px 6px}
 .fg-tabs{display:flex;gap:8px;flex:1}
 .fg-tabs button{width:62px;height:62px;border-radius:18px;border:2px solid #e2dccb;background:#f3efe2;padding:4px}
 .fg-tabs button[aria-pressed="true"]{border-color:#2f7a52;background:#e1f0e3}
@@ -90,6 +90,10 @@
 .fg-count{color:#2f7a52;margin-right:6px}
 .fg-item.on .fg-price svg{color:#2f7a52}
 @media (max-width:520px){
+    .fg-shop-panel > header{gap:6px;padding:8px}
+    .fg-tabs{gap:4px}
+    .fg-tabs button{width:clamp(44px,14vw,58px);height:clamp(44px,14vw,58px)}
+    .fg-coins{font-size:16px}
     .fg-action{width:96px;height:96px}.fg-ring{width:114px!important;height:114px!important}
     .fg-btn{width:48px;height:48px}
     .fg-grid{grid-template-columns:repeat(2,1fr)}
