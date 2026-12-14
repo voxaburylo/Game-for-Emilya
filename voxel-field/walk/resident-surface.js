@@ -2,7 +2,7 @@
 // All residents share atlas landmarks, but not proportions or vertex indices.
 // Fit the surface in bind space before building editor landmarks and expressions.
 function refineResident(scene,id){
-    let skin,hair,shirt;
+    let skin,hair,shirt,eyes;
     scene.traverse(mesh=>{
         if(!mesh.isSkinnedMesh)return;
         const uv=mesh.geometry.attributes.uv;
@@ -11,6 +11,7 @@ function refineResident(scene,id){
         if(u<1024&&v<1024)skin=mesh;
         if(u<1024&&v>=1024)hair=mesh;
         if(u>=1024&&v<1024)shirt=mesh;
+        if(u>=1024&&u<1424&&v>=1024&&v<1424)eyes=mesh;
     });
     if(!skin||!skin.geometry.index||skin.geometry.userData.refined)return;
     const g=skin.geometry,{position:p,normal:n,skinIndex:joints,uv}=g.attributes;
@@ -25,8 +26,10 @@ function refineResident(scene,id){
     if(best>4||scale<.7||scale>1.4)return;
     g.userData.refined=true;
     const smooth=THREE.MathUtils.smoothstep;
+    if(eyes)roundCorneas(eyes.geometry,id==='resident');
     // The short curls are layered cards. Lighting their two faces with
     // opposite normals exposes the rectangular strips at the temples.
+    if(hair&&id==='ilya')liftParting(hair.geometry,eyeY,eyeZ,scale);
     if(hair&&(id==='mark'||id==='ilya'))combCrown(hair.geometry,eyeY,eyeZ,scale);
     if(shirt&&id==='lina')easeCollar(shirt.geometry);
     const region=new Uint8Array(size);
@@ -191,6 +194,42 @@ function finishResidentCards(scene){
     });
 }
 
+// The high-detail scalp nearly touches the parting where the two locks
+// meet. Lift both sides together so the seam stays shut during animation.
+function liftParting(g,y,z,scale){
+    const p=g.attributes.position;
+    for(let i=0;i<p.count;i++){
+        const dx=(p.getX(i)/scale-.040)/.027;
+        const dy=((p.getY(i)-y)/scale-.075)/.035;
+        const dz=((p.getZ(i)-z)/scale+.035)/.047;
+        const lift=1-THREE.MathUtils.smoothstep(dx*dx+dy*dy+dz*dz,.12,1);
+        if(lift)p.setXYZ(i,p.getX(i)+.0008*lift,p.getY(i)+.00135*lift,p.getZ(i)+.00095*lift);
+    }
+    g.computeBoundingBox();g.computeBoundingSphere();
+}
+
+// The iris normals point into the eye on one model and follow a coarse
+// triangulation on the others. Fit the reflective surface to the pupil
+// in bind space, leaving the eye sockets, UVs and blink shapes in place.
+function roundCorneas(g,first){
+    const {position:p,normal:n,uv}=g.attributes;
+    const tile=2048/(first?384:400);
+    const normal=new THREE.Vector3(),sphere=new THREE.Vector3();
+    for(let i=0;i<p.count;i++){
+        const left=p.getX(i)>0;
+        const lower=first?left:!left;
+        const x=((uv.getX(i)-.5)*tile-(lower?.292:.708))*(first||left?1:-1);
+        const y=(lower?.710:.298)-(uv.getY(i)-.5)*tile;
+        const blend=1-THREE.MathUtils.smoothstep(x*x+y*y,.115*.115,.18*.18);
+        if(!blend)continue;
+        // Iris radius ~6 mm, eye radius ~13 mm.
+        sphere.set(x*4,y*4,Math.sqrt(1-16*(x*x+y*y)));
+        normal.fromBufferAttribute(n,i).lerp(sphere,blend).normalize();
+        n.setXYZ(i,normal.x,normal.y,normal.z);
+    }
+    g.userData.irisTile=tile;
+}
+
 function combCrown(g,y,z,scale){
     const {position:p,normal:n}=g.attributes;
     const centre=new THREE.Vector3(0,y+.026*scale,z-.079*scale);
@@ -232,7 +271,7 @@ function easeCollar(g){
 // Apply after makeup has selected its atlas. A single material may serve
 // both eyes and skin. Keep the body, clothing and shadow passes unchanged.
 function lightResidentFace(scene){
-    let skin,strands,crown;
+    let skin,strands,crown,irisTile;
     scene.traverse(mesh=>{
         if(!mesh.isSkinnedMesh||mesh.name.startsWith('worn-'))return;
         const uv=mesh.geometry.attributes.uv;
@@ -241,6 +280,7 @@ function lightResidentFace(scene){
         if(u<1024&&v<1024)skin=mesh;
         if(u>1495&&u<1529&&v>1040&&v<1073)strands=mesh;
         if(mesh.geometry.userData.combed)crown=mesh;
+        if(mesh.geometry.userData.irisTile)irisTile=mesh.geometry.userData.irisTile;
     });
     if(!skin||!skin.material.map)return;
     // Overlapping cards can be viewed from inside. Their normals already
@@ -256,11 +296,13 @@ function lightResidentFace(scene){
         };
     }
     const mat=skin.material,previous=mat.onBeforeCompile,key=mat.customProgramCacheKey();
-    mat.customProgramCacheKey=()=>key+'-resident-surface';
+    mat.customProgramCacheKey=()=>key+'-resident-surface-2';
     mat.onBeforeCompile=function(shader,renderer){
         previous.call(this,shader,renderer);
         shader.uniforms.browShade={get value(){return strands?.visible?1:0;}};
-        shader.fragmentShader='uniform float browShade;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+        // The first resident has a 384px eye tile, the others use 400px.
+        shader.uniforms.irisTile={value:irisTile||2048/400};
+        shader.fragmentShader='uniform float browShade,irisTile;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
             if(vMapUv.x<.5&&vMapUv.y<.5){
                 // Warm reflected light keeps skin readable in shadow.
                 float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
@@ -281,13 +323,23 @@ function lightResidentFace(scene){
                 }
             }else if(vMapUv.x>.5&&vMapUv.x<.696&&vMapUv.y>.5&&vMapUv.y<.696){
                 vec3 viewDir=normalize(vViewPosition);
-                vec3 halfway=normalize(viewDir+vec3(-.33,.54,.77));
+                // Low, broad sky reflections stay visible below the upper lid.
+                vec3 halfway=normalize(viewDir+vec3(-.28,.185,.94));
                 float glint=clamp(dot(normal,halfway),0.,1.);
+                vec2 st=(vMapUv-.5)*irisTile;
+                vec2 centre=st.x<.5?vec2(.292,.710):vec2(.708,.298);
+                vec2 q=(st-centre)*8.7;
+                float r2=dot(q,q);
+                float iris=1.-smoothstep(.78,1.1,r2);
+                float pigment=iris*smoothstep(.085,.19,r2);
+                float lid=smoothstep(-.08,.64,-q.y);
                 // Only mute the red cast of the stock brown iris. Leave
                 // custom blue/green pigments and the sclera unchanged.
                 float amber=smoothstep(.012,.068,diffuseColor.r-max(diffuseColor.b,diffuseColor.g));
                 outgoingLight*=mix(vec3(1.),vec3(.50,1.06,.92),amber);
-                outgoingLight+=.14*diffuseColor.rgb+vec3(1.,.99,.94)*(.64*pow(glint,235.)+.048*pow(glint,24.));
+                outgoingLight+=diffuseColor.rgb*(.14+.34*pigment*smoothstep(-.46,.72,q.y));
+                outgoingLight*=1.-.30*lid;
+                outgoingLight+=vec3(.94,.98,1.)*(.69*pow(glint,480.)+.038*pow(glint,26.));
             }
             #include <opaque_fragment>
         `);

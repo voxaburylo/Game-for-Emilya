@@ -164,36 +164,63 @@ function bankGeometry(THREE,reed){
     }
     const hash=cottageShapes.hash;
     for(let i=0;i<(reed?17:16);i++){
-        const a=i*2.39996,dx=Math.cos(a),dz=Math.sin(a),variation=hash(i,23,5);
-        const reach=(reed?.24:.32)+.25*variation, height=(reed?.65:.33)+.29*hash(i,7,2);
-        const w=(reed?.032:.049)+.02*variation,root=.04+.10*variation;
-        const tint=[0x608545,0x829d4a,0x53763e,0x738b3b][i%4];let prev;
+        const a=i*2.39996,dx=Math.cos(a),dz=Math.sin(a),age=hash(i,23,5);
+        const reach=(reed?.24:.32)+.25*age,height=(reed?.80:.36)+(reed?.38:.27)*hash(i,7,2);
+        const w=(reed?.021:.033)+.014*age,root=.04+.10*age;
+        const curl=(hash(i,33,9)-.5)*1.15,droop=.04+.22*age;
+        const tint=[0x597e3a,0x839842,0x4e763e,0x738b3b][i%4];
+        let prev;
+        // Twist the leaf about its bent midrib. Older outer blades droop
+        // and dry at the end. All three base vertices stay at ground level.
         for(let j=0;j<=6;j++){
-            const t=j/6,span=w*(1-t*t)*(.52+.48*Math.sin(Math.PI*t));
-            const r=root+reach*t*t,y=height*t*(1.42-.52*t)-.17*variation*t*t*t;
-            const row=[vertex(dx*r-dz*span,y,dz*r+dx*span,tint,.65+.37*t),
-                vertex(dx*(r-.35*span),y+.18*span,dz*(r-.35*span),tint,.83+.33*t),
-                vertex(dx*r+dz*span,y,dz*r-dx*span,tint,.70+.36*t)];
+            const t=j/6,r=root+reach*t*t,y=height*t*(1.42-.52*t)-droop*t*t*t;
+            if(j===6){
+                // A single tip shared by the two sides of the fold.
+                const tip=vertex(dx*r,y,dz*r,age>.85?0xc9aa60:0x95ac56);
+                index.push(prev[0],tip,prev[1],prev[1],tip,prev[2]);
+                break;
+            }
+            const dr=2*reach*t,dy=height*(1.42-1.04*t)-3*droop*t*t;
+            const span=w*(1-t*t)*(.62+.38*Math.sin(Math.PI*t));
+            const side=span*Math.cos(curl*t),lift=span*Math.sin(curl*t);
+            const length=Math.hypot(dr,dy),light=.48+.64*t*(2-t);
+            function edge(across,fold,k){
+                const radius=r-dy*fold/length;
+                return vertex(dx*radius-dz*across,y+dr*fold/length,dz*radius+dx*across,tint,light*k);
+            }
+            const row=[edge(side,lift,.89),edge(0,span*.32,1.22),edge(-side,-lift,1)];
             if(prev)for(let k=0;k<2;k++)index.push(prev[k],row[k],prev[k+1],prev[k+1],row[k],row[k+1]);
             prev=row;
         }
     }
     if(reed)for(let i=0;i<5;i++){
-        const a=i*2.39996,r=.07+.15*cottageShapes.hash(i,4,7),h=1.24+.34*hash(i,27,2);
-        const rings=[[0,.016,0x697746],[.48,.014,0x879352],[h-.28,.012,0x899253],
-            [h-.27,.024,0x665039],[h-.25,.033,0x755237],[h-.12,.037,0x875d3c],
-            [h-.045,.033,0x7d5639],[h-.025,.024,0x715038],[h-.014,.007,0x75593d],[h+.055,.003,0x957548]];
+        const a=i*2.39996,dx=Math.cos(a),dz=Math.sin(a),r=.07+.15*hash(i,4,7);
+        const h=1.24+.34*hash(i,27,2),lean=.055+.09*hash(i,33,9);
+        const base=h-.22-.065*hash(i,32,3),width=.027+.006*hash(i,55,9);
+        const rings=[[0,.014,0x4f5d2d],[.48,.012,0x829044],[base-.008,.010,0x9ca15a],
+            [base+.012,width*.91,0x5d3925],[(base+h)*.5,width,0x814929],
+            [h-.028,width*.96,0x724024],[h-.011,width*.78,0x885835],
+            [h,.007,0x9b723f],[h+.037,.003,0xb08f4c]];
+        // Cross sections perpendicular to the curved stalk keep the seed
+        // head round on its underside as well as at the shoulder.
+        const sides=9;
         let prev;
         for(const [y,w,tint] of rings){
-            const lean=.13*y*y,ox=Math.cos(a)*(r+lean),oz=Math.sin(a)*(r+lean);
-            const row=[];
-            for(let j=0;j<9;j++){
-                const rad=j*2*Math.PI/9;
-                row.push(vertex(ox+w*Math.cos(rad),y,oz+w*Math.sin(rad),tint,.90+.16*hash(i,j,13)));
+            const slope=2*lean*y,scale=w/Math.hypot(1,slope),row=[];
+            for(let j=0;j<sides;j++){
+                const rad=j*2*Math.PI/sides,offset=scale*Math.cos(rad);
+                const radius=r+lean*y*y+offset,side=w*Math.sin(rad);
+                row.push(vertex(dx*radius-dz*side,y-offset*slope,dz*radius+dx*side,tint,.86+.22*hash(i,j,13)));
             }
-            if(prev)for(let j=0;j<9;j++){const k=(j+1)%9;index.push(prev[j],row[j],row[k],prev[j],row[k],prev[k]);}
+            if(prev)for(let j=0;j<sides;j++){
+                const k=(j+1)%sides;
+                index.push(prev[j],row[j],row[k],prev[j],row[k],prev[k]);
+            }
             prev=row;
         }
+        const end=h+.055+.025*hash(i,9,7),radius=r+lean*end*end;
+        const tip=vertex(dx*radius,end,dz*radius,0xc8ac64);
+        for(let j=0;j<sides;j++)index.push(prev[j],tip,prev[(j+1)%sides]);
     }
     const geo=new THREE.BufferGeometry();
     geo.setAttribute('position',new THREE.Float32BufferAttribute(points,3));

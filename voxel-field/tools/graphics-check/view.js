@@ -1,6 +1,8 @@
 // Injected inside play() in the local test response only. Keep the real frame,
 // camera and renderer, but advance the simulation independently of GPU speed.
-window.captureView = ([x, z, heading, tilt, zoom]) => {
+let detailCamera;
+window.captureView = ([x, z, heading, tilt, zoom, detail]) => {
+    detailCamera = detail;
     garden.resumeWalk();
     reset();
     resident.position.set(x, floor(x, z), z);
@@ -48,6 +50,8 @@ window.captureView = ([x, z, heading, tilt, zoom]) => {
     const rect = renderer.domElement.getBoundingClientRect();
     return {
         mobile, terrain, grass,
+        samples: gl.getParameter(gl.SAMPLES),
+        treeCoverage: templates.get('forest_oak').material.alphaToCoverage,
         waterTriangles: Math.min(water.geometry.index.count, water.geometry.drawRange.count) / 3,
         viewport: [innerWidth, innerHeight], dpr: devicePixelRatio,
         mode: mode.value, stored: localStorage.getItem('riverside.graphics.v1'),

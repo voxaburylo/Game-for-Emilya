@@ -89,3 +89,30 @@ python3 voxel-field/tools/graphics-check/motion.py /tmp/new-motion
 каждого кадра и поля `gpu`, `triangles`, `calls`. SwiftShader использует CPU.
 Его результаты нельзя переносить на мобильную видеокарту. При разных
 разрешениях или малом числе кадров не делайте выводов об ускорении.
+
+## Крупные планы 3D-моделей
+
+Вид `grove` показывает кору и листву берёзы, `oak` — развилку дуба,
+`reeds` — листья и соцветия рогоза, `stone` — поверхность камня у воды.
+Используйте одну версию скрипта для обоих каталогов. Скрипт меняет
+положение камеры только в памяти тестовой страницы.
+
+```sh
+python3 voxel-field/tools/graphics-check/capture.py /tmp/details-before --root /path/to/baseline/voxel-field --views grove oak reeds stone
+python3 voxel-field/tools/graphics-check/capture.py /tmp/details-after --compare /tmp/details-before --views grove oak reeds stone
+python3 voxel-field/tools/graphics-check/capture.py /tmp/details-gl1 --device phone2 --webgl1 --views stone grove river
+```
+
+Сверьте в JSON фактическое число сэмплов `samples` и флаг `treeCoverage`.
+Сглаживание краёв листвы через alpha-to-coverage применяется в WebGL 2,
+когда у основного буфера есть мультисэмплинг. При его отсутствии и
+в WebGL 1 используется отсечение по прозрачности.
+
+Для проверки подготовленных мешей выполните команды из корня проекта.
+Второй скрипт требует NumPy и SciPy. Ключ `--write` перезапишет меши.
+Игра использует готовые файлы, эти инструменты для её запуска не нужны.
+
+```sh
+node voxel-field/tools/forest-normals.js
+python3 voxel-field/tools/rock-surface.py
+```

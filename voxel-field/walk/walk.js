@@ -926,6 +926,8 @@ ${paint.bedShader}
     if(!groups.has('wild_bush'))groups.set('wild_bush',[]);
     // Leaf and blade edges are cut out of textures that carry leaf colour under the
     // cut, so the smaller mip levels stay green and distant crowns stay steady.
+    // Only a multisampled framebuffer can represent partial leaf coverage.
+    const smoothLeaves=renderer.capabilities.isWebGL2&&gl.getParameter(gl.SAMPLES)>1;
     const cutout=(map,side=THREE.DoubleSide)=>new THREE.MeshLambertMaterial({map,side,alphaTest:.4});
     const breeze={value:0},sunView={value:new THREE.Vector3(0,1,0)};
     // Physical contact with the forest: trunks and rocks are solid, bushes bend away
@@ -1044,8 +1046,9 @@ ${paint.bedShader}
         `);
     };
     await Promise.all([...groups.keys()].map(async type=>{
-        const skin=type.startsWith('wild_')?'wild_plants':type;
-        const [file,map]=await Promise.all([getAsset(type+'.mesh').then(r=>r.arrayBuffer()),texture(type==='wild_bush'?'models/forest-oak.webp':type.startsWith('forest_')?'models/forest-'+type.slice(7)+'.webp':type!=='wild_rock'?'models/wild-plants.webp':'models/rock.webp')]);
+        const isTree=type.startsWith('forest_');
+        const modelUrl=type+'.mesh'+(isTree||type==='wild_rock'?'?v=surface12':'');
+        const [file,map]=await Promise.all([getAsset(modelUrl).then(r=>r.arrayBuffer()),texture(type==='wild_bush'?'models/forest-oak.webp':type.startsWith('forest_')?'models/forest-'+type.slice(7)+'.webp':type!=='wild_rock'?'models/wild-plants.webp':'models/rock.webp')]);
         // Tree crowns already carry a back for every leaf card. Drawing both sides of
         // both copies made lit and shaded leaves fight for the same pixels and flicker.
         const model=geometry(file);
@@ -1061,12 +1064,12 @@ ${paint.bedShader}
         // Rocks: a real scanned-looking boulder (Sketchfab «Low poly Rock pack») with its relief map.
         if(type==='wild_rock')texture('models/rock-normal.webp').then(n=>{n.colorSpace=THREE.NoColorSpace;n.needsUpdate=true;mesh.material.normalMap=n;mesh.material.alphaTest=0;mesh.material.color.setScalar(1.45);mesh.material.needsUpdate=true;});
         templates.set(type,mesh);
-        const isTree=type.startsWith('forest_');
+        mesh.material.alphaToCoverage=isTree&&smoothLeaves;
         model.computeBoundingBox();
         const positions=model.getAttribute('position'),bottom=model.boundingBox.min.y;
         if(type!=='wild_rock'){
             const flex=isTree?'.27*smoothstep(2.,9.,position.y)':'.16*pow(max(0.,position.y-('+bottom.toFixed(5)+')),2.)';
-            mesh.material.customProgramCacheKey=()=>'contact-wind:'+type+flex;
+            mesh.material.customProgramCacheKey=()=>'contact-wind:'+type+flex+':'+mesh.material.alphaToCoverage;
             mesh.material.onBeforeCompile=shader=>{
                 fieldWind.bend(shader,flex,false);
                 shader.uniforms.windTime=breeze;shader.uniforms.walker=walker;shader.uniforms.treeBump=treeBump;
@@ -1074,17 +1077,40 @@ ${paint.bedShader}
                     ?'{vec2 off=instanceMatrix[3].xz-treeBump.xy;float age=windTime-treeBump.z;if(dot(off,off)<.04&&age>0.&&age<2.5){float k=treeBump.w*exp(-2.2*age)*sin(age*13.);transformed.x+=crown*k*.5;transformed.z+=crown*k*.3;}}'
                     :'{vec2 away=instanceMatrix[3].xz-walker.xz;float d=length(away);float near=1.-smoothstep(.15,1.05,d);if(near>0.){vec2 dir=away/max(d,.05);transformed.xz+=dir*crown*near*.38;transformed.y-=crown*near*.12;}}';
                 const sway=isTree?'float crown=smoothstep(2.,9.,position.y);':'float crown=smoothstep(0.,.9,position.y);';
-                shader.vertexShader='uniform float windTime;uniform vec3 walker;uniform vec4 treeBump;varying float leafHeight;varying vec3 leafTint;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-                    '#include <begin_vertex>\n'+sway+touch+'\nleafHeight=crown;float seed=fract(sin(dot(instanceMatrix[3].xz,vec2(12.9898,78.233)))*43758.5453);leafTint=mix(vec3(.90,1.,.86),vec3(1.08,1.02,.82),seed);');
-                shader.fragmentShader='varying float leafHeight;varying vec3 leafTint;\n'+shader.fragmentShader
-                    .replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=leafTint*mix(.62,1.08,leafHeight);')
-                    .replace('#include <opaque_fragment>','outgoingLight+=diffuseColor.rgb*vec3(.20,.24,.08)*leafHeight;\n#include <opaque_fragment>');
+                // Match the bark tile used by tools/forest-normals.js. Bark
+                // receives neutral light, while leaves transmit a little sun.
+                const lighting=isTree?`
+                    bool bark=uv.x<1./7.&&uv.y>6./7.;
+                    float top=smoothstep(1.9,${model.boundingBox.max.y.toFixed(4)},position.y);
+                    vec3 wood=vec3(1.04,1.,.96)*mix(.81,1.15,smoothstep(0.,1.6,position.y));
+                    leafTint=bark?wood:leafTint*mix(.78,1.46,top);
+                    leafLight=bark?0.:mix(.28,.84,top);
+                `:'leafTint*=mix(.62,1.08,crown);leafLight=crown;';
+                const varyings='varying float leafLight;varying vec3 leafTint;\n';
+                shader.vertexShader=varyings+'uniform float windTime;uniform vec3 walker;uniform vec4 treeBump;\n'+
+                    shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+                        ${sway}${touch}
+                        float seed=fract(sin(dot(instanceMatrix[3].xz,vec2(12.9898,78.233)))*43758.5453);
+                        leafTint=mix(vec3(.90,1.,.86),vec3(1.08,1.02,.82),seed);
+                        ${lighting}`);
+                shader.fragmentShader=varyings+shader.fragmentShader
+                    .replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=leafTint;')
+                    .replace('#include <opaque_fragment>','outgoingLight+=diffuseColor.rgb*vec3(.20,.24,.08)*leafLight;\n#include <opaque_fragment>');
                 if(isTree){
+                    const cut=mesh.material.alphaToCoverage?`
+                        float edge=clamp(.5*fwidth(diffuseColor.a),.04,.28);
+                        float coverage=smoothstep(alphaTest-edge,alphaTest+edge,diffuseColor.a);
+                        if(coverage<=0.)discard;
+                    `:'#include <alphatest_fragment>';
+                    // Three r160 forces opaque alpha to 1. Restore the coverage
+                    // for MSAA without enabling blending or sorting the trees.
+                    if(mesh.material.alphaToCoverage)shader.fragmentShader=shader.fragmentShader.replace(
+                        '#include <opaque_fragment>','#include <opaque_fragment>\ngl_FragColor.a=coverage;');
                     // Project the foreground onto a plane through the resident. Fixed
                     // screen-space dithering leaves depth testing and sun shadows intact.
                     shader.uniforms.sightTarget=sightTarget;
                     shader.fragmentShader='uniform vec3 sightTarget;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`
-                        #include <alphatest_fragment>
+                        ${cut}
                         float ahead=sightTarget.z-vViewPosition.z;
                         if(ahead>.08){
                             float ratio=sightTarget.z/max(.1,vViewPosition.z);
