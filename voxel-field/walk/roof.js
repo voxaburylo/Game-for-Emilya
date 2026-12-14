@@ -3,16 +3,17 @@
 // Roofs. Every closed room (foundation cells shut in by walls on all sides) gets a roof
 // on top of its walls. The rooms of one house are cut into rectangles and each rectangle
 // gets a gable roof along its longer side, so an L-shaped house gets two crossing roofs.
-// A button switches between «С крышей» and «Без крыши»; while walls are lowered
-// (cutaway view) the roof is hidden too, so the rooms can be seen.
+// One connected house owns the cutaway, including across a stair gap.
+// Its neighbours keep their own walls and roofs.
 // A save contains a single foundation per x,z. Split-level houses can have
 // contiguous slabs or a narrow gap for stairs. Keep their original coordinates.
 function cottageLevels(earth){
-    let signature='',byCell=new Map(),near=[],current=null,manual=null,anchor=null;
+    const byCell=new Map();
+    let signature='',current=null,manual=null;
     function rebuild(){
         const cells=new Map();
         for(const c of earth.landscape.values())if(c.type==='foundation')cells.set(c.x+','+c.z,c);
-        byCell.clear();near=[];
+        byCell.clear();
         const seen=new Set();
         for(const seed of cells.values()){
             if(seen.has(seed))continue;
@@ -30,52 +31,68 @@ function cottageLevels(earth){
                     seen.add(n);queue.push(n);
                 }
             }
-            const floors=[];
+            const floors=[],home=new Set(parts);
             for(const c of parts.sort((a,b)=>a.deck-b.deck)){
                 let floor=floors[floors.length-1];
                 if(!floor||c.deck-floor.y>=1.25){
-                    floor={floors,y:c.deck,x:0,z:0,index:floors.length,cells:new Set(),hidden:new Set(),walls:new Set()};
+                    floor={floors,home,y:c.deck,x:0,z:0,index:floors.length,cells:new Set(),hidden:new Set(),walls:new Set()};
                     floors.push(floor);
                 }
                 floor.cells.add(c);floor.x+=c.x;floor.z+=c.z;
             }
-            if(floors.length<2)continue;
             for(const floor of floors){
                 floor.x/=floor.cells.size;floor.z/=floor.cells.size;
-                for(const c of floor.cells){byCell.set(c,floor);near.push(c);}
+                for(const c of floor.cells)byCell.set(c,floor);
+                // An L-shaped floor's centre can land in the yard or on another level.
+                if(!floor.cells.has(earth.foundationAt(floor.x,floor.z))){
+                    let best=Infinity,centre;
+                    for(const c of floor.cells){
+                        const d=(c.x-floor.x)**2+(c.z-floor.z)**2;
+                        if(d<best){best=d;centre=c;}
+                    }
+                    floor.x=centre.x;floor.z=centre.z;
+                }
             }
             for(const floor of floors)for(const c of parts)if(byCell.get(c).index>floor.index)floor.hidden.add(c);
         }
         for(const [key,w] of earth.walls){
             const a=earth.foundationAt(w.x,w.z),b=earth.foundationAt(w.x-(w.axis==='z'?1:0),w.z-(w.axis==='x'?1:0));
-            const own=byCell.get(a&&Math.abs(a.deck-w.deck)<.01?a:b);
-            if(own)for(const f of own.floors)if(f.index<own.index)f.walls.add(key);
+            // A shared edge belongs to the slab at the wall's elevation. A remote
+            // snapshot can also arrive with an elevated wall but only one support.
+            const base=a&&Math.abs(a.deck-w.deck)<.01?a:b||a;
+            const own=byCell.get(base);
+            if(!own)continue;
+            for(const f of own.floors){
+                if(f.index<own.index||f===own&&w.deck-base.deck>=1.25)f.walls.add(key);
+            }
         }
         const previous=manual;
         current=manual=null;
-        if(previous){
-            const cell=previous.cells.values().next().value;
-            manual=byCell.get(earth.foundationAt(cell.x,cell.z))||null;
+        if(previous)for(const cell of previous.cells){
+            const base=earth.foundationAt(cell.x,cell.z);
+            if(base&&Math.abs(base.deck-cell.deck)<.01){manual=byCell.get(base);break;}
         }
     }
     function update(p,editing=false,disabled=false){
         const key=earth.revision+'/'+earth.walls.size+'/'+earth.landscape.size;
         if(key!==signature){signature=key;rebuild();}
-        const cell=earth.foundationAt(p.x,p.z),on=byCell.get(cell);
-        let nearest=on||null,best=editing?144:16;
-        if(!disabled&&!nearest&&(!cell||editing))for(const c of near){
-            const d=(p.x-c.x)**2+(p.z-c.z)**2;
-            if(d<best){nearest=byCell.get(c);best=d;}
+        const cell=earth.foundationAt(p.x,p.z);
+        current=disabled?null:byCell.get(cell)||null;
+        if(!disabled&&editing&&!current){
+            let best=12*12;
+            for(const [c,floor] of byCell){
+                const d=(p.x-c.x)**2+(p.z-c.z)**2;
+                if(d<best){current=floor;best=d;}
+            }
         }
-        if(disabled)nearest=null;
-        if(manual&&(manual.floors!==nearest?.floors||!editing&&anchor&&Math.hypot(p.x-anchor.x,p.z-anchor.z)>.45))manual=null;
-        const auto=on&&p.y>=on.y-.55&&p.y<on.y+wallHeight+.15?on:null;
-        current=nearest;
-        return current&&(manual||(editing?current:auto));
+        if(!editing||manual?.home!==current?.home)manual=null;
+        if(!current)return null;
+        if(editing)return manual||current;
+        // Use the actual slab under the feet, including small changes of height.
+        return p.y>=cell.deck-.4&&p.y<cell.deck+wallHeight+.2?current:null;
     }
-    function choose(i,p){
+    function choose(i){
         manual=current?.floors[i]||null;
-        anchor=manual?{x:p.x,z:p.z}:null;
         return manual;
     }
     return {update,choose,get focus(){return manual;},get nearby(){return current?.floors||null;}};
@@ -336,14 +353,19 @@ function createRoofs(THREE,scene,earth){
         }
         return g;
     }
+    const supports=new WeakMap();
+    let cutHouse=null;
     let signature='',shown=localStorage.getItem('riverside.walk.roof')!=='off';
     function rebuild(){
         for(const c of [...group.children]){group.remove(c);c.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});}
         paintRoof();
         const cells=closedCells();
-        if(style==='hip')for(const h of houses(cells))group.add(hipRoof(h));
-        else if(style==='flat')for(const h of houses(cells))group.add(flatRoof(h));
-        else for(const r of rectangles(cells))group.add(roofFor(r));
+        const add=(roof,cell)=>{supports.set(roof,cell);group.add(roof);};
+        if(style==='gable'){
+            for(const r of rectangles(cells))add(roofFor(r),earth.foundationAt(r.x0,r.z0));
+        }else{
+            for(const h of houses(cells))add(style==='hip'?hipRoof(h):flatRoof(h),h[0]);
+        }
     }
     // A button beside «Стены» opens a small panel: show or hide the roof, its kind and colour.
     const button=document.createElement('button');button.id='roof-view';button.type='button';button.hidden=true;
@@ -361,38 +383,44 @@ function createRoofs(THREE,scene,earth){
       #roof-panel .row button.swatch{flex:0 0 38px;min-height:38px;padding:0;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px #cfd6c6}
       #roof-panel .row button.swatch[aria-pressed=true]{box-shadow:0 0 0 3px #2f7d4f}`;
     document.head.append(css);
-    const save=()=>{try{localStorage.setItem('riverside.walk.roofStyle',JSON.stringify({style,color}));}catch{}};
+    const save=()=>{try{
+        localStorage.setItem('riverside.walk.roofStyle',JSON.stringify({style,color}));
+        localStorage.setItem('riverside.walk.roof',shown?'on':'off');
+    }catch{}};
     function paint(){
         button.textContent=(shown?'🏠 Крыша':'⌂ Без крыши')+' ▾';button.setAttribute('aria-pressed',String(shown));button.title='Крыша: показать, тип и цвет';
         panel.replaceChildren();
         const row=(title,items)=>{const h=document.createElement('h4');h.textContent=title;const r=document.createElement('div');r.className='row';r.append(...items);panel.append(h,r);};
         const btn=(text,on,act,cls)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.setAttribute('aria-pressed',String(on));if(cls)b.className=cls;
             b.onclick=e=>{e.stopPropagation();act();save();signature='';paint();};return b;};
-        row('Видно',[btn('С крышей',shown,()=>{shown=true;localStorage.setItem('riverside.walk.roof','on');}),btn('Без крыши',!shown,()=>{shown=false;localStorage.setItem('riverside.walk.roof','off');})]);
+        row('Видно',[btn('С крышей',shown,()=>{shown=true;}),btn('Без крыши',!shown,()=>{shown=false;})]);
         row('Тип',Object.entries(styles).map(([id,name])=>btn(name,style===id,()=>{style=id;shown=true;})));
         row('Цвет',Object.entries(colors).map(([id,[name,hex]])=>{const b=btn('',color===id,()=>{color=id;shown=true;},'swatch');
             b.style.background='#'+hex.toString(16).padStart(6,'0');b.title=name;b.setAttribute('aria-label',name);return b;}));
     }
+    globalThis.addEventListener?.('resize',()=>{panel.hidden=true;});
     button.onclick=e=>{e.stopPropagation();panel.hidden=!panel.hidden;};
     document.addEventListener('pointerdown',e=>{if(!panel.hidden&&!panel.contains(e.target)&&e.target!==button&&!e.target.closest?.('[data-v=roof]'))panel.hidden=true;});
     paint();
     return {
         get shown(){return shown;},get any(){return group.children.length>0;},
+        hasFor(home){return group.children.some(roof=>home.has(supports.get(roof)));},
+        closePanel(){if(!panel.hidden)panel.hidden=true;},
         // окно «Тип и цвет крыши» открывается из окна стройки
         openPanel(anchor){panel.hidden=!panel.hidden;if(!panel.hidden&&anchor){const r=anchor.getBoundingClientRect();
             panel.style.right='auto';panel.style.left=Math.max(10,Math.min(innerWidth-290,r.left))+'px';const top=Math.min(r.top,document.querySelector('#bm:not([hidden])')?.getBoundingClientRect().top??r.top);
-            panel.style.top='auto';panel.style.bottom=(innerHeight-top+8)+'px';panel.style.maxHeight=Math.max(160,top-70)+'px';panel.style.overflowY='auto';}},
+            panel.style.setProperty('top','auto','important');
+            panel.style.bottom=(innerHeight-top+8)+'px';panel.style.maxHeight=Math.max(64,top-18)+'px';
+            panel.style.boxSizing='border-box';panel.style.overflowY='auto';}},
         setShown(v){shown=v;},
-        update(){
+        update(home=null){
             const key=earth.revision+'/'+earth.walls.size+'/'+earth.landscape.size;
-            if(key!==signature){signature=key;rebuild();}
-            button.hidden=true;   // кнопка «Крыша» теперь в окне стройки (walk.js, #bm-levels)
-            const wallButton=document.getElementById('wall-view');
-            button.style.right=wallButton&&!wallButton.hidden?`calc(max(10px,env(safe-area-inset-right)) + ${wallButton.offsetWidth+8}px)`:'max(10px,env(safe-area-inset-right))';
-
-            // lowered walls (cutaway or all down) need the roof out of the way
-            // и пока расставляем мебель или кладём пол/обои (build-menu.js) — крыша не мешает смотреть внутрь
-            group.visible=shown&&!globalThis.loweredWalls?.size&&(globalThis.roofPicked||!(globalThis.roofAway&&panel.hidden));
+            const changed=key!==signature;
+            if(changed){signature=key;rebuild();}
+            group.visible=shown;
+            if(!changed&&cutHouse===home)return;
+            cutHouse=home;
+            for(const roof of group.children)roof.visible=!home?.has(supports.get(roof));
         }
     };
 }

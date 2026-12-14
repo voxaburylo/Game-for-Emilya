@@ -80,7 +80,7 @@ body:has(#build-bar:not([hidden])) #decor-bar{bottom:calc(max(8px,env(safe-area-
         while(queue.length&&cells.length<400){
             const [cx,cz]=queue.shift();cells.push(earth.foundationAt(cx,cz));
             for(const [key,side,nx,nz] of edgesOf(cx,cz)){
-                if(earth.walls.has(key)){sides.push([key,side]);continue;}
+                if(Math.abs(earth.walls.get(key)?.deck-start.deck)<.01){sides.push([key,side]);continue;}
                 const k=nx+','+nz;if(seen.has(k))continue;
                 const next=earth.foundationAt(nx,nz);
                 if(next&&Math.abs(next.deck-start.deck)<.01){seen.add(k);queue.push([nx,nz]);}
@@ -118,7 +118,7 @@ body:has(#build-bar:not([hidden])) #decor-bar{bottom:calc(max(8px,env(safe-area-
             const side=w.axis==='x'?(o.z>w.z-.5?'+':'-'):(o.x>w.x-.5?'+':'-');
             const cx=w.axis==='x'?w.x:(side==='+'?w.x:w.x-1),cz=w.axis==='x'?(side==='+'?w.z:w.z-1):w.z;
             const key=wallKey(w.x,w.z,w.axis);
-            const r=scope==='room'?room(cx,cz):null;
+            const r=scope==='room'&&Math.abs(earth.foundationAt(cx,cz)?.deck-w.deck)<.01?room(cx,cz):null;
             last={kind:'wall',cover,sides:r&&r.sides.length?r.sides:[[key,side]]};
             apply(last);return true;
         }

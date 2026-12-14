@@ -1511,8 +1511,10 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(!freeCam){if(camPan||camAngle!==1){camPan=false;camAngle=1;paintCamPanel();}yawGoal=null;pitchGoal=null;focusGoal=null;return;}
         if(yawGoal!==null){const k=-Math.expm1(-dt*8);yaw+=(yawGoal-yaw)*k;if(Math.abs(yawGoal-yaw)<.002){yaw=yawGoal;yawGoal=null;}}
         if(pitchGoal!==null){const k=-Math.expm1(-dt*7);pitch+=(pitchGoal-pitch)*k;if(Math.abs(pitchGoal-pitch)<.002){pitch=pitchGoal;pitchGoal=null;}}
-        if(focusGoal){const k=-Math.expm1(-dt*6);camFocus.x+=(focusGoal.x-camFocus.x)*k;camFocus.z+=(focusGoal.z-camFocus.z)*k;camFocus.y=floor(camFocus.x,camFocus.z);
-            if(Math.hypot(focusGoal.x-camFocus.x,focusGoal.z-camFocus.z)<.02)focusGoal=null;}
+        if(focusGoal){
+            camFocus.lerp(focusGoal,-Math.expm1(-dt*6));
+            if(camFocus.distanceTo(focusGoal)<.02){camFocus.copy(focusGoal);focusGoal=null;}
+        }
         // WASD и стрелки двигают камеру (житель в стройке стоит)
         if(!document.activeElement?.closest?.('input,textarea,select')){
             const fw=Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
@@ -1531,27 +1533,15 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     //   только на его этаже; верхние этажи спрятаны, нижние стоят закрытыми.
     // Стройка: в окне стройки кнопки «1 этаж», «2 этаж»…, «Крыша». Других кнопок на экране нет.
     const levels=cottageLevels(earth);
-    let buildPick=0,houseSig='';const cellHouse=new Map();
-    function houseOf(cell){
-        const key=earth.revision+'/'+earth.landscape.size;
-        if(key!==houseSig){
-            houseSig=key;cellHouse.clear();
-            const cells=new Map();for(const c of earth.landscape.values())if(c.type==='foundation')cells.set(c.x+','+c.z,c);
-            for(const seed of cells.values()){
-                if(cellHouse.has(seed))continue;
-                const home=new Set([seed]),queue=[seed];cellHouse.set(seed,home);
-                for(let i=0;i<queue.length;i++){const c=queue[i];
-                    for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){const n=cells.get((c.x+dx)+','+(c.z+dz));
-                        if(n&&!cellHouse.has(n)&&Math.abs(n.deck-c.deck)<4.8){cellHouse.set(n,home);home.add(n);queue.push(n);}}}
-            }
-        }
-        return cell?cellHouse.get(cell)||null:null;
-    }
+    let buildPick=0;
     const levelBox=document.createElement('div');levelBox.id='bm-levels';levelBox.setAttribute('role','group');levelBox.setAttribute('aria-label','Этажи и крыша');
-    const levelCss=document.createElement('style');levelCss.textContent=`#bm-levels{display:flex;gap:3px;padding:3px;border-radius:14px;background:#eef1e8;border:1px solid #dfe3d6}
+    const levelCss=document.createElement('style');levelCss.textContent=`#bm-levels{display:flex;max-width:100%;min-width:0;overflow-x:auto;box-sizing:border-box;gap:3px;padding:3px;border-radius:14px;background:#eef1e8;border:1px solid #dfe3d6}
       #bm-levels[hidden]{display:none}
-      #bm-levels button{min-width:44px;min-height:40px;padding:0 10px;border:0;border-radius:11px;background:transparent;color:#24302a;font:800 14px var(--ui-font,system-ui);white-space:nowrap}
+      #bm-levels button{flex:none;min-width:44px;min-height:44px;padding:0 10px;border:0;border-radius:11px;background:transparent;color:#24302a;font:800 14px var(--ui-font,system-ui);white-space:nowrap}
       #bm-levels button[aria-pressed=true]{background:#2f7a52;color:#fff}
+      @media(max-width:630px),(max-height:560px) and (max-width:790px){
+        #bm-levels{grid-column:1/-1;justify-self:start}
+      }
       #bm-levels svg{width:24px;height:24px;vertical-align:middle}
       #wall-view,#roof-view{display:none!important}`;
     document.head.append(levelCss);
@@ -1566,50 +1556,49 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     levelBox.onclick=e=>{
         const b=e.target.closest('button');if(!b)return;e.stopPropagation();
         const v=b.dataset.v;
-        if(v==='roof'){if(buildPick==='roof')roofs.openPanel?.(b);buildPick='roof';}
+        if(v!==String(buildPick))garden.cancelPreview();
+        if(v==='roof'){
+            if(buildPick==='roof'){roofs.openPanel(b);return;}
+            levels.choose(buildPick);
+            buildPick='roof';
+        }
         else{
             buildPick=Number(v);
-            const f=levels.choose(buildPick,freeCam?camFocus:resident.position);
+            const f=levels.choose(buildPick);
             if(f&&freeCam)focusGoal=new THREE.Vector3(f.x,f.y,f.z);
         }
         levelKey='';
     };
     function updateWallView(){
-        const building=!document.querySelector('#landscape-menu').hidden||document.querySelector('#build-bar')?.hidden===false||panelOpen()||document.body.classList.contains('bm-open');
+        const building=globalThis.roofAway||!document.querySelector('#landscape-menu').hidden||document.querySelector('#build-bar')?.hidden===false||panelOpen();
         const p=building&&freeCam?camFocus:resident.position;
         const disabled=!!(tractor.driving||ride.riding||globalThis.FishingGame?.open_);
-        // Этаж: в игре — тот, где стоит житель; в стройке — выбранный кнопкой.
         let level=levels.update(p,building,disabled);
-        const floors=levels.nearby;
-        let home=null,cut=false;
-        const cell=earth.foundationAt(p.x,p.z);
-        if(building){
-            const near=cell||[...earth.landscape.values()].find(c=>c.type==='foundation'&&Math.hypot(c.x-p.x,c.z-p.z)<12);
-            home=houseOf(near);
-            if(buildPick==='roof'){cut=false;level=null;}
-            else{cut=!!home;if(floors&&buildPick>=floors.length)buildPick=0;if(floors&&!levels.focus)level=levels.choose(buildPick,p);}
-        }else if(!disabled&&cell&&p.y>=cell.deck-.4){
-            home=houseOf(cell);
-            if(!floors)cut=p.y<cell.deck+wallHeight+.2;else cut=!!level;
-        }
-        globalThis.roofPicked=building&&buildPick==='roof';
+        const home=level?.home;
+        const hasRoof=!!(building&&home&&roofs.hasFor(home));
+        const roofMode=buildPick==='roof'&&levels.focus&&hasRoof;
+        if(roofMode)level=null;
+        else{buildPick=level?.index??0;roofs.closePanel();}
         // кнопки этажей живут в шапке окна стройки (#bm)
         const head=document.querySelector('#bm .bm-head');
         if(head&&levelBox.parentElement!==head)head.insertBefore(levelBox,head.querySelector('[data-act=fold]')||null);
         levelBox.hidden=!building||!home;
-        if(!levelBox.hidden)paintLevels(floors?.length||1,roofs.any);
+        if(!levelBox.hidden)paintLevels(levels.nearby.length,hasRoof);
+        else roofs.closePanel();
         const low=globalThis.loweredWalls;low.clear();
-        if(cut&&home)for(const [key,w] of earth.walls){
+        if(level)for(const [key,w] of earth.walls){
             // стену опускаем, если камера снаружи, а за стеной пол этого дома (и этого этажа)
             const alongX=w.axis==='x',plane=alongX?w.z-.5:w.x-.5,cam=alongX?camera.position.z:camera.position.x;
             const side=cam>plane?-1:0;
             const far=alongX?earth.foundationAt(w.x,w.z+side):earth.foundationAt(w.x+side,w.z);
-            if(!far||!home.has(far)||Math.abs(far.deck-w.deck)>.01)continue;
-            if(level&&!level.cells.has(far))continue;
+            if(!level.cells.has(far)||Math.abs(far.deck-w.deck)>.01)continue;
             low.add(key);
         }
-        const signature=(level?.index??'-')+':'+[...low].join('|');
-        if(signature!==wallSignature){wallSignature=signature;if(!cottage.setLevel(level))cottage.refreshWalls();}
+        // A rebuilt house can have exactly the same floor number and camera-facing
+        // edges. Always hand off the new sets of hidden walls and foundation cells.
+        const signature=[...low].join('|');
+        if(!cottage.setLevel(level)&&signature!==wallSignature)cottage.refreshWalls();
+        wallSignature=signature;
         currentLevel=level;
     }
     let currentLevel=null;
@@ -1748,6 +1737,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             const wall=cottage.pickWall(ray,base?ray.ray.origin.distanceTo(base)+.001:distance);
             if(wall)return wall;
         }
+        if(!base&&terrainPoint&&currentLevel?.hidden.has(earth.foundationAt(terrainPoint.x,terrainPoint.z)))return null;
         if(base||terrainPoint)return base||terrainPoint;
         return ray.intersectObjects(wilderness.lands,false)[0]?.point||null;
     }
@@ -1756,15 +1746,17 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // Режим разработчика: владелец строит город (city-editor.js).
     const cityDev=createCityEditor(THREE,scene,{city,camera,canvas,ground,renderer,message:t=>{hint.textContent=t;hint.hidden=!t;},
         rayAt:e=>{const r=canvas.getBoundingClientRect();ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);return ray;}});
-    // Centre of the foundations near the resident, with a zoom that fits them on screen.
+    // Aim at the resident's floor. Averaging nearby houses can put the
+    // camera in an empty yard, outside the reach of both floor selectors.
     function buildSite(p){
-        let n=0,sx=0,sz=0,minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
-        for(const cell of earth.landscape.values()){
-            if(cell.type!=='foundation'||Math.hypot(cell.x-p.x,cell.z-p.z)>45)continue;
-            n++;sx+=cell.x;sz+=cell.z;minX=Math.min(minX,cell.x);maxX=Math.max(maxX,cell.x);minZ=Math.min(minZ,cell.z);maxZ=Math.max(maxZ,cell.z);
+        const level=levels.update(p,true);
+        if(!level)return {center:new THREE.Vector3(p.x,p.y,p.z),zoom:1.7};
+        let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+        for(const c of level.home){
+            minX=Math.min(minX,c.x);maxX=Math.max(maxX,c.x);
+            minZ=Math.min(minZ,c.z);maxZ=Math.max(maxZ,c.z);
         }
-        if(!n)return {center:new THREE.Vector3(p.x,p.y,p.z),zoom:1.7};
-        const x=sx/n,z=sz/n,span=Math.max(maxX-minX,maxZ-minZ)+4;
+        const {x,z}=level,span=Math.max(maxX-minX,maxZ-minZ)+4;
         return {center:new THREE.Vector3(x,floor(x,z),z),zoom:clamp(span/7,1.3,3.4)};
     }
     function panBy(dx,dy){
@@ -1950,7 +1942,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         // Physics caps its integration step. Measure rendering with the real interval.
         const frameTime=last?(now-last)/1000:0;
         const dt=clamp(frameTime,0,.15);last=now;elapsed+=dt;fieldWind.update(elapsed);
-        syncPanelButton();updateWallView();furniture.update(dt,resident.position,currentLevel);updateBuildCamera(dt);roofs.update();net.update(dt);family?.update(dt);farm.update(dt,resident.position,tractor.animalHazard);pets?.update(dt,resident.position);
+        syncPanelButton();updateBuildCamera(dt);net.update(dt);family?.update(dt);farm.update(dt,resident.position,tractor.animalHazard);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
         const f=garden.building||city.busy||freeCam?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=garden.building||city.busy||freeCam?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
@@ -2056,7 +2048,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             p.z=clamp(p.z+swimming*.09*dt,-field.limit,field.limit);
         }else if(!tractor.driving&&!acts.resting){body.update(p,dt,pace);buoySpeed=0;}
         if(swimming>0||acts.acting||tractor.driving)body.reset();
-        garden.update(dt);fishing.update(now/1000);acts.update(dt);flowers.update();orchard.update(dt);
+        garden.update(dt,currentLevel);fishing.update(now/1000);acts.update(dt);flowers.update();orchard.update(dt);
         const cast=fishing.cast;
         const landing=cast&&cast.landing;
         const haul=landing?clamp((now/1000-landing.start)/1.2,0,1):0;
@@ -2270,6 +2262,10 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             !freeCam&&!cast&&viewBlend<.001&&earth.hasQuarry&&field.home(fc.x,fc.z)&&earth.gradeOffset(fc.x,fc.z)<-1);
         camera.lookAt(armFocus.x+Math.sin(fishHeading)*ahead,focusHeight+(freeCam?.6:1.4)-viewBlend*.48,armFocus.z+Math.cos(fishHeading)*ahead);
         camera.updateMatrixWorld();
+        // Resolve visibility once, using this frame's resident and camera.
+        updateWallView();
+        furniture.update(dt,resident.position,currentLevel);
+        roofs.update(currentLevel?.home);
         // Lambert's vViewPosition points back towards the eye.
         sightTarget.value.set(fc.x,fc.y+1.02,fc.z).applyMatrix4(camera.matrixWorldInverse).negate();
         if(!homePicker.focus()){

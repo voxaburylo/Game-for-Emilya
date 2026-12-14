@@ -119,7 +119,7 @@ function poseBedRest(person,act,dt){
 function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident,camera,walkTo,currentTarget,message,react,hero}){
     const groupOf=id=>Object.keys(objectActGroups).find(g=>objectActGroups[g].includes(id));
     const seatGroups=['sofa','daybed','armchair','pouf','chair'];
-    let menu=null,plan=null,act=null,tvOn=new Set(),lastPlay=null;
+    let menu=null,menuItem=null,plan=null,act=null,tvOn=new Set(),lastPlay=null;
     const down=new THREE.Raycaster(),tmp=new THREE.Vector3();
     const front=item=>({x:Math.sin(item.rot||0),z:Math.cos(item.rot||0)});
     const side=item=>({x:Math.cos(item.rot||0),z:-Math.sin(item.rot||0)});
@@ -127,7 +127,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     const widthOf=item=>{const t=Math.abs(Math.sin(item.rot||0))>.5;return t?item.size.z:item.size.x;};
     // Model is wrapped centred, so in its own frame size.x is width and size.z is depth.
     const localDepth=item=>item.size?.z||.8,localWidth=item=>item.size?.x||.8;
-    const items=()=>furniture.items||[];
+    const items=()=>(furniture.items||[]).filter(o=>o.obj?.visible);
     const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 
     // Высота верха предмета в точке (x,z): луч сверху вниз.
@@ -147,6 +147,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         return {x,z,y:topAt(item,x,z),yaw:(item.rot||0)+Math.PI,pose:'sit'};
     }
     function restOn(item,kind,seconds){
+        if(!item.obj?.visible)return false;
         const bed=groupOf(item.id)==='bed',f=front(item),s=side(item);
         const vector=d=>new THREE.Vector3(d.x,0,d.z);
         const foot=vector(bed?f:s),across=vector(bed?s:f);
@@ -175,7 +176,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     function nearestSeat(p,limit,facing){
         let best=null,bd=limit;
         for(const it of items()){
-            if(!seatGroups.includes(groupOf(it.id))||!it.obj)continue;
+            if(!seatGroups.includes(groupOf(it.id)))continue;
             const d=dist(it,p);if(d>bd)continue;
             if(facing){ // сиденье должно смотреть примерно на точку
                 const f=front(it),dx=facing.x-it.x,dz=facing.z-it.z,l=Math.hypot(dx,dz)||1;
@@ -187,7 +188,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     }
     function nearestOf(group,p,limit){
         let best=null,bd=limit;
-        for(const it of items())if(groupOf(it.id)===group&&it.obj){const d=dist(it,p);if(d<bd){bd=d;best=it;}}
+        for(const it of items())if(groupOf(it.id)===group){const d=dist(it,p);if(d<bd){bd=d;best=it;}}
         return best;
     }
     function standSpot(item,gap=.42){
@@ -267,6 +268,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         return out;
     }
     function watch(tv,seat){
+        if(!tv.obj.visible)return;
         if(!tvOn.has(tv))toggleTv(tv);
         if(seat)go('tv',seat,{via:tv,spot:faceSpot(seatSpot(seat),tv),approach:standIn(seat),seconds:25});
         else{const s=standSpot(tv,1.6);go('tv',tv,{spot:faceSpot(s,tv),approach:s,seconds:20,mood:'idle'});}
@@ -278,6 +280,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         if(earth.useFood(id,'eat',hero())){message('Вкусно! Сытость '+earth.satiety(hero())+' / 100');react('smile');}
     }
     function eat(chair,table){
+        if(!table.obj.visible)return;
         if(!foodToEat()){message('Нечего есть. Приготовь рыбу на плите или собери чернику.');return;}
         if(chair)go('eat',chair,{via:table,spot:faceSpot(seatSpot(chair),table),approach:standIn(chair),seconds:8,prop:'plate',table,done:eatNow});
         else go('eat',table,{spot:faceSpot(standSpot(table,.4),table),approach:standIn(table,.45),seconds:6,prop:'plate',table,done:eatNow});
@@ -390,10 +393,11 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     status.innerHTML='<span></span><i><s></s></i><button type="button">Встать</button>';
     document.body.append(status);
     status.querySelector('button').onclick=()=>act?.rest?finish():cancel();
-    function closeMenu(){menu?.remove();menu=null;}
+    function closeMenu(){menu?.remove();menu=null;menuItem=null;}
     function openMenu(item,x,y){
         const opts=options(item);
         showMenu(item.name,[...opts,{icon:'✋',label:'Переставить',ghost:true,fn:()=>furniture.select(item)}],x,y);
+        menuItem=item;
         if(!opts.length)menu.querySelector('h3')?.after(Object.assign(document.createElement('p'),{textContent:'С этим предметом пока ничего не сделать.',
             style:'margin:0;padding:6px 12px;border-radius:12px;background:#fffbe9e6;font-size:13px'}));
         return true;
@@ -479,7 +483,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         if(!item)return false;
         if(!groupOf(item.id)){
             // Тумба под телевизором: меню телевизора, который на ней стоит.
-            const on=items().find(o=>o!==item&&groupOf(o.id)&&o.obj&&Math.abs(o.x-item.x)<widthOf(item)/2+.1&&Math.abs(o.z-item.z)<depthOf(item)/2+.1);
+            const on=items().find(o=>o!==item&&groupOf(o.id)&&Math.abs(o.x-item.x)<widthOf(item)/2+.1&&Math.abs(o.z-item.z)<depthOf(item)/2+.1);
             if(on)item=on;
         }
         item.name=furniture.nameOf?.(item.id)||'';
@@ -487,16 +491,21 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         return true;
     }
     function update(dt){
+        if(menuItem&&!menuItem.obj.visible)closeMenu();
+        if(plan&&(plan.item?.obj?.visible===false||plan.via?.obj?.visible===false)){
+            if(currentTarget()===plan.target)walkTo(null);
+            plan=null;
+        }
         updateSteam(dt);updateDrops(dt);
         const now=performance.now()/1000;
         // The shared screen light flickers at the TV nearest to the resident.
         let near=null,best=Infinity;
-        for(const [item,spot] of tvLights){const d=spot.distanceToSquared(resident.position);if(d<best){best=d;near=[item,spot];}}
+        for(const [item,spot] of tvLights){if(!item.obj.visible)continue;const d=spot.distanceToSquared(resident.position);if(d<best){best=d;near=[item,spot];}}
         if(near){
             const [item,spot]=near,light=tvLight;light.position.copy(spot);
             light.intensity=1.2+Math.sin(now*7.3+item.x)*.35+Math.sin(now*17.1)*.25+(Math.random()<.04?.8:0);
             light.color.setHSL(.58+Math.sin(now*.9)*.06,.5,.65);
-        }
+        }else tvLight.intensity=0;
         if(plan){
             const p=resident.position;
             if(dist(p,plan.approach)<(plan.rest ? .14 : .3)){walkTo(null);begin();}

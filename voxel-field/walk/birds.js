@@ -72,7 +72,7 @@ function createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,call
         }
         // Roofs of the player's houses and of the town: the ridge, found by a ray from above.
         const roofs=[];
-        const own=scene.getObjectByName('roofs');if(own&&own.visible)own.children.forEach(c=>roofs.push(c));
+        const own=scene.getObjectByName('roofs');if(own&&own.visible)own.children.forEach(c=>{if(c.visible)roofs.push(c);});
         if(typeof cityPlan!=='undefined')for(const b of cityPlan.buildings){
             if(Math.abs((b.x0+b.x1)/2-p.x)>REACH||Math.abs((b.z0+b.z1)/2-p.z)>REACH)continue;
             out.push({roof:true,box:b});

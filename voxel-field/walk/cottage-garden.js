@@ -668,7 +668,10 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     function layWall(g,w,coverBuilder){
         const b=wallBounds(w),base=w.deck,top=base+wallHeight,scale=foundationMaterials[w.material].scale;
         let x0=b.x-b.width/2,x1=b.x+b.width/2,z0=b.z-b.depth/2,z1=b.z+b.depth/2;
-        const has=(x,z,axis)=>earth.walls.has(wallKey(x,z,axis));
+        const has=(x,z,axis)=>{
+            const key=wallKey(x,z,axis),other=earth.walls.get(key);
+            return other&&!slice?.walls.has(key)&&Math.abs(other.deck-base)<.01;
+        };
         // At a corner the horizontal run owns the square where the two caps meet.
         if(w.axis==='x'){
             const joins=i=>has(i,w.z,'z')||has(i,w.z-1,'z');
@@ -717,6 +720,18 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             const [ax,az]=corners[side],[bx,bz]=corners[(side+1)%4];
             const dx=bz-az,dz=ax-bx;
             const neighbour=earth.foundationAt(x-dx,z-dz);
+            // Cutting away an upper slab removes its top and the room above it.
+            // Keep the face supporting that room, up to the lower ceiling. Its
+            // normal faces the lower floor, so it never obscures a reverse view.
+            if(neighbour&&slice?.hidden.has(neighbour)&&slice.cells.has(cell)){
+                const key=dx?wallKey(x+Number(dx<0),z,'z'):wallKey(x,z+Number(dz<0),'x');
+                if(slice.walls.has(key)){
+                    const material=foundationFinish(neighbour),g=layers[material],k=foundationMaterials[material].scale;
+                    const top=Math.min(deck+wallHeight,neighbour.deck);
+                    const point=(u,v,h)=>g.point(V(u,h,v),0xffffff,(dx?v:u)*k,h*k);
+                    g.quad(point(bx,bz,top),point(bx,bz,deck),point(ax,az,deck),point(ax,az,top));
+                }
+            }
             if(neighbour&&!slice?.hidden.has(neighbour)&&neighbour.deck>=deck-.01)continue;
             for(let part=0;part<2;part++){
                 const u=ax+(bx-ax)*part/2,v=az+(bz-az)*part/2;
@@ -738,7 +753,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const hit=hits[0];
         if(!hit||hit.distance>maxDistance)return null;
         // Nudge side hits inside their cell so demolition selects the block we see.
-        return hit.point.clone().addScaledVector(hit.face.normal,-.0001);
+        const p=hit.point.clone().addScaledVector(hit.face.normal,-.0001);
+        return slice?.hidden.has(earth.foundationAt(p.x,p.z))?null:p;
     }
     function yardPoint(g,x,z,h,col,row,u,v){
         return g.point(V(x,ground(x,z)+h,z),0xffffff,(col+.004+.992*u)/5,1-(row+.008+.984*v)/3);

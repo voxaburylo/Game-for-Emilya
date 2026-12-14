@@ -96,6 +96,7 @@ function createDoorMotion(item){
     return {
         get open(){return pinned||hold>0;},
         toggle(p){
+            if(!item.obj.visible)return;
             if(this.open){closedByHand=true;pinned=false;hold=0;}
             else{
                 if(!phase)direction=local(p).z<0?-1:1;
@@ -136,7 +137,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     const kindOf=id=>furnitureOpenings[id]?'opening':stepMaterials[id]?'steps':Object.keys(furnitureKinds).find(k=>furnitureKinds[k].includes(id))||'free';
     const storage='riverside.walk.furniture.v1',root=new THREE.Group();root.name='furniture';scene.add(root);
     const loader=new THREE.GLTFLoader(),models=new Map();
-    let catalog=[],placed=[],ghost=null,selected=null,editing=false;
+    let catalog=[],placed=[],ghost=null,selected=null,editing=false,slice=null;
 
     // ---------- models ----------
     const texLoader=new THREE.TextureLoader(),texCache=new Map();
@@ -334,13 +335,30 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         return {x0:item.x-w/2,x1:item.x+w/2,z0:item.z-d/2,z1:item.z+d/2};
     }
     const overlaps=(a,b,gap=.02)=>a.x0<b.x1-gap&&a.x1>b.x0+gap&&a.z0<b.z1-gap&&a.z1>b.z0+gap;
-    function nearestWall(x,z,limit){
+    // Wall hangings sit just outside the wall, sometimes over a different floor.
+    // Keep their support separate from item.wall, which cuts a door/window opening.
+    const hangHeight=item=>curtainColors[item.id] ? .02 : Math.max(.9,1.55-item.size.y/2);
+    function hiddenByLevel(item){
+        if(!slice)return false;
+        if(item.wall)return item.wall.some(k=>slice.walls.has(k));
+        if(item.mount)return slice.walls.has(item.mount);
+        return slice.hidden.has(earth.foundationAt(item.x,item.z));
+    }
+    function alignToWall(item){
+        const wall=earth.walls.get(item.mount||item.wall[0]);
+        if(!wall)return;
+        // Windows include their sill height in the model itself.
+        item.y=wall.deck+(item.mount?hangHeight(item):0);
+        item.obj.position.y=item.y;
+    }
+    function nearestWall(x,z,limit,restoreAxis=null){
         let best=null,bestD=limit;
-        for(const w of earth.walls.values()){
+        for(const [key,w] of earth.walls){
+            if(restoreAxis?w.axis!==restoreAxis:slice?.walls.has(key))continue;
             const b=wallBounds(w),along=w.axis==='x';
             const da=along?Math.max(0,Math.abs(x-b.x)-.5):Math.max(0,Math.abs(z-b.z)-.5);
             const dn=along?Math.abs(z-b.z):Math.abs(x-b.x);
-            const d=Math.hypot(da,dn);if(d<bestD){bestD=d;best={w,b,side:along?Math.sign(z-b.z)||1:Math.sign(x-b.x)||1,dist:d};}
+            const d=Math.hypot(da,dn);if(d<bestD){bestD=d;best={key,w,b,side:along?Math.sign(z-b.z)||1:Math.sign(x-b.x)||1,dist:d};}
         }
         return best;
     }
@@ -348,7 +366,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     const faceAway=(axis,side)=>axis==='x'?(side>0?0:Math.PI):(side>0?Math.PI/2:-Math.PI/2);
     function arrange(item,px,pz){
         const kind=kindOf(item.id),size=item.size;
-        item.wall=null;item.px=px;item.pz=pz;
+        item.wall=null;item.mount=null;item.px=px;item.pz=pz;
         if(kind==='opening'){
             const near=nearestWall(px,pz,1.2);if(!near){item.x=snap(px);item.z=snap(pz);item.y=floorAt(item.x,item.z);item.valid=false;return;}
             const {w,b}=near,span=furnitureOpenings[item.id].span,along=w.axis==='x';
@@ -359,7 +377,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
                 keys.push(wallKey(nx,nz,w.axis));if(along)cx+=dir*.5;else cz+=dir*.5;
             }
             item.x=cx;item.z=cz;item.y=w.deck;item.rot=faceAway(w.axis,near.side)+(item.flip?Math.PI:0);item.wall=keys;
-            item.valid=keys.every(k=>earth.walls.has(k)&&!placed.some(o=>o!==item&&o.wall?.includes(k)));
+            item.valid=keys.every(k=>!slice?.walls.has(k)&&Math.abs(earth.walls.get(k)?.deck-w.deck)<.01&&!placed.some(o=>o!==item&&o.wall?.includes(k)));
             return;
         }
         if(kind==='steps'){
@@ -369,7 +387,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             for(let cx=Math.round(px)-2;cx<=Math.round(px)+2;cx++)for(let cz=Math.round(pz)-2;cz<=Math.round(pz)+2;cz++){
                 if(earth.foundationAt(cx,cz))continue;
                 for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
-                    const f=earth.foundationAt(cx+dx,cz+dz);if(!f)continue;
+                    const f=earth.foundationAt(cx+dx,cz+dz);if(!f||slice?.hidden.has(f))continue;
                     const d=Math.hypot(px-(cx+dx*.5),pz-(cz+dz*.5));if(!best||d<best.d){best={dx,dz,f,d};x=cx;z=cz;}
                 }
             }
@@ -390,8 +408,8 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
                 item.rot=faceAway(w.axis,side);
                 item.x=along?snap(px):b.x+side*off;item.z=along?b.z+side*off:snap(pz);
                 item.x=along?Math.min(b.x+.5,Math.max(b.x-.5,item.x)):item.x;item.z=along?item.z:Math.min(b.z+.5,Math.max(b.z-.5,item.z));
-                item.y=w.deck+Math.max(.9,1.55-size.y/2);item.valid=true;item.hang=true;
-                if(curtainColors[item.id]){if(along)item.x=b.x;else item.z=b.z;item.y=w.deck+.02;}   // curtains hang from the floor, centred on the section
+                item.y=w.deck+hangHeight(item);item.valid=true;item.mount=near.key;
+                if(curtainColors[item.id]){if(along)item.x=b.x;else item.z=b.z;}   // curtains hang from the floor, centred on the section
                 return;}
             item.x=snap(px);item.z=snap(pz);item.y=floorAt(item.x,item.z)+1.4;item.valid=false;return;
         }
@@ -400,7 +418,8 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             const near=item.manual?null:nearestWall(px,pz,Math.max(size.x,size.z)/2+.8);
             if(near){const {w,b,side}=near,along=w.axis==='x';item.rot=faceAway(w.axis,side);
                 const turned=Math.abs(Math.sin(item.rot))>.5,depth=turned?size.x:size.z,off=wallWidth/2+depth/2+.01;
-                if(along)item.z=b.z+side*off;else item.x=b.x+side*off;}
+                if(along)item.z=b.z+side*off;else item.x=b.x+side*off;
+                item.y=floorAt(item.x,item.z);}
             else item.rot=item.userRot;
         }else item.rot=item.userRot;
         if(kind==='ceiling'){
@@ -408,7 +427,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         }
         if(kind==='tabletop'){
             const me=footprint(item);let top=floor;
-            for(const o of placed){if(o===item||kindOf(o.id)!=='free'&&kindOf(o.id)!=='wallBack')continue;
+            for(const o of placed){if(o===item||!o.obj.visible||kindOf(o.id)!=='free'&&kindOf(o.id)!=='wallBack')continue;
                 const f=footprint(o);if(item.x>f.x0&&item.x<f.x1&&item.z>f.z0&&item.z<f.z1)top=Math.max(top,o.y+o.size.y);}
             item.y=top;item.valid=true;void me;return;
         }
@@ -465,7 +484,10 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         cottage.refreshWalls?.();
     }
     function refreshGhost(){
-        if(!ghost?.obj)return;pose(ghost);btn('place').disabled=!ghost.valid||(!ghost.from&&priceOf(ghost.id)>earth.family.coins);
+        if(!ghost?.obj)return;
+        ghost.obj.visible=!hiddenByLevel(ghost);
+        if(!ghost.obj.visible)ghost.valid=false;
+        pose(ghost);btn('place').disabled=!ghost.valid||(!ghost.from&&priceOf(ghost.id)>earth.family.coins);
         if(furnitureOpenings[ghost.id])holePreview(ghost.valid&&ghost.wall?[...ghost.wall]:[]);
         if(redShell){ghost.obj.remove(redShell);redShell=null;}
         if(!ghost.valid){const s=ghost.size;redShell=box(s.x+.04,s.y+.04,s.z+.04,tintRed,0,s.y/2,0);ghost.obj.add(redShell);}
@@ -501,7 +523,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     function openWall(item){for(const k of item.wall)wallOpenings.set(k,furnitureOpenings[item.id]);cottage.refreshWalls?.();}
     function closeWall(item){if(!item.wall)return;for(const k of item.wall)wallOpenings.delete(k);cottage.refreshWalls?.();}
     function place(){
-        if(!ghost?.obj||!ghost.valid)return;
+        if(!ghost?.obj||!ghost.valid||hiddenByLevel(ghost))return;
         if(!ghost.from){
             const price=priceOf(ghost.id);
             if(!earth.pay(price)){message(earth.family.coins<price?'Не хватает ₵ '+(price-earth.family.coins)+'.':'Покупка не сохранилась.');return;}
@@ -529,7 +551,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
             else{target.manual=true;target.userRot=(target.userRot??target.rot)+(kind==='free'?Math.PI/4:Math.PI/2);}
             if(target===ghost){arrange(target,target.px??target.x,target.pz??target.z);refreshGhost();}
             else{const was={...target};arrange(target,target.px??target.x,target.pz??target.z);
-                if(!target.valid&&kind!=='opening'){Object.assign(target,{x:was.x,y:was.y,z:was.z,rot:was.rot});}
+                if(!target.valid||hiddenByLevel(target))Object.assign(target,was);
                 pose(target);save();}
             return;
         }
@@ -664,6 +686,12 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
             try{const obj=await instance(d.id);const item={...d,userRot:d.rot,obj,size:obj.userData.size};
                 if(item.wall&&!item.wall.every(k=>earth.walls.has(k)))item.wall=null;
                 if(furnitureOpenings[item.id]&&!item.wall)continue;
+                if(kindOf(item.id)==='wallHang'){
+                    const axis=Math.abs(Math.sin(item.rot))>.5?'z':'x';
+                    item.mount=nearestWall(item.x,item.z,wallWidth/2+item.size.z/2+.02,axis)?.key;
+                }
+                if(item.wall||item.mount)alignToWall(item);
+                item.obj.visible=!hiddenByLevel(item);
                 pose(item);placed.push(item);root.add(obj);if(item.wall)for(const k of item.wall)wallOpenings.set(k,furnitureOpenings[item.id]);}catch{}
         }
         cottage.refreshWalls?.();
@@ -676,6 +704,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         const edge=line-.5,dir=Math.sign(n),reach=Math.abs(n)+.9;
         for(const item of placed){
             if(item.wall){if(!item.wall.some(k=>keys.has(k)))continue;}
+            else if(item.mount){if(!keys.has(item.mount))continue;item.mount=keys.get(item.mount);}
             else{
                 const along=axis==='x'?item.x:item.z,across=axis==='x'?item.z:item.x,s=(across-edge)*dir;
                 if(along<from-.5||along>to+.5||s<-.9||s>reach)continue;
@@ -719,15 +748,14 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         let o=hit.object;while(o.parent&&o.parent!==root)o=o.parent;
         return placed.find(p=>p.obj===o)||null;
     }
-    function select(item){if(!placed.includes(item))return;selected=item;editing=true;shelf.hidden=true;showBar('selected',catalog.find(c=>c.id===item.id)?.name||item.id);}
+    function select(item){if(!placed.includes(item)||!item.obj.visible)return;selected=item;editing=true;shelf.hidden=true;showBar('selected',catalog.find(c=>c.id===item.id)?.name||item.id);}
     const nameOf=id=>catalog.find(c=>c.id===id)?.name||'';
     // Ступеньки у дома: по ним поднимаются (physics.js считает высоту каждой ступени).
     const steps=()=>placed.filter(o=>o.size&&kindOf(o.id)==='steps');
-    let slice=null;
     const motions=new WeakMap();
     // Двери открываются сами, когда житель подходит (из правки ChatGPT 3c5febe).
     function door(item){
-        if(!item?.obj||!item.id.startsWith('door_'))return null;
+        if(!item?.obj?.visible||!item.id.startsWith('door_'))return null;
         if(!motions.has(item.obj))motions.set(item.obj,createDoorMotion(item));
         return motions.get(item.obj);
     }
@@ -735,15 +763,17 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         // walls taken away by the builder close their door or window too
         update(dt=0,walker,level=null){
             const changed=level!==slice;slice=level;
+            // Cancel a move before updating visibility so its original is restored on the right floor.
+            if(changed&&ghost&&((ghost.from&&hiddenByLevel(ghost.from))||(ghost.obj&&hiddenByLevel(ghost))))exit();
             const low=globalThis.loweredWalls;
-            for(const item of placed)if(item.obj&&(item.wall||slice||changed)){
-                const upstairs=slice&&(item.wall?item.wall.some(k=>slice.walls.has(k)):
-                    slice.hidden.has(earth.foundationAt(item.x,item.z)));
-                if(upstairs){item.obj.visible=false;continue;}
-                if(!item.wall){item.obj.visible=true;continue;}
+            for(const item of placed)if(item.obj&&(item.wall||item.mount||slice||changed)){
+                if(item.wall||item.mount)alignToWall(item);
+                item.obj.visible=!hiddenByLevel(item)&&!(item.mount&&low?.has(item.mount));
+                if(!item.obj.visible||!item.wall)continue;
                 const lowered=!!low?.size&&item.wall.some(k=>low.has(k)),motion=door(item);
                 item.obj.visible=!!motion||!lowered;
                 motion?.update(dt,walker,lowered);
             }
+            if(selected&&!selected.obj.visible)exit();
             for(const item of [...placed])if(item.wall&&!item.wall.every(k=>earth.walls.has(k))){root.remove(item.obj);closeWall(item);placed=placed.filter(o=>o!==item);save();}}};
 }
