@@ -1,5 +1,12 @@
 'use strict';
 
+// Four bytes per vertex as before. Beds have their own vertices and store
+// their signed relief in X. On cut ground X is the loose cover in metres
+// and Y is the exposed depth as a fraction of an eight metre excavation.
+function soilSurfaceAttribute(THREE,count){
+    return new THREE.BufferAttribute(new Int16Array(count*2),2,true);
+}
+
 // Smooth ground paint.
 // Garden beds, paths and flower beds are still stored per 1×1 m cell, but the
 // ground no longer shows those squares. The cells are painted into a soft mask
@@ -106,7 +113,10 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
         // Колея (из версии ChatGPT): узкие полосы земли в маске 25 см, без голых квадратов по метру.
         for(const [key,depth] of earth.rutDepth||[]){
             const {x,z}=earth.coords(key),i=Math.round((x-x0)*res),j=Math.round((z-z0)*res);
-            const wear=Math.min(230,depth*2600);
+            // До 2 см трава в основном примята. Полностью земля видна в глубокой
+            // колее (насыщение от 7 см). Свежий рисунок протектора рисует tyre-tracks.
+            const wear=Math.round(255*Math.min(1,depth/.07));
+            if(!wear)continue;
             for(let v=j-1;v<=j;v++)for(let u=i-1;u<=i;u++){
                 if(u<0||v<0||u>=W||v>=H)continue;
                 const k=4*(v*W+u)+1;
@@ -154,7 +164,8 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
     function applyLawn(target){
         target.uniforms.paint_grass=uniforms.paint_grass;
         target.uniforms.paint_grassRelief=uniforms.paint_grassRelief;
-        target.fragmentShader='uniform sampler2D paint_grass,paint_grassRelief;\n'+target.fragmentShader;
+        target.uniforms.paint_dirt=uniforms.paint_dirt;
+        target.fragmentShader='uniform sampler2D paint_grass,paint_grassRelief,paint_dirt;\n'+target.fragmentShader;
     }
     const shader=`
             vec2 paintUV=(soilXZ-vec2(${x0.toFixed(1)},${z0.toFixed(1)}))/vec2(${world.width.toFixed(1)},${world.depth.toFixed(1)});
@@ -163,12 +174,43 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
             float paintSpeck=texture2D(soilDetail,soilXZ*2.7+.11).r;
 ${lawnShader}
             // Trodden grass and bare earth beside paths: wide and soft, ragged edge.
-            vec3 dirt=texture2D(paint_dirt,soilXZ*.38).rgb*1.12;
+            // Keep a warm, grainy base in linear space even in the darkest parts of
+            // the photo. Both components still receive the actual terrain lighting.
+            vec3 loam=vec3(.25,.14,.065)*(.8+.4*paintSpeck);
+            vec3 dirt=mix(texture2D(paint_dirt,soilXZ*.38).rgb,loam,.46);
             float trod=smoothstep(.10,.55,paint.g+paintNoise*.30);
             diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.04,.96,.84),trod*.5);
             diffuseColor.rgb=mix(diffuseColor.rgb,dirt,smoothstep(.42,.72,paint.g+paintNoise*.34+(paintSpeck-.5)*.25)*.92);
-            vec3 gravel=texture2D(paint_gravel,soilXZ*.55).rgb*vec3(.66,.64,.6);
-            diffuseColor.rgb=mix(diffuseColor.rgb,gravel,smoothstep(.40,.66,paint.b+paintNoise*.30+(paintSpeck-.5)*.35));
+            vec3 gravel=texture2D(paint_gravel,soilXZ*.55).rgb;
+            // The ground mask is horizontal. Project aggregate onto each cut
+            // face too, so a steep bank doesn't stretch into vertical streaks.
+            if(soilState.y>.025){
+                float bank=smoothstep(.04,.37,landIncline);
+                vec3 wallZ=texture2D(paint_gravel,vec2(soilXZ.x,landY)*.55).rgb;
+                vec3 wallX=texture2D(paint_gravel,vec2(soilXZ.y,landY)*.55+.31).rgb;
+                vec3 chip=mix(gravel,mix(wallZ,wallX,landCliff),bank);
+                float grain=clamp(dot(chip,vec3(.3,.6,.1))-.38,-.28,.46);
+                // Strata follow the old ground, with gently dipping seams.
+                float cut=soilState.y*8.;
+                float ripple=.09*sin(dot(soilXZ,vec2(.72,.31)))+.05*sin(dot(soilXZ,vec2(-.39,1.38)));
+                float layer=cut+ripple+.22*paintNoise+.13*grain;
+                float sand=smoothstep(2.08,2.32,layer);
+                float rock=smoothstep(4.86,5.14,layer);
+                float seam=smoothstep(.73,.98,sin(13.*layer+1.6*sin(4.1*layer)));
+                float band=.5+.5*sin(5.8*layer+2.*ripple);
+                vec3 clay=mix(vec3(.24,.105,.046),vec3(.33,.16,.068),band);
+                vec3 sandstone=mix(vec3(.40,.248,.11),vec3(.55,.395,.215),band);
+                vec3 stone=mix(vec3(.33,.325,.30),vec3(.48,.46,.415),band);
+                vec3 strata=mix(mix(clay,sandstone,sand),stone,rock);
+                strata*=1.+grain*.85-.19*seam*bank;
+                // A fresh deposit covers the rock until it is scooped away.
+                float cover=smoothstep(.012,.08,soilState.x);
+                vec3 face=mix(strata,loam*(1.+grain),cover);
+                float exposed=smoothstep(.31,.59,cut+.38*ripple+.07*grain);
+                diffuseColor.rgb=mix(diffuseColor.rgb,face,exposed);
+                green*=1.-exposed;
+            }
+            diffuseColor.rgb=mix(diffuseColor.rgb,gravel*vec3(.66,.64,.6),smoothstep(.40,.66,paint.b+paintNoise*.30+(paintSpeck-.5)*.35));
             // Garden and flower-bed soil, photographed: colour, plus its height map
             // to darken the gaps between crumbs.
             vec2 soilUV=soilXZ*.62;

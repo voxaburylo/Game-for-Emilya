@@ -22,7 +22,7 @@ for(const file of ['gltf-loader.js','resident-surface.js','actors.js','anim-laye
 // В Node нет декодера изображений браузера. Для проверки скелета достаточно пустой текстуры.
 THREE.TextureLoader.prototype.load=function(url,ready){
     const texture=new THREE.Texture();
-    queueMicrotask(()=>ready(texture));
+    queueMicrotask(()=>ready?.(texture));
     return texture;
 };
 let lastLoad;

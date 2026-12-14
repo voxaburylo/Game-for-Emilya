@@ -206,3 +206,9 @@ function legacyBoneTextures(three){
         return this;
     };
 }
+
+// Все сцены используют общий формат матриц скелета, включая редактор
+// персонажа, где нет начальной настройки основного игрового рендера.
+function enableLegacySkinning(three,renderer){
+    if(!renderer.capabilities.isWebGL2)legacyBoneTextures(three);
+}
