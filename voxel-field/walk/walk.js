@@ -1636,7 +1636,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const tractor=createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit:field.limit,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         coins:()=>earth.family.coins,pay:n=>earth.pay(n),earth,
-        smash:(x,z,r,dx,dz)=>farm.smash(x,z,r,dx,dz)+(estate?.knock?.(x,z,r,dx,dz)?0:0)});
+        smash:(x,z,r,dx,dz,v)=>farm.smash(x,z,r,dx,dz,v)+(estate?.knock?.(x,z,r,dx,dz)?0:0)});
     tractor.camera=camera;   // значки «сесть/выйти» висят у самой машины
     tractor.walkTo=(x,z)=>{fishing.interrupt();target=new THREE.Vector3(x,ground(x,z),z);};
     tractor.onExit=spot=>{
@@ -1958,6 +1958,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             }
         }
         tractor.update(dt,resident,{forward:driving?f:0,right:driving?h:0});
+        if(tractor.driving)farm.debris?.preload();
+        farm.debris?.update(dt,tractor.box);   // обломки забора: физика и толчки трактором
         if(tractor.driving){const s=tractor.seat();p.x=s.x;p.z=s.z;resident.rotation.y=s.yaw+Math.PI;}
         city.update(dt,p,resident);
         estate.update(dt,p,camera);

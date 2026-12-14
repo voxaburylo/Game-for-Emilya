@@ -122,3 +122,7 @@ The bridge into town (`walk/city/viaduct.glb`) is a photo scan of the brick rail
 Устройство земли (плотный и рыхлый слои, разрыхление ×1,25, осыпание до угла откоса по 8 соседям,
 обвал крутых стенок) переписано по образцу LiveDirt — https://github.com/Mohith26/livedirt,
 файл app/src/sim/heightfield.ts. Лицензия MIT, Copyright (c) 2026 Mohith Gajjela.
+
+# Physics for fence debris
+
+When a tractor or loader drives through a fence, the broken planks and posts are simulated with cannon-es 0.20.0 (`vendor/cannon-es.min.js`, minified, loaded only on the first crash). [cannon-es on GitHub](https://github.com/pmndrs/cannon-es) · [MIT licence](../vendor/cannon-es-LICENSE.txt)

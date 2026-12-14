@@ -566,8 +566,8 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
             const dx=Math.sin(next.yaw)*Math.sign(car.v),dz=Math.cos(next.yaw)*Math.sign(car.v);
             let n=0;
             const nose=fwd(next.yaw,(T.len*.5+(T.loader||blade?.owned?.4:.1))*Math.sign(car.v));
-            n+=smash(next.x+nose.x,next.z+nose.z,T.width*.5+.12,dx,dz);
-            if(!clear(next,T.len,T.width))for(const k of [-.3,0,.3]){const f=fwd(next.yaw,T.len*k);n+=smash(next.x+f.x,next.z+f.z,T.width*.42+.05,dx,dz);}
+            n+=smash(next.x+nose.x,next.z+nose.z,T.width*.5+.12,dx,dz,Math.abs(car.v));
+            if(!clear(next,T.len,T.width))for(const k of [-.3,0,.3]){const f=fwd(next.yaw,T.len*k);n+=smash(next.x+f.x,next.z+f.z,T.width*.42+.05,dx,dz,Math.abs(car.v));}
             if(n)crash(n);
         }
         if(!clear(next,T.len,T.width)){
@@ -1118,7 +1118,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     }
     api={update,seat,tap,enter,exit,openShop,
         get driving(){return driving;},get speed(){return car.v;},get shake(){return car.shake;},get hitched(){return car.hitched;},
-        get state(){return st;},rules:R,objects:{tractor:bodies.tractor,jcb:bodies.jcb,trailer,sign},blade,select,get machine(){return st.drive;},
+        get state(){return st;},rules:R,get box(){return {x:cur.x,z:cur.z,y:ground(cur.x,cur.z),yaw:cur.yaw,len:T.len,width:T.width};},objects:{tractor:bodies.tractor,jcb:bodies.jcb,trailer,sign},blade,select,get machine(){return st.drive;},
         // для проверки: поместится ли трактор, высота земли
         fits:(x,z,yaw)=>clear({x,z,yaw},T.len,T.width),heightAt:ground,
         // для проверки: поставить трактор (и прицеп за ним) в точку

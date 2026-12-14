@@ -44,7 +44,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
 
     // ---------- сохранение ----------
     function save(){
-        try{localStorage.setItem(storage,JSON.stringify({coops,fences:[...fences.values()],wrecks:[...wrecks.values()].map(({t0,...w})=>w),
+        try{localStorage.setItem(storage,JSON.stringify({coops,fences:[...fences.values()],wrecks:[...wrecks.values()].map(({t0,sim,...w})=>w),
             hens:hens.map(h=>({coop:h.coop,x:+h.x.toFixed(2),z:+h.z.toFixed(2),state:h.state,loose:Math.round(h.loose),tint:h.tint}))}));return true;}
         catch{return false;}
     }
@@ -54,7 +54,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         for(const c of data?.coops||[])if(int(c.x)&&int(c.z))coops.push({x:c.x,z:c.z,yaw:(c.yaw|0)&3,fedAt:+c.fedAt||0,lastLay:+c.lastLay||now(),eggs:Math.min(farmRules.eggCap,c.eggs|0)});
         for(const f of data?.fences||[])if(int(f.x)&&int(f.z)&&(f.axis==='x'||f.axis==='z'))fences.set(wallKey(f.x,f.z,f.axis),{x:f.x,z:f.z,axis:f.axis,gate:!!f.gate,style:Object.hasOwn(fenceStyles,f.style)?f.style:'wood'});
         for(const w of data?.wrecks||[])if(int(w.x)&&int(w.z)&&(w.axis==='x'||w.axis==='z')&&!fences.has(wallKey(w.x,w.z,w.axis)))
-            wrecks.set(wallKey(w.x,w.z,w.axis),{x:w.x,z:w.z,axis:w.axis,gate:!!w.gate,style:Object.hasOwn(fenceStyles,w.style)?w.style:'wood',side:w.side<0?-1:1,jit:+w.jit||0,t0:0});
+            wrecks.set(wallKey(w.x,w.z,w.axis),{x:w.x,z:w.z,axis:w.axis,gate:!!w.gate,style:Object.hasOwn(fenceStyles,w.style)?w.style:'wood',side:w.side<0?-1:1,jit:+w.jit||0,t0:0,pieces:okPieces(w.pieces)});
         for(const h of data?.hens||[]){
             if(!coops[h.coop]||!Number.isFinite(h.x)||!Number.isFinite(h.z))continue;
             hens.push(makeHen(h.coop,h.x,h.z,['home','loose','gone','follow'].includes(h.state)?h.state:'loose',h.tint|0,+h.loose||0));
@@ -252,6 +252,10 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
     const previewBad=new THREE.MeshBasicMaterial({color:0xe0533c,transparent:true,opacity:.55,depthWrite:false});
     function geometryOf(id){return id==='gate'?gateGeometry:(styleParts[id]||styleParts.wood).geometry;}
     function materialOf(id){return id==='gate'?looks.gate:(styleParts[id]||styleParts.wood).material;}
+    function okPieces(list){
+        if(!Array.isArray(list)||!list.length||list.length>40)return undefined;
+        return list.every(p=>Array.isArray(p)&&p.length===8&&p.every(Number.isFinite))?list:undefined;
+    }
     const pose=new THREE.Object3D();
     function edgePose(f){
         const alongX=f.axis==='x',x=alongX?f.x:f.x-.5,z=alongX?f.z-.5:f.z;
@@ -284,26 +288,64 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         pose.rotation.set(w.side*tilt,(alongX?0:Math.PI/2)+w.jit*e,w.jit*.25*e,'YXZ');
         pose.scale.set(1,1,1);pose.updateMatrix();return pose.matrix;
     }
+    // Обломки по-настоящему (debris.js, физика cannon-es): пролёт разваливается на жерди и столбы.
+    const debris=typeof createDebris==='function'?createDebris(THREE,scene,ground):null;
+    const partCache=new Map();
+    const partsOf=id=>{if(!partCache.has(id))partCache.set(id,splitParts(THREE,geometryOf(id)));return partCache.get(id);};
     function refreshWrecks(){
         for(const m of wreckMeshes){root.remove(m);m.dispose();}
-        const all=[...wrecks.values()],t=performance.now();
+        const all=[...wrecks.values()].filter(w=>!w.sim),t=performance.now();
+        const flat=all.filter(w=>!w.pieces);
         wreckMeshes=[...Object.keys(fenceStyles),'gate'].map(id=>{
-            const list=all.filter(w=>id==='gate'?w.gate:!w.gate&&(w.style||'wood')===id);
+            const list=flat.filter(w=>id==='gate'?w.gate:!w.gate&&(w.style||'wood')===id);
             const mesh=new THREE.InstancedMesh(geometryOf(id),materialOf(id),Math.max(1,list.length));
             list.forEach((w,i)=>mesh.setMatrixAt(i,wreckPose(w,t)));mesh.count=list.length;mesh.userData.edges=list;
             mesh.castShadow=true;mesh.frustumCulled=false;root.add(mesh);return mesh;
         });
-        falling=all.some(w=>w.t0&&t-w.t0<700);
+        // Улёгшиеся обломки: по одному InstancedMesh на каждую деталь каждого вида забора.
+        const byPart=new Map();
+        for(const w of all)if(w.pieces)for(const p of w.pieces){
+            const id=w.gate?'gate':w.style||'wood',k=id+'#'+p[0];
+            if(!byPart.has(k))byPart.set(k,{id,part:p[0],list:[]});byPart.get(k).list.push(p);
+        }
+        const q=new THREE.Quaternion(),one=new THREE.Vector3(1,1,1),v=new THREE.Vector3(),m4=new THREE.Matrix4();
+        for(const {id,part,list} of byPart.values()){
+            const geo=partsOf(id)[part]?.geometry;if(!geo)continue;
+            const mesh=new THREE.InstancedMesh(geo,materialOf(id),list.length);
+            list.forEach((p,i)=>mesh.setMatrixAt(i,m4.compose(v.set(p[1],p[2],p[3]),q.set(p[4],p[5],p[6],p[7]),one)));
+            mesh.castShadow=true;mesh.receiveShadow=true;mesh.frustumCulled=false;mesh.userData.edges=[];root.add(mesh);wreckMeshes.push(mesh);
+        }
+        falling=flat.some(w=>w.t0&&t-w.t0<700);
     }
     function animateWrecks(){
         if(!falling)return;
         const t=performance.now();
-        for(const m of wreckMeshes){m.userData.edges.forEach((w,i)=>m.setMatrixAt(i,wreckPose(w,t)));m.instanceMatrix.needsUpdate=true;}
-        falling=[...wrecks.values()].some(w=>w.t0&&t-w.t0<700);
+        for(const m of wreckMeshes){if(!m.userData.edges.length)continue;m.userData.edges.forEach((w,i)=>m.setMatrixAt(i,wreckPose(w,t)));m.instanceMatrix.needsUpdate=true;}
+        falling=[...wrecks.values()].some(w=>!w.sim&&!w.pieces&&w.t0&&t-w.t0<700);
+    }
+    // Разбить пролёт на куски и бросить их в физику. speed — скорость машины, м/с.
+    function shatter(k,w,dx,dz,speed){
+        const id=w.gate?'gate':w.style||'wood',parts=partsOf(id);
+        edgePose(w);pose.updateMatrixWorld();
+        const qSpan=pose.quaternion.clone(),hit=Math.max(2,speed*1.4);
+        const pieces=parts.map((p,i)=>{
+            const position=p.center.clone().applyMatrix4(pose.matrix);
+            const tall=p.half[1]>p.half[0]&&p.half[1]>p.half[2];   // столб
+            const kick=tall?.55:1.05,r=()=>Math.random()-.5;
+            return {part:i,geometry:p.geometry,material:materialOf(id),half:p.half,position,quaternion:qSpan.clone(),
+                velocity:{x:dx*hit*kick+r()*.8,y:(tall?.6:1.2)+Math.random()*hit*.35,z:dz*hit*kick+r()*.8},
+                // столб валится вперёд по ходу машины, жерди кувыркаются
+                spin:tall?{x:dz*3+r(),y:r(),z:-dx*3+r()}:{x:r()*6,y:r()*4,z:r()*6}};
+        });
+        w.sim=true;
+        debris.burst(pieces,out=>{
+            if(wrecks.get(k)!==w)return;
+            w.sim=false;w.pieces=out;refreshWrecks();save();
+        }).then(ok=>{if(!ok&&wrecks.get(k)===w){w.sim=false;w.t0=performance.now();refreshWrecks();}});
     }
     // Сломать пролёты забора, которых касается круг (x,z,r). dx,dz — куда едет машина.
     // Калитка ломается так же. Возвращает, сколько пролётов сломано.
-    function smash(x,z,r,dx,dz){
+    function smash(x,z,r,dx,dz,speed=1.5){
         let n=0;
         for(const [k,f] of fences){
             const alongX=f.axis==='x',cx=alongX?f.x:f.x-.5,cz=alongX?f.z-.5:f.z;
@@ -312,7 +354,9 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
             if(Math.hypot(px-x,pz-z)>r+.08)continue;
             const push=alongX?dz:dx,away=alongX?cz-z:cx-x;
             const side=Math.sign(Math.abs(push)>.2?push:away)||1;
-            fences.delete(k);wrecks.set(k,{...f,side,jit:(Math.random()-.5)*.6,t0:performance.now()});n++;
+            const w={...f,side,jit:(Math.random()-.5)*.6,t0:performance.now()};
+            fences.delete(k);wrecks.set(k,w);n++;
+            if(debris)shatter(k,w,dx,dz,speed);
         }
         if(n){fenceRevision++;refreshFences();save();}
         return n;
@@ -706,5 +750,5 @@ ${Object.entries(fenceStyles).map(([id,st])=>`<button type="button" data-farm="f
         solids:(x0,z0,x1,z1)=>solids((x0+x1)/2,(z0+z1)/2,Math.max(x1-x0,z1-z0)/2+3),
         get active(){return !!mode;},
         focus(p){const c=coops[0];return c?coopCenter(c):p;},
-        get coops(){return coops;},get hens(){return hens;},fences,wrecks,smash,enclosed};
+        get coops(){return coops;},get hens(){return hens;},fences,wrecks,smash,enclosed,debris};
 }
