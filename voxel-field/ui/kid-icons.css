@@ -125,3 +125,39 @@ body.home-picking #quest-toast{display:none!important}
 /* телефон: всплывашка ниже двух рядов плашек сверху */
 @media (max-width:640px){html body #quest-toast{top:calc(max(10px,env(safe-area-inset-top)) + 164px)!important}}
 @media (max-width:640px){body:has(#home-pick-chip:not([hidden]),#health-badge:not([hidden])) #quest-toast{top:calc(max(10px,env(safe-area-inset-top)) + 212px)!important}}
+
+/* ==========================================================================
+   Чистый главный экран (просьба 14.12.2026: «главный экран — не место для кнопок»).
+   Дети не читают: на экране только игра, монеты, ☰, «Предметы», джойстик,
+   «Задачи» и житель. Остальное — в меню ☰ или только там, где нужно.
+   ========================================================================== */
+/* район: есть «Карта» в меню ☰ */
+html body #district-chip{display:none!important}
+/* друзья, самочувствие, мешок мусора — плитки в меню ☰ */
+html body #life-menu>div.kid-grid>.kid-tray{position:static!important;inset:auto!important;transform:none!important;margin:0!important;
+    display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:4px!important;
+    width:96px!important;min-height:96px!important;padding:8px 4px 6px!important;text-align:center!important;white-space:normal!important;
+    font:700 12.5px/1.15 var(--ui-font,system-ui)!important;color:var(--ui-ink,#2a2a22)!important;border-radius:16px!important;
+    background:var(--ui-paper-2,#f3ecdc)!important;border:1px solid var(--ui-line,#e3d8c2)!important;box-shadow:none!important}
+html body #life-menu>div.kid-grid>#friends-open::before{width:54px;height:54px}
+html body #life-menu>div.kid-grid>#friends-open .word{display:inline!important}
+html body #life-menu>div.kid-grid>.kid-tray[hidden]{display:none!important}
+html body #life-menu>div.kid-grid>#litter-bag[style*="display: none"]{display:none!important}
+@media (max-width:360px){html body #life-menu>div.kid-grid>.kid-tray{width:88px!important}}
+@media (max-height:460px){html body #life-menu>div.kid-grid>.kid-tray{width:86px!important;min-height:80px!important}}
+#life-menu>summary.kid-news{position:relative}
+#life-menu>summary.kid-news::after{content:"";position:absolute;top:4px;right:4px;width:12px;height:12px;border-radius:50%;background:#d9553f;box-shadow:0 0 0 2px #fff}
+/* «Крыша ▾» — только в стройке */
+body:not(.bm-open):not(:has(#build-bar:not([hidden]))) :is(#roof-view,#roof-panel){display:none!important}
+/* всплывашки (счёт за дом, награды) — маленькие, сверху, не на середине экрана */
+html body #quest-toast{top:calc(max(10px,env(safe-area-inset-top)) + 60px)!important;max-width:min(340px,calc(100vw - 150px))!important;
+    padding:6px 10px!important;font-size:13px!important;line-height:1.2!important;border-radius:14px!important}
+html body #quest-toast span{font-size:12px!important}
+html body #quest-toast.kh[data-art]::before{--icon-size:34px!important}
+@media (max-width:640px){html body #quest-toast,body:has(#home-pick-chip:not([hidden]),#health-badge:not([hidden])) #quest-toast{
+    top:calc(max(10px,env(safe-area-inset-top)) + 62px)!important;left:max(10px,env(safe-area-inset-left))!important;transform:none!important;
+    max-width:calc(100vw - 20px)!important}}
+/* за рулём: только руль, педали, гудок и значок «выйти» */
+body.driving :is(#top-chips,#goals-toggle,#goals-panel,#hero-toggle,#mood-bubble,#design,#quest-toast,#hint,#tractor-speed,#roof-view,#wall-view){display:none!important}
+html body.driving :is(#quest-toast,#quest-toast.kh,#quest-toast.kh[data-art],#hint,#hint.kh,#hint.kh[data-art]){display:none!important}
+@media (max-width:640px){html body:has(#home-pick-chip:not([hidden])) #quest-toast{top:calc(max(10px,env(safe-area-inset-top)) + 110px)!important}}

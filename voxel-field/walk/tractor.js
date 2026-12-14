@@ -688,7 +688,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         '<button type="button" class="pedal brake" data-k="brake" aria-label="Тормоз и задний ход">'+pedalSvg('b',60,54,'#b5523f')+'<span>Тормоз / назад</span></button>'+
         '<button type="button" class="pedal gas" data-k="gas" aria-label="Газ">'+pedalSvg('g',54,84,'#2f7a52')+'<span>Газ</span></button>';
     document.body.append(drivePad);
-    const keyHelp=document.createElement('div');keyHelp.id='tractor-keys';keyHelp.hidden=true;
+    let keyHelpTimer=0;const keyHelp=document.createElement('div');keyHelp.id='tractor-keys';keyHelp.hidden=true;
     keyHelp.innerHTML='<b><kbd>W</kbd><kbd>↑</kbd></b>газ<b><kbd>S</kbd><kbd>↓</kbd></b>тормоз, потом назад<b><kbd>A</kbd><kbd>D</kbd></b>руль (или ← →)'+
         '<b><kbd>Пробел</kbd></b>тормоз<b class="blade-key"><kbd>F</kbd></b><span class="blade-key bk-down">опустить лопату / глубже</span><b class="blade-key"><kbd>R</kbd></b><span class="blade-key bk-up">поднять лопату</span><b class="blade-key loader-key"><kbd>G</kbd></b><span class="blade-key loader-key">высыпать ковш</span><b><kbd>H</kbd></b>гудок<b><kbd>E</kbd></b>выйти';
     document.body.append(keyHelp);
@@ -697,6 +697,8 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     addEventListener('pointerdown',ev=>{const t=ev.pointerType==='touch'||ev.pointerType==='pen';if(t!==touchUI){touchUI=t;showControls();}},true);
     function showControls(){
         drivePad.hidden=!driving||!touchUI;keyHelp.hidden=!driving||touchUI;
+        // Табличка клавиш — только первые 8 секунд за рулём, потом не загораживает игру.
+        clearTimeout(keyHelpTimer);if(!keyHelp.hidden)keyHelpTimer=setTimeout(()=>{keyHelp.hidden=true;},8000);
         blade?.ui.show(driving,cur);
         keyHelp.querySelectorAll('.blade-key').forEach(n=>n.hidden=!blade?.usable||n.classList.contains('loader-key')&&!T.loader);
         const tool=T.loader?'ковш':'лопату';

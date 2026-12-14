@@ -18,7 +18,22 @@
         'sign-out':['arrow',null],
         'cdev-open':['tools',null]
     };
-    const CHIPS=['net-badge','district-chip','friends-open','home-pick-chip','health-badge'];
+    const CHIPS=['home-pick-chip'];
+    // Главный экран — не место для кнопок (просьба 14.12.2026): друзья, самочувствие и мешок
+    // с мусором живут плитками в меню ☰. Если там есть новость — на ☰ красная точка.
+    const TRAY={'friends-open':['kid-friends','Друзья'],'health-badge':[null,null],'litter-bag':[null,null]};
+    function fixTray(){
+        const card=document.querySelector('#life-menu>.life-card');if(!card)return;
+        for(const [id,[art,word]] of Object.entries(TRAY)){
+            const el=document.getElementById(id);if(!el)continue;
+            if(el.parentElement!==card){el.classList.add('kid-tray');card.append(el);}
+            if(art&&el.getAttribute('data-art')!==art)el.setAttribute('data-art',art);
+        }
+        const friends=document.getElementById('friends-open'),count=friends?.querySelector('b:not([hidden])')?.textContent?.trim();
+        const sick=document.getElementById('health-badge'),news=!!(count&&count!=='0')||!!(sick&&!sick.hidden);
+        const sum=document.querySelector('#life-menu>summary');
+        if(sum&&sum.classList.contains('kid-news')!==news)sum.classList.toggle('kid-news',news);
+    }
     let dock=null;
     function fixMenu(){
         const card=document.querySelector('#life-menu>.life-card');if(!card)return;
@@ -58,7 +73,7 @@
         if(b.title!==title){b.title=title;b.setAttribute('aria-label',title);}
     }
     let queued=false;
-    function run(){queued=false;try{fixMenu();fixChips();fixNet();}catch(e){console.warn('kid-icons',e);}}
+    function run(){queued=false;try{fixMenu();fixChips();fixTray();fixNet();}catch(e){console.warn('kid-icons',e);}}
     const later=()=>{if(!queued){queued=true;requestAnimationFrame(run);}};
     new MutationObserver(later).observe(document.body,{childList:true,subtree:true,characterData:true});
     run();
