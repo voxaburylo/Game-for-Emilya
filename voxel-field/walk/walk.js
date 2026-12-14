@@ -168,6 +168,31 @@ function walkingCamera(){
     return {update,pause,heading:yaw=>basis??yaw};
 }
 
+// В карьере между камерой и водителем бывает высокий край, даже когда сама
+// камера над землёй. Поднимаем её по дуге, сохраняя азимут и расстояние.
+function quarryCamera(ground){
+    let slope=0;
+    return (eye,focus,aimY,dt,active)=>{
+        if(!active){slope=0;return;}
+        const dx=eye.x-focus.x,dz=eye.z-focus.z,dy=eye.y-aimY;
+        const span=Math.hypot(dx,dz);
+        if(span<.01)return;
+        // Две пробы на ячейку 0,5 м. Вверх сразу, обратно плавно.
+        const n=Math.ceil(span/.25);
+        slope*=Math.exp(-5*dt);
+        for(let i=1;i<=n;i++){
+            const t=i/n;
+            const y=ground(focus.x+dx*t,focus.z+dz*t);
+            slope=Math.max(slope,(y+.55-aimY)/(span*t));
+        }
+        if(slope*span<=dy)return;
+        const reach=Math.hypot(span,dy)/Math.sqrt(1+slope*slope);
+        eye.x=focus.x+dx*reach/span;
+        eye.z=focus.z+dz*reach/span;
+        eye.y=aimY+reach*slope;
+    };
+}
+
 // Камера как в играх от третьего лица (GTA): пока житель идёт, камера плавно
 // заходит ему за спину. Боком (стрейф) и к камере она не крутится, чтобы не
 // «гоняться» за жителем. После свайпа ждёт немного и только потом подстраивается.
@@ -762,7 +787,7 @@ async function play() {
     const terrain = new THREE.BufferGeometry();
     terrain.setAttribute('position',new THREE.Float32BufferAttribute(vertices,3));
     terrain.setAttribute('uv',new THREE.Float32BufferAttribute(uvs,2));
-    terrain.setAttribute('soilChurn',new THREE.BufferAttribute(new Float32Array(vertices.length/3),1));
+    terrain.setAttribute('soilChurn',soilSurfaceAttribute(THREE,vertices.length/3));
     terrain.setIndex(triangles); terrain.computeVertexNormals();
     const mask=riverSandMask(world,valley),sandMask=new THREE.DataTexture(mask.bytes,mask.cols,mask.rows);
     sandMask.minFilter=sandMask.magFilter=THREE.LinearFilter;sandMask.needsUpdate=true;
@@ -809,8 +834,9 @@ ${groveShader}
         shader.uniforms.soilDetail={value:grain};shader.uniforms.bedMap={value:bedMap};
         paint.apply(shader);
         shader.uniforms.forestFloor=wildFloor;
-        shader.vertexShader='attribute float soilChurn;varying float disturbedDepth;varying vec2 soilXZ;varying float landY,landIncline,landCliff;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;disturbedDepth=soilChurn;landY=position.y;landIncline=1.-normal.y;landCliff=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
-        shader.fragmentShader=riverSandShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D bedMap;varying vec2 soilXZ;varying float landY,landIncline,landCliff;uniform sampler2D forestFloor;const vec3 meadowMean=vec3(.157,.261,.072);\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        const terrainVaryings='varying vec2 soilState,soilXZ;varying float landY,landIncline,landCliff;\n';
+        shader.vertexShader=terrainVaryings+'attribute vec2 soilChurn;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;soilState=soilChurn;landY=position.y;landIncline=1.-normal.y;landCliff=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
+        shader.fragmentShader=terrainVaryings+riverSandShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;uniform sampler2D bedMap;uniform sampler2D forestFloor;const vec3 meadowMean=vec3(.157,.261,.072);\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
             vec2 valleyUV=(soilXZ-vec2(${vx0.toFixed(1)},${vz0.toFixed(1)}))/vec2(${(valley.width-1).toFixed(1)},${(valley.depth-1).toFixed(1)});
             if(any(notEqual(valleyUV,clamp(valleyUV,0.,1.)))){
@@ -831,7 +857,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             if(bedData.r>.5 && !working){
                 float bedAngle=(bedData.b-.5)*6.2831853;
                 float furrow=sin(dot(soilXZ,vec2(cos(bedAngle),sin(bedAngle)))*20.94);
-                diffuseColor.rgb*=1.+gardenCover*(.10*furrow-.04+micro*.10+clamp(disturbedDepth*1.2,-.15,.12));
+                diffuseColor.rgb*=1.+gardenCover*(.10*furrow-.04+micro*.10+clamp(soilState.x*1.2,-.15,.12));
             }else if(working){
                 vec2 texel=1./vec2(${width}.0,${depth}.0);
                 vec2 neighbor=vec2(texture2D(bedMap,maskUV+vec2(sign(local.x)*texel.x,0.)).r,
@@ -850,7 +876,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
                 if(fract(frame)>.001)soil=mix(soil,texture2D(soilArt,uv+vec2(1./6.,0.)).rgb,fract(frame));
 ${paint.bedShader}
                 soil=mix(soil,dugSoil,smoothstep(2.,3.,stage));
-                soil*=1.+micro*.17+grit*.20+clamp(disturbedDepth*1.2,-.15,.12);
+                soil*=1.+micro*.17+grit*.20+clamp(soilState.x*1.2,-.15,.12);
                 diffuseColor.rgb=mix(diffuseColor.rgb,soil,cover*clamp(stage+1.,0.,1.));
             }
         `);
@@ -1116,8 +1142,10 @@ ${paint.bedShader}
     }));
     
     const outsideMaterial=new THREE.MeshLambertMaterial({map:land.material.map});
-    const [forestFloor,forestPath]=await Promise.all([texture('models/ground-forest.webp'),texture('models/ground-dirt.webp')]);
-    for(const t of [forestFloor,forestPath])t.wrapS=t.wrapT=THREE.RepeatWrapping;
+    // Тропы и колея используют один paint_dirt. Второй sampler той же картинки
+    // занимал 17-й слот на видеокартах с лимитом 16 при включённых тенях.
+    const forestFloor=await texture('models/ground-forest.webp');
+    forestFloor.wrapS=forestFloor.wrapT=THREE.RepeatWrapping;
     wildFloor.value=forestFloor;
     // The dense forest (frontier.js grove and trails): leaf litter under the trees and
     // earth footpaths, computed from the same curves that keep trees off the paths.
@@ -1143,11 +1171,11 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
             }`;
     outsideMaterial.onBeforeCompile=shader=>{
         Object.assign(shader.uniforms,{soilDetail:{value:grain},
-            sandAtlas:{value:sandAtlas},sandMask:{value:sandMask},forestFloor:{value:forestFloor},paint_dirt:{value:forestPath}});
+            sandAtlas:{value:sandAtlas},sandMask:{value:sandMask},forestFloor:{value:forestFloor}});
         paint.applyLawn(shader);
         shader.vertexShader='varying vec3 terrainPoint;varying float incline,cliffSide;\n'+shader.vertexShader.replace('#include <begin_vertex>',
             '#include <begin_vertex>\nterrainPoint=position;incline=1.-normal.y;cliffSide=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
-        shader.fragmentShader=riverSandShader+'uniform sampler2D forestFloor,paint_dirt;const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.fragmentShader=riverSandShader+'uniform sampler2D forestFloor;const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             vec2 soilXZ=terrainPoint.xz;
             vec2 span=vec2(${valley.width-1}.0,${valley.depth-1}.0);
             vec2 homeUV=(soilXZ-vec2(${vx0},${vz0}))/span;
@@ -1287,7 +1315,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     hookFish.visible=false;scene.add(hookFish);
     let yaw=0,pitch=.58,zoomScale=1,fishZoom=1,look=null,target=null;
     let viewBlend=0,fishHeading=0,fishReach=0,followDistance=11.5,focusHeight=null;
-    const followCamera=chaseCamera();
+    const followCamera=chaseCamera(),clearBank=quarryCamera(ground);
     const keys=new Set(), ray=new THREE.Raycaster();
     const motionState=residentMotion();
     const fishing=fishingTrip(world,earth,()=>resident.position,p=>{
@@ -1673,7 +1701,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         resident.rotation.set(0,resident.rotation.y,0);body.reset();motionState.stop();target=null;
     };
     globalThis.walkTractor=tractor;globalThis.walkLitter=litter;   // для проверки
-    let driveCamHold=0;
+    let driveCamHold=0,armView=0,armSide=0;const armFocus=new THREE.Vector3();
     createEconomy(earth,{message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Звери не заходят в дома (даже в двери: держатся в стороне от фундамента) и
     // обходят всё твёрдое из общих столкновений (collision.js): мебель, курятник, забор,
@@ -1992,7 +2020,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         tractor.update(dt,resident,{forward:driving?f:0,right:driving?h:0});
         if(tractor.driving)farm.debris?.preload();
         farm.debris?.update(dt,tractor.box);   // обломки забора: физика и толчки трактором
-        if(tractor.driving){const s=tractor.seat(person.height);p.x=s.x;p.z=s.z;resident.rotation.y=s.yaw+Math.PI;}
+        armView+=((tractor.rear.active?1:0)-armView)*(-Math.expm1(-dt*6));
+        if(tractor.driving){const s=tractor.seat(person.height);p.x=s.x;p.z=s.z;resident.rotation.y=s.yaw+Math.PI*(tractor.machine==='jcb'?1-armView:1);}
         city.update(dt,p,resident);
         estate.update(dt,p,camera);
         oddJobs.update(p);
@@ -2004,7 +2033,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(tractor.driving){
             // Камера едет за трактором (после свайпа ждёт 2 секунды, потом снова встаёт сзади).
             if(sceneTouched())driveCamHold=2;
-            else if((driveCamHold-=dt)<=0){const turn=tractor.seat().yaw-yaw;yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*(-Math.expm1(-dt*2.2));}
+            else if((driveCamHold-=dt)<=0){const turn=tractor.seat().yaw-(tractor.rear.active?.54:0)-yaw;yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*(-Math.expm1(-dt*2.2));}
             followCamera.pause();
         }else yaw=followCamera.update(yaw,p.x-oldX,p.z-oldZ,dt,sceneTouched());
         if(!driving&&!ride.riding)stepSoil(p.x,p.z,movement.vx,movement.vz,dt);
@@ -2041,7 +2070,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             if(work.kind==='chop')poseWoodAxe(person,axe,work.time);
             else fitGardenContacts(person,work,phase,ground);
         }
-        else if(tractor.driving)tractor.poseDriver(person,dt);
+        else if(tractor.driving)tractor.poseDriver(person,dt,armView);
         else if(acts.pose(dt)){}
         else if(litter.picking){resident.rotation.y=litter.picking.yaw;person.play('harvest',24,dt,litter.picking.phase);}
         else if(mushrooms.picking){resident.rotation.y=mushrooms.picking.yaw;person.play('harvest',24,dt,mushrooms.picking.phase);}
@@ -2198,20 +2227,42 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         viewBlend+=((cast&&!freeCam?1:0)-viewBlend)*ease;
         const aim=fishHeading-yaw;
         const heading=yaw+viewBlend*Math.atan2(Math.sin(aim),Math.cos(aim));
-        const tilt=pitch+viewBlend*(.30-pitch);
+        // С места оператора кадрируем стрелу и точку реза. В широком
+        // окне приближаем камеру. Свайп, наклон и масштаб остаются доступны.
+        const rearView=tractor.driving&&tractor.machine==='jcb'&&!cast&&!freeCam?armView:0;
+        const tilt=pitch+viewBlend*(.30-pitch)+rearView*.12;
         const walkDistance=freeCam?9*buildZoom:11.5*zoomScale*(tractor.driving?1.2+.2*Math.min(1,Math.abs(tractor.speed)/6):1);
-        const desiredDistance=walkDistance+(4.6*fishZoom-walkDistance)*viewBlend;
+        const armDistance=clamp(7.5/camera.aspect,8.6,17)*zoomScale;
+        const desiredDistance=walkDistance+(4.6*fishZoom-walkDistance)*viewBlend+(armDistance-walkDistance)*rearView;
         followDistance+=(desiredDistance-followDistance)*(-Math.expm1(-dt*10));
         const distance=followDistance*Math.cos(tilt),side=.54*viewBlend;
-        const cx=fc.x-Math.sin(heading)*distance+Math.cos(heading)*side;
-        const cz=fc.z-Math.cos(heading)*distance-Math.sin(heading)*side;
-        if(focusHeight===null||Math.abs(fc.y-focusHeight)>2)focusHeight=fc.y;
-        else focusHeight+=(fc.y-focusHeight)*(-Math.expm1(-dt*10));
+        armFocus.copy(fc);
+        if(rearView>.001){
+            const cab=tractor.box,lip=tractor.rear.tip;
+            armFocus.x+=rearView*(cab.x-Math.sin(cab.yaw)*1.65+.27*(lip.x-cab.x)-fc.x);
+            armFocus.z+=rearView*(cab.z-Math.cos(cab.yaw)*1.65+.27*(lip.z-cab.z)-fc.z);
+            armFocus.y+=rearView*(cab.y-.42+clamp(lip.y-cab.y,-2,2)*.22-fc.y);
+            // На узком экране плавно оставляем место под кузов рядом с JCB.
+            const truck=tractor.state.tipper,cs=Math.cos(heading),sn=Math.sin(heading);
+            let shift=0;
+            if(camera.aspect<.9&&truck.owned&&Math.hypot(truck.x-cab.x,truck.z-cab.z)<5.4){
+                const offset=(truck.x-armFocus.x)*cs-(truck.z-armFocus.z)*sn;
+                shift=clamp(offset*.24,-.58,.58)*clamp((.9-camera.aspect)*3,0,1);
+            }
+            armSide+=(shift-armSide)*ease;
+            armFocus.x+=rearView*armSide*cs;armFocus.z-=rearView*armSide*sn;
+        }else armSide=0;
+        const cx=armFocus.x-Math.sin(heading)*distance+Math.cos(heading)*side;
+        const cz=armFocus.z-Math.cos(heading)*distance-Math.sin(heading)*side;
+        if(focusHeight===null||Math.abs(armFocus.y-focusHeight)>2)focusHeight=armFocus.y;
+        else focusHeight+=(armFocus.y-focusHeight)*(-Math.expm1(-dt*10));
         camera.position.set(cx,Math.max(focusHeight+1.35+followDistance*Math.sin(tilt),floor(cx,cz)+.65),cz);
         // Удар трактора о препятствие: камера коротко вздрагивает.
         if(tractor.driving&&tractor.shake>.05){const k=tractor.shake*.12;camera.position.x+=Math.sin(elapsed*53)*k;camera.position.y+=Math.sin(elapsed*61)*k;}
         const ahead=fishReach*viewBlend;
-        camera.lookAt(fc.x+Math.sin(fishHeading)*ahead,focusHeight+(freeCam?.6:1.4)-viewBlend*.48,fc.z+Math.cos(fishHeading)*ahead);
+        clearBank(camera.position,armFocus,focusHeight+1.4,dt,
+            !freeCam&&!cast&&viewBlend<.001&&earth.hasQuarry&&field.home(fc.x,fc.z)&&earth.gradeOffset(fc.x,fc.z)<-1);
+        camera.lookAt(armFocus.x+Math.sin(fishHeading)*ahead,focusHeight+(freeCam?.6:1.4)-viewBlend*.48,armFocus.z+Math.cos(fishHeading)*ahead);
         camera.updateMatrixWorld();
         // Lambert's vViewPosition points back towards the eye.
         sightTarget.value.set(fc.x,fc.y+1.02,fc.z).applyMatrix4(camera.matrixWorldInverse).negate();

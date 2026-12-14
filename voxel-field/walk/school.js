@@ -227,6 +227,7 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
     let view=null;   // {renderer,scene,camera,mixerActor,...}
     async function openView(canvas){
         const renderer=new THREE.WebGLRenderer({canvas,antialias:!mobile,powerPreference:'low-power'});
+        enableLegacySkinning(THREE,renderer);
         renderer.setPixelRatio(Math.min(devicePixelRatio||1,mobile?1.5:2));
         renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.05;
         renderer.shadowMap.enabled=!mobile;renderer.shadowMap.type=THREE.PCFSoftShadowMap;

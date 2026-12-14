@@ -137,7 +137,9 @@ function bankPlantPatch(world,earth,ground,chunks=null){
         chunkCount=chunks?.size||0;
         cx=x;cz=z;rev=earth.revision;reach=radius;
         const around=p=>Math.hypot(x-p.x,z-p.z)<radius;
-        visible=wild.filter(p=>around(p)&&!earth.bedAt(p.x,p.z)&&!earth.landscapeAt(p.x,p.z));
+        // Дикие розетки не должны «переезжать» на дно карьера или верх отвала.
+        visible=wild.filter(p=>around(p)&&!earth.bedAt(p.x,p.z)&&!earth.landscapeAt(p.x,p.z)&&
+            !earth.scraped.has(p.x+','+p.z));
         if(chunks)for(const c of chunks.values()){
             const size=world.frontier.size;
             if(!c.water||x+radius<c.x||z+radius<c.z||x-radius>c.x+size||z-radius>c.z+size)continue;

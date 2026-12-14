@@ -104,6 +104,7 @@ const FishingGame=(()=>{
         let renderer,resolution,world;
         try{
             renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
+            enableLegacySkinning(THREE,renderer);
             resolution=sceneResolution(renderer,root,mobile,savedGraphicsMode());
             renderer.outputColorSpace=THREE.SRGBColorSpace;
             renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1;

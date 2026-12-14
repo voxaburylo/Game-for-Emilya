@@ -157,8 +157,8 @@ html body #quest-toast.kh[data-art]::before{--icon-size:34px!important}
 @media (max-width:640px){html body #quest-toast,body:has(#home-pick-chip:not([hidden]),#health-badge:not([hidden])) #quest-toast{
     top:calc(max(10px,env(safe-area-inset-top)) + 62px)!important;left:max(10px,env(safe-area-inset-left))!important;transform:none!important;
     max-width:calc(100vw - 20px)!important}}
-/* за рулём: только руль, педали, гудок и значок «выйти» */
-body.driving :is(#top-chips,#goals-toggle,#goals-panel,#hero-toggle,#mood-bubble,#design,#quest-toast,#hint,#tractor-speed,#roof-view,#wall-view){display:none!important}
+/* За рулём скрываем пешие действия. Панель техники содержит переключатель передачи. */
+body.driving :is(#top-chips,#goals-toggle,#goals-panel,#hero-toggle,#mood-bubble,#design,#quest-toast,#hint,#roof-view,#wall-view){display:none!important}
 html body.driving :is(#quest-toast,#quest-toast.kh,#quest-toast.kh[data-art],#hint,#hint.kh,#hint.kh[data-art]){display:none!important}
 @media (max-width:640px){html body:has(#home-pick-chip:not([hidden])) #quest-toast{top:calc(max(10px,env(safe-area-inset-top)) + 110px)!important}}
 /* 14.12.2026: двойное нажатие в окнах (Телефон, Рюкзак…) не должно приближать страницу на iPhone */
