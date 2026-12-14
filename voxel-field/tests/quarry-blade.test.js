@@ -165,3 +165,78 @@ test('После пересадки в трактор без отвала нас
     for(let i=0;i<60;i++)tick(1/60);
     assert.ok(earth.gradeOffset(-11,65)<before-.1);
 });
+
+test('Обычный ковш режет по пути вперёд, после подъёма срез сохраняет плоскость',()=>{
+    const volumes=[];
+    for(const hz of [15,30,60]){
+        const {b,tick,o,earth}=machine();
+        b.lower(o);b.lower(o);
+        for(let i=0;i<hz;i++)tick(1/hz,0,2);
+        assert.equal(b.carry,0);
+        for(let i=0;i<hz*2;i++)tick(1/hz,1/hz);
+        volumes.push(b.carry);
+        assert.ok(b.carry>.75&&b.carry<.9);
+        b.raise(o);b.raise(o);
+        const heights=earth.grades.slice();
+        const h=z=>ctx.surveyHeight(world,-11,z);
+        for(let i=1;i<4;i++)assert.ok(Math.abs(h(61+.5*i)-(h(61)+(h(63)-h(61))*i/4))<.005);
+        for(let i=0;i<2*hz;i++)tick(1/hz);
+        assert.deepEqual(earth.grades,heights);
+        b.lower(o);b.lower(o);
+        for(let i=0;i<hz;i++)tick(1/hz,-1/hz);
+        assert.deepEqual(earth.grades,heights);
+        assert.equal(b.carry,volumes.at(-1));
+    }
+    assert.ok(Math.max(...volumes)-Math.min(...volumes)<1e-5);
+});
+
+test('Полный ковш при дальнейшем движении не роет траншею и не оставляет вал',()=>{
+    const {b,tick,o,earth}=machine();
+    for(let i=0;i<3;i++)b.lower(o);
+    for(let i=0;i<60;i++)tick(1/30,.05);
+    assert.ok(Math.abs(b.carry-b.rules.capacity)<1e-6);
+    const full=earth.grades.slice();
+    for(let i=0;i<60;i++)tick(1/30,.05);
+    assert.deepEqual(earth.grades,full);
+});
+
+test('Колесо сминает край среза в сторону выемки, след и грунт сохраняются',()=>{
+    const {earth:e}=machine();
+    const edge=ctx.surveyHeight(world,-11,63)-.32;
+    let carry=0;
+    for(let i=0;i<3;i++)({carry}=e.bladePass({x:-11,z:63,yaw:0,width:1.95,reach:.55,edge,
+        hold:10,capacity:10,carry,fill:false,travel:.1,grade:0,bucket:true}));
+    e.bladeCommit(true);
+    const z=62.5,x=-11,base=e.gradeOffset(x,63);
+    for(let i=0;i<120;i++)e.soilStep(1/60);
+    assert.equal(e.gradeOffset(x,63),base);
+    assert.equal(e.gradeOffset(x,z),0);
+    e.rut(x,z,.02,e.wheelSoftness(x,z));e.rutCommit();
+    const displaced=-e.gradeOffset(x,z)-e.rutAt(x,z);
+    assert.ok(displaced>.01&&displaced<.06);
+    assert.ok(Math.abs(e.gradeOffset(x,63)-base-1.25*displaced)<1e-5);
+    assert.equal(e.gradeOffset(x,62),0);
+    const after=e.grades.slice();
+    for(let i=0;i<120;i++)e.soilStep(1/60);
+    assert.deepEqual(e.grades,after);
+    e.save();
+    const loaded=ctx.forestEarth(world);
+    assert.equal(loaded.rutAt(x,z),.02);
+    assert.deepEqual(loaded.grades,after);
+});
+
+test('Повторный проезд по сухому лугу уплотняет грунт без искусственного намокания',()=>{
+    const {earth:e}=machine();
+    const x=-11,z=63,dry=e.wheelSoftness(x,z);
+    const press=()=>{
+        const before=e.rutAt(x,z);
+        e.rut(x,z,.012,e.wheelSoftness(x,z));
+        e.rutCommit();
+        return e.rutAt(x,z)-before;
+    };
+    const first=press();
+    for(let i=0;i<4;i++)press();
+    assert.ok(press()<first);
+    assert.ok(e.rutAt(x,z)>0&&e.rutAt(x,z)<=.07);
+    assert.ok(e.wheelSoftness(x,z)<=dry+.001);
+});

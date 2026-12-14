@@ -4,7 +4,7 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {THREE,noop}=require('../tools/actor-harness');
 
-async function fleet(ground,profile,earth,keys={}){
+async function fleet(ground,profile,earth,keys={},extras={}){
     const node=()=>({style:{},classList:{add:noop,toggle:noop,remove:noop},
         getContext:()=>({fillRect:noop,strokeRect:noop,fillText:noop,createRadialGradient:()=>({addColorStop:noop})}),
         setAttribute:noop,addEventListener:noop,append:noop,querySelector:node,querySelectorAll:()=>[]});
@@ -26,7 +26,7 @@ async function fleet(ground,profile,earth,keys={}){
     }
     for(const file of ['tyre-tracks','tipper','haul','soil-trailer','backhoe-rig','backhoe','backhoe-controls','tractor'])vm.runInContext(
         fs.readFileSync(path.join(__dirname,'../walk',file+'.js'),'utf8'),ctx,{filename:file});
-    const machine=ctx.createTractor({...THREE,GLTFLoader:Loader},new THREE.Scene(),{ground,earth,limit:300,message:noop});
+    const machine=ctx.createTractor({...THREE,GLTFLoader:Loader},new THREE.Scene(),{ground,earth,limit:300,message:noop,...extras});
     await Promise.all(pending);
     machine.state.tractor.owned=machine.state.jcb.owned=machine.state.trailer.owned=true;
     machine.update(.1,null,{forward:0,right:0});
@@ -158,4 +158,130 @@ test('При повороте к стреле руки отпускают рул
         assert.ok(Math.abs(hand.distanceTo(truck.userData.rim.position)-.19)<.005);
     }
     assert.equal(m.haul.volume,.25);
+});
+
+test('Кузов гасит удар на кочке одинаково при 15, 30 и 60 Гц',async()=>{
+    const samples=[];
+    for(const hz of [15,30,60]){
+        const m=await fleet((x,z)=>6+.18*Math.exp(-(((z-4)/.36)**2)),{});
+        m.enter();m.put(0,0,0);
+        const y=[];
+        for(let i=0;i<hz*3;i++){
+            m.update(1/hz,null,{forward:1,right:0});
+            if((i+1)%(hz/15)===0)y.push(m.objects.tractor.position.y-6);
+        }
+        assert.ok(Math.max(...y)>.04&&Math.max(...y)<.1&&Math.min(...y)>-.02);
+        assert.ok(Math.abs(y.at(-1))<.004);
+        samples.push(y);
+    }
+    for(const y of samples)assert.ok(y.every((h,i)=>Math.abs(h-samples[0][i])<.001));
+});
+
+test('На ровной опоре нет пробуксовки, у животного трактор тормозит и может отъехать',async()=>{
+    const earth={wheelSoftness:()=>.72,rutAt:()=>0,rut:()=>0,rutCommit:()=>false,
+        landscapeAt:noop,bedAt:noop,save:noop};
+    for(const hz of [15,30,60]){
+        const horse={x:0,z:8,spec:{body:1.05}};
+        const m=await fleet(()=>6,{},earth,{},{animals:[horse]});
+        m.put(0,0,0);m.enter();
+        for(let i=0;i<hz*5;i++){
+            m.update(1/hz,null,{forward:1,right:0});
+            assert.ok(m.objects.tractor.userData.wheels.every(w=>!w.scrub));
+            assert.ok(m.box.z+m.box.len/2+horse.spec.body<horse.z);
+        }
+        assert.equal(m.speed,0);
+        const end=m.box.z;
+        assert.ok(end>4);
+        for(let i=0;i<hz;i++)m.update(1/hz,null,{forward:-1,right:0});
+        assert.ok(m.box.z<end-.5);
+    }
+});
+
+test('Прицеп останавливается перед курицей на заднем ходу',async()=>{
+    const trailer={owned:true,hitched:true,x:0,z:-4,yaw:0},hen={x:0,z:-11};
+    const m=await fleet(()=>6,{tractor:{x:0,z:0,yaw:0,owned:true},trailer},null,{},{hens:()=>[hen]});
+    m.put(0,0,0);m.enter();
+    for(let i=0;i<180;i++)m.update(1/30,null,{forward:-1,right:0});
+    assert.equal(m.speed,0);
+    assert.ok(m.box.z< -1&&m.state.trailer.z-1.82>hen.z+.28);
+});
+
+test('Ручная лошадь отходит поперёк пути, сохраняя доверие и команду ждать',async()=>{
+    for(const hz of [15,30,60]){
+        const ctx=vm.createContext({setInterval:noop,addEventListener:noop,surveyHeight:()=>6,clamp:(v,a,b)=>Math.min(b,Math.max(a,v))});
+        vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/wildlife.js'),'utf8'),ctx);
+        const wild=ctx.createWildlife({plants:[],x:-80,z:-80,width:160,depth:160});
+        const horse=wild.animals.find(a=>a.type==='horse');
+        const dog=wild.animals.find(a=>a.type==='husky');
+        wild.animals.splice(0,wild.animals.length,horse);
+        if(hz===30){
+            // Reproduce the starting lawn with two neighbours already close
+            // together, with the dog between the horse and its easier exit.
+            Object.assign(dog,{x:1,z:9,wait:10});
+            wild.animals.push(dog);
+        }
+        Object.assign(horse,{x:0,z:8,yaw:Math.PI/2,tamed:true,trust:100,stay:{x:0,z:8},wait:10});
+        const m=await fleet(()=>6,{},null,{},{animals:wild.animals});
+        m.put(0,0,0);m.enter();
+        wild.setObstacles({blocked:()=>false,cross:()=>false,traffic:m.animalHazard});
+        for(let i=0;i<hz*7;i++){
+            const x=horse.x,z=horse.z;
+            m.update(1/hz,null,{forward:1,right:0});
+            wild.update(1/hz,m.box);
+            assert.ok(Math.hypot(horse.x-x,horse.z-z)<=horse.spec.run/hz+.001);
+            const side=Math.max(0,Math.abs(horse.x)-m.box.width/2);
+            const along=Math.max(0,Math.abs(horse.z-m.box.z)-m.box.len/2);
+            assert.ok(Math.hypot(side,along)>horse.spec.body);
+            if(horse.intent==='yield'&&horse.goal&&horse.velocity===0)assert.equal(horse.anim,'walk');
+        }
+        assert.ok(m.box.z>10&&Math.abs(horse.x)>2.2);
+        assert.equal(horse.trust,100);
+        assert.equal(horse.stay.z,8);
+    }
+});
+
+test('Удар по секции происходит у бампера, медленное касание и соседний пролёт безопасны',async()=>{
+    for(const speed of [1,.08]){
+        const broken=new Set();
+        let at=0;
+        function smash(x,z,r,dx,dz,v,contact){
+            let fences=0;
+            for(const cx of [-2,-1,0,1,2]){
+                if(broken.has(cx))continue;
+                if(contact?!contact(cx,6,.55,.07,.75):Math.hypot(Math.max(0,Math.abs(cx-x)-.55),6-z)>r+.08)continue;
+                broken.add(cx);at=m.box.z;fences++;
+            }
+            return {fences};
+        }
+        const m=await fleet(()=>6,{},null,{},{smash});
+        m.put(0,0,0);m.enter();
+        for(let i=0;i<12*30;i++)m.update(1/30,null,{forward:speed,right:0});
+        if(speed===1){
+            assert.deepEqual([...broken],[-1,0,1]);
+            assert.ok(at>=6-.07-m.box.len/2-.1&&at<4);
+            assert.ok(m.box.z>8);
+        }else{
+            assert.equal(broken.size,0);
+            assert.ok(m.box.z>3.8&&m.box.z<=6-.07-m.box.len/2);
+        }
+    }
+});
+
+test('При боковом пересечении пути трактор не проходит сквозь зверя на скорости',async()=>{
+    const animals=[];
+    const m=await fleet(()=>6,{},null,{},{animals});
+    m.put(0,0,0);m.enter();
+    const gas={forward:1,right:0};
+    for(let i=0;i<90;i++)m.update(1/30,null,gas);
+    assert.ok(m.speed>5);
+    const crossing={x:0,z:m.box.z+m.box.len/2+.85,spec:{body:.45}};
+    animals.push(crossing);
+    for(let i=0;i<15;i++){
+        m.update(1/15,null,gas);
+        assert.ok(m.box.z+m.box.len/2+crossing.spec.body<crossing.z);
+    }
+    assert.equal(m.speed,0);
+    crossing.x=3;
+    for(let i=0;i<30;i++)m.update(1/30,null,gas);
+    assert.ok(m.speed>1);
 });

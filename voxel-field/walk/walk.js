@@ -1689,10 +1689,13 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     globalThis.walkMushrooms=mushrooms;   // для проверки
     // Трактор и прицеп: покупка у «Сельхозтехника», езда, вывоз мусора на свалку (tractor.js).
-    const tractor=createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit:field.limit,
+    const tractor=createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit:field.limit,animals,hens:()=>farm.hens,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         coins:()=>earth.family.coins,pay:n=>earth.pay(n),earth,
-        smash:(x,z,r,dx,dz,v)=>farm.smash(x,z,r,dx,dz,v)+(estate?.knock?.(x,z,r,dx,dz)?0:0)});
+        smash:(x,z,r,dx,dz,v,contact)=>({
+            fences:farm.smash(x,z,r,dx,dz,v,contact),
+            stakes:estate?.knock?.(x,z,r,dx,dz,contact)
+        })});
     tractor.camera=camera;   // значки «сесть/выйти» висят у самой машины
     tractor.walkTo=(x,z)=>{fishing.interrupt();target=new THREE.Vector3(x,ground(x,z),z);};
     tractor.onExit=spot=>{
@@ -1708,6 +1711,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // дома и фонари города. Плюс стены и лавки участков-бизнесов.
     const moved=(p,x,z)=>Math.abs(p.x-x)>1e-4||Math.abs(p.z-z)>1e-4;
     wildlife.setObstacles({
+        traffic:tractor.animalHazard,
         blocked(x,z,r){
             for(let k=-1;k<8;k++){
                 const px=k<0?x:x+Math.cos(k*Math.PI/4)*r,pz=k<0?z:z+Math.sin(k*Math.PI/4)*r;
@@ -1944,7 +1948,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         // Physics caps its integration step. Measure rendering with the real interval.
         const frameTime=last?(now-last)/1000:0;
         const dt=clamp(frameTime,0,.15);last=now;elapsed+=dt;fieldWind.update(elapsed);
-        syncPanelButton();updateWallView();furniture.update(dt,resident.position,currentLevel);updateBuildCamera(dt);roofs.update();net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
+        syncPanelButton();updateWallView();furniture.update(dt,resident.position,currentLevel);updateBuildCamera(dt);roofs.update();net.update(dt);family?.update(dt);farm.update(dt,resident.position,tractor.animalHazard);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
         const f=garden.building||city.busy||freeCam?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=garden.building||city.busy||freeCam?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));

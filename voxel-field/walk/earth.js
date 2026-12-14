@@ -543,10 +543,13 @@ function forestEarth(world){
         if(!bladeEdits)bladeEdits=new Map();
         if(!bladeEdits.has(k))bladeEdits.set(k,grades[k]);
         grades[k]=Math.fround(grades[k]+d);graded.add(k);rutDepth.delete(k);rutPending.delete(k);
+        expose(k,d);
+        wake(k);
+    }
+    function expose(k,d){
         disturb[k]+=Math.abs(d);
         if(grades[k]<-.75)hasQuarry=true;
         if(disturb[k]>BARE.grass||loose[k]>BARE.loose){const p=coords(k);scraped.add(Math.round(p.x)+','+Math.round(p.z));}
-        wake(k);
     }
     // Срезать d метров: сначала рыхлую землю, потом плотную. Возвращает объём, который стал рыхлым (м³).
     function cutAt(k,d){
@@ -634,7 +637,9 @@ function forestEarth(world){
         const half=o.width/2,reach=o.reach||.5,edge=o.edge,canFill=o.fill!==false;
         let carry=o.carry,cut=0,fill=0,spilled=0,berm=0,force=0;
         const hold=o.hold??o.capacity,quarry=o.quarry===true;
-        const travel=quarry?clamp(o.travel||0,0,.15):.1;
+        const travel=clamp(o.travel??(quarry?0:.1),0,.15);
+        if(!travel)return {carry,cut,fill,spilled,berm,resistance:0};
+        const gradedPass=Number.isFinite(o.grade);
         const lip=[];
         let weights=0;
         const ahead=1.3;                  // вал земли перед лопатой: до 1,3 м впереди кромки
@@ -643,7 +648,7 @@ function forestEarth(world){
             for(let i=Math.max(1,Math.floor((o.x-left-R)*2));i<=Math.min(cols-2,Math.ceil((o.x-left+R)*2));i++){
                 const k=j*cols+i,p=coords(k),dx=p.x-o.x,dz=p.z-o.z;
                 const f=dx*fx+dz*fz,s=dx*sx+dz*sz;
-                if(f>reach/2&&f<=reach/2+ahead&&Math.abs(s)<=half+.25){
+                if(!o.bucket&&f>reach/2&&f<=reach/2+ahead&&Math.abs(s)<=half+.25){
                     // клетки перед лопатой: сюда ляжет вал; рыхлая земля на них — это и есть вал
                     if(isFree(k)){
                         const side=clamp((half+.25-Math.abs(s))/.4,0,1);
@@ -654,27 +659,37 @@ function forestEarth(world){
                     continue;
                 }
                 if(f<-reach/2||f>reach/2||Math.abs(s)>half)continue;
-                if(isFree(k))lip.push([k,Math.min(1,(half-Math.abs(s))/.35+.25)]);
+                if(isFree(k))lip.push([k,gradedPass?1:Math.min(1,(half-Math.abs(s))/.35+.25),gradedPass?edge+o.grade*f:edge]);
             }
         // Сначала проверили, куда можно сдвинуть грунт. У препятствия с
         // заполненным ковшом нельзя срезать то, что затем некуда положить.
-        for(const [k,soft] of lip){
-            const h=hk(k),floor=Math.max(edge,floorAt(k,quarry));
+        // Share the last bite across the cutting width, independent of grid order.
+        let fraction=1;
+        if(o.bucket){
+            let volume=0;
+            for(const [k,,target] of lip){
+                const d=clamp(hk(k)-Math.max(target,floorAt(k,false)),0,travel*1.2);
+                volume+=(d+Math.max(0,d-loose[k])*(SOIL.swell-1))*.25;
+            }
+            if(volume>0)fraction=clamp((hold-carry)/volume,0,1);
+        }
+        for(const [k,soft,target] of lip){
+            const h=hk(k),floor=Math.max(target,floorAt(k,quarry));
             if(h>floor+.004){
                 const hardness=quarry?layer(loose[k]-grades[k]).hardness:1;
                 // У кромки сначала движется уже рыхлый вал, затем зубья
                 // врезаются в плотную породу. Работа пропорциональна пути.
                 const work=travel*1.2;
                 const bite=quarry?quarryBite(k,work,hardness):work;
-                let d=Math.min(h-floor,bite)*soft;
+                let d=Math.min(h-floor,bite)*soft*fraction;
                 if(!weights)d=Math.min(d,depthForRoom(k,hold-carry));
                 if(d<=1e-6)continue;
                 // В твёрдом слое меньше срез за тот же путь и больше
                 // нагрузка на привод даже при полном заглублении.
                 force+=cutForce(k,d,hardness);
                 const v=cutAt(k,d);carry+=v;cut+=v;
-            }else if(canFill&&h<edge-.004&&carry>0){
-                const d=Math.min(edge-h,carry/.25)*soft;
+            }else if(canFill&&h<target-.004&&carry>0){
+                const d=Math.min(target-h,carry/.25)*soft;
                 putAt(k,d);carry-=d*.25;fill+=d*.25;
             }
         }
@@ -797,17 +812,43 @@ function forestEarth(world){
             if(w<1e-4||c<0||r<0||c>=cols||r>=rows)continue;
             const k=r*cols+c,p=coords(k);
             if(!rutFree(p.x,p.z))continue;
-            const had=rutDepth.get(k)||0,t=Math.min(d*w*(soft?1-.72*had/limit:1),limit-had);
+            const had=rutDepth.get(k)||0;
+            // A fresh cut gives under the first tyre. Subsequent passes
+            // compress progressively less and do not turn a dry rut to mud.
+            const exposed=disturb[k]>BARE.paint&&grades[k]<0;
+            const yieldFactor=exposed?1+1.8*Math.max(0,1-had/.035):1;
+            const t=Math.min(d*w*yieldFactor*(soft?1-.82*had/limit:1),limit-had);
             if(t>1e-7){rutDepth.set(k,had+t);rutPending.set(k,(rutPending.get(k)||0)+t);rutDirty=true;}
             got+=w*(rutDepth.get(k)||0);
         }
         return got;
+    }
+    // A loaded tyre can shear a firm shoulder into the lower, already
+    // excavated cell. No time integration here: only new tyre pressure
+    // moves the edge. Keep tread history and conserve the bank volume.
+    function yieldBank(k,press){
+        if(press<.0002||loose[k]>.03)return;
+        let drop=.10,to=-1;
+        for(const d of [1,-1,cols,-cols]){
+            const n=k+d;
+            if(!(disturb[n]>BARE.paint&&grades[n]<-.035)||!isFree(n))continue;
+            const diff=hk(k)-hk(n)-Math.max(0,baseCache[k]-baseCache[n]);
+            if(diff>drop){drop=diff;to=n;}
+        }
+        if(to<0)return;
+        const fall=Math.min(press*2.4,(drop-.10)*.25,Math.max(0,hk(k)-floorAt(k,true)));
+        if(!fall)return;
+        const top=Math.min(loose[k],fall),fill=top+(fall-top)*SOIL.swell;
+        loose[k]-=top;grades[k]-=fall;expose(k,fall);
+        grades[to]+=fill;loose[to]+=fill;expose(to,fill);
+        graded.add(to);
     }
     function flushRuts(){
         if(!rutPending.size)return false;
         // колесо по рыхлой земле её уплотняет: рыхлый слой становится тоньше (обратно swell)
         let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
         for(const [k,t] of rutPending){
+            yieldBank(k,t);
             grades[k]=Math.fround(grades[k]-t);graded.add(k);
             if(loose[k]>0)loose[k]=Math.max(0,loose[k]-t*1.5);
             const {x,z}=coords(k);
@@ -820,9 +861,12 @@ function forestEarth(world){
     function wheelSoftness(x,z){
         if(!rutFree(x,z))return 0;
         const k=rutKey(x,z),y=surveyHeight(world,x,z);
-        // Низкий сырой берег и рыхлая земля мягче, чем высокий сухой луг.
-        const wet=Math.min(1,Math.max(0,(water+2.4-y)/2.4));
-        return Math.min(1,.18+.74*wet+(outside(x,z)?0:(loose[k]||0)*3)+rutAt(x,z)*2);
+        // Estimate moisture from the undepressed surface. A rut is not
+        // a source of water. Distinguish dry backfill from saturated banks.
+        const depth=rutAt(x,z),wet=clamp(1-(y+depth-water)/1.15,0,1);
+        const broken=outside(x,z)?0:Math.max(Math.min(1,loose[k]*5),disturb[k]>BARE.paint?.46:0);
+        const compact=1-.65*Math.min(1,depth/.06);
+        return Math.min(1,.18+.82*wet*wet+.36*broken*compact*(1-wet));
     }
     function rutCommit(){
         const streamed=wild?.commit();

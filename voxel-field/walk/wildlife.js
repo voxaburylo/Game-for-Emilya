@@ -89,6 +89,12 @@ function createWildlife(world){
             }
         }
         if(obstacles&&obstacles.blocked(x,z,a?a.spec.body:.5))return false;
+        // A moving vehicle blocks a step, but must never trigger the
+        // house-relocation routine. Allow a trapped animal to walk out.
+        if(a&&obstacles?.traffic){
+            const gap=obstacles.traffic(x,z,a.spec.body+.14)?.gap;
+            if(gap<.08&&gap<=(obstacles.traffic(a.x,a.z,a.spec.body+.14)?.gap??Infinity))return false;
+        }
         return true;
     }
     // Проверяем и середину зверя, и его морду (передний край туловища).
@@ -170,7 +176,11 @@ function createWildlife(world){
         return animals.every(b=>{
             if(a===b||b.sleeping)return true;
             const r=(a.spec.space+b.spec.space)*.5;
-            return Math.hypot(x-b.x,z-b.z)>r &&
+            const distance=Math.hypot(x-b.x,z-b.z);
+            // Neighbours already inside their preferred spacing can turn
+            // and separate. Never move closer or choose a crowded goal.
+            if(!goals&&a.intent==='yield'&&distance<=r)return distance>=Math.hypot(a.x-b.x,a.z-b.z);
+            return distance>r &&
                 (!goals||!b.goal||Math.hypot(x-b.goal.x,z-b.goal.z)>r+.6);
         });
     }
@@ -382,6 +392,32 @@ function createWildlife(world){
         }
         return false;
     }
+    function giveWay(a,hazard,dt){
+        a.yieldTime=Math.max(0,(a.yieldTime||0)-dt);
+        if(!hazard){
+            if(a.intent==='yield'&&!a.goal)a.intent='rest';
+            return false;
+        }
+        if(a.goal&&a.intent==='yield'){
+            if(hazard.urgent)a.mood='run';
+            return true;
+        }
+        if(a.yieldTime>0&&!a.goal)return true;
+        // Step sideways out of the swept lane. Prefer a clear escape
+        // over a sharp U-turn. A penned animal can wait for the driver.
+        const angle=Math.atan2(hazard.z,hazard.x);
+        a.goal=a.lookAt=null;a.intent='yield';a.trickLeft=0;
+        const mood=hazard.urgent?'run':'walk';
+        for(const offset of [0,.6,-.6,Math.PI]){
+            const d=offset===0?4.5:3;
+            const x=a.x+Math.cos(angle+offset)*d,z=a.z+Math.sin(angle+offset)*d;
+            if(!route(a,x,z,true))continue;
+            a.goal={x,z};a.mood=mood;a.yieldTime=.35;a.wait=.9;
+            return true;
+        }
+        a.velocity=0;a.mood='idle';a.yieldTime=.35;
+        return true;
+    }
     let last=null,personSpeed=0;
     function update(dt,person){
         refreshHabitats(person);
@@ -395,6 +431,7 @@ function createWildlife(world){
             // раз в пару секунд: не построили ли дом прямо там, где стоит зверь
             if(obstacles&&(a.placed-=dt)<=0){a.placed=1;if(obstacles.blocked(a.x,a.z,a.spec.body))place(a,a.x,a.z,1);}
             const s=a.spec,moving=a.mood==='walk'||a.mood==='run';
+            const yielding=giveWay(a,obstacles?.traffic?.(a.x,a.z,s.body+.14),dt);
             // трюк по команде: лошадь взбрыкивает, остальные кружатся на месте
             if(a.trickLeft>0){
                 a.trickLeft-=dt;a.goal=null;a.velocity=0;
@@ -415,7 +452,7 @@ function createWildlife(world){
             a.alert=Math.max(0,a.alert-dt);a.wary=Math.max(0,a.wary-dt*.2);
             let threat=null;
             if(a.alarm&&(a.alarm.at-=dt)<=0){if(a.alert===0)threat={x:a.alarm.x,z:a.alarm.z,alarm:true};a.alarm=null;}
-            if(a.alert===0&&!threat){
+            if(!yielding&&a.alert===0&&!threat){
                 const d=Math.hypot(person.x-a.x,person.z-a.z),r=fearRadius(a,running,still);
                 if(r&&d<r){threat=person;a.wary=Math.min(40,a.wary+8);a.trust=Math.max(0,a.trust-(running?3:1));}
                 else if(r&&d<r*1.8&&!a.goal&&a.intent!=='curious')a.lookAt=person; // насторожился и смотрит
@@ -424,7 +461,8 @@ function createWildlife(world){
                     if(wolf)threat=wolf;
                 }
             }
-            if(threat){
+            if(yielding)a.alert=Math.max(a.alert,.7);
+            else if(threat){
                 a.alert=6+random(a)*4;flee(a,threat);
                 // запомнить опасное место и предупредить своих
                 if(!threat.alarm){remember(a,'danger',threat.x,threat.z,threat===person?(running?.5:.3):.35);raiseAlarm(a,threat);}
@@ -440,6 +478,9 @@ function createWildlife(world){
                     const speed=a.mood==='run'?s.run:s.walk;
                     const desired=Math.min(speed,Math.sqrt(4*d))*Math.max(0,Math.cos(delta));
                     a.velocity+=(desired-a.velocity)*(1-Math.exp(-dt*4.5));
+                    // Finish the turn before accelerating past a close bumper.
+                    // Otherwise the first steps of a U-turn walk into the vehicle.
+                    if(yielding&&Math.abs(delta)>.32)a.velocity=0;
                     const step=Math.min(d,a.velocity*dt),x=a.x+Math.sin(a.yaw)*step,z=a.z+Math.cos(a.yaw)*step;
                     if(clear(x,z,a)&&passage(a,a.x,a.z,x,z)&&free(a,x,z,false)){a.x=x;a.z=z;}
                     else rest(a,true);
@@ -456,9 +497,10 @@ function createWildlife(world){
             a.lastYaw=a.yaw;
             const turnRate=dt>0?turned/dt:0;
             a.turning=(a.turning||0)+((turnRate>.2?1:0)-(a.turning||0))*Math.min(1,dt*8);
-            const stepping=a.turning>.3&&a.mood!=='run'&&a.mood!=='trick'&&a.mood!=='sleep';
+            const stepping=yielding&&a.goal&&a.velocity<s.walk||
+                a.turning>.3&&a.mood!=='run'&&a.mood!=='trick'&&a.mood!=='sleep';
             a.anim=stepping?'walk':a.mood;
-            const run=a.mood==='run',travel=run||a.anim==='walk';
+            const run=a.anim==='run',travel=run||a.anim==='walk';
             const pace=Math.max(a.velocity,stepping?Math.min(s.walk,.35+turnRate*s.span*.3):0);
             const frequency=travel?pace/(run?s.gallop:s.stride):a.mood==='browse'?.32:.24;
             a.phase=(a.phase+dt*frequency)%1;
