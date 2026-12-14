@@ -267,6 +267,44 @@ function forestEarth(world){
     let pending=null,hole=null,revision=0,terrainRevision=0;
     const rutDepth=new Map(),rutPending=new Map();let rutDirty=false,lastRutChange=null;
     const wild=world.frontier?.ruts;
+    const permits=new Set(),permitPrice=50;
+    let plots=null,ownPlots=null,namespace='';
+    function bindPlots(h){
+        plots=h;
+        const refresh=()=>{
+            ownPlots=h.mine;
+            namespace=JSON.stringify([h.room,h.server&&typeof Account!=='undefined'?Account.id:'local'])+'|';
+            freeCache.fill(0);
+        };
+        refresh();h.onChange(refresh);
+    }
+    function lotAt(x,z){
+        return plots.lots.find(l=>x>=l.x0-.5&&x<l.x1+.5&&z>=l.z0-.5&&z<l.z1+.5);
+    }
+    // Разрешение даёт право двигать грунт техникой. Права на стройку не меняются.
+    function access(x,z){
+        if(!plots)return 'ok';
+        if(!plots.loaded)return 'loading';
+        const l=lotAt(x,z);
+        if(!l)return 'outside';
+        if(plots.ownerOf(l.id))return 'taken';
+        return ownPlots.has(l.id)||permits.has(namespace+l.id)?'ok':'permit';
+    }
+    function offer(x,z){
+        const status=access(x,z),lot=plots&&lotAt(x,z);
+        if(status==='permit'&&!terrainFree(x,z))return {status:'blocked'};
+        return {status,lot,price:permitPrice};
+    }
+    async function buyPermit(x,z,id,confirmed=()=>true){
+        const h=plots,scope=namespace;
+        if(!h||!id||lotAt(x,z)?.id!==id)return false;
+        if(h.server)try{await h.load();}catch{return false;}
+        if(!confirmed()||plots!==h||scope!==namespace||offer(x,z).status!=='permit')return false;
+        const key=scope+id;
+        permits.add(key);
+        if(pay(permitPrice))return true;
+        permits.delete(key);return false;
+    }
     const outside=(x,z)=>wild&&!world.frontier.home(x,z);
     const tyreHistory=typeof createTrackHistory==='function'?createTrackHistory():null;
     function coords(i){return {x:left+(i%cols)*.5,z:top+Math.floor(i/cols)*.5};}
@@ -288,7 +326,7 @@ function forestEarth(world){
             if((localStorage.getItem(storage)??null)!==lastSave){
                 globalThis.location?.reload();return false;
             }
-            const state={family,piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],walls:[...walls.values()],beds:[...beds.values()],grades:Array.from(graded,k=>[k,grades[k]]),scraped:[...scraped],bare:Array.from(graded,k=>disturb[k]>.004?[k,+Math.min(49,disturb[k]).toFixed(3)]:null).filter(Boolean),ruts:[...rutDepth],wildRuts:wild?.pack(),loose:Array.from(graded,k=>loose[k]>0?[k,loose[k]]:null).filter(Boolean),settling:[...active],cells:Array.from(changed,k=>[k,delta[k]]),grid:[left,top,cols],pending};
+            const state={family,permits:[...permits],excavation:wild?.packDigs?.(),piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],walls:[...walls.values()],beds:[...beds.values()],grades:Array.from(graded,k=>[k,grades[k]]),scraped:[...scraped],bare:Array.from(graded,k=>disturb[k]>.004?[k,+Math.min(49,disturb[k]).toFixed(3)]:null).filter(Boolean),ruts:[...rutDepth],wildRuts:wild?.pack(),loose:Array.from(graded,k=>loose[k]>0?[k,loose[k]]:null).filter(Boolean),settling:[...active],cells:Array.from(changed,k=>[k,delta[k]]),grid:[left,top,cols],pending};
             const tyres=tyreHistory?.pack();
             let next=JSON.stringify(tyres?.length?{...state,tyres}:state);
             try{localStorage.setItem(storage,next);}
@@ -501,14 +539,23 @@ function forestEarth(world){
     const layer=depth=>strata[depth<.45?0:depth<2.2?1:depth<5?2:3];
     let hasQuarry=false;
     function quarryAt(x,z){
-        const h=surveyHeight(world,x,z),change=gradeOffset(x,z);
+        const h=surveyHeight(world,x,z),change=outside(x,z)?wild.digAt(x,z)?.delta||0:gradeOffset(x,z);
         const depth=Math.max(0,-change),limit=clamp(h-change-quarryFloor,0,SOIL.quarry);
         const fill=graded.size?offset(x,z,loose):0,rock=layer(depth);
         return {depth,limit,waterDepth:Math.max(0,riverLevel-h),allowed:bladeFree(x,z),
             material:fill>.015?'Насыпь':rock.material,hardness:fill>.015?1:rock.hardness};
     }
     let bladeEdits=null;              // клетки, которые поменялись с последнего обновления экрана
-    function bladeFree(x,z){
+    function bladeFree(x,z){return access(x,z)==='ok'&&terrainFree(x,z);}
+    function terrainFree(x,z){
+        if(outside(x,z)){
+            if(!plots||!wildFree(x,z))return false;
+            for(let j=Math.ceil(z-1);j<=z+1;j++)for(let i=Math.ceil(x-1);i<=x+1;i++){
+                if(world.frontier.propAt(i,j)?.kind===4||treeAt(i,j)||piles.has(i+','+j))return false;
+            }
+            return true;
+        }
+        if(foundationAt(x,z))return false;
         if(!gradeable(x,z)||globalThis.fishingPiers?.deckAt?.(x,z)!=null)return false;
         if(typeof cityPlan!=='undefined'){
             if(cityPlan.deck?.(x,z)!=null)return false;
@@ -523,7 +570,7 @@ function forestEarth(world){
         // В том числе между двумя проходами после стройки или посадки.
         if(cacheRevision!==revision){cacheRevision=revision;freeCache.fill(0);baseCache.fill(NaN);}
         let f=freeCache[k];
-        if(!f){const i=k%cols,j=(k-i)/cols;if(i<1||j<1||i>cols-2||j>rows-2)f=2;else{const p=coords(k);f=bladeFree(p.x,p.z)?1:2;}freeCache[k]=f;}
+        if(!f){const i=k%cols,j=(k-i)/cols;if(i<1||j<1||i>cols-2||j>rows-2)f=2;else{const p=coords(k);f=!outside(p.x,p.z)&&bladeFree(p.x,p.z)?1:2;}freeCache[k]=f;}
         return f===1;
     }
     function floorAt(k,quarry){hk(k);return Math.max(baseCache[k]-(quarry?SOIL.quarry:SOIL.dig),quarry?quarryFloor:water-SOIL.wet);}
@@ -632,7 +679,49 @@ function forestEarth(world){
     //  - ямы ниже кромки засыпаются тем, что в ковше/перед лопатой;
     //  - вал больше capacity ссыпается по бокам.
     // Возвращает объёмы в м³ рыхлого грунта, а также сопротивление резанию 0…1.
+    // В неактивной усадьбе шаг сетки 1 м. Объём узла равен изменению
+    // высоты, коренной грунт при срезе разрыхляется так же, как в долине.
+    function remoteWork(x,z,radius,volume,edge,travel=0){
+        const nodes=[];
+        let sum=0;
+        for(let a=Math.ceil(x-radius-.5)+.5;a<x+radius;a++)
+            for(let b=Math.ceil(z-radius-.5)+.5;b<z+radius;b++){
+                const w=radius-Math.hypot(x-a,z-b);
+                if(w<=0||!outside(a,b)||!bladeFree(a,b))continue;
+                sum+=w;nodes.push({a,b,w});
+            }
+        const dump=edge===undefined;
+        const bite=dump?0:surveyHeight(world,x,z)-edge;
+        let moved=0;
+        for(const {a,b,w} of nodes){
+            const {delta=0,loose=0}=wild.digAt(a,b)||{};
+            if(dump){
+                const d=volume*w/sum;
+                wild.grade(a,b,delta+d,loose+d);moved+=d;
+            }else{
+                const h=surveyHeight(world,a,b),room=volume-moved;
+                const d=Math.min(bite,h-edge,h-quarryFloor,SOIL.quarry+delta,
+                    travel*w/sum/layer(loose-delta).hardness,
+                    Math.min(room,loose)+Math.max(0,room-loose)/SOIL.swell);
+                if(d<=1e-7)continue;
+                const top=Math.min(d,loose);
+                wild.grade(a,b,delta-d,loose-top);
+                moved+=top+(d-top)*SOIL.swell;
+            }
+        }
+        return moved;
+    }
     function bladePass(o){
+        if(plots){
+            const empty={carry:o.carry,cut:0,fill:0,spilled:0,berm:0,resistance:0};
+            if(access(o.x,o.z)!=='ok')return empty;
+            if(outside(o.x,o.z)){
+                if(!bladeFree(o.x,o.z))return empty;
+                const room=(o.hold??o.capacity)-o.carry;
+                const cut=remoteWork(o.x,o.z,Math.max(1,o.width*.65),room,o.edge,(o.travel??.1)*o.width);
+                return {...empty,cut,carry:o.carry+cut};
+            }
+        }
         const sx=Math.cos(o.yaw),sz=-Math.sin(o.yaw),fx=Math.sin(o.yaw),fz=Math.cos(o.yaw);
         const half=o.width/2,reach=o.reach||.5,edge=o.edge,canFill=o.fill!==false;
         let carry=o.carry,cut=0,fill=0,spilled=0,berm=0,force=0;
@@ -719,6 +808,10 @@ function forestEarth(world){
         for(const s of [-half,0,half]){
             if(!bladeFree(x+s*fz,z-s*fx))return {cut,carry,resistance:0,blocked:true};
         }
+        if(outside(x,z)){
+            cut=remoteWork(x,z,1,capacity-carry,edge,Math.min(travel,.15)*width*1.2);
+            return {cut,carry:carry+cut,resistance:cut?.25:0,blocked:false};
+        }
         // Узкая кромка может пройти между узлами сетки. Поперёк берём
         // перекрытие с полосой 0,5 м, вдоль делим работу между соседними рядами.
         const lip=[],r=half+.75;
@@ -757,11 +850,14 @@ function forestEarth(world){
     // Высыпать ковш/лопату: земля ложится конусом и сама осыпается.
     function dumpBlade(x,z,volume,width){
         if(!(volume>1e-6))return 0;
+        if(plots&&access(x,z)!=='ok')return 0;
+        if(outside(x,z))return bladeFree(x,z)?remoteWork(x,z,Math.max(1,width*.6),volume):0;
         return spill(x,z,volume,Math.max(.8,Math.min(width/2,.5+Math.sqrt(volume)*.6)));
     }
     // Обновить землю на экране и сохранить (зовут несколько раз в секунду, не каждый кадр).
     // Отмены у техники нет: земля после неё сама оседает, как настоящая.
     function bladeCommit(final){
+        wild?.commit();
         if(!bladeEdits?.size){if(final)save();return;}
         terrainRevision++;revision++;bladeEdits=null;
         if(final)save();
@@ -792,7 +888,7 @@ function forestEarth(world){
     }
     function rutFree(x,z){
         if(outside(x,z))return wildFree(x,z);
-        return !foundationAt(x,z)&&bladeFree(x,z)&&globalThis.fishingPiers?.deckAt?.(x,z)==null&&
+        return terrainFree(x,z)&&globalThis.fishingPiers?.deckAt?.(x,z)==null&&
             !(typeof cityPlan!=='undefined'&&cityPlan.paved?.(x,z));
     }
     // Вмятина раскладывается на 4 ближние точки сетки 0,5 м по весам (как билинейный «мазок»),
@@ -835,7 +931,7 @@ function forestEarth(world){
             const diff=hk(k)-hk(n)-Math.max(0,baseCache[k]-baseCache[n]);
             if(diff>drop){drop=diff;to=n;}
         }
-        if(to<0)return;
+        if(to<0||!isFree(k))return;
         const fall=Math.min(press*2.4,(drop-.10)*.25,Math.max(0,hk(k)-floorAt(k,true)));
         if(!fall)return;
         const top=Math.min(loose[k],fall),fill=top+(fall-top)*SOIL.swell;
@@ -1433,7 +1529,8 @@ function forestEarth(world){
             const k=remap(pair[0]),d=pair[1];
             if(graded.has(k)&&Number.isFinite(d)&&d>0&&d<=.220001)rutDepth.set(k,Math.min(d,.22));
         }
-        wild?.restore(data?.wildRuts);
+        wild?.restore(data?.wildRuts,data?.excavation);
+        if(Array.isArray(data?.permits))for(const key of data.permits)if(typeof key==='string')permits.add(key);
         tyreHistory?.restore(data?.tyres);
         for(let [k,v] of data?.loose||[]){k=remap(k);if(graded.has(k)&&Number.isFinite(v)&&v>0&&v<100)loose[k]=v;}
         if(Array.isArray(data?.bare)){
@@ -1569,7 +1666,7 @@ function forestEarth(world){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {fillBeds,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},get lastRutChange(){return lastRutChange;},pressedGrass,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {fillBeds,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,bindPlots,offer,buyPermit,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},get lastRutChange(){return lastRutChange;},pressedGrass,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.

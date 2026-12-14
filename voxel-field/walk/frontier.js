@@ -85,9 +85,18 @@ function createFrontier(world){
     const key=(x,z)=>(Math.floor(z)+limit)*8192+Math.floor(x)+limit;
     const point=k=>({x:k%8192-limit+.5,z:Math.floor(k/8192)-limit+.5});
     let version=0,changed=[],bounds=null;
+    // Земля под ковшом хранится отдельно от неглубоких временных колей.
+    // Геометрия и коллизии используют те же вершины, в том числе на швах чанков.
+    const digs=new Map(),touched=new Set();
+    const digAt=(x,z)=>digs.get(key(x,z));
+    function grade(x,z,delta,loose){
+        const k=key(x,z);
+        digs.set(k,{delta,loose});touched.add(k);
+    }
     function liveVertex(x,z){
         const y=heightVertex(x,z);
-        return depths.size&&!home(x,z)?y-(depths.get(key(x,z))||0):y;
+        if(home(x,z)||(!depths.size&&!digs.size))return y;
+        return y+(digAt(x,z)?.delta||0)-(depths.get(key(x,z))||0);
     }
     function rutAt(x,z){
         const k=key(x,z);
@@ -106,8 +115,8 @@ function createFrontier(world){
         return depth;
     }
     function commit(){
-        if(!pending.size)return false;
-        changed=[];
+        if(!pending.size&&!touched.size)return false;
+        changed=Array.from(touched,point);touched.clear();
         for(const [k,d] of pending){
             depths.delete(k);depths.set(k,d);changed.push(point(k));
             if(depths.size>maxNodes){
@@ -122,7 +131,14 @@ function createFrontier(world){
         }
         pending.clear();version++;return true;
     }
-    function restore(data){
+    function restore(data,edits){
+        digs.clear();touched.clear();
+        if(Array.isArray(edits))for(const r of edits){
+            if(!Array.isArray(r))continue;
+            const [k,delta,loose]=r;
+            if(Number.isInteger(k)&&k>=0&&k<8192**2&&Number.isFinite(delta)&&Number.isFinite(loose)&&
+               loose>=0&&delta-loose>=-8.001&&delta-loose<=.001)digs.set(k,{delta,loose});
+        }
         depths.clear();pending.clear();
         if(Array.isArray(data))for(const r of data.slice(-maxNodes)){
             if(!Array.isArray(r))continue;
@@ -131,7 +147,8 @@ function createFrontier(world){
         }
         version++;changed=[];bounds=null;
     }
-    const ruts={press,commit,rutAt,restore,pack:()=>Array.from(depths,([k,d])=>[k,Math.max(1,Math.round(d*1000))]),
+    const ruts={press,commit,rutAt,restore,digAt,grade,
+        packDigs:()=>Array.from(digs,([k,d])=>[k,d.delta,d.loose]),pack:()=>Array.from(depths,([k,d])=>[k,Math.max(1,Math.round(d*1000))]),
         get version(){return version;},get changed(){return changed;},get bounds(){return bounds;}};
     function height(x,z,vertex=liveVertex){
         const deck=typeof cityPlan==='undefined'?null:cityPlan.deck(x,z);
@@ -276,11 +293,15 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
     const leafMat=new THREE.MeshLambertMaterial({map:atlas,alphaTest:.42,side:THREE.DoubleSide});
     const place=new THREE.Object3D();
     let playerX=0,playerZ=0;
+    function churn(x,z){
+        const edit=field.ruts.digAt(x,z);
+        return edit?Math.min(1,(Math.abs(edit.delta)+edit.loose)*16):0;
+    }
     function surface(c){
-        const pos=[],uv=[],idx=[],wet=[],n=field.size,stride=n+1;
+        const pos=[],uv=[],soil=[],idx=[],wet=[],n=field.size,stride=n+1;
         for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
             const k=j*stride+i,y=c.heights[k],x=c.x+i,z=c.z+j;
-            pos.push(x,y,z);uv.push(x/4,z/4);
+            pos.push(x,y,z);uv.push(x/4,z/4);soil.push(churn(x,z));
             if(i===n||j===n||field.home(x+.5,z+.5))continue;
             idx.push(k,k+stride,k+1,k+1,k+stride,k+stride+1);
             if(Math.min(y,c.heights[k+1],c.heights[k+stride],c.heights[k+stride+1])<riverLevel+.12){
@@ -290,6 +311,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         const g=new THREE.BufferGeometry();
         g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
         g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+        g.setAttribute('dug',new THREE.Float32BufferAttribute(soil,1));
         g.setIndex(idx);g.computeVertexNormals();
         // Both tiles at a seam must use the same slope, including their corners.
         const normals=g.attributes.normal,normal=new THREE.Vector3();
@@ -425,13 +447,13 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 if(x<c.x||x>c.x+n||z<c.z||z>c.z+n)return;
                 const k=(z-c.z)*stride+x-c.x,y=field.mapHeight(x,z);
                 if(c.heights[k]===Math.fround(y))return;
-                c.heights[k]=y;pos.setY(k,y);dirty=true;
+                c.heights[k]=y;pos.setY(k,y);g.attributes.dug.setX(k,churn(x,z));dirty=true;
             }
             // Shared edge nodes must change in both neighbouring chunks.
             if(full)for(let j=0;j<=n;j++)for(let i=0;i<=n;i++)move(c.x+i,c.z+j);
             else for(const p of changes)move(p.x,p.z);
             if(dirty){
-                pos.needsUpdate=true;g.computeBoundingSphere();
+                pos.needsUpdate=true;g.attributes.dug.needsUpdate=true;g.computeBoundingSphere();
                 // Central differences also sample across the shared chunk edge.
                 const normal=new THREE.Vector3(),normals=g.attributes.normal;
                 for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){

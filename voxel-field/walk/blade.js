@@ -13,7 +13,7 @@
 //    ▲ поднимает ковш вместе с землёй — её можно отвезти, «Высыпать» (клавиша G) — высыпать где нужно;
 //  - у лопаты трактора вся земля едет перед ней валом; подняла лопату — вал остаётся кучей;
 //  - вал больше ~3,5 м³ ссыпается валиками по бокам, а машина с большим валом едет тяжелее.
-// Землю лопата меняет только в долине участков, и не трогает дороги, мосты, дома, грядки и деревья.
+// Землю лопата меняет на участках с правом копки, и не трогает дороги, мосты, дома, грядки и деревья.
 // В режиме «Карьер» (K) погрузчик снимает слой только вперёд. Изменения земли сохраняются без отмены.
 //
 // Сама лопата — геометрия игры с текстурами Poly Haven (rusty_painted_metal, rusty_metal_02, CC0),
@@ -117,11 +117,24 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
     const carry=()=>loaderMode()?st.carry:st.bladeCarry;
     function save(){try{localStorage.setItem(storage,JSON.stringify({owned:st.owned,carry:st.carry,bladeCarry:st.bladeCarry}));}catch{}}
     let level=-1;          // -1 поднята, 0…4 — рабочие ступени
-    let quarry=false,run=null,gradeRun=null,backing=false,resistance=0,kmh=0;
+    let collecting=false,quarry=false,run=null,gradeRun=null,backing=false,resistance=0,kmh=0;
     let berm=0;            // сколько земли сейчас лежит валом перед лопатой, м³
     let lift=B.raised,show=0,commitClock=0,saveClock=0,dirty=false,cutting=0,toldFull=0,toldStuck=0,toldOutside=0;
     function edgeWorld(o){const f=front();return {x:o.x+Math.sin(o.yaw)*f,z:o.z+Math.cos(o.yaw)*f};}
 
+    // Один раз опустить ковш до рабочего слоя. Движением управляет водитель.
+    function collect(o){
+        if(pour||!loaderMode())return;
+        if(level>=0){level=0;raise(o);return;}
+        if(st.carry>=B.capacity-.001)return dump(o);
+        const e=edgeWorld(o);
+        if(earth.requestPermit?.(e.x,e.z))return;
+        if(!earth.bladeFree(e.x,e.z))return message('Перемести ковш на свободное место');
+        if(quarry)startRun(o);else startGrade(o);
+        collecting=true;level=quarry?1:2;
+        message('Держи газ. Полный ковш поднимется сам.');
+        ui.sync();
+    }
     function toggleQuarry(o){
         if(!loaderMode()||!earth.quarryAt||pour)return;
         // Смена режима сама по себе не должна начать копку или засыпать въезд.
@@ -131,6 +144,8 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
     }
     function lower(o){
         if(!usable()||pour)return;
+        const e=edgeWorld(o);
+        if(earth.requestPermit?.(e.x,e.z))return;
         if(quarry){
             if(level<0)startRun(o);
             level=Math.min(B.layers.length-1,level+1);
@@ -145,12 +160,13 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         ui.sync();
     }
     function raise(o){
+        collecting=false;
         if(level<0)return;
         if(level>0){level--;ui.sync();return;}
         level=-1;run=gradeRun=null;resistance=cutting=0;backing=false;
         if(loaderMode()){
             berm=0;earth.bladeCommit(true);dirty=false;save();ui.sync();
-            if(st.carry>.05)message('Ковш поднят, в нём '+st.carry.toFixed(1).replace('.',',')+' м³ земли. Отвези и нажми «Высыпать» (G).');
+            if(st.carry>.05)message('Ковш поднят · '+Math.round(st.carry*1000)+' л');
             return;
         }
         // земля перед лопатой остаётся кучей
@@ -169,8 +185,8 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         if(!loaderMode()||st.carry<=1e-6||pour)return;
         const lip=lipWorld();
         dumpBlocked=!lip||!earth.bladeFree(lip.x,lip.z);
-        if(dumpBlocked){ui.sync();return;}
-        if(quarry&&level>=0){level=0;raise(o);}
+        if(dumpBlocked){if(!lip||!earth.requestPermit?.(lip.x,lip.z))message('Здесь нельзя высыпать');ui.sync();return;}
+        if((quarry||collecting)&&level>=0){level=0;raise(o);}
         pour={total:st.carry,acc:0,clock:0};
         ui.sync();
     }
@@ -439,7 +455,7 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
             settle(dt*t-settledTime);settledTime=dt*t;
             if(!earth.bladeFree(x,z)){
                 const now=performance.now();
-                if(now-toldOutside>8000){toldOutside=now;message('Здесь земля защищена.');}
+                if(now-toldOutside>8000){toldOutside=now;message('Здесь копать нельзя. Подними ковш и выбери место заново.');}
                 continue;
             }
             // A full bucket carries its load. Only the dozer and the
@@ -492,6 +508,9 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         }
     }
     function housekeeping(dt,o,driving){
+        if(collecting&&driving&&loaderMode()&&level>=0&&!pour&&st.carry>=B.capacity-.001){
+            level=0;raise(o);
+        }
         settle(dt-settledTime);
         if(dirty&&(commitClock+=dt)>.2){commitClock=0;earth.bladeCommit(false);}
         if(dirty&&(saveClock+=dt)>3){saveClock=0;earth.bladeSave();save();}
@@ -515,10 +534,10 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
 
     // ---------- кнопки ▲ ▼ ----------
     const css=document.createElement('style');css.textContent=`
-#blade-lever{position:fixed;z-index:6;right:max(14px,env(safe-area-inset-right));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 70px + clamp(64px,12.5vmin,100px)*1.45 + 26px);
+#blade-lever{position:fixed;z-index:6;right:max(14px,env(safe-area-inset-right));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 72px + clamp(64px,12.5vmin,100px));
  display:flex;flex-direction:column;align-items:center;gap:6px;-webkit-user-select:none;user-select:none;touch-action:none}
 #blade-lever[hidden]{display:none}
-#blade-lever button{width:calc(clamp(64px,12.5vmin,100px)*.66);height:calc(clamp(64px,12.5vmin,100px)*.62);border:0;border-radius:14px;padding:0;
+#blade-lever button{width:46px;height:46px;border:0;border-radius:14px;padding:0;
  background:var(--ui-paper,#fffbf2);color:var(--ui-ink,#22362b);box-shadow:0 4px 12px #0005;display:grid;place-items:center}
 #blade-lever button:active{transform:scale(.92)}
 #blade-lever button:disabled{opacity:.45}
@@ -529,29 +548,24 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
 #blade-lever .gauge i{position:absolute;left:8px;right:8px;height:9px;border-radius:3px;background:#c9792f;box-shadow:inset 0 -3px 0 #0003;transition:bottom .25s}
 #blade-lever .gauge b{position:absolute;left:0;right:0;bottom:0;background:#7a5a3a;transition:height .25s}
 #blade-lever .gauge u{position:absolute;left:0;right:0;border-top:1px dashed #ffffff55}
-body.keys-drive #blade-lever button{display:none}
 body.keys-drive #blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px)}
-/* телефон лёжа: рычаг слева от педалей, чтобы не закрывать «Газ» */
-@media(max-height:460px){#blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 56px);
- right:calc(max(14px,env(safe-area-inset-right)) + clamp(64px,12.5vmin,100px)*2 + 44px);gap:4px}
- #blade-lever button{height:calc(clamp(64px,12.5vmin,100px)*.55)}
- #blade-lever .gauge{height:34px}}
-/* Под педалями свободны 56 пикселей над безопасной зоной. */
-#quarry-panel{position:fixed;z-index:6;inset:auto max(8px,env(safe-area-inset-right)) max(12px,env(safe-area-inset-bottom)) max(8px,env(safe-area-inset-left));
- margin:auto;width:auto;max-width:344px;box-sizing:border-box;height:50px;padding:3px;display:flex;align-items:center;gap:9px;
- border-radius:15px;color:#fff;background:#18372ff5;box-shadow:0 3px 12px #0004;user-select:none;pointer-events:none;
- font:700 clamp(11px,3.2vw,13px)/14px var(--ui-font,system-ui);font-variant-numeric:tabular-nums}
+@media(max-height:520px) and (min-width:540px){
+ #blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 56px);
+ right:calc(max(14px,env(safe-area-inset-right)) + clamp(64px,12.5vmin,100px)*2 + 32px);gap:4px}
+ #blade-lever .gauge{height:32px}
+}
+#quarry-panel{position:fixed;z-index:6;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
+ display:flex;align-items:center;gap:6px;user-select:none;pointer-events:none}
 #quarry-panel[hidden],body:has(#life-menu[open],dialog[open],#hero-panel:not([hidden])) :is(#quarry-panel,#blade-lever){display:none}
-#quarry-panel span{display:block;white-space:nowrap}
-#quarry-panel .advice{color:#ffdc98}
-#quarry-toggle{display:grid;place-content:center;flex:0 0 82px;box-sizing:border-box;height:44px;border:0;border-radius:12px;padding:0;
- background:var(--ui-paper,#fffbf2);color:#203b32;cursor:pointer;pointer-events:auto;touch-action:manipulation;font:800 14px/16px var(--ui-font,system-ui)}
-#quarry-toggle[aria-pressed=true]{background:#ffd27b;color:#412b0e}
-#quarry-toggle small{font:700 11px/14px var(--ui-font,system-ui)}
-#quarry-toggle:disabled{opacity:.65}
-body.keys-drive #quarry-toggle small:after{content:' · K'}
-body:has(#quarry-panel:not([hidden])) #tractor-speed{display:none}
-@media(max-height:460px){body.driving:has(#quarry-panel:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 56px)}}`;
+#quarry-panel .level{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+#quarry-panel button{height:46px;border:0;border-radius:14px;padding:0 14px;white-space:nowrap;
+ background:#173b30e6;color:#fff;box-shadow:0 3px 12px #132d2640;cursor:pointer;pointer-events:auto;
+ touch-action:manipulation;font:800 14px var(--ui-font,system-ui)}
+#quarry-panel #front-collect{min-width:112px;background:#ffcf69;color:#432f12}
+#quarry-panel #quarry-toggle[aria-pressed=true]{background:#faf8ec;color:#204e37}
+#quarry-panel button:disabled{opacity:.65}
+body.keys-drive #quarry-toggle:after{content:' · K'}
+`;
     document.head.append(css);
     const arrow=d=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'"/></svg>';
     const lever=document.createElement('div');lever.id='blade-lever';lever.hidden=true;
@@ -561,11 +575,12 @@ body:has(#quarry-panel:not([hidden])) #tractor-speed{display:none}
         '<button type="button" class="dump" aria-label="Высыпать ковш"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h11l-2 7H5z"/><path d="M14 7l4-3"/><path d="M8 17l-1 3M11 17l0 4M14 16l2 3"/></svg></button>';
     document.body.append(lever);
     const panel=document.createElement('div');panel.id='quarry-panel';panel.hidden=true;
-    panel.innerHTML='<button id="quarry-toggle" type="button" aria-pressed="false" aria-label="Режим Карьер" aria-keyshortcuts="K">Карьер<small>Выкл.</small></button>'+
-        '<div><span class="level"></span><span class="depth"></span><span class="advice"></span></div>';
+    panel.innerHTML='<button id="quarry-toggle" type="button" aria-pressed="false" aria-label="Режим Карьер" aria-keyshortcuts="K">Карьер</button>'+
+        '<button id="front-collect" type="button" aria-describedby="bucket-position"></button><span class="level" id="bucket-position"></span>';
     document.body.append(panel);
-    const toggle=panel.querySelector('#quarry-toggle'),mode=panel.querySelector('small');
-    const setting=panel.querySelector('.level'),depth=panel.querySelector('.depth'),advice=panel.querySelector('.advice');
+    const toggle=panel.querySelector('#quarry-toggle'),collectButton=panel.querySelector('#front-collect');
+    const setting=panel.querySelector('.level');
+    collectButton.addEventListener('click',()=>collect(current));
     const up=lever.querySelector('.up'),down=lever.querySelector('.down'),dumpButton=lever.querySelector('.dump');
     const marker=lever.querySelector('.gauge i'),fill=lever.querySelector('.gauge b');
     let current=null;
@@ -580,28 +595,15 @@ body:has(#quarry-panel:not([hidden])) #tractor-speed{display:none}
         b.addEventListener('pointerdown',ev=>{ev.preventDefault();ev.stopPropagation();if(current)fn();try{navigator.vibrate?.(10);}catch{}});
         b.addEventListener('contextmenu',ev=>ev.preventDefault());
     }
-    const metres=n=>n.toFixed(2).replace('.',',');
     function survey(){
-        const e=edgeWorld(current),q=earth.quarryAt(e.x,e.z);
         toggle.disabled=!!pour;
         toggle.setAttribute('aria-pressed',String(quarry));
-        mode.textContent=quarry?'Вкл.':'Выкл.';
+        collectButton.disabled=!!pour;
+        const action=pour?'Выгрузка':level>=0?'Поднять':st.carry>=B.capacity-.001?'Высыпать':'Набрать';
+        collectButton.textContent=action+(st.carry>0?' · '+Math.round(st.carry/B.capacity*100)+'%':'');
         const cm=level<0?0:Math.round((quarry?B.layers[level]:B.steps[level]+B.skim)*100);
         const step=level<0?'Поднят':(level+1)+'/5 · '+(quarry?'слой ':'зубья ')+cm+' см';
         setting.textContent=step+' · Ковш '+Math.round(st.carry/B.capacity*100)+'% · '+kmh+' км/ч';
-        depth.textContent='Глубина '+metres(q.depth)+(quarry?' / '+metres(q.limit):'')+' м · '+q.material;
-        if(dumpBlocked&&earth.bladeFree(e.x,e.z)&&!pour){
-            const lip=lipWorld();
-            if(lip&&earth.bladeFree(lip.x,lip.z))dumpBlocked=false;
-        }
-        advice.textContent=dumpBlocked?'Выгрузка запрещена':pour?'Высыпаем землю':
-            !q.allowed?'Здесь нельзя копать':q.waterDepth>.01?'Вода '+metres(q.waterDepth)+' м':
-            quarry&&q.depth>=q.limit-.005?(q.limit<8?'Ниже вода · предел':'Предел глубины'):backing?'Назад без копания':
-            level<0?(st.carry>.01?'Отвези и высыпь · G':quarry?'▼ / F · Копка без отмены':'Опусти ковш · ▼ / F'):
-            !quarry&&level>0&&st.carry>=B.capacity-.001?'Ковш полон · подними и отвези грунт':
-            !quarry?'▼ глубже · ▲ поднять':berm>.15?'Вал перед ковшом '+metres(berm)+' м³':
-            run?.distance*.18<B.layers[level]?'Съезд · уклон 18%':
-            st.carry>=B.capacity-.001?'Полный · отвези грунт в отвал':'Сдай назад для нового слоя';
     }
     const ui={
         show(on,o){
@@ -615,7 +617,7 @@ body:has(#quarry-panel:not([hidden])) #tractor-speed{display:none}
             const fraction=loaderMode()?st.carry/B.capacity:(st.bladeCarry+berm)/(B.hold+B.push);
             fill.style.height=Math.round(Math.min(1,fraction)*100)+'%';
             up.disabled=level<0;down.disabled=level>=B.steps.length-1||!!pour;
-            dumpButton.hidden=!loaderMode();dumpButton.disabled=st.carry<=1e-6||!!pour;
+            dumpButton.hidden=!loaderMode()||st.carry<=1e-6||(level<0&&st.carry>=B.capacity-.001);dumpButton.disabled=st.carry<=1e-6||!!pour;
             if(!panel.hidden)survey();
         }
     };

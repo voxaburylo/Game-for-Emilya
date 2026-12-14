@@ -64,6 +64,7 @@ function createBackhoe(THREE,{body,earth,ground,collision,state,save,receivers,s
         warnTime=0;
         if(name==='dump'){
             if(!load())return warn('Ковш пуст');
+            if(!under()&&earth.requestPermit?.(tip.x,tip.z))return;
             autoDump=false;setPhase('dump');return;
         }
         if(load()){
@@ -73,6 +74,7 @@ function createBackhoe(THREE,{body,earth,ground,collision,state,save,receivers,s
             setPhase('raise');autoDump=true;
         }else{
             if(under())return warn('Поверни стрелу к земле');
+            if(earth.requestPermit?.(tip.x,tip.z))return;
             source={yaw:pose.yaw,reach:Math.max(2.05,pose.reach)};
             destination=null;autoDump=false;setPhase('prepare');
         }
@@ -185,7 +187,7 @@ function createBackhoe(THREE,{body,earth,ground,collision,state,save,receivers,s
             break;
         case 'rake':
             digging=true;
-            if(full()||move({reach:Math.max(1.3,source.reach-.73),curl:1},dt*speed))setPhase('lift');
+            if(full()||move({reach:Math.max(1.3,source.reach-1.03),curl:1},dt*speed))setPhase('lift');
             break;
         case 'lift':
             if(move({height:1.64,curl:load()?1:.18,reach:Math.max(2.15,source.reach-.34)},dt)){
@@ -220,8 +222,8 @@ function createBackhoe(THREE,{body,earth,ground,collision,state,save,receivers,s
         let bin=under();
         const surface=bin?bin.cargo.height(tip)+.08:ground(tip.x,tip.z);
         const allowed=digging&&!full()&&!bin&&safe();
-        if(phase==='lower'&&allowed&&tip.y<=surface-.14)setPhase('rake');
-        const floor=surface-(allowed?.16:0);
+        if(phase==='lower'&&allowed&&tip.y<=surface-.23)setPhase('rake');
+        const floor=surface-(allowed?.25:0);
         if(tip.y<floor-.002&&pose.height<2.25){
             pose.height=Math.min(2.25,pose.height+floor-tip.y);
             render();
@@ -268,5 +270,5 @@ function createBackhoe(THREE,{body,earth,ground,collision,state,save,receivers,s
         return q.allowed?q.material+' · '+q.depth.toFixed(2).replace('.',',')+' м':'Копать здесь нельзя';
     }
     return {open,close,action,update,flush,status,tip,locate,capacity,warn,get active(){return active;},
-        get phase(){return phase;},get carry(){return load();},get pose(){return {...pose};}};
+        get notice(){return warnTime>0?warning:'';},get phase(){return phase;},get carry(){return load();},get pose(){return {...pose};}};
 }

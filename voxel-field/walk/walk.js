@@ -1173,9 +1173,9 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
         Object.assign(shader.uniforms,{soilDetail:{value:grain},
             sandAtlas:{value:sandAtlas},sandMask:{value:sandMask},forestFloor:{value:forestFloor}});
         paint.applyLawn(shader);
-        shader.vertexShader='varying vec3 terrainPoint;varying float incline,cliffSide;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-            '#include <begin_vertex>\nterrainPoint=position;incline=1.-normal.y;cliffSide=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
-        shader.fragmentShader=riverSandShader+'uniform sampler2D forestFloor;const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.vertexShader='attribute float dug;varying vec3 terrainPoint;varying float incline,cliffSide,digMask;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+            '#include <begin_vertex>\ndigMask=dug;terrainPoint=position;incline=1.-normal.y;cliffSide=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
+        shader.fragmentShader=riverSandShader+'uniform sampler2D forestFloor;const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide,digMask;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             vec2 soilXZ=terrainPoint.xz;
             vec2 span=vec2(${valley.width-1}.0,${valley.depth-1}.0);
             vec2 homeUV=(soilXZ-vec2(${vx0},${vz0}))/span;
@@ -1201,7 +1201,9 @@ ${groveShader}
             vec2 shore=mix(texture2D(sandMask,edge).rg,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.),blend);
             diffuseColor.rgb=riverSand(groundColor,soilXZ,shore);
 ${paint.lawnShader}
-            float turf=green*(1.-stone)*(1.-snow)*(1.-.84*grove)*smoothstep(.9,1.5,trail);
+            float bare=smoothstep(.02,.46,digMask*(1.+weathering*.6));
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.198,.102,.047)*(1.+weathering*.55),bare);
+            float turf=green*(1.-bare)*(1.-stone)*(1.-snow)*(1.-.84*grove)*smoothstep(.9,1.5,trail);
 ${groundDetailShader.replace('grit*.62','grit*.30')}
         `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
             vec2 meadowSlope=(lawnRelief.rg*2.-1.)*turf*.85;
@@ -1639,7 +1641,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
 
     let buoySpeed=0,floatSpeed=0,lastCast=null,lastStroke=-1,lastBite=false;
     // Свой участок (homestead.js): игрок появляется на площадке своего участка.
-    const homestead=createHomestead({world});globalThis.Homestead=homestead;
+    const homestead=createHomestead({world});globalThis.Homestead=homestead;earth.bindPlots(homestead);
     function reset() {
         buoySpeed=floatSpeed=0;garden.cancel();motionState.stop();fishing.reset();
         const home=homestead.spawn()||{x:-4,z:36};

@@ -51,6 +51,7 @@ function createHaul(THREE,{earth,ground,collision,state,body,save,message}){
         if(!truck.soil){message('Кузов пуст. Загрузи его ковшом JCB.');return false;}
         const sx=Math.sin(truck.yaw),sz=Math.cos(truck.yaw);
         const x=truck.x-3.6*sx,z=truck.z-3.6*sz;
+        if(earth.requestPermit?.(x,z))return false;
         if(!clear(x,z)){message(blocked);return false;}
         const portions=Math.ceil(truck.soil/.5);
         job={x,z,sx,sz,fromX:truck.x,fromZ:truck.z,yaw:truck.yaw,total:truck.soil,

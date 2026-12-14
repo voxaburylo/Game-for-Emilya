@@ -60,6 +60,7 @@ function createSoilTrailer(THREE,{earth,collision,state,trailer,save,message}){
         // Центр насыпи на метр позади заднего борта. dumpBlade проверит
         // каждую клетку насыпи и вернёт объём, который приняла земля.
         const x=bed.x-2.7*Math.sin(bed.yaw),z=bed.z-2.7*Math.cos(bed.yaw);
+        if(earth.requestPermit?.(x,z))return 0;
         const clear=earth.bladeFree(x,z)&&(!collision||collision.free(x,z,1));
         const placed=clear?earth.dumpBlade(x,z,bed.soil,2):0;
         if(!placed)return blocked('Здесь нельзя высыпать землю. Оставь за прицепом свободное место.');
