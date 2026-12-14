@@ -108,3 +108,6 @@ body:has(#level-controls:not([hidden])) :is(#pad,#harvest-pins){display:none}
  @keyframes quest-pop{from{opacity:0;transform:translate(-50%,-8px) scale(.94)}to{opacity:1;transform:translate(-50%,0)}}
 }
 body.bm-open #home-pick-chip{display:none}
+
+#scene>canvas{width:100%;height:100%}
+#life-menu #graphics-size{display:block;font:500 12px/1.3 system-ui;font-variant-numeric:tabular-nums;color:#536354;white-space:nowrap}

@@ -82,12 +82,18 @@ function createGpuWarm(THREE,renderer,scene,camera){
     // pictures are copied a few at a time.
     let busy=false;
     function background(){
-        if(busy||document.hidden)return;
+        if(busy||document.hidden||renderer.getContext().isContextLost())return;
         busy=true;
         compile(3000).finally(()=>{busy=false;});
         upload(freshTextures(),3,512*512);
     }
     let timer=0;
-    function start(){if(!timer)timer=setInterval(background,2000);}
+    function start(){
+        if(timer)return;
+        timer=setInterval(background,2000);
+        renderer.domElement.addEventListener('webglcontextlost',()=>{
+            clearInterval(timer);timer=0;
+        },{once:true});
+    }
     return {now,start,background};
 }

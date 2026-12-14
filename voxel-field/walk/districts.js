@@ -220,7 +220,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
         if(!dlg.open||!model?.renderer)return;
         const {renderer,scene,camera,me}=model,r=view.getBoundingClientRect();
         const W=Math.max(50,r.width),H=Math.max(50,r.height),pr=renderer.getPixelRatio();
-        if(renderer.domElement.width!==Math.round(W*pr)||renderer.domElement.height!==Math.round(H*pr)){renderer.setSize(W,H,false);camera.aspect=W/H;camera.updateProjectionMatrix();}
+        if(renderer.domElement.width!==Math.floor(W*pr)||renderer.domElement.height!==Math.floor(H*pr)){renderer.setSize(W,H,false);camera.aspect=W/H;camera.updateProjectionMatrix();}
         const p=position();me.position.set(p.x,field.mapHeight(p.x,p.z),p.z);
         const ps=people(),seen=new Set();
         ps.forEach((o,i)=>{const k='p'+i+(o.friend?'f':'');seen.add(k);let m=model.others.get(k);if(!m){m=model.pin(o.friend?0x2fa35a:0xd9534f);model.group.add(m);model.others.set(k,m);}m.position.set(o.x,field.mapHeight(o.x,o.z),o.z);});

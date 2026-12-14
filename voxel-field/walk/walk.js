@@ -283,6 +283,10 @@ const plotGroundPoint=(()=>{
 
 // Browsers that cannot create a WebGL context can still explore the same map.
 async function mapWalk(world,earth,poses) {
+    const retry3D=document.createElement('button');
+    retry3D.type='button';retry3D.textContent='Вернуться в 3D';
+    retry3D.onclick=()=>location.replace(location.pathname+location.search);
+    document.querySelector('.graphics-control').after(retry3D);
     const field=world.frontier,mapTiles=frontierMap(field,()=>atlas);
     const overlay=createPlotSelection(),ground=(x,z)=>surveyHeight(world,x,z);
     const canvas=document.createElement('canvas'), ctx=canvas.getContext('2d');
@@ -635,15 +639,32 @@ async function play() {
     const earth=forestEarth(world);globalThis.walkEarth=earth;
     const poses=(await (await getAsset('models/tool-poses.json')).json())[chosen];
     if(window.location.hash==='#map')return mapWalk(world,earth,poses);
-    const mobile=Math.min(screen.width,screen.height)<760 || /iPad|iPhone|iPod/.test(navigator.userAgent) ||
-        (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+    const mobile=mobileGraphics();
     let renderer;
-    try { renderer = new THREE.WebGLRenderer({antialias:!mobile, alpha:false, powerPreference:'low-power'}); }
-    catch { return mapWalk(world,earth,poses); }
+    try{
+        renderer=new THREE.WebGLRenderer({antialias:!mobile,alpha:false,
+            powerPreference:mobile?'low-power':'default'});
+    }catch{
+        // A transient GPU allocation failure must not silently switch to the 2D map.
+        await new Promise(resolve=>setTimeout(resolve,500));
+        try{renderer=new THREE.WebGLRenderer({antialias:false,alpha:false});}
+        catch{graphicsFailure();return;}
+    }
+    const gl=renderer.getContext();
+    let lost=false;
     renderer.domElement.addEventListener('webglcontextlost',event=>{
         event.preventDefault();
-        window.location.replace('#map');
+        lost=true;
+        graphicsFailure();
     },{once:true});
+    if(!renderer.capabilities.isWebGL2){
+        if(!renderer.capabilities.floatVertexTextures){
+            renderer.dispose();
+            graphicsFailure();
+            return;
+        }
+        legacyBoneTextures(THREE);
+    }
     const graphics=attachRenderQuality(renderer,host,mobile);
     // Real sun shadows: a soft shadow map that travels with the resident.
     renderer.shadowMap.enabled=!mobile;
@@ -659,11 +680,13 @@ async function play() {
         ['east','west','up','down','south','north'].map(face=>'district_terrain_sky_'+face+'.jpg'));
     sky.colorSpace=THREE.SRGBColorSpace;
     scene.background = sky;
-    scene.fog = new THREE.Fog(0xbdd9e3,mobile?36:64,mobile?61:95);
+    // Keep the far edge inside the loaded 2 or 3 rings of 32-metre chunks.
+    const fogNear=mobile?44:68,fogFar=mobile?63:95;
+    scene.fog = new THREE.Fog(0xbdd9e3,fogNear,fogFar);
     const camera = new THREE.PerspectiveCamera(52, 1, .12, 175);
     function resize() {
+        if(lost||gl.isContextLost())return;
         graphics.resize();
-        renderer.setSize(host.clientWidth, host.clientHeight);
         camera.aspect = host.clientWidth / Math.max(1,host.clientHeight);
         camera.updateProjectionMatrix();
     }
@@ -761,7 +784,9 @@ async function play() {
             diffuseColor.rgb*=mix(vec3(.86,.95,.80),vec3(1.10,1.04,.86),smoothstep(.32,.68,macro));
 `;
     // Земля усадьбы в районе красится так же, как лес вокруг (код ниже, у outsideMaterial).
-    const wildFloor={floor:{value:null},path:{value:null}};
+    // Forest trails and painted dirt use the same texture. Sharing paint_dirt
+    // leaves the 16th fragment sampler available for desktop sun shadows.
+    const wildFloor={value:null};
     const wildGroundShader=()=>`
             float weathering=texture2D(soilDetail,soilXZ*.073).r-.5;
             float stone=smoothstep(.29,.53,incline+max(terrainPoint.y-35.,0.)*.015+weathering*.14);
@@ -783,9 +808,9 @@ ${groveShader}
         shader.uniforms.soilArt={value:soilArt};shader.uniforms.soilStroke={value:soilStroke};
         shader.uniforms.soilDetail={value:grain};shader.uniforms.bedMap={value:bedMap};
         paint.apply(shader);
-        shader.uniforms.forestFloor=wildFloor.floor;shader.uniforms.forestPath=wildFloor.path;
+        shader.uniforms.forestFloor=wildFloor;
         shader.vertexShader='attribute float soilChurn;varying float disturbedDepth;varying vec2 soilXZ;varying float landY,landIncline,landCliff;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;disturbedDepth=soilChurn;landY=position.y;landIncline=1.-normal.y;landCliff=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
-        shader.fragmentShader=riverSandShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D bedMap;varying vec2 soilXZ;varying float landY,landIncline,landCliff;uniform sampler2D forestFloor,forestPath;const vec3 meadowMean=vec3(.157,.261,.072);\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.fragmentShader=riverSandShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;varying float disturbedDepth;uniform sampler2D bedMap;varying vec2 soilXZ;varying float landY,landIncline,landCliff;uniform sampler2D forestFloor;const vec3 meadowMean=vec3(.157,.261,.072);\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
             vec2 valleyUV=(soilXZ-vec2(${vx0.toFixed(1)},${vz0.toFixed(1)}))/vec2(${(valley.width-1).toFixed(1)},${(valley.depth-1).toFixed(1)});
             if(any(notEqual(valleyUV,clamp(valleyUV,0.,1.)))){
@@ -971,7 +996,7 @@ ${paint.bedShader}
             // Солнечные блики: мелкие искры и мягкая дорожка к солнцу.
             float sunCos=max(dot(normal,halfDir),0.);
             float exponent=1000.;
-            #if __VERSION__ >= 300 || defined(GL_OES_standard_derivatives)
+            #if __VERSION__ >= 300
             exponent=2600./(1.+2600.*fwidth(sunCos));
             #endif
             float sunGlint=pow(sunCos,exponent)*(exponent/2600.);
@@ -1091,7 +1116,7 @@ ${paint.bedShader}
     const outsideMaterial=new THREE.MeshLambertMaterial({map:land.material.map});
     const [forestFloor,forestPath]=await Promise.all([texture('models/ground-forest.webp'),texture('models/ground-dirt.webp')]);
     for(const t of [forestFloor,forestPath])t.wrapS=t.wrapT=THREE.RepeatWrapping;
-    wildFloor.floor.value=forestFloor;wildFloor.path.value=forestPath;
+    wildFloor.value=forestFloor;
     // The dense forest (frontier.js grove and trails): leaf litter under the trees and
     // earth footpaths, computed from the same curves that keep trees off the paths.
     const g=field.grove;
@@ -1111,16 +1136,16 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
                 groundColor=mix(groundColor,litter*vec3(.70,.84,.58),grove*mix(.45,.8,litterMix)*(1.-stone));
                 float edge=.85+.35*texture2D(soilDetail,soilXZ*.21).r;
                 float path=1.-smoothstep(edge*.75,edge,trail);
-                vec3 pathDirt=mix(texture2D(forestPath,soilXZ*.4).rgb,texture2D(forestPath,vec2(soilXZ.y,-soilXZ.x)*.27+.3).rgb,litterMix);
+                vec3 pathDirt=mix(texture2D(paint_dirt,soilXZ*.4).rgb,texture2D(paint_dirt,vec2(soilXZ.y,-soilXZ.x)*.27+.3).rgb,litterMix);
                 groundColor=mix(groundColor,pathDirt*1.08,path*.9*(1.-stone));
             }`;
     outsideMaterial.onBeforeCompile=shader=>{
         Object.assign(shader.uniforms,{soilDetail:{value:grain},
-            sandAtlas:{value:sandAtlas},sandMask:{value:sandMask},forestFloor:{value:forestFloor},forestPath:{value:forestPath}});
+            sandAtlas:{value:sandAtlas},sandMask:{value:sandMask},forestFloor:{value:forestFloor},paint_dirt:{value:forestPath}});
         paint.applyLawn(shader);
         shader.vertexShader='varying vec3 terrainPoint;varying float incline,cliffSide;\n'+shader.vertexShader.replace('#include <begin_vertex>',
             '#include <begin_vertex>\nterrainPoint=position;incline=1.-normal.y;cliffSide=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
-        shader.fragmentShader=riverSandShader+'uniform sampler2D forestFloor,forestPath;const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.fragmentShader=riverSandShader+'uniform sampler2D forestFloor,paint_dirt;const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             vec2 soilXZ=terrainPoint.xz;
             vec2 span=vec2(${valley.width-1}.0,${valley.depth-1}.0);
             vec2 homeUV=(soilXZ-vec2(${vx0},${vz0}))/span;
@@ -1215,6 +1240,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     }
 
     const wildlife=createWildlife(world),animals=wildlife.animals;
+    if(lost)return;
     stage.textContent='Загружаем персонажа…';
     // Only the resident is needed to start playing; animals arrive in the background.
     const person=await spawn('resident');
@@ -1883,6 +1909,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const body=createBodyPhysics({floor,steps:()=>furniture.steps?.()||[]});
     globalThis.walkBody=body;
     function frame(now) {
+        // The browser flags loss before it dispatches webglcontextlost.
+        if(lost||gl.isContextLost())return;
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;fieldWind.update(elapsed);
         syncPanelButton();updateWallView();furniture.update(dt,resident.position,currentLevel);updateBuildCamera(dt);roofs.update();net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
@@ -2191,6 +2219,12 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         camera.updateMatrixWorld();
         // Lambert's vViewPosition points back towards the eye.
         sightTarget.value.set(fc.x,fc.y+1.02,fc.z).applyMatrix4(camera.matrixWorldInverse).negate();
+        if(!homePicker.focus()){
+            // When zoomed out in the city editor, keep the focus point clear.
+            const lift=cityDev.active?Math.max(0,followDistance+4-fogNear):0;
+            scene.fog.near=fogNear+lift;
+            scene.fog.far=fogFar+lift;
+        }
         homePicker.view(camera,dt,host);
         if(!headHeight&&resident){const box=new THREE.Box3().setFromObject(resident);if(box.max.y-box.min.y>.5)headHeight=box.max.y-box.min.y;}
         crystal.position.set(p.x,resident.position.y+(headHeight||1.7)+.2+Math.sin(elapsed*2.2)*.05,p.z);
@@ -2217,16 +2251,19 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         updateBuiltGrid();
         walker.value.copy(p);ambience.update(dt,elapsed,p,driving||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);followSun(freeCam?camFocus:p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Карта и рыбалка рисуют собственную сцену. Их кадры не влияют на качество основного мира.
-        const worldPaused=!!document.querySelector('#district-map[open]')||!!globalThis.FishingGame?.active;
+        const worldPaused=!!document.querySelector('#district-map[open], #school[open]')||!!globalThis.FishingGame?.active;
         graphics.pace(dt,worldPaused);
         if(!worldPaused)renderer.render(scene,camera);
         requestAnimationFrame(frame);
     }
     // Build the video card's programs and copy the pictures now, behind the loading
     // screen, instead of freezing the first seconds of play (gpu-warm.js).
+    if(lost)return;
     const gpuWarm=createGpuWarm(THREE,renderer,scene,camera);
     stage.textContent='Готовим картинку…';
-    camera.updateMatrixWorld();await gpuWarm.now();gpuWarm.start();
+    camera.updateMatrixWorld();await gpuWarm.now();
+    if(lost)return;
+    gpuWarm.start();
     frame(performance.now());statusBox.hidden=true;
     // Новичок сначала выбирает участок. У кого участок уже есть, тот сразу у своего дома.
     // Если сервер участков пока не ответил (нет интернета), не предлагаем «новый» участок:
@@ -2260,7 +2297,16 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // их 8 МБ моделей не задерживают первый кадр.
     setTimeout(()=>animals.forEach(a=>{spawn(a.type).then(actor=>{a.actor=actor;}).catch(()=>{});}),600);
 }
+function graphicsFailure(){
+    statusBox.hidden=false;
+    document.querySelector('#load-stage').textContent='Браузер прервал 3D. Можно повторить запуск или перейти на 2D-карту.';
+    const retry=document.createElement('button'),map=document.createElement('button');
+    retry.textContent='Повторить';retry.onclick=()=>location.reload();
+    map.textContent='Карта 2D';map.onclick=()=>location.replace('#map');
+    statusBox.append(document.createElement('br'),retry,map);
+}
 play().catch(err=>{
+    if(statusBox.querySelector('button'))return;
     statusBox.hidden=false;
     document.querySelector('#load-stage').textContent='Не удалось открыть тропу. '+err.message;
     const reload=document.createElement('button');reload.textContent='Повторить';reload.onclick=()=>location.reload();statusBox.append(document.createElement('br'),reload);

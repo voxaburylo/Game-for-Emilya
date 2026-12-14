@@ -294,7 +294,7 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         if(!view)return;requestAnimationFrame(frame);
         const dt=Math.min(.05,(t-last)/1000||0);last=t;
         const c=view.canvas,w=c.clientWidth|0,h=c.clientHeight|0;
-        if(w&&h&&(c.width!==Math.round(w*view.renderer.getPixelRatio())||c.height!==Math.round(h*view.renderer.getPixelRatio()))){view.renderer.setSize(w,h,false);view.camera.aspect=w/h;view.camera.updateProjectionMatrix();}
+        if(w&&h&&(c.width!==Math.floor(w*view.renderer.getPixelRatio())||c.height!==Math.floor(h*view.renderer.getPixelRatio()))){view.renderer.setSize(w,h,false);view.camera.aspect=w/h;view.camera.updateProjectionMatrix();}
         const sway=Math.sin(t/4000)*.05+view.yaw;
         const portrait=h>w;
         const fov=portrait?74:mobile?62:55;if(view.camera.fov!==fov){view.camera.fov=fov;view.camera.updateProjectionMatrix();}
