@@ -14,6 +14,12 @@ function renderQuality(deviceRatio,mobile){
         ceiling=Math.min(dpr,{eco:1,auto:1.5,high:2}[mode],limit);
         floor=Math.min(ceiling,mode==='eco'?.7:mode==='high'?ceiling:.9);
         scale=mode==='auto'&&mobile?Math.min(1.25,ceiling):ceiling;
+        // Телефон с плотным экраном (iPhone, 3x): не растягивать картинку в 2–3 раза — было мыльно.
+        if(mobile&&dpr>=2.5&&mode==='auto'){
+            ceiling=Math.min(dpr,2,Math.sqrt(1150000/Math.max(1,width*height)));
+            floor=Math.min(ceiling*.85,1.25);
+            scale=Math.min(ceiling,1.625);
+        }
         reset();
         return mode;
     }

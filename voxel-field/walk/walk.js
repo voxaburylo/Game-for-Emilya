@@ -173,21 +173,26 @@ function walkingCamera(){
 // «гоняться» за жителем. После свайпа ждёт немного и только потом подстраивается.
 // Чем быстрее движение (бег, велосипед), тем охотнее поворот.
 function chaseCamera(){
-    let delay=0,lean=0;
-    function pause(){delay=1.4;lean=0;}
+    // Freeze the control axes for one uninterrupted stride. Feeding the
+    // automatic yaw back into a held diagonal stick steers in a circle.
+    let delay=0,lean=0,basis=null;
+    function pause(){delay=1.4;lean=0;basis=null;}
     function update(yaw,stepX,stepZ,dt,touching){
         if(touching)pause();
         if(delay>0){delay=Math.max(0,delay-dt);return yaw;}
         const distance=Math.hypot(stepX,stepZ),speed=dt?distance/dt:0;
         // Плавно включаемся: стоит — 0, идёт — до 1 за ~0.6 с.
         lean+=((speed>.3?1:0)-lean)*(-Math.expm1(-dt*(speed>.3?1.8:6)));
-        if(speed<=.3||lean<.01)return yaw;
-        let diff=Math.atan2(stepX,stepZ)-yaw;diff=Math.atan2(Math.sin(diff),Math.cos(diff));
-        const facing=Math.max(0,Math.cos(diff));            // 1 — от камеры, 0 — боком или к камере
+        if(speed<=.3){basis=null;return yaw;}
+        basis??=yaw;
+        const forward=stepX*Math.sin(basis)+stepZ*Math.cos(basis);
+        const side=stepX*Math.cos(basis)-stepZ*Math.sin(basis);
+        const facing=clamp(forward/distance,0,1);
+        const target=basis+clamp(Math.atan2(side,forward),-.40,.40);
         const rate=.9*facing*lean*Math.min(1.6,.55+speed/3.2);
-        return yaw+diff*(-Math.expm1(-dt*rate));
+        return yaw+(target-yaw)*(-Math.expm1(-dt*rate));
     }
-    return {update,pause,heading:yaw=>yaw};
+    return {update,pause,heading:yaw=>basis??yaw};
 }
 
 // Once two contacts meet, the whole gesture belongs to the camera until
@@ -1821,7 +1826,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     globalThis.walkBody=body;
     function frame(now) {
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;fieldWind.update(elapsed);
-        furniture.update();syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update();net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
+        furniture.update(dt,resident.position);syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update();net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
         const f=garden.building||city.busy||freeCam?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=garden.building||city.busy||freeCam?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
