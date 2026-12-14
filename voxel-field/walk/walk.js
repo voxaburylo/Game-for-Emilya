@@ -1645,7 +1645,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         resident.rotation.set(0,resident.rotation.y,0);body.reset();motionState.stop();target=null;
     };
     globalThis.walkTractor=tractor;globalThis.walkLitter=litter;   // для проверки
-    let driveCamHold=0;const seatProbe=new THREE.Vector3();
+    let driveCamHold=0;
     createEconomy(earth,{message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Звери не заходят в дома (даже в двери: держатся в стороне от фундамента) и
     // обходят всё твёрдое из общих столкновений (collision.js): мебель, курятник, забор,
@@ -1960,7 +1960,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         tractor.update(dt,resident,{forward:driving?f:0,right:driving?h:0});
         if(tractor.driving)farm.debris?.preload();
         farm.debris?.update(dt,tractor.box);   // обломки забора: физика и толчки трактором
-        if(tractor.driving){const s=tractor.seat();p.x=s.x;p.z=s.z;resident.rotation.y=s.yaw+Math.PI;}
+        if(tractor.driving){const s=tractor.seat(person.height);p.x=s.x;p.z=s.z;resident.rotation.y=s.yaw+Math.PI;}
         city.update(dt,p,resident);
         estate.update(dt,p,camera);
         oddJobs.update(p);
@@ -2009,15 +2009,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             if(work.kind==='chop')poseWoodAxe(person,axe,work.time);
             else fitGardenContacts(person,work,phase,ground);
         }
-        else if(tractor.driving){
-            // Сидит на сиденье трактора: бедро на высоте сиденья (как на стуле в object-acts.js).
-            person.play('sit',24,dt);const s=tractor.seat();
-            resident.rotation.x=-s.pitch;
-            resident.rotation.z=-s.roll;
-            resident.position.y=s.y;resident.updateMatrixWorld(true);
-            const thigh=person.joints?.thighl;
-            if(thigh){thigh.getWorldPosition(seatProbe);resident.position.y=s.y+.13-(seatProbe.y-s.y);}
-        }
+        else if(tractor.driving)tractor.poseDriver(person,dt);
         else if(acts.pose(dt)){}
         else if(litter.picking){resident.rotation.y=litter.picking.yaw;person.play('harvest',24,dt,litter.picking.phase);}
         else if(mushrooms.picking){resident.rotation.y=mushrooms.picking.yaw;person.play('harvest',24,dt,mushrooms.picking.phase);}

@@ -61,39 +61,13 @@ function rigFarmWheels(THREE,body,model,kind){
         body.add(o);
         wheels.push({o,r,x,y,z,front});
     }
-    // The scanned axle ends short of the steered rim on uneven ground.
-    // Bridge each fixed axle to its sprung hub in one draw call.
-    if(kind==='tractor'){
-        const rods=new THREE.InstancedMesh(new THREE.CylinderGeometry(1,1,1,8),
-            new THREE.MeshStandardMaterial({color:0x493a34,roughness:.78,metalness:.3}),4);
-        rods.name='axleLinks';
-        rods.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        rods.boundingSphere=new THREE.Sphere(new THREE.Vector3(),3);
-        body.add(rods);
-        const up=new THREE.Vector3(0,1,0),axis=new THREE.Vector3(),pose=new THREE.Object3D();
-        body.userData.updateLinks=()=>{
-            for(let i=0;i<wheels.length;i++){
-                const w=wheels[i],radius=w.front?.063:.09;
-                pose.position.set(w.x*.37,w.y,w.z);
-                axis.subVectors(w.o.position,pose.position);
-                pose.position.addScaledVector(axis,.5);
-                pose.scale.set(radius,axis.length(),radius);
-                pose.quaternion.setFromUnitVectors(up,axis.normalize());
-                pose.updateMatrix();
-                rods.setMatrixAt(i,pose.matrix);
-            }
-            rods.instanceMatrix.needsUpdate=true;
-        };
-        body.userData.updateLinks();
-    }
-    body.updateMatrixWorld(true);
     const loader=kind==='jcb',rim=farmRims[kind],steering=new THREE.Group();
     if(rim){
         steering.name='steeringWheel';
         steering.position.set(rim.x,rim.y,rim.z);
         const axis=new THREE.Vector3(0,-Math.sqrt(1-rim.up**2),rim.up);
         body.userData.turnRim=angle=>steering.quaternion.setFromAxisAngle(axis,angle*farmRimTurn);
-        body.add(steering);
+        body.userData.rim=steering;body.add(steering);
     }
     if(loader){
         // wheel* only contains the sidewalls and part of the tread.
@@ -131,6 +105,8 @@ function rigFarmWheels(THREE,body,model,kind){
                 const dy=y-rim.y,dz=z-rim.z;
                 const depth=dy*forward-dz*rim.up;
                 const d2=(x-rim.x)**2+(dy*rim.up+dz*forward)**2;
+                // The JCB stalks at either side of the column stay on the dash.
+                if(loader&&depth<-.022&&Math.abs(x)>.165){faces[5].push(a,b,c);continue;}
                 if(depth>-(loader?.031:.04)&&depth<.04&&d2<(rim.r+.05)**2){
                     faces[4].push(a,b,c);
                     continue;
@@ -138,16 +114,13 @@ function rigFarmWheels(THREE,body,model,kind){
             }
             faces[5].push(a,b,c);
         }
-        const finish=null;
         for(let i=0;i<5;i++){
             if(!faces[i].length)continue;
             const part=new THREE.BufferGeometry();
             for(const [key,attr] of Object.entries(geo.attributes))part.setAttribute(key,attr);
             part.setIndex(faces[i]);
             const pivot=i===4?steering:wheels[i].o;
-            const rubber=i<4&&finish;
-            if(rubber)part.setAttribute('color',rubber.color);
-            const tyre=new THREE.Mesh(part,rubber?.material||mesh.material);
+            const tyre=new THREE.Mesh(part,mesh.material);
             tyre.castShadow=tyre.receiveShadow=true;
             matrix.decompose(tyre.position,tyre.quaternion,tyre.scale);
             tyre.position.sub(pivot.position);
@@ -164,41 +137,188 @@ function rigFarmWheels(THREE,body,model,kind){
         mark.position.set(0,rim.up*markR,Math.sqrt(1-rim.up**2)*markR);
         mark.name='centreMark';
         steering.add(mark);
-        rigTyrePaint(THREE,body,wheels,loader);
+        rigAxleJoints(THREE,body,wheels,loader);
+        if(!loader)fitFarmFootrests(THREE,body);
+        finishFarmTyres(THREE,wheels,loader);
     }
     return wheels;
 }
 
-// Two short ochre index marks on each sidewall make rolling visible
-// from a distance. One batch per machine, following the sprung hubs.
-function rigTyrePaint(THREE,body,wheels,loader){
-    const marks=new THREE.InstancedMesh(new THREE.BoxGeometry(),
-        new THREE.MeshStandardMaterial({color:0xe1be78,roughness:1}),8);
-    marks.name='tyrePaint';
-    marks.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    marks.boundingSphere=new THREE.Sphere(new THREE.Vector3(),3);
-    body.add(marks);
-    const pose=new THREE.Object3D(),local=[];
-    for(const w of wheels){
-        const width=loader?(w.front?.13:.173):(w.front?(w.x<0?.134:.142):.206);
-        for(const a of [0,.22]){
-            pose.position.set(Math.sign(w.x)*width,.81*w.r*Math.cos(a),.81*w.r*Math.sin(a));
-            pose.rotation.x=a;
-            pose.scale.set(.009,.14*w.r,(a?.056:.126)*w.r);
-            pose.updateMatrix();
-            local.push(pose.matrix.clone());
-        }
+// The original scan has bare running boards well below the seated feet.
+// Build two ribbed footrests in the clear space beside the transmission.
+const farmRest={x:.345,y:1,z:-.235};
+function fitFarmFootrests(THREE,body){
+    const pads=new THREE.InstancedMesh(new THREE.BoxGeometry(),
+        new THREE.MeshStandardMaterial({color:0x493d37,roughness:.8,metalness:.36}),16);
+    pads.name='footrests';pads.receiveShadow=pads.castShadow=true;
+    const {x,y,z}=farmRest,pose=new THREE.Object3D();
+    let index=0;
+    for(const side of [-1,1]){
+        const part=(dy,dz,w,h,d)=>{
+            pose.position.set(side*x,y+dy,z+dz);pose.scale.set(w,h,d);
+            pose.updateMatrix();pads.setMatrixAt(index++,pose.matrix);
+        };
+        part(-.023,0,.183,.032,.31);
+        for(const offset of [-.09,.09])part(-.154,offset,.047,.244,.044);
+        for(let i=-2;i<=2;i++)part(-.006,i*.057,.169,.012,.018);
     }
-    const matrix=new THREE.Matrix4();
-    body.userData.updatePaint=()=>{
-        let i=0;
-        for(const w of wheels){
-            w.o.updateMatrix();
-            for(let j=0;j<2;j++,i++)marks.setMatrixAt(i,matrix.multiplyMatrices(w.o.matrix,local[i]));
+    body.add(pads);
+}
+
+// A telescoping shaft ends in a flanged hub. Both parts share one turned
+// profile and draw call. The shaft follows suspension travel, the sleeve
+// turns with the rim so its outer lip stays recessed inside the wheel.
+function rigAxleJoints(THREE,body,wheels,loader){
+    const profile=[[0,0],[.62,0],[.68,.04],[.68,.58],[.74,.61],[.74,.66],
+        [.69,.68],[.69,.77],[.94,.79],[1,.83],[1,.95],[.95,1],[0,1]];
+    const shape=new THREE.LatheGeometry(profile.map(([r,h])=>new THREE.Vector2(r,h)),20);
+    const metal=new THREE.MeshStandardMaterial({color:loader?0x443f36:0x503932,roughness:.63,metalness:.42});
+    const links=new THREE.InstancedMesh(shape,metal,9);
+    links.name='axleLinks';
+    links.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    links.boundingSphere=new THREE.Sphere(new THREE.Vector3(),3);
+    links.castShadow=links.receiveShadow=true;
+    body.add(links);
+    const up=new THREE.Vector3(0,1,0),axis=new THREE.Vector3(),pose=new THREE.Object3D();
+    function section(i,r,length){
+        pose.scale.set(r,length,r);
+        pose.quaternion.setFromUnitVectors(up,axis.normalize());
+        pose.updateMatrix();links.setMatrixAt(i,pose.matrix);
+    }
+    // Seal the column where the original steering ring was detached.
+    const rim=farmRims[body.userData.vehicle];
+    axis.set(0,Math.sqrt(1-rim.up**2),-rim.up);
+    pose.position.set(rim.x,rim.y,rim.z).addScaledVector(axis,-.12);
+    section(8,loader?.037:.048,.12);
+    body.userData.updateLinks=()=>{
+        for(let i=0;i<wheels.length;i++){
+            const w=wheels[i],sign=Math.sign(w.x);
+            pose.position.set(w.x*.37,w.y,w.z);
+            axis.subVectors(w.o.position,pose.position);
+            section(i,w.front?.092:.125,axis.length());
+            const depth=loader?(w.front?.17:.205):(w.front?.185:.235);
+            axis.set(sign,0,0).applyQuaternion(w.o.quaternion);
+            pose.position.copy(w.o.position).addScaledVector(axis,-depth);
+            section(i+4,w.r*(w.front?.32:.54),depth*.84);
         }
-        marks.instanceMatrix.needsUpdate=true;
+        links.instanceMatrix.needsUpdate=true;
     };
-    body.userData.updatePaint();
+    body.userData.updateLinks();
+}
+
+// Project wear and the two witness marks in wheel coordinates directly on
+// the indexed tyre. No floating boxes, depth fighting or per-frame uploads.
+// Scanned tread and separately modelled lugs use the same hub transform.
+function finishFarmTyres(THREE,wheels,loader){
+    for(const w of wheels){
+        w.o.updateWorldMatrix(true,true);
+        const inv=w.o.matrixWorld.clone().invert();
+        const scale=new THREE.Matrix4().makeScale(Math.sign(w.x)/w.r,1/w.r,1/w.r);
+        w.o.traverse(mesh=>{
+            if(!mesh.isMesh)return;
+            const local=new THREE.Matrix4().multiplyMatrices(inv,mesh.matrixWorld).premultiply(scale);
+            const mat=mesh.material=mesh.material.clone();
+            mat.customProgramCacheKey=()=>loader?'loader-tyre-v2':'tractor-tyre-v2';
+            mat.onBeforeCompile=shader=>{
+                shader.uniforms.hubFromMesh={value:local};
+                shader.vertexShader='uniform mat4 hubFromMesh;varying vec3 hubPoint;\n'+shader.vertexShader
+                    .replace('#include <begin_vertex>',`#include <begin_vertex>
+                        hubPoint=(hubFromMesh*vec4(position,1.)).xyz;`);
+                shader.fragmentShader='varying vec3 hubPoint;\n'+shader.fragmentShader
+                    .replace('#include <color_fragment>',`#include <color_fragment>
+                        float radius=length(hubPoint.yz);
+                        float tyre=smoothstep(.68,.79,radius);
+                        float tread=smoothstep(.9,.99,radius);
+                        float stripe=dot(hubPoint.yz,vec2(-.21823,.97590));
+                        float edge=max(abs(radius-.81)-.068,min(abs(hubPoint.z)-.058,abs(stripe)-.026));
+                        float paint=(1.-smoothstep(-.012,.012,edge))*step(.6,hubPoint.y)*step(.105,hubPoint.x);
+                        float soil=max(0.,dot(hubPoint.yz,vec2(.70,-.71))-.48);
+                        vec3 rubber=diffuseColor.rgb*${loader?'0.89':'0.66'}+vec3(.015,.016,.017)+.021*tread;
+                        rubber+=vec3(.24,.135,.06)*soil*(.28+.72*tread);
+                        diffuseColor.rgb=mix(diffuseColor.rgb,rubber,tyre);
+                        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.64,.43,.16),paint*.89);`)
+                    .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+                        totalEmissiveRadiance*=1.-.76*tyre;`);
+            };
+        });
+    }
+}
+
+// Seat displacement and chassis angles are measured in the vehicle frame.
+// A filtered vertical speed distinguishes a bump from a steady uphill climb.
+function driverResponse(){
+    let previous=null,velocity=0,pitch=0,roll=0,compression=0;
+    const limit=(v,m)=>Math.max(-m,Math.min(m,v));
+    return (s,dt)=>{
+        const last=previous||s;
+        previous=s;
+        const rate=1/Math.max(.001,dt),smooth=-Math.expm1(-dt*10);
+        const vy=limit((s.roadY-last.roadY)*rate,2);
+        velocity+=(vy-velocity)*(-Math.expm1(-dt*4));
+        const kick=vy-velocity;
+        const dp=limit((s.pitch-last.pitch)*rate,1.6),dr=limit((s.roll-last.roll)*rate,1.6);
+        pitch+=(limit(.42*s.pitch+.085*dp+.013*s.accel-.065*kick,.22)-pitch)*smooth;
+        roll+=(limit(.46*s.roll+.1*dr-.018*s.lateral,.23)-roll)*smooth;
+        compression+=(limit(-.036*kick,.038)-compression)*smooth;
+        return {pitch,roll,compression};
+    };
+}
+
+function poseTractorDriver(person,s,motion,dt,gripRim){
+    const {body,joints:j}=person;
+    const v=(...coords)=>new THREE.Vector3(...coords);
+    body.position.set(s.x,s.y,s.z);
+    body.rotation.set(-s.pitch,s.yaw+Math.PI,-s.roll,'YXZ');
+    person.play('sit',24,dt,undefined,true);
+    const scale=person.height/1.76;
+    // Bind-space ankle to sole, measured on the four seated rigs.
+    const sole=(person.model==='lina'?.09:person.model==='ilya'?.086:.076)*scale;
+    const local=(x,y,z)=>v(x,y,z).applyQuaternion(body.quaternion);
+    const seat=(x,y,z)=>local(x,y,z).add(body.position);
+    // Move the skeleton instead of the navigation point. Both thighs stay
+    // centred on the seat in all three axes even across a tilted hillside.
+    const mid=j.thighl.getWorldPosition(v()).lerp(j.thighr.getWorldPosition(v()),.5);
+    const hip=j.hips.getWorldPosition(v()).sub(mid).add(seat(0,.133*scale+motion.compression,0));
+    j.hips.position.copy(j.hips.parent.worldToLocal(hip));
+    function lean(bone,pitch,roll){
+        const q=bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(body.quaternion);
+        const delta=new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch,0,roll));
+        bone.quaternion.premultiply(q.clone().multiply(delta).multiply(q.invert()));
+    }
+    lean(j.spine,motion.pitch-.135,motion.roll);
+    lean(j.neck,.10+.27*s.pitch-.28*motion.pitch,.28*s.roll-.3*motion.roll);
+    // Grip opposite points on the inclined steering rim. Elbows can flex
+    // while the hands and the boots follow the machine, not the torso.
+    for(const side of ['l','r']){
+        const sign=side==='r'?1:-1;
+        const foot=j['foot'+side];
+        const pedal=s.loader?seat(sign*.205,-.315*scale,-.425*scale):
+            seat(sign*farmRest.x+s.seatX,farmRest.y+sole-s.seatY,s.seatZ-farmRest.z+.06);
+        fitLimb(j['thigh'+side],j['shin'+side],foot,pedal.sub(foot.getWorldPosition(v())),local(sign*.58,.5,-1));
+    }
+    gripRim();
+}
+
+function farmDriverGrip(THREE){
+    const point=new THREE.Vector3(),axis=point.clone(),approach=point.clone(),pole=point.clone();
+    // Use the visible rim as the parent frame, including steering, pitch
+    // and roll. There is no second angle to drift out of sync with the wheel.
+    return (person,chassis)=>{
+        const wheel=chassis.userData.rim;
+        if(!wheel||!person.grip)return;
+        wheel.updateWorldMatrix(true,false);
+        const {r,up}=farmRims[chassis.userData.vehicle],forward=Math.sqrt(1-up*up);
+        const c=Math.cos(-.12),s=Math.sin(-.12);
+        for(const side of ['l','r']){
+            const sign=side==='l'?1:-1;
+            point.set(sign*r*c,r*s*up,r*s*forward).applyMatrix4(wheel.matrixWorld);
+            axis.set(-sign*s,c*up,c*forward).transformDirection(wheel.matrixWorld);
+            approach.set(-sign*.48,-forward,up).transformDirection(chassis.matrixWorld);
+            pole.set(sign*.65,-1,-.5).transformDirection(chassis.matrixWorld);
+            person.grip[side].reach(point,axis,approach,pole);
+            person.grip[side].close();
+        }
+    };
 }
 
 function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,message,react,coins,pay,earth,smash}){
@@ -380,7 +500,6 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
         }
         obj.userData.updateLinks?.();
         obj.userData.turnRim?.(extra&&driving?car.steer:0);
-        obj.userData.updatePaint?.();
     }
     // Soft contact on phones, where the sun shadow pass is disabled.
     const footprint=new THREE.PlaneGeometry(1,1,4,6);
@@ -845,6 +964,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(driving)return;select(k);
         if(!cur.owned)return;
         document.activeElement?.blur?.();   // чтобы Пробел не нажимал кнопку, которая была в фокусе
+        respond=driverResponse();
         driving=true;car.v=0;car.steer=0;document.body.classList.add('driving');releasePedals();showControls();
         engine.start();
         message((touchUI?'Поехали! Справа педали: держи «Газ», чтобы ехать, и «Тормоз», чтобы остановиться или ехать назад. Слева руль: тяни его пальцем вбок.':'Поехали! W — газ, S — тормоз и назад, A и D — руль, E — выйти.')+(T.trailer&&st.trailer.owned&&!car.hitched?' Подъедь задом к прицепу, чтобы прицепить.':'')+(T.loader?' Ковш: ▼ опустить и набрать землю, ▲ поднять с землёй, «Высыпать»'+(touchUI?' — высыпать.':' (G) — высыпать. Клавиши F и R — вниз и вверх.'):''));
@@ -1091,11 +1211,17 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         return moved;
     }
     // Где сидит житель: сиденье трактора в мире.
+    let respond=driverResponse();
     const seatV=new THREE.Vector3();
-    function seat(){
-        seatV.set(T.seat.x,T.seat.y,T.seat.z);tractor.localToWorld(seatV);
+    function seat(height=1.9){
+        // The scanned wheel and seat are off centre. Bring shorter drivers
+        // forward on the seat so both palms can reach a full turn.
+        const slide=T.loader?0:.02+Math.max(0,Math.min(.11,(1.9-height)*.27));
+        const seatX=T.loader?T.seat.x:-.06,seatY=T.seat.y,seatZ=T.seat.z+slide;
+        seatV.set(seatX,seatY,seatZ);tractor.localToWorld(seatV);
         const sp=springs[st.drive];
-        return {x:seatV.x,z:seatV.z,y:seatV.y,yaw:cur.yaw,pitch:sp.pitch+sway.pitch,roll:sp.roll+sway.roll};
+        return {x:seatV.x,z:seatV.z,y:seatV.y,yaw:cur.yaw,pitch:sp.pitch+sway.pitch,roll:sp.roll+sway.roll,
+            seatX,seatY,seatZ,roadY:seatV.y-sway.y,accel:car.accel,lateral:car.v*car.yawRate,loader:!!T.loader};
     }
     // Нажали на трактор/прицеп/табличку пешком — то же, что кнопка.
     function tap(ray){
@@ -1116,7 +1242,12 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(o===trailer){message(st.load.length?'В прицепе '+st.load.length+' из '+R.capacity+'. Вези на свалку за городом.':'Прицеп пустой. Прицепи его к трактору.');return true;}
         return false;
     }
-    api={update,seat,tap,enter,exit,openShop,
+    const grip=farmDriverGrip(THREE);
+    function poseDriver(person,dt=1/60){
+        const s=seat(person.height);
+        poseTractorDriver(person,s,respond(s,dt),dt,()=>grip(person,tractor));
+    }
+    api={update,seat,poseDriver,tap,enter,exit,openShop,
         get driving(){return driving;},get speed(){return car.v;},get shake(){return car.shake;},get hitched(){return car.hitched;},
         get state(){return st;},rules:R,get box(){return {x:cur.x,z:cur.z,y:ground(cur.x,cur.z),yaw:cur.yaw,len:T.len,width:T.width};},objects:{tractor:bodies.tractor,jcb:bodies.jcb,trailer,sign},blade,select,get machine(){return st.drive;},
         // для проверки: поместится ли трактор, высота земли

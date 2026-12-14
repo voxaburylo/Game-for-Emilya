@@ -99,6 +99,7 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
             if(x<.5&&y<.5)skin=mesh;
             if(x>=.5&&y>=.5&&x<.7&&y<.7)eyes.push(mesh);
         });
+        refineResident(scene,id);
         // Ориентиры лица в позе привязки.
         const eyeL=new THREE.Vector3(),eyeR=new THREE.Vector3();let nl=0,nr=0;
         for(const e of eyes){const p=e.geometry.attributes.position;for(let i=0;i<p.count;i++){if(p.getX(i)>0){eyeL.x+=p.getX(i);eyeL.y+=p.getY(i);eyeL.z+=p.getZ(i);nl++;}else{eyeR.x+=p.getX(i);eyeR.y+=p.getY(i);eyeR.z+=p.getZ(i);nr++;}}}
@@ -263,6 +264,7 @@ bool covers(vec3 p,vec4 g){
             sh.vertexShader=sh.vertexShader.replace('#include <common>','#include <common>\nattribute float aHide;varying float vHide;').replace('#include <begin_vertex>','#include <begin_vertex>\nvHide=aHide;');
         };
         material.customProgramCacheKey=()=>'person-v3';material.needsUpdate=true;
+        finishResidentCards(scene);lightResidentFace(scene);
         function fabric(spec,g,offset){
             const m=new THREE.MeshStandardMaterial({color:spec.color,roughness:spec.kind==='jeans'?.95:.85,side:THREE.FrontSide});
             const pat={plain:0,stripes:1,check:2,dots:3,knit:4,denim:5}[spec.pattern||'plain']||0;
