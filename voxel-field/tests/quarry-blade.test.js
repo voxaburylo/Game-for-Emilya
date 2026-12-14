@@ -165,3 +165,15 @@ test('После пересадки в трактор без отвала нас
     for(let i=0;i<60;i++)tick(1/60);
     assert.ok(earth.gradeOffset(-11,65)<before-.1);
 });
+
+test('Набрать — одно нажатие, остановка на месте, автоматический подъём в конце прохода',()=>{
+    const {b,nodes,tick}=machine();
+    const collect=nodes['#front-collect'];
+    collect.click();assert.ok(b.level>0);
+    tick(.05);assert.equal(b.carry,0);
+    collect.click();assert.equal(b.level,-1);
+    collect.click();
+    for(let i=0;i<90&&b.level>=0;i++)tick(.05,.1);
+    assert.ok(b.carry>=.999);assert.equal(b.level,-1);
+    collect.click();assert.equal(b.debug.pour,true);
+});
