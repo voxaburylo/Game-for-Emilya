@@ -382,12 +382,13 @@ function createLand(THREE,scene,{earth,ground,world,message}){
         pm.instanceMatrix.needsUpdate=rm.instanceMatrix.needsUpdate=true;
         falling=moving;
     }
-    function knock(x,z,r,dx,dz){
+    function knock(x,z,r,dx,dz,contact){
         if(!border)return 0;
         let n=0;const t=performance.now();
         for(const p of border.posts){
             if(Math.abs(p[0]-x)>r||Math.abs(p[2]-z)>r||Math.hypot(p[0]-x,p[2]-z)>r)continue;
             const k=postKey(p);if(knocked.has(k))continue;
+            if(contact&&!contact(p[0],p[2],.06,.06,.35))continue;
             knocked.set(k,{dir:Math.atan2(dx,dz),t0:t});n++;
         }
         if(n){

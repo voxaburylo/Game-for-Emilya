@@ -9,7 +9,7 @@
 //    ямы ниже лопаты засыпаются этой землёй — получается ровная площадка;
 //  - земля «настоящая» (earth.js, модель из LiveDirt): срезанная разрыхляется, сползает до ~34°,
 //    стенки ям круче ~55° обваливаются;
-//  - ковш погрузчика сначала набирается (~1 м³), дальше земля едет перед ним валом;
+//  - полный ковш (~1 м³) прекращает резать грунт. В режиме карьера можно толкать вал;
 //    ▲ поднимает ковш вместе с землёй — её можно отвезти, «Высыпать» (клавиша G) — высыпать где нужно;
 //  - у лопаты трактора вся земля едет перед ней валом; подняла лопату — вал остаётся кучей;
 //  - вал больше ~3,5 м³ ссыпается валиками по бокам, а машина с большим валом едет тяжелее.
@@ -117,7 +117,7 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
     const carry=()=>loaderMode()?st.carry:st.bladeCarry;
     function save(){try{localStorage.setItem(storage,JSON.stringify({owned:st.owned,carry:st.carry,bladeCarry:st.bladeCarry}));}catch{}}
     let level=-1;          // -1 поднята, 0…4 — рабочие ступени
-    let collecting=false,quarry=false,run=null,backing=false,resistance=0,kmh=0;
+    let collecting=false,quarry=false,run=null,gradeRun=null,backing=false,resistance=0,kmh=0;
     let berm=0;            // сколько земли сейчас лежит валом перед лопатой, м³
     let lift=B.raised,show=0,commitClock=0,saveClock=0,dirty=false,cutting=0,toldFull=0,toldStuck=0,toldOutside=0;
     function edgeWorld(o){const f=front();return {x:o.x+Math.sin(o.yaw)*f,z:o.z+Math.cos(o.yaw)*f};}
@@ -130,7 +130,7 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         const e=edgeWorld(o);
         if(earth.requestPermit?.(e.x,e.z))return;
         if(!earth.bladeFree(e.x,e.z))return message('Перемести ковш на свободное место');
-        if(quarry)startRun(o);
+        if(quarry)startRun(o);else startGrade(o);
         collecting=true;level=quarry?1:2;
         message('Держи газ. Полный ковш поднимется сам.');
         ui.sync();
@@ -152,6 +152,7 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
             ui.sync();return;
         }
         if(level<0){
+            startGrade(o);
             level=0;
             message((loaderMode()?'Ковш':'Лопата')+' на земле. Едь вперёд: бугры срежутся, ямы засыплются. ▼ ещё раз — копать глубже, ▲ — поднять и оставить кучу.');
         }else if(level<B.steps.length-1){level++;const cm=Math.round(B.steps[level]*100);
@@ -162,7 +163,7 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         collecting=false;
         if(level<0)return;
         if(level>0){level--;ui.sync();return;}
-        level=-1;run=null;resistance=0;backing=false;
+        level=-1;run=gradeRun=null;resistance=cutting=0;backing=false;
         if(loaderMode()){
             berm=0;earth.bladeCommit(true);dirty=false;save();ui.sync();
             if(st.carry>.05)message('Ковш поднят · '+Math.round(st.carry*1000)+' л');
@@ -297,7 +298,8 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         bucket??=rigBucket(node);
         const {e,g,edge}=work(dt,o,v,driving);
         // Высыпаем — стрела чуть приподнимает ковш, чтобы земля падала, а не размазывалась.
-        const want=level<0?g+B.raised+.15+(pour?.25:0):Math.max(g-(quarry?.55:.3),Math.min(g+.6,edge));
+        const full=!quarry&&level>0&&st.carry>=B.capacity-1e-6;
+        const want=level<0?g+B.raised+.15+(pour?.25:0):full?g+.04:Math.max(g-.65,Math.min(g+.6,edge));
         lift+=(want-g-lift)*Math.min(1,dt*4);
         tractorObj.updateMatrixWorld(true);
         // высота низа ковша в координатах модели (родитель стрелы, в метрах модели)
@@ -306,8 +308,8 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         tw.set(e.x,g+lift,e.z).applyMatrix4(inv);
         // В карьере целимся зубьями поворотного ковша. Учитываем и поворот
         // стрелы, и собственный угол ковша, иначе последние ступени совпадают.
-        const digging=quarry&&level>=0&&!backing;
-        const attitude=pour?1.0:digging?.04+.035*level:level>=0?(!backing&&level>0?.12:0):st.carry>.05?-.72:-.35;
+        const digging=level>=0&&!backing;
+        const attitude=pour?1.0:full?-.32:digging?.04+.035*level:level>=0?0:st.carry>.05?-.72:-.35;
         const dy=digging?HINGE.y:TIP.y-PIVOT.y,dz=digging?HINGE.z:TIP.z-PIVOT.z;
         const r=Math.hypot(dy,dz),b=Math.atan2(dy,dz);
         const py=node.position.y;   // узел стрелы стоит в её оси
@@ -417,42 +419,75 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         run.x=o.x;run.z=o.z;run.yaw=o.yaw;
         return run.edge;
     }
-    // Общая часть: срезать/засыпать землю под кромкой. Возвращает точку кромки, землю под ней и высоту кромки.
+    // The hydraulic setting fixes a plane for the pass. Sample ahead once,
+    // before any wheels enter the cut. Rebase on a turn or after reversing.
+    function startGrade(o){
+        const e=edgeWorld(o),sx=Math.sin(o.yaw),sz=Math.cos(o.yaw);
+        const h=ground(e.x,e.z);
+        const slope=(ground(e.x+sx*2,e.z+sz*2)-h)/2;
+        gradeRun={x:o.x,z:o.z,yaw:o.yaw,heading:o.yaw,h,slope:Math.max(-.32,Math.min(.32,slope)),
+            distance:0,remaining:spacing};
+        backing=false;
+    }
+    function gradeEdge(r,d){
+        return r.h+r.slope*d-B.steps[level]-(loaderMode()?B.skim:0);
+    }
     function work(dt,o,v,driving){
         lastYaw=o.yaw;
         const e=edgeWorld(o),g=ground(e.x,e.z);
-        if(quarry&&loaderMode()&&level>=0&&driving&&!pour)return {e,g,edge:quarryWork(dt,o,v,g)};
-        // Как у настоящего бульдозера: кромка идёт по наклону машины (линия через её передние и задние колёса).
-        // Бугор впереди выше этой линии — срезается, яма ниже — засыпается; несколько проходов — ровно.
-        // Наклон берём на 60 %, чтобы склон с каждым проходом становился положе.
-        let edge=g+B.raised;
-        if(level>=0){
-            const f=front(),wb=Math.max(1.2,f*.55),sx=Math.sin(o.yaw),sz=Math.cos(o.yaw);
-            const yf=ground(o.x+sx*wb,o.z+sz*wb),yr=ground(o.x-sx*wb,o.z-sz*wb),mid=(yf+yr)/2;
-            edge=mid+(yf-yr)/(2*wb)*f*.6-B.steps[level]-(loaderMode()?B.skim:0);
+        cutting*=Math.exp(-dt*6);
+        if(level<0||!driving||pour)return {e,g,edge:g+B.raised};
+        if(quarry&&loaderMode())return {e,g,edge:quarryWork(dt,o,v,g)};
+        if(!gradeRun)startGrade(o);
+        const r=gradeRun,dx=o.x-r.x,dz=o.z-r.z;
+        const turn=Math.atan2(Math.sin(o.yaw-r.yaw),Math.cos(o.yaw-r.yaw));
+        const dist=dx*Math.sin(o.yaw)+dz*Math.cos(o.yaw);
+        if(v<0||dist< -1e-6||Math.hypot(dx,dz)>1.6||Math.cos(o.yaw-r.heading)<.82){
+            startGrade(o);backing=v<0;berm=cutting=0;
+            return {e,g,edge:g+.12};
         }
-        cutting=0;
-        if(level>=0&&driving&&!pour){
-
-            const inside=earth.bladeFree(e.x,e.z)||earth.bladeFree(e.x+Math.cos(o.yaw)*1.1,e.z-Math.sin(o.yaw)*1.1)||earth.bladeFree(e.x-Math.cos(o.yaw)*1.1,e.z+Math.sin(o.yaw)*1.1);
-            if((collecting?v>.05:Math.abs(v)>.05)&&inside){
-                const hold=loaderMode()?B.capacity:B.hold;
-                // Ковш, который копает (▼▼), землю в ямы не раздаёт — он её набирает.
-                const r=earth.bladePass({x:e.x,z:e.z,yaw:o.yaw,width:width(),reach:.55,edge,carry:carry(),hold,capacity:hold+B.push,fill:!(loaderMode()&&level>0)});
-                berm=r.berm||0;
-                if(r.cut||r.fill||r.spilled){
-                    dirty=true;
-                    if(loaderMode())st.carry=r.carry;else st.bladeCarry=r.carry;
-                    cutting=r.cut/Math.max(dt,1e-3)/8;
-                }
-                const now=performance.now();
-                if(r.spilled&&now-toldFull>6000){toldFull=now;message('Вал земли слишком большой — сыплется по бокам. Подними ▲ и отъедь, чтобы оставить кучу.');}
-            }else if(Math.abs(v)>.05&&!inside){
+        if(!(dist>1e-7)||v<=0)return {e,g,edge:backing?g+.12:gradeEdge(r,r.distance)};
+        backing=false;
+        const bucket=loaderMode(),hold=bucket?B.capacity:B.hold;
+        for(;r.remaining<=dist+1e-8;r.remaining+=spacing){
+            const t=Math.min(1,r.remaining/dist),yaw=r.yaw+t*turn;
+            const x=r.x+dx*t+Math.sin(yaw)*front(),z=r.z+dz*t+Math.cos(yaw)*front();
+            settle(dt*t-settledTime);settledTime=dt*t;
+            if(!earth.bladeFree(x,z)){
                 const now=performance.now();
                 if(now-toldOutside>8000){toldOutside=now;message('Здесь копать нельзя. Подними ковш и выбери место заново.');}
+                continue;
             }
+            // A full bucket carries its load. Only the dozer and the
+            // dedicated quarry mode push a berm ahead of the cutting edge.
+            if(bucket&&level>0&&st.carry>=hold-1e-6)continue;
+            // A long pass can leave the initial slope. Follow changes
+            // beyond the hydraulic travel, measured ahead of the berm.
+            const at=r.distance+r.remaining;
+            const ahead=ground(x+2*Math.sin(yaw),z+2*Math.cos(yaw));
+            const error=ahead-(r.h+r.slope*(at+2));
+            if(Math.abs(error)>.4){
+                const slope=Math.max(-.5,Math.min(.5,r.slope+Math.sign(error)*.025));
+                r.h+=(r.slope-slope)*at;r.slope=slope;
+            }
+            const edge=gradeEdge(r,at);
+            const step=earth.bladePass({x,z,yaw,width:width(),reach:.55,edge,
+                grade:r.slope,travel:spacing,bucket,carry:carry(),hold,capacity:hold+B.push,
+                fill:!bucket||level===0});
+            berm=step.berm||0;
+            if(step.cut||step.fill||step.spilled){
+                dirty=true;
+                if(bucket)st.carry=step.carry;else st.bladeCarry=step.carry;
+                // Integrate the bite over tread travel. A frame without
+                // a new grid sample must not instantly release all drag.
+                cutting=Math.min(.25,cutting+step.cut*.75);
+            }
+            const now=performance.now();
+            if(step.spilled&&now-toldFull>6000){toldFull=now;message('Подними отвал, чтобы оставить кучу.');}
         }
-        return {e,g,edge};
+        r.remaining-=dist;r.distance+=dist;
+        r.x=o.x;r.z=o.z;r.yaw=o.yaw;
+        return {e,g,edge:gradeEdge(r,r.distance)};
     }
     function bladeVisual(dt){
         // рамы: от задней балки лопаты к трактору

@@ -343,20 +343,22 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
             w.sim=false;w.pieces=out;refreshWrecks();save();
         }).then(ok=>{if(!ok&&wrecks.get(k)===w){w.sim=false;w.t0=performance.now();refreshWrecks();}});
     }
-    // Сломать пролёты забора, которых касается круг (x,z,r). dx,dz — куда едет машина.
+    // Круг отбирает кандидатов, contact проверяет удар по каждому пролёту. dx,dz — куда едет машина.
     // Калитка ломается так же. Возвращает, сколько пролётов сломано.
-    function smash(x,z,r,dx,dz,speed=1.5){
+    function smash(x,z,r,dx,dz,speed=1.5,contact){
         let n=0;
         for(const [k,f] of fences){
             const alongX=f.axis==='x',cx=alongX?f.x:f.x-.5,cz=alongX?f.z-.5:f.z;
             if(Math.abs(cx-x)>r+1||Math.abs(cz-z)>r+1)continue;
             const px=alongX?Math.max(cx-.55,Math.min(cx+.55,x)):cx,pz=alongX?cz:Math.max(cz-.55,Math.min(cz+.55,z));
             if(Math.hypot(px-x,pz-z)>r+.08)continue;
+            const closing=contact?contact(cx,cz,alongX?.55:.07,alongX?.07:.55,.75):speed;
+            if(!closing)continue;
             const push=alongX?dz:dx,away=alongX?cz-z:cx-x;
             const side=Math.sign(Math.abs(push)>.2?push:away)||1;
             const w={...f,side,jit:(Math.random()-.5)*.6,t0:performance.now()};
             fences.delete(k);wrecks.set(k,w);n++;
-            if(debris)shatter(k,w,dx,dz,speed);
+            if(debris)shatter(k,w,dx,dz,closing);
         }
         if(n){fenceRevision++;refreshFences();save();}
         return n;
@@ -451,7 +453,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
             const a=Math.random()*Math.PI*2;hen.goal={x:hen.hideout.x+Math.sin(a)*1.5,z:hen.hideout.z+Math.cos(a)*1.5};
         }
     }
-    function updateHen(hen,dt,hero,followIndex){
+    function updateHen(hen,dt,hero,followIndex,traffic){
         const i=hen.coop,closed=enclosed(i);
         if(hen.state==='home'&&!closed){hen.state='loose';hen.loose=0;hen.goal=null;dirtyAt=now();}
         if(hen.state==='loose'){
@@ -470,12 +472,20 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         if(!hen.goal&&hen.state!=='follow'){
             hen.wait-=dt;if(hen.wait<=0){pickGoal(hen);hen.wait=1.5+Math.random()*3;}
         }
+        const hazard=traffic?.(hen.x,hen.z,.28);
+        if(hazard){
+            const x=hen.x+hazard.x*2,z=hen.z+hazard.z*2;
+            const goal=blockMove(hen.x,hen.z,x,z);
+            hen.goal=goal;speed=2.6;
+        }
         let moving=false;
         if(hen.goal){
             const dx=hen.goal.x-hen.x,dz=hen.goal.z-hen.z,d=Math.hypot(dx,dz);
             if(d<.05){hen.goal=null;if(Math.random()<.6)hen.peck=1.2;}
             else{
-                const step=Math.min(d,speed*dt);hen.x+=dx/d*step;hen.z+=dz/d*step;moving=true;
+                const step=Math.min(d,speed*dt),x=hen.x+dx/d*step,z=hen.z+dz/d*step;
+                const gap=traffic?.(x,z,.28)?.gap??Infinity;
+                if(gap>.06||gap>hazard?.gap){hen.x=x;hen.z=z;moving=true;}
                 const want=Math.atan2(dx,dz);let turn=want-hen.heading;turn=Math.atan2(Math.sin(turn),Math.cos(turn));
                 hen.heading+=turn*Math.min(1,dt*8);
             }
@@ -727,10 +737,10 @@ ${Object.entries(fenceStyles).map(([id,st])=>`<button type="button" data-farm="f
     // ---------- кадр ----------
     let clock=0;
     let lastHero=null;
-    function update(dt,hero){
+    function update(dt,hero,traffic){
         clock+=dt;lastHero=hero;animateWrecks();
         let followIndex=0;
-        for(const hen of hens)updateHen(hen,dt,hero,hen.state==='follow'?followIndex++:0);
+        for(const hen of hens)updateHen(hen,dt,hero,hen.state==='follow'?followIndex++:0,traffic);
         if(clock>1){clock=0;updateLaying();if(!panel.hidden)renderPanel();}
         coops.forEach((c,i)=>{
             const g=coopGroups[i];if(!g)return;
