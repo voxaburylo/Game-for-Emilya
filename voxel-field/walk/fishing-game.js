@@ -100,10 +100,11 @@ const FishingGame=(()=>{
         camera.layers.enable(1);
         // Где стоит житель в игре: на мостках (place:'pier') или на берегу с камышом (по умолчанию).
         const onPier=opts.place==='pier';
+        const mobile=mobileGraphics();
         let renderer,resolution,world;
         try{
             renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
-            resolution=sceneResolution(renderer,root,mobileGraphics(),savedGraphicsMode());
+            resolution=sceneResolution(renderer,root,mobile,savedGraphicsMode());
             renderer.outputColorSpace=THREE.SRGBColorSpace;
             renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1;
             renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
@@ -258,7 +259,15 @@ const FishingGame=(()=>{
             updateBaitButton();
         }
         const floatP=Promise.all([FishingTackle.models.float(THREE),FishingTackle.models.lure(THREE)]).then(([fl,lu])=>{
-            float=fl;scene.add(float);float.visible=false;
+            float=fl;
+            // Крепления лески уже учитывают исходный масштаб модели.
+            if(mobile){
+                const scale=1.55;
+                float.scale.multiplyScalar(scale);
+                float.userData.top.multiplyScalar(scale);
+                float.userData.bottom.multiplyScalar(scale);
+            }
+            scene.add(float);float.visible=false;
             lure=lu;lure.traverse(o=>o.layers?.enable(UNDER));scene.add(lure);lure.visible=false;
         });
         const lineGeo=new THREE.BufferGeometry().setFromPoints(Array.from({length:40},()=>new THREE.Vector3()));
@@ -921,7 +930,10 @@ const FishingGame=(()=>{
                 float.visible=!G.cast.lure&&k>0;float.position.copy(end);float.rotation.set(1.3,0,0);
                 lure.visible=G.cast.lure&&k>0;lure.position.copy(end);
                 sag=.2;
-            }else if(G.state==='waiting'||G.state==='bite'){end=tmp.copy(float.position).add(tmp2.set(0,(float.userData.top?float.userData.top.y:.11)*.95,0));sag=.25+W.wind*.2;}
+            }else if(G.state==='waiting'||G.state==='bite'){
+                end=tmp.copy(float.userData.top).applyQuaternion(float.quaternion).add(float.position);
+                sag=.25+W.wind*.2;
+            }
             else if(G.state==='retrieve'){end=tmp.copy(G.hook);end.y=0;sag=pressing?.05:.25;}
             else if(G.state==='fight'){end=tmp.copy(G.cast.lure?G.fish.pos:float.position);if(G.cast.lure)end.y=Math.max(end.y,0);sag=Math.max(0,.4-G.tension*.15);}
             else {end=tmp.copy(tipW).add(tmp2.set(0,-.35,0));sag=0;}
@@ -940,7 +952,8 @@ const FishingGame=(()=>{
             const showUnder=G.state==='waiting'||G.state==='bite';
             underLine.visible=baitBall.visible=showUnder;
             if(showUnder){
-                const u=underGeo.attributes.position;u.setXYZ(0,float.position.x,float.position.y-.06,float.position.z);u.setXYZ(1,G.hook.x,G.hook.y,G.hook.z);u.needsUpdate=true;
+                const bottom=tmp2.copy(float.userData.bottom).applyQuaternion(float.quaternion).add(float.position);
+                const u=underGeo.attributes.position;u.setXYZ(0,bottom.x,bottom.y,bottom.z);u.setXYZ(1,G.hook.x,G.hook.y,G.hook.z);u.needsUpdate=true;
                 baitBall.position.copy(G.hook);baitBall.material.color.setHex(FishingTackle.current().bait.color);
             }
         }
