@@ -137,3 +137,29 @@ test('эко-режим учитывает бюджет пикселей и пл
         assert.ok(Math.abs(q.ratio-Math.min(1,dpr,Math.sqrt(budget/(w*h))))<1e-9);
     }
 });
+
+test('Повторное открытие сцен WebGL 1 сохраняет общую разметку текстуры скелета',()=>{
+    const lib={...THREE,ShaderChunk:{...THREE.ShaderChunk},Skeleton:class extends THREE.Skeleton{}};
+    const modern={capabilities:{isWebGL2:true}},legacy={capabilities:{isWebGL2:false}};
+    ctx.enableLegacySkinning(lib,modern);
+    assert.equal(lib.ShaderChunk.skinning_pars_vertex,THREE.ShaderChunk.skinning_pars_vertex);
+    assert.equal(lib.Skeleton.prototype.computeBoneTexture,THREE.Skeleton.prototype.computeBoneTexture);
+    ctx.enableLegacySkinning(lib,legacy);
+    const vertex=lib.ShaderChunk.skinning_pars_vertex,compute=lib.Skeleton.prototype.computeBoneTexture;
+    assert.doesNotMatch(vertex,/texelFetch|textureSize/);
+    for(const n of [3,70,42]){
+        const skeleton=new lib.Skeleton(Array.from({length:n},()=>new THREE.Bone()));
+        skeleton.computeBoneTexture();
+        ctx.legacyBoneTextures(lib);
+        ctx.enableLegacySkinning(lib,legacy);
+        ctx.enableLegacySkinning(lib,modern);
+        assert.equal(lib.ShaderChunk.skinning_pars_vertex,vertex);
+        assert.equal(lib.Skeleton.prototype.computeBoneTexture,compute);
+        skeleton.bones[0].matrixWorld.makeTranslation(1,2,3);
+        skeleton.update();
+        const {data,width}=skeleton.boneTexture.image;
+        assert.equal(data[0],width);
+        assert.deepEqual(Array.from(data.subarray(28,32)),[1,2,3,1]);
+        skeleton.dispose();
+    }
+});

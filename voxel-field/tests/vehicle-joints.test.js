@@ -24,7 +24,7 @@ async function fleet(ground,profile){
             pending.push(this.parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),'').then(ready));
         }
     }
-    for(const file of ['tyre-tracks','tractor'])vm.runInContext(
+    for(const file of ['tyre-tracks','tipper','haul','soil-trailer','backhoe-rig','backhoe','backhoe-controls','tractor'])vm.runInContext(
         fs.readFileSync(path.join(__dirname,'../walk',file+'.js'),'utf8'),ctx,{filename:file});
     const machine=ctx.createTractor({...THREE,GLTFLoader:Loader},new THREE.Scene(),{ground,limit:300,message:noop});
     await Promise.all(pending);
@@ -78,4 +78,31 @@ test('Полуоси и ступицы остаются соединены пр�
         }
         m.exit();
     }
+});
+
+test('При повороте к стреле руки отпускают руль, в самосвале водитель сидит у своего руля',async()=>{
+    const {context}=require('../tools/actor-harness');
+    const m=await fleet(()=>10,{tipper:{owned:true,x:20,z:12,yaw:.3,soil:.25}});
+    const actor=await context.loadForestActor('resident',1.76,'mark');
+    m.enter('jcb');
+    const initial=m.seat(actor.height);
+    for(const turn of [0,.5,1]){
+        m.poseDriver(actor,1/30,turn);
+        assert.ok(Math.abs(actor.body.rotation.y-initial.yaw-(1-turn)*Math.PI)<1e-6);
+    }
+    for(const side of ['l','r']){
+        const hand=m.objects.jcb.worldToLocal(actor.grip[side].point(new THREE.Vector3()));
+        assert.ok(hand.z<initial.seatZ);
+    }
+    m.exit();m.enter('tipper');
+    m.update(.1,null,{forward:0,right:1});
+    m.poseDriver(actor,.1);
+    const truck=m.objects.tipper;
+    const seat=truck.worldToLocal(actor.body.position.clone());
+    assert.ok(seat.distanceTo(new THREE.Vector3(.44,1.4,1.37))<1e-5);
+    for(const side of ['l','r']){
+        const hand=truck.worldToLocal(actor.grip[side].point(new THREE.Vector3()));
+        assert.ok(Math.abs(hand.distanceTo(truck.userData.rim.position)-.19)<.005);
+    }
+    assert.equal(m.haul.volume,.25);
 });
