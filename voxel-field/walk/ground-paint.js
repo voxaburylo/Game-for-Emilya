@@ -106,7 +106,7 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
         // Колея (из версии ChatGPT): узкие полосы земли в маске 25 см, без голых квадратов по метру.
         for(const [key,depth] of earth.rutDepth||[]){
             const {x,z}=earth.coords(key),i=Math.round((x-x0)*res),j=Math.round((z-z0)*res);
-            const wear=Math.min(255,132+depth*2400);
+            const wear=Math.min(230,depth*2600);
             for(let v=j-1;v<=j;v++)for(let u=i-1;u<=i;u++){
                 if(u<0||v<0||u>=W||v>=H)continue;
                 const k=4*(v*W+u)+1;

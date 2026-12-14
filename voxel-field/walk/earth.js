@@ -265,7 +265,10 @@ function forestEarth(world){
     const BARE={paint:.012,grass:.045,loose:.03};
     const rocks=new Set(world.plants.filter(p=>p[2]==='wild_rock').map(p=>p[0]+','+p[1]));
     let pending=null,hole=null,revision=0,terrainRevision=0;
-    const rutDepth=new Map(),rutPending=new Map();let rutDirty=false;
+    const rutDepth=new Map(),rutPending=new Map();let rutDirty=false,lastRutChange=null;
+    const wild=world.frontier?.ruts;
+    const outside=(x,z)=>wild&&!world.frontier.home(x,z);
+    const tyreHistory=typeof createTrackHistory==='function'?createTrackHistory():null;
     function coords(i){return {x:left+(i%cols)*.5,z:top+Math.floor(i/cols)*.5};}
     function offset(x,z,samples=delta){
         const u=clamp(x-left,0,world.width-1.0001),v=clamp(z-top,0,world.depth-1.0001);
@@ -278,15 +281,23 @@ function forestEarth(world){
     function gradeOffset(x,z){return graded.size?offset(x,z,grades):0;}
     let lastSave=null;
     function save(){
-        if(flushRuts()){rutDirty=false;terrainRevision++;revision++;}
+        rutCommit();
         try{
             // A tab left open on an older balance must never write it back over
             // a later purchase or claim made by another member of the family.
             if((localStorage.getItem(storage)??null)!==lastSave){
                 globalThis.location?.reload();return false;
             }
-            const next=JSON.stringify({family,piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],walls:[...walls.values()],beds:[...beds.values()],grades:Array.from(graded,k=>[k,grades[k]]),scraped:[...scraped],bare:Array.from(graded,k=>disturb[k]>.004?[k,+disturb[k].toFixed(3)]:null).filter(Boolean),ruts:[...rutDepth],loose:Array.from(graded,k=>loose[k]>.003?[k,+loose[k].toFixed(3)]:null).filter(Boolean),cells:Array.from(changed,k=>[k,delta[k]]),grid:[left,top,cols],pending});
-            localStorage.setItem(storage,next);lastSave=next;return true;
+            const state={family,piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],walls:[...walls.values()],beds:[...beds.values()],grades:Array.from(graded,k=>[k,grades[k]]),scraped:[...scraped],bare:Array.from(graded,k=>disturb[k]>.004?[k,+disturb[k].toFixed(3)]:null).filter(Boolean),ruts:[...rutDepth],wildRuts:wild?.pack(),loose:Array.from(graded,k=>loose[k]>.003?[k,+loose[k].toFixed(3)]:null).filter(Boolean),cells:Array.from(changed,k=>[k,delta[k]]),grid:[left,top,cols],pending};
+            const tyres=tyreHistory?.pack();
+            let next=JSON.stringify(tyres?.length?{...state,tyres}:state);
+            try{localStorage.setItem(storage,next);}
+            catch(err){
+                // Detailed tread is expendable if this browser is out of space.
+                if(!tyres?.length)throw err;
+                next=JSON.stringify(state);localStorage.setItem(storage,next);
+            }
+            lastSave=next;return true;
         }catch{return false;}
     }
     // One entry per completed gesture. Keep only the cells it changed.
@@ -422,6 +433,7 @@ function forestEarth(world){
         return true;
     }
     function levelStroke(points,radius,height){
+        rutCommit();
         const weights=new Map(),previous=new Map();
         const reach=radius+1.25;
         function dab(x,z){
@@ -504,7 +516,7 @@ function forestEarth(world){
     function shift(k,d){
         if(!bladeEdits)bladeEdits=new Map();
         if(!bladeEdits.has(k))bladeEdits.set(k,grades[k]);
-        grades[k]=Math.fround(grades[k]+d);graded.add(k);rutDepth.delete(k);
+        grades[k]=Math.fround(grades[k]+d);graded.add(k);rutDepth.delete(k);rutPending.delete(k);
         disturb[k]+=Math.abs(d);
         if(disturb[k]>BARE.grass||loose[k]>BARE.loose){const p=coords(k);scraped.add(Math.round(p.x)+','+Math.round(p.z));}
         wake(k);
@@ -631,12 +643,13 @@ function forestEarth(world){
         if(final)save();
     }
     function bladeSave(){save();}
-    // Колея: колёса техники продавливают землю долины (до 7 см) и сдирают траву.
+    // В сухом грунте колея ограничена 7 см, в размокшем — 22 см.
     // Отмены нет — как настоящие следы. Дороги, дорожки, грядки и дома не трогаются.
     // 14.12.2026 (из версии ChatGPT 1ea8f04): мягкий грунт. У воды и на рыхлой земле колёса
     // проваливаются глубже, колея сохраняется, трава в колее примята, а не содрана квадратами.
     function rutKey(x,z){return Math.round((z-top)*2)*cols+Math.round((x-left)*2);}
     function rutAt(x,z){
+        if(outside(x,z))return wild.rutAt(x,z);
         if(!rutDepth.size||x<left||z<top||x>left+(cols-1)*.5||z>top+(rows-1)*.5)return 0;
         return rutDepth.get(rutKey(x,z))||0;
     }
@@ -644,7 +657,14 @@ function forestEarth(world){
         if(!rutDepth.size)return false;
         return !!(rutAt(x,z)||rutAt(x+.13,z)||rutAt(x-.13,z)||rutAt(x,z+.13)||rutAt(x,z-.13));
     }
+    function wildFree(x,z){
+        if(!world.frontier.within(x,z)||Math.abs(x)>=4096||Math.abs(z)>=4096)return false;
+        if(typeof cityPlan!=='undefined'&&(cityPlan.deck?.(x,z)!=null||cityPlan.paved?.(x,z)||
+            cityPlan.near?.(x,z)?.some(q=>q.d<q.road.half+1.1)))return false;
+        return globalThis.fishingPiers?.deckAt?.(x,z)==null&&surveyHeight(world,x,z)>=water;
+    }
     function rutFree(x,z){
+        if(outside(x,z))return wildFree(x,z);
         return !foundationAt(x,z)&&bladeFree(x,z)&&globalThis.fishingPiers?.deckAt?.(x,z)==null&&
             !(typeof cityPlan!=='undefined'&&cityPlan.paved?.(x,z));
     }
@@ -652,8 +672,12 @@ function forestEarth(world){
     // поэтому желоб в земле идёт ровно по следу колеса, а не ступеньками от клетки к клетке.
     // В саму высоту земли (grades) вмятина попадает только в rutCommit — вместе с пересборкой
     // сетки земли. До этого ground() совпадает с тем, что нарисовано, и протектор не тонет.
-    function rut(x,z,d){
+    function rut(x,z,d,soft=0){
+        // Limit plastic deformation locally. Even repeated traffic cannot
+        // cut a deep trench into firm, dry ground.
+        const limit=.07+.15*Math.min(1,Math.max(0,(soft-.45)/.55));
         if(!(d>0)||!rutFree(x,z))return 0;
+        if(outside(x,z))return wild.press(x,z,d,limit,wildFree);
         const u=(x-left)*2,v=(z-top)*2,c0=Math.floor(u),r0=Math.floor(v),fu=u-c0,fv=v-r0;
         let got=0;
         for(const [dc,dr,w] of [[0,0,(1-fu)*(1-fv)],[1,0,fu*(1-fv)],[0,1,(1-fu)*fv],[1,1,fu*fv]]){
@@ -661,7 +685,7 @@ function forestEarth(world){
             if(w<1e-4||c<0||r<0||c>=cols||r>=rows)continue;
             const k=r*cols+c,p=coords(k);
             if(!rutFree(p.x,p.z))continue;
-            const had=rutDepth.get(k)||0,t=Math.min(d*w,.07-had);
+            const had=rutDepth.get(k)||0,t=Math.min(d*w*(soft?1-.72*had/limit:1),limit-had);
             if(t>1e-7){rutDepth.set(k,had+t);rutPending.set(k,(rutPending.get(k)||0)+t);rutDirty=true;}
             got+=w*(rutDepth.get(k)||0);
         }
@@ -670,7 +694,15 @@ function forestEarth(world){
     function flushRuts(){
         if(!rutPending.size)return false;
         // колесо по рыхлой земле её уплотняет: рыхлый слой становится тоньше (обратно swell)
-        for(const [k,t] of rutPending){grades[k]=Math.fround(grades[k]-t);graded.add(k);if(loose[k]>0)loose[k]=Math.max(0,loose[k]-t*1.5);}
+        let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
+        for(const [k,t] of rutPending){
+            grades[k]=Math.fround(grades[k]-t);graded.add(k);
+            if(loose[k]>0)loose[k]=Math.max(0,loose[k]-t*1.5);
+            const {x,z}=coords(k);
+            x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);
+        }
+        // Include the interpolation halo and the tread shoulders.
+        lastRutChange={revision:terrainRevision+1,x0:x0-1,x1:x1+1,z0:z0-1,z1:z1+1};
         rutPending.clear();return true;
     }
     function wheelSoftness(x,z){
@@ -678,9 +710,13 @@ function forestEarth(world){
         const k=rutKey(x,z),y=surveyHeight(world,x,z);
         // Низкий сырой берег и рыхлая земля мягче, чем высокий сухой луг.
         const wet=Math.min(1,Math.max(0,(water+2.4-y)/2.4));
-        return Math.min(1,.18+.74*wet+(loose[k]||0)*3+(rutDepth.get(k)||0)*2);
+        return Math.min(1,.18+.74*wet+(outside(x,z)?0:(loose[k]||0)*3)+rutAt(x,z)*2);
     }
-    function rutCommit(){if(!rutDirty)return false;rutDirty=false;flushRuts();terrainRevision++;revision++;return true;}
+    function rutCommit(){
+        const streamed=wild?.commit();
+        if(!rutDirty)return !!streamed;
+        rutDirty=false;flushRuts();terrainRevision++;revision++;return true;
+    }
     function workable(x,z,ignoreTree=null){
         if(foundationAt(x,z))return false;
         if(piles.has(Math.round(x)+','+Math.round(z)))return false;
@@ -1239,8 +1275,10 @@ function forestEarth(world){
         for(const pair of Array.isArray(data?.ruts)?data.ruts:[]){
             if(!Array.isArray(pair))continue;
             const k=remap(pair[0]),d=pair[1];
-            if(graded.has(k)&&Number.isFinite(d)&&d>0&&d<=.070001)rutDepth.set(k,Math.min(d,.07));
+            if(graded.has(k)&&Number.isFinite(d)&&d>0&&d<=.220001)rutDepth.set(k,Math.min(d,.22));
         }
+        wild?.restore(data?.wildRuts);
+        tyreHistory?.restore(data?.tyres);
         for(let [k,v] of data?.loose||[]){k=remap(k);if(Number.isInteger(k)&&k>=0&&k<loose.length&&v>0&&v<5)loose[k]=v;}
         if(Array.isArray(data?.bare)){
             for(let [k,v] of data.bare){k=remap(k);if(Number.isInteger(k)&&k>=0&&k<disturb.length&&v>0&&v<50)disturb[k]=v;}
@@ -1370,7 +1408,7 @@ function forestEarth(world){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {fillBeds,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,bladePass,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,pressedGrass,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {fillBeds,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,bladePass,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},get lastRutChange(){return lastRutChange;},pressedGrass,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
