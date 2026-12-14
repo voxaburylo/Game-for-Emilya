@@ -67,7 +67,9 @@ const Mood=(()=>{
     const has=id=>state.traits.includes(id);
 
     // Бодрость убывает на 1 за 4 минуты, радость не спеша возвращается к спокойной середине.
-    function energy(){return Math.max(0,Math.min(100,state.energy-(now()-state.energyAt)/240000));}
+    // 14.12.2026: бодрость тратится только пока идёт игра (не пока вкладка закрыта),
+    // 1 единица за 7 минут игры: после сна в кровати хватает примерно на 10 часов.
+    function energy(){return Math.max(0,Math.min(100,state.energy));}
     function joyRest(){return has('cheerful')?60:45;}
     function joy(){
         const rest=joyRest(),drift=(now()-state.joyAt)/180000,j=state.joy;
@@ -79,7 +81,7 @@ const Mood=(()=>{
     let earth=null,hero='resident',react=()=>{};
     // Позы тела делает anim-layers.js (ветка анимаций), если он уже есть в игре.
     function emote(kind){try{if(typeof AnimLayers!=='undefined')AnimLayers.emote?.(kind);}catch{}}
-    let yawnAt=0;
+    let yawnAt=0,tiredTicks=0;
     // Алёна и Лина — девочки, Марк и Илья — мальчики.
     const g=(he,she)=>hero==='resident'||hero==='lina'?she:he;
     function satiety(){return earth?earth.satiety(hero):60;}
@@ -254,6 +256,7 @@ const Mood=(()=>{
     }
     function tick(){
         if(!earth)return;
+        if(!document.hidden){state.energy=Math.max(0,state.energy-.5/420);state.energyAt=now();if((++tiredTicks)%30===0)save();}
         if(earth.revision!==lastRevision){lastRevision=earth.revision;observe();}
         const d=(document.getElementById('district-chip')?.textContent||'').replace('📍','').trim();
         if(d&&d!==district){if(district)happen('travels',1);district=d;}

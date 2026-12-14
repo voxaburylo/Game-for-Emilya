@@ -201,7 +201,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         case 'inCity':return district==='Центр'?1:0;
         case 'districts':return state.visited.length;
         case 'insides':return state.insides.length;
-        case 'roof':return find('roof-view')&&!find('roof-view').hidden?1:0;
+        case 'roof':return globalThis.walkRoofs?.any?1:0;
         case 'horseTrust':return animals().filter(a=>a.type==='horse').reduce((s,a)=>s+a.trust,0);
         case 'horseTamed':return animals().some(a=>a.type==='horse'&&a.tamed)?1:0;
         case 'tamed':return animals().filter(a=>a.tamed).length;

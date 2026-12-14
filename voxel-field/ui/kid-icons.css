@@ -161,3 +161,5 @@ html body #quest-toast.kh[data-art]::before{--icon-size:34px!important}
 body.driving :is(#top-chips,#goals-toggle,#goals-panel,#hero-toggle,#mood-bubble,#design,#quest-toast,#hint,#tractor-speed,#roof-view,#wall-view){display:none!important}
 html body.driving :is(#quest-toast,#quest-toast.kh,#quest-toast.kh[data-art],#hint,#hint.kh,#hint.kh[data-art]){display:none!important}
 @media (max-width:640px){html body:has(#home-pick-chip:not([hidden])) #quest-toast{top:calc(max(10px,env(safe-area-inset-top)) + 110px)!important}}
+/* 14.12.2026: двойное нажатие в окнах (Телефон, Рюкзак…) не должно приближать страницу на iPhone */
+html,body,button,summary,dialog,dialog *,[role=button],a{touch-action:manipulation}

@@ -1324,7 +1324,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const chips=woodChips(scene);
     const spade=await loadGardenSpade();spade.visible=false;scene.add(spade);
     const cottage=createCottageGarden(THREE,scene,world,ground,earth,light);
-    const roofs=createRoofs(THREE,scene,earth);
+    const roofs=createRoofs(THREE,scene,earth);globalThis.walkRoofs=roofs;
     const furniture=createFurniture(THREE,scene,{earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});

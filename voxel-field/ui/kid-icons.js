@@ -78,3 +78,20 @@
     new MutationObserver(later).observe(document.body,{childList:true,subtree:true,characterData:true});
     run();
 })();
+// 14.12.2026: на iPhone страница могла остаться приближенной после окна (например «Телефон»),
+// и кнопки уезжали за край. Запрещаем щипок-зум и сбрасываем приближение, когда окно закрыто.
+(()=>{
+    const meta=document.querySelector('meta[name=viewport]');if(!meta)return;
+    const base=meta.getAttribute('content');
+    for(const t of ['gesturestart','gesturechange'])document.addEventListener(t,e=>e.preventDefault(),{passive:false});
+    let busy=false;
+    function unzoom(){
+        const vv=globalThis.visualViewport;
+        if(busy||!vv||vv.scale<=1.01)return;
+        busy=true;
+        meta.setAttribute('content',base+',maximum-scale=1');
+        setTimeout(()=>{meta.setAttribute('content',base);busy=false;},300);
+    }
+    document.addEventListener('close',()=>setTimeout(unzoom,50),true);
+    globalThis.visualViewport?.addEventListener('resize',()=>{if(!document.querySelector('dialog[open]'))setTimeout(unzoom,250);});
+})();
