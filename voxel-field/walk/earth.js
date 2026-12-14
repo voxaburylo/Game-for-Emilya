@@ -261,6 +261,7 @@ function forestEarth(world){
     const loose=new Float32Array(cols*rows);   // рыхлая (насыпная) земля поверх плотной, м — её сдвинула техника
     const rocks=new Set(world.plants.filter(p=>p[2]==='wild_rock').map(p=>p[0]+','+p[1]));
     let pending=null,hole=null,revision=0,terrainRevision=0;
+    const rutDepth=new Map();let rutDirty=false;
     function coords(i){return {x:left+(i%cols)*.5,z:top+Math.floor(i/cols)*.5};}
     function offset(x,z,samples=delta){
         const u=clamp(x-left,0,world.width-1.0001),v=clamp(z-top,0,world.depth-1.0001);
@@ -279,7 +280,7 @@ function forestEarth(world){
             if((localStorage.getItem(storage)??null)!==lastSave){
                 globalThis.location?.reload();return false;
             }
-            const next=JSON.stringify({family,piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],walls:[...walls.values()],beds:[...beds.values()],grades:Array.from(graded,k=>[k,grades[k]]),scraped:[...scraped],loose:Array.from(graded,k=>loose[k]>.003?[k,+loose[k].toFixed(3)]:null).filter(Boolean),cells:Array.from(changed,k=>[k,delta[k]]),grid:[left,top,cols],pending});
+            const next=JSON.stringify({family,piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],walls:[...walls.values()],beds:[...beds.values()],grades:Array.from(graded,k=>[k,grades[k]]),scraped:[...scraped],ruts:[...rutDepth],loose:Array.from(graded,k=>loose[k]>.003?[k,+loose[k].toFixed(3)]:null).filter(Boolean),cells:Array.from(changed,k=>[k,delta[k]]),grid:[left,top,cols],pending});
             localStorage.setItem(storage,next);lastSave=next;return true;
         }catch{return false;}
     }
@@ -313,7 +314,7 @@ function forestEarth(world){
                 if(!sameValue(current,change[source])||
                     (target===landscape&&change[destination]&&(beds.has(key)||piles.has(key))))
                     return {reason:'Участок изменился после стройки.'};
-                if(target===grades&&parts.length===1){
+                if(target===grades&&(parts.length===1||tool==='level-land')){
                     const {x,z}=coords(key);
                     if(!gradeable(x,z))return {reason:'На участке уже есть объекты.'};
                 }
@@ -440,11 +441,16 @@ function forestEarth(world){
             previous.set(k,grades[k]);grades[k]+=change;graded.add(k);
         }
         if(previous.size){
+            const tracks=[];
+            for(const k of previous.keys())if(rutDepth.has(k)){tracks.push([k,rutDepth.get(k),undefined]);rutDepth.delete(k);}
             if(!save()){
+                for(const [k,d] of tracks)rutDepth.set(k,d);
                 for(const [k,v] of previous){grades[k]=v;if(v===0)graded.delete(k);}
                 return 'error';
             }
-            rememberBuild(grades,Array.from(previous,([key,old])=>[key,old,grades[key]]),0,'level-land');
+            const parts=[{target:grades,edits:Array.from(previous,([key,old])=>[key,old,grades[key]])}];
+            if(tracks.length)parts.push({target:rutDepth,edits:tracks});
+            rememberParts(parts,0,'level-land');
             terrainRevision++;revision++;
         }
         return eligible?'level':'blocked';
@@ -490,7 +496,7 @@ function forestEarth(world){
     function shift(k,d){
         if(!bladeEdits)bladeEdits=new Map();
         if(!bladeEdits.has(k))bladeEdits.set(k,grades[k]);
-        grades[k]=Math.fround(grades[k]+d);graded.add(k);
+        grades[k]=Math.fround(grades[k]+d);graded.add(k);rutDepth.delete(k);
         const p=coords(k);scraped.add(Math.round(p.x)+','+Math.round(p.z));
         wake(k);
     }
@@ -614,15 +620,35 @@ function forestEarth(world){
     function bladeSave(){save();}
     // Колея: колёса техники продавливают землю долины (до 7 см) и сдирают траву.
     // Отмены нет — как настоящие следы. Дороги, дорожки, грядки и дома не трогаются.
-    const rutDepth=new Map();let rutDirty=false;
+    // 14.12.2026 (из версии ChatGPT 1ea8f04): мягкий грунт. У воды и на рыхлой земле колёса
+    // проваливаются глубже, колея сохраняется, трава в колее примята, а не содрана квадратами.
+    function rutKey(x,z){return Math.round((z-top)*2)*cols+Math.round((x-left)*2);}
+    function rutAt(x,z){
+        if(!rutDepth.size||x<left||z<top||x>left+(cols-1)*.5||z>top+(rows-1)*.5)return 0;
+        return rutDepth.get(rutKey(x,z))||0;
+    }
+    function pressedGrass(x,z){
+        if(!rutDepth.size)return false;
+        return !!(rutAt(x,z)||rutAt(x+.13,z)||rutAt(x-.13,z)||rutAt(x,z+.13)||rutAt(x,z-.13));
+    }
+    function rutFree(x,z){
+        return !foundationAt(x,z)&&bladeFree(x,z)&&globalThis.fishingPiers?.deckAt?.(x,z)==null&&
+            !(typeof cityPlan!=='undefined'&&cityPlan.paved?.(x,z));
+    }
     function rut(x,z,d){
-        if(d<=0||!bladeFree(x,z))return 0;
-        const k=Math.round((z-top)*2)*cols+Math.round((x-left)*2);
+        if(!(d>0)||!rutFree(x,z))return 0;
+        const k=rutKey(x,z),p=coords(k);
+        if(!rutFree(p.x,p.z))return 0;
         const had=rutDepth.get(k)||0,t=Math.min(d,.07-had);
-        if(t<=.0005)return 0;
-        rutDepth.set(k,had+t);grades[k]=Math.fround(grades[k]-t);graded.add(k);
-        scraped.add(Math.round(x)+','+Math.round(z));rutDirty=true;
-        return t;
+        if(t>1e-7){rutDepth.set(k,had+t);grades[k]=Math.fround(grades[k]-t);graded.add(k);rutDirty=true;}
+        return had+Math.max(0,t);
+    }
+    function wheelSoftness(x,z){
+        if(!rutFree(x,z))return 0;
+        const k=rutKey(x,z),y=surveyHeight(world,x,z);
+        // Низкий сырой берег и рыхлая земля мягче, чем высокий сухой луг.
+        const wet=Math.min(1,Math.max(0,(water+2.4-y)/2.4));
+        return Math.min(1,.18+.74*wet+(loose[k]||0)*3+(rutDepth.get(k)||0)*2);
     }
     function rutCommit(){if(!rutDirty)return false;rutDirty=false;terrainRevision++;revision++;return true;}
     function workable(x,z,ignoreTree=null){
@@ -1180,6 +1206,11 @@ function forestEarth(world){
             k=remap(k);
             if(Number.isInteger(k)&&k>=0&&k<grades.length&&Number.isFinite(v)){grades[k]=v;graded.add(k);}
         }
+        for(const pair of Array.isArray(data?.ruts)?data.ruts:[]){
+            if(!Array.isArray(pair))continue;
+            const k=remap(pair[0]),d=pair[1];
+            if(graded.has(k)&&Number.isFinite(d)&&d>0&&d<=.070001)rutDepth.set(k,Math.min(d,.07));
+        }
         for(const c of data?.scraped||[])if(typeof c==='string'&&/^-?\d+,-?\d+$/.test(c))scraped.add(c);
         for(let [k,v] of data?.loose||[]){k=remap(k);if(Number.isInteger(k)&&k>=0&&k<loose.length&&v>0&&v<5)loose[k]=v;}
         for(let [k,v] of data?.cells||[]){
@@ -1301,7 +1332,7 @@ function forestEarth(world){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {fillBeds,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,bladePass,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,loose,rut,rutCommit,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {fillBeds,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,gradeable,levelStroke,bladePass,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,loose,rut,rutCommit,rutAt,rutDepth,pressedGrass,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.

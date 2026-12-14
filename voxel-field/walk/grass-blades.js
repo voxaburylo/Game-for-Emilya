@@ -6,7 +6,7 @@
 // the hitch every couple of metres). New chunks are made a few per frame, nearest
 // first. Towards the edge of the circle the grass thins out and shrinks away in the
 // shader, sways in the wind and bends away from the resident's feet.
-function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs}){
+function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pressed=null}){
     const R=mobile?6.5:10,step=mobile?.2:.16,blades=mobile?16:24,snap=2;
     const N=24,chunk=N*step;                          // cells per chunk side, chunk size in metres
     const guard=snap*Math.SQRT1_2+.02;
@@ -128,6 +128,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs}){
                 // Rank culling: hidden in the shader everywhere this layout can be seen from.
                 const rank=a[o+20];
                 if(rank>thinFloor&&d2>near2&&rank>keepAt(Math.sqrt(d2)-guard))continue;
+                if(pressed?.(a[o+12],a[o+14]))continue;
                 const at=n*16;for(let k=0;k<16;k++)m[at+k]=a[o+k];
                 c[n*3]=a[o+16];c[n*3+1]=a[o+17];c[n*3+2]=a[o+18];
                 r[n*2]=a[o+19];r[n*2+1]=a[o+20];n++;

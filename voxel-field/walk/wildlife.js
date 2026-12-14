@@ -390,7 +390,7 @@ function createWildlife(world){
         const running=personSpeed>2.4,calm=personSpeed<1.9,still=personSpeed<.35;
         for(const a of animals){
             if(a.tamed&&!a.stay&&Math.hypot(a.x-person.x,a.z-person.z)>30)place(a,person.x,person.z,4);
-            a.sleeping=Math.abs(a.x-person.x)>60||Math.abs(a.z-person.z)>60;
+            a.anim=null;a.sleeping=Math.abs(a.x-person.x)>60||Math.abs(a.z-person.z)>60;
             if(a.sleeping)continue;
             // раз в пару секунд: не построили ли дом прямо там, где стоит зверь
             if(obstacles&&(a.placed-=dt)<=0){a.placed=1;if(obstacles.blocked(a.x,a.z,a.spec.body))place(a,a.x,a.z,1);}
@@ -451,8 +451,16 @@ function createWildlife(world){
                 a.yaw+=clamp(delta,-s.turn*.6*dt,s.turn*.6*dt);
                 if(a.mood==='browse'&&a.intent!=='graze'&&a.intent!=='feeder')a.mood='idle';
             }
-            const run=a.mood==='run',travel=run||a.mood==='walk';
-            const frequency=travel?a.velocity/(run?s.gallop:s.stride):a.mood==='browse'?.32:.24;
+            // 14.12.2026: разворот на месте — зверь переступает ногами, а не крутится как на подставке.
+            const turned=Math.abs(Math.atan2(Math.sin(a.yaw-(a.lastYaw??a.yaw)),Math.cos(a.yaw-(a.lastYaw??a.yaw))));
+            a.lastYaw=a.yaw;
+            const turnRate=dt>0?turned/dt:0;
+            a.turning=(a.turning||0)+((turnRate>.2?1:0)-(a.turning||0))*Math.min(1,dt*8);
+            const stepping=a.turning>.3&&a.mood!=='run'&&a.mood!=='trick'&&a.mood!=='sleep';
+            a.anim=stepping?'walk':a.mood;
+            const run=a.mood==='run',travel=run||a.anim==='walk';
+            const pace=Math.max(a.velocity,stepping?Math.min(s.walk,.35+turnRate*s.span*.3):0);
+            const frequency=travel?pace/(run?s.gallop:s.stride):a.mood==='browse'?.32:.24;
             a.phase=(a.phase+dt*frequency)%1;
             a.rate=travel?s.frames[Number(run)]*frequency:24;
         }

@@ -1167,7 +1167,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const k=4*(j*lawnPixels.w+i),r=lawnPixels.data[k],g=lawnPixels.data[k+1],b=lawnPixels.data[k+2];
         return Math.max(0,Math.min(1,(g-Math.max(r*.97,b)-6)/18));
     };
-    const grassBlades=createGrassBlades(THREE,{scene,mobile,ground,walker,allow:(x,z)=>{
+    const grassBlades=createGrassBlades(THREE,{scene,mobile,ground,walker,pressed:earth.pressedGrass,allow:(x,z)=>{
         let lawn=1;
         if(field.home(x,z)){
             if(earth.foundationAt(x,z))return 0;
@@ -2123,7 +2123,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             if(a.sleeping||far)continue;
             a.actor.body.position.set(a.x,floor(a.x,a.z),a.z);
             a.actor.body.rotation.y=a.yaw+Math.PI;
-            a.actor.play(a.mood,a.rate,dt);
+            a.actor.play(a.anim||a.mood,a.rate,dt);
             // седло и уздечка видны только у ручной лошади
             if(a.actor.tack===undefined){a.actor.tack=[];a.actor.body.traverse(n=>{if(n.name.startsWith('tack_'))a.actor.tack.push(n);});}
             for(const t of a.actor.tack)t.visible=a.tamed;
