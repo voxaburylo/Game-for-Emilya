@@ -592,6 +592,18 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     light?.applyTerrain(yardMaterial);
     const yardMesh=new THREE.Mesh(new THREE.BufferGeometry(),yardMaterial);
     yardMesh.frustumCulled=false;scene.add(yardMesh);
+    // Дорожки (14.12.2026): вместо рисованной картинки — фото-текстуры Poly Haven (CC0) в мировых
+    // координатах, без повтора по клеткам. Земляная и гравийная дорожки — вообще не плитка:
+    // их рисует шейдер земли (ground-paint.js) с неровным краем, как натоптанную тропу.
+    const pavers=Object.fromEntries([['boardPath','path-planks',1.6],['path','path-flagstone',1.8],['brickPath','path-bricks',1.4]].map(([id,file,size])=>{
+        const t=new THREE.TextureLoader().load('models/'+file+'.webp');
+        t.colorSpace=THREE.SRGBColorSpace;t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=4;
+        const material=new THREE.MeshLambertMaterial({map:t,side:THREE.DoubleSide});
+        light?.applyTerrain(material);
+        const mesh=new THREE.Mesh(new THREE.BufferGeometry(),material);mesh.frustumCulled=false;mesh.name='paver-'+id;mesh.visible=false;scene.add(mesh);
+        return [id,{mesh,size}];
+    }));
+    const softPaths=new Set(['dirtPath','gravelPath']);
     const foundationLayers=['slab','sand',...Object.keys(foundationMaterials),...Object.keys(floorMaterials)];
     const foundationMeshes=foundationLayers.map(layer=>{
         const decorId=layer.startsWith('floor-')?layer.slice(6):null;
@@ -741,6 +753,16 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             g.tri(mid,b,a);g.tri(mid,e,b);g.tri(mid,f,e);g.tri(mid,a,f);
         }
     }
+    // Плитка/доски/кирпич: та же сетка 4×4, что у старой плитки, но UV — по миру (без шва между клетками).
+    function layPaver(g,c,size){
+        const turn=cottageShapes.runsNorth(c,earth.landscape);
+        const vertex=(u,v)=>{const x=c.x+u-.5,z=c.z+v-.5;return g.point(V(x,ground(x,z)+.024,z),0xffffff,(turn?z:x)/size,(turn?x:z)/size);};
+        for(let j=0;j<4;j++)for(let i=0;i<4;i++){
+            const u=i/4,v=j/4,h=.25;
+            const a=vertex(u,v),b=vertex(u+h,v),e=vertex(u+h,v+h),f=vertex(u,v+h),mid=vertex(u+h/2,v+h/2);
+            g.tri(mid,b,a);g.tri(mid,e,b);g.tri(mid,f,e);g.tri(mid,a,f);
+        }
+    }
     function layBorder(g,c,dx,dz,col){
         const height=[.24,.21,.20,.185,.16][col],width=[.12,.065,.068,.14,.13][col];
         function at(u,across,h,row,v){
@@ -817,7 +839,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         if(visibleSignature===signature&&revision===earth.revision)return;
         visibleSignature=signature;
         for(const mesh of all)mesh.count=0;
-        const grit=geometryBuilder(),yard=geometryBuilder();
+        const grit=geometryBuilder(),yard=geometryBuilder(),paverGeo={};
         const foundation=Object.fromEntries(foundationLayers.map(layer=>[layer,geometryBuilder()]));
         for(const [c,detail] of selected){
             if(c.type==='foundation'){if(!slice?.hidden.has(c))layFoundation(foundation,c);continue;}
@@ -827,7 +849,11 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                 continue;
             }
             const square=[[c.x-.5,c.z-.5],[c.x+.5,c.z-.5],[c.x+.5,c.z+.5],[c.x-.5,c.z+.5]];
-            if(c.type==='path'&&pathMaterials.includes(c.material)){
+            if(c.type==='path'&&softPaths.has(c.material)){
+                // натоптанная земля/гравий — только шейдер земли
+            }else if(c.type==='path'&&pavers[c.material]){
+                layPaver(paverGeo[c.material]??=geometryBuilder(),c,pavers[c.material].size);
+            }else if(c.type==='path'&&pathMaterials.includes(c.material)){
                 layPath(yard,c,pathMaterials.indexOf(c.material));
             }else if(c.type==='path'){
                 surface(grit,square,0x817d68,.016);
@@ -856,6 +882,9 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         if(revision!==earth.revision)rebuildWalls();
         applyFoundation(foundation);
         yardMesh.geometry.dispose();yardMesh.geometry=yard.finish();yardMesh.visible=yardMesh.geometry.index.count>0;
+        for(const [id,{mesh}] of Object.entries(pavers)){
+            mesh.geometry.dispose();mesh.geometry=(paverGeo[id]||geometryBuilder()).finish();mesh.visible=mesh.geometry.index.count>0;
+        }
         groundMesh.geometry.dispose();groundMesh.geometry=grit.finish();
         groundMesh.visible=groundMesh.geometry.index.count>0;
         for(const mesh of all){mesh.visible=mesh.count>0;if(mesh.visible)mesh.instanceMatrix.needsUpdate=true;}

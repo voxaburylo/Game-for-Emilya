@@ -18,7 +18,7 @@ The fishing rod, reel, guides, line and lightweight catch mesh are original game
 
 # Ground textures
 
-The lawn, garden soil, path earth and gravel textures (`ground-grass.webp`, `ground-soil.webp`, `ground-dirt.webp`, `ground-gravel.webp`) are the 1K diffuse maps of `sparse_grass`, `farm_soil`, `stony_dirt_path` and `gravel` from Poly Haven, converted to WebP. `ground-grass-relief.webp` and `ground-soil-relief.webp` pack the normal map (red, green) and height map (blue) of `sparse_grass` and `farm_soil`. [Poly Haven textures, CC0 licence](https://polyhaven.com/textures)
+The lawn, garden soil, path earth and gravel textures (`ground-grass.webp`, `ground-soil.webp`, `ground-dirt.webp`, `ground-gravel.webp`) are the 1K diffuse maps of `sparse_grass`, `farm_soil`, `stony_dirt_path` and `gravel_floor_02` from Poly Haven, converted to WebP. `ground-grass-relief.webp` and `ground-soil-relief.webp` pack the normal map (red, green) and height map (blue) of `sparse_grass` and `farm_soil`. [Poly Haven textures, CC0 licence](https://polyhaven.com/textures)
 
 # River water
 
@@ -126,3 +126,7 @@ The bridge into town (`walk/city/viaduct.glb`) is a photo scan of the brick rail
 # Physics for fence debris
 
 When a tractor or loader drives through a fence, the broken planks and posts are simulated with cannon-es 0.20.0 (`vendor/cannon-es.min.js`, minified, loaded only on the first crash). [cannon-es on GitHub](https://github.com/pmndrs/cannon-es) · [MIT licence](../vendor/cannon-es-LICENSE.txt)
+
+# Garden paths
+
+The plank, flagstone and brick paths (`path-planks.webp`, `path-flagstone.webp`, `path-bricks.webp`) are the diffuse maps of `weathered_brown_planks`, `grassy_cobblestone` and `brick_floor` from Poly Haven, resized to 512 px WebP and laid in world coordinates. Earth and gravel paths are painted by the ground shader with `stony_dirt_path` and `gravel_floor_02`. [Poly Haven textures, CC0 licence](https://polyhaven.com/textures)

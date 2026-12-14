@@ -154,7 +154,7 @@ ${lawnShader}
             float trod=smoothstep(.10,.55,paint.g+paintNoise*.30);
             diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.04,.96,.84),trod*.5);
             diffuseColor.rgb=mix(diffuseColor.rgb,dirt,smoothstep(.42,.72,paint.g+paintNoise*.34+(paintSpeck-.5)*.25)*.92);
-            vec3 gravel=texture2D(paint_gravel,soilXZ*.55).rgb*1.25;
+            vec3 gravel=texture2D(paint_gravel,soilXZ*.55).rgb*vec3(.66,.64,.6);
             diffuseColor.rgb=mix(diffuseColor.rgb,gravel,smoothstep(.40,.66,paint.b+paintNoise*.30+(paintSpeck-.5)*.35));
             // Garden and flower-bed soil, photographed: colour, plus its height map
             // to darken the gaps between crumbs.
