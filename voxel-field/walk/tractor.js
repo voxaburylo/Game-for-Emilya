@@ -972,24 +972,29 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(earth?.rutCommit?.()||unsavedTracks)earth.save();
         trail?.reset();rutClock=softness=0;unsavedTracks=false;
     }
-    function axle(o,width,along,half,load){
-        const s=Math.sin(o.yaw),c=Math.cos(o.yaw);
-        for(const side of [-1,1]){
-            const x=o.x+along*s+side*.36*width,z=o.z+along*c-side*.36*width;
-            trail.wheel(along+':'+side,x,z,o.yaw,half,load,car.v<0?-1:1,side,car.v);
+    // Колея ложится точно под пятном каждого колеса (w.contactX/Z считает подвеска в settle),
+    // и только если колесо стоит на земле. Передние колёса трактора узкие, у JCB — широкие.
+    const tyreHalf={tractor:{front:.13,rear:.26},jcb:{front:.27,rear:.3},trailer:{front:.2,rear:.2}};
+    function wheelsOf(obj,o,kind,load){
+        const half=tyreHalf[kind];
+        for(const [i,w] of (obj.userData.wheels||[]).entries()){
+            if(w.contactX===undefined)continue;
+            const id=kind+i;
+            if(!w.grounded){trail.lift(id);continue;}
+            trail.wheel(id,w.contactX,w.contactZ,o.yaw+(w.front?w.o.rotation.y:0),w.front?half.front:half.rear,
+                load*(w.front?.68:1),car.v<0?-1:1,w.x>0?1:-1,car.v);
         }
     }
     function ruts(dt,dist){
         if(!trail||!earth?.wheelSoftness)return;
         if(dist>0){
-            const load=T.loader?1.22:1;
-            axle(cur,T.width,.3*T.len,0,.68*load);
-            axle(cur,T.width,-.3*T.len,T.loader?.35:.31,load);
-            if(towing())axle(st.trailer,P.width,0,.25,.6+.4*st.load.length/R.capacity);
+            wheelsOf(tractor,cur,T.kind,T.loader?1.22:1);
+            if(towing())wheelsOf(trailer,st.trailer,'trailer',.6+.4*st.load.length/R.capacity);
             const target=earth.wheelSoftness(cur.x,cur.z);
             softness+=(target-softness)*(-Math.expm1(-dt*5));
         }
-        if((rutClock+=dt)>1.5||!dist&&rutClock>0){
+        // Вмятина в самой земле догоняет след раз в секунду (пересборка земли стоит ~20 мс).
+        if((rutClock+=dt)>1||!dist&&rutClock>.3){
             rutClock=0;
             if(earth.rutCommit())unsavedTracks=true;
         }
@@ -1047,7 +1052,6 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
                 moved.dx+=step.dx;moved.dz+=step.dz;
             }
             spinWheels(Math.sign(car.v)*Math.hypot(moved.dx,moved.dz));
-            ruts(dt,Math.hypot(moved.dx,moved.dz));
             // Подсказка: стоя на месте трактор не поворачивает.
             if(steer&&!throttle&&Math.abs(car.v)<.05){steerIdle+=dt;if(steerIdle>1.2&&!steerTold){steerTold=true;message('Трактор поворачивает только на ходу: жми «Газ» и руль вместе.');}}else steerIdle=0;
             const push=Math.abs(car.v)<R.maxSpeed*.95&&throttle?Math.abs(throttle):0;
@@ -1081,6 +1085,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         placePins();
         tracks?.refresh();
         place(dt);
+        if(driving)ruts(dt,Math.hypot(moved.dx,moved.dz));   // после place: пятна колёс уже на новом месте
         blade?.update(dt,cur,tractor,car.v,driving);
         if(blade&&T.kind!=='tractor')blade.park(bodies.tractor,machines.tractor.len/2+.55);
         return moved;

@@ -110,7 +110,10 @@ function createTyreTracks(THREE,scene,ground,earth){
             pos.setXYZ(k+i,x,ground(x,z)+lift[k+i],z);
             uv.setXY(k+i,.5+.5*u,p.s/1.55);
             const a=(bank?1.24:edge===0?.78:1)*(.73+.55*lump)*(1-.55*p.soft-2*p.depth);
-            color.setXYZ(k+i,.29*a,.185*a,.111*a);
+            // На сухом лугу колесо мнёт траву (тёмно-зелёная полоса), а голую грязь
+            // оставляет только на сыром и рыхлом грунте и в глубокой колее.
+            const dry=Math.max(0,Math.min(1,(.62-p.soft)/.4-p.depth*14))*(edge===0?.8:1);
+            color.setXYZ(k+i,(.29+(.27-.29)*dry)*a,(.185+(.36-.185)*dry)*a,(.111+(.12-.111)*dry)*a);
             const tilt=bank?0:edge===1?Math.sign(u)*.46:-u*.68;
             normal.setXYZ(k+i,c*tilt,1,-s*tilt);
         }

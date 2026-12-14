@@ -261,7 +261,7 @@ function forestEarth(world){
     const loose=new Float32Array(cols*rows);   // рыхлая (насыпная) земля поверх плотной, м — её сдвинула техника
     const rocks=new Set(world.plants.filter(p=>p[2]==='wild_rock').map(p=>p[0]+','+p[1]));
     let pending=null,hole=null,revision=0,terrainRevision=0;
-    const rutDepth=new Map();let rutDirty=false;
+    const rutDepth=new Map(),rutPending=new Map();let rutDirty=false;
     function coords(i){return {x:left+(i%cols)*.5,z:top+Math.floor(i/cols)*.5};}
     function offset(x,z,samples=delta){
         const u=clamp(x-left,0,world.width-1.0001),v=clamp(z-top,0,world.depth-1.0001);
@@ -274,6 +274,7 @@ function forestEarth(world){
     function gradeOffset(x,z){return graded.size?offset(x,z,grades):0;}
     let lastSave=null;
     function save(){
+        if(flushRuts()){rutDirty=false;terrainRevision++;revision++;}
         try{
             // A tab left open on an older balance must never write it back over
             // a later purchase or claim made by another member of the family.
@@ -635,13 +636,29 @@ function forestEarth(world){
         return !foundationAt(x,z)&&bladeFree(x,z)&&globalThis.fishingPiers?.deckAt?.(x,z)==null&&
             !(typeof cityPlan!=='undefined'&&cityPlan.paved?.(x,z));
     }
+    // Вмятина раскладывается на 4 ближние точки сетки 0,5 м по весам (как билинейный «мазок»),
+    // поэтому желоб в земле идёт ровно по следу колеса, а не ступеньками от клетки к клетке.
+    // В саму высоту земли (grades) вмятина попадает только в rutCommit — вместе с пересборкой
+    // сетки земли. До этого ground() совпадает с тем, что нарисовано, и протектор не тонет.
     function rut(x,z,d){
         if(!(d>0)||!rutFree(x,z))return 0;
-        const k=rutKey(x,z),p=coords(k);
-        if(!rutFree(p.x,p.z))return 0;
-        const had=rutDepth.get(k)||0,t=Math.min(d,.07-had);
-        if(t>1e-7){rutDepth.set(k,had+t);grades[k]=Math.fround(grades[k]-t);graded.add(k);rutDirty=true;}
-        return had+Math.max(0,t);
+        const u=(x-left)*2,v=(z-top)*2,c0=Math.floor(u),r0=Math.floor(v),fu=u-c0,fv=v-r0;
+        let got=0;
+        for(const [dc,dr,w] of [[0,0,(1-fu)*(1-fv)],[1,0,fu*(1-fv)],[0,1,(1-fu)*fv],[1,1,fu*fv]]){
+            const c=c0+dc,r=r0+dr;
+            if(w<1e-4||c<0||r<0||c>=cols||r>=rows)continue;
+            const k=r*cols+c,p=coords(k);
+            if(!rutFree(p.x,p.z))continue;
+            const had=rutDepth.get(k)||0,t=Math.min(d*w,.07-had);
+            if(t>1e-7){rutDepth.set(k,had+t);rutPending.set(k,(rutPending.get(k)||0)+t);rutDirty=true;}
+            got+=w*(rutDepth.get(k)||0);
+        }
+        return got;
+    }
+    function flushRuts(){
+        if(!rutPending.size)return false;
+        for(const [k,t] of rutPending){grades[k]=Math.fround(grades[k]-t);graded.add(k);}
+        rutPending.clear();return true;
     }
     function wheelSoftness(x,z){
         if(!rutFree(x,z))return 0;
@@ -650,7 +667,7 @@ function forestEarth(world){
         const wet=Math.min(1,Math.max(0,(water+2.4-y)/2.4));
         return Math.min(1,.18+.74*wet+(loose[k]||0)*3+(rutDepth.get(k)||0)*2);
     }
-    function rutCommit(){if(!rutDirty)return false;rutDirty=false;terrainRevision++;revision++;return true;}
+    function rutCommit(){if(!rutDirty)return false;rutDirty=false;flushRuts();terrainRevision++;revision++;return true;}
     function workable(x,z,ignoreTree=null){
         if(foundationAt(x,z))return false;
         if(piles.has(Math.round(x)+','+Math.round(z)))return false;
