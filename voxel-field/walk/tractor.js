@@ -714,11 +714,20 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         b.addEventListener('contextmenu',ev=>ev.preventDefault());
     }
     const wheel=drivePad.querySelector('.wheel'),wheelArt=wheel.querySelector('svg');
-    let wheelId=null,wheelX=0;
+    let wheelId=null,wheelX=0,rimAngle=null,rimTravel=0;
+    // 14.12.2026: баранку крутят, как настоящую. Схватил сверху и повёл вправо — направо;
+    // схватил снизу и повёл вправо — это поворот против часовой, значит налево.
+    // Касание у самой середины — как раньше, тянуть влево/вправо.
     function steerFrom(ev){
-        const r=wheel.getBoundingClientRect();
-        // тянем от места касания: на полширины баранки — полный поворот
-        const x=(ev.clientX-wheelX)/(r.width*.5);
+        const r=wheel.getBoundingClientRect(),cx=r.left+r.width/2,cy=r.top+r.height/2;
+        let x=(ev.clientX-wheelX)/(r.width*.5);
+        if(rimAngle!==null){
+            const dx=ev.clientX-cx,dy=ev.clientY-cy;
+            if(dx*dx+dy*dy<(r.width*.12)**2)return;
+            const ang=Math.atan2(dy,dx),a=ang-rimAngle;
+            rimTravel=Math.max(-1,Math.min(1,rimTravel+Math.atan2(Math.sin(a),Math.cos(a))*2/Math.PI));
+            rimAngle=ang;x=rimTravel;
+        }
         pedals.steer=Math.max(-1,Math.min(1,Math.abs(x)<.08?0:x));
         showWheel();
     }
@@ -726,8 +735,9 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     wheel.addEventListener('pointerdown',ev=>{
         wheelId=ev.pointerId;try{wheel.setPointerCapture(ev.pointerId);}catch{}
         // коснулся края баранки — сразу поворот в ту сторону; середины — ждём, куда потянешь
-        const r=wheel.getBoundingClientRect(),off=(ev.clientX-(r.left+r.width/2))/(r.width/2);
-        wheelX=Math.abs(off)>.45?r.left+r.width/2:ev.clientX;
+        const r=wheel.getBoundingClientRect(),off=(ev.clientX-(r.left+r.width/2))/(r.width/2),dy=(ev.clientY-(r.top+r.height/2))/(r.height/2);
+        wheelX=ev.clientX;rimTravel=0;
+        rimAngle=Math.hypot(off,dy)>.35?Math.atan2(ev.clientY-(r.top+r.height/2),ev.clientX-(r.left+r.width/2)):null;
         steerFrom(ev);ev.preventDefault();ev.stopPropagation();
     });
     wheel.addEventListener('pointermove',ev=>{if(ev.pointerId===wheelId){steerFrom(ev);ev.preventDefault();}});
