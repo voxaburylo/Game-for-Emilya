@@ -5,6 +5,82 @@
 // gets a gable roof along its longer side, so an L-shaped house gets two crossing roofs.
 // A button switches between «С крышей» and «Без крыши»; while walls are lowered
 // (cutaway view) the roof is hidden too, so the rooms can be seen.
+// A save contains a single foundation per x,z. Split-level houses can have
+// contiguous slabs or a narrow gap for stairs. Keep their original coordinates.
+function cottageLevels(earth){
+    let signature='',byCell=new Map(),near=[],current=null,manual=null,anchor=null;
+    function rebuild(){
+        const cells=new Map();
+        for(const c of earth.landscape.values())if(c.type==='foundation')cells.set(c.x+','+c.z,c);
+        byCell.clear();near=[];
+        const seen=new Set();
+        for(const seed of cells.values()){
+            if(seen.has(seed))continue;
+            const queue=[seed],parts=[];
+            seen.add(seed);
+            for(let i=0;i<queue.length;i++){
+                const cell=queue[i];parts.push(cell);
+                for(let a=-2;a<=2;a++)for(let b=-2;b<=2;b++){
+                    const d=Math.abs(a)+Math.abs(b);
+                    if(!d||d>2)continue;
+                    const n=cells.get((cell.x+a)+','+(cell.z+b));
+                    if(!n||seen.has(n))continue;
+                    const rise=Math.abs(n.deck-cell.deck);
+                    if(rise>4.8||d>1&&rise<1.25)continue;
+                    seen.add(n);queue.push(n);
+                }
+            }
+            const floors=[];
+            for(const c of parts.sort((a,b)=>a.deck-b.deck)){
+                let floor=floors[floors.length-1];
+                if(!floor||c.deck-floor.y>=1.25){
+                    floor={floors,y:c.deck,x:0,z:0,index:floors.length,cells:new Set(),hidden:new Set(),walls:new Set()};
+                    floors.push(floor);
+                }
+                floor.cells.add(c);floor.x+=c.x;floor.z+=c.z;
+            }
+            if(floors.length<2)continue;
+            for(const floor of floors){
+                floor.x/=floor.cells.size;floor.z/=floor.cells.size;
+                for(const c of floor.cells){byCell.set(c,floor);near.push(c);}
+            }
+            for(const floor of floors)for(const c of parts)if(byCell.get(c).index>floor.index)floor.hidden.add(c);
+        }
+        for(const [key,w] of earth.walls){
+            const a=earth.foundationAt(w.x,w.z),b=earth.foundationAt(w.x-(w.axis==='z'?1:0),w.z-(w.axis==='x'?1:0));
+            const own=byCell.get(a&&Math.abs(a.deck-w.deck)<.01?a:b);
+            if(own)for(const f of own.floors)if(f.index<own.index)f.walls.add(key);
+        }
+        const previous=manual;
+        current=manual=null;
+        if(previous){
+            const cell=previous.cells.values().next().value;
+            manual=byCell.get(earth.foundationAt(cell.x,cell.z))||null;
+        }
+    }
+    function update(p,editing=false,disabled=false){
+        const key=earth.revision+'/'+earth.walls.size+'/'+earth.landscape.size;
+        if(key!==signature){signature=key;rebuild();}
+        const cell=earth.foundationAt(p.x,p.z),on=byCell.get(cell);
+        let nearest=on||null,best=editing?144:16;
+        if(!disabled&&!nearest&&(!cell||editing))for(const c of near){
+            const d=(p.x-c.x)**2+(p.z-c.z)**2;
+            if(d<best){nearest=byCell.get(c);best=d;}
+        }
+        if(disabled)nearest=null;
+        if(manual&&(manual.floors!==nearest?.floors||!editing&&anchor&&Math.hypot(p.x-anchor.x,p.z-anchor.z)>.45))manual=null;
+        const auto=on&&p.y>=on.y-.55&&p.y<on.y+wallHeight+.15?on:null;
+        current=nearest;
+        return current&&(manual||(editing?current:auto));
+    }
+    function choose(i,p){
+        manual=current?.floors[i]||null;
+        anchor=manual?{x:p.x,z:p.z}:null;
+        return manual;
+    }
+    return {update,choose,get focus(){return manual;},get nearby(){return current?.floors||null;}};
+}
+
 function createRoofs(THREE,scene,earth){
     const group=new THREE.Group();group.name='roofs';scene.add(group);
     const overhang=.5,pitch=.85,lift=.1;   // pitch: rise per metre (about 40°); lift: the roof sits just above the wall tops
@@ -298,20 +374,25 @@ function createRoofs(THREE,scene,earth){
             b.style.background='#'+hex.toString(16).padStart(6,'0');b.title=name;b.setAttribute('aria-label',name);return b;}));
     }
     button.onclick=e=>{e.stopPropagation();panel.hidden=!panel.hidden;};
-    document.addEventListener('pointerdown',e=>{if(!panel.hidden&&!panel.contains(e.target)&&e.target!==button)panel.hidden=true;});
+    document.addEventListener('pointerdown',e=>{if(!panel.hidden&&!panel.contains(e.target)&&e.target!==button&&!e.target.closest?.('[data-v=roof]'))panel.hidden=true;});
     paint();
     return {
-        get shown(){return shown;},
+        get shown(){return shown;},get any(){return group.children.length>0;},
+        // окно «Тип и цвет крыши» открывается из окна стройки
+        openPanel(anchor){panel.hidden=!panel.hidden;if(!panel.hidden&&anchor){const r=anchor.getBoundingClientRect();
+            panel.style.right='auto';panel.style.left=Math.max(10,Math.min(innerWidth-290,r.left))+'px';const top=Math.min(r.top,document.querySelector('#bm:not([hidden])')?.getBoundingClientRect().top??r.top);
+            panel.style.top='auto';panel.style.bottom=(innerHeight-top+8)+'px';panel.style.maxHeight=Math.max(160,top-70)+'px';panel.style.overflowY='auto';}},
+        setShown(v){shown=v;},
         update(){
             const key=earth.revision+'/'+earth.walls.size+'/'+earth.landscape.size;
             if(key!==signature){signature=key;rebuild();}
-            button.hidden=!group.children.length;
+            button.hidden=true;   // кнопка «Крыша» теперь в окне стройки (walk.js, #bm-levels)
             const wallButton=document.getElementById('wall-view');
             button.style.right=wallButton&&!wallButton.hidden?`calc(max(10px,env(safe-area-inset-right)) + ${wallButton.offsetWidth+8}px)`:'max(10px,env(safe-area-inset-right))';
-            panel.style.right=button.style.right;if(button.hidden)panel.hidden=true;
+
             // lowered walls (cutaway or all down) need the roof out of the way
             // и пока расставляем мебель или кладём пол/обои (build-menu.js) — крыша не мешает смотреть внутрь
-            group.visible=shown&&!globalThis.loweredWalls?.size&&!(globalThis.roofAway&&panel.hidden);
+            group.visible=shown&&!globalThis.loweredWalls?.size&&(globalThis.roofPicked||!(globalThis.roofAway&&panel.hidden));
         }
     };
 }

@@ -723,6 +723,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     const nameOf=id=>catalog.find(c=>c.id===id)?.name||'';
     // Ступеньки у дома: по ним поднимаются (physics.js считает высоту каждой ступени).
     const steps=()=>placed.filter(o=>o.size&&kindOf(o.id)==='steps');
+    let slice=null;
     const motions=new WeakMap();
     // Двери открываются сами, когда житель подходит (из правки ChatGPT 3c5febe).
     function door(item){
@@ -732,9 +733,14 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     }
     return {door,ready,reload,storage,tap,exit,solids,steps,pick,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
         // walls taken away by the builder close their door or window too
-        update(dt=0,walker){
+        update(dt=0,walker,level=null){
+            const changed=level!==slice;slice=level;
             const low=globalThis.loweredWalls;
-            for(const item of placed)if(item.wall&&item.obj){
+            for(const item of placed)if(item.obj&&(item.wall||slice||changed)){
+                const upstairs=slice&&(item.wall?item.wall.some(k=>slice.walls.has(k)):
+                    slice.hidden.has(earth.foundationAt(item.x,item.z)));
+                if(upstairs){item.obj.visible=false;continue;}
+                if(!item.wall){item.obj.visible=true;continue;}
                 const lowered=!!low?.size&&item.wall.some(k=>low.has(k)),motion=door(item);
                 item.obj.visible=!!motion||!lowered;
                 motion?.update(dt,walker,lowered);

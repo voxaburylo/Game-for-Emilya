@@ -1367,21 +1367,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // Wall view, as in a house builder: walls up, cutaway (the walls between the camera
     // and a room are lowered) or all walls down.
     globalThis.loweredWalls=new Set();
-    const wallViews=[['up','▮','Стены'],['cut','◧','Срез'],['down','▁','Ниже']];
-    let wallView=localStorage.getItem('riverside.walk.wallview')||'up',wallSignature='';
-    const wallButton=document.createElement('button');wallButton.id='wall-view';wallButton.type='button';
-    document.body.append(wallButton);
-    const wallCss=document.createElement('style');wallCss.textContent=`#wall-view{position:fixed;right:max(10px,env(safe-area-inset-right));top:calc(max(10px,env(safe-area-inset-top)) + 58px);z-index:6;
-      display:flex;align-items:center;gap:6px;min-height:40px;padding:6px 12px;border-radius:12px;border:1px solid #cfd6c6;background:#fbfaf5f2;color:#24302a;font:600 14px system-ui;box-shadow:0 2px 8px #0002}
-      #wall-view b{font-size:18px;line-height:1}#wall-view[hidden]{display:none}`;
-    document.head.append(wallCss);
-    function paintWallButton(){const [,icon,label]=wallViews.find(v=>v[0]===wallView);wallButton.innerHTML=`<b>${icon}</b>${label}`;wallButton.title='Вид стен: стены целиком, срез или все стены опущены';}
-    paintWallButton();
-    wallButton.onclick=()=>{
-        wallView=wallViews[(wallViews.findIndex(v=>v[0]===wallView)+1)%3][0];
-        localStorage.setItem('riverside.walk.wallview',wallView);paintWallButton();
-        hint.textContent=wallView==='up'?'Стены подняты.':wallView==='cut'?'Срез: стены перед комнатой опущены, видно, что внутри.':'Все стены опущены.';hint.hidden=false;
-    };
+    let wallSignature='';
     // Камера стройки (12.12.2026, «чтобы было удобно»):
     //  кнопки справа — ⟲ ⟳ повернуть на 45°, угол (сбоку → под углом → сверху), ⌂ к дому, ✋ двигать пальцем;
     //  компьютер — правая кнопка мыши крутит и наклоняет, средняя (или пробел + левая) двигает,
@@ -1482,21 +1468,93 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         }
     }
     paintCamPanel();
-    function updateWallView(){
-        const building=!document.querySelector('#landscape-menu').hidden||document.querySelector('#build-bar')?.hidden===false||panelOpen();
-        wallButton.hidden=!earth.walls.size||(!building&&wallView==='up');
-        const low=globalThis.loweredWalls;low.clear();
-        if(wallView!=='up')for(const [key,w] of earth.walls){
-            if(wallView==='down'){low.add(key);continue;}
-            // lower a wall when the camera is on its outer side and a floor lies behind it
-            const alongX=w.axis==='x',plane=alongX?w.z-.5:w.x-.5,cam=alongX?camera.position.z:camera.position.x;
-            const side=cam>plane?-1:0;   // cell index on the far side
-            const far=alongX?earth.foundationAt(w.x,w.z+side):earth.foundationAt(w.x+side,w.z);
-            if(far)low.add(key);
+    // Вид дома (просьба 14.12.2026).
+    // Игра: житель в доме — крыши нет, стены со стороны камеры опущены (полуоткрытая комната)
+    //   только на его этаже; верхние этажи спрятаны, нижние стоят закрытыми.
+    // Стройка: в окне стройки кнопки «1 этаж», «2 этаж»…, «Крыша». Других кнопок на экране нет.
+    const levels=cottageLevels(earth);
+    let buildPick=0,houseSig='';const cellHouse=new Map();
+    function houseOf(cell){
+        const key=earth.revision+'/'+earth.landscape.size;
+        if(key!==houseSig){
+            houseSig=key;cellHouse.clear();
+            const cells=new Map();for(const c of earth.landscape.values())if(c.type==='foundation')cells.set(c.x+','+c.z,c);
+            for(const seed of cells.values()){
+                if(cellHouse.has(seed))continue;
+                const home=new Set([seed]),queue=[seed];cellHouse.set(seed,home);
+                for(let i=0;i<queue.length;i++){const c=queue[i];
+                    for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){const n=cells.get((c.x+dx)+','+(c.z+dz));
+                        if(n&&!cellHouse.has(n)&&Math.abs(n.deck-c.deck)<4.8){cellHouse.set(n,home);home.add(n);queue.push(n);}}}
+            }
         }
-        const signature=wallView+':'+[...low].join('|');
-        if(signature!==wallSignature){wallSignature=signature;cottage.refreshWalls();}
+        return cell?cellHouse.get(cell)||null:null;
     }
+    const levelBox=document.createElement('div');levelBox.id='bm-levels';levelBox.setAttribute('role','group');levelBox.setAttribute('aria-label','Этажи и крыша');
+    const levelCss=document.createElement('style');levelCss.textContent=`#bm-levels{display:flex;gap:3px;padding:3px;border-radius:14px;background:#eef1e8;border:1px solid #dfe3d6}
+      #bm-levels[hidden]{display:none}
+      #bm-levels button{min-width:44px;min-height:40px;padding:0 10px;border:0;border-radius:11px;background:transparent;color:#24302a;font:800 14px var(--ui-font,system-ui);white-space:nowrap}
+      #bm-levels button[aria-pressed=true]{background:#2f7a52;color:#fff}
+      #bm-levels svg{width:24px;height:24px;vertical-align:middle}
+      #wall-view,#roof-view{display:none!important}`;
+    document.head.append(levelCss);
+    let levelKey='';
+    function paintLevels(count,roof){
+        const key=count+'/'+roof+'/'+buildPick;if(key===levelKey)return;levelKey=key;
+        const roofIcon='<svg viewBox="0 0 24 24" fill="currentColor"><path d="M12 3 1.5 12h3L12 6l7.5 6h3z"/><path d="M6 12.5h12V21H6z" opacity=".35"/></svg>';
+        const items=[];for(let i=0;i<count;i++)items.push([String(i),(i+1)+' этаж',(i+1)+' этаж']);
+        if(roof)items.push(['roof','Крыша (нажми ещё раз — тип и цвет)',roofIcon]);
+        levelBox.innerHTML=items.map(([v,title,label])=>`<button type="button" data-v="${v}" title="${title}" aria-label="${title}" aria-pressed="${String(buildPick)===v}">${label}</button>`).join('');
+    }
+    levelBox.onclick=e=>{
+        const b=e.target.closest('button');if(!b)return;e.stopPropagation();
+        const v=b.dataset.v;
+        if(v==='roof'){if(buildPick==='roof')roofs.openPanel?.(b);buildPick='roof';}
+        else{
+            buildPick=Number(v);
+            const f=levels.choose(buildPick,freeCam?camFocus:resident.position);
+            if(f&&freeCam)focusGoal=new THREE.Vector3(f.x,f.y,f.z);
+        }
+        levelKey='';
+    };
+    function updateWallView(){
+        const building=!document.querySelector('#landscape-menu').hidden||document.querySelector('#build-bar')?.hidden===false||panelOpen()||document.body.classList.contains('bm-open');
+        const p=building&&freeCam?camFocus:resident.position;
+        const disabled=!!(tractor.driving||ride.riding||globalThis.FishingGame?.open_);
+        // Этаж: в игре — тот, где стоит житель; в стройке — выбранный кнопкой.
+        let level=levels.update(p,building,disabled);
+        const floors=levels.nearby;
+        let home=null,cut=false;
+        const cell=earth.foundationAt(p.x,p.z);
+        if(building){
+            const near=cell||[...earth.landscape.values()].find(c=>c.type==='foundation'&&Math.hypot(c.x-p.x,c.z-p.z)<12);
+            home=houseOf(near);
+            if(buildPick==='roof'){cut=false;level=null;}
+            else{cut=!!home;if(floors&&buildPick>=floors.length)buildPick=0;if(floors&&!levels.focus)level=levels.choose(buildPick,p);}
+        }else if(!disabled&&cell&&p.y>=cell.deck-.4){
+            home=houseOf(cell);
+            if(!floors)cut=p.y<cell.deck+wallHeight+.2;else cut=!!level;
+        }
+        globalThis.roofPicked=building&&buildPick==='roof';
+        // кнопки этажей живут в шапке окна стройки (#bm)
+        const head=document.querySelector('#bm .bm-head');
+        if(head&&levelBox.parentElement!==head)head.insertBefore(levelBox,head.querySelector('[data-act=fold]')||null);
+        levelBox.hidden=!building||!home;
+        if(!levelBox.hidden)paintLevels(floors?.length||1,roofs.any);
+        const low=globalThis.loweredWalls;low.clear();
+        if(cut&&home)for(const [key,w] of earth.walls){
+            // стену опускаем, если камера снаружи, а за стеной пол этого дома (и этого этажа)
+            const alongX=w.axis==='x',plane=alongX?w.z-.5:w.x-.5,cam=alongX?camera.position.z:camera.position.x;
+            const side=cam>plane?-1:0;
+            const far=alongX?earth.foundationAt(w.x,w.z+side):earth.foundationAt(w.x+side,w.z);
+            if(!far||!home.has(far)||Math.abs(far.deck-w.deck)>.01)continue;
+            if(level&&!level.cells.has(far))continue;
+            low.add(key);
+        }
+        const signature=(level?.index??'-')+':'+[...low].join('|');
+        if(signature!==wallSignature){wallSignature=signature;if(!cottage.setLevel(level))cottage.refreshWalls();}
+        currentLevel=level;
+    }
+    let currentLevel=null;
     const net=createNet(THREE,scene,{earth,cottage,furniture,floor,
         loadResident:async(model,look)=>{const actor=await loadForestActor('resident',heights.resident,model,look);scene.add(actor.body);return actor;},
         look:()=>{const l=typeof PersonLook!=='undefined'&&PersonLook.mine();return l&&l.base===chosen?l:null;},
@@ -1826,7 +1884,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     globalThis.walkBody=body;
     function frame(now) {
         const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;fieldWind.update(elapsed);
-        furniture.update(dt,resident.position);syncPanelButton();updateWallView();updateBuildCamera(dt);roofs.update();net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
+        syncPanelButton();updateWallView();furniture.update(dt,resident.position,currentLevel);updateBuildCamera(dt);roofs.update();net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
         const f=garden.building||city.busy||freeCam?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=garden.building||city.busy||freeCam?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
