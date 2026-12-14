@@ -53,14 +53,15 @@ test('Одинаковый след на 15, 30 и 60 Гц без линий ч�
     assert.deepEqual(run(15),run(60));
     assert.deepEqual(run(30),run(60));
 });
-test('Длинная поездка использует один буфер, новая постройка скрывает отпечатки',()=>{
+test('Повторные отпечатки занимают один слот, новая постройка скрывает отпечатки',()=>{
     const scene=new THREE.Scene(),earth=fresh();
     const track=ctx.createTyreTracks(THREE,scene,()=>7,earth);
     const p={x:-7,z:31,s:0,yaw:0,width:.31,soft:.6,depth:.03};
     for(let i=0;i<1200;i++)track.append(p,{...p,z:31.14,s:.14});
     const mesh=scene.children[0];
     assert.equal(scene.children.length,1);
-    assert.equal(mesh.geometry.drawRange.count,mesh.geometry.index.count);
+    assert.equal(earth.tyreHistory.stamps.size,1);
+    assert.ok(mesh.geometry.drawRange.count>0&&mesh.geometry.drawRange.count<mesh.geometry.index.count);
     const a=mesh.geometry.attributes.position;
     assert.ok(a.getY(1)>a.getY(3));
     earth.rut(-7,31,.03);earth.rutCommit();
@@ -77,4 +78,108 @@ test('Выравнивание снимает колею, отмена возв�
     assert.equal(earth.rutAt(-7,31),.02);
     assert.equal(earth.replayBuild(true).tool,'level-land');
     assert.equal(earth.rutAt(-7,31),0);
+});
+test('Влажный грунт уплотняется глубже, буксующие колёса выбрасывают грязь',()=>{
+    const drive=(soft,slip)=>{
+        const earth=fresh(),spray=[];
+        const lane=ctx.wheelTrail({rut:earth.rut,wheelSoftness:()=>soft},()=>{},(...args)=>spray.push(args));
+        for(let i=0;i<=30;i++)lane.wheel(1,-7,30+i*.06,0,.26,1,1,-1,2,slip);
+        const first=earth.rutAt(-7,31);
+        for(let j=0;j<50;j++)earth.rut(-7,31,.06,soft);
+        earth.save();
+        const final=ctx.forestEarth(world).rutAt(-7,31);
+        return {first,final,spray};
+    };
+    const dry=drive(.18,0),wet=drive(1,0),spin=drive(1,.45);
+    assert.ok(spin.first>wet.first&&wet.first>dry.first);
+    assert.ok(wet.final>wet.first&&wet.final>.21&&wet.final<=.22);
+    assert.equal(dry.final,.07);
+    assert.ok(!dry.spray.length&&spin.spray.length&&spin.spray[0][4]>2);
+});
+test('Дальние следы возвращаются после выгрузки из буфера и загрузки сохранения',()=>{
+    const earth=fresh(),scene=new THREE.Scene();
+    const track=ctx.createTyreTracks(THREE,scene,()=>7,earth);
+    const p={x:-7,z:31,s:1.54,yaw:0,width:.26,soft:.75,depth:.03};
+    earth.rut(-7,31,.04);
+    track.append(p,{...p,z:31.14,s:1.68});
+    for(let i=0;i<3200;i++){
+        const q={...p,x:50+Math.floor(i/100),z:10+(i%100)*.14};
+        track.append(q,{...q,z:q.z+.14,s:1.68});
+    }
+    assert.equal(scene.children.length,1);
+    const mesh=scene.children[0];
+    assert.equal(mesh.geometry.drawRange.count,mesh.geometry.index.count);
+    assert.ok(earth.save());
+    const loaded=ctx.forestEarth(world),next=new THREE.Scene();
+    const restored=ctx.createTyreTracks(THREE,next,()=>7,loaded);
+    restored.refresh({x:900,z:900});
+    assert.ok(!next.children[0].visible);
+    restored.refresh(p);
+    assert.ok(next.children[0].visible);
+    const {position,uv}=next.children[0].geometry.attributes;
+    assert.ok(Math.abs(position.getZ(4)-31)<.001);
+    assert.ok(Math.abs(uv.getY(13)-uv.getY(4)-.14/1.55)<.001);
+    restored.refresh({x:-90,z:10});
+    assert.ok(!next.children[0].visible);
+    restored.refresh(p);
+    assert.ok(next.children[0].visible);
+});
+test('За долиной меняется общая вершина двух участков и физическая высота после загрузки',()=>{
+    const {field}=load();
+    world.frontier=field;
+    try{
+        const earth=fresh(),x=127.5,z=110.5,y=field.height(x,z);
+        assert.ok(earth.rut(x,z,.06,.7)>0);
+        assert.equal(field.height(x,z),y);
+        assert.ok(earth.rutCommit());
+        const low=field.height(x,z);
+        assert.ok(low<y);
+        assert.equal(field.chunk(3,3).heights[15*33+32],Math.fround(low));
+        assert.equal(field.chunk(4,3).heights[15*33],Math.fround(low));
+        assert.ok(earth.save());
+        field.ruts.restore([]);
+        assert.equal(field.height(x,z),y);
+        ctx.forestEarth(world);
+        assert.ok(Math.abs(low-field.height(x,z))<.00051);
+    }finally{delete world.frontier;}
+});
+test('При нехватке места сохраняются рельеф и баланс без детального рисунка',()=>{
+    const earth=fresh(),p={x:-7,z:31,s:0,yaw:0,width:.26,soft:.75,depth:.03};
+    earth.rut(-7,31,.035);
+    earth.tyreHistory.put(p,{...p,z:31.14,s:.14});
+    const put=ctx.localStorage.setItem;
+    ctx.localStorage.setItem=(k,v)=>{if(JSON.parse(v).tyres)throw Error('quota');put(k,v);};
+    earth.family.coins=83;
+    assert.ok(earth.save());
+    const loaded=ctx.forestEarth(world);
+    assert.equal(loaded.rutAt(-7,31),.035);
+    assert.equal(loaded.family.coins,83);
+    assert.equal(loaded.tyreHistory.stamps.size,0);
+});
+test('После выравнивания рисунок скрыт, при отмене он возвращается без поездки',()=>{
+    const earth=fresh(),scene=new THREE.Scene(),p={x:-7,z:31,s:0,yaw:0,width:.26,soft:.7,depth:.03};
+    const track=ctx.createTyreTracks(THREE,scene,(x,z)=>ctx.surveyHeight(world,x,z),earth);
+    earth.rut(-7,31,.03);
+    track.append(p,{...p,z:31.14,s:.14});
+    track.refresh(p);
+    assert.ok(scene.children[0].visible);
+    assert.equal(earth.levelStroke([p],.5,ctx.surveyHeight(world,p.x,p.z)+.07),'level');
+    track.refresh(p);
+    assert.ok(!scene.children[0].visible);
+    earth.replayBuild();
+    track.refresh(p);
+    track.refresh(p);
+    assert.ok(scene.children[0].visible);
+});
+test('История ограничена, повреждённые строки не мешают восстановить след',()=>{
+    const history=ctx.createTrackHistory();
+    const p={x:0,z:31,s:.04,yaw:0,width:.26,soft:.75,depth:.03};
+    for(let i=0;i<17000;i++)history.put({...p,x:i*.14},{...p,x:i*.14,z:31.14,s:-.1});
+    assert.equal(history.stamps.size,16384);
+    const recent=history.pack().at(-1);
+    const loaded=ctx.createTrackHistory();
+    loaded.restore([null,[1],recent,[...recent.slice(0,11),-1]]);
+    assert.equal(loaded.stamps.size,1);
+    const {a,b}=loaded.stamps.values().next().value;
+    assert.ok(b.s<a.s);
 });

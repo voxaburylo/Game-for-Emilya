@@ -79,13 +79,67 @@ function createFrontier(world){
         const y=mix(.5+.5*world.heights[Math.round(rimZ-north)*world.width+Math.round(rimX-west)],h+.5,blend);
         return typeof cityPlan==='undefined'?y:cityPlan.shape(x,z,y,gap);
     }
-    function height(x,z){
+    // Streamed terrain has metre vertices at half-integer coordinates. Keep
+    // its edits sparse and in world space, independent of loaded chunk IDs.
+    const depths=new Map(),pending=new Map(),maxNodes=8192;
+    const key=(x,z)=>(Math.floor(z)+limit)*8192+Math.floor(x)+limit;
+    const point=k=>({x:k%8192-limit+.5,z:Math.floor(k/8192)-limit+.5});
+    let version=0,changed=[],bounds=null;
+    function liveVertex(x,z){
+        const y=heightVertex(x,z);
+        return depths.size&&!home(x,z)?y-(depths.get(key(x,z))||0):y;
+    }
+    function rutAt(x,z){
+        const k=key(x,z);
+        return pending.get(k)||depths.get(k)||0;
+    }
+    function press(x,z,d,cap,free){
+        const ax=Math.floor(x+.5)-.5,az=Math.floor(z+.5)-.5,u=x-ax,v=z-az;
+        let depth=0;
+        for(let j=0;j<2;j++)for(let i=0;i<2;i++){
+            const a=ax+i,b=az+j,w=(i?u:1-u)*(j?v:1-v);
+            if(w<.001||home(a,b)||!within(a,b)||!free(a,b))continue;
+            const prev=rutAt(a,b),next=Math.min(cap,prev+d*.5*w*(1-.72*prev/cap));
+            if(next>prev+1e-7)pending.set(key(a,b),next);
+            depth+=Math.max(prev,next)*w;
+        }
+        return depth;
+    }
+    function commit(){
+        if(!pending.size)return false;
+        changed=[];
+        for(const [k,d] of pending){
+            depths.delete(k);depths.set(k,d);changed.push(point(k));
+            if(depths.size>maxNodes){
+                const oldest=depths.keys().next().value;
+                depths.delete(oldest);changed.push(point(oldest));
+            }
+        }
+        bounds={x0:Infinity,z0:Infinity,x1:-Infinity,z1:-Infinity};
+        for(const {x,z} of changed){
+            bounds.x0=Math.min(bounds.x0,x-2);bounds.z0=Math.min(bounds.z0,z-2);
+            bounds.x1=Math.max(bounds.x1,x+2);bounds.z1=Math.max(bounds.z1,z+2);
+        }
+        pending.clear();version++;return true;
+    }
+    function restore(data){
+        depths.clear();pending.clear();
+        if(Array.isArray(data))for(const r of data.slice(-maxNodes)){
+            if(!Array.isArray(r))continue;
+            const [k,mm]=r;
+            if(Number.isInteger(k)&&k>=0&&k<8192**2&&Number.isInteger(mm)&&mm>0&&mm<=220)depths.set(k,mm/1000);
+        }
+        version++;changed=[];bounds=null;
+    }
+    const ruts={press,commit,rutAt,restore,pack:()=>Array.from(depths,([k,d])=>[k,Math.max(1,Math.round(d*1000))]),
+        get version(){return version;},get changed(){return changed;},get bounds(){return bounds;}};
+    function height(x,z,vertex=liveVertex){
         const deck=typeof cityPlan==='undefined'?null:cityPlan.deck(x,z);
         if(deck!==null)return deck;
         const ax=Math.floor(x+.5)-.5,az=Math.floor(z+.5)-.5,u=x-ax,v=z-az;
-        const b=heightVertex(ax+1,az),c=heightVertex(ax,az+1);
-        if(u+v<=1){const a=heightVertex(ax,az);return a+u*(b-a)+v*(c-a);}
-        const d=heightVertex(ax+1,az+1);return d+(1-u)*(c-d)+(1-v)*(b-d);
+        const b=vertex(ax+1,az),c=vertex(ax,az+1);
+        if(u+v<=1){const a=vertex(ax,az);return a+u*(b-a)+v*(c-a);}
+        const d=vertex(ax+1,az+1);return d+(1-u)*(c-d)+(1-v)*(b-d);
     }
     // The dense forest («Густой лес») in the lowland west of the mountains: trees every
     // few metres and footpaths through it. The same numbers drive the ground shader.
@@ -132,7 +186,7 @@ function createFrontier(world){
             if(main&&Math.abs(main.x-x)<2&&Math.abs(main.z-z)<2)continue;
             const m=groveMask(x,z);
             if(m<.3||(r>>3)%100>=96*m||trailDistance(x,z)<2.4||home(x,z)||padClear(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z,3))continue;
-            const y=height(x,z);
+            const y=height(x,z,heightVertex);
             if(y<riverLevel+1.15||y>38)continue;
             if(typeof fishingPierClear==='function'&&fishingPierClear(x,z,y))continue;
             const patch=Math.sin(x*.05+1.3)+Math.cos(z*.043);
@@ -144,7 +198,7 @@ function createFrontier(world){
     function prop(gx,gz){
         const r=hash(gx,gz,31),x=gx*8+1+r%6,z=gz*8+1+Math.floor(r/9)%6;
         if(home(x,z)||padClear(x,z)||!within(x,z)||typeof cityPlan!=='undefined'&&cityPlan.clear(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z,3))return null;
-        const y=height(x,z),roll=Math.floor(r/19)%100;
+        const y=height(x,z,heightVertex),roll=Math.floor(r/19)%100;
         if(y<riverLevel+.12)return null;
         if(typeof fishingPierClear==='function'&&fishingPierClear(x,z,y))return null;
         const dense=groveMask(x,z);
@@ -175,11 +229,11 @@ function createFrontier(world){
     function chunk(cx,cz){
         const x=cx*size-.5,z=cz*size-.5,props=[];
         const heights=new Float32Array((size+1)**2);
-        for(let j=0;j<=size;j++)for(let i=0;i<=size;i++)heights[j*(size+1)+i]=heightVertex(x+i,z+j);
+        for(let j=0;j<=size;j++)for(let i=0;i<=size;i++)heights[j*(size+1)+i]=liveVertex(x+i,z+j);
         for(let j=0;j<4;j++)for(let i=0;i<4;i++){const p=prop(cx*4+i,cz*4+j);if(p)props.push(p);props.push(...extras(cx*4+i,cz*4+j));}
         return {cx,cz,x,z,heights,props};
     }
-    return {id:'riverside-v1',size,limit,within,home,height,mapHeight:(x,z)=>heightVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,prop,extras,propAt,collide,hash,types,grove,mushroomMount,groveMask,trailDistance,trails};
+    return {id:'riverside-v1',size,limit,within,home,ruts,height,mapHeight:(x,z)=>liveVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,prop,extras,propAt,collide,hash,types,grove,mushroomMount,groveMask,trailDistance,trails};
 }
 
 // Reprioritize from the current position, including after fast travel. Never keep
@@ -356,7 +410,43 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         clearProps(c);lands.splice(lands.indexOf(c.land),1);
         for(const mesh of [c.land,c.water])if(mesh){scene.remove(mesh);mesh.geometry.dispose();}
     });
+    let rutVersion=field.ruts.version;
+    function syncRuts(){
+        if(rutVersion===field.ruts.version)return;
+        const changes=field.ruts.changed,full=rutVersion+1!==field.ruts.version||!changes.length;
+        rutVersion=field.ruts.version;
+        const n=field.size,stride=n+1;
+        for(const c of stream.active.values()){
+            const box=field.ruts.bounds;
+            if(!full&&box&&(c.x+n<box.x0||c.z+n<box.z0||c.x>box.x1||c.z>box.z1))continue;
+            const g=c.land.geometry,pos=g.attributes.position;
+            let dirty=false;
+            function move(x,z){
+                if(x<c.x||x>c.x+n||z<c.z||z>c.z+n)return;
+                const k=(z-c.z)*stride+x-c.x,y=field.mapHeight(x,z);
+                if(c.heights[k]===Math.fround(y))return;
+                c.heights[k]=y;pos.setY(k,y);dirty=true;
+            }
+            // Shared edge nodes must change in both neighbouring chunks.
+            if(full)for(let j=0;j<=n;j++)for(let i=0;i<=n;i++)move(c.x+i,c.z+j);
+            else for(const p of changes)move(p.x,p.z);
+            if(dirty){
+                pos.needsUpdate=true;g.computeBoundingSphere();
+                // Central differences also sample across the shared chunk edge.
+                const normal=new THREE.Vector3(),normals=g.attributes.normal;
+                for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
+                    const x=c.x+i,z=c.z+j;
+                    if(!full&&box&&(x<box.x0||z<box.z0||x>box.x1||z>box.z1))continue;
+                    normal.set(field.mapHeight(x-1,z)-field.mapHeight(x+1,z),2,
+                        field.mapHeight(x,z-1)-field.mapHeight(x,z+1)).normalize();
+                    normals.setXYZ(j*stride+i,normal.x,normal.y,normal.z);
+                }
+                normals.needsUpdate=true;
+            }
+        }
+    }
     function update(x,z){
+        syncRuts();
         playerX=x;playerZ=z;stream.update(x,z);
         for(const c of stream.active.values())if(c.near!==detail(c)){clearProps(c);populate(c);break;}
     }
