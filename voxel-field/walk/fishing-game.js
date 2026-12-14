@@ -96,6 +96,7 @@ const FishingGame=(()=>{
         const $=s=>root.querySelector(s);
         const canvas=$('canvas');
         const renderer=new THREE.WebGLRenderer({canvas,antialias:true,powerPreference:'high-performance'});
+        enableLegacySkinning(THREE,renderer);
         const dpr=Math.min(window.devicePixelRatio||1,innerWidth<700?2:1.6);
         renderer.setPixelRatio(dpr);
         renderer.outputColorSpace=THREE.SRGBColorSpace;

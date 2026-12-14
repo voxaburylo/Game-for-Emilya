@@ -1,5 +1,50 @@
 'use strict';
 
+// Three r160 reads skeletons with texelFetch even in its WebGL 1 renderer.
+// On older devices sample the centres of the same four texels instead. Use
+// the real skeleton texture width, including for shared and shadow materials.
+function enableLegacySkinning(THREE,renderer){
+    if(renderer.capabilities.isWebGL2)return;
+    const chunks=THREE.ShaderChunk;
+    if(!chunks.skinning_pars_vertex.includes('BONE_MAP_WIDTH')){
+        chunks.skinning_pars_vertex=`
+            #if defined(USE_SKINNING) && __VERSION__ < 300
+                // compileAsync can prepare materials before the first draw.
+                // Direct draws below always set the actual width.
+                #ifndef BONE_MAP_WIDTH
+                    #define BONE_MAP_WIDTH 4
+                #endif
+                uniform mat4 bindMatrix;
+                uniform mat4 bindMatrixInverse;
+                uniform highp sampler2D boneTexture;
+                mat4 getBoneMatrix(const in float i){
+                    float size=float(BONE_MAP_WIDTH);
+                    float first=i*4.;
+                    vec2 uv=(vec2(mod(first,size),floor(first/size))+.5)/size;
+                    vec2 dx=vec2(1./size,0.);
+                    return mat4(texture2D(boneTexture,uv),texture2D(boneTexture,uv+dx),
+                        texture2D(boneTexture,uv+2.*dx),texture2D(boneTexture,uv+3.*dx));
+                }
+            #else
+                ${chunks.skinning_pars_vertex}
+            #endif
+        `;
+    }
+    const render=renderer.renderBufferDirect;
+    renderer.renderBufferDirect=function(camera,scene,geometry,material,object,group){
+        if(object?.isSkinnedMesh){
+            const skeleton=object.skeleton;
+            if(!skeleton.boneTexture)skeleton.computeBoneTexture();
+            const width=skeleton.boneTexture.image.width;
+            if(material.defines?.BONE_MAP_WIDTH!==width){
+                material.defines={...material.defines,BONE_MAP_WIDTH:width};
+                material.needsUpdate=true;
+            }
+        }
+        return render.call(this,camera,scene,geometry,material,object,group);
+    };
+}
+
 // Scale the drawing buffer independently of the HUD. A pixel budget matters on
 // tablets and rotated phone screens, where a fixed 2x can cost several MP/frame.
 function renderQuality(deviceRatio,mobile){
@@ -40,6 +85,7 @@ function renderQuality(deviceRatio,mobile){
 }
 
 function attachRenderQuality(renderer,host,mobile){
+    enableLegacySkinning(THREE,renderer);
     const key='riverside.graphics.v1',select=document.getElementById('graphics-mode');
     const quality=renderQuality(window.devicePixelRatio,mobile);
     let mode='auto';

@@ -137,3 +137,23 @@ test('эко-режим учитывает бюджет пикселей и пл
         assert.ok(Math.abs(q.ratio-Math.min(1,dpr,Math.sqrt(budget/(w*h))))<1e-9);
     }
 });
+
+test('WebGL 1 использует размер текстуры текущего скелета для модели и тени',()=>{
+    const lib={ShaderChunk:{skinning_pars_vertex:THREE.ShaderChunk.skinning_pars_vertex}};
+    const widths=[];
+    const render=(camera,scene,geometry,material)=>widths.push(material.defines.BONE_MAP_WIDTH);
+    const modern={capabilities:{isWebGL2:true},renderBufferDirect:render};
+    ctx.enableLegacySkinning(lib,modern);
+    assert.equal(modern.renderBufferDirect,render);
+    const legacy={capabilities:{isWebGL2:false},renderBufferDirect:render};
+    ctx.enableLegacySkinning(lib,legacy);
+    const body=new THREE.SkinnedMesh(),shared=new THREE.MeshStandardMaterial();
+    for(const count of [3,70,42]){
+        body.bind(new THREE.Skeleton(Array.from({length:count},()=>new THREE.Bone())));
+        for(const mat of [shared,new THREE.MeshDepthMaterial()]){
+            legacy.renderBufferDirect(null,null,body.geometry,mat,body,null);
+            assert.equal(widths.at(-1),body.skeleton.boneTexture.image.width);
+        }
+    }
+    assert.deepEqual(widths,[4,4,20,20,16,16]);
+});

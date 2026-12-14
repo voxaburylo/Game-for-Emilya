@@ -1,0 +1,167 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm'),path=require('node:path');
+const {load,WALK}=require('../tools/harness');
+const Three=require('../walk/three.min.js');
+const {ctx,world}=load();
+for(const f of ['turned-soil.js','earth.js','blade.js'])
+    vm.runInContext(fs.readFileSync(path.join(WALK,f),'utf8'),ctx,{filename:f});
+
+// Настоящая логика ковша и рельефа. Вместо сети, WebGL и мобильного браузера
+// достаточно пустых текстур, шарнира со стандартным ковшом и событий кнопок.
+function machine(){
+    const nodes={},keys={},store=new Map();
+    const node=()=>({style:{},setAttribute(k,v){this[k]=v;},addEventListener(type,fn){this[type]=fn;},
+        querySelector(s){return nodes[s]??=node();}});
+    ctx.document={createElement:node,head:{append(){}},body:{append(b){nodes['#'+b.id]=b;}},querySelector:()=>null};
+    ctx.addEventListener=(event,fn)=>{keys[event]=fn;};
+    ctx.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)};
+    ctx.performance=performance;
+    const THREE={...Three,TextureLoader:class{load(){return new Three.Texture();}}};
+    const earth=ctx.forestEarth(world),ground=(x,z)=>ctx.surveyHeight(world,x,z);
+    const body=new Three.Group(),arm=new Three.Group(),cup=new Three.Mesh(new Three.BoxGeometry(.8,.2,.3));
+    body.add(arm);arm.position.set(0,1.65,.38);arm.add(cup);cup.position.set(0,-1.45,2.55);
+    // Свободная полоса на лугу, исходная кромка в (-11,61).
+    const o={x:-11,z:61-2.55,yaw:0};
+    let loader=true;
+    const rig=()=>loader?{kind:'loader',node:arm,front:2.55,width:1.95}:{kind:'blade',front:2.55};
+    const b=ctx.createTractorBlade(THREE,{earth,ground,message(){},rig});
+    b.ui.show(true,o);
+    function tick(dt,dz=0,speed=dz/dt){
+        o.z+=dz;
+        body.position.set(o.x,ground(o.x,o.z),o.z);
+        b.update(dt,o,body,speed,true);
+    }
+    tick(.01);
+    return {earth,o,b,tick,nodes,keys,store,arm,tractor(owned=true){loader=false;if(owned)b.buy();b.ui.show(true,o);}};
+}
+
+test('У ковша пять рабочих ступеней и отдельное положение для перевозки',()=>{
+    const {b,nodes,keys,o,tractor}=machine();
+    assert.equal(b.quarry,false);
+    keys.keydown({code:'KeyK',preventDefault(){}});
+    assert.equal(nodes['#quarry-toggle']['aria-pressed'],'true');
+    const gauge=nodes['.gauge i'],marks=new Set([gauge.style.bottom]);
+    for(let i=1;i<=5;i++){
+        b.lower(o);marks.add(gauge.style.bottom);
+        assert.match(nodes['.level'].textContent,new RegExp(i+'/5 · слой '+i*10+' см'));
+    }
+    assert.equal(marks.size,6);
+    for(const v of marks)assert.ok(Number.isFinite(parseFloat(v)));
+    assert.ok(nodes['.down'].disabled);
+    b.stop(o);assert.equal(b.level,-1);assert.equal(b.quarry,false);
+    tractor();assert.ok(nodes['#quarry-panel'].hidden);
+    keys.keydown({code:'KeyK',preventDefault(){}});
+    assert.equal(b.quarry,false);
+});
+
+test('Все пять положений опускают зубья до расчётной высоты',()=>{
+    const {b,nodes,o,tick,earth,arm}=machine();
+    nodes['#quarry-toggle'].click();
+    // Гидравлику проверяем отдельно от осыпания породы.
+    let edge;
+    earth.bladePass=p=>{edge=p.edge;return {cut:0,carry:0};};
+    for(let i=1;i<=5;i++){
+        b.lower(o);
+        // Дать кромке пройти съезд и плавный переход на следующую глубину.
+        for(let j=0;j<(i===1?32:5);j++)tick(.05,.1);
+        for(let j=0;j<45;j++)tick(.05);
+        const lip=arm.getObjectByName('bucket').localToWorld(new Three.Vector3(0,-.12,.82));
+        assert.ok(Math.abs(ctx.surveyHeight(world,o.x,o.z+2.55)-edge-i*.1)<.001);
+        assert.ok(Math.abs(lip.y-edge)<.005);
+    }
+});
+
+test('Съезд одинаков при 15, 30 и 60 Гц, нет подкопа при пробуксовке, заднем ходе или телепорте',()=>{
+    function run(hz){
+        const {b,nodes,o,tick,earth}=machine(),cuts=[];
+        earth.bladePass=p=>{
+            assert.ok(p.quarry&&!p.fill);
+            cuts.push([p.z.toFixed(5),p.edge.toFixed(5),p.travel]);
+            return {cut:0,carry:0};
+        };
+        nodes['#quarry-toggle'].click();
+        for(let i=0;i<5;i++)b.lower(o);
+        for(let i=0;i<2*hz;i++)tick(1/hz,2/hz);
+        assert.equal(cuts.length,40);
+        for(const [z,edge,d] of cuts){
+            assert.equal(d,.1);
+            const depth=ctx.surveyHeight(world,-11,+z)-Number(edge);
+            assert.ok(Math.abs(depth-Math.min(.5,(z-61)*.18))<.015);
+        }
+        tick(1/hz,0,3);tick(1/hz,-.4);tick(1/hz,5);
+        assert.equal(cuts.length,40);
+        earth.bladeFree=()=>false;tick(1/hz,.3);
+        assert.equal(cuts.length,40);
+        return cuts;
+    }
+    const reference=run(60);
+    assert.deepEqual(run(15),reference);assert.deepEqual(run(30),reference);
+});
+
+test('С осыпанием вала объём среза на одной траектории отличается менее чем на 1%',()=>{
+    function run(hz){
+        const {b,nodes,o,tick,earth}=machine();
+        nodes['#quarry-toggle'].click();
+        for(let i=0;i<5;i++)b.lower(o);
+        const pass=earth.bladePass;
+        let volume=0;
+        earth.bladePass=options=>{const r=pass(options);volume+=r.cut;return r;};
+        for(let i=0;i<4*hz;i++)tick(1/hz,2/hz);
+        return volume;
+    }
+    const reference=run(60);
+    assert.ok(reference>1);
+    for(const hz of [15,30])assert.ok(Math.abs(run(hz)-reference)<reference*.01);
+});
+
+test('Повторные проходы углубляют карьер, гружёный ковш сохраняется отдельно от отвала',()=>{
+    const {b,nodes,o,tick,earth,tractor,store}=machine();
+    nodes['#quarry-toggle'].click();
+    for(let i=0;i<5;i++)b.lower(o);
+    const depths=[];
+    for(let pass=0;pass<4;pass++){
+        for(let i=0;i<80;i++)tick(.05,.1);
+        for(let i=0;i<80;i++)tick(.05,-.1);
+        depths.push(earth.quarryAt(-11,65).depth);
+    }
+    assert.ok(depths[0]>.2&&depths.at(-1)>.75,depths.join(', '));
+    assert.equal(b.carry,1);
+    b.stop(o);
+    tractor();b.lower(o);b.stop(o);
+    assert.equal(JSON.parse(store.get('riverside.walk.blade.v1')).carry,1);
+});
+
+test('Выгрузка останавливается у запретной зоны и сохраняет остаток',()=>{
+    const {b,nodes,o,tick,earth,store}=machine();
+    nodes['#quarry-toggle'].click();b.lower(o);
+    for(let i=0;i<24;i++)tick(.05,.1);
+    const amount=b.carry;
+    assert.ok(amount>.05);
+    let placed=0;
+    earth.dumpBlade=(x,z,volume)=>{placed+=volume;return volume;};
+    b.dump(o);
+    assert.equal(b.level,-1);
+    for(let i=0;i<60&&!placed;i++)tick(.05);
+    assert.ok(placed>0&&placed<amount);
+    earth.bladeFree=()=>false;tick(.05);
+    assert.equal(b.debug.pour,false);
+    assert.ok(Math.abs(b.carry+placed-amount)<1e-6);
+    assert.equal(JSON.parse(store.get('riverside.walk.blade.v1')).carry,b.carry);
+    earth.bladeFree=()=>true;b.dump(o);
+    for(let i=0;i<60;i++)tick(.05);
+    assert.ok(Math.abs(placed-amount)<1e-6);assert.equal(b.carry,0);
+});
+
+test('После пересадки в трактор без отвала насыпь продолжает оседать',()=>{
+    const {b,nodes,o,tick,earth,tractor}=machine();
+    nodes['#quarry-toggle'].click();
+    b.lower(o);tick(.25,.5,2);
+    assert.match(nodes['.level'].textContent,/7 км.ч/);
+    b.stop(o);tractor(false);
+    earth.dumpBlade(-11,65,2,1);
+    const before=earth.gradeOffset(-11,65);
+    for(let i=0;i<60;i++)tick(1/60);
+    assert.ok(earth.gradeOffset(-11,65)<before-.1);
+});

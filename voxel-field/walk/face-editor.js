@@ -170,6 +170,7 @@ async function editResidentFace(id,name){
     };
     try{
         renderer=new THREE.WebGLRenderer({antialias:true,alpha:false,powerPreference:'low-power'});
+        enableLegacySkinning(THREE,renderer);
         renderer.setSize(288,304,false);
         const gltf=await new THREE.GLTFLoader().loadAsync('models/'+id+'.glb');model=gltf.scene;
         if(!dialog.open){disposeModel(model);return result;}
