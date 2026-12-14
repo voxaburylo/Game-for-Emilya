@@ -14,7 +14,15 @@ from playwright.sync_api import sync_playwright
 HERE = Path(__file__).resolve().parent
 DEVICES = {"phone": (393, 740, 3), "phone2": (390, 844, 2), "pc": (1920, 1080, 1)}
 # Resident x/z, yaw, pitch, zoom, in walk.js units.
-VIEWS = {"river": [-4, 42, .24, .23, .60], "meadow": [-17, 31, -1.17, .22, .58]}
+# Optional camera and target for inspecting details without obstacles in front.
+VIEWS = {
+    "river": [-4, 42, .24, .23, .60],
+    "meadow": [-17, 31, -1.17, .22, .58],
+    "oak": [-4, 42, .24, .23, .60, [1, 6.35, 50, -5, 8.35, 53]],
+    "reeds": [-4, 42, .24, .23, .60, [-3.35, 5.7, 36.55, -2, 5.45, 39]],
+    "stone": [-4, 42, .24, .23, .60, [-3.24, 5.33, 36.25, -3, 4.75, 38]],
+    "grove": [-17, 31, -1.17, .22, .58, [-22, 9.1, 33, -29, 11.25, 36]],
+}
 SETUP = """
     let seed = 19;
     Math.random = () => ((seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296);
@@ -37,6 +45,16 @@ def instrument(root):
     first = 'frame(performance.now());'
     if not loop or end.count(first) != 1:
         raise RuntimeError("walk.js changed. Check the 3D frame hook.")
+    marker = 'sightTarget.value.set(fc.x,'
+    if start.count(marker) != 1:
+        raise RuntimeError("Check the detail camera hook in walk.js")
+    start = start.replace(marker, """if (detailCamera) {
+            const [x, y, z, tx, ty, tz] = detailCamera;
+            camera.position.set(x, y, z);
+            camera.lookAt(tx, ty, tz);
+            camera.updateMatrixWorld();
+        }
+        """ + marker)
     return start + end.replace(first, (HERE / 'view.js').read_text())
 
 
@@ -57,6 +75,9 @@ def validate(state, viewport, device, args, name):
     if args.webgl1 and not state['webgl'].startswith('WebGL 1'):
         errors.append('Expected WebGL 1')
     if args.compare:
+        expected_coverage = state['webgl'].startswith('WebGL 2') and state['samples'] > 1
+        if state['treeCoverage'] != expected_coverage:
+            errors.append('Leaf coverage does not match WebGL multisampling')
         if state['terrain']['samplerCount'] > 16:
             errors.append('Terrain requires more than 16 fragment texture units')
         if state['readout'] is None:
