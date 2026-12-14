@@ -37,6 +37,7 @@ async function loadForestActor(type, height, model=type, look=null) {
     }
     if(!person)({scene,animations}=await new THREE.GLTFLoader().loadAsync('models/'+model+'.glb'));
     if(type==='resident'){
+        if(!person){refineResident(scene,model);finishResidentCards(scene);}
         const extra=await ResidentMotions.clips(animations.find(c=>c.name==='Idle'),animations.find(c=>c.name==='Sit_Chair_Idle'));
         animations=[...animations,...extra.filter(c=>!animations.some(a=>a.name===c.name))];
     }
@@ -79,11 +80,12 @@ async function loadForestActor(type, height, model=type, look=null) {
             ResidentFace.prepare(scene,model)?.apply(face,sheet,images);
         }
     }
+    if(type==='resident'&&!person)lightResidentFace(scene);
     const expression=type==='resident'&&!person&&typeof residentExpressions==='function'?residentExpressions(scene):null;
     scene.scale.setScalar(scale);
     scene.position.y=-box.min.y*scale;
     scene.rotation.y=Math.PI;
-    const contactBones=type==='resident'?['hips','thighl','shinl','footl','thighr','shinr','footr','upperarmr','lowerarmr','handr','upperarml','lowerarml','handl','neck'].filter(n=>joints[n]).map(n=>({
+    const contactBones=type==='resident'?['hips','thighl','shinl','footl','thighr','shinr','footr','upperarmr','lowerarmr','handr','upperarml','lowerarml','handl','spine','neck'].filter(n=>joints[n]).map(n=>({
         bone:joints[n],position:new THREE.Vector3(),rotation:new THREE.Quaternion()
     })):[];
     let restoreContacts=false;
@@ -99,7 +101,9 @@ async function loadForestActor(type, height, model=type, look=null) {
     let gesture=null;
     const gestureFn=n=>{const a=actions.get(clips[n]);if(!a)return false;const c=a.getClip();gesture={name:n,left:c.userData&&c.userData.loop?Math.max(3.5,c.duration):c.duration};return true;};
     if(life)life.gesture=gestureFn;
-    return {body,joints,life,height,morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false){
+    let grip;
+    return {body,joints,life,height,model,get grip(){return grip??=residentGrip(joints);},morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false){
+        grip?.restore();
         if(restoreContacts)for(const b of contactBones){
             b.bone.position.copy(b.position);b.bone.quaternion.copy(b.rotation);
         }
@@ -143,6 +147,7 @@ async function loadForestActor(type, height, model=type, look=null) {
         }
         mixer.update(dt);expression?.update(dt);
         restoreContacts=keepPose||name==='chop'||name==='harvest'||name==='plant'||name==='dig';
+        grip?.restore();
         if(restoreContacts)for(const b of contactBones){
             b.position.copy(b.bone.position);b.rotation.copy(b.bone.quaternion);
         }
@@ -151,6 +156,100 @@ async function loadForestActor(type, height, model=type, look=null) {
             life.apply(dt,w(actions.get(clips.idle)),w(walkA)+w(runA));
         }
     }};
+}
+
+function residentGrip(joints){
+    const {rodgripr,rodguider,toolright}=joints;
+    if(!rodgripr||!rodguider||!toolright||!joints.handl||!joints.handr)return null;
+    const vec=()=>new THREE.Vector3(),quat=()=>new THREE.Quaternion();
+    const basis=new THREE.Matrix4(),x=vec(),y=vec(),z=vec(),offset=vec(),rotation=quat();
+    const hands={},active=[];
+    function makeHand(side){
+        const sign=side==='r'?1:-1,hand=joints['hand'+side];
+        const origin=rodgripr.position.clone();
+        y.subVectors(rodguider.position,origin).normalize();
+        x.subVectors(toolright.position,origin);
+        x.addScaledVector(y,-x.dot(y)).normalize();
+        origin.x*=sign;y.x*=sign;x.y*=sign;x.z*=sign;
+        const frame=quat().setFromRotationMatrix(basis.makeBasis(x,y,z.crossVectors(x,y)));
+        const inverse=frame.clone().invert();
+        const upper=joints['upperarm'+side],lower=joints['lowerarm'+side];
+        const digits=['thumb','index','middle','ring','pinky'];
+        const bones=digits.flatMap(d=>[1,2,3].map(i=>joints[d+i+side]));
+        const saved=[upper,lower,hand,...bones].filter(Boolean).map(bone=>({bone,q:quat()}));
+        let dirty=false;
+        function begin(){
+            if(dirty)return;
+            for(const b of saved)b.q.copy(b.bone.quaternion);
+            dirty=true;active.push(restore);
+        }
+        function restore(){
+            for(const b of saved)b.bone.quaternion.copy(b.q);
+            dirty=false;
+        }
+        // Directions of the three phalanges in the palm frame. Oppose the
+        // thumb, stagger the fingertips and give thinner handles a tighter curl.
+        function pose(slim){
+            const targets=[];
+            for(let d=0;d<digits.length;d++){
+                const directions=d===0?[[.76,.13,1],[-.08,-.14,1],[-.55,-.3,1]]:
+                    [[.04+slim*.21,(2-d)*.09,1],[1,0,(d===4?.03:-.16)-slim*.32],
+                        [d===4?.67:.32,-.07,-1]];
+                let parent=quat();
+                for(let i=0;i<3;i++){
+                    const base=d*3,bone=bones[base+i],next=bones[base+Math.min(i+1,2)];
+                    if(!bone||!next)continue;
+                    const dir=vec().fromArray(directions[i]);dir.x*=sign;
+                    const absolute=quat().setFromUnitVectors(next.position.clone().normalize(),dir.normalize().applyQuaternion(frame));
+                    targets.push({bone,q:parent.invert().multiply(absolute)});
+                    parent=absolute;
+                }
+            }
+            return targets;
+        }
+        const round=pose(0),thin=pose(1);
+        function close(weight=1,slim=false){
+            if(weight<=0)return;
+            begin();
+            for(const {bone,q} of slim?thin:round)bone.quaternion.slerp(q,weight);
+        }
+        function point(out){return hand.localToWorld(out.copy(origin));}
+        // The middle knuckle gives the anatomical direction of the hand.
+        const middle=joints['middle1'+side],forearm=vec(),knuckles=vec(),wrist=vec(),roll=quat();
+        // Project the approach onto the plane normal to the shaft, then
+        // solve to the palm centre. fitLimb preserves the new wrist rotation.
+        function reach(target,axis,approach,pole,weight=1){
+            if(weight<=0||!upper||!lower)return;
+            y.copy(axis).normalize();x.crossVectors(y,approach);
+            if(x.lengthSq()<1e-8)return;
+            begin();
+            x.normalize();z.crossVectors(x,y);
+            rotation.setFromRotationMatrix(basis.makeBasis(x,y,z)).multiply(inverse);
+            const local=hand.parent.getWorldQuaternion(working).invert().multiply(rotation);
+            hand.quaternion.slerp(local,weight);
+            const delta=point(offset).sub(target).multiplyScalar(-weight);
+            fitLimb(upper,lower,hand,delta,pole);
+            if(!middle)return;
+            wrist.setFromMatrixPosition(hand.matrixWorld);
+            forearm.setFromMatrixPosition(lower.matrixWorld).sub(wrist).normalize().negate();
+            knuckles.copy(middle.position).transformDirection(hand.matrixWorld);
+            // Signed bend around the handle. Fade with the grip, correcting
+            // at most 15 degrees even when the forearm crosses the shaft.
+            const angle=.26*weight*knuckles.cross(forearm).dot(y);
+            if(Math.abs(angle)<.001)return;
+            // Preserve the current contact point during pickup and release.
+            // Convert the world-space handle axis to the parent bone frame.
+            const pivot=knuckles.copy(origin).applyMatrix4(hand.matrixWorld);
+            y.applyQuaternion(lower.getWorldQuaternion(working).invert());
+            hand.quaternion.premultiply(roll.setFromAxisAngle(y,angle));
+            fitLimb(upper,lower,hand,pivot.sub(point(offset)),pole);
+        }
+        const working=quat();
+        return {point,reach,close};
+    }
+    for(const side of ['r','l'])hands[side]=makeHand(side);
+    hands.restore=()=>{while(active.length)active.pop()();};
+    return hands;
 }
 
 function fishingRod(){
@@ -199,36 +298,36 @@ function makeCatchFish(){
     fish.userData.coat=coat;return fish;
 }
 
-// Apply contact offsets to the articulated chains after sampling the gardening clip.
-// Keep the animation's bend plane and the orientation of the ankle or wrist.
-function aimLimb(bone,from,to){
-    const q=()=>new THREE.Quaternion();
-    if(from.lengthSq()<1e-8||to.lengthSq()<1e-8)return;
-    const world=bone.getWorldQuaternion(q()),parent=bone.parent.getWorldQuaternion(q());
-    const delta=q().setFromUnitVectors(from.normalize(),to.normalize());
-    bone.quaternion.copy(parent.invert().multiply(delta).multiply(world));
-    bone.updateWorldMatrix(false,true);
-}
-function fitLimb(a,b,c,offset,pole=null){
+// Reuse the same two-bone solver for driving, gardening and riding.
+const fitLimb=(()=>{
     const v=()=>new THREE.Vector3(),q=()=>new THREE.Quaternion();
-    if(offset.lengthSq()<1e-8)return;
-    const start=a.getWorldPosition(v()),mid=b.getWorldPosition(v()),end=c.getWorldPosition(v());
-    const endRotation=c.getWorldQuaternion(q()),target=end.clone().add(offset);
-    const upper=mid.clone().sub(start),lower=end.clone().sub(mid),line=target.clone().sub(start);
-    const lenA=upper.length(),lenB=lower.length();
-    const d=Math.max(Math.abs(lenA-lenB)+.0001,Math.min(lenA+lenB-.0001,line.length()));
-    line.normalize();
-    const along=(lenA*lenA-lenB*lenB+d*d)/(2*d);
-    const bend=(pole||upper).clone();
-    bend.addScaledVector(line,-bend.dot(line));
-    if(bend.lengthSq()<1e-8)return;
-    const elbow=start.clone().addScaledVector(line,along).addScaledVector(bend.normalize(),Math.sqrt(Math.max(0,lenA*lenA-along*along)));
-    aimLimb(a,upper,elbow.clone().sub(start));
-    const joint=b.getWorldPosition(v());
-    aimLimb(b,c.getWorldPosition(v()).sub(joint),target.sub(joint));
-    c.quaternion.copy(c.parent.getWorldQuaternion(q()).invert().multiply(endRotation));
-    c.updateWorldMatrix(false,true);
-}
+    const start=v(),mid=v(),end=v(),target=v(),line=v(),upper=v(),lower=v(),bend=v(),elbow=v();
+    const world=q(),parent=q(),delta=q(),endRotation=q();
+    function aim(bone,from,to){
+        if(from.lengthSq()<1e-8||to.lengthSq()<1e-8)return;
+        bone.getWorldQuaternion(world);bone.parent.getWorldQuaternion(parent);
+        delta.setFromUnitVectors(from.normalize(),to.normalize());
+        bone.quaternion.copy(parent.invert().multiply(delta).multiply(world));
+    }
+    return function fitLimb(a,b,c,offset,pole=null){
+        if(offset.lengthSq()<1e-8)return;
+        a.getWorldPosition(start);b.getWorldPosition(mid);c.getWorldPosition(end);
+        c.getWorldQuaternion(endRotation);target.copy(end).add(offset);
+        upper.subVectors(mid,start);lower.subVectors(end,mid);line.subVectors(target,start);
+        const lenA=upper.length(),lenB=lower.length();
+        const d=Math.max(Math.abs(lenA-lenB)+.0001,Math.min(lenA+lenB-.0001,line.length()));
+        line.normalize();
+        const along=(lenA*lenA-lenB*lenB+d*d)/(2*d);
+        bend.copy(pole||upper).addScaledVector(line,-(pole||upper).dot(line));
+        if(bend.lengthSq()<1e-8)return;
+        elbow.copy(line).multiplyScalar(along).addScaledVector(bend.normalize(),Math.sqrt(Math.max(0,lenA*lenA-along*along)));
+        aim(a,upper,elbow);
+        b.getWorldPosition(mid);c.getWorldPosition(end);
+        aim(b,end.sub(mid),target.sub(mid));
+        c.quaternion.copy(c.parent.getWorldQuaternion(parent).invert().multiply(endRotation));
+        c.updateWorldMatrix(false,true);
+    };
+})();
 
 function fitGardenContacts(actor,job,t,ground){
     const joints=actor.joints;

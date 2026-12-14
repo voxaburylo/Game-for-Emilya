@@ -16,7 +16,7 @@ const context=vm.createContext({
     }
 });
 context.self=context;
-for(const file of ['gltf-loader.js','actors.js','anim-layers.js','ride.js']){
+for(const file of ['gltf-loader.js','resident-surface.js','actors.js','anim-layers.js','ride.js']){
     vm.runInContext(read(file).toString(),context,{filename:file});
 }
 // В Node нет декодера изображений браузера. Для проверки скелета достаточно пустой текстуры.
