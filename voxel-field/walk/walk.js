@@ -869,6 +869,7 @@ ${paint.bedShader}
     water.rotation.x=-Math.PI/2; water.position.set(vx0+(valley.width-1)/2,riverLevel,vz0+(valley.depth-1)/2); scene.add(water);
     if(typeof createFishingPiers==='function')globalThis.fishingPiers=createFishingPiers(THREE,scene,world);
     const waterVerts=water.geometry.getAttribute('position');
+    const updateWaterCells=riverCoverage(water.geometry,valley);
     let shoreRevision=null;
     function updateShore(){
         if(shoreRevision===earth.terrainRevision)return;
@@ -882,6 +883,7 @@ ${paint.bedShader}
             color.setXYZW(i,tint.r,tint.g,tint.b,riverAlpha(depthHere));
             bed.setX(i,gap);
         }
+        updateWaterCells(bed,earth);
         bed.needsUpdate=color.needsUpdate=true;
     }
     water.geometry.setAttribute('color',new THREE.BufferAttribute(new Float32Array(waterVerts.count*4),4));
@@ -1911,7 +1913,9 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     function frame(now) {
         // The browser flags loss before it dispatches webglcontextlost.
         if(lost||gl.isContextLost())return;
-        const dt=last?clamp((now-last)/1000,0,.15):0;last=now;elapsed+=dt;fieldWind.update(elapsed);
+        // Physics caps its integration step. Measure rendering with the real interval.
+        const frameTime=last?(now-last)/1000:0;
+        const dt=clamp(frameTime,0,.15);last=now;elapsed+=dt;fieldWind.update(elapsed);
         syncPanelButton();updateWallView();furniture.update(dt,resident.position,currentLevel);updateBuildCamera(dt);roofs.update();net.update(dt);family?.update(dt);farm.update(dt,resident.position);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
         const f=garden.building||city.busy||freeCam?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
@@ -2242,16 +2246,17 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(rewardPoint.z<1)globalThis.Mood?.place((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2);else globalThis.Mood?.place(NaN,NaN);
         updateBuiltGrid();
         walker.value.copy(p);ambience.update(dt,elapsed,p,driving||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);followSun(freeCam?camFocus:p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
-        // Карта и рыбалка рисуют собственную сцену. Их кадры не влияют на качество основного мира.
-        const worldPaused=!!document.querySelector('#district-map[open], #school[open]')||!!globalThis.FishingGame?.active;
-        graphics.pace(dt,worldPaused);
+        // Пока рыбалка загружается, мир остаётся в кадре с прежней чёткостью.
+        const coverState=worldOverlay();
+        const worldPaused=coverState==='covered';
+        graphics.pace(frameTime,!!coverState);
         if(!worldPaused)renderer.render(scene,camera);
         requestAnimationFrame(frame);
     }
     // Build the video card's programs and copy the pictures now, behind the loading
     // screen, instead of freezing the first seconds of play (gpu-warm.js).
     if(lost)return;
-    const gpuWarm=createGpuWarm(THREE,renderer,scene,camera);
+    const gpuWarm=createGpuWarm(THREE,renderer,scene,camera,worldOverlay);
     stage.textContent='Готовим картинку…';
     camera.updateMatrixWorld();await gpuWarm.now();
     if(lost)return;

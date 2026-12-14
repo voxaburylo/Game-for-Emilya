@@ -94,7 +94,9 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
         fast=seconds/frames<1/(ultra?50:40)?fast+1:0;
         // Battery-saving modes can cap the display at 30 Hz. Restore the
         // regular floor cautiously there, without probing higher scales.
-        recovered=scale<floor&&seconds/frames<1/29?recovered+1:0;
+        // One streaming hitch must not restart recovery every few seconds.
+        // Keep a limit on total elapsed time too, including the worst frame.
+        recovered=scale<floor&&typical<1/29&&seconds/frames<1/28?recovered+1:0;
         const step=Math.min(.125,ceiling*.09);
         if(overloaded>=2&&minimum<floor){
             scale=Math.max(minimum,scale-2*step);
@@ -128,6 +130,13 @@ function sceneResolution(renderer,host,mobile,mode){
     resize();
     return {resize,reset:quality.reset,get mode(){return mode;},ultra:limits.enhanced,
         pace(dt){quality.sample(dt);return apply();}};
+}
+
+// During the fishing zoom the world is still visible. Its resolution should
+// ignore both the resource loading and the frames of the other scene.
+function worldOverlay(){
+    if(globalThis.FishingGame?.active||document.querySelector('#district-map[open], #school[open]'))return 'covered';
+    return globalThis.FishingGame?.open_?'loading':null;
 }
 
 function attachRenderQuality(renderer,host,mobile){

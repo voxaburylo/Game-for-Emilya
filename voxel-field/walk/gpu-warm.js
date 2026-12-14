@@ -26,7 +26,7 @@ if(typeof THREE!=='undefined'&&THREE.GLTFLoader&&!THREE.GLTFLoader.prototype.par
     THREE.GLTFLoader.prototype.parse.__noLights=true;
 }
 
-function createGpuWarm(THREE,renderer,scene,camera){
+function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
     const seenTex=new WeakSet(),seenMat=new WeakSet();
     function texturesOf(material,out){
         for(const key in material){
@@ -82,7 +82,7 @@ function createGpuWarm(THREE,renderer,scene,camera){
     // pictures are copied a few at a time.
     let busy=false;
     function background(){
-        if(busy||document.hidden||renderer.getContext().isContextLost())return;
+        if(busy||document.hidden||suspended()||renderer.getContext().isContextLost())return;
         busy=true;
         compile(3000).finally(()=>{busy=false;});
         upload(freshTextures(),3,512*512);

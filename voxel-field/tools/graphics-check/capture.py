@@ -62,6 +62,16 @@ def validate(state, viewport, device, args, name):
         if state['readout'] is None:
             errors.append('Missing graphics size in menu')
         before = json.loads((args.compare / name.with_suffix('.json').name).read_text())
+        if 'grass' in before:
+            grass = state['grass']
+            if (grass['hash'], grass['count']) != (before['grass']['hash'], before['grass']['count']):
+                errors.append('Changed grass layout')
+            if grass['uploads'] and grass['bytes'] > grass['count'] * 21 * 4:
+                errors.append('Uploaded inactive grass instances')
+            if not 0 < state['waterTriangles'] <= before['waterTriangles']:
+                errors.append('Unexpected water coverage')
+        if bool(state.get('simulated')) != bool(before.get('simulated')):
+            errors.append('Mismatched quality timeline')
         for key in ('player', 'camera', 'orientation', 'fov', 'viewport', 'dpr', 'mode'):
             if state[key] != before[key]:
                 errors.append(f'Baseline mismatch in {key}')
@@ -115,6 +125,8 @@ def capture(browser, args, origin, script, device):
         prefix = f'{device}-{args.mode}'
         toggle.click()
 
+        simulated = page.evaluate('simulateRecovery()') if args.recovery else None
+
         def snapshot(view, suffix='', viewport=None):
             viewport = viewport or [width, height]
             if suffix:
@@ -132,7 +144,7 @@ def capture(browser, args, origin, script, device):
                 errors.append('Cannot return to the 3D world')
             page.screenshot(path=name.with_suffix('.png'), scale='device',
                             style='body > :not(#scene) { visibility: hidden !important }')
-            state.update(browser=browser.version, errors=errors, blockedOrigins=sorted(blocked))
+            state.update(simulated=simulated, browser=browser.version, errors=errors, blockedOrigins=sorted(blocked))
             validate(state, viewport, device, args, name)
             name.with_suffix('.json').write_text(json.dumps(state, indent=2) + '\n')
             if errors:
@@ -155,9 +167,12 @@ def main():
     parser.add_argument('--mode', default='auto', choices=['eco', 'auto', 'high', 'ultra'])
     parser.add_argument('--views', choices=VIEWS, nargs='+', default=['river'])
     parser.add_argument('--webgl1', action='store_true', help='Force the WebGL 1 fallback')
+    parser.add_argument('--recovery', action='store_true', help='Simulate a slowdown and 30 Hz with rare stalls')
     parser.add_argument('--rotate', action='store_true', help='Check landscape and return on the phone')
     parser.add_argument('--compare', type=Path, help='Check camera alignment against a capture directory')
     args = parser.parse_args()
+    if args.recovery and args.mode != 'auto':
+        parser.error('The recovery scenario uses Auto')
     if args.compare and args.compare.resolve() == args.output.resolve():
         parser.error('Choose a distinct output directory for comparison')
     args.output.mkdir(parents=True, exist_ok=True)

@@ -157,6 +157,48 @@ test('После сильной просадки на телефоне с огр
     assert.equal(q.ratio,1.75);
 });
 
+test('Авто выходит из аварийного разрешения при 30 Гц с редкими задержками подгрузки',()=>{
+    function recover(fps,period){
+        const q=renderQuality(3,true,capable);
+        q.configure('auto',393,740);
+        feed(q,12,18);
+        assert.equal(q.ratio,1.25);
+        for(let i=1;i<=fps*60;i++)q.sample(i%period===0?.1:1/fps);
+        return q.ratio;
+    }
+    assert.equal(recover(30,120),1.75);
+    assert.equal(recover(26,120),1.25);
+    assert.equal(recover(30,30),1.25);
+});
+
+test('Переход к рыбалке сохраняет кадр мира и останавливает фоновую подготовку до возврата',async()=>{
+    let dialog='',compiles=0,visits=0;
+    const fishing={open_:true,active:false};
+    const ctx=load({FishingGame:fishing,document:{querySelector:s=>dialog&&s.includes(dialog)},
+        performance,setTimeout:()=>0});
+    vm.runInContext(fs.readFileSync(path.join(WALK,'gpu-warm.js'),'utf8'),ctx);
+    const renderer={getContext:()=>({isContextLost:()=>false}),compileAsync:async()=>{compiles++;}};
+    const warm=ctx.createGpuWarm({},renderer,{traverse(){visits++;}},{},ctx.worldOverlay);
+    async function tick(){
+        warm.background();
+        await new Promise(resolve=>setImmediate(resolve));
+        return [compiles,visits];
+    }
+    assert.deepEqual(await tick(),[0,0]);
+    assert.equal(ctx.worldOverlay(),'loading');
+    fishing.active=true;
+    assert.equal(ctx.worldOverlay(),'covered');
+    assert.deepEqual(await tick(),[0,0]);
+    fishing.active=fishing.open_=false;
+    for(dialog of ['#school[open]','#district-map[open]']){
+        assert.equal(ctx.worldOverlay(),'covered');
+        assert.deepEqual(await tick(),[0,0]);
+    }
+    dialog='';
+    assert.equal(ctx.worldOverlay(),null);
+    assert.deepEqual(await tick(),[1,1]);
+});
+
 test('WebGL 1 сохраняет матрицы анимации при переходе через границу строки текстуры',()=>{
     const T=require('../walk/three.min.js');
     // Patch a private copy so this test can never change the WebGL 2 renderer.

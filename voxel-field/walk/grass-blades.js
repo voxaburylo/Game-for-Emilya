@@ -71,7 +71,8 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(capacity*3),3);
     mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
-    mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.count=0;scene.add(mesh);
+    const streams=[mesh.instanceMatrix,mesh.instanceColor,reaches];
+    mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.count=0;mesh.visible=false;scene.add(mesh);
     const hash=(i,j,n)=>{let v=Math.imul(i,73856093)^Math.imul(j,19349663)^Math.imul(n,83492791);v=Math.imul(v^v>>>13,1274126177);return ((v^v>>>16)>>>0)/4294967296;};
     // allow() is asked once per square metre and remembered.
     const allowCache=new Map();
@@ -134,7 +135,15 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
                 r[n*2]=a[o+19];r[n*2+1]=a[o+20];n++;
             }
         }
-        mesh.count=n;reaches.needsUpdate=true;mesh.instanceMatrix.needsUpdate=true;mesh.instanceColor.needsUpdate=true;
+        mesh.count=n;mesh.visible=n>0;
+        // Each layout replaces the active prefix, even if several run before
+        // the next render. Three.js counts components, not instances or bytes.
+        for(const attr of streams){
+            attr.clearUpdateRanges();
+            if(!n)continue;
+            attr.addUpdateRange(0,n*attr.itemSize);
+            attr.needsUpdate=true;
+        }
     }
     function layout(px,pz){
         centre.value.set(px,0,pz);

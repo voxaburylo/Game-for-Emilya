@@ -126,6 +126,39 @@ const riverRippleShader=`
     }
 `;
 
+// Keep shoreline triangles in their original order. Wave crests (0.044 m
+// plus six simultaneous 0.16 m disturbances) and the foam band fit in 1.25 m.
+// The land below an edited cell can dip between its four one-metre corners.
+function riverCoverage(geometry,valley){
+    const columns=valley.width-1,rows=valley.depth-1;
+    const index=geometry.index,original=index.array.slice();
+    const edited=new Uint8Array(columns*rows);
+    function mark(point){
+        const x=point.x-valley.x+.5,z=point.z-valley.z+.5;
+        for(let j=Math.max(0,Math.ceil(z)-1);j<=z&&j<rows;j++)
+            for(let i=Math.max(0,Math.ceil(x)-1);i<=x&&i<columns;i++)
+                edited[j*columns+i]=1;
+    }
+    return function update(bed,earth){
+        edited.fill(0);
+        for(const k of earth.graded)mark(earth.coords(k));
+        for(const k of earth.changed)mark(earth.coords(k));
+        const gap=bed.array;
+        let used=0;
+        for(let j=0,cell=0;j<rows;j++)for(let i=0;i<columns;i++,cell++){
+            const a=j*(columns+1)+i,b=a+columns+1;
+            if(!edited[cell]&&gap[a]<-1.25&&gap[a+1]<-1.25&&gap[b]<-1.25&&gap[b+1]<-1.25)continue;
+            for(let t=0;t<6;t++)index.array[used++]=original[6*cell+t];
+        }
+        geometry.setDrawRange(0,used);
+        index.clearUpdateRanges();
+        if(used){
+            index.addUpdateRange(0,used);
+            index.needsUpdate=true;
+        }
+    };
+}
+
 // The same wave field drives the mesh, flotation and hit testing. Transient
 // disturbances propagate outwards from a splash and decay in time and distance.
 function riverSurface() {
