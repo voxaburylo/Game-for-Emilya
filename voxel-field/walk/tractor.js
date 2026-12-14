@@ -900,7 +900,7 @@ body.driving #pad{display:none}
 body.driving #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 70px + clamp(64px,12.5vmin,100px)*1.75)}
 body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 52px)}
 @media(max-height:460px){body.driving #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 44px);max-width:40vw}}
-#tractor-speed[hidden]{display:none}
+#tractor-speed[hidden],body:has(#life-menu[open],dialog[open],#hero-panel:not([hidden]),#goals-panel:not([hidden])) #tractor-speed{display:none}
 #tractor-dialog{border:0;border-radius:16px;padding:0;width:min(420px,94vw);background:#fbfaf3;color:#24302a}
 #tractor-dialog::backdrop{background:#14231bcc}
 #tractor-dialog header{position:static!important;display:flex;align-items:center;gap:8px;padding:12px 12px 6px 16px;background:none!important;box-shadow:none!important}
@@ -916,7 +916,8 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     const pins=[];   // круглые значки над машиной (вместо кнопок сверху экрана)
     const speedo=document.createElement('div');speedo.id='tractor-speed';speedo.hidden=true;document.body.append(speedo);
     const readout=document.createElement('span'),range=document.createElement('button');
-    range.type='button';range.textContent='Пониженная';range.setAttribute('aria-pressed','false');
+    range.id='tractor-range';range.type='button';range.textContent='Пониженная';range.setAttribute('aria-pressed','false');
+    range.setAttribute('aria-keyshortcuts','L');
     range.title='Пониженная передача для глубокой колеи (L)';
     speedo.append(readout,range);
     function shiftRange(on){
@@ -986,6 +987,10 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         // Табличка клавиш — только первые 8 секунд за рулём, потом не загораживает игру.
         clearTimeout(keyHelpTimer);if(!keyHelp.hidden)keyHelpTimer=setTimeout(()=>{keyHelp.hidden=true;},8000);
         blade?.ui.show(driving&&!rear.active&&!T.tipper,cur);
+        // Под передним ковшом низ экрана занимает панель карьера.
+        const panel=T.loader?digUI.tools:speedo;
+        if(range.parentElement!==panel)panel.append(range);
+        range.hidden=rear.active;
         digUI.clear();digUI.sync();
         keyHelp.querySelectorAll('.blade-key').forEach(n=>n.hidden=T.tipper||!blade?.usable||n.classList.contains('loader-key')&&!T.loader);
         const tool=T.loader?'ковш':'лопату';

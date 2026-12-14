@@ -19,7 +19,7 @@ function createBackhoeControls({rear,toggle,truck,transfer,unload,read}){
 #rear-truck span{white-space:pre-line}
 #dig-tools button svg{width:21px;height:21px;fill:currentColor}
 #dig-pad button:active,#dig-pad .pressed,#dig-tools button:active{transform:translateY(2px);background:#ffda85}
-#dig-tools .accent,#dig-pad .accent{background:#ffcf69;color:#432f12}
+#dig-tools #tractor-range[aria-pressed=true],#dig-tools .accent,#dig-pad .accent{background:#ffcf69;color:#432f12}
 #dig-tools button:disabled,#dig-pad button:disabled{opacity:.6}
 #dig-pad .dig-stick{display:grid;grid-template-columns:repeat(3,var(--unit));grid-template-rows:repeat(3,var(--unit));
   background:#15372ed9;border-radius:24px;padding:3px;gap:2px;pointer-events:auto}
@@ -145,5 +145,5 @@ body:has(#dig-pad:not([hidden])) :is(#tractor-speed,#tractor-keys,#tractor-drive
         const keys=new Set(held.values()),axis=(a,b)=>Number(keys.has(a))-Number(keys.has(b));
         rear.update(dt,{swing:axis('left','right'),extend:axis('out','in'),lift:axis('up','down'),curl:axis('close','open')});
     }
-    return {sync,update,clear};
+    return {sync,update,clear,tools};
 }
