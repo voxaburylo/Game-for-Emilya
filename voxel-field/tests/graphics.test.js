@@ -24,9 +24,9 @@ test('Авто пропускает загрузку, реагирует на у
     frames(60,1/60);
     assert.equal(q.ratio,reduced);
     frames(540,1/60);
-    assert.ok(q.ratio>reduced&&q.ratio<=1.5);
+    assert.ok(q.ratio>reduced&&q.ratio<=2);   // 3x-телефон: потолок 2 (не мыльно)
     frames(1200,1/60);
-    assert.equal(q.ratio,1.5);
+    assert.equal(q.ratio,2);
     q.configure('high',390,720);
     frames(200,.07);
     assert.equal(q.ratio,2);
