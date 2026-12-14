@@ -117,7 +117,7 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
     function edgeWorld(o){const f=front();return {x:o.x+Math.sin(o.yaw)*f,z:o.z+Math.cos(o.yaw)*f};}
 
     function lower(o){
-        if(!usable())return;
+        if(!usable()||pour)return;
         if(level<0){
             level=0;
             message((loaderMode()?'Ковш':'Лопата')+' на земле. Едь вперёд: бугры срежутся, ямы засыплются. ▼ ещё раз — копать глубже, ▲ — поднять и оставить кучу.');
@@ -142,14 +142,33 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         }
         berm=0;earth.bladeCommit(true);dirty=false;save();ui.sync();
     }
-    // Высыпать ковш погрузчика: земля сыплется из ковша вперёд и сама осыпается конусом.
+    // Высыпать ковш погрузчика (14.12.2026): ковш наклоняется вперёд, земля сыплется из него
+    // струёй комьев около секунды, и куча под кромкой растёт понемногу (а не появляется сразу).
+    let pour=null;
     function dump(o){
-        if(!loaderMode()||st.carry<.03)return;
-        const e=edgeWorld(o),f=.3;
-        const v=earth.dumpBlade(e.x+Math.sin(o.yaw)*f,e.z+Math.cos(o.yaw)*f,st.carry,width());
-        if(!v){message('Здесь высыпать нельзя: дорога, дом, грядка или не долина.');return;}
-        message('Высыпали '+st.carry.toFixed(1).replace('.',',')+' м³ земли.');
-        st.carry=0;show=Math.min(show,st.carry);earth.bladeCommit(true);dirty=false;save();ui.sync();
+        if(!loaderMode()||st.carry<.03||pour)return;
+        const lip=lipWorld();
+        if(!lip||!earth.bladeFree(lip.x,lip.z)){message('Здесь высыпать нельзя: дорога, дом, грядка или не долина.');return;}
+        pour={total:st.carry,acc:0,clock:0,o};
+        ui.sync();
+    }
+    function pouring(dt){
+        if(!pour)return;
+        if(bucketWorld<.45)return;   // ждём, пока ковш наклонится
+        const lip=lipWorld();if(!lip){pour=null;return;}
+        const flow=Math.min(st.carry,pour.total*dt/1.1);
+        st.carry-=flow;pour.acc+=flow;pour.clock+=dt;
+        spawnClods(lip,Math.min(8,2+flow*80),1);
+        if(pour.clock>.22||st.carry<.01){
+            pour.clock=0;
+            const v=pour.acc>.004?earth.dumpBlade(lip.x,lip.z,pour.acc,width()*.8):0;
+            if(!v&&pour.acc>.004){st.carry+=pour.acc;pour=null;message('Здесь высыпать нельзя: дорога, дом, грядка или не долина.');return;}
+            pour.acc=0;earth.bladeCommit(false);
+        }
+        if(st.carry<.01){
+            message('Высыпали '+pour.total.toFixed(1).replace('.',',')+' м³ земли.');
+            st.carry=0;pour=null;earth.bladeCommit(true);dirty=false;save();ui.sync();
+        }
     }
     function stop(o){if(level>=0)raise(o);else{earth.bladeCommit(true);}}
     function settle(dt){if(earth.soilStep?.(dt))dirty=true;}
@@ -184,11 +203,51 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
     // Ковш погрузчика: поворачиваем стрелу вокруг её оси так, чтобы низ ковша был на нужной высоте.
     // Ось стрелы и низ ковша — точки модели JCB (в метрах модели, до масштаба).
     const PIVOT=new THREE.Vector3(0,1.65,.38),TIP=new THREE.Vector3(0,.03,3.0);
-    let bucketSoil=null,boom=0;
+    let bucketSoil=null,boom=0,bucket=null,bucketTilt=0,bucketWorld=0;
+    // Сам ковш в модели JCB — часть стрелы. Отделяем его один раз: куски модели дальше шарнира
+    // (z > 2,1 в осях стрелы) — это ковш, его вешаем на шарнир и наклоняем отдельно от стрелы.
+    const HINGE=new THREE.Vector3(0,-1.445,2.225),LIP=new THREE.Vector3(0,-.12,.82);
+    function rigBucket(node){
+        const mesh=node.getObjectByName('loader-mesh')||node.children.find(c=>c.isMesh);
+        if(!mesh?.geometry?.attributes?.position)return {pivot:null};
+        const g=mesh.geometry,pos=g.attributes.position,n=pos.count;
+        mesh.updateMatrix();
+        const index=g.index?Array.from(g.index.array):Array.from({length:n},(_,i)=>i);
+        const par=new Int32Array(n).map((_,i)=>i),find=i=>{while(par[i]!==i)i=par[i]=par[par[i]];return i;};
+        const v=new THREE.Vector3(),seen=new Map(),P=new Float32Array(n*3);
+        for(let i=0;i<n;i++){
+            v.fromBufferAttribute(pos,i).applyMatrix4(mesh.matrix);P[3*i]=v.x;P[3*i+1]=v.y;P[3*i+2]=v.z;
+            const k=Math.round(v.x*1e4)+','+Math.round(v.y*1e4)+','+Math.round(v.z*1e4);
+            if(seen.has(k))par[find(i)]=find(seen.get(k));else seen.set(k,i);
+        }
+        for(let t=0;t<index.length;t+=3){par[find(index[t+1])]=find(index[t]);par[find(index[t+2])]=find(index[t]);}
+        const minZ=new Map();
+        for(let i=0;i<n;i++){const r=find(i);minZ.set(r,Math.min(minZ.get(r)??Infinity,P[3*i+2]));}
+        const arm=[],cup=[];
+        for(let t=0;t<index.length;t+=3)(minZ.get(find(index[t]))>2.1?cup:arm).push(index[t],index[t+1],index[t+2]);
+        if(!cup.length)return {pivot:null};
+        const armGeo=new THREE.BufferGeometry(),cupGeo=new THREE.BufferGeometry();
+        for(const [name,a] of Object.entries(g.attributes)){armGeo.setAttribute(name,a);cupGeo.setAttribute(name,a);}
+        armGeo.setIndex(arm);cupGeo.setIndex(cup);armGeo.computeBoundingSphere();cupGeo.computeBoundingSphere();
+        mesh.geometry=armGeo;
+        const pivot=new THREE.Group();pivot.name='bucket';pivot.position.copy(HINGE);node.add(pivot);
+        const cupMesh=new THREE.Mesh(cupGeo,mesh.material);
+        cupMesh.position.copy(mesh.position).sub(HINGE);cupMesh.quaternion.copy(mesh.quaternion);cupMesh.scale.copy(mesh.scale);
+        cupMesh.castShadow=mesh.castShadow;cupMesh.receiveShadow=mesh.receiveShadow;pivot.add(cupMesh);
+        return {pivot};
+    }
+    const lipV=new THREE.Vector3();
+    function lipWorld(){
+        if(!bucket?.pivot)return null;
+        bucket.pivot.updateMatrixWorld(true);lipV.copy(LIP).applyMatrix4(bucket.pivot.matrixWorld);
+        return {x:lipV.x,y:lipV.y,z:lipV.z};
+    }
     function updateLoader(dt,o,tractorObj,v,driving,R){
         const node=R.node;if(!node)return;
+        bucket??=rigBucket(node);
         const {e,g,edge}=work(dt,o,v,driving);
-        const want=level<0?g+B.raised+.15:Math.max(g-.3,Math.min(g+.6,edge));
+        // Высыпаем — стрела чуть приподнимает ковш, чтобы земля падала, а не размазывалась.
+        const want=level<0?g+B.raised+.15+(pour?.25:0):Math.max(g-.3,Math.min(g+.6,edge));
         lift+=(want-g-lift)*Math.min(1,dt*4);
         tractorObj.updateMatrixWorld(true);
         // высота низа ковша в координатах модели (родитель стрелы, в метрах модели)
@@ -201,16 +260,66 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         const th=Math.max(-.62,Math.min(.1,b-Math.asin(k)));
         boom+=(th-boom)*Math.min(1,dt*6);
         node.rotation.x=boom;
+        // Наклон ковша (как у настоящего погрузчика): на земле — ровно, зубья чуть вниз, когда копает;
+        // поднят с землёй — запрокинут назад, чтобы не сыпалось; «Высыпать» — опрокинут вперёд.
+        const attitude=pour?1.0:level>=0?(level>0?.12:0):st.carry>.05?-.72:-.35;
+        bucketTilt+=(attitude-boom-bucketTilt)*Math.min(1,dt*(pour?3.2:2.4));
+        bucketWorld=bucketTilt+boom;
+        const holder=bucket.pivot||node;
+        if(bucket.pivot)bucket.pivot.rotation.x=bucketTilt;
         // земля в ковше
-        if(!bucketSoil){bucketSoil=mound.clone();bucketSoil.material=soilMat;node.add(bucketSoil);}
-        show+=(st.carry-show)*Math.min(1,dt*6);
+        if(!bucketSoil){bucketSoil=mound.clone();bucketSoil.material=soilMat;holder.add(bucketSoil);}
+        show+=(st.carry-show)*Math.min(1,dt*(pour?14:6));
         bucketSoil.visible=show>.02;
-        // внутри ковша (в осях стрелы): ширина ±1,14, дно y≈−1,62, задняя стенка z≈2,0, кромка z≈3,1
-        if(bucketSoil.visible){const q=Math.sqrt(Math.min(1,show/B.capacity));bucketSoil.scale.set(Math.min(1.02,.6+.45*q),.12+.8*q,.32+.28*q);bucketSoil.position.set(0,-1.58,2.5);}
+        // внутри ковша (в осях шарнира ковша): ширина ±1,14, дно ≈ −0,14, середина ≈ 0,28 вперёд
+        if(bucketSoil.visible){const q=Math.sqrt(Math.min(1,show/B.capacity));bucketSoil.scale.set(Math.min(1.02,.6+.45*q),.12+.8*q,.32+.28*q);
+            if(bucket.pivot)bucketSoil.position.set(0,-1.58-HINGE.y,2.5-HINGE.z);else bucketSoil.position.set(0,-1.58,2.5);}
+        // Полный ковш на ходу роняет комья через край; когда копает — земля пересыпается по бокам.
+        if(driving&&Math.abs(v)>.4){
+            const lip=lipWorld();
+            if(lip&&(level>=0&&berm>.15||level<0&&st.carry>B.capacity*.9)&&Math.random()<dt*(level>=0?6:2.5))spawnClods(lip,1,.4);
+        }
+        pouring(dt);
+        clods(dt,node);
         housekeeping(dt,o,driving);
+    }
+    // Комья земли: летят по дуге, падают, полежат и уходят в землю. Один InstancedMesh на всё.
+    const CL=160,clodGeo=new THREE.IcosahedronGeometry(.1,0);
+    {const p=clodGeo.attributes.position;for(let i=0;i<p.count;i++)p.setXYZ(i,p.getX(i)*(1+.35*Math.sin(i*7.1)),p.getY(i)*.75,p.getZ(i)*(1+.3*Math.cos(i*3.7)));clodGeo.computeVertexNormals();}
+    const clodMesh=new THREE.InstancedMesh(clodGeo,new THREE.MeshStandardMaterial({map:soilMap,color:0x8a7766,roughness:1}),CL);
+    clodMesh.count=0;clodMesh.frustumCulled=false;clodMesh.castShadow=true;clodMesh.name='soil-clods';
+    clodMesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    let clodScene=null;const clodList=[];
+    const cm=new THREE.Matrix4(),cq=new THREE.Quaternion(),cs=new THREE.Vector3(),cp=new THREE.Vector3(),ce=new THREE.Euler();
+    function spawnClods(at,n,spread){
+        for(let i=0;i<n&&clodList.length<CL;i++){
+            const across=(Math.random()-.5)*width()*.9*spread+(spread<1?(Math.random()<.5?-1:1)*width()*.45:0);
+            const sx=Math.cos(lastYaw),sz=-Math.sin(lastYaw);
+            clodList.push({x:at.x+sx*across,y:at.y-.05,z:at.z+sz*across,vx:Math.sin(lastYaw)*(.3+Math.random()*.6),vy:-Math.random()*.5,
+                vz:Math.cos(lastYaw)*(.3+Math.random()*.6),r:Math.random()*6,s:.6+Math.random()*.9,rest:0});
+        }
+    }
+    let lastYaw=0;
+    function clods(dt,anchor){
+        if(!clodScene&&anchor){let s=anchor;while(s.parent)s=s.parent;if(s.isScene){s.add(clodMesh);clodScene=s;}}
+        for(let i=clodList.length-1;i>=0;i--){
+            const c=clodList[i];
+            if(c.rest>0){c.rest+=dt;if(c.rest>1.2){clodList.splice(i,1);continue;}continue;}
+            c.vy-=9.8*dt;c.x+=c.vx*dt;c.y+=c.vy*dt;c.z+=c.vz*dt;c.r+=dt*5;
+            const gy=ground(c.x,c.z);
+            if(c.y<gy+.03){c.y=gy+.03;c.rest=dt;}
+        }
+        clodMesh.count=clodList.length;
+        clodList.forEach((c,i)=>{
+            const sink=c.rest>0?Math.max(0,1-c.rest/1.2):1;
+            cm.compose(cp.set(c.x,c.y-(1-sink)*.06,c.z),cq.setFromEuler(ce.set(c.r,c.r*.7,0)),cs.setScalar(c.s*(.4+.6*sink)));
+            clodMesh.setMatrixAt(i,cm);
+        });
+        if(clodList.length||clodMesh.count)clodMesh.instanceMatrix.needsUpdate=true;
     }
     // Общая часть: срезать/засыпать землю под кромкой. Возвращает точку кромки, землю под ней и высоту кромки.
     function work(dt,o,v,driving){
+        lastYaw=o.yaw;
         const e=edgeWorld(o),g=ground(e.x,e.z);
         // Как у настоящего бульдозера: кромка идёт по наклону машины (линия через её передние и задние колёса).
         // Бугор впереди выше этой линии — срезается, яма ниже — засыпается; несколько проходов — ровно.
@@ -324,7 +433,7 @@ body.keys-drive #blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) +
             lever.querySelector('.gauge i').style.bottom=pos+'%';
             lever.querySelector('.gauge b').style.height=Math.round(Math.min(1,(st.carry+berm)/((loaderMode()?B.capacity:B.hold)+B.push))*100)+'%';
             lever.querySelector('.up').disabled=level<0;lever.querySelector('.down').disabled=level>=B.steps.length-1;
-            const d=lever.querySelector('.dump');d.hidden=!loaderMode();d.disabled=st.carry<.03;
+            const d=lever.querySelector('.dump');d.hidden=!loaderMode();d.disabled=st.carry<.03||!!pour;
         }
     };
     let syncClock=0;
@@ -336,7 +445,7 @@ body.keys-drive #blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) +
         if(group.parent!==obj){obj.add(group);group.position.set(0,B.raised,z);}
         obj.updateMatrixWorld(true);bladeVisual(0);
     }
-    return {get debug(){return {boom,lift,level,tw:tw.toArray()};},group,rules:B,park,update(dt,o,obj,v,driving){update(dt,o,obj,v,driving);tick(dt);},lower,raise,dump,stop,drag,ui,
+    return {get debug(){return {boom,lift,level,tw:tw.toArray(),clods:clodList.length,inScene:!!clodScene,tilt:bucketWorld,pour:!!pour};},group,rules:B,park,update(dt,o,obj,v,driving){update(dt,o,obj,v,driving);tick(dt);},lower,raise,dump,stop,drag,ui,
         get owned(){return st.owned;},get usable(){return usable();},buy(){st.owned=true;save();},
         get level(){return level;},get carry(){return st.carry;},get load(){return st.carry+berm;}};
 }
