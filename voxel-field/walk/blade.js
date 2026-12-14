@@ -25,7 +25,8 @@ const bladeRules=Object.freeze({
     hold:.15,           // сколько земли «прилипает» к лопате; остальное лопата толкает валом по земле
     push:3.5,           // самый большой вал перед лопатой/ковшом, м³; больше — ссыпается по бокам
     raised:.5,          // на сколько поднята лопата над землёй в транспортном положении
-    steps:[0,.12,.25]   // ступени: ровнять, копать, копать глубже (м ниже точки, где опустили)
+    steps:[0,.12,.25,.45,.7],   // ступени: ровнять, копать, глубже, ещё глубже, яма (м ниже линии колёс)
+    skim:.05            // ковш погрузчика «на земле» идёт зубьями на 5 см в грунт — набирает, а не скользит
 });
 
 function createTractorBlade(THREE,{earth,ground,message,rig}){
@@ -121,7 +122,8 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         if(level<0){
             level=0;
             message((loaderMode()?'Ковш':'Лопата')+' на земле. Едь вперёд: бугры срежутся, ямы засыплются. ▼ ещё раз — копать глубже, ▲ — поднять и оставить кучу.');
-        }else if(level<B.steps.length-1){level++;message(level===1?'Копаем: лопата на 12 см ниже.':'Копаем глубоко: на 25 см ниже.');}
+        }else if(level<B.steps.length-1){level++;const cm=Math.round(B.steps[level]*100);
+            message(level===B.steps.length-1?'Роем яму: на '+cm+' см ниже. Заезжай несколько раз — яма будет глубже, стенки осыпятся сами.':'Копаем: на '+cm+' см ниже.');}
         ui.sync();
     }
     function raise(o){
@@ -328,7 +330,7 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         if(level>=0){
             const f=front(),wb=Math.max(1.2,f*.55),sx=Math.sin(o.yaw),sz=Math.cos(o.yaw);
             const yf=ground(o.x+sx*wb,o.z+sz*wb),yr=ground(o.x-sx*wb,o.z-sz*wb),mid=(yf+yr)/2;
-            edge=mid+(yf-yr)/(2*wb)*f*.6-B.steps[level];
+            edge=mid+(yf-yr)/(2*wb)*f*.6-B.steps[level]-(loaderMode()?B.skim:0);
         }
         cutting=0;
         if(level>=0&&driving){
@@ -336,7 +338,8 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
             const inside=earth.bladeFree(e.x,e.z)||earth.bladeFree(e.x+Math.cos(o.yaw)*1.1,e.z-Math.sin(o.yaw)*1.1)||earth.bladeFree(e.x-Math.cos(o.yaw)*1.1,e.z+Math.sin(o.yaw)*1.1);
             if(Math.abs(v)>.05&&inside){
                 const hold=loaderMode()?B.capacity:B.hold;
-                const r=earth.bladePass({x:e.x,z:e.z,yaw:o.yaw,width:width(),reach:.55,edge,carry:st.carry,hold,capacity:hold+B.push});
+                // Ковш, который копает (▼▼), землю в ямы не раздаёт — он её набирает.
+                const r=earth.bladePass({x:e.x,z:e.z,yaw:o.yaw,width:width(),reach:.55,edge,carry:st.carry,hold,capacity:hold+B.push,fill:!(loaderMode()&&level>0)});
                 berm=r.berm||0;
                 if(r.cut||r.fill||r.spilled){dirty=true;st.carry=r.carry;cutting=r.cut/Math.max(dt,1e-3)/8;}
                 const now=performance.now();

@@ -81,7 +81,20 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
         cells.fill(0);
         for(const b of earth.beds.values())stamp(b.x,b.z,0,0);
         // Где прошла лопата трактора — голая земля, как у тропинок.
-        for(const c of earth.scraped||[]){const [x,z]=c.split(',').map(Number);stamp(x,z,1,.1);}
+        // 14.12.2026: красим не метровыми клетками, а точками сетки 0,5 м — и только там, где земля
+        // правда сдвинута; чем больше срезано/насыпано, тем гуще земля (лёгкое касание почти не видно).
+        if(earth.disturb){
+            const D=earth.disturb,L=earth.loose,T=earth.BARE;
+            for(const k of earth.graded){
+                const a=Math.min(1,Math.max(0,(D[k]-T.paint)/.05)+Math.max(0,(L[k]-.008)/.04));
+                if(a<=0)continue;
+                const {x,z}=earth.coords(k),i=Math.round((x-x0)*res),j=Math.round((z-z0)*res),v=Math.round(255*a);
+                for(let jj=j-1;jj<=j+1;jj++)for(let ii=i-1;ii<=i+1;ii++){
+                    if(ii<0||jj<0||ii>=W||jj>=H)continue;
+                    const c=4*(jj*W+ii)+1;if(cells[c]<v)cells[c]=v;
+                }
+            }
+        }else for(const c of earth.scraped||[]){const [x,z]=c.split(',').map(Number);stamp(x,z,1,.1);}
         for(const c of earth.landscape.values()){
             if(c.type==='path'){
                 stamp(c.x,c.z,1,.18);
