@@ -1324,7 +1324,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Меню действий у мебели: сесть, поспать, смотреть ТВ… (object-acts.js)
-    const acts=createObjectActs(THREE,{scene,furniture,earth,person,resident,camera,hero:()=>ResidentChoice.selected,
+    const acts=createObjectActs(THREE,{scene,furniture,collision,earth,person,resident,camera,hero:()=>ResidentChoice.selected,
         walkTo:p=>{fishing.interrupt();garden.cancel();berries.cancel();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();return target;},
         currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
     globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
@@ -1827,7 +1827,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const steering=followCamera.heading(yaw);
         let dx=f*Math.sin(steering)-h*Math.cos(steering),dz=f*Math.cos(steering)+h*Math.sin(steering);
         const p=resident.position;
-        if(f||h){target=null;berries.cancel();litter.cancel();mushrooms.cancel();acts.cancel();}
+        if(f||h){target=null;berries.cancel();litter.cancel();mushrooms.cancel();if(acts.resting)acts.wake();else acts.cancel();}
         if(city.busy)target=city.goal;
         // За рулём трактора джойстик — газ и руль, житель сам не ходит.
         const driving=tractor.driving;
@@ -1835,7 +1835,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(ride.braking)target=null;
         if(ride.riding&&editing){target=null;dx=dz=0;motionState.stop();}
         let remaining=null;
-        if(target){
+        if(acts.resting){dx=dz=0;motionState.stop();route.for=null;}
+        else if(target){
             // Идём по нажатию: путь в обход мебели, стен и деревьев (collision.route).
             if(route.for!==target||route.gx!==target.x||route.gz!==target.z){
                 route.for=target;route.gx=target.x;route.gz=target.z;route.retried=false;
@@ -1920,7 +1921,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             p.y=Math.max(floorY,height+(offset+impulse*dt)*decay);
             buoySpeed=(buoySpeed-7*impulse*dt)*decay;
             p.z=clamp(p.z+swimming*.09*dt,-field.limit,field.limit);
-        }else if(!tractor.driving){body.update(p,dt,pace);buoySpeed=0;}
+        }else if(!tractor.driving&&!acts.resting){body.update(p,dt,pace);buoySpeed=0;}
         if(swimming>0||acts.acting||tractor.driving)body.reset();
         garden.update(dt);fishing.update(now/1000);acts.update(dt);flowers.update();orchard.update(dt);
         const cast=fishing.cast;
