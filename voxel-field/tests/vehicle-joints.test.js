@@ -4,12 +4,12 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {THREE,noop}=require('../tools/actor-harness');
 
-async function fleet(ground,profile){
+async function fleet(ground,profile,earth,keys={}){
     const node=()=>({style:{},classList:{add:noop,toggle:noop,remove:noop},
         getContext:()=>({fillRect:noop,strokeRect:noop,fillText:noop,createRadialGradient:()=>({addColorStop:noop})}),
         setAttribute:noop,addEventListener:noop,append:noop,querySelector:node,querySelectorAll:()=>[]});
     const document={...node(),createElement:node,head:node(),body:node()};
-    const ctx=vm.createContext({THREE,fitLimb:vm.runInContext('fitLimb',require('../tools/actor-harness').context),window:{addEventListener:noop},document,addEventListener:noop,
+    const ctx=vm.createContext({THREE,fitLimb:vm.runInContext('fitLimb',require('../tools/actor-harness').context),window:{addEventListener:noop},document,addEventListener:(event,handler)=>{keys[event]=handler;},
         clearTimeout:noop,setTimeout:noop,performance,matchMedia:()=>({matches:false}),localStorage:{getItem:()=>JSON.stringify(profile),setItem:noop}});
     const pending=[];
     // Match Three's typed-array realm so quantized positions can be decoded.
@@ -26,7 +26,7 @@ async function fleet(ground,profile){
     }
     for(const file of ['tyre-tracks','tractor'])vm.runInContext(
         fs.readFileSync(path.join(__dirname,'../walk',file+'.js'),'utf8'),ctx,{filename:file});
-    const machine=ctx.createTractor({...THREE,GLTFLoader:Loader},new THREE.Scene(),{ground,limit:300,message:noop});
+    const machine=ctx.createTractor({...THREE,GLTFLoader:Loader},new THREE.Scene(),{ground,earth,limit:300,message:noop});
     await Promise.all(pending);
     machine.state.tractor.owned=machine.state.jcb.owned=machine.state.trailer.owned=true;
     machine.update(.1,null,{forward:0,right:0});
@@ -78,4 +78,57 @@ test('Полуоси и ступицы остаются соединены пр�
         }
         m.exit();
     }
+});
+
+test('Ведущие колёса буксуют по отдельности, шины очищаются на сухом участке',async()=>{
+    let wet=true;
+    const soil={wheelSoftness:x=>wet&&x>0?1:.18,rutAt:()=>.14,rut:()=>.14,
+        rutCommit:()=>false,landscapeAt:noop,bedAt:noop,save:noop};
+    const m=await fleet(()=>10,{},soil);
+    m.put(0,0,0);m.enter();
+    const wheels=m.objects.tractor.userData.wheels;
+    const step=(forward,frames)=>{for(let i=0;i<frames;i++)m.update(.05,null,{forward,right:0});};
+    step(1,25);
+    const dry=wheels.find(w=>w.x<0&&!w.front),mud=wheels.find(w=>w.x>0&&!w.front);
+    assert.ok(mud.o.rotation.x* mud.r>dry.o.rotation.x*dry.r+1);
+    assert.ok(mud.scrub>1&&dry.scrub===0);
+    assert.ok(wheels.every(w=>!w.front||!w.scrub));
+    const buildup=mud.coating.value;
+    assert.ok(buildup>.5&&dry.coating.value===0);
+    step(0,20);
+    const stopped=mud.o.rotation.x;
+    step(0,10);
+    assert.equal(mud.o.rotation.x,stopped);
+    assert.equal(mud.scrub,0);
+    step(-1,8);
+    assert.ok(mud.scrub<0&&mud.o.rotation.x<stopped);
+    wet=false;
+    step(1,90);
+    assert.equal(mud.scrub,0);
+    assert.ok(mud.coating.value<buildup*.75);
+});
+
+test('Глубокая колея замедляет разгон, можно плавно выехать задним ходом',async()=>{
+    let depth=0;
+    const soil={wheelSoftness:()=>1,rutAt:()=>depth,rut:()=>.01,
+        rutCommit:()=>false,landscapeAt:noop,bedAt:noop,save:noop};
+    const keys={};
+    const m=await fleet(()=>10,{},soil,keys);
+    function drive(power,low=false){
+        m.put(0,0,0);m.enter();
+        if(low)keys.keydown({code:'KeyL',preventDefault:noop});
+        for(let i=0;i<32;i++)m.update(.05,null,{forward:power,right:0});
+        const travel=m.box.z;
+        m.exit();
+        return travel;
+    }
+    const meadow=drive(1);
+    depth=.18;
+    const trench=drive(1);
+    assert.ok(trench>0&&trench<meadow*.8);
+    assert.ok(drive(-.38)<-.3);
+    const crawl=drive(1,true);
+    assert.ok(crawl>trench&&crawl<1.85*1.6);
+    // Leaving the cab returns the gearbox to normal.
+    assert.ok(Math.abs(drive(1)-trench)<.001);
 });

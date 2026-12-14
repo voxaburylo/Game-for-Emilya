@@ -211,6 +211,7 @@ function rigAxleJoints(THREE,body,wheels,loader){
 // Scanned tread and separately modelled lugs use the same hub transform.
 function finishFarmTyres(THREE,wheels,loader){
     for(const w of wheels){
+        w.coating={value:0};
         w.o.updateWorldMatrix(true,true);
         const inv=w.o.matrixWorld.clone().invert();
         const scale=new THREE.Matrix4().makeScale(Math.sign(w.x)/w.r,1/w.r,1/w.r);
@@ -218,13 +219,14 @@ function finishFarmTyres(THREE,wheels,loader){
             if(!mesh.isMesh)return;
             const local=new THREE.Matrix4().multiplyMatrices(inv,mesh.matrixWorld).premultiply(scale);
             const mat=mesh.material=mesh.material.clone();
-            mat.customProgramCacheKey=()=>loader?'loader-tyre-v2':'tractor-tyre-v2';
+            mat.customProgramCacheKey=()=>loader?'loader-tyre-v3':'tractor-tyre-v3';
             mat.onBeforeCompile=shader=>{
                 shader.uniforms.hubFromMesh={value:local};
+                shader.uniforms.mudLoad=w.coating;
                 shader.vertexShader='uniform mat4 hubFromMesh;varying vec3 hubPoint;\n'+shader.vertexShader
                     .replace('#include <begin_vertex>',`#include <begin_vertex>
                         hubPoint=(hubFromMesh*vec4(position,1.)).xyz;`);
-                shader.fragmentShader='varying vec3 hubPoint;\n'+shader.fragmentShader
+                shader.fragmentShader='uniform float mudLoad;varying vec3 hubPoint;\n'+shader.fragmentShader
                     .replace('#include <color_fragment>',`#include <color_fragment>
                         float radius=length(hubPoint.yz);
                         float tyre=smoothstep(.68,.79,radius);
@@ -236,7 +238,12 @@ function finishFarmTyres(THREE,wheels,loader){
                         vec3 rubber=diffuseColor.rgb*${loader?'0.89':'0.66'}+vec3(.015,.016,.017)+.021*tread;
                         rubber+=vec3(.24,.135,.06)*soil*(.28+.72*tread);
                         diffuseColor.rgb=mix(diffuseColor.rgb,rubber,tyre);
-                        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.64,.43,.16),paint*.89);`)
+                        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.64,.43,.16),paint*.89);
+                        // Fixed to the tyre, never to screen or world coordinates.
+                        float flecks=sin(dot(hubPoint,vec3(45.,-17.,62.)))*sin(46.*hubPoint.y+13.*hubPoint.z);
+                        float crust=.5+.21*flecks+.19*sin(32.*stripe+5.*flecks);
+                        float coating=tyre*smoothstep(.44,1.34,mudLoad*(.44+.44*tread)+crust*.69)*min(1.,mudLoad*4.);
+                        diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.145,.072,.032)*(.65+.86*crust),coating*.74);`)
                     .replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
                         totalEmissiveRadiance*=1.-.76*tyre;`);
             };
@@ -513,19 +520,37 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
         for(const index of pad.index.array)indices.push(offset+index);
         uv.push(...pad.attributes.uv.array);
     }
+    // A broad penumbra under the chassis and a denser core at each contact.
+    // The four pads use the same pass as the chassis, even with sun shadows off.
+    const contactMaterial=new THREE.ShaderMaterial({
+        transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,
+        vertexShader:`attribute float strength;varying vec2 spot;varying float amount;
+            void main(){spot=2.*uv-1.;amount=strength;
+                gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.);}`,
+        fragmentShader:`varying vec2 spot;varying float amount;
+            void main(){float r2=dot(spot,spot);
+                gl_FragColor=vec4(.016,.011,.006,amount*(1.-smoothstep(.03,1.,r2)));
+                #include <colorspace_fragment>
+            }`
+    });
+    contactMaterial.visible=shadeMaterial?.visible!==false;
     function vehicleShade(vehicle,dimensions){
         const g=new THREE.BufferGeometry();
         g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
         g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(uv.length/2*3),3));
         g.setIndex(indices);
-        const shadow=new THREE.Mesh(g,shadeMaterial);
+        const strength=new Float32Array(uv.length/2).fill(.61);
+        strength.fill(.39,0,count);
+        g.setAttribute('strength',new THREE.BufferAttribute(strength,1));
+        const shadow=new THREE.Mesh(g,contactMaterial);
+        shadow.name='vehicle-contact';shadow.userData.skipSunCast=true;
         root.add(shadow);
-        let lastX,lastZ,lastYaw,lastRevision,lastMask;
+        let lastX,lastZ,lastYaw,lastRevision,lastWild,lastMask;
         return o=>{
             shadow.visible=!!vehicle.userData.ready;
             const mask=vehicle===trailer?springP.mask:springs[vehicle.userData.vehicle].mask,wheels=vehicle.userData.wheels||[];
-            if(!shadow.visible||(lastMask===mask&&lastX===o.x&&lastZ===o.z&&lastYaw===o.yaw&&lastRevision===earth?.terrainRevision))return;
-            lastRevision=earth?.terrainRevision;
+            if(!shadow.visible||(lastMask===mask&&lastX===o.x&&lastZ===o.z&&lastYaw===o.yaw&&lastWild===earth?.wildRevision&&lastRevision===earth?.terrainRevision))return;
+            lastWild=earth?.wildRevision;lastRevision=earth?.terrainRevision;
             lastMask=mask;lastX=o.x;lastZ=o.z;lastYaw=o.yaw;
             const src=footprint.attributes.position,dest=shadow.geometry.attributes.position;
             const cos=Math.cos(o.yaw),sin=Math.sin(o.yaw);
@@ -537,10 +562,11 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
             }
             let index=count;
             for(const wheel of wheels){
-                const size=wheel.grounded?wheel.r*1.5:0,src=pad.attributes.position;
+                const size=wheel.grounded?wheel.r*1.66:0,src=pad.attributes.position;
+                const angle=o.yaw+wheel.o.rotation.y,c=Math.cos(angle),s=Math.sin(angle);
                 for(let i=0;i<src.count;i++){
                     const u=src.getX(i)*size,v=src.getZ(i)*size;
-                    const x=wheel.contactX+u*cos+v*sin,z=wheel.contactZ+v*cos-u*sin;
+                    const x=wheel.contactX+u*c+v*s,z=wheel.contactZ+v*c-u*s;
                     dest.setXYZ(index++,x-o.x,ground(x,z)-shadow.position.y+.05,z-o.z);
                 }
             }
@@ -645,6 +671,38 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
         const now=performance.now();
         if(now-crashTold>3000){crashTold=now;message('Трах! Сломал забор'+(n>1?' ('+n+' м)':'')+'. Новый ставят в «Предметы → Ферма → Забор».');}
     }
+    // Each wheel sees its own surface. A wheel in the ditch should not
+    // make the other side spin, nor should a lifted wheel churn the soil.
+    let softness=0,drag=0,spin=0,lowGear=false;
+    function gripStep(dt,throttle,hand){
+        if(!earth?.wheelSoftness)return;
+        const power=hand||car.v*throttle<-.05?0:Math.min(1,Math.abs(throttle));
+        const cargo=towing() ? .1+.19*st.load.length/R.capacity : 0;
+        let weight=0,total=0,resistance=0;
+        spin=0;
+        for(const w of tractor.userData.wheels||[]){
+            w.scrub=0;
+            if(!w.grounded||w.contactX===undefined){w.soil=0;continue;}
+            const soft=earth.wheelSoftness(w.contactX,w.contactZ);
+            const depth=soft?earth.rutAt(w.contactX,w.contactZ):0;
+            const wet=Math.max(0,(soft-.42)/.58);
+            const channel=Math.min(1,depth/.18);
+            const bog=wet*(.25+.75*channel);
+            const mass=w.front?.68:1+cargo;
+            weight+=mass;total+=soft*mass;resistance+=mass*bog;
+            w.soil=wet;
+            if(w.front)continue;
+            // Relative tread velocity in m/s. Easing off the throttle lets
+            // the tyre bite again, even in an already compacted trench.
+            const torque=Math.max(0,(power-.24)/.76)*(lowGear?.36:1);
+            const launch=1/(1+Math.abs(car.v)*.58);
+            w.scrub=Math.sign(throttle)*torque*torque*wet*wet*(.8+1.9*launch+1.35*channel)*(1+cargo);
+            spin=Math.max(spin,Math.abs(w.scrub));
+        }
+        const f=-Math.expm1(-dt*8);
+        softness+=((weight?total/weight:0)-softness)*f;
+        drag+=((weight?Math.min(1,resistance/weight*(1+cargo)):0)-drag)*f;
+    }
     function drive(dt,throttle,steerIn,hand){
         const o=cur;
         throttle=Math.max(-1,Math.min(1,throttle));steerIn=Math.max(-1,Math.min(1,steerIn));
@@ -657,7 +715,13 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
         // Сколько можно разогнаться: в гору меньше, с горы чуть больше.
         const hill=Math.max(.3,Math.min(1.15,1-up*1.3));
         let want=throttle>0?throttle*R.maxSpeed*hill:throttle<0?throttle*R.reverseSpeed*hill:0;
-        want*=1-.23*softness-.32*softness*softness;   // мягкий грунт тормозит
+        want*=(1-.23*softness-.32*softness*softness)*(1-.53*drag);   // мягкий грунт тормозит
+        // Low range trades top speed for pulling force. Limit speed with
+        // the existing acceleration/braking integrator, including in reverse.
+        if(lowGear){
+            const crawl=throttle*(throttle<0?1.18:1.85)*Math.max(.65,hill)*(1-.18*drag);
+            want=crawl;
+        }
         if(blade)want*=blade.drag();   // полная лопата и резка земли — тяжелее
         if(hand)want=0;   // Пробел: только тормоз, без заднего хода
         // Слишком круто (уклон больше ~42°): колёса буксуют.
@@ -666,7 +730,8 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
         const v0=car.v;
         const braking=want!==0&&Math.sign(want)!==Math.sign(car.v)&&Math.abs(car.v)>.05;
         const pressingBrake=throttle<0&&car.v>.05||throttle>0&&car.v<-.05;
-        const rate=pressingBrake||braking||hand?8:want===0?1.8:(Math.abs(want)>Math.abs(car.v)?2.4*(1-.52*softness):2);
+        const pull=lowGear?2.05*(1-.2*softness):2.4*(1-.46*softness)*(1-.6*drag*Math.min(1,spin/2));
+        const rate=pressingBrake||braking||hand?8:want===0?1.8+drag*1.75:(Math.abs(want)>Math.abs(car.v)?pull:2);
         const dv=want-car.v;car.v+=Math.sign(dv)*Math.min(Math.abs(dv),rate*dt);
         // Склон тянет вниз, пока едешь (стоя на месте трактор держит ручник).
         if(!hand&&(Math.abs(car.v)>.3||throttle))car.v-=grade*9.8*.18*dt;
@@ -678,7 +743,7 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
         car.steer+=(target-car.steer)*Math.min(1,dt*(Math.abs(target)<Math.abs(car.steer)?8:4.5));
         if(Math.abs(car.v)<.01){car.yawRate=0;return {dx:0,dz:0};}
         // Вправо: yaw уменьшается (см. side()).
-        const yawRate=-car.v/(1.9*TK)*Math.tan(car.steer);car.yawRate=yawRate;
+        const yawRate=-car.v/(1.9*TK)*Math.tan(car.steer)*(1-.32*drag);car.yawRate=yawRate;
         const next={x:o.x+Math.sin(o.yaw)*car.v*dt,z:o.z+Math.cos(o.yaw)*car.v*dt,yaw:o.yaw+yawRate*dt};
         // Забор техника ломает: и корпусом, и ковшом/лопатой спереди (они торчат дальше кругов корпуса).
         if(smash&&Math.abs(car.v)>.3){
@@ -728,7 +793,10 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
 @media(prefers-reduced-motion:reduce){.tractor-pin.main{animation:none}}
 body:has(#landscape-menu:not([hidden]),#life-menu[open],#hero-panel:not([hidden]),#goals-panel:not([hidden]),dialog[open]) .tractor-pin{display:none}
 body.driving #land-act{display:none}
-#tractor-speed{position:fixed;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));z-index:6;background:#203b32dc;color:#fff;border-radius:12px;padding:6px 12px;font:700 14px var(--ui-font,system-ui);pointer-events:none;white-space:nowrap}
+#tractor-speed{position:fixed;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));z-index:6;background:#203b32dc;color:#fff;border-radius:12px;font:700 14px var(--ui-font,system-ui);pointer-events:none;display:flex;align-items:center;gap:9px;max-width:94vw;width:max-content;box-sizing:border-box;padding:4px 4px 4px 12px}
+#tractor-speed span{min-width:0;line-height:1.25}
+#tractor-speed button{pointer-events:auto;touch-action:manipulation;min-height:42px;flex:none;border:1px solid #fff6;background:#416353;color:#fff;border-radius:9px;padding:0 11px;font:700 13px var(--ui-font,system-ui)}
+#tractor-speed button[aria-pressed=true]{background:#ffda87;color:#382d15;border-color:#fff1b6}
 /* Управление трактором.
    Телефон/планшет: слева баранка руля (тянешь пальцем — крутится), справа две педали.
    Компьютер: кнопок на экране нет, только клавиши (подсказка внизу слева). */
@@ -785,6 +853,19 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     document.head.append(css);
     const pins=[];   // круглые значки над машиной (вместо кнопок сверху экрана)
     const speedo=document.createElement('div');speedo.id='tractor-speed';speedo.hidden=true;document.body.append(speedo);
+    const readout=document.createElement('span'),range=document.createElement('button');
+    range.type='button';range.textContent='Пониженная';range.setAttribute('aria-pressed','false');
+    range.title='Пониженная передача для глубокой колеи (L)';
+    speedo.append(readout,range);
+    function shiftRange(on){
+        lowGear=on;
+        range.setAttribute('aria-pressed',String(on));
+    }
+    range.addEventListener('pointerdown',ev=>ev.stopPropagation());
+    range.addEventListener('click',ev=>{
+        ev.stopPropagation();
+        if(driving)shiftRange(!lowGear);
+    });
     // Кнопки езды для телефона и планшета. Держишь — работает, отпустил — перестаёт.
     // Руль — баранка: тянешь пальцем вбок, она крутится (чем дальше, тем круче поворот).
     // На компьютере экранных кнопок нет: W/↑ газ, S/↓ тормоз и назад, A D/← → руль,
@@ -810,7 +891,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     document.body.append(drivePad);
     let keyHelpTimer=0;const keyHelp=document.createElement('div');keyHelp.id='tractor-keys';keyHelp.hidden=true;
     keyHelp.innerHTML='<b><kbd>W</kbd><kbd>↑</kbd></b>газ<b><kbd>S</kbd><kbd>↓</kbd></b>тормоз, потом назад<b><kbd>A</kbd><kbd>D</kbd></b>руль (или ← →)'+
-        '<b><kbd>Пробел</kbd></b>тормоз<b class="blade-key"><kbd>F</kbd></b><span class="blade-key bk-down">опустить лопату / глубже</span><b class="blade-key"><kbd>R</kbd></b><span class="blade-key bk-up">поднять лопату</span><b class="blade-key loader-key"><kbd>G</kbd></b><span class="blade-key loader-key">высыпать ковш</span><b><kbd>H</kbd></b>гудок<b><kbd>E</kbd></b>выйти';
+        '<b><kbd>Пробел</kbd></b>тормоз<b class="blade-key"><kbd>F</kbd></b><span class="blade-key bk-down">опустить лопату / глубже</span><b class="blade-key"><kbd>R</kbd></b><span class="blade-key bk-up">поднять лопату</span><b class="blade-key loader-key"><kbd>G</kbd></b><span class="blade-key loader-key">высыпать ковш</span><b><kbd>L</kbd></b>пониженная<b><kbd>H</kbd></b>гудок<b><kbd>E</kbd></b>выйти';
     document.body.append(keyHelp);
     // Палец или мышь? На телефоне/планшете — экранные кнопки, на компьютере — подсказка клавиш.
     let touchUI=matchMedia('(pointer: coarse)').matches;
@@ -873,6 +954,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         }
         if(!driving)return;
         if(ev.code==='Space'){pedals.hand=true;ev.preventDefault();}
+        if(ev.code==='KeyL'&&!ev.repeat&&!ev.ctrlKey&&!ev.metaKey&&!ev.altKey){shiftRange(!lowGear);ev.preventDefault();}
         if(ev.code==='KeyH'&&!ev.repeat)engine.horn();
         if(blade?.usable&&!ev.repeat&&ev.code==='KeyF'){blade.lower(cur);ev.preventDefault();}
         if(blade?.usable&&!ev.repeat&&ev.code==='KeyR'){blade.raise(cur);ev.preventDefault();}
@@ -980,7 +1062,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(!exitAt){message('Здесь негде слезть. Отъедь на свободное место.');return;}
         blade?.stop(cur);
         finishTracks();
-        driving=false;car.v=0;document.body.classList.remove('driving');engine.stop();releasePedals();showControls();
+        shiftRange(false);driving=false;car.v=0;document.body.classList.remove('driving');engine.stop();releasePedals();showControls();
         st.trailer.hitched=car.hitched;save();render(true);
         return exitAt;
     }
@@ -1083,43 +1165,49 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     if(blade)blade.park(bodies.tractor,machines.tractor.len/2+.55);
     // Колея (14.12.2026, из версии ChatGPT 1ea8f04): колёса продавливают мягкую землю,
     // у воды глубже; задние колёса и прицеп оставляют рисунок протектора.
-    let tracks=null,spray=null,softness=0,slip=0,rutClock=0,trackSaveClock=0,unsavedTracks=false;
+    let tracks=null,spray=null,rutClock=0,trackSaveClock=0,unsavedTracks=false;
     const trail=typeof wheelTrail==='function'&&earth?wheelTrail(earth,(a,b)=>{
         tracks??=createTyreTracks(THREE,scene,ground,earth);
         tracks.append(a,b);unsavedTracks=true;
     },(x,z,yaw,side,speed,mud)=>{
-        spray??=tyreSpray(THREE,scene,puffTex);
+        spray??=tyreSpray(THREE,scene,ground);
         spray.emit(x,ground(x,z)+.065,z,yaw,side,speed,mud);
     }):null;
     function finishTracks(){
         if(earth?.rutCommit?.()||unsavedTracks)earth.save();
-        trail?.reset();rutClock=trackSaveClock=slip=softness=0;unsavedTracks=false;
+        trail?.reset();rutClock=trackSaveClock=spin=drag=softness=0;unsavedTracks=false;
     }
     // Колея ложится точно под пятном каждого колеса (w.contactX/Z считает подвеска в settle),
     // и только если колесо стоит на земле. Передние колёса трактора узкие, у JCB — широкие.
     const tyreHalf={tractor:{front:.13,rear:.26},jcb:{front:.27,rear:.3},trailer:{front:.2,rear:.2}};
-    function wheelsOf(obj,o,kind,load){
+    function wheelsOf(obj,o,kind,load,dt,dist){
         const half=tyreHalf[kind];
-        let total=0,weight=0;
         for(const [i,w] of (obj.userData.wheels||[]).entries()){
             if(w.contactX===undefined)continue;
             const id=kind+i;
             if(!w.grounded){trail.lift(id);continue;}
-            if(kind!=='trailer'){
-                const mass=w.front?.68:1;
-                total+=earth.wheelSoftness(w.contactX,w.contactZ)*mass;weight+=mass;
+            const scrub=w.scrub||0;
+            const yaw=o.yaw+(w.front?w.o.rotation.y:0);
+            const width=w.front?half.front:half.rear;
+            const side=w.x>0?1:-1;
+            const pressure=load*(w.front?.68:1);
+            // No double counting: rolling compacts soil by road distance,
+            // spinning shears extra material by tread travel relative to it.
+            trail.wheel(id,w.contactX,w.contactZ,yaw,width,pressure,car.v<0?-1:1,side,car.v);
+            if(scrub)trail.churn(id,w.contactX,w.contactZ,yaw,width,pressure,side,scrub,dt,car.v);
+            if(w.coating){
+                const travel=dist+Math.abs(scrub)*dt;
+                const target=(w.soil||0)**2;
+                const rate=target>w.coating.value ? .68 : .052;
+                w.coating.value+=(target-w.coating.value)*(-Math.expm1(-travel*rate));
             }
-            trail.wheel(id,w.contactX,w.contactZ,o.yaw+(w.front?w.o.rotation.y:0),w.front?half.front:half.rear,
-                load*(w.front?.68:1),car.v<0?-1:1,w.x>0?1:-1,car.v,w.front||kind==='trailer'?0:slip);
         }
-        return weight?total/weight:0;
     }
     function ruts(dt,dist){
         if(!trail||!earth?.wheelSoftness)return;
-        if(dist>0){
-            const target=wheelsOf(tractor,cur,T.kind,T.loader?1.22:1);
-            if(towing())wheelsOf(trailer,st.trailer,'trailer',.6+.4*st.load.length/R.capacity);
-            softness+=(target-softness)*(-Math.expm1(-dt*5));
+        if(dist>0||spin){
+            wheelsOf(tractor,cur,T.kind,T.loader?1.22:1,dt,dist);
+            if(towing())wheelsOf(trailer,st.trailer,'trailer',.6+.4*st.load.length/R.capacity,dt,dist);
         }
         // Вмятина в самой земле догоняет след раз в секунду (пересборка земли стоит ~20 мс).
         if(unsavedTracks)trackSaveClock+=dt;
@@ -1133,12 +1221,13 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         }
     }
     window.addEventListener('pagehide',()=>{if(driving)finishTracks();});
-    function spinWheels(dist){
+    function spinWheels(dist,dt){
         // Внутренние и внешние колёса в повороте катятся по разным дугам.
         const axles=farmAxles[T.kind],steer=-Math.tan(car.steer),curve=steer/(axles.front[2]-axles.rear[2]);
-        const drive=car.throttle*car.v>0?Math.abs(car.throttle):0;
-        slip=drive*Math.max(0,softness-.44)*.84;
-        for(const w of tractor.userData.wheels||[])w.o.rotation.x+=dist*(w.front?1:1+slip)*Math.hypot(1-curve*w.x,w.front?steer:0)/w.r;
+        for(const w of tractor.userData.wheels||[]){
+            const travel=dist*Math.hypot(1-curve*w.x,w.front?steer:0);
+            w.o.rotation.x+=(travel+(w.scrub||0)*dt)/w.r;
+        }
         if(towing())for(const w of trailer.userData.wheels||[])w.o.rotation.x+=dist/w.r;
     }
     const puffTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');
@@ -1181,16 +1270,17 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             // Педали и руль на экране + джойстик/клавиши (W A S D, стрелки) на компьютере.
             const throttle=(pedals.gas?1:0)-(pedals.brake?1:0)+input.forward;
             const steer=pedals.steer+input.right;
+            gripStep(dt,throttle,pedals.hand);
             const steps=Math.max(1,Math.ceil(dt*60));
             for(let i=0;i<steps;i++){
                 const step=drive(dt/steps,throttle,steer,pedals.hand);
                 moved.dx+=step.dx;moved.dz+=step.dz;
             }
-            spinWheels(Math.sign(car.v)*Math.hypot(moved.dx,moved.dz));
+            spinWheels(Math.sign(car.v)*Math.hypot(moved.dx,moved.dz),dt);
             // Подсказка: стоя на месте трактор не поворачивает.
             if(steer&&!throttle&&Math.abs(car.v)<.05){steerIdle+=dt;if(steerIdle>1.2&&!steerTold){steerTold=true;message('Трактор поворачивает только на ходу: жми «Газ» и руль вместе.');}}else steerIdle=0;
             const push=Math.abs(car.v)<R.maxSpeed*.95&&throttle?Math.abs(throttle):0;
-            engine.set(Math.min(1,Math.abs(car.v)/R.maxSpeed),push);
+            engine.set(Math.min(1,(Math.abs(car.v)+spin)/R.maxSpeed),push);
             // Покачивание корпуса: разгон — нос вверх, тормоз — нос вниз, поворот — крен наружу.
             const lat=car.v*car.yawRate;
             const k=-Math.expm1(-dt*6);
@@ -1201,7 +1291,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             const rumble=.004+.01*push+.05*car.shake;
             sway.y=Math.sin(clock*90)*rumble*.5;sway.pitch+=Math.sin(clock*71)*rumble*.15;
             smoke(dt,push);
-            speedo.hidden=false;speedo.textContent=(T.loader?'🏗 ':'🚜 ')+Math.round(Math.abs(car.v)*3.6)+' км/ч'+(towing()?' · прицеп '+st.load.length+'/'+R.capacity:'')+(blade?.level>=0?(T.loader?' · ковш ':' · лопата ')+(blade.load>=.05?blade.load.toFixed(1).replace('.',',')+' м³':T.loader?'пустой':'пустая'):'');
+            speedo.hidden=false;readout.textContent=(T.loader?'🏗 ':'🚜 ')+Math.round(Math.abs(car.v)*3.6)+' км/ч'+(spin>1.45?' · Буксует':'')+(towing()?' · прицеп '+st.load.length+'/'+R.capacity:'')+(blade?.level>=0?(T.loader?' · ковш ':' · лопата ')+(blade.load>=.05?blade.load.toFixed(1).replace('.',',')+' м³':T.loader?'пустой':'пустая'):'');
             // Мусор у дороги грузится в прицеп сам.
             if(towing()&&litter?.grabNear&&st.load.length<R.capacity){
                 const got=[...litter.grabNear(cur.x,cur.z,3,R.capacity-st.load.length),
@@ -1270,6 +1360,6 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         // для проверки: поместится ли трактор, высота земли
         fits:(x,z,yaw)=>clear({x,z,yaw},T.len,T.width),heightAt:ground,
         // для проверки: поставить трактор (и прицеп за ним) в точку
-        put(x,z,yaw){cur.x=x;cur.z=z;cur.yaw=yaw;if(towing())towTrailer();save();place();}};
+        put(x,z,yaw){trail?.reset();drag=softness=spin=0;cur.x=x;cur.z=z;cur.yaw=yaw;if(towing())towTrailer();save();place();}};
     return api;
 }

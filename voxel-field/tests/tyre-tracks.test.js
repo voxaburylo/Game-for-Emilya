@@ -183,3 +183,37 @@ test('История ограничена, повреждённые строки
     const {a,b}=loaded.stamps.values().next().value;
     assert.ok(b.s<a.s);
 });
+test('Пробуксовка на месте рыхлит только пятно контакта и не зависит от частоты кадров',()=>{
+    function run(hz,soft){
+        const e=fresh(),drops=[],trace=[];
+        const t=ctx.wheelTrail({rut:e.rut,wheelSoftness:()=>soft},(a,b)=>trace.push([a,b]),(...args)=>drops.push(args));
+        t.wheel(0,-7,31,0,.26,1,1,-1,0);
+        for(let i=0;i<hz;i++)t.churn(0,-7,31,0,.26,1,-1,1.8,1/hz,0);
+        const d=e.rutAt(-7,31);
+        t.lift(0);
+        t.churn(0,-7,31,0,.26,1,-1,1.8,1,0);
+        assert.equal(e.rutAt(-7,31),d);
+        assert.equal(e.rutAt(-7,32),0);
+        assert.ok(trace.every(([a,b])=>Math.abs(b.z-a.z)<.15));
+        return [d,drops.length,trace.length];
+    }
+    const wet=run(15,1);
+    assert.ok(wet[0]>.1&&wet[1]===10&&wet[2]>0);
+    assert.deepEqual(run(60,1),wet);
+    assert.deepEqual(run(30,.18),[0,0,0]);
+});
+test('Комья земли летят по дуге, оседают и используют один ограниченный буфер',()=>{
+    const scene=new THREE.Scene(),spray=ctx.tyreSpray(THREE,scene,()=>4);
+    for(let i=0;i<120;i++)spray.emit(0,4.06,0,0,1,4,.9);
+    spray.update(.1);
+    const clods=scene.children[0],m=new THREE.Matrix4();
+    assert.equal(scene.children.length,1);
+    assert.ok(clods.isInstancedMesh&&clods.count===112);
+    clods.getMatrixAt(0,m);
+    assert.ok(m.elements[13]>4.06&&m.elements[14]<0);
+    for(let i=0;i<10;i++)spray.update(.1);
+    clods.getMatrixAt(0,m);
+    assert.ok(m.elements[13]>=4&&m.elements[13]<4.03);
+    for(let i=0;i<30;i++)spray.update(.1);
+    assert.equal(clods.visible,false);
+});

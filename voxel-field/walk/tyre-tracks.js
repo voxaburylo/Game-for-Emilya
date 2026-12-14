@@ -32,13 +32,46 @@ function wheelTrail(earth,draw,splash){
         lane.remaining-=dist;
         lane.x=x;lane.z=z;lane.yaw=yaw;
     }
-    return {wheel,lift:id=>lanes.delete(id),reset:()=>lanes.clear()};
+    // Integrate belt travel, not frames. Even when the axle barely advances
+    // the lugs displace soil backwards through the contact patch.
+    function churn(id,x,z,yaw,width,load,side,scrub,dt,speed){
+        const lane=lanes.get(id);
+        if(!lane||!scrub||dt<=0)return;
+        lane.spinTravel=(lane.spinTravel||0)+Math.abs(scrub)*dt;
+        const pitch=.18;
+        const steps=Math.floor((lane.spinTravel+1e-9)/pitch);
+        if(!steps)return;
+        lane.spinTravel-=steps*pitch;
+        const soft=earth.wheelSoftness(x,z);
+        if(soft<=.42)return;
+        const force=(soft-.42)/.58;
+        const power=pitch*load*force*force*.094;
+        const dx=Math.sin(yaw)*.14,dz=Math.cos(yaw)*.14;
+        let depth=0;
+        for(let i=0;i<steps;i++){
+            depth=earth.rut(x,z,power,soft);
+            if(!depth)return;
+            if(splash)splash(x,z,yaw,side,scrub+speed,force);
+        }
+        // At crawling speed there may not be two rolling samples yet.
+        // Use the actual contact length, never connect to the previous lane.
+        if(Math.abs(speed)<.35){
+            const centre={x,z,yaw,width,depth,soft,s:lane.travel};
+            for(const sign of [-1,1]){
+                const edge={...centre,x:x+dx*sign,z:z+dz*sign,s:centre.s+.14*sign};
+                if(!earth.wheelSoftness(edge.x,edge.z))continue;
+                if(sign<0)draw(edge,centre);else draw(centre,edge);
+            }
+        }
+    }
+    return {wheel,churn,lift:id=>lanes.delete(id),reset:()=>lanes.clear()};
 }
 
 // A single, fixed GPU buffer for both ruts, including the displaced banks.
 // Tread, crumbling edges and grit share a small, locally generated texture.
 function tyreTexture(THREE){
     const w=128,h=256,bytes=new Uint8Array(w*h*4);
+    const height=new Float32Array(w*h);
     let seed=83;
     const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
     for(let j=0;j<h;j++)for(let i=0;i<w;i++){
@@ -48,15 +81,31 @@ function tyreTexture(THREE){
         const line=v*5-d*.84+(x>0?.23:0)+grain*.036+crumbs*.18;
         const tooth=line-Math.floor(line);
         const tread=d>.025&&d<.64?tooth<.085?1.55:tooth<.39?.37:tooth<.49?.68:1:1;
+        const indent=d>.025&&d<.64?Math.max(0,Math.min(1,(tooth-.02)*14,(.44-tooth)*14)):0;
+        height[k/4]=-indent+crumbs*1.8+grain*.14;
         const grit=.86+grain*.52+.09*Math.sin(33*x+12*Math.sin(6.283*v))+(rand()>.97?.38:0);
         const c=Math.min(255,148*tread*grit*(1+1.5*crumbs));
         bytes[k]=c;bytes[k+1]=c*.92;bytes[k+2]=c*.82;
         bytes[k+3]=Math.min(255,Math.max(0,(.97+.047*Math.sin(44*v+3*x)+grain*.23+crumbs-d)*1000));
     }
-    const map=new THREE.DataTexture(bytes,w,h);
-    map.wrapT=THREE.RepeatWrapping;map.generateMipmaps=true;
-    map.minFilter=THREE.LinearMipmapLinearFilter;map.magFilter=THREE.LinearFilter;map.needsUpdate=true;
-    return map;
+    // Gradients of the same stamp provide recessed lug faces in moving
+    // light. Wrap along the tyre, clamp across it at the two shoulders.
+    const normals=new Uint8Array(bytes.length);
+    for(let j=0;j<h;j++)for(let i=0;i<w;i++){
+        const p=j*w+i;
+        const dx=(height[p-(i>0?1:0)]-height[p+(i<w-1?1:0)])*.86;
+        const dy=(height[((j+h-1)%h)*w+i]-height[((j+1)%h)*w+i])*.62;
+        const len=127/Math.sqrt(1+dx*dx+dy*dy);
+        normals[4*p]=128+dx*len;normals[4*p+1]=128+dy*len;
+        normals[4*p+2]=128+len;normals[4*p+3]=255;
+    }
+    function texture(data){
+        const t=new THREE.DataTexture(data,w,h);
+        t.wrapT=THREE.RepeatWrapping;t.generateMipmaps=true;
+        t.minFilter=THREE.LinearMipmapLinearFilter;t.magFilter=THREE.LinearFilter;t.needsUpdate=true;
+        return t;
+    }
+    return {map:texture(bytes),normalMap:texture(normals)};
 }
 
 // World-space stamps survive vehicle changes, streaming and saves. Coordinates
@@ -110,7 +159,7 @@ function createTyreTracks(THREE,scene,ground,earth){
         index.push(a,a+n,a+1,a+1,a+n,a+n+1);
     }
     geometry.setIndex(index);geometry.setDrawRange(0,0);
-    const mat=new THREE.MeshLambertMaterial({map:tyreTexture(THREE),vertexColors:true,side:THREE.DoubleSide,
+    const mat=new THREE.MeshStandardMaterial({...tyreTexture(THREE),vertexColors:true,side:THREE.DoubleSide,
         alphaTest:.38,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
     // Water held in compacted wet mud. Use the local saturation, so dry
     // grass never gets the metallic highlights of the bottom of a wet rut.
@@ -124,7 +173,11 @@ function createTyreTracks(THREE,scene,ground,earth){
             float pooling=.18*sin(vMapUv.y*9.2+sin(23.*vMapUv.y))+.08*sin(vMapUv.y*27.);
             float film=smoothstep(.46,.82,wetRut+ripple+pooling);
             float glint=pow(1.-abs(dot(normalize(vViewPosition),normalize(vNormal))),3.);
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.067,.048,.032)+.16*glint+ripple*.13,film*.58);`);
+            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.067,.048,.032)+.16*glint+ripple*.13,film*.58);`).replace(
+            '#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
+            roughnessFactor=mix(.96,.31,film);`).replace(
+            '#include <normal_fragment_maps>',`#include <normal_fragment_maps>
+            normal=normalize(mix(normal,nonPerturbedNormal,.82*film));`);
     };
     const mesh=new THREE.Mesh(geometry,mat);
     mesh.name='tyre-ribbons';mesh.frustumCulled=false;mesh.receiveShadow=true;
@@ -247,54 +300,59 @@ function createTyreTracks(THREE,scene,ground,earth){
     return {append,refresh};
 }
 
-// One draw for all splashes, with a fixed pool shared by the entire vehicle.
-// The emitter uses its own random stream so splashes never change gameplay.
-function tyreSpray(THREE,scene,map){
-    const capacity=60,pool=Array.from({length:capacity},()=>({age:Infinity,life:0}));
-    const geometry=new THREE.BufferGeometry();
-    const positions=new THREE.BufferAttribute(new Float32Array(capacity*3),3);
-    const colors=new THREE.BufferAttribute(new Float32Array(capacity*3),3);
-    positions.setUsage(THREE.DynamicDrawUsage);colors.setUsage(THREE.DynamicDrawUsage);
-    geometry.setAttribute('position',positions);geometry.setAttribute('color',colors);
-    const mat=new THREE.PointsMaterial({map,vertexColors:true,size:.125,alphaTest:.35,transparent:true,opacity:.97,depthWrite:false});
-    const points=new THREE.Points(geometry,mat);
-    points.name='tyre-spray';points.visible=false;points.frustumCulled=false;
-    points.userData.skipSunCast=true;scene.add(points);
+// One draw for the entire spray. Soil fragments rotate while airborne and
+// flatten on the local slope. Use a private random stream, independent of play.
+function tyreSpray(THREE,scene,ground){
+    const eco=lowTrackBudget(),capacity=eco?44:112;
+    const pool=Array.from({length:capacity},()=>({age:Infinity,life:0}));
+    const clods=new THREE.InstancedMesh(new THREE.IcosahedronGeometry(1,0),
+        new THREE.MeshLambertMaterial({flatShading:true}),capacity);
+    clods.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    clods.name='tyre-spray';clods.visible=false;clods.frustumCulled=false;
+    clods.receiveShadow=true;clods.userData.skipSunCast=true;scene.add(clods);
+    const model=new THREE.Object3D(),colour=new THREE.Color();
     let next=0,seed=12489,awake=false;
     const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-    function emit(x,y,z,yaw,side,speed,water){
-        const force=Math.min(1,Math.abs(speed)/5)*Math.sqrt(water);
-        const eco=lowTrackBudget();
+    function emit(x,y,z,yaw,side,speed,mud){
+        const force=Math.min(1,Math.abs(speed)/4)*Math.sqrt(mud);
         const s=Math.sin(yaw),c=Math.cos(yaw);
-        const n=eco?1:1+Math.floor(3*force);
-        for(let k=0;k<n;k++){
-            const drop=pool[next++%(eco?16:capacity)];
-            const lateral=side*(.26+force*(.65+rand()*1.3));
-            const back=speed*(.12+rand()*.27);
-            drop.x=x;drop.y=y;drop.z=z;drop.age=0;
-            drop.vx=c*lateral-s*back;drop.vz=-s*lateral-c*back;
-            drop.vy=.78+force*(.95+rand()*1.45);
-            drop.life=2*drop.vy/9.81;
-            drop.tone=rand();
+        const count=eco?1:1+Math.floor(2.5*force);
+        for(let k=0;k<count;k++){
+            const d=pool[next++%capacity];
+            const lateral=side*(.26+force*(.55+rand()*1.24));
+            const back=Math.sign(speed)*(.28+force*(.98+rand()*1.83));
+            const rim=side*(.07+.13*rand());
+            d.x=x+c*rim;d.y=y;d.z=z-s*rim;d.age=0;
+            d.vx=c*lateral-s*back;d.vz=-s*lateral-c*back;
+            d.vy=.58+force*(1.06+rand()*2.15);
+            d.spin=(rand()-.5)*31;
+            d.size=.01+(.022+.033*force)*rand()**2;
+            d.tone=.46+.95*rand();d.landed=false;
+            d.life=1.3+rand()*2;
         }
         awake=true;
     }
     function update(dt){
         if(!awake)return;
         let count=0;
-        const eco=lowTrackBudget();
-        for(let i=0;i<capacity;i++){
-            const d=pool[i];
-            if(eco&&i>=16)d.age=Infinity;
+        for(const d of pool){
             if(d.age>=d.life)continue;
-            const t=d.age;
-            positions.setXYZ(count,d.x+d.vx*t,d.y+d.vy*t-4.905*t*t,d.z+d.vz*t);
-            colors.setXYZ(count,.047+.17*d.tone,.018+.08*d.tone,.008+.033*d.tone);
-            count++;d.age+=dt;
+            d.age+=dt;
+            if(!d.landed){
+                d.x+=d.vx*dt;d.z+=d.vz*dt;
+                d.y+=(d.vy-4.905*dt)*dt;d.vy-=9.81*dt;
+                const floor=ground(d.x,d.z);
+                if(d.y<=floor){d.landed=true;d.y=floor+d.size*.22;}
+            }
+            const size=d.size*Math.min(1,Math.max(0,d.life-d.age)*2);
+            model.position.set(d.x,d.y,d.z);
+            model.rotation.set(d.landed?0:d.spin*d.age,d.spin,d.landed?0:d.spin*d.age*.7);
+            model.scale.set(size*1.32,size*(d.landed?.42:.86),size);
+            model.updateMatrix();clods.setMatrixAt(count,model.matrix);
+            clods.setColorAt(count++,colour.setRGB(.113*d.tone,.056*d.tone,.023*d.tone));
         }
-        awake=points.visible=count>0;
-        geometry.setDrawRange(0,count);
-        if(count)positions.needsUpdate=colors.needsUpdate=true;
+        clods.count=count;awake=clods.visible=count>0;
+        if(count)clods.instanceMatrix.needsUpdate=clods.instanceColor.needsUpdate=true;
     }
     return {emit,update};
 }
