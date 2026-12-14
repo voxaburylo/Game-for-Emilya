@@ -89,7 +89,7 @@
         const vv=globalThis.visualViewport;
         if(busy||!vv||vv.scale<=1.01)return;
         busy=true;
-        meta.setAttribute('content',base+',maximum-scale=1');
+        meta.setAttribute('content',base+',minimum-scale=1');
         setTimeout(()=>{meta.setAttribute('content',base);busy=false;},300);
     }
     document.addEventListener('close',()=>setTimeout(unzoom,50),true);
