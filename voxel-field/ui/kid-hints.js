@@ -104,12 +104,8 @@
         dress(hint,t);
         // перезапускаем анимацию пальца
         hint.classList.remove('kh-pop');void hint.offsetWidth;hint.classList.add('kh-pop');
-        // Пока игра грузится или открыто окно (вход, выбор героя, участка) — не читаем вслух, ждём.
-        if(busy()){clearTimeout(waitSpeak);const again=()=>{waitSpeak=setTimeout(()=>{if(hint.hidden||hint.textContent.trim()!==t)return;busy()?again():speak(t);},500);};again();return;}
         speak(t);
     }
-    let waitSpeak=0;
-    function busy(){const st=document.getElementById('status');return (st&&!st.hidden&&getComputedStyle(st).display!=='none')||document.body.classList.contains('home-picking')||!!document.querySelector('dialog[open]');}
     if(hint){
         new MutationObserver(onHint).observe(hint,{attributes:true,attributeFilter:['hidden'],childList:true,characterData:true,subtree:true});
         hint.addEventListener('click',()=>speak(hint.textContent,true));

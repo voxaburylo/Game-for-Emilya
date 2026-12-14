@@ -58,8 +58,6 @@ html body #top-chips>#friends-open{min-height:40px;padding:3px 12px 3px 4px!impo
 /* пока открыто окно — плашки прячем, чтобы не торчали из-под него */
 body:has(#goals-panel:not([hidden]),#hero-panel:not([hidden]),#cell-actions:not([hidden]),#life-menu[open],#landscape-menu:not([hidden]),#skills-panel:not([hidden]),#friends-panel[open],dialog[open]) #top-chips{display:none!important}
 body:is(.home-picking,.city-dev) #top-chips{display:none}
-/* пока игра грузится, открыт вход / выбор героя или участка — нижнюю подсказку не показываем (она дождётся) */
-body:has(dialog[open],#status:not([hidden])) #hint,body.home-picking #hint{visibility:hidden!important}
 
 /* ---------- Выбор участка: игра под окном не мешает ---------- */
 body.home-picking :is(#goals-toggle,#hero-toggle,#family-bar,#life-menu,#gardening,#pad,#mood-bubble){display:none!important}
@@ -74,7 +72,7 @@ html body #hint.kh,html body #quest-toast.kh{display:flex;align-items:center;gap
 html body #hint.kh[hidden],html body #quest-toast.kh[hidden]{display:none!important}
 html body #hint.kh[data-art]::before,html body #quest-toast.kh[data-art]::before{--icon-size:52px;flex:none;border-radius:12px;
     background-color:#fffaf0;box-shadow:0 0 0 3px #fffaf0;background-origin:content-box;padding:3px;box-sizing:content-box}
-html body #quest-toast.kh[data-art]:not([hidden]){display:grid!important;grid-template-columns:auto 1fr;column-gap:12px;row-gap:2px;align-items:center}
+html body #quest-toast.kh[data-art]{display:grid!important;grid-template-columns:auto 1fr;column-gap:12px;row-gap:2px;align-items:center}
 html body #quest-toast.kh[data-art]::before{grid-row:1/3;grid-column:1}
 html body #quest-toast.kh[data-art]>b{grid-column:2;align-self:end}
 html body #quest-toast.kh[data-art]>span{grid-column:2;align-self:start}
@@ -96,12 +94,12 @@ html body #hint.kh[data-move=swipe]::after,html body #hint.kh[data-move=stick]::
 
 /* ---------- Значок «кто в игре» вместо слов ---------- */
 html body #net-badge[data-net]{font-size:0!important;display:inline-flex;align-items:center;gap:4px;padding:3px 12px 3px 4px!important;min-height:40px}
-/* Это не «Друзья»: без картинки с человечками (иначе два одинаковых кружка), просто зелёная точка «в сети» и число. */
-html body #net-badge[data-net]::before{content:"";width:14px;height:14px;margin:0 2px 0 8px;flex:none;border-radius:50%;background:#2fbf62;box-shadow:0 0 0 3px #2fbf6233}
+html body #net-badge[data-net]::before{content:"";width:34px;height:34px;flex:none;background:url(icons/heroes.webp) center/contain no-repeat}
 html body #net-badge[data-net=on]::after{content:attr(data-count) " ＋";font-size:16px;font-weight:800;color:var(--ui-primary,#2f6f4f)}
-/* Нет связи или ещё подключаемся — значок не показываем вовсе */
-/* Пользователь (12.12.2026): значок «кто в игре» не нужен — прячем всегда */
-html body #net-badge{display:none!important}
+html body #net-badge[data-net=off]{padding:3px 8px 3px 4px!important;opacity:.75}
+html body #net-badge[data-net=off]::before{filter:grayscale(1)}
+html body #net-badge[data-net=off]::after{content:"✕";font-size:15px;font-weight:900;color:#c0392b}
+html body #net-badge[data-net=wait]::after{content:"…";font-size:18px;font-weight:800}
 html body #net-badge[data-net=copied]::after{content:"🔗✓";font-size:16px}
 /* картинки у заданий в окне «Задачи» */
 #goals-panel .quest-now.kh-q{display:flex;align-items:center;gap:10px}

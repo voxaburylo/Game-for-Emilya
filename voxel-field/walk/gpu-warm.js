@@ -7,25 +7,6 @@
 // right after loading and hitched again when new things came into view.
 // Here this work is done during the loading screen, and later in the background,
 // using the browser's parallel shader building where it exists.
-// Models from Sketchfab often carry their own lamps (the crow has three, a city
-// house has a sun). Each time such a model appeared or disappeared, the number of
-// lights changed and the video card rebuilt every one of ~95 surface programs:
-// a freeze of a second or more, again and again as birds came and went.
-// The game lights its world itself, so lamps inside model files are dropped.
-if(typeof THREE!=='undefined'&&THREE.GLTFLoader&&!THREE.GLTFLoader.prototype.parse.__noLights){
-    const parse=THREE.GLTFLoader.prototype.parse;
-    THREE.GLTFLoader.prototype.parse=function(data,path,onLoad,onError){
-        return parse.call(this,data,path,gltf=>{
-            for(const root of gltf.scenes||[gltf.scene]){
-                const lights=[];root?.traverse(o=>{if(o.isLight)lights.push(o);});
-                for(const l of lights)l.parent?.remove(l);
-            }
-            onLoad(gltf);
-        },onError);
-    };
-    THREE.GLTFLoader.prototype.parse.__noLights=true;
-}
-
 function createGpuWarm(THREE,renderer,scene,camera){
     const seenTex=new WeakSet(),seenMat=new WeakSet();
     function texturesOf(material,out){
@@ -89,6 +70,5 @@ function createGpuWarm(THREE,renderer,scene,camera){
     }
     let timer=0;
     function start(){if(!timer)timer=setInterval(background,2000);}
-    function stop(){clearInterval(timer);timer=0;}
-    return {now,start,stop,background};
+    return {now,start,background};
 }

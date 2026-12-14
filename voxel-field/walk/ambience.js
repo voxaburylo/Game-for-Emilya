@@ -1,35 +1,5 @@
 'use strict';
 
-// Probe the current shoreline, including player-edited banks. Distances are
-// measured from the resident's feet, so a high bridge is quiet too.
-function riverProximity(ground,level,p){
-    const radius=1.5,lift=Math.max(0,p.y-level);
-    if(lift>=radius)return 0;
-    if(ground(p.x,p.z)<=level)return 1-lift/radius;
-    const reach=Math.sqrt(radius*radius-lift*lift);
-    let best=reach;
-    for(let i=0;i<16;i++){
-        const angle=i*Math.PI/8,dx=Math.cos(angle),dz=Math.sin(angle);
-        const wet=d=>ground(p.x+dx*d,p.z+dz*d)<level;
-        let hi=best;
-        if(!wet(hi)){
-            hi*=.5;
-            if(!wet(hi))continue;
-        }
-        let lo=0;
-        for(let k=0;k<7;k++){
-            const mid=(lo+hi)*.5;
-            if(wet(mid))hi=mid;else lo=mid;
-        }
-        best=hi;
-    }
-    return best>=reach?0:Math.max(0,1-Math.hypot(best,lift)/radius);
-}
-
-function riverVolume(close,wet){
-    return close>0?.175*close*close+(wet?.04:0):0;
-}
-
 // Life around the resident: footsteps, the stream and the wind (recordings in sounds/),
 // synthesized birds, and butterflies that flutter over the meadow flowers.
 function createAmbience(THREE,scene,world,ground,riverLevel,earth){
@@ -161,6 +131,16 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth){
         const g=audio.createGain();g.gain.value=tone.gain*run*(.8+Math.random()*.2);
         src.connect(f).connect(g).connect(out);src.start(t,i*STEP_SLOT+.04,lens[i]+.03);
     }
+    // Distance to the nearest water, measured on a coarse ring of samples.
+    function waterNear(p){
+        let best=40;
+        for(let r=2;r<=34;r+=4)for(let a=0;a<12;a++){
+            const x=p.x+Math.cos(a*.5236)*r,z=p.z+Math.sin(a*.5236)*r;
+            if(ground(x,z)<riverLevel){best=Math.min(best,r);break;}
+        }
+        return best;
+    }
+
     // ---------- butterflies ----------
     const flowers=world.plants.filter(r=>r[2]==='wild_flowers'||r[2]==='wild_heather');
     const wing=new THREE.PlaneGeometry(.13,.1);wing.translate(.065,0,0);
@@ -201,31 +181,19 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth){
         }
     }
 
-    let waterCheck=0,close=0,lastX=Infinity,lastZ=Infinity,lastY=Infinity,lastWet=false;
-    function silenceRiver(){
-        if(!riverGain)return;
-        riverGain.gain.cancelScheduledValues(audio.currentTime);
-        riverGain.gain.setValueAtTime(0,audio.currentTime);
-        close=0;waterCheck=0;
-    }
+    let waterCheck=0,shore=40;
     function update(dt,t,p,pace,wet){
         updateButterflies(dt,t,p);
         if(muted!==isMuted()){muted=isMuted();if(master)master.gain.setTargetAtTime(muted?0:.8,audio.currentTime,.1);}
         if(!audio||muted)return;
-        waterCheck-=dt;
-        const moved=(p.x-lastX)**2+(p.z-lastZ)**2+(p.y-lastY)**2;
-        if(waterCheck<=0||moved>.05**2||lastWet!==wet){
-            lastX=p.x;lastY=p.y;lastZ=p.z;lastWet=wet;
-            const next=riverProximity(ground,riverLevel,p),now=audio.currentTime;
-            if(!next&&close)silenceRiver();
-            if(next>0){
-                riverGain.gain.setTargetAtTime(riverVolume(next,wet),now,.045);
-                riverFilter.frequency.setTargetAtTime(700+2600*next,now,.06);
-            }
-            close=next;waterCheck=close?.05:.22;
-        }
+        waterCheck-=dt;if(waterCheck<=0){waterCheck=.5;shore=waterNear(p);}
+        const now=audio.currentTime;
+        // The stream is heard from about 30 m away and gets clearer as you come close.
+        const close=Math.max(0,1-shore/32),swim=wet?1:0;
+        riverGain.gain.setTargetAtTime(.35*close*close+.08*swim,now,.8);
+        riverFilter.frequency.setTargetAtTime(700+2600*close,now,.8);
         nextBird-=dt;if(nextBird<=0){chirp();nextBird=2.5+Math.random()*6;}
         if(pace>.3){stepClock+=dt*pace*1.15;if(stepClock>1){stepClock=0;footstep(p,wet,pace);}}else stepClock=.7;
     }
-    return {update,silenceRiver,surfaceAt,birdCall,get loaded(){return Object.keys(buffers);}};
+    return {update,surfaceAt,birdCall,get loaded(){return Object.keys(buffers);}};
 }

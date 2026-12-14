@@ -55,16 +55,6 @@ function createCreatureModels(THREE,scene,{mobile,shadows=!mobile}){
                 const mixer=new THREE.AnimationMixer(model);
                 if(K.clips.idle){mixer.clipAction(K.clips.idle).play();mixer.update(0);}
                 model.updateMatrixWorld(true);
-                // Skip birds and butterflies that are off screen (they were always drawn,
-                // even behind the camera). The bounds are measured in the rest pose and
-                // doubled, so flapping wings never get cut off.
-                model.traverse(m=>{
-                    if(!m.isMesh)return;
-                    if(m.isSkinnedMesh)m.computeBoundingSphere();else if(!m.geometry.boundingSphere)m.geometry.computeBoundingSphere();
-                    const sphere=m.isSkinnedMesh?m.boundingSphere:null;
-                    if(sphere)sphere.radius=sphere.radius*2+.05;
-                    m.frustumCulled=!!sphere||!m.isSkinnedMesh;
-                });
                 // Which way the model looks: from the tail (or abdomen) to the head.
                 let head=null,tail=null;
                 model.traverse(b=>{if(!b.isBone)return;const n=b.name.toLowerCase();

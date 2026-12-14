@@ -63,32 +63,3 @@
     new MutationObserver(later).observe(document.body,{childList:true,subtree:true,characterData:true});
     run();
 })();
-
-// Mobile shortcuts use the original controls, including their current state and handlers.
-(()=>{
-    const list=document.getElementById('walk-shortcuts');
-    if(!list)return;
-    const menu=document.getElementById('life-menu');
-    function refresh(){
-        if(!menu.open)return;
-        const buttons=[];
-        for(const id of ['district-chip','friends-open','litter-bag']){
-            const source=document.getElementById(id);
-            if(!source||source.hidden||source.style.display==='none')continue;
-            const shortcut=document.createElement('button');
-            shortcut.type='button';shortcut.dataset.shortcut=id;
-            if(id==='friends-open'){
-                shortcut.dataset.art='kid-friends';
-                shortcut.textContent='Друзья '+(source.querySelector('b:not([hidden])')?.textContent||'');
-            }else shortcut.textContent=source.textContent.replace(/\s*▾$/,'');
-            shortcut.onclick=()=>{
-                menu.open=false;
-                menu.querySelector('summary').focus({preventScroll:true});
-                source.click();
-            };
-            buttons.push(shortcut);
-        }
-        list.replaceChildren(...buttons);
-    }
-    menu.addEventListener('toggle',refresh);
-})();

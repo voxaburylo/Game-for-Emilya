@@ -383,7 +383,7 @@ function createWildlife(world){
         return false;
     }
     let last=null,personSpeed=0;
-    function update(dt,person,waitingForFood){
+    function update(dt,person){
         refreshHabitats(person);
         if(last&&dt>0)personSpeed+=(Math.hypot(person.x-last.x,person.z-last.z)/dt-personSpeed)*Math.min(1,dt*4);
         last={x:person.x,z:person.z};
@@ -392,12 +392,6 @@ function createWildlife(world){
             if(a.tamed&&!a.stay&&Math.hypot(a.x-person.x,a.z-person.z)>30)place(a,person.x,person.z,4);
             a.sleeping=Math.abs(a.x-person.x)>60||Math.abs(a.z-person.z)>60;
             if(a.sleeping)continue;
-            if(waitingForFood?.(a)&&Math.hypot(person.x-a.x,person.z-a.z)<6){
-                a.goal=null;a.velocity=0;a.mood='idle';a.lookAt=person;
-                const turn=Math.atan2(person.x-a.x,person.z-a.z)-a.yaw;
-                a.yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*Math.min(1,dt*5);
-                continue;
-            }
             // раз в пару секунд: не построили ли дом прямо там, где стоит зверь
             if(obstacles&&(a.placed-=dt)<=0){a.placed=1;if(obstacles.blocked(a.x,a.z,a.spec.body))place(a,a.x,a.z,1);}
             const s=a.spec,moving=a.mood==='walk'||a.mood==='run';
@@ -504,7 +498,7 @@ function createWildlife(world){
             praised=' '+title(a)+' поняла: за команду дают вкусное!';
             if(!a.kind.she)praised=' '+title(a)+' понял: за команду дают вкусное!';
         }
-        a.goal=null;a.velocity=0;a.mood='browse';a.intent='graze';a.wait=2.5;a.alert=2.5;a.wary=0;a.begAt=Date.now();a.begSince=0;
+        a.goal=null;a.velocity=0;a.mood='browse';a.intent='graze';a.wait=2.5;a.alert=0;a.wary=0;a.begAt=Date.now();a.begSince=0;
         save();
         if(praised){save();return 'Ням!'+praised;}
         if(a.trust>=max&&a.kind.tame&&!a.tamed)return 'Ням! '+title(a)+' тебе полностью доверяет. Можно приручить!';

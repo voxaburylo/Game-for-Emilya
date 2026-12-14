@@ -34,7 +34,7 @@ const fenceStyles={
 const fencePrice=f=>f?.gate?farmPrices.gate:(fenceStyles[f?.style]||fenceStyles.wood).price;
 const farmRules=Object.freeze({hens:3,layMinutes:3,feedHours:24,wanderMinutes:3,eggCap:12,catchDistance:4});
 
-function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog,visit}){
+function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog}){
     const storage='riverside.walk.farm.v1',root=new THREE.Group();root.name='farm';scene.add(root);
     const fences=new Map();         // key как у стен: 'x:5,7' → {x,z,axis,gate}
     const wrecks=new Map();         // сломанный техникой забор лежит на земле: key → {…забор, side (куда упал), jit, t0}
@@ -438,7 +438,6 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog,v
         }
         hen.phase+=dt*(moving?speed*9:2);hen.peck=Math.max(0,hen.peck-dt);
         hen.model.position.set(hen.x,ground(hen.x,hen.z),hen.z);hen.model.rotation.y=hen.heading;
-        hen.model.rotation.x=hen.peck>0&&!moving?.16*(1-Math.cos(hen.peck*13)):0;
         animateHen(hen,dt,moving,speed);
     }
 
@@ -464,11 +463,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog,v
         const c=coops[i],harvest=earth.family.harvest;
         if(fed(c)&&now()-c.fedAt<farmRules.feedHours*3600e3/2){message('Куры ещё сыты.');return;}
         if(!(harvest.wheat>0)){message('Нужна пшеница. Посади её в огороде: «Предметы → Сад → Семена».');return;}
-        harvest.wheat--;c.fedAt=now();c.lastLay=now();
-        for(const hen of hens)if(hen.coop===i&&hen.state!=='gone'&&hen.state!=='follow'){
-            hen.goal=null;hen.wait=2;hen.peck=2;
-        }
-        earth.touch();save();message('Зерно насыпано. Куры сыты на сутки.');
+        harvest.wheat--;c.fedAt=now();c.lastLay=now();earth.touch();save();message('Зерно насыпано. Куры сыты на сутки.');
     }
 
     // ---------- окно курятника ----------
@@ -513,13 +508,7 @@ ${closed?'':'<button type="button" data-farm-panel="fence">Поставить з
         const b=e.target.closest('[data-farm-panel]');if(!b)return;const i=panelCoop,act=b.dataset.farmPanel;
         if(act==='close')return closePanel();
         if(act==='eggs')collectEggs(i);
-        if(act==='feed'){
-            const c=coops[i];if(!c)return closePanel();
-            if(now()-c.fedAt<farmRules.feedHours*3600e3/2||!earth.family.harvest.wheat){feed(i);return;}
-            closePanel();
-            visit.start(coopCenter(c),1.65,()=>feed(i),()=>coops[i]===c);
-            return;
-        }
+        if(act==='feed')feed(i);
         if(act==='fence'){closePanel();start('fence');return;}
         renderPanel();
     });

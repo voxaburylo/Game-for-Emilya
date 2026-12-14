@@ -442,15 +442,14 @@ const cityPlan=(()=>{
             if(b.stone){
                 // The viaduct's railing runs its whole length, a little past the road's bridge.
                 const [t0,s0]=viaLocal(oldX,oldZ),[t1,s1]=viaLocal(x,z);
-                if(Math.abs(t1)<viaduct.end-.5&&Math.abs(s0)<=b.rail+1e-8&&Math.abs(s1)>b.rail){
+                if(Math.abs(t1)<viaduct.end-.5&&Math.abs(s0)<=b.rail&&Math.abs(s1)>b.rail){
                     const s=Math.sign(s1)*b.rail;
                     x=viaduct.x+bdir.x*t1-bdir.z*s;z=viaduct.z+bdir.z*t1+bdir.x*s;moved=true;
                 }
                 continue;
             }
             const [t0,s0]=onBridge(b,oldX,oldZ),[t1,s1]=onBridge(b,x,z);
-            // The previous clamped point may project a few ulps outside the rail.
-            if(t1>.3&&t1<b.dir.len-.3&&Math.abs(s0)<=b.rail+1e-8&&Math.abs(s1)>b.rail){
+            if(t1>.3&&t1<b.dir.len-.3&&Math.abs(s0)<=b.rail&&Math.abs(s1)>b.rail){
                 const s=Math.sign(s1)*b.rail;
                 x=b.a[0]+b.dir.x*t1-b.dir.z*s;z=b.a[1]+b.dir.z*t1+b.dir.x*s;moved=true;
             }
@@ -459,7 +458,7 @@ const cityPlan=(()=>{
         // above would lift them onto the road).
         {
             const V=viaduct,[t0,o0]=viaLocal(oldX,oldZ),[t1,o1]=viaLocal(x,z),w=V.half+.3;
-            if(Math.abs(t1)<V.side+.4&&Math.abs(o0)>=w-1e-8&&Math.abs(o1)<w){
+            if(Math.abs(t1)<V.side+.4&&Math.abs(o0)>=w&&Math.abs(o1)<w){
                 const s=Math.sign(o0)*w;x=viaduct.x+bdir.x*t1-bdir.z*s;z=viaduct.z+bdir.z*t1+bdir.x*s;moved=true;
             }
         }
@@ -474,27 +473,6 @@ const cityPlan=(()=>{
         styles,walls,signKinds,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
         get layout(){return layout;},get revision(){return revision;}};
 })();
-
-// City interiors use a short entrance animation. Keep the whole facade
-// solid except the active doorway, even during an automatic visit.
-function cityDoorway(obstacles,door){
-    const house=obstacles.find(o=>o.id===door.id&&o.hw>0);
-    if(!house)return obstacles;
-    const list=obstacles.filter(o=>o!==house);
-    const {x,z,rot,hw,hd}=house,{ox,oz}=door;
-    const gap=Math.min(hw,(door.width||1.4)/2);
-    const back=Math.max(-hd,(door.x-x)*ox+(door.z-z)*oz-2.05);
-    const wing=(hw-gap)/2;
-    if(wing>0)for(const side of [-1,1]){
-        const offset=side*(gap+wing);
-        list.push({x:x+oz*offset,z:z-ox*offset,rot,hw:wing,hd,wall:true});
-    }
-    if(back>-hd){
-        const offset=(back-hd)/2;
-        list.push({x:x+ox*offset,z:z+oz*offset,rot,hw:gap,hd:(back+hd)/2,wall:true});
-    }
-    return list;
-}
 
 function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
     const P=cityPlan,root=new THREE.Group();root.name='city';scene.add(root);
@@ -571,9 +549,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
     // Distance to the verge and to the centreline travel with the road mesh.
     // The texture stays in world space where two runs meet or turn into a square.
     dirtMat.onBeforeCompile=shader=>{
-        shader.vertexShader='attribute vec2 roadProfile; varying vec2 roadAcross,roadXZ;\n'+shader.vertexShader.replace(
-            '#include <begin_vertex>','#include <begin_vertex>\nroadAcross=roadProfile;roadXZ=position.xz;');
-        shader.fragmentShader=trailSurfaceShader+'varying vec2 roadAcross,roadXZ;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.vertexShader='attribute vec2 roadProfile; varying vec2 roadAcross;\n'+shader.vertexShader.replace(
+            '#include <begin_vertex>','#include <begin_vertex>\nroadAcross=roadProfile;');
+        shader.fragmentShader='varying vec2 roadAcross;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
             vec3 dust=texture2D(map,vMapUv.yx*.34+.13).rgb;
             float grit=dot(diffuseColor.rgb,vec3(.37,.52,.11));
@@ -586,7 +564,6 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
             vec3 packedSoil=diffuseColor.rgb*.64+vec3(.117,.082,.047)*(.75+dustMix*.5);
             packedSoil*=1.+tracks*.24-.13*smoothstep(.18,.34,rut);
             vec3 moss=vec3(.136,.202,.048)*(.58+grit*2.1+dustMix*.64);
-            packedSoil=trailSurface(packedSoil,roadXZ,1.-shoulder*.52,dustMix,shoulder);
             diffuseColor.rgb=mix(packedSoil,moss,shoulder*.84);
         `);
     };
@@ -841,7 +818,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
         }
         const handle=new THREE.Mesh(new THREE.BoxGeometry(.05,.5,.1),handleMat);handle.position.set(doorW-.2,0,.05);hinge.add(handle);
         const ox=Math.sin(o.r),oz=Math.cos(o.r);
-        const door={b,hinge,width:doorW,x:o.x+ox*fz,z:o.z+oz*fz,ox,oz,s:oz>=0?1:-1,open:0,id:o.id};
+        const door={b,hinge,x:o.x+ox*fz,z:o.z+oz*fz,ox,oz,s:oz>=0?1:-1,open:0,id:o.id};
         // Name sign above the ground floor.
         if(b.sign!=null&&b.name){
             const signW=Math.min(w-1,b.cross?6.2:4.6);
@@ -864,14 +841,13 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
     const fountains=[];
     function makeFountain(o){
         const r=3.1,fountain=new THREE.Group();fountain.position.set(o.x,surface(o.x,o.z)-.05,o.z);fountain.rotation.y=o.r;
-        const seg=mobile?24:48;
+        const seg=mobile?20:32;
         const rim=new THREE.Mesh(new THREE.CylinderGeometry(r,r+.15,.6,seg,1,true),mat.stone);rim.position.y=.3;
         const rimTop=new THREE.Mesh(new THREE.RingGeometry(r-.35,r+.05,seg),mat.stone);rimTop.rotation.x=-Math.PI/2;rimTop.position.y=.6;
         const pool=new THREE.Mesh(new THREE.CircleGeometry(r-.35,seg),mat.water);pool.rotation.x=-Math.PI/2;pool.position.y=.45;pool.renderOrder=2;
         const column=new THREE.Mesh(new THREE.CylinderGeometry(.3,.45,1.7,12),mat.stone);column.position.y=.85;
-        const bowlSeg=mobile?20:32;
-        const bowl=new THREE.Mesh(new THREE.CylinderGeometry(1.2,.45,.35,bowlSeg),mat.stone);bowl.position.y=1.75;
-        const bowlWater=new THREE.Mesh(new THREE.CircleGeometry(1.05,bowlSeg),mat.water);bowlWater.rotation.x=-Math.PI/2;bowlWater.position.y=1.93;bowlWater.renderOrder=2;
+        const bowl=new THREE.Mesh(new THREE.CylinderGeometry(1.2,.45,.35,20),mat.stone);bowl.position.y=1.75;
+        const bowlWater=new THREE.Mesh(new THREE.CircleGeometry(1.05,20),mat.water);bowlWater.rotation.x=-Math.PI/2;bowlWater.position.y=1.93;bowlWater.renderOrder=2;
         const top=new THREE.Mesh(new THREE.CylinderGeometry(.12,.2,.7,8),mat.stone);top.position.y=2.25;
         const spray=new THREE.Mesh(new THREE.CylinderGeometry(.05,.55,1.25,14,1,true),mat.spray);spray.position.y=2.2;spray.renderOrder=3;
         const fall=new THREE.Mesh(new THREE.CylinderGeometry(1.15,1.5,1.3,24,1,true),mat.spray);fall.position.y=1.15;fall.renderOrder=3;
@@ -964,18 +940,13 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
                 g.scene.traverse(o=>{if(o.isMesh){o.userData.sharedGeo=true;for(const m of [].concat(o.material))shared.add(m);o.castShadow=o.receiveShadow=true;}});
                 ok(g.scene);
             },undefined,()=>ok(null));
-        }).then(scene=>{
-            // Share in-flight requests, but allow the next placement to retry a failed GLB.
-            if(!scene)modelLoads.delete(id);
-            return scene;
         }));
         return modelLoads.get(id);
     }
     function makeModel(o){
         const M=P.models.get(o.m),g=new THREE.Group();
         g.position.set(o.x,baseOf(o,M.w,M.d),o.z);g.rotation.y=o.r;g.userData.cityItem=o.id;
-        // apply() attaches g synchronously and dispose() detaches removed or rebuilt houses.
-        modelScene(o.m).then(s=>{if(s&&g.parent)g.add(s.clone());});
+        modelScene(o.m).then(s=>{if(s)g.add(s.clone());});
         if(!o.use)return {obj:g};
         // A door in the middle of the front: no leaf of its own (the model draws its door),
         // the same way in as the town's other houses (shops, police, school…).
@@ -1088,9 +1059,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
     }
     const smallMeshes={},smallSig={};
     function buildSmall(kind,list){
+        const K=smallKinds[kind];loadModel(kind);
         for(const im of smallMeshes[kind]||[])im.parent?.remove(im),im.dispose();
         smallMeshes[kind]=[];if(!list.length)return;
-        const K=smallKinds[kind];loadModel(kind);
         const sc=K.scale||1;
         const mats=list.map(o=>{
             if(kind==='lantern')return at(o[0],o[1],o[2],o[3]);
@@ -1100,7 +1071,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
         for(const part of K.parts){
             const im=new THREE.InstancedMesh(part.geometry,part.material,list.length);
             mats.forEach((m,i)=>im.setMatrixAt(i,new THREE.Matrix4().multiplyMatrices(m,part.matrix)));
-            im.userData.viewMargin=.1;im.computeBoundingSphere();im.userData.cityKind=kind;im.userData.ids=list.map(o=>o.id);
+            im.computeBoundingSphere();im.userData.cityKind=kind;im.userData.ids=list.map(o=>o.id);
             root.add(im);smallMeshes[kind].push(im);
         }
     }
@@ -1386,8 +1357,7 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
         const S=visit,d=S.d;S.t+=dt;
         const inward=Math.atan2(-d.ox,-d.oz)+Math.PI,outward=Math.atan2(d.ox,d.oz)+Math.PI;
         if(S.step==='approach'){
-            if(Math.hypot(p.x-goal.x,p.z-goal.z)<.12){S.step='open';S.t=0;goal=null;}
-            else if(S.t>8){visit=null;goal=null;}
+            if(Math.hypot(p.x-goal.x,p.z-goal.z)<.12||S.t>8){S.step='open';S.t=0;goal=null;}
         }else if(S.step==='open'){
             turnTo(body,inward,dt);
             d.open=ease(Math.min(1,S.t/.7));
@@ -1395,7 +1365,7 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
         }else if(S.step==='in'){
             const depth=-((p.x-d.x)*d.ox+(p.z-d.z)*d.oz);
             fade.style.opacity=Math.max(0,Math.min(1,(depth+.6)/1.4));
-            if(depth>.95){
+            if(depth>.95||S.t>4){
                 fade.style.opacity=1;S.step='inside';S.t=0;goal=null;d.open=0;
                 if(d.b.s==='school'&&school){school.enter(leave);return;}
                 const [e,text]=blurbs[d.b.s]||['🚪',''];
@@ -1406,8 +1376,6 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
                 }
                 inside.addEventListener('cancel',ev=>{ev.preventDefault();leave();},{once:true});
                 inside.showModal();
-            }else if(S.t>4){
-                fade.style.opacity=0;S.step='out';S.t=0;goal=spotAt(d,1.35);
             }
         }else if(S.step==='inside'){
             fade.style.opacity=1;
@@ -1464,16 +1432,7 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
     }
     return {root,lanes,update,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,preview,disposePreview:dispose,
         // While going in or out of a house, its own walls let the resident through the door.
-        get obstacles(){
-            let list=obstacles;
-            if(visit&&visit.step!=='approach'){
-                if(visit.source!==obstacles){
-                    visit.source=obstacles;visit.passage=cityDoorway(obstacles,visit.d);
-                }
-                list=visit.passage;
-            }
-            return school?list.concat(school.obstacles):list;
-        },
+        get obstacles(){const list=visit&&visit.step!=='approach'?obstacles.filter(o=>o.id!==visit.d.id):obstacles;return school?list.concat(school.obstacles):list;},
         set showAll(v){showAll=!!v;},get showAll(){return showAll;},
         get busy(){return !!visit;},get goal(){return goal;}};
 }

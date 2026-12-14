@@ -7,11 +7,11 @@
 #fishing-game button{font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
 /* Пока грузится — рыбалка прозрачна, под ней приближается основной мир. */
 #fishing-game:not(.fg-in){background:transparent}
-#fishing-game:not(.fg-in)>:not(.fg-wait):not(.fg-close){opacity:0;pointer-events:none}
+#fishing-game:not(.fg-in)>:not(.fg-wait){opacity:0}
 #fishing-game>*{transition:opacity .6s}
 #fishing-game.fg-in .fg-wait{display:none}
 .fg-wait{position:absolute;left:50%;bottom:18%;width:34px;height:34px;margin-left:-17px;border-radius:50%;border:4px solid #fff6;border-top-color:#fff;
-  opacity:0;animation:fg-spin .8s linear infinite,fg-show .2s .15s forwards}
+  opacity:0;animation:fg-spin .8s linear infinite,fg-show .3s 1.3s forwards}
 @keyframes fg-spin{to{transform:rotate(360deg)}}
 @keyframes fg-show{to{opacity:1}}
 @keyframes fg-bob{50%{transform:translateY(-10px) rotate(-4deg)}}
@@ -21,6 +21,12 @@
 .fg-top{position:absolute;right:calc(14px + env(safe-area-inset-right));top:calc(14px + env(safe-area-inset-top));display:flex;gap:10px;align-items:center;z-index:3}
 .fg-weather{width:46px;height:46px;padding:6px;border-radius:50%;background:#ffffff26;backdrop-filter:blur(6px);-webkit-backdrop-filter:blur(6px)}
 .fg-shop{padding:6px;background:#f7f1e0e6}
+.fg-bait{position:relative;background:#f7f1e0e6}
+.fg-bait i{width:26px;height:26px;border-radius:50%;box-shadow:inset 0 -3px 6px #0004}
+.fg-bait i.fg-bait-worm{border-radius:40% 60% 50% 50%/60% 40% 60% 40%;transform:rotate(30deg) scaleX(1.5)}
+.fg-bait i.fg-bait-lure{border-radius:50%/70%;width:18px;height:30px;background:linear-gradient(135deg,#fff,#aeb6ba 50%,#e7ebec)!important}
+.fg-bait b{position:absolute;right:-4px;bottom:-4px;min-width:22px;height:22px;border-radius:11px;background:#2f7a52;color:#fff;font-size:12px;font-weight:900;line-height:22px;padding:0 5px}
+.fg-bait b:empty{display:none}
 .fg-today{position:absolute;left:50%;transform:translateX(-50%);top:calc(18px + env(safe-area-inset-top));display:flex;align-items:center;gap:4px;z-index:2;pointer-events:none;padding:5px 10px;border-radius:99px;background:#0003;backdrop-filter:blur(4px)}
 .fg-fishdot{width:44px;height:20px;object-fit:contain;filter:drop-shadow(0 1px 2px #0008);transform:scaleX(-1)}
 .fg-action{position:absolute;right:calc(22px + env(safe-area-inset-right));bottom:calc(26px + env(safe-area-inset-bottom));width:110px;height:110px;border-radius:50%;border:0;padding:0;
@@ -31,7 +37,7 @@
 .fg-ring circle{fill:none;stroke-width:7}
 .fg-ring-bg{stroke:#ffffff30}
 .fg-ring-val{stroke:#7be08f;stroke-linecap:round;transition:stroke .2s}
-#fishing-game .fg-action[data-kind="hook"] .fg-ring{display:none}
+.fg-action[data-kind="hook"] .fg-ring{display:none}
 .fg-action[data-level="amber"] .fg-ring-val{stroke:#ffc23d}
 .fg-action[data-level="red"] .fg-ring-val{stroke:#ff4b3a}
 .fg-action[data-level="red"]{animation:fg-shake .12s linear infinite}
@@ -61,7 +67,7 @@
     display:flex;flex-direction:column;animation:fg-up .3s ease-out;padding-bottom:env(safe-area-inset-bottom)}
 @media (min-width:900px){.fg-shop-panel{inset:auto auto 20px 50%;transform:translateX(-50%);width:780px;border-radius:24px;max-height:82%}}
 @keyframes fg-up{from{transform:translateY(40px);opacity:0}}
-.fg-shop-panel > header{position:static;pointer-events:auto;display:flex;flex-wrap:wrap;flex-shrink:0;align-items:center;gap:10px;padding:12px 14px 6px}
+.fg-shop-panel header{display:flex;align-items:center;gap:10px;padding:12px 14px 6px}
 .fg-tabs{display:flex;gap:8px;flex:1}
 .fg-tabs button{width:62px;height:62px;border-radius:18px;border:2px solid #e2dccb;background:#f3efe2;padding:4px}
 .fg-tabs button[aria-pressed="true"]{border-color:#2f7a52;background:#e1f0e3}
@@ -84,10 +90,6 @@
 .fg-count{color:#2f7a52;margin-right:6px}
 .fg-item.on .fg-price svg{color:#2f7a52}
 @media (max-width:520px){
-    .fg-shop-panel > header{gap:6px;padding:8px}
-    .fg-tabs{gap:4px}
-    .fg-tabs button{width:clamp(44px,14vw,58px);height:clamp(44px,14vw,58px)}
-    .fg-coins{font-size:16px}
     .fg-action{width:96px;height:96px}.fg-ring{width:114px!important;height:114px!important}
     .fg-btn{width:48px;height:48px}
     .fg-grid{grid-template-columns:repeat(2,1fr)}
@@ -127,21 +129,6 @@
 @keyframes fg-hand-hold{0%{transform:scale(1)}20%,80%{transform:scale(.65);box-shadow:0 0 0 18px #ffffff33,0 4px 10px #0006}100%{transform:scale(1)}}
 .fg-coach em{position:absolute;right:0;bottom:128px;white-space:nowrap;padding:6px 12px;border-radius:12px;background:#fffaf0f0;color:#20302a;font:800 15px Nunito,system-ui,sans-serif;font-style:normal;box-shadow:0 3px 10px #0004}
 /* Наживка, летящая на крючок */
+.fg-flybait{position:absolute;left:-9px;top:-9px;width:18px;height:18px;border-radius:50%;z-index:5;pointer-events:none;box-shadow:0 2px 6px #0006}
 .fg-tip em{position:absolute;left:50%;top:70px;transform:translateX(-50%);white-space:nowrap;padding:6px 12px;border-radius:12px;background:#fffaf0f0;color:#20302a;font:800 15px Nunito,system-ui,sans-serif;font-style:normal;box-shadow:0 3px 10px #0004}
 .fg-tip .fg-finger{margin-left:-28px}
-
-#fishing-game{inset:var(--vt,0px) var(--vr,0px) var(--vb,0px) var(--vl,0px);container-type:inline-size}
-#fishing-game .fg-close{display:flex;gap:6px;align-items:center;justify-content:center;width:105px;border-radius:28px;background:#fffaf0;color:#163d31;font-weight:800;z-index:12}
-#fishing-game .fg-close svg{width:22px;height:22px}
-#fishing-game .fg-bucket{left:calc(128px + env(safe-area-inset-left))}
-.fg-coach[data-mode="wait"] .fg-hand{display:none}
-#fishing-game .fg-shop-panel{max-height:calc(100% - 86px - env(safe-area-inset-top))}
-@container (max-width:350px){.fg-weather{display:none!important}}
-@container (max-width:260px){#fishing-game .fg-close{width:48px}.fg-close span{display:none}#fishing-game .fg-bucket{left:70px}}
-#fishing-game .fg-action[data-kind="back"]{width:62px;height:62px;background:#153d35db}
-#fishing-game .fg-action[data-kind="back"] .fg-ring{display:none}
-#fishing-game .fg-action[data-kind="back"] .fg-ic{font:700 36px/54px system-ui}
-#fishing-game:has(.fg-action[data-kind="back"]) .fg-coach em{bottom:76px}
-#fishing-game .fg-card-row button{width:94px;padding:7px 4px;border-radius:22px;font-size:14px;font-weight:700}
-#fishing-game .fg-card-row svg{height:36px}
-#fishing-game .fg-save-error{max-width:260px;margin:8px auto 0;padding:7px 12px;border-radius:12px;background:#fff7e5;color:#71340d;font-size:15px;font-weight:800}

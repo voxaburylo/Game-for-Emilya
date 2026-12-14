@@ -32,7 +32,7 @@ function createAppliances(services,{scene,furniture,earth,message,react}){
     function read(now){
         if(now-lastRead<1.5)return;lastRead=now;
         let data=[];try{data=JSON.parse(localStorage.getItem(furniture?.storage||'riverside.walk.furniture.v1')||'[]');}catch{}
-        list=(Array.isArray(data)?data:[]).filter(o=>o&&applianceInfo[o.id]).map(o=>({...o,key:keyOf(o)}));
+        list=data.filter(o=>applianceInfo[o.id]).map(o=>({...o,key:keyOf(o)}));
     }
     const wear=k=>st.wear[k]||0;
     const stateOf=k=>{const w=wear(k);return w>=.85?'broken':w>=.6?'worn':'ok';};
@@ -49,8 +49,7 @@ function createAppliances(services,{scene,furniture,earth,message,react}){
     const fireGroup=new THREE.Group();fireGroup.visible=false;scene.add(fireGroup);
     const flames=[...Array(14)].map((_,i)=>{const s=new THREE.Sprite(flameMat);s.userData.seed=i*1.7;fireGroup.add(s);return s;});
     const smoke=[...Array(8)].map((_,i)=>{const s=new THREE.Sprite(smokeMat);s.userData.seed=i*2.3;fireGroup.add(s);return s;});
-    // The fire light stays in the scene (dark until a fire): adding a light rebuilds every shader.
-    const light=new THREE.PointLight(0xff7a2a,0,7);scene.add(light);
+    const light=new THREE.PointLight(0xff7a2a,0,7);light.position.y=.8;fireGroup.add(light);
     const spray=[...Array(22)].map(()=>{const s=new THREE.Sprite(sprayMat);s.visible=false;scene.add(s);return s;});
     let spraying=null;   // {from:{x,y,z}, t, done}
     const sootGroup=new THREE.Group();scene.add(sootGroup);
@@ -232,7 +231,7 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
         const f=st.fire;
         if(f){
             f.t+=dt;f.size=Math.min(1,f.size+dt/90);   // grows slowly, never beyond a small fire
-            fireGroup.visible=true;fireGroup.position.set(f.x,f.y,f.z);light.position.set(f.x,f.y+.8,f.z);
+            fireGroup.visible=true;fireGroup.position.set(f.x,f.y,f.z);
             const k=spraying?Math.max(.05,1-spraying.t/3):1;
             flames.forEach((s,i)=>{const ph=(time*1.6+s.userData.seed)%1;const r=.25*f.size;
                 s.position.set(Math.sin(s.userData.seed*3)*r,ph*.9*f.size*k,Math.cos(s.userData.seed*5)*r);

@@ -25,10 +25,6 @@ function createFrontier(world){
     const west=world.x-.5,north=world.z-.5;
     const V=world.valley||world,vw=V.x-.5,vn=V.z-.5,ve=vw+V.width-1,vs=vn+V.depth-1,E=world.estate||null;
     const home=(x,z)=>x>=vw&&x<=ve&&z>=vn&&z<=vs||!!E&&x>=E.x0-.5&&x<=E.x1+.5&&z>=E.z0-.5&&z<=E.z1+.5;
-    // Two corners can belong to different plots with untouched land in between.
-    // Skip a whole tile only when a single surveyed rectangle covers it.
-    const coversChunk=(x,z)=>x>=vw&&x+size<=ve&&z>=vn&&z+size<=vs||
-        !!E&&x>=E.x0-.5&&x+size<=E.x1+.5&&z>=E.z0-.5&&z+size<=E.z1+.5;
     // No trees on the house pads of district plots, whoever lives there (homestead.js).
     const padClear=(x,z)=>typeof estatePadAt==='function'&&estatePadAt(x,z,1);
     const within=(x,z)=>Math.abs(x)<=limit&&Math.abs(z)<=limit;
@@ -50,24 +46,8 @@ function createFrontier(world){
     }
     const summits=[[-42,72,43],[-59,92,47],[32,79,45],[46,105,55],[-37,130,56],[57,47,31],[-85,-82,52],[84,-57,49],[-73,43,38]];
     let lastX,lastZ,peaks=[];
-    // One direct-mapped height cache for the 7×7 streaming window plus its
-    // border. Keep only numeric samples, never terrain, colliders or meshes.
-    // The two arrays use 768 KiB together and are not needed by estate probes.
-    // Global grid coordinates distinguish opposite sides of a wrap or teleport.
-    let vertexIds,vertexValues;
     function heightVertex(x,z){
         if(home(x,z))return .5+.5*world.heights[Math.round(z-north)*world.width+Math.round(x-west)];
-        // All callers sample half-integer lattice points. The raw height
-        // outside the surveyed valley is static; edits and bridges use their
-        // own layers, and the home lookup above always reads the live survey.
-        if(!vertexIds||Math.abs(x)>=8191||Math.abs(z)>=8191)return wildVertex(x,z);
-        const i=x+.5,j=z+.5,k=(i&255)+((j&255)<<8),id=(j+8192)*16384+i+8192;
-        if(vertexIds[k]===id)return vertexValues[k];
-        const y=wildVertex(x,z);
-        vertexValues[k]=y;vertexIds[k]=id;
-        return y;
-    }
-    function wildVertex(x,z){
         const cx=Math.floor(x/86),cz=Math.floor(z/86);
         if(cx!==lastX||cz!==lastZ){
             lastX=cx;lastZ=cz;peaks=[];
@@ -143,10 +123,10 @@ function createFrontier(world){
     }
     const groveKinds=[3,3,2,3,2,0,1,3];
     // Extra trees of the dense forest, on a 3 m lattice inside each 8 m cell.
-    function extras(gx,gz,main){
+    function extras(gx,gz){
         const list=[];
         if(groveMask(gx*8+4,gz*8+4)<.05)return list;
-        if(main===undefined)main=prop(gx,gz);
+        const main=prop(gx,gz);
         for(let j=0;j<3;j++)for(let i=0;i<3;i++){
             const r=hash(gx*3+i,gz*3+j,57),x=gx*8+1+3*i+r%2,z=gz*8+1+3*j+Math.floor(r/5)%2;
             if(main&&Math.abs(main.x-x)<2&&Math.abs(main.z-z)<2)continue;
@@ -179,8 +159,7 @@ function createFrontier(world){
         if(home(x,z)||!within(x,z))return null;
         const gx=Math.floor(x/8),gz=Math.floor(z/8),p=prop(gx,gz);
         if(p&&p.x===x&&p.z===z)return p;
-        // Крайний ряд дополнительных деревьев может попасть на границу соседней ячейки.
-        return extras(Math.floor((x-1)/8),Math.floor((z-1)/8)).find(e=>e.x===x&&e.z===z)||null;
+        return extras(gx,gz).find(e=>e.x===x&&e.z===z)||null;
     }
     function collide(x,z,felled,oldX=x,oldZ=z){
         const gx=Math.floor(x/8),gz=Math.floor(z/8),p=prop(gx,gz);
@@ -193,73 +172,41 @@ function createFrontier(world){
         }
         return {x,z};
     }
-    function chunk(cx,cz,work){
-        if(!vertexIds){
-            vertexIds=new Uint32Array(256*256);
-            vertexValues=new Float64Array(vertexIds.length);
-        }
+    function chunk(cx,cz){
         const x=cx*size-.5,z=cz*size-.5,props=[];
-        const heights=work?.heights??new Float32Array((size+1)**2);
-        // Far tiles may yield between rows. Never expose a partial mesh or
-        // retain this array after its request leaves the streaming window.
-        for(let j=work?.row??0;j<=size;j++){
-            for(let i=0;i<=size;i++)heights[j*(size+1)+i]=heightVertex(x+i,z+j);
-            if(work&&performance.now()>=work.until){
-                work.heights=heights;work.row=j+1;
-                return null;
-            }
-        }
-        for(let j=0;j<4;j++)for(let i=0;i<4;i++){const p=prop(cx*4+i,cz*4+j);if(p)props.push(p);props.push(...extras(cx*4+i,cz*4+j,p));}
+        const heights=new Float32Array((size+1)**2);
+        for(let j=0;j<=size;j++)for(let i=0;i<=size;i++)heights[j*(size+1)+i]=heightVertex(x+i,z+j);
+        for(let j=0;j<4;j++)for(let i=0;i<4;i++){const p=prop(cx*4+i,cz*4+j);if(p)props.push(p);props.push(...extras(cx*4+i,cz*4+j));}
         return {cx,cz,x,z,heights,props};
     }
-    return {id:'riverside-v1',size,limit,within,home,coversChunk,height,mapHeight:(x,z)=>heightVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,prop,extras,propAt,collide,hash,types,grove,mushroomMount,groveMask,trailDistance,trails};
+    return {id:'riverside-v1',size,limit,within,home,height,mapHeight:(x,z)=>heightVertex(Math.round(x+.5)-.5,Math.round(z+.5)-.5),chunk,prop,extras,propAt,collide,hash,types,grove,mushroomMount,groveMask,trailDistance,trails};
 }
 
 // Reprioritize from the current position, including after fast travel. Never keep
 // an old queue or rebuild the whole visible window in one frame.
-function streamFrontier(field,radius,load,release,budget=Infinity){
+function streamFrontier(field,radius,load,release){
     const active=new Map();
-    const covered=field.coversChunk??((x,z)=>field.home(x,z)&&field.home(x+field.size,z+field.size));
     let centerX,centerZ,queue=[];
-    // A one metre dead band keeps a whole row from churning on a boundary.
-    // The retained window still covers the fog range (2×32−1 or 3×32−1).
-    function center(pos,previous){
-        const offset=pos+.5-previous*field.size;
-        if(previous!==undefined&&offset>=-1&&offset<field.size+1)return previous;
-        return Math.floor((pos+.5)/field.size);
-    }
     function update(x,z){
-        const cx=center(x,centerX),cz=center(z,centerZ);
+        const cx=Math.floor((x+.5)/field.size),cz=Math.floor((z+.5)/field.size);
         if(cx!==centerX||cz!==centerZ){
-            // Carry over only a partial tile that still belongs to this window.
-            const partial=queue[0];
             centerX=cx;centerZ=cz;queue=[];
             for(const [key,c] of active)if(Math.max(Math.abs(cx-c.cx),Math.abs(cz-c.cz))>radius){
                 release(c);active.delete(key);
             }
             for(let j=-radius;j<=radius;j++)for(let i=-radius;i<=radius;i++){
                 const a=cx+i,b=cz+j,k=a+','+b,s=field.size,ox=a*s-.5,oz=b*s-.5;
-                if(active.has(k)||covered(ox,oz))continue;
-                // After a teleport near a corner, fill the tiles underfoot first.
-                const dx=Math.max(ox-x,x-ox-s,0),dz=Math.max(oz-z,z-oz-s,0);
-                queue.push({a,b,k,work:partial?.k===k?partial.work:undefined,d:x>=ox&&x<ox+s&&z>=oz&&z<oz+s?-1:dx*dx+dz*dz});
+                if(active.has(k)||(field.home(ox,oz)&&field.home(ox+s,oz+s)))continue;
+                queue.push({a,b,k,d:i*i+j*j});
             }
             queue.sort((a,b)=>a.d-b.d);
         }
-        const next=queue[0];
-        if(!next)return;
-        // Always build the tile underfoot and its immediate neighbours
-        // synchronously, including after fast travel. The map stays synchronous.
-        const sliced=budget<Infinity&&next.d>=field.size*field.size;
-        if(sliced){
-            if(!next.work)next.work={};
-            next.work.until=performance.now()+budget;
+        const next=queue.shift();
+        if(next){
+            const c=field.chunk(next.a,next.b);load(c);active.set(next.k,c);
         }
-        const c=field.chunk(next.a,next.b,sliced?next.work:undefined);
-        if(!c)return;
-        queue.shift();load(c);active.set(next.k,c);
     }
-    return {active,update,get pending(){return queue.length;}};
+    return {active,update};
 }
 
 function frontierTint(h,slope){
@@ -272,15 +219,14 @@ function frontierTint(h,slope){
 function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMeshes,treeSlots,waterMat){
     const radius=mobile?2:3,lands=[];
     const shallow=new THREE.Color(riverShallow),deep=new THREE.Color(riverDeep),waterTint=new THREE.Color();
+    const leafMat=new THREE.MeshLambertMaterial({map:atlas,alphaTest:.42,side:THREE.DoubleSide});
     const place=new THREE.Object3D();
     let playerX=0,playerZ=0;
     function surface(c){
-        const n=field.size,stride=n+1,count=stride*stride;
-        // Fill the final vertex buffers directly. Only triangle counts vary by tile.
-        const pos=new Float32Array(count*3),uv=new Float32Array(count*2),idx=[],wet=[];
+        const pos=[],uv=[],idx=[],wet=[],n=field.size,stride=n+1;
         for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
             const k=j*stride+i,y=c.heights[k],x=c.x+i,z=c.z+j;
-            pos[k*3]=x;pos[k*3+1]=y;pos[k*3+2]=z;uv[k*2]=x/4;uv[k*2+1]=z/4;
+            pos.push(x,y,z);uv.push(x/4,z/4);
             if(i===n||j===n||field.home(x+.5,z+.5))continue;
             idx.push(k,k+stride,k+1,k+1,k+stride,k+stride+1);
             if(Math.min(y,c.heights[k+1],c.heights[k+stride],c.heights[k+stride+1])<riverLevel+.12){
@@ -288,43 +234,32 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
             }
         }
         const g=new THREE.BufferGeometry();
-        g.setAttribute('position',new THREE.BufferAttribute(pos,3));
-        g.setAttribute('uv',new THREE.BufferAttribute(uv,2));
+        g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+        g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
         g.setIndex(idx);g.computeVertexNormals();
         // Both tiles at a seam must use the same slope, including their corners.
         const normals=g.attributes.normal,normal=new THREE.Vector3();
-        // Reuse loaded neighbours when smoothing seams, or round to their
-        // exact Float32 precision if that side hasn't streamed in yet.
-        const neighbour=(dx,dz)=>stream.active.get((c.cx+dx)+','+(c.cz+dz))?.heights;
-        const west=neighbour(-1,0),east=neighbour(1,0),north=neighbour(0,-1),south=neighbour(0,1);
-        function sample(i,j){
-            if(i>=0&&i<=n&&j>=0&&j<=n)return c.heights[j*stride+i];
-            if(i<0&&west)return west[j*stride+n-1];
-            if(i>n&&east)return east[j*stride+1];
-            if(j<0&&north)return north[(n-1)*stride+i];
-            if(j>n&&south)return south[stride+i];
-            return Math.fround(field.mapHeight(c.x+i,c.z+j));
-        }
         for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
             if(i&&j&&i<n&&j<n)continue;
-            normal.set(sample(i-1,j)-sample(i+1,j),2,sample(i,j-1)-sample(i,j+1)).normalize();
+            const x=c.x+i,z=c.z+j;
+            normal.set(field.mapHeight(x-1,z)-field.mapHeight(x+1,z),2,
+                field.mapHeight(x,z-1)-field.mapHeight(x,z+1)).normalize();
             normals.setXYZ(j*stride+i,normal.x,normal.y,normal.z);
         }
         c.land=new THREE.Mesh(g,groundMat);
         c.land.receiveShadow=true;scene.add(c.land);lands.push(c.land);
         if(wet.length){
-            const points=new Float32Array(count*3),tints=new Float32Array(count*4),clearance=new Float32Array(count);
+            const points=[],tints=[],clearance=[];
             for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){
-                const k=j*stride+i,depthHere=riverLevel-c.heights[k];
-                clearance[k]=depthHere;
+                const depthHere=riverLevel-c.heights[j*stride+i];
+                clearance.push(depthHere);
                 const depth=Math.min(1,Math.max(0,depthHere/2.3));
                 waterTint.copy(shallow).lerp(deep,Math.sqrt(depth));
-                points[k*3]=c.x+i;points[k*3+1]=-c.z-j;
-                tints[k*4]=waterTint.r;tints[k*4+1]=waterTint.g;tints[k*4+2]=waterTint.b;tints[k*4+3]=riverAlpha(depth);
+                points.push(c.x+i,-c.z-j,0);tints.push(waterTint.r,waterTint.g,waterTint.b,riverAlpha(depth));
             }
-            const wg=new THREE.BufferGeometry();wg.setAttribute('position',new THREE.BufferAttribute(points,3));
-            wg.setAttribute('riverBed',new THREE.BufferAttribute(clearance,1));
-            wg.setAttribute('color',new THREE.BufferAttribute(tints,4));wg.setIndex(wet);wg.computeVertexNormals();
+            const wg=new THREE.BufferGeometry();wg.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
+            wg.setAttribute('riverBed',new THREE.Float32BufferAttribute(clearance,1));
+            wg.setAttribute('color',new THREE.Float32BufferAttribute(tints,4));wg.setIndex(wet);wg.computeVertexNormals();
             c.water=new THREE.Mesh(wg,waterMat);c.water.rotation.x=-Math.PI/2;c.water.position.y=riverLevel;scene.add(c.water);
         }
     }
@@ -332,40 +267,38 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         const dx=Math.max(c.x-playerX,playerX-c.x-field.size,0),dz=Math.max(c.z-playerZ,playerZ-c.z-field.size,0);
         return Math.hypot(dx,dz)<(c.near?38:30);
     }
-    // Undergrowth sits on the triangles already built for this tile. Sampling
-    // that grid avoids regenerating up to 1,728 mountain/river vertices per tile.
-    function plantHeight(c,x,z){
-        const deck=typeof cityPlan==='undefined'?null:cityPlan.deck(x,z);
-        if(deck!==null)return deck;
-        const dx=x-c.x,dz=z-c.z,i=Math.floor(dx),j=Math.floor(dz);
-        const u=dx-i,v=dz-j,stride=field.size+1,k=j*stride+i,h=c.heights;
-        const b=h[k+1],a=h[k],d=h[k+stride+1],e=h[k+stride];
-        return u+v<=1?a+u*(b-a)+v*(e-a):d+(1-u)*(e-d)+(1-v)*(b-d);
-    }
     function populate(c){
-        c.near=detail(c);c.models=[];c.keys=[];c.solids=[];
+        c.near=detail(c);c.models=[];c.keys=[];
+        const pos=[],uv=[];
         for(const [kind,type] of field.types.entries()){
             // Far away the dense forest keeps one tree in three (none extra on phones): the
             // crowns still close up at that distance and the phone draws far fewer leaves.
             const props=c.props.filter(p=>p.kind===kind&&!earth.felled.has(p.x+','+p.z)&&(!p.grove||c.near||!mobile&&(p.x+p.z)%3===0));
             if(!props.length)continue;
-            c.solids.push(...props);
-            const template=templates.get(type);
-            const mesh=new THREE.InstancedMesh(template.geometry,template.material,props.length);
-            mesh.castShadow=!mobile&&c.near;mesh.receiveShadow=true;
-            const trunks=[];
-            for(let i=0;i<props.length;i++){
-                const p=props[i];place.rotation.y=p.turn*Math.PI/2;
-                place.scale.setScalar(p.scale);place.position.set(p.x,p.y-template.geometry.boundingBox.min.y*p.scale-.05,p.z);place.updateMatrix();
-                mesh.setMatrixAt(i,place.matrix);
-                if(kind!==4){
-                    const key=p.x+','+p.z;c.keys.push(key);trunks.push([p.x,p.z]);
-                    treeSlots.set(key,{mesh,i,base:place.matrix.clone()});
+            if(true){   // every tree is a real 3D model, near or far, as in the district
+                const template=templates.get(type);
+                const mesh=new THREE.InstancedMesh(template.geometry,template.material,props.length);
+                mesh.castShadow=!mobile&&c.near;mesh.receiveShadow=true;
+                const trunks=[];
+                for(let i=0;i<props.length;i++){
+                    const p=props[i];place.rotation.y=p.turn*Math.PI/2;
+                    place.scale.setScalar(p.scale);place.position.set(p.x,p.y-template.geometry.boundingBox.min.y*p.scale-.05,p.z);place.updateMatrix();
+                    mesh.setMatrixAt(i,place.matrix);
+                    if(kind!==4){
+                        const key=p.x+','+p.z;c.keys.push(key);trunks.push([p.x,p.z]);
+                        treeSlots.set(key,{mesh,i,base:place.matrix.clone()});
+                    }
+                }
+                if(kind!==4){mesh.userData.trunks=trunks;treeMeshes.push(mesh);}
+                c.models.push(mesh);scene.add(mesh);
+            }else for(const p of props){
+                const h=7.6*p.scale,w=h*.43,v0=(kind+.005)/14,v1=(kind+.995)/14;
+                for(const [dx,dz] of [[w,0],[0,w]]){
+                    const x=p.x,z=p.z,y=p.y-.15;
+                    pos.push(x-dx,y,z-dz,x+dx,y,z+dz,x-dx,y+h,z-dz,x+dx,y,z+dz,x+dx,y+h,z+dz,x-dx,y+h,z-dz);
+                    uv.push(v0,0,v1,0,v0,1,v1,0,v1,1,v0,1);
                 }
             }
-            if(kind!==4){mesh.userData.trunks=trunks;treeMeshes.push(mesh);}
-            mesh.userData.viewMargin=.55;
-            c.models.push(mesh);scene.add(mesh);
         }
         if(c.near){
             const patches=new Map();
@@ -377,7 +310,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 const x=c.x+(i+.12+(seed%73)/100)*field.size/n;
                 const z=c.z+(j+.12+(Math.floor(seed/73)%73)/100)*field.size/n;
                 if(field.home(x,z)||typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)||typeof litterDumpClear==='function'&&litterDumpClear(x,z))continue;
-                const y=plantHeight(c,x,z);
+                const y=field.height(x,z);
                 if(y<riverLevel+.35||y>35)continue;
                 if(y<riverLevel+3.2&&sandMargin(x,z,y)<.05+(seed%19)*.018)continue;
                 const grove=groveChunk?field.groveMask(x,z):0;
@@ -402,9 +335,13 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                     place.position.set(x,y-model.geometry.boundingBox.min.y*size-.05,z);place.updateMatrix();
                     mesh.setMatrixAt(i,place.matrix);
                 });
-                mesh.userData.viewMargin=.55;
                 c.models.push(mesh);scene.add(mesh);
             }
+        }
+        if(pos.length){
+            const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+            g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.computeVertexNormals();
+            c.crowns=new THREE.Mesh(g,leafMat);scene.add(c.crowns);
         }
     }
     function clearProps(c){
@@ -413,43 +350,17 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
             const i=treeMeshes.indexOf(mesh);if(i>=0)treeMeshes.splice(i,1);
             scene.remove(mesh);mesh.dispose();
         }
+        if(c.crowns){scene.remove(c.crowns);c.crowns.geometry.dispose();c.crowns=null;}
     }
-    const budget=mobile?3:4;
     const stream=streamFrontier(field,radius,c=>{surface(c);populate(c);},c=>{
         clearProps(c);lands.splice(lands.indexOf(c.land),1);
         for(const mesh of [c.land,c.water])if(mesh){scene.remove(mesh);mesh.geometry.dispose();}
-    },budget);
-    let deferred=false;
+    });
     function update(x,z){
-        const start=performance.now();
         playerX=x;playerZ=z;stream.update(x,z);
-        // Defer vegetation refresh after an expensive terrain build, but
-        // always give it a turn on the next update during continuous motion.
-        if(!deferred&&performance.now()-start>=budget){deferred=true;return;}
-        deferred=false;
         for(const c of stream.active.values())if(c.near!==detail(c)){clearProps(c);populate(c);break;}
     }
-    return {update,lands,chunks:stream.active,get pending(){return stream.pending;}};
-}
-
-// Use the same trees and rocks as populate(), including dense stands and edge
-// trees at x/z = 32 * chunk + 32. Regenerate only when walking ahead of streaming.
-function frontierObstacles(field,chunks,felled){
-    return function gather(x0,z0,x1,z1,out){
-        const size=field.size;
-        function add(p){
-            if(!p||p.x<x0||p.x>x1||p.z<z0||p.z>z1||felled.has(p.x+','+p.z))return;
-            out.push({x:p.x,z:p.z,r:(p.kind===4?.62:.34)*p.scale+.02,tag:p.kind===4?undefined:[p.x,p.z]});
-        }
-        for(let cx=Math.floor((x0-1)/size);cx<=Math.floor(x1/size);cx++)
-        for(let cz=Math.floor((z0-1)/size);cz<=Math.floor(z1/size);cz++){
-            const chunk=chunks.get(cx+','+cz);
-            if(chunk){for(const p of chunk.solids)add(p);continue;}
-            for(let gx=Math.max(cx*4,Math.floor(x0/8));gx<=Math.min(cx*4+3,Math.floor(x1/8));gx++)
-            for(let gz=Math.max(cz*4,Math.floor(z0/8));gz<=Math.min(cz*4+3,Math.floor(z1/8));gz++)
-                add(field.prop(gx,gz));
-        }
-    };
+    return {update,lands,chunks:stream.active};
 }
 
 function frontierMap(field,atlas){

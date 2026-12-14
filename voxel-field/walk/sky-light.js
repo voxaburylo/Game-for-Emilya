@@ -22,7 +22,7 @@ THREE.ShaderChunk.tonemapping_pars_fragment=THREE.ShaderChunk.tonemapping_pars_f
     /vec3 CustomToneMapping\( vec3 color \) \{[^}]*\}/,
     `vec3 CustomToneMapping( vec3 color ) {
         const float startCompression = 0.8 - 0.04;
-        const float desaturation = 0.1;
+        const float desaturation = 0.15;
         color *= toneMappingExposure;
         float x = min( color.r, min( color.g, color.b ) );
         float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
@@ -36,51 +36,15 @@ THREE.ShaderChunk.tonemapping_pars_fragment=THREE.ShaderChunk.tonemapping_pars_f
         return mix( color, vec3( newPeak ), g );
     }`);
 
-// Render the existing panorama at infinite depth. Match the colour *after*
-// output conversion, in the same space as Three's fog_fragment. This avoids
-// cutting a solid blue silhouette into the clouds at the streaming boundary.
-function createHorizon(THREE,sky){
-    const material=new THREE.ShaderMaterial({
-        fog:true,uniforms:{...THREE.UniformsUtils.clone(THREE.UniformsLib.fog),panorama:{value:sky}},
-        side:THREE.BackSide,depthWrite:false,
-        vertexShader:`
-            varying vec3 ray;
-            void main(){
-                ray=position;
-                vec4 clip=projectionMatrix*vec4(mat3(viewMatrix)*position,1.);
-                gl_Position=clip.xyww;
-            }`,
-        fragmentShader:`
-            uniform samplerCube panorama;
-            uniform vec3 fogColor;
-            varying vec3 ray;
-            void main(){
-                vec3 dir=normalize(ray);
-                gl_FragColor=textureCube(panorama,vec3(-dir.x,dir.yz));
-                #include <tonemapping_fragment>
-                #include <colorspace_fragment>
-                gl_FragColor.rgb=mix(fogColor,gl_FragColor.rgb,smoothstep(.055,.40,dir.y));
-            }`
-    });
-    const skybox=new THREE.Mesh(new THREE.BoxGeometry(1,1,1),material);
-    skybox.name='River horizon';
-    skybox.frustumCulled=false;
-    skybox.userData.skipSunCast=true;
-    skybox.renderOrder=1; // behind opaque geometry and before transparent water
-    return skybox;
-}
-
 function createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile=false}={}){
     renderer.toneMapping=THREE.CustomToneMapping;
     renderer.toneMappingExposure=1;
 
     // Sky light. The side-to-side part is softened a little so no wall is left dull.
     const probe=new THREE.LightProbe();
-    // Linear RGB gains for the SH vectors. Keep some cool sky fill on shaded faces.
-    const skyTint=new THREE.Vector3(1,.99,.92);
     probe.sh.coefficients.forEach((c,i)=>{
         const k=i===0?1:i===1?.9:.7;
-        c.fromArray(skyLightSH[i]).multiplyScalar(k).multiply(skyTint);
+        c.fromArray(skyLightSH[i]).multiplyScalar(k);
     });
     probe.intensity=.75;
     scene.add(probe);
@@ -93,12 +57,11 @@ function createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile=false}={}){
     const brighter={'wall-cover:white_plaster_02':1.5,'wall-cover:castle_brick_02_white':1.3,'wall-cover:beige_wall_001':1.2,'wall-white-brick':1.12};
     const seen=new WeakSet();
     function tune(){
-        // The builder attaches all wall batches to the scene root.
-        for(const o of scene.children){
-            if(!o.isMesh)continue;
+        scene.traverse(o=>{
+            if(!o.isMesh)return;
             const lift=brighter[o.name];
             if(lift&&!seen.has(o.material)){seen.add(o.material);o.material.color.multiplyScalar(lift);}
-        }
+        });
     }
 
     // Room light: a soft lamp under the ceiling of the house you are in, or of the
@@ -114,20 +77,16 @@ function createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile=false}={}){
         houseCell=key;
         // The floor cells joined to this one make the house; keep it small for speed.
         const queue=[start],seenCells=new Set([start.x+','+start.z]);
-        let x0=start.x,x1=start.x,z0=start.z,z1=start.z,hasWall=false;
+        let x0=start.x,x1=start.x,z0=start.z,z1=start.z;
         while(queue.length&&seenCells.size<160){
             const c=queue.pop();
-            hasWall ||= earth.walls.has('x:'+c.x+','+c.z)||earth.walls.has('x:'+c.x+','+(c.z+1))||
-                earth.walls.has('z:'+c.x+','+c.z)||earth.walls.has('z:'+(c.x+1)+','+c.z);
             x0=Math.min(x0,c.x);x1=Math.max(x1,c.x);z0=Math.min(z0,c.z);z1=Math.max(z1,c.z);
             for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
                 const n=earth.foundationAt(c.x+dx,c.z+dz),k=(c.x+dx)+','+(c.z+dz);
                 if(n&&!seenCells.has(k)&&n.deck===start.deck){seenCells.add(k);queue.push(n);}
             }
         }
-        // An outdoor platform must not borrow the lamp of another house.
-        if(!hasWall){house=null;return null;}
-        house={revision:earth.revision,x:(x0+x1)/2,z:(z0+z1)/2,deck:start.deck,size:Math.hypot(x1-x0+1,z1-z0+1)/2};
+        house={x:(x0+x1)/2,z:(z0+z1)/2,deck:start.deck,size:Math.hypot(x1-x0+1,z1-z0+1)/2};
         return house;
     }
     function update(dt,focus){
@@ -138,16 +97,13 @@ function createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile=false}={}){
         if(earth?.walls.size){
             const h=findHouse(focus.x,focus.z);
             if(h)want=1;
-            else if(lowered&&house&&house.revision===earth.revision&&Math.hypot(focus.x-house.x,focus.z-house.z)<house.size+6)want=1;
+            else if(lowered&&house&&Math.hypot(focus.x-house.x,focus.z-house.z)<house.size+6)want=1;
         }
-        level+=(want-level)*(-Math.expm1(-dt*3));
-        if(!house)level=0;
+        level+=(want-level)*Math.min(1,dt*3);
         if(level<.01||!house){lamp.intensity=0;return;}
         lamp.position.set(house.x,house.deck+2.25,house.z);
         lamp.distance=house.size+2.5;
-        // Cap the falloff under the lamp to avoid burning out skin and pale
-        // upholstery when the camera follows the resident through a large room.
-        lamp.intensity=level*Math.min(9,5+house.size*1.5);
+        lamp.intensity=level*(5+house.size*1.5);
     }
     return {update,probe,lamp};
 }

@@ -41,138 +41,8 @@ globalThis.wallOpenings=globalThis.wallOpenings||new Map();
 const furniturePrices={'Сантехника':90,'Кровати':120,'Диваны и кресла':80,'Столы':45,'Стулья':15,'Хранение':60,'Техника':90,'Свет':30,'Декор':25};
 const furnitureSpecial={scandinavian_masonry_heater:150,vintage_grandfather_clock_01:110,Chandelier_01:70,GothicBed_01:140,GothicCabinet_01:90};
 
-// Exterior flights run along local +Z. Prefer an actual doorway over a nearby
-// blank wall. The foundation deck, including raised foundations, is the landing.
-function fitEntrance(earth,placed,item,px,pz,ground){
-    let best=null;
-    for(let x=Math.round(px)-2;x<=Math.round(px)+2;x++)for(let z=Math.round(pz)-2;z<=Math.round(pz)+2;z++){
-        if(earth.foundationAt(x,z))continue;
-        for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
-            const f=earth.foundationAt(x+dx,z+dz);if(!f)continue;
-            const key=wallKey(x+Math.max(dx,0),z+Math.max(dz,0),dx?'z':'x');
-            const door=placed.find(o=>o.id.startsWith('door_')&&o.wall?.includes(key));
-            if(earth.walls.has(key)&&!door)continue;
-            const tx=door?.x??x+dx*.5,tz=door?.z??z+dz*.5;
-            const dist=Math.hypot(px-tx,pz-tz);
-            if(dist>1.65)continue;
-            const score=dist-(door?1.25:0);
-            if(best&&best.score<=score)continue;
-            const rail=stairIds.includes(item.id);
-            let run=rail?1.5:1.2;
-            const approach=r=>ground(tx-dx*r,tz-dz*r);
-            // Solve the run against the ground at the foot, not under the door.
-            for(let i=0;i<3;i++){
-                const h=f.deck-approach(run);
-                run=Math.max(rail?1.2:.9,Math.min(6,Math.ceil(h/.19)*.29));
-            }
-            const base=approach(run+.08),rise=f.deck-base;
-            if(!(rise>.06&&rise<=4.5))continue;
-            let blocked=false;
-            for(let t=.25;t<run;t+=.25){
-                const bx=tx-dx*t,bz=tz-dz*t;
-                if(earth.foundationAt(bx,bz)||earth.bedAt?.(bx,bz)){blocked=true;break;}
-            }
-            if(blocked)continue;
-            best={score,x:tx-dx*run/2,z:tz-dz*run/2,rot:Math.atan2(dx,dz),
-                y:base,sy:rise,run};
-        }
-    }
-    return best;
-}
-
-// The casing stays in the wall. Each cloned instance owns its moving groups.
-// Only the parts built before the casing belong to the leaf.
-function rigOpening(THREE,model,id){
-    const pair=furnitureOpenings[id].span===2;
-    const sliding=id==='door_sliding_glass'||id==='door_barn';
-    const parts=model.children.filter(o=>!o.userData.fixed);
-    for(const side of pair?[-1,1]:[-1]){
-        const group=new THREE.Group();
-        group.name='door-leaf';
-        const hinge=sliding?0:side*(pair ? .9 : .4);
-        group.position.x=hinge;
-        group.userData.side=pair?side:sliding?1:side;
-        for(const mesh of parts){
-            if(pair&&Math.sign(mesh.position.x)!==side)continue;
-            mesh.position.x-=hinge;
-            group.add(mesh);
-        }
-        // In the lowered-wall view keep a matching low panel on the same
-        // hinge. The passage stays visible and can still be tapped.
-        const width=pair ? .9 : .8;
-        const low=new THREE.Mesh(new THREE.BoxGeometry(width-.012,.42,.055),group.children[0].material);
-        low.name='door-cutaway';
-        low.position.set((pair?side*width/2:0)-hinge,.21,0);
-        low.visible=false;
-        group.add(low);
-        model.add(group);
-    }
-}
-
-// Transient state belongs to the instance, never to the saved furniture or template.
-function createDoorMotion(item){
-    const model=item.obj.children[0];
-    const leaves=model.children.filter(o=>o.name==='door-leaf');
-    const sliding=item.id==='door_sliding_glass'||item.id==='door_barn';
-    const half=leaves.length===2 ? .9 : .4;
-    let phase=0,direction=1,hold=0,pinned=false,closedByHand=false,lowered=false;
-    function local(p){
-        if(!p)return {x:Infinity,z:Infinity};
-        const dx=p.x-item.x,dz=p.z-item.z,c=Math.cos(item.rot),s=Math.sin(item.rot);
-        return {x:c*dx-s*dz,z:s*dx+c*dz};
-    }
-    function apply(){
-        const k=phase*phase*(3-2*phase);
-        for(const leaf of leaves){
-            const side=leaf.userData.side;
-            if(sliding){
-                // Clear the trim before translating the panel along the wall.
-                leaf.position.z=.16*Math.min(1,k*5);
-                leaf.position.x=side*(half===.4 ? .87 : .94)*Math.max(0,(k-.12)/.88);
-            }else leaf.rotation.y=-side*direction*k*Math.PI/2;
-        }
-    }
-    return {
-        get open(){return pinned||hold>0;},
-        toggle(p){
-            if(this.open){closedByHand=true;pinned=false;hold=0;}
-            else{
-                if(!phase)direction=local(p).z<0?-1:1;
-                pinned=true;closedByHand=false;
-            }
-        },
-        update(dt,p,low=false){
-            if(lowered!==low){
-                lowered=low;
-                for(const piece of model.children){
-                    if(piece.userData.fixed)piece.visible=!low;
-                    else for(const part of piece.children)part.visible=(part.name==='door-cutaway')===low;
-                }
-            }
-            if(!phase&&!pinned&&p&&(Math.abs(p.x-item.x)>2||Math.abs(p.z-item.z)>2)){
-                closedByHand=false;return;
-            }
-            const {x,z}=local(p),d=Math.abs(z);
-            const aligned=Math.abs(x)<half+.14&&Math.abs(p?.y-item.y)<1.1;
-            const near=aligned&&d<1.55;
-            if(!near)closedByHand=false;
-            // A manual close waits until the threshold and swing arc are clear.
-            const occupied=aligned&&(d<.47||(!sliding&&phase>0&&z*direction<0&&d<1.12));
-            if(occupied||near&&!closedByHand)hold=.42;
-            else hold=Math.max(0,hold-dt);
-            if(!phase&&!this.open)return;
-            if(!phase&&!pinned)direction=z<0?-1:1;
-            const prev=phase;
-            phase=this.open?Math.min(1,phase+dt/.38):Math.max(0,phase-dt/.57);
-            // Even a fast approach on a slow frame must clear the passage.
-            if(aligned&&this.open)phase=Math.max(phase,Math.min(1,(1.22-d)/.93));
-            if(prev!==phase)apply();
-        }
-    };
-}
-
 function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,message,openBuild}){
-    const kindOf=id=>furnitureOpenings[id]?'opening':(stepMaterials[id]||stairIds.includes(id))?'steps':Object.keys(furnitureKinds).find(k=>furnitureKinds[k].includes(id))||'free';
+    const kindOf=id=>furnitureOpenings[id]?'opening':stepMaterials[id]?'steps':Object.keys(furnitureKinds).find(k=>furnitureKinds[k].includes(id))||'free';
     const storage='riverside.walk.furniture.v1',root=new THREE.Group();root.name='furniture';scene.add(root);
     const loader=new THREE.GLTFLoader(),models=new Map();
     let catalog=[],placed=[],ghost=null,selected=null,editing=false;
@@ -192,13 +62,11 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     function box(w,h,d,mat,x=0,y=0,z=0){const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);m.position.set(x,y,z);return m;}
     // Trim on both faces so the opening looks finished from the room and from the street.
     function casing(g,w,h,mat,y0=0,sill=false){
-        const first=g.children.length,c=.08,d=.03;
+        const c=.08,d=.03;
         for(const s of[-1,1]){const z=s*(.08+d/2);
             g.add(box(c,h+c,d,mat,-w/2-c/2,y0+(h+c)/2,z),box(c,h+c,d,mat,w/2+c/2,y0+(h+c)/2,z),box(w+2*c,c,d,mat,0,y0+h+c/2,z));
             if(sill)g.add(box(w+.24,.04,.12,mat,0,y0-.02,s*.12));}
-        for(const part of g.children.slice(first))part.userData.fixed=true;
     }
-    // Separate the moving leaf from the frame before cloning this model.
     function panelDoor(leaf,frame,{panels=4,glassTop=false,w=.8,h=2.05,handle=metal()}={}){
         const g=new THREE.Group(),t=.045;g.add(box(w,h,t,leaf,0,h/2,0));
         // a dark gap round the leaf, so even a white door stands out on a white wall
@@ -231,7 +99,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         const iron=metal(0x1f1f1f);iron.roughness=.5;
         for(const s of[-1,1]){g.add(box(w*.9,.12,.02,mat,0,h*.85,s*.03),box(w*.9,.12,.02,mat,0,h*.15,s*.03));
             const diag=box(.1,Math.hypot(w*.8,h*.7),.02,mat,0,h/2,s*.03);diag.rotation.z=Math.atan2(w*.8,h*.7);g.add(diag);}
-        const rail=box(1.76,.05,.02,iron,.43,h+.12,.16);rail.userData.fixed=true;g.add(rail);for(const x of[-.25,.25])g.add(box(.03,.2,.012,iron,x,h+.03,.09));
+        g.add(box(1.4,.05,.02,iron,.3,h+.12,.1));for(const x of[-.25,.25])g.add(box(.03,.2,.012,iron,x,h+.03,.09));
         casing(g,w,h,paint(0xf4f2ee));return g;
     }
     function windowClassic(frame,{w=.8,h=1.3,y=.85,cols=2,rows=3,shutters=null,arch=false}={}){
@@ -342,10 +210,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         if(models.has(id))return models.get(id);
         const promise=(async()=>{
             let obj;
-            if(furnitureOpenings[id]){
-                obj=buildOpening(id);
-                if(id.startsWith('door_'))rigOpening(THREE,obj,id);
-            }
+            if(furnitureOpenings[id])obj=buildOpening(id);
             else if(curtainColors[id])obj=buildCurtain(id);
             else if(stepMaterials[id])obj=buildSteps(id);
             else if(parkingIds.includes(id))obj=buildParking();
@@ -362,42 +227,9 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             const size=new THREE.Box3().setFromObject(wrap).getSize(new THREE.Vector3());
             wrap.userData.size=size;return wrap;
         })();
-        models.set(id,promise);
-        promise.catch(()=>models.delete(id));
-        return promise;
+        models.set(id,promise);return promise;
     }
     async function instance(id){const m=await load(id),c=m.clone(true);c.userData.size=m.userData.size;return c;}
-
-    // Reuse the same cube and materials while dragging between different heights.
-    const stairCube=new THREE.BoxGeometry(1,1,1),stairFinishes=new Map();
-    function fitFlight(item){
-        const {id,run,sy:h,obj}=item,rail=stairIds.includes(id);
-        if(!stairFinishes.has(id)){
-            const tread=rail?(id==='stair_white'?paint(0xf1eee6,.5):wood('oak_veneer_01',[1,1])):
-                stepMaterials[id]==='oak'?wood('oak_veneer_01',[1,1]):paint(stepMaterials[id],.9);
-            stairFinishes.set(id,[tread,rail&&id==='stair_wood'?wood('dark_wood',[1,1]):tread]);
-        }
-        const [tread,side]=stairFinishes.get(id);
-        const n=Math.max(2,Math.ceil(h/.19)),w=rail?1.04:1.2,d=run/n;
-        item.treads=n;
-        item.size=new THREE.Vector3(w,h+(rail?.88:0),run);
-        if(obj.userData.run===run&&obj.userData.rise===h)return;
-        obj.userData.run=run;obj.userData.rise=h;
-        obj.clear();
-        function part(a,b,c,m,x,y,z,angle=0){
-            const mesh=new THREE.Mesh(stairCube,m);
-            mesh.scale.set(a,b,c);mesh.position.set(x,y,z);mesh.rotation.x=angle;
-            mesh.castShadow=mesh.receiveShadow=true;obj.add(mesh);
-        }
-        for(let i=0;i<n;i++){
-            const top=(i+1)*h/n,z=-run/2+(i+.5)*d;
-            part(w,top+.09,d,tread,0,(top-.09)/2,z);
-            if(rail&&(i===0||i===n-1||i%3===0))
-                part(.04,.88,.04,side,w/2-.035,top+.43,z);
-        }
-        if(rail)part(.055,.06,Math.hypot(run-d,h-h/n)+.08,side,w/2-.035,
-            .86+(h+h/n)/2,0,-Math.atan2(h,run));
-    }
 
     // ---------- placement rules ----------
     const snap=(v,step=.25)=>Math.round(v/step)*step;
@@ -407,10 +239,6 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         return {x0:item.x-w/2,x1:item.x+w/2,z0:item.z-d/2,z1:item.z+d/2};
     }
     const overlaps=(a,b,gap=.02)=>a.x0<b.x1-gap&&a.x1>b.x0+gap&&a.z0<b.z1-gap&&a.z1>b.z0+gap;
-    function meetsWall(box,w){
-        const b=wallBounds(w);
-        return overlaps(box,{x0:b.x-b.width/2,x1:b.x+b.width/2,z0:b.z-b.depth/2,z1:b.z+b.depth/2},0);
-    }
     function nearestWall(x,z,limit){
         let best=null,bestD=limit;
         for(const w of earth.walls.values()){
@@ -440,15 +268,30 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             return;
         }
         if(kind==='steps'){
-            const fit=fitEntrance(earth,placed,item,px,pz,earth.ungradedEntrance??floorAt);
-            if(!fit){item.valid=false;item.x=snap(px);item.z=snap(pz);item.y=floorAt(px,pz);return;}
-            Object.assign(item,fit);fitFlight(item);
-            item.valid=!placed.some(o=>o!==item&&['free','wallBack','steps'].includes(kindOf(o.id))&&overlaps(footprint(item),footprint(o)));
+            // Steps stand on the ground against the edge of a foundation and climb to its deck.
+            // the free cell beside a foundation edge closest to the finger
+            let best=null,x=0,z=0;
+            for(let cx=Math.round(px)-2;cx<=Math.round(px)+2;cx++)for(let cz=Math.round(pz)-2;cz<=Math.round(pz)+2;cz++){
+                if(earth.foundationAt(cx,cz))continue;
+                for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
+                    const f=earth.foundationAt(cx+dx,cz+dz);if(!f)continue;
+                    const d=Math.hypot(px-(cx+dx*.5),pz-(cz+dz*.5));if(!best||d<best.d){best={dx,dz,f,d};x=cx;z=cz;}
+                }
+            }
+            if(best&&best.d>1.6)best=null;
+            if(!best){item.x=snap(px);item.z=snap(pz);item.y=floorAt(item.x,item.z);item.sy=1;item.valid=false;return;}
+            const {dx,dz,f}=best,run=size.z;
+            item.x=dx?x+dx*.5-dx*run/2:x;
+            item.z=dz?z+dz*.5-dz*run/2:z;
+            item.rot=Math.atan2(dx,dz);
+            const ground=Math.min(floorAt(item.x,item.z),floorAt(item.x-dx*run/2,item.z-dz*run/2))-.12,rise=f.deck-ground;
+            item.y=ground;item.sy=rise;
+            item.valid=rise>.15&&rise<4.5&&!placed.some(o=>o!==item&&['free','wallBack','steps'].includes(kindOf(o.id))&&overlaps(footprint(item),footprint(o)));
             return;
         }
         if(kind==='wallHang'){
             const near=nearestWall(px,pz,1.5);
-            if(near){const {w,b}=near,side=item.flip?-near.side:near.side,along=w.axis==='x',off=wallWidth/2+size.z/2+.005;
+            if(near){const {w,b,side}=near,along=w.axis==='x',off=wallWidth/2+size.z/2+.005;
                 item.rot=faceAway(w.axis,side);
                 item.x=along?snap(px):b.x+side*off;item.z=along?b.z+side*off:snap(pz);
                 item.x=along?Math.min(b.x+.5,Math.max(b.x-.5,item.x)):item.x;item.z=along?item.z:Math.min(b.z+.5,Math.max(b.z-.5,item.z));
@@ -459,20 +302,11 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         }
         item.x=snap(px);item.z=snap(pz);const floor=floorAt(item.x,item.z);item.y=floor;
         if(kind==='wallBack'){
-            const near=nearestWall(px,pz,Math.max(size.x,size.z)/2+.8);
-            item.rot=item.userRot;
-            if(near){
-                const {w,b,side}=near,along=w.axis==='x';
-                if(!item.manual)item.rot=faceAway(w.axis,side);
-                // Clearance is measured across the wall, including after a manual turn.
-                const turned=Math.abs(Math.sin(item.rot))>.5;
-                const depth=along===turned?size.x:size.z;
-                const off=wallWidth/2+depth/2+.01;
-                if(along){
-                    if(!item.manual||side*(item.z-b.z)<off)item.z=b.z+side*off;
-                }else if(!item.manual||side*(item.x-b.x)<off)item.x=b.x+side*off;
-            }
-            item.y=floorAt(item.x,item.z);
+            const near=item.manual?null:nearestWall(px,pz,Math.max(size.x,size.z)/2+.8);
+            if(near){const {w,b,side}=near,along=w.axis==='x';item.rot=faceAway(w.axis,side);
+                const turned=Math.abs(Math.sin(item.rot))>.5,depth=turned?size.x:size.z,off=wallWidth/2+depth/2+.01;
+                if(along)item.z=b.z+side*off;else item.x=b.x+side*off;}
+            else item.rot=item.userRot;
         }else item.rot=item.userRot;
         if(kind==='ceiling'){
             const deck=earth.foundationAt(item.x,item.z)?.deck;item.y=(deck??floor)+wallHeight-size.y-.02;
@@ -486,47 +320,32 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         // Standing furniture must not overlap other furniture or walls.
         const me=footprint(item);
         const solid=o=>['free','wallBack'].includes(kindOf(o.id));
-        let valid=!placed.some(o=>o!==item&&(kind==='ceiling'?kindOf(o.id)==='ceiling':solid(o))&&overlaps(me,footprint(o)));
+        let valid=!placed.some(o=>o!==item&&solid(o)&&overlaps(me,footprint(o)));
         if(valid&&kind!=='ceiling')for(const w of earth.walls.values()){
-            if(meetsWall(me,w)){valid=false;break;}
+            const b=wallBounds(w);if(overlaps(me,{x0:b.x-b.width/2,x1:b.x+b.width/2,z0:b.z-b.depth/2,z1:b.z+b.depth/2},0)){valid=false;break;}
         }
         item.valid=valid;
     }
     function pose(item){
-        if(item.run)fitFlight(item);
-        item.obj.position.set(item.x,item.y,item.z);item.obj.rotation.y=item.rot;item.obj.scale.y=item.run?1:item.sy||1;
+        item.obj.position.set(item.x,item.y,item.z);item.obj.rotation.y=item.rot;item.obj.scale.y=item.sy||1;
     }
 
     // ---------- ghost and selection ----------
     const bar=document.createElement('div');bar.id='furn-bar';bar.hidden=true;
-    const action=(key,label,path)=>`<button type="button" data-f="${key}" hidden>
-        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="${path}"/></svg><span>${label}</span></button>`;
-    bar.innerHTML=`<section class="furn-info"><img alt="" hidden><section><b id="furn-name"></b>
-        <small id="furn-guide" role="status"></small></section><strong hidden></strong></section>
-        <div class="furn-actions">
-        ${action('close','Отмена','M6 6l12 12M18 6L6 18')}
-        ${action('rotate','Повернуть','M20 10a8 8 0 1 0-2 8M20 4v6h-6')}
-        ${action('move','Двигать','M12 2v20M2 12h20M9 5l3-3 3 3M9 19l3 3 3-3M5 9l-3 3 3 3M19 9l3 3-3 3')}
-        ${action('remove','Убрать','M4 6h16M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7M14 10v7')}
-        ${action('confirm','Убрать','M5 12l5 5L20 6')}
-        ${action('place','Поставить','M5 12l5 5L20 6')}</div>`;
-    const thumb=bar.querySelector('img'),amount=bar.querySelector('strong');
+    bar.innerHTML='<b id="furn-name"></b><div><button type="button" data-f="rotate">⟳ Повернуть</button><button type="button" data-f="place">✓ Поставить</button><button type="button" data-f="move" hidden>✥ Переставить</button><button type="button" data-f="remove" hidden>🗑 Убрать</button><button type="button" data-f="close">Готово</button></div>';
     document.body.append(bar);
-    const css=document.createElement('style');css.textContent=`body:has(#build-bar:not([hidden])) #furn-shelf{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 52px);left:8px;right:8px;border-radius:16px;padding-bottom:6px}
-
+    const css=document.createElement('style');css.textContent=`#furn-bar[hidden],#furn-bar [hidden]{display:none!important}#furn-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));z-index:30;background:#fbfaf5f2;border:1px solid #d9dccf;border-radius:16px;padding:8px 10px;box-shadow:0 4px 18px #0003;display:flex;flex-direction:column;gap:6px;align-items:center;max-width:96vw;color:#24302a;font:14px system-ui,sans-serif}
+#furn-bar div{display:flex;gap:6px;flex-wrap:nowrap;justify-content:center}#furn-bar button{border:1px solid #cfd6c6;background:#eef1e8;border-radius:11px;padding:9px 11px;font:600 14px system-ui;color:#24302a;white-space:nowrap}
+#furn-bar{width:max-content}@media(max-width:420px){#furn-bar button{padding:9px 8px;font-size:13px}}
+body:has(#build-bar:not([hidden])) #furn-shelf{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 52px);left:8px;right:8px;border-radius:16px;padding-bottom:6px}
+body:has(#build-bar:not([hidden])) #furn-bar{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 54px)}
+body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 168px)!important}
+#furn-bar button[data-f=place]{background:#3d7a52;color:#fff;border-color:#3d7a52}#furn-bar button:disabled{opacity:.4}
 .garden-options button[data-furn-shop]::before{display:none}.garden-options button img{width:min(60px,13vw);height:min(60px,13vw);border-radius:8px;object-fit:cover}`;
     document.head.append(css);
     const nameEl=bar.querySelector('#furn-name'),btn=k=>bar.querySelector(`[data-f=${k}]`);
     const tintRed=new THREE.MeshBasicMaterial({color:0xff3b30,transparent:true,opacity:.35,depthWrite:false});
-    const redShell=box(1,1,1,tintRed);
-    const guide=bar.querySelector("#furn-guide");
-    function aim(point){
-        if(!point||!ghost||!Number.isFinite(point.x)||!Number.isFinite(point.z))return;
-        if(!ghost.obj){ghost.px=point.x;ghost.pz=point.z;return;}
-        arrange(ghost,point.x,point.z);
-        if(slice&&(slice.hidden.has(earth.foundationAt(ghost.x,ghost.z))||ghost.wall?.some(k=>slice.walls.has(k))))ghost.valid=false;
-        refreshGhost();
-    }
+    let redShell=null;
     function priceOf(id){
         const o=furnitureOpenings[id];
         if(o)return id.startsWith('door')?(o.span>1?40:25):(o.span>1?30:20);
@@ -553,86 +372,40 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     function refreshGhost(){
         if(!ghost?.obj)return;pose(ghost);btn('place').disabled=!ghost.valid||(!ghost.from&&priceOf(ghost.id)>earth.family.coins);
         if(furnitureOpenings[ghost.id])holePreview(ghost.valid&&ghost.wall?[...ghost.wall]:[]);
-        redShell.removeFromParent();
-        const kind=kindOf(ghost.id),short=ghost.from?0:priceOf(ghost.id)-earth.family.coins;
-        if(!ghost.valid){
-            const s=ghost.size;
-            redShell.position.y=s.y/2;redShell.scale.set(s.x+.04,s.y+.04,s.z+.04);ghost.obj.add(redShell);
-        }
-        const text=short>0?'🪙 Не хватает ₵ '+short:ghost.valid?'👆 Перетащи или коснись места':
-            kind==='steps'?'🚪 Подвинь к двери или краю пола':
-            kind==='wallHang'||kind==='opening'?'🧱 Выбери свободное место на стене':
-            '↔ Подвинь на свободное место';
-        if(guide.textContent!==text)guide.textContent=text;
-        guide.classList.toggle('blocked',btn('place').disabled);
-        btn('rotate').disabled=false;
+        if(redShell){ghost.obj.remove(redShell);redShell=null;}
+        if(!ghost.valid){const s=ghost.size;redShell=box(s.x+.04,s.y+.04,s.z+.04,tintRed,0,s.y/2,0);ghost.obj.add(redShell);}
     }
-    function refund(item){return item.paid?Math.floor(priceOf(item.id)/2):0;}
     function showBar(mode,label){
-        const item=ghost||selected,confirm=mode==='confirm',preview=mode==='ghost',edit=mode==='selected';
-        bar.hidden=false;bar.dataset.mode=mode;
-        nameEl.textContent=label;
-        thumb.hidden=!item;
-        if(item)thumb.src='furniture/thumbs/'+item.id+'.jpg';
-        const price=confirm?refund(item):preview&&!item.from?priceOf(item.id):0;
-        amount.hidden=!price;
-        amount.textContent=(confirm?'+':'')+'₵ '+price;
-        guide.hidden=!preview&&!confirm;
-        guide.textContent=confirm?(price?'Продать и вернуть монеты?':'Убрать без возврата монет?'):'⏳ Загружаю…';
-        guide.classList.toggle('blocked',confirm);
-        btn('close').hidden=false;
-        btn('close').querySelector('span').textContent=preview||confirm?'Отмена':'Готово';
-        btn('close').querySelector('path').setAttribute('d',preview||confirm?'M6 6l12 12M18 6L6 18':'M5 12l5 5L20 6');
-        btn('rotate').disabled=preview;
-        btn('rotate').hidden=!(preview||edit)||kindOf(item?.id)==='steps';
-        btn('place').hidden=!preview;
-        btn('move').hidden=btn('remove').hidden=!edit;
-        btn('confirm').hidden=!confirm;
-        if(confirm){
-            btn('confirm').querySelector('span').textContent=price?'Продать':'Убрать';
-            btn('close').focus?.({preventScroll:true});
-        }
+        bar.hidden=false;nameEl.textContent=label;
+        btn('rotate').hidden=false;btn('place').hidden=mode!=='ghost';btn('move').hidden=mode!=='selected';btn('remove').hidden=mode!=='selected';
     }
-    async function begin(id,from=null,fromIndex=placed.length){
+    async function begin(id,from=null){
         document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));cancelGhost();selected=null;editing=true;closeCatalog();
         const info=catalog.find(c=>c.id===id)||{name:id};
-        const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from,fromIndex};
-        if(from&&original.has(from))original.set(item,original.get(from));
-        ghost=item;showBar('ghost',info.name);btn('place').disabled=true;
-        message('');
-        let obj;
-        try{obj=await instance(id);}
-        catch(error){
-            if(ghost!==item)return;
-            finish(); // restores the source of a move before returning to the shelf
-            message?.('Не удалось загрузить предмет. Попробуй выбрать его ещё раз.');
-            return;
-        }
-        if(ghost!==item)return;
+        const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from};
+        const price=from?0:priceOf(id),short=price-earth.family.coins;
+        ghost=item;showBar('ghost',info.name+(price?' · ₵ '+price:''));btn('place').disabled=true;
+        if(short>0)message('Не хватает ₵ '+short+'. Заработай на огороде или рыбалке.');
+        else if(stepMaterials[id])message('Коснись земли у края дома: ступеньки встанут к фундаменту.');
+        else if(curtainColors[id])message('Коснись стены изнутри, лучше там, где окно.');
+        else message(kindOf(id)==='opening'?'Коснись стены, где будет '+(id.startsWith('door')?'дверь':'окно')+'.':kindOf(id)==='wallHang'?'Коснись стены, чтобы повесить.':'Коснись пола, куда поставить. Кнопкой ⟳ поверни.');
+        const obj=await instance(id);if(ghost!==item){return;}
         item.obj=obj;item.size=obj.userData.size;root.add(obj);
         obj.traverse(o=>{if(o.isMesh){o.castShadow=false;}});
-        const c=from||focusPoint();
-        if(from&&kindOf(id)==='wallHang'&&item.px===undefined)item.flip=false;
-        arrange(item,item.px??c.x,item.pz??c.z);
+        if(from){arrange(item,from.x,from.z);}else{const c=focusPoint();arrange(item,c.x,c.z);}
         refreshGhost();
     }
     function cancelGhost(){
         if(!ghost)return;
         holePreview([]);
         if(ghost.obj)root.remove(ghost.obj);
-        if(ghost.from)restore(ghost.from,ghost.fromIndex);
-        ghost=null;redShell.removeFromParent();
+        if(ghost.from){restore(ghost.from);}
+        ghost=null;if(redShell)redShell=null;
     }
-    // Demolition undo checks the exact order of saved items. Cancelling a
-    // move or failing to sell must leave the original object in its slot.
-    function restore(item,index){
-        placed.splice(index,0,item);root.add(item.obj);
-        if(item.wall)openWall(item);
-    }
+    function restore(item){placed.push(item);root.add(item.obj);if(item.wall)openWall(item);}
     function openWall(item){for(const k of item.wall)wallOpenings.set(k,furnitureOpenings[item.id]);cottage.refreshWalls?.();}
     function closeWall(item){if(!item.wall)return;for(const k of item.wall)wallOpenings.delete(k);cottage.refreshWalls?.();}
     function place(){
-        if(!canSave){message?.('Дождись загрузки мебели.');return;}
         if(!ghost?.obj||!ghost.valid)return;
         if(!ghost.from){
             const price=priceOf(ghost.id);
@@ -640,17 +413,9 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             ghost.paid=true;
         }else ghost.paid=ghost.from.paid;
         holePreview([]);
-        const item=ghost;ghost=null;redShell.removeFromParent();
-        item.obj.traverse(o=>{if(o.isMesh)o.castShadow=true;});const from=item.from;
-        const index=from?item.fromIndex:placed.length;
-        placed.splice(index,0,item);
-        if(!save()){
-            placed.splice(index,1);ghost=item;refreshGhost();
-            if(!from&&!earth.pay(-priceOf(item.id)))message('Не удалось вернуть монеты. Проверь сохранение.');
-            return;
-        }
-        delete item.from;delete item.fromIndex;
-        if(item.wall)openWall(item);
+        const item=ghost;ghost=null;if(redShell){item.obj.remove(redShell);redShell=null;}
+        item.obj.traverse(o=>{if(o.isMesh)o.castShadow=true;});delete item.from;
+        placed.push(item);if(item.wall)openWall(item);save();
         selected=null;bar.hidden=true;
         if(!shelfBack())finish();
         message('Поставлено. Коснись предмета, чтобы повернуть, переставить или убрать.');
@@ -664,64 +429,36 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     bar.onclick=e=>{
         const k=e.target.closest('button')?.dataset.f;if(!k)return;
         if(k==='rotate'){
-            const target=ghost||selected;
-            if(!target?.obj||bar.dataset.mode==='confirm')return;
-            const kind=kindOf(target.id),was={...target};
-            if(kind==='wallHang'&&target.px===undefined)target.flip=true;
-            else if(kind==='opening'||kind==='wallHang')target.flip=!target.flip;   // turn to face the other side of the wall
-            else{target.manual=true;target.userRot=target.rot+(kind==='free'?Math.PI/4:Math.PI/2);}
-            arrange(target,target.px??target.x,target.pz??target.z);
-            if(target===ghost){refreshGhost();return;}
-            if(!target.valid||!save()){
-                if(!target.valid)message('Сначала переставь предмет на свободное место.');
-                // arrange() may introduce keys absent in an older save.
-                for(const key of Object.keys(target))if(!Object.hasOwn(was,key))delete target[key];
-                Object.assign(target,was);
-                return;
-            }
-            pose(target);
+            const target=ghost||selected;if(!target)return;const kind=kindOf(target.id);
+            if(kind==='opening'||kind==='wallHang')target.flip=!target.flip;   // turn to face the other side of the wall
+            else{target.manual=true;target.userRot=(target.userRot??target.rot)+(kind==='free'?Math.PI/4:Math.PI/2);}
+            if(target===ghost){arrange(target,target.px??target.x,target.pz??target.z);refreshGhost();}
+            else{const was={...target};arrange(target,target.px??target.x,target.pz??target.z);
+                if(!target.valid&&kind!=='opening'){Object.assign(target,{x:was.x,y:was.y,z:was.z,rot:was.rot});}
+                pose(target);save();}
             return;
         }
         if(k==='place')place();
-        if(k==='close'){
-            if(bar.dataset.mode==='confirm'&&selected)showBar('selected',nameOf(selected.id));
-            else finish();
-            return;
-        }
-        if(k==='remove'&&selected){showBar('confirm',nameOf(selected.id));return;}
-        const selling=k==='confirm'&&bar.dataset.mode==='confirm';
-        if(!selling&&(k!=='move'||bar.dataset.mode!=='selected'))return;
-        const s=selected,index=placed.indexOf(s);
-        if(!s||index<0)return;
-        root.remove(s.obj);closeWall(s);placed.splice(index,1);selected=null;
-        if(!selling){begin(s.id,s,index);return;}
-        const back=refund(s);
-        if(!save()){restore(s,index);selected=s;return;}
-        if(back&&!earth.pay(-back)){
-            restore(s,index);selected=s;
-            if(save())message('Не удалось вернуть монеты.');
-            showBar('selected',nameOf(s.id));return;
-        }
-        showBar('none',back?'Убрано · вернули ₵ '+back:'Убрано');btn('rotate').hidden=true;
+        if(k==='close')finish();
+        if(k==='remove'&&selected){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;save();
+            // what was bought gives back half its price
+            const back=s.paid?Math.floor(priceOf(s.id)/2):0;if(back)earth.pay(-back);
+            showBar('none',back?'Убрано · вернули ₵ '+back:'Убрано');btn('rotate').hidden=true;}
+        if(k==='move'&&selected){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;begin(s.id,s);}
     };
     let focusPoint=()=>({x:0,z:0});
-    // Raycaster also hits invisible meshes, including the full door above a cutaway.
-    function visibleHit(hit){
-        for(let o=hit.object;o&&o!==root;o=o.parent)if(!o.visible)return false;
-        return true;
-    }
     // Returns true when the tap was used by furniture editing.
     function tap(ray,groundHit){
         if(ghost){
             // Aim at what the finger is on: the face of a wall for doors, windows and
             // things that hang, the floor of the house (which stands above the ground) for the rest.
             const far=groundHit?ray.ray.origin.distanceTo(groundHit)+.05:Infinity,kind=kindOf(ghost.id);
-            const onWall=['opening','wallHang','steps'].includes(kind)?cottage.pickWallRecord?.(ray,far)?.point:null;
+            const onWall=['opening','wallHang'].includes(kind)?cottage.pickWallRecord?.(ray,far)?.point:null;
             const point=onWall||cottage.pickFoundation?.(ray,far)||groundHit;
-            aim(point);
+            if(point&&ghost.obj){arrange(ghost,point.x,point.z);refreshGhost();}
             return true;
         }
-        const hit=ray.intersectObject(root,true).find(visibleHit);
+        const hit=ray.intersectObject(root,true)[0];
         if(hit&&(!groundHit||hit.distance<=ray.ray.origin.distanceTo(groundHit)+.05)){
             let o=hit.object;while(o.parent&&o.parent!==root)o=o.parent;
             const item=placed.find(p=>p.obj===o);
@@ -818,173 +555,48 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     }
 
     // ---------- saving ----------
-    const original=new WeakMap();
-    let raw,unavailable=[],canSave=false;
-    function serialize(item){
-        const {id,x,y,z,rot,wall,manual,flip,paid,sy,run}=item;
-        return {...original.get(item),id,x,y,z,rot,wall,manual,flip,paid,sy,run};
-    }
     function save(){
-        if(!canSave)return false;
-        // An absent mesh is not a deletion. Keep records even if a model
-        // failed to download, or the next client knows more fields.
-        const items=placed.map(serialize);
-        if(ghost?.from)items.splice(ghost.fromIndex,0,serialize(ghost.from));
-        try{raw=writeHomeSave(storage,raw,items.concat(unavailable));}
-        catch(error){message?.('Не удалось сохранить мебель. Перезагрузи игру.');console.warn('furniture',error);return false;}
-        syncPads();return true;
+        try{localStorage.setItem(storage,JSON.stringify(placed.map(({id,x,y,z,rot,wall,manual,flip,paid,sy})=>({id,x,y,z,rot,wall,manual,flip,paid,sy}))));}catch{}
     }
     async function restoreAll(){
-        canSave=false;
-        raw=localStorage.getItem(storage);
-        const data=furnitureRecords(JSON.parse(raw??'[]'));
-        unavailable=[];
-        const known=new Set(catalog.map(row=>row.id));
+        let data=[];try{data=JSON.parse(localStorage.getItem(storage)||'[]');}catch{}
         for(const d of data){
-            if(!known.has(d.id)){unavailable.push(d);continue;}
-            try{
-                const obj=await instance(d.id);
-                const item={...d,userRot:d.rot,obj,size:obj.userData.size};
+            try{const obj=await instance(d.id);const item={...d,userRot:d.rot,obj,size:obj.userData.size};
                 if(item.wall&&!item.wall.every(k=>earth.walls.has(k)))item.wall=null;
                 if(furnitureOpenings[item.id]&&!item.wall)continue;
-                if(!stepMaterials[item.id]&&!stairIds.includes(item.id)||!Number.isFinite(item.run)||
-                    item.run<.8||item.run>6||!Number.isFinite(item.sy)||item.sy<=0||item.sy>4.5)delete item.run;
-                pose(item);original.set(item,d);placed.push(item);root.add(obj);
-                if(item.wall)for(const k of item.wall)wallOpenings.set(k,furnitureOpenings[item.id]);
-            }catch{unavailable.push(d);}
+                pose(item);placed.push(item);root.add(obj);if(item.wall)for(const k of item.wall)wallOpenings.set(k,furnitureOpenings[item.id]);}catch{}
         }
-        canSave=true;syncPads();
         cottage.refreshWalls?.();
     }
-    // The support point used by floorAt is the item's centre. Keep it even
-    // while a move is unconfirmed or a saved model is still downloading.
-    earth.supportOccupied=(x,z)=>{
-        const onCell=o=>!o.wall&&Math.round(o.x)===x&&Math.round(o.z)===z;
-        return !canSave||placed.some(onCell)||unavailable.some(onCell)||!!(ghost?.from&&onCell(ghost.from));
-    };
     // A moved wall («Комната» tool) takes its doors and windows along, and the furniture
     // standing by it on the side it leaves or in the strip it sweeps over.
-    earth.planShiftFurniture=(run,n,wallEdits=[])=>{
-        if(!canSave||ghost||selected)return {reason:'Закончи расстановку мебели перед сдвигом стены.'};
+    globalThis.shiftFurniture=(run,n)=>{
         const {axis,line,from,to}=run,keyOf=(a,l)=>axis==='x'?wallKey(a,l,'x'):wallKey(l,a,'z');
         const keys=new Map();for(let a=from;a<=to;a++)keys.set(keyOf(a,line),keyOf(a,line+n));
-        const edge=line-.5,dir=Math.sign(n),cross=axis==='x'?'z':'x',pointer='p'+cross;
-        const changes=[];
+        const edge=line-.5,dir=Math.sign(n),reach=Math.abs(n)+.9;
         for(const item of placed){
-            if(item.wall){
-                if(!item.wall.some(k=>keys.has(k)))continue;
-                if(!item.wall.every(k=>keys.has(k)))return {reason:'Проём захватывает соседнюю стену.'};
-                if(item.wall.some(k=>wallOpenings.has(keys.get(k))))return {reason:'На пути есть дверь или окно.'};
-            }else{
-                const along=axis==='x'?item.x:item.z,s=(item[cross]-edge)*dir;
-                const box=footprint(item);
-                // A deep bed can be flush with the wall although its centre
-                // is more than a metre away. Test the edge of the furniture.
-                const gap=Math.max(.9,(box[cross+'1']-box[cross+'0'])/2+.12);
-                if(along<from-.5||along>to+.5||s< -gap||s>Math.abs(n)+gap)continue;
+            if(item.wall){if(!item.wall.some(k=>keys.has(k)))continue;}
+            else{
+                const along=axis==='x'?item.x:item.z,across=axis==='x'?item.z:item.x,s=(across-edge)*dir;
+                if(along<from-.5||along>to+.5||s<-.9||s>reach)continue;
             }
-            const before={[cross]:item[cross]},after={[cross]:item[cross]+n};
-            if(item[pointer]!==undefined){before[pointer]=item[pointer];after[pointer]=item[pointer]+n;}
-            if(item.wall){before.wall=item.wall;after.wall=item.wall.map(k=>keys.get(k));}
-            changes.push({item,before,after});
+            if(item.wall){closeWall(item);item.wall=item.wall.map(k=>keys.get(k)??k);}
+            if(axis==='x'){item.z+=n;if(item.pz!==undefined)item.pz+=n;}else{item.x+=n;if(item.px!==undefined)item.px+=n;}
+            pose(item);if(item.wall)openWall(item);
         }
-        // A shrinking room must not push a bed through a stationary
-        // wardrobe. A group translating together keeps its own distances.
-        if(changes.length){
-            const moving=new Set(changes.map(c=>c.item));
-            const solid=o=>['free','wallBack','steps'].includes(kindOf(o.id));
-            const fixed=placed.filter(o=>!moving.has(o)&&solid(o)).map(footprint);
-            const finalWalls=new Map(earth.walls);
-            for(const [key,,wall] of wallEdits){
-                if(wall)finalWalls.set(key,wall);else finalWalls.delete(key);
-            }
-            for(const {item,after} of changes)if(solid(item)){
-                const box=footprint({...item,...after});
-                if(fixed.some(other=>overlaps(box,other)))return {reason:'На пути мебель. Сначала переставь её.'};
-                if(kindOf(item.id)!=='steps')for(const wall of finalWalls.values())
-                    if(meetsWall(box,wall))return {reason:'Для мебели не хватит места. Сначала переставь её.'};
-            }
-        }
-        // Only move these exact instances on undo. Recomputing the strip in
-        // reverse can take unrelated furniture or move a newly placed object.
-        let expected=raw;
-        return {change(forward){
-            if(!canSave||ghost||selected||raw!==expected||changes.some(c=>!placed.includes(c.item)))return false;
-            if(!changes.length)return true;
-            const next=forward?'after':'before',prev=forward?'before':'after';
-            for(const c of changes)Object.assign(c.item,c[next]);
-            if(!save()){
-                for(const c of changes)Object.assign(c.item,c[prev]);
-                return false;
-            }
-            expected=raw;
-            for(const c of changes){
-                pose(c.item);
-                for(const k of c[prev].wall||[])wallOpenings.delete(k);
-                for(const k of c[next].wall||[])wallOpenings.set(k,furnitureOpenings[c.item.id]);
-            }
-            cottage.refreshWalls?.();
-            return true;
-        }};
+        save();
     };
-    // Local save migration and older callers can still request a one-shot move.
-    globalThis.shiftFurniture=(run,n)=>earth.planShiftFurniture(run,n).change?.(true)??false;
-    // Keep fittings on shared walls. One undo entry owns both the structure
-    // and the exact purchased instances, including their original save fields.
-    earth.planFittings=(inside,wallKeys)=>{
-        if(!canSave||ghost||selected)return {reason:'Закончи расстановку мебели перед сносом.'};
-        const within=(x,z)=>inside.has(Math.round(x)+','+Math.round(z));
-        const take=[];
-        for(const o of placed){
-            if(o.wall){
-                if(o.wall.some(k=>wallKeys.has(k))){
-                    if(!o.wall.every(k=>wallKeys.has(k)))return {reason:'Проём захватывает соседнюю комнату.'};
-                    take.push(o);
-                }
-                continue;
-            }
-            if(kindOf(o.id)==='steps'){
-                const reach=o.size.z/2+.12;
-                if(within(o.x,o.z)||within(o.x+Math.sin(o.rot)*reach,o.z+Math.cos(o.rot)*reach))take.push(o);
-            }else if(within(o.x,o.z))return {reason:'Сначала убери мебель из этой комнаты.'};
-        }
-        if(unavailable.some(o=>o.wall?.some?.(k=>wallKeys.has(k))||within(o.x,o.z)))
-            return {reason:'Не все предметы загрузились. Повтори после загрузки.'};
-        const before=placed.slice(),after=before.filter(o=>!take.includes(o));
-        let expected=raw;
-        return {count:take.length,refund:take.reduce((n,o)=>n+(o.paid?Math.floor(priceOf(o.id)/2):0),0),
-            change(remove){
-                const current=remove?before:after;
-                if(!canSave||ghost||selected||expected!==raw||current.length!==placed.length||
-                    current.some((o,i)=>placed[i]!==o))return false;
-                if(!take.length)return true;
-                placed=(remove?after:before).slice();
-                if(!save()){placed=current.slice();return false;}
-                expected=raw;
-                for(const o of take){
-                    if(remove)root.remove(o.obj);else root.add(o.obj);
-                    for(const k of o.wall||[]){
-                        if(remove)wallOpenings.delete(k);else wallOpenings.set(k,furnitureOpenings[o.id]);
-                    }
-                }
-                return true;
-            }};
+    // «Снести комнату» (earth.js) asks whether anything still stands on the room's floor.
+    globalThis.furnitureOnCells=cells=>{
+        const keys=new Set(cells.map(c=>c.x+','+c.z));
+        return placed.some(item=>keys.has(Math.round(item.x)+','+Math.round(item.z)));
     };
-    const ready=buildMenu().then(restoreAll).catch(e=>{
-        message?.('Не удалось прочитать мебель. Старое сохранение защищено.');
-        console.warn('furniture',e);
-    });
+    const ready=buildMenu().then(restoreAll).catch(e=>console.warn('furniture',e));
     function exit(){shopping=false;shelf.hidden=true;cancelGhost();selected=null;editing=false;bar.hidden=true;}
     // Only one bottom panel at a time: another panel opening closes this one.
     document.addEventListener('ui-mode',e=>{if(e.detail!=='furniture'&&(editing||ghost||!shelf.hidden))exit();});
     // Replace every placed item with the saved list (used when another player changes the house).
-    let pending=ready;
-    function reload(){
-        pending=pending.then(replaceItems,replaceItems);
-        return pending;
-    }
-    async function replaceItems(){
-        cancelGhost();
+    async function reload(){
         // wait for the first load to finish, or its items would be added on top of the new list
         await ready;
         for(const item of placed){root.remove(item.obj);if(item.wall)for(const k of item.wall)wallOpenings.delete(k);}
@@ -994,7 +606,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     // мебель, лестницы, перила. Ковры, парковка и ступеньки (по ним ходят) — нет.
     function solids(x0,z0,x1,z1,out){
         for(const o of placed){
-            const kind=stairIds.includes(o.id)&&!o.run?'free':kindOf(o.id);if((kind!=='free'&&kind!=='wallBack')||!o.size||o.size.y<.2||parkingIds.includes(o.id))continue;
+            const kind=kindOf(o.id);if((kind!=='free'&&kind!=='wallBack')||!o.size||o.size.y<.2||parkingIds.includes(o.id))continue;
             const half=Math.max(o.size.x,o.size.z)/2;if(o.x+half<x0||o.x-half>x1||o.z+half<z0||o.z-half>z1)continue;
             // модель чуть меньше своей рамки (ножки, спинки), поэтому 0.9
             out.push({x:o.x,z:o.z,hw:Math.max(.08,o.size.x*.45),hd:Math.max(.08,o.size.z*.45),rot:o.rot||0,tag:'furniture'});
@@ -1002,7 +614,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     }
     // Для меню действий (object-acts.js): какой предмет под пальцем, открыть его перестановку.
     function pick(ray,groundHit){
-        const hit=ray.intersectObject(root,true).find(visibleHit);
+        const hit=ray.intersectObject(root,true)[0];
         if(!hit||(groundHit&&hit.distance>ray.ray.origin.distanceTo(groundHit)+.05))return null;
         let o=hit.object;while(o.parent&&o.parent!==root)o=o.parent;
         return placed.find(p=>p.obj===o)||null;
@@ -1010,33 +622,9 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     function select(item){if(!placed.includes(item))return;selected=item;editing=true;shelf.hidden=true;showBar('selected',catalog.find(c=>c.id===item.id)?.name||item.id);}
     const nameOf=id=>catalog.find(c=>c.id===id)?.name||'';
     // Ступеньки у дома: по ним поднимаются (physics.js считает высоту каждой ступени).
-    const steps=()=>placed.filter(o=>o.size&&(stepMaterials[o.id]||o.run));
-    function syncPads(){earth.setStairPads?.(steps());}
-    function doorAt(key){
-        if(wallOpenings.get(key)?.bottom!==0||previewHole.includes(key))return null;
-        return placed.find(o=>o.wall?.includes(key)&&furnitureOpenings[o.id]?.bottom===0);
-    }
-    let slice=null;
-    const motions=new WeakMap();
-    function door(item){
-        if(!item?.obj||!item.id.startsWith('door_'))return null;
-        if(!motions.has(item.obj))motions.set(item.obj,createDoorMotion(item));
-        return motions.get(item.obj);
-    }
-    return {doorAt,door,ready,reload,storage,tap,exit,aim,get placing(){return ghost;},
-        get targetsWall(){return !!ghost&&['opening','wallHang','steps'].includes(kindOf(ghost.id));},solids,steps,pick,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
+    const steps=()=>placed.filter(o=>o.size&&kindOf(o.id)==='steps');
+    return {ready,reload,storage,tap,exit,solids,steps,pick,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
         // walls taken away by the builder close their door or window too
-        update(dt=0,walker,level=null){
-            const changed=level!==slice;slice=level;
-            const low=globalThis.loweredWalls;
-            for(const item of placed)if(item.obj&&(item.wall||slice||changed)){
-                const upstairs=slice&&(item.wall?item.wall.some(k=>slice.walls.has(k)):
-                    slice.hidden.has(earth.foundationAt(item.x,item.z)));
-                if(upstairs){item.obj.visible=false;continue;}
-                if(!item.wall){item.obj.visible=true;continue;}
-                const lowered=!!low?.size&&item.wall.some(k=>low.has(k)),motion=door(item);
-                item.obj.visible=!!motion||!lowered;
-                motion?.update(dt,walker,lowered);
-            }
+        update(){const low=globalThis.loweredWalls;for(const item of placed)if(item.wall&&item.obj)item.obj.visible=!low?.size||!item.wall.some(k=>low.has(k));
             for(const item of [...placed])if(item.wall&&!item.wall.every(k=>earth.walls.has(k))){root.remove(item.obj);closeWall(item);placed=placed.filter(o=>o!==item);save();}}};
 }

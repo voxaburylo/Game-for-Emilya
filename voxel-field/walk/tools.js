@@ -19,76 +19,6 @@ const placeGardenSpade = (() => {
     };
 })();
 
-function poseGardenSpade(person,spade,phase,job){
-    const held=phase>=.20&&phase<.92;
-    if(held)placeGardenSpade(spade,person.joints);
-    if(held&&job&&phase>.35&&phase<.65){
-        // Align the edge during insertion, blending back into the captured
-        // throw. Solve both grips only after the blade has found the ground.
-        const ease=THREE.MathUtils.smoothstep;
-        const pin=ease(phase,.35,.44)*(1-ease(phase,.58,.65));
-        const target=new THREE.Vector3(job.x,job.surface-.215*ease(phase,.44,.54),job.z);
-        const tip=spade.localToWorld(new THREE.Vector3(0,1.04,0));
-        spade.position.add(target.sub(tip).clampLength(0,.19).multiplyScalar(pin));
-    }
-    if(!person.grip)return;
-    const weight=THREE.MathUtils.smoothstep(phase,.09,.20)*(1-THREE.MathUtils.smoothstep(phase,.92,1));
-    const curl=THREE.MathUtils.smoothstep(phase,.16,.21)*(1-THREE.MathUtils.smoothstep(phase,.90,.95));
-    if(!weight)return;
-    const {body,joints,grip}=person;
-    const forward=new THREE.Vector3(0,0,-1).transformDirection(body.matrixWorld);
-    const axis=new THREE.Vector3(0,1,0).applyQuaternion(spade.quaternion);
-    const crossbar=spade.position.clone().addScaledVector(axis,-.449);
-    // Pivot about the buried blade to clear the face without dragging
-    // the blade out of the furrow. Let the lower hand slide up the shaft.
-    const blade=spade.position.clone().addScaledVector(axis,1.04);
-    const head=joints.head.getWorldPosition(new THREE.Vector3());
-    const clearance=head.sub(crossbar).dot(forward)+.22;
-    if(clearance>0){
-        const avoid=THREE.MathUtils.smoothstep(phase,.20,.27)*(1-THREE.MathUtils.smoothstep(phase,.85,.92));
-        crossbar.addScaledVector(forward,clearance*avoid);
-        const next=blade.clone().sub(crossbar).normalize();
-        spade.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(axis,next));
-        axis.copy(next);
-        spade.position.copy(blade).addScaledVector(axis,-1.04);
-        crossbar.copy(blade).addScaledVector(axis,-1.489);
-    }
-    const upper=joints.upperarmr.getWorldPosition(new THREE.Vector3());
-    const elbow=joints.lowerarmr.getWorldPosition(new THREE.Vector3());
-    const reach=upper.distanceTo(elbow)+elbow.distanceTo(joints.handr.getWorldPosition(new THREE.Vector3()));
-    const slide=THREE.MathUtils.clamp((upper.distanceTo(spade.position)-reach)*1.6,0,.22);
-    const lower=spade.position.clone().addScaledVector(axis,-slide);
-    const pole=new THREE.Vector3(1,-1,.2).transformDirection(body.matrixWorld);
-    grip.r.reach(lower,axis.clone().negate(),forward,pole,weight);
-    const across=new THREE.Vector3(-1,0,0).applyQuaternion(spade.quaternion);
-    pole.set(-1,-1,.2).transformDirection(body.matrixWorld);
-    const lift=forward.clone().addScaledVector(axis,-.75);
-    grip.l.reach(crossbar,across,lift,pole,weight);
-    grip.l.close(curl);
-    grip.r.close(curl);
-}
-
-// The reel stays below the rod. The wrist follows its pitch and the other
-// hand moves from the rear grip to the moving crank, independently of roll.
-function poseFishingGrip(actor,holder,knob,blend){
-    if(!actor.grip)return;
-    const {grip}=actor;
-    const v=(x,y,z)=>new THREE.Vector3(x,y,z).applyQuaternion(holder.quaternion);
-    const axis=v(0,1,0),approach=v(0,0,-1);
-    // Leave enough reach for the far side of the crank's orbit.
-    const centre=actor.joints.upperarml.getWorldPosition(new THREE.Vector3())
-        .lerp(actor.joints.upperarmr.getWorldPosition(new THREE.Vector3()),.5);
-    holder.position.lerp(centre,.19);
-    grip.r.reach(holder.position,axis,v(-.82,0,-1),v(.65,-.65,-.8));
-    grip.r.close();
-    grip.r.point(holder.position);
-    holder.updateMatrixWorld(true);
-    const target=v(0,-.112,0).add(holder.position);
-    if(knob)target.lerp(knob.getWorldPosition(new THREE.Vector3()),blend);
-    grip.l.reach(target,axis.lerp(v(1,0,0),blend),approach,v(-.65,-.3,-1));
-    grip.l.close(1,blend>.5);
-}
-
 // The handle origin is the palm socket. The cutting edge faces local -Z.
 function makeWoodAxe(){
     const axe=new THREE.Group(),points=[],index=[];
@@ -96,8 +26,8 @@ function makeWoodAxe(){
     const leather=new THREE.MeshStandardMaterial({color:0x65432c,roughness:.92});
     const steel=new THREE.MeshStandardMaterial({color:0x6b7273,metalness:.48,roughness:.52});
     const edge=new THREE.MeshStandardMaterial({color:0xc5cac6,metalness:.54,roughness:.35});
-    const rings=[[-.115,.030,.037,.015],[-.102,.034,.040,.014],[-.06,.015,.017,0],
-        [.055,.015,.017,0],[.17,.023,.032,-.013],[.29,.025,.034,-.006],[.43,.024,.033,0]];
+    const rings=[[-.115,.030,.037,.015],[-.102,.034,.040,.014],[-.06,.026,.033,.007],
+        [.02,.024,.030,0],[.17,.023,.032,-.013],[.29,.025,.034,-.006],[.43,.024,.033,0]];
     for(const [y,w,d,offset] of rings){
         for(let j=0;j<12;j++){
             const a=j*Math.PI/6;points.push(w*Math.cos(a),y,offset+d*Math.sin(a));
@@ -109,8 +39,8 @@ function makeWoodAxe(){
     geo.setAttribute('position',new THREE.Float32BufferAttribute(points,3));geo.setIndex(index);geo.computeVertexNormals();
     axe.add(new THREE.Mesh(geo,bark));
     for(let i=0;i<5;i++){
-        const wrap=new THREE.Mesh(new THREE.CylinderGeometry(.018,.018,.016,16),leather);
-        wrap.position.set(0,-.043+i*.021,0);wrap.scale.x=.91;axe.add(wrap);
+        const wrap=new THREE.Mesh(new THREE.CylinderGeometry(.032,.032,.016,12),leather);
+        wrap.position.set(0,-.076+i*.019,.008-i*.0015);wrap.scale.x=.91;axe.add(wrap);
     }
     function blade(profile,width,material){
         const shape=new THREE.Shape();
@@ -136,29 +66,19 @@ function axeStroke(time){
 }
 function poseWoodAxe(person,axe,time){
     const {joints,body}=person,{lift,through}=axeStroke(time);
-    if(!person.grip){placeGardenSpade(axe,joints);return;}
     const v=()=>new THREE.Vector3(),q=()=>new THREE.Quaternion();
     body.updateWorldMatrix(true,true);
-    // The underlying clip holds a fishing rod with two hands. Put the
-    // unused hand beside the near hip, following the actor's rotation,
-    // scale and slope rather than leaving it across the working wrist.
-    const orientation=body.getWorldQuaternion(q());
-    const shoulder=body.worldToLocal(joints.upperarml.getWorldPosition(v()));
+    const hand=joints.handr;
+    placeGardenSpade(axe,joints);
+    const socket=axe.quaternion.clone(),wrist=hand.getWorldQuaternion(q());
+    const desired=body.getWorldQuaternion(q()).multiply(q().setFromEuler(new THREE.Euler(-1.12+1.94*lift-.12*through,0,-.06-.30*lift,'YXZ')));
+    hand.quaternion.copy(hand.parent.getWorldQuaternion(q()).invert().multiply(desired).multiply(socket.invert()).multiply(wrist));
+    hand.updateWorldMatrix(false,true);
     const recovery=THREE.MathUtils.smoothstep(time,2.84,3.57);
-    const balance=lift-.18*through-.35*recovery;
-    const free=body.localToWorld(shoulder.add(v().set(-.052-.042*balance,
-        -.32-.04*balance,-.20+.10*balance)));
-    const pole=v().set(-.54,-.85,.65).applyQuaternion(orientation);
-    fitLimb(joints.upperarml,joints.lowerarml,joints.handl,
-        free.sub(joints.handl.getWorldPosition(v())),pole);
-    axe.quaternion.copy(orientation).multiply(q().setFromEuler(new THREE.Euler(-1.12+1.24*lift-.12*through,0,-.06-.10*lift,'YXZ')));
-    const grip=body.localToWorld(new THREE.Vector3(.13+.13*lift+.09*recovery,
-        1.12+.40*lift-.14*recovery,-.49+.18*lift+.23*recovery));
-    const axis=v().set(0,1,0).applyQuaternion(axe.quaternion);
-    const approach=v().set(0,0,-1).applyQuaternion(axe.quaternion);
-    person.grip.r.reach(grip,axis,approach,v().set(.45,-1,.5).applyQuaternion(orientation));
-    person.grip.r.close();
-    person.grip.r.point(axe.position);
+    const grip=body.localToWorld(new THREE.Vector3(.13+.16*lift+.09*recovery,
+        1.12+.40*lift-.14*recovery,-.49+.46*lift+.23*recovery));
+    fitLimb(joints.upperarmr,joints.lowerarmr,hand,grip.sub(joints.rodgripr.getWorldPosition(v())));
+    placeGardenSpade(axe,joints);
 }
 
 // Reuse one small batch for the chips at each blade contact.

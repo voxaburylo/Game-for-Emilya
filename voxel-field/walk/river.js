@@ -188,15 +188,12 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
     addEventListener('pointerdown',e=>{pointer={x:e.clientX,y:e.clientY};},true);
     // Через полминуты игры, когда всё уже загрузилось, тихо подкачиваем рыбалку.
     if(mini())setTimeout(()=>(globalThis.requestIdleCallback||setTimeout)(()=>FishingGame.warm()),30000);
-    const anglerOptions=()=>({hero:globalThis.walkHero?.model||(typeof ResidentChoice==='object'?ResidentChoice.selected:undefined),look:globalThis.walkHero?globalThis.walkHero.look():typeof PersonLook==='object'?PersonLook.mine():null});
     function openMini(){
         // С мостков (fishing-piers.js) — рыбалка на мостках, иначе — с травяного берега с камышом, как в игре.
         const place=bank?.pier?'pier':'bank';
-        const approachActor=bank?.approachActor;
-        const approachMs=bank?.goAt==null?null:Math.round(performance.now()-bank.goAt);
         bank=approach=null;walkTo(null);show('');
-        FishingGame.open({earth,weather:earth.skyWeather?.(),approachMs,at:offerAt,place,...anglerOptions(),approachActor,
-            onClose(){reset();react('smile');}}).catch(e=>{console.warn('fishing game',e);show('Рыбалка не загрузилась. Коснись воды, чтобы повторить.');});
+        FishingGame.open({earth,at:offerAt,place,hero:globalThis.walkHero?.model||(typeof ResidentChoice==='object'?ResidentChoice.selected:undefined),look:globalThis.walkHero?globalThis.walkHero.look():typeof PersonLook==='object'?PersonLook.mine():null,
+            onClose(){reset();react('smile');}}).catch(e=>{console.warn('fishing game',e);show('');});
     }
     function start(now){
         if(mini()){openMini();return;}
@@ -221,44 +218,23 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
         reward.setAttribute('data-art',species==='trout'?'fishing-trout':'catch-'+species);
         landed={name,count,at:now+1.08};biting=false;show('');
     }
-    // A tap by the end of a pier explicitly selects it. Otherwise a resident
-    // already at the waterline can cast without walking to a distant pier.
-    function fromHere(x,z,pier){
-        if(!mini())return null;
-        const p=position(),reach=Math.hypot(x-p.x,z-p.z);
-        if(reach<.75||reach>13)return null;
-        const deck=globalThis.fishingPiers?.deckAt(p.x,p.z);
-        if(deck!=null)return {here:true,x:p.x,z:p.z,float:{x,z},pier:true};
-        if(pier&&Math.hypot(x-pier.end.x,z-pier.end.z)<=2)return null;
-        const h=surveyHeight(world,p.x,p.z)-riverLevel;
-        if(h<.10||h>1.35)return null;
-        const t=Math.min(1,1.8/reach);
-        if(surveyHeight(world,p.x+(x-p.x)*t,p.z+(z-p.z)*t)>riverLevel)return null;
-        return {here:true,x:p.x,z:p.z,float:{x,z}};
-    }
     function tap(x,z,now){
         if(!earth.family.tools.rod){openTools();return;}
         if(cast){reel(now);return;}
         // Рядом мостки — идём на их край (сначала на начало настила, потом по нему).
         const pier=globalThis.fishingPiers?.near(x,z,13);
-        const destination=()=>fromHere(x,z,pier)??(pier?{x:pier.end.x,z:pier.end.z,float:{x,z},pier:true,via:{x:pier.x0-pier.dir*.8,z:pier.z}}:shore(x,z));
-        const next=destination();
+        const next=pier?{x:pier.end.x,z:pier.end.z,float:{x,z},pier:true,via:{x:pier.x0-pier.dir*.8,z:pier.z}}:shore(x,z);
         if(!next){show('Здесь далеко до берега. Выбери место ближе.');return;}
         const go=()=>{
+            bank=next;
             const p=position();
-            // The player may have walked away while the offer was on screen.
-            bank=next.here?destination():fromHere(x,z,pier)??next;
-            if(!bank){show('Выбери место ближе к берегу.');return;}
-            bank.goAt=performance.now();
-            const walkDistance=Math.hypot(bank.x-p.x,bank.z-p.z);
-            if(walkDistance>=.8&&mini())bank.approachActor=FishingGame.approachActor?.(anglerOptions());
-            if(walkDistance<.8)start(performance.now()/1000);
+            if(Math.hypot(bank.x-p.x,bank.z-p.z)<.8)start(performance.now()/1000);
             else if(bank.via&&globalThis.fishingPiers?.deckAt(p.x,p.z)==null){// ещё не на мостках — сначала к их началу
                 walkTo(bank.via);approach={best:Infinity,at:performance.now()/1000};show('Идём к мосткам');}
             else {bank.via=null;walkTo(bank);approach={best:Infinity,at:performance.now()/1000};show('Идём к берегу');}
         };
         // Сначала над водой появляется значок «рыба с удочкой»; нажали его — идём к берегу и садимся рыбачить.
-        if(mini()&&pointer){if(!FishingGame.active){offerAt={...pointer};FishingGame.preload(!!next.pier);FishingGame.offer(pointer.x,pointer.y,go);}return;}
+        if(mini()&&pointer){if(!FishingGame.active){offerAt={...pointer};FishingGame.preload();FishingGame.offer(pointer.x,pointer.y,go);}return;}
         go();
     }
     function update(now){
@@ -328,20 +304,16 @@ function riverSandMask(world,rect=world){
 
 // The same material is baked into the overhead map. Each photograph has an
 // inset at its atlas boundary; mirrored coordinates keep filtering continuous.
-const sandSurfaceShader=`
+const riverSandShader=`
+    uniform sampler2D soilDetail;
     uniform sampler2D sandAtlas;
     uniform sampler2D sandMask;
     vec2 sandMirror(vec2 p){return 1.-abs(mod(p,2.)-1.);}
-    vec2 shoreMix(vec2 p,float h,vec2 edgeUV,float blend){
-        float margin=h-1.65-.70*sin(p.y*.122+p.x*.16)-.45*sin(p.y*.29-p.x*.27)-.17*sin(p.y*.91+p.x*.47);
-        vec2 wild=clamp(vec2((margin+1.5)/3.,(h+.45)/1.45),0.,1.);
-        return mix(texture2D(sandMask,edgeUV).rg,wild,blend);
-    }
     vec3 sandTile(vec2 slot,vec2 local){
         vec2 uv=(slot+mix(vec2(.006),vec2(.994),clamp(local,0.,1.)))*vec2(.5,.25);
         return texture2D(sandAtlas,vec2(uv.x,1.-uv.y)).rgb;
     }
-    vec3 riverSand(vec3 grass,vec2 p,vec2 shore,float speckle){
+    vec3 riverSand(vec3 grass,vec2 p,vec2 shore){
         if(shore.r>=.996)return grass;
         float m=shore.r*3.-1.5;
         vec2 uv=sandMirror(p*.215+vec2(.14*sin(p.y*.43),.1*cos(p.x*.91)));
@@ -353,13 +325,7 @@ const sandSurfaceShader=`
         sand=mix(sand,sandTile(vec2(0.,2.),sandMirror(p*.157)),wrack);
         sand*=mix(vec3(.45,.47,.50),vec3(.93,.95,.96),smoothstep(.0,.95,shore.g));
         // Cover follows the bank, while individual grains retain their scale on a slope.
+        float speckle=texture2D(soilDetail,p*.41).r-.5;
         return mix(sand,grass,smoothstep(-.35,.94,m+speckle*.75));
-    }
-`;
-const riverSandShader=sandSurfaceShader+`
-    uniform sampler2D soilDetail;
-    vec3 riverSand(vec3 grass,vec2 p,vec2 shore){
-        if(shore.r>=.996)return grass;
-        return riverSand(grass,p,shore,texture2D(soilDetail,p*.41).r-.5);
     }
 `;

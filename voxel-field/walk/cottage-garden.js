@@ -154,47 +154,42 @@ function bankPlantPatch(world,earth,ground,chunks=null){
 
 // Rosettes and seed spikes are opaque surfaces. Their silhouettes and lighting
 // are independent of viewing angle; the leaf crease catches the light at a turn.
-function bankGeometry(THREE,reed,distant=false){
+function bankGeometry(THREE,reed){
     const points=[],colors=[],index=[],color=new THREE.Color();
     function vertex(x,y,z,tint,light=1){
         points.push(x,y,z);color.setHex(tint).multiplyScalar(light);
         colors.push(color.r,color.g,color.b);return colors.length/3-1;
     }
     const hash=cottageShapes.hash;
-    // The same root, tip and random seed anchor both levels. Reduce only
-    // intermediate segments and the less visible foliage behind the stems.
-    const leaves=distant?10:(reed?17:16),segments=distant?3:6,sides=distant?5:9;
-    for(let i=0;i<leaves;i++){
+    for(let i=0;i<(reed?17:16);i++){
         const a=i*2.39996,dx=Math.cos(a),dz=Math.sin(a),variation=hash(i,23,5);
-        const reach=(reed?.29:.32)+.25*variation, height=(reed?.81:.33)+.32*hash(i,7,2);
-        const w=(reed?.043:.049)+.021*variation,root=.04+.10*variation;
+        const reach=(reed?.24:.32)+.25*variation, height=(reed?.65:.33)+.29*hash(i,7,2);
+        const w=(reed?.032:.049)+.02*variation,root=.04+.10*variation;
         const tint=[0x608545,0x829d4a,0x53763e,0x738b3b][i%4];let prev;
-        for(let j=0;j<=segments;j++){
-            const t=j/segments,span=w*(1-t*t)*(.52+.48*Math.sin(Math.PI*t));
-            const r=root+reach*t*t,y=j===0?-.10:height*t*(1.54-.60*t)-.21*variation*t*t*t;
-            const twist=.35*span*Math.sin(t*3.14+i);
-
-            const row=[vertex(dx*r-dz*span,y-twist,dz*r+dx*span,tint,.54+.64*t),
+        for(let j=0;j<=6;j++){
+            const t=j/6,span=w*(1-t*t)*(.52+.48*Math.sin(Math.PI*t));
+            const r=root+reach*t*t,y=height*t*(1.42-.52*t)-.17*variation*t*t*t;
+            const row=[vertex(dx*r-dz*span,y,dz*r+dx*span,tint,.65+.37*t),
                 vertex(dx*(r-.35*span),y+.18*span,dz*(r-.35*span),tint,.83+.33*t),
-                vertex(dx*r+dz*span,y+twist,dz*r-dx*span,tint,.58+.58*t)];
+                vertex(dx*r+dz*span,y,dz*r-dx*span,tint,.70+.36*t)];
             if(prev)for(let k=0;k<2;k++)index.push(prev[k],row[k],prev[k+1],prev[k+1],row[k],row[k+1]);
             prev=row;
         }
     }
     if(reed)for(let i=0;i<5;i++){
         const a=i*2.39996,r=.07+.15*cottageShapes.hash(i,4,7),h=1.24+.34*hash(i,27,2);
-        const rings=[[-.12,.016,0x697746],[.48,.014,0x879352],[h-.28,.012,0x899253],
+        const rings=[[0,.016,0x697746],[.48,.014,0x879352],[h-.28,.012,0x899253],
             [h-.27,.024,0x665039],[h-.25,.033,0x755237],[h-.12,.037,0x875d3c],
             [h-.045,.033,0x7d5639],[h-.025,.024,0x715038],[h-.014,.007,0x75593d],[h+.055,.003,0x957548]];
         let prev;
-        for(const [y,w,tint] of distant?[rings[0],rings[1],rings[2],rings[4],rings[6],rings[9]]:rings){
-            const lean=.13*Math.max(0,y)**2,ox=Math.cos(a)*(r+lean),oz=Math.sin(a)*(r+lean);
+        for(const [y,w,tint] of rings){
+            const lean=.13*y*y,ox=Math.cos(a)*(r+lean),oz=Math.sin(a)*(r+lean);
             const row=[];
-            for(let j=0;j<sides;j++){
-                const rad=j*2*Math.PI/sides;
+            for(let j=0;j<9;j++){
+                const rad=j*2*Math.PI/9;
                 row.push(vertex(ox+w*Math.cos(rad),y,oz+w*Math.sin(rad),tint,.90+.16*hash(i,j,13)));
             }
-            if(prev)for(let j=0;j<sides;j++){const k=(j+1)%sides;index.push(prev[j],row[j],row[k],prev[j],row[k],prev[k]);}
+            if(prev)for(let j=0;j<9;j++){const k=(j+1)%9;index.push(prev[j],row[j],row[k],prev[j],row[k],prev[k]);}
             prev=row;
         }
     }
@@ -203,82 +198,26 @@ function bankGeometry(THREE,reed,distant=false){
     geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.setIndex(index);geo.computeVertexNormals();
     return geo;
 }
-// A soft footprint for phones where a second pass over the world is too
-// expensive. In UV space the root is at (.5,.25), the seed tips near .95.
-function bankShadowMap(THREE){
-    const side=96,canvas=document.createElement('canvas');
-    canvas.width=canvas.height=side;
-    const g=canvas.getContext('2d');
-    g.translate(side/2,side*.75);
-    g.scale(side,-side);
-    const contact=g.createRadialGradient(0,0,0,0,0,.24);
-    contact.addColorStop(0,'rgba(28,22,18,.72)');
-    contact.addColorStop(.46,'rgba(36,30,21,.36)');
-    contact.addColorStop(1,'rgba(42,36,27,0)');
-    g.fillStyle=contact;
-    g.fillRect(-.25,-.25,.5,.5);
-    g.lineCap='round';
-    for(let i=0;i<19;i++){
-        const tall=i<5,a=i*2.39996+.4;
-        const x=Math.cos(a)*(tall?.23:.40),y=(tall?.56:.20)+.14*Math.sin(a);
-        // Broader, fainter strokes form a penumbra around the blade.
-        for(const r of [1.9,1.35,1]){
-            g.strokeStyle='rgba(33,29,25,.09)';
-            g.lineWidth=r*(tall?.014:.032);
-            g.beginPath();g.moveTo(x*.19,0);g.quadraticCurveTo(x*.58,y*.82,x,y);g.stroke();
-            if(tall){
-                g.lineWidth=r*.034;
-                g.beginPath();g.moveTo(x*.91,y-.094);g.lineTo(x,y);g.stroke();
-            }
-        }
-    }
-    const map=new THREE.CanvasTexture(canvas);
-    map.name='Bank contact and leaf penumbra';
-    return map;
-}
-
-function bankShadowPose(THREE,ground,sun){
-    const dir=new THREE.Vector3().subVectors(sun.position,sun.target.position).normalize();
-    const along=new THREE.Vector3(),across=new THREE.Vector3(),normal=new THREE.Vector3();
-    const basis=new THREE.Matrix4(),spot=new THREE.Object3D();
-    const horizontal=Math.hypot(dir.x,dir.z);
-    return (p,tall)=>{
-        const {x,y,z,size}=p;
-        normal.set(ground(x-.22,z)-ground(x+.22,z),.44,ground(x,z-.22)-ground(x,z+.22)).normalize();
-        spot.position.set(x,y+.023,z);
-        if(sun.castShadow||horizontal<.001){
-            spot.quaternion.setFromUnitVectors(across.set(0,0,1),normal);
-            spot.scale.set(size*1.12,size*.94,1);
-        }else{
-            // Project the stem parallel to the sun ray onto the local tangent
-            // plane. Limit grazing angles so the card cannot cross a whole bank.
-            along.set(-dir.x,(normal.x*dir.x+normal.z*dir.z)/normal.y,-dir.z);
-            const slope=along.length()/Math.max(.45,normal.dot(dir)/normal.y);
-            const length=size*THREE.MathUtils.clamp((tall?2.1:1.15)*slope,.88,1.60);
-            along.normalize();
-            across.crossVectors(along,normal);
-            spot.quaternion.setFromRotationMatrix(basis.makeBasis(across,along,normal));
-            spot.scale.set(size*(tall?1.10:.95),length,1);
-            spot.position.addScaledVector(along,.25*length);
-        }
-        spot.updateMatrix();
-        return spot.matrix;
-    };
-}
-
-function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground,sun){
-    const shadow=bankShadowPose(THREE,ground,sun);
-    const footprint=shadeMaterial.clone();
-    if(!sun.castShadow&&Math.hypot(sun.position.x-sun.target.position.x,sun.position.z-sun.target.position.z)>.001)
-        footprint.map=bankShadowMap(THREE);
-    const shade=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),footprint,240);
+function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground){
+    // A single instanced draw anchors all nearby reeds to the bank on phones.
+    const shade=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),shadeMaterial,240);
     shade.count=0;shade.frustumCulled=false;scene.add(shade);
+    const spot=new THREE.Object3D(),up=new THREE.Vector3(0,0,1),normal=new THREE.Vector3();
+    function shadeRoots(p){
+        const {x,y,z}=p;
+        if(y<riverLevel-.12)return;
+        normal.set(ground(x-.22,z)-ground(x+.22,z),.44,ground(x,z-.22)-ground(x,z+.22)).normalize();
+        spot.quaternion.setFromUnitVectors(up,normal);
+        spot.position.set(x+.055,y+.035,z-.035);
+        spot.scale.set(p.size*1.12,p.size*.94,1);
+        spot.updateMatrix();shade.setMatrixAt(shade.count++,spot.matrix);
+    }
     const material=fieldWind.material(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),
-        '.14*max(0.,position.y)*max(0.,position.y)');
+        '.14*position.y*position.y');
     const pools={};
-    for(const kind of ['tuft','cattail','farCattail']){
-        const mesh=new THREE.InstancedMesh(bankGeometry(THREE,kind!=='tuft',kind==='farCattail'),material,240);
-        mesh.userData.viewMargin=.65;mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);pools[kind]=mesh;
+    for(const kind of ['tuft','cattail']){
+        const mesh=new THREE.InstancedMesh(bankGeometry(THREE,kind==='cattail'),material,240);
+        mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);pools[kind]=mesh;
     }
     // Near the resident the waterside plants are real 3D models with photo leaves;
     // further away the light hand-made rosettes stand in for them.
@@ -298,11 +237,11 @@ function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground,sun){
             g.setIndex(new THREE.BufferAttribute(new Uint16Array(buffer,8+count*32,indices),1));
             const map=loader.load(url+'.webp');map.colorSpace=THREE.SRGBColorSpace;map.flipY=false;
             mesh.material=fieldWind.material(new THREE.MeshLambertMaterial({map,side:THREE.DoubleSide}),'.10*position.y*position.y');
-            mesh.geometry.dispose();mesh.geometry=g;mesh.userData.viewMargin=.55;previous=null;
+            mesh.geometry.dispose();mesh.geometry=g;previous=null;
         }).catch(()=>{});
         return mesh;
     });
-    const pose=new THREE.Object3D(),farReeds=new WeakSet();let previous=null;
+    const pose=new THREE.Object3D();let previous=null;
     return (x,z)=>{
         const plants=nearby(x,z,29);if(plants===previous)return;previous=plants;
         shade.count=0;
@@ -314,21 +253,13 @@ function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground,sun){
             const distance=Math.hypot(p.x-x,p.z-z);
             const detailed=list&&list[0].count<cap&&distance<near&&list[0].geometry.index;
             if(!detailed&&variant==='arrowhead')continue;
-            if(distance<near+3&&p.y>=riverLevel-.12)
-                shade.setMatrixAt(shade.count++,shadow(p,variant==='cattail'));
+            if(distance<near+3)shadeRoots(p);
             if(detailed){
                 pose.scale.setScalar(p.size*(variant==='sedge'?1.25:1.6));pose.updateMatrix();
                 for(const mesh of list)mesh.setMatrixAt(mesh.count++,pose.matrix);
                 continue;
             }
-            let kind=variant==='sedge'?'tuft':p.kind;
-            if(kind==='cattail'){
-                // Stagger the switch. Hysteresis stops churn on small turns.
-                const changeAt=near+2.5*p.seed+(farReeds.has(p)?-1:1);
-                if(distance>changeAt){farReeds.add(p);kind='farCattail';}
-                else farReeds.delete(p);
-            }
-            const mesh=pools[kind];
+            const mesh=pools[variant==='sedge'?'tuft':p.kind];
             pose.scale.setScalar(p.size);pose.updateMatrix();mesh.setMatrixAt(mesh.count++,pose.matrix);
         }
         shade.visible=shade.count>0;shade.instanceMatrix.needsUpdate=true;
@@ -694,13 +625,11 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         }
         return key;
     }
-    let slice=null;
     function rebuildWalls(){
         for(const mesh of wallMeshes.values()){mesh.userData.sections=[];mesh.userData.faces=[];}
         const wallGeometry=new Map();
         const builder=key=>{if(!wallGeometry.has(key))wallGeometry.set(key,geometryBuilder());return wallGeometry.get(key);};
         for(const w of earth.walls.values()){
-            if(slice?.walls.has(wallKey(w.x,w.z,w.axis)))continue;
             const keys=[w.material,...Object.values(w.cover||{}).filter(c=>decorWalls[c?.id]).map(c=>coverMesh(c.id))];
             const before=new Map(keys.map(k=>[k,builder(k).quads||0]));
             layWall(builder(w.material),w,id=>builder(coverMesh(id)));
@@ -740,7 +669,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const hole=globalThis.wallOpenings?.get(wallKey(w.x,w.z,w.axis));
         // A lowered wall (cutaway view) is a low kerb so the room behind it can be seen.
         const low=globalThis.loweredWalls?.has(wallKey(w.x,w.z,w.axis));
-        const spans=low?(hole?.bottom===0?[]:[[0,.42]]):hole?[[0,hole.bottom],[hole.top,wallHeight]].filter(([a,b])=>b-a>.01):[[0,wallHeight]];
+        const spans=low?[[0,.42]]:hole?[[0,hole.bottom],[hole.top,wallHeight]].filter(([a,b])=>b-a>.01):[[0,wallHeight]];
         for(const [s0,s1] of spans){
             const lo=base+s0,hi=base+s1;
             g.quad(...rim.map(([x,z])=>g.point(V(x,hi,z),0xffffff,x*scale,z*scale)));
@@ -771,13 +700,11 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         for(let side=0;side<4;side++){
             const [ax,az]=corners[side],[bx,bz]=corners[(side+1)%4];
             const dx=bz-az,dz=ax-bx;
-            const neighbour=earth.foundationAt(x-dx,z-dz);
-            if(neighbour&&!slice?.hidden.has(neighbour)&&neighbour.deck>=deck-.01)continue;
+            if(earth.foundationAt(x-dx,z-dz))continue;
             for(let part=0;part<2;part++){
                 const u=ax+(bx-ax)*part/2,v=az+(bz-az)*part/2;
                 const w=u+(bx-ax)/2,t=v+(bz-az)/2;
-                const bottom=neighbour&&!slice?.hidden.has(neighbour)?neighbour.deck:-Infinity;
-                const y=Math.max(bottom,ground(u,v)),h=Math.max(bottom,ground(w,t));
+                const y=ground(u,v),h=ground(w,t);
                 const band=(mesh,topA,topB,baseA,baseB)=>{
                     const scale=mesh===wall?foundationMaterials[finish].scale:.5;
                     const point=(px,py,pz)=>mesh.point(V(px,py,pz),0xffffff,(dx?pz:px)*scale,py*scale);
@@ -889,7 +816,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const grit=geometryBuilder(),yard=geometryBuilder();
         const foundation=Object.fromEntries(foundationLayers.map(layer=>[layer,geometryBuilder()]));
         for(const [c,detail] of selected){
-            if(c.type==='foundation'){if(!slice?.hidden.has(c))layFoundation(foundation,c);continue;}
+            if(c.type==='foundation'){layFoundation(foundation,c);continue;}
             const turn=hash(c.x,c.z,14)*6.283, s=hash(c.x,c.z,7);
             if(c.type==='willow'){
                 instance(tw,c.x,c.z,turn,.91+.28*s);instance(canopy,c.x,c.z,turn,.91+.28*s);
@@ -923,7 +850,12 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             }
         }
         if(revision!==earth.revision)rebuildWalls();
-        applyFoundation(foundation);
+        foundationMeshes.forEach((mesh,i)=>{
+            mesh.geometry.dispose();mesh.geometry=foundation[foundationLayers[i]].finish();
+            const lazy=mesh.material.userData.decorFloor;
+            if(lazy&&!mesh.material.map&&mesh.geometry.index?.count){mesh.material.map=decorTexture(THREE,lazy,'floor');mesh.material.needsUpdate=true;}
+            mesh.visible=mesh.geometry.index.count>0;
+        });
         yardMesh.geometry.dispose();yardMesh.geometry=yard.finish();yardMesh.visible=yardMesh.geometry.index.count>0;
         groundMesh.geometry.dispose();groundMesh.geometry=grit.finish();
         groundMesh.visible=groundMesh.geometry.index.count>0;
@@ -935,24 +867,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         if(!hit||hit.distance>maxDistance)return null;
         return {wall:hit.object.userData.faces[hit.faceIndex]||null,point:hit.point,distance:hit.distance};
     }
-    function applyFoundation(foundation){
-        foundationMeshes.forEach((mesh,i)=>{
-            mesh.geometry.dispose();mesh.geometry=foundation[foundationLayers[i]].finish();
-            const lazy=mesh.material.userData.decorFloor;
-            if(lazy&&!mesh.material.map&&mesh.geometry.index?.count){mesh.material.map=decorTexture(THREE,lazy,'floor');mesh.material.needsUpdate=true;}
-            mesh.visible=mesh.geometry.index.count>0;
-        });
-    }
-    function setLevel(level){
-        if(slice===level)return;
-        slice=level;
-        // Only rebuild the slabs here. Ground, trees and crops did not change.
-        const layers=Object.fromEntries(foundationLayers.map(key=>[key,geometryBuilder()]));
-        for(const cell of earth.landscape.values())if(cell.type==='foundation'&&!slice?.hidden.has(cell))layFoundation(layers,cell);
-        applyFoundation(layers);
-        rebuildWalls();return true;
-    }
-    return {pickFoundation,pickWall,pickWallRecord,refreshWalls:rebuildWalls,setLevel,update(x,z){
+    return {pickFoundation,pickWall,pickWallRecord,refreshWalls:rebuildWalls,update(x,z){
         if(revision!==earth.revision || Math.abs(x-gx)>3 || Math.abs(z-gz)>3){
             rebuild(x,z);revision=earth.revision;gx=x;gz=z;
         }

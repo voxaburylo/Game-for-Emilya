@@ -24,8 +24,8 @@ function digSoilStage(job){
     const fade=(a,b)=>{const u=Math.min(1,Math.max(0,(t-a)/(b-a)));return u*u*(3-2*u);};
     if(job.thrown)return 2+fade(.76,.94);
     if(job.volume)return 1+fade(.58,.67);
-    if(job.maxDepth>.012)return fade(.44,.58);
-    return fade(.36,.44)-1;
+    if(job.maxDepth>.012)return fade(.36,.57);
+    return fade(.07,.31)-1;
 }
 function spadeSoilAngle(job){return Math.atan2(Math.cos(job.yaw),Math.sin(job.yaw));}
 

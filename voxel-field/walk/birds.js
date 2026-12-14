@@ -388,19 +388,16 @@ function createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,call
         }
         // ---- real models for the nearest birds ----
         for(const b of birds)b.real=false;
-        // Use the existing animated flock mesh for distant birds. A single
-        // feathered sparrow costs over 10k triangles even in a tiny silhouette.
-        const economy=globalThis.walkEconomy?.();
         if(models)for(const kind in real){
             if(!models.ready(kind))continue;
             const L=real[kind],flies=models.flies(kind),near=[];
             for(const b of birds){
                 if(b.kind!==kind||(b.state==='fly'&&!flies))continue;
                 const d=Math.hypot(b.x-p.x,b.z-p.z);
-                if(d<(economy?4:L.reach)+(b.__model?(economy?1:3):0))near.push([d,b]);
+                if(d<L.reach+(b.__model?3:0))near.push([d,b]);
             }
             near.sort((a,c)=>a[0]-c[0]);
-            for(let i=0;i<near.length&&i<(economy?1:L.n);i++){
+            for(let i=0;i<near.length&&i<L.n;i++){
                 const b=near[i][1],c=models.take(kind,b);if(!c)break;
                 b.real=true;
                 c.root.position.set(b.x,b.y,b.z);

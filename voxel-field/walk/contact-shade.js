@@ -29,16 +29,12 @@ function createContactShade(THREE,scene,renderer,{earth,sun,mobile=false}={}){
         const cells=[];
         for(const w of earth.walls.values())cells.push([w.x,w.z,w.deck]);
         for(const c of earth.landscape.values())if(c.type==='foundation')cells.push([c.x,c.z,c.deck]);
-        if(!cells.length){pixels.fill(0);map.needsUpdate=true;return;}
+        if(!cells.length){grid.set(0,0,1,1);return;}
         let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
         for(const [x,z] of cells){x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);}
         x0-=2;z0-=2;x1+=2;z1+=2;
         const w=Math.min(512,x1-x0+1),d=Math.min(512,z1-z0+1);
-        if(w!==width||d!==depth){
-            // WebGL2 immutable storage cannot be resized with texSubImage2D.
-            map.dispose();width=w;depth=d;pixels=new Uint8Array(w*d*4);
-            map.image={data:pixels,width:w,height:d};
-        }
+        if(w!==width||d!==depth){width=w;depth=d;pixels=new Uint8Array(w*d*4);map.image={data:pixels,width:w,height:d};}
         else pixels.fill(0);
         const at=(x,z)=>{const i=x-x0,j=z-z0;return i>=0&&j>=0&&i<w&&j<d?4*(j*w+i):-1;};
         const setDeck=(x,z,deck,force)=>{
@@ -116,42 +112,24 @@ function createContactShade(THREE,scene,renderer,{earth,sun,mobile=false}={}){
         return g;
     })();
     let blobMaterial=null;
-    const makeBlobMaterial=()=>new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,side:THREE.DoubleSide,opacity:castShadows?.55:1,
+    const makeBlobMaterial=()=>new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,depthWrite:false,side:THREE.DoubleSide,
         polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2});
     const blobs=new THREE.Group();blobs.name='furniture-contact';scene.add(blobs);
-    const pool=[],bounds=new WeakMap();
-    // Dragging, turning and removing a piece must update its contact in the
-    // same frame. The furniture group is attached directly to the scene.
-    // Only remeasure changed wrappers, including a resized stair flight.
-    function footprint(obj){
-        let f=bounds.get(obj);
-        if(f&&f.position.equals(obj.position)&&f.rotation.equals(obj.quaternion)&&
-            f.scale.equals(obj.scale)&&f.run===obj.userData.run&&f.rise===obj.userData.rise&&
-            f.parts===obj.children.length)return f;
-        if(!f){
-            f={position:new THREE.Vector3(),rotation:new THREE.Quaternion(),scale:new THREE.Vector3(),
-                box:new THREE.Box3(),size:new THREE.Vector3()};
-            bounds.set(obj,f);
-        }
-        f.position.copy(obj.position);f.rotation.copy(obj.quaternion);f.scale.copy(obj.scale);
-        f.run=obj.userData.run;f.rise=obj.userData.rise;f.parts=obj.children.length;
-        f.box.setFromObject(obj).getSize(f.size);
-        const thin=Math.min(f.size.x,f.size.z);
-        f.skip=thin<.22||f.size.y<.05||(f.size.y>1.5&&thin<.4);
-        return f;
-    }
+    const pool=[],box=new THREE.Box3(),size=new THREE.Vector3();
     let furniture=null;const castShadows=!!sun?.castShadow;
     function updateBlobs(){
-        if(furniture?.parent!==scene)furniture=scene.children.find(o=>o.name==='furniture');
+        furniture??=scene.getObjectByName('furniture');
         let used=0;
-        if(furniture?.visible)for(const obj of furniture.children){
+        for(const obj of furniture?.children||[]){
             if(!obj.visible)continue;
             if(castShadows&&!obj.userData.shadowsSet){
                 obj.userData.shadowsSet=true;
                 obj.traverse(o=>{if(o.isMesh&&!(o.material?.transparent)){o.castShadow=true;o.receiveShadow=true;}});
             }
-            const {box,size,skip}=footprint(obj);
-            if(skip)continue;
+            box.setFromObject(obj);if(box.isEmpty())continue;
+            box.getSize(size);
+            const thin=Math.min(size.x,size.z);
+            if(thin<.22||size.y<.05||(size.y>1.5&&thin<.4))continue;   // doors and windows sit in walls
             let blob=pool[used];
             if(!blob){blobMaterial??=makeBlobMaterial();blob=new THREE.Mesh(blobGeometry,blobMaterial);blob.raycast=()=>{};blob.renderOrder=1;pool.push(blob);blobs.add(blob);}
             blob.visible=true;
@@ -162,7 +140,7 @@ function createContactShade(THREE,scene,renderer,{earth,sun,mobile=false}={}){
         for(let i=used;i<pool.length;i++)pool[i].visible=false;
     }
 
-    let scan=0;
+    let scan=0,blobTime=0;
     function update(dt){
         if(earth.revision!==revision||earth.walls.size!==wallCount){revision=earth.revision;wallCount=earth.walls.size;rebuild();}
         scan-=dt;
@@ -170,7 +148,8 @@ function createContactShade(THREE,scene,renderer,{earth,sun,mobile=false}={}){
             scan=1;
             for(const o of scene.children)if(o.isMesh&&/^(wall|foundation)-/.test(o.name))receive(o.material);
         }
-        updateBlobs();
+        blobTime-=dt;
+        if(blobTime<=0){blobTime=mobile?.5:.2;updateBlobs();}
     }
     return {update};
 }

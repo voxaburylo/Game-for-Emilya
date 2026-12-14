@@ -60,9 +60,9 @@ const Account=(()=>{
         return new Promise(resolve=>{
             const box=document.createElement('dialog');box.className='resident-choice account-box';box.setAttribute('aria-labelledby','account-title');
             const form=document.createElement('form');
-            // Окно всегда открывается на «Войти»: так просил пользователь (12.12.2026).
-            // Новичок нажмёт «Создать аккаунт», а если введёт незнакомый ник — появится кнопка «Создать аккаунт „ник“».
-            let mode='in';
+            // Кто уже играл на этом устройстве, тому сразу «Войти», новичку — «Создать аккаунт».
+            let known=false;try{known=!!(localStorage.getItem('riverside.nick')||localStorage.getItem('riverside.account.known'));}catch{}
+            let mode=known?'in':'up';
             const title=document.createElement('h1');title.id='account-title';
             const tabs=document.createElement('div');tabs.className='account-tabs';tabs.setAttribute('role','tablist');
             const tabIn=Object.assign(document.createElement('button'),{type:'button',textContent:'Войти'});
@@ -102,8 +102,6 @@ const Account=(()=>{
             passField.classList.add('pass-field');passField.append(eye);
             for(const [k,v] of [['flex','0 0 44px'],['width','44px'],['min-width','44px'],['max-width','44px'],['padding','0']])eye.style.setProperty(k,v,'important');
             form.append(title,tabs,field('Ник',nickInput),passField,repeat,note,error,fix,go,forgot,forgotText,guest);
-            const version=document.getElementById('loading-version');
-            if(version)form.append(Object.assign(document.createElement('small'),{className:'account-version',textContent:version.textContent}));
             box.append(form);document.body.append(box);box.showModal();
             box.addEventListener('cancel',e=>e.preventDefault());
             function paint(){
