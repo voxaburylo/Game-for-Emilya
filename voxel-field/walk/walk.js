@@ -1574,6 +1574,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         coins:()=>earth.family.coins,pay:n=>earth.pay(n),earth,
         smash:(x,z,r,dx,dz)=>farm.smash(x,z,r,dx,dz)+(estate?.knock?.(x,z,r,dx,dz)?0:0)});
+    tractor.camera=camera;   // значки «сесть/выйти» висят у самой машины
     tractor.walkTo=(x,z)=>{fishing.interrupt();target=new THREE.Vector3(x,ground(x,z),z);};
     tractor.onExit=spot=>{
         if(!spot)return;

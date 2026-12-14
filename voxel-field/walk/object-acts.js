@@ -592,5 +592,5 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     }
     // Для других модулей (цветы, деревья): подойти и сделать действие.
     function perform(kind,o){waterQueue=[];go(kind,o.item||null,o);}
-    return {tap,update,pose,water,perform,get resting(){return !!act?.rest;},wake:finish,menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel:()=>{waterQueue=[];cancel();},closeMenu,get acting(){return !!act;},get busy(){return !!act||!!plan;}};
+    return {tap,update,pose,water,perform,get resting(){return !!act?.rest;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel:()=>{waterQueue=[];cancel();},closeMenu,get acting(){return !!act;},get busy(){return !!act||!!plan;}};
 }
