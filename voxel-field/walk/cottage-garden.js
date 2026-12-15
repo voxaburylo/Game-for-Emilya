@@ -182,10 +182,10 @@ function bankPlantPatch(world,earth,ground,chunks=null){
         reeds.set(chunk,plants);
         return plants;
     }
-    let cx=Infinity,cz=Infinity,rev=-1,reach=0,visible=[],chunkCount=0;
+    let cx=Infinity,cz=Infinity,rev=-1,wildRev=-1,reach=0,visible=[],chunkCount=0;
     return function nearby(x,z,radius){
-        if(rev===earth.revision&&radius===reach&&Math.hypot(x-cx,z-cz)<1&&chunkCount===(chunks?.size||0))return visible;
-        chunkCount=chunks?.size||0;
+        if(rev===earth.revision&&wildRev===earth.wildRevision&&radius===reach&&Math.hypot(x-cx,z-cz)<1&&chunkCount===(chunks?.size||0))return visible;
+        chunkCount=chunks?.size||0;wildRev=earth.wildRevision;
         cx=x;cz=z;rev=earth.revision;reach=radius;
         const around=p=>Math.hypot(x-p.x,z-p.z)<radius;
         // Дикие розетки не должны «переезжать» на дно карьера или верх отвала.
@@ -278,7 +278,70 @@ function bankGeometry(THREE,reed){
     geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.setIndex(index);geo.computeVertexNormals();
     return geo;
 }
-function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground){
+// Small, half-buried river pebbles. Each wild reed provides one stable patch,
+// so only the already loaded shoreline is visited, even in the wilderness.
+function bankPebbles(THREE,scene,mobile,ground,earth){
+    const capacity=mobile?108:216,reach=mobile?12:17;
+    const stone=new THREE.IcosahedronGeometry(1,0);
+    const {position,normal}=stone.attributes,colors=[];
+    const v=new THREE.Vector3();
+    for(let i=0;i<position.count;i++){
+        v.fromBufferAttribute(position,i);
+        // Slightly rounded edges and a contact gradient on the lower half.
+        const light=.44+.64*Math.max(0,v.y);
+        colors.push(light,light,light);
+        v.x*=1+.14*v.z;v.z*=1-.10*v.y;
+        position.setXYZ(i,v.x,v.y,v.z);
+        v.normalize();normal.setXYZ(i,v.x,v.y,v.z);
+    }
+    stone.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+    const material=new THREE.MeshLambertMaterial({vertexColors:true});
+    const mesh=new THREE.InstancedMesh(stone,material,capacity);
+    mesh.receiveShadow=true;mesh.frustumCulled=false;mesh.visible=false;mesh.count=0;
+    mesh.userData.skipSunCast=true;
+    scene.add(mesh);
+    const {hash}=cottageShapes,pose=new THREE.Object3D(),color=new THREE.Color();
+    const palette=[0xa99279,0x92897c,0x676e70,0xb0a99a,0x847669,0x777775];
+    return (plants,x,z)=>{
+        let n=0;
+        for(const p of plants){
+            if(n>=capacity)break;
+            if(p.planted||p.kind!=='cattail'||Math.abs(p.y-riverLevel)>.52)continue;
+            const distance=Math.hypot(x-p.x,z-p.z);
+            if(distance>=reach)continue;
+            const fade=Math.min(1,(reach-distance)*.36);
+            const angle=p.seed*6.28,dx=Math.cos(angle),dz=Math.sin(angle);
+            const count=6+Math.floor(hash(p.x,p.z,83)*9);
+            for(let i=0;i<count&&n<capacity;i++){
+                const t=hash(p.x,p.z,90+i),r=.39+1.65*t;
+                const across=(hash(p.x,p.z,118+i)-.5)*(.6+t);
+                const px=p.x+r*dx-across*dz,pz=p.z+r*dz+across*dx;
+                const y=ground(px,pz),h=y-riverLevel;
+                if(h<-.16||h>.57||Math.abs(y-p.y)>.46)continue;
+                if(earth.landscapeAt(px,pz)||earth.bedAt(px,pz)||earth.scraped.has(Math.round(px)+','+Math.round(pz)))continue;
+                if(typeof cityPlan!=='undefined'&&cityPlan.paved(px,pz))continue;
+                if(typeof fishingPierSpots!=='undefined'&&fishingPierSpots.some(q=>Math.abs(pz-q.z)<2.35&&(px-3)*q.side>0))continue;
+                if(Math.hypot(px+4,pz-36)<1.65||bridgeKeep(px,pz)>.28)continue;
+                const size=(.041+.134*hash(p.x,p.z,136+i))*(1.05-.35*t)*fade;
+                const tone=hash(p.x,p.z,163+i);
+                pose.position.set(px,y-size*.061,pz);
+                pose.rotation.y=angle+tone*5;
+                pose.scale.set(size,size*(.32+.27*tone),size*(.62+.31*t));
+                pose.updateMatrix();mesh.setMatrixAt(n,pose.matrix);
+                color.setHex(palette[Math.floor(tone*palette.length)]);
+                color.multiplyScalar(.53+.55*Math.max(0,Math.min(1,(h+.035)*3.7)));
+                mesh.setColorAt(n++,color);
+            }
+        }
+        mesh.count=n;mesh.visible=n>0;
+        if(!n)return;
+        for(const attr of [mesh.instanceMatrix,mesh.instanceColor]){
+            attr.clearUpdateRanges();attr.addUpdateRange(0,n*attr.itemSize);attr.needsUpdate=true;
+        }
+    };
+}
+
+function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground,earth){
     // A single instanced draw anchors all nearby reeds to the bank on phones.
     const shade=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),shadeMaterial,240);
     shade.count=0;shade.frustumCulled=false;scene.add(shade);
@@ -302,6 +365,7 @@ function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground){
     // Near the resident the waterside plants are real 3D models with photo leaves;
     // further away the light hand-made rosettes stand in for them.
     const mobile=matchMedia('(pointer: coarse)').matches,near=mobile?9:14,cap=mobile?14:36;
+    const stones=earth?bankPebbles(THREE,scene,mobile,ground,earth):null;
     const models={sedge:[['1',1]],arrowhead:[['2',1]]},modelPools={};
     const loader=new THREE.TextureLoader();
     for(const [variant,parts] of Object.entries(models))modelPools[variant]=parts.map(([part])=>{
@@ -321,9 +385,10 @@ function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground){
         }).catch(()=>{});
         return mesh;
     });
-    const pose=new THREE.Object3D();let previous=null;
+    const pose=new THREE.Object3D(),tint=new THREE.Color();let previous=null;
     return (x,z)=>{
         const plants=nearby(x,z,29);if(plants===previous)return;previous=plants;
+        stones?.(plants,x,z);
         shade.count=0;
         for(const mesh of Object.values(pools))mesh.count=0;
         for(const list of Object.values(modelPools))for(const mesh of list)mesh.count=0;
@@ -340,10 +405,19 @@ function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground){
                 continue;
             }
             const mesh=pools[variant==='sedge'?'tuft':p.kind];
-            pose.scale.setScalar(p.size);pose.updateMatrix();mesh.setMatrixAt(mesh.count++,pose.matrix);
+            // Silhouette and leaf age vary separately. Keep the base fixed and
+            // preserve the garden's planted size and colour.
+            const age=p.planted?.5:cottageShapes.hash(p.x,p.z,61);
+            const spread=p.planted?1:.81+.38*p.seed;
+            pose.scale.set(p.size*spread,p.size*(.79+.42*age),p.size*(2.-spread));
+            pose.updateMatrix();mesh.setMatrixAt(mesh.count,pose.matrix);
+            mesh.setColorAt(mesh.count++,tint.setRGB(.64+.72*age,1.04-.08*age,1.15-.30*age));
         }
         shade.visible=shade.count>0;shade.instanceMatrix.needsUpdate=true;
-        for(const mesh of Object.values(pools)){mesh.visible=mesh.count>0;mesh.instanceMatrix.needsUpdate=true;}
+        for(const mesh of Object.values(pools)){
+            mesh.visible=mesh.count>0;mesh.instanceMatrix.needsUpdate=true;
+            if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+        }
         for(const list of Object.values(modelPools))for(const mesh of list){mesh.visible=mesh.count>0;mesh.instanceMatrix.needsUpdate=true;}
     };
 }

@@ -79,6 +79,38 @@ function createFrontier(world){
         const y=mix(.5+.5*world.heights[Math.round(rimZ-north)*world.width+Math.round(rimX-west)],h+.5,blend);
         return typeof cityPlan==='undefined'?y:cityPlan.shape(x,z,y,gap);
     }
+    // Keep the pre-existing surface for every buildable lot, including the
+    // estates that belong to other districts. Inactive estates also use this
+    // generator when they are opened for the first time.
+    const estates=typeof homeEstates==='undefined'?[]:homeEstates;
+    function mountainVertex(x,z){
+        const y=heightVertex(x,z);
+        // The highest road is below 23 m. Only sculpt the upper slopes, after
+        // the road beds, bridge approaches and tributaries have been carved.
+        if(y<=32)return y;
+        let buffer=Math.max(vw-x,x-ve,vn-z,z-vs)-9;
+        for(const e of estates){
+            const d=Math.max(e.x0-x,x-e.x1,e.z0-z,z-e.z1);
+            if(d<buffer)buffer=d;
+        }
+        if(buffer<=3)return y;
+        // Mushroom spots are keyed by their coordinates below the 36.5 m
+        // tree line. Keep the collecting belt, including its edge vertices.
+        const m=mushroomMount;
+        const forest=1-smooth(.92,1.16,Math.hypot(x-m.x,z-m.z)/m.r);
+        const strength=smooth(32+6.5*forest,46+3*forest,y)*smooth(3,14,buffer)*smooth(2,11,trailDistance(x,z,true));
+        if(!strength)return y;
+
+        // Two crossing sets of folded ridges, wider on one axis. Bend their
+        // crests over a longer distance to avoid parallel stripes. Use world
+        // coordinates throughout, even where two original summits meet.
+        const u=.173*x+.086*z+1.37*Math.sin(.076*z-.049*x);
+        const v=.201*z-.103*x+1.08*Math.cos(.086*x+.053*z);
+        const ridge=4.25*(.63-Math.abs(Math.sin(u)));
+        const saddle=2.36*(.57-Math.abs(Math.sin(v)))+1.43*Math.sin(.59*v);
+        const ledge=.27*Math.sin(2.4*u+1.72*v)+.11*Math.cos(5.1*u-1.2*v);
+        return y+strength*(ridge+saddle+ledge);
+    }
     // Streamed terrain has metre vertices at half-integer coordinates. Keep
     // its edits sparse and in world space, independent of loaded chunk IDs.
     const depths=new Map(),pending=new Map(),maxNodes=8192;
@@ -94,7 +126,7 @@ function createFrontier(world){
         digs.set(k,{delta,loose});touched.add(k);
     }
     function liveVertex(x,z){
-        const y=heightVertex(x,z);
+        const y=mountainVertex(x,z);
         if(home(x,z)||(!depths.size&&!digs.size))return y;
         return y+(digAt(x,z)?.delta||0)-(depths.get(key(x,z))||0);
     }
@@ -183,11 +215,16 @@ function createFrontier(world){
         t.f=u=>t.c+t.a1*Math.sin(u*t.f1+t.p1)+t.a2*Math.sin(u*t.f2+t.p2);
         t.d=u=>t.a1*t.f1*Math.cos(u*t.f1+t.p1)+t.a2*t.f2*Math.cos(u*t.f2+t.p2);
     }
-    function trailDistance(x,z){
+    function trailDistance(x,z,roundEnds=false){
         let best=Infinity;
         for(const t of trails){
             const u=t.along==='z'?z:x,v=t.along==='z'?x:z;
-            if(u<t.from||u>t.to)continue;
+            if(u<t.from||u>t.to){
+                // The relief mask must also taper beyond the end of the path.
+                const end=u<t.from?t.from:t.to;
+                if(roundEnds&&Math.abs(u-end)<11)best=Math.min(best,Math.hypot(u-end,v-t.f(end)));
+                continue;
+            }
             best=Math.min(best,Math.abs(v-t.f(u))/Math.hypot(1,t.d(u)));
         }
         return best;
@@ -208,7 +245,7 @@ function createFrontier(world){
             if(typeof fishingPierClear==='function'&&fishingPierClear(x,z,y))continue;
             const patch=Math.sin(x*.05+1.3)+Math.cos(z*.043);
             const kind=patch>.9?(r%3===0?1:0):groveKinds[(r>>5)%groveKinds.length];
-            list.push({x,z,y,kind,type:types[kind],turn:(r>>9)%4,scale:.8+hash(x,z,43)%36*.01,grove:true});
+            list.push({x,z,y:y>30?height(x,z,mountainVertex):y,kind,type:types[kind],turn:(r>>9)%4,scale:.8+hash(x,z,43)%36*.01,grove:true});
         }
         return list;
     }
@@ -224,7 +261,9 @@ function createFrontier(world){
         const tree=y>riverLevel+1.15&&y<37&&roll<24+60*forest;
         if(!tree&&roll%4!==0)return null;
         const kind=tree?(y>20||r%7<3?2+r%2:r%2):4;
-        return {x,z,y,kind,type:types[kind],turn:r%4,scale:.87+hash(gx,gz,41)%31*.01};
+        // Selection still uses the old elevation thresholds. Only move the
+        // root to the new surface, without re-rolling props or collision IDs.
+        return {x,z,y:y>30?height(x,z,mountainVertex):y,kind,type:types[kind],turn:r%4,scale:.87+hash(gx,gz,41)%31*.01};
     }
     function propAt(x,z){
         if(home(x,z)||!within(x,z))return null;
@@ -287,6 +326,49 @@ function frontierTint(h,slope){
     return [106+38*stone+60*snow+77*bank,139+2*stone+66*snow+24*bank,76+59*stone+78*snow+38*bank];
 }
 
+// Choose decorative ground cover in world coordinates. Tall plants retreat
+// from paths and the tree line. Only the original props participate in physics.
+function woodlandPlant(field,x,z,y,grove,seed){
+    const trail=field.trailDistance(x,z);
+    if(trail<1.18)return null;
+    const patch=.5+.27*Math.sin(x*.34+z*.16)+.23*Math.cos(z*.51-x*.14);
+    const roll=(seed%101)*.01;
+    if(y>24+6*patch){
+        if(roll<.09*(y-25))return null;
+        return patch>.48?'wild_heather':'wild_grass';
+    }
+    if(y<riverLevel+2)return 'wild_grass';
+    if(trail>2.3&&roll<(.038+.37*grove)*(.34+1.32*patch))return 'wild_bush';
+    if(grove>.32)return patch<.56||seed%4===0?'wild_fern':seed%3?'wild_grass':'wild_heather';
+    if(patch>.74)return seed%5?'wild_flowers':'wild_grass';
+    if(patch<.28)return y<12?'wild_fern':'wild_heather';
+    return seed%4?'wild_grass':'wild_heather';
+}
+
+// Shallow flakes of scree embedded in the slope, in small irregular fans.
+// Stay inside the chunk so that terrain edits can invalidate a whole fan locally.
+function slopeStones(field,c){
+    const stones=[];
+    for(let j=0;j<4;j++)for(let i=0;i<4;i++){
+        const seed=field.hash(4*c.cx+i,4*c.cz+j,86);
+        const x=c.x+i*8+2+seed%41*.1,z=c.z+j*8+2+(seed>>6)%41*.1;
+        const y=field.height(x,z);
+        if(y<22+seed%10||y>45)continue;
+        const dx=field.height(x-.5,z)-field.height(x+.5,z);
+        const dz=field.height(x,z-.5)-field.height(x,z+.5);
+        if(Math.hypot(dx,dz)<.35)continue;
+        for(let k=0;k<4;k++){
+            const r=field.hash(seed,k,84),angle=r*.037;
+            const px=x+Math.cos(angle)*k*.45,pz=z+Math.sin(angle)*k*.45;
+            if(field.home(px,pz)||field.trailDistance(px,pz)<1.8||
+                typeof cityPlan!=='undefined'&&cityPlan.paved(px,pz))continue;
+            const width=(.42+r%21*.01)/(1+k*.62);
+            stones.push({x:px,z:pz,y:field.height(px,pz),dx,dz,width,seed:r});
+        }
+    }
+    return stones;
+}
+
 function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMeshes,treeSlots,waterMat){
     const radius=mobile?2:3,lands=[];
     const shallow=new THREE.Color(riverShallow),deep=new THREE.Color(riverDeep),waterTint=new THREE.Color();
@@ -343,6 +425,48 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         const dx=Math.max(c.x-playerX,playerX-c.x-field.size,0),dz=Math.max(c.z-playerZ,playerZ-c.z-field.size,0);
         return Math.hypot(dx,dz)<(c.near?38:30);
     }
+    // Share geometry and the boulder texture across all nearby chunks.
+    let scree;
+    const up=new THREE.Vector3(0,1,0),slope=new THREE.Vector3();
+    function setPlant(mesh,type,p,i){
+        const {x,y,z,seed}=p;
+        if(type==='scree'){
+            place.quaternion.setFromUnitVectors(up,slope.set(p.dx,1,p.dz).normalize());
+            place.rotateY(seed*.12);
+            place.scale.set(p.width,p.width*.24,p.width*(.46+seed%7*.05));
+            place.position.set(x,y-.018,z);
+        }else{
+            const size=type==='wild_bush'?.8+(seed%53)*.012:(.72+(seed%61)*.01)*(type==='wild_grass'?.5:1);
+            const lift=1-.52*Math.max(0,Math.min(1,(y-19)/14));
+            place.rotation.set(0,seed*.1,0);
+            if(type==='wild_bush')place.scale.set(size*(1+seed%7*.07),size*(.67+seed%5*.07)*lift,size*(.9+seed%11*.03));
+            else place.scale.set(size,size*lift,size);
+            place.position.set(x,y-mesh.geometry.boundingBox.min.y*place.scale.y-.05,z);
+        }
+        place.updateMatrix();
+        mesh.setMatrixAt(i,place.matrix);
+    }
+    function syncCover(mesh,box,initial=false){
+        const {plants,type}=mesh.userData;
+        let changed=false;
+        for(let i=0;i<plants.length;i++){
+            const p=plants[i],{x,z}=p;
+            if(box&&(x<box.x0||x>box.x1||z<box.z0||z>box.z1))continue;
+            const ax=Math.floor(x+.5)-.5,az=Math.floor(z+.5)-.5;
+            let cleared=false;
+            for(let j=0;j<2;j++)for(let k=0;k<2;k++){
+                if(churn(ax+k,az+j)>.02||field.ruts.rutAt(ax+k,az+j)>.025)cleared=true;
+            }
+            if(cleared)mesh.setMatrixAt(i,hiddenPlant.setPosition(x,p.y,z));
+            else{
+                if(!initial)p.y=field.height(x,z);
+                setPlant(mesh,type,p,i);
+            }
+            changed=true;
+        }
+        if(changed){mesh.instanceMatrix.needsUpdate=true;mesh.boundingSphere=null;}
+    }
+    const hiddenPlant=new THREE.Matrix4().makeScale(0,0,0);
     function populate(c){
         c.near=detail(c);c.models=[];c.keys=[];
         const pos=[],uv=[];
@@ -357,7 +481,8 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 mesh.castShadow=!mobile&&c.near;mesh.receiveShadow=true;
                 const trunks=[];
                 for(let i=0;i<props.length;i++){
-                    const p=props[i];place.rotation.y=p.turn*Math.PI/2;
+                    const p=props[i];
+                    place.rotation.set(0,p.turn*Math.PI/2+(kind===4?0:field.hash(p.x,p.z,83)*.000023),0);
                     place.scale.setScalar(p.scale);place.position.set(p.x,p.y-template.geometry.boundingBox.min.y*p.scale-.05,p.z);place.updateMatrix();
                     mesh.setMatrixAt(i,place.matrix);
                     if(kind!==4){
@@ -390,27 +515,25 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 if(y<riverLevel+.35||y>35)continue;
                 if(y<riverLevel+3.2&&sandMargin(x,z,y)<.05+(seed%19)*.018)continue;
                 const grove=groveChunk?field.groveMask(x,z):0;
-                if(grove>.2&&field.trailDistance(x,z)<1.1)continue;
                 if(!grove&&n>14&&seed%3)continue;
-                // Leafy bushes: a real thicket in the dense forest, a few along the edges
-                // of other woods and meadows; never on the trails themselves.
-                const bushy=grove>.3?seed%9<3:!grove&&seed%23===0&&y>riverLevel+2;
-                const type=bushy&&field.trailDistance(x,z)>2.2?'wild_bush':grove>.4?['wild_fern','wild_fern','wild_grass','wild_fern','wild_heather','wild_grass','wild_flowers'][seed%7]:
-                    y<riverLevel+2?'wild_grass':['wild_grass','wild_grass','wild_fern','wild_heather','wild_flowers'][seed%5];
+                const type=woodlandPlant(field,x,z,y,grove,seed);
+                if(!type)continue;
                 if(!patches.has(type))patches.set(type,[]);
                 patches.get(type).push({x,y,z,seed});
             }
+            const stones=slopeStones(field,c);
+            if(stones.length){
+                if(!scree)scree={geometry:new THREE.IcosahedronGeometry(1,0),
+                    material:new THREE.MeshLambertMaterial({map:templates.get('wild_rock').material.map,color:0xe8e5dc})};
+                patches.set('scree',stones);
+            }
             for(const [type,plants] of patches){
-                const model=templates.get(type);
+                const model=type==='scree'?scree:templates.get(type);
                 if(!model)continue;
                 const mesh=new THREE.InstancedMesh(model.geometry,model.material,plants.length);
                 mesh.receiveShadow=true;
-                plants.forEach(({x,y,z,seed},i)=>{
-                    const size=type==='wild_bush'?.8+(seed%53)*.012:(.72+(seed%61)*.01)*(type==='wild_grass'?.5:1);
-                    place.rotation.y=seed*.1;place.scale.setScalar(size);if(type==='wild_bush')place.scale.set(size*(1+(seed%7)*.07),size*(.7+(seed%5)*.06),size*(.9+(seed%11)*.03));
-                    place.position.set(x,y-model.geometry.boundingBox.min.y*size-.05,z);place.updateMatrix();
-                    mesh.setMatrixAt(i,place.matrix);
-                });
+                mesh.userData={type,plants};
+                syncCover(mesh,null,true);
                 c.models.push(mesh);scene.add(mesh);
             }
         }
@@ -464,6 +587,8 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                     normals.setXYZ(j*stride+i,normal.x,normal.y,normal.z);
                 }
                 normals.needsUpdate=true;
+                // Do not leave shrubs and scree hanging over excavations.
+                if(c.near)for(const mesh of c.models)if(mesh.userData.plants)syncCover(mesh,full?null:box);
             }
         }
     }

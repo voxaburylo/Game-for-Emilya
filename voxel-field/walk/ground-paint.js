@@ -321,3 +321,24 @@ ${lawnShader}
     }
     return {ready,update,shader,lawnShader,applyLawn,normalShader,bedShader,apply,cover};
 }
+
+// Forest floor and exposed rock are both 512 px tiles already loaded for the
+// forest and boulders. Pack them into one sampler, including with sun shadows.
+function wildSurfaceAtlas(THREE,litter,rock){
+    const tile=litter.image.width,canvas=document.createElement('canvas');
+    canvas.width=tile*2;canvas.height=tile;
+    const ctx=canvas.getContext('2d');
+    ctx.drawImage(litter.image,0,0,tile,tile);
+    ctx.drawImage(rock.image,tile,0,tile,tile);
+    const atlas=new THREE.CanvasTexture(canvas);
+    atlas.colorSpace=THREE.SRGBColorSpace;
+    atlas.anisotropy=litter.anisotropy;
+    return atlas;
+}
+const wildSurfaceGLSL=`
+    uniform sampler2D forestFloor;
+    vec3 groundTile(float slot,vec2 uv){
+        vec2 inset=mix(vec2(.012),vec2(.988),uv);
+        return texture2D(forestFloor,vec2((slot+inset.x)*.5,inset.y)).rgb;
+    }
+`;

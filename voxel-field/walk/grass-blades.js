@@ -45,13 +45,28 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
     tuft.setIndex(idx);
     const material=new THREE.MeshLambertMaterial({color:0xffffff,side:THREE.DoubleSide});
     const centre={value:new THREE.Vector3()},thin={value:new THREE.Vector3(thinFrom,thinTo,thinFloor)};
-    material.customProgramCacheKey=()=>'meadow27';
+    material.customProgramCacheKey=()=>'meadow28';
     material.onBeforeCompile=shader=>compileMeadow(shader,false);
     function compileMeadow(shader,bloom){
         fieldWind.shaderAir(shader);
         Object.assign(shader.uniforms,{walker,grassCentre:centre,grassThin:thin});
-        shader.vertexShader='uniform vec3 walker,grassCentre,grassThin;attribute vec2 grassReach;varying vec2 bladeUv;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+        const shape=bloom?'attribute vec3 bloomShape,earPosition;\n':'';
+        shader.vertexShader=shape+'uniform vec3 walker,grassCentre,grassThin;attribute vec2 grassReach;varying vec2 bladeUv;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
             bladeUv=uv;
+            ${bloom?`
+            // x is the head radius multiplier, y the cup depth, z the height.
+            // All head vertices lean with the stem, including the pollen disc.
+            if(uv.x>.5){
+                // A negative cup marks an ear of grass. Reuse the stem,
+                // leaves and index buffer, changing only the head vertices.
+                if(bloomShape.y<0.){
+                    transformed=earPosition;
+                    bladeUv.x=uv.x<1.5?2.26:uv.x;
+                }else transformed.y+=bloomShape.y*max(0.,uv.x-2.);
+                transformed.xz*=bloomShape.x;
+            }
+            transformed.y*=bloomShape.z;
+            transformed.x+=uv.y*(bloomShape.z-1.)*.20;`:''}
             vec2 root=instanceMatrix[3].xz;
             float far=length(root-grassCentre.xz);
             float fade=1.-smoothstep(grassReach.x*.78,grassReach.x,far);
@@ -63,10 +78,11 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
             float push=(1.-smoothstep(.08,.5,d))*step(abs(walker.y-instanceMatrix[3].y),1.2);
             // Work in world space first. Two randomly rotated tufts bend in the same gust.
             vec2 wind=airAt(root);
-            vec2 offset=wind*.066*uv.y*uv.y+away/max(d,.05)*push*.105*uv.y;
+            float bend=${bloom?'uv.y':'uv.y*uv.y'};
+            vec2 offset=wind*.066*bend+away/max(d,.05)*push*.105*uv.y;
             transformed.x+=dot(offset,normalize(instanceMatrix[0].xz));
             transformed.z+=dot(offset,normalize(instanceMatrix[2].xz));
-            transformed.y-=(.067*push+.015*dot(wind,wind))*uv.y*uv.y;
+            transformed.y-=(.067*push+.015*dot(wind,wind))*bend;
             transformed*=fade;`);
         shader.fragmentShader='varying vec2 bladeUv;\n'+shader.fragmentShader
             // Back faces transmit sunlight. Flipping the upward normal made half the blades black.
@@ -74,8 +90,9 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
                 normal*=faceDirection;`)
             .replace('#include <color_fragment>',`#include <color_fragment>
                 ${bloom?`
-                if(bladeUv.x<.5)diffuseColor.rgb=vec3(.075,.215,.038);
-                else if(bladeUv.x<1.5)diffuseColor.rgb=vec3(.96,.37,.026);`:`
+                if(bladeUv.x<.5)diffuseColor.rgb=mix(vec3(.027,.093,.021),vec3(.18,.35,.052),bladeUv.y);
+                else if(bladeUv.x<1.5)diffuseColor.rgb=vec3(.96,.37,.026);
+                else diffuseColor.rgb*=mix(.52,1.16,bladeUv.x-2.);`:`
                 vec3 bladeBase=vec3(.064,.123,.036);
                 vec3 bladeTip=mix(vec3(.154,.312,.077),vec3(.365,.426,.128),bladeUv.x*bladeUv.x);
                 diffuseColor.rgb*=mix(bladeBase,bladeTip,smoothstep(.02,.89,bladeUv.y));`}`);
@@ -109,7 +126,15 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
     // ---- chunks: per tuft 16 matrix numbers, 3 colour, reach, rank ----
     const STRIDE=21,chunks=new Map();
     const place=new THREE.Object3D(),tint=new THREE.Color();
-    const ivory=[1,.94,.78],gold=[1,.55,.048],lilac=[.54,.39,.94];
+    // Petal colour in linear space, radius, cup depth, stem height.
+    const species=[
+        [1,.95,.78, 1.12,.003,1.08],   // daisy
+        [1,.50,.022, .90,.022,.94],    // buttercup
+        [.22,.24,.98, .73,.042,1.25],  // blue bell
+        [.98,.094,.039, 1.19,.035,1.16], // poppy
+        [.62,.32,.91, .87,.028,1.02],
+        [.74,.48,.137, 1.04,-1,1.18]  // ripening ear
+    ];
     function build(ci,cj){
         const out=[];
         for(let j=cj*N;j<cj*N+N;j++)for(let i=ci*N;i<ci*N+N;i++){
@@ -120,13 +145,15 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
             // patches at the sand and trail edges have shorter, narrower blades.
             const edge=Math.min(1,cover*1.6);
             const lush=.5+.25*Math.sin(x*1.4+z*.87)+.25*Math.sin(z*2.19-x*.76);
-            const width=.82+.30*edge,height=(.69+.46*lush)*(.42+.58*edge);
+            const y=ground(x,z);
+            // Lower, strawier blades on high, dry patches. The slow changes
+            // follow the meadow tint on the ground beyond the blade radius.
+            const dry=meadowDryness(x,z,y);
+            const width=.82+.30*edge,height=(.69+.46*lush)*(.42+.58*edge)*(1.13-.26*dry);
             const s=.8+hash(i,j,4)*.4;
-            place.position.set(x,ground(x,z)-.015,z);place.rotation.set(0,hash(i,j,5)*6.283,0);
+            place.position.set(x,y-.015,z);place.rotation.set(0,hash(i,j,5)*6.283,0);
             place.scale.set(s*width,s*height*(.75+hash(i,j,6)*.6),s*width);place.updateMatrix();
-            // Patches of fresher and drier grass, a few metres across.
-            const patch=.5+.5*Math.sin(x*.21+Math.sin(z*.13)*2.)*Math.sin(z*.17-x*.05);
-            tint.setRGB(.92+.2*patch,1.02+.08*(1-patch),.9+.1*patch).multiplyScalar(.9+hash(i,j,7)*.2);
+            tint.setRGB(.57+1.01*dry,.94+.08*dry,1.05-.33*dry).multiplyScalar(.86+hash(i,j,7)*.26);
             out.push(...place.matrix.elements,tint.r,tint.g,tint.b,R*(.72+.28*hash(i,j,8)),hash(i,j,9));
         }
         return {data:new Float32Array(out),stale:false};
@@ -148,7 +175,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
         const m=mesh.instanceMatrix.array,c=mesh.instanceColor.array,r=reaches.array,reach2=(R+guard)**2,near2=(thinFrom+guard)**2;
         let n=0,buds=0;
         const stems=flowers.instanceMatrix.array,petals=flowers.instanceColor.array;
-        const limits=flowers.geometry.attributes.grassReach;
+        const {grassReach:limits,bloomShape}=flowers.geometry.attributes;
         for(const {ci,cj} of need){
             const ch=chunks.get(ck(ci,cj));if(!ch)continue;
             const a=ch.data;
@@ -165,18 +192,25 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
                 r[n*2]=a[o+19];r[n*2+1]=rank;n++;
                 if(rank>.21||buds>=flowers.instanceMatrix.count)continue;
                 const x=a[o+12],z=a[o+14];
-                const clump=Math.sin(x*1.3+z*.94)+Math.sin(z*1.79-x*.7);
+                // Break up the old regular bands with a third, slower wave.
+                const drift=Math.sin(x*.53-z*.41);
+                const clump=Math.sin(x*1.3+z*.94+drift)+Math.sin(z*1.79-x*.7+drift*.6);
                 if(clump<.65+rank*4.4)continue;
                 for(let k=0;k<16;k++)stems[buds*16+k]=a[o+k];
                 limits.setXY(buds,a[o+19],rank);
-                const hue=hash(Math.floor(x*1.3),Math.floor(z*1.3),74);
-                petals.set(hue<.5?ivory:hue<.83?gold:lilac,buds*3);
+                const dry=meadowDryness(x,z,a[o+13]);
+                const patch=hash(Math.floor(x*.58+drift),Math.floor(z*.58-drift),74);
+                const kind=dry>.54&&patch<.49?5:patch<.30?0:patch<.57?1:patch<.80?2:dry>.54?3:4;
+                const [red,green,blue,radius,cup,lift]=species[kind];
+                const size=.85+.30*hash(Math.floor(x*9),Math.floor(z*9),78);
+                petals[buds*3]=red;petals[buds*3+1]=green;petals[buds*3+2]=blue;
+                bloomShape.setXYZ(buds,radius*size,cup,lift*(1.47-.47*size));
                 buds++;
             }
         }
         mesh.count=n;mesh.visible=n>0;
         flowers.count=buds;flowers.visible=buds>0;
-        upload([flowers.instanceMatrix,flowers.instanceColor,limits],buds);
+        upload([flowers.instanceMatrix,flowers.instanceColor,limits,bloomShape],buds);
         upload(streams,n);
     }
     function upload(attributes,n){
@@ -216,31 +250,62 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
     },keepAt};
 }
 
+// Kept in step with the ground tint in walk.js, independent of the camera.
+function meadowDryness(x,z,y){
+    return Math.max(0,Math.min(1,.43+.31*Math.sin(x*.35+z*.19)+.23*Math.sin(z*.51-x*.13)+(y-9)*.014));
+}
+
 // Низкие дикие цветы — часть покрова, отдельно от собираемых растений.
 // Один общий меш, без картинок и прозрачности.
 function meadowFlowers(THREE,mobile,compileMeadow){
     const size=mobile?160:430,pos=[],uv=[],indices=[];
     function point(x,y,z,part,t=1){pos.push(x,y,z);uv.push(part,t);return pos.length/3-1;}
     const h=.37;
-    point(-.004,0,0,0,0);point(.004,0,0,0,0);point(.007,h,0,0);
-    point(-.004,h,0,0);indices.push(0,1,2,2,3,0);
+    // A triangular stem stays visible even when viewed edge-on.
+    for(let i=0;i<3;i++){
+        const a=i*Math.PI*2/3,x=.005*Math.cos(a),z=.005*Math.sin(a);
+        point(x,0,z,0,0);point(x*.73,h,z*.73,0);
+        const b=i*2,c=(b+2)%6;
+        indices.push(b,c,b+1,b+1,c,c+1);
+    }
+    // Two slender leaves. Share the stem's wind weight at each junction.
+    for(const side of [-1,1]){
+        const t=side<0?.37:.56;
+        const base=point(0,h*t,0,0,t);
+        const left=point(side*.043,h*t+.044,-.014,0,t);
+        const tip=point(side*.088,h*t+.054,.014,0,t);
+        const right=point(side*.043,h*t+.039,.02,0,t);
+        indices.push(base,left,tip,base,tip,right);
+    }
     const radial=(a,r,y,part)=>point(Math.cos(a)*r,y+Math.cos(a)*r*.32,Math.sin(a)*r,part);
     const centre=point(0,h+.012,0,1);
+    const ear=pos.slice();
+    ear[3*centre+1]=h;
     for(let i=0;i<7;i++){
         const a=i*Math.PI*2/7;
-        const inner=radial(a,.006,h,2),left=radial(a-.35,.036,h+.007,2);
-        const tip=radial(a,.043,h+.01,2),right=radial(a+.35,.036,h+.007,2);
+        const inner=radial(a,.006,h,2),left=radial(a-.39,.036,h+.007,2.68);
+        const tip=radial(a,.048,h+.01,3),right=radial(a+.39,.036,h+.007,2.68);
         indices.push(inner,left,tip,inner,tip,right);
         indices.push(centre,radial(a,.014,h+.003,1),radial(a+Math.PI*2/7,.014,h+.003,1));
+        // Seven overlapping spikelets, tapering towards the tip. The pollen
+        // disc triangles become the slender supporting axis between them.
+        const y=h+.015*i,b=i*2.4,dx=Math.cos(b),dz=Math.sin(b),r=.023-.0018*i;
+        ear.push(0,y,0,
+            dx*r*.68-dz*.008,y+.017,dz*r*.68+dx*.008,
+            dx*r,y+.049,dz*r,
+            dx*r*.68+dz*.008,y+.017,dz*r*.68-dx*.008,
+            dx*.003,h+.11,dz*.003,-dx*.003,h+.11,-dz*.003);
     }
     const g=new THREE.BufferGeometry();
+    g.setAttribute('earPosition',new THREE.Float32BufferAttribute(ear,3));
     g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
     g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
     g.setAttribute('normal',new THREE.Float32BufferAttribute(new Array(pos.length/3).fill([0,1,0]).flat(),3));
     g.setIndex(indices);
     g.setAttribute('grassReach',new THREE.InstancedBufferAttribute(new Float32Array(size*2),2));
+    g.setAttribute('bloomShape',new THREE.InstancedBufferAttribute(new Float32Array(size*3),3).setUsage(THREE.DynamicDrawUsage));
     const mat=new THREE.MeshLambertMaterial({side:THREE.DoubleSide});
-    mat.customProgramCacheKey=()=>'meadow-flowers27';
+    mat.customProgramCacheKey=()=>'meadow-flowers29';
     mat.onBeforeCompile=shader=>compileMeadow(shader,true);
     const mesh=new THREE.InstancedMesh(g,mat,size);
     mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(size*3),3);
