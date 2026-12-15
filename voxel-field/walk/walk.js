@@ -1004,6 +1004,9 @@ ${paint.bedShader}
     water.geometry.setAttribute('color',new THREE.BufferAttribute(new Float32Array(waterVerts.count*4),4));
     water.geometry.setAttribute('riverBed',new THREE.BufferAttribute(new Float32Array(waterVerts.count),1));
     updateShore();
+    const landscape=landscapeView(THREE);
+    trimLandscapeRows(THREE,land,.02);
+    trimLandscapeRows(THREE,water,1.25); // crest and all six simultaneous ripples
     // У мостков для рыбалки деревья и камни не растут — к настилу свободный проход (fishing-piers.js).
     if(typeof fishingPierClear==='function')world.plants=world.plants.filter(([x,z])=>!fishingPierClear(x,z,surveyHeight(world,x,z)));
     const groups = new Map(),undergrowth=new Map(),treeMeshes=[],treeSlots=new Map();
@@ -1290,6 +1293,7 @@ ${paint.bedShader}
                 undergrowth.get(key).push([mesh,i]);
             }
         });
+        landscape.track(mesh,type);
         if(isTree){mesh.userData.trunks=entries;treeMeshes.push(mesh);}
         scene.add(mesh);
     }));
@@ -1364,7 +1368,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         `);
     };
     light.applyTerrain(outsideMaterial);
-    const wilderness=frontierScene(field,scene,mobile,templates,await texture('map-sprites.png'),outsideMaterial,earth,treeMeshes,treeSlots,water.material);
+    const wilderness=frontierScene(field,scene,mobile,templates,await texture('map-sprites.png'),outsideMaterial,earth,treeMeshes,treeSlots,water.material,landscape);
     // Real grass blades around the resident, out in the wild (not on paths, roads, water or rock).
     // On the home plot the blades grow on the painted lawn only: not on beds, paths,
     // flower beds, foundations or the sand by the river.
@@ -2612,7 +2616,12 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const worldPaused=coverState==='covered';
         graphics.pace(frameTime,!!coverState);
         social.update(dt);
-        if(!worldPaused)renderer.render(scene,camera);
+        if(!worldPaused){
+            try{
+                landscape.begin(camera);
+                renderer.render(scene,camera);
+            }finally{landscape.end();}
+        }
         requestAnimationFrame(frame);
     }
     // Build the video card's programs and copy the pictures now, behind the loading

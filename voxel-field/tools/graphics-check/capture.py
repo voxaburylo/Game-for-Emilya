@@ -160,6 +160,11 @@ def capture(browser, args, origin, script, device):
                 page.set_viewport_size(dict(zip(('width', 'height'), viewport)))
                 page.evaluate('() => new Promise(requestAnimationFrame)')
             state = page.evaluate('view => window.captureView(view)', VIEWS[view])
+            if args.check_landscape:
+                pair = page.evaluate('compareLandscape()')
+                state['landscape'] = pair
+                if pair['changedPixels'] or pair['glError'] or not 0 < pair['filtered'] <= pair['full']:
+                    errors.append(f'Unexpected landscape comparison {pair}')
             name = args.output / f'{prefix}-{view}{suffix}'
             open_settings()
             page.evaluate('() => new Promise(requestAnimationFrame)')
@@ -193,6 +198,7 @@ def main():
     parser.add_argument('--device', choices=DEVICES, nargs='+', default=['phone', 'pc'])
     parser.add_argument('--mode', default='auto', choices=['eco', 'auto', 'high', 'ultra'])
     parser.add_argument('--views', choices=VIEWS, nargs='+', default=['river'])
+    parser.add_argument('--check-landscape', action='store_true', help='Compare full and filtered draws without advancing time')
     parser.add_argument('--webgl1', action='store_true', help='Force the WebGL 1 fallback')
     parser.add_argument('--recovery', action='store_true', help='Simulate a slowdown and 30 Hz with rare stalls')
     parser.add_argument('--rotate', action='store_true', help='Check landscape and return on the phone')

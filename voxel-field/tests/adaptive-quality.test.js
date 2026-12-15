@@ -229,3 +229,29 @@ test('WebGL 1 сохраняет матрицы анимации при пере
         skeleton.dispose();
     }
 });
+
+test('На старом телефоне после просадки Авто возвращает исходную чёткость при ограничении 30 Гц',()=>{
+    const q=renderQuality(2,true,{maxSide:4096,enhanced:false});
+    q.configure('auto',390,844);
+    const initial=buffer(q,390,844);
+    feed(q,12,18);
+    assert.deepEqual(buffer(q,390,844),[351,759]);
+    for(let i=1;i<=1800;i++)q.sample(i%120===0?.1:1/30);
+    assert.deepEqual(buffer(q,390,844),initial);
+    feed(q,30,60);
+    assert.deepEqual(buffer(q,390,844),initial);
+});
+
+test('Авто запоминает неудачную попытку повышения при 30 Гц и не зацикливается',()=>{
+    const q=renderQuality(2,true);
+    q.configure('auto',390,844);feed(q,12,18);
+    const low=q.ratio;
+    feed(q,30,8);
+    assert.ok(q.ratio>low);
+    feed(q,21,5);
+    assert.equal(q.ratio,low);
+    feed(q,30,60);
+    assert.equal(q.ratio,low);
+    feed(q,60,20);
+    assert.ok(q.ratio>low);
+});

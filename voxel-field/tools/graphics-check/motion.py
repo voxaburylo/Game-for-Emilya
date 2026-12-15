@@ -29,6 +29,8 @@ def instrument(root):
     src = (root / 'walk/walk.js').read_text()
     entry = '    function frame(now) {'
     draw = 'if(!worldPaused)renderer.render(scene,camera);'
+    if 'finally{landscape.end();}' in src:
+        draw = 'finally{landscape.end();}'
     if src.count(entry) != 1 or src.count(draw) != 1:
         raise RuntimeError('Check walk.js frame hooks')
     probe = (HERE / 'motion.js').read_text()

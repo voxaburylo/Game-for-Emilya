@@ -29,8 +29,9 @@ function graphicsLimits(renderer){
 function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
     let mode,scale=1,ceiling=1,floor=1,previousDpr,previousPixels,portrait;
     let seconds,frames,fast,slow,overloaded,recovered,warmup,worst,minimum;
+    let restoreTo,trialFrom,stableLimit;
     function clearWindow(){seconds=frames=worst=0;}
-    function reset(){clearWindow();fast=slow=overloaded=recovered=0;warmup=1.5;}
+    function reset(){clearWindow();fast=slow=overloaded=recovered=0;warmup=1.5;trialFrom=null;stableLimit=Infinity;}
     function configure(value,width,height,pixelRatio=deviceRatio){
         const dpr=Math.max(.5,Number(pixelRatio)||1);
         const oldMode=mode;
@@ -65,6 +66,9 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
             floor=Math.min(ceiling*.85,phone&&enhanced&&dpr>=2?1.25:.9);
             initial=Math.min(ceiling,mobile?(enhanced?1.75:1.25):budget(3686400));
         }
+        // On older 2x phones the safety floor can be below one physical
+        // pixel per CSS pixel. A 30 Hz cap should not lock us there forever.
+        restoreTo=mode==='auto'&&!enhanced&&phone&&dpr>=2?Math.max(floor,Math.min(initial,1.25)):floor;
         // Only sustained severe slowdown can cross the normal sharpness floor.
         minimum=mode==='auto'&&enhanced?Math.min(floor,dense?1.25:.9,budget(mobile?930000:2600000)):floor;
         if(mode!==oldMode||previousDpr!==dpr){
@@ -93,17 +97,27 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
         overloaded=typical>1/18?overloaded+1:0;
         fast=seconds/frames<1/(ultra?50:40)?fast+1:0;
         // Battery-saving modes can cap the display at 30 Hz. Restore the
-        // regular floor cautiously there, without probing higher scales.
+        // normal sharpness cautiously, one step per six stable seconds.
         // One streaming hitch must not restart recovery every few seconds.
         // Keep a limit on total elapsed time too, including the worst frame.
-        recovered=scale<floor&&typical<1/29&&seconds/frames<1/28?recovered+1:0;
+        const target=Math.min(restoreTo,stableLimit);
+        recovered=scale<target&&typical<1/29&&seconds/frames<1/28?recovered+1:0;
         const step=Math.min(.125,ceiling*.09);
         if(overloaded>=2&&minimum<floor){
             scale=Math.max(minimum,scale-2*step);
             overloaded=slow=0;
-        }else if(slow>=2){scale=Math.max(Math.min(scale,floor),scale-step);slow=0;}
-        else if(fast>=3){scale=Math.min(ceiling,scale+step);fast=1;}
-        else if(recovered>=4){scale=Math.min(floor,scale+step);recovered=0;}
+        }else if(slow>=2){
+            // A failed probe must not cause repeated resizes. Stay at the
+            // last stable scale until real headroom returns or a reset.
+            if(trialFrom!==null){stableLimit=trialFrom;trialFrom=null;}
+            scale=Math.max(Math.min(scale,floor),scale-step);slow=0;
+        }else if(fast>=3){
+            stableLimit=Infinity;trialFrom=null;
+            scale=Math.min(ceiling,scale+step);fast=1;
+        }else if(recovered>=4){
+            if(target>floor)trialFrom=scale;
+            scale=Math.min(target,scale+step);recovered=0;
+        }
         clearWindow();
     }
     return {configure,sample,reset,get ratio(){return scale;},get mode(){return mode;}};

@@ -300,7 +300,7 @@ function frontierTint(h,slope){
     return [106+38*stone+60*snow+77*bank,139+2*stone+66*snow+24*bank,76+59*stone+78*snow+38*bank];
 }
 
-function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMeshes,treeSlots,waterMat){
+function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMeshes,treeSlots,waterMat,landscape){
     const radius=mobile?2:3,lands=[];
     const shallow=new THREE.Color(riverShallow),deep=new THREE.Color(riverDeep),waterTint=new THREE.Color();
     const leafMat=new THREE.MeshLambertMaterial({map:atlas,alphaTest:.42,side:THREE.DoubleSide});
@@ -379,6 +379,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                     }
                 }
                 if(kind!==4){mesh.userData.trunks=trunks;treeMeshes.push(mesh);}
+                landscape.track(mesh,type);
                 c.models.push(mesh);scene.add(mesh);
             }else for(const p of props){
                 const h=7.6*p.scale,w=h*.43,v0=(kind+.005)/14,v1=(kind+.995)/14;
@@ -424,6 +425,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                     place.position.set(x,y-model.geometry.boundingBox.min.y*size-.05,z);place.updateMatrix();
                     mesh.setMatrixAt(i,place.matrix);
                 });
+                landscape.track(mesh,type);
                 c.models.push(mesh);scene.add(mesh);
             }
         }

@@ -66,6 +66,36 @@ window.captureView = ([x, z, heading, tilt, zoom, detail]) => {
         lost: gl.isContextLost(), glError: gl.getError()
     };
 };
+// Two synchronous draws keep asset readiness, lighting, wind and animation
+// identical. Only this offline check forces GPU readback and a full upload.
+window.compareLandscape = () => {
+    const gl = renderer.getContext(), w = gl.drawingBufferWidth, h = gl.drawingBufferHeight;
+    function draw(filtered) {
+        const rows = [land, water].map(m => [m, m.onBeforeRender, m.onAfterRender]);
+        try {
+            if (filtered) landscape.begin(camera);
+            else {
+                for (const [m] of rows) m.onBeforeRender = m.onAfterRender = () => {};
+                scene.traverse(m => { if (m.isInstancedMesh) m.instanceMatrix.needsUpdate = true; });
+            }
+            renderer.shadowMap.needsUpdate = true;
+            renderer.render(scene, camera);
+            const rgba = new Uint8Array(w * h * 4);
+            gl.readPixels(0, 0, w, h, gl.RGBA, gl.UNSIGNED_BYTE, rgba);
+            return { pixels: new Uint32Array(rgba.buffer), count: renderer.info.render.triangles };
+        } finally {
+            for (const [m, before, after] of rows) {
+                m.onBeforeRender = before;
+                m.onAfterRender = after;
+            }
+            if (filtered) landscape.end();
+        }
+    }
+    const a = draw(false), b = draw(true);
+    let changedPixels = 0;
+    for (let i = 0; i < a.pixels.length; i++) if (a.pixels[i] !== b.pixels[i]) changedPixels++;
+    return {full: a.count, filtered: b.count, changedPixels, glError: gl.getError()};
+};
 // Feed a repeatable timeline into the real quality controller without
 // pretending Chromium rendered at these rates. Capture uses the resulting GL buffer.
 window.simulateRecovery = () => {
