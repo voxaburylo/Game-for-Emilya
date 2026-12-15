@@ -513,7 +513,92 @@ def music():
         box(B,(i*.559,0,.0+i*.14),(.2,.213,1.27))
         ball(B,(i*.559-.227,-.01,-.575+i*.14),(.397,.275,.287),(0,-.5,0))
     star((-.92,-.135,.53),.32,Y)
-names='abacus music loader trailer blade cat dog food joystick camera wallet piggy coins medal help market flag paw tractor ball_game mail school ambulance police firetruck tackle rod_shop axe bike scooter house chair garden tools bag hen book chest gear apple soap toilet sleep skills heart phone map_pin save bin spade water egg fish dish logs seeds'.split()
+# Conversation choices. The smiling faces face the menu camera.
+def toast_face(laughing):
+    old=set(sc.objects)
+    ball('ffb414',(0,0,0),.91)
+    for i in (-1,1):
+        x=.367*i
+        if laughing:
+            for j in (-1,1):
+                a=(x-.16*i,-.84,.22)
+                z=(x+.118*i,-.702,.21+j*.143)
+                rod('572518',a,z,.066)
+                ball('572518',z,.066)
+                ball('572518',a,.066)
+        else:
+            ball('522520',(x,-.795,.206),(.091,.068,.153))
+            ball(W,(x-.016,-.855,.25),.032)
+        ball('f67b3d',(i*.625,-.643,-.085),(.119,.037,.07),(0,0,i*.64))
+    if laughing:
+        shape('692419',(0,-.864,-.04),[(-.46,.01),(-.36,-.308),(-.214,-.48),(0,-.533),(.214,-.48),(.36,-.308),(.46,.01)],.117,.048)
+        box(W,(0,-.935,-.13),(.767,.074,.135),.056)
+        ball('fa4d58',(0,-.93,-.434),(.219,.046,.104))
+    else:
+        for i in range(-9,10):
+            u=i/9
+            ball('713521',(.408*u,-.849+.061*u*u,-.326+.19*u*u),.053)
+    b.context.view_layer.update()
+    for obj in set(sc.objects)-old:
+        from mathutils import Matrix
+        obj.matrix_world=Matrix.Rotation(.36,4,'Z')@Matrix.Rotation(-.275,4,'X')@obj.matrix_world
+def laugh():toast_face(True)
+def grin():toast_face(False)
+def chat():
+    for i,c in [(1,Y),(-1,T)]:
+        x=.333*i;y=.346*i;z=.26*i
+        box(c,(x,y,z),(1.58,.48,1.156),.225)
+        shape(c,(x+i*.33,y,z-.49),[(i*.21,.15),(i*.32,-.45),(-i*.42,.12)],.279,.08)
+        for a in (-1,0,1):ball(W,(x+a*.398,y-.242,z),.137)
+def cheer():
+    for i in [-1,1]:
+        ball('fa3d53',(.30*i,0,.315),(.421,.321,.42))
+        ball('ffbd67',(.496*i,-.19,-.29),(.209,.21,.51),(0,i*.9,0))
+        ball('ffdb84',(.741*i,-.164,-.038),(.133,.16,.336),(0,i*.306,0))
+        box(T,(.304*i,-.05,-.718),(.483,.47,.295),.078,(0,.62*i,0))
+    shape('fa3d53',(0,0,.085),[(-.677,0),(0,-.704),(.677,0),(0,.36)],.453,.151)
+    ball(W,(-.397,-.30,.49),(.115,.037,.061),(0,-.51,0))
+def wave():
+    box(T,(0,.03,-.748),(.95,.551,.456),.158)
+    ball('ffbe51',(0,0,-.14),(.578,.28,.594))
+    for i in range(4):
+        x=-.405+i*.265
+        a=(x*.939,0,.033);z=(x*1.22,0,[.637,.882,.941,.786][i])
+        rod('ffbe51',a,z,.146,.127);ball('ffbe51',z,.129)
+    rod('ffbe51',(-.358,-.047,-.283),(-.885,-.029,.216),.217,.145)
+    ball('ffbe51',(-.886,-.029,.218),.147)
+    star((.89,0,.375),.265,Y)
+def bouquet():
+    for x,z,c in [(-.49,.23,R),(.54,.31,Y),(0,.825,P)]:
+        rod(G,(0,0,-1),(x,0,z),.052)
+        for i in range(6):
+            a=i*pi/3
+            ball(c,(x+.269*cos(a),0,z+.269*sin(a)),(.19,.115,.194))
+        ball('ffda43',(x,-.139,z),.202)
+    for i in (-1,1):ball(G,(.32*i,0,-.347),(.137,.083,.345),(0,i*.74,0))
+    box(T,(0,-.019,-.661),(.345,.265,.23))
+    for i in (-1,1):ball(R,(.15*i,-.147,-.615),(.22,.123,.123),(0,-i*.36,0))
+def stars():
+    star((.038,0,0),.969)
+    star((.895,-.135,.608),.379,R)
+    star((-.75,0,-.594),.28,T)
+    for i in (-1,1):ball(N,(.042+.205*i,-.183,.061),(.049,.037,.083))
+    for i in range(-4,5):ball(C,(i*.029+.042,-.183,-.104+.004*i*i),.026)
+def blocks():
+    box(R,(-.44,0,-.43),(.85,.86,.843),.129)
+    box(T,(.44,0,-.43),(.85,.86,.843),.129)
+    box(Y,(0,0,.44),(.85,.86,.843),.129)
+    star((-.45,-.44,-.43),.311,W)
+    rod(W,(.45,-.421,-.43),(.45,-.49,-.43),.224)
+    box(W,(0,-.441,.44),(.387,.086,.387),.062)
+def pencil():
+    for j,c in [(-1,R),(0,T),(1,Y)]:
+        x=j*.51
+        rod(c,(x,0,-.87),(x,0,.51),.253)
+        rod(S,(x,0,.51),(x,0,.853),.253,.089)
+        rod(c,(x,0,.853),(x,0,1.02),.089,.022)
+        rod(W,(x,0,-.76),(x,0,-.63),.262)
+names='laugh chat cheer wave bouquet stars grin blocks pencil abacus music loader trailer blade cat dog food joystick camera wallet piggy coins medal help market flag paw tractor ball_game mail school ambulance police firetruck tackle rod_shop axe bike scooter house chair garden tools bag hen book chest gear apple soap toilet sleep skills heart phone map_pin save bin spade water egg fish dish logs seeds'.split()
 selection=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
 for name in selection or names:
     assert name in names

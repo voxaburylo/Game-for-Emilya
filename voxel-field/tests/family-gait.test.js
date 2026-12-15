@@ -165,3 +165,25 @@ test('Cradle pose bypasses the walking solver',async()=>{
     assert.equal(g.holder.rotation.x,-Math.PI/2);
     assert.ok(g.holder.getObjectByName('blanket'));
 });
+
+test('У ребёнка шутка повышает настроение, забота и игры остаются доступны',async()=>{
+    const g=await fixture('child','lina');
+    g.family.useSocialMenu();g.run(1);
+    const [child]=g.family.socialTargets();
+    assert.equal(child.body,g.holder);
+    for(const key of ['joke','cheer','talk','feed','sleep','ball','read','hug'])assert.ok(child.choices().includes(key));
+    const before=child.joy();
+    assert.match(child.act('joke'),/Ха-ха|Хи-хи/);
+    assert.equal(child.joy(),before+9);
+    assert.ok(child.act('cheer'));assert.equal(child.joy(),before+15); // fun и love доходят до 100.
+    assert.equal(child.act('rock'),undefined);
+});
+
+test('Для младенца сохраняются колыбельная и укачивание, шутка недоступна',async()=>{
+    const g=await fixture('baby','mark');
+    const [baby]=g.family.socialTargets();
+    assert.ok(baby.choices().includes('rock')&&baby.choices().includes('sing'));
+    assert.ok(!baby.choices().includes('joke'));
+    const before=baby.joy();
+    assert.equal(baby.act('joke'),undefined);assert.equal(baby.joy(),before);
+});

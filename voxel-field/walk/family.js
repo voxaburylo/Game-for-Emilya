@@ -47,7 +47,9 @@ const KID_ACTS={
     music:{e:'🎸',n:'Музыка',like:'music',stages:['child','teen']},
     puzzle:{e:'🧩',n:'Головоломка',like:'math',stages:['child','teen']},
     walk:{e:'🌳',n:'Гулять вместе',like:'nature',stages:['toddler','child','teen']},
-    talk:{e:'💬',n:'Поговорить',need:{love:22},stages:['teen']},
+    talk:{e:'💬',n:'Поговорить',need:{love:22},stages:['toddler','child','teen']},
+    joke:{e:'😆',n:'Пошутить',need:{fun:28,love:8},stages:['toddler','child','teen']},
+    cheer:{e:'💗',n:'Подбодрить',need:{love:24,fun:8},stages:['toddler','child','teen']},
     sleep:{e:'😴',n:'Уложить спать',stages:['baby','toddler','child']}
 };
 const KID_SOLO={toddler:['ball','blocks','draw'],child:['ball','draw','read','puzzle','music'],teen:['ball','draw','read','puzzle','music']};
@@ -232,8 +234,10 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
                 // У второго родителя проходим отрезок равномерно с небольшим
                 // запасом на разброс времени доставки, без рывка в начале пакета.
                 L.remaining=posPeriod+.04;
-                Object.assign(L,{tx:p.x,tz:p.z,tyaw:+p.yaw||0,anim:['idle','walk','run'].includes(p.anim)?p.anim:'idle',lying:!!p.lying,act:KID_ACTS[p.act]?p.act:null,remote:true});
-                if(typeof p.say==='string'&&p.say&&p.say!==L.said){L.said=p.say;say(k,safe(p.say,60));}
+                Object.assign(L,{tx:p.x,tz:p.z,tyaw:+p.yaw||0,anim:['idle','walk','run'].includes(p.anim)?p.anim:'idle',lying:!!p.lying,asleep:!!p.asleep,act:KID_ACTS[p.act]?p.act:null,remote:true});
+                if(typeof p.say==='string'&&p.say!==L.said){
+                    L.said=p.say;if(p.say)say(k,safe(p.say,60));
+                }
             }
         }else if(m.t==='state'&&m.kids&&typeof m.kids==='object'&&!isHost()){
             for(const [id,raw] of Object.entries(m.kids).slice(0,6)){const c=cleanKid(id,raw);if(c&&(!data.kids[id]||data.kids[id].t<=c.t)){data.kids[id]=c;}}
@@ -390,8 +394,9 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
     const habitBonus=(k,act)=>Math.min(.3,(k.habits[act]?.[bin()]||0)/12);
     const traitLike=(k,like)=>k.traits.some(t=>KID_TRAITS[t].like===like)?.18:0;
     const acceptRate=(k,uid,act)=>{const a=k.asks[uid]?.[act];return a?(a[0]+1)/(a[0]+a[1]+2):.6;};
+    const wellbeing=n=>(n.food+n.energy+n.fun+n.love)/4;
     function mood(k){
-        const n=k.needs,avg=(n.food+n.energy+n.fun+n.love)/4;
+        const avg=wellbeing(k.needs);
         return avg>75?'😄':avg>55?'🙂':avg>38?'😐':'😟';
     }
     const kidAge=k=>{const d=(now()-k.born)/864e5;return 'в семье '+(d<1?Math.max(1,Math.round(d*24))+' ч':Math.floor(d)+' дн.');};
@@ -400,11 +405,16 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
     function act(k,a){
         if(!KID_ACTS[a]?.stages.includes(k.stage))return;
         if(!isHost()){send('act',{kid:k.id,act:a});localReact(k,a);return;}
-        doAct(k,a,me);
+        return doAct(k,a,me);
     }
     function localReact(k,a){const L=live.get(k.id);if(L)L.act=a;globalThis.Skills?.addXp?.('social',2);joy(KID_ACTS[a].e+' '+k.name);}
     function doAct(k,a,uid){
         const A=KID_ACTS[a],L=liveOf(k),nick=uid===me?null:(members.get(uid)?.nick||'родитель');
+        if(!A?.stages?.includes(k.stage)||L.sleep)return;
+        if(a==='joke'||a==='cheer'||a==='talk'){
+            if(L.busy?.act===a&&L.busy.until>now())return L.say;
+            L.path=null;
+        }
         const who=uid===me?'Мама или папа':nick;
         const asked=L.waiting&&L.waiting.act===a&&(L.waiting.uid===uid||!L.waiting.uid);
         // ребёнок запоминает, кто обычно соглашается
@@ -425,7 +435,10 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         }else if(a==='sleep'){L.plan=null;startSleep(k,L);line=k.stage==='baby'?'*зевает*':'Спокойной ночи…';}
         else if(a==='feed')line=k.stage==='baby'?'*чмок-чмок*':pick(['Вкусно!','Спасибо!','Ням!']);
         else if(a==='hug'||a==='rock')line=k.stage==='baby'?'*улыбается*':pick(['Люблю тебя!','Обнимашки!','Тепло…']);
-        else if(a==='talk')line=pick(['Знаешь, что сегодня было?','Спасибо, что выслушал(а)','Ты лучший!']);
+        else if(a==='joke')line=pick(['Ха-ха! Ещё одну!', 'Хи-хи! Вот это да!']);
+        else if(a==='cheer')line='Ура! Попробую ещё раз!';
+        else if(a==='talk')line=k.needs.food<35?'Хочу перекусить.':k.needs.energy<35?'Хочется спать.':
+            k.needs.fun<35?'Давай поиграем!':pick(['Здорово! А как у тебя?', 'Хочу рассказать тебе про свой день!']);
         if(asked&&k.stage!=='baby')line='Спасибо, что согласился(ась)! '+line;
         if(!k.firsts.includes(a)&&a!=='feed'&&a!=='sleep'){k.firsts.push(a);remember(k,`Впервые: ${A.n.toLowerCase()}${nick?' с '+nick:''} ${A.e}`);}
         else if(Math.random()<.25)remember(k,`${A.e} ${A.n}${nick?' с '+nick:''}`);
@@ -433,9 +446,11 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         k.growth+=A.like?3:2;
         if(a!=='sleep'&&a!=='walk'){L.busy={act:a,until:now()+(A.run?9000:6000),face:uid};L.plan=null;}
         say(k,line);L.act=a;
-        if((a==='hug'||a==='talk')&&k.stage!=='baby')L.actor?.gesture?.('hug');
+        if(a==='hug'&&k.stage!=='baby')L.actor?.gesture?.('hug');
+        if(a==='joke'||a==='cheer'){L.actor?.gesture?.(a==='joke'?'laugh':'happy');L.actor?.react?.('smile');}
         if(uid===me){globalThis.Skills?.addXp?.('social',2);joy(`${A.e} ${k.name}: ${line}`);}
         touch(k);grow(k);sendState();paintCard(true);
+        return line;
     }
     // Взросление: нужно и время, и забота.
     function grow(k){
@@ -692,7 +707,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
             posTimer-=dt;
             if(posTimer<=0&&channel&&present.size>1){
                 posTimer=posPeriod;
-                send('pos',{kids:Object.values(data.kids).slice(0,6).map(k=>{const L=live.get(k.id)||{};return {id:k.id,x:+(L.x||0).toFixed(2),z:+(L.z||0).toFixed(2),yaw:+(L.yaw||0).toFixed(2),anim:L.anim,lying:!!L.lying,act:L.act||null,say:L.say&&t-L.sayAt<4000?L.say:''};})});
+                send('pos',{kids:Object.values(data.kids).slice(0,6).map(k=>{const L=live.get(k.id)||{};return {id:k.id,x:+(L.x||0).toFixed(2),z:+(L.z||0).toFixed(2),yaw:+(L.yaw||0).toFixed(2),anim:L.anim,lying:!!L.lying,asleep:!!L.sleep,act:L.act||null,say:L.say&&t-L.sayAt<4000?L.say:''};})});
             }
             stateTimer-=dt;if(stateTimer<=0){stateTimer=6;if(present.size>1)sendState();}
         }
@@ -914,7 +929,25 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         for(const k of Object.values(data.kids)){const L=live.get(k.id);if(!L)continue;const d=Math.hypot(L.x-p.x,L.z-p.z);if(d<bd){bd=d;best=k;}}
         return best;
     }
+    // Новое меню выбирает по касанию. Старым страницам оставляем карточку.
+    let tapToTalk=false;
+    function socialTargets(){
+        if(!atHome())return [];
+        const list=[];
+        for(const k of Object.values(data.kids)){
+            const L=live.get(k.id);
+            if(!L?.holder)continue;
+            list.push({id:'kid:'+k.id,kid:true,body:L.holder,actor:L.actor,model:k.base,name:k.name,
+                height:KID_STAGES[k.stage].h,stage:k.stage,sleeping:!!(L.remote?L.asleep:L.sleep),want:L.waiting?.act,
+                reply:L.remote?L.say:'',replyAt:L.sayAt||0,
+                joy:()=>Math.round(wellbeing(k.needs)),
+                choices:()=>Object.keys(KID_ACTS).filter(id=>KID_ACTS[id].stages.includes(k.stage)),
+                act:id=>act(k,id),details:()=>open({page:'kid',id:k.id})});
+        }
+        return list;
+    }
     function paintCard(force){
+        if(tapToTalk)return;
         const k=nearestKid();
         if(!k||panel.open){if(!card.hidden){card.hidden=true;cardSig='';}cardKid=null;return;}
         const L=live.get(k.id);
@@ -946,7 +979,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         get surname(){return fam?.surname||'';},
         get id(){return fam?.id||null;},
         get sig(){return JSON.stringify([fam?.id,members.size,invitesIn.size,invitesOut.size]);},
-        update,open,
+        update,open,socialTargets,useSocialMenu(){tapToTalk=true;card.hidden=true;},
         kids:()=>Object.values(data.kids).map(k=>{const L=live.get(k.id)||{};return {id:k.id,name:k.name,sex:k.sex,stage:k.stage,ageDays:(now()-k.born)/864e5,
             x:L.x,z:L.z,busy:!!(L.busy||L.sleep||L.follow),traits:[...k.traits],likes:{...k.likes},skills:{...k.skills}};}),
         sendKid(id,{x,z,label}={}){const k=data.kids[id];if(!k||!isHost()||k.stage==='baby'||!Number.isFinite(x)||!Number.isFinite(z))return false;
