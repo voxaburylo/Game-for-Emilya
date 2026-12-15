@@ -70,6 +70,14 @@ function createCollision(){
     }
     function free(x,z,r=BODY){return !hits(gather(x-r-.8,z-r-.8,x+r+.8,z+r+.8),x,z,r);}
 
+    // Для работы у грядки нужна стойка шириной с персонажа и свободный
+    // проход для лопаты или лейки до земли. Список препятствий общий.
+    function clearReach(x,z,tx,tz){
+        const pad=BODY+.8;
+        const shapes=gather(Math.min(x,tx)-pad,Math.min(z,tz)-pad,Math.max(x,tx)+pad,Math.max(z,tz)+pad);
+        return !hits(shapes,x,z,BODY+.015)&&clearLine(shapes,x,z,tx,tz,.065);
+    }
+
     // ---------- обход по нажатию ----------
     // Сетка 0,25 м вокруг пути; клетка занята, если персонаж в ней задевает фигуру.
     const CELL=.25;
@@ -103,6 +111,9 @@ function createCollision(){
             }
             if(best<0)return [{x:toX,z:toZ}];goal=best;
         }
+        // У самого края препятствия ближайшая свободная ячейка может
+        // совпадать со стартом. Движению всё равно нужна точка назначения.
+        if(goal===start)return [{x:toX,z:toZ}];
         state[start]=1;
         const g=new Float32Array(N).fill(Infinity),came=new Int32Array(N).fill(-1),closed=new Uint8Array(N);
         const gx=goal%W,gz=Math.floor(goal/W);
@@ -138,5 +149,5 @@ function createCollision(){
         }
         return out;
     }
-    return {add,gather,move,free,route,body:BODY,shapes:gather};
+    return {add,gather,move,free,clearReach,route,body:BODY,shapes:gather};
 }

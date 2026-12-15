@@ -17,6 +17,27 @@ function createPlotSelection(){
     // Double arrows in the middle of walls that can be moved («Комната» tool).
     function showHandles(list){handles=list&&list.length?list:null;handleVersion++;}
     function previewFoundation(y,invalid){previewDeck=y;blocked=invalid;}
+    // Одна точка на доступную клетку, значок смещён с центра ростка.
+    // Запас больше всей домашней карты. Для нештатного размера не показываем
+    // обманчивый частичный список. Рамка остаётся видна как обычно.
+    const maxMarks=16384,offset=.19,icons=[];
+    let cells=null,markKind=0,markVersion=0;
+    function previewCells(items,destructive=false){
+        cells=state==='active'&&items?.length&&items.length<=maxMarks?items:null;
+        markKind=destructive?1:0;markVersion++;
+    }
+    function icon(){
+        if(icons[markKind])return icons[markKind];
+        const image=document.createElement('canvas');image.width=image.height=64;
+        const pen=image.getContext('2d');
+        pen.beginPath();pen.arc(32,32,29,0,Math.PI*2);
+        pen.fillStyle=markKind?'#b95724':'#177458';pen.fill();
+        pen.lineWidth=4;pen.strokeStyle=markKind?'#ffe1aa':'#bff8d9';pen.stroke();
+        pen.beginPath();pen.lineWidth=8;pen.lineCap=pen.lineJoin='round';pen.strokeStyle='#ffffff';
+        if(markKind){pen.moveTo(18,32);pen.lineTo(46,32);}
+        else{pen.moveTo(17,33);pen.lineTo(28,43);pen.lineTo(47,21);}
+        pen.stroke();icons[markKind]=image;return image;
+    }
     function rectangle(x,z){
         goal[0]=Math.min(anchor.x,x)-.5;goal[1]=Math.min(anchor.z,z)-.5;
         goal[2]=Math.max(anchor.x,x)+.5;goal[3]=Math.max(anchor.z,z)+.5;
@@ -43,6 +64,7 @@ function createPlotSelection(){
     }
     function begin(p){
         if(!p)return;
+        cells=null;
         anchor={x:Math.round(p.x),z:Math.round(p.z)};last={...anchor};
         rectangle(last.x,last.z);bounds.set(goal);
         age=0;state='active';uniforms.plotAlpha.value=reduced?1:.30;uniforms.plotFlash.value=0;
@@ -60,14 +82,14 @@ function createPlotSelection(){
         }
     }
     function finish(){
-        previewDeck=null;
+        previewDeck=null;cells=null;
         if(state!=='active')return;
         age=0;fadeStart=uniforms.plotAlpha.value=Math.max(.78,uniforms.plotAlpha.value);
         state='confirmed';
         note(392,.003,.18,.023);note(493.88,.024,.19,.022);note(659.25,.052,.24,.022);
     }
     function cancel(){
-        previewDeck=null;
+        previewDeck=null;cells=null;
         if(state==='off'||state==='cancelled')return;
         age=0;fadeStart=uniforms.plotAlpha.value;state='cancelled';uniforms.plotFlash.value=0;
     }
@@ -176,6 +198,33 @@ function createPlotSelection(){
             cursor.geometry.dispose();cursor.geometry=new THREE.BufferGeometry();
             cursor.geometry.setAttribute('position',new THREE.Float32BufferAttribute(points,3));
         }
+        // Один пакет точек в экранной плоскости. Высоты пересчитываем при
+        // смене выбора или рельефа, а не при каждом движении камеры.
+        let marks,lastMarks=-1,lastTerrain;
+        const textures=[];
+        function updateMarks(){
+            if(!cells){if(marks)marks.visible=false;return;}
+            if(!marks){
+                const g=new THREE.BufferGeometry();
+                g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(maxMarks*3),3).setUsage(THREE.DynamicDrawUsage));
+                marks=new THREE.Points(g,new THREE.PointsMaterial({
+                    size:.64,transparent:true,depthWrite:false,depthTest:false,fog:false,toneMapped:false
+                }));
+                marks.frustumCulled=false;marks.renderOrder=23;scene.add(marks);
+            }
+            marks.visible=true;
+            if(lastMarks===markVersion&&lastTerrain===earth.terrainRevision)return;
+            lastMarks=markVersion;lastTerrain=earth.terrainRevision;
+            const texture=textures[markKind]??=new THREE.CanvasTexture(icon());
+            texture.colorSpace=THREE.SRGBColorSpace;marks.material.map=texture;
+            const points=marks.geometry.attributes.position;
+            for(let i=0;i<cells.length;i++){
+                const x=cells[i].x+offset,z=cells[i].z+offset;
+                points.setXYZ(i,x,ground(x,z)+.06,z);
+            }
+            points.clearUpdateRanges();points.addUpdateRange(0,3*cells.length);points.needsUpdate=true;
+            marks.geometry.setDrawRange(0,cells.length);
+        }
         let previous='';
         return ()=>{
             const wallList=Array.isArray(wall)?wall:wall?[wall]:[];
@@ -193,7 +242,7 @@ function createPlotSelection(){
                 ghost.position.set((goal[2]+goal[0])/2,previewDeck-.49,(goal[3]+goal[1])/2);
                 ghost.material.color.setHex(blocked?0xc44736:0xa5ddb6);
             }
-            updateBrush();
+            updateBrush();updateMarks();
             const alpha=uniforms.plotAlpha.value;
             if(alpha<=.001){lines.visible=false;return;}
             const key=goal.join(',')+'/'+earth.revision;
@@ -246,6 +295,19 @@ function createPlotSelection(){
         for(let v=Math.ceil(z-.5)+.5;v<t;v++){ctx.moveTo(x,v);ctx.lineTo(r,v);}
         ctx.stroke();ctx.restore();
         ctx.strokeStyle='rgba(255,255,252,.97)';ctx.lineWidth=.155+.055*flash;ctx.strokeRect(x,z,w,h);ctx.restore();
+        if(cells){
+            // Штамп остаётся вертикальным и на повёрнутой карте.
+            const m=ctx.getTransform(),scale=Math.hypot(m.a,m.b),image=icon();
+            const size=Math.min(.58*scale,Math.max(8,.31*scale));
+            ctx.save();ctx.resetTransform();
+            for(const cell of cells){
+                const u=cell.x+offset,v=cell.z+offset;
+                const px=m.a*u+m.c*v+m.e-size/2,py=m.b*u+m.d*v+m.f-size/2;
+                if(px+size>0&&py+size>0&&px<ctx.canvas.width&&py<ctx.canvas.height)
+                    ctx.drawImage(image,px,py,size,size);
+            }
+            ctx.restore();
+        }
     }
-    return {showBrush,previewWall,showHandles,previewFoundation,begin,drag,finish,cancel,update,applyShader,drawMap,builtGrid};
+    return {showBrush,previewCells,previewWall,showHandles,previewFoundation,begin,drag,finish,cancel,update,applyShader,drawMap,builtGrid};
 }

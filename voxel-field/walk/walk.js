@@ -388,9 +388,9 @@ async function mapWalk(world,earth,poses) {
     }
     const overview=Array.from(world.plants).filter(row=>row[2].startsWith('forest_'));
     let x=-4,z=36,target=null;
-    const walkTo=p=>{target=p?[p.x,p.z]:null;if(!p)motionState.stop();hint.hidden=true;};
+    const walkTo=p=>{target=p?[p.x,p.z]:null;if(!p)motionState.stop();hint.hidden=true;return target;};
     const fishing=fishingTrip(world,earth,()=>({x,z}),walkTo,undefined,()=>garden.showPage('tools'));
-    const garden=gardenWork(world,earth,poses,()=>({x,z}),walkTo,()=>fishing.interrupt(),overlay);
+    const garden=gardenWork(world,earth,poses,()=>({x,z}),walkTo,()=>fishing.interrupt(),overlay,null,null,()=>target);
     const life=lifeHud(earth,garden,p=>{fishing.interrupt();walkTo(p);});
     createQuests(earth,{showPage:p=>garden.showPage(p)});
     hint.textContent='Коснись земли, чтобы выбрать действие, или реки, чтобы рыбачить';
@@ -1460,7 +1460,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     }
     const garden=gardenWork(world,earth,poses,()=>resident.position,p=>{
         target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();
-    },()=>fishing.interrupt(),overlay,barkRadius);
+        return target;
+    },()=>fishing.interrupt(),overlay,barkRadius,collision,()=>target);
     const life=lifeHud(earth,garden,p=>{
         fishing.interrupt();target=new THREE.Vector3(p.x,ground(p.x,p.z),p.z);
     },person.react);
@@ -2178,7 +2179,10 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             stuck=target&&displacement<length*.10?stuck+dt:0;
             // Упёрся: один раз ищем путь заново (вдруг поставили мебель), потом сдаёмся.
             if(stuck>.9&&target&&!route.retried){route.retried=true;route.points=collision.route(p.x,p.z,target.x,target.z);stuck=0;}
-            if(stuck>.9){target=null;motionState.stop();garden.skipBlocked();stuck=0;}
+            if(stuck>.9){
+                const blockedTarget=target;target=null;motionState.stop();stuck=0;
+                if(!acts.skipBlocked(blockedTarget))garden.skipBlocked();
+            }
             if(bumped&&(treeBump.value.x!==bumped[0]||treeBump.value.y!==bumped[1]||elapsed-treeBump.value.z>1.2))
                 treeBump.value.set(bumped[0],bumped[1],elapsed,Math.min(.35,speed*.09));
             if(displacement>.001){
