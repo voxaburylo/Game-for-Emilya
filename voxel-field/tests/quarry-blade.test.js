@@ -279,14 +279,23 @@ test('Повторный проезд по сухому лугу уплотня�
 
 test('Набрать — одно нажатие, остановка на месте, автоматический подъём в конце прохода',()=>{
     const {b,nodes,tick}=machine();
-    const collect=nodes['#front-collect'];
+    const collect=nodes['#front-collect'],dump=nodes['.dump'];
+    const event={stopPropagation(){}};
+    assert.ok(!collect.hidden);
     collect.click();assert.ok(b.level>0);
     tick(.05);assert.equal(b.carry,0);
-    collect.click();assert.equal(b.level,-1);
+    assert.equal(collect.hidden,true);
+    nodes['.up'].click(event);assert.equal(b.level,-1);
+    assert.ok(!collect.hidden);
     collect.click();
     for(let i=0;i<90&&b.level>=0;i++)tick(.05,.1);
     assert.ok(b.carry>=.999);assert.equal(b.level,-1);
-    collect.click();assert.equal(b.debug.pour,true);
+    assert.equal(collect.hidden,true);
+    assert.equal(dump.hidden,false);
+    dump.click(event);assert.equal(b.debug.pour,true);
+    assert.equal(collect.hidden,true);
+    for(let i=0;i<60;i++)tick(.05);
+    assert.equal(dump.hidden,true);assert.ok(!collect.hidden);
 });
 
 test('Одно удержание стрелки плавно проходит весь ход. Отпускание и отмена фиксируют глубину',()=>{

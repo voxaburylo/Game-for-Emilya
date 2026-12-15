@@ -210,6 +210,10 @@ def bucket_check():
     # Both arrows should stay in place as the dump button appears or disappears.
     down=p.locator('#blade-lever .down')
     y=down.bounding_box()['y']
+    collect=p.locator('#front-collect')
+    quarry=p.locator('#quarry-toggle')
+    x=quarry.bounding_box()['x']
+    assert collect.is_visible() and collect.inner_text()=='Набрать'
     # A fresh offline test family has no digging permit on this plot.
     # A tap opening the dialog must not also click a response.
     coins=ev('()=>g.earth.family.coins')
@@ -249,6 +253,9 @@ def bucket_check():
     lever('f',False)
     frames(8)
     assert ev('()=>g.tractor.blade.level')==middle
+    assert not collect.is_visible()
+    assert abs(quarry.bounding_box()['x']-x)<1
+    assert p.locator('#blade-lever .gauge b').evaluate('b=>b.style.height')=='20%'
     layout('hydraulics',True)
     lever('f',True)
     frames(52)
@@ -267,7 +274,14 @@ def bucket_check():
     assert ev('()=>g.tractor.blade.carry')<.00001
     assert not p.locator('#blade-lever .dump').is_visible()
     assert abs(down.bounding_box()['y']-y)<1
+    assert collect.is_visible() and collect.inner_text()=='Набрать'
     layout('empty')
+    click('#front-collect')
+    frames(3)
+    assert not collect.is_visible() and ev('()=>g.tractor.blade.level>=0')
+    click('#blade-lever .up')
+    frames(3)
+    assert collect.is_visible() and ev('()=>g.tractor.blade.level===-1')
 
 def maneuver():
     ev("""()=>{const t=g.tractor;Object.assign(t.state.trailer,{x:-43.5,z:70,yaw:0});t.enter('tractor')}""")

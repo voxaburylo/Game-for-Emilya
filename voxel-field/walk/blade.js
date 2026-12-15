@@ -165,11 +165,12 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
     function edgeWorld(o){const f=front();return {x:o.x+Math.sin(o.yaw)*f,z:o.z+Math.cos(o.yaw)*f};}
 
     // Один раз опустить ковш до рабочего слоя. Движением управляет водитель.
+    function canCollect(){
+        return loaderMode()&&!pour&&level<0&&st.carry<B.capacity-.001;
+    }
     function collect(o){
+        if(!canCollect())return;
         cancelPress();
-        if(pour||!loaderMode())return;
-        if(level>=0)return liftFully(o);
-        if(st.carry>=B.capacity-.001)return dump(o);
         const e=edgeWorld(o);
         if(earth.requestPermit?.(e.x,e.z))return;
         if(!earth.bladeFree(e.x,e.z))return message('Перемести ковш на свободное место');
@@ -626,7 +627,9 @@ body.keys-drive #blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) +
 #quarry-panel button{height:46px;border:0;border-radius:14px;padding:0 14px;white-space:nowrap;
  background:#173b30e6;color:#fff;box-shadow:0 3px 12px #132d2640;cursor:pointer;pointer-events:auto;
  touch-action:manipulation;font:800 14px var(--ui-font,system-ui)}
-#quarry-panel #front-collect{min-width:112px;background:#ffcf69;color:#432f12}
+#quarry-panel #front-collect{background:#ffcf69;color:#432f12}
+/* «Карьер» остаётся под тем же пальцем, пока ковш работает. */
+#quarry-panel #front-collect[hidden]{display:block;visibility:hidden;pointer-events:none}
 #quarry-panel #quarry-toggle[aria-pressed=true]{background:#faf8ec;color:#204e37}
 #quarry-panel button:disabled{opacity:.65}
 body.keys-drive #quarry-toggle:after{content:' · K'}
@@ -637,15 +640,15 @@ body.keys-drive #quarry-toggle:after{content:' · K'}
     lever.innerHTML='<button type="button" class="up" aria-label="Поднять лопату">'+arrow('M5 15l7-7 7 7')+'</button>'+
         '<div class="gauge" aria-hidden="true"><u style="bottom:62%"></u><b></b><i></i><span></span></div>'+
         '<button type="button" class="down" aria-label="Опустить лопату">'+arrow('M5 9l7 7 7-7')+'</button>'+
-        '<button type="button" class="dump" aria-label="Высыпать ковш"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h11l-2 7H5z"/><path d="M14 7l4-3"/><path d="M8 17l-1 3M11 17l0 4M14 16l2 3"/></svg></button>';
+        '<button type="button" class="dump" aria-label="Высыпать ковш" aria-describedby="bucket-position"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h11l-2 7H5z"/><path d="M14 7l4-3"/><path d="M8 17l-1 3M11 17l0 4M14 16l2 3"/></svg></button>';
     document.body.append(lever);
     const panel=document.createElement('div');panel.id='quarry-panel';panel.hidden=true;
     panel.innerHTML='<button id="quarry-toggle" type="button" aria-pressed="false" aria-label="Режим Карьер" aria-keyshortcuts="K">Карьер</button>'+
-        '<button id="front-collect" type="button" aria-describedby="bucket-position"></button><span class="level" id="bucket-position"></span>';
+        '<button id="front-collect" type="button" aria-describedby="bucket-position">Набрать</button><span class="level" id="bucket-position"></span>';
     document.body.append(panel);
     const toggle=panel.querySelector('#quarry-toggle'),collectButton=panel.querySelector('#front-collect');
     const setting=panel.querySelector('.level');
-    collectButton.addEventListener('click',()=>collect(current));
+    collectButton.addEventListener('click',()=>{if(!panel.hidden)collect(current);});
     const up=lever.querySelector('.up'),down=lever.querySelector('.down'),dumpButton=lever.querySelector('.dump');
     const marker=lever.querySelector('.gauge i'),fill=lever.querySelector('.gauge b'),depth=lever.querySelector('.gauge span');
     let current=null;
@@ -689,9 +692,7 @@ body.keys-drive #quarry-toggle:after{content:' · K'}
     function survey(){
         toggle.disabled=!!pour;
         toggle.setAttribute('aria-pressed',String(quarry));
-        collectButton.disabled=!!pour;
-        const action=pour?'Выгрузка':level>=0?'Поднять':st.carry>=B.capacity-.001?'Высыпать':'Набрать';
-        collectButton.textContent=action+(st.carry>0?' · '+Math.round(st.carry/B.capacity*100)+'%':'');
+        collectButton.hidden=!canCollect();
         const cm=Math.round(depthAt()*100);
         const step=level<0?'Поднят':(Number.isInteger(level)?(level+1)+'/5 · ':'')+(quarry?'слой ':'зубья ')+cm+' см';
         setting.textContent=step+' · Ковш '+Math.round(st.carry/B.capacity*100)+'% · '+kmh+' км/ч';
@@ -719,7 +720,7 @@ body.keys-drive #quarry-toggle:after{content:' · K'}
             const fraction=loaderMode()?st.carry/B.capacity:(st.bladeCarry+berm)/(B.hold+B.push);
             fill.style.height=Math.round(Math.min(1,fraction)*100)+'%';
             up.disabled=level<0;down.disabled=level>=B.steps.length-1||!!pour;
-            dumpButton.hidden=!loaderMode()||st.carry<=1e-6||(level<0&&st.carry>=B.capacity-.001);dumpButton.disabled=st.carry<=1e-6||!!pour;
+            dumpButton.hidden=!loaderMode()||st.carry<=1e-6;dumpButton.disabled=st.carry<=1e-6||!!pour;
             if(!panel.hidden)survey();
         }
     };
