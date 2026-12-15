@@ -6,7 +6,7 @@
 // the hitch every couple of metres). New chunks are made a few per frame, nearest
 // first. Towards the edge of the circle the grass thins out and shrinks away in the
 // shader, sways in the wind and bends away from the resident's feet.
-function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pressed=null}){
+function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pressed=null,wear=null}){
     const R=mobile?6.5:10,step=mobile?.2:.16,blades=mobile?16:24,snap=2;
     const N=24,chunk=N*step;                          // cells per chunk side, chunk size in metres
     const guard=snap*Math.SQRT1_2+.02;
@@ -121,12 +121,22 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
             const edge=Math.min(1,cover*1.6);
             const lush=.5+.25*Math.sin(x*1.4+z*.87)+.25*Math.sin(z*2.19-x*.76);
             const width=.82+.30*edge,height=(.69+.46*lush)*(.42+.58*edge);
+            const damage=wear?wear(x,z):0;
+            if(damage>=1)continue;
             const s=.8+hash(i,j,4)*.4;
             place.position.set(x,ground(x,z)-.015,z);place.rotation.set(0,hash(i,j,5)*6.283,0);
             place.scale.set(s*width,s*height*(.75+hash(i,j,6)*.6),s*width);place.updateMatrix();
             // Patches of fresher and drier grass, a few metres across.
             const patch=.5+.5*Math.sin(x*.21+Math.sin(z*.13)*2.)*Math.sin(z*.17-x*.05);
             tint.setRGB(.92+.2*patch,1.02+.08*(1-patch),.9+.1*patch).multiplyScalar(.9+hash(i,j,7)*.2);
+            // Shear the blades about their roots. The compressed edge retains
+            // short, dark stalks; flowers do not stand upright in the tread.
+            if(damage>.025){
+                const m=place.matrix.elements,flatten=1-(1-damage)**3;
+                m[4]=flatten*.43;m[6]=flatten*.52;
+                m[5]*=1-.94*flatten;
+                tint.multiplyScalar(1-.36*flatten);
+            }
             out.push(...place.matrix.elements,tint.r,tint.g,tint.b,R*(.72+.28*hash(i,j,8)),hash(i,j,9));
         }
         return {data:new Float32Array(out),stale:false};
@@ -163,7 +173,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
                 const at=n*16;for(let k=0;k<16;k++)m[at+k]=a[o+k];
                 c[n*3]=a[o+16];c[n*3+1]=a[o+17];c[n*3+2]=a[o+18];
                 r[n*2]=a[o+19];r[n*2+1]=rank;n++;
-                if(rank>.21||buds>=flowers.instanceMatrix.count)continue;
+                if(rank>.21||a[o+4]||buds>=flowers.instanceMatrix.count)continue;
                 const x=a[o+12],z=a[o+14];
                 const clump=Math.sin(x*1.3+z*.94)+Math.sin(z*1.79-x*.7);
                 if(clump<.65+rank*4.4)continue;
@@ -210,9 +220,16 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
         }
         if(dirty&&(urgent||!pending||++waited>20)){dirty=false;waited=0;assemble();}
     }
-    return {update:layout,mesh,flowers,forget(){
+    return {update:layout,mesh,flowers,forget(bounds){
         // The land changed (planted, built, dug): re-measure, but keep showing the old grass meanwhile.
-        allowCache.clear();for(const ch of chunks.values())ch.stale=true;
+        allowCache.clear();
+        for(const [k,ch] of chunks){
+            if(bounds){
+                const i=Math.round(k/100003),x=i*chunk,z=(k-i*100003)*chunk;
+                if(x>bounds.x1||x+chunk<bounds.x0||z>bounds.z1||z+chunk<bounds.z0)continue;
+            }
+            ch.stale=true;
+        }
     },keepAt};
 }
 

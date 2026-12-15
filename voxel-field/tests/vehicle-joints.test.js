@@ -556,3 +556,110 @@ test('Меню, системное сочетание и удержание кл
     keys.keydown(e);
     assert.ok(!m.driving&&exits===1);
 });
+
+function roll(m,forward,seconds,hz=60){
+    for(let i=0;i<Math.round(seconds*hz);i++)m.update(1/hz,null,{forward,right:0});
+    return m.speed;
+}
+function barrier(...shapes){
+    const ctx={};
+    vm.runInNewContext(fs.readFileSync(require.resolve('../walk/collision.js'),'utf8'),ctx);
+    const collision=ctx.createCollision();
+    collision.add((a,b,c,d,out)=>out.push(...shapes));
+    return collision;
+}
+
+test('Накат на спуске, трогание в гору и стояночный тормоз при разной частоте кадров',async()=>{
+    let slope=0;
+    const keys={},m=await fleet((x,z)=>30+slope*z,{},null,keys);
+    const trial=(grade,hz)=>{
+        slope=grade;m.put(0,0,0);m.enter();
+        assert.equal(roll(m,0,.5,hz),0);
+        const start=roll(m,1,1.5,hz),coast=roll(m,0,1,hz);
+        keys.keydown({code:'Space',preventDefault:noop});
+        assert.equal(roll(m,0,2,hz),0);
+        keys.keyup({code:'Space'});m.exit();
+        return {start,coast};
+    };
+    const flat=trial(0,60),down=trial(-.3,60),up=trial(.3,60);
+    assert.ok(up.start<flat.start&&up.coast<flat.coast);
+    assert.ok(down.coast>down.start&&flat.coast<flat.start);
+    assert.ok(Math.abs(trial(-.3,30).coast-down.coast)<.02);
+    slope=.3;m.put(0,0,0);m.enter();
+    const back=roll(m,-1,.7);
+    assert.ok(back<0&&roll(m,0,.5)<back);
+});
+
+test('На подъёме гружёный самосвал медленнее пустого, пониженная помогает погрузчику',async()=>{
+    const keys={},m=await fleet((x,z)=>24+z*.32,{tipper:{owned:true,x:20,z:12,yaw:0,soil:0}},null,keys);
+    function run(id,low=false){
+        m.select(id);m.put(0,0,0);m.enter(id);
+        if(low)keys.keydown({code:'KeyL',preventDefault:noop});
+        const v=roll(m,1,.6);
+        m.exit();return v;
+    }
+    const empty=run('tipper');
+    m.state.tipper.soil=4;
+    const full=run('tipper');
+    assert.ok(full>0&&full<empty*.8);
+    assert.ok(run('jcb',true)>run('jcb'));
+});
+
+test('Косой удар оставляет касательное движение, лобовой останавливает, задний ход свободен',async()=>{
+    const wall={x:0,z:7,hw:18,hd:.1,rot:1.15};
+    const m=await fleet(()=>8,{},null,{},{collision:barrier(wall)});
+    m.put(0,0,0);m.enter();
+    for(let i=0;i<180;i++){
+        roll(m,1,1/60);
+        const {x,z,yaw,len,width}=m.box;
+        const gap=-(x*Math.sin(wall.rot)+(z-wall.z)*Math.cos(wall.rot))-wall.hd;
+        assert.ok(gap+.00001>=Math.abs(Math.cos(yaw-wall.rot))*len/2+Math.abs(Math.sin(yaw-wall.rot))*width/2);
+    }
+    assert.ok(m.box.x< -1&&m.speed>1);
+    m.exit();wall.rot=0;delete wall.c;delete wall.s;
+    m.put(0,0,0);m.enter();roll(m,1,4);
+    const stop=m.box.z;
+    assert.ok(stop>4.5&&stop+m.box.len/2<=6.9);
+    assert.ok(roll(m,-1,1)<0&&m.box.z<stop-.5);
+});
+
+test('Передний угол кузова не проходит сквозь узкий столб',async()=>{
+    const m=await fleet(()=>9,{},null,{},{collision:barrier({x:.99,z:7,r:.065})});
+    m.put(0,0,0);m.enter();roll(m,1,4);
+    assert.ok(m.box.z>4.5&&m.box.z+m.box.len/2<=7-.065);
+});
+
+test('Прицеп при движении задним ходом может сбить секцию, за сплошной стеной секция цела',async()=>{
+    const trailer={owned:true,hitched:true,x:0,z:-4,yaw:0};
+    let broken=0;
+    const smash=(x,z,r,dx,dz,v,contact)=>{
+        if(!broken&&contact(0,-10,.55,.07,1.5)){broken++;return {fences:1};}
+    };
+    for(const blocked of [true,false]){
+        const collision=blocked?barrier({x:0,z:-9.95,hw:4,hd:.13}):barrier();
+        const m=await fleet(()=>8,{tractor:{x:0,z:0,yaw:0,owned:true},trailer},null,{},{collision,smash});
+        m.put(0,0,0);m.enter();roll(m,-1,3.1);
+        assert.ok(m.box.z> -7);
+        assert.equal(broken,blocked?0:1);
+    }
+});
+
+test('Прямой удар передаёт стене скорость сближения, скользящее касание не рушит кладку',async()=>{
+    for(const rot of [0,1.15]){
+        const wall={x:0,z:7,hw:15,hd:.08,rot,wall:'x:0,7'};
+        const hits=[];
+        const m=await fleet(()=>8,{},null,{},{
+            collision:barrier(wall),
+            hitWall(contacts,y,mass,dx,dz,speed){
+                hits.push({contacts,y,mass,dx,dz,speed});return 1;
+            }
+        });
+        m.put(0,0,0);m.enter();roll(m,1,3);
+        if(rot){assert.equal(hits.length,0);continue;}
+        assert.equal(hits.length,1);
+        const h=hits[0];
+        assert.equal(h.contacts[0].key,wall.wall);
+        assert.ok(h.contacts[0].speed>4&&h.contacts[0].speed<=h.speed);
+        assert.equal(h.mass,1);assert.equal(h.dz,1);
+    }
+});

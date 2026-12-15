@@ -15,7 +15,7 @@ function setup(landscape,walls){
     for(const file of ['river.js','earth.js'])
         vm.runInContext(fs.readFileSync(path.join(__dirname,'..','walk',file),'utf8'),ctx,{filename:file});
     const load=()=>ctx.forestEarth({x:-6,z:-6,width:14,depth:14,plants:[],heights:Array(196).fill(8)});
-    return {earth:load(),load,openings:ctx.wallOpenings};
+    return {earth:load(),load,openings:ctx.wallOpenings,storage:ctx.localStorage};
 }
 
 test('На стыке этажей обе оси стены сохраняют опору при повторной загрузке',()=>{
@@ -108,4 +108,62 @@ test('Протяжка по нижнему этажу не меняет скры
     assert.equal(earth.family.coins,balance);
     assert.equal(earth.walls.size,1);
     assert.equal(earth.walls.get('x:1,0').material,'white-brick');
+});
+
+function wallTrial(){
+    const sections=[-1,0,1].map(x=>({...wall(x,0,'x',8.35),material:'brick',cover:{paint:'blue'}}));
+    const sample=setup(sections.map(w=>floor(w.x,0,w.deck)),sections);
+    const plots={loaded:true,mine:new Set([1]),ownerOf:()=>null,onChange(){},
+        lots:[{id:1,x0:-4,x1:4,z0:-4,z1:4}]};
+    sample.earth.bindPlots(plots);
+    const contacts=sections.map(w=>({key:'x:'+w.x+',0',speed:5.2}));
+    return {...sample,plots,contacts};
+}
+
+test('Пробоина сохраняется, отмена одним действием восстанавливает отделку без изменения баланса',()=>{
+    const {earth,contacts,load}=wallTrial(),balance=earth.family.coins;
+    assert.equal(earth.breachWalls(contacts,8,1).length,3);
+    assert.equal(load().walls.size,0);
+    assert.equal(earth.landscape.size,3);
+    assert.equal(earth.replayBuild().count,3);
+    const restored=load();
+    assert.equal(restored.walls.get('x:0,0').cover.paint,'blue');
+    assert.equal(restored.family.coins,balance);
+    assert.equal(earth.replayBuild(true).count,3);
+    assert.equal(earth.family.coins,balance);
+});
+
+test('Удар не сносит чужие секции, стены на границе, двери, настенный декор и верхний этаж',()=>{
+    const {earth,contacts,plots,openings}=wallTrial();
+    const hit=(height=8)=>earth.breachWalls(contacts,height,1).length;
+    plots.loaded=false;assert.equal(hit(),0);plots.loaded=true;
+    plots.ownerOf=()=>({uid:2});assert.equal(hit(),0);plots.ownerOf=()=>null;
+    plots.mine.clear();assert.equal(hit(),0);plots.mine.add(1);
+    plots.lots[0].z0=0;assert.equal(hit(),0);plots.lots[0].z0=-4;
+    assert.equal(hit(5.4),0);
+    openings.set(contacts[0].key,{bottom:0});
+    assert.equal(earth.breachWalls(contacts,8,1,k=>k===contacts[1].key).length,1);
+    assert.ok(earth.walls.has(contacts[0].key)&&earth.walls.has(contacts[1].key));
+    assert.equal(earth.replayBuild().count,1);
+    plots.mine.clear();
+    assert.ok(earth.replayBuild(true).reason);
+    assert.equal(earth.walls.size,3);
+});
+
+test('Материал, нормальная скорость удара и масса меняют число повреждённых секций',()=>{
+    const {earth,contacts}=wallTrial();
+    for(const c of contacts)c.speed=4;
+    assert.equal(earth.breachWalls(contacts,8,1).length,0);
+    earth.walls.get(contacts[0].key).material='stone';
+    assert.equal(earth.breachWalls(contacts,8,1.5).length,2);
+    assert.ok(earth.walls.has(contacts[0].key));
+});
+
+test('Если запись не удалась, стена остаётся на месте и отменять нечего',()=>{
+    const {earth,contacts,storage,load}=wallTrial();
+    storage.setItem=()=>{throw new Error('QuotaExceededError');};
+    assert.equal(earth.breachWalls(contacts,8,1).length,0);
+    assert.equal(earth.walls.size,3);
+    assert.equal(load().walls.size,3);
+    assert.equal(earth.canUndo,false);
 });

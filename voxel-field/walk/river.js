@@ -301,6 +301,14 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
     return {reset,update,tap,reel,positionReward,interrupt(){if(mini())FishingGame.hideOffer();if(cast||bank)reset();},get cast(){return cast;},get biting(){return biting;}};
 }
 
+// Silty pockets on the low bank. Same field in riverSand, including
+// on streamed land; compaction alone never creates a new wetland.
+function bankMire(x,z,aboveWater){
+    if(aboveWater>=1||aboveWater<=0)return 0;
+    const cover=.5+.27*Math.sin(x*.54+z*.29)+.23*Math.sin(z*.71-x*.16);
+    const t=clamp((cover-.67)/.235,0,1),u=clamp((aboveWater-.44)/.56,0,1);
+    return t*t*(3-2*t)*(1-u*u*(3-2*u));
+}
 // Exposed bars widen at bends. Their shoulders taper inland with the surveyed
 // elevation; the two banks each have their own pockets of sand.
 function sandMargin(x,z,height){
@@ -360,6 +368,14 @@ const riverSandShader=`
         sand*=mix(vec3(.43,.49,.51),vec3(.95,.94,.91),dry);
         // Cover follows the bank, while individual grains retain their scale on a slope.
         float speckle=texture2D(soilDetail,p*.41).r-.5;
+        if(shore.g<1.){
+            float field=.5+.27*sin(p.x*.54+p.y*.29)+.23*sin(p.y*.71-p.x*.16);
+            float above=1.45*shore.g-.45;
+            float silt=smoothstep(.67,.905,field+.12*speckle)*(1.-smoothstep(.44,1.,above))*smoothstep(-.06,.12,above);
+            vec3 clay=vec3(.092,.060,.031)*(.8+.85*speckle+.38*sandVariation);
+            float pools=smoothstep(.88,.995,silt+.21*speckle+.044*sin(p.y*8.+p.x*4.));
+            sand=mix(sand,mix(clay,vec3(.12,.144,.124),pools),silt);
+        }
         return mix(sand,grass,smoothstep(-.35,.94,m+speckle*.75));
     }
 `;
