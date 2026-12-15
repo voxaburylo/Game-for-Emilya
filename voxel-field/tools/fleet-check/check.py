@@ -74,7 +74,7 @@ def controls():
         if desktop:
             (p.keyboard.down if down else p.keyboard.up)(key)
         else:
-            pedal,number={'w':('gas',2),'s':('brake',3),'reverse':('reverse',4)}[key]
+            pedal,number={'w':('gas',2),'s':('reverse',3)}[key]
             p.locator('#tractor-drive .'+pedal).dispatch_event('pointerdown' if down else 'pointerup',
                 {'pointerType':'touch','pointerId':number,'bubbles':True})
     press('w')
@@ -87,15 +87,12 @@ def controls():
     assert ev('()=>g.tractor.speed')==0
     assert p.locator('#drive-meter span').text_content()=='Тормоз'
     press('w',False);frames(6)
-    if not desktop:
-        assert ev('()=>g.tractor.speed')==0
-        press('s',False);press('reverse');frames(6)
     assert ev('()=>g.tractor.speed')<0
     assert p.locator('#drive-meter span').text_content()=='Назад'
     layout('reverse')
     click('#life-menu > summary')
     p.wait_for_function("()=>document.querySelector('#life-menu').open&&g.tractor.speed===0")
-    press('s' if desktop else 'reverse',False)
+    press('s',False)
     for selector in ['#tractor-drive','#tractor-keys','#tractor-speed','#drive-meter','#blade-lever','.tractor-pin']:
         assert not p.locator(selector).first.is_visible(),selector
     for mode in ['high','eco']:
@@ -125,7 +122,8 @@ def gestures():
     left=point('#tractor-drive .left',2)
     right=point('#tractor-drive .right',2)
     gas=point('#tractor-drive .gas',1)
-    brake=point('#tractor-drive .brake',1)
+    assert p.locator('#tractor-drive .pedal').count()==2
+    reverse=point('#tractor-drive .reverse',1)
     def steer():
         return ev('()=>g.tractor.objects.tractor.userData.wheels.find(w=>w.front).o.rotation.y')
     event('Start',gas)
@@ -138,18 +136,18 @@ def gestures():
     frames(15)
     print('Right after slide',steer(),ev('()=>g.tractor.speed'),flush=True)
     if not before: assert steer()<0 and ev('()=>g.tractor.speed')>0
-    event('Move',brake,right)
-    frames(16)
+    event('Move',reverse,right)
+    frames(10)
     print('Slide to brake',ev('()=>g.tractor.speed'),flush=True)
     if not before: assert ev('()=>g.tractor.speed')==0
     event('Cancel')
     frames(10)
     print('After cancel',p.locator('#tractor-drive .on').count(),flush=True)
     assert not p.locator('#tractor-drive .on').count()
-    event('Start',brake)
+    event('Start',reverse)
     frames(50)
-    print('Long brake',ev('()=>g.tractor.speed'),flush=True)
-    if not before: assert ev('()=>g.tractor.speed')==0
+    print('Long reverse',ev('()=>g.tractor.speed'),flush=True)
+    if not before: assert ev('()=>g.tractor.speed')<0
     event('End')
     ev("()=>{window.dispatchEvent(new Event('blur'));Object.assign(g.tractor.state.trailer,{x:-43.5,z:71.5875,yaw:0});g.tractor.put(-43.5,75.5,0)}")
     frames(4)
@@ -228,11 +226,39 @@ def bucket_check():
     click('#blade-lever .down')
     frames(3)
     assert ev('()=>g.tractor.blade.level')==0
-    assert p.locator('#blade-lever .gauge span').inner_text()=='1/5'
+    assert p.locator('#blade-lever .gauge span').inner_text()=='5 см'
     layout('depth',not desktop)
     click('#blade-lever .up')
     frames(3)
     assert ev('()=>g.tractor.blade.level')==-1
+    # Hold down once, release midway, continue to the limit, lift with one hold.
+    if not desktop:
+        touch=p.context.new_cdp_session(p)
+    def lever(key,pressed):
+        if desktop:
+            (p.keyboard.down if pressed else p.keyboard.up)(key)
+        else:
+            r=(down if key=='f' else p.locator('#blade-lever .up')).bounding_box()
+            pt=dict(x=r['x']+r['width']/2,y=r['y']+r['height']/2,id=1)
+            touch.send('Input.dispatchTouchEvent',dict(type='touchStart' if pressed else 'touchEnd',
+                touchPoints=[pt] if pressed else []))
+    lever('f',True)
+    frames(22)
+    middle=ev('()=>g.tractor.blade.level')
+    assert 1<middle<3,middle
+    lever('f',False)
+    frames(8)
+    assert ev('()=>g.tractor.blade.level')==middle
+    layout('hydraulics',True)
+    lever('f',True)
+    frames(52)
+    lever('f',False)
+    assert ev('()=>g.tractor.blade.level')==4
+    lever('r',True)
+    frames(52)
+    lever('r',False)
+    assert ev('()=>g.tractor.blade.level')==-1
+    if not desktop: touch.detach()
     p.keyboard.press('Control+g')
     frames(3)
     assert not ev('()=>g.tractor.blade.debug.pour')

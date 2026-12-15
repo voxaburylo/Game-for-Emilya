@@ -10,7 +10,7 @@ for(const f of ['turned-soil.js','earth.js','blade.js'])
 
 // Настоящая логика ковша и рельефа. Вместо сети, WebGL и мобильного браузера
 // достаточно пустых текстур, шарнира со стандартным ковшом и событий кнопок.
-function machine(){
+function machine(surface){
     const nodes={},keys={},store=new Map();
     const node=()=>({style:{},setAttribute(k,v){this[k]=v;},addEventListener(type,fn){this[type]=fn;},
         querySelector(s){return nodes[s]??=node();}});
@@ -19,7 +19,7 @@ function machine(){
     ctx.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)};
     ctx.performance=performance;
     const THREE={...Three,TextureLoader:class{load(){return new Three.Texture();}}};
-    const earth=ctx.forestEarth(world),ground=(x,z)=>ctx.surveyHeight(world,x,z);
+    const earth=ctx.forestEarth(world),ground=surface??((x,z)=>ctx.surveyHeight(world,x,z));
     const body=new Three.Group(),arm=new Three.Group(),cup=new Three.Mesh(new Three.BoxGeometry(.8,.2,.3));
     body.add(arm);arm.position.set(0,1.65,.38);arm.add(cup);cup.position.set(0,-1.45,2.55);
     // Свободная полоса на лугу, исходная кромка в (-11,61).
@@ -287,4 +287,77 @@ test('Набрать — одно нажатие, остановка на мес
     for(let i=0;i<90&&b.level>=0;i++)tick(.05,.1);
     assert.ok(b.carry>=.999);assert.equal(b.level,-1);
     collect.click();assert.equal(b.debug.pour,true);
+});
+
+test('Одно удержание стрелки плавно проходит весь ход. Отпускание и отмена фиксируют глубину',()=>{
+    for(const hz of [15,30,60])for(const tool of ['loader','blade','quarry']){
+        const {b,tick,tractor,nodes,earth}=machine();
+        if(tool==='blade')tractor();
+        if(tool==='quarry')nodes['#quarry-toggle'].click();
+        const run=n=>{for(let i=0;i<n;i++)tick(1/hz);};
+        const before=earth.grades.slice();
+        b.press(1,7);run(hz*.6);b.release(7);
+        const first=b.level;
+        assert.ok(Math.abs(first-1.38)<1e-6);
+        run(hz);
+        assert.equal(b.level,first);
+        assert.match(nodes['.gauge span'].textContent,/^\d+ см$/);
+        b.press(1,8);run(hz*2);b.release(8);
+        assert.equal(b.level,4);
+        b.press(-1,9);run(hz*.6);b.release(9,true);
+        run(hz);
+        assert.ok(Math.abs(b.level-2.62)<1e-6);
+        b.press(-1,10);run(hz*2);b.release(10);
+        assert.equal(b.level,-1);
+        assert.deepEqual(earth.grades,before);
+    }
+});
+
+test('Короткое нажатие вверх полностью поднимает ковш, отменённое касание ничего не делает',()=>{
+    const {b,nodes,tick}=machine();
+    const up=nodes['.up'],down=nodes['.down'],event={pointerId:2,button:0,detail:1,stopPropagation(){}};
+    up.setPointerCapture=down.setPointerCapture=()=>{};
+    down.pointerdown(event);down.pointercancel(event);down.click(event);
+    assert.equal(b.level,-1);
+    down.pointerdown(event);
+    for(let i=0;i<22;i++)tick(1/30);
+    const held=b.level;
+    down.pointerup(event);down.lostpointercapture(event);down.click(event);
+    assert.ok(held>1);assert.equal(b.level,held);
+    up.pointerdown(event);up.pointerup(event);up.lostpointercapture(event);up.click(event);
+    assert.equal(b.level,-1);
+});
+
+test('На мелком срезе передний ковш сохраняет груз над впадиной, отвал по-прежнему засыпает её',()=>{
+    for(const blade of [false,true]){
+        const {b,tractor,earth,tick,o}=machine();
+        if(blade)tractor();
+        const pass=earth.bladePass;
+        let fills=0,cuts=0;
+        earth.bladePass=p=>{
+            assert.equal(p.fill,blade);
+            const r=pass(p);fills+=r.fill;cuts+=r.cut;
+            return r;
+        };
+        earth.dumpBlade(-11,61.5,.12,1.2);
+        earth.backhoeCut({x:-11,z:63,yaw:0,width:1,edge:0,travel:.15,capacity:1});
+        earth.bladeCommit(false);
+        b.lower(o);
+        for(let i=0;i<90;i++)tick(1/30,.03);
+        assert.ok(cuts>0);
+        if(blade)assert.ok(fills>0);
+        else {assert.equal(fills,0);assert.ok(Math.abs(b.carry-cuts)<1e-6);}
+    }
+});
+
+test('В карьере короткая кочка не оставляет резкую ступеньку на дне траншеи',()=>{
+    const {b,nodes,o,earth,tick}=machine((x,z)=>6+.23*Math.exp(-(((z-64.5)/.15)**2)));
+    const edges=[];
+    earth.bladePass=p=>{edges.push(p.edge);return {carry:0,cut:0};};
+    nodes['#quarry-toggle'].click();
+    for(let i=0;i<3;i++)b.lower(o);
+    for(let i=0;i<50;i++)tick(.05,.1);
+    assert.equal(edges.length,50);
+    for(let i=1;i<edges.length;i++)assert.ok(Math.abs(edges[i]-edges[i-1])<=.035001);
+    assert.ok(Math.abs(edges.at(-1)-5.7)<.001);
 });

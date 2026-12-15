@@ -667,6 +667,11 @@ function forestEarth(world){
         const free=Math.min(loose[k],work*2);
         return free+(work-free*.5)/hardness;
     }
+    // Долю последнего захвата считаем по рыхлому объёму. При одной
+    // глубине зубьев насыпь и нетронутый грунт занимают разное место.
+    function biteVolume(k,d){
+        return (d+Math.max(0,d-loose[k])*(SOIL.swell-1))*.25;
+    }
     function depthForRoom(k,volume){
         const room=Math.max(0,volume)*4;
         return Math.min(room,loose[k])+Math.max(0,room-loose[k])/SOIL.swell;
@@ -813,9 +818,9 @@ function forestEarth(world){
         let fraction=1;
         if(o.bucket){
             let volume=0;
-            for(const [k,,target] of lip){
-                const d=clamp(hk(k)-Math.max(target,floorAt(k,false)),0,travel*1.2);
-                volume+=(d+Math.max(0,d-loose[k])*(SOIL.swell-1))*.25;
+            for(const [k,soft,target] of lip){
+                const depth=hk(k)-Math.max(target,floorAt(k,false));
+                if(depth>.004)volume+=biteVolume(k,Math.min(depth,travel*1.2)*soft);
             }
             if(volume>0)fraction=clamp((hold-carry)/volume,0,1);
         }
@@ -827,7 +832,8 @@ function forestEarth(world){
                 // врезаются в плотную породу. Работа пропорциональна пути.
                 const work=travel*1.2;
                 const bite=quarry?quarryBite(k,work,hardness):work;
-                let d=Math.min(h-floor,bite)*soft*fraction;
+                let d=Math.min(h-floor,bite)*soft;
+                if(fraction<1)d=depthForRoom(k,biteVolume(k,d)*fraction);
                 if(!weights)d=Math.min(d,depthForRoom(k,hold-carry));
                 if(d<=1e-6)continue;
                 // В твёрдом слое меньше срез за тот же путь и больше
@@ -888,18 +894,27 @@ function forestEarth(world){
             }
         // Нормировка сохраняет суммарное усилие при повороте к сетке.
         const work=1.2*Math.min(travel,.15)*width*2;
-        for(const {k,w,depth} of lip){
+        let volume=0;
+        for(const tooth of lip){
+            const {k,w,depth}=tooth;
             if(!isFree(k)){blocked=true;continue;}
             const h=hk(k),floor=floorAt(k,true);
             if(h<=floor+.004){blocked=true;continue;}
             if(h<=edge+.004)continue;
             const hardness=layer(loose[k]-grades[k]).hardness;
-            const d=Math.min(depth,h-Math.max(edge,floor),quarryBite(k,work*w/sum,hardness),
-                depthForRoom(k,capacity-carry-cut));
+            const d=Math.min(depth,h-Math.max(edge,floor),quarryBite(k,work*w/sum,hardness));
             if(d<=1e-6)continue;
-            force+=cutForce(k,d,hardness);
-            cut+=cutAt(k,d);
-            if(carry+cut>=capacity)break;
+            tooth.d=d;tooth.hardness=hardness;
+            volume+=biteVolume(k,d);
+        }
+        // Последние литры набирают все зубья одновременно, иначе одна
+        // стенка траншеи каждый раз ниже другой из-за порядка обхода сетки.
+        const fraction=volume>0?Math.min(1,(capacity-carry)/volume):1;
+        for(const {k,d,hardness} of lip){
+            if(!d)continue;
+            const bite=fraction<1?depthForRoom(k,biteVolume(k,d)*fraction):d;
+            force+=cutForce(k,bite,hardness);
+            cut+=cutAt(k,bite);
         }
         return {cut,carry:Math.min(capacity,carry+cut),
             resistance:clamp(force/(work*strata[3].hardness),0,1),blocked:blocked&&!cut};
