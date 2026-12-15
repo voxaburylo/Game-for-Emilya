@@ -163,15 +163,13 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         linen.box(counter.w+.1,.08,.8,0,.96,counter.z);
         linen.box(counter.w-.1,.07,.74,0,.14,counter.z);
         function display(x,y,z,width,depth,n){
+            if(s==='shop')return; // Modelled produce is batched in city-interiors.js.
             const along=width>=depth,len=Math.max(width,depth);
             for(let i=0;i<n;i++){
                 const t=len*((i+.5)/n-.5),cx=x+(along?t:0),cz=z+(along?0:t);
                 if(s==='bakery'){
                     goods.add(new THREE.SphereGeometry(1,10,6).scale(.15,.088,.114),cx,y+.073,cz);
                     for(const dx of [-.055,.025])linen.box(.019,.013,.1,cx+dx,y+.157,cz,.45);
-                }else if(s==='shop'){
-                    (i%2?goods:fruit).add(new THREE.SphereGeometry(.11,10,6),cx,y+.1,cz);
-                    green.box(.016,.058,.016,cx,y+.22,cz);
                 }else{
                     // Glazed coffee cups, handles and saucers.
                     linen.add(new THREE.CylinderGeometry(.128,.116,.018,12),cx,y+.012,cz);

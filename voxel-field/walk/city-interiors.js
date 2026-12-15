@@ -247,39 +247,129 @@ function createCityInteriors(THREE,{details,tex,merger,shared}){
         }
     }
 
-    function preserves(b,x,y,z,color){
-        b.can(color,x,y+.128,z,.092,.25,.092);
-        b.can(cream,x,y+.128,z,.094,.092,.094);
-        b.can(gold,x,y+.264,z,.098,.032,.098);
-        b.can(color,x,y+.281,z,.07,.003,.07);
+    // Closed rings share vertices across the seam. Each profile is made once,
+    // then batched with the room, so a full crate costs no extra draw calls.
+    const forms=new Map();
+    function form(name,profile,lobes=0,depth=0,n=14){
+        if(forms.has(name))return forms.get(name);
+        const xyz=[],idx=[],shade=[];
+        for(let j=0;j<profile.length;j++){
+            const [r,y]=profile[j];
+            for(let i=0;i<n;i++){
+                const a=i*tau/n,g=lobes?Math.cos(a*lobes):0,radius=r*(1+g*depth);
+                xyz.push(radius*Math.cos(a),y,radius*Math.sin(a));
+                shade.push((.58+.48*y)*(1+g*depth));
+                if(j){
+                    const u=(j-1)*n+i,v=(j-1)*n+(i+1)%n;
+                    if(profile[j-1][0])idx.push(u,u+n,v);
+                    if(r)idx.push(v,u+n,v+n);
+                }
+            }
+        }
+        const shape=new THREE.BufferGeometry();
+        shape.setAttribute('position',new THREE.Float32BufferAttribute(xyz,3));
+        shape.setIndex(idx);shape.userData.shade=shade;
+        forms.set(name,shape);
+        return shape;
     }
-    function produce(b,a){
-        // Fill the open side of each cubby, and the crates on the top shelf.
+    function produceModels(){
+        const round=[[0,.01],[.45,.03],[.77,.14],[.94,.32],[1,.56],[.92,.79],[.68,.94],[.36,1],[0,.9]];
+        return [
+            ['Томаты',0xdc3420,form('tomato',round,5,.036,20),.11,.174],
+            ['Груши',0xb3cc35,form('pear',[[0,0],[.55,.03],[.9,.14],[1,.31],[.92,.48],[.63,.66],[.43,.85],[.28,.98],[0,1]]),.094,.237],
+            ['Тыквы',0xf8881d,form('pumpkin',round,8,.115,16),.108,.17],
+            ['Яблоки',0xc61e30,form('apple',[[0,.06],[.45,0],[.79,.18],[1,.55],[.96,.79],[.75,.96],[.42,1],[0,.84]],5,.035,15),.1,.195],
+            ['Баклажаны',0x633572,form('aubergine',[[0,0],[.58,.03],[.89,.12],[1,.28],[.84,.54],[.56,.79],[.44,.93],[0,1]]),.084,.264],
+            ['Перцы',0xf2b722,form('pepper',[[0,.08],[.64,.01],[.83,.12],[.92,.54],[1,.8],[.83,.97],[.53,1],[0,.85]],4,.109,16),.091,.205]
+        ];
+    }
+    const crops=produceModels();
+    const leaf=form('leaf',[[0,0],[.69,.24],[1,.49],[.7,.72],[0,1]],0,0,7);
+    function fruit(b,kind,x,y,z,angle,size=1){
+        const [,color,model,r,h]=crops[kind];
+        b.add(model,color,x,y,z,r*size,h*size,r*size,angle);
+        const tip=y+h*size*(kind===1||kind===4?.98:.92);
+        b.can(kind===1||kind===3?walnut:0x386829,x,tip+.018*size,z,.009*size,.057*size,.009*size,0,.16);
+        const calyx=kind===0||kind===4||kind===5;
+        for(let i=0;i<(calyx?5:1);i++){
+            const a=angle+i*tau/5;
+            b.add(leaf,i%2?0x34732c:0x579335,x,tip+.018*size,z,
+                (calyx?.019:.027)*size,.081*size,.009*size,a,calyx?1.67:1.07);
+        }
+    }
+    const jar=form('jar',[[0,0],[.84,0],[.96,.05],[1,.12],[1,.77],[.96,.86],[.77,.93],[.76,1],[0,1]]);
+    const bottle=form('bottle',[[0,0],[.84,0],[1,.055],[1,.58],[.93,.67],[.45,.79],[.38,.85],[.38,1],[0,1]],0,0,10);
+    function preserves(b,x,y,z,color){
+        b.add(jar,color,x,y,z,.092,.25,.092);
+        b.can(cream,x,y+.122,z,.094,.096,.094);
+        for(const v of [.084,.16])b.can(color,x,y+v,z,.095,.008,.095);
+        b.can(gold,x,y+.254,z,.083,.029,.083);
+        b.can(color,x,y+.269,z,.066,.004,.066);
+    }
+    function produce(b,a,tags){
         const dir=-Math.sign(a.x),top=a.h;
         for(let i=-1;i<=1;i++){
-            const z=a.z+i*a.d/3;
-            preserves(b,a.x+.229*dir,top*.265,z,[0xb74125,0x739732,0xe89429][i+1]);
-            b.box(0x99623b,a.x,top+.055,z,.55,.103,.54);
+            const z=a.z+i*a.d/3,kind=i+1+(a.z>0?3:0);
+            const color=crops[kind][1];
+            preserves(b,a.x+.19*dir,top*.265,z,color);
             for(const k of [-1,1]){
-                b.box(0xbb8045,a.x+.26*k,top+.132,z,.039,.137,.54);
-                b.box(walnut,a.x+.26*k,top+.144,z,.043,.023,.54);
-                b.box(0xb77641,a.x,top+.132,z+.25*k,.49,.136,.032);
+                const x=a.x+.136*dir,cz=z+k*.105,y=top*.508;
+                b.add(bottle,k===1?0x547330:0x983f20,x,y,cz,.068,.31,.068);
+                b.can(cream,x,y+.121,cz,.069,.081,.069);
+                b.can(gold,x,y+.306,cz,.032,.043,.032);
+                fruit(b,(kind+2)%6,x,top*.754,cz,i*2.4+k,.88);
             }
+            b.box(0x86502e,a.x,top+.026,z,.56,.052,.54);
+            for(const k of [-1,1]){
+                for(const h of [.078,.144]){
+                    b.box(h>.1?0xc38c52:0xb6763c,a.x+.263*k,top+h,z,.03,.052,.54);
+                    b.box(0xb77641,a.x,top+h,z+.255*k,.51,.052,.03);
+                }
+                for(const side of [-1,1]){
+                    b.box(walnut,a.x+.268*k,top+.11,z+side*.238,.038,.145,.044);
+                }
+            }
+            tags.push({x:a.x+dir*.293,y:top+.108,z,dir,kind});
             for(let j=0;j<5;j++){
-                const x=a.x+(j===4?0:j%2?.104:-.104),cz=z+(j===4?0:j>1?.11:-.11);
-                const y=top+(j===4?.314:.196);
-                b.bud([0x9eba39,0xe6a725,0xc13220][i+1],x,y,cz,.122,.114,.122,j);
-                b.bud(0x427b34,x+.022,y+.1,cz,.054,.019,.035,j,0,.43);
+                const x=a.x+(j===4?0:j%2?.112:-.112),cz=z+(j===4?0:j>1?.11:-.11);
+                const y=top+.052+(j===4?crops[kind][4]*.7:0);
+                fruit(b,kind,x,y,cz,j*2.4+i,.93+.06*Math.sin(j+kind));
             }
         }
     }
+    function labels(parent,tags){
+        const mat=material('market-labels',()=>new THREE.MeshLambertMaterial({
+            map:canvas(384,768,g=>{
+                for(let i=0;i<crops.length;i++){
+                    const y=128*i;
+                    g.fillStyle='#e3ac62';g.fillRect(0,y,384,128);
+                    g.fillStyle='#193b32';g.fillRect(6,y+6,372,116);
+                    g.fillStyle='#fff6dc';g.font='bold 64px Georgia,serif';g.textAlign='center';
+                    g.fillText(crops[i][0],192,y+84,338);
+                }
+            })
+        }));
+        const batch=merger();
+        for(const {x,y,z,dir,kind} of tags){
+            const plate=new THREE.PlaneGeometry(.382,.127),uv=plate.attributes.uv;
+            for(let i=0;i<uv.count;i++)uv.setY(i,(5-kind+uv.getY(i))/6);
+            batch.add(plate,x,y,z,dir*Math.PI/2);
+            plate.dispose();
+        }
+        batch.mesh(mat,parent);
+    }
     function backShelf(b,a,s){
-        // Three cubbies per tier. Keep the lower row for plated items.
+        // Center goods in each cubby; otherwise they intersect the dividers.
+        if(s==='shop')for(let i=-1;i<=1;i++){
+            preserves(b,a.x+i*a.w/3,a.h*.265,a.z+.05,crops[i+1][1]);
+        }
         for(const level of [.508,.754]){
             const y=a.h*level,z=a.z+.051;
             for(let i=-1;i<=1;i++){
                 const x=a.x+i*a.w/3;
-                if(s==='cafe'&&i===0){
+                if(s==='shop'&&level<.7){
+                    for(const k of [-1,1])fruit(b,i+1+(a.x>0?3:0),x+k*.126,y,z,k+i);
+                }else if(s==='cafe'&&i===0){
                     for(let j=0;j<4;j++)b.can(j%2?cream:0x487377,x,y+.026+j*.05,z,.137,.047,.137);
                 }else if(s==='bakery'&&level>.7){
                     b.box(0xb97b45,x,y+.065,z,.33,.13,.24);
@@ -339,6 +429,11 @@ function createCityInteriors(THREE,{details,tex,merger,shared}){
     }
     function furnish(o,plan,inside,sides){
         const layout=cityInteriorPlan(o,plan),b=details.batch();
+        const tags=[];
+        if(o.s==='shop'){
+            const till=plan.props[0];
+            for(let i=0;i<6;i++)fruit(b,i,till.w*((i+.5)*.56/6-.4),1.036,till.z,i,Math.min(1,till.w/3));
+        }
         const walls=sides.map(part=>wall(o,layout,part));
         rug(inside,b,layout.runner,o.s);
         till(b,plan.props[0],o.s);
@@ -350,10 +445,11 @@ function createCityInteriors(THREE,{details,tex,merger,shared}){
             if(a.model==='round_wooden_table_01')dining(b,a);
             if(a.model==='standing_chalkboard_01')board(inside,a,o.s);
             if(a.model==='wooden_display_shelves_01'){
-                if(a.d>a.w)produce(b,a);
+                if(a.d>a.w)produce(b,a,tags);
                 else backShelf(b,a,o.s);
             }
         }
+        if(tags.length)labels(inside,tags);
         b.finish(inside);
         return walls;
     }

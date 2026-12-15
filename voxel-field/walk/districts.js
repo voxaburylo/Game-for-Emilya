@@ -170,7 +170,13 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
                 const r=new T.Mesh(new T.BoxGeometry(w+.6,.8,dd+.6),roofT);r.position.set(m.position.x,y+b.h*1.6+.4,m.position.z);group.add(r);
             }
             const pts=P.samples.map(s=>new T.Vector3(s.x,(s.bridge?P.deckY:field.mapHeight(s.x,s.z))+.7,s.z));
-            group.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts),pts.length,1.6,4,false),new T.MeshStandardMaterial({color:0x5c5f63,roughness:.9})));
+            const streetM=new T.MeshStandardMaterial({color:0x5c5f63,roughness:.9});
+            group.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts),pts.length,1.6,4,false),streetM));
+            for(const r of P.live?.roads||[]){
+                if(r.kind!=='lane'||r.samples.length<2)continue;
+                const line=r.samples.map(s=>new T.Vector3(s.x,field.mapHeight(s.x,s.z)+.7,s.z));
+                group.add(new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(line),line.length,1.25,4,false),streetM));
+            }
             const dirtM=new T.MeshStandardMaterial({color:0xa98a5e,roughness:1});
             for(const r of P.dirt){
                 const dp=r.samples.filter((_,i)=>i%2===0||i===r.samples.length-1).map(s=>new T.Vector3(s.x,(s.bridge?s.y:field.mapHeight(s.x,s.z))+.6,s.z));
