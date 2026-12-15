@@ -251,8 +251,9 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         return g;
     }
     // A straight staircase up to the top of the walls, with a handrail on one side.
+    const stairTreads=13,stairRun=3.2;
     function buildStair(id){
-        const g=new THREE.Group(),n=13,h=wallHeight,run=3.2,w=.95,d=run/n;
+        const g=new THREE.Group(),n=stairTreads,h=wallHeight,run=stairRun,w=.95,d=run/n;
         const tread=id==='stair_white'?paint(0xf1eee6,.5):wood('oak_veneer_01',[1,1]),side=id==='stair_white'?paint(0xf7f5ef,.5):wood('dark_wood',[1,1]);
         for(let i=0;i<n;i++){const top=(i+1)*h/n;g.add(box(w,.05,d+.02,tread,0,top-.025,-run/2+d/2+i*d),box(w-.02,h/n,.02,side,0,top-h/n/2,-run/2+i*d));}
         const slope=Math.atan2(h,run),len=Math.hypot(h,run);
@@ -315,7 +316,9 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             else if(globalThis.furnitureBuilds?.[id])obj=await furnitureBuilds[id](THREE,{wood,paint,metal,glass,loader,tex:wood}); // furniture-extra.js
             else obj=(await loader.loadAsync('furniture/'+id+'/'+id+'.gltf')).scene;
             const wrap=new THREE.Group();wrap.add(obj);
-            if(!furnitureOpenings[id]){
+            // The stair's origin is the foot of the flight. Recentring on
+            // the rails/stringers would lift the treads above their supports.
+            if(!furnitureOpenings[id]&&!stairIds.includes(id)){
                 const b=new THREE.Box3().setFromObject(obj),c=b.getCenter(new THREE.Vector3());
                 obj.position.set(-c.x,-b.min.y,-c.z);
             }
@@ -338,11 +341,11 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     // Wall hangings sit just outside the wall, sometimes over a different floor.
     // Keep their support separate from item.wall, which cuts a door/window opening.
     const hangHeight=item=>curtainColors[item.id] ? .02 : Math.max(.9,1.55-item.size.y/2);
-    function hiddenByLevel(item){
-        if(!slice)return false;
-        if(item.wall)return item.wall.some(k=>slice.walls.has(k));
-        if(item.mount)return slice.walls.has(item.mount);
-        return slice.hidden.has(earth.foundationAt(item.x,item.z));
+    function hiddenByLevel(item,level=slice){
+        if(!level)return false;
+        if(item.wall)return item.wall.some(k=>level.walls.has(k));
+        if(item.mount)return level.walls.has(item.mount);
+        return level.hidden.has(earth.foundationAt(item.x,item.z));
     }
     function alignToWall(item){
         const wall=earth.walls.get(item.mount||item.wall[0]);
@@ -441,6 +444,9 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         item.valid=valid;
     }
     function pose(item){
+        if(stairIds.includes(item.id)){
+            item.treads=stairTreads;item.run=stairRun;item.rise=wallHeight*(item.sy||1);
+        }
         item.obj.position.set(item.x,item.y,item.z);item.obj.rotation.y=item.rot;item.obj.scale.y=item.sy||1;
     }
 
@@ -732,10 +738,10 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         placed=[];selected=null;await restoreAll();
     }
     // Что стоит на полу и мешает пройти (для общих столкновений collision.js):
-    // мебель, лестницы, перила. Ковры, парковка и ступеньки (по ним ходят) — нет.
+    // мебель и перила. Ковры, парковка, лестницы и ступеньки (по ним ходят) — нет.
     function solids(x0,z0,x1,z1,out){
         for(const o of placed){
-            const kind=kindOf(o.id);if((kind!=='free'&&kind!=='wallBack')||!o.size||o.size.y<.2||parkingIds.includes(o.id))continue;
+            const kind=kindOf(o.id);if((kind!=='free'&&kind!=='wallBack')||!o.size||o.size.y<.2||parkingIds.includes(o.id)||stairIds.includes(o.id))continue;
             const half=Math.max(o.size.x,o.size.z)/2;if(o.x+half<x0||o.x-half>x1||o.z+half<z0||o.z-half>z1)continue;
             // модель чуть меньше своей рамки (ножки, спинки), поэтому 0.9
             out.push({x:o.x,z:o.z,hw:Math.max(.08,o.size.x*.45),hd:Math.max(.08,o.size.z*.45),rot:o.rot||0,tag:'furniture'});
@@ -751,7 +757,8 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     function select(item){if(!placed.includes(item)||!item.obj.visible)return;selected=item;editing=true;shelf.hidden=true;showBar('selected',catalog.find(c=>c.id===item.id)?.name||item.id);}
     const nameOf=id=>catalog.find(c=>c.id===id)?.name||'';
     // Ступеньки у дома: по ним поднимаются (physics.js считает высоту каждой ступени).
-    const steps=()=>placed.filter(o=>o.size&&kindOf(o.id)==='steps');
+    const steps=()=>placed.filter(o=>o.size&&(kindOf(o.id)==='steps'||stairIds.includes(o.id)));
+    let transition=null,fade=null;
     const motions=new WeakMap();
     // Двери открываются сами, когда житель подходит (из правки ChatGPT 3c5febe).
     function door(item){
@@ -761,7 +768,16 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     }
     return {door,ready,reload,storage,tap,exit,solids,steps,pick,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
         // walls taken away by the builder close their door or window too
-        update(dt=0,walker,level=null){
+        update(dt=0,walker,level=null,next=null){
+            if(next!==transition){
+                fade?.clear();transition=next;
+                fade=next?floorFade():null;
+                if(next)for(const item of placed){
+                    if(item.obj&&hiddenByLevel(item,next.lower)&&!hiddenByLevel(item,next.upper))
+                        item.obj.traverse(o=>{if(o.isMesh)fade.add(o);});
+                }
+            }
+            if(next)fade.update(next.alpha);
             const changed=level!==slice;slice=level;
             // Cancel a move before updating visibility so its original is restored on the right floor.
             if(changed&&ghost&&((ghost.from&&hiddenByLevel(ghost.from))||(ghost.obj&&hiddenByLevel(ghost))))exit();

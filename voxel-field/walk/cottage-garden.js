@@ -377,7 +377,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     const pose=new THREE.Object3D();
     const V=(x,y,z)=>new THREE.Vector3(x,y,z);
     function geometryBuilder(){
-        const positions=[],colors=[],uv=[],indices=[];
+        const positions=[],colors=[],uv=[],indices=[],fades=[];
         return {
             point(p,color,u=0,v=0){
                 if(!pigments.has(color))pigments.set(color,new THREE.Color(color));
@@ -386,13 +386,29 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                 return colors.length/3-1;
             },
             tri(a,b,c){indices.push(a,b,c);},
-            quad(a,b,c,d){indices.push(a,b,c,a,c,d);this.quads=(this.quads||0)+1;},
+            quad(a,b,c,d){
+                if(this.fading){
+                    const last=fades.at(-1);
+                    if(last&&last.end===indices.length)last.end+=6;
+                    else fades.push({start:indices.length,end:indices.length+6});
+                }
+                indices.push(a,b,c,a,c,d);this.quads=(this.quads||0)+1;
+            },
             finish(){
                 const g=new THREE.BufferGeometry();
                 g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
                 g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
                 g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
                 g.setIndex(indices);g.computeVertexNormals();
+                if(fades.length){
+                    let offset=0;
+                    for(const range of fades){
+                        if(range.start>offset)g.addGroup(offset,range.start-offset,0);
+                        g.addGroup(range.start,range.end-range.start,1);
+                        offset=range.end;
+                    }
+                    if(offset<indices.length)g.addGroup(offset,indices.length-offset,0);
+                }
                 return g;
             },
         };
@@ -717,7 +733,15 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         }
         return key;
     }
-    let slice=null;
+    let slice=null,transition=null;
+    const fade=floorFade();
+    // Walls and slabs are batched by finish. Split only those draws
+    // containing the changing storey, for the duration of the fade.
+    function syncFade(mesh){
+        if(transition&&mesh.geometry.groups.length){
+            fade.add(mesh,true);fade.update(transition.alpha);
+        }
+    }
     function rebuildWalls(){
         for(const mesh of wallMeshes.values()){mesh.userData.sections=[];mesh.userData.faces=[];}
         const wallGeometry=new Map();
@@ -726,6 +750,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             if(slice?.walls.has(wallKey(w.x,w.z,w.axis)))continue;
             const keys=[w.material,...Object.values(w.cover||{}).filter(c=>decorWalls[c?.id]).map(c=>coverMesh(c.id))];
             const before=new Map(keys.map(k=>[k,builder(k).quads||0]));
+            const fading=transition?.lower.walls.has(wallKey(w.x,w.z,w.axis));
+            for(const key of keys)builder(key).fading=fading;
             layWall(builder(w.material),w,id=>builder(coverMesh(id)));
             wallMeshes.get(w.material).userData.sections.push(w);
             // Every quad is two triangles; remember which wall section owns each one.
@@ -733,7 +759,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         }
         for(const [id,mesh] of wallMeshes){
             const builder=wallGeometry.get(id);mesh.visible=!!builder;
-            mesh.geometry.dispose();mesh.geometry=builder?builder.finish():new THREE.BufferGeometry();
+            mesh.geometry.dispose();mesh.geometry=builder?builder.finish():new THREE.BufferGeometry();syncFade(mesh);
         }
     }
     function pickWall(ray,maxDistance){
@@ -788,6 +814,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     function layFoundation(layers,cell){
         const {sand}=layers,hasFloor=Object.hasOwn(floorMaterials,cell.floor);
         const slab=hasFloor?layers[cell.floor]:layers.slab,finish=foundationFinish(cell),wall=layers[finish];
+        const appearing=transition?.lower.hidden.has(cell);
+        slab.fading=appearing;
         const {x,z,deck}=cell;
         const corners=[[x-.5,z-.5],[x-.5,z+.5],[x+.5,z+.5],[x+.5,z-.5]];
         const decor=hasFloor&&cell.floor.startsWith('floor-')?decorFloors[cell.floor.slice(6)]:null;
@@ -807,10 +835,16 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                     const material=foundationFinish(neighbour),g=layers[material],k=foundationMaterials[material].scale;
                     const top=Math.min(deck+wallHeight,neighbour.deck);
                     const point=(u,v,h)=>g.point(V(u,h,v),0xffffff,(dx?v:u)*k,h*k);
+                    g.fading=appearing;
                     g.quad(point(bx,bz,top),point(bx,bz,deck),point(ax,az,deck),point(ax,az,top));
                 }
             }
             if(neighbour&&!slice?.hidden.has(neighbour)&&neighbour.deck>=deck-.01)continue;
+            // The face shared with the lower room was already visible
+            // before the upper floor appeared. Keep it opaque throughout.
+            const shared=appearing&&transition.lower.cells.has(neighbour)&&
+                transition.lower.walls.has(dx?wallKey(x+Number(dx<0),z,'z'):wallKey(x,z+Number(dz<0),'x'));
+            wall.fading=sand.fading=appearing&&!shared;
             for(let part=0;part<2;part++){
                 const u=ax+(bx-ax)*part/2,v=az+(bz-az)*part/2;
                 const w=u+(bx-ax)/2,t=v+(bz-az)/2;
@@ -994,13 +1028,20 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     function applyFoundation(foundation){
         foundationMeshes.forEach((mesh,i)=>{
             mesh.geometry.dispose();mesh.geometry=foundation[foundationLayers[i]].finish();
-            const lazy=mesh.material.userData.decorFloor;
-            if(lazy&&!mesh.material.map&&mesh.geometry.index?.count){mesh.material.map=decorTexture(THREE,lazy,'floor');mesh.material.needsUpdate=true;}
+            const material=Array.isArray(mesh.material)?mesh.material[0]:mesh.material;
+            const lazy=material.userData.decorFloor;
+            if(lazy&&!material.map&&mesh.geometry.index?.count){material.map=decorTexture(THREE,lazy,'floor');material.needsUpdate=true;}
+            syncFade(mesh);
             mesh.visible=mesh.geometry.index.count>0;
         });
     }
-    function setLevel(level){
-        if(slice===level)return;
+    function setLevel(level,next=null){
+        if(slice===level&&transition===next){
+            if(next)fade.update(next.alpha);
+            return;
+        }
+        if(transition)fade.clear();
+        transition=next;
         slice=level;
         // Only rebuild the slabs here. Ground, trees and crops did not change.
         const layers=Object.fromEntries(foundationLayers.map(key=>[key,geometryBuilder()]));
@@ -1008,7 +1049,10 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         applyFoundation(layers);
         rebuildWalls();return true;
     }
-    return {wallMaterial:id=>wallMeshes.get(id).material,pickFoundation,pickWall,pickWallRecord,refreshWalls:rebuildWalls,setLevel,update(x,z){
+    return {wallMaterial(id){
+        const m=wallMeshes.get(id).material;
+        return Array.isArray(m)?m[0]:m;
+    },pickFoundation,pickWall,pickWallRecord,refreshWalls:rebuildWalls,setLevel,update(x,z){
         if(revision!==earth.revision || Math.abs(x-gx)>3 || Math.abs(z-gz)>3){
             rebuild(x,z);revision=earth.revision;gx=x;gz=z;
         }

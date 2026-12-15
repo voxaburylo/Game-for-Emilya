@@ -147,3 +147,56 @@ test('В пролёте между этажами верх остаётся ск
     assert.equal(levels.update({...gap,z:-2}),null);
     assert.equal(levels.update(gap,false,true),null);
 });
+
+test('Во дворе открыт первый этаж, а склон рядом с домом не показывает второй',()=>{
+    const {levels,down,up,other}=setup();
+    const yard={x:0,z:-4,y:8.75};
+    const first=levels.play(yard,.03);
+    assert.ok(first.cells.has(down)&&first.hidden.has(up));
+    assert.equal(first.walls.size,4);
+    assert.ok(!first.hidden.has(other));
+    assert.equal(levels.play(player,.03),first);
+    assert.equal(levels.play({...yard,x:6},.03).cells.has(other),true);
+    assert.equal(levels.play({...yard,z:-40},.03),null);
+    levels.update(player,true);levels.choose(1);
+    assert.equal(levels.play(yard,.03),first);
+    assert.equal(levels.focus,null);
+});
+
+test('Плавный переход на лестнице обратим и не мигает возле порога',()=>{
+    for(const hz of [15,30,60]){
+        const {levels}=setup();
+        const frame=y=>levels.play({...player,y},1/hz);
+        frame(6);
+        assert.equal(frame(7.4).index,0);
+        assert.equal(frame(7.9).index,1);
+        const a=levels.transition.alpha;
+        frame(7.55);
+        const b=levels.transition.alpha;
+        assert.ok(a>0&&a<b&&b<1);
+        frame(6.9);assert.ok(levels.transition.alpha<b);
+        for(let i=0;i<hz;i++)frame(6);
+        assert.equal(levels.transition,null);
+        assert.equal(frame(6).index,0);
+        for(let i=0;i<hz;i++)frame(8.5);
+        assert.equal(levels.transition,null);
+        assert.equal(frame(8.5).index,1);
+        frame(6);
+        levels.update(player,true);
+        assert.equal(levels.transition,null);
+    }
+});
+
+test('Временная прозрачность не изменяет материал других стен и предметов',()=>{
+    const {ctx}=setup(),fade=ctx.floorFade();
+    const base=new THREE.MeshLambertMaterial({opacity:.8});
+    const mixed={material:base},prop={material:[base]};
+    fade.add(mixed,true);fade.add(prop);fade.update(.25);
+    assert.equal(mixed.material[0],base);
+    assert.equal(mixed.material[1],prop.material[0]);
+    assert.equal(mixed.material[1].opacity,.2);
+    assert.equal(base.opacity,.8);
+    fade.clear();
+    assert.equal(mixed.material,base);
+    assert.equal(prop.material[0],base);
+});

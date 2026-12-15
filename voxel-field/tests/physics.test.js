@@ -47,3 +47,16 @@ test('телепорт сразу после приземления восста
     assert.equal(state.recover,0);
     assert.equal(body.pace,1);
 });
+
+test('Внутренняя лестница проходима в обоих направлениях без карабканья',()=>{
+    const stair={x:0,z:0,y:5,treads:13,rise:2.6,size:{x:1.05,z:3.2},rot:Math.PI/2};
+    const body=ctx.createBodyPhysics({floor:x=>x>1.6?7.6:5,steps:()=>[stair]});
+    for(let j=0;j<13;j++){
+        const x=-1.6+(j+.5)*3.2/13;
+        assert.ok(Math.abs(body.support(x,0)-(5+.2*(j+1)))<.001);
+    }
+    for(const direction of [1,-1])for(let i=0;i<36;i++){
+        const x=(i-18)*.1*direction;
+        assert.equal(body.reach(x,0,x+.1*direction,0,body.support(x,0)),'walk');
+    }
+});

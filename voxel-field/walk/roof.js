@@ -102,6 +102,7 @@ function cottageLevels(earth){
             current=disabled?null:standingAt(resident);
             return current;
         }
+        active=transition=null;
         // In build mode the camera locates the house, not the active storey.
         current=byCell.get(earth.foundationAt(p.x,p.z))||null;
         if(!current){
@@ -116,11 +117,88 @@ function cottageLevels(earth){
         const standing=standingAt(resident);
         return standing?.home===current.home?standing:current.floors[0];
     }
+    // Walking in the yard should give the same cutaway as standing just
+    // inside the door. Cache the nearest house per tile, never per frame.
+    let yard=null,lastTile='',active=null,transition=null;
+    function play(p,dt,groundOnly=false){
+        const standing=update(p,false,groundOnly);
+        const tile=signature+'/'+Math.round(p.x)+','+Math.round(p.z);
+        if(tile!==lastTile){
+            lastTile=tile;
+            let best=22*22;
+            yard=null;
+            for(const [c,f] of byCell){
+                const distance=(p.x-c.x)**2+(p.z-c.z)**2;
+                if(distance<best){best=distance;yard=f.floors[0];}
+            }
+        }
+        let target=standing||yard;
+        if(!target){active=transition=null;return null;}
+        // The resident can already be well above the lower slab while
+        // walking up a staircase. Never promote a bystander on a hillside.
+        if(!groundOnly){
+            for(const f of target.floors){
+                if(f.index<=target.index)continue;
+                const below=f.floors[f.index-1];
+                const fraction=(p.y-below.y)/(f.y-below.y);
+                if(fraction<(active===f ? .48 : .64)||fraction>1.12)continue;
+                if(standing===below||(!standing&&earth.foundationAt(p.x,p.z)==null&&
+                    gaps.has(Math.round(p.x)+','+Math.round(p.z))))target=f;
+            }
+        }
+        if(!active||active.home!==target.home||groundOnly){
+            active=target;transition=null;
+        }else if(active!==target){
+            const up=target.index>active.index;
+            const lower=up?active:target,upper=up?target:active;
+            if(transition?.lower!==lower||transition.upper!==upper)
+                transition={lower,upper,t:up?0:1,alpha:up?0:1};
+            active=target;
+        }
+        if(transition){
+            const f=transition;
+            f.t=Math.max(0,Math.min(1,f.t+(active===f.upper?1:-1)*dt/.38));
+            f.alpha=f.t*f.t*(3-2*f.t);
+            if(f.t===0||f.t===1)transition=null;
+        }
+        return transition?.upper||active;
+    }
     function choose(i){
         manual=current?.floors[i]||null;
         return manual;
     }
-    return {update,choose,get focus(){return manual;},get nearby(){return current?.floors||null;}};
+    return {update,play,choose,get transition(){return transition;},get focus(){return manual;},get nearby(){return current?.floors||null;}};
+}
+
+// Use temporary copies: the same material may also be on the ground
+// floor, on another house or on the original furniture model.
+function floorFade(){
+    const originals=new Map(),copies=new Map();
+    function translucent(m){
+        if(!copies.has(m)){
+            const copy=m.clone();
+            copy.onBeforeCompile=m.onBeforeCompile;
+            copy.customProgramCacheKey=m.customProgramCacheKey;
+            copy.transparent=true;copy.depthWrite=false;
+            copies.set(m,copy);
+        }
+        return copies.get(m);
+    }
+    function add(mesh,partial=false){
+        if(originals.has(mesh))return;
+        const m=mesh.material;
+        originals.set(mesh,m);
+        mesh.material=partial?[m,translucent(m)]:Array.isArray(m)?m.map(translucent):translucent(m);
+    }
+    function update(alpha){
+        for(const [m,copy] of copies)copy.opacity=m.opacity*alpha;
+    }
+    function clear(){
+        for(const [mesh,m] of originals)mesh.material=m;
+        for(const copy of copies.values())copy.dispose();
+        copies.clear();originals.clear();
+    }
+    return {add,update,clear};
 }
 
 function createRoofs(THREE,scene,earth){

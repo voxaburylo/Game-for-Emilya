@@ -1681,8 +1681,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     }
     paintCamPanel();
     // Вид дома (просьба 14.12.2026).
-    // Игра: житель в доме — крыши нет, стены со стороны камеры опущены (полуоткрытая комната)
-    //   только на его этаже; верхние этажи спрятаны, нижние стоят закрытыми.
+    // Игра: ближайший дом во дворе и внутри — крыши нет, стены со стороны камеры опущены (полуоткрытая комната)
+    //   на всех видимых этажах. В стройке разрез ограничен выбранным этажом.
     // Стройка: в окне стройки кнопки «1 этаж», «2 этаж»…, «Крыша». Других кнопок на экране нет.
     const levels=cottageLevels(earth);
     let buildPick=0;
@@ -1721,11 +1721,11 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         }
         levelKey='';
     };
-    function updateWallView(){
+    function updateWallView(dt){
         const building=globalThis.roofAway||!document.querySelector('#landscape-menu').hidden||document.querySelector('#build-bar')?.hidden===false||panelOpen();
         const p=building&&freeCam?camFocus:resident.position;
         const disabled=!!(tractor.driving||ride.riding||globalThis.FishingGame?.open_);
-        let level=levels.update(p,building,disabled,resident.position);
+        let level=building?levels.update(p,true,disabled,resident.position):levels.play(p,dt,disabled);
         const home=level?.home;
         const hasRoof=!!(building&&home&&roofs.hasFor(home));
         const roofMode=buildPick==='roof'&&levels.focus&&hasRoof;
@@ -1743,13 +1743,14 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             const alongX=w.axis==='x',plane=alongX?w.z-.5:w.x-.5,cam=alongX?camera.position.z:camera.position.x;
             const side=cam>plane?-1:0;
             const far=alongX?earth.foundationAt(w.x,w.z+side):earth.foundationAt(w.x+side,w.z);
-            if(!level.cells.has(far)||Math.abs(far.deck-w.deck)>.01)continue;
+            const cut=building?level.cells.has(far):level.home.has(far)&&!level.hidden.has(far);
+            if(!cut||Math.abs(far.deck-w.deck)>.01)continue;
             low.add(key);
         }
         // A rebuilt house can have exactly the same floor number and camera-facing
         // edges. Always hand off the new sets of hidden walls and foundation cells.
         const signature=[...low].join('|');
-        if(!cottage.setLevel(level)&&signature!==wallSignature)cottage.refreshWalls();
+        if(!cottage.setLevel(level,levels.transition)&&signature!==wallSignature)cottage.refreshWalls();
         wallSignature=signature;
         currentLevel=level;
     }
@@ -2521,8 +2522,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         camera.lookAt(armFocus.x+Math.sin(fishHeading)*ahead,focusHeight+(freeCam?.6:1.4)-viewBlend*.48,armFocus.z+Math.cos(fishHeading)*ahead);
         camera.updateMatrixWorld();
         // Resolve visibility once, using this frame's resident and camera.
-        updateWallView();
-        furniture.update(dt,resident.position,currentLevel);
+        updateWallView(dt);
+        furniture.update(dt,resident.position,currentLevel,levels.transition);
         roofs.update(currentLevel?.home);
         // Lambert's vViewPosition points back towards the eye.
         sightTarget.value.set(fc.x,fc.y+1.02,fc.z).applyMatrix4(camera.matrixWorldInverse).negate();

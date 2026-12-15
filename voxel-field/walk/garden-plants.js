@@ -386,17 +386,19 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true)
         return g.finish();
     }
 
-    function instanced(geometry,capacity,grass=false) {
+    function instanced(geometry,capacity,grass=false,cane=false) {
         const material=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
         material.onBeforeCompile=shader=>{
-            fieldWind.bend(shader,grass?'.42*position.y*position.y':'.13*position.y*position.y');
+            // Rooted canes sway in the wind. The walker's radial impulse
+            // flips sign as the resident crosses a stem and is only for soft foliage.
+            fieldWind.bend(shader,grass?'.42*position.y*position.y':cane?'.075*position.y*position.y':'.13*position.y*position.y',!cane);
             if(grass){
                 shader.uniforms.gardenEye=center;
                 shader.vertexShader='uniform vec2 gardenEye;\n'+shader.vertexShader.replace('#include <project_vertex>',
                     'transformed*=1.-smoothstep('+String(reach-2)+'.0,'+String(reach)+'.0,length(instanceMatrix[3].xz-gardenEye));\n#include <project_vertex>');
             }
         };
-        material.customProgramCacheKey=()=>grass?'meadow-blades':'garden-crops';
+        material.customProgramCacheKey=()=>grass?'meadow-blades':cane?'garden-canes':'garden-crops';
         const mesh=new THREE.InstancedMesh(geometry,material,capacity);
         mesh.count=0;mesh.frustumCulled=false;
         mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -422,7 +424,7 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true)
     }
     // Only the nearest fruiting canes need full geometry. Reuse the atlas for
     // distant or very dense rows. Allocate a stage only on its first use.
-    const caneBudget=low?12:20,canes=[];
+    const caneBudget=low?12:20,canes=[],detailedCanes=new Set();
     // Most distant vegetables share the atlas. Its sunflower has a baked-in
     // white fringe, so dense and distant sunflower rows share a light mesh.
     const vegBudget=low?20:32,vegetables=new Map();
@@ -542,7 +544,18 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true)
         nearby.sort((a,b)=>a[0]-b[0]);
         for(const mesh of growingMeshes)mesh.count=0;
         mature.count=0;
-        let detailed=0,vegCount=0;
+        // Prefer an existing 3D bush near the budget/distance boundary.
+        // Walking back and forth by a few centimetres must not swap it for a card.
+        const candidates=[];
+        for(const [d2,bed] of nearby){
+            if(bed.crop!=='raspberry'||!bed.covered&&!bed.planted)continue;
+            const distance=Math.sqrt(d2)-(detailedCanes.has(bed)?1.5:0);
+            if(distance<11)candidates.push({bed,distance});
+        }
+        candidates.sort((a,b)=>a.distance-b.distance);
+        detailedCanes.clear();
+        for(const c of candidates.slice(0,caneBudget))detailedCanes.add(c.bed);
+        let vegCount=0;
         const now=Date.now();
         let n=0,germinating=false;
         for(const [distance2,bed] of nearby){
@@ -551,14 +564,13 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true)
             const age=earth.growth(bed,now),shoot=gardenShoot(bed,age,now);
             if(!shoot)continue;
             const spec=gardenCrops[bed.crop];
-            const bramble=bed.crop==='raspberry'&&distance2<121&&detailed<caneBudget;
+            const bramble=detailedCanes.has(bed);
             if(bramble){
                 if(!canes[shoot.stage]){
-                    const cane=instanced(raspberryGeometry(shoot.stage),caneBudget);
+                    const cane=instanced(raspberryGeometry(shoot.stage),caneBudget,false,true);
                     cane.material.emissive.setHex(0x0b1003);
                     canes[shoot.stage]=cane;growingMeshes.push(cane);
                 }
-                detailed++;
             }
             const detailedVeg=!spec.regrows&&spec.view!==undefined&&shoot.stage>0&&
                 distance2<100&&vegCount<vegBudget;

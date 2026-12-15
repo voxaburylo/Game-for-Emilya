@@ -70,3 +70,16 @@ test('Кнопка сбора, рука, карта и инвентарь зап
     assert.ok(source('../ui/interface.css').includes('../walk/'+url));
     for(const f of ['life-hud.js','garden-plants.js','walk.js'])assert.ok(source(f).includes('harvestImage('));
 });
+
+test('Ветер гнёт побеги, но проход через центр куста не подбрасывает ягоды',()=>{
+    const p=plot();p.add(0,0);
+    const [canes]=p.draw();
+    const shader={vertexShader:'#include <begin_vertex>',uniforms:{}};
+    canes.material.onBeforeCompile(shader);
+    assert.match(shader.vertexShader,/wind=airAt/);
+    assert.doesNotMatch(shader.vertexShader,/away=.*fieldWalker/);
+    assert.notEqual(canes.material.customProgramCacheKey(),'garden-crops');
+    assert.equal(p.draw(11.2)[0],canes);
+    assert.notEqual(p.draw(13)[0],canes);
+    assert.equal(p.draw(10)[0],canes);
+});

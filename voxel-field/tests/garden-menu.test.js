@@ -19,14 +19,14 @@ function menu(){
         const b={x,z,crop:age?'tomato':null,planted:now-age*1000,covered:age?now-age*1000:0};
         beds.set(x+','+z,b);return b;
     };
-    const earth={family:{coins:100,tools:{spade:true}},level:()=>3,bedAt:(x,z)=>beds.get(x+','+z),
+    const earth={beds,workProgress:()=>0,family:{coins:100,tools:{spade:true}},level:()=>3,bedAt:(x,z)=>beds.get(x+','+z),
         pileAt(){},treeAt(){},foundationAt(){},growth:b=>(now-b.planted)/60000,waterWait:b=>b.wait||0,
         fillBeds:items=>calls.push(['fill',...items])};
-    const ctx={document:{getElementById:find,createElement:element,addEventListener(){},
+    const ctx={innerWidth:390,innerHeight:844,harvestImage:crop=>crop,gardenContract:{cells:3,pay:5},document:{getElementById:find,createElement:element,addEventListener(){},
             querySelector:q=>q.includes('data-open')?element():null},
         landOwns:(x,z)=>!foreign.has(x+','+z),ResidentChoice:{selected:'mark',portrait:()=>''},gardenSoundEnabled:false,
         logSale:4,handTools:{},foodStock:{},wildGoods:{},farmGoods:{},fishStock:{},
-        gardenCrops:{tomato:{name:'Томат',price:5}},cropSeconds:()=>60,
+        gardenCrops:{raspberry:{name:'Малина',price:12},tomato:{name:'Томат',price:5}},cropSeconds:()=>60,
         objectActs:{water:items=>calls.push(['water',...items])}};
     const garden={selectArea:tool=>calls.push(['area',tool]),startAt:(p,tool)=>calls.push(['one',tool])};
     const hud=vm.runInNewContext(source+'\nlifeHud',ctx)(earth,garden,()=>{});
@@ -36,7 +36,7 @@ function menu(){
         const b=button(label);
         assert.ok(b&&!b.disabled,label);b.onclick();
     }
-    return {put,foreign,calls,click,button,labels:()=>buttons().map(b=>b.children[0]),find,
+    return {update:hud.update,put,foreign,calls,click,button,labels:()=>buttons().map(b=>b.children[0]),find,
         open:b=>hud.open(b,{clientX:180,clientY:450})};
 }
 
@@ -83,4 +83,18 @@ test('После остановки полива показываются тол
     m.open(a);assert.equal(m.button('Полить весь огород'),undefined);
     m.click('Засыпать весь огород');m.click('Оставить');assert.equal(m.calls.length,0);
     m.click('Засыпать грядку');m.click('Да, засыпать');assert.deepEqual(m.calls.pop(),['fill',a]);
+});
+
+test('Соседние значки сбора не меняются местами при шаге через середину ряда',()=>{
+    const m=menu(),a=m.put(0,2,100),b=m.put(1,2,100);
+    a.crop=b.crop='raspberry';
+    const project=bed=>({x:100+bed.x*34,y:150});
+    for(const [i,x] of [.4,.6,1,.35].entries()){
+        m.update(i*1500,{x,z:0},project);
+        const visible=m.find('harvest-pins').children.filter(e=>!e.hidden);
+        assert.equal(visible.length,1);
+        assert.equal(visible[0].style.left,'100px');
+    }
+    m.find('harvest-pins').children.find(e=>!e.hidden).onclick();
+    assert.deepEqual(m.calls.pop(),['one','harvest']);
 });
