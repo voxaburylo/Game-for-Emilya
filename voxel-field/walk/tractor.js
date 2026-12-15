@@ -974,6 +974,7 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
   border:3px solid #fff;background:#2f7a52;color:#fff;display:grid;place-items:center;box-shadow:0 4px 14px #0005;cursor:pointer;
   touch-action:manipulation;transition:transform .12s}
 .tractor-pin.soft{background:#fbfaf3;color:#24302a;border-color:#2f7a52}
+body:not(.driving) .tractor-pin{transition:none}
 .tractor-pin svg{width:34px;height:34px}
 /* На крутом съезде значок у кабины перекрывал ковш и край выемки.
    У JCB выход всегда находится под кнопкой меню. */
@@ -1261,10 +1262,49 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             b.className='tractor-pin'+(a.main?' main':'')+(a.soft?' soft':'')+(a.fixed?' loader-exit':'');});
         placePins();
     }
+    // Пешком оставляем свободными джойстик и кнопки игры. Измеряем только при
+    // изменении размеров интерфейса, а не на каждом кадре поворота камеры.
+    let obstacles=[],watchHUD,measuredWidth,measuredHeight;
+    function measureHUD(){
+        const elements=document.querySelectorAll('#family-bar,#design,#life-menu>summary,#hud-activity,#hint,#pad,#goals-toggle,#hero-toggle,#ride-bar,#act-status');
+        if(!watchHUD&&typeof ResizeObserver!=='undefined'){
+            watchHUD=new ResizeObserver(()=>{measuredWidth=0;if(pins.length&&!driving)placePins();});
+            for(const el of elements)watchHUD.observe(el);
+        }
+        obstacles=[];
+        for(const el of elements){
+            const r=el.getBoundingClientRect();
+            if(r.width&&r.height)obstacles.push(r);
+        }
+        measuredWidth=innerWidth;measuredHeight=innerHeight;
+    }
+    // Круг диаметром 58 px и зазор 5 px. Ближайшее свободное место —
+    // исходная точка либо проекция на край/угол одной из занятых областей.
+    function freeSpot(x,y,blocks){
+        const gap=34;
+        const free=(u,v)=>!blocks.some(r=>u>r.left-gap&&u<r.right+gap&&v>r.top-gap&&v<r.bottom+gap);
+        if(free(x,y))return {x,y};
+        const xs=[x],ys=[y];
+        for(const r of blocks){
+            xs.push(r.left-gap,r.right+gap);
+            ys.push(r.top-gap,r.bottom+gap);
+        }
+        let best=Infinity,spot={x,y};
+        for(const u of xs)for(const v of ys){
+            if(u<gap||u>innerWidth-gap||v<gap||v>innerHeight-gap)continue;
+            const d=(x-u)**2+(y-v)**2;
+            if(d<best&&free(u,v)){best=d;spot={x:u,y:v};}
+        }
+        return spot;
+    }
     // Значки висят над нужным местом машины: каждый кадр переводим точку мира в точку экрана.
     const pinV=new THREE.Vector3();
     function placePins(){
         const cam=api?.camera;
+        if(!pins.length)return;
+        const onFoot=cam&&!driving;
+        if(onFoot&&(measuredWidth!==innerWidth||measuredHeight!==innerHeight))measureHUD();
+        const blocks=onFoot?obstacles.slice():null;
         for(let i=0;i<pins.length;i++){
             const b=pins[i],a=actions[i];
             if(a?.fixed){b.hidden=false;b.style.transform='';continue;}
@@ -1272,7 +1312,11 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             a.at(pinV);pinV.project(cam);
             const off=pinV.z>1||Math.abs(pinV.x)>1.05||Math.abs(pinV.y)>1.05;
             b.hidden=off;if(off)continue;
-            const x=Math.max(34,Math.min(innerWidth-34,(pinV.x+1)/2*innerWidth)),y=Math.max(90,Math.min(innerHeight-90,(1-pinV.y)/2*innerHeight));
+            let x=Math.max(34,Math.min(innerWidth-34,(pinV.x+1)/2*innerWidth)),y=Math.max(90,Math.min(innerHeight-90,(1-pinV.y)/2*innerHeight));
+            if(onFoot){
+                ({x,y}=freeSpot(x,y,blocks));
+                blocks.push({left:x-29,right:x+29,top:y-29,bottom:y+29});
+            }
             b.style.transform=`translate(${x.toFixed(1)}px,${y.toFixed(1)}px)`;
         }
     }

@@ -405,7 +405,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
 
     // ---------- меню ----------
     const css=document.createElement('style');css.textContent=`
-    #object-acts{position:fixed;z-index:12;display:flex;flex-direction:column;gap:6px;transform:translate(-50%,-100%);pointer-events:auto;
+    #object-acts{position:fixed;z-index:12;display:flex;flex-direction:column;gap:6px;pointer-events:auto;
       font:600 15px/1.2 var(--ui-font,system-ui);max-width:min(260px,calc(100vw - 20px))}
     #object-acts h3{margin:0 0 2px;padding:4px 12px;font:800 13px/1.2 var(--ui-font,system-ui);color:#fff;text-shadow:0 1px 3px #000a;text-align:center}
     #object-acts button{display:flex;align-items:center;gap:8px;min-height:42px;padding:8px 16px 8px 10px;border-radius:999px;
@@ -428,7 +428,13 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     status.innerHTML='<span></span><i><s></s></i><button type="button">Встать</button>';
     document.body.append(status);
     status.querySelector('button').onclick=()=>act?.rest?finish():cancel();
-    function closeMenu(){menu?.remove();menu=null;menuItem=null;}
+    let stopLayout;
+    function closeMenu(){
+        stopLayout?.();stopLayout=null;
+        menu?.remove();menu=null;menuItem=null;
+    }
+    document.addEventListener('pointerdown',e=>{if(menu&&!menu.contains(e.target))closeMenu();},true);
+    document.addEventListener('keydown',e=>{if(menu&&e.key==='Escape')closeMenu();});
     function openMenu(item,x,y){
         const opts=options(item);
         showMenu(item.name,[...opts,{icon:'✋',label:'Переставить',ghost:true,fn:()=>furniture.select(item)}],x,y);
@@ -449,9 +455,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             b.onclick=e=>{e.stopPropagation();closeMenu();o.fn();};menu.append(b);
         });
         document.body.append(menu);
-        const r=menu.getBoundingClientRect();
-        menu.style.left=Math.max(r.width/2+8,Math.min(innerWidth-r.width/2-8,x))+'px';
-        menu.style.top=Math.max(r.height+8,Math.min(innerHeight-60,y-14))+'px';
+        stopLayout=placeWalkPopup(menu,x,y);
     }
 
     // ---------- ход действия ----------

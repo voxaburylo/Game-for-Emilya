@@ -145,6 +145,8 @@
             if(!p.dataset.khSay){p.dataset.khSay='1';p.addEventListener('click',e=>{speak(p.textContent,true);});}
         }
     }
+    const goalsPanel=document.getElementById('goals-panel');
+    if(goalsPanel)new MutationObserver(onQuests).observe(goalsPanel,{attributes:true,attributeFilter:['hidden']});
     let queued=false;
     const run=()=>{queued=false;try{voiceTile();onToast();onGoal();onQuests();}catch(e){console.warn('kid-hints',e);}};
     new MutationObserver(()=>{if(!queued){queued=true;requestAnimationFrame(run);}}).observe(document.body,{childList:true,subtree:true,characterData:true});

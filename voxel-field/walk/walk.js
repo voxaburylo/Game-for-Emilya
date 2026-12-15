@@ -143,29 +143,55 @@ function bindZoom(canvas,change){
     document.querySelector('#zoom-out').onclick=()=>change(1.2);
 }
 
+// Настройки устройства общие для обоих видов. Сохранение мира не меняем.
+function bindCameraSettings(){
+    const speed=document.querySelector('#camera-speed'),follow=document.querySelector('#camera-follow');
+    const key='riverside.camera.v1',rates={slow:.7,normal:1,fast:1.4};
+    try{
+        const saved=JSON.parse(localStorage.getItem(key));
+        if(typeof rates[saved?.speed]==='number')speed.value=saved.speed;
+        follow.checked=saved?.follow!==false;
+    }catch{} // Настройки доступны и при запрете хранилища.
+    const prefs={speed:rates[speed.value],follow:follow.checked};
+    speed.onchange=follow.onchange=()=>{
+        prefs.speed=rates[speed.value];
+        prefs.follow=follow.checked;
+        try{localStorage.setItem(key,JSON.stringify({speed:speed.value,follow:prefs.follow}));}catch{}
+    };
+    return prefs;
+}
+
 function movePlotBadge(e){
     const badge=document.querySelector('#plot-size');
     badge.style.left=clamp(e.clientX+12,8,host.clientWidth-78)+'px';
     badge.style.top=clamp(e.clientY-41,8,host.clientHeight-36)+'px';
 }
 
+// В обоих видах положительный угол направляет взгляд влево.
+// Меняем знак только у смещения по экрану, сохраняя вращение двух пальцев.
+function swipeTurn(dx,twist=0){
+    return twist-dx*.005;
+}
+
 // Keep the steering axes fixed for a continuous walk. Otherwise a sideways
 // stick would steer in circles as the camera turned toward the character.
-function walkingCamera(){
+function walkingCamera(prefs){
     let basis=null,delay=0;
-    function pause(){basis=null;delay=1.1;}
+    function hold(turn=0){if(basis!==null)basis+=turn;delay=1.1;}
+    function pause(){basis=null;hold();}
     function update(yaw,stepX,stepZ,dt,touching){
-        if(touching)pause();
-        if(delay>0){delay=Math.max(0,delay-dt);return yaw;}
         const distance=Math.hypot(stepX,stepZ);
-        if(distance<=dt*.12){basis=null;return yaw;}
+        if(distance<=dt*.12)basis=null;
+        if(touching)hold();
+        if(delay>0){delay=Math.max(0,delay-dt);return yaw;}
+        if(!prefs.follow||distance<=dt*.12)return yaw;
         basis??=yaw;
         // The sideways component is continuous even directly behind the camera.
         const side=(stepX*Math.cos(basis)-stepZ*Math.sin(basis))/distance;
         const target=basis+.40*side;
         return yaw+(target-yaw)*(-Math.expm1(-dt*1.45));
     }
-    return {update,pause,heading:yaw=>basis??yaw};
+    return {update,pause,hold,heading:yaw=>basis??yaw};
 }
 
 // В карьере между камерой и водителем бывает высокий край, даже когда сама
@@ -197,18 +223,22 @@ function quarryCamera(ground){
 // заходит ему за спину. Боком (стрейф) и к камере она не крутится, чтобы не
 // «гоняться» за жителем. После свайпа ждёт немного и только потом подстраивается.
 // Чем быстрее движение (бег, велосипед), тем охотнее поворот.
-function chaseCamera(){
+function chaseCamera(prefs){
     // Freeze the control axes for one uninterrupted stride. Feeding the
     // automatic yaw back into a held diagonal stick steers in a circle.
     let delay=0,lean=0,basis=null;
-    function pause(){delay=1.4;lean=0;basis=null;}
+    // Удержание обзора не меняет курс. Сворачиваем только на угол самого свайпа.
+    function hold(turn=0){if(basis!==null)basis+=turn;delay=1.4;lean=0;}
+    function pause(){basis=null;hold();}
     function update(yaw,stepX,stepZ,dt,touching){
-        if(touching)pause();
-        if(delay>0){delay=Math.max(0,delay-dt);return yaw;}
         const distance=Math.hypot(stepX,stepZ),speed=dt?distance/dt:0;
+        if(speed<=.3)basis=null;
+        if(touching)hold();
+        if(delay>0){delay=Math.max(0,delay-dt);return yaw;}
+        if(!prefs.follow)return yaw;
         // Плавно включаемся: стоит — 0, идёт — до 1 за ~0.6 с.
         lean+=((speed>.3?1:0)-lean)*(-Math.expm1(-dt*(speed>.3?1.8:6)));
-        if(speed<=.3){basis=null;return yaw;}
+        if(speed<=.3)return yaw;
         basis??=yaw;
         const forward=stepX*Math.sin(basis)+stepZ*Math.cos(basis);
         const side=stepX*Math.cos(basis)-stepZ*Math.sin(basis);
@@ -217,7 +247,7 @@ function chaseCamera(){
         const rate=.9*facing*lean*Math.min(1.6,.55+speed/3.2);
         return yaw+(target-yaw)*(-Math.expm1(-dt*rate));
     }
-    return {update,pause,heading:yaw=>basis??yaw};
+    return {update,pause,hold,heading:yaw=>basis??yaw};
 }
 
 // Once two contacts meet, the whole gesture belongs to the camera until
@@ -225,33 +255,44 @@ function chaseCamera(){
 function bindScenePointers(canvas, single, orbit){
     const contacts=new Map();
     canvas.oncontextmenu=e=>e.preventDefault();
-    let cameraGesture=false;
+    let cameraGesture=false,pairStart=null;
     function pair(){
         const [a,b]=contacts.values();
         const dx=b.x-a.x,dy=b.y-a.y;
         return {x:(a.x+b.x)/2,y:(a.y+b.y)/2,angle:Math.atan2(dy,dx),span:Math.hypot(dx,dy)};
     }
+    // Два pointermove приходят по очереди. Применяем общий жест раз за кадр,
+    // иначе промежуточное расстояние между пальцами сдвигает зум у предела.
+    function flushPair(){
+        if(!pairStart)return;
+        const before=pairStart,after=pair(),angle=after.angle-before.angle;
+        pairStart=null;
+        const separated=Math.min(before.span,after.span)>14;
+        const twist=separated?Math.atan2(Math.sin(angle),Math.cos(angle)):0;
+        orbit(after.x-before.x,after.y-before.y,twist,separated?after.span/before.span:1);
+    }
     canvas.onpointerdown=e=>{
         if(contacts.has(e.pointerId))return;
+        flushPair();
         contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
         canvas.setPointerCapture(e.pointerId);
         if(contacts.size===1&&!cameraGesture)single.down(e);
         else if(!cameraGesture){cameraGesture=true;single.cancel();}
     };
     canvas.onpointermove=e=>{
-        if(!contacts.has(e.pointerId))return;
-        const before=cameraGesture&&contacts.size>=2?pair():null;
-        contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
+        const point=contacts.get(e.pointerId);
+        if(!point)return;
+        if(contacts.size>=2)pairStart??=pair();
+        const dx=e.clientX-point.x,dy=e.clientY-point.y;
+        point.x=e.clientX;point.y=e.clientY;
         if(!cameraGesture){single.move(e);return;}
-        if(!before)return;
-        const after=pair(),angle=after.angle-before.angle;
-        // Nearly coincident fingers have no reliable twist direction.
-        const separated=Math.min(before.span,after.span)>14;
-        const twist=separated?Math.atan2(Math.sin(angle),Math.cos(angle)):0;
-        orbit(after.x-before.x,after.y-before.y,twist,separated?after.span/before.span:1);
+        // Оставшийся после щипка палец продолжает обзор без нового касания мира.
+        if(contacts.size===1)orbit(dx,dy,0,1);
     };
     function finish(e,cancelled){
-        if(!contacts.delete(e.pointerId))return;
+        if(!contacts.has(e.pointerId))return;
+        if(cancelled)pairStart=null;else flushPair();
+        contacts.delete(e.pointerId);
         if(!cameraGesture){
             if(cancelled)single.cancel();else single.up(e);
         }
@@ -259,11 +300,13 @@ function bindScenePointers(canvas, single, orbit){
     }
     canvas.onpointerup=e=>finish(e,false);
     canvas.onpointercancel=canvas.onlostpointercapture=e=>finish(e,true);
-    window.addEventListener('blur',()=>{
+    function cancelAll(){
         single.cancel();
-        contacts.clear();cameraGesture=false;
-    });
-    return ()=>contacts.size>0;
+        contacts.clear();cameraGesture=false;pairStart=null;
+    }
+    window.addEventListener('blur',cancelAll);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAll();});
+    return ()=>{flushPair();return contacts.size>0;};
 }
 
 // Step through the cells crossed by the ray, and test only the triangles in
@@ -364,7 +407,7 @@ async function mapWalk(world,earth,poses) {
         const image=new Image();image.src='models/harvest-'+crop+'.png';harvestIcons[crop]=image;
     }
     let mapScale=10.5,scale=mapScale,fishScale=17,mapAngle=0;
-    const followCamera=walkingCamera();
+    const cameraPrefs=bindCameraSettings(),followCamera=walkingCamera(cameraPrefs);
     bindFrontierAtlas(world,()=>({x,z}),(px,pz)=>{
         garden.resumeWalk();document.querySelector('#center').onclick();x=px;z=pz;
     });
@@ -424,13 +467,15 @@ async function mapWalk(world,earth,poses) {
     }
     bindZoom(canvas,zoomMap);
     const sceneTouched=bindScenePointers(canvas,{down:mapDown,move:mapMove,up:mapUp,cancel:mapCancel},(dx,dy,twist,zoom)=>{
-        followCamera.pause();mapAngle+=twist+dx*.005;zoomMap(1/zoom);
+        const turn=swipeTurn(dx*cameraPrefs.speed,twist);
+        followCamera.hold(turn);mapAngle+=turn;zoomMap(1/zoom);
     });
     const stepSoil=soilFootsteps(earth);
     let last=null;
     function frame(now){
         fieldWind.update(now/1000);
         const dt=last===null?0:clamp((now-last)/1000,0,.15);last=now;
+        const touching=sceneTouched();
         scale+=((fishing.cast?fishScale:mapScale)-scale)*(-Math.expm1(-dt*8));
         const steering=followCamera.heading(mapAngle),c=Math.cos(steering),s=Math.sin(steering);
         const {right,forward}=input;
@@ -450,7 +495,7 @@ async function mapWalk(world,earth,poses) {
         if(target&&remaining>.035&&Math.hypot(x-oldX,z-oldZ)<.00001&&Math.hypot(movement.vx,movement.vz)*step>.00001&&earth.walls.size){
             target=null;motionState.stop();garden.cancel();
         }
-        mapAngle=followCamera.update(mapAngle,oldX-x,z-oldZ,dt,sceneTouched());
+        mapAngle=followCamera.update(mapAngle,oldX-x,z-oldZ,dt,touching);
         const cosine=Math.cos(mapAngle),sine=Math.sin(mapAngle);
         stepSoil(x,z,movement.vx,movement.vz,step);
         const w=host.clientWidth,h=host.clientHeight;
@@ -1343,7 +1388,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     hookFish.visible=false;scene.add(hookFish);
     let yaw=0,pitch=.58,zoomScale=1,fishZoom=1,look=null,target=null;
     let viewBlend=0,fishHeading=0,fishReach=0,followDistance=11.5,focusHeight=null;
-    const followCamera=chaseCamera(),clearBank=quarryCamera(ground);
+    const cameraPrefs=bindCameraSettings(),followCamera=chaseCamera(cameraPrefs),clearBank=quarryCamera(ground);
     const keys=new Set(), ray=new THREE.Raycaster();
     const motionState=residentMotion();
     const fishing=fishingTrip(world,earth,()=>resident.position,p=>{
@@ -1820,6 +1865,14 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(garden.enabled&&!camPan){garden.begin(fieldPoint(e));movePlotBadge(e);}
         look={x:e.clientX,y:e.clientY,moved:0};
     }
+    function turnView(dx,dy,twist=0){
+        if(fishing.cast)return;
+        const turn=swipeTurn(dx*cameraPrefs.speed,twist);
+        followCamera.hold(turn);
+        if(tractor.driving)driveCamHold=2;
+        yaw+=turn;
+        pitch=clamp(pitch+dy*.003*cameraPrefs.speed,.16,.95);
+    }
     function lookMove(e){
         if(!look)return;
         if(look.cam){
@@ -1832,9 +1885,11 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(look.dev){look.moved+=Math.hypot(e.clientX-look.x,e.clientY-look.y);look.x=e.clientX;look.y=e.clientY;cityDev.move(e,fieldPoint(e));return;}
         if(garden.enabled&&!camPan){if(garden.selection){garden.drag(fieldPoint(e));movePlotBadge(e);}return;}
         const dx=e.clientX-look.x,dy=e.clientY-look.y;
+        // У тапа есть радиус допуска. При начале свайпа учитываем путь от места нажатия.
+        if(!freeCam&&!look.moved&&Math.hypot(dx,dy)<7)return;
         look.moved+=Math.hypot(dx,dy);
         if(freeCam)panBy(dx,dy);
-        else if(!fishing.cast){followCamera.pause();yaw+=dx*.005;pitch=clamp(pitch+dy*.003,.16,.95);}
+        else turnView(dx,dy);
         look.x=e.clientX;look.y=e.clientY;
     }
     function lookUp(e){
@@ -1845,6 +1900,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(garden.enabled&&!camPan){garden.finish(fieldPoint(e));look=null;return;}
         if(camPan&&freeCam){look=null;return;}
         if(garden.building&&!furniture.active&&!decor.active){look=null;return;}
+        // На быстром свайпе последнее смещение может попасть только в pointerup.
+        if(!freeCam&&(look.x!==e.clientX||look.y!==e.clientY))lookMove(e);
         if(look.moved<7&&tractor.driving){look=null;return;}   // за рулём касания не ведут жителя
         if(look.moved<7) {
             const r=canvas.getBoundingClientRect();
@@ -1909,10 +1966,11 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             panBy(dx,dy);yaw+=twist;adjustZoom(1/zoom);
             hint.hidden=true;return;
         }
-        if(!fishing.cast){followCamera.pause();yaw+=dx*.005+twist;pitch=clamp(pitch+dy*.003,.16,.95);}
+        turnView(dx,dy,twist);
         adjustZoom(1/zoom);hint.hidden=true;
     });
     window.addEventListener('keydown',e=>{
+        if(typing(e))return;
         if(!keys.has(e.code)&&!garden.building&&['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)){
             target=null;garden.cancel();fishing.interrupt();
         }
@@ -1979,6 +2037,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
         const f=garden.building||city.busy||freeCam?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
         const h=garden.building||city.busy||freeCam?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
+        const touching=sceneTouched();
         const steering=followCamera.heading(yaw);
         let dx=f*Math.sin(steering)-h*Math.cos(steering),dz=f*Math.cos(steering)+h*Math.sin(steering);
         const p=resident.position;
@@ -2062,10 +2121,10 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const pace=strideSpeed;
         if(tractor.driving){
             // Камера едет за трактором (после свайпа ждёт 2 секунды, потом снова встаёт сзади).
-            if(sceneTouched())driveCamHold=2;
+            if(touching)driveCamHold=2;
             else if((driveCamHold-=dt)<=0){const turn=tractor.seat().yaw-(tractor.rear.active?.54:0)-yaw;yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*(-Math.expm1(-dt*2.2));}
             followCamera.pause();
-        }else yaw=followCamera.update(yaw,p.x-oldX,p.z-oldZ,dt,sceneTouched());
+        }else yaw=followCamera.update(yaw,p.x-oldX,p.z-oldZ,dt,touching);
         if(!driving&&!ride.riding)stepSoil(p.x,p.z,movement.vx,movement.vz,dt);
         const floorY=floor(p.x,p.z),depthHere=riverLevel-floorY;
         const swimming=clamp((depthHere-.68)/.57,0,1);

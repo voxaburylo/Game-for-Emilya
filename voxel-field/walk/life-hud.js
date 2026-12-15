@@ -4,44 +4,104 @@
 // Keep each message readable without stacking cards across the play area.
 const walkNotice=(()=>{
     const pending=[];
-    let card;
-    function show(){
-        const {title,detail,ms}=pending[0];
-        if(!card){
-            card=document.createElement('div');
-            card.id='quest-toast';
-            card.setAttribute('role','status');
-            card.append(document.createElement('b'),document.createElement('span'));
-            document.body.append(card);
+    let card,host,timer=null,started;
+    const now=()=>Date.now();
+    function update(){
+        if(!pending.length)return;
+        const item=pending[0];
+        // CSS прячет всю зону при открытии окна. Отсчёт идёт только на экране.
+        if(document.hidden||(host&&!host.getClientRects().length)){
+            if(!card.hidden){
+                clearTimeout(timer);timer=null;
+                item.ms=Math.max(0,item.ms-(now()-started));
+                card.hidden=true;
+            }
+            return;
         }
-        card.firstChild.textContent=title;
-        card.lastChild.textContent=detail;
+        if(timer!==null)return;
+        card.firstChild.textContent=item.title;
+        card.lastChild.textContent=item.detail;
         card.hidden=false;
-        setTimeout(()=>{
+        started=now();
+        timer=setTimeout(()=>{
             card.hidden=true;
             pending.shift();
-            if(pending.length)setTimeout(show,150);
-        },ms);
+            timer=pending.length?setTimeout(()=>{timer=null;update();},150):null;
+        },item.ms);
     }
     return (title,detail='',ms=3500)=>{
+        if(!card){
+            host=document.getElementById?.('hud-activity');
+            card=document.createElement('div');
+            card.id='quest-toast';card.hidden=true;
+            card.setAttribute('role','status');
+            card.setAttribute('aria-atomic','true');
+            card.append(document.createElement('b'),document.createElement('span'));
+            (host||document.body).append(card);
+            if(host){
+                new ResizeObserver(update).observe(host);
+                document.addEventListener('visibilitychange',update);
+            }
+        }
         pending.push({title,detail,ms});
-        if(pending.length===1)show();
+        if(pending.length===1)update();
     };
 })();
+
+// Ответ на действие в открытом диалоге нужен сразу, в самом окне.
+function walkFeedback(panel,text,ms){
+    if(!panel.open){walkNotice(text,'',ms);return;}
+    panel.querySelector('.hud-feedback')?.remove();
+    const note=document.createElement('p');
+    note.className='hud-feedback';note.setAttribute('role','status');note.textContent=text;
+    panel.firstElementChild.after(note);
+    note.scrollIntoView({block:'nearest'});
+    setTimeout(()=>note.remove(),ms);
+}
+
+// Окно над точкой касания должно остаться в игре после поворота экрана,
+// смены названия действия или появления новой строки.
+function placeWalkPopup(el,x,y){
+    // После pointerup на сцене телефон может отправить click уже на кнопку
+    // под пальцем. Для выбора нужен новый жест в меню. Клавиатура работает сразу.
+    let pressed=false;
+    const start=()=>{pressed=true;};
+    function guard(e){
+        if(e.detail&&!pressed){e.preventDefault();e.stopImmediatePropagation();}
+        pressed=false;
+    }
+    el.addEventListener('pointerdown',start,true);
+    el.addEventListener('click',guard,true);
+    function layout(){
+        const w=el.offsetWidth,h=el.offsetHeight;
+        el.style.left=`clamp(var(--hud-left), ${x-w/2}px, calc(100vw - var(--hud-right) - ${w}px))`;
+        el.style.top=`clamp(calc(var(--hud-top) + 58px), ${y-h-12}px, calc(100dvh - var(--above-dock) - ${h}px))`;
+    }
+    layout();
+    const observer=typeof ResizeObserver!=='undefined'?new ResizeObserver(layout):null;
+    observer?.observe(el);
+    return ()=>{
+        observer?.disconnect();
+        el.removeEventListener('pointerdown',start,true);
+        el.removeEventListener('click',guard,true);
+    };
+}
 
 function lifeHud(earth,garden,walkTo,react=()=>{}){
     const find=id=>document.getElementById(id);
     const panel=find('cell-actions'), list=find('action-list'),title=find('action-title');
-    const goals=find('goals-panel'), profile=find('hero-panel');
+    const goals=find('goals-panel'),goalsToggle=find('goals-toggle'),goalsClose=find('goals-close');
+    const profile=find('hero-panel'),menu=find('life-menu'),summary=menu.querySelector('summary');
     const family=earth.family, format=n=>n.toLocaleString('ru-RU');
-    const tasks=Object.entries(gardenTasks);
     const hero=ResidentChoice.selected;
     const names={resident:'Алёна',mark:'Марк',lina:'Лина',ilya:'Илья'};
     const heroCard=typeof ResidentChoice!=='undefined'&&ResidentChoice.card?.name&&ResidentChoice.card;
     find('hero-name').textContent=heroCard?.name||names[hero];find('hero-face').src=heroCard?.portrait||(typeof ResidentChoice!=='undefined'&&ResidentChoice.portrait(hero))||(typeof ResidentFace!=='undefined'&&ResidentFace.portrait(hero))||'models/'+hero+'-portrait.jpg';
     let areaSeeds=false,cell=null,lastSecond=-1,lastRevision=-1,refreshMarkers=0;
     const pins=new Map();
+    let stopLayout;
     function close(){
+        stopLayout?.();stopLayout=null;
         panel.hidden=true;cell=null;areaSeeds=false;
     }
     function announce(message){
@@ -128,10 +188,9 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     function open(p,event,area=false){
         areaSeeds=area;menuPoint={x:event.clientX,y:event.clientY};
         cell={x:Math.round(p.x),z:Math.round(p.z)};
-        hidePantry();goals.hidden=true;drawMenu();panel.hidden=false;
-        const r=panel.getBoundingClientRect();
-        panel.style.left=Math.max(8,Math.min(innerWidth-r.width-8,event.clientX-r.width/2))+'px';
-        panel.style.top=Math.max(8,Math.min(innerHeight-r.height-8,event.clientY-r.height-12))+'px';
+        closeMenu();hidePantry();closeGoals();closeStats();drawMenu();panel.hidden=false;
+        stopLayout?.();panel.scrollTop=0;
+        stopLayout=placeWalkPopup(panel,event.clientX,event.clientY);
     }
     const toggle=find('hero-toggle'),phone=find('sale-phone');
     const pantry=find('produce'),detail=find('pantry-detail'),note=find('food-note'),sales=find('sale-stock');
@@ -149,18 +208,58 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     function dismissPantry(){
         hidePantry();(fromCatalog?find('design'):toggle).focus();
     }
+    function closeGoals(restoreFocus=false){
+        if(goals.hidden)return;
+        goals.hidden=true;goalsToggle.setAttribute('aria-expanded','false');
+        if(restoreFocus)goalsToggle.focus();
+    }
+    function closeMenu(){
+        if(menu.open)menu.open=false;
+    }
+    function closeCatalog(){
+        if(!find('landscape-menu').hidden)garden.closeCatalog();
+    }
+    function closeStats(target){
+        if(!target?.closest('#wallet'))document.querySelector('#economy-panel:not([hidden]) .eco-close')?.click();
+        if(!target?.closest('#skills-open'))document.querySelector('#skills-panel:not([hidden]) .ui-icon-btn')?.click();
+    }
+    function closeActions(){
+        closeMenu();closeGoals();hidePantry();close();
+    }
+    menu.addEventListener('toggle',()=>{
+        if(!menu.open)return;
+        close();closeGoals();hidePantry();closeCatalog();closeStats();
+    });
+    document.addEventListener('ui-mode',()=>{
+        closeActions();closeStats();
+    });
+    function onStats(e){
+        if(e.type==='keydown'&&e.key!=='Enter'&&e.key!==' ')return;
+        closeActions();closeCatalog();closeStats(e.target);
+    }
+    find('family-bar').addEventListener('click',onStats,true);
+    find('family-bar').addEventListener('keydown',onStats,true);
     find('close-actions').onclick=close;
-    document.addEventListener('pointerdown',e=>{if(!panel.contains(e.target))close();
-        if(!goals.contains(e.target)&&!find('goals-toggle').contains(e.target))goals.hidden=true;
+    document.addEventListener('pointerdown',e=>{
+        if(!menu.contains(e.target))closeMenu();
+        if(!panel.contains(e.target))close();
+        if(!goals.contains(e.target)&&!goalsToggle.contains(e.target))closeGoals();
         if(!profile.hidden&&!phone.open&&!profile.contains(e.target)&&!toggle.contains(e.target))hidePantry();
     },true);
     document.addEventListener('keydown',e=>{
-        if(e.key!=='Escape'||e.defaultPrevented||phone.open)return;
-        close();goals.hidden=true;
-        if(!profile.hidden){e.preventDefault();bagBack();}
+        if(e.key!=='Escape'||e.defaultPrevented||document.querySelector('dialog[open]'))return;
+        if(menu.open){e.preventDefault();closeMenu();summary.focus();}
+        else if(!goals.hidden){e.preventDefault();closeGoals(true);}
+        else if(!profile.hidden){e.preventDefault();bagBack();}
+        else if(!panel.hidden){e.preventDefault();close();}
     });
-    find('first-tool').onclick=()=>{goals.hidden=true;garden.showPage('tools');};
-    find('goals-toggle').onclick=()=>{if(!find('landscape-menu').hidden)garden.closeCatalog();goals.hidden=!goals.hidden;};
+    goalsClose.onclick=()=>closeGoals(true);
+    goalsToggle.onclick=()=>{
+        if(!goals.hidden){closeGoals(true);return;}
+        closeMenu();closeCatalog();close();hidePantry();closeStats();
+        goals.hidden=false;goalsToggle.setAttribute('aria-expanded','true');
+        goals.scrollTop=0;goalsClose.focus();
+    };
     const jobButton=find('garden-job-action');
     jobButton.onclick=()=>{
         const claiming=family.workStart!==null;
@@ -176,7 +275,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     }
     function openBag(catalog){
         fromCatalog=catalog;bagGroup=null;selected=null;stockKey=null;
-        garden.closeCatalog();close();goals.hidden=true;
+        closeMenu();closeCatalog();close();closeGoals();closeStats();
         note.textContent='';profile.hidden=false;toggle.setAttribute('aria-expanded','true');
         inventory();find('pantry-scroll').scrollTop=0;find('pantry-close').focus();
     }
@@ -282,7 +381,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             find('food-count').textContent!=='В запасе: '+earth.quantity(selected))renderDetail();
     }
     function openPhone(){
-        find('life-menu').open=false;inventory();find('sale-note').textContent='';phone.showModal();
+        closeMenu();closeGoals();inventory();find('sale-note').textContent='';phone.showModal();
     }
     find('open-phone').onclick=openPhone;find('menu-phone').onclick=openPhone;
     find('phone-close').onclick=()=>phone.close();
@@ -334,21 +433,6 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             find('wallet').textContent='₵ '+format(family.coins);
             find('level').textContent='Ур. '+earth.level();
             find('xp').value=family.xp%50;find('xp').title=family.xp%50+' / 50 опыта';
-            const next=tasks.find(([key])=>family[key]===0);
-            const progress=family.picked%3,repeat='Собери 3 урожая · '+progress+'/3';
-            const needsTool=!family.tools.spade&&!family.tools.rod;
-            const fishingStart=family.tools.rod&&!family.tools.spade&&!family.dug;
-            const haveCatch=Object.keys(fishStock).some(id=>earth.quantity(id)>0);
-            const readyForGarden=fishingStart&&earth.hasCaughtFish&&!haveCatch&&family.coins>=handTools.spade.price;
-            const starterGoal=needsTool?'Купи лопату или удочку':fishingStart?(haveCatch?'Продай улов через телефон':readyForGarden?'Купи лопату для первой грядки':'Забрось удочку у берега'):null;
-            find('first-tool').hidden=!(needsTool||readyForGarden);
-            find('goal-name').textContent=starterGoal||(next?next[1].label:repeat);
-            const labels=tasks.map(([key,task])=>(family[key]?'✓ ':'○ ')+task.label+' · '+task.bonus+' опыта');
-            if(starterGoal)labels.unshift('○ '+starterGoal);
-            if(!next)labels.push(repeat+' · 15 опыта');
-            find('goals-list').replaceChildren(...labels.map(text=>{
-                const li=document.createElement('li');li.textContent=text;return li;
-            }));
             const level=earth.level(),unlock=find('next-unlock');
             unlock.hidden=level>=3;
             unlock.textContent=level===1?'Уровень 2 · вскапывание площади':'Уровень 3 · посев на площади';
@@ -389,7 +473,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     };
     soundLabel();
     find('life-save').onclick=()=>{
-        find('life-menu').open=false;
+        closeMenu();
         announce(earth.save()?'Прогресс сохранён на этом устройстве.':'Браузер не разрешил сохранить прогресс.');
     };
     find('life-hud').hidden=false;

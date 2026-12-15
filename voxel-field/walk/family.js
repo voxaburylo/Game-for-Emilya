@@ -768,18 +768,12 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
 #kid-card .acts{display:flex;flex-wrap:wrap;gap:5px;justify-content:center}
 #kid-card button{min-height:38px;padding:5px 10px;border-radius:12px;border:1px solid var(--ui-line-strong,#d3cbb5);background:#fff;font:700 13px system-ui;color:inherit}
 #kid-card button.want{background:#fff2c9;border-color:var(--ui-gold,#e8a92e);box-shadow:0 0 0 2px #e8a92e66}
-#family-toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 136px);z-index:42;padding:8px 14px;border-radius:12px;
-  background:#24302aee;color:#fff;font:600 14px system-ui;pointer-events:none;transition:opacity .4s;max-width:calc(100vw - 30px);text-align:center}`;
+`;
     document.head.append(css);
     const el=(tag,props={},...kids)=>{const n=Object.assign(document.createElement(tag),props);n.append(...kids.filter(x=>x!=null&&x!==false));return n;};
     const btn=(text,onclick,cls='')=>el('button',{type:'button',className:'ui-btn '+cls,onclick},text);
 
-    let toastEl=null,toastTimer=0;
-    function toast(text){
-        if(!toastEl){toastEl=el('div',{id:'family-toast',role:'status'});document.body.append(toastEl);}
-        toastEl.textContent=text;toastEl.style.opacity=1;clearTimeout(toastTimer);
-        toastTimer=setTimeout(()=>{toastEl.style.opacity=0;},4000);
-    }
+    function toast(text){walkFeedback(panel,text,4000);}
 
     const panel=el('dialog',{id:'family-panel'});panel.setAttribute('aria-label','Семья');document.body.append(panel);
     panel.addEventListener('click',e=>{if(e.target===panel)panel.close();});
