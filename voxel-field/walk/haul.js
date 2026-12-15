@@ -47,12 +47,12 @@ function createHaul(THREE,{earth,ground,collision,state,body,save,message}){
     const blocked='Оставь за самосвалом свободное место для разгрузки.';
     function unload(speed){
         if(job||!truck.owned||state.drive!=='tipper')return false;
-        if(!Number.isFinite(speed)||Math.abs(speed)>=.3){message('Останови самосвал для разгрузки.');return false;}
-        if(!truck.soil){message('Кузов пуст. Загрузи его ковшом JCB.');return false;}
+        if(!Number.isFinite(speed)||Math.abs(speed)>=.3){message('Останови самосвал для разгрузки.','Сначала остановись');return false;}
+        if(!truck.soil){message('Кузов пуст. Загрузи его ковшом JCB.','Кузов пуст');return false;}
         const sx=Math.sin(truck.yaw),sz=Math.cos(truck.yaw);
         const x=truck.x-3.6*sx,z=truck.z-3.6*sz;
         if(earth.requestPermit?.(x,z))return false;
-        if(!clear(x,z)){message(blocked);return false;}
+        if(!clear(x,z)){message(blocked,'Нет места за кузовом');return false;}
         const portions=Math.ceil(truck.soil/.5);
         job={x,z,sx,sz,fromX:truck.x,fromZ:truck.z,yaw:truck.yaw,total:truck.soil,
             time:0,portions,step:0,period:Math.max(.24,.55/portions),emitted:0,lowering:false};
@@ -138,7 +138,10 @@ function createHaul(THREE,{earth,ground,collision,state,body,save,message}){
             if(job.lowering){
                 lift=Math.max(0,lift-lowerTime);
                 if(!lift){
-                    if(!job.interrupted)message(truck.soil?blocked:'Кузов пуст. Высыпано '+Math.round(job.total*1000)+' л грунта.');
+                    if(!job.interrupted){
+                        const dumped='Выгружено '+Math.round(job.total*1000)+' л';
+                        message(truck.soil?blocked:'Кузов пуст. '+dumped+'.',truck.soil?'Нет места за кузовом':dumped);
+                    }
                     job=null;
                 }
             }

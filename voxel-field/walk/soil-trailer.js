@@ -42,7 +42,7 @@ function createSoilTrailer(THREE,{earth,collision,state,trailer,save,message}){
     }
     sync();
 
-    function blocked(text){message(text);return 0;}
+    function blocked(text,short){message(text,short);return 0;}
     function load(p,volume){
         if(!(volume>0&&Number.isFinite(volume))||!target(p))return 0;
         if(!bed.owned)return blocked('Сначала купи прицеп в «Сельхозтехнике».');
@@ -56,17 +56,17 @@ function createSoilTrailer(THREE,{earth,collision,state,trailer,save,message}){
     }
     function unload(speed){
         if(!bed.soil||!bed.hitched||state.drive!=='tractor')return 0;
-        if(!(Math.abs(speed)<.3))return blocked('Останови трактор, чтобы разгрузить прицеп.');
+        if(!(Math.abs(speed)<.3))return blocked('Останови трактор, чтобы разгрузить прицеп.','Сначала остановись');
         // Центр насыпи на метр позади заднего борта. dumpBlade проверит
         // каждую клетку насыпи и вернёт объём, который приняла земля.
         const x=bed.x-2.7*Math.sin(bed.yaw),z=bed.z-2.7*Math.cos(bed.yaw);
         if(earth.requestPermit?.(x,z))return 0;
         const clear=earth.bladeFree(x,z)&&(!collision||collision.free(x,z,1));
         const placed=clear?earth.dumpBlade(x,z,bed.soil,2):0;
-        if(!placed)return blocked('Здесь нельзя высыпать землю. Оставь за прицепом свободное место.');
+        if(!placed)return blocked('Здесь нельзя высыпать землю. Оставь за прицепом свободное место.','Нет места за прицепом');
         bed.soil-=placed;
         earth.bladeCommit(true);sync();save();
-        message('Из прицепа высыпано '+placed.toFixed(2).replace('.',',')+' м³ земли.');
+        message('Из прицепа высыпано '+placed.toFixed(2).replace('.',',')+' м³ земли.','Выгружено '+Math.round(placed*1000)+' л');
         return placed;
     }
     return {target,height,load,unload,capacity,center,rim,get volume(){return bed.soil;}};

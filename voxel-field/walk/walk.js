@@ -1806,7 +1806,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     globalThis.walkMushrooms=mushrooms;   // для проверки
     // Трактор и прицеп: покупка у «Сельхозтехника», езда, вывоз мусора на свалку (tractor.js).
-    const tractor=createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit:field.limit,animals,hens:()=>farm.hens,
+    const drivingBlocked=()=>!camPanel.hidden||!!document.querySelector('dialog[open],#hero-panel:not([hidden]),#goals-panel:not([hidden]),#life-menu[open]');
+    const tractor=createTractor(THREE,scene,{resetInput:stopInput,blocked:drivingBlocked,ground,collision,litter,shadeMaterial,limit:field.limit,animals,hens:()=>farm.hens,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         coins:()=>earth.family.coins,pay:n=>earth.pay(n),earth,
         smash:(x,z,r,dx,dz,v,contact)=>({
@@ -1821,7 +1822,26 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         resident.rotation.set(0,resident.rotation.y,0);body.reset();motionState.stop();target=null;
     };
     globalThis.walkTractor=tractor;globalThis.walkLitter=litter;   // для проверки
-    let driveCamHold=0,armView=0,armSide=0;const armFocus=new THREE.Vector3();
+    let driveCamHold=0,armView=0,armSide=0,trailerView=0;const armFocus=new THREE.Vector3();
+    // Оставляем выбранный боковой ракурс на стоянке и при работе стрелой.
+    // Кнопка появляется только после поворота вручную.
+    let cameraMode='';
+    const centerDrive=document.createElement('button');
+    centerDrive.id='vehicle-center';centerDrive.type='button';centerDrive.hidden=true;
+    centerDrive.title='Выровнять камеру (C)';
+    centerDrive.setAttribute('aria-label',centerDrive.title);
+    centerDrive.setAttribute('aria-keyshortcuts','C');
+    centerDrive.innerHTML='<svg aria-hidden="true" viewBox="0 0 24 24" width="25" height="25" fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round" stroke-width="2"><path d="M19 6a9 9 0 1 0 2 9M19 2v5h-5"/><circle cx="12" cy="12" r="3"/></svg>';
+    centerDrive.onclick=()=>{driveCamHold=0;centerDrive.hidden=true;};
+    // Сразу после свайпа браузер может подавить синтетический click.
+    // При касании ждём отпускания того же пальца.
+    let centerPointer=null;
+    centerDrive.onpointerdown=e=>{if(e.pointerType==='touch')centerPointer=e.pointerId;};
+    centerDrive.onpointercancel=()=>{centerPointer=null;};
+    centerDrive.onpointerup=e=>{
+        if(e.pointerId===centerPointer){centerPointer=null;centerDrive.click();}
+    };
+    document.body.append(centerDrive);
     createEconomy(earth,{message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Звери не заходят в дома (даже в двери: держатся в стороне от фундамента) и
     // обходят всё твёрдое из общих столкновений (collision.js): мебель, курятник, забор,
@@ -1929,7 +1949,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(fishing.cast)return;
         const turn=swipeTurn(dx*cameraPrefs.speed,twist);
         followCamera.hold(turn);
-        if(tractor.driving)driveCamHold=2;
+        if(tractor.driving&&turn)driveCamHold=2;
         yaw+=turn;
         pitch=clamp(pitch+dy*.003*cameraPrefs.speed,.16,.95);
     }
@@ -2051,7 +2071,9 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         adjustZoom(1/zoom);hint.hidden=true;
     });
     window.addEventListener('keydown',e=>{
-        if(typing(e))return;
+        // После выхода из меню или режима стрелы ждём нового нажатия.
+        if(typing(e)||e.defaultPrevented||e.repeat||e.ctrlKey||e.altKey||e.metaKey||tractor.driving&&(drivingBlocked()||tractor.haul?.busy))return;
+        if(e.code==='KeyC'&&tractor.driving){centerDrive.click();e.preventDefault();return;}
         if(!keys.has(e.code)&&!garden.building&&['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)){
             target=null;garden.cancel();fishing.interrupt();
         }
@@ -2116,15 +2138,16 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const dt=clamp(frameTime,0,.15);last=now;elapsed+=dt;fieldWind.update(elapsed);
         syncPanelButton();updateBuildCamera(dt);net.update(dt);family?.update(dt);farm.update(dt,resident.position,tractor.animalHazard);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
-        const f=garden.building||city.busy||freeCam?0:input.forward+Number(keys.has('KeyW')||keys.has('ArrowUp'))-Number(keys.has('KeyS')||keys.has('ArrowDown'));
-        const h=garden.building||city.busy||freeCam?0:input.right+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
+        const gasKey=keys.has('KeyW')||keys.has('ArrowUp'),brakeKey=keys.has('KeyS')||keys.has('ArrowDown');
+        const f=garden.building||city.busy||freeCam?0:(tractor.driving?0:input.forward)+Number(gasKey)-Number(brakeKey);
+        const h=garden.building||city.busy||freeCam?0:(tractor.driving?0:input.right)+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
         const touching=sceneTouched();
         const steering=followCamera.heading(yaw);
         let dx=f*Math.sin(steering)-h*Math.cos(steering),dz=f*Math.cos(steering)+h*Math.sin(steering);
         const p=resident.position;
         if(f||h){target=null;berries.cancel();litter.cancel();mushrooms.cancel();if(acts.resting)acts.wake();else acts.cancel();}
         if(city.busy)target=city.goal;
-        // За рулём трактора джойстик — газ и руль, житель сам не ходит.
+        // За рулём ввод идёт от кнопок машины и клавиатуры. Скрытый джойстик ходьбы не участвует.
         const driving=tractor.driving;
         if(driving){target=null;dx=dz=0;motionState.stop();if(ride.riding)ride.dismount();}
         if(ride.braking)target=null;
@@ -2191,7 +2214,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
                 resident.rotation.y+=clamp(Math.atan2(Math.sin(turn),Math.cos(turn)),-dt*9,dt*9);
             }
         }
-        tractor.update(dt,resident,{forward:driving?f:0,right:driving?h:0});
+        tractor.update(dt,resident,{forward:driving?f:0,right:driving?h:0,brakeOnly:driving&&gasKey&&brakeKey});
         if(tractor.driving)farm.debris?.preload();
         farm.debris?.update(dt,tractor.box);   // обломки забора: физика и толчки трактором
         armView+=((tractor.rear.active?1:0)-armView)*(-Math.expm1(-dt*6));
@@ -2203,10 +2226,15 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;
         strideSpeed+=(measured-strideSpeed)*(-Math.expm1(-dt*12));
         const pace=strideSpeed;
+        const mode=tractor.driving?(tractor.rear.active?'arm':tractor.machine):'';
+        if(mode!==cameraMode){cameraMode=mode;driveCamHold=0;}
+        if(centerDrive.hidden!==(driveCamHold<=0))centerDrive.hidden=driveCamHold<=0;
         if(tractor.driving){
-            // Камера едет за трактором (после свайпа ждёт 2 секунды, потом снова встаёт сзади).
-            if(touching)driveCamHold=2;
-            else if((driveCamHold-=dt)<=0){const turn=tractor.seat().yaw-(tractor.rear.active?.54:0)-yaw;yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*(-Math.expm1(-dt*2.2));}
+            if(!touching&&Math.abs(tractor.speed)>.05)driveCamHold=Math.max(0,driveCamHold-dt);
+            if(!touching&&driveCamHold<=0){
+                const turn=tractor.seat().yaw-(tractor.rear.active?.54:0)-yaw;
+                yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*(-Math.expm1(-dt*2.2));
+            }
             followCamera.pause();
         }else yaw=followCamera.update(yaw,p.x-oldX,p.z-oldZ,dt,touching);
         if(!driving&&!ride.riding)stepSoil(p.x,p.z,movement.vx,movement.vz,dt);
@@ -2413,6 +2441,14 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         followDistance+=(desiredDistance-followDistance)*(-Math.expm1(-dt*10));
         const distance=followDistance*Math.cos(tilt),side=.54*viewBlend;
         armFocus.copy(fc);
+        // Держим сцепку выше педалей, сохраняя выбранный игроком угол обзора.
+        const trailerTarget=!cast&&!freeCam?tractor.trailerView:0;
+        trailerView+=(trailerTarget-trailerView)*ease;
+        if(trailerView>.001){
+            const heading=tractor.state.tractor.yaw;
+            armFocus.x-=Math.sin(heading)*2.2*trailerView;
+            armFocus.z-=Math.cos(heading)*2.2*trailerView;
+        }
         if(rearView>.001){
             const cab=tractor.box,lip=tractor.rear.tip;
             armFocus.x+=rearView*(cab.x-Math.sin(cab.yaw)*1.65+.27*(lip.x-cab.x)-fc.x);

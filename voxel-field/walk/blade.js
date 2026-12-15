@@ -186,7 +186,9 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         const lip=lipWorld();
         dumpBlocked=!lip||!earth.bladeFree(lip.x,lip.z);
         if(dumpBlocked){if(!lip||!earth.requestPermit?.(lip.x,lip.z))message('Здесь нельзя высыпать');ui.sync();return;}
-        if((quarry||collecting)&&level>=0){level=0;raise(o);}
+        // Завершаем и ручной проход. Иначе после выгрузки gradeRun
+        // повторно срежет путь, пройденный с опрокинутым ковшом.
+        if(level>=0){level=0;raise(o);}
         pour={total:st.carry,acc:0,clock:0};
         ui.sync();
     }
@@ -306,16 +308,18 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         const par=node.parent;par.updateMatrixWorld(true);
         inv.copy(par.matrixWorld).invert();
         tw.set(e.x,g+lift,e.z).applyMatrix4(inv);
-        // В карьере целимся зубьями поворотного ковша. Учитываем и поворот
-        // стрелы, и собственный угол ковша, иначе последние ступени совпадают.
+        // На срезе и при выгрузке целимся зубьями поворотного ковша.
+        // Без поправки на наклон кромка при сбросе уходит внутрь насыпи.
         const digging=level>=0&&!backing;
+        const trackLip=digging||!!pour;
         const attitude=pour?1.0:full?-.32:digging?.04+.035*level:level>=0?0:st.carry>.05?-.72:-.35;
-        const dy=digging?HINGE.y:TIP.y-PIVOT.y,dz=digging?HINGE.z:TIP.z-PIVOT.z;
+        const dy=trackLip?HINGE.y:TIP.y-PIVOT.y,dz=trackLip?HINGE.z:TIP.z-PIVOT.z;
         const r=Math.hypot(dy,dz),b=Math.atan2(dy,dz);
         const py=node.position.y;   // узел стрелы стоит в её оси
-        const lipY=digging?LIP.y*Math.cos(attitude)-LIP.z*Math.sin(attitude):0;
+        const lipY=trackLip?LIP.y*Math.cos(attitude)-LIP.z*Math.sin(attitude):0;
         const k=Math.max(-1,Math.min(1,(tw.y-py-lipY)/r));
-        const th=Math.max(-.62,Math.min(digging?.24:.1,b-Math.asin(k)));
+        // При выгрузке нужен запас хода над насыпью от полного ковша.
+        const th=Math.max(pour?-.70:-.62,Math.min(digging?.24:.1,b-Math.asin(k)));
         boom+=(th-boom)*Math.min(1,dt*6);
         node.rotation.x=boom;
         // Наклон ковша (как у настоящего погрузчика): на земле — ровно, зубья чуть вниз, когда копает;
@@ -534,7 +538,7 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
 
     // ---------- кнопки ▲ ▼ ----------
     const css=document.createElement('style');css.textContent=`
-#blade-lever{position:fixed;z-index:6;right:max(14px,env(safe-area-inset-right));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 70px + clamp(64px,12.5vmin,100px)*1.45 + 26px);
+#blade-lever{position:fixed;z-index:6;right:max(14px,env(safe-area-inset-right));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 80px + var(--drive-size,64px)*2);
  display:flex;flex-direction:column;align-items:center;gap:6px;-webkit-user-select:none;user-select:none;touch-action:none}
 #blade-lever[hidden]{display:none}
 #blade-lever button{width:46px;height:46px;border:0;border-radius:14px;padding:0;
@@ -548,15 +552,19 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
 #blade-lever .gauge i{position:absolute;left:8px;right:8px;height:9px;border-radius:3px;background:#c9792f;box-shadow:inset 0 -3px 0 #0003;transition:bottom .25s}
 #blade-lever .gauge b{position:absolute;left:0;right:0;bottom:0;background:#7a5a3a;transition:height .25s}
 #blade-lever .gauge u{position:absolute;left:0;right:0;border-top:1px dashed #ffffff55}
+#blade-lever{pointer-events:none}
+#blade-lever button{pointer-events:auto}
+#blade-lever[data-loader=true] .dump[hidden]{display:grid;visibility:hidden;pointer-events:none}
+#blade-lever .gauge span{position:absolute;inset:0;display:grid;place-items:center;color:white;font:800 13px var(--ui-font,system-ui);text-shadow:0 1px 4px #000,0 0 2px #000}
 body.keys-drive #blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px)}
-@media(max-height:520px) and (min-width:540px){
+@media(max-height:520px) and (min-width:480px){
  #blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 56px);
- right:calc(max(14px,env(safe-area-inset-right)) + clamp(64px,12.5vmin,100px)*2 + 62px);gap:4px}
+ right:calc(max(14px,env(safe-area-inset-right)) + var(--drive-size,64px)*2 + 30px);gap:4px}
  #blade-lever .gauge{height:32px}
 }
 #quarry-panel{position:fixed;z-index:6;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);
  display:flex;align-items:center;gap:6px;user-select:none;pointer-events:none}
-#quarry-panel[hidden],body:has(#life-menu[open],dialog[open],#hero-panel:not([hidden])) :is(#quarry-panel,#blade-lever){display:none}
+#quarry-panel[hidden],body:has(#life-menu[open],dialog[open],#hero-panel:not([hidden]),#goals-panel:not([hidden])) :is(#quarry-panel,#blade-lever){display:none}
 #quarry-panel .level{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
 #quarry-panel button{height:46px;border:0;border-radius:14px;padding:0 14px;white-space:nowrap;
  background:#173b30e6;color:#fff;box-shadow:0 3px 12px #132d2640;cursor:pointer;pointer-events:auto;
@@ -570,7 +578,7 @@ body.keys-drive #quarry-toggle:after{content:' · K'}
     const arrow=d=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'"/></svg>';
     const lever=document.createElement('div');lever.id='blade-lever';lever.hidden=true;
     lever.innerHTML='<button type="button" class="up" aria-label="Поднять лопату">'+arrow('M5 15l7-7 7 7')+'</button>'+
-        '<div class="gauge" aria-hidden="true"><u style="bottom:62%"></u><b></b><i></i></div>'+
+        '<div class="gauge" aria-hidden="true"><u style="bottom:62%"></u><b></b><i></i><span></span></div>'+
         '<button type="button" class="down" aria-label="Опустить лопату">'+arrow('M5 9l7 7 7-7')+'</button>'+
         '<button type="button" class="dump" aria-label="Высыпать ковш"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h11l-2 7H5z"/><path d="M14 7l4-3"/><path d="M8 17l-1 3M11 17l0 4M14 16l2 3"/></svg></button>';
     document.body.append(lever);
@@ -582,17 +590,23 @@ body.keys-drive #quarry-toggle:after{content:' · K'}
     const setting=panel.querySelector('.level');
     collectButton.addEventListener('click',()=>collect(current));
     const up=lever.querySelector('.up'),down=lever.querySelector('.down'),dumpButton=lever.querySelector('.dump');
-    const marker=lever.querySelector('.gauge i'),fill=lever.querySelector('.gauge b');
+    const marker=lever.querySelector('.gauge i'),fill=lever.querySelector('.gauge b'),depth=lever.querySelector('.gauge span');
     let current=null;
     toggle.addEventListener('click',()=>{if(!panel.hidden)toggleQuarry(current);});
     addEventListener('keydown',ev=>{
-        if(ev.code!=='KeyK'||ev.repeat||ev.ctrlKey||ev.metaKey||ev.altKey||panel.hidden||toggle.disabled||
+        if(ev.code!=='KeyK'||ev.defaultPrevented||ev.repeat||ev.ctrlKey||ev.metaKey||ev.altKey||panel.hidden||toggle.disabled||
             ev.target?.closest?.('input,textarea,select,[contenteditable]')||document.querySelector('dialog[open],#life-menu[open],#hero-panel:not([hidden])'))return;
         ev.preventDefault();toggleQuarry(current);
     });
     for(const [cls,fn] of [['up',()=>raise(current)],['down',()=>lower(current)],['dump',()=>dump(current)]]){
         const b=lever.querySelector('.'+cls);
-        b.addEventListener('pointerdown',ev=>{ev.preventDefault();ev.stopPropagation();if(current)fn();try{navigator.vibrate?.(10);}catch{}});
+        // Опускание может открыть окно покупки разрешения прямо под пальцем.
+        // Открываем его по завершении нажатия, чтобы тот же жест не выбрал ответ.
+        b.addEventListener('click',ev=>{
+            if(lever.hidden||b.disabled||b.hidden||!current)return;
+            ev.stopPropagation();fn();
+            try{navigator.vibrate?.(10);}catch{}
+        });
         b.addEventListener('contextmenu',ev=>ev.preventDefault());
     }
     function survey(){
@@ -608,12 +622,20 @@ body.keys-drive #quarry-toggle:after{content:' · K'}
     const ui={
         show(on,o){
             current=o;lever.hidden=!on||!usable();
+            if(!lever.hidden){
+                const loader=loaderMode();
+                lever.setAttribute('data-loader',String(loader));
+                up.setAttribute('aria-label',loader?'Поднять ковш':'Поднять отвал');
+                down.setAttribute('aria-label',loader?'Опустить ковш':'Опустить отвал');
+            }
             panel.hidden=lever.hidden||!loaderMode()||!earth.quarryAt;
             ui.sync();
         },
         sync(){
             if(lever.hidden)return;
             marker.style.bottom=Math.round(72-70*(level+1)/B.steps.length)+'%';
+            const label=level<0?'':(level+1)+'/'+B.steps.length;
+            if(depth.textContent!==label)depth.textContent=label;
             const fraction=loaderMode()?st.carry/B.capacity:(st.bladeCarry+berm)/(B.hold+B.push);
             fill.style.height=Math.round(Math.min(1,fraction)*100)+'%';
             up.disabled=level<0;down.disabled=level>=B.steps.length-1||!!pour;

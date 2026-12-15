@@ -260,8 +260,12 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,walkTo,mess
         if(out.length)save();
         return out;
     }
-    // Высыпать мешок (например, в прицеп): мешок пустеет, возвращается, что в нём было.
-    function takeBag(){const b=st.bag;st.bag=[];save();renderChip();return b;}
+    // Забрать только то, что помещается в прицеп. Без лимита отдаём весь мешок.
+    function takeBag(max=st.bag.length){
+        const taken=st.bag.splice(0,max);
+        if(taken.length){save();renderChip();}
+        return taken;
+    }
 
     // ---------- касание и подбор ----------
     let pending=null,picking=null,hinted=false;

@@ -154,6 +154,42 @@ test('Выгрузка останавливается у запретной зо
     assert.ok(Math.abs(placed-amount)<1e-6);assert.equal(b.carry,0);
 });
 
+test('После выгрузки на ходу ковш остаётся поднят до следующей команды',()=>{
+    for(const hz of [15,30,60])for(const full of [false,true]){
+        const {b,o,arm,tick,earth,store}=machine();
+        arm.parent.scale.setScalar(.85); // Масштаб модели JCB.
+        // Ручное заглубление, без кнопки «Набрать» и без режима карьера.
+        b.lower(o);b.lower(o);
+        if(full)b.lower(o);
+        for(let i=0;i<2*hz;i++)tick(1/hz,1/hz);
+        const load=b.carry;
+        if(full)assert.ok(Math.abs(load-b.rules.capacity)<1e-6);
+        else assert.ok(load>.5&&load<b.rules.capacity);
+        const dump=earth.dumpBlade,pass=earth.bladePass;
+        let poured=0,cuts=0,clearance=Infinity;
+        earth.dumpBlade=(...args)=>{const amount=dump(...args);poured+=amount;return amount;};
+        earth.bladePass=p=>{cuts++;return pass(p);};
+        b.dump(o);
+        function advance(){
+            tick(1/hz,.4/hz);
+            // После осыпания, перед отрисовкой кадра.
+            if(!poured)return;
+            const lip=arm.getObjectByName('bucket').localToWorld(new Three.Vector3(0,-.12,.82));
+            clearance=Math.min(clearance,lip.y-ctx.surveyHeight(world,lip.x,lip.z));
+        }
+        for(let i=0;i<3*hz&&b.debug.pour;i++)advance();
+        assert.ok(!b.debug.pour&&Math.abs(poured-load)<1e-6);
+        for(let i=0;i<hz;i++)advance();
+        assert.equal(cuts,0,'Ковш повторно режет грунт на пути разгрузки');
+        assert.equal(b.level,-1);assert.equal(b.carry,0);
+        assert.equal(JSON.parse(store.get('riverside.walk.blade.v1')).carry,0);
+        assert.ok(clearance>0,hz+' Гц, '+load+' м³, кромка вошла в насыпь на '+(-clearance)+' м');
+        b.lower(o);b.lower(o);
+        for(let i=0;i<hz;i++)tick(1/hz,.4/hz);
+        assert.ok(cuts>0&&b.carry>0);
+    }
+});
+
 test('После пересадки в трактор без отвала насыпь продолжает оседать',()=>{
     const {b,nodes,o,tick,earth,tractor}=machine();
     nodes['#quarry-toggle'].click();

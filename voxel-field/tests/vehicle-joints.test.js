@@ -7,8 +7,19 @@ const {THREE,noop}=require('../tools/actor-harness');
 async function fleet(ground,profile,earth,keys={},extras={}){
     const node=()=>({style:{},classList:{add:noop,toggle:noop,remove:noop},
         getContext:()=>({fillRect:noop,strokeRect:noop,fillText:noop,createRadialGradient:()=>({addColorStop:noop})}),
-        setAttribute:noop,addEventListener:noop,append:noop,querySelector:node,querySelectorAll:()=>[]});
+        setAttribute:noop,addEventListener:noop,append:noop,remove:noop,querySelector:node,querySelectorAll:()=>[]});
     const document={...node(),createElement:node,head:node(),body:node()};
+    const pins=new Set();
+    document.body.append=b=>{
+        if(b.className==='tractor-pin'){pins.add(b);b.remove=()=>pins.delete(b);}
+    };
+    keys.pin=title=>[...pins].find(b=>b.title===title&&!b.hidden);
+    const buttons=['gas','brake','reverse'].map((k,i)=>{
+        const events={};
+        keys[k]=on=>events[on?'pointerdown':'pointerup']({pointerId:i+1,preventDefault:noop,stopPropagation:noop});
+        return {...node(),dataset:{k},setPointerCapture:noop,addEventListener:(name,fn)=>events[name]=fn};
+    });
+    document.createElement=()=>({...node(),querySelectorAll:sel=>sel==='button[data-k]'?buttons:[]});
     const ctx=vm.createContext({THREE,fitLimb:vm.runInContext('fitLimb',require('../tools/actor-harness').context),window:{addEventListener:noop},document,addEventListener:(event,handler)=>{keys[event]=handler;},
         clearTimeout:noop,setTimeout:noop,performance,matchMedia:()=>({matches:false}),localStorage:{getItem:()=>JSON.stringify(profile),setItem:noop}});
     const pending=[];
@@ -284,4 +295,264 @@ test('При боковом пересечении пути трактор не 
     crossing.x=3;
     for(let i=0;i<30;i++)m.update(1/30,null,gas);
     assert.ok(m.speed>1);
+});
+
+test('Тяга соединяет раму с петлёй прицепа на переломе склона, в повороте и на стоянке',async()=>{
+    const ground=(x,z)=>12+.15*x-.4*Math.abs(z+2.1);
+    const profile={tractor:{x:0,z:0,yaw:0,owned:true},trailer:{x:0,z:-3.9125,yaw:0,owned:true,hitched:true}};
+    const m=await fleet(ground,profile);
+    const {tractor,trailer}=m.objects,bar=tractor.parent.getObjectByName('drawbar');
+    function check(){
+        assert.ok(bar?.visible);
+        const frame=tractor.localToWorld(new THREE.Vector3(0,.38,-1.30));
+        const eye=trailer.localToWorld(new THREE.Vector3(0,.37,1.62));
+        assert.ok(bar.localToWorld(new THREE.Vector3()).distanceTo(frame)<1e-5);
+        assert.ok(bar.localToWorld(new THREE.Vector3(0,1,0)).distanceTo(eye)<1e-5);
+    }
+    check();
+    m.enter();
+    for(let i=0;i<70;i++){
+        m.update(1/30,null,{forward:.5,right:.7});
+        check();
+    }
+    m.exit();m.enter('jcb');m.update(.1,null,{forward:0,right:0});
+    check();
+    profile.trailer.hitched=false;
+    const detached=await fleet(ground,profile);
+    assert.ok(!detached.objects.tractor.parent.getObjectByName('drawbar')?.visible);
+});
+
+test('Каждое колесо прицепа катится по своей дуге через ±π и по длине склона',async()=>{
+    for(const hz of [15,30,60])for(const slope of [0,.4]){
+        const yaw=slope?0:-2.7;
+        const trailer={x:-3.9125*Math.sin(yaw),z:-3.9125*Math.cos(yaw),yaw,owned:true,hitched:true};
+        const m=await fleet((x,z)=>10+z*slope,{tractor:{x:0,z:0,yaw,owned:true},trailer});
+        m.enter();
+        const body=m.objects.trailer,wheels=body.userData.wheels;
+        const hubs=()=>wheels.map(w=>w.o.getWorldPosition(new THREE.Vector3()));
+        const forward=()=>body.getWorldDirection(new THREE.Vector3());
+        let pos=hubs(),heading=forward();
+        const distances=wheels.map(()=>0),step=new THREE.Vector3();
+        for(let i=0;i<3*hz;i++){
+            m.update(1/hz,null,{forward:.55,right:slope?0:1});
+            const next=hubs(),direction=forward(),mid=heading.add(direction).normalize();
+            // Проекция пути реальной ступицы на направление качения колеса.
+            for(let j=0;j<wheels.length;j++)distances[j]+=step.subVectors(next[j],pos[j]).dot(mid);
+            pos=next;heading=direction;
+        }
+        if(slope)assert.ok(distances[0]>4);
+        else{
+            assert.ok(m.state.trailer.yaw>0);
+            assert.ok(Math.abs(distances[0]-distances[1])>.8);
+        }
+        wheels.forEach((w,i)=>assert.ok(Math.abs(w.r*w.o.rotation.x-distances[i])<.01,
+            hz+' Гц, колесо '+i+', путь '+distances[i]+', прокручено '+w.r*w.o.rotation.x));
+    }
+});
+
+test('Две педали тормозят, смена направления требует остановки и удержания',async()=>{
+    for(const kind of ['tractor','jcb','tipper']){
+        const keys={},m=await fleet(()=>10,{tipper:{owned:true,x:50,z:40,yaw:0,soil:.25}},null,keys);
+        m.enter(kind);
+        for(const hz of [15,30,60]){
+            const run=(seconds,forward=0,brakeOnly=false)=>{
+                for(let i=0;i<Math.round(seconds*hz);i++)m.update(1/hz,null,{forward,right:0,brakeOnly});
+            };
+            keys.blur();m.put(0,0,0);
+            keys.gas(true);run(2);
+            const z=m.box.z;
+            assert.ok(m.speed>4);
+            keys.brake(true);run(.6);
+            assert.equal(m.speed,0,kind+' '+hz);
+            assert.ok(m.box.z-z<1.5);
+            run(1);assert.equal(m.speed,0);
+            keys.gas(false);run(1);
+            assert.equal(m.speed,0,'удержание Стоп не включает задний ход');
+            keys.brake(false);keys.reverse(true);run(1/hz);
+            assert.ok(m.speed<0,'из покоя можно сразу сдать назад');
+            keys.reverse(false);run(1);
+            run(2,1);
+            run(.8,-1);assert.equal(m.speed,0,'пауза до заднего хода');
+            run(.4,-1);assert.ok(m.speed<0);
+            run(.6,0,true);assert.equal(m.speed,0,'W и S одновременно');
+        }
+    }
+});
+
+function obstacles(){
+    const ctx=vm.createContext();
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/collision.js'),'utf8'),ctx);
+    return ctx.createCollision();
+}
+const rigAtOrigin={tractor:{owned:true,x:0,z:0,yaw:0},trailer:{owned:true,hitched:true,x:0,z:-3.9125,yaw:0}};
+
+test('На пониженной передаче после отпускания газа техника останавливается в пределах полуметра',async()=>{
+    for(const grade of [0,-.25]){
+        const keys={},m=await fleet((x,z)=>30+z*grade,{tipper:{owned:true,x:20,z:12,yaw:0,soil:.25}},null,keys);
+        for(const kind of ['tractor','jcb','tipper'])for(const hz of [15,30,60]){
+            m.enter(kind);m.put(0,0,0);
+            keys.keydown({code:'KeyL',preventDefault:noop});
+            const run=forward=>m.update(1/hz,null,{forward,right:0});
+            for(let i=0;i<2*hz;i++)run(1);
+            assert.ok(m.speed>1.8);
+            const start=m.box.z;
+            for(let i=0;i<2*hz;i++)run(0);
+            assert.equal(m.speed,0);
+            const roll=m.box.z-start;
+            assert.ok(roll>.2&&roll<(grade?.5:.35),[kind,grade,hz,roll].join(' '));
+            m.exit();
+        }
+    }
+});
+
+test('Помощник на пониженной останавливает у дышла, сцепка требует команды и сбрасывает педаль',async()=>{
+    const keys={},actor={position:new THREE.Vector3()};
+    const m=await fleet(()=>10,{...rigAtOrigin,trailer:{...rigAtOrigin.trailer,hitched:false,z:-5.5}},null,keys);
+    const key=code=>keys.keydown({code,preventDefault:noop});
+    for(const hz of [15,30,60]){
+        m.enter('tractor');m.put(0,0,0);
+        Object.assign(m.state.trailer,{x:0,z:-5.5,yaw:0});
+        const tick=()=>m.update(1/hz,actor,{forward:0,right:0});
+        key('KeyL');keys.reverse(true);tick();
+        assert.ok(m.speed<0);
+        key('KeyT');
+        assert.ok(!m.hitched);
+        for(let i=0;i<3*hz;i++)tick();
+        assert.ok(!m.hitched&&keys.pin('Прицепить прицеп'));
+        assert.equal(m.speed,0);
+        assert.equal(m.state.trailer.z,-5.5);
+        const gap=m.box.z+5.5-3.9125;
+        assert.ok(gap>.2&&gap<=.52,String(gap));
+        key('KeyT');tick();
+        assert.ok(m.hitched);
+        assert.equal(m.speed,0);
+        key('KeyT');tick();
+        assert.ok(!m.hitched);
+        keys.reverse(false);
+        m.exit();
+    }
+    for(const [low,x] of [[false,0],[true,.95]]){
+        m.enter('tractor');m.put(0,0,0);
+        Object.assign(m.state.trailer,{x,z:-4.4,yaw:0});
+        if(low)key('KeyL');
+        m.update(1/30,actor,{forward:-1,right:0});
+        assert.ok(m.speed<0,'Свободный ход на обычной передаче и при боковом смещении');
+        keys.blur();m.exit();
+    }
+});
+
+test('Выход между стенами не ставит водителя в прицеп, при закрытом выходе он остаётся в кабине',async()=>{
+    const collision=obstacles();
+    let blocked=true;
+    collision.add((a,b,c,d,out)=>{
+        for(const x of [-1.6,1.6])out.push({x,z:0,r:.2});
+        if(blocked)out.push({x:0,z:2.9,r:.2});
+    });
+    const m=await fleet(()=>10,rigAtOrigin,null,{},{collision});
+    m.enter();
+    assert.equal(m.exit(),undefined);
+    assert.ok(m.driving);
+    blocked=false;
+    const spot=m.exit();
+    assert.ok(spot.z>0&&collision.free(spot.x,spot.z,.3));
+    assert.ok(!m.driving);
+});
+
+test('Сцепка только рядом и на стоянке, без протягивания прицепа сквозь препятствие',async()=>{
+    const collision=obstacles(),keys={},actor={position:new THREE.Vector3()};
+    let barrier=true;
+    collision.add((a,b,c,d,out)=>{if(barrier)out.push({x:0,z:-2.2,r:.12});});
+    const m=await fleet(()=>10,{...rigAtOrigin,trailer:{...rigAtOrigin.trailer,z:-5.9,hitched:false}},null,keys,{collision});
+    m.enter();
+    const tick=(forward=0)=>m.update(1/30,actor,{forward,right:0});
+    tick();
+    assert.ok(!keys.pin('Прицепить прицеп'));
+    assert.equal(m.state.trailer.z,-5.9);
+    m.state.trailer.z=-4.55;
+    tick();keys.pin('Прицепить прицеп').onclick();tick();
+    assert.ok(!m.hitched);
+    assert.equal(m.state.trailer.z,-4.55);
+    assert.ok(!collision.free(0,-4.55,.3));
+    barrier=false;
+    keys.pin('Прицепить прицеп').onclick();tick();
+    assert.ok(m.hitched&&m.state.trailer.hitched);
+    assert.ok(Math.abs(m.state.trailer.z+3.9125)<1e-5);
+    assert.ok(keys.pin('Отцепить прицеп'));
+    tick(1);
+    assert.ok(m.speed>0&&!keys.pin('Отцепить прицеп'));
+    keys.blur();tick();
+    keys.pin('Отцепить прицеп').onclick();tick();
+    assert.ok(!m.hitched&&!m.state.trailer.hitched);
+});
+
+test('Руль, газ и тормоз работают независимо при скольжении, отмене и потере захвата',()=>{
+    const windowEvents={},ctx=vm.createContext({addEventListener:(type,f)=>{windowEvents[type]=f;}});
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/tractor.js'),'utf8'),ctx);
+    const pedals={},buttons={};
+    for(const k of ['gas','brake','reverse','left','right']){
+        buttons[k]={
+            dataset:{k},classList:{toggle:noop},setPointerCapture:noop,
+            addEventListener(type,fn){this[type]=fn;},
+            getBoundingClientRect:()=>({left:210,right:270,top:100,bottom:160})
+        };
+    }
+    const wheel={getBoundingClientRect:()=>({left:10,width:140})};
+    const pad={querySelectorAll:()=>Object.values(buttons),querySelector:s=>s==='.steering'?wheel:buttons.brake};
+    let blocked=false;
+    const reset=ctx.bindDrivePad(pad,pedals,()=>blocked);
+    function point(pointerId,clientX,clientY=120){
+        return {pointerId,clientX,clientY,buttons:1,stopPropagation:noop,preventDefault:noop};
+    }
+    buttons.gas.pointerdown(point(1,310));
+    buttons.left.pointerdown(point(2,20));
+    assert.ok(pedals.gas&&pedals.steer===-1);
+    buttons.left.pointermove(point(2,80));
+    assert.equal(pedals.steer,0);
+    buttons.left.pointermove(point(2,108));
+    assert.ok(pedals.steer>0&&pedals.steer<1);
+    buttons.left.pointermove(point(2,140));
+    assert.equal(pedals.steer,1);
+    buttons.gas.pointermove(point(1,242));
+    assert.ok(pedals.brake&&!pedals.gas&&pedals.steer===1);
+    buttons.gas.pointermove(point(1,310));
+    assert.ok(pedals.brake&&!pedals.gas,'после торможения газ требует нового касания');
+    buttons.left.lostpointercapture(point(2,140));
+    assert.ok(!pedals.steer&&pedals.brake);
+    windowEvents.pointercancel(point(1,240));
+    assert.ok(!pedals.brake);
+    buttons.reverse.pointerdown(point(3,242,42));
+    buttons.reverse.pointerdown(point(4,242,42));
+    buttons.reverse.pointerup(point(3,242,42));
+    assert.ok(pedals.reverse);
+    reset();
+    assert.ok(!pedals.reverse);
+    buttons.reverse.pointermove(point(4,242));
+    assert.ok(!pedals.brake);
+    blocked=true;
+    buttons.gas.pointerdown(point(5,310));
+    assert.ok(!pedals.gas);
+});
+
+test('Меню, системное сочетание и удержание клавиши после выхода не управляют машиной',async()=>{
+    const keys={};
+    let blocked=false;
+    const m=await fleet(()=>10,{},null,keys,{blocked:()=>blocked});
+    m.enter();
+    let exits=0;
+    m.onExit=()=>exits++;
+    const e={code:'KeyE',target:{},preventDefault:noop};
+    for(const modifier of ['metaKey','ctrlKey','altKey','defaultPrevented','repeat']){
+        keys.keydown({...e,[modifier]:true});
+    }
+    assert.ok(m.driving);
+    keys.gas(true);m.update(.1,null,{forward:0,right:0});assert.ok(m.speed>0);
+    blocked=true;
+    keys.keydown(e);
+    m.update(.1,null,{forward:1,right:0});
+    assert.ok(m.driving&&exits===0&&m.speed===0);
+    blocked=false;
+    m.update(.1,null,{forward:0,right:0});
+    assert.equal(m.speed,0);
+    keys.keydown(e);
+    assert.ok(!m.driving&&exits===1);
 });
