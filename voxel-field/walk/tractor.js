@@ -467,7 +467,8 @@ function vehicleSpeed(v,dt,{grade,throttle,want,pull,load,softness,drag,lowGear,
         // reserve. Downhill overrun is possible even with the pedal released.
         const target=Math.abs(want),climb=Math.max(0,-down);
         const drive=driveContact?pull/(1+load)-climb*(lowGear?.14:.245):0;
-        const overrun=down*.78-resistance-(lowGear?1.9:.8);
+        // На пониженной передача удерживает спуск, пока колёса в контакте.
+        const overrun=lowGear?Math.min((target-speed)/dt,down*.4-resistance-2.1):down*.78-resistance-.8;
         change=Math.max(overrun,Math.min(drive,(target-speed)/dt));
         if(speed>target)change=Math.max(change,-2.3-.55*climb);
         if(!driveContact)change=down*.78-resistance;
@@ -601,9 +602,15 @@ function createTractor(THREE,scene,{ground,collision,resetInput=()=>{},blocked=(
         const road=sp.road??=new Float64Array(4);
         const previous=sp.last??=new Float64Array(4);
         const loads=sp.loads??=new Float64Array(4);
+        // Проекция осей на землю укорачивается на уклоне. Вращение YXZ
+        // такое же, как у кузова в settle. На первом кадре опора ещё неизвестна.
+        const pitch=reset?0:sp.pitch||0,roll=reset?0:sp.roll||0;
+        const longitudinal=Math.cos(pitch),lateral=Math.cos(roll),cross=Math.sin(pitch)*Math.sin(roll);
+        sp.span=(fz-bz)*longitudinal;
         for(let i=0;i<4;i++){
             const x=(i&1?1:-1)*(i<2?bx:fx),z=i<2?bz:fz;
-            const px=o.x+x*c+z*s,pz=o.z-x*s+z*c;
+            const along=z*longitudinal+x*cross;
+            const px=o.x+x*lateral*c+along*s,pz=o.z-x*lateral*s+along*c;
             const surface=ground(px,pz),deck=earth?.foundationAt?.(px,pz)?.deck;
             // Колесо опирается и на склоны по обе стороны от оси.
             // Высота соседнего контакта учитывает кривизну протектора.
@@ -673,7 +680,8 @@ function createTractor(THREE,scene,{ground,collision,resetInput=()=>{},blocked=(
         }
         sp.atRest=stop===0&&dt>0&&sp.mask===15&&Math.abs(sp.v)+Math.abs(sp.vn)+Math.abs(sp.vb)<1e-5;
         const slope=2*sp.nose/(fz-bz);
-        sp.pitch=-Math.atan(slope);sp.roll=Math.atan(2*sp.bank/(fx+bx));
+        sp.pitch=-Math.asin(Math.max(-.76,Math.min(.76,slope)));
+        sp.roll=Math.asin(Math.max(-.56,Math.min(.56,2*sp.bank/(fx+bx)/Math.cos(sp.pitch))));
         sp.y=sp.h-slope*(fz+bz)*.5;
     }
     const patch=new THREE.Vector3(),lift=new THREE.Vector3(),invBody=new THREE.Quaternion();
@@ -1091,10 +1099,12 @@ function createTractor(THREE,scene,{ground,collision,resetInput=()=>{},blocked=(
     // make the other side spin, nor should a lifted wheel churn the soil.
     let softness=0,drag=0,spin=0,lowGear=false;
     function trailerLoad(){return Math.max(st.load.length/R.capacity,soilTrailer.volume/soilTrailer.capacity);}
+    const truckLoad=()=>haul.volume/haul.capacity*haul.density/1440;
+    const towedMass=()=>trailerLoad()*(soilTrailer.volume?soilTrailer.density/1440:1);
     function gripStep(dt,throttle,hand){
-        if(!earth?.wheelSoftness)return;
+        if(!earth?.wheelSoftness){spin=0;for(const w of tractor.userData.wheels||[])w.scrub=0;return;}
         const power=hand||car.v*throttle<-.05?0:Math.min(1,Math.abs(throttle));
-        const cargo=T.tipper ? .24*haul.volume/haul.capacity : towing() ? .1+.19*trailerLoad() : 0;
+        const cargo=T.tipper ? .24*truckLoad() : towing() ? .1+.19*towedMass() : T.loader ? .05*(blade?.mass||0)/1440 : 0;
         let weight=0,total=0,resistance=0;
         spin=0;
         for(const w of tractor.userData.wheels||[]){
@@ -1144,16 +1154,18 @@ function createTractor(THREE,scene,{ground,collision,resetInput=()=>{},blocked=(
         // Reuse the suspension samples. A single rock under the centre of
         // the chassis is not a hill, and the trailer can still be climbing
         // when the front wheels have already crossed the crest.
-        const road=springs[st.drive].road;
-        let survey=(road[2]+road[3]-road[0]-road[1])/(2*(axles.front[2]-axles.rear[2]));
+        const support=springs[st.drive],road=support.road;
+        let survey=(road[2]+road[3]-road[0]-road[1])/(2*support.span);
         if(towing()){
-            const r=springP.road,t=farmAxles.trailer;
-            const slope=(r[2]+r[3]-r[0]-r[1])/(2*(t.front[2]-t.rear[2]));
+            const r=springP.road;
+            const slope=(r[2]+r[3]-r[0]-r[1])/(2*springP.span);
             survey+=(slope-survey)*(.16+.18*trailerLoad());
         }
         car.grade=((car.grade??survey)-survey)*Math.exp(-dt*12)+survey;
         const grade=car.grade;
-        const load=T.tipper ? .55*haul.volume/haul.capacity : towing() ? .18+.39*trailerLoad() : T.loader ? .12 : 0;
+        const load=T.tipper ? .55*truckLoad() :
+            towing() ? .18+.39*towedMass() :
+            T.loader ? .12+.08*(blade?.mass||0)/1440 : 0;
         const dir=Math.sign(throttle)||Math.sign(car.v);
         const up=grade*dir;   // >0 — едем в гору
         // Сколько можно разогнаться: в гору меньше, с горы чуть больше.
@@ -1163,8 +1175,9 @@ function createTractor(THREE,scene,{ground,collision,resetInput=()=>{},blocked=(
         // Low range trades top speed for pulling force. Limit speed with
         // the existing acceleration/braking integrator, including in reverse.
         if(lowGear){
-            const crawl=throttle*(throttle<0?1.18:1.85)*Math.max(.65,hill)*(1-.18*drag);
-            want=crawl;
+            const crawl=throttle*(throttle<0?1.18:1.85)*Math.max(.65,Math.min(1,hill))*(1-.18*drag);
+            const descent=Math.max(0,Math.min(1,(-up-.28)/.7));
+            want=crawl*(1-.39*descent);
         }
         // Wheels shear saturated clay faster than they can climb the rut.
         // A lighter throttle or low range restores grip, including in reverse.
@@ -1181,15 +1194,35 @@ function createTractor(THREE,scene,{ground,collision,resetInput=()=>{},blocked=(
             for(const w of tractor.userData.wheels||[])w.scrub=0;
         }
         if(hand)want=0;   // Пробел: только тормоз, без заднего хода
-        // Слишком круто (уклон больше ~42°): колёса буксуют.
-        car.steep=up>.9&&Math.abs(throttle)>0?Math.min(1,car.steep+dt*2):Math.max(0,car.steep-dt*2);
-        if(car.steep>.5&&up>.9){want=0;const now=performance.now();if(now-steepTold>4000){steepTold=now;message('Слишком круто — трактор не заедет. Объедь горку сбоку.');}}
+        // Плавный срыв сцепления на уступе. Пониженная JCB использует
+        // обе оси. На рыхлом грунте и с тяжёлым кузовом запас тяги меньше.
+        const contact=support.mask;
+        const allWheel=lowGear&&T.loader;
+        const driveContact=(contact&(allWheel?15:3))!==0;
+        const tractionLimit=(allWheel?1.19:lowGear?1.02:.93)-.18*softness-.13*load-.16*drag;
+        const slip=Math.max(0,Math.min(1,(up-tractionLimit+.26)/.26));
+        const stalled=slip>=1&&throttle!==0;
+        want*=1-slip*.92;
+        car.steep=stalled?Math.min(1,car.steep+dt):Math.max(0,car.steep-2*dt);
+        if(slip>0&&!yielding&&safeSpeed>0){
+            for(const w of tractor.userData.wheels||[]){
+                if(!w.grounded||w.front&&!allWheel)continue;
+                const shear=throttle*slip*(lowGear?.65:1.2);
+                if(Math.abs(w.scrub||0)<Math.abs(shear))w.scrub=shear;
+                spin=Math.max(spin,Math.abs(w.scrub));
+            }
+        }
+        if(car.steep>.35){
+            const now=performance.now();
+            if(now-steepTold>4000){
+                steepTold=now;
+                message(lowGear?'Слишком круто. Сделай съезд положе.':'Сбавь ход и включи пониженную.');
+            }
+        }
         const v0=car.v;
-        const contact=springs[st.drive].mask;
-        const driveContact=(contact&3)!==0;
         const pull=lowGear?2.65*(1-.2*softness):2.4*(1-.46*softness)*(1-.6*drag*Math.min(1,spin/2));
         if(contact)car.v=vehicleSpeed(car.v,dt,{grade,throttle,want,pull,load,softness,drag,lowGear,
-            brake:hand||yielding||safeSpeed===0||up>.9&&car.steep>.5,driveContact});
+            brake:hand||yielding||safeSpeed===0||stalled,driveContact});
         scraping=Math.max(0,scraping-dt);
         car.accel=(car.v-v0)/Math.max(dt,1e-3);
         // Руль: плавно, к центру возвращается быстрее; на скорости угол меньше.
@@ -1923,8 +1956,8 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     function ruts(dt,dist){
         if(!trail||!earth?.wheelSoftness)return;
         if(dist>0||spin){
-            wheelsOf(tractor,cur,T.kind,T.tipper?1.15+.5*haul.volume/haul.capacity:T.loader?1.22:1,dt,dist);
-            if(towing())wheelsOf(trailer,st.trailer,'trailer',.6+.4*trailerLoad(),dt,dist);
+            wheelsOf(tractor,cur,T.kind,T.tipper?1.15+.5*truckLoad():T.loader?1.22+.12*(blade?.mass||0)/1440:1,dt,dist);
+            if(towing())wheelsOf(trailer,st.trailer,'trailer',.6+.4*towedMass(),dt,dist);
         }
         // Batch terrain rebuilds while rolling. Flush the last contact
         // immediately on stopping instead of sinking after the vehicle stops.
