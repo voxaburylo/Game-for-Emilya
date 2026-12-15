@@ -137,10 +137,26 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
     bakeForest();
     const surveyed=home.pixels.slice(),permanent=[];
     let landscapeKey='',editable=[];
+    // Keep shrub shadows in step with the matrices hidden/restored by gardenSoilVisuals.
+    const scrub=[];
+    let scrubVersion=-1;
+    function syncShrubs(mesh){
+        if(mesh.instanceMatrix.version===scrubVersion)return;
+        scrubVersion=mesh.instanceMatrix.version;
+        const m=mesh.instanceMatrix.array;
+        scrub.length=0;
+        for(let i=0;i<mesh.count*16;i+=16){
+            if(!m[i+5])continue;
+            scrub.push({type:'shrub',x:m[i+12],z:m[i+14],radius:1.24*Math.hypot(m[i+8],m[i+10]),
+                height:m[i+5]*.52,rotation:Math.atan2(m[i+2],m[i])});
+        }
+        repaint();
+    }
     function repaint(){
         home.pixels.set(surveyed);
         for(const plant of permanent)paintPlant(plant);
         for(const plant of editable)paintPlant(plant);
+        for(const plant of scrub)paintPlant(plant);
         dirty=true;
     }
     function syncLandscape(landscape){
@@ -247,5 +263,5 @@ function createGardenLight(THREE,scene,world,ground,sun,options={}){
         material.customProgramCacheKey=()=>previousKey+'|garden-shade-v1';
         material.needsUpdate=true;
     }
-    return {applyTerrain,syncLandscape,focus,refreshForest(){revision++;home.pixels.fill(0);bakeForest();surveyed.set(home.pixels);repaint();},addPlant(plant){permanent.push(plant);repaint();}};
+    return {applyTerrain,syncLandscape,syncShrubs,focus,refreshForest(){revision++;home.pixels.fill(0);bakeForest();surveyed.set(home.pixels);repaint();},addPlant(plant){permanent.push(plant);repaint();}};
 }
