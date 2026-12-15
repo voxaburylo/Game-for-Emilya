@@ -48,6 +48,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     // Names come from other players' games, so keep only plain short text.
     const safeName=text=>String(text||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16)||'Гость';
     function remote(msg){
+        if(!msg||(names&&!Object.hasOwn(names,msg.model))||!Number.isFinite(msg.x)||!Number.isFinite(msg.z)||!Number.isFinite(msg.yaw))return;
         msg.name=safeName(msg.name);
         // фамилия семьи (family.js) — после ника
         if(msg.fam)msg.name=msg.name+' '+safeName(msg.fam);
@@ -57,21 +58,41 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             others.set(msg.id,o);paintBadge();
         }
         // Внешность из редактора приходит время от времени; когда она меняется, жителя собираем заново.
-        if(msg.look!==undefined||!o.lookKey){
+        if(msg.look!==undefined||!o.lookKey||msg.model!==o.model){
             const l=typeof PersonLook!=='undefined'&&msg.look?PersonLook.clean(msg.look):null;
             const key=l&&l.base===msg.model?JSON.stringify(l):'plain:'+msg.model;
-            if(key!==o.lookKey&&(msg.look!==undefined||!o.actor)){
-                o.lookKey=key;const token=key;
+            if(key!==o.lookKey){
+                const token={};o.model=msg.model;o.lookKey=key;o.loading=token;
                 loadResident(msg.model,key.startsWith('plain:')?null:l).then(actor=>{
-                    if(!others.has(msg.id)||o.lookKey!==token){scene.remove(actor.body);return;}
+                    if(others.get(msg.id)!==o||o.loading!==token){scene.remove(actor.body);return;}
+                    // Измерить ноги в исходной стойке, до первого кадра плавания или работы.
+                    const gait=typeof createResidentGait==='function'?createResidentGait(actor,{support:floor,falling:false}):null;
                     if(o.actor)scene.remove(o.actor.body);
-                    o.actor=actor;if(!o.tag){o.tag=nameTag(o.name);scene.add(o.tag);}
+                    o.actor=actor;o.gait=gait;o.stepping=false;
+                    if(!o.tag){o.tag=nameTag(o.name);scene.add(o.tag);}
                 }).catch(e=>console.warn('net resident',e));
             }
         }
         if(o.tag&&o.name!==msg.name){scene.remove(o.tag);o.tag=nameTag(msg.name);scene.add(o.tag);}
         o.uid=typeof msg.uid==='string'&&/^[0-9a-f-]{36}$/.test(msg.uid)?msg.uid:null;
-        Object.assign(o,{tx:msg.x,tz:msg.z,ty:msg.y,tyaw:msg.yaw,anim:msg.anim||'idle',rate:msg.rate||24,seen:performance.now(),name:msg.name});
+        const now=performance.now(),interval=(now-o.seen)/1000,anim=msg.anim||'idle';
+        // Высота из пакета относится к концу отрезка. Пол берём под каждым
+        // шагом только если отправитель действительно стоит на этом полу.
+        o.grounded=(anim==='idle'||anim==='walk'||anim==='run')&&
+            (!Number.isFinite(msg.y)||Math.abs(msg.y-floor(msg.x,msg.z))<.065);
+        if(o.grounded){
+            // При переносе по карте не проигрываем бег через весь район.
+            if(Math.hypot(msg.x-o.tx,msg.z-o.tz)>3){
+                o.x=msg.x;o.z=msg.z;o.yaw=msg.yaw;
+                if(o.stepping){o.gait.reset();o.stepping=false;}
+            }
+            // Равномерно проходим отрезок за один период пакетов с небольшим
+            // запасом на разброс времени. После паузы не тянем первый шаг.
+            if(!o.period||interval>.3)o.period=.13;
+            else o.period+=.2*(interval-o.period);
+            o.remaining=Math.max(.12,o.period+.024,Math.hypot(msg.x-o.x,msg.z-o.z)/5.5);
+        }
+        Object.assign(o,{tx:msg.x,tz:msg.z,ty:msg.y,tyaw:msg.yaw,anim,rate:msg.rate||24,seen:now,name:msg.name});
     }
     function drop(pid){
         const o=others.get(pid);if(!o)return;
@@ -173,15 +194,33 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
                 if(now-lastLook>3000){msg.look=(look&&look())||null;lastLook=now;}
                 channel.send({type:'broadcast',event:'pos',payload:msg});lastSent=key;lastSend=now;}
         }
-        const k=1-Math.exp(-dt*10);
+        const blend=1-Math.exp(-dt*10),viewer=others.size&&self();
         for(const [pid,o] of others){
             if(now-o.seen>8000){drop(pid);continue;}
+            const x=o.x,z=o.z;
+            let k=blend;
+            if(o.grounded){
+                k=o.remaining>0?Math.min(1,dt/o.remaining):1;
+                o.remaining=Math.max(0,o.remaining-dt);
+            }
             o.x+=(o.tx-o.x)*k;o.z+=(o.tz-o.z)*k;
             let d=o.tyaw-o.yaw;d=Math.atan2(Math.sin(d),Math.cos(d));o.yaw+=d*k;
             if(!o.actor)continue;
-            const y=Number.isFinite(o.ty)?o.ty:floor(o.x,o.z);
+            const ground=o.grounded||!Number.isFinite(o.ty)?floor(o.x,o.z):null;
+            // Разные постройки у игроков не должны переносить гостя на чужой этаж.
+            const onFloor=o.grounded&&(!Number.isFinite(o.ty)||
+                Math.abs(ground-o.ty)<.08+.7*Math.hypot(o.tx-o.x,o.tz-o.z));
+            const y=onFloor||!Number.isFinite(o.ty)?ground:o.ty;
             o.actor.body.position.set(o.x,y,o.z);o.actor.body.rotation.y=o.yaw;
-            o.actor.play(o.anim,o.rate,dt);
+            // Вблизи согласуем шаг с реальным перемещением на экране.
+            // Вдали не тратим время кадра на решение суставов обеих ног.
+            if(onFloor&&o.gait&&(viewer.x-o.x)**2+(viewer.z-o.z)**2<26*26){
+                o.gait.update(dt,dt>0?Math.hypot(o.x-x,o.z-z)/dt:0);
+                o.stepping=true;
+            }else{
+                if(o.stepping){o.gait.reset();o.stepping=false;}
+                o.actor.play(o.anim,o.rate,dt);
+            }
             o.tag.position.set(o.x,y+2.15,o.z);
         }
     }

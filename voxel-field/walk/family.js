@@ -226,7 +226,12 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
                 const k=data.kids[p?.id];if(!k)continue;
                 const L=liveOf(k);
                 if(!Number.isFinite(p.x)||!Number.isFinite(p.z))continue;
-                if(L.x===undefined){L.x=p.x;L.z=p.z;L.yaw=p.yaw||0;}
+                if(L.x===undefined||Math.hypot(p.x-L.x,p.z-L.z)>3){
+                    L.x=p.x;L.z=p.z;L.yaw=p.yaw||0;L.gait?.reset();
+                }
+                // У второго родителя проходим отрезок равномерно с небольшим
+                // запасом на разброс времени доставки, без рывка в начале пакета.
+                L.remaining=posPeriod+.04;
                 Object.assign(L,{tx:p.x,tz:p.z,tyaw:+p.yaw||0,anim:['idle','walk','run'].includes(p.anim)?p.anim:'idle',lying:!!p.lying,act:KID_ACTS[p.act]?p.act:null,remote:true});
                 if(typeof p.say==='string'&&p.say&&p.say!==L.said){L.said=p.say;say(k,safe(p.say,60));}
             }
@@ -581,7 +586,11 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
             holder.updateMatrixWorld(true);
             const box=new THREE.Box3().setFromObject(actor.body,true),tall=box.max.y-box.min.y;
             if(tall>.05&&Number.isFinite(tall)){const s=S.h/tall;actor.body.scale.multiplyScalar(s);actor.body.position.y=-box.min.y*s;}
+            // Длины ног измеряем в стойке уже после подгонки роста и до позы на кровати.
+            holder.updateMatrixWorld(true);
+            const gait=k.stage==='baby'?null:createResidentGait(actor,{root:holder,support:floor,falling:false});
             L.holder=holder;L.actor=actor;L.head=actor.joints.head;L.headScale=S.head;
+            L.gait=gait;
             if(k.stage==='baby'){
                 const blanket=new THREE.Mesh(new THREE.BoxGeometry(.3,S.h*.6,.1),new THREE.MeshStandardMaterial({color:k.sex==='f'?0xe9c9cf:0xc6d6e6,roughness:.95}));
                 blanket.position.set(0,S.h*.3,.07);blanket.castShadow=true;blanket.name='blanket';L.blanket=blanket;
@@ -644,6 +653,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
     });
 
     // ---------- каждый кадр ----------
+    const posPeriod=.25;
     let posTimer=0,stateTimer=0;
     function sendState(){if(isHost()&&channel){const kids={};for(const [id,k] of Object.entries(data.kids))kids[id]=k;send('state',{kids});}}
     function update(dt){
@@ -661,19 +671,28 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         if(!home)return;
         for(const k of Object.values(data.kids)){
             const L=liveOf(k);refreshActor(k);
+            const oldX=L.x,oldZ=L.z,wasLying=L.lying;
             if(host&&!L.remote){
                 L.think-=dt;if(L.think<=0){L.think=2+Math.random()*1.5;think(k,L);}
                 stepKid(k,L,dt);
             }else{
                 if(host)L.remote=false;
-                if(L.tx!==undefined){const q=1-Math.exp(-dt*8);L.x+=(L.tx-L.x)*q;L.z+=(L.tz-L.z)*q;let d=L.tyaw-L.yaw;d=Math.atan2(Math.sin(d),Math.cos(d));L.yaw+=d*q;}
+                if(L.tx!==undefined){
+                    const q=L.remaining>0?Math.min(1,dt/L.remaining):1;
+                    L.remaining=Math.max(0,L.remaining-dt);
+                    L.x+=(L.tx-L.x)*q;L.z+=(L.tz-L.z)*q;
+                    const d=L.tyaw-L.yaw;L.yaw+=Math.atan2(Math.sin(d),Math.cos(d))*q;
+                }
             }
-            drawKid(k,L,dt);
+            // На пути может оказаться стена. У второго игрока позиция приходит
+            // порциями. Шаг в обоих случаях зависит от пройденного расстояния.
+            const speed=dt>0&&!wasLying?Math.hypot(L.x-oldX,L.z-oldZ)/dt:0;
+            drawKid(k,L,dt,speed);
         }
         if(host){
             posTimer-=dt;
             if(posTimer<=0&&channel&&present.size>1){
-                posTimer=.25;
+                posTimer=posPeriod;
                 send('pos',{kids:Object.values(data.kids).slice(0,6).map(k=>{const L=live.get(k.id)||{};return {id:k.id,x:+(L.x||0).toFixed(2),z:+(L.z||0).toFixed(2),yaw:+(L.yaw||0).toFixed(2),anim:L.anim,lying:!!L.lying,act:L.act||null,say:L.say&&t-L.sayAt<4000?L.say:''};})});
             }
             stateTimer-=dt;if(stateTimer<=0){stateTimer=6;if(present.size>1)sendState();}
@@ -715,11 +734,12 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
         if(collision){const r=collision.move(L.x,L.z,x,z,.18);L.x=r.x;L.z=r.z;}else{L.x=x;L.z=z;}
     }
     const tmpA=new THREE.Vector3(),tmpB=new THREE.Vector3();
-    function drawKid(k,L,dt){
+    function drawKid(k,L,dt,speed){
         const S=KID_STAGES[k.stage],y0=floor(L.x,L.z);
         if(L.actor){
             const b=L.holder;
             if(L.lying){
+                L.gait?.reset();
                 const top=L.sleep?.bed?L.sleep.bed.y:k.stage==='baby'&&data.crib?.5:.06;
                 L.actor.play('idle',10,dt);
                 if(L.head)L.head.scale.setScalar(L.headScale||1);
@@ -730,8 +750,10 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
                 b.position.x+=L.x-(h.x+f.x)/2;b.position.z+=L.z-(h.z+f.z)/2;
                 if(L.blanket&&L.blanket.parent!==b)b.add(L.blanket);
             }else{
-                b.rotation.set(0,L.yaw,0);b.position.set(L.x,y0,L.z);
-                L.actor.play(L.anim||'idle',L.anim==='walk'?20*S.speed/1.1:24,dt);
+                // Направление пути задано от +Z, житель в модели смотрит вдоль −Z.
+                b.rotation.set(0,L.yaw+Math.PI,0);b.position.set(L.x,y0,L.z);
+                if(L.gait)L.gait.update(dt,speed);
+                else L.actor.play('idle',10,dt);
                 if(L.head)L.head.scale.setScalar(L.headScale||1);
                 if(L.blanket&&L.blanket.parent===b)b.remove(L.blanket);
             }

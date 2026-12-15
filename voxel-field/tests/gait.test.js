@@ -146,3 +146,119 @@ test('Head lead is temporary and does not distort the underlying clip',async()=>
         assert.ok(neck.quaternion.angleTo(base)<.001);
     }
 });
+
+// Observe rendered soles independently of the mixer's phase or IK target.
+for(const model of ['resident','mark','lina','ilya','elina']){
+    test(model+' transfers weight through turns and returns to ground between running strides',async()=>{
+        const actor=await c.loadForestActor('resident',1.76,model);
+        const ground=()=>0,gap=feet(actor),body=actor.body;
+        const gait=c.createResidentGait(actor,{support:ground,falling:false});
+        const legs=['l','r'].map(s=>({
+            hip:actor.joints['thigh'+s],knee:actor.joints['shin'+s],foot:actor.joints['foot'+s]
+        }));
+        const v=()=>new THREE.Vector3(),h=v(),k=v(),a=v();
+        for(const [hz,speed,turn] of [[60,1.5,1.6],[30,3.5,0],[15,3.5,0]]){
+            const bends=[];
+            let drift=0,count=0,air=0;
+            for(const l of legs){l.prev=null;l.steps=0;}
+            for(let i=0;i<hz*3;i++){
+                body.rotation.y+=turn/hz;
+                body.position.x-=Math.sin(body.rotation.y)*speed/hz;
+                body.position.z-=Math.cos(body.rotation.y)*speed/hz;
+                gait.update(1/hz,speed);
+                if(i<hz)continue;
+                const soles=gap(ground);
+                if(Math.min(...soles)>.018)air++;
+                for(const [side,l] of legs.entries()){
+                    if(soles[side]>.018){l.prev=null;continue;}
+                    l.foot.getWorldPosition(a);l.hip.getWorldPosition(h);l.knee.getWorldPosition(k);
+                    bends.push(h.sub(k).angleTo(k.sub(a))*180/Math.PI);
+                    if(l.prev){
+                        drift+=Math.hypot(a.x-l.prev.x,a.z-l.prev.z);
+                        count++;
+                    }else{l.steps++;l.prev=v();}
+                    l.prev.copy(a);
+                }
+            }
+            const label=model+' at '+hz+' Hz, '+speed+' m/s';
+            assert.ok(legs.every(l=>l.steps>=2),label+' must alternate support');
+            if(turn){
+                assert.equal(air,0,label+' walk should have continuous support');
+                assert.ok(count>hz && drift*hz/count<.17,label+' planted ankle drift '+drift*hz/count);
+            }else{
+                assert.ok(air>0&&air<hz,label+' flight frames '+air+' of '+2*hz);
+            }
+            bends.sort((x,y)=>x-y);
+            const p90=bends[Math.floor(bends.length*.9)];
+            assert.ok(p90<(turn?32:36),label+' support knee p90 '+p90);
+        }
+    });
+}
+
+test('Short steps, a change of pace, an abrupt turn and landing after a reset',async()=>{
+    const a=await c.loadForestActor('resident',1.76,'mark'),body=a.body;
+    const physics={support:()=>0,falling:false},g=c.createResidentGait(a,physics);
+    const ankle=a.joints.footl,foot=new THREE.Vector3(),rot=new THREE.Quaternion();
+    body.rotation.y=7*Math.PI;
+    function frame(speed){
+        body.position.x-=Math.sin(body.rotation.y)*speed/60;
+        body.position.z-=Math.cos(body.rotation.y)*speed/60;
+        g.update(1/60,speed);
+        ankle.getWorldPosition(foot);ankle.getWorldQuaternion(rot);
+    }
+    let max=0;
+    for(let i=0;i<180;i++){
+        frame(.22);
+        if(i>=60)max=Math.max(max,Math.abs(foot.z-body.position.z));
+    }
+    assert.ok(max<.15,'short steps should not stretch the full leg '+max);
+    for(let i=0;i<160;i++){
+        const previous=foot.clone(),q=rot.clone();
+        if(i>=90&&i<135)body.rotation.y+=9/60;
+        frame(i===68?.16:i<90?3.5:4.8);
+        assert.ok(previous.distanceTo(foot)<.22,'foot jumped at '+i);
+        assert.ok(q.angleTo(rot)<.8,'foot flipped at '+i);
+    }
+    g.reset();physics.falling=true;frame(1.5);
+    physics.falling=false;frame(0);
+    assert.ok(Number.isFinite(foot.y)&&foot.y<.12,'landing needs a valid contact without a previous step');
+});
+
+test('Elina keeps the raised heel inside the profile of the dress during a sprint',async()=>{
+    const actor=await c.loadForestActor('resident',1.76,'elina');
+    const gait=c.createResidentGait(actor,{support:()=>0});
+    const shoes=[],dress=[],p=new THREE.Vector3();
+    actor.body.traverse(m=>{
+        if(!m.isSkinnedMesh)return;
+        const {position,skinIndex}=m.geometry.attributes;
+        for(let i=0;i<position.count;i++){
+            if(m.name==='ElinaDress')dress.push([m,i]);
+            else if(/^foot/.test(m.skeleton.bones[skinIndex.getX(i)].name))shoes.push([m,i]);
+        }
+    });
+    assert.ok(dress.length&&shoes.length);
+    let raised=0;
+    for(const speed of [3.86,4.85]){
+        for(let frame=0;frame<60;frame++){
+            actor.body.position.z-=speed/60;
+            gait.update(1/60,speed);
+            if(frame<30)continue;
+            actor.body.updateMatrixWorld(true);
+            // Compare the silhouettes in horizontal slices. The toe may appear
+            // below the hem, but a raised shoe shouldn't pierce the back panel.
+            const back=[];
+            for(const [m,i] of dress){
+                m.getVertexPosition(i,p).applyMatrix4(m.matrixWorld).sub(actor.body.position);
+                const y=Math.round(p.y*100);
+                for(let h=y-2;h<=y+2;h++)back[h]=Math.max(back[h]||0,p.z);
+            }
+            for(const [m,i] of shoes){
+                m.getVertexPosition(i,p).applyMatrix4(m.matrixWorld).sub(actor.body.position);
+                if(p.y<.13||p.z<.1)continue;
+                raised++;
+                assert.ok(p.z<=back[Math.round(p.y*100)]+.005,'heel outside dress at '+speed+' m/s');
+            }
+        }
+    }
+    assert.ok(raised>0);
+});

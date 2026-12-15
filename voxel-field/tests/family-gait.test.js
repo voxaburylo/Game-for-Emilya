@@ -1,0 +1,167 @@
+'use strict';
+const {test}=require('node:test');
+const assert=require('node:assert/strict');
+const fs=require('node:fs'),vm=require('node:vm');
+const {THREE,context,noop}=require('../tools/actor-harness');
+
+// Real family logic and GLBs. Only the DOM and family transport are local stubs.
+const familySource=fs.readFileSync(require.resolve('../walk/family.js'),'utf8');
+const id='k1234',me='b'.repeat(36),host='a'.repeat(36);
+const floor=(x,z)=>.09*x+.14*z;
+function element(){
+    const pen={measureText:()=>({width:1}),beginPath:noop,roundRect:noop,fill:noop,fillText:noop};
+    return {getContext:()=>pen,append:noop,setAttribute:noop,addEventListener:noop};
+}
+async function fixture(stage,base,options={}){
+    const members=[me,host].map(uid=>({uid,family_id:1}));
+    const state={home:{room:'riverside',x:6,z:10},kids:{[id]:{stage,base,traits:['active']}}};
+    const handlers={};
+    const client={
+        channel:()=>({subscribe:noop,send:noop,presenceState:()=>({[host]:[{room:'riverside'}]}),
+            on:(type,{event},cb)=>{handlers[event]=cb;}}),
+        rpc:async()=>({}),
+        from:table=>({select:()=>({data:table==='family_members'?members:[],in:()=>({data:[]}),
+            eq:()=>({maybeSingle:()=>({data:{id:1,kids:state}})})})})
+    };
+    const scene=new THREE.Scene(),steps=[];
+    let actor,loading,pose,root,reset=0;
+    const c=vm.createContext({window:{},URLSearchParams,location:{search:''},setInterval:noop,
+        addEventListener:noop,dispatchEvent:noop,CustomEvent:class{},
+        document:{createElement:element,head:element(),body:element()},
+        loadForestActor:(...args)=>loading=context.loadForestActor(...args).then(a=>{
+            actor=a;
+            const play=a.play.bind(a);
+            a.play=(action,...rest)=>{pose=action;return play(action,...rest);};
+            return a;
+        }),
+        createResidentGait:(a,physics)=>{
+            root=physics.root;
+            const gait=context.createResidentGait(a,physics);
+            return {update(dt,v){steps.push(v);gait.update(dt,v);},reset(){reset++;gait.reset();}};
+        }
+    });
+    vm.runInContext('Math.random=()=>.5',c);
+    vm.runInContext(familySource,c);
+    const family=c.createFamily(THREE,scene,{floor,client,me,player:()=>({x:40,z:40}),collision:options.collision});
+    await new Promise(resolve=>setImmediate(resolve));
+    if(stage!=='baby')assert.ok(family.sendKid(id,{x:6,z:20}));
+    family.update(1/30);
+    await loading;
+    const holder=scene.getObjectByName('kid');
+    assert.ok(holder);
+    const run=(frames,dt=1/30)=>{for(let i=0;i<frames;i++)family.update(dt);};
+    const remote=(x,z,lying)=>handlers.m({payload:{from:host,t:'pos',kids:[{id,x,z,lying,anim:'walk',yaw:0}]}});
+    return {family,actor,holder,root,steps,run,remote,sync:handlers.sync,get pose(){return pose;},get reset(){return reset;}};
+}
+
+// Sample actual shoe vertices before the holder leaves the origin. The slope
+// is deliberately far from y=0 so that using actor.body's local origin fails.
+function soleGap(holder){
+    const samples=[],p=new THREE.Vector3();
+    holder.updateMatrixWorld(true);
+    holder.traverse(m=>{
+        if(!m.isSkinnedMesh)return;
+        for(let i=0;i<m.geometry.attributes.position.count;i+=3){
+            m.getVertexPosition(i,p).applyMatrix4(m.matrixWorld);
+            if(p.y<.085)samples.push([m,i]);
+        }
+    });
+    return ()=>{
+        holder.updateMatrixWorld(true);
+        let gap=Infinity;
+        for(const [m,i] of samples){
+            m.getVertexPosition(i,p).applyMatrix4(m.matrixWorld);
+            gap=Math.min(gap,p.y-floor(p.x,p.z));
+        }
+        return gap;
+    };
+}
+
+for(const [stage,base,fps] of [['toddler','resident',15],['child','lina',30],['teen','ilya',60]]){
+    test(stage+' faces the actual path and uses the feet of its scaled model at '+fps+' Hz',async()=>{
+        const g=await fixture(stage,base),gap=soleGap(g.holder);
+        g.run(fps,1/fps);
+        const p=g.holder.position.clone();
+        g.run(1,1/fps);
+        const d=g.holder.position.clone().sub(p);d.y=0;
+        const face=g.actor.body.children[0].getWorldDirection(new THREE.Vector3());
+        assert.ok(face.dot(d)/d.length()>.99,'walking backwards');
+        assert.equal(g.root,g.holder);
+        assert.ok(Math.abs(g.steps.at(-1)-d.length()*fps)<1e-6);
+        assert.equal(g.pose,'walk');
+        const pt=g.family.kids()[0];
+        assert.equal(g.holder.position.y,floor(pt.x,pt.z));
+        g.family.sendKid(id,{x:pt.x+4,z:pt.z});
+        for(let i=0;i<fps;i++){
+            g.run(1,1/fps);
+            const h=gap();
+            assert.ok(Math.abs(h)<.015,'shoe gap '+h+' m while turning');
+        }
+        assert.ok(g.actor.body.children[0].getWorldDirection(face).x>.99);
+        g.family.sendKid(id,g.holder.position);
+        g.run(Math.ceil(.5*fps),1/fps);
+        assert.equal(g.pose,'idle');
+        const ankle=g.actor.joints.footl,planted=ankle.getWorldPosition(new THREE.Vector3());
+        g.run(fps,1/fps);
+        assert.ok(ankle.getWorldPosition(face).distanceTo(planted)<.003);
+        assert.ok(Math.abs(gap())<.01);
+    });
+}
+
+test('Family movement uses real progress instead of marching against an obstacle',async()=>{
+    const collision={add:noop,move:(x,z)=>({x,z}),route:(x,z,tx,tz)=>[{x:tx,z:tz}]};
+    const g=await fixture('child','mark',{collision});
+    g.run(30);
+    assert.equal(g.pose,'idle');
+    assert.ok(g.steps.length&&g.steps.every(v=>v===0));
+});
+
+test('A remote child can lie down and resume walking without a jump in the feet',async()=>{
+    const g=await fixture('child','mark');
+    g.run(25);
+    g.sync();
+    const {x,z}=g.holder.position;
+    g.remote(x,z,true);
+    g.run(15);
+    assert.equal(g.pose,'idle');
+    assert.ok(g.reset);
+    assert.equal(g.holder.rotation.x,-Math.PI/2);
+    g.remote(x,z,false);
+    g.run(1);
+    assert.equal(g.holder.rotation.x,0);
+    assert.equal(g.steps.at(-1),0);
+    g.remote(x,z+.16,false);
+    g.run(1);
+    assert.ok(g.steps.at(-1)>.1);
+});
+
+test('4 Hz family packets produce a steady walk, stop on silence and skip teleports',async()=>{
+    const g=await fixture('child','mark');
+    g.run(1);
+    g.sync();
+    const {x,z}=g.holder.position,speeds=[];
+    for(let i=1;i<=10;i++){
+        g.remote(x,z+.3*i,false);
+        for(let frame=0;frame<10;frame++){
+            const prev=g.holder.position.z;
+            g.run(1,1/40);
+            if(i>5)speeds.push((g.holder.position.z-prev)*40);
+        }
+    }
+    assert.ok(speeds.every(v=>Math.abs(v-1.2)<.04),Math.min(...speeds)+' to '+Math.max(...speeds)+' m/s');
+    g.run(20,1/40);
+    assert.equal(g.steps.at(-1),0);
+    g.remote(x,z+30,false);
+    g.run(1);
+    assert.equal(g.holder.position.z,z+30);
+    assert.equal(g.steps.at(-1),0);
+});
+
+test('Cradle pose bypasses the walking solver',async()=>{
+    const g=await fixture('baby','mark');
+    g.run(2);
+    assert.equal(g.root,undefined);
+    assert.equal(g.pose,'idle');
+    assert.equal(g.holder.rotation.x,-Math.PI/2);
+    assert.ok(g.holder.getObjectByName('blanket'));
+});
