@@ -2,7 +2,7 @@
 // the walls, furniture, walkable floor and the destinations used by the UI.
 function cityVenuePlan(o,P){
     if(o.t!=='building'||!['shop','cafe','bakery'].includes(o.s))return null;
-    const X=o.w/2,Z=o.d/2,gap=.94,obstacles=[],walls=[],props=[],boxes=[];
+    const X=o.w/2,Z=o.d/2,gap=.94,obstacles=[],walls=[],props=[],boxes=[],pots=[];
     const point=(x,z)=>{
         const [dx,dz]=P.rot(x,z,o.r);
         return {x:o.x+dx,z:o.z+dz};
@@ -36,6 +36,11 @@ function cityVenuePlan(o,P){
     }
     if(o.w>=6&&o.d>=6){
         for(const side of [-1,1]){
+            if(o.d>=8&&o.w>=7.6){
+                const x=side*(X-.86),z=Z-.83;
+                pots.push({x,z});
+                solid(x,z,.64,.64);
+            }
             if(o.s==='cafe'&&o.w>=7.6){
                 const x=side*X*.59;
                 place('round_wooden_table_01',x,.85,1.32,.79,1.32);
@@ -46,7 +51,7 @@ function cityVenuePlan(o,P){
         }
     }
     const threshold=point(0,Z);
-    return {local,point,walls,boxes,props,obstacles,gap,threshold,counter:point(0,till+1.1),exit:point(0,Z+1.5),
+    return {local,point,walls,boxes,pots,props,obstacles,gap,threshold,counter:point(0,till+1.1),exit:point(0,Z+1.5),
         contains(x,z){
             if(Math.abs(x-o.x)>X+Z||Math.abs(z-o.z)>X+Z)return false;
             const [u,v]=local(x,z);
@@ -57,6 +62,7 @@ function cityVenuePlan(o,P){
 function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,awningTexture,
     ground,camera,walkTo,earth,hero}){
     const cache=new Map();
+    const interiors=createCityInteriors(THREE,{details,tex,merger,shared});
     function load(name){
         if(!cache.has(name))cache.set(name,new Promise(resolve=>{
             gltf.load('furniture/'+name+'/'+name+'.gltf',({scene})=>{
@@ -148,14 +154,12 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             front.add(leaf);leaves.push({leaf,dir});
         }
 
-        // Low counter, display trays and a striped runner by the doors.
+        // Low counter and display trays.
         const wood=merger(),linen=merger(),goods=merger(),fruit=merger(),green=merger();
         const counter=plan.props[0];
         wood.box(counter.w,.94,.72,0,.47,counter.z,0,1.25);
         linen.box(counter.w+.1,.08,.8,0,.96,counter.z);
         linen.box(counter.w-.1,.07,.74,0,.14,counter.z);
-        linen.box(1.68,.012,.86,0,.007,Z-.76);
-        for(const m of [-1,1])green.box(.06,.015,.86,m*.74,.009,Z-.76);
         function display(x,y,z,width,depth,n){
             const along=width>=depth,len=Math.max(width,depth);
             for(let i=0;i<n;i++){
@@ -175,9 +179,10 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
                 }
             }
         }
-        const tray=counter.w*.56;
-        wood.box(tray,.035,.49,-counter.w*.12,1.018,counter.z);
-        display(-counter.w*.12,1.036,counter.z,tray,.48,Math.floor(tray/.38));
+        const espresso=s==='cafe'&&counter.w>=3.9;
+        const tray=counter.w*(espresso?.255:.56),trayX=counter.w*(espresso?.039:-.12);
+        wood.box(tray,.035,.49,trayX,1.018,counter.z);
+        display(trayX,1.036,counter.z,tray,.48,Math.floor(tray/.38));
         // Cash desk, tilted screen and stand.
         const register=merger(),rx=counter.w*.32;
         register.box(.42,.05,.34,rx,1.025,counter.z);
@@ -187,7 +192,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         green.add(new THREE.BoxGeometry(.4,.21,.01),rx,1.299,counter.z+.031,0,-.22);
         for(const a of plan.props.slice(1)){
             if(a.model==='wooden_display_shelves_01'){
-                for(const level of [.265,.508,.754]){
+                for(const level of (a.w>a.d?[.265]:[.265,.508,.754])){
                     display(a.x,a.h*level,a.z,a.w-.05,a.d-.05,Math.min(5,Math.floor(Math.max(a.w,a.d)/.34)));
                 }
             }else if(a.model==='round_wooden_table_01'){
@@ -205,7 +210,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         const panel=new THREE.Mesh(new THREE.PlaneGeometry(Math.min(w-1,4),.74),
             lambert({map:shopfrontSign(({shop:'СВЕЖИЙ УРОЖАЙ',cafe:'КАФЕ   •   МЕНЮ',bakery:'СВЕЖАЯ ВЫПЕЧКА'})[s],style.sign,false)}));
         panel.position.set(0,2.55,-Z+.26);sides.find(s=>s.nz===-1).side.add(panel);
-        let loaded=false;
+        let decor=null;
         async function furnish(a){
             const data=gltf&&await load(a.model);
             if(!obj.parent)return;
@@ -224,8 +229,15 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             const here=!hidden&&plan.contains(p.x,p.z);
             const near=Math.hypot(p.x-o.x,p.z-o.z)<Math.hypot(X,Z)+18;
             if(!near&&!inside.visible&&roof.visible&&!door.open)return false;
-            inside.visible=!hidden&&near;
-            if(inside.visible&&!loaded){loaded=true;plan.props.slice(1).forEach(furnish);}
+            const visible=!hidden&&near;
+            if(visible&&!decor){
+                decor=interiors.furnish(o,plan,inside,sides);
+                plan.props.slice(1).forEach(furnish);
+            }
+            if(inside.visible!==visible){
+                inside.visible=visible;
+                for(const wall of decor||[])wall.visible=visible;
+            }
             const [u,v]=plan.local(p.x,p.z);
             const open=!hidden&&Math.abs(u)<1.4&&Math.abs(v-Z)<2;
             door.open=Math.max(0,Math.min(1,door.open+(open?1:-1)*dt*4));

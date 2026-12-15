@@ -276,5 +276,5 @@ function createCityDetails(THREE,{shared,mobile,sky}){
         pools.mesh(water,group);
         flow.mesh(stream,group).renderOrder=3;
     }
-    return {storefront,side,terrace,planter,paint,fountain,clock};
+    return {batch,storefront,side,terrace,planter,paint,fountain,clock};
 }
