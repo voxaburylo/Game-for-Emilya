@@ -79,7 +79,7 @@ const finishPrices=Object.freeze({stone:3,brick:4,'white-brick':4,'aged-brick':4
 const wallPrices=Object.freeze({stone:5,brick:6,'white-brick':6,'aged-brick':7});
 const floorPrice=tool=>String(tool).startsWith('marble')?5:3;
 const landscapePrices=Object.freeze({...Object.fromEntries(Object.entries(foundationFinishes).map(([tool,finish])=>[tool,finishPrices[finish]])),
-    ...Object.fromEntries(Object.keys(floorMaterials).map(tool=>[tool,floorPrice(tool)])),dirtPath:4,boardPath:10,gravelPath:9,brickPath:18,logEdge:8,boardEdge:7,wovenEdge:5,cutEdge:12,path:12,tuft:4,cattail:8,meadow:8,rose:18,lavender:14,tulip:16,narcissus:14,anemone:15,ranunculus:20,willow:75,edge:6,unedge:2,clear:3});
+    ...Object.fromEntries(Object.keys(floorMaterials).map(tool=>[tool,floorPrice(tool)])),dirtPath:4,boardPath:10,gravelPath:9,brickPath:18,logEdge:8,boardEdge:7,wovenEdge:5,cutEdge:12,path:12,tuft:4,cattail:8,meadow:8,rose:18,lavender:14,tulip:16,narcissus:14,anemone:15,ranunculus:20,willow:75,edge:6,unedge:2,clear:3,clearFlowers:3});
 const fishStock={
     fish:{name:'Рыба',sale:12},perch:{name:'Окунь',sale:18},trout:{name:'Форель',sale:28},
     salmon:{name:'Сёмга',sale:32},catfish:{name:'Сом',sale:34},
@@ -348,6 +348,19 @@ function forestEarth(world){
         redoStack.length=0;
     }
     function rememberBuild(target,edits,cost,tool){rememberParts([{target,edits}],cost,tool);}
+    const bedConflict='Здесь грядка. Выбери свободное место рядом.';
+    const foreignLand='Часть выделения на чужой земле.';
+    // На полуметровой сетке высота на границе общая для двух или четырёх клеток.
+    // Проверка строительства не зависит от разрешений на работу ковшом.
+    function gradeConflict(x,z,checkBeds=false){
+        const owns=globalThis.landOwns;
+        if(!owns&&!(checkBeds&&beds.size))return null;
+        for(let j=Math.ceil(z-.5);j<=z+.5;j++)for(let i=Math.ceil(x-.5);i<=x+.5;i++){
+            if(owns&&!owns(i,j))return foreignLand;
+            if(checkBeds&&beds.has(i+','+j))return 'Изменение затронет землю под грядкой.';
+        }
+        return null;
+    }
     function replayBuild(redo=false){
         const from=redo?redoStack:undoStack,to=redo?undoStack:redoStack;
         const action=from.at(-1);
@@ -365,12 +378,15 @@ function forestEarth(world){
             for(const change of edits){
                 const key=change[0];
                 const current=target===grades?grades[key]:target.get(key);
+                if(target===landscape&&change[destination]&&beds.has(key))return {reason:bedConflict};
                 if(!sameValue(current,change[source])||
-                    (target===landscape&&change[destination]&&(beds.has(key)||piles.has(key))))
+                    (target===landscape&&change[destination]&&piles.has(key)))
                     return {reason:'Участок изменился после стройки.'};
-                if(target===grades&&(parts.length===1||tool==='level-land')){
+                if(target===grades){
                     const {x,z}=coords(key);
-                    if(!gradeable(x,z))return {reason:'На участке уже есть объекты.'};
+                    const reason=gradeConflict(x,z,true);
+                    if(reason)return {reason};
+                    if((parts.length===1||tool==='level-land')&&!gradeable(x,z))return {reason:'На участке уже есть объекты.'};
                 }
             }
         }
@@ -442,7 +458,35 @@ function forestEarth(world){
         if(!save()){family.workStart=start;family.coins-=gardenContract.pay;return false;}
         revision++;return true;
     }
-    function alter(k,amount){delta[k]+=amount;changed.add(k);}
+    // The spade changes delta only. Track its signed changes separately from
+    // levelling and tyre ruts so removing one bed never undoes later grading.
+    const restoredSoil=new Set();
+    let retryDrop=false;
+    function spadeEdit(){
+        const before=new Map();
+        function alter(k,amount){
+            if(!before.has(k))before.set(k,changed.has(k)?delta[k]:null);
+            delta[k]+=amount;changed.add(k);
+        }
+        function rollback(){
+            for(const [k,v] of before){
+                delta[k]=v??0;
+                if(v===null)changed.delete(k);
+            }
+        }
+        function added(k){return delta[k]-(before.get(k)??0);}
+        // Sparse pairs of half-metre grid index and displacement in µm.
+        function record(bed){
+            if(!bed)return;
+            // Round the endpoints separately so many throws into one pile
+            // telescope back to its original height when the beds are filled.
+            for(const [k,v] of before){
+                const d=Math.round(delta[k]*1e6)-Math.round((v??0)*1e6);
+                if(d)bed.spade.push([k,d]);
+            }
+        }
+        return {alter,rollback,record,added};
+    }
     function brush(x,z,radius){
         const points=[];
         for(let j=Math.max(1,Math.floor((z-top-radius)*2));j<=Math.min(rows-2,Math.ceil((z-top+radius)*2));j++){
@@ -471,7 +515,6 @@ function forestEarth(world){
         return true;
     }
     function levelStroke(points,radius,height){
-        rutCommit();
         const weights=new Map(),previous=new Map();
         const reach=radius+1.25;
         function dab(x,z){
@@ -486,6 +529,15 @@ function forestEarth(world){
             const steps=Math.max(1,Math.ceil(Math.hypot(b.x-a.x,b.z-a.z)/.4));
             for(let j=1;j<=steps;j++)dab(a.x+(b.x-a.x)*j/steps,a.z+(b.z-a.z)*j/steps);
         }
+        // Проверяем весь мазок до правки высот. Невидимая полоса сглаживания
+        // за кругом кисти обрывается на границе своего участка.
+        if(globalThis.landOwns)for(const [k,w] of weights){
+            const {x,z}=coords(k);
+            if(!gradeConflict(x,z))continue;
+            if(w===1)return 'foreign';
+            weights.delete(k);
+        }
+        rutCommit();
         let eligible=false;
         for(const [k,w] of weights){
             const {x,z}=coords(k);
@@ -977,7 +1029,10 @@ function forestEarth(world){
         return !world.plants.some(([px,pz,type])=>((type.startsWith('forest_')&&!felled.has(px+','+pz)&&ignoreTree!==px+','+pz)||type==='wild_rock')&&Math.hypot(px-x,pz-z)<1);
     }
     function scoop(x,z,pile,direction){
-        if(!family.tools.spade||pending||bedAt(x,z)||landscapeAt(x,z)||!workable(x,z))return 0;
+        if(retryDrop&&!deposit())return 0;
+        if(!family.tools.spade||pending||!Number.isInteger(x)||!Number.isInteger(z)||
+            !Number.isFinite(pile?.x)||!Number.isFinite(pile?.z)||bedAt(x,z)||landscapeAt(x,z)||!workable(x,z))return 0;
+        const edit=spadeEdit(),alter=edit.alter;
         let amount=0;
         const center=(z-top)*2*cols+(x-left)*2;
         // Four tiles share a corner sample and two share an edge. Cutting each
@@ -989,7 +1044,7 @@ function forestEarth(world){
             const d=Math.min(depth*share,Math.max(0,.98+delta[k]));
             alter(k,-d);amount+=d;
         }
-        if(amount<.00001)return 0;
+        if(amount<.00001){edit.rollback();return 0;}
         // Most of the loosened bed rolls onto the shoulders of the furrow.
         // The spade itself carries a blade-sized slice (up to ten litres).
         const slice=Math.min(amount,.010/.25),ridge=amount-slice;
@@ -997,19 +1052,28 @@ function forestEarth(world){
             if(i||j)alter(center+j*cols+i,ridge*(i&&j?.05:.20));
         }
         amount=slice;
-        const bed={x,z,crop:null,planted:0};
+        const bed={x,z,crop:null,planted:0,spade:[]};
+        edit.record(bed);
         bed.relief=makeSoilField(bed,direction?.x??pile.x-x,direction?.z??pile.z-z,
             surveyHeight(world,x+.5,z)-surveyHeight(world,x-.5,z),surveyHeight(world,x,z+.5)-surveyHeight(world,x,z-.5));
-        beds.set(x+","+z,bed);
+        const key=x+','+z,xp=family.xp;
+        beds.set(key,bed);recordTask('dug',2);
+        pending={x:pile.x,z:pile.z,amount,bed:key};
+        if(!save()){
+            pending=null;beds.delete(key);edit.rollback();family.xp=xp;family.dug--;
+            return 0;
+        }
         if(turning){soilLooseness.delete(turning);deform(turning);}
         turning=bed;turnTime=0;soilLooseness.set(bed,0);
-        recordTask('dug',2);globalThis.Skills?.addXp('garden',1);
-        pending={x:pile.x,z:pile.z,amount};terrainRevision++;revision++;save();return amount*.25;
+        globalThis.Skills?.addXp('garden',1);
+        terrainRevision++;revision++;return amount*.25;
     }
     function deposit(fragments){
-        if(!pending)return;
-        const {x,z,amount}=pending;
-        const hits=(fragments||[]).filter(p=>Number.isFinite(p.volume)&&p.volume>0&&brush(p.x,p.z,.46).length);
+        if(!pending)return false;
+        const savedThrow=pending,{x,z,amount}=savedThrow,bed=beds.get(savedThrow.bed);
+        const edit=spadeEdit(),alter=edit.alter;
+        const hits=(Array.isArray(fragments)?fragments:[]).filter(p=>Number.isFinite(p?.volume)&&p.volume>0&&
+            Number.isFinite(p.x)&&Number.isFinite(p.z)&&brush(p.x,p.z,.46).length);
         if(!hits.length)hits.push({x,z,volume:amount*.25});
         const total=hits.reduce((s,p)=>s+p.volume,0);
         let mobile=new Set();
@@ -1031,13 +1095,22 @@ function forestEarth(world){
                     if(diff>drop){drop=diff;low=dest;}
                 }
                 if(low!==k){
-                    const transfer=Math.min(delta[k],(drop-.34)*.5);
+                    // Move only this throw's loose dirt, not an older bed's ridge.
+                    const transfer=Math.min(delta[k],edit.added(k),(drop-.34)*.5);
+                    if(transfer<=0)continue;
                     alter(k,-transfer);alter(low,transfer);next.add(k);next.add(low);
                 }
             }
             mobile=next;
         }
-        pending=null;terrainRevision++;revision++;save();
+        const size=bed?.spade?.length;
+        if(size!==undefined)edit.record(bed);
+        pending=null;
+        if(!save()){
+            if(size!==undefined)bed.spade.length=size;
+            edit.rollback();pending=savedThrow;retryDrop=true;return false;
+        }
+        retryDrop=false;terrainRevision++;revision++;return true;
     }
     // A fine local surface supplies a real seed pocket inside the half-metre terrain grid.
     function holeOffset(x,z){
@@ -1141,8 +1214,10 @@ function forestEarth(world){
         let highest=-Infinity,lowest=Infinity,joining=null;
         for(const {x,z} of cells){
             const key=x+','+z,existing=landscape.get(key);
+            if(globalThis.landOwns&&!globalThis.landOwns(x,z))return foreignLand;
+            if(beds.has(key))return bedConflict;
             if(existing?.type!=='foundation'){
-                if(existing||beds.has(key)||!workable(x,z))return 'Для фундамента нужен свободный сухой участок.';
+                if(existing||!workable(x,z))return 'Для фундамента нужен свободный сухой участок.';
                 for(const dx of [-.5,0,.5])for(const dz of [-.5,0,.5]){
                     const y=heightAt(x+dx,z+dz);
                     if(y<water)return 'Край фундамента попадает в воду.';
@@ -1178,7 +1253,7 @@ function forestEarth(world){
             if(reason)return {count:0,cost:0,reason};
             if(preview){
                 const first=edits.values().next().value||landscapeAt(cells[0]?.x,cells[0]?.z);
-                return {count:edits.size,cost:edits.size*landscapePrices[tool],deck:first?.deck};
+                return {count:edits.size,cost:buildPrice(edits.size*landscapePrices[tool]),deck:first?.deck};
             }
             if(level.edits.length&&[...edits.keys()].some(k=>!landscape.get(k))){
                 const cost=buildPrice(edits.size*landscapePrices[tool]);
@@ -1194,6 +1269,10 @@ function forestEarth(world){
                 if(old.floor!==tool)edits.set(key,{...old,floor:tool});
                 continue;
             }
+            if(tool==='clearFlowers'){
+                if(old?.type==='flowers')edits.set(key,null);
+                continue;
+            }
             if(tool==='clear'){
                 if(old?.type==='foundation'&&[wallKey(x,z,'x'),wallKey(x,z+1,'x'),wallKey(x,z,'z'),wallKey(x+1,z,'z')].some(k=>walls.has(k)))
                     return {count:0,cost:0,reason:'Сначала разбери стены у этого блока.'};
@@ -1206,7 +1285,9 @@ function forestEarth(world){
                 if(current!==border)edits.set(key,{...old,edged:!!border,border});
                 continue;
             }
-            if(old?.type==='foundation'||beds.has(key)||!workable(x,z))continue;
+            // Не продаём дорожку или клумбу с пропуском посередине.
+            if(beds.has(key))return {count:0,cost:0,reason:bedConflict};
+            if(old?.type==='foundation'||!workable(x,z))continue;
             const type=pathMaterials.includes(tool)?'path':flowerTypes.includes(tool)?'flowers':tool;
             if(type==='willow'&&[...willows].some(v=>Math.hypot(x-v.x,z-v.z)<4))continue;
             if(old?.type===type){
@@ -1271,6 +1352,7 @@ function forestEarth(world){
         const cells=[];
         for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++)cells.push({x,z});
         if(part==='walls'){
+            if(cells.some(({x,z})=>beds.has(x+','+z)))return {...plan,reason:bedConflict};
             const first=foundationAt(x0,z0);
             for(const {x,z} of cells){
                 const f=foundationAt(x,z);
@@ -1325,7 +1407,7 @@ function forestEarth(world){
             for(let i=Math.max(1,Math.floor((x0-.5-band-left)*2));i<=Math.min(cols-2,Math.ceil((x1+.5+band-left)*2));i++){
                 const k=j*cols+i,{x,z}=coords(k);
                 const out=Math.max(x0-.5-x,x-x1-.5,z0-.5-z,z-z1-.5,0);
-                if(out>=band||!gradeable(x,z))continue;
+                if(out>=band||!gradeable(x,z)||gradeConflict(x,z))continue;
                 const t=1-out/band,w=out?t*t*(3-2*t):1,d=(target-surveyHeight(world,x,z))*w;
                 if(Math.abs(d)<.002)continue;
                 const next=Math.fround(grades[k]+d);change.set(k,next-grades[k]);edits.push([k,grades[k],next]);
@@ -1556,12 +1638,20 @@ function forestEarth(world){
             if(Number.isInteger(k)&&k>=0&&k<grades.length)active.add(k);
         }
         for(const k of graded)if(disturb[k]>BARE.grass||loose[k]>BARE.loose){const p=coords(k);scraped.add(Math.round(p.x)+','+Math.round(p.z));}
-        for(let [k,v] of data?.cells||[]){
-            k=remap(k);
+        for(const pair of Array.isArray(data?.cells)?data.cells:[]){
+            if(!Array.isArray(pair))continue;
+            const k=remap(pair[0]),v=pair[1];
             if(Number.isInteger(k)&&k>=0&&k<delta.length&&Number.isFinite(v)&&v>=-1&&v<100){delta[k]=v;changed.add(k);}
         }
-        for(const bed of data?.beds||[]){
-            if(Number.isInteger(bed.x)&&Number.isInteger(bed.z)&&brush(bed.x,bed.z,.59).length){
+        for(const bed of Array.isArray(data?.beds)?data.beds:[]){
+            if(Number.isInteger(bed?.x)&&Number.isInteger(bed.z)&&brush(bed.x,bed.z,.59).length){
+                if(Object.hasOwn(bed,'spade')){
+                    const moves=bed.spade;
+                    if(Array.isArray(moves)&&moves.length&&moves.every(p=>Array.isArray(p)&&
+                        Number.isInteger(p[0])&&p[0]>=0&&Number.isInteger(p[1])&&Math.abs(p[1])<=1e6)){
+                        bed.spade=moves.map(([k,d])=>[remap(k),d]).filter(([k])=>k>=0&&k<delta.length);
+                    }else delete bed.spade;
+                }
                 if(!Object.hasOwn(gardenCrops,bed.crop)||!Number.isFinite(bed.planted)){bed.crop=null;bed.planted=0;}
                 if(bed.crop&&!bed.covered)bed.covered=bed.planted;
                 if(!Array.isArray(bed.relief)||bed.relief.length!==soilWidth*soilWidth||
@@ -1642,29 +1732,61 @@ function forestEarth(world){
     function growth(bed,now=Date.now()){
         return bed.crop?clamp((now-bed.planted)/(cropSeconds(bed.crop)*1000),0,1):0;
     }
-    // Fill dug beds back in: the soil is levelled and the lawn returns.
-    // Shared edge samples stay dug while a neighbouring bed still uses them.
+    // Commit the whole selection together. The same cell can occur several
+    // times along a touch gesture. Skip empty cells and count actual beds.
     function fillBeds(cells){
-        const gone=cells.map(c=>bedAt(c.x,c.z)).filter(Boolean);
-        if(!gone.length||turning&&gone.includes(turning))return 0;
-        const removed=new Map();
-        for(const b of gone)beds.delete(b.x+','+b.z);
-        const nearBed=(k)=>{const p=coords(k);
-            for(const [dx,dz] of [[-.5,-.5],[.5,-.5],[-.5,.5],[.5,.5]])if(bedAt(p.x+dx*.999,p.z+dz*.999))return true;
-            return false;};
-        for(const b of gone){
-            const center=(b.z-top)*2*cols+(b.x-left)*2;
-            for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){
-                const k=center+j*cols+i;
-                if(changed.has(k)&&!nearBed(k)){removed.set(k,delta[k]);delta[k]=0;changed.delete(k);}
+        if(!Array.isArray(cells)||!cells.length)return 0;
+        const gone=new Set();
+        for(const c of cells){
+            if(!Number.isInteger(c?.x)||!Number.isInteger(c.z))continue;
+            const bed=bedAt(c.x,c.z);if(bed)gone.add(bed);
+        }
+        if(!gone.size||gone.has(turning)||hole&&gone.has(bedAt(hole.x,hole.z)))return 0;
+        if(retryDrop&&!deposit())return 0;
+        if(pending)return 0;
+        const original=[...beds],keys=[...changed],removed=new Map(),legacy=new Map();
+        for(const bed of gone){
+            beds.delete(bed.x+','+bed.z);
+            if(bed.spade){
+                for(const [k,d] of bed.spade)removed.set(k,(removed.get(k)||0)+d);
+            }else{
+                // Old saves know the sample positions but not which throw
+                // deposited the dirt. Start with zero known displacement.
+                const center=(bed.z-top)*2*cols+(bed.x-left)*2;
+                for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)legacy.set(center+j*cols+i,0);
             }
         }
+        if(legacy.size){
+            for(const b of beds.values()){
+                if(b.spade){
+                    // Keep only the measured contributions of surviving beds,
+                    // including overlapping throws on the same edge or corner.
+                    for(const [k,d] of b.spade)if(legacy.has(k))legacy.set(k,legacy.get(k)+d);
+                }else{
+                    // An older neighbour still shares this unknown height.
+                    const center=(b.z-top)*2*cols+(b.x-left)*2;
+                    for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++)legacy.delete(center+j*cols+i);
+                }
+            }
+            for(const [k,keep] of legacy)if(changed.has(k))removed.set(k,delta[k]*1e6-keep);
+        }
+        const before=new Map();
+        for(const [k,d] of removed){
+            if(!changed.has(k))continue;
+            before.set(k,delta[k]);
+            const next=delta[k]-d/1e6;
+            if(Math.abs(next)<.000001){delta[k]=0;changed.delete(k);}
+            else delta[k]=next;
+        }
         if(!save()){
-            for(const b of gone)beds.set(b.x+','+b.z,b);
-            for(const [k,v] of removed){delta[k]=v;changed.add(k);}
+            beds.clear();for(const [key,b] of original)beds.set(key,b);
+            changed.clear();for(const k of keys)changed.add(k);
+            for(const [k,v] of before)delta[k]=v;
             return 0;
         }
-        terrainRevision++;revision++;return gone.length;
+        for(const b of gone)dirtyPatches.delete(b);
+        for(const k of before.keys())if(!changed.has(k))restoredSoil.add(k);
+        terrainRevision++;revision++;return gone.size;
     }
     function harvest(x,z){
         const bed=bedAt(x,z);
@@ -1681,10 +1803,66 @@ function forestEarth(world){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {fillBeds,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,bindPlots,offer,buyPermit,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},get lastRutChange(){return lastRutChange;},pressedGrass,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,bindPlots,offer,buyPermit,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},get lastRutChange(){return lastRutChange;},pressedGrass,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
+// Снимок выбранных клеток. Выращенные растения удаляются только по явному выбору.
+function gardenAreaPlan(earth,tool,cells,includeCrops=false){
+    const items=[],seed=gardenCrops[tool];
+    let planted=0;
+    for(const {x,z} of cells){
+        if(globalThis.landOwns&&!globalThis.landOwns(x,z))continue;
+        const bed=earth.bedAt(x,z);
+        if(tool==='dig'){
+            if(!earth.family.tools.spade||bed||earth.landscapeAt(x,z)||!earth.workable(x,z))continue;
+        }else if(tool==='fillBeds'){
+            if(!bed)continue;
+            if(bed.crop){planted++;if(!includeCrops)continue;}
+        }else if(tool==='harvest'){
+            if(!bed?.crop||!bed.covered||earth.growth(bed)<1)continue;
+        }else if(!seed||!bed||bed.crop)continue;
+        items.push({x,z,tool,bed,crop:bed?.crop,planted:bed?.planted});
+    }
+    return {items,planted,cost:items.length*(seed?.price||0),skipped:cells.length-items.length};
+}
+
+function sameGardenPlan(a,b){
+    return a.cost===b.cost&&a.planted===b.planted&&a.items.length===b.items.length&&
+        a.items.every(({x,z,bed,crop,planted},i)=>{
+            const v=b.items[i];
+            return v.x===x&&v.z===z&&v.bed===bed&&v.crop===crop&&v.planted===planted;
+        });
+}
+
+// Chromium может поглотить первый click после протяжки. Принимаем только
+// отдельное касание самой кнопки, без переноса пальца с участка или повтора.
+function bindPlotButtons(panel){
+    let press=null,last=null;
+    const button=e=>e.target.closest('button');
+    panel.addEventListener('pointerdown',e=>{
+        last=null;
+        const b=button(e);
+        press=e.isPrimary&&e.pointerType==='touch'&&b&&!b.disabled?
+            {b,id:e.pointerId,x:e.clientX,y:e.clientY}:null;
+    });
+    panel.addEventListener('pointermove',e=>{
+        if(press?.id===e.pointerId&&Math.hypot(press.x-e.clientX,press.y-e.clientY)>10)press=null;
+    });
+    panel.addEventListener('pointercancel',()=>{press=null;});
+    panel.addEventListener('pointerup',e=>{
+        if(e.pointerType!=='touch')return;
+        const start=press;press=null;
+        last=button(e);
+        if(!start||start.id!==e.pointerId||last!==start.b||panel.hidden||
+            Math.hypot(start.x-e.clientX,start.y-e.clientY)>10)return;
+        if(document.elementFromPoint(e.clientX,e.clientY)?.closest('button')===start.b)start.b.click();
+    });
+    panel.addEventListener('click',e=>{
+        if(e.detail&&last&&button(e)===last){e.preventDefault();e.stopImmediatePropagation();last=null;}
+    },true);
+}
+
 function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,barkRadius){
     const hint=document.querySelector('#hint');
     const cancelArea=document.querySelector('#area-cancel');
@@ -1706,9 +1884,20 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     function message(s){hint.textContent=s;hint.hidden=false;}
     const review=document.querySelector('#build-review'),quote=document.querySelector('#build-quote');
     const applyBuild=document.querySelector('#build-apply'),discardBuild=document.querySelector('#build-discard');
-    let awaitingBuild=false;
-    function cancel(){
+    const includeRow=document.querySelector('#plot-crops');
+    const progress=document.querySelector('#garden-progress'),workLabel=progress.querySelector('span');
+    const stopWork=document.querySelector('#garden-stop');
+    bindPlotButtons(review);bindPlotButtons(progress);
+    let awaitingBuild=false,pendingArea=null,batch=null;
+    function closeReview(){
         awaitingBuild=false;review.hidden=true;
+        if(pendingArea){
+            pendingArea=null;includeRow.setAttribute('aria-pressed','false');includeRow.hidden=true;
+            review.classList.remove('plot-review');updateCornerButton();cancelArea.hidden=false;
+        }
+    }
+    function cancel(){
+        closeReview();progress.hidden=true;batch=null;
         if(wallLine){wallLine=null;overlay.previewWall(null);}
         roomMove=null;roomRemoval=null;overlay.previewWall(null);
         applyBuild.disabled=false;
@@ -1765,6 +1954,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     const toolLabels=new Map(Array.from(menu.querySelectorAll('[data-tool]'),button=>
         [button.dataset.tool,button.querySelector('span').textContent]));
     toolLabels.set('level-land','Выровнять землю');toolLabels.set('moveWall','Сдвиг стены');toolLabels.set('removeWall','Снести стену');
+    const yardTools=new Map(Array.from(menu.querySelectorAll('[data-parent="garden"] [data-tool]'),button=>
+        [button.dataset.tool,button.closest('[data-page]').dataset.page]));
     let currentPage=null,lastBuildPage='rooms';
     // The build strip shows in every building state: catalog, a tool on site, furniture, paint.
     const panelShown=id=>{const el=document.getElementById(id);return !!el&&!el.hidden;};
@@ -1776,6 +1967,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         const onSite=toolLabels.has(mode);
         const visible=catalogOpen?buildPages.has(currentPage?.dataset.page):onSite||furnishing();
         buildBar.hidden=!visible;tabs.hidden=!(visible&&catalogOpen);
+        buildBar.classList.toggle('yard-tools',!catalogOpen&&yardTools.has(mode));
         if(!visible)return;
         activeLabel.textContent=catalogOpen?'Режим строительства':toolLabels.get(mode)||'Обстановка';
         undoButton.disabled=!earth.canUndo;redoButton.disabled=!earth.canRedo;
@@ -1788,6 +1980,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     globalThis.syncBuildBar=syncBuildBar;
     function historyAction(redo){
         if(buildBar.hidden)return;
+        if(awaitingBuild||selection||wallLine||roomMove||roomRemoval||stroke){discardBuild.click();return;}
         cancel();
         const result=earth.replayBuild(redo);
         const money=result.refund>0?' · вернули ₵ '+result.refund:result.refund<0?' · ₵ '+(-result.refund):'';
@@ -1800,6 +1993,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     if(demolishRoom)demolishRoom.onclick=()=>selectMode('removeRoom');
     catalogButton.onclick=()=>{
         if(!menu.hidden)return;
+        const gardenPage=yardTools.get(mode);
+        if(gardenPage){selectMode('walk');showPage(gardenPage);return;}
         cancel();showPage('building');
     };
     function showPage(key,focusKey){
@@ -1815,6 +2010,10 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         for(const button of currentPage.querySelectorAll('[data-hand-tool]')){
             const id=button.dataset.handTool,owned=earth.family.tools[id];
             button.querySelector('small').textContent=owned?handTools[id].use:('Купить · ₵ '+handTools[id].price);
+        }
+        if(key==='beds'){
+            const dig=currentPage.querySelector('[data-area="dig"]');
+            dig.querySelector('small').textContent=!earth.family.tools.spade?'Нужна лопата':earth.level()<2?'По одной':'Выделить';
         }
         if(key==='seeds')for(const option of currentPage.querySelectorAll('[data-seed]')){
             option.disabled=earth.family.coins<gardenCrops[option.dataset.seed].price;
@@ -1854,6 +2053,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(e.defaultPrevented||document.querySelector('dialog[open]'))return;
         if(e.key==='Escape'&&awaitingBuild){e.preventDefault();discardBuild.click();return;}
         if(e.key==='Escape'&&!menu.hidden){e.preventDefault();catalogUp();return;}
+        if(e.key==='Escape'&&batch){e.preventDefault();stopWork.click();return;}
+        if(e.key==='Escape'&&!cancelArea.hidden){e.preventDefault();cancelArea.click();return;}
         if(buildBar.hidden||e.target.closest?.('input,textarea,select,[contenteditable=true]'))return;
         if((e.ctrlKey||e.metaKey)&&!e.altKey&&(e.code==='KeyZ'||e.code==='KeyY')){
             e.preventDefault();
@@ -1883,6 +2084,13 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(option.dataset.buildTab){showPage(option.dataset.buildTab);return;}
         if(open==='bag')return;
         if(open){showPage(open);return;}
+        if(option.dataset.area){
+            if(option.dataset.area==='dig'){
+                if(!earth.family.tools.spade){showPage('tools');return;}
+                if(earth.level()<2){useTool('spade');return;}
+            }
+            selectArea(option.dataset.area);return;
+        }
         if(tool){selectMode(tool);return;}
         if(option.dataset.handTool){
             const id=option.dataset.handTool;
@@ -1894,8 +2102,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         }
         if(action==='level-land'){selectMode(action);return;}
         if(seed){
-            selectMode(seed);singleCell=true;updateCornerButton();
-            message('Коснись пустой грядки для посева.');
+            selectMode(seed);singleCell=earth.level()<3;updateCornerButton();
+            message(singleCell?'Коснись пустой грядки для посева.':'Коснись пустой грядки или выдели участок для посева.');
         }
     };
     cancelArea.onclick=()=>selectMode('walk');
@@ -1964,7 +2172,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         badge.textContent=length+' м'+(plan.reason?' · нужен фундамент':'');
     }
     function begin(p){
-        if(mode==='walk'||!p)return false;
+        if(awaitingBuild||mode==='walk'||!p)return false;
         if(world.frontier&&!world.frontier.home(p.x,p.z)){message('Для стройки и посадок вернись на свой участок через карту мира.');return false;}
         if(globalThis.landOwns&&!globalThis.landOwns(p.x,p.z)){message('Эта земля ещё не твоя. Купи её у таблички «Продаётся».');return false;}
         // «Комната»: a touch on a wall, or on the floor or foundation right beside it,
@@ -1984,11 +2192,10 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             cancel();walkTo(null);interruptFishing();
             const plan=earth.planRemoveRoom(p.x,p.z);
             if(plan.reason||!plan.count){message(plan.reason||'Здесь нет комнаты.');return false;}
-            roomRemoval={x:p.x,z:p.z};
+            roomRemoval={x:p.x,z:p.z,plan};
             // the walls that will go are shown as ghosts
             const t=wallWidth;
             overlay.previewWall(plan.parts[0].edits.map(([,w])=>w.axis==='x'?{x:w.x,z:w.z-.5,width:1+t,depth:t,deck:w.deck}:{x:w.x-.5,z:w.z,width:t,depth:1+t,deck:w.deck}));
-            reviewBuild(plan,'Снести комнату '+plan.cells+' м²');
             return true;
         }
         if(Object.hasOwn(wallTools,mode)){
@@ -2057,6 +2264,65 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(selection)return rect(selection.a.x,selection.a.z,selection.b.x,selection.b.z);
         return false;
     }
+    function reviewGarden(plan,changed=false){
+        const count=plan.items.length,missing=plan.cost-earth.family.coins;
+        if(!count&&!(mode==='fillBeds'&&plan.planted)){
+            cancel();
+            message(mode==='dig'?'Здесь нет свободной земли.':mode==='fillBeds'?'Здесь нет грядок.':
+                mode==='harvest'?'Здесь пока нечего собирать.':'Для посева нужны пустые грядки.');
+            return;
+        }
+        const name=mode==='dig'?'Вскопать':mode==='fillBeds'?'Засыпать':mode==='harvest'?'Собрать':'Посеять';
+        const details=[gardenCrops[mode]?.name||name,'клеток '+count+' из '+(count+plan.skipped)];
+        if(plan.cost)details.push(priceText(plan.cost));
+        if(missing>0)details.push('не хватает ₵ '+missing);
+        if(changed)details.unshift('Участок изменился');
+        quote.textContent=details.join(' · ');
+        includeRow.hidden=mode!=='fillBeds'||!plan.planted;
+        includeRow.textContent='Убрать и растения ('+plan.planted+')';
+        applyBuild.disabled=!count||missing>0;
+        applyBuild.querySelector('span').textContent=name;
+        pendingArea=plan;awaitingBuild=true;badge.hidden=true;hint.hidden=true;
+        cornerButton.hidden=cancelArea.hidden=true;
+        review.classList.add('plot-review');review.hidden=false;
+    }
+    includeRow.onclick=()=>{
+        if(!pendingArea||mode!=='fillBeds')return;
+        const remove=includeRow.getAttribute('aria-pressed')!=='true';
+        includeRow.setAttribute('aria-pressed',String(remove));
+        reviewGarden(gardenAreaPlan(earth,mode,cells(),remove));
+    };
+    function runGarden(plan){
+        const tool=mode;
+        overlay.finish();selection=null;
+        selectMode('walk');
+        if(tool==='fillBeds'){
+            const count=earth.fillBeds(plan.items);
+            message(count?'Засыпано грядок: '+count+'.':'Не получилось засыпать. Дождись окончания работы и попробуй ещё раз.');
+            return;
+        }
+        queue=plan.items;skipped=plan.skipped;
+        if(queue.length+skipped>1){
+            batch={tool,total:queue.length};
+            updateWork();
+        }
+        hint.hidden=true;
+    }
+    function updateWork(){
+        if(!batch)return;
+        const number=batch.total-queue.length;
+        const title=batch.tool==='dig'?'Копаю':batch.tool==='harvest'?'Собираю':'Сею';
+        workLabel.textContent=title+' · '+Math.max(1,number)+' из '+batch.total;
+        progress.hidden=false;
+    }
+    stopWork.onclick=()=>{
+        const count=done+Number(!!(job?.volume||job?.sown||job?.picked));
+        selectMode('walk');message('Остановлено. Готово клеток: '+count+'.');
+    };
+    function skipBlocked(){
+        if(!batch||!job||job.started){cancel();return;}
+        job=null;skipped++;
+    }
     function reviewBuild(plan,extent){
         if(offLand()){cancel();message('Часть выделения на чужой земле. Купи этот участок у таблички «Продаётся».');return;}
         if(plan.reason||!plan.count){
@@ -2065,8 +2331,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         }
         // The price is shown before buying. Without enough money the button stays grey.
         const short=plan.cost-earth.family.coins;
-        const removing=['removeWall','clear','unedge','removeRoom'].includes(mode);
-        const caption=roomMove?'Подвинуть':removing?'Снести':Object.hasOwn(floorMaterials,mode)?'Уложить':Object.hasOwn(wallTools,mode)||Object.hasOwn(foundationFinishes,mode)||mode==='room'||mode==='roomFoundation'?'Построить':'Применить';
+        const removing=['removeWall','clear','unedge','removeRoom','clearFlowers'].includes(mode);
+        const caption=roomMove?'Подвинуть':mode==='clearFlowers'?'Убрать цветы':removing?'Снести':Object.hasOwn(floorMaterials,mode)?'Уложить':Object.hasOwn(wallTools,mode)||Object.hasOwn(foundationFinishes,mode)||mode==='room'||mode==='roomFoundation'?'Построить':'Применить';
         quote.textContent=extent+': '+priceText(plan.cost)+(short>0?' · не хватает ₵ '+short:'');
         applyBuild.disabled=short>0;
         applyBuild.querySelector('span').textContent=caption;
@@ -2075,8 +2341,17 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         awaitingBuild=true;badge.hidden=true;hint.hidden=true;review.hidden=false;
     }
     applyBuild.onclick=()=>{
-        if(!awaitingBuild)return;
-        awaitingBuild=false;review.hidden=true;finish(null,true);
+        if(!awaitingBuild||applyBuild.disabled)return;
+        if(offLand()){cancel();message('Выбери участок на своей земле.');return;}
+        if(pendingArea){
+            const live=gardenAreaPlan(earth,mode,cells(),includeRow.getAttribute('aria-pressed')==='true');
+            if(!sameGardenPlan(pendingArea,live)||live.cost>earth.family.coins){
+                includeRow.setAttribute('aria-pressed','false');
+                reviewGarden(gardenAreaPlan(earth,mode,cells()),true);return;
+            }
+            runGarden(live);return;
+        }
+        closeReview();finish(null,true);
     };
     discardBuild.onclick=()=>{
         cancel();message('Выделение снято. Можно выбрать другой участок.');
@@ -2084,8 +2359,12 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     function finish(p,approved=false){
         if(awaitingBuild)return;
         if(roomRemoval){
-            const {x,z}=roomRemoval;roomRemoval=null;overlay.previewWall(null);
-            if(!approved)return;
+            const {x,z,plan}=roomRemoval;
+            if(!approved){
+                if(!p||Math.hypot(x-p.x,z-p.z)>.45){cancel();message('Коснись пола комнаты для сноса.');return;}
+                reviewBuild(plan,'Снести комнату '+plan.cells+' м²');return;
+            }
+            roomRemoval=null;overlay.previewWall(null);
             const result=earth.removeRoom(x,z);syncBuildBar();
             message(result.reason||'Комната снесена'+(result.cost<0?' · вернули ₵ '+(-result.cost):'')+'.');
             return;
@@ -2130,6 +2409,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             if(result==='level')targetHeight=stroke.height;
             stroke=null;overlay.showBrush(null);syncBuildBar();
             message(result==='level'?'Площадка выровнена. Продолжай на той же высоте.':
+                result==='foreign'?'Кисть зашла на чужой участок. Проведи её по своей земле.':
                 result==='blocked'?'Выбери свободную землю.':'Мазок не сохранился. Попробуй ещё раз.');
             return;
         }
@@ -2139,31 +2419,29 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             selection.awaitingCorner=true;message('Первый угол выбран. Коснись противоположного угла.');return;
         }
         const list=cells();
-        if(tools.includes(mode)&&!approved){
-            const {a,b}=selection;
-            reviewBuild(earth.decorate(list,mode,true),(Math.abs(b.x-a.x)+1)+' × '+(Math.abs(b.z-a.z)+1));
+        if(!tools.includes(mode)){
+            if(offLand()){cancel();message('Выдели только свою землю.');return;}
+            const plan=gardenAreaPlan(earth,mode,list);
+            if(plan.items.length&&singleCell)runGarden(plan);
+            else reviewGarden(plan);
+            return;
+        }
+        if(!approved){
+            const {a,b}=selection,plan=earth.decorate(list,mode,true);
+            const extent=(Math.abs(b.x-a.x)+1)+' × '+(Math.abs(b.z-a.z)+1);
+            reviewBuild(plan,(toolLabels.get(mode)||'Участок')+' · '+extent+(plan.count<list.length?' · клеток '+plan.count:''));
             return;
         }
         overlay.finish();selection=null;badge.hidden=true;
-        if(tools.includes(mode)){
-            const change=earth.decorate(list,mode);syncBuildBar();
-            if(change.reason)message(change.reason);
-            else if(change.error)message('Не удалось сохранить изменения.');
-            else if(Object.hasOwn(floorMaterials,mode))message(change.count?'Покрытие уложено. Клеток: '+change.count+'.':'На участке уже уложено это покрытие.');
-            else if(Object.hasOwn(foundationFinishes,mode))message(change.count?'Готово блоков: '+change.count+'.':'Здесь уже есть фундамент с такой кладкой.');
-            else if(change.count)message('Клеток: '+change.count+' · Потрачено ₵ '+change.cost);
-            else if(change.cost)message('Для участка нужно ₵ '+change.cost+'.');
-            else message(borderMaterials.includes(mode)||mode==='unedge'?'Выдели клумбу с цветами.':'На выбранных клетках ничего не изменилось.');
-            return;
-        }
-        queue=list.filter(v=>{
-            const bed=earth.bedAt(v.x,v.z);
-            return mode==='dig'?!bed&&!earth.landscapeAt(v.x,v.z)&&earth.workable(v.x,v.z):bed&&!bed.crop;
-        }).map(v=>({...v,tool:mode}));
-        skipped=list.length-queue.length;
-        const digging=mode==='dig';mode='walk';cancelArea.hidden=true;updateCornerButton();
-        if(queue.length)message((digging?'К вскопке: ':'К посеву: ')+queue.length+' кл.');
-        if(!queue.length){skipped=0;message(digging?'Выбери свободную землю вдали от воды, камней и стволов.':'Для посева нужны пустые вскопанные клетки.');}
+        const change=earth.decorate(list,mode);syncBuildBar();
+        if(change.reason)message(change.reason);
+        else if(change.error)message('Не удалось сохранить изменения.');
+        else if(Object.hasOwn(floorMaterials,mode))message(change.count?'Покрытие уложено. Клеток: '+change.count+'.':'На участке уже уложено это покрытие.');
+        else if(Object.hasOwn(foundationFinishes,mode))message(change.count?'Готово блоков: '+change.count+'.':'Здесь уже есть фундамент с такой кладкой.');
+        else if(change.count)message('Клеток: '+change.count+' · Потрачено ₵ '+change.cost);
+        else if(change.cost)message('Для участка нужно ₵ '+change.cost+'.');
+        else message(borderMaterials.includes(mode)||mode==='unedge'?'Выдели клумбу с цветами.':'На выбранных клетках ничего не изменилось.');
+        return;
     }
     function choose(x,z,tool){
         const digging=tool==='dig',p=position(),harvesting=tool==='harvest';
@@ -2205,7 +2483,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(best){
             const {pitch,roll,yaw,stand,floor,angle}=best;
             const pile={x:x+Math.cos(angle)*.46,z:z-Math.sin(angle)*.46};
-            job={x,z,kind:digging?'dig':harvesting?'harvest':'plant',crop:harvesting?bed.crop:tool,yaw,stand,pile,time:0,duration:digging?2.8:harvesting?2.85:2.7,
+            job={x,z,bed,kind:digging?'dig':harvesting?'harvest':'plant',crop:harvesting?bed.crop:tool,yaw,stand,pile,time:0,duration:digging?2.8:harvesting?2.85:2.7,
                 started:false,volume:0,pitch,roll,floor,surface,maxDepth:0};
             walkTo(stand);hint.hidden=true;return true;
         }
@@ -2218,12 +2496,17 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(flying){flying.update(dt);if(flying.settled){earth.deposit(flying.deposits);flying=null;}}
         if(!job&&!flying){
             while(queue.length&&!job){
-                const v=queue.shift();if(gardenCrops[v.tool]&&earth.family.coins<gardenCrops[v.tool].price){
+                const v=queue.shift();updateWork();
+                if(gardenCrops[v.tool]&&earth.family.coins<gardenCrops[v.tool].price*(queue.length+1)){
+                    batch=null;progress.hidden=true;
                     queue=[];done=skipped=0;message('Недостаточно ₵ для посева.');break;
                 }
+                if(batch&&(earth.bedAt(v.x,v.z)!==v.bed||v.crop!==v.bed?.crop||
+                    v.tool==='harvest'&&v.planted!==v.bed?.planted)){skipped++;continue;}
                 if(!choose(v.x,v.z,v.tool))skipped++;
             }
             if(!job&&(done||skipped)){
+                batch=null;progress.hidden=true;
                 message('Готово клеток: '+done+(skipped?' · Пропущено: '+skipped:''));
                 done=skipped=0;
             }
@@ -2233,6 +2516,10 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         if(!job.started){
             if(Math.hypot(p.x-job.stand.x,p.z-job.stand.z)>.035)return;
             walkTo(null);
+            if(['plant','harvest','dig'].includes(job.kind)&&
+                ((globalThis.landOwns&&!globalThis.landOwns(job.x,job.z))||earth.bedAt(job.x,job.z)!==job.bed)){
+                job=null;skipped++;return;
+            }
             if(job.kind==='plant'&&!earth.openHole(job.x,job.z)){job=null;skipped++;return;}
             job.started=true;return;
         }
@@ -2302,7 +2589,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         }
         if(t>=1){
             if(job.kind==='harvest'&&job.picked){
-                const crop=gardenCrops[job.crop];message(crop.name+' +1 · в запасах семьи');
+                if(batch)done++;
+                else message(gardenCrops[job.crop].name+' +1 · в запасах семьи');
             }else if(job.volume||job.sown)done++;
             else skipped++;
             earth.closeHole();job=null;
@@ -2349,7 +2637,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         selectMode(tool);byCorners=true;updateCornerButton();
         message('Протяни палец по участку или коснись двух противоположных углов.');
     }
-    return {pickup,chop,useTool,cancelPreview,resumeWalk:()=>selectMode('walk'),get wallMode(){return Object.hasOwn(wallTools,mode)||(mode==='room'&&!selection&&!roomMove&&!awaitingBuild);},get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return awaitingBuild?null:wallLine||roomMove||stroke||selection;},get building(){return tools.includes(mode)||mode==='level-land'||!menu.hidden||!!globalThis.buildDocked;},get enabled(){return menu.hidden&&mode!=='walk'&&mode!=='axe';},get action(){return job?.started?job:null;},get flying(){return flying;}};
+    return {pickup,chop,useTool,cancelPreview,skipBlocked,resumeWalk:()=>selectMode('walk'),get wallMode(){return Object.hasOwn(wallTools,mode)||(mode==='room'&&!selection&&!roomMove&&!awaitingBuild);},get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return awaitingBuild?null:wallLine||roomMove||roomRemoval||stroke||selection;},get building(){return tools.includes(mode)||mode==='level-land'||!menu.hidden||!!globalThis.buildDocked;},get enabled(){return menu.hidden&&mode!=='walk'&&mode!=='axe';},get action(){return job?.started?job:null;},get flying(){return flying;}};
 }
 
 function restTool(tool,body,pose){
@@ -2441,6 +2729,9 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
         const vertices=geometry.attributes.position;
         let start=baseCount;
         const edited=new Set([...earth.changed,...earth.graded]);
+        // Scattered dirt can settle beyond the filled bed's own perimeter.
+        for(const k of earth.restoredSoil||[])edited.add(k);
+        earth.restoredSoil?.clear();
         // The original terrain predates bed lift on older saves. Re-sample
         // shared corners when a bed appears or disappears, even without edits.
         function touchBed(bed){

@@ -184,3 +184,34 @@ html body :is(#skills-panel,#economy-panel){
 }
 html body :is(#skills-panel .ui-icon-btn,#economy-panel .eco-close){min-height:44px;min-width:44px}
 #life-hud #goal-name{min-width:0}
+
+/* Участок остаётся виден за панелью. Выбор и выполнение занимают одно место. */
+#build-review:not([hidden]){z-index:9}
+#build-review.plot-review:not([hidden]),#garden-progress:not([hidden]){
+    position:fixed;left:50%;transform:translateX(-50%);top:auto;bottom:var(--above-dock);
+    width:min(306px,var(--hud-width));box-sizing:border-box;padding:9px;gap:8px;
+    z-index:9;background:#fffaf0;color:#243a31;border-radius:18px;box-shadow:0 3px 12px #18362940;
+}
+#build-review.plot-review:not([hidden]){grid-template-columns:54px 1fr}
+#build-review.plot-review #build-quote{font-size:15px;line-height:1.35}
+#build-review #plot-crops:not([hidden]){grid-column:1/-1;display:flex;align-items:center;justify-content:center;
+    gap:8px;min-height:44px;color:#943e29;font-size:14px;font-weight:750;cursor:pointer;background:#f7e9d9;border-radius:10px}
+#plot-crops::before{content:'';width:20px;height:20px;border:2px solid #b47255;border-radius:6px;background:white}
+#plot-crops[aria-pressed=true]::before{content:'✓';background:#983f30;color:white;border-color:#983f30}
+html body #build-apply:disabled{opacity:.5;cursor:default}
+html body #build-review:has(#plot-crops[aria-pressed=true]) #build-apply{background:#983f30!important;border-color:#853725!important}
+#garden-progress:not([hidden]){display:flex;align-items:center;justify-content:space-between;width:min(242px,var(--hud-width));
+    padding:6px 6px 6px 15px;font-size:15px;font-weight:800}
+#garden-stop{min-height:44px;padding:0 14px;border:0;border-radius:13px;background:#913f30;color:white;font:inherit}
+body:has(#garden-progress:not([hidden]),#build-review.plot-review:not([hidden])) :is(#pad,#harvest-pins,#hint){visibility:hidden}
+body:has(#life-menu[open],#cell-actions:not([hidden]),#landscape-menu:not([hidden]),dialog[open]) #garden-progress{visibility:hidden}
+@media(max-height:450px){
+    #build-review.plot-review:not([hidden]),#garden-progress:not([hidden]){bottom:var(--hud-bottom)}
+    body:has(#build-review.plot-review:not([hidden]),#garden-progress:not([hidden])) :is(#goals-toggle,#hero-toggle){visibility:hidden}
+}
+body:has(#build-review:not([hidden])) #build-camera{visibility:hidden}
+#build-review,#garden-progress{touch-action:manipulation}
+/* В саду меню возвращает к выбранным цветам, дорожкам или бордюрам. */
+#build-bar.yard-tools .build-actions :is(#build-demolish,#build-demolish-room){display:none!important}
+#build-bar.yard-tools .build-actions button{min-width:44px;min-height:44px!important}
+#build-bar.yard-tools #build-active{display:block!important}

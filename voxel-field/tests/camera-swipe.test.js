@@ -13,7 +13,7 @@ function scene(start,map=false,scale=1){
         pad:{setPointerCapture:noop,getBoundingClientRect:()=>({left:0,top:0,width:120,height:120})},
         stick:{offsetWidth:20,style:{}},clamp:(v,min,max)=>Math.max(min,Math.min(max,v)),
         freeCam:false,camPan:false,tractor:{},cameraPrefs:{speed:1,follow:true},cityDev:{},garden:{},farm:{},fishing:{},hint:{},look:null,
-        mapDown:noop,mapMove:noop,mapUp:noop,mapCancel:noop,zoomMap:zoom,adjustZoom:zoom,
+        tapStart:null,zoomMap:zoom,adjustZoom:zoom,
         pitch:.58,yaw:start,mapAngle:start
     });
     function run(from,to){
@@ -23,7 +23,10 @@ function scene(start,map=false,scale=1){
     }
     run('function bindWalkStick(', '// Step through the cells');
     ctx.followCamera=map?ctx.walkingCamera(ctx.cameraPrefs):ctx.chaseCamera(ctx.cameraPrefs);
-    if(map)run('const sceneTouched=bindScenePointers(canvas,{down:mapDown','const stepSoil=');
+    if(map){
+        run('function mapDown(e)','function zoomMap(factor)');
+        run('const sceneTouched=bindScenePointers(canvas,{down:mapDown','const stepSoil=');
+    }
     else run('function lookDown(e)',"window.addEventListener('keydown'");
     ctx.axes=ctx.bindWalkStick(noop,noop);
     ctx.scale=()=>scale;
@@ -213,4 +216,102 @@ test('Щипок не завершает стройку и не поворачи
     assert.equal(ctx.yaw,0);
     assert.equal(ctx.pitch,.58);
     assert.equal(ctx.scale(),.5);
+});
+
+// The first touch is next to a grid edge. A one-pixel movement changes the
+// projected cell, but should not change the purchase or the bed selection.
+function plotScene(map){
+    const ctx=scene(0,map),log=[];
+    const hit=e=>e.clientY<0?null:{x:(e.clientX-100)/10+.49,z:(e.clientY-120)/10};
+    Object.assign(ctx,{fieldPoint:hit,plotPoint:hit,freeCam:!map,panBy(){},movePlotBadge(){}});
+    Object.assign(ctx.garden,{
+        enabled:true,
+        begin(p){if(!p||p.x<0)return false;this.selection={};log.push(['down',p.x]);return true;},
+        drag(p){log.push(['drag',p?.x]);},
+        finish(p){log.push(['up',p?.x]);this.selection=null;},
+        cancel(){log.push(['cancel']);this.selection=null;}
+    });
+    return {ctx,log};
+}
+
+for(const map of [false,true]){
+    const mode=map?'2D':'3D';
+    test(mode+' · дрожание при выделении оставляет исходную клетку и не рисует мазок',()=>{
+        const {ctx,log}=plotScene(map);
+        pointer(ctx,'down',1,100,120);
+        for(const x of [101,99,103,102,106,104])pointer(ctx,'move',1,x,122);
+        pointer(ctx,'up',1,106,122);
+        assert.deepEqual(log,[['down',.49],['up',.49]]);
+    });
+
+    test(mode+' · протяжка от семи пикселей учитывает и быстрое отпускание без move',()=>{
+        const {ctx,log}=plotScene(map);
+        pointer(ctx,'down',1,100,120);
+        pointer(ctx,'move',1,107,120);
+        pointer(ctx,'move',1,102,120);
+        pointer(ctx,'up',1,103,120);
+        pointer(ctx,'down',2,100,120);
+        pointer(ctx,'up',2,115,120);
+        assert.deepEqual(log,[['down',.49],['drag',1.19],['drag',.69],['up',.79],['down',.49],['up',1.99]]);
+    });
+
+    test(mode+' · отпускание вне земли и прерванное касание снимают только начатое выделение',()=>{
+        for(const end of ['up','cancel','lost','hidden','pinch']){
+            const {ctx,log}=plotScene(map);
+            pointer(ctx,'down',1,100,120);
+            pointer(ctx,'move',1,120,120);
+            if(end==='lost')ctx.canvas.onlostpointercapture({pointerId:1});
+            else if(end==='hidden'){
+                ctx.document.hidden=true;
+                for(const f of ctx.handlers.visibilitychange)f();
+            }else if(end==='pinch'){
+                pointer(ctx,'down',2,200,120);pointer(ctx,'up',2,200,120);
+            }else pointer(ctx,end,1,125,-1);
+            pointer(ctx,'up',1,130,120);
+            assert.deepEqual(log,[['down',.49],['drag',2.49],['cancel']],end);
+            assert.equal(ctx.touching(),false);
+        }
+    });
+
+    test(mode+' · отказ в начале жеста сохраняет прежний выбор, даже если палец вернули на участок',()=>{
+        const {ctx,log}=plotScene(map),prior={awaitingCorner:true};
+        ctx.garden.selection=prior;
+        for(const end of ['up','cancel']){
+            pointer(ctx,'down',1,85,120);
+            pointer(ctx,'move',1,120,120);
+            pointer(ctx,end,1,120,120);
+            assert.equal(ctx.garden.selection,prior);
+            assert.deepEqual(log,[]);
+        }
+        pointer(ctx,'down',1,100,120);
+        pointer(ctx,'up',1,100,120);
+        assert.deepEqual(log,[['down',.49],['up',.49]]);
+    });
+}
+
+test('Потерянный палец не изменяет выделение, начатое позже',()=>{
+    for(const map of [true,false])for(const end of ['up','cancel']){
+        const {ctx,log}=plotScene(map),next={};
+        pointer(ctx,'down',1,100,120);
+        ctx.garden.selection=next;
+        pointer(ctx,'move',1,120,120);
+        pointer(ctx,end,1,120,120);
+        assert.equal(ctx.garden.selection,next);
+        assert.deepEqual(log,[['down',.49]]);
+    }
+});
+
+test('Панорамирование в стройке и обычный тап на карте не становятся выделением',()=>{
+    const camera=plotScene(false),moves=[];
+    camera.ctx.camPan=true;
+    camera.ctx.panBy=(dx,dy)=>moves.push([dx,dy]);
+    gesture(camera.ctx,[[100,120,5,2]]);
+    assert.deepEqual(camera.log,[]);assert.deepEqual(moves,[[5,2]]);
+    const {ctx,log}=plotScene(true),taps=[];
+    ctx.garden.enabled=false;
+    Object.assign(ctx,{performance,overview:[],earth:{pileAt:()=>null,treeAt:()=>null},
+        mapPoint:ctx.plotPoint,world:{},surveyHeight:()=>8,riverLevel:1,life:{open:p=>taps.push(p.x)}});
+    gesture(ctx,[[100,120,8,0]]);
+    gesture(ctx,[[100,120,9,0]]);
+    assert.deepEqual(log,[]);assert.deepEqual(taps,[1.29]);
 });

@@ -271,6 +271,7 @@
     });
     // «Каталог» в нижней полоске открывает панель на той вкладке, где была; «Готово» выключает свёрнутый режим
     $('#build-catalog')?.addEventListener('click',e=>{
+        if($('#build-bar')?.classList.contains('yard-tools'))return;
         if(tab==='furn'){e.stopImmediatePropagation();e.preventDefault();openFurn();}
     },true);
     $('#design')?.addEventListener('click',()=>{if(globalThis.buildDocked)setDocked(false);requestAnimationFrame(()=>globalThis.syncBuildBar?.());},true);

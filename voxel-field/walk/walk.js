@@ -430,17 +430,36 @@ async function mapWalk(world,earth,poses) {
         return p;
     };
     function mapDown(e){
-        if(garden.enabled){garden.begin(plotPoint(e));movePlotBadge(e);}
         tapStart={x:e.clientX,y:e.clientY};
+        if(garden.enabled){
+            const point=plotPoint(e);
+            if(!point||garden.begin(point)===false){tapStart=null;return;}
+            tapStart.plot=point;tapStart.selection=garden.selection;
+            movePlotBadge(e);
+        }
     }
     function mapMove(e){
-        if(tapStart&&garden.selection){garden.drag(plotPoint(e));movePlotBadge(e);}
+        if(!tapStart?.plot||!garden.selection||garden.selection!==tapStart.selection)return;
+        if(!tapStart.dragging&&Math.hypot(e.clientX-tapStart.x,e.clientY-tapStart.y)<7)return;
+        tapStart.dragging=true;
+        const point=plotPoint(e);
+        if(point){garden.drag(point);movePlotBadge(e);}
     }
-    function mapCancel(){tapStart=null;if(garden.selection)garden.cancel();}
+    function mapCancel(){
+        if(tapStart?.selection&&garden.selection===tapStart.selection)garden.cancel();
+        tapStart=null;
+    }
     function mapUp(e){
         const start=tapStart;tapStart=null;
-        if(!start||garden.building&&!garden.enabled)return;
-        if(garden.enabled){garden.finish(plotPoint(e));return;}
+        if(!start)return;
+        if(start.plot){
+            if(!garden.selection||garden.selection!==start.selection)return;
+            const point=garden.enabled&&plotPoint(e);
+            if(!point){garden.cancel();return;}
+            const tap=!start.dragging&&Math.hypot(e.clientX-start.x,e.clientY-start.y)<7;
+            garden.finish(tap?start.plot:point);return;
+        }
+        if(garden.enabled||garden.building)return;
         if(Math.hypot(e.clientX-start.x,e.clientY-start.y)>8)return;
         const {x:tx,z:tz}=mapPoint(e);
         const now=performance.now()/1000,f=fishing.cast;
@@ -493,7 +512,7 @@ async function mapWalk(world,earth,poses) {
         const moved=field.home(next.x,next.z)?next:field.collide(next.x,next.z,earth.felled,x,z);
         x=clamp(moved.x,-field.limit,field.limit);z=clamp(moved.z,-field.limit,field.limit);
         if(target&&remaining>.035&&Math.hypot(x-oldX,z-oldZ)<.00001&&Math.hypot(movement.vx,movement.vz)*step>.00001&&earth.walls.size){
-            target=null;motionState.stop();garden.cancel();
+            target=null;motionState.stop();garden.skipBlocked();
         }
         mapAngle=followCamera.update(mapAngle,oldX-x,z-oldZ,dt,touching);
         const cosine=Math.cos(mapAngle),sine=Math.sin(mapAngle);
@@ -1858,8 +1877,13 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         }
         if(cityDev.active&&!camPan){look={x:e.clientX,y:e.clientY,moved:0,dev:cityDev.down(e,fieldPoint(e))};return;}
         if(farm.active){farm.down(fieldPoint(e));look={x:e.clientX,y:e.clientY,moved:0,farm:true};return;}
-        if(garden.enabled&&!camPan){garden.begin(fieldPoint(e));movePlotBadge(e);}
         look={x:e.clientX,y:e.clientY,moved:0};
+        if(garden.enabled&&!camPan){
+            const point=fieldPoint(e);
+            if(!point||garden.begin(point)===false){look=null;return;}
+            look.plot=point;look.selection=garden.selection;
+            movePlotBadge(e);
+        }
     }
     function turnView(dx,dy,twist=0){
         if(fishing.cast)return;
@@ -1879,8 +1903,16 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         }
         if(look.farm){farm.move(fieldPoint(e));return;}
         if(look.dev){look.moved+=Math.hypot(e.clientX-look.x,e.clientY-look.y);look.x=e.clientX;look.y=e.clientY;cityDev.move(e,fieldPoint(e));return;}
-        if(garden.enabled&&!camPan){if(garden.selection){garden.drag(fieldPoint(e));movePlotBadge(e);}return;}
         const dx=e.clientX-look.x,dy=e.clientY-look.y;
+        if(look.plot){
+            if(!garden.selection||garden.selection!==look.selection)return;
+            if(!look.dragging&&Math.hypot(dx,dy)<7)return;
+            look.dragging=true;
+            const point=fieldPoint(e);
+            if(point){garden.drag(point);movePlotBadge(e);}
+            return;
+        }
+        if(garden.enabled&&!camPan)return;
         // У тапа есть радиус допуска. При начале свайпа учитываем путь от места нажатия.
         if(!freeCam&&!look.moved&&Math.hypot(dx,dy)<7)return;
         look.moved+=Math.hypot(dx,dy);
@@ -1893,7 +1925,17 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(look.cam){look=null;return;}
         if(look.farm){farm.up(fieldPoint(e));look=null;return;}
         if(cityDev.active){if(look.dev||!camPan)cityDev.up(e,fieldPoint(e),look.moved<7);look=null;return;}
-        if(garden.enabled&&!camPan){garden.finish(fieldPoint(e));look=null;return;}
+        if(look.plot){
+            const start=look;look=null;
+            if(!garden.selection||garden.selection!==start.selection)return;
+            // Даже при тапе проверяем попадание по земле, но до порога свайпа
+            // сохраняем точку нажатия, чтобы не захватить соседнюю клетку.
+            const point=garden.enabled&&!camPan&&fieldPoint(e);
+            if(!point){garden.cancel();return;}
+            const tap=!start.dragging&&Math.hypot(e.clientX-start.x,e.clientY-start.y)<7;
+            garden.finish(tap?start.plot:point);return;
+        }
+        if(garden.enabled&&!camPan){look=null;return;}
         if(camPan&&freeCam){look=null;return;}
         if(garden.building&&!furniture.active&&!decor.active){look=null;return;}
         // На быстром свайпе последнее смещение может попасть только в pointerup.
@@ -1955,7 +1997,10 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         }
         hint.hidden=true;look=null;
     }
-    function lookCancel(){if(garden.selection)garden.cancel();look=null;}
+    function lookCancel(){
+        if(look?.selection&&garden.selection===look.selection)garden.cancel();
+        look=null;
+    }
     const sceneTouched=bindScenePointers(canvas,{down:lookDown,move:lookMove,up:lookUp,cancel:lookCancel},(dx,dy,twist,zoom)=>{
         if(freeCam){
             focusGoal=null;yawGoal=null;
@@ -2094,7 +2139,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             stuck=target&&displacement<length*.10?stuck+dt:0;
             // Упёрся: один раз ищем путь заново (вдруг поставили мебель), потом сдаёмся.
             if(stuck>.9&&target&&!route.retried){route.retried=true;route.points=collision.route(p.x,p.z,target.x,target.z);stuck=0;}
-            if(stuck>.9){target=null;motionState.stop();garden.cancel();stuck=0;}
+            if(stuck>.9){target=null;motionState.stop();garden.skipBlocked();stuck=0;}
             if(bumped&&(treeBump.value.x!==bumped[0]||treeBump.value.y!==bumped[1]||elapsed-treeBump.value.z>1.2))
                 treeBump.value.set(bumped[0],bumped[1],elapsed,Math.min(.35,speed*.09));
             if(displacement>.001){

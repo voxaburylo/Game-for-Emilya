@@ -667,6 +667,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     }
     function needsWater(bed){
         return bed?.crop&&bed.covered&&earth.bedAt(bed.x,bed.z)===bed&&
+            (!globalThis.landOwns||globalThis.landOwns(bed.x,bed.z))&&
             earth.growth(bed)<1&&!earth.waterWait(bed);
     }
     // Продолжение принадлежит только текущему действию. После «Хватит»,
