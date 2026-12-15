@@ -7,7 +7,7 @@ for(const script of ['collision','object-acts'])vm.runInContext(fs.readFileSync(
 const vec=(...p)=>new T.Vector3(...p);
 const noop=()=>{};
 
-async function room(id,model='mark',rotation=0){
+async function room(id,model='mark',rotation=0,occupant){
     const events=[],messages=[],button={};
     let target,meal=1,menu;
     c.performance=performance;c.placeWalkPopup=noop;c.CustomEvent=class{constructor(t,{detail}){this.detail=detail;}};
@@ -24,19 +24,19 @@ async function room(id,model='mark',rotation=0){
     const collision=c.createCollision();
     collision.add((x,z,X,Z,out)=>out.push({x:item.x,z:item.z,rot:rotation,hw:size.x*.45,hd:size.z*.45,tag:'furniture'}));
     const earth={snack:()=>meal?'bilberry':null,family:{cooked:{},fishUsed:{}},quantity:id=>id==='bilberry'?meal:0,satiety:()=>75,useFood:()=>!!meal--};
-    const acts=c.createObjectActs(T,{scene,resident,person:actor,collision,furniture:{items:[item],pick:()=>item},earth,hero:()=>model,
+    const acts=c.createObjectActs(T,{scene,resident,person:actor,collision,occupant,furniture:{items:[item],pick:()=>item},earth,hero:()=>model,
         walkTo:p=>target=p,currentTarget:()=>target,message:m=>messages.push(m),react:noop});
-    function start(label){
+    function start(label,approach=true){
         acts.tap(null,null,{clientX:10,clientY:10});
         const b=menu.children.find(o=>o.children.includes(label));
         assert.ok(b,'menu must offer '+label);
         b.onclick({stopPropagation:noop});
-        if(target)resident.position.set(target.x,item.y,target.z);
+        if(approach&&target)resident.position.set(target.x,item.y,target.z);
     }
-    function tick(n=1){
+    function tick(n=1,hz=60){
         while(n--){
-            acts.update(1/60);
-            if(!acts.pose(1/60))actor.play('idle',24,1/60);
+            acts.update(1/hz);
+            if(!acts.pose(1/hz))actor.play('idle',24,1/hz);
         }
     }
     return {scene,resident,actor,collision,item,events,acts,tick,start,messages,button,meals:()=>meal,get target(){return target;},
@@ -201,4 +201,70 @@ test('Care actions report completion only after the full animation and return to
         assert.equal(r.events.filter(e=>e.phase==='end').length,2);
         assert.ok(!r.acts.busy&&r.resident.position.distanceTo(base)<.001);
     }
+});
+
+test('Деревянный стул. Пять жителей садятся в четырёх направлениях и встают при 15, 30 и 60 Гц',async()=>{
+    for(const model of ['resident','mark','lina','ilya','elina']){
+        for(const angle of [0,Math.PI/2,Math.PI,-Math.PI/2]){
+            const r=await room('WoodenChair_01',model,angle);
+            const poses=[];
+            for(const hz of [15,30,60]){
+                r.start('Сесть');r.tick(2*hz,hz);
+                assert.ok(r.acts.acting,model);
+                const seat=r.resident.position;
+                assert.ok(Math.hypot(seat.x-r.item.x,seat.z-r.item.z)<.04);
+                const hip=r.joint('thighr'),ankle=r.joint('footr');
+                assert.ok(hip.y-r.item.y>.49&&hip.y-r.item.y<.61,model+' seat height');
+                assert.ok(ankle.y>r.item.y+.03,model+' ankle under floor');
+                if(poses.length)assert.ok(hip.distanceTo(poses[0])<.035,model+' hip drift');
+                poses.push(hip);
+                r.button.onclick();r.tick(hz+2,hz);
+                assert.equal(r.acts.busy,false);
+                assert.ok(r.collision.free(seat.x,seat.z));
+            }
+        }
+    }
+});
+
+test('Чужое место и изменившийся стул не удерживают команду посадки',async()=>{
+    let who='Марк';
+    const r=await room('WoodenChair_01','mark',0,()=>who);
+    r.start('Сесть',false);
+    assert.equal(r.acts.busy,false);
+    assert.match(r.messages.at(-1),/Марк/);
+    who='';
+    r.start('Сесть',false);
+    assert.ok(r.target);
+    r.item.x+=.3; // movement by another player
+    r.tick();
+    assert.equal(r.target,null);assert.equal(r.acts.busy,false);
+    assert.equal(r.events.length,0);
+    r.item.x-=.3;
+    r.start('Сесть',false);who='Лина';r.tick();
+    assert.equal(r.target,null);assert.equal(r.acts.busy,false);
+    assert.equal(r.events.length,0);
+});
+
+test('Один обход, полная блокировка, отмена и свободный выход с другой стороны',async()=>{
+    const r=await room('WoodenChair_01');
+    const blocks=[];
+    r.collision.add((x,z,X,Z,out)=>out.push(...blocks));
+    r.start('Сесть',false);
+    const first=r.target;
+    blocks.push({...first,r:.1});r.tick();
+    assert.ok(r.target&&r.target!==first);
+    r.acts.cancel();r.tick();
+    assert.equal(r.target,null);assert.equal(r.acts.busy,false);
+    const circle=(x,z)=>({x:r.item.x+x,z:r.item.z+z,r:.1});
+    blocks.push(circle(-.58,0),circle(.58,0));
+    r.start('Сесть',false);
+    assert.equal(r.acts.busy,false);
+    assert.match(r.messages.at(-1),/тесно/);
+    blocks.length=0;
+    r.start('Сесть');r.tick(96);
+    blocks.push({...first,r:.1});
+    r.acts.wake();r.tick(74);
+    const p=r.resident.position;
+    assert.equal(r.acts.busy,false);
+    assert.ok(r.collision.free(p.x,p.z));
 });

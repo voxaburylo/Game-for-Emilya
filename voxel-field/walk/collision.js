@@ -83,7 +83,7 @@ function createCollision(){
     function clearInteraction(x,z,tx,tz,targets=[]){
         const pad=.8;
         const shapes=gather(Math.min(x,tx)-pad,Math.min(z,tz)-pad,Math.max(x,tx)+pad,Math.max(z,tz)+pad);
-        const blockers=shapes.filter(s=>s.tag!=='furniture'||!targets.some(t=>t&&t.x===s.x&&t.z===s.z));
+        const blockers=shapes.filter(s=>!targets.some(t=>t&&(t.obstacle===s||s.tag==='furniture'&&t.x===s.x&&t.z===s.z)));
         return clearLine(blockers,x,z,tx,tz,.055);
     }
 

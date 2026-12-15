@@ -319,3 +319,42 @@ html body .resident-choice .choose-traits span{overflow-wrap:anywhere;padding:4p
     html body #goals-panel .picture-pages button{gap:1px;font-size:12px}
     #goals-panel .picture-pages img{width:22px;height:22px}
 }
+
+/* One small action card. A narrow landscape viewport can scroll the choices. */
+html body #object-acts.place-card{
+    box-sizing:border-box;width:min(264px,var(--hud-width));max-width:var(--hud-width);
+    max-height:calc(100dvh - var(--hud-top) - var(--above-dock) - 64px);
+    padding:9px;gap:6px;overflow:auto;box-shadow:0 8px 24px #182e2030
+}
+html body #object-acts.place-card h3{
+    display:flex;align-items:center;gap:8px;justify-content:space-between;text-shadow:none;
+    font-size:16px;color:var(--ui-ink);text-align:left;padding:0 0 0 3px
+}
+html body #object-acts.place-card h3 img{width:48px;height:48px;object-fit:contain;border-radius:13px}
+html body #object-acts.place-card h3 button{
+    border-radius:50%;min-width:44px;min-height:44px;padding:0;justify-content:center;
+    margin:0;font-size:24px;animation:none
+}
+html body #object-acts.place-card p{font-size:14px;line-height:1.35;margin:0 7px 3px}
+html body #object-acts.place-card>button{
+    margin:0;padding:5px 10px;min-height:48px;flex-shrink:0;font-size:15px;box-shadow:none
+}
+html body #object-acts.place-card>button:first-of-type:enabled{
+    background:#216746;color:white;border-color:#216746
+}
+html body #object-acts.place-card>button b{flex-shrink:0;color:#224734}
+html body #act-status{max-width:var(--hud-width);width:max-content;box-sizing:border-box}
+html body #act-status button{flex-shrink:0}
+html body #act-status i{max-width:14vw}
+html body #object-acts.place-card button:not(.ghost){color:var(--ui-ink,#193e33)}
+html body #object-acts.place-card>button:first-of-type:enabled{color:white}
+html body #object-acts.place-card>button[data-art]{--icon-size:38px}
+html body #object-acts.place-card>button.ghost{background:var(--ui-paper-2,#efe7d4);color:#294836}
+@media (max-height:460px) and (min-width:540px){
+    html body #object-acts.place-card:has(>button:nth-of-type(3)){
+        display:grid;grid-template-columns:1fr 1fr;width:min(434px,var(--hud-width));
+        max-width:var(--hud-width);align-items:stretch
+    }
+    html body #object-acts.place-card :is(h3,p){grid-column:1/-1}
+    html body #object-acts.place-card>button{font-size:14px}
+}

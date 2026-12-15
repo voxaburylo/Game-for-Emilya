@@ -1567,7 +1567,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Меню действий у мебели: сесть, поспать, смотреть ТВ… (object-acts.js)
-    const acts=createObjectActs(THREE,{scene,furniture,collision,earth,person,resident,camera,hero:()=>ResidentChoice.selected,
+    const acts=createObjectActs(THREE,{scene,furniture,collision,earth,person,resident,camera,occupant:item=>social.occupant(item),hero:()=>ResidentChoice.selected,
         walkTo:p=>{fishing.interrupt();garden.cancel();berries.cancel();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();return target;},
         currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
     globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
@@ -1813,6 +1813,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // Свой участок (homestead.js): игрок появляется на площадке своего участка.
     const homestead=createHomestead({world});globalThis.Homestead=homestead;earth.bindPlots(homestead);
     function reset() {
+        acts.cancel();
         buoySpeed=floatSpeed=0;garden.cancel();motionState.stop();fishing.reset();
         const home=homestead.spawn()||{x:-4,z:36};
         resident.position.set(home.x,ground(home.x,home.z),home.z); resident.rotation.y=Math.PI-1.17;
@@ -2077,15 +2078,37 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
             const now=performance.now()/1000,hit=ray.intersectObjects([land,...wilderness.lands],false)[0];
             if(decor.tap(ray)){look=null;return;}
-            if(social.tap(ray,hit?.distance)){look=null;return;}
-            if(!furniture.active&&!furnitureOpen()&&acts.tap(ray,hit?.point,e)){look=null;return;}
+            const arranging=furnitureOpen();
+            let wallBetween=false;
+            if(!arranging&&!garden.building&&!garden.enabled&&!fishing.cast&&!ride.riding&&!freeCam&&!city.busy){
+                // Query surfaces first. A hidden chair must neither open a card nor start editing.
+                const limit=hit?.distance??Infinity;
+                const home=furniture.hitTest(ray,limit+.05);
+                const venue=city.pickVenue(ray,home?.distance??limit);
+                const surface=venue||home;
+                const wall=cottage.pickWallRecord(ray,surface?.distance??limit);
+                if(social.tap(ray,wall?.distance??surface?.distance??limit)){look=null;return;}
+                wallBetween=!!wall;
+                if(surface&&!wall){
+                    // A second touch on the serving or the same place cannot restart the order.
+                    if(acts.atTable(surface.item)){look=null;return;}
+                    if(acts.acting)acts.wake();
+                    else{
+                        acts.cancel();target=null;motionState.stop();
+                        if(venue)acts.venueMenu(venue,e);
+                        else acts.tap(ray,hit?.point,e,home.item);
+                    }
+                    look=null;return;
+                }
+            }
             acts.closeMenu();
-            if(furniture.tap(ray,hit?.point)){look=null;return;}
+            if(arranging&&furniture.tap(ray,hit?.point)){look=null;return;}
             if(care.tap(ray,resident.position)){look=null;return;}
             if(pets?.tap(ray)){look=null;return;}
             if(farm.tap(ray,resident.position)){look=null;return;}
             if(!garden.building&&tractor.tap(ray)){look=null;return;}
-            if(garden.building){look=null;return;}
+            // A wall also covers the ground behind it. Do not offer to walk through it.
+            if(garden.building||wallBetween){look=null;return;}
             const foundation=cottage.pickFoundation(ray,hit?.distance??Infinity);
             if(foundation&&!garden.axeMode){life.open(foundation,e);look=null;return;}
             const marker=float.position.clone().project(camera);
@@ -2536,17 +2559,29 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const ease=-Math.expm1(-dt*5.5);
         viewBlend+=((cast&&!freeCam?1:0)-viewBlend)*ease;
         const aim=fishHeading-yaw;
-        const heading=yaw+viewBlend*Math.atan2(Math.sin(aim),Math.cos(aim));
+        const cafe=!freeCam&&!cast&&!tractor.driving&&!ride.riding&&city.venue?.s==='cafe';
+        const dining=cafe&&acts.diningView(yaw,pitch);
+        const heading=yaw+viewBlend*Math.atan2(Math.sin(aim),Math.cos(aim))+(dining?dining.yaw*dining.k:0);
         // С места оператора кадрируем стрелу и точку реза. В широком
         // окне приближаем камеру. Свайп, наклон и масштаб остаются доступны.
         const rearView=tractor.driving&&tractor.machine==='jcb'&&!cast&&!freeCam?armView:0;
-        const tilt=pitch+viewBlend*(.30-pitch)+rearView*.12;
-        const walkDistance=freeCam?9*buildZoom:11.5*zoomScale*(tractor.driving?1.2+.2*Math.min(1,Math.abs(tractor.speed)/6):1);
+        const tilt=pitch+viewBlend*(.30-pitch)+rearView*.12+(dining?dining.pitch*dining.k:0);
+        // At the threshold leave room for both tables on a portrait screen.
+        let walkDistance=freeCam?9*buildZoom:11.5*zoomScale*(tractor.driving?1.2+.2*Math.min(1,Math.abs(tractor.speed)/6):1);
+        if(cafe){
+            walkDistance*=clamp(.59/camera.aspect,1,1.35);
+            if(dining)walkDistance+=(3.6*clamp(zoomScale,.68,1.65)-walkDistance)*dining.k;
+        }
         const armDistance=clamp(7.5/camera.aspect,8.6,17)*zoomScale;
         const desiredDistance=walkDistance+(4.6*fishZoom-walkDistance)*viewBlend+(armDistance-walkDistance)*rearView;
         followDistance+=(desiredDistance-followDistance)*(-Math.expm1(-dt*10));
         const distance=followDistance*Math.cos(tilt),side=.54*viewBlend;
         armFocus.copy(fc);
+        if(dining){
+            armFocus.x+=dining.x*dining.k;
+            armFocus.z+=dining.z*dining.k;
+            armFocus.y-=(.43+(1.76-person.height)*.28)*dining.k;
+        }
         // Держим сцепку выше педалей, сохраняя выбранный игроком угол обзора.
         const trailerTarget=!cast&&!freeCam?tractor.trailerView:0;
         trailerView+=(trailerTarget-trailerView)*ease;
