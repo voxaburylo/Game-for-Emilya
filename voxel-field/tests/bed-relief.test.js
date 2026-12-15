@@ -62,7 +62,9 @@ test('Старая грядка без записей высот использ�
     const width=Math.sqrt(bed.relief.length);
     const center=base+(width*width-1)/2;
     const index=geometry.index.array;
-    const count=index.reduce((n,i)=>n+(i>=base),0);
+    const cell=(bed.z-world.z)*(world.width-1)+bed.x-world.x,offsets=land.userData.cellOffsets;
+    const count=offsets[cell+1]-offsets[cell];
+    assert.ok(index.slice(offsets[cell],offsets[cell+1]).every(i=>i>=base));
     t.diagnostic('Высота в центре / индексы локального рельефа — '+position.getY(center)+' / '+count);
     assert.ok(position.getY(center)<-.05);
     assert.equal(count,6*(width-1)**2);
@@ -105,4 +107,38 @@ test('При отказе записи засыпка сохраняет пос�
     ctx.localStorage.setItem=write;
     assert.equal(earth.fillBeds([bed]),1);
     assert.ok(!ctx.forestEarth(world).bedAt(-7,31));
+});
+
+test('На склоне трава и грядка делят каждое ребро даже в старом сохранении',()=>{
+    const earth=garden(),bed=earth.bedAt(-7,31),{cols,rows}=earth;
+    const g=new THREE.PlaneGeometry(world.width-1,world.depth-1,cols-1,rows-1).rotateX(-Math.PI/2);
+    g.translate(world.x-.5+(world.width-1)/2,0,world.z-.5+(world.depth-1)/2);
+    g.setAttribute('soilChurn',ctx.soilSurfaceAttribute(THREE,cols*rows));
+    const land=new THREE.Mesh(g);
+    // Nonlinear bed lift is installed after the initial terrain mesh is built.
+    const ground=(x,z)=>.04*x+.1*z+.09*Math.cos(x*7+z*11)+ctx.soilHeight(earth.bedAt(x,z),x,z);
+    const visual=ctx.gardenSoilVisuals(new THREE.Scene(),earth,land,
+        new Uint8Array(world.width*world.depth*4),{},world,ground,new Map());
+    visual.update({});
+    const w=world.width-1,cell=(bed.z-world.z)*w+bed.x-world.x;
+    const pos=g.attributes.position,offsets=land.userData.cellOffsets;
+    // Every directed boundary segment must have an exact reverse on the
+    // neighbouring triangle, including height and orientation at the corners.
+    const point=i=>[pos.getX(i),pos.getY(i),pos.getZ(i)].join(',');
+    function edges(cell){
+        const out=new Set(),index=g.index.array;
+        for(let n=offsets[cell];n<offsets[cell+1];n+=3){
+            for(let t=0;t<3;t++){
+                const a=point(index[n+t]),b=point(index[n+(t+1)%3]);
+                if(!out.delete(b+'>'+a))out.add(a+'>'+b);
+            }
+        }
+        return out;
+    }
+    const boundary=edges(cell);
+    assert.equal(boundary.size,4*(Math.sqrt(bed.relief.length)-1));
+    for(const d of [-w,1,w,-1])for(const e of edges(cell+d)){
+        boundary.delete(e.split('>').reverse().join('>'));
+    }
+    assert.equal(boundary.size,0,'у грядки остались несшитые рёбра');
 });

@@ -2441,14 +2441,18 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
         const vertices=geometry.attributes.position;
         let start=baseCount;
         const edited=new Set([...earth.changed,...earth.graded]);
-        // Filling a bed removes its height edits. Refresh those base vertices
-        // once more, including when this was the last remaining patch.
-        for(const bed of patchStarts.keys())if(!earth.bedAt(bed.x,bed.z)){
+        // The original terrain predates bed lift on older saves. Re-sample
+        // shared corners when a bed appears or disappears, even without edits.
+        function touchBed(bed){
             const k=2*((bed.z-world.z)*earth.cols+bed.x-world.x);
             for(let j=0;j<=2;j++)for(let i=0;i<=2;i++)edited.add(k+j*earth.cols+i);
         }
+        for(const bed of patchStarts.keys())if(!earth.bedAt(bed.x,bed.z))touchBed(bed);
         patchStarts.clear();
+        const patches=new Map();
         for(const bed of earth.beds.values()){
+            touchBed(bed);
+            patches.set((bed.z-world.z)*(world.width-1)+bed.x-world.x,start);
             patchStarts.set(bed,start);
             for(let j=0;j<=soilSteps;j++)for(let i=0;i<=soilSteps;i++){
                 const x=bed.x-.5+i/soilSteps,z=bed.z-.5+j/soilSteps;
@@ -2470,7 +2474,7 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
         const fine=new Set(),w=world.width-1,h=world.depth-1,stride=earth.cols;
         // Older saves may have beds without half-metre edits. Their local
         // vertices must still be indexed for drawing and ground picking.
-        for(const b of earth.beds.values())fine.add((b.z-world.z)*w+b.x-world.x);
+        for(const cell of patches.keys())fine.add(cell);
         for(const k of edited){
             const i=Math.floor(k%stride/2),j=Math.floor(Math.floor(k/stride)/2);
             for(let z=Math.max(0,j-1);z<=Math.min(h-1,j+1);z++)
@@ -2478,13 +2482,20 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
         }
         if(fine.size){
             const indices=[],offsets=new Uint32Array(w*h+1);
+            // A single midpoint cannot follow a curved ridge. Use exactly the
+            // neighbour's perimeter vertices, in reverse winding. The caller
+            // supplies both corners from the refreshed half-metre base grid.
+            function border(edge,cell,mid,first,step){
+                const patch=patches.get(cell);
+                if(patch===undefined){edge.push(mid);return;}
+                for(let n=1;n<soilSteps;n++)edge.push(patch+first+n*step);
+            }
             for(let j=0;j<h;j++)for(let i=0;i<w;i++){
                 const cell=j*w+i,k=(j*stride+i)*2,sw=k+2*stride,se=sw+2,ne=k+2;
                 offsets[cell]=indices.length;
                 if(world.live&&!world.live[j*world.width+i])continue;   // лес вокруг рисует frontier
-                const bed=earth.bedAt(world.x+i,world.z+j);
-                if(bed){
-                    const start=patchStarts.get(bed);
+                const start=patches.get(cell);
+                if(start!==undefined){
                     for(let v=0;v<soilSteps;v++)for(let u=0;u<soilSteps;u++){
                         const a=start+v*soilWidth+u,b=a+1,c=a+soilWidth,d=c+1;
                         if((u<soilSteps/2)===(v<soilSteps/2))indices.push(a,c,d,a,d,b);
@@ -2496,8 +2507,14 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
                 const west=full||(i>0&&fine.has(cell-1)),east=full||(i+1<w&&fine.has(cell+1));
                 const north=full||fine.has(cell-w),south=full||fine.has(cell+w);
                 if(!west&&!east&&!north&&!south){indices.push(k,sw,ne,ne,sw,se);continue;}
-                const edge=[k];if(west)edge.push(k+stride);edge.push(sw);if(south)edge.push(sw+1);
-                edge.push(se);if(east)edge.push(ne+stride);edge.push(ne);if(north)edge.push(k+1);
+                const edge=[k];
+                if(west)border(edge,i>0?cell-1:-1,k+stride,soilSteps,soilWidth);
+                edge.push(sw);
+                if(south)border(edge,cell+w,sw+1,0,1);
+                edge.push(se);
+                if(east)border(edge,i+1<w?cell+1:-1,ne+stride,soilSteps*soilWidth,-soilWidth);
+                edge.push(ne);
+                if(north)border(edge,cell-w,k+1,soilWidth*soilWidth-1,-1);
                 for(let n=0;n<edge.length;n++)indices.push(k+stride+1,edge[n],edge[(n+1)%edge.length]);
             }
             offsets[w*h]=indices.length;land.userData.cellOffsets=offsets;
