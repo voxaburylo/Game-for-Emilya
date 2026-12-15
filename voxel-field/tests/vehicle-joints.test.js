@@ -14,7 +14,7 @@ async function fleet(ground,profile,earth,keys={},extras={}){
         if(b.className==='tractor-pin'){pins.add(b);b.remove=()=>pins.delete(b);}
     };
     keys.pin=title=>[...pins].find(b=>b.title===title&&!b.hidden);
-    const buttons=['gas','brake','reverse'].map((k,i)=>{
+    const buttons=['gas','reverse'].map((k,i)=>{
         const events={};
         keys[k]=on=>events[on?'pointerdown':'pointerup']({pointerId:i+1,preventDefault:noop,stopPropagation:noop});
         return {...node(),dataset:{k},setPointerCapture:noop,addEventListener:(name,fn)=>events[name]=fn};
@@ -362,13 +362,11 @@ test('Две педали тормозят, смена направления т
             keys.gas(true);run(2);
             const z=m.box.z;
             assert.ok(m.speed>4);
-            keys.brake(true);run(.6);
+            keys.reverse(true);run(.6);
             assert.equal(m.speed,0,kind+' '+hz);
             assert.ok(m.box.z-z<1.5);
             run(1);assert.equal(m.speed,0);
-            keys.gas(false);run(1);
-            assert.equal(m.speed,0,'удержание Стоп не включает задний ход');
-            keys.brake(false);keys.reverse(true);run(1/hz);
+            keys.gas(false);run(1/hz);
             assert.ok(m.speed<0,'из покоя можно сразу сдать назад');
             keys.reverse(false);run(1);
             run(2,1);
@@ -489,15 +487,15 @@ test('Руль, газ и тормоз работают независимо п�
     const windowEvents={},ctx=vm.createContext({addEventListener:(type,f)=>{windowEvents[type]=f;}});
     vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/tractor.js'),'utf8'),ctx);
     const pedals={},buttons={};
-    for(const k of ['gas','brake','reverse','left','right']){
+    for(const k of ['gas','reverse','left','right']){
         buttons[k]={
             dataset:{k},classList:{toggle:noop},setPointerCapture:noop,
             addEventListener(type,fn){this[type]=fn;},
-            getBoundingClientRect:()=>({left:210,right:270,top:100,bottom:160})
+            getBoundingClientRect:()=>({left:k==='gas'?280:210,right:k==='gas'?350:270,top:100,bottom:160})
         };
     }
     const wheel={getBoundingClientRect:()=>({left:10,width:140})};
-    const pad={querySelectorAll:()=>Object.values(buttons),querySelector:s=>s==='.steering'?wheel:buttons.brake};
+    const pad={querySelectorAll:()=>Object.values(buttons),querySelector:s=>s==='.steering'?wheel:null};
     let blocked=false;
     const reset=ctx.bindDrivePad(pad,pedals,()=>blocked);
     function point(pointerId,clientX,clientY=120){
@@ -513,13 +511,13 @@ test('Руль, газ и тормоз работают независимо п�
     buttons.left.pointermove(point(2,140));
     assert.equal(pedals.steer,1);
     buttons.gas.pointermove(point(1,242));
-    assert.ok(pedals.brake&&!pedals.gas&&pedals.steer===1);
+    assert.ok(pedals.reverse&&!pedals.gas&&pedals.steer===1);
     buttons.gas.pointermove(point(1,310));
-    assert.ok(pedals.brake&&!pedals.gas,'после торможения газ требует нового касания');
+    assert.ok(pedals.gas&&!pedals.reverse,'можно вернуться на газ');
     buttons.left.lostpointercapture(point(2,140));
-    assert.ok(!pedals.steer&&pedals.brake);
+    assert.ok(!pedals.steer&&pedals.gas);
     windowEvents.pointercancel(point(1,240));
-    assert.ok(!pedals.brake);
+    assert.ok(!pedals.gas&&!pedals.reverse);
     buttons.reverse.pointerdown(point(3,242,42));
     buttons.reverse.pointerdown(point(4,242,42));
     buttons.reverse.pointerup(point(3,242,42));
@@ -527,7 +525,7 @@ test('Руль, газ и тормоз работают независимо п�
     reset();
     assert.ok(!pedals.reverse);
     buttons.reverse.pointermove(point(4,242));
-    assert.ok(!pedals.brake);
+    assert.ok(!pedals.gas&&!pedals.reverse);
     blocked=true;
     buttons.gas.pointerdown(point(5,310));
     assert.ok(!pedals.gas);
@@ -661,5 +659,22 @@ test('Прямой удар передаёт стене скорость сбл�
         assert.equal(h.contacts[0].key,wall.wall);
         assert.ok(h.contacts[0].speed>4&&h.contacts[0].speed<=h.speed);
         assert.equal(h.mass,1);assert.equal(h.dz,1);
+    }
+});
+
+test('На узком бугре высотой 34 см ограничен скачок кузова за кадр',async()=>{
+    for(const hz of [15,30,60]){
+        const m=await fleet((x,z)=>6+.34*Math.exp(-(((z-4)/.18)**2)),{});
+        m.enter();m.put(0,0,0);
+        let last=6,jump=0,peak=0;
+        for(let i=0;i<3*hz;i++){
+            m.update(1/hz,null,{forward:1,right:0});
+            const y=m.objects.tractor.position.y;
+            jump=Math.max(jump,Math.abs(y-last));
+            peak=Math.max(peak,y-6);last=y;
+        }
+        assert.ok(peak>.1&&peak<.18);
+        assert.ok(jump<({15:.07,30:.05,60:.035})[hz],hz+' Гц, скачок '+jump);
+        assert.ok(Math.abs(last-6)<.005);
     }
 });

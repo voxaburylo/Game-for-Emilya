@@ -142,3 +142,14 @@ test('При 15, 30 и 60 Гц повторные выемки углубляю�
     const reference=run(60);
     for(const hz of [15,30])near(run(hz),reference,.015);
 });
+
+test('Последние литры распределены по всей кромке, боковой перекос отсутствует',()=>{
+    const e=fresh();
+    const r=cut(e,{carry:capacity-.005,x:x+.25,z:z+.25});
+    near(r.carry,capacity);
+    near(r.cut,.005);
+    const offsets=[...e.graded].map(k=>e.grades[k]);
+    assert.equal(offsets.length,4);
+    near(Math.max(...offsets),Math.min(...offsets));
+    balance(e,r.cut);
+});
