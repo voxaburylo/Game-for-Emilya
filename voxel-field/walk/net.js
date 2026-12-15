@@ -41,7 +41,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         const c=document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d');
         g.font='600 30px system-ui';const w=Math.min(250,g.measureText(text).width+28);
         g.fillStyle='rgba(251,250,245,.92)';g.beginPath();g.roundRect((256-w)/2,10,w,44,22);g.fill();
-        g.fillStyle='#24302a';g.textAlign='center';g.textBaseline='middle';g.fillText(text,128,33);
+        g.fillStyle='#193e33';g.textAlign='center';g.textBaseline='middle';g.fillText(text,128,32,w-20);
         const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false,transparent:true}));
         s.scale.set(1.2,.3,1);s.renderOrder=10;return s;
     }

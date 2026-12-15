@@ -28,7 +28,7 @@ const storySteps=[
     {id:'fish',title:'Поймай 3 рыбы',hint:'Подойди к реке и коснись воды, чтобы забросить удочку.',count:'caught',need:3,coins:15,xp:15},
     {id:'soup',title:'Приготовь уху',hint:'Рюкзак → Улов → рыба → «Приготовить».',count:'cooked',need:1,coins:15,xp:15,open:'bag'},
     {id:'eat',title:'Поешь',hint:'Рюкзак → Готовые блюда → «Съесть». Сытость вырастет.',count:'ate',need:1,coins:10,xp:10,open:'bag'},
-    {id:'sell',title:'Продай что-нибудь через телефон',hint:'Меню → Телефон. Выбери овощ или рыбу.',count:'sold',need:1,coins:10,xp:10,open:'phone'},
+    {id:'sell',title:'Продай что-нибудь через телефон',hint:'Телефон → Продажа. Выбери овощ или рыбу и подтверди цену.',count:'sold',need:1,coins:10,xp:10,open:'phone'},
     {id:'job',title:'Выполни подработку в саду',hint:'Ниже в этом окне: «Взять заказ», вскопай 3 клетки и получи оплату.',count:'jobs',need:1,coins:15,xp:20},
     {id:'foundation',title:'Заложи фундамент комнаты',hint:'Предметы → Стройка → Фундамент. Нужно 4 клетки.',count:'foundation',need:4,coins:20,xp:20,open:'foundations'},
     {id:'walls',title:'Построй стены комнаты',hint:'Предметы → Стройка → Стены. Поставь 4 стены вокруг фундамента.',count:'walls',need:4,coins:25,xp:25,open:'walls'},
@@ -428,6 +428,12 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
     const goalBox=document.createElement('details');
     storyBox.className=chainBox.className=dailyBox.className=goalBox.className='quest-box';
     heading.after(storyBox,dailyBox,chainBox,goalBox);
+    const tasks=find('goals-panel');
+    globalThis.WalkPanels?.pages(tasks,heading,[
+        ['flag','Сейчас',[storyBox,dailyBox]],['map_pin','Истории',[chainBox]],
+        ['medal','Награды',[goalBox],()=>{goalBox.open=true;}],
+        ['garden','Работа',[find('next-unlock'),tasks.querySelector('.garden-job')]]
+    ]);
 
     function celebrate(title,detail,big=false){
         walkNotice((big?'🎁 ':'⭐ ')+title,detail,big?4200:3200);

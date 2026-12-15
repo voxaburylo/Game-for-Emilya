@@ -44,11 +44,13 @@
     dlg.addEventListener('close',()=>{if(!dlg.open)finish();});
     close.onclick=cancel.onclick=()=>finish();
     accept.onclick=()=>finish(true);
-    function confirmItem({label,image,action,detail='',run,danger=false,model}){
+    function confirmItem({label,image,art,action,detail='',run,danger=false,model}){
         if(current)return;
         const request=current={run};
         dlg.classList.toggle('danger',danger);
         byId('item-heading').textContent=label;
+        const slot=photo.parentElement;
+        if(art)slot.dataset.art=art;else slot.removeAttribute('data-art');
         photo.hidden=!image;if(image)photo.src=image;
         canvas.hidden=true;
         accept.textContent=action;

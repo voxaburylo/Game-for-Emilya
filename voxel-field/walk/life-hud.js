@@ -300,7 +300,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     find('family-bar').addEventListener('keydown',onStats,true);
     find('close-actions').onclick=close;
     document.addEventListener('pointerdown',e=>{
-        if(!menu.contains(e.target))closeMenu();
+        if(!menu.contains(e.target)&&!e.target.closest('#help-book'))closeMenu();
         if(!panel.contains(e.target))close();
         if(!goals.contains(e.target)&&!goalsToggle.contains(e.target))closeGoals();
         if(!profile.hidden&&!phone.open&&!profile.contains(e.target)&&!toggle.contains(e.target))hidePantry();
@@ -475,7 +475,21 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                     hasSales=true;
                     const sell=document.createElement('button'),price=document.createElement('b');
                     sell.type='button';sell.setAttribute('data-sale',id);sell.setAttribute('data-art',art[id]);sell.textContent=spec.name+' × '+count;
-                    price.textContent='₵ '+salePrice(id)+(globalThis.Economy?.badge(id)||'');sell.append(price);sell.onclick=()=>use(id,'sell');sales.append(sell);
+                    price.textContent='₵ '+salePrice(id)+(globalThis.Economy?.badge(id)||'');sell.append(price);sell.onclick=()=>{
+                        const amount=salePrice(id);
+                        const sellOne=()=>{
+                            if(!phone.open||!earth.quantity(id))return;
+                            if(amount!==salePrice(id)){
+                                find('sale-note').textContent='Цена изменилась. Проверь её и выбери товар ещё раз.';
+                                stockKey=null;inventory();return;
+                            }
+                            use(id,'sell');
+                        };
+                        if(!globalThis.confirmItem)return sellOne();
+                        globalThis.confirmItem({label:spec.name,art:art[id],action:'Продать за ₵ '+amount,
+                            detail:'Продать одну штуку? Останется '+(earth.quantity(id)-1)+'.',run:sellOne});
+                    };
+                    sales.append(sell);
                 }
             }
             if(snack&&!quick.childElementCount)quick.textContent='Еда закончилась. Собери ягоды, овощи или поймай рыбу.';
@@ -490,7 +504,10 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             find('food-count').textContent!=='В запасе: '+earth.quantity(selected))renderDetail();
     }
     function openPhone(){
-        closeMenu();closeGoals();inventory();find('sale-note').textContent='';phone.showModal();
+        closeMenu();closeGoals();inventory();find('sale-note').textContent='';
+        phone.dataset.page='market';
+        globalThis.WalkPanels?.phone(phone);
+        phone.showModal();
     }
     find('open-phone').onclick=openPhone;find('menu-phone').onclick=openPhone;
     find('phone-close').onclick=()=>phone.close();

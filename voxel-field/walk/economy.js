@@ -211,19 +211,19 @@ function createEconomy(earth,{message}={}){
         shown=key;
         const s=assets(),parts=billParts(s),daily=billTotal(parts);
         const close=el('button',{className:'eco-close',type:'button',textContent:'×'});close.setAttribute('aria-label','Закрыть');close.onclick=hide;
-        const kids=[el('h2',{},el('span',{textContent:'👛 Кошелёк'}),close),
+        const kids=[el('h2',{},el('span',{textContent:'Кошелёк'}),close),
             el('div',{className:'eco-big',textContent:coin(family.coins)}),
             el('div',{className:'eco-row'},el('span',{textContent:'Сегодня заработано'}),el('b',{textContent:'+'+coin(state.today.earned)})),
             el('div',{className:'eco-row'},el('span',{textContent:'Сегодня потрачено'}),el('b',{textContent:'−'+coin(state.today.spent)}))];
         if(state.today.bill)kids.push(el('div',{className:'eco-row'},el('span',{textContent:'Сегодня оплачен счёт'}),el('b',{textContent:'−'+coin(state.today.bill)})));
 
-        kids.push(el('h3',{textContent:'🌟 Мечта'}));
+        const dreamsAt=kids.length;
         const dream=economyDreams.find(d=>d.id===state.dream);
         if(dream){
             const bar=el('progress',{max:dream.price,value:Math.min(dream.price,savings())});
             kids.push(el('p',{},el('b',{textContent:dream.emoji+' '+dream.name})),bar,
                 el('p',{textContent:savings()>=dream.price?'Хватает! '+(state.piggy?'Не забудь забрать деньги из копилки. ':'')+dream.how:'Накоплено '+coin(Math.min(savings(),dream.price))+' из '+coin(dream.price)+' (кошелёк и копилка). Ещё '+coin(dream.price-savings())+'.'}));
-        }else kids.push(el('p',{textContent:'Выбери мечту — большую цель, на которую будешь копить. Когда сбудется, получишь звезду и опыт.'}));
+        }else kids.push(el('p',{textContent:'На что будем копить? Выбери мечту. За её исполнение получишь звезду и опыт.'}));
         if(dream&&!pickDream){
             const change=el('button',{type:'button',className:'ui-btn',textContent:'Сменить мечту'});
             change.onclick=()=>{pickDream=true;render(true);};kids.push(change);
@@ -233,38 +233,56 @@ function createEconomy(earth,{message}={}){
             const b=el('button',{type:'button',className:'eco-dream'+(done?' done':'')+(d.id===state.dream?' on':'')},
                 el('i',{textContent:done?'⭐':d.emoji}),el('span',{},d.name,el('small',{textContent:done?'Сбылась!':d.how})),
                 el('b',{textContent:done?'':coin(d.price)}));
+            if(!done&&globalThis.WalkPanels){
+                const art={coop:'hen',shop:'market',land:'garden',house:'house',restaurant:'dish',rich:'coins'};
+                if(art[d.id])b.firstChild.replaceChildren(WalkPanels.picture(art[d.id]));
+            }
             if(done)b.disabled=true;
             else b.onclick=()=>{pickDream=false;state.dream=d.id===state.dream?null:d.id;state.ready=savings()>=d.price;save();refreshBar();render();};
             kids.push(b);
         }
 
-        kids.push(el('h3',{textContent:'🐷 Копилка'}));
+        const savingsAt=kids.length;
         const growth=Math.floor(Math.min(state.piggy,economyRules.piggyCap)*economyRules.piggyRate);
         kids.push(el('div',{className:'eco-row'},el('span',{textContent:'В копилке'}),el('b',{textContent:coin(state.piggy)})));
         kids.push(el('p',{textContent:'Каждый новый день копилка прибавляет '+Math.round(economyRules.piggyRate*100)+'%. '+(growth>0?'Завтра будет +'+coin(growth)+'.':'Положи хотя бы ₵ 34, чтобы она начала расти.')+' Деньги в копилке не тратятся на счета.'}));
         const pig=el('div',{className:'eco-pig'});
         const put=n=>{n=Math.min(n,family.coins);if(n<=0)return;family.coins-=n;state.piggy+=n;lastCoins=family.coins;earth.touch();save();emit('saved',{amount:n});render();refreshBar();};
         const take=()=>{const n=state.piggy;if(!n)return;state.piggy=0;family.coins+=n;lastCoins=family.coins;earth.touch();save();render();refreshBar();};
-        for(const [t,fn,off] of [['+ ₵ 10',()=>put(10),family.coins<1],['+ ₵ 50',()=>put(50),family.coins<1],['Положить половину',()=>put(Math.floor(family.coins/2)),family.coins<2],['Забрать всё',take,!state.piggy]]){
+        for(const [t,fn,off] of [['Положить '+coin(Math.min(family.coins,10)),()=>put(10),family.coins<1],
+            ['Положить '+coin(Math.min(family.coins,50)),()=>put(50),family.coins<1],
+            ['Половину · '+coin(Math.floor(family.coins/2)),()=>put(Math.floor(family.coins/2)),family.coins<2],['Забрать всё',take,!state.piggy]]){
             const b=el('button',{type:'button',className:'ui-btn',textContent:t});b.disabled=off;b.onclick=fn;pig.append(b);
         }
         kids.push(pig);
-        kids.push(el('h3',{textContent:'🛒 Рынок сегодня'}));
-        kids.push(el('p',{textContent:'🔥 Товар дня (платят в 1,5 раза больше): '+hotGoods().map(goodName).join(' и ').toLowerCase()+'. Завтра будет другой.'}));
+        const marketAt=kids.length;
+        kids.push(el('p',{textContent:'Сегодня в полтора раза дороже · '+hotGoods().map(goodName).join(' и ').toLowerCase()+'. Завтра цена изменится.'}));
         const cheap=Object.keys(market).filter(id=>recent(id)>=economyRules.freeSales);
         kids.push(el('p',{textContent:cheap.length?'↓ Сейчас дешевле, потому что ты много продал: '+cheap.map(goodName).join(', ').toLowerCase()+'. Цена вернётся сама через несколько минут.':
             'Продавай разное: если продать одного товара больше '+economyRules.freeSales+' штук подряд, цена на него ненадолго падает.'}));
-        kids.push(el('h3',{textContent:'🧾 Счёт за дом'}));
+        const billsAt=kids.length;
+        kids.push(el('h3',{textContent:'Счёт за дом'}));
         if(!parts.length)kids.push(el('p',{textContent:'Пока платить не за что. Когда построишь дом, откроешь лавку или купишь землю, раз в день будет приходить небольшой счёт: свет, вода и налог на землю.'}));
         else{
             for(const [t,n] of parts)kids.push(el('div',{className:'eco-row'},el('span',{textContent:t}),el('span',{textContent:coin(n)+' в день'})));
             kids.push(el('div',{className:'eco-row'},el('b',{textContent:'Всего'}),el('b',{textContent:coin(daily)+' в день'})));
         }
         kids.push(el('p',{textContent:state.pending?'Ждёт оплаты: '+coin(state.pending)+'. Оплатится само, когда в кошельке будет больше '+coin(economyRules.keep)+'. Штрафов нет.':
-            'Все счета оплачены ✅. Оплата идёт сама, последние '+coin(economyRules.keep)+' никогда не забираются.'}));
+            'Все счета оплачены. Оплата идёт сама, последние '+coin(economyRules.keep)+' никогда не забираются.'}));
+        const focused=panel.contains(document.activeElement)?document.activeElement:null;
         panel.replaceChildren(...kids);
+        globalThis.WalkPanels?.pages(panel,kids[1],[
+            ['piggy','Копилка',kids.slice(savingsAt,marketAt)],
+            ['heart','Мечта',kids.slice(dreamsAt,savingsAt)],
+            ['market','Рынок',kids.slice(marketAt,billsAt)],
+            ['mail','Счета',[...kids.slice(2,dreamsAt),...kids.slice(billsAt)]]
+        ]);
+        if(focused){
+            const buttons=Array.from(panel.querySelectorAll('button'));
+            (buttons.find(b=>!b.disabled&&b.textContent===focused.textContent)||panel.querySelector('[aria-pressed=true]'))?.focus({preventScroll:true});
+        }
     }
-    function show(){panel.hidden=false;render(true);}
+    function show(){panel.hidden=false;render(true);panel.scrollTop=0;panel.querySelector('.eco-close')?.focus();}
     function hide(){panel.hidden=true;pickDream=false;}
     addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden)hide();});
 

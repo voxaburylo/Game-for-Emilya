@@ -321,7 +321,199 @@ def vehicle(filename):
         if obj.parent is None:obj.rotation_euler.z+=pi*.08
 def bike():vehicle('bike.glb')
 def scooter():vehicle('scooter.glb')
-names='tackle rod_shop axe bike scooter house chair garden tools bag hen book chest gear apple soap toilet sleep skills heart phone map_pin save bin spade water egg fish dish logs seeds'.split()
+def joystick():
+    box(N,(0,0,-.56),(1.55,1.27,.45),.2)
+    box(T,(0,0,-.4),(1.52,1.25,.27),.13)
+    rod(W,(-.16,0,-.32),(-.16,0,-.17),.39,.32)
+    rod(N,(-.16,0,-.2),(-.16,0,.02),.31,.2)
+    rod(M,(-.16,0,0),(0,0,.61),.115)
+    ball(R,(0,0,.63),.415)
+    rod(Y,(.48,-.31,-.29),(.48,-.31,-.12),.16)
+def camera():
+    box(N,(0,0,0),(1.88,.66,1.18),.18)
+    box(Y,(0,-.02,.26),(1.89,.68,.57),.14)
+    box(N,(.1,.01,.56),(.8,.52,.38),.11)
+    box(W,(.1,-.25,.6),(.48,.09,.15))
+    rod(R,(-.61,0,.5),(-.61,0,.67),.16)
+    for i,(c,r) in enumerate([(M,.56),(N,.48),(T,.38),(B,.32)]):
+        rod(c,(.1,-.25,-.035),(.1,-.49-i*.085,-.035),r)
+    ball(A,(-.02,-.75,.08),.093)
+def coin(x,y,z,r):
+    rod(Y,(x,y+.065,z),(x,y-.065,z),r)
+    hoop(S,(x,y-.068,z),r*.84,r*.062)
+    star((x,y-.074,z),r*.64,O)
+def coins():
+    for x,y,n in [(.34,.22,5),(-.42,.0,3)]:
+        for i in range(n):
+            z=-.6+i*.23
+            rod(Y,(x,y,z),(x,y,z+.22),.56)
+            hoop(S,(x,y,z+.15),.54,.025,(0,0,0))
+    coin(.04,-.63,-.09,.59)
+def wallet():
+    box(C,(0,.24,0),(1.93,.28,1.36),.14)
+    for i in (-1,1):
+        box(G if i<0 else L,(0,.02-i*.05,.51),(1.56,.08,.81),.035,(0,i*.18,0))
+    box('b34321',(0,-.04,-.05),(1.97,.51,1.32),.16)
+    box(O,(0,-.31,-.03),(1.93,.24,1.24),.12)
+    box(C,(.7,-.39,.03),(.71,.25,.47),.12)
+    rod(Y,(.57,-.45,.03),(.57,-.59,.03),.145)
+    coin(-.55,-.51,-.33,.46)
+def piggy():
+    ball(P,(0,0,-.1),(.85,.64,.66))
+    for i in (-1,1):
+        for j in (-1,1):box(P,(i*.45,j*.28,-.67),(.26,.23,.36),.108)
+        ball(P,(i*.45,-.27,.35),(.19,.14,.31),(0,i*.38,0))
+        ball(N,(i*.29,-.59,.05),.069)
+        if i<0:ball('ffb3a5',(0,-.635,-.17),(.31,.13,.19))
+        ball('922842',(i*.103,-.756,-.17),(.043,.027,.067))
+    hoop(P,(.88,.04,.03),.12,.045)
+    box(C,(0,.04,.53),(.6,.12,.06))
+    coin(0,.03,.89,.36)
+def medal():
+    for i,c in [(-1,B),(1,R)]:box(c,(i*.26,.16,.52),(.41,.18,1.13),.05,(0,i*.45,0))
+    coin(0,-.06,-.32,.72)
+def help():
+    box(T,(0,0,.1),(1.78,.58,1.57),.285)
+    shape(T,(-.39,0,-.58),[(-.19,.18),(-.25,-.44),(.38,.13)],.38,.09)
+    arc=[(.31*cos(t),.34+.31*sin(t)) for t in [pi-i*.14 for i in range(31)]]+[(0,-.06),(0,-.12)]
+    for (x,z),(u,v) in zip(arc,arc[1:]):
+        rod(W,(x,-.29,z),(u,-.29,v),.095)
+        ball(W,(u,-.29,v),.095)
+    ball(W,(0,-.29,-.376),.128)
+def market():
+    box(O,(0,0,-.51),(1.76,.84,.73))
+    for x in (-.74,.74):box(C,(x,.23,.18),(.14,.14,1.31))
+    box(S,(0,0,-.24),(1.96,.98,.19))
+    for i in range(-2,3):
+        col=R if i%2==0 else W
+        box(col,(i*.391,0,.71),(.4,1.22,.15),.04,(.32,0,0))
+        ball(col,(i*.391,-.53,.49),(.197,.108,.211))
+        ball([G,R,Y][i%3],(i*.31,-.21,.01),.167)
+def flag():
+    rod(G,(0,0,-.88),(0,0,-.57),.79,.48)
+    rod(W,(-.41,0,-.65),(-.41,0,1.03),.079)
+    ball(Y,(-.41,0,1.01),.127)
+    shape(R,(-.38,0,.38),[(0,-.5),(1.41,0),(0,.5)],.18,.043)
+    star((.43-.38,-.11,.37),.242,W)
+def paw():
+    ball(O,(0,0,-.25),(.62,.26,.48))
+    for i in range(4):
+        t=(i-1.5)*.66
+        ball(C,(.76*sin(t),0,.8*cos(t)-.1),(.212,.21,.273),(0,t*.67,0))
+def tractor():
+    box(G,(0,0,-.16),(1.94,.92,.76),.18)
+    box(A,(-.45,0,.54),(.79,.91,.9),.11)
+    box(G,(-.45,0,1),(.99,1.1,.19))
+    box(D,(.94,0,-.09),(.1,.65,.37))
+    rod(N,(.5,.11,.14),(.5,.11,.79),.086)
+    for j in (-1,1):
+        for x,r in [(-.61,.59),(.72,.41)]:
+            z=-.9+r
+            for c,d,s in [(N,.78,1),(Y,.82,.59),(O,.85,.22)]:
+                rod(c,(x,j*.38,z),(x,d*j,z),r*s)
+        ball(Y,(.91,j*.33,.11),.125)
+def ball_game():
+    ball(O,(0,0,0),.85)
+    for i in range(3):hoop(N,(0,0,0),.836,.031,(pi/2,i*pi/3,pi/2))
+    hoop(N,(0,0,0),.837,.031,(0,0,0))
+def mail():
+    box(S,(0,0,0),(1.87,.38,1.29),.15)
+    shape(W,(0,-.18,.27),[(-.91,.37),(0,-.52),(.91,.37)],.12,.04)
+    rod(R,(0,-.24,-.17),(0,-.39,-.17),.25)
+    star((0,-.4,-.17),.178,W)
+def school():
+    box(S,(0,0,-.16),(2,.81,1.31))
+    box(R,(0,0,.51),(2.18,.94,.22))
+    box(W,(0,-.32,.08),(.92,.44,1.82))
+    shape(R,(0,-.32,.9),[(-.73,-.17),(.73,-.17),(0,.43)],.72)
+    box(T,(0,-.57,-.41),(.56,.12,.84))
+    rod(Y,(0,-.56,.44),(0,-.68,.44),.282)
+    star((0,-.7,.44),.21,W)
+    for i in (-1,1):
+        for z in (-.45,.12):box(B,(i*.734,-.41,z),(.323,.08,.38))
+def service(c):
+    box(c,(0,0,-.19),(2.11,.98,.69),.19)
+    box(c,(-.26,0,.32),(1.61,.98,.9),.14)
+    box(A,(.32,0,.32),(.53,1,.59),.09)
+    box(R,(.11,0,.81),(.36,.37,.19))
+    for j in (-1,1):
+        ball(Y,(1,j*.27,-.14),.119)
+        for x in (-.633,.64):
+            rod(N,(x,j*.31,-.47),(x,j*.62,-.47),.346)
+            rod(M,(x,j*.54,-.47),(x,j*.65,-.47),.178)
+def ambulance():
+    service(W)
+    for i in (0,pi/2):box(R,(-.55,-.53,.18),(.195,.08,.658),.04,(0,i,0))
+def police():
+    service(B)
+    star((-.51,-.56,.18),.41,Y)
+def firetruck():
+    service(R)
+    for z in (.02,.51):box(W,(-.56,-.55,z),(1.06,.099,.105))
+    for i in range(4):box(M,(-.98+i*.26,-.55,.26),(.08,.08,.51))
+def loader():
+    tractor()
+    for obj in sc.objects:
+        if obj.type=='MESH' and obj.active_material.name==G:obj.active_material=b.data.materials[Y]
+    for j in (-1,1):
+        rod(Y,(-.3,j*.6,.35),(1.52,j*.6,-.52),.095)
+        rod(M,(.04,j*.57,-.42),(1.16,j*.63,-.35),.074)
+    box(N,(1.76,0,-.75),(.81,1.67,.19))
+    box(N,(1.47,0,-.49),(.22,1.67,.78),.05,(0,-.28,0))
+    for j in (-1,1):box(N,(1.76,j*.78,-.57),(.78,.09,.39))
+def trailer():
+    box(N,(.6,0,-.38),(2.35,.16,.16))
+    box(G,(0,0,-.15),(2.1,1.32,.28))
+    for j in (-1,1):
+        box(G,(j*.94,0,.29),(.19,1.31,.83))
+        for i in range(3):box(G,(0,j*.61,.03+i*.26),(2.13,.13,.25))
+        for x in (-.71,.71):box(D,(x,j*.71,.29),(.11,.1,.84))
+        rod(N,(0,j*.36,-.48),(0,j*.82,-.48),.43)
+        rod(Y,(0,j*.81,-.48),(0,j*.85,-.48),.238)
+def blade():
+    for i in range(7):
+        a=(i-3)*.215
+        box(O,(0,cos(a)-1,sin(a)),(2.09,.24,.25),.017,(-a,0,0))
+    box(M,(0,-.34,-.62),(2.13,.14,.25))
+    for x in range(-2,3):ball(N,(x*.4,-.421,-.61),.058)
+    for j in (-1,1):box(D,(j*.69,.32,.03),(.16,.97,.17))
+def pet(cat):
+    c=O if cat else C
+    ball(c,(0,0,0),(.8,.61,.72))
+    for j in (-1,1):
+        if cat:
+            shape(c,(j*.47,-.05,.61),[(-.287,-.23),(.287,-.23),(j*.174,.47)],.36,.076)
+            shape(P,(j*.47,-.25,.63),[(-.14,-.12),(.14,-.12),(j*.13,.235)],.06)
+        else:ball('753b22',(j*.68,-.02,.18),(.26,.32,.55),(0,-j*.39,0))
+        ball(N,(j*.31,-.562,.072),.098)
+        ball(W,(j*.31,-.643,.114),.033)
+        ball(W,(j*.149,-.56,-.22),(.233,.18,.188))
+    ball(N,(0,-.745,-.128),(.149,.074,.101))
+def cat():pet(True)
+def dog():pet(False)
+def food():
+    rod(R,(0,0,-.6),(0,0,-.04),.97,.77)
+    hoop(W,(0,0,-.02),.76,.054,(0,0,0))
+    for r,n in [(.57,10),(.32,6),(0,1)]:
+        for i in range(n):
+            a=i*2*pi/n
+            ball(C if i%2 else O,(r*cos(a),r*sin(a),.365-r*.57),.179)
+    star((0,-.883,-.31),.246,W)
+def abacus():
+    for i in [-1,1]:
+        box(O,(i*.9,0,.0),(.18,.24,1.77))
+        box(C,(i*.9,0,-.83),(.38,.66,.2))
+    for j in range(4):
+        z=.59-j*.365
+        rod(M,(-.95,0,z),(.95,0,z),.036)
+        for i in range(5):ball([R,Y,T,B][j],(-.7+i*.23+(.47 if i>j else 0),0,z),(.112,.175,.171))
+def music():
+    box(T,(0,0,.64),(1.33,.23,.39),.071,(0,-.239,0))
+    for i in [-1,1]:
+        box(B,(i*.559,0,.0+i*.14),(.2,.213,1.27))
+        ball(B,(i*.559-.227,-.01,-.575+i*.14),(.397,.275,.287),(0,-.5,0))
+    star((-.92,-.135,.53),.32,Y)
+names='abacus music loader trailer blade cat dog food joystick camera wallet piggy coins medal help market flag paw tractor ball_game mail school ambulance police firetruck tackle rod_shop axe bike scooter house chair garden tools bag hen book chest gear apple soap toilet sleep skills heart phone map_pin save bin spade water egg fish dish logs seeds'.split()
 selection=sys.argv[sys.argv.index('--')+1:] if '--' in sys.argv else []
 for name in selection or names:
     assert name in names

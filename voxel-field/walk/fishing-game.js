@@ -512,9 +512,9 @@ const FishingGame=(()=>{
             const bars=(v,max)=>`<span class="fg-bar"><i style="width:${Math.min(100,v/max*100)}%"></i></span>`;
             const coins=earth?.family?.coins;
             ui.shop.innerHTML=`<header><div class="fg-tabs">
-                    <button data-tab="rod" aria-pressed="${tab==='rod'}"><img src="${preview('rod','carbon')}" alt="Удочки"></button>
-                    <button data-tab="reel" aria-pressed="${tab==='reel'}"><img src="${preview('reel','r2000')}" alt="Катушки"></button>
-                    <button data-tab="bait" aria-pressed="${tab==='bait'}"><img src="${preview('bait','worm')}" alt="Наживка"></button></div>
+                    <button data-tab="rod" aria-pressed="${tab==='rod'}"><img src="${preview('rod','carbon')}" alt="">Удочки</button>
+                    <button data-tab="reel" aria-pressed="${tab==='reel'}"><img src="${preview('reel','r2000')}" alt="">Катушки</button>
+                    <button data-tab="bait" aria-pressed="${tab==='bait'}"><img src="${preview('bait','worm')}" alt="">Наживка</button></div>
                     <span class="fg-coins">${icons.coin}<b>${coins??'—'}</b></span>
                     <button class="fg-btn fg-shop-close" aria-label="Закрыть">${icons.close}</button></header>
                 <div class="fg-grid">${Object.entries(list).map(([id,it])=>{

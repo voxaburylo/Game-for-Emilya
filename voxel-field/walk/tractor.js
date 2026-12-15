@@ -566,10 +566,12 @@ function createTractor(THREE,scene,{ground,collision,resetInput=()=>{},blocked=(
     // Табличка «Сельхозтехника» с ценами.
     function signTexture(lines){
         const c=document.createElement('canvas');c.width=512;c.height=256;const g=c.getContext('2d');
-        g.fillStyle='#f4efe2';g.fillRect(0,0,512,256);g.strokeStyle='#2f6f4f';g.lineWidth=14;g.strokeRect(7,7,498,242);
-        g.fillStyle='#24302a';g.textAlign='center';
-        g.font='800 56px system-ui';g.fillText(lines[0],256,82);
-        g.font='700 40px system-ui';lines.slice(1).forEach((t,i)=>g.fillText(t,256,150+i*56));
+        if(globalThis.WalkSigns)WalkSigns.board(g,'tractor',lines[0],lines.slice(1));
+        else{
+            g.fillStyle='#fffaf0';g.fillRect(0,0,512,256);
+            g.fillStyle='#193e33';g.textAlign='center';g.font='700 44px system-ui';
+            lines.forEach((s,i)=>g.fillText(s,256,65+i*76,470));
+        }
         const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;
     }
     const sign=new THREE.Group();root.add(sign);
@@ -1577,26 +1579,29 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         return true;
     };
     function openShop(){
-        dlg.innerHTML='<header><h2>🚜 Сельхозтехника</h2><button type="button" aria-label="Закрыть">×</button></header><div class="td-body"></div>';
+        dlg.innerHTML='<header><h2>Сельхозтехника</h2><button type="button" aria-label="Закрыть">×</button></header><div class="td-body"></div>';
         dlg.querySelector('header button').onclick=()=>dlg.close();
         const body=dlg.querySelector('.td-body');
-        body.append(el('p',null,'Старый трактор с прицепом — возить мусор на свалку. Погрузчик с ковшом или лопата на трактор — сгребать и ровнять землю у дома.'));
-        const row=(emoji,name,note,price,owned,buy)=>{
+        body.append(el('p',null,'Выбери технику. Перед покупкой проверь цену.'));
+        const row=(picture,name,note,price,owned,buy)=>{
             const b=el('button','td-row');b.type='button';
-            b.append(el('b',null,emoji));const t=el('span',null,name);t.append(el('small',null,note));b.append(t);
+            const image='../ui/toys/'+picture+'.webp';
+            const icon=document.createElement('img');icon.alt='';icon.src=image;
+            const t=el('span',null,name);t.append(el('small',null,note));b.append(icon,t);
             b.append(el('i',null,owned?'уже твой':'₵ '+price));
             b.disabled=owned||coins()<price;
-            b.onclick=()=>{
-                if(owned)return;
+            const purchase=()=>{
+                if(owned||!dlg.open||!b.isConnected)return;
                 if(!pay(price)){message('Не хватает ₵ '+Math.max(0,price-coins())+'.');return;}
                 buy();save();react?.('smile');openShop();render(true);
             };
+            b.onclick=()=>globalThis.confirmItem({label:name,image,detail:note,action:'Купить за ₵ '+price,run:purchase});
             body.append(b);
         };
-        row('🚜','Трактор','садись и катайся по округе',R.tractorPrice,st.tractor.owned,()=>{st.tractor.owned=true;message('Трактор твой! Нажми «Сесть в трактор».');});
-        row('🏗','Погрузчик JCB с ковшом','передний ковш, задняя стрела и вызов самосвала для карьера',R.jcbPrice,st.jcb.owned,()=>{st.jcb.owned=true;message('Погрузчик твой! Подойди к нему и нажми «Сесть в погрузчик».');});
-        row('🛒','Прицеп','возить мусор на свалку (до '+R.capacity+' штук), ₵ 4 за штуку',R.trailerPrice,st.trailer.owned,()=>{st.trailer.owned=true;message(st.tractor.owned?'Прицеп твой! Сядь в трактор и подъедь задом к прицепу.':'Прицеп твой! Без трактора его не сдвинуть.');});
-        if(blade)row('⛏','Лопата для трактора','отвал спереди: сгребать и ровнять землю',blade.rules.price,blade.owned,()=>{blade.buy();blade.park(bodies.tractor,machines.tractor.len/2+.55);message(st.tractor.owned?'Лопата на тракторе! За рулём ▼ — опустить, ▲ — поднять.':'Лопата твоя! Она встанет на трактор, когда купишь его.');});
+        row('tractor','Трактор','катайся по округе или вези прицеп',R.tractorPrice,st.tractor.owned,()=>{st.tractor.owned=true;message('Трактор твой! Нажми «Сесть в трактор».');});
+        row('loader','Погрузчик JCB с ковшом','передний ковш, задняя стрела и вызов самосвала для карьера',R.jcbPrice,st.jcb.owned,()=>{st.jcb.owned=true;message('Погрузчик твой! Подойди к нему и нажми «Сесть в погрузчик».');});
+        row('trailer','Прицеп','возить мусор на свалку (до '+R.capacity+' штук), ₵ 4 за штуку',R.trailerPrice,st.trailer.owned,()=>{st.trailer.owned=true;message(st.tractor.owned?'Прицеп твой! Сядь в трактор и подъедь задом к прицепу.':'Прицеп твой! Без трактора его не сдвинуть.');});
+        if(blade)row('blade','Лопата для трактора','отвал спереди: сгребать и ровнять землю',blade.rules.price,blade.owned,()=>{blade.buy();blade.park(bodies.tractor,machines.tractor.len/2+.55);message(st.tractor.owned?'Лопата на тракторе! За рулём ▼ — опустить, ▲ — поднять.':'Лопата твоя! Она встанет на трактор, когда купишь его.');});
         if(coins()<Math.min(st.tractor.owned?Infinity:R.tractorPrice,st.jcb.owned?Infinity:R.jcbPrice,st.trailer.owned?Infinity:R.trailerPrice,blade&&!blade.owned?blade.rules.price:Infinity))
             body.append(el('small',null,'Не хватает монет. Заработать можно на доске объявлений в городе, черникой в лесу или уборкой мусора.'));
         if(!dlg.open)dlg.showModal();

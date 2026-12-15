@@ -1,0 +1,321 @@
+/* Shared by in-game panels. Deliberately scoped away from driving and scene gestures. */
+html body :is(#help-book,#goals-panel,#sale-phone,#economy-panel,#city-board) [data-away]{display:none!important}
+html body :is(dialog,#economy-panel,#skills-panel,#farm-panel,#pet-panel,#animal-panel,#object-acts,#friends-panel,#family-panel,#roof-panel,.fg-shop-panel) :is(button,summary){
+    touch-action:manipulation;-webkit-tap-highlight-color:transparent;cursor:pointer
+}
+html body :is(dialog,#economy-panel,#skills-panel,#farm-panel,#pet-panel,#animal-panel,#object-acts,#friends-panel,#family-panel,#roof-panel,.fg-shop-panel) :focus-visible{
+    outline:3px solid #1f715b;outline-offset:-3px
+}
+html body :is(#help-book,#sale-phone,#skills-panel,#economy-panel,#city-board,#city-inside,#land-dialog,#tractor-dialog,#pet-name-dlg,.svc-dlg,.cdev-dlg,#friends-panel,#family-panel,#roof-panel){
+    color:var(--ui-ink);font-family:var(--ui-font);box-sizing:border-box;
+    border:var(--toy-border)!important;background:var(--ui-paper)!important;
+    box-shadow:0 12px 50px #162c2438!important;border-radius:24px!important;
+    overflow-wrap:anywhere;overscroll-behavior:contain;scroll-padding-top:70px
+}
+html body :is(#help-book,#sale-phone,#skills-panel,#economy-panel,#city-board,#land-dialog,#tractor-dialog){
+    width:min(440px,var(--hud-width));max-height:min(90dvh,var(--hud-height));overflow:auto;
+    padding:0 14px 16px!important;font-size:15px;line-height:1.35
+}
+html body :is(#help-book,#city-board,#land-dialog,#tractor-dialog,.svc-dlg,#pet-name-dlg)::backdrop{
+    background:#122f27a8
+}
+html body :is(#help-book,#sale-phone,#city-board,#land-dialog,#tractor-dialog)>header,
+html body #economy-panel>h2,html body #skills-panel>.head{
+    position:sticky!important;top:0;left:auto;width:auto;display:flex;align-items:center;justify-content:space-between;
+    gap:6px;background:var(--ui-paper)!important;margin:0 -3px 3px;padding:10px 0 7px 5px;
+    box-shadow:none!important;z-index:3;pointer-events:auto
+}
+html body :is(#help-book,#sale-phone,#city-board,#land-dialog,#tractor-dialog,#skills-panel) h2,html body #economy-panel h2{
+    font:900 clamp(19px,5.6vw,23px)/1.12 var(--ui-font)!important;letter-spacing:-.025em;
+    color:var(--ui-ink)!important;text-align:left
+}
+html body :is(#help-book,#sale-phone,#city-board,#land-dialog,#tractor-dialog,#skills-panel) h2{padding:0;margin:0}
+html body :is(#help-book,#sale-phone,#city-board,#land-dialog,#tractor-dialog,.svc-dlg)>header>button[aria-label^="Закрыть"],
+html body :is(#skills-panel,#friends-panel,#family-panel) .head .ui-icon-btn,
+html body #economy-panel .eco-close,html body #frontier-atlas .atlas-head button[aria-label^="Закрыть"]{
+    display:grid;place-items:center;flex:0 0 46px;width:46px!important;height:46px!important;min-height:46px!important;
+    padding:0!important;background:#f1ebdd!important;border-radius:50%!important;
+    font:750 26px/1 var(--ui-font)!important;color:var(--ui-ink)!important;box-shadow:none!important;border:0!important
+}
+html body :is(#help-book,#sale-phone,#goals-panel,#city-board,#economy-panel) .picture-pages{
+    display:grid;grid-auto-flow:column;grid-auto-columns:minmax(0,1fr);gap:6px;margin:2px 0 14px
+}
+html body :is(#help-book,#sale-phone,#goals-panel,#city-board,#economy-panel) .picture-pages button,
+html body #skills-panel [data-skill],html body #sale-phone :is([data-shop],[data-k],[data-sale]),
+html body #help-book summary,html body #economy-panel .eco-dream,html body #tractor-dialog .td-row,
+html body #city-board .cb-job,html body #school .sc-subj,html body .fg-shop-panel .fg-item:not(.on){
+    border:var(--toy-border)!important;background:var(--toy-card)!important;
+    color:var(--ui-ink)!important;box-shadow:var(--toy-inset)!important;border-radius:17px!important
+}
+html body :is(#help-book,#sale-phone,#goals-panel,#city-board,#economy-panel) .picture-pages button{
+    display:flex;align-items:center;flex-direction:column;justify-content:center;gap:3px;
+    font:850 clamp(12px,3.48vw,15px)/1.15 var(--ui-font);padding:5px 1px 7px;min-width:0;white-space:normal
+}
+.picture-pages img,#skills-panel li img,#help-book summary img,#economy-panel i img,#tractor-dialog .td-row img{
+    width:42px;height:42px;object-fit:contain;filter:var(--toy-lift);pointer-events:none
+}
+html body :is(#help-book,#sale-phone,#goals-panel,#city-board,#economy-panel) .picture-pages button[aria-pressed=true],
+html body #skills-panel [data-skill][aria-pressed=true],html body #help-book details[open] summary{
+    border-color:var(--ui-primary)!important;box-shadow:inset 0 0 0 1px var(--ui-primary),0 2px 0 #478568!important;
+    background:#e3f4e6!important;color:#104e39!important
+}
+html body #help-book summary,html body .picture-pages button,#skills-panel [data-skill]{transition:background-color .12s}
+@media(hover:hover){
+    html body :is(.picture-pages,#skills-panel ul,#sale-stock,.eco-pig,.td-body,#sos-phone,#pet-shop) button:enabled:hover,
+    #help-book summary:hover{filter:brightness(.96)}
+}
+html body :is(.picture-pages,#skills-panel ul,#sale-stock,.eco-pig,.td-body,#sos-phone,#pet-shop) button:enabled:active{transform:translateY(2px)}
+/* Help and feedback */
+html body #life-hud #life-menu #menu-help{order:4;--sheet:url(toys/help.webp);--grid:contain;--col:50%;--row:50%}
+html body [data-art=joystick]{--sheet:url(toys/joystick.webp)}
+html body [data-art=utility-camera]{--sheet:url(toys/camera.webp)}
+html body [data-art=kid-tractor]{--sheet:url(toys/tractor.webp)}
+html body [data-art=garden-seedling]{--sheet:url(toys/garden.webp)}
+html body [data-art=town-market]{--sheet:url(toys/market.webp)}
+html body [data-art=town-coins]{--sheet:url(toys/piggy.webp)}
+html body [data-art=life-letter]{--sheet:url(toys/mail.webp)}
+html body [data-art=town-scenes-school]{--sheet:url(toys/school.webp)}
+html body [data-art=life-pet-food]{--sheet:url(toys/food.webp)}
+html body :is([data-art=joystick],[data-art=utility-camera],[data-art=kid-tractor],[data-art=garden-seedling],
+    [data-art=town-market],[data-art=town-coins],[data-art=life-letter],[data-art=town-scenes-school],[data-art=life-pet-food]){
+    --grid:contain;--col:50%;--row:50%
+}
+#help-book .help-topics,#help-book .help-history{display:grid;gap:9px}
+html body #help-book summary{
+    display:flex;list-style:none;align-items:center;gap:12px;min-height:52px;padding:5px 13px;
+    font:800 16px/1.25 var(--ui-font)
+}
+#help-book summary::-webkit-details-marker{display:none}
+#help-book summary::after{content:'+';margin-left:auto;font-size:21px}
+#help-book [open] summary::after{content:'−'}
+#help-book p{font:650 16px/1.4 var(--ui-font);margin:10px 8px 4px;color:var(--ui-ink)}
+#help-book .listen{display:block;min-height:44px;margin-top:7px;border:0;background:#e0efe6;color:#16513f;font-weight:850;padding:5px 14px;border-radius:16px}
+#help-book article{display:flex;align-items:center;gap:10px;border-bottom:var(--toy-border);padding:8px 3px}
+#help-book article i::before{--icon-size:54px;filter:var(--toy-lift)}
+#help-book article p{margin:0}
+html body #hint.kh,html body #hud-activity #quest-toast.kh,html body .hud-feedback{
+    color:var(--ui-ink)!important;background:var(--ui-paper)!important;box-shadow:var(--toy-shadow)!important;
+    border-radius:19px!important;font:750 clamp(14px,3.8vw,16px)/1.32 var(--ui-font)!important
+}
+html body #hint.kh.kh-bad{color:#7b311b!important;background:#fff0df!important;box-shadow:0 0 0 2px #d67642,var(--toy-shadow)!important;animation:none!important}
+html body :is(#hint.kh.kh-good,#hud-activity #quest-toast.kh.kh-good){background:#e8f7df!important;box-shadow:0 0 0 2px #56a76f,var(--toy-shadow)!important}
+html body :is(#hint.kh,#hud-activity #quest-toast.kh)[data-art]::before{
+    background-color:transparent;box-shadow:none;filter:var(--toy-lift);border-radius:0
+}
+html body #hint.kh[data-move=stick]::after{display:none}
+html body #hint.kh[data-move]::after{font-size:24px;animation-iteration-count:2;filter:none}
+html body:has(#life-menu[open],#hero-panel:not([hidden]),#goals-panel:not([hidden]),#object-acts,#landscape-menu:not([hidden]),#bm:not([hidden])) #hint{visibility:hidden}
+/* Phone, with non-overlapping groups and the same picture in the confirmation. */
+html body #sale-phone :is(#sos-phone,#pet-shop,#sale-info,#sale-stock){margin:0 0 7px;padding:0;gap:8px}
+#sale-phone #sale-info{font:650 14px/1.35 var(--ui-font)}
+html body #sale-phone #sale-stock{display:grid;grid-template-columns:repeat(2,minmax(0,1fr))}
+html body #sale-phone #sale-stock [data-sale]{display:grid!important;justify-items:center;grid-template-columns:1fr;
+    text-align:center;font:800 15px/1.18 var(--ui-font);padding:9px 3px 7px;gap:4px}
+html body #sale-phone [data-sale]::before{--icon-size:48px;filter:var(--toy-lift)}
+html body #sale-phone #sale-stock b{margin:0;color:#77410b;background:#fff1cb;border-radius:13px;padding:3px 10px}
+#sale-note:not(:empty){position:sticky;bottom:0;border-radius:14px;font-weight:850;background:#dbf2df}
+html body #sale-phone :is([data-k],[data-shop]){font:800 15px/1.24 var(--ui-font);padding:10px 3px;gap:6px}
+#sale-phone [data-k=ambulance]{--pic:url(toys/ambulance.webp)}
+#sale-phone [data-k=police]{--pic:url(toys/police.webp)}
+#sale-phone [data-k=fire]{--pic:url(toys/firetruck.webp)}
+#sale-phone [data-shop=cat]{--pic:url(toys/cat.webp)}
+#sale-phone [data-shop=dog]{--pic:url(toys/dog.webp)}
+#sale-phone [data-shop=food]{--pic:url(toys/food.webp)}
+html body #sale-phone :is([data-k],[data-shop]) b{
+    font-size:0!important;width:100%;height:clamp(50px,16vw,80px);
+    background:var(--pic) center/contain no-repeat;filter:var(--toy-lift)
+}
+html body #sale-phone :is(#pet-shop,#sos-phone) p{color:#415b51;font:650 15px/1.35 var(--ui-font);margin-top:6px}
+html body #item-view .item-model[data-art]::before{--icon-size:min(132px,30vw);filter:var(--toy-lift)}
+/* Wallet, goals and skills */
+html body #economy-panel .eco-big{display:flex;align-items:center;gap:10px;margin:0 4px 12px;color:var(--ui-ink);font-weight:900}
+#economy-panel .eco-big::before{content:"";width:48px;height:42px;background:url(toys/wallet.webp) center/contain no-repeat;filter:var(--toy-lift)}
+html body #economy-panel .eco-row{font:750 16px/1.35 var(--ui-font)}
+html body #economy-panel p,html body #skills-panel .lead{font:650 15px/1.36 var(--ui-font);color:#365447;margin:7px 0 12px}
+html body #economy-panel .eco-pig{gap:9px}
+html body #economy-panel .eco-pig button{min-height:48px;font-weight:800;border-radius:16px}
+html body #economy-panel .eco-pig button:last-child:enabled{color:white;background:var(--ui-primary)}
+html body #economy-panel .eco-dream{grid-template-columns:42px minmax(0,1fr) auto;font-weight:800;margin:0 0 8px}
+html body #economy-panel .eco-dream small{color:#385446;font-size:13px;font-weight:600}
+html body #skills-panel ul{grid-template-columns:repeat(3,minmax(0,1fr));gap:9px}
+html body #skills-panel li{display:flex;min-width:0;padding:0;background:none}
+html body #skills-panel [data-skill]{display:flex;flex-direction:column;align-items:center;padding:7px 3px 8px;gap:3px;width:100%;min-width:0}
+html body #skills-panel li img{width:clamp(45px,14vw,68px);height:clamp(45px,14vw,68px)}
+html body #skills-panel li b{font:850 14px/1.12 var(--ui-font);margin:auto 0}
+html body #skills-panel li button>span{font:750 13px/1.2 var(--ui-font);color:#276047}
+html body #skills-panel .bar{width:85%;height:6px}
+html body #skills-panel .lead{background:#f3eddd;padding:10px 12px;border-radius:14px;min-height:4em}
+html body #goals-panel .quest-box{border:var(--toy-border);border-radius:18px;background:var(--toy-card);padding:12px}
+html body #goals-panel .quest-box button:enabled,html body #goals-panel #garden-job-action:enabled{
+    background:var(--ui-primary);border:0;color:white;font-weight:800;border-radius:15px;min-height:46px
+}
+html body #goals-panel .quest-hint,html body #goals-panel .quest-box small{color:#385446}
+html body #goals-panel .quest-chain summary{min-height:54px}
+@media(max-height:500px){
+    .picture-pages img{width:28px;height:28px}
+    html body :is(#help-book,#sale-phone,#goals-panel,#city-board,#economy-panel) .picture-pages button{flex-direction:row;min-height:44px;font-size:13px;gap:3px}
+    html body #skills-panel .lead{min-height:0;margin:4px 0 8px}
+    html body #skills-panel li img{width:36px;height:36px}
+}
+@media(max-width:354px){
+    html body :is(#help-book,#sale-phone,#skills-panel,#economy-panel,#city-board,#land-dialog,#tractor-dialog){padding-inline:10px!important}
+    html body #sale-phone :is([data-k],[data-shop]){font-size:13px}
+    html body #skills-panel li b{font-size:13px}
+    .picture-pages img{width:36px;height:36px}
+}
+
+/* Public places and services */
+html body :is(#city-board .cb-body,#tractor-dialog .td-body,#land-dialog .ld-body){padding:0 1px 2px;gap:10px}
+html body :is(#city-board,#tractor-dialog,#land-dialog) p{font:650 15px/1.4 var(--ui-font);margin:0 0 6px}
+html body :is(#city-board,#tractor-dialog,#land-dialog) small{font:600 13px/1.28 var(--ui-font);color:#475e53}
+html body :is(#city-board .cb-job,#tractor-dialog .td-row){gap:9px;padding:10px;font:800 15px/1.23 var(--ui-font)}
+html body #city-board .cb-services{display:grid;gap:10px}
+html body #city-board .cb-job :is(button,i){flex:none;white-space:nowrap!important;border-radius:14px!important}
+html body #city-board .cb-job button{min-height:46px!important;padding-inline:12px!important}
+html body #city-board .cb-job b{flex:0 0 38px;height:40px;font-size:0;background:var(--job) center/contain no-repeat;filter:var(--toy-lift)}
+#city-board #odd-job{--job:url(toys/mail.webp)}
+#city-board #litter-job{--job:url(toys/bin.webp)}
+#city-board .cb-job[data-job=ambulance]{--job:url(toys/ambulance.webp)}
+#city-board .cb-job[data-job=police]{--job:url(toys/police.webp)}
+#city-board .cb-job[data-job=fire]{--job:url(toys/firetruck.webp)}
+#city-board .cb-job[data-job=shop]{--job:url(toys/market.webp)}
+#city-board .cb-job[data-job=parcel]{--job:url(toys/chest.webp)}
+#city-board .cb-job[data-job=cafe]{--job:url(toys/dish.webp)}
+#city-board .cb-job[data-job=office]{--job:url(toys/book.webp)}
+html body #tractor-dialog button.td-row:disabled{opacity:1!important;background:#f0ecdf!important;box-shadow:none!important}
+html body #tractor-dialog .td-row img{width:50px;height:50px}
+html body #tractor-dialog .td-row i{color:#7d4607;font-weight:900}
+html body #tractor-dialog .td-row:disabled i{color:#754733}
+html body #tractor-dialog .td-row:disabled img{filter:saturate(.58)}
+html body :is(#land-dialog,.svc-dlg,#city-inside,#pet-name-dlg,.cdev-dlg) button{min-height:46px;white-space:normal;border-radius:15px}
+html body #district-map header button{min-height:46px;min-width:46px;color:var(--ui-ink);font-weight:850}
+html body #district-map .dm-hint{
+    background:#123d32de;border-radius:12px;text-shadow:none;font:700 13px/1.28 var(--ui-font);
+    bottom:6px;left:6px;right:6px;text-align:center;padding:6px
+}
+html body #district-map aside button{min-height:54px;border-radius:15px}
+html body #district-map aside button:not(.dm-go){border:var(--toy-border);background:var(--toy-card);color:var(--ui-ink);font-weight:800}
+@media(max-height:460px){html body #district-map .dm-hint{font-size:12px;padding:4px}}
+@media(pointer:fine){#district-map .dm-hint{display:none}}
+/* Context actions, farm, animals, people and building */
+html body :is(#animal-panel,#farm-panel,#pet-panel,#kid-card,#object-acts,#cell-actions,#roof-panel,#build-review){
+    border-radius:21px!important;border:var(--toy-border);background:var(--ui-paper)!important;color:var(--ui-ink);
+    overscroll-behavior:contain;overflow-wrap:anywhere;font-family:var(--ui-font)
+}
+html body :is(#animal-panel,#farm-panel,#pet-panel,#friends-panel,#family-panel,#roof-panel,#kid-card,#school,.resident-choice,.face-editor,.home-picker,#home-pick,#build-review) button{
+    min-height:44px;min-width:44px;font-family:var(--ui-font);touch-action:manipulation
+}
+html body :is(#animal-panel,#farm-panel,#pet-panel,#friends-panel,#family-panel) :is(h2,.head) button{
+    border-radius:50%;font-size:22px;flex-shrink:0
+}
+html body :is(#farm-panel,#animal-panel) .row button{display:flex;flex:1 1 auto;justify-content:center;align-items:center;gap:5px;border-radius:15px}
+#farm-panel [data-farm-panel=eggs]{--icon:url(toys/egg.webp)}
+#farm-panel [data-farm-panel=feed]{--icon:url(toys/seeds.webp)}
+#animal-panel [data-care=pet]{--icon:url(toys/paw.webp)}
+#animal-panel [data-care=feed]{--icon:url(toys/food.webp)}
+:is(#farm-panel [data-farm-panel=eggs],#farm-panel [data-farm-panel=feed],#animal-panel [data-care=pet],#animal-panel [data-care=feed])::before{
+    content:'';display:block;width:34px;height:34px;flex:none;background:var(--icon) center/contain no-repeat
+}
+html body #roof-panel{max-height:calc(var(--hud-height) - 115px);overflow:auto}
+html body #roof-panel .row button{min-height:44px}
+html body #object-acts :is(button,b){font-weight:800}
+html body #object-acts button:not(.ghost){min-height:56px;background:var(--toy-card);border:var(--toy-border);border-radius:15px}
+html body #object-acts button:not(.ghost)+button{margin-top:5px}
+html body #landscape-menu .shelf-nav .shelf-chips button[data-shelf-chip]{
+    display:flex;gap:5px;align-items:center;--icon-size:30px;padding:5px 11px 5px 6px;
+    min-height:46px!important;font:800 14px var(--ui-font)!important;border-radius:15px!important
+}
+html body #landscape-menu .shelf-nav .shelf-chips button[aria-pressed=true]{background:var(--ui-primary)!important;color:white!important}
+html body :is(#landscape-menu .shelf-chips,#bm .bm-items,#bm .bm-cats){overscroll-behavior-x:contain;scroll-padding-inline:6px}
+html body #bm .bm-cats button span{font-size:12px;font-weight:800;color:var(--ui-ink)}
+html body #bm .bm-cats button[aria-selected=true] span{color:var(--ui-primary-dark)}
+html body #bm .bm-card{background:var(--toy-card);font-weight:800}
+html body #bm .bm-card small{font-size:13px}
+html body #bm .bm-hist button{min-height:44px}
+html body :is(.face-editor,.resident-choice,.home-picker,#home-pick,.svc-dlg,#friends-panel,#family-panel) input:not([type=range],[type=radio],[type=checkbox]){
+    font-size:16px;min-height:44px;min-width:0
+}
+/* School and fishing */
+html body #school .sc-sheet,html body #fishing-game :is(.fg-bucket-panel,.fg-shop-panel){
+    background:var(--ui-paper);color:var(--ui-ink);border:var(--toy-border);font-family:var(--ui-font);overscroll-behavior:contain
+}
+html body #school .sc-subj{font-size:14px}
+html body #school .sc-subj small{color:#3e5c4e;font-size:12px}
+html body #school .sc-subj b{font-size:0;width:48px;height:48px;background:var(--subject) center/contain no-repeat;filter:var(--toy-lift)}
+#school [data-subj=reading]{--subject:url(toys/book.webp)}
+#school [data-subj=nature]{--subject:url(toys/garden.webp)}
+#school [data-subj=sport]{--subject:url(toys/ball_game.webp)}
+#school [data-subj=math]{--subject:url(toys/abacus.webp)}
+#school [data-subj=music]{--subject:url(toys/music.webp)}
+#school [data-subj=craft]{--subject:url(toys/tools.webp)}
+html body #fishing-game .fg-tabs button{
+    display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;
+    width:clamp(57px,16vw,78px);height:68px;padding:3px 0;color:var(--ui-ink);font:800 12px/1 var(--ui-font)
+}
+html body #fishing-game .fg-tabs img{width:100%;height:41px;filter:var(--toy-lift)}
+html body #fishing-game .fg-item.on{border-color:#23765c;background:#e3f4e6;color:var(--ui-ink)}
+html body #fishing-game .fg-item-name{font-weight:800}
+@media(max-width:365px){html body #fishing-game .fg-tabs{order:1;flex-basis:100%;justify-content:center}}
+@media(prefers-reduced-motion:reduce){
+    html body #hint.kh,html body #hint.kh::after{animation:none!important}
+    html body :is(#help-book summary,.picture-pages button,#skills-panel [data-skill]){transition:none}
+}
+/* Choosing a resident, appearance and home */
+html body :is(#district-map .dm-close,.face-editor .face-close,#cell-actions #close-actions){
+    min-width:46px!important;width:46px!important;min-height:46px!important;height:46px!important
+}
+html body .resident-choice:not(.account-box) :is(.many,.trait-choice) label{
+    border-radius:16px;min-height:44px;align-items:center;cursor:pointer;
+    border:var(--toy-border);background:var(--toy-card);box-shadow:var(--toy-inset)
+}
+html body .resident-choice :is(.many,.trait-choice) label:has(input:checked){
+    border-color:#21785e;background:#e1f4e6;box-shadow:inset 0 0 0 1px #21785e,0 2px 0 #21785e
+}
+html body .resident-choice .many label:has(input:checked)::after{
+    content:'✓';position:absolute;right:5px;top:5px;display:grid;place-items:center;
+    color:white;background:#21785e;font:bold 17px/1 var(--ui-font);border-radius:50%;width:24px;height:24px
+}
+html body .resident-choice .many span,html body .resident-choice .trait-choice span{font:800 14px/1.15 var(--ui-font)}
+html body .resident-choice .trait-choice span{padding:3px 8px;display:flex;align-items:center;gap:4px}
+.trait-choice [value=cheerful]+span{--trait:url(toys/ball_game.webp)}
+.trait-choice [value=hardworking]+span{--trait:url(toys/tools.webp)}
+.trait-choice [value=nature]+span{--trait:url(toys/garden.webp)}
+.trait-choice [value=social]+span{--trait:url(toys/heart.webp)}
+.trait-choice [value=fisher]+span{--trait:url(toys/tackle.webp)}
+.trait-choice [value=cook]+span{--trait:url(toys/dish.webp)}
+.trait-choice [value=gardener]+span{--trait:url(toys/water.webp)}
+.trait-choice [value=sleepy]+span{--trait:url(toys/sleep.webp)}
+.trait-choice input+span::before{content:'';width:34px;height:34px;flex:none;background:var(--trait) center/contain no-repeat}
+html body .resident-choice .many img{border-radius:15px 15px 0 0}
+html body .resident-choice:not(.account-box) form>button{border-radius:16px;min-height:48px;font:850 16px var(--ui-font)}
+html body .resident-choice:not(.account-box) form>button[type=button]{
+    background:#e7eee3!important;color:var(--ui-ink)!important;margin-bottom:9px
+}
+html body #home-pick :is(.hp-top,.hp-bottom){
+    background:var(--ui-paper);color:var(--ui-ink);border-radius:21px;border:var(--toy-border);font-family:var(--ui-font)
+}
+html body #home-pick .hp-tags button{font-family:var(--ui-font);border-radius:13px;line-height:1.22}
+html body #home-pick .hp-tags button.sel{outline-color:#ffc53e}
+html body #home-pick .hp-places button{border-radius:14px}
+html body .resident-choice details.choose-traits{margin:0 0 12px}
+html body .resident-choice .choose-traits summary{
+    padding:12px 10px;background:#f2ecdc;min-height:46px;border-radius:15px;cursor:pointer;
+    font:800 15px/1.3 var(--ui-font);color:var(--ui-ink)
+}
+html body .resident-choice .choose-traits fieldset.trait-choice{
+    margin:10px 0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px
+}
+html body .resident-choice .choose-traits .trait-hint{grid-column:1/-1}
+html body .resident-choice .choose-traits label{min-width:0}
+html body .resident-choice .choose-traits span{overflow-wrap:anywhere;padding:4px;font-size:clamp(12px,3.35vw,15px)}
+@media(max-width:414px){
+    .choose-traits input+span::before{width:26px;height:26px}
+    html body .resident-choice .many{max-height:39dvh}
+}
+@media(max-width:360px){
+    html body .resident-choice .choose-traits fieldset.trait-choice{grid-template-columns:1fr}
+}
+@media(max-height:500px){
+    html body #goals-panel .picture-pages button{gap:1px;font-size:12px}
+    #goals-panel .picture-pages img{width:22px;height:22px}
+}

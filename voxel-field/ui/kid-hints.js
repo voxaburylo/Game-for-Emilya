@@ -9,6 +9,7 @@
 (()=>{
     // [что ищем в тексте, картинка]. Первое совпадение — главная картинка.
     const PICS=[
+        [/джойстик/i,'joystick'],[/оглядеться|камер/i,'utility-camera'],
         [/трактор|прицеп/i,'kid-tractor'],
         [/мухомор|гриб|лисичк|подосинов/i,'kid-mushroom'],
         [/черник/i,'harvest-bilberry'],[/малин/i,'harvest-raspberry'],[/яблон|яблок/i,'harvest-apple'],
@@ -27,7 +28,7 @@
         [/письм|почт/i,'life-letter'],
         [/пожар|ог(онь|н)|огнетуш|копот|искр|дым/i,'outdoors-fire'],
         [/поспи|спать|(^|[^а-яё])сон|устал|бодрост/i,'furnishings-bed'],
-        [/врач|больниц|скор|лечи|приём|заболел/i,'emotions-sick'],
+        [/врач|больниц|скорая|скорую|лечи|приём|заболел/i,'emotions-sick'],
         [/школ|урок/i,'town-scenes-school'],
         [/район|карт[аеуы]/i,'kid-map'],
         [/друз|(^|[^а-яё])друг(а|у|ом|и)?([^а-яё]|$)/i,'kid-friends'],
@@ -41,8 +42,7 @@
         [/мечт|желани/i,'emotions-love'],
         [/уров(ень|ня)|навык|окрепл/i,'star'],
         [/шарик|малыш|нашёлся|нашелся/i,'town-gift'],
-        [/монет|₵/i,'coin'],
-        [/камер/i,'utility-camera']
+        [/монет|₵/i,'coin']
     ];
     const BAD=/не хватает|недостаточно|нельзя|не получилось|не удалось|не сохранил|не поставить|здесь не |негде|не плавают|ещё не твоя|еще не твоя|на чужой|не включился|ядовит|(^|[^а-яё])ой!/i;
     const GOOD=/готово|готов[аоы]?[.!]|куплен|полито|сбылась|исполнено|доставлен|твой!|твоя!|нашёлся|получилось|\+\s*₵|\+₵|убрано|собрано|поднято|оплачен|сыт/i;
@@ -94,6 +94,66 @@
     }
 
     // ---------- следим за подсказкой и всплывашкой ----------
+    // In-memory, per page. Keep the last few hints after they leave the HUD.
+    const recent=[];
+    function remember(t){
+        if(recent.includes(t))recent.splice(recent.indexOf(t),1);
+        recent.unshift(t);
+        if(recent.length>4)recent.pop();
+    }
+    function guide(){
+        const menu=document.getElementById('life-menu'),open=document.getElementById('menu-help');
+        if(!open||!globalThis.WalkPanels)return;
+        const dialog=document.createElement('dialog');
+        dialog.id='help-book';dialog.setAttribute('aria-labelledby','help-title');
+        dialog.innerHTML='<header><h2 id="help-title">Подсказки</h2><button type="button" aria-label="Закрыть подсказки" autofocus>×</button></header><div class="help-topics"></div><div class="help-history"></div>';
+        document.body.append(dialog);
+        const header=dialog.querySelector('header'),topics=dialog.querySelector('.help-topics'),history=dialog.querySelector('.help-history');
+        const steps=[
+            ['joystick','Как идти','Потяни джойстик слева в нужную сторону. Отпусти, чтобы остановиться.'],
+            ['camera','Как оглядеться','Веди пальцем по правой части экрана. Дальность камеры можно менять в настройках.'],
+            ['bag','Как поесть','Нажми на портрет героя. Открой рюкзак и выбери еду.'],
+            ['seeds','Как вырастить урожай','Открой «Предметы» и выбери «Сад». Вскопай грядку, посей семена и полей.'],
+            ['house','Как построить дом','В «Предметах» открой «Стройку». Выбери комнату и отметь место на своей земле.'],
+            ['tackle','Как поймать рыбу','Подойди к реке. На рыбалке коснись воды. Когда поплавок уйдёт под воду, нажми на крючок.'],
+            ['bike','Как кататься','В «Предметах» выбери «Транспорт». Подойди к велосипеду или самокату и садись.'],
+            ['paw','Как завести питомца','В меню открой «Телефон», затем «Питомцы». Выбери кошку или собаку и дай ей имя.'],
+            ['coins','Как заработать','Собери ягоды или урожай. В телефоне выбери «Продажа». Нажми на продукт и проверь цену.'],
+            ['map_pin','Как вернуться домой','Открой меню в правом верхнем углу и нажми «Домой».']
+        ];
+        function reader(text){
+            const p=document.createElement('p');p.textContent=text;
+            if(synth&&ruVoice){
+                const listen=document.createElement('button');listen.type='button';listen.className='listen';
+                listen.textContent='Послушать';listen.onclick=()=>speak(text,true);p.append(listen);
+            }
+            return p;
+        }
+        function topic([icon,label,text],i){
+            const d=document.createElement('details'),title=document.createElement('summary');
+            title.append(WalkPanels.picture(icon),label);
+            d.append(title,reader(text));d.open=i===0;
+            d.ontoggle=()=>{
+                if(d.open)for(const other of topics.children)if(other!==d)other.open=false;
+            };
+            return d;
+        }
+        open.onclick=()=>{
+            topics.replaceChildren(...steps.map(topic));
+            history.replaceChildren();
+            for(const t of recent){
+                const row=document.createElement('article'),icon=document.createElement('i');
+                icon.setAttribute('aria-hidden','true');dress(icon,t);row.append(icon,reader(t));history.append(row);
+            }
+            if(!recent.length)history.textContent='Здесь появятся последние подсказки из игры.';
+            dialog.dataset.page='book';
+            WalkPanels.pages(dialog,header,[['book','Как играть',[topics]],['mail','Недавние',[history]]]);
+            dialog.showModal();dialog.scrollTop=0;
+        };
+        header.querySelector('button').onclick=()=>dialog.close();
+        dialog.addEventListener('close',()=>{if(menu.open)open.focus({preventScroll:true});});
+    }
+    guide();
     const hint=document.getElementById('hint');
     let lastHint='';
     function onHint(){
@@ -101,7 +161,7 @@
         const t=(hint.textContent||'').trim();
         if(hint.hidden||!t){lastHint='';return;}
         if(t===lastHint)return;lastHint=t;
-        dress(hint,t);
+        dress(hint,t);remember(t);
         // перезапускаем анимацию пальца
         hint.classList.remove('kh-pop');void hint.offsetWidth;hint.classList.add('kh-pop');
         // Пока игра грузится или открыто окно (вход, выбор героя, участка) — не читаем вслух, ждём.
@@ -109,11 +169,16 @@
         speak(t);
     }
     let waitSpeak=0;
-    function busy(){const st=document.getElementById('status');return (st&&!st.hidden&&getComputedStyle(st).display!=='none')||document.body.classList.contains('home-picking')||!!document.querySelector('dialog[open]');}
+    function busy(){if(globalThis.hintObscured)return globalThis.hintObscured();const st=document.getElementById('status');return (st&&!st.hidden&&getComputedStyle(st).display!=='none')||document.body.classList.contains('home-picking')||!!document.querySelector('dialog[open]');}
     if(hint){
         new MutationObserver(onHint).observe(hint,{attributes:true,attributeFilter:['hidden'],childList:true,characterData:true,subtree:true});
         hint.addEventListener('click',()=>speak(hint.textContent,true));
-        hint.title='Нажми — прочитаю вслух';
+        hint.tabIndex=0;
+        hint.addEventListener('keydown',e=>{
+            if(e.key==='Enter'||e.key===' '){e.preventDefault();speak(hint.textContent,true);}
+            if(e.key==='Escape')hint.hidden=true;
+        });
+        hint.title='Нажми, чтобы послушать';
         onHint();
     }
     let toastSeen='';
@@ -124,7 +189,8 @@
         const t=(card.textContent||'').trim();
         if(card.hidden||!t){toastSeen='';return;}
         if(t===toastSeen)return;toastSeen=t;
-        dress(card,t);speak((card.firstChild?.textContent||'')+'. '+(card.lastChild?.textContent||''));
+        const message=Array.from(card.children,b=>b.textContent).filter(Boolean).join('. ');
+        dress(card,message);remember(message);speak(message);
     }
     // «Задачи»: вместо значка-списка — картинка того, что надо сделать сейчас
     let goalSeen='';

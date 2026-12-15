@@ -184,9 +184,14 @@ function createLand(THREE,scene,{earth,ground,world,message}){
         g.fillStyle=bg;g.fillRect(0,0,w,h);
         // Лёгкие волокна, чтобы табличка не выглядела пластиковой.
         g.globalAlpha=.08;for(let i=0;i<60;i++){g.fillStyle=i%2?'#000':'#fff';g.fillRect(0,Math.random()*h,w,1+Math.random()*2);}
-        g.globalAlpha=1;g.fillStyle=fg;g.textAlign='center';g.textBaseline='middle';
-        lines.forEach(([t,size],i)=>{g.font='700 '+size+'px system-ui, sans-serif';g.fillText(t,w/2,h*(i+1)/(lines.length+1));});
-        g.strokeStyle=fg;g.globalAlpha=.5;g.lineWidth=6;g.strokeRect(8,8,w-16,h-16);
+        g.globalAlpha=1;
+        if(lines.length>1){
+            const title=lines[0][0];
+            WalkSigns.board(g,/БИЗНЕС/.test(title)?'market':'home',title,lines.slice(1).map(line=>line[0]));
+        }else{
+            WalkSigns.text(g,lines[0][0],lines[0][1],w/2,h/2,w-44,fg);
+            g.strokeStyle=fg;g.globalAlpha=.5;g.lineWidth=6;g.strokeRect(8,8,w-16,h-16);
+        }
         const t=new THREE.CanvasTexture(c);if('colorSpace' in t)t.colorSpace=THREE.SRGBColorSpace;else t.encoding=THREE.sRGBEncoding;
         t.anisotropy=4;return t;
     }
@@ -423,7 +428,7 @@ function createLand(THREE,scene,{earth,ground,world,message}){
             if(who){
                 // Чужой участок: просто табличка с ником хозяина, купить нельзя.
                 const pad=world.homePads?.[l.id];
-                if(pad&&!wet(pad.x,pad.z+7.5))signPost(signs,pad.x,pad.z+7.5,0,[['УЧАСТОК',56],[who.nick.slice(0,16),46]],'#e8eef2');
+                if(pad&&!wet(pad.x,pad.z+7.5))signPost(signs,pad.x,pad.z+7.5,0,[['УЧАСТОК',56],[Array.from(who.nick).slice(0,16).join(''),46]],'#e8eef2');
                 continue;
             }
             const ok=buyable(l),first=homeOwnedCount()===0;

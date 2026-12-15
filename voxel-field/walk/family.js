@@ -601,10 +601,9 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
     function textSprite(text,{bg='rgba(251,250,245,.94)',ink='#24302a',w=320,size=26}={}){
         const c=document.createElement('canvas');c.width=w;c.height=72;const ctx=c.getContext('2d');
         ctx.font=`700 ${size}px system-ui`;
-        let t=text;while(ctx.measureText(t).width>w-30&&t.length>3)t=t.slice(0,-2);if(t!==text)t+='…';
-        const tw=Math.min(w-4,ctx.measureText(t).width+30);
+        const tw=Math.min(w-4,ctx.measureText(text).width+30);
         ctx.fillStyle=bg;ctx.beginPath();ctx.roundRect((w-tw)/2,8,tw,50,25);ctx.fill();
-        ctx.fillStyle=ink;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(t,w/2,34);
+        ctx.fillStyle=ink;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(text,w/2,34,tw-22);
         const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false,transparent:true}));
         s.scale.set(w/256*1.05,.3,1);s.renderOrder=11;return s;
     }
