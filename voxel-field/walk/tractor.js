@@ -276,7 +276,11 @@ function poseTractorDriver(person,s,motion,dt,gripRim){
     body.position.set(s.x,s.y,s.z);
     body.rotation.set(-s.pitch,s.yaw+Math.PI,-s.roll,'YXZ');
     person.play('sit',24,dt,undefined,true);
-    const scale=person.height/1.76;
+    const scale=person.height/1.76,child=person.model==='elina';
+    // У Элины короче руки. В самосвале она сидит ближе к переднему
+    // краю подушки. На кочках оставляем локтям запас для поворота руля.
+    const slide=child?(s.tipper?.15:0)+.2*(1.2-person.height):0;
+    const response=child?.5:1;
     // Bind-space ankle to sole, measured on the four seated rigs.
     const sole=(person.model==='lina'?.09:person.model==='ilya'?.086:.076)*scale;
     const local=(x,y,z)=>v(x,y,z).applyQuaternion(body.quaternion);
@@ -284,15 +288,18 @@ function poseTractorDriver(person,s,motion,dt,gripRim){
     // Move the skeleton instead of the navigation point. Both thighs stay
     // centred on the seat in all three axes even across a tilted hillside.
     const mid=j.thighl.getWorldPosition(v()).lerp(j.thighr.getWorldPosition(v()),.5);
-    const hip=j.hips.getWorldPosition(v()).sub(mid).add(seat(0,.133*scale+motion.compression,0));
+    const hip=j.hips.getWorldPosition(v()).sub(mid).add(seat(0,.133*scale+motion.compression*response,-slide));
     j.hips.position.copy(j.hips.parent.worldToLocal(hip));
     function lean(bone,pitch,roll){
         const q=bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(body.quaternion);
         const delta=new THREE.Quaternion().setFromEuler(new THREE.Euler(pitch,0,roll));
         bone.quaternion.premultiply(q.clone().multiply(delta).multiply(q.invert()));
     }
-    lean(j.spine,motion.pitch-.135,motion.roll);
-    lean(j.neck,.10+.27*s.pitch-.28*motion.pitch,.28*s.roll-.3*motion.roll);
+    lean(j.spine,motion.pitch*response-.135,motion.roll*response);
+    lean(j.neck,.10+.27*s.pitch-.28*motion.pitch*response,.28*s.roll-.3*motion.roll*response);
+    // Ноги Элины остаются в позе сидения под юбкой. Попытка дотянуть
+    // ступни до подножек взрослого водителя полностью выпрямляет колени.
+    if(child){gripRim();return;}
     // Grip opposite points on the inclined steering rim. Elbows can flex
     // while the hands and the boots follow the machine, not the torso.
     for(const side of ['l','r']){
@@ -314,13 +321,16 @@ function farmDriverGrip(THREE){
         if(!wheel||!person.grip)return;
         wheel.updateWorldMatrix(true,false);
         const {r,up}=farmRims[chassis.userData.vehicle],forward=Math.sqrt(1-up*up);
-        const c=Math.cos(-.12),s=Math.sin(-.12);
+        // Более низкий хват и разведённые локти уменьшают перегиб
+        // запястий Элины на дальнем краю обода при полном повороте.
+        const child=person.model==='elina',angle=child?-.30:-.12;
+        const c=Math.cos(angle),s=Math.sin(angle);
         for(const side of ['l','r']){
             const sign=side==='l'?1:-1;
             point.set(sign*r*c,r*s*up,r*s*forward).applyMatrix4(wheel.matrixWorld);
             axis.set(-sign*s,c*up,c*forward).transformDirection(wheel.matrixWorld);
-            approach.set(-sign*.48,-forward,up).transformDirection(chassis.matrixWorld);
-            pole.set(sign*.65,-1,-.5).transformDirection(chassis.matrixWorld);
+            approach.set(-sign*(child?1.3:.48),-forward,up).transformDirection(chassis.matrixWorld);
+            pole.set(sign*(child?1.85:.65),-1,-.5).transformDirection(chassis.matrixWorld);
             person.grip[side].reach(point,axis,approach,pole);
             person.grip[side].close();
         }

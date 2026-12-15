@@ -86,7 +86,27 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         m.customProgramCacheKey=()=>'person-v1';
         return m;
     }
+    async function createElina(){
+        const path='models/elina.glb';
+        await Assets.need(path);
+        const {scene,animations}=await loader.loadAsync(path);
+        const bones={},meshes=[];
+        scene.traverse(o=>{
+            if(o.isBone)bones[o.name]=o;
+            if(o.isSkinnedMesh){o.frustumCulled=false;o.castShadow=true;meshes.push(o);}
+        });
+        const root=new THREE.Group(),holder=new THREE.Group();
+        root.add(holder);holder.add(scene);
+        const clips=new Map(animations.map(c=>[c.name,c])),mixer=new THREE.AnimationMixer(scene);
+        const elina=ElinaLook.attach(scene);
+        mixer.clipAction(clips.get('Idle')).play();mixer.update(.01);scene.updateMatrixWorld(true);
+        const box=new THREE.Box3().setFromObject(scene,true),natural=box.max.y-box.min.y;
+        mixer.stopAllAction();scene.position.y=-box.min.y;
+        return {id:'elina',root,holder,scene,mixer,clips,bones,meshes,skin:scene,natural,elina,
+            names:['smile','browLift'],set:elina.set,height(h){holder.scale.setScalar(h/natural);}};
+    }
     async function create(id){
+        if(id==='elina')return createElina();
         const [gltf,manifest,bin]=await fetchData(id);
         const scene=gltf.scene;
         const meshes=[];scene.traverse(o=>{if(o.isSkinnedMesh){meshes.push(o);o.frustumCulled=false;o.castShadow=true;}});

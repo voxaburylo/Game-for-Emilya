@@ -364,7 +364,14 @@ async function mapWalk(world,earth,poses) {
     const logIcon=new Image();logIcon.src='models/wood-log.webp';
     const axeIcon=new Image();axeIcon.src='models/wood-axe.webp';
     const motion=new Image();motion.src='map-motion.webp';
-    const [tackle]=await Promise.all([getAsset('map-tackle.json').then(r=>r.json()),sprites.decode(),atlas.decode(),motion.decode()]);
+    // Герой и животные используют разные строки общего листа. Отдельный
+    // лист Элины нужен только в резервном 2D-режиме и только при её выборе.
+    const elina=ResidentChoice.selected==='elina';
+    const mapIndex=elina?0:ResidentChoice.index;
+    const elinaRows={0:0,1:1,2:2,40:3,41:4,42:5,43:6,56:7,57:8,64:9,68:10};
+    const heroMotion=elina?new Image():motion;
+    if(elina)heroMotion.src='models/elina-map.webp';
+    const [tackle]=await Promise.all([getAsset('map-tackle.json').then(r=>r.json()),sprites.decode(),atlas.decode(),motion.decode(),elina&&heroMotion.decode()]);
     const animalRows={husky:4,horse:5,deer:6,stag:7,fox:8,wolf:9};
     const cycles={idle:0,walk:1,run:2,browse:3};
     let stridePhase=0,swimPhase=0,facing=1;
@@ -589,15 +596,15 @@ async function mapWalk(world,earth,poses) {
         stridePhase=(stridePhase+dt*(pace>.1?pace/(run?2.14:1.38):.25))%1;
         if(Math.abs(a)>.05)facing=a>0?-1:1;
         const cast=fishing.cast,deep=waterDepth>.91;
-        let personRow=ResidentChoice.index*4+(pace<=.1?0:run?2:1),phase=stridePhase;
-        const extra=40+ResidentChoice.index*4;
+        let personRow=mapIndex*4+(pace<=.1?0:run?2:1),phase=stridePhase;
+        const extra=40+mapIndex*4;
         if(garden.action){
-            personRow=garden.action.kind==='dig'?57+2*ResidentChoice.index:64+ResidentChoice.index;phase=Math.min(.999,garden.action.time/garden.action.duration);
-            if(garden.action.kind==='chop'){personRow=ResidentChoice.index*4;phase=.25;}
-            if(garden.action.kind==='harvest'||garden.action.kind==='pickup')personRow=68+ResidentChoice.index;
+            personRow=garden.action.kind==='dig'?57+2*mapIndex:64+mapIndex;phase=Math.min(.999,garden.action.time/garden.action.duration);
+            if(garden.action.kind==='chop'){personRow=mapIndex*4;phase=.25;}
+            if(garden.action.kind==='harvest'||garden.action.kind==='pickup')personRow=68+mapIndex;
             facing=Math.sin(garden.action.yaw)>0?1:-1;
         }else if(cast&&now/1000-cast.time<1.2){
-            personRow=56+2*ResidentChoice.index;phase=clamp((now/1000-cast.time)/1.2,0,.999);
+            personRow=56+2*mapIndex;phase=clamp((now/1000-cast.time)/1.2,0,.999);
             if(Math.abs(cast.x-x)>.1)facing=cast.x>x?-1:1;
         }else if(cast){
             personRow=extra+(cast.landing?3:2);
@@ -609,19 +616,20 @@ async function mapWalk(world,earth,poses) {
         }
         ctx.beginPath();ctx.ellipse(x,z,.55,.36,0,0,Math.PI*2);
         ctx.strokeStyle='#b7f8d6';ctx.lineWidth=.10;ctx.stroke();
-        visible.push([x,z,ResidentChoice.index?10+ResidentChoice.index:4,2.7,personRow,phase,facing]);
+        visible.push([x,z,mapIndex?10+mapIndex:4,2.7,personRow,phase,facing,elina]);
         for(const animal of wildlife.animals){
             if(animal.sleeping||animalRows[animal.type]===undefined)continue;
             const row=animalRows[animal.type]*4+(cycles[animal.mood]??0);
             visible.push([animal.x,animal.z,animal.spec.sprite,animal.spec.span,row,animal.phase,Math.sin(animal.yaw)>0?-1:1]);
         }
         visible.sort((a,b)=>b[1]-a[1]);
-        for(const [tx,tz,kind,span,row,phase,flip=1] of visible){
+        for(const [tx,tz,kind,span,row,phase,flip=1,ownSheet] of visible){
             ctx.save();ctx.translate(tx,tz);ctx.scale(flip,-1);
             if(row!==undefined){
                 const waterRow=row>=40 && row<56 && (row-40)%4<2,rodRow=row>=40 && row<64 && !waterRow;
                 const size=rodRow?1.75*span:span;
-                ctx.drawImage(motion,Math.floor(phase*8)*80,row*80,80,80,
+                const frameRow=ownSheet?elinaRows[row]:row;
+                ctx.drawImage(ownSheet?heroMotion:motion,Math.floor(phase*8)*80,frameRow*80,80,80,
                     -span*(rodRow?1.25:.5),-span*(rodRow?1.60:waterRow?.52:.85),size,size);
                 if(tx===x&&tz===z&&garden.action?.kind==='chop'&&axeIcon.naturalWidth){
                     const {lift}=axeStroke(garden.action.time);
@@ -726,7 +734,7 @@ async function play() {
     if(typeof expandHomeWorld==='function'){expandHomeWorld(world,savedHomeEstate());shapeEstatePads(world);}
     world.frontier=createFrontier(world);
     const earth=forestEarth(world);globalThis.walkEarth=earth;
-    const poses=(await (await getAsset('models/tool-poses.json')).json())[chosen];
+    const poses=gardenToolPoses((await (await getAsset('models/tool-poses.json')).json())[chosen],chosen,typeof PersonLook!=='undefined'?PersonLook.mine():null);
     if(window.location.hash==='#map')return mapWalk(world,earth,poses);
     const mobile=mobileGraphics();
     let renderer;
@@ -1430,7 +1438,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         }
     }
     const joints=person.joints;
-    const [swimLine,restLine]={resident:[1.02,1.41],mark:[1.10,1.42],lina:[1.12,1.43],ilya:[1.12,1.45]}[chosen];
+    const [swimLine,restLine]={resident:[1.02,1.41],mark:[1.10,1.42],lina:[1.12,1.43],ilya:[1.12,1.45],
+        elina:[.59*person.height,.79*person.height]}[chosen];
     const prize=makeCatchFish(),rewardPoint=new THREE.Vector3();
     prize.visible=false;scene.add(prize);
     const hookFish=new THREE.Sprite(new THREE.SpriteMaterial({transparent:true,depthWrite:false}));
@@ -1486,7 +1495,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const glow=new THREE.Mesh(new THREE.OctahedronGeometry(.16,0).scale(1,1.85,1),new THREE.MeshBasicMaterial({color:0x8dffa6,transparent:true,opacity:.18,depthWrite:false}));
         crystal.add(body,glow);crystal.renderOrder=5;scene.add(crystal);
     }
-    let headHeight=0;
+    let headHeight=chosen==='elina'?person.height+.19:0;
     const axe=makeWoodAxe();axe.visible=false;scene.add(axe);
     const logs=groundTimber(scene,earth,ground);
     let falling=null,felledCount=earth.felled.size;
@@ -1731,7 +1740,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const net=createNet(THREE,scene,{earth,cottage,furniture,floor,
         loadResident:async(model,look)=>{const actor=await loadForestActor('resident',heights.resident,model,look);scene.add(actor.body);return actor;},
         look:()=>{const l=typeof PersonLook!=='undefined'&&PersonLook.mine();return l&&l.base===chosen?l:null;},
-        names:{resident:'Алёна',mark:'Марк',lina:'Лина',ilya:'Илья'},
+        names:{resident:'Алёна',mark:'Марк',lina:'Лина',ilya:'Илья',elina:'Элина'},
         self:()=>({x:resident.position.x,y:resident.position.y,z:resident.position.z,yaw:resident.rotation.y,anim:selfAnim,rate:selfRate,model:chosen})});
     // Семьи и дети (family.js): дети живут у кроватки, ходят по дому и сами выбирают, чем заняться.
     const family=typeof createFamily==='function'?createFamily(THREE,scene,{earth,floor,collision,heights,
@@ -2317,7 +2326,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(cast){
             resident.rotation.y=Math.atan2(cast.x-p.x,cast.z-p.z)+Math.PI;
             if(equip<.30)restTool(rod,resident,poses.equipPickup);
-            else {placeGardenSpade(rod,joints);person.grip?.r.close(THREE.MathUtils.smoothstep(equip,.3,.37),true);}
+            else poseFishingRod(person,rod,equip);
             hand.copy(rod.position);along.copy(up).applyQuaternion(rod.quaternion);
             tip.copy(hand).addScaledVector(along,1.72);
             const arrival=Math.min(1,Math.max(0,performance.now()/1000-cast.time-1.2)/.38);

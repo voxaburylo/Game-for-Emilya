@@ -94,7 +94,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     const profile=find('hero-panel'),menu=find('life-menu'),summary=menu.querySelector('summary');
     const family=earth.family, format=n=>n.toLocaleString('ru-RU');
     const hero=ResidentChoice.selected;
-    const names={resident:'Алёна',mark:'Марк',lina:'Лина',ilya:'Илья'};
+    const names={resident:'Алёна',mark:'Марк',lina:'Лина',ilya:'Илья',elina:'Элина'};
     const heroCard=typeof ResidentChoice!=='undefined'&&ResidentChoice.card?.name&&ResidentChoice.card;
     find('hero-name').textContent=heroCard?.name||names[hero];find('hero-face').src=heroCard?.portrait||(typeof ResidentChoice!=='undefined'&&ResidentChoice.portrait(hero))||(typeof ResidentFace!=='undefined'&&ResidentFace.portrait(hero))||'models/'+hero+'-portrait.jpg';
     let areaSeeds=false,cell=null,lastSecond=-1,lastRevision=-1,refreshMarkers=0;

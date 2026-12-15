@@ -1,5 +1,17 @@
 'use strict';
 
+// The stance solver and the map both use socket locations in metres.
+// Scale distances once for the edited height, keeping unit directions intact.
+function gardenToolPoses(poses,model,look){
+    if(model!=='elina'||look?.base!==model||!look.height||look.height===1.20)return poses;
+    const ratio=look.height/1.20,scaled={};
+    for(const [name,pose] of Object.entries(poses)){
+        scaled[name]={...pose};
+        for(const key of ['origin','toe','target','bowl'])if(pose[key])scaled[name][key]=pose[key].map(v=>v*ratio);
+    }
+    return scaled;
+}
+
 // The shaft follows +Y from the lower hand to the blade; the socket sets the roll.
 async function loadGardenSpade() {
     const { scene } = await new THREE.GLTFLoader().loadAsync('models/garden-spade.glb');
@@ -20,6 +32,10 @@ const placeGardenSpade = (() => {
 })();
 
 function poseGardenSpade(person,spade,phase){
+    // The soil sampler reads the blade in spade space. Keep the crossbar,
+    // pivot and mesh in that same coordinate system for the shorter handle.
+    const small=person.model==='elina',size=small?.616*person.height/1.20:1;
+    if(small)spade.scale.setScalar(size);
     const held=phase>=.20&&phase<.92;
     if(held)placeGardenSpade(spade,person.joints);
     if(!person.grip)return;
@@ -29,15 +45,15 @@ function poseGardenSpade(person,spade,phase){
     const {body,joints,grip}=person;
     const forward=new THREE.Vector3(0,0,-1).transformDirection(body.matrixWorld);
     const axis=new THREE.Vector3(0,1,0).applyQuaternion(spade.quaternion);
-    const crossbar=spade.position.clone().addScaledVector(axis,-.449);
+    const crossbar=spade.position.clone().addScaledVector(axis,-.449*size);
     // Pivot about the buried blade to clear the face without dragging
     // the blade out of the furrow. Let the lower hand slide up the shaft.
-    const blade=spade.position.clone().addScaledVector(axis,1.04);
+    const blade=spade.position.clone().addScaledVector(axis,1.04*size);
     const head=joints.head.getWorldPosition(new THREE.Vector3());
     const shoulder=joints.upperarml.getWorldPosition(new THREE.Vector3());
     // При сбросе земли не складываем локоть до упора рядом с плечом.
     const dump=THREE.MathUtils.smoothstep(phase,.60,.68)*(1-THREE.MathUtils.smoothstep(phase,.82,.89));
-    const clearance=Math.max(head.sub(crossbar).dot(forward)+.22,
+    const clearance=Math.max(head.sub(crossbar).dot(forward)+(small?.36:.22)*size,
         shoulder.sub(crossbar).dot(forward)+.15*person.height*dump*THREE.MathUtils.smoothstep(person.height,1.48,1.83));
     if(clearance>0){
         const avoid=THREE.MathUtils.smoothstep(phase,.20,.27)*(1-THREE.MathUtils.smoothstep(phase,.85,.92));
@@ -45,13 +61,13 @@ function poseGardenSpade(person,spade,phase){
         const next=blade.clone().sub(crossbar).normalize();
         spade.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(axis,next));
         axis.copy(next);
-        spade.position.copy(blade).addScaledVector(axis,-1.04);
-        crossbar.copy(blade).addScaledVector(axis,-1.489);
+        spade.position.copy(blade).addScaledVector(axis,-1.04*size);
+        crossbar.copy(blade).addScaledVector(axis,-1.489*size);
     }
     const upper=joints.upperarmr.getWorldPosition(new THREE.Vector3());
     const elbow=joints.lowerarmr.getWorldPosition(new THREE.Vector3());
     const reach=upper.distanceTo(elbow)+elbow.distanceTo(joints.handr.getWorldPosition(new THREE.Vector3()));
-    const slide=THREE.MathUtils.clamp((upper.distanceTo(spade.position)-reach)*1.6+.022*dump,0,.22);
+    const slide=THREE.MathUtils.clamp((upper.distanceTo(spade.position)-reach)*1.6+.022*size*dump,0,.22*size);
     const lower=spade.position.clone().addScaledVector(axis,-slide);
     const pole=new THREE.Vector3(1,-1,.2).transformDirection(body.matrixWorld);
     grip.r.reach(lower,axis.clone().negate(),forward,pole,weight);
@@ -65,27 +81,59 @@ function poseGardenSpade(person,spade,phase){
     grip.r.close(curl);
 }
 
+// The world rod has a fixed crank. In the fishing scene the detailed
+// tackle exposes its moving knob instead (poseFishingGrip below).
+function poseFishingRod(actor,rod,equip){
+    const {body,joints,grip}=actor;
+    placeGardenSpade(rod,joints);
+    if(!grip)return;
+    const smooth=THREE.MathUtils.smoothstep;
+    if(actor.model!=='elina'){
+        grip.r.close(smooth(equip,.3,.37),true);
+        return;
+    }
+    const dir=(x,y,z)=>new THREE.Vector3(x,y,z).applyQuaternion(rod.quaternion);
+    const local=(x,y,z)=>new THREE.Vector3(x,y,z).applyQuaternion(body.quaternion);
+    // Keep the 1.72 m tip above the ground when lifting from knee height.
+    const axis=dir(0,1,0);
+    if(axis.y<-.04){
+        const target=axis.clone().setY(-.04).normalize();
+        rod.quaternion.premultiply(new THREE.Quaternion().setFromUnitVectors(axis,target));
+        axis.copy(target);
+    }
+    const support=smooth(equip,.44,.65);
+    rod.position.addScaledVector(local(-.04,0,.04),support);
+    grip.r.reach(rod.position,axis,dir(2.5,0,1),local(.6,-1,.65),smooth(equip,.30,.56));
+    grip.r.close(smooth(equip,.30,.37),true);
+    grip.r.point(rod.position);
+    if(support>0){
+        const knob=rod.localToWorld(new THREE.Vector3(.075,.10,.11));
+        grip.l.reach(knob,dir(-1,0,0),dir(0,0,1),local(-.65,-1,.3),support);
+        grip.l.close(support,true);
+    }
+}
+
 // The reel stays below the rod. The wrist follows its pitch and the other
 // hand moves from the rear grip to the moving crank, independently of roll.
 function poseFishingGrip(actor,holder,knob,blend){
     if(!actor.grip)return;
-    const {grip}=actor;
+    const {grip}=actor,small=actor.model==='elina';
     const v=(x,y,z)=>new THREE.Vector3(x,y,z).applyQuaternion(holder.quaternion);
     const axis=v(0,1,0),approach=v(0,0,-1);
     // Leave enough reach for the far side of the crank's orbit.
     const centre=actor.joints.upperarml.getWorldPosition(new THREE.Vector3())
         .lerp(actor.joints.upperarmr.getWorldPosition(new THREE.Vector3()),.5);
-    holder.position.lerp(centre,.34).add(v(-.035,0,0));
+    holder.position.lerp(centre,small?.14:.34).add(v(-.035,0,0));
     const target=v(0,-.112,0).add(holder.position);
     if(knob)target.lerp(knob.getWorldPosition(new THREE.Vector3()),blend);
     const leftAxis=axis.clone().lerp(v(1,0,0),blend);
     const shift=grip.l.assist(target,leftAxis,approach,new THREE.Vector3());
     target.sub(holder.position);
     holder.position.add(shift);
-    grip.r.reach(holder.position,axis,v(-.82,0,-1),v(.65,-.65,-.8));
+    grip.r.reach(holder.position,axis,v(small?-2.5:-.82,0,-1),v(.65,-.65,-.8));
     grip.r.close();
     grip.r.point(holder.position);
-    grip.l.reach(target.add(holder.position),leftAxis,approach,v(-.65,-.3,-1));
+    grip.l.reach(target.add(holder.position),leftAxis,approach,v(-.65,small?-.6:-.3,-1));
     grip.l.close(1,blend>.5);
 }
 

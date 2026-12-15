@@ -4,7 +4,7 @@ const {test}=require('node:test');
 const assert=require('node:assert/strict');
 const {context,THREE,noop,loaded}=require('../tools/actor-harness');
 
-for(const model of ['resident','mark','ilya','lina'])for(const height of [1.50,1.76,1.95]){
+for(const model of ['resident','mark','ilya','lina','elina'])for(const height of model==='elina'?[1.20]:[1.50,1.76,1.95]){
     test('Посадка, накат и остановка на подъёме — '+model+' '+height,async()=>{
         const person=await context.loadForestActor('resident',height,model);
         const {body,joints}=person;

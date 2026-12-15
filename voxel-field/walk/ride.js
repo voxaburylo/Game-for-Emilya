@@ -246,7 +246,9 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
             lean+=(target-lean)*(-Math.expm1(-dt*7));
             // Size the bicycle frame to shorter legs. The same wheelbase and
             // radius must drive suspension, rotation and both contact pairs.
-            const size=kind.seat?clamp((person.height||1.76)*resident.scale.y/1.76,.8,1):1;
+            const height=(person.height||1.76)*resident.scale.y;
+            // Элине нужна меньшая рама, чтобы стопа доставала до педали в нижней точке.
+            const size=person.model==='elina'?height/(kind.seat?2:1.76):kind.seat?clamp(height/1.76,.8,1):1;
             const frontAxle=kind.front*size,rearAxle=kind.rear*size;
             const dx=-Math.sin(yaw)*Math.cos(pitch),dz=-Math.cos(yaw)*Math.cos(pitch);
             const front=support(p.x+dx*frontAxle,p.z+dz*frontAxle);

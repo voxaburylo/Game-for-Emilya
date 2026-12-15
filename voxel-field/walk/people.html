@@ -110,10 +110,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc2);outline-o
 <script src="three.min.js"></script>
 <script src="render-quality.js?v=quarry21"></script>
 <script src="gltf-loader.js"></script>
-<script src="person-look.js"></script>
+<script src="person-look.js?v=elina1"></script>
+<script src="elina-look.js"></script>
 <script src="clothing.js"></script>
 <script src="wardrobe.js"></script>
-<script src="resident-surface.js?v=detail12"></script><script src="person.js?v=surface14"></script>
+<script src="resident-surface.js?v=detail12"></script><script src="person.js?v=elina1"></script>
 <script src="person-motion.js"></script>
 <script src="person-home.js"></script>
 <script src="person-acts.js"></script>
@@ -170,16 +171,21 @@ const PRESETS=[
  {name:'Зарина',base:'lina',height:1.66,shape:{lips_upper:.8,lips_lower:.8,nose_width:.5,cheekbones:.6,eyes_size:.4},skin:'#70452b',hairStyle:32,hairColor:'#16110e',cloth:'#d8a23a',makeup:{lip:.7,lipColor:'#6a2a52',shadow:.6,shadowColor:'#d0a050',liner:.6},earrings:13},
  {name:'Олег',base:'ilya',height:1.76,shape:{weight:.8,face_fat:.5,nose_length:.4,brows:-.4},skin:'#efcfb2',hairStyle:4,hairColor:'#9a9aa0',cloth:'#7a8a9a',glasses:2},
  {name:'Ника',base:'resident',height:1.68,shape:{weight:.15,nose_tip:.3,mouth_corners:.6,cupid:.6},skin:'#8e5a38',hairStyle:16,hairColor:'#3a2418',cloth:'#e07a3a',makeup:{lip:.6,lipColor:'#c86048',blush:.5,blushColor:'#d8705a',shadow:.5,shadowColor:'#b08060'},outfit:{top:'toigo_keyhole_tank_top',bottom:'cortu_jeans_shorts',shoes:'toigo_ankle_boots_female',tint:{}}},
- {name:'Ваня',base:'mark',height:1.72,shape:{weight:-.6,muscle:-.3,nose_tip:.5,face_long:.4},skin:'#efcfb2',hairStyle:28,hairColor:'#d4672e',cloth:'#2f5d9e',hat:1,outfit:{suit:'male_worksuit01',shoes:'toigo_mj_cloth_shoes',tint:{}}}
+ {name:'Ваня',base:'mark',height:1.72,shape:{weight:-.6,muscle:-.3,nose_tip:.5,face_long:.4},skin:'#efcfb2',hairStyle:28,hairColor:'#d4672e',cloth:'#2f5d9e',hat:1,outfit:{suit:'male_worksuit01',shoes:'toigo_mj_cloth_shoes',tint:{}}},
+ {name:'Элина',base:'elina',height:1.20}
 ];
-const GIRL={resident:true,lina:true,mark:false,ilya:false};
-const fresh=p=>({name:p.name,base:p.base,height:p.height||({resident:1.66,lina:1.68,mark:1.82,ilya:1.78})[p.base],shape:{...(p.shape||{})},skin:p.skin||null,hairStyle:p.hairStyle??-1,hairColor:p.hairColor||null,cloth:p.cloth||null,
+const GIRL={resident:true,lina:true,mark:false,ilya:false,elina:true};
+const EYES=['#395f85','#638fa5','#708587','#477366','#626b49','#896342','#613e2a','#392826'];
+const DRESS=['#fcbccc','#c45c85','#96528e','#9187d7','#728ebe','#63aab3','#6db687','#dcc07a','#b8504b','#acbbc8'];
+
+const fresh=p=>p.base==='elina'?PersonLook.clean(p):({name:p.name,base:p.base,height:p.height||PersonLook.BASES[p.base],shape:{...(p.shape||{})},skin:p.skin||null,hairStyle:p.hairStyle??-1,hairColor:p.hairColor||null,cloth:p.cloth||null,
  makeup:{lip:0,lipColor:'#b0304a',blush:0,blushColor:'#e8807a',shadow:0,shadowColor:'#8a5a9a',liner:0,...(p.makeup||{})},glasses:p.glasses??-1,hat:p.hat??-1,earrings:p.earrings??-1,outfit:p.outfit?JSON.parse(JSON.stringify(p.outfit)):null});
 
 // ---------- Житель ----------
 let person=null,motion=null,state=null,presetIndex=0,loadToken=0;
 const undoStack=[];
 async function applyAll(p,s,{wardrobe=true}={}){
+ if(p.elina){p.height(s.height);p.elina.apply(s);return;}
  for(const n of p.names)p.set(n,0);
  for(const [k,v] of Object.entries(s.shape)){const def=Object.values(SL).flat().find(d=>d[0]===k);p.set(k,v*(def?.[7]||1));}
  p.height(s.height);
@@ -204,6 +210,7 @@ async function loadPerson(s){
  await applyAll(p,s);
  if(token!==loadToken)return;
  if(person){scene.remove(person.root);}
+ const childChanged=!!person&&!!person.elina!==!!p.elina;
  person=p;state=s;
  person.root.traverse(o=>{if(o.isMesh){o.castShadow=true;}});
  scene.add(person.root);
@@ -211,6 +218,7 @@ async function loadPerson(s){
  life.reset();
  $('#loading').hidden=true;
  renderTabs();
+ if(childChanged)aimCamera();
 }
 function snapshot(){undoStack.push(JSON.stringify(state));if(undoStack.length>60)undoStack.shift();}
 let pending=null;
@@ -223,11 +231,13 @@ function change(fn,{wardrobe=false}={}){
 // ---------- Панель ----------
 const TABS=[['body','Тело'],['face','Лицо'],['nose','Нос'],['lips','Губы'],['eyes','Глаза и брови'],['skin','Кожа'],['makeup','Макияж','girl'],['hair','Волосы'],['acc','Аксессуары'],['cloth','Одежда']];
 let tab='body';
+const ELINA_TABS=[['body','Рост'],['face','Мимика'],['eyes','Глаза'],['skin','Кожа'],['hair','Волосы'],['acc','Аксессуары'],['cloth','Платье']];
 const faceTabs=new Set(['face','nose','lips','eyes','makeup']);
 function renderTabs(){
  const girl=GIRL[state.base];
- if(!girl&&tab==='makeup')tab='body';
- $('#tabs').innerHTML=TABS.filter(t=>!t[2]||girl).map(([id,label])=>`<button role="tab" id="t-${id}" aria-selected="${id===tab}">${label}</button>`).join('');
+ const tabs=state.base==='elina'?ELINA_TABS:TABS.filter(t=>!t[2]||girl);
+ if(!tabs.some(t=>t[0]===tab))tab='body';
+ $('#tabs').innerHTML=tabs.map(([id,label])=>`<button role="tab" id="t-${id}" aria-selected="${id===tab}">${label}</button>`).join('');
  $('#nick').value=state.name;
  renderPane();
 }
@@ -252,20 +262,35 @@ function clothPane(){
  h+=`<p class="note">Комплект заменяет верх и низ, платье заменяет всё, кроме обуви. Одежда из бесплатной библиотеки MakeHuman (лицензия CC0).</p>`;
  return h;
 }
+function elinaPane(){
+ switch(tab){
+  case 'body':return slider(['height','Рост',1.08,1.32,.01,'ниже','выше']);
+  case 'face':return slider(['smile','Улыбка',0,1,.02,'лёгкая','широкая'])+slider(['browLift','Брови',0,1,.02,'обычно','приподнять']);
+  case 'eyes':return '<h3>Цвет глаз</h3>'+swatches('eyeColor',EYES,state.eyeColor,'Родной цвет');
+  case 'skin':return '<h3>Цвет кожи</h3>'+swatches('skin',SKIN,state.skin,'Родной цвет');
+  case 'hair':return '<h3>Цвет волос</h3>'+swatches('hairColor',HAIRC,state.hairColor,'Родной цвет');
+  case 'cloth':return '<h3>Цвет платья</h3>'+swatches('cloth',DRESS,state.cloth,'Родной цвет');
+  case 'acc':return `<h3>Украшение на поясе</h3>${swatches('trim',CLOTH,state.trim,'Родной цвет')}
+    <h3>Фата</h3><div class="chips"><button id="elina-veil" aria-pressed="${state.veil}">${state.veil?'Снять фату':'Надеть фату'}</button></div>`;
+ }
+}
 function renderPane(){
  const pane=$('#pane');
  if(mode==='home'){renderActs();return;}
  let h='';
- if(SL[tab])h=SL[tab].map(slider).join('');
- if(tab==='skin')h=`<h3>Цвет кожи</h3>${swatches('skin',SKIN,state.skin,'Как у героя')}<p class="note">Оттенок меняется плавно, родинки и тени на коже остаются.</p>`;
- if(tab==='makeup'){const m=state.makeup;
-  h=`<h3>Помада</h3>${swatches('lipColor',LIPC,m.lipColor)}${slider(['mk-lip','Яркость',0,1,.02,'нет','ярко'])}
-  <h3>Румяна</h3>${swatches('blushColor',BLUSHC,m.blushColor)}${slider(['mk-blush','Яркость',0,1,.02,'нет','ярко'])}
-  <h3>Тени для век</h3>${swatches('shadowColor',SHADOWC,m.shadowColor)}${slider(['mk-shadow','Яркость',0,1,.02,'нет','ярко'])}
-  <h3>Подводка</h3>${slider(['mk-liner','Подводка',0,1,.02,'нет','чёткая'])}`;}
- if(tab==='hair')h=`<h3>Цвет волос</h3>${swatches('hairColor',HAIRC,state.hairColor,'Родной цвет')}<h3>Причёска</h3>${chips('hairStyle',L.hair,state.hairStyle,'Родная')}`;
- if(tab==='acc')h=`<h3>Очки</h3>${chips('glasses',L.glasses,state.glasses,'Без очков')}<h3>Головной убор</h3>${chips('hat',L.hat,state.hat,'Без шапки')}<h3>Серьги</h3>${chips('earrings',L.ears.slice(10),state.earrings,'Без серёг',10)}`;
- if(tab==='cloth')h=clothPane();
+ if(state.base==='elina')h=elinaPane();
+ else{
+  if(SL[tab])h=SL[tab].map(slider).join('');
+  if(tab==='skin')h=`<h3>Цвет кожи</h3>${swatches('skin',SKIN,state.skin,'Как у героя')}<p class="note">Оттенок меняется плавно, родинки и тени на коже остаются.</p>`;
+  if(tab==='makeup'){const m=state.makeup;
+   h=`<h3>Помада</h3>${swatches('lipColor',LIPC,m.lipColor)}${slider(['mk-lip','Яркость',0,1,.02,'нет','ярко'])}
+   <h3>Румяна</h3>${swatches('blushColor',BLUSHC,m.blushColor)}${slider(['mk-blush','Яркость',0,1,.02,'нет','ярко'])}
+   <h3>Тени для век</h3>${swatches('shadowColor',SHADOWC,m.shadowColor)}${slider(['mk-shadow','Яркость',0,1,.02,'нет','ярко'])}
+   <h3>Подводка</h3>${slider(['mk-liner','Подводка',0,1,.02,'нет','чёткая'])}`;}
+  if(tab==='hair')h=`<h3>Цвет волос</h3>${swatches('hairColor',HAIRC,state.hairColor,'Родной цвет')}<h3>Причёска</h3>${chips('hairStyle',L.hair,state.hairStyle,'Родная')}`;
+  if(tab==='acc')h=`<h3>Очки</h3>${chips('glasses',L.glasses,state.glasses,'Без очков')}<h3>Головной убор</h3>${chips('hat',L.hat,state.hat,'Без шапки')}<h3>Серьги</h3>${chips('earrings',L.ears.slice(10),state.earrings,'Без серёг',10)}`;
+  if(tab==='cloth')h=clothPane();
+ }
  pane.innerHTML=h;
  for(const r of pane.querySelectorAll('input[type=range]')){
   const k=r.dataset.k;
@@ -273,7 +298,8 @@ function renderPane(){
   r.addEventListener('pointerdown',()=>snapshot());r.addEventListener('keydown',()=>snapshot(),{once:true});
   r.addEventListener('input',()=>{
    const v=+r.value;
-   if(k==='height'){state.height=v;person?.height(v);r.nextElementSibling.children[1].textContent=v.toFixed(2).replace('.',',')+' м';}
+   r.setAttribute('aria-valuetext',k==='height'?v.toFixed(2).replace('.',',')+' м':Math.round(v*100)+'%');
+   if(k==='height'){state.height=v;person?.height(v);r.nextElementSibling.children[1].textContent=v.toFixed(2).replace('.',',')+' м';if(person?.elina)aimCamera('body');}
    else if(k.startsWith('mk-')){state.makeup[k.slice(3)]=v;person?.makeup({...state.makeup});}
    else{state.shape[k]=v;const def=Object.values(SL).flat().find(d=>d[0]===k);person?.set(k,v*(def?.[7]||1));}
   });
@@ -281,6 +307,7 @@ function renderPane(){
 }
 $('#pane').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
+ if(b.id==='elina-veil'){change(s=>{s.veil=!s.veil;});renderPane();return;}
  const sw=b.parentElement.dataset.sw,ch=b.parentElement.dataset.ch;
  const of=b.parentElement.dataset.of;
  if(of){outfitClick(of,b.dataset.v);renderPane();return;}
@@ -307,12 +334,22 @@ function outfitClick(of,v){
 }
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;tab=b.id.slice(2);renderTabs();aimCamera();});
 $('#nick').addEventListener('input',e=>{state.name=e.target.value;});
-$('#undo').onclick=()=>{const prev=undoStack.pop();if(!prev)return;const s=JSON.parse(prev);if(s.base!==state.base){loadPerson(s);}else{state=s;applyAll(person,state);renderTabs();}};
-$('#reset').onclick=()=>{snapshot();loadPerson(fresh(PRESETS[presetIndex]));};
+$('#undo').onclick=()=>{const prev=undoStack.pop();if(!prev)return;const s=JSON.parse(prev);if(s.base!==state.base){
+ presetIndex=PRESETS.findIndex(p=>p.base===s.base&&p.name===s.name);
+ for(const x of people.children)x.setAttribute('aria-pressed',+x.dataset.i===presetIndex);
+ loadPerson(s);
+ }else{state=s;applyAll(person,state);renderTabs();}};
+$('#reset').onclick=()=>{snapshot();loadPerson(fresh(PRESETS[presetIndex]||PRESETS.find(p=>p.base===state.base)));};
 const pick=a=>a[Math.floor(Math.random()*a.length)];
 $('#rand').onclick=()=>{
  snapshot();
  const s=fresh({name:state.name,base:state.base});const r=()=>Math.round((Math.random()*2-1)*.8*50)/50;
+ if(s.base==='elina'){
+  s.height=Math.round((1.10+Math.random()*.20)*100)/100;
+  s.shape={smile:Math.random()*.7,browLift:Math.random()*.35};s.veil=Math.random()>.35;
+  s.eyeColor=pick(EYES);s.skin=pick(SKIN);s.hairColor=pick(HAIRC.slice(0,10));s.cloth=pick(DRESS);s.trim=pick(CLOTH);
+  state=s;applyAll(person,s);renderTabs();aimCamera();return;
+ }
  for(const list of Object.values(SL))for(const d of list){if(d[0]==='height')continue;if(d[8]==='girl'&&!GIRL[s.base])continue;s.shape[d[0]]=r();}
  s.shape.weight=Math.round((Math.random()*1.6-.6)*50)/50;
  s.height=Math.round(((GIRL[s.base]?1.58:1.68)+Math.random()*.2)*100)/100;
@@ -336,7 +373,7 @@ function portraitOf(){
   // Снимок с основного холста сразу после отрисовки: тот же свет, что в редакторе.
   const c=renderer.domElement,rot=person.root.rotation.y;person.root.rotation.y=0;person.root.updateMatrixWorld(true);
   const cam=new THREE.PerspectiveCamera(20,c.width/c.height,.05,20),h=new THREE.Vector3();
-  person.bones.head.getWorldPosition(h);h.y+=.02;cam.position.set(h.x+.2,h.y,h.z+2.1);cam.lookAt(h);
+  person.bones.head.getWorldPosition(h);h.y+=person.elina ? .078 : .02;cam.position.set(h.x+.2,h.y,h.z+2.1);cam.lookAt(h);
   renderer.render(scene,cam);
   const o=document.createElement('canvas');o.width=o.height=200;const g=o.getContext('2d'),s=Math.min(c.width,c.height)*.62;
   g.fillStyle='#ece4d6';g.fillRect(0,0,200,200);g.drawImage(c,(c.width-s)/2,(c.height-s)/2,s,s,0,0,200,200);
@@ -352,7 +389,7 @@ async function portraits(){
  for(let i=0;i<PRESETS.length;i++){
   try{
    const s=fresh(PRESETS[i]);const p=await Person.create(s.base);await applyAll(p,s);
-   p.mixer.clipAction(p.clips.get('Idle')).play();p.mixer.update(.3);sc.add(p.root);p.root.updateMatrixWorld(true);
+   p.mixer.clipAction(p.clips.get('Idle')).play();p.mixer.update(.3);p.elina?.update(.3);sc.add(p.root);p.root.updateMatrixWorld(true);
    const h=new THREE.Vector3();p.bones.head.getWorldPosition(h);h.y+=.06;cam.position.set(h.x+.12,h.y+.02,h.z+.62);cam.lookAt(h);
    r.render(sc,cam);const img=new Image();img.alt='';img.src=r.domElement.toDataURL('image/png');
    const b=people.children[i];b.querySelector('i')?.replaceWith(img);sc.remove(p.root);
@@ -371,7 +408,11 @@ function aimCamera(kind){
  if(!person)return;
  person.root.updateMatrixWorld(true);
  const h=new THREE.Vector3();person.bones.head.getWorldPosition(h);
- if(face){want.target.set(h.x,h.y+.05,h.z);want.dist=.85;want.pitch=.04;}
+ if(person.elina){
+  if(face){want.target.set(h.x,h.y+.072*state.height/1.2,h.z);want.dist=.78;want.pitch=.04;}
+  else{want.target.set(0,state.height*.52,0);want.dist=state.height*2.18;want.pitch=.06;}
+ }
+ else if(face){want.target.set(h.x,h.y+.05,h.z);want.dist=.85;want.pitch=.04;}
  else{want.target.set(0,state.height*.52,0);want.dist=3.7;want.pitch=.06;}
 }
 $('#v-face').onclick=()=>aimCamera('face');$('#v-body').onclick=()=>aimCamera('body');
@@ -406,9 +447,23 @@ async function setMode(m){
 }
 $('#done').onclick=async()=>{
  const b=$('#done');b.disabled=true;b.textContent='Сохраняем…';
- await dressChain;PersonLook.save(state);
+ await dressChain;
+ try{
+  const prior=localStorage.getItem('riverside.resident');
+  if(prior!==state.base&&(prior==='elina'||state.base==='elina')){
+   const was=localStorage.getItem('riverside.hero.card')||prior,look=PersonLook.mine();
+   if(was&&look&&look.base===prior){
+    const kept=JSON.parse(localStorage.getItem('riverside.look.cards')||'{}');
+    kept[was]={look,portrait:localStorage.getItem('riverside.look.portrait')};
+    localStorage.setItem('riverside.look.cards',JSON.stringify(kept));
+   }
+   localStorage.setItem('riverside.hero.card',state.base);
+  }
+ }catch{}
+ PersonLook.save(state);
  try{localStorage.setItem('riverside.resident',state.base);const n=(state.name||'').replace(/[\u0000-\u001f<>&"'`]/g,'').trim().slice(0,16);if(n)localStorage.setItem('riverside.nick',n);
   const shot=portraitOf();if(shot)localStorage.setItem('riverside.look.portrait',shot);}catch{}
+ try{sessionStorage.setItem('riverside.hero.edited',state.base);}catch{}
  location.href='./'+location.search;
 };
 $('#m-look').onclick=()=>setMode('look');$('#m-home').onclick=()=>setMode('home');
@@ -469,6 +524,7 @@ const life=(()=>{
     const want=Math.atan2(d.x,d.z);let diff=((want-rot+Math.PI*3)%(Math.PI*2))-Math.PI;rot+=diff*Math.min(1,dt*9);}
   }
   person.mixer.update(job?.timeScale?dt*job.timeScale:dt);
+  person.elina?.update(dt);
   boneList.forEach((b,i)=>baseQ[i].copy(b.quaternion));hipRest.copy(person.bones.hips.position);
   if(anchor){
    anchor.k=Math.min(1,anchor.k+dt/(anchor.lie?1.1:.7));const e=Motion.ease(anchor.k);
@@ -514,11 +570,12 @@ function frame(){
 const Q=new URLSearchParams(location.search);
 (async()=>{
  {const saved=PersonLook.mine();let chosen='resident';try{chosen=localStorage.getItem('riverside.resident')||chosen;}catch{}
-  presetIndex=Q.has('p')?+Q.get('p'):Math.max(0,PRESETS.findIndex(p=>p.base===chosen));
-  if(!Q.has('p')&&saved&&saved.base===chosen){state={...fresh({name:'',base:saved.base}),...saved};presetIndex=-1;}
+  presetIndex=Q.has('p')&&PRESETS[+Q.get('p')]?+Q.get('p'):Math.max(0,PRESETS.findIndex(p=>p.base===chosen));
+  if(!Q.has('p')&&saved&&saved.base===chosen){state={...fresh({name:'',base:saved.base}),...saved};if(saved.base!=='elina')presetIndex=-1;}
   else state=fresh(PRESETS[presetIndex]);
   try{const n=localStorage.getItem('riverside.nick');if(n&&!state.name)state.name=n;}catch{}}
  for(const x of people.children)x.setAttribute('aria-pressed',x.dataset.i==presetIndex);
+ if(state.base==='elina')people.children[presetIndex]?.scrollIntoView({block:'nearest',inline:'nearest'});
  await loadPerson(state);aimCamera();
  yaw=want.yaw;pitch=want.pitch;dist=want.dist;target.copy(want.target);
  requestAnimationFrame(frame);

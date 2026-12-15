@@ -5,7 +5,7 @@
 const ResidentMotions=(()=>{
     let loading=null;
     const load=()=>loading??=fetch('models/motions.json').then(r=>r.ok?r.json():[]).catch(()=>[]);
-    const legs=/^(hips|thigh[lr]|shin[lr]|foot[lr])\./;
+    const legs=/^(hips|thigh[lr]|shin[lr]|foot[lr]|skirt|hem0[0-7])\./;
     // Для верхних клипов делаем ещё и сидячий вариант «Sit»+имя: ноги и таз из Sit_Chair_Idle.
     async function clips(idle,sit){
         const list=await load(),out=[];
@@ -28,7 +28,10 @@ const ResidentMotions=(()=>{
 async function loadForestActor(type, height, model=type, look=null) {
     // Житель, настроенный в редакторе (people.html): та же модель, но со своим лицом, телом и одеждой.
     let person=null,scene,animations;
-    if(type==='resident'&&look&&look.base===model&&typeof Person!=='undefined'){
+    // У Элины свой рост, UV, мимика и платье. Атлас обычных жителей
+    // не применяется ни к локальному персонажу, ни к копии из сетевой игры.
+    const elina=type==='resident'&&model==='elina';
+    if(!elina&&type==='resident'&&look&&look.base===model&&typeof Person!=='undefined'){
         try{
             person=await Person.create(model);await PersonLook.apply(person,look);
             person.holder.scale.setScalar(1);person.root.traverse(o=>{if(o.isMesh)o.castShadow=true;});
@@ -36,9 +39,32 @@ async function loadForestActor(type, height, model=type, look=null) {
         }catch(e){console.warn('look',e);person=null;}
     }
     if(!person)({scene,animations}=await new THREE.GLTFLoader().loadAsync('models/'+model+'.glb'));
+    let portrait=null;
+    if(elina){
+        const custom=look?.base===model&&typeof PersonLook!=='undefined'?PersonLook.clean(look):null;
+        height=custom?.height||1.20;
+        if(typeof ElinaLook!=='undefined'){
+            portrait=ElinaLook.attach(scene);
+            if(custom)portrait.apply(custom);
+        }
+    }
     if(type==='resident'){
-        if(!person){refineResident(scene,model);finishResidentCards(scene);}
+        if(!person&&!elina){refineResident(scene,model);finishResidentCards(scene);}
         const extra=await ResidentMotions.clips(animations.find(c=>c.name==='Idle'),animations.find(c=>c.name==='Sit_Chair_Idle'));
+        // Только эти два жеста содержат абсолютный перенос таза взрослой модели.
+        // Правим копии дорожек, общий кэш движений остаётся неизменным.
+        if(elina)for(const clip of extra){
+            if(clip.name==='Lie'||clip.name==='PickUp'){
+                const track=clip.tracks.find(t=>t.name==='hips.position');
+                if(!track)continue;
+                const v=track.values;
+                for(let i=0;i<v.length;i+=3){
+                    v[i]*=.718;
+                    v[i+1]=clip.name==='Lie'?v[i+1]*.718:.56+(v[i+1]-.881)*.718;
+                    v[i+2]=(v[i+2]+.015)*.718;
+                }
+            }
+        }
         animations=[...animations,...extra.filter(c=>!animations.some(a=>a.name===c.name))];
     }
     // В исходных клипах медведя и оленя весь скелет за цикл проходит
@@ -85,15 +111,15 @@ async function loadForestActor(type, height, model=type, look=null) {
         if(low<box.min.y)box.min.y=low;
     }
     const scale=height/(box.max.y-box.min.y);
-    if(type==='resident'&&!person&&typeof ResidentFace!=='undefined'){
+    if(type==='resident'&&!elina&&!person&&typeof ResidentFace!=='undefined'){
         const face=ResidentFace.read(model);
         if(ResidentFace.keys.some(key=>face[key]>=0)){
             const [sheet,images]=await Promise.all([face.brows>=0?ResidentFace.artwork():null,ResidentWardrobe.assets(face,model)]);
             ResidentFace.prepare(scene,model)?.apply(face,sheet,images);
         }
     }
-    if(type==='resident'&&!person)lightResidentFace(scene);
-    const expression=type==='resident'&&!person&&typeof residentExpressions==='function'?residentExpressions(scene):null;
+    if(type==='resident'&&!elina&&!person)lightResidentFace(scene);
+    const expression=elina?portrait:type==='resident'&&!person&&typeof residentExpressions==='function'?residentExpressions(scene):null;
     scene.scale.setScalar(scale);
     scene.position.y=-box.min.y*scale;
     scene.rotation.y=Math.PI;
@@ -431,14 +457,20 @@ function createResidentGait(actor,physics){
     const {body,joints:j,model}=actor,ground=physics.support;
     const vec=()=>new THREE.Vector3(),up=vec().set(0,1,0),normal=vec(),forward=vec(),side=vec();
     const delta=vec(),p=vec(),axis=vec(),rotation=new THREE.Quaternion(),parent=new THREE.Quaternion();
-    const stride=({resident:[1.36,2.11],lina:[1.34,2.08],mark:[1.41,2.19],ilya:[1.41,2.20]})[model]||[1.38,2.14];
+    const child=model==='elina',scale=child?actor.height/1.20:1;
+    const stride=({elina:[.63*scale,1.08*scale],resident:[1.36,2.11],lina:[1.34,2.08],mark:[1.41,2.19],ilya:[1.41,2.20]})[model]||[1.38,2.14];
+    // Восемь точек на подоле. На склонах поднимаем ткань с высокой
+    // стороны, не меняя положения таза и коллизии жителя.
+    const hems=child?Array.from({length:8},(_,i)=>({
+        joint:j['hem0'+i],edge:vec().set(.28*Math.sin(i*Math.PI/4),-.401,.28*Math.cos(i*Math.PI/4))
+    })):[];
     const legs=['l','r'].map(s=>{
         const foot=j['foot'+s],ankle=foot.getWorldPosition(vec());
         const neutral=foot.getWorldQuaternion(new THREE.Quaternion()).invert();
         const height=ankle.y-body.position.y;
         const probe=z=>vec().set(0,-height,z).applyQuaternion(body.quaternion).applyQuaternion(neutral);
         return {foot,thigh:j['thigh'+s],knee:j['shin'+s],target:vec(),anchor:vec(),locked:false,
-            height,toe:probe(-.156),heel:probe(.04),last:vec(),initialized:false,clearance:0};
+            height,toe:probe(child?-.130*scale:-.156),heel:probe(child?.037*scale:.04),last:vec(),initialized:false,clearance:0};
     });
     const arms=['l','r'].map(s=>({s,sign:s==='r'?1:-1,shoulder:j['upperarm'+s],wrist:j['hand'+s],depth:null,drag:0}));
     let running=false,walking=false,active=false,yaw=0,speed=0,bank=0,lean=0,fall=0,landing=0;
@@ -446,6 +478,7 @@ function createResidentGait(actor,physics){
     function resetArms(){for(const arm of arms){arm.depth=null;arm.drag=0;}}
     function reset(){
         resetArms();release=0;
+        for(const {joint} of hems)joint.scale.y=1;
         running=walking=active=false;speed=bank=lean=fall=landing=0;
         for(const leg of legs){leg.locked=leg.initialized=false;leg.clearance=0;}
     }
@@ -473,7 +506,8 @@ function createResidentGait(actor,physics){
         const travel=actor.play(name,rate,dt,undefined,true);
         // Кисть слегка отстаёт от взмаха предплечья. Берём реальное
         // направление движения руки, включая замедление перед остановкой.
-        if(travel>0&&actor.grip){
+        // У Элины запаздывание запястья и сгиб каждого пальца уже есть в клипе.
+        if(travel>0&&!child&&actor.grip){
             const effort=THREE.MathUtils.smoothstep(pace,.4,3.7);
             for(const hand of arms){
                 hand.wrist.getWorldPosition(p).sub(hand.shoulder.getWorldPosition(delta));
@@ -492,6 +526,7 @@ function createResidentGait(actor,physics){
         }
         if(physics.falling){
             fall+=dt;landing=0;
+            for(const {joint} of hems)joint.scale.y=1;
             const lift=Math.min(1,fall*5);
             turn(j.upperarml,forward,lift*.39);turn(j.upperarmr,forward,-lift*.39);
             turn(j.spine,side,-lift*.11);
@@ -523,7 +558,7 @@ function createResidentGait(actor,physics){
             if(!leg.locked&&lift<.016&&Math.abs(spin)<1){anchor.copy(target);leg.locked=true;}
             if(leg.locked){
                 const drift=Math.hypot(anchor.x-target.x,anchor.z-target.z);
-                const w=(1-THREE.MathUtils.smoothstep(lift,.014,.042))*(1-THREE.MathUtils.smoothstep(drift,.018,.075));
+                const w=(1-THREE.MathUtils.smoothstep(lift,.014,.042))*(1-THREE.MathUtils.smoothstep(drift,child?.034:.018,child?.102:.075));
                 target.x+=(anchor.x-target.x)*w;target.z+=(anchor.z-target.z)*w;
             }
             const x=target.x,z=target.z;
@@ -563,6 +598,12 @@ function createResidentGait(actor,physics){
             delta.subVectors(target,foot.getWorldPosition(p));
             fitLimb(thigh,knee,foot,delta,forward);
         }
+        for(const {joint,edge} of hems){
+            joint.scale.y=1;
+            joint.localToWorld(p.copy(edge));
+            const lift=ground(p.x,p.z)+.024*scale-p.y;
+            joint.scale.y=1-clamp(lift/(.38*scale),0,.55);
+        }
     }
     return {update,reset};
 }
@@ -597,6 +638,11 @@ function fitGardenContacts(actor,job,t,ground){
         const pull=job.kind==='plant'?0:.034*THREE.MathUtils.smoothstep(t,.44,.52)+.26*THREE.MathUtils.smoothstep(t,.52,.65);
         const desired=v().set(job.x,(job.kind==='plant'?job.surface+.065:ground(job.x,job.z)+.055+pull),job.z);
         fitLimb(joints.upperarmr,joints.lowerarmr,joints.handr,desired.sub(hand).multiplyScalar(grip));
+    }
+    if(actor.model==='elina'&&job.kind==='plant'&&t>.55){
+        const hand=joints.seedr.getWorldPosition(v());
+        const rise=ground(hand.x,hand.z)+.018-hand.y;
+        if(rise>0)fitLimb(joints.upperarmr,joints.lowerarmr,joints.handr,v().set(0,rise,0));
     }
 }
 

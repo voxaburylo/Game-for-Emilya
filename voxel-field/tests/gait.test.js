@@ -28,7 +28,7 @@ function feet(actor){
         return min;
     };
 }
-for(const model of ['resident','mark','lina','ilya']){
+for(const model of ['resident','mark','lina','ilya','elina']){
     test(model+' follows the changing grade through steps, stop and landing',async()=>{
         const actor=await c.loadForestActor('resident',1.76,model);
         const ground=(x,z)=>.22*x+.35*Math.sin(z);

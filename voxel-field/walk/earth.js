@@ -170,8 +170,8 @@ function forestEarth(world){
     family.logs=0;
     family.fishUsed=emptyFishStock();
     family.cooked=emptyFishStock('Cooked');
-    family.satiety={resident:45,mark:45,lina:45,ilya:45};
-    family.mealTime={resident:0,mark:0,lina:0,ilya:0};
+    family.satiety={resident:45,mark:45,lina:45,ilya:45,elina:45};
+    family.mealTime={resident:0,mark:0,lina:0,ilya:0,elina:0};
     function satiety(hero){
         const minutes=family.mealTime[hero]?Math.max(0,Date.now()-family.mealTime[hero])/60000:0;
         return Math.max(0,family.satiety[hero]-Math.floor(minutes/3));
@@ -2682,7 +2682,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             }
             if(job.volume&&!job.thrown&&t>=.75){
                 const origin=poses.digThrow.origin,axis=poses.digThrow.axis;
-                const start=bowl||worldPoint(origin.map((n,i)=>n+axis[i]*.91));
+                const start=bowl||worldPoint(poses.digThrow.bowl||origin.map((n,i)=>n+axis[i]*.91));
                 flying=createClodFlight(start,job.pile,job.volume,ground);job.thrown=true;
             }
         }else if(job.kind==='harvest'){
