@@ -719,26 +719,53 @@ function createResidentGait(actor,physics){
     return {update,reset};
 }
 
+// Lower pelvis limit (metres at 1.76 m) and extra torso pitch (radians)
+// compensate for the different bend already baked into each planting clip.
+const gardenStance={
+    resident:{height:.35,lean:.52},elina:{height:.36,lean:.21},
+    lina:{height:.39,lean:.18},mark:{height:.39,lean:.09},ilya:{height:.39,lean:.09}
+};
 function fitGardenContacts(actor,job,t,ground){
     const joints=actor.joints;
     const v=()=>new THREE.Vector3();
     const stance=THREE.MathUtils.smoothstep(t,.12,.39)*(1-THREE.MathUtils.smoothstep(t,.62,.94));
+    let support=-Infinity;
     const soles=['l','r'].map(s=>{
         const point=joints['foot'+s].getWorldPosition(v());
         const ankleHeight=actor.body.worldToLocal(point.clone()).y;
-        point.y=ground(point.x,point.z)+ankleHeight;
+        const h=ground(point.x,point.z);
+        support=Math.max(support,h);
+        point.y=h+ankleHeight;
         return point;
     });
-    // A recessed furrow needs a deeper squat. Keep both planted feet in place
-    // while lowering the pelvis; leaning the actor root would move both boots.
-    const lowering=job.kind==='dig'?0:stance*Math.max(0,Math.min(.36,job.floor-job.surface+.045));
-    if(lowering>0){
-        const hip=joints.hips,target=hip.getWorldPosition(v());target.y-=lowering;
-        hip.position.copy(hip.parent.worldToLocal(target));hip.updateWorldMatrix(false,true);
+    const crouch=job.kind!=='dig';
+    // A hole is a target for the hand, not for the hips. Move the pelvis
+    // behind the heels as the legs fold. Measure from the two loaded soles
+    // so the same limit applies on a slope and to the smaller skeleton.
+    const forward=v().set(0,0,-1).applyQuaternion(actor.body.quaternion);
+    forward.y=0;forward.normalize();
+    const side=v().set(-forward.z,0,forward.x);
+    const hip=joints.hips,pelvis=hip.getWorldPosition(v());
+    const size=actor.height/1.76;
+    const squat=crouch?stance*(1-THREE.MathUtils.smoothstep((pelvis.y-support)/size,.29,.73)):0;
+    if(squat>0){
+        const {height,lean}=gardenStance[actor.model]||gardenStance.mark;
+        const lift=Math.max(0,support+height*size-pelvis.y);
+        pelvis.y+=lift*squat;
+        pelvis.addScaledVector(forward,-.16*size*squat);
+        hip.position.copy(hip.parent.worldToLocal(pelvis));
+        hip.updateWorldMatrix(false,true);
+        // Hinge the torso over the planting hand, keeping the neck free.
+        const spine=joints.spine;
+        const axis=side.clone().applyQuaternion(spine.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
+        spine.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,-lean*squat));
     }
     for(const [i,s] of ['l','r'].entries()){
         const foot=joints['foot'+s],p=foot.getWorldPosition(v());
-        fitLimb(joints['thigh'+s],joints['shin'+s],foot,soles[i].sub(p));
+        // The original knee direction becomes ambiguous when the ankle
+        // nearly meets the hip. Give each knee its own outward bend plane.
+        const pole=crouch?forward.clone().addScaledVector(side,(i?1:-1)*.54*squat):null;
+        fitLimb(joints['thigh'+s],joints['shin'+s],foot,soles[i].sub(p),pole);
     }
     // During the grip the fingers meet the crown. The terrain correction fades
     // as the harvested plant comes up towards the chest.
@@ -748,7 +775,16 @@ function fitGardenContacts(actor,job,t,ground){
         const hand=joints.seedr.getWorldPosition(v());
         const pull=job.kind==='plant'?0:.034*THREE.MathUtils.smoothstep(t,.44,.52)+.26*THREE.MathUtils.smoothstep(t,.52,.65);
         const desired=v().set(job.x,(job.kind==='plant'?job.surface+.065:ground(job.x,job.z)+.055+pull),job.z);
-        fitLimb(joints.upperarmr,joints.lowerarmr,joints.handr,desired.sub(hand).multiplyScalar(grip));
+        // Point the fingertips along the reach before solving the wrist.
+        const wrist=joints.handr,shoulder=joints.upperarmr.getWorldPosition(v());
+        const palm=hand.clone().sub(wrist.getWorldPosition(v())).normalize();
+        const reach=desired.clone().sub(shoulder).normalize();
+        const parent=wrist.parent.getWorldQuaternion(new THREE.Quaternion());
+        const turn=new THREE.Quaternion().setFromUnitVectors(palm,reach);
+        turn.slerp(new THREE.Quaternion(),1-grip);
+        wrist.quaternion.premultiply(parent.clone().invert().multiply(turn).multiply(parent));
+        joints.seedr.getWorldPosition(hand);
+        fitLimb(joints.upperarmr,joints.lowerarmr,wrist,desired.sub(hand).multiplyScalar(grip));
     }
     if(actor.model==='elina'&&job.kind==='plant'&&t>.55){
         const hand=joints.seedr.getWorldPosition(v());

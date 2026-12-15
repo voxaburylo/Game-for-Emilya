@@ -77,3 +77,19 @@ test('Если оплатить еду нельзя, у героя остают�
     assert.equal(e.satiety('mark'),45);
     assert.equal(e.family.mealTime.mark,0);
 });
+test('Оплаченная еда в городе сбрасывает счётчик голода, не затрагивая другие потребности',()=>{
+    const {earth:e,reload}=kitchen();
+    Object.assign(e.needs('mark'),{elapsed:180,toilet:41,clean:37});
+    e.saveNeeds('mark');
+    assert.equal(e.satiety('mark'),35);
+    e.family.coins=3;
+    assert.equal(e.orderMeal('bakery',0,'mark'),false);
+    assert.equal(e.needs('mark').elapsed,180);
+    e.family.coins=20;
+    assert.ok(e.orderMeal('cafe',0,'mark'));
+    const next=reload();
+    assert.equal(next.satiety('mark'),60);
+    assert.equal(next.needs('mark').elapsed,0);
+    assert.equal(next.needs('mark').toilet,41);
+    assert.equal(next.needs('mark').clean,37);
+});

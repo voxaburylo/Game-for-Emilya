@@ -139,7 +139,13 @@ def capture(browser, args, origin, script, device):
         page.wait_for_load_state('networkidle')
         toggle = page.locator('#life-menu summary')
         selector = page.locator('#graphics-mode')
-        toggle.click()
+        def open_settings():
+            toggle.click()
+            settings = page.locator('#play-settings')
+            if settings.is_visible():  # Keep support for baseline builds.
+                settings.click()
+
+        open_settings()
         if selector.input_value() == args.mode:
             selector.select_option('eco' if args.mode != 'eco' else 'high')
         selector.select_option(args.mode, timeout=30000)
@@ -155,7 +161,7 @@ def capture(browser, args, origin, script, device):
                 page.evaluate('() => new Promise(requestAnimationFrame)')
             state = page.evaluate('view => window.captureView(view)', VIEWS[view])
             name = args.output / f'{prefix}-{view}{suffix}'
-            toggle.click()
+            open_settings()
             page.evaluate('() => new Promise(requestAnimationFrame)')
             state['readout'] = page.evaluate("document.getElementById('graphics-size')?.textContent")
             if not suffix and view == args.views[0]:

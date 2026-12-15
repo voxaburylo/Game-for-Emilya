@@ -586,10 +586,18 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         }
         if(k==='place')place();
         if(k==='close')finish();
-        if(k==='remove'&&selected){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;save();
-            // what was bought gives back half its price
-            const back=s.paid?Math.floor(priceOf(s.id)/2):0;if(back)earth.pay(-back);
-            showBar('none',back?'Убрано · вернули ₵ '+back:'Убрано');btn('rotate').hidden=true;}
+        if(k==='remove'&&selected){
+            const s=selected,back=s.paid?Math.floor(priceOf(s.id)/2):0;
+            const remove=()=>{
+                if(s!==selected||!placed.includes(s))return;
+                root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;save();
+                if(back)earth.pay(-back);
+                showBar('none',back?'Убрано · вернули ₵ '+back:'Убрано');btn('rotate').hidden=true;
+            };
+            if(globalThis.confirmItem)confirmItem({label:'Убрать предмет?',action:'Убрать',danger:true,
+                image:'furniture/thumbs/'+s.id+'.jpg',detail:back?'Вернётся ₵ '+back:'Без возврата монет',run:remove});
+            else remove();
+        }
         if(k==='move'&&selected){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;begin(s.id,s);}
     };
     let focusPoint=()=>({x:0,z:0});
@@ -693,7 +701,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     };
     // Новое меню стройки (build-menu.js) рисует свою полку и зовёт мебель через это.
     globalThis.furnitureShop={get catalog(){return catalog;},priceOf,typeOf,
-        open:openShelf,
+        open:openShelf,preview:instance,
         pick(id){shopping=true;hideShelf();begin(id);},
         close(){if(!shelf.hidden||shopping){shopping=false;hideShelf();finish();}},
         get shopping(){return shopping&&!shelf.hidden;}};

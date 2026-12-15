@@ -4,7 +4,7 @@
 // делает дело и встаёт. Любое движение (кнопки, касание земли) прерывает действие.
 //
 // Для других частей игры: в начале и в конце каждого действия
-//   window 'walk:act' {act, item, phase:'start'|'end', seconds}
+//   window 'walk:act' {act, item, phase:'start'|'end', seconds, completed}
 // Анимации: person.play(mood). Если у жителя нет такого клипа, берём запасной.
 
 const objectActGroups={
@@ -24,7 +24,9 @@ const objectActGroups={
     wardrobe:['GothicCabinet_01','modern_wooden_cabinet','chinese_cabinet'],
     clock:['wall_clock','vintage_grandfather_clock_01'],
     fridge:['fridge_retro'],
-    sink:['kitchen_sink'],
+    sink:['kitchen_sink','bath_basin'],
+    toilet:['bath_toilet'],
+    tub:['bath_tub'],
     shower:['shower_cabin'],
     computer:['computer_desk'],
     toys:['toy_box'],
@@ -242,8 +244,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
 
     // ---------- еда из рюкзака ----------
     function foodToEat(){
-        const fam=earth.family,ids=[...Object.keys(fam.cooked||{}),'bilberry',...Object.keys(fam.fishUsed||{})];
-        return ids.find(id=>earth.quantity(id)>0);
+        return earth.snack();
     }
     const kitchenReady=item=>item.obj?.visible&&furniture.items.includes(item)&&globalThis.Appliances?.canCook?.(item)!==false;
     function kitchen(item,x=innerWidth/2,y=innerHeight/2){
@@ -312,6 +313,15 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
                 done:()=>{const f=foodToEat();message(f?'В холодильнике есть еда. Можно перекусить.':'Пусто. Купи продукты или поймай рыбу.');}}));
         }
         if(g==='table')add('Поесть','🍽',()=>{const chair=nearestSeat(item,1.6,item);eat(chair,item);});
+        if(g==='toilet')add('Сходить в туалет','🚽',()=>{
+            // Высота кольца, а не воды в центре чаши или верхушки бачка.
+            const f=front(item),spot={x:item.x+.10*f.x,z:item.z+.10*f.z,y:(item.y||0)+.43,
+                yaw:(item.rot||0)+Math.PI,pose:'sit'};
+            go('toilet',item,{spot,approach:standIn(item,.5),seconds:5,mood:'sit'});
+        });
+        if(g==='tub')add('Принять ванну','🛁',()=>go('bath',item,{
+            spot:{x:item.x,z:item.z,y:(item.y||0)+.12,yaw:(item.rot||0)+Math.PI/2,pose:'sit'},
+            approach:standIn(item,.5),seconds:10,mood:'sit'}));
         if(g==='sink')add('Помыть руки','🧼',()=>go('wash',item,{spot:faceSpot(standSpot(item),item),approach:standIn(item,.5),seconds:5}));
         if(g==='shower')add('Принять душ','🚿',()=>go('shower',item,{spot:{x:item.x,z:item.z,y:item.y||0,yaw:(item.rot||0)+Math.PI,pose:'stand'},approach:standIn(item,.5),seconds:10}));
         if(g==='computer'){
@@ -342,13 +352,13 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     }
     function eatNow(){
         const id=foodToEat();
-        if(!id){message('Нечего есть. Приготовь рыбу на плите или собери чернику.');return;}
+        if(!id){message('Нечего есть. Собери ягоды или овощи, приготовь рыбу на плите.');return;}
         if(earth.satiety(hero())>=100){message('Житель сыт.');return;}
         if(earth.useFood(id,'eat',hero())){message('Вкусно! Сытость '+earth.satiety(hero())+' / 100');react('smile');}
     }
     function eat(chair,table){
         if(!table.obj.visible)return;
-        if(!foodToEat()){message('Нечего есть. Приготовь рыбу на плите или собери чернику.');return;}
+        if(!foodToEat()){message('Нечего есть. Собери ягоды или овощи, приготовь рыбу на плите.');return;}
         if(chair)go('eat',chair,{via:table,spot:faceSpot(seatSpot(chair),table),approach:standIn(chair),seconds:8,prop:'plate',table,done:eatNow});
         else go('eat',table,{spot:faceSpot(standSpot(table,.4),table),approach:standIn(table,.45),seconds:6,prop:'plate',table,done:eatNow});
     }
@@ -553,6 +563,8 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         return true;
     }
     // Меню у пальца: заголовок и кнопки {icon,label,fn,disabled,ghost}.
+    const actPictures={'🚽':'toilet','🧼':'soap','🚿':'soap','🛁':'soap','🛏':'sleep','😴':'sleep',
+        '🪑':'chair','🍽':'dish','🥪':'dish','🧰':'tools','📖':'book','🍎':'apple','🎣':'fish'};
     function showMenu(title,opts,x,y){
         closeMenu();
         menu=document.createElement('div');menu.id='object-acts';
@@ -565,7 +577,10 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
                 b.dataset.art=o.art;details.textContent=o.detail;time.textContent=o.seconds+' с';
                 text.append(o.label,details);b.append(text,time);
             }else{
-                const ic=document.createElement('b');ic.textContent=o.icon;b.append(ic,o.label);
+                const ic=document.createElement('b');
+                const art=actPictures[o.icon];
+                if(art)ic.dataset.picture=art;else ic.textContent=o.icon;
+                ic.ariaHidden='true';b.append(ic,o.label);
             }
             b.onclick=e=>{e.stopPropagation();closeMenu();o.fn();};menu.append(b);
         });
@@ -575,7 +590,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
 
     // ---------- ход действия ----------
     const labels={water:'Поливает',pick:'Собирает цветы',shake:'Трясёт дерево',plant:'Сажает',sit:'Сидит',nap:'Дремлет',sleep:'Спит',tv:'Смотрит телевизор',read:'Читает',eat:'Ест',cook:'Готовит',
-        wash:'Моет руки',shower:'В душе',computer:'За компьютером',play:'Играет',warm:'Греется',mirror:'Любуется собой',fridge:'Смотрит в холодильник'};
+        wash:'Моет руки',shower:'В душе',bath:'Принимает ванну',toilet:'В туалете',computer:'За компьютером',play:'Играет',warm:'Греется',mirror:'Любуется собой',fridge:'Смотрит в холодильник'};
     function go(kind,item,o){
         cancel(true);
         const spot=o.spot;if(!spot)return;
@@ -583,8 +598,8 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         if(o.prop==='can')wateringCan(); // загружаем уже по дороге
         const target=walkTo(o.approach);plan.target=target;
     }
-    function emit(kind,item,phase,seconds){
-        try{window.dispatchEvent(new CustomEvent('walk:act',{detail:{act:kind,item:item?.id,phase,seconds}}));}catch{}
+    function emit(kind,item,phase,seconds,completed=false){
+        try{window.dispatchEvent(new CustomEvent('walk:act',{detail:{act:kind,item:item?.id,phase,seconds,completed}}));}catch{}
     }
     function begin(){
         // Пока житель шёл, могли сменить посадку или загородить подход.
@@ -623,7 +638,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         if(!act.leaving){
             act.leaving=true;
             if(!act.rest)act.k=1;
-            emit(act.as||act.kind,act.item,'end',act.t);
+            emit(act.as||act.kind,act.item,'end',act.t,act.t>=act.seconds);
             if(act.done&&act.t>=act.seconds*(act.recipe?1:.95))act.done();
         }
     }
@@ -695,6 +710,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             else if(distance<(plan.rest ? .14 : .3)){walkTo(null);begin();}
             else if(target!==plan.target)plan=null;  // пошли в другое место
         }
+        if(act?.item?.obj?.visible===false&&['toilet','bath','wash','shower'].includes(act.kind))cancel();
         if(act?.waterBed&&dist(resident.position,act.spot)>.3)cancel(); // перенос с карты
         if(act&&(!act.leaving||act.waterBed)&&currentTarget()){if(act.rest)finish();else cancel();}   // житель пошёл куда-то ещё
         if(act){
@@ -856,6 +872,17 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         nextWater();
     }
     // Для других модулей (цветы, деревья): подойти и сделать действие.
+    // Only offer items on this floor and on the player's plot. Use the
+    // same approach, animation and cancellation as a direct tap.
+    function care(key){
+        const groups=key==='toilet'?['toilet']:['shower','tub','sink'];
+        const p=resident.position;
+        const candidates=items().filter(it=>groups.includes(groupOf(it.id))&&dist(it,p)<24&&
+            Math.abs((it.y||0)-p.y)<1.9&&(!globalThis.landOwns||globalThis.landOwns(it.x,it.z)));
+        const rank=it=>groups.indexOf(groupOf(it.id))*25+dist(it,p);
+        const item=candidates.sort((a,b)=>rank(a)-rank(b))[0];
+        return item&&options(item)[0]?.fn;
+    }
     function perform(kind,o){go(kind,o.item||null,o);}
-    return {kitchen,tap,update,pose,water,cancelWater,skipBlocked,perform,get resting(){return !!act?.rest;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},get busy(){return !!act||!!plan;}};
+    return {kitchen,care,tap,update,pose,water,cancelWater,skipBlocked,perform,get resting(){return !!act?.rest;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},get busy(){return !!act||!!plan;}};
 }

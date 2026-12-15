@@ -265,8 +265,11 @@
         if(b.classList.contains('bm-card')){
             const it=lastItems[+b.dataset.i];if(!it)return;
             b.classList.add('bm-tap');setTimeout(()=>b.classList.remove('bm-tap'),180);
-            setDocked(false);it.run();
-            requestAnimationFrame(later);
+            const run=()=>{setDocked(false);it.run();requestAnimationFrame(later);};
+            if(it.furn&&globalThis.confirmItem){
+                confirmItem({label:it.label,image:it.img,action:'Выбрать · '+it.price,
+                    detail:'Выбери место перед покупкой',model:()=>furnitureShop.preview(it.furn),run});
+            }else run();
         }
     });
     // «Каталог» в нижней полоске открывает панель на той вкладке, где была; «Готово» выключает свёрнутый режим
@@ -301,7 +304,11 @@
     for(const [id,ic] of [['build-catalog','grid'],['build-undo','undo'],['build-redo','redo']]){const b=$('#'+id+' b');if(b)b.innerHTML=ICON[ic];}
     for(const id of ['build-demolish','build-demolish-room']){const b=$('#'+id+' b');if(b){b.innerHTML=ICON[id==='build-demolish'?'wallX':'roomX'];b.classList.add('bm-bar-big');}}
     const cat0=$('#build-catalog');if(cat0)cat0.lastChild.textContent='Меню';
-    globalThis.buildMenu={get open(){return shown;},get tab(){return tab;},setTab,setCat,fold,exit:exitBuild,refresh:()=>shown&&renderItems()};
+    function bathroom(){
+        cat.furn='bath';
+        openFurn();
+    }
+    globalThis.buildMenu={bathroom,get open(){return shown;},get tab(){return tab;},setTab,setCat,fold,exit:exitBuild,refresh:()=>shown&&renderItems()};
 
     // ---------- вид ----------
     const css=document.createElement('style');css.textContent=`

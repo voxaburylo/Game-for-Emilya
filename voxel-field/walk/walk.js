@@ -415,7 +415,7 @@ async function mapWalk(world,earth,poses) {
     const fishing=fishingTrip(world,earth,()=>({x,z}),walkTo,undefined,()=>garden.showPage('tools'));
     const garden=gardenWork(world,earth,poses,()=>({x,z}),walkTo,()=>fishing.interrupt(),overlay,null,null,()=>target);
     const life=lifeHud(earth,garden,p=>{fishing.interrupt();walkTo(p);});
-    createQuests(earth,{showPage:p=>garden.showPage(p)});
+    createQuests(earth,{showPage:p=>garden.showPage(p),openBag:life.openBag});
     hint.textContent='Коснись земли, чтобы выбрать действие, или реки, чтобы рыбачить';
     document.querySelector('#center').onclick=()=>{x=-4;z=36;scale=mapScale=10.5;mapAngle=0;followCamera.pause();target=null;motionState.stop();garden.cancel();fishing.reset();};
     const soilArt=new Image();soilArt.src='models/soil-turn.webp';
@@ -1427,6 +1427,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     stage.textContent='Загружаем персонажа…';
     // Only the resident is needed to start playing; animals arrive in the background.
     const person=await spawn('resident');
+    globalThis.ModelView?.attach(renderer,person);
     const resident=person.body;
     const poseShade=mobile?mobilePoseShade(THREE,person,sun):null;
     // remember what the resident is doing so other players can see the same motion
@@ -1492,7 +1493,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const life=lifeHud(earth,garden,p=>{
         fishing.interrupt();target=new THREE.Vector3(p.x,ground(p.x,p.z),p.z);
     },person.react);
-    createQuests(earth,{showPage:p=>garden.showPage(p)});
+    createQuests(earth,{showPage:p=>garden.showPage(p),openBag:life.openBag});
     globalThis.Mood?.start(earth,{hero:ResidentChoice.selected,react:person.react});
     const berries=templates.has('wild_berry')?createWildBerries(THREE,{mesh:templates.get('wild_berry'),entries:groups.get('wild_berry'),earth,
         walkTo:p=>{fishing.interrupt();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();},
