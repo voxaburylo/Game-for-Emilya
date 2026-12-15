@@ -1,7 +1,6 @@
 // Значки-картинки для детей, которые ещё не читают (стили — kid-icons.css).
 // 1) Меню ☰ становится сеткой плиток: большая картинка и одно короткое слово.
-// 2) Плашки сверху (район, связь, друзья, «Выбрать участок») стоят в одном ряду
-//    #top-chips и больше не налезают друг на друга.
+// 2) Кнопки действий в мире и звонки делят строку #top-chips над уведомлением.
 // Кнопки создают разные файлы в разное время, поэтому следим за страницей и
 // доделываем всё, когда кнопка появилась. Сами кнопки, их id и действия не меняются.
 (()=>{
@@ -18,7 +17,7 @@
         'sign-out':['arrow',null],
         'cdev-open':['tools',null]
     };
-    const CHIPS=['home-pick-chip'];
+    const CHIPS=['fire-act','voice-bar','appl-act','city-act','land-act','school-diary','home-pick-chip'];
     // Главный экран — не место для кнопок (просьба 14.12.2026): друзья, самочувствие и мешок
     // с мусором живут плитками в меню ☰. Если там есть новость — на ☰ красная точка.
     const TRAY={'friends-open':['kid-friends','Друзья'],'health-badge':[null,null],'litter-bag':[null,null]};
@@ -51,15 +50,14 @@
         }
     }
     function fixChips(){
-        if(!dock){dock=document.createElement('div');dock.id='top-chips';document.body.append(dock);}
+        if(!dock){dock=document.createElement('div');dock.id='top-chips';(document.getElementById('hud-activity')||document.body).prepend(dock);}
         for(const id of CHIPS){
             const el=document.getElementById(id);
             if(el&&el.parentElement!==dock)dock.append(el);
         }
-        // держим порядок: друзья, район, связь, участок
-        const order=['friends-open','district-chip','net-badge','health-badge','home-pick-chip'];
+        // Срочные действия первыми, независимо от порядка загрузки модулей.
         let prev=null;
-        for(const id of order){const el=document.getElementById(id);if(!el||el.parentElement!==dock)continue;
+        for(const id of CHIPS){const el=document.getElementById(id);if(!el||el.parentElement!==dock)continue;
             if(prev?prev.nextSibling!==el:dock.firstChild!==el)dock.insertBefore(el,prev?prev.nextSibling:dock.firstChild);prev=el;}
     }
     // «🌐 В игре: 3 · Пригласить» → картинка-человечки и цифра; «Нет связи» → серый значок.

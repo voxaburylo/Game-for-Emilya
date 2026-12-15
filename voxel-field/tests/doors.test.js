@@ -5,8 +5,8 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const WALK=path.join(__dirname,'..','walk');
 const THREE=require('../walk/three.min.js');
 const el=()=>({dataset:{},style:{},children:[],append(...nodes){this.children.push(...nodes);},
-    querySelector(key){return this[key]??=el();},addEventListener(){},after(){},remove(){this.removed=true;},
-    getBoundingClientRect:()=>({width:100,height:100})});
+    querySelector(key){return this[key]??=el();},addEventListener(){},removeEventListener(){},after(){},remove(){this.removed=true;},
+    offsetWidth:100,offsetHeight:100,getBoundingClientRect:()=>({width:100,height:100})});
 const storage='riverside.walk.furniture.v1';
 function setup(){
     const records=new Map();
@@ -162,6 +162,7 @@ test('Старая дверь и окно следуют за высотой с�
 
 test('Меню дивана не предлагает телевизор скрытого этажа и закрывается со своим предметом',()=>{
     const {ctx}=setup();
+    vm.runInContext(fs.readFileSync(path.join(WALK,'life-hud.js'),'utf8'),ctx);
     vm.runInContext(fs.readFileSync(path.join(WALK,'object-acts.js'),'utf8'),ctx);
     const sofa={id:'Sofa_01',x:0,z:0,obj:new THREE.Group()},tv={id:'Television_01',x:0,z:-1,obj:new THREE.Group()};
     tv.obj.visible=false;

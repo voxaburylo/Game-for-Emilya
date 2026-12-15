@@ -1,0 +1,186 @@
+/* Размеры общих зон HUD. Панели, подсказки и джойстик используют те же отступы. */
+:root{
+    --hud-left:max(10px,env(safe-area-inset-left));
+    --hud-bottom:max(10px,env(safe-area-inset-bottom));
+    --hud-width:calc(100vw - var(--hud-left) - var(--hud-right));
+    --hud-height:calc(100dvh - var(--hud-top) - var(--hud-bottom));
+    --items-width:132px;
+    --hero-width:clamp(98px,32vw,156px);
+    --dock-height:52px;
+    --above-dock:calc(var(--hud-bottom) + var(--dock-height) + 10px);
+    --panel-room:calc(var(--hud-height) - var(--dock-height) - 68px);
+}
+#life-hud #family-bar{
+    max-width:calc(var(--hud-width) - 60px - var(--items-width));
+    white-space:nowrap;
+}
+#life-hud #wallet{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#gardening #design{width:var(--items-width);justify-content:center;white-space:nowrap}
+@media(max-width:450px){
+    :root{--items-width:112px;--dock-height:62px}
+    #life-hud #family-bar{gap:7px!important;padding:6px 9px!important}
+    #life-hud #wallet{font-size:14px;padding-left:7px}
+    html body #gardening #design{padding:5px 6px!important;font-size:14px!important;gap:3px}
+}
+@media(max-width:370px){
+    :root{--items-width:88px}
+    #life-hud #level,#life-hud #wallet{font-size:13px}
+    #life-hud #xp{width:42px}
+    #life-hud #family-bar{gap:5px!important;padding:6px 7px!important}
+    #life-hud #wallet{padding-left:5px}
+    #life-hud #wallet::before,#gardening #design::before{display:none!important}
+}
+
+/* Длинное задание раскрывается целиком по нажатию. */
+#life-hud #hero-toggle,#life-hud #goals-toggle{height:var(--dock-height)}
+#life-hud #hero-toggle{max-width:var(--hero-width);justify-content:center;gap:6px}
+#life-hud #hero-name{min-width:0;max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#life-hud #goals-toggle[data-art]{
+    max-width:min(350px,calc(var(--hud-width) - var(--hero-width) - 10px));
+    grid-template-columns:32px minmax(0,1fr)!important;column-gap:7px!important;
+    text-align:left;padding:5px 10px;
+}
+#life-hud #goals-toggle[data-art]::before{--icon-size:32px}
+#life-hud #goal-name{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;line-height:1.16}
+#pad{bottom:var(--above-dock);left:var(--hud-left)}
+@media(max-width:450px){
+    #life-hud #hero-toggle{flex-direction:column;gap:2px;padding:4px 6px;min-width:84px}
+    #life-hud #hero-name{font-size:13px}
+    #life-hud #goal-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;white-space:normal;text-wrap:balance;overflow-wrap:anywhere}
+    #life-hud #goals-toggle[data-art]{padding:4px 8px;column-gap:5px!important}
+}
+
+/* Окна растут до свободного места между двумя рядами кнопок. */
+html body #life-hud :is(#goals-panel,#hero-panel):not([hidden]){
+    width:min(370px,var(--hud-width));max-width:var(--hud-width);
+    top:auto!important;bottom:var(--above-dock);max-height:min(680px,var(--panel-room))!important;
+    overscroll-behavior:contain;
+}
+html body #life-menu>div.kid-grid{
+    max-height:calc(var(--hud-height) - 55px);max-width:var(--hud-width);
+}
+body:has(#life-menu[open]) :is(#hero-toggle,#goals-toggle,#pad,#hero-thought,#mood-bubble,#harvest-pins){display:none!important}
+#life-hud #goals-panel{padding:0 12px 12px;scroll-padding-top:58px}
+#hero-panel :is(#produce.bag-groups,.pantry-grid){grid-template-columns:repeat(auto-fit,minmax(98px,1fr))}
+html body #life-hud #cell-actions,html body #object-acts{
+    max-height:var(--panel-room);overflow-y:auto;overscroll-behavior:contain;
+}
+html body #life-hud #cell-actions{max-width:var(--hud-width);scroll-padding-top:52px}
+#cell-actions>div:first-child{position:sticky;top:0;background:var(--ui-paper,#fffaf1);z-index:1}
+html body #object-acts{
+    width:max-content;max-width:min(260px,var(--hud-width));padding:0 7px 7px;
+    background:var(--ui-paper,#fffaf1);box-shadow:var(--ui-shadow-float,0 4px 16px #0003);
+    border-radius:18px;scroll-padding-top:40px;
+}
+html body #object-acts>*{flex:none}
+html body #object-acts h3{
+    position:sticky;top:0;z-index:1;margin:0;padding:10px 8px 4px;
+    color:var(--ui-ink,#293e31);font-size:16px;text-shadow:none;background:inherit;
+}
+html body #object-acts button{min-height:44px;border-radius:12px;box-shadow:none}
+html body #object-acts button:first-child{margin-top:7px}
+body:has(#object-acts) :is(#hint,#pad,#mood-bubble,#hero-thought,#harvest-pins,.tractor-pin){visibility:hidden}
+#goals-panel .goals-head{
+    position:sticky;top:0;z-index:1;display:flex;align-items:center;justify-content:space-between;
+    min-height:54px;padding-left:4px;background:var(--ui-paper,#fffaf1);
+}
+#life-hud #goals-panel h2{margin:0}
+#goals-close{width:44px;height:44px;padding:0;font-size:24px;line-height:1;border-radius:50%;background:var(--ui-paper-2,#f1ecdf)}
+#goals-panel .quest-box{padding:10px;margin:0 0 9px;overflow-wrap:anywhere}
+#goals-panel .quest-now{line-height:1.25}
+#goals-panel .quest-hint{margin:6px 0}
+#goals-panel .quest-bar{margin:7px 0}
+#goals-panel .quest-box button,#garden-job-action{min-height:44px;max-width:100%;font-weight:700}
+#goals-panel :is(.quest-daily li,.quest-goals li,.quest-chain summary){grid-template-columns:24px minmax(0,1fr) auto}
+#goals-panel summary{min-height:44px;align-content:center}
+#goals-panel .quest-chest,#goals-panel .quest-box h3{flex-wrap:wrap}
+#goals-panel .quest-chest p{flex:1 1 120px}
+#goals-panel .quest-chain>div{padding:0 10px 10px}
+#goals-panel .quest-box :is(small,em){font-variant-numeric:tabular-nums}
+@media(max-height:680px){
+    html body #life-hud #hero-panel:not([hidden]){display:block;overflow-y:auto;scroll-padding-top:56px}
+    #hero-panel .pantry-head{position:sticky;top:0;z-index:1;background:var(--ui-paper,#fffaf1)}
+    #life-hud #pantry-scroll{overflow:visible}
+}
+
+/* Общая полоса под шапкой. Динамические кнопки остаются теми же элементами
+   с обработчиками модулей, а уведомление следует за ними в потоке. */
+#hud-activity{
+    position:fixed;z-index:6;top:calc(var(--hud-top) + 56px);
+    left:var(--hud-left);right:var(--hud-right);pointer-events:none;
+    display:flex;flex-direction:column;align-items:center;gap:7px;
+}
+html body #hud-activity #top-chips{
+    gap:6px;max-width:100%;width:max-content;
+    display:flex;align-items:center;justify-content:flex-start;flex-wrap:nowrap;
+    pointer-events:auto;overflow-x:auto;overscroll-behavior:contain;
+    scroll-snap-type:x proximity;touch-action:pan-x;scrollbar-width:thin;
+}
+#hud-activity #top-chips>*{
+    position:static!important;transform:none!important;flex:none;margin:0!important;
+    max-width:var(--hud-width);min-height:44px;scroll-snap-align:start;
+}
+#hud-activity #top-chips>[hidden]{display:none!important}
+#hud-activity #voice-bar span{min-width:0;overflow:hidden;text-overflow:ellipsis}
+#hud-activity #voice-bar button{min-height:44px}
+html body #hud-activity #quest-toast{
+    min-width:0;max-width:min(440px,100%);padding:7px 12px!important;
+    min-height:52px;overflow-wrap:anywhere;
+}
+#hud-activity #quest-toast.kh[data-art]::before{--icon-size:34px}
+#hud-activity #quest-toast>span:empty{display:none}
+#hud-activity #quest-toast:has(>span:empty) b{align-self:center;grid-row:1/3}
+#hud-activity #quest-toast[hidden]{display:none!important}
+.hud-feedback{margin:6px 0;padding:10px 12px;background:#e5f1e1;color:#234731;border-radius:12px;overflow-wrap:anywhere}
+html body #hint.kh{
+    margin:0;bottom:calc(var(--above-dock) + 102px);
+    max-width:min(440px,var(--hud-width))!important;
+}
+#hint.kh::before,#hint.kh::after{flex:none}
+@media(max-height:480px){
+    html body #hint.kh{
+        bottom:var(--above-dock);max-width:min(440px,calc(var(--hud-width) - 170px))!important;
+        line-height:1.2;min-height:44px;
+    }
+    html body #hud-activity #quest-toast{min-height:44px}
+}
+body:has(#quest-toast:not([hidden])) :is(#hint,#mood-bubble,#skill-pill),
+body:has(#ride-bar:not([hidden]),#act-status:not([hidden])) #hint{visibility:hidden}
+body:is(.driving,.home-picking,.city-dev,.bm-open) #hud-activity,
+body:has(#status:not([hidden]),#life-menu[open],dialog[open],#quest-night,#mood-night,#object-acts,
+    #goals-panel:not([hidden]),#hero-panel:not([hidden]),#cell-actions:not([hidden]),
+    #skills-panel:not([hidden]),#economy-panel:not([hidden]),#animal-panel:not([hidden]),#pet-panel:not([hidden]),
+    #farm-panel:not([hidden]),#landscape-menu:not([hidden]),#build-camera:not([hidden]),
+    #build-bar:not([hidden]),#furn-shelf:not([hidden]),#furn-bar:not([hidden]),#decor-bar:not([hidden])) #hud-activity{
+    display:none;
+}
+body:has(#life-menu[open],#goals-panel:not([hidden]),#hero-panel:not([hidden]),#cell-actions:not([hidden]),#skills-panel:not([hidden]),#economy-panel:not([hidden]),dialog[open])
+    :is(#mood-bubble,#hero-thought,#harvest-pins,#ride-bar,#act-status,#skill-pill,#kid-card,.tractor-pin,#wall-view,#roof-view,#build-camera){visibility:hidden}
+body:has(#animal-panel:not([hidden]),#pet-panel:not([hidden]),#farm-panel:not([hidden]),#skills-panel:not([hidden]),#economy-panel:not([hidden]),#kid-card:not([hidden]))
+    :is(#hint,#pad,#hero-thought,#mood-bubble,#harvest-pins){visibility:hidden}
+html body :is(#animal-panel,#pet-panel,#farm-panel,#kid-card){
+    max-width:var(--hud-width);max-height:var(--panel-room);overflow-y:auto;overscroll-behavior:contain;
+}
+html body :is(#ride-bar,#act-status){
+    max-width:calc(var(--hud-width) - 102px);bottom:var(--above-dock);
+    left:max(calc(50% + 52px),calc(var(--hud-left) + 102px));
+    gap:5px;padding:5px 7px;
+}
+html body :is(#ride-bar,#act-status) button{min-height:44px;flex:none}
+@media(max-width:460px){
+    html body :is(#ride-bar,#act-status){right:var(--hud-right);left:auto;transform:none}
+    #ride-bar>span{display:none}
+    html body #act-status{flex-wrap:wrap;border-radius:16px}
+}
+
+/* Вспомогательные панели отдыха и работы оставляют место для кнопок. */
+body:has(#farm-bar:not([hidden])) :is(#goals-toggle,#hero-toggle,#pad,#hint,#harvest-pins){display:none!important}
+body:has(#life-menu[open],#goals-panel:not([hidden]),#hero-panel:not([hidden]))
+    :is(#animal-panel,#pet-panel,#farm-panel,#farm-bar){visibility:hidden}
+html body :is(#pet-panel,#kid-card){bottom:var(--above-dock)}
+html body :is(#skills-panel,#economy-panel){
+    top:calc(var(--hud-top) + 56px);transform:translateX(-50%);
+    max-height:var(--panel-room);max-width:var(--hud-width);overscroll-behavior:contain;
+}
+html body :is(#skills-panel .ui-icon-btn,#economy-panel .eco-close){min-height:44px;min-width:44px}
+#life-hud #goal-name{min-width:0}

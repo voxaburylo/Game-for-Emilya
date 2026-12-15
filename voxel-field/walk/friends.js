@@ -43,8 +43,13 @@ function createFriends({client,me,people}){
                         keep.add(other);
                         const topic=`pair:${r.a}:${r.b}:${r.secret}`;
                         let f=friends.get(other);
+                        const added=loaded&&!f;
                         if(f&&f.topic!==topic){client.removeChannel(f.ch);friends.delete(other);f=null;}
-                        if(!f){f={nick,topic,ch:null,online:false};friends.set(other,f);join(other,f);if(loaded)toast(`${nick} теперь твой друг`);}
+                        if(!f){f={nick,topic,ch:null,online:false};friends.set(other,f);join(other,f);}
+                        if(added){
+                            document.dispatchEvent(new Event('riverside:friend-added'));
+                            toast(`${nick} теперь твой друг`);
+                        }
                         f.nick=nick;
                     }else if(r.requester===me)asked.set(other,nick);
                     else{if(loaded&&!requests.has(other))toast(`${nick} хочет дружить`);requests.set(other,nick);}
@@ -245,8 +250,7 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
 #friends-panel > button.main{width:100%;min-height:42px;border-radius:12px;border:0;background:#2f7d4f;color:#fff;font:600 15px system-ui}
 #voice-bar{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 44px);z-index:41;display:flex;gap:8px;align-items:center;flex-wrap:wrap;justify-content:center;
   max-width:calc(100vw - 20px);padding:8px 10px;border-radius:16px;background:#fbfaf5f5;color:#24302a;font:600 14px system-ui;box-shadow:0 4px 18px #0004}
-#friends-toast{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 96px);z-index:42;padding:8px 14px;border-radius:12px;
-  background:#24302aee;color:#fff;font:600 14px system-ui;pointer-events:none;transition:opacity .4s}`;
+`;
     document.head.append(css);
     const el=(tag,props={},...kids)=>{const n=Object.assign(document.createElement(tag),props);n.append(...kids);return n;};
 
@@ -259,12 +263,7 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
     // keep the button next to the «В игре» badge whatever its width
     setInterval(()=>{const b=document.getElementById('net-badge');if(b)openBtn.style.setProperty('--net-w',b.offsetWidth+'px');},1000);
 
-    let toastEl=null,toastTimer=0;
-    function toast(text){
-        if(!toastEl){toastEl=el('div',{id:'friends-toast',role:'status'});document.body.append(toastEl);}
-        toastEl.textContent=text;toastEl.style.opacity=1;clearTimeout(toastTimer);
-        toastTimer=setTimeout(()=>{toastEl.style.opacity=0;},3500);
-    }
+    function toast(text){walkFeedback(panel,text,3500);}
     function row(label,...buttons){return el('li',{},label,...buttons);}
     function btn(text,onclick,cls=''){const b=el('button',{type:'button',className:cls,onclick},text);return b;}
     function section(title,items,empty){

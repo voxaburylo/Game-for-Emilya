@@ -113,12 +113,6 @@ const Skills=(()=>{
  box-shadow:0 3px 10px #18322230;pointer-events:none;opacity:0;transition:opacity .25s,transform .9s ease-out;transform:none}
 #skill-pill.on{opacity:1;transform:translateY(-14px)}
 #skill-pill.wide{width:240px;margin-left:-120px}
-#skill-toast{position:fixed;left:50%;top:calc(max(10px,env(safe-area-inset-top)) + 150px);transform:translateX(-50%);z-index:40;
- background:#eaf6ea;border:2px solid #2f7a52;border-radius:16px;padding:12px 18px;box-shadow:0 8px 24px #18322250;
- color:#1f3a29;text-align:center;max-width:min(90vw,400px);pointer-events:none;font-family:var(--ui-font,sans-serif)}
-#skill-toast b{display:block;font-size:18px;font-weight:900}#skill-toast span{display:block;font-size:14px;margin-top:3px}
-#skill-toast.pop{animation:skill-pop .45s cubic-bezier(.2,1.6,.4,1)}
-@keyframes skill-pop{from{opacity:0;transform:translate(-50%,-6px) scale(.7)}to{opacity:1;transform:translate(-50%,0) scale(1)}}
 #skills-panel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:35;width:min(94vw,430px);max-height:84vh;overflow:auto;
  font-family:var(--ui-font,sans-serif)}
 #skills-panel .head{display:flex;align-items:center;justify-content:space-between;gap:8px}
@@ -136,17 +130,14 @@ const Skills=(()=>{
 `;
     document.head.append(style);
     const make=(tag,props={},...kids)=>{const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e;};
-    let pillEl=null,pillTimer=0,toastEl=null,toastTimer=0,panel=null,list=null;
+    let pillEl=null,pillTimer=0,panel=null,list=null;
     function pill(text,ms=1300){
         pillEl||=document.body.appendChild(make('div',{id:'skill-pill',ariaHidden:'true'}));
         pillEl.textContent=text;pillEl.classList.toggle('wide',text.length>10);pillEl.classList.add('on');
         clearTimeout(pillTimer);pillTimer=setTimeout(()=>pillEl.classList.remove('on'),ms);
     }
     function celebrateText(title,detail){
-        toastEl||=document.body.appendChild(make('div',{id:'skill-toast',role:'status'}));
-        toastEl.replaceChildren(make('b',{textContent:title}),make('span',{textContent:detail}));
-        toastEl.hidden=false;toastEl.classList.remove('pop');void toastEl.offsetWidth;toastEl.classList.add('pop');
-        clearTimeout(toastTimer);toastTimer=setTimeout(()=>{toastEl.hidden=true;},4500);
+        walkNotice(title,detail,4500);
     }
     function celebrate(id,lvl){
         const s=skillBook[id];
