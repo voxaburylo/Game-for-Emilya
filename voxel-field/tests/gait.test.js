@@ -262,3 +262,18 @@ test('Elina keeps the raised heel inside the profile of the dress during a sprin
     }
     assert.ok(raised>0);
 });
+
+test('Elina still has a flight phase after accelerating at low update rates',async()=>{
+    const actor=await c.loadForestActor('resident',1.76,'elina'),flat=()=>0,soles=feet(actor);
+    const gait=c.createResidentGait(actor,{support:flat,falling:false});
+    let air=0;
+    for(const [n,stage] of [[9,'rest'],[8,'start'],[8,'settle'],[45,'run']]){
+        for(let i=0;i<n;i++){
+            const pace=stage==='rest'?0:stage==='start'?3.5*(i+1)/n:3.5;
+            actor.body.position.z-=pace/15;
+            gait.update(1/15,pace);
+            if(stage==='run'&&Math.min(...soles(flat))>.018)air++;
+        }
+    }
+    assert.ok(air>=8&&air<=22,'flight frames '+air+' / 45');
+});

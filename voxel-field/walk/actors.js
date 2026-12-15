@@ -179,7 +179,9 @@ async function loadForestActor(type, height, model=type, look=null) {
         }
         // Короткие детские ноги компенсируют скорость и длиной шага.
         // Не разгоняем взмахи рук быстрее, чем успевает смениться опора.
-        const limit=elina&&(name==='walk'||name==='run')?(name==='run'?2.50:1.86)*action.getClip().duration:2.6;
+        // Ровно 2,5 цикла в секунду при 15 Гц дают одни и те же 6 фаз.
+        // В зависимости от старта между кадрами может пропадать весь полёт.
+        const limit=elina&&(name==='walk'||name==='run')?(name==='run'?2.45:1.86)*action.getClip().duration:2.6;
         action.timeScale=Math.max(.02,Math.min(limit,rate/24));
         if(progress!==undefined){action.timeScale=0;action.time=Math.min(.999999,progress)*action.getClip().duration;}
         // Веса: экспоненциально к цели, за время fade проходит ~95% пути.
