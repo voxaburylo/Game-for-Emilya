@@ -706,20 +706,14 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         return {
             add(geo,x=0,y=0,z=0,ry=0,rx=0,rz=0){
                 const m=new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromEuler(new THREE.Euler(rx,ry,rz,'YXZ')),new THREE.Vector3(1,1,1));
-                const g=(geo.index?geo.toNonIndexed():geo.clone()).applyMatrix4(m);parts.push(g);return this;
+                const g=geo.clone().applyMatrix4(m);parts.push(g);return this;
             },
             box(w,h,d,x,y,z,ry=0,size=0){return this.add(boxGeo(w,h,d,size),x,y,z,ry);},
             geometry(){
                 if(!parts.length)return null;
-                let n=0;for(const g of parts)n+=g.attributes.position.count;
-                const pos=new Float32Array(n*3),nor=new Float32Array(n*3),uv=new Float32Array(n*2);let o=0;
-                for(const g of parts){
-                    pos.set(g.attributes.position.array,o*3);nor.set(g.attributes.normal.array,o*3);
-                    if(g.attributes.uv)uv.set(g.attributes.uv.array,o*2);o+=g.attributes.position.count;g.dispose();
-                }
-                const geo=new THREE.BufferGeometry();
-                geo.setAttribute('position',new THREE.BufferAttribute(pos,3));geo.setAttribute('normal',new THREE.BufferAttribute(nor,3));geo.setAttribute('uv',new THREE.BufferAttribute(uv,2));
-                geo.computeBoundingSphere();return geo;
+                const geo=cityGeometry(THREE,parts);
+                for(const g of parts)g.dispose();
+                return geo;
             },
             mesh(material,parent=root){
                 const geo=this.geometry();if(!geo)return null;
@@ -1184,11 +1178,15 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             smallSig[kind]=null;if(current)apply(current);
         },undefined,()=>{});
     }
-    const smallMeshes={},smallSig={};
+    const smallMeshes={},smallSig={},filters=new Map();
+    const viewProjection=new THREE.Matrix4(),frustum=new THREE.Frustum();
     function buildSmall(kind,list){
         const K=smallKinds[kind];loadModel(kind);
         for(const im of smallMeshes[kind]||[])im.parent?.remove(im),im.dispose();
+        filters.delete(kind);
         smallMeshes[kind]=[];if(!list.length)return;
+        const select=[];
+        filters.set(kind,select);
         const sc=K.scale||1;
         const mats=list.map(o=>{
             if(kind==='lantern')return at(o[0],o[1],o[2],o[3]);
@@ -1200,6 +1198,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             mats.forEach((m,i)=>im.setMatrixAt(i,new THREE.Matrix4().multiplyMatrices(m,part.matrix)));
             im.computeBoundingSphere();im.userData.cityKind=kind;im.userData.ids=list.map(o=>o.id);
             if(kind==='table'||kind==='bench'||kind==='planter'){im.receiveShadow=true;im.castShadow=!mobile;}
+            if(list.length>1)select.push(cityInstanceFilter(THREE,im));
             root.add(im);smallMeshes[kind].push(im);
         }
     }
@@ -1266,6 +1265,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     const sight=new THREE.Ray(),hit=new THREE.Vector3();
     function updateView(p){
         if(!root.visible)return;
+        frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+        for(const group of filters.values())for(const select of group)select(showAll?null:frustum);
         for(const {o,obj,box,room} of facades){
             room?.view();
             obj.visible=true;

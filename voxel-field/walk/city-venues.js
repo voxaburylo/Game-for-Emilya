@@ -66,6 +66,8 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
     function load(name){
         if(!cache.has(name))cache.set(name,new Promise(resolve=>{
             gltf.load('furniture/'+name+'/'+name+'.gltf',({scene})=>{
+                scene.updateMatrixWorld(true);
+                batchCityFurniture(THREE,scene);
                 scene.traverse(m=>{
                     if(!m.isMesh)return;
                     m.userData.sharedGeo=true;
@@ -210,7 +212,12 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         const panel=new THREE.Mesh(new THREE.PlaneGeometry(Math.min(w-1,4),.74),
             lambert({map:shopfrontSign(({shop:'СВЕЖИЙ УРОЖАЙ',cafe:'КАФЕ   •   МЕНЮ',bakery:'СВЕЖАЯ ВЫПЕЧКА'})[s],style.sign,false)}));
         panel.position.set(0,2.55,-Z+.26);sides.find(s=>s.nz===-1).side.add(panel);
-        let decor=null;
+        let decor=null,nearby=false;
+        function displayRoom(visible){
+            if(inside.visible===visible)return;
+            inside.visible=visible;
+            for(const wall of decor||[])wall.visible=visible;
+        }
         async function furnish(a){
             const data=gltf&&await load(a.model);
             if(!obj.parent)return;
@@ -228,16 +235,14 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         function update(dt,p,hidden){
             const here=!hidden&&plan.contains(p.x,p.z);
             const near=Math.hypot(p.x-o.x,p.z-o.z)<Math.hypot(X,Z)+18;
-            if(!near&&!inside.visible&&roof.visible&&!door.open)return false;
-            const visible=!hidden&&near;
-            if(visible&&!decor){
+            if(!near&&!nearby&&roof.visible&&!door.open)return false;
+            const wasNearby=nearby;
+            nearby=!hidden&&near;
+            if(nearby&&!decor){
                 decor=interiors.furnish(o,plan,inside,sides);
                 plan.props.slice(1).forEach(furnish);
             }
-            if(inside.visible!==visible){
-                inside.visible=visible;
-                for(const wall of decor||[])wall.visible=visible;
-            }
+            if(nearby!==wasNearby||here)displayRoom(nearby);
             const [u,v]=plan.local(p.x,p.z);
             const open=!hidden&&Math.abs(u)<1.4&&Math.abs(v-Z)<2;
             door.open=Math.max(0,Math.min(1,door.open+(open?1:-1)*dt*4));
@@ -248,6 +253,10 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         function view(){
             const here=!roof.visible;
             const [cx,cz]=plan.local(camera.position.x,camera.position.z);
+            // Above a closed roof or behind the solid back wall, no window
+            // faces the eye. Allow for the thickness of frames and both jambs.
+            const sealed=Math.abs(cx)<X-.4&&cz<Z-.4&&(cz< -Z||camera.position.y>base+h+.2);
+            if(nearby)displayRoom(here||!sealed);
             front.visible=!here||cz<Z;
             for(const {nx,nz,side} of sides)side.visible=!here||cx*nx+cz*nz<(nx?X:Z);
         }
