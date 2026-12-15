@@ -1316,7 +1316,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(Number.isFinite(d.x)&&Number.isFinite(d.z))resident.rotation.y=Math.atan2(d.x-resident.position.x,d.z-resident.position.z)+Math.PI;
         person.gesture?.(d.kind==='hand'?'hand':'hug');
     });
-    const lookPoint=new THREE.Vector3();let lookTimer=0,lookFound=false,walkingGait=false;
+    const lookPoint=new THREE.Vector3();let lookTimer=0,lookFound=false;
     // Каждые 0.3 с ищем, на кого посмотреть: другой игрок ближе 7 м или зверь ближе 6 м.
     function findLook(p){
         let best=Infinity;lookFound=false;
@@ -1937,7 +1937,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     globalThis.walkBirds=birds;   // для проверки
     const butterflies=createButterflies(THREE,scene,{ground,riverLevel,earth,mobile,models:creatureModels});
     globalThis.walkButterflies=butterflies;
-    let last=0, elapsed=0, stuck=0,strideSpeed=0,runningGait=false;
+    let last=0, elapsed=0, stuck=0,strideSpeed=0;
     const route={for:null,gx:0,gz:0,points:[],retried:false};
     // Остальные препятствия: стены (кроме проёмов с дверью), ферма, мебель, деревья
     // и камни вне участка, дома и вещи города.
@@ -1967,6 +1967,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     globalThis.walkCollision=collision;   // для проверки и для других частей игры
     // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
     const body=createBodyPhysics({floor,steps:()=>furniture.steps?.()||[]});
+    const gait=createResidentGait(person,body);
     globalThis.walkBody=body;
     function frame(now) {
         // The browser flags loss before it dispatches webglcontextlost.
@@ -2059,7 +2060,6 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;
         strideSpeed+=(measured-strideSpeed)*(-Math.expm1(-dt*12));
         const pace=strideSpeed;
-        runningGait=pace>(runningGait?2.05:2.45);
         if(tractor.driving){
             // Камера едет за трактором (после свайпа ждёт 2 секунды, потом снова встаёт сзади).
             if(sceneTouched())driveCamHold=2;
@@ -2092,6 +2092,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const stance=work?THREE.MathUtils.smoothstep(phase,0,.19)*(1-THREE.MathUtils.smoothstep(phase,.83,1)):0;
         resident.rotation.x=work?work.pitch*stance:0;
         resident.rotation.z=work?work.roll*stance:0;
+        let onFoot=false;
         if(work){
             work.entryYaw??=resident.rotation.y;
             const turn=work.yaw-work.entryYaw;
@@ -2110,10 +2111,9 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         else if(cast)person.play('fish',24,dt);
         else if(ride.riding&&swimming<.4&&!body.climbing)person.play(ride.pose(),24,dt,undefined,true);
         else if(swimming>.4)person.play(pace>.18?'swim':'tread',pace>.18?24*(.72+.2*pace):24,dt);
-        else if(body.climbing){walkingGait=true;person.play('walk',24*.55,dt);}
-        else if(pace<(walkingGait?.12:.22)){walkingGait=false;person.play('idle',24,dt);}
-        else if(!runningGait){walkingGait=true;person.play('walk',24*1.05*pace/1.38,dt);}
-        else {walkingGait=true;person.play('run',24*.72*pace/2.14,dt);}
+        else if(body.climbing)person.play('walk',24*.55,dt);
+        else {onFoot=true;gait.update(dt,measured);}
+        if(!onFoot)gait.reset();
         ride.update(dt,{
             pace,support:body.support,falling:body.falling,pedaling:!ride.braking&&!!(f||h||target),
             busy:swimming>.3?'Пришлось слезть: впереди вода.':!!(work||cast||acts.acting||body.climbing||litter.picking||berries.picking)
@@ -2207,7 +2207,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             a.actor.body.visible=!a.sleeping&&!far;
             if(a.sleeping||far)continue;
             a.actor.body.position.set(a.x,a.y,a.z);
-            a.actor.body.rotation.set(a.pitch,a.yaw+Math.PI,a.roll,'YXZ');
+            a.actor.body.rotation.set(a.pitch,a.yaw+Math.PI,a.roll+(a.bank||0),'YXZ');
             a.actor.play(a.anim||a.mood,a.rate,dt);
             const rangeSq=(p.x-a.x)**2+(p.z-a.z)**2;
             if(rangeSq<36**2)a.actor.plantFeet(floor,a,rangeSq<16**2);

@@ -26,17 +26,19 @@
 //
 // Distances in metres, speeds in m/s. Stride is the distance travelled in one clip cycle.
 // body — радиус туловища: настолько зверь держится от стен.
+// Длина цикла по ходу опорной лапы в GLB, в метрах. У коротконогих
+// животных тот же путь требует больше шагов, чем у волка.
 const forestSpecies={
-    husky:{walk:1.05,run:3.2,stride:.94,gallop:1.55,fear:0,range:7,leg:1,rest:3,turn:3.8,space:1.5,browse:.22,frames:[25.6,13.6],sprite:7,span:1.9,body:.45},
+    husky:{walk:1.05,run:3.2,stride:.52,gallop:.98,fear:0,range:7,leg:1,rest:3,turn:3.8,space:1.5,browse:.22,frames:[25.6,13.6],sprite:7,span:1.9,body:.45},
     // Лошадь — реалистичная модель (models/horse-real.glb): шаг 1 с, галоп 0,96 с.
-    horse:{walk:1.32,run:4.7,stride:1.32,gallop:4.5,fear:2.7,range:9,leg:1.15,rest:8,turn:1.8,space:2.8,browse:.86,frames:[24,23],sprite:8,span:3.5,body:1.05},
-    deer:{walk:1.02,run:3.65,stride:1.28,gallop:2.4,fear:6,range:8,leg:1,rest:6,turn:2.9,space:2.25,browse:.70,frames:[28,12.8],sprite:5,span:3.15,body:.8},
+    horse:{walk:1.32,run:4.7,stride:.98,gallop:4.12,fear:2.7,range:9,leg:1.15,rest:8,turn:1.8,space:2.8,browse:.86,frames:[24,23],sprite:8,span:3.5,body:1.05},
+    deer:{walk:1.02,run:3.65,stride:.96,gallop:2.25,fear:6,range:8,leg:1,rest:6,turn:2.9,space:2.25,browse:.70,frames:[28,12.8],sprite:5,span:3.15,body:.8},
     // Олень — реалистичная модель (models/elk.glb): шаг 1 с, бег 0,4 с.
     stag:{walk:1.10,run:4.15,stride:1.53,gallop:4.59,fear:7,range:10,leg:1.25,rest:6,turn:2.4,space:2.6,browse:.67,frames:[24,9.6],sprite:9,span:3.25,body:.9},
     // Медведь (models/bear.glb): шаг 1,67 с, бег 0,53 с. На карте сверху не рисуется.
     bear:{walk:.95,run:3.6,stride:1.24,gallop:3.09,fear:5,range:11,leg:1.2,rest:7,turn:2.2,space:2.8,browse:.4,frames:[40,12.8],span:3.2,body:.95},
-    fox:{walk:.86,run:2.95,stride:.75,gallop:1.42,fear:5,range:9,leg:1.1,rest:2.4,turn:3.9,space:1.5,browse:.45,frames:[25.6,13.6],sprite:6,span:1.9,body:.4},
-    wolf:{walk:1.27,run:3.9,stride:1.2,gallop:2.05,fear:8,range:12,leg:1.8,rest:2.8,turn:2.7,space:2.5,browse:.15,frames:[25.6,13.6],sprite:10,span:2.3,body:.6},
+    fox:{walk:.86,run:2.95,stride:.53,gallop:1.09,fear:5,range:9,leg:1.1,rest:2.4,turn:3.9,space:1.5,browse:.45,frames:[25.6,13.6],sprite:6,span:1.9,body:.4},
+    wolf:{walk:1.27,run:3.9,stride:.78,gallop:1.65,fear:8,range:12,leg:1.8,rest:2.8,turn:2.7,space:2.5,browse:.15,frames:[25.6,13.6],sprite:10,span:2.3,body:.6},
 };
 // Как зовут, чем угощать (сколько доверия даёт угощение), можно ли приручить.
 // herd — с кем зверь держится вместе. trust — доверие при первой встрече.
@@ -524,14 +526,14 @@ function createWildlife(world,surface){
         for(const a of animals){
             if(a.tamed&&!a.stay&&Math.hypot(a.x-person.x,a.z-person.z)>30)place(a,person.x,person.z,4);
             a.anim=null;a.sleeping=Math.abs(a.x-person.x)>60||Math.abs(a.z-person.z)>60;
-            if(a.sleeping){a.supportX=undefined;continue;}
+            if(a.sleeping){a.supportX=a.lastYaw=undefined;a.lead=a.bank=0;continue;}
             // раз в пару секунд: не построили ли дом прямо там, где стоит зверь
             if(obstacles&&(a.placed-=dt)<=0){a.placed=1;if(obstacles.blocked(a.x,a.z,a.spec.body))place(a,a.x,a.z,1);}
             const s=a.spec,moving=a.mood==='walk'||a.mood==='run';
             const yielding=giveWay(a,obstacles?.traffic?.(a.x,a.z,s.body+.14),dt);
             // трюк по команде: лошадь взбрыкивает, остальные кружатся на месте
             if(a.trickLeft>0){
-                a.trickLeft-=dt;a.goal=null;a.velocity=0;
+                a.trickLeft-=dt;a.goal=null;a.velocity=0;a.bank=a.lead=0;a.lastYaw=undefined;
                 const trick=animalTricks[a.type];
                 if(trick?.clip){a.mood='trick';a.rate=24;}
                 else{a.yaw+=Math.PI*2/(trick?.time||2.5)*dt;a.mood='walk';a.phase=(a.phase+dt*.9)%1;a.rate=s.frames[0]*.9;}
@@ -598,13 +600,22 @@ function createWildlife(world,surface){
             }
             // 14.12.2026: разворот на месте — зверь переступает ногами, а не крутится как на подставке.
             support(a,dt);
-            const turned=Math.abs(Math.atan2(Math.sin(a.yaw-(a.lastYaw??a.yaw)),Math.cos(a.yaw-(a.lastYaw??a.yaw))));
+            const turned=Math.atan2(Math.sin(a.yaw-(a.lastYaw??a.yaw)),Math.cos(a.yaw-(a.lastYaw??a.yaw)));
             a.lastYaw=a.yaw;
-            const turnRate=dt>0?turned/dt:0;
+            const spin=dt>0?turned/dt:0,turnRate=Math.abs(spin);
+            // Сначала зверь поворачивает голову, затем переносит вес в поворот.
+            const lead=clamp(spin*.14,-.38,.38);
+            const bank=clamp(spin*a.velocity*.022,-.13,.13);
+            a.lead=(a.lead||0)+(lead-(a.lead||0))*(1-Math.exp(-dt*12));
+            a.bank=(a.bank||0)+(bank-(a.bank||0))*(1-Math.exp(-dt*7));
             a.turning=(a.turning||0)+((turnRate>.2?1:0)-(a.turning||0))*Math.min(1,dt*8);
             const stepping=a.goal&&a.velocity<s.walk&&(yielding||a.turning>.3)||
                 a.turning>.3&&a.mood!=='run'&&a.mood!=='trick'&&a.mood!=='sleep';
-            a.anim=stepping?'walk':a.mood;
+            // Пока зверь набирает скорость или тормозит, не замораживаем
+            // галоп в воздухе. Гистерезис не даёт дёргаться на границе.
+            const gallop=a.mood==='run'&&a.velocity>s.walk*(a.galloping?1.03:1.34);
+            a.galloping=gallop;
+            a.anim=stepping||a.mood==='run'&&!gallop?'walk':a.mood;
             const run=a.anim==='run',travel=run||a.anim==='walk';
             const pace=Math.max(a.velocity*Math.hypot(1,a.grade),stepping?Math.min(s.walk,.35+turnRate*s.span*.3):0);
             const frequency=travel?pace/(run?s.gallop:s.stride):a.mood==='browse'?.32:.24;

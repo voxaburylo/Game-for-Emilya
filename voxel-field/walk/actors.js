@@ -157,7 +157,10 @@ async function loadForestActor(type, height, model=type, look=null) {
         const [walkA,runA]=travelPair();
         if(walkA&&runA&&(running===walkA||running===runA)){
             const other=running===walkA?runA:walkA;
-            if(weights.has(other))other.time=running.time/running.getClip().duration*other.getClip().duration;
+            if(weights.has(other)){
+                const ratio=other.getClip().duration/running.getClip().duration;
+                other.time=running.time*ratio;other.timeScale=running.timeScale*ratio;
+            }
         }
         mixer.update(dt);expression?.update(dt);
         restoreContacts=keepPose||name==='chop'||name==='harvest'||name==='plant'||name==='dig';
@@ -343,6 +346,123 @@ const fitLimb=(()=>{
     };
 })();
 
+// Перемещение и столкновения по-прежнему определяет физика. Поза работает
+// только с костями, после смешивания клипов и до отображения кадра.
+function createResidentGait(actor,physics){
+    const {body,joints:j,model}=actor,ground=physics.support;
+    const vec=()=>new THREE.Vector3(),up=vec().set(0,1,0),normal=vec(),forward=vec(),side=vec();
+    const delta=vec(),p=vec(),axis=vec(),rotation=new THREE.Quaternion(),parent=new THREE.Quaternion();
+    const stride=({resident:[1.36,2.11],lina:[1.34,2.08],mark:[1.41,2.19],ilya:[1.41,2.20]})[model]||[1.38,2.14];
+    const legs=['l','r'].map(s=>{
+        const foot=j['foot'+s],ankle=foot.getWorldPosition(vec());
+        const neutral=foot.getWorldQuaternion(new THREE.Quaternion()).invert();
+        const height=ankle.y-body.position.y;
+        const probe=z=>vec().set(0,-height,z).applyQuaternion(body.quaternion).applyQuaternion(neutral);
+        return {foot,thigh:j['thigh'+s],knee:j['shin'+s],target:vec(),anchor:vec(),locked:false,
+            height,toe:probe(-.156),heel:probe(.04),last:vec(),initialized:false,clearance:0};
+    });
+    let running=false,walking=false,active=false,yaw=0,speed=0,bank=0,lean=0,fall=0,landing=0;
+    function reset(){
+        running=walking=active=false;speed=bank=lean=fall=landing=0;
+        for(const leg of legs){leg.locked=leg.initialized=false;leg.clearance=0;}
+    }
+    function turn(bone,direction,angle){
+        if(Math.abs(angle)<.0001)return;
+        axis.copy(direction).applyQuaternion(bone.parent.getWorldQuaternion(parent).invert());
+        bone.quaternion.premultiply(rotation.setFromAxisAngle(axis,angle));
+    }
+    function update(dt,measured){
+        const pace=clamp(measured,0,5.5);
+        const angle=body.rotation.y;
+        const spin=active&&dt>0?Math.atan2(Math.sin(angle-yaw),Math.cos(angle-yaw))/dt:0;
+        const accel=active&&dt>0?(pace-speed)/dt:0;
+        const smooth=1-Math.exp(-dt*10);
+        bank+=(clamp(-spin*pace*.016,-.17,.17)-bank)*smooth;
+        lean+=(clamp(accel*.009,-.095,.11)-lean)*smooth;
+        yaw=angle;speed=pace;active=true;
+        forward.set(-Math.sin(angle),0,-Math.cos(angle));side.set(-forward.z,0,forward.x);
+        running=pace>(running?2.05:2.45);
+        walking=pace>(walking?.10:.18);
+        const name=running?'run':walking?'walk':'idle';
+        const rate=walking?24*actor.duration(name)*pace/stride[Number(running)]:24;
+        actor.play(name,rate,dt,undefined,true);
+        if(physics.falling){
+            fall+=dt;landing=0;
+            const lift=Math.min(1,fall*5);
+            turn(j.upperarml,forward,lift*.39);turn(j.upperarmr,forward,-lift*.39);
+            turn(j.spine,side,-lift*.11);
+            turn(j.thighl,side,lift*.30);turn(j.shinl,side,-lift*.47);
+            turn(j.thighr,side,lift*.12);turn(j.shinr,side,-lift*.31);
+            for(const leg of legs){leg.locked=leg.initialized=false;leg.clearance=0;}
+            return;
+        }
+        if(fall){landing=Math.min(.135,fall*.29);fall=0;}
+        const sink=landing;
+        landing*=Math.exp(-dt*11);
+        turn(j.spine,side,-lean-sink*.9);
+        turn(j.chest,forward,bank);
+        turn(j.neck,up,clamp(spin*.024,-.17,.17));
+        let lower=sink,air=Infinity;
+        for(const leg of legs){
+            const {thigh,knee,foot,target,anchor}=leg;
+            foot.getWorldPosition(target);
+            // При смешивании со стойкой маховая нога иногда движется
+            // вперёд на уровне земли. Переносим её над землёй до опоры.
+            const driftSpeed=leg.initialized&&dt>0?Math.hypot(target.x-leg.last.x,target.z-leg.last.z)/dt:0;
+            leg.initialized=true;leg.last.copy(target);
+            const clearance=.052*THREE.MathUtils.smoothstep(driftSpeed,.38,1.8);
+            leg.clearance+=(clearance-leg.clearance)*(1-Math.exp(-dt*(clearance>leg.clearance?28:24)));
+            const lift=target.y-body.position.y-leg.height;
+            // Короткая фиксация опорной стопы в мире. При развороте отпускаем
+            // её до того, как колено окажется перекручено.
+            if(lift>.042||Math.abs(spin)>1.8||Math.hypot(anchor.x-target.x,anchor.z-target.z)>.115)leg.locked=false;
+            if(!leg.locked&&lift<.016&&Math.abs(spin)<1){anchor.copy(target);leg.locked=true;}
+            if(leg.locked){
+                const drift=Math.hypot(anchor.x-target.x,anchor.z-target.z);
+                const w=(1-THREE.MathUtils.smoothstep(lift,.014,.042))*(1-THREE.MathUtils.smoothstep(drift,.018,.075));
+                target.x+=(anchor.x-target.x)*w;target.z+=(anchor.z-target.z)*w;
+            }
+            const x=target.x,z=target.z;
+            const dx=ground(x-.10,z)-ground(x+.10,z),dz=ground(x,z-.10)-ground(x,z+.10);
+            normal.set(clamp(dx,-.12,.12),.20,clamp(dz,-.12,.12)).normalize();
+            const weight=1-THREE.MathUtils.smoothstep(lift,.025,.16);
+            normal.lerp(up,1-weight).normalize();
+            rotation.setFromUnitVectors(up,normal);
+            foot.parent.getWorldQuaternion(parent);
+            rotation.multiply(parent);
+            foot.quaternion.premultiply(rotation.premultiply(parent.invert()));
+            // Сохраняем перекат с пятки на носок и просвет при переносе ноги.
+            const rise=clamp(ground(x,z)-body.position.y,-.27,.31);
+            target.y=body.position.y+rise+leg.height/normal.y+Math.max(0,lift);
+            foot.getWorldQuaternion(rotation);
+            const toe=delta.copy(leg.toe).applyQuaternion(rotation);
+            const toeY=ground(x+toe.x,z+toe.z)-toe.y;
+            const heel=axis.copy(leg.heel).applyQuaternion(rotation);
+            const heelY=ground(x+heel.x,z+heel.z)-heel.y;
+            target.y+=clamp(Math.max(toeY,heelY)+leg.clearance-target.y,0,.12);
+            leg.gap=target.y-Math.max(toeY,heelY);
+            air=Math.min(air,leg.gap);
+        }
+        // При ходьбе хотя бы одна стопа несёт вес. На бегу сохраняем фазу полёта.
+        for(const {thigh,knee,foot,target,clearance} of legs){
+            if(!running&&air>0)target.y-=Math.min(air,clearance);
+            const start=thigh.getWorldPosition(p),mid=knee.getWorldPosition(axis);
+            const reach=start.distanceTo(mid)+mid.distanceTo(foot.getWorldPosition(delta))-.002;
+            const horizontal=(start.x-target.x)**2+(start.z-target.z)**2;
+            lower=Math.max(lower,start.y-target.y-Math.sqrt(Math.max(0,reach*reach-horizontal)));
+        }
+        if(lower>0){
+            j.hips.getWorldPosition(p);p.y-=Math.min(.22,lower);
+            j.hips.position.copy(j.hips.parent.worldToLocal(p));
+        }
+        for(const {thigh,knee,foot,target} of legs){
+            delta.subVectors(target,foot.getWorldPosition(p));
+            fitLimb(thigh,knee,foot,delta,forward);
+        }
+    }
+    return {update,reset};
+}
+
 function fitGardenContacts(actor,job,t,ground){
     const joints=actor.joints;
     const v=()=>new THREE.Vector3();
@@ -416,8 +536,16 @@ function animalFootContacts(body,height,idleWeight){
     const tail=body.getObjectByName('Tail1'),end=body.getObjectByName('Tail8');
     const base=new THREE.Vector3(),axis=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
     const rest=new THREE.Quaternion(),rotation=new THREE.Quaternion();
-    let lifted=false;
+    const neck=findNeck(body);
+    function findNeck(root){
+        let first;
+        root.traverse(o=>{if(!first&&o.isBone&&/^(RigNeck1_|Neck1$|BN_Neck_00_)/.test(o.name))first=o;});
+        return first;
+    }
+    const headRest=new THREE.Quaternion();
+    let lifted=false,looking=false;
     function restore(){
+        if(looking){neck.quaternion.copy(headRest);looking=false;}
         if(lifted){tail.quaternion.copy(rest);lifted=false;}
         for(const paw of feet)if(paw.applied){
             for(let j=0;j<3;j++)paw.leg[j].quaternion.copy(paw.pose[j]);
@@ -426,6 +554,11 @@ function animalFootContacts(body,height,idleWeight){
     }
     function plantFeet(ground,a,detail=true){
         if(!a.grounded||!feet.length||a.mood==='trick')return;
+        if(neck&&Math.abs(a.lead)>.002){
+            headRest.copy(neck.quaternion);looking=true;
+            axis.copy(up).applyQuaternion(neck.parent.getWorldQuaternion(rotation).invert());
+            neck.quaternion.premultiply(rotation.setFromAxisAngle(axis,a.lead));
+        }
         const standing=detail?idleWeight():0;
         let correction,lift,low;
         // В стойке передние и задние лапы могут быть на разном расстоянии
