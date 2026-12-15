@@ -1647,6 +1647,7 @@ function forestEarth(world){
     function fillBeds(cells){
         const gone=cells.map(c=>bedAt(c.x,c.z)).filter(Boolean);
         if(!gone.length||turning&&gone.includes(turning))return 0;
+        const removed=new Map();
         for(const b of gone)beds.delete(b.x+','+b.z);
         const nearBed=(k)=>{const p=coords(k);
             for(const [dx,dz] of [[-.5,-.5],[.5,-.5],[-.5,.5],[.5,.5]])if(bedAt(p.x+dx*.999,p.z+dz*.999))return true;
@@ -1655,10 +1656,15 @@ function forestEarth(world){
             const center=(b.z-top)*2*cols+(b.x-left)*2;
             for(let j=-1;j<=1;j++)for(let i=-1;i<=1;i++){
                 const k=center+j*cols+i;
-                if(changed.has(k)&&!nearBed(k)){delta[k]=0;changed.delete(k);}
+                if(changed.has(k)&&!nearBed(k)){removed.set(k,delta[k]);delta[k]=0;changed.delete(k);}
             }
         }
-        terrainRevision++;revision++;save();return gone.length;
+        if(!save()){
+            for(const b of gone)beds.set(b.x+','+b.z,b);
+            for(const [k,v] of removed){delta[k]=v;changed.add(k);}
+            return 0;
+        }
+        terrainRevision++;revision++;return gone.length;
     }
     function harvest(x,z){
         const bed=bedAt(x,z);
@@ -2381,6 +2387,12 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
     const patchStarts=new Map();
     const baseCount=land.geometry.attributes.position.count;
     let seenImprint=-1;
+    // The green byte reserves 255 for an open planting hole. With no hole,
+    // 0..120 describes the shade beneath an occupied bed, zero on bare soil.
+    function canopy(b){
+        if(!b?.crop||!b.covered)return 0;
+        return Math.min(120,Math.round(112*(gardenCrops[b.crop].size||.41)));
+    }
     function refresh(){
         for(const [key,entries] of undergrowth){
             const [x,z]=key.split(',').map(Number);
@@ -2397,9 +2409,19 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
                 hidden.delete(key);
             }
         }
+        let changedShade=false;
+        for(const b of earth.beds.values()){
+            const k=4*((b.z-world.z)*world.width+b.x-world.x)+1;
+            const value=canopy(b);
+            if(pixels[k]!==255&&pixels[k]!==value){pixels[k]=value;changedShade=true;}
+        }
+        if(changedShade)texture.needsUpdate=true;
         if(lastTerrain===earth.terrainRevision)return;
         lastTerrain=earth.terrainRevision;
-        for(let k=0;k<pixels.length;k+=4)pixels[k]=0;   // filled-in beds turn back to lawn
+        for(let k=0;k<pixels.length;k+=4)pixels[k]=0;
+        for(const b of patchStarts.keys())if(!earth.bedAt(b.x,b.z)){
+            pixels[4*((b.z-world.z)*world.width+b.x-world.x)+1]=0;
+        }
         for(const b of earth.beds.values()){
             const k=4*((b.z-world.z)*world.width+b.x-world.x);
             pixels[k]=255;
@@ -2418,6 +2440,13 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
         }
         const vertices=geometry.attributes.position;
         let start=baseCount;
+        const edited=new Set([...earth.changed,...earth.graded]);
+        // Filling a bed removes its height edits. Refresh those base vertices
+        // once more, including when this was the last remaining patch.
+        for(const bed of patchStarts.keys())if(!earth.bedAt(bed.x,bed.z)){
+            const k=2*((bed.z-world.z)*earth.cols+bed.x-world.x);
+            for(let j=0;j<=2;j++)for(let i=0;i<=2;i++)edited.add(k+j*earth.cols+i);
+        }
         patchStarts.clear();
         for(const bed of earth.beds.values()){
             patchStarts.set(bed,start);
@@ -2429,7 +2458,6 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
                 start++;
             }
         }
-        const edited=new Set([...earth.changed,...earth.graded]);
         for(const k of edited){
             const p=earth.coords(k);vertices.setY(k,ground(p.x,p.z)-earth.holeOffset(p.x,p.z));
             // Only machinery exposes strata. Levelling and wheel ruts also
@@ -2440,6 +2468,9 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
         // Only disturbed terrain needs half-metre triangles. Undisturbed meadow
         // keeps its coarse mesh, with a shared midpoint at each refined edge.
         const fine=new Set(),w=world.width-1,h=world.depth-1,stride=earth.cols;
+        // Older saves may have beds without half-metre edits. Their local
+        // vertices must still be indexed for drawing and ground picking.
+        for(const b of earth.beds.values())fine.add((b.z-world.z)*w+b.x-world.x);
         for(const k of edited){
             const i=Math.floor(k%stride/2),j=Math.floor(Math.floor(k/stride)/2);
             for(let z=Math.max(0,j-1);z<=Math.min(h-1,j+1);z++)
@@ -2477,7 +2508,7 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
     }
     function holeSurface(h){
         if(lastHole!==h){
-            if(lastHole)pixels[4*((lastHole.z-world.z)*world.width+lastHole.x-world.x)+1]=0;
+            if(lastHole)pixels[4*((lastHole.z-world.z)*world.width+lastHole.x-world.x)+1]=canopy(earth.bedAt(lastHole.x,lastHole.z));
             if(h){
                 pixels[4*((h.z-world.z)*world.width+h.x-world.x)+1]=255;
                 pocket.position.set(h.x,0,h.z);

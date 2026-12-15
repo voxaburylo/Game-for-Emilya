@@ -23,7 +23,8 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
     mask.magFilter=mask.minFilter=THREE.LinearFilter;mask.needsUpdate=true;
     const maps={grass:'models/ground-grass.webp',soil:'models/ground-soil.webp',dirt:'models/ground-dirt.webp',
         gravel:'models/ground-gravel.webp',grassRelief:'models/ground-grass-relief.webp',soilRelief:'models/ground-soil-relief.webp'};
-    const uniforms={groundPaint:{value:mask}};
+    const wetClock=new THREE.Vector2(),wetPour=new THREE.Vector3();
+    const uniforms={groundPaint:{value:mask},wetClock:{value:wetClock},wetPour:{value:wetPour}};
     const ready=Promise.all(Object.entries(maps).map(async([name,url])=>{
         const t=await texture(url);
         t.wrapS=t.wrapT=THREE.RepeatWrapping;
@@ -80,9 +81,38 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
         }
         for(let j=j0;j<j1;j++)for(let i=i0;i<i1;i++){const k=j*W+i;out[4*k+channel]=Math.round(blur[k]);}
     }
+    // bedMap already holds the dug flag, hole and furrow angle. Its spare
+    // alpha stores the remaining water time relative to the longest wait.
+    // Between edits only the shader clock advances, even for a whole garden.
+    const wetBeds=[];
+    let bedMap,wetSince=0,lastPour=0;
+    function updateWater(changed){
+        if(!bedMap||(!changed&&wetClock.y>=wetClock.x))return;
+        const now=Date.now();
+        if(changed){
+            const pixels=bedMap.image.data,hadWater=wetBeds.length;
+            for(const {k} of wetBeds)pixels[k]=0;
+            wetBeds.length=0;wetSince=now;wetClock.x=lastPour=0;
+            for(const b of earth.beds.values()){
+                if(!b.crop||!Number.isFinite(b.watered))continue;
+                const i=b.x-world.x,j=b.z-world.z;
+                if(i<0||j<0||i>=world.width||j>=world.depth)continue;
+                const wait=earth.waterWait(b)/1000;
+                if(wait<=0)continue;
+                wetBeds.push({k:4*(j*world.width+i)+3,wait});
+                wetClock.x=Math.max(wetClock.x,wait);
+                if(b.watered>lastPour){lastPour=b.watered;wetPour.set(b.x,b.z,0);}
+            }
+            for(const {k,wait} of wetBeds)pixels[k]=Math.round(255*wait/wetClock.x);
+            if(hadWater||wetBeds.length)bedMap.needsUpdate=true;
+        }
+        wetClock.y=Math.min(wetClock.x,Math.max(0,(now-wetSince)/1000));
+        wetPour.z=Math.min(1,Math.max(0,(now-lastPour)/1000));
+    }
     let signature='';
     function update(){
         const next=earth.revision+':'+earth.terrainRevision+':'+earth.beds.size+':'+earth.landscape.size;
+        updateWater(next!==signature);
         if(next===signature)return;
         signature=next;
         cells.fill(0);
@@ -221,9 +251,10 @@ ${lawnShader}
             diffuseColor.rgb=mix(diffuseColor.rgb,bedSoil*.62,flowerSoil);
             // Garden soil: one continuous surface across neighbouring beds, with
             // crumbs scattered onto the grass just outside its uneven border.
-            float gardenEdge=paint.r+paintNoise*.48+(paintSpeck-.5)*.10;
-            float gardenCover=smoothstep(.42,.54,gardenEdge);
-            float crumbs=smoothstep(.20,.42,gardenEdge)*step(.60,paintSpeck+gardenEdge*.30);
+            float brokenEdge=.62*paintNoise+.24*(soilRelief.b-.5)+.09*(paintSpeck-.5);
+            float gardenEdge=paint.r+clamp(brokenEdge,-.16,.16);
+            float gardenCover=smoothstep(.37,.60,gardenEdge);
+            float crumbs=smoothstep(.18,.43,gardenEdge)*smoothstep(.55,.73,mix(soilRelief.b,paintSpeck,.3)+gardenEdge*.25);
             diffuseColor.rgb=mix(diffuseColor.rgb,bedSoil*.82,max(gardenCover,crumbs*.75));
             float soilBump=max(max(gardenCover,crumbs*.75),flowerSoil);
             float lawnBump=green*(1.-soilBump)*(1.-trod);
@@ -231,7 +262,43 @@ ${lawnShader}
     // Light falls on the photographed relief: each blade clump and soil crumb
     // gets its own lit and shaded side. Runs after the surface normal is ready.
     const normalShader=`
+            // A pour spreads from the root, then recedes into darker hollows.
+            // Reuse the grain and relief already sampled for this fragment.
+            float wetLeft=bedData.a*wetClock.x-wetClock.y;
+            if(wetLeft>0. && gardenCover>0.){
+                float spread=all(equal(plot,wetPour.xy))?smoothstep(0.,.65,wetPour.z):1.;
+                float damp=spread*min(1.,wetLeft/20.);
+                float irregular=clamp(.18*paintNoise+.08*(.5-soilRelief.b)+.04*micro,-.06,.06);
+                float radius=.16+.27*damp+irregular;
+                float stain=1.-smoothstep(radius-.14,radius,length(local));
+                diffuseColor.rgb*=mix(vec3(1.),vec3(.40,.43,.47),stain*damp*gardenCover);
+            }
             vec2 bumpXZ=(lawnRelief.rg*2.-1.)*lawnBump*.85+(soilRelief.rg*2.-1.)*soilBump*1.25;
+            if(bedData.r>.5 && gardenCover>0.){
+                // Follow makeSoilField's centre cut and two shallower channels.
+                // The stored angle runs along the furrow, not across the ridges.
+                float angle=(bedData.b-.5)*6.2831853;
+                vec2 axis=vec2(cos(angle),sin(angle)),across=vec2(-axis.y,axis.x);
+                float bend=.025*sin(14.*dot(local,axis)+plot.x*3.+plot.y);
+                float width=dot(local,across)-bend+.052*paintNoise;
+                float t=2.*fract(width/.32)-1.;
+                float shoulder=1.-t*t;
+                float rim=.5-max(abs(local.x),abs(local.y));
+                float strength=gardenCover*smoothstep(0.,.13,rim)*(1.-smoothstep(12.,27.,vViewPosition.z));
+                strength*=1.-.52*smoothstep(.18,.38,abs(width));
+                if(working)strength*=smoothstep(2.,3.,soilStroke.z);
+                // A quartic profile has a zero slope both on the crest and
+                // in the channel. Reinforce it with the actual foot imprints.
+                float relief=.32*shoulder*shoulder-.18+micro*.16+clamp(soilState.x*.85,-.12,.09);
+                diffuseColor.rgb*=1.+strength*relief;
+                if(bedData.g>0. && bedData.g<.5){
+                    float radius=.115+.66*bedData.g;
+                    vec2 offset=local-vec2(.032,-.019);
+                    float shade=1.-smoothstep(.0,radius*radius,dot(offset,offset));
+                    diffuseColor.rgb*=1.-.59*shade*gardenCover;
+                }
+                bumpXZ+=across*(strength*.58*t*shoulder);
+            }
             normal=normalize(normal+(viewMatrix*vec4(bumpXZ.x,0.,bumpXZ.y,0.)).xyz);
 `;
     // Final look of a dug bed while the spade is still finishing it.
@@ -239,7 +306,10 @@ ${lawnShader}
             vec3 dugSoil=bedSoil*.82;
 `;
     function apply(target){
+        const map=target.uniforms.bedMap?.value;
+        if(map&&map!==bedMap){bedMap=map;updateWater(true);}
         Object.assign(target.uniforms,uniforms);
+        target.fragmentShader='uniform vec2 wetClock; uniform vec3 wetPour;\n'+target.fragmentShader;
         target.fragmentShader='uniform sampler2D groundPaint,paint_grass,paint_soil,paint_dirt,paint_gravel,paint_grassRelief,paint_soilRelief;\n'+target.fragmentShader;
     }
     // How much bed, path, gravel or flower-bed earth covers a point (0 = plain lawn).

@@ -67,7 +67,11 @@ function clodPose(bed,c){
 
 function createTurnedSoil(THREE,scene,earth,ground){
     const material=new THREE.MeshLambertMaterial({vertexColors:true,flatShading:true});
-    const limit=96,groups=[],pose=new THREE.Object3D(),shade=new THREE.Color();
+    // Three groups, at most 16 × 35 triangles per nearby bed. Distant beds
+    // still have their real furrows and the grain in the terrain material.
+    const hw=globalThis.navigator||{};
+    const limit=(hw.deviceMemory||8)<=4||(hw.hardwareConcurrency||8)<=4?24:40;
+    const groups=[],pose=new THREE.Object3D(),shade=new THREE.Color();
     for(let shape=0;shape<3;shape++){
         const verts=[],indices=[],colors=[];
         for(let r=0;r<3;r++)for(let i=0;i<7;i++){
@@ -98,8 +102,9 @@ function createTurnedSoil(THREE,scene,earth,ground){
             const p=clodPose(bed,c);
             pose.position.set(p.x,ground(p.x,p.z)-.009+p.lift,p.z);
             pose.rotation.set(p.tilt,c.yaw,p.tilt*.37);
-            pose.scale.set(c.w*p.size*.55,c.h*p.size*.5,c.l*p.size*.55);   // small crumbs, not potatoespose.updateMatrix();
-            tiltGardenBase(pose.matrix.elements,ground,p.x,p.z,.08);
+            pose.scale.set(c.w*p.size*.41,c.h*p.size*.29,c.l*p.size*.41);
+            pose.updateMatrix();
+            tiltGardenBase(pose.matrix.elements,ground,p.x,p.z,.41*c.w);
             groups[c.shape].setMatrixAt(indices[n],pose.matrix);
         });
     }
@@ -110,7 +115,7 @@ function createTurnedSoil(THREE,scene,earth,ground){
             const near=[];
             for(const bed of earth.beds.values()){
                 const distance=(x-bed.x)**2+(z-bed.z)**2;
-                if(distance<24*24)near.push({distance,bed});
+                if(distance<12*12)near.push({distance,bed});
             }
             near.sort((a,b)=>a.distance-b.distance);
             slots.clear();imprints.clear();

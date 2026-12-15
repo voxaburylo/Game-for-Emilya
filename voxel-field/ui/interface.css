@@ -261,7 +261,7 @@ body:has(#life-hud[hidden]) #gardening,body:has(#design[aria-expanded=true],#des
 [data-art="menu-borders"]{--sheet:url(../walk/models/menu-borders.webp)}
 [data-art="menu-dishes"]{--sheet:url(../walk/models/menu-dishes.webp)}
 [data-art="seed-raspberry"]{--sheet:url(../walk/models/seed-raspberry.webp)}
-[data-art="harvest-raspberry"]{--sheet:url(../walk/models/harvest-raspberry.png)}
+[data-art="harvest-raspberry"]{--sheet:url(../walk/models/harvest-raspberry.png?v=garden13)}
 [data-art="seed-raspberry"]::before{background-size:contain;background-position:center}
 [data-art="menu-tools"]{--sheet:url(../walk/models/menu-tools.webp)}
 #landscape-menu{width:min(360px,calc(100vw - 24px));box-sizing:border-box;padding:8px 12px 14px}
