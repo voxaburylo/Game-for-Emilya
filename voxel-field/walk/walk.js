@@ -1342,7 +1342,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         return actor;
     }
 
-    const wildlife=createWildlife(world),animals=wildlife.animals;
+    const wildlife=createWildlife(world,floor),animals=wildlife.animals;
     if(lost)return;
     stage.textContent='Загружаем персонажа…';
     // Only the resident is needed to start playing; animals arrive in the background.
@@ -1361,7 +1361,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(Number.isFinite(d.x)&&Number.isFinite(d.z))resident.rotation.y=Math.atan2(d.x-resident.position.x,d.z-resident.position.z)+Math.PI;
         person.gesture?.(d.kind==='hand'?'hand':'hug');
     });
-    const lookPoint=new THREE.Vector3();let lookTimer=0,lookFound=false,walkingGait=false;
+    const lookPoint=new THREE.Vector3();let lookTimer=0,lookFound=false;
     // Каждые 0.3 с ищем, на кого посмотреть: другой игрок ближе 7 м или зверь ближе 6 м.
     function findLook(p){
         let best=Infinity;lookFound=false;
@@ -1372,7 +1372,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         for(const a of animals){
             if(!a.actor||a.sleeping)continue;
             const d=Math.hypot(a.x-p.x,a.z-p.z);
-            if(d<6&&d+1.5<best){best=d+1.5;lookPoint.set(a.x,floor(a.x,a.z)+.7,a.z);lookFound=true;}
+            if(d<6&&d+1.5<best){best=d+1.5;lookPoint.set(a.x,(a.y??floor(a.x,a.z))+.7,a.z);lookFound=true;}
         }
     }
     const joints=person.joints;
@@ -1474,7 +1474,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const farm=createFarm(THREE,scene,{earth,ground,closeCatalog:()=>garden.closeCatalog(),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Домашние питомцы: кошка и собака живут в доме (pets.js).
-    const pets=typeof createPets==='function'?createPets(THREE,scene,{earth,floor,furniture,
+    const pets=typeof createPets==='function'?createPets(THREE,scene,{earth,floor,ground,furniture,
         get collision(){return collision;},message:t=>{hint.textContent=t;hint.hidden=!t;},hero:()=>resident.position}):null;
     // The «Предметы» button doubles as «Готово» while furniture or paint panels are open.
     const designButton=document.querySelector('#design'),panelOpen=()=>furnitureOpen()||decor.active;
@@ -1788,7 +1788,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const care=createAnimalCare({wildlife,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},
         point(a){
             const h=heights[a.type];
-            return {x:a.x+Math.sin(a.yaw)*h*.15,y:floor(a.x,a.z)+h*.55,z:a.z+Math.cos(a.yaw)*h*.15,r:Math.max(.55,a.spec.body+.35)};
+            return {x:a.x+Math.sin(a.yaw)*h*.15,y:(a.y??floor(a.x,a.z))+h*.55,z:a.z+Math.cos(a.yaw)*h*.15,r:Math.max(.55,a.spec.body+.35)};
         }});
     // Кормушка для лесных зверей (wild-feeder.js) и рюкзак: звери, которые доверяют, приходят за угощением.
     const wildFeeder=typeof createWildFeeder==='function'?createWildFeeder(THREE,{furniture,wildlife,earth,message:t=>{hint.textContent=t;hint.hidden=!t;}}):null;
@@ -1995,7 +1995,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     globalThis.walkBirds=birds;   // для проверки
     const butterflies=createButterflies(THREE,scene,{ground,riverLevel,earth,mobile,models:creatureModels});
     globalThis.walkButterflies=butterflies;
-    let last=0, elapsed=0, stuck=0,strideSpeed=0,runningGait=false;
+    let last=0, elapsed=0, stuck=0,strideSpeed=0;
     const route={for:null,gx:0,gz:0,points:[],retried:false};
     // Остальные препятствия: стены (кроме проёмов с дверью), ферма, мебель, деревья
     // и камни вне участка, дома и вещи города.
@@ -2025,6 +2025,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     globalThis.walkCollision=collision;   // для проверки и для других частей игры
     // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
     const body=createBodyPhysics({floor,steps:()=>furniture.steps?.()||[]});
+    const gait=createResidentGait(person,body);
     globalThis.walkBody=body;
     function frame(now) {
         // The browser flags loss before it dispatches webglcontextlost.
@@ -2118,7 +2119,6 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;
         strideSpeed+=(measured-strideSpeed)*(-Math.expm1(-dt*12));
         const pace=strideSpeed;
-        runningGait=pace>(runningGait?2.05:2.45);
         if(tractor.driving){
             // Камера едет за трактором (после свайпа ждёт 2 секунды, потом снова встаёт сзади).
             if(touching)driveCamHold=2;
@@ -2151,6 +2151,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const stance=work?THREE.MathUtils.smoothstep(phase,0,.19)*(1-THREE.MathUtils.smoothstep(phase,.83,1)):0;
         resident.rotation.x=work?work.pitch*stance:0;
         resident.rotation.z=work?work.roll*stance:0;
+        let onFoot=false;
         if(work){
             work.entryYaw??=resident.rotation.y;
             const turn=work.yaw-work.entryYaw;
@@ -2169,10 +2170,9 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         else if(cast)person.play('fish',24,dt);
         else if(ride.riding&&swimming<.4&&!body.climbing)person.play(ride.pose(),24,dt,undefined,true);
         else if(swimming>.4)person.play(pace>.18?'swim':'tread',pace>.18?24*(.72+.2*pace):24,dt);
-        else if(body.climbing){walkingGait=true;person.play('walk',24*.55,dt);}
-        else if(pace<(walkingGait?.12:.22)){walkingGait=false;person.play('idle',24,dt);}
-        else if(!runningGait){walkingGait=true;person.play('walk',24*1.05*pace/1.38,dt);}
-        else {walkingGait=true;person.play('run',24*.72*pace/2.14,dt);}
+        else if(body.climbing)person.play('walk',24*.55,dt);
+        else {onFoot=true;gait.update(dt,measured);}
+        if(!onFoot)gait.reset();
         ride.update(dt,{
             pace,support:body.support,falling:body.falling,pedaling:!ride.braking&&!!(f||h||target),
             busy:swimming>.3?'Пришлось слезть: впереди вода.':!!(work||cast||acts.acting||body.climbing||litter.picking||berries.picking)
@@ -2191,7 +2191,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         spade.visible=!!dig;
         if(dig){
             if(phase<.20||phase>=.92)restTool(spade,resident,phase<.20?poses.digPickup:poses.digDrop);
-            else placeGardenSpade(spade,joints);
+            poseGardenSpade(person,spade,phase);
         }
 
         if(landscapeRevision!==earth.revision){light.syncLandscape(earth.landscape);landscapeRevision=earth.revision;}
@@ -2204,7 +2204,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(cast){
             resident.rotation.y=Math.atan2(cast.x-p.x,cast.z-p.z)+Math.PI;
             if(equip<.30)restTool(rod,resident,poses.equipPickup);
-            else placeGardenSpade(rod,joints);
+            else {placeGardenSpade(rod,joints);person.grip?.r.close(THREE.MathUtils.smoothstep(equip,.3,.37),true);}
             hand.copy(rod.position);along.copy(up).applyQuaternion(rod.quaternion);
             tip.copy(hand).addScaledVector(along,1.72);
             const arrival=Math.min(1,Math.max(0,performance.now()/1000-cast.time-1.2)/.38);
@@ -2265,9 +2265,11 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             const far=(a.x-camera.position.x)**2+(a.z-camera.position.z)**2>((scene.fog?.far??170)+6)**2;
             a.actor.body.visible=!a.sleeping&&!far;
             if(a.sleeping||far)continue;
-            a.actor.body.position.set(a.x,floor(a.x,a.z),a.z);
-            a.actor.body.rotation.y=a.yaw+Math.PI;
+            a.actor.body.position.set(a.x,a.y,a.z);
+            a.actor.body.rotation.set(a.pitch,a.yaw+Math.PI,a.roll+(a.bank||0),'YXZ');
             a.actor.play(a.anim||a.mood,a.rate,dt);
+            const rangeSq=(p.x-a.x)**2+(p.z-a.z)**2;
+            if(rangeSq<36**2)a.actor.plantFeet(floor,a,rangeSq<16**2);
             // седло и уздечка видны только у ручной лошади
             if(a.actor.tack===undefined){a.actor.tack=[];a.actor.body.traverse(n=>{if(n.name.startsWith('tack_'))a.actor.tack.push(n);});}
             for(const t of a.actor.tack)t.visible=a.tamed;
@@ -2283,7 +2285,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
                 shadow.scale.x=ride.riding?.82:1;
             }
             const lift=body===resident?Math.max(.075,cityPlan.lift(x,z)+.035):.045;
-            shadow.position.set(x,y+lift,z);
+            shadow.position.set(x,(body===resident?y:floor(x,z))+lift,z);
             shadow.quaternion.setFromUnitVectors(shadeAxis,normal);
             if(body===resident&&ride.riding)shadow.rotateZ(resident.rotation.y);
             else if(body===resident&&shadow.visible&&poseShade&&!acts.acting&&!editing)poseShade(shadow,now);

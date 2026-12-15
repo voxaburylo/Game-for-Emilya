@@ -41,6 +41,18 @@ async function loadForestActor(type, height, model=type, look=null) {
         const extra=await ResidentMotions.clips(animations.find(c=>c.name==='Idle'),animations.find(c=>c.name==='Sit_Chair_Idle'));
         animations=[...animations,...extra.filter(c=>!animations.some(a=>a.name===c.name))];
     }
+    // В исходных клипах медведя и оленя весь скелет за цикл проходит
+    // ещё 3–4,6 м мимо коллизии. Перемещает зверя только симуляция.
+    if(type==='bear'||type==='stag'){
+        for(const clip of animations){
+            const root=clip.tracks.find(t=>t.name==='RigRoot_01.position');
+            if(!root||!['Walk','Gallop'].includes(clip.name))continue;
+            for(let i=3;i<root.values.length;i+=3){
+                root.values[i]=root.values[0];
+                root.values[i+2]=root.values[2];
+            }
+        }
+    }
     const body=new THREE.Group();
     body.name=type;
     body.add(scene);
@@ -95,14 +107,22 @@ async function loadForestActor(type, height, model=type, look=null) {
     // Ходьба, бег и стойка смешиваются дольше, чтобы шаг начинался и останавливался мягко.
     const loco=new Set(['idle','walk','run']);
     const weights=new Map([[running,1]]);
+    const plantFeet=type==='resident'?null:animalFootContacts(body,height,()=>weights.get(actions.get('Idle'))||0);
     let runningName='idle',fade=.22;
     const travelPair=()=>[actions.get(clips.walk),actions.get(clips.run)];
     // Жест (помахать, обнять, потянуться…): играет один раз вместо стойки и сам заканчивается.
     let gesture=null;
     const gestureFn=n=>{const a=actions.get(clips[n]);if(!a)return false;const c=a.getClip();gesture={name:n,left:c.userData&&c.userData.loop?Math.max(3.5,c.duration):c.duration};return true;};
     if(life)life.gesture=gestureFn;
+    // Сохраняем нейтральные плечи до первого действия. Расчёты пальцев
+    // создаём только для тех жителей, которые действительно пользуются руками.
+    const restArms={};
+    if(type==='resident')for(const key of ['upperarml','lowerarml','upperarmr','lowerarmr']){
+        if(joints[key])restArms[key]=joints[key].quaternion.clone();
+    }
     let grip;
-    return {body,joints,life,height,model,get grip(){return grip??=residentGrip(joints);},morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false){
+    return {body,joints,life,height,model,plantFeet,get grip(){return grip??=residentGrip(joints,restArms);},morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false){
+        plantFeet?.restore();
         grip?.restore();
         if(restoreContacts)for(const b of contactBones){
             b.bone.position.copy(b.position);b.bone.quaternion.copy(b.rotation);
@@ -143,7 +163,10 @@ async function loadForestActor(type, height, model=type, look=null) {
         const [walkA,runA]=travelPair();
         if(walkA&&runA&&(running===walkA||running===runA)){
             const other=running===walkA?runA:walkA;
-            if(weights.has(other))other.time=running.time/running.getClip().duration*other.getClip().duration;
+            if(weights.has(other)){
+                const ratio=other.getClip().duration/running.getClip().duration;
+                other.time=running.time*ratio;other.timeScale=running.timeScale*ratio;
+            }
         }
         mixer.update(dt);expression?.update(dt);
         restoreContacts=keepPose||name==='chop'||name==='harvest'||name==='plant'||name==='dig';
@@ -151,19 +174,18 @@ async function loadForestActor(type, height, model=type, look=null) {
         if(restoreContacts)for(const b of contactBones){
             b.position.copy(b.bone.position);b.rotation.copy(b.bone.quaternion);
         }
-        if(life){
-            const w=a=>a?(weights.get(a)||0)/sum:0;
-            life.apply(dt,w(actions.get(clips.idle)),w(walkA)+w(runA));
-        }
+        const travelWeight=((weights.get(walkA)||0)+(weights.get(runA)||0))/sum;
+        if(life)life.apply(dt,(weights.get(actions.get(clips.idle))||0)/sum,travelWeight);
+        return loco.has(name)?travelWeight:0;
     }};
 }
 
-function residentGrip(joints){
+function residentGrip(joints,restArms){
     const {rodgripr,rodguider,toolright}=joints;
     if(!rodgripr||!rodguider||!toolright||!joints.handl||!joints.handr)return null;
     const vec=()=>new THREE.Vector3(),quat=()=>new THREE.Quaternion();
     const basis=new THREE.Matrix4(),x=vec(),y=vec(),z=vec(),offset=vec(),rotation=quat();
-    const hands={},active=[];
+    const hands={},active=[],arms=[];
     function makeHand(side){
         const sign=side==='r'?1:-1,hand=joints['hand'+side];
         const origin=rodgripr.position.clone();
@@ -174,9 +196,11 @@ function residentGrip(joints){
         const frame=quat().setFromRotationMatrix(basis.makeBasis(x,y,z.crossVectors(x,y)));
         const inverse=frame.clone().invert();
         const upper=joints['upperarm'+side],lower=joints['lowerarm'+side];
+        const restUpper=restArms['upperarm'+side],restLower=restArms['lowerarm'+side];
         const digits=['thumb','index','middle','ring','pinky'];
         const bones=digits.flatMap(d=>[1,2,3].map(i=>joints[d+i+side]));
         const saved=[upper,lower,hand,...bones].filter(Boolean).map(bone=>({bone,q:quat()}));
+        arms.push({saved,begin});
         let dirty=false;
         function begin(){
             if(dirty)return;
@@ -213,42 +237,114 @@ function residentGrip(joints){
             begin();
             for(const {bone,q} of slim?thin:round)bone.quaternion.slerp(q,weight);
         }
+        // У четырёх скелетов нейтральная поза кисти совпадает с локальными
+        // осями костей. В свободной руке мизинец согнут сильнее указательного.
+        const neutral=quat();
+        function relax(curl,weight=1){
+            if(weight<=0)return;
+            begin();
+            hand.quaternion.slerp(neutral,weight);
+            for(let i=0;i<round.length;i++){
+                const {bone,q}=round[i];
+                const finger=Math.floor(i/3);
+                const amount=curl*(finger===0?.45:.73+finger*.09)*(i%3===2?.7:1);
+                bone.quaternion.slerp(rotation.identity().slerp(q,amount),weight);
+            }
+        }
         function point(out){return hand.localToWorld(out.copy(origin));}
         // The middle knuckle gives the anatomical direction of the hand.
         const middle=joints['middle1'+side],forearm=vec(),knuckles=vec(),wrist=vec(),roll=quat();
+        // Поворот вокруг рукояти меняет положение запястья. На вытянутой
+        // руке оставляем только достижимую часть поворота, иначе ладонь соскочит.
+        const shoulder=vec(),radius=vec(),centre=vec(),trial=vec();
+        function reachableAngle(pivot,angle){
+            shoulder.setFromMatrixPosition(upper.matrixWorld);
+            trial.setFromMatrixPosition(lower.matrixWorld);
+            const reach=shoulder.distanceTo(trial)+trial.distanceTo(wrist)-.0001;
+            centre.subVectors(pivot,shoulder);
+            radius.subVectors(wrist,pivot);
+            let ok=0;
+            for(let i=0;i<7;i++){
+                const test=i?(ok+angle)*.5:angle;
+                trial.copy(radius).applyAxisAngle(y,test).add(centre);
+                if(trial.lengthSq()<=reach*reach){
+                    if(!i)return angle;
+                    ok=test;
+                }else angle=test;
+            }
+            return ok;
+        }
         // Project the approach onto the plane normal to the shaft, then
         // solve to the palm centre. fitLimb preserves the new wrist rotation.
-        function reach(target,axis,approach,pole,weight=1){
-            if(weight<=0||!upper||!lower)return;
+        function orient(axis,approach){
             y.copy(axis).normalize();x.crossVectors(y,approach);
-            if(x.lengthSq()<1e-8)return;
-            begin();
+            if(x.lengthSq()<1e-8)return false;
             x.normalize();z.crossVectors(x,y);
             rotation.setFromRotationMatrix(basis.makeBasis(x,y,z)).multiply(inverse);
+            return true;
+        }
+        // Насколько нужно подать предмет к плечу, чтобы до него достала
+        // и вторая рука. Оставляем небольшой запас для сгиба локтя.
+        function assist(target,axis,approach,out){
+            out.set(0,0,0);
+            if(!upper||!lower||!orient(axis,approach))return out;
+            upper.getWorldPosition(shoulder);
+            lower.getWorldPosition(trial);
+            hand.getWorldPosition(wrist);
+            const reach=shoulder.distanceTo(trial)+trial.distanceTo(wrist)-.014;
+            hand.getWorldScale(offset);
+            offset.multiply(origin).applyQuaternion(rotation);
+            out.subVectors(shoulder,target).add(offset);
+            const d=out.length();
+            return out.setLength(Math.max(0,d-reach));
+        }
+        function reach(target,axis,approach,pole,weight=1){
+            if(weight<=0||!upper||!lower||!orient(axis,approach))return;
+            begin();
             const local=hand.parent.getWorldQuaternion(working).invert().multiply(rotation);
             hand.quaternion.slerp(local,weight);
-            const delta=point(offset).sub(target).multiplyScalar(-weight);
+            const delta=point(offset).lerp(target,weight);
+            // При подгонке от исходной позы клипа локоть мог переворачиваться
+            // на сбросе земли. Начинаем от нейтральных плеча и предплечья.
+            hand.getWorldQuaternion(rotation);
+            upper.quaternion.slerp(restUpper,weight);
+            lower.quaternion.slerp(restLower,weight);
+            hand.quaternion.copy(lower.getWorldQuaternion(working).invert().multiply(rotation));
+            delta.sub(point(trial));
             fitLimb(upper,lower,hand,delta,pole);
             if(!middle)return;
             wrist.setFromMatrixPosition(hand.matrixWorld);
             forearm.setFromMatrixPosition(lower.matrixWorld).sub(wrist).normalize().negate();
             knuckles.copy(middle.position).transformDirection(hand.matrixWorld);
-            // Signed bend around the handle. Fade with the grip, correcting
-            // at most 15 degrees even when the forearm crosses the shaft.
-            const angle=.26*weight*knuckles.cross(forearm).dot(y);
-            if(Math.abs(angle)<.001)return;
+            // Снимаем сгиб вокруг оси ручки, сохраняя направление хвата.
+            const bend=.82*weight*knuckles.cross(forearm).dot(y);
+            if(Math.abs(bend)<.001)return;
             // Preserve the current contact point during pickup and release.
             // Convert the world-space handle axis to the parent bone frame.
             const pivot=knuckles.copy(origin).applyMatrix4(hand.matrixWorld);
+            const angle=reachableAngle(pivot,bend);
             y.applyQuaternion(lower.getWorldQuaternion(working).invert());
             hand.quaternion.premultiply(roll.setFromAxisAngle(y,angle));
             fitLimb(upper,lower,hand,pivot.sub(point(offset)),pole);
         }
         const working=quat();
-        return {point,reach,close};
+        return {point,reach,close,relax,assist};
     }
     for(const side of ['r','l'])hands[side]=makeHand(side);
     hands.restore=()=>{while(active.length)active.pop()();};
+    // Снимаем позу обеих рук до восстановления исходного клипа. При рубке
+    // это особенно важно для свободной руки, в клипе она держала бы удочку.
+    hands.capture=()=>{
+        if(!active.length)return false;
+        for(const arm of arms)for(const b of arm.saved)(b.last??=quat()).copy(b.bone.quaternion);
+        return true;
+    };
+    hands.release=weight=>{
+        for(const arm of arms){
+            arm.begin();
+            for(const b of arm.saved)b.bone.quaternion.slerp(b.last,weight);
+        }
+    };
     return hands;
 }
 
@@ -329,6 +425,148 @@ const fitLimb=(()=>{
     };
 })();
 
+// Перемещение и столкновения по-прежнему определяет физика. Поза работает
+// только с костями, после смешивания клипов и до отображения кадра.
+function createResidentGait(actor,physics){
+    const {body,joints:j,model}=actor,ground=physics.support;
+    const vec=()=>new THREE.Vector3(),up=vec().set(0,1,0),normal=vec(),forward=vec(),side=vec();
+    const delta=vec(),p=vec(),axis=vec(),rotation=new THREE.Quaternion(),parent=new THREE.Quaternion();
+    const stride=({resident:[1.36,2.11],lina:[1.34,2.08],mark:[1.41,2.19],ilya:[1.41,2.20]})[model]||[1.38,2.14];
+    const legs=['l','r'].map(s=>{
+        const foot=j['foot'+s],ankle=foot.getWorldPosition(vec());
+        const neutral=foot.getWorldQuaternion(new THREE.Quaternion()).invert();
+        const height=ankle.y-body.position.y;
+        const probe=z=>vec().set(0,-height,z).applyQuaternion(body.quaternion).applyQuaternion(neutral);
+        return {foot,thigh:j['thigh'+s],knee:j['shin'+s],target:vec(),anchor:vec(),locked:false,
+            height,toe:probe(-.156),heel:probe(.04),last:vec(),initialized:false,clearance:0};
+    });
+    const arms=['l','r'].map(s=>({s,sign:s==='r'?1:-1,shoulder:j['upperarm'+s],wrist:j['hand'+s],depth:null,drag:0}));
+    let running=false,walking=false,active=false,yaw=0,speed=0,bank=0,lean=0,fall=0,landing=0;
+    let release=0;
+    function resetArms(){for(const arm of arms){arm.depth=null;arm.drag=0;}}
+    function reset(){
+        resetArms();release=0;
+        running=walking=active=false;speed=bank=lean=fall=landing=0;
+        for(const leg of legs){leg.locked=leg.initialized=false;leg.clearance=0;}
+    }
+    function turn(bone,direction,angle){
+        if(Math.abs(angle)<.0001)return;
+        axis.copy(direction).applyQuaternion(bone.parent.getWorldQuaternion(parent).invert());
+        bone.quaternion.premultiply(rotation.setFromAxisAngle(axis,angle));
+    }
+    function update(dt,measured){
+        const pace=clamp(measured,0,5.5);
+        const angle=body.rotation.y;
+        const spin=active&&dt>0?Math.atan2(Math.sin(angle-yaw),Math.cos(angle-yaw))/dt:0;
+        const accel=active&&dt>0?(pace-speed)/dt:0;
+        const smooth=1-Math.exp(-dt*10);
+        bank+=(clamp(-spin*pace*.016,-.17,.17)-bank)*smooth;
+        lean+=(clamp(accel*.009,-.095,.11)-lean)*smooth;
+        const releaseTime=.30;
+        if(!active&&actor.grip?.capture())release=releaseTime;
+        yaw=angle;speed=pace;active=true;
+        forward.set(-Math.sin(angle),0,-Math.cos(angle));side.set(-forward.z,0,forward.x);
+        running=pace>(running?2.05:2.45);
+        walking=pace>(walking?.10:.18);
+        const name=running?'run':walking?'walk':'idle';
+        const rate=walking?24*actor.duration(name)*pace/stride[Number(running)]:24;
+        const travel=actor.play(name,rate,dt,undefined,true);
+        // Кисть слегка отстаёт от взмаха предплечья. Берём реальное
+        // направление движения руки, включая замедление перед остановкой.
+        if(travel>0&&actor.grip){
+            const effort=THREE.MathUtils.smoothstep(pace,.4,3.7);
+            for(const hand of arms){
+                hand.wrist.getWorldPosition(p).sub(hand.shoulder.getWorldPosition(delta));
+                const depth=p.dot(forward);
+                const velocity=hand.depth===null||dt<=0?0:(depth-hand.depth)/dt;
+                hand.depth=depth;
+                hand.drag+=(clamp(-velocity*.054,-.115,.115)-hand.drag)*(1-Math.exp(-dt*16));
+                actor.grip[hand.s].relax(.11+effort*.28+.04*Math.abs(hand.drag)/.115,travel);
+                turn(hand.wrist,side,travel*hand.drag);
+                turn(hand.shoulder,forward,-hand.sign*travel*(.035+.047*effort));
+            }
+        }else resetArms();
+        if(release>0){
+            release=Math.max(0,release-dt);
+            actor.grip.release(THREE.MathUtils.smoothstep(release,0,releaseTime));
+        }
+        if(physics.falling){
+            fall+=dt;landing=0;
+            const lift=Math.min(1,fall*5);
+            turn(j.upperarml,forward,lift*.39);turn(j.upperarmr,forward,-lift*.39);
+            turn(j.spine,side,-lift*.11);
+            turn(j.thighl,side,lift*.30);turn(j.shinl,side,-lift*.47);
+            turn(j.thighr,side,lift*.12);turn(j.shinr,side,-lift*.31);
+            for(const leg of legs){leg.locked=leg.initialized=false;leg.clearance=0;}
+            return;
+        }
+        if(fall){landing=Math.min(.135,fall*.29);fall=0;}
+        const sink=landing;
+        landing*=Math.exp(-dt*11);
+        turn(j.spine,side,-lean-sink*.9);
+        turn(j.chest,forward,bank);
+        turn(j.neck,up,clamp(spin*.024,-.17,.17));
+        let lower=sink,air=Infinity;
+        for(const leg of legs){
+            const {thigh,knee,foot,target,anchor}=leg;
+            foot.getWorldPosition(target);
+            // При смешивании со стойкой маховая нога иногда движется
+            // вперёд на уровне земли. Переносим её над землёй до опоры.
+            const driftSpeed=leg.initialized&&dt>0?Math.hypot(target.x-leg.last.x,target.z-leg.last.z)/dt:0;
+            leg.initialized=true;leg.last.copy(target);
+            const clearance=.052*THREE.MathUtils.smoothstep(driftSpeed,.38,1.8);
+            leg.clearance+=(clearance-leg.clearance)*(1-Math.exp(-dt*(clearance>leg.clearance?28:24)));
+            const lift=target.y-body.position.y-leg.height;
+            // Короткая фиксация опорной стопы в мире. При развороте отпускаем
+            // её до того, как колено окажется перекручено.
+            if(lift>.042||Math.abs(spin)>1.8||Math.hypot(anchor.x-target.x,anchor.z-target.z)>.115)leg.locked=false;
+            if(!leg.locked&&lift<.016&&Math.abs(spin)<1){anchor.copy(target);leg.locked=true;}
+            if(leg.locked){
+                const drift=Math.hypot(anchor.x-target.x,anchor.z-target.z);
+                const w=(1-THREE.MathUtils.smoothstep(lift,.014,.042))*(1-THREE.MathUtils.smoothstep(drift,.018,.075));
+                target.x+=(anchor.x-target.x)*w;target.z+=(anchor.z-target.z)*w;
+            }
+            const x=target.x,z=target.z;
+            const dx=ground(x-.10,z)-ground(x+.10,z),dz=ground(x,z-.10)-ground(x,z+.10);
+            normal.set(clamp(dx,-.12,.12),.20,clamp(dz,-.12,.12)).normalize();
+            const weight=1-THREE.MathUtils.smoothstep(lift,.025,.16);
+            normal.lerp(up,1-weight).normalize();
+            rotation.setFromUnitVectors(up,normal);
+            foot.parent.getWorldQuaternion(parent);
+            rotation.multiply(parent);
+            foot.quaternion.premultiply(rotation.premultiply(parent.invert()));
+            // Сохраняем перекат с пятки на носок и просвет при переносе ноги.
+            const rise=clamp(ground(x,z)-body.position.y,-.27,.31);
+            target.y=body.position.y+rise+leg.height/normal.y+Math.max(0,lift);
+            foot.getWorldQuaternion(rotation);
+            const toe=delta.copy(leg.toe).applyQuaternion(rotation);
+            const toeY=ground(x+toe.x,z+toe.z)-toe.y;
+            const heel=axis.copy(leg.heel).applyQuaternion(rotation);
+            const heelY=ground(x+heel.x,z+heel.z)-heel.y;
+            target.y+=clamp(Math.max(toeY,heelY)+leg.clearance-target.y,0,.12);
+            leg.gap=target.y-Math.max(toeY,heelY);
+            air=Math.min(air,leg.gap);
+        }
+        // При ходьбе хотя бы одна стопа несёт вес. На бегу сохраняем фазу полёта.
+        for(const {thigh,knee,foot,target,clearance} of legs){
+            if(!running&&air>0)target.y-=Math.min(air,clearance);
+            const start=thigh.getWorldPosition(p),mid=knee.getWorldPosition(axis);
+            const reach=start.distanceTo(mid)+mid.distanceTo(foot.getWorldPosition(delta))-.002;
+            const horizontal=(start.x-target.x)**2+(start.z-target.z)**2;
+            lower=Math.max(lower,start.y-target.y-Math.sqrt(Math.max(0,reach*reach-horizontal)));
+        }
+        if(lower>0){
+            j.hips.getWorldPosition(p);p.y-=Math.min(.22,lower);
+            j.hips.position.copy(j.hips.parent.worldToLocal(p));
+        }
+        for(const {thigh,knee,foot,target} of legs){
+            delta.subVectors(target,foot.getWorldPosition(p));
+            fitLimb(thigh,knee,foot,delta,forward);
+        }
+    }
+    return {update,reset};
+}
+
 function fitGardenContacts(actor,job,t,ground){
     const joints=actor.joints;
     const v=()=>new THREE.Vector3();
@@ -360,4 +598,132 @@ function fitGardenContacts(actor,job,t,ground){
         const desired=v().set(job.x,(job.kind==='plant'?job.surface+.065:ground(job.x,job.z)+.055+pull),job.z);
         fitLimb(joints.upperarmr,joints.lowerarmr,joints.handr,desired.sub(hand).multiplyScalar(grip));
     }
+}
+
+// Сохраняем подошву, носок и пятку в стойке. На переломе рельефа
+// самой низкой относительно земли может оказаться любая из этих точек.
+function animalFootContacts(body,height,idleWeight){
+    const paws=[],v=new THREE.Vector3(),local=new THREE.Vector3(),inverse=new THREE.Matrix4();
+    body.updateMatrixWorld(true);
+    body.traverse(mesh=>{
+        if(!mesh.isSkinnedMesh)return;
+        for(let i=0;i<mesh.geometry.attributes.position.count;i++){
+            mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld);
+            if(v.y>height*.075)continue;
+            const quadrant=(v.x<0?2:0)+(v.z<0?1:0);
+            const paw=paws[quadrant]??={points:[]};
+            for(let j=0;j<3;j++){
+                const score=v.y+(j-1)*.62*v.z;
+                if(!paw.points[j]||score<paw.points[j].score)paw.points[j]={mesh,i,score};
+            }
+        }
+    });
+    const feet=paws.filter(Boolean);
+    for(const paw of feet){
+        const {mesh,i}=paw.points[1],attr=mesh.geometry.attributes;
+        paw.center=paw.points[1];
+        paw.points=paw.points.filter((p,j,all)=>all.findIndex(q=>q.i===p.i&&q.mesh===p.mesh)===j);
+        let best=0,bone;
+        for(const get of ['getX','getY','getZ','getW']){
+            const w=attr.skinWeight[get](i);
+            if(w>best){best=w;bone=mesh.skeleton.bones[attr.skinIndex[get](i)];}
+        }
+        // У лошади опорная кость выше копыта. У моделей с отдельным
+        // контроллером стопы нет связанной цепочки бедро–колено–лапа.
+        if(bone?.name.includes('_Toe_'))bone=bone.parent;
+        if(bone?.parent?.parent?.isBone&&/LegAnkle|_Foot_|_Hand_/.test(bone.name)){
+            paw.leg=[bone.parent.parent,bone.parent,bone];
+            paw.pose=paw.leg.map(b=>b.quaternion.clone());
+        }
+    }
+    // Длинные хвосты лисы и волка при галопе опускаются ниже крупа.
+    const tail=body.getObjectByName('Tail1'),end=body.getObjectByName('Tail8');
+    const base=new THREE.Vector3(),axis=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
+    const rest=new THREE.Quaternion(),rotation=new THREE.Quaternion();
+    const neck=findNeck(body);
+    function findNeck(root){
+        let first;
+        root.traverse(o=>{if(!first&&o.isBone&&/^(RigNeck1_|Neck1$|BN_Neck_00_)/.test(o.name))first=o;});
+        return first;
+    }
+    const headRest=new THREE.Quaternion();
+    let lifted=false,looking=false;
+    function restore(){
+        if(looking){neck.quaternion.copy(headRest);looking=false;}
+        if(lifted){tail.quaternion.copy(rest);lifted=false;}
+        for(const paw of feet)if(paw.applied){
+            for(let j=0;j<3;j++)paw.leg[j].quaternion.copy(paw.pose[j]);
+            paw.applied=false;
+        }
+    }
+    function plantFeet(ground,a,detail=true){
+        if(!a.grounded||!feet.length||a.mood==='trick')return;
+        if(neck&&Math.abs(a.lead)>.002){
+            headRest.copy(neck.quaternion);looking=true;
+            axis.copy(up).applyQuaternion(neck.parent.getWorldQuaternion(rotation).invert());
+            neck.quaternion.premultiply(rotation.setFromAxisAngle(axis,a.lead));
+        }
+        const standing=detail?idleWeight():0;
+        let correction,lift,low;
+        // В стойке передние и задние лапы могут быть на разном расстоянии
+        // от гребня. Уточняем тангаж по реальным точкам опоры обеих пар.
+        body.rotation.x=a.pitch;
+        for(let pass=0;pass<2;pass++){
+            body.updateMatrixWorld(true);
+            inverse.copy(body.matrixWorld).invert();
+            correction=-Infinity;lift=Infinity;low=Infinity;
+            let front=-Infinity,back=-Infinity,frontZ=0,backZ=0;
+            for(const paw of feet){
+                paw.depth=-Infinity;paw.lift=Infinity;
+                for(const point of paw.points){
+                    if(!detail&&point!==paw.center)continue;
+                    const {mesh,i}=point;
+                    mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld);
+                    const depth=ground(v.x,v.z)-v.y;
+                    local.copy(v).applyMatrix4(inverse);
+                    if(depth>paw.depth){paw.depth=depth;paw.z=local.z;}
+                    paw.lift=Math.min(paw.lift,local.y);
+                }
+                correction=Math.max(correction,paw.depth);
+                lift=Math.min(lift,paw.lift);
+                if(paw.leg&&paw.lift<height*.04)low=Math.min(low,paw.depth);
+                if(paw.z<0&&paw.depth>front){front=paw.depth;frontZ=paw.z;}
+                if(paw.z>0&&paw.depth>back){back=paw.depth;backZ=paw.z;}
+            }
+            if(pass||standing<.02||backZ-frontZ<height*.23||!Number.isFinite(front-back))break;
+            const adjust=clamp((front-back)/(backZ-frontZ),-.17,.17);
+            if(Math.abs(adjust)<.01)break;
+            body.rotation.x+=adjust*.9*standing;
+        }
+        // Сохраняем высоту полёта, заданную галопом. Остальное смещение
+        // делят корпус и согнутые лапы, не растягивая кости.
+        const flight=a.anim==='run'?Math.max(0,lift)*Math.cos(a.pitch)*Math.cos(a.roll):0;
+        const flex=standing*clamp((correction-low-.015)*.68,0,height*.092);
+        const offset=clamp(correction+flight-flex,-height*.14,height*.24);
+        body.position.y=a.y+offset;
+        if(!detail)return;
+        if(tail&&end){
+            end.getWorldPosition(v);
+            const depth=ground(v.x,v.z)+height*.155-v.y;
+            if(depth>0){
+                tail.getWorldPosition(base);
+                axis.subVectors(v,base);axis.y=0;
+                const turn=Math.min(.85,depth/Math.max(.05,axis.length()));
+                axis.cross(up).normalize().applyQuaternion(tail.parent.getWorldQuaternion(rotation).invert());
+                rest.copy(tail.quaternion);lifted=true;
+                tail.quaternion.premultiply(rotation.setFromAxisAngle(axis,turn));
+                tail.updateWorldMatrix(false,true);
+            }
+        }
+        for(const paw of feet){
+            if(!paw.leg||paw.lift>height*.08)continue;
+            const dy=clamp(paw.depth-offset,-height*.05,height*.11);
+            if(Math.abs(dy)<.006||flight>.01)continue;
+            for(let j=0;j<3;j++)paw.pose[j].copy(paw.leg[j].quaternion);
+            paw.applied=true;
+            fitLimb(...paw.leg,v.set(0,dy,0));
+        }
+    }
+    plantFeet.restore=restore;
+    return plantFeet;
 }

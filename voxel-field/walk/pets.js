@@ -113,7 +113,7 @@ if(globalThis.furnitureBuilds)Object.assign(globalThis.furnitureBuilds,{
     },
 });
 
-function createPets(THREE,scene,{earth,floor,collision,furniture,message,hero}){
+function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,message,hero}){
     const storage='riverside.walk.pets.v1',root=new THREE.Group();root.name='pets';scene.add(root);
     let pets=[],food=0,bowlFood=0,dirty=false,nextId=1;
     const now=()=>Date.now();
@@ -321,7 +321,10 @@ function createPets(THREE,scene,{earth,floor,collision,furniture,message,hero}){
         // Сильно не туда смотрит — сначала разворот на месте, иначе кружит вокруг цели.
         const facing=Math.cos(turn),go=facing<.5?0:Math.min(d-stopAt,speed*dt)*facing;
         const moved=collision.move(p.x,p.z,p.x+Math.sin(p.yaw)*go,p.z+Math.cos(p.yaw)*go,K.body);
-        p.x=moved.x;p.z=moved.z;
+        // Дверные пороги и лестницы дома обрабатывает collision.move.
+        if(insideHome(p.x,p.z)||insideHome(moved.x,moved.z)||animalPassable(ground,p.x,p.z,moved.x,moved.z,K.body,.95)){
+            p.x=moved.x;p.z=moved.z;
+        }
         // Застрял (впереди дерево, стена, мебель): ждём чуть-чуть, потом либо «почти дошёл»,
         // либо бросаем эту цель и думаем заново.
         const left=Math.hypot(step.x-p.x,step.z-p.z);
@@ -366,12 +369,15 @@ function createPets(THREE,scene,{earth,floor,collision,furniture,message,hero}){
                 // если игрок далеко, а питомец гуляет вне дома — пусть идёт домой
                 if(p.doing!=='walk'&&Math.hypot(p.x-p.homeX,p.z-p.homeZ)>18&&now()>p.until)go(p,{...homeSpot(p),then:'look'});
             }
-            if(p.doing==='walk')walk(p,dt,h);
+            if(p.doing==='walk'&&p.grounded!==false)walk(p,dt,h);
             else if(p.anim&&p.anim.name===K.walkClip&&!p.anim.holding)play(p,K.idle);
             // позиция и поворот модели
-            const y=floor(p.x,p.z);
-            p.model.position.set(p.x,p.model.position.y+(y-p.model.position.y)*Math.min(1,dt*12),p.z);
-            let dy=p.yaw-p.model.rotation.y;dy=Math.atan2(Math.sin(dy),Math.cos(dy));p.model.rotation.y+=dy*Math.min(1,dt*10);
+            const dy=p.yaw-p.model.rotation.y;
+            const yaw=p.model.rotation.y+Math.atan2(Math.sin(dy),Math.cos(dy))*Math.min(1,dt*10);
+            supportAnimal(p,floor,yaw,K.body,K.body*.42,dt,ground);
+            p.model.position.set(p.x,p.y,p.z);
+            if(insideHome(p.x,p.z))p.pitch=p.roll=0;
+            p.model.rotation.set(-p.pitch,yaw,-p.roll,'YXZ');
             // табличка
             setBadge(p,p.lost?'❓':p.sick?'🤒':p.doing==='sleep'?'💤':p.heart>now()?'❤️':p.food<25?'🍖':p.fun<25?'🎾':p.energy<20?'😴':null);
             p.anim?.mixer.update(dt);

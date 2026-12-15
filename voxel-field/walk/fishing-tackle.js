@@ -262,11 +262,19 @@ const FishingTackle=(()=>{
         outer.updateMatrixWorld(true);
         u.set(0,1,0);n.set(0,0,-1);
         const axle=V().crossVectors(u,n).normalize();
-        const hp=handleMesh.geometry.attributes.position,w=V();let hub=null,knob=null,best=-1e9,worst=1e9;
-        const away=n.clone().add(u.clone().multiplyScalar(-.2)).normalize();
-        for(let i=0;i<hp.count;i++){w.fromBufferAttribute(hp,i).applyMatrix4(handleMesh.matrixWorld);const d=w.dot(away);if(d>best){best=d;knob=w.clone();}if(d<worst){worst=d;hub=w.clone();}}
-        // Ступица — середина края ручки у корпуса.
-        const hubC=V();let cnt=0;for(let i=0;i<hp.count;i++){w.fromBufferAttribute(hp,i).applyMatrix4(handleMesh.matrixWorld);if(w.dot(away)<worst+.08*(best-worst)){hubC.add(w);cnt++;}}hubC.divideScalar(Math.max(1,cnt));
+        // У rod.glb крайняя секция вдоль оси вращения — кноб, противоположная —
+        // ступица. Их разделяет рычаг. Расстояние до удилища здесь не показательно.
+        const hp=handleMesh.geometry.attributes.position,w=V();
+        const bounds=new THREE.Box3(),hubBounds=new THREE.Box3(),knobBounds=new THREE.Box3();
+        const sample=i=>w.fromBufferAttribute(hp,i).applyMatrix4(handleMesh.matrixWorld);
+        for(let i=0;i<hp.count;i++)bounds.expandByPoint(sample(i));
+        const width=bounds.max.x-bounds.min.x;
+        for(let i=0;i<hp.count;i++){
+            sample(i);
+            if(w.x<=bounds.min.x+.32*width)knobBounds.expandByPoint(w);
+            if(w.x>=bounds.max.x-.20*width)hubBounds.expandByPoint(w);
+        }
+        const hubC=hubBounds.getCenter(V()),knob=knobBounds.getCenter(V());
         const handle=pivotFor(handleMesh,axle,hubC);
         const knobPoint=new THREE.Object3D();handle.p.add(knobPoint);handle.p.updateMatrixWorld(true);knobPoint.position.copy(handle.p.worldToLocal(knob.clone()));
         let rotor=null;
