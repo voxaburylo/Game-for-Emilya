@@ -184,9 +184,8 @@ const ResidentFace=(()=>{
 })();
 
 // Generate relative facial poses on the resident's customized mesh in bind space.
-function residentExpressions(scene){
-    let skin;
-    scene.traverse(mesh=>{
+function residentExpressions(scene,skin){
+    if(!skin)scene.traverse(mesh=>{
         const uv=mesh.geometry?.attributes.uv;
         if(mesh.isSkinnedMesh&&!mesh.name.startsWith('worn-')&&uv&&uv.getX(0)<.5&&uv.getY(0)<.5)skin=mesh;
     });
@@ -217,8 +216,19 @@ function residentExpressions(scene){
         const jaw=Math.exp(-((x/.024)**2+(y/.031)**2+(z/.022)**2));
         targets[2].setXYZ(i,0,jaw*(.0016-.010*lower),-.0014*lower*jaw);
     }
-    geo.morphTargetsRelative=true;geo.morphAttributes.position=targets;skin.updateMorphTargets();
-    const weights=skin.morphTargetInfluences,from=[0,0,0];
+    // In editor-created residents the first slots are the two directions
+    // of each shape slider. Keep their indices and the mixer's live array.
+    if(geo.morphAttributes.position?.length&&!geo.morphTargetsRelative)return null;
+    geo.morphTargetsRelative=true;
+    const list=geo.morphAttributes.position??=[];
+    const weights=skin.morphTargetInfluences??=[],dict=skin.morphTargetDictionary??={};
+    const slots=targets.map(attr=>{
+        if(dict[attr.name]!==undefined)return dict[attr.name];
+        const index=list.length;
+        list.push(attr);weights[index]=0;dict[attr.name]=index;
+        return index;
+    });
+    const from=[0,0,0];
     let active=-1,time=0,interior;
     function addInterior(){
         const head=skin.skeleton.bones.findIndex(b=>b.name==='head');
@@ -241,17 +251,18 @@ function residentExpressions(scene){
     return {react(kind){
         const next=poses.indexOf(kind);if(next<0)return;
         if(next===2&&!interior)addInterior();
-        for(let i=0;i<3;i++)from[i]=weights[i];
+        for(let i=0;i<3;i++)from[i]=weights[slots[i]];
         active=next;time=0;
     },update(dt){
         if(active<0)return;
         time+=dt;
         const hold=active===2?.70:1.30;
         const rise=smooth(Math.min(1,time/.26)),fall=1-smooth(Math.min(1,Math.max(0,(time-hold)/.62)));
-        for(let i=0;i<3;i++)weights[i]=from[i]*(1-rise)+(i===active?rise*fall:0);
+        for(let i=0;i<3;i++)weights[slots[i]]=from[i]*(1-rise)+(i===active?rise*fall:0);
         if(interior){
-            interior.visible=weights[2]>.05;
-            interior.scale.y=weights[2];interior.position.y=-.0033*weights[2];
+            const opening=weights[slots[2]];
+            interior.visible=opening>.05;
+            interior.scale.y=opening;interior.position.y=-.0033*opening;
         }
         if(time>=hold+.62)active=-1;
     }};

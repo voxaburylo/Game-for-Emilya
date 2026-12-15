@@ -176,7 +176,7 @@ function mushroomAmanitaTexture(THREE){
 }
 function mushroomMaterial(THREE,kind){return new THREE.MeshLambertMaterial({vertexColors:true,map:kind==='amanita'?mushroomAmanitaTexture(THREE):mushroomDetailTexture(THREE)});}
 
-function createMushrooms(THREE,scene,{field,earth,walkTo,message,react}){
+function createMushrooms(THREE,scene,{field,earth,pickupRoute,message,react}){
     const storage='riverside.walk.mushrooms.v1',hintKey='riverside.walk.mushrooms.hint';
     const spots=mushroomSpots(field),m=field.mushroomMount;
     let picked={};
@@ -214,7 +214,7 @@ function createMushrooms(THREE,scene,{field,earth,walkTo,message,react}){
         }
     }
     refresh();
-    let pending=null,picking=null,lastCheck=0,hinted=false,looked=0;
+    let pending=null,picking=null,approach=null,lastCheck=0,hinted=false,looked=0;
     try{hinted=!!localStorage.getItem(hintKey);}catch{}
     const nearMount=(x,z,extra=0)=>m&&Math.hypot(x-m.x,z-m.z)<m.r+extra;
     function nearest(x,z,limit){
@@ -234,9 +234,8 @@ function createMushrooms(THREE,scene,{field,earth,walkTo,message,react}){
             if(Date.now()-looked>3000){looked=Date.now();dispatchEvent(new CustomEvent('mushroom',{detail:{kind:'amanita',action:'look'}}));}
             react('open');return true;
         }
-        const dx=from.x-s.x,dz=from.z-s.z,d=Math.hypot(dx,dz)||1;
-        pending=s;picking=null;
-        walkTo({x:s.x+dx/d*.7,z:s.z+dz/d*.7});
+        approach=pickupRoute(from,s.x,s.z,.41);
+        pending=approach?s:null;picking=null;
         return true;
     }
     function update(p,dt,busy){
@@ -248,11 +247,13 @@ function createMushrooms(THREE,scene,{field,earth,walkTo,message,react}){
             if(s&&!mushroomKinds[s.kind].poison){hinted=true;try{localStorage.setItem(hintKey,'1');}catch{}
                 message('Здесь растут грибы! Коснись гриба, чтобы срезать его в рюкзак. Красные в белых точках — мухоморы, их не трогаем.');}
         }
-        if(pending&&!picking){
-            if(!pending.on)pending=null;
-            else if(Math.hypot(p.x-pending.x,p.z-pending.z)<1.05){
-                picking={s:pending,phase:0,done:false,yaw:Math.atan2(pending.x-p.x,pending.z-p.z)+Math.PI};
-                pending=null;walkTo(null);
+        if(pending!==null||picking){
+            const state=approach(p,busy);
+            if(state==='cancel'||pending!==null&&!pending.on){pending=picking=null;}
+            else if(pending!==null&&state==='here'){
+                const {x,z}=pending;
+                picking={s:pending,phase:0,done:false,yaw:Math.atan2(x-p.x,z-p.z)+Math.PI};
+                pending=null;
             }
         }
         if(picking){

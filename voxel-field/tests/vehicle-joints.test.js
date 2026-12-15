@@ -678,3 +678,206 @@ test('На узком бугре высотой 34 см ограничен ск�
         assert.ok(Math.abs(last-6)<.005);
     }
 });
+
+// Clicks exercise the actual inventory and save path, not a restored seated pose.
+async function seatedFixture(model='mark',height=1.76,support=()=>0,shop=null){
+    const {context,loaded}=require('../tools/actor-harness');
+    const person=await context.loadForestActor('resident',height,model),body=person.body;
+    body.rotation.order='YXZ';body.position.y=support(0,0);
+    const document=context.document,storage=context.localStorage;
+    const buttons={},saved={owned:shop?{}:{bike:true,scooter:true},riding:null};
+    let click,ride;
+    try{
+        context.localStorage={getItem:()=>JSON.stringify(saved),setItem:(k,v)=>Object.assign(saved,JSON.parse(v))};
+        context.document={...document,querySelectorAll:()=>[],addEventListener:(event,listener)=>{if(event==='click')click=listener;},
+            createElement:()=>({querySelector:id=>buttons[id]??={classList:{remove:noop}}})};
+        ride=context.createRide(THREE,{resident:body,person,earth:shop,stop:noop,message:noop});
+    }finally{context.document=document;}
+    const gait=context.createResidentGait(person,{support,falling:false});
+    function tick(dt,busy=false,pace=0){
+        body.rotation.x=body.rotation.z=0;
+        if(ride.riding){person.play(ride.pose(),24,dt,undefined,true);gait.reset();}
+        else gait.update(dt,pace);
+        ride.update(dt,{support,pace,busy});
+    }
+    for(let i=0;i<6;i++)tick(1/30);
+    return {person,ride,saved,tick,close:()=>{context.localStorage=storage;},
+        async mount(id){
+            const doc=context.document;
+            try{
+                context.document={...doc,querySelectorAll:()=>[]};
+                click({target:{closest:()=>({dataset:{ride:id}})}});
+                await loaded();
+            }finally{context.document=doc;}
+        },leave:()=>buttons['#ride-exit'].onclick()};
+}
+
+for(const [model,hz] of [['mark',60],['resident',30],['elina',15]]){
+    test('Boarding and stepping off the bike and scooter, '+model+' at '+hz+' Hz',async t=>{
+        const f=await seatedFixture(model),{body,joints}=f.person;
+        t.after(f.close);
+        const point=bone=>bone.getWorldPosition(new THREE.Vector3());
+        const frame=()=>[point(joints.hips),point(joints.footl),point(joints.footr)];
+        const dt=1/hz;
+        for(const id of ['bike','scooter']){
+            const start=body.position.clone(),standing=frame();
+            await f.mount(id);
+            const vehicle=body.children.find(o=>o.userData.ride&&o.visible);
+            assert.equal(f.saved.riding,id);
+            let prev=standing,peak=0;
+            for(let i=0;i<hz;i++){
+                f.tick(dt);
+                const pts=frame();
+                peak=Math.max(peak,...pts.map((p,k)=>p.distanceTo(prev[k])));
+                prev=pts;
+                assert.ok(body.position.equals(start));
+            }
+            const seated=prev;
+            const hands=['l','r'].map(s=>vehicle.worldToLocal(f.person.grip[s].point(new THREE.Vector3())));
+            for(const [i,sign] of [[0,-1],[1,1]]){
+                const goal=id==='bike'?new THREE.Vector3(.249*sign,.845,-.754):new THREE.Vector3(.172*sign,1.129,-.380);
+                assert.ok(hands[i].distanceTo(goal)<.005);
+            }
+            f.leave();
+            assert.equal(f.saved.riding,null);
+            for(let i=0;i<hz;i++){
+                f.tick(dt);
+                const pts=frame();
+                peak=Math.max(peak,...pts.map((p,k)=>p.distanceTo(prev[k])));
+                prev=pts;
+            }
+            t.diagnostic(id+' max joint step '+peak.toFixed(3)+' m');
+            assert.ok(peak<Math.min(.24,5/hz),id+' snapped '+peak+' m');
+            assert.ok(prev[0].distanceTo(standing[0])<.03);
+            assert.ok(seated[1].distanceTo(standing[1])>.04);
+            assert.ok(!vehicle.visible);
+        }
+        await f.mount('bike');f.tick(dt);f.tick(dt,true);
+        assert.equal(f.ride.riding,null);
+        assert.ok(body.children.every(o=>!o.userData.ride||!o.visible),'forced exit leaves no vehicle');
+    });
+}
+
+test('Boarding the tractor needs a clear step and stops when the walking target changes',async t=>{
+    const f=await seatedFixture('mark',1.76,()=>10);t.after(f.close);
+    const wall={x:0,z:-.65,hw:.06,hd:2,rot:0};
+    const collision=barrier(wall),ground=()=>10,body=f.person.body;
+    const m=await fleet(ground,rigAtOrigin,null,{},{collision,boarding:f.ride.boarding});
+    let target;
+    m.walkTo=(x,z)=>{const point=target={x,z};return ()=>point===target;};
+    const tick=()=>m.update(1/30,body,{forward:0,right:0});
+    body.position.set(-1.6,10,-.7);tick();m.enter();
+    assert.equal(m.driving,false,'cannot mount through a wall');
+    wall.x=10;body.position.set(-3,10,-.7);tick();m.enter();
+    assert.ok(!m.driving&&target);
+    const {x,z}=target;target=null;tick();
+    body.position.set(x,10,z);tick();
+    assert.ok(!m.driving,'no stale automatic boarding');
+    body.position.set(-3,10,-.7);tick();m.enter();
+    body.position.set(target.x,10,target.z);tick();assert.ok(m.driving);
+    const hip=()=>f.person.joints.hips.getWorldPosition(new THREE.Vector3());
+    let prev=hip(),peak=0;
+    for(let i=0;i<45;i++){
+        tick();m.poseDriver(f.person,1/30);
+        const next=hip();
+        peak=Math.max(peak,next.distanceTo(prev));prev=next;
+    }
+    const seat=m.seat(f.person.height);
+    assert.ok(Math.hypot(prev.x-seat.x,prev.z-seat.z)<.16);
+    // Hide a thin wall between a free door point and the seat on the left.
+    // A point-only exit check would put the actor through that wall.
+    wall.x=.88;
+    const spot=m.exit();assert.ok(spot&&spot.x<0);
+    body.position.set(spot.x,10,spot.z);
+    for(let i=0;i<40;i++){
+        tick();f.tick(1/30);
+        const next=hip();
+        peak=Math.max(peak,next.distanceTo(prev));prev=next;
+    }
+    t.diagnostic('tractor max hip step '+peak.toFixed(3)+' m');
+    assert.ok(peak<.17);
+    assert.ok(Math.hypot(prev.x-spot.x,prev.z-spot.z)<.05);
+    assert.ok(Math.abs(f.person.joints.footl.getWorldPosition(new THREE.Vector3()).y-10)<.10);
+    assert.equal(f.ride.boarding.state,null);
+    assert.ok(!collision.free(0,0),'the parked vehicle stays solid after reach queries');
+});
+
+test('Выход из кабины с зажатым джойстиком не обрывает спуск на первом шаге',async t=>{
+    const ground=()=>10,f=await seatedFixture('mark',1.76,ground);
+    t.after(f.close);
+    const body=f.person.body,m=await fleet(ground,rigAtOrigin,null,{},{boarding:f.ride.boarding});
+    const hip=()=>f.person.joints.hips.getWorldPosition(new THREE.Vector3());
+    for(const hz of [15,30,60]){
+        const dt=1/hz,tick=()=>m.update(dt,body,{forward:0,right:0});
+        body.position.set(-1.6,10,-.7);
+        tick();m.enter();
+        assert.ok(m.driving);
+        for(let i=0;i<1.1*hz;i++){tick();m.poseDriver(f.person,dt);}
+        let last=hip(),largest=0;
+        const spot=m.exit();
+        assert.ok(spot);
+        body.position.set(spot.x,10,spot.z);
+        for(let i=0;i<hz;i++){
+            const pace=Math.min(1.6,8*(i+1)*dt);
+            body.position.z+=pace*dt;
+            tick();f.tick(dt,false,pace);
+            const next=hip();
+            largest=Math.max(largest,last.distanceTo(next));last=next;
+        }
+        t.diagnostic(hz+' Hz, max hip step '+largest.toFixed(3)+' m');
+        assert.ok(largest<7/hz,'hip jump '+largest+' m');
+        assert.equal(f.ride.boarding.state,null);
+        assert.ok(Math.hypot(last.x-body.position.x,last.z-body.position.z)<.14);
+    }
+});
+
+test('Предпросмотр велосипеда не сажает героя, повторное нажатие в каталоге завершает поездку плавно',async t=>{
+    const {context}=require('../tools/actor-harness');
+    const shop={family:{coins:300},pay(n){this.family.coins-=n;return true;}};
+    const f=await seatedFixture('mark',1.76,()=>0,shop);
+    t.after(f.close);
+    const original=context.confirmItem;
+    t.after(()=>{if(original)context.confirmItem=original;else delete context.confirmItem;});
+    let popup;
+    context.confirmItem=options=>{popup=options;};
+    await f.mount('bike');
+    const preview=await popup.model();
+    assert.equal(preview.parent,null);
+    assert.equal(shop.family.coins,300);
+    assert.equal(f.ride.riding,null);
+    assert.equal(f.ride.boarding.state,null);
+    popup.run();
+    await Promise.resolve();
+    assert.equal(shop.family.coins,180);
+    assert.equal(f.ride.riding,'bike');
+    assert.equal(f.ride.boarding.state.kind,'bike');
+    for(let i=0;i<30;i++)f.tick(1/30);
+    const bike=f.person.body.children.find(o=>o.userData.ride);
+    assert.ok(bike.visible&&bike.userData.parts);
+    assert.notEqual(preview,bike.children[0]);
+    await f.mount('bike');
+    assert.equal(f.ride.riding,null);
+    assert.equal(f.ride.boarding.state.leaving,true);
+    assert.ok(bike.visible);
+    for(let i=0;i<30;i++)f.tick(1/30);
+    assert.equal(f.ride.boarding.state,null);
+    assert.ok(!bike.visible);
+    assert.equal(shop.family.coins,180);
+});
+
+test('До загрузки модели при нажатом джойстике житель не скользит стоя',async t=>{
+    const f=await seatedFixture();t.after(f.close);
+    const js=fs.readFileSync(require.resolve('../walk/walk.js'),'utf8');
+    const motion=vm.runInNewContext(js.slice(js.indexOf('function residentMotion()'),js.indexOf('function bindWalkStick'))+'residentMotion()',{
+        walkRide:f.ride,clamp:(x,a,b)=>Math.max(a,Math.min(b,x))
+    });
+    const load=f.mount('bike'),pose=f.ride.pose();
+    const accelerate=()=>motion.update(0,1,null,0,1/30,()=>0).speed;
+    let speed;
+    for(let i=0;i<15;i++){speed=accelerate();f.tick(1/30);}
+    await load;
+    assert.equal(pose,'idle');
+    assert.equal(speed,0);
+    assert.equal(f.ride.pose(),'sit');
+    assert.ok(accelerate()>0);
+});

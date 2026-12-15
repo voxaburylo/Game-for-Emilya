@@ -60,6 +60,67 @@ function fishingPail(THREE){
     return {root,water,update,splash(){age=0;}};
 }
 
+// Один контроллер на сессию. Снасть и обе руки движутся вместе, аниматор
+// меняет только позу, не переключая состояния рыбы, наживки или подмотки.
+function createAnglerPose(THREE,actor,holder,stand){
+    const j=actor?.joints,{smoothstep:step,clamp}=THREE.MathUtils;
+    const axis=new THREE.Vector3(),up=new THREE.Vector3(0,1,0),right=new THREE.Vector3(),forward=new THREE.Vector3();
+    const parent=new THREE.Quaternion(),rotation=new THREE.Quaternion();
+    const size=actor?actor.height/1.72:1;
+    let elapsed=0,heading=0,load=0,wind=0,blend=0,strike=0,lastState='';
+    function turn(bone,direction,angle){
+        axis.copy(direction).applyQuaternion(bone.parent.getWorldQuaternion(parent).invert());
+        bone.quaternion.premultiply(rotation.setFromAxisAngle(axis,angle));
+    }
+    function update(dt,G,gear,held,reel){
+        const casting=G.state==='casting',fight=G.state==='fight',retrieve=G.state==='retrieve';
+        const bite=G.state==='bite',waiting=G.state==='waiting';
+        const target=casting?G.cast.target:fight?G.fish.pos:retrieve?G.hook:bite||waiting?G.floatPos:null;
+        const reach=target?Math.atan2(stand.x-target.x,Math.max(.7,stand.z-target.z)):0;
+        const ease=1-Math.exp(-dt*10);
+        heading+=(clamp(reach,-1.1,1.1)-heading)*(1-Math.exp(-dt*13));
+        right.set(Math.cos(heading),0,-Math.sin(heading));
+        forward.set(-Math.sin(heading),0,-Math.cos(heading));
+        elapsed+=dt;
+        const raise=step(elapsed,0,.36),idle=.012*Math.sin(3.1*elapsed);
+        // Разгон до отпускания лески на 0,38 с, проводка вперёд, возврат.
+        const t=casting?G.t:0;
+        const back=step(t,0,.26)-step(t,.26,.485);
+        const send=step(t,.27,.51)-step(t,.51,.85);
+        if(fight&&lastState!=='fight')strike=1;
+        strike*=Math.exp(-dt*7);
+        lastState=G.state;
+        load+=((fight?clamp(G.tension/gear.rod.power,0,1):0)-load)*ease;
+        wind+=((held&&(fight||retrieve)?1:0)-wind)*ease;
+        const pulse=wind*Math.sin(G.reelTurns*Math.PI*2);
+        const pull=.125*load+.07*strike;
+        const pitch=.63+idle-.33*(1-raise)+.70*back-.28*send+pull*2.8-.075*wind+.025*pulse;
+        const bend=fight?Math.min(1.1,load*1.3):(bite&&G.bite?.ready ? .08 : .02+.12*back+.24*send);
+        if(!actor){
+            holder.position.set(stand.x+.25,stand.y+1.1,stand.z-.3);
+            holder.rotation.set(pitch-Math.PI/2,heading,0,'YXZ');
+            return bend;
+        }
+        // Сначала плечи и взгляд, затем обе кисти. keepPose восстанавливает
+        // исходный клип перед следующим кадром, поэтому наклон не накапливается.
+        actor.play('fish',24,dt,undefined,true);
+        turn(j.spine,up,.40*heading-.15*back+.09*send);
+        turn(j.spine,right,pull+.092*back-.115*send-.045*wind+.012*pulse);
+        turn(j.neck,up,.41*heading+.10*back-.065*send);
+        turn(j.neck,right,-.75*pull-.055*back+.06*send-.04*wind);
+        placeGardenSpade(holder,j);
+        holder.position.addScaledVector(forward,size*(.095*send-.05*back-.065*load+.014*pulse));
+        holder.position.y+=size*(.135*back-.057*send+.098*load-.12*(1-raise)-.036*wind);
+        holder.rotation.set(pitch-Math.PI/2,heading,0,'YXZ');
+        // При замахе поддерживаем рукоять. После заброса перехватываем
+        // катушку и следуем за её реальной ручкой, включая пробуксовку.
+        blend+=((fight||retrieve||waiting||bite?1:0)-blend)*ease;
+        poseFishingGrip(actor,holder,reel?.knob,step(blend,0,1));
+        return bend;
+    }
+    return {update};
+}
+
 const FishingGame=(()=>{
     let session=null;
     const svg=(body,vb='0 0 48 48')=>`<svg viewBox="${vb}" aria-hidden="true">${body}</svg>`;
@@ -368,7 +429,7 @@ const FishingGame=(()=>{
         const G={state:'ready',t:0,cast:null,hook:new THREE.Vector3(),floatPos:new THREE.Vector3(),floatVel:0,floatTilt:1,lineOut:0,
             bite:null,fish:null,tension:0,slack:0,reeling:false,reelTurns:0,lastClick:0,rodAim:new THREE.Vector3(0,0,-1),rodRaise:.0,
             lureDepth:0,shake:0,caught:null,splashes:[]};
-        const tipW=new THREE.Vector3(),gripW=new THREE.Vector3(),tmp=new THREE.Vector3(),tmp2=new THREE.Vector3(),q=new THREE.Quaternion();
+        const tipW=new THREE.Vector3(),tmp=new THREE.Vector3(),tmp2=new THREE.Vector3();
         const ui={action:$('.fg-action'),ic:$('.fg-ic'),ring:$('.fg-ring-val'),meter:$('.fg-meter'),dist:$('.fg-dist'),tip:$('.fg-tip'),flash:$('.fg-flash'),card:$('.fg-card'),shop:$('.fg-shop-panel'),today:$('.fg-bucket'),bucketPanel:$('.fg-bucket-panel'),alert:$('.fg-alert'),coach:$('.fg-coach'),flybait:$('.fg-flybait')};
         const RING=2*Math.PI*45;ui.ring.style.strokeDasharray=RING;
         function setAction(kind){
@@ -437,6 +498,9 @@ const FishingGame=(()=>{
         });
         function release(){pressing=false;}
         addEventListener('pointerup',release);
+        addEventListener('pointercancel',release);
+        addEventListener('blur',release);
+        document.addEventListener('visibilitychange',release);
         canvas.addEventListener('webglcontextlost',close);
         ui.action.addEventListener('pointerdown',e=>{e.stopPropagation();S.wake();
             if(ui.action.dataset.kind==='hook')strike();
@@ -490,6 +554,7 @@ const FishingGame=(()=>{
             G.shake=.35;
         }
         function reelIn(lostBait){
+            release();
             G.state='ready';G.bite=null;G.fish=null;G.cast=null;float.visible=false;lure.visible=false;
             setAction(null);ui.meter.hidden=true;G.tension=0;
             for(const f of fishes)if(f.state!=='roam')f.state='roam';
@@ -563,6 +628,7 @@ const FishingGame=(()=>{
         }
         let shopTab='rod';
         function openShop(tab=shopTab){
+            release();
             shopTab=tab;const st=FishingTackle.state;
             const list=tab==='rod'?FishingTackle.rods:tab==='reel'?FishingTackle.reels:FishingTackle.baits;
             const bars=(v,max)=>`<span class="fg-bar"><i style="width:${Math.min(100,v/max*100)}%"></i></span>`;
@@ -923,57 +989,31 @@ const FishingGame=(()=>{
         }
 
         // ---------- поза жителя и удочка ----------
-        const aim=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
-        let raise=0,castSwing=0,armBlend=0;
+        const pose=createAnglerPose(THREE,actor,rodHolder,stand);
         function poseHero(dt){
-            const fighting=G.state==='fight';
-            const reeling=pressing&&(fighting||G.state==='retrieve');
-            if(actor){
-                actor.play(reeling?'fish':'fish',24,dt);
-            }
-            // Куда смотрит удилище: на поплавок/рыбу, в бою — выше.
-            const targetPt=G.state==='casting'?G.cast.target:(G.state==='fight'?G.fish.pos:(G.state==='waiting'||G.state==='bite')?G.floatPos:(G.state==='retrieve'?G.hook:tmp.set(stand.x+.3,0,stand.z-8)));
-            aim.copy(targetPt).sub(stand);aim.y=0;aim.normalize();
-            const wantRaise=fighting?.55+.35*Math.min(1,G.tension/gear.rod.power):G.state==='bite'?.2:.05;
-            raise+=(wantRaise-raise)*Math.min(1,dt*4);
-            // Замах при забросе: назад и резко вперёд.
-            if(G.state==='casting'){const k=G.t/.85;castSwing=k<.45?-Math.sin(k/.45*Math.PI/2)*1.0:-1+Math.min(1,(k-.45)/.2)*1.6;}
-            else castSwing+=(0-castSwing)*Math.min(1,dt*5);
-            if(actor){
-                placeGardenSpade(rodHolder,actor.joints);
-                // Наводим удилище: хват на месте, направление — к цели и вверх.
-                const pitch=.62+raise*.6+castSwing*.6;
-                const dir=tmp.copy(aim).multiplyScalar(Math.cos(pitch)).add(tmp2.set(0,Math.sin(pitch),0)).normalize();
-                // Удилище вдоль dir, катушка висит вниз (локальная −Z смотрит к земле).
-                const down=tmp2.set(0,-1,0).addScaledVector(dir,dir.y).normalize();
-                const zA=down.clone().negate(),xA=new THREE.Vector3().crossVectors(dir,zA).normalize();zA.crossVectors(xA,dir);
-                rodHolder.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(xA,dir,zA));
-                const want=(fighting||G.state==='retrieve'||G.state==='waiting'||G.state==='bite')?1:0;
-                armBlend+=(want-armBlend)*(1-Math.exp(-dt*10));
-                poseFishingGrip(actor,rodHolder,reelApi?.knob,armBlend);
-            }else{
-                rodHolder.position.set(stand.x+.25,stand.y+1.1,stand.z-.3);
-                rodHolder.quaternion.setFromUnitVectors(up,tmp.copy(aim).multiplyScalar(.6).add(tmp2.set(0,.8,0)).normalize());
-            }
-            // Изгиб удилища от натяжения.
-            const bendAmt=fighting?Math.min(1.1,G.tension/gear.rod.power*1.3):G.state==='bite'&&G.bite?.ready?.08:.02+(G.state==='casting'&&G.t<.5?.25:0);
+            const bendAmt=pose.update(dt,G,gear,pressing,reelApi);
             rodHolder.updateMatrixWorld(true);
-            if(!rod)return;const toLine=tmp.copy(G.state==='fight'?G.fish.pos:G.floatPos);
+            if(!rod)return;
+            const toLine=tmp.copy(G.state==='fight'?G.fish.pos:G.state==='casting'?G.cast.target:
+                G.state==='retrieve'?G.hook:G.floatPos);
             rod.worldToLocal(toLine);toLine.y=0;
-            rod.userData.bend(bendAmt,toLine.lengthSq()>0?toLine:new THREE.Vector3(0,0,1));
+            rod.userData.bend(bendAmt,toLine);
             rod.updateMatrixWorld(true);
             rod.userData.tipWorld(tipW);
-            gripW.set(0,0,0);rodHolder.localToWorld(gripW);
         }
 
         // ---------- леска ----------
+        const launch=new THREE.Vector3();
         function placeLine(){
             const pts=lineGeo.attributes.position;const n=pts.count;
             let end=null,sag=0;
             if(G.state==='casting'){
                 const k=Math.min(1,Math.max(0,(G.t-.38)/.47));
                 const c=G.cast.target;
-                end=tmp.copy(tipW).lerp(c,k);end.y+=Math.sin(k*Math.PI)*(2+G.cast.dist*.12);if(k>=1)end.y=c.y;
+                // После схода с кончика поплавок уже не повторяет движение запястья.
+                if(k===0)launch.copy(tipW);
+                end=tmp.copy(launch).lerp(c,k);
+                end.y+=4*k*(1-k)*(2+G.cast.dist*.12);
                 float.visible=!G.cast.lure&&k>0;float.position.copy(end);float.rotation.set(1.3,0,0);
                 lure.visible=G.cast.lure&&k>0;lure.position.copy(end);
                 sag=.2;
@@ -984,10 +1024,11 @@ const FishingGame=(()=>{
             else if(G.state==='retrieve'){end=tmp.copy(G.hook);end.y=0;sag=pressing?.05:.25;}
             else if(G.state==='fight'){end=tmp.copy(G.cast.lure?G.fish.pos:float.position);if(G.cast.lure)end.y=Math.max(end.y,0);sag=Math.max(0,.4-G.tension*.15);}
             else {end=tmp.copy(tipW).add(tmp2.set(0,-.35,0));sag=0;}
+            sag*=Math.min(1,tipW.distanceTo(end)*.15);
             for(let i=0;i<n;i++){
                 const t=i/(n-1);
                 const x=tipW.x+(end.x-tipW.x)*t,z=tipW.z+(end.z-tipW.z)*t;
-                let y=tipW.y+(end.y-tipW.y)*t-sag*4*t*(1-t)*Math.min(1,tipW.distanceTo(end)*.15);
+                let y=tipW.y+(end.y-tipW.y)*t-sag*4*t*(1-t);
                 // Леска лежит на воде, а не уходит под неё.
                 if(G.state!=='casting'&&G.state!=='ready'&&y<.01)y=.01;
                 if(G.state==='fight'&&G.shake>0)y+=Math.sin(time*80+t*12)*.01*G.shake*t;
@@ -1034,6 +1075,9 @@ const FishingGame=(()=>{
             cancelAnimationFrame(raf);
             canvas.removeEventListener('webglcontextlost',close);
             removeEventListener('pointerup',release);
+            removeEventListener('pointercancel',release);
+            removeEventListener('blur',release);
+            document.removeEventListener('visibilitychange',release);
             if(opts.debug)delete globalThis.__fg;
             document.removeEventListener('visibilitychange',resolution.reset);
             removeEventListener('resize',resize);removeEventListener('keydown',keys,true);removeEventListener('keyup',keys,true);

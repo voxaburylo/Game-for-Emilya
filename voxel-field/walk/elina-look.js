@@ -26,9 +26,21 @@ const ElinaLook=(()=>{
         const iris=m.name==='Blue hazel';
         const mask=iris?'(1.-smoothstep(.165,.193,length(vMapUv-.5)))*smoothstep(.065,.097,length(vMapUv-.5))':
             arm?'step(.13,abs(elinaX))':field==='cloth'?'(1.-.76*smoothstep(.64,.92,lum))':'1.';
-        m.customProgramCacheKey=()=>'elina-'+m.name;
+        m.customProgramCacheKey=()=>'elina-v2-'+m.name;
         m.onBeforeCompile=sh=>{
             sh.uniforms.elinaColor={value:color};
+            // One soft catchlight in each cornea, anchored to the eye normal.
+            // Leave the underlying atlas and custom eye colour untouched.
+            if(iris)sh.fragmentShader=sh.fragmentShader.replace('#include <opaque_fragment>',`
+                float pixel=length(fwidth(vMapUv));
+                float irisMask=1.-smoothstep(.17,.215,length(vMapUv-.5));
+                float room=dot(outgoingLight,vec3(.29,.60,.11))/max(.015,dot(diffuseColor.rgb,vec3(.29,.60,.11)));
+                float light=smoothstep(.06,.61,room)*irisMask;
+                vec3 viewDir=normalize(vViewPosition);
+                float glint=clamp(dot(normal,normalize(viewDir+vec3(-.31,.23,.94))),0.,1.);
+                outgoingLight+=light*vec3(.92,.97,1.)*(1.15*pow(glint,635.)*(1.-smoothstep(.06,.26,pixel))+.043*pow(glint,40.));
+                #include <opaque_fragment>
+            `);
             if(arm){
                 sh.vertexShader='varying float elinaX;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nelinaX=position.x;');
                 sh.fragmentShader='varying float elinaX;\n'+sh.fragmentShader;
