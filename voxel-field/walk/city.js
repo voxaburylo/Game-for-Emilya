@@ -280,9 +280,9 @@ const cityPlan=(()=>{
         for(const side of [-1,1])add({t:'area',k:'pavers',x:(S.x0+S.x1)/2,z:S.z+side*(S.half+S.walk/2),r:0,w:S.x1-S.x0,d:S.walk});
         add({t:'area',k:'cobble',x:(square.x0+square.x1)/2,z:(square.z0+square.z1)/2,r:0,w:square.x1-square.x0,d:square.z1-square.z0});
         // Reach the market, square and café directly from the opposite pavement.
-        for(const x of [46,center.x,81]){
+        for(const x of [46,center.x,82]){
             add({t:'crossing',x,z:S.z,r:0});
-            for(const side of [-1,1])add({t:'sign',k:'crossing',x:x-side*2.3,z:S.z+side*4,r:side*Math.PI/2});
+            for(const side of [-1,1])add({t:'sign',k:'crossing',x:x-side*2.65,z:S.z+side*4,r:side*Math.PI/2});
         }
         // City services at the entrance: the fire station north of the road, the police south of it.
         add({t:'building',s:'fire',name:'Пожарная часть',x:29.5,z:19,r:Math.PI,w:17,d:11,h:7.6});
@@ -329,6 +329,11 @@ const cityPlan=(()=>{
             add({t:'bench',x:51.6,z,r:Math.PI/2});
         }
         const plants=[];
+        // Frame the north end of the square without closing the path to school.
+        for(const x of [53,59.5,68.5,74.6])plants.push(['oak',x,-14.65]);
+        for(const x of [55,57,59,61,67,69,71,73]){
+            plants.push(['bush',x,-13.9],['flowers',x+.4,-13.2],['meadow',x-.4,-13.3]);
+        }
         for(const x of [55.7,72.3])for(const z of [-8.8,-3.6]){
             plants.push(['birch',x,z],['fern',x-.6,z],['flowers',x+.6,z],['flowers',x,z+.6]);
         }
@@ -587,12 +592,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         stone:lambert({map:tex('decor/castle_brick_02_white.jpg'),...relief('castle_brick_02_white'),color:0xcfc6b8,side:THREE.DoubleSide}),
         iron:lambert({color:0x2e3a36}),
         wood:lambert({map:tex('furniture/tex/oak_veneer_01_Diffuse.jpg'),color:0xb08560}),
-        glass:new THREE.MeshPhongMaterial({color:0x37505c,specular:0x9fb8c4,shininess:90}),
+        glass:new THREE.MeshPhongMaterial({color:0x486773,specular:0x9fb8c4,shininess:90,envMap:sky,reflectivity:.36}),
         roof:lambert({map:tex('city/relief/tarred_gravel.webp'),...relief('tarred_gravel',1.2),color:0xd6d6d6}),
-        water:new THREE.MeshPhongMaterial({color:0x4f9db0,transparent:true,opacity:.78,shininess:120,specular:0xffffff,depthWrite:false}),
-        spray:new THREE.MeshBasicMaterial({color:0xdff3f8,transparent:true,opacity:.45,depthWrite:false}),
         bulb:new THREE.MeshBasicMaterial({color:0xfff0c4}),
-        bin:lambert({color:0x355a45}),leaf:lambert({color:0x4f7d3a}),bloom:lambert({color:0xe6a8c0}),
+        bin:lambert({color:0x355a45}),
     };
     const dirtMat=lambert({map:tex('models/ground-dirt.webp'),color:0xf2e6d0,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
     // Distance to the verge and to the centreline travel with the road mesh.
@@ -687,6 +690,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     light?.applyTerrain(dirtMat);
     const plankMat=lambert({map:tex('furniture/tex/rough_pine_door_Diffuse.jpg'),color:0xb79b78});
     const shared=new Set(Object.values(mat).concat(dirtMat,plankMat));
+    const details=createCityDetails(THREE,{shared,mobile,sky});
     // Repeat a texture by real size: UVs of each box face scaled to metres/size.
     function boxGeo(w,h,d,size){
         const g=new THREE.BoxGeometry(w,h,d);
@@ -820,8 +824,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     function shopfrontSign(text,color,cross){
         const c=document.createElement('canvas');c.width=512;c.height=96;const g=c.getContext('2d');
         g.fillStyle='#'+color.toString(16).padStart(6,'0');g.fillRect(0,0,512,96);
-        g.fillStyle='#ffffff';g.font='700 58px system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';
-        g.fillText(text,cross?290:256,52,cross?400:480);
+        g.strokeStyle='#f9dba3';g.lineWidth=3;g.strokeRect(6,6,500,84);
+        for(const x of [18,494])for(const y of [18,78]){g.beginPath();g.arc(x,y,3.5,0,Math.PI*2);g.fillStyle='#ffecbe';g.fill();}
+        g.fillStyle='#fff7e5';g.font='700 55px Georgia,serif';g.textAlign='center';g.textBaseline='middle';
+        g.fillText(text,cross?290:256,51,cross?385:448);
         if(cross){g.fillStyle='#fff';g.fillRect(70,18,26,62);g.fillRect(52,36,62,26);g.fillStyle='#'+color.toString(16).padStart(6,'0');}
         const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;
     }
@@ -958,21 +964,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     }
 
     // ---------- fountain ----------
-    const fountains=[];
     function makeFountain(o){
-        const r=3.1,fountain=new THREE.Group();fountain.position.set(o.x,surface(o.x,o.z)-.05,o.z);fountain.rotation.y=o.r;
-        const seg=mobile?20:32;
-        const rim=new THREE.Mesh(new THREE.CylinderGeometry(r,r+.15,.6,seg,1,true),mat.stone);rim.position.y=.3;
-        const rimTop=new THREE.Mesh(new THREE.RingGeometry(r-.35,r+.05,seg),mat.stone);rimTop.rotation.x=-Math.PI/2;rimTop.position.y=.6;
-        const pool=new THREE.Mesh(new THREE.CircleGeometry(r-.35,seg),mat.water);pool.rotation.x=-Math.PI/2;pool.position.y=.45;pool.renderOrder=2;
-        const column=new THREE.Mesh(new THREE.CylinderGeometry(.3,.45,1.7,12),mat.stone);column.position.y=.85;
-        const bowl=new THREE.Mesh(new THREE.CylinderGeometry(1.2,.45,.35,20),mat.stone);bowl.position.y=1.75;
-        const bowlWater=new THREE.Mesh(new THREE.CircleGeometry(1.05,20),mat.water);bowlWater.rotation.x=-Math.PI/2;bowlWater.position.y=1.93;bowlWater.renderOrder=2;
-        const top=new THREE.Mesh(new THREE.CylinderGeometry(.12,.2,.7,8),mat.stone);top.position.y=2.25;
-        const spray=new THREE.Mesh(new THREE.CylinderGeometry(.05,.55,1.25,14,1,true),mat.spray);spray.position.y=2.2;spray.renderOrder=3;
-        const fall=new THREE.Mesh(new THREE.CylinderGeometry(1.15,1.5,1.3,24,1,true),mat.spray);fall.position.y=1.15;fall.renderOrder=3;
-        fountain.add(rim,rimTop,pool,column,bowl,bowlWater,top,spray,fall);
-        fountain.userData.cityItem=o.id;fountain.userData.anim={spray,fall};
+        const fountain=new THREE.Group();fountain.position.set(o.x,surface(o.x,o.z)-.05,o.z);fountain.rotation.y=o.r;
+        details.fountain(fountain,merger);
+        fountain.userData.cityItem=o.id;
         return {obj:fountain};
     }
 
@@ -1150,6 +1145,11 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     const at=(x,y,z,ry=0,sc=1)=>new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),ry),new THREE.Vector3(sc,sc,sc));
     const geoParts=(m,material)=>{const geo=m.geometry();shared.add(material);return {geometry:geo,material,matrix:new THREE.Matrix4()};};
     // Simple stand-ins show at once; the real Poly Haven models (CC0) replace them when loaded.
+    const detailParts=new Map();
+    function detailPart(create){
+        if(!detailParts.has(create))detailParts.set(create,{geometry:create(),material:details.paint,matrix:new THREE.Matrix4()});
+        return detailParts.get(create);
+    }
     const smallKinds={
         lamp:{url:'city/street-lamp.glb',stand:()=>{
             const m=merger();m.add(new THREE.CylinderGeometry(.06,.09,4.4,mobile?6:8),0,2.2,0);m.box(.09,.09,1.0,0,4.3,.45);m.box(.34,.16,.55,0,4.25,.95);
@@ -1157,11 +1157,18 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         lantern:{url:'city/wall-lantern.glb',stand:()=>[],y:'given'},
         bench:{url:'city/bench.gltf',stand:()=>{const m=merger();m.box(1.6,.08,.45,0,.45,0);m.box(1.6,.4,.06,0,.7,-.2);return [geoParts(m,mat.wood)];},solid:{hw:.8,hd:.3}},
         bin:{url:'city/bin.glb',stand:()=>{const m=merger();m.add(new THREE.CylinderGeometry(.27,.24,.85,14,1),0,.43,0);m.add(new THREE.TorusGeometry(.27,.03,6,16),0,.86,0,0,Math.PI/2);return [geoParts(m,mat.bin)];},solid:{r:.3}},
-        planter:{url:'city/planter.glb',scale:1.5,stand:()=>[],extra:()=>{
-            const leaves=merger(),bloom=merger(),leaf=new THREE.IcosahedronGeometry(.26,1),flower=new THREE.IcosahedronGeometry(.07,0);
-            for(let k=-2;k<=2;k++){const px=k*.25;leaves.add(leaf,px,.62+(k%2)*.04,0,k);for(let f=0;f<3;f++)bloom.add(flower,px+Math.sin(k*3+f*2)*.18,.8+f*.03,Math.cos(k*5+f)*.12);}
-            return [geoParts(leaves,mat.leaf),geoParts(bloom,mat.bloom)];},solid:{hw:.75,hd:.32,rot:true}},
-        table:{url:'city/cafe-table.glb',stand:()=>[],solid:{r:.5}},
+        planter:{url:'city/planter.glb',scale:1.5,stand:()=>[
+            geoParts(merger().box(.97,.425,.39,0,.212,0),mat.wood)
+        ],extra:()=>[detailPart(details.planter)],solid:{hw:.75,hd:.32,rot:true}},
+        table:{url:'city/cafe-table.glb',stand:()=>{
+            const m=merger().add(new THREE.CylinderGeometry(.4,.4,.05,16),-.08,.7,.07);
+            m.box(.12,.69,.12,-.08,.345,.07);
+            for(const dir of [-1,1]){
+                m.box(.41,.06,.39,-.08,.43,dir*.62).box(.41,.78,.06,-.08,.39,dir*.8);
+                for(const k of [-1,1])m.box(.05,.4,.05,-.08+k*.17,.2,dir*.46);
+            }
+            return [geoParts(m,mat.wood)];
+        },extra:()=>[detailPart(details.terrace)],solid:{hw:.46,hd:.84,rot:true}},
         crossing:{stand:()=>{const m=merger();for(let k=-3;k<=3;k++)m.box(.5,.02,6.1,k*.9,.03,0);return [geoParts(m,mat.paint)];},y:'ground+'},
     };
     const modelCache=new Map();
@@ -1192,6 +1199,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const im=new THREE.InstancedMesh(part.geometry,part.material,list.length);
             mats.forEach((m,i)=>im.setMatrixAt(i,new THREE.Matrix4().multiplyMatrices(m,part.matrix)));
             im.computeBoundingSphere();im.userData.cityKind=kind;im.userData.ids=list.map(o=>o.id);
+            if(kind==='table'||kind==='bench'||kind==='planter'){im.receiveShadow=true;im.castShadow=!mobile;}
             root.add(im);smallMeshes[kind].push(im);
         }
     }
@@ -1280,7 +1288,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             for(const m of [].concat(o.material)){if(!m||shared.has(m))continue;if(m.map?.isCanvasTexture&&m.map!==boardTex)m.map.dispose();m.dispose();}
         });
     }
-    const venues=createCityVenues(THREE,{P,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,awningTexture,
+    const venues=createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,awningTexture,
         ground,camera,walkTo,earth,hero});
     function apply(layout){
         current=layout;
@@ -1310,8 +1318,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         }
         for(const [id,b] of built)if(!seen.has(id)){dispose(b.obj);built.delete(id);}
         // Doors: the same array object (odd jobs keep it), refilled.
-        doors.length=0;fountains.length=0;
-        for(const o of items){const b=built.get(o.id);if(!b)continue;if(b.door)doors.push(b.door);if(o.t==='fountain')fountains.push(b.obj.userData.anim);}
+        doors.length=0;
+        for(const o of items){const b=built.get(o.id);if(!b)continue;if(b.door)doors.push(b.door);}
         venues.reset(doors);
         facades=items.filter(o=>o.t==='building').map(o=>{
             const {obj,door}=built.get(o.id);
@@ -1554,11 +1562,7 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
         time+=dt;roadClock.value=time;followRuts();
         const far=!showAll&&Math.hypot(p.x-40,p.z-8)>240;root.visible=!far;
         if(far||showAll){act.hidden=true;doorNear=null;if(far)return;}
-        for(const f of fountains){
-            const pulse=1+.07*Math.sin(time*5.3);f.spray.scale.set(pulse,1+.1*Math.sin(time*3.7),pulse);
-            f.fall.scale.set(1,.96+.04*Math.sin(time*4.1),1);
-        }
-        mat.water.color.setHSL(.53,.38,.47+.02*Math.sin(time*1.7));
+        details.clock.value=time;
         if(showAll||venues.active){act.hidden=true;doorNear=null;return;}
         // The board button shows in front of any notice board.
         const near=boards.some(o=>{const fx=o.x+Math.sin(o.r)*1.2,fz=o.z+Math.cos(o.r)*1.2;return Math.hypot(p.x-fx,p.z-fz)<3.6;});
