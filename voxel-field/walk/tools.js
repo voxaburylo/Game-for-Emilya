@@ -31,6 +31,39 @@ const placeGardenSpade = (() => {
     };
 })();
 
+// Only the pose is re-timed. The seed, crop and soil still change at the
+// original job timestamps, independent of the resident's height.
+function gardenFruitHeight(job){
+    if(job.kind!=='harvest'||typeof gardenCrops==='undefined')return 0;
+    const crop=gardenCrops[job.crop];
+    if(!crop)return 0;
+    if(crop.habit==='bush')return .36*crop.size;
+    if(crop.habit==='stalk')return .54*crop.size;
+    if(job.crop==='cucumber'||job.crop==='peas')return .38*crop.size;
+    return 0;
+}
+function gardenWorkPhase(job,t){
+    const high=gardenFruitHeight(job);
+    if(!high)return t;
+    const smooth=THREE.MathUtils.smoothstep;
+    return (.34-.24*high)*smooth(t,0,.43)*(1-smooth(t,.54,.98));
+}
+function poseFieldPickup(actor,pick,dt,ground){
+    const t=pick.phase,obj=pick.s||pick,body=actor.body;
+    const smooth=THREE.MathUtils.smoothstep;
+    pick.entryYaw??=body.rotation.y;
+    const turn=pick.yaw-pick.entryYaw;
+    body.rotation.y=pick.entryYaw+Math.atan2(Math.sin(turn),Math.cos(turn))*smooth(t,0,.22);
+    const berry=pick.i!==undefined;
+    actor.play('harvest',24,dt,berry?.25*smooth(t,0,.4)*(1-smooth(t,.6,1)):t);
+    if(!Number.isFinite(obj.x)||!Number.isFinite(obj.z))return;
+    // Reach the near side of a bush rather than its trunk.
+    const edge=berry?.19:0;
+    const x=obj.x+edge*Math.sin(pick.yaw),z=obj.z+edge*Math.cos(pick.yaw);
+    fitGardenContacts(actor,{kind:'pickup',x,z,surface:ground(x,z),floor:body.position.y,
+        contactHeight:berry?.41:.056},t,ground);
+}
+
 function poseGardenSpade(person,spade,phase){
     // The soil sampler reads the blade in spade space. Keep the crossbar,
     // pivot and mesh in that same coordinate system for the shorter handle.
@@ -79,6 +112,24 @@ function poseGardenSpade(person,spade,phase){
     grip.l.reach(crossbar,across,lift,pole,weight);
     grip.l.close(curl);
     grip.r.close(curl);
+
+    // Верхняя кромка полотна измерена на garden-spade.glb. Подносим
+    // носок ботинка над выступом, нажимаем и снимаем до подъёма кома.
+    const smooth=THREE.MathUtils.smoothstep;
+    const press=smooth(phase,.345,.427)*(1-smooth(phase,.489,.59));
+    if(press>0){
+        const foot=joints.footr.getWorldPosition(new THREE.Vector3());
+        const step=spade.localToWorld(new THREE.Vector3(.070,.746,.004));
+        const ankle=body.worldToLocal(foot.clone()).y;
+        const up=new THREE.Vector3(0,1,0).applyQuaternion(body.quaternion);
+        const height=step.clone().sub(foot).dot(up)+ankle;
+        const target=step.addScaledVector(forward,-(small?.15:.125)*size)
+            .addScaledVector(up,ankle+Math.max(0,-height));
+        const delta=target.sub(foot).multiplyScalar(press)
+            .addScaledVector(up,.105*size*Math.sin(Math.PI*press));
+        const knee=forward.clone().addScaledVector(pole.set(1,0,0).applyQuaternion(body.quaternion),.34);
+        fitLimb(joints.thighr,joints.shinr,joints.footr,delta,knee);
+    }
 }
 
 // The world rod has a fixed crank. In the fishing scene the detailed
@@ -115,26 +166,32 @@ function poseFishingRod(actor,rod,equip){
 
 // The reel stays below the rod. The wrist follows its pitch and the other
 // hand moves from the rear grip to the moving crank, independently of roll.
+let fishingGripWork;
 function poseFishingGrip(actor,holder,knob,blend){
     if(!actor.grip)return;
-    const {grip}=actor,small=actor.model==='elina';
-    const v=(x,y,z)=>new THREE.Vector3(x,y,z).applyQuaternion(holder.quaternion);
-    const axis=v(0,1,0),approach=v(0,0,-1);
+    const {grip}=actor,small=actor.model==='elina',q=holder.quaternion;
+    fishingGripWork??=Array.from({length:7},()=>new THREE.Vector3());
+    const [axis,target,leftAxis,approach,centre,tmp,pole]=fishingGripWork;
+    axis.set(0,1,0).applyQuaternion(q);
     // Leave enough reach for the far side of the crank's orbit.
-    const centre=actor.joints.upperarml.getWorldPosition(new THREE.Vector3())
-        .lerp(actor.joints.upperarmr.getWorldPosition(new THREE.Vector3()),.5);
-    holder.position.lerp(centre,small?.14:.34).add(v(-.035,0,0));
-    const target=v(0,-.112,0).add(holder.position);
-    if(knob)target.lerp(knob.getWorldPosition(new THREE.Vector3()),blend);
-    const leftAxis=axis.clone().lerp(v(1,0,0),blend);
-    const shift=grip.l.assist(target,leftAxis,approach,new THREE.Vector3());
+    actor.joints.upperarml.getWorldPosition(centre).lerp(actor.joints.upperarmr.getWorldPosition(tmp),.5);
+    holder.position.lerp(centre,small?.14:.34).add(tmp.set(-.035,0,0).applyQuaternion(q));
+    target.copy(holder.position).addScaledVector(axis,-.112);
+    if(knob)target.lerp(knob.getWorldPosition(tmp),blend);
+    // Правая рука удерживает удочку. Левая меняет не только ось хвата,
+    // но и направление ладони, иначе кисть выворачивается при замахе.
+    leftAxis.set(blend,1-blend,0).applyQuaternion(q);
+    approach.set(2*(1-blend),.5*blend,-1).applyQuaternion(q);
+    grip.l.assist(target,leftAxis,approach,tmp);
     target.sub(holder.position);
-    holder.position.add(shift);
-    grip.r.reach(holder.position,axis,v(small?-2.5:-.82,0,-1),v(.65,-.65,-.8));
+    holder.position.add(tmp);
+    grip.r.reach(holder.position,axis,tmp.set(small?-2.5:-.82,0,-1).applyQuaternion(q),
+        pole.set(.65,-.65,-.8).applyQuaternion(q));
     grip.r.close();
     grip.r.point(holder.position);
-    grip.l.reach(target.add(holder.position),leftAxis,approach,v(-.65,small?-.6:-.3,-1));
-    grip.l.close(1,blend>.5);
+    grip.l.reach(target.add(holder.position),leftAxis,approach,pole.set(-.65,-.85,.18).applyQuaternion(q));
+    grip.l.close();
+    if(blend>0)grip.l.close(blend,true);
 }
 
 // The handle origin is the palm socket. The cutting edge faces local -Z.

@@ -20,6 +20,13 @@ from capture import SETUP, DEVICES, HERE, QuietServer, instrument
 # Injected into the test response only, immediately before the first frame.
 HOOK = """
 let gaitClock=0;
+window.faceReaction=kind=>{
+    if(kind)person.react(kind);
+    let skin;
+    person.body.traverse(m=>{if(m.geometry?.userData.portrait)skin=m;});
+    const weights=skin.morphTargetInfluences;
+    return {marker:crystal.visible,edited:!!person.morph,features:weights.slice(0,48),smile:weights[skin.morphTargetDictionary.smile]||0};
+};
 window.gaitStart=()=>{
     garden.resumeWalk();reset();
     const x=-17,z=29;
@@ -63,10 +70,16 @@ CAMERA = """
 """
 
 
+PORTRAIT = """
+    const p0=resident.position,h0=p0.y+person.height*.916;
+    detailCamera=[p0.x+.085,h0+.035,p0.z+.73,p0.x,h0,p0.z];
+"""
+
+
 def capture(browser, origin, args):
     source=instrument(args.root)
     assert source.count('if (detailCamera) {')==1 and source.count('frame(1000);')==1
-    script=source.replace('if (detailCamera) {', CAMERA+'if (detailCamera) {').replace('frame(1000);',HOOK+'frame(1000);')
+    script=source.replace('if (detailCamera) {', (PORTRAIT if args.portrait else CAMERA)+'if (detailCamera) {').replace('frame(1000);',HOOK+'frame(1000);')
     mobile=args.device!='pc'
     w,h,dpr=DEVICES[args.device]
     size=dict(width=w,height=h)
@@ -91,6 +104,9 @@ def capture(browser, origin, args):
         page.on('pageerror',lambda e:errors.append(str(e)))
         page.on('console',lambda m:errors.append(m.text[:400]) if m.type=='error' else None)
         page.add_init_script(SETUP.replace("'resident'",repr(args.model)))
+        if args.portrait:
+            look={'base':args.model,'shape':{'nose_width':.45,'cheeks':.35,'mouth_corners':.12}}
+            page.add_init_script("localStorage.setItem('riverside.look',JSON.stringify("+json.dumps(look)+"))")
         page.clock.set_fixed_time('2026-06-15T12:00:00Z')
         page.goto(origin+'/walk/?online=0',wait_until='domcontentloaded')
         page.wait_for_function("document.querySelector('#status').hidden || document.querySelector('#status button')")
@@ -114,6 +130,18 @@ def capture(browser, origin, args):
                     assert baseline[name][key]==frame[key],(name,key,baseline[name][key],frame[key])
 
         sample('stand',24)
+        if args.portrait:
+            initial=page.evaluate('faceReaction', 'smile')
+            assert initial['edited'] and any(initial['features'])
+            sample('smile',12)
+            held=page.evaluate('faceReaction',None)
+            sample('rest',66)
+            rest=page.evaluate('faceReaction',None)
+            (args.output/'face.json').write_text(json.dumps([initial,held,rest],indent=2))
+            assert initial['features']==held['features']==rest['features']
+            assert initial['smile']==rest['smile']==0 and held['smile']>.95,'Missing smile'
+            assert not any(r['marker'] for r in (initial,held,rest)),'Marker covers portrait'
+            return
         sample('walk',51,.67)
         if args.sequence:
             for i in range(1,15):
@@ -141,7 +169,10 @@ def main():
     ap.add_argument('--model',choices=['resident','mark','ilya','lina','elina'],default='mark')
     ap.add_argument('--sequence',action='store_true',help='Add 13 frames between walk and step-14 at simulated 15 Hz')
     ap.add_argument('--compare',type=Path,help='Verify the same scene, player trajectory and camera')
+    ap.add_argument('--portrait',action='store_true',help='Check a custom adult face before, during and after a smile')
     args=ap.parse_args()
+    if args.portrait and args.model=='elina':
+        ap.error('Elina uses a separate face rig')
     if args.compare and args.output.resolve()==args.compare.resolve():
         ap.error('Choose a separate directory for comparison')
     args.output.mkdir(parents=True,exist_ok=True)

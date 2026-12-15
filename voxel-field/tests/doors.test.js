@@ -44,6 +44,10 @@ test('Двери пропускают с обеих сторон, створки
         const model=item.obj.children[0],frame=model.children.find(m=>m.userData.fixed);
         const leaves=model.children.filter(m=>m.name==='door-leaf');
         assert.equal(leaves.length,item.wall.length,item.id);
+        if(leaves.length===2){
+            const pieces=leaves.map(leaf=>leaf.children.filter(m=>m.name!=='door-cutaway').length);
+            assert.ok(pieces[0]>0&&pieces[0]===pieces[1],item.id+' leaf parts '+pieces);
+        }
         ctx.loweredWalls=new Set(item.wall);
         f.update(.02);
         assert.ok(item.obj.visible&&!frame.visible);
@@ -55,7 +59,21 @@ test('Двери пропускают с обеих сторон, створки
         function approach(d,n){
             for(let i=0;i<n;i++)f.update(.025,{x:item.x+d,y:6,z:item.z});
         }
+        // The target must follow the actual metal hardware on both faces,
+        // including the second leaf of double and sliding doors.
+        function checkHandles(dir){
+            for(const leaf of leaves){
+                const at=motion.handle(new THREE.Vector3(),{x:item.x+dir,z:item.z-.2*leaf.userData.side},dir);
+                const handles=leaf.children.filter(o=>o.material.metalness===1);
+                const gap=Math.min(...handles.map(o=>{
+                    if(!o.geometry.boundingBox)o.geometry.computeBoundingBox();
+                    return o.geometry.boundingBox.distanceToPoint(o.worldToLocal(at.clone()));
+                }));
+                assert.ok(gap<.001,item.id+' handle offset '+gap);
+            }
+        }
         for(const dir of [-1,1]){
+            checkHandles(dir);
             approach(dir*1.45,5);
             assert.ok(motion.open);
             assert.ok(leaves.every(m=>Math.abs(m.rotation.y)<1.5&&Math.abs(m.position.z)<.17));
@@ -64,6 +82,7 @@ test('Двери пропускают с обеих сторон, створки
             const open=()=>leaves.every(m=>item.id==='door_barn'||item.id==='door_sliding_glass'?
                 Math.abs(m.position.x)>.84:Math.abs(m.rotation.y+dir*m.userData.side*Math.PI/2)<.001);
             assert.ok(open(),item.id);
+            checkHandles(dir);
             motion.toggle({x:item.x,y:6,z:0});
             approach(0,50);
             assert.ok(open());
@@ -174,3 +193,88 @@ test('Меню дивана не предлагает телевизор скр�
     sofa.obj.visible=false;acts.update(.02);assert.ok(menu.removed);
 });
 
+
+test('Длинная лестница поддерживает шаг по всем 13 ступеням. По бокам остаются перила',async()=>{
+    const {ctx,records,earth}=setup();
+    const data=[{id:'stair_white',x:0,z:0,y:8,rot:Math.PI/2,paid:true}];
+    records.set(storage,JSON.stringify(data));
+    const three={...THREE,GLTFLoader:class{},TextureLoader:class{load(){return new THREE.Texture();}}};
+    const f=ctx.createFurniture(three,new THREE.Scene(),{menu:el(),earth,cottage:{},floorAt:()=>8});
+    await f.ready;
+    const stairs=f.steps(),out=[];
+    f.solids(-4,-4,4,4,out);
+    const body=ctx.createBodyPhysics({floor:()=>8,steps:f.steps});
+    const heights=Array.from({length:13},(_,i)=>body.support(-1.6+(i+.5)*3.2/13,0));
+    console.log('stair supports',heights,'obstacles',out.length);
+    assert.equal(stairs.length,1);
+    for(let i=0;i<13;i++)assert.ok(Math.abs(heights[i]-8-(i+1)*.2)<.006);
+    vm.runInContext(fs.readFileSync(path.join(WALK,'collision.js'),'utf8'),ctx);
+    const collision=ctx.createCollision();
+    collision.add(f.solids);
+    for(let x=-1.7;x<1.8;x+=.1)assert.ok(collision.free(x,0),'free centre '+x);
+    assert.ok(!collision.free(.35,.47));
+    assert.ok(collision.free(0,1.3));
+    assert.deepEqual(JSON.parse(records.get(storage)),data);
+});
+
+test('Дверная ручка следует за створкой, ладонь касается её перед проходом и отпускает',async()=>{
+    const {ctx,records,earth}=setup();
+    const data=[{id:'door_white_panel',x:0,z:0,y:0,rot:0,wall:['x:0,0'],paid:true}];
+    records.set(storage,JSON.stringify(data));
+    earth.walls.set('x:0,0',{deck:0});
+    const three={...THREE,GLTFLoader:class{},TextureLoader:class{load(){return new THREE.Texture();}}};
+    const f=ctx.createFurniture(three,new THREE.Scene(),{menu:el(),earth,cottage:{},floorAt:()=>0});
+    await f.ready;
+    const file=path.join(WALK,'interaction-motion.js');
+    if(fs.existsSync(file))vm.runInContext(fs.readFileSync(file,'utf8'),ctx);
+    const {context:c}=require('../tools/actor-harness');
+    for(const model of ['mark','elina']){
+        const a=await c.loadForestActor('resident',1.76,model),p=a.body.position;
+        const door=f.door(f.items[0]);
+        const gait=c.createResidentGait(a,{support:()=>0});
+        const hand=ctx.createDoorContact?.(THREE,a,{clearInteraction:()=>true});
+        for(const sign of [1,-1]){
+            a.body.rotation.y=sign>0?0:Math.PI;
+            let best=Infinity,touch=-1;
+            for(let i=0;i<=105;i++){
+                p.set(0,0,(1.42-.021*i)*sign);
+                gait.update(1/60,1.26);
+                hand?.begin(true);
+                f.update(1/60,p,null,null,hand);
+                hand?.finish();
+                if(door.progress>.52)continue;
+                const at=new THREE.Vector3(.304,1,.075*sign);
+                if(door.handle)door.handle(at,p,sign);
+                const gap=Math.min(...[a.grip.l,a.grip.r].map(g=>g.point(new THREE.Vector3()).distanceTo(at)));
+                if(gap<best){best=gap;touch=i;}
+            }
+            console.log(model,sign,'door contact',best,'frame',touch);
+            assert.ok(best<.047,'palm to handle '+best);
+            assert.ok(door.progress>.98);
+            assert.ok(!hand.holding);
+            for(let i=0;i<40;i++)f.update(.04,{x:0,y:0,z:-sign*4});
+            assert.equal(door.progress,0);
+        }
+    }
+});
+
+test('При переходе между этажами рука тянется к ручке только у видимой двери',async()=>{
+    const {ctx,f,level}=await splitRoom([{id:'door_white_panel',x:0,z:-.5,y:12,rot:0,wall:['x:0,0']}]);
+    vm.runInContext(fs.readFileSync(path.join(WALK,'roof.js'),'utf8'),ctx);
+    const item=f.items[0],leaf=item.obj.getObjectByName('door-leaf'),panel=leaf.children[0];
+    const original=panel.material,upper={walls:new Set(),hidden:new Set()};
+    const transition={lower:level,upper,alpha:.4};
+    let reached=0;
+    const hand={aim(){reached++;return .5;}},p={x:0,y:12,z:-.1};
+    f.update(.03,p,level,null,hand);
+    assert.equal(reached,0);
+    f.update(.03,p,upper,transition,hand);
+    assert.equal(reached,1);
+    assert.ok(f.door(item).open);
+    assert.notEqual(panel.material,original);
+    assert.equal(panel.material.opacity,.4);
+    f.update(.03,p,level,null,hand);
+    assert.equal(reached,1);
+    assert.equal(panel.material,original);
+    assert.equal(item.obj.visible,false);
+});

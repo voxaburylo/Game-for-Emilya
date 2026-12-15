@@ -445,7 +445,7 @@ function createWildlife(world,surface){
     // Насколько близко зверь подпускает человека прямо сейчас.
     // Если стоять спокойно, звери подпускают гораздо ближе, а любопытные подходят сами.
     function fearRadius(a,running,still){
-        if(a.tamed||!a.spec.fear)return 0;
+        if(a.tamed||!a.spec.fear||a.offering?.())return 0;
         const trust=Math.min(1,a.trust/(a.kind.maxTrust||100));
         return a.spec.fear*(1-trust*.85)*(running?1.6:still?.42:1)*(1.25-a.bold*.5)*(1+a.wary*.03);
     }
@@ -531,6 +531,13 @@ function createWildlife(world,surface){
             if(obstacles&&(a.placed-=dt)<=0){a.placed=1;if(obstacles.blocked(a.x,a.z,a.spec.body))place(a,a.x,a.z,1);}
             const s=a.spec,moving=a.mood==='walk'||a.mood==='run';
             const yielding=giveWay(a,obstacles?.traffic?.(a.x,a.z,s.body+.14),dt);
+            // A nearby invitation lasts until contact or cancellation. Traffic,
+            // a predator or an alarm still takes priority over the invitation.
+            if(a.offering&&!a.offering())a.offering=null;
+            if(a.offering&&!yielding&&!a.alert&&!a.alarm){
+                a.goal=null;a.velocity=0;a.lookAt=person;a.wait=Math.max(.4,a.wait);
+                if(a.mood!=='browse')a.mood='idle';
+            }
             // трюк по команде: лошадь взбрыкивает, остальные кружатся на месте
             if(a.trickLeft>0){
                 a.trickLeft-=dt;a.goal=null;a.velocity=0;a.bank=a.lead=0;a.lastYaw=undefined;

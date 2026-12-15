@@ -179,14 +179,48 @@ function refineResident(scene,id){
 }
 
 
+// Brush the two side-swept styles away from the eye, once at load time.
+// The same field acts on both sides of a UV seam. No triangles or bones
+// are added, so the editor and the near/far index buffers still agree.
+function sweepForelock(g,id,eye){
+    if(g.userData.swept)return;
+    const long=id==='lina',smooth=THREE.MathUtils.smoothstep;
+    const {position:p,normal:n}=g.attributes;
+    const dx=long?-.020:-.006,dy=long?.040:.024,dz=long?-.006:-.002;
+    function amount(x,y,z){
+        return smooth(z,-.047,.001)*smooth(x,-.093,-.018)*(1-smooth(x,.001,.054))*
+            smooth(y,-.122,-.035)*(1-smooth(y,-.011,.093));
+    }
+    const normal=new THREE.Vector3(),gradient=new THREE.Vector3();
+    for(let i=0;i<p.count;i++){
+        const x=p.getX(i),y=p.getY(i)-eye.y,z=p.getZ(i)-eye.z;
+        const weight=amount(x,y,z);
+        if(!weight)continue;
+        p.setXYZ(i,x+dx*weight,p.getY(i)+dy*weight,p.getZ(i)+dz*weight);
+        // Inverse transpose of I + displacement * gradient^T.
+        const e=.0001;
+        gradient.set(amount(x+e,y,z)-amount(x-e,y,z),amount(x,y+e,z)-amount(x,y-e,z),
+            amount(x,y,z+e)-amount(x,y,z-e)).multiplyScalar(.5/e);
+        normal.fromBufferAttribute(n,i);
+        const det=1+gradient.x*dx+gradient.y*dy+gradient.z*dz;
+        normal.addScaledVector(gradient,-(normal.x*dx+normal.y*dy+normal.z*dz)/Math.max(.12,det)).normalize();
+        n.setXYZ(i,normal.x,normal.y,normal.z);
+    }
+    g.computeBoundingSphere();g.computeBoundingBox();g.userData.swept=true;
+}
+
 // Keep the tint and shape uniforms shared with the editor. Only isolate
 // the transparent brow/lash cards from the opaque atlas material.
 function finishResidentCards(scene){
+    let portrait,hair,eyes;
     scene.traverse(mesh=>{
         if(!mesh.isSkinnedMesh||mesh.material.transparent)return;
         const uv=mesh.geometry.attributes.uv;
         if(!uv)return;
         const u=uv.getX(0)*2048,v=uv.getY(0)*2048;
+        if(mesh.geometry.userData.portrait)portrait=mesh.geometry.userData.portrait;
+        if(mesh.geometry.userData.irisTile)eyes=mesh.geometry;
+        if(u<1024&&v>=1024)hair=mesh.geometry;
         if(!((u>1495&&u<1590&&v>1024&&v<1080)||(u>1024&&u<1425&&v>1472&&v<1873)))return;
         const base=mesh.material,m=mesh.material=base.clone();
         m.onBeforeCompile=base.onBeforeCompile;
@@ -194,6 +228,12 @@ function finishResidentCards(scene){
         m.transparent=true;m.alphaTest=.025;m.depthWrite=false;
         m.forceSinglePass=true;m.opacity=u<1425?.83:.53;
     });
+    if(eyes&&hair&&(portrait==='ilya'||portrait==='lina')){
+        if(!eyes.boundingBox)eyes.computeBoundingBox();
+        const center=eyes.boundingBox.getCenter(new THREE.Vector3());
+        center.z=eyes.boundingBox.max.z;
+        sweepForelock(hair,portrait,center);
+    }
 }
 
 // The high-detail scalp nearly touches the parting where the two locks
@@ -277,8 +317,8 @@ const residentProfiles={
     // The hairline follows a quadratic in the rotated head UV island.
     resident:{planes:[1.4,1.0,-.45,1.7,1.6],iris:0x915b33,fringe:[788,0,.011],roughness:.65},
     mark:{planes:[2.0,1.4,.35,2.3,1.1],iris:0x59321e,fringe:[809,0,.006],roughness:.87},
-    lina:{planes:[1.7,1.2,1.3,1.25,1.75],iris:0x596d66,fringe:[869,-1.35,-.007],roughness:.66},
-    ilya:{planes:[1.25,.7,-.6,2.6,.85],iris:0x556d7b,fringe:[855,-.82,-.016],roughness:.68}
+    lina:{planes:[1.7,1.2,1.3,1.25,1.75],iris:0x596d66,fringe:[820,-.90,-.008],roughness:.66},
+    ilya:{planes:[1.25,.7,-.6,2.6,.85],iris:0x556d7b,fringe:[825,-.57,-.010],roughness:.68}
 };
 function sculptPortrait(p,n,size,id,scale,eyeY,eyeZ){
     const profile=residentProfiles[id];
@@ -355,7 +395,7 @@ function lightResidentFace(scene){
     }
     const profile=residentProfiles[skin.geometry.userData.portrait]||residentProfiles.resident;
     const mat=skin.material,previous=mat.onBeforeCompile,key=mat.customProgramCacheKey();
-    mat.customProgramCacheKey=()=>key+'-resident-surface-3';
+    mat.customProgramCacheKey=()=>key+'-resident-surface-4';
     mat.onBeforeCompile=function(shader,renderer){
         previous.call(this,shader,renderer);
         shader.uniforms.browShade={get value(){return strands?.visible?1:0;}};
@@ -443,21 +483,26 @@ function lightResidentFace(scene){
                 vec2 centre=st.x<.5?vec2(.292,.710):vec2(.708,.298);
                 vec2 q=(st-centre)*8.7;
                 float r=length(q);
-                float iris=1.-smoothstep(.92,1.06,r);
-                float pigment=smoothstep(.365,.49,r)*(1.-smoothstep(.64,1.,r));
+                // Use the pixel footprint from before the material branch.
+                // Subpixel eyes have a softer edge and lose the small glint.
+                float pixel=clamp(max(footprint.x,footprint.y)*.022,.035,.55);
+                float iris=1.-smoothstep(.98-pixel,1.+pixel,r);
+                float pigment=smoothstep(.37-pixel*.42,.47+pixel*.42,r)*(1.-smoothstep(.72,1.,r));
                 float shadow=1.-smoothstep(-.48,.20,q.y);
                 float lightness=clamp(dot(outgoingLight,vec3(.3,.55,.15))/
                     max(.01,dot(diffuseColor.rgb,vec3(.3,.55,.15))),.25,1.55);
                 vec3 tint=mix(diffuseColor.rgb,irisColor,stockIris);
                 // Softer sclera under the upper lid and a darker limbal ring.
                 float radial=residentGrain(floor(q/max(.01,r)*52.));
-                vec3 fibers=tint*(.44+.77*smoothstep(-.25,.73,q.y)+radial*.69*closeDetail);
+                vec3 fibers=tint*(.62+.85*smoothstep(-.25,.73,q.y)+radial*.54*closeDetail);
                 vec3 pupil=vec3(.007,.004,.003)+tint*.05;
                 vec3 eye=mix(pupil,fibers,pigment);
-                outgoingLight=mix(outgoingLight*vec3(.84,.79,.76),eye*lightness,iris)*(1.-.50*shadow);
+                outgoingLight=mix(outgoingLight*vec3(.92,.89,.85),eye*lightness,iris)*(1.-.43*shadow);
                 vec3 viewDir=normalize(vViewPosition);
                 float glint=clamp(dot(normal,normalize(viewDir+vec3(-.31,.23,.94))),0.,1.);
-                outgoingLight+=vec3(.94,.98,1.)*(.92*pow(glint,1200.)+.03*pow(glint,39.));
+                float daylight=smoothstep(.25,.93,lightness);
+                float sparkle=1.-smoothstep(.18,.55,pixel);
+                outgoingLight+=vec3(.94,.98,1.)*daylight*(sparkle*1.22*pow(glint,680.)+.051*pow(glint,28.));
             }
             #include <opaque_fragment>
         `);
