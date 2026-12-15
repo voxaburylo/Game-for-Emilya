@@ -1549,7 +1549,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
                 focusGoal=null;const v=dt*(5+4*buildZoom)*(keys.has('ShiftLeft')||keys.has('ShiftRight')?2:1),sy=Math.sin(yaw),cy=Math.cos(yaw);
                 camFocus.x=clamp(camFocus.x+(sy*fw-cy*rt)*v,-field.limit,field.limit);
                 camFocus.z=clamp(camFocus.z+(cy*fw+sy*rt)*v,-field.limit,field.limit);
-                camFocus.y=floor(camFocus.x,camFocus.z);
+                camFocus.y=buildFocusHeight();
             }
         }
     }
@@ -1599,7 +1599,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const building=globalThis.roofAway||!document.querySelector('#landscape-menu').hidden||document.querySelector('#build-bar')?.hidden===false||panelOpen();
         const p=building&&freeCam?camFocus:resident.position;
         const disabled=!!(tractor.driving||ride.riding||globalThis.FishingGame?.open_);
-        let level=levels.update(p,building,disabled);
+        let level=levels.update(p,building,disabled,resident.position);
         const home=level?.home;
         const hasRoof=!!(building&&home&&roofs.hasFor(home));
         const roofMode=buildPick==='roof'&&levels.focus&&hasRoof;
@@ -1785,12 +1785,18 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const {x,z}=level,span=Math.max(maxX-minX,maxZ-minZ)+4;
         return {center:new THREE.Vector3(x,floor(x,z),z),zoom:clamp(span/7,1.3,3.4)};
     }
+    function buildFocusHeight(){
+        const {x,z}=camFocus,cell=earth.foundationAt(x,z);
+        // Keep the pan/zoom plane on the chosen storey over another slab.
+        if(currentLevel?.home.has(cell)&&!currentLevel.cells.has(cell))return currentLevel.y;
+        return cell?.deck??floor(x,z);
+    }
     function panBy(dx,dy){
         const k=18*buildZoom*Math.tan(camera.fov*Math.PI/360)/Math.max(1,canvas.clientHeight);
         const c=Math.cos(yaw),s=Math.sin(yaw);
         camFocus.x=clamp(camFocus.x+(dx*c+dy*s/Math.max(.3,Math.sin(pitch)))*k,-field.limit,field.limit);
         camFocus.z=clamp(camFocus.z+(-dx*s+dy*c/Math.max(.3,Math.sin(pitch)))*k,-field.limit,field.limit);
-        camFocus.y=floor(camFocus.x,camFocus.z);
+        camFocus.y=buildFocusHeight();
     }
     function adjustZoom(factor,e){
         if(freeCam){
@@ -1798,7 +1804,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             // колесо мыши: приближаем к тому месту, на которое смотрит курсор
             const k=buildZoom/was,pt=e&&e.clientX!==undefined&&k!==1?fieldPoint(e):null;
             if(pt&&Math.hypot(pt.x-camFocus.x,pt.z-camFocus.z)<40){focusGoal=null;
-                camFocus.x=clamp(pt.x+(camFocus.x-pt.x)*k,-field.limit,field.limit);camFocus.z=clamp(pt.z+(camFocus.z-pt.z)*k,-field.limit,field.limit);camFocus.y=floor(camFocus.x,camFocus.z);}
+                camFocus.x=clamp(pt.x+(camFocus.x-pt.x)*k,-field.limit,field.limit);camFocus.z=clamp(pt.z+(camFocus.z-pt.z)*k,-field.limit,field.limit);camFocus.y=buildFocusHeight();}
         }
         else if(fishing.cast)fishZoom=clamp(fishZoom*factor,.64,1.5);
         else zoomScale=clamp(zoomScale*factor,.38,1.85);
@@ -2235,7 +2241,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(freeCam&&(f||h)){
             camFocus.x=clamp(camFocus.x+p.x-oldX,-field.limit,field.limit);
             camFocus.z=clamp(camFocus.z+p.z-oldZ,-field.limit,field.limit);
-            camFocus.y=floor(camFocus.x,camFocus.z);
+            camFocus.y=buildFocusHeight();
         }
         // Пока выбираем участок в районе, лес и земля подгружаются вокруг того места.
         const fc=freeCam?camFocus:p,pf=homePicker.focus()||fc;
