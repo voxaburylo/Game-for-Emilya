@@ -219,7 +219,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
             sprite.userData.text=text+color;const x=canvas.getContext('2d');x.clearRect(0,0,512,128);
             x.font='600 40px system-ui,sans-serif';const w=Math.min(500,x.measureText(text).width+48);
             x.fillStyle=color;x.beginPath();x.roundRect((512-w)/2,20,w,88,40);x.fill();
-            x.fillStyle='#fff';x.textAlign='center';x.textBaseline='middle';x.fillText(text,256,66,470);tex.needsUpdate=true;
+            x.fillStyle='#fff';x.textAlign='center';x.textBaseline='middle';x.fillText(text,256,65,w-40);tex.needsUpdate=true;
         };
         return sprite;
     }

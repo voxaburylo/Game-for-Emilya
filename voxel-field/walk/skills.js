@@ -143,8 +143,13 @@ const Skills=(()=>{
         const s=skillBook[id];
         celebrateText('🎉 '+s.name+': уровень '+lvl+'!',s.icon+' Теперь '+s.perk(lvl)+'.');
     }
+    const pictures={fishing:'tackle',garden:'garden',cooking:'dish',build:'house',wood:'axe',
+        animals:'paw',trade:'coins',social:'heart',sport:'ball_game'};
+    let active='fishing';
     function render(){
         if(!list)return;
+        const detail=panel.querySelector('.lead');
+        const restore=list.contains(document.activeElement);
         list.replaceChildren(...Object.entries(skillBook).map(([id,s])=>{
             const p=progress(id),top=p.level>=skillMax;
             const bar=make('div',{className:'bar'},make('span'));
@@ -153,9 +158,21 @@ const Skills=(()=>{
             bar.setAttribute('aria-valuemin','0');bar.setAttribute('aria-valuemax',String(top?1:p.need));bar.setAttribute('aria-valuenow',String(top?1:p.have));
             const now=p.level>1?make('strong',{textContent:'Сейчас: '+s.perk(p.level)+'. '}):make('strong',{textContent:s.how+' '});
             const next=top?'Высший уровень! 🏆':'До уровня '+(p.level+1)+': '+(p.need-p.have)+' опыта.';
-            return make('li',{},make('i',{ariaHidden:'true',textContent:s.icon}),make('b',{textContent:s.name}),
-                make('em',{textContent:'Ур. '+p.level}),bar,make('small',{},now,next));
+            const img=make('img',{src:'../ui/toys/'+pictures[id]+'.webp',alt:''});
+            const b=make('button',{type:'button'},img,make('b',{textContent:s.name}),
+                make('span',{textContent:'Ур. '+p.level}),bar);
+            b.dataset.skill=id;
+            const select=()=>{
+                active=id;
+                list.querySelector('[aria-pressed=true]')?.setAttribute('aria-pressed','false');
+                b.setAttribute('aria-pressed','true');
+                detail.replaceChildren(now,next);
+            };
+            b.setAttribute('aria-pressed','false');b.onclick=select;
+            if(active===id)select();
+            return make('li',{},b);
         }));
+        if(restore)list.querySelector('[aria-pressed=true]')?.focus({preventScroll:true});
     }
     function open(){
         if(!panel){
@@ -163,13 +180,13 @@ const Skills=(()=>{
             list=make('ul');
             panel=make('section',{id:'skills-panel',className:'ui-panel',hidden:true},
                 make('div',{className:'head'},make('h2',{className:'ui-title',textContent:'Навыки'}),close),
-                make('p',{className:'lead',textContent:'Чем чаще делаешь дело, тем лучше оно получается. Каждый новый уровень даёт награду.'}),list);
+                make('p',{className:'lead',ariaLive:'polite'}),list);
             panel.setAttribute('aria-label','Навыки');
             document.body.append(panel);
             addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden)hide();});
             addEventListener('pointerdown',e=>{if(!panel.hidden&&!panel.contains(e.target)&&!e.target.closest('#skills-open,#menu-skills'))hide();},true);
         }
-        render();panel.hidden=false;
+        render();panel.hidden=false;panel.scrollTop=0;panel.querySelector('.ui-icon-btn').focus();
         document.getElementById('life-menu')?.removeAttribute('open');
     }
     function hide(){if(panel)panel.hidden=true;}

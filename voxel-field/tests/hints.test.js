@@ -26,3 +26,32 @@ test('первые два показа подсказки при поврежд�
         assert.equal(JSON.parse(saved)[hint.textContent],2);
     }
 });
+
+test('меню, свёрнутая вкладка и чтение с клавиатуры не съедают время подсказки',()=>{
+    let time=0,task,menu=false,focused=false,visible=true;
+    const hint={hidden:false,textContent:'Проведи пальцем.',matches:()=>focused};
+    const document={hidden:false,body:{classList:{contains:()=>false}},
+        getElementById:id=>id==='hint'?hint:null,
+        querySelector:s=>menu&&s.includes('#life-menu')?{}:null};
+    const ctx={document,MutationObserver:class {observe(){}},
+        localStorage:{getItem:()=>null,setItem(){}},
+        getComputedStyle:()=>({display:'block',visibility:visible?'visible':'hidden'}),
+        setTimeout(fn,ms){task={fn,at:time+ms};return 1;},clearTimeout(){task=null;}};
+    function advance(ms){
+        const end=time+ms;
+        while(task&&task.at<=end){
+            const {fn,at}=task;task=null;time=at;fn();
+        }
+        time=end;
+    }
+    vm.runInNewContext(source,ctx);
+    advance(1000);menu=true;advance(12000);
+    assert.equal(hint.hidden,false,'меню открыто');
+    menu=false;document.hidden=true;advance(12000);
+    document.hidden=false;visible=false;advance(12000);
+    visible=true;focused=true;advance(12000);
+    focused=false;advance(3000);
+    assert.equal(hint.hidden,false,'ещё есть время дочитать');
+    advance(1000);assert.equal(hint.hidden,true);
+    assert.equal(task,null);
+});

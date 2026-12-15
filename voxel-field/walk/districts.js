@@ -69,7 +69,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
     const chip=document.createElement('button');chip.type='button';chip.id='district-chip';document.body.append(chip);
     const dlg=document.createElement('dialog');dlg.id='district-map';dlg.setAttribute('aria-label','Карта районов');
     dlg.innerHTML=`<header><h2>Карта районов</h2><button type="button" class="dm-me">Где я</button><button type="button" class="dm-close" aria-label="Закрыть">×</button></header>
-<div class="dm-view"><div class="dm-labels"></div><div class="dm-hint">Тяни — смотреть · два пальца или колёсико — приблизить · нажми — выбрать место</div></div>
+<div class="dm-view"><div class="dm-labels"></div><div class="dm-hint">Веди пальцем по карте. Раздвинь два пальца, чтобы приблизить.</div></div>
 <aside><div class="dm-pick"></div><h3 class="dm-ph">Игроки онлайн</h3><div class="dm-people" style="display:contents"></div><h3>Районы</h3><div class="dm-list" style="display:contents"></div></aside>`;
     document.body.append(dlg);
     const view=dlg.querySelector('.dm-view'),labels=dlg.querySelector('.dm-labels');

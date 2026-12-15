@@ -41,7 +41,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         const c=document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d');
         g.font='600 30px system-ui';const w=Math.min(250,g.measureText(text).width+28);
         g.fillStyle='rgba(251,250,245,.92)';g.beginPath();g.roundRect((256-w)/2,10,w,44,22);g.fill();
-        g.fillStyle='#24302a';g.textAlign='center';g.textBaseline='middle';g.fillText(text,128,33);
+        g.fillStyle='#193e33';g.textAlign='center';g.textBaseline='middle';g.fillText(text,128,32,w-20);
         const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false,transparent:true}));
         s.scale.set(1.2,.3,1);s.renderOrder=10;return s;
     }
@@ -74,6 +74,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             }
         }
         if(o.tag&&o.name!==msg.name){scene.remove(o.tag);o.tag=nameTag(msg.name);scene.add(o.tag);}
+        o.canTalk=msg.social===1;
         o.uid=typeof msg.uid==='string'&&/^[0-9a-f-]{36}$/.test(msg.uid)?msg.uid:null;
         const now=performance.now(),interval=(now-o.seen)/1000,anim=msg.anim||'idle';
         // Высота из пакета относится к концу отрезка. Пол берём под каждым
@@ -167,6 +168,11 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
 
     // ---------- connection ----------
     const channel=client.channel('room:'+room,{config:{broadcast:{self:false},presence:{key:id}}});
+    let onTalk;
+    channel.on('broadcast',{event:'social'},({payload})=>{
+        if(payload?.to===id&&payload.from!==id&&typeof payload.from==='string'&&others.get(payload.from)?.canTalk)
+            onTalk?.(payload.from,payload);
+    });
     channel.on('broadcast',{event:'pos'},({payload})=>remote(payload));
     channel.on('broadcast',{event:'house'},()=>{pull().catch(()=>{});});
     channel.on('presence',{event:'leave'},({key})=>drop(key));
@@ -187,7 +193,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         const now=performance.now();
         if(online&&now-lastSend>120){
             const s=self();
-            const msg={id,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,uid:me||undefined,name:(typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names[s.model]||'Гость',fam:(typeof Family!=='undefined'&&Family.surname)||undefined};
+            const msg={id,social:1,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,uid:me||undefined,name:(typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names[s.model]||'Гость',fam:(typeof Family!=='undefined'&&Family.surname)||undefined};
             const key=msg.x+','+msg.z+','+msg.yaw+','+msg.anim;
             if(key!==lastSent||now-lastSend>1500){
                 // Своя внешность уходит с каждым редким сообщением, чтобы её увидели и те, кто зашёл позже.
@@ -231,6 +237,18 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     });
     const people=()=>[...others.values()].map(o=>({name:o.name||'Гость',uid:o.uid,friend:!!(o.uid&&friendsApi?.isFriend(o.uid)),x:o.x,z:o.z}));
     window.riversidePeople=people;   // for «Карта мира» (frontier.js)
-    return {update,get online(){return online;},get players(){return others.size+1;},
+    function socialTargets(){
+        const list=[];
+        if(online)for(const [pid,o] of others){
+            if(!o.actor||performance.now()-o.seen>4000)continue;
+            list.push({id:'net:'+pid,pid,canTalk:o.canTalk,name:o.name,model:o.model,
+                actor:o.actor,body:o.actor.body,height:o.actor.height});
+        }
+        return list;
+    }
+    function sendSocial(to,msg){
+        if(online&&others.get(to)?.canTalk)channel.send({type:'broadcast',event:'social',payload:{...msg,to,from:id}});
+    }
+    return {update,socialTargets,sendSocial,onSocial(fn){onTalk=fn;},get online(){return online;},get players(){return others.size+1;},
         get people(){return people();},get friendIds(){return friendsApi?.friendIds||new Set();}};
 }

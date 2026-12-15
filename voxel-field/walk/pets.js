@@ -185,7 +185,17 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
         g.fillStyle='#fffbf2e6';g.beginPath();g.arc(64,60,48,0,Math.PI*2);g.fill();
         g.beginPath();g.moveTo(52,104);g.lineTo(76,104);g.lineTo(64,122);g.fill();
         g.font='56px "Apple Color Emoji","Segoe UI Emoji","Noto Color Emoji",sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText(text,64,64);
-        const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;badgeCache.set(text,t);return t;
+        const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;badgeCache.set(text,t);
+        // One texture per need, shared by all pets. Keep the glyph until the image loads.
+        const icon={'❓':'help','💤':'sleep','😴':'sleep','❤️':'heart','🍖':'food','🎾':'ball_game','🤒':'ambulance'}[text];
+        if(icon&&globalThis.WalkPanels){
+            const img=WalkPanels.picture(icon);
+            img.onload=()=>{
+                g.fillStyle='#fffaf0';g.beginPath();g.arc(64,60,48,0,Math.PI*2);g.fill();
+                g.drawImage(img,24,20,80,80);t.needsUpdate=true;
+            };
+        }
+        return t;
     }
     function setBadge(p,text){
         if(p.badgeText===text)return;p.badgeText=text;
@@ -452,7 +462,7 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
 ${p.lost?`<button data-pet="find" class="go" ${near?'':'disabled'}>🐾 Нашёл! Идём</button>`:p.mode==='follow'?'<button data-pet="home" class="go">🏠 Иди домой</button>':'<button data-pet="follow" class="go">🐾 Идём со мной</button>'}
 ${p.mode==='follow'&&!p.lost?'<button data-pet="stay">✋ Жди здесь</button>':''}
 </div>
-<p class="tip">${p.lost?'Подойди к питомцу поближе или позвони в полицию (телефон).':food?'':'Корм кончился. Купи в телефоне → «Зоомагазин». '}${!p.lost&&(!bowls||!beds)?'В каталоге мебели, вкладка «Домашние звери», есть '+(!bowls?'миска':'')+(!bowls&&!beds?' и ':'')+(!beds?'лежанка':'')+'.':''}${!near&&!p.lost?' Подойди ближе, чтобы поиграть или погладить.':''}</p>`;
+<p class="tip">${p.lost?'Подойди к питомцу поближе или позвони в полицию (телефон).':food?'':'Корм кончился. Открой «Телефон» → «Питомцы» и купи корм. '}${!p.lost&&(!bowls||!beds)?'В каталоге мебели, вкладка «Домашние звери», есть '+(!bowls?'миска':'')+(!bowls&&!beds?' и ':'')+(!beds?'лежанка':'')+'.':''}${!near&&!p.lost?' Подойди ближе, чтобы поиграть или погладить.':''}</p>`;
         if(panel.dataset.html!==html){panel.dataset.html=html;panel.innerHTML=html;}
     }
     const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -541,7 +551,17 @@ ${p.mode==='follow'&&!p.lost?'<button data-pet="stay">✋ Жди здесь</but
     setTimeout(attachShop,0);
     shop.onclick=e=>{
         const k=e.target.closest('[data-shop]')?.dataset.shop;if(!k)return;
-        if(k==='food'){if(pay(petRules.foodPrice)){food+=petRules.foodPack;dirty=true;message('🍖 Куплено '+petRules.foodPack+' пакетов корма. Всего: '+food+'.');renderShop();}return;}
+        if(k==='food'){
+            globalThis.confirmItem({label:'Корм для питомца',image:'../ui/toys/food.webp',
+                detail:'Пакетов в наборе · '+petRules.foodPack,action:'Купить за ₵ '+petRules.foodPrice,
+                run:()=>{
+                    if(pay(petRules.foodPrice)){
+                        food+=petRules.foodPack;dirty=true;
+                        message('🍖 Куплено '+petRules.foodPack+' пакетов корма. Всего: '+food+'.');renderShop();
+                    }
+                }});
+            return;
+        }
         if(pets.length>=petRules.max){message('Пока можно держать не больше '+petRules.max+' питомцев.');return;}
         const K=petKinds[k];if(earth.family.coins<K.price){message('Не хватает ₵ '+(K.price-earth.family.coins)+'.');return;}
         document.getElementById('sale-phone')?.close?.();

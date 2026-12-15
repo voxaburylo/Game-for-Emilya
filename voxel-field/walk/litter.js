@@ -172,9 +172,7 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,pickupRoute
         for(const [u,v,r] of [[-2.6,-1.5,2.2],[1.9,-1.9,1.5],[4.2,-2.6,.45],[4.4,-1.2,.45],[-.6,-3.2,.5],[4.3,2.2,.9]])solids.push({u,v,r});
         // Табличка у ворот.
         const c=document.createElement('canvas');c.width=512;c.height=256;const g=c.getContext('2d');
-        g.fillStyle='#e9e2cf';g.fillRect(0,0,512,256);g.strokeStyle='#5b4a35';g.lineWidth=14;g.strokeRect(7,7,498,242);
-        g.fillStyle='#2d3a2e';g.textAlign='center';g.font='bold 92px system-ui,sans-serif';g.fillText('СВАЛКА',256,118);
-        g.font='34px system-ui,sans-serif';g.fillText('Принесли мусор? Сдайте здесь',256,190);
+        WalkSigns.board(g,'bin','Свалка',['Сдай мусор здесь']);
         const st2=new THREE.CanvasTexture(c);st2.colorSpace=THREE.SRGBColorSpace;
         const sw=toWorld(-2.6,D.d/2+.4),sign=new THREE.Group();
         const board=new THREE.Mesh(new THREE.BoxGeometry(1.7,.85,.05),[wood,wood,wood,wood,new THREE.MeshStandardMaterial({map:st2,roughness:.9}),wood]);

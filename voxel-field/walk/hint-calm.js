@@ -12,6 +12,15 @@
         if(saved&&typeof saved==='object'&&!Array.isArray(saved))seen=saved;
     }catch{}
     let last='',timer=0;
+    // The panel may have opened after the hint appeared. Only count time when
+    // the hint can actually be read, including on return from a background tab.
+    function obscured(){
+        if(document.hidden||document.body.classList.contains('home-picking')||
+            document.querySelector('#status:not([hidden]),dialog[open],#life-menu[open]'))return true;
+        const style=getComputedStyle(hint);
+        return style.visibility!=='visible'||style.display==='none';
+    }
+    globalThis.hintObscured=obscured;
     function check(){
         const text=(hint.textContent||'').trim();
         if(hint.hidden||!text){last='';clearTimeout(timer);return;}
@@ -22,11 +31,14 @@
             if(n>=TIMES){hint.hidden=true;return;}
             seen[text]=n+1;try{localStorage.setItem(KEY,JSON.stringify(seen));}catch{}
         }
-        const ms=Math.min(8000,Math.max(3500,2500+text.length*45));
-        // Пока игра грузится или открыто окно выбора, подсказку не видно: время ещё не идёт.
-        const busy=()=>{const st=document.getElementById('status');return (st&&!st.hidden)||document.body.classList.contains('home-picking')||!!document.querySelector('dialog[open]');};
-        const wait=()=>{timer=setTimeout(()=>{if(busy())return wait();timer=setTimeout(()=>{if(hint.textContent.trim()===text){hint.hidden=true;last='';}},ms);},busy()?500:0);};
-        wait();
+        let remaining=Math.min(11500,Math.max(4500,3000+text.length*62));
+        function tick(){
+            if(hint.hidden||hint.textContent.trim()!==text)return;
+            if(!obscured()&&!hint.matches(':focus-visible'))remaining-=500;
+            if(remaining>0)timer=setTimeout(tick,500);
+            else{hint.hidden=true;last='';}
+        }
+        timer=setTimeout(tick,500);
     }
     new MutationObserver(check).observe(hint,{attributes:true,attributeFilter:['hidden'],childList:true,characterData:true,subtree:true});
     check();

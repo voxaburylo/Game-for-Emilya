@@ -4,9 +4,14 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Внешность жителя</title>
-<link rel="preconnect" href="https://fonts.googleapis.com"><link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Nunito:wght@500;700;800;900&display=swap" rel="stylesheet">
 <style>
+@font-face{font-family:'Nunito';font-style:normal;font-weight:400 900;font-display:swap;
+    src:url(../ui/fonts/nunito-cyrillic.woff2) format('woff2');unicode-range:U+0301,U+0400-045F,U+0490-0491,U+04B0-04B1,U+2116}
+@font-face{font-family:'Nunito';font-style:normal;font-weight:400 900;font-display:swap;
+    src:url(../ui/fonts/nunito-latin.woff2) format('woff2');
+    unicode-range:U+0000-00FF,U+0131,U+0152-0153,U+02BB-02BC,U+02C6,U+02DA,U+02DC,U+0304,U+0308,U+0329,U+2000-206F,U+20AC,U+2122,U+2191,U+2193,U+2212,U+2215,U+FEFF,U+FFFD}
+
+
 :root{color-scheme:light dark;--bg:light-dark(#f4efe6,#16191d);--panel:light-dark(#ffffff,#20252b);--ink:light-dark(#232019,#eee9df);--soft:light-dark(#6d665a,#a9a397);--line:light-dark(#e6dccb,#323941);--acc:#e2553b;--acc2:light-dark(#2f6f62,#6cc2ad);--chip:light-dark(#f3ece0,#2a3038)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
 *{box-sizing:border-box;min-width:0}
@@ -112,6 +117,32 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc2);outline-o
  .edit-face button,.edit-face input{scroll-margin-top:0}
 }
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+/* Keep section names visible with the model on narrow screens. */
+:root{--acc:light-dark(#21785e,#87dfba);--acc2:light-dark(#17624a,#87dfba)}
+button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
+:is(header,.tabs,.chips,.viewtools,.foot,.sw) button{min-height:44px}
+.sw button{width:44px}
+.tabs button,.chips button,.viewtools button,.foot button{border-radius:15px}
+.tabs button[aria-selected=true]{background:var(--acc);color:light-dark(white,#14372d)}
+.tabs,.people{scroll-padding-inline:12px;overscroll-behavior-x:contain}
+.people button[aria-pressed=true]{background:color-mix(in srgb,var(--acc) 10%,var(--panel))}
+.people img{border-radius:18px;object-position:center 23%}
+@media(max-width:860px){
+ #view{height:clamp(240px,44dvh,460px)}
+ .tabs{position:sticky;top:0;background:var(--panel);z-index:2}
+ .viewtools{flex-wrap:wrap}
+ .viewtools button{padding:5px 9px;font-size:13px}
+ .name input{min-width:0}
+ header{padding:8px 10px;gap:9px}
+ header h1{font-size:18px;flex:1}
+ .done{padding:7px 12px;flex:none}
+ .back{flex:0 0 88px;text-align:center;font-size:13px}
+}
+@media(max-width:365px){
+ .viewtools{left:6px;right:6px;justify-content:center;gap:4px}
+ .viewtools button{font-size:12px;padding:4px}
+ header h1{font-size:16px}
+}
 </style>
 </head>
 <body>

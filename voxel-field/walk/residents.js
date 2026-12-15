@@ -86,7 +86,7 @@ const ResidentChoice=(()=>{
         }
         const start=document.createElement('button');start.type='submit';start.textContent='Начать игру';
         const nickBox=document.createElement('label');nickBox.className='nick-field';
-        nickBox.innerHTML='<span>Твой ник в игре</span>';
+        nickBox.innerHTML='<span>Имя в игре</span>';
         const nickInput=document.createElement('input');nickInput.name='nick';nickInput.required=true;nickInput.maxLength=16;
         nickInput.placeholder='Например, Солнышко';nickInput.autocomplete='nickname';nickInput.value=nick;nickInput.enterKeyHint='go';
         nickBox.append(nickInput);
@@ -107,14 +107,25 @@ const ResidentChoice=(()=>{
                     hint.textContent=t.text;
                 };
                 boxes.push(box);
-                const text=document.createElement('span');text.textContent=t.icon+' '+t.name;
+                const text=document.createElement('span');text.textContent=t.name;
                 chip.append(box,text);traitBox.append(chip);
             }
             const hint=document.createElement('p');hint.className='trait-hint';hint.textContent='Черты немного меняют, чему герой радуется и что ему хочется.';
             traitBox.append(hint);
             traitBox.save=()=>Mood.setTraits(picked);
         }
-        form.append(title,nickBox);if(traitBox)form.append(traitBox);form.append(options);
+        form.append(title,nickBox);
+        if(traitBox){
+            const details=document.createElement('details'),summary=document.createElement('summary');
+            details.className='choose-traits';
+            const update=()=>{
+                const names=Array.from(traitBox.querySelectorAll('input:checked'),b=>b.nextElementSibling.textContent);
+                summary.textContent='Характер · '+(names.join(', ')||'Выбери черты');
+            };
+            traitBox.addEventListener('change',update);update();
+            details.append(summary,traitBox);form.append(details);
+        }
+        form.append(options);
         {
             // Внешность настраивается в отдельном редакторе: лицо, тело, причёска и одежда.
             const edit=document.createElement('button');edit.type='button';edit.textContent='Настроить внешность';

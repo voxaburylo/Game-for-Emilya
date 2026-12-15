@@ -821,7 +821,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         g.strokeStyle='#f9dba3';g.lineWidth=3;g.strokeRect(6,6,500,84);
         for(const x of [18,494])for(const y of [18,78]){g.beginPath();g.arc(x,y,3.5,0,Math.PI*2);g.fillStyle='#ffecbe';g.fill();}
         g.fillStyle='#fff7e5';g.font='700 55px Georgia,serif';g.textAlign='center';g.textBaseline='middle';
-        g.fillText(text,cross?290:256,51,cross?385:448);
+        const width=cross?358:448;
+        const size=Math.max(18,Math.min(55,Math.floor(55*width/Math.max(1,g.measureText(text).width))));
+        g.font='700 '+size+'px Georgia,serif';
+        g.fillText(text,cross?310:256,51,width);
         if(cross){g.fillStyle='#fff';g.fillRect(70,18,26,62);g.fillRect(52,36,62,26);g.fillStyle='#'+color.toString(16).padStart(6,'0');}
         const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;
     }
@@ -974,12 +977,12 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const g=boardCanvas.getContext('2d');
         g.fillStyle='#b98c5a';g.fillRect(0,0,512,288);g.fillStyle='#a27748';for(let i=0;i<40;i++)g.fillRect(Math.random()*512,Math.random()*288,3,3);
         g.fillStyle='#3d2a18';g.fillRect(0,0,512,54);
-        g.fillStyle='#fff6df';g.font='700 34px system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';g.fillText('ДОСКА ОБЪЯВЛЕНИЙ',256,29);
+        g.fillStyle='#fff6df';g.font='700 34px system-ui,sans-serif';g.textAlign='center';g.textBaseline='middle';WalkSigns.text(g,'Доска объявлений',40,256,28,476,'#fff6df');
         const notes=[['#fffbe8','Нужен\nпродавец',-4],['#e9f6ff','Ищем\nкурьера',3],['#fff0f3','Кафе:\nофициант',-2],['#f1ffe9','Скоро\nработа!',5]];
         notes.forEach(([c,t,a],i)=>{
             g.save();g.translate(70+i*124,170);g.rotate(a*Math.PI/180);g.fillStyle='#0003';g.fillRect(-46,-62,100,128);
             g.fillStyle=c;g.fillRect(-50,-66,100,128);g.fillStyle='#d23b3b';g.beginPath();g.arc(0,-56,6,0,7);g.fill();
-            g.fillStyle='#283a33';g.font='600 21px system-ui,sans-serif';t.split('\n').forEach((s,k)=>g.fillText(s,0,-18+k*28));
+            g.fillStyle='#283a33';g.font='600 21px system-ui,sans-serif';t.split('\n').forEach((s,k)=>g.fillText(s,0,-18+k*28,94));
             g.fillStyle='#283a3355';for(let k=0;k<3;k++)g.fillRect(-36,38+k*9,72,3);g.restore();
         });
         boardTex=new THREE.CanvasTexture(boardCanvas);boardTex.colorSpace=THREE.SRGBColorSpace;boardTex.anisotropy=4;return boardTex;
@@ -1399,7 +1402,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const c=document.createElement('canvas');c.width=512;c.height=180;const g=c.getContext('2d');
         g.fillStyle=bg;g.fillRect(0,0,512,180);g.strokeStyle='#fff';g.lineWidth=8;g.strokeRect(10,10,492,160);
         g.fillStyle='#fff';g.textAlign='center';g.textBaseline='middle';
-        lines.forEach(([t,size],k)=>{g.font=`700 ${size}px system-ui,sans-serif`;g.fillText(t,256,(k+.5)*180/lines.length+4);});
+        lines.forEach(([t,size],k)=>{g.font=`700 ${size}px system-ui,sans-serif`;WalkSigns.text(g,t,size,256,(k+.5)*180/lines.length+4,460,'#fff');});
         const tx=new THREE.CanvasTexture(c);tx.colorSpace=THREE.SRGBColorSpace;tx.anisotropy=4;return tx;
     }
     function signpost(x,z,ry,texture,w=1.6,parent=root){
@@ -1480,10 +1483,22 @@ body:has(#landscape-menu:not([hidden])) #city-act,body:has(#build-bar:not([hidde
     const act=document.createElement('button');act.type='button';act.id='city-act';act.hidden=true;act.textContent='📋 Доска объявлений';document.body.append(act);
     const dlg=document.createElement('dialog');dlg.id='city-board';dlg.setAttribute('aria-label','Доска объявлений');
     const jobs=[['🛒','Продавец','магазин · сканировать товары'],['📦','Курьер','по всем районам · доставка посылок'],['☕','Официант','кафе · разносить заказы'],['🗂️','Офисный работник','офис · разбирать документы']];
-    dlg.innerHTML=`<header><h2>📋 Доска объявлений</h2><button type="button" aria-label="Закрыть">×</button></header>
+    dlg.innerHTML=`<header><h2>Доска объявлений</h2><button type="button" aria-label="Закрыть">×</button></header>
 <div class="cb-body"><p style="margin:0">Здесь будут вакансии города. Работа откроется в следующем обновлении, а пока посмотри, кого будут искать:</p>
-${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</small></span><i>скоро</i></div>`).join('')}</div>`;
+${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe','office'][i]}"><b>${e}</b><span>${n}<small>${s}</small></span><i>скоро</i></div>`).join('')}</div>`;
     document.body.append(dlg);
+    // The service and delivery jobs are attached by their own modules later.
+    new MutationObserver(()=>{
+        if(!dlg.open||!globalThis.WalkPanels)return;
+        const list=dlg.querySelector('.cb-body');
+        const groups=[
+            ['mail','Помощь',[list.querySelector('p'),list.querySelector('#odd-job'),list.querySelector('#litter-job')]],
+            ['ambulance','Службы',[list.querySelector('.cb-services')]],
+            ['market','Скоро',[...list.querySelectorAll(':scope > p:not(:first-child), :scope > .cb-job:not([id])')]]
+        ];
+        if(groups[1][2][0])WalkPanels.pages(dlg,dlg.querySelector('header'),groups);
+        dlg.scrollTop=0;
+    }).observe(dlg,{attributes:true,attributeFilter:['open']});
     dlg.querySelector('header button').onclick=()=>dlg.close();
     dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close();});
 

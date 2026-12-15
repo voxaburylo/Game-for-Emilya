@@ -316,9 +316,10 @@ function createServices(THREE,scene,{city,earth,ground,message,react}){
     let boardBox=null;
     function boardRow(emoji,title,sub,label,fn){
         const body=city.board?.querySelector('.cb-body');if(!body)return;
-        if(!boardBox){boardBox=document.createElement('div');boardBox.innerHTML='<p style="margin:10px 0 4px;font-weight:800">Работа в городских службах:</p>';
+        if(!boardBox){boardBox=document.createElement('div');boardBox.className='cb-services';boardBox.innerHTML='<p style="margin:10px 0 4px;font-weight:800">Работа в городских службах:</p>';
             const odd=body.querySelector('#odd-job');odd?odd.after(boardBox):body.prepend(boardBox);}
         const row=document.createElement('div');row.className='cb-job';
+        row.dataset.job={'👩‍⚕️':'ambulance','👮':'police','🧯':'fire'}[emoji]||'';
         row.innerHTML=`<b>${emoji}</b><span>${title}<small>${sub}</small></span>`;
         const b=document.createElement('button');b.type='button';b.textContent=label;
         b.style.cssText='margin-left:auto;border:0;border-radius:999px;padding:9px 14px;min-height:40px;background:#2f6f4f;color:#fff;font:700 14px system-ui';

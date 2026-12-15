@@ -31,9 +31,9 @@ function createOddJobs(city,earth,{message,react}){
     const body=city.board?.querySelector('.cb-body');
     if(body){
         const intro=body.querySelector('p');
-        if(intro)intro.textContent='Подработка для всех: инструменты не нужны. Остальные вакансии откроются позже.';
+        if(intro)intro.textContent='Выбери задание. Инструменты не понадобятся.';
         body.insertBefore(row,intro?intro.nextSibling:body.firstChild);
-        const later=document.createElement('p');later.style.margin='6px 0 0';later.textContent='Скоро:';
+        const later=document.createElement('p');later.style.margin='6px 0 0';later.textContent='Эти задания появятся позже.';
         body.insertBefore(later,row.nextSibling);
     }
     function nextName(){return job&&doors[job.left[0]]?.b.name||'';}

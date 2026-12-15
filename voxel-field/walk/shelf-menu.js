@@ -69,6 +69,11 @@
             if(own.length&&children.length)chips.push(['',ownLabel[tab.dataset.page]||'Основное',!activeChild]);
             for(const b of children)chips.push([b.dataset.open,b.textContent.trim(),activeChild?.dataset.page===b.dataset.open]);
             chipsEl.innerHTML=chips.map(([k,t,on])=>`<button type="button" data-shelf-chip="${k}" aria-pressed="${on}">${t}</button>`).join('');
+            for(const chip of chipsEl.children){
+                const source=children.find(b=>b.dataset.open===chip.dataset.shelfChip);
+                const icon=source?.dataset.art||art[tab.dataset.page];
+                if(icon)chip.dataset.art=icon;
+            }
             chipsEl.hidden=inBuild||!chips.length;
             if(!chipsEl.hidden){
                 const active=chipsEl.querySelector('[aria-pressed=true]');

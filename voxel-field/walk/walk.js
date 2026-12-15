@@ -2058,6 +2058,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
             const now=performance.now()/1000,hit=ray.intersectObjects([land,...wilderness.lands],false)[0];
             if(decor.tap(ray)){look=null;return;}
+            if(social.tap(ray,hit?.distance)){look=null;return;}
             if(!furniture.active&&!furnitureOpen()&&acts.tap(ray,hit?.point,e)){look=null;return;}
             acts.closeMenu();
             if(furniture.tap(ray,hit?.point)){look=null;return;}
@@ -2124,7 +2125,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     });
     window.addEventListener('keydown',e=>{
         // После выхода из меню или режима стрелы ждём нового нажатия.
-        if(typing(e)||e.defaultPrevented||e.repeat||e.ctrlKey||e.altKey||e.metaKey||tractor.driving&&(drivingBlocked()||tractor.haul?.busy))return;
+        if(social.open||typing(e)||e.defaultPrevented||e.repeat||e.ctrlKey||e.altKey||e.metaKey||tractor.driving&&(drivingBlocked()||tractor.haul?.busy))return;
         if(e.code==='KeyC'&&tractor.driving){centerDrive.click();e.preventDefault();return;}
         if(!keys.has(e.code)&&!garden.building&&['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)){
             target=null;garden.cancel();fishing.interrupt();
@@ -2180,6 +2181,20 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     globalThis.walkCollision=collision;   // для проверки и для других частей игры
     // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
     const body=createBodyPhysics({floor,steps:()=>furniture.steps?.()||[]});
+    const leaving=()=>garden.building||tractor.driving||ride.riding||fishing.cast||freeCam;
+    const social=createSocial(THREE,{scene,camera,person,chosen,family,net,collision,floor,riverLevel,limit:field.limit,
+        load:model=>loadForestActor('resident',heights.resident,model),
+        shadow(body){
+            const shadow=new THREE.Mesh(shadePlane,shadeMaterial),record={body,shadow};
+            shadow.scale.set(1,1.2,1);
+            actorShadows.push(record);scene.add(shadow);
+            return ()=>{scene.remove(shadow);actorShadows.splice(actorShadows.indexOf(record),1);};
+        },
+        leaving,blocked:()=>leaving()||garden.enabled||garden.action||city.busy||cityDev.active||farm.active||
+            decor.active||furniture.active||furnitureOpen()||acts.acting||body.climbing||body.falling||
+            berries.picking||litter.picking||mushrooms.picking||resident.position.y<riverLevel-.5,
+        stop(){stopInput();target=null;acts.closeMenu();acts.cancel();}
+    });
     const gait=createResidentGait(person,body);
     const stepStyle={tired:0,softness:0};
     const doorContact=createDoorContact(THREE,person,collision);
@@ -2194,8 +2209,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         syncPanelButton();updateBuildCamera(dt);net.update(dt);family?.update(dt);farm.update(dt,resident.position,tractor.animalHazard);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
         const gasKey=keys.has('KeyW')||keys.has('ArrowUp'),brakeKey=keys.has('KeyS')||keys.has('ArrowDown');
-        const f=garden.building||city.busy||freeCam?0:(tractor.driving?0:input.forward)+Number(gasKey)-Number(brakeKey);
-        const h=garden.building||city.busy||freeCam?0:(tractor.driving?0:input.right)+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
+        const f=garden.building||city.busy||freeCam||social.open?0:(tractor.driving?0:input.forward)+Number(gasKey)-Number(brakeKey);
+        const h=garden.building||city.busy||freeCam||social.open?0:(tractor.driving?0:input.right)+Number(keys.has('KeyD')||keys.has('ArrowRight'))-Number(keys.has('KeyA')||keys.has('ArrowLeft'));
         const touching=sceneTouched();
         const steering=followCamera.heading(yaw);
         let dx=f*Math.sin(steering)-h*Math.cos(steering),dz=f*Math.cos(steering)+h*Math.sin(steering);
@@ -2596,6 +2611,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const coverState=worldOverlay();
         const worldPaused=coverState==='covered';
         graphics.pace(frameTime,!!coverState);
+        social.update(dt);
         if(!worldPaused)renderer.render(scene,camera);
         requestAnimationFrame(frame);
     }

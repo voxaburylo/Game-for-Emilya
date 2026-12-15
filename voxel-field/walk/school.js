@@ -146,10 +146,7 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         g.fillStyle='#2f6f4f';g.font='700 22px system-ui,sans-serif';g.textAlign='center';g.fillText('ШКОЛА',128,h-10);
     });
     const signTex=canvasTex(512,320,(g,w,h)=>{
-        g.fillStyle='#284a3a';g.fillRect(0,0,w,h);g.strokeStyle='#e9e3cf';g.lineWidth=8;g.strokeRect(10,10,w-20,h-20);
-        g.fillStyle='#fff';g.textAlign='center';g.font='800 46px system-ui,sans-serif';g.fillText('ШКОЛА',w/2,70);
-        g.font='600 26px system-ui,sans-serif';g.fillStyle='#e9e3cf';
-        ['Уроки каждый день','🔢 📖 🌿 🔨 ⚽ 🎵','Дети — 1 раз в день','Взрослые — тоже можно!'].forEach((t,i)=>g.fillText(t,w/2,125+i*46));
+        WalkSigns.board(g,'school','Школа',['Уроки каждый день','Детям раз в день','Взрослым тоже можно']);
     });
     const iron=lam({color:0x8e9396}),wood=lam({color:0x6b4a30});
     let flag=null,flagGeo=null,obstacles=[],spot=null,item=null;
