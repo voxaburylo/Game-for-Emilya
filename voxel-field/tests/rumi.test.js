@@ -23,9 +23,9 @@ test('Rumi round-trips on Elina without resetting her dress settings or altering
     Look.save({...original,costume:'rumi'});
     const saved=Look.mine();
     assert.equal(saved.costume,'rumi');
-    assert.equal(Look.modelPath('elina',saved),'models/elina-rumi.glb');
-    assert.equal(Look.modelPath('elina',original),'models/elina.glb');
-    assert.equal(Look.modelPath('elina',null),'models/elina.glb');
+    assert.equal(Look.modelPath('elina',saved),'models/elina-rumi.glb?v=people5');
+    assert.equal(Look.modelPath('elina',original),'models/elina.glb?v=people5');
+    assert.equal(Look.modelPath('elina',null),'models/elina.glb?v=people5');
     const networkCopy=Look.clean(JSON.parse(JSON.stringify(saved)));
     assert.deepEqual(networkCopy,saved);
     Look.save({...networkCopy,costume:'dress'});
@@ -35,7 +35,7 @@ test('Rumi round-trips on Elina without resetting her dress settings or altering
     }
     assert.equal(Look.clean({...rumi,base:'lina'}).costume,undefined);
     assert.equal(Look.modelPath('lina',saved),'models/lina.glb');
-    assert.equal(Look.modelPath('elina',{...rumi,base:'lina'}),'models/elina.glb');
+    assert.equal(Look.modelPath('elina',{...rumi,base:'lina'}),'models/elina.glb?v=people5');
 });
 
 test('The selected costume loads directly in both editor and game, with the same skeleton and scale',async()=>{
@@ -50,7 +50,7 @@ test('The selected costume loads directly in both editor and game, with the same
         const original=p.meshes.map(m=>m.geometry);
         await Look.apply(p,rumi);
         assert.equal(p.costume,'rumi');
-        assert.deepEqual(requested,['models/elina-rumi.glb']);
+        assert.deepEqual(requested,['models/elina-rumi.glb?v=people5']);
         const names=p.meshes.map(m=>m.material.name);
         for(const name of ['Complexion','Blue hazel','Rumi legs'])assert.ok(names.includes(name),name);
         for(const name of ['Chiffon','Embroidered satin','Smocked satin'])assert.ok(!names.includes(name),name);
@@ -68,13 +68,13 @@ test('The selected costume loads directly in both editor and game, with the same
         assert.equal(shader.uniforms.elinaColor.value.w,1);
         const next=s=>context.loadForestActor('resident',1.76,'elina',Look.clean(s));
         const actor=await next(rumi);
-        assert.deepEqual(requested,['models/elina-rumi.glb','models/elina-rumi.glb']);
+        assert.deepEqual(requested,['models/elina-rumi.glb?v=people5','models/elina-rumi.glb?v=people5']);
         let disposed=0;
         legs.geometry.addEventListener('dispose',()=>disposed++);
         p.dispose();
         assert.equal(disposed,1);
         const plain=await next(dress);
-        assert.equal(requested.at(-1),'models/elina.glb');
+        assert.equal(requested.at(-1),'models/elina.glb?v=people5');
         assert.equal(actor.model,'elina');
         assert.equal(actor.height,rumi.height);
         assert.deepEqual(Object.keys(actor.joints).sort(),Object.keys(plain.joints).sort());
@@ -98,11 +98,11 @@ test('Elina has the right game portrait when an account restores the look withou
         URL,document:{currentScript:{src:'https://game.invalid/walk/residents.js?v=1'}},
         localStorage:{getItem:key=>store.get(key)||null}
     });
-    assert.equal(choice.card.portrait,'https://game.invalid/walk/models/elina-rumi-portrait.jpg');
+    assert.equal(choice.card.portrait,'https://game.invalid/walk/models/elina-rumi-portrait.jpg?v=people5');
     assert.equal(choice.portrait('mark'),null);
     store.set('riverside.look.portrait','data:custom');
     assert.equal(choice.card.portrait,'data:custom');
     store.delete('riverside.look.portrait');
     store.set('riverside.look',JSON.stringify(dress));
-    assert.equal(choice.card.portrait,'https://game.invalid/walk/models/elina-portrait.jpg');
+    assert.equal(choice.card.portrait,'https://game.invalid/walk/models/elina-portrait.jpg?v=people5');
 });

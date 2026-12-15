@@ -3,7 +3,7 @@
 // У гостей своя шкала радости. У детей и других игроков уже есть состояние
 // в family.js и mood.js. В чате передаём только номер заготовленной реплики.
 const SocialTalk=(()=>{
-    const residents={resident:'Алёна',mark:'Марк',lina:'Лина',ilya:'Илья',elina:'Элина'};
+    const residents=typeof ResidentChoice!=='undefined'&&ResidentChoice.names||{resident:'Алёна',mark:'Марк',lina:'Лина',ilya:'Илья',elina:'Эмилия'};
     const actions={
         joke:{title:'Пошутить',icon:'laugh',gain:12,gesture:'laugh',lines:[
             ['Как корова отвечает на звонок? Му-алло!','Ха-ха! А кот скажет «мяу-алло»!'],
@@ -338,7 +338,7 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
         box.scrollTop=0;
     }
     function portrait(model){
-        return 'models/'+(Object.hasOwn(residents,model)?model:'resident')+'-portrait.jpg';
+        return 'models/'+(Object.hasOwn(residents,model)?model:'resident')+'-portrait.jpg?v=people5';
     }
     function exchange(line,reply){
         clearTimeout(timer);

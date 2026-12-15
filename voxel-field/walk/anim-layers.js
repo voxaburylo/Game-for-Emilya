@@ -40,7 +40,7 @@ const AnimLayers=(()=>{
     }
     // У взрослых нет суставов глаз и волос. Находим те же детали атласа,
     // что и при обработке поверхности лица, после подгонки внешности.
-    function softParts(scene){
+    function softParts(scene,expression){
         let eyes,skin,lash,hair,skirt;
         scene.traverse(m=>{
             if(!m.isSkinnedMesh||!m.visible)return;
@@ -103,6 +103,7 @@ const AnimLayers=(()=>{
             const age=-until,blink=smooth(age,0,.078)*(1-smooth(age,.101,.246));
             if(age>.246)until=rnd(2.6,5.8);
             for(const lid of eyelids)lid.weights[lid.i]=quality?blink:0;
+            expression?.eyelids?.(quality?blink:0);
             // Не выносим край сферы сквозь веко в крайнем положении взгляда.
             const gaze=quality?1-smooth(blink,.55,1):0;
             if(yaw)yaw.weights[yaw.i]=gaze*x;
@@ -119,7 +120,7 @@ const AnimLayers=(()=>{
         for(const n of ['curll','curlr','skirt','veil','eyel','eyer','upperarmr','lowerarmr','handr']){
             if(joints[n])names.push(n);
         }
-        const parts=joints.eyel?null:softParts(scene);
+        const parts=joints.eyel?null:softParts(scene,expression);
         // Вес закрытия век накладываем после штатного моргания. Для Элины
         // сохраняем веса GLB, иначе миксер примет сон за часть следующего клипа.
         const lids=[];
@@ -281,7 +282,7 @@ const AnimLayers=(()=>{
             lookAt(point){target=point?(target||new THREE.Vector3()).copy(point):null;},
             emote(kind){
                 const e=EMOTES[kind];if(e)emote={...e,age:0};
-                if(kind==='happy'||kind==='sad'||kind==='yawn')expression?.react(kind==='happy'?'smile':kind==='sad'?'sad':'open');
+                if(e&&kind!=='stretch')expression?.react(kind);
             },
             // -1 грустный/усталый .. 0 обычный .. +1 бодрый
             set mood(v){moodGoal=Math.max(-1,Math.min(1,v||0));},
@@ -309,6 +310,7 @@ const AnimLayers=(()=>{
                                 lid.weights[lid.index]=Math.max(lid.value,close);
                             }
                             lidsHeld=true;
+                            expression?.eyelids?.(close);
                         }
                         if(detail)turn(J('chest'),AX,-Math.sin(t*2*Math.PI/5)*1.15*D*still);
                     }

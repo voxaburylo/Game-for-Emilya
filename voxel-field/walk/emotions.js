@@ -1,0 +1,69 @@
+'use strict';
+// Общая шкала времени для лиц со встроенными и процедурными формами.
+// Поза редактора остаётся базовой. Переход начинается с видимого выражения.
+const Emotions=(()=>{
+    const channels=['smile','open','sad','brow','frown','squint','winkL','winkR','active'];
+    const poses={
+        neutral:{},
+        smile:{smile:1,brow:.20,squint:.16},
+        laugh:{smile:1,brow:.27},
+        sad:{sad:1,squint:.12},
+        angry:{frown:1,sad:.24,squint:.23},
+        open:{open:1,brow:1},
+        wink:{winkL:1,smile:.50,brow:.32},
+        winkR:{winkR:1,smile:.50,brow:.32},
+        tired:{squint:.48,sad:.27,brow:.08},
+        yawn:{open:1,squint:.96,brow:.29}
+    };
+    const aliases={happy:'smile',surprise:'open',surprised:'open',joy:'smile'};
+    const clamp=x=>Math.min(1,Math.max(0,Number.isFinite(x)?x:0));
+    const fade=x=>{const t=clamp(x);return t*t*(3-2*t);};
+    const valid=k=>Object.hasOwn(poses,k)?k:Object.hasOwn(aliases,k)?aliases[k]:'';
+    const blank=()=>Object.fromEntries(channels.map(k=>[k,0]));
+    function create(){
+        const base=blank(),out=blank(),from=blank();
+        let kind='',hold=false,clock=0,rise=0,stay=0,release=0;
+        function set(name,v){
+            if(name==='smile')base.smile=clamp(v);
+            if(name==='browLift')base.brow=clamp(v);
+        }
+        function begin(k,preview,immediate){
+            Object.assign(from,out);
+            hold=preview&&!!k;clock=0;kind=k;
+            const wink=k==='wink'||k==='winkR';
+            rise=wink?.14:k==='open'?.17:k==='yawn'?.52:.24;
+            stay=wink?.245:k==='open'?.76:k==='yawn'?1.76:k==='laugh'?1.52:1.28;
+            release=wink?.29:k==='yawn'?.68:.52;
+            if(immediate)clock=rise;
+            if(!k&&immediate)Object.assign(out,base);
+        }
+        function react(k){
+            k=valid(k);
+            if(!k||hold||kind===k&&clock<.12)return;
+            begin(k,false,false);
+        }
+        function preview(k,immediate=false){
+            if(!k||valid(k))begin(valid(k),true,immediate);
+        }
+        function update(dt){
+            if(Number.isFinite(dt)&&dt>0)clock+=dt;
+            if(!hold&&clock>=stay+release)kind='';
+            if(!kind&&clock>=rise)return Object.assign(out,base);
+            const pose=poses[kind],attack=fade(clock/rise);
+            const fall=hold||!kind?0:fade((clock-stay)/release);
+            // В смехе движение нижней челюсти опережает прищур.
+            const pulse=kind==='laugh'?Math.cos(17.5*clock+.66*Math.sin(4.7*clock)):0;
+            for(const key of channels){
+                let value=kind?(key==='active'?1:pose[key]||0):base[key];
+                if(kind==='laugh'){
+                    if(key==='open')value=.495+.225*pulse;
+                    if(key==='squint')value=.56+.16*Math.cos(17.5*clock+.66*Math.sin(4.7*clock)-.65);
+                }
+                out[key]=(from[key]*(1-attack)+value*attack)*(1-fall)+base[key]*fall;
+            }
+            return out;
+        }
+        return {set,react,update,preview};
+    }
+    return {create};
+})();

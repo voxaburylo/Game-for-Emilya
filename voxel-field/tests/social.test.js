@@ -6,6 +6,13 @@ const THREE=require('../walk/three.min.js');
 const read=name=>fs.readFileSync(require.resolve('../walk/'+name+'.js'),'utf8');
 const Talk=vm.runInNewContext(read('social')+'\nSocialTalk');
 
+test('Гости и выбор персонажа используют один список имён, старый ключ elina сохраняется',()=>{
+    const names=Object.freeze({elina:'Эмилия',mark:'Марк'});
+    const live=vm.runInNewContext(read('social')+'\nSocialTalk',{ResidentChoice:{names}});
+    assert.equal(live.residents,names);
+    assert.equal(Talk.residents.elina,names.elina);
+});
+
 test('Луч выбирает конкретного собеседника, учитывает рост, заслон и видимость',()=>{
     const target=(x,z,height)=>({height,body:{visible:true,position:new THREE.Vector3(x,0,z)}});
     const far=target(0,4,1.76),near=target(0,2,1.2),side=target(.65,1,1.76);
