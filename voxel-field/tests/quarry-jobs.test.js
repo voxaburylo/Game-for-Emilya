@@ -110,3 +110,79 @@ test('Сбой записи не создаёт заказ и не списыв�
     ctx.localStorage.setItem=write;assert.equal(ctx.collectQuarryPay(home),12);
     assert.equal(ctx.collectQuarryPay(home),0);
 });
+
+test('Линия не пропускает этапы. Повторный пуск не дублирует материал и премию',()=>{
+    const {ctx,sites}=setup(),j=ctx.quarryJob(sites[0]);
+    j.receive(.9);
+    assert.equal(j.process(1),0);
+    j.receive(.6);
+    assert.equal(j.process(1),1);
+    assert.equal(j.process(2),0);
+    j.receive(1.5);
+    assert.equal(j.process(2),1);
+    assert.equal(j.process(2),0);
+    assert.equal(j.process(3),0);
+    j.receive(3);
+    assert.equal(j.process(3),1);
+    assert.equal(j.process(3),0);
+    for(const step of [1,2,3])assert.equal(j.process(step),5);
+    assert.equal(j.bonus(),12);
+    assert.equal(j.status().earned,64);
+    assert.equal(j.process(4),0);
+});
+
+test('Готовая продукция и свет переживают перезапуск. Оплата за заказ и премия начисляются раздельно один раз',()=>{
+    const {ctx,sites}=setup(),j=ctx.quarryJob(sites[1]),e=ctx.forestEarth(yard(),{job:j});
+    j.restore({delivered:6250000});
+    j.state.lights=true;
+    assert.equal(j.process(1),6);
+    assert.ok(e.save());
+    const home=()=>ctx.forestEarth(yard(),{district:true});
+    const initial=home().family.coins;
+    assert.equal(ctx.collectQuarryPay(home()),88);
+    const copy=ctx.quarryJob(sites[1]),next=ctx.forestEarth(yard(),{job:copy});
+    assert.equal(copy.state.lights,true);
+    assert.equal(copy.available(2),6);
+    assert.equal(copy.process(2),6);
+    assert.equal(copy.process(3),6);
+    assert.equal(ctx.collectQuarryPay(home()),0);
+    assert.ok(next.save());
+    assert.equal(ctx.collectQuarryPay(home()),12);
+    assert.equal(ctx.collectQuarryPay(home()),0);
+    assert.equal(home().family.coins,initial+100);
+    assert.equal(ctx.quarryJob(sites[0]).bonus(true),0);
+});
+
+test('На площадке видны и выбираются только построенные объекты. Кабина перекрывает касание решётки',()=>{
+    const T=require('../walk/three.min.js');
+    const {ctx,sites}=setup(),job=ctx.quarryJob(sites[0]);
+    ctx.document={createElement:()=>({getContext:()=>({fillRect(){},strokeRect(){},fillText(){}})})};
+    vm.runInContext(fs.readFileSync(path.join(WALK,'quarry-works.js'),'utf8'),ctx);
+    const scene=new T.Scene(),blocks=[];
+    const works=ctx.quarryWorks(T,scene,job,(...b)=>blocks.push(b));
+    const camera=new T.PerspectiveCamera(49,1,.13,155);
+    const pick=(x,y,z,obstacles=[])=>{
+        scene.updateMatrixWorld(true);
+        camera.position.set(x,15+y,z+7);
+        camera.lookAt(x,15+y,z);camera.updateMatrixWorld(true);
+        return works.hit(0,0,camera,obstacles);
+    };
+    assert.equal(pick(-11,1.6,-8),-1);
+    assert.equal(pick(11,3,-8.5),undefined);
+    assert.equal(pick(18.5,5,-8.5),undefined);
+    works.level(1);
+    assert.equal(pick(11,3,-8.5),1);
+    works.level(2);
+    assert.equal(pick(18.5,5,-8.5),undefined);
+    works.level(3);
+    assert.equal(pick(18.5,5,-8.5),3);
+    assert.equal(blocks.filter(b=>b[0]===18.5).length,1);
+    camera.position.set(0,21,-9.5);camera.lookAt(0,15,-9.5);camera.updateMatrixWorld(true);
+    const cab=new T.Mesh(new T.BoxGeometry(2,2,2));
+    cab.position.set(0,18,-9.5);cab.updateMatrixWorld(true);
+    assert.equal(works.hit(0,0,camera,[]),0);
+    assert.equal(works.hit(0,0,camera,[cab]),undefined);
+    works.run(3);works.update(1);assert.equal(works.busy,true);
+    works.update(2);assert.equal(works.busy,false);
+    assert.equal(job.bonus(),0);
+});

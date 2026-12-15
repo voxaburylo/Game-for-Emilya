@@ -18,15 +18,35 @@ body #tractor-keys,body #rear-toggle,body #rear-truck,body #tractor-speed,body #
 body #dig-tools{left:max(12px,env(safe-area-inset-left));top:calc(max(10px,env(safe-area-inset-top)) + 111px)}
 body #drive-meter{display:none!important}
 @media(max-height:500px){body #dig-tools{top:calc(max(8px,env(safe-area-inset-top)) + 58px)}#cue{top:max(14px,env(safe-area-inset-top));max-width:calc(100vw - 400px);font-size:13px}}
+#work{position:fixed;inset:auto 0 max(12px,env(safe-area-inset-bottom));width:min(372px,calc(100vw - 24px));box-sizing:border-box;margin:0 auto;padding:12px;border:1px solid #ffffff70;border-radius:21px;color:#183a31;background:#fffdf4fa;box-shadow:0 8px 32px #10201e47}
+#work::backdrop{background:transparent}
+#work button,#inspect{min-height:45px;min-width:46px;border-radius:13px;background:#e6ece4;font-weight:750;padding:6px 10px}
+#work header,#work footer{display:flex;align-items:center;gap:8px}
+#work header button{font-size:25px;line-height:1}
+#work h2{flex:1;text-align:center;font-size:19px;margin:0}
+#work p{text-align:center;font-size:14px;margin:9px 0 11px}
+#work #operate{flex:1;background:#196649;color:white}
+#work #operate:disabled{background:#e2e6df;color:#52605b}
+body:has(#work[open])>*:not(canvas,#work,script){display:none!important}
+@media(max-height:520px) and (orientation:landscape){
+#work{inset:0 max(10px,env(safe-area-inset-right)) 0 auto;margin:auto 0;width:clamp(245px,35vw,320px)}
+#work footer{flex-direction:column}#work footer button{width:100%}
+#work h2{font-size:15px}#work header{gap:1px}
+}
 </style></head><body>
 <header id="shift"><button id="order">Заказ<i></i></button><button id="leave">В район</button></header>
 <div id="cue" role="status">Загружаем погрузчик…</div>
-<dialog id="info"><h2></h2><b></b><p></p><p>Нажми «Набрать» и езжай вперёд. Когда ковш поднимется, сдай назад до зелёной решётки и нажми кнопку выгрузки.</p><button id="resume">Продолжить</button><button id="reset">Вернуть JCB на старт</button></dialog>
+<dialog id="info"><h2></h2><b></b><p></p><p>Нажми «Набрать» и езжай вперёд. Когда ковш поднимется, сдай назад до зелёной решётки и нажми кнопку выгрузки.</p><button id="inspect">Оборудование карьера</button><button id="resume">Продолжить</button><button id="reset">Вернуть JCB на старт</button></dialog>
+<dialog id="work" aria-labelledby="work-name">
+<header><button id="prev" aria-label="Предыдущий объект">‹</button><h2 id="work-name"></h2><button id="next" aria-label="Следующий объект">›</button></header>
+<p id="stock" role="status"></p>
+<footer><button id="operate"></button><button id="close-work">К машине</button></footer>
+</dialog>
 <script src="three.min.js"></script><script src="gltf-loader.js"></script>
 <script>const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));</script>
 <script src="river.js"></script><script src="collision.js"></script><script src="turned-soil.js"></script>
 <script src="earth.js?v=jobs35"></script><script src="tyre-tracks.js"></script>
 <script src="blade.js?v=jobs35"></script><script src="tipper.js"></script><script src="haul.js"></script><script src="soil-trailer.js"></script>
 <script src="backhoe-rig.js"></script><script src="backhoe.js"></script><script src="backhoe-controls.js"></script><script src="tractor.js?v=jobs35"></script>
-<script src="quarry-jobs.js?v=35"></script><script src="quarry-yard.js?v=35"></script>
+<script src="quarry-jobs.js?v=36"></script><script src="quarry-works.js?v=36"></script><script src="quarry-yard.js?v=36"></script>
 </body></html>
