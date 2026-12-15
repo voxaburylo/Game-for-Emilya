@@ -24,7 +24,8 @@ function createHaul(THREE,{earth,ground,collision,state,body,save,message}){
     // Если борт слишком высок или машина полна, грунт должен остаться в ковше.
     function target(p){return !!p&&haulBedAt(body,bed,p).inside;}
     function height(p){return haulBedAt(body,bed,p).y;}
-    function load(p,volume){
+    if(!Number.isFinite(truck.density)||truck.density<1000||truck.density>2300)truck.density=1440;
+    function load(p,volume,density=1440){
         if(job||!p||!Number.isFinite(volume)||volume<=0||!Number.isFinite(p.y))return 0;
         const rim=haulBedAt(body,bed,p);
         if(!rim.inside)return 0;
@@ -32,6 +33,8 @@ function createHaul(THREE,{earth,ground,collision,state,body,save,message}){
         if(p.y<rim.y-1e-6){message('Подними ковш выше борта самосвала.');return 0;}
         const amount=Math.min(volume,capacity-truck.soil);
         if(!amount){message('Кузов полон. Отвези грунт на самосвале.');return 0;}
+        if(!Number.isFinite(density)||density<1000||density>2300)density=1440;
+        truck.density+=(density-truck.density)*amount/(truck.soil+amount);
         truck.soil+=amount;
         sync();save();
         return amount;
@@ -65,7 +68,7 @@ function createHaul(THREE,{earth,ground,collision,state,body,save,message}){
             const last=++job.step===job.portions;
             if(!clear(job.x,job.z)){job.lowering=true;break;}
             const amount=last?truck.soil:job.total/job.portions;
-            const taken=earth.dumpBlade(job.x,job.z,amount,bed.halfWidth*2);
+            const taken=earth.dumpBlade(job.x,job.z,amount,bed.halfWidth*2,truck.density);
             if(!(taken>0)){job.lowering=true;break;}
             truck.soil-=taken;
             earth.bladeCommit(true);save();
@@ -149,5 +152,5 @@ function createHaul(THREE,{earth,ground,collision,state,body,save,message}){
         }
         fall(dt);
     }
-    return {target,height,load,unload,update,capacity,get volume(){return truck.soil;},get busy(){return !!job;}};
+    return {target,height,load,unload,update,capacity,get density(){return truck.density;},get volume(){return truck.soil;},get busy(){return !!job;}};
 }
