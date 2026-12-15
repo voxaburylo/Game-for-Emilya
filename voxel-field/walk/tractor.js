@@ -495,7 +495,8 @@ function createTractor(THREE,scene,{ground,collision,resetInput=()=>{},blocked=(
 
     // ---------- сохранение ----------
     let st={};
-    try{st=JSON.parse(localStorage.getItem(storage)||'{}')||{};}catch{}
+    if(earth?.job)st=earth.job.state.fleet;
+    else try{st=JSON.parse(localStorage.getItem(storage)||'{}')||{};}catch{}
     const D=R.dealer;
     const fwd=(yaw,d)=>({x:Math.sin(yaw)*d,z:Math.cos(yaw)*d});
     const side=(yaw,d)=>({x:-Math.cos(yaw)*d,z:Math.sin(yaw)*d});   // вправо от направления yaw
@@ -514,7 +515,7 @@ function createTractor(THREE,scene,{ground,collision,resetInput=()=>{},blocked=(
     let cur=st[st.drive];T=machines[st.drive];
     st.trailer=okPos(st.trailer)?st.trailer:{...dealerSpot('trailer'),owned:false};
     st.load=Array.isArray(st.load)?st.load.slice(0,R.capacity):[];
-    function save(){try{localStorage.setItem(storage,JSON.stringify(st));}catch{}}
+    function save(){if(earth?.job)return;try{localStorage.setItem(storage,JSON.stringify(st));}catch{}}
 
     // ---------- модели ----------
     const root=new THREE.Group();root.name='tractor';scene.add(root);
@@ -522,6 +523,7 @@ function createTractor(THREE,scene,{ground,collision,resetInput=()=>{},blocked=(
     function holder(kind,url,scale,yawFix){
         const g=new THREE.Group();g.userData.vehicle=kind;root.add(g);
         const inner=new THREE.Group();inner.rotation.y=yawFix;g.add(inner);
+        if(earth?.job&&kind!=='jcb'){g.visible=false;return g;}
         loader?.load(url,m=>{
             const s=m.scene;s.scale.setScalar(scale);s.updateMatrixWorld(true);
             const box=new THREE.Box3().setFromObject(s,true),c=box.getCenter(new THREE.Vector3());
@@ -1500,6 +1502,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     let touchUI=matchMedia('(pointer: coarse)').matches;
     addEventListener('pointerdown',ev=>{const t=ev.pointerType==='touch'||ev.pointerType==='pen';if(t!==touchUI){touchUI=t;showControls();}},true);
     function toggleRear(){
+        if(earth?.job)return;
         if(!driving||!T.loader)return;
         if(rear.active){rear.close();resetInput();}
         else{
@@ -1552,7 +1555,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     addEventListener('keydown',ev=>{
         if(ev.defaultPrevented||ev.ctrlKey||ev.metaKey||ev.altKey||typing(ev.target)||vehicleBlocked())return;
         if(ev.code==='KeyE'&&!ev.repeat){
-            if(driving){api.onExit?.(exit());ev.preventDefault();}
+            if(driving){if(!earth?.job)api.onExit?.(exit());ev.preventDefault();}
             else{const k=nearest();if(k){enter(k);ev.preventDefault();}}
         }
         if(!driving)return;
@@ -1752,7 +1755,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         resetInput();respond=driverResponse();
         driving=true;car.grade=null;scraping=0;car.steep=0;car.v=car.steer=car.shiftWait=noticeTime=0;document.body.classList.add('driving');releasePedals();showControls();
         engine.start();
-        message(T.loader?'«Набрать» и газ вперёд. Для заднего ковша нажми «Экскаватор».':
+        if(!earth?.job)message(T.loader?'«Набрать» и газ вперёд. Для заднего ковша нажми «Экскаватор».':
             touchUI?'Стрелки слева, педали справа':'WASD · Пробел — тормоз · E — выйти');
         render(true);
     }

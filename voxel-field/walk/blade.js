@@ -95,8 +95,9 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
     const arms=[arm(),arm()],rams=[ram(),ram()];
 
     // Земля перед лопатой: бугристый вал по всей ширине, растёт с грузом.
-    const soilMap=tex('models/ground-soil.webp',true);soilMap.repeat.set(2,1);
-    const soilMat=new THREE.MeshStandardMaterial({map:soilMap,color:0x9a8a78,roughness:1});
+    const ore=earth.job?.site.id;
+    const soilMap=tex(ore==='stone'?'models/ground-gravel.webp':ore==='sand'?'models/foundation-sand.webp':'models/ground-soil.webp',true);soilMap.repeat.set(2,1);
+    const soilMat=new THREE.MeshStandardMaterial({map:soilMap,color:ore?ore==='stone'?0xa6afba:0xe8b05a:0x9a8a78,roughness:1});
     const mound=new THREE.Mesh((()=>{
         const g=new THREE.SphereGeometry(1,28,10,0,Math.PI*2,0,Math.PI/2),p=g.attributes.position;
         for(let i=0;i<p.count;i++){
@@ -110,7 +111,9 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
 
     // ---------- состояние ----------
     const storage='riverside.walk.blade.v1';
-    let st={};try{st=JSON.parse(localStorage.getItem(storage)||'{}')||{};}catch{}
+    let st={};
+    if(earth.job)st=earth.job.state.blade;
+    else try{st=JSON.parse(localStorage.getItem(storage)||'{}')||{};}catch{}
     st.owned=!!st.owned;st.carry=Number.isFinite(st.carry)?Math.min(B.capacity,Math.max(0,st.carry)):0;
     // Пока ковш JCB с грузом стоит на парковке, отвал трактора двигает свою землю.
     st.bladeCarry=Number.isFinite(st.bladeCarry)?Math.min(B.hold,Math.max(0,st.bladeCarry)):0;
@@ -118,7 +121,7 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         if(!Number.isFinite(st[k])||st[k]<1000||st[k]>2300)st[k]=1440;
     }
     const carry=()=>loaderMode()?st.carry:st.bladeCarry;
-    function save(){try{localStorage.setItem(storage,JSON.stringify({owned:st.owned,carry:st.carry,bladeCarry:st.bladeCarry,density:st.density,bladeDensity:st.bladeDensity}));}catch{}}
+    function save(){if(earth.job)return;try{localStorage.setItem(storage,JSON.stringify({owned:st.owned,carry:st.carry,bladeCarry:st.bladeCarry,density:st.density,bladeDensity:st.bladeDensity}));}catch{}}
     let level=-1;          // -1 перевозка, 0…4 непрерывный ход между отметками
     let held=null;
     function depthAt(){
@@ -162,7 +165,7 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         if(level===B.steps.length-1)cancelPress();
         ui.sync();
     }
-    let collecting=false,quarry=false,run=null,gradeRun=null,backing=false,resistance=0,kmh=0;
+    let collecting=false,quarry=!!earth.job,run=null,gradeRun=null,backing=false,resistance=0,kmh=0;
     let berm=0;            // сколько земли сейчас лежит валом перед лопатой, м³
     let lift=B.raised,show=0,commitClock=0,saveClock=0,dirty=false,cutting=0,toldFull=0,toldStuck=0,toldOutside=0;
     function edgeWorld(o){const f=front();return {x:o.x+Math.sin(o.yaw)*f,z:o.z+Math.cos(o.yaw)*f};}
@@ -176,7 +179,7 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         cancelPress();
         const e=edgeWorld(o);
         if(earth.requestPermit?.(e.x,e.z))return;
-        if(!earth.bladeFree(e.x,e.z))return message('Перемести ковш на свободное место');
+        if(!earth.job&&!earth.bladeFree(e.x,e.z))return message('Перемести ковш на свободное место');
         if(quarry)startRun(o);else startGrade(o);
         collecting=true;level=quarry?1:2;
         message('Держи газ. Полный ковш поднимется сам.');
@@ -184,7 +187,7 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
     }
     function toggleQuarry(o){
         cancelPress();
-        if(!loaderMode()||!earth.quarryAt||pour)return;
+        if(earth.job||earth.district||!loaderMode()||!earth.quarryAt||pour)return;
         // Смена режима сама по себе не должна начать копку или засыпать въезд.
         liftFully(o);
         quarry=!quarry;
@@ -269,7 +272,7 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
         cancelPress();
         if(pour)endPour(false);
         if(level>=0)liftFully(o);else earth.bladeCommit(true);
-        quarry=false;run=null;dumpBlocked=false;
+        quarry=!!earth.job;run=null;dumpBlocked=false;
     }
     let settledTime=0;
     function settle(dt){if(dt>0&&earth.soilStep?.(dt))dirty=true;}
@@ -501,6 +504,9 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
             settle(dt*t-settledTime);settledTime=dt*t;
             const surface=run.profile.shift();
             run.profile.push(ground(x+sx*spacing*lookAhead,z+sz*spacing*lookAhead));
+            if(earth.job&&!earth.job.workable(x,z)){
+                run.distance=0;run.edge=surface+.1;berm=resistance=0;continue;
+            }
             if(!earth.bladeFree(x,z)){run.distance=0;run.edge=surface;berm=resistance=0;continue;}
             run.distance+=spacing;
             // Въезд в новый слой под 18%. При повторении прохода по старому
@@ -686,6 +692,7 @@ body.keys-drive #quarry-toggle:after{content:' · K'}
         '<button id="front-collect" type="button" aria-describedby="bucket-position">Набрать</button><span class="level" id="bucket-position"></span>';
     document.body.append(panel);
     const toggle=panel.querySelector('#quarry-toggle'),collectButton=panel.querySelector('#front-collect');
+    toggle.hidden=!!(earth.district||earth.job);
     const setting=panel.querySelector('.level');
     collectButton.addEventListener('click',()=>{if(!panel.hidden)collect(current);});
     const up=lever.querySelector('.up'),down=lever.querySelector('.down'),dumpButton=lever.querySelector('.dump');
@@ -774,5 +781,5 @@ body.keys-drive #quarry-toggle:after{content:' · K'}
     }
     return {get debug(){return {boom,lift,level,tw:tw.toArray(),clods:clodList.length,inScene:!!clodScene,tilt:bucketWorld,pour:!!pour};},group,rules:B,park,update(dt,o,obj,v,driving){update(dt,o,obj,v,driving);clods(dt,obj);tick(dt);},press,release,cancelPress,lower,raise,dump,stop,drag,ui,
         get owned(){return st.owned;},get usable(){return usable();},buy(){st.owned=true;save();},
-        get quarry(){return quarry;},get level(){return level;},get carry(){return carry();},get mass(){return st.carry*st.density;},get load(){return carry()+berm;}};
+        get lip(){return lipWorld();},get pouring(){return !!pour;},get quarry(){return quarry;},get level(){return level;},get carry(){return carry();},get mass(){return st.carry*st.density;},get load(){return carry()+berm;}};
 }

@@ -10,7 +10,7 @@ for(const f of ['turned-soil.js','earth.js','blade.js'])
 
 // Настоящая логика ковша и рельефа. Вместо сети, WebGL и мобильного браузера
 // достаточно пустых текстур, шарнира со стандартным ковшом и событий кнопок.
-function machine(surface){
+function machine(surface,options){
     const nodes={},keys={},store=new Map();
     const node=()=>({style:{},setAttribute(k,v){this[k]=v;},addEventListener(type,fn){this[type]=fn;},
         querySelector(s){return nodes[s]??=node();}});
@@ -19,7 +19,7 @@ function machine(surface){
     ctx.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)};
     ctx.performance=performance;
     const THREE={...Three,TextureLoader:class{load(){return new Three.Texture();}}};
-    const earth=ctx.forestEarth(world),ground=surface??((x,z)=>ctx.surveyHeight(world,x,z));
+    const earth=ctx.forestEarth(world,options),ground=surface??((x,z)=>ctx.surveyHeight(world,x,z));
     const body=new Three.Group(),arm=new Three.Group(),cup=new Three.Mesh(new Three.BoxGeometry(.8,.2,.3));
     body.add(arm);arm.position.set(0,1.65,.38);arm.add(cup);cup.position.set(0,-1.45,2.55);
     // Свободная полоса на лугу, исходная кромка в (-11,61).
@@ -369,4 +369,14 @@ test('В карьере короткая кочка не оставляет ре
     assert.equal(edges.length,50);
     for(let i=1;i<edges.length;i++)assert.ok(Math.abs(edges[i]-edges[i-1])<=.035001);
     assert.ok(Math.abs(edges.at(-1)-5.7)<.001);
+});
+
+test('В районе нет переключателя глубокой копки. Набор в передний ковш остаётся доступным',()=>{
+    const {b,nodes,keys}=machine(undefined,{district:true});
+    assert.equal(nodes['#quarry-toggle'].hidden,true);
+    keys.keydown({code:'KeyK',preventDefault(){}});
+    assert.equal(b.quarry,false);
+    assert.equal(nodes['#front-collect'].hidden,false);
+    nodes['#front-collect'].click();
+    assert.ok(b.level>=0);
 });
