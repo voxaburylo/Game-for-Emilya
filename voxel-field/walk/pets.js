@@ -113,7 +113,8 @@ if(globalThis.furnitureBuilds)Object.assign(globalThis.furnitureBuilds,{
     },
 });
 
-function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,message,hero}){
+function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,message,hero,acts,person}){
+    const approach=createCompanionInteraction({person,acts,collision,message});
     const storage='riverside.walk.pets.v1',root=new THREE.Group();root.name='pets';scene.add(root);
     let pets=[],food=0,bowlFood=0,dirty=false,nextId=1;
     const now=()=>Date.now();
@@ -363,7 +364,10 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
             if(!p.sick&&p.bad>petRules.sickAfter){p.sick=true;p.bad=0;dirty=true;message('🤒 '+p.name+' заболел'+(K===petKinds.cat?'а':'')+'! Вызови врача в телефоне или отведи в больницу.');}
             // потерялся: убежал от питомца, который шёл следом
             if(p.mode==='follow'&&!p.lost&&heroD>petRules.lostAt)lose(p);
-            if(p.lost){
+            if(p.invited&&!p.invited())p.invited=null;
+            if(p.invited){
+                faceTo(p,h);
+            }else if(p.lost){
                 if(p.doing!=='walk'&&now()>p.until){const a=Math.random()*6.28;go(p,{x:p.lostX+Math.cos(a)*4,z:p.lostZ+Math.sin(a)*4,then:'look'});}
             }else if(p.mode==='follow'){
                 if(heroD>1.6&&(!p.goal||Math.hypot(p.goal.x-h.x,p.goal.z-h.z)>1)){go(p,{x:h.x,z:h.z,near:1.2,then:'look'});}
@@ -469,20 +473,43 @@ ${p.mode==='follow'&&!p.lost?'<button data-pet="stay">✋ Жди здесь</but
         const p=pets.find(q=>q.id===open),act=b.dataset.pet,K=p&&petKinds[p.kind],h=hero();
         if(act==='close'||!p)return closePanel();
         if(act==='rename'){askName(p.kind,p.name,name=>{p.name=name;dirty=true;renderPanel();});return;}
-        if(act==='feed'){
-            if(food<=0)return;
-            if(items('pet_bowl').length){
-                if(bowlFood>=petRules.bowlPortions){message('Миска и так полная.');return;}
-                food--;bowlFood=petRules.bowlPortions;showBowls();message('🍖 Корм в миске. '+p.name+' поест, когда проголодается.');
-                if(p.food<70&&p.mode==='home')p.until=0;
-            }else{
-                food--;p.food=clamp(p.food+45);p.love=clamp(p.love+3);p.until=now()+4e3;p.doing='eat';faceTo(p,h);play(p,K.sit,{hold:K.sitAt});
-                message('🍖 '+p.name+' ест с руки. '+K.sounds[1]);
-            }
-            dirty=true;
+        if(act==='feed'||act==='pet'||act==='play'){
+            if(p.lost||act==='feed'&&food<=0||act==='play'&&p.sick)return;
+            const bowl=act==='feed'&&items('pet_bowl').sort((a,b)=>
+                Math.hypot(h.x-a.x,h.z-a.z)-Math.hypot(h.x-b.x,h.z-b.z))[0];
+            if(bowl&&bowlFood>=petRules.bowlPortions){message('Миска и так полная.');return;}
+            const available=()=>pets.includes(p)&&!p.lost&&(!bowl||items('pet_bowl').includes(bowl)&&bowl.obj.visible);
+            if(approach({animal:bowl||p,bowl:!!bowl,kind:act==='play'?'playPet':act,
+                radius:bowl?0:K.body,height:bowl?.09:K.height*(act==='feed'?.72:.88),available,
+                wait:watch=>{
+                    if(bowl)return;
+                    p.path=null;p.goal=null;p.doing='look';p.invited=watch;
+                    play(p,K.idle);faceTo(p,h);
+                },
+                accept(){
+                    if(act==='feed'){
+                        if(food<=0||bowl&&bowlFood>=petRules.bowlPortions)return;
+                        food--;
+                        if(bowl){
+                            bowlFood=petRules.bowlPortions;showBowls();message('🍖 Корм в миске. '+p.name+' поест, когда проголодается.');
+                            if(p.food<70&&p.mode==='home')p.until=0;
+                        }else{
+                            p.food=clamp(p.food+45);p.love=clamp(p.love+3);p.until=now()+4e3;
+                            p.doing='eat';play(p,K.sit,{hold:K.sitAt});
+                            message('🍖 '+p.name+' ест с руки. '+K.sounds[1]);
+                        }
+                    }else if(act==='play'){
+                        p.fun=clamp(p.fun+30);p.energy=clamp(p.energy-8);p.love=clamp(p.love+4);
+                        trick(p,false);message('🎾 '+p.name+' играет с тобой!');
+                    }else{
+                        p.love=clamp(p.love+8);p.fun=clamp(p.fun+4);p.heart=now()+3e3;
+                        p.doing='sit';p.until=now()+4e3;play(p,K.sit,{hold:K.sitAt});message('❤️ '+K.sounds[1]);
+                    }
+                    dirty=true;
+                }
+            }))closePanel();
+            return;
         }
-        if(act==='play'){p.fun=clamp(p.fun+30);p.energy=clamp(p.energy-8);p.love=clamp(p.love+4);p.path=null;p.goal=null;faceTo(p,h);trick(p,false);message('🎾 '+p.name+' играет с тобой!');}
-        if(act==='pet'){p.love=clamp(p.love+8);p.fun=clamp(p.fun+4);p.heart=now()+3e3;p.path=null;p.goal=null;p.doing='sit';p.until=now()+4e3;faceTo(p,h);play(p,K.sit,{hold:K.sitAt});message('❤️ '+K.sounds[1]);dirty=true;}
         if(act==='follow'||act==='find'){p.mode='follow';p.lost=false;p.doing='look';p.until=0;dirty=true;message('🐾 '+p.name+' идёт за тобой.');}
         if(act==='home'){p.mode='home';p.doing='look';p.until=0;go(p,{...homeSpot(p),then:'look'});dirty=true;message('🏠 '+p.name+' побежал'+(p.kind==='cat'?'а':'')+' домой.');}
         if(act==='stay'){p.mode='stay';p.path=null;p.goal=null;p.until=0;dirty=true;message('✋ '+p.name+' ждёт здесь.');}

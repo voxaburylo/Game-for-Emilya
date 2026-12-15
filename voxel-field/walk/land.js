@@ -497,7 +497,7 @@ function createLand(THREE,scene,{earth,ground,world,message}){
     }
 
     // ---------- торговля ----------
-    const fishIds=Object.keys(fishStock),cookedIds=fishIds.map(id=>id+'Cooked');
+    const fishIds=Object.keys(fishStock),cookedIds=Object.keys(earth.family.cooked||{});
     function accepts(kind,id){
         if(kind==='veg')return Object.hasOwn(gardenCrops,id)||Object.hasOwn(farmGoods,id)||Object.hasOwn(wildGoods,id);
         if(kind==='fish')return fishIds.includes(id);
@@ -506,7 +506,7 @@ function createLand(THREE,scene,{earth,ground,world,message}){
     // В районе со своей специализацией (как в плане лавок) товар идёт дороже.
     function placeBonus(l,id){
         if(l.city)return 1.25;
-        const veg=Object.hasOwn(gardenCrops,id),fish=fishIds.includes(id)||cookedIds.includes(id);
+        const veg=Object.hasOwn(gardenCrops,id),fish=fishIds.includes(id)||fishIds.some(f=>id===f+'Cooked');
         if(veg&&/ферма|луга/i.test(l.place))return 1.3;
         if(fish&&/озёр|берег/i.test(l.place))return 1.3;
         return 1;

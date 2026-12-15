@@ -72,3 +72,26 @@ test('С картой окружения сохраняются прежний �
     assert.equal(scene.environment,null);
     assert.equal(released(),1);
 });
+
+test('Вода ниже обода ведра, при всплеске дно остаётся на месте',()=>{
+    const src=fs.readFileSync(path.join(WALK,'fishing-game.js'),'utf8');
+    const create=vm.runInNewContext(src+'\nfishingPail',{});
+    const {root,water,splash,update}=create(T);
+    root.position.set(12,4,-7);
+    const lip=new T.Raycaster(new T.Vector3(12+.148*Math.cos(.25),5,-7+.148*Math.sin(.25)),new T.Vector3(0,-1,0));
+    root.updateMatrixWorld(true);
+    const top=lip.intersectObject(root,true)[0].point.y;
+    const surface=water.getWorldPosition(new T.Vector3()).y;
+    assert.ok(top>surface+.03&&surface>4.17);
+    assert.ok(Math.abs(new T.Box3().setFromObject(root).min.y-4)<.001);
+    const ring=root.children[0].children.find(o=>o.geometry.type==='RingGeometry');
+    splash();update(.15);
+    assert.ok(ring.visible);
+    const radius=ring.scale.x;
+    update(.2);
+    assert.ok(ring.scale.x>radius);
+    assert.deepEqual(root.position.toArray(),[12,4,-7]);
+    update(.4);
+    assert.equal(ring.visible,false);
+    assert.equal(root.children[0].rotation.z,0);
+});

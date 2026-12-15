@@ -8,9 +8,9 @@
 // игра учит правилам безопасности. window.Appliances.{wear(id),repair(id)} — для экономики.
 
 const applianceInfo={
-    electric_stove:{name:'Плита',use:'Приготовить еду',done:'Вкусно пахнет! Еда готова.',wear:.09},
+    electric_stove:{name:'Плита',use:'Выбрать рецепт',done:'Вкусно пахнет! Еда готова.',wear:.09},
     Television_01:{name:'Телевизор',use:'Посмотреть мультики',done:'Отличный мультик!',wear:.07},
-    vintage_microwave:{name:'Микроволновка',use:'Подогреть еду',done:'Еда тёплая.',wear:.08},
+    vintage_microwave:{name:'Микроволновка',use:'Выбрать рецепт',done:'Еда тёплая.',wear:.08},
     desk_lamp_arm_01:{name:'Настольная лампа',use:'Включить свет',done:'Стало светло и уютно.',wear:.05},
 };
 const repairPrice=8,extinguisherPrice=25,keepCoins=30;
@@ -82,19 +82,33 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
         if(coins()-price<keepCoins)return 'free';
         return earth.pay(price)?'paid':'fail';
     }
+    // Меню может оставаться открытым при перемещении игрока или мебели.
+    function withinReach(item){
+        if(!globalThis.objectActs?.canReach||globalThis.objectActs.canReach(item))return true;
+        message('Подойди к прибору поближе.');return false;
+    }
     function repair(item,quiet){
+        if(!quiet&&!withinReach(item))return false;
         const r=payFor(repairPrice);if(r==='fail')return false;
         st.wear[item.key]=0;save();
         if(!quiet)services.show('🔧 Починили!',`Мастер заменил шнур и проверил розетку. ${applianceInfo[item.id].name} снова как новая.${r==='free'?' Денег мало, поэтому мастер помог бесплатно.':' Ремонт: ₵ '+repairPrice+'.'}`,[['Отлично!',()=>services.close(),true]],`<p class="svc-tip">${fireTips[st.tip++%fireTips.length]}</p>`);
         return true;
     }
     function use(item){
+        if(!withinReach(item))return;
+        if(item.id==='electric_stove'||item.id==='vintage_microwave'){
+            const target=furniture.items.find(o=>keyOf(o)===item.key&&o.obj.visible);
+            if(target)globalThis.objectActs.kitchen(target);
+            else message('Подойди к прибору на своём этаже.');
+            return;
+        }
         const A=applianceInfo[item.id];
         st.wear[item.key]=Math.min(1,wear(item.key)+A.wear*(.7+Math.random()*.6));save();
         message('✨ '+A.done+(stateOf(item.key)==='worn'?' Но шнур уже потёрся — лучше починить.':''));
         try{window.dispatchEvent(new CustomEvent('riverside:joy',{detail:{text:A.done}}));}catch{}
     }
     function menu(item){
+        if(!withinReach(item))return;
         const A=applianceInfo[item.id],s=stateOf(item.key);
         const pct=Math.round((1-wear(item.key))*100);
         const status={ok:'Работает хорошо ('+pct+'%).',worn:'⚠️ Шнур потёрся, вилка шатается ('+pct+'%). Пора починить.',broken:'⚡ Сломалась и искрит! Пользоваться опасно.'}[s];
@@ -105,7 +119,7 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
             acts.push(['Всё равно включить',()=>{
                 services.show('⚡ Осторожно!','Сломанный прибор может загореться. Точно включить?',[
                     ['Нет, сначала починю',()=>{services.close();repair(item);},true],
-                    ['Включить',()=>{services.close();if(Math.random()<.65)ignite(item);else{message('⚡ Искры! Прибор не включился. Хорошо, что ничего не загорелось — почини его.');}}],
+                    ['Включить',()=>{services.close();if(!withinReach(item))return;if(Math.random()<.65)ignite(item);else{message('⚡ Искры! Прибор не включился. Хорошо, что ничего не загорелось — почини его.');}}],
                 ]);
             }]);
         }else{
@@ -220,7 +234,7 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
         hero=p;time+=dt;read(time);inspectUpdate(p);
         // The nearest appliance within reach (only while no fire).
         near=null;
-        if(!st.fire){let bd=1.6;for(const o of list){const d=Math.hypot(o.x-p.x,o.z-p.z);if(d<bd&&Math.abs((o.y??0)-p.y)<2){bd=d;near=o;}}}
+        if(!st.fire){let bd=1.6;for(const o of list){const d=Math.hypot(o.x-p.x,o.z-p.z);if(d<bd&&Math.abs((o.y??0)-p.y)<2&&globalThis.objectActs?.canReach?.(o)!==false){bd=d;near=o;}}}
         if(near){
             const s=stateOf(near.key),label={ok:'🔌 '+applianceInfo[near.id].name,worn:'⚠️ '+applianceInfo[near.id].name+': шнур потёрся',broken:'⚡ '+applianceInfo[near.id].name+' искрит!'}[s];
             if(act.textContent!==label)act.textContent=label;
@@ -255,6 +269,11 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
     }
     const api={update,ignite,menu,putOut,
         get fire(){return st.fire;},get extinguishers(){return st.ext;},
+        canCook(item){return stateOf(keyOf(item))!=='broken'&&!st.fire;},
+        cooked(item){
+            const key=keyOf(item);
+            st.wear[key]=Math.min(1,wear(key)+applianceInfo[item.id].wear*(.7+Math.random()*.6));save();
+        },
         wear(id){const o=list.find(x=>x.key===id||x.id===id);return o?wear(o.key):0;},
         repair(id){const o=list.find(x=>x.key===id||x.id===id);return o?repair(o,true):false;},
         list(){return list.map(o=>({key:o.key,id:o.id,name:applianceInfo[o.id].name,wear:wear(o.key),state:stateOf(o.key)}));},

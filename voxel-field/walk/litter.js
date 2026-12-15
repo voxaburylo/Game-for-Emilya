@@ -16,7 +16,7 @@ function litterDumpClear(x,z,m=0){
     return Math.abs(u)<D.w/2+1+m&&Math.abs(v)<D.d/2+2.5+m;
 }
 
-function createLitter(THREE,scene,{earth,ground,field,city,collision,walkTo,message,react}){
+function createLitter(THREE,scene,{earth,ground,field,city,collision,pickupRoute,message,react}){
     const storage='riverside.walk.litter.v1',hintKey='riverside.walk.litter.hint';
     const loader=THREE.GLTFLoader?new THREE.GLTFLoader():null;
     const kinds={
@@ -266,7 +266,7 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,walkTo,mess
     }
 
     // ---------- касание и подбор ----------
-    let pending=null,picking=null,hinted=false;
+    let pending=null,picking=null,approach=null,hinted=false;
     try{hinted=!!localStorage.getItem(hintKey);}catch{}
     function nearest(x,z,limit){let best=null,d=limit;for(const s of spots){if(!s.obj)continue;const g=Math.hypot(s.x-x,s.z-z);if(g<d){d=g;best=s;}}return best;}
     function tap(ray,hit,from){
@@ -277,8 +277,8 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,walkTo,mess
         else if(hit)s=nearest(hit.point.x,hit.point.z,.8);
         if(!s)return false;
         if(st.bag.length>=litterBagSize){message('Мешок полон. Отнеси мусор к урне в городе или на свалку.');return true;}
-        const dx=from.x-s.x,dz=from.z-s.z,d=Math.hypot(dx,dz)||1;
-        pending=s;picking=null;walkTo({x:s.x+dx/d*.7,z:s.z+dz/d*.7});
+        approach=pickupRoute(from,s.x,s.z,.41);
+        pending=approach?s:null;picking=null;
         return true;
     }
     let lastCheck=0,lastNear=0;
@@ -288,11 +288,13 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,walkTo,mess
         if(now-lastCheck>5000){lastCheck=now;for(const s of spots)if(!s.obj&&present(s))show(s);}
         if(!dumpBuilt&&Math.hypot(p.x-D.x,p.z-D.z)<130)buildDump();
         if(!hinted&&!busy){const s=nearest(p.x,p.z,3);if(s){hinted=true;try{localStorage.setItem(hintKey,'1');}catch{}message('Тут кто-то бросил мусор. Коснись его, чтобы поднять в мешок.');}}
-        if(pending&&!picking){
-            if(!pending.obj){pending=null;}
-            else if(Math.hypot(p.x-pending.x,p.z-pending.z)<1.05){
-                picking={s:pending,phase:0,done:false,yaw:Math.atan2(pending.x-p.x,pending.z-p.z)+Math.PI};
-                pending=null;walkTo(null);
+        if(pending!==null||picking){
+            const state=approach(p,busy);
+            if(state==='cancel'||pending!==null&&!pending.obj){pending=picking=null;}
+            else if(pending!==null&&state==='here'){
+                const {x,z}=pending;
+                picking={s:pending,phase:0,done:false,yaw:Math.atan2(x-p.x,z-p.z)+Math.PI};
+                pending=null;
             }
         }
         if(picking){

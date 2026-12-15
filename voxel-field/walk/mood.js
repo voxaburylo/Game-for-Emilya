@@ -142,8 +142,7 @@ const Mood=(()=>{
             const add=(name,n)=>{if(n>0)happen(name,n);};
             add('dug',s.dug-last.dug);add('sown',s.sown-last.sown);add('picked',s.picked-last.picked);
             add('berries',s.berries-last.berries);add('caught',s.caught-last.caught);add('logs',s.logs-last.logs);
-            // Готовка: приготовленных блюд стало больше, а рыбы потрачено тоже больше.
-            const dCook=s.fishUsed-last.fishUsed;if(dCook>0&&s.cooked>last.cooked)add('cooked',s.cooked-last.cooked);
+            if(s.cooked>last.cooked)add('cooked',s.cooked-last.cooked);
             if(s.meals!==last.meals){
                 if(satiety()>30)reminded.delete('food');
                 add('ate',1);

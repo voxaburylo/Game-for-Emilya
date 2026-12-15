@@ -22,7 +22,7 @@ const skillBook=Object.freeze({
     garden:{icon:'🥕',name:'Огород и ферма',how:'Копай, сажай, собирай урожай и яйца.',
         bonus:t=>1-.3*t,luck:l=>.03*(l-1),
         perk:l=>'растёт на '+Math.round(30*(l-1)/9)+'% быстрее, лишний овощ '+3*(l-1)+'%'},
-    cooking:{icon:'🍲',name:'Готовка',how:'Готовь блюда из улова.',
+    cooking:{icon:'🍲',name:'Готовка',how:'Готовь на плите из урожая и улова.',
         bonus:t=>25+18*t,luck:l=>.04*(l-1),
         perk:l=>'блюдо даёт +'+Math.round(25+18*(l-1)/9)+' сытости, двойная порция '+4*(l-1)+'%'},
     build:{icon:'🔨',name:'Стройка',how:'Строй комнаты, стены и дорожки.',
@@ -207,8 +207,8 @@ const Skills=(()=>{
     }
     // Другие части игры могут слать событие вместо прямого вызова.
     addEventListener('skill-xp',e=>{const d=e.detail||{};addXp(d.skill,Number(d.xp));});
-    // Действия с предметами (object-acts.js): готовка у плиты, полив и посадка растений.
-    const actSkill={cook:['cooking',3],water:['garden',2],plant:['garden',2],pick:['garden',2]};
+    // За готовку опыт начисляется в earth.js только после сохранения блюда.
+    const actSkill={water:['garden',2],plant:['garden',2],pick:['garden',2]};
     addEventListener('walk:act',e=>{const d=e.detail||{},a=actSkill[d.act];if(a&&d.phase==='end')addXp(a[0],a[1]);});
     if(document.readyState==='loading')addEventListener('DOMContentLoaded',mount);else mount();
 

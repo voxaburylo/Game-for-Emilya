@@ -2,8 +2,93 @@
 // Окно зверя: коснись зверя — видно, кто это, что он чувствует и чем занят.
 // Можно угостить едой из рюкзака, погладить, приручить, дать имя,
 // попросить ждать или идти за тобой. Мозг зверей — в wildlife.js.
-function createAnimalCare({wildlife,earth,message,point}){
-    // угостить или погладить можно с 3 м плюс размер зверя (до лошади — около 4 м)
+// One route and one contact instant shared by pets and wildlife. The animal
+// can move or flee while we approach. Nothing is taken from inventory until
+// the hand is actually at the target.
+function createCompanionInteraction({person,acts,collision,message}){
+    const v=(x,y,z)=>new THREE.Vector3(x,y,z),smooth=THREE.MathUtils.smoothstep;
+    return function approach({animal,food,kind,radius,height,available,accept,wait,bowl=false}){
+        const clear=(at,to)=>!collision||(bowl&&collision.clearInteraction?
+            collision.free(at.x,at.z)&&collision.clearInteraction(at.x,at.z,to.x,to.z,[to]):
+            collision.clearReach(at.x,at.z,to.x,to.z));
+        if(!person?.grip||!acts||acts.resting||!available())return false;
+        const {body}=person,p=body.position,{x,z}=animal;
+        const scale=person.height/1.76;
+        const direction=Math.atan2(p.x-x,p.z-z);
+        // Leave space for the head in a deep crouch. A resident reaching
+        // higher from a standing pose can step closer without leaning in.
+        const level=height/person.height;
+        const extra=.115*smooth(level,.08,.22)*(1-.66*smooth(level,.33,.48));
+        const d=radius+(bowl?Math.max(.42,.42*scale):(.405+extra)*scale);
+        let spot;
+        for(const n of [0,1,-1,2,-2,3,-3,4]){
+            const yaw=direction+n*Math.PI/4;
+            const at={x:x+d*Math.sin(yaw)-.105*scale*Math.cos(yaw),
+                z:z+d*Math.cos(yaw)+.105*scale*Math.sin(yaw),yaw,pose:'stand'};
+            if(clear(at,animal)){spot=at;break;}
+        }
+        if(!spot){message('Нет свободного места рядом.');return false;}
+        const feeding=kind==='feed';
+        function pose(actor,act,dt){
+            const t=act.t,depart=act.leaving;
+            if(!act.checked){
+                if(!clear(p,animal)){acts.cancel();return false;}
+                act.checked=true;
+            }
+            const facing=smooth(t,0,.37);
+            const angle=spot.yaw-act.from.yaw;
+            body.rotation.y=act.from.yaw+Math.atan2(Math.sin(angle),Math.cos(angle))*facing;
+            // The height of the animal determines how far to crouch. Use the
+            // original harvest clip so that both feet stay on the ground.
+            const y=(animal.y??p.y)+height;
+            const amount=depart?act.k:smooth(t,.14,.78);
+            const bend=smooth((y-p.y)/person.height,.11,.69);
+            const crouch=THREE.MathUtils.lerp(bowl?.445:.39,.045,bend)*amount;
+            actor.play('harvest',24,dt,crouch,true);
+            const target=v(animal.x+radius*Math.sin(spot.yaw),y,animal.z+radius*Math.cos(spot.yaw));
+            if(!feeding)target.addScaledVector(v(0,.02,.07).applyQuaternion(body.quaternion),Math.sin(10*t));
+            const reach=depart?act.k:smooth(t,.24,.87);
+            const hand=actor.grip.r;
+            hand.relax(feeding?.38:.1,reach);
+            const palm=hand.point(v());
+            const bones=actor.joints;
+            fitLimb(bones.upperarmr,bones.lowerarmr,bones.handr,
+                target.clone().sub(palm).multiplyScalar(reach),v(.45,-1,.15).applyQuaternion(body.quaternion));
+            hand.point(palm);
+            if(feeding&&!act.accepted){
+                if(!act.propObj){
+                    const treat=act.propObj=new THREE.Mesh(new THREE.SphereGeometry(.05,9,6),new THREE.MeshStandardMaterial());
+                    treat.material.color.set(food==='egg'?0xffefc4:food==='apple'?0xcd463c:food==='carrot'?0xf58c22:0xc68147);
+                    body.parent.add(treat);
+                }
+                const treat=act.propObj;
+                treat.scale.setScalar(reach);
+                treat.position.copy(palm);treat.position.y+=.026;
+            }
+            if(!depart&&!act.accepted&&t>=.96&&palm.distanceTo(target)<.11){
+                if(!clear(p,animal)){acts.cancel();return false;}
+                act.accepted=true;
+                if(act.propObj)act.propObj.visible=false;
+                accept();
+            }
+            if(!depart&&!act.accepted&&t>1.3){
+                message('Не получается дотянуться.');
+                acts.cancel();return false;
+            }
+            return true;
+        }
+        function valid(){
+            return available()&&Math.hypot(animal.x-x,animal.z-z)<.12;
+        }
+        acts.perform(kind,{approach:spot,spot,seconds:feeding?1.42:1.86,pose,valid});
+        wait?.(()=>acts.interaction===pose);
+        return true;
+    };
+}
+
+function createAnimalCare({wildlife,earth,message,point,person,acts,collision}){
+    const approach=createCompanionInteraction({person,acts,collision,message});
+    // Область выбора действия. Само действие требует подойти вплотную.
     const reach=a=>3+a.spec.body;
     const css=document.createElement('style');css.textContent=`
 #animal-panel{position:fixed;left:12px;top:calc(env(safe-area-inset-top) + 72px);z-index:29;width:min(340px,calc(100vw - 24px));padding:12px 14px;border-radius:16px;background:#fbfaf5f5;border:1px solid #cfd6c6;box-shadow:0 6px 24px #0004;font:14px/1.35 system-ui;color:#24302a}
@@ -85,12 +170,24 @@ function createAnimalCare({wildlife,earth,message,point}){
         const b=e.target.closest('button[data-care]');if(!b||!chosen)return;
         const a=chosen,act=b.dataset.care;
         if(act==='close')return close();
-        if(act==='feed'){
-            const id=b.dataset.food;
-            if(!a.kind.food[id]||!spend(id))message('Этой еды нет в рюкзаке.');
-            else message(wildlife.feed(a,id));
+        if(act==='feed'||act==='pet'){
+            const food=b.dataset.food,feeding=act==='feed';
+            if(feeding&&(!a.kind.food[food]||have(food)<1))return message('Этой еды нет в рюкзаке.');
+            if(!feeding&&a.trust<35&&!a.tamed)return message(wildlife.pet(a));
+            if(a.alert>0||a.alarm||a.trickLeft>0)return message('Подожди, пока зверь успокоится.');
+            if(Math.hypot(a.x-hero.x,a.z-hero.z)>reach(a))return message('Подойди ближе.');
+            const height=point(a).y-(a.y??hero.y);
+            if(approach({animal:a,kind:act,food,radius:a.spec.body*(feeding?1.06:.8),
+                height:Math.min(height*(feeding?1.3:1.37),person.height*.78),
+                available:()=>!!a.actor&&!a.sleeping&&wildlife.animals.includes(a)&&!(a.alert>0||a.alarm||a.trickLeft>0),
+                wait:watch=>{a.offering=watch;},
+                accept(){
+                    if(feeding&&!spend(food)){message('Этой еды нет в рюкзаке.');return;}
+                    message(feeding?wildlife.feed(a,food):wildlife.pet(a));
+                }
+            }))close();
+            return;
         }
-        if(act==='pet')message(wildlife.pet(a));
         if(act==='tame')message(wildlife.tame(a,hero));
         if(act==='cmd')message(wildlife.command(a,b.dataset.cmd,hero));
         if(act==='follow')message(wildlife.stay(a,false));

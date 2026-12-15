@@ -740,6 +740,7 @@ function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:t
             if(L.lying){
                 L.gait?.reset();
                 const top=L.sleep?.bed?L.sleep.bed.y:k.stage==='baby'&&data.crib?.5:.06;
+                L.actor.life?.rest?.(1);
                 L.actor.play('idle',10,dt);
                 if(L.head)L.head.scale.setScalar(L.headScale||1);
                 b.rotation.set(-Math.PI/2,0,0);b.rotation.order='YXZ';b.rotation.y=L.yaw;

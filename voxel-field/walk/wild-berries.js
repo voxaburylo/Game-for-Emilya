@@ -4,14 +4,14 @@
 // The bush art has two rows in models/wild-plants.webp: with berries and picked.
 const wildBerryRegrow=10*60*1000;
 
-function createWildBerries(THREE,{mesh,entries,earth,walkTo,message,react}){
+function createWildBerries(THREE,{mesh,entries,earth,pickupRoute,message,react}){
     const storage='riverside.walk.berries.v1',hintKey='riverside.walk.berries.hint';
     const keys=entries.map(([x,z])=>x+','+z);
     let picked={};
     try{picked=JSON.parse(localStorage.getItem(storage)||'{}')||{};}catch{}
     const state=new THREE.InstancedBufferAttribute(new Float32Array(entries.length),1);
     mesh.geometry.setAttribute('picked',state);
-    let pending=null,picking=null,lastCheck=-1,hinted=false;
+    let pending=null,picking=null,approach=null,lastCheck=-1,hinted=false;
     try{hinted=!!localStorage.getItem(hintKey);}catch{}
     const ripe=i=>!(Date.now()-(picked[keys[i]]||0)<wildBerryRegrow);
     function refresh(){
@@ -35,9 +35,9 @@ function createWildBerries(THREE,{mesh,entries,earth,walkTo,message,react}){
         else if(hit)i=nearest(hit.point.x,hit.point.z,.65);
         if(i<0)return false;
         if(!ripe(i)){message('Черника ещё зреет · примерно '+minutesLeft(i)+' мин.');return true;}
-        const [bx,bz]=entries[i],dx=from.x-bx,dz=from.z-bz,d=Math.hypot(dx,dz)||1;
-        pending=i;picking=null;
-        walkTo({x:bx+dx/d*.75,z:bz+dz/d*.75});
+        const [bx,bz]=entries[i];
+        approach=pickupRoute(from,bx,bz,.59);
+        pending=approach?i:null;picking=null;
         return true;
     }
     function update(p,dt,busy){
@@ -47,11 +47,13 @@ function createWildBerries(THREE,{mesh,entries,earth,walkTo,message,react}){
             const i=nearest(p.x,p.z,2.2);
             if(i>=0&&ripe(i)){hinted=true;try{localStorage.setItem(hintKey,'1');}catch{}message('Здесь растёт черника. Коснись куста, чтобы собрать ягоды.');}
         }
-        if(pending!==null&&!picking){
-            const [bx,bz]=entries[pending];
-            if(Math.hypot(p.x-bx,p.z-bz)<1.05){
-                picking={i:pending,phase:0,done:false,yaw:Math.atan2(bx-p.x,bz-p.z)+Math.PI};
-                pending=null;walkTo(null);
+        if(pending!==null||picking){
+            const state=approach(p,busy);
+            if(state==='cancel'||pending!==null&&!ripe(pending)){pending=picking=null;}
+            else if(pending!==null&&state==='here'){
+                const [x,z]=entries[pending];
+                picking={i:pending,x,z,phase:0,done:false,yaw:Math.atan2(x-p.x,z-p.z)+Math.PI};
+                pending=null;
             }
         }
         if(picking){
