@@ -531,9 +531,8 @@ function frontierMap(field,atlas){
 
 // The overview samples a small fixed raster when opened. It does not visit or
 // generate render chunks. Destinations use the same coordinates in either view.
-function bindFrontierAtlas(world,position,travel){
-    const field=world.frontier,dialog=document.getElementById('frontier-atlas');
-    const canvas=dialog.querySelector('canvas'),ctx=canvas.getContext('2d');
+function bindFrontierAtlas(world,position,travel,atlas){
+    const field=world.frontier;
     const key=field.id+'.position.'+ResidentChoice.selected;
     let previous='';
     function checkpoint(){
@@ -546,68 +545,145 @@ function bindFrontierAtlas(world,position,travel){
     }catch{}
     window.addEventListener('pagehide',checkpoint);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)checkpoint();});
+    if(!atlas)return; // The 3D game uses only the checkpoint, with its own district map.
+    const dialog=document.getElementById('frontier-atlas'),canvas=dialog.querySelector('canvas'),ctx=canvas.getContext('2d');
+    const backgrounds=[document.createElement('canvas'),document.createElement('canvas')];
+    const w=canvas.width,h=canvas.height;
+    // Keep the cheap relief raster but render labels and small buildings more sharply.
+    canvas.width=w*2;canvas.height=h*2;ctx.scale(2,2);
     const destinations=[['Участок',-4,36],['Сосновый бор',-170,Math.round(field.trails[0].f(-170))],['Горный перевал',63,-55],['Грибная гора',-60,-192],['Берег притока',-128,168]];
     const here=document.getElementById('atlas-position');
     dialog.querySelector('.atlas-head button').onclick=()=>dialog.close();
-    for(const [name,x,z] of destinations){
-        const button=document.createElement('button');button.type='button';button.textContent=name;
-        button.onclick=()=>{dialog.close();travel(x,z);checkpoint();};
-        dialog.querySelector('.atlas-destinations').append(button);
+    let buttonKey='';
+    function links(quarries){
+        const sites=quarries.map(({name,x,z})=>[name,x,z]),key=JSON.stringify(sites);
+        if(key===buttonKey)return;
+        buttonKey=key;
+        const buttons=[...sites,...destinations].map(([name,x,z])=>{
+            const button=document.createElement('button');button.type='button';button.textContent=name;
+            button.onclick=()=>{dialog.close();travel(x,z);checkpoint();};
+            return button;
+        });
+        dialog.querySelector('.atlas-destinations').replaceChildren(...buttons);
     }
-    let overview=false,paintId=0;
+    let overview=false,paintId=0,timer;
     for(const button of dialog.querySelectorAll('[data-scale]'))button.onclick=()=>{
         overview=button.dataset.scale==='world';paint();
     };
     function paint(){
-        const p=position(),w=canvas.width,h=canvas.height,metres=overview?field.limit*2/Math.min(w,h):3;
-        const cx=overview?0:Math.round(p.x),cz=overview?0:Math.round(p.z),pixels=ctx.createImageData(w,h);
+        clearInterval(timer);
+        const p=position(),metres=overview?field.limit*2/Math.min(w,h):3;
+        const cx=overview?0:Math.round(p.x),cz=overview?0:Math.round(p.z);
+        const X=x=>w/2+(x-cx)/metres,Y=z=>h/2-(z-cz)/metres;
         for(const button of dialog.querySelectorAll('[data-scale]'))
             button.setAttribute('aria-pressed',String((button.dataset.scale==='world')===overview));
-        const id=++paintId;
-        let row=0;
-        function drawRows(){
-            if(!dialog.open||id!==paintId)return;
-            const start=row,until=performance.now()+3;
-            do{
-                let previous=0;
-                for(let i=0;i<w;i++){
-                    const x=cx+(i-w/2)*metres,z=cz+(h/2-row)*metres;
-                    const y=field.mapHeight(x,z),slope=i?(y-previous)/metres:0;previous=y;
-                    const shade=Math.min(1.16,Math.max(.69,1-.31*slope));
-                    const rgb=!field.within(x,z)?[189,199,181]:y<riverLevel?[58,128,148]:frontierTint(y,Math.abs(slope));
-                    const k=4*(row*w+i);
-                    for(let v=0;v<3;v++)pixels.data[k+v]=shade*rgb[v];
-                    pixels.data[k+3]=255;
-                }
-                row++;
-            }while(row<h&&performance.now()<until);
-            ctx.putImageData(pixels,0,0,0,start,w,row-start);
-            if(row<h)requestAnimationFrame(drawRows);else markers();
+        const id=++paintId,data=atlas.read(),terrain=backgrounds[overview?1:0],base=terrain.getContext('2d');
+        const key=[cx,cz,metres,data.terrainRevision,data.wildRevision,data.cityRevision].join('/');
+        let last,ready=terrain.key===key;
+        // Put the controls and markers on screen immediately. Refine relief in the
+        // background; neither selecting a sign nor updating the city waits on it.
+        refresh();timer=setInterval(refresh,900);
+        if(!ready)sample(5);
+        function sample(step){
+            const cols=Math.ceil(w/step),rows=Math.ceil(h/step),pixels=base.createImageData(cols,rows);
+            let row=0;
+            function drawRows(){
+                if(!dialog.open||id!==paintId)return;
+                const until=performance.now()+5;
+                do{
+                    let previous=0;
+                    for(let i=0;i<cols;i++){
+                        const x=cx+(i-cols/2)*metres*step,z=cz+(rows/2-row)*metres*step;
+                        const y=field.mapHeight(x,z),slope=i?(y-previous)/(metres*step):0;previous=y;
+                        const shade=Math.min(1.16,Math.max(.69,1-.31*slope));
+                        const rgb=!field.within(x,z)?[189,199,181]:y<riverLevel?[58,128,148]:frontierTint(y,Math.abs(slope));
+                        const k=4*(row*cols+i);
+                        for(let v=0;v<3;v++)pixels.data[k+v]=shade*rgb[v];
+                        pixels.data[k+3]=255;
+                    }
+                    row++;
+                }while(row<rows&&performance.now()<until);
+                if(row<rows)return requestAnimationFrame(drawRows);
+                terrain.width=cols;terrain.height=rows;base.putImageData(pixels,0,0);
+                terrain.key=step===1?key:'';
+                ready=true;last=null;refresh();
+                if(step>1)sample(1);
+            }
+            requestAnimationFrame(drawRows);
         }
-        ctx.clearRect(0,0,w,h);requestAnimationFrame(drawRows);
-        function markers(){
-            ctx.font='bold 10px system-ui';ctx.lineWidth=2;ctx.strokeStyle='#26382d';
+        function refresh(){
+            if(!dialog.open||id!==paintId)return;
+            const data=atlas.read();
+            if(data===last)return;
+            last=data;
+            const sites=data.places.filter(o=>o.kind==='quarry');
+            links(sites);
+            if(ready)ctx.drawImage(terrain,0,0,w,h);
+            else ctx.clearRect(0,0,w,h);
+            for(const road of data.roads){
+                ctx.beginPath();
+                for(const s of road.samples)ctx.lineTo(X(s.x),Y(s.z));
+                ctx.lineWidth=Math.max(.6,road.width/metres);ctx.strokeStyle=road.color;ctx.stroke();
+            }
+            for(const o of data.parts){
+                const x=X(o.x),y=Y(o.z),a=Math.max(.5,o.w/metres),b=Math.max(.5,o.d/metres),pad=(a+b)/2;
+                if(x<-pad||y<-pad||x>w+pad||y>h+pad)continue;
+                ctx.fillStyle=o.color;
+                if(o.r){
+                    ctx.save();ctx.translate(x,y);ctx.rotate(o.r);ctx.fillRect(-a/2,-b/2,a,b);ctx.restore();
+                }else ctx.fillRect(x-a/2,y-b/2,a,b);
+            }
+            markers(data.places,sites);
+        }
+        function markers(places,sites){
+            const taken=[],people=window.riversidePeople?.()||[];
+            const visible=(x,y)=>x>=0&&y>=0&&x<w&&y<h;
+            ctx.font='bold 9px system-ui';ctx.lineWidth=2;ctx.strokeStyle='#213a35';ctx.lineJoin='round';
+            function dot(o,r,color){
+                const x=X(o.x),y=Y(o.z);
+                if(!visible(x,y))return;
+                ctx.fillStyle=color;ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);ctx.fill();ctx.stroke();
+                taken.push({x:x-r-1,y:y-r-1,w:2*r+2,h:2*r+2});
+            }
+            function label(name,x,z,color){
+                const px=X(x),py=Y(z);
+                if(!name||!visible(px,py)||taken.length>36)return;
+                const width=ctx.measureText(name).width;
+                if(width>w-6)return;
+                for(const dy of [-8,16,-22,30]){
+                    const tx=Math.max(3,Math.min(w-width-3,px-width/2)),ty=py+dy;
+                    if(ty<11||ty>h-4)continue;
+                    const box={x:tx-2,y:ty-10,w:width+4,h:13};
+                    if(taken.some(b=>b.x<box.x+box.w&&box.x<b.x+b.w&&b.y<box.y+box.h&&box.y<b.y+b.h))continue;
+                    taken.push(box);ctx.strokeText(name,tx,ty);ctx.fillStyle=color;ctx.fillText(name,tx,ty);break;
+                }
+            }
+            for(const o of places)if(o.kind!=='quarry'){
+                ctx.fillStyle='#fff3d9';ctx.fillRect(X(o.x)-.8,Y(o.z)-.8,1.6,1.6);
+            }
+            if(!overview)for(const [,x,z] of destinations){
+                ctx.fillStyle='#fae3a1';ctx.fillRect(X(x)-1.5,Y(z)-1.5,3,3);
+            }
+            for(const site of sites)dot(site,3.5,'#ffc13d');
+            dot(position(),overview?1.7:2.7,'#fff');
+            for(const site of sites)label(site.name,site.x,site.z,'#ffe492');
+            for(const o of people){
+                dot(o,3,o.friend?'#2fa35a':'#d9534f');
+                if(!overview||o.friend)label(o.name,o.x,o.z,'#fff');
+            }
+            if(overview)return;
+            const personal=o=>o.kind==='house'||o.kind==='coop'||o.kind==='shop';
+            for(const o of places)if(personal(o))label(o.name,o.x,o.z,'#fff');
             for(const [name,x,z] of destinations){
-                if(overview&&name!=='Участок')continue;
-                const px=w/2+(x-cx)/metres,py=h/2-(z-cz)/metres;
-                if(px<0||py<0||px>=w||py>=h)continue;
-                ctx.fillStyle='#fae3a1';ctx.fillRect(px-2,py-2,4,4);
-                const tx=Math.min(w-ctx.measureText(name).width-2,px+5),ty=Math.max(11,py-3);
-                ctx.strokeText(name,tx,ty);ctx.fillText(name,tx,ty);
+                if(sites.some(o=>o.x===x&&o.z===z))continue;
+                label(name,x,z,'#fae3a1');
             }
-            // other players (net.js): friends green, the rest red
-            for(const o of (typeof window.riversidePeople==='function'?window.riversidePeople():[])){
-                const px=w/2+(o.x-cx)/metres,py=h/2-(o.z-cz)/metres;
-                if(px<0||py<0||px>=w||py>=h)continue;
-                ctx.fillStyle=o.friend?'#2fa35a':'#d9534f';ctx.beginPath();ctx.arc(px,py,3.5,0,Math.PI*2);ctx.fill();ctx.stroke();
-                if(!overview||o.friend){const name=(o.friend?'💚 ':'')+o.name,tx=Math.min(w-ctx.measureText(name).width-2,px+5),ty=Math.max(11,py-4);
-                    ctx.fillStyle='#fff';ctx.strokeText(name,tx,ty);ctx.fillText(name,tx,ty);}
-            }
-            ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(w/2+(p.x-cx)/metres,h/2-(p.z-cz)/metres,3,0,Math.PI*2);ctx.fill();ctx.stroke();
+            for(const o of places)if(o.kind!=='quarry'&&!personal(o))label(o.name,o.x,o.z,'#fff');
         }
         here.textContent='Вы здесь · X '+Math.round(p.x)+' · Z '+Math.round(p.z)+'   |   '+(overview?'8,2 × 8,2 км':'Ширина карты '+w*metres+' м');
     }
+    dialog.addEventListener('close',()=>{if(!dialog.open){clearInterval(timer);paintId++;}});
     document.getElementById('world-atlas').onclick=()=>{
-        document.getElementById('life-menu').open=false;overview=false;paint();dialog.showModal();
+        document.getElementById('life-menu').open=false;overview=false;dialog.showModal();paint();
     };
 }
