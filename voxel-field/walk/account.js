@@ -169,20 +169,21 @@ body.signed-in .resident-choice .nick-field{display:none}`;
             if(ok&&nick){ResidentChoice.setNick(nick);document.body.classList.add('signed-in');}
             // Житель и его внешность запоминаются за аккаунтом: на другом телефоне выбирать заново не нужно.
             const meta=ok?user?.user_metadata||{}:null;
-            if(meta){
-                const hero=['resident','mark','lina','ilya'].includes(meta.hero)?meta.hero:null;
+            // Сразу после сохранения в редакторе новый облик есть только на этом устройстве.
+            let edited=null;
+            try{edited=sessionStorage.getItem('riverside.hero.edited');sessionStorage.removeItem('riverside.hero.edited');}catch{}
+            if(meta&&edited!==ResidentChoice.selected&&ResidentChoice.restore(meta.hero)){
                 const look=meta.look&&typeof PersonLook!=='undefined'?PersonLook.clean(meta.look):null;
-                try{
-                    if(hero){localStorage.setItem('riverside.resident',hero);localStorage.setItem('riverside.hero.chosen','1');ResidentChoice.selected=hero;}
-                    else ResidentChoice.forget();
-                    if(look&&JSON.stringify(look)!==JSON.stringify(PersonLook.mine())){localStorage.setItem('riverside.look',JSON.stringify(look));localStorage.removeItem('riverside.look.portrait');}
-                }catch{}
+                if(look?.base===meta.hero&&JSON.stringify(look)!==JSON.stringify(PersonLook.mine())){
+                    try{localStorage.setItem('riverside.look',JSON.stringify(look));localStorage.removeItem('riverside.look.portrait');}catch{}
+                }
             }
             const chosen=await choose();
             if(ok&&nick)ResidentChoice.setNick(nick);
             if(ok)addSignOut();
             if(meta){
-                const look=typeof PersonLook!=='undefined'?PersonLook.mine():null;
+                const mine=typeof PersonLook!=='undefined'?PersonLook.mine():null;
+                const look=mine?.base===chosen?mine:null;
                 if(meta.hero!==chosen||JSON.stringify(meta.look||null)!==JSON.stringify(look))
                     client.auth.updateUser({data:{hero:chosen,look}}).catch(()=>{});
             }

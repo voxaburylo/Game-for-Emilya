@@ -110,3 +110,24 @@ test('Полный сон завершается один раз и возвра
     assert.ok(start.distanceTo(resident.position)<.001);
     assert.equal(events.length,2);
 });
+
+test('Элина садится, ложится на матрас и встаёт обратно на пол',async()=>{
+    const {tick,acts,button,resident,start,joint,events}=await setup('elina',.46);
+    tick(46);
+    assert.ok(acts.resting);
+    assert.ok(joint('head').y-joint('hips').y>.38);
+    assert.ok(Math.abs(joint('hips').y-.48)<.06);
+    tick(64);
+    const head=joint('head');
+    assert.ok(head.z<-.38&&head.y>.48&&head.y<.70);
+    for(const leg of ['footl','footr']){
+        const foot=joint(leg);
+        assert.ok(foot.z>.25&&foot.y>.41&&foot.y<.63);
+    }
+    button.onclick();
+    tick(89);
+    assert.ok(!acts.busy);
+    assert.ok(resident.position.distanceTo(start)<.001);
+    assert.ok(joint('head').y>.92);
+    assert.deepEqual(events.map(e=>e.phase),['start','end']);
+});

@@ -10,7 +10,7 @@ const SL={
 };
 const PersonLook=(()=>{
     const KEY='riverside.look';
-    const BASES={resident:1.66,lina:1.68,mark:1.82,ilya:1.78};
+    const BASES={resident:1.66,lina:1.68,mark:1.82,ilya:1.78,elina:1.20};
     const scale={};for(const d of Object.values(SL).flat())scale[d[0]]=d[7]||1;
     const color=v=>typeof v==='string'&&/^#[0-9a-f]{6}$/i.test(v)?v:null;
     const num=(v,lo,hi,def)=>Number.isFinite(+v)&&v!==null&&v!==''?Math.min(hi,Math.max(lo,+v)):def;
@@ -18,7 +18,14 @@ const PersonLook=(()=>{
     const slug=v=>typeof v==='string'&&/^[a-z0-9_\-]{1,64}$/i.test(v)?v:null;
     // Внешность могла прийти от другого игрока: оставляем только понятные числа, цвета и имена вещей.
     function clean(s){
-        if(!s||typeof s!=='object'||!BASES[s.base])return null;
+        if(!s||typeof s!=='object'||!Object.hasOwn(BASES,s.base))return null;
+        const name=String(s.name||'').replace(/[\u0000-\u001f<>&"'`]/g,'').trim().slice(0,16);
+        if(s.base==='elina')return {
+            name,base:s.base,height:num(s.height,1.08,1.32,BASES.elina),
+            shape:{smile:num(s.shape?.smile,0,1,0),browLift:num(s.shape?.browLift,0,1,0)},
+            skin:color(s.skin),hairColor:color(s.hairColor),eyeColor:color(s.eyeColor),cloth:color(s.cloth),
+            trim:color(s.trim),veil:s.veil!==false,outfit:null
+        };
         const shape={};
         if(s.shape&&typeof s.shape==='object')for(const [k,v] of Object.entries(s.shape).slice(0,60))if(scale[k]&&k!=='height'){const n=num(v,-1,1,0);if(n)shape[k]=n;}
         const m=s.makeup||{};
@@ -30,7 +37,7 @@ const PersonLook=(()=>{
             for(const k of ['suit','top','bottom','dress','shoes','glasses','hat'])outfit[k]=slug(s.outfit[k]);
             if(s.outfit.tint&&typeof s.outfit.tint==='object')for(const [k,v] of Object.entries(s.outfit.tint).slice(0,10))if(slug(k)&&color(v))outfit.tint[k]=v;
         }
-        return {name:String(s.name||'').replace(/[\u0000-\u001f<>&"'`]/g,'').trim().slice(0,16),base:s.base,height:num(s.height,1.4,2.1,BASES[s.base]),shape,
+        return {name,base:s.base,height:num(s.height,1.4,2.1,BASES[s.base]),shape,
             skin:color(s.skin),hairStyle:int(s.hairStyle,500),hairColor:color(s.hairColor),cloth:color(s.cloth),makeup,
             glasses:int(s.glasses,500),hat:int(s.hat,500),earrings:int(s.earrings,500),outfit};
     }
@@ -41,6 +48,7 @@ const PersonLook=(()=>{
         return {mh,tint};
     }
     async function apply(p,s){
+        if(p.elina){p.elina.apply(s);return;}
         for(const n of p.names)p.set(n,0);
         for(const [k,v] of Object.entries(s.shape))p.set(k,v*(scale[k]||1));
         s.skin?p.skinTone(s.skin):p.resetSkin();

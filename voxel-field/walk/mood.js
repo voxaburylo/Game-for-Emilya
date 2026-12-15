@@ -82,8 +82,7 @@ const Mood=(()=>{
     // Позы тела делает anim-layers.js (ветка анимаций), если он уже есть в игре.
     function emote(kind){try{if(typeof AnimLayers!=='undefined')AnimLayers.emote?.(kind);}catch{}}
     let yawnAt=0,tiredTicks=0;
-    // Алёна и Лина — девочки, Марк и Илья — мальчики.
-    const g=(he,she)=>hero==='resident'||hero==='lina'?she:he;
+    const g=(he,she)=>hero==='resident'||hero==='lina'||hero==='elina'?she:he;
     function satiety(){return earth?earth.satiety(hero):60;}
     function mood(){
         const s=satiety(),e=energy(),j=joy();
@@ -133,7 +132,7 @@ const Mood=(()=>{
             const love=spec.love.some(has),gain=Math.min(25,spec.joy*n*(love?2:1));
             setJoy(joy()+gain);
             if(spec.tire)setEnergy(energy()-spec.tire*n*(has('hardworking')?.5:1));
-            if(love||gain>=6||text){bubble(love?'💖':'😊',text||[].concat(moodLines[name]||'')[hero==='resident'||hero==='lina'?1:0]||[].concat(moodLines[name]||'')[0]);react('smile');}
+            if(love||gain>=6||text){bubble(love?'💖':'😊',text||[].concat(moodLines[name]||'')[g(0,1)]||[].concat(moodLines[name]||'')[0]);react('smile');}
         }
         checkWish();save();render();
     }

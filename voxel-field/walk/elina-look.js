@@ -1,0 +1,127 @@
+'use strict';
+// У Элины ткань, кожа и радужка хранятся в отдельных материалах GLB.
+// Управление одинаково в редакторе, игре и у сетевых копий героя.
+const ElinaLook=(()=>{
+    const clamp=v=>Math.max(0,Math.min(1,v));
+    const fields={
+        'Complexion':['skin','base*elinaColor.rgb/vec3(.936,.558,.35)'],
+        'Porcelain':['skin','base*elinaColor.rgb/vec3(.956,.558,.347)'],
+        'Honey silk':['hairColor','elinaColor.rgb*lum*3.1'],
+        'Fine hair':['hairColor','elinaColor.rgb*lum*3.1'],
+        'Blue hazel':['eyeColor','elinaColor.rgb*lum*7.8'],
+        'Embroidered satin':['cloth','elinaColor.rgb*lum*1.55'],
+        'Smocked satin':['cloth','elinaColor.rgb*lum*1.55'],
+        'Sugar glass':['trim','elinaColor.rgb*lum*4.0']
+    };
+    function tint(mesh,field,expression){
+        const m=mesh.material=mesh.material.clone();
+        const color=new THREE.Vector4(1,1,1,0);
+        const arm=m.name==='Porcelain';
+        // У материала Porcelain есть ещё ресницы и чулки. Окрашиваем только руки.
+        if(arm&&mesh.morphTargetDictionary)return null;
+        const iris=m.name==='Blue hazel';
+        const mask=iris?'(1.-smoothstep(.165,.193,length(vMapUv-.5)))*smoothstep(.065,.097,length(vMapUv-.5))':
+            arm?'step(.13,abs(elinaX))':field==='cloth'?'(1.-.76*smoothstep(.64,.92,lum))':'1.';
+        m.customProgramCacheKey=()=>'elina-'+m.name;
+        m.onBeforeCompile=sh=>{
+            sh.uniforms.elinaColor={value:color};
+            if(arm){
+                sh.vertexShader='varying float elinaX;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nelinaX=position.x;');
+                sh.fragmentShader='varying float elinaX;\n'+sh.fragmentShader;
+            }
+            sh.fragmentShader='uniform vec4 elinaColor;\n'+sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
+            if(elinaColor.a>0.){
+                vec3 base=diffuseColor.rgb;
+                float lum=dot(base,vec3(.299,.587,.114));
+                diffuseColor.rgb=mix(base,${expression},${mask});
+            }`);
+        };
+        return s=>{
+            const hex=s[field];
+            if(!hex){color.w=0;return;}
+            const c=new THREE.Color(hex);
+            color.set(c.r,c.g,c.b,1);
+        };
+    }
+    // На одном материале Pearl satin находятся бант, кант фаты и отделка
+    // платья. Выделяем связанные с костью фаты островки, включая их крепления.
+    function withoutVeil(mesh){
+        const i=mesh.skeleton.bones.findIndex(b=>b.name==='veil');
+        const {index,attributes:{skinIndex,skinWeight}}=mesh.geometry;
+        if(i<0||!index||!skinIndex)return;
+        const parent=Uint32Array.from({length:skinIndex.count},(_,k)=>k);
+        function root(k){
+            while(k!==parent[k]){parent[k]=parent[parent[k]];k=parent[k];}
+            return k;
+        }
+        const v=index.array;
+        for(let k=0;k<v.length;k+=3){
+            parent[root(v[k+1])]=root(v[k]);parent[root(v[k+2])]=root(v[k]);
+        }
+        const cut=new Set();
+        for(let k=0;k<parent.length;k++)for(let j=0;j<4;j++){
+            if(skinIndex.getComponent(k,j)===i&&skinWeight.getComponent(k,j)>0)cut.add(root(k));
+        }
+        const g=mesh.geometry.clone();
+        g.setIndex(new THREE.BufferAttribute(v.filter(k=>!cut.has(root(k))),1));
+        return g;
+    }
+    function attach(scene){
+        const colors=[],faces=[],edging=[],veil=[];
+        scene.traverse(o=>{
+            if(!o.isSkinnedMesh)return;
+            const name=o.material.name,style=fields[name];
+            if(style){const apply=tint(o,...style);if(apply)colors.push(apply);}
+            if(name==='Chiffon')veil.push(o);
+            if(name==='Pearl satin')edging.push({mesh:o,full:o.geometry});
+            const d=o.morphTargetDictionary;
+            if(!d)return;
+            for(const key of ['Smile','BrowLift','Blink.L','Blink.R']){
+                const index=d[key];
+                if(index!=null)faces.push({weights:o.morphTargetInfluences,index,key,lid:key.startsWith('Blink'),base:0,last:null});
+            }
+        });
+        let smile=0,lift=0,reaction='',time=0,quiet=0;
+        function update(dt){
+            time+=dt;
+            const strength=reaction?Math.sin(Math.PI/2*clamp(time/.22))*(1-clamp((time-1.15)/.56)):0;
+            const happy=reaction==='smile' ? .83 : reaction==='sad' ? -.55 : 0;
+            const brow=reaction==='open' ? .92 : reaction==='sad' ? .55 : .29;
+            let blinking=false;
+            for(const f of faces){
+                // Миксер обновляет не каждый вес на каждом кадре. Не добавляем
+                // выражение повторно, если клип оставил значение без изменений.
+                if(f.weights[f.index]!==f.last)f.base=f.weights[f.index];
+                if(f.lid&&f.base>.005)blinking=true;
+            }
+            // В некоторых действиях нет анимации век. Дополним длинные паузы
+            // коротким морганием, не меняя движения век из самого клипа.
+            quiet=blinking?0:quiet+dt;
+            const blink=Math.min(clamp((quiet-4)/.08),clamp((4.21-quiet)/.13));
+            if(quiet>=4.21)quiet=0;
+            for(const f of faces){
+                const v=f.key==='Smile'?smile+happy*strength:lift+brow*strength;
+                f.last=f.weights[f.index]=f.lid?Math.max(f.base,blink):clamp(f.base+v);
+            }
+        }
+        function set(name,v){
+            if(name==='smile')smile=clamp(v);
+            if(name==='browLift')lift=clamp(v);
+            // Применяем только после шага миксера. Иначе при первом play()
+            // он запомнит улыбку игрока как часть исходной позы.
+        }
+        function apply(s){
+            colors.forEach(fn=>fn(s));
+            for(const m of veil)m.visible=s.veil!==false;
+            for(const e of edging){
+                if(s.veil===false)e.short??=withoutVeil(e.mesh);
+                e.mesh.geometry=s.veil===false&&e.short?e.short:e.full;
+            }
+            set('smile',s.shape?.smile||0);
+            set('browLift',s.shape?.browLift||0);
+        }
+        function react(kind){if(['smile','sad','open'].includes(kind)){reaction=kind;time=0;}}
+        return {apply,set,react,update};
+    }
+    return {attach};
+})();

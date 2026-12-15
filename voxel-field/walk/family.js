@@ -53,6 +53,8 @@ const KID_ACTS={
 const KID_SOLO={toddler:['ball','blocks','draw'],child:['ball','draw','read','puzzle','music'],teen:['ball','draw','read','puzzle','music']};
 
 function createFamily(THREE,scene,{earth,floor,collision,heights,player,client:testClient,me:testMe}){
+    // Этот модуль даёт игроку роль родителя. Семья аккаунта остаётся у взрослых героев.
+    if(typeof ResidentChoice!=='undefined'&&ResidentChoice.selected==='elina')return null;
     const A=typeof Account!=='undefined'?Account:null;
     const client=testClient||A?.client||null,me=testMe||(A?.signedIn&&A.id)||null;
     const params=new URLSearchParams(location.search);
