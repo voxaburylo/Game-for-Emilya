@@ -194,7 +194,9 @@ function createTyreTracks(THREE,scene,ground,earth){
         const road=typeof cityPlan!=='undefined'&&cityPlan.dirtAt?.(p.x,p.z);
         const lift=road ? .035 : 0;
         // Use the same sand bars as the terrain shader, including bends.
-        const sand=!road&&typeof sandMargin==='function'?Math.max(0,Math.min(1,.7-sandMargin(p.x,p.z,y+depth))):0;
+        const soil=road?0:earth.trackDensity?.(p.x,p.z)||0;
+        const stone=Math.max(0,Math.min(1,(soil-1550)/500));
+        const sand=soil?Math.max(0,Math.min(1,(soil-1440)/110))*(1-stone):!road&&typeof sandMargin==='function'?Math.max(0,Math.min(1,.7-sandMargin(p.x,p.z,y+depth))):0;
         const dry=Math.max(0,Math.min(1,(.62-p.soft)/.4-depth*10));
         const displaced=Math.min(.079,depth*.51+.012*wet)*Math.min(1,p.width/.24);
         for(let i=0;i<n;i++){
@@ -209,8 +211,9 @@ function createTyreTracks(THREE,scene,ground,earth){
             uv.setXY(k+i,.5+.5*u,p.s/1.55);
             const a=(road?.69:1)*(.79+.39*lump)*(.81+.36*edge+.22*bank)*(1-.41*wet);
             const rim=sand*(.22+.78*edge*edge);
-            const grass=road?0:dry*(1-sand);
-            color.setXYZ(k+i,(.31-.06*grass+.47*rim)*a,(.174+.17*grass+.39*rim)*a,(.085+.039*grass+.235*rim)*a);
+            const grass=road||soil?0:dry*(1-sand);
+            color.setXYZ(k+i,(.31-.06*grass+.47*rim+.04*stone)*a,
+                (.174+.17*grass+.39*rim+.16*stone)*a,(.085+.039*grass+.235*rim+.22*stone)*a);
         }
         // Derive lighting from both the real depression and its displaced lip.
         for(let i=0;i<n;i++){

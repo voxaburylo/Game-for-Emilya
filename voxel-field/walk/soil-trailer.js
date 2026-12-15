@@ -43,13 +43,16 @@ function createSoilTrailer(THREE,{earth,collision,state,trailer,save,message}){
     sync();
 
     function blocked(text,short){message(text,short);return 0;}
-    function load(p,volume){
+    if(!Number.isFinite(bed.density)||bed.density<1000||bed.density>2300)bed.density=1440;
+    function load(p,volume,density=1440){
         if(!(volume>0&&Number.isFinite(volume))||!target(p))return 0;
         if(!bed.owned)return blocked('Сначала купи прицеп в «Сельхозтехнике».');
         if(state.load.length)return blocked('В прицепе мусор. Сначала отвези его на свалку.');
         if(!(p.y>=height(p)-1e-6))return blocked('Подними ковш выше борта прицепа.');
         const placed=Math.min(volume,capacity-bed.soil);
         if(!placed)return blocked('Прицеп полон. Отвези землю на тракторе.');
+        if(!Number.isFinite(density)||density<1000||density>2300)density=1440;
+        bed.density+=(density-bed.density)*placed/(bed.soil+placed);
         bed.soil+=placed;
         sync();save();
         return placed;
@@ -62,12 +65,12 @@ function createSoilTrailer(THREE,{earth,collision,state,trailer,save,message}){
         const x=bed.x-2.7*Math.sin(bed.yaw),z=bed.z-2.7*Math.cos(bed.yaw);
         if(earth.requestPermit?.(x,z))return 0;
         const clear=earth.bladeFree(x,z)&&(!collision||collision.free(x,z,1));
-        const placed=clear?earth.dumpBlade(x,z,bed.soil,2):0;
+        const placed=clear?earth.dumpBlade(x,z,bed.soil,2,bed.density):0;
         if(!placed)return blocked('Здесь нельзя высыпать землю. Оставь за прицепом свободное место.','Нет места за прицепом');
         bed.soil-=placed;
         earth.bladeCommit(true);sync();save();
         message('Из прицепа высыпано '+placed.toFixed(2).replace('.',',')+' м³ земли.','Выгружено '+Math.round(placed*1000)+' л');
         return placed;
     }
-    return {target,height,load,unload,capacity,center,rim,get volume(){return bed.soil;}};
+    return {target,height,load,unload,capacity,center,rim,get density(){return bed.density;},get volume(){return bed.soil;}};
 }

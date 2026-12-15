@@ -217,3 +217,23 @@ test('Комья земли летят по дуге, оседают и испо
     for(let i=0;i<30;i++)spray.update(.1);
     assert.equal(clods.visible,false);
 });
+test('След сухой шины меняет цвет с травы на грунт после выемки и загрузки',()=>{
+    const earth=fresh(),scene=new THREE.Scene();
+    const track=ctx.createTyreTracks(THREE,scene,()=>7,earth);
+    const p={x:-7,z:31,s:0,yaw:0,width:.28,soft:.18,depth:.002};
+    track.append(p,{...p,z:31.14,s:.14});
+    const color=scene.children[0].geometry.attributes.color;
+    assert.ok(color.getY(4)>color.getX(4));
+    const k=Math.round((31-world.z+.5)*2)*earth.cols+Math.round((-7-world.x+.5)*2);
+    earth.disturb[k]=3;
+    earth.grades[k]=-3;
+    earth.graded.add(k);
+    earth.rut(-7,31,.002);earth.rutCommit();
+    track.refresh();
+    assert.ok(color.getY(4)<color.getX(4));
+    earth.save();
+    const restored=ctx.forestEarth(world),next=new THREE.Scene();
+    ctx.createTyreTracks(THREE,next,()=>4,restored).refresh(p);
+    const attr=next.children[0].geometry.attributes.color;
+    assert.ok(attr.getX(4)>attr.getY(4)&&attr.getY(4)>attr.getZ(4));
+});

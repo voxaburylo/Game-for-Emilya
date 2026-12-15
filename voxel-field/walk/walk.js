@@ -752,7 +752,8 @@ async function play() {
     // Кто живёт в районе, тому к долине добавляется его усадьба: там тоже можно строить (homestead.js).
     if(typeof expandHomeWorld==='function'){expandHomeWorld(world,savedHomeEstate());shapeEstatePads(world);}
     world.frontier=createFrontier(world);
-    const earth=forestEarth(world);globalThis.walkEarth=earth;
+    const earth=forestEarth(world,{district:true});globalThis.walkEarth=earth;
+    const wages=collectQuarryPay(earth);
     const poses=gardenToolPoses((await (await getAsset('models/tool-poses.json')).json())[chosen],chosen,typeof PersonLook!=='undefined'?PersonLook.mine():null);
     if(window.location.hash==='#map')return mapWalk(world,earth,poses);
     const mobile=mobileGraphics();
@@ -1815,7 +1816,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);
         if(x===63&&z===-55){yaw=1.66;pitch=.44;followCamera.pause();}
     });
-    createDistrictMap({field:world.frontier,position:()=>resident.position,people:()=>net.people||[],
+    const gate=quarryGate({earth,scene,ground,wages});
+    createDistrictMap({quarries:gate,field:world.frontier,position:()=>resident.position,people:()=>net.people||[],
         travel:(x,z)=>{
             // «Липовая аллея» на карте — это долина с участками: идём к своему.
             if(x===-4&&z===36){const h=homestead.spawn();if(h){x=h.x;z=h.z;}}
@@ -2285,6 +2287,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         city.update(dt,p,resident);
         estate.update(dt,p,camera);
         oddJobs.update(p);
+        gate.update(p,tractor.driving,dt);
         services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;
         strideSpeed+=(measured-strideSpeed)*(-Math.expm1(-dt*12));
@@ -2555,7 +2558,6 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         roofs.update(currentLevel?.home);
         // Lambert's vViewPosition points back towards the eye.
         sightTarget.value.set(fc.x,fc.y+1.02,fc.z).applyMatrix4(camera.matrixWorldInverse).negate();
-        city.updateView(p);
         if(!homePicker.focus()){
             // When zoomed out in the city editor, keep the focus point clear.
             const lift=cityDev.active?Math.max(0,followDistance+4-fogNear):0;
@@ -2563,6 +2565,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             scene.fog.far=fogFar+lift;
         }
         homePicker.view(camera,dt,host);
+        city.updateView(p);
         crystal.position.set(p.x,p.y+person.height+.37+Math.sin(elapsed*2.2)*.045,p.z);
         const markerScale=residentMarkerScale(crystal.position,camera,person.height);
         crystal.visible=markerScale>.01;

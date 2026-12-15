@@ -134,7 +134,7 @@ const handTools={
     rod:{name:'Удочка',price:16,use:'Рыбачить'},
     axe:{name:'Топор',price:18,use:'Рубить дерево'}
 };
-function forestEarth(world){
+function forestEarth(world,{district=false,job=null}={}){
     const family={coins:startingCoins,starterBudget:true,buildBudget:true,workStart:null,xp:0,dug:0,sown:0,picked:0,harvest:Object.fromEntries([...Object.keys(gardenCrops),...Object.keys(farmGoods),...Object.keys(wildGoods)].map(id=>[id,0]))};
     family.tools={spade:false,rod:false,axe:false};
     const felled=new Set(),forest=new Map(),piles=new Map();
@@ -326,10 +326,15 @@ function forestEarth(world){
     }
     const cols=2*(world.width-1)+1,rows=2*(world.depth-1)+1;
     const left=world.x-.5,top=world.z-.5,delta=new Float32Array(cols*rows);
-    const changed=new Set(),beds=new Map(),landscape=new Map(),walls=new Map(),storage='riverside.walk.earth.v1';
+    const changed=new Set(),beds=new Map(),landscape=new Map(),walls=new Map(),storage=job?.key||'riverside.walk.earth.v1';
     const water=riverLevel+.17;
     const grades=new Float32Array(cols*rows),graded=new Set();
     const scraped=new Set();   // клетки «x,z», где лопата трактора сдвигала землю (там голая земля)
+    // Удельная масса рыхлого грунта в кг/м³. Пустая ячейка не требует записи.
+    const bulk=new Map();
+    const densityOf=k=>bulk.get(k)??1440;
+    function mixDensity(a,va,b,vb){return va>0?(a*va+b*vb)/(va+vb):b;}
+    function validDensity(v){return Number.isFinite(v)&&v>=1000&&v<=2300?v:1440;}
     const loose=new Float32Array(cols*rows);   // рыхлая (насыпная) земля поверх плотной, м — её сдвинула техника
     // 14.12.2026: сколько земли техника сдвинула в каждой точке сетки 0,5 м (м, сумма). Трава сходит
     // не от касания, а только там, где ковш правда срезал дёрн (>~3 см) или насыпал заметный слой.
@@ -346,7 +351,7 @@ function forestEarth(world){
         const refresh=()=>{
             ownPlots=h.mine;
             namespace=JSON.stringify([h.room,h.server&&typeof Account!=='undefined'?Account.id:'local'])+'|';
-            freeCache.fill(0);
+            freeCache.fill(0);clearance.clear();
         };
         refresh();h.onChange(refresh);
     }
@@ -398,7 +403,7 @@ function forestEarth(world){
             if((localStorage.getItem(storage)??null)!==lastSave){
                 globalThis.location?.reload();return false;
             }
-            const state={family,permits:[...permits],excavation:wild?.packDigs?.(),piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],walls:[...walls.values()],beds:[...beds.values()],grades:Array.from(graded,k=>[k,grades[k]]),scraped:[...scraped],bare:Array.from(graded,k=>disturb[k]>.004?[k,+Math.min(49,disturb[k]).toFixed(3)]:null).filter(Boolean),ruts:[...rutDepth],wildRuts:wild?.pack(),loose:Array.from(graded,k=>loose[k]>0?[k,loose[k]]:null).filter(Boolean),settling:[...active],cells:Array.from(changed,k=>[k,delta[k]]),grid:[left,top,cols],pending};
+            const state={family,shift:job?.state,permits:[...permits],excavation:wild?.packDigs?.(),piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],walls:[...walls.values()],beds:[...beds.values()],grades:Array.from(graded,k=>[k,grades[k]]),scraped:[...scraped],bare:Array.from(graded,k=>disturb[k]>.004?[k,+Math.min(49,disturb[k]).toFixed(3)]:null).filter(Boolean),ruts:[...rutDepth],wildRuts:wild?.pack(),loose:Array.from(graded,k=>loose[k]>0?[k,loose[k]]:null).filter(Boolean),bulk:[...bulk].filter(([k])=>loose[k]>0),settling:[...active],cells:Array.from(changed,k=>[k,delta[k]]),grid:[left,top,cols],pending};
             const tyres=tyreHistory?.pack();
             let next=JSON.stringify(tyres?.length?{...state,tyres}:state);
             try{localStorage.setItem(storage,next);}
@@ -407,7 +412,7 @@ function forestEarth(world){
                 if(!tyres?.length)throw err;
                 next=JSON.stringify(state);localStorage.setItem(storage,next);
             }
-            lastSave=next;return true;
+            lastSave=next;job?.publish();return true;
         }catch{return false;}
     }
     // One entry per completed gesture. Keep only the cells it changed.
@@ -667,32 +672,45 @@ function forestEarth(world){
     // Дороги, мосты, грядки, дорожки, дома, деревья и камни техника не трогает (как кисть «Выровнять землю»).
     // Обычная работа сохраняет прежний предел. Карьер режут слоями с одного
     // уровня, без «телепорта» кромки под машину. Вода ограничивает глубину.
-    const SOIL={swell:1.25,repose:Math.tan(34*Math.PI/180)*.5,dig:2.2,quarry:8,wet:1.2};
+    const SOIL={swell:1.25,dig:2.2,quarry:district?2.2:8,wet:1.2};
     // Передний свес JCB длиннее лезвия. Оставляем проезд выше воды
     // с запасом под колею, иначе можно заблокировать даже задний ход.
     // В обычном режиме остаётся возможность вырыть пруд.
     const quarryFloor=water+.18; // 35 см над рекой, из них до 22 см занимает мокрая колея
     // Игровая шкала. Плотный пласт труднее резать, но он держит более крутой
-    // уступ. После выемки любой материал перемещается как рыхлая насыпь.
+    // уступ. Плотность указана после разрыхления. Угол осыпи и подвижность зависят от структуры.
     const strata=[
-        {material:'Дёрн',hardness:1,angle:52},
-        {material:'Суглинок',hardness:1.25,angle:55},
-        {material:'Песчаник',hardness:1.8,angle:62},
-        {material:'Скала',hardness:2.6,angle:69}
+        {material:'Дёрн',hardness:1,angle:52,density:1120,grain:'Комья дёрна',repose:36,flow:0.62,soft:0.45},
+        {material:'Суглинок',hardness:1.25,angle:55,density:1440,grain:'Суглинок',repose:34,flow:0.78,soft:0.36},
+        {material:'Песчаник',hardness:1.8,angle:62,density:1550,grain:'Песчаная крошка',repose:29,flow:1,soft:0.49},
+        {material:'Скала',hardness:2.6,angle:69,density:2050,grain:'Щебень',repose:39,flow:0.53,soft:0.21}
     ];
-    for(const s of strata)s.bank=.5*Math.tan(s.angle*Math.PI/180);
-    const layer=depth=>strata[depth<.45?0:depth<2.2?1:depth<5?2:3];
+    for(const s of strata){
+        s.bank=.5*Math.tan(s.angle*Math.PI/180);
+        s.run=.5*Math.tan(s.repose*Math.PI/180);
+    }
+    // Смесь в ковше сохраняет среднюю плотность, свойства меняются непрерывно.
+    function property(rho,key){
+        let i=0;
+        while(i<2&&rho>strata[i+1].density)i++;
+        const a=strata[i],b=strata[i+1];
+        return a[key]+(b[key]-a[key])*clamp((rho-a.density)/(b.density-a.density),0,1);
+    }
+    const layer=depth=>job?strata[job.site.id==='stone'?3:2]:strata[depth<.45?0:depth<2.2?1:depth<5?2:3];
     let hasQuarry=false;
     function quarryAt(x,z){
         const h=surveyHeight(world,x,z),change=outside(x,z)?wild.digAt(x,z)?.delta||0:gradeOffset(x,z);
         const depth=Math.max(0,-change),limit=clamp(h-change-quarryFloor,0,SOIL.quarry);
-        const fill=graded.size?offset(x,z,loose):0,rock=layer(depth);
+        const fill=graded.size&&!outside(x,z)?offset(x,z,loose):0,rock=layer(fill-change);
+        const density=fill>.015?densityOf(rutKey(x,z)):rock.density*SOIL.swell;
         return {depth,limit,waterDepth:Math.max(0,riverLevel-h),allowed:bladeFree(x,z),
-            material:fill>.015?'Насыпь':rock.material,hardness:fill>.015?1:rock.hardness};
+            material:fill>.015?'Насыпь':rock.material,hardness:fill>.015?1:rock.hardness,density,
+            structure:fill>.015?strata.reduce((a,b)=>Math.abs(b.density-density)<Math.abs(a.density-density)?b:a).grain:rock.material};
     }
     let bladeEdits=null;              // клетки, которые поменялись с последнего обновления экрана
-    function bladeFree(x,z){return access(x,z)==='ok'&&terrainFree(x,z);}
+    function bladeFree(x,z){return access(x,z)==='ok'&&(job?.dock(x,z)||terrainFree(x,z));}
     function terrainFree(x,z){
+        if(job&&!job.workable(x,z))return false;
         if(outside(x,z)){
             if(!plots||!wildFree(x,z))return false;
             for(let j=Math.ceil(z-1);j<=z+1;j++)for(let i=Math.ceil(x-1);i<=x+1;i++){
@@ -710,12 +728,13 @@ function forestEarth(world){
     }
     // Быстрые справки по клетке сетки: можно ли там двигать землю и какая там высота.
     const freeCache=new Int8Array(cols*rows),baseCache=new Float32Array(cols*rows).fill(NaN);
+    const clearance=new Map();
     let cacheClock=0,cacheRevision=revision;
     function isFree(k){
         // В том числе между двумя проходами после стройки или посадки.
-        if(cacheRevision!==revision){cacheRevision=revision;freeCache.fill(0);baseCache.fill(NaN);}
+        if(cacheRevision!==revision){cacheRevision=revision;freeCache.fill(0);clearance.clear();baseCache.fill(NaN);}
         let f=freeCache[k];
-        if(!f){const i=k%cols,j=(k-i)/cols;if(i<1||j<1||i>cols-2||j>rows-2)f=2;else{const p=coords(k);f=!outside(p.x,p.z)&&bladeFree(p.x,p.z)?1:2;}freeCache[k]=f;}
+        if(!f){const i=k%cols,j=(k-i)/cols;if(i<1||j<1||i>cols-2||j>rows-2)f=2;else{const p=coords(k);f=!outside(p.x,p.z)&&!job?.dock(p.x,p.z)&&bladeFree(p.x,p.z)?1:2;}freeCache[k]=f;}
         return f===1;
     }
     function floorAt(k,quarry){hk(k);return Math.max(baseCache[k]-(quarry?SOIL.quarry:SOIL.dig),quarry?quarryFloor:water-SOIL.wet);}
@@ -744,9 +763,14 @@ function forestEarth(world){
         if(disturb[k]>BARE.grass||loose[k]>BARE.loose){const p=coords(k);scraped.add(Math.round(p.x)+','+Math.round(p.z));}
     }
     // Срезать d метров: сначала рыхлую землю, потом плотную. Возвращает объём, который стал рыхлым (м³).
+    function biteDensity(k,d){
+        const fill=Math.min(loose[k],d);
+        return mixDensity(densityOf(k),fill,layer(loose[k]-grades[k]).density,(d-fill)*SOIL.swell);
+    }
     function cutAt(k,d){
         const fromLoose=Math.min(loose[k],d),fromBank=d-fromLoose;
-        loose[k]-=fromLoose;shift(k,-d);
+        loose[k]-=fromLoose;if(!loose[k])bulk.delete(k);
+        shift(k,-d);
         return (fromLoose+fromBank*SOIL.swell)*.25;
     }
     // Один и тот же пласт под передним и задним ковшами. На рыхлый слой
@@ -768,18 +792,63 @@ function forestEarth(world){
         const top=Math.min(loose[k],d);
         return top*.4+(d-top)*hardness*hardness;
     }
-    function putAt(k,d){loose[k]+=d;shift(k,d);}
+    function putAt(k,d,density){
+        bulk.set(k,mixDensity(densityOf(k),loose[k],density,d));
+        loose[k]+=d;shift(k,d);
+    }
+    // У защищённых клеток оставляем место для откоса на своей стороне.
+    // Высоту считаем относительно исходной земли, засыпать яму можно до края.
+    function depositRoom(k,run){
+        // Во время обвала сотни переносов попадают в одни и те же узлы.
+        // Кешируем расстояние до препятствия, а не высоту меняющейся насыпи.
+        let span=clearance.get(k);
+        if(span===undefined){
+            span=Infinity;
+            for(let j=0;j<8;j++){
+                const step=neighbours[j],distance=j<4?1:Math.SQRT2;
+                for(let i=1;i<=8&&i*distance<span;i++){
+                    if(!isFree(k+i*step)){span=i*distance;break;}
+                }
+            }
+            clearance.set(k,span);
+        }
+        return Math.max(0,span*run-grades[k]);
+    }
     // Насыпать объём рыхлой земли конусом вокруг точки; дальше она сама осыплется.
-    function spill(x,z,volume,radius){
+    function spill(x,z,volume,radius,density){
         if(!(volume>1e-6))return 0;
         const area=brush(x,z,radius).filter(([k])=>isFree(k));
         const sum=area.reduce((s,p)=>s+p[1],0);
         if(!sum)return 0;
-        for(const [k,w] of area)putAt(k,volume*w/sum/.25);
-        return volume;
+        let placed=0;
+        const run=property(density,'run');
+        for(const [k,w] of area){
+            const d=Math.min(volume*w/sum/.25,depositRoom(k,run));
+            if(d>0){putAt(k,d,density);placed+=d*.25;}
+        }
+        // У самого борта свободный грунт может растечься на один узел
+        // вбок. Не переносим его через забор или глубже на чужой участок.
+        if(placed<volume-1e-8){
+            const free=[];
+            let room=0;
+            for(const [k] of brush(x,z,radius+.35)){
+                if(!isFree(k))continue;
+                const d=Math.min(.65,depositRoom(k,run));
+                if(d>0){free.push([k,d]);room+=d*.25;}
+            }
+            if(room>0){
+                const fraction=Math.min(1,(volume-placed)/room);
+                for(const [k,d] of free)putAt(k,d*fraction,density);
+                placed+=room*fraction;
+            }
+        }
+        return volume-placed<1e-9?volume:placed;
     }
     // Плотная стенка обрушается только в сторону выемки. Исходный
     // природный перепад сам по себе не может запустить оползень.
+    // События только для отрисовки. Не влияют на массу, сохранение или шаг модели.
+    const slides=[];
+    function drainSlides(emit){for(const c of slides)emit(c);slides.length=0;}
     function relax(){
         let budget=Math.min(active.size,384),moved=false;
         for(const k of active){
@@ -787,34 +856,46 @@ function forestEarth(world){
             active.delete(k);
             if(!isFree(k))continue;
             const h=hk(k),bank=h-loose[k],rock=layer(loose[k]-grades[k]);
-            const repose=SOIL.repose*(h<water+.4?.83:1);
+            const rho=densityOf(k),wet=clamp(1-(h-water)/1.15,0,1);
+            const repose=property(rho,'run')*(1-.22*wet);
+            const flow=property(rho,'flow')*(1+.25*wet);
             let amount=0,to=-1,collapse=false;
             for(let q=0;q<neighbours.length;q++){
                 const n=k+neighbours[q];
                 if(!isFree(n))continue;
                 const hn=hk(n),dist=q<4?1:Math.SQRT2;
-                const slide=Math.min(loose[k],(h-hn-repose*dist)*.42);
-                if(slide>amount){amount=slide;to=n;collapse=false;}
+                const slide=Math.min(loose[k],(h-hn-repose*dist)*.35*flow);
+                if(slide>amount){
+                    const room=grades[n]+slide<=repose?slide:Math.min(slide,depositRoom(n,repose));
+                    if(room>amount){amount=room;to=n;collapse=false;}
+                }
                 if(disturb[n]<=BARE.paint||grades[n]>=0)continue;
                 const natural=baseCache[k]-baseCache[n];
-                const excess=bank-hn-Math.max(natural,rock.bank*dist);
+                const excess=bank-hn-Math.max(natural,rock.bank*dist*(1-.16*wet));
                 if(excess<=.001)continue;
                 // Ударившийся о дно грунт разрыхляется, поэтому подъём дна
                 // при обвале больше, чем падение верхней точки.
-                const fall=Math.min(bank-floorAt(k,true),excess/(1+SOIL.swell)*.84);
+                const fall=Math.min(bank-floorAt(k,true),excess/(1+SOIL.swell)*(.48/rock.hardness));
                 if(fall>amount){amount=fall;to=n;collapse=true;}
             }
             if(amount<.00025)continue;
-            if(!collapse)loose[k]-=amount;
+            // Один шаг равен 1/60 с. Сначала осыпается кромка, затем движется шлейф.
+            amount=Math.min(amount,collapse?.095/rock.hardness:.105*flow);
+            const density=collapse?rock.density:rho;
+            if(amount>.012&&slides.length<24&&h>hk(to)){
+                const p=coords(k),q=coords(to);
+                slides.push({x:p.x,z:p.z,y:h,bottom:hk(to),dx:q.x-p.x,dz:q.z-p.z,density,amount});
+            }
+            if(!collapse){loose[k]-=amount;if(!loose[k])bulk.delete(k);}
             shift(k,-amount);
-            putAt(to,collapse?amount*SOIL.swell:amount);
+            putAt(to,collapse?amount*SOIL.swell:amount,density);
             moved=true;
         }
         return moved;
     }
     let soilTime=0;
     function soilStep(dt){
-        if((cacheClock+=dt)>2){cacheClock=0;freeCache.fill(0);baseCache.fill(NaN);}
+        if((cacheClock+=dt)>2){cacheClock=0;freeCache.fill(0);clearance.clear();baseCache.fill(NaN);}
         if(!active.size){soilTime=0;return false;}
         soilTime+=clamp(dt,0,.1)*60;
         let moved=false;
@@ -874,7 +955,7 @@ function forestEarth(world){
         }
         const sx=Math.cos(o.yaw),sz=-Math.sin(o.yaw),fx=Math.sin(o.yaw),fz=Math.cos(o.yaw);
         const half=o.width/2,reach=o.reach||.5,edge=o.edge,canFill=o.fill!==false;
-        let carry=o.carry,cut=0,fill=0,spilled=0,berm=0,force=0;
+        let density=validDensity(o.density),carry=o.carry,cut=0,fill=0,spilled=0,berm=0,force=0;
         const hold=o.hold??o.capacity,quarry=o.quarry===true;
         const travel=clamp(o.travel??(quarry?0:.1),0,.15);
         if(!travel)return {carry,cut,fill,spilled,berm,resistance:0};
@@ -927,10 +1008,12 @@ function forestEarth(world){
                 // В твёрдом слое меньше срез за тот же путь и больше
                 // нагрузка на привод даже при полном заглублении.
                 force+=cutForce(k,d,hardness);
-                const v=cutAt(k,d);carry+=v;cut+=v;
+                const rho=biteDensity(k,d),v=cutAt(k,d);
+                density=mixDensity(density,carry,rho,v);
+                carry+=v;cut+=v;
             }else if(canFill&&h<target-.004&&carry>0){
                 const d=Math.min(target-h,carry/.25)*soft;
-                putAt(k,d);carry-=d*.25;fill+=d*.25;
+                putAt(k,d,density);carry-=d*.25;fill+=d*.25;
             }
         }
         if(carry>hold&&weights){
@@ -941,18 +1024,19 @@ function forestEarth(world){
             // тут же осыпается обратно под ту же кромку.
             const offset=half+(quarry?1.35:.45);
             if(side>0)for(const sign of [-1,1]){
-                spilled+=spill(o.x+sx*offset*sign,o.z+sz*offset*sign,side/2,.8);
+                spilled+=spill(o.x+sx*offset*sign,o.z+sz*offset*sign,side/2,.8,density);
             }
             const push=extra-spilled;
-            if(push>0)for(const [k,w] of front)putAt(k,push*w/weights/.25);
+            if(push>0)for(const [k,w] of front)putAt(k,push*w/weights/.25,density);
             carry=hold;berm+=push;
         }
         const resistance=clamp(force/(1.2*strata[3].hardness*Math.max(.001,travel)*Math.max(1,lip.length)),0,1);
-        return {carry,cut,fill,spilled,berm,resistance};
+        return {carry,cut,fill,spilled,berm,resistance,density};
     }
     // Задний ковш JCB. (x,z) — середина ряда зубьев, edge — их высота в мире.
     // Срез зависит от пройденного зубьями пути. Полный ковш не толкает вал.
-    function backhoeCut({x,z,yaw,width,edge,travel,capacity,carry=0}){
+    function backhoeCut({x,z,yaw,width,edge,travel,capacity,carry=0,density}){
+        density=validDensity(density);
         let cut=0,force=0,blocked=false;
         if(!(travel>0&&width>0&&carry<capacity))return {cut,carry,resistance:0,blocked};
         const fx=Math.sin(yaw),fz=Math.cos(yaw),half=width/2;
@@ -1002,17 +1086,20 @@ function forestEarth(world){
             if(!d)continue;
             const bite=fraction<1?depthForRoom(k,biteVolume(k,d)*fraction):d;
             force+=cutForce(k,bite,hardness);
-            cut+=cutAt(k,bite);
+            const rho=biteDensity(k,bite),v=cutAt(k,bite);
+            density=mixDensity(density,carry+cut,rho,v);
+            cut+=v;
         }
-        return {cut,carry:Math.min(capacity,carry+cut),
+        return {cut,density,carry:Math.min(capacity,carry+cut),
             resistance:clamp(force/(work*strata[3].hardness),0,1),blocked:blocked&&!cut};
     }
     // Высыпать ковш/лопату: земля ложится конусом и сама осыпается.
-    function dumpBlade(x,z,volume,width){
+    function dumpBlade(x,z,volume,width,density){
         if(!(volume>1e-6))return 0;
+        if(job?.dock(x,z)){job.receive(volume);return volume;}
         if(plots&&access(x,z)!=='ok')return 0;
         if(outside(x,z))return bladeFree(x,z)?remoteWork(x,z,Math.max(1,width*.6),volume):0;
-        return spill(x,z,volume,Math.max(.8,Math.min(width/2,.5+Math.sqrt(volume)*.6)));
+        return spill(x,z,volume,Math.max(.8,Math.min(width/2,.5+Math.sqrt(volume)*.6)),validDensity(density));
     }
     // Обновить землю на экране и сохранить (зовут несколько раз в секунду, не каждый кадр).
     // Отмены у техники нет: земля после неё сама оседает, как настоящая.
@@ -1087,7 +1174,8 @@ function forestEarth(world){
             // A fresh cut gives under the first tyre. Subsequent passes
             // compress progressively less and do not turn a dry rut to mud.
             const exposed=disturb[k]>BARE.paint&&grades[k]<0;
-            const yieldFactor=exposed?1+1.8*Math.max(0,1-had/.035):1;
+            const hardness=exposed&&loose[k]<.02?layer(loose[k]-grades[k]).hardness:1;
+            const yieldFactor=exposed?(1+1.8*Math.max(0,1-had/.035))/(hardness*hardness):1;
             const t=Math.min(d*w*yieldFactor*(soft?1-.82*had/limit:1),limit-had);
             if(t>1e-7){rutDepth.set(k,had+t);rutPending.set(k,(rutPending.get(k)||0)+t);rutDirty=true;}
             got+=w*(rutDepth.get(k)||0);
@@ -1107,12 +1195,13 @@ function forestEarth(world){
             if(diff>drop){drop=diff;to=n;}
         }
         if(to<0||!isFree(k))return;
-        const fall=Math.min(press*2.4,(drop-.10)*.25,Math.max(0,hk(k)-floorAt(k,true)));
+        const fall=Math.min(press*2.4/layer(loose[k]-grades[k]).hardness,(drop-.10)*.25,Math.max(0,hk(k)-floorAt(k,true)));
         if(!fall)return;
         const top=Math.min(loose[k],fall),fill=top+(fall-top)*SOIL.swell;
+        bulk.set(to,mixDensity(densityOf(to),loose[to],biteDensity(k,fall),fill));
         loose[k]-=top;grades[k]-=fall;expose(k,fall);
         grades[to]+=fill;loose[to]+=fill;expose(to,fill);
-        graded.add(to);
+        graded.add(to);wake(to);wake(k);
     }
     function flushRuts(){
         if(!rutPending.size)return false;
@@ -1121,13 +1210,25 @@ function forestEarth(world){
         for(const [k,t] of rutPending){
             yieldBank(k,t);
             grades[k]=Math.fround(grades[k]-t);graded.add(k);
-            if(loose[k]>0)loose[k]=Math.max(0,loose[k]-t*1.5);
+            if(loose[k]>0){
+                loose[k]=Math.max(0,loose[k]-t*1.5);
+                if(!loose[k])bulk.delete(k);
+            }
             const {x,z}=coords(k);
             x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);
         }
         // Include the interpolation halo and the tread shoulders.
         lastRutChange={revision:terrainRevision+1,x0:x0-1,x1:x1+1,z0:z0-1,z1:z1+1};
         rutPending.clear();return true;
+    }
+    // Отпечатки обновляются и после повторной загрузки. Читаем материал
+    // под ними без повторного запроса высоты и проверки доступа к участку.
+    function trackDensity(x,z){
+        if(job)return job.site.density;
+        if(outside(x,z))return 0;
+        const k=rutKey(x,z);
+        if(loose[k]>.015)return densityOf(k);
+        return disturb[k]>BARE.paint?layer(loose[k]-grades[k]).density:0;
     }
     function wheelSoftness(x,z){
         const road=dirtRoad(x,z);
@@ -1141,7 +1242,9 @@ function forestEarth(world){
         const wet=Math.max(silt,clamp(1-(surface-water)/1.15,0,1));
         const broken=outside(x,z)?0:Math.max(Math.min(1,loose[k]*5),disturb[k]>BARE.paint?.46:0);
         const compact=1-.65*Math.min(1,depth/.06);
-        return Math.min(1,.18+.82*wet*wet+.36*broken*compact*(1-wet));
+        const looseFactor=broken&&loose[k]>.015?property(densityOf(k),'soft'):.36;
+        const support=broken&&loose[k]<=.015?layer(loose[k]-grades[k]).hardness:1;
+        return Math.min(1,(.18+looseFactor*broken*compact*(1-wet))/support+.82*wet*wet);
     }
     function rutCommit(){
         const streamed=wild?.commit();
@@ -1756,6 +1859,7 @@ function forestEarth(world){
     try{
         lastSave=localStorage.getItem(storage)??null;
         const data=JSON.parse(lastSave);
+        job?.restore(data?.shift);
         const valid=n=>Number.isSafeInteger(n)&&n>=0;
         for(const id of Object.keys(handTools))family.tools[id]=data?.family?.tools?.[id]===true;
         for(const p of data?.piles||[]){
@@ -1767,7 +1871,7 @@ function forestEarth(world){
             const [x,z]=key.split(',').map(Number);
             if(forest.has(key)||(Number.isInteger(x)&&Number.isInteger(z)&&wildTree(x,z)))felled.add(key);
         }
-        for(const key of ['coins','logs','xp','dug','sown','picked']){
+        for(const key of ['coins','logs','xp','dug','sown','picked','quarry_sand','quarry_stone']){
             if(valid(data?.family?.[key]))family[key]=data.family[key];
         }
         // Old games allowed fishing without buying a rod. Keep it for families with a catch.
@@ -1809,6 +1913,11 @@ function forestEarth(world){
         if(Array.isArray(data?.permits))for(const key of data.permits)if(typeof key==='string')permits.add(key);
         tyreHistory?.restore(data?.tyres);
         for(let [k,v] of data?.loose||[]){k=remap(k);if(graded.has(k)&&Number.isFinite(v)&&v>0&&v<100)loose[k]=v;}
+        if(Array.isArray(data?.bulk))for(const pair of data.bulk){
+            if(!Array.isArray(pair))continue;
+            const k=remap(pair[0]);
+            if(graded.has(k)&&loose[k]>0)bulk.set(k,validDensity(pair[1]));
+        }
         if(Array.isArray(data?.bare)){
             for(let [k,v] of data.bare){k=remap(k);if(Number.isInteger(k)&&k>=0&&k<disturb.length&&v>0&&v<50)disturb[k]=v;}
         }else{
@@ -2004,7 +2113,7 @@ function forestEarth(world){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,bindPlots,offer,buyPermit,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {job,district,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,bindPlots,offer,buyPermit,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -3043,7 +3152,18 @@ function gardenSoilVisuals(scene,earth,land,pixels,texture,world,ground,undergro
             // Only machinery exposes strata. Levelling and wheel ruts also
             // change grades, but should not turn a lawn into bare rock.
             const cut=earth.disturb[k]>earth.BARE.paint?Math.max(0,-earth.grades[k]):0;
-            geometry.attributes.soilChurn.setXY(k,cut?Math.min(1,earth.loose[k]):0,Math.min(1,cut/8));
+            const fill=earth.loose[k];
+            if(!cut&&fill>.001&&earth.densityOf){
+                // Отрицательный Y — покрытие осыпью. Взвешиваем зернистость
+                // до интерполяции, чтобы по кромке щебня не возникала полоса песка.
+                const weight=Math.min(1,fill/.10);
+                const grain=Math.max(0,Math.min(1,(earth.densityOf(k)-1440)/610));
+                geometry.attributes.soilChurn.setXY(k,weight*grain,-weight);
+            }else{
+                // Под осыпью дно остаётся на той же глубине. При смене
+                // знака Y на каждом камешке получаются ромбы на склоне.
+                geometry.attributes.soilChurn.setXY(k,cut?Math.min(1,fill):0,Math.min(1,cut/8));
+            }
         }
         // Only disturbed terrain needs half-metre triangles. Undisturbed meadow
         // keeps its coarse mesh, with a shared midpoint at each refined edge.

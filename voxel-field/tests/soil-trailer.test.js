@@ -103,3 +103,16 @@ test('После выгрузки и перезапуска весь объём 
     near(volume,amount);
     delete ctx.fishingPiers;
 });
+
+test('Смесь в прицепе сохраняет среднюю плотность после загрузки и частичной выгрузки',()=>{
+    const a=setup();
+    a.soil.load(a.point(),.4,1550);
+    a.soil.load(a.point(),1,2050);
+    const expected=(.4*1550+.8*2050)/1.2;
+    near(a.soil.density,expected);
+    const b=setup(a.saved(),{bladeFree:()=>true,bladeCommit(){},
+        dumpBlade(x,z,volume,width,density){near(density,expected);return .5;}});
+    near(b.soil.unload(0),.5);
+    near(b.soil.volume,.7);
+    near(b.soil.density,expected);
+});

@@ -881,3 +881,57 @@ test('До загрузки модели при нажатом джойстик�
     assert.equal(f.ride.pose(),'sit');
     assert.ok(accelerate()>0);
 });
+
+test('На пониженной JCB удерживает медленный спуск и буксует на отвесном уступе',async()=>{
+    for(const hz of [15,30,60]){
+        const keys={},m=await fleet((x,z)=>30+.95*z,{},undefined,keys);
+        m.select('jcb');m.put(0,0,0);m.enter('jcb');
+        keys.keydown({code:'KeyL',preventDefault:noop});
+        for(let i=0;i<3*hz;i++)m.update(1/hz,null,{forward:-1,right:0});
+        assert.ok(m.speed<-.35&&m.speed>-1.25,'скорость спуска '+m.speed);
+        assert.ok(m.objects.jcb.userData.wheels.filter(w=>w.grounded).length>=3);
+        for(let i=0;i<5*hz;i++)m.update(1/hz,null,{forward:1,right:0});
+        assert.ok(m.speed>.15,'тяга пониженной на сухом подъёме '+m.speed);
+    }
+    const keys={},m=await fleet((x,z)=>30+1.6*z,{},null,keys);
+    m.select('jcb');m.put(0,0,0);m.enter('jcb');
+    keys.keydown({code:'KeyL',preventDefault:noop});
+    for(let i=0;i<120;i++)m.update(1/60,null,{forward:1,right:0});
+    assert.ok(m.box.z<.4&&m.speed===0);
+    assert.ok(m.objects.jcb.userData.wheels.some(w=>w.grounded&&w.scrub>.1));
+});
+
+test('Вперёд в выемку и задним ходом на бровку без отрыва обеих осей',async()=>{
+    const results=[];
+    for(const hz of [15,30,60]){
+        const keys={},m=await fleet((x,z)=>18-.65*Math.max(0,Math.min(5,z)),{},null,keys);
+        m.select('jcb');m.put(0,-1.2,0);m.enter('jcb');
+        keys.keydown({code:'KeyL',preventDefault:noop});
+        function drive(sec,forward){
+            for(let i=0;i<sec*hz;i++){
+                m.update(1/hz,null,{forward,right:0});
+                assert.ok(m.objects.jcb.userData.wheels.filter(w=>w.grounded).length>=2);
+                assert.ok(Number.isFinite(m.box.y)&&Math.abs(m.speed)<2);
+            }
+        }
+        drive(6,1);drive(1,0);
+        assert.ok(m.box.z>5);
+        const bottom=m.box.z;
+        drive(11,-1);drive(1,0);
+        assert.ok(m.box.z<0);
+        results.push([bottom,m.box.z]);
+    }
+    for(const pair of results)for(let j=0;j<2;j++)assert.ok(Math.abs(pair[j]-results[0][j])<.16);
+});
+
+test('При равном объёме щебень замедляет разгон гружёного самосвала сильнее песка',async()=>{
+    async function climb(density){
+        const tipper={owned:true,x:0,z:0,yaw:0,soil:4,density};
+        const m=await fleet((x,z)=>25+.32*z,{tipper});
+        m.enter('tipper');
+        for(let i=0;i<30;i++)m.update(1/30,null,{forward:1,right:0});
+        return m.speed;
+    }
+    const sand=await climb(1550),stone=await climb(2050);
+    assert.ok(stone>0&&sand>stone+.05,[sand,stone].join('/'));
+});

@@ -119,3 +119,19 @@ test('Ручной режим набирает грунт, удерживает 
     for(let i=0;i<30;i++)tick(30,{curl:-1});
     assert.equal(rear.carry,0);balance();
 });
+
+test('Стрела захватывает высокий откос и передаёт плотность из ковша в кузов',()=>{
+    const {rear,earth,haul,settle,state,tick}=setup();
+    const {x,z}=rear.tip;
+    assert.ok(earth.dumpBlade(x,z,2.4,1.6,2050)>2);
+    earth.bladeCommit(true);
+    for(let i=0;i<60;i++)tick(60);
+    assert.ok(ctx.surveyHeight(world,x,z)>rear.tip.y-.30);
+    rear.action('dig');settle();
+    assert.ok(rear.carry>.05);
+    const volume=rear.carry,density=state.jcb.bucketDensity;
+    assert.ok(density>1500);
+    rear.action('dig');settle();
+    assert.equal(haul.volume,volume);
+    assert.ok(Math.abs(haul.density-density)<.001);
+});

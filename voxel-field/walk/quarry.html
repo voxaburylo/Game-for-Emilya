@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="ru"><head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<title>Смена в карьере · Прибрежный район</title>
+<style>
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+body{margin:0;overflow:hidden;background:#b3cccd;color:#17372d;font:600 15px/1.4 system-ui;user-select:none;-webkit-user-select:none;touch-action:none}
+canvas{display:block}button{cursor:pointer;touch-action:manipulation;color:inherit;border:0;background:#fffdf4;font:inherit}
+[hidden]{display:none!important}
+#shift{position:fixed;top:max(10px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));display:flex;justify-content:space-between;align-items:flex-start;gap:8px;z-index:10;pointer-events:none}
+#shift button{pointer-events:auto;padding:9px 14px;min-height:48px;border-radius:16px;box-shadow:0 3px 15px #1e32262e}
+#order{position:relative;overflow:hidden;text-align:left;font-size:14px;font-weight:800}#order i{position:absolute;height:5px;bottom:0;left:0;background:#28aa6c}
+#leave{font-size:14px}#cue{position:fixed;top:calc(max(10px,env(safe-area-inset-top)) + 61px);left:50%;transform:translateX(-50%);background:#17382deb;color:white;padding:8px 13px;border-radius:15px;max-width:calc(100vw - 36px);width:max-content;font-size:14px;text-align:center;pointer-events:none;z-index:8}
+#info{background:#fffdf4;padding:21px;border-radius:20px;color:#1e392d;width:min(355px,92vw);border:none;max-height:90dvh;touch-action:pan-y}
+#info::backdrop{background:#0b302475}#info h2{font-size:21px;margin:0 0 8px}#info p{font-weight:500}
+#info button{width:100%;min-height:46px;border-radius:14px;margin-top:6px;background:#e4ebdf}#info #resume{background:#246745;color:white}
+body #tractor-keys,body #rear-toggle,body #rear-truck,body #tractor-speed,body #tractor-drive .horn,body .tractor-pin,body #quarry-toggle{display:none!important}
+body #dig-tools{left:max(12px,env(safe-area-inset-left));top:calc(max(10px,env(safe-area-inset-top)) + 111px)}
+body #drive-meter{display:none!important}
+@media(max-height:500px){body #dig-tools{top:calc(max(8px,env(safe-area-inset-top)) + 58px)}#cue{top:max(14px,env(safe-area-inset-top));max-width:calc(100vw - 400px);font-size:13px}}
+#work{position:fixed;inset:auto 0 max(12px,env(safe-area-inset-bottom));width:min(372px,calc(100vw - 24px));box-sizing:border-box;margin:0 auto;padding:12px;border:1px solid #ffffff70;border-radius:21px;color:#183a31;background:#fffdf4fa;box-shadow:0 8px 32px #10201e47}
+#work::backdrop{background:transparent}
+#work button,#inspect{min-height:45px;min-width:46px;border-radius:13px;background:#e6ece4;font-weight:750;padding:6px 10px}
+#work header,#work footer{display:flex;align-items:center;gap:8px}
+#work header button{font-size:25px;line-height:1}
+#work h2{flex:1;text-align:center;font-size:19px;margin:0}
+#work p{text-align:center;font-size:14px;margin:9px 0 11px}
+#work #operate{flex:1;background:#196649;color:white}
+#work #operate:disabled{background:#e2e6df;color:#52605b}
+body:has(#work[open])>*:not(canvas,#work,script){display:none!important}
+@media(max-height:520px) and (orientation:landscape){
+#work{inset:0 max(10px,env(safe-area-inset-right)) 0 auto;margin:auto 0;width:clamp(245px,35vw,320px)}
+#work footer{flex-direction:column}#work footer button{width:100%}
+#work h2{font-size:15px}#work header{gap:1px}
+}
+#routes{box-sizing:border-box;max-height:90dvh;width:min(370px,94vw);border:0;border-radius:20px;padding:19px;background:#fffdf4;color:#183a31;touch-action:pan-y}
+#routes h2{font-size:20px;margin:0}#routes p{font-weight:500;margin:9px 0}
+#routes button,#work #dispatch{width:100%;min-height:46px;border-radius:13px;margin-top:7px;color:white;background:#196649}
+#routes #cancel-route{background:#e7ebe3;color:#183a31}#routes::backdrop{background:#09282093}
+#work #dispatch{margin:0 0 7px}#info #trips{color:#402e0e;background:#ffdc83}
+body.hauling>*:not(canvas,#haul-view,script){display:none!important}
+#haul-view{position:fixed;inset:0;z-index:22;--left:max(12px,env(safe-area-inset-left));--right:max(12px,env(safe-area-inset-right));--top:max(10px,env(safe-area-inset-top));--low:max(25px,env(safe-area-inset-bottom))}
+#haul-view button,#haul-target,#haul-info{box-shadow:0 4px 12px #151e2836;border-radius:15px;min-height:46px;padding:11px 14px;font-weight:750}
+#haul-target,#to-yard{position:absolute;top:var(--top);background:#fffaf0}
+#haul-target{left:var(--left);max-width:calc(100vw - var(--left) - var(--right) - 104px);font-size:14px;display:grid;align-content:center}
+#to-yard{right:var(--right);font-size:14px}
+#haul-info,#haul-action{position:absolute;left:50%;transform:translateX(-50%);width:max-content;max-width:93vw}
+#haul-info{top:calc(var(--top) + 63px);color:white;background:#13372fed;font-size:14px;min-height:34px;padding:7px 13px}
+#haul-action{background:#ffcf60;color:#31240f;bottom:calc(var(--low) + 26px);padding:14px 32px;font-size:17px}
+#haul-controls{position:absolute;bottom:var(--low);left:var(--left);right:var(--right);display:flex;align-items:end;justify-content:space-between;gap:12px}
+#haul-controls[hidden]{display:none}
+#haul-controls .steering{display:flex;gap:3px}
+#haul-controls button{background:#12382de6;color:white;border:1px solid #ffffff87;height:clamp(92px,16vh,125px);width:clamp(54px,16vw,76px);font-size:14px;padding:4px}
+#haul-controls .turn{height:63px;font-size:29px}
+#haul-controls .gas{background:#176241ed}
+#haul-controls button.on{background:#ffd47c;color:#402c14}
+#haul-controls button:before{display:block;font-size:27px}
+#haul-controls .gas:before{content:'↑'}#haul-controls .reverse:before{content:'↓'}
+@media(orientation:landscape) and (min-width:660px){#haul-info{top:calc(var(--top) + 6px)}}
+</style></head><body>
+<header id="shift"><button id="order">Заказ<i></i></button><button id="leave">В район</button></header>
+<div id="cue" role="status">Загружаем погрузчик…</div>
+<dialog id="info"><h2></h2><b></b><p></p><p>Нажми «Набрать» и езжай вперёд. Когда ковш поднимется, сдай назад до зелёной решётки и нажми кнопку выгрузки.</p><button id="inspect">Оборудование карьера</button><button id="trips" hidden>Доставка</button><button id="resume">Продолжить</button><button id="reset">Вернуть JCB на старт</button></dialog>
+<dialog id="work" aria-labelledby="work-name">
+<header><button id="prev" aria-label="Предыдущий объект">‹</button><h2 id="work-name"></h2><button id="next" aria-label="Следующий объект">›</button></header>
+<p id="stock" role="status"></p>
+<button id="dispatch" hidden>Доставка самосвалом</button><footer><button id="operate"></button><button id="close-work">К машине</button></footer>
+</dialog>
+<dialog id="routes" aria-labelledby="route-name"><h2 id="route-name">Доставка самосвалом</h2><p id="cargo"></p>
+<p>Взвесь груз на выезде и отвези его заказчику. У весов и разгрузки машина остановится сама.</p>
+<button id="to-mill"></button><button id="to-port"></button><button id="cancel-route">В карьер</button></dialog>
+<section id="haul-view" hidden aria-label="Рейс самосвала">
+<div id="haul-target"></div><button id="to-yard">В карьер</button>
+<div id="haul-info"></div><button id="haul-action" hidden></button>
+<div id="haul-controls">
+<div class="steering"><button class="turn" data-k="left" aria-label="Влево">‹</button><button class="turn" data-k="right" aria-label="Вправо">›</button></div>
+<div><button class="reverse" data-k="reverse">Назад</button> <button class="gas" data-k="gas">Газ</button></div>
+</div>
+</section>
+<script src="three.min.js"></script><script src="gltf-loader.js"></script>
+<script>const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));</script>
+<script src="river.js"></script><script src="collision.js"></script><script src="turned-soil.js"></script>
+<script src="earth.js?v=jobs35"></script><script src="tyre-tracks.js"></script>
+<script src="blade.js?v=jobs35"></script><script src="tipper.js"></script><script src="haul.js"></script><script src="soil-trailer.js"></script>
+<script src="backhoe-rig.js"></script><script src="backhoe.js"></script><script src="backhoe-controls.js"></script><script src="tractor.js?v=jobs35"></script>
+<script src="quarry-jobs.js?v=37"></script><script src="quarry-works.js?v=36"></script><script src="quarry-route.js?v=37"></script><script src="quarry-yard.js?v=37"></script>
+</body></html>
