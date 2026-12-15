@@ -1297,7 +1297,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         return actor;
     }
 
-    const wildlife=createWildlife(world),animals=wildlife.animals;
+    const wildlife=createWildlife(world,floor),animals=wildlife.animals;
     if(lost)return;
     stage.textContent='Загружаем персонажа…';
     // Only the resident is needed to start playing; animals arrive in the background.
@@ -1327,7 +1327,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         for(const a of animals){
             if(!a.actor||a.sleeping)continue;
             const d=Math.hypot(a.x-p.x,a.z-p.z);
-            if(d<6&&d+1.5<best){best=d+1.5;lookPoint.set(a.x,floor(a.x,a.z)+.7,a.z);lookFound=true;}
+            if(d<6&&d+1.5<best){best=d+1.5;lookPoint.set(a.x,(a.y??floor(a.x,a.z))+.7,a.z);lookFound=true;}
         }
     }
     const joints=person.joints;
@@ -1429,7 +1429,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const farm=createFarm(THREE,scene,{earth,ground,closeCatalog:()=>garden.closeCatalog(),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Домашние питомцы: кошка и собака живут в доме (pets.js).
-    const pets=typeof createPets==='function'?createPets(THREE,scene,{earth,floor,furniture,
+    const pets=typeof createPets==='function'?createPets(THREE,scene,{earth,floor,ground,furniture,
         get collision(){return collision;},message:t=>{hint.textContent=t;hint.hidden=!t;},hero:()=>resident.position}):null;
     // The «Предметы» button doubles as «Готово» while furniture or paint panels are open.
     const designButton=document.querySelector('#design'),panelOpen=()=>furnitureOpen()||decor.active;
@@ -1743,7 +1743,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const care=createAnimalCare({wildlife,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},
         point(a){
             const h=heights[a.type];
-            return {x:a.x+Math.sin(a.yaw)*h*.15,y:floor(a.x,a.z)+h*.55,z:a.z+Math.cos(a.yaw)*h*.15,r:Math.max(.55,a.spec.body+.35)};
+            return {x:a.x+Math.sin(a.yaw)*h*.15,y:(a.y??floor(a.x,a.z))+h*.55,z:a.z+Math.cos(a.yaw)*h*.15,r:Math.max(.55,a.spec.body+.35)};
         }});
     // Кормушка для лесных зверей (wild-feeder.js) и рюкзак: звери, которые доверяют, приходят за угощением.
     const wildFeeder=typeof createWildFeeder==='function'?createWildFeeder(THREE,{furniture,wildlife,earth,message:t=>{hint.textContent=t;hint.hidden=!t;}}):null;
@@ -2200,9 +2200,10 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             const far=(a.x-camera.position.x)**2+(a.z-camera.position.z)**2>((scene.fog?.far??170)+6)**2;
             a.actor.body.visible=!a.sleeping&&!far;
             if(a.sleeping||far)continue;
-            a.actor.body.position.set(a.x,floor(a.x,a.z),a.z);
-            a.actor.body.rotation.y=a.yaw+Math.PI;
+            a.actor.body.position.set(a.x,a.y,a.z);
+            a.actor.body.rotation.set(a.pitch,a.yaw+Math.PI,a.roll,'YXZ');
             a.actor.play(a.anim||a.mood,a.rate,dt);
+            if((p.x-a.x)**2+(p.z-a.z)**2<36**2)a.actor.plantFeet(floor,a);
             // седло и уздечка видны только у ручной лошади
             if(a.actor.tack===undefined){a.actor.tack=[];a.actor.body.traverse(n=>{if(n.name.startsWith('tack_'))a.actor.tack.push(n);});}
             for(const t of a.actor.tack)t.visible=a.tamed;
@@ -2218,7 +2219,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
                 shadow.scale.x=ride.riding?.82:1;
             }
             const lift=body===resident?Math.max(.075,cityPlan.lift(x,z)+.035):.045;
-            shadow.position.set(x,y+lift,z);
+            shadow.position.set(x,(body===resident?y:floor(x,z))+lift,z);
             shadow.quaternion.setFromUnitVectors(shadeAxis,normal);
             if(body===resident&&ride.riding)shadow.rotateZ(resident.rotation.y);
             else if(body===resident&&shadow.visible&&poseShade&&!acts.acting&&!editing)poseShade(shadow,now);

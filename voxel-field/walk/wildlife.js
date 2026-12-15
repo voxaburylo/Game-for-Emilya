@@ -32,9 +32,9 @@ const forestSpecies={
     horse:{walk:1.32,run:4.7,stride:1.32,gallop:4.5,fear:2.7,range:9,leg:1.15,rest:8,turn:1.8,space:2.8,browse:.86,frames:[24,23],sprite:8,span:3.5,body:1.05},
     deer:{walk:1.02,run:3.65,stride:1.28,gallop:2.4,fear:6,range:8,leg:1,rest:6,turn:2.9,space:2.25,browse:.70,frames:[28,12.8],sprite:5,span:3.15,body:.8},
     // Олень — реалистичная модель (models/elk.glb): шаг 1 с, бег 0,4 с.
-    stag:{walk:1.10,run:4.15,stride:1.10,gallop:1.66,fear:7,range:10,leg:1.25,rest:6,turn:2.4,space:2.6,browse:.67,frames:[24,9.6],sprite:9,span:3.25,body:.9},
+    stag:{walk:1.10,run:4.15,stride:1.53,gallop:4.59,fear:7,range:10,leg:1.25,rest:6,turn:2.4,space:2.6,browse:.67,frames:[24,9.6],sprite:9,span:3.25,body:.9},
     // Медведь (models/bear.glb): шаг 1,67 с, бег 0,53 с. На карте сверху не рисуется.
-    bear:{walk:.95,run:3.6,stride:1.58,gallop:1.92,fear:5,range:11,leg:1.2,rest:7,turn:2.2,space:2.8,browse:.4,frames:[40,12.8],span:3.2,body:.95},
+    bear:{walk:.95,run:3.6,stride:1.24,gallop:3.09,fear:5,range:11,leg:1.2,rest:7,turn:2.2,space:2.8,browse:.4,frames:[40,12.8],span:3.2,body:.95},
     fox:{walk:.86,run:2.95,stride:.75,gallop:1.42,fear:5,range:9,leg:1.1,rest:2.4,turn:3.9,space:1.5,browse:.45,frames:[25.6,13.6],sprite:6,span:1.9,body:.4},
     wolf:{walk:1.27,run:3.9,stride:1.2,gallop:2.05,fear:8,range:12,leg:1.8,rest:2.8,turn:2.7,space:2.5,browse:.15,frames:[25.6,13.6],sprite:10,span:2.3,body:.6},
 };
@@ -62,8 +62,70 @@ const forestHabitats=[
     ['bear',-48,108],['wolf',-66,101],
 ];
 const wildlifeStorage='riverside.walk.animals.v1';
-function createWildlife(world){
-    const ground=(x,z)=>surveyHeight(world,x,z);
+// Половина продольной и поперечной базы лап, предельный уклон пути (м/м).
+// Нос и хвост не определяют плоскость опоры.
+const animalStance={
+    bear:[.42,.21,.78],stag:[.5,.14,.93],horse:[.54,.14,.68],deer:[.43,.13,.94],
+    husky:[.22,.085,.84],wolf:[.29,.105,.90],fox:[.21,.08,.95]
+};
+
+// Проверяем не только намеченный маршрут. При повороте, испуге или после
+// копки фактическая траектория между кадрами может пересечь другой склон.
+function animalPassable(height,x,z,nx,nz,reach,limit,nose=reach){
+    const dx=nx-x,dz=nz-z,d=Math.hypot(dx,dz);
+    if(d<1e-7)return true;
+    const steps=Math.ceil(d/.16),stride=d/steps;
+    let y=height(x,z);
+    for(let i=1;i<=steps;i++){
+        const h=height(x+dx*i/steps,z+dz*i/steps);
+        if(!(Math.abs(h-y)<=stride*limit+.014))return false;
+        y=h;
+    }
+    // Контроль уступа перед передними лапами даже при маленьком dt.
+    const ux=dx/d,uz=dz/d,r=Math.max(.19,reach);
+    const ahead=height(nx+ux*r,nz+uz*r);
+    if(!(Math.abs(ahead-y)<=r*limit+.035))return false;
+    // Высокий выступ может задеть морду раньше, чем переднюю лапу.
+    if(nose>r && height(nx+ux*nose,nz+uz*nose)-ahead>(nose-r)*limit+.08)return false;
+    const side=(height(nx+uz*r,nz-ux*r)-height(nx-uz*r,nz+ux*r))*.5;
+    return Math.hypot(ahead-y,side)<=r*limit+.045;
+}
+
+// Высота и вертикальная скорость принадлежат зверю, а не анимации.
+// Пока лапы на земле, небольшой спуск не запускает падение каждый кадр.
+function supportAnimal(a,height,yaw,front,side,dt,slopeHeight=height){
+    const {x,z}=a,s=Math.sin(yaw),c=Math.cos(yaw);
+    const y=height(x,z),d=Math.hypot(x-a.supportX,z-a.supportZ);
+    const reset=!Number.isFinite(d)||d>1.2||!Number.isFinite(a.y);
+    const along=(slopeHeight(x+s*front,z+c*front)-slopeHeight(x-s*front,z-c*front))/(2*front);
+    const across=(slopeHeight(x+c*side,z-s*side)-slopeHeight(x-c*side,z+s*side))/(2*side);
+    a.supportX=x;a.supportZ=z;
+    if(reset||a.y<=y||a.grounded&&a.y-y<=.025+d*1.12){
+        a.y=y;a.vy=0;a.grounded=true;
+    }else{
+        // Точное интегрирование свободного падения с отсечкой при контакте.
+        a.y+=a.vy*dt-4.905*dt*dt;a.vy-=9.81*dt;
+        a.grounded=a.y<=y;
+        if(a.grounded){a.y=y;a.vy=0;}
+    }
+    const pitch=Math.atan(Math.max(-1,Math.min(1,along)));
+    const roll=-Math.atan(Math.max(-.85,Math.min(.85,across))*Math.cos(pitch));
+    const k=reset?1:1-Math.exp(-dt*(a.grounded?21:4));
+    a.pitch=reset?pitch:a.pitch+(pitch-a.pitch)*k;
+    a.roll=reset?roll:a.roll+(roll-a.roll)*k;
+    a.grade=along;
+}
+
+function createWildlife(world,surface){
+    const ground=surface||((x,z)=>surveyHeight(world,x,z));
+    function support(a,dt){
+        const [front,side]=animalStance[a.type];
+        supportAnimal(a,ground,a.yaw,front,side,dt);
+    }
+    function passable(a,x,z,nx,nz){
+        const [front,,limit]=animalStance[a.type];
+        return animalPassable(ground,x,z,nx,nz,front,limit,a.spec.body);
+    }
     const trunks=new Map(),noFelled=new Set();
     const key=(x,z)=>Math.floor(x/4)+','+Math.floor(z/4);
     for(const [x,z,type] of world.plants){
@@ -188,12 +250,11 @@ function createWildlife(world){
         if(!free(a,x,z,true))return false;
         if(!brave&&!a.tamed&&danger(a,x,z)>.25)return false;
         const distance=Math.hypot(x-a.x,z-a.z),steps=Math.ceil(distance/.8);
-        let last=ground(a.x,a.z),px0=a.x,pz0=a.z;
+        let px0=a.x,pz0=a.z;
         for(let i=1;i<=steps;i++){
             const u=i/steps,px=a.x+(x-a.x)*u,pz=a.z+(z-a.z)*u;
-            const y=ground(px,pz);
-            if(!clear(px,pz,a)||!passage(a,px0,pz0,px,pz)||Math.abs(y-last)>distance/steps*1.12+.035||!free(a,px,pz,false))return false;
-            last=y;px0=px;pz0=pz;
+            if(!passable(a,px0,pz0,px,pz)||!clear(px,pz,a)||!passage(a,px0,pz0,px,pz)||!free(a,px,pz,false))return false;
+            px0=px;pz0=pz;
         }
         return true;
     }
@@ -359,6 +420,11 @@ function createWildlife(world){
     // Reuse the existing animal rigs. Only relocate an off-screen animal;
     // habitat selection uses coordinates and species slot, never frame order.
     let region='';
+    function stable(a,x,z){
+        const [front,,limit]=animalStance[a.type],r=Math.max(.35,front);
+        const dx=ground(x+r,z)-ground(x-r,z),dz=ground(x,z+r)-ground(x,z-r);
+        return Math.hypot(dx,dz)<=2*r*limit;
+    }
     function refreshHabitats(person){
         const field=world.frontier;if(!field)return;
         const gx=Math.floor(person.x/32),gz=Math.floor(person.z/32),key=gx+','+gz;
@@ -371,11 +437,11 @@ function createWildlife(world){
             for(let j=cz-1;j<=cz+1;j++)for(let k=cx-1;k<=cx+1;k++){
                 const x=k*96+9+field.hash(k,j,70+i)%78,z=j*96+9+field.hash(k,j,97+i)%78;
                 const d=Math.hypot(x-person.x,z-person.z);
-                if(d>=best||d<13||field.home(x,z)||!clear(x,z,a))continue;
+                if(d>=best||d<13||field.home(x,z)||!stable(a,x,z)||!clear(x,z,a))continue;
                 bx=x;bz=z;best=d;id=k+','+j+':'+i;
             }
             if(a.habitat===id||(!a.habitat&&id==='home:'+i))return;
-            a.habitat=id;a.home={x:bx,z:bz};a.x=bx;a.z=bz;
+            a.habitat=id;a.home={x:bx,z:bz};a.x=bx;a.z=bz;a.supportX=undefined;
             a.seed=1+field.hash(bx,bz,90+i);rest(a);a.velocity=0;a.alert=0;
         });
     }
@@ -384,8 +450,8 @@ function createWildlife(world){
     function place(a,cx,cz,from=0){
         for(let r=from;r<16;r+=.75)for(let k=0;k<12;k++){
             const angle=k/12*Math.PI*2+r,x=cx+Math.cos(angle)*r,z=cz+Math.sin(angle)*r;
-            if(clear(x,z,a)&&free(a,x,z,false)){
-                a.x=x;a.z=z;a.goal=null;a.velocity=0;
+            if(stable(a,x,z)&&clear(x,z,a)&&free(a,x,z,false)){
+                a.x=x;a.z=z;a.goal=null;a.velocity=0;a.supportX=undefined;
                 if(obstacles&&obstacles.blocked(a.home.x,a.home.z,a.spec.body))a.home={x,z};
                 return true;
             }
@@ -427,7 +493,7 @@ function createWildlife(world){
         for(const a of animals){
             if(a.tamed&&!a.stay&&Math.hypot(a.x-person.x,a.z-person.z)>30)place(a,person.x,person.z,4);
             a.anim=null;a.sleeping=Math.abs(a.x-person.x)>60||Math.abs(a.z-person.z)>60;
-            if(a.sleeping)continue;
+            if(a.sleeping){a.supportX=undefined;continue;}
             // раз в пару секунд: не построили ли дом прямо там, где стоит зверь
             if(obstacles&&(a.placed-=dt)<=0){a.placed=1;if(obstacles.blocked(a.x,a.z,a.spec.body))place(a,a.x,a.z,1);}
             const s=a.spec,moving=a.mood==='walk'||a.mood==='run';
@@ -438,6 +504,7 @@ function createWildlife(world){
                 const trick=animalTricks[a.type];
                 if(trick?.clip){a.mood='trick';a.rate=24;}
                 else{a.yaw+=Math.PI*2/(trick?.time||2.5)*dt;a.mood='walk';a.phase=(a.phase+dt*.9)%1;a.rate=s.frames[0]*.9;}
+                support(a,dt);
                 if(a.trickLeft<=0){a.mood='idle';a.wait=1.5;a.trickLeft=0;}
                 continue;
             }
@@ -475,15 +542,18 @@ function createWildlife(world){
                 else{
                     const delta=Math.atan2(Math.sin(Math.atan2(dx,dz)-a.yaw),Math.cos(Math.atan2(dx,dz)-a.yaw));
                     a.yaw+=clamp(delta,-s.turn*dt,s.turn*dt);
-                    const speed=a.mood==='run'?s.run:s.walk;
+                    const grade=a.grade||0;
+                    const speed=(a.mood==='run'?s.run:s.walk)/(Math.hypot(1,grade)+.48*Math.max(0,grade));
                     const desired=Math.min(speed,Math.sqrt(4*d))*Math.max(0,Math.cos(delta));
                     a.velocity+=(desired-a.velocity)*(1-Math.exp(-dt*4.5));
                     // Finish the turn before accelerating past a close bumper.
                     // Otherwise the first steps of a U-turn walk into the vehicle.
                     if(yielding&&Math.abs(delta)>.32)a.velocity=0;
                     const step=Math.min(d,a.velocity*dt),x=a.x+Math.sin(a.yaw)*step,z=a.z+Math.cos(a.yaw)*step;
-                    if(clear(x,z,a)&&passage(a,a.x,a.z,x,z)&&free(a,x,z,false)){a.x=x;a.z=z;}
-                    else rest(a,true);
+                    if(a.grounded===false)a.velocity=0;
+                    else if(passable(a,a.x,a.z,x,z)&&clear(x,z,a)&&passage(a,a.x,a.z,x,z)&&free(a,x,z,false)){
+                        a.x=x;a.z=z;
+                    }else rest(a,true);
                 }
             }else if(a.lookAt){
                 // повернуться мордой к тому, на кого смотрит
@@ -493,6 +563,7 @@ function createWildlife(world){
                 if(a.mood==='browse'&&a.intent!=='graze'&&a.intent!=='feeder')a.mood='idle';
             }
             // 14.12.2026: разворот на месте — зверь переступает ногами, а не крутится как на подставке.
+            support(a,dt);
             const turned=Math.abs(Math.atan2(Math.sin(a.yaw-(a.lastYaw??a.yaw)),Math.cos(a.yaw-(a.lastYaw??a.yaw))));
             a.lastYaw=a.yaw;
             const turnRate=dt>0?turned/dt:0;
@@ -501,7 +572,7 @@ function createWildlife(world){
                 a.turning>.3&&a.mood!=='run'&&a.mood!=='trick'&&a.mood!=='sleep';
             a.anim=stepping?'walk':a.mood;
             const run=a.anim==='run',travel=run||a.anim==='walk';
-            const pace=Math.max(a.velocity,stepping?Math.min(s.walk,.35+turnRate*s.span*.3):0);
+            const pace=Math.max(a.velocity*Math.hypot(1,a.grade),stepping?Math.min(s.walk,.35+turnRate*s.span*.3):0);
             const frequency=travel?pace/(run?s.gallop:s.stride):a.mood==='browse'?.32:.24;
             a.phase=(a.phase+dt*frequency)%1;
             a.rate=travel?s.frames[Number(run)]*frequency:24;

@@ -479,19 +479,23 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
             hen.goal=goal;speed=2.6;
         }
         let moving=false;
-        if(hen.goal){
+        if(hen.goal&&hen.grounded!==false){
             const dx=hen.goal.x-hen.x,dz=hen.goal.z-hen.z,d=Math.hypot(dx,dz);
             if(d<.05){hen.goal=null;if(Math.random()<.6)hen.peck=1.2;}
             else{
                 const step=Math.min(d,speed*dt),x=hen.x+dx/d*step,z=hen.z+dz/d*step;
                 const gap=traffic?.(x,z,.28)?.gap??Infinity;
-                if(gap>.06||gap>hazard?.gap){hen.x=x;hen.z=z;moving=true;}
+                if((gap>.06||gap>hazard?.gap)&&animalPassable(ground,hen.x,hen.z,x,z,.15,.85)){
+                    hen.x=x;hen.z=z;moving=true;
+                }else hen.goal=null;
                 const want=Math.atan2(dx,dz);let turn=want-hen.heading;turn=Math.atan2(Math.sin(turn),Math.cos(turn));
                 hen.heading+=turn*Math.min(1,dt*8);
             }
         }
         hen.phase+=dt*(moving?speed*9:2);hen.peck=Math.max(0,hen.peck-dt);
-        hen.model.position.set(hen.x,ground(hen.x,hen.z),hen.z);hen.model.rotation.y=hen.heading;
+        supportAnimal(hen,ground,hen.heading,.13,.09,dt);
+        hen.model.position.set(hen.x,hen.y,hen.z);
+        hen.model.rotation.set(-hen.pitch,hen.heading,-hen.roll,'YXZ');
         animateHen(hen,dt,moving,speed);
     }
 

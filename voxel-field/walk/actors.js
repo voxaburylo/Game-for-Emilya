@@ -41,6 +41,18 @@ async function loadForestActor(type, height, model=type, look=null) {
         const extra=await ResidentMotions.clips(animations.find(c=>c.name==='Idle'),animations.find(c=>c.name==='Sit_Chair_Idle'));
         animations=[...animations,...extra.filter(c=>!animations.some(a=>a.name===c.name))];
     }
+    // В исходных клипах медведя и оленя весь скелет за цикл проходит
+    // ещё 3–4,6 м мимо коллизии. Перемещает зверя только симуляция.
+    if(type==='bear'||type==='stag'){
+        for(const clip of animations){
+            const root=clip.tracks.find(t=>t.name==='RigRoot_01.position');
+            if(!root||!['Walk','Gallop'].includes(clip.name))continue;
+            for(let i=3;i<root.values.length;i+=3){
+                root.values[i]=root.values[0];
+                root.values[i+2]=root.values[2];
+            }
+        }
+    }
     const body=new THREE.Group();
     body.name=type;
     body.add(scene);
@@ -85,6 +97,7 @@ async function loadForestActor(type, height, model=type, look=null) {
     scene.scale.setScalar(scale);
     scene.position.y=-box.min.y*scale;
     scene.rotation.y=Math.PI;
+    const plantFeet=type==='resident'?null:animalFootContacts(body,height);
     const contactBones=type==='resident'?['hips','thighl','shinl','footl','thighr','shinr','footr','upperarmr','lowerarmr','handr','upperarml','lowerarml','handl','spine','neck'].filter(n=>joints[n]).map(n=>({
         bone:joints[n],position:new THREE.Vector3(),rotation:new THREE.Quaternion()
     })):[];
@@ -102,7 +115,7 @@ async function loadForestActor(type, height, model=type, look=null) {
     const gestureFn=n=>{const a=actions.get(clips[n]);if(!a)return false;const c=a.getClip();gesture={name:n,left:c.userData&&c.userData.loop?Math.max(3.5,c.duration):c.duration};return true;};
     if(life)life.gesture=gestureFn;
     let grip;
-    return {body,joints,life,height,model,get grip(){return grip??=residentGrip(joints);},morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false){
+    return {body,joints,life,height,model,plantFeet,get grip(){return grip??=residentGrip(joints);},morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false){
         grip?.restore();
         if(restoreContacts)for(const b of contactBones){
             b.bone.position.copy(b.position);b.bone.quaternion.copy(b.rotation);
@@ -360,4 +373,33 @@ function fitGardenContacts(actor,job,t,ground){
         const desired=v().set(job.x,(job.kind==='plant'?job.surface+.065:ground(job.x,job.z)+.055+pull),job.z);
         fitLimb(joints.upperarmr,joints.lowerarmr,joints.handr,desired.sub(hand).multiplyScalar(grip));
     }
+}
+
+// Выбираем точки подошв в позе стоя один раз при загрузке. После смешивания
+// клипов достаточно пересчитать четыре вершины вместо всей сетки модели.
+function animalFootContacts(body,height){
+    const soles=[],v=new THREE.Vector3();
+    body.updateMatrixWorld(true);
+    body.traverse(mesh=>{
+        if(!mesh.isSkinnedMesh)return;
+        for(let i=0;i<mesh.geometry.attributes.position.count;i++){
+            mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld);
+            if(v.y>height*.075)continue;
+            const quadrant=(v.x<0?2:0)+(v.z<0?1:0);
+            if(!soles[quadrant]||v.y<soles[quadrant].y)soles[quadrant]={mesh,i,y:v.y};
+        }
+    });
+    return function plantFeet(ground,a){
+        if(!a.grounded||!soles.length||a.mood==='trick')return;
+        body.updateMatrixWorld(true);
+        let correction=-Infinity;
+        for(const sole of soles){
+            if(!sole)continue;
+            sole.mesh.getVertexPosition(sole.i,v).applyMatrix4(sole.mesh.matrixWorld);
+            correction=Math.max(correction,ground(v.x,v.z)-v.y);
+        }
+        // Не прижимать зверя к земле в безопорной фазе галопа.
+        const lower=a.anim==='run'?0:-height*.045;
+        body.position.y=a.y+Math.max(lower,Math.min(height*.10,correction));
+    };
 }
