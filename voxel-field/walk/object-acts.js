@@ -465,7 +465,12 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     function emit(kind,item,phase,seconds){
         try{window.dispatchEvent(new CustomEvent('walk:act',{detail:{act:kind,item:item?.id,phase,seconds}}));}catch{}
     }
-    function begin(p){
+    function begin(){
+        // Пока житель шёл, культура могла созреть или грядку могли засыпать.
+        if(plan.waterBed&&!needsWater(plan.waterBed)){
+            const next=plan.nextWater;
+            plan=null;next();return;
+        }
         const pos=resident.position;
         act={...plan,from:{x:pos.x,z:pos.z,y:pos.y,yaw:resident.rotation.y},k:0,t:0,leaving:false};
         plan=null;
@@ -542,10 +547,12 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         }else tvLight.intensity=0;
         if(plan){
             const p=resident.position;
-            if(dist(p,plan.approach)<(plan.rest ? .14 : .3)){walkTo(null);begin();}
-            else if(currentTarget()!==plan.target)plan=null;  // пошли в другое место
+            const target=currentTarget();
+            if(plan.waterBed&&target&&target!==plan.target)plan=null;
+            else if(dist(p,plan.approach)<(plan.rest ? .14 : .3)){walkTo(null);begin();}
+            else if(target!==plan.target)plan=null;  // пошли в другое место
         }
-        if(act&&!act.leaving&&currentTarget()){if(act.rest)finish();else cancel();}   // житель пошёл куда-то ещё
+        if(act&&(!act.leaving||act.waterBed)&&currentTarget()){if(act.rest)finish();else cancel();}   // житель пошёл куда-то ещё
         if(act){
             if(!act.leaving){
                 act.k=Math.min(1,act.k+dt/(act.rest?2.65:.7));act.t+=dt;
@@ -554,7 +561,11 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
                 if(act.kind==='shower')puff(tmp.set(act.spot.x,(act.spot.y||0)+1.9,act.spot.z),dt,10);
             }else{
                 act.k=Math.max(0,act.k-dt/(act.rest?2.15:.6));
-                if(act.k<=0){const a=act.approach;resident.position.x=a.x;resident.position.z=a.z;cleanup();}
+                if(act.k<=0){
+                    const {approach:a,nextWater}=act;
+                    resident.position.x=a.x;resident.position.z=a.z;cleanup();
+                    nextWater?.();
+                }
             }
         }
     }
@@ -635,21 +646,38 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         if(act.inHand&&act.propObj)holdInHand(dt);
         return true;
     }
-    // Полить грядки по очереди: подойти к каждой, полить из лейки.
-    let waterQueue=[];
-    function water(beds){
-        waterQueue=[...beds];nextWater();
+    function needsWater(bed){
+        return bed?.crop&&bed.covered&&earth.bedAt(bed.x,bed.z)===bed&&
+            earth.growth(bed)<1&&!earth.waterWait(bed);
     }
-    function nextWater(){
-        const bed=waterQueue.shift();if(!bed)return;
-        const p=resident.position,dx=p.x-bed.x,dz=p.z-bed.z,l=Math.hypot(dx,dz)||1;
-        const spot={x:bed.x+dx/l*.75,z:bed.z+dz/l*.75,pose:'stand'};spot.yaw=Math.atan2(bed.x-spot.x,bed.z-spot.z)+Math.PI;
-        go('water',null,{spot,approach:spot,seconds:2.6,prop:'can',done:()=>{
-            if(earth.water(bed.x,bed.z))react('smile');
-            if(waterQueue.length)setTimeout(nextWater,350);else message('Огород полит 💧 Растения вырастут быстрее.');
-        }});
+    // Продолжение принадлежит только текущему действию. После «Хватит»,
+    // движения или другого задания нет таймера, который снова поведёт на грядки.
+    function water(beds){
+        const queue=[...beds];
+        let index=0,count=0,failed=false;
+        function nextWater(){
+            if(failed)return;
+            while(index<queue.length&&!needsWater(queue[index]))index++;
+            if(index===queue.length){
+                message(count?'💧 Полито грядок: '+count:'Сейчас полив не нужен.');
+                return;
+            }
+            const bed=queue[index++];
+            const p=resident.position,dx=p.x-bed.x,dz=p.z-bed.z;
+            // Если стоим на самом ростке, отступаем назад, сохраняя направление взгляда.
+            const yaw=dx||dz?Math.atan2(dx,dz):resident.rotation.y;
+            const spot={x:bed.x+.75*Math.sin(yaw),z:bed.z+.75*Math.cos(yaw),yaw,pose:'stand'};
+            go('water',null,{spot,approach:spot,seconds:2.6,prop:'can',waterBed:bed,nextWater,done:()=>{
+                if(!needsWater(bed))return;
+                if(!earth.water(bed.x,bed.z)){
+                    failed=true;message('Не удалось сохранить полив.');return;
+                }
+                count++;react('smile');
+            }});
+        }
+        nextWater();
     }
     // Для других модулей (цветы, деревья): подойти и сделать действие.
-    function perform(kind,o){waterQueue=[];go(kind,o.item||null,o);}
-    return {tap,update,pose,water,perform,get resting(){return !!act?.rest;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel:()=>{waterQueue=[];cancel();},closeMenu,get acting(){return !!act;},get busy(){return !!act||!!plan;}};
+    function perform(kind,o){go(kind,o.item||null,o);}
+    return {tap,update,pose,water,perform,get resting(){return !!act?.rest;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},get busy(){return !!act||!!plan;}};
 }

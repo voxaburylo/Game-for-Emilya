@@ -251,9 +251,10 @@ ${lawnShader}
             diffuseColor.rgb=mix(diffuseColor.rgb,bedSoil*.62,flowerSoil);
             // Garden soil: one continuous surface across neighbouring beds, with
             // crumbs scattered onto the grass just outside its uneven border.
-            float gardenEdge=paint.r+paintNoise*.48+(paintSpeck-.5)*.10;
-            float gardenCover=smoothstep(.42,.54,gardenEdge);
-            float crumbs=smoothstep(.20,.42,gardenEdge)*step(.60,paintSpeck+gardenEdge*.30);
+            float brokenEdge=.62*paintNoise+.24*(soilRelief.b-.5)+.09*(paintSpeck-.5);
+            float gardenEdge=paint.r+clamp(brokenEdge,-.16,.16);
+            float gardenCover=smoothstep(.37,.60,gardenEdge);
+            float crumbs=smoothstep(.18,.43,gardenEdge)*smoothstep(.55,.73,mix(soilRelief.b,paintSpeck,.3)+gardenEdge*.25);
             diffuseColor.rgb=mix(diffuseColor.rgb,bedSoil*.82,max(gardenCover,crumbs*.75));
             float soilBump=max(max(gardenCover,crumbs*.75),flowerSoil);
             float lawnBump=green*(1.-soilBump)*(1.-trod);
@@ -273,6 +274,31 @@ ${lawnShader}
                 diffuseColor.rgb*=mix(vec3(1.),vec3(.40,.43,.47),stain*damp*gardenCover);
             }
             vec2 bumpXZ=(lawnRelief.rg*2.-1.)*lawnBump*.85+(soilRelief.rg*2.-1.)*soilBump*1.25;
+            if(bedData.r>.5 && gardenCover>0.){
+                // Follow makeSoilField's centre cut and two shallower channels.
+                // The stored angle runs along the furrow, not across the ridges.
+                float angle=(bedData.b-.5)*6.2831853;
+                vec2 axis=vec2(cos(angle),sin(angle)),across=vec2(-axis.y,axis.x);
+                float bend=.025*sin(14.*dot(local,axis)+plot.x*3.+plot.y);
+                float width=dot(local,across)-bend+.052*paintNoise;
+                float t=2.*fract(width/.32)-1.;
+                float shoulder=1.-t*t;
+                float rim=.5-max(abs(local.x),abs(local.y));
+                float strength=gardenCover*smoothstep(0.,.13,rim)*(1.-smoothstep(12.,27.,vViewPosition.z));
+                strength*=1.-.52*smoothstep(.18,.38,abs(width));
+                if(working)strength*=smoothstep(2.,3.,soilStroke.z);
+                // A quartic profile has a zero slope both on the crest and
+                // in the channel. Reinforce it with the actual foot imprints.
+                float relief=.32*shoulder*shoulder-.18+micro*.16+clamp(soilState.x*.85,-.12,.09);
+                diffuseColor.rgb*=1.+strength*relief;
+                if(bedData.g>0. && bedData.g<.5){
+                    float radius=.115+.66*bedData.g;
+                    vec2 offset=local-vec2(.032,-.019);
+                    float shade=1.-smoothstep(.0,radius*radius,dot(offset,offset));
+                    diffuseColor.rgb*=1.-.59*shade*gardenCover;
+                }
+                bumpXZ+=across*(strength*.58*t*shoulder);
+            }
             normal=normalize(normal+(viewMatrix*vec4(bumpXZ.x,0.,bumpXZ.y,0.)).xyz);
 `;
     // Final look of a dug bed while the spade is still finishing it.

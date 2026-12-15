@@ -854,19 +854,15 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             float micro=texture2D(soilDetail,soilXZ*3.3).r-.5;
             vec2 plot=floor(soilXZ+.5);
             bool working=soilStroke.z>=-1. && all(equal(plot,soilStroke.xy));
-            if(bedData.r>.5 && !working){
-                float bedAngle=(bedData.b-.5)*6.2831853;
-                float furrow=sin(dot(soilXZ,vec2(cos(bedAngle),sin(bedAngle)))*20.94);
-                diffuseColor.rgb*=1.+gardenCover*(.10*furrow-.04+micro*.10+clamp(soilState.x*1.2,-.15,.12));
-            }else if(working){
+            if(working){
                 vec2 texel=1./vec2(${width}.0,${depth}.0);
                 vec2 neighbor=vec2(texture2D(bedMap,maskUV+vec2(sign(local.x)*texel.x,0.)).r,
                                    texture2D(bedMap,maskUV+vec2(0.,sign(local.y)*texel.y)).r);
                 vec2 rim=.5-abs(local)+neighbor;
                 float edge=min(rim.x,rim.y)-.032*micro-.026*grit;
                 float cover=smoothstep(.015,.128,edge);
-                float stage=working?soilStroke.z:3.;
-                float angle=working?soilStroke.w:(bedData.b-.5)*6.2831853;
+                float stage=soilStroke.z;
+                float angle=soilStroke.w;
                 vec2 axis=vec2(cos(angle),sin(angle));
                 vec2 within=vec2(dot(local,axis),dot(local,vec2(-axis.y,axis.x)))/(abs(axis.x)+abs(axis.y))+.5;
                 vec2 inset=mix(vec2(.007),vec2(.993),within);
@@ -1641,7 +1637,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const updateBuiltGrid=overlay.builtGrid(scene,earth,ground);
     const updateBank=createBankFoliage(THREE,scene,bankPlantPatch(world,earth,ground,wilderness.chunks),shadeMaterial,ground);
     const updateClumps=createTurnedSoil(THREE,scene,earth,ground);
-    const plants=createGardenPlants(THREE,scene,world,ground,earth);
+    const plants=createGardenPlants(THREE,scene,world,ground,earth,renderer.capabilities.maxAttributes>=9);
     const soilVisual=gardenSoilVisuals(scene,earth,land,bedPixels,bedMap,world,ground,undergrowth);
     const float=new THREE.Group();
     const bulb=new THREE.Mesh(new THREE.SphereGeometry(1,12,8),new THREE.MeshPhongMaterial({color:0xf3e4b2}));

@@ -15,7 +15,7 @@ async function setup(model='resident',yaw=0,height=1.76,delay){
     const resident=person.body,scene=new THREE.Scene(),button={},watered=[];
     scene.add(resident);
     resident.position.set(3,2,-5);
-    const bed={x:3-.75*Math.sin(yaw),z:-5-.75*Math.cos(yaw)};
+    const bed={x:3-.75*Math.sin(yaw),z:-5-.75*Math.cos(yaw),crop:'tomato',covered:1};
     context.document.createElement=()=>({querySelector:s=>s==='button'?button:{style:{}}});
     let target,pending;
     class Loader extends THREE.GLTFLoader {
@@ -25,7 +25,7 @@ async function setup(model='resident',yaw=0,height=1.76,delay){
     }
     const acts=context.createObjectActs({...THREE,GLTFLoader:Loader},{scene,person,resident,
         walkTo:p=>target=p,currentTarget:()=>target,message:noop,react:noop,
-        earth:{water:(x,z)=>watered.push({x,z})}});
+        earth:{bedAt:()=>bed,growth:()=>.2,waterWait:()=>0,water:(x,z)=>watered.push({x,z})}});
     function tick(n){
         for(let i=0;i<n;i++){
             acts.update(.025);
@@ -35,7 +35,7 @@ async function setup(model='resident',yaw=0,height=1.76,delay){
     acts.water([bed]);tick(1);
     const can=()=>scene.children.find(o=>o.isGroup&&o!==resident);
     const drops=()=>scene.children.filter(o=>o.isMesh);
-    return {person,bed,acts,can,drops,watered,tick,button,ready:async()=>{await pending;await new Promise(resolve=>setImmediate(resolve));}};
+    return {person,bed,acts,can,drops,watered,tick,button,get target(){return target;},ready:async()=>{await pending;await new Promise(resolve=>setImmediate(resolve));}};
 }
 
 for(const [model,yaw,height] of [['resident',0,1.76],['mark',Math.PI/2,1.95],['lina',Math.PI,1.5],['ilya',-.65,1.76]]){
@@ -65,7 +65,7 @@ for(const [model,yaw,height] of [['resident',0,1.76],['mark',Math.PI/2,1.95],['l
             tick(5);
         }
         tick(50);
-        assert.deepEqual(watered,[bed]);
+        assert.deepEqual(watered,[{x:bed.x,z:bed.z}]);
         assert.ok(!acts.busy&&!can()&&!drops().length);
     });
 }
@@ -104,4 +104,20 @@ test('Загрузка детальной лейки в середине пол�
     assert.ok(tip.distanceTo(mesh.localToWorld(v(0,.177,.2645)))<.01);
     acts.cancel();tick(30);
     assert.ok(!acts.busy&&!can()&&!drops().length);
+});
+
+test('Если житель стоит на ростке, он отступает и направляет струю к корню',async t=>{
+    const g=await setup('mark');
+    await g.ready();g.acts.cancel();
+    const {body}=g.person,{x,z}=g.bed;
+    body.position.set(x,2,z);body.rotation.y=.47;
+    g.acts.water([g.bed]);
+    const {x:tx,z:tz}=g.target;
+    body.position.set(tx,2,tz);
+    g.tick(40);
+    const tip=g.drops().at(-1).position;
+    const miss=Math.hypot(tip.x-x,tip.z-z),step=Math.hypot(tx-x,tz-z);
+    t.diagnostic('см, отход от корня / смещение струи — '+[step,miss].map(v=>(100*v).toFixed(1)).join(' / '));
+    assert.ok(miss<.16);
+    assert.ok(Math.abs(step-.75)<.001);
 });

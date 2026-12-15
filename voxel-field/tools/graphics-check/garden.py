@@ -30,6 +30,98 @@ localStorage.setItem('riverside.walk.earth.v1',JSON.stringify({beds}));
 }
 """
 
+
+# The same three tomatoes for both the cancellation and the fill safeguards.
+CARE = SETUP.replace("'resident'", "'mark'") + """
+{
+    const planted=Date.UTC(2026,5,15,12)-16000;
+    const beds=[31,30,29].map(z=>({x:-17,z,crop:'tomato',planted,covered:planted}));
+    localStorage.setItem('riverside.walk.earth.v1',JSON.stringify({beds}));
+}
+"""
+CARE_HOOK = """
+window.bedMenu = (z=31) => life.open({x:-17,z},{clientX:innerWidth/2,clientY:innerHeight*.81});
+window.gardenState = n => {
+    if(n)advance(n);
+    const beds=Array.from(earth.beds.values());
+    return {count:beds.length, wet:beds.filter(b=>b.watered).length, busy:acts.busy,
+        walking:!!target, status:!document.querySelector('#act-status').hidden,
+        saved:JSON.parse(localStorage.getItem('riverside.walk.earth.v1')).beds.length,
+        starts:events.filter(e=>e.act==='water'&&e.phase==='start').length};
+};
+"""
+
+
+def check_care(page, args, device, errors):
+    log = {}
+    panel = page.locator('#cell-actions')
+
+    def observe(tag, steps=0):
+        state = page.evaluate('n => gardenState(n)', steps)
+        log[tag] = state
+        print(tag, state, flush=True)
+        (args.output / f'{device}-care.json').write_text(json.dumps(log, indent=2))
+        assert not errors, errors
+        return state
+
+    def open_plot():
+        page.evaluate('bedMenu()')
+        assert panel.is_visible()
+
+    def choose(text):
+        panel.locator('#action-list button').filter(has_text=text).first.click()
+
+    page.evaluate("probe('start')")
+    open_plot()
+    log['menu'] = panel.locator('#action-list button').all_text_contents()
+    panel.screenshot(path=args.output / f'{device}-menu.png')
+    choose('Полить весь огород')
+    # The old code started the next walk in a 350 ms wall-clock timeout.
+    # Dispatch the baseline click synchronously so a slow GPU cannot miss it.
+    if args.baseline:
+        first = page.evaluate("""() => {
+            const state = gardenState(54);
+            document.querySelector('#act-status button').click();
+            return state;
+        }""")
+        log['lowering'] = first
+    else:
+        first = observe('lowering', 54)
+        page.locator('#act-status button').click()
+    assert first['wet'] == 1 and first['status']
+    # Let any old real-time continuation run before advancing simulation time.
+    page.wait_for_timeout(480)
+    stop = observe('stop', 45)
+    if not args.baseline:
+        assert not stop['busy'] and not stop['walking'] and not stop['status'] and stop['starts'] == 1
+        open_plot()
+        choose('Полить весь огород')
+        done = observe('watered', 220)
+        assert done['wet'] == done['starts'] == 3 and not done['busy']
+    open_plot()
+    choose('Засыпать весь огород')
+    prompt = observe('first_click')
+    if args.baseline:
+        return
+    assert prompt['saved'] == prompt['count'] == 3
+    panel.screenshot(path=args.output / f'{device}-confirm.png')
+    choose('Оставить')
+    assert panel.is_visible()
+    page.locator('#close-actions').click()
+    assert not panel.is_visible()
+    assert observe('cancel')['count'] == 3
+    open_plot()
+    choose('Засыпать грядку')
+    choose('Да, засыпать')
+    assert observe('single', 2)['count'] == 2
+    page.evaluate('bedMenu(30)')
+    choose('Засыпать весь огород')
+    choose('Да, засыпать')
+    cleared = observe('empty', 2)
+    assert cleared['saved'] == cleared['count'] == 0 and not panel.is_visible()
+    assert not errors, errors
+
+
 def run(browser, args, origin, script, dev):
     width, height, dpr = DEVICES[dev]
     size = dict(width=width, height=height)
@@ -53,7 +145,7 @@ def run(browser, args, origin, script, dev):
         page.on('pageerror', lambda e: errors.append(str(e)))
         page.on('console', lambda m: errors.append(m.text[:800]) if m.type == 'error' else None)
         page.clock.set_fixed_time('2026-06-15T12:00:00Z')
-        page.add_init_script(PLOT)
+        page.add_init_script(CARE if args.care else PLOT)
         if args.webgl1:
             page.add_init_script("""{
                 const original = HTMLCanvasElement.prototype.getContext;
@@ -72,6 +164,8 @@ def run(browser, args, origin, script, dev):
         toggle.click()
         assert not select.is_visible()
 
+        if args.care:
+            return check_care(page, args, dev, errors)
         modes = 'start near overhead dry begin pour wet garden picked regrown'.split()
         if dev != 'pc':
             modes += ['landscape', 'portrait']
@@ -101,6 +195,9 @@ def run(browser, args, origin, script, dev):
             if kind != 'begin':
                 page.screenshot(path=name.with_suffix('.png'), scale='device',
                                 style='body > :not(#scene,#life-hud), #life-hud > :not(#harvest-pins) {visibility:hidden!important}')
+            if kind == 'start' and not args.baseline:
+                shadow = page.locator('.harvest-pin img').first.evaluate('img => getComputedStyle(img).filter')
+                assert '255, 255, 255' not in shadow, 'White fringe on the harvest shortcut'
             if kind == 'picked':
                 page.locator('#hero-toggle').click()
                 page.locator('#produce [data-stock-group]').first.click()
@@ -143,9 +240,12 @@ def main():
     parser.add_argument('--device', choices=DEVICES, nargs='+', default=['phone', 'pc'])
     parser.add_argument('--webgl1', action='store_true')
     parser.add_argument('--baseline', action='store_true', help='Capture a previous build without new garden assertions')
+    parser.add_argument('--care', action='store_true', help='Water, cancel, resume and fill a three-bed plot')
     args = parser.parse_args()
     args.output.mkdir(parents=True, exist_ok=True)
     script = instrument(args.root).replace("frame(1000);", (HERE / 'garden.js').read_text() + "\nframe(1000);")
+    if args.care:
+        script = script.replace('frame(1000);', CARE_HOOK + '\nframe(1000);')
     server = ThreadingHTTPServer(('127.0.0.1', 0), partial(QuietServer, directory=str(args.root)))
     with server, sync_playwright() as pw:
         Thread(target=server.serve_forever, daemon=True).start()

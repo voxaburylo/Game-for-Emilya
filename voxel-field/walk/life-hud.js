@@ -53,6 +53,25 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         b.type='button';b.setAttribute('data-art',art);b.append(label);small.textContent=detail;b.append(small);
         b.disabled=disabled;b.onclick=()=>{close();fn();};list.append(b);return b;
     }
+    function fillPlot(beds,point){
+        function fill(){
+            if(beds.some(b=>earth.bedAt(b.x,b.z)!==b))return announce('Огород изменился. Выбери грядку снова.');
+            if(!earth.fillBeds(beds))announce('Не удалось засыпать грядки. Посадки на месте.');
+        }
+        const planted=beds.filter(b=>b.crop);
+        if(!planted.length&&beds.length===1)return fill();
+        // row() closed the old menu and cleared cell. Keep this choice stable
+        // while the growth clock advances, even if another bed becomes ripe.
+        const previous=menuPoint;
+        title.textContent=beds.length>1?'Засыпать весь огород?':'Засыпать грядку?';
+        list.className='';list.replaceChildren();
+        const back=row('Оставить','Вернуться',planted.length?'harvest-'+planted[0].crop:'arrow',()=>{
+            open(point,{clientX:previous.x,clientY:previous.y});
+        });
+        const loss=planted.length?'Потеря посадок · '+planted.length:'Вернуть траву';
+        row('Да, засыпать',loss,'garden-soil',fill).classList.add('remove-crop');
+        panel.hidden=false;panel.scrollTop=0;back.focus({preventScroll:true});
+    }
     function drawMenu(){
         const p=cell,bed=earth.bedAt(p.x,p.z);
         title.textContent=bed?(gardenCrops[bed.crop]?.name||(areaSeeds?'Засеять площадь':'Посадить на грядке')):'Участок';
@@ -71,18 +90,18 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         }
         if(bed?.crop){
             const crop=gardenCrops[bed.crop],seconds=Math.max(0,Math.ceil((bed.planted+cropSeconds(bed.crop)*1000-Date.now())/1000));
-            if(seconds===0&&bed.covered)row('Собрать урожай','3 с · +1 в запасы · +5 опыта','confirm',()=>garden.startAt(p,'harvest'));
+            if(seconds===0&&bed.covered)row('Собрать урожай','3 с · +1 в запасы · +5 опыта','harvest-'+bed.crop,()=>garden.startAt(p,'harvest'));
             else{
-                row('Растёт',seconds+' с до сбора','garden-seedling',()=>{},true);
+                row('Растёт',seconds+' с до сбора','harvest-'+bed.crop,()=>{},true);
                 // Полив ускоряет рост (earth.water); житель подходит с лейкой (object-acts.js).
                 if(bed.covered){
                     const wait=Math.ceil(earth.waterWait(bed)/1000);
-                    row(wait?'Полито 💧':'Полить 💧',wait?'Снова полить через '+wait+' с':'Вырастет быстрее','garden-seedling',
+                    row(wait?'Полито':'Полить',wait?'Через '+wait+' с':'Вырастет быстрее','garden-watering-can',
                         ()=>globalThis.objectActs?globalThis.objectActs.water([bed]):earth.water(bed.x,bed.z),!!wait);
                     const dry=[];const seen=new Set([bed.x+','+bed.z]),queue=[bed];
                     while(queue.length){const b=queue.pop();if(b.crop&&b.covered&&earth.growth(b)<1&&!earth.waterWait(b))dry.push(b);
                         for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){const n=earth.bedAt(b.x+dx,b.z+dz),k=(b.x+dx)+','+(b.z+dz);if(n&&!seen.has(k)){seen.add(k);queue.push(n);}}}
-                    if(dry.length>1)row('Полить весь огород 💧',dry.length+' грядок','garden-seedling',()=>globalThis.objectActs?.water(dry));
+                    if(dry.length>1)row('Полить весь огород','Грядок · '+dry.length,'garden-watering-can',()=>globalThis.objectActs?.water(dry));
                 }
             }
         }else if(bed){
@@ -107,11 +126,14 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                     if(n&&!seen.has(key)){seen.add(key);queue.push(n);}
                 }
             }
-            const loss=c=>c.some(b=>b.crop)?' · посадки пропадут':'';
-            // Shown first, so they are not lost below the long list of seeds.
-            const fill=[row('Засыпать грядку','Вернуть траву'+loss([bed]),'cancel',()=>earth.fillBeds([bed]))];
-            if(plot.length>1)fill.push(row('Засыпать весь огород',plot.length+' клеток · вернуть траву'+loss(plot),'cancel',()=>earth.fillBeds(plot)));
-            list.prepend(...fill);
+            const fill=[row('Засыпать грядку',bed.crop?'Убрать растение':'Вернуть траву',
+                'garden-soil',()=>fillPlot([bed],p))];
+            if(plot.length>1)fill.push(row('Засыпать весь огород','Грядок · '+plot.length,
+                'garden-soil',()=>fillPlot(plot,p)));
+            // Care comes first on planted soil. Keep single empty-bed cleanup
+            // accessible above the long seed catalogue.
+            for(const button of fill)button.classList.add('remove-crop');
+            if(!bed.crop)list.prepend(...fill);
         }else if(!earth.landscapeAt(p.x,p.z)&&earth.workable(p.x,p.z)){
             if(!family.tools.spade)row('Купить лопату','В инструменты · ₵ '+handTools.spade.price,'garden-spade',()=>garden.showPage('tools'));
             else {
@@ -129,7 +151,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     function open(p,event,area=false){
         areaSeeds=area;menuPoint={x:event.clientX,y:event.clientY};
         cell={x:Math.round(p.x),z:Math.round(p.z)};
-        hidePantry();goals.hidden=true;drawMenu();panel.hidden=false;
+        hidePantry();goals.hidden=true;drawMenu();panel.hidden=false;panel.scrollTop=0;
         const r=panel.getBoundingClientRect();
         panel.style.left=Math.max(8,Math.min(innerWidth-r.width-8,event.clientX-r.width/2))+'px';
         panel.style.top=Math.max(8,Math.min(innerHeight-r.height-8,event.clientY-r.height-12))+'px';

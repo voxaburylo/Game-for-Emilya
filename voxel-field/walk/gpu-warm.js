@@ -70,7 +70,22 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
     async function compile(timeoutMs){
         if(typeof renderer.compileAsync!=='function')return;
         try{
-            await Promise.race([renderer.compileAsync(scene,camera),new Promise(r=>setTimeout(r,timeoutMs))]);
+            // r160's compileAsync timer dereferences currentProgram even after
+            // dispose(). A loading prop can vanish between polls. Poll only
+            // live programs and stop scheduling work once the budget expires.
+            if(THREE.REVISION==='160'&&renderer.compile&&renderer.properties){
+                const end=performance.now()+timeoutMs;
+                const pending=renderer.compile(scene,camera);
+                while(pending.size&&performance.now()<end&&!renderer.getContext().isContextLost()){
+                    for(const mat of pending){
+                        const program=renderer.properties.get(mat)?.currentProgram;
+                        if(!program||program.isReady())pending.delete(mat);
+                    }
+                    if(pending.size)await new Promise(resolve=>setTimeout(resolve,10));
+                }
+            }else{
+                await Promise.race([renderer.compileAsync(scene,camera),new Promise(r=>setTimeout(r,timeoutMs))]);
+            }
         }catch{}
     }
     // During loading: everything, but never hold the loading screen for long.
