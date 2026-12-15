@@ -86,6 +86,7 @@ test('Декор закреплён на своих стенах, повторн
         visit();
         assert.equal(shared.size,count);
     }
+    for(const crop of ['Томаты','Груши','Тыквы','Яблоки','Баклажаны','Перцы'])assert.ok(labels.includes(crop),crop);
     assert.equal(labels.filter(t=>t==='Пирог').length,2);
     assert.equal(labels.filter(t=>t.includes('17')).length,2);
 });

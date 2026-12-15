@@ -128,13 +128,13 @@ function createClinic(services,{city,earth,message,react}){
         ['Девочка обожглась о горячую кружку, чуть-чуть покраснело.',['Подержать под прохладной водой','Помазать маслом','Подуть и забыть'],'Небольшой ожог охлаждают прохладной водой.'],
         ['Тётя не может уснуть, болит голова от шума.',['Тихая комната и отдых','Громкая музыка','Ещё кофе'],'Голове нужен покой и тишина.'],
     ];
-    function shift(){
+    function shift(finish=()=>services.close()){
         const order=[...patients].sort(()=>Math.random()-.5).slice(0,3);let i=0,good=0;
         const next=()=>{
             if(i>=order.length){
                 earth.pay(-shiftPay);react?.('smile');
                 try{window.dispatchEvent(new CustomEvent('riverside:joy',{detail:{text:'Я помог доктору!'}}));}catch{}
-                services.show('👩‍⚕️ Смена окончена!',`Ты помог ${order.length} пациентам${good===order.length?' и ни разу не ошибся':''}! Доктор говорит спасибо. Заработано ₵ ${shiftPay}.`,[['Ура! 🎉',()=>services.close(),true]]);return;
+                services.show('👩‍⚕️ Смена окончена!',`Ты помог ${order.length} пациентам${good===order.length?' и ни разу не ошибся':''}! Доктор говорит спасибо. Заработано ₵ ${shiftPay}.`,[['Ура! 🎉',finish,true]]);return;
             }
             const [q,opts,why]=order[i];const right=opts[0];
             const shuffled=[...opts].sort(()=>Math.random()-.5);
@@ -152,27 +152,29 @@ function createClinic(services,{city,earth,message,react}){
     inside.hospital=(box,leave)=>{
         const A=ailments[W.state],pets=sickPets();
         const price=free()?'бесплатно':'₵ '+clinicPrice;
-        const rows=[];
+        // Keep the city visit active until the final acknowledgement. Only
+        // change the foreground dialog while the resident is being examined.
+        const finish=()=>{services.close();leave();};
         box.innerHTML=`<h2>🏥 Больница</h2><p>${W.unwell?`Добрый день! Регистратура записала тебя к доктору. У тебя: <b>${A.label}</b>.`:'Чистый светлый холл и стойка регистрации. Здесь лечат жителей города и их питомцев.'}</p><div class="svc-acts" style="display:grid;gap:8px"></div>`;
         const acts=box.querySelector('.svc-acts');
         const btn=(label,fn,go)=>{const b=document.createElement('button');b.type='button';b.textContent=label;if(!go){b.style.background='var(--ui-paper-2,#f3efe2)';b.style.color='var(--ui-ink,#22362b)';}b.onclick=fn;acts.append(b);};
         if(W.unwell)btn('🩺 К доктору · '+price,()=>{
             if(!free()&&!earth.pay(clinicPrice)){message('Не получилось оплатить приём.');return;}
-            leave();
+            box.close();
             services.progress('🩺 У доктора','Доктор осматривает тебя…',3,()=>{
                 W.cure('doctor');react?.('smile');
-                services.show('🩺 Ты здоров!',A.doctor,[['Спасибо, доктор! 👋',()=>services.close(),true]],`<p class="svc-tip">${A.tip}</p>`);
+                services.show('🩺 Ты здоров!',A.doctor,[['Спасибо, доктор! 👋',finish,true]],`<p class="svc-tip">${A.tip}</p>`);
             });
         },true);
         else btn('🩺 Пройти осмотр (бесплатно)',()=>{
-            leave();
+            box.close();
             services.progress('🩺 Осмотр','Доктор слушает сердце и смотрит горло…',3,()=>{
                 W.checkup();
-                services.show('🩺 Всё отлично!','Ты здоров и полон сил. Доктор дал витаминку — теперь простуда тебе какое-то время не страшна.',[['Спасибо! 👋',()=>services.close(),true]]);
+                services.show('🩺 Всё отлично!','Ты здоров и полон сил. Доктор дал витаминку — теперь простуда тебе какое-то время не страшна.',[['Спасибо! 👋',finish,true]]);
             });
         },true);
-        btn('👩‍⚕️ Смена помощника врача · ₵ '+shiftPay,()=>{leave();shift();});
-        if(pets.length)btn('🐾 Полечить питомца ('+pets.map(p=>p.name).join(', ')+')',()=>{leave();treatPets(pets,'Ветеринар','doctor');});
+        btn('👩‍⚕️ Смена помощника врача · ₵ '+shiftPay,()=>{box.close();shift(finish);});
+        if(pets.length)btn('🐾 Полечить питомца ('+pets.map(p=>p.name).join(', ')+')',()=>{box.close();treatPets(pets,'Ветеринар','doctor',leave);});
         btn('🚪 Выйти на улицу',leave);
         return true;
     };

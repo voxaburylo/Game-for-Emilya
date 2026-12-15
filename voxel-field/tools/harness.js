@@ -8,6 +8,7 @@ function load({roads=true}={}){
     vm.runInContext('const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));',ctx);
     if(roads&&fs.existsSync(path.join(WALK,'city-roads.js')))run('city-roads.js');
     else vm.runInContext('const cityDirtRoads=[];',ctx);
+    run('city-models.js');
     run('city.js');
     run('frontier.js');
     run('river.js');

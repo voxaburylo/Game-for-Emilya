@@ -28,12 +28,13 @@ function createCityDetails(THREE,{shared,mobile,sky}){
             return palette.get(c);
         }
         function add(shape,c,x,y,z,w=1,h=1,d=1,ry=0,rx=0,rz=0){
-            const base=position.length/3,points=shape.attributes.position,ink=tint(c);
+            const base=position.length/3,points=shape.attributes.position,ink=tint(c),shade=shape.userData.shade;
             rotation.setFromEuler(angles.set(rx,ry,rz,'YXZ'));
             matrix.compose(v.set(x,y,z),rotation,scale.set(w,h,d));
             for(let i=0;i<points.count;i++){
                 v.fromBufferAttribute(points,i).applyMatrix4(matrix);
-                position.push(v.x,v.y,v.z);color.push(ink.r,ink.g,ink.b);
+                const value=shade?.[i]??1;
+                position.push(v.x,v.y,v.z);color.push(ink.r*value,ink.g*value,ink.b*value);
             }
             if(shape.index)for(const i of shape.index.array)index.push(i+base);
             else for(let i=0;i<points.count;i++)index.push(base+i);
