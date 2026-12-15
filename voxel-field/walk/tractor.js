@@ -328,7 +328,13 @@ function farmDriverGrip(THREE){
     };
 }
 
-function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,message,react,coins,pay,earth,smash,animals=[],hens}){
+function mireTraction(drag,spin,lowGear){
+    if(lowGear||drag<=.23)return 1;
+    const buried=Math.min(1,(drag-.23)/.65);
+    return 1-.84*buried*buried*Math.min(1,spin/2.35);
+}
+
+function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,message,react,coins,pay,earth,smash,animals=[],hens,roadSplash}){
     const R=tractorRules,storage='riverside.walk.tractor.v1';
     const wet=(x,z)=>ground(x,z)<(typeof riverLevel==='number'?riverLevel:4.38)+.12;
     // Размеры. Настоящий David Brown 25D совсем маленький (2,9 м), рядом с жителем он смотрелся
@@ -895,6 +901,9 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
             const crawl=throttle*(throttle<0?1.18:1.85)*Math.max(.65,hill)*(1-.18*drag);
             want=crawl;
         }
+        // Wheels shear saturated clay faster than they can climb the rut.
+        // A lighter throttle or low range restores grip, including in reverse.
+        want*=mireTraction(drag,spin,lowGear);
         if(T.tipper)want*=1-.24*haul.volume/haul.capacity;else if(blade)want*=blade.drag();   // полная лопата и резка земли — тяжелее
         const travel=Math.sign(car.v)||dir;
         const gap=travel?animalLimit(travel<0&&towing()?st.trailer:o,travel,null,travel<0&&towing()):Infinity;
@@ -1464,6 +1473,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     },(x,z,yaw,side,speed,mud)=>{
         spray??=tyreSpray(THREE,scene,ground);
         spray.emit(x,ground(x,z)+.065,z,yaw,side,speed,mud);
+        roadSplash?.(x,z,speed,mud);
     }):null;
     function finishTracks(){
         if(earth?.rutCommit?.()||unsavedTracks)earth.save();
@@ -1597,7 +1607,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             sway.y=Math.sin(clock*44)*rumble*.5;
             smoke(dt,push);
             const cargoText=c=>Math.round(c.volume*1000)+' / '+Math.round(c.capacity*1000)+' л';
-            speedo.hidden=rear.active||T.loader;readout.textContent=(T.tipper?'🚚 ':T.loader?'🏗 ':'🚜 ')+Math.round(Math.abs(car.v)*3.6)+' км/ч'+(waitingForAnimal?' · Пропускаем животное':spin>1.45?' · Буксует':'')+(T.tipper?' · '+cargoText(haul):towing()?' · прицеп '+(soilTrailer.volume?cargoText(soilTrailer):st.load.length+'/'+R.capacity):'')+(blade?.level>=0?(T.loader?' · ковш ':' · лопата ')+(blade.load>=.05?blade.load.toFixed(1).replace('.',',')+' м³':T.loader?'пустой':'пустая'):'');
+            speedo.hidden=rear.active||T.loader;readout.textContent=(T.tipper?'🚚 ':T.loader?'🏗 ':'🚜 ')+Math.round(Math.abs(car.v)*3.6)+' км/ч'+(waitingForAnimal?' · Пропускаем животное':spin>1.45?(drag>.48&&!lowGear?' · Включите пониженную':' · Буксует'):'')+(T.tipper?' · '+cargoText(haul):towing()?' · прицеп '+(soilTrailer.volume?cargoText(soilTrailer):st.load.length+'/'+R.capacity):'')+(blade?.level>=0?(T.loader?' · ковш ':' · лопата ')+(blade.load>=.05?blade.load.toFixed(1).replace('.',',')+' м³':T.loader?'пустой':'пустая'):'');
             // Мусор у дороги грузится в прицеп сам.
             if(towing()&&!soilTrailer.volume&&litter?.grabNear&&st.load.length<R.capacity){
                 const got=[...litter.grabNear(cur.x,cur.z,3,R.capacity-st.load.length),

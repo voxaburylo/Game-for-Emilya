@@ -147,7 +147,20 @@ function createFrontier(world){
         }
         version++;changed=[];bounds=null;
     }
-    const ruts={press,commit,rutAt,restore,digAt,grade,
+    // Use the same two triangles as height(). A tyre folds the grass,
+    // while a cut removes the turf across the actual face of the bank.
+    function grassWear(x,z){
+        if(!digs.size&&!depths.size)return 0;
+        const ax=Math.floor(x+.5)-.5,az=Math.floor(z+.5)-.5,u=x-ax,v=z-az;
+        const k=key(ax,az);
+        function wear(j){
+            const edit=digs.get(j);
+            return Math.max((depths.get(j)||0)*118,edit?(Math.abs(edit.delta)+edit.loose)*24:0);
+        }
+        return u+v<=1?wear(k)*(1-u-v)+wear(k+1)*u+wear(k+8192)*v:
+            wear(k+8193)*(u+v-1)+wear(k+8192)*(1-u)+wear(k+1)*(1-v);
+    }
+    const ruts={press,commit,rutAt,restore,digAt,grade,grassWear,
         packDigs:()=>Array.from(digs,([k,d])=>[k,d.delta,d.loose]),pack:()=>Array.from(depths,([k,d])=>[k,Math.max(1,Math.round(d*1000))]),
         get version(){return version;},get changed(){return changed;},get bounds(){return bounds;}};
     function height(x,z,vertex=liveVertex){

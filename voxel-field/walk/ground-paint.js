@@ -214,7 +214,7 @@ ${lawnShader}
             vec3 gravel=texture2D(paint_gravel,soilXZ*.55).rgb;
             // The ground mask is horizontal. Project aggregate onto each cut
             // face too, so a steep bank doesn't stretch into vertical streaks.
-            if(soilState.y>.025){
+            if(soilState.y>.0006){
                 float bank=smoothstep(.04,.37,landIncline);
                 vec3 wallZ=texture2D(paint_gravel,vec2(soilXZ.x,landY)*.55).rgb;
                 vec3 wallX=texture2D(paint_gravel,vec2(soilXZ.y,landY)*.55+.31).rgb;
@@ -236,7 +236,10 @@ ${lawnShader}
                 // A fresh deposit covers the rock until it is scooped away.
                 float cover=smoothstep(.012,.08,soilState.x);
                 vec3 face=mix(strata,loam*(1.+grain),cover);
-                float exposed=smoothstep(.31,.59,cut+.38*ripple+.07*grain);
+                // Break the sod at the lip instead of stretching a vertical lawn
+                // down the first half metre of an excavation.
+                float exposed=smoothstep(.007,.073,cut+.12*ripple+.03*grain);
+                face*=mix(1.,.69,smoothstep(.05,.68,cut));
                 diffuseColor.rgb=mix(diffuseColor.rgb,face,exposed);
                 green*=1.-exposed;
             }
@@ -313,11 +316,14 @@ ${lawnShader}
         target.fragmentShader='uniform sampler2D groundPaint,paint_grass,paint_soil,paint_dirt,paint_gravel,paint_grassRelief,paint_soilRelief;\n'+target.fragmentShader;
     }
     // How much bed, path, gravel or flower-bed earth covers a point (0 = plain lawn).
-    function cover(x,z){
+    function cover(x,z,forGrass=false){
         const i=Math.floor((x-x0)*res),j=Math.floor((z-z0)*res);
         if(i<0||j<0||i>=W||j>=H)return 0;
         const d=mask.image.data,k=4*(j*W+i);
-        return Math.max(d[k],d[k+1],d[k+2],d[k+3])/255;
+        // Disturbance and ruts share the path channel, but the grass mesh
+        // samples their exact footprint per root instead of rounding to metres.
+        const path=!forGrass||earth.landscapeAt(x,z)?.type==='path'?d[k+1]:0;
+        return Math.max(d[k],path,d[k+2],d[k+3])/255;
     }
     return {ready,update,shader,lawnShader,applyLawn,normalShader,bedShader,apply,cover};
 }

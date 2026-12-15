@@ -1329,13 +1329,14 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const k=4*(j*lawnPixels.w+i),r=lawnPixels.data[k],g=lawnPixels.data[k+1],b=lawnPixels.data[k+2];
         return Math.max(0,Math.min(1,(g-Math.max(r*.97,b)-6)/18));
     };
-    const grassBlades=createGrassBlades(THREE,{scene,mobile,ground,walker,pressed:earth.pressedGrass,allow:(x,z)=>{
+    const grassBlades=createGrassBlades(THREE,{scene,mobile,ground,walker,wear:earth.grassWear,allow:(x,z)=>{
         let lawn=1;
+        if(typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))return 0;
         if(field.home(x,z)){
             if(earth.foundationAt(x,z))return 0;
-            lawn=homeLawn(x,z)*Math.max(0,1-paint.cover(x,z)*3);
+            lawn=homeLawn(x,z)*Math.max(0,1-paint.cover(x,z,true)*3);
             if(lawn<=0)return 0;
-        }else if(typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))return 0;
+        }
         if(typeof litterDumpClear==='function'&&litterDumpClear(x,z))return 0;
         const y=ground(x,z);
         if(y<riverLevel+.3||y>36)return 0;
@@ -1351,7 +1352,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     grassBlades.mesh.userData.skipSunCast=true;
     light.applyTerrain(grassBlades.mesh.material);
     light.applyTerrain(grassBlades.flowers.material);
-    let grassRevision='';
+    let grassRevision=-1,grassTerrain=-1,grassWild=-1;
     // Small contact shadows follow the feet without a second scene render.
     const pixels=new Uint8Array(32*32*4);
     for(let y=0;y<32;y++) for(let x=0;x<32;x++){
@@ -1765,7 +1766,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const homePicker=createHomePicker(THREE,scene,{homestead,world,ground,friendIds:()=>net.friendIds,
         message:t=>{hint.textContent=t;hint.hidden=!t;},
         go:(x,z)=>{garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
-    const city=createCity(THREE,scene,{ground,mobile,plants:templates,light});
+    const city=createCity(THREE,scene,{ground,mobile,plants:templates,light,earth,sky});
     // Покупка земли у дома и участки под бизнес (land.js).
     const estate=createLand(THREE,scene,{earth,ground,world,message:t=>{hint.textContent=t;hint.hidden=!t;}});
     globalThis.walkEstate=estate;   // для проверки
@@ -1786,7 +1787,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     globalThis.walkMushrooms=mushrooms;   // для проверки
     // Трактор и прицеп: покупка у «Сельхозтехника», езда, вывоз мусора на свалку (tractor.js).
-    const tractor=createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit:field.limit,animals,hens:()=>farm.hens,
+    const tractor=createTractor(THREE,scene,{ground,roadSplash:city.roadSplash,collision,litter,shadeMaterial,limit:field.limit,animals,hens:()=>farm.hens,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         coins:()=>earth.family.coins,pay:n=>earth.pay(n),earth,
         smash:(x,z,r,dx,dz,v,contact)=>({
@@ -2344,7 +2345,14 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const fc=freeCam?camFocus:p,pf=homePicker.focus()||fc;
         wilderness.update(pf.x,pf.z);
         light.focus(pf.x,pf.z,wilderness.chunks);
-        if(grassRevision!==earth.revision+':'+earth.terrainRevision){grassRevision=earth.revision+':'+earth.terrainRevision;grassBlades.forget();}
+        if(grassRevision!==earth.revision||grassTerrain!==earth.terrainRevision||grassWild!==earth.wildRevision){
+            const local=earth.lastRutChange;
+            const justRuts=grassWild===earth.wildRevision&&grassRevision+1===earth.revision&&
+                grassTerrain+1===earth.terrainRevision&&local?.revision===earth.terrainRevision;
+            const justWild=grassRevision===earth.revision&&grassTerrain===earth.terrainRevision&&grassWild+1===earth.wildRevision;
+            grassBlades.forget(justRuts?local:justWild?earth.wildBounds:null);
+            grassRevision=earth.revision;grassTerrain=earth.terrainRevision;grassWild=earth.wildRevision;
+        }
         grassBlades.update(fc.x,fc.z);
         if(cast){
             fishHeading=Math.atan2(cast.x-p.x,cast.z-p.z);

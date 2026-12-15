@@ -115,7 +115,7 @@ const cityPlan=(()=>{
             const r=roads[list[n]],i=list[n+1],a=r.samples[i],b=r.samples[i+1],dx=b.x-a.x,dz=b.z-a.z,l2=dx*dx+dz*dz;
             const t=l2?Math.max(0,Math.min(1,((x-a.x)*dx+(z-a.z)*dz)/l2)):0;
             const d=Math.hypot(x-a.x-dx*t,z-a.z-dz*t),o=best.get(r);
-            if(!o||d<o.d)best.set(r,{road:r,d,y:a.y+(b.y-a.y)*t,bridge:a.bridge&&b.bridge||a.bridge&&t<.5||b.bridge&&t>=.5});
+            if(!o||d<o.d)best.set(r,{road:r,d,i,t,y:a.y+(b.y-a.y)*t,bridge:a.bridge&&b.bridge||a.bridge&&t<.5||b.bridge&&t>=.5});
         }
         return [...best.values()].sort((p,q)=>p.d-q.d);
     }
@@ -434,6 +434,39 @@ const cityPlan=(()=>{
         const at=liveAt(x,z,.6);
         return !!at&&(!!at.road&&at.roadGap<(at.road.kind==='asphalt'||at.road.kind==='lane'?1.2:.5)||!!at.area||!!at.house);
     }
+    // Collect water in shallow hollows along the surveyed longitudinal profile.
+    // A crest on BOTH sides retains water. Drain steep sections and bridge ramps.
+    for(const road of dirt){
+        const line=road.samples;
+        line.forEach((p,i)=>{
+            if(i<4||i>=line.length-4||line.slice(i-2,i+3).some(q=>q.bridge)){p.wet=0;return;}
+            let left=p.y,right=p.y;
+            for(let j=1;j<=4;j++){
+                left=Math.max(left,line[i-j].y);
+                right=Math.max(right,line[i+j].y);
+            }
+            const slope=Math.abs(line[i+1].y-line[i-1].y)/Math.max(1,Math.hypot(line[i+1].x-line[i-1].x,line[i+1].z-line[i-1].z));
+            const retention=smooth(.004,.095,Math.min(left,right)-p.y);
+            const clay=.5+.25*Math.sin(p.x*.38+p.z*.12)+.25*Math.cos(p.z*.57-p.x*.15);
+            p.wet=(1-smooth(.025,.105,slope))*Math.min(1,.08+.63*clay+.94*retention);
+        });
+    }
+    // Only wheel traffic may deform district dirt roads. Preserve all other
+    // protections for construction, excavation, stone decks and junctions.
+    function dirtAt(x,z){
+        if(!inBound(x,z))return null;
+        const hits=near(x,z),q=hits[0];
+        if(!q||q.road.kind!=='dirt'||q.bridge||q.d>q.road.half+.45)return null;
+        if(hits.some(h=>(h.bridge||h.road.kind==='asphalt')&&h.d<h.road.half+1.2)||deck(x,z)!=null)return null;
+        if(ends.some(e=>Math.hypot(x-e.x,z-e.z)<e.r+.6))return null;
+        const other=liveAt(x,z,.6);
+        if(other&&(other.house||other.road||other.area))return null;
+        const a=q.road.samples[q.i],b=q.road.samples[q.i+1];
+        if(a.bridge||b.bridge||q.i<3||q.i>=q.road.samples.length-4)return null;
+        const channel=1-smooth(.13,.61,Math.abs(q.d-.74));
+        q.wet=(a.wet+(b.wet-a.wet)*q.t)*(.81+.19*channel)*(1-smooth(1.09,1.98,q.d));
+        return q;
+    }
     // Bridge rails: keep the resident on the deck (houses and the rest are in collision.js).
     function collide(x,z,oldX,oldZ){
         if(!inBound(x,z))return null;
@@ -469,12 +502,12 @@ const cityPlan=(()=>{
         try{saved=typeof localStorage!=='undefined'&&JSON.parse(localStorage.getItem('riverside.city.v1')||'null');}catch{}
         setLayout(saved?.layout||defaultLayout());
     }
-    return {level,deckY,pad,street,key,samples,roads,dirt,bridges,ends,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,collide,nearest,near,inBound,
+    return {level,deckY,pad,street,key,samples,roads,dirt,bridges,ends,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,dirtAt,collide,nearest,near,inBound,
         styles,walls,signKinds,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
         get layout(){return layout;},get revision(){return revision;}};
 })();
 
-function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
+function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sky}){
     const P=cityPlan,root=new THREE.Group();root.name='city';scene.add(root);
     // Roads and squares of the layout can be anywhere, so they never hide with the town.
     const lanes=new THREE.Group();lanes.name='city-lanes';scene.add(lanes);
@@ -548,23 +581,91 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
     const dirtMat=lambert({map:tex('models/ground-dirt.webp'),color:0xf2e6d0,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
     // Distance to the verge and to the centreline travel with the road mesh.
     // The texture stays in world space where two runs meet or turn into a square.
+    const roadClock={value:0},roadSections=[];
+    const wakes=Array.from({length:4},()=>new THREE.Vector4(0,0,-1,0));
+    let nextWake=0;
+    function roadSplash(x,z,speed,mud){
+        if(mud<.1||Math.abs(speed)<.25)return;
+        for(const w of wakes)if(roadClock.value-w.z<.24&&(x-w.x)**2+(z-w.y)**2<.64)return;
+        wakes[nextWake].set(x,z,roadClock.value,Math.min(1,mud*Math.abs(speed)));
+        nextWake=(nextWake+1)%wakes.length;
+    }
+    // The ribbons are split into short stretches. Only resample stretches
+    // touched since the last terrain commit, even on a very long road.
+    let roadRevision=earth?.wildRevision,localRevision=earth?.terrainRevision;
+    function followRuts(){
+        if(!earth||roadRevision===earth.wildRevision&&localRevision===earth.terrainRevision)return;
+        const box=roadRevision+1===earth.wildRevision&&localRevision===earth.terrainRevision?earth.wildBounds:
+            roadRevision===earth.wildRevision&&localRevision+1===earth.terrainRevision&&earth.lastRutChange?.revision===earth.terrainRevision?earth.lastRutChange:null;
+        roadRevision=earth.wildRevision;localRevision=earth.terrainRevision;
+        for(const g of roadSections){
+            const {min,max}=g.boundingBox;
+            if(box&&(min.x>box.x1||max.x<box.x0||min.z>box.z1||max.z<box.z0))continue;
+            const {position,roadProfile}=g.attributes;
+            let changed=false;
+            for(let i=0;i<position.count;i++){
+                const x=position.getX(i),z=position.getZ(i);
+                if(box&&(x<box.x0||x>box.x1||z<box.z0||z>box.z1))continue;
+                const y=Math.fround(ground(x,z)+.035),depth=Math.fround(earth.rutAt(x,z));
+                if(position.getY(i)===y&&roadProfile.getW(i)===depth)continue;
+                position.setY(i,y);roadProfile.setW(i,depth);changed=true;
+            }
+            if(changed){
+                position.needsUpdate=roadProfile.needsUpdate=true;
+                g.computeVertexNormals();g.computeBoundingSphere();
+            }
+        }
+    }
     dirtMat.onBeforeCompile=shader=>{
-        shader.vertexShader='attribute vec2 roadProfile; varying vec2 roadAcross;\n'+shader.vertexShader.replace(
+        shader.uniforms.roadClock=roadClock;
+        shader.uniforms.roadWakes={value:wakes};
+        shader.uniforms.roadSky={value:sky};
+        shader.vertexShader='attribute vec4 roadProfile; varying vec4 roadAcross;\n'+shader.vertexShader.replace(
             '#include <begin_vertex>','#include <begin_vertex>\nroadAcross=roadProfile;');
-        shader.fragmentShader='varying vec2 roadAcross;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.fragmentShader='uniform float roadClock; uniform vec4 roadWakes[4]; uniform samplerCube roadSky; varying vec4 roadAcross;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
             vec3 dust=texture2D(map,vMapUv.yx*.34+.13).rgb;
             float grit=dot(diffuseColor.rgb,vec3(.37,.52,.11));
             float dustMix=clamp(dot(dust,vec3(1.2,1.8,.4)),0.,1.);
             float verge=roadAcross.x+clamp((grit-.09)*.7+(dustMix-.35)*.32,-.2,.2);
             if(verge<.014)discard;
-            float rut=abs(abs(roadAcross.y)-.72+(dustMix-.4)*.12);
-            float tracks=1.-smoothstep(.08,.23,rut);
+            vec2 roadPoint=vMapUv*3.;
+            float variation=sin(roadPoint.x*2.71+roadPoint.y*.8)+sin(roadPoint.y*3.23-roadPoint.x*1.55);
+            float rut=abs(abs(roadAcross.y)-.74+(dustMix-.4)*.12+.026*variation);
+            float tracks=1.-smoothstep(.10,.32,rut);
             float shoulder=1.-smoothstep(.02,.49,verge);
+            float churn=smoothstep(.003,.11,roadAcross.w);
+            float saturation=roadAcross.z*(.8+.2*tracks)*(1.-shoulder);
+            float puddle=roadAcross.z*(.68+.3*tracks+.16*churn)+.046*variation+.26*(dustMix-.46)+.16*(grit-.14);
+            float waterFilm=smoothstep(.699,.742,puddle)*(1.-shoulder)*smoothstep(.46,.71,saturation);
             vec3 packedSoil=diffuseColor.rgb*.64+vec3(.117,.082,.047)*(.75+dustMix*.5);
-            packedSoil*=1.+tracks*.24-.13*smoothstep(.18,.34,rut);
+            float trackRim=1.-smoothstep(.025,.105,abs(rut-.31));
+            packedSoil*=1.-.23*tracks+.14*trackRim-.22*churn;
+            vec3 wetClay=vec3(.074,.040,.019)*(.64+grit*2.4+dustMix*.48);
+            packedSoil=mix(packedSoil,wetClay,smoothstep(.16,.86,saturation+.12*churn));
             vec3 moss=vec3(.136,.202,.048)*(.58+grit*2.1+dustMix*.64);
             diffuseColor.rgb=mix(packedSoil,moss,shoulder*.84);
+        `).replace('#include <opaque_fragment>',`
+            if(waterFilm>.001){
+                vec3 eye=inverseTransformDirection(normalize(vViewPosition),viewMatrix);
+                float breeze=sin(dot(roadPoint,vec2(5.,19.))+roadClock*1.7+variation);
+                float waves=breeze+.54*sin(dot(roadPoint,vec2(-12.,27.))-roadClock*2.2+variation);
+                for(int i=0;i<4;i++){
+                    vec4 wake=roadWakes[i];
+                    float age=roadClock-wake.z;
+                    if(age>=0.&&age<.94){
+                        float ring=length(roadPoint-wake.xy)-age*1.44;
+                        waves+=3.2*wake.w*(1.-age)*cos(31.*ring)*exp(-13.*ring*ring);
+                    }
+                }
+                float glint=pow(1.-clamp(abs(eye.y)+.036*waves,.0,1.),3.);
+                vec3 reflected=reflect(-eye,normalize(vec3(.025*waves,1.,.035*breeze)));
+                vec3 sky=textureCube(roadSky,vec3(-reflected.x,abs(reflected.y),reflected.z)).rgb;
+                sky=mix(vec3(.24,.31,.34),sky,.64);
+                vec3 pool=mix(vec3(.065,.049,.028)+.014*waves,sky,.17+.66*glint);
+                outgoingLight=mix(outgoingLight,pool,waterFilm*.96);
+            }
+            #include <opaque_fragment>
         `);
     };
     light?.applyTerrain(dirtMat);
@@ -619,7 +720,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
             const p=points[i],q=points[i+1];dense.push(p);
             if(!q)break;
             const n=Math.floor(Math.hypot(q.x-p.x,q.z-p.z)/.5);
-            for(let k=1;k<n;k++)dense.push({x:p.x+(q.x-p.x)*k/n,z:p.z+(q.z-p.z)*k/n});
+            for(let k=1;k<n;k++)dense.push({x:p.x+(q.x-p.x)*k/n,z:p.z+(q.z-p.z)*k/n,wet:(p.wet||0)+((q.wet||0)-(p.wet||0))*k/n});
         }
         points=dense;
         const across=Math.max(1,Math.ceil((to-from)/.6)),row=across+1;
@@ -631,15 +732,16 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
             for(let c=0;c<=across;c++){
                 const s=from+(to-from)*c/across,x=points[i].x-tz*s,z=points[i].z+tx*s;
                 pos.push(x,ground(x,z)+lift,z);
-                if(material===dirtMat)profile.push(Math.min(s-from,to-s),s);
+                if(material===dirtMat)profile.push(Math.min(s-from,to-s),s,points[i].wet||0,earth?.rutAt(x,z)||0);
                 if(worldUV)uv.push(x/uScale,z/uScale);else uv.push((s-from)/uScale,run/vScale);
             }
             if(i)for(let c=0;c<across;c++){const k=i*row+c,p=k-row;idx.push(p,p+1,k,p+1,k+1,k);}
         }
         const g=new THREE.BufferGeometry();
         g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
-        if(material===dirtMat)g.setAttribute('roadProfile',new THREE.Float32BufferAttribute(profile,2));
+        if(material===dirtMat)g.setAttribute('roadProfile',new THREE.Float32BufferAttribute(profile,4));
         g.setIndex(idx);g.computeVertexNormals();
+        if(material===dirtMat&&worldUV&&lift===.035){g.computeBoundingBox();roadSections.push(g);}
         const m=new THREE.Mesh(g,material);m.matrixAutoUpdate=false;m.receiveShadow=true;parent.add(m);return m;
     }
     // A round patch on the ground (rings every ~0.6 m so it follows the bumps): a half circle
@@ -647,19 +749,19 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light}){
     function groundFan(p,ux,uz,radius,lift,material,uScale,parent,a0,a1){
         const nx=-uz,nz=ux,rings=Math.max(1,Math.ceil(radius/.6)),n=Math.max(12,Math.ceil((a1-a0)*radius/.6));
         const pos=[p.x,ground(p.x,p.z)+lift,p.z],uv=[p.x/uScale,p.z/uScale],idx=[];
-        const profile=[radius,0];
+        const profile=[radius,0,0,0];
         for(let r=1;r<=rings;r++)for(let k=0;k<=n;k++){
             const a=a0+(a1-a0)*k/n,c=Math.cos(a),s=Math.sin(a),R=radius*r/rings;
             const x=p.x+(nx*c+ux*s)*R,z=p.z+(nz*c+uz*s)*R;
             pos.push(x,ground(x,z)+lift,z);uv.push(x/uScale,z/uScale);
-            if(material===dirtMat)profile.push(radius-R,0);
+            if(material===dirtMat)profile.push(radius-R,0,0,0);
         }
         const at=(r,k)=>r?1+(r-1)*(n+1)+k:0;
         for(let k=0;k<n;k++)idx.push(0,at(1,k+1),at(1,k));
         for(let r=1;r<rings;r++)for(let k=0;k<n;k++)idx.push(at(r,k),at(r,k+1),at(r+1,k),at(r,k+1),at(r+1,k+1),at(r+1,k));
         const g=new THREE.BufferGeometry();
         g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
-        if(material===dirtMat)g.setAttribute('roadProfile',new THREE.Float32BufferAttribute(profile,2));
+        if(material===dirtMat)g.setAttribute('roadProfile',new THREE.Float32BufferAttribute(profile,4));
         g.setIndex(idx);g.computeVertexNormals();
         // Wind the fan to face up whichever way the road runs.
         if(g.attributes.normal.getY(0)<0){
@@ -1398,7 +1500,7 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
         if(visit)runScene(dt,p,body);
         school?.update(dt,p);
         for(const d of doors)d.hinge.rotation.y=d.open*1.65;
-        time+=dt;
+        time+=dt;roadClock.value=time;followRuts();
         const far=!showAll&&Math.hypot(p.x-40,p.z-8)>240;root.visible=!far;
         if(far||showAll){act.hidden=true;doorNear=null;if(far)return;}
         for(const f of fountains){
@@ -1430,7 +1532,7 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
         }
         return null;
     }
-    return {root,lanes,update,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,preview,disposePreview:dispose,
+    return {root,lanes,update,roadSplash,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,preview,disposePreview:dispose,
         // While going in or out of a house, its own walls let the resident through the door.
         get obstacles(){const list=visit&&visit.step!=='approach'?obstacles.filter(o=>o.id!==visit.d.id):obstacles;return school?list.concat(school.obstacles):list;},
         set showAll(v){showAll=!!v;},get showAll(){return showAll;},

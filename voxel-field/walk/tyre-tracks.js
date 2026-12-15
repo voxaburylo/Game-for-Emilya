@@ -175,9 +175,13 @@ function createTyreTracks(THREE,scene,ground,earth){
             float glint=pow(1.-abs(dot(normalize(vViewPosition),normalize(vNormal))),3.);
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.067,.048,.032)+.16*glint+ripple*.13,film*.58);`).replace(
             '#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
-            roughnessFactor=mix(.96,.31,film);`).replace(
+            roughnessFactor=mix(.96,.22,film);`).replace(
             '#include <normal_fragment_maps>',`#include <normal_fragment_maps>
-            normal=normalize(mix(normal,nonPerturbedNormal,.82*film));`);
+            normal=normalize(mix(normal,nonPerturbedNormal,.82*film));`).replace(
+            '#include <opaque_fragment>',`float flooded=smoothstep(.57,.88,wetRut+pooling*.56);
+            float reflectSky=pow(1.-abs(normalize(inverseTransformDirection(vViewPosition,viewMatrix)).y),3.);
+            outgoingLight=mix(outgoingLight,mix(vec3(.10,.106,.084),vec3(.49,.60,.68),reflectSky)+ripple*.19,flooded*.94);
+            #include <opaque_fragment>`);
     };
     const mesh=new THREE.Mesh(geometry,mat);
     mesh.name='tyre-ribbons';mesh.frustumCulled=false;mesh.receiveShadow=true;
@@ -187,10 +191,12 @@ function createTyreTracks(THREE,scene,ground,earth){
         const c=Math.cos(p.yaw),s=Math.sin(p.yaw);
         const depth=Math.max(p.depth,earth.rutAt(p.x,p.z));
         const wet=Math.max(0,(p.soft-.44)/.56),y=ground(p.x,p.z);
+        const road=typeof cityPlan!=='undefined'&&cityPlan.dirtAt?.(p.x,p.z);
+        const lift=road ? .035 : 0;
         // Use the same sand bars as the terrain shader, including bends.
-        const sand=typeof sandMargin==='function'?Math.max(0,Math.min(1,.7-sandMargin(p.x,p.z,y+depth))):0;
+        const sand=!road&&typeof sandMargin==='function'?Math.max(0,Math.min(1,.7-sandMargin(p.x,p.z,y+depth))):0;
         const dry=Math.max(0,Math.min(1,(.62-p.soft)/.4-depth*10));
-        const displaced=Math.min(.094,depth*.59+.012*wet)*Math.min(1,p.width/.24);
+        const displaced=Math.min(.079,depth*.51+.012*wet)*Math.min(1,p.width/.24);
         for(let i=0;i<n;i++){
             const u=profile[i],edge=Math.abs(u);
             const lump=.5+.32*Math.sin(13*p.x+11*p.z+u*6)+.18*Math.sin(31*p.z-18*p.x+u*12);
@@ -199,11 +205,11 @@ function createTyreTracks(THREE,scene,ground,earth){
             const bank=edge===.81?1:edge===.67?.53:edge===.51?.12:0;
             const rise=bank*displaced*(.55+.96*lump);
             pool.setX(k+i,wet*Math.min(1,depth*12)*Math.max(0,1-2.5*u*u));
-            pos.setXYZ(k+i,x,(u===0?y:ground(x,z))+.006+p.width*.023+rise,z);
+            pos.setXYZ(k+i,x,(u===0?y:ground(x,z))+lift+.006+p.width*.023+rise,z);
             uv.setXY(k+i,.5+.5*u,p.s/1.55);
-            const a=(.79+.39*lump)*(.81+.36*edge+.22*bank)*(1-.41*wet);
+            const a=(road?.69:1)*(.79+.39*lump)*(.81+.36*edge+.22*bank)*(1-.41*wet);
             const rim=sand*(.22+.78*edge*edge);
-            const grass=dry*(1-sand);
+            const grass=road?0:dry*(1-sand);
             color.setXYZ(k+i,(.31-.06*grass+.47*rim)*a,(.174+.17*grass+.39*rim)*a,(.085+.039*grass+.235*rim)*a);
         }
         // Derive lighting from both the real depression and its displaced lip.
@@ -217,13 +223,15 @@ function createTyreTracks(THREE,scene,ground,earth){
     let cursor=0,revision=earth.terrainRevision,edit=earth.revision,wild=earth.wildRevision,focus=null;
     function touch(slot,attrs){
         for(const attr of attrs){
+            // The first WebGL upload can leave a range queued. Reusing a
+            // slot must still bump the version even if its range is covered.
+            attr.needsUpdate=true;
             const size=2*n*attr.itemSize,last=attr.updateRanges.at(-1);
             if(last&&slot*size>=last.start&&slot*size<last.start+last.count)continue;
             if(attr.updateRanges.length>=32){
                 attr.clearUpdateRanges();attr.addUpdateRange(0,attr.array.length);
             }else if(last&&last.start+last.count===slot*size)last.count+=size;
             else attr.addUpdateRange(slot*size,size);
-            attr.needsUpdate=true;
         }
     }
     function write(slot,entry){
