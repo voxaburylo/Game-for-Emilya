@@ -115,3 +115,35 @@ test('У П-образной постройки камера целится в �
     const level=levels.update(player,true);
     assert.ok(level.cells.has(earth.foundationAt(level.x,level.z)));
 });
+
+test('Камера выбирает дом, но не поднимает этаж вместо жителя',()=>{
+    const {levels,up,other}=setup();
+    const upstairs={x:0,z:-1,y:8.6},yard={x:0,z:-3,y:6};
+    const first=levels.update(player,true);
+    assert.equal(levels.update(upstairs,true,false,player),first);
+    assert.ok(first.hidden.has(up));
+    assert.equal(levels.update(yard,true,false,yard),first);
+    assert.equal(levels.update(upstairs,true,false,yard),first);
+    const second=levels.update(player,true,false,upstairs);
+    assert.equal(second.index,1);
+    assert.equal(levels.choose(1),second);
+    assert.equal(levels.update(player,true,false,player),second);
+    assert.equal(levels.update({...player,x:6},true,false,player).cells.has(other),true);
+    assert.equal(levels.update(upstairs,true,false,player),first);
+    levels.choose(1);
+    assert.equal(levels.update(player),first);
+    assert.equal(levels.focus,null);
+});
+
+test('В пролёте между этажами верх остаётся скрыт до верхней площадки',()=>{
+    const {levels,add}=setup();
+    const top=add(2,-1,11.2);
+    const middle=levels.update({x:0,z:-1,y:8.6});
+    const gap={x:1,z:-1,y:9.7};
+    assert.equal(levels.update(gap),middle);
+    assert.ok(middle.hidden.has(top));
+    assert.equal(levels.update({...gap,y:11.2})?.index,2);
+    assert.equal(levels.update({...gap,y:6}),null);
+    assert.equal(levels.update({...gap,z:-2}),null);
+    assert.equal(levels.update(gap,false,true),null);
+});

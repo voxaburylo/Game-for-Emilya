@@ -1005,15 +1005,18 @@ body.driving #pad{display:none}
 #tractor-drive .turn.right{left:calc(max(12px,env(safe-area-inset-left)) + var(--k) + 8px)}
 #tractor-drive .turn svg{width:52%}
 #tractor-drive .turn.on,#tractor-drive .horn:active{background:#ffcf69;color:#432f12;transform:scale(.96)}
-#tractor-drive .pedal{bottom:calc(var(--b) + 56px);width:var(--k);height:var(--k);padding:0;
- display:flex;align-items:center;justify-content:center;gap:4px;flex-direction:column;
- background:#15352cc2;border:1.5px solid #ffffff90;border-radius:22px;color:white;
- font:800 12px var(--ui-font,system-ui);box-shadow:0 3px 8px #10261a44}
-#tractor-drive .pedal svg{width:24px;fill:currentColor}
-#tractor-drive .gas{right:max(12px,env(safe-area-inset-right));background:#226343e6}
-#tractor-drive .brake{right:calc(max(12px,env(safe-area-inset-right)) + var(--k) + 8px)}
-#tractor-drive .pedal.on{transform:scale(.96);color:#132d26;background:#9bf6b6}
-#tractor-drive .brake.on{background:#ffb499}
+/* педали */
+#tractor-drive .pedal{bottom:calc(var(--b) + 56px);border:0;padding:0;background:none;display:flex;flex-direction:column;align-items:center;gap:6px;
+ filter:drop-shadow(0 6px 10px #0006);transition:transform .08s}
+#tractor-drive .pedal svg{display:block;transition:transform .08s}
+#tractor-drive .pedal span{font:800 calc(var(--k)*.17) var(--ui-font,system-ui);color:var(--ui-ink,#22362b);background:var(--ui-paper,#fffbf2);
+ border-radius:999px;padding:3px 10px;white-space:nowrap}
+#tractor-drive .pedal.on svg{transform:translateY(4px) scaleY(.94)}
+#tractor-drive .gas{right:max(14px,env(safe-area-inset-right))}
+#tractor-drive .gas svg{width:calc(var(--k)*.95);height:calc(var(--k)*1.45)}
+#tractor-drive .brake{right:calc(max(14px,env(safe-area-inset-right)) + var(--k)*.95 + 16px)}
+#tractor-drive .brake svg{width:calc(var(--k)*1.05);height:calc(var(--k)*.95)}
+#tractor-drive .gas.on .glow{stroke:#7be0a4}#tractor-drive .brake.on .glow{stroke:#ff9b84}
 #tractor-drive .horn{left:max(12px,env(safe-area-inset-left));bottom:calc(var(--b) + var(--k) + 66px);
  width:44px;height:44px;border-radius:50%}
 #tractor-drive .horn svg{width:23px}
@@ -1067,13 +1070,17 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     const pedals={gas:false,brake:false,steer:0,hand:false};
     const steerButton=(dir,title,d)=>'<button class="turn '+dir+'" data-k="'+dir+'" aria-label="'+title+'">'+
         '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="3.5" stroke-linejoin="round"><path d="'+d+'"/></svg></button>';
-    const pedal=(id,name,title,path)=>'<button class="pedal '+id+'" data-k="'+id+'" aria-label="'+title+'">'+
-        '<svg viewBox="0 0 24 20" aria-hidden="true"><path d="'+path+'"/></svg>'+name+'</button>';
+    const pedalSvg=(id,w,h,hue)=>{
+        let ribs='';for(let y=16;y<h-12;y+=9)ribs+='<rect x="10" y="'+y+'" width="'+(w-20)+'" height="3.5" rx="1.75" fill="#ffffff26"/>';
+        return '<svg viewBox="0 0 '+w+' '+h+'" aria-hidden="true"><defs><linearGradient id="tp-'+id+'" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="#5e6964"/><stop offset="1" stop-color="#2c3430"/></linearGradient></defs>'+
+            '<rect x="2" y="2" width="'+(w-4)+'" height="'+(h-4)+'" rx="13" fill="url(#tp-'+id+')" stroke="#1b2320" stroke-width="2"/>'+ribs+
+            '<rect class="glow" x="4" y="4" width="'+(w-8)+'" height="'+(h-8)+'" rx="11" fill="none" stroke="'+hue+'" stroke-width="3"/></svg>';
+    };
     const drivePad=document.createElement('div');drivePad.id='tractor-drive';drivePad.hidden=true;
     drivePad.innerHTML=steerButton('left','Поворот налево','M15 4l-8 8 8 8')+steerButton('right','Поворот направо','M9 4l8 8-8 8')+
         '<button type="button" class="horn" aria-label="Гудок"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round"><path d="M2 9h4l7-5v16l-7-5H2zM16 8q4 4 0 8m3-11q7 7 0 14"/></svg></button>'+
-        pedal('brake','Назад','Тормоз и задний ход','M2 3h6v14H2zM12 3h6v14h-6z')+
-        pedal('gas','Газ','Газ','M4 2l10 8L4 18zm10 0 10 8-10 8z');
+        '<button type="button" class="pedal brake" data-k="brake" aria-label="Тормоз и задний ход">'+pedalSvg('b',60,54,'#b5523f')+'<span>Тормоз / назад</span></button>'+
+        '<button type="button" class="pedal gas" data-k="gas" aria-label="Газ">'+pedalSvg('g',54,84,'#2f7a52')+'<span>Газ</span></button>';
     document.body.append(drivePad);
     let keyHelpTimer=0;const keyHelp=document.createElement('div');keyHelp.id='tractor-keys';keyHelp.hidden=true;
     keyHelp.innerHTML='<b><kbd>W</kbd><kbd>↑</kbd></b>газ<b><kbd>S</kbd><kbd>↓</kbd></b>тормоз, потом назад<b><kbd>A</kbd><kbd>D</kbd></b>руль (или ← →)'+
