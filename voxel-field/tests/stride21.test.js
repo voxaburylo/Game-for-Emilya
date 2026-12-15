@@ -21,12 +21,14 @@ function sensors(a){
         }
     });
     assert.ok(points.every(p=>p.length>8));
-    return ()=>{
+    return gaps=>{
         a.body.updateMatrixWorld(true);
-        return points.map(sole=>{
+        return points.map((sole,k)=>{
             let height=Infinity,slip;
+            if(gaps)gaps[k]=Infinity;
             for(const {mesh,i,prev} of sole){
                 mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld);
+                if(gaps)gaps[k]=Math.min(gaps[k],v.y);
                 const h=Math.max(v.y,prev.y);
                 if(h<height){height=h;slip=Math.hypot(v.x-prev.x,v.z-prev.z);}
                 prev.copy(v);
@@ -158,3 +160,84 @@ test('Sole fitting preserves close-up face triangles and the coarse shadow pass'
     assert.equal(detail(1),near);
     assert.equal(detail(22),far);
 });
+
+// Use the real wardrobe selection. Both outfits include their own shoes.
+require('node:vm').runInContext(require('node:fs').readFileSync(require.resolve('../walk/person-look.js'),'utf8'),c);
+for(const costume of ['dress','rumi']){
+    for(const [pace,spin] of [[.32,1.6],[1.5,-1.6],[3.5,1.6]]){
+        test('Elina keeps her supporting shoe still — '+costume+', '+pace+' m/s',async t=>{
+            for(const hz of [15,30,60]){
+                const a=await c.loadForestActor('resident',1.76,'elina',{base:'elina',costume,height:1.2});
+                const read=sensors(a),gait=c.createResidentGait(a,{support:()=>0});
+                const counts=[0,0],free=[0,0];
+                let drift=0,peak=0;
+                for(let i=0;i<4*hz;i++){
+                    const yaw=a.body.rotation.y+=spin/hz;
+                    a.body.position.x-=Math.sin(yaw)*pace/hz;
+                    a.body.position.z-=Math.cos(yaw)*pace/hz;
+                    gait.update(1/hz,pace);
+                    if(i<hz)continue;
+                    read().forEach((slip,k)=>{
+                        if(slip===null){free[k]++;return;}
+                        counts[k]++;drift+=slip;peak=Math.max(peak,slip);
+                    });
+                }
+                const mean=drift*hz/(counts[0]+counts[1]);
+                t.diagnostic(hz+' Hz, drift '+(100*mean).toFixed(3)+' cm/s, peak '+(1000*peak).toFixed(2)+' mm, samples '+counts);
+                // Keep both stance and swing. Hovering or freezing must fail too.
+                assert.ok(Math.min(...counts)>hz*(pace>3?.40:1)&&Math.min(...free)>.7*hz);
+                assert.ok(mean<.003&&peak<.003,'shoe slides under load');
+            }
+        });
+    }
+}
+
+test('Stopping in a bend keeps the planted foot at its old heading until the weight transfers',async()=>{
+    for(const id of ['elina','mark']){
+        for(const [hz,pace,delay] of [[15,.32,0],[30,1.5,2],[60,3.5,7]]){
+            const a=await load(id),read=sensors(a),gait=c.createResidentGait(a,{support:()=>0});
+            for(let i=-Math.ceil(1.5*hz)-delay;i<hz*.5;i++){
+                const speed=i<0?pace:0;
+                const yaw=a.body.rotation.y+=speed?1.6/hz:0;
+                a.body.position.x-=Math.sin(yaw)*speed/hz;
+                a.body.position.z-=Math.cos(yaw)*speed/hz;
+                gait.update(1/hz,speed);
+                if(i< -1)continue;
+                // A handover can occur between samples, especially at 15 Hz.
+                // Measure support now, and drift only for points in both frames.
+                const gaps=[],soles=read(gaps);
+                const label=id+' at '+hz+' Hz, frame '+i;
+                for(const slip of soles)if(slip!==null)assert.ok(slip<.004,label+' slides '+slip+' m');
+                if(i/hz>.09)assert.ok(Math.min(...gaps)<.018,label+' no support after braking');
+                if(i/hz>.40)assert.ok(Math.max(...gaps)<.018,label+' unbalanced');
+            }
+        }
+    }
+});
+
+for(const model of ['elina','mark']){
+    test(model+' discards old foot contacts after a map jump and a paused fall',async()=>{
+        const a=await load(model),physics={support:()=>0,falling:false},gait=c.createResidentGait(a,physics);
+        const feet=[a.joints.footl,a.joints.footr],point=vec();
+        const heights=feet.map(foot=>foot.getWorldPosition(point).y);
+        function grounded(){
+            feet.forEach((foot,k)=>{
+                const p=foot.getWorldPosition(point).sub(a.body.position);
+                assert.ok(Number.isFinite(p.length())&&Math.abs(p.y-heights[k])<.012&&Math.abs(p.z)<.1,
+                    'stale contact '+p.toArray());
+            });
+        }
+        physics.falling=true;
+        gait.update(0,1);
+        physics.falling=false;
+        gait.update(1/30,0);
+        grounded();
+        for(let i=0;i<28;i++){
+            a.body.position.z-=.05;
+            gait.update(1/30,1.5);
+        }
+        a.body.position.set(20,0,10);
+        gait.update(1/30,0);
+        grounded();
+    });
+}
