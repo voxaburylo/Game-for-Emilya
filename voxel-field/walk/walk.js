@@ -856,7 +856,8 @@ async function play() {
     const liveCell=(i,j)=>!world.live||world.live[j*width+i]===1;
     const ground=(x,z)=>surveyHeight(world,x,z);
     // Пол под ногами: пол дома, настил мостков для рыбалки (fishing-piers.js) или земля.
-    const floor=(x,z)=>earth.foundationAt(x,z)?.deck??globalThis.fishingPiers?.deckAt(x,z)??ground(x,z);
+    let city;
+    const floor=(x,z)=>earth.foundationAt(x,z)?.deck??globalThis.fishingPiers?.deckAt(x,z)??city?.floorAt(x,z)??ground(x,z);
     const vertices=[], uvs=[], triangles=[];
     const {cols,rows}=earth;
     // Вершина нужна, если касается хотя бы одной «живой» клетки (иначе высоту не считаем: это долго).
@@ -1812,7 +1813,11 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const homePicker=createHomePicker(THREE,scene,{homestead,world,ground,friendIds:()=>net.friendIds,
         message:t=>{hint.textContent=t;hint.hidden=!t;},
         go:(x,z)=>{garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
-    const city=createCity(THREE,scene,{ground,mobile,plants:templates,light,earth,sky});
+    city=createCity(THREE,scene,{ground,mobile,plants:templates,light,earth,sky,camera,
+        hero:()=>ResidentChoice.selected,walkTo:p=>{
+            fishing.interrupt();garden.cancel();berries.cancel();
+            target=new THREE.Vector3(p.x,floor(p.x,p.z),p.z);
+        }});
     // Покупка земли у дома и участки под бизнес (land.js).
     const estate=createLand(THREE,scene,{earth,ground,world,message:t=>{hint.textContent=t;hint.hidden=!t;}});
     globalThis.walkEstate=estate;   // для проверки
@@ -2435,7 +2440,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
                 shadow.scale.y=ride.riding?1.65:1.2;
                 shadow.scale.x=ride.riding?.82:1;
             }
-            const lift=body===resident?Math.max(.075,cityPlan.lift(x,z)+.035):.045;
+            const lift=body===resident?Math.max(.075,ground(x,z)+cityPlan.lift(x,z)-y+.035):.045;
             shadow.position.set(x,(body===resident?y:floor(x,z))+lift,z);
             shadow.quaternion.setFromUnitVectors(shadeAxis,normal);
             if(body===resident&&ride.riding)shadow.rotateZ(resident.rotation.y);
@@ -2527,6 +2532,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         roofs.update(currentLevel?.home);
         // Lambert's vViewPosition points back towards the eye.
         sightTarget.value.set(fc.x,fc.y+1.02,fc.z).applyMatrix4(camera.matrixWorldInverse).negate();
+        city.updateView(p);
         if(!homePicker.focus()){
             // When zoomed out in the city editor, keep the focus point clear.
             const lift=cityDev.active?Math.max(0,followDistance+4-fogNear):0;

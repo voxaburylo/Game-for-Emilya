@@ -94,6 +94,10 @@ const wildGoods={bilberry:{name:'Черника',sale:5,satiety:6},flowers:{name
     // Грибы с «Грибной горы» (mushrooms.js): сырыми не едят, продают.
     porcini:{name:'Белый гриб',sale:14,satiety:0},boletus:{name:'Подосиновик',sale:10,satiety:0},chanterelle:{name:'Лисички',sale:4,satiety:0}};
 const foodStock={...gardenCrops,...fishStock,...farmGoods,...wildGoods};
+const cityMeals={
+    cafe:[{name:'Омлет с томатом',price:12,gain:25},{name:'Тыквенный суп',price:16,gain:35},{name:'Овощное рагу',price:20,gain:45}],
+    bakery:[{name:'Булочка',price:4,gain:8},{name:'Пирожок с яблоком',price:7,gain:15},{name:'Пирог с малиной',price:10,gain:22}]
+};
 const kitchenRecipes={
     omeletCooked:{name:'Омлет с томатом',ingredients:{egg:2,tomato:1},seconds:5,art:'kitchen-eggs',color:0xffca44},
     stewCooked:{name:'Овощное рагу',ingredients:{carrot:1,tomato:1,cabbage:1},seconds:8,art:'kitchen-salad',color:0xd05b24},
@@ -473,6 +477,18 @@ function forestEarth(world){
     function refundCell(cell){return cell?.paid?cellValue(cell)/2:0;}
     function refundWall(w){return w?.paid?wallValue(w)/2:0;}
     // Spending outside the build tools (furniture, paint). A negative amount is a refund.
+    // The meal is eaten here. No inventory change or cooking quest credit.
+    function orderMeal(style,index,hero){
+        if(!Object.hasOwn(cityMeals,style)||!Number.isInteger(index)||!Object.hasOwn(family.satiety,hero))return false;
+        const meal=cityMeals[style][index],now=satiety(hero);
+        if(!meal||now>=100)return false;
+        const previous=family.satiety[hero],time=family.mealTime[hero];
+        family.satiety[hero]=Math.min(100,now+meal.gain);
+        family.mealTime[hero]=Date.now();
+        if(pay(meal.price))return true;
+        family.satiety[hero]=previous;family.mealTime[hero]=time;
+        return false;
+    }
     function pay(amount){
         if(!Number.isFinite(amount)||family.coins<amount)return false;
         family.coins-=amount;
@@ -1938,7 +1954,7 @@ function forestEarth(world){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,bindPlots,offer,buyPermit,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,cook,canCook,mealGain,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,bindPlots,offer,buyPermit,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,cook,canCook,mealGain,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.

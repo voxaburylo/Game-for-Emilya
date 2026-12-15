@@ -1,0 +1,314 @@
+// Shopfronts are in the same world as the street. One local plan drives
+// the walls, furniture, walkable floor and the destinations used by the UI.
+function cityVenuePlan(o,P){
+    if(o.t!=='building'||!['shop','cafe','bakery'].includes(o.s))return null;
+    const X=o.w/2,Z=o.d/2,gap=.94,obstacles=[],walls=[],props=[];
+    const point=(x,z)=>{
+        const [dx,dz]=P.rot(x,z,o.r);
+        return {x:o.x+dx,z:o.z+dz};
+    };
+    const local=(x,z)=>P.rot(x-o.x,z-o.z,-o.r);
+    function solid(x,z,w,d){
+        obstacles.push({...point(x,z),hw:w/2,hd:d/2,rot:o.r,id:o.id});
+    }
+    function wall(nx,nz,x,z,w,d){
+        walls.push({nx,nz,x,z,w,d});
+        solid(x,z,w,d);
+    }
+    wall(0,-1,0,-Z+.12,o.w,.24);
+    for(const s of [-1,1]){
+        wall(s,0,s*(X-.12),0,.24,o.d-.48);
+        wall(0,1,s*(X+gap)/2,Z-.12,X-gap,.24);
+    }
+    function place(model,x,z,w,h,d,r=0){
+        props.push({model,x,z,w,h,d,r});
+        solid(x,z,w,d);
+    }
+    const till=-Z+Math.min(2,o.d*.26),width=Math.min(4.4,o.w*.56);
+    place('counter',0,till,width,1,.72);
+    if(o.d>=6){
+        for(const x of [-width/4,width/4])place('wooden_display_shelves_01',x,-Z+.57,width/2-.06,2.08,.57,Math.PI/2);
+    }
+    if(o.w>=6&&o.d>=6){
+        for(const side of [-1,1]){
+            if(o.s==='cafe'&&o.w>=7.6){
+                const x=side*X*.59;
+                place('round_wooden_table_01',x,.85,1.32,.79,1.32);
+                for(const s of [-1,1])place('WoodenChair_01',x,.85+s*.99,.53,1,.55,s>0?Math.PI:0);
+            }else if(o.s==='shop'){
+                for(const z of [-.55,1.4])place('wooden_display_shelves_01',side*(X-1.38),z,.73,1.56,1.87,side===1?Math.PI:0);
+            }else place('standing_chalkboard_01',side*(X-.96),.95,.82,1.38,.69);
+        }
+    }
+    const threshold=point(0,Z);
+    return {local,point,walls,props,obstacles,gap,threshold,counter:point(0,till+1.1),exit:point(0,Z+1.5),
+        contains(x,z){
+            if(Math.abs(x-o.x)>X+Z||Math.abs(z-o.z)>X+Z)return false;
+            const [u,v]=local(x,z);
+            return Math.abs(u)<=X&&Math.abs(v)<=Z;
+        }};
+}
+
+function createCityVenues(THREE,{P,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,awningTexture,
+    ground,camera,walkTo,earth,hero}){
+    const cache=new Map();
+    function load(name){
+        if(!cache.has(name))cache.set(name,new Promise(resolve=>{
+            gltf.load('furniture/'+name+'/'+name+'.gltf',({scene})=>{
+                scene.traverse(m=>{
+                    if(!m.isMesh)return;
+                    m.userData.sharedGeo=true;
+                    for(const material of [].concat(m.material))shared.add(material);
+                });
+                const bounds=new THREE.Box3().setFromObject(scene);
+                const centre=bounds.getCenter(new THREE.Vector3());
+                scene.position.sub(centre);scene.position.y+=centre.y-bounds.min.y;
+                resolve({scene,size:bounds.getSize(new THREE.Vector3())});
+            },undefined,()=>resolve(null));
+        }));
+        return cache.get(name);
+    }
+    function make(o,plan){
+        const {w,d,h,s,r}=o,X=w/2,Z=d/2,style=P.styles[s],wall=o.wall||style.wall;
+        const b={...style,id:o.id,s,name:o.name||style.name};
+        const obj=new THREE.Group(),roof=new THREE.Group(),inside=new THREE.Group(),front=new THREE.Group();
+        const base=ground(plan.threshold.x,plan.threshold.z)+.15;
+        obj.position.set(o.x,base,o.z);obj.rotation.y=r;obj.userData.cityItem=o.id;
+        obj.add(inside,roof,front);inside.visible=false;
+        const plaster=lambert({map:tex('decor/'+wall+'.jpg'),...relief(wall,1.4)});
+        const cream=lambert({color:style.trim}),accent=lambert({color:style.sign});
+        const glass=new THREE.MeshPhongMaterial({color:0xbad9dd,transparent:true,opacity:.32,depthWrite:false,side:THREE.DoubleSide});
+        const floor={cafe:'herringbone_parquet',shop:'interior_tiles',bakery:'terracotta_floor_tiles'}[s];
+        merger().box(w,.55,d,0,-.32,0,0,2).mesh(mat.stone,obj);
+        merger().box(w,.06,d,0,-.03,0,0,2.1).mesh(lambert({map:tex('decor/'+floor+'.jpg')}),obj).receiveShadow=true;
+        merger().box(w+.26,.2,d+.26,0,h+.1,0,0,3).mesh(mat.roof,roof);
+        const trim=merger(),frames=merger(),panes=merger(),sides=[];
+        trim.box(w+.38,.18,d+.38,0,h-.08,0);
+        for(const part of plan.walls){
+            const {nx,nz,x,z,w:width,d:depth}=part;
+            if(nz===1){
+                const span=width-.5;
+                trim.box(.3,h,.32,Math.sign(x)*(X-.15),h/2,z);
+                frames.box(width,.55,depth,x,.275,z);
+                for(const m of [-.5,0,.5])frames.box(.09,2.05,.17,x+m*span,1.53,z);
+                for(const y of [.55,2.12,2.55])frames.box(span,.09,.17,x,y,z);
+                panes.box(span,2,.02,x,1.55,z);
+                for(const m of [-1,1])trim.box(.22,2.62,.32,x+m*(width/2-.11),1.31,z);
+            }else{
+                const side=new THREE.Group();obj.add(side);sides.push({nx,nz,side});
+                merger().box(width,h,depth,x,h/2,z,0,style.wallSize).mesh(plaster,side).castShadow=true;
+                merger().box(width+.035,.2,depth+.035,x,.1,z).mesh(mat.wood,side);
+            }
+        }
+        // Clerestory windows on the taller shops.
+        if(h>=5.7){
+            const count=Math.floor(w/1.8),windows=merger(),height=h-4.55;
+            for(let i=0;i<count;i++){
+                const x=w*((i+.5)/count-.5),y=4.18+height/2;
+                trim.box(1.26,height,.09,x,y,Z+.04);
+                windows.box(1.12,height-.14,.05,x,y,Z+.105);
+                frames.box(.055,height-.12,.06,x,y,Z+.15);
+            }
+            windows.mesh(mat.glass,front);
+            trim.box(w,.12,.34,0,4,Z);
+        }
+        trim.mesh(cream,roof);
+        frames.mesh(accent,front);panes.mesh(glass,front);
+        merger().box(w,h-2.55,.24,0,(h+2.55)/2,Z-.12,0,style.wallSize).mesh(plaster,front);
+        const signW=Math.min(w-.6,4.8);
+        const sign=new THREE.Mesh(new THREE.PlaneGeometry(signW,Math.min(signW*.1875,h-2.65)),
+            lambert({map:shopfrontSign(b.name.toUpperCase(),b.sign,false)}));
+        sign.position.set(0,Math.min(h-.5,3.43),Z+.045);front.add(sign);
+        const awning=merger().box(w-.48,.07,1.28,0,0,0,0,1.8);
+        const shade=new THREE.Group();front.add(shade);shade.position.set(0,2.69,Z+.6);shade.rotation.x=.23;
+        const stripes=awningTexture(...style.awning);
+        stripes.wrapS=THREE.RepeatWrapping;
+        awning.mesh(lambert({map:stripes}),shade);
+        const leaves=[];
+        for(const dir of [-1,1]){
+            const leaf=new THREE.Group(),frame=merger(),half=plan.gap/2;
+            for(const m of [-1,1])frame.box(.055,2.56,.09,m*half,1.28,0);
+            for(const y of [.08,2.48])frame.box(plan.gap,.16,.09,0,y,0);
+            frame.box(.045,.43,.15,-dir*(half-.12),1.12,0);
+            frame.mesh(mat.iron,leaf);
+            merger().box(plan.gap,2.4,.015,0,1.28,0).mesh(glass,leaf);
+            leaf.position.set(dir*half,0,Z+.015);
+            front.add(leaf);leaves.push({leaf,dir});
+        }
+
+        // Low counter, display trays and a striped runner by the doors.
+        const wood=merger(),linen=merger(),goods=merger(),fruit=merger(),green=merger();
+        const counter=plan.props[0];
+        wood.box(counter.w,.94,.72,0,.47,counter.z,0,1.25);
+        linen.box(counter.w+.1,.08,.8,0,.96,counter.z);
+        linen.box(counter.w-.1,.07,.74,0,.14,counter.z);
+        linen.box(1.68,.012,.86,0,.007,Z-.76);
+        for(const m of [-1,1])green.box(.06,.015,.86,m*.74,.009,Z-.76);
+        function display(x,y,z,width,depth,n){
+            const along=width>=depth,len=Math.max(width,depth);
+            for(let i=0;i<n;i++){
+                const t=len*((i+.5)/n-.5),cx=x+(along?t:0),cz=z+(along?0:t);
+                if(s==='bakery'){
+                    goods.add(new THREE.SphereGeometry(1,10,6).scale(.15,.088,.114),cx,y+.073,cz);
+                    for(const dx of [-.055,.025])linen.box(.019,.013,.1,cx+dx,y+.157,cz,.45);
+                }else if(s==='shop'){
+                    (i%2?goods:fruit).add(new THREE.SphereGeometry(.11,10,6),cx,y+.1,cz);
+                    green.box(.016,.058,.016,cx,y+.22,cz);
+                }else{
+                    // Glazed coffee cups, handles and saucers.
+                    linen.add(new THREE.CylinderGeometry(.128,.116,.018,12),cx,y+.012,cz);
+                    (i%2?green:linen).add(new THREE.CylinderGeometry(.085,.059,.138,12),cx,y+.086,cz);
+                    linen.add(new THREE.TorusGeometry(.043,.011,5,10),cx+.092,y+.094,cz);
+                    wood.add(new THREE.CylinderGeometry(.074,.074,.005,12),cx,y+.156,cz);
+                }
+            }
+        }
+        const tray=counter.w*.56;
+        wood.box(tray,.035,.49,-counter.w*.12,1.018,counter.z);
+        display(-counter.w*.12,1.036,counter.z,tray,.48,Math.floor(tray/.38));
+        // Cash desk, tilted screen and stand.
+        const register=merger(),rx=counter.w*.32;
+        register.box(.42,.05,.34,rx,1.025,counter.z);
+        register.box(.08,.2,.09,rx,1.13,counter.z);
+        register.add(new THREE.BoxGeometry(.47,.28,.06),rx,1.29,counter.z,0,-.22);
+        register.mesh(mat.iron,inside);
+        green.add(new THREE.BoxGeometry(.4,.21,.01),rx,1.299,counter.z+.031,0,-.22);
+        for(const a of plan.props.slice(1)){
+            if(a.model==='wooden_display_shelves_01'){
+                for(const level of [.265,.508,.754]){
+                    display(a.x,a.h*level,a.z,a.w-.05,a.d-.05,Math.min(5,Math.floor(Math.max(a.w,a.d)/.34)));
+                }
+            }else if(a.model==='round_wooden_table_01'){
+                linen.add(new THREE.CylinderGeometry(.105,.078,.22,12),a.x,.9,a.z);
+                for(let i=-1;i<=1;i++){
+                    green.box(.013,.13,.013,a.x+.053*i,1.065,a.z);
+                    fruit.add(new THREE.SphereGeometry(.047,8,6),a.x+.053*i,1.13-.06*Math.abs(i),a.z);
+                }
+                display(a.x-.31,.794,a.z,.25,.2,1);
+            }
+        }
+        wood.mesh(mat.wood,inside);linen.mesh(cream,inside);green.mesh(accent,inside);
+        goods.mesh(lambert({color:s==='bakery'?0xd88737:0xf1b531}),inside);
+        fruit.mesh(lambert({color:0xc83d25}),inside);
+        const panel=new THREE.Mesh(new THREE.PlaneGeometry(Math.min(w-1,4),.74),
+            lambert({map:shopfrontSign(({shop:'СВЕЖИЙ УРОЖАЙ',cafe:'КАФЕ   •   МЕНЮ',bakery:'СВЕЖАЯ ВЫПЕЧКА'})[s],style.sign,false)}));
+        panel.position.set(0,2.55,-Z+.26);sides.find(s=>s.nz===-1).side.add(panel);
+        let loaded=false;
+        async function furnish(a){
+            const data=gltf&&await load(a.model);
+            if(!obj.parent)return;
+            if(!data){
+                merger().box(a.w,a.h,a.d,a.x,a.h/2,a.z).mesh(mat.wood,inside);
+                return;
+            }
+            const holder=new THREE.Group(),{size,scene}=data;
+            holder.position.set(a.x,0,a.z);holder.rotation.y=a.r;
+            const swap=Math.abs(Math.sin(a.r))>.5;
+            holder.scale.set((swap?a.d:a.w)/size.x,a.h/size.y,(swap?a.w:a.d)/size.z);
+            holder.add(scene.clone());inside.add(holder);
+        }
+        const door={b,...plan.threshold,ox:Math.sin(r),oz:Math.cos(r),s:Math.cos(r)>=0?1:-1,open:0,id:o.id};
+        function update(dt,p,hidden){
+            const here=!hidden&&plan.contains(p.x,p.z);
+            const near=Math.hypot(p.x-o.x,p.z-o.z)<Math.hypot(X,Z)+18;
+            if(!near&&!inside.visible&&roof.visible&&!door.open)return false;
+            inside.visible=!hidden&&near;
+            if(inside.visible&&!loaded){loaded=true;plan.props.slice(1).forEach(furnish);}
+            const [u,v]=plan.local(p.x,p.z);
+            const open=!hidden&&Math.abs(u)<1.4&&Math.abs(v-Z)<2;
+            door.open=Math.max(0,Math.min(1,door.open+(open?1:-1)*dt*4));
+            for(const {leaf,dir} of leaves)leaf.position.x=dir*plan.gap*(.5+door.open);
+            roof.visible=!here;
+            return here;
+        }
+        function view(){
+            const here=!roof.visible;
+            const [cx,cz]=plan.local(camera.position.x,camera.position.z);
+            front.visible=!here||cz<Z;
+            for(const {nx,nz,side} of sides)side.visible=!here||cx*nx+cz*nz<(nx?X:Z);
+        }
+        door.room={plan,item:o,update,view,base};
+        return {obj,door,lanterns:[]};
+    }
+
+    let rooms=[],active=null,atCounter=false;
+    const css=document.createElement('style');
+    css.textContent=`
+#venue-bar{position:fixed;top:calc(max(10px,env(safe-area-inset-top)) + 84px);left:50%;transform:translateX(-50%);z-index:6;white-space:nowrap}
+#venue-bar button,#venue-service button{border:0;border-radius:22px;padding:10px 16px;min-height:44px;background:#326a49;color:white;font:700 15px system-ui}
+#venue-bar button{box-shadow:0 3px 12px #0004}
+#venue-bar button+button,#venue-service header button{background:#fbfaf3;color:#24302a;margin-left:8px}
+#venue-service{width:min(370px,92vw);box-sizing:border-box;border:none;border-radius:20px;padding:16px;max-height:85dvh;background:#fbfaf3;color:#24302a;font:16px system-ui}
+#venue-service::backdrop{background:#14231b99}
+#venue-service header,#venue-service section button{display:flex;align-items:center;justify-content:space-between;gap:10px}
+#venue-service header{position:static!important;background:none!important;padding:0!important;font:bold 20px system-ui}
+#venue-service section button{width:100%;margin-top:8px;border-radius:12px;text-align:left}
+#venue-service small{display:block;font-weight:500}
+#venue-service button:disabled{background:#e3e8de;color:#576055}
+#venue-service output{display:block;margin-top:10px;font-size:14px}
+body:has(#build-bar:not([hidden])) #venue-bar,body:has(#landscape-menu:not([hidden])) #venue-bar{display:none}`;
+    document.head.append(css);
+    const bar=document.createElement('div'),dialog=document.createElement('dialog');
+    bar.id='venue-bar';bar.hidden=true;bar.innerHTML='<button>К прилавку</button><button>Выйти</button>';
+    dialog.id='venue-service';dialog.setAttribute('aria-labelledby','venue-name');
+    dialog.innerHTML='<header><span id="venue-name"></span><button aria-label="Закрыть">×</button></header><p></p><section></section><output aria-live="polite"></output>';
+    document.body.append(bar,dialog);
+    const [serve,exit]=bar.children;
+    dialog.querySelector('button').onclick=()=>dialog.close();
+    function menu(message=''){
+        const {s,name}=active.item,id=hero(),selling=s==='shop',family=earth.family;
+        dialog.querySelector('span').textContent=name||P.styles[s].name;
+        const full=earth.satiety(id);
+        dialog.querySelector('p').textContent='Баланс '+family.coins+' ¢ · '+(selling?'Продажа урожая':'Сытость '+full+'%');
+        const section=dialog.querySelector('section');section.replaceChildren();
+        function row(text,detail,price,disabled,action){
+            const btn=document.createElement('button'),title=document.createElement('span'),sub=document.createElement('small');
+            title.textContent=text;sub.textContent=detail;title.append(sub);btn.append(title,price+' ¢');
+            btn.disabled=disabled;
+            btn.onclick=()=>{
+                if(!dialog.open||!active||!atCounter||hero()!==id)return;
+                menu(action()?text+' · '+(selling?'Продано':'Приятного аппетита!'):'Не удалось выполнить операцию');
+            };
+            section.append(btn);
+        }
+        if(selling){
+            for(const [key,n] of Object.entries(family.harvest)){
+                if(n>0&&foodStock[key])row(foodStock[key].name,'Продать 1 из '+n,'+'+salePrice(key),false,()=>earth.useFood(key,'sell',id));
+            }
+            if(!section.childElementCount)section.textContent='В рюкзаке нет урожая. Принесите овощи, ягоды или грибы.';
+        }else cityMeals[s].forEach(({name,price,gain},i)=>{
+            const help=full>=100?'Вы сыты':price>family.coins?'Недостаточно монет':'Съесть · +'+Math.min(gain,100-full)+'% сытости';
+            row(name,help,price,price>family.coins||full>=100,()=>earth.orderMeal(s,i,id));
+        });
+        dialog.querySelector('output').textContent=message;
+    }
+    serve.onclick=()=>{
+        if(!active)return;
+        if(!atCounter)return walkTo(active.plan.counter);
+        menu();dialog.showModal();
+    };
+    exit.onclick=()=>{if(active)walkTo(active.plan.exit);};
+    function reset(doors){
+        rooms=doors.filter(d=>d.room).map(d=>d.room);
+        active=null;bar.hidden=true;dialog.close();
+    }
+    function update(dt,p,hidden){
+        active=null;
+        for(const room of rooms)if(room.update(dt,p,hidden))active=room;
+        if(bar.hidden===!!active)bar.hidden=!active;
+        const pos=active?.plan.counter;
+        atCounter=!!pos&&Math.hypot(pos.x-p.x,pos.z-p.z)<1.15;
+        if(dialog.open&&!atCounter)dialog.close();
+        if(!active)return;
+        const label=!atCounter?'К прилавку':active.item.s==='shop'?'Продать урожай':'Меню';
+        if(serve.textContent!==label)serve.textContent=label;
+    }
+    function floorAt(x,z){
+        const box=P.live.box;
+        if(!box||x<box[0]||x>box[1]||z<box[2]||z>box[3])return;
+        for(const room of rooms)if(room.plan.contains(x,z))return room.base;
+        const area=P.liveAt(x,z,0)?.area;
+        if(area)return ground(x,z)+area.lift;
+    }
+    return {make,reset,update,floorAt,get active(){return active;}};
+}

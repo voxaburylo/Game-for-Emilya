@@ -47,3 +47,33 @@ test('Двойная порция омлета расходует продукт
     assert.equal(xp(),6);assert.ok(e.useFood('omeletCooked','sell','mark'));
     assert.equal(e.quantity('omeletCooked'),1);
 });
+test('Обед в городе сохраняет баланс и сытость выбранного героя без выдачи блюда в рюкзак',()=>{
+    const {earth:e,reload,xp}=kitchen(),balance=e.family.coins;
+    assert.ok(e.orderMeal('cafe',0,'mark'));
+    assert.ok(e.orderMeal('bakery',0,'mark'));
+    assert.equal(e.quantity('omeletCooked'),0);
+    assert.equal(e.quantity('egg'),2);
+    assert.equal(xp(),0);
+    const next=reload();
+    assert.equal(next.family.coins,balance-16);
+    assert.equal(next.satiety('mark'),78);
+    assert.equal(next.satiety('resident'),45);
+    assert.ok(next.orderMeal('cafe',2,'mark'));
+    assert.equal(next.satiety('mark'),100);
+    assert.equal(next.orderMeal('bakery',0,'mark'),false);
+    assert.equal(next.family.coins,balance-36);
+});
+test('Если оплатить еду нельзя, у героя остаются прежние деньги и сытость',()=>{
+    const {earth:e,ctx}=kitchen();
+    for(const style of ['shop','constructor','__proto__'])assert.equal(e.orderMeal(style,0,'mark'),false);
+    assert.equal(e.orderMeal('cafe',-1,'mark'),false);
+    e.family.coins=3;
+    assert.equal(e.orderMeal('bakery',0,'mark'),false);
+    assert.equal(e.family.coins,3);
+    e.family.coins=30;
+    ctx.localStorage.setItem=()=>{throw Error('quota');};
+    assert.equal(e.orderMeal('cafe',1,'mark'),false);
+    assert.equal(e.family.coins,30);
+    assert.equal(e.satiety('mark'),45);
+    assert.equal(e.family.mealTime.mark,0);
+});

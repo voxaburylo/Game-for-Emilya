@@ -279,7 +279,11 @@ const cityPlan=(()=>{
         add({t:'road',k:'asphalt',pts:[[S.x0,S.z],[S.x1,S.z]]});
         for(const side of [-1,1])add({t:'area',k:'pavers',x:(S.x0+S.x1)/2,z:S.z+side*(S.half+S.walk/2),r:0,w:S.x1-S.x0,d:S.walk});
         add({t:'area',k:'cobble',x:(square.x0+square.x1)/2,z:(square.z0+square.z1)/2,r:0,w:square.x1-square.x0,d:square.z1-square.z0});
-        add({t:'crossing',x:center.x,z:S.z,r:0});
+        // Reach the market, square and café directly from the opposite pavement.
+        for(const x of [46,center.x,81]){
+            add({t:'crossing',x,z:S.z,r:0});
+            for(const side of [-1,1])add({t:'sign',k:'crossing',x:x-side*2.3,z:S.z+side*4,r:side*Math.PI/2});
+        }
         // City services at the entrance: the fire station north of the road, the police south of it.
         add({t:'building',s:'fire',name:'Пожарная часть',x:29.5,z:19,r:Math.PI,w:17,d:11,h:7.6});
         add({t:'area',k:'asphalt',x:29.5,z:12.2,r:0,w:15,d:2.6});   // the engines' driveway
@@ -290,11 +294,16 @@ const cityPlan=(()=>{
         // (The street is full: fire station and police at the gate, business plots of land.js
         // between the office and the hospital.)
         add({t:'building',s:'school',name:'Школа',x:84,z:-13.25,r:-Math.PI/2,w:10.5,d:9,h:7.6});
+        // Append a delivery destination without renumbering the older ones.
+        add({t:'building',s:'bakery',name:'Пекарня',x:37,z:-2.5,r:0,w:6.6,d:7,h:4.4});
+        add({t:'area',k:'pavers',x:34.5,z:2.25,r:0,w:3,d:2.5});
+        // Two side promenades join the market and the terrace to the square.
+        for(const x of [52.5,75.5])add({t:'area',k:'pavers',x,z:-4,r:0,w:3,d:10});
         add({t:'area',k:'pavers',x:76.8,z:-12.4,r:0,w:5.8,d:2.6});
         add({t:'fountain',x:fountain.x,z:fountain.z,r:0});
         add({t:'board',x:board.x,z:board.z,r:0});
         // Street lamps stand on the pavement by the kerb, never on the asphalt.
-        for(let x=S.x0+4;x<=S.x1-2;x+=11)for(const side of [-1,1])add({t:'lamp',x,z:S.z+side*(S.half+.6),r:side>0?Math.PI:0});
+        for(const x of [40,51,60,70,86,91])for(const side of [-1,1])add({t:'lamp',x,z:S.z+side*(S.half+.6),r:side>0?Math.PI:0});
         add({t:'lamp',x:square.x0+.6,z:square.z0+.6,r:Math.PI/4});add({t:'lamp',x:square.x1-.6,z:square.z0+.6,r:-Math.PI/4});
         // On the bridge: on top of the low parapet walls.
         for(const t of [.02,.98])for(const side of [-1,1]){
@@ -311,14 +320,21 @@ const cityPlan=(()=>{
             if(onRoad())continue;
             add({t:'lamp',x:R(x),z:R(z),r:R(Math.atan2(-nx,-nz))});}
         const F=fountain;
-        for(const [dx,dz] of [[0,-1],[0,1],[-1,0],[1,0]])add({t:'bench',x:R(F.x+dx*5.6),z:R(F.z+dz*5.4),r:R(Math.atan2(-dx,-dz))});
+        for(const [dx,dz] of [[0,-1],[-1,0],[1,0]])add({t:'bench',x:R(F.x+dx*5.6),z:R(F.z+dz*5.4),r:R(Math.atan2(-dx,-dz))});
         add({t:'bench',x:square.x1-1.6,z:square.z0+1.3,r:0});add({t:'bench',x:square.x0+3.2,z:square.z0+1.3,r:0});
         for(const [x,z] of [[53,2],[75.5,2],[60,12.3],[68,12.3],[S.x0+1,S.z+S.half+1.2]])add({t:'bin',x,z,r:0});
-        for(const [x,z,r] of [[square.x0+1,square.z0+1,0],[square.x1-1,square.z0+1,0],[square.x0+.8,square.z1-1.2,Math.PI/2],[square.x1-.8,square.z1-1.2,Math.PI/2]])add({t:'planter',x,z,r:R(r)});
-        add({t:'table',x:79.2,z:2.2,r:.3});add({t:'table',x:82.6,z:2.25,r:-.2});
+        for(const [x,z,r] of [[52.5,-8,0],[75.5,-8,0],[60,-.3,0],[68,-.3,0]])add({t:'planter',x,z,r:R(r)});
+        for(const z of [-5.4,-1.8]){
+            add({t:'table',x:75.6,z,r:0});
+            add({t:'bench',x:51.6,z,r:Math.PI/2});
+        }
+        const plants=[];
+        for(const x of [55.7,72.3])for(const z of [-8.8,-3.6]){
+            plants.push(['birch',x,z],['fern',x-.6,z],['flowers',x+.6,z],['flowers',x,z+.6]);
+        }
         // No lamp in front of the service doors and gates.
         const keepOut=[[21,38,10,15],[21,34,0,5]];
-        return {v:1,items:items.filter(o=>o.t!=='lamp'||!keepOut.some(([x0,x1,z0,z1])=>o.x>x0&&o.x<x1&&o.z>z0&&o.z<z1))};
+        return {v:1,plants,items:items.filter(o=>o.t!=='lamp'||!keepOut.some(([x0,x1,z0,z1])=>o.x>x0&&o.x<x1&&o.z>z0&&o.z<z1))};
     }
     const kinds=['lamp','bench','bin','planter','table','crossing','fountain','board','building','area','road','model','sign'];
     // Road signs (drawn like the real European ones on a grey post).
@@ -507,7 +523,7 @@ const cityPlan=(()=>{
         get layout(){return layout;},get revision(){return revision;}};
 })();
 
-function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sky}){
+function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sky,camera,walkTo,hero}){
     const P=cityPlan,root=new THREE.Group();root.name='city';scene.add(root);
     // Roads and squares of the layout can be anywhere, so they never hide with the town.
     const lanes=new THREE.Group();lanes.name='city-lanes';scene.add(lanes);
@@ -844,6 +860,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         return y;
     }
     function makeBuilding(o){
+        const room=cityVenuePlan(o,P);
+        if(room)return venues.make(o,room);
         const st=P.styles[o.s]||P.styles.house,b={...st,s:o.s,id:o.id,name:o.name||st.label,h:o.h,wall:o.wall||st.wall};
         const w=o.w,d=o.d,base=baseOf(o,w,d)+.05,big=!!st.big;
         const g=new THREE.Group();g.position.set(o.x,base,o.z);g.rotation.y=o.r;
@@ -1234,7 +1252,26 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
 
     // ---------- apply a layout: build what is new or changed, drop what is gone ----------
     const built=new Map();   // id → {sig,obj,door,lanterns}
-    let current=null,obstacles=[],boards=[];
+    let current=null,obstacles=[],boards=[],facades=[];
+    // Keep the sightline to the resident clear when the camera passes through
+    // an adjacent building. Work in building coordinates, including rotated plots.
+    const sight=new THREE.Ray(),hit=new THREE.Vector3();
+    function updateView(p){
+        if(!root.visible)return;
+        for(const {o,obj,box,room} of facades){
+            room?.view();
+            obj.visible=true;
+            if(showAll||visit||room&&room===venues.active)continue;
+            const cam=camera.position;
+            if(Math.abs(o.x-p.x)>o.w+o.d+Math.abs(cam.x-p.x)||Math.abs(o.z-p.z)>o.w+o.d+Math.abs(cam.z-p.z))continue;
+            const [u,v]=P.rot(p.x-o.x,p.z-o.z,-o.r),[x,z]=P.rot(cam.x-o.x,cam.z-o.z,-o.r);
+            sight.origin.set(u,p.y+1.15-obj.position.y,v);
+            sight.direction.set(x,cam.y-obj.position.y,z).sub(sight.origin);
+            const length=sight.direction.lengthSq();
+            sight.direction.normalize();
+            if(sight.intersectBox(box,hit)&&hit.distanceToSquared(sight.origin)<length)obj.visible=false;
+        }
+    }
     function dispose(obj){
         obj.parent?.remove(obj);
         obj.traverse(o=>{
@@ -1243,6 +1280,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             for(const m of [].concat(o.material)){if(!m||shared.has(m))continue;if(m.map?.isCanvasTexture&&m.map!==boardTex)m.map.dispose();m.dispose();}
         });
     }
+    const venues=createCityVenues(THREE,{P,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,awningTexture,
+        ground,camera,walkTo,earth,hero});
     function apply(layout){
         current=layout;
         const items=layout.items,seen=new Set();
@@ -1273,6 +1312,12 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         // Doors: the same array object (odd jobs keep it), refilled.
         doors.length=0;fountains.length=0;
         for(const o of items){const b=built.get(o.id);if(!b)continue;if(b.door)doors.push(b.door);if(o.t==='fountain')fountains.push(b.obj.userData.anim);}
+        venues.reset(doors);
+        facades=items.filter(o=>o.t==='building').map(o=>{
+            const {obj,door}=built.get(o.id);
+            const box=new THREE.Box3(new THREE.Vector3(-o.w/2,0,-o.d/2),new THREE.Vector3(o.w/2,o.h+.21,o.d/2));
+            return {o,obj,room:door?.room,box};
+        });
         const lanterns=[];for(const o of items)if(o.t==='building')lanterns.push(...built.get(o.id).lanterns);
         const groups={lamp:[],bench:[],bin:[],planter:[],table:[],crossing:[]};
         for(const o of items)if(groups[o.t])groups[o.t].push(o);
@@ -1289,6 +1334,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         for(const o of items){
             const K=smallKinds[o.t];
             if(K?.solid){const s=K.solid;obstacles.push(s.r?{x:o.x,z:o.z,r:s.r}:{x:o.x,z:o.z,hw:s.hw,hd:s.hd,rot:o.r});}
+            else if(o.t==='building'&&built.get(o.id).door?.room)obstacles.push(...built.get(o.id).door.room.plan.obstacles);
             else if(o.t==='building')obstacles.push({x:o.x,z:o.z,hw:o.w/2+.06,hd:o.d/2+.06,rot:o.r,id:o.id});
             else if(o.t==='model'){const M=P.models.get(o.m);if(M.solid)obstacles.push({x:o.x,z:o.z,hw:M.w/2*.92,hd:M.d/2*.92,rot:o.r,id:o.id});}
             else if(o.t==='fountain')obstacles.push({x:o.x,z:o.z,r:3.14});
@@ -1431,7 +1477,7 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
     document.body.append(dlg);
     dlg.querySelector('header button').onclick=()=>dlg.close();
     dlg.addEventListener('click',e=>{if(e.target===dlg)dlg.close();});
-    act.onclick=()=>{dlg.showModal();};
+
 
     // ---------- going into a building ----------
     const fade=document.createElement('div');fade.id='city-fade';document.body.append(fade);
@@ -1453,7 +1499,11 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
         inside.close();
         visit.step='exit';visit.t=0;visit.jump=true;
     }
-    act.onclick=()=>{if(doorNear)enter(doorNear);else dlg.showModal();};
+    act.onclick=()=>{
+        if(doorNear?.room)walkTo(spotAt(doorNear,-1.6));
+        else if(doorNear)enter(doorNear);
+        else dlg.showModal();
+    };
     function turnTo(body,yaw,dt){if(!body)return;const d=yaw-body.rotation.y;body.rotation.y+=Math.atan2(Math.sin(d),Math.cos(d))*Math.min(1,dt*8);}
     function runScene(dt,p,body){
         const S=visit,d=S.d;S.t+=dt;
@@ -1499,7 +1549,8 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
     function update(dt,p,body){
         if(visit)runScene(dt,p,body);
         school?.update(dt,p);
-        for(const d of doors)d.hinge.rotation.y=d.open*1.65;
+        for(const d of doors)if(!d.room)d.hinge.rotation.y=d.open*1.65;
+        venues.update(dt,p,showAll||!!visit);
         time+=dt;roadClock.value=time;followRuts();
         const far=!showAll&&Math.hypot(p.x-40,p.z-8)>240;root.visible=!far;
         if(far||showAll){act.hidden=true;doorNear=null;if(far)return;}
@@ -1508,7 +1559,7 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
             f.fall.scale.set(1,.96+.04*Math.sin(time*4.1),1);
         }
         mat.water.color.setHSL(.53,.38,.47+.02*Math.sin(time*1.7));
-        if(showAll)return;
+        if(showAll||venues.active){act.hidden=true;doorNear=null;return;}
         // The board button shows in front of any notice board.
         const near=boards.some(o=>{const fx=o.x+Math.sin(o.r)*1.2,fz=o.z+Math.cos(o.r)*1.2;return Math.hypot(p.x-fx,p.z-fz)<3.6;});
         doorNear=null;
@@ -1532,7 +1583,7 @@ ${jobs.map(([e,n,s])=>`<div class="cb-job"><b>${e}</b><span>${n}<small>${s}</sma
         }
         return null;
     }
-    return {root,lanes,update,roadSplash,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,preview,disposePreview:dispose,
+    return {updateView,floorAt:venues.floorAt,get venue(){return venues.active?.item;},root,lanes,update,roadSplash,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,preview,disposePreview:dispose,
         // While going in or out of a house, its own walls let the resident through the door.
         get obstacles(){const list=visit&&visit.step!=='approach'?obstacles.filter(o=>o.id!==visit.d.id):obstacles;return school?list.concat(school.obstacles):list;},
         set showAll(v){showAll=!!v;},get showAll(){return showAll;},
