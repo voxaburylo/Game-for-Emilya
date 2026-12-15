@@ -134,3 +134,45 @@ test('Дикие растения не появляются на дне и на 
     earth.bladeCommit(false);
     assert.ok(!near(-65,56,12).includes(tuft));
 });
+test('Осыпь идёт порциями и сообщает направление и породу для анимации',()=>{
+    const e=fresh(),v=dig(e,{width:2.4});
+    e.soilStep(1/60);
+    assert.ok(e.gradeOffset(x,z+.5)>-.16,'обвал всей стены за кадр');
+    const chips=[];
+    e.drainSlides(c=>chips.push(c));
+    assert.ok(chips.some(c=>c.y>c.bottom&&c.density>0));
+    e.drainSlides(()=>assert.fail('повтор обвала'));
+    for(let i=0;i<180;i++)e.soilStep(1/60);
+    assert.ok(e.gradeOffset(x,z+.5)<-.1);
+    balance(e,v);
+});
+test('Плотность переносится с грунтом, меняет откос, след и сохраняется при перезагрузке',()=>{
+    function pile(density){
+        let e=fresh();
+        near(e.dumpBlade(x,z,3,1.8,density),3);
+        for(let i=0;i<180;i++)e.soilStep(1/60);
+        e.bladeCommit(true);e=ctx.forestEarth(world);
+        near(e.quarryAt(x,z).density,density,1);
+        const q=e.wheelSoftness(x,z),h=e.gradeOffset(x,z);
+        near(pass(e).density,density,1);
+        return {q,h};
+    }
+    const sand=pile(1550),gravel=pile(2050);
+    assert.ok(sand.h<gravel.h-.04);
+    assert.ok(sand.q>gravel.q+.05);
+});
+test('Защищённая граница не служит стеной для насыпи',()=>{
+    const e=fresh();
+    ctx.fishingPiers={deckAt:(a,b)=>a>x?5:null};
+    try{
+        let placed=0;
+        for(let i=0;i<40;i++){
+            placed+=e.dumpBlade(x,z,.5,1.7);
+            e.soilStep(.1);
+        }
+        assert.ok(placed>0);
+        assert.ok(e.gradeOffset(x,z)<.6);
+        near(e.gradeOffset(x+.5,z),0);
+        balance(e,-placed);
+    }finally{delete ctx.fishingPiers;}
+});

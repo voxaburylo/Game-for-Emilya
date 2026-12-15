@@ -29,6 +29,20 @@ test('Разрез показывает глубину выемки, сохра�
         assert.ok(Math.abs(surface.getX(4)-loose)<.00002);
         assert.equal(surface.getY(0),0);
     }
+    // Вдоль кромки насыпи интерполируются вес и взвешенная крупность.
+    // Даже тонкая осыпь на дне не должна менять знак глубины разреза.
+    earth.densityOf=()=>2050;
+    earth.loose[4]=.05;
+    earth.grades[4]=.05;
+    earth.revision++;earth.terrainRevision++;
+    visuals.update({});
+    assert.ok(Math.abs(surface.getX(4)-.5)<.0001);
+    assert.ok(Math.abs(surface.getY(4)+.5)<.0001);
+    earth.grades[4]=-4;
+    earth.revision++;earth.terrainRevision++;
+    visuals.update({});
+    assert.ok(Math.abs(surface.getY(4)-.5)<.0001);
+    assert.ok(Math.abs(surface.getX(4)-.05)<.0001);
     // Пересборка грядки заменяет буфер. Рельеф с отрицательными следами
     // остаётся знаковым, под грядкой не проступает срез прежней выемки.
     const width=vm.runInContext('soilWidth',ctx);

@@ -12,6 +12,7 @@ function createBackhoe(THREE,{body,earth,ground,collision,state,save,receivers,s
     const tip=new THREE.Vector3(),last=tip.clone(),point=tip.clone(),center=tip.clone();
     state.jcb.bucket=clamp(Number.isFinite(state.jcb.bucket)?state.jcb.bucket:0,0,capacity);
     const load=()=>state.jcb.bucket;
+    const density=()=>state.jcb.bucketDensity??1440;
     const bins=()=>receivers().filter(b=>b?.cargo);
     const under=()=>bins().find(b=>b.cargo.target(tip));
     const safe=()=>earth.bladeFree(tip.x,tip.z)&&(!collision||collision.free(tip.x,tip.z,.34));
@@ -114,15 +115,15 @@ function createBackhoe(THREE,{body,earth,ground,collision,state,save,receivers,s
             warn('Ковш не над кузовом');setPhase();autoDump=false;return;
         }
         if(bin){
-            if(tip.y>=bin.cargo.height(tip))placed=bin.cargo.load(tip,load());
-        }else if(safe())placed=earth.dumpBlade(tip.x,tip.z,load(),width);
+            if(tip.y>=bin.cargo.height(tip))placed=bin.cargo.load(tip,load(),density());
+        }else if(safe())placed=earth.dumpBlade(tip.x,tip.z,load(),width,density());
         if(placed>0){
             scatter(placed,bin);
             state.jcb.bucket=Math.max(0,load()-placed);
             if(load()<1e-6)state.jcb.bucket=0;
             dirty=true;flush();
         }
-        if(load())warn(placed?'Кузов полон · остаток в ковше':bin?'Подними ковш или проверь кузов':'Здесь нельзя высыпать');
+        if(load())warn(placed?(bin?'Кузов полон · остаток в ковше':'Нет места · остаток в ковше'):bin?'Подними ковш или проверь кузов':'Здесь нельзя высыпать');
         if(autoDump&&!load())setPhase('return');
         else{if(!load())source=null;setPhase();}
         autoDump=false;
@@ -174,13 +175,20 @@ function createBackhoe(THREE,{body,earth,ground,collision,state,save,receivers,s
         const speed=1-.54*resistance;
         let digging=false,release=false;
         switch(phase){
-        case 'prepare':
-            if(move({height:.8,curl:.14,reach:source.reach},dt)){
+        case 'prepare': {
+            // На подъёме защита от заглубления удерживает зубья выше обычной
+            // отметки. После выхода на нужный вылет можно начать рез от контакта.
+            const ready=move({height:.8,curl:.14,reach:source.reach},dt);
+            render();
+            const contact=pose.curl===.14&&pose.reach===source.reach&&!under()&&
+                tip.y<=ground(tip.x,tip.z)+.012&&safe();
+            if(ready||contact){
                 // Поверхность замеряется один раз в начале реза, даже при обвале.
                 depth=clamp(pose.height+ground(tip.x,tip.z)-tip.y-.49,-2.2,2.25);
                 setPhase('lower');
             }
             break;
+        }
         case 'lower':
             digging=true;
             if(move({height:depth},dt*speed)||full())setPhase('rake');
@@ -231,15 +239,15 @@ function createBackhoe(THREE,{body,earth,ground,collision,state,save,receivers,s
         resistance=0;
         if(release){deposit();return;}
         if(!allowed||tip.y>surface+.01){
-            if(phase==='lower'&&tip.y<surface+.035&&!allowed)setPhase('lift');
+            if(digging&&phase==='lower'&&tip.y<surface+.035&&!allowed)setPhase('lift');
             return;
         }
         const travel=Math.min(last.distanceTo(tip),dt*2);
         if(travel<1e-6)return;
         const r=earth.backhoeCut({x:tip.x,z:tip.z,edge:tip.y,width,
-            yaw:state.jcb.yaw+Math.PI-pose.yaw,travel,capacity,carry:load()});
+            yaw:state.jcb.yaw+Math.PI-pose.yaw,travel,capacity,carry:load(),density:density()});
         resistance=r.resistance||0;
-        if(r.cut>0){state.jcb.bucket=r.carry;dirty=true;}
+        if(r.cut>0){state.jcb.bucket=r.carry;state.jcb.bucketDensity=r.density??1440;dirty=true;}
         if(r.blocked&&phase)setPhase('lift');
     }
     function update(dt,input={}){

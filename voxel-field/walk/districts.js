@@ -4,7 +4,7 @@
 // minute on foot). A chip at the top shows where the resident is; tapping it opens a
 // 3D model of the whole neighbourhood: real relief, rivers, forests, district colours,
 // the players online. Drag to look around, pinch or wheel to zoom, tap to go somewhere.
-function createDistrictMap({field,position,travel,people}){
+function createDistrictMap({field,position,travel,people,quarries}){
     const D=[
         {name:'Липовая аллея',x:-4,z:36,home:true,color:'#e0b75a'},
         {name:'Центр',x:64,z:4,color:'#c8586f',city:true},
@@ -80,6 +80,21 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
         const b=document.createElement('button');b.type='button';
         b.innerHTML=`<b class="th" style="--c:${d.color}"></b><span>${d.name}${d.home?' 🏠':''}</span><small></small>`;
         b.onclick=()=>go(d.x,d.z);d.button=b;list.append(b);
+    }
+
+    if(quarries){
+        const jobs=document.createElement('div');
+        jobs.className='dm-jobs';
+        jobs.style.cssText='display:grid;gap:5px';
+        const title=document.createElement('h3');title.textContent='Работа на карьерах';jobs.append(title);
+        for(const s of quarrySites){
+            const b=document.createElement('button');b.type='button';
+            const where=document.createElement('small');where.textContent=s.place;
+            b.append(s.name,where);
+            b.onclick=()=>{go(s.x,s.z);quarries.open(s);};
+            jobs.append(b);
+        }
+        list.previousElementSibling.before(jobs);
     }
 
     // ---------- the 3D model (built once, on first open) ----------

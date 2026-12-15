@@ -1,8 +1,8 @@
 'use strict';
 
 // Four bytes per vertex as before. Beds have their own vertices and store
-// their signed relief in X. On cut ground X is the loose cover in metres
-// and Y is the exposed depth as a fraction of an eight metre excavation.
+// their signed relief in X. Positive Y is cut depth / 8 m. Negative Y
+// is deposited coverage, with the premultiplied grain index in X.
 function soilSurfaceAttribute(THREE,count){
     return new THREE.BufferAttribute(new Int16Array(count*2),2,true);
 }
@@ -214,14 +214,14 @@ ${lawnShader}
             vec3 gravel=texture2D(paint_gravel,soilXZ*.55).rgb;
             // The ground mask is horizontal. Project aggregate onto each cut
             // face too, so a steep bank doesn't stretch into vertical streaks.
-            if(soilState.y>.0006){
+            if(abs(soilState.y)>.0006){
                 float bank=smoothstep(.04,.37,landIncline);
                 vec3 wallZ=texture2D(paint_gravel,vec2(soilXZ.x,landY)*.55).rgb;
                 vec3 wallX=texture2D(paint_gravel,vec2(soilXZ.y,landY)*.55+.31).rgb;
                 vec3 chip=mix(gravel,mix(wallZ,wallX,landCliff),bank);
                 float grain=clamp(dot(chip,vec3(.3,.6,.1))-.38,-.28,.46);
                 // Strata follow the old ground, with gently dipping seams.
-                float cut=soilState.y*8.;
+                float cut=max(0.,soilState.y*8.);
                 float ripple=.09*sin(dot(soilXZ,vec2(.72,.31)))+.05*sin(dot(soilXZ,vec2(-.39,1.38)));
                 float layer=cut+ripple+.22*paintNoise+.13*grain;
                 float sand=smoothstep(2.08,2.32,layer);
@@ -234,11 +234,21 @@ ${lawnShader}
                 vec3 strata=mix(mix(clay,sandstone,sand),stone,rock);
                 strata*=1.+grain*.85-.19*seam*bank;
                 // A fresh deposit covers the rock until it is scooped away.
-                float cover=smoothstep(.012,.08,soilState.x);
-                vec3 face=mix(strata,loam*(1.+grain),cover);
+                float cover=soilState.y<0.?smoothstep(.035,.83,-soilState.y+paintNoise*.42+.08*grain)
+                                           :smoothstep(.006,.17,soilState.x*(1.+paintNoise*.82+.56*grain));
+                float grading=soilState.y<0.?soilState.x/max(.001,-soilState.y):0.;
+                float fines=smoothstep(.045,.16,grading);
+                float coarse=smoothstep(.33,.83,grading);
+                vec3 sandFill=vec3(.43,.275,.128)*(.72+.49*paintSpeck+.34*grain);
+                vec3 crushed=mix(vec3(.12,.112,.104),vec3(.32,.31,.29),smoothstep(-.24,.05,grain));
+                vec3 heap=mix(mix(loam*(1.+grain),sandFill,fines),crushed,coarse);
+                // A thin scree scatters over the underlying bedrock. Limit
+                // the colour contrast at the edges of isolated half-metre cells.
+                if(soilState.y>0.)heap=mix(mix(strata,heap,.26),heap,smoothstep(.08,.31,soilState.x));
+                vec3 face=mix(strata,heap,cover);
                 // Break the sod at the lip instead of stretching a vertical lawn
                 // down the first half metre of an excavation.
-                float exposed=smoothstep(.007,.073,cut+.12*ripple+.03*grain);
+                float exposed=soilState.y<0.?cover:smoothstep(.007,.073,cut+.12*ripple+.03*grain);
                 face*=mix(1.,.69,smoothstep(.05,.68,cut));
                 diffuseColor.rgb=mix(diffuseColor.rgb,face,exposed);
                 green*=1.-exposed;
