@@ -156,12 +156,46 @@ const ElinaLook=(()=>{
             p.needsUpdate=true;
         };
     }
+    // Both hairstyles cut through the rims of the ears. Lift the nearby locks
+    // in bind space once, before skinning. Keep the flyaways on the same curve.
+    const fittedHair=new WeakSet();
+    function fitHair(g){
+        const {position:p,normal:n}=g.attributes;
+        if(fittedHair.has(p))return;
+        const v=new THREE.Vector3();
+        for(let i=0;i<p.count;i++){
+            const x=p.getX(i),y=(p.getY(i)-1.029)/.082,z=(p.getZ(i)+.017)/.074;
+            const falloff=1-y*y-z*z;
+            if(falloff<=0||Math.abs(x)<.048)continue;
+            const k=Math.sign(x)*.009*falloff;
+            p.setX(i,x+k*falloff);
+            // Inverse transpose of the lateral offset, preserving authored normals.
+            v.fromBufferAttribute(n,i);
+            v.y+=v.x*4*k*y/.082;
+            v.z+=v.x*4*k*z/.074;
+            v.normalize();
+            n.setXYZ(i,v.x,v.y,v.z);
+        }
+        p.needsUpdate=n.needsUpdate=true;
+        if(g.boundingBox)g.computeBoundingBox();
+        if(g.boundingSphere)g.computeBoundingSphere();
+        fittedHair.add(p);
+    }
     function attach(scene){
         const colors=[],faces=[],parts=[],edging=[],veil=[];
         scene.traverse(o=>{
             if(!o.isSkinnedMesh)return;
             const name=o.material.name,style=fields[name];
             if(style){const apply=tint(o,...style);if(apply)colors.push(apply);}
+            if(style?.[0]==='hairColor')fitHair(o.geometry);
+            if(style?.[0]==='cloth'){
+                o.material.metalness=0;
+                o.material.roughness=.56;
+            }
+            if(name==='Rose gold'){
+                o.material=o.material.clone();
+                o.material.roughness=.51;
+            }
             if(name==='Chiffon')veil.push(o);
             if(name==='Pearl satin')edging.push({mesh:o,full:o.geometry});
             const d=o.morphTargetDictionary;
@@ -176,6 +210,13 @@ const ElinaLook=(()=>{
         // В костюме Руми материал Pearl satin используется на кроссовках.
         // Не разрезаем и не дублируем его, если у модели вообще нет фаты.
         if(!veil.length)edging.length=0;
+        // Soften the reflected sun on the collar and bow. Rumi's shoes share
+        // the name of the trim material but keep their original finish.
+        for(const {mesh} of edging){
+            mesh.material=mesh.material.clone();
+            mesh.material.metalness=0;
+            mesh.material.roughness=.54;
+        }
         const motion=Emotions.create();
         let quiet=0;
         function update(dt){
