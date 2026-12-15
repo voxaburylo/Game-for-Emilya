@@ -186,3 +186,76 @@ test('На площадке видны и выбираются только по
     works.update(2);assert.equal(works.busy,false);
     assert.equal(job.bonus(),0);
 });
+
+test('Два рейса после отгрузки. Весы, пауза, остаток и однократная оплата при возвращении',()=>{
+    const {ctx,sites}=setup(),j=ctx.quarryJob(sites[1]),e=ctx.forestEarth(yard(),{job:j});
+    const home=()=>ctx.forestEarth(yard(),{district:true}),initial=home().family.coins;
+    assert.equal(j.depart('port'),false);
+    j.receive(6);
+    for(const n of [1,2,3])j.process(n);
+    assert.equal(j.depart('missing'),false);
+    assert.ok(j.depart('mill'));
+    assert.equal(j.state.trip.cargo,4);
+    assert.equal(j.depart('port'),false);
+    assert.equal(j.weigh(),false);
+    assert.equal(j.deliver(),0);
+    j.state.trip.m=18;
+    assert.equal(j.deliver(),0);
+    assert.ok(j.weigh());
+    assert.ok(e.save());
+    assert.equal(ctx.collectQuarryPay(home()),100);
+    const k=ctx.quarryJob(sites[1]),f=ctx.forestEarth(yard(),{job:k});
+    assert.equal(k.state.trip.weighed,true);
+    assert.equal(k.deliver(),0);
+    k.state.trip.m=k.route().length;
+    assert.equal(k.deliver(),12);
+    assert.equal(k.deliver(),0);
+    assert.ok(f.save());
+    assert.equal(ctx.collectQuarryPay(home()),12);
+    assert.ok(k.depart('port'));
+    assert.equal(k.state.trip.cargo,2);
+    k.state.trip.m=18;k.weigh();
+    k.state.trip.m=k.route().length;
+    assert.equal(k.deliver(),10);
+    assert.equal(k.depart('mill'),false);
+    assert.ok(f.save());
+    assert.equal(ctx.collectQuarryPay(home()),10);
+    assert.equal(ctx.collectQuarryPay(home()),0);
+    assert.equal(home().family.coins,initial+122);
+});
+
+test('Самосвал останавливается у закрытого шлагбаума и лотка при 15, 30 и 60 Гц',()=>{
+    const {ctx,sites}=setup();
+    vm.runInContext(fs.readFileSync(path.join(WALK,'quarry-route.js'),'utf8'),ctx);
+    for(const id of ['port','mill'])for(const hz of [15,30,60]){
+        const job=ctx.quarryJob(sites[0]);
+        job.restore({delivered:6e6,line:[6,6,6]});
+        job.depart(id);
+        const run=ctx.quarryDrive(job);
+        const drive=(seconds,steer=0)=>{
+            for(let i=0;i<seconds*hz;i++)run.advance(1/hz,true,false,steer);
+        };
+        assert.equal(run.action(),false);
+        drive(8,1);
+        assert.equal(run.trip.m,18);
+        assert.equal(run.speed,0);
+        assert.equal(run.action(),true);
+        drive(.5);
+        assert.equal(run.trip.m,18);
+        drive(6,-1);
+        assert.ok(run.trip.lane<0&&run.trip.lane>=-1.6);
+        drive(30);
+        assert.equal(run.trip.m,run.route.length);
+        assert.ok(run.action());
+        assert.equal(run.action(),false);
+        drive(2);
+        assert.ok(run.tilt>.9);
+        assert.equal(job.freight(),0);
+        drive(4);
+        assert.equal(run.tilt,0);
+        assert.equal(run.paid,id==='port'?20:12);
+        assert.equal(job.freight(),run.paid);
+        assert.equal(job.waiting(),2);
+        assert.equal(run.action(),false);
+    }
+});

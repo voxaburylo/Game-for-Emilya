@@ -84,6 +84,7 @@ function startQuarry(){
         const m=new T.Mesh(geo,wallMat);m.position.y=15;m.rotation.y=j*Math.PI/2;m.receiveShadow=true;scene.add(m);
     }
     const works=quarryWorks(T,scene,job,block);
+    const guide=quarryReturnGuide(T,scene,ground,job);
     const marks=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial(),84);
     let count=0;
     function mark(x,y,z,w,h,d,color){
@@ -105,7 +106,8 @@ function startQuarry(){
     });
     canvas.addEventListener('webglcontextrestored',()=>location.reload());
     const message=s=>{note=s;expires=performance.now()+2000;};
-    const fleet=createTractor(T,scene,{earth,ground,collision,limit:19,blocked:()=>info.open||work.open||!fleet.objects.jcb.userData.ready,message,coins:()=>0,pay:()=>false});
+    const dispatch=quarryDispatch({T,job,renderer,keys,info,work,store,message});
+    const fleet=createTractor(T,scene,{earth,ground,collision,limit:19,blocked:()=>info.open||work.open||dispatch.choosing||dispatch.active||!fleet.objects.jcb.userData.ready,message,coins:()=>0,pay:()=>false});
     fleet.objects.sign.visible=false;
     fleet.enter('jcb');
     const car=job.state.fleet.jcb;
@@ -128,7 +130,7 @@ function startQuarry(){
         if(id!==undefined)inspect(id);
     });
     canvas.addEventListener('lostpointercapture',()=>drag=null);
-    addEventListener('keydown',e=>{if(!info.open&&!work.open&&!e.ctrlKey&&!e.metaKey)keys.add(e.code);});
+    addEventListener('keydown',e=>{if(!info.open&&!work.open&&!dispatch.choosing&&!e.ctrlKey&&!e.metaKey)keys.add(e.code);});
     addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>keys.clear());
     const key=(k,a)=>Number(keys.has('Key'+k)||keys.has('Arrow'+a));
     let plant=0,seePlant=0,view=0,lastOrder=-1,prior=job.status().done,back=false;
@@ -141,7 +143,7 @@ function startQuarry(){
             order.firstChild.nodeValue=site.product+' · '+Math.floor(s.progress*100)/100+' / '+s.target+' м³ · ₵ '+s.pay;
             order.querySelector('i').style.width=(100*s.progress/s.target)+'%';
             if(s.done>prior){
-                message('Заказ сдан · '+s.building+' · всего ₵ '+(s.earned+job.bonus()));
+                message('Заказ сдан · '+s.building+' · всего ₵ '+(s.earned+job.bonus()+job.freight()));
                 if(s.done<=3)seePlant=3.5;
             }
             lastOrder=job.state.delivered;prior=s.done;
@@ -163,10 +165,12 @@ function startQuarry(){
     order.onclick=()=>{
         const s=job.status();keys.clear();
         info.querySelector('h2').textContent=site.name;
-        info.querySelector('b').textContent='Заказов сдано '+s.done+' · заработано ₵ '+(s.earned+job.bonus());
+        info.querySelector('b').textContent='Заказов сдано '+s.done+' · заработано ₵ '+(s.earned+job.bonus()+job.freight());
         info.querySelector('p').textContent=s.building+(s.next?' · За следующий заказ откроется '+s.next.toLowerCase()+'.':' · Максимальная ставка.');
         const ready=[3,2,1].find(step=>job.available(step)>0);
         if(ready)info.querySelector('p').textContent+=' Можно запустить '+['','грохот','конвейер','отгрузку'][ready]+'.';
+        find('trips').hidden=!job.waiting();
+        find('trips').textContent=job.state.trip?'Продолжить рейс':'Доставка · '+job.waiting()+' м³';
         info.showModal();
     };
     find('resume').onclick=()=>info.close();
@@ -198,7 +202,7 @@ function startQuarry(){
         const n=selected,s=job.status(),blade=fleet.blade;
         let action,text,enabled=true;
         if(n===-1){
-            text=site.name+' · ₵ '+(s.earned+job.bonus());
+            text=site.name+' · ₵ '+(s.earned+job.bonus()+job.freight());
             action=job.state.lights?'Погасить свет':'Включить свет';
         }else if(n===0){
             const lip=blade.lip;
@@ -215,6 +219,12 @@ function startQuarry(){
         }
         if(works.busy){enabled=false;text='Оборудование работает…';}
         else if(report)text=report;
+        const dispatchButton=find('dispatch');
+        dispatchButton.hidden=works.busy||n!==3||!job.waiting();
+        if(!dispatchButton.hidden){
+            const title=job.state.trip?'Продолжить рейс':'Доставка самосвалом · '+job.waiting()+' м³';
+            if(dispatchButton.textContent!==title)dispatchButton.textContent=title;
+        }
         if(stock.textContent!==text)stock.textContent=text;
         if(operate.textContent!==action)operate.textContent=action;
         const disabled=!enabled;
@@ -270,10 +280,14 @@ function startQuarry(){
     function frame(now){
         const dt=clamp((now-last)/1000,.001,.1);last=now;
         if(renderer.getContext().isContextLost())return;
+        if(dispatch.active){
+            dispatch.frame(dt);
+            requestAnimationFrame(frame);return;
+        }
         const f=key('W','Up')-key('S','Down');
         fleet.update(dt,null,{forward:f,right:key('D','Right')-key('A','Left')});
         if((saveTimer+=dt)>6){saveTimer=0;if(!store())message('Не удалось сохранить смену');}
-        terrain();hud();works.update(dt);
+        terrain();hud();works.update(dt);guide(car,fleet.blade);
         const b=fleet.box;
         if(drag||Math.abs(fleet.speed)>.08)seePlant=0;
         view+=(Number(seePlant>0)-view)*(1-Math.exp(-dt*3));
