@@ -534,7 +534,7 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
 
     // ---------- кнопки ▲ ▼ ----------
     const css=document.createElement('style');css.textContent=`
-#blade-lever{position:fixed;z-index:6;right:max(14px,env(safe-area-inset-right));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 72px + clamp(64px,12.5vmin,100px));
+#blade-lever{position:fixed;z-index:6;right:max(14px,env(safe-area-inset-right));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 70px + clamp(64px,12.5vmin,100px)*1.45 + 26px);
  display:flex;flex-direction:column;align-items:center;gap:6px;-webkit-user-select:none;user-select:none;touch-action:none}
 #blade-lever[hidden]{display:none}
 #blade-lever button{width:46px;height:46px;border:0;border-radius:14px;padding:0;
@@ -551,7 +551,7 @@ function createTractorBlade(THREE,{earth,ground,message,rig}){
 body.keys-drive #blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px)}
 @media(max-height:520px) and (min-width:540px){
  #blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 56px);
- right:calc(max(14px,env(safe-area-inset-right)) + clamp(64px,12.5vmin,100px)*2 + 32px);gap:4px}
+ right:calc(max(14px,env(safe-area-inset-right)) + clamp(64px,12.5vmin,100px)*2 + 62px);gap:4px}
  #blade-lever .gauge{height:32px}
 }
 #quarry-panel{position:fixed;z-index:6;bottom:max(12px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);

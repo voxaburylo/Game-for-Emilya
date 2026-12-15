@@ -8,12 +8,12 @@
 // A save contains a single foundation per x,z. Split-level houses can have
 // contiguous slabs or a narrow gap for stairs. Keep their original coordinates.
 function cottageLevels(earth){
-    const byCell=new Map();
+    const byCell=new Map(),gaps=new Map();
     let signature='',current=null,manual=null;
     function rebuild(){
         const cells=new Map();
         for(const c of earth.landscape.values())if(c.type==='foundation')cells.set(c.x+','+c.z,c);
-        byCell.clear();
+        byCell.clear();gaps.clear();
         const seen=new Set();
         for(const seed of cells.values()){
             if(seen.has(seed))continue;
@@ -55,6 +55,18 @@ function cottageLevels(earth){
             }
             for(const floor of floors)for(const c of parts)if(byCell.get(c).index>floor.index)floor.hidden.add(c);
         }
+        // A one-cell stair opening has no slab of its own. Only bridge opposite
+        // landings of the same house, never an arbitrary empty cell in the yard.
+        for(const [c,f] of byCell){
+            if(f.floors.length<2)continue;
+            for(const [dx,dz] of [[1,0],[0,1]]){
+                const key=(c.x+dx)+','+(c.z+dz);
+                if(cells.has(key))continue;
+                const other=cells.get((c.x+2*dx)+','+(c.z+2*dz)),to=byCell.get(other);
+                if(to?.home===f.home&&to!==f&&Math.abs(c.deck-other.deck)<=4.8)
+                    gaps.set(key,c.deck<other.deck?[c,other]:[other,c]);
+            }
+        }
         for(const [key,w] of earth.walls){
             const a=earth.foundationAt(w.x,w.z),b=earth.foundationAt(w.x-(w.axis==='z'?1:0),w.z-(w.axis==='x'?1:0));
             // A shared edge belongs to the slab at the wall's elevation. A remote
@@ -73,23 +85,36 @@ function cottageLevels(earth){
             if(base&&Math.abs(base.deck-cell.deck)<.01){manual=byCell.get(base);break;}
         }
     }
-    function update(p,editing=false,disabled=false){
+    function standingAt(p){
+        const cell=earth.foundationAt(p.x,p.z);
+        if(!cell&&gaps.size){
+            const gap=gaps.get(Math.round(p.x)+','+Math.round(p.z));
+            if(gap&&p.y>=gap[0].deck-.4&&p.y<=gap[1].deck+.2)
+                return byCell.get(p.y>=gap[1].deck-.4?gap[1]:gap[0]);
+        }
+        return cell&&p.y>=cell.deck-.4&&p.y<cell.deck+wallHeight+.2?byCell.get(cell):null;
+    }
+    function update(p,editing=false,disabled=false,resident=p){
         const key=earth.revision+'/'+earth.walls.size+'/'+earth.landscape.size;
         if(key!==signature){signature=key;rebuild();}
-        const cell=earth.foundationAt(p.x,p.z);
-        current=disabled?null:byCell.get(cell)||null;
-        if(!disabled&&editing&&!current){
+        if(disabled||!editing){
+            manual=null;
+            current=disabled?null:standingAt(resident);
+            return current;
+        }
+        // In build mode the camera locates the house, not the active storey.
+        current=byCell.get(earth.foundationAt(p.x,p.z))||null;
+        if(!current){
             let best=12*12;
             for(const [c,floor] of byCell){
                 const d=(p.x-c.x)**2+(p.z-c.z)**2;
                 if(d<best){current=floor;best=d;}
             }
         }
-        if(!editing||manual?.home!==current?.home)manual=null;
-        if(!current)return null;
-        if(editing)return manual||current;
-        // Use the actual slab under the feet, including small changes of height.
-        return p.y>=cell.deck-.4&&p.y<cell.deck+wallHeight+.2?current:null;
+        if(manual?.home!==current?.home)manual=null;
+        if(!current||manual)return manual;
+        const standing=standingAt(resident);
+        return standing?.home===current.home?standing:current.floors[0];
     }
     function choose(i){
         manual=current?.floors[i]||null;
