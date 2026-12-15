@@ -97,7 +97,6 @@ async function loadForestActor(type, height, model=type, look=null) {
     scene.scale.setScalar(scale);
     scene.position.y=-box.min.y*scale;
     scene.rotation.y=Math.PI;
-    const plantFeet=type==='resident'?null:animalFootContacts(body,height);
     const contactBones=type==='resident'?['hips','thighl','shinl','footl','thighr','shinr','footr','upperarmr','lowerarmr','handr','upperarml','lowerarml','handl','spine','neck'].filter(n=>joints[n]).map(n=>({
         bone:joints[n],position:new THREE.Vector3(),rotation:new THREE.Quaternion()
     })):[];
@@ -108,6 +107,7 @@ async function loadForestActor(type, height, model=type, look=null) {
     // Ходьба, бег и стойка смешиваются дольше, чтобы шаг начинался и останавливался мягко.
     const loco=new Set(['idle','walk','run']);
     const weights=new Map([[running,1]]);
+    const plantFeet=type==='resident'?null:animalFootContacts(body,height,()=>weights.get(actions.get('Idle'))||0);
     let runningName='idle',fade=.22;
     const travelPair=()=>[actions.get(clips.walk),actions.get(clips.run)];
     // Жест (помахать, обнять, потянуться…): играет один раз вместо стойки и сам заканчивается.
@@ -116,6 +116,7 @@ async function loadForestActor(type, height, model=type, look=null) {
     if(life)life.gesture=gestureFn;
     let grip;
     return {body,joints,life,height,model,plantFeet,get grip(){return grip??=residentGrip(joints);},morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false){
+        plantFeet?.restore();
         grip?.restore();
         if(restoreContacts)for(const b of contactBones){
             b.bone.position.copy(b.position);b.bone.quaternion.copy(b.rotation);
@@ -375,10 +376,10 @@ function fitGardenContacts(actor,job,t,ground){
     }
 }
 
-// Выбираем точки подошв в позе стоя один раз при загрузке. После смешивания
-// клипов достаточно пересчитать четыре вершины вместо всей сетки модели.
-function animalFootContacts(body,height){
-    const soles=[],v=new THREE.Vector3();
+// Сохраняем подошву, носок и пятку в стойке. На переломе рельефа
+// самой низкой относительно земли может оказаться любая из этих точек.
+function animalFootContacts(body,height,idleWeight){
+    const paws=[],v=new THREE.Vector3(),local=new THREE.Vector3(),inverse=new THREE.Matrix4();
     body.updateMatrixWorld(true);
     body.traverse(mesh=>{
         if(!mesh.isSkinnedMesh)return;
@@ -386,20 +387,106 @@ function animalFootContacts(body,height){
             mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld);
             if(v.y>height*.075)continue;
             const quadrant=(v.x<0?2:0)+(v.z<0?1:0);
-            if(!soles[quadrant]||v.y<soles[quadrant].y)soles[quadrant]={mesh,i,y:v.y};
+            const paw=paws[quadrant]??={points:[]};
+            for(let j=0;j<3;j++){
+                const score=v.y+(j-1)*.62*v.z;
+                if(!paw.points[j]||score<paw.points[j].score)paw.points[j]={mesh,i,score};
+            }
         }
     });
-    return function plantFeet(ground,a){
-        if(!a.grounded||!soles.length||a.mood==='trick')return;
-        body.updateMatrixWorld(true);
-        let correction=-Infinity;
-        for(const sole of soles){
-            if(!sole)continue;
-            sole.mesh.getVertexPosition(sole.i,v).applyMatrix4(sole.mesh.matrixWorld);
-            correction=Math.max(correction,ground(v.x,v.z)-v.y);
+    const feet=paws.filter(Boolean);
+    for(const paw of feet){
+        const {mesh,i}=paw.points[1],attr=mesh.geometry.attributes;
+        paw.center=paw.points[1];
+        paw.points=paw.points.filter((p,j,all)=>all.findIndex(q=>q.i===p.i&&q.mesh===p.mesh)===j);
+        let best=0,bone;
+        for(const get of ['getX','getY','getZ','getW']){
+            const w=attr.skinWeight[get](i);
+            if(w>best){best=w;bone=mesh.skeleton.bones[attr.skinIndex[get](i)];}
         }
-        // Не прижимать зверя к земле в безопорной фазе галопа.
-        const lower=a.anim==='run'?0:-height*.045;
-        body.position.y=a.y+Math.max(lower,Math.min(height*.10,correction));
-    };
+        // У лошади опорная кость выше копыта. У моделей с отдельным
+        // контроллером стопы нет связанной цепочки бедро–колено–лапа.
+        if(bone?.name.includes('_Toe_'))bone=bone.parent;
+        if(bone?.parent?.parent?.isBone&&/LegAnkle|_Foot_|_Hand_/.test(bone.name)){
+            paw.leg=[bone.parent.parent,bone.parent,bone];
+            paw.pose=paw.leg.map(b=>b.quaternion.clone());
+        }
+    }
+    // Длинные хвосты лисы и волка при галопе опускаются ниже крупа.
+    const tail=body.getObjectByName('Tail1'),end=body.getObjectByName('Tail8');
+    const base=new THREE.Vector3(),axis=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
+    const rest=new THREE.Quaternion(),rotation=new THREE.Quaternion();
+    let lifted=false;
+    function restore(){
+        if(lifted){tail.quaternion.copy(rest);lifted=false;}
+        for(const paw of feet)if(paw.applied){
+            for(let j=0;j<3;j++)paw.leg[j].quaternion.copy(paw.pose[j]);
+            paw.applied=false;
+        }
+    }
+    function plantFeet(ground,a,detail=true){
+        if(!a.grounded||!feet.length||a.mood==='trick')return;
+        const standing=detail?idleWeight():0;
+        let correction,lift,low;
+        // В стойке передние и задние лапы могут быть на разном расстоянии
+        // от гребня. Уточняем тангаж по реальным точкам опоры обеих пар.
+        body.rotation.x=a.pitch;
+        for(let pass=0;pass<2;pass++){
+            body.updateMatrixWorld(true);
+            inverse.copy(body.matrixWorld).invert();
+            correction=-Infinity;lift=Infinity;low=Infinity;
+            let front=-Infinity,back=-Infinity,frontZ=0,backZ=0;
+            for(const paw of feet){
+                paw.depth=-Infinity;paw.lift=Infinity;
+                for(const point of paw.points){
+                    if(!detail&&point!==paw.center)continue;
+                    const {mesh,i}=point;
+                    mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld);
+                    const depth=ground(v.x,v.z)-v.y;
+                    local.copy(v).applyMatrix4(inverse);
+                    if(depth>paw.depth){paw.depth=depth;paw.z=local.z;}
+                    paw.lift=Math.min(paw.lift,local.y);
+                }
+                correction=Math.max(correction,paw.depth);
+                lift=Math.min(lift,paw.lift);
+                if(paw.leg&&paw.lift<height*.04)low=Math.min(low,paw.depth);
+                if(paw.z<0&&paw.depth>front){front=paw.depth;frontZ=paw.z;}
+                if(paw.z>0&&paw.depth>back){back=paw.depth;backZ=paw.z;}
+            }
+            if(pass||standing<.02||backZ-frontZ<height*.23||!Number.isFinite(front-back))break;
+            const adjust=clamp((front-back)/(backZ-frontZ),-.17,.17);
+            if(Math.abs(adjust)<.01)break;
+            body.rotation.x+=adjust*.9*standing;
+        }
+        // Сохраняем высоту полёта, заданную галопом. Остальное смещение
+        // делят корпус и согнутые лапы, не растягивая кости.
+        const flight=a.anim==='run'?Math.max(0,lift)*Math.cos(a.pitch)*Math.cos(a.roll):0;
+        const flex=standing*clamp((correction-low-.015)*.68,0,height*.092);
+        const offset=clamp(correction+flight-flex,-height*.14,height*.24);
+        body.position.y=a.y+offset;
+        if(!detail)return;
+        if(tail&&end){
+            end.getWorldPosition(v);
+            const depth=ground(v.x,v.z)+height*.155-v.y;
+            if(depth>0){
+                tail.getWorldPosition(base);
+                axis.subVectors(v,base);axis.y=0;
+                const turn=Math.min(.85,depth/Math.max(.05,axis.length()));
+                axis.cross(up).normalize().applyQuaternion(tail.parent.getWorldQuaternion(rotation).invert());
+                rest.copy(tail.quaternion);lifted=true;
+                tail.quaternion.premultiply(rotation.setFromAxisAngle(axis,turn));
+                tail.updateWorldMatrix(false,true);
+            }
+        }
+        for(const paw of feet){
+            if(!paw.leg||paw.lift>height*.08)continue;
+            const dy=clamp(paw.depth-offset,-height*.05,height*.11);
+            if(Math.abs(dy)<.006||flight>.01)continue;
+            for(let j=0;j<3;j++)paw.pose[j].copy(paw.leg[j].quaternion);
+            paw.applied=true;
+            fitLimb(...paw.leg,v.set(0,dy,0));
+        }
+    }
+    plantFeet.restore=restore;
+    return plantFeet;
 }

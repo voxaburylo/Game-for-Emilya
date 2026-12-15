@@ -95,10 +95,20 @@ function animalPassable(height,x,z,nx,nz,reach,limit,nose=reach){
 // Пока лапы на земле, небольшой спуск не запускает падение каждый кадр.
 function supportAnimal(a,height,yaw,front,side,dt,slopeHeight=height){
     const {x,z}=a,s=Math.sin(yaw),c=Math.cos(yaw);
-    const y=height(x,z),d=Math.hypot(x-a.supportX,z-a.supportZ);
+    const center=height(x,z),d=Math.hypot(x-a.supportX,z-a.supportZ);
     const reset=!Number.isFinite(d)||d>1.2||!Number.isFinite(a.y);
-    const along=(slopeHeight(x+s*front,z+c*front)-slopeHeight(x-s*front,z-c*front))/(2*front);
-    const across=(slopeHeight(x+c*side,z-s*side)-slopeHeight(x-c*side,z+s*side))/(2*side);
+    // На гребне центр выше обеих пар лап, в колее — ниже. Не принимаем
+    // стену или дно обрыва за опору, даже если зверь стоит у самого края.
+    const fore=slopeHeight(x+s*front,z+c*front),rear=slopeHeight(x-s*front,z-c*front);
+    const right=slopeHeight(x+c*side,z-s*side),left=slopeHeight(x-c*side,z+s*side);
+    const lengthOK=Math.max(Math.abs(fore-center),Math.abs(rear-center))<=front*1.15+.035;
+    const widthOK=Math.max(Math.abs(right-center),Math.abs(left-center))<=side*1.15+.035;
+    const along=lengthOK?(fore-rear)/(2*front):0;
+    const across=widthOK?(right-left)/(2*side):0;
+    const bend=(lengthOK?(fore+rear)*.5-center:0)+(widthOK?(left+right)*.5-center:0);
+    // Настил или пол дома уже задаёт уровень опоры независимо от грунта.
+    const deck=slopeHeight!==height&&Math.abs(slopeHeight(x,z)-center)>1e-4;
+    const y=deck?center:center+clamp(bend,-front*.53,front*.68);
     a.supportX=x;a.supportZ=z;
     if(reset||a.y<=y||a.grounded&&a.y-y<=.025+d*1.12){
         a.y=y;a.vy=0;a.grounded=true;
@@ -125,6 +135,27 @@ function createWildlife(world,surface){
     function passable(a,x,z,nx,nz){
         const [front,,limit]=animalStance[a.type];
         return animalPassable(ground,x,z,nx,nz,front,limit,a.spec.body);
+    }
+    // Длина тормозного пути v²/(2a) с запасом на один кадр. На спуске
+    // нужно больше места. Проверка фактического шага остаётся обязательной.
+    function brake(a,dt,distance,grade){
+        const speed=a.velocity;
+        if(dt<=0)return;
+        // После начала торможения не разгоняемся снова между отсчётами.
+        if(a.brakingFor===a.goal&&Math.cos(a.yaw-a.brakeYaw)>.96){
+            a.velocity=Math.max(0,speed-a.decel*dt);
+            return true;
+        }
+        a.brakingFor=null;
+        if(speed<.45)return;
+        const decel=9+clamp(grade,-.8,0)*4;
+        const reach=Math.min(distance,speed*dt+speed*speed/(2*decel));
+        const x=a.x+Math.sin(a.yaw)*reach,z=a.z+Math.cos(a.yaw)*reach;
+        if(!passable(a,a.x,a.z,x,z)){
+            a.brakingFor=a.goal;a.brakeYaw=a.yaw;a.decel=decel;
+            a.velocity=Math.max(0,speed-decel*dt);
+            return true;
+        }
     }
     const trunks=new Map(),noFelled=new Set();
     const key=(x,z)=>Math.floor(x/4)+','+Math.floor(z/4);
@@ -229,7 +260,7 @@ function createWildlife(world,surface){
 
     function random(a){a.seed=a.seed*16807%2147483647;return a.seed/2147483647;}
     function rest(a,blocked=false){
-        a.goal=null;a.velocity=0;
+        a.goal=null;a.velocity=0;a.brakingFor=null;
         a.wait=blocked?1+random(a):a.spec.rest*(.65+1.1*random(a))*(a.intent==='rest'?2+a.lazy*2:1);
         a.mood=!blocked&&(a.intent==='graze'||a.intent!=='rest'&&random(a)<a.spec.browse)?'browse':'idle';
         if(a.intent==='curious'||a.intent==='follow')a.mood='idle';
@@ -545,14 +576,17 @@ function createWildlife(world,surface){
                     const grade=a.grade||0;
                     const speed=(a.mood==='run'?s.run:s.walk)/(Math.hypot(1,grade)+.48*Math.max(0,grade));
                     const desired=Math.min(speed,Math.sqrt(4*d))*Math.max(0,Math.cos(delta));
-                    a.velocity+=(desired-a.velocity)*(1-Math.exp(-dt*4.5));
+                    const previous=a.velocity,braking=brake(a,dt,d,grade);
+                    if(!braking)a.velocity+=(desired-a.velocity)*(1-Math.exp(-dt*4.5));
                     // Finish the turn before accelerating past a close bumper.
                     // Otherwise the first steps of a U-turn walk into the vehicle.
                     if(yielding&&Math.abs(delta)>.32)a.velocity=0;
-                    const step=Math.min(d,a.velocity*dt),x=a.x+Math.sin(a.yaw)*step,z=a.z+Math.cos(a.yaw)*step;
+                    const pace=braking&&!(yielding&&Math.abs(delta)>.32)?(previous+a.velocity)*.5:a.velocity;
+                    const step=Math.min(d,pace*dt),x=a.x+Math.sin(a.yaw)*step,z=a.z+Math.cos(a.yaw)*step;
                     if(a.grounded===false)a.velocity=0;
                     else if(passable(a,a.x,a.z,x,z)&&clear(x,z,a)&&passage(a,a.x,a.z,x,z)&&free(a,x,z,false)){
                         a.x=x;a.z=z;
+                        if(braking&&!a.velocity)rest(a,true);
                     }else rest(a,true);
                 }
             }else if(a.lookAt){
@@ -568,7 +602,7 @@ function createWildlife(world,surface){
             a.lastYaw=a.yaw;
             const turnRate=dt>0?turned/dt:0;
             a.turning=(a.turning||0)+((turnRate>.2?1:0)-(a.turning||0))*Math.min(1,dt*8);
-            const stepping=yielding&&a.goal&&a.velocity<s.walk||
+            const stepping=a.goal&&a.velocity<s.walk&&(yielding||a.turning>.3)||
                 a.turning>.3&&a.mood!=='run'&&a.mood!=='trick'&&a.mood!=='sleep';
             a.anim=stepping?'walk':a.mood;
             const run=a.anim==='run',travel=run||a.anim==='walk';

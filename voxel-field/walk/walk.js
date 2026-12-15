@@ -2209,7 +2209,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             a.actor.body.position.set(a.x,a.y,a.z);
             a.actor.body.rotation.set(a.pitch,a.yaw+Math.PI,a.roll,'YXZ');
             a.actor.play(a.anim||a.mood,a.rate,dt);
-            if((p.x-a.x)**2+(p.z-a.z)**2<36**2)a.actor.plantFeet(floor,a);
+            const rangeSq=(p.x-a.x)**2+(p.z-a.z)**2;
+            if(rangeSq<36**2)a.actor.plantFeet(floor,a,rangeSq<16**2);
             // седло и уздечка видны только у ручной лошади
             if(a.actor.tack===undefined){a.actor.tack=[];a.actor.body.traverse(n=>{if(n.name.startsWith('tack_'))a.actor.tack.push(n);});}
             for(const t of a.actor.tack)t.visible=a.tamed;

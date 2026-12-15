@@ -68,32 +68,71 @@ test('Bear and elk GLBs stay over their collision centre throughout travel clips
         }
     }
 });
-test('Actual skinned foot geometry contacts a combined longitudinal and cross slope',async()=>{
-    const ground=(x,z)=>8+.35*x+.52*z,v=new THREE.Vector3();
+for(const [surface,ground] of [
+    ['combined slope',(x,z)=>8+.35*x+.52*z],
+    ['crest',(x,z)=>8-.58*Math.abs(z)],
+    ['trough',(x,z)=>8+.58*Math.abs(z)]
+])test('Skinned animal geometry contacts the '+surface+' through the gait cycle',async()=>{
+    const v=new THREE.Vector3();
     const stance=vm.runInContext('animalStance',c);
     for(const [type,h] of Object.entries({bear:1.25,deer:1.43,stag:2.2,horse:1.85,wolf:.86,husky:.66,fox:.57})){
         const actor=await load(type,h),a={x:0,z:0};
         c.supportAnimal(a,ground,0,stance[type][0],stance[type][1],.1);
         actor.body.rotation.set(a.pitch,Math.PI,a.roll,'YXZ');
         for(const name of ['idle','walk','run']){
-            let contact=false;
+            let contact=false,flight=false;
             for(let j=0;j<12;j++){
                 actor.body.position.y=a.y;
                 actor.play(name,24,j===0?.9:1/30,j/12);
                 a.anim=name;actor.plantFeet(ground,a);
                 actor.body.updateMatrixWorld(true);
                 let gap=Infinity;
+                const paws=[Infinity,Infinity,Infinity,Infinity];
                 actor.body.traverse(mesh=>{
                     if(!mesh.isSkinnedMesh)return;
                     for(let i=0;i<mesh.geometry.attributes.position.count;i++){
                         mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld);
-                        gap=Math.min(gap,v.y-ground(v.x,v.z));
+                        const above=v.y-ground(v.x,v.z);
+                        gap=Math.min(gap,above);
+                        if(name==='idle'){
+                            const q=(v.x<0?2:0)+(v.z<0?1:0);
+                            paws[q]=Math.min(paws[q],above);
+                        }
                     }
                 });
                 assert.ok(gap>-.045 && (name==='run'||gap<.04),type+' '+name+' gap='+gap);
+                if(name==='idle')assert.ok(Math.max(...paws)<.07,type+' standing gaps '+paws);
                 if(gap<.04)contact=true;
+                if(gap>.06)flight=true;
             }
             assert.ok(contact,type+' '+name+' needs a support phase');
+            if(name==='run'&&type==='bear')assert.ok(flight,'gallop should have a flight phase');
         }
     }
+});
+test('Braking before a fresh drop is progressive and uses more distance downhill',()=>{
+    function stop(fps,slope){
+        const {bear,tick}=chase((x,z)=>12+slope*z-(z>=3?2:0));
+        let startedAt,steps=0;
+        for(let i=0;i<fps*2 && bear.goal;i++){
+            const before=bear.velocity;
+            tick(1/fps);
+            if(bear.brakingFor)startedAt??=bear.z;
+            if(startedAt!=null){
+                assert.ok(bear.velocity<=before+1e-8);
+                assert.ok((before-bear.velocity)*fps<=9.01);
+                steps++;
+            }
+        }
+        assert.ok(steps>=fps*.3 && bear.velocity===0 && bear.z<2.59);
+        return bear.z-startedAt;
+    }
+    for(const fps of [15,30,60])assert.ok(stop(fps,-.3)>stop(fps,0));
+});
+test('A high ledge does not pitch a stationary bear into the drop or lift a pet through a deck',()=>{
+    const bear={x:0,z:0},cat={x:0,z:0};
+    c.supportAnimal(bear,(x,z)=>z>.3?5:9,0,.42,.21,1/30);
+    assert.ok(bear.pitch===0&&bear.y===9&&bear.grounded);
+    c.supportAnimal(cat,()=>9,0,.2,.08,1/30,()=>8.94);
+    assert.equal(cat.y,9);
 });
