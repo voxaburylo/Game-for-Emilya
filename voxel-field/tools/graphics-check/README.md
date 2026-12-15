@@ -116,3 +116,23 @@ python3 voxel-field/tools/graphics-check/capture.py /tmp/details-gl1 --device ph
 node voxel-field/tools/forest-normals.js
 python3 voxel-field/tools/rock-surface.py
 ```
+
+### Огород и лейка
+
+Для проверки используйте чистые профили Chromium с локальной тестовой грядкой.
+Сценарий загружает 19 посадок, переводит графику из Eco в Auto, меняет ракурс,
+запускает полив томата, нажимает на значок спелой малины и открывает рюкзак.
+Затем он переводит игровое время вперёд, проверяет высыхание и повторное
+созревание ягод. На телефоне проверяет также поворот экрана и возврат.
+Запросы за пределы локального сервера, API и WebSocket заблокированы.
+
+```sh
+python3 voxel-field/tools/graphics-check/garden.py /tmp/garden-old --baseline --root /path/to/old/voxel-field
+python3 voxel-field/tools/graphics-check/garden.py /tmp/garden
+python3 voxel-field/tools/graphics-check/garden.py /tmp/garden-gl1 --device phone2 --webgl1
+```
+
+Сравнивайте одноимённые PNG при совпадающих камере, режиме и размере буфера из JSON.
+На снимках скрыты панели, кроме значков урожая. Между снимками симуляция идёт
+с фиксированным шагом, отрисовка промежуточных кадров пропущена. Этот сценарий
+не измеряет FPS. Параметр `--baseline` отключает проверки нового вида и размера.

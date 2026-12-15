@@ -301,7 +301,47 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     }
 
     // ---------- реквизит ----------
+    // Середина задней ручки и сетка распылителя в координатах watering-can.glb.
+    const canHandle=new THREE.Vector3(0,.082,-.173),canTip=new THREE.Vector3(0,.177,.2645);
+    let canModel;
+    function wateringCan(){
+        if(canModel)return canModel;
+        // Наклоняем вокруг ручки. При диаметре бака 29 см длина лейки с носиком 68 см.
+        const g=canModel=new THREE.Group();
+        g.scale.setScalar(1.5);
+        g.userData.tip=canTip.clone().sub(canHandle);
+        new THREE.GLTFLoader().loadAsync('market/watering-can.glb').then(({scene:model})=>{
+            model.position.sub(canHandle);
+            model.traverse(m=>{
+                if(!m.isMesh)return;
+                m.castShadow=m.receiveShadow=true;
+                m.material.metalness=.45; // оцинкованный бак виден и без карты отражений
+            });
+            if(g.children.length){
+                g.children[0].material.dispose();
+                for(const part of g.children)part.geometry.dispose();
+                g.clear();
+            }
+            g.add(model);
+        }).catch(()=>{if(!g.children.length)simpleCan(g);});
+        return g;
+    }
+    // Когда до грядки идти не нужно, первая струя может опередить загрузку GLB.
+    function simpleCan(g){
+        const metal=new THREE.MeshStandardMaterial({color:0x94adb0,metalness:.3,roughness:.5});
+        const part=(geometry,y,z,tilt=0)=>{
+            const mesh=new THREE.Mesh(geometry,metal);
+            mesh.position.set(0,y,z).sub(canHandle);mesh.rotation.x=tilt;g.add(mesh);
+            return mesh;
+        };
+        part(new THREE.CylinderGeometry(.075,.095,.16,24),.08,0);
+        const loop=part(new THREE.TorusGeometry(.09,.006,6,24),canHandle.y,canHandle.z+.09);
+        loop.rotation.y=Math.PI/2;loop.scale.y=.7;
+        part(new THREE.CylinderGeometry(.011,.023,.225,12),.092,.16,.89);
+        part(new THREE.CylinderGeometry(.03,.011,.035,16),canTip.y-.011,canTip.z-.0135,.89);
+    }
     function makeProp(kind){
+        if(kind==='can')return wateringCan();
         const m=(c,o={})=>new THREE.MeshStandardMaterial({color:c,roughness:.6,...o});
         const g=new THREE.Group();
         if(kind==='book'){
@@ -317,15 +357,6 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             g.add(pan);const fish=new THREE.Mesh(new THREE.SphereGeometry(.07,14,8),m(0xb8743a));fish.scale.set(1.5,.3,.7);g.add(fish);
             const handle=new THREE.Mesh(new THREE.BoxGeometry(.2,.015,.03),m(0x1d1d1d));handle.position.x=.22;g.add(handle);
         }
-        if(kind==='can'){
-            // Лейка Poly Haven (market/watering-can.glb); носик смотрит вперёд (+Z).
-            canModel=canModel||new THREE.GLTFLoader().loadAsync('market/watering-can.glb').then(gl=>{
-                const o=gl.scene,b=new THREE.Box3().setFromObject(o),sz=b.getSize(new THREE.Vector3()),k=.34/Math.max(sz.x,sz.z);
-                const c=b.getCenter(new THREE.Vector3());o.position.set(-c.x,-b.min.y,-c.z);
-                const w=new THREE.Group();w.add(o);w.scale.setScalar(k);w.rotation.y=canTurn;return w;}).catch(()=>null);
-            canModel.then(w=>{if(w)g.add(w.clone());});
-            g.userData.tip=new THREE.Vector3(0,.16,.2);
-        }
         if(kind==='flowers'){
             const stem=m(0x4f7a32);
             for(let i=0;i<7;i++){
@@ -337,12 +368,14 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         }
         return g;
     }
-    let canModel=null;const canTurn=0;
-    const drops=[];
-    function sprinkle(from,dt){
+    const drops=[],tip=new THREE.Vector3(),flow=new THREE.Vector3();
+    function sprinkle(can,dt){
+        can.updateMatrix();
+        tip.copy(can.userData.tip).applyMatrix4(can.matrix);
+        flow.set(0,.63,.78).applyQuaternion(can.quaternion).multiplyScalar(.32);
         for(let n=0;n<Math.ceil(dt*60);n++){
-            const d=new THREE.Mesh(dropGeo,dropMat);d.position.copy(from);
-            d.userData.v=new THREE.Vector3((Math.random()-.5)*.25,-.2,(Math.random()-.5)*.25);d.userData.age=0;
+            const d=new THREE.Mesh(dropGeo,dropMat);d.position.copy(tip);
+            d.userData.v=new THREE.Vector3((Math.random()-.5)*.25,0,(Math.random()-.5)*.25).add(flow);d.userData.age=0;
             resident.parent.add(d);drops.push(d);
         }
     }
@@ -426,6 +459,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         cancel(true);
         const spot=o.spot;if(!spot)return;
         plan={kind,item,...o,spot};
+        if(o.prop==='can')wateringCan(); // загружаем уже по дороге
         const target=walkTo(o.approach);plan.target=target;
     }
     function emit(kind,item,phase,seconds){
@@ -542,19 +576,35 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         o.lookAt(headP);o.rotateX(-.35);
         o.visible=act.k>.6&&!act.leaving;
     }
-    const tip=new THREE.Vector3();
-    function holdInHand(){
+    const axis=new THREE.Vector3(),approach=new THREE.Vector3(),elbow=new THREE.Vector3();
+    function holdInHand(dt){
         const j=person.joints||{},o=act.propObj;
         if(!j.handr){o.visible=false;return;}
-        resident.updateMatrixWorld(true);j.handr.getWorldPosition(o.position);
-        o.rotation.set(0,act.spot.yaw+Math.PI,0);
+        resident.updateMatrixWorld(true);
         if(act.prop==='can'){
-            const pour=Math.min(1,act.t/.6)*(act.leaving?0:1);o.position.y-=.12;o.rotateX(.55*pour);
+            const pour=THREE.MathUtils.smoothstep(act.k,.25,.95);
+            // Поднять правую руку и направить носик к середине грядки.
+            o.rotation.set(.93*pour,resident.rotation.y+Math.PI+.44,0,'YXZ');
+            const hand=person.grip?.r;
+            if(hand){
+                const weight=THREE.MathUtils.smoothstep(act.k,0,.8);
+                resident.localToWorld(tmp.set(.26,1.02,-.28).multiplyScalar(person.height/1.76));
+                axis.set(0,1,0).applyQuaternion(o.quaternion);
+                approach.set(.25,0,1).applyQuaternion(o.quaternion);
+                elbow.set(.6,-1,.6).applyQuaternion(resident.quaternion);
+                hand.reach(tmp,axis,approach,elbow,weight);
+                hand.close(weight,true);
+                hand.point(o.position);
+            }else (j.rodgripr||j.handr).getWorldPosition(o.position);
             o.visible=act.k>.3;
-            if(pour>.9&&act.t<act.seconds-.2){tip.copy(o.userData.tip);o.localToWorld(tip);sprinkle(tip,lastDt);}
-        }else{o.position.y-=.05;o.visible=true;}
+            if(o.visible&&!o.children.length)simpleCan(o);
+            if(pour>.9&&act.t<act.seconds-.2)sprinkle(o,dt);
+        }else{
+            j.handr.getWorldPosition(o.position);
+            o.rotation.set(0,act.spot.yaw+Math.PI,0);
+            o.position.y-=.05;o.visible=true;
+        }
     }
-    let lastDt=0;
     // Вызывается вместо обычной анимации, пока житель занят предметом.
     function pose(dt){
         if(!act)return false;
@@ -582,7 +632,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             p.y=act.from.y;
         }
         if(act.held&&act.propObj)holdProp();
-        if(act.inHand&&act.propObj){lastDt=dt;holdInHand();}
+        if(act.inHand&&act.propObj)holdInHand(dt);
         return true;
     }
     // Полить грядки по очереди: подойти к каждой, полить из лейки.

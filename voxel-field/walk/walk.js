@@ -361,7 +361,7 @@ async function mapWalk(world,earth,poses) {
     }
     const harvestIcons={};
     for(const crop of Object.keys(gardenCrops)){
-        const image=new Image();image.src='models/harvest-'+crop+'.png';harvestIcons[crop]=image;
+        const image=new Image();image.src=harvestImage(crop);harvestIcons[crop]=image;
     }
     let mapScale=10.5,scale=mapScale,fishScale=17,mapAngle=0;
     const followCamera=walkingCamera();

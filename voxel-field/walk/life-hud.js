@@ -41,6 +41,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     find('hero-name').textContent=heroCard?.name||names[hero];find('hero-face').src=heroCard?.portrait||(typeof ResidentChoice!=='undefined'&&ResidentChoice.portrait(hero))||(typeof ResidentFace!=='undefined'&&ResidentFace.portrait(hero))||'models/'+hero+'-portrait.jpg';
     let areaSeeds=false,cell=null,lastSecond=-1,lastRevision=-1,refreshMarkers=0;
     const pins=new Map();
+    let visibleBeds=[];
     function close(){
         panel.hidden=true;cell=null;areaSeeds=false;
     }
@@ -361,18 +362,33 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             refreshMarkers=time+1200;
             const nearest=[...earth.beds.values()].filter(b=>b.covered&&earth.growth(b)>=1&&Math.hypot(b.x-position.x,b.z-position.z)<40)
                 .sort((a,b)=>Math.hypot(a.x-position.x,a.z-position.z)-Math.hypot(b.x-position.x,b.z-position.z)).slice(0,8);
+            visibleBeds=nearest;
             const keep=new Set(nearest);
             for(const [b,el] of pins)if(!keep.has(b)){el.remove();pins.delete(b);}
             for(const b of nearest)if(!pins.has(b)){
-                const el=document.createElement('button');el.className='harvest-pin';const image=document.createElement('img');image.src='models/harvest-'+b.crop+'.png';image.alt='';
+                const el=document.createElement('button');el.className='harvest-pin';const image=document.createElement('img');image.src=harvestImage(b.crop);image.alt='';
                 el.append(image);
                 el.setAttribute('aria-label','Сбор урожая · '+gardenCrops[b.crop].name);
                 el.onclick=()=>{close();garden.startAt(b,'harvest');};find('harvest-pins').append(el);pins.set(b,el);
             }
         }
-        for(const [b,el] of pins){
-            const point=project(b);el.hidden=!point;
-            if(point){el.style.left=point.x+'px';el.style.top=point.y+'px';}
+        // A small fruit, but a full 42px touch target. At a distance the
+        // nearest bed keeps the shortcut. Each bed still has its own menu.
+        const placed=[];
+        // Keep nearby fruit off the resident's face, hand and watering can.
+        // Use the projected height so the clearance follows zoom and tilt.
+        const head=visibleBeds.length&&Number.isFinite(position.y)&&project(position,1.9);
+        const feet=head&&project(position,.1);
+        const clearance=feet?Math.max(14,Math.abs(feet.y-head.y)*.21):0;
+        for(const b of visibleBeds){
+            const el=pins.get(b),point=project(b);
+            const onHero=feet&&point&&Math.abs(point.x-head.x)<clearance+15&&
+                point.y>head.y&&point.y<feet.y+36;
+            el.hidden=!point||onHero||point.x<21||point.x>innerWidth-21||point.y<42||point.y>innerHeight||
+                placed.some(p=>Math.abs(p.x-point.x)<43&&Math.abs(p.y-point.y)<43);
+            if(el.hidden)continue;
+            placed.push(point);
+            el.style.left=point.x+'px';el.style.top=point.y+'px';
         }
         lastSecond=sec;lastRevision=earth.revision;
     }
