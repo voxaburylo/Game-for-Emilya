@@ -78,6 +78,15 @@ function createCollision(){
         return !hits(shapes,x,z,BODY+.015)&&clearLine(shapes,x,z,tx,tz,.065);
     }
 
+    // Луч для уже выбранной стойки. Сама мебель, к которой тянутся
+    // (или на которой сидят), не должна заслонять собственную точку хвата.
+    function clearInteraction(x,z,tx,tz,targets=[]){
+        const pad=.8;
+        const shapes=gather(Math.min(x,tx)-pad,Math.min(z,tz)-pad,Math.max(x,tx)+pad,Math.max(z,tz)+pad);
+        const blockers=shapes.filter(s=>s.tag!=='furniture'||!targets.some(t=>t&&t.x===s.x&&t.z===s.z));
+        return clearLine(blockers,x,z,tx,tz,.055);
+    }
+
     // ---------- обход по нажатию ----------
     // Сетка 0,25 м вокруг пути; клетка занята, если персонаж в ней задевает фигуру.
     const CELL=.25;
@@ -149,5 +158,5 @@ function createCollision(){
         }
         return out;
     }
-    return {add,gather,move,free,clearReach,route,body:BODY,shapes:gather};
+    return {add,gather,move,free,clearReach,clearInteraction,route,body:BODY,shapes:gather};
 }

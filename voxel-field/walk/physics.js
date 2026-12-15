@@ -11,20 +11,34 @@ function createBodyPhysics({floor,steps}){
     const GRAVITY=9.8;
     let vy=0,falling=false,fell=0,recover=0,climb=null,lastX=null,lastZ=null;
 
-    // Ступеньки у дома: 4 ступени вдоль своей длины, растянуты по высоте до пола.
-    function stepHeight(x,z){
-        let best=-Infinity;
+    // Короткое крыльцо масштабируется вместе с фундаментом. У длинной
+    // лестницы учитываем только проступи, а не рамку вместе с поручнем.
+    function tread(x,z){
+        let best=null;
         for(const o of steps()){
-            const c=Math.cos(o.rot||0),s=Math.sin(o.rot||0),dx=x-o.x,dz=z-o.z;
-            const lx=dx*c-dz*s,lz=dx*s+dz*c,hw=(o.size.x||1.2)/2,run=o.size.z||1.2;
-            if(Math.abs(lx)>hw+.05||Math.abs(lz)>run/2+.02)continue;
-            const i=Math.min(3,Math.max(0,Math.floor((lz+run/2)/(run/4))));
-            best=Math.max(best,o.y+(i+1)/4*(o.sy||1));
+            const dx=x-o.x,dz=z-o.z;
+            if(Math.abs(dx)>2||Math.abs(dz)>2)continue;
+            const c=Math.cos(o.rot||0),s=Math.sin(o.rot||0);
+            const lx=dx*c-dz*s,lz=dx*s+dz*c;
+            const flight=o.obj?.children[0]?.userData.flight;
+            const count=flight?.count||4,run=flight?.run||o.size.z||1.2,width=flight?.width||o.size.x||1.2;
+            if(Math.abs(lx)>width/2+.02||Math.abs(lz)>run/2+.002)continue;
+            const depth=run/count,rise=(flight?.height||1)*(o.sy||1)/count;
+            const distance=Math.max(0,Math.min(run,lz+run/2)),index=Math.min(count-1,Math.floor(distance/depth));
+            const y=o.y+(index+1)*rise;
+            if(!best||y>best.y)best={index,count,depth,rise,y,dx:s,dz:c,along:distance-index*depth};
         }
         return best;
     }
-    function support(x,z){return Math.max(floor(x,z),stepHeight(x,z));}
+    function support(x,z){return Math.max(floor(x,z),tread(x,z)?.y??-Infinity);}
 
+    // При почти поперечном движении не замедляем человека вдоль площадки.
+    function strideLimit(x,z,dx,dz){
+        const step=tread(x,z)||tread(x+dx*.34,z+dz*.34);
+        if(!step)return Infinity;
+        const along=dx*step.dx+dz*step.dz;
+        return Math.abs(along)<.12?Infinity:step.depth*(along<0?2:2.3)/Math.abs(along);
+    }
     function reach(fromX,fromZ,toX,toZ,y){
         // сравниваем с тем, на чём стоим сейчас: подъём в гору не считается «краем»
         return support(toX,toZ)>Math.max(y,support(fromX,fromZ))+STEP?'climb':'walk';
@@ -51,7 +65,8 @@ function createBodyPhysics({floor,steps}){
         }
         const ground=support(p.x,p.z);
         // На бегу вниз по склону земля уходит быстрее, чем за кадр: это не падение.
-        const follow=.15+Math.min(.6,(moving||0)*dt*1.6);
+        const stair=tread(p.x,p.z)||tread(lastX,lastZ);
+        const follow=Math.max(.15+Math.min(.6,(moving||0)*dt*1.6),stair?Math.min(STEP,stair.rise+.015):0);
         if(p.y<ground){
             // Ниже опоры: пологий подъём — сразу, ступенька — плавно за доли секунды.
             const gap=ground-p.y;
@@ -75,7 +90,7 @@ function createBodyPhysics({floor,steps}){
         }
     }
     function state(){return {climbing:!!climb,falling,recover};}
-    return {support,reach,startClimb,update,
+    return {support,tread,strideLimit,get climbPhase(){return climb?Math.min(1,climb.t/climb.dur):0;},reach,startClimb,update,
         get climbing(){return !!climb;},get falling(){return falling;},
         // множитель скорости: после приземления ноги «пружинят»
         get pace(){return climb?0:recover>0?.35:1;},

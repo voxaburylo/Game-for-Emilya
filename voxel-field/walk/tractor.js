@@ -316,7 +316,7 @@ function farmDriverGrip(THREE){
     const point=new THREE.Vector3(),axis=point.clone(),approach=point.clone(),pole=point.clone();
     // Use the visible rim as the parent frame, including steering, pitch
     // and roll. There is no second angle to drift out of sync with the wheel.
-    return (person,chassis)=>{
+    return (person,chassis,weight=1)=>{
         const wheel=chassis.userData.rim;
         if(!wheel||!person.grip)return;
         wheel.updateWorldMatrix(true,false);
@@ -331,8 +331,8 @@ function farmDriverGrip(THREE){
             axis.set(-sign*s,c*up,c*forward).transformDirection(wheel.matrixWorld);
             approach.set(-sign*(child?1.3:.48),-forward,up).transformDirection(chassis.matrixWorld);
             pole.set(sign*(child?1.85:.65),-1,-.5).transformDirection(chassis.matrixWorld);
-            person.grip[side].reach(point,axis,approach,pole);
-            person.grip[side].close();
+            person.grip[side].reach(point,axis,approach,pole,weight);
+            person.grip[side].close(weight);
         }
     };
 }
@@ -475,7 +475,7 @@ function vehicleSpeed(v,dt,{grade,throttle,want,pull,load,softness,drag,lowGear,
     return dir*Math.max(0,Math.min(Math.max(cap,speed-4*dt),speed+dt*change))||0;
 }
 
-function createTractor(THREE,scene,{ground,collision,resetInput=()=>{},blocked=()=>false,litter,shadeMaterial,limit,message,react,coins,pay,earth,smash,hitWall,animals=[],hens,roadSplash}){
+function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},blocked=()=>false,litter,shadeMaterial,limit,message,react,coins,pay,earth,smash,hitWall,animals=[],hens,roadSplash}){
     const R=tractorRules,storage='riverside.walk.tractor.v1';
     const wet=(x,z)=>ground(x,z)<(typeof riverLevel==='number'?riverLevel:4.38)+.12;
     // Размеры. Настоящий David Brown 25D совсем маленький (2,9 м), рядом с жителем он смотрелся
@@ -828,11 +828,11 @@ function createTractor(THREE,scene,{ground,collision,resetInput=()=>{},blocked=(
                 available:()=>st.trailer.owned&&!st.load.length,name:'Прицеп'}]});
     // ---------- столкновения: стоящие трактор и прицеп твёрдые ----------
     let driving=false,wasPaused=false;
-    let checkingTrailer=false;
+    let checkingTrailer=false,checkingCab=false;
     collision?.add((x0,z0,x1,z1,out)=>{
         // За рулём сам трактор (и прицепленный прицеп) себе не мешает, а отцепленный прицеп — твёрдый.
         const list=[];
-        for(const k in bodies)if(!driving||bodies[k]!==tractor)list.push([st[k],machines[k].len,machines[k].width]);
+        for(const k in bodies)if(!(driving||checkingCab)||bodies[k]!==tractor)list.push([st[k],machines[k].len,machines[k].width]);
         if(!checkingTrailer&&(!driving||!towing()))list.push([st.trailer,P.len,P.width]);
         for(const [o,l,w] of list){
             if(o.x+3<x0||o.x-3>x1||o.z+3<z0||o.z-3>z1)continue;
@@ -1464,7 +1464,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(Math.abs(car.v)>.2){driverNotice('Остановись','Останови машину перед пересадкой.');return;}
         const next=T.tipper?'jcb':'tipper';
         rear.close();shiftRange(false);suspendDriving();finishTracks();engine.stop();driving=false;
-        enter(next);
+        enter(next,true);
         if(next==='jcb')toggleRear();
         save();
     }
@@ -1695,9 +1695,44 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(!machines[k]||driving)return;
         st.drive=k;cur=st[k];T=machines[k];tractor=bodies[k];
     }
-    function enter(k=st.drive){
-        if(driving)return;select(k);
+    let approach=null;
+    // Исключаем из проверки доступа только корпус выбранной машины.
+    // Стены, ограды, соседняя техника и мебель остаются препятствиями.
+    function cabReach(p){
+        if(!collision?.clearReach)return true;
+        const seat=fwd(cur.yaw,T.seat.z);
+        checkingCab=true;
+        try{return collision.clearReach(p.x,p.z,cur.x+seat.x,cur.z+seat.z);}
+        finally{checkingCab=false;}
+    }
+    function approachCab(k){
+        const p=resident.position,along=fwd(cur.yaw,T.seat.z);
+        const candidates=[];
+        for(const sign of [-1,1]){
+            const off=side(cur.yaw,sign*(T.width*.5+.55));
+            const x=cur.x+along.x+off.x,z=cur.z+along.z+off.z;
+            if(Math.abs(x)>limit||Math.abs(z)>limit||wet(x,z)||!cabReach({x,z}))continue;
+            candidates.push({x,z,sign,d:Math.hypot(x-p.x,z-p.z)});
+        }
+        const door=candidates.sort((a,b)=>a.d-b.d)[0];
+        if(!door){message('Нет прохода к кабине. Освободи место сбоку.');return false;}
+        if(door.d>.24){
+            const active=api.walkTo?.(door.x,door.z);
+            if(typeof active==='function')approach={...door,k,active};
+            return false;
+        }
+        if(!cabReach(p)||Math.abs(p.y-ground(p.x,p.z))>.35){
+            message('Подойди к подножке с земли.');return false;
+        }
+        boarding.begin('cab',false,door.sign);
+        return true;
+    }
+    function enter(k=st.drive,transfer=false){
+        if(driving||!machines[k])return;
+        approach=null;select(k);
         if(!cur.owned)return;
+        if(transfer)boarding?.cancel();
+        else if(boarding&&resident&&!approachCab(k))return;
         document.activeElement?.blur?.();   // чтобы Пробел не нажимал кнопку, которая была в фокусе
         resetInput();respond=driverResponse();
         driving=true;car.grade=null;scraping=0;car.steep=0;car.v=car.steer=car.shiftWait=noticeTime=0;document.body.classList.add('driving');releasePedals();showControls();
@@ -1719,9 +1754,14 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             const x=o.x+s.x,z=o.z+s.z;
             // Во время езды оба корпуса исключены из collision.free.
             if(Math.abs(x)>limit||Math.abs(z)>limit||wet(x,z)||animalGap(body,x,z,.3)<0||tow&&animalGap(tow,x,z,.3)<0)continue;
-            if(!collision||collision.free(x,z,.3)){exitAt={x,z};break;}
+            if((!collision||collision.free(x,z,.3))&&(!boarding||cabReach({x,z}))){exitAt={x,z};break;}
         }
         if(!exitAt){driverNotice('Нет места','Здесь негде слезть. Отъедь на свободное место.');return;}
+        if(boarding&&resident){
+            const lateral=side(o.yaw,1);
+            const sign=(exitAt.x-o.x)*lateral.x+(exitAt.z-o.z)*lateral.z;
+            boarding.begin('cab',true,sign<0?-1:1);
+        }
         resetInput();rear.close();blade?.stop(cur);
         finishTracks();
         shiftRange(false);driving=false;car.v=0;document.body.classList.remove('driving');engine.stop();releasePedals();showControls();
@@ -1990,6 +2030,11 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     let grabTold=0,steerIdle=0,steerTold=false,saveClock=0;
     function update(dt,res,input){
         resident=res;
+        if(approach){
+            const a=approach;
+            if(!res||vehicleBlocked()||(!a.active()&&!near(res.position,a,.035)))approach=null;
+            else if(near(res.position,a,.24))enter(a.k);
+        }
         clock+=dt;
         let moved={dx:0,dz:0},advanced=false;
         if(driving){
@@ -1997,7 +2042,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             const paused=vehicleBlocked();
             if(paused&&!wasPaused)suspendDriving();
             wasPaused=paused;
-            const locked=rear.active||haul?.busy||paused;
+            const locked=rear.active||haul?.busy||paused||boarding?.state?.kind==='cab';
             waitingForAnimal=false;
             if(locked)car.v=car.steer=car.accel=car.yawRate=car.shiftWait=0;
             const reverse=pedals.reverse||input.forward<0;
@@ -2088,7 +2133,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(o===sign||machines[k]&&!st[k].owned||!st.trailer.owned&&o===trailer){openShop();return true;}
         if(machines[k]){
             const v=st[k],m=machines[k];
-            if(p&&near(p,v,m.len/2+1.8)){enter(k);return true;}
+            if(p&&(boarding||near(p,v,m.len/2+1.8))){enter(k);return true;}
             const off=side(v.yaw,-(m.width/2+.7));
             api.walkTo?.(v.x+off.x,v.z+off.z);
             message('Подойди ближе и нажми «Сесть в '+m.name+'».');return true;
@@ -2103,7 +2148,10 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         // Не тянем ладони к переднему рулю через спину.
         const turn=T.loader?armView:0;
         s.yaw-=Math.PI*turn;
-        poseTractorDriver(person,s,respond(s,dt),dt,()=>{if(turn<.01)grip(person,tractor);});
+        poseTractorDriver(person,s,respond(s,dt),dt,()=>{
+            const contact=boarding?.state?.kind==='cab'?boarding.blend(dt):1;
+            if(turn<.01)grip(person,tractor,contact);
+        });
     }
     api={update,seat,animalHazard,poseDriver,tap,enter,exit,openShop,
         get trailerView(){

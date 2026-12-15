@@ -1446,12 +1446,12 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         let best=Infinity;lookFound=false;
         for(const o of (window.riversidePeople?.()||[])){
             const d=Math.hypot(o.x-p.x,o.z-p.z);
-            if(d<7&&d<best){best=d;lookPoint.set(o.x,floor(o.x,o.z)+1.55,o.z);lookFound=true;}
+            if(d<7&&d<best&&collision.clearInteraction(p.x,p.z,o.x,o.z)){best=d;lookPoint.set(o.x,floor(o.x,o.z)+1.55,o.z);lookFound=true;}
         }
         for(const a of animals){
             if(!a.actor||a.sleeping)continue;
             const d=Math.hypot(a.x-p.x,a.z-p.z);
-            if(d<6&&d+1.5<best){best=d+1.5;lookPoint.set(a.x,(a.y??floor(a.x,a.z))+.7,a.z);lookFound=true;}
+            if(d<6&&d+1.5<best&&collision.clearInteraction(p.x,p.z,a.x,a.z)){best=d+1.5;lookPoint.set(a.x,(a.y??floor(a.x,a.z))+.7,a.z);lookFound=true;}
         }
     }
     const joints=person.joints;
@@ -1493,8 +1493,15 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     },person.react);
     createQuests(earth,{showPage:p=>garden.showPage(p)});
     globalThis.Mood?.start(earth,{hero:ResidentChoice.selected,react:person.react});
+    const pickupRoute=createPickupRoute({collision,ground,current:()=>target,
+        walkTo:p=>{
+            if(p){fishing.interrupt();garden.cancel();acts.cancel();}
+            target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;
+            if(!p)motionState.stop();
+            return target;
+        },message:t=>{hint.textContent=t;hint.hidden=!t;}});
     const berries=templates.has('wild_berry')?createWildBerries(THREE,{mesh:templates.get('wild_berry'),entries:groups.get('wild_berry'),earth,
-        walkTo:p=>{fishing.interrupt();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();},
+        pickupRoute,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react}):{tap:()=>false,update(){},cancel(){},picking:null};
     const focusRing=new THREE.Mesh(new THREE.RingGeometry(.45,.50,40),
         new THREE.MeshBasicMaterial({color:0xbaf5cf,side:THREE.DoubleSide,transparent:true,opacity:.88,depthWrite:false}));
@@ -1555,7 +1562,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const farm=createFarm(THREE,scene,{earth,ground,closeCatalog:()=>garden.closeCatalog(),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Домашние питомцы: кошка и собака живут в доме (pets.js).
-    const pets=typeof createPets==='function'?createPets(THREE,scene,{earth,floor,ground,furniture,
+    const pets=typeof createPets==='function'?createPets(THREE,scene,{earth,floor,ground,furniture,acts,person,
         get collision(){return collision;},message:t=>{hint.textContent=t;hint.hidden=!t;},hero:()=>resident.position}):null;
     // The «Предметы» button doubles as «Готово» while furniture or paint panels are open.
     const designButton=document.querySelector('#design'),panelOpen=()=>furnitureOpen()||decor.active;
@@ -1824,16 +1831,16 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     globalThis.cityServices={services,clinic,police,appliances};   // для проверки и для других частей игры
     // Мусор у дорог и в лесу, урны города и свалка за городом (litter.js).
     const litter=createLitter(THREE,scene,{earth,ground,field,city,collision,
-        walkTo:p=>{fishing.interrupt();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();},
+        pickupRoute,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     // Грибы на «Грибной горе» (mushrooms.js).
     const mushrooms=createMushrooms(THREE,scene,{field,earth,
-        walkTo:p=>{fishing.interrupt();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();},
+        pickupRoute,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     globalThis.walkMushrooms=mushrooms;   // для проверки
     // Трактор и прицеп: покупка у «Сельхозтехника», езда, вывоз мусора на свалку (tractor.js).
     const drivingBlocked=()=>!camPanel.hidden||!!document.querySelector('dialog[open],#hero-panel:not([hidden]),#goals-panel:not([hidden]),#life-menu[open]');
-    const tractor=createTractor(THREE,scene,{resetInput:stopInput,blocked:drivingBlocked,ground,roadSplash:city.roadSplash,collision,litter,shadeMaterial,limit:field.limit,animals,hens:()=>farm.hens,
+    const tractor=createTractor(THREE,scene,{boarding:ride.boarding,resetInput:stopInput,blocked:drivingBlocked,ground,roadSplash:city.roadSplash,collision,litter,shadeMaterial,limit:field.limit,animals,hens:()=>farm.hens,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         coins:()=>earth.family.coins,pay:n=>earth.pay(n),earth,
         hitWall:(contacts,height,mass,dx,dz,speed)=>{
@@ -1849,7 +1856,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             return damage;
         }});
     tractor.camera=camera;   // значки «сесть/выйти» висят у самой машины
-    tractor.walkTo=(x,z)=>{fishing.interrupt();target=new THREE.Vector3(x,ground(x,z),z);};
+    tractor.walkTo=(x,z)=>{fishing.interrupt();const spot=target=new THREE.Vector3(x,ground(x,z),z);return ()=>target===spot;};
     tractor.onExit=spot=>{
         if(!spot)return;
         const p=resident.position;p.set(spot.x,floor(spot.x,spot.z),spot.z);
@@ -1894,7 +1901,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             return moved(earth.wallMove(x0,z0,x1,z1),x1,z1)||moved(farm.blockMove(x0,z0,x1,z1),x1,z1)||moved(estate.blockMove(x0,z0,x1,z1),x1,z1);
         }
     });
-    const care=createAnimalCare({wildlife,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},
+    const care=createAnimalCare({wildlife,earth,acts,collision,person,message:t=>{hint.textContent=t;hint.hidden=!t;},
         point(a){
             const h=heights[a.type];
             return {x:a.x+Math.sin(a.yaw)*h*.15,y:(a.y??floor(a.x,a.z))+h*.55,z:a.z+Math.cos(a.yaw)*h*.15,r:Math.max(.55,a.spec.body+.35)};
@@ -2163,6 +2170,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
     const body=createBodyPhysics({floor,steps:()=>furniture.steps?.()||[]});
     const gait=createResidentGait(person,body);
+    const stepStyle={tired:0,softness:0};
+    const doorContact=createDoorContact(THREE,person,collision);
     globalThis.walkBody=body;
     function frame(now) {
         // The browser flags loss before it dispatches webglcontextlost.
@@ -2170,6 +2179,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         // Physics caps its integration step. Measure rendering with the real interval.
         const frameTime=last?(now-last)/1000:0;
         const dt=clamp(frameTime,0,.15);last=now;elapsed+=dt;fieldWind.update(elapsed);
+        if(typeof AnimLayers!=='undefined')AnimLayers.environment(graphics.mode,resident.position,fieldWind);
         syncPanelButton();updateBuildCamera(dt);net.update(dt);family?.update(dt);farm.update(dt,resident.position,tractor.animalHazard);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
         const gasKey=keys.has('KeyW')||keys.has('ArrowUp'),brakeKey=keys.has('KeyS')||keys.has('ArrowDown');
@@ -2206,12 +2216,19 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const movement=motionState.update(dx,dz,remaining,riverLevel-floor(p.x,p.z),dt,manualRide&&!body.falling?
             (x,z)=>floor(p.x+.5*x,p.z+.5*z)-floor(p.x-.5*x,p.z-.5*z):null);
         const oldX=p.x,oldZ=p.z,speed=movement.speed;
+        if(!ride.riding&&!tractor.driving&&(speed>.01||stepStyle.softness)){
+            const surface=ground(p.x,p.z);
+            sampleWalkingSurface(stepStyle,earth,p,surface,surface>riverLevel?sandMargin(p.x,p.z,surface):1,globalThis.Mood?.energy);
+        }else if(!speed)stepStyle.tired=clamp((28-(globalThis.Mood?.energy??100))/22,0,1);
         if(speed>.01&&!body.climbing){
             const step=remaining===null?dt:Math.min(dt,remaining/speed);
             const ux=movement.vx/speed,uz=movement.vz/speed;
             const grade=manualRide?0:(ground(p.x+ux*.6,p.z+uz*.6)-ground(p.x,p.z))/.6;
             const traction=(1-.30*thicket(p.x,p.z))/(1+.70*Math.max(grade,0));
-            const length=speed*step*clamp(traction,.36,1)*body.pace;
+            const feet=!ride.riding&&!tractor.driving&&!body.falling;
+            const limit=feet?Math.min(doorContact.limit,body.strideLimit(p.x,p.z,ux,uz)):Infinity;
+            const resistance=feet?1-stepStyle.softness*.24-stepStyle.tired*.11:1;
+            const length=dt>0?Math.min(speed*step*clamp(traction,.36,1)*resistance,limit*dt)*body.pace:0;
             const steps=Math.max(1,Math.ceil(length/.16));
             let bumped=null;
             for(let i=0;i<steps;i++){
@@ -2293,9 +2310,10 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const landing=cast&&cast.landing;
         const haul=landing?clamp((now/1000-landing.start)/1.2,0,1):0;
         const work=garden.action,dig=work?.kind==='dig',phase=work?work.time/work.duration:0;
-        berries.update(resident.position,dt,!!work||!!cast);
-        litter.update(resident.position,dt,!!work||!!cast);
-        mushrooms.update(resident.position,dt,!!work||!!cast);
+        const handsBusy=!!work||!!cast||ride.riding||tractor.driving||acts.acting||body.falling||body.climbing;
+        berries.update(resident.position,dt,handsBusy);
+        litter.update(resident.position,dt,handsBusy);
+        mushrooms.update(resident.position,dt,handsBusy);
         const equip=cast?clamp((now/1000-cast.time)/1.2,0,1):1;
         const stance=work?THREE.MathUtils.smoothstep(phase,0,.19)*(1-THREE.MathUtils.smoothstep(phase,.83,1)):0;
         resident.rotation.x=work?work.pitch*stance:0;
@@ -2305,26 +2323,26 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             work.entryYaw??=resident.rotation.y;
             const turn=work.yaw-work.entryYaw;
             resident.rotation.y=work.entryYaw+Math.atan2(Math.sin(turn),Math.cos(turn))*THREE.MathUtils.smoothstep(phase,0,.19);
-            resident.position.y=work.floor;person.play(work.kind==='pickup'?'harvest':work.kind,24,dt,phase);
+            resident.position.y=work.floor;person.play(work.kind==='pickup'?'harvest':work.kind,24,dt,gardenWorkPhase(work,phase));
             if(work.kind==='chop')poseWoodAxe(person,axe,work.time);
             else fitGardenContacts(person,work,phase,ground);
         }
         else if(tractor.driving)tractor.poseDriver(person,dt,armView);
         else if(acts.pose(dt)){}
-        else if(litter.picking){resident.rotation.y=litter.picking.yaw;person.play('harvest',24,dt,litter.picking.phase);}
-        else if(mushrooms.picking){resident.rotation.y=mushrooms.picking.yaw;person.play('harvest',24,dt,mushrooms.picking.phase);}
-        else if(berries.picking){resident.rotation.y=berries.picking.yaw;person.play('harvest',24,dt,berries.picking.phase);}
+        else if(litter.picking)poseFieldPickup(person,litter.picking,dt,ground);
+        else if(mushrooms.picking)poseFieldPickup(person,mushrooms.picking,dt,ground);
+        else if(berries.picking)poseFieldPickup(person,berries.picking,dt,ground);
         else if(landing)person.play('reel',24,dt);
         else if(cast&&equip<1)person.play('equip',24,dt,equip);
         else if(cast)person.play('fish',24,dt);
         else if(ride.riding&&swimming<.4&&!body.climbing)person.play(ride.pose(),24,dt,undefined,true);
         else if(swimming>.4)person.play(pace>.18?'swim':'tread',pace>.18?24*(.72+.2*pace):24,dt);
-        else if(body.climbing)person.play('walk',24*.55,dt);
-        else {onFoot=true;gait.update(dt,measured);}
+        else if(body.climbing)poseLedgeStep(person,dt,body.climbPhase);
+        else {onFoot=true;gait.update(dt,measured,stepStyle);}
         if(!onFoot)gait.reset();
         ride.update(dt,{
             pace,support:body.support,falling:body.falling,pedaling:!ride.braking&&!!(f||h||target),
-            busy:swimming>.3?'Пришлось слезть: впереди вода.':!!(work||cast||acts.acting||body.climbing||litter.picking||berries.picking)
+            busy:swimming>.3?'Пришлось слезть: впереди вода.':!!(work||cast||acts.acting||body.climbing||litter.picking||berries.picking||mushrooms.picking)
         });
         if(person.life){
             if((lookTimer-=dt)<=0){lookTimer=.3;findLook(p);}
@@ -2522,7 +2540,9 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         camera.updateMatrixWorld();
         // Resolve visibility once, using this frame's resident and camera.
         updateWallView();
-        furniture.update(dt,resident.position,currentLevel);
+        doorContact.begin(onFoot&&!editing&&!body.falling&&!ride.riding);
+        furniture.update(dt,resident.position,currentLevel,doorContact);
+        doorContact.finish();
         roofs.update(currentLevel?.home);
         // Lambert's vViewPosition points back towards the eye.
         sightTarget.value.set(fc.x,fc.y+1.02,fc.z).applyMatrix4(camera.matrixWorldInverse).negate();

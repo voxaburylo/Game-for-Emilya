@@ -47,3 +47,22 @@ test('телепорт сразу после приземления восста
     assert.equal(state.recover,0);
     assert.equal(body.pace,1);
 });
+
+test('Спуск по ступеням не переключает жителя в свободное падение на каждом шаге',()=>{
+    const stair={x:0,z:0,rot:0,size:{x:1.2,z:1.2},y:0,sy:1};
+    for(const hz of [15,30,60]){
+        const body=ctx.createBodyPhysics({floor:()=>0,steps:()=>[stair]});
+        const p={x:0,z:.47,y:1};
+        let air=0;
+        for(let i=0;i<2*hz;i++){
+            p.z-=.6/hz;
+            if(body.update(p,1/hz,.6).falling)air++;
+        }
+        console.log('stair descent',hz,'Hz, falling frames',air);
+        assert.equal(air,0);
+        assert.ok(Math.abs(p.y)<.008);
+        p.z=.49;body.reset();body.update(p,1/hz,0);
+        p.x=1;
+        assert.ok(body.update(p,1/hz,.6).falling,'a drop off the side is still a fall');
+    }
+});

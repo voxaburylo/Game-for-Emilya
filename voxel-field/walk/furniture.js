@@ -95,6 +95,18 @@ function createDoorMotion(item){
     }
     return {
         get open(){return pinned||hold>0;},
+        get progress(){return phase;},
+        // Точка захвата задана в локальных координатах створки. Вместе
+        // с ручкой перемещается и при сдвиге, и при открывании на петлях.
+        handle(out,p,face){
+            const leaf=leaves.length===1?leaves[0]:leaves[Number(local(p).x>=0)];
+            const side=leaf.userData.side;
+            const glass=item.id==='door_glass_modern',flush=item.id.startsWith('door_flush');
+            const pair=item.id==='door_double_oak';
+            const x=leaves.length===2?side*(pair?.10:.13):glass?.272:flush?.288:sliding?-.3:.304;
+            out.set(x-(sliding?0:side*half),glass||flush?1.05:1,face*(sliding?.055:.075));
+            return leaf.localToWorld(out);
+        },
         toggle(p){
             if(!item.obj.visible)return;
             if(this.open){closedByHand=true;pinned=false;hold=0;}
@@ -103,7 +115,7 @@ function createDoorMotion(item){
                 pinned=true;closedByHand=false;
             }
         },
-        update(dt,p,low=false){
+        update(dt,p,low=false,operator){
             if(lowered!==low){
                 lowered=low;
                 for(const piece of model.children){
@@ -116,10 +128,11 @@ function createDoorMotion(item){
             }
             const {x,z}=local(p),d=Math.abs(z);
             const aligned=Math.abs(x)<half+.14&&Math.abs(p?.y-item.y)<1.1;
-            const near=aligned&&d<1.55;
+            const reach=aligned&&operator?.aim(this,item,x,z,half);
+            const near=aligned&&d<(reach||1.55);
             if(!near)closedByHand=false;
             // A manual close waits until the threshold and swing arc are clear.
-            const occupied=aligned&&(d<.47||(!sliding&&phase>0&&z*direction<0&&d<1.12));
+            const occupied=aligned&&(d<Math.min(.47,reach||.47)||(!sliding&&phase>0&&z*direction<0&&d<1.12));
             if(occupied||near&&!closedByHand)hold=.42;
             else hold=Math.max(0,hold-dt);
             if(!phase&&!this.open)return;
@@ -127,7 +140,10 @@ function createDoorMotion(item){
             const prev=phase;
             phase=this.open?Math.min(1,phase+dt/.38):Math.max(0,phase-dt/.57);
             // Even a fast approach on a slow frame must clear the passage.
-            if(aligned&&this.open)phase=Math.max(phase,Math.min(1,(1.22-d)/.93));
+            if(aligned&&this.open){
+                const start=reach||1.22;
+                phase=Math.max(phase,Math.min(1,(start-d)/(reach?start*.79:.93)));
+            }
             if(prev!==phase)apply();
         }
     };
@@ -192,6 +208,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         const iron=metal(0x1f1f1f);iron.roughness=.5;
         for(const s of[-1,1]){g.add(box(w*.9,.12,.02,mat,0,h*.85,s*.03),box(w*.9,.12,.02,mat,0,h*.15,s*.03));
             const diag=box(.1,Math.hypot(w*.8,h*.7),.02,mat,0,h/2,s*.03);diag.rotation.z=Math.atan2(w*.8,h*.7);g.add(diag);}
+        for(const s of [-1,1])g.add(box(.025,.19,.04,iron,-.3,1,s*.055));
         const rail=box(1.76,.05,.02,iron,.43,h+.12,.16);rail.userData.fixed=true;g.add(rail);for(const x of[-.25,.25])g.add(box(.03,.2,.012,iron,x,h+.03,.09));
         casing(g,w,h,paint(0xf4f2ee));return g;
     }
@@ -253,6 +270,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     // A straight staircase up to the top of the walls, with a handrail on one side.
     function buildStair(id){
         const g=new THREE.Group(),n=13,h=wallHeight,run=3.2,w=.95,d=run/n;
+        g.userData.flight={count:n,height:h,run,width:w};
         const tread=id==='stair_white'?paint(0xf1eee6,.5):wood('oak_veneer_01',[1,1]),side=id==='stair_white'?paint(0xf7f5ef,.5):wood('dark_wood',[1,1]);
         for(let i=0;i<n;i++){const top=(i+1)*h/n;g.add(box(w,.05,d+.02,tread,0,top-.025,-run/2+d/2+i*d),box(w-.02,h/n,.02,side,0,top-h/n/2,-run/2+i*d));}
         const slope=Math.atan2(h,run),len=Math.hypot(h,run);
@@ -317,7 +335,9 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             const wrap=new THREE.Group();wrap.add(obj);
             if(!furnitureOpenings[id]){
                 const b=new THREE.Box3().setFromObject(obj),c=b.getCenter(new THREE.Vector3());
-                obj.position.set(-c.x,-b.min.y,-c.z);
+                // У косоуров нижний край ниже первой ступени. Ноль модели
+                // соответствует полу, иначе первая ступень оказывается вдвое выше.
+                obj.position.set(-c.x,stairIds.includes(id)?0:-b.min.y,-c.z);
             }
             wrap.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
             const size=new THREE.Box3().setFromObject(wrap).getSize(new THREE.Vector3());
@@ -737,6 +757,16 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         for(const o of placed){
             const kind=kindOf(o.id);if((kind!=='free'&&kind!=='wallBack')||!o.size||o.size.y<.2||parkingIds.includes(o.id))continue;
             const half=Math.max(o.size.x,o.size.z)/2;if(o.x+half<x0||o.x-half>x1||o.z+half<z0||o.z-half>z1)continue;
+            if(stairIds.includes(o.id)){
+                // Свободная дорожка по ступеням, отдельные боковые препятствия.
+                const flight=o.obj.children[0].userData.flight,rot=o.rot||0;
+                for(const side of [-1,1]){
+                    const offset=side*(flight.width/2+.025);
+                    out.push({x:o.x+Math.cos(rot)*offset,z:o.z-Math.sin(rot)*offset,
+                        hw:.026,hd:flight.run/2,rot,tag:'furniture'});
+                }
+                continue;
+            }
             // модель чуть меньше своей рамки (ножки, спинки), поэтому 0.9
             out.push({x:o.x,z:o.z,hw:Math.max(.08,o.size.x*.45),hd:Math.max(.08,o.size.z*.45),rot:o.rot||0,tag:'furniture'});
         }
@@ -751,7 +781,16 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     function select(item){if(!placed.includes(item)||!item.obj.visible)return;selected=item;editing=true;shelf.hidden=true;showBar('selected',catalog.find(c=>c.id===item.id)?.name||item.id);}
     const nameOf=id=>catalog.find(c=>c.id===id)?.name||'';
     // Ступеньки у дома: по ним поднимаются (physics.js считает высоту каждой ступени).
-    const steps=()=>placed.filter(o=>o.size&&kindOf(o.id)==='steps');
+    // Опора обеих ног запрашивается много раз в одном кадре. При добавлении
+    // меняется длина массива, при удалении и загрузке меняется сам массив.
+    let stepSource,stepCount=-1,stairs=[];
+    function steps(){
+        if(stepSource!==placed||stepCount!==placed.length){
+            stepSource=placed;stepCount=placed.length;
+            stairs=placed.filter(o=>o.size&&(kindOf(o.id)==='steps'||stairIds.includes(o.id)));
+        }
+        return stairs;
+    }
     const motions=new WeakMap();
     // Двери открываются сами, когда житель подходит (из правки ChatGPT 3c5febe).
     function door(item){
@@ -761,7 +800,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     }
     return {door,ready,reload,storage,tap,exit,solids,steps,pick,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
         // walls taken away by the builder close their door or window too
-        update(dt=0,walker,level=null){
+        update(dt=0,walker,level=null,operator=null){
             const changed=level!==slice;slice=level;
             // Cancel a move before updating visibility so its original is restored on the right floor.
             if(changed&&ghost&&((ghost.from&&hiddenByLevel(ghost.from))||(ghost.obj&&hiddenByLevel(ghost))))exit();
@@ -772,7 +811,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
                 if(!item.obj.visible||!item.wall)continue;
                 const lowered=!!low?.size&&item.wall.some(k=>low.has(k)),motion=door(item);
                 item.obj.visible=!!motion||!lowered;
-                motion?.update(dt,walker,lowered);
+                motion?.update(dt,walker,lowered,operator);
             }
             if(selected&&!selected.obj.visible)exit();
             for(const item of [...placed])if(item.wall&&!item.wall.every(k=>earth.walls.has(k))){root.remove(item.obj);closeWall(item);placed=placed.filter(o=>o!==item);save();}}};

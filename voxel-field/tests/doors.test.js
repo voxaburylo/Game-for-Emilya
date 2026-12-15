@@ -174,3 +174,67 @@ test('Меню дивана не предлагает телевизор скр�
     sofa.obj.visible=false;acts.update(.02);assert.ok(menu.removed);
 });
 
+
+test('Длинная лестница поддерживает шаг по всем 13 ступеням. По бокам остаются перила',async()=>{
+    const {ctx,records,earth}=setup();
+    const data=[{id:'stair_white',x:0,z:0,y:8,rot:Math.PI/2,paid:true}];
+    records.set(storage,JSON.stringify(data));
+    const three={...THREE,GLTFLoader:class{},TextureLoader:class{load(){return new THREE.Texture();}}};
+    const f=ctx.createFurniture(three,new THREE.Scene(),{menu:el(),earth,cottage:{},floorAt:()=>8});
+    await f.ready;
+    const stairs=f.steps(),out=[];
+    f.solids(-4,-4,4,4,out);
+    const body=ctx.createBodyPhysics({floor:()=>8,steps:f.steps});
+    const heights=Array.from({length:13},(_,i)=>body.support(-1.6+(i+.5)*3.2/13,0));
+    console.log('stair supports',heights,'obstacles',out.length);
+    assert.equal(stairs.length,1);
+    for(let i=0;i<13;i++)assert.ok(Math.abs(heights[i]-8-(i+1)*.2)<.006);
+    vm.runInContext(fs.readFileSync(path.join(WALK,'collision.js'),'utf8'),ctx);
+    const collision=ctx.createCollision();
+    collision.add(f.solids);
+    for(let x=-1.7;x<1.8;x+=.1)assert.ok(collision.free(x,0),'free centre '+x);
+    assert.ok(!collision.free(.35,.47));
+    assert.ok(collision.free(0,1.3));
+    assert.deepEqual(JSON.parse(records.get(storage)),data);
+});
+
+test('Дверная ручка следует за створкой, ладонь касается её перед проходом и отпускает',async()=>{
+    const {ctx,records,earth}=setup();
+    const data=[{id:'door_white_panel',x:0,z:0,y:0,rot:0,wall:['x:0,0'],paid:true}];
+    records.set(storage,JSON.stringify(data));
+    earth.walls.set('x:0,0',{deck:0});
+    const three={...THREE,GLTFLoader:class{},TextureLoader:class{load(){return new THREE.Texture();}}};
+    const f=ctx.createFurniture(three,new THREE.Scene(),{menu:el(),earth,cottage:{},floorAt:()=>0});
+    await f.ready;
+    const file=path.join(WALK,'interaction-motion.js');
+    if(fs.existsSync(file))vm.runInContext(fs.readFileSync(file,'utf8'),ctx);
+    const {context:c}=require('../tools/actor-harness');
+    for(const model of ['mark','elina']){
+        const a=await c.loadForestActor('resident',1.76,model),p=a.body.position;
+        const door=f.door(f.items[0]);
+        const gait=c.createResidentGait(a,{support:()=>0});
+        const hand=ctx.createDoorContact?.(THREE,a,{clearInteraction:()=>true});
+        for(const sign of [1,-1]){
+            a.body.rotation.y=sign>0?0:Math.PI;
+            let best=Infinity,touch=-1;
+            for(let i=0;i<=105;i++){
+                p.set(0,0,(1.42-.021*i)*sign);
+                gait.update(1/60,1.26);
+                hand?.begin(true);
+                f.update(1/60,p,null,hand);
+                hand?.finish();
+                if(door.progress>.52)continue;
+                const at=new THREE.Vector3(.304,1,.075*sign);
+                if(door.handle)door.handle(at,p,sign);
+                const gap=Math.min(...[a.grip.l,a.grip.r].map(g=>g.point(new THREE.Vector3()).distanceTo(at)));
+                if(gap<best){best=gap;touch=i;}
+            }
+            console.log(model,sign,'door contact',best,'frame',touch);
+            assert.ok(best<.047,'palm to handle '+best);
+            assert.ok(door.progress>.98);
+            assert.ok(!hand.holding);
+            for(let i=0;i<40;i++)f.update(.04,{x:0,y:0,z:-sign*4});
+            assert.equal(door.progress,0);
+        }
+    }
+});

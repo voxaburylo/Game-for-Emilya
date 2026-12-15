@@ -663,3 +663,126 @@ test('Прямой удар передаёт стене скорость сбл�
         assert.equal(h.mass,1);assert.equal(h.dz,1);
     }
 });
+
+// Clicks exercise the actual inventory and save path, not a restored seated pose.
+async function seatedFixture(model='mark',height=1.76,support=()=>0){
+    const {context,loaded}=require('../tools/actor-harness');
+    const person=await context.loadForestActor('resident',height,model),body=person.body;
+    body.rotation.order='YXZ';body.position.y=support(0,0);
+    const document=context.document,storage=context.localStorage;
+    const buttons={},saved={owned:{bike:true,scooter:true},riding:null};
+    let click,ride;
+    try{
+        context.localStorage={getItem:()=>JSON.stringify(saved),setItem:(k,v)=>Object.assign(saved,JSON.parse(v))};
+        context.document={...document,querySelectorAll:()=>[],addEventListener:(event,listener)=>{if(event==='click')click=listener;},
+            createElement:()=>({querySelector:id=>buttons[id]??={classList:{remove:noop}}})};
+        ride=context.createRide(THREE,{resident:body,person,stop:noop,message:noop});
+    }finally{context.document=document;}
+    const gait=context.createResidentGait(person,{support,falling:false});
+    function tick(dt,busy=false){
+        body.rotation.x=body.rotation.z=0;
+        if(ride.riding){person.play(ride.pose(),24,dt,undefined,true);gait.reset();}
+        else gait.update(dt,0);
+        ride.update(dt,{support,pace:0,busy});
+    }
+    for(let i=0;i<6;i++)tick(1/30);
+    return {person,ride,saved,tick,close:()=>{context.localStorage=storage;},
+        async mount(id){
+            const doc=context.document;
+            try{
+                context.document={...doc,querySelectorAll:()=>[]};
+                click({target:{closest:()=>({dataset:{ride:id}})}});
+                await loaded();
+            }finally{context.document=doc;}
+        },leave:()=>buttons['#ride-exit'].onclick()};
+}
+
+for(const [model,hz] of [['mark',60],['resident',30],['elina',15]]){
+    test('Boarding and stepping off the bike and scooter, '+model+' at '+hz+' Hz',async t=>{
+        const f=await seatedFixture(model),{body,joints}=f.person;
+        t.after(f.close);
+        const point=bone=>bone.getWorldPosition(new THREE.Vector3());
+        const frame=()=>[point(joints.hips),point(joints.footl),point(joints.footr)];
+        const dt=1/hz;
+        for(const id of ['bike','scooter']){
+            const start=body.position.clone(),standing=frame();
+            await f.mount(id);
+            const vehicle=body.children.find(o=>o.userData.ride&&o.visible);
+            assert.equal(f.saved.riding,id);
+            let prev=standing,peak=0;
+            for(let i=0;i<hz;i++){
+                f.tick(dt);
+                const pts=frame();
+                peak=Math.max(peak,...pts.map((p,k)=>p.distanceTo(prev[k])));
+                prev=pts;
+                assert.ok(body.position.equals(start));
+            }
+            const seated=prev;
+            const hands=['l','r'].map(s=>vehicle.worldToLocal(f.person.grip[s].point(new THREE.Vector3())));
+            for(const [i,sign] of [[0,-1],[1,1]]){
+                const goal=id==='bike'?new THREE.Vector3(.249*sign,.845,-.754):new THREE.Vector3(.172*sign,1.129,-.380);
+                assert.ok(hands[i].distanceTo(goal)<.005);
+            }
+            f.leave();
+            assert.equal(f.saved.riding,null);
+            for(let i=0;i<hz;i++){
+                f.tick(dt);
+                const pts=frame();
+                peak=Math.max(peak,...pts.map((p,k)=>p.distanceTo(prev[k])));
+                prev=pts;
+            }
+            t.diagnostic(id+' max joint step '+peak.toFixed(3)+' m');
+            assert.ok(peak<Math.min(.24,5/hz),id+' snapped '+peak+' m');
+            assert.ok(prev[0].distanceTo(standing[0])<.03);
+            assert.ok(seated[1].distanceTo(standing[1])>.04);
+            assert.ok(!vehicle.visible);
+        }
+        await f.mount('bike');f.tick(dt);f.tick(dt,true);
+        assert.equal(f.ride.riding,null);
+        assert.ok(body.children.every(o=>!o.userData.ride||!o.visible),'forced exit leaves no vehicle');
+    });
+}
+
+test('Boarding the tractor needs a clear step and stops when the walking target changes',async t=>{
+    const f=await seatedFixture('mark',1.76,()=>10);t.after(f.close);
+    const wall={x:0,z:-.65,hw:.06,hd:2,rot:0};
+    const collision=barrier(wall),ground=()=>10,body=f.person.body;
+    const m=await fleet(ground,rigAtOrigin,null,{},{collision,boarding:f.ride.boarding});
+    let target;
+    m.walkTo=(x,z)=>{const point=target={x,z};return ()=>point===target;};
+    const tick=()=>m.update(1/30,body,{forward:0,right:0});
+    body.position.set(-1.6,10,-.7);tick();m.enter();
+    assert.equal(m.driving,false,'cannot mount through a wall');
+    wall.x=10;body.position.set(-3,10,-.7);tick();m.enter();
+    assert.ok(!m.driving&&target);
+    const {x,z}=target;target=null;tick();
+    body.position.set(x,10,z);tick();
+    assert.ok(!m.driving,'no stale automatic boarding');
+    body.position.set(-3,10,-.7);tick();m.enter();
+    body.position.set(target.x,10,target.z);tick();assert.ok(m.driving);
+    const hip=()=>f.person.joints.hips.getWorldPosition(new THREE.Vector3());
+    let prev=hip(),peak=0;
+    for(let i=0;i<45;i++){
+        tick();m.poseDriver(f.person,1/30);
+        const next=hip();
+        peak=Math.max(peak,next.distanceTo(prev));prev=next;
+    }
+    const seat=m.seat(f.person.height);
+    assert.ok(Math.hypot(prev.x-seat.x,prev.z-seat.z)<.16);
+    // Hide a thin wall between a free door point and the seat on the left.
+    // A point-only exit check would put the actor through that wall.
+    wall.x=.88;
+    const spot=m.exit();assert.ok(spot&&spot.x<0);
+    body.position.set(spot.x,10,spot.z);
+    for(let i=0;i<40;i++){
+        tick();f.tick(1/30);
+        const next=hip();
+        peak=Math.max(peak,next.distanceTo(prev));prev=next;
+    }
+    t.diagnostic('tractor max hip step '+peak.toFixed(3)+' m');
+    assert.ok(peak<.17);
+    assert.ok(Math.hypot(prev.x-spot.x,prev.z-spot.z)<.05);
+    assert.ok(Math.abs(f.person.joints.footl.getWorldPosition(new THREE.Vector3()).y-10)<.10);
+    assert.equal(f.ride.boarding.state,null);
+    assert.ok(!collision.free(0,0),'the parked vehicle stays solid after reach queries');
+});
