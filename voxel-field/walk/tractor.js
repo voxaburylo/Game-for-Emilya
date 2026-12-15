@@ -5,7 +5,7 @@
 // там продаются трактор и прицеп. Подойди — появится кнопка, в окне можно купить.
 // Купленный трактор остаётся там, где ты его оставил (сохраняется в браузере).
 //
-// Управление на телефоне: руль слева, «Газ», «Стоп» и «Назад» справа.
+// Управление на телефоне: руль слева, «Газ» и «Назад» справа.
 // На компьютере W/S и A/D или стрелки, Пробел для торможения, E для посадки и выхода.
 // Трактор не проезжает сквозь дома, деревья, заборы и мебель и не заезжает в реку.
 //
@@ -341,11 +341,11 @@ function farmDriverGrip(THREE){
 // чтобы большим пальцем можно было плавно переложить руль, не отпуская газ.
 function bindDrivePad(pad,pedals,blocked){
     const buttons=Array.from(pad.querySelectorAll('button[data-k]'));
-    const wheel=pad.querySelector('.steering'),stop=pad.querySelector('.brake');
+    const wheel=pad.querySelector('.steering');
     const contacts=new Map();
     function sync(){
         let steer=0;
-        pedals.gas=pedals.brake=pedals.reverse=false;
+        pedals.gas=pedals.reverse=false;
         for(const touch of contacts.values()){
             if(touch.turn)steer+=touch.axis;
             else pedals[touch.key]=true;
@@ -361,11 +361,11 @@ function bindDrivePad(pad,pedals,blocked){
             const offset=(e.clientX-t.center)/t.radius;
             // Небольшая мёртвая зона по центру и полный выворот у стрелок.
             t.axis=Math.sign(offset)*Math.min(1,Math.max(0,(Math.abs(offset)-.09)/.62));
-        }else if(t.key!=='brake'&&t.stop){
-            const r=t.stop;
-            // На «Стоп» можно соскользнуть с любой педали. Обратное
-            // переключение требует нового нажатия, в том числе с газа на задний ход.
-            if(e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom)t.key='brake';
+        }else{
+            // Палец можно перевести между педалями без потери захвата руля.
+            for(const {key,r} of t.pedals){
+                if(r&&e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom)t.key=key;
+            }
         }
         sync();
     }
@@ -381,7 +381,8 @@ function bindDrivePad(pad,pedals,blocked){
             if(turn){
                 const r=wheel.getBoundingClientRect();
                 touch.radius=r.width/2;touch.center=r.left+touch.radius;
-            }else touch.stop=stop.getBoundingClientRect?.();
+            }else touch.pedals=buttons.filter(b=>['gas','reverse'].includes(b.dataset.k))
+                .map(b=>({key:b.dataset.k,r:b.getBoundingClientRect?.()}));
             contacts.set(e.pointerId,touch);
             try{b.setPointerCapture(e.pointerId);}catch{} // Отпускание также слушаем на окне.
             move(touch,e);
@@ -589,6 +590,12 @@ function createTractor(THREE,scene,{ground,collision,resetInput=()=>{},blocked=(
     // at the ends of the two half-spans, in metres. Forces are per unit mass.
     const gravity=9.8,droop=.165,compression=.22;
     function suspension(o,axles,sp,dt,reset=false){
+        // На стоянке не повторяем 12 замеров, если и машина, и опора прежние.
+        const terrain=earth?.terrainRevision;
+        if(!reset&&sp.atRest&&terrain!==undefined&&sp.x===o.x&&sp.z===o.z&&sp.yaw===o.yaw&&
+            sp.terrain===terrain&&sp.wild===earth.wildRevision&&sp.revision===earth.revision)return;
+        sp.x=o.x;sp.z=o.z;sp.yaw=o.yaw;
+        sp.terrain=terrain;sp.wild=earth?.wildRevision;sp.revision=earth?.revision;
         const c=Math.cos(o.yaw),s=Math.sin(o.yaw);
         const [fx,,fz]=axles.front,[bx,,bz]=axles.rear;
         const road=sp.road??=new Float64Array(4);
@@ -598,7 +605,13 @@ function createTractor(THREE,scene,{ground,collision,resetInput=()=>{},blocked=(
             const x=(i&1?1:-1)*(i<2?bx:fx),z=i<2?bz:fz;
             const px=o.x+x*c+z*s,pz=o.z-x*s+z*c;
             const surface=ground(px,pz),deck=earth?.foundationAt?.(px,pz)?.deck;
-            road[i]=deck>surface&&deck-surface<=.85?deck:surface;
+            // Колесо опирается и на склоны по обе стороны от оси.
+            // Высота соседнего контакта учитывает кривизну протектора.
+            const radius=(i<2?axles.rear:axles.front)[3];
+            const d=radius*.35,drop=radius*(1-Math.sqrt(1-.35*.35));
+            const side=Math.max(ground(px+s*d,pz+c*d),ground(px-s*d,pz-c*d))-drop;
+            const tyre=Math.max(surface,Math.min(surface+.22,side));
+            road[i]=deck>tyre&&deck-surface<=.85?deck:tyre;
         }
         if(sp.atRest&&!reset&&road[0]===previous[0]&&road[1]===previous[1]&&
             road[2]===previous[2]&&road[3]===previous[3])return;
@@ -635,13 +648,24 @@ function createTractor(THREE,scene,{ground,collision,resetInput=()=>{},blocked=(
             if(Math.abs(sp.bank)>.44){sp.bank=Math.sign(sp.bank)*.44;sp.vb=0;}
         }
         previous.set(road);
-        let stop=0;
+        // Упор одной оси наклоняет кузов. Поднимать обе оси на всю
+        // высоту кочки нужно лишь при одновременном сжатии спереди и сзади.
+        let rearStop=0,frontStop=0;
         for(let i=0;i<4;i++){
             const y=sp.h+(i<2?-sp.nose:sp.nose)+(i&1?sp.bank:-sp.bank);
-            stop=Math.max(stop,road[i]-y-compression);
+            const excess=road[i]-y-compression;
+            if(i<2)rearStop=Math.max(rearStop,excess);
+            else frontStop=Math.max(frontStop,excess);
         }
         // Bottoming out is a one-sided collision, never a pull toward the ground.
-        if(stop>0){sp.h+=stop;sp.v=Math.max(0,sp.v);}
+        const stop=Math.max(frontStop,rearStop);
+        if(stop>0){
+            const limit=(fz-bz)*.38;
+            const pitch=Math.max(-limit-sp.nose,Math.min(limit-sp.nose,(frontStop-rearStop)*.5));
+            sp.nose+=pitch;
+            sp.h+=Math.max(frontStop-pitch,rearStop+pitch);
+            sp.v=Math.max(0,sp.v);
+        }
         sp.mask=0;
         for(let i=0;i<4;i++){
             const y=sp.h+(i<2?-sp.nose:sp.nose)+(i&1?sp.bank:-sp.bank);
@@ -669,9 +693,9 @@ function createTractor(THREE,scene,{ground,collision,resetInput=()=>{},blocked=(
             w.o.rotation.y=Math.atan2(steering,correction);
             patch.set(w.x,w.y-w.r,w.z).applyQuaternion(obj.quaternion).add(obj.position);
             w.contactX=patch.x;w.contactZ=patch.z;
-            const dy=ground(patch.x,patch.z)-patch.y-.009;
-            w.o.position.set(w.x,w.y,w.z).addScaledVector(lift,Math.max(-droop,Math.min(compression,dy)));
             const index=(w.front?2:0)+(w.x>0?1:0);
+            const dy=sp.road[index]-patch.y-.009;
+            w.o.position.set(w.x,w.y,w.z).addScaledVector(lift,Math.max(-droop,Math.min(compression,dy)));
             w.grounded=!!(sp.mask&(1<<index));
             w.normal=w.grounded?sp.loads[index]:0;
         }
@@ -1315,14 +1339,11 @@ body:has(#dig-pad:not([hidden])) #vehicle-center{right:calc(var(--hud-right,10px
 #tractor-drive .pedal svg{width:26px;height:22px;pointer-events:none}
 #tractor-drive .gas{height:calc(2*var(--k) + 8px);background:#145339ec;border-color:#b6ecc5}
 #tractor-drive .gas svg{height:calc(var(--k)*.93);width:calc(var(--k)*.58);color:#b2e9be}
-#tractor-drive .brake,#tractor-drive .reverse{right:calc(var(--right) + var(--pedal) + 9px)}
-#tractor-drive .brake{background:#84382bee;border-color:#ffc1b2}
-#tractor-drive .reverse{bottom:calc(var(--b) + var(--k) + 8px)}
+#tractor-drive .reverse{right:calc(var(--right) + var(--pedal) + 9px);height:calc(2*var(--k) + 8px);background:#483b25ee;border-color:#ffda84}
 #tractor-drive .reverse svg{color:#ffda84}
 #tractor-drive .pedal.on{box-shadow:inset 0 3px 6px #0003;border-color:white;transform:translateY(2px)}
 #tractor-drive .gas.on{background:#89df9b;color:#123623}
 #tractor-drive .gas.on svg,#tractor-drive .reverse.on svg{color:inherit}
-#tractor-drive .brake.on{background:#ffb09c;color:#521b13}
 #tractor-drive .reverse.on{background:#ffda84;color:#392a13}
 @media(max-width:365px){body.driving{--drive-size:58px}}
 @media(max-height:465px){body.driving{--drive-size:clamp(55px,16vmin,68px)}}
@@ -1406,7 +1427,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         ev.stopPropagation();
         if(driving)shiftRange(!lowGear);
     });
-    const pedals={gas:false,brake:false,reverse:false,steer:0,hand:false};
+    const pedals={gas:false,reverse:false,steer:0,hand:false};
     const drivePad=document.createElement('div');drivePad.id='tractor-drive';drivePad.hidden=true;
     drivePad.innerHTML=`
         <div class="steering" role="group" aria-label="Руль. Веди пальцем от стрелки к стрелке">
@@ -1426,11 +1447,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         <button type="button" class="horn" aria-label="Гудок">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3 9h4l6-5v16l-6-5H3zM17 8q4 4 0 8M20 5q6 7 0 14"/></svg>
         </button>
-        <button type="button" class="pedal brake" data-k="brake" aria-label="Стоп, только торможение">
-          <svg viewBox="0 0 26 22" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="13" cy="11" r="8"/><path d="M4 3q-6 8 0 16M22 3q6 8 0 16M13 6v6m0 2v2"/></svg>
-          Стоп
-        </button>
-        <button type="button" class="pedal reverse" data-k="reverse" aria-label="Назад, задний ход">
+        <button type="button" class="pedal reverse" data-k="reverse" aria-label="Назад — торможение, затем задний ход">
           <svg viewBox="0 0 26 22" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M13 2v17m-8-8 8 8 8-8"/></svg>
           Назад
         </button>
@@ -1489,7 +1506,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         digUI.clear();digUI.sync();
         keyHelp.querySelectorAll('.blade-key').forEach(n=>n.hidden=T.tipper||!blade?.usable||n.classList.contains('loader-key')&&!T.loader);
         const tool=T.loader?'ковш':'лопату';
-        keyHelp.querySelector('.bk-down').textContent='опустить '+tool+' / глубже';keyHelp.querySelector('.bk-up').textContent='поднять '+tool;
+        keyHelp.querySelector('.bk-down').textContent='опускать '+tool;keyHelp.querySelector('.bk-up').textContent='поднимать '+tool;
         document.body.classList.toggle('keys-drive',driving&&!touchUI);
     }
     const menu=document.getElementById?.('life-menu');
@@ -1518,13 +1535,13 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             else hitch();
         }
         if(T.tipper)return;
-        if(blade?.usable&&!ev.repeat&&ev.code==='KeyF'){blade.lower(cur);ev.preventDefault();}
-        if(blade?.usable&&!ev.repeat&&ev.code==='KeyR'){blade.raise(cur);ev.preventDefault();}
+        if(blade?.usable&&!ev.repeat&&ev.code==='KeyF'){blade.press(1,ev.code);ev.preventDefault();}
+        if(blade?.usable&&!ev.repeat&&ev.code==='KeyR'){blade.press(-1,ev.code);ev.preventDefault();}
         if(blade?.usable&&!ev.repeat&&ev.code==='KeyG'){blade.dump(cur);ev.preventDefault();}
     });
-    addEventListener('keyup',ev=>{if(ev.code==='Space')pedals.hand=false;});
+    addEventListener('keyup',ev=>{if(ev.code==='Space')pedals.hand=false;blade?.release(ev.code);});
     function suspendDriving(){
-        releasePedals();digUI.clear();rear.flush();
+        releasePedals();blade?.cancelPress();digUI.clear();rear.flush();
         if(driving)resetInput();
         car.v=car.accel=car.steer=car.yawRate=car.shiftWait=0;
         if(driving)save();
@@ -2001,7 +2018,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             waitingForAnimal=false;
             if(locked)car.v=car.steer=car.accel=car.yawRate=car.shiftWait=0;
             const reverse=pedals.reverse||input.forward<0;
-            const brake=pedals.brake||pedals.hand||input.brakeOnly||(pedals.gas||input.forward>0)&&reverse
+            const brake=pedals.hand||input.brakeOnly||(pedals.gas||input.forward>0)&&reverse
                 ||lowGear&&reverse&&car.v<=0&&assistReverse();
             const throttle=locked||brake?0:(pedals.gas?1:0)-(pedals.reverse?1:0)+input.forward;
             const steer=locked?0:pedals.steer+input.right;

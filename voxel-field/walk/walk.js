@@ -1145,7 +1145,7 @@ ${paint.bedShader}
     light.applyTerrain(water.material);
     await Promise.all([...groups.keys()].map(async type=>{
         const isTree=type.startsWith('forest_');
-        const modelUrl=type+'.mesh'+(isTree||type==='wild_rock'?'?v=surface12':'');
+        const modelUrl=type+'.mesh'+(isTree?'?v=branches31':type==='wild_rock'?'?v=surface12':'');
         const [file,map]=await Promise.all([getAsset(modelUrl).then(r=>r.arrayBuffer()),texture(type==='wild_bush'?'models/forest-oak.webp':type.startsWith('forest_')?'models/forest-'+type.slice(7)+'.webp':type!=='wild_rock'?'models/wild-plants.webp':'models/rock.webp')]);
         // Tree crowns already carry a back for every leaf card. Drawing both sides of
         // both copies made lit and shaded leaves fight for the same pixels and flicker.
