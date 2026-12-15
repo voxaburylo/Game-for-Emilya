@@ -13,18 +13,30 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
     const thinFrom=R*.35,thinTo=R,thinFloor=.3;      // full density near the feet, 30% at the edge
     const keepAt=d=>{const t=Math.min(1,Math.max(0,(d-thinFrom)/(thinTo-thinFrom)));return 1-(1-thinFloor)*t*t*(3-2*t);};
     const budget=budgetMs===undefined?(mobile?1.5:2.5):budgetMs;
-    // ---- one tuft: many short blades, each a single thin pointed triangle ----
-    // One triangle per blade lets us grow three times more blades for the same cost.
+    // Сохраняем прежнее число треугольников. У высоких листьев есть
+    // гибкая середина, а между ними растут короткие прямые травинки.
     const pos=[],uv=[],idx=[];
     let seed=7;const rnd=()=>(seed=seed*16807%2147483647)/2147483647;
-    for(let b=0;b<blades;b++){
-        const a=rnd()*Math.PI*2,r=Math.sqrt(rnd())*.085,ox=Math.cos(a)*r,oz=Math.sin(a)*r;
-        const h=.10+rnd()*.15,w=.008+rnd()*.006,face=rnd()*Math.PI,lean=.02+rnd()*.07,tone=rnd();
-        const fx=Math.cos(face),fz=Math.sin(face),lx=Math.cos(a),lz=Math.sin(a);
+    const curved=mobile?3:5;
+    for(let b=0;b<blades-2*curved;b++){
+        const tall=b<curved,a=b*2.39996+rnd()*.55,lx=Math.cos(a),lz=Math.sin(a);
+        const r=Math.sqrt(rnd())*.066,ox=lx*r,oz=lz*r;
+        const h=tall?.19+rnd()*.115:.075+rnd()*.11,w=tall?.011+rnd()*.005:.007+rnd()*.006;
+        const face=a+1+rnd(),lean=.04+rnd()*(tall?.105:.072),tone=rnd();
         const base=pos.length/3;
-        pos.push(ox-fx*w,0,oz-fz*w,ox+fx*w,0,oz+fz*w,ox+lx*lean,h,oz+lz*lean);
-        uv.push(tone,0,tone,0,tone,1);
-        idx.push(base,base+1,base+2);
+        function pair(t,spread,lift,width){
+            const dx=Math.cos(face+t*.56)*width,dz=Math.sin(face+t*.56)*width;
+            const x=ox+lx*spread,z=oz+lz*spread;
+            pos.push(x-dx,lift,z-dz,x+dx,lift,z+dz);uv.push(tone,t,tone,t);
+        }
+        pair(0,0,-.018,w);
+        if(tall){
+            pair(.55,.27*lean,h*.61,w*.7);
+            idx.push(base,base+1,base+2,base+2,base+1,base+3);
+        }
+        const tip=pos.length/3;
+        pos.push(ox+lx*lean,h,oz+lz*lean);uv.push(tone,1);
+        idx.push(tip-2,tip-1,tip);
     }
     const tuft=new THREE.BufferGeometry();
     tuft.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
@@ -33,8 +45,9 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
     tuft.setIndex(idx);
     const material=new THREE.MeshLambertMaterial({color:0xffffff,side:THREE.DoubleSide});
     const centre={value:new THREE.Vector3()},thin={value:new THREE.Vector3(thinFrom,thinTo,thinFloor)};
-    material.customProgramCacheKey=()=>'grass-blades-2';
-    material.onBeforeCompile=shader=>{
+    material.customProgramCacheKey=()=>'meadow27';
+    material.onBeforeCompile=shader=>compileMeadow(shader,false);
+    function compileMeadow(shader,bloom){
         fieldWind.shaderAir(shader);
         Object.assign(shader.uniforms,{walker,grassCentre:centre,grassThin:thin});
         shader.vertexShader='uniform vec3 walker,grassCentre,grassThin;attribute vec2 grassReach;varying vec2 bladeUv;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
@@ -50,19 +63,23 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
             float push=(1.-smoothstep(.08,.5,d))*step(abs(walker.y-instanceMatrix[3].y),1.2);
             // Work in world space first. Two randomly rotated tufts bend in the same gust.
             vec2 wind=airAt(root);
-            vec2 offset=wind*.05*uv.y*uv.y+away/max(d,.05)*push*.08*uv.y;
+            vec2 offset=wind*.066*uv.y*uv.y+away/max(d,.05)*push*.105*uv.y;
             transformed.x+=dot(offset,normalize(instanceMatrix[0].xz));
             transformed.z+=dot(offset,normalize(instanceMatrix[2].xz));
-            transformed.y-=(.04*push+.01*dot(wind,wind))*uv.y*uv.y;
+            transformed.y-=(.067*push+.015*dot(wind,wind))*uv.y*uv.y;
             transformed*=fade;`);
         shader.fragmentShader='varying vec2 bladeUv;\n'+shader.fragmentShader
             // Back faces transmit sunlight. Flipping the upward normal made half the blades black.
             .replace('#include <normal_fragment_begin>',`#include <normal_fragment_begin>
                 normal*=faceDirection;`)
-            .replace('#include <map_fragment>',`#include <map_fragment>
-                vec3 bladeBase=vec3(.045,.10,.022),bladeTip=mix(vec3(.20,.36,.07),vec3(.36,.42,.12),bladeUv.x*bladeUv.x*bladeUv.x*bladeUv.x*.7);
-                diffuseColor.rgb*=mix(bladeBase,bladeTip,smoothstep(.04,.96,bladeUv.y));`);
-    };
+            .replace('#include <color_fragment>',`#include <color_fragment>
+                ${bloom?`
+                if(bladeUv.x<.5)diffuseColor.rgb=vec3(.075,.215,.038);
+                else if(bladeUv.x<1.5)diffuseColor.rgb=vec3(.96,.37,.026);`:`
+                vec3 bladeBase=vec3(.064,.123,.036);
+                vec3 bladeTip=mix(vec3(.154,.312,.077),vec3(.365,.426,.128),bladeUv.x*bladeUv.x);
+                diffuseColor.rgb*=mix(bladeBase,bladeTip,smoothstep(.02,.89,bladeUv.y));`}`);
+    }
     const cells=Math.ceil((R+guard)/step),capacity=Math.ceil(Math.PI*(cells+1)*(cells+1));
     const reaches=new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2);
     reaches.setUsage(THREE.DynamicDrawUsage);
@@ -73,6 +90,10 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
     mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
     const streams=[mesh.instanceMatrix,mesh.instanceColor,reaches];
     mesh.frustumCulled=false;mesh.receiveShadow=true;mesh.count=0;mesh.visible=false;scene.add(mesh);
+    // Цветки используют ветер, примятие и дальность той же травинки.
+    // Цвет задаётся отдельно для лепестков, сердцевины и стебля.
+    const flowers=meadowFlowers(THREE,mobile,compileMeadow);
+    scene.add(flowers);
     const hash=(i,j,n)=>{let v=Math.imul(i,73856093)^Math.imul(j,19349663)^Math.imul(n,83492791);v=Math.imul(v^v>>>13,1274126177);return ((v^v>>>16)>>>0)/4294967296;};
     // allow() is asked once per square metre and remembered.
     const allowCache=new Map();
@@ -88,14 +109,21 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
     // ---- chunks: per tuft 16 matrix numbers, 3 colour, reach, rank ----
     const STRIDE=21,chunks=new Map();
     const place=new THREE.Object3D(),tint=new THREE.Color();
+    const ivory=[1,.94,.78],gold=[1,.55,.048],lilac=[.54,.39,.94];
     function build(ci,cj){
         const out=[];
         for(let j=cj*N;j<cj*N+N;j++)for(let i=ci*N;i<ci*N+N;i++){
             const x=(i+hash(i,j,1))*step,z=(j+hash(i,j,2))*step;
-            if(hash(i,j,3)>=density(x,z))continue;
+            const cover=density(x,z);
+            if(hash(i,j,3)>=cover)continue;
+            // Compute once per tuft, not per vertex on every frame. Sparse
+            // patches at the sand and trail edges have shorter, narrower blades.
+            const edge=Math.min(1,cover*1.6);
+            const lush=.5+.25*Math.sin(x*1.4+z*.87)+.25*Math.sin(z*2.19-x*.76);
+            const width=.82+.30*edge,height=(.69+.46*lush)*(.42+.58*edge);
             const s=.8+hash(i,j,4)*.4;
             place.position.set(x,ground(x,z)-.015,z);place.rotation.set(0,hash(i,j,5)*6.283,0);
-            place.scale.set(s,s*(.75+hash(i,j,6)*.6),s);place.updateMatrix();
+            place.scale.set(s*width,s*height*(.75+hash(i,j,6)*.6),s*width);place.updateMatrix();
             // Patches of fresher and drier grass, a few metres across.
             const patch=.5+.5*Math.sin(x*.21+Math.sin(z*.13)*2.)*Math.sin(z*.17-x*.05);
             tint.setRGB(.92+.2*patch,1.02+.08*(1-patch),.9+.1*patch).multiplyScalar(.9+hash(i,j,7)*.2);
@@ -118,7 +146,9 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
     let need=[];
     function assemble(){
         const m=mesh.instanceMatrix.array,c=mesh.instanceColor.array,r=reaches.array,reach2=(R+guard)**2,near2=(thinFrom+guard)**2;
-        let n=0;
+        let n=0,buds=0;
+        const stems=flowers.instanceMatrix.array,petals=flowers.instanceColor.array;
+        const limits=flowers.geometry.attributes.grassReach;
         for(const {ci,cj} of need){
             const ch=chunks.get(ck(ci,cj));if(!ch)continue;
             const a=ch.data;
@@ -132,13 +162,27 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
                 if(pressed?.(a[o+12],a[o+14]))continue;
                 const at=n*16;for(let k=0;k<16;k++)m[at+k]=a[o+k];
                 c[n*3]=a[o+16];c[n*3+1]=a[o+17];c[n*3+2]=a[o+18];
-                r[n*2]=a[o+19];r[n*2+1]=a[o+20];n++;
+                r[n*2]=a[o+19];r[n*2+1]=rank;n++;
+                if(rank>.21||buds>=flowers.instanceMatrix.count)continue;
+                const x=a[o+12],z=a[o+14];
+                const clump=Math.sin(x*1.3+z*.94)+Math.sin(z*1.79-x*.7);
+                if(clump<.65+rank*4.4)continue;
+                for(let k=0;k<16;k++)stems[buds*16+k]=a[o+k];
+                limits.setXY(buds,a[o+19],rank);
+                const hue=hash(Math.floor(x*1.3),Math.floor(z*1.3),74);
+                petals.set(hue<.5?ivory:hue<.83?gold:lilac,buds*3);
+                buds++;
             }
         }
         mesh.count=n;mesh.visible=n>0;
+        flowers.count=buds;flowers.visible=buds>0;
+        upload([flowers.instanceMatrix,flowers.instanceColor,limits],buds);
+        upload(streams,n);
+    }
+    function upload(attributes,n){
         // Each layout replaces the active prefix, even if several run before
         // the next render. Three.js counts components, not instances or bytes.
-        for(const attr of streams){
+        for(const attr of attributes){
             attr.clearUpdateRanges();
             if(!n)continue;
             attr.addUpdateRange(0,n*attr.itemSize);
@@ -166,8 +210,42 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
         }
         if(dirty&&(urgent||!pending||++waited>20)){dirty=false;waited=0;assemble();}
     }
-    return {update:layout,mesh,forget(){
+    return {update:layout,mesh,flowers,forget(){
         // The land changed (planted, built, dug): re-measure, but keep showing the old grass meanwhile.
         allowCache.clear();for(const ch of chunks.values())ch.stale=true;
     },keepAt};
+}
+
+// Низкие дикие цветы — часть покрова, отдельно от собираемых растений.
+// Один общий меш, без картинок и прозрачности.
+function meadowFlowers(THREE,mobile,compileMeadow){
+    const size=mobile?160:430,pos=[],uv=[],indices=[];
+    function point(x,y,z,part,t=1){pos.push(x,y,z);uv.push(part,t);return pos.length/3-1;}
+    const h=.37;
+    point(-.004,0,0,0,0);point(.004,0,0,0,0);point(.007,h,0,0);
+    point(-.004,h,0,0);indices.push(0,1,2,2,3,0);
+    const radial=(a,r,y,part)=>point(Math.cos(a)*r,y+Math.cos(a)*r*.32,Math.sin(a)*r,part);
+    const centre=point(0,h+.012,0,1);
+    for(let i=0;i<7;i++){
+        const a=i*Math.PI*2/7;
+        const inner=radial(a,.006,h,2),left=radial(a-.35,.036,h+.007,2);
+        const tip=radial(a,.043,h+.01,2),right=radial(a+.35,.036,h+.007,2);
+        indices.push(inner,left,tip,inner,tip,right);
+        indices.push(centre,radial(a,.014,h+.003,1),radial(a+Math.PI*2/7,.014,h+.003,1));
+    }
+    const g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+    g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
+    g.setAttribute('normal',new THREE.Float32BufferAttribute(new Array(pos.length/3).fill([0,1,0]).flat(),3));
+    g.setIndex(indices);
+    g.setAttribute('grassReach',new THREE.InstancedBufferAttribute(new Float32Array(size*2),2));
+    const mat=new THREE.MeshLambertMaterial({side:THREE.DoubleSide});
+    mat.customProgramCacheKey=()=>'meadow-flowers27';
+    mat.onBeforeCompile=shader=>compileMeadow(shader,true);
+    const mesh=new THREE.InstancedMesh(g,mat,size);
+    mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(size*3),3);
+    for(const attr of [mesh.instanceMatrix,mesh.instanceColor,g.attributes.grassReach])attr.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled=false;mesh.count=0;mesh.visible=false;mesh.receiveShadow=true;
+    mesh.userData.skipSunCast=true;
+    return mesh;
 }

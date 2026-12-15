@@ -83,6 +83,53 @@ const cottageShapes = (() => {
 
 function bankPlantType(id){return id==='tuft'||id==='cattail';}
 
+// Подлесок хранится только в отрисовке. Корни привязаны к клеткам,
+// чтобы грядки и стройка убирали кусты так же, как дикую траву.
+function valleyShrubs(world){
+    const {hash}=cottageShapes,field={...world,earth:null},shrubs=[];
+    const pads=Object.values(world.homePads||{});
+    const occupied=new Set(world.plants.filter(p=>p[2]!=='wild_grass').map(([x,z])=>x+','+z));
+    const height=(x,z)=>surveyHeight(field,x,z);
+    function sprout(x,z){
+        const row=z-world.z,col=x-world.x;
+        if(row<1||row>=world.depth-1||col<1||col>=world.width-1)return;
+        if(world.live&&!world.live[row*world.width+col])return;
+        if(occupied.has(x+','+z)||Math.abs(x-world.trail[row])<2.3||Math.hypot(x+4,z-36)<3)return;
+        if(pads.some(p=>Math.max(Math.abs(x-p.x),Math.abs(z-p.z))<=homePlotRules.pad+1))return;
+        if(world.frontier?.trailDistance(x,z)<2.3||bridgeKeep(x,z)>.28)return;
+        if(typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))return;
+        if(typeof litterDumpClear==='function'&&litterDumpClear(x,z))return;
+        const y=height(x,z);
+        if(y<riverLevel+.6||y>35||sandMargin(x,z,y)<-.25)return;
+        if(typeof fishingPierClear==='function'&&fishingPierClear(x,z,y))return;
+        if(Math.hypot(height(x+.5,z)-height(x-.5,z),height(x,z+.5)-height(x,z-.5))>.86)return;
+        occupied.add(x+','+z);
+        shrubs.push([x,z,hash(x,z,87)*4]);
+    }
+    for(const [x,z,type] of world.plants){
+        if(type!=='wild_rock'&&!type.startsWith('forest_'))continue;
+        if(hash(x,z,91)>.63)continue;
+        const angle=hash(x,z,90)*Math.PI*2;
+        for(let i=0;i<3;i++){
+            const a=angle+i*.84,r=1.3+hash(x,z,92+i)*.8;
+            sprout(Math.round(x+Math.cos(a)*r),Math.round(z+Math.sin(a)*r));
+        }
+    }
+    // Low scrub follows occasional pockets on the sandy shoulder. Leave
+    // the open beach and the sightline from the piers clear.
+    const valley=world.valley||world;
+    for(let z=valley.z+1;z<valley.z+valley.depth-1;z+=2){
+        for(let x=valley.x+1;x<valley.x+valley.width-1;x+=2){
+            if(hash(x,z,96)>.32)continue;
+            const y=height(x,z);
+            if(y<riverLevel+.6||y>riverLevel+4||Math.abs(sandMargin(x,z,y))>.93)continue;
+            sprout(x,z);
+            sprout(x+1,z+1);
+        }
+    }
+    return shrubs;
+}
+
 // Keep the same wild patches in both views and across saved games. A constructed
 // cell takes precedence over the naturally occurring plant underneath it.
 function bankPlantPatch(world,earth,ground,chunks=null){
@@ -106,7 +153,11 @@ function bankPlantPatch(world,earth,ground,chunks=null){
         if(Math.hypot(x+4,z-36)<1.65)continue; // keep the initial landing clear
         if(typeof fishingPierSpots!=='undefined'&&fishingPierSpots.some(q=>Math.abs(z-q.z)<2.4&&(x-3)*q.side>0))continue;// проход к мосткам
         if(height>-.22&&height<.46&&seed<.26)wild.push(plant(x,z,'cattail',false,height));
-        else if(height>.48&&sandMargin(x,z,height+riverLevel)>.15&&world.turf[row*world.width+col]!=='0'&&seed<.045)
+        else if(height>.46&&height<2.8&&Math.abs(sandMargin(x,z,height+riverLevel))<.85&&seed<.17){
+            const fringe=plant(x,z,'tuft',false);
+            fringe.size*=.33+.36*fringe.seed;
+            wild.push(fringe);
+        }else if(height>.48&&sandMargin(x,z,height+riverLevel)>.15&&world.turf[row*world.width+col]!=='0'&&seed<.045)
             wild.push(plant(x,z,'tuft',false));
     }
     // Use heights from the streamed tile, never search the entire river.

@@ -99,8 +99,8 @@ function surveyHeight(world, x, z) {
 }
 
 // Вода: цвет мелководья и глубины, прозрачность по глубине (0 — берег, 1 — глубоко).
-const riverShallow=0x6f7d5c, riverDeep=0x1f4245;
-const riverAlpha=depth=>.22+.68*Math.pow(depth,.7);
+const riverShallow=0x638871, riverDeep=0x124456;
+const riverAlpha=depth=>.20+.74*Math.pow(depth,.64);
 // Пологая зыбь: четыре маленькие волны в разные стороны, а не две большие.
 // Одна и та же формула в JS (поплавок) и в шейдере (сетка воды).
 const riverSwellWaves=[[.018,.83,.56,1.5],[.012,-.52,1.42,1.8],[.008,1.37,-.71,2.3],[.006,.31,2.17,2.9]];
@@ -114,7 +114,7 @@ const riverSwellShader=`
     }
 `;
 // Рябь из карты нормалей (waternormals из примеров three.js, MIT): три масштаба,
-// течение вдоль реки. Возвращает наклон (xy) и «шероховатость» для пены (z).
+// течение вдоль реки. Возвращает наклон (xy) и пересечение гребней (z).
 const riverRippleShader=`
     vec3 riverRipples(vec2 p,float t){
         vec2 flow=vec2(.02,.11)*t;
@@ -122,7 +122,7 @@ const riverRippleShader=`
         vec3 b=texture2D(waterNormals,mat2(.8,-.6,.6,.8)*p*.23-flow*1.7+vec2(.37,.11)).rgb*2.-1.;
         vec3 c=texture2D(waterNormals,mat2(-.44,.9,-.9,-.44)*p*.031+vec2(-.008,.035)*t).rgb*2.-1.;
         vec2 slope=a.xy*.55+b.xy*.35+c.xy*.6;
-        return vec3(slope,.5+.5*(a.x*b.y));
+        return vec3(slope,a.x-b.y+.4*c.x);
     }
 `;
 
@@ -356,7 +356,8 @@ const riverSandShader=`
         vec3 sand=mix(coarse,fine,smoothstep(.08,.92,shore.g));
         float wrack=smoothstep(.43,.79,sandVariation)*(.38+.48*(1.-shore.g));
         sand=mix(sand,sandTile(vec2(0.,2.),sandMirror(p*.157)),wrack);
-        sand*=mix(vec3(.45,.47,.50),vec3(.93,.95,.96),smoothstep(.0,.95,shore.g));
+        float dry=smoothstep(.34,.81,shore.g+.052*(sandVariation-.5));
+        sand*=mix(vec3(.43,.49,.51),vec3(.95,.94,.91),dry);
         // Cover follows the bank, while individual grains retain their scale on a slope.
         float speckle=texture2D(soilDetail,p*.41).r-.5;
         return mix(sand,grass,smoothstep(-.35,.94,m+speckle*.75));

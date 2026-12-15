@@ -963,8 +963,7 @@ ${paint.bedShader}
         if (!groups.has(type)) groups.set(type,[]);
         groups.get(type).push([x,z,rotation]);
     }
-    // Leafy bushes (cards from the oak crown atlas) grow only out in the wild forest.
-    if(!groups.has('wild_bush'))groups.set('wild_bush',[]);
+    groups.set('wild_bush',[...(groups.get('wild_bush')||[]),...valleyShrubs(world)]);
     // Leaf and blade edges are cut out of textures that carry leaf colour under the
     // cut, so the smaller mip levels stay green and distant crowns stay steady.
     // Only a multisampled framebuffer can represent partial leaf coverage.
@@ -1045,12 +1044,13 @@ ${paint.bedShader}
         shader.uniforms.sunView=sunView;
         fieldWind.shaderAir(shader);shader.vertexShader='varying float surfaceWind;\n'+shader.vertexShader;
         shader.uniforms.waterNormals=waterNormals;
-        shader.fragmentShader='varying float waterColumn,surfaceWind;uniform vec3 sunView;uniform float forestTime;uniform sampler2D waterNormals;varying vec2 riverXZ;\n'+riverRippleShader+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
+        shader.fragmentShader='uniform vec4 gardenBounds;varying float waterColumn,surfaceWind;uniform vec3 sunView;uniform float forestTime;uniform sampler2D waterNormals;varying vec2 riverXZ;\n'+riverRippleShader+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
             #include <normal_fragment_maps>
             // Мелкая рябь: три слоя карты нормалей плывут в разные стороны, поэтому нет полос.
             float gust=clamp(surfaceWind,0.,1.);
             vec3 ripple=riverRipples(riverXZ,forestTime);
-            normal=normalize(normal+mat3(viewMatrix)*vec3(ripple.x,0.,ripple.y)*(.34+.34*gust));
+            float rippleScale=(.19+.26*gust)*mix(1.,.32,smoothstep(8.,40.,length(vViewPosition)));
+            normal=normalize(normal+mat3(viewMatrix)*vec3(ripple.x,0.,ripple.y)*rippleScale);
         `).replace('#include <opaque_fragment>',`
             // Вода как в жизни: под прямым взглядом видно дно и толщу,
             // у горизонта — отражение неба (закон Френеля для воды).
@@ -1061,7 +1061,15 @@ ${paint.bedShader}
             mirror.y=abs(mirror.y);
             #if defined(USE_ENVMAP) && defined(ENVMAP_TYPE_CUBE)
             vec3 skyColor=textureCube(envMap,vec3(flipEnvMap*mirror.x,mirror.yz)).rgb;
-            outgoingLight=mix(outgoingLight,skyColor*.82,clamp(fresnel*.9,0.,.9));
+            // Approximate the reflected treeline with the existing canopy map.
+            // Undo the sun projection at typical crown height, fading off the map.
+            vec3 sunWorld=inverseTransformDirection(sunView,viewMatrix);
+            vec2 treeXZ=riverXZ+5.*(mirror.xz/max(mirror.y,.22)-sunWorld.xz/max(sunWorld.y,.22));
+            vec2 treeUV=(treeXZ-gardenBounds.xy)*gardenBounds.zw;
+            vec2 edge=abs(treeUV-.5);
+            float shelter=texture2D(gardenShade,treeUV).r*(1.-smoothstep(.38,.49,max(edge.x,edge.y)));
+            vec3 reflection=mix(skyColor*.66,vec3(.025,.089,.047),shelter);
+            outgoingLight=mix(outgoingLight,reflection,clamp(.055+fresnel*.85,0.,.9));
             #endif
             vec3 halfDir=(sunView+toEye)/max(length(sunView+toEye),.001);
             // Солнечные блики: мелкие искры и мягкая дорожка к солнцу.
@@ -1071,21 +1079,23 @@ ${paint.bedShader}
             exponent=2600./(1.+2600.*fwidth(sunCos));
             #endif
             float sunGlint=pow(sunCos,exponent)*(exponent/2600.);
-            outgoingLight+=vec3(1.,.93,.8)*(sunGlint*.9+pow(sunCos,70.)*.07);
+            outgoingLight+=vec3(1.,.93,.8)*(sunGlint*.9+pow(sunCos,130.)*.04);
             // Signed water depth interpolates across the dry part of a shore triangle.
             // A narrow, broken line follows the swell instead of tinting a full grid cell.
             float waterDepth=max(0.,waterColumn);
             float shallow=1.-smoothstep(.03,.75,waterDepth);
-            float lace=abs(waterDepth-.045+.065*ripple.x);
-            float foam=(1.-smoothstep(.009,.047,lace))*smoothstep(.06,.31,abs(ripple.y)+.09*gust);
-            float sunFilament=1.-smoothstep(.01,.105,abs(ripple.x+.65*ripple.y));
-            outgoingLight+=vec3(.03,.10,.08)*shallow+vec3(.074,.085,.058)*sunFilament*shallow;
-            outgoingLight=mix(outgoingLight,vec3(.82,.89,.83),foam*.54);
-            float coverage=smoothstep(-.01,.17,waterDepth);
-            diffuseColor.a=clamp((max(diffuseColor.a,fresnel*.85)+sunGlint)*coverage+foam*.49,0.,1.);
+            float lace=abs(waterDepth-.048+.055*ripple.x);
+            float foam=(1.-smoothstep(.008,.044,lace))*smoothstep(.06,.29,abs(ripple.y)+.08*gust);
+            float caustic=1.-smoothstep(.012,.080,abs(ripple.z));
+            outgoingLight+=vec3(.015,.074,.068)*shallow+vec3(.105,.116,.075)*caustic*shallow*(1.-canopy.r);
+            outgoingLight=mix(outgoingLight,vec3(.74,.88,.79),foam*.36);
+            float coverage=smoothstep(0.,.135,waterDepth);
+            diffuseColor.a=clamp((max(diffuseColor.a,fresnel*.85)+sunGlint)*coverage+
+                foam*.39*smoothstep(0.,.035,waterDepth),0.,1.);
             #include <opaque_fragment>
         `);
     };
+    light.applyTerrain(water.material);
     await Promise.all([...groups.keys()].map(async type=>{
         const isTree=type.startsWith('forest_');
         const modelUrl=type+'.mesh'+(isTree||type==='wild_rock'?'?v=surface12':'');
@@ -1093,13 +1103,20 @@ ${paint.bedShader}
         // Tree crowns already carry a back for every leaf card. Drawing both sides of
         // both copies made lit and shaded leaves fight for the same pixels and flicker.
         const model=geometry(file);
-        let side=type.startsWith('forest_')?THREE.FrontSide:THREE.DoubleSide;
-        if(type.startsWith('wild_')&&type!=='wild_rock'){
-            // Small plants are single cards: light both faces like the ground beneath.
-            const count=model.getAttribute('position').count, order=Array.from(model.index.array);
+        const side=isTree?THREE.FrontSide:THREE.DoubleSide;
+        const leafCards=type.startsWith('wild_')&&type!=='wild_rock';
+        if(leafCards){
+            const count=model.getAttribute('position').count;
             model.setAttribute('normal',new THREE.Float32BufferAttribute(new Array(count).fill([0,1,0]).flat(),3));
-            for(let i=0,n=order.length;i<n;i+=3) order.push(order[i],order[i+2],order[i+1]);
-            model.setIndex(order); side=THREE.FrontSide;
+            if(type==='wild_bush'){
+                // Smooth a single rounded crown across the individual leaf cards.
+                const {position,normal}=model.attributes,v=new THREE.Vector3();
+                for(let i=0;i<count;i++){
+                    v.fromBufferAttribute(position,i);
+                    v.set(v.x,.58+.3*v.y,v.z).normalize();
+                    normal.setXYZ(i,v.x,v.y,v.z);
+                }
+            }
         }
         const entries=groups.get(type), mesh=new THREE.InstancedMesh(model,cutout(map,side),entries.length);
         // Rocks: a real scanned-looking boulder (Sketchfab «Low poly Rock pack») with its relief map.
@@ -1116,7 +1133,17 @@ ${paint.bedShader}
                 shader.uniforms.windTime=breeze;shader.uniforms.walker=walker;shader.uniforms.treeBump=treeBump;
                 const touch=isTree
                     ?'{vec2 off=instanceMatrix[3].xz-treeBump.xy;float age=windTime-treeBump.z;if(dot(off,off)<.04&&age>0.&&age<2.5){float k=treeBump.w*exp(-2.2*age)*sin(age*13.);transformed.x+=crown*k*.5;transformed.z+=crown*k*.3;}}'
-                    :'{vec2 away=instanceMatrix[3].xz-walker.xz;float d=length(away);float near=1.-smoothstep(.15,1.05,d);if(near>0.){vec2 dir=away/max(d,.05);transformed.xz+=dir*crown*near*.38;transformed.y-=crown*near*.12;}}';
+                    :`{
+                        vec2 away=instanceMatrix[3].xz-walker.xz;
+                        float d=length(away);
+                        float near=(1.-smoothstep(.15,1.05,d))*step(abs(walker.y-instanceMatrix[3].y),1.2);
+                        if(near>0.){
+                            vec2 dir=away/max(d,.05);
+                            vec2 localDir=vec2(dot(dir,normalize(instanceMatrix[0].xz)),dot(dir,normalize(instanceMatrix[2].xz)));
+                            transformed.xz+=localDir*crown*near*.38;
+                            transformed.y-=crown*near*.12;
+                        }
+                    }`;
                 const sway=isTree?'float crown=smoothstep(2.,9.,position.y);':'float crown=smoothstep(0.,.9,position.y);';
                 // Match the bark tile used by tools/forest-normals.js. Bark
                 // receives neutral light, while leaves transmit a little sun.
@@ -1126,6 +1153,9 @@ ${paint.bedShader}
                     vec3 wood=vec3(1.04,1.,.96)*mix(.81,1.15,smoothstep(0.,1.6,position.y));
                     leafTint=bark?wood:leafTint*mix(.78,1.46,top);
                     leafLight=bark?0.:mix(.28,.84,top);
+                `:type==='wild_bush'?`
+                    leafTint*=mix(vec3(.35,.49,.43),vec3(1.29,1.24,1.04),crown);
+                    leafLight=crown*.85;
                 `:'leafTint*=mix(.62,1.08,crown);leafLight=crown;';
                 const varyings='varying float leafLight;varying vec3 leafTint;\n';
                 shader.vertexShader=varyings+'uniform float windTime;uniform vec3 walker;uniform vec4 treeBump;\n'+
@@ -1137,6 +1167,9 @@ ${paint.bedShader}
                 shader.fragmentShader=varyings+shader.fragmentShader
                     .replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=leafTint;')
                     .replace('#include <opaque_fragment>','outgoingLight+=diffuseColor.rgb*vec3(.20,.24,.08)*leafLight;\n#include <opaque_fragment>');
+                // Light both sides of each leaf alike without duplicating every triangle.
+                if(leafCards)shader.fragmentShader=shader.fragmentShader.replace(
+                    '#include <normal_fragment_begin>','#include <normal_fragment_begin>\nnormal*=faceDirection;');
                 if(isTree){
                     const cut=mesh.material.alphaToCoverage?`
                         float edge=clamp(.5*fwidth(diffuseColor.a),.04,.28);
@@ -1168,6 +1201,7 @@ ${paint.bedShader}
                 if(type==='wild_berry')shader.vertexShader='attribute float picked;\n'+shader.vertexShader.replace('#include <uv_vertex>','#include <uv_vertex>\nvMapUv.y-=picked*'+(1/6).toFixed(6)+';');
             };
         }
+        if(type==='wild_bush')light.applyTerrain(mesh.material);
         const roots=[];
         for(let i=0;i<positions.count;i++)if(positions.getY(i)<bottom+.035){
             roots.push([positions.getX(i),positions.getY(i),positions.getZ(i)]);
@@ -1178,6 +1212,10 @@ ${paint.bedShader}
             pose.rotation.y=turn*Math.PI/2;
             if(isTree) pose.scale.setScalar(.94+.11*(.5+.5*Math.sin(x*13+z*7)));
             // Meadow grass clumps knee-high at most, not waist-high: the 3D blades give the thickness.
+            else if(type==='wild_bush'){
+                const size=.54+.56*cottageShapes.hash(x,z,88);
+                pose.scale.set(size*1.18,size*(.66+.28*cottageShapes.hash(x,z,89)),size);
+            }
             else if(type==='wild_grass') pose.scale.setScalar(.42+.12*(.5+.5*Math.sin(x*11+z*5)));
             else pose.scale.setScalar(1);
             pose.updateMatrix();
@@ -1312,6 +1350,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     }});
     grassBlades.mesh.userData.skipSunCast=true;
     light.applyTerrain(grassBlades.mesh.material);
+    light.applyTerrain(grassBlades.flowers.material);
     let grassRevision='';
     // Small contact shadows follow the feet without a second scene render.
     const pixels=new Uint8Array(32*32*4);
@@ -2193,6 +2232,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(landscapeRevision!==earth.revision){light.syncLandscape(earth.landscape);landscapeRevision=earth.revision;}
         cottage.update(p.x,p.z);updateBank(p.x,p.z);paint.update();updateShore();
         soilVisual.update(garden,spade,joints);updateTimber(work,dt);logs.update();
+        light.syncShrubs(templates.get('wild_bush'));
         if(dig)soilStroke.set(work.x,work.z,digSoilStage(work),spadeSoilAngle(work));
         else soilStroke.z=-2;
         plants.update(p.x,p.z,elapsed,work);plants.carry(work,joints.seedr);updateClumps(p.x,p.z);
