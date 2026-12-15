@@ -48,23 +48,9 @@ const landRules=Object.freeze({
     sellerHours:24,    // с продавцом лавка торгует без тебя сутки (продавец — 8 ₵ в день в счёте за дом)
 });
 
-function createLand(THREE,scene,{earth,ground,world,message}){
-    const storage='riverside.walk.land.v1',root=new THREE.Group();root.name='land';scene.add(root);
+// Одинаковые места для 3D-лавок и для резервной карты без Three.js.
+function businessLots(world,ground,wanted){
     const field=world.frontier;
-    const shopKinds=landRules.shops;
-    const wet=(x,z)=>ground(x,z)<riverLevel+.25;
-
-    // ---------- куски земли у дома (клетки — целые метры, края на .5) ----------
-    // Участки долины и их хозяева — в homestead.js (у каждого игрока свой участок).
-    const H=globalThis.Homestead;
-    const homeLots=H?H.lots:allHomeLots(world);
-    const homeLotAt=(x,z)=>{
-        x=Math.round(x);z=Math.round(z);
-        return homeLots.find(l=>x>=l.x0&&x<=l.x1&&z>=l.z0&&z<=l.z1)||null;
-    };
-    const neighbours=H?H.neighbours:(a,b)=>(a.group||'home')===(b.group||'home')&&Math.abs(a.c-b.c)+Math.abs(a.r-b.r)===1;
-
-    // ---------- участки под бизнес ----------
     const plan=typeof cityPlan==='undefined'?null:cityPlan;
     const bizLots=[];
     if(plan){
@@ -73,6 +59,7 @@ function createLand(THREE,scene,{earth,ground,world,message}){
         bizLots.push({id:'biz-city-2',place:'Центр',city:true,x:65.6,z:16.6,yaw:Math.PI});
         // В районах: рядом с круглой площадкой, где кончается дорога, лицом к ней.
         for(const e of plan.ends){
+            if(wanted&&!wanted.has('biz-'+e.name))continue;
             const spot=findSpot(e);
             if(spot)bizLots.push({id:'biz-'+e.name,place:e.name,city:false,...spot});
         }
@@ -99,6 +86,26 @@ function createLand(THREE,scene,{earth,ground,world,message}){
         }
         return null;
     }
+    return bizLots;
+}
+
+function createLand(THREE,scene,{earth,ground,world,message}){
+    const storage='riverside.walk.land.v1',root=new THREE.Group();root.name='land';scene.add(root);
+    const field=world.frontier;
+    const shopKinds=landRules.shops;
+    const wet=(x,z)=>ground(x,z)<riverLevel+.25;
+
+    // ---------- куски земли у дома (клетки — целые метры, края на .5) ----------
+    // Участки долины и их хозяева — в homestead.js (у каждого игрока свой участок).
+    const H=globalThis.Homestead;
+    const homeLots=H?H.lots:allHomeLots(world);
+    const homeLotAt=(x,z)=>{
+        x=Math.round(x);z=Math.round(z);
+        return homeLots.find(l=>x>=l.x0&&x<=l.x1&&z>=l.z0&&z<=l.z1)||null;
+    };
+    const neighbours=H?H.neighbours:(a,b)=>(a.group||'home')===(b.group||'home')&&Math.abs(a.c-b.c)+Math.abs(a.r-b.r)===1;
+
+    const bizLots=businessLots(world,ground);
     const bizPrice=l=>l.city?landRules.cityLot:landRules.districtLot;
 
     // ---------- сохранение ----------

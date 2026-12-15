@@ -365,6 +365,12 @@ const plotGroundPoint=(()=>{
     };
 })();
 
+function mapSources(earth){
+    return {plan:cityPlan,earth,sites:quarrySites,landmarks:[
+        {...litterDump,id:'dump',name:'Свалка',h:1.6,color:'#837563'}
+    ]};
+}
+
 // Browsers that cannot create a WebGL context can still explore the same map.
 async function mapWalk(world,earth,poses) {
     const retry3D=document.createElement('button');
@@ -436,7 +442,7 @@ async function mapWalk(world,earth,poses) {
     const cameraPrefs=bindCameraSettings(),followCamera=walkingCamera(cameraPrefs);
     bindFrontierAtlas(world,()=>({x,z}),(px,pz)=>{
         garden.resumeWalk();document.querySelector('#center').onclick();x=px;z=pz;
-    });
+    },createWorldAtlas({...mapSources(earth),...savedAtlasSources(world)}));
     const currents=[];
     for(let j=1;j<world.depth-1;j+=2)for(let i=1;i<world.width-1;i+=3){
         const wx=world.x+i,wz=world.z+j;
@@ -1828,11 +1834,6 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(x===63&&z===-55){yaw=1.66;pitch=.44;followCamera.pause();}
     });
     const gate=quarryGate({earth,scene,ground,wages});
-    createDistrictMap({quarries:gate,field:world.frontier,position:()=>resident.position,people:()=>net.people||[],
-        travel:(x,z)=>{
-            // «Липовая аллея» на карте — это долина с участками: идём к своему.
-            if(x===-4&&z===36){const h=homestead.spawn();if(h){x=h.x;z=h.z;}}
-            garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
     const homePicker=createHomePicker(THREE,scene,{homestead,world,ground,friendIds:()=>net.friendIds,
         message:t=>{hint.textContent=t;hint.hidden=!t;},
         go:(x,z)=>{garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
@@ -1844,6 +1845,14 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // Покупка земли у дома и участки под бизнес (land.js).
     const estate=createLand(THREE,scene,{earth,ground,world,message:t=>{hint.textContent=t;hint.hidden=!t;}});
     globalThis.walkEstate=estate;   // для проверки
+    const atlas=createWorldAtlas({...mapSources(earth),estate,shops:landRules.shops,
+        farm,orchard,furniture,piers:globalThis.fishingPiers?.piers});
+    createDistrictMap({atlas,quarries:gate,field:world.frontier,
+        plants:world.plants.filter(([, ,type])=>type.startsWith('forest_')||type==='wild_rock'),position:()=>resident.position,people:()=>net.people||[],
+        travel:(x,z)=>{
+            // «Липовая аллея» на карте — это долина с участками: идём к своему.
+            if(x===-4&&z===36){const h=homestead.spawn();if(h){x=h.x;z=h.z;}}
+            garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
     const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
     const services=createServices(THREE,scene,{city,earth,ground,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});

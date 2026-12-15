@@ -15,9 +15,9 @@ function fishingPierClear(x,z,y){
     return y<riverLevel+3.2&&fishingPierSpots.some(s=>Math.abs(z-s.z)<6.5&&(x-3)*s.side>0);
 }
 
-function createFishingPiers(THREE,scene,world){
-    const DECK=.35;          // настил над водой, м
-    const LEN=6.1,HALF=1.25; // длина настила и половина ширины
+const fishingPierLength=6.1;
+function fishingPierLayout(world){
+    const DECK=.35,LEN=fishingPierLength; // настил над водой, м
     const level=riverLevel+DECK;
     const piers=[];
     for(const s of fishingPierSpots){
@@ -31,6 +31,11 @@ function createFishingPiers(THREE,scene,world){
         piers.push({x0:sx,z:s.z,dir,x1:sx+dir*LEN,deck:level,
             end:{x:sx+dir*(LEN-.6),z:s.z}});// место рыбака — у края настила
     }
+    return piers;
+}
+
+function createFishingPiers(THREE,scene,world){
+    const piers=fishingPierLayout(world),LEN=fishingPierLength,HALF=1.25;
     function deckAt(x,z){
         for(const p of piers){
             const along=(x-p.x0)*p.dir;
