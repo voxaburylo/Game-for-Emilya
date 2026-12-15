@@ -1806,6 +1806,12 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const tractor=createTractor(THREE,scene,{ground,roadSplash:city.roadSplash,collision,litter,shadeMaterial,limit:field.limit,animals,hens:()=>farm.hens,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         coins:()=>earth.family.coins,pay:n=>earth.pay(n),earth,
+        hitWall:(contacts,height,mass,dx,dz,speed)=>{
+            const sections=earth.breachWalls(contacts,height,mass,
+                key=>furniture.items.some(item=>item.mount===key||item.wall?.includes(key)));
+            if(sections.length)farm.debris?.masonry(sections,dx,dz,speed,earth,cottage.wallMaterial);
+            return sections.length;
+        },
         smash:(x,z,r,dx,dz,v,contact)=>{
             const damage={work:0};
             damage.fences=farm.smash(x,z,r,dx,dz,v,contact,damage);
@@ -2059,7 +2065,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             if(b.x+.6<x0||b.x-.6>x1||b.z+.6<z0||b.z-.6>z1)continue;
             const hole=globalThis.wallOpenings?.get(wallKey(w.x,w.z,w.axis));
             if(hole&&hole.bottom<.3)continue;          // дверь: проход открыт
-            out.push({x:b.x,z:b.z,hw:b.width/2,hd:b.depth/2,rot:0});
+            out.push({x:b.x,z:b.z,hw:b.width/2,hd:b.depth/2,rot:0,wall:wallKey(w.x,w.z,w.axis)});
         }
     });
     collision.add((x0,z0,x1,z1,out)=>{for(const b of farm.solids(x0,z0,x1,z1))out.push({x:b.x,z:b.z,hw:b.w/2,hd:b.d/2,rot:0,breakable:b.breakable});});

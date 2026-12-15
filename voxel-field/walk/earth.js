@@ -352,6 +352,7 @@ function forestEarth(world){
         const from=redo?redoStack:undoStack,to=redo?undoStack:redoStack;
         const action=from.at(-1);
         if(!action)return {reason:'История пуста.'};
+        if(action.canReplay&&!action.canReplay())return {reason:'Проверь права на участок и предметы на стене.'};
         const {parts,cost,tool}=action;
         const source=redo?1:2,destination=redo?2:1;
         const refund=redo?-cost:cost;
@@ -1096,6 +1097,46 @@ function forestEarth(world){
         if(Number.isFinite(deck)&&onDeck(b,deck)&&!onDeck(a,deck))return b;
         return a??b;
     }
+    // Vehicle damage is a single, zero-cost build operation. A digging
+    // permit is not ownership. Do not touch shared boundaries or openings.
+    function breachWalls(contacts,height,mass,attached){
+        if(!plots?.loaded||!Number.isFinite(height)||!(mass>0&&mass<=3))return [];
+        function allowed(key,w){
+            if(!plots.loaded||globalThis.wallOpenings?.has(key)||attached?.(key))return false;
+            const {x,z,axis}=w;
+            const a=lotAt(x,z),b=lotAt(x-Number(axis==='z'),z-Number(axis==='x'));
+            return [a,b].every(l=>l&&ownPlots.has(l.id)&&!plots.ownerOf(l.id))&&
+                onDeck(wallBase(x,z,axis,w.deck),w.deck);
+        }
+        const strength={stone:5.65,brick:4.25,'white-brick':4.6,'aged-brick':3.8};
+        const edits=[],seen=new Set();
+        let energy;
+        for(const {key,speed} of contacts){
+            const w=walls.get(key);
+            if(!w||seen.has(key)||!allowed(key,w)||!Number.isFinite(speed)||speed<=0)continue;
+            // Only the ground storey within reach of the bumper.
+            if(w.deck-height>.85||w.deck-height<-.65)continue;
+            const limit=strength[w.material];
+            const normalEnergy=speed*speed*mass;
+            if(!limit||normalEnergy<limit*limit)continue;
+            energy??=normalEnergy;
+            const work=.39*limit*limit;
+            if(energy<work)break;
+            energy-=work;seen.add(key);
+            edits.push([key,w,null]);
+            if(edits.length===3)break;
+        }
+        if(!edits.length)return [];
+        for(const [key] of edits)walls.delete(key);
+        if(!save()){
+            for(const [key,w] of edits)walls.set(key,w);
+            return [];
+        }
+        rememberBuild(walls,edits,0,'wallImpact');
+        undoStack.at(-1).canReplay=()=>edits.every(([key,w])=>allowed(key,w));
+        revision++;
+        return edits.map(([,w])=>w);
+    }
     function editWalls(anchor,end,tool,preview=false,slice=null){
         const alongX=anchor.axis==='x',axis=anchor.axis;
         const first=alongX?anchor.x:anchor.z;
@@ -1700,7 +1741,7 @@ function forestEarth(world){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {fillBeds,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,bindPlots,offer,buyPermit,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {fillBeds,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,bindPlots,offer,buyPermit,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -1783,6 +1824,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     const buildPages={has:k=>buildPageSet.has(k)||menu.querySelector(`[data-page="${k}"]`)?.dataset.build==='1'};
     const toolLabels=new Map(Array.from(menu.querySelectorAll('[data-tool]'),button=>
         [button.dataset.tool,button.querySelector('span').textContent]));
+    toolLabels.set('wallImpact','Повреждение стены');
     toolLabels.set('level-land','Выровнять землю');toolLabels.set('moveWall','Сдвиг стены');toolLabels.set('removeWall','Снести стену');
     let currentPage=null,lastBuildPage='rooms';
     // The build strip shows in every building state: catalog, a tool on site, furniture, paint.

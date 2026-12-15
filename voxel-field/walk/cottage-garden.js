@@ -1008,7 +1008,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         applyFoundation(layers);
         rebuildWalls();return true;
     }
-    return {pickFoundation,pickWall,pickWallRecord,refreshWalls:rebuildWalls,setLevel,update(x,z){
+    return {wallMaterial:id=>wallMeshes.get(id).material,pickFoundation,pickWall,pickWallRecord,refreshWalls:rebuildWalls,setLevel,update(x,z){
         if(revision!==earth.revision || Math.abs(x-gx)>3 || Math.abs(z-gz)>3){
             rebuild(x,z);revision=earth.revision;gx=x;gz=z;
         }

@@ -372,3 +372,23 @@ test('Прицеп при движении задним ходом может с
         assert.equal(broken,blocked?0:1);
     }
 });
+
+test('Прямой удар передаёт стене скорость сближения, скользящее касание не рушит кладку',async()=>{
+    for(const rot of [0,1.15]){
+        const wall={x:0,z:7,hw:15,hd:.08,rot,wall:'x:0,7'};
+        const hits=[];
+        const m=await fleet(()=>8,{},null,{},{
+            collision:barrier(wall),
+            hitWall(contacts,y,mass,dx,dz,speed){
+                hits.push({contacts,y,mass,dx,dz,speed});return 1;
+            }
+        });
+        m.put(0,0,0);m.enter();roll(m,1,3);
+        if(rot){assert.equal(hits.length,0);continue;}
+        assert.equal(hits.length,1);
+        const h=hits[0];
+        assert.equal(h.contacts[0].key,wall.wall);
+        assert.ok(h.contacts[0].speed>4&&h.contacts[0].speed<=h.speed);
+        assert.equal(h.mass,1);assert.equal(h.dz,1);
+    }
+});

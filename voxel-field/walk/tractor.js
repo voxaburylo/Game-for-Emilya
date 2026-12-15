@@ -396,7 +396,7 @@ function vehicleSpeed(v,dt,{grade,throttle,want,pull,load,softness,drag,lowGear,
     return dir*Math.max(0,Math.min(Math.max(cap,speed-4*dt),speed+dt*change))||0;
 }
 
-function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,message,react,coins,pay,earth,smash,animals=[],hens,roadSplash}){
+function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,message,react,coins,pay,earth,smash,hitWall,animals=[],hens,roadSplash}){
     const R=tractorRules,storage='riverside.walk.tractor.v1';
     const wet=(x,z)=>ground(x,z)<(typeof riverLevel==='number'?riverLevel:4.38)+.12;
     // Размеры. Настоящий David Brown 25D совсем маленький (2,9 м), рядом с жителем он смотрелся
@@ -517,7 +517,9 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
         const loads=sp.loads??=new Float64Array(4);
         for(let i=0;i<4;i++){
             const x=(i&1?1:-1)*(i<2?bx:fx),z=i<2?bz:fz;
-            road[i]=ground(o.x+x*c+z*s,o.z-x*s+z*c);
+            const px=o.x+x*c+z*s,pz=o.z-x*s+z*c;
+            const surface=ground(px,pz),deck=earth?.foundationAt?.(px,pz)?.deck;
+            road[i]=deck>surface&&deck-surface<=.85?deck:surface;
         }
         if(sp.atRest&&!reset&&road[0]===previous[0]&&road[1]===previous[1]&&
             road[2]===previous[2]&&road[3]===previous[3])return;
@@ -870,13 +872,20 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
         const b=footprintOf(next,trailer),a=footprintOf(o,trailer);
         const radius=Math.hypot(b.front,Math.max(b.half,b.lip))+.8;
         const shapes=collision.gather(b.x-radius,b.z-radius,b.x+radius,b.z+radius);
-        let hit=null;
+        let hit=null,sections=null;
         for(const shape of shapes){
             if(shape.breakable&&smash)continue;
             const h=vehicleContact(b,shape);
-            if(h.gap>=0||hit&&h.gap>=hit.gap)continue;
-            if(h.gap<vehicleContact(a,shape).gap-1e-7)hit=h;
+            if(h.gap>=0)continue;
+            const approach=vehicleContact(a,shape).gap-h.gap;
+            if(approach<=1e-7)continue;
+            if(!hit||h.gap<hit.gap){hit=h;hit.wall=shape.wall;}
+            if(shape.wall){
+                const side=Math.abs((shape.x-b.x)*b.c-(shape.z-b.z)*b.s);
+                (sections??=[]).push({key:shape.wall,approach,side});
+            }
         }
+        if(hit?.wall)hit.sections=sections;
         return hit;
     }
     let scraping=0;
@@ -1051,7 +1060,20 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
         const next={x:o.x+Math.sin(o.yaw)*horizontal,z:o.z+Math.cos(o.yaw)*horizontal,yaw:o.yaw+yawRate*dt};
         const hit=solidHit(o,next);
         if(hit&&!deflect(o,next,hit,dt)){
-            bump(car.v>0?'Впереди препятствие. Сдай назад или поверни.':'Сзади препятствие.');
+            // Glancing contacts already slid clear. Only the component of
+            // velocity into the wall can do work on the masonry.
+            let broken=0;
+            if(hit.sections&&hitWall&&Math.abs(car.v)>2){
+                const dx=next.x-o.x,dz=next.z-o.z;
+                const speed=Math.max(0,-(dx*hit.x+dz*hit.z)/dt);
+                const mass=T.tipper?1.75+haul.volume/haul.capacity:T.loader?1.45:1;
+                const sections=hit.sections.sort((a,b)=>a.side-b.side).map(s=>({
+                    key:s.key,speed:Math.min(speed,s.approach/dt)
+                }));
+                broken=hitWall(sections,springs[st.drive].y,mass,-hit.x,-hit.z,speed);
+            }
+            bump(broken?null:car.v>0?'Впереди препятствие. Сдай назад или поверни.':'Сзади препятствие.');
+            if(broken)message('Повреждена стена. Чтобы восстановить её, открой «Стройка» и нажми «Назад».');
             return {dx:0,dz:0};
         }
         if(offRoad(next,T.len,T.width)){

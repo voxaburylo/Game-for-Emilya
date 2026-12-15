@@ -78,21 +78,64 @@ function createDebris(THREE,scene,ground){
         return loading;
     }
     // Земля под обломками — кусок карты высот 16 × 16 м с шагом 0,5 м.
-    function heightfield(x,z){
+    function heightfield(x,z,surface){
         const es=.5,N=33,L=es*(N-1),x0=x-L/2,z0=z-L/2,data=[];
-        for(let i=0;i<N;i++){const row=[];for(let j=0;j<N;j++)row.push(ground(x0+i*es,z0+L-j*es));data.push(row);}
+        for(let i=0;i<N;i++){const row=[];for(let j=0;j<N;j++)row.push(surface(x0+i*es,z0+L-j*es));data.push(row);}
         const body=new C.Body({mass:0});
         body.addShape(new C.Heightfield(data,{elementSize:es}));
         body.quaternion.setFromEuler(-Math.PI/2,0,0);
         body.position.set(x0,0,z0+L);
         world.addBody(body);return body;
     }
-    function burst(pieces,onSettle){
+    // Bonded blocks break into coarse pieces. Share shapes and materials
+    // across impacts, with at most 36 short-lived rigid bodies per breach.
+    const masonryShapes=new Map();
+    function fragment(width,height,scale,variant){
+        const key=[width,height,scale,variant].join('/');
+        if(masonryShapes.has(key))return masonryShapes.get(key);
+        const geo=new THREE.BoxGeometry(width-.012,height-.014,wallWidth);
+        const {position,normal,uv}=geo.attributes;
+        // Fracture planes share vertices at each corner. Keep the texture
+        // scale of the original wall on the long faces and the broken edges.
+        for(let i=0;i<position.count;i++){
+            const x=position.getX(i),y=position.getY(i),z=position.getZ(i);
+            const seed=variant*11+Math.sign(x)*2+Math.sign(y)*5+Math.sign(z)*3;
+            position.setXYZ(i,x+.033*Math.sin(seed),y+.023*Math.cos(seed*2),z*.92);
+            const u=Math.abs(normal.getX(i))>.5?z:x;
+            const v=Math.abs(normal.getY(i))>.5?z:y;
+            uv.setXY(i,u*scale+variant*.27,v*scale+.19);
+        }
+        geo.computeVertexNormals();masonryShapes.set(key,geo);return geo;
+    }
+    function masonry(walls,dx,dz,speed,earth,materialOf){
+        const pieces=[];
+        for(const w of walls){
+            const along=w.axis==='x',base=wallBounds(w);
+            const rows=w.material==='stone'?4:6,h=wallHeight/rows;
+            const material=materialOf(w.material),scale=foundationMaterials[w.material].scale;
+            for(let row=0;row<rows;row++)for(let side=0;side<2;side++){
+                const width=(row+side)%2?.42:.58;
+                const offset=(side?1:-1)*(1-width)/2;
+                const y=(row+.5)*h,kick=Math.min(5,speed)*(.25+.5*Math.exp(-Math.abs(y-.85)));
+                const jitter=()=>Math.random()-.5;
+                pieces.push({part:pieces.length,geometry:fragment(width,h,scale,(row+side*2)%3),material,
+                    half:[width*.48,h*.48,wallWidth*.5],
+                    position:new THREE.Vector3(base.x+(along?offset:0),w.deck+y,base.z+(along?0:offset)),
+                    quaternion:new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),along?0:Math.PI/2),
+                    velocity:{x:dx*kick+jitter(),y:.35+Math.random()*.9,z:dz*kick+jitter()},
+                    spin:{x:dz*kick+jitter(),y:jitter()*5,z:-dx*kick+jitter()}});
+            }
+        }
+        const repaired=()=>walls.some(w=>earth.walls.has(wallKey(w.x,w.z,w.axis)));
+        const surface=(x,z)=>earth.foundationAt(x,z)?.deck??ground(x,z);
+        return burst(pieces,null,{repaired,surface});
+    }
+    function burst(pieces,onSettle,{repaired,surface=ground}={}){
         if(!pieces.length)return Promise.resolve(false);
         return engine().then(ok=>{
-            if(!ok)return false;
+            if(!ok||repaired?.())return false;
             const cx=pieces.reduce((s,p)=>s+p.position.x,0)/pieces.length,cz=pieces.reduce((s,p)=>s+p.position.z,0)/pieces.length;
-            const group={bodies:[],fields:[heightfield(cx,cz)],t:0,onSettle};
+            const group={bodies:[],fields:[heightfield(cx,cz,surface)],t:0,onSettle,repaired};
             for(const p of pieces){
                 const [hx,hy,hz]=p.half;
                 const body=new C.Body({mass:Math.max(2,hx*hy*hz*8*650),linearDamping:.05,angularDamping:.12,
@@ -144,12 +187,13 @@ function createDebris(THREE,scene,ground){
             let calm=true;
             for(const b of g.bodies){
                 b.mesh.position.copy(b.body.position);b.mesh.quaternion.copy(b.body.quaternion);
+                if(g.repaired&&g.t>4)b.mesh.scale.setScalar(Math.max(0,5-g.t));
                 if(b.body.sleepState!==C.Body.SLEEPING)calm=false;
                 // Улетело под землю (на всякий случай) — вернуть на поверхность.
                 const gy=ground(b.body.position.x,b.body.position.z);
                 if(b.body.position.y<gy-.5){b.body.position.y=gy+.2;b.body.velocity.setZero();}
             }
-            if(calm&&g.t>.8||g.t>7){
+            if(g.repaired ? g.t>=5||g.repaired() : calm&&g.t>.8||g.t>7){
                 const out=g.bodies.map(b=>{const p=b.body.position,q=b.body.quaternion;
                     return [b.part,...[p.x,p.y,p.z].map(v=>+v.toFixed(3)),...[q.x,q.y,q.z,q.w].map(v=>+v.toFixed(4))];});
                 for(const b of g.bodies){world.removeBody(b.body);scene.remove(b.mesh);}
@@ -160,5 +204,5 @@ function createDebris(THREE,scene,ground){
             }
         }
     }
-    return {burst,update,get busy(){return groups.length>0;},preload:engine};
+    return {burst,masonry,update,get busy(){return groups.length>0;},preload:engine};
 }
