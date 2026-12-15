@@ -28,7 +28,7 @@ function geometry(buffer) {
 function residentMotion(){
     let vx=0,vz=0,travel=0;
     function stop(){vx=vz=travel=0;}
-    function update(dx,dz,remaining,depth,dt){
+    function update(dx,dz,remaining,depth,dt,slopeAt){
         const pressure=Math.min(1,Math.hypot(dx,dz));
         const swim=clamp((depth-.68)/.57,0,1);
         if(pressure<.04)travel=0;
@@ -55,12 +55,21 @@ function residentMotion(){
             const turn=Math.atan2(dx,dz)-heading;
             const angle=Math.atan2(Math.sin(turn),Math.cos(turn));
             const reversing=pressure>=.04 && Math.abs(angle)>2.25 && previous>.4;
-            const goal=pressure<.04||reversing?0:wanted;
-            const drag=ride.drag+.14*previous*previous;
-            const rate=reversing?6.5:pressure<.04?drag:ride.acceleration;
-            const speed=previous+clamp(goal-previous,-rate*dt,rate*dt);
             const limit=ride.turnRate*dt/(1+previous*.16);
             const yaw=heading+(pressure>=.04?clamp(angle,-limit,limit):0);
+            const grade=slopeAt?clamp(slopeAt(Math.sin(yaw),Math.cos(yaw)),-1,1):0;
+            const gravity=-7.4*grade/Math.hypot(1,grade);
+            const rolling=.34*ride.drag+.042*previous*previous;
+            const coast=gravity-rolling;
+            let change;
+            if(reversing)change=-6.5;
+            else if(pressure<.04)change=previous>.08?coast:-rolling;
+            else{
+                const effort=ride.acceleration+Math.min(0,gravity)*.78;
+                const demand=(wanted-previous)/Math.max(dt,.001);
+                change=Math.max(coast,Math.min(effort,demand));
+            }
+            const speed=clamp(previous+change*dt,0,Math.max(previous-3*dt,ride.run*1.32));
             vx=Math.sin(yaw)*speed;vz=Math.cos(yaw)*speed;
             return {vx,vz,speed};
         }
@@ -95,7 +104,14 @@ function residentMotion(){
         vx+=(tx-vx)*factor;vz+=(tz-vz)*factor;
         return {vx,vz,speed:Math.hypot(vx,vz)};
     }
-    return {update,stop};
+    function slide(x,z){
+        const speed=Math.hypot(vx,vz),distance=Math.hypot(x,z);
+        if(distance<1e-6||!speed)return stop();
+        const kept=clamp((vx*x+vz*z)/(speed*distance),0,1);
+        if(kept<.42)return stop();
+        vx=x/distance*speed*kept;vz=z/distance*speed*kept;
+    }
+    return {update,stop,slide};
 }
 
 function bindWalkStick(onStart,onStop){
@@ -1790,10 +1806,12 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const tractor=createTractor(THREE,scene,{ground,roadSplash:city.roadSplash,collision,litter,shadeMaterial,limit:field.limit,animals,hens:()=>farm.hens,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         coins:()=>earth.family.coins,pay:n=>earth.pay(n),earth,
-        smash:(x,z,r,dx,dz,v,contact)=>({
-            fences:farm.smash(x,z,r,dx,dz,v,contact),
-            stakes:estate?.knock?.(x,z,r,dx,dz,contact)
-        })});
+        smash:(x,z,r,dx,dz,v,contact)=>{
+            const damage={work:0};
+            damage.fences=farm.smash(x,z,r,dx,dz,v,contact,damage);
+            damage.stakes=estate?.knock?.(x,z,r,dx,dz,contact);
+            return damage;
+        }});
     tractor.camera=camera;   // значки «сесть/выйти» висят у самой машины
     tractor.walkTo=(x,z)=>{fishing.interrupt();target=new THREE.Vector3(x,ground(x,z),z);};
     tractor.onExit=spot=>{
@@ -2044,7 +2062,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             out.push({x:b.x,z:b.z,hw:b.width/2,hd:b.depth/2,rot:0});
         }
     });
-    collision.add((x0,z0,x1,z1,out)=>{for(const b of farm.solids(x0,z0,x1,z1))out.push({x:b.x,z:b.z,hw:b.w/2,hd:b.d/2,rot:0});});
+    collision.add((x0,z0,x1,z1,out)=>{for(const b of farm.solids(x0,z0,x1,z1))out.push({x:b.x,z:b.z,hw:b.w/2,hd:b.d/2,rot:0,breakable:b.breakable});});
     collision.add((x0,z0,x1,z1,out)=>furniture.solids(x0,z0,x1,z1,out));
     collision.add((x0,z0,x1,z1,out)=>{
         for(let gx=Math.floor(x0/8);gx<=Math.floor(x1/8);gx++)for(let gz=Math.floor(z0/8);gz<=Math.floor(z1/8);gz++){
@@ -2100,12 +2118,14 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             if(pts.length===1&&toWay<.035){dx=dz=0;target=null;motionState.stop();}
             else if(toWay>1e-6){dx/=toWay;dz/=toWay;}
         }else route.for=null;
-        const movement=motionState.update(dx,dz,remaining,riverLevel-floor(p.x,p.z),dt);
+        const manualRide=ride.riding&&remaining===null;
+        const movement=motionState.update(dx,dz,remaining,riverLevel-floor(p.x,p.z),dt,manualRide&&!body.falling?
+            (x,z)=>floor(p.x+.5*x,p.z+.5*z)-floor(p.x-.5*x,p.z-.5*z):null);
         const oldX=p.x,oldZ=p.z,speed=movement.speed;
         if(speed>.01&&!body.climbing){
             const step=remaining===null?dt:Math.min(dt,remaining/speed);
             const ux=movement.vx/speed,uz=movement.vz/speed;
-            const grade=(ground(p.x+ux*.6,p.z+uz*.6)-ground(p.x,p.z))/.6;
+            const grade=manualRide?0:(ground(p.x+ux*.6,p.z+uz*.6)-ground(p.x,p.z))/.6;
             const traction=(1-.30*thicket(p.x,p.z))/(1+.70*Math.max(grade,0));
             const length=speed*step*clamp(traction,.36,1)*body.pace;
             const steps=Math.max(1,Math.ceil(length/.16));
@@ -2130,7 +2150,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             }
             const displacement=Math.hypot(p.x-oldX,p.z-oldZ);
             // Discard wheel momentum against a wall, so turning away works immediately.
-            if(ride.riding&&displacement<length*.12)motionState.stop();
+            if(ride.riding&&displacement<length*.15)motionState.stop();
+            else if(manualRide&&displacement<length*.96)motionState.slide(p.x-oldX,p.z-oldZ);
             stuck=target&&displacement<length*.10?stuck+dt:0;
             // Упёрся: один раз ищем путь заново (вдруг поставили мебель), потом сдаёмся.
             if(stuck>.9&&target&&!route.retried){route.retried=true;route.points=collision.route(p.x,p.z,target.x,target.z);stuck=0;}

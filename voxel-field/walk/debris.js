@@ -55,7 +55,7 @@ function splitParts(THREE,geometry){
 function createDebris(THREE,scene,ground){
     let C=null,world=null,loading=null,failed=false;
     const groups=[];   // {bodies:[{body,mesh,part}],fields:[], t, onSettle}
-    let machine=null;
+    const colliders=[];
     function engine(){
         if(C||failed)return Promise.resolve(C);
         loading??=import('./vendor/cannon-es.min.js').then(m=>{
@@ -67,9 +67,12 @@ function createDebris(THREE,scene,ground){
             world.defaultContactMaterial.restitution=.12;
             world.solver.iterations=8;
             // Трактор для обломков — тяжёлый ящик, который движется сам (KINEMATIC).
-            machine=new C.Body({type:C.Body.KINEMATIC,mass:0});
-            machine.addShape(new C.Box(new C.Vec3(1,.6,2)));
-            machine.position.set(0,-50,0);world.addBody(machine);
+            for(let i=0;i<2;i++){
+                const body=new C.Body({type:C.Body.KINEMATIC,mass:0});
+                body.addShape(new C.Box(new C.Vec3(1,.6,2)));
+                body.position.set(0,-50,0);world.addBody(body);
+                colliders.push({body,last:null});
+            }
             return C;
         }).catch(e=>{failed=true;console.warn('debris: физика не загрузилась',e);return null;});
         return loading;
@@ -109,21 +112,33 @@ function createDebris(THREE,scene,ground){
             return true;
         });
     }
-    let last=null;
+    function moveCollider(slot,m,dt){
+        const {body,last}=slot;
+        body.velocity.setZero();body.angularVelocity.setZero();
+        if(!m){body.position.set(0,-50,0);slot.last=null;body.aabbNeedsUpdate=true;return;}
+        const y=m.y+1.05;
+        // Never impart the velocity of a teleport or a vehicle switch.
+        if(last&&dt>0&&Math.hypot(m.x-last.x,y-last.y,m.z-last.z)<dt*14){
+            body.velocity.set((m.x-last.x)/dt,(y-last.y)/dt,(m.z-last.z)/dt);
+            const turn=m.yaw-last.yaw;
+            body.angularVelocity.set(0,Math.atan2(Math.sin(turn),Math.cos(turn))/dt,0);
+        }
+        const box=body.shapes[0];
+        if(box.halfExtents.x!==m.width/2||box.halfExtents.z!==m.len/2){
+            box.halfExtents.set(m.width/2,.6,m.len/2);
+            box.updateConvexPolyhedronRepresentation();box.updateBoundingSphereRadius();
+            body.updateBoundingRadius();
+        }
+        body.position.set(m.x,y,m.z);
+        body.quaternion.setFromEuler(m.pitch||0,m.yaw,m.roll||0,'YXZ');
+        body.aabbNeedsUpdate=true;
+        slot.last={x:m.x,y,z:m.z,yaw:m.yaw};
+    }
     function update(dt,m){
         if(!world||!groups.length)return;
-        // Трактор: ставим ящик туда, где машина, со скоростью, чтобы удар был честным.
-        if(m){
-            const y=m.y+1.05;   // низ ящика на 0,45 м: лежащие доски колёса переезжают, стоящие столбы — сносит
-            if(last&&dt>0){
-                machine.velocity.set((m.x-last.x)/dt,0,(m.z-last.z)/dt);
-                machine.angularVelocity.set(0,((m.yaw-last.yaw+Math.PI*3)%(Math.PI*2)-Math.PI)/dt,0);
-            }
-            machine.shapes[0].halfExtents.set(m.width/2,.6,m.len/2);machine.shapes[0].updateConvexPolyhedronRepresentation();
-            machine.position.set(m.x,y,m.z);machine.quaternion.setFromEuler(0,m.yaw,0);
-            last={x:m.x,z:m.z,yaw:m.yaw};
-        }else{machine.position.set(0,-50,0);machine.velocity.setZero();last=null;}
-        world.step(1/60,Math.min(dt,.1),4);
+        moveCollider(colliders[0],m,dt);
+        moveCollider(colliders[1],m?.trailer,dt);
+        world.step(1/60,Math.min(dt,.1),6);
         for(let i=groups.length-1;i>=0;i--){
             const g=groups[i];g.t+=dt;
             let calm=true;
@@ -141,6 +156,7 @@ function createDebris(THREE,scene,ground){
                 for(const f of g.fields)world.removeBody(f);
                 groups.splice(i,1);
                 g.onSettle?.(out);
+                if(!groups.length)for(const slot of colliders)slot.last=null;
             }
         }
     }

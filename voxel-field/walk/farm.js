@@ -327,15 +327,18 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
     function shatter(k,w,dx,dz,speed){
         const id=w.gate?'gate':w.style||'wood',parts=partsOf(id);
         edgePose(w);pose.updateMatrixWorld();
-        const qSpan=pose.quaternion.clone(),hit=Math.max(2,speed*1.4);
+        const qSpan=pose.quaternion.clone(),hit=Math.min(5.6,speed*.83);
         const pieces=parts.map((p,i)=>{
             const position=p.center.clone().applyMatrix4(pose.matrix);
             const tall=p.half[1]>p.half[0]&&p.half[1]>p.half[2];   // столб
-            const kick=tall?.55:1.05,r=()=>Math.random()-.5;
+            // Loose rails travel farther than anchored posts. Carry the
+            // incoming momentum into the debris, including on a side hit.
+            const kick=tall?.37:.84,r=()=>Math.random()-.5;
+            const offset=(position.x-w.x)*dz-(position.z-w.z)*dx;
             return {part:i,geometry:p.geometry,material:materialOf(id),half:p.half,position,quaternion:qSpan.clone(),
-                velocity:{x:dx*hit*kick+r()*.8,y:(tall?.6:1.2)+Math.random()*hit*.35,z:dz*hit*kick+r()*.8},
+                velocity:{x:dx*hit*kick+r()*.45,y:(tall?.27:.62)+Math.random()*hit*.29,z:dz*hit*kick+r()*.45},
                 // столб валится вперёд по ходу машины, жерди кувыркаются
-                spin:tall?{x:dz*3+r(),y:r(),z:-dx*3+r()}:{x:r()*6,y:r()*4,z:r()*6}};
+                spin:tall?{x:dz*hit+r(),y:r(),z:-dx*hit+r()}:{x:r()*hit*1.8,y:offset*hit+r(),z:r()*hit*1.8}};
         });
         w.sim=true;
         debris.burst(pieces,out=>{
@@ -345,14 +348,16 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
     }
     // Круг отбирает кандидатов, contact проверяет удар по каждому пролёту. dx,dz — куда едет машина.
     // Калитка ломается так же. Возвращает, сколько пролётов сломано.
-    function smash(x,z,r,dx,dz,speed=1.5,contact){
+    function smash(x,z,r,dx,dz,speed=1.5,contact,damage){
         let n=0;
         for(const [k,f] of fences){
             const alongX=f.axis==='x',cx=alongX?f.x:f.x-.5,cz=alongX?f.z-.5:f.z;
             if(Math.abs(cx-x)>r+1||Math.abs(cz-z)>r+1)continue;
             const px=alongX?Math.max(cx-.55,Math.min(cx+.55,x)):cx,pz=alongX?cz:Math.max(cz-.55,Math.min(cz+.55,z));
             if(Math.hypot(px-x,pz-z)>r+.08)continue;
-            const closing=contact?contact(cx,cz,alongX?.55:.07,alongX?.07:.55,.75):speed;
+            const strength=f.gate?1.12:f.style==='rustic'?1.95:1.52;
+            const closing=contact?contact(cx,cz,alongX?.55:.07,alongX?.07:.55,strength):speed;
+            if(closing&&damage)damage.work+=strength*strength*.36;
             if(!closing)continue;
             const push=alongX?dz:dx,away=alongX?cz-z:cx-x;
             const side=Math.sign(Math.abs(push)>.2?push:away)||1;
@@ -407,7 +412,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         for(const f of fences.values()){
             if(f.gate)continue;
             const alongX=f.axis==='x',cx=alongX?f.x:f.x-.5,cz=alongX?f.z-.5:f.z;
-            if(Math.abs(cx-x)<(reach??3)&&Math.abs(cz-z)<(reach??3))list.push({x:cx,z:cz,w:alongX?1.1:.14,d:alongX?.14:1.1});
+            if(Math.abs(cx-x)<(reach??3)&&Math.abs(cz-z)<(reach??3))list.push({x:cx,z:cz,breakable:true,w:alongX?1.1:.14,d:alongX?.14:1.1});
         }
         for(const c of coops){
             const {x:cx,z:cz}=coopCenter(c),turn=c.yaw*Math.PI/2,odd=c.yaw&1;

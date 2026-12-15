@@ -54,3 +54,25 @@ for(const model of ['resident','mark','ilya','lina'])for(const height of [1.50,1
         }
     });
 }
+
+test('Велосипед и самокат набирают скорость под горку, тормоз удерживает на месте',()=>{
+    const fs=require('node:fs'),vm=require('node:vm');
+    const source=fs.readFileSync(require.resolve('../walk/walk.js'),'utf8');
+    for(const id of ['bike','scooter']){
+        const walkRide={gait:()=>vm.runInContext('rideKinds.'+id,context),braking:false};
+        const motion=vm.runInNewContext(source.slice(source.indexOf('function residentMotion()'),source.indexOf('function bindWalkStick'))+'residentMotion()',{
+            walkRide,clamp:(x,a,b)=>Math.max(a,Math.min(b,x))
+        });
+        function run(grade){
+            motion.stop();
+            const tick=pressure=>motion.update(0,pressure,null,0,1/60,()=>grade).speed;
+            let start;
+            for(let n=0;n<60;n++)start=tick(1);
+            return [start,tick(0)];
+        }
+        const up=run(.3),flat=run(0),down=run(-.3);
+        assert.ok(up[0]<flat[0]&&down[1]>down[0]&&up[1]<up[0]);
+        walkRide.braking=true;
+        assert.deepEqual(run(-.3),[0,0]);
+    }
+});

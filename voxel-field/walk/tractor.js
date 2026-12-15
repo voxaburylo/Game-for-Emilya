@@ -334,6 +334,68 @@ function mireTraction(drag,spin,lowGear){
     return 1-.84*buried*buried*Math.min(1,spin/2.35);
 }
 
+// Signed distance and outward normal for a vehicle against a post, rock,
+// parked machine or oriented wall. All support radii are in world metres.
+function vehicleContact(b,s){
+    const c=b.c,t=b.s;
+    function part(half,back,front){
+        const mid=(front-back)/2,len=(front+back)/2;
+        const dx=b.x+t*mid-s.x,dz=b.z+c*mid-s.z;
+        const u=dx*c-dz*t,v=dx*t+dz*c;
+        if(s.r!==undefined){
+            const a=u-Math.max(-half,Math.min(half,u)),d=v-Math.max(-len,Math.min(len,v));
+            const dist=Math.hypot(a,d);
+            if(dist>1e-7)return {gap:dist-s.r,x:(a*c+d*t)/dist,z:(d*c-a*t)/dist};
+            const end=Math.abs(v)-len,side=Math.abs(u)-half>end,sign=Math.sign(side?u:v)||1;
+            return side?{gap:Math.abs(u)-half-s.r,x:c*sign,z:-t*sign}:{gap:end-s.r,x:t*sign,z:c*sign};
+        }
+        const C=s.c??Math.cos(s.rot||0),S=s.s??Math.sin(s.rot||0);
+        const parallel=Math.abs(c*C+t*S),cross=Math.abs(c*S-t*C);
+        let gap=-Infinity,x=0,z=0;
+        function axis(offset,r,a,d){
+            const separation=Math.abs(offset)-r;
+            if(separation>gap){gap=separation;const sign=Math.sign(offset)||1;x=a*sign;z=d*sign;}
+        }
+        axis(dx*C-dz*S,s.hw+half*parallel+len*cross,C,-S);
+        axis(dx*S+dz*C,s.hd+len*parallel+half*cross,S,C);
+        axis(u,half+s.hw*parallel+s.hd*cross,c,-t);
+        axis(v,len+s.hd*parallel+s.hw*cross,t,c);
+        return {gap,x,z};
+    }
+    const body=part(b.half,b.back,b.lip?b.front-.65:b.front);
+    if(!b.lip)return body;
+    const blade=part(b.lip,.36-b.front,b.front);
+    return blade.gap<body.gap?blade:body;
+}
+
+// Speed along the ground. Gravity acts on the grade between axles, including
+// reverse travel. Rolling drag and engine braking increase with speed.
+function vehicleSpeed(v,dt,{grade,throttle,want,pull,load,softness,drag,lowGear,brake,driveContact}){
+    const dir=Math.sign(v)||Math.sign(throttle),speed=Math.abs(v);
+    const down=-9.81*grade*dir/Math.hypot(1,grade);
+    if(brake||throttle*dir<0){
+        return dir*Math.max(0,speed-dt*Math.max(3.8,8/(1+.22*load)-.48*down))||0;
+    }
+    if(!throttle&&speed<.10)return 0;
+    const resistance=.43+.025*speed*speed+.74*softness+1.9*drag+(lowGear?1.55:0);
+    const cap=lowGear?2.3:dir>0?8.4:3.3;
+    let change;
+    if(!throttle){
+        change=down*.78-resistance;
+    }else{
+        // The gearbox holds its requested speed while it has torque in
+        // reserve. Downhill overrun is possible even with the pedal released.
+        const target=Math.abs(want),climb=Math.max(0,-down);
+        const drive=driveContact?pull/(1+load)-climb*(lowGear?.14:.39):0;
+        const overrun=down*.78-resistance-(lowGear?1.9:.8);
+        change=Math.max(overrun,Math.min(drive,(target-speed)/dt));
+        if(speed>target)change=Math.max(change,-2.3-.55*climb);
+        if(!driveContact)change=down*.78-resistance;
+    }
+    // Never flip into reverse or jump in speed when the range changes.
+    return dir*Math.max(0,Math.min(Math.max(cap,speed-4*dt),speed+dt*change))||0;
+}
+
 function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,message,react,coins,pay,earth,smash,animals=[],hens,roadSplash}){
     const R=tractorRules,storage='riverside.walk.tractor.v1';
     const wet=(x,z)=>ground(x,z)<(typeof riverLevel==='number'?riverLevel:4.38)+.12;
@@ -795,46 +857,84 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
     }
     function bump(text){
         const hard=Math.abs(car.v);
+        car.accel=-Math.sign(car.v)*Math.min(12,hard*6);car.yawRate=0;
         // Упёрся медленно (давишь газ в стену) — просто стоим, без тряски и вибрации.
         if(hard<1.2){car.v=0;}
-        else{car.v=-car.v*.3;car.shake=Math.min(1,.35+hard*.15);try{navigator.vibrate?.(hard>3?60:30);}catch{}}
+        else{car.v=-Math.sign(car.v)*Math.min(.65,hard*.105);car.shake=Math.min(1,.35+hard*.15);try{navigator.vibrate?.(hard>3?60:30);}catch{}}
         const now=performance.now();if(text&&now-bumpTold>2500){bumpTold=now;message(text);}
     }
-    // Signed separation along the four axes of the machine and the fence.
-    // Keep the wide, short plough separate so a wheel passing parallel to
-    // a fence cannot tear off a panel with the side of an imaginary box.
-    function separation(b,x,z,hx,hz){
-        const dx=x-b.x,dz=z-b.z,c=Math.abs(b.c),s=Math.abs(b.s);
-        const side=Math.abs(dx*b.c-dz*b.s),along=dx*b.s+dz*b.c;
-        function box(half,back,front){
-            const mid=(front-back)*.5,len=(front+back)*.5;
-            return Math.max(side-half-hx*c-hz*s,Math.abs(along-mid)-len-hx*s-hz*c,
-                Math.abs(dx-mid*b.s)-hx-half*c-len*s,Math.abs(dz-mid*b.c)-hz-half*s-len*c);
+    // Ignore separating contacts so a machine can always back out of a
+    // pre-existing overlap. The breakable parts have a separate energy test.
+    function solidHit(o,next,trailer=false){
+        if(!collision?.gather)return null;
+        const b=footprintOf(next,trailer),a=footprintOf(o,trailer);
+        const radius=Math.hypot(b.front,Math.max(b.half,b.lip))+.8;
+        const shapes=collision.gather(b.x-radius,b.z-radius,b.x+radius,b.z+radius);
+        let hit=null;
+        for(const shape of shapes){
+            if(shape.breakable&&smash)continue;
+            const h=vehicleContact(b,shape);
+            if(h.gap>=0||hit&&h.gap>=hit.gap)continue;
+            if(h.gap<vehicleContact(a,shape).gap-1e-7)hit=h;
         }
-        const body=box(b.half,b.back,b.lip?b.front-.65:b.front);
-        return b.lip?Math.min(body,box(b.lip,.36-b.front,b.front)):body;
+        return hit;
+    }
+    let scraping=0;
+    function deflect(o,next,hit,dt){
+        const dx=next.x-o.x,dz=next.z-o.z,normal=dx*hit.x+dz*hit.z;
+        const tangent=dx*hit.z-dz*hit.x,speed=Math.abs(car.v);
+        if(Math.abs(tangent)<.55*speed*dt)return false;
+        // Slide along the tangent, gradually pointing the nose parallel.
+        const yaw=Math.atan2(hit.z,-hit.x)+(tangent*car.v<0?Math.PI:0);
+        next.yaw=o.yaw+Math.max(-dt*1.4,Math.min(dt*1.4,wrap(yaw-o.yaw)));
+        next.x=o.x+tangent*hit.z;next.z=o.z-tangent*hit.x;
+        if(solidHit(o,next)){
+            next.yaw=o.yaw;
+            if(solidHit(o,next))return false;
+        }
+        if(!scraping){
+            car.shake=Math.max(car.shake,Math.min(.48,Math.abs(normal)/dt*.085));
+            car.v=Math.sign(car.v)*Math.min(speed,Math.abs(tangent)/dt);
+        }
+        car.v*=Math.exp(-dt*.8);
+        car.yawRate=(next.yaw-o.yaw)/dt;scraping=.12;
+        return true;
+    }
+    function offRoad(o,len,width){
+        const c=Math.abs(Math.cos(o.yaw)),t=Math.abs(Math.sin(o.yaw));
+        if(Math.abs(o.x)+(width*c+len*t)*.5>limit||Math.abs(o.z)+(width*t+len*c)*.5>limit)return true;
+        const f=fwd(o.yaw,len*.5);
+        if(wet(o.x+f.x,o.z+f.z)||wet(o.x-f.x,o.z-f.z))return true;
+        return collision&&!collision.gather&&!clear(o,len,width);
     }
     let crashTold=0;
-    function impact(o,next,dt){
+    function impact(o,next,dt,trailer=false){
         const speed=Math.abs(car.v);
         if(!smash||speed<.001||dt<=0)return false;
-        const a=footprintOf(o),b=footprintOf(next),sign=Math.sign(car.v);
+        const a=footprintOf(o,trailer),b=footprintOf(next,trailer),sign=Math.sign(car.v);
+        const mass=trailer ? .65+.5*trailerLoad() : T.tipper ? 1.75+haul.volume/haul.capacity : T.loader?1.45:1;
+        const distance=Math.hypot(next.x-o.x,next.z-o.z);
+        const dx=distance>1e-6?(next.x-o.x)/distance:b.s*sign;
+        const dz=distance>1e-6?(next.z-o.z)/distance:b.c*sign;
         const radius=Math.hypot(b.front,Math.max(b.half,b.lip))+.15;
-        let blocked=false,hit=0;
+        let blocked=false,hit=0,remaining=.5*mass*speed*speed;
         function contact(x,z,hx,hz,threshold){
-            const gap=separation(b,x,z,hx,hz);
+            const part={x,z,hw:hx,hd:hz,c:1,s:0};
+            const gap=vehicleContact(b,part).gap;
             if(gap>0)return 0;
-            const closing=(separation(a,x,z,hx,hz)-gap)/dt;
+            const closing=(vehicleContact(a,part).gap-gap)/dt;
             if(closing<.001)return 0;
-            if(closing<threshold){blocked=true;return 0;}
+            const required=threshold*threshold*.36;
+            if(closing*Math.sqrt(mass)<threshold||remaining<required){blocked=true;return 0;}
+            remaining-=required;
             hit=Math.max(hit,closing);
             return closing;
         }
-        const damage=smash(b.x,b.z,radius,b.s*sign,b.c*sign,speed,contact);
-        const {fences=0,stakes=0}=damage||{};
+        const damage=smash(b.x,b.z,radius,dx,dz,speed,contact);
+        const {fences=0,stakes=0,work=fences*.68}=damage||{};
         if(fences||stakes){
             // Energy spent breaking panels, with less kick from a light post.
-            const resistance=(fences*.68+stakes*.14)*(T.loader||T.tipper?.68:1);
+            const resistance=(work+stakes*.14)/mass;
             car.v=sign*Math.sqrt(Math.max(0,speed*speed-2*resistance));
             car.shake=Math.min(1,car.shake+Math.min(.65,hit*.13)*Math.min(1,resistance*1.8));
             const now=performance.now();
@@ -887,12 +987,24 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
         throttle=Math.max(-1,Math.min(1,throttle));steerIn=Math.max(-1,Math.min(1,steerIn));
         car.throttle=throttle;
         // Уклон под трактором по ходу движения (плюс — в гору).
-        const f=fwd(o.yaw,T.len*.45);
-        const grade=(ground(o.x+f.x,o.z+f.z)-ground(o.x-f.x,o.z-f.z))/(T.len*.9);
+        const axles=farmAxles[T.kind];
+        // Reuse the suspension samples. A single rock under the centre of
+        // the chassis is not a hill, and the trailer can still be climbing
+        // when the front wheels have already crossed the crest.
+        const road=springs[st.drive].road;
+        let survey=(road[2]+road[3]-road[0]-road[1])/(2*(axles.front[2]-axles.rear[2]));
+        if(towing()){
+            const r=springP.road,t=farmAxles.trailer;
+            const slope=(r[2]+r[3]-r[0]-r[1])/(2*(t.front[2]-t.rear[2]));
+            survey+=(slope-survey)*(.16+.18*trailerLoad());
+        }
+        car.grade=((car.grade??survey)-survey)*Math.exp(-dt*12)+survey;
+        const grade=car.grade;
+        const load=T.tipper ? .55*haul.volume/haul.capacity : towing() ? .18+.39*trailerLoad() : T.loader ? .12 : 0;
         const dir=Math.sign(throttle)||Math.sign(car.v);
         const up=grade*dir;   // >0 — едем в гору
         // Сколько можно разогнаться: в гору меньше, с горы чуть больше.
-        const hill=Math.max(.3,Math.min(1.15,1-up*1.3));
+        const hill=Math.max(.18,Math.min(1.22,1-up*(up>0?1.05:.67)));
         let want=throttle>0?throttle*R.maxSpeed*hill:throttle<0?throttle*R.reverseSpeed*hill:0;
         want*=(1-.23*softness-.32*softness*softness)*(1-.53*drag);   // мягкий грунт тормозит
         // Low range trades top speed for pulling force. Limit speed with
@@ -918,20 +1030,14 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
         if(hand)want=0;   // Пробел: только тормоз, без заднего хода
         // Слишком круто (уклон больше ~42°): колёса буксуют.
         car.steep=up>.9&&Math.abs(throttle)>0?Math.min(1,car.steep+dt*2):Math.max(0,car.steep-dt*2);
-        if(car.steep>.5){want=0;const now=performance.now();if(now-steepTold>4000){steepTold=now;message('Слишком круто — трактор не заедет. Объедь горку сбоку.');}}
+        if(car.steep>.5&&up>.9){want=0;const now=performance.now();if(now-steepTold>4000){steepTold=now;message('Слишком круто — трактор не заедет. Объедь горку сбоку.');}}
         const v0=car.v;
         const contact=springs[st.drive].mask;
         const driveContact=(contact&3)!==0;
-        const braking=want!==0&&Math.sign(want)!==Math.sign(car.v)&&Math.abs(car.v)>.05;
-        const pressingBrake=throttle<0&&car.v>.05||throttle>0&&car.v<-.05;
-        const pull=lowGear?2.05*(1-.2*softness):2.4*(1-.46*softness)*(1-.6*drag*Math.min(1,spin/2));
-        const rate=pressingBrake||braking||hand?8:yielding?6:want===0?1.8+drag*1.75:(Math.abs(want)>Math.abs(car.v)?pull:2);
-        const dv=want-car.v;
-        const powered=Math.abs(want)>Math.abs(car.v)&&!pressingBrake;
-        if(contact&&(!powered||driveContact))car.v+=Math.sign(dv)*Math.min(Math.abs(dv),rate*dt);
-        // Склон тянет вниз, пока едешь (стоя на месте трактор держит ручник).
-        if(contact&&!hand&&safeSpeed>0&&(Math.abs(car.v)>.3||throttle))car.v-=grade*9.8*.18*dt;
-        if(!throttle&&Math.abs(car.v)<.12)car.v=0;
+        const pull=lowGear?2.65*(1-.2*softness):2.4*(1-.46*softness)*(1-.6*drag*Math.min(1,spin/2));
+        if(contact)car.v=vehicleSpeed(car.v,dt,{grade,throttle,want,pull,load,softness,drag,lowGear,
+            brake:hand||yielding||safeSpeed===0||up>.9&&car.steep>.5,driveContact});
+        scraping=Math.max(0,scraping-dt);
         car.accel=(car.v-v0)/Math.max(dt,1e-3);
         // Руль: плавно, к центру возвращается быстрее; на скорости угол меньше.
         const maxSteer=.62*(1-.45*Math.min(1,Math.abs(car.v)/R.maxSpeed));
@@ -939,40 +1045,45 @@ function createTractor(THREE,scene,{ground,collision,litter,shadeMaterial,limit,
         car.steer+=(target-car.steer)*Math.min(1,dt*(Math.abs(target)<Math.abs(car.steer)?8:4.5));
         if(Math.abs(car.v)<.01){car.yawRate=0;return {dx:0,dz:0};}
         // Вправо: yaw уменьшается (см. side()).
-        const axles=farmAxles[T.kind];
         const yawRate=contact&12?-car.v/(axles.front[2]-axles.rear[2])*Math.tan(car.steer)*(1-.32*drag):0;
         car.yawRate=yawRate;
-        const next={x:o.x+Math.sin(o.yaw)*car.v*dt,z:o.z+Math.cos(o.yaw)*car.v*dt,yaw:o.yaw+yawRate*dt};
+        const horizontal=car.v*dt/Math.hypot(1,grade);
+        const next={x:o.x+Math.sin(o.yaw)*horizontal,z:o.z+Math.cos(o.yaw)*horizontal,yaw:o.yaw+yawRate*dt};
+        const hit=solidHit(o,next);
+        if(hit&&!deflect(o,next,hit,dt)){
+            bump(car.v>0?'Впереди препятствие. Сдай назад или поверни.':'Сзади препятствие.');
+            return {dx:0,dz:0};
+        }
+        if(offRoad(next,T.len,T.width)){
+            car.v=car.yawRate=0;
+            const now=performance.now();if(now-wetTold>4000){wetTold=now;message('Дальше проехать нельзя.');}
+            return {dx:0,dz:0};
+        }
         if(animalLimit(o,travel,next)<0)return animalStop();
-        if(impact(o,next,dt)){
-            car.v=0;car.yawRate=0;
-            return {dx:0,dz:0};
-        }
-        if(!clear(next,T.len,T.width)){
-            const nose=fwd(next.yaw,T.len*.5*Math.sign(car.v));
-            if(wet(next.x+nose.x,next.z+nose.z)){
-                car.v=0;const now=performance.now();if(now-wetTold>4000){wetTold=now;message('Тракторы не плавают: дальше река.');}
-            }else bump(car.v>0?'Бум! Впереди препятствие. Сдай назад или поверни.':'Бум! Сзади препятствие.');
-            return {dx:0,dz:0};
-        }
-        const old={...st.trailer};
+        const old=towing()?{...st.trailer}:null;
         const ox=o.x,oz=o.z,oy=o.yaw;
-        Object.assign(o,next);
-        if(towing()){
-            towTrailer();
-            if(animalLimit(old,travel,st.trailer,true)<0){
-                o.x=ox;o.z=oz;o.yaw=oy;Object.assign(st.trailer,old);
-                return animalStop();
-            }
-            const fold=Math.abs(wrap(o.yaw-st.trailer.yaw));
-            const stuck=!clear(st.trailer,P.len,P.width*.8)&&clear(old,P.len,P.width*.8);
-            if(stuck||fold>1.3&&car.v<0){
-                o.x=ox;o.z=oz;o.yaw=oy;Object.assign(st.trailer,old);
+        // Check both bodies before changing any fence or post. A stopped
+        // trailer must not let an unexecuted move smash an object ahead.
+        if(old){
+            Object.assign(o,next);towTrailer();
+            o.x=ox;o.z=oz;o.yaw=oy;
+            const fold=Math.abs(wrap(next.yaw-st.trailer.yaw));
+            const animal=animalLimit(old,travel,st.trailer,true)<0;
+            const stuck=solidHit(old,st.trailer,true)||offRoad(st.trailer,P.len,P.width);
+            if(animal||stuck||fold>1.3&&car.v<0){
+                Object.assign(st.trailer,old);
+                if(animal)return animalStop();
                 if(stuck)bump('Прицеп за что-то зацепился. Поверни или сдай назад.');
                 else{car.v=0;const now=performance.now();if(now-foldTold>3000){foldTold=now;message('Прицеп складывается! Проедь немного вперёд прямо, потом снова назад.');}}
                 return {dx:0,dz:0};
             }
         }
+        if(impact(o,next,dt)||old&&impact(old,st.trailer,dt,true)){
+            if(old)Object.assign(st.trailer,old);
+            car.v=car.yawRate=0;
+            return {dx:0,dz:0};
+        }
+        Object.assign(o,next);
         return {dx:o.x-ox,dz:o.z-oz};
     }
 
@@ -1342,7 +1453,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(!cur.owned)return;
         document.activeElement?.blur?.();   // чтобы Пробел не нажимал кнопку, которая была в фокусе
         respond=driverResponse();
-        driving=true;car.v=0;car.steer=0;document.body.classList.add('driving');releasePedals();showControls();
+        driving=true;car.grade=null;scraping=0;car.steep=0;car.v=0;car.steer=0;document.body.classList.add('driving');releasePedals();showControls();
         engine.start();
         message(T.loader?'«Набрать» и газ вперёд. Для заднего ковша нажми «Экскаватор».':
             touchUI?'Стрелки слева, педали справа':'WASD · Пробел — тормоз · E — выйти');
@@ -1591,7 +1702,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
                 runningSuspension(dt/steps);
                 advanced=true;
             }
-            spinWheels(Math.sign(car.v)*Math.hypot(moved.dx,moved.dz),dt);
+            spinWheels(Math.sign(car.v)*Math.hypot(moved.dx,moved.dz)*Math.hypot(1,car.grade||0),dt);
             // Подсказка: стоя на месте трактор не поворачивает.
             if(steer&&!throttle&&Math.abs(car.v)<.05){steerIdle+=dt;if(steerIdle>1.2&&!steerTold){steerTold=true;message('Поворачивай на ходу. Удерживай газ и стрелку.');}}else steerIdle=0;
             const push=Math.abs(car.v)<R.maxSpeed*.95&&throttle?Math.abs(throttle):0;
@@ -1679,11 +1790,15 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     }
     api={update,seat,animalHazard,poseDriver,tap,enter,exit,openShop,
         get driving(){return driving;},get speed(){return car.v;},get shake(){return car.shake;},get hitched(){return car.hitched;},
-        get state(){return st;},rules:R,get box(){return {x:cur.x,z:cur.z,y:ground(cur.x,cur.z),yaw:cur.yaw,len:T.len,width:T.width};},objects:{tractor:bodies.tractor,jcb:bodies.jcb,trailer,sign,get tipper(){return bodies.tipper;}},
+        get state(){return st;},rules:R,get box(){
+            const sp=springs[st.drive];
+            return {x:cur.x,z:cur.z,y:sp.y,yaw:cur.yaw,len:T.len,width:T.width,pitch:sp.pitch,roll:sp.roll,
+                trailer:towing()?{...st.trailer,y:springP.y,pitch:springP.pitch,roll:springP.roll,len:P.len,width:P.width}:null};
+        },objects:{tractor:bodies.tractor,jcb:bodies.jcb,trailer,sign,get tipper(){return bodies.tipper;}},
         blade,rear,soilTrailer,get haul(){return haul;},select,get machine(){return st.drive;},
         // для проверки: поместится ли трактор, высота земли
         fits:(x,z,yaw)=>clear({x,z,yaw},T.len,T.width),heightAt:ground,
         // для проверки: поставить трактор (и прицеп за ним) в точку
-        put(x,z,yaw){trail?.reset();drag=softness=spin=0;cur.x=x;cur.z=z;cur.yaw=yaw;if(towing())towTrailer();save();place();}};
+        put(x,z,yaw){car.grade=null;car.steep=scraping=0;trail?.reset();drag=softness=spin=0;cur.x=x;cur.z=z;cur.yaw=yaw;if(towing())towTrailer();save();place();}};
     return api;
 }
