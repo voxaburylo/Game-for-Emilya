@@ -114,8 +114,14 @@ async function loadForestActor(type, height, model=type, look=null) {
     let gesture=null;
     const gestureFn=n=>{const a=actions.get(clips[n]);if(!a)return false;const c=a.getClip();gesture={name:n,left:c.userData&&c.userData.loop?Math.max(3.5,c.duration):c.duration};return true;};
     if(life)life.gesture=gestureFn;
+    // Сохраняем нейтральные плечи до первого действия. Расчёты пальцев
+    // создаём только для тех жителей, которые действительно пользуются руками.
+    const restArms={};
+    if(type==='resident')for(const key of ['upperarml','lowerarml','upperarmr','lowerarmr']){
+        if(joints[key])restArms[key]=joints[key].quaternion.clone();
+    }
     let grip;
-    return {body,joints,life,height,model,plantFeet,get grip(){return grip??=residentGrip(joints);},morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false){
+    return {body,joints,life,height,model,plantFeet,get grip(){return grip??=residentGrip(joints,restArms);},morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false){
         plantFeet?.restore();
         grip?.restore();
         if(restoreContacts)for(const b of contactBones){
@@ -168,19 +174,18 @@ async function loadForestActor(type, height, model=type, look=null) {
         if(restoreContacts)for(const b of contactBones){
             b.position.copy(b.bone.position);b.rotation.copy(b.bone.quaternion);
         }
-        if(life){
-            const w=a=>a?(weights.get(a)||0)/sum:0;
-            life.apply(dt,w(actions.get(clips.idle)),w(walkA)+w(runA));
-        }
+        const travelWeight=((weights.get(walkA)||0)+(weights.get(runA)||0))/sum;
+        if(life)life.apply(dt,(weights.get(actions.get(clips.idle))||0)/sum,travelWeight);
+        return loco.has(name)?travelWeight:0;
     }};
 }
 
-function residentGrip(joints){
+function residentGrip(joints,restArms){
     const {rodgripr,rodguider,toolright}=joints;
     if(!rodgripr||!rodguider||!toolright||!joints.handl||!joints.handr)return null;
     const vec=()=>new THREE.Vector3(),quat=()=>new THREE.Quaternion();
     const basis=new THREE.Matrix4(),x=vec(),y=vec(),z=vec(),offset=vec(),rotation=quat();
-    const hands={},active=[];
+    const hands={},active=[],arms=[];
     function makeHand(side){
         const sign=side==='r'?1:-1,hand=joints['hand'+side];
         const origin=rodgripr.position.clone();
@@ -191,9 +196,11 @@ function residentGrip(joints){
         const frame=quat().setFromRotationMatrix(basis.makeBasis(x,y,z.crossVectors(x,y)));
         const inverse=frame.clone().invert();
         const upper=joints['upperarm'+side],lower=joints['lowerarm'+side];
+        const restUpper=restArms['upperarm'+side],restLower=restArms['lowerarm'+side];
         const digits=['thumb','index','middle','ring','pinky'];
         const bones=digits.flatMap(d=>[1,2,3].map(i=>joints[d+i+side]));
         const saved=[upper,lower,hand,...bones].filter(Boolean).map(bone=>({bone,q:quat()}));
+        arms.push({saved,begin});
         let dirty=false;
         function begin(){
             if(dirty)return;
@@ -230,42 +237,114 @@ function residentGrip(joints){
             begin();
             for(const {bone,q} of slim?thin:round)bone.quaternion.slerp(q,weight);
         }
+        // У четырёх скелетов нейтральная поза кисти совпадает с локальными
+        // осями костей. В свободной руке мизинец согнут сильнее указательного.
+        const neutral=quat();
+        function relax(curl,weight=1){
+            if(weight<=0)return;
+            begin();
+            hand.quaternion.slerp(neutral,weight);
+            for(let i=0;i<round.length;i++){
+                const {bone,q}=round[i];
+                const finger=Math.floor(i/3);
+                const amount=curl*(finger===0?.45:.73+finger*.09)*(i%3===2?.7:1);
+                bone.quaternion.slerp(rotation.identity().slerp(q,amount),weight);
+            }
+        }
         function point(out){return hand.localToWorld(out.copy(origin));}
         // The middle knuckle gives the anatomical direction of the hand.
         const middle=joints['middle1'+side],forearm=vec(),knuckles=vec(),wrist=vec(),roll=quat();
+        // Поворот вокруг рукояти меняет положение запястья. На вытянутой
+        // руке оставляем только достижимую часть поворота, иначе ладонь соскочит.
+        const shoulder=vec(),radius=vec(),centre=vec(),trial=vec();
+        function reachableAngle(pivot,angle){
+            shoulder.setFromMatrixPosition(upper.matrixWorld);
+            trial.setFromMatrixPosition(lower.matrixWorld);
+            const reach=shoulder.distanceTo(trial)+trial.distanceTo(wrist)-.0001;
+            centre.subVectors(pivot,shoulder);
+            radius.subVectors(wrist,pivot);
+            let ok=0;
+            for(let i=0;i<7;i++){
+                const test=i?(ok+angle)*.5:angle;
+                trial.copy(radius).applyAxisAngle(y,test).add(centre);
+                if(trial.lengthSq()<=reach*reach){
+                    if(!i)return angle;
+                    ok=test;
+                }else angle=test;
+            }
+            return ok;
+        }
         // Project the approach onto the plane normal to the shaft, then
         // solve to the palm centre. fitLimb preserves the new wrist rotation.
-        function reach(target,axis,approach,pole,weight=1){
-            if(weight<=0||!upper||!lower)return;
+        function orient(axis,approach){
             y.copy(axis).normalize();x.crossVectors(y,approach);
-            if(x.lengthSq()<1e-8)return;
-            begin();
+            if(x.lengthSq()<1e-8)return false;
             x.normalize();z.crossVectors(x,y);
             rotation.setFromRotationMatrix(basis.makeBasis(x,y,z)).multiply(inverse);
+            return true;
+        }
+        // Насколько нужно подать предмет к плечу, чтобы до него достала
+        // и вторая рука. Оставляем небольшой запас для сгиба локтя.
+        function assist(target,axis,approach,out){
+            out.set(0,0,0);
+            if(!upper||!lower||!orient(axis,approach))return out;
+            upper.getWorldPosition(shoulder);
+            lower.getWorldPosition(trial);
+            hand.getWorldPosition(wrist);
+            const reach=shoulder.distanceTo(trial)+trial.distanceTo(wrist)-.014;
+            hand.getWorldScale(offset);
+            offset.multiply(origin).applyQuaternion(rotation);
+            out.subVectors(shoulder,target).add(offset);
+            const d=out.length();
+            return out.setLength(Math.max(0,d-reach));
+        }
+        function reach(target,axis,approach,pole,weight=1){
+            if(weight<=0||!upper||!lower||!orient(axis,approach))return;
+            begin();
             const local=hand.parent.getWorldQuaternion(working).invert().multiply(rotation);
             hand.quaternion.slerp(local,weight);
-            const delta=point(offset).sub(target).multiplyScalar(-weight);
+            const delta=point(offset).lerp(target,weight);
+            // При подгонке от исходной позы клипа локоть мог переворачиваться
+            // на сбросе земли. Начинаем от нейтральных плеча и предплечья.
+            hand.getWorldQuaternion(rotation);
+            upper.quaternion.slerp(restUpper,weight);
+            lower.quaternion.slerp(restLower,weight);
+            hand.quaternion.copy(lower.getWorldQuaternion(working).invert().multiply(rotation));
+            delta.sub(point(trial));
             fitLimb(upper,lower,hand,delta,pole);
             if(!middle)return;
             wrist.setFromMatrixPosition(hand.matrixWorld);
             forearm.setFromMatrixPosition(lower.matrixWorld).sub(wrist).normalize().negate();
             knuckles.copy(middle.position).transformDirection(hand.matrixWorld);
-            // Signed bend around the handle. Fade with the grip, correcting
-            // at most 15 degrees even when the forearm crosses the shaft.
-            const angle=.26*weight*knuckles.cross(forearm).dot(y);
-            if(Math.abs(angle)<.001)return;
+            // Снимаем сгиб вокруг оси ручки, сохраняя направление хвата.
+            const bend=.82*weight*knuckles.cross(forearm).dot(y);
+            if(Math.abs(bend)<.001)return;
             // Preserve the current contact point during pickup and release.
             // Convert the world-space handle axis to the parent bone frame.
             const pivot=knuckles.copy(origin).applyMatrix4(hand.matrixWorld);
+            const angle=reachableAngle(pivot,bend);
             y.applyQuaternion(lower.getWorldQuaternion(working).invert());
             hand.quaternion.premultiply(roll.setFromAxisAngle(y,angle));
             fitLimb(upper,lower,hand,pivot.sub(point(offset)),pole);
         }
         const working=quat();
-        return {point,reach,close};
+        return {point,reach,close,relax,assist};
     }
     for(const side of ['r','l'])hands[side]=makeHand(side);
     hands.restore=()=>{while(active.length)active.pop()();};
+    // Снимаем позу обеих рук до восстановления исходного клипа. При рубке
+    // это особенно важно для свободной руки, в клипе она держала бы удочку.
+    hands.capture=()=>{
+        if(!active.length)return false;
+        for(const arm of arms)for(const b of arm.saved)(b.last??=quat()).copy(b.bone.quaternion);
+        return true;
+    };
+    hands.release=weight=>{
+        for(const arm of arms){
+            arm.begin();
+            for(const b of arm.saved)b.bone.quaternion.slerp(b.last,weight);
+        }
+    };
     return hands;
 }
 
@@ -361,8 +440,12 @@ function createResidentGait(actor,physics){
         return {foot,thigh:j['thigh'+s],knee:j['shin'+s],target:vec(),anchor:vec(),locked:false,
             height,toe:probe(-.156),heel:probe(.04),last:vec(),initialized:false,clearance:0};
     });
+    const arms=['l','r'].map(s=>({s,sign:s==='r'?1:-1,shoulder:j['upperarm'+s],wrist:j['hand'+s],depth:null,drag:0}));
     let running=false,walking=false,active=false,yaw=0,speed=0,bank=0,lean=0,fall=0,landing=0;
+    let release=0;
+    function resetArms(){for(const arm of arms){arm.depth=null;arm.drag=0;}}
     function reset(){
+        resetArms();release=0;
         running=walking=active=false;speed=bank=lean=fall=landing=0;
         for(const leg of legs){leg.locked=leg.initialized=false;leg.clearance=0;}
     }
@@ -379,13 +462,34 @@ function createResidentGait(actor,physics){
         const smooth=1-Math.exp(-dt*10);
         bank+=(clamp(-spin*pace*.016,-.17,.17)-bank)*smooth;
         lean+=(clamp(accel*.009,-.095,.11)-lean)*smooth;
+        const releaseTime=.30;
+        if(!active&&actor.grip?.capture())release=releaseTime;
         yaw=angle;speed=pace;active=true;
         forward.set(-Math.sin(angle),0,-Math.cos(angle));side.set(-forward.z,0,forward.x);
         running=pace>(running?2.05:2.45);
         walking=pace>(walking?.10:.18);
         const name=running?'run':walking?'walk':'idle';
         const rate=walking?24*actor.duration(name)*pace/stride[Number(running)]:24;
-        actor.play(name,rate,dt,undefined,true);
+        const travel=actor.play(name,rate,dt,undefined,true);
+        // Кисть слегка отстаёт от взмаха предплечья. Берём реальное
+        // направление движения руки, включая замедление перед остановкой.
+        if(travel>0&&actor.grip){
+            const effort=THREE.MathUtils.smoothstep(pace,.4,3.7);
+            for(const hand of arms){
+                hand.wrist.getWorldPosition(p).sub(hand.shoulder.getWorldPosition(delta));
+                const depth=p.dot(forward);
+                const velocity=hand.depth===null||dt<=0?0:(depth-hand.depth)/dt;
+                hand.depth=depth;
+                hand.drag+=(clamp(-velocity*.054,-.115,.115)-hand.drag)*(1-Math.exp(-dt*16));
+                actor.grip[hand.s].relax(.11+effort*.28+.04*Math.abs(hand.drag)/.115,travel);
+                turn(hand.wrist,side,travel*hand.drag);
+                turn(hand.shoulder,forward,-hand.sign*travel*(.035+.047*effort));
+            }
+        }else resetArms();
+        if(release>0){
+            release=Math.max(0,release-dt);
+            actor.grip.release(THREE.MathUtils.smoothstep(release,0,releaseTime));
+        }
         if(physics.falling){
             fall+=dt;landing=0;
             const lift=Math.min(1,fall*5);
