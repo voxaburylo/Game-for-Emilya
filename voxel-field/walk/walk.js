@@ -988,10 +988,16 @@ ${paint.bedShader}
     let shoreRevision=null;
     function updateShore(){
         if(shoreRevision===earth.terrainRevision)return;
+        const local=shoreRevision===null?null:earth.machineBoundsSince(shoreRevision);
         shoreRevision=earth.terrainRevision;
         const bed=water.geometry.attributes.riverBed,color=water.geometry.attributes.color;
         const tint=new THREE.Color(),shallow=new THREE.Color(riverShallow),deep=new THREE.Color(riverDeep);
-        for(let i=0;i<waterVerts.count;i++){
+        // Строки PlaneGeometry после поворота идут от vz0 к дальнему берегу.
+        const x0=local?Math.max(0,Math.floor(local.x0-vx0)):0,x1=local?Math.min(valley.width-1,Math.ceil(local.x1-vx0)):valley.width-1;
+        const z0=local?Math.max(0,Math.floor(local.z0-vz0)):0,z1=local?Math.min(valley.depth-1,Math.ceil(local.z1-vz0)):valley.depth-1;
+        if(x0>x1||z0>z1)return;
+        for(let z=z0;z<=z1;z++)for(let x=x0;x<=x1;x++){
+            const i=z*valley.width+x;
             const gap=riverLevel-ground(water.position.x+waterVerts.getX(i),water.position.z-waterVerts.getY(i));
             const depthHere=clamp(gap/2.3,0,1);
             tint.copy(shallow).lerp(deep,Math.sqrt(depthHere));
@@ -2508,11 +2514,9 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         wilderness.update(pf.x,pf.z);
         light.focus(pf.x,pf.z,wilderness.chunks);
         if(grassRevision!==earth.revision||grassTerrain!==earth.terrainRevision||grassWild!==earth.wildRevision){
-            const local=earth.lastRutChange;
-            const justRuts=grassWild===earth.wildRevision&&grassRevision+1===earth.revision&&
-                grassTerrain+1===earth.terrainRevision&&local?.revision===earth.terrainRevision;
+            const local=grassWild===earth.wildRevision?earth.machineBoundsSince(grassTerrain,grassRevision):null;
             const justWild=grassRevision===earth.revision&&grassTerrain===earth.terrainRevision&&grassWild+1===earth.wildRevision;
-            grassBlades.forget(justRuts?local:justWild?earth.wildBounds:null);
+            grassBlades.forget(justWild?earth.wildBounds:local);
             grassRevision=earth.revision;grassTerrain=earth.terrainRevision;grassWild=earth.wildRevision;
         }
         grassBlades.update(fc.x,fc.z);

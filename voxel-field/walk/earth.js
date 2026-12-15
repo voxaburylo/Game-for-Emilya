@@ -1101,11 +1101,43 @@ function forestEarth(world,{district=false,job=null}={}){
         if(outside(x,z))return bladeFree(x,z)?remoteWork(x,z,Math.max(1,width*.6),volume):0;
         return spill(x,z,volume,Math.max(.8,Math.min(width/2,.5+Math.sqrt(volume)*.6)),validDensity(density));
     }
+    // Ковш, осыпь и обе оси могут поменять рельеф между двумя кадрами.
+    // Храним только последние прямоугольники. Если наблюдатель отстал
+    // или пропустил правку другого типа, ему нужна полная синхронизация.
+    const machineChanges=[];
+    function rememberGround(keys){
+        let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
+        for(const k of keys){
+            const {x,z}=coords(k);
+            x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);
+        }
+        if(x0>x1)return null;
+        // Запас для интерполяции, края следа и соседнего узла при обвале.
+        const box={revision:terrainRevision+1,x0:x0-1,x1:x1+1,z0:z0-1,z1:z1+1};
+        if(machineChanges.length===4)machineChanges.shift();
+        machineChanges.push(box);
+        return box;
+    }
+    function machineBoundsSince(previous,edit){
+        const count=terrainRevision-previous;
+        if(!(count>0&&count<=machineChanges.length)||edit!==undefined&&revision-edit!==count)return null;
+        const first=machineChanges.length-count;
+        if(machineChanges[first].revision!==previous+1||machineChanges[machineChanges.length-1].revision!==terrainRevision)return null;
+        const box={...machineChanges[first]};
+        for(let i=first+1;i<machineChanges.length;i++){
+            const b=machineChanges[i];
+            box.x0=Math.min(box.x0,b.x0);box.x1=Math.max(box.x1,b.x1);
+            box.z0=Math.min(box.z0,b.z0);box.z1=Math.max(box.z1,b.z1);
+        }
+        box.revision=terrainRevision;
+        return box;
+    }
     // Обновить землю на экране и сохранить (зовут несколько раз в секунду, не каждый кадр).
     // Отмены у техники нет: земля после неё сама оседает, как настоящая.
     function bladeCommit(final){
         wild?.commit();
         if(!bladeEdits?.size){if(final)save();return;}
+        rememberGround(bladeEdits.keys());
         terrainRevision++;revision++;bladeEdits=null;
         if(final)save();
     }
@@ -1206,7 +1238,6 @@ function forestEarth(world,{district=false,job=null}={}){
     function flushRuts(){
         if(!rutPending.size)return false;
         // колесо по рыхлой земле её уплотняет: рыхлый слой становится тоньше (обратно swell)
-        let x0=Infinity,z0=Infinity,x1=-Infinity,z1=-Infinity;
         for(const [k,t] of rutPending){
             yieldBank(k,t);
             grades[k]=Math.fround(grades[k]-t);graded.add(k);
@@ -1214,11 +1245,8 @@ function forestEarth(world,{district=false,job=null}={}){
                 loose[k]=Math.max(0,loose[k]-t*1.5);
                 if(!loose[k])bulk.delete(k);
             }
-            const {x,z}=coords(k);
-            x0=Math.min(x0,x);x1=Math.max(x1,x);z0=Math.min(z0,z);z1=Math.max(z1,z);
         }
-        // Include the interpolation halo and the tread shoulders.
-        lastRutChange={revision:terrainRevision+1,x0:x0-1,x1:x1+1,z0:z0-1,z1:z1+1};
+        lastRutChange=rememberGround(rutPending.keys());
         rutPending.clear();return true;
     }
     // Отпечатки обновляются и после повторной загрузки. Читаем материал
@@ -2113,7 +2141,7 @@ function forestEarth(world,{district=false,job=null}={}){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {job,district,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,bindPlots,offer,buyPermit,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {job,district,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,bindPlots,offer,buyPermit,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.

@@ -528,6 +528,43 @@ const cityPlan=(()=>{
         get layout(){return layout;},get revision(){return revision;}};
 })();
 
+function roadTerrainUpdater(earth,roadSections,ground){
+    // The ribbons are split into short stretches. Only resample stretches
+    // touched since the last terrain commit, even on a very long road.
+    let roadRevision=earth?.wildRevision,localRevision=earth?.terrainRevision;
+    return function followRuts(){
+        if(!earth||roadRevision===earth.wildRevision&&localRevision===earth.terrainRevision)return;
+        // На границе долины передняя и задняя оси могут попасть на разные сетки.
+        const local=localRevision!==earth.terrainRevision;
+        let box=local?earth.machineBoundsSince?.(localRevision):null;
+        if(roadRevision!==earth.wildRevision){
+            const wild=roadRevision+1===earth.wildRevision?earth.wildBounds:null;
+            if(!local)box=wild;
+            else if(!wild||!box)box=null;
+            else box={x0:Math.min(box.x0,wild.x0),x1:Math.max(box.x1,wild.x1),
+                z0:Math.min(box.z0,wild.z0),z1:Math.max(box.z1,wild.z1)};
+        }
+        roadRevision=earth.wildRevision;localRevision=earth.terrainRevision;
+        for(const g of roadSections){
+            const {min,max}=g.boundingBox;
+            if(box&&(min.x>box.x1||max.x<box.x0||min.z>box.z1||max.z<box.z0))continue;
+            const {position,roadProfile}=g.attributes;
+            let changed=false;
+            for(let i=0;i<position.count;i++){
+                const x=position.getX(i),z=position.getZ(i);
+                if(box&&(x<box.x0||x>box.x1||z<box.z0||z>box.z1))continue;
+                const y=Math.fround(ground(x,z)+.035),depth=Math.fround(earth.rutAt(x,z));
+                if(position.getY(i)===y&&roadProfile.getW(i)===depth)continue;
+                position.setY(i,y);roadProfile.setW(i,depth);changed=true;
+            }
+            if(changed){
+                position.needsUpdate=roadProfile.needsUpdate=true;
+                g.computeVertexNormals();g.computeBoundingSphere();
+            }
+        }
+    };
+}
+
 function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sky,camera,walkTo,hero}){
     const P=cityPlan,root=new THREE.Group();root.name='city';scene.add(root);
     // Roads and squares of the layout can be anywhere, so they never hide with the town.
@@ -609,32 +646,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         wakes[nextWake].set(x,z,roadClock.value,Math.min(1,mud*Math.abs(speed)));
         nextWake=(nextWake+1)%wakes.length;
     }
-    // The ribbons are split into short stretches. Only resample stretches
-    // touched since the last terrain commit, even on a very long road.
-    let roadRevision=earth?.wildRevision,localRevision=earth?.terrainRevision;
-    function followRuts(){
-        if(!earth||roadRevision===earth.wildRevision&&localRevision===earth.terrainRevision)return;
-        const box=roadRevision+1===earth.wildRevision&&localRevision===earth.terrainRevision?earth.wildBounds:
-            roadRevision===earth.wildRevision&&localRevision+1===earth.terrainRevision&&earth.lastRutChange?.revision===earth.terrainRevision?earth.lastRutChange:null;
-        roadRevision=earth.wildRevision;localRevision=earth.terrainRevision;
-        for(const g of roadSections){
-            const {min,max}=g.boundingBox;
-            if(box&&(min.x>box.x1||max.x<box.x0||min.z>box.z1||max.z<box.z0))continue;
-            const {position,roadProfile}=g.attributes;
-            let changed=false;
-            for(let i=0;i<position.count;i++){
-                const x=position.getX(i),z=position.getZ(i);
-                if(box&&(x<box.x0||x>box.x1||z<box.z0||z>box.z1))continue;
-                const y=Math.fround(ground(x,z)+.035),depth=Math.fround(earth.rutAt(x,z));
-                if(position.getY(i)===y&&roadProfile.getW(i)===depth)continue;
-                position.setY(i,y);roadProfile.setW(i,depth);changed=true;
-            }
-            if(changed){
-                position.needsUpdate=roadProfile.needsUpdate=true;
-                g.computeVertexNormals();g.computeBoundingSphere();
-            }
-        }
-    }
+    const followRuts=roadTerrainUpdater(earth,roadSections,ground);
     dirtMat.onBeforeCompile=shader=>{
         shader.uniforms.roadClock=roadClock;
         shader.uniforms.roadWakes={value:wakes};

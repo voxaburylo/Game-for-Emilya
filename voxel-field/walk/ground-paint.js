@@ -57,7 +57,7 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
     function blurChannel(channel,radius,out){
         for(const [i0,i1,j0,j1] of regions)blurRegion(channel,radius,out,i0,i1,j0,j1);
     }
-    function blurRegion(channel,radius,out,i0,i1,j0,j1){
+    function blurRegion(channel,radius,out,i0,i1,j0,j1,write){
         const last=i1-1,bottom=j1-1;
         for(let j=j0;j<j1;j++)for(let i=i0;i<i1;i++){const k=j*W+i;blur[k]=cells[4*k+channel];}
         for(let pass=0;pass<2;pass++){
@@ -79,6 +79,7 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
                 }
             }
         }
+        if(write)[i0,i1,j0,j1]=write;
         for(let j=j0;j<j1;j++)for(let i=i0;i<i1;i++){const k=j*W+i;out[4*k+channel]=Math.round(blur[k]);}
     }
     // bedMap already holds the dug flag, hole and furrow angle. Its spare
@@ -109,11 +110,25 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
         wetClock.y=Math.min(wetClock.x,Math.max(0,(now-wetSince)/1000));
         wetPour.z=Math.min(1,Math.max(0,(now-lastPour)/1000));
     }
-    let signature='';
+    // Колёса и ковш меняют только G. Радиус штампа — один тексель,
+    // два прохода размытия ещё на четыре. Читаем дополнительную рамку
+    // радиуса 4, но не записываем её приближённые края обратно в маску.
+    function blurSoil(out,box){
+        for(const [l,r,t,b] of regions){
+            const i0=Math.max(l,Math.floor((box.x0-x0)*res)-5),i1=Math.min(r,Math.ceil((box.x1-x0)*res)+6);
+            const j0=Math.max(t,Math.floor((box.z0-z0)*res)-5),j1=Math.min(b,Math.ceil((box.z1-z0)*res)+6);
+            if(i0>=i1||j0>=j1)continue;
+            blurRegion(1,2,out,Math.max(l,i0-4),Math.min(r,i1+4),Math.max(t,j0-4),Math.min(b,j1+4),[i0,i1,j0,j1]);
+        }
+    }
+    let signature='',terrain,edit,bedCount,pathCount;
     function update(){
         const next=earth.revision+':'+earth.terrainRevision+':'+earth.beds.size+':'+earth.landscape.size;
         updateWater(next!==signature);
         if(next===signature)return;
+        const local=bedCount===earth.beds.size&&pathCount===earth.landscape.size&&earth.machineBoundsSince?.(terrain,edit);
+        terrain=earth.terrainRevision;edit=earth.revision;
+        bedCount=earth.beds.size;pathCount=earth.landscape.size;
         signature=next;
         cells.fill(0);
         for(const b of earth.beds.values())stamp(b.x,b.z,0,0);
@@ -139,7 +154,10 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
             }else if(c.type==='flowers')stamp(c.x,c.z,3,.08);
         }
         const out=mask.image.data;
-        blurChannel(0,1,out);blurChannel(1,2,out);blurChannel(2,1,out);blurChannel(3,1,out);
+        if(local)blurSoil(out,local);
+        else{
+            blurChannel(0,1,out);blurChannel(1,2,out);blurChannel(2,1,out);blurChannel(3,1,out);
+        }
         // Колея (из версии ChatGPT): узкие полосы земли в маске 25 см, без голых квадратов по метру.
         for(const [key,depth] of earth.rutDepth||[]){
             const {x,z}=earth.coords(key),i=Math.round((x-x0)*res),j=Math.round((z-z0)*res);

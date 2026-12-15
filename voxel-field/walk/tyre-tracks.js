@@ -291,10 +291,9 @@ function createTyreTracks(THREE,scene,ground,earth){
         const streamed=wild!==earth.wildRevision,single=wild+1===earth.wildRevision;
         wild=earth.wildRevision;
         if(!streamed&&revision===earth.terrainRevision&&edit===earth.revision)return;
-        const change=earth.lastRutChange;
-        const local=!streamed&&change&&change.revision===earth.terrainRevision&&revision+1===change.revision&&edit+1===earth.revision;
+        const change=!streamed&&earth.machineBoundsSince?.(revision,edit);
         const wildChange=single&&revision===earth.terrainRevision&&edit===earth.revision?earth.wildBounds:null;
-        if(!streamed&&!local){
+        if(!streamed&&!change){
             // Undoing a levelling stroke can expose previously hidden ruts.
             focus=null;
         }
@@ -302,7 +301,8 @@ function createTyreTracks(THREE,scene,ground,earth){
             const e=slots[i];if(!e)continue;
             const {a,b}=e;
             if(wildChange&&(a.x<wildChange.x0||a.z<wildChange.z0||a.x>wildChange.x1||a.z>wildChange.z1))continue;
-            if(local&&(a.x<change.x0||a.z<change.z0||a.x>change.x1||a.z>change.z1))continue;
+            if(change&&(Math.max(a.x,b.x)<change.x0||Math.max(a.z,b.z)<change.z0||
+                Math.min(a.x,b.x)>change.x1||Math.min(a.z,b.z)>change.z1))continue;
             if(!valid(a)||!valid(b))hide(i);
             else if(streamed||revision!==earth.terrainRevision)write(i,e);
         }

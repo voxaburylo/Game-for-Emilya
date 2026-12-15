@@ -81,3 +81,60 @@ test('Долина и дальние тропы используют одну и
     assert.equal(woods.uniforms.paint_dirt.value.wrapS,THREE.RepeatWrapping);
     assert.equal(woods.uniforms.paint_dirt.value.wrapT,THREE.RepeatWrapping);
 });
+
+test('Ковш и колея за один кадр обновляют только близкие дорожные секции',()=>{
+    const e=fresh(),calls=[];
+    function section(x){
+        const g=new THREE.PlaneGeometry(.5,.5).rotateX(-Math.PI/2).translate(x,0,31);
+        g.setAttribute('roadProfile',new THREE.BufferAttribute(new Float32Array(16),4));
+        g.computeBoundingBox();return g;
+    }
+    const roads=[section(-7),section(-4),section(70)];
+    const follow=ctx.roadTerrainUpdater(e,roads,(x,z)=>{calls.push(x);return e.gradeOffset(x,z);});
+    assert.ok(e.dumpBlade(-7,31,.25,1)>0);
+    e.bladeCommit(false);
+    e.rut(-4,31,.01);e.rutCommit();
+    follow();
+    assert.ok(calls.some(x=>x<-6)&&calls.some(x=>x>-5&&x<0));
+    assert.ok(calls.every(x=>x<0),'дальняя дорога не должна опрашивать высоту');
+    calls.length=0;
+    follow();assert.equal(calls.length,0);
+    // Много пропущенных изменений требуют полного восстановления.
+    for(let i=0;i<10;i++){e.rut(-7,31,.001);e.rutCommit();}
+    follow();assert.ok(calls.some(x=>x>60));
+});
+
+test('Локальная окраска колеи, отвала и осыпей совпадает по всем каналам с полной',()=>{
+    const e=fresh();
+    e.landscape.set('-10,30',{x:-10,z:30,type:'path',material:'gravelPath'});
+    e.landscape.set('-5,30',{x:-5,z:30,type:'flowers'});
+    const bytes=p=>{
+        const shader={uniforms:{},fragmentShader:''};
+        p.apply(shader);return shader.uniforms.groundPaint.value.image.data;
+    };
+    const paint=ground(e);
+    const compare=()=>{paint.update();assert.deepEqual(bytes(paint),bytes(ground(e)));};
+    for(const x of [-7,-6,-7.5,-8,-7]){
+        e.rut(x,31,.018);e.rutCommit();compare();
+        e.dumpBlade(x,31,.35,1);e.bladeCommit(false);
+        e.rut(-7,31,.015);e.rutCommit();compare();
+        for(let i=0;i<8;i++)e.soilStep(1/30);
+        e.bladeCommit(false);compare();
+    }
+    e.landscape.set('-11,26',{x:-11,z:26,type:'flowers'});
+    e.touch();e.rut(-7,31,.01);e.rutCommit();compare();
+});
+
+test('Переезд границы долины обновляет оба следа, строительство сохраняет полное обновление',()=>{
+    const e={terrainRevision:0,wildRevision:0,rutAt:()=>0,machineBoundsSince:()=>({x0:-2,x1:0,z0:-1,z1:1})};
+    const calls=[],g=new THREE.BufferGeometry();
+    g.setAttribute('position',new THREE.Float32BufferAttribute([-1,0,0,1,0,0,40,0,0],3));
+    g.setAttribute('roadProfile',new THREE.BufferAttribute(new Float32Array(12),4));
+    g.computeBoundingBox();
+    const update=ctx.roadTerrainUpdater(e,[g],x=>{calls.push(x);return 1;});
+    e.wildBounds={x0:0,x1:2,z0:-1,z1:1};
+    e.wildRevision++;e.terrainRevision++;update();
+    assert.deepEqual(calls,[-1,1]);
+    e.machineBoundsSince=()=>null;e.terrainRevision++;
+    update();assert.equal(calls.at(-1),40);
+});
