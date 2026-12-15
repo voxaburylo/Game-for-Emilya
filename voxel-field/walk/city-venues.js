@@ -2,7 +2,7 @@
 // the walls, furniture, walkable floor and the destinations used by the UI.
 function cityVenuePlan(o,P){
     if(o.t!=='building'||!['shop','cafe','bakery'].includes(o.s))return null;
-    const X=o.w/2,Z=o.d/2,gap=.94,obstacles=[],walls=[],props=[];
+    const X=o.w/2,Z=o.d/2,gap=.94,obstacles=[],walls=[],props=[],boxes=[],pots=[];
     const point=(x,z)=>{
         const [dx,dz]=P.rot(x,z,o.r);
         return {x:o.x+dx,z:o.z+dz};
@@ -19,6 +19,11 @@ function cityVenuePlan(o,P){
     for(const s of [-1,1]){
         wall(s,0,s*(X-.12),0,.24,o.d-.48);
         wall(0,1,s*(X+gap)/2,Z-.12,X-gap,.24);
+        if(X-gap>=1.7){
+            const w=Math.min(2.8,X-gap-.75),x=s*(X+gap)/2;
+            boxes.push({x,w});
+            solid(x,Z+.175,w+.06,.36);
+        }
     }
     function place(model,x,z,w,h,d,r=0){
         props.push({model,x,z,w,h,d,r});
@@ -31,6 +36,11 @@ function cityVenuePlan(o,P){
     }
     if(o.w>=6&&o.d>=6){
         for(const side of [-1,1]){
+            if(o.d>=8&&o.w>=7.6){
+                const x=side*(X-.86),z=Z-.83;
+                pots.push({x,z});
+                solid(x,z,.64,.64);
+            }
             if(o.s==='cafe'&&o.w>=7.6){
                 const x=side*X*.59;
                 place('round_wooden_table_01',x,.85,1.32,.79,1.32);
@@ -41,7 +51,7 @@ function cityVenuePlan(o,P){
         }
     }
     const threshold=point(0,Z);
-    return {local,point,walls,props,obstacles,gap,threshold,counter:point(0,till+1.1),exit:point(0,Z+1.5),
+    return {local,point,walls,boxes,pots,props,obstacles,gap,threshold,counter:point(0,till+1.1),exit:point(0,Z+1.5),
         contains(x,z){
             if(Math.abs(x-o.x)>X+Z||Math.abs(z-o.z)>X+Z)return false;
             const [u,v]=local(x,z);
@@ -49,12 +59,15 @@ function cityVenuePlan(o,P){
         }};
 }
 
-function createCityVenues(THREE,{P,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,awningTexture,
+function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,awningTexture,
     ground,camera,walkTo,earth,hero}){
     const cache=new Map();
+    const interiors=createCityInteriors(THREE,{details,tex,merger,shared});
     function load(name){
         if(!cache.has(name))cache.set(name,new Promise(resolve=>{
             gltf.load('furniture/'+name+'/'+name+'.gltf',({scene})=>{
+                scene.updateMatrixWorld(true);
+                batchCityFurniture(THREE,scene);
                 scene.traverse(m=>{
                     if(!m.isMesh)return;
                     m.userData.sharedGeo=true;
@@ -77,7 +90,7 @@ function createCityVenues(THREE,{P,mat,tex,merger,lambert,relief,gltf,shared,sho
         obj.add(inside,roof,front);inside.visible=false;
         const plaster=lambert({map:tex('decor/'+wall+'.jpg'),...relief(wall,1.4)});
         const cream=lambert({color:style.trim}),accent=lambert({color:style.sign});
-        const glass=new THREE.MeshPhongMaterial({color:0xbad9dd,transparent:true,opacity:.32,depthWrite:false,side:THREE.DoubleSide});
+        const glass=new THREE.MeshPhongMaterial({color:0xc4d7df,envMap:sky,reflectivity:.32,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide});
         const floor={cafe:'herringbone_parquet',shop:'interior_tiles',bakery:'terracotta_floor_tiles'}[s];
         merger().box(w,.55,d,0,-.32,0,0,2).mesh(mat.stone,obj);
         merger().box(w,.06,d,0,-.03,0,0,2.1).mesh(lambert({map:tex('decor/'+floor+'.jpg')}),obj).receiveShadow=true;
@@ -96,8 +109,14 @@ function createCityVenues(THREE,{P,mat,tex,merger,lambert,relief,gltf,shared,sho
                 for(const m of [-1,1])trim.box(.22,2.62,.32,x+m*(width/2-.11),1.31,z);
             }else{
                 const side=new THREE.Group();obj.add(side);sides.push({nx,nz,side});
-                merger().box(width,h,depth,x,h/2,z,0,style.wallSize).mesh(plaster,side).castShadow=true;
-                merger().box(width+.035,.2,depth+.035,x,.1,z).mesh(mat.wood,side);
+                const wallParts=merger();
+                if(nx){
+                    const windows=merger();
+                    details.side(o,part,side,wallParts,windows,style.sign);
+                    windows.mesh(glass,side);
+                }else wallParts.box(width,h,depth,x,h/2,z,0,style.wallSize);
+                const masonry=wallParts.mesh(plaster,side);masonry.castShadow=masonry.receiveShadow=true;
+                if(!nx)merger().box(width+.035,.2,depth+.035,x,.1,z).mesh(mat.wood,side);
             }
         }
         // Clerestory windows on the taller shops.
@@ -115,15 +134,16 @@ function createCityVenues(THREE,{P,mat,tex,merger,lambert,relief,gltf,shared,sho
         trim.mesh(cream,roof);
         frames.mesh(accent,front);panes.mesh(glass,front);
         merger().box(w,h-2.55,.24,0,(h+2.55)/2,Z-.12,0,style.wallSize).mesh(plaster,front);
-        const signW=Math.min(w-.6,4.8);
-        const sign=new THREE.Mesh(new THREE.PlaneGeometry(signW,Math.min(signW*.1875,h-2.65)),
+        const pairs=details.storefront(o,plan,front,roof,style.sign);
+        const signW=Math.min(w-1.96,4.8),signH=Math.min(signW*.1875,h-2.86);
+        const sign=new THREE.Mesh(new THREE.PlaneGeometry(signW,signH),
             lambert({map:shopfrontSign(b.name.toUpperCase(),b.sign,false)}));
-        sign.position.set(0,Math.min(h-.5,3.43),Z+.045);front.add(sign);
-        const awning=merger().box(w-.48,.07,1.28,0,0,0,0,1.8);
+        sign.position.set(0,Math.min(h-.05-signH/2,3.43),Z+.045);front.add(sign);
+        const awning=merger().box(w-.48,.07,1.28,0,0,0,0,(w-.48)*4/pairs);
         const shade=new THREE.Group();front.add(shade);shade.position.set(0,2.69,Z+.6);shade.rotation.x=.23;
         const stripes=awningTexture(...style.awning);
         stripes.wrapS=THREE.RepeatWrapping;
-        awning.mesh(lambert({map:stripes}),shade);
+        awning.mesh(lambert({map:stripes}),shade).castShadow=true;
         const leaves=[];
         for(const dir of [-1,1]){
             const leaf=new THREE.Group(),frame=merger(),half=plan.gap/2;
@@ -136,14 +156,12 @@ function createCityVenues(THREE,{P,mat,tex,merger,lambert,relief,gltf,shared,sho
             front.add(leaf);leaves.push({leaf,dir});
         }
 
-        // Low counter, display trays and a striped runner by the doors.
+        // Low counter and display trays.
         const wood=merger(),linen=merger(),goods=merger(),fruit=merger(),green=merger();
         const counter=plan.props[0];
         wood.box(counter.w,.94,.72,0,.47,counter.z,0,1.25);
         linen.box(counter.w+.1,.08,.8,0,.96,counter.z);
         linen.box(counter.w-.1,.07,.74,0,.14,counter.z);
-        linen.box(1.68,.012,.86,0,.007,Z-.76);
-        for(const m of [-1,1])green.box(.06,.015,.86,m*.74,.009,Z-.76);
         function display(x,y,z,width,depth,n){
             const along=width>=depth,len=Math.max(width,depth);
             for(let i=0;i<n;i++){
@@ -163,9 +181,10 @@ function createCityVenues(THREE,{P,mat,tex,merger,lambert,relief,gltf,shared,sho
                 }
             }
         }
-        const tray=counter.w*.56;
-        wood.box(tray,.035,.49,-counter.w*.12,1.018,counter.z);
-        display(-counter.w*.12,1.036,counter.z,tray,.48,Math.floor(tray/.38));
+        const espresso=s==='cafe'&&counter.w>=3.9;
+        const tray=counter.w*(espresso?.255:.56),trayX=counter.w*(espresso?.039:-.12);
+        wood.box(tray,.035,.49,trayX,1.018,counter.z);
+        display(trayX,1.036,counter.z,tray,.48,Math.floor(tray/.38));
         // Cash desk, tilted screen and stand.
         const register=merger(),rx=counter.w*.32;
         register.box(.42,.05,.34,rx,1.025,counter.z);
@@ -175,7 +194,7 @@ function createCityVenues(THREE,{P,mat,tex,merger,lambert,relief,gltf,shared,sho
         green.add(new THREE.BoxGeometry(.4,.21,.01),rx,1.299,counter.z+.031,0,-.22);
         for(const a of plan.props.slice(1)){
             if(a.model==='wooden_display_shelves_01'){
-                for(const level of [.265,.508,.754]){
+                for(const level of (a.w>a.d?[.265]:[.265,.508,.754])){
                     display(a.x,a.h*level,a.z,a.w-.05,a.d-.05,Math.min(5,Math.floor(Math.max(a.w,a.d)/.34)));
                 }
             }else if(a.model==='round_wooden_table_01'){
@@ -193,7 +212,12 @@ function createCityVenues(THREE,{P,mat,tex,merger,lambert,relief,gltf,shared,sho
         const panel=new THREE.Mesh(new THREE.PlaneGeometry(Math.min(w-1,4),.74),
             lambert({map:shopfrontSign(({shop:'СВЕЖИЙ УРОЖАЙ',cafe:'КАФЕ   •   МЕНЮ',bakery:'СВЕЖАЯ ВЫПЕЧКА'})[s],style.sign,false)}));
         panel.position.set(0,2.55,-Z+.26);sides.find(s=>s.nz===-1).side.add(panel);
-        let loaded=false;
+        let decor=null,nearby=false;
+        function displayRoom(visible){
+            if(inside.visible===visible)return;
+            inside.visible=visible;
+            for(const wall of decor||[])wall.visible=visible;
+        }
         async function furnish(a){
             const data=gltf&&await load(a.model);
             if(!obj.parent)return;
@@ -211,9 +235,14 @@ function createCityVenues(THREE,{P,mat,tex,merger,lambert,relief,gltf,shared,sho
         function update(dt,p,hidden){
             const here=!hidden&&plan.contains(p.x,p.z);
             const near=Math.hypot(p.x-o.x,p.z-o.z)<Math.hypot(X,Z)+18;
-            if(!near&&!inside.visible&&roof.visible&&!door.open)return false;
-            inside.visible=!hidden&&near;
-            if(inside.visible&&!loaded){loaded=true;plan.props.slice(1).forEach(furnish);}
+            if(!near&&!nearby&&roof.visible&&!door.open)return false;
+            const wasNearby=nearby;
+            nearby=!hidden&&near;
+            if(nearby&&!decor){
+                decor=interiors.furnish(o,plan,inside,sides);
+                plan.props.slice(1).forEach(furnish);
+            }
+            if(nearby!==wasNearby||here)displayRoom(nearby);
             const [u,v]=plan.local(p.x,p.z);
             const open=!hidden&&Math.abs(u)<1.4&&Math.abs(v-Z)<2;
             door.open=Math.max(0,Math.min(1,door.open+(open?1:-1)*dt*4));
@@ -224,6 +253,10 @@ function createCityVenues(THREE,{P,mat,tex,merger,lambert,relief,gltf,shared,sho
         function view(){
             const here=!roof.visible;
             const [cx,cz]=plan.local(camera.position.x,camera.position.z);
+            // Above a closed roof or behind the solid back wall, no window
+            // faces the eye. Allow for the thickness of frames and both jambs.
+            const sealed=Math.abs(cx)<X-.4&&cz<Z-.4&&(cz< -Z||camera.position.y>base+h+.2);
+            if(nearby)displayRoom(here||!sealed);
             front.visible=!here||cz<Z;
             for(const {nx,nz,side} of sides)side.visible=!here||cx*nx+cz*nz<(nx?X:Z);
         }
@@ -290,6 +323,7 @@ body:has(#build-bar:not([hidden])) #venue-bar,body:has(#landscape-menu:not([hidd
     exit.onclick=()=>{if(active)walkTo(active.plan.exit);};
     function reset(doors){
         rooms=doors.filter(d=>d.room).map(d=>d.room);
+        if(active&&rooms.includes(active))return; // Loading a street prop keeps the current counter open.
         active=null;bar.hidden=true;dialog.close();
     }
     function update(dt,p,hidden){

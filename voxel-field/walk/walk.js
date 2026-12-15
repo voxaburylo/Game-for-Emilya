@@ -2558,7 +2558,6 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         roofs.update(currentLevel?.home);
         // Lambert's vViewPosition points back towards the eye.
         sightTarget.value.set(fc.x,fc.y+1.02,fc.z).applyMatrix4(camera.matrixWorldInverse).negate();
-        city.updateView(p);
         if(!homePicker.focus()){
             // When zoomed out in the city editor, keep the focus point clear.
             const lift=cityDev.active?Math.max(0,followDistance+4-fogNear):0;
@@ -2566,6 +2565,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             scene.fog.far=fogFar+lift;
         }
         homePicker.view(camera,dt,host);
+        city.updateView(p);
         crystal.position.set(p.x,p.y+person.height+.37+Math.sin(elapsed*2.2)*.045,p.z);
         const markerScale=residentMarkerScale(crystal.position,camera,person.height);
         crystal.visible=markerScale>.01;
