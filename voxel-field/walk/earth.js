@@ -93,6 +93,9 @@ const wildGoods={bilberry:{name:'Черника',sale:5,satiety:6},flowers:{name
     apple:{name:'Яблоко',sale:4,satiety:8},pear:{name:'Груша',sale:5,satiety:8},
     // Грибы с «Грибной горы» (mushrooms.js): сырыми не едят, продают.
     porcini:{name:'Белый гриб',sale:14,satiety:0},boletus:{name:'Подосиновик',sale:10,satiety:0},chanterelle:{name:'Лисички',sale:4,satiety:0}};
+// Сырыми можно съесть плоды и зелень, но не семена, грибы или яйца.
+const freshFood={lettuce:7,tomato:8,carrot:9,cabbage:8,strawberry:7,raspberry:7,
+    pepper:8,beet:8,cucumber:7,peas:7,watermelon:12};
 const foodStock={...gardenCrops,...fishStock,...farmGoods,...wildGoods};
 for(const [id,spec] of Object.entries(fishStock)){
     const name={fish:'Приготовленная рыба',perch:'Запечённый окунь',trout:'Запечённая форель',salmon:'Жареная сёмга',catfish:'Жареный сом',bream:'Жареный лещ',carp:'Запечённый карп',pike:'Котлеты из щуки',zander:'Жареный судак'}[id];
@@ -172,9 +175,36 @@ function forestEarth(world){
     family.cooked=emptyFishStock('Cooked');
     family.satiety={resident:45,mark:45,lina:45,ilya:45,elina:45};
     family.mealTime={resident:0,mark:0,lina:0,ilya:0,elina:0};
+    // Короткая запись отдельно от большого сохранения участка. Время еды
+    // меняется только при настоящем перекусе, за ним следят задания.
+    const clocks=new Map(),clockKey=hero=>'riverside.walk.needs.v1.'+hero;
+    function needs(hero){
+        if(!clocks.has(hero)){
+            let saved;
+            try{saved=JSON.parse(localStorage.getItem(clockKey(hero)));}catch{}
+            const read=(v,initial,max=100)=>Number.isFinite(v)?clamp(v,0,max):initial;
+            clocks.set(hero,{
+                elapsed:saved&&saved.meal===family.mealTime[hero]?read(saved.elapsed,0,1800):0,
+                toilet:read(saved?.toilet,72),clean:read(saved?.clean,84)
+            });
+        }
+        return clocks.get(hero);
+    }
+    function saveNeeds(hero){
+        try{localStorage.setItem(clockKey(hero),JSON.stringify({...needs(hero),meal:family.mealTime[hero]}));}catch{}
+    }
     function satiety(hero){
-        const minutes=family.mealTime[hero]?Math.max(0,Date.now()-family.mealTime[hero])/60000:0;
-        return Math.max(0,family.satiety[hero]-Math.floor(minutes/3));
+        return Math.max(0,family.satiety[hero]-Math.floor(needs(hero).elapsed/18));
+    }
+    function nutrition(id){
+        if(!Object.hasOwn(foodStock,id))return 0;
+        if(Object.hasOwn(fishStock,id))return 5;
+        if(Object.hasOwn(family.cooked,id))return Math.round(globalThis.Skills?.bonus('cooking')??25);
+        return wildGoods[id]?.satiety??freshFood[id]??0;
+    }
+    function snack(){
+        return [...Object.keys(family.cooked),...Object.keys(wildGoods),...Object.keys(freshFood),
+            ...Object.keys(fishStock)].find(id=>nutrition(id)>0&&quantity(id)>0);
     }
     const catchPrefix='riverside.walk.inventory.';
     let catches=emptyFishStock();
@@ -229,8 +259,8 @@ function forestEarth(world){
             revision++;return true;
         }
         if(!Object.hasOwn(foodStock,id)||!Object.hasOwn(family.satiety,hero)||quantity(id)<1)return false;
-        const raw=Object.hasOwn(fishStock,id),ready=Object.hasOwn(family.cooked,id),wild=Object.hasOwn(wildGoods,id);
-        if(action==='cook'&&!raw || action==='eat'&&(!raw&&!ready&&!wild||wild&&!wildGoods[id].satiety||satiety(hero)>=100))return false;
+        const raw=Object.hasOwn(fishStock,id),ready=Object.hasOwn(family.cooked,id);
+        if(action==='cook'&&!raw || action==='eat'&&(!nutrition(id)||satiety(hero)>=100))return false;
         if(!['cook','eat','sell'].includes(action))return false;
         const stack=raw?family.fishUsed:ready?family.cooked:family.harvest;
         const before=stack[id],balance=family.coins,full=family.satiety[hero],time=family.mealTime[hero];
@@ -238,14 +268,20 @@ function forestEarth(world){
         // «Готовка»: иногда двойная порция; приготовленное блюдо сытнее.
         const portions=action==='cook'?1+(globalThis.Skills?.lucky('cooking')?1:0):0;
         if(action==='cook')family.cooked[id+'Cooked']+=portions;
-        const meal=raw?5:wild?wildGoods[id].satiety:Math.round(globalThis.Skills?.bonus('cooking')??25);
-        if(action==='eat'){family.satiety[hero]=Math.min(100,satiety(hero)+meal);family.mealTime[hero]=Date.now();}
+        if(action==='eat'){
+            family.satiety[hero]=Math.min(100,satiety(hero)+nutrition(id));
+            family.mealTime[hero]=Math.max(time+1,Date.now());
+        }
         const price=action==='sell'?salePrice(id):0;
         if(action==='sell')family.coins+=price;
         if(!save()){
             stack[id]=before;family.coins=balance;family.satiety[hero]=full;family.mealTime[hero]=time;
             if(action==='cook')family.cooked[id+'Cooked']-=portions;
             return false;
+        }
+        if(action==='eat'){
+            needs(hero).elapsed=0;
+            saveNeeds(hero);
         }
         if(action==='cook'){globalThis.Skills?.addXp('cooking',6);if(portions>1)globalThis.Skills?.cheer('🍀 Двойная порция!');}
         if(action==='sell')globalThis.Skills?.addXp('trade',2);
@@ -1901,7 +1937,7 @@ function forestEarth(world){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,bindPlots,offer,buyPermit,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,bindPlots,offer,buyPermit,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -2209,12 +2245,19 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         }
         if(tool){selectMode(tool);return;}
         if(option.dataset.handTool){
-            const id=option.dataset.handTool;
-            if(!earth.family.tools[id]&&!earth.buyTool(id)){
+            const id=option.dataset.handTool,spec=handTools[id];
+            if(earth.family.tools[id]){useTool(id);return;}
+            if(globalThis.confirmItem&&earth.family.coins>=spec.price){
+                const picture=id==='rod'?'rod_shop':id;
+                confirmItem({label:spec.name,image:'../ui/toys/'+picture+'.webp',action:'Купить · ₵ '+spec.price,
+                    detail:'У тебя ₵ '+earth.family.coins,run:purchase});
+            }else purchase();
+            return;
+            function purchase(){
+                if(earth.buyTool(id)){useTool(id);return;}
                 shopNote.textContent=earth.family.coins<handTools[id].price?'Не хватает ₵ '+(handTools[id].price-earth.family.coins)+'. Заработать без инструментов: собери чернику в лесу и продай её из рюкзака или разнеси письма — доска объявлений в городе.':'Покупка не сохранена.';
-                shopNote.hidden=false;return;
+                shopNote.hidden=false;
             }
-            useTool(id);return;
         }
         if(action==='level-land'){selectMode(action);return;}
         if(seed){

@@ -1,4 +1,4 @@
-// Велосипед и самокат: купить в «Инструментах», сесть и ездить быстрее, чем пешком.
+// Велосипед и самокат: купить в «Транспорте», сесть и ездить быстрее, чем пешком.
 // Модели: «City commute transport pack» (assetfactory, Sketchfab), облегчены (models/ride/).
 const rideKinds={
     bike:{name:'Велосипед',price:120,url:'models/ride/bike.glb',drag:1.9,acceleration:3.1,turnRate:3.5,scale:.72,walk:3.4,run:7.2,pose:'sit',seat:.97,front:.8925,rear:-.0925,radius:.334,lean:.24,shift:-.4},
@@ -32,20 +32,33 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
     }
     muscles();
     addEventListener('skill-levelup',e=>{if(e.detail?.id==='sport'){muscles();message('💪 Мышцы окрепли! «Спорт» — уровень '+e.detail.level+'.');}});
+    // The catalogue uses a detached clone. Opening it never mounts a vehicle.
+    const assets=new Map();
+    function asset(id){
+        if(assets.has(id))return assets.get(id);
+        const promise=loader.loadAsync(rideKinds[id].url);
+        assets.set(id,promise);
+        promise.catch(()=>assets.delete(id));
+        return promise;
+    }
+    function prepare(o,kind){
+        o.scale.setScalar(kind.scale);
+        o.rotation.y=Math.PI;o.position.z=kind.shift||0;   // у модели перёд в +Z, а житель смотрит в −Z; седло — под таз
+        o.traverse(m=>{
+            if(!m.isMesh)return;m.castShadow=m.receiveShadow=true;
+            for(const mat of [].concat(m.material)){
+                // без карты отражений металл выглядит чёрным: делаем его «крашеным»
+                if(mat.metalness>.4)mat.metalness=.4;
+                if(mat.roughness<.25)mat.roughness=.25;
+            }
+        });
+        return o;
+    }
     function model(id){
         if(models[id])return models[id];
-        const kind=rideKinds[id],g=new THREE.Group();g.visible=false;g.userData.ride=true;resident.add(g);models[id]=g;
-        loader.loadAsync(kind.url).then(gltf=>{
-            const o=gltf.scene;o.scale.setScalar(kind.scale);
-            o.rotation.y=Math.PI;o.position.z=kind.shift||0;   // у модели перёд в +Z, а житель смотрит в −Z; седло — под таз
-            o.traverse(m=>{
-                if(!m.isMesh)return;m.castShadow=m.receiveShadow=true;
-                for(const mat of [].concat(m.material)){
-                    // без карты отражений металл выглядит чёрным: делаем его «крашеным»
-                    if(mat.metalness>.4)mat.metalness=.4;
-                    if(mat.roughness<.25)mat.roughness=.25;
-                }
-            });
+        const g=new THREE.Group();g.visible=false;g.userData.ride=true;resident.add(g);models[id]=g;
+        asset(id).then(gltf=>{
+            const o=prepare(gltf.scene,rideKinds[id]);
             g.add(o);
             const part=name=>o.getObjectByName(name);
             g.userData.parts={
@@ -54,7 +67,7 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
             };
         }).catch(()=>{
             delete models[id];resident.remove(g);
-            if(state.riding===id)dismount('Модель транспорта не загрузилась. Выбери её снова в инструментах.');
+            if(state.riding===id)dismount('Модель транспорта не загрузилась. Выбери её снова в разделе «Транспорт».');
         });
         return g;
     }
@@ -153,7 +166,7 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         if(!earth.pay(kind.price)){message('Покупка не сохранилась.');return false;}
         state.owned[id]=true;save();return true;
     }
-    // Кнопки в «Инструментах» и кнопка «Слезть» над джойстиком.
+    // Кнопки в «Транспорте» и кнопка «Слезть» над джойстиком.
     const bar=document.createElement('div');bar.id='ride-bar';bar.hidden=true;
     bar.innerHTML='<span></span><button type="button" id="ride-brake" aria-label="Тормоз" title="Тормоз (пробел)">Тормоз</button><button type="button" id="ride-exit">Слезть</button>';
     document.body.append(bar);
@@ -201,8 +214,16 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         const b=e.target.closest?.('[data-ride]');if(!b)return;
         const id=b.dataset.ride;if(!rideKinds[id])return;
         if(state.riding===id){dismount();refresh();return;}
-        if(!buy(id)){refresh();return;}
-        closeCatalog?.();document.activeElement?.blur?.();mount(id);
+        const run=()=>{
+            if(!buy(id)){refresh();return;}
+            closeCatalog?.();document.activeElement?.blur?.();mount(id);
+        };
+        const kind=rideKinds[id];
+        if(!state.owned[id]&&globalThis.confirmItem&&earth.family.coins>=kind.price){
+            confirmItem({label:kind.name,image:'../ui/toys/'+id+'.webp',detail:'У тебя ₵ '+earth.family.coins,
+                model:async()=>{const preview=prepare((await asset(id)).scene.clone(),kind);preview.rotation.set(0,Math.PI-.67,0);return preview;},
+                action:'Купить · ₵ '+kind.price,run});
+        }else run();
     });
     function refresh(){
         for(const b of document.querySelectorAll('[data-ride]')){
