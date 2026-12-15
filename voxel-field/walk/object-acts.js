@@ -281,7 +281,7 @@ function poseResidentProp(actor,o,kind,weight,pour=0){
     grip.r.point(o.position).sub(v(0,.085,0).applyQuaternion(o.quaternion));
 }
 
-function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident,camera,walkTo,currentTarget,message,react,hero}){
+function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident,camera,walkTo,currentTarget,message,react,hero,occupant=()=>""}){
     const groupOf=id=>Object.keys(objectActGroups).find(g=>objectActGroups[g].includes(id));
     const seatGroups=['sofa','daybed','armchair','pouf','chair'];
     let menu=null,menuItem=null,plan=null,act=null,tvOn=new Set(),lastPlay=null;
@@ -298,7 +298,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     // Перед переходом от маршрута к позе проверяем все предметы,
     // участвующие в действии. Между стулом и столом тоже может быть стена.
     const clear=(from,to,targets)=>!collision?.clearInteraction||collision.clearInteraction(from.x,from.z,to.x,to.z,targets);
-    const available=o=>o.obj?.visible&&furniture.items.includes(o);
+    const available=o=>o.obj?.visible&&(o.present?o.present():furniture.items.includes(o));
     const sameFloor=(a,b)=>Math.abs((a.y??0)-(b.y??0))<1.8;
     function canReach(item){
         const live=furniture.items.find(o=>o.id===item.id&&o.obj?.visible&&dist(o,item)<.01&&
@@ -307,7 +307,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         return !!live&&dist(p,live)<1.6&&sameFloor(p,live)&&clear(p,live,[live]);
     }
     function validHouse(task){
-        return task.targets.every(({o,x,z,y,rot})=>available(o)&&sameFloor(o,task.item)&&x===o.x&&z===o.z&&y===o.y&&rot===o.rot);
+        return (!task.chairItem||!occupant(task.chairItem))&&task.targets.every(({o,x,z,y,rot})=>available(o)&&sameFloor(o,task.item)&&x===o.x&&z===o.z&&y===o.y&&rot===o.rot);
     }
     function safePath(task,approach){
         const targets=task.targets.map(t=>t.o);
@@ -316,6 +316,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     function homePlan(task){
         const {item,seat,via,spot}=task;
         task.targets=[...new Set([item,seat,via].filter(Boolean))].map(o=>({o,x:o.x,z:o.z,y:o.y,rot:o.rot}));
+        if(spot.pose==='sit'&&groupOf((seat||item).id)==='chair')task.chairItem=seat||item;
         if(!validHouse(task))return false;
         const choices=[task.approach];
         if(spot.pose==='sit'&&seatGroups.includes(groupOf((seat||item).id))){
@@ -326,10 +327,18 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
                 choices.push({x:chair.x+d*axis.x,z:chair.z+d*axis.z});
             }
         }
-        const free=choices.find(p=>(!collision?.free||collision.free(p.x,p.z))&&safePath(task,p));
+        // Other poses keep their preferred front approach, including the bed.
+        task.choices=choices;
+        if(!task.chairItem&&(!collision?.free||collision.free(choices[0].x,choices[0].z))&&safePath(task,choices[0]))return true;
+        const free=chooseSide(task);
         if(!free)return false;
         task.approach=free;
         return true;
+    }
+    function chooseSide(task,skip){
+        const p=resident.position;
+        return task.choices.filter(q=>q!==skip&&(!collision?.free||collision.free(q.x,q.z))&&safePath(task,q))
+            .sort((a,b)=>dist(a,p)-dist(b,p))[0];
     }
     // Высота верха предмета в точке (x,z): луч сверху вниз.
     function topAt(item,x,z){
@@ -602,7 +611,21 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         }
         if(kind==='plate'){
             g.add(new THREE.Mesh(new THREE.CylinderGeometry(.13,.09,.025,28),m(0xf6f2ea,{roughness:.3})));
-            const food=new THREE.Mesh(new THREE.SphereGeometry(.07,16,10),m(0xc9833a));food.scale.y=.35;food.position.y=.02;g.add(food);
+            const food=new THREE.Group();g.add(food);
+            const soup=recipe?.index===1;
+            if(soup){
+                const rim=new THREE.Mesh(new THREE.CylinderGeometry(.103,.071,.06,24),m(0xfff7dc));
+                rim.position.y=.04;g.add(rim);
+            }
+            const serving=new THREE.Mesh(new THREE.SphereGeometry(.09,24,12),
+                m([0xffce48,0xf39038,0xc86739][recipe?.index]||0xc9833a));
+            serving.scale.y=soup?.09:.24;serving.position.y=soup?.072:.025;food.add(serving);
+            if(recipe?.meal){
+                for(let i=0;i<6;i++){
+                    const piece=new THREE.Mesh(new THREE.SphereGeometry(.014,8,6),m(i%2?0xc94521:0x70a538));
+                    piece.scale.y=.6;piece.position.set(.049*Math.cos(i),soup?.081:.044,.046*Math.sin(i));food.add(piece);
+                }
+            }
         }
         if(kind==='pan'){
             const h=recipe.pot?.135:.058;
@@ -722,32 +745,110 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     status.innerHTML='<span></span><i><s></s></i><button type="button">Встать</button>';
     document.body.append(status);
     status.querySelector('button').onclick=()=>act?.targets&&!act.recipe?finish():cancel();
-    let stopLayout;
+    let stopLayout,backPage;
     function closeMenu(){
         stopLayout?.();stopLayout=null;
-        menu?.remove();menu=null;menuItem=null;
+        menu?.remove();menu=null;menuItem=null;backPage=null;
     }
-    document.addEventListener('pointerdown',e=>{if(menu&&!menu.contains(e.target))closeMenu();},true);
-    document.addEventListener('keydown',e=>{if(menu&&e.key==='Escape')closeMenu();});
+    document.addEventListener('pointerdown',e=>{
+        if(!menu||menu.contains(e.target))return;
+        // Closing on the world consumes this gesture, including the subsequent pointerup.
+        if(e.target.closest?.('#scene'))e.stopPropagation();
+        closeMenu();
+    },true);
+    document.addEventListener('keydown',e=>{
+        if(e.key!=='Escape'||e.defaultPrevented)return;
+        if(menu){e.preventDefault();if(backPage)backPage();else closeMenu();}
+        else if(plan?.door||plan?.chairItem){e.preventDefault();cancel();}
+        else if(act?.chairItem){e.preventDefault();finish();}
+    });
+    function card(title,picture,opts,x,y,{back,note,item}={}){
+        showMenu(title,opts,x,y,{picture,back,note});
+        backPage=back;menuItem=item;
+    }
     function openMenu(item,x,y){
         const opts=options(item);
-        showMenu(item.name,[...opts,{icon:'✋',label:'Переставить',ghost:true,fn:()=>furniture.select(item)}],x,y);
-        menuItem=item;
-        if(!opts.length)menu.querySelector('h3')?.after(Object.assign(document.createElement('p'),{textContent:'С этим предметом пока ничего не сделать.',
-            style:'margin:0;padding:6px 12px;border-radius:12px;background:#fffbe9e6;font-size:13px'}));
+        const move={icon:'✋',label:'Переставить',ghost:true,fn:()=>{if(available(item))furniture.select(item);}};
+        const main=()=>card(item.name,item.id,first,x,y,{item,note:opts.length?'':'Можно изменить место предмета'});
+        const first=opts.slice(0,3);
+        if(opts.length)first.push({icon:'•••',label:'Ещё',fn:()=>card(item.name,item.id,[...opts.slice(3),move],x,y,{item,back:main})});
+        else first.push(move);
+        main();
         return true;
+    }
+    function venueMenu(hit,e){
+        const x=e.clientX,y=e.clientY;
+        if(hit.door){
+            const {door,valid}=hit,entry=door.plan.point(0,door.item.d/2-1.55);
+            card(door.item.name||'Кафе','door_glass_modern',[{label:'Войти',icon:'🚪',fn:()=>{
+                if(!valid()||dist(resident.position,door.plan.threshold)>30)return message('Подойди ближе ко входу');
+                go('enter',null,{spot:entry,approach:entry,door,valid});
+            }}],x,y);
+            return;
+        }
+        const {table,item,seats}=hit;
+        if(!table||!seats.length){message('Столик ещё готовят. Попробуй снова');return;}
+        const chairs=seats.filter(o=>available(o)&&!occupant(o))
+            .sort((a,b)=>dist(resident.position,a)-dist(resident.position,b));
+        const picked=item===table?chairs[0]:item;
+        const chair=picked&&!occupant(picked)?picked:chairs[0];
+        if(!chair){message('Здесь занято. Выбери другой столик');return;}
+        const id=hero();
+        const valid=()=>hero()===id&&available(chair)&&available(table)&&!occupant(chair);
+        function seat(order){
+            if(!valid()){message('Место занято. Выбери другое');return;}
+            const reason=order?.reason();
+            if(reason){message(reason);return;}
+            go(order?'eat':'sit',chair,{via:table,table,spot:faceSpot(seatSpot(chair),table),
+                approach:standIn(chair),seconds:order?7:0,order,prop:order?'plate':null});
+        }
+        const foodArt=['kitchen-eggs','kitchen-soup','kitchen-salad'];
+        const eating={icon:'🍽',label:'Поесть здесь',fn:meals};
+        const sit={icon:'🪑',label:picked===chair?'Сесть':'Сесть рядом',fn:()=>seat()};
+        function main(){
+            card(item===table?'Столик':'Стул',item.id,item===table?[eating,sit]:[sit,eating],x,y,
+                {item,note:chair!==picked?'Здесь сидит '+occupant(item):''});
+        }
+        function meals(){
+            card('Что съесть?',table.id,cityMeals.cafe.map((meal,i)=>({
+                food:foodArt[i],label:meal.name+' · '+meal.price+' ¢',fn:()=>confirmMeal(i)
+            })),x,y,{item,back:main,note:'У тебя '+earth.family.coins+' ¢'});
+        }
+        function confirmMeal(i){
+            const order=tableOrder(earth,hero,i,valid),{meal}=order,reason=order.reason();
+            const choice=reason?{icon:'🪑',label:'Просто сесть',fn:()=>seat()}:
+                {food:foodArt[i],label:'Заказать за '+meal.price+' ¢',fn:()=>seat(order)};
+            card(meal.name,table.id,[choice],x,y,{item,back:meals,note:reason||
+                'Сытость +'+Math.min(meal.gain,100-earth.satiety(id))+' · Оплата с первого кусочка'});
+        }
+        main();
     }
     // Меню у пальца: заголовок и кнопки {icon,label,fn,disabled,ghost}.
     const actPictures={'🚽':'toilet','🧼':'soap','🚿':'soap','🛁':'soap','🛏':'sleep','😴':'sleep',
         '🪑':'chair','🍽':'dish','🥪':'dish','🧰':'tools','📖':'book','🍎':'apple','🎣':'fish'};
-    function showMenu(title,opts,x,y){
+    function showMenu(title,opts,x,y,info){
         closeMenu();
         menu=document.createElement('div');menu.id='object-acts';
         const h=document.createElement('h3');h.textContent=title||'';if(title)menu.append(h);
+        const current=menu;
+        if(info){
+            menu.className='place-card';
+            const pic=document.createElement('img');
+            pic.src='furniture/thumbs/'+encodeURIComponent(info.picture)+'.jpg';pic.alt='';
+            const close=document.createElement('button');close.type='button';close.textContent='×';
+            close.setAttribute?.('aria-label','Закрыть');close.onclick=closeMenu;
+            h.prepend?.(pic);h.append(close);
+            if(info.note){
+                const note=document.createElement('p');note.textContent=info.note;menu.append(note);
+            }
+            if(info.back)opts=[...opts,{label:'Назад',icon:'←',ghost:true,fn:info.back}];
+        }
         opts.forEach((o,i)=>{
             const b=document.createElement('button');b.type='button';b.style.animationDelay=(i*.03)+'s';
             if(o.ghost)b.className='ghost';b.disabled=!!o.disabled;
-            if(o.art){
+            if(o.food){
+                b.dataset.art=o.food;b.append(o.label);
+            }else if(o.art){
                 const text=document.createElement('span'),details=document.createElement('small'),time=document.createElement('em');
                 b.dataset.art=o.art;details.textContent=o.detail;time.textContent=o.seconds+' с';
                 text.append(o.label,details);b.append(text,time);
@@ -757,22 +858,36 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
                 if(art)ic.dataset.picture=art;else ic.textContent=o.icon;
                 ic.ariaHidden='true';b.append(ic,o.label);
             }
-            b.onclick=e=>{e.stopPropagation();closeMenu();o.fn();};menu.append(b);
+            b.onclick=e=>{e.stopPropagation();if(menu!==current||o.disabled)return;closeMenu();o.fn();};menu.append(b);
         });
         document.body.append(menu);
         stopLayout=placeWalkPopup(menu,x,y);
     }
 
+    function interruptSeat(){
+        if(plan?.chairItem||plan?.door)cancel();
+        else if(act?.chairItem)finish();
+    }
+    const gameMenu=document.getElementById?.('life-menu');
+    // The details toggle event is queued. Stop before advancing even the first frame behind it.
+    gameMenu?.querySelector('summary')?.addEventListener?.('click',interruptSeat);
+    function walking(){
+        status.hidden=false;status.className='';
+        status.querySelector('span').textContent=plan.door?'Ко входу':'К стулу';
+        status.querySelector('button').textContent='Отмена';status.querySelector('i').hidden=true;
+    }
     // ---------- ход действия ----------
     const labels={playPet:'Играет',feed:'Угощает',pet:'Гладит',drink:'Пьёт воду',switch:'Телевизор',water:'Поливает',pick:'Собирает цветы',shake:'Трясёт дерево',plant:'Сажает',sit:'Сидит',nap:'Дремлет',sleep:'Спит',tv:'Смотрит телевизор',read:'Читает',eat:'Ест',cook:'Готовит',
         wash:'Моет руки',shower:'В душе',bath:'Принимает ванну',toilet:'В туалете',computer:'За компьютером',play:'Играет',warm:'Греется',mirror:'Любуется собой',fridge:'Смотрит в холодильник'};
     function go(kind,item,o){
         cancel(true);
         const spot=o.spot;if(!spot)return;
-        plan={kind,item,...o,spot};
+        plan={kind,item,...o,spot,owner:hero?.()};
         if(item?.obj&&groupOf(item.id)&&!homePlan(plan)){
-            plan=null;message('Освободи проход к предмету.');return;
+            const who=plan.chairItem&&occupant(plan.chairItem);
+            plan=null;message(who?'Здесь сидит '+who:'С этой стороны тесно. Освободи проход или выбери другое место');return;
         }
+        if(plan.door||plan.chairItem)walking();
         if(o.prop==='can')wateringCan(); // загружаем уже по дороге
         const target=walkTo(plan.approach);plan.target=target;
     }
@@ -781,6 +896,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     }
     function begin(){
         // Пока житель шёл, могли сменить посадку или загородить подход.
+        if(plan.door){status.hidden=true;plan=null;return;}
         if(plan.waterBed){
             const {waterBed,spot,nextWater}=plan;
             if(!needsWater(waterBed)){plan=null;nextWater();return;}
@@ -788,7 +904,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         }
         const pos=resident.position;
         if(plan.targets&&(!validHouse(plan)||!sameFloor(pos,plan.item)||!safePath(plan,pos))){
-            plan=null;message('Отсюда не дотянуться.');return;
+            cancel();message('Отсюда не дотянуться.');return;
         }
         act={...plan,from:{x:pos.x,z:pos.z,y:pos.y,yaw:resident.rotation.y},k:0,t:0,leaving:false};
         plan=null;
@@ -801,10 +917,11 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             o.name=kind;o.visible=false;resident.parent.add(o);
         }
         if(act.prop){
-            act.propObj=makeProp(act.prop,act.recipe);
+            act.propObj=makeProp(act.prop,act.order||act.recipe);
+            if(act.order){act.propObj.name='breakfast';act.propObj.visible=false;}
             if(act.prop==='plate'&&act.table){
-                const t=act.table,toward=act.spot,dx=toward.x-t.x,dz=toward.z-t.z,l=Math.hypot(dx,dz)||1,r=Math.min(.35,(Math.min(t.size.x,t.size.z)/2)-.15);
-                act.propObj.position.set(t.x+dx/l*r,topAt(t,t.x+dx/l*r,t.z+dz/l*r)+.01,t.z+dz/l*r);resident.parent.add(act.propObj);
+                const t=act.table,toward=act.spot,dx=toward.x-t.x,dz=toward.z-t.z,l=Math.hypot(dx,dz)||1,r=Math.min(act.order?.47:.35,(Math.min(t.size.x,t.size.z)/2)-.15);
+                act.propObj.position.set(t.x+dx/l*r,topAt(t,t.x+dx/l*r,t.z+dz/l*r)+(act.order?.032:.01),t.z+dz/l*r);resident.parent.add(act.propObj);
             }else if(act.prop==='pan'){
                 const it=act.item,f=front(it),r=side(it),x=it.x+f.x*.14+r.x*.115,z=it.z+f.z*.14+r.z*.115;
                 act.propObj.position.set(x,Math.max(it.y+it.size.y-.012,topAt(it,x,z))+.004,z);
@@ -817,7 +934,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             }
         }
         status.hidden=false;status.className=act.recipe?'cooking':'';
-        status.querySelector('span').textContent=act.recipe?.name||labels[act.kind]||'';
+        status.querySelector('span').textContent=act.order?'Накрываем на стол':act.recipe?.name||labels[act.kind]||'';
         status.querySelector('button').textContent=act.recipe?'Отмена':act.spot.pose==='stand'?'Хватит':'Встать';
         status.querySelector('i').hidden=!act.seconds;
         emit(act.kind,act.item,'start',act.seconds);
@@ -826,8 +943,14 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         if(!act)return;
         if(!act.leaving){
             act.leaving=true;
+            act.order?.cancel();
+            if(act.order){act.propObj.visible=false;if(act.mouthProp)act.mouthProp.visible=false;}
+            if(act.chairItem&&collision?.free&&!collision.free(act.from.x,act.from.z)){
+                const free=chooseSide(act);
+                if(free)Object.assign(act.from,free);
+            }
             if(!act.targets)act.k=1;
-            const completed=act.t>=act.seconds;
+            const completed=act.order?act.order.paid:act.t>=act.seconds;
             emit(act.as||act.kind,act.item,'end',act.t,completed);
             if(completed)act.done?.();
         }
@@ -854,35 +977,34 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     // Прервать: сразу встать возле предмета (чтобы не застрять внутри дивана).
     function cancel(silent){
         if(plan?.target&&currentTarget()===plan.target)walkTo(null);
-        plan=null;closeMenu();
+        plan?.order?.cancel();act?.order?.cancel();
+        plan=null;closeMenu();status.hidden=true;
         if(!act)return;
-        if(!act.leaving)emit(act.kind,act.item,'end',act.t);
+        if(!act.leaving)emit(act.kind,act.item,'end',act.t,!!act.order?.paid);
         if(!act.waterBed&&!act.pose){
             const a=act.approach;resident.position.x=a.x;resident.position.z=a.z;
         }
         cleanup();
     }
-    function tap(ray,groundHit,e){
-        if(menu){closeMenu();}
-        let item=furniture.pick(ray,groundHit);
+    function tap(ray,groundHit,e,selected){
+        const item=selected||furniture.pick(ray,groundHit);
         if(!item)return false;
-        if(!groupOf(item.id)){
-            // Тумба под телевизором: меню телевизора, который на ней стоит.
-            const on=items().find(o=>o!==item&&groupOf(o.id)&&Math.abs(o.x-item.x)<widthOf(item)/2+.1&&Math.abs(o.z-item.z)<depthOf(item)/2+.1);
-            if(on)item=on;
+        if(resident&&(!sameFloor(resident.position,item)||dist(item,resident.position)>30)){
+            message('Подойди поближе к предмету');return true;
         }
         item.name=furniture.nameOf?.(item.id)||'';
         openMenu(item,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2);
         return true;
     }
     function update(dt){
-        if(menuItem&&!menuItem.obj.visible)closeMenu();
+        if(gameMenu?.open)interruptSeat();
+        if(menuItem&&!available(menuItem))closeMenu();
+        if((plan?.owner&&plan.owner!==hero())||(act?.owner&&act.owner!==hero()))cancel();
         const cooking=act?.recipe&&!act.leaving?act:plan?.recipe?plan:null;
         if(cooking&&!kitchenReady(cooking.item)){cancel();message('Готовка прервана. Продукты остались в рюкзаке.');}
         if((plan?.valid&&!plan.valid())||(act?.valid&&!act.valid()))cancel();
         if(plan&&(plan.item?.obj?.visible===false||plan.via?.obj?.visible===false||plan.targets&&!validHouse(plan))){
-            if(currentTarget()===plan.target)walkTo(null);
-            plan=null;
+            cancel();message('Место изменилось. Выбери другое');
         }
         updateSteam(dt);updateDrops(dt);
         const now=performance.now()/1000;
@@ -899,9 +1021,14 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             const target=currentTarget();
             const distance=dist(p,plan.approach);
             // При обычном прибытии walk.js снимает цель только ближе 3,5 см.
-            if((plan.waterBed||plan.targets||plan.pose)&&target!==plan.target&&(target||distance>=.035))plan=null;
+            if(plan.chairItem&&target===plan.target&&!plan.retried&&collision?.free&&!collision.free(plan.approach.x,plan.approach.z)){
+                const other=chooseSide(plan,plan.approach);
+                if(!other){cancel();message('Проход занят. Выбери другой стул');return;}
+                plan.retried=true;plan.approach=other;plan.target=walkTo(other);return;
+            }
+            if((plan.waterBed||plan.targets||plan.pose||plan.door)&&target!==plan.target&&(target||distance>=.035))cancel();
             else if(distance<(plan.pose?.035:plan.targets?.075:.3)){walkTo(null);begin();}
-            else if(target!==plan.target)plan=null;  // пошли в другое место
+            else if(target!==plan.target)cancel();  // пошли в другое место
         }
         if(act?.targets&&!act.leaving){
             // Другой игрок мог передвинуть мебель уже во время действия.
@@ -916,6 +1043,24 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         if(act){
             if(!act.leaving){
                 act.k=Math.min(1,act.k+dt/(act.rest?2.65:act.spot.pose==='sit'?1.12:.7));act.t+=dt;
+                if(act.order){
+                    const plate=act.propObj;
+                    plate.visible=act.t>=.85;
+                    plate.scale.setScalar(THREE.MathUtils.smoothstep(act.t,.85,1.15));
+                    // poseMouthProp reaches the lips at 1.15 + .86 seconds.
+                    if(!act.order.paid&&act.t>=2.01){
+                        const reason=act.order.reason();
+                        if(!act.order.bite()){
+                            finish();
+                            const text=reason||'Не удалось сохранить заказ. Монеты у тебя';
+                            if(typeof walkNotice==='function')walkNotice(text,'');else message(text);
+                            return;
+                        }
+                        status.querySelector('span').textContent='Сытость '+earth.satiety(hero())+'%';
+                        react?.('smile');
+                    }
+                    if(act.order.paid)plate.children[1].scale.setScalar(1-THREE.MathUtils.smoothstep(act.t,2,6.4));
+                }
                 if(act.seconds){status.querySelector('s').style.width=Math.min(100,act.t/act.seconds*100)+'%';if(act.t>=act.seconds)finish();}
                 if(act.recipe){
                     const left=Math.max(0,Math.ceil(act.seconds-act.t));
@@ -964,7 +1109,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         if(act.targets&&act.spot.pose==='sit'){
             poseChair(person,act,dt);
             if(act.held&&act.propObj)holdProp(dt);
-            if(act.mouthProp)poseMouthProp(person,act);
+            if(act.mouthProp&&!(act.order&&act.leaving))poseMouthProp(person,act);
             return true;
         }
         const e=ease(act.k),s=act.spot,a=act.leaving&&!act.targets?act.approach:act.from;
@@ -1045,6 +1190,9 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     // Обычная остановка не продолжает обход. Только движение знает,
     // что поиск пути к этой конкретной цели дважды не удался.
     function skipBlocked(target){
+        if(target&&plan?.target===target&&(plan.door||plan.chairItem)){
+            cancel();message('Проход занят. Подойди с другой стороны');return true;
+        }
         if(!target||!plan?.waterBed||plan.target!==target||currentTarget())return false;
         const next=plan.nextWater;
         plan=null;next(true);return true;
@@ -1093,5 +1241,22 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         return item&&options(item)[0]?.fn;
     }
     function perform(kind,o){go(kind,o.item||null,o);}
-    return {kitchen,care,tap,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},get interaction(){return act?.pose||plan?.pose;},get busy(){return !!act||!!plan;}};
+    function atTable(item){
+        const task=plan||act;
+        return !!(task?.table&&item&&(item===task.table||item===task.chairItem));
+    }
+    // A temporary offset keeps swipes and zoom live. It vanishes along the standing-up arc.
+    function diningView(yaw,pitch){
+        if(!act?.table?.present)return null;
+        if(!act.view){
+            const seat=act.chairItem.local,angle=act.spot.yaw;
+            const side=-Math.sign(seat.x)*Math.cos(seat.r);
+            const turn=angle+side*1.1-yaw;
+            act.view={yaw:Math.atan2(Math.sin(turn),Math.cos(turn)),pitch:.32-pitch,
+                x:-.32*Math.sin(angle),z:-.32*Math.cos(angle),k:0};
+        }
+        act.view.k=THREE.MathUtils.smoothstep(act.k,0,1);
+        return act.view;
+    }
+    return {kitchen,care,tap,atTable,venueMenu,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},get interaction(){return act?.pose||plan?.pose;},get busy(){return !!act||!!plan;}};
 }

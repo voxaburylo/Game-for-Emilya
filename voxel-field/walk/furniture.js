@@ -807,11 +807,16 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         }
     }
     // Для меню действий (object-acts.js): какой предмет под пальцем, открыть его перестановку.
-    function pick(ray,groundHit){
+    function hitTest(ray,limit=Infinity){
+        if(!placed.length)return null;
         const hit=ray.intersectObject(root,true).find(visibleHit);
-        if(!hit||(groundHit&&hit.distance>ray.ray.origin.distanceTo(groundHit)+.05))return null;
+        if(!hit||hit.distance>limit)return null;
         let o=hit.object;while(o.parent&&o.parent!==root)o=o.parent;
-        return placed.find(p=>p.obj===o)||null;
+        const item=placed.find(p=>p.obj===o);
+        return item?{item,distance:hit.distance}:null;
+    }
+    function pick(ray,groundHit){
+        return hitTest(ray,groundHit?ray.ray.origin.distanceTo(groundHit)+.05:Infinity)?.item||null;
     }
     function select(item){if(!placed.includes(item)||!item.obj.visible)return;selected=item;editing=true;shelf.hidden=true;showBar('selected',catalog.find(c=>c.id===item.id)?.name||item.id);}
     const nameOf=id=>catalog.find(c=>c.id===id)?.name||'';
@@ -834,7 +839,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         if(!motions.has(item.obj))motions.set(item.obj,createDoorMotion(item));
         return motions.get(item.obj);
     }
-    return {door,ready,reload,storage,tap,exit,solids,steps,pick,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
+    return {door,ready,reload,storage,tap,exit,solids,steps,pick,hitTest,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
         // walls taken away by the builder close their door or window too
         update(dt=0,walker,level=null,next=null,operator=null){
             if(next!==transition){

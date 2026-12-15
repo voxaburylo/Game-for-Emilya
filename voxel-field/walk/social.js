@@ -274,7 +274,14 @@ function createSocial(THREE,{scene,camera,person,chosen,family,net,collision,flo
             if(pin.ariaLabel!==label)pin.ariaLabel=label;
         }
     }
-    return {tap,update,get open(){return ui.open;}};
+    function occupant(seat){
+        const other=targets().find(t=>{
+            const p=t.body.position;
+            return t.body.visible&&Math.abs(p.y-seat.y)<1.35&&Math.hypot(p.x-seat.x,p.z-seat.z)<.46;
+        });
+        return other?.name||(other?'Кто-то':'');
+    }
+    return {tap,update,occupant,get open(){return ui.open;}};
 }
 
 function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,reward,focus,end}){

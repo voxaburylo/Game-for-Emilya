@@ -26,8 +26,8 @@ function cityVenuePlan(o,P){
         }
     }
     function place(model,x,z,w,h,d,r=0){
-        props.push({model,x,z,w,h,d,r});
         solid(x,z,w,d);
+        props.push({model,x,z,w,h,d,r,obstacle:obstacles[obstacles.length-1]});
     }
     const till=-Z+Math.min(2,o.d*.26),width=Math.min(4.4,o.w*.56);
     place('counter',0,till,width,1,.72);
@@ -56,6 +56,28 @@ function cityVenuePlan(o,P){
             if(Math.abs(x-o.x)>X+Z||Math.abs(z-o.z)>X+Z)return false;
             const [u,v]=local(x,z);
             return Math.abs(u)<=X&&Math.abs(v)<=Z;
+        }};
+}
+
+// A confirmed order belongs to one visit, person and seat. It is never saved.
+// orderMeal commits the balance and satiety together or rolls both back.
+function tableOrder(earth,hero,index,valid){
+    const id=hero(),meal=cityMeals.cafe[index];
+    let closed=false,paid=false;
+    function reason(){
+        if(closed||hero()!==id||!valid())return 'Выбери столик ещё раз';
+        if(earth.satiety(id)>=100)return 'Ты уже сыт';
+        if(earth.family.coins<meal.price)return 'Не хватает '+(meal.price-earth.family.coins)+' ¢';
+        return '';
+    }
+    return {meal,index,reason,get paid(){return paid;},cancel(){closed=true;},
+        bite(){
+            if(closed)return false;
+            const error=reason();
+            closed=true;
+            if(error)return false;
+            paid=earth.orderMeal('cafe',index,id);
+            return paid;
         }};
 }
 
@@ -216,18 +238,50 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             inside.visible=visible;
             for(const wall of decor||[])wall.visible=visible;
         }
+        const furnishings=[];
+        // Store scene instances, never the shared GLTF or a model name as the seat key.
+        function registerFurniture(a,model){
+            if(s!=='cafe')return;
+            const item={...plan.point(a.x,a.z),y:base,rot:r+a.r,id:a.model,obj:model,
+                size:{x:a.w,y:a.h,z:a.d},obstacle:a.obstacle,local:a,
+                present:()=>active===door.room&&inside.visible&&!!obj.parent&&model.parent===inside};
+            furnishings.push(item);
+        }
+        // Keep the same holder and seat identity during loading, even on a failed request.
+        function diningShape(a,holder){
+            const shape=merger();
+            if(a.model==='round_wooden_table_01'){
+                shape.add(new THREE.CylinderGeometry(a.w/2,a.w/2,.06,24),0,a.h-.03,0);
+                shape.add(new THREE.CylinderGeometry(.075,.12,a.h-.06,12),0,(a.h-.06)*.5,0);
+                shape.add(new THREE.CylinderGeometry(.26,.29,.06,16),0,.03,0);
+            }else{
+                shape.box(a.w,.06,a.d,0,.445,0);
+                for(const x of [-.21,.21])for(const z of [-.22,.22])shape.box(.05,.44,.05,x,.22,z);
+                for(const x of [-.21,0,.21])shape.box(.045,.46,.045,x,.7,-.235);
+                shape.box(a.w,.115,.05,0,.94,-.235);
+            }
+            return shape.mesh(mat.wood,holder);
+        }
         async function furnish(a){
+            const holder=new THREE.Group();
+            holder.position.set(a.x,0,a.z);holder.rotation.y=a.r;
+            inside.add(holder);
+            const dining=a.model==='round_wooden_table_01'||a.model==='WoodenChair_01';
+            const temporary=dining?diningShape(a,holder):null;
+            if(dining)registerFurniture(a,holder);
             const data=gltf&&await load(a.model);
             if(!obj.parent)return;
-            if(!data){
-                merger().box(a.w,a.h,a.d,a.x,a.h/2,a.z).mesh(mat.wood,inside);
-                return;
-            }
-            const holder=new THREE.Group(),{size,scene}=data;
-            holder.position.set(a.x,0,a.z);holder.rotation.y=a.r;
             const swap=Math.abs(Math.sin(a.r))>.5;
-            holder.scale.set((swap?a.d:a.w)/size.x,a.h/size.y,(swap?a.w:a.d)/size.z);
-            holder.add(scene.clone());inside.add(holder);
+            const width=swap?a.d:a.w,depth=swap?a.w:a.d;
+            if(!data){
+                if(!temporary)merger().box(width,a.h,depth,0,a.h/2,0).mesh(mat.wood,holder);
+            }else{
+                if(temporary){holder.remove(temporary);temporary.geometry.dispose();}
+                const {size,scene}=data;
+                holder.scale.set(width/size.x,a.h/size.y,depth/size.z);
+                holder.add(scene.clone());
+            }
+            holder.updateWorldMatrix(true,true);
         }
         const door={b,...plan.threshold,ox:Math.sin(r),oz:Math.cos(r),s:Math.cos(r)>=0?1:-1,open:0,id:o.id};
         function update(dt,p,hidden){
@@ -258,7 +312,31 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             front.visible=!here||cz<Z;
             for(const {nx,nz,side} of sides)side.visible=!here||cx*nx+cz*nz<(nx?X:Z);
         }
-        door.room={plan,item:o,update,view,base};
+        function pick(caster,limit){
+            if(!nearby||!obj.parent||!obj.visible)return;
+            if(active!==door.room){
+                // Only the opening is interactive. A sign or the glass next door isn't an entrance.
+                const ray=caster.ray,[x,z]=plan.local(ray.origin.x,ray.origin.z);
+                const [dx,dz]=P.rot(ray.direction.x,ray.direction.z,-r);
+                if(!front.visible||z<=Z||dz>=0)return;
+                const distance=(Z+.015-z)/dz,y=ray.origin.y+distance*ray.direction.y-base;
+                if(distance<0||distance>=limit||Math.abs(x+dx*distance)>plan.gap||y<0||y>2.55)return;
+                return {distance,door:door.room,valid:()=>rooms.includes(door.room)&&nearby&&!!obj.parent};
+            }
+            if(!inside.visible)return;
+            let best;
+            for(const item of furnishings){
+                if(!item.obj.visible)continue;
+                const hit=caster.intersectObject(item.obj,true)[0];
+                if(!hit||hit.distance>=limit)continue;
+                limit=hit.distance;
+                const group=furnishings.filter(t=>t.local.x===item.local.x);
+                best={distance:limit,item,table:group.find(t=>t.id==='round_wooden_table_01'),
+                    seats:group.filter(t=>t.id==='WoodenChair_01')};
+            }
+            return best;
+        }
+        door.room={plan,item:o,update,view,base,pick};
         return {obj,door,lanterns:[]};
     }
 
@@ -266,6 +344,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
     const css=document.createElement('style');
     css.textContent=`
 #venue-bar{position:fixed;top:calc(max(10px,env(safe-area-inset-top)) + 84px);left:50%;transform:translateX(-50%);z-index:6;white-space:nowrap}
+#hud-activity #venue-bar{position:static;transform:none;pointer-events:auto}
 #venue-bar button,#venue-service button{border:0;border-radius:22px;padding:10px 16px;min-height:44px;background:#326a49;color:white;font:700 15px system-ui}
 #venue-bar button{box-shadow:0 3px 12px #0004}
 #venue-bar button+button,#venue-service header button{background:#fbfaf3;color:#24302a;margin-left:8px}
@@ -277,13 +356,14 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
 #venue-service small{display:block;font-weight:500}
 #venue-service button:disabled{background:#e3e8de;color:#576055}
 #venue-service output{display:block;margin-top:10px;font-size:14px}
-body:has(#build-bar:not([hidden])) #venue-bar,body:has(#landscape-menu:not([hidden])) #venue-bar{display:none}`;
+body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:has(#build-bar:not([hidden])) #venue-bar,body:has(#landscape-menu:not([hidden])) #venue-bar{display:none}`;
     document.head.append(css);
     const bar=document.createElement('div'),dialog=document.createElement('dialog');
     bar.id='venue-bar';bar.hidden=true;bar.innerHTML='<button>К прилавку</button><button>Выйти</button>';
     dialog.id='venue-service';dialog.setAttribute('aria-labelledby','venue-name');
     dialog.innerHTML='<header><span id="venue-name"></span><button aria-label="Закрыть">×</button></header><p></p><section></section><output aria-live="polite"></output>';
-    document.body.append(bar,dialog);
+    (document.getElementById('hud-activity')||document.body).append(bar);
+    document.body.append(dialog);
     const [serve,exit]=bar.children;
     dialog.querySelector('button').onclick=()=>dialog.close();
     function menu(message=''){
@@ -297,7 +377,7 @@ body:has(#build-bar:not([hidden])) #venue-bar,body:has(#landscape-menu:not([hidd
             title.textContent=text;sub.textContent=detail;title.append(sub);btn.append(title,price+' ¢');
             btn.disabled=disabled;
             btn.onclick=()=>{
-                if(!dialog.open||!active||!atCounter||hero()!==id)return;
+                if(!btn.isConnected||!dialog.open||!active||!atCounter||hero()!==id)return;
                 menu(action()?text+' · '+(selling?'Продано':'Приятного аппетита!'):'Не удалось выполнить операцию');
             };
             section.append(btn);
@@ -342,5 +422,13 @@ body:has(#build-bar:not([hidden])) #venue-bar,body:has(#landscape-menu:not([hidd
         const area=P.liveAt(x,z,0)?.area;
         if(area)return ground(x,z)+area.lift;
     }
-    return {make,reset,update,floorAt,get active(){return active;}};
+    function pick(caster,limit){
+        let best;
+        for(const room of rooms){
+            const hit=room.pick(caster,limit);
+            if(hit){best=hit;limit=hit.distance;}
+        }
+        return best;
+    }
+    return {make,reset,update,floorAt,pick,get active(){return active;}};
 }
