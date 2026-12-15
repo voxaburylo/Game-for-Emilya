@@ -11,7 +11,14 @@ const ResidentChoice=(()=>{
     try{const saved=localStorage.getItem('riverside.resident');if(cast.some(([id])=>id===saved))selected=saved;}catch{}
     if(!cards.some(c=>c.id===card&&c.base===selected))card=selected;
     function lookPortrait(id){
-        try{const l=JSON.parse(localStorage.getItem('riverside.look')||'null');if(l&&l.base===id)return localStorage.getItem('riverside.look.portrait');}catch{}
+        try{
+            const look=JSON.parse(localStorage.getItem('riverside.look')||'null');
+            if(look?.base!==id)return null;
+            const portrait=localStorage.getItem('riverside.look.portrait');
+            if(portrait)return portrait;
+            // Из аккаунта внешность может прийти без снимка из редактора.
+            if(id==='elina'&&look.costume==='rumi')return new URL('elina-rumi-portrait.jpg',base).href;
+        }catch{}
         return null;
     }
     // Выбранная карточка: модель жителя и его внешность (у готовых жителей своя, у моделей — та, что настроена в редакторе).

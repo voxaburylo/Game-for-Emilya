@@ -3,8 +3,12 @@
 // Управление одинаково в редакторе, игре и у сетевых копий героя.
 const ElinaLook=(()=>{
     const clamp=v=>Math.max(0,Math.min(1,v));
+    // Высота исходной модели с бантом в первой позе Idle, в метрах.
+    // Смена одежды не меняет длину рук и ног, уровень глаз и точки хвата.
+    const referenceHeight=1.19546;
     const fields={
         'Complexion':['skin','base*elinaColor.rgb/vec3(.936,.558,.35)'],
+        'Rumi legs':['skin','base*elinaColor.rgb/vec3(.956,.558,.347)'],
         'Porcelain':['skin','base*elinaColor.rgb/vec3(.956,.558,.347)'],
         'Honey silk':['hairColor','elinaColor.rgb*lum*3.1'],
         'Fine hair':['hairColor','elinaColor.rgb*lum*3.1'],
@@ -81,6 +85,9 @@ const ElinaLook=(()=>{
                 if(index!=null)faces.push({weights:o.morphTargetInfluences,index,key,lid:key.startsWith('Blink'),base:0,last:null});
             }
         });
+        // В костюме Руми материал Pearl satin используется на кроссовках.
+        // Не разрезаем и не дублируем его, если у модели вообще нет фаты.
+        if(!veil.length)edging.length=0;
         let smile=0,lift=0,reaction='',time=0,quiet=0;
         function update(dt){
             time+=dt;
@@ -121,7 +128,14 @@ const ElinaLook=(()=>{
             set('browLift',s.shape?.browLift||0);
         }
         function react(kind){if(['smile','sad','open'].includes(kind)){reaction=kind;time=0;}}
-        return {apply,set,react,update};
+        function dispose(){
+            // При снятии фаты создаётся дополнительная геометрия.
+            for(const e of edging){
+                if(e.short&&e.mesh.geometry!==e.short)e.short.dispose();
+                if(e.mesh.geometry!==e.full)e.full.dispose();
+            }
+        }
+        return {apply,set,react,update,dispose};
     }
-    return {attach};
+    return {attach,referenceHeight};
 })();

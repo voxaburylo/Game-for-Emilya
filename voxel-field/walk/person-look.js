@@ -24,7 +24,8 @@ const PersonLook=(()=>{
             name,base:s.base,height:num(s.height,1.08,1.32,BASES.elina),
             shape:{smile:num(s.shape?.smile,0,1,0),browLift:num(s.shape?.browLift,0,1,0)},
             skin:color(s.skin),hairColor:color(s.hairColor),eyeColor:color(s.eyeColor),cloth:color(s.cloth),
-            trim:color(s.trim),veil:s.veil!==false,outfit:null
+            trim:color(s.trim),veil:s.veil!==false,outfit:null,
+            ...(s.costume==='rumi'?{costume:'rumi'}:{})
         };
         const shape={};
         if(s.shape&&typeof s.shape==='object')for(const [k,v] of Object.entries(s.shape).slice(0,60))if(scale[k]&&k!=='height'){const n=num(v,-1,1,0);if(n)shape[k]=n;}
@@ -40,6 +41,11 @@ const PersonLook=(()=>{
         return {name,base:s.base,height:num(s.height,1.4,2.1,BASES[s.base]),shape,
             skin:color(s.skin),hairStyle:int(s.hairStyle,500),hairColor:color(s.hairColor),cloth:color(s.cloth),makeup,
             glasses:int(s.glasses,500),hat:int(s.hat,500),earrings:int(s.earrings,500),outfit};
+    }
+    // Путь общий для предварительной загрузки, редактора и игрового персонажа.
+    function modelPath(model,look){
+        if(model==='elina'&&look?.base===model&&look.costume==='rumi')return 'models/elina-rumi.glb';
+        return 'models/'+model+'.glb';
     }
     function outfitSpec(o){
         if(!o)return {};
@@ -63,5 +69,5 @@ const PersonLook=(()=>{
     const ratio=s=>s.height/BASES[s.base];
     // Готовые жители для экрана «За кого играть?» (те же, что в редакторе). Портреты: models/look-<номер>.jpg.
     const presets=[{"name": "Катя", "base": "resident", "height": 1.62, "shape": {"weight": -0.3, "nose_tip": 0.6, "lips_upper": 0.5, "eyes_size": 0.5, "cheeks": 0.3}, "skin": "#f6dcc8", "hairStyle": 13, "hairColor": "#a23a20", "cloth": "#3a8a5a", "makeup": {"lip": 0.6, "lipColor": "#d8506a", "blush": 0.6, "blushColor": "#f09aa0", "shadow": 0, "shadowColor": "#8a5a9a", "liner": 0}, "glasses": -1, "hat": -1, "earrings": -1, "outfit": {"dress": "toigo_halter_dress_knee_length", "shoes": "toigo_ballet_flats", "tint": {}}}, {"name": "Света", "base": "lina", "height": 1.7, "shape": {"weight": 0.45, "bust": 0.4, "lips_lower": 0.6, "face_fat": 0.3, "nose_size": -0.3}, "skin": "#e3b994", "hairStyle": 35, "hairColor": "#5b3a24", "cloth": "#8a2a3a", "makeup": {"lip": 0.85, "lipColor": "#8a2440", "blush": 0, "blushColor": "#e8807a", "shadow": 0.7, "shadowColor": "#6a5040", "liner": 0.8}, "glasses": -1, "hat": -1, "earrings": -1, "outfit": null}, {"name": "Дима", "base": "mark", "height": 1.8, "shape": {"weight": 1, "face_fat": 0.6, "cheeks": 0.6, "nose_size": 0.3}, "skin": "#c58d62", "hairStyle": 21, "hairColor": "#16110e", "cloth": "#3a8a5a", "makeup": {"lip": 0, "lipColor": "#b0304a", "blush": 0, "blushColor": "#e8807a", "shadow": 0, "shadowColor": "#8a5a9a", "liner": 0}, "glasses": -1, "hat": -1, "earrings": -1, "outfit": {"suit": "male_casualsuit01", "shoes": "shoes01", "tint": {}}}, {"name": "Артём", "base": "ilya", "height": 1.88, "shape": {"muscle": 1, "weight": 0.2, "jaw": 0.7, "chin": 0.4, "nose_hump": 0.7, "nose_size": 0.3}, "skin": "#d6a47c", "hairStyle": 20, "hairColor": "#3a2418", "cloth": "#2a2a2e", "makeup": {"lip": 0, "lipColor": "#b0304a", "blush": 0, "blushColor": "#e8807a", "shadow": 0, "shadowColor": "#8a5a9a", "liner": 0}, "glasses": -1, "hat": -1, "earrings": -1, "outfit": {"top": "toigo_fisherman_sweater", "bottom": "cortu_cargo_pants", "shoes": "toigo_ankle_boots_male", "tint": {}}}, {"name": "Зарина", "base": "lina", "height": 1.66, "shape": {"lips_upper": 0.8, "lips_lower": 0.8, "nose_width": 0.5, "cheekbones": 0.6, "eyes_size": 0.4}, "skin": "#70452b", "hairStyle": 32, "hairColor": "#16110e", "cloth": "#d8a23a", "makeup": {"lip": 0.7, "lipColor": "#6a2a52", "blush": 0, "blushColor": "#e8807a", "shadow": 0.6, "shadowColor": "#d0a050", "liner": 0.6}, "glasses": -1, "hat": -1, "earrings": 13, "outfit": null}, {"name": "Олег", "base": "ilya", "height": 1.76, "shape": {"weight": 0.8, "face_fat": 0.5, "nose_length": 0.4, "brows": -0.4}, "skin": "#efcfb2", "hairStyle": 4, "hairColor": "#9a9aa0", "cloth": "#7a8a9a", "makeup": {"lip": 0, "lipColor": "#b0304a", "blush": 0, "blushColor": "#e8807a", "shadow": 0, "shadowColor": "#8a5a9a", "liner": 0}, "glasses": 2, "hat": -1, "earrings": -1, "outfit": null}, {"name": "Ника", "base": "resident", "height": 1.68, "shape": {"weight": 0.15, "nose_tip": 0.3, "mouth_corners": 0.6, "cupid": 0.6}, "skin": "#8e5a38", "hairStyle": 16, "hairColor": "#3a2418", "cloth": "#e07a3a", "makeup": {"lip": 0.6, "lipColor": "#c86048", "blush": 0.5, "blushColor": "#d8705a", "shadow": 0.5, "shadowColor": "#b08060", "liner": 0}, "glasses": -1, "hat": -1, "earrings": -1, "outfit": {"top": "toigo_keyhole_tank_top", "bottom": "cortu_jeans_shorts", "shoes": "toigo_ankle_boots_female", "tint": {}}}, {"name": "Ваня", "base": "mark", "height": 1.72, "shape": {"weight": -0.6, "muscle": -0.3, "nose_tip": 0.5, "face_long": 0.4}, "skin": "#efcfb2", "hairStyle": 28, "hairColor": "#d4672e", "cloth": "#2f5d9e", "makeup": {"lip": 0, "lipColor": "#b0304a", "blush": 0, "blushColor": "#e8807a", "shadow": 0, "shadowColor": "#8a5a9a", "liner": 0}, "glasses": -1, "hat": 1, "earrings": -1, "outfit": {"suit": "male_worksuit01", "shoes": "toigo_mj_cloth_shoes", "tint": {}}}];
-    return {clean,apply,mine,save,ratio,outfitSpec,BASES,presets};
+    return {clean,apply,mine,save,modelPath,ratio,outfitSpec,BASES,presets};
 })();

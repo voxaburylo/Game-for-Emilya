@@ -6,6 +6,10 @@ The residents Mark, Lina and Ilya use the MakeHuman hm08 base mesh, body shape t
 
 Elina (`elina.glb`) uses the CC0 MakeHuman hm08 mesh and child and expression targets for the sculpted face, eyelids and arms. The dress, veil, hair, materials and secondary rig were made for this character. Twelve motions from the game's `lina.glb` were retargeted to Elina's proportions. She has custom arm, wrist and finger tracks during walking, running, idle and waving. Her portrait and map sprites are renders of the character. [MakeHuman core data](https://github.com/makehumancommunity/makehuman/tree/master/makehuman/data)
 
+Elina’s alternate Rumi outfit (`elina-rumi.glb`) shares her face, rig and animations. The jacket, illustrated patches, shorts and sneakers were modelled for the game from front and back costume references provided by the player. The portrait and map sprites were rendered from this model.
+
+The fitted clothes and baked fabric shading for the four adult residents are stored in their GLBs. Their additional skin, eye and hair shading and motion layers run in the game. The six optional `*-lod.bin` index files are generated offline using [meshoptimizer](https://github.com/zeux/meshoptimizer) by Arseny Kapoulkine (MIT). See `voxel-field/tools/build-resident-lod.js` for the build command.
+
 The stag (`elk.glb`) and the bear (`bear.glb`) are Sketchfab models by WildMesh 3D, converted to compact GLBs with 1024 px WebP textures and four clips (idle, eating, walk, run). [Realistic Animated Elk 3D Model](https://sketchfab.com/3d-models/realistic-animated-elk-3d-model-787834f9caa2474d9f1814b807c072d7) · [Realistic Animated Bear 3D Model](https://sketchfab.com/3d-models/realistic-animated-bear-3d-model-bffc3c87d2d148ff8533e1cc8a11c9f1) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)
 
 The horse (`horse-real.glb`) is "Horse" by henrysteve973 (Henry S) on Sketchfab, converted the same way; its saddle and bridle are shown only on a tamed horse. [Source](https://sketchfab.com/3d-models/horse-a6f860e43e364619bccb174a1ac7d0c9) · [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/)

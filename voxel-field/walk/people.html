@@ -53,6 +53,11 @@ h3{font-size:15px;margin:14px 0 6px;font-weight:900}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips button{border:1px solid var(--line);background:var(--bg);color:var(--ink);font:700 14px Nunito,sans-serif;padding:7px 11px;border-radius:12px;cursor:pointer;min-height:38px}
 .chips button[aria-pressed=true]{background:var(--acc2);border-color:var(--acc2);color:light-dark(#fff,#10201c)}
+.costumes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.costumes button{display:flex;align-items:center;gap:8px;background:var(--panel);border:2px solid var(--line);color:var(--ink);padding:5px 9px 5px 5px;border-radius:15px;cursor:pointer;font:900 15px Nunito,sans-serif}
+.costumes img{flex:none;width:44px;height:48px;object-fit:cover;object-position:50% 80%;border-radius:9px;background:var(--chip)}
+.costumes button[aria-pressed=true]{border-color:var(--acc2);color:var(--acc2);background:color-mix(in srgb,var(--acc2) 9%,var(--panel))}
+.costumes button[aria-pressed=true]::after{content:"";width:5px;height:10px;margin-left:auto;margin-bottom:4px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg)}
 .foot{display:flex;gap:8px;padding:10px 12px;border-top:1px solid var(--line);flex:none}
 .foot button{flex:1;border:1px solid var(--line);background:var(--bg);color:var(--ink);font:800 15px Nunito,sans-serif;border-radius:12px;min-height:44px;cursor:pointer}
 .foot button.main{background:var(--acc);border-color:var(--acc);color:#fff}
@@ -110,11 +115,11 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc2);outline-o
 <script src="three.min.js"></script>
 <script src="render-quality.js?v=quarry21"></script>
 <script src="gltf-loader.js"></script>
-<script src="person-look.js?v=elina1"></script>
-<script src="elina-look.js"></script>
+<script src="person-look.js?v=people4"></script>
+<script src="elina-look.js?v=people4"></script>
 <script src="clothing.js"></script>
 <script src="wardrobe.js"></script>
-<script src="resident-surface.js?v=detail12"></script><script src="person.js?v=elina1"></script>
+<script src="resident-surface.js?v=people4"></script><script src="person.js?v=people4"></script>
 <script src="person-motion.js"></script>
 <script src="person-home.js"></script>
 <script src="person-acts.js"></script>
@@ -202,23 +207,39 @@ function applyDress(p,s){
  dressChain=dressChain.then(async()=>{const spec=outfitSpec(s.outfit);if(JSON.stringify(spec)===JSON.stringify(p.outfit||{}))return;await p.dress(spec);}).catch(e=>console.error(e));
  return dressChain;
 }
-async function loadPerson(s){
+async function loadPerson(s,{remember=false}={}){
+ const token=++loadToken,loading=$('#loading');
+ loading.textContent=person?.elina&&s.base==='elina'?'Примеряем наряд…':'Загружаем жителя…';
+ loading.hidden=false;statusEl.textContent='';
+ $('#done').disabled=true;$('aside').inert=true;
+ let p;
+ try{
+  p=await Person.create(s.base,s);
+  if(token!==loadToken){p.dispose?.();return;}
+  await applyAll(p,s);
+  if(token!==loadToken){p.dispose?.();return;}
+ }catch(e){
+  p?.dispose?.();
+  if(token!==loadToken)return;
+  if(!person)throw e;
+  statusEl.textContent='Не удалось загрузить модель. Попробуй ещё раз.';
+  console.error(e);
+  return false;
+ }finally{
+  if(token===loadToken){loading.hidden=true;$('#done').disabled=false;$('aside').inert=false;}
+ }
+ if(remember)snapshot();
  piece=s.outfit?.dress?'dress':s.outfit?.suit?'suit':s.outfit?'top':'suit';
- const token=++loadToken;$('#loading').textContent='Загружаем жителя…';$('#loading').hidden=false;
- const p=await Person.create(s.base);
- if(token!==loadToken)return;
- await applyAll(p,s);
- if(token!==loadToken)return;
- if(person){scene.remove(person.root);}
  const childChanged=!!person&&!!person.elina!==!!p.elina;
+ if(person){scene.remove(person.root);person.dispose?.();}
  person=p;state=s;
  person.root.traverse(o=>{if(o.isMesh){o.castShadow=true;}});
  scene.add(person.root);
  motion=Motion.attach(person);
  life.reset();
- $('#loading').hidden=true;
  renderTabs();
  if(childChanged)aimCamera();
+ return true;
 }
 function snapshot(){undoStack.push(JSON.stringify(state));if(undoStack.length>60)undoStack.shift();}
 let pending=null;
@@ -231,7 +252,7 @@ function change(fn,{wardrobe=false}={}){
 // ---------- Панель ----------
 const TABS=[['body','Тело'],['face','Лицо'],['nose','Нос'],['lips','Губы'],['eyes','Глаза и брови'],['skin','Кожа'],['makeup','Макияж','girl'],['hair','Волосы'],['acc','Аксессуары'],['cloth','Одежда']];
 let tab='body';
-const ELINA_TABS=[['body','Рост'],['face','Мимика'],['eyes','Глаза'],['skin','Кожа'],['hair','Волосы'],['acc','Аксессуары'],['cloth','Платье']];
+const ELINA_TABS=[['body','Рост'],['face','Мимика'],['eyes','Глаза'],['skin','Кожа'],['hair','Волосы'],['acc','Аксессуары'],['cloth','Одежда']];
 const faceTabs=new Set(['face','nose','lips','eyes','makeup']);
 function renderTabs(){
  const girl=GIRL[state.base];
@@ -239,6 +260,7 @@ function renderTabs(){
  if(!tabs.some(t=>t[0]===tab))tab='body';
  $('#tabs').innerHTML=tabs.map(([id,label])=>`<button role="tab" id="t-${id}" aria-selected="${id===tab}">${label}</button>`).join('');
  $('#nick').value=state.name;
+ if(tab==='cloth')$('#tabs').scrollLeft=$('#tabs').scrollWidth;
  renderPane();
 }
 function slider([key,label,min,max,step,lo,hi,,who]){
@@ -262,6 +284,12 @@ function clothPane(){
  h+=`<p class="note">Комплект заменяет верх и низ, платье заменяет всё, кроме обуви. Одежда из бесплатной библиотеки MakeHuman (лицензия CC0).</p>`;
  return h;
 }
+function costumes(){
+ const items=[['dress','Платье','elina'],['rumi','Руми','elina-rumi']];
+ return '<div class="costumes" role="group" aria-label="Наряд">'+items.map(([id,title,image])=>
+  `<button data-costume="${id}" aria-pressed="${person.costume===id}"><img src="models/${image}-portrait.jpg" alt="">${title}</button>`
+ ).join('')+'</div>';
+}
 function elinaPane(){
  switch(tab){
   case 'body':return slider(['height','Рост',1.08,1.32,.01,'ниже','выше']);
@@ -269,8 +297,11 @@ function elinaPane(){
   case 'eyes':return '<h3>Цвет глаз</h3>'+swatches('eyeColor',EYES,state.eyeColor,'Родной цвет');
   case 'skin':return '<h3>Цвет кожи</h3>'+swatches('skin',SKIN,state.skin,'Родной цвет');
   case 'hair':return '<h3>Цвет волос</h3>'+swatches('hairColor',HAIRC,state.hairColor,'Родной цвет');
-  case 'cloth':return '<h3>Цвет платья</h3>'+swatches('cloth',DRESS,state.cloth,'Родной цвет');
-  case 'acc':return `<h3>Украшение на поясе</h3>${swatches('trim',CLOTH,state.trim,'Родной цвет')}
+  case 'cloth':return costumes()+(state.costume==='rumi'
+   ?'<p class="note">Куртка с нашивками, шорты и кроссовки.</p>'
+   :'<h3>Цвет платья</h3>'+swatches('cloth',DRESS,state.cloth,'Родной цвет'));
+  case 'acc':if(state.costume==='rumi')return '<div class="chips"><button data-costume="dress">Надеть платье</button></div><p class="note">Фата и украшение на поясе подходят к платью.</p>';
+   return `<h3>Украшение на поясе</h3>${swatches('trim',CLOTH,state.trim,'Родной цвет')}
     <h3>Фата</h3><div class="chips"><button id="elina-veil" aria-pressed="${state.veil}">${state.veil?'Снять фату':'Надеть фату'}</button></div>`;
  }
 }
@@ -307,6 +338,10 @@ function renderPane(){
 }
 $('#pane').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.costume&&state.base==='elina'){
+  if(b.dataset.costume!==person.costume)loadPerson(PersonLook.clean({...state,costume:b.dataset.costume}),{remember:true});
+  return;
+ }
  if(b.id==='elina-veil'){change(s=>{s.veil=!s.veil;});renderPane();return;}
  const sw=b.parentElement.dataset.sw,ch=b.parentElement.dataset.ch;
  const of=b.parentElement.dataset.of;
@@ -334,17 +369,18 @@ function outfitClick(of,v){
 }
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;tab=b.id.slice(2);renderTabs();aimCamera();});
 $('#nick').addEventListener('input',e=>{state.name=e.target.value;});
-$('#undo').onclick=()=>{const prev=undoStack.pop();if(!prev)return;const s=JSON.parse(prev);if(s.base!==state.base){
- presetIndex=PRESETS.findIndex(p=>p.base===s.base&&p.name===s.name);
+$('#undo').onclick=async()=>{const prev=undoStack.pop();if(!prev)return;const s=JSON.parse(prev);if(s.base!==state.base||s.costume!==state.costume){
+ if(!await loadPerson(s)){undoStack.push(prev);return;}
+ presetIndex=PRESETS.findIndex(p=>p.base===s.base&&(s.base==='elina'||p.name===s.name));
  for(const x of people.children)x.setAttribute('aria-pressed',+x.dataset.i===presetIndex);
- loadPerson(s);
  }else{state=s;applyAll(person,state);renderTabs();}};
-$('#reset').onclick=()=>{snapshot();loadPerson(fresh(PRESETS[presetIndex]||PRESETS.find(p=>p.base===state.base)));};
+$('#reset').onclick=()=>loadPerson(fresh(PRESETS[presetIndex]||PRESETS.find(p=>p.base===state.base)),{remember:true});
 const pick=a=>a[Math.floor(Math.random()*a.length)];
 $('#rand').onclick=()=>{
  snapshot();
  const s=fresh({name:state.name,base:state.base});const r=()=>Math.round((Math.random()*2-1)*.8*50)/50;
  if(s.base==='elina'){
+  if(state.costume==='rumi')s.costume='rumi';
   s.height=Math.round((1.10+Math.random()*.20)*100)/100;
   s.shape={smile:Math.random()*.7,browLift:Math.random()*.35};s.veil=Math.random()>.35;
   s.eyeColor=pick(EYES);s.skin=pick(SKIN);s.hairColor=pick(HAIRC.slice(0,10));s.cloth=pick(DRESS);s.trim=pick(CLOTH);
@@ -364,9 +400,11 @@ $('#rand').onclick=()=>{
 
 // Готовые жители и их портреты.
 const people=$('#people');
-people.innerHTML=PRESETS.map((p,i)=>`<button aria-pressed="${i===0}" data-i="${i}"><i>${p.name[0]}</i>${p.name}</button>`).join('');
-people.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;presetIndex=+b.dataset.i;
- for(const x of people.children)x.setAttribute('aria-pressed',x===b);snapshot();loadPerson(fresh(PRESETS[presetIndex]));});
+people.innerHTML=PRESETS.map((p,i)=>`<button aria-pressed="${i===0}" data-i="${i}">${p.base==='elina'?'<img src="models/elina-portrait.jpg" alt="">':`<i>${p.name[0]}</i>`}${p.name}</button>`).join('');
+people.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
+ if(!await loadPerson(fresh(PRESETS[+b.dataset.i]),{remember:true}))return;
+ presetIndex=+b.dataset.i;
+ for(const x of people.children)x.setAttribute('aria-pressed',x===b);});
 // Портрет для карточки при входе в игру.
 function portraitOf(){
  try{
@@ -387,6 +425,7 @@ async function portraits(){
  const sc=new THREE.Scene();sc.add(new THREE.HemisphereLight('#fff','#776',1.3));const d=new THREE.DirectionalLight('#fff',1.4);d.position.set(1,2,3);sc.add(d);
  const cam=new THREE.PerspectiveCamera(26,1,.05,10);
  for(let i=0;i<PRESETS.length;i++){
+  if(PRESETS[i].base==='elina')continue; // Готовый портрет не требует второй модели.
   try{
    const s=fresh(PRESETS[i]);const p=await Person.create(s.base);await applyAll(p,s);
    p.mixer.clipAction(p.clips.get('Idle')).play();p.mixer.update(.3);p.elina?.update(.3);sc.add(p.root);p.root.updateMatrixWorld(true);
@@ -584,7 +623,7 @@ const Q=new URLSearchParams(location.search);
  if(Q.get('cam')){const c=Q.get('cam').split(',').map(Number);setTimeout(()=>{Object.assign(want,{yaw:c[0],pitch:c[1],dist:c[2]});want.target.set(c[3],c[4],c[5]);},50);}
  if(!Q.get('noportraits'))setTimeout(portraits,800);
  window.__studio={life,want,setMode,get person(){return person;},motion:()=>motion,aimCamera};
-})().catch(e=>{$('#loading').textContent='Не получилось загрузить жителя.';console.error(e);});
+})().catch(e=>{$('#loading').hidden=false;$('#loading').textContent='Не получилось загрузить жителя.';$('#done').disabled=true;console.error(e);});
 }
 </script>
 </body>
