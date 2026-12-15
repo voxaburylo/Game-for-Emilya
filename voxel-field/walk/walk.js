@@ -386,7 +386,10 @@ async function mapWalk(world,earth,poses) {
     const mapIndex=elina?0:ResidentChoice.index;
     const elinaRows={0:0,1:1,2:2,40:3,41:4,42:5,43:6,56:7,57:8,64:9,68:10};
     const heroMotion=elina?new Image():motion;
-    if(elina)heroMotion.src='models/elina-map.webp';
+    if(elina){
+        const look=PersonLook.mine();
+        heroMotion.src=look?.base==='elina'&&look.costume==='rumi'?'models/elina-rumi-map.webp':'models/elina-map.webp';
+    }
     const [tackle]=await Promise.all([getAsset('map-tackle.json').then(r=>r.json()),sprites.decode(),atlas.decode(),motion.decode(),elina&&heroMotion.decode()]);
     const animalRows={husky:4,horse:5,deer:6,stag:7,fox:8,wolf:9};
     const cycles={idle:0,walk:1,run:2,browse:3};
@@ -728,7 +731,7 @@ function warmStart(){
         for(const url of startTextures){const img=new Image();img.crossOrigin='anonymous';img.src=url;}
         // Модель жителя качаем заранее только если игрок уже выбирал его раньше (обычно выберет снова).
         let saved=null;try{saved=localStorage.getItem('riverside.resident');}catch{}
-        if(saved&&saved===ResidentChoice.selected)new THREE.FileLoader().setResponseType('arraybuffer').load('models/'+saved+'.glb',()=>{},undefined,()=>{});
+        if(saved&&saved===ResidentChoice.selected)new THREE.FileLoader().setResponseType('arraybuffer').load(PersonLook.modelPath(saved,PersonLook.mine()),()=>{},undefined,()=>{});
     }catch{}
 }
 async function play() {
@@ -846,7 +849,7 @@ async function play() {
     // а не по одному файлу в очереди. Ниже код берёт уже начатые загрузки (тот же адрес — та же загрузка).
     for(const url of startTextures)texture(url).catch(()=>{});
     // Модель жителя — самый большой файл старта: начинаем качать её параллельно с землёй.
-    new THREE.FileLoader().setResponseType('arraybuffer').load('models/'+chosen+'.glb',()=>{},undefined,()=>{});
+    new THREE.FileLoader().setResponseType('arraybuffer').load(PersonLook.modelPath(chosen,PersonLook.mine()),()=>{},undefined,()=>{});
     const {width,depth,frontier:field} = world;
     const templates=new Map();
     const x0=world.x-.5, z0=world.z-.5;

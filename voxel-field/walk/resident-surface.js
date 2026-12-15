@@ -25,6 +25,8 @@ function refineResident(scene,id){
     const scale=Math.abs(p.getX(lid))/.0283,eyeY=p.getY(lid),eyeZ=p.getZ(lid);
     if(best>4||scale<.7||scale>1.4)return;
     g.userData.refined=true;
+    g.userData.portrait=id;
+    sculptPortrait(p,n,size,id,scale,eyeY,eyeZ);
     const smooth=THREE.MathUtils.smoothstep;
     if(eyes)roundCorneas(eyes.geometry,id==='resident');
     // The short curls are layered cards. Lighting their two faces with
@@ -190,7 +192,7 @@ function finishResidentCards(scene){
         m.onBeforeCompile=base.onBeforeCompile;
         m.customProgramCacheKey=base.customProgramCacheKey;
         m.transparent=true;m.alphaTest=.025;m.depthWrite=false;
-        m.forceSinglePass=true;m.opacity=u<1425?.83:.67;
+        m.forceSinglePass=true;m.opacity=u<1425?.83:.53;
     });
 }
 
@@ -268,10 +270,65 @@ function easeCollar(g){
     g.computeBoundingBox();g.computeBoundingSphere();
 }
 
+// Local proportions in millimetres in the eye-centred bind frame. The same
+// offsets apply on both sides of UV seams and before any editor morphs.
+const residentProfiles={
+    // Cheek, bridge, nose tip, chin and lip corner lift.
+    // The hairline follows a quadratic in the rotated head UV island.
+    resident:{planes:[1.4,1.0,-.45,1.7,1.6],iris:0x915b33,fringe:[788,0,.011],roughness:.65},
+    mark:{planes:[2.0,1.4,.35,2.3,1.1],iris:0x59321e,fringe:[809,0,.006],roughness:.87},
+    lina:{planes:[1.7,1.2,1.3,1.25,1.75],iris:0x596d66,fringe:[869,-1.35,-.007],roughness:.66},
+    ilya:{planes:[1.25,.7,-.6,2.6,.85],iris:0x556d7b,fringe:[855,-.82,-.016],roughness:.68}
+};
+function sculptPortrait(p,n,size,id,scale,eyeY,eyeZ){
+    const profile=residentProfiles[id];
+    if(!profile)return;
+    const [cheek,bridge,tip,chin,lift]=profile.planes,mm=.001*scale;
+    const smooth=THREE.MathUtils.smoothstep;
+    const normal=new THREE.Vector3();
+    let x,y,z,depth,gx,gy;
+    // Keep smooth vertex normals coherent with the fine facial contours by
+    // also applying the slope of each projected displacement.
+    function plane(cx,cy,rx,ry,height){
+        const a=(x-cx)/rx,b=(y-cy)/ry;
+        const w=height*Math.exp(-a*a-b*b);
+        depth+=w;gx-=w*2*a/rx;gy-=w*2*b/ry;
+    }
+    for(let i=0;i<size;i++){
+        y=(p.getY(i)-eyeY)/mm;
+        if(y>31||y< -122)continue;
+        z=(p.getZ(i)-eyeZ)/mm;
+        if(z<=-38)continue;
+        const side=Math.sign(p.getX(i));
+        x=Math.abs(p.getX(i)/mm);
+        const mask=smooth(z,-38,-14)*(1-smooth(x,46,64))*smooth(y,-122,-102)*(1-smooth(y,20,31));
+        if(!mask)continue;
+        depth=gx=gy=0;
+        // Zygomatic arch above a shallower cheek hollow. Stop at the eye rim.
+        const below=1-smooth(y,-14,-8);
+        plane(38,-26,16,14,below*(cheek+.2*side));
+        plane(43,-53,15,17,-1.15);
+        plane(0,-19,8,17,bridge);
+        plane(0,-40,10,8,tip);
+        plane(0,-55,3.4,7,-.55);
+        plane(0,-96,19,13,chin);
+        plane(0,-83,15,5,-.66);
+        // A small, slightly asymmetrical rest lift preserves the lip seam.
+        const t=(x-23)*.085,h=(y+68)*.076;
+        const corner=(lift+.25*side)*Math.exp(-t*t-h*h);
+        p.setXYZ(i,p.getX(i),p.getY(i)+corner*mm*mask,p.getZ(i)+depth*mm*mask);
+        normal.fromBufferAttribute(n,i);
+        normal.x-=normal.z*mask*gx*side;
+        normal.y-=normal.z*mask*gy;
+        normal.normalize();
+        n.setXYZ(i,normal.x,normal.y,normal.z);
+    }
+}
+
 // Apply after makeup has selected its atlas. A single material may serve
 // both eyes and skin. Keep the body, clothing and shadow passes unchanged.
 function lightResidentFace(scene){
-    let skin,strands,crown,irisTile;
+    let skin,strands,crown,irisTile,locks;
     scene.traverse(mesh=>{
         if(!mesh.isSkinnedMesh||mesh.name.startsWith('worn-'))return;
         const uv=mesh.geometry.attributes.uv;
@@ -279,6 +336,7 @@ function lightResidentFace(scene){
         const u=uv.getX(0)*2048,v=uv.getY(0)*2048;
         if(u<1024&&v<1024)skin=mesh;
         if(u>1495&&u<1529&&v>1040&&v<1073)strands=mesh;
+        if(u<1024&&v>=1024)locks=mesh;
         if(mesh.geometry.userData.combed)crown=mesh;
         if(mesh.geometry.userData.irisTile)irisTile=mesh.geometry.userData.irisTile;
     });
@@ -295,51 +353,111 @@ function lightResidentFace(scene){
                 if(vMapUv.x<.5&&vMapUv.y>=.5)normal*=faceDirection;`);
         };
     }
+    const profile=residentProfiles[skin.geometry.userData.portrait]||residentProfiles.resident;
     const mat=skin.material,previous=mat.onBeforeCompile,key=mat.customProgramCacheKey();
-    mat.customProgramCacheKey=()=>key+'-resident-surface-2';
+    mat.customProgramCacheKey=()=>key+'-resident-surface-3';
     mat.onBeforeCompile=function(shader,renderer){
         previous.call(this,shader,renderer);
         shader.uniforms.browShade={get value(){return strands?.visible?1:0;}};
-        // The first resident has a 384px eye tile, the others use 400px.
         shader.uniforms.irisTile={value:irisTile||2048/400};
-        shader.fragmentShader='uniform float browShade,irisTile;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
-            if(vMapUv.x<.5&&vMapUv.y<.5){
-                // Warm reflected light keeps skin readable in shadow.
+        shader.uniforms.fringe={value:new THREE.Vector3(...profile.fringe)};
+        shader.uniforms.hasFringe={get value(){return locks?.visible?1:0;}};
+        shader.uniforms.hairRoughness={value:profile.roughness};
+        shader.uniforms.irisColor={value:new THREE.Color(profile.iris)};
+        // A canvas atlas has already been painted by the custom face editor.
+        shader.uniforms.stockIris={get value(){return mat.map?.isCanvasTexture?0:1;}};
+        shader.fragmentShader=`
+            uniform float browShade,irisTile,stockIris;
+            uniform vec3 irisColor,fringe;
+            uniform float hasFringe,hairRoughness;
+            float residentGrain(vec2 p){
+                vec3 q=fract(vec3(p.xyx)*vec3(.1031,.103,.0973));
+                q+=dot(q,q.yzx+33.33);
+                return fract((q.x+q.y)*q.z)-.5;
+            }
+            float softSpot(vec2 p,vec2 r){
+                vec2 d=p/r;
+                return max(0.,1.-dot(d,d));
+            }
+        `+shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+            #include <roughnessmap_fragment>
+            // Head layout is shared by the 384px and 400px eye atlases.
+            vec2 coord=vMapUv*2048.;
+            vec2 facePx=vec2(abs(coord.y-529.5),coord.x);
+            vec2 footprint=fwidth(coord);
+            float closeDetail=1.-smoothstep(.48,1.6,max(footprint.x,footprint.y));
+            bool skinSurface=coord.x<1024.&&coord.y<1024.;
+            bool hairSurface=coord.x<1024.&&coord.y>=1024.;
+            float faceMask=skinSurface?(1.-smoothstep(55.,86.,facePx.x))*smoothstep(765.,812.,facePx.y)*
+                (1.-smoothstep(957.,991.,facePx.y)):0.;
+            float lip=0.;
+            if(skinSurface){
+                roughnessFactor=.65;
+                if(faceMask>0.){
+                    float cheek=softSpot(facePx-vec2(39.,889.),vec2(26.,22.));
+                    float nose=softSpot(facePx-vec2(0.,882.),vec2(16.,23.));
+                    float brow=softSpot(facePx-vec2(34.,854.),vec2(25.,16.));
+                    float forehead=softSpot(facePx-vec2(0.,820.),vec2(38.,21.));
+                    lip=softSpot(facePx-vec2(0.,932.),vec2(24.,14.));
+                    // Local blood colour, eye-socket occlusion and the warmer nose tip.
+                    diffuseColor.rgb*=1.+faceMask*(vec3(.078,-.078,-.041)*(cheek+.64*nose)-
+                        vec3(.16,.19,.20)*brow+vec3(.08,-.06,-.035)*lip);
+                    // Soft contact along the fringe. Do not leave a dark patch
+                    // behind when the editor swaps the original hairstyle.
+                    float x=529.5-coord.y;
+                    float line=fringe.x+x*(fringe.y+x*fringe.z);
+                    float shadow=hasFringe*(1.-smoothstep(-5.,21.,coord.x-line));
+                    diffuseColor.rgb*=1.-vec3(.40,.45,.48)*shadow*faceMask;
+                    roughnessFactor-=faceMask*(.094+.114*nose+.044*cheek+.08*forehead+.125*lip);
+                    if(closeDetail>0.){
+                        float grain=residentGrain(floor(coord*2.3));
+                        diffuseColor.rgb*=1.+grain*.065*closeDetail*faceMask;
+                        roughnessFactor+=grain*.066*closeDetail*faceMask;
+                    }
+                }
+            }else if(hairSurface)roughnessFactor=hairRoughness;
+        `).replace('#include <opaque_fragment>',`
+            if(skinSurface){
                 float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
-                outgoingLight+=diffuseColor.rgb*vec3(.085,.062,.053)*(.6+rim*rim);
-                // Roll off bright highlights on pale skin, keeping makeup detail.
+                outgoingLight+=diffuseColor.rgb*vec3(.096,.072,.064)*(.66+rim*rim);
+                // Broad sky fill on the upper planes, also on darker skin.
+                outgoingLight+=vec3(.024,.022,.021)*(.45+.55*faceMask)*max(0.,normal.y+.32);
                 vec3 bright=max(outgoingLight-.58,vec3(0.));
                 outgoingLight-=bright*bright/(bright+.53);
-                // The first atlas has individual brow hairs, thinner than
-                // one pixel at game scale. Add their soft shadow on skin.
                 if(browShade>.5){
-                    vec2 px=vMapUv*2048.;
-                    float x=abs(px.y-529.5);
+                    float x=facePx.x;
                     float arc=840.6+.012*(x-35.)*(x-35.);
                     float width=mix(4.5,1.9,smoothstep(23.,54.,x));
                     float shade=smoothstep(13.,20.,x)*(1.-smoothstep(47.,56.,x))*
-                        (1.-smoothstep(.12,1.16,abs(px.x-arc)/width));
-                    outgoingLight*=mix(vec3(1.),vec3(.38,.30,.24),shade);
+                        (1.-smoothstep(.12,1.16,abs(coord.x-arc)/width));
+                    outgoingLight*=mix(vec3(1.),vec3(.31,.23,.18),shade);
                 }
+            }else if(hairSurface){
+                // Break up broad plastic-looking cards with fine aligned strands.
+                float shine=1.-abs(dot(normal,normalize(vViewPosition)));
+                float strand=residentGrain(floor(coord*vec2(1.25,.042)));
+                outgoingLight*=1.+.12*strand*closeDetail;
+                outgoingLight+=vec3(.024,.022,.021)*shine*shine*(1.-smoothstep(.73,.88,hairRoughness));
             }else if(vMapUv.x>.5&&vMapUv.x<.696&&vMapUv.y>.5&&vMapUv.y<.696){
-                vec3 viewDir=normalize(vViewPosition);
-                // Low, broad sky reflections stay visible below the upper lid.
-                vec3 halfway=normalize(viewDir+vec3(-.28,.185,.94));
-                float glint=clamp(dot(normal,halfway),0.,1.);
                 vec2 st=(vMapUv-.5)*irisTile;
                 vec2 centre=st.x<.5?vec2(.292,.710):vec2(.708,.298);
                 vec2 q=(st-centre)*8.7;
-                float r2=dot(q,q);
-                float iris=1.-smoothstep(.78,1.1,r2);
-                float pigment=iris*smoothstep(.085,.19,r2);
-                float lid=smoothstep(-.08,.64,-q.y);
-                // Only mute the red cast of the stock brown iris. Leave
-                // custom blue/green pigments and the sclera unchanged.
-                float amber=smoothstep(.012,.068,diffuseColor.r-max(diffuseColor.b,diffuseColor.g));
-                outgoingLight*=mix(vec3(1.),vec3(.50,1.06,.92),amber);
-                outgoingLight+=diffuseColor.rgb*(.14+.34*pigment*smoothstep(-.46,.72,q.y));
-                outgoingLight*=1.-.30*lid;
-                outgoingLight+=vec3(.94,.98,1.)*(.69*pow(glint,480.)+.038*pow(glint,26.));
+                float r=length(q);
+                float iris=1.-smoothstep(.92,1.06,r);
+                float pigment=smoothstep(.365,.49,r)*(1.-smoothstep(.64,1.,r));
+                float shadow=1.-smoothstep(-.48,.20,q.y);
+                float lightness=clamp(dot(outgoingLight,vec3(.3,.55,.15))/
+                    max(.01,dot(diffuseColor.rgb,vec3(.3,.55,.15))),.25,1.55);
+                vec3 tint=mix(diffuseColor.rgb,irisColor,stockIris);
+                // Softer sclera under the upper lid and a darker limbal ring.
+                float radial=residentGrain(floor(q/max(.01,r)*52.));
+                vec3 fibers=tint*(.44+.77*smoothstep(-.25,.73,q.y)+radial*.69*closeDetail);
+                vec3 pupil=vec3(.007,.004,.003)+tint*.05;
+                vec3 eye=mix(pupil,fibers,pigment);
+                outgoingLight=mix(outgoingLight*vec3(.84,.79,.76),eye*lightness,iris)*(1.-.50*shadow);
+                vec3 viewDir=normalize(vViewPosition);
+                float glint=clamp(dot(normal,normalize(viewDir+vec3(-.31,.23,.94))),0.,1.);
+                outgoingLight+=vec3(.94,.98,1.)*(.92*pow(glint,1200.)+.03*pow(glint,39.));
             }
             #include <opaque_fragment>
         `);

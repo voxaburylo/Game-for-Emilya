@@ -28,9 +28,11 @@ const ResidentMotions=(()=>{
 async function loadForestActor(type, height, model=type, look=null) {
     // Житель, настроенный в редакторе (people.html): та же модель, но со своим лицом, телом и одеждой.
     let person=null,scene,animations;
-    // У Элины свой рост, UV, мимика и платье. Атлас обычных жителей
+    // У Элины свой рост, UV, мимика и костюмы. Атлас обычных жителей
     // не применяется ни к локальному персонажу, ни к копии из сетевой игры.
     const elina=type==='resident'&&model==='elina';
+    const alternate=elina&&look?.base===model&&look.costume==='rumi';
+    const detail=type==='resident'&&typeof ResidentLOD!=='undefined'&&ResidentLOD.load(alternate?'elina-rumi':model);
     if(!elina&&type==='resident'&&look&&look.base===model&&typeof Person!=='undefined'){
         try{
             person=await Person.create(model);await PersonLook.apply(person,look);
@@ -38,10 +40,13 @@ async function loadForestActor(type, height, model=type, look=null) {
             scene=person.root;animations=[...person.clips.values()];height*=PersonLook.ratio(look);
         }catch(e){console.warn('look',e);person=null;}
     }
-    if(!person)({scene,animations}=await new THREE.GLTFLoader().loadAsync('models/'+model+'.glb'));
+    const custom=elina&&look?.base===model&&typeof PersonLook!=='undefined'?PersonLook.clean(look):null;
+    if(!person){
+        const path=custom?PersonLook.modelPath(model,custom):'models/'+model+'.glb';
+        ({scene,animations}=await new THREE.GLTFLoader().loadAsync(path));
+    }
     let portrait=null;
     if(elina){
-        const custom=look?.base===model&&typeof PersonLook!=='undefined'?PersonLook.clean(look):null;
         height=custom?.height||1.20;
         if(typeof ElinaLook!=='undefined'){
             portrait=ElinaLook.attach(scene);
@@ -110,7 +115,7 @@ async function loadForestActor(type, height, model=type, look=null) {
         });
         if(low<box.min.y)box.min.y=low;
     }
-    const scale=height/(box.max.y-box.min.y);
+    const scale=height/(custom?.costume==='rumi'&&portrait?ElinaLook.referenceHeight:box.max.y-box.min.y);
     if(type==='resident'&&!elina&&!person&&typeof ResidentFace!=='undefined'){
         const face=ResidentFace.read(model);
         if(ResidentFace.keys.some(key=>face[key]>=0)){
@@ -123,12 +128,13 @@ async function loadForestActor(type, height, model=type, look=null) {
     scene.scale.setScalar(scale);
     scene.position.y=-box.min.y*scale;
     scene.rotation.y=Math.PI;
-    const contactBones=type==='resident'?['hips','thighl','shinl','footl','thighr','shinr','footr','upperarmr','lowerarmr','handr','upperarml','lowerarml','handl','spine','chest','neck'].filter(n=>joints[n]).map(n=>({
+    if(detail)detail.then(data=>ResidentLOD.attach(scene,joints.hips||scene,height,data));
+    const contactBones=type==='resident'?['hips','thighl','shinl','footl','thighr','shinr','footr','upperarmr','lowerarmr','handr','upperarml','lowerarml','handl','spine','chest','neck','head'].filter(n=>joints[n]).map(n=>({
         bone:joints[n],position:new THREE.Vector3(),rotation:new THREE.Quaternion()
     })):[];
     let restoreContacts=false;
     // Живой слой (дыхание, взгляд, эмоции) только у жителей.
-    const life=type==='resident'&&typeof AnimLayers!=='undefined'?AnimLayers.attach(scene,joints):null;
+    const life=type==='resident'&&typeof AnimLayers!=='undefined'?AnimLayers.attach(scene,joints,elina):null;
     // Плавное смешивание: у каждого клипа свой вес, веса плавно перетекают к выбранному клипу.
     // Ходьба, бег и стойка смешиваются дольше, чтобы шаг начинался и останавливался мягко.
     const loco=new Set(['idle','walk','run']);
@@ -147,10 +153,11 @@ async function loadForestActor(type, height, model=type, look=null) {
         if(joints[key])restArms[key]=joints[key].quaternion.clone();
     }
     let grip;
+    const getGrip=()=>grip??=residentGrip(joints,restArms);
     return {body,joints,life,height,model,plantFeet,
         get stridePhase(){return running.time/running.getClip().duration;},
         get strideFrequency(){return running.timeScale/running.getClip().duration;},
-        get grip(){return grip??=residentGrip(joints,restArms);},morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false){
+        get grip(){return getGrip();},morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false){
         plantFeet?.restore();
         grip?.restore();
         if(restoreContacts)for(const b of contactBones){
@@ -214,7 +221,11 @@ async function loadForestActor(type, height, model=type, look=null) {
             b.position.copy(b.bone.position);b.rotation.copy(b.bone.quaternion);
         }
         const travelWeight=((weights.get(walkA)||0)+(weights.get(runA)||0))/sum;
-        if(life)life.apply(dt,(weights.get(actions.get(clips.idle))||0)/sum,travelWeight);
+        if(life){
+            // У Элины движение ключиц, запястий и пальцев уже записано в клипах.
+            const free=!elina&&loco.has(name)?getGrip():null;
+            life.apply(dt,(weights.get(actions.get(clips.idle))||0)/sum,travelWeight,(weights.get(runA)||0)/sum,free);
+        }
         return loco.has(name)?travelWeight:0;
     }};
 }
@@ -278,8 +289,8 @@ function residentGrip(joints,restArms){
         }
         // У четырёх скелетов нейтральная поза кисти совпадает с локальными
         // осями костей. В свободной руке мизинец согнут сильнее указательного.
-        const neutral=quat();
-        function relax(curl,weight=1){
+        const neutral=quat(),bendAxis=vec().set(0,sign,0).applyQuaternion(frame),flex=quat();
+        function relax(curl,weight=1,knuckle=0){
             if(weight<=0)return;
             begin();
             hand.quaternion.slerp(neutral,weight);
@@ -287,7 +298,13 @@ function residentGrip(joints,restArms){
                 const {bone,q}=round[i];
                 const finger=Math.floor(i/3);
                 const amount=curl*(finger===0?.45:.73+finger*.09)*(i%3===2?.7:1);
-                bone.quaternion.slerp(rotation.identity().slerp(q,amount),weight);
+                // Убираем веер исходной позы. Основные фаланги мягко
+                // сгибаются у костяшек, даже когда кончики уже расслаблены.
+                if(knuckle&&i%3===0&&finger){
+                    rotation.identity().slerp(q,.77);
+                    rotation.premultiply(flex.setFromAxisAngle(bendAxis,knuckle*(.72+finger*.12)));
+                }else rotation.identity().slerp(q,amount+(i===0?.48*knuckle:0));
+                bone.quaternion.slerp(rotation,weight);
             }
         }
         function point(out){return hand.localToWorld(out.copy(origin));}
@@ -491,8 +508,7 @@ function createResidentGait(actor,physics){
             target:vec(),anchor:vec(),correction:vec(),locked:false,twist:0,lift:0,pitch:0,stopPitch:0,stop:vec()};
     });
     const length=(legs[0].length+legs[1].length)*.5,size=length/.835;
-    const arms=['l','r'].map(s=>({s,sign:s==='r'?1:-1,rest:j['upperarm'+s].quaternion.clone(),
-        shoulder:j['upperarm'+s],wrist:j['hand'+s],depth:null,drag:0}));
+    const arms=['l','r'].map(s=>({shoulder:j['upperarm'+s],rest:j['upperarm'+s].quaternion.clone()}));
     const stopTime=.34;
     let running=false,walking=false,active=false,yaw=0,speed=0,bank=0,lean=0,fall=0,landing=0;
     let release=0,phase=0,runMix=0,stopping=0,look=0,grade=0,distance=0;
@@ -500,9 +516,8 @@ function createResidentGait(actor,physics){
         for(const leg of legs){leg.locked=false;leg.correction.set(0,0,0);leg.twist=0;}
         stopping=0;
     }
-    function resetArms(){for(const arm of arms){arm.depth=null;arm.drag=0;}}
     function reset(){
-        resetArms();release=0;
+        release=0;
         for(const {joint} of hems)joint.scale.y=1;
         running=walking=active=false;speed=bank=lean=fall=landing=phase=runMix=look=grade=distance=0;
         releaseFeet();
@@ -617,22 +632,6 @@ function createResidentGait(actor,physics){
             const ease=travel*(1-step(distance/length,0,1))*.82;
             for(const hand of arms)hand.shoulder.quaternion.slerp(hand.rest,ease);
         }
-        // Кисть слегка отстаёт от взмаха предплечья. Берём реальное
-        // направление движения руки, включая замедление перед остановкой.
-        // У Элины запаздывание запястья и сгиб каждого пальца уже есть в клипе.
-        if(travel>0&&!child&&actor.grip){
-            const effort=THREE.MathUtils.smoothstep(pace,.4,3.7);
-            for(const hand of arms){
-                hand.wrist.getWorldPosition(p).sub(hand.shoulder.getWorldPosition(delta));
-                const depth=p.dot(forward);
-                const velocity=hand.depth===null||dt<=0?0:(depth-hand.depth)/dt;
-                hand.depth=depth;
-                hand.drag+=(clamp(-velocity*.054,-.115,.115)-hand.drag)*(1-Math.exp(-dt*16));
-                actor.grip[hand.s].relax(.11+effort*.28+.04*Math.abs(hand.drag)/.115,travel);
-                turn(hand.wrist,side,travel*hand.drag);
-                turn(hand.shoulder,forward,-hand.sign*travel*(.035+.047*effort));
-            }
-        }else resetArms();
         if(release>0){
             release=Math.max(0,release-dt);
             actor.grip.release(THREE.MathUtils.smoothstep(release,0,releaseTime));
@@ -654,7 +653,8 @@ function createResidentGait(actor,physics){
         turn(j.spine,side,-lean-sink*.9-travel*(.025+.101*runMix+.19*grade));
         turn(j.chest,forward,bank);
         look+=(clamp(spin*.04,-.24,.24)-look)*smooth;
-        turn(j.neck,up,look);
+        turn(j.neck,up,look*.43);
+        turn(j.head,up,look*.57);
         turn(j.neck,side,.05*travel*runMix);
         // Половина цикла на опору при ходьбе, более короткий контакт и полёт при беге.
         const stance=Math.min(.5-.21*runMix,.78*length/Math.max(.001,distance));
