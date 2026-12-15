@@ -26,11 +26,12 @@ for(const model of ['resident','mark','ilya','lina','elina'])for(const height of
                 person.play(ride.pose(),24,.04,undefined,true);
                 ride.update(.04,{pace:distance/.04,support,pedaling});
             }
-            for(let i=0;i<25;i++)tick(.1);
+            // Проверяем обе стопы на деке накатом. Отталкивание проверяет riding-motion.
+            for(let i=0;i<25;i++)tick(.1,id==='bike');
             assert.ok(Math.abs(body.rotation.x-Math.atan(.2))<.01,id+' не повторяет уклон');
             // За один полный оборот педалей проверяем обе стороны каждые 7,2 градуса.
             for(let i=0;i<50;i++){
-                tick(.092);
+                tick(.092,id==='bike');
                 for(const [side,sign,pedal] of [['l',-1,parts.left],['r',1,parts.right]]){
                     const grip=id==='bike'?new THREE.Vector3(sign*.249,.845,-.754):new THREE.Vector3(sign*.172,1.129,-.380);
                     const foot=id==='bike'?local(pedal).add(new THREE.Vector3(sign*.135,.102,.098)):new THREE.Vector3(sign*.026,.222,sign*.109);

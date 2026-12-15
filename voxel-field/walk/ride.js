@@ -56,12 +56,24 @@ function vehicleBoarding(THREE,person,park){
             pole.set(f.sign*(bike?.43:.25),0,-1).applyQuaternion(root.quaternion);
             fitLimb(f.thigh,f.knee,f.bone,dest.sub(f.bone.getWorldPosition(deltaFoot)),pole);
         }
+        if(cab)state.contact?.(person,t,leaving,side);
         return smooth(t,cab?.37:.05,cab?.82:.49);
     }
     return {begin,blend,cancel(){state=null;},get state(){return state;}};
 }
 
-function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop}){
+function rideAssets(THREE){
+    const loader=new THREE.GLTFLoader(),assets=new Map();
+    return function load(id){
+        if(assets.has(id))return assets.get(id);
+        const promise=loader.loadAsync(rideKinds[id].url+'?v=24');
+        assets.set(id,promise);
+        promise.catch(()=>assets.delete(id));
+        return promise;
+    };
+}
+
+function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop,guest,canStand}){
     const key='riverside.walk.ride.v1';
     const state={owned:{},riding:null};
     const boarding=vehicleBoarding(THREE,person,()=>{
@@ -69,9 +81,9 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         if(state.riding)dismount();
         else cancelTransfer();
     });
-    try{const s=JSON.parse(localStorage.getItem(key)||'{}');Object.assign(state.owned,s.owned||{});if(rideKinds[s.riding]&&state.owned[s.riding])state.riding=s.riding;}catch{}
+    if(!guest)try{const s=JSON.parse(localStorage.getItem(key)||'{}');Object.assign(state.owned,s.owned||{});if(rideKinds[s.riding]&&state.owned[s.riding])state.riding=s.riding;}catch{}
     const save=()=>{try{localStorage.setItem(key,JSON.stringify({owned:state.owned,riding:state.riding}));}catch{}};
-    const loader=new THREE.GLTFLoader(),models={};
+    const models={};
     let pitch=0,lean=0,lastYaw=resident.rotation.y,uiTimer=0;
     let road=1,roadTimer=0,roadName='grass',distance=0,lastX=resident.position.x,lastZ=resident.position.z;
     // Какая дорога под колёсами (звуки шагов уже умеют это определять: ambience.js).
@@ -89,17 +101,8 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         const base=+(typeof PersonLook!=='undefined'&&PersonLook.mine()?.shape?.muscle)||0;
         person.morph('muscle',Math.min(1,base+.06*(Skills.level('sport')-1)));
     }
-    muscles();
-    addEventListener('skill-levelup',e=>{if(e.detail?.id==='sport'){muscles();message('💪 Мышцы окрепли! «Спорт» — уровень '+e.detail.level+'.');}});
-    // The catalogue uses a detached clone. Opening it never mounts a vehicle.
-    const assets=new Map();
-    function asset(id){
-        if(assets.has(id))return assets.get(id);
-        const promise=loader.loadAsync(rideKinds[id].url);
-        assets.set(id,promise);
-        promise.catch(()=>assets.delete(id));
-        return promise;
-    }
+    // У всех ездоков общие геометрия и текстуры, а узлы колёс и руля свои.
+    const asset=guest?.asset||rideAssets(THREE);
     function prepare(o,kind){
         o.scale.setScalar(kind.scale);
         o.rotation.y=Math.PI;o.position.z=kind.shift||0;   // у модели перёд в +Z, а житель смотрит в −Z; седло — под таз
@@ -117,15 +120,20 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         if(models[id])return models[id];
         const g=new THREE.Group();g.visible=false;g.userData.ride=true;resident.add(g);models[id]=g;
         asset(id).then(gltf=>{
-            const o=prepare(gltf.scene,rideKinds[id]);
+            if(models[id]!==g)return;  // гость уже сошёл или покинул игру
+            const o=prepare(gltf.scene.clone(),rideKinds[id]);
             g.add(o);
             const part=name=>o.getObjectByName(name);
+            const steering=part('steering');
             g.userData.parts={
+                steering,axis:steering?new THREE.Vector3().fromArray(steering.userData.axis).normalize():null,
+                gripL:part('gripL'),gripR:part('gripR'),shoeL:part('shoeL'),shoeR:part('shoeR'),
                 front:part('frontWheel'),rear:part('rearWheel'),
                 crank:part('crank'),left:part('pedalL'),right:part('pedalR')
             };
         }).catch(()=>{
             delete models[id];resident.remove(g);
+            if(guest)return;
             if(state.riding===id)dismount('Модель транспорта не загрузилась. Выбери её снова в разделе «Транспорт».');
         });
         return g;
@@ -148,64 +156,194 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         bone.quaternion.premultiply(rotation.setFromAxisAngle(axis,angle));
     }
     // All targets are metres in the frame of the vehicle. Its nose points along local -Z.
-    const gripAxis=new THREE.Vector3(),approach=new THREE.Vector3();
-    function ridingPose(m,kind,phase,frameDt){
-        const j=person.joints;
-        const scale=resident.scale.y||1;
-        const bike=!!kind.seat;
-        setLift(0);
-        // Tall riders need a slight forward lean on the fixed-height scooter.
-        const heightM=(person.height||1.76)*scale;
-        const lean=bike?.96:clamp((heightM-1.75)*.90,0,.24);
-        if(lean){
-            bendTorso(j.hips,-lean);
-            bendTorso(j.thighl,lean);
-            bendTorso(j.thighr,lean);
-            bendTorso(j.neck,lean*.73);
+    const gripAxis=new THREE.Vector3(),approach=new THREE.Vector3(),groundFoot=new THREE.Vector3();
+    const probeShift=new THREE.Vector3(),up=new THREE.Vector3(0,1,0),turnHead=new THREE.Quaternion(),footQ=new THREE.Quaternion();
+    const smooth=THREE.MathUtils.smoothstep,turn=Math.PI*2;
+    const damp=(a,b,k,dt)=>a+(b-a)*(-Math.expm1(-k*dt));
+    let steer=0,effort=0,brakeLoad=0,pushing=false,rollingSpeed=0;
+    let parked=false,stand=0,stance=-1,kick=0,kickWeight=0,kickLength=2.2;
+    const kickAnchor=new THREE.Vector3();
+    let anchored=false;
+    function resetRidePose(){
+        steer=effort=brakeLoad=rollingSpeed=stand=kick=kickWeight=0;
+        parked=pushing=anchored=false;
+    }
+    function freeSide(preferred){
+        if(!canStand)return preferred;
+        const yaw=resident.rotation.y,p=resident.position;
+        const dx=.4*Math.cos(yaw),dz=-.4*Math.sin(yaw);
+        for(const side of [preferred,-preferred]){
+            if(canStand(p.x+dx*side,p.z+dz*side))return side;
         }
+        return 0;
+    }
+    // Prefer a standing foot only after slowing right down. At a walking start
+    // leave it on the ground until the other foot has taken the first load.
+    function balance(kind,dt,speed,falling,remotePhase){
+        if(parked&&(falling||speed>.36))parked=false;
+        if(!parked&&!falling&&speed<.09&&stand<.02){
+            const side=freeSide(stance);
+            if(side){stance=side;parked=true;}
+        }
+        stand=clamp(stand+(parked?3.6:-4.2)*dt,0,1);
+        effort=damp(effort,pushing?1:0,7,dt);
+        brakeLoad=damp(brakeLoad,controller.braking?smooth(speed,0,2):0,9,dt);
+        if(kind.seat)return;
+        // A kick covers a short patch of road, with a longer recovery at speed.
+        kickWeight=damp(kickWeight,pushing&&!parked?1:0,12,dt);
+        if(Number.isFinite(remotePhase))kick=remotePhase;
+        else if(pushing){
+            kickLength=Math.max(2.2,speed/1.6);
+            kick=(kick+turn*dt*speed/kickLength)%turn;
+        }
+        else if(kickWeight<.01)kick=0;
+    }
+    function spin(parts,kind,path,size,dt,falling,remotePhase){
+        let metres=path;
+        if(falling){
+            rollingSpeed*=Math.exp(-dt*.65);
+            metres=rollingSpeed*dt;
+        }else rollingSpeed=dt>0?path/dt:0;
+        const wheel=metres/(size*kind.radius);
+        if(parts.front)parts.front.rotation.x+=wheel/Math.cos(steer);
+        if(parts.rear)parts.rear.rotation.x+=wheel;
+        if(!parts.crank)return;
+        // Wheel travel scales with tyre radius. Crank travel is in world metres
+        // per revolution. A short starting gear eases into the cruising gear.
+        if(Number.isFinite(remotePhase))parts.crank.rotation.x=remotePhase;
+        else if(pushing){
+            const gear=3.4+1.2*smooth(rollingSpeed,3.4,6.3);
+            parts.crank.rotation.x=(parts.crank.rotation.x+Math.min(path/gear,dt*110/60)*turn)%turn;
+        }
+        parts.left.rotation.x=parts.right.rotation.x=-parts.crank.rotation.x;
+    }
+    function ridingPose(m,kind,dt,support){
+        const j=person.joints,parts=m.userData.parts,scale=resident.scale.y||1;
+        const bike=!!kind.seat,phase=bike?parts.crank?.rotation.x||0:kick;
+        const rest=smooth(stand,0,1),size=m.scale.y*scale;
+        const u=kick/turn;
+        const reach=bike?0:kickWeight*(1-rest);
+        const liftAt=.20+.50*size/kickLength;
+        const push=reach*(smooth(u,.04,.20)-smooth(u,liftAt,liftAt+.18));
+        if(!push)anchored=false;
+        const load=bike?effort*Math.sin(phase*2):push;
+        const heightM=(person.height||1.76)*scale;
+        // Hip and shoulder effort follows the pedal that is bearing weight.
+        const bend=bike?.94+effort*(.035+.10*clamp(pitch*3,0,1))+.018*load-.045*brakeLoad:
+            clamp((heightM-1.72)*.96,0,.26)+push*.115;
+        setLift(0);
+        bendTorso(j.hips,-bend);
+        // В сидячем клипе подол уже лежит на коленях. Сохраняем его
+        // наклон отдельно от корпуса, чтобы колени не прорезали ткань.
+        if(bike&&j.skirt){
+            bendTorso(j.skirt,bend-.155);
+            // Между коленями убираем край от передней шины. При остановке
+            // таз сдвигается к рулю, ткань нужно подобрать чуть сильнее.
+            if(j.hem00)j.hem00.position.z-=.083+.072*rest;
+        }
+        bendTorso(j.thighl,bend);
+        bendTorso(j.thighr,bend);
+        bendTorso(j.neck,bend*.73);
+        // Turn the shoulders with the bars so the outer arm stays in reach.
+        if(j.chest&&Math.abs(steer)>.0001){
+            const twist=steer*(bike?.52:.38);
+            j.chest.parent.getWorldQuaternion(parentRotation);
+            axis.copy(up).applyQuaternion(resident.quaternion).applyQuaternion(parentRotation.invert());
+            j.chest.quaternion.premultiply(turnHead.setFromAxisAngle(axis,twist));
+            j.neck.parent.getWorldQuaternion(parentRotation);
+            axis.copy(up).applyQuaternion(resident.quaternion).applyQuaternion(parentRotation.invert());
+            j.neck.quaternion.premultiply(turnHead.setFromAxisAngle(axis,-twist*.75));
+        }
+        // The eyes stay close to the horizon while the frame leans into a bend.
+        axis.set(0,0,1).applyQuaternion(resident.quaternion);
+        j.neck.parent.getWorldQuaternion(parentRotation);
+        j.neck.quaternion.premultiply(turnHead.setFromAxisAngle(axis.applyQuaternion(parentRotation.invert()),-lean*.56));
         const anchor=bike?j.thighl:j.footl;
-        const height=(bike?kind.seat+.024:kind.deck+.073)*m.scale.y;
         resident.worldToLocal(anchor.getWorldPosition(probe));
+        const height=bike?(kind.seat+.024+.006*load)*m.scale.y:
+            (kind.deck-.052)*m.scale.y+person.rideFeet[0].sole;
+        // Slide forward off the saddle to put a shoe down. The collision root
+        // never moves with this correction. It remains the sole owner of travel.
+        const shift=(bike?-.125*rest+.024*brakeLoad:-.036*push)*size;
+        if(shift){
+            j.hips.getWorldPosition(goal);
+            goal.add(probeShift.set(0,0,shift).applyQuaternion(resident.quaternion));
+            j.hips.position.copy(j.hips.parent.worldToLocal(goal));
+        }
         setLift(m.position.y+height-probe.y);
-        for(const side of ['l','r']){
-            const sign=side==='l'?-1:1;
-            const foot=j['foot'+side];
-            if(bike){
+        const weight=Math.max(rest,push);
+        const soleIndex=stance<0?0:1;
+        if(rest||reach){
+            const foot=person.rideFeet[soleIndex];
+            // The kick comes forward alongside the deck, travels backwards
+            // during stance, then clears the surface on its return.
+            const stroke=clamp((u-.2)*kickLength/size,-.06,.57);
+            const z=bike?-.12:rest*-.02+(1-rest)*(-.21+stroke);
+            m.localToWorld(groundFoot.set(stance*(bike?.235:.16),.03,z));
+            // During the loaded part of a kick the ground owns the shoe.
+            // Release on a turn that takes the foot out of reach or on coast.
+            if(!bike&&pushing&&u>=.2&&u<=liftAt){
+                if(!anchored||kickAnchor.distanceToSquared(groundFoot)>.12*size*size)
+                    kickAnchor.copy(groundFoot);
+                anchored=true;
+                groundFoot.copy(kickAnchor);
+            }else anchored=false;
+            groundFoot.y=support(groundFoot.x,groundFoot.z)+foot.sole*scale;
+            const hip=j[stance<0?'thighl':'thighr'].getWorldPosition(goal);
+            const flat=(hip.x-groundFoot.x)**2+(hip.z-groundFoot.z)**2;
+            const vertical=Math.sqrt(Math.max(0,(foot.length*scale*.99)**2-flat));
+            const lower=clamp(hip.y-groundFoot.y-vertical,0,.29*size);
+            setLift(m.position.y+height-probe.y-lower*weight/(scale*Math.cos(pitch)*Math.cos(lean)));
+        }
+        for(let i=0;i<2;i++){
+            const sign=i?1:-1,side=i?'r':'l',foot=j['foot'+side],fit=person.rideFeet[i];
+            const shoe=i?parts.shoeR:parts.shoeL;
+            const grounded=sign===stance?weight:0;
+            if(bike&&shoe){
+                m.worldToLocal(shoe.getWorldPosition(goal));
+                goal.y+=fit.sole*scale/size;
+                goal.z+=.098;
+            }else if(bike){
                 goal.set(sign*.135,.382-sign*.163*Math.sin(phase),-.214-sign*.163*Math.cos(phase));
             }else{
-                goal.set(sign*.026,kind.deck+.073,sign*.109);
+                goal.set(sign*.026,kind.deck+fit.sole*scale/size,sign===stance?.109:-.109);
+                if(sign===stance&&reach){
+                    goal.x+=sign*.13*reach;
+                    goal.z+=reach*(-.30+.51*Math.sin(u*Math.PI)*Math.sin(u*Math.PI));
+                    goal.y+=.09*reach*smooth(u,.55,.76)*(1-smooth(u,.76,1));
+                }
             }
             m.localToWorld(goal);
+            if(grounded)goal.lerp(groundFoot,grounded);
             pole.set(sign*.11,0,-1).applyQuaternion(resident.quaternion);
             fitLimb(j['thigh'+side],j['shin'+side],foot,goal.sub(foot.getWorldPosition(probe)),pole);
+            footQ.copy(resident.quaternion);
+            if(grounded)footQ.slerp(rotation.setFromAxisAngle(up,resident.rotation.y),grounded);
+            foot.quaternion.copy(foot.parent.getWorldQuaternion(parentRotation).invert()).multiply(footQ).multiply(fit.neutral);
         }
-        const weight=boarding.blend(frameDt);
-        const sideOffset=boarding.state?1-THREE.MathUtils.smoothstep(boarding.state.t,.06,.78):0;
-        m.position.x=sideOffset*.34*m.scale.x;
+        const handWeight=boarding.blend(dt);
+        const sideOffset=boarding.state?1-smooth(boarding.state.t,.06,.78):0;
+        m.position.x=-stance*sideOffset*.34*m.scale.x;
         for(const side of ['l','r']){
             const sign=side==='l'?-1:1;
-            if(bike)goal.set(sign*.249,.845,-.754);
-            else goal.set(sign*.172,1.129,-.380);
-            m.localToWorld(goal);
+            const grip=sign<0?parts.gripL:parts.gripR;
+            if(grip){
+                grip.getWorldPosition(goal);
+                gripAxis.set(1,0,0).transformDirection(grip.matrixWorld);
+            }else{
+                // Older cached GLB files have the bars baked into the frame.
+                if(bike)goal.set(sign*.249,.845,-.754);
+                else goal.set(sign*.172,1.129,-.380);
+                m.localToWorld(goal);
+                gripAxis.set(-sign,0,bike?-.10:0).transformDirection(m.matrixWorld);
+            }
             pole.set(sign*.48,-1,.45).applyQuaternion(resident.quaternion);
-            gripAxis.set(-sign,0,bike?-.10:0).transformDirection(m.matrixWorld);
             approach.set(0,bike?-.87:-.71,-1).transformDirection(m.matrixWorld);
             if(person.grip){
-                person.grip[side].reach(goal,gripAxis,approach,pole,weight);
-                person.grip[side].close(weight);
+                person.grip[side].reach(goal,gripAxis,approach,pole,handWeight);
+                person.grip[side].close(handWeight);
             }
         }
-    }
-    function spin(parts,meters,pedaling,kind){
-        if(!parts?.front||!parts.rear)return 0;
-        parts.front.rotation.x+=meters/kind.radius;
-        parts.rear.rotation.x+=meters/kind.radius;
-        if(!parts.crank)return 0;
-        // One turn of the crank per 4.6 m. Freewheeling leaves the pedals level relative to the frame.
-        if(pedaling)parts.crank.rotation.x=(parts.crank.rotation.x+meters*2*Math.PI/4.6)%(2*Math.PI);
-        const phase=parts.crank.rotation.x;
-        parts.left.rotation.x=parts.right.rotation.x=-phase;
-        return phase;
     }
     function cancelTransfer(){
         const a=boarding.state;
@@ -214,9 +352,11 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
     }
     function mount(id){
         if(!state.owned[id])return;
+        const side=freeSide(id==='bike'?-1:1);
+        if(!side){message('Нужно свободное место сбоку.');return;}
         if(state.riding)dismount();
         else stop();
-        cancelTransfer();boarding.begin(id);
+        cancelTransfer();resetRidePose();stance=side;boarding.begin(id,false,side);
         lean=pitch=0;
         lastYaw=resident.rotation.y;
         lastX=resident.position.x;lastZ=resident.position.z;
@@ -227,7 +367,11 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
     function dismount(text,stepOff=false){
         if(!state.riding)return;
         const m=models[state.riding];
-        if(stepOff&&m?.userData.parts)boarding.begin(state.riding,true);
+        if(stepOff&&m?.userData.parts){
+            const side=freeSide(stance);
+            if(!side){message('Для схода нужно свободное место сбоку.');return;}
+            boarding.begin(state.riding,true,side);
+        }
         else{
             if(boarding.state?.kind!=='cab')boarding.cancel();
             if(m)m.visible=false;
@@ -243,65 +387,71 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         if(!earth.pay(kind.price)){message('Покупка не сохранилась.');return false;}
         state.owned[id]=true;save();return true;
     }
-    // Кнопки в «Транспорте» и кнопка «Слезть» над джойстиком.
-    const bar=document.createElement('div');bar.id='ride-bar';bar.hidden=true;
-    bar.innerHTML='<span></span><button type="button" id="ride-brake" aria-label="Тормоз" title="Тормоз (пробел)">Тормоз</button><button type="button" id="ride-exit">Слезть</button>';
-    document.body.append(bar);
-    const brake=bar.querySelector('#ride-brake');
-    bar.querySelector('#ride-exit').onclick=()=>dismount('',true);
     let brakePointer=null,space=false;
     function releaseBrake(){
         brakePointer=null;space=false;
         brake.classList.remove('held');
     }
-    brake.onpointerdown=e=>{
-        if(brakePointer!==null||e.button!==0)return;
-        e.preventDefault();
-        brakePointer=e.pointerId;
-        brake.setPointerCapture(e.pointerId);
-        brake.classList.add('held');
-    };
-    brake.onpointerup=brake.onpointercancel=brake.onlostpointercapture=e=>{
-        if(e.pointerId!==brakePointer)return;
-        brakePointer=null;
-        brake.classList.toggle('held',space);
-    };
-    addEventListener('keydown',e=>{
-        if(!state.riding||e.code!=='Space'||e.target.closest?.('input,textarea,[contenteditable],button:not(#ride-brake)'))return;
-        e.preventDefault();space=true;brake.classList.add('held');
-    });
-    addEventListener('keyup',e=>{
-        if(e.code!=='Space')return;
-        space=false;brake.classList.toggle('held',brakePointer!==null);
-    });
-    addEventListener('blur',releaseBrake);
-    document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseBrake();});
-    const css=document.createElement('style');
-    css.textContent=`#ride-bar{position:fixed;z-index:11;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:10px;
-      padding:6px 8px 6px 14px;border-radius:999px;background:var(--ui-paper,#fbf7ee);border:1px solid var(--ui-line,#ddd3bd);box-shadow:0 3px 10px #0003;
-      font:700 14px var(--ui-font,system-ui);color:var(--ui-ink,#2a2a22)}
-    #ride-bar[hidden]{display:none}
-    #ride-bar button{border:0;border-radius:999px;padding:6px 12px;background:#efe7d4;font:inherit;cursor:pointer;min-height:42px}
-    #ride-bar #ride-brake{touch-action:none;user-select:none;background:#365c45;color:#fff}
-    #ride-bar #ride-brake.held{background:#923c27}
-    @media(max-width:540px){#ride-bar{gap:5px;padding:4px}#ride-bar span{display:none}}
-    @media(max-width:340px){#ride-bar button{padding-inline:7px}}`;
-    document.head.append(css);
-    document.addEventListener('click',e=>{
-        const b=e.target.closest?.('[data-ride]');if(!b)return;
-        const id=b.dataset.ride;if(!rideKinds[id])return;
-        if(state.riding===id){dismount('',true);refresh();return;}
-        const run=()=>{
-            if(!buy(id)){refresh();return;}
-            closeCatalog?.();document.activeElement?.blur?.();mount(id);
+    let bar,brake;
+    if(!guest){
+        muscles();
+        addEventListener('skill-levelup',e=>{if(e.detail?.id==='sport'){muscles();message('💪 Мышцы окрепли! «Спорт» — уровень '+e.detail.level+'.');}});
+        // Кнопки в «Транспорте» и кнопка «Слезть» над джойстиком.
+        bar=document.createElement('div');bar.id='ride-bar';bar.hidden=true;
+        bar.innerHTML='<span></span><button type="button" id="ride-brake" aria-label="Тормоз" title="Тормоз (пробел)">Тормоз</button><button type="button" id="ride-exit">Слезть</button>';
+        document.body.append(bar);
+        brake=bar.querySelector('#ride-brake');
+        bar.querySelector('#ride-exit').onclick=()=>dismount('',true);
+        brake.onpointerdown=e=>{
+            if(brakePointer!==null||e.button!==0)return;
+            e.preventDefault();
+            brakePointer=e.pointerId;
+            brake.setPointerCapture(e.pointerId);
+            brake.classList.add('held');
         };
-        const kind=rideKinds[id];
-        if(!state.owned[id]&&globalThis.confirmItem&&earth.family.coins>=kind.price){
-            confirmItem({label:kind.name,image:'../ui/toys/'+id+'.webp',detail:'У тебя ₵ '+earth.family.coins,
-                model:async()=>{const preview=prepare((await asset(id)).scene.clone(),kind);preview.rotation.set(0,Math.PI-.67,0);return preview;},
-                action:'Купить · ₵ '+kind.price,run});
-        }else run();
-    });
+        brake.onpointerup=brake.onpointercancel=brake.onlostpointercapture=e=>{
+            if(e.pointerId!==brakePointer)return;
+            brakePointer=null;
+            brake.classList.toggle('held',space);
+        };
+        addEventListener('keydown',e=>{
+            if(!state.riding||e.code!=='Space'||e.target.closest?.('input,textarea,[contenteditable],button:not(#ride-brake)'))return;
+            e.preventDefault();space=true;brake.classList.add('held');
+        });
+        addEventListener('keyup',e=>{
+            if(e.code!=='Space')return;
+            space=false;brake.classList.toggle('held',brakePointer!==null);
+        });
+        addEventListener('blur',releaseBrake);
+        document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseBrake();});
+        const css=document.createElement('style');
+        css.textContent=`#ride-bar{position:fixed;z-index:11;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:10px;
+          padding:6px 8px 6px 14px;border-radius:999px;background:var(--ui-paper,#fbf7ee);border:1px solid var(--ui-line,#ddd3bd);box-shadow:0 3px 10px #0003;
+          font:700 14px var(--ui-font,system-ui);color:var(--ui-ink,#2a2a22)}
+        #ride-bar[hidden]{display:none}
+        #ride-bar button{border:0;border-radius:999px;padding:6px 12px;background:#efe7d4;font:inherit;cursor:pointer;min-height:42px}
+        #ride-bar #ride-brake{touch-action:none;user-select:none;background:#365c45;color:#fff}
+        #ride-bar #ride-brake.held{background:#923c27}
+        @media(max-width:540px){#ride-bar{gap:5px;padding:4px}#ride-bar span{display:none}}
+        @media(max-width:340px){#ride-bar button{padding-inline:7px}}`;
+        document.head.append(css);
+        document.addEventListener('click',e=>{
+            const b=e.target.closest?.('[data-ride]');if(!b)return;
+            const id=b.dataset.ride;if(!rideKinds[id])return;
+            if(state.riding===id){dismount('',true);refresh();return;}
+            const run=()=>{
+                if(!buy(id)){refresh();return;}
+                closeCatalog?.();document.activeElement?.blur?.();mount(id);
+            };
+            const kind=rideKinds[id];
+            if(!state.owned[id]&&globalThis.confirmItem&&earth.family.coins>=kind.price){
+                confirmItem({label:kind.name,image:'../ui/toys/'+id+'.webp',detail:'У тебя ₵ '+earth.family.coins,
+                    model:async()=>{const preview=prepare((await asset(id)).scene.clone(),kind);preview.rotation.set(0,Math.PI-.67,0);return preview;},
+                    action:'Купить · ₵ '+kind.price,run});
+            }else run();
+        });
+        refresh();
+    }
     function refresh(){
         for(const b of document.querySelectorAll('[data-ride]')){
             const id=b.dataset.ride,kind=rideKinds[id],small=b.querySelector('small');
@@ -310,9 +460,12 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         bar.hidden=!state.riding;
         if(state.riding)bar.querySelector('span').textContent=(state.riding==='bike'?'🚲 ':'🛴 ')+rideKinds[state.riding].name;
     }
-    refresh();
-    if(state.riding)model(state.riding).visible=true;
-    return {
+    if(guest)state.riding=guest.kind;
+    if(state.riding){
+        stance=state.riding==='scooter'?1:-1;
+        model(state.riding).visible=true;
+    }
+    const controller={
         get riding(){return state.riding;},
         // Пока GLB не готов, поза остаётся стоячей. Не разгоняем скрытую
         // раму на спуске или от уже нажатого джойстика.
@@ -326,10 +479,15 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         },
         get road(){return roadName;},
         pose(){return models[state.riding]?.userData.parts?rideKinds[state.riding].pose:'idle';},
+        snapshot(){
+            const parts=models[state.riding]?.userData.parts;
+            if(!parts)return null;
+            return {kind:state.riding,pedaling:pushing,braking:this.braking,steer,phase:parts.crank?.rotation.x??kick};
+        },
         dismount,
         // Вызывается каждый кадр после выбора анимации.
-        update(dt,{busy,pace,support,pedaling,falling}){
-            if((uiTimer-=dt)<=0){uiTimer=.5;refresh();}
+        update(dt,{busy,pace=0,support,pedaling,falling,remoteSteer,remotePhase}){
+            if(!guest&&(uiTimer-=dt)<=0){uiTimer=.5;refresh();}
             if(!state.riding){
                 const a=boarding.state;
                 if(a?.leaving){
@@ -341,7 +499,7 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
                         boarding.blend(dt*(1+.35*hurry));
                         if(a.kind!=='cab'){
                             const frame=models[a.kind];
-                            frame.position.x=.34*frame.scale.x*THREE.MathUtils.smoothstep(a.t,.22,.94);
+                            frame.position.x=-a.side*.34*frame.scale.x*THREE.MathUtils.smoothstep(a.t,.22,.94);
                             if(!boarding.state)frame.visible=false;
                         }
                     }
@@ -351,16 +509,20 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
             if(busy){dismount(busy===true?'':busy);return;}
             const kind=rideKinds[state.riding],m=models[state.riding],p=resident.position;
             if(!m.userData.parts){lastX=p.x;lastZ=p.z;return;}
-            if((roadTimer-=dt)<=0){roadTimer=.25;roadName=surfaceAt(p.x,p.z);}
+            if(!guest&&(roadTimer-=dt)<=0){roadTimer=.25;roadName=surfaceAt(p.x,p.z);}
             road+=((rideSurface[roadName]??.6)-road)*Math.min(1,dt*3);
             // Опыт «Спорта»: каждые 60 м езды (на велосипеде больше, чем на самокате).
             const moved=Math.hypot(p.x-lastX,p.z-lastZ);lastX=p.x;lastZ=p.z;
-            if(moved<3){distance+=moved;if(distance>=60){distance-=60;globalThis.Skills?.addXp?.('sport',state.riding==='bike'?3:2);}}
+            if(!guest&&moved<3){distance+=moved;if(distance>=60){distance-=60;globalThis.Skills?.addXp?.('sport',state.riding==='bike'?3:2);}}
             const yaw=resident.rotation.y;
             const turn=yaw-lastYaw;
             lastYaw=yaw;
             const angularSpeed=Math.atan2(Math.sin(turn),Math.cos(turn))/Math.max(.001,dt);
-            const target=clamp(Math.atan(angularSpeed*pace/9.81),-kind.lean,kind.lean);
+            const speed=dt>0&&moved<3?moved/dt:0;
+            pushing=!!pedaling&&!falling&&!this.braking&&speed>.015;
+            balance(kind,dt,speed,falling,remotePhase);
+            const target=clamp(Math.atan(angularSpeed*pace/9.81),-kind.lean,kind.lean)-
+                (kind.seat?.11:.045)*stance*smooth(stand,0,1);
             lean+=(target-lean)*(-Math.expm1(-dt*7));
             // Size the bicycle frame to shorter legs. The same wheelbase and
             // radius must drive suspension, rotation and both contact pairs.
@@ -378,10 +540,38 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
             const offset=falling?0:clamp(axleHeight-p.y,-.12,.24);
             m.position.y=offset/(resident.scale.y*Math.cos(pitch));
             m.scale.setScalar(size/resident.scale.x);
-            const meters=moved<3?moved/(size*Math.cos(pitch)):0;
-            const phase=spin(m.userData.parts,meters,pedaling,kind);
+            const parts=m.userData.parts;
+            const desired=Math.atan((frontAxle-rearAxle)*angularSpeed/Math.max(.85,pace))*smooth(speed,.05,.8);
+            steer=Number.isFinite(remoteSteer)?clamp(remoteSteer,-.6,.6):
+                damp(steer,clamp(desired,-.48,.48),13,dt);
+            if(parts.steering)parts.steering.quaternion.setFromAxisAngle(parts.axis,steer);
+            spin(parts,kind,moved<3?moved/Math.cos(pitch):0,size,dt,falling,remotePhase);
             m.position.x=0;
-            ridingPose(m,kind,phase,dt);
+            ridingPose(m,kind,dt,support);
+        }
+    };
+    if(!guest){
+        controller.guest=(actor,kind)=>createRide(THREE,{person:actor,resident:actor.body,guest:{asset,kind}});
+        return controller;
+    }
+    // Визуальный двойник. До загрузки показываем стойку, без посадки в воздухе.
+    const kind=guest.kind;
+    return {
+        update(dt,pace,support,pose){
+            space=pose.braking;
+            const ready=!!models[kind]?.userData.parts;
+            person.life?.ride?.(ready?kind:null,resident.rotation.y,pace,pose.pedaling,space);
+            person.play(ready?rideKinds[kind].pose:'idle',24,dt,undefined,true);
+            if(ready)controller.update(dt,{pace,support,pedaling:pose.pedaling,
+                remoteSteer:pose.steer,remotePhase:pose.phase});
+            else{lastX=resident.position.x;lastZ=resident.position.z;lastYaw=resident.rotation.y;}
+        },
+        dispose(){
+            if(models[kind])resident.remove(models[kind]);
+            delete models[kind];
+            setLift(0);
+            resident.rotation.x=resident.rotation.z=0;
+            person.life?.ride?.(null,resident.rotation.y,0,false,false);
         }
     };
 }

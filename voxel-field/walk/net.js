@@ -11,7 +11,7 @@
 const NET_URL='https://wvbqkedzsijveyhuldqp.supabase.co';
 const NET_KEY='sb_publishable_6G_lLbkUOuX2kiDDNb3mtg_4_0bcFxn';
 
-function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,names,look}){
+function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,names,look,ride}){
     const params=new URLSearchParams(location.search);
     if(params.get('online')==='0'||typeof supabase==='undefined')return {update(){},people:[],friendIds:new Set()};
     const room=(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
@@ -47,6 +47,30 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     }
     // Names come from other players' games, so keep only plain short text.
     const safeName=text=>String(text||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16)||'Гость';
+    // Добавка к pos, только во время поездки. Тип, усилие/тормоз, руль
+    // в миллирадианах, доля оборота в 1/1024. Никаких путей к файлам из сети.
+    const turn=2*Math.PI;
+    function packRide(s){
+        const type=s?.kind==='bike'?1:s?.kind==='scooter'?2:0;
+        if(!type)return;
+        const steer=Math.round(Math.max(-1.57,Math.min(1.57,s.steer||0))*1000);
+        const phase=Math.round((s.phase||0)*1024/turn)&1023;
+        return [type,s.braking?2:s.pedaling?1:0,steer,phase];
+    }
+    function unpackRide(v){
+        if(!ride?.guest||!Array.isArray(v)||v.length!==4)return null;
+        const [type,mode,angle,step]=v;
+        if((type!==1&&type!==2)||!Number.isInteger(mode)||mode<0||mode>2||
+            !Number.isInteger(angle)||Math.abs(angle)>1570||!Number.isInteger(step)||step<0||step>=1024)return null;
+        return {kind:type===1?'bike':'scooter',pedaling:mode===1,braking:mode===2,steer:angle/1000,phase:step*turn/1024};
+    }
+    function releaseRide(o){
+        o.rider?.dispose();o.rider=null;o.pose=null;o.rideTime=0;
+    }
+    function releaseTag(o){
+        if(!o.tag)return;
+        scene.remove(o.tag);o.tag.material.map.dispose();o.tag.material.dispose();o.tag=null;
+    }
     function remote(msg){
         if(!msg||(names&&!Object.hasOwn(names,msg.model))||!Number.isFinite(msg.x)||!Number.isFinite(msg.z)||!Number.isFinite(msg.yaw))return;
         msg.name=safeName(msg.name);
@@ -67,37 +91,43 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
                     if(others.get(msg.id)!==o||o.loading!==token){scene.remove(actor.body);return;}
                     // Измерить ноги в исходной стойке, до первого кадра плавания или работы.
                     const gait=typeof createResidentGait==='function'?createResidentGait(actor,{support:floor,falling:false}):null;
+                    releaseRide(o);
                     if(o.actor)scene.remove(o.actor.body);
                     o.actor=actor;o.gait=gait;o.stepping=false;
                     if(!o.tag){o.tag=nameTag(o.name);scene.add(o.tag);}
                 }).catch(e=>console.warn('net resident',e));
             }
         }
-        if(o.tag&&o.name!==msg.name){scene.remove(o.tag);o.tag=nameTag(msg.name);scene.add(o.tag);}
+        if(o.tag&&o.name!==msg.name){releaseTag(o);o.tag=nameTag(msg.name);scene.add(o.tag);}
         o.canTalk=msg.social===1;
         o.uid=typeof msg.uid==='string'&&/^[0-9a-f-]{36}$/.test(msg.uid)?msg.uid:null;
         const now=performance.now(),interval=(now-o.seen)/1000,anim=msg.anim||'idle';
         // Высота из пакета относится к концу отрезка. Пол берём под каждым
         // шагом только если отправитель действительно стоит на этом полу.
-        o.grounded=(anim==='idle'||anim==='walk'||anim==='run')&&
+        const trip=unpackRide(msg.ride);
+        if(o.trip?.kind!==trip?.kind)releaseRide(o);
+        o.trip=trip;
+        o.grounded=(!!trip||anim==='idle'||anim==='walk'||anim==='run')&&
             (!Number.isFinite(msg.y)||Math.abs(msg.y-floor(msg.x,msg.z))<.065);
-        if(o.grounded){
+        if(o.grounded||trip){
             // При переносе по карте не проигрываем бег через весь район.
             if(Math.hypot(msg.x-o.tx,msg.z-o.tz)>3){
                 o.x=msg.x;o.z=msg.z;o.yaw=msg.yaw;
+                if(trip)releaseRide(o);
                 if(o.stepping){o.gait.reset();o.stepping=false;}
             }
             // Равномерно проходим отрезок за один период пакетов с небольшим
             // запасом на разброс времени. После паузы не тянем первый шаг.
             if(!o.period||interval>.3)o.period=.13;
             else o.period+=.2*(interval-o.period);
-            o.remaining=Math.max(.12,o.period+.024,Math.hypot(msg.x-o.x,msg.z-o.z)/5.5);
+            o.remaining=Math.max(.12,o.period+.024,Math.hypot(msg.x-o.x,msg.z-o.z)/(trip?14:5.5));
         }
         Object.assign(o,{tx:msg.x,tz:msg.z,ty:msg.y,tyaw:msg.yaw,anim,rate:msg.rate||24,seen:now,name:msg.name});
     }
     function drop(pid){
         const o=others.get(pid);if(!o)return;
-        if(o.actor)scene.remove(o.actor.body);if(o.tag)scene.remove(o.tag);
+        releaseRide(o);releaseTag(o);
+        if(o.actor)scene.remove(o.actor.body);
         others.delete(pid);paintBadge();
     }
 
@@ -194,7 +224,9 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         if(online&&now-lastSend>120){
             const s=self();
             const msg={id,social:1,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,uid:me||undefined,name:(typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names[s.model]||'Гость',fam:(typeof Family!=='undefined'&&Family.surname)||undefined};
-            const key=msg.x+','+msg.z+','+msg.yaw+','+msg.anim;
+            const transport=packRide(ride?.snapshot?.());
+            if(transport)msg.ride=transport;
+            const key=msg.x+','+msg.z+','+msg.yaw+','+msg.anim+','+(transport||'');
             if(key!==lastSent||now-lastSend>1500){
                 // Своя внешность уходит с каждым редким сообщением, чтобы её увидели и те, кто зашёл позже.
                 if(now-lastLook>3000){msg.look=(look&&look())||null;lastLook=now;}
@@ -205,7 +237,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             if(now-o.seen>8000){drop(pid);continue;}
             const x=o.x,z=o.z;
             let k=blend;
-            if(o.grounded){
+            if(o.grounded||o.trip){
                 k=o.remaining>0?Math.min(1,dt/o.remaining):1;
                 o.remaining=Math.max(0,o.remaining-dt);
             }
@@ -218,9 +250,36 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
                 Math.abs(ground-o.ty)<.08+.7*Math.hypot(o.tx-o.x,o.tz-o.z));
             const y=onFloor||!Number.isFinite(o.ty)?ground:o.ty;
             o.actor.body.position.set(o.x,y,o.z);o.actor.body.rotation.y=o.yaw;
+            const near=(viewer.x-o.x)**2+(viewer.z-o.z)**2<26*26;
+            if(o.trip){
+                if(o.stepping){o.gait.reset();o.stepping=false;}
+                if(!o.rider){
+                    o.actor.body.rotation.order='YXZ';
+                    o.rider=ride.guest(o.actor,o.trip.kind);
+                    o.pose={...o.trip};
+                    o.rideTime=0;
+                }
+                // Угол и ноги проходят ту же долю пути, что и герой.
+                // Циклическая фаза переходит через ноль без оборота назад.
+                const pose=o.pose,target=o.trip;
+                pose.pedaling=target.pedaling;pose.braking=target.braking;
+                pose.steer+=(target.steer-pose.steer)*k;
+                const angle=target.phase-pose.phase;
+                const delta=target.pedaling?(angle+turn)%turn:Math.atan2(Math.sin(angle),Math.cos(angle));
+                pose.phase=(pose.phase+delta*k+turn)%turn;
+                // Вдали оставляем плавное перемещение, реже решаем суставы.
+                o.rideTime+=dt;
+                if(near||o.rideTime>=.08){
+                    o.rider.update(o.rideTime,dt>0?Math.hypot(o.x-x,o.z-z)/dt:0,
+                        onFloor?floor:()=>y,pose);
+                    o.rideTime=0;
+                }
+                o.tag.position.set(o.x,y+2.15,o.z);
+                continue;
+            }
             // Вблизи согласуем шаг с реальным перемещением на экране.
             // Вдали не тратим время кадра на решение суставов обеих ног.
-            if(onFloor&&o.gait&&(viewer.x-o.x)**2+(viewer.z-o.z)**2<26*26){
+            if(onFloor&&o.gait&&near){
                 o.gait.update(dt,dt>0?Math.hypot(o.x-x,o.z-z)/dt:0);
                 o.stepping=true;
             }else{

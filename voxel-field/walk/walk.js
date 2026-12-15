@@ -71,7 +71,7 @@ function residentMotion(){
             }
             const speed=clamp(previous+change*dt,0,Math.max(previous-3*dt,ride.run*1.32));
             vx=Math.sin(yaw)*speed;vz=Math.cos(yaw)*speed;
-            return {vx,vz,speed};
+            return {vx,vz,speed,driving:!reversing&&pressure>=.04&&change>coast+.001};
         }
         if(remaining===null){
             // Manual steering changes heading immediately, while stride speed eases up.
@@ -1572,7 +1572,11 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
     globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
     // Велосипед и самокат (ride.js): купить в «Инструментах».
-    const ride=createRide(THREE,{resident,person,earth,field,stop:motionState.stop,message:t=>{hint.textContent=t;hint.hidden=!t;},closeCatalog:()=>garden.closeCatalog()});
+    const ride=createRide(THREE,{resident,person,earth,field,
+        canStand:(x,z)=>ground(x,z)>riverLevel&&collision.free(x,z,.22)&&
+            collision.clearInteraction(resident.position.x,resident.position.z,x,z)&&
+            Math.abs(floor(x,z)-resident.position.y)<.34,
+        stop:motionState.stop,message:t=>{hint.textContent=t;hint.hidden=!t;},closeCatalog:()=>garden.closeCatalog()});
     globalThis.walkRide=ride;
     const flowers=templates.has('wild_flowers')?createFlowerPicking(THREE,{mesh:templates.get('wild_flowers'),entries:groups.get('wild_flowers'),earth,acts,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react}):{tap:()=>false,update(){}};
@@ -1783,7 +1787,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         currentLevel=level;
     }
     let currentLevel=null;
-    const net=createNet(THREE,scene,{earth,cottage,furniture,floor,
+    const net=createNet(THREE,scene,{earth,cottage,furniture,floor,ride,
         loadResident:async(model,look)=>{const actor=await loadForestActor('resident',heights.resident,model,look);scene.add(actor.body);return actor;},
         look:()=>{const l=typeof PersonLook!=='undefined'&&PersonLook.mine();return l&&l.base===chosen?l:null;},
         names:ResidentChoice.names,
@@ -2238,6 +2242,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         stop(){stopInput();target=null;acts.closeMenu();acts.cancel();}
     });
     const gait=createResidentGait(person,body);
+    const fatigue=createFatigueRest(person);
     const stepStyle={tired:0,softness:0};
     const doorContact=createDoorContact(THREE,person,collision);
     globalThis.walkBody=body;
@@ -2388,6 +2393,12 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         resident.rotation.x=work?work.pitch*stance:0;
         resident.rotation.z=work?work.roll*stance:0;
         let onFoot=false;
+        const pushing=!!ride.riding&&!ride.braking&&!body.falling&&
+            (manualRide?movement.driving:!!target)&&measured>.015;
+        person.life?.ride?.(ride.riding,resident.rotation.y,pace,pushing,ride.braking);
+        const resting=fatigue.update(dt,globalThis.Mood?.energy,
+            !handsBusy&&!acts.busy&&!swimming&&!f&&!h&&!target&&!editing&&!social.open&&!ride.boarding.state&&
+            measured<.05&&!litter.picking&&!berries.picking&&!mushrooms.picking);
         if(work){
             work.entryYaw??=resident.rotation.y;
             const turn=work.yaw-work.entryYaw;
@@ -2401,21 +2412,26 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         else if(litter.picking)poseFieldPickup(person,litter.picking,dt,ground);
         else if(mushrooms.picking)poseFieldPickup(person,mushrooms.picking,dt,ground);
         else if(berries.picking)poseFieldPickup(person,berries.picking,dt,ground);
-        else if(landing)person.play('reel',24,dt);
-        else if(cast&&equip<1)person.play('equip',24,dt,equip);
-        else if(cast)person.play('fish',24,dt);
+        else if(landing)person.play('reel',24,dt,undefined,true);
+        else if(cast&&equip<1)person.play('equip',24,dt,equip,true);
+        else if(cast)person.play('fish',24,dt,undefined,true);
         else if(ride.riding&&swimming<.4&&!body.climbing)person.play(ride.pose(),24,dt,undefined,true);
         else if(swimming>.4)person.play(pace>.18?'swim':'tread',pace>.18?24*(.72+.2*pace):24,dt);
         else if(body.climbing)poseLedgeStep(person,dt,body.climbPhase);
-        else {onFoot=true;gait.update(dt,measured,stepStyle);}
+        else if(!resting){
+            onFoot=true;
+            const transfer=ride.boarding.state;
+            stepStyle.supportSide=transfer?.leaving?transfer.side:0;
+            gait.update(dt,measured,stepStyle);
+        }
         if(!onFoot)gait.reset();
         ride.update(dt,{
-            pace,support:body.support,falling:body.falling,pedaling:!ride.braking&&!!(f||h||target),
+            pace,support:body.support,falling:body.falling,pedaling:pushing,
             busy:swimming>.3?'Пришлось слезть: впереди вода.':!!(work||cast||acts.acting||body.climbing||litter.picking||berries.picking||mushrooms.picking)
         });
         if(person.life){
             if((lookTimer-=dt)<=0){lookTimer=.3;findLook(p);}
-            person.life.lookAt(lookFound&&!work&&!cast?lookPoint:null);
+            person.life.lookAt(lookFound&&!work&&!cast&&!acts.acting&&!resting?lookPoint:null);
             // Настроение в осанке (если есть модуль характера): усталый сутулится, радостный бодрее.
             const M=globalThis.Mood;
             if(M&&Number.isFinite(M.energy))person.life.mood=M.energy<15?-1:M.joy>75?.6:M.joy<25?-.6:0;
@@ -2477,6 +2493,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
                     hookFish.scale.setScalar(landing.species==='catfish'?.74:.60);
                 }
             }
+            aimWorkHead(person,float.position,THREE.MathUtils.smoothstep(equip,.65,1));
             const points=thread.geometry.attributes.position;
             for(let i=0;i<points.count;i++){
                 const t=i/(points.count-1);

@@ -269,7 +269,7 @@ const ElinaLook=(()=>{
                 if(e.mesh.geometry!==e.full)e.full.dispose();
             }
         }
-        return {apply,set,react,preview,update,dispose};
+        return {apply,set,react,preview,update,dispose,relax:motion.relax};
     }
     return {attach,referenceHeight};
 })();

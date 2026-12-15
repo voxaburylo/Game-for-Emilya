@@ -131,7 +131,7 @@ const AnimLayers=(()=>{
                 if(index!=null)lids.push({weights:mesh.morphTargetInfluences,index,value:0});
             }
         });
-        let recline=null,lidsHeld=false;
+        let recline=null,lidsHeld=false,sleeping=false;
         const arms=model==='elina'?[]:['l','r'].map(key=>({
             key,sign:key==='r'?1:-1,clavicle:joints['shoulder'+key],
             shoulder:joints['upperarm'+key],elbow:joints['lowerarm'+key],wrist:joints['hand'+key],
@@ -183,6 +183,51 @@ const AnimLayers=(()=>{
         // Считать в осях персонажа, чтобы порыв не разворачивался вместе с ним.
         const position=new THREE.Vector3(),last=new THREE.Vector3();
         let heading,airX=0,airZ=0,gust=0,side=0,back=0,trail=0,eyeX=0,eyeY=0;
+        // На велосипеде играет сидячий клип, на самокате — стойка. У обоих
+        // руки заняты и взгляд ориентируется по пути, независимо от камеры.
+        let road=null;
+        function ride(kind,yaw,speed,pushing,braking){
+            if(!kind){road=null;return;}
+            if(road?.kind!==kind){
+                road={kind,lastYaw:yaw,lastSpeed:speed,previous:null,climb:0,rest:0,
+                    trip:0,brakeTime:0,breath:0,aim:0,grade:0};
+                glance=emote=null;
+                fidget=0;release=1;wait=Math.max(wait,5);
+            }
+            road.yaw=yaw;road.speed=speed;road.pushing=pushing;road.braking=braking;
+        }
+        function watchRoad(dt){
+            const r=road;
+            const turn=r.yaw-r.lastYaw;
+            r.lastYaw=r.yaw;
+            const rate=dt>0?Math.atan2(Math.sin(turn),Math.cos(turn))/dt:0;
+            // Цель на 0,24 секунды дальше по дуге, без рывка при смене +π на −π.
+            r.aim=clamp(rate*.24,-.44,.44)*smooth(r.speed,.15,1.4);
+            if(!r.previous)r.previous=position.clone();
+            const distance=Math.hypot(position.x-r.previous.x,position.z-r.previous.z);
+            const slope=distance>.003&&distance<2?(position.y-r.previous.y)/distance:0;
+            r.previous.copy(position);
+            r.grade=damp(r.grade,clamp(slope,-.36,.36),12,dt);
+            r.breath+=dt*(1.68+.68*smooth(r.speed,1,5)+.96*smooth(r.grade,0,.2));
+            // One cue per climb. The lower release threshold tolerates uneven roads.
+            if(r.pushing&&r.speed>.5&&r.grade>(r.climb?.035:.08)){
+                if(r.climb<.42&&r.climb+dt>=.42)expression?.react('uphill');
+                r.climb+=dt;
+            }else{
+                if(r.climb>=.42&&!r.braking)expression?.react('exhale');
+                r.climb=0;
+            }
+            if(r.speed>1)r.trip+=dt;
+            r.rest=r.speed<.15?r.rest+dt:0;
+            r.brakeTime=Math.max(0,r.brakeTime-dt);
+            if(r.braking&&r.lastSpeed>3.5)r.brakeTime=.55;
+            if(r.rest>0){
+                if(r.brakeTime>0)expression?.react('brake');
+                else if(r.trip>2.5)expression?.react('relief');
+                r.trip=r.brakeTime=0;
+            }
+            r.lastSpeed=r.speed;
+        }
         function follow(dt,detail,calm,x,y){
             if(!detail){
                 if(parts)parts(dt,0,0,false,0,0,0);
@@ -279,8 +324,13 @@ const AnimLayers=(()=>{
             // Одноразовый сигнал. При отмене даже без последнего кадра подъёма
             // следующая поза возвращается к обычному взгляду.
             rest(amount){recline=amount;},
+            ride,
+            get riding(){return !!road;},
+            get sleeping(){return sleeping;},
             lookAt(point){target=point?(target||new THREE.Vector3()).copy(point):null;},
             emote(kind){
+                if(sleeping)return;
+                if(road){if(kind!=='stretch')expression?.react(kind);return;}
                 const e=EMOTES[kind];if(e)emote={...e,age:0};
                 if(e&&kind!=='stretch')expression?.react(kind);
             },
@@ -290,7 +340,7 @@ const AnimLayers=(()=>{
             apply(dt,still,moving,running=0,freeHands=null,action=moving?'walk':'idle'){
                 bones.forEach((b,i)=>saved[i].copy(b.quaternion));
                 t+=dt;
-                const calm=still+moving;
+                const calm=road?1:still+moving;
                 (scene.parent||scene).getWorldPosition(position);
                 const radius=mode==='ultra'?25:mode==='high'?18:mode==='eco'?6:12;
                 const detail=!observer||position.distanceToSquared(observer)<radius*radius;
@@ -298,6 +348,9 @@ const AnimLayers=(()=>{
                 mood=damp(mood,moodGoal,2.8,dt);
                 const sleep=recline??(action==='lie'?1:null);
                 recline=null;
+                sleeping=sleep!==null&&sleep>.15;
+                if(sleeping){emote=null;expression?.relax?.();}
+                if(road&&sleep===null)watchRoad(dt);
                 if(calm<.02||!detail||sleep!==null){
                     for(const arm of arms){arm.depth=null;arm.drag=0;}
                     if(sleep!==null)eyeX=eyeY=0;
@@ -320,7 +373,13 @@ const AnimLayers=(()=>{
                     return;
                 }
                 // Дыхание: в покое медленно и глубже, при ходьбе почти незаметно.
+                if(road){still=0;moving=0;freeHands=null;}
                 const breath=Math.sin(t*2*Math.PI/4.2+.13*Math.sin(t*.83));
+                if(road){
+                    const pulse=Math.sin(road.breath);
+                    turn(J('chest'),AX,-pulse*.75*D);
+                    turn(J('neck'),AX,pulse*.55*D);
+                }
                 turn(J('chest'),AX,-breath*1.3*D*still);
                 turn(J('spine'),AX,-breath*.5*D*still);
                 turn(J('neck'),AX,breath*.9*D*still);
@@ -331,16 +390,24 @@ const AnimLayers=(()=>{
                 turn(J('thighl'),AZ,-roll);turn(J('thighr'),AZ,-roll);
                 turn(J('spine'),AZ,-roll*.6);turn(J('chest'),AZ,-roll*.35);
                 // Настроение в осанке: грустный сутулится, бодрый держит грудь выше.
-                if(mood){turn(J('chest'),AX,-mood*4*D*calm);turn(J('neck'),AX,-mood*5*D*calm);}
+                if(mood&&!road){turn(J('chest'),AX,-mood*4*D*calm);turn(J('neck'),AX,-mood*5*D*calm);}
                 // Куда смотреть: цель рядом, иначе иногда оглядывается сам.
                 let yaw=0,pitch=0,w=0;
-                if(target){
+                if(road){
+                    yaw=road.aim;
+                    pitch=road.grade*.25;
+                    w=1;
+                }
+                // Остановившись, можно ненадолго перевести взгляд на знакомого.
+                if(target&&(!road||road.rest>.22&&road.rest<1.65)){
                     const head=J('head');
                     head.getWorldPosition(va);
                     scene.worldToLocal(vb.copy(target));scene.worldToLocal(va);
                     vb.sub(va);
                     const y=Math.atan2(vb.x,vb.z),p=Math.atan2(vb.y,Math.hypot(vb.x,vb.z));
-                    if(Math.abs(y)<105*D){yaw=Math.max(-70*D,Math.min(70*D,y));pitch=Math.max(-25*D,Math.min(30*D,p));w=still+moving*.6;}
+                    if(road&&Math.abs(y)<82*D){
+                        yaw=clamp(y,-.84,.84);pitch=clamp(p,-.32,.32);w=.62;
+                    }else if(!road&&Math.abs(y)<105*D){yaw=Math.max(-70*D,Math.min(70*D,y));pitch=Math.max(-25*D,Math.min(30*D,p));w=still+moving*.6;}
                 }
                 if(!w){
                     nextGlance-=dt*still;
@@ -360,6 +427,7 @@ const AnimLayers=(()=>{
                     turn(J('chest'),AY,lookYaw*.15*lookW);
                 }
                 if(freeHands)inverseScene.copy(frame).invert();
+                if(road)return;
                 swing(dt,still,moving,running,freeHands,breath);
                 idleHand(dt,still,action);
                 // Эмоция телом: плавно наклониться и вернуться.
@@ -381,5 +449,5 @@ const AnimLayers=(()=>{
     return {attach,environment,
         set hero(l){hero=l;},get hero(){return hero;},
         // Сначала настоящее движение (если есть клип), иначе лёгкий наклон корпуса.
-        emote(kind){if(!hero)return;if(!(hero.gesture&&hero.gesture(kind)))hero.emote(kind);}};
+        emote(kind){if(!hero||hero.sleeping)return;if(hero.riding||!hero.gesture?.(kind))hero.emote(kind);}};
 })();
