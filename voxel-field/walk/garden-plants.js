@@ -61,6 +61,11 @@ const fieldWind=(()=>{
 })();
 
 
+// Use the same revision for the button, the held item and the 2D map.
+function harvestImage(crop){
+    return 'models/harvest-'+crop+'.png'+(crop==='raspberry'?'?v=garden13':'');
+}
+
 // Keep Canvas and WebGL on the same germination clock and canopy footprint.
 // Old gardens stored only planted. New seeds have no visible shoot until covered.
 function gardenShoot(bed,growth,now=Date.now()) {
@@ -95,7 +100,7 @@ const shootShapes = {
 
 // All distances are in metres. One moving patch renders the individual meadow blades;
 // the crop meshes use the same instancing path regardless of the number of planted beds.
-function createGardenPlants(THREE, scene, world, ground, earth) {
+function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true) {
     const hardware = globalThis.navigator || {};
     const low = (hardware.deviceMemory || 8) <= 4 || (hardware.hardwareConcurrency || 8) <= 4;
     const reach = low ? 11 : 16;
@@ -111,10 +116,11 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
         n = Math.imul(n ^ (n >>> 13),1274126177);
         return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
     }
-    function buffer() {
-        const pos=[], rgb=[], indices=[];
+    function buffer(detailed=false) {
+        const pos=[], rgb=[], indices=[], uv=detailed?[]:null;
         return {
-            vertex(x,y,z,tint) {
+            vertex(x,y,z,tint,u=0,v=-1) {
+                if(uv)uv.push(u,v);
                 if (!colors.has(tint)) colors.set(tint,new THREE.Color(tint));
                 const {r,g,b}=colors.get(tint);
                 pos.push(x,y,z); rgb.push(r,g,b);
@@ -126,6 +132,7 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
                 const g=new THREE.BufferGeometry();
                 g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
                 g.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
+                if(uv)g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));
                 g.setIndex(indices); g.computeVertexNormals(); g.computeBoundingSphere();
                 return g;
             },
@@ -159,6 +166,117 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
             }
             last=strip;
         }
+    }
+
+    // One mesh per fruit stage. All four share the same canes and leaf
+    // positions, so harvesting removes the fruit without moving the branches.
+    function raspberryGeometry(stage) {
+        const g=buffer(),noise=hash;
+        const tau=Math.PI*2;
+        // A tapered, arching cane. Cross-sections stay horizontal.
+        function stem(x,y,z,a,h,reach,r,tint){
+            let prev;
+            for(const t of (h<0?[0,1]:[0,.44,.78,1])){
+                const dist=reach*t*(1.65-.65*t);
+                const row=[];
+                for(let k=0;k<4;k++){
+                    const phi=k*tau/4,w=r*(1-.74*t);
+                    row.push(g.vertex(x+dist*Math.cos(a)+w*Math.cos(phi),y+t*h,
+                        z+dist*Math.sin(a)+w*Math.sin(phi),t>.6?0x789338:tint));
+                }
+                if(prev)for(let k=0;k<4;k++)g.quad(prev[k],row[k],row[(k+1)%4],prev[(k+1)%4]);
+                prev=row;
+            }
+        }
+        // A crimped edge, pale central vein and a drooping tip on each leaflet.
+        function blade(x,y,z,a,l,w,dy,c,vein){
+            const dx=Math.cos(a),dz=Math.sin(a);
+            function v(t,side,k,color){
+                return g.vertex(x+dx*l*t-dz*w*side,y+dy*t+l*.25*Math.sin(t*Math.PI)+w*k,z+dz*l*t+dx*w*side,color);
+            }
+            const foot=v(0,0,0,0x375827);
+            let prev;
+            for(const [t,b] of [[.29,.88],[.51,1],[.72,.65]]){
+                const row=[v(t,-b,-.16,c),v(t,0,.12,vein),v(t,b,-.12,c)];
+                if(!prev){g.tri(foot,row[0],row[1]);g.tri(foot,row[1],row[2]);}
+                else for(let k=0;k<2;k++)g.quad(prev[k],row[k],row[k+1],prev[k+1]);
+                prev=row;
+            }
+            const tip=v(1,0,0,vein);
+            g.tri(prev[0],tip,prev[1]);g.tri(prev[1],tip,prev[2]);
+        }
+        function fruit(x,y,z,r,turn){
+            const ripe=stage===3;
+            if(stage===1){
+                // Small five-petalled flowers before the fruit sets.
+                const centre=g.vertex(x,y+.01,z,0xffba39);
+                for(let k=0;k<5;k++){
+                    const a=k*tau/5+turn;
+                    const v=(d,t)=>g.vertex(x+Math.cos(a+t)*r*d,y+d*.016,z+Math.sin(a+t)*r*d,0xfff5d9);
+                    g.quad(centre,v(.74,-.6),v(1.06,0),v(.74,.6));
+                }
+                return;
+            }
+            // Raised centres on a shared lattice suggest individual drupelets.
+            // Their darker seams stay readable without a separate ball per seed.
+            const seam=ripe?0x970d32:0x829737,blush=ripe?0xff3750:0xecda72;
+            const sides=7;
+            function v(a,w,h,c){
+                return g.vertex(x+r*w*Math.cos(a),y+r*h,z+r*w*Math.sin(a),c);
+            }
+            const bottom=v(0,0,-1.1,seam),top=v(0,0,.89,0x59802c);
+            let last;
+            for(let j=0;j<4;j++){
+                const ring=[],width=[.46,.81,.94,.71][j];
+                for(let i=0;i<sides;i++){
+                    const a=turn+(i+.28*(j%2))*tau/sides;
+                    ring.push(v(a,width,-.86+.51*j,j===3&&ripe?0xc62034:seam));
+                }
+                for(let i=0;i<sides;i++){
+                    const k=(i+1)%sides;
+                    if(!last)g.tri(bottom,ring[i],ring[k]);
+                    else{
+                        const a=turn+(i+.64)*tau/sides;
+                        const c=v(a,[0,.79,1,.98][j],-.53+.51*(j-1),
+                            ripe&&j===1?0xe31743:blush);
+                        g.tri(last[i],ring[i],c);g.tri(ring[i],ring[k],c);
+                        g.tri(ring[k],last[k],c);g.tri(last[k],last[i],c);
+                    }
+                    if(j===3){
+                        g.tri(ring[i],top,ring[k]);
+                        if(i%2===0)g.tri(top,ring[i],v(turn+(i+.43)*tau/sides,.92,.57,0x779a37));
+                    }
+                }
+                last=ring;
+            }
+        }
+        for(let i=0;i<6;i++){
+            const a=i*2.4,dx=Math.cos(a),dz=Math.sin(a);
+            const h=i===0?.91:.54+noise(i,21,3)*.25;
+            const extent=i===0?.06:.19+noise(i,13,2)*.14;
+            stem(0,0,0,a,h,extent,.014,0x724529);
+            for(let j=0;j<5;j++){
+                const t=.29+.175*j,d=extent*t*(1.65-.65*t);
+                const x=dx*d,y=h*t,z=dz*d;
+                const angle=a+j*2.4+noise(i,j,12)*.68;
+                const length=.128+.063*noise(i,j,17);
+                const c=[0x234727,0x2d5a29,0x346824,0x437b2c,0x578e33][j];
+                for(let k=-1;k<=1;k++){
+                    const l=length*(k===0?1:.74),tilt=.026*j-.087+.04*noise(i,j+k,18);
+                    blade(x,y,z,angle+k*.98,l,l*.376,tilt,c,j<2?0x679a43:0x8fbd51);
+                }
+            }
+            if(!stage)continue;
+            for(let j=0;j<2;j++){
+                const t=.77+.22*j,d=extent*t*(1.65-.65*t),x=d*dx,y=h*t,z=d*dz;
+                const angle=a+(j===0?-.59:.62),dist=.103+.025*noise(i,j,31);
+                const r=(stage===2?.036:.049)+noise(i,j,33)*.009;
+                const bx=x+dist*Math.cos(angle),bz=z+dist*Math.sin(angle);
+                stem(x,y,z,angle,-.054,dist,.006,0x79923b);
+                fruit(bx,y-.054-r*.75,bz,r,angle);
+            }
+        }
+        return g.finish();
     }
 
     function grassGeometry() {
@@ -302,6 +420,34 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
         }
         young[habit]=instanced(g.finish(),cropBudget);
     }
+    // Only the nearest fruiting canes need full geometry. Reuse the atlas for
+    // distant or very dense rows. Allocate a stage only on its first use.
+    const caneBudget=low?12:20,canes=[];
+    // Most distant vegetables share the atlas. Its sunflower has a baked-in
+    // white fringe, so dense and distant sunflower rows share a light mesh.
+    const vegBudget=low?20:32,vegetables=new Map();
+    function vegetableMesh(id,simpleSun){
+        const key=simpleSun?'sunflower-far':id,capacity=simpleSun?cropBudget:vegBudget;
+        if(vegetables.has(key))return vegetables.get(key);
+        const geo=vegetableShape(id,buffer(richLeaves),simpleSun);
+        const ripe=new THREE.InstancedBufferAttribute(new Float32Array(capacity),1);
+        geo.setAttribute('ripeness',ripe.setUsage(THREE.DynamicDrawUsage));
+        const mesh=instanced(geo,capacity);
+        // Only warm fruit, petals and seed heads change colour. The threshold
+        // is in linear space. Keep green foliage and the plant's root stable.
+        mesh.material.onBeforeCompile=shader=>{
+            fieldWind.bend(shader,'.093*max(position.y,0.)*max(position.y,0.)');
+            shader.vertexShader='attribute float ripeness;\n'+shader.vertexShader.replace(
+                '#include <color_vertex>',`#include <color_vertex>
+                float pigment=smoothstep(.035,.14,color.r-color.g);
+                float fresh=pigment*(1.-smoothstep(.53,.97,ripeness));
+                vColor.rgb=mix(vColor.rgb,vec3(.24,.44,.065)*(.38+.7*color.r),fresh);`);
+            if(richLeaves)vegetableSurface(shader);
+        };
+        mesh.material.customProgramCacheKey=()=>richLeaves?'vegetable-surface':'vegetables';
+        vegetables.set(key,mesh);growingMeshes.push(mesh);
+        return mesh;
+    }
     const views=new THREE.TextureLoader().load('models/garden-crop-stages.webp');
     views.colorSpace=THREE.SRGBColorSpace;
     const card=new THREE.PlaneGeometry(1,1,1,4);
@@ -330,10 +476,11 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
             if(cropRow<16. && heading<0. && col<3.)frameUv.x=1.-frameUv.x;
             vMapUv=(vec2(col+4.*mod(cropRow,2.),9.-floor(cropRow*.5))+frameUv*0.996+.002)/vec2(8.,10.);
             float size=length(instanceMatrix[0].xyz);
+            float height=length(instanceMatrix[1].xyz);
             vec2 right=normalize(vec2(eye.z,-eye.x)+vec2(.00001));
-            vec3 vertical=mix(vec3(0.,1.,0.),vec3(right.y,0.,-right.x),overhead);
+            vec3 vertical=normalize(mix(vec3(0.,1.,0.),vec3(right.y,0.,-right.x),overhead));
             vec3 worldPoint=root+size*(position.x*vec3(right.x,0.,right.y)
-                +(position.y+.5*(1.-overhead))*vertical+vec3(0.,.35*overhead,0.));
+                +(position.y+.5*(1.-overhead))*(height/size)*vertical+vec3(0.,.35*overhead,0.));
             worldPoint.xz+=airAt(root.xz)*.09*size*uv.y*uv.y;
             vec4 mvPosition=viewMatrix*vec4(worldPoint,1.);
             gl_Position=projectionMatrix*mvPosition;
@@ -395,29 +542,67 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
         nearby.sort((a,b)=>a[0]-b[0]);
         for(const mesh of growingMeshes)mesh.count=0;
         mature.count=0;
+        let detailed=0,vegCount=0;
         const now=Date.now();
         let n=0,germinating=false;
-        for(const [,bed] of nearby){
+        for(const [distance2,bed] of nearby){
             const cover=bed.covered===undefined?bed.planted:bed.covered;
             if(cover>0 && now-cover<4800)germinating=true;
-            const shoot=gardenShoot(bed,earth.growth(bed,now),now);
+            const age=earth.growth(bed,now),shoot=gardenShoot(bed,age,now);
             if(!shoot)continue;
-            const spec=gardenCrops[bed.crop],pictured=shoot.view!==undefined;
+            const spec=gardenCrops[bed.crop];
+            const bramble=bed.crop==='raspberry'&&distance2<121&&detailed<caneBudget;
+            if(bramble){
+                if(!canes[shoot.stage]){
+                    const cane=instanced(raspberryGeometry(shoot.stage),caneBudget);
+                    cane.material.emissive.setHex(0x0b1003);
+                    canes[shoot.stage]=cane;growingMeshes.push(cane);
+                }
+                detailed++;
+            }
+            const detailedVeg=!spec.regrows&&spec.view!==undefined&&shoot.stage>0&&
+                distance2<100&&vegCount<vegBudget;
+            const simpleSun=bed.crop==='sunflower'&&shoot.stage>0&&!detailedVeg;
+            const vegetable=detailedVeg||simpleSun;
+            const pictured=!bramble&&!vegetable&&shoot.view!==undefined;
             const levels=crops[bed.crop]||crops[spec.habit==='stalk'?'wheat':'lettuce'];
-            const mesh=pictured?mature:(shoot.stage===1&&young[spec.habit])||levels[shoot.stage];
-            // One seed, one crown. Leaves, roots, and wheat tillers share its origin.
-            pose.position.set(bed.x,ground(bed.x,bed.z)-Math.min(.022,.15*shoot.height),bed.z);
-            pose.rotation.set(0,6.28*hash(bed.x,bed.z,1),0);
-            pose.scale.setScalar(pictured?spec.size*shoot.scale:shoot.scale);
+            let mesh,radius=Math.max(.035,shoot.radius),size=shoot.scale;
+            let y=ground(bed.x,bed.z)-Math.min(.022,.15*shoot.height);
+            if(vegetable){
+                if(detailedVeg)vegCount++;
+                // Carry the root from the furrow floor towards the shoulders as
+                // the crown grows, without shearing a stalk along the trench.
+                const progress=THREE.MathUtils.smoothstep(age,.06,1);
+                size=.14+.86*progress;
+                radius=.5;
+                if(bed.crop==='carrot'){
+                    mesh=crops.carrot[shoot.stage];size*=1.4;
+                    y+=.029*progress;
+                }else{
+                    mesh=vegetableMesh(bed.crop,simpleSun);
+                    mesh.geometry.attributes.ripeness.setX(mesh.count,age);
+                    y-=Math.min(0,soilHeight(bed,bed.x,bed.z))*size;
+                }
+            }else{
+                mesh=bramble?canes[shoot.stage]:pictured?mature:(shoot.stage===1&&young[spec.habit])||levels[shoot.stage];
+                if(pictured||bramble)size*=spec.size;
+            }
+            pose.position.set(bed.x,y,bed.z);
+            const turn=hash(bed.x,bed.z,1);
+            pose.rotation.set(0,vegetable&&bed.crop==='sunflower'?(turn-.5)*1.2:6.28*turn,0);
+            // Stable differences within a row, even after saving and reloading.
+            const spread=.95+.1*hash(bed.x,bed.z,17);
+            pose.scale.set(size*spread,size*(.96+.08*hash(bed.x,bed.z,4)),size*spread);
             pose.updateMatrix();
             if(pictured)rows.setX(mesh.count,shoot.view);
-            else tiltGardenBase(pose.matrix.elements,ground,bed.x,bed.z,Math.max(.035,shoot.radius));
+            else tiltGardenBase(pose.matrix.elements,ground,bed.x,bed.z,radius);
             mesh.setMatrixAt(mesh.count++,pose.matrix);
             if(++n===cropBudget)break;
         }
         for(const mesh of growingMeshes){
             mesh.visible=mesh.count>0;if(mesh.visible)mesh.instanceMatrix.needsUpdate=true;
         }
+        for(const mesh of vegetables.values())if(mesh.visible)mesh.geometry.attributes.ripeness.needsUpdate=true;
         mature.visible=mature.count>0;
         if(mature.visible){rows.needsUpdate=true;mature.instanceMatrix.needsUpdate=true;}
         return germinating;
@@ -431,7 +616,7 @@ function createGardenPlants(THREE, scene, world, ground, earth) {
         produce.visible=carrying&&gardenCrops[work.crop].view!==undefined;
         if(produce.visible){
             if(!productImages.has(work.crop)){
-                const texture=new THREE.TextureLoader().load('models/harvest-'+work.crop+'.png');
+                const texture=new THREE.TextureLoader().load(harvestImage(work.crop));
                 texture.colorSpace=THREE.SRGBColorSpace;productImages.set(work.crop,texture);
             }
             produce.material.map=productImages.get(work.crop);joint.getWorldPosition(produce.position);

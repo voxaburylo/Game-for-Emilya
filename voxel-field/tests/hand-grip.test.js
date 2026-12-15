@@ -59,10 +59,15 @@ test('Книга, ручка лейки и катушка следуют за л
         context.poseResidentProp(a,prop,'book',1);
         for(const side of ['r','l'])assert.ok(local(side).distanceTo(v(side==='r'?.076:-.076,-.04,0))<.001);
     }
+    // The GLB is now mounted with its rear handle at the group origin.
+    const can=new THREE.Group(),metal=new THREE.Object3D();
+    can.add(metal);can.scale.setScalar(1.5);
+    metal.position.set(0,-.082,.173);
     for(let i=0;i<=24;i++){
         a.play('idle',24,.04);
-        context.poseResidentProp(a,prop,'can',1,i/24);
-        assert.ok(local('r').distanceTo(v(0,.061,-.166))<.001);
+        context.poseResidentProp(a,can,'can',1,i/24);
+        const hand=a.grip.r.point(v());
+        assert.ok(metal.worldToLocal(hand).distanceTo(v(0,.082,-.173))<.001);
     }
     a.body.rotation.y=0;
     for(let i=0;i<50;i++){

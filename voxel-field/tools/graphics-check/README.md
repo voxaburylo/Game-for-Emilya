@@ -116,3 +116,48 @@ python3 voxel-field/tools/graphics-check/capture.py /tmp/details-gl1 --device ph
 node voxel-field/tools/forest-normals.js
 python3 voxel-field/tools/rock-surface.py
 ```
+
+### Огород и лейка
+
+Для проверки используйте чистые профили Chromium с локальной тестовой грядкой.
+Сценарий загружает 19 посадок, переводит графику из Eco в Auto, меняет ракурс,
+запускает полив томата, нажимает на значок спелой малины и открывает рюкзак.
+Затем он переводит игровое время вперёд, проверяет высыхание и повторное
+созревание ягод. На телефоне проверяет также поворот экрана и возврат.
+Запросы за пределы локального сервера, API и WebSocket заблокированы.
+
+```sh
+python3 voxel-field/tools/graphics-check/garden.py /tmp/garden-old --baseline --root /path/to/old/voxel-field
+python3 voxel-field/tools/graphics-check/garden.py /tmp/garden
+python3 voxel-field/tools/graphics-check/garden.py /tmp/garden-gl1 --device phone2 --webgl1
+```
+
+Сравнивайте одноимённые PNG при совпадающих камере, режиме и размере буфера из JSON.
+На снимках скрыты панели, кроме значков урожая. Между снимками симуляция идёт
+с фиксированным шагом, отрисовка промежуточных кадров пропущена. Этот сценарий
+не измеряет FPS. Параметр `--baseline` отключает проверки нового вида и размера.
+
+### Рельеф, культуры и полив нескольких грядок
+
+`crop-views.py` создаёт компактное сохранение без массива высот, как в старой
+версии. На участке 17 видов культур, молодой томат и пустые грядки. Малину проверяет `garden.py`. Время
+посадки привязано к фиксированным часам игры. Сравнивайте одинаковые ракурсы
+с одинаковым буфером. Для сравнения с другой версией путь `--root` должен
+указывать на её каталог voxel-field.
+
+```sh
+views="patch fruit bloom vines earth leaf top orchard sun-far"
+python3 voxel-field/tools/graphics-check/crop-views.py /tmp/soil-old --root /path/to/old/voxel-field --views $views --rotate
+python3 voxel-field/tools/graphics-check/crop-views.py /tmp/soil-new --compare /tmp/soil-old --views $views --rotate
+python3 voxel-field/tools/graphics-check/garden.py /tmp/soil-care --care
+```
+
+В ракурсе `sun-far` камера остаётся у томата, а персонаж отходит от подсолнуха дальше 10 м.
+
+Сценарий `--care` открывает игровое меню у первой из трёх грядок. Нажимает
+«Полить весь огород», останавливает персонажа после первой грядки и даёт команду
+повторно. После полива проверяет «Оставить», закрытие, засыпку одной грядки
+и засыпку оставшихся с подтверждением. Количество грядок сверяется в игре и
+в локальной записи. Для старой версии используйте `--baseline --care`. Тогда
+проверка заканчивается после первого нажатия на засыпку, поскольку в ней ещё
+нет подтверждения. Интерфейс проверяется в одноразовом тестовом профиле.

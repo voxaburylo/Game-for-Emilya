@@ -100,6 +100,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     let areaSeeds=false,cell=null,lastSecond=-1,lastRevision=-1,refreshMarkers=0;
     const pins=new Map();
     let stopLayout;
+    let visibleBeds=[];
     function close(){
         stopLayout?.();stopLayout=null;
         panel.hidden=true;cell=null;areaSeeds=false;
@@ -111,6 +112,27 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         const b=document.createElement('button'),small=document.createElement('small');
         b.type='button';b.setAttribute('data-art',art);b.append(label);small.textContent=detail;b.append(small);
         b.disabled=disabled;b.onclick=()=>{close();fn();};list.append(b);return b;
+    }
+    function fillPlot(beds,point){
+        function fill(){
+            if(beds.some(b=>earth.bedAt(b.x,b.z)!==b))return announce('Огород изменился. Выбери грядку снова.');
+            if(!earth.fillBeds(beds))announce('Не удалось засыпать грядки. Посадки на месте.');
+        }
+        const planted=beds.filter(b=>b.crop);
+        if(!planted.length&&beds.length===1)return fill();
+        // row() closed the old menu and cleared cell. Keep this choice stable
+        // while the growth clock advances, even if another bed becomes ripe.
+        const previous=menuPoint;
+        title.textContent=beds.length>1?'Засыпать весь огород?':'Засыпать грядку?';
+        list.className='';list.replaceChildren();
+        const back=row('Оставить','Вернуться',planted.length?'harvest-'+planted[0].crop:'arrow',()=>{
+            open(point,{clientX:previous.x,clientY:previous.y});
+        });
+        const loss=planted.length?'Потеря посадок · '+planted.length:'Вернуть траву';
+        row('Да, засыпать',loss,'garden-soil',fill).classList.add('remove-crop');
+        panel.hidden=false;panel.scrollTop=0;
+        stopLayout=placeWalkPopup(panel,previous.x,previous.y);
+        back.focus({preventScroll:true});
     }
     function drawMenu(){
         const p=cell,bed=earth.bedAt(p.x,p.z);
@@ -130,18 +152,18 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         }
         if(bed?.crop){
             const crop=gardenCrops[bed.crop],seconds=Math.max(0,Math.ceil((bed.planted+cropSeconds(bed.crop)*1000-Date.now())/1000));
-            if(seconds===0&&bed.covered)row('Собрать урожай','3 с · +1 в запасы · +5 опыта','confirm',()=>garden.startAt(p,'harvest'));
+            if(seconds===0&&bed.covered)row('Собрать урожай','3 с · +1 в запасы · +5 опыта','harvest-'+bed.crop,()=>garden.startAt(p,'harvest'));
             else{
-                row('Растёт',seconds+' с до сбора','garden-seedling',()=>{},true);
+                row('Растёт',seconds+' с до сбора','harvest-'+bed.crop,()=>{},true);
                 // Полив ускоряет рост (earth.water); житель подходит с лейкой (object-acts.js).
                 if(bed.covered){
                     const wait=Math.ceil(earth.waterWait(bed)/1000);
-                    row(wait?'Полито 💧':'Полить 💧',wait?'Снова полить через '+wait+' с':'Вырастет быстрее','garden-seedling',
+                    row(wait?'Полито':'Полить',wait?'Через '+wait+' с':'Вырастет быстрее','garden-watering-can',
                         ()=>globalThis.objectActs?globalThis.objectActs.water([bed]):earth.water(bed.x,bed.z),!!wait);
                     const dry=[];const seen=new Set([bed.x+','+bed.z]),queue=[bed];
                     while(queue.length){const b=queue.pop();if(b.crop&&b.covered&&earth.growth(b)<1&&!earth.waterWait(b))dry.push(b);
                         for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){const n=earth.bedAt(b.x+dx,b.z+dz),k=(b.x+dx)+','+(b.z+dz);if(n&&!seen.has(k)){seen.add(k);queue.push(n);}}}
-                    if(dry.length>1)row('Полить весь огород 💧',dry.length+' грядок','garden-seedling',()=>globalThis.objectActs?.water(dry));
+                    if(dry.length>1)row('Полить весь огород','Грядок · '+dry.length,'garden-watering-can',()=>globalThis.objectActs?.water(dry));
                 }
             }
         }else if(bed){
@@ -166,11 +188,14 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                     if(n&&!seen.has(key)){seen.add(key);queue.push(n);}
                 }
             }
-            const loss=c=>c.some(b=>b.crop)?' · посадки пропадут':'';
-            // Shown first, so they are not lost below the long list of seeds.
-            const fill=[row('Засыпать грядку','Вернуть траву'+loss([bed]),'cancel',()=>earth.fillBeds([bed]))];
-            if(plot.length>1)fill.push(row('Засыпать весь огород',plot.length+' клеток · вернуть траву'+loss(plot),'cancel',()=>earth.fillBeds(plot)));
-            list.prepend(...fill);
+            const fill=[row('Засыпать грядку',bed.crop?'Убрать растение':'Вернуть траву',
+                'garden-soil',()=>fillPlot([bed],p))];
+            if(plot.length>1)fill.push(row('Засыпать весь огород','Грядок · '+plot.length,
+                'garden-soil',()=>fillPlot(plot,p)));
+            // Care comes first on planted soil. Keep single empty-bed cleanup
+            // accessible above the long seed catalogue.
+            for(const button of fill)button.classList.add('remove-crop');
+            if(!bed.crop)list.prepend(...fill);
         }else if(!earth.landscapeAt(p.x,p.z)&&earth.workable(p.x,p.z)){
             if(!family.tools.spade)row('Купить лопату','В инструменты · ₵ '+handTools.spade.price,'garden-spade',()=>garden.showPage('tools'));
             else {
@@ -445,18 +470,33 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             refreshMarkers=time+1200;
             const nearest=[...earth.beds.values()].filter(b=>b.covered&&earth.growth(b)>=1&&Math.hypot(b.x-position.x,b.z-position.z)<40)
                 .sort((a,b)=>Math.hypot(a.x-position.x,a.z-position.z)-Math.hypot(b.x-position.x,b.z-position.z)).slice(0,8);
+            visibleBeds=nearest;
             const keep=new Set(nearest);
             for(const [b,el] of pins)if(!keep.has(b)){el.remove();pins.delete(b);}
             for(const b of nearest)if(!pins.has(b)){
-                const el=document.createElement('button');el.className='harvest-pin';const image=document.createElement('img');image.src='models/harvest-'+b.crop+'.png';image.alt='';
+                const el=document.createElement('button');el.className='harvest-pin';const image=document.createElement('img');image.src=harvestImage(b.crop);image.alt='';
                 el.append(image);
                 el.setAttribute('aria-label','Сбор урожая · '+gardenCrops[b.crop].name);
                 el.onclick=()=>{close();garden.startAt(b,'harvest');};find('harvest-pins').append(el);pins.set(b,el);
             }
         }
-        for(const [b,el] of pins){
-            const point=project(b);el.hidden=!point;
-            if(point){el.style.left=point.x+'px';el.style.top=point.y+'px';}
+        // A small fruit, but a full 42px touch target. At a distance the
+        // nearest bed keeps the shortcut. Each bed still has its own menu.
+        const placed=[];
+        // Keep nearby fruit off the resident's face, hand and watering can.
+        // Use the projected height so the clearance follows zoom and tilt.
+        const head=visibleBeds.length&&Number.isFinite(position.y)&&project(position,1.9);
+        const feet=head&&project(position,.1);
+        const clearance=feet?Math.max(14,Math.abs(feet.y-head.y)*.21):0;
+        for(const b of visibleBeds){
+            const el=pins.get(b),point=project(b);
+            const onHero=feet&&point&&Math.abs(point.x-head.x)<clearance+15&&
+                point.y>head.y&&point.y<feet.y+36;
+            el.hidden=!point||onHero||point.x<21||point.x>innerWidth-21||point.y<42||point.y>innerHeight||
+                placed.some(p=>Math.abs(p.x-point.x)<43&&Math.abs(p.y-point.y)<43);
+            if(el.hidden)continue;
+            placed.push(point);
+            el.style.left=point.x+'px';el.style.top=point.y+'px';
         }
         lastSecond=sec;lastRevision=earth.revision;
     }
