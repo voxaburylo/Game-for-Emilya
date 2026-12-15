@@ -1,7 +1,8 @@
 'use strict';
 const ResidentChoice=(()=>{
     const base=new URL('models/',document.currentScript.src);
-    const cast=[['resident','Алёна'],['mark','Марк'],['lina','Лина'],['ilya','Илья'],['elina','Элина']];
+    const cast=[['resident','Алёна'],['mark','Марк'],['lina','Лина'],['ilya','Илья'],['elina','Эмилия']];
+    const names=Object.freeze(Object.fromEntries(cast));
     // Карточки выбора: модели и готовые жители из редактора (look-0…), у каждого своя внешность.
     const presets=typeof PersonLook!=='undefined'?PersonLook.presets:[];
     const cards=[...cast.map(([id,name])=>({id,name,base:id})),...presets.map((p,i)=>({id:'look-'+i,name:p.name,base:p.base,look:p}))];
@@ -9,6 +10,7 @@ const ResidentChoice=(()=>{
     try{card=localStorage.getItem('riverside.hero.card')||'';}catch{}
     try{nick=localStorage.getItem('riverside.nick')||'';}catch{}
     try{const saved=localStorage.getItem('riverside.resident');if(cast.some(([id])=>id===saved))selected=saved;}catch{}
+    if(selected==='elina'&&typeof PersonLook!=='undefined'&&PersonLook.legacyGuest(nick))nick=names.elina;
     if(!cards.some(c=>c.id===card&&c.base===selected))card=selected;
     function lookPortrait(id){
         try{
@@ -17,7 +19,7 @@ const ResidentChoice=(()=>{
             const portrait=localStorage.getItem('riverside.look.portrait');
             if(portrait)return portrait;
             // Из аккаунта внешность может прийти без снимка из редактора.
-            if(id==='elina'&&look.costume==='rumi')return new URL('elina-rumi-portrait.jpg',base).href;
+            if(id==='elina'&&look.costume==='rumi')return new URL('elina-rumi-portrait.jpg?v=people5',base).href;
         }catch{}
         return null;
     }
@@ -46,8 +48,8 @@ const ResidentChoice=(()=>{
     }
     function cardPortrait(c){
         if(c.id===card){const own=lookPortrait(c.base);if(own)return own;}
-        if(c.look)return new URL(c.id+'.jpg',base);
-        return (typeof ResidentFace!=='undefined'&&ResidentFace.portrait(c.id))||new URL(c.id+'-portrait.jpg',base);
+        if(c.look)return new URL(c.id+'.jpg?v=people5',base);
+        return (typeof ResidentFace!=='undefined'&&ResidentFace.portrait(c.id))||new URL(c.id+'-portrait.jpg?v=people5',base);
     }
     // Жителя выбирают один раз: потом игра сразу пускает в мир. Сменить можно в меню.
     function remembered(){try{return localStorage.getItem('riverside.hero.chosen')==='1'&&cast.some(([id])=>id===selected)&&!!nick;}catch{return false;}}
@@ -137,5 +139,5 @@ const ResidentChoice=(()=>{
             dialog.close();dialog.remove();setTimeout(menuButtons);resolve(selected);
         };});
     }
-    return {choose,restore,portrait:lookPortrait,get card(){const c=cards.find(x=>x.id===card)||cards[0];return {name:c.name,portrait:String(cardPortrait(c))};},remembered,forget,set selected(id){if(cast.some(([k])=>k===id))selected=id;},get nick(){return nick;},setNick(n){nick=n;try{localStorage.setItem('riverside.nick',n);}catch{}},get selected(){return selected;},get index(){return cast.findIndex(([id])=>id===selected);}};
+    return {choose,restore,names,portrait:lookPortrait,get card(){const c=cards.find(x=>x.id===card)||cards[0];return {name:c.name,portrait:String(cardPortrait(c))};},remembered,forget,set selected(id){if(cast.some(([k])=>k===id))selected=id;},get nick(){return nick;},setNick(n){nick=n;try{localStorage.setItem('riverside.nick',n);}catch{}},get selected(){return selected;},get index(){return cast.findIndex(([id])=>id===selected);}};
 })();

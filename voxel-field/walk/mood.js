@@ -182,7 +182,7 @@ const Mood=(()=>{
         earth.family.coins+=coins;earth.touch();
         state.wishesDone++;state.wish=null;state.nextWishAt=now()+45000;
         setJoy(joy()+20);save();
-        react('smile');emote('happy');
+        react('laugh');emote('laugh');
         walkNotice('⭐ Желание исполнено: '+w.text.replace(/^Хочу /,''),'+₵ '+coins+' · радость +20');
     }
     function skipWish(){state.wish=null;state.nextWishAt=now()+1000;save();tick();}

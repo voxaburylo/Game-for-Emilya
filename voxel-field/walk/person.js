@@ -186,6 +186,11 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
             }
             g.morphAttributes.position=list;g.morphTargetsRelative=true;mesh.updateMorphTargets();
             if(mesh.material.map?.image===img)mesh.material=material;
+            // В сменных частях тела нет COLOR_0. Общий материал жителя
+            // умножает текстуру на цвет вершин, поэтому нужен белый множитель.
+            if(mesh.material.vertexColors&&!g.hasAttribute('color')){
+                g.setAttribute('color',new THREE.BufferAttribute(new Uint8Array(n*3).fill(255),3,true));
+            }
             worn.push(mesh);
         }
         // Гардероб игры: причёски, шапки, очки, одежда.
@@ -410,6 +415,16 @@ bool covers(vec3 p,vec4 g){
                     const top=[...acc.entries()].sort((a,b)=>b[1]-a[1]).slice(0,4),tot=top.reduce((s,e)=>s+e[1],0)||1;
                     top.forEach((e,q)=>{SI[i*4+q]=e[0];SW[i*4+q]=e[1]/tot;});
                 }
+                // У открытого платья бретели пересекали плечи. Даём ткани
+                // 4 мм припуска до разделения вершин по UV, сохраняя швы.
+                if(slug==='toigo_halter_dress_knee_length'){
+                    const shell=new THREE.BufferGeometry();
+                    shell.setAttribute('position',new THREE.BufferAttribute(P,3));
+                    shell.setIndex(new THREE.BufferAttribute(tris.map(v=>rv[v]),1));
+                    shell.computeVertexNormals();
+                    const normal=shell.attributes.normal.array;
+                    for(let i=0;i<P.length;i++)P[i]+=.004*normal[i];
+                }
                 // разворачиваем по вершинам с разной развёрткой
                 const nr=J.nr,g=new THREE.BufferGeometry(),pos=new Float32Array(nr*3),si=new Uint16Array(nr*4),sw=new Float32Array(nr*4),mt=M.map(()=>new Float32Array(nr*3));
                 for(let v=0;v<nr;v++){const i=rv[v];pos.set(P.subarray(i*3,i*3+3),v*3);si.set(SI.subarray(i*4,i*4+4),v*4);sw.set(SW.subarray(i*4,i*4+4),v*4);for(let t=0;t<M.length;t++)mt[t].set(M[t].subarray(i*3,i*3+3),v*3);}
@@ -487,8 +502,24 @@ bool covers(vec3 p,vec4 g){
             for(const [k,v] of Object.entries(state))setShape(k,v);
             dressVisibility();
         }
-        const person={id,root,holder,scene,mixer,clips,bones,meshes,skin,natural,material,names,dress,get outfit(){return dressSpec;},
-            set(name,v){state[name]=v;setShape(name,v);},
+        const expression=typeof residentExpressions==='function'?residentExpressions(scene,skin):null;
+        function dispose(){
+            mixer.stopAllAction();mixer.uncacheRoot(scene);
+            expression?.dispose();
+            // These are the editor's own cloned surfaces. Wardrobe textures
+            // and cached accessory packs can be shared with the next person.
+            const resources=new Set([material]);
+            for(const m of meshes){
+                resources.add(m.geometry);resources.add(m.skeleton);resources.add(m.material);
+            }
+            for(const resource of resources)resource.dispose();
+        }
+        const person={id,root,holder,scene,mixer,clips,bones,meshes,skin,natural,material,names,expression,dress,dispose,get outfit(){return dressSpec;},
+            set(name,v){
+                state[name]=v;
+                if(name==='smile'||name==='browLift')expression?.set(name,v);
+                else {setShape(name,v);expression?.refit();}
+            },
             get(name){return state[name]||0;},
             height(h){holder.scale.setScalar(h/natural);},
             skinTone(hex){const t=new THREE.Color(hex);u.uSkinGain.value.set(t.r/skinAvg.r,t.g/skinAvg.g,t.b/skinAvg.b);},

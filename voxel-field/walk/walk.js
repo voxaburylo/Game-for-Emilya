@@ -381,7 +381,7 @@ async function mapWalk(world,earth,poses) {
     const axeIcon=new Image();axeIcon.src='models/wood-axe.webp';
     const motion=new Image();motion.src='map-motion.webp';
     // Герой и животные используют разные строки общего листа. Отдельный
-    // лист Элины нужен только в резервном 2D-режиме и только при её выборе.
+    // лист Эмилии нужен только в резервном 2D-режиме и только при её выборе.
     const elina=ResidentChoice.selected==='elina';
     const mapIndex=elina?0:ResidentChoice.index;
     const elinaRows={0:0,1:1,2:2,40:3,41:4,42:5,43:6,56:7,57:8,64:9,68:10};
@@ -1769,7 +1769,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const net=createNet(THREE,scene,{earth,cottage,furniture,floor,
         loadResident:async(model,look)=>{const actor=await loadForestActor('resident',heights.resident,model,look);scene.add(actor.body);return actor;},
         look:()=>{const l=typeof PersonLook!=='undefined'&&PersonLook.mine();return l&&l.base===chosen?l:null;},
-        names:{resident:'Алёна',mark:'Марк',lina:'Лина',ilya:'Илья',elina:'Элина'},
+        names:ResidentChoice.names,
         self:()=>({x:resident.position.x,y:resident.position.y,z:resident.position.z,yaw:resident.rotation.y,anim:selfAnim,rate:selfRate,model:chosen})});
     // Семьи и дети (family.js): дети живут у кроватки, ходят по дому и сами выбирают, чем заняться.
     const family=typeof createFamily==='function'?createFamily(THREE,scene,{earth,floor,collision,heights,

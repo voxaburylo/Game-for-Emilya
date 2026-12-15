@@ -37,6 +37,12 @@ test('Лоб Ильи не пересекает пробор крупным пл
     assert.deepEqual(g.attributes.skinWeight.array,weights);
     for(let i=0;i<p.count;i++){
         const before=new THREE.Vector3().fromArray(original,i*3),after=new THREE.Vector3().fromBufferAttribute(p,i);
+        // The side-swept fringe now has its own motion. Keep the original
+        // 2.1 mm limit along the part and check the fringe separately below.
+        if(before.z>.113&&before.x<.047&&before.y<1.701&&before.y>1.56){
+            assert.ok(after.y>=before.y&&after.x<=before.x+.001);
+            continue;
+        }
         assert.ok(before.distanceTo(after)<.0021);
         if(before.y<1.67||before.x<0)assert.ok(before.equals(after));
     }
@@ -83,6 +89,46 @@ for(const id of ['resident','mark','lina','ilya']){
             }
             const rms=Math.sqrt(error)/patch.length;
             assert.ok(rms<.06&&maxError<.16,id+' '+side+' rms='+rms.toFixed(4)+' max='+maxError.toFixed(4));
+        }
+    });
+}
+
+for(const id of ['lina','ilya']){
+    test('Пряди не перекрывают радужки спереди и при небольшом повороте — '+id,async()=>{
+        const {scene}=await new THREE.GLTFLoader().loadAsync('models/'+id+'.glb');
+        let hair,skin;
+        scene.traverse(m=>{
+            if(!m.isSkinnedMesh)return;
+            const uv=m.geometry.attributes.uv;
+            if(uv.getX(0)>.5)return;
+            if(uv.getY(0)>.5)hair=m;else skin=m;
+        });
+        const g=hair.geometry,p=g.attributes.position,original=p.array.slice();
+        const weights=g.attributes.skinWeight.array.slice(),count=g.index.count;
+        const {position:face,uv}=skin.geometry.attributes;
+        let top=0,best=Infinity;
+        for(let i=0;i<uv.count;i++){
+            const d=(uv.getX(i)*2048-854)**2+(uv.getY(i)*2048-496)**2;
+            if(d<best){top=i;best=d;}
+        }
+        const x=Math.abs(face.getX(top)),y=face.getY(top),z=face.getZ(top);
+        const mm=x/28.3;
+        context.refineResident(scene,id);
+        assert.deepEqual(g.attributes.skinWeight.array,weights);
+        assert.equal(g.index.count,count);
+        const outer=new THREE.Mesh(g,new THREE.MeshBasicMaterial({side:THREE.DoubleSide}));
+        for(const side of [-1,1])for(const offset of [-4,0,4])for(const yaw of [-.24,0,.24]){
+            const origin=new THREE.Vector3(side*x+offset*mm,y-4*mm,z);
+            const ray=new THREE.Raycaster(origin,new THREE.Vector3(yaw,.03,1).normalize());
+            assert.equal(ray.intersectObject(outer).length,0,'Чёлка закрывает глаз');
+        }
+        // No card behind the temple or under the chin should move with the front locks.
+        for(let i=0;i<p.count;i++){
+            const before=new THREE.Vector3().fromArray(original,i*3);
+            const after=new THREE.Vector3().fromBufferAttribute(p,i);
+            const delta=before.distanceTo(after);
+            assert.ok(delta<(id==='ilya'?26:43)*mm);
+            if(before.z<z-.095||before.y<y-.113)assert.equal(delta,0);
         }
     });
 }

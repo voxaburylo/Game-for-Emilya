@@ -16,7 +16,7 @@ const context=vm.createContext({
     }
 });
 context.self=context;
-for(const file of ['gltf-loader.js','resident-surface.js','actors.js','anim-layers.js','ride.js']){
+for(const file of ['gltf-loader.js','resident-surface.js','emotions.js','resident-expression.js','actors.js','anim-layers.js','ride.js']){
     vm.runInContext(read(file).toString(),context,{filename:file});
 }
 // В Node нет декодера изображений браузера. Для проверки скелета достаточно пустой текстуры.
@@ -27,7 +27,7 @@ THREE.TextureLoader.prototype.load=function(url,ready){
 };
 let lastLoad;
 THREE.GLTFLoader.prototype.loadAsync=function(file){
-    const b=read(file);
+    const b=read(file.split('?')[0]);
     return lastLoad=this.parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),'');
 };
 

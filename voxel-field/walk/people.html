@@ -34,6 +34,7 @@ aside{background:var(--panel);border-left:1px solid var(--line);display:flex;fle
 .people button{flex:none;width:70px;border:2px solid transparent;background:none;color:var(--ink);padding:3px;border-radius:14px;cursor:pointer;scroll-snap-align:start;font:700 12.5px Nunito,sans-serif}
 .people button[aria-pressed=true]{border-color:var(--acc)}
 .people img,.people i{display:block;width:60px;height:60px;border-radius:50%;object-fit:cover;margin:0 auto 3px;background:var(--chip)}
+.people img{object-position:50% 18%}
 .people i{display:grid;place-items:center;font:900 22px Nunito;font-style:normal;color:var(--soft)}
 .name{display:flex;gap:8px;padding:10px 12px 0;align-items:center;flex:none}
 .name input{flex:1;font:800 18px Nunito,sans-serif;border:1px solid var(--line);border-radius:12px;padding:8px 12px;background:var(--bg);color:var(--ink);min-height:44px}
@@ -53,6 +54,16 @@ h3{font-size:15px;margin:14px 0 6px;font-weight:900}
 .chips{display:flex;flex-wrap:wrap;gap:6px}
 .chips button{border:1px solid var(--line);background:var(--bg);color:var(--ink);font:700 14px Nunito,sans-serif;padding:7px 11px;border-radius:12px;cursor:pointer;min-height:38px}
 .chips button[aria-pressed=true]{background:var(--acc2);border-color:var(--acc2);color:light-dark(#fff,#10201c)}
+.emotions{padding:0 0 8px;border-bottom:1px solid var(--line)}
+.emotions-head{display:flex;align-items:center;justify-content:space-between;gap:6px;height:36px;margin-bottom:4px}
+.emotions-head b{font-weight:900;font-size:15px}
+.emotions-head small{color:var(--soft);font-size:12.5px}
+.emotions-head button{background:none;border:0;padding:0 3px;min-height:36px;color:var(--acc2);font:800 14px Nunito,sans-serif;cursor:pointer}
+.emotions-list{display:grid;grid-template-columns:repeat(7,1fr);gap:5px}
+.emotions-list button{background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:13px;display:grid;place-items:center;cursor:pointer;min-height:44px;padding:0}
+.emotions-list button:hover{border-color:var(--acc2)}
+.emotions-list button[aria-pressed=true]{background:var(--acc2);border-color:var(--acc2);color:light-dark(#fff,#10201c)}
+.emotions-list svg{width:28px;height:28px}
 .costumes{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 .costumes button{display:flex;align-items:center;gap:8px;background:var(--panel);border:2px solid var(--line);color:var(--ink);padding:5px 9px 5px 5px;border-radius:15px;cursor:pointer;font:900 15px Nunito,sans-serif}
 .costumes img{flex:none;width:44px;height:48px;object-fit:cover;object-position:50% 80%;border-radius:9px;background:var(--chip)}
@@ -75,6 +86,30 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc2);outline-o
  #view{height:58vh}
  aside{border-left:0;border-top:1px solid var(--line);overflow:visible}
  #pane{overflow:visible}
+}
+/* Лицо остаётся в кадре, пока на телефоне прокручивают настройки. */
+.edit-face #view{min-height:0}
+@media(max-width:860px){
+ main.edit-face{display:block}
+ .edit-face #view{position:sticky;top:0;z-index:1;height:min(45vh,400px)}
+ .edit-face button,.edit-face input{scroll-margin-top:min(45vh,400px)}
+}
+@media(max-width:380px){
+ header{gap:8px;padding:8px 10px}
+ h1{font-size:18px}
+ .back{font-size:13px}
+ .done{flex:none;font-size:15px;padding:9px 13px}
+ .emotions-list{gap:2px}
+}
+@media(max-width:380px),(min-width:640px) and (max-width:700px){
+ .edit-face .viewtools button{font-size:13px;padding:6px}
+}
+@media(min-width:640px) and (max-height:540px) and (orientation:landscape){
+ main.edit-face{display:grid;grid-template-columns:minmax(0,1fr) clamp(320px,45%,400px);grid-template-rows:minmax(0,1fr);height:calc(100% - 65px)}
+ .edit-face #view{position:relative;height:100%}
+ .edit-face aside{overflow:auto}
+ .edit-face #pane{flex:none;overflow:visible}
+ .edit-face button,.edit-face input{scroll-margin-top:0}
 }
 @media(prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
 </style>
@@ -115,11 +150,13 @@ button:focus-visible,input:focus-visible{outline:3px solid var(--acc2);outline-o
 <script src="three.min.js"></script>
 <script src="render-quality.js?v=quarry21"></script>
 <script src="gltf-loader.js"></script>
-<script src="person-look.js?v=people4"></script>
-<script src="elina-look.js?v=res22"></script>
+<script src="person-look.js?v=emotions1"></script>
+<script src="emotions.js?v=emotions1"></script>
+<script src="resident-expression.js?v=emotions1"></script>
+<script src="elina-look.js?v=emotions1"></script>
 <script src="clothing.js"></script>
 <script src="wardrobe.js"></script>
-<script src="resident-surface.js?v=res22"></script><script src="person.js?v=people4"></script>
+<script src="resident-surface.js?v=emotions1"></script><script src="person.js?v=emotions1"></script>
 <script src="person-motion.js"></script>
 <script src="person-home.js"></script>
 <script src="person-acts.js"></script>
@@ -177,7 +214,7 @@ const PRESETS=[
  {name:'Олег',base:'ilya',height:1.76,shape:{weight:.8,face_fat:.5,nose_length:.4,brows:-.4},skin:'#efcfb2',hairStyle:4,hairColor:'#9a9aa0',cloth:'#7a8a9a',glasses:2},
  {name:'Ника',base:'resident',height:1.68,shape:{weight:.15,nose_tip:.3,mouth_corners:.6,cupid:.6},skin:'#8e5a38',hairStyle:16,hairColor:'#3a2418',cloth:'#e07a3a',makeup:{lip:.6,lipColor:'#c86048',blush:.5,blushColor:'#d8705a',shadow:.5,shadowColor:'#b08060'},outfit:{top:'toigo_keyhole_tank_top',bottom:'cortu_jeans_shorts',shoes:'toigo_ankle_boots_female',tint:{}}},
  {name:'Ваня',base:'mark',height:1.72,shape:{weight:-.6,muscle:-.3,nose_tip:.5,face_long:.4},skin:'#efcfb2',hairStyle:28,hairColor:'#d4672e',cloth:'#2f5d9e',hat:1,outfit:{suit:'male_worksuit01',shoes:'toigo_mj_cloth_shoes',tint:{}}},
- {name:'Элина',base:'elina',height:1.20}
+ {name:PersonLook.emiliaName,base:'elina',height:1.20}
 ];
 const GIRL={resident:true,lina:true,mark:false,ilya:false,elina:true};
 const EYES=['#395f85','#638fa5','#708587','#477366','#626b49','#896342','#613e2a','#392826'];
@@ -191,8 +228,7 @@ let person=null,motion=null,state=null,presetIndex=0,loadToken=0;
 const undoStack=[];
 async function applyAll(p,s,{wardrobe=true}={}){
  if(p.elina){p.height(s.height);p.elina.apply(s);return;}
- for(const n of p.names)p.set(n,0);
- for(const [k,v] of Object.entries(s.shape)){const def=Object.values(SL).flat().find(d=>d[0]===k);p.set(k,v*(def?.[7]||1));}
+ PersonLook.applyShape(p,s.shape);
  p.height(s.height);
  s.skin?p.skinTone(s.skin):p.resetSkin();
  p.hair(s.hairColor);p.cloth(s.cloth);
@@ -266,7 +302,7 @@ function renderTabs(){
 function slider([key,label,min,max,step,lo,hi,,who]){
  if(who==='girl'&&!GIRL[state.base])return '';
  const v=key==='height'?state.height:(state.shape[key]||0);
- const shown=key==='height'?v.toFixed(2).replace('.',',')+' м':'';
+ const shown=key==='height'?v.toFixed(2).replace('.',',')+' м':SL.expression.some(([k])=>k===key)?Math.round(v*100)+'%':'';
  return `<div class="row"><label for="s-${key}">${label}</label><input type="range" id="s-${key}" data-k="${key}" min="${min}" max="${max}" step="${step}" value="${v}" aria-valuetext="${shown||Math.round(v*100)}">
  <small><span>${lo}</span><span>${shown}</span><span>${hi}</span></small></div>`;
 }
@@ -287,13 +323,46 @@ function clothPane(){
 function costumes(){
  const items=[['dress','Платье','elina'],['rumi','Руми','elina-rumi']];
  return '<div class="costumes" role="group" aria-label="Наряд">'+items.map(([id,title,image])=>
-  `<button data-costume="${id}" aria-pressed="${person.costume===id}"><img src="models/${image}-portrait.jpg" alt="">${title}</button>`
+  `<button data-costume="${id}" aria-pressed="${person.costume===id}"><img src="models/${image}-portrait.jpg?v=people5" alt="">${title}</button>`
  ).join('')+'</div>';
+}
+// Примерка не входит в состояние образа и историю отмены.
+const expressions=[
+ ['neutral','Покой','M9 12v1m6-1v1M9 17h6'],
+ ['smile','Улыбка','M9 12v1m6-1v1M8 16q4 5 8 0'],
+ ['laugh','Смех','M7 12q1.5-3 3 0m4 0q1.5-3 3 0M7.5 15h9c-.9 5-8.1 5-9 0Z'],
+ ['open','Удивление','M6.5 9q1.5-2 3.5-1m4 0q2-1 3.5 1M9 11v1m6-1v1M10 17a2 2.5 0 1 0 4 0a2 2.5 0 1 0-4 0Z'],
+ ['sad','Грусть','M6.5 10q2 0 3.5-2m4 0q1.5 2 3.5 2M9 12v1m6-1v1M8.5 18q3.5-4 7 0'],
+ ['angry','Злость','M6.5 9l4 2m3 0 4-2M9 13v.2m6-.2v.2M9 17q3-2 6 0'],
+ ['wink','Подмигивание','M7 12q1.5-2.5 3 0m5-1v1M9 16q4 4 7-1']
+];
+const expression=()=>person?.elina||person?.expression;
+let preview='';
+function emotionPane(){
+ const buttons=expressions.map(([id,title,path])=>
+  `<button type="button" data-emotion="${id}" aria-pressed="false" title="${title}" aria-label="${title}">
+   <svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
+    <circle cx="12" cy="12" r="10"/><path d="${path}"/>
+   </svg></button>`).join('');
+ return `<div class="emotions">
+  <div class="emotions-head"><b id="emotion-label" aria-live="polite">Примерить эмоцию</b>
+   <small id="emotion-note">Без сохранения</small><button id="emotion-clear" type="button" hidden>Вернуть настройки</button></div>
+  <div class="emotions-list" role="group" aria-label="Примерить эмоцию">${buttons}</div>
+ </div><h3>Выражение лица в игре</h3>`+SL.expression.map(slider).join('');
+}
+function previewEmotion(kind){
+ preview=kind;
+ expression()?.preview(kind);
+ const label=$('#emotion-label');
+ if(!label)return;
+ label.textContent=expressions.find(([id])=>kind===id)?.[1]||'Примерить эмоцию';
+ $('#emotion-note').hidden=!!kind;
+ $('#emotion-clear').hidden=!kind;
+ for(const b of document.querySelectorAll('[data-emotion]'))b.setAttribute('aria-pressed',kind===b.dataset.emotion);
 }
 function elinaPane(){
  switch(tab){
   case 'body':return slider(['height','Рост',1.08,1.32,.01,'ниже','выше']);
-  case 'face':return slider(['smile','Улыбка',0,1,.02,'лёгкая','широкая'])+slider(['browLift','Брови',0,1,.02,'обычно','приподнять']);
   case 'eyes':return '<h3>Цвет глаз</h3>'+swatches('eyeColor',EYES,state.eyeColor,'Родной цвет');
   case 'skin':return '<h3>Цвет кожи</h3>'+swatches('skin',SKIN,state.skin,'Родной цвет');
   case 'hair':return '<h3>Цвет волос</h3>'+swatches('hairColor',HAIRC,state.hairColor,'Родной цвет');
@@ -307,9 +376,15 @@ function elinaPane(){
 }
 function renderPane(){
  const pane=$('#pane');
+ if(preview)previewEmotion('');
+ $('main').classList.toggle('edit-face',mode==='look'&&tab==='face');
  if(mode==='home'){renderActs();return;}
  let h='';
- if(state.base==='elina')h=elinaPane();
+ if(tab==='face'){
+  h=emotionPane();
+  if(!person.elina)h+='<h3>Форма лица</h3>'+SL.face.map(slider).join('');
+  pane.scrollTop=0;
+ }else if(state.base==='elina')h=elinaPane();
  else{
   if(SL[tab])h=SL[tab].map(slider).join('');
   if(tab==='skin')h=`<h3>Цвет кожи</h3>${swatches('skin',SKIN,state.skin,'Как у героя')}<p class="note">Оттенок меняется плавно, родинки и тени на коже остаются.</p>`;
@@ -329,6 +404,10 @@ function renderPane(){
   r.addEventListener('pointerdown',()=>snapshot());r.addEventListener('keydown',()=>snapshot(),{once:true});
   r.addEventListener('input',()=>{
    const v=+r.value;
+   if(SL.expression.some(([key])=>key===k)){
+    if(preview)previewEmotion('');
+    r.nextElementSibling.children[1].textContent=Math.round(v*100)+'%';
+   }
    r.setAttribute('aria-valuetext',k==='height'?v.toFixed(2).replace('.',',')+' м':Math.round(v*100)+'%');
    if(k==='height'){state.height=v;person?.height(v);r.nextElementSibling.children[1].textContent=v.toFixed(2).replace('.',',')+' м';if(person?.elina)aimCamera('body');}
    else if(k.startsWith('mk-')){state.makeup[k.slice(3)]=v;person?.makeup({...state.makeup});}
@@ -338,6 +417,11 @@ function renderPane(){
 }
 $('#pane').addEventListener('click',e=>{
  const b=e.target.closest('button');if(!b)return;
+ if(b.dataset.emotion||b.id==='emotion-clear'){
+  const kind=b.dataset.emotion;
+  previewEmotion(kind&&kind!==preview?kind:'');
+  return;
+ }
  if(b.dataset.costume&&state.base==='elina'){
   if(b.dataset.costume!==person.costume)loadPerson(PersonLook.clean({...state,costume:b.dataset.costume}),{remember:true});
   return;
@@ -367,8 +451,13 @@ function outfitClick(of,v){
   if(!o.suit&&!o.dress){const girl=!!GIRL[s.base];if(!o.top)o.top=girl?'toigo_basic_tucked_t-shirt':'elvs_crude_t-shirt_male';if(!o.bottom)o.bottom=girl?'punkduck_female_tight_jeans':'punkduck_male_classic_jeans';}
  });
 }
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&preview)previewEmotion('');});
 $('#tabs').addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;tab=b.id.slice(2);renderTabs();aimCamera();});
-$('#nick').addEventListener('input',e=>{state.name=e.target.value;});
+let editedName=null;
+$('#nick').addEventListener('input',e=>{
+ editedName=state.name=e.target.value;
+ if(state.base==='elina')state.customName=true;
+});
 $('#undo').onclick=async()=>{const prev=undoStack.pop();if(!prev)return;const s=JSON.parse(prev);if(s.base!==state.base||s.costume!==state.costume){
  if(!await loadPerson(s)){undoStack.push(prev);return;}
  presetIndex=PRESETS.findIndex(p=>p.base===s.base&&(s.base==='elina'||p.name===s.name));
@@ -378,7 +467,7 @@ $('#reset').onclick=()=>loadPerson(fresh(PRESETS[presetIndex]||PRESETS.find(p=>p
 const pick=a=>a[Math.floor(Math.random()*a.length)];
 $('#rand').onclick=()=>{
  snapshot();
- const s=fresh({name:state.name,base:state.base});const r=()=>Math.round((Math.random()*2-1)*.8*50)/50;
+ const s=fresh({name:state.name,base:state.base,customName:state.customName});const r=()=>Math.round((Math.random()*2-1)*.8*50)/50;
  if(s.base==='elina'){
   if(state.costume==='rumi')s.costume='rumi';
   s.height=Math.round((1.10+Math.random()*.20)*100)/100;
@@ -386,7 +475,7 @@ $('#rand').onclick=()=>{
   s.eyeColor=pick(EYES);s.skin=pick(SKIN);s.hairColor=pick(HAIRC.slice(0,10));s.cloth=pick(DRESS);s.trim=pick(CLOTH);
   state=s;applyAll(person,s);renderTabs();aimCamera();return;
  }
- for(const list of Object.values(SL))for(const d of list){if(d[0]==='height')continue;if(d[8]==='girl'&&!GIRL[s.base])continue;s.shape[d[0]]=r();}
+ for(const list of Object.values(SL))for(const d of list){if(d[0]==='height')continue;if(d[8]==='girl'&&!GIRL[s.base])continue;s.shape[d[0]]=d[2]===0?Math.max(0,r()):r();}
  s.shape.weight=Math.round((Math.random()*1.6-.6)*50)/50;
  s.height=Math.round(((GIRL[s.base]?1.58:1.68)+Math.random()*.2)*100)/100;
  s.skin=pick(SKIN);s.hairColor=pick(HAIRC.slice(0,10));s.hairStyle=Math.random()<.25?-1:Math.floor(Math.random()*36);s.cloth=pick(CLOTH);
@@ -400,7 +489,7 @@ $('#rand').onclick=()=>{
 
 // Готовые жители и их портреты.
 const people=$('#people');
-people.innerHTML=PRESETS.map((p,i)=>`<button aria-pressed="${i===0}" data-i="${i}">${p.base==='elina'?'<img src="models/elina-portrait.jpg" alt="">':`<i>${p.name[0]}</i>`}${p.name}</button>`).join('');
+people.innerHTML=PRESETS.map((p,i)=>`<button aria-pressed="${i===0}" data-i="${i}">${p.base==='elina'?'<img src="models/elina-portrait.jpg?v=people5" alt="">':`<i>${p.name[0]}</i>`}${p.name}</button>`).join('');
 people.addEventListener('click',async e=>{const b=e.target.closest('button');if(!b)return;
  if(!await loadPerson(fresh(PRESETS[+b.dataset.i]),{remember:true}))return;
  presetIndex=+b.dataset.i;
@@ -419,24 +508,19 @@ function portraitOf(){
   return o.toDataURL('image/jpeg',.85);
  }catch(e){console.warn(e);return null;}
 }
-async function portraits(){
- const r=new THREE.WebGLRenderer({antialias:true,alpha:true,preserveDrawingBuffer:true});
- enableLegacySkinning(THREE,r);r.setSize(120,120);
- const sc=new THREE.Scene();sc.add(new THREE.HemisphereLight('#fff','#776',1.3));const d=new THREE.DirectionalLight('#fff',1.4);d.position.set(1,2,3);sc.add(d);
- const cam=new THREE.PerspectiveCamera(26,1,.05,10);
- for(let i=0;i<PRESETS.length;i++){
-  if(PRESETS[i].base==='elina')continue; // Готовый портрет не требует второй модели.
-  try{
-   const s=fresh(PRESETS[i]);const p=await Person.create(s.base);await applyAll(p,s);
-   p.mixer.clipAction(p.clips.get('Idle')).play();p.mixer.update(.3);p.elina?.update(.3);sc.add(p.root);p.root.updateMatrixWorld(true);
-   const h=new THREE.Vector3();p.bones.head.getWorldPosition(h);h.y+=.06;cam.position.set(h.x+.12,h.y+.02,h.z+.62);cam.lookAt(h);
-   r.render(sc,cam);const img=new Image();img.alt='';img.src=r.domElement.toDataURL('image/png');
-   const b=people.children[i];b.querySelector('i')?.replaceWith(img);sc.remove(p.root);
-   p.root.traverse(o=>{if(o.isMesh){o.geometry.dispose();}});
-  }catch(e){console.warn(e);}
-  await new Promise(r=>setTimeout(r,60));
- }
- r.dispose();
+// У готовых карточек те же снимки, что и на экране выбора. Для их показа
+// не нужны вторая сцена WebGL и загрузка моделей, одежды и причёсок.
+function portraits(){
+ PRESETS.forEach((p,i)=>{
+  const placeholder=people.children[i].querySelector('i');
+  if(!placeholder)return;
+  const k=PersonLook.presets.findIndex(s=>s.base===p.base&&s.name===p.name);
+  const file=k<0?p.base+'-portrait':'look-'+k;
+  const img=new Image();
+  img.alt='';
+  img.onload=()=>placeholder.replaceWith(img);
+  img.src='models/'+file+'.jpg?v=people5';
+ });
 }
 
 // ---------- Камера ----------
@@ -499,8 +583,21 @@ $('#done').onclick=async()=>{
    localStorage.setItem('riverside.hero.card',state.base);
   }
  }catch{}
+ // Имя героя и ник игрока могут отличаться. При смене одежды сохраняем личный ник.
+ try{
+  const guest=localStorage.getItem('riverside.nick');
+  const updateNick=state.base!=='elina'||(!localStorage.getItem('riverside.account')&&
+      (!guest||editedName===state.name||PersonLook.legacyGuest(guest)));
+  const n=PersonLook.clean(state).name;
+  if(n&&updateNick)localStorage.setItem('riverside.nick',n);
+ }catch{}
  PersonLook.save(state);
- try{localStorage.setItem('riverside.resident',state.base);const n=(state.name||'').replace(/[\u0000-\u001f<>&"'`]/g,'').trim().slice(0,16);if(n)localStorage.setItem('riverside.nick',n);
+ try{
+  localStorage.setItem('riverside.resident',state.base);
+  // Сохранённая миниатюра должна показывать настройки, даже если открыта примерка.
+  const face=expression();
+  face?.preview('',true);
+  face?.update(0);
   const shot=portraitOf();if(shot)localStorage.setItem('riverside.look.portrait',shot);}catch{}
  try{sessionStorage.setItem('riverside.hero.edited',state.base);}catch{}
  location.href='./'+location.search;
@@ -563,7 +660,7 @@ const life=(()=>{
     const want=Math.atan2(d.x,d.z);let diff=((want-rot+Math.PI*3)%(Math.PI*2))-Math.PI;rot+=diff*Math.min(1,dt*9);}
   }
   person.mixer.update(job?.timeScale?dt*job.timeScale:dt);
-  person.elina?.update(dt);
+  expression()?.update(dt);
   boneList.forEach((b,i)=>baseQ[i].copy(b.quaternion));hipRest.copy(person.bones.hips.position);
   if(anchor){
    anchor.k=Math.min(1,anchor.k+dt/(anchor.lie?1.1:.7));const e=Motion.ease(anchor.k);
@@ -621,7 +718,7 @@ const Q=new URLSearchParams(location.search);
  if(Q.get('tab')){tab=Q.get('tab');renderTabs();aimCamera();}
  if(Q.get('act')){await setMode('home');life.go(Q.get('act'));}
  if(Q.get('cam')){const c=Q.get('cam').split(',').map(Number);setTimeout(()=>{Object.assign(want,{yaw:c[0],pitch:c[1],dist:c[2]});want.target.set(c[3],c[4],c[5]);},50);}
- if(!Q.get('noportraits'))setTimeout(portraits,800);
+ if(!Q.get('noportraits'))portraits();
  window.__studio={life,want,setMode,get person(){return person;},motion:()=>motion,aimCamera};
 })().catch(e=>{$('#loading').hidden=false;$('#loading').textContent='Не получилось загрузить жителя.';$('#done').disabled=true;console.error(e);});
 }

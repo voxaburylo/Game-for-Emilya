@@ -101,9 +101,9 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     const profile=find('hero-panel'),menu=find('life-menu'),summary=menu.querySelector('summary');
     const family=earth.family, format=n=>n.toLocaleString('ru-RU');
     const hero=ResidentChoice.selected;
-    const names={resident:'Алёна',mark:'Марк',lina:'Лина',ilya:'Илья',elina:'Элина'};
+    const heroName=ResidentChoice.names?.[hero]||hero;
     const heroCard=typeof ResidentChoice!=='undefined'&&ResidentChoice.card?.name&&ResidentChoice.card;
-    find('hero-name').textContent=heroCard?.name||names[hero];find('hero-face').src=heroCard?.portrait||(typeof ResidentChoice!=='undefined'&&ResidentChoice.portrait(hero))||(typeof ResidentFace!=='undefined'&&ResidentFace.portrait(hero))||'models/'+hero+'-portrait.jpg';
+    find('hero-name').textContent=heroCard?.name||heroName;find('hero-face').src=heroCard?.portrait||(typeof ResidentChoice!=='undefined'&&ResidentChoice.portrait(hero))||(typeof ResidentFace!=='undefined'&&ResidentFace.portrait(hero))||'models/'+hero+'-portrait.jpg?v=people5';
     let areaSeeds=false,cell=null,lastSecond=-1,lastRevision=-1,refreshMarkers=0;
     const pins=new Map(),shownPins=new Set();
     let stopLayout;
@@ -266,7 +266,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         find('pack-pin')?.focus();
     }
     const tiles=new Map();
-    find('satiety-hero').textContent=names[hero];
+    find('satiety-hero').textContent=heroName;
     function hidePantry(){
         globalThis.ModelView?.leaveHero();
         profile.hidden=true;toggle.setAttribute('aria-expanded','false');

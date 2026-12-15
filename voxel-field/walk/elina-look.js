@@ -1,5 +1,5 @@
 'use strict';
-// У Элины ткань, кожа и радужка хранятся в отдельных материалах GLB.
+// У Эмилии ткань, кожа и радужка хранятся в отдельных материалах GLB.
 // Управление одинаково в редакторе, игре и у сетевых копий героя.
 const ElinaLook=(()=>{
     const clamp=v=>Math.max(0,Math.min(1,v));
@@ -82,8 +82,82 @@ const ElinaLook=(()=>{
         g.setIndex(new THREE.BufferAttribute(v.filter(k=>!cut.has(root(k))),1));
         return g;
     }
+    // Ключи клипов содержат ровно четыре веса на каждую часть головы.
+    // Остальные движения задаём в локальной позе сетки, не меняя ни ширину
+    // дорожек AnimationMixer, ни индексы LOD. Смещения рассчитаны в мм.
+    function details(mesh){
+        const g=mesh.geometry,p=g.attributes.position,d=mesh.morphTargetDictionary;
+        const name=mesh.material.name,teeth=name==='Enamel and hoops';
+        if(!teeth&&name!=='Complexion'&&name!=='Porcelain')return;
+        const targets=g.morphAttributes.position,smile=targets[d.Smile];
+        const smooth=THREE.MathUtils.smoothstep;
+        const offsets=[],rows=[];
+        const frontBrow=(a,y,z)=>smooth(z,68,84)*Math.exp(-(((a-16)/14)**2+((y-1073)/11)**2));
+        for(let i=0;i<p.count;i++){
+            const x=p.getX(i)*1000,y=p.getY(i)*1000,z=p.getZ(i)*1000,a=Math.abs(x);
+            if(a>60||z<25||y>1106)continue;
+            const side=Math.sign(x),lip=smile.getY(i)*1000;
+            // Строка на каждую затронутую координату. В кадре берём только
+            // исходные позиции, чтобы смена эмоций не накапливала погрешность.
+            function row(axis,jaw,round=0,sad=0,frown=0,wink=0,wide=0){
+                if(Math.max(Math.abs(jaw),Math.abs(round),Math.abs(sad),Math.abs(frown),Math.abs(wink),Math.abs(wide))<.012)return;
+                const k=i*3+axis;
+                offsets.push(k);
+                rows.push(p.array[k],jaw*.001,round*.001,sad*.001,frown*.001,wink*.001,wide*.001);
+            }
+            if(teeth){
+                // Нижние зубы повторяют ход челюсти. Верхний ряд и серьги
+                // остаются неподвижны, у полости рта опускается только дно.
+                if(lip<0){row(1,-10.4);row(2,-1.7);}
+                else if(smile.getZ(i)===0&&y<992)row(1,-6*(1-smooth(y,983,992)));
+                continue;
+            }
+            if(y>1024){
+                const blink=targets[d[x>0?'Blink.L':'Blink.R']];
+                const wide=-.21*blink.getY(i)*1000;
+                // Внутренний край брови почти неподвижен в BrowLift.
+                // Для хмурого взгляда он идёт вниз и к переносице.
+                const brow=frontBrow(a,y,z);
+                const arch=targets[d.BrowLift].getY(i)*1000;
+                const inner=1-smooth(a,12,43);
+                row(0,0,0,-side*(.32*inner*arch+.65*brow),-side*(.44*inner*arch+1.8*brow));
+                row(1,0,0,arch*(2.48*inner-.61)+2.32*brow,arch*(.57-2.99*inner)-5.18*brow,-side*arch*.7,wide);
+                row(2,0,0,0,arch*.24*inner+.46*brow);
+                continue;
+            }
+            if(name!=='Complexion')continue;
+            const front=smooth(z,25,68);
+            const area=(cx,cy,w,h)=>front*Math.exp(-(((a-cx)/w)**2+((y-cy)/h)**2));
+            const corner=area(23,995,14,13),mouth=area(0,995,24,13);
+            // Кромки губ почти совпадают по высоте. Сторону шва определяет
+            // направление, в котором расходятся губы в авторской улыбке.
+            const part=(1-smooth(a,5,22))*smooth(y,976,988)*(1-smooth(y,998,1011))*front;
+            const low=1-smooth(lip,-1.4,1.5);
+            const jaw=(1-smooth(a,21,65))*(1-smooth(y,975,1005))*smooth(z,7,62);
+            const drop=jaw*(1-part)+low*part;
+            row(0,side*1.04*jaw,-x*(.18*corner+.29*mouth),-side*1.1*corner,side*.55*corner);
+            row(1,-10.8*drop,3.45*(1-low)*part-2.65*corner-1.45*drop,
+                -5.6*corner+1.55*mouth,(.47-.63*low)*mouth-1.65*corner);
+            row(2,-2.1*drop,3.3*mouth+1.2*corner,.88*mouth,-1.06*corner);
+        }
+        if(!offsets.length)return;
+        const ids=new Uint16Array(offsets),coefs=new Float32Array(rows);
+        let lastJaw=0,lastRound=0,lastSad=0,lastFrown=0,lastWink=0,lastWide=0;
+        return (v,blink)=>{
+            const jaw=v.open,round=teeth?0:jaw*(1-v.smile),wide=round*v.brow*(1-blink);
+            if(teeth&&jaw===lastJaw)return;
+            const wink=v.winkL-v.winkR;
+            if(jaw===lastJaw&&round===lastRound&&v.sad===lastSad&&v.frown===lastFrown&&wink===lastWink&&wide===lastWide)return;
+            lastJaw=jaw;lastRound=round;lastSad=v.sad;lastFrown=v.frown;lastWink=wink;lastWide=wide;
+            for(let i=0,k=0;i<ids.length;i++,k+=7){
+                p.array[ids[i]]=coefs[k]+coefs[k+1]*jaw+coefs[k+2]*round+coefs[k+3]*v.sad+
+                    coefs[k+4]*v.frown+coefs[k+5]*wink+coefs[k+6]*wide;
+            }
+            p.needsUpdate=true;
+        };
+    }
     function attach(scene){
-        const colors=[],faces=[],edging=[],veil=[];
+        const colors=[],faces=[],parts=[],edging=[],veil=[];
         scene.traverse(o=>{
             if(!o.isSkinnedMesh)return;
             const name=o.material.name,style=fields[name];
@@ -92,6 +166,8 @@ const ElinaLook=(()=>{
             if(name==='Pearl satin')edging.push({mesh:o,full:o.geometry});
             const d=o.morphTargetDictionary;
             if(!d)return;
+            const deform=details(o);
+            if(deform)parts.push(deform);
             for(const key of ['Smile','BrowLift','Blink.L','Blink.R']){
                 const index=d[key];
                 if(index!=null)faces.push({weights:o.morphTargetInfluences,index,key,lid:key.startsWith('Blink'),base:0,last:null});
@@ -100,12 +176,10 @@ const ElinaLook=(()=>{
         // В костюме Руми материал Pearl satin используется на кроссовках.
         // Не разрезаем и не дублируем его, если у модели вообще нет фаты.
         if(!veil.length)edging.length=0;
-        let smile=0,lift=0,reaction='',time=0,quiet=0;
+        const motion=Emotions.create();
+        let quiet=0;
         function update(dt){
-            time+=dt;
-            const strength=reaction?Math.sin(Math.PI/2*clamp(time/.22))*(1-clamp((time-1.15)/.56)):0;
-            const happy=reaction==='smile' ? .83 : reaction==='sad' ? -.55 : 0;
-            const brow=reaction==='open' ? .92 : reaction==='sad' ? .55 : .29;
+            const v=motion.update(dt);
             let blinking=false;
             for(const f of faces){
                 // Миксер обновляет не каждый вес на каждом кадре. Не добавляем
@@ -118,17 +192,23 @@ const ElinaLook=(()=>{
             quiet=blinking?0:quiet+dt;
             const blink=Math.min(clamp((quiet-4)/.08),clamp((4.21-quiet)/.13));
             if(quiet>=4.21)quiet=0;
+            const squint=v.squint*(.23+.76*v.squint*v.squint);
+            let closed=Math.max(blink,squint);
             for(const f of faces){
-                const v=f.key==='Smile'?smile+happy*strength:lift+brow*strength;
-                f.last=f.weights[f.index]=f.lid?Math.max(f.base,blink):clamp(f.base+v);
+                let weight;
+                if(f.lid){
+                    weight=Math.max(f.base,blink,squint,f.key==='Blink.L'?v.winkL:v.winkR);
+                    closed=Math.max(closed,weight);
+                }else{
+                    weight=clamp(f.base*(1-v.active)+(f.key==='Smile'?v.smile:v.brow));
+                }
+                f.last=f.weights[f.index]=weight;
             }
+            for(const deform of parts)deform(v,closed);
         }
-        function set(name,v){
-            if(name==='smile')smile=clamp(v);
-            if(name==='browLift')lift=clamp(v);
-            // Применяем только после шага миксера. Иначе при первом play()
-            // он запомнит улыбку игрока как часть исходной позы.
-        }
+        // Первый play() должен запомнить нейтральную позу. Изменения
+        // настроек применяются только после шага миксера.
+        function set(name,value){motion.set(name,value);}
         function apply(s){
             colors.forEach(fn=>fn(s));
             for(const m of veil)m.visible=s.veil!==false;
@@ -139,7 +219,8 @@ const ElinaLook=(()=>{
             set('smile',s.shape?.smile||0);
             set('browLift',s.shape?.browLift||0);
         }
-        function react(kind){if(['smile','sad','open'].includes(kind)){reaction=kind;time=0;}}
+        function react(kind){motion.react(kind);}
+        function preview(kind,immediate){motion.preview(kind,immediate);}
         function dispose(){
             // При снятии фаты создаётся дополнительная геометрия.
             for(const e of edging){
@@ -147,7 +228,7 @@ const ElinaLook=(()=>{
                 if(e.mesh.geometry!==e.full)e.full.dispose();
             }
         }
-        return {apply,set,react,update,dispose};
+        return {apply,set,react,preview,update,dispose};
     }
     return {attach,referenceHeight};
 })();

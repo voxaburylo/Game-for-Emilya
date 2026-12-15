@@ -6,7 +6,7 @@ const ResidentLOD=(()=>{
     function load(id){
         if(!['resident','lina','mark','ilya','elina','elina-rumi'].includes(id))return null;
         if(!cache.has(id)){
-            const pending=fetch('models/'+id+'-lod.bin?v=1')
+            const pending=fetch('models/'+id+'-lod.bin?v=2')
                 .then(r=>r.ok?r.arrayBuffer():null).catch(()=>null);
             cache.set(id,pending);
         }

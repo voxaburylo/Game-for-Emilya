@@ -42,7 +42,7 @@ async function loadForestActor(type, height, model=type, look=null) {
     }
     const custom=elina&&look?.base===model&&typeof PersonLook!=='undefined'?PersonLook.clean(look):null;
     if(!person){
-        const path=custom?PersonLook.modelPath(model,custom):'models/'+model+'.glb';
+        const path=elina&&typeof PersonLook!=='undefined'?PersonLook.modelPath(model,custom):'models/'+model+'.glb';
         ({scene,animations}=await new THREE.GLTFLoader().loadAsync(path));
     }
     let portrait=null;
@@ -124,7 +124,7 @@ async function loadForestActor(type, height, model=type, look=null) {
         }
     }
     if(type==='resident'&&!elina&&!person)lightResidentFace(scene);
-    const expression=elina?portrait:type==='resident'&&typeof residentExpressions==='function'?residentExpressions(scene,person?.skin):null;
+    const expression=elina?portrait:person?.expression??(type==='resident'&&typeof residentExpressions==='function'?residentExpressions(scene):null);
     scene.scale.setScalar(scale);
     scene.position.y=-box.min.y*scale;
     scene.rotation.y=Math.PI;
@@ -154,7 +154,7 @@ async function loadForestActor(type, height, model=type, look=null) {
     }
     let grip;
     const getGrip=()=>grip??=residentGrip(joints,restArms);
-    return {body,joints,life,height,model,plantFeet,
+    return {body,joints,life,height,model,plantFeet,expression,
         get stridePhase(){return running.time/running.getClip().duration;},
         get strideFrequency(){return running.timeScale/running.getClip().duration;},
         get grip(){return getGrip();},morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false){
@@ -182,6 +182,12 @@ async function loadForestActor(type, height, model=type, look=null) {
             const clip=action.getClip();
             if(name==='reel'||name==='dig'||name==='equip'||name==='plant'||name==='harvest'||(clip.userData&&clip.userData.loop===false)){action.setLoop(THREE.LoopOnce,1);action.clampWhenFinished=true;}
             fade=loco.has(name)&&loco.has(runningName)?(name==='idle'?.42:travel&&previousTravel?.35:.3):.22;
+            // Запускаем реакцию один раз при смене клипа, в том числе у сетевых копий.
+            if(expression){
+                const cue=name.startsWith('sit_')?name.slice(4):name;
+                if(cue==='laugh'||cue==='happy'||cue==='sad'||cue==='yawn')expression.react(cue);
+                if(cue==='wave'||cue==='hug'||cue==='hand')expression.react('smile');
+            }
             running=action;runningName=name;
         }
         // Короткие детские ноги компенсируют скорость и длиной шага.
