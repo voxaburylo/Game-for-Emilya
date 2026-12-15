@@ -6,13 +6,12 @@
 // and their actions stay exactly as they were; this only arranges and navigates them.
 (()=>{
     const menu=document.querySelector('#landscape-menu');if(!menu)return;
-    const icons={building:'🧱',garden:'🌷',tools:'🧰',transport:'🚲',bag:'🎒',furniture:'🛋',farm:'🐔'};
     const art={building:'house',garden:'menu-garden',tools:'menu-tools',bag:'menu-bag',furniture:'furnishings-chair',farm:'outdoors-shed'};
     const ownLabel={building:'Фундамент',root:'Всё'};
     const head=menu.querySelector('.catalog-head');
     head.querySelector('#catalog-back').setAttribute('aria-label','Все разделы');
     const nav=document.createElement('nav');nav.className='shelf-nav';
-    nav.innerHTML='<div class="shelf-tabs"></div><div class="shelf-chips"></div>';
+    nav.innerHTML='<div class="shelf-tabs" id="item-sections"></div><div class="shelf-chips"></div>';
     head.after(nav);
     const tabsEl=nav.querySelector('.shelf-tabs'),chipsEl=nav.querySelector('.shelf-chips');
     const page=k=>menu.querySelector(`[data-page="${k}"]`);
@@ -46,15 +45,16 @@
             chipsEl.hidden=inBuild||root;
             const tabs=[...page('root').querySelectorAll(':scope > button[data-open]')].map(b=>[b.dataset.open,b.textContent.trim()]);
             if(document.querySelector('[data-furn-shop]'))tabs.splice(2,0,['furniture','Мебель']);
+            if(root){
+                const order=['building','furniture','bag','garden','seeds','farm','tools','transport','angling'];
+                if(page('seeds'))tabs.push(['seeds','Семена']);
+                tabs.sort(([a],[b])=>order.indexOf(a)-order.indexOf(b));
+            }
             tabsEl.replaceChildren(...tabs.map(([key,label])=>{
                 const b=document.createElement('button');
                 b.type='button';b.dataset.shelfTab=key;
                 if(!root)b.setAttribute('aria-pressed',String(key===tab.dataset.page));
-                if(root&&art[key])b.dataset.art=art[key];
-                else if(root&&key==='transport'){
-                    const bike=document.createElement('img');
-                    bike.src='ride-bike.svg';bike.alt='';b.append(bike);
-                }else b.append(icons[key]||'',' ');
+                b.dataset.art=art[key]||'house';
                 b.append(label);
                 return b;
             }));
@@ -70,6 +70,10 @@
             for(const b of children)chips.push([b.dataset.open,b.textContent.trim(),activeChild?.dataset.page===b.dataset.open]);
             chipsEl.innerHTML=chips.map(([k,t,on])=>`<button type="button" data-shelf-chip="${k}" aria-pressed="${on}">${t}</button>`).join('');
             chipsEl.hidden=inBuild||!chips.length;
+            if(!chipsEl.hidden){
+                const active=chipsEl.querySelector('[aria-pressed=true]');
+                if(active)chipsEl.scrollLeft=active.offsetLeft-chipsEl.offsetLeft-(chipsEl.clientWidth-active.offsetWidth)/2;
+            }
             for(const b of children)b.classList.add('shelf-as-chip');
             menu.classList.toggle('shelf-deep',!!activeChild&&current!==activeChild);
         }finally{rendering=false;}
