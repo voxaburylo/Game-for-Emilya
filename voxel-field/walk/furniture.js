@@ -320,7 +320,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             // the rails/stringers would lift the treads above their supports.
             if(!furnitureOpenings[id]&&!stairIds.includes(id)){
                 const b=new THREE.Box3().setFromObject(obj),c=b.getCenter(new THREE.Vector3());
-                obj.position.set(-c.x,-b.min.y,-c.z);
+                obj.position.sub(c.setY(b.min.y));
             }
             wrap.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
             const size=new THREE.Box3().setFromObject(wrap).getSize(new THREE.Vector3());
@@ -332,12 +332,29 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
 
     // ---------- placement rules ----------
     const snap=(v,step=.25)=>Math.round(v/step)*step;
-    function footprint(item){ // axis-aligned XZ rectangle for a placement
-        const {size}=item,turned=Math.abs(Math.sin(item.rot))>.5;
-        const w=turned?size.z:size.x,d=turned?size.x:size.z;
-        return {x0:item.x-w/2,x1:item.x+w/2,z0:item.z-d/2,z1:item.z+d/2};
+    // Project the actual rotated rectangle onto both pairs of local axes.
+    // A 45° turn can put just one corner through a wall, or beside its end.
+    function footprint(item){
+        const {x,z,size,rot=0}=item;
+        return {x,z,c:Math.cos(rot),s:Math.sin(rot),w:size.x/2,d:size.z/2};
     }
-    const overlaps=(a,b,gap=.02)=>a.x0<b.x1-gap&&a.x1>b.x0+gap&&a.z0<b.z1-gap&&a.z1>b.z0+gap;
+    function overlaps(a,b,gap=.02){
+        const dx=b.x-a.x,dz=b.z-a.z;
+        const c=Math.abs(a.c*b.c+a.s*b.s),s=Math.abs(a.s*b.c-a.c*b.s);
+        return Math.abs(dx*a.c-dz*a.s)<a.w+b.w*c+b.d*s-gap&&
+            Math.abs(dx*a.s+dz*a.c)<a.d+b.d*c+b.w*s-gap&&
+            Math.abs(dx*b.c-dz*b.s)<b.w+a.w*c+a.d*s-gap&&
+            Math.abs(dx*b.s+dz*b.c)<b.d+a.d*c+a.w*s-gap;
+    }
+    function clearsWalls(item){
+        const me=footprint(item);
+        for(const w of earth.walls.values()){
+            if(w.deck>=item.y+item.size.y||w.deck+wallHeight<=item.y)continue;
+            const b=wallBounds(w);
+            if(overlaps(me,{x:b.x,z:b.z,w:b.width/2,d:b.depth/2,c:1,s:0},-.002))return false;
+        }
+        return true;
+    }
     // Wall hangings sit just outside the wall, sometimes over a different floor.
     // Keep their support separate from item.wall, which cuts a door/window opening.
     const hangHeight=item=>curtainColors[item.id] ? .02 : Math.max(.9,1.55-item.size.y/2);
@@ -411,8 +428,9 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
                 item.rot=faceAway(w.axis,side);
                 item.x=along?snap(px):b.x+side*off;item.z=along?b.z+side*off:snap(pz);
                 item.x=along?Math.min(b.x+.5,Math.max(b.x-.5,item.x)):item.x;item.z=along?item.z:Math.min(b.z+.5,Math.max(b.z-.5,item.z));
-                item.y=w.deck+hangHeight(item);item.valid=true;item.mount=near.key;
+                item.y=w.deck+hangHeight(item);item.mount=near.key;
                 if(curtainColors[item.id]){if(along)item.x=b.x;else item.z=b.z;}   // curtains hang from the floor, centred on the section
+                item.valid=clearsWalls(item);
                 return;}
             item.x=snap(px);item.z=snap(pz);item.y=floorAt(item.x,item.z)+1.4;item.valid=false;return;
         }
@@ -420,7 +438,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         if(kind==='wallBack'){
             const near=item.manual?null:nearestWall(px,pz,Math.max(size.x,size.z)/2+.8);
             if(near){const {w,b,side}=near,along=w.axis==='x';item.rot=faceAway(w.axis,side);
-                const turned=Math.abs(Math.sin(item.rot))>.5,depth=turned?size.x:size.z,off=wallWidth/2+depth/2+.01;
+                const off=wallWidth/2+size.z/2+.01;
                 if(along)item.z=b.z+side*off;else item.x=b.x+side*off;
                 item.y=floorAt(item.x,item.z);}
             else item.rot=item.userRot;
@@ -429,19 +447,17 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             const deck=earth.foundationAt(item.x,item.z)?.deck;item.y=(deck??floor)+wallHeight-size.y-.02;
         }
         if(kind==='tabletop'){
-            const me=footprint(item);let top=floor;
+            let top=floor;
             for(const o of placed){if(o===item||!o.obj.visible||kindOf(o.id)!=='free'&&kindOf(o.id)!=='wallBack')continue;
-                const f=footprint(o);if(item.x>f.x0&&item.x<f.x1&&item.z>f.z0&&item.z<f.z1)top=Math.max(top,o.y+o.size.y);}
-            item.y=top;item.valid=true;void me;return;
+                const f=footprint(o),dx=item.x-o.x,dz=item.z-o.z;
+                if(Math.abs(dx*f.c-dz*f.s)<f.w&&Math.abs(dx*f.s+dz*f.c)<f.d)top=Math.max(top,o.y+o.size.y);}
+            item.y=top;item.valid=clearsWalls(item);return;
         }
         // Standing furniture must not overlap other furniture or walls.
         const me=footprint(item);
         const solid=o=>['free','wallBack'].includes(kindOf(o.id));
-        let valid=!placed.some(o=>o!==item&&solid(o)&&overlaps(me,footprint(o)));
-        if(valid&&kind!=='ceiling')for(const w of earth.walls.values()){
-            const b=wallBounds(w);if(overlaps(me,{x0:b.x-b.width/2,x1:b.x+b.width/2,z0:b.z-b.depth/2,z1:b.z+b.depth/2},0)){valid=false;break;}
-        }
-        item.valid=valid;
+        item.valid=clearsWalls(item)&&!placed.some(o=>o!==item&&solid(o)&&
+            o.y<item.y+size.y&&o.y+o.size.y>item.y&&overlaps(me,footprint(o)));
     }
     function pose(item){
         if(stairIds.includes(item.id)){
@@ -530,6 +546,9 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     function closeWall(item){if(!item.wall)return;for(const k of item.wall)wallOpenings.delete(k);cottage.refreshWalls?.();}
     function place(){
         if(!ghost?.obj||!ghost.valid||hiddenByLevel(ghost))return;
+        if(!ghost.wall&&kindOf(ghost.id)!=='steps'&&!clearsWalls(ghost)){
+            ghost.valid=false;refreshGhost();message('Здесь стена. Выбери другое место.');return;
+        }
         if(!ghost.from){
             const price=priceOf(ghost.id);
             if(!earth.pay(price)){message(earth.family.coins<price?'Не хватает ₵ '+(price-earth.family.coins)+'.':'Покупка не сохранилась.');return;}
@@ -553,11 +572,15 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         const k=e.target.closest('button')?.dataset.f;if(!k)return;
         if(k==='rotate'){
             const target=ghost||selected;if(!target)return;const kind=kindOf(target.id);
+            const was={...target};
             if(kind==='opening'||kind==='wallHang')target.flip=!target.flip;   // turn to face the other side of the wall
             else{target.manual=true;target.userRot=(target.userRot??target.rot)+(kind==='free'?Math.PI/4:Math.PI/2);}
             if(target===ghost){arrange(target,target.px??target.x,target.pz??target.z);refreshGhost();}
-            else{const was={...target};arrange(target,target.px??target.x,target.pz??target.z);
-                if(!target.valid||hiddenByLevel(target))Object.assign(target,was);
+            else{arrange(target,target.px??target.x,target.pz??target.z);
+                if(!target.valid||hiddenByLevel(target)){
+                    Object.assign(target,was);
+                    message('Для поворота не хватает места.');
+                }
                 pose(target);save();}
             return;
         }

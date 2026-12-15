@@ -4,6 +4,62 @@
 // Касание воды — заброс; поплавок сам покажет поклёвку; кнопка с крючком — подсечка;
 // держать кнопку с катушкой — подматывать (следи за кольцом натяжения, иначе леска лопнет).
 
+// Dimensions in metres from the base, independent of the position of the bail.
+function fishingPail(THREE){
+    const root=new THREE.Group(),body=new THREE.Group();
+    root.add(body);
+    const metal=new THREE.MeshStandardMaterial({color:0xd5d9cf,metalness:.69,roughness:.28});
+    const enamel=new THREE.MeshStandardMaterial({color:0x208984,metalness:.18,roughness:.27});
+    const cream=new THREE.MeshStandardMaterial({color:0xffe7b4,roughness:.35});
+    function part(geo,mat){
+        const obj=new THREE.Mesh(geo,mat);
+        obj.castShadow=obj.receiveShadow=true;body.add(obj);
+        return obj;
+    }
+    function lathe(points,mat){
+        return part(new THREE.LatheGeometry(points.map(([x,y])=>new THREE.Vector2(x,y)),48),mat);
+    }
+    // The inner wall returns inside the rolled lip, down past the waterline.
+    lathe([[0,.005],[.118,.005],[.125,.012],[.15,.287],[.15,.294],[.144,.294],
+        [.144,.287],[.119,.018],[0,.018]],enamel);
+    lathe([[.124,.018],[.128,.02],[.128,.029],[.126,.031]],metal);
+    lathe([[.123,.004],[.124,0],[.128,.001],[.129,.01],[.126,.014]],metal);
+    lathe([[.143,.29],[.147,.286],[.153,.287],[.156,.292],[.155,.297],[.151,.3],[.144,.299],[.141,.295],[.143,.29]],metal);
+    lathe([[.143,.201],[.145,.22]],cream);
+    lathe([[.142,.19],[.1425,.194]],cream);
+    for(const sign of [-1,1]){
+        const lug=part(new THREE.CylinderGeometry(.019,.019,.014,16),metal);
+        lug.rotation.z=Math.PI/2;lug.position.set(.149*sign,.254,0);
+        const pin=part(new THREE.SphereGeometry(.009,12,8),cream);
+        pin.position.set(.157*sign,.254,0);
+    }
+    const path=new THREE.CatmullRomCurve3([[-.158,0,0],[-.157,.057,0],[-.112,.137,0],[-.063,.16,0],
+        [0,.16,0],[.063,.16,0],[.112,.137,0],[.157,.057,0],[.158,0,0]].map(v=>new THREE.Vector3(...v)));
+    const wire=part(new THREE.TubeGeometry(path,40,.0038,8,false),metal);
+    wire.position.y=.254;wire.rotation.x=-.98;
+    const grip=lathe([[.004,-.066],[.012,-.066],[.015,-.06],[.017,0],[.015,.06],[.012,.066],[.004,.066]],
+        new THREE.MeshStandardMaterial({color:0xc57838,roughness:.55}));
+    grip.rotation.z=Math.PI/2;
+    grip.position.set(0,.254+.16*Math.cos(.98),-.16*Math.sin(.98));
+    const water=part(new THREE.CircleGeometry(.14,48),new THREE.MeshStandardMaterial({
+        color:0x438e96,roughness:.12,metalness:.45}));
+    water.castShadow=false;water.rotation.x=-Math.PI/2;water.position.y=.231;
+    const ripple=part(new THREE.RingGeometry(.93,1,40),new THREE.MeshBasicMaterial({
+        color:0xc6fffa,transparent:true,depthWrite:false}));
+    ripple.rotation.x=-Math.PI/2;ripple.position.y=water.position.y+.001;
+    ripple.visible=ripple.castShadow=ripple.receiveShadow=false;
+    body.rotation.y=-.25;
+    let age=1;
+    function update(dt){
+        if(age>=1)return;
+        age=Math.min(1,age+dt/.62);
+        body.rotation.z=Math.sin(age*13)*.035*(1-age)**2;
+        ripple.visible=age<1;ripple.scale.setScalar(.015+.12*age);
+        ripple.material.opacity=.85*(1-age);
+    }
+    return {root,water,update,splash(){age=0;}};
+}
+
 const FishingGame=(()=>{
     let session=null;
     const svg=(body,vb='0 0 48 48')=>`<svg viewBox="${vb}" aria-hidden="true">${body}</svg>`;
@@ -21,7 +77,7 @@ const FishingGame=(()=>{
         rain:svg('<path d="M12 28h22a7 7 0 000-14 9 9 0 00-17 2 6 6 0 00-5 12z" fill="#d6dde3" stroke="#8495a3" stroke-width="2"/><path d="M16 33l-2 6M24 33l-2 6M32 33l-2 6" stroke="#4d8cc9" stroke-width="3" stroke-linecap="round"/>'),
         morning:svg('<path d="M6 32h36" stroke="#9fb0bc" stroke-width="3" stroke-linecap="round"/><path d="M14 32a10 10 0 0120 0" fill="#f6a65a"/><path d="M8 38h32" stroke="#c9d3da" stroke-width="3" stroke-linecap="round"/>'),
         evening:svg('<path d="M30 10a14 14 0 1010 21A12 12 0 0130 10z" fill="#c9b6e8"/>'),
-        bucket:svg('<path d="M10 16h28l-3 24a3 3 0 01-3 2.6H16A3 3 0 0113 40z" fill="#8a5a33"/><path d="M10 16h28" stroke="#5a3a20" stroke-width="3" stroke-linecap="round"/><path d="M11.5 25h25M12.6 34h22.8" stroke="#3d3d3d" stroke-width="2.2"/><path d="M12 16c0-13 24-13 24 0" fill="none" stroke="#4a4a4a" stroke-width="2.2"/><path d="M19 15c3-5 9-6 13-3-3 4-9 5-13 3zM19 15l-4-3 0 6" fill="#9fb7a8"/>'),
+        bucket:svg('<path d="M10 16h28l-3 24a3 3 0 01-3 2.6H16A3 3 0 0113 40z" fill="#208984"/><path d="M10 16h28" stroke="#c2d3ce" stroke-width="3" stroke-linecap="round"/><path d="M11.5 25h25M12.6 34h22.8" stroke="#ffe7b4" stroke-width="2.2"/><path d="M12 16c0-13 24-13 24 0" fill="none" stroke="#4a4a4a" stroke-width="2.2"/><path d="M19 15c3-5 9-6 13-3-3 4-9 5-13 3zM19 15l-4-3 0 6" fill="#9fb7a8"/>'),
         fishRod:svg('<path d="M5 44L41 6" stroke="#6b4a2b" stroke-width="3.2" stroke-linecap="round"/><circle cx="12" cy="37" r="3.2" fill="#3b3f44"/><path d="M41 6v13" stroke="#5d6b72" stroke-width="1.2"/><path d="M14 30c6-9 19-11 27-4-7 8-20 9-27 4z" fill="#3f8a5f"/><path d="M14 30c6-9 19-11 27-4" fill="none" stroke="#2b6544" stroke-width="1.2"/><path d="M15 30l-7-6 1 12z" fill="#2f7a52"/><path d="M24 25l4-5 4 4" fill="#2f7a52"/><circle cx="35" cy="26" r="1.7" fill="#fff"/><circle cx="35.4" cy="26" r=".8" fill="#123"/>')
     };
     const weatherIcon={sunny:'sun',cloudy:'cloud',rain:'rain',morning:'morning',evening:'evening'};
@@ -156,6 +212,7 @@ const FishingGame=(()=>{
 
         // ---------- мостки, на которых стоит житель ----------
         const deckY=onPier?.62:world.landHeight(0,.35),stand=new THREE.Vector3(0,deckY,.35);
+        let pierDeck;
         const pierReady=(async()=>{
             if(!onPier)return;
             try{
@@ -182,7 +239,7 @@ const FishingGame=(()=>{
                 const edge=flip?-zB:zA;
                 wrap.position.set(-cx,deckY-top,-.9-edge);
                 wrap.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;o.layers.enable(UNDER);}});
-                scene.add(wrap);
+                scene.add(wrap);pierDeck=wrap;
             }catch(e){
                 // Нет модели — простые мостки из досок.
                 const wood=new THREE.MeshStandardMaterial({color:0x6b5137,roughness:.9});
@@ -463,8 +520,7 @@ const FishingGame=(()=>{
                 earth?.recordCatch?.(id);
                 FishingTackle.addToday(f.id,f.kg);
                 // Рыба летит в ведро на мостках.
-                if(bucket3d){flights.push({model:f.model,from:f.model.position.clone(),q:f.model.quaternion.clone(),s0:f.model.scale.x,t:0});f.model=null;}
-                else renderToday();
+                flights.push({model:f.model,from:f.model.position.clone(),s0:f.model.scale.x,t:0});f.model=null;
             }else{
                 globalThis.Skills?.addXp?.('fishing',2);
                 world.ring(f.pos.x,f.pos.z,1.2);
@@ -545,29 +601,28 @@ const FishingGame=(()=>{
         function hideTip(){ui.tip.hidden=true;}
 
         // ---------- ведро на мостках ----------
-        let bucket3d=null;const flights=[];
+        const pail=fishingPail(THREE),bucket3d=pail.root,flights=[];
         const bucketPos=new THREE.Vector3(stand.x+.5,0,stand.z-(onPier?.62:.1));bucketPos.y=onPier?deckY:world.landHeight(bucketPos.x,bucketPos.z);
-        const bucketReady=fetch('fishing/wooden_bucket_01.glb').then(r=>r.ok?r.arrayBuffer():null).then(buf=>buf&&new Promise((ok,no)=>new THREE.GLTFLoader().parse(buf,'fishing/',ok,no))).then(g=>{
-            if(!g)return;const b=g.scene;const box=new THREE.Box3().setFromObject(b),h=box.max.y-box.min.y;
-            b.scale.setScalar(.34/h);b.position.copy(bucketPos);b.position.y-=box.min.y*.34/h;b.rotation.y=.6;
-            b.traverse(o=>{if(o.isMesh){o.castShadow=o.receiveShadow=true;}});
-            // Вода внутри ведра.
-            const water=new THREE.Mesh(new THREE.CircleGeometry(.125,24),new THREE.MeshStandardMaterial({color:0x2b3a33,roughness:.15,metalness:.1}));
-            water.rotation.x=-Math.PI/2;water.position.set(bucketPos.x,bucketPos.y+.27,bucketPos.z);
-            bucket3d=new THREE.Group();bucket3d.add(b,water);scene.add(bucket3d);
-        }).catch(()=>{});
+        const bucketReady=pierReady.then(()=>{
+            if(pierDeck){
+                pierDeck.updateMatrixWorld(true);
+                const ray=new THREE.Raycaster(new THREE.Vector3(bucketPos.x,deckY+.12,bucketPos.z),new THREE.Vector3(0,-1,0),0,.24);
+                const hit=ray.intersectObject(pierDeck,true)[0];
+                if(hit)bucketPos.y=hit.point.y;
+            }
+            bucket3d.position.copy(bucketPos);scene.add(bucket3d);
+        });
         function stepFlights(dt){
             for(let i=flights.length-1;i>=0;i--){
                 const fl=flights[i];fl.t+=dt/.75;const k=Math.min(1,fl.t);
-                const to=tmp.set(bucketPos.x,bucketPos.y+.3,bucketPos.z);
+                const to=tmp.set(bucketPos.x,bucketPos.y+pail.water.position.y-.03,bucketPos.z);
                 fl.model.position.lerpVectors(fl.from,to,k);fl.model.position.y+=Math.sin(k*Math.PI)*.6;
-                fl.model.scale.setScalar(fl.s0*(1-.6*k));fl.model.rotateZ(dt*6);
-                if(k>=1){scene.remove(fl.model);flights.splice(i,1);S.splash(.35);bucketBump=1;renderToday();
+                fl.model.scale.setScalar(fl.s0*(1-.86*k*k));fl.model.rotateZ(dt*6);
+                if(k>=1){scene.remove(fl.model);flights.splice(i,1);S.splash(.35);pail.splash();renderToday();
                     ui.today.classList.remove('fg-got');void ui.today.offsetWidth;ui.today.classList.add('fg-got');}
             }
-            if(bucket3d){bucketBump=Math.max(0,bucketBump-dt*2.5);bucket3d.rotation.z=Math.sin(bucketBump*18)*bucketBump*.05;}
+            pail.update(dt);
         }
-        let bucketBump=0;
         ui.today.addEventListener('pointerdown',e=>e.stopPropagation());
         ui.today.addEventListener('click',()=>{ui.bucketPanel.hidden=!ui.bucketPanel.hidden;});
         ui.bucketPanel.addEventListener('pointerdown',e=>{e.stopPropagation();ui.bucketPanel.hidden=true;});
@@ -606,7 +661,7 @@ const FishingGame=(()=>{
 
         if(opts.debug)globalThis.__fg={G,fishes,startBite,hooked,world,camera,get rod(){return rod;},get actor(){return actor;},get reel(){return reelApi;},THREE,scene,get time(){return time;}};
         // Рыбы доплывают сами, ждать их не нужно.
-        try{await Promise.all([pierReady,reedsReady,actorP,gearP,floatP]);}
+        try{await Promise.all([bucketReady,reedsReady,actorP,gearP,floatP]);}
         catch(error){close();throw error;}
         if(session!==current)return;
         // Шейдеры готовим заранее, чтобы первый кадр не «дёрнулся».
@@ -1026,7 +1081,7 @@ const FishingGame=(()=>{
         if(warmed||preloaded)return;warmed=true;
         const W=FishingWeather[FishingWeather.pick()];
         const fishIds=Object.keys(FishSpecies).filter(k=>typeof FishSpecies[k]==='object'&&FishSpecies[k].name);
-        const urls=['fishing/sky-'+W.sky+'.jpg','fishing/bed-diff.jpg','fishing/bed-nor.jpg','models/water-normals.jpg','fishing/pier.glb','fishing/wooden_bucket_01.glb','fishing/rod.glb','fishing/float.glb','fishing/lure.glb',...fishIds.map(id=>'fishing/fish-'+id+'.glb')];
+        const urls=['fishing/sky-'+W.sky+'.jpg','fishing/bed-diff.jpg','fishing/bed-nor.jpg','models/water-normals.jpg','fishing/pier.glb','fishing/rod.glb','fishing/float.glb','fishing/lure.glb',...fishIds.map(id=>'fishing/fish-'+id+'.glb')];
         (async()=>{for(const u of urls){try{await fetch(u,{priority:'low'}).then(r=>r.arrayBuffer());}catch{}}})();
     }
     let pierBuf=null;

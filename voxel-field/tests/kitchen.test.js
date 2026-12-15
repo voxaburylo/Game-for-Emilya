@@ -1,0 +1,49 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const {load,WALK}=require('../tools/harness');
+function kitchen(){
+    const {ctx,world}=load();
+    const data=new Map([['riverside.walk.earth.v1',JSON.stringify({family:{harvest:{egg:2,carrot:1,tomato:1},cooked:{salmonCooked:1}}})],
+        ['riverside.walk.inventory.first',JSON.stringify({item:'perch',quantity:1})],
+        ['riverside.walk.inventory.second',JSON.stringify({item:'pike',quantity:1})]]);
+    let xp=0;
+    ctx.Skills={addXp:(name,n)=>xp+=n,lucky:()=>false,bonus:()=>29,cheer(){}};
+    ctx.localStorage={length:data.size,key:i=>Array.from(data.keys())[i],getItem:k=>data.get(k)??null,setItem:(k,v)=>data.set(k,v)};
+    for(const file of ['turned-soil','earth'])vm.runInContext(fs.readFileSync(path.join(WALK,file+'.js'),'utf8'),ctx);
+    return {earth:ctx.forestEarth(world),reload:()=>ctx.forestEarth(world),ctx,xp:()=>xp};
+}
+test('Рецепт использует указанный улов, старые блюда и новая еда сохраняются',()=>{
+    const {earth:e,reload}=kitchen();
+    assert.ok(e.cook('fishSoupCooked','mark'));
+    assert.equal(e.quantity('perch'),0);assert.equal(e.quantity('pike'),1);
+    assert.equal(e.quantity('carrot'),0);
+    assert.equal(e.cook('fishSoupCooked','mark'),false);
+    const next=reload();
+    assert.equal(next.quantity('salmonCooked'),1);
+    assert.equal(next.quantity('fishSoupCooked'),1);
+    assert.equal(next.quantity('perch'),0);
+    assert.ok(next.useFood('fishSoupCooked','eat','mark'));
+    assert.equal(next.satiety('mark'),74);
+    assert.ok(next.useFood('pike','cook','mark'));
+    assert.equal(next.quantity('pikeCooked'),1);
+});
+test('Нет ингредиентов или сохранение недоступно — продукты, блюда и опыт не меняются',()=>{
+    const {earth:e,ctx,xp}=kitchen();
+    assert.equal(e.cook('jamCooked','mark'),false);
+    assert.equal(e.cook('constructor','mark'),false);
+    ctx.localStorage.setItem=()=>{throw Error('quota');};
+    assert.equal(e.cook('fishSoupCooked','mark'),false);
+    assert.equal(e.quantity('carrot'),1);assert.equal(e.quantity('perch'),1);
+    assert.equal(e.quantity('fishSoupCooked'),0);assert.equal(xp(),0);
+});
+test('Двойная порция омлета расходует продукты ровно один раз',()=>{
+    const {earth:e,ctx,xp}=kitchen();
+    ctx.Skills.lucky=()=>true;
+    assert.ok(e.cook('omeletCooked','mark'));
+    assert.equal(e.quantity('egg'),0);assert.equal(e.quantity('tomato'),0);
+    assert.equal(e.quantity('omeletCooked'),2);
+    assert.equal(e.cook('omeletCooked','mark'),false);
+    assert.equal(xp(),6);assert.ok(e.useFood('omeletCooked','sell','mark'));
+    assert.equal(e.quantity('omeletCooked'),1);
+});

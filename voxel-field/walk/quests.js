@@ -26,7 +26,7 @@ const storySteps=[
     {id:'carrot',title:'Посади морковь',hint:'Коснись вскопанной грядки и выбери «Морковь».',count:'carrotSown',need:1,coins:12,xp:10},
     {id:'harvest',title:'Собери урожай',hint:'Подожди, пока вырастет, и коснись значка над грядкой.',count:'picked',need:1,coins:15,xp:15,gift:'rod'},
     {id:'fish',title:'Поймай 3 рыбы',hint:'Подойди к реке и коснись воды, чтобы забросить удочку.',count:'caught',need:3,coins:15,xp:15},
-    {id:'soup',title:'Приготовь уху',hint:'Рюкзак → Улов → рыба → «Приготовить».',count:'cooked',need:1,coins:15,xp:15,open:'bag'},
+    {id:'soup',title:'Приготовь блюдо',hint:'Открой рецепты на плите или выбери рыбу в рюкзаке и нажми «Приготовить».',count:'cooked',need:1,coins:15,xp:15,open:'bag'},
     {id:'eat',title:'Поешь',hint:'Рюкзак → Готовые блюда → «Съесть». Сытость вырастет.',count:'ate',need:1,coins:10,xp:10,open:'bag'},
     {id:'sell',title:'Продай что-нибудь через телефон',hint:'Меню → Телефон. Выбери овощ или рыбу.',count:'sold',need:1,coins:10,xp:10,open:'phone'},
     {id:'job',title:'Выполни подработку в саду',hint:'Ниже в этом окне: «Взять заказ», вскопай 3 клетки и получи оплату.',count:'jobs',need:1,coins:15,xp:20},

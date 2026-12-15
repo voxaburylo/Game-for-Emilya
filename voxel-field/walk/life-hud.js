@@ -250,6 +250,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     const stockItems={...foodStock,...handTools,log:{name:'Бревно',sale:logSale}};
     const art={rod:'fishing-rod',spade:'garden-spade',axe:'yard-axe',log:'yard-lumber',...Object.fromEntries([...Object.keys(gardenCrops),...Object.keys(wildGoods)].map(id=>[id,'harvest-'+id])),fish:'fishing-silver-fish',
         egg:'kitchen-eggs',perch:'catch-perch',salmon:'catch-salmon',catfish:'catch-catfish',trout:'fishing-trout',fishCooked:'kitchen-meal',perchCooked:'catch-perchCooked',salmonCooked:'catch-salmonCooked',catfishCooked:'catch-catfishCooked',troutCooked:'kitchen-meal',bream:'catch-bream',carp:'catch-carp',pike:'catch-pike',zander:'catch-zander',breamCooked:'kitchen-meal',carpCooked:'kitchen-meal',pikeCooked:'kitchen-meal',zanderCooked:'kitchen-meal'};
+    for(const id of Object.keys(family.cooked||{}))art[id]??=foodStock[id]?.art||'kitchen-meal';
     const groups=[['Урожай',{...gardenCrops,...wildGoods}],['Ферма',farmGoods],['Улов',fishStock],['Готовые блюда',family.cooked],['Материалы',{log:true}],['Инструменты',handTools]];
     let selected=null,visibleSatiety=-1,stockKey=null;
     const tiles=new Map();
@@ -381,7 +382,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         if(id==='log'){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+salePrice('log')+' за штуку. Продать: «Продажа через телефон».';actions.append(price);return;}
         if(isRaw)action('Приготовить',()=>use(id,'cook'),true);
         if(isRaw||Object.hasOwn(family.cooked,id)||Object.hasOwn(wildGoods,id)&&wildGoods[id].satiety>0){
-            const gain=Math.min(100-visibleSatiety,isRaw?5:wildGoods[id]?.satiety??25);
+            const gain=Math.min(100-visibleSatiety,earth.mealGain(id));
             action(gain?(isRaw?'Съесть без готовки':'Съесть')+' · +'+gain+' сытости':'Сытость полная',()=>use(id,'eat'),!isRaw,!gain);
             if(Object.hasOwn(wildGoods,id)){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+salePrice(id)+' за штуку.'+(globalThis.Economy?.note(id)||'');actions.append(price);}
         }else{

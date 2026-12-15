@@ -8,9 +8,9 @@
 // игра учит правилам безопасности. window.Appliances.{wear(id),repair(id)} — для экономики.
 
 const applianceInfo={
-    electric_stove:{name:'Плита',use:'Приготовить еду',done:'Вкусно пахнет! Еда готова.',wear:.09},
+    electric_stove:{name:'Плита',use:'Выбрать рецепт',done:'Вкусно пахнет! Еда готова.',wear:.09},
     Television_01:{name:'Телевизор',use:'Посмотреть мультики',done:'Отличный мультик!',wear:.07},
-    vintage_microwave:{name:'Микроволновка',use:'Подогреть еду',done:'Еда тёплая.',wear:.08},
+    vintage_microwave:{name:'Микроволновка',use:'Выбрать рецепт',done:'Еда тёплая.',wear:.08},
     desk_lamp_arm_01:{name:'Настольная лампа',use:'Включить свет',done:'Стало светло и уютно.',wear:.05},
 };
 const repairPrice=8,extinguisherPrice=25,keepCoins=30;
@@ -89,6 +89,12 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
         return true;
     }
     function use(item){
+        if(item.id==='electric_stove'||item.id==='vintage_microwave'){
+            const target=furniture.items.find(o=>keyOf(o)===item.key&&o.obj.visible);
+            if(target)globalThis.objectActs.kitchen(target);
+            else message('Подойди к прибору на своём этаже.');
+            return;
+        }
         const A=applianceInfo[item.id];
         st.wear[item.key]=Math.min(1,wear(item.key)+A.wear*(.7+Math.random()*.6));save();
         message('✨ '+A.done+(stateOf(item.key)==='worn'?' Но шнур уже потёрся — лучше починить.':''));
@@ -255,6 +261,11 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
     }
     const api={update,ignite,menu,putOut,
         get fire(){return st.fire;},get extinguishers(){return st.ext;},
+        canCook(item){return stateOf(keyOf(item))!=='broken'&&!st.fire;},
+        cooked(item){
+            const key=keyOf(item);
+            st.wear[key]=Math.min(1,wear(key)+applianceInfo[item.id].wear*(.7+Math.random()*.6));save();
+        },
         wear(id){const o=list.find(x=>x.key===id||x.id===id);return o?wear(o.key):0;},
         repair(id){const o=list.find(x=>x.key===id||x.id===id);return o?repair(o,true):false;},
         list(){return list.map(o=>({key:o.key,id:o.id,name:applianceInfo[o.id].name,wear:wear(o.key),state:stateOf(o.key)}));},
