@@ -47,3 +47,19 @@ test('телепорт сразу после приземления восста
     assert.equal(state.recover,0);
     assert.equal(body.pace,1);
 });
+
+test('После отпускания можно докатиться на ступеньку, но не упасть с площадки и не забраться на стенку',()=>{
+    const body=ctx.createBodyPhysics({floor:x=>x<0?1:x>.4?2:.7,steps:()=>[]});
+    assert.equal(body.canCoast(-.1,0,.1,0,0),true);
+    assert.equal(body.canCoast(.45,0,.39,0,0),false);
+    assert.equal(body.canCoast(.39,0,.45,0,0),false);
+    assert.equal(body.reach(.39,0,.45,0,.7),'climb');
+});
+test('Торможение учитывает берег, настил над водой и уже начатое движение по мелководью',()=>{
+    const body=ctx.createBodyPhysics({floor:x=>1-x,steps:()=>[]});
+    assert.equal(body.canCoast(-.05,0,.01,0,1),false);
+    assert.equal(body.canCoast(.05,0,.12,0,1),true);
+    assert.equal(body.canCoast(.01,0,-.1,0,1),true);
+    const pier=ctx.createBodyPhysics({floor:x=>x<0?1.1:1.12,steps:()=>[]});
+    assert.equal(pier.canCoast(-.05,0,.01,0,1),true);
+});

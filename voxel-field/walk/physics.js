@@ -25,6 +25,12 @@ function createBodyPhysics({floor,steps}){
     }
     function support(x,z){return Math.max(floor(x,z),stepHeight(x,z));}
 
+    // Только для короткого торможения без ввода. Намеренный шаг, маршрут
+    // и уже начавшееся падение по-прежнему обрабатываются обычной физикой.
+    function canCoast(fromX,fromZ,toX,toZ,water){
+        const from=support(fromX,fromZ),to=support(toX,toZ);
+        return Math.abs(to-from)<=STEP&&!(from>=water&&to<water);
+    }
     function reach(fromX,fromZ,toX,toZ,y){
         // сравниваем с тем, на чём стоим сейчас: подъём в гору не считается «краем»
         return support(toX,toZ)>Math.max(y,support(fromX,fromZ))+STEP?'climb':'walk';
@@ -75,7 +81,7 @@ function createBodyPhysics({floor,steps}){
         }
     }
     function state(){return {climbing:!!climb,falling,recover};}
-    return {support,reach,startClimb,update,
+    return {support,reach,canCoast,startClimb,update,
         get climbing(){return !!climb;},get falling(){return falling;},
         // множитель скорости: после приземления ноги «пружинят»
         get pace(){return climb?0:recover>0?.35:1;},

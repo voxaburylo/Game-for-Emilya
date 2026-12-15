@@ -21,11 +21,11 @@ function scene(start,map=false,scale=1){
         assert.ok(a>=0&&b>a,from);
         vm.runInContext(source.slice(a,b),ctx);
     }
-    run('function bindWalkStick(', '// Step through the cells');
+    run('function onInputLoss(', '// Step through the cells');
     ctx.followCamera=map?ctx.walkingCamera(ctx.cameraPrefs):ctx.chaseCamera(ctx.cameraPrefs);
     if(map)run('const sceneTouched=bindScenePointers(canvas,{down:mapDown','const stepSoil=');
-    else run('function lookDown(e)',"window.addEventListener('keydown'");
-    ctx.axes=ctx.bindWalkStick(noop,noop);
+    else run('function lookDown(e)','function stopInput()');
+    ctx.input=ctx.axes=ctx.bindWalkStick(noop,noop);
     ctx.scale=()=>scale;
     ctx.touching=vm.runInContext('sceneTouched',ctx);
     return ctx;
@@ -72,6 +72,34 @@ test('Свайп при зажатом джойстике, наклон, пов�
 function pointer(ctx,kind,pointerId,clientX,clientY){
     ctx.canvas['onpointer'+kind]({pointerId,pointerType:'touch',button:0,clientX,clientY});
 }
+
+test('При ходьбе быстрый свайп поворачивает камеру, отпускание пальцев не выбирает цель',()=>{
+    const ctx=scene(0);
+    ctx.cameraPrefs.speed=1.4;
+    ctx.pad.onpointerdown({pointerId:3,button:0,clientX:110,clientY:60});
+    pointer(ctx,'down',1,200,200);
+    pointer(ctx,'up',1,100,200);
+    assert.ok(Math.abs(ctx.yaw-.7)<1e-10);
+    assert.equal(ctx.axes.right,1);
+    pointer(ctx,'down',2,200,200);
+    ctx.pad.onpointerup({pointerId:3});
+    pointer(ctx,'up',2,201,201);
+    assert.equal(ctx.look,null);
+    assert.equal(ctx.touching(),false);
+});
+
+test('Отмена до следующего кадра сбрасывает и отложенный жест двух пальцев',()=>{
+    const ctx=scene(0);
+    pointer(ctx,'down',1,150,200);
+    pointer(ctx,'down',2,250,200);
+    pointer(ctx,'move',1,80,270);
+    ctx.touching.cancel();
+    assert.equal(ctx.touching(),false);
+    assert.equal(ctx.scale(),1);
+    assert.equal(ctx.yaw,0);
+    gesture(ctx,[[200,200,-60,0]]);
+    assert.equal(ctx.yaw,.3);
+});
 
 test('Дрожание при тапе сохраняет клик без поворота, быстрый свайп без move исключает клик',()=>{
     const ctx=scene(0);

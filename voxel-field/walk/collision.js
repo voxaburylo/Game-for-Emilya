@@ -78,19 +78,36 @@ function createCollision(){
         for(let i=1;i<=n;i++){const t=i/n;if(hits(shapes,ax+(bx-ax)*t,az+(bz-az)*t,r))return false;}
         return true;
     }
-    // Возвращает список точек (без начальной), последняя — сама цель.
-    // Если прямо пройти можно — просто [цель]. Если пути нет — тоже [цель] (как раньше).
+    // У маршрута всегда есть конечная точка. При касании препятствия
+    // подходим к нему с текущей стороны, не целимся внутрь него.
     function route(fromX,fromZ,toX,toZ,r=BODY){
         const far=Math.hypot(toX-fromX,toZ-fromZ);
-        if(far<.05||far>60)return [{x:toX,z:toZ}];
+        if(far<1e-6||far>60)return [{x:toX,z:toZ}];
         const margin=Math.min(8,2+far*.5);
         const x0=Math.min(fromX,toX)-margin,z0=Math.min(fromZ,toZ)-margin,x1=Math.max(fromX,toX)+margin,z1=Math.max(fromZ,toZ)+margin;
         const shapes=gather(x0-1,z0-1,x1+1,z1+1);
-        const rr=r*.92;
-        if(!shapes.length||clearLine(shapes,fromX,fromZ,toX,toZ,rr))return [{x:toX,z:toZ}];
+        if(!shapes.length)return [{x:toX,z:toZ}];
+        // Use the same body radius as move(), including at a narrow doorway.
+        // Back out of a blocked endpoint along the approach, within the same
+        // two-metre search radius used by the grid below.
+        let obstacle=hits(shapes,toX,toZ,r);
+        if(obstacle){
+            const ux=(fromX-toX)/far,uz=(fromZ-toZ)/far;
+            let d=0,x=toX,z=toZ;
+            while(obstacle){
+                // The penetration depth is a lower bound on the distance to freedom.
+                d+=Math.max(.025,push(obstacle,x,z,r).depth+.001);
+                if(d>=far)return [{x:fromX,z:fromZ}];
+                if(d>2)break;
+                x=toX+ux*d;z=toZ+uz*d;
+                obstacle=hits(shapes,x,z,r);
+            }
+            if(!obstacle){toX=x;toZ=z;}
+        }
+        if(clearLine(shapes,fromX,fromZ,toX,toZ,r))return [{x:toX,z:toZ}];
         const W=Math.ceil((x1-x0)/CELL)+1,H=Math.ceil((z1-z0)/CELL)+1,N=W*H;
         const state=new Int8Array(N);              // 0 — не проверено, 1 — свободно, 2 — занято
-        const cellFree=i=>{if(!state[i]){const cx=x0+(i%W)*CELL,cz=z0+Math.floor(i/W)*CELL;state[i]=hits(shapes,cx,cz,rr)?2:1;}return state[i]===1;};
+        const cellFree=i=>{if(!state[i]){const cx=x0+(i%W)*CELL,cz=z0+Math.floor(i/W)*CELL;state[i]=hits(shapes,cx,cz,r)?2:1;}return state[i]===1;};
         const idx=(x,z)=>Math.max(0,Math.min(W-1,Math.round((x-x0)/CELL)))+Math.max(0,Math.min(H-1,Math.round((z-z0)/CELL)))*W;
         const start=idx(fromX,fromZ);
         // цель внутри препятствия (например, у ствола) — идём к ближайшей свободной клетке
@@ -128,12 +145,15 @@ function createCollision(){
         if(!found)return [{x:toX,z:toZ}];
         const cells=[];for(let i=goal;i!==-1&&i!==start;i=came[i])cells.push(i);cells.reverse();
         const pts=cells.map(i=>({x:x0+(i%W)*CELL,z:z0+Math.floor(i/W)*CELL}));
-        pts[pts.length-1]={x:toX,z:toZ};
+        // The closest free cell can be the start itself. An empty list would
+        // leave the walking controller with no first waypoint.
+        if(!pts.length)return [{x:fromX,z:fromZ}];
+        if(!obstacle)pts[pts.length-1]={x:toX,z:toZ};
         // выпрямить: пропускать точки, если до следующей видно напрямую
         const out=[];let ax=fromX,az=fromZ,k=0;
         while(k<pts.length){
             let j=pts.length-1;
-            while(j>k&&!clearLine(shapes,ax,az,pts[j].x,pts[j].z,rr))j--;
+            while(j>k&&!clearLine(shapes,ax,az,pts[j].x,pts[j].z,r))j--;
             out.push(pts[j]);ax=pts[j].x;az=pts[j].z;k=j+1;
         }
         return out;
