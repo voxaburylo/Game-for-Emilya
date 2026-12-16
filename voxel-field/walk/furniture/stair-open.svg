@@ -1,0 +1,6 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 96 96">
+<defs><g id="t"><path fill="#845839" d="M0 0h42v6H0z"/><path fill="#e5b26f" d="M0 0l7-5h42l-7 5z"/></g></defs>
+<path d="M26 86L70 28" stroke="#33444b" stroke-width="7"/>
+<use href="#t" x="43" y="30"/><use href="#t" x="35" y="41"/><use href="#t" x="27" y="52"/><use href="#t" x="19" y="63"/><use href="#t" x="11" y="74"/><use href="#t" x="3" y="85"/>
+<path d="M6 84V60M46 29V5M46 84V60M86 29V5" stroke="#37464b" stroke-width="3"/>
+<path d="M6 60L46 5M46 60L86 5" stroke="#bd814d" stroke-width="5" stroke-linecap="round"/></svg>

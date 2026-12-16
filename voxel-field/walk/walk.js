@@ -2246,7 +2246,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             const b=wallBounds(w);
             if(b.x+.6<x0||b.x-.6>x1||b.z+.6<z0||b.z-.6>z1)continue;
             const hole=globalThis.wallOpenings?.get(wallKey(w.x,w.z,w.axis));
-            if(hole&&hole.bottom<.3)continue;          // дверь: проход открыт
+            if(w.gate||hole&&hole.bottom<.3)continue;          // дверь: проход открыт
             out.push({x:b.x,z:b.z,hw:b.width/2,hd:b.depth/2,rot:0,wall:wallKey(w.x,w.z,w.axis)});
         }
     });

@@ -770,7 +770,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         return wallBounds(wall);
     }
     function layWall(g,w,coverBuilder){
-        const b=wallBounds(w),base=w.deck,top=base+wallHeight,scale=foundationMaterials[w.material].scale;
+        const b=wallBounds(w),base=w.deck,height=w.ceiling??wallHeight,top=base+height,scale=foundationMaterials[w.material].scale;
         let x0=b.x-b.width/2,x1=b.x+b.width/2,z0=b.z-b.depth/2,z1=b.z+b.depth/2;
         const has=(x,z,axis)=>{
             const key=wallKey(x,z,axis),other=earth.walls.get(key);
@@ -789,10 +789,10 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const rim=[[x0,z0],[x0,z1],[x1,z1],[x1,z0]];
         // A door or window cuts its opening out of the section: what stays is the
         // part under the sill and the lintel above, each a closed block.
-        const hole=globalThis.wallOpenings?.get(wallKey(w.x,w.z,w.axis));
+        const hole=w.gate?{bottom:0,top:height-.24}:globalThis.wallOpenings?.get(wallKey(w.x,w.z,w.axis));
         // A lowered wall (cutaway view) is a low kerb so the room behind it can be seen.
         const low=globalThis.loweredWalls?.has(wallKey(w.x,w.z,w.axis));
-        const spans=low?[[0,.42]]:hole?[[0,hole.bottom],[hole.top,wallHeight]].filter(([a,b])=>b-a>.01):[[0,wallHeight]];
+        const spans=low?(w.gate?[]:[[0,.42]]):hole?[[0,hole.bottom],[hole.top,height]].filter(([a,b])=>b-a>.01):[[0,height]];
         for(const [s0,s1] of spans){
             const lo=base+s0,hi=base+s1;
             g.quad(...rim.map(([x,z])=>g.point(V(x,hi,z),0xffffff,x*scale,z*scale)));
@@ -855,6 +855,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                     const point=(px,py,pz)=>mesh.point(V(px,py,pz),0xffffff,(dx?pz:px)*scale,py*scale);
                     mesh.quad(point(u,topA,v),point(u,baseA,v),point(w,baseB,t),point(w,topB,t));
                 };
+                if(cell.balcony){band(wall,deck,deck,deck-.16,deck-.16);continue;}
                 const seamA=Math.min(deck-.025,y+.105),seamB=Math.min(deck-.025,h+.105);
                 band(wall,deck,deck,seamA,seamB);band(sand,seamA,seamB,y-.04,h-.04);
             }

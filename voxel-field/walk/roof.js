@@ -203,6 +203,44 @@ function floorFade(){
 
 function createRoofs(THREE,scene,earth){
     const group=new THREE.Group();group.name='roofs';scene.add(group);
+    // Drawings have no collisions, shadows or picking surfaces.
+    const drafts=new THREE.Group();drafts.name='blueprints';scene.add(drafts);
+    let cube,glass,wire,edges,lastPlans=[],draftRevision=-1;
+    function renderDrafts(){
+        if(!earth.projects||draftRevision===earth.revision)return;
+        draftRevision=earth.revision;
+        const plans=[...earth.projects.values()];
+        if(plans.length===lastPlans.length&&plans.every((p,i)=>p===lastPlans[i]))return;
+        lastPlans=plans;drafts.clear();
+        if(!plans.length)return;
+        if(!cube){
+            cube=new THREE.BoxGeometry(1,1,1);edges=new THREE.EdgesGeometry(cube);
+            glass=new THREE.MeshBasicMaterial({color:0x39c7ff,transparent:true,opacity:.25,depthWrite:false});
+            wire=new THREE.LineBasicMaterial({color:0xb7faff,transparent:true,opacity:.91,depthWrite:false});
+        }
+        function block(x,y,z,w,h,d){
+            const box=new THREE.Mesh(cube,glass),line=new THREE.LineSegments(edges,wire);
+            box.position.set(x,y,z);box.scale.set(w,h,d);box.add(line);
+            box.raycast=line.raycast=()=>{};drafts.add(box);
+        }
+        for(const p of plans){
+            const x=(p.x0+p.x1)/2,z=(p.z0+p.z1)/2,w=p.x1-p.x0+1,d=p.z1-p.z0+1;
+            block(x,p.deck+.02,z,w,.035,d);
+            if(p.kind==='terrace'||p.kind==='balcony')continue;
+            const height=p.ceiling;
+            for(const s of [-1,1]){
+                if(p.kind==='garage'&&s===1){
+                    const gap=Math.floor(x);
+                    for(const side of [-1,1]){
+                        const edge=x+side*w/2,jamb=gap+side*1.5;
+                        block((edge+jamb)/2,p.deck+height/2,z+d/2,Math.abs(edge-jamb),height,wallWidth);
+                    }
+                    block(gap,p.deck+height-.12,z+d/2,3,.24,wallWidth);
+                }else block(x,p.deck+height/2,z+s*d/2,w,height,wallWidth);
+                block(x+s*w/2,p.deck+height/2,z,wallWidth,height,d);
+            }
+        }
+    }
     const overhang=.5,pitch=.85,lift=.1;   // pitch: rise per metre (about 40°); lift: the roof sits just above the wall tops
     // Roof styles and colours, kept on this device.
     const styles={hip:'Общая',gable:'Двускатная',flat:'Плоская'};
@@ -331,7 +369,7 @@ function createRoofs(THREE,scene,earth){
         const sorted=[...cells].sort((a,b)=>a.z-b.z||a.x-b.x);
         for(const c of sorted){
             if(!left.has(c.x+','+c.z))continue;
-            const deck=c.deck,has=(x,z)=>{const v=left.get(x+','+z);return v&&Math.abs(v.deck-deck)<.01;};
+            const deck=c.deck,has=(x,z)=>{const v=left.get(x+','+z);return v&&(v.ceiling??wallHeight)===(c.ceiling??wallHeight)&&Math.abs(v.deck-deck)<.01;};
             let x1=c.x;while(has(x1+1,c.z))x1++;
             let z1=c.z;
             grow:for(;;){for(let x=c.x;x<=x1;x++)if(!has(x,z1+1))break grow;z1++;}
@@ -377,7 +415,7 @@ function createRoofs(THREE,scene,earth){
                 const q=queue.pop();house.push(q);
                 for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
                     const k=(q.x+dx)+','+(q.z+dz),n=left.get(k);
-                    if(n&&Math.abs(n.deck-q.deck)<.01){left.delete(k);queue.push(n);}
+                    if(n&&(n.ceiling??wallHeight)===(q.ceiling??wallHeight)&&Math.abs(n.deck-q.deck)<.01){left.delete(k);queue.push(n);}
                 }
             }
             out.push(house);
@@ -463,7 +501,7 @@ function createRoofs(THREE,scene,earth){
         for(const c of [...group.children]){group.remove(c);c.traverse(o=>{if(o.isMesh&&o.geometry)o.geometry.dispose();});}
         paintRoof();
         const cells=closedCells();
-        const add=(roof,cell)=>{supports.set(roof,cell);group.add(roof);};
+        const add=(roof,cell)=>{roof.position.y+=(cell.ceiling??wallHeight)-wallHeight;supports.set(roof,cell);group.add(roof);};
         if(style==='gable'){
             for(const r of rectangles(cells))add(roofFor(r),earth.foundationAt(r.x0,r.z0));
         }else{
@@ -517,6 +555,7 @@ function createRoofs(THREE,scene,earth){
             panel.style.boxSizing='border-box';panel.style.overflowY='auto';}},
         setShown(v){shown=v;},
         update(home=null){
+            renderDrafts();
             const key=earth.revision+'/'+earth.walls.size+'/'+earth.landscape.size;
             const changed=key!==signature;
             if(changed){signature=key;rebuild();}

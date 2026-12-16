@@ -15,7 +15,7 @@
 const curtainColors={curtain_linen:[0xe9e1d0,.95,1],curtain_blue:[0x55708f,.9,1],curtain_green:[0x4e6b4a,.85,1],
     curtain_red:[0x8c2f2f,.8,1],curtain_sheer:[0xf8f6f0,.9,.55]};
 const stepMaterials={steps_stone:0x9c968c,steps_wood:'oak',steps_brick:0x95503a};
-const parkingIds=['parking_pad'],stairIds=['stair_wood','stair_white'],railingIds=['railing_wood','railing_metal','railing_white'];
+const parkingIds=['parking_pad'],stairIds=['stair_wood','stair_white','stair_open'],railingIds=['railing_wood','railing_metal','railing_white'];
 const furnitureKinds={
     wallBack:['Sofa_01','sofa_02','sofa_03','painted_wooden_sofa','GothicBed_01','old_bed_frame','vintage_day_bed','ClassicNightstand_01',
         'painted_wooden_nightstand','GothicCommode_01','vintage_wooden_drawer_01','drawer_cabinet','ClassicConsole_01','electric_stove',
@@ -272,6 +272,21 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     const stairTreads=13,stairRun=3.2,stairWidth=.95;
     function buildStair(id){
         const g=new THREE.Group(),n=stairTreads,h=wallHeight,run=stairRun,w=stairWidth,d=run/n;
+        if(id==='stair_open'){
+            const steel=metal(0x33444b),oak=wood('oak_veneer_01',[1,1]);
+            const slope=Math.atan2(h,run),len=Math.hypot(h,run);
+            const beam=box(.15,.17,len,steel,0,h/2-.09,0);beam.rotation.x=-slope;g.add(beam);
+            for(let i=0;i<n;i++){
+                const y=(i+1)*h/n,z=-run/2+d*(i+.5);
+                g.add(box(w,.065,d+.025,oak,0,y-.0325,z),box(.13,.115,.13,steel,0,y-.12,z));
+                if(i%3===0)for(const sign of [-1,1])g.add(box(.032,.87,.032,steel,sign*w/2,y+.425,z));
+            }
+            for(const sign of [-1,1]){
+                const hand=box(.065,.055,len,oak,sign*w/2,h/2+.96,0);
+                hand.rotation.x=-slope;g.add(hand);
+            }
+            return g;
+        }
         const tread=id==='stair_white'?paint(0xf1eee6,.5):wood('oak_veneer_01',[1,1]),side=id==='stair_white'?paint(0xf7f5ef,.5):wood('dark_wood',[1,1]);
         for(let i=0;i<n;i++){const top=(i+1)*h/n;g.add(box(w,.05,d+.02,tread,0,top-.025,-run/2+d/2+i*d),box(w-.02,h/n,.02,side,0,top-h/n/2,-run/2+i*d));}
         const slope=Math.atan2(h,run),len=Math.hypot(h,run);
@@ -367,7 +382,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     function clearsWalls(item){
         const me=footprint(item);
         for(const w of earth.walls.values()){
-            if(w.deck>=item.y+item.size.y||w.deck+wallHeight<=item.y)continue;
+            if(w.deck>=item.y+item.size.y||w.deck+(w.ceiling??wallHeight)<=item.y)continue;
             const b=wallBounds(w);
             if(overlaps(me,{x:b.x,z:b.z,w:b.width/2,d:b.depth/2,c:1,s:0},-.002))return false;
         }
@@ -415,7 +430,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
                 keys.push(wallKey(nx,nz,w.axis));if(along)cx+=dir*.5;else cz+=dir*.5;
             }
             item.x=cx;item.z=cz;item.y=w.deck;item.rot=faceAway(w.axis,near.side)+(item.flip?Math.PI:0);item.wall=keys;
-            item.valid=keys.every(k=>!slice?.walls.has(k)&&Math.abs(earth.walls.get(k)?.deck-w.deck)<.01&&!placed.some(o=>o!==item&&o.wall?.includes(k)));
+            item.valid=keys.every(k=>!earth.walls.get(k)?.gate&&!slice?.walls.has(k)&&Math.abs(earth.walls.get(k)?.deck-w.deck)<.01&&!placed.some(o=>o!==item&&o.wall?.includes(k)));
             return;
         }
         if(kind==='steps'){
@@ -462,7 +477,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             else item.rot=item.userRot;
         }else item.rot=item.userRot;
         if(kind==='ceiling'){
-            const deck=earth.foundationAt(item.x,item.z)?.deck;item.y=(deck??floor)+wallHeight-size.y-.02;
+            const slab=earth.foundationAt(item.x,item.z);item.y=(slab?.deck??floor)+(slab?.ceiling??wallHeight)-size.y-.02;
         }
         if(kind==='tabletop'){
             let top=floor;
@@ -479,6 +494,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     }
     function pose(item){
         if(stairIds.includes(item.id)){
+            item.sy=(earth.foundationAt(item.x,item.z)?.ceiling??wallHeight)/wallHeight;
             item.treads=stairTreads;item.run=stairRun;item.treadWidth=stairWidth;item.rise=wallHeight*(item.sy||1);
         }
         item.obj.position.set(item.x,item.y,item.z);item.obj.rotation.y=item.rot;item.obj.scale.y=item.sy||1;
@@ -486,10 +502,10 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
 
     // ---------- ghost and selection ----------
     const bar=document.createElement('div');bar.id='furn-bar';bar.hidden=true;
-    bar.innerHTML='<b id="furn-name"></b><div><button type="button" data-f="rotate">⟳ Повернуть</button><button type="button" data-f="place">✓ Поставить</button><button type="button" data-f="move" hidden>✥ Переставить</button><button type="button" data-f="remove" hidden>🗑 Убрать</button><button type="button" data-f="close">Готово</button></div>';
+    bar.innerHTML='<b id="furn-name"></b><div><button type="button" data-f="rotate">⟳ Повернуть</button><button type="button" data-f="place">✓ Поставить</button><button type="button" data-f="copy" hidden>Копия</button><button type="button" data-f="move" hidden>✥ Переставить</button><button type="button" data-f="remove" hidden>🗑 Убрать</button><button type="button" data-f="close">Готово</button></div>';
     document.body.append(bar);
     const css=document.createElement('style');css.textContent=`#furn-bar[hidden],#furn-bar [hidden]{display:none!important}#furn-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));z-index:30;background:#fbfaf5f2;border:1px solid #d9dccf;border-radius:16px;padding:8px 10px;box-shadow:0 4px 18px #0003;display:flex;flex-direction:column;gap:6px;align-items:center;max-width:96vw;color:#24302a;font:14px system-ui,sans-serif}
-#furn-bar div{display:flex;gap:6px;flex-wrap:nowrap;justify-content:center}#furn-bar button{border:1px solid #cfd6c6;background:#eef1e8;border-radius:11px;padding:9px 11px;font:600 14px system-ui;color:#24302a;white-space:nowrap}
+#furn-bar div{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}#furn-bar button{border:1px solid #cfd6c6;background:#eef1e8;border-radius:11px;padding:9px 11px;font:600 14px system-ui;color:#24302a;white-space:nowrap}
 #furn-bar{width:max-content}@media(max-width:420px){#furn-bar button{padding:9px 8px;font-size:13px}}
 body:has(#build-bar:not([hidden])) #furn-shelf{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 52px);left:8px;right:8px;border-radius:16px;padding-bottom:6px}
 body:has(#build-bar:not([hidden])) #furn-bar{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 54px)}
@@ -534,12 +550,13 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     }
     function showBar(mode,label){
         bar.hidden=false;nameEl.textContent=label;
-        btn('rotate').hidden=false;btn('place').hidden=mode!=='ghost';btn('move').hidden=mode!=='selected';btn('remove').hidden=mode!=='selected';
+        btn('rotate').hidden=false;btn('place').hidden=mode!=='ghost';btn('copy').hidden=mode!=='selected';btn('move').hidden=mode!=='selected';btn('remove').hidden=mode!=='selected';
     }
-    async function begin(id,from=null){
+    async function begin(id,from=null,copy=null){
         document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));cancelGhost();selected=null;editing=true;closeCatalog();
         const info=catalog.find(c=>c.id===id)||{name:id};
         const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from};
+        if(copy)Object.assign(item,{rot:copy.rot,userRot:copy.rot,manual:copy.manual,flip:copy.flip});
         const price=from?0:priceOf(id),short=price-earth.family.coins;
         ghost=item;showBar('ghost',info.name+(price?' · ₵ '+price:''));btn('place').disabled=true;
         if(short>0)message('Не хватает ₵ '+short+'. Заработай на огороде или рыбалке.');
@@ -613,9 +630,10 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
                 showBar('none',back?'Убрано · вернули ₵ '+back:'Убрано');btn('rotate').hidden=true;
             };
             if(globalThis.confirmItem)confirmItem({label:'Убрать предмет?',action:'Убрать',danger:true,
-                image:'furniture/thumbs/'+s.id+'.jpg',detail:back?'Вернётся ₵ '+back:'Без возврата монет',run:remove});
+                image:catalog.find(c=>c.id===s.id)?.thumb||'furniture/thumbs/'+s.id+'.jpg',detail:back?'Вернётся ₵ '+back:'Без возврата монет',run:remove});
             else remove();
         }
+        if(k==='copy'&&selected){begin(selected.id,null,selected);return;}
         if(k==='move'&&selected){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;begin(s.id,s);}
     };
     let focusPoint=()=>({x:0,z:0});
@@ -703,7 +721,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         for(const b of shelf.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',b.dataset.mode===shopMode);
         const groups=groupsFor(shopMode);if(!(shopCat in groups))shopCat=Object.keys(groups)[0];
         catsEl.innerHTML=Object.entries(groups).map(([k,icon])=>`<button type="button" data-cat="${k}" aria-pressed="${k===shopCat}">${icon} ${k}</button>`).join('');
-        itemsEl.innerHTML=itemsFor(shopMode,shopCat).map(it=>`<button type="button" data-furn="${it.id}"><img loading="lazy" src="furniture/thumbs/${it.id}.jpg" alt=""><span>${it.name}</span><small>₵ ${priceOf(it.id)}</small></button>`).join('');
+        itemsEl.innerHTML=itemsFor(shopMode,shopCat).map(it=>`<button type="button" data-furn="${it.id}"><img loading="lazy" src="${it.thumb||'furniture/thumbs/'+it.id+'.jpg'}" alt=""><span>${it.name}</span><small>₵ ${priceOf(it.id)}</small></button>`).join('');
         itemsEl.scrollLeft=0;
     }
     function openShelf(){closeCatalog();document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));shopping=true;editing=true;bar.hidden=true;renderShelf();shelf.hidden=false;message('');}
@@ -725,6 +743,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         get shopping(){return shopping&&!shelf.hidden;}};
     async function buildMenu(){
         catalog=await (await fetch('furniture/catalog.json')).json();
+        catalog.push({id:'stair_open',name:'Открытая на косоуре',cat:'Лестницы',thumb:'furniture/stair-open.svg'});
         // «Мебель» is the last build tab; it opens the furniture shelf
         const entry=document.createElement('button');entry.type='button';entry.dataset.furnShop='1';entry.textContent='Мебель';entry.hidden=true;
         menu.append(entry);   // opened from the «Мебель» tab of the catalog

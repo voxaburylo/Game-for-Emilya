@@ -81,7 +81,7 @@
     function decorFloorPaint(){const b=page('floors')?.querySelector('[data-decor-floor]');return b?[fromButton(b)]:[];}
     function furnItems(list){
         const shop=globalThis.furnitureShop;
-        return list.map(it=>({id:'f:'+it.id,label:it.name,price:'₵ '+(shop?.priceOf(it.id)??''),img:T+it.id+'.jpg',furn:it.id,run(){shop?.pick(it.id);}}));
+        return list.map(it=>({id:'f:'+it.id,label:it.name,price:'₵ '+(shop?.priceOf(it.id)??''),img:it.thumb||T+it.id+'.jpg',furn:it.id,run(){shop?.pick(it.id);}}));
     }
     const group=(name,items)=>items.length?[{group:name},...items]:[];
     // Снос: те же кнопки, что были в нижней полоске, только большими карточками с картинкой
