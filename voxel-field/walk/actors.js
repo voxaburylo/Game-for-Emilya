@@ -25,7 +25,7 @@ const ResidentMotions=(()=>{
     }
     return {load,clips};
 })();
-async function loadForestActor(type, height, model=type, look=null) {
+async function loadForestActor(type, height, model=type, look=null, {savedFace=true}={}) {
     // Житель, настроенный в редакторе (people.html): та же модель, но со своим лицом, телом и одеждой.
     let person=null,scene,animations;
     // У Элины свой рост, UV, мимика и костюмы. Атлас обычных жителей
@@ -116,7 +116,7 @@ async function loadForestActor(type, height, model=type, look=null) {
         if(low<box.min.y)box.min.y=low;
     }
     const scale=height/(custom?.costume==='rumi'&&portrait?ElinaLook.referenceHeight:box.max.y-box.min.y);
-    if(type==='resident'&&!elina&&!person&&typeof ResidentFace!=='undefined'){
+    if(type==='resident'&&!elina&&!person&&savedFace&&typeof ResidentFace!=='undefined'){
         const face=ResidentFace.read(model);
         if(ResidentFace.keys.some(key=>face[key]>=0)){
             const [sheet,images]=await Promise.all([face.brows>=0?ResidentFace.artwork():null,ResidentWardrobe.assets(face,model)]);

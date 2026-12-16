@@ -327,5 +327,8 @@ function createServices(THREE,scene,{city,earth,ground,message,react}){
     }
     return {update,call,show,close,progress,park,boardRow,city,kinds:serviceKinds,
         onCall(kind,fn){listeners.call[kind]=fn;},
+        // Every show() replaces the content. Callers can tell whether their
+        // dialog still owns the service window, even on a same-frame arrival.
+        get panel(){return dlg.open?dlg.firstElementChild:null;},
         get busy(){return !!trip;},get trip(){return trip;}};
 }

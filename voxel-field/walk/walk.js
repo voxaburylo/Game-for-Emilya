@@ -1901,7 +1901,19 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
     const services=createServices(THREE,scene,{city,earth,ground,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
-    const clinic=createClinic(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
+    const clinic=createClinic(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
+        player:{id:()=>ResidentChoice.selected,height:()=>person.height,walking:()=>!!target,
+            busy:()=>garden.enabled||garden.building||tractor.driving||ride.riding||acts.acting||fishing.cast||social.open,
+            face(q,dt){
+                const p=resident.position,turn=Math.atan2(p.x-q.x,p.z-q.z)-resident.rotation.y;
+                resident.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(-Math.expm1(-dt*10));
+            }},
+        move(q){
+            fishing.interrupt();garden.cancel();berries.cancel();
+            const goal=target=new THREE.Vector3(q.x,floor(q.x,q.z),q.z);
+            return {active:()=>target===goal,stop(){if(target===goal){target=null;motionState.stop();}}};
+        }});
+    city.setClinic(clinic);
     const police=createPolice(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const appliances=createAppliances(services,{scene,furniture,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     globalThis.cityServices={services,clinic,police,appliances};   // для проверки и для других частей игры
@@ -2140,7 +2152,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
                     if(acts.acting)acts.wake();
                     else{
                         acts.cancel();target=null;motionState.stop();
-                        if(venue)acts.venueMenu(venue,e);
+                        if(venue?.clinic)clinic.action(venue.clinic,venue.station);
+                        else if(venue)acts.venueMenu(venue,e);
                         else acts.tap(ray,hit?.point,e,home.item);
                     }
                     look=null;return;
@@ -2295,7 +2308,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(typeof AnimLayers!=='undefined')AnimLayers.environment(graphics.mode,resident.position,fieldWind);
         if((input.active||keys.size)&&walkPanelOpen())stopInput();
         if(input.active&&(garden.building||freeCam||city.busy||tractor.driving))input.release();
-        syncPanelButton();updateBuildCamera(dt);net.update(dt);family?.update(dt);farm.update(dt,resident.position,tractor.animalHazard);pets?.update(dt,resident.position);
+        syncPanelButton();updateBuildCamera(dt);net.update(dt);family?.update(dt);farm.update(dt,resident.position,tractor.animalHazard);pets?.update(dt,resident.position,clinic.treatment);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
         const gasKey=keys.has('KeyW')||keys.has('ArrowUp'),brakeKey=keys.has('KeyS')||keys.has('ArrowDown');
         const f=garden.building||city.busy||freeCam||social.open?0:(tractor.driving?0:input.forward)+Number(gasKey)-Number(brakeKey);
@@ -2304,7 +2317,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const steering=followCamera.heading(yaw);
         let dx=f*Math.sin(steering)-h*Math.cos(steering),dz=f*Math.cos(steering)+h*Math.sin(steering);
         const p=resident.position;
-        if(f||h){target=null;berries.cancel();litter.cancel();mushrooms.cancel();if(acts.resting)acts.wake();else acts.cancel();}
+        if(f||h){clinic.cancel();target=null;berries.cancel();litter.cancel();mushrooms.cancel();if(acts.resting)acts.wake();else acts.cancel();}
         if(city.busy)target=city.goal;
         // За рулём ввод идёт от кнопок машины и клавиатуры. Скрытый джойстик ходьбы не участвует.
         const driving=tractor.driving;
@@ -2619,27 +2632,29 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         viewBlend+=((cast&&!freeCam?1:0)-viewBlend)*ease;
         const aim=fishHeading-yaw;
         const cafe=!freeCam&&!cast&&!tractor.driving&&!ride.riding&&city.venue?.s==='cafe';
-        const dining=cafe&&acts.diningView(yaw,pitch);
-        const heading=yaw+viewBlend*Math.atan2(Math.sin(aim),Math.cos(aim))+(dining?dining.yaw*dining.k:0);
+        const visitView=!freeCam&&!cast&&!ride.riding&&!tractor.driving&&clinic.view(yaw,pitch);
+        const closeView=cafe?acts.diningView(yaw,pitch):visitView;
+        const heading=yaw+viewBlend*Math.atan2(Math.sin(aim),Math.cos(aim))+(closeView?closeView.yaw*closeView.k:0);
         // С места оператора кадрируем стрелу и точку реза. В широком
         // окне приближаем камеру. Свайп, наклон и масштаб остаются доступны.
         const rearView=tractor.driving&&tractor.machine==='jcb'&&!cast&&!freeCam?armView:0;
-        const tilt=pitch+viewBlend*(.30-pitch)+rearView*.12+(dining?dining.pitch*dining.k:0);
+        const tilt=pitch+viewBlend*(.30-pitch)+rearView*.12+(closeView?closeView.pitch*closeView.k:0);
         // At the threshold leave room for both tables on a portrait screen.
         let walkDistance=freeCam?9*buildZoom:11.5*zoomScale*(tractor.driving?1.2+.2*Math.min(1,Math.abs(tractor.speed)/6):1);
-        if(cafe){
-            walkDistance*=clamp(.59/camera.aspect,1,1.35);
-            if(dining)walkDistance+=(3.6*clamp(zoomScale,.68,1.65)-walkDistance)*dining.k;
+        if(cafe)walkDistance*=clamp(.59/camera.aspect,1,1.35);
+        if(closeView){
+            const close=visitView?clamp(1.68/camera.aspect,2.85,4.4):3.6;
+            walkDistance+=(close*clamp(zoomScale,visitView?.84:.68,1.65)-walkDistance)*closeView.k;
         }
         const armDistance=clamp(7.5/camera.aspect,8.6,17)*zoomScale;
         const desiredDistance=walkDistance+(4.6*fishZoom-walkDistance)*viewBlend+(armDistance-walkDistance)*rearView;
         followDistance+=(desiredDistance-followDistance)*(-Math.expm1(-dt*10));
         const distance=followDistance*Math.cos(tilt),side=.54*viewBlend;
         armFocus.copy(fc);
-        if(dining){
-            armFocus.x+=dining.x*dining.k;
-            armFocus.z+=dining.z*dining.k;
-            armFocus.y-=(.43+(1.76-person.height)*.28)*dining.k;
+        if(closeView){
+            armFocus.x+=closeView.x*closeView.k;
+            armFocus.z+=closeView.z*closeView.k;
+            armFocus.y-=(.43+(1.76-person.height)*.28)*closeView.k;
         }
         // Держим сцепку выше педалей, сохраняя выбранный игроком угол обзора.
         const trailerTarget=!cast&&!freeCam?tractor.trailerView:0;
@@ -2691,7 +2706,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             scene.fog.far=fogFar+lift;
         }
         homePicker.view(camera,dt,host);
-        city.updateView(p);
+        followSun(freeCam?camFocus:p);
+        city.updateView(p,sun);
         crystal.position.set(p.x,p.y+person.height+.37+Math.sin(elapsed*2.2)*.045,p.z);
         const markerScale=residentMarkerScale(crystal.position,camera,person.height);
         crystal.visible=markerScale>.01;
@@ -2717,7 +2733,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         fishing.positionReward((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2,now/1000);
         if(rewardPoint.z<1)globalThis.Mood?.place((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2);else globalThis.Mood?.place(NaN,NaN);
         updateBuiltGrid();
-        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);followSun(freeCam?camFocus:p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Пока рыбалка загружается, мир остаётся в кадре с прежней чёткостью.
         const coverState=worldOverlay();
         const worldPaused=coverState==='covered';
