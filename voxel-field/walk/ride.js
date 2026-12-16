@@ -442,7 +442,9 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
             if(state.riding===id){dismount('',true);refresh();return;}
             const run=()=>{
                 if(!buy(id)){refresh();return;}
-                closeCatalog?.();document.activeElement?.blur?.();mount(id);
+                closeCatalog?.();document.activeElement?.blur?.();
+                if(globalThis.objectActs?.schedule)globalThis.objectActs.schedule(rideKinds[id].name,()=>mount(id));
+                else mount(id);
             };
             const kind=rideKinds[id];
             if(!state.owned[id]&&globalThis.confirmItem&&earth.family.coins>=kind.price){

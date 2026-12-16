@@ -3244,6 +3244,10 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         }
     }
     function pickup(p){
+        if(globalThis.objectActs?.schedule)return globalThis.objectActs.schedule('Подобрать брёвна',()=>startPickup(p));
+        return startPickup(p);
+    }
+    function startPickup(p){
         const pile=earth.pileAt(p.x,p.z);if(!pile)return false;
         selectMode('walk');
         const pos=position(),a=Math.atan2(pile.x-pos.x,pile.z-pos.z);
@@ -3253,6 +3257,10 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         walkTo(stand);return true;
     }
     function chop(p){
+        if(globalThis.objectActs?.schedule)return globalThis.objectActs.schedule('Срубить дерево',()=>startChop(p));
+        return startChop(p);
+    }
+    function startChop(p){
         if(!earth.family.tools.axe)return false;
         const tree=p&&earth.treeAt(p.x,p.z);
         if(!tree){message('Выбери дерево со стволом.');return false;}
@@ -3273,6 +3281,12 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         message('У этого ствола нет места для рубки.');return false;
     }
     function startAt(p,tool){
+        const acts=globalThis.objectActs;
+        const run=()=>startCell(p,tool);
+        if(acts?.schedule)return acts.schedule(tool==='harvest'?'Собрать урожай':tool==='dig'?'Вскопать':'Посадить',run);
+        run();
+    }
+    function startCell(p,tool){
         if(tool==='dig'&&!earth.family.tools.spade)return;
         selectMode('walk');
         queue=[{...cell(p),tool}];
@@ -3284,7 +3298,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         selectMode(tool);byCorners=true;updateCornerButton();
         message('Протяни палец по участку или коснись двух противоположных углов.');
     }
-    return {pickup,chop,useTool,cancelPreview,skipBlocked,resumeWalk:()=>selectMode('walk'),get wallMode(){return Object.hasOwn(wallTools,mode)||(mode==='room'&&!selection&&!roomMove&&!awaitingBuild);},get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return awaitingBuild?null:wallLine||roomMove||roomRemoval||stroke||selection;},get building(){return tools.includes(mode)||mode==='level-land'||!menu.hidden||!!globalThis.buildDocked;},get enabled(){return menu.hidden&&mode!=='walk'&&mode!=='axe';},get action(){return job?.started?job:null;},get flying(){return flying;}};
+    return {pickup,chop,useTool,cancelPreview,skipBlocked,resumeWalk:()=>selectMode('walk'),get wallMode(){return Object.hasOwn(wallTools,mode)||(mode==='room'&&!selection&&!roomMove&&!awaitingBuild);},get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return awaitingBuild?null:wallLine||roomMove||roomRemoval||stroke||selection;},get building(){return tools.includes(mode)||mode==='level-land'||!menu.hidden||!!globalThis.buildDocked;},get enabled(){return menu.hidden&&mode!=='walk'&&mode!=='axe';},get working(){return !!(job||queue.length||flying);},get action(){return job?.started?job:null;},get flying(){return flying;}};
 }
 
 function restTool(tool,body,pose){

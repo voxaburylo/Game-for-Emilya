@@ -1562,7 +1562,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         return target;
     },()=>fishing.interrupt(),overlay,barkRadius,collision,()=>target);
     const life=lifeHud(earth,garden,p=>{
-        fishing.interrupt();target=new THREE.Vector3(p.x,ground(p.x,p.z),p.z);
+        globalThis.objectActs?.clearQueue?.();fishing.interrupt();target=new THREE.Vector3(p.x,ground(p.x,p.z),p.z);
     },person.react);
     createQuests(earth,{showPage:p=>garden.showPage(p),openBag:life.openBag});
     globalThis.Mood?.start(earth,{hero:ResidentChoice.selected,react:person.react});
@@ -1619,7 +1619,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Меню действий у мебели: сесть, поспать, смотреть ТВ… (object-acts.js)
-    const acts=createObjectActs(THREE,{scene,furniture,collision,earth,person,resident,camera,occupant:item=>social.occupant(item),hero:()=>ResidentChoice.selected,
+    const acts=createObjectActs(THREE,{scene,garden,blocked:()=>tractor.driving||ride.riding||ride.boarding.state||garden.building||city.busy||social.open||fishing.cast||body.falling||body.climbing,furniture,collision,earth,person,resident,camera,occupant:item=>social.occupant(item),hero:()=>ResidentChoice.selected,
         walkTo:p=>{fishing.interrupt();garden.cancel();berries.cancel();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();return target;},
         currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
     globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
@@ -1869,7 +1869,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // Свой участок (homestead.js): игрок появляется на площадке своего участка.
     const homestead=createHomestead({world});globalThis.Homestead=homestead;earth.bindPlots(homestead);
     function reset() {
-        acts.cancel();
+        acts.clearQueue();acts.cancel();
         buoySpeed=floatSpeed=0;garden.cancel();motionState.stop();fishing.reset();
         const home=homestead.spawn()||{x:-4,z:36};
         resident.position.set(home.x,ground(home.x,home.z),home.z); resident.rotation.y=Math.PI-1.17;
@@ -2174,7 +2174,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
                 if(surface&&!wall){
                     // A second touch on the serving or the same place cannot restart the order.
                     if(acts.atTable(surface.item)){look=null;return;}
-                    if(acts.acting)acts.wake();
+                    if(home&&!venue&&(acts.busy||garden.working||acts.queued))acts.tap(ray,hit?.point,e,home.item);
+                    else if(acts.acting)acts.wake();
                     else{
                         acts.cancel();target=null;motionState.stop();
                         if(venue?.clinic)clinic.action(venue.clinic,venue.station);
@@ -2347,7 +2348,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const steering=followCamera.heading(yaw);
         let dx=f*Math.sin(steering)-h*Math.cos(steering),dz=f*Math.cos(steering)+h*Math.sin(steering);
         const p=resident.position;
-        if(f||h){clinic.cancel();target=null;berries.cancel();litter.cancel();mushrooms.cancel();if(acts.resting)acts.wake();else acts.cancel();}
+        if(f||h){acts.clearQueue();clinic.cancel();target=null;berries.cancel();litter.cancel();mushrooms.cancel();if(acts.resting)acts.wake();else acts.cancel();}
         if(city.busy)target=city.goal;
         // За рулём ввод идёт от кнопок машины и клавиатуры. Скрытый джойстик ходьбы не участвует.
         const driving=tractor.driving;
@@ -2514,6 +2515,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             gait.update(dt,measured,stepStyle);
         }
         if(!onFoot)gait.reset();
+        acts.carryPose();
         ride.update(dt,{
             pace,support:body.support,falling:body.falling,pedaling:pushing,
             busy:swimming>.3?'Пришлось слезть: впереди вода.':!!(work||cast||acts.acting||body.climbing||litter.picking||berries.picking||mushrooms.picking)

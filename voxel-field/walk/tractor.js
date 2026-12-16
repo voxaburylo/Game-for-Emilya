@@ -2366,7 +2366,11 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(o===sign||machines[k]&&!st[k].owned||!st.trailer.owned&&o===trailer){openShop();return true;}
         if(machines[k]){
             const v=st[k],m=machines[k];
-            if(p&&(boarding||near(p,v,m.len/2+1.8))){enter(k);return true;}
+            if(p&&(boarding||near(p,v,m.len/2+1.8))){
+                if(globalThis.objectActs?.schedule)globalThis.objectActs.schedule('Сесть в '+m.name,()=>enter(k));
+                else enter(k);
+                return true;
+            }
             const off=side(v.yaw,-(m.width/2+.7));
             api.walkTo?.(v.x+off.x,v.z+off.z);
             message('Подойди ближе и нажми «Сесть в '+m.name+'».');return true;
