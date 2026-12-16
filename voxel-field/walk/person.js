@@ -166,6 +166,12 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         // Перенос форм тела на надетую одежду: каждая вершина берёт смещение ближайшей вершины тела.
         function transfer(mesh){
             const g=mesh.geometry=mesh.geometry.clone(),p=g.attributes.position,n=p.count;
+            // На базе Алёны край сменной кожи плеча отстоит от руки на 3–9 мм.
+            // На обеих сторонах стыка совпадают координаты атласа. Переносим
+            // также веса и формы, чтобы шов не открывался при смене позы.
+            const join=id==='resident'&&mesh.name==='worn-skinTop';
+            const body=skin.geometry.attributes;
+            if(join)g.setAttribute('color',new THREE.BufferAttribute(new Uint8Array(n*3).fill(255),3,true));
             const cell=.02,grid=new Map(),pts=[];
             meshes.forEach((m,mi)=>{if(eyes.includes(m))return;const q=m.geometry.attributes.position;for(let i=0;i<q.count;i+=1){
                 const k=Math.floor(q.getX(i)/cell)+','+Math.floor(q.getY(i)/cell)+','+Math.floor(q.getZ(i)/cell);
@@ -177,7 +183,18 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
                     const cx=Math.floor(x/cell),cy=Math.floor(y/cell),cz=Math.floor(z/cell);
                     for(let a=-1-r;a<=1+r;a++)for(let b=-1-r;b<=1+r;b++)for(let c=-1-r;c<=1+r;c++){
                         const s=grid.get((cx+a)+','+(cy+b)+','+(cz+c));if(!s)continue;
-                        for(const k of s){const P=pts[k],d=(P[2]-x)**2+(P[3]-y)**2+(P[4]-z)**2;if(d<bd){bd=d;bp=P;}}
+                        for(const k of s){
+                            const P=pts[k],d=(P[2]-x)**2+(P[3]-y)**2+(P[4]-z)**2;
+                            if(join&&Math.abs(x)>.15&&d<.01**2&&meshes[P[0]]===skin&&
+                                Math.abs(suv.getX(P[1])-g.attributes.uv.getX(i))<.02/2048&&
+                                Math.abs(suv.getY(P[1])-g.attributes.uv.getY(i))<.02/2048){
+                                for(const key of ['position','normal','skinIndex','skinWeight'])g.attributes[key].copyAt(i,body[key],P[1]);
+                                const col=body.color;
+                                g.attributes.color.setXYZ(i,col.getX(P[1]),col.getY(P[1]),col.getZ(P[1]));
+                                bd=0;bp=P;
+                            }
+                            if(d<bd){bd=d;bp=P;}
+                        }
                     }
                 }
                 if(!bp)continue;

@@ -453,6 +453,7 @@ function farmDriverGrip(THREE){
         if(!wheel||!person.grip)return;
         wheel.updateWorldMatrix(true,false);
         const {r,up}=farmRims[chassis.userData.vehicle],forward=Math.sqrt(1-up*up);
+        const thickness=chassis.userData.vehicle==='tipper'?.018:.020;
         // Более низкий хват и разведённые локти уменьшают перегиб
         // запястий Элины на дальнем краю обода при полном повороте.
         const child=person.model==='elina',arm=motion.arm||0;
@@ -486,9 +487,12 @@ function farmDriverGrip(THREE){
             const contact=weight*(rear||drive);
             const dir=rear?-1:1;
             pole.set(sign*dir*(child?1.85:.65),-1,-.5*dir).transformDirection(chassis.matrixWorld);
-            hand.reach(point,axis,approach,pole,contact);
+            // Переключаемся между двумя фиксированными профилями в момент
+            // ослабления хвата. Ширина головки гидравлического рычага — 63 мм.
+            const radius=rear||work>.5?.0315:thickness;
+            hand.reach(point,axis,approach,pole,contact,radius);
             const loosen=move*(1-move)*(1-(motion.work||0));
-            hand.close(contact*(1-2.75*Math.max(loosen,work*(1-work))));
+            hand.close(contact*(1-2.75*Math.max(loosen,work*(1-work))),radius);
         }
     };
 }

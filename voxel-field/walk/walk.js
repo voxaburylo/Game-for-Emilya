@@ -1503,18 +1503,27 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(Number.isFinite(d.x)&&Number.isFinite(d.z))resident.rotation.y=Math.atan2(d.x-resident.position.x,d.z-resident.position.z)+Math.PI;
         person.gesture?.(d.kind==='hand'?'hand':'hug');
     });
-    const lookPoint=new THREE.Vector3();let lookTimer=0,lookFound=false;
-    // Каждые 0.3 с ищем, на кого посмотреть: другой игрок ближе 7 м или зверь ближе 6 м.
+    const lookPoint=new THREE.Vector3(),workPoint=new THREE.Vector3();
+    let lookTimer=0,lookFound=false;
+    // Отдаём предпочтение собеседнику в поле зрения. Точку берём у
+    // головы модели, чтобы взрослый не смотрел поверх головы ребёнка.
     function findLook(p){
         let best=Infinity;lookFound=false;
-        for(const o of (window.riversidePeople?.()||[])){
-            const d=Math.hypot(o.x-p.x,o.z-p.z);
-            if(d<7&&d<best&&collision.clearInteraction(p.x,p.z,o.x,o.z)){best=d;lookPoint.set(o.x,floor(o.x,o.z)+1.55,o.z);lookFound=true;}
+        const fx=-Math.sin(resident.rotation.y),fz=-Math.cos(resident.rotation.y);
+        const inView=(x,z,d)=>d>.12&&(x-p.x)*fx+(z-p.z)*fz>-.2*d;
+        for(const other of [...(net.socialTargets?.()||[]),...(family?.socialTargets?.()||[])]){
+            if(other.sleeping)continue;
+            const o=other.body.position,d=Math.hypot(o.x-p.x,o.z-p.z);
+            if(d>=7||d>=best||!inView(o.x,o.z,d)||!collision.clearInteraction(p.x,p.z,o.x,o.z))continue;
+            best=d;lookFound=true;
+            const head=other.actor?.joints?.head;
+            if(head)head.getWorldPosition(lookPoint);
+            else lookPoint.set(o.x,o.y+.89*other.height,o.z);
         }
         for(const a of animals){
             if(!a.actor||a.sleeping)continue;
             const d=Math.hypot(a.x-p.x,a.z-p.z);
-            if(d<6&&d+1.5<best&&collision.clearInteraction(p.x,p.z,a.x,a.z)){best=d+1.5;lookPoint.set(a.x,(a.y??floor(a.x,a.z))+.7,a.z);lookFound=true;}
+            if(d<6&&d+1.5<best&&inView(a.x,a.z,d)&&collision.clearInteraction(p.x,p.z,a.x,a.z)){best=d+1.5;lookPoint.set(a.x,(a.y??floor(a.x,a.z))+.7,a.z);lookFound=true;}
         }
     }
     const joints=person.joints;
@@ -2487,6 +2496,9 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(person.life){
             if((lookTimer-=dt)<=0){lookTimer=.3;findLook(p);}
             person.life.lookAt(lookFound&&!work&&!cast&&!acts.acting&&!resting?lookPoint:null);
+            if(work&&Number.isFinite(work.x)&&Number.isFinite(work.z)){
+                person.life.focus?.(workPoint.set(work.x,ground(work.x,work.z),work.z));
+            }
             // Настроение в осанке (если есть модуль характера): усталый сутулится, радостный бодрее.
             const M=globalThis.Mood;
             if(M&&Number.isFinite(M.energy))person.life.mood=M.energy<15?-1:M.joy>75?.6:M.joy<25?-.6:0;
@@ -2549,6 +2561,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
                 }
             }
             aimWorkHead(person,float.position,THREE.MathUtils.smoothstep(equip,.65,1));
+            if(float.visible)person.life?.focus?.(float.position);
             const points=thread.geometry.attributes.position;
             for(let i=0;i<points.count;i++){
                 const t=i/(points.count-1);

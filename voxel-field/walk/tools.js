@@ -103,15 +103,15 @@ function poseGardenSpade(person,spade,phase){
     const slide=THREE.MathUtils.clamp((upper.distanceTo(spade.position)-reach)*1.6+.022*size*dump,0,.22*size);
     const lower=spade.position.clone().addScaledVector(axis,-slide);
     const pole=new THREE.Vector3(1,-1,.2).transformDirection(body.matrixWorld);
-    grip.r.reach(lower,axis.clone().negate(),forward,pole,weight);
+    grip.r.reach(lower,axis.clone().negate(),forward,pole,weight,.018*size);
     const across=new THREE.Vector3(-1,0,0).applyQuaternion(spade.quaternion);
     // При развороте лопаты локоть уходит под кисть, затем возвращается наружу.
     const swing=THREE.MathUtils.smoothstep(phase,.585,.655)*(1-THREE.MathUtils.smoothstep(phase,.85,.915));
     pole.set(-.75+.90*swing,-1,.45-.20*swing).transformDirection(body.matrixWorld);
     const lift=forward.clone().addScaledVector(axis,-.75-.5*swing);
-    grip.l.reach(crossbar,across,lift,pole,weight);
-    grip.l.close(curl);
-    grip.r.close(curl);
+    grip.l.reach(crossbar,across,lift,pole,weight,.014*size);
+    grip.l.close(curl,.014*size);
+    grip.r.close(curl*(1-.09*swing),.018*size);
 
     // Верхняя кромка полотна измерена на garden-spade.glb. Подносим
     // носок ботинка над выступом, нажимаем и снимаем до подъёма кома.
@@ -140,7 +140,7 @@ function poseFishingRod(actor,rod,equip){
     if(!grip)return;
     const smooth=THREE.MathUtils.smoothstep;
     if(actor.model!=='elina'){
-        grip.r.close(smooth(equip,.3,.37),true);
+        grip.r.close(smooth(equip,.3,.37),.013);
         return;
     }
     const dir=(x,y,z)=>new THREE.Vector3(x,y,z).applyQuaternion(rod.quaternion);
@@ -155,7 +155,7 @@ function poseFishingRod(actor,rod,equip){
     const support=smooth(equip,.44,.65);
     rod.position.addScaledVector(local(-.04,0,.04),support);
     grip.r.reach(rod.position,axis,dir(2.5,0,1),local(.6,-1,.65),smooth(equip,.30,.56));
-    grip.r.close(smooth(equip,.30,.37),true);
+    grip.r.close(smooth(equip,.30,.37),.013);
     grip.r.point(rod.position);
     if(support>0){
         const knob=rod.localToWorld(new THREE.Vector3(.075,.10,.11));
@@ -187,10 +187,10 @@ function poseFishingGrip(actor,holder,knob,blend){
     holder.position.add(tmp);
     grip.r.reach(holder.position,axis,tmp.set(small?-2.5:-.82,0,-1).applyQuaternion(q),
         pole.set(.65,-.65,-.8).applyQuaternion(q));
-    grip.r.close();
+    grip.r.close(1,.013);
     grip.r.point(holder.position);
     grip.l.reach(target.add(holder.position),leftAxis,approach,pole.set(-.65,-.85,.18).applyQuaternion(q));
-    grip.l.close();
+    grip.l.close(1,.013);
     if(blend>0)grip.l.close(blend,true);
 }
 

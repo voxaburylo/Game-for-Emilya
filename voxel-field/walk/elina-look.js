@@ -23,10 +23,13 @@ const ElinaLook=(()=>{
         const arm=m.name==='Porcelain';
         // У материала Porcelain есть ещё ресницы и чулки. Окрашиваем только руки.
         if(arm&&mesh.morphTargetDictionary)return null;
+        if(arm&&typeof shadeResidentHands==='function')shadeResidentHands(mesh);
         const iris=m.name==='Blue hazel';
+        if(field==='skin')m.roughness=.71;
+        if(field==='hairColor')m.roughness=.72;
         const mask=iris?'(1.-smoothstep(.165,.193,length(vMapUv-.5)))*smoothstep(.065,.097,length(vMapUv-.5))':
             arm?'step(.13,abs(elinaX))':field==='cloth'?'(1.-.76*smoothstep(.64,.92,lum))':'1.';
-        m.customProgramCacheKey=()=>'elina-v2-'+m.name;
+        m.customProgramCacheKey=()=>'elina-v3-'+m.name;
         m.onBeforeCompile=sh=>{
             sh.uniforms.elinaColor={value:color};
             // One soft catchlight in each cornea, anchored to the eye normal.
@@ -34,13 +37,40 @@ const ElinaLook=(()=>{
             if(iris)sh.fragmentShader=sh.fragmentShader.replace('#include <opaque_fragment>',`
                 float pixel=length(fwidth(vMapUv));
                 float irisMask=1.-smoothstep(.17,.215,length(vMapUv-.5));
-                float room=dot(outgoingLight,vec3(.29,.60,.11))/max(.015,dot(diffuseColor.rgb,vec3(.29,.60,.11)));
-                float light=smoothstep(.06,.61,room)*irisMask;
+                float room=dot(outgoingLight,vec3(.29,.60,.11))/max(.002,dot(diffuseColor.rgb,vec3(.29,.60,.11)));
+                float light=smoothstep(.035,.54,room)*irisMask;
+                float upperLid=1.-smoothstep(.36,.53,vMapUv.y);
+                outgoingLight*=1.-.32*upperLid;
+                outgoingLight+=diffuseColor.rgb*light*.24*smoothstep(.46,.63,vMapUv.y);
                 vec3 viewDir=normalize(vViewPosition);
-                float glint=clamp(dot(normal,normalize(viewDir+vec3(-.31,.23,.94))),0.,1.);
-                outgoingLight+=light*vec3(.92,.97,1.)*(1.15*pow(glint,635.)*(1.-smoothstep(.06,.26,pixel))+.043*pow(glint,40.));
+                float glint=clamp(dot(normal,normalize(viewDir+vec3(-.28,.18,.94))),0.,1.);
+                outgoingLight+=light*vec3(.86,.94,1.)*(.89*pow(glint,535.)*(1.-smoothstep(.06,.26,pixel))+.056*pow(glint,38.));
                 #include <opaque_fragment>
             `);
+            if(field==='skin'||field==='cloth'){
+                // Retain texture in direct sunlight. The stockings share
+                // Porcelain with the arms and keep their authored whites.
+                sh.fragmentShader=sh.fragmentShader.replace('#include <opaque_fragment>',`
+                    const float knee=${field==='skin'?'.54':'.68'};
+                    vec3 highlight=max(outgoingLight-knee,vec3(0.));
+                    vec3 roll=highlight*highlight/(highlight+.46);
+                    float high=max(highlight.r,max(highlight.g,highlight.b));
+                    vec3 tone=mix(roll,outgoingLight*(high*high/((high+.46)*(high+knee))),.48);
+                    outgoingLight-=tone*${arm?'step(.13,abs(elinaX))':'1.'};
+                    #include <opaque_fragment>
+                `);
+            }
+            if(field==='hairColor'){
+                // The strand atlas is greyscale. Vary the shine with its
+                // value, following the locks even as they swing.
+                sh.fragmentShader=sh.fragmentShader.replace('#include <opaque_fragment>',`
+                    float strand=smoothstep(.21,.83,sampledDiffuseColor.g);
+                    float edge=1.-abs(dot(normal,normalize(vViewPosition)));
+                    outgoingLight*=.81+.36*strand;
+                    outgoingLight+=vec3(.027,.025,.022)*strand*edge*edge;
+                    #include <opaque_fragment>
+                `);
+            }
             if(arm){
                 sh.vertexShader='varying float elinaX;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nelinaX=position.x;');
                 sh.fragmentShader='varying float elinaX;\n'+sh.fragmentShader;
@@ -99,15 +129,20 @@ const ElinaLook=(()=>{
             const side=Math.sign(x),lip=smile.getY(i)*1000;
             // Строка на каждую затронутую координату. В кадре берём только
             // исходные позиции, чтобы смена эмоций не накапливала погрешность.
-            function row(axis,jaw,round=0,sad=0,frown=0,wink=0,wide=0){
-                if(Math.max(Math.abs(jaw),Math.abs(round),Math.abs(sad),Math.abs(frown),Math.abs(wink),Math.abs(wide))<.012)return;
+            function row(axis,jaw,round=0,sad=0,frown=0,wink=0,wide=0,parting=0){
+                if(Math.max(Math.abs(jaw),Math.abs(round),Math.abs(sad),Math.abs(frown),Math.abs(wink),Math.abs(wide),Math.abs(parting))<.012)return;
                 const k=i*3+axis;
                 offsets.push(k);
-                rows.push(p.array[k],jaw*.001,round*.001,sad*.001,frown*.001,wink*.001,wide*.001);
+                rows.push(p.array[k],jaw*.001,round*.001,sad*.001,frown*.001,wink*.001,wide*.001,parting*.001);
             }
             if(teeth){
                 // Нижние зубы повторяют ход челюсти. Верхний ряд и серьги
                 // остаются неподвижны, у полости рта опускается только дно.
+                if(smile.getZ(i)>0){
+                    const color=g.attributes.color;
+                    const light=(lip<0?.86:.98)*(1-.16*smooth(a,5,17));
+                    color.setXYZ(i,color.getX(i)*light,color.getY(i)*light,color.getZ(i)*light);
+                }
                 if(lip<0){row(1,-10.4);row(2,-1.7);}
                 else if(smile.getZ(i)===0&&y<992)row(1,-6*(1-smooth(y,983,992)));
                 continue;
@@ -129,6 +164,15 @@ const ElinaLook=(()=>{
             const front=smooth(z,25,68);
             const area=(cx,cy,w,h)=>front*Math.exp(-(((a-cx)/w)**2+((y-cy)/h)**2));
             const corner=area(23,995,14,13),mouth=area(0,995,24,13);
+            // Сохраняем четыре авторских канала GLB. В самой форме Smile
+            // оставляем подъём щёк и уголков, а раскрытие губ регулируем
+            // отдельно, как у взрослых. Все правки в позе привязки.
+            const center=front*(1-smooth(a,5,22))*smooth(y,981,990)*(1-smooth(y,1000,1009));
+            const cheek=area(31,1010,17,13);
+            const parting=.72*lip*center;
+            const lift=.51*corner*side*smooth(a,0,17)+1.04*cheek;
+            smile.setY(i,.001*(lip-parting+lift));
+            smile.setZ(i,smile.getZ(i)+.001*(.79*cheek-.37*area(26,995,5,6)));
             // Кромки губ почти совпадают по высоте. Сторону шва определяет
             // направление, в котором расходятся губы в авторской улыбке.
             const part=(1-smooth(a,5,22))*smooth(y,976,988)*(1-smooth(y,998,1011))*front;
@@ -137,21 +181,21 @@ const ElinaLook=(()=>{
             const drop=jaw*(1-part)+low*part;
             row(0,side*1.04*jaw,-x*(.18*corner+.29*mouth),-side*1.1*corner,side*.55*corner);
             row(1,-10.8*drop,3.45*(1-low)*part-2.65*corner-1.45*drop,
-                -5.6*corner+1.55*mouth,(.47-.63*low)*mouth-1.65*corner);
+                -5.6*corner+1.55*mouth,(.47-.63*low)*mouth-1.65*corner,0,0,parting);
             row(2,-2.1*drop,3.3*mouth+1.2*corner,.88*mouth,-1.06*corner);
         }
         if(!offsets.length)return;
         const ids=new Uint16Array(offsets),coefs=new Float32Array(rows);
-        let lastJaw=0,lastRound=0,lastSad=0,lastFrown=0,lastWink=0,lastWide=0;
-        return (v,blink)=>{
+        let lastJaw=0,lastRound=0,lastSad=0,lastFrown=0,lastWink=0,lastWide=0,lastPart=0;
+        return (v,blink,parting)=>{
             const jaw=v.open,round=teeth?0:jaw*(1-v.smile),wide=round*v.brow*(1-blink);
             if(teeth&&jaw===lastJaw)return;
             const wink=v.winkL-v.winkR;
-            if(jaw===lastJaw&&round===lastRound&&v.sad===lastSad&&v.frown===lastFrown&&wink===lastWink&&wide===lastWide)return;
-            lastJaw=jaw;lastRound=round;lastSad=v.sad;lastFrown=v.frown;lastWink=wink;lastWide=wide;
-            for(let i=0,k=0;i<ids.length;i++,k+=7){
+            if(jaw===lastJaw&&round===lastRound&&v.sad===lastSad&&v.frown===lastFrown&&wink===lastWink&&wide===lastWide&&parting===lastPart)return;
+            lastJaw=jaw;lastRound=round;lastSad=v.sad;lastFrown=v.frown;lastWink=wink;lastWide=wide;lastPart=parting;
+            for(let i=0,k=0;i<ids.length;i++,k+=8){
                 p.array[ids[i]]=coefs[k]+coefs[k+1]*jaw+coefs[k+2]*round+coefs[k+3]*v.sad+
-                    coefs[k+4]*v.frown+coefs[k+5]*wink+coefs[k+6]*wide;
+                    coefs[k+4]*v.frown+coefs[k+5]*wink+coefs[k+6]*wide+coefs[k+7]*parting;
             }
             p.needsUpdate=true;
         };
@@ -217,8 +261,8 @@ const ElinaLook=(()=>{
             mesh.material.metalness=0;
             mesh.material.roughness=.54;
         }
-        const motion=Emotions.create();
-        let quiet=0;
+        const motion=Emotions.create({riseTime:.225,part:.99,lids:.2,pause:1.17});
+        let quiet=0,nextBlink=3.87,phase=0;
         function update(dt){
             const v=motion.update(dt);
             let blinking=false;
@@ -230,11 +274,21 @@ const ElinaLook=(()=>{
             }
             // В некоторых действиях нет анимации век. Дополним длинные паузы
             // коротким морганием, не меняя движения век из самого клипа.
-            quiet=blinking?0:quiet+dt;
-            const blink=Math.min(clamp((quiet-4)/.08),clamp((4.21-quiet)/.13));
-            if(quiet>=4.21)quiet=0;
-            const squint=v.squint*(.23+.76*v.squint*v.squint);
-            let closed=Math.max(blink,squint);
+            quiet=blinking||v.winkL>0||v.winkR>0?0:quiet+dt;
+            const t=quiet-nextBlink;
+            const blink=THREE.MathUtils.smoothstep(t,0,.074)*(1-THREE.MathUtils.smoothstep(t,.095,.226));
+            if(t>=.226){
+                quiet=0;
+                // Детерминированное чередование пауз без общего таймера
+                // и без расхода случайных чисел игрового мира.
+                phase=(phase+.618034)%1;
+                nextBlink=3.17+1.54*phase;
+            }
+            // Улыбка на этой сетке уже приподнимает нижние веки.
+            // Во время смеха оставляем место для взгляда между морганиями.
+            const laugh=v.smile*THREE.MathUtils.smoothstep(v.open,0,.27);
+            const squint=v.squint*(.23+.76*v.squint*v.squint)*(1-.48*laugh);
+            let closed=Math.max(blink,squint),parting=v.lipPart;
             for(const f of faces){
                 let weight;
                 if(f.lid){
@@ -242,10 +296,14 @@ const ElinaLook=(()=>{
                     closed=Math.max(closed,weight);
                 }else{
                     weight=clamp(f.base*(1-v.active)+(f.key==='Smile'?v.smile:v.brow));
+                    if(f.key==='Smile'&&f.base>.4){
+                        const natural=THREE.MathUtils.smoothstep(f.base,.4,.98);
+                        parting=Math.max(parting,natural*(1-v.active));
+                    }
                 }
                 f.last=f.weights[f.index]=weight;
             }
-            for(const deform of parts)deform(v,closed);
+            for(const deform of parts)deform(v,closed,parting);
         }
         // Первый play() должен запомнить нейтральную позу. Изменения
         // настроек применяются только после шага миксера.

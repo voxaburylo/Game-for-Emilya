@@ -6,13 +6,48 @@ const ResidentMotions=(()=>{
     let loading=null;
     const load=()=>loading??=fetch('models/motions.json').then(r=>r.ok?r.json():[]).catch(()=>[]);
     const legs=/^(hips|thigh[lr]|shin[lr]|foot[lr]|skirt|hem0[0-7])\./;
+    // В общих записях CMU ключицы подняты на 30–45° даже у свободной руки,
+    // а повороты шеи и головы частично гасят друг друга. Перераспределяем
+    // вращение внутри пары костей, сохраняя направление руки и лица.
+    const fitted=new WeakMap();
+    function fitGesture(source){
+        if(fitted.has(source))return fitted.get(source);
+        const clip=THREE.AnimationClip.parse(source);
+        const parent=new THREE.Quaternion(),combined=new THREE.Quaternion();
+        const direction=new THREE.Vector3(),angles=new THREE.Euler();
+        function pair(a,b,side){
+            const first=clip.tracks.find(t=>t.name===a+'.quaternion');
+            const second=clip.tracks.find(t=>t.name===b+'.quaternion');
+            if(!first||!second||first.times.length!==second.times.length||
+                first.times.some((t,i)=>t!==second.times[i]))return;
+            for(let i=0;i<first.values.length;i+=4){
+                parent.fromArray(first.values,i).normalize();
+                combined.fromArray(second.values,i).premultiply(parent).normalize();
+                if(side){
+                    // Ось плечевой кости в исходной позе. Ключица подаётся
+                    // вперёд при вытягивании руки, вверх при подъёме локтя.
+                    direction.set(side*.72,-.69,.035).applyQuaternion(combined);
+                    const lift=THREE.MathUtils.smoothstep(direction.y,-.9,.72);
+                    parent.setFromEuler(angles.set(0,-side*.15*direction.z,side*.30*lift,'YXZ'));
+                }else{
+                    parent.identity().slerp(combined,.43);
+                }
+                parent.toArray(first.values,i);
+                combined.premultiply(parent.invert()).toArray(second.values,i);
+            }
+        }
+        pair('neck','head',0);
+        pair('shoulderl','upperarml',1);
+        pair('shoulderr','upperarmr',-1);
+        fitted.set(source,clip);
+        return clip;
+    }
     // Для верхних клипов делаем ещё и сидячий вариант «Sit»+имя: ноги и таз из Sit_Chair_Idle.
     async function clips(idle,sit){
         const list=await load(),out=[];
         const make=(c,base,name)=>{
-            const clip=THREE.AnimationClip.parse(c);
+            const clip=fitGesture(c).clone();
             clip.name=name;
-            clip.uuid=THREE.MathUtils.generateUUID();   // parse() оставляет uuid пустым, а миксер различает клипы по нему
             if(c.upper&&base)for(const t of base.tracks)if(legs.test(t.name))clip.tracks.push(t.clone());
             clip.userData={loop:!!c.loop};
             return clip;
@@ -69,6 +104,13 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
                     v[i+2]=(v[i+2]+.015)*.718;
                 }
             }
+        }
+        // Отмечаем только клипы без записанных фаланг. Собственный Wave
+        // Эмилии заменяет общий клип целиком и сохраняет авторскую позу.
+        const relaxed=animations.filter(c=>['Swim','Tread','Sit_Chair_Idle'].includes(c.name));
+        for(const clip of [...extra,...relaxed]){
+            if(clip.tracks.some(t=>t.name.startsWith('index1')))continue;
+            (clip.userData??={}).fingers=clip.name.replace(/^Sit/,'');
         }
         animations=[...animations,...extra.filter(c=>!animations.some(a=>a.name===c.name))];
     }
@@ -194,7 +236,8 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
             if(expression){
                 const cue=name.startsWith('sit_')?name.slice(4):name;
                 if(cue==='laugh'||cue==='happy'||cue==='sad'||cue==='yawn')expression.react(cue);
-                if(cue==='wave'||cue==='hug'||cue==='hand')expression.react('smile');
+                if(cue==='wave'||cue==='hug')expression.react('smile');
+                if(cue==='hand')expression.react('warm');
             }
             running=action;runningName=name;
         }
@@ -216,7 +259,11 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
             if(a!==running&&nw<.004){a.stop();weights.delete(a);continue;}
             weights.set(a,nw);sum+=nw;
         }
-        for(const [a,w] of weights)a.setEffectiveWeight(w/sum);
+        let fingerWeight=0;
+        for(const [a,w] of weights){
+            a.setEffectiveWeight(w/sum);
+            if(a.getClip().userData?.fingers)fingerWeight+=w;
+        }
         // Ходьба и бег во время смешивания шагают в ногу.
         const [walkA,runA]=travelPair();
         if(walkA&&runA&&(running===walkA||running===runA)){
@@ -242,6 +289,19 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
             // У Элины движение ключиц, запястий и пальцев уже записано в клипах.
             const free=!elina&&loco.has(name)?getGrip():null;
             life.apply(dt,(weights.get(actions.get(clips.idle))||0)/sum,travelWeight,(weights.get(runA)||0)/sum,free,name);
+        }
+        // Смешиваем и исходящий жест. Захват реального предмета вызывается
+        // позже и имеет приоритет даже вдали от камеры.
+        if(fingerWeight>0&&life?.detailed!==false){
+            let accumulated=sum-fingerWeight;
+            for(const [a,w] of weights){
+                const clip=a.getClip(),cue=clip.userData?.fingers;
+                if(!cue)continue;
+                accumulated+=w;
+                const hands=getGrip(),phase=a.time/clip.duration;
+                hands?.l.gesture(cue,phase,w/accumulated);
+                hands?.r.gesture(cue,phase,w/accumulated);
+            }
         }
         return loco.has(name)?travelWeight:0;
     }};
@@ -276,14 +336,71 @@ function residentGrip(joints,restArms){
         }
         function restore(){
             for(const b of saved)b.bone.quaternion.copy(b.q);
-            dirty=false;
+            origin.copy(baseOrigin);dirty=false;
+        }
+        const baseOrigin=origin.clone(),poses=new Map();
+        const palmWidth=bones[3]?.position.distanceTo(bones[12]?.position||origin)||.06;
+        const worldScale=hand.getWorldScale(vec()).x||1;
+        // Для широкого предмета сначала смещаем центр хвата, затем решаем
+        // положение запястья. Та же точка используется при размещении предмета.
+        function centreFor(shape,out){
+            if(typeof shape!=='number'||shape<=.013)return out.copy(baseOrigin);
+            if(shape<=.02){
+                // Малый сдвиг оставляет ось ведущей руки на касательной обода.
+                const shift=Math.min((shape-.013)/worldScale,.075*palmWidth);
+                return out.set(sign*shift,0,0).applyQuaternion(frame).add(baseOrigin);
+            }
+            const shift=shape/worldScale-palmWidth*.06;
+            return out.set(sign*shift,0,palmWidth*.14).applyQuaternion(frame).add(baseOrigin);
+        }
+        // В плоскости поперёк ручки направляем фаланги по касательной
+        // к окружности с запасом на подушечки. Длины берём со скелета,
+        // поэтому одна и та же ручка по-разному лежит в детской и взрослой ладони.
+        function wrap(shape,d){
+            if(shape==='seed'){
+                if(d===0)return [[.94,.22,1],[.16,.22,1],[-.22,-.10,1]];
+                if(d===1)return [[.03,-.06,1],[1,.02,.27],[.33,-.06,-1]];
+                return [[.29,0,1],[1,0,.43],[.61,.04,-1]];
+            }
+            const i=d*3;
+            const pos=bones[i].position.clone().sub(centreFor(shape,vec())).applyQuaternion(inverse);
+            let u=pos.x*sign,v=pos.z;
+            const first=bones[i+1].position.length(),second=bones[i+2].position.length();
+            if(shape==='book'){
+                const half=.0155/worldScale;
+                const open=THREE.MathUtils.clamp(half/palmWidth-.24,0,.14);
+                if(!d)return [[1,.2,1],[.067+2*open,.05,1],[-.22+open,-.06,1]];
+                const gap=half+palmWidth*(d===4?.13:.166);
+                return [[(-gap-u)/first,(2-d)*.045,1],[-open,0,1],[-open,0,1]];
+            }
+            const pad=shape>.02?[.235,.185,.162,.135,.091]:[.203,.191,.132,.156,.15];
+            const radius=shape/worldScale+palmWidth*pad[d];
+            const dirs=[];
+            let last=0;
+            for(let k=0;k<3;k++){
+                const length=k?second:first;
+                let angle;
+                if(!d){
+                    angle=Math.atan2(-u,-v)+Math.asin(Math.min(1,radius/Math.hypot(u,v)));
+                    angle=k?THREE.MathUtils.clamp(angle,last-.86,last-.09):Math.max(.58,angle);
+                }else if(!k){
+                    angle=THREE.MathUtils.clamp((-radius-u)/length,-.36,.41);
+                }else{
+                    angle=Math.atan2(u,v)+Math.PI-Math.asin(Math.min(1,radius/Math.hypot(u,v)));
+                    angle=THREE.MathUtils.clamp(angle,last+.08,Math.min(3.04,last+(k===1?1.78:1.14)));
+                }
+                const dir=vec().set(Math.sin(angle),d?(d-2.4)*.038:(k===2?-.025:.069),Math.cos(angle)).normalize();
+                dirs.push(dir.toArray());
+                u+=dir.x*length;v+=dir.z*length;last=angle;
+            }
+            return dirs;
         }
         // Directions of the three phalanges in the palm frame. Oppose the
         // thumb, stagger the fingertips and give thinner handles a tighter curl.
-        function pose(slim){
+        function pose(slim,shape){
             const targets=[];
             for(let d=0;d<digits.length;d++){
-                const directions=d===0?[[.76,.13,1],[-.08,-.14,1],[-.55,-.3,1]]:
+                const directions=shape?wrap(shape,d):d===0?[[.76,.13,1],[-.08,-.14,1],[-.55,-.3,1]]:
                     [[.04+slim*.21,(2-d)*.09,1],[1,0,(d===4?.03:-.16)-slim*.32],
                         [d===4?.67:.32,-.07,-1]];
                 let parent=quat();
@@ -291,18 +408,26 @@ function residentGrip(joints,restArms){
                     const base=d*3,bone=bones[base+i],next=bones[base+Math.min(i+1,2)];
                     if(!bone||!next)continue;
                     const dir=vec().fromArray(directions[i]);dir.x*=sign;
-                    const absolute=quat().setFromUnitVectors(next.position.clone().normalize(),dir.normalize().applyQuaternion(frame));
-                    targets.push({bone,q:parent.invert().multiply(absolute)});
-                    parent=absolute;
+                    // В локальной системе предыдущей фаланги не возникает
+                    // разворота вокруг оси пальца при сильном сгибе.
+                    const local=dir.normalize().applyQuaternion(frame).applyQuaternion(parent.clone().invert());
+                    const q=quat().setFromUnitVectors(next.position.clone().normalize(),local);
+                    targets.push({bone,q});
+                    parent.multiply(q);
                 }
             }
             return targets;
         }
         const round=pose(0),thin=pose(1);
-        function close(weight=1,slim=false){
+        function close(weight=1,shape=false){
             if(weight<=0)return;
             begin();
-            for(const {bone,q} of slim?thin:round)bone.quaternion.slerp(q,weight);
+            let targets=shape?thin:round;
+            if(typeof shape!=='boolean'&&round.length===15){
+                if(!poses.has(shape))poses.set(shape,pose(0,shape));
+                targets=poses.get(shape);
+            }
+            for(const {bone,q} of targets)bone.quaternion.slerp(q,weight);
         }
         // У четырёх скелетов нейтральная поза кисти совпадает с локальными
         // осями костей. В свободной руке мизинец согнут сильнее указательного.
@@ -322,6 +447,63 @@ function residentGrip(joints,restArms){
                     rotation.premultiply(flex.setFromAxisAngle(bendAxis,knuckle*(.72+finger*.12)));
                 }else rotation.identity().slerp(q,amount+(i===0?.48*knuckle:0));
                 bone.quaternion.slerp(rotation,weight);
+            }
+        }
+        // Фаза берётся из миксера, поэтому жест можно перематывать и повторять
+        // на удалённом жителе. Открытие ладони и сгибание фаланг независимы.
+        const smooth=THREE.MathUtils.smoothstep;
+        function gesture(cue,phase,weight){
+            if(weight<=0||round.length!==15)return;
+            begin();
+            const right=side==='r',t=phase*Math.PI*2;
+            const beat=Math.sin(t+(right?0:Math.PI));
+            let curl=.18+.038*beat,spread=.2,press=0;
+            switch(cue){
+                case 'Wave':
+                    if(right){
+                        const wave=smooth(phase,0,.12)*(1-smooth(phase,.75,.97));
+                        spread=.16+wave*(.41+.085*Math.cos(3*t));
+                        curl=.21-wave*(.16+.025*Math.sin(3*t));
+                    }
+                    break;
+                case 'PickUp':
+                    curl=.09+.65*smooth(phase,.15,.31)*(1-smooth(phase,.78,1));
+                    break;
+                case 'Stretch':curl=.11-.08*Math.sin(.5*t);spread=.46;break;
+                case 'Happy':curl=.20-.16*Math.sin(3*t+sign*.56);spread=.4;break;
+                case 'Sad':curl=.29+.12*Math.cos(2*t+sign*.48);break;
+                case 'Laugh':curl=.19+.10*Math.cos(3*t+sign*.86);break;
+                case 'Lie':curl=.21+.027*beat;break;
+                case 'Eat':curl=(right?.46:.25)+.08*Math.cos(3*t);break;
+                case 'Cook':curl=(right?.58:.32)+.06*Math.sin(3*t);break;
+                case 'Typing':
+                    press=smooth(phase,.12,.21)*(1-smooth(phase,.66,.79));
+                    curl=.24+.04*beat;spread=.39;
+                    break;
+                case 'Phone':if(right)curl=.46+.045*beat;break;
+                case 'Wash':curl=.14+.095*Math.sin(5*t+sign*.48);break;
+                case 'Drink':if(right)curl=.14+.33*(1-smooth(phase,.64,.88));break;
+                case 'Hug':curl=.07+.2*smooth(phase,.20,.46)*(1-smooth(phase,.67,.98));break;
+                case 'HoldHand':curl=.30+.10*beat;break;
+                case 'Swim':curl=.11+.08*beat;spread=.12-.085*beat;break;
+                case 'Tread':curl=.14+.07*Math.cos(t+sign*1.57);spread=.12;break;
+            }
+            for(let d=0;d<5;d++){
+                const tap=press>0?press*smooth(Math.sin(t*12+d*2.3+sign*1.1),.12,.95):0;
+                let bend=curl*(.76+d*.10);
+                if(cue==='Phone'&&right&&d===0)bend+=.12*Math.sin(3*t);
+                // Сначала раскрывается указательный палец, мизинец чуть позже.
+                if(cue==='Wave'&&right)bend+=.087*(smooth(phase,0,.07+d*.03)-smooth(phase,.09,.22+d*.02));
+                for(let k=0;k<3;k++){
+                    const {bone,q}=round[d*3+k];
+                    if(d===0){
+                        rotation.identity().slerp(q,.12+bend*.88+tap*.11);
+                    }else if(k===0){
+                        rotation.identity().slerp(q,1-spread);
+                        rotation.premultiply(flex.setFromAxisAngle(bendAxis,bend*.57+tap*.24));
+                    }else rotation.identity().slerp(q,(bend+tap*.14)*(k===1?1:.67));
+                    bone.quaternion.slerp(rotation,weight);
+                }
             }
         }
         function point(out){return hand.localToWorld(out.copy(origin));}
@@ -371,9 +553,10 @@ function residentGrip(joints,restArms){
             const d=out.length();
             return out.setLength(Math.max(0,d-reach));
         }
-        function reach(target,axis,approach,pole,weight=1){
+        function reach(target,axis,approach,pole,weight=1,shape){
             if(weight<=0||!upper||!lower||!orient(axis,approach))return;
             begin();
+            centreFor(shape,origin);
             const local=hand.parent.getWorldQuaternion(working).invert().multiply(rotation);
             hand.quaternion.slerp(local,weight);
             const delta=point(offset).lerp(target,weight);
@@ -385,7 +568,7 @@ function residentGrip(joints,restArms){
             hand.quaternion.copy(lower.getWorldQuaternion(working).invert().multiply(rotation));
             delta.sub(point(trial));
             fitLimb(upper,lower,hand,delta,pole);
-            if(!middle)return;
+            if(!middle||shape==='book')return;
             wrist.setFromMatrixPosition(hand.matrixWorld);
             forearm.setFromMatrixPosition(lower.matrixWorld).sub(wrist).normalize().negate();
             knuckles.copy(middle.position).transformDirection(hand.matrixWorld);
@@ -401,7 +584,7 @@ function residentGrip(joints,restArms){
             fitLimb(upper,lower,hand,pivot.sub(point(offset)),pole);
         }
         const working=quat();
-        return {point,reach,close,relax,assist};
+        return {point,reach,close,relax,assist,gesture};
     }
     for(const side of ['r','l'])hands[side]=makeHand(side);
     hands.restore=()=>{while(active.length)active.pop()();};
@@ -519,9 +702,7 @@ function createResidentGait(actor,physics){
         const length=mid.distanceTo(ankle)+mid.distanceTo(thigh.getWorldPosition(p));
         const rest=ankle.sub(body.position).applyQuaternion(inverse);
         const neutral=foot.getWorldQuaternion(new THREE.Quaternion()).premultiply(inverse);
-        const local=neutral.clone().invert();
-        const probe=z=>vec().set(0,-rest.y,z*length).applyQuaternion(local);
-        return {foot,thigh,knee,rest,neutral,length,offset:i*.5,toe:probe(child?-.259:-.19),heel:probe(child?.074:.048),
+        return {foot,thigh,knee,rest,neutral,length,offset:i*.5,toe:vec(),heel:vec(),
             target:vec(),anchor:vec(),correction:vec(),lastContact:vec(),locked:false,twist:0,lift:0,pitch:0,stopPitch:0,stop:vec()};
     });
     const length=(legs[0].length+legs[1].length)*.5,size=length/.835;
@@ -529,7 +710,8 @@ function createResidentGait(actor,physics){
     // Оставляем мягкий переход над лодыжкой, но подошву делаем жёсткой.
     // Сохраняем геометрию для переключателей детализации лица, одежды
     // и теней. Они обращаются к тому же drawRange в onBeforeRender.
-    if(!child)actor.body.updateWorldMatrix(true,true);
+    // SkinnedMesh.updateMatrixWorld также обновляет bindMatrixInverse.
+    actor.body.updateMatrixWorld(true);
     if(!child)actor.body.traverse(mesh=>{
         if(!mesh.isSkinnedMesh)return;
         const {skinIndex:indices,skinWeight:weights}=mesh.geometry.attributes;
@@ -558,6 +740,67 @@ function createResidentGait(actor,physics){
             mesh.geometry=mesh.geometry.clone();
         mesh.geometry.setAttribute('skinWeight',copy);
     });
+    // Один раз собираем нижний профиль видимой обуви в стойке. В редакторе
+    // у сменных ботинок своя подошва, скрытые треугольники ног не учитываем.
+    function fitSoles(){
+        const profiles=[[],[]];
+        actor.body.traverseVisible(mesh=>{
+            if(!mesh.isSkinnedMesh)return;
+            const {index,drawRange,attributes:{skinIndex,aHide}}=mesh.geometry;
+            const bones=mesh.skeleton.bones;
+            if(!skinIndex||!bones.includes(j.footl)&&!bones.includes(j.footr))return;
+            const seen=index&&new Uint8Array(skinIndex.count);
+            const end=Math.min(index?index.count:skinIndex.count,drawRange.start+drawRange.count);
+            for(let k=drawRange.start;k<end;k++){
+                const i=index?index.getX(k):k;
+                if(seen){if(seen[i])continue;seen[i]=1;}
+                if(aHide?.getX(i)>.999)continue;
+                const bone=bones[skinIndex.getX(i)];
+                const side=bone===j.footl||bone===j.shinl?0:bone===j.footr||bone===j.shinr?1:-1;
+                if(side<0)continue;
+                const leg=legs[side];
+                mesh.getVertexPosition(i,p).applyMatrix4(mesh.matrixWorld).sub(body.position)
+                    .applyQuaternion(inverse).sub(leg.rest);
+                if(p.y<-.35*leg.rest.y)profiles[side].push({y:p.y,z:p.z});
+            }
+        });
+        for(const [i,leg] of legs.entries()){
+            const points=profiles[i];
+            const {rest,toe,heel,length}=leg;
+            toe.set(0,-rest.y,-length*(child?.259:.19));
+            heel.set(0,-rest.y,length*(child?.074:.048));
+            let front=Infinity,back=-Infinity;
+            for(const q of points){front=Math.min(front,q.z);back=Math.max(back,q.z);}
+            if(back-front<length*.1)continue;
+            // Угол, при котором опора переходит с носка на пятку.
+            // У Лины подошва в исходной позе поднята сзади почти на 2 см.
+            function bottom(angle){
+                const c=Math.cos(angle),s=Math.sin(angle);
+                let height=Infinity,z=0,y=0;
+                for(const q of points){
+                    const h=q.y*c-q.z*s;
+                    if(h<height){height=h;z=q.z;y=q.y;}
+                }
+                return {height,z,y};
+            }
+            let lo=-.16,hi=.16;
+            for(let n=0;n<12;n++){
+                const mid=(lo+hi)*.5;
+                if(bottom(mid).z<(front+back)*.5)lo=mid;else hi=mid;
+            }
+            const pitch=(lo+hi)*.5;
+            rest.y=-bottom(pitch).height;
+            leg.neutral.premultiply(rotation.setFromAxisAngle(axis.set(1,0,0),pitch));
+            // Для закруглённой подошвы измеряем плечо переката по высоте
+            // опоры при касании пяткой и отталкивании носком.
+            const lever=a=>(-rest.y*Math.cos(a)-bottom(pitch+a).height)/Math.sin(a);
+            toe.set(0,-rest.y,lever(-.12));
+            heel.set(0,-rest.y,lever(.07));
+            const edge=bottom(pitch-.43);
+            leg.tip=vec().set(0,edge.y,edge.z).applyAxisAngle(axis,pitch);
+        }
+    }
+    fitSoles();
     const arms=['l','r'].map(s=>({shoulder:j['upperarm'+s],rest:j['upperarm'+s].quaternion.clone()}));
     // Длина шага, движение плеч и перенос веса индивидуальны, но все
     // расстояния по-прежнему зависят от длины ног конкретного скелета.
@@ -568,15 +811,15 @@ function createResidentGait(actor,physics){
         elina:{stride:1,sway:1.08}
     })[model]||{stride:1,sway:1};
     let tired=0,softness=0,pivot=null,pivotTime=0,planted=false;
-    let leadSide=0,pivotDest=0;
+    let leadSide=0,pivotDest=0,pivotLag=0;
     const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
     const stopTime=.34,settleStep=.18;
     let running=false,walking=false,active=false,yaw=0,speed=0,bank=0,lean=0,fall=0,landing=0;
     let release=0,phase=0,runMix=0,stopping=0,look=0,grade=0,distance=0;
     let torsoPitch=0,turnRate=0,lastX=0,lastZ=0;
     function releaseFeet(){
-        for(const leg of legs){leg.locked=leg.leaving=leg.prepared=leg.starting=false;leg.correction.set(0,0,0);leg.twist=leg.lift=0;}
-        stopping=leadSide=0;pivot=null;planted=false;
+        for(const leg of legs){leg.locked=leg.leaving=leg.prepared=leg.starting=leg.launch=false;leg.correction.set(0,0,0);leg.twist=leg.lift=0;}
+        stopping=leadSide=pivotLag=0;pivot=null;planted=false;
     }
     function reset(){
         release=tired=softness=torsoPitch=turnRate=0;
@@ -605,17 +848,21 @@ function createResidentGait(actor,physics){
                 // Освобождаем опору при телепорте или развороте на месте.
                 const drift=correction.length()/length;
                 const twist=Math.atan2(Math.sin(leg.anchorYaw-angle),Math.cos(leg.anchorYaw-angle));
-                const hold=(1-step(drift,.21,.46))*(1-step(Math.abs(twist),.79,1.14));
+                // При старте из поворота загруженная нога остаётся на месте
+                // дольше, пока таз догоняет новое направление первого шага.
+                const hold=leg.launch
+                    ?(1-step(drift,.46,.62))*(1-step(Math.abs(twist),1.65,2.12))
+                    :(1-step(drift,.21,.46))*(1-step(Math.abs(twist),.79,1.14));
                 correction.multiplyScalar(hold);
                 leg.twist=twist*hold;
                 heading+=leg.twist;
                 target.add(correction);
                 leg.lastContact.copy(target);
                 leg.contactYaw=heading;
-                if(hold<.01)leg.locked=false;
+                if(hold<.01)leg.locked=leg.launch=false;
             }else{
                 const keep=1-step(swing,0,.52);
-                if(leg.locked){leg.leaving=true;leg.locked=false;}
+                if(leg.locked){leg.leaving=true;leg.locked=leg.launch=false;}
                 heading+=leg.twist*keep;
                 target.addScaledVector(correction,keep);
                 if(leg.starting){
@@ -633,7 +880,7 @@ function createResidentGait(actor,physics){
                 }
             }
         }else{
-            leg.locked=leg.leaving=leg.prepared=leg.starting=false;leg.twist=0;correction.set(0,0,0);
+            leg.locked=leg.leaving=leg.prepared=leg.starting=leg.launch=false;leg.twist=0;correction.set(0,0,0);
             if(stopping>0){
                 // Сначала снимаем вес, затем переносим и разворачиваем ботинок.
                 // До этого даже неподвижная опора сразу принимала угол таза.
@@ -667,21 +914,27 @@ function createResidentGait(actor,physics){
         const toeDown=push*(step(t,stance-.19,stance)-step(swing,0,.44))+
             (.43+.55*runMix)*arch*(1-step(swing,.2,.66));
         const pitch=walking?effort*(roll-toeDown*(child?.65:1)):leg.stopPitch*(1-step(stopTime-stopping,0,.13));
-        // Перекат идёт вокруг текущей точки касания, а не оси голеностопа.
-        const zPivot=pitch>0?leg.heel.z:leg.toe.z;
-        const rollShift=(rest.y*Math.sin(pitch)-zPivot*(1-Math.cos(pitch)))*(1-step(lift/length,child?.04:0,.10));
-        // На первом кадре торможения перекат будет рассчитан заново.
-        // Запоминаем опору до поправки, чтобы не прибавлять её дважды.
+        // Вращаем вокруг точки касания в плоскости склона. Подъём пятки
+        // на поперечном уклоне смещает голеностоп и вперёд, и вбок.
         if(walking){leg.stop.copy(target);leg.stopYaw=heading;}
-        target.x+=Math.sin(heading)*rollShift;
-        target.z+=Math.cos(heading)*rollShift;
         leg.pitch=pitch;
-        rotation.setFromUnitVectors(up,normal)
-            .multiply(parent.setFromAxisAngle(up,heading))
-            .multiply(parent.setFromAxisAngle(axis.set(1,0,0),pitch)).multiply(leg.neutral);
-        foot.quaternion.copy(foot.parent.getWorldQuaternion(parent).invert()).multiply(rotation);
-        const toe=delta.copy(leg.toe).applyQuaternion(rotation);
+        const contact=pitch>0?leg.heel:leg.toe;
+        rotation.setFromUnitVectors(up,normal).multiply(parent.setFromAxisAngle(up,heading));
+        parent.setFromAxisAngle(axis.set(1,0,0),pitch);
+        const shift=delta.copy(contact).applyQuaternion(parent).sub(contact);
+        // В гору отталкиваемся самым краем носка. У изогнутой подошвы
+        // край обуви опускается ниже обычной точки переката.
+        let front=leg.toe;
+        if(leg.tip&&pitch<0){
+            const drop=p.copy(leg.tip).sub(front).applyQuaternion(parent).y;
+            if(drop<0){front=leg.tip;shift.y+=drop;}
+        }
+        shift.applyQuaternion(rotation);
+        target.addScaledVector(shift,step(lift/length,child?.04:0,.10)-1);
+        rotation.multiply(parent);
+        const toe=delta.copy(front).applyQuaternion(rotation);
         const heel=axis.copy(leg.heel).applyQuaternion(rotation);
+        foot.quaternion.copy(foot.parent.getWorldQuaternion(parent).invert()).multiply(rotation).multiply(leg.neutral);
         const base=Math.max(ground(target.x+toe.x,target.z+toe.z)-toe.y,ground(target.x+heel.x,target.z+heel.z)-heel.y);
         target.y=body.position.y+clamp(base-body.position.y,rest.y-.27,rest.y+.31)+lift;
         if(walking)leg.stop.y=target.y;
@@ -689,8 +942,17 @@ function createResidentGait(actor,physics){
     // При развороте на месте сначала переступает внешняя нога, вторая
     // не поворачивается вместе с корпусом, пока на неё приходится вес.
     function pivotFeet(dt,angle){
-        if(walking||stopping>0){planted=false;pivot=null;return;}
+        if(walking||stopping>0){
+            planted=false;pivot=null;
+            // Если ввод движения прервал разворот, корпус завершает его уже
+            // во время первого шага без скачка таза или задержки управления.
+            pivotLag-=clamp(pivotLag,-dt*7,dt*7);
+            turn(j.hips,up,pivotLag);
+            turn(j.chest,up,clamp(-pivotLag,-.13,.13));
+            return;
+        }
         if(!planted){
+            pivotLag=0;
             for(const leg of legs)leg.idleYaw=angle;
             planted=true;
         }
@@ -699,21 +961,40 @@ function createResidentGait(actor,physics){
             if(Math.max(Math.abs(l),Math.abs(r))<.13)return;
             pivot=legs[Math.abs(l)===Math.abs(r)?(l>0?0:1):Math.abs(l)>Math.abs(r)?0:1];
             pivotTime=0;
-            pivotDest=angle;
+            pivot.startYaw=pivot.idleYaw;
         }
+        // Даже при резком развороте на 180° опорная нога остаётся в мире.
+        // Переставляем свободную не дальше одного шага от опорной.
+        const support=pivot===legs[0]?legs[1]:legs[0];
+        const arc=wrap(angle-support.idleYaw);
+        const reach=clamp(arc,-Math.PI/3,Math.PI/3);
+        const starting=pivotTime===0;
         pivotTime=Math.min(1,pivotTime+dt/.14);
-        // На последних кадрах пятка уже почти касается земли. Дальнейший
-        // поворот переносим на следующий шаг, сохраняя опору второй ноги.
-        if(pivotTime<.74)pivotDest=angle;
-        if(pivotTime===1){pivot.idleYaw=pivotDest;pivot=null;}
+        // До касания пяткой фиксируем цель. Последующая смена направления
+        // переносится на следующий шаг, пока вторая нога держит вес.
+        if(starting||pivotTime<.74)pivotDest=support.idleYaw+reach;
+        pivot.idleYaw=pivot.startYaw+wrap(pivotDest-pivot.startYaw)*step(pivotTime,.22,.78);
+        if(pivotTime===1)pivot=null;
+        // Если стопы отстали от направления ввода, таз следует за опорами.
+        // Возвращаем взгляд первым, не задерживая сам поворот коллизии.
+        const centre=legs[0].idleYaw+.5*wrap(legs[1].idleYaw-legs[0].idleYaw);
+        const lead=wrap(angle-centre),lag=clamp(lead,-.39,.39)-lead;
+        pivotLag=lag;
+        if(Math.abs(lag)>.0001){
+            turn(j.hips,up,lag);
+            turn(j.chest,up,clamp(-lag,-.13,.13));
+            forward.applyAxisAngle(up,lag);
+            side.applyAxisAngle(up,lag);
+        }
     }
-    function pivotFoot(leg,angle){
+    function pivotFoot(leg){
         const u=leg===pivot?pivotTime:0;
-        const heading=leg.idleYaw+wrap(pivotDest-leg.idleYaw)*step(u,.22,.78);
+        const heading=leg.idleYaw;
         const c=Math.cos(heading),s=Math.sin(heading);
         leg.target.x=body.position.x+leg.rest.x*c+leg.rest.z*s;
         leg.target.z=body.position.z-leg.rest.x*s+leg.rest.z*c;
-        leg.lift=length*.078*Math.sin(Math.PI*u)**2;
+        const width=u?Math.abs(wrap(pivotDest-leg.startYaw)):0;
+        leg.lift=length*(.043+.04*step(width,.16,.78))*Math.sin(Math.PI*u)**2;
         return heading;
     }
 
@@ -722,7 +1003,7 @@ function createResidentGait(actor,physics){
     function stepFoot(leg,stair,direction,u,free){
         const {dx,dz,depth,rise,along,y}=stair;
         const x0=body.position.x,z0=body.position.z;
-        const center=depth*(.5-.20*direction)-along;
+        const center=depth*.5+direction*(leg.toe.z+leg.heel.z)*.5-along;
         const sideOffset=leg.rest.x*direction;
         const x=x0+dx*center-dz*sideOffset,z=z0+dz*center+dx*sideOffset;
         const stride=free?direction*depth*(2*step(u,.04,.96)-1):0;
@@ -746,10 +1027,10 @@ function createResidentGait(actor,physics){
     // Точки носка и пятки не должны нащупать соседние ступеньки.
     function restOnTread(leg,stair,angle){
         const {dx,dz,depth,along,y}=stair;
-        const heading=planted?pivotFoot(leg,angle):angle;
+        const heading=planted?pivotFoot(leg):angle;
         const x=Math.cos(heading)*leg.rest.x,z=-Math.sin(heading)*leg.rest.x;
         const facing=-Math.sin(heading)*dx-Math.cos(heading)*dz;
-        const center=depth*(.5-.2*facing)-along-(x*dx+z*dz);
+        const center=depth*.5+facing*(leg.toe.z+leg.heel.z)*.5-along-(x*dx+z*dz);
         leg.target.set(body.position.x+x+dx*center,y+leg.rest.y,body.position.z+z+dz*center);
         if(stopping){
             const u=step(stopTime-stopping,leg.delay,leg.delay+settleStep);
@@ -777,7 +1058,7 @@ function createResidentGait(actor,physics){
         target.copy(body.position).addScaledVector(forward,along-rest.z)
             .addScaledVector(side,rest.x*(1-.18*weight));
         // На тесном повороте шаг короткий, но ботинку всё равно нужен просвет.
-        const clearance=child?Math.max(effort,weight*(.62+.32*step(turnRate,.1,1.2))):effort;
+        const clearance=Math.max(effort,weight*((child?.62:.35)+.32*step(turnRate,.1,1.2)));
         const lift=clearance*length*(.119+(child?.137:.17)*runMix+.026*softness)*arch*(1+.14*Math.cos(Math.PI*swing));
         // Приближаем свободную стопу к будущей точке касания. На дуге
         // учитываем не только ход, но и поворот туловища до приземления.
@@ -797,7 +1078,7 @@ function createResidentGait(actor,physics){
             }
         }
         if(planted){
-            heading=pivotFoot(leg,angle);
+            heading=pivotFoot(leg);
             leg.anchor.copy(target);leg.anchorYaw=heading;
         }
         groundFoot(leg,heading,t,stance,swing,arch,effort);
@@ -843,7 +1124,7 @@ function createResidentGait(actor,physics){
             (1-.075*tired-.08*softness)*style.stride;
         // За полшага не даём тазу развернуться слишком далеко от опорной
         // ноги. Сглаживание убирает подскоки при рывках джойстика.
-        const turning=child&&walking&&!running&&!stairs&&!physics.falling;
+        const turning=walking&&!running&&!stairs&&!physics.falling;
         turnRate=turning?turnRate+(Math.min(Math.abs(spin),2.1)-turnRate)*smooth:0;
         const frequency=clamp(Math.max(pace/stride,turnRate*.8),running?1.32:.79,(running?2.35:1.8)/Math.sqrt(size));
         const rate=walking?24*actor.duration(name)*frequency:24;
@@ -854,9 +1135,11 @@ function createResidentGait(actor,physics){
         if(params?.supportSide)leadSide=params.supportSide;
         let entryPhase;
         if(walking&&!moved&&!stairs&&!physics.falling&&planted){
-            const support=pivot?legs[+(pivot===legs[0])]:legs[+(leadSide>0)];
+            const closest=Math.abs(wrap(angle-legs[0].idleYaw))>Math.abs(wrap(angle-legs[1].idleYaw))?1:0;
+            const support=pivot?legs[+(pivot===legs[0])]:legs[leadSide?+(leadSide>0):closest];
             entryPhase=.16+support.offset;
             support.locked=true;
+            support.launch=!!pivot||Math.abs(pivotLag)>.01;
             for(const leg of legs)leg.starting=leg!==support;
         }
         if(walking)leadSide=0;
@@ -919,12 +1202,16 @@ function createResidentGait(actor,physics){
         const weight=walking?travel:0;
         const effort=weight*clamp(distance/length,.18,1);
         const cycle=2*Math.PI*phase;
-        const sway=-Math.sin(cycle)*effort*length*(.019-.01*runMix)*style.sway;
+        stopping=Math.max(0,stopping-dt);
+        pivotFeet(dt,angle);
+        // Во время переступания и торможения смещаем таз к опорной ноге.
+        let balance=0;
+        if(pivot)balance=(pivot===legs[0]?1:-1)*Math.sin(Math.PI*pivotTime)**2;
+        else if(stopping)balance=(legs[0].delay?-1:1)*Math.sin(2*Math.PI*(1-stopping/stopTime));
+        const sway=length*style.sway*(balance*.027-Math.sin(cycle)*effort*(.019-.01*runMix));
         // Противоход плеч и таза уже записан в клипах вместе со взмахом рук.
         // Второй поворот груди гасил этот взмах и раскачивал голову.
         turn(j.spine,forward,-sway*.8);
-        stopping=Math.max(0,stopping-dt);
-        pivotFeet(dt,angle);
         let ceiling=Infinity;
         for(const leg of legs){
             const {thigh,target}=leg;
@@ -1063,7 +1350,8 @@ function fitGardenContacts(actor,job,t,ground){
         // ещё сжата, точка seedr остаётся выше лунки даже на прямой руке.
         const curl=job.kind==='plant'?smooth(t,.14,.35)*(1-smooth(t,.42,.50)):
             smooth(t,.39,.49)*(1-smooth(t,.87,.98));
-        actor.grip.r.close(curl*.74,true);
+        if(job.kind==='plant')actor.grip.r.close(curl,'seed');
+        else actor.grip.r.close(curl*.74,true);
     }
     if(grip>0){
         const hand=joints.seedr.getWorldPosition(v());
