@@ -17,3 +17,5 @@ python3 -m http.server 8000 --bind 127.0.0.1 --directory voxel-field
 Затем откройте `http://127.0.0.1:8000/` (параметр `?online=0` отключает сеть).
 
 [План развития](STAGE-1.md)
+
+[Владения семьи, аренда и предприятия](PROPERTY.md)
