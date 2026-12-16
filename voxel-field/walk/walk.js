@@ -819,6 +819,7 @@ async function play() {
     renderer.domElement.addEventListener('webglcontextlost',event=>{
         event.preventDefault();
         lost=true;
+        globalThis.walkDiagnostics?.loss();
         graphicsFailure();
     },{once:true});
     if(!renderer.capabilities.isWebGL2){
@@ -2325,9 +2326,11 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const stepStyle={tired:0,softness:0};
     const doorContact=createDoorContact(THREE,person,collision);
     globalThis.walkBody=body;
+    const perf=globalThis.walkDiagnostics;
     function frame(now) {
         // The browser flags loss before it dispatches webglcontextlost.
         if(lost||gl.isContextLost())return;
+        perf?.begin(now);
         // Physics caps its integration step. Measure rendering with the real interval.
         const frameTime=last?(now-last)/1000:0;
         const dt=clamp(frameTime,0,.15);last=now;elapsed+=dt;fieldWind.update(elapsed);
@@ -2423,17 +2426,20 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
                 resident.rotation.y+=clamp(Math.atan2(Math.sin(turn),Math.cos(turn)),-dt*9,dt*9);
             }
         }
+        perf?.part(0);
         tractor.update(dt,resident,{forward:driving?f:0,right:driving?h:0,brakeOnly:driving&&gasKey&&brakeKey});
         if(tractor.driving)farm.debris?.preload();
         farm.debris?.update(dt,tractor.box);   // обломки забора: физика и толчки трактором
         armView+=((tractor.rear.active?1:0)-armView)*(-Math.expm1(-dt*6));
         if(tractor.driving){const s=tractor.seat(person.height);p.x=s.x;p.z=s.z;resident.rotation.y=s.yaw+Math.PI*(tractor.machine==='jcb'?1-armView:1);}
+        perf?.part(1);
         city.update(dt,p,resident);
         estate.update(dt,p,camera);propertyMenu.update(dt);
         oddJobs.update(p);
         careers.update(dt);
         gate.update(p,tractor.driving,dt);
         services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);
+        perf?.part(2);
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;
         strideSpeed+=(measured-strideSpeed)*(-Math.expm1(-dt*12));
         const pace=strideSpeed;
@@ -2647,7 +2653,9 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         }
         // Пока выбираем участок в районе, лес и земля подгружаются вокруг того места.
         const fc=freeCam?camFocus:p,pf=homePicker.focus()||fc;
+        perf?.part(3);
         wilderness.update(pf.x,pf.z);
+        perf?.part(4);
         light.focus(pf.x,pf.z,wilderness.chunks);
         if(grassRevision!==earth.revision||grassTerrain!==earth.terrainRevision||grassWild!==earth.wildRevision){
             const local=grassWild===earth.wildRevision?earth.machineBoundsSince(grassTerrain,grassRevision):null;
@@ -2656,6 +2664,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             grassRevision=earth.revision;grassTerrain=earth.terrainRevision;grassWild=earth.wildRevision;
         }
         grassBlades.update(fc.x,fc.z);
+        perf?.part(5);
         if(cast){
             fishHeading=Math.atan2(cast.x-p.x,cast.z-p.z);
             fishReach=Math.min(3.6,Math.hypot(cast.x-p.x,cast.z-p.z)*.44);
@@ -2770,14 +2779,18 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const coverState=worldOverlay();
         const worldPaused=coverState==='covered';
         graphics.pace(frameTime,!!coverState);
+        perf?.part(6);
         town.update(dt,social.talking);
         social.update(dt);
+        perf?.part(7);
         if(!worldPaused){
             try{
                 landscape.begin(camera);
                 renderer.render(scene,camera);
             }finally{landscape.end();}
         }
+        perf?.part(8);
+        perf?.end(renderer,graphics.mode,garden.building?1:tractor.driving?2:cast?3:city.venue?4:0,worldPaused);
         requestAnimationFrame(frame);
     }
     // Build the video card's programs and copy the pictures now, behind the loading
