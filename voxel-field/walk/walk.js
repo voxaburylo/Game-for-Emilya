@@ -115,8 +115,8 @@ function residentMotion(){
 }
 
 function bindWalkStick(onStart,onStop){
-    const axes={right:0,forward:0};
-    let pointer=null,centerX=0,centerY=0,radius=1;
+    const axes={right:0,forward:0,release,get active(){return pointer!==null;}};
+    let pointer=null,kind='',centerX=0,centerY=0,radius=1;
     function rest(){
         const moving=axes.right!==0||axes.forward!==0;
         axes.right=axes.forward=0;stick.style.transform='';
@@ -124,6 +124,7 @@ function bindWalkStick(onStart,onStop){
     }
     function move(e){
         if(e.pointerId!==pointer)return;
+        if(kind==='mouse'&&e.buttons===0){release();return;}
         const x=(e.clientX-centerX)/radius,y=(centerY-e.clientY)/radius;
         const distance=Math.hypot(x,y);
         const pressure=clamp((distance-.08)/.92,0,1);
@@ -132,20 +133,60 @@ function bindWalkStick(onStart,onStop){
         axes.right=x/distance*pressure;axes.forward=y/distance*pressure;
         stick.style.transform='translate('+axes.right*radius+'px,'+(-axes.forward*radius)+'px)';
     }
-    function release(){pointer=null;rest();}
+    function release(){
+        if(pointer===null)return;
+        const id=pointer;
+        pointer=null;kind='';
+        rest();
+        try{if(pad.hasPointerCapture?.(id))pad.releasePointerCapture(id);}
+        catch{/* The browser already discarded this pointer. */}
+    }
     function finish(e){if(e.pointerId===pointer)release();}
     pad.onpointerdown=e=>{
         if(pointer!==null||e.button!==0)return;
         const r=pad.getBoundingClientRect();
         centerX=r.left+r.width/2;centerY=r.top+r.height/2;
         radius=Math.max(1,(Math.min(r.width,r.height)-stick.offsetWidth)/2);
-        pointer=e.pointerId;pad.setPointerCapture(pointer);move(e);
+        // A system gesture can retire the pointer before this callback runs.
+        // Only claim it once capture succeeds.
+        try{pad.setPointerCapture(e.pointerId);}catch{return;}
+        e.preventDefault?.();
+        pointer=e.pointerId;kind=e.pointerType;move(e);
     };
     pad.onpointermove=move;
     pad.onpointerup=pad.onpointercancel=pad.onlostpointercapture=finish;
-    window.addEventListener('blur',release);
-    document.addEventListener('visibilitychange',()=>{if(document.hidden)release();});
+    // End the owning gesture even when the pad was hidden or the event retargeted.
+    window.addEventListener('pointerup',finish,true);
+    window.addEventListener('pointercancel',finish,true);
+    window.addEventListener('pointerdown',e=>{
+        if(pointer!==null&&e.pointerType===kind&&(e.isPrimary||e.pointerId===pointer))release();
+    },true);
+    // Touch.identifier and PointerEvent.pointerId are unrelated. targetTouches
+    // still belongs to the surface where the finger started, even after a drag.
+    function touchEnd(e){
+        if(kind==='touch'&&(!e.touches.length||(e.target===pad&&!e.targetTouches.length)))release();
+    }
+    for(const event of ['touchend','touchcancel'])window.addEventListener(event,touchEnd,{capture:true,passive:true});
+    onWalkInterrupt(release);
     return axes;
+}
+
+function onWalkInterrupt(reset){
+    for(const event of ['blur','pagehide','orientationchange'])window.addEventListener(event,reset);
+    window.screen?.orientation?.addEventListener?.('change',reset);
+    document.addEventListener('visibilitychange',()=>{if(document.hidden)reset();});
+}
+
+// Some cards hide the stick while another finger is still holding it.
+// Check only on manual input and avoid layout reads in the animation loop.
+const walkPanelIds=['hero-panel','goals-panel','cell-actions','skills-panel','economy-panel',
+    'animal-panel','pet-panel','farm-panel','kid-card'];
+function walkPanelOpen(){
+    if(document.getElementById('life-menu')?.open||document.getElementById('object-acts'))return true;
+    for(const id of walkPanelIds)if(document.getElementById(id)?.hidden===false)return true;
+    const dialogs=document.getElementsByTagName('dialog');
+    for(let i=0;i<dialogs.length;i++)if(dialogs[i].open)return true;
+    return false;
 }
 
 // A factor below one moves the lens closer. Both renderers expose the same controls.
@@ -320,8 +361,7 @@ function bindScenePointers(canvas, single, orbit){
         single.cancel();
         contacts.clear();cameraGesture=false;pairStart=null;
     }
-    window.addEventListener('blur',cancelAll);
-    document.addEventListener('visibilitychange',()=>{if(document.hidden)cancelAll();});
+    onWalkInterrupt(cancelAll);
     return ()=>{flushPair();return contacts.size>0;};
 }
 
@@ -529,6 +569,7 @@ async function mapWalk(world,earth,poses) {
         const touching=sceneTouched();
         scale+=((fishing.cast?fishScale:mapScale)-scale)*(-Math.expm1(-dt*8));
         const steering=followCamera.heading(mapAngle),c=Math.cos(steering),s=Math.sin(steering);
+        if(input.active&&(garden.building||walkPanelOpen()))input.release();
         const {right,forward}=input;
         let a=garden.building?0:c*right-s*forward,b=garden.building?0:s*right+c*forward,remaining=null;
         if(target){
@@ -1869,6 +1910,9 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         pickupRoute,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     globalThis.walkMushrooms=mushrooms;   // для проверки
+    const input=bindWalkStick(()=>{
+        target=null;garden.cancel();fishing.interrupt();hint.hidden=true;
+    },()=>{if(!ride.riding)motionState.stop();});
     // Трактор и прицеп: покупка у «Сельхозтехника», езда, вывоз мусора на свалку (tractor.js).
     const drivingBlocked=()=>!camPanel.hidden||!!document.querySelector('dialog[open],#hero-panel:not([hidden]),#goals-panel:not([hidden]),#life-menu[open]');
     const tractor=createTractor(THREE,scene,{boarding:ride.boarding,resetInput:stopInput,blocked:drivingBlocked,ground,roadSplash:city.roadSplash,collision,litter,shadeMaterial,limit:field.limit,animals,hens:()=>farm.hens,
@@ -1940,9 +1984,6 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // Кормушка для лесных зверей (wild-feeder.js) и рюкзак: звери, которые доверяют, приходят за угощением.
     const wildFeeder=typeof createWildFeeder==='function'?createWildFeeder(THREE,{furniture,wildlife,earth,message:t=>{hint.textContent=t;hint.hidden=!t;}}):null;
     wildlife.setPantry(id=>earth.quantity(id));
-    const input=bindWalkStick(()=>{
-        target=null;garden.cancel();fishing.interrupt();hint.hidden=true;
-    },()=>{if(!ride.riding)motionState.stop();});
     const canvas=renderer.domElement;
     function fieldPoint(e){
         const r=canvas.getBoundingClientRect();
@@ -2167,19 +2208,18 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     });
     window.addEventListener('keydown',e=>{
         // После выхода из меню или режима стрелы ждём нового нажатия.
-        if(social.open||typing(e)||e.defaultPrevented||e.repeat||e.ctrlKey||e.altKey||e.metaKey||tractor.driving&&(drivingBlocked()||tractor.haul?.busy))return;
+        if(social.open||typing(e)||e.defaultPrevented||e.repeat||e.ctrlKey||e.altKey||e.metaKey||walkPanelOpen()||tractor.driving&&(drivingBlocked()||tractor.haul?.busy))return;
         if(e.code==='KeyC'&&tractor.driving){centerDrive.click();e.preventDefault();return;}
         if(!keys.has(e.code)&&!garden.building&&['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)){
             target=null;garden.cancel();fishing.interrupt();
         }
         keys.add(e.code);
     });
-    window.addEventListener('keyup',e=>keys.delete(e.code));
+    window.addEventListener('keyup',e=>keys.delete(e.code),true);
     function stopInput(){
-        keys.clear();look=null;motionState.stop();
+        input.release();keys.clear();look=null;motionState.stop();
     }
-    window.addEventListener('blur',stopInput);
-    document.addEventListener('visibilitychange',()=>{if(document.hidden)stopInput();});
+    onWalkInterrupt(stopInput);
     const stepSoil=soilFootsteps(earth);
     const ambience=createAmbience(THREE,scene,world,ground,riverLevel,earth);
     globalThis.walkAmbience=ambience;   // для проверки звуков
@@ -2248,6 +2288,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const frameTime=last?(now-last)/1000:0;
         const dt=clamp(frameTime,0,.15);last=now;elapsed+=dt;fieldWind.update(elapsed);
         if(typeof AnimLayers!=='undefined')AnimLayers.environment(graphics.mode,resident.position,fieldWind);
+        if((input.active||keys.size)&&walkPanelOpen())stopInput();
+        if(input.active&&(garden.building||freeCam||city.busy||tractor.driving))input.release();
         syncPanelButton();updateBuildCamera(dt);net.update(dt);family?.update(dt);farm.update(dt,resident.position,tractor.animalHazard);pets?.update(dt,resident.position);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
         const gasKey=keys.has('KeyW')||keys.has('ArrowUp'),brakeKey=keys.has('KeyS')||keys.has('ArrowDown');
