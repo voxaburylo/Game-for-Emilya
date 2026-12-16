@@ -308,7 +308,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     find('family-bar').addEventListener('keydown',onStats,true);
     find('close-actions').onclick=close;
     document.addEventListener('pointerdown',e=>{
-        if(!menu.contains(e.target)&&!e.target.closest('#help-book'))closeMenu();
+        if(!menu.contains(e.target)&&!e.target.closest('#help-book,#perf-dialog'))closeMenu();
         if(!panel.contains(e.target))close();
         if(!goals.contains(e.target)&&!goalsToggle.contains(e.target))closeGoals();
         if(!profile.hidden&&!phone.open&&!profile.contains(e.target)&&!toggle.contains(e.target))hidePantry();

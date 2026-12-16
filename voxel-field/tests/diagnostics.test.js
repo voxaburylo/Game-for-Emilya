@@ -1,0 +1,60 @@
+'use strict';
+const {test}=require('node:test'),assert=require('node:assert/strict'),vm=require('node:vm'),fs=require('node:fs');
+const code=fs.readFileSync(__dirname+'/../walk/diagnostics.js','utf8');
+function run(){
+    const nodes={},listeners={},data=new Map(),sent=[];
+    let t=0;
+    const addEventListener=(type,fn)=>listeners[type]=fn;
+    const document={getElementById:k=>nodes[k]??={replaceChildren(){},append(){}},createElement:()=>({}),addEventListener};
+    const ctx={window:{addEventListener},document,performance:{now:()=>t},navigator:{maxTouchPoints:5,hardwareConcurrency:7},
+        location:{protocol:'https:',search:'?password=private'},URLSearchParams,
+        localStorage:{getItem:k=>data.get(k),setItem:(k,v)=>data.set(k,v)},setTimeout:f=>f(),
+        fetch:async(url,opts)=>{sent.push({url,opts});return {ok:true};}};
+    vm.runInNewContext(code,ctx);
+    const perf=ctx.window.walkDiagnostics;
+    function frame(dt,work=1){
+        t+=dt;perf.begin(t);
+        for(let i=0;i<9;i++){t+=i===4?work:1;perf.part(i);}
+        perf.end(null,'high',1,false);t-=work+8;
+    }
+    const read=()=>{listeners.pagehide();return JSON.parse(data.get('walk.perf.v1')||'[]');};
+    return {frame,read,nodes,sent,ctx,listeners,data,perf};
+}
+test('Долгий кадр связан с предыдущей загрузкой мира. По умолчанию без отправки',()=>{
+    const {frame,read,sent}=run();
+    frame(16,550);frame(600);
+    const [s]=read();
+    assert.equal(s.ms[4],550);assert.equal(s.ms[9],42);assert.equal(s.slow,1);assert.equal(s.gap,600);
+    assert.equal(sent.length,0);
+});
+test('Фоновая пауза, ограничение истории и удаление',()=>{
+    const {frame,read,nodes,listeners,ctx}=run();
+    frame(16);ctx.document.hidden=true;listeners.visibilitychange();ctx.document.hidden=false;listeners.visibilitychange();
+    frame(10000);assert.equal(read().length,0);
+    for(let i=0;i<25;i++)frame(700);
+    assert.equal(read().length,16);
+    nodes['perf-delete'].onclick();assert.equal(read().length,0);
+});
+test('Отправка только с согласия. Без текста, адресов, cookies и повтора старых записей',()=>{
+    const {frame,sent,ctx,listeners,perf,data}=run();
+    frame(10);frame(600);
+    data.set('walk.perf.send.v1','yes');
+    listeners.error({target:ctx.window,filename:'https://private/earth.js?token=abc',message:'private',lineno:119});
+    frame(700);
+    assert.equal(sent.length,1);
+    const {opts}=sent[0];assert.equal(opts.credentials,'omit');assert.equal(opts.referrerPolicy,'no-referrer');
+    assert.doesNotMatch(opts.body,/private|token|abc/);assert.equal(JSON.parse(opts.body).script,3);
+    ctx.location.search='?online=0';frame(130000);perf.loss();assert.equal(sent.length,1);
+    ctx.location.search='';data.set('walk.perf.send.v1','no');frame(130000);assert.equal(sent.length,1);
+});
+test('Сервер принимает только техническую схему того же сайта',()=>{
+    const {frame,read}=run();frame(1);frame(600);
+    const [s]=read(),handler=require('../api/performance');
+    const headers={host:'game.test',origin:'https://game.test','content-type':'application/json'};
+    const send=(body,h=headers)=>handler({method:'POST',headers:h,body},{setHeader(){},status:n=>({end:()=>n})});
+    assert.equal(send(s),204);
+    assert.equal(send({...s,user:'name'}),400);
+    assert.equal(send({...s,quality:'arbitrary message'}),400);
+    assert.equal(send({...s,ms:[null]}),400);
+    assert.equal(send(s,{...headers,origin:'https://other.test'}),403);
+});
