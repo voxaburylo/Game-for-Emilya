@@ -123,3 +123,12 @@ body.bm-open #home-pick-chip{display:none}
 
 #life-hud #action-list button.remove-crop{color:#83432a}
 #life-hud #action-list button.remove-crop small{color:#7a4d40}
+
+/* Keep a long press or drag in the game, including labels drawn over the scene. */
+html,body,body *{-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+body :is(input,textarea,[contenteditable]:not([contenteditable=false])),
+body [contenteditable]:not([contenteditable=false]) *{
+    -webkit-user-select:text;user-select:text;-webkit-touch-callout:default
+}
+#scene,#pad{-webkit-tap-highlight-color:transparent}
+img{-webkit-user-drag:none}
