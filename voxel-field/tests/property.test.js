@@ -261,3 +261,125 @@ test('После монтажа оборудования дорожают нов
     assert.equal(g.act('builder','collect').amount,26+30);
     assert.equal(g.open().f.coins,balance+56);
 });
+
+test('Выбор работника, договор после покупки и выплата только за новую работу',()=>{
+    const g=setup(),{shift}=g.rules;
+    const act=(action,value)=>g.act('farm',action,value);
+    assert.ok(act('buy').ok);
+    assert.equal(act('hire',{id:5,wage:3}).ok,false);
+    assert.ok(act('hire',{id:2,wage:6}).ok);
+    assert.equal(g.read('farm').staff[0].id,2);
+    assert.ok(act('order',0).ok);
+    g.advance(shift);
+    assert.ok(act('accept',0).ok);
+    assert.equal(act('accept',0).ok,false);
+    assert.equal(act('deliver',0).ok,false);
+    assert.ok(act('order',1).ok);
+    assert.equal(act('deliver',0).ok,false);
+    g.advance(shift);
+    const r=g.open(),bid=r.contract('farm');
+    assert.ok(bid.ready);
+    const before=r.read('farm'),balance=r.f.coins;
+    g.block(true);assert.equal(r.act('farm','deliver',0).ok,false);g.block(false);
+    assert.ok(r.contract('farm').ready);
+    assert.ok(r.act('farm','deliver',0).ok);
+    assert.equal(r.act('farm','deliver',0).ok,false);
+    const after=g.open().read('farm');
+    assert.equal(after.stars,1);assert.equal(after.sales,before.sales+bid.reward);
+    assert.equal(after.current.sales,before.current.sales);
+    assert.equal(g.rules.terms(g.rules.catalog.farm,after).sales,before.current.sales+2);
+    assert.equal(r.f.coins,balance);
+});
+
+test('Все 18 проектов достижимы, учитывают партнёра и профессию, прибыль сохраняется между сменами',()=>{
+    const g=setup(80000),{shift,catalog,terms}=g.rules;
+    for(const id of Object.keys(catalog))assert.ok(g.act(id,'buy').ok);
+    for(const id of Object.keys(catalog).filter(k=>catalog[k].team)){
+        const act=(a,v)=>assert.ok(g.act(id,a,v).ok,id+' '+a);
+        for(let i=0;i<3;i++){
+            act('accept',i);
+            const bid=g.contract(id);
+            assert.ok(bid.partnerBonus>0);
+            g.f.professions={version:1,[bid.job]:{done:9}};
+            assert.equal(g.contract(id).skillBonus,18);
+            if(i){act('expand',i-1);act('gear',i-1);}
+            act('hire',{id:i,wage:10});
+            for(let j=0;j<=i;j++){
+                act('order',g.read(id).orders%3);
+                g.advance(shift);
+            }
+            assert.ok(g.contract(id).ready);
+            act('deliver',i);act('collect');
+        }
+        const p=g.open().read(id);
+        assert.equal(p.stars,3);assert.equal(g.contract(id),null);
+        assert.equal(g.act(id,'accept',3).ok,false);
+        assert.equal(terms(catalog[id],p).sales,(catalog[id].rate+10+6)*3+6);
+        assert.ok(p.current);assert.ok(p.taken>0);
+    }
+});
+
+test('Улучшения жилья не переписывают аренду, общий сбор атомарный даже при отказе записи',()=>{
+    const g=setup(),{shift,catalog,terms,invested}=g.rules;
+    let cost=0,profit=0;
+    for(const id of ['garage','flat','cottage']){
+        assert.ok(g.act(id,'buy').ok);assert.ok(g.act(id,'rent',true).ok);
+        const s=catalog[id];cost+=s.price;
+        for(let i=0;i<2;i++){
+            const f=g.f.coins;
+            assert.ok(g.act(id,'renovate',i).ok);cost+=f-g.f.coins;
+            assert.equal(g.act(id,'renovate',i).ok,false);
+        }
+        const p=g.read(id);
+        assert.ok(invested(s,p)>s.price);assert.equal(p.current.sales,s.rent);
+        assert.ok(terms(s,p).net>s.rent);profit+=s.rent+terms(s,p).net;
+    }
+    g.advance(shift*2);
+    const before=JSON.stringify(g.f),stale=g.open();
+    assert.equal(g.f.coins,20000-cost);
+    g.block(true);assert.equal(g.collectAll().ok,false);g.block(false);
+    assert.equal(JSON.stringify(g.f),before);
+    assert.equal(g.collectAll().amount,profit);
+    assert.equal(g.collectAll().ok,false);assert.equal(stale.collectAll().ok,false);
+    const r=g.open();assert.equal(r.f.coins,20000-cost+profit);
+    assert.equal(r.read('flat').sales,0);assert.equal(r.read('flat').repairs,2);
+    assert.equal(r.read('garage').taken+r.read('flat').taken+r.read('cottage').taken,profit);
+});
+
+test('Способность появляется после собственной смены. Перенайм не засчитывает чужое время',()=>{
+    const g=setup(),{shift,catalog,orderPay}=g.rules;
+    const act=(a,v)=>assert.ok(g.act('store',a,v).ok);
+    act('buy');act('hire',{id:1,wage:3});
+    const base=orderPay(catalog.store,g.read('store'));
+    g.advance(shift-1);
+    act('dismiss',{id:1});act('hire',{id:1,wage:6});
+    g.advance(1);assert.equal(orderPay(catalog.store,g.read('store')),base);
+    g.advance(shift);
+    assert.equal(orderPay(catalog.store,g.open().read('store')),base+3);
+    act('expand',0);act('hire',{id:0,wage:6});act('order',0);
+    g.advance(30000);assert.equal(g.act('store','order',1).ok,false);
+    g.advance(shift*2);act('order',1);
+    g.advance(30000);act('order',2);
+    const reward=g.contract('store').reward;
+    act('expand',1);act('hire',{id:2,wage:3});g.advance(shift*2);
+    assert.equal(g.open().contract('store').reward,reward+8);
+    act('dismiss',{id:2});
+    assert.equal(g.contract('store').reward,reward);
+});
+
+test('Владения из прежней версии сохраняют кассу и уже начатую смену',()=>{
+    const g=setup(100);
+    const data=JSON.parse(g.values.get(g.key)),last=1700000000000;
+    data.family.properties={farm:{staff:[{id:1,wage:3}],last,gear:1,rooms:1,orders:8,
+        sales:65,pay:6,shifts:2,current:{due:last+1000,sales:12,pay:3}}};
+    g.values.set(g.key,JSON.stringify(data));
+    const r=g.open();assert.ok(r.read('farm').legacy);
+    assert.equal(r.read('farm').taken,0);assert.equal(r.read('farm').stars,0);
+    g.advance(1000);
+    assert.equal(r.collectAll().amount,68);
+    const copy=g.open();assert.equal(copy.f.coins,168);
+    assert.equal(copy.read('farm').taken,68);
+    assert.equal(copy.read('farm').orders,8);
+    assert.equal(copy.read('farm').staff[0].id,1);
+    assert.equal(copy.f.harvest.egg,3);
+});

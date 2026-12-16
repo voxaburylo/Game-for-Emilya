@@ -34,41 +34,85 @@ const PropertyBook=(()=>{
             gear:[['tools','Подъёмник'],['gear','Диагностика']],room:'Ремонтный бокс',
             orders:[['tools','Инструменты'],['gear','Шестерня'],['water','Вода']],detail:'Помогай водителям с ремонтом и открывай новые боксы.'}
     };
+    // A family may grow just one business. Partners and professional
+    // experience add to the reward but are never prerequisites.
+    const plans={
+        farm:{partner:'store',job:'farmer',role:'Фермер',names:['Корзины к ярмарке','Овощи для школьников','Урожай для всего района']},
+        store:{partner:'farm',job:'driver',role:'Дальнобойщик',names:['Школьная полка','Лавка у реки','Доставка на дом']},
+        cafe:{partner:'store',job:'cook',role:'Повар',names:['Завтрак для соседей','Пикник у моста','Праздник на площади']},
+        mill:{partner:'builder',job:'builder',role:'Строитель',names:['Скамейки для парка','Доски для причала','Деревянный мост']},
+        builder:{partner:'mill',job:'builder',role:'Строитель',names:['Беседка во дворе','Дом для семьи','Новая школа']},
+        service:{partner:'garage',job:'driver',role:'Дальнобойщик',names:['Мастерская велосипедов','Ремонт тракторов','Городской автопарк']}
+    };
+    const repairs={
+        flat:[['chair','Уютная мебель',3],['dish','Новая кухня',5]],
+        cottage:[['garden','Фруктовый сад',4],['house','Тёплая веранда',7]],
+        garage:[['tools','Полки для инструментов',2],['gear','Подъёмные ворота',3]]
+    };
     const keys=Object.keys(catalog);
+    for(const id of Object.keys(repairs))catalog[id].repairs=repairs[id];
     const valid=(n,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
     const count=(n,max)=>valid(n,max)?n:0;
     const cap=p=>12*(1+p.rooms);
     const gearCost=(spec,p)=>Math.round(spec.price*(p.gear+1)*.32);
     const roomCost=(spec,p)=>Math.round(spec.price*(p.rooms+1)*.55);
-    const orderPay=(spec,p)=>spec.rate+6+4*p.gear;
+    const trained=(p,id)=>p.staff.some(w=>w.id===id&&w.trained);
+    const orderPay=(spec,p)=>spec.rate+6+4*p.gear+(trained(p,1)?3:0);
+    const repairCost=(spec,step)=>Math.round(spec.price*(step+1)*.24);
+    function rent(spec,p){
+        const upgrades=spec.repairs;
+        return spec.rent+(p.repairs?upgrades[0][2]:0)+(p.repairs===2?upgrades[1][2]:0);
+    }
+    function invested(spec,p){
+        let amount=spec.price;
+        for(let gear=0;gear<p.gear;gear++)amount+=gearCost(spec,{gear});
+        for(let rooms=0;rooms<p.rooms;rooms++)amount+=roomCost(spec,{rooms});
+        for(let i=0;i<p.repairs;i++)amount+=repairCost(spec,i);
+        return amount;
+    }
     function terms(spec,p){
-        let sales=p.letOut?spec.rent:0,pay=0;
+        let sales=p.letOut?rent(spec,p):0,pay=0;
         for(const person of p.staff){
             const rank=wages.indexOf(person.wage);
             sales+=spec.rate+skill[rank]+p.gear*3;
             pay+=person.wage;
         }
+        if(p.staff.length)sales+=2*(p.stars||0);
         return {sales,pay,net:sales-pay};
     }
     function clean(spec,data){
         const rooms=spec.team?count(data.rooms,2):0,staff=[];
         if(spec.team&&Array.isArray(data.staff))for(const a of data.staff.slice(0,rooms+1)){
-            if(a&&valid(a.id,2)&&wages.includes(a.wage)&&!staff.some(b=>b.id===a.id))staff.push({id:a.id,wage:a.wage});
+            if(a&&valid(a.id,2)&&wages.includes(a.wage)&&!staff.some(b=>b.id===a.id))staff.push({id:a.id,wage:a.wage,trained:a.trained===true});
         }
         const p={rooms,staff,gear:spec.team?count(data.gear,2):0,letOut:!!spec.rent&&data.letOut===true,
             sales:count(data.sales,1e7),pay:count(data.pay,1e7),shifts:count(data.shifts,36),
             orders:count(data.orders),nextOrder:count(data.nextOrder),last:count(data.last),current:null};
+        p.taken=count(data.taken);
+        p.legacy=data.legacy===true||data.taken===undefined;
+        p.repairs=spec.rent?count(data.repairs,2):0;
+        p.stars=spec.team?count(data.stars,3):0;
+        const task=data.project;
+        p.project=spec.team&&p.stars<3&&task&&valid(task.orders,p.stars+1)&&valid(task.shifts,p.stars+1)
+            ?{orders:task.orders,shifts:task.shifts}:null;
         p.pay=Math.min(p.pay,p.sales);
         p.shifts=Math.min(p.shifts,cap(p));
         const c=data.current;
-        if(p.shifts<cap(p)&&c&&valid(c.sales,120)&&valid(c.pay,30)&&c.sales>c.pay&&valid(c.due)&&c.due>p.last&&c.due<=p.last+shift)p.current={sales:c.sales,pay:c.pay,due:c.due};
+        if(p.shifts<cap(p)&&c&&valid(c.sales,120)&&valid(c.pay,30)&&c.sales>c.pay&&valid(c.due)&&c.due>p.last&&c.due<=p.last+shift){
+            p.current={sales:c.sales,pay:c.pay,due:c.due,crew:count(c.crew,7)};
+        }
         return p;
     }
     // У начавшейся смены договор уже заключён. Задним числом ни повысить
     // цену, ни отменить зарплату нельзя. Считаем прошедшие смены за O(1).
     function start(spec,p,time){
         const {sales,pay}=terms(spec,p);
-        if(!p.current&&sales&&p.shifts<cap(p))p.current={sales,pay,due:time+shift};
+        if(!p.current&&sales&&p.shifts<cap(p)){
+            // Record who actually began this shift. Replacing a worker just
+            // before payday must not grant experience to the new hire.
+            const crew=p.staff.reduce((mask,w)=>mask|(1<<w.id),0);
+            p.current={sales,pay,due:time+shift,crew};
+        }
     }
     function project(spec,data,now){
         const p=clean(spec,data);
@@ -79,6 +123,8 @@ const PropertyBook=(()=>{
             const t=terms(spec,p);
             const extra=t.sales?Math.min(cap(p)-p.shifts-1,Math.floor((p.last-c.due)/shift)):0;
             p.sales+=c.sales+t.sales*extra;p.pay+=c.pay+t.pay*extra;
+            for(const w of p.staff)if(extra||(c.crew&(1<<w.id)))w.trained=true;
+            if(p.project)p.project.shifts=Math.min(p.stars+1,p.project.shifts+1+extra);
             p.shifts+=1+extra;p.current=null;
             start(spec,p,c.due+extra*shift);
         }
@@ -106,10 +152,51 @@ const PropertyBook=(()=>{
             const data=family.propertyWork;
             return {orders:count(data?.orders),nextOrder:count(data?.nextOrder),last:clock()};
         }
+        const fail=why=>({ok:false,why});
+        function contract(id,p=read(id)){
+            if(!p||!catalog[id]?.team||p.stars>=3)return null;
+            const plan=plans[id],n=p.stars+1;
+            const done=family.professions?.version===1?count(family.professions[plan.job]?.done,100000):0;
+            const skillBonus=2*Math.min(9,done);
+            const partnerBonus=read(plan.partner)?10:0;
+            const staffBonus=trained(p,2)?8:0;
+            const base=n*(catalog[id].rate+18);
+            const ready=!!p.project&&p.project.shifts>=n&&p.project.orders>=n&&p.staff.length>=n&&p.gear>=n-1;
+            return {n,ready,name:plan.names[n-1],partner:plan.partner,job:plan.job,role:plan.role,
+                skillBonus,partnerBonus,staffBonus,base,reward:base+partnerBonus+skillBonus+staffBonus};
+        }
+        // Commit all projected tills and the wallet in one save. A rejected
+        // write (including a second open tab) leaves every till untouched.
+        function commit(changes,cost){
+            if(cost>family.coins)return fail('Не хватает '+(cost-family.coins)+' ₵.');
+            if(!Number.isSafeInteger(family.coins-cost))return fail('Кошелёк заполнен.');
+            const old=family.properties;
+            family.properties={...old,...changes};
+            if(!earth.pay(cost)){
+                if(old===undefined)delete family.properties;else family.properties=old;
+                return fail('Не удалось сохранить. Монеты остались на месте.');
+            }
+            return {ok:true,amount:-cost};
+        }
+        function collectAll(only){
+            const changes={};
+            let total=0;
+            for(const id of only?[only]:keys){
+                const p=read(id);
+                if(!p||p.sales<=p.pay)continue;
+                const amount=p.sales-p.pay;
+                total+=amount;
+                if(!valid(p.taken+amount))return fail('Сумма слишком велика.');
+                p.taken+=amount;
+                p.sales=p.pay=p.shifts=0;
+                start(catalog[id],p,p.last);
+                changes[id]=p;
+            }
+            return total?commit(changes,-total):fail('В кассе пока пусто.');
+        }
         function act(id,action,value){
-            const fail=why=>({ok:false,why});
             if(!Object.hasOwn(catalog,id))return fail('Нет такого объекта.');
-            const spec=catalog[id],old=family.properties;
+            const spec=catalog[id];
             let p=read(id),cost=0;
             if(action==='help'&&!p&&spec.team){
                 const w=helper(),previous=family.propertyWork;
@@ -125,49 +212,51 @@ const PropertyBook=(()=>{
             }
             if(action==='buy'){
                 if(p)return fail('Уже куплено.');
-                p=clean(spec,{});p.last=clock();cost=spec.price;
+                p=clean(spec,{taken:0});p.last=clock();cost=spec.price;
             }else if(!p)return fail('Сначала купи объект.');
             else if(action==='collect'){
-                cost=p.pay-p.sales;
-                if(cost>=0)return fail('В кассе пока пусто.');
-                p.sales=p.pay=p.shifts=0;
+                return collectAll(id);
+            }else if(action==='renovate'&&spec.rent&&value===p.repairs&&value<2){
+                cost=repairCost(spec,p.repairs++);
             }else if(action==='rent'&&spec.rent&&typeof value==='boolean'&&p.letOut!==value){
                 p.letOut=value;
                 if(!value)p.current=null;
             }else if(!spec.team)return fail('Такого действия здесь нет.');
             else if(action==='hire'){
                 if(p.staff.length>=1+p.rooms)return fail('Сначала расширь помещение.');
-                const member=spec.team.findIndex((_,i)=>!p.staff.some(w=>w.id===i));
-                if(!wages.includes(value))return fail('Выбери зарплату.');
-                p.staff.push({id:member,wage:value});
+                const member=typeof value==='number'?spec.team.findIndex((_,i)=>!p.staff.some(w=>w.id===i)):value?.id;
+                const wage=typeof value==='number'?value:value?.wage;
+                if(!valid(member,2)||p.staff.some(w=>w.id===member))return fail('Выбери свободного работника.');
+                if(!wages.includes(wage))return fail('Выбери зарплату.');
+                p.staff.push({id:member,wage,trained:false});
             }else if(action==='wage'||action==='dismiss'){
                 const i=p.staff.findIndex(w=>w.id===value?.id);
                 if(i<0)return fail('Выбери работника.');
-                if(action==='dismiss')p.staff.splice(i,1);
-                else if(wages.includes(value.wage))p.staff[i].wage=value.wage;
+                if(action==='dismiss'){
+                    if(p.current)p.current.crew&=~(1<<value.id);
+                    p.staff.splice(i,1);
+                }else if(wages.includes(value.wage))p.staff[i].wage=value.wage;
                 else return fail('Выбери зарплату.');
             }else if(action==='gear'&&p.gear<2&&value===p.gear){
                 cost=gearCost(spec,p);p.gear++;
             }else if(action==='expand'&&p.rooms<2&&value===p.rooms){
                 cost=roomCost(spec,p);p.rooms++;
+            }else if(action==='accept'&&!p.project&&value===p.stars&&p.stars<3){
+                p.project={orders:0,shifts:0};
+            }else if(action==='deliver'&&p.project&&value===p.stars){
+                const bid=contract(id,p);
+                if(!bid.ready)return fail('Заверши все шаги проекта.');
+                p.sales+=bid.reward;p.stars++;p.project=null;
             }else if(action==='order'){
                 if(p.last<p.nextOrder)return fail('Следующий заказ ещё не готов.');
                 if(value!==p.orders%spec.orders.length)return fail('Посмотри на заказ и попробуй ещё раз.');
-                p.sales+=orderPay(spec,p);p.orders++;p.nextOrder=p.last+orderWait;
+                if(p.project)p.project.orders=Math.min(p.stars+1,p.project.orders+1);
+                p.sales+=orderPay(spec,p);p.orders++;p.nextOrder=p.last+(trained(p,0)?30000:orderWait);
             }else return fail('Проверь условия ещё раз.');
-            if(cost>family.coins)return fail('Не хватает '+(cost-family.coins)+' ₵.');
-            if(!Number.isSafeInteger(family.coins-cost))return fail('Кошелёк заполнен.');
             start(spec,p,p.last);
-            // Состояние и монеты проходят через одну запись earth.save, включая
-            // защиту от устаревшей вкладки. При отказе откатываем и владение.
-            family.properties={...old,[id]:p};
-            if(!earth.pay(cost)){
-                if(old===undefined)delete family.properties;else family.properties=old;
-                return fail('Не удалось сохранить. Монеты остались на месте.');
-            }
-            return {ok:true,amount:-cost};
+            return commit({[id]:p},cost);
         }
-        return {read,act,helper};
+        return {read,act,helper,contract,collectAll};
     }
-    return {catalog,keys,restore,create,terms,wages,shift,helperPay,cap,orderPay,gearCost,roomCost};
+    return {catalog,keys,restore,create,terms,wages,shift,helperPay,cap,orderPay,gearCost,roomCost,repairCost,rent,invested};
 })();
