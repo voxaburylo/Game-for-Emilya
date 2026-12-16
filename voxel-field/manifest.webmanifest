@@ -1,0 +1,18 @@
+{
+  "id": "./walk/",
+  "name": "Прибрежный район",
+  "short_name": "Прибрежье",
+  "description": "Строй дом, выращивай сад и исследуй город у реки.",
+  "lang": "ru",
+  "start_url": "./walk/index.html",
+  "scope": "./walk/",
+  "display": "standalone",
+  "orientation": "any",
+  "background_color": "#263e34",
+  "theme_color": "#263e34",
+  "icons": [
+    { "src": "ui/riverside-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "ui/riverside-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "ui/riverside-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

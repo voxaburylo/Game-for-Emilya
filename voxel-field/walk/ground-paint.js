@@ -215,6 +215,11 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
         target.uniforms.paint_dirt=uniforms.paint_dirt;
         target.fragmentShader='uniform sampler2D paint_grass,paint_grassRelief,paint_dirt;\n'+target.fragmentShader;
     }
+    // Unpainted pixels need no dirt, gravel or bed samples. Even the
+    // maximum noise adds only .329/.355/.192/.16 to the four masks, below
+    // the first nonzero blend weights (.42/.40/.36/.18). Keep trod on
+    // grass, gravel on cuts and the full soil pair during a spade stroke.
+    // Derivatives must be computed before neighbouring pixels diverge.
     const shader=`
             vec2 paintUV=(soilXZ-vec2(${x0.toFixed(1)},${z0.toFixed(1)}))/vec2(${world.width.toFixed(1)},${world.depth.toFixed(1)});
             vec4 paint=texture2D(groundPaint,paintUV);
@@ -225,11 +230,30 @@ ${lawnShader}
             // Keep a warm, grainy base in linear space even in the darkest parts of
             // the photo. Both components still receive the actual terrain lighting.
             vec3 loam=vec3(.25,.14,.065)*(.8+.4*paintSpeck);
-            vec3 dirt=mix(texture2D(paint_dirt,soilXZ*.38).rgb,loam,.46);
+            vec2 dirtUV=soilXZ*.38,gravelUV=soilXZ*.55,soilUV=soilXZ*.62;
+            vec3 dirt,gravel,bedSoil,soilRelief;
+#if __VERSION__ >= 300 && defined(MOBILE_GROUND)
+            vec2 dirtDx=dFdx(dirtUV),dirtDy=dFdy(dirtUV);
+            vec2 gravelDx=dFdx(gravelUV),gravelDy=dFdy(gravelUV);
+            vec2 soilDx=dFdx(soilUV),soilDy=dFdy(soilUV);
+            dirt=gravel=bedSoil=soilRelief=vec3(0.);
+            if(paint.g>0.)dirt=textureGrad(paint_dirt,dirtUV,dirtDx,dirtDy).rgb;
+            if(paint.b>0.||abs(soilState.y)>.0006)
+                gravel=textureGrad(paint_gravel,gravelUV,gravelDx,gravelDy).rgb;
+            if(paint.r>0.||paint.a>0.||soilStroke.z>=-1.){
+                bedSoil=textureGrad(paint_soil,soilUV,soilDx,soilDy).rgb;
+                soilRelief=textureGrad(paint_soilRelief,soilUV,soilDx,soilDy).rgb;
+            }
+#else
+            dirt=texture2D(paint_dirt,dirtUV).rgb;
+            gravel=texture2D(paint_gravel,gravelUV).rgb;
+            bedSoil=texture2D(paint_soil,soilUV).rgb;
+            soilRelief=texture2D(paint_soilRelief,soilUV).rgb;
+#endif
+            dirt=mix(dirt,loam,.46);
             float trod=smoothstep(.10,.55,paint.g+paintNoise*.30);
             diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.04,.96,.84),trod*.5);
             diffuseColor.rgb=mix(diffuseColor.rgb,dirt,smoothstep(.42,.72,paint.g+paintNoise*.34+(paintSpeck-.5)*.25)*.92);
-            vec3 gravel=texture2D(paint_gravel,soilXZ*.55).rgb;
             // The ground mask is horizontal. Project aggregate onto each cut
             // face too, so a steep bank doesn't stretch into vertical streaks.
             if(abs(soilState.y)>.0006){
@@ -274,9 +298,6 @@ ${lawnShader}
             diffuseColor.rgb=mix(diffuseColor.rgb,gravel*vec3(.66,.64,.6),smoothstep(.40,.66,paint.b+paintNoise*.30+(paintSpeck-.5)*.35));
             // Garden and flower-bed soil, photographed: colour, plus its height map
             // to darken the gaps between crumbs.
-            vec2 soilUV=soilXZ*.62;
-            vec3 bedSoil=texture2D(paint_soil,soilUV).rgb;
-            vec3 soilRelief=texture2D(paint_soilRelief,soilUV).rgb;
             bedSoil*=.50+1.0*soilRelief.b;
             float flowerSoil=smoothstep(.36,.62,paint.a+paintNoise*.32)*.85;
             diffuseColor.rgb=mix(diffuseColor.rgb,bedSoil*.62,flowerSoil);
@@ -340,6 +361,7 @@ ${lawnShader}
         const map=target.uniforms.bedMap?.value;
         if(map&&map!==bedMap){bedMap=map;updateWater(true);}
         Object.assign(target.uniforms,uniforms);
+        if(mobile)target.fragmentShader='#define MOBILE_GROUND\n'+target.fragmentShader;
         target.fragmentShader='uniform vec2 wetClock; uniform vec3 wetPour;\n'+target.fragmentShader;
         target.fragmentShader='uniform sampler2D groundPaint,paint_grass,paint_soil,paint_dirt,paint_gravel,paint_grassRelief,paint_soilRelief;\n'+target.fragmentShader;
     }

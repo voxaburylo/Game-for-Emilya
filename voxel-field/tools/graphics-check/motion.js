@@ -7,6 +7,15 @@ const track = (() => {
         gpu: gl.getParameter(ext ? ext.UNMASKED_RENDERER_WEBGL : gl.RENDERER),
         threads: navigator.hardwareConcurrency, mode: graphics.mode, frames: []
     };
+    // Bytes updated in existing GL buffers. This excludes new allocations
+    // and texture uploads, so do not interpret it as total GPU bandwidth.
+    let uploads = 0;
+    const put = gl.bufferSubData;
+    gl.bufferSubData = function(target, offset, data, first = 0, count = 0) {
+        const unit = data.BYTES_PER_ELEMENT || 1;
+        uploads += count ? count * unit : data.byteLength - first * unit;
+        return put.apply(this, arguments);
+    };
     let start, phaseStart, previous, pending, run = 0;
     garden.resumeWalk();
     reset();
@@ -42,13 +51,14 @@ const track = (() => {
         focusHeight = resident.position.y;
         resident.rotation.y = yaw;
         previous = now;
+        uploads = 0;
         pending = {run, t, x, z};
         return true;
     }
     function sampled() {
         const info = renderer.info;
         Object.assign(pending, {
-            buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight],
+            uploads, buffer: [gl.drawingBufferWidth, gl.drawingBufferHeight],
             calls: info.render.calls, triangles: info.render.triangles,
             textures: info.memory.textures,
             water: Math.min(water.geometry.index.count, water.geometry.drawRange.count) / 3
