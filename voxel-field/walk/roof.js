@@ -566,3 +566,93 @@ function createRoofs(THREE,scene,earth){
         }
     };
 }
+
+// Each metre of the opening belongs to one shared motor. The panels follow
+// a quarter-circle guide into the garage (negative Z).
+function garageTrack(s,h){
+    const r=.38,start=h-r;
+    if(s<=start)return [s,0,0];
+    const bend=Math.min(Math.PI/2,(s-start)/r);
+    return [start+r*Math.sin(bend),r*(Math.cos(bend)-1)-Math.max(0,s-start-r*Math.PI/2),-bend];
+}
+function garageOccupied(g,o,spec){
+    if(!o||!spec)return false;
+    const c=Math.abs(Math.cos(o.yaw)),s=Math.abs(Math.sin(o.yaw));
+    return Math.abs(o.x-g.x)<=g.width/2+.1+(spec.width*c+spec.len*s)/2&&
+        Math.abs(o.z-g.z)<=.18+(spec.len*c+spec.width*s)/2;
+}
+function garageMotor(g,dt,p,tractor,driving){
+    const near=(o,x,z)=>o&&Math.abs(o.x-g.x)<=x&&Math.abs(o.z-g.z)<=z;
+    const active=near(p,driving?4:2.1,driving?10:3.6)||
+        tractor.occupiesGarage(g);
+    g.hold=active?2:Math.max(0,g.hold-dt);
+    g.lift=Math.min(1,Math.max(0,g.lift+dt*(g.hold?1/1.25:-1/1.8)));
+    return g.lift===1;
+}
+function createGarageDoors(THREE,scene,earth){
+    const gates=new Map(),byWall=new Map();
+    let revision=-1,box,metal,frame,pose;
+    function make(x,z,width,h,y){
+        if(!box){
+            box=new THREE.BoxGeometry();
+            metal=new THREE.MeshStandardMaterial({color:0x80909a,metalness:.32,roughness:.48});
+            frame=new THREE.MeshStandardMaterial({color:0x283840,metalness:.45,roughness:.4});
+            pose=new THREE.Object3D();
+        }
+        const count=Math.ceil(h/.21),step=h/count;
+        const root=new THREE.Group(),panels=new THREE.InstancedMesh(box,metal,count);
+        root.position.set(x,y,z);scene.add(root);root.add(panels);
+        panels.castShadow=panels.receiveShadow=true;
+        function trim(w,b,d,u,v){
+            const part=new THREE.Mesh(box,frame);
+            part.scale.set(w,b,d);part.position.set(u,v,0);root.add(part);return part;
+        }
+        for(const side of [-1,1])trim(.065,h,.15,side*(width-.065)/2,h/2);
+        // Fascia covers the curved return above the last vertical section.
+        trim(width,.32,.19,0,h-.09);
+        const seal=trim(width-.08,.045,.095,0,.02);
+        function move(obj,s){
+            const [v,d,a]=garageTrack(s,h);
+            obj.position.set(0,v,d);obj.rotation.x=a;
+        }
+        return {x,z,width,root,lift:0,hold:0,drawn:-1,update(){
+            if(this.drawn===this.lift)return;
+            this.drawn=this.lift;
+            const offset=(h+.24)*this.lift*this.lift*(3-2*this.lift);
+            move(seal,offset+.022);
+            pose.scale.set(width-.08,step-.005,.07);
+            for(let i=0;i<count;i++){
+                move(pose,offset+(i+.5)*step);pose.updateMatrix();panels.setMatrixAt(i,pose.matrix);
+            }
+            panels.instanceMatrix.needsUpdate=true;
+            panels.boundingSphere=null;
+        },dispose(){scene.remove(root);panels.dispose();}};
+    }
+    function sync(){
+        if(revision===earth.revision)return;
+        revision=earth.revision;byWall.clear();
+        const live=new Set();
+        for(const w of earth.walls.values()){
+            if(!w.gate||w.axis!=='x')continue;
+            const same=x=>{const n=earth.walls.get(wallKey(x,w.z,'x'));return n?.gate&&n.deck===w.deck&&n.ceiling===w.ceiling;};
+            if(same(w.x-1))continue;
+            let width=1;
+            while(same(w.x+width))width++;
+            const id=[w.x,w.z,w.deck,width,w.ceiling].join(',');
+            live.add(id);
+            if(!gates.has(id))gates.set(id,make(w.x+(width-1)/2,w.z-.5,width,(w.ceiling??wallHeight)-.24,w.deck));
+            for(let i=0;i<width;i++)byWall.set(wallKey(w.x+i,w.z,'x'),gates.get(id));
+        }
+        for(const [id,g] of gates)if(!live.has(id)){g.dispose();gates.delete(id);}
+    }
+    return {
+        update(dt,p,tractor,driving){
+            sync();
+            for(const g of gates.values()){
+                garageMotor(g,dt,p,tractor,driving);
+                g.update();
+            }
+        },
+        open:w=>byWall.get(wallKey(w.x,w.z,w.axis))?.lift===1
+    };
+}

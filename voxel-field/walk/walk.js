@@ -1603,6 +1603,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const chips=woodChips(scene);
     const spade=await loadGardenSpade();spade.visible=false;scene.add(spade);
     const cottage=createCottageGarden(THREE,scene,world,ground,earth,light);
+    const garageDoors=createGarageDoors(THREE,scene,earth);
     const roofs=createRoofs(THREE,scene,earth);globalThis.walkRoofs=roofs;
     const furniture=createFurniture(THREE,scene,{earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
@@ -2246,7 +2247,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
             const b=wallBounds(w);
             if(b.x+.6<x0||b.x-.6>x1||b.z+.6<z0||b.z-.6>z1)continue;
             const hole=globalThis.wallOpenings?.get(wallKey(w.x,w.z,w.axis));
-            if(w.gate||hole&&hole.bottom<.3)continue;          // дверь: проход открыт
+            if(w.gate?garageDoors.open(w):hole&&hole.bottom<.3)continue;          // дверь: проход открыт
             out.push({x:b.x,z:b.z,hw:b.width/2,hd:b.depth/2,rot:0,wall:wallKey(w.x,w.z,w.axis)});
         }
     });
@@ -2292,6 +2293,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         // Physics caps its integration step. Measure rendering with the real interval.
         const frameTime=last?(now-last)/1000:0;
         const dt=clamp(frameTime,0,.15);last=now;elapsed+=dt;fieldWind.update(elapsed);
+        garageDoors.update(dt,resident.position,tractor,tractor.driving);
         if(typeof AnimLayers!=='undefined')AnimLayers.environment(graphics.mode,resident.position,fieldWind);
         if((input.active||keys.size)&&walkPanelOpen())stopInput();
         if(input.active&&(garden.building||freeCam||city.busy||tractor.driving))input.release();

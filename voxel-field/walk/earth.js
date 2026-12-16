@@ -2552,7 +2552,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
                 else if(!p.base&&!openDeck(p.kind)&&p.kind!=='cellar')line(card,'Выбери высоту до укладки фундамента.','small');
                 if(!plan.reason){
                     if(!p.base&&!openDeck(p.kind)&&p.kind!=='cellar')button(card,'Высота · '+p.ceiling+' м ↻',()=>act('height'));
-                    if(p.kind==='garage')line(card,'Въезд шириной 3 м с юга.','small');
+                    if(p.kind==='garage')line(card,'Автоматические подъёмные ворота · 3 м с юга.','small');
                     const due=p.base?Math.max(0,plan.cost-p.logs*logSale):plan.cost;
                     const build=button(card,'Построить · ₵ '+due,()=>act('build'),true);
                     build.disabled=due>earth.family.coins||p.base&&p.logs<total;
