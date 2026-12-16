@@ -31,6 +31,7 @@ const Account=(()=>{
     async function signIn(n,password){
         const {data,error}=await client.auth.signInWithPassword({email:await mailFor(n),password});
         if(error){
+            if(error.code==='user_banned')throw new Error('Вход заблокирован. Обратись к создателю игры.');
             if(!/invalid/i.test(error.message))throw new Error('Не получилось войти. Проверь интернет.');
             // Подсказка: такого ника нет (и какой похож) или ник есть, а пароль другой (supabase/login-help.sql).
             const hint=await nickHint(n);
@@ -53,7 +54,25 @@ const Account=(()=>{
         }
         await signIn(n,password);
     }
-    async function signOut(){if(client)await client.auth.signOut().catch(()=>{});user=null;nick='';location.reload();}
+    async function signOut(automatic=false){
+        if(client){
+            // A rejected heartbeat concerns this session only. Do not reload in a
+            // loop if a temporary network issue also prevents clearing the session.
+            const local=automatic===true;
+            const result=await client.auth.signOut({scope:local?'local':'global'}).catch(()=>null);
+            if(local&&(!result||result.error))return;
+        }
+        user=null;nick='';location.reload();
+    }
+
+    // Enable the extended flow only after deploying the matching database and function.
+    const access=client&&typeof createAccountAccess==='function'?createAccountAccess(client,signOut,{
+        managed:document.currentScript?.dataset?.recovery==='on',
+        currentUser:()=>user,
+        passwordClient:()=>supabase.createClient(ACCOUNT_URL,ACCOUNT_KEY,{auth:{
+            storageKey:'riverside.account.verify',persistSession:false,autoRefreshToken:false,detectSessionInUrl:false
+        }}).auth
+    }):null;
 
     // ---------- the sign-in window ----------
     function dialog(){
@@ -79,8 +98,15 @@ const Account=(()=>{
             const fix=document.createElement('div');fix.className='account-fix';
             const forgot=Object.assign(document.createElement('button'),{type:'button',className:'account-guest account-forgot',textContent:'Забыл пароль?'});
             const forgotText=document.createElement('p');forgotText.className='account-note';forgotText.hidden=true;
-            forgotText.textContent='Сам пароль восстановить нельзя: в игре нет почты. Напиши создателю игры свой ник, и он поставит тебе новый пароль. Или создай новый аккаунт.';
-            forgot.onclick=()=>{forgotText.hidden=!forgotText.hidden;};
+            forgotText.textContent='Нажми «Забыл пароль?», чтобы узнать, как вернуть доступ.';
+            forgot.onclick=()=>{
+                if(!access){forgotText.textContent='Свяжись с создателем игры вместе со взрослым.';forgotText.hidden=false;return;}
+                pass.value=pass2.value='';pass.type=pass2.type='password';
+                eye.textContent='👁';eye.setAttribute('aria-pressed','false');eye.setAttribute('aria-label','Показать пароль');
+                access.recover(cleanNick(nickInput.value),name=>{
+                    nickInput.value=name;error.textContent='';fix.replaceChildren();forgotText.hidden=true;
+                });
+            };
             const fixBtn=(text,act)=>{const b=Object.assign(document.createElement('button'),{type:'button',textContent:text});b.onclick=act;fix.append(b);};
             function showError(err,n){
                 fix.innerHTML='';error.textContent=err.message;
@@ -122,12 +148,12 @@ const Account=(()=>{
                 if(n.length<2){error.textContent='Ник — от 2 до 16 букв';return;}
                 if(pass.value.length<6){error.textContent='Пароль — хотя бы 6 знаков';return;}
                 if(mode==='up'&&pass.value!==pass2.value){error.textContent='Пароли не совпадают';return;}
-                go.disabled=true;go.textContent='Подождите…';fix.innerHTML='';
+                forgot.disabled=guest.disabled=tabIn.disabled=tabUp.disabled=go.disabled=true;go.textContent='Подождите…';fix.innerHTML='';
                 try{
                     if(mode==='up')await signUp(n,pass.value);else await signIn(n,pass.value);
                     try{localStorage.setItem('riverside.account.known','1');}catch{}
                     box.close();box.remove();resolve(true);
-                }catch(err){go.disabled=false;paint();showError(err,n);}
+                }catch(err){forgot.disabled=guest.disabled=tabIn.disabled=tabUp.disabled=go.disabled=false;paint();showError(err,n);}
             };
             paint();
         });
@@ -193,6 +219,7 @@ body.signed-in .resident-choice .nick-field{display:none}`;
     function addSignOut(){
         const menu=document.querySelector('#life-menu .life-card');if(!menu||document.getElementById('sign-out'))return;
         const b=Object.assign(document.createElement('button'),{id:'sign-out',type:'button',textContent:`Выйти (${nick})`});
+        access?.attach(menu,nick);
         b.onclick=()=>signOut();menu.append(b);
     }
 
