@@ -90,3 +90,16 @@ test('Чертёж не списывает деньги при потере пр
     assert.equal(e.family.coins,500);
     assert.equal(e.landscape.size,0);
 });
+test('Скидки двух карьеров обновляют смету и защищают от старой цены',()=>{
+    const {e,ctx}=plot();
+    const end={x:4,z:4};
+    assert.equal(e.buildRoom(a,end,undefined,'blueprint').reason,undefined);
+    const plan=()=>e.estimate(e.projects.get('0,0'));
+    const base=plan();
+    e.family.quarry_sand=8;
+    assert.equal(plan().discount,Math.floor(base.cost*.05));
+    e.family.quarry_stone=12;
+    assert.equal(plan().cost,base.cost-Math.floor(base.cost*.1));
+    assert.ok(e.projectAction('0,0','build',ctx.buildQuoteKey(base)).reason);
+    assert.equal(e.projectAction('0,0','build',ctx.buildQuoteKey(plan())).reason,undefined);
+});

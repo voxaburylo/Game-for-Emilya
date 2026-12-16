@@ -206,7 +206,7 @@ function createEconomy(earth,{message}={}){
     function render(force){
         if(panel.hidden)return;
         // Перерисовываем, только когда что-то поменялось: иначе кнопки «дрожат» под пальцем.
-        const key=JSON.stringify([family.coins,state,Object.keys(market).map(id=>[id,recent(id)]),assets(),dayKey()]);
+        const key=JSON.stringify([family.coins,family.depot,Math.floor(Date.now()/60000),state,Object.keys(market).map(id=>[id,recent(id)]),assets(),dayKey()]);
         if(key===shown&&!force)return;
         shown=key;
         const s=assets(),parts=billParts(s),daily=billTotal(parts);
@@ -256,6 +256,17 @@ function createEconomy(earth,{message}={}){
         }
         kids.push(pig);
         const marketAt=kids.length;
+        if(earth.orders){
+            kids.push(el('h3',{textContent:'Заказы города'}),el('p',{textContent:'Отнеси товары к прилавку магазина. Доплата за дефицит уже в цене. Первыми показаны товары из рюкзака.'}));
+            for(const q of earth.orders().slice(0,7)){
+                const n=earth.quantity(q.id);
+                kids.push(el('div',{className:'eco-row'},el('span',{textContent:q.buyer+' · '+q.name+' × '+q.need+(n?' · есть '+n:'')}),
+                    el('b',{textContent:coin(q.price)+'/шт.'})));
+            }
+            kids.push(el('p',{textContent:'Продажи через телефон тоже пополняют склад. Местные продукты удешевляют блюда в кафе и пекарне. Жители расходуют по единице каждого запаса за 10 минут.'}),
+                el('p',{textContent:'Брёвна на складе · '+earth.supply('log')+'. Скидка на фундамент по чертежу · '+earth.quarryDiscount()+'%. Первая оплата работы в каждом из двух карьеров даёт по 5%.'}));
+        }
+
         kids.push(el('p',{textContent:'Сегодня в полтора раза дороже · '+hotGoods().map(goodName).join(' и ').toLowerCase()+'. Завтра цена изменится.'}));
         const cheap=Object.keys(market).filter(id=>recent(id)>=economyRules.freeSales);
         kids.push(el('p',{textContent:cheap.length?'↓ Сейчас дешевле, потому что ты много продал: '+cheap.map(goodName).join(', ').toLowerCase()+'. Цена вернётся сама через несколько минут.':

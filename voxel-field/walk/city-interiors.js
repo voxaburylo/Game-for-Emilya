@@ -230,7 +230,7 @@ function createCityInteriors(THREE,{details,tex,merger,shared}){
                 g.fillText(s==='shop'?'РЫНОК':'МЕНЮ',128,68);
                 g.fillRect(48,86,160,2);
                 const rows=cityMeals[s]||[{name:'Ягоды'},{name:'Овощи'},{name:'Фрукты'}];
-                rows.forEach(({name,price},i)=>{
+                rows.slice(0,3).forEach(({name,price},i)=>{
                     g.fillStyle='#fff3d9';g.font='italic 27px Georgia,serif';
                     g.fillText(name,128,131+80*i,214);
                     g.fillStyle='#eec27d';g.font='bold 23px Georgia,serif';

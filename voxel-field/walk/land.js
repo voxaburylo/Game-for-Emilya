@@ -524,7 +524,7 @@ function createLand(THREE,scene,{earth,ground,world,message}){
     const wearSlow=s=>(s?.wear||0)>=90?2:(s?.wear||0)>=50?1.25:1;
     const repairCost=s=>Math.ceil((s?.wear||0)/100*shopKinds[s.kind].price*landRules.repairShare);
     const upgradeCost=s=>{const next=landRules.levels[(s.level|0)+1];return next?Math.round(shopKinds[s.kind].price*next.cost):0;};
-    const unitPrice=(l,kind,id,s=shops[l.id])=>Math.max(1,Math.round(foodStock[id].sale*shopKinds[kind].markup*placeBonus(l,id)*lvl(s).price));
+    const unitPrice=(l,kind,id,s=shops[l.id])=>Math.max(1,Math.round(foodStock[id].sale*shopKinds[kind].markup*placeBonus(l,id)*lvl(s).price*((earth.supply?.(id)??3)<3?1.1:1)));
     function takeFromBag(id,n){
         const f=earth.family,have=earth.quantity(id);n=Math.min(n,have);if(n<1)return 0;
         if(fishIds.includes(id))f.fishUsed[id]+=n;
@@ -654,7 +654,7 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
                 for(const id of bag){
                     const n=earth.quantity(id),row=el('button','ld-row');row.type='button';
                     const name=s.kind==='food'&&!cookedIds.includes(id)?'Блюдо: '+foodStock[id].name.toLowerCase():foodStock[id].name;
-                    const t=el('span',null,name+' × '+n);row.append(t,el('i',null,coinText(unitPrice(l,s.kind,id))+' ('+foodStock[id].sale+')'));
+                    const t=el('span',null,name+' × '+n);row.append(t,el('i',null,coinText(unitPrice(l,s.kind,id))+((earth.supply?.(id)??3)<3?' · спрос +10%':'')));
                     row.disabled=total>=shelfOf(s);
                     row.onclick=()=>{
                         const room=shelfOf(s)-Object.values(s.stock).reduce((a,v)=>a+v,0);

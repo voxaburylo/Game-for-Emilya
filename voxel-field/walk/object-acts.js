@@ -806,7 +806,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             go(order?'eat':'sit',chair,{via:table,table,spot:faceSpot(seatSpot(chair),table),
                 approach:standIn(chair),seconds:order?7:0,order,prop:order?'plate':null});
         }
-        const foodArt=['kitchen-eggs','kitchen-soup','kitchen-salad'];
+        const foodArt=['kitchen-eggs','kitchen-soup','kitchen-salad','kitchen-soup','kitchen-pan'];
         const eating={icon:'🍽',label:'Поесть здесь',fn:meals};
         const sit={icon:'🪑',label:picked===chair?'Сесть':'Сесть рядом',fn:()=>seat()};
         function main(){
@@ -814,7 +814,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
                 {item,note:chair!==picked?'Здесь сидит '+occupant(item):''});
         }
         function meals(){
-            card('Что съесть?',table.id,cityMeals.cafe.map((meal,i)=>({
+            card('Что съесть?',table.id,cityMeals.cafe.map((_,i)=>earth.mealOffer('cafe',i)).map((meal,i)=>({
                 food:foodArt[i],label:meal.name+' · '+meal.price+' ¢',fn:()=>confirmMeal(i)
             })),x,y,{item,back:main,note:'У тебя '+earth.family.coins+' ¢'});
         }

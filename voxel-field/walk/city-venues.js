@@ -62,7 +62,7 @@ function cityVenuePlan(o,P){
 // A confirmed order belongs to one visit, person and seat. It is never saved.
 // orderMeal commits the balance and satiety together or rolls both back.
 function tableOrder(earth,hero,index,valid){
-    const id=hero(),meal=cityMeals.cafe[index];
+    const id=hero(),meal=earth.mealOffer('cafe',index);
     let closed=false,paid=false;
     function reason(){
         if(closed||hero()!==id||!valid())return 'Выбери столик ещё раз';
@@ -76,7 +76,7 @@ function tableOrder(earth,hero,index,valid){
             const error=reason();
             closed=true;
             if(error)return false;
-            paid=earth.orderMeal('cafe',index,id);
+            paid=earth.orderMeal('cafe',index,id,meal.price);
             return paid;
         }};
 }
@@ -361,7 +361,7 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
     const bar=document.createElement('div'),dialog=document.createElement('dialog');
     bar.id='venue-bar';bar.hidden=true;bar.innerHTML='<button>К прилавку</button><button>Выйти</button>';
     dialog.id='venue-service';dialog.setAttribute('aria-labelledby','venue-name');
-    dialog.innerHTML='<header><span id="venue-name"></span><button aria-label="Закрыть">×</button></header><p></p><section></section><output aria-live="polite"></output>';
+    dialog.innerHTML='<header><span id="venue-name"></span><button aria-label="Закрыть">×</button></header><p></p><output aria-live="polite"></output><section></section>';
     (document.getElementById('hud-activity')||document.body).append(bar);
     document.body.append(dialog);
     const [serve,exit]=bar.children;
@@ -370,26 +370,40 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
         const {s,name}=active.item,id=hero(),selling=s==='shop',family=earth.family;
         dialog.querySelector('span').textContent=name||P.styles[s].name;
         const full=earth.satiety(id);
-        dialog.querySelector('p').textContent='Баланс '+family.coins+' ¢ · '+(selling?'Продажа урожая':'Сытость '+full+'%');
+        dialog.querySelector('p').textContent='Баланс '+family.coins+' ¢ · '+(selling?'Городской склад':'Сытость '+full+'%');
         const section=dialog.querySelector('section');section.replaceChildren();
-        function row(text,detail,price,disabled,action){
+        function row(text,detail,price,disabled,action,success){
             const btn=document.createElement('button'),title=document.createElement('span'),sub=document.createElement('small');
             title.textContent=text;sub.textContent=detail;title.append(sub);btn.append(title,price+' ¢');
             btn.disabled=disabled;
             btn.onclick=()=>{
                 if(!btn.isConnected||!dialog.open||!active||!atCounter||hero()!==id)return;
-                menu(action()?text+' · '+(selling?'Продано':'Приятного аппетита!'):'Не удалось выполнить операцию');
+                menu(action()?text+' · '+(success||(selling?'Продано':'Приятного аппетита!')):'Сделка отменена. Проверьте цену и запасы.');
             };
             section.append(btn);
         }
         if(selling){
-            for(const [key,n] of Object.entries(family.harvest)){
-                if(n>0&&foodStock[key])row(foodStock[key].name,'Продать 1 из '+n,'+'+salePrice(key),false,()=>earth.useFood(key,'sell',id));
+            const heading=t=>{const h=document.createElement('h4');h.textContent=t;h.style.margin='14px 0 4px';section.append(h);};
+            const available=['log',...Object.keys(foodStock)].filter(k=>earth.quantity(k)>0).map(earth.quote);
+            heading('Поставки из рюкзака');
+            if(!available.length)section.append('Принеси урожай, улов, готовую еду или брёвна.');
+            for(const q of available.sort((a,b)=>b.premium-a.premium)){
+                const detail=q.buyer+' · в рюкзаке '+earth.quantity(q.id)+(q.need?' · доплата +'+q.premium+' включена':' · на складе '+q.n);
+                row(q.name,detail,'+'+q.price,q.n>=99,()=>earth.deliver(q.id,id,q.price));
             }
-            if(!section.childElementCount)section.textContent='В рюкзаке нет урожая. Принесите овощи, ягоды или грибы.';
-        }else cityMeals[s].forEach(({name,price,gain},i)=>{
+            heading('Стройматериалы');
+            const price=earth.timberPrice(),logs=earth.supply('log');
+            row('Купить бревно',logs?'На складе '+logs+' · для чертежа':'Ждём поставку',price,!logs||family.coins<price,()=>earth.buyTimber(price),'Куплено');
+            heading('Заказы города');
+            for(const q of earth.orders().filter(q=>!earth.quantity(q.id)).slice(0,5)){
+                const p=document.createElement('p');
+                p.textContent=q.buyer+' · '+q.name+' × '+q.need+' · сейчас +'+q.price+' ¢/шт.';
+                section.append(p);
+            }
+        }else cityMeals[s].forEach((_,i)=>{
+            const {name,price,gain,used}=earth.mealOffer(s,i);
             const help=full>=100?'Вы сыты':price>family.coins?'Недостаточно монет':'Съесть · +'+Math.min(gain,100-full)+'% сытости';
-            row(name,help,price,price>family.coins||full>=100,()=>earth.orderMeal(s,i,id));
+            row(name,(used?'Местные продукты · ':'')+help,price,price>family.coins||full>=100,()=>earth.orderMeal(s,i,id,price));
         });
         dialog.querySelector('output').textContent=message;
     }
@@ -412,7 +426,7 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
         atCounter=!!pos&&Math.hypot(pos.x-p.x,pos.z-p.z)<1.15;
         if(dialog.open&&!atCounter)dialog.close();
         if(!active)return;
-        const label=!atCounter?'К прилавку':active.item.s==='shop'?'Продать урожай':'Меню';
+        const label=!atCounter?'К прилавку':active.item.s==='shop'?'Городской склад':'Меню';
         if(serve.textContent!==label)serve.textContent=label;
     }
     function floorAt(x,z){
