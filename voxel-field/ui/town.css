@@ -1,0 +1,25 @@
+#town-open{order:-2}
+#town-directory{width:min(430px,94vw);max-width:none;max-height:87vh;max-height:87dvh;box-sizing:border-box;padding:0;overflow:hidden;border:1px solid #fff9;border-radius:24px;background:#fffaf0;color:#203c31;font:650 16px/1.35 var(--ui-font);box-shadow:0 16px 68px #122b2560}
+#town-directory[open]{display:flex;flex-direction:column}
+#town-directory::backdrop{background:#0b211f77}
+#town-directory header,#town-directory .town-row,#town-directory .town-intro,#town-directory .town-bond,#town-directory .town-line{display:flex;align-items:center;gap:11px}
+#town-directory header{padding:13px 14px;background:#e3f1e4}
+#town-directory header div,#town-directory span{flex:1;min-width:0}
+#town-directory h2,#town-directory h3{margin:0;font:850 21px/1.2 var(--ui-font)}
+#town-directory h3{font-size:17px;margin:15px 4px 6px}
+#town-directory small{display:block;font:600 14px/1.35 var(--ui-font);color:#4e6758}
+#town-directory button{box-sizing:border-box;color:inherit;font:inherit;cursor:pointer;min-height:46px;border:0;background:transparent;touch-action:manipulation}
+#town-directory button:active{transform:scale(.98)}
+#town-directory header button{width:46px;font-size:26px;background:#fffaf0;border-radius:16px}
+#town-directory section{padding:4px 14px 14px;overflow:auto;overscroll-behavior:contain;min-height:0}
+#town-directory .town-row,#town-directory .town-bond,#town-directory .town-intro{width:100%;text-align:left;padding:11px 2px;border-bottom:1px solid #eae2d0}
+#town-directory img{display:block;width:48px;height:48px;object-fit:cover;border-radius:50%;background:#ecdcc3}
+#town-directory .town-intro img{width:68px;height:68px}
+#town-directory i{font:750 24px/1 var(--ui-font);color:#517760;margin-left:auto}
+#town-directory .town-bond img{width:36px;height:36px}
+#town-directory .town-bond{font-size:15px}
+#town-directory .town-now{padding:12px 3px}
+#town-directory .town-map{background:#297551;color:white;font-weight:800;width:100%;border-radius:14px}
+#town-directory .town-line{padding:7px;font-size:14px}
+#town-directory .town-line.current{background:#dcf0da;border-radius:10px}
+#town-directory time{font-variant-numeric:tabular-nums;color:#486454}

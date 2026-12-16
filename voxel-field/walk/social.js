@@ -104,13 +104,13 @@ const SocialTalk=(()=>{
     return {residents,actions,puzzles,guestMood,pick,connect};
 })();
 
-function createSocial(THREE,{scene,camera,person,chosen,family,net,collision,floor,riverLevel,limit,load,shadow,blocked,leaving,stop}){
+function createSocial(THREE,{scene,camera,person,chosen,family,net,citizens=()=>[],collision,floor,riverLevel,limit,load,shadow,blocked,leaving,stop}){
     const {residents,guestMood,actions}=SocialTalk;
     const hero=person.body,p=hero.position,point=new THREE.Vector3(),eye=new THREE.Vector3();
     const moods=guestMood({getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v)});
     const cache=new Map();
     let guest=null,active=null,generation=0,lastReward=-Infinity,lastCheck=0;
-    const otherTargets=()=>[...(family?.socialTargets()||[]),...(net.socialTargets?.()||[])];
+    const otherTargets=()=>[...(family?.socialTargets()||[]),...(net.socialTargets?.()||[]),...citizens()];
     const targets=()=>guest?[guest,...otherTargets()]:otherTargets();
     function near(t){
         if(!t?.body.visible)return false;
@@ -281,7 +281,7 @@ function createSocial(THREE,{scene,camera,person,chosen,family,net,collision,flo
         });
         return other?.name||(other?'Кто-то':'');
     }
-    return {tap,update,occupant,get open(){return ui.open;}};
+    return {tap,update,occupant,get talking(){return active;},get open(){return ui.open;}};
 }
 
 function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,reward,focus,end}){
@@ -439,9 +439,9 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
     };
     function start(t){
         clear();lock=0;page=0;box.dataset.view='talk';name.textContent=t.name;
-        face.src=portrait(t.model);
+        face.src=t.portrait||portrait(t.model);
         meter(t);render(t);
-        exchange('',t.sleeping?'Тихонько, я сплю…':t.pid?'Что скажем?':t.stage==='baby'?'Агу!':'Привет! Давай поболтаем?');
+        exchange('',t.citizen?t.greeting():t.sleeping?'Тихонько, я сплю…':t.pid?'Что скажем?':t.stage==='baby'?'Агу!':'Привет! Давай поболтаем?');
         show();
     }
     function refresh(t){
@@ -509,7 +509,8 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
             }else{
                 const gain=t.act(kind);
                 if(gain>0)reward();
-                if(kind==='talk'&&index===0&&before>=75)reply='У меня отличное настроение! А у тебя?';
+                if(t.citizen&&kind==='talk')reply=t.reply();
+                else if(kind==='talk'&&index===0&&before>=75)reply='У меня отличное настроение! А у тебя?';
             }
             meter(t,t.joy()-before);
             exchange(line,line?'…':reply);

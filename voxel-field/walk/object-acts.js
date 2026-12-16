@@ -1268,5 +1268,5 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         act.view.k=THREE.MathUtils.smoothstep(act.k,0,1);
         return act.view;
     }
-    return {kitchen,care,tap,atTable,venueMenu,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},get interaction(){return act?.pose||plan?.pose;},get busy(){return !!act||!!plan;}};
+    return {makeProp,kitchen,care,tap,atTable,venueMenu,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},get interaction(){return act?.pose||plan?.pose;},get busy(){return !!act||!!plan;}};
 }

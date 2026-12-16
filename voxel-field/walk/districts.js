@@ -115,7 +115,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
 
     const jobs=dlg.querySelector('.dm-jobs'),objects=dlg.querySelector('.dm-places');
     const mineIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#ffce66" d="M1 18l5-9 3 5 5-10 9 14z"/><path fill="#fff4cf" d="M11.5 9L14 4l3 5-3-.9zM2 19h20v2H2z"/></svg>';
-    let data,selected=null,overview=true;
+    let data,selected=null,overview=true,findCitizen=null,citizen=null;
     const visit=q=>{go(q.x,q.z);quarries.open(q.site);};
     function focus(o){
         overview=false;selected=o.id;cam.tx=o.x;cam.tz=o.z;cam.dist=78;
@@ -343,7 +343,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
         }
         if(overview&&autoFit){fit(W,H);autoFit=false;}
         const p=position(),ps=people(),seen=new Set();
-        const key=[cam.tx,cam.tz,cam.yaw,cam.pitch,cam.dist,p.x,p.z,selected,
+        const key=[cam.tx,cam.tz,cam.yaw,cam.pitch,cam.dist,p.x,p.z,selected,citizen?.x,citizen?.z,citizen?.name,
             ...ps.map(o=>[o.x,o.z,o.friend,o.name])].join('|');
         // Keep the first frame and gestures responsive. A stationary atlas does
         // not redraw the terrain just because the main game is animating.
@@ -385,6 +385,10 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
                 o.site?6:current?5:o.kind==='house'?3:1,null,o.id);
         }
         ps.forEach((o,i)=>put('pl'+i+(o.friend?'f':''),o.x,field.mapHeight(o.x,o.z)+13*pinScale,o.z,(o.friend?'💚 ':'')+o.name,o.friend?'p friend':'p',()=>go(o.x+1.5,o.z+1.5),4));
+        if(citizen){
+            const {x,z,name}=citizen;
+            put('citizen',x,field.mapHeight(x,z)+2,z,name,'place selected',()=>choose(x,z),8);
+        }
         put('me',p.x,field.mapHeight(p.x,p.z),p.z,'Вы','me',null,7);
         for(const [k,e] of labelEls)if(!used.has(k)){e.remove();labelEls.delete(k);}
         spreadLabels(shown,W,H);
@@ -434,7 +438,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
     view.addEventListener('contextmenu',e=>e.preventDefault());
     view.addEventListener('wheel',e=>{overview=false;e.preventDefault();cam.dist=Math.min(700,Math.max(50,cam.dist*Math.exp(e.deltaY*.0012)));},{passive:false});
     function clearSelection(){
-        selected=null;pickBox.textContent='';
+        findCitizen=citizen=null;selected=null;pickBox.textContent='';
         for(const b of objects.children)b.setAttribute('aria-pressed','false');
     }
     dlg.querySelector('.dm-all').onclick=()=>{clearSelection();overview=autoFit=true;};
@@ -480,7 +484,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
         lastView='';needThumbs=true;
         directory();dlg.showModal();lists();dlg.querySelector('aside').scrollTop=0;
         frame=requestAnimationFrame(render);
-        clearInterval(timer);timer=setInterval(()=>{if(dlg.open){refresh();lists();}},1000);
+        clearInterval(timer);timer=setInterval(()=>{if(dlg.open){refresh();lists();if(findCitizen)citizen=findCitizen();}},1000);
     }
     // Free the second WebGL context when the map closes (phones allow only a few).
     dlg.addEventListener('close',()=>{
@@ -494,5 +498,9 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
     let last='';
     function update(){const p=position(),n='📍 '+nameAt(p.x,p.z);if(n!==last){last=n;chip.textContent=n;}}
     setInterval(update,700);update();
-    return {open,nameAt,districts:D};
+    function locate(find){
+        open();findCitizen=find;citizen=find();
+        overview=false;cam.tx=citizen.x;cam.tz=citizen.z;cam.dist=62;cam.pitch=1.15;cam.yaw=.15;
+    }
+    return {open,locate,nameAt,districts:D};
 }

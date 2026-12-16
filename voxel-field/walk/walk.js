@@ -1903,7 +1903,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const properties=createPropertySites(THREE,scene,{earth,ground,collision,city,plan:cityPlan,position:()=>resident.position});
     const atlas=createWorldAtlas({...mapSources(earth,properties.sites),estate,shops:landRules.shops,
         farm,orchard,furniture,piers:globalThis.fishingPiers?.piers});
-    createDistrictMap({atlas,quarries:gate,field:world.frontier,
+    const districtMap=createDistrictMap({atlas,quarries:gate,field:world.frontier,
         plants:world.plants.filter(([, ,type])=>type.startsWith('forest_')||type==='wild_rock'),position:()=>resident.position,people:()=>net.people||[],
         travel:(x,z)=>{
             // «Липовая аллея» на карте — это долина с участками: идём к своему.
@@ -2305,14 +2305,16 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
     const body=createBodyPhysics({floor,steps:()=>furniture.steps?.()||[]});
     const leaving=()=>garden.building||tractor.driving||ride.riding||fishing.cast||freeCam;
+    function peopleShadow(body){
+        const shadow=new THREE.Mesh(shadePlane,shadeMaterial),record={body,shadow};
+        shadow.scale.set(1,1.2,1);
+        actorShadows.push(record);scene.add(shadow);
+        return ()=>{scene.remove(shadow);actorShadows.splice(actorShadows.indexOf(record),1);};
+    }
+    const town=createTownLife(THREE,{scene,city,player:resident,mobile,shadow:peopleShadow,map:districtMap,makeProp:acts.makeProp});
     const social=createSocial(THREE,{scene,camera,person,chosen,family,net,collision,floor,riverLevel,limit:field.limit,
         load:model=>loadForestActor('resident',heights.resident,model),
-        shadow(body){
-            const shadow=new THREE.Mesh(shadePlane,shadeMaterial),record={body,shadow};
-            shadow.scale.set(1,1.2,1);
-            actorShadows.push(record);scene.add(shadow);
-            return ()=>{scene.remove(shadow);actorShadows.splice(actorShadows.indexOf(record),1);};
-        },
+        shadow:peopleShadow,citizens:town.targets,
         leaving,blocked:()=>leaving()||garden.enabled||garden.action||city.busy||cityDev.active||farm.active||
             decor.active||furniture.active||furnitureOpen()||acts.acting||body.climbing||body.falling||
             berries.picking||litter.picking||mushrooms.picking||resident.position.y<riverLevel-.5,
@@ -2768,6 +2770,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const coverState=worldOverlay();
         const worldPaused=coverState==='covered';
         graphics.pace(frameTime,!!coverState);
+        town.update(dt,social.talking);
         social.update(dt);
         if(!worldPaused){
             try{
