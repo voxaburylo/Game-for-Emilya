@@ -2059,6 +2059,7 @@ function forestEarth(world,{district=false,job=null}={}){
         }
         // Building used to be free; games saved before it cost money get the new starting budget once.
         if(data?.family && !data.family.buildBudget)family.coins=Math.max(family.coins,startingCoins);
+        if(data?.family?.professions?.version===1)family.professions=data.family.professions;
         if(valid(data?.family?.workStart)&&data.family.workStart<=family.dug)family.workStart=data.family.workStart;
         for(const crop of [...Object.keys(gardenCrops),...Object.keys(farmGoods),...Object.keys(wildGoods)]){
             if(valid(data?.family?.harvest?.[crop]))family.harvest[crop]=data.family.harvest[crop];

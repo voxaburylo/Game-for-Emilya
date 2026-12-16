@@ -1984,6 +1984,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(e.pointerId===centerPointer){centerPointer=null;centerDrive.click();}
     };
     document.body.append(centerDrive);
+    const careers=createProfessionPanel({earth,city,tractor,services,person,stop:()=>{stopInput();target=null;},
+        message:t=>{hint.textContent=t;hint.hidden=!t;}});
     createEconomy(earth,{message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Звери не заходят в дома (даже в двери: держатся в стороне от фундамента) и
     // обходят всё твёрдое из общих столкновений (collision.js): мебель, курятник, забор,
@@ -2415,6 +2417,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         city.update(dt,p,resident);
         estate.update(dt,p,camera);
         oddJobs.update(p);
+        careers.update(dt);
         gate.update(p,tractor.driving,dt);
         services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);
         const measured=dt?Math.hypot(p.x-oldX,p.z-oldZ)/dt:0;
