@@ -2,7 +2,7 @@
 
 // Signed-out players can only request a letter or redeem a code. The server
 // independently checks the current account and every privileged operation.
-function createAccountAccess(client,signOut){
+function createAccountAccess(client,signOut,{managed,currentUser,passwordClient}){
     const messages={
         unavailable:'Сервис аккаунтов пока недоступен. Попробуй позже или обратись к создателю игры.',
         mail:'Письма пока недоступны. Если почта не привязана, попроси код у создателя игры.',
@@ -13,6 +13,28 @@ function createAccountAccess(client,signOut){
         current:'Проверь действующий пароль.',same:'Придумай другой пароль.',
         password:'Придумай новый пароль от 8 знаков. Если пароль длинный, попробуй короче.',
     };
+    // Supabase Auth supports a signed-in password change without the extra Edge Function.
+    // Authenticate in memory and update only that session. Never fall back on an Edge error.
+    async function changeOwn({current,password}){
+        const self=currentUser();
+        if(!self?.id||!self.email)throw new Error(messages.session);
+        if(current===password)throw new Error(messages.same);
+        if(password.trim().length<8||new TextEncoder().encode(password).length>72)throw new Error(messages.password);
+        const auth=passwordClient();
+        const fail=e=>{
+            if(e?.status===429)return messages.wait;
+            if(e?.code==='invalid_credentials')return messages.current;
+            if(e?.code==='weak_password'||e?.code==='same_password')return messages.password;
+            return messages.unavailable;
+        };
+        const result=await auth.signInWithPassword({email:self.email,password:current}).catch(()=>null);
+        if(!result?.data?.session||result.error)throw new Error(fail(result?.error));
+        try{
+            if(result.data.user?.id!==self.id||currentUser()?.id!==self.id)throw new Error(messages.session);
+            const saved=await auth.updateUser({password}).catch(()=>null);
+            if(saved?.error||saved?.data?.user?.id!==self.id)throw new Error(fail(saved?.error));
+        }finally{await auth.signOut({scope:'local'}).catch(()=>{});}
+    }
     async function call(action,params={}){
         const abort=new AbortController(),timer=setTimeout(()=>abort.abort(),18000);
         try{
@@ -115,6 +137,13 @@ function createAccountAccess(client,signOut){
             return f;
         }
         function forgot(){
+            if(!managed){
+                screen('Помощь со входом',null,art('help'),
+                    hint('Попроси взрослого связаться с создателем игры. Назови свой ник. Пароль никому не сообщай.'),
+                    hint('Чтобы сохранить прогресс, вернись в свой прежний аккаунт.'),
+                    btn('login','Ко входу',finish,'aa-primary'));
+                return;
+            }
             screen('Вернуть доступ',null,
                 choice('mail','mail','Получить письмо','Если почта уже подтверждена',requestMail),
                 choice('help','help','Нет почты','Попросить помощи у создателя',help),
@@ -145,7 +174,8 @@ function createAccountAccess(client,signOut){
         function home(msg=''){
             const menu=[node('div','aa-player',art('house'),node('strong','',nick)),
                 choice('change','gear','Сменить пароль','Нужен действующий пароль',change)];
-            if(me.admin)menu.push(choice('team','police','Игроки','Поиск, помощь и блокировка',search));
+            if(!managed)menu.push(hint('Запомни свой ник. Пароль никому не сообщай.'));
+            else if(me.admin)menu.push(choice('team','police','Игроки','Поиск, помощь и блокировка',search));
             else if(me.mailEnabled||me.email)menu.push(choice('mail','mail','Почта для восстановления',
                 me.email||'Подтверди адрес вместе со взрослым',mail));
             else menu.push(hint('Отправка писем пока не подключена. Если забудешь пароль, обратись к создателю игры.'));
@@ -154,7 +184,7 @@ function createAccountAccess(client,signOut){
         function change(){
             screen('Смена пароля',()=>home(),hint('После смены пароля войди заново.'),
                 form('save','Изменить пароль',[current(),...passwords()],async v=>{
-                    await call('change',v);
+                    if(managed)await call('change',v);else await changeOwn(v);
                     screen('Пароль изменён',null,art('medal'),hint('Теперь войди с новым паролем.'),btn('again','Войти заново',signOut,'aa-primary'));
                     close.onclick=signOut;dlg.oncancel=e=>{e.preventDefault();signOut();};
                 }));
@@ -215,6 +245,7 @@ function createAccountAccess(client,signOut){
                 },ban));
         }
         if(returnToLogin)forgot();
+        else if(!managed)home();
         else{
             screen('Аккаунт',null,art('house'));
             run(async()=>{me=await call('me');home();});
@@ -224,6 +255,7 @@ function createAccountAccess(client,signOut){
         const b=btn('account','Аккаунт',()=>{document.getElementById('life-menu').open=false;open(nick);});
         b.id='account-settings';b.dataset.art='mail';b.setAttribute('aria-haspopup','dialog');
         menu.append(b);
+        if(!managed)return;
         let last=0;
         async function visit(){
             if(document.hidden||Date.now()-last<300000)return;

@@ -53,7 +53,7 @@ const client={
 };
 window.supabase={createClient:()=>client};
 </script>
-<script src="../ui/kid-icons.js"></script><script src="../ui/play.js"></script><script src="account-access.js"></script><script src="account.js"></script>
+<script src="../ui/kid-icons.js"></script><script src="../ui/play.js"></script><script src="account-access.js"></script><script src="account.js" data-recovery="on"></script>
 <script>ResidentChoice.choose()</script></body>""")
 with ThreadingHTTPServer(('127.0.0.1',0),partial(QuietServer,directory=str(root))) as server,sync_playwright() as pw:
     Thread(target=server.serve_forever,daemon=True).start()

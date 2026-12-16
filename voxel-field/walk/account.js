@@ -65,7 +65,14 @@ const Account=(()=>{
         user=null;nick='';location.reload();
     }
 
-    const access=client&&typeof createAccountAccess==='function'?createAccountAccess(client,signOut):null;
+    // Enable the extended flow only after deploying the matching database and function.
+    const access=client&&typeof createAccountAccess==='function'?createAccountAccess(client,signOut,{
+        managed:document.currentScript?.dataset?.recovery==='on',
+        currentUser:()=>user,
+        passwordClient:()=>supabase.createClient(ACCOUNT_URL,ACCOUNT_KEY,{auth:{
+            storageKey:'riverside.account.verify',persistSession:false,autoRefreshToken:false,detectSessionInUrl:false
+        }}).auth
+    }):null;
 
     // ---------- the sign-in window ----------
     function dialog(){
@@ -91,7 +98,7 @@ const Account=(()=>{
             const fix=document.createElement('div');fix.className='account-fix';
             const forgot=Object.assign(document.createElement('button'),{type:'button',className:'account-guest account-forgot',textContent:'Забыл пароль?'});
             const forgotText=document.createElement('p');forgotText.className='account-note';forgotText.hidden=true;
-            forgotText.textContent='Нажми «Забыл пароль?», чтобы вернуть доступ по коду.';
+            forgotText.textContent='Нажми «Забыл пароль?», чтобы узнать, как вернуть доступ.';
             forgot.onclick=()=>{
                 if(!access){forgotText.textContent='Свяжись с создателем игры вместе со взрослым.';forgotText.hidden=false;return;}
                 pass.value=pass2.value='';pass.type=pass2.type='password';
