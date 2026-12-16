@@ -1045,9 +1045,11 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const hinge=new THREE.Group();hinge.position.set(-doorW/2,doorH/2+.1,fz+.04);g.add(hinge);
         const edge=.09;
         const pane=new THREE.Mesh(new THREE.BoxGeometry(doorW-2*edge,doorH-2*edge,.03),doorGlass);pane.position.x=doorW/2;hinge.add(pane);
+        const rails=merger();
         for(const [w2,h2,x2,y2] of [[doorW,edge,doorW/2,doorH/2-edge/2],[doorW,edge,doorW/2,-doorH/2+edge/2],[edge,doorH,edge/2,0],[edge,doorH,doorW-edge/2,0]]){
-            const m=new THREE.Mesh(new THREE.BoxGeometry(w2,h2,.06),trim);m.position.set(x2,y2,0);hinge.add(m);
+            rails.box(w2,h2,.06,x2,y2,0);
         }
+        rails.mesh(trim,hinge);
         const handle=new THREE.Mesh(new THREE.BoxGeometry(.05,.5,.1),handleMat);handle.position.set(doorW-.2,0,.05);hinge.add(handle);
         const ox=Math.sin(o.r),oz=Math.cos(o.r);
         const door={b,hinge,x:o.x+ox*fz,z:o.z+oz*fz,ox,oz,s:oz>=0?1:-1,open:0,id:o.id};
@@ -1167,16 +1169,22 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     function makeModel(o){
         const M=P.models.get(o.m),g=new THREE.Group();
         g.position.set(o.x,baseOf(o,M.w,M.d),o.z);g.rotation.y=o.r;g.userData.cityItem=o.id;
-        const load=()=>modelScene(o.m).then(s=>{if(s&&g.parent)g.add(s.clone());});
-        if(!o.use&&M.solid)return {obj:g,load};
+        let filter;
+        const load=()=>modelScene(o.m).then(s=>{
+            if(!s||!g.parent)return;
+            const house=s.clone();g.add(house);
+            filter=cityStaticView(THREE,house);
+        });
+        const select=(frustum,mask,shadow)=>filter?.(frustum,mask,shadow);
+        if(!o.use&&M.solid)return {obj:g,load,select};
         load();
-        if(!o.use)return {obj:g};
+        if(!o.use)return {obj:g,select};
         // A door in the middle of the front: no leaf of its own (the model draws its door),
         // the same way in as the town's other houses (shops, police, school…).
         const st=P.styles[o.use],[ox,oz]=P.rot(0,1,o.r),fz=M.d/2;
         const hinge=new THREE.Group();g.add(hinge);
         const door={b:{...st,s:o.use,id:o.id,name:o.name||st.name||st.label},hinge,x:o.x+ox*fz,z:o.z+oz*fz,ox,oz,s:oz>=0?1:-1,open:0,id:o.id};
-        return {obj:g,door};
+        return {obj:g,door,select};
     }
     // A look at one thing of the catalogue, for the pictures on the developer mode's buttons.
     function preview(k){
@@ -1377,7 +1385,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     // Keep the sightline to the resident clear when the camera passes through
     // an adjacent building. Work in building coordinates, including rotated plots.
     const sight=new THREE.Ray(),hit=new THREE.Vector3();
-    function updateView(p){
+    const wallMask=cityWallMask(THREE);
+    function updateView(p,sun){
         if(!root.visible)return;
         frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
         for(const group of filters.values())for(const select of group)select(showAll?null:frustum);
@@ -1388,7 +1397,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             if(facade.entry.load&&(showAll||Math.hypot(camera.position.x-o.x,camera.position.z-o.z)<(scene.fog?.far??100)+35)){
                 facade.entry.load();facade.entry.load=null;
             }
-            room?.view();
+            room?.view(frustum);
             obj.visible=true;
             if(showAll||visit||room&&room===venues.active)continue;
             const cam=camera.position;
@@ -1400,17 +1409,28 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             sight.direction.normalize();
             if(sight.intersectBox(box,hit)&&hit.distanceToSquared(sight.origin)<length)obj.visible=false;
         }
+        wallMask.update(camera,venues.active);
+        // Three uses mesh.visible in both passes. Keep casters inside the
+        // *current* sun volume, even behind the wall or outside the camera.
+        let shadow=null;
+        if(!showAll&&sun?.castShadow){
+            sun.updateMatrixWorld();sun.target.updateMatrixWorld();
+            sun.shadow.updateMatrices(sun);
+            shadow=sun.shadow.getFrustum();
+        }
+        for(const entry of built.values())entry.select?.(showAll?null:frustum,wallMask,shadow);
     }
     function dispose(obj){
         obj.parent?.remove(obj);
         obj.traverse(o=>{
             if(!o.isMesh)return;
+            if(o.isInstancedMesh)o.dispose();
             if(!o.userData.sharedGeo)o.geometry?.dispose();
             for(const m of [].concat(o.material)){if(!m||shared.has(m))continue;if(m.map?.isCanvasTexture&&m.map!==boardTex)m.map.dispose();m.dispose();}
         });
     }
     const venues=createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,awningTexture,
-        ground,camera,walkTo,earth,hero});
+        ground,camera,walkTo,earth,hero,mobile});
     function apply(layout){
         current=layout;
         const items=layout.items,seen=new Set();
@@ -1425,7 +1445,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const sig=JSON.stringify(o)+(o.t==='road'?roadsSig:o.t==='area'?'':areasSig);
             const old=built.get(o.id);
             if(old&&old.sig===sig){if(o.t==='road')ri++;continue;}
-            if(old)dispose(old.obj);
+            if(old){old.dispose?.();dispose(old.obj);}
             let made;
             if(o.t==='building')made=makeBuilding(o);
             else if(o.t==='sign')made=makeSign(o);
@@ -1435,9 +1455,12 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             else if(o.t==='road')made=makeRoad(o,[baseLine,...lines.filter(l=>l.id!==o.id)],ri++);
             else made=makeArea(o);
             (o.t==='road'||o.t==='area'?lanes:root).add(made.obj);
+            if(o.t==='area'||o.t==='building'){
+                made.select=cityStaticView(THREE,made.obj,made.door?.hinge);
+            }
             built.set(o.id,{sig,...made,t:o.t});
         }
-        for(const [id,b] of built)if(!seen.has(id)){dispose(b.obj);built.delete(id);}
+        for(const [id,b] of built)if(!seen.has(id)){b.dispose?.();dispose(b.obj);built.delete(id);}
         // Doors: the same array object (odd jobs keep it), refilled.
         doors.length=0;
         for(const o of items){const b=built.get(o.id);if(!b)continue;if(b.door)doors.push(b.door);}
@@ -1725,7 +1748,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         }
         return null;
     }
-    return {updateView,pickVenue:venues.pick,floorAt:venues.floorAt,get venue(){return venues.active?.item;},root,lanes,update,roadSplash,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,preview,disposePreview:dispose,
+    return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},pickVenue:venues.pick,floorAt:venues.floorAt,get venue(){return venues.active?.item;},root,lanes,update,roadSplash,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,preview,disposePreview:dispose,
         // While going in or out of a house, its own walls let the resident through the door.
         get obstacles(){const list=visit&&visit.step!=='approach'?obstacles.filter(o=>o.id!==visit.d.id):obstacles;return school?list.concat(school.obstacles):list;},
         set showAll(v){showAll=!!v;},get showAll(){return showAll;},

@@ -348,11 +348,23 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
 
     // ---------- кадр ----------
     let clock=0,saveClock=0;
-    function update(dt,h){
+    function update(dt,h,treatment){
         dt=Math.min(dt,.1);clock+=dt;saveClock+=dt;
         const minutes=dt/60;
         for(const p of pets){
             const K=petKinds[p.kind];
+            // Borrow only the model for the examination. A save during this
+            // animation still records the pet's real home and walking route.
+            if(treatment?.kind==='pet'&&p.id===treatment.pet){
+                const {plan,base,item}=treatment.room,table=plan.clinic.table;
+                const q=plan.point(table.x,table.z);
+                p.model.position.set(q.x,base+table.top,q.z);
+                p.model.rotation.set(0,item.r-1.2,0,'YXZ');
+                setBadge(p,null);
+                play(p,K.idle);
+                p.anim?.mixer.update(dt);
+                continue;
+            }
             // потребности
             p.food=clamp(p.food-petRules.hunger*minutes);
             p.fun=clamp(p.fun-petRules.boredom*minutes*(p.mode==='follow'?.3:1));
