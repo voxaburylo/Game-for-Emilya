@@ -32,6 +32,47 @@ SETUP = """
     localStorage.setItem('riverside.walk.homeplot.v1', '{"mine":["home-2-0"],"home":"home-2-0"}');
 """
 
+# Installs before play() in the local response only. Three's GLTFLoader
+# keeps the manager busy until parsing and image decoding have both finished.
+# Playwright's networkidle can already be true when the resident changes rooms.
+TRACK_LOADS = r"""
+'use strict';
+{
+    const manager = THREE.DefaultLoadingManager;
+    const loads = window.captureLoads = {busy:false, total:0, failed:[], models:[], art:[]};
+    manager.onStart = () => { loads.busy=true; };
+    manager.onLoad = () => { loads.busy=false; };
+    manager.onProgress = (url, done, total) => {
+        loads.total=total;
+        if (url.startsWith('blob:') || url.startsWith('data:')) return;
+        const path=new URL(url,location.href).pathname;
+        if (/\.(glb|gltf)$/.test(path) && !loads.models.includes(path)) loads.models.push(path);
+        if (path.includes('_picture_frame_') && !loads.art.includes(path)) loads.art.push(path);
+    };
+    manager.onError = url => loads.failed.push(url.slice(0,180));
+}
+"""
+
+
+def primed_view(page, view):
+    page.evaluate('view => window.captureView(view)', view)
+    for _ in range(6):
+        page.wait_for_function('() => !captureLoads.busy')
+        # Let pending promise continuations attach the decoded scene clones.
+        page.evaluate('() => new Promise(requestAnimationFrame)')
+        result = page.evaluate("""view => {
+            if (captureLoads.busy) return null;
+            const total = captureLoads.total;
+            const state = window.captureView(view);
+            if (captureLoads.busy || captureLoads.total !== total) return null;
+            return {...state, assets:captureLoads};
+        }""", view)
+        if result:
+            if result['assets']['failed']:
+                raise RuntimeError(f"Failed loading assets: {result['assets']['failed']}")
+            return result
+    raise RuntimeError(f'Asset loads did not settle for {view}')
+
 
 class QuietServer(SimpleHTTPRequestHandler):
     def log_message(self, *args):
@@ -93,9 +134,15 @@ def validate(state, viewport, device, args, name):
                 errors.append('Unexpected water coverage')
         if bool(state.get('simulated')) != bool(before.get('simulated')):
             errors.append('Mismatched quality timeline')
+        if ('assets' in state) != ('assets' in before):
+            errors.append('Mismatched asset priming')
         for key in ('player', 'camera', 'orientation', 'fov', 'viewport', 'dpr', 'mode'):
             if state[key] != before[key]:
                 errors.append(f'Baseline mismatch in {key}')
+        if 'assets' in state:
+            for key in ('buffer', 'fog', 'shadows', 'samples'):
+                if state[key] != before[key]:
+                    errors.append(f'Baseline mismatch in {key}')
 
 
 def capture(browser, args, origin, script, device):
@@ -105,10 +152,12 @@ def capture(browser, args, origin, script, device):
 
     def serve_local(route):
         url = route.request.url
-        if not url.startswith(origin + '/'):
-            blocked.add(urlsplit(url).hostname)
+        parts = urlsplit(url)
+        if (not url.startswith(origin + '/') or route.request.method != 'GET'
+                or parts.path == '/api' or parts.path.startswith('/api/')):
+            blocked.add(parts.hostname or parts.scheme)
             return route.abort()
-        if urlsplit(url).path == '/walk/walk.js':
+        if parts.path == '/walk/walk.js':
             return route.fulfill(content_type='application/javascript', body=script)
         route.continue_()
 
@@ -159,7 +208,10 @@ def capture(browser, args, origin, script, device):
             if suffix:
                 page.set_viewport_size(dict(zip(('width', 'height'), viewport)))
                 page.evaluate('() => new Promise(requestAnimationFrame)')
-            state = page.evaluate('view => window.captureView(view)', VIEWS[view])
+            if getattr(args, 'prime', False):
+                state = primed_view(page, VIEWS[view])
+            else:
+                state = page.evaluate('view => window.captureView(view)', VIEWS[view])
             if args.check_landscape:
                 pair = page.evaluate('compareLandscape()')
                 state['landscape'] = pair
@@ -201,6 +253,7 @@ def main():
     parser.add_argument('--check-landscape', action='store_true', help='Compare full and filtered draws without advancing time')
     parser.add_argument('--webgl1', action='store_true', help='Force the WebGL 1 fallback')
     parser.add_argument('--recovery', action='store_true', help='Simulate a slowdown and 30 Hz with rare stalls')
+    parser.add_argument('--prime', action='store_true', help='Load on-approach models before the measured frame')
     parser.add_argument('--rotate', action='store_true', help='Check landscape and return on the phone')
     parser.add_argument('--compare', type=Path, help='Check camera alignment against a capture directory')
     args = parser.parse_args()
@@ -210,6 +263,8 @@ def main():
         parser.error('Choose a distinct output directory for comparison')
     args.output.mkdir(parents=True, exist_ok=True)
     script = instrument(args.root)
+    if args.prime:
+        script = TRACK_LOADS + script
     handler = partial(QuietServer, directory=str(args.root))
     with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server, sync_playwright() as pw:
         Thread(target=server.serve_forever, daemon=True).start()

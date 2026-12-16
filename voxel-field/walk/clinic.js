@@ -53,13 +53,167 @@ const Wellbeing=(()=>{
 })();
 globalThis.Wellbeing=Wellbeing;
 
-function createClinic(services,{city,earth,message,react}){
-    const W=Wellbeing,find=id=>document.getElementById(id);
+const shiftPay=18;
+// A visit in the walkable clinic is transient. Only the final examination
+// changes persistent health or coins. Never reuse a stale dialog or target.
+function clinicVisits({services,city,earth,health,pets,shift,react,message,player,move,free}){
+    let visit=null,release=null;
+    const near=(a,b,r)=>Math.hypot(a.x-b.x,a.z-b.z)<r;
+    const dispatched=()=>services.trip&&services.trip.phase!=='back';
+    const ownsPanel=v=>(services.panel??null)===(v.panel??null);
+    const valid=v=>visit===v&&city.room===v.room&&player.id()===v.id&&!dispatched()&&ownsPanel(v);
+    function cancel(){
+        const v=visit;
+        if(!v)return;
+        visit=null;
+        if(v.view?.k>0)release=v.view;
+        v.route?.stop();
+        if(v.dialog&&ownsPanel(v))services.close();
+    }
+    function go(v,station){
+        const local=v.room.plan.clinic[station];
+        v.goal=v.room.plan.point(local.x,local.z);
+        v.station=station;
+        v.route=move(v.goal);
+    }
+    function show(v,title,text,actions){
+        const dialog=v.dialog={};
+        const box=services.show(title,text,actions.map(([label,action,primary])=>[label,()=>{
+            if(!valid(v)||v.dialog!==dialog)return;
+            v.dialog=v.panel=null;
+            services.close();
+            action();
+        },primary]));
+        v.panel=services.panel;
+        box?.querySelectorAll('.svc-acts button').forEach((button,i)=>{
+            const art=actions[i][3];
+            if(!art)return;
+            const picture=document.createElement('img');
+            picture.alt='';
+            picture.src=art==='hero'?ResidentChoice.card.portrait:'../ui/toys/'+art+'.webp';
+            picture.className='clinic-patient';
+            button.prepend(picture);
+        });
+    }
+    function receive(v){
+        const fee=health.unwell&&!free()?clinicPrice:0,kind=health.state;
+        const others=pets();
+        const actions=[];
+        function start(station,kind,pet){
+            if(visit!==v)return;
+            Object.assign(v,{kind,pet,fee:kind==='pet'?0:fee});
+            go(v,station);
+        }
+        if(v.station!=='vet'){
+            const label=health.unwell?'Мне к врачу':'Пройти осмотр';
+            actions.push([label+(fee?' · ₵ '+fee:' · бесплатно'),()=>start('exam',kind),true,'hero']);
+        }
+        for(const pet of others){
+            actions.push(['Помочь питомцу · '+pet.name,()=>start('vet','pet',pet.id),v.station==='vet',pet.kind==='cat'?'cat':'dog']);
+        }
+        if(v.station==='counter'){
+            actions.push(['Смена помощника врача · ₵ '+shiftPay,()=>{
+                visit=null;shift();
+            }]);
+        }
+        actions.push(['Закрыть',cancel]);
+        const title={counter:'Регистратура',exam:'Кабинет врача',vet:'Ветеринар'}[v.station];
+        const complaint=health.unwell?health.label+'.':'Можно пройти профилактический осмотр.';
+        const text=v.station==='vet'?(others.length?'Кому нужна помощь?':'Больных питомцев нет.'):
+            complaint+(fee?' Оплата после осмотра.':'');
+        show(v,title,text,actions);
+    }
+    function complete(v){
+        let title='Осмотр завершён',text;
+        if(v.kind==='pet'){
+            if(!pets().some(p=>p.id===v.pet)||!window.Pets.cure(v.pet))return cancel();
+            text='Питомец снова здоров!';
+        }else if(v.kind==='well'){
+            health.checkup();
+            text='Всё отлично! Доктор послушал сердце и пожелал хорошей прогулки.';
+        }else{
+            const amount=free()?0:v.fee;
+            if(amount&&!earth.pay(amount)){
+                cancel();message('Не удалось оплатить приём. Попробуй ещё раз.');return;
+            }
+            const a=ailments[v.kind];
+            health.cure('doctor');
+            title='Ты здоров!';
+            text=a.doctor+(amount?' Оплачено ₵ '+amount+'.':' Приём бесплатный.');
+        }
+        react?.('smile');
+        show(v,title,text,[['Спасибо!',cancel,true],['Выйти на улицу',()=>{cancel();move(v.room.plan.exit);}]]);
+    }
+    function action(room,station='counter'){
+        if(visit){cancel();return;}
+        if(!room?.plan.clinic||room!==city.room)return;
+        if(services.panel)return;
+        if(dispatched()){
+            message(services.trip.kind==='ambulance'?'Скорая уже вызвана. Дождись врача.':'Дождись вызванной службы.');
+            return;
+        }
+        visit={room,id:player.id()};
+        go(visit,station);
+    }
+    function update(dt,p){
+        if(release){
+            release.k*=Math.exp(-dt*9);
+            if(release.k<.001)release=null;
+        }
+        const v=visit;
+        if(!v)return;
+        if(!valid(v)||player.busy())return cancel();
+        if(v.dialog){
+            if(!near(p,v.goal,.25))cancel();
+            return;
+        }
+        if(v.kind&&v.kind!=='pet'&&v.kind!==health.state)return cancel();
+        if(v.route){
+            if(!near(p,v.goal,.055)){
+                if(!v.route.active())cancel();
+                return;
+            }
+            v.route.stop();v.route=null;
+            if(!v.kind)return receive(v);
+            v.progress=0;
+        }
+        if(player.walking()||!near(p,v.goal,.12))return cancel();
+        const {plan}=v.room;
+        const focus=v.kind==='pet'?plan.clinic.table:plan.clinic.doctor;
+        const dest=plan.point(focus.x,focus.z);
+        player.face(dest,dt);
+        v.progress=Math.min(1,v.progress+dt/3.6);
+        if(v.progress>=1)complete(v);
+    }
+    function view(yaw,pitch){
+        const v=visit;
+        if(v?.progress==null||v.dialog)return release;
+        if(!v.view){
+            const {plan,item}=v.room;
+            const focus=v.kind==='pet'?plan.clinic.table:plan.clinic.doctor;
+            const dest=plan.point(focus.x,focus.z);
+            const turn=item.r+Math.PI-(v.kind==='pet'?1.04:.68)-yaw;
+            v.view={x:(dest.x-v.goal.x)*.5,z:(dest.z-v.goal.z)*.5,
+                yaw:Math.atan2(Math.sin(turn),Math.cos(turn)),pitch:.18-pitch};
+        }
+        const k=Math.min(1,v.progress*5,(1-v.progress)*5);
+        v.view.k=k*k*(3-2*k);
+        return v.view;
+    }
+    return {action,cancel,update,view,
+        label:()=>!visit?'Регистратура':visit.progress==null?'Отменить':'Осмотр · отменить',
+        get treatment(){return visit?.progress!=null?visit:null;},
+        get active(){return !!visit;}};
+}
+
+function createClinic(services,{city,earth,message,react,player,move}){
+    const W=Wellbeing;
     const coins=()=>earth.family?.coins??0;
     const free=()=>coins()-clinicPrice<clinicKeepCoins;
 
     // ---------- the badge on screen ----------
     const css=document.createElement('style');css.textContent=`
+.svc-acts .clinic-patient{width:34px;height:34px;object-fit:cover;border-radius:50%;vertical-align:middle;margin:-5px 9px -5px 0}
 #health-badge{position:fixed;z-index:3;left:var(--inset-l,max(10px,env(safe-area-inset-left)));top:calc(var(--top,max(10px,env(safe-area-inset-top))) + 58px);
  display:flex;align-items:center;gap:6px;border:0;border-radius:999px;padding:7px 13px 7px 9px;min-height:40px;background:#fff4d6;color:#5a3d12;
  font:800 14px var(--ui-font,system-ui);box-shadow:0 3px 12px #0002;animation:hb-pulse 2.4s ease-in-out infinite}
@@ -79,6 +233,10 @@ function createClinic(services,{city,earth,message,react}){
     function hospitals(){return (city.doors||[]).filter(d=>d.b.s==='hospital');}
     function ask(){
         if(!W.unwell)return;
+        if(city.room?.plan.clinic){
+            if(!visits.active)visits.action(city.room);
+            return;
+        }
         const A=ailments[W.state];
         services.show(A.emoji+' '+A.label,'Ничего страшного! Врачи помогут. Что сделаем?',[
             ['🏥 Пойти в больницу',()=>{services.close();
@@ -93,6 +251,7 @@ function createClinic(services,{city,earth,message,react}){
     let hero=null;
     function callAmbulance(){
         if(!hero)return;
+        if(visits.active){message('Сейчас идёт приём в больнице.');return;}
         services.call('ambulance',hero,done=>{
             if(!W.unwell){
                 const pets=sickPets();
@@ -119,7 +278,7 @@ function createClinic(services,{city,earth,message,react}){
     }
 
     // ---------- work: a shift as the doctor's helper (3 patients, ₵ 18) ----------
-    const shiftPay=18;
+
     const patients=[
         ['У Ани насморк и она чихает. Что ей дать?',['Тёплый чай с мёдом','Мороженое','Пластырь'],'Тёплое питьё помогает при простуде.'],
         ['Мальчик упал с велосипеда и поцарапал коленку.',['Промыть и наклеить пластырь','Намазать вареньем','Ничего не делать'],'Ранку промывают и закрывают пластырем.'],
@@ -179,12 +338,16 @@ function createClinic(services,{city,earth,message,react}){
         return true;
     };
 
+    const visits=clinicVisits({services,city,earth,health:W,pets:sickPets,shift,react,message,player,move,free});
+
     // ---------- getting a little unwell ----------
     let lastSay=0,lastHint=0,forestTime=0;
     function update(dt,p){
         hero=p;
         if(document.hidden)return;
+        visits.update(dt,p);
         W.tick(dt);
+        if(visits.active)return;
         const home=Math.hypot(p.x+4,p.z-36),town=Math.hypot(p.x-60,p.z-5);
         const inWild=home>45&&town>55;
         forestTime=inWild?forestTime+dt:0;
@@ -196,7 +359,7 @@ function createClinic(services,{city,earth,message,react}){
         }
         // In the forest one can trip over a root (rarely, and only after walking there a while).
         if(!W.unwell&&forestTime>40&&Math.random()<dt/240){W.sick('scrape');forestTime=0;}
-        if(W.unwell){
+        if(W.unwell&&!city.room?.plan.clinic){
             const now=performance.now()/1000;
             if(now-lastSay>(lastSay?75:2)){lastSay=now;
                 message(ailments[W.state].say+(now-lastHint>200?' Нажми на значок '+W.emoji+' слева вверху.':''));if(now-lastHint>200)lastHint=now;
@@ -205,5 +368,6 @@ function createClinic(services,{city,earth,message,react}){
         }
     }
     // For checks and for other parts of the game.
-    return {update,ask,callAmbulance,shift};
+    return {update,ask,callAmbulance,shift,action:visits.action,cancel:visits.cancel,label:visits.label,view:visits.view,
+        get treatment(){return visits.treatment;},get height(){return player?.height();}};
 }

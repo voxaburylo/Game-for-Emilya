@@ -1,4 +1,12 @@
 'use strict';
+// Tempo in seconds, lip parting and lid compression as fractions. The
+// corner lift, spread, difference between sides and widths are millimetres.
+const smileProfiles={
+    resident:{riseTime:.27,part:.94,lids:.206,pause:1.26,lift:5.10,spread:3.9,tilt:.45,cheek:4.2,incisor:7.38,shade:.96},
+    lina:    {riseTime:.32,part:.88,lids:.134,pause:1.43,lift:4.16,spread:1.9,tilt:-.55,cheek:3.3,incisor:6.66,shade:.89},
+    ilya:    {riseTime:.25,part:.90,lids:.149,pause:1.12,lift:4.28,spread:2.5,tilt:1.08,cheek:3.2,incisor:7.83,shade:.87},
+    mark:    {riseTime:.29,part:.97,lids:.257,pause:1.35,lift:5.26,spread:3.4,tilt:-.68,cheek:4.6,incisor:7.61,shade:.74}
+};
 // Shared atlas coordinates identify the same lip and lid loops on all four
 // adult heads. Deltas are in millimetres, in the original skin bind frame.
 function residentExpressions(scene,skin){
@@ -47,9 +55,11 @@ function residentExpressions(scene,skin){
         }
         return result;
     }
-    const mouth=['smile','open','sad'],forehead=['brow','frown'],lids=['squint','winkL','winkR'];
+    const style=smileProfiles[geo.userData.portrait]||smileProfiles.resident;
+    const mouth=['smile','lipPart','open','sad'],forehead=['brow','frown'],lids=['squint','winkL','winkR'];
     const face=targets(skin,[...mouth,...forehead,...lids]);
-    // A signed side makes the mouth spread symmetrically and keeps its centre fixed.
+    // The smile can lift both corners with lips still touching. A second
+    // shape separates the lips without stretching the whole face.
     for(let i=0;i<p.count;i++){
         const x=p.getX(i)/mm,y=(p.getY(i)-cy)/mm,z=(p.getZ(i)-cz)/mm;
         if(Math.abs(x)>78||y< -75||y>66||z< -54||z>33)continue;
@@ -68,10 +78,17 @@ function residentExpressions(scene,skin){
         const part=front*(1-smooth(a*mm/half,.34,1.04))*(lining?1:rim?1-smooth(Math.abs(u-930),8,19):0);
         const recess=lining?10.5*smooth(Math.abs(y-.004*a*a),.42,2.86)*front:0;
         const jawline=spot(0,-22,35,22)*front;
+        const tilt=style.tilt*side*smooth(a,0,19);
+        const dimple=spot(26,3.1,4.4,4.6)*front;
+        const arch=spot(0,1,6.5,10)*front;
         face.smile.setXYZ(i,
-            mm*side*(3.62*corner+1.13*cheek+Math.min(1,a*.10)*part*1.41),
-            mm*(3.84*corner+3.3*cheek+part*(jaw?-(4.20+.77*inside):3.26+1.14*inside)-1.94*jawline),
-            mm*(2.75*cheek-2.5*corner-1.32*fold-.95*jawline-.73*inside*part-recess));
+            mm*side*((style.spread+.31*tilt)*corner+.92*cheek+Math.min(1,a*.10)*part*.92),
+            mm*((style.lift+tilt)*corner+(style.cheek+.49*tilt)*cheek+.88*arch),
+            mm*(2.53*cheek-2.17*corner-1.22*fold-1.22*dimple+.42*arch));
+        face.lipPart.setXYZ(i,
+            mm*side*.42*corner,
+            mm*(part*(jaw?-(4.14+.80*inside):3.36+1.18*inside)-1.84*jawline),
+            -mm*(.95*jawline+1.1*inside*part+recess));
         face.open.setXYZ(i,
             -mm*side*(2.45*corner+Math.min(1,a*.1)*part),
             mm*(part*(jaw?-10.1:2.56)-6.2*jawline-.8*corner),
@@ -97,13 +114,14 @@ function residentExpressions(scene,skin){
             const wink=side=>side.setXYZ(i,0,mm*lid*(line-y),1.05*mm*lid);
             wink(x>0?attr.winkL:attr.winkR);
             const sq=w*(1-smooth(Math.abs(y+gap*.6),gap*.62,15));
-            attr.squint.setXYZ(i,0,mm*sq*(-gap*.39+.025*u-y)*.87,.96*mm*sq);
+            const lift=1+Math.sign(x)*style.tilt*.085;
+            attr.squint.setXYZ(i,0,mm*sq*(-gap*.31+.025*u-y)*.87*lift,.96*mm*sq);
         }
     }
     upperFace(skin,face);
     if(lashes)upperFace(lashes,targets(lashes,lids));
     if(brows)upperFace(brows,targets(brows,[...forehead,'sad']));
-    const motion=Emotions.create();
+    const motion=Emotions.create(style);
     let mouthMesh,dirty=true,current;
     // Use only the user's permanent shape sliders when fitting the dental arch.
     function point(i){
@@ -139,24 +157,24 @@ function residentExpressions(scene,skin){
     return {...motion,eyelids,dispose,refit(){dirty=true;},update(dt){
         current=motion.update(dt);
         for(const s of slots)s.weights[s.index]=current[s.key];
-        const opening=current.smile+current.open;
+        const opening=current.lipPart+current.open;
         if(opening>.008&&head>=0){
             if(!mouthMesh){
-                mouthMesh=residentMouth();
+                mouthMesh=residentMouth(style);
                 skin.skeleton.bones[head].add(mouthMesh.parent);
             }
             if(dirty)fit();
             mouthMesh.visible=true;
-            mouthMesh.morphTargetInfluences[0]=.129*current.smile+.77*current.open;
+            mouthMesh.morphTargetInfluences[0]=.052*current.lipPart+.77*current.open;
         }else if(mouthMesh)mouthMesh.visible=false;
     }};
 }
 
 // The dark back wall and both rows of teeth share a single draw call.
 // Curved bevels and side shading keep the incisors separate at portrait scale.
-function residentMouth(){
+function residentMouth(style=smileProfiles.resident){
     const xyz=[],colors=[],index=[],delta=[];
-    const arch=x=>-.022*x*x;
+    const arch=x=>-.025*x*x;
     function vertex(x,y,z,r,g,b,jaw=false){
         xyz.push(x,y,z);colors.push(r,g,b);
         delta.push(0,jaw?-12:0,jaw?-1.25:0);
@@ -171,17 +189,19 @@ function residentMouth(){
     }
     for(const bottom of [false,true])for(const side of [-1,1]){
         let start=0;
-        const widths=bottom?[5.4,5.6,5.55,4.45]:[7.35,5.85,4.72,3.72];
+        const widths=bottom?[5.4,5.6,5.55,4.45]:[style.incisor,5.75,4.82,3.72];
         for(let k=0;k<4;k++){
-            const width=widths[k],base=xyz.length/3;
+            const width=widths[k]+side*style.tilt*(k%2?-.2:.19),base=xyz.length/3;
             for(let r=0;r<5;r++)for(let j=0;j<7;j++){
                 const u=[-1,-.93,-.62,0,.62,.93,1][j];
                 const t=[0,.062,.35,.78,1][r];
-                const x=side*(start+width*.5+u*(width*.5-.017)*(1-.057*(1-t)**6));
-                const y=(bottom?-1.03:-.54)+.003*x*x+(bottom?-1:1)*(t*8.4+.50*u**6+.24*k);
-                const z=arch(x)-(bottom?4.13:3.25)-.59*u*u-.38*(1-t)**4;
-                const c=(bottom?.34:.63)*(1-.36*u**6)*(1-.22*(1-t)**8)*(1-.67*t*t)*(1-.20*k);
-                vertex(x,y,z,c,c*.91,c*.82,bottom);
+                const x=side*(start+width*.5+u*(width*.5-.005)*(1-.027*(1-t)**6));
+                const edge=bottom?.24*k:[0,.56,.12,.38][k];
+                const y=(bottom?-1.10:-.71)+.006*x*x+.016*style.tilt*x+
+                    (bottom?-1:1)*(t*8.4+.42*u**6+edge+.065*u*side);
+                const z=arch(x)-(bottom?4.42:3.37)-.39*u*u-.40*(1-t)**4;
+                const c=(bottom?.26:.73)*style.shade*(1-.17*u**6)*(1-.11*(1-t)**8)*(1-.70*t*t)*(1-.20*k);
+                vertex(x,y,z,c,c*.938,c*.867,bottom);
                 if(j<6&&r<4)bridge(base+r*7+j,7);
             }
             start+=width;

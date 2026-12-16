@@ -223,12 +223,15 @@ function poseMouthProp(person,act){
     const target=rest.lerp(lip.add(v(.018,drink?-.062:0,drink?-.033:-.018).multiplyScalar(scale).applyQuaternion(o.quaternion)),sip);
     const axis=v(0,1,0).applyQuaternion(o.quaternion);
     const approach=v(-.7,0,-1).applyQuaternion(body.quaternion);
-    grip.r.reach(target,axis,approach,v(.55,-1,.3).applyQuaternion(body.quaternion),weight);
-    grip.r.close(weight,!drink);
+    // Широкий стакан или кусочек еды требует вынести центр хвата за ладонь.
+    const radius=(drink?.036:.040)*scale;
+    grip.r.reach(target,axis,approach,v(.55,-1,.3).applyQuaternion(body.quaternion),weight,radius);
+    grip.r.close(weight,radius);
     // В клипе еды свободная рука застывает с расставленными пальцами.
     // При перекусе стоя слегка сгибаем их в такт движению второй руки.
     if(!drink&&!seated)grip.l.relax(.23+.05*sip,.9*weight,.17+.03*sip);
     grip.r.point(o.position);
+    if(sip<.72)person.life?.focus?.(o.position);
 }
 
 // Anchor props to the shoulder line so these targets follow both sitting
@@ -247,9 +250,9 @@ function poseResidentProp(actor,o,kind,weight,pour=0){
         for(const side of ['r','l']){
             const sign=side==='r'?1:-1;
             const target=o.localToWorld(v(.076*sign,-.04,0));
-            const approach=v(-sign,0,-.24).applyQuaternion(o.quaternion);
-            grip[side].reach(target,axis,approach,v(.5*sign,-1,.2).applyQuaternion(world),weight);
-            grip[side].close(weight);
+            const approach=v(-sign,0,0).applyQuaternion(o.quaternion);
+            grip[side].reach(target,axis,approach,v(.5*sign,-1,.2).applyQuaternion(world),weight,'book');
+            grip[side].close(weight,'book');
         }
         return;
     }
@@ -1100,6 +1103,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             (1-THREE.MathUtils.smoothstep(act.t,act.seconds-.55,act.seconds)):0;
         o.visible=!!person.grip&&(book?weight===1:can?act.k>.3:weight>.05);
         poseResidentProp(person,o,act.prop,weight,pour);
+        if(o.visible)person.life?.focus?.(o.position);
         if(o.visible&&can){
             if(!o.children.length)simpleCan(o);
             const bed=act.waterBed?.bed;

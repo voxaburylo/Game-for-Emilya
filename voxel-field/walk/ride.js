@@ -340,8 +340,9 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
             pole.set(sign*.48,-1,.45).applyQuaternion(resident.quaternion);
             approach.set(0,bike?-.87:-.71,-1).transformDirection(m.matrixWorld);
             if(person.grip){
-                person.grip[side].reach(goal,gripAxis,approach,pole,handWeight);
-                person.grip[side].close(handWeight);
+                const radius=bike?.020:.019;
+                person.grip[side].reach(goal,gripAxis,approach,pole,handWeight,radius);
+                person.grip[side].close(handWeight,radius);
             }
         }
     }

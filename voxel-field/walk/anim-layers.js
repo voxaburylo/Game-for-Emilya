@@ -95,21 +95,23 @@ const AnimLayers=(()=>{
             const max=Math.min(m===hair?.023:.033,span*.12);
             const across=shape(m,'BreezeX',(a,i,x,y)=>a.setX(i,max*smooth(top-y,0,span)));
             const back=shape(m,'BreezeZ',(a,i,x,y)=>a.setZ(i,max*smooth(top-y,0,span)));
-            if(across&&back)loose.push({across,back});
+            if(across&&back)loose.push({across,back,hair:m===hair});
         }
         let until=rnd(2.2,5.6);
-        return (dt,x,y,quality,wear,side,back)=>{
+        return (dt,x,y,quality,wear,side,back,hairSide=side)=>{
             until-=dt;
             const age=-until,blink=smooth(age,0,.078)*(1-smooth(age,.101,.246));
             if(age>.246)until=rnd(2.6,5.8);
-            for(const lid of eyelids)lid.weights[lid.i]=quality?blink:0;
+            // Верхнее веко следует за зрачком при взгляде вниз.
+            const lidDrop=blink+(1-blink)*.105*smooth(-y,0,.115);
+            for(const lid of eyelids)lid.weights[lid.i]=quality?lidDrop:0;
             expression?.eyelids?.(quality?blink:0);
             // Не выносим край сферы сквозь веко в крайнем положении взгляда.
             const gaze=quality?1-smooth(blink,.55,1):0;
             if(yaw)yaw.weights[yaw.i]=gaze*x;
             if(pitch)pitch.weights[pitch.i]=gaze*y;
             for(const part of loose){
-                part.across.weights[part.across.i]=side*wear;
+                part.across.weights[part.across.i]=(part.hair?hairSide:side)*wear;
                 part.back.weights[part.back.i]=back*wear;
             }
         };
@@ -131,7 +133,26 @@ const AnimLayers=(()=>{
                 if(index!=null)lids.push({weights:mesh.morphTargetInfluences,index,value:0});
             }
         });
-        let recline=null,lidsHeld=false,sleeping=false;
+        let recline=null,lidsHeld=false,sleeping=false,detailed=true;
+        // Цель работы задаётся после укладки рук. Её хватает ровно на один
+        // кадр, чтобы взгляд не возвращался к уже убранному предмету.
+        const focusPoint=new THREE.Vector3();
+        let focusing=false,focusX=0,focusY=0;
+        function watchProp(dt,enabled){
+            let x=0,y=0;
+            if(enabled&&focusing){
+                const head=joints.head;
+                head.getWorldPosition(va);
+                va.subVectors(focusPoint,va).applyQuaternion(head.getWorldQuaternion(qp).invert());
+                if(va.z>.045){
+                    x=clamp(Math.atan2(va.x,va.z),-.15,.15);
+                    y=clamp(Math.atan2(va.y,Math.hypot(va.x,va.z)),-.13,.09);
+                }
+            }
+            focusX=enabled?damp(focusX,x,13,dt):0;
+            focusY=enabled?damp(focusY,y,13,dt):0;
+            focusing=false;
+        }
         const arms=model==='elina'?[]:['l','r'].map(key=>({
             key,sign:key==='r'?1:-1,clavicle:joints['shoulder'+key],
             shoulder:joints['upperarm'+key],elbow:joints['lowerarm'+key],wrist:joints['hand'+key],
@@ -140,6 +161,9 @@ const AnimLayers=(()=>{
         for(const a of arms)names.push(a.clavicle.name);
 
         const amplitude=({mark:.94,ilya:1.08,lina:.96})[model]||1;
+        const period=({mark:4.52,ilya:4.1,lina:3.96,elina:3.43})[model]||4.26;
+        const nod=({resident:.05,elina:.022,lina:.015,ilya:.018,mark:.034})[model]||.02;
+        let greeting=1,wasGreeting=false;
         const inverseScene=new THREE.Quaternion();
         const bones=names.map(n=>joints[n]),saved=bones.map(b=>b.quaternion.clone());
         let t=Math.random()*20,target=null,lookYaw=0,lookPitch=0,lookW=0;
@@ -182,7 +206,7 @@ const AnimLayers=(()=>{
         // При повороте локоны, подол и фата догоняют корпус с запаздыванием.
         // Считать в осях персонажа, чтобы порыв не разворачивался вместе с ним.
         const position=new THREE.Vector3(),last=new THREE.Vector3();
-        let heading,airX=0,airZ=0,gust=0,side=0,back=0,trail=0,eyeX=0,eyeY=0;
+        let heading,lastTurn=0,lock=0,airX=0,airZ=0,gust=0,side=0,back=0,trail=0,eyeX=0,eyeY=0;
         // На велосипеде играет сидячий клип, на самокате — стойка. У обоих
         // руки заняты и взгляд ориентируется по пути, независимо от камеры.
         let road=null;
@@ -231,11 +255,14 @@ const AnimLayers=(()=>{
         function follow(dt,detail,calm,x,y){
             if(!detail){
                 if(parts)parts(dt,0,0,false,0,0,0);
-                heading=undefined;gust=0;return;
+                heading=undefined;gust=side=back=trail=lock=0;return;
             }
             va.set(0,0,-1).applyQuaternion(frame);
             const yaw=Math.atan2(va.x,va.z);
             const spin=heading===undefined||!dt?0:Math.atan2(Math.sin(yaw-heading),Math.cos(yaw-heading))/dt;
+            const headYaw=lookYaw*lookW;
+            const glanceSpeed=heading===undefined||!dt?0:(headYaw-lastTurn)/dt;
+            lastTurn=headYaw;
             const speed=heading===undefined||!dt?0:Math.hypot(position.x-last.x,position.z-last.z)/dt;
             last.copy(position);heading=yaw;
             if(!wind)airX=airZ=0;
@@ -249,19 +276,23 @@ const AnimLayers=(()=>{
             const nextZ=-(airX*va.x+airZ*va.z)*.62-Math.min(4,speed)*.17;
             side=damp(side,clamp(nextX,-1,1),8,dt);back=damp(back,clamp(nextZ,-1,1),7,dt);
             trail=damp(trail,side,5,dt);
+            // Пряди отстают и при повороте одной головы, без движения пояса.
+            lock=damp(lock,clamp(glanceSpeed*.19,-.55,.55),9,dt);
+            const hairSide=clamp(side+lock,-1,1);
             // Зрачки начинают движение раньше головы, затем возвращаются к центру.
             eyeX=damp(eyeX,clamp(x-lookYaw*lookW,-.16,.16)*calm,19,dt);
             eyeY=damp(eyeY,clamp(y-lookPitch*lookW,-.105,.105)*calm,19,dt);
-            if(parts)parts(dt,eyeX,eyeY,detail,wear,side,back);
+            const u=clamp(eyeX+focusX,-.16,.16),v=clamp(eyeY+focusY,-.13,.105);
+            if(parts)parts(dt,u,v,detail,wear,side,back,hairSide);
             if(joints.eyel){
                 for(const eye of [joints.eyel,joints.eyer]){
-                    turn(eye,AY,eyeX);turn(eye,AX,-eyeY);
+                    turn(eye,AY,u);turn(eye,AX,-v);
                 }
             }
             if(wear&&joints.curll){
-                turn(joints.curll,AZ,side*wear*.14);turn(joints.curlr,AZ,(side*.8+trail*.2)*wear*.14);
+                turn(joints.curll,AZ,hairSide*wear*.14);turn(joints.curlr,AZ,(hairSide*.8+trail*.2)*wear*.14);
                 turn(joints.curll,AX,-back*wear*.08);turn(joints.curlr,AX,-back*wear*.08);
-                turn(joints.veil,AZ,trail*wear*.14);turn(joints.veil,AX,-back*wear*.06);
+                turn(joints.veil,AZ,(trail+.42*lock)*wear*.14);turn(joints.veil,AX,-back*wear*.06);
                 // Небольшое закручивание вокруг пояса сохраняет просвет над туфлями.
                 turn(joints.skirt,AY,(side-trail)*wear*.068);
             }
@@ -327,6 +358,8 @@ const AnimLayers=(()=>{
             ride,
             get riding(){return !!road;},
             get sleeping(){return sleeping;},
+            get detailed(){return detailed;},
+            focus(point){focusing=!!point;if(point)focusPoint.copy(point);},
             lookAt(point){target=point?(target||new THREE.Vector3()).copy(point):null;},
             emote(kind){
                 if(sleeping)return;
@@ -344,6 +377,7 @@ const AnimLayers=(()=>{
                 (scene.parent||scene).getWorldPosition(position);
                 const radius=mode==='ultra'?25:mode==='high'?18:mode==='eco'?6:12;
                 const detail=!observer||position.distanceToSquared(observer)<radius*radius;
+                detailed=detail;
                 if(detail)scene.getWorldQuaternion(frame);
                 mood=damp(mood,moodGoal,2.8,dt);
                 const sleep=recline??(action==='lie'?1:null);
@@ -351,7 +385,14 @@ const AnimLayers=(()=>{
                 sleeping=sleep!==null&&sleep>.15;
                 if(sleeping){emote=null;expression?.relax?.();}
                 if(road&&sleep===null)watchRoad(dt);
-                if(calm<.02||!detail||sleep!==null){
+                const wave=!road&&(action==='wave'||action==='sit_wave');
+                const social=wave||action==='hand'||action==='hug'||action==='sit';
+                const attention=social?1:calm;
+                if(wave&&!wasGreeting)greeting=0;
+                wasGreeting=wave;
+                greeting=Math.min(1,greeting+dt/.79);
+                watchProp(dt,detail&&!road&&sleep===null);
+                if(attention<.02||!detail||sleep!==null){
                     for(const arm of arms){arm.depth=null;arm.drag=0;}
                     if(sleep!==null)eyeX=eyeY=0;
                     follow(dt,detail,0,0,0);
@@ -374,11 +415,17 @@ const AnimLayers=(()=>{
                 }
                 // Дыхание: в покое медленно и глубже, при ходьбе почти незаметно.
                 if(road){still=0;moving=0;freeHands=null;}
-                const breath=Math.sin(t*2*Math.PI/4.2+.13*Math.sin(t*.83));
+                const phase=t*2*Math.PI/period+.13*Math.sin(t*.83);
+                const breath=Math.sin(phase)+.095*Math.sin(2*phase);
                 if(road){
                     const pulse=Math.sin(road.breath);
                     turn(J('chest'),AX,-pulse*.75*D);
                     turn(J('neck'),AX,pulse*.55*D);
+                }else if(greeting<1){
+                    // При встрече лёгкий кивок отстаёт от начала взмаха.
+                    const pulse=Math.sin(Math.PI*greeting)**2;
+                    turn(J('head'),AX,pulse*nod);
+                    turn(J('neck'),AZ,pulse*(model==='lina'?.047:-.012));
                 }
                 turn(J('chest'),AX,-breath*1.3*D*still);
                 turn(J('spine'),AX,-breath*.5*D*still);
@@ -399,7 +446,7 @@ const AnimLayers=(()=>{
                     w=1;
                 }
                 // Остановившись, можно ненадолго перевести взгляд на знакомого.
-                if(target&&(!road||road.rest>.22&&road.rest<1.65)){
+                if(target&&Math.abs(focusX)+Math.abs(focusY)<.01&&(!road||road.rest>.22&&road.rest<1.65)){
                     const head=J('head');
                     head.getWorldPosition(va);
                     scene.worldToLocal(vb.copy(target));scene.worldToLocal(va);
@@ -407,7 +454,19 @@ const AnimLayers=(()=>{
                     const y=Math.atan2(vb.x,vb.z),p=Math.atan2(vb.y,Math.hypot(vb.x,vb.z));
                     if(road&&Math.abs(y)<82*D){
                         yaw=clamp(y,-.84,.84);pitch=clamp(p,-.32,.32);w=.62;
-                    }else if(!road&&Math.abs(y)<105*D){yaw=Math.max(-70*D,Math.min(70*D,y));pitch=Math.max(-25*D,Math.min(30*D,p));w=still+moving*.6;}
+                    }else if(!road&&Math.abs(y)<105*D){
+                        yaw=y;pitch=p;w=social?1:still+moving*.6;
+                        // В записи приветствия взгляд уже немного отвёрнут.
+                        // Не прибавляем этот наклон к направлению на собеседника.
+                        if(social){
+                            head.getWorldQuaternion(qp).premultiply(qa.copy(frame).invert());
+                            va.set(0,0,1).applyQuaternion(qp);
+                            yaw-=Math.atan2(va.x,va.z);
+                            pitch-=Math.asin(clamp(va.y,-1,1));
+                        }
+                        yaw=clamp(yaw,-70*D,70*D);
+                        pitch=clamp(pitch,-25*D,30*D);
+                    }
                 }
                 if(!w){
                     nextGlance-=dt*still;
@@ -419,12 +478,15 @@ const AnimLayers=(()=>{
                 }
                 lookW=damp(lookW,w,4,dt);
                 lookYaw=damp(lookYaw,yaw,5,dt);lookPitch=damp(lookPitch,pitch,5,dt);
-                follow(dt,detail,calm,yaw*w,pitch*w);
+                follow(dt,detail,attention,yaw*w,pitch*w);
                 if(lookW>.01){
-                    turn(J('neck'),AY,lookYaw*.4*lookW);turn(J('head'),AY,lookYaw*.6*lookW);
+                    // Долю грудной клетки вычитаем из полного угла взгляда.
+                    const torso=.15*calm*smooth(Math.abs(lookYaw),.13,.68);
+                    const rest=lookYaw*lookW*(1-torso);
+                    turn(J('neck'),AY,rest*.4);turn(J('head'),AY,rest*.6);
                     turn(J('neck'),AX,-lookPitch*.35*lookW);turn(J('head'),AX,-lookPitch*.65*lookW);
                     // Сильный поворот головы чуть доворачивает и грудь.
-                    turn(J('chest'),AY,lookYaw*.15*lookW);
+                    turn(J('chest'),AY,lookYaw*torso*lookW);
                 }
                 if(freeHands)inverseScene.copy(frame).invert();
                 if(road)return;

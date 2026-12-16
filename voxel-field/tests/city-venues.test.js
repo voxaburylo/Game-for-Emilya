@@ -3,12 +3,12 @@ const {test}=require('node:test'),assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {load,WALK}=require('../tools/harness');
 const {ctx,plan}=load();
-for(const file of ['city-venues','collision'])vm.runInContext(fs.readFileSync(path.join(WALK,file+'.js'),'utf8'),ctx);
+for(const file of ['clinic-room','city-venues','collision'])vm.runInContext(fs.readFileSync(path.join(WALK,file+'.js'),'utf8'),ctx);
 const buildings=plan.layout.items.filter(o=>o.t==='building');
 const venues=buildings.filter(o=>ctx.cityVenuePlan(o,plan));
 
-test('Три открытые двери выходят на тротуар, по пути нет столиков и фонарей',()=>{
-    assert.deepEqual(Array.from(venues,o=>o.s).sort(),['bakery','cafe','shop']);
+test('Четыре открытые двери выходят на тротуар, по пути нет столиков и фонарей',()=>{
+    assert.deepEqual(Array.from(venues,o=>o.s).sort(),['bakery','cafe','hospital','shop']);
     assert.equal(plan.layout.items.filter(o=>o.t==='crossing').length,3);
     for(const item of venues){
         const {exit}=ctx.cityVenuePlan(item,plan);

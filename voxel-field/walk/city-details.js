@@ -155,7 +155,12 @@ function createCityDetails(THREE,{shared,mobile,sky}){
         }
         // A curved valance follows the same stripe spacing as the sloping cloth.
         const strip=canopy/(pairs*2);
-        for(let k=0;k<pairs*2;k++){
+        if(o.s==='hospital'){
+            // Continuous metal canopy, brushed lip and recessed lights.
+            b.box(accent,0,2.71,Z+.61,canopy,.135,1.28);
+            b.box(ivory,0,2.76,Z+1.25,canopy,.038,.044);
+            for(const x of [-1.41,1.41])b.can(0xfff3cc,x,2.634,Z+.86,.115,.02,.115);
+        }else for(let k=0;k<pairs*2;k++){
             const x=-canopy/2+k*strip,c=k%2?ivory:accent;
             for(let j=0;j<5;j++){
                 const point=(i,lower)=>[x+i*strip/5,2.58-(lower?.145+.095*Math.sin(i*Math.PI/5):0),Z+1.23];
