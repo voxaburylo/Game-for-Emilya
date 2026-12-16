@@ -151,6 +151,31 @@ function createLand(THREE,scene,{earth,ground,world,message}){
     const takenBy=l=>H?.ownerOf(l.id)||null;
     const buyable=l=>!owned.has(l.id)&&!takenBy(l)&&(homeOwnedCount()===0||homeOwnedCount()<homePlotRules.maxPlots&&homeLots.some(o=>owned.has(o.id)&&neighbours(o,l)));
 
+    // Одна покупка и единая проверка границ для таблички и кошелька.
+    let claiming=false;
+    async function buyHome(id,expectedPrice){
+        const l=homeLots.find(o=>o.id===id);
+        if(claiming||!l||!buyable(l)||H&&!H.loaded||homePrice(l)!==expectedPrice)
+            return {ok:false,why:'Список участков изменился. Выбери участок ещё раз.'};
+        if(expectedPrice&&!earth.pay(expectedPrice))return {ok:false,why:'Не получилось оплатить участок.'};
+        claiming=true;
+        try{
+            let res;
+            try{res=H?await H.claim(id):{ok:true};}
+            catch{res=H?.mine.has(id)?{ok:true}:{ok:false,why:'Нет связи. Проверь список участков.'};}
+            if(!res.ok){
+                if(expectedPrice&&!earth.pay(-expectedPrice)){
+                    earth.family.coins+=expectedPrice;
+                    return {ok:false,why:'Не удалось сохранить возврат. Проверь свободное место.'};
+                }
+                return res;
+            }
+            if(H)syncHome();else owned.add(id);
+            save();refresh();
+            return {ok:true};
+        }finally{claiming=false;}
+    }
+
     // ---------- материалы (те же фото-текстуры Poly Haven, что у дома и фермы) ----------
     const texLoader=new THREE.TextureLoader(),texCache=new Map();
     function tex(url,rx=1,ry=1){
@@ -599,17 +624,11 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
                 if(!first)b.append(el('p',null,'Цена: '+coinText(price)+' · у тебя '+coinText(coins)+(coins<price?' · не хватает '+coinText(price-coins):'')));
                 const buy=el('button','ld-main',first?'Поселиться здесь':'Купить за '+coinText(price));buy.type='button';buy.disabled=!ok||coins<price;
                 buy.onclick=async()=>{
-                    if(!buyable(l)||buy.disabled)return;
-                    if(price&&!earth.pay(price))return;
+                    if(buy.disabled)return;
                     buy.disabled=true;buy.textContent='Минутку…';
-                    const res=H?await H.claim(l.id):{ok:true};
-                    if(!res.ok){
-                        // Участок успел занять кто-то другой: монеты возвращаем.
-                        if(price){earth.family.coins+=price;earth.save();}
-                        message?.(res.why||'Не получилось купить участок.');dlg.close();return;
-                    }
-                    if(!H)owned.add(l.id);
-                    syncHome();save();refresh();dlg.close();
+                    const res=await buyHome(l.id,price);
+                    dlg.close();
+                    if(!res.ok){message?.(res.why);return;}
                     message?.('Участок «'+l.name+'» теперь твой'+(price?' · потрачено ₵ '+price:'')+'.');
                 };
                 b.append(buy,el('small',null,'Цены земли — первая прикидка, их можно поменять.'));
@@ -729,7 +748,7 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
     const lots=()=>({home:homeLots.map(l=>({...l,owned:owned.has(l.id),buyable:buyable(l),price:homePrice(l)})),
         business:bizLots.map(l=>({...l,owned:owned.has(l.id),price:bizPrice(l),shop:shops[l.id]||null}))});
     const signSpots=()=>interactables.map(i=>({type:i.type,id:i.lot.id,x:i.x,z:i.z}));
-    const api={knock,get stakes(){return border?.posts||[];},update,blockMove,owns,lots,signSpots,tick,get near(){return near;}};
+    const api={knock,get stakes(){return border?.posts||[];},update,blockMove,owns,lots,buyHome,signSpots,tick,get near(){return near;}};
     globalThis.riversideLand=api;
     return api;
 }

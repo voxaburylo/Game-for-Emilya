@@ -27,6 +27,8 @@ const economyRules=Object.freeze({
 // Мечты: большие цели. price — сколько примерно нужно накопить; done — сбылось ли.
 const economyDreams=[
     {id:'coop',emoji:'🐔',name:'Курятник с курами',price:200,how:'Предметы → Ферма → Курятник, потом забор вокруг.',done:s=>s.coops>0},
+    {id:'farm',emoji:'🚜',name:'Своя ферма',price:280,how:'Дом и бизнес → Бизнес → Ферма. Можно подработать на месте.',done:s=>!!s.properties?.farm},
+    {id:'flat',emoji:'🏙️',name:'Квартира в городе',price:480,how:'Дом и бизнес → Жильё → Квартира в городе.',done:s=>!!s.properties?.flat},
     {id:'shop',emoji:'🥕',name:'Своя лавка',price:320,how:'Участок под бизнес в конце дороги района (200 ₵) и лавка на нём (120 ₵).',done:s=>s.shops>0},
     {id:'land',emoji:'🌳',name:'Большой участок: ещё 2 куска земли',price:650,how:'Подойди к краю своей земли — там табличка «Продаётся».',done:s=>s.land>=2},
     {id:'house',emoji:'🏡',name:'Дом мечты на 80 м²',price:900,how:'Предметы → Стройка → Комната. Построй несколько комнат.',done:s=>s.area>=80},
@@ -34,7 +36,7 @@ const economyDreams=[
     {id:'rich',emoji:'💰',name:'Накопить 2000 ₵',price:2000,how:'Просто копи: огород, рыбалка, лавки.',done:s=>s.coins>=2000},
 ];
 
-function createEconomy(earth,{message}={}){
+function createEconomy(earth,{message,openProperty}={}){
     const storage='riverside.walk.economy.v1',family=earth.family;
     const find=id=>document.getElementById(id);
     const dayKey=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -104,7 +106,7 @@ function createEconomy(earth,{message}={}){
         const land=readJSON('riverside.walk.land.v1')||{},shops=Object.values(land.shops||{});
         const homeExtra=(land.owned||[]).filter(id=>String(id).startsWith('home-')&&id!=='home-1-0').length;
         const coops=(readJSON('riverside.walk.farm.v1')?.coops||[]).length;
-        return {area,shops:shops.length,sellers:shops.filter(s=>s?.seller).length,restaurant:shops.some(s=>s?.kind==='food'),land:homeExtra,coops,coins:family.coins+state.piggy};
+        return {area,properties:family.properties,shops:shops.length,sellers:shops.filter(s=>s?.seller).length,restaurant:shops.some(s=>s?.kind==='food'),land:homeExtra,coops,coins:family.coins+state.piggy};
     }
     function billParts(s=assets()){
         const parts=[];
@@ -215,6 +217,11 @@ function createEconomy(earth,{message}={}){
             el('div',{className:'eco-big',textContent:coin(family.coins)}),
             el('div',{className:'eco-row'},el('span',{textContent:'Сегодня заработано'}),el('b',{textContent:'+'+coin(state.today.earned)})),
             el('div',{className:'eco-row'},el('span',{textContent:'Сегодня потрачено'}),el('b',{textContent:'−'+coin(state.today.spent)}))];
+        if(openProperty){
+            const property=el('button',{id:'property-open',type:'button'},WalkPanels.picture('house'),'Дом и бизнес');
+            property.onclick=()=>{hide();openProperty();};
+            kids[1].append(property);
+        }
         if(state.today.bill)kids.push(el('div',{className:'eco-row'},el('span',{textContent:'Сегодня оплачен счёт'}),el('b',{textContent:'−'+coin(state.today.bill)})));
 
         const dreamsAt=kids.length;
@@ -234,7 +241,7 @@ function createEconomy(earth,{message}={}){
                 el('i',{textContent:done?'⭐':d.emoji}),el('span',{},d.name,el('small',{textContent:done?'Сбылась!':d.how})),
                 el('b',{textContent:done?'':coin(d.price)}));
             if(!done&&globalThis.WalkPanels){
-                const art={coop:'hen',shop:'market',land:'garden',house:'house',restaurant:'dish',rich:'coins'};
+                const art={coop:'hen',farm:'tractor',flat:'chair',shop:'market',land:'garden',house:'house',restaurant:'dish',rich:'coins'};
                 if(art[d.id])b.firstChild.replaceChildren(WalkPanels.picture(art[d.id]));
             }
             if(done)b.disabled=true;

@@ -405,9 +405,9 @@ const plotGroundPoint=(()=>{
     };
 })();
 
-function mapSources(earth){
+function mapSources(earth,properties=propertySites(earth.family)){
     return {plan:cityPlan,earth,sites:quarrySites,landmarks:[
-        {...litterDump,id:'dump',name:'Свалка',h:1.6,color:'#837563'}
+        {...litterDump,id:'dump',name:'Свалка',h:1.6,color:'#837563'},...properties
     ]};
 }
 
@@ -1900,7 +1900,8 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     // Покупка земли у дома и участки под бизнес (land.js).
     const estate=createLand(THREE,scene,{earth,ground,world,message:t=>{hint.textContent=t;hint.hidden=!t;}});
     globalThis.walkEstate=estate;   // для проверки
-    const atlas=createWorldAtlas({...mapSources(earth),estate,shops:landRules.shops,
+    const properties=createPropertySites(THREE,scene,{earth,ground,collision,city,plan:cityPlan,position:()=>resident.position});
+    const atlas=createWorldAtlas({...mapSources(earth,properties.sites),estate,shops:landRules.shops,
         farm,orchard,furniture,piers:globalThis.fishingPiers?.piers});
     createDistrictMap({atlas,quarries:gate,field:world.frontier,
         plants:world.plants.filter(([, ,type])=>type.startsWith('forest_')||type==='wild_rock'),position:()=>resident.position,people:()=>net.people||[],
@@ -1986,7 +1987,18 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     document.body.append(centerDrive);
     const careers=createProfessionPanel({earth,city,tractor,services,person,stop:()=>{stopInput();target=null;},
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
-    createEconomy(earth,{message:t=>{hint.textContent=t;hint.hidden=!t;}});
+    const propertyMenu=createPropertyMenu({earth,estate,homestead,sites:properties,
+        pickHome:()=>homePicker.show(),rest:()=>globalThis.Mood?.sleep(),
+        blocked:()=>leaving()||city.busy||acts.busy||social.open||homePicker.open||body.falling||body.climbing,
+        travel({x,z,yaw:heading}){
+            if(leaving()||city.busy||acts.busy||social.open||body.falling||body.climbing||homePicker.open)
+                return 'Заверши текущее действие и выйди из транспорта.';
+            if(!collision.free(x,z)||ground(x,z)<riverLevel+.15)return 'У входа сейчас нет свободного места.';
+            stopInput();garden.resumeWalk();reset();body.reset();
+            resident.position.set(x,ground(x,z),z);resident.rotation.y=heading+Math.PI;
+            wilderness.update(x,z);yaw=heading;pitch=.34;followCamera.pause();
+        }});
+    createEconomy(earth,{openProperty:()=>propertyMenu.open(null,true),message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Звери не заходят в дома (даже в двери: держатся в стороне от фундамента) и
     // обходят всё твёрдое из общих столкновений (collision.js): мебель, курятник, забор,
     // дома и фонари города. Плюс стены и лавки участков-бизнесов.
@@ -2415,7 +2427,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         armView+=((tractor.rear.active?1:0)-armView)*(-Math.expm1(-dt*6));
         if(tractor.driving){const s=tractor.seat(person.height);p.x=s.x;p.z=s.z;resident.rotation.y=s.yaw+Math.PI*(tractor.machine==='jcb'?1-armView:1);}
         city.update(dt,p,resident);
-        estate.update(dt,p,camera);
+        estate.update(dt,p,camera);propertyMenu.update(dt);
         oddJobs.update(p);
         careers.update(dt);
         gate.update(p,tractor.driving,dt);

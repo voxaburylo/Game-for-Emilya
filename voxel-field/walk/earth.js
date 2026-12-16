@@ -2052,6 +2052,14 @@ function forestEarth(world,{district=false,job=null}={}){
         for(const key of ['coins','logs','xp','dug','sown','picked','quarry_sand','quarry_stone']){
             if(valid(data?.family?.[key]))family[key]=data.family[key];
         }
+        // Сохраняем имущество в той же записи, что и баланс, в том числе при
+        // сохранении из экранов, где нет интерфейса недвижимости.
+        if(data?.family?.properties&&typeof data.family.properties==='object'){
+            const owned=data.family.properties;
+            family.properties=typeof PropertyBook==='undefined'?owned:PropertyBook.restore(owned);
+        }
+        const work=data?.family?.propertyWork;
+        if(valid(work?.orders)&&valid(work.nextOrder))family.propertyWork={orders:work.orders,nextOrder:work.nextOrder};
         // Old games allowed fishing without buying a rod. Keep it for families with a catch.
         if(data?.family?.tools?.rod===undefined && Object.values(catches).some(n=>n>0))family.tools.rod=true;
         if(data?.family && !data.family.starterBudget && !family.tools.spade && !family.tools.rod && !family.dug){

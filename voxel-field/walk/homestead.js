@@ -270,7 +270,10 @@ function createHomestead({world}){
     const neighbours=(a,b)=>a.group===b.group&&Math.abs(a.c-b.c)+Math.abs(a.r-b.r)===1;
     function ownerOf(id){const o=owners.get(id);return o&&o.uid!==me()?o:null;}
     const taken=id=>!!ownerOf(id)||mine().has(id);
-    function saveLocal(){try{localStorage.setItem(storage,JSON.stringify({mine:local,home:homeId}));}catch{}}
+    function saveLocal(){
+        try{localStorage.setItem(storage,JSON.stringify({mine:local,home:homeId}));return true;}
+        catch{return false;}
+    }
     async function load(){
         if(!server){loaded=true;return;}
         const {data,error}=await acc.client.rpc('home_plot_list',{p_room:room});
@@ -296,7 +299,15 @@ function createHomestead({world}){
         if(taken(id))return {ok:false,why:'Этот участок уже занят.'};
         if(have.size>=homePlotRules.maxPlots)return {ok:false,why:'Больше '+homePlotRules.maxPlots+' участков взять нельзя.'};
         if(have.size&&![...have].some(o=>neighbours(byId.get(o),l)))return {ok:false,why:'Докупать можно только соседний участок.'};
-        if(!server){local.push(id);if(first)homeId=id;saveLocal();changed();return {ok:true};}
+        if(!server){
+            const previous=homeId;
+            local.push(id);if(first)homeId=id;
+            if(!saveLocal()){
+                local.pop();homeId=previous;
+                return {ok:false,why:'Не удалось сохранить участок.'};
+            }
+            changed();return {ok:true};
+        }
         const {data,error}=await acc.client.rpc('claim_home_plot',{p_room:room,p_plot:id});
         if(data&&first){homeId=id;saveLocal();}
         await load();
