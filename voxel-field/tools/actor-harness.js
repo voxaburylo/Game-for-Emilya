@@ -7,7 +7,7 @@ const THREE=require('../walk/three.min.js');
 const read=file=>fs.readFileSync(path.join(__dirname,'../walk',file));
 const noop=()=>{};
 const context=vm.createContext({
-    THREE,console,URL,Blob,TextDecoder,Uint8Array,Uint16Array,Uint32Array,Float32Array,ArrayBuffer,
+    THREE,console,URL,Blob,TextDecoder,Uint8Array,Uint16Array,Int8Array,Int16Array,Int32Array,Uint32Array,Float32Array,ArrayBuffer,
     fetch:async file=>new Response(read(file)),
     addEventListener:noop,clamp:(v,min,max)=>Math.max(min,Math.min(max,v)),
     document:{

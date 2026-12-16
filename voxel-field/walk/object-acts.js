@@ -258,16 +258,19 @@ function poseResidentProp(actor,o,kind,weight,pour=0){
         // from the right side of the body, rotating around the closed palm.
         o.quaternion.copy(world);o.rotateY(Math.PI+.32);o.rotateX(.93*pour);
         const scale=actor.height/1.76;
-        const target=body.localToWorld(v(.16*scale,1.145*scale,-Math.max(.215,.235*scale)));
+        const target=body.localToWorld(v(.16*scale,(1.145+.032*pour)*scale,-Math.max(.215,.235*scale)));
         const axis=v(0,1,0).applyQuaternion(o.quaternion);
         const approach=v(.25,0,1).applyQuaternion(o.quaternion);
+        // Длина рук разная. Если локоть уже разогнут, подаём всю лейку
+        // к поддерживающей руке до расчёта хвата на задней ручке.
+        const support=v(-1,0,.24).applyQuaternion(o.quaternion);
+        const rim=v(.081,.064,.14).multiply(o.scale).applyQuaternion(o.quaternion);
+        const brace=rim.clone().add(target);
+        target.add(grip.l.assist(brace,axis,support,v()));
         grip.r.reach(target,axis,approach,v(.6,-1,.6).applyQuaternion(world),weight);
         grip.r.close(weight,true);
         grip.r.point(o.position);
-        // The left palm braces the upper rim as the full tank tips forward.
-        // Keep that target in the same handle frame for the fallback model.
-        const brace=o.localToWorld(v(.081,.064,.14));
-        const support=v(-1,0,.24).applyQuaternion(o.quaternion);
+        brace.copy(o.position).add(rim);
         grip.l.reach(brace,axis,support,v(-.55,-1,.16).applyQuaternion(world),weight);
         grip.l.close(.36*weight,true);
         return;
@@ -677,10 +680,11 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         return g;
     }
     const drops=[],tip=new THREE.Vector3(),flow=new THREE.Vector3();
-    function sprinkle(can,dt){
+    function sprinkle(can,dt,bed){
         can.updateMatrix();
         tip.copy(can.userData.tip).applyMatrix4(can.matrix);
         flow.set(0,.63,.78).applyQuaternion(can.quaternion).multiplyScalar(.32);
+        if(flow.y>=0||bed&&Math.hypot(tip.x-bed.x,tip.z-bed.z)>.25)return;
         for(let n=0;n<Math.ceil(dt*60);n++){
             const d=new THREE.Mesh(dropGeo,dropMat);d.position.copy(tip);
             d.userData.v=new THREE.Vector3((Math.random()-.5)*.25,0,(Math.random()-.5)*.25).add(flow);d.userData.age=0;
@@ -1086,8 +1090,8 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     function play(mood,dt){
         const fallback=objectActFallback[mood]||'idle';
         const has=person.has?person.has(mood):!failed.has(mood);
-        if(has){try{person.play(mood,24,dt);return;}catch{failed.add(mood);}}
-        person.play(fallback,24,dt);
+        if(has){try{person.play(mood,24,dt,undefined,true);return;}catch{failed.add(mood);}}
+        person.play(fallback,24,dt,undefined,true);
     }
     function holdProp(dt){
         const o=act.propObj,book=act.prop==='book',can=act.prop==='can';
@@ -1098,7 +1102,9 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         poseResidentProp(person,o,act.prop,weight,pour);
         if(o.visible&&can){
             if(!o.children.length)simpleCan(o);
-            if(!act.leaving&&pour>.9)sprinkle(o,dt);
+            const bed=act.waterBed?.bed;
+            if(bed)aimWorkHead(person,tmp.set(bed.x,resident.position.y+.08,bed.z),weight);
+            if(!act.leaving&&pour>.9)sprinkle(o,dt,bed);
         }
     }
     // Вызывается вместо обычной анимации, пока житель занят предметом.

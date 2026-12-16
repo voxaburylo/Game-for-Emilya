@@ -66,13 +66,14 @@ function createAnglerPose(THREE,actor,holder,stand){
     const j=actor?.joints,{smoothstep:step,clamp}=THREE.MathUtils;
     const axis=new THREE.Vector3(),up=new THREE.Vector3(0,1,0),right=new THREE.Vector3(),forward=new THREE.Vector3();
     const parent=new THREE.Quaternion(),rotation=new THREE.Quaternion();
+    const gaze=new THREE.Vector3(),sight=new THREE.Vector3(),head=new THREE.Vector3();
     const size=actor?actor.height/1.72:1;
-    let elapsed=0,heading=0,load=0,wind=0,blend=0,strike=0,lastState='';
+    let elapsed=0,heading=0,load=0,wind=0,blend=0,strike=0,focus=0,lastState='';
     function turn(bone,direction,angle){
         axis.copy(direction).applyQuaternion(bone.parent.getWorldQuaternion(parent).invert());
         bone.quaternion.premultiply(rotation.setFromAxisAngle(axis,angle));
     }
-    function update(dt,G,gear,held,reel){
+    function update(dt,G,gear,held,reel,visibleFloat){
         const casting=G.state==='casting',fight=G.state==='fight',retrieve=G.state==='retrieve';
         const bite=G.state==='bite',waiting=G.state==='waiting';
         const target=casting?G.cast.target:fight?G.fish.pos:retrieve?G.hook:bite||waiting?G.floatPos:null;
@@ -108,6 +109,18 @@ function createAnglerPose(THREE,actor,holder,stand){
         turn(j.spine,right,pull+.092*back-.115*send-.045*wind+.012*pulse);
         turn(j.neck,up,.41*heading+.10*back-.065*send);
         turn(j.neck,right,-.75*pull-.055*back+.06*send-.04*wind);
+        // Корпус направлен к месту заброса. После схода лески следим
+        // за дугой поплавка, затем за его погружением, крючком или рыбой.
+        const look=visibleFloat&&(waiting||bite||casting&&t>.38)?visibleFloat:target;
+        focus+=((look?1:0)-focus)*ease;
+        if(focus>.001){
+            j.head.getWorldPosition(head);
+            if(look){
+                sight.subVectors(look,head).normalize();
+                gaze.lerp(sight,1-Math.exp(-dt*16)).normalize();
+            }
+            aimWorkHead(actor,head.add(gaze),focus);
+        }
         placeGardenSpade(holder,j);
         holder.position.addScaledVector(forward,size*(.095*send-.05*back-.065*load+.014*pulse));
         holder.position.y+=size*(.135*back-.057*send+.098*load-.12*(1-raise)-.036*wind);
@@ -991,7 +1004,7 @@ const FishingGame=(()=>{
         // ---------- поза жителя и удочка ----------
         const pose=createAnglerPose(THREE,actor,rodHolder,stand);
         function poseHero(dt){
-            const bendAmt=pose.update(dt,G,gear,pressing,reelApi);
+            const bendAmt=pose.update(dt,G,gear,pressing,reelApi,float.visible?float.position:lure.visible?lure.position:null);
             rodHolder.updateMatrixWorld(true);
             if(!rod)return;
             const toLine=tmp.copy(G.state==='fight'?G.fish.pos:G.state==='casting'?G.cast.target:

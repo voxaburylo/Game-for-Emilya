@@ -161,7 +161,10 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
             o.scale.setScalar(k);o.position.set(-(box.min.x+box.max.x)/2*k,-box.min.y*k,-cz*k);
             const turn=new THREE.Group();turn.rotation.y=hz<cz?Math.PI:0;turn.add(o);p.model.add(turn);
             const actions=new Map(clips.map(c=>[c.name,mixer.clipAction(c)]));
-            p.anim={mixer,actions,current:idle,name:'idle'};
+            // Точка у губ движется вместе с мордой, даже когда зверь
+            // оглядывается в клипе Idle. Для поглаживания берём темя.
+            const mouth=o.getObjectByName(p.kind==='cat'?'tongue_05_0':'R_upperlip_1_jnt91');
+            p.anim={mixer,actions,current:idle,name:'idle',mouth,head};
         }).catch(e=>console.warn('pet model',e));
     }
     // Плавно переключить анимацию. hold — остановить на этом кадре (сидит, спит).
@@ -479,8 +482,16 @@ ${p.mode==='follow'&&!p.lost?'<button data-pet="stay">✋ Жди здесь</but
                 Math.hypot(h.x-a.x,h.z-a.z)-Math.hypot(h.x-b.x,h.z-b.z))[0];
             if(bowl&&bowlFood>=petRules.bowlPortions){message('Миска и так полная.');return;}
             const available=()=>pets.includes(p)&&!p.lost&&(!bowl||items('pet_bowl').includes(bowl)&&bowl.obj.visible);
+            const feed=act==='feed',cat=p.kind==='cat';
             if(approach({animal:bowl||p,bowl:!!bowl,kind:act==='play'?'playPet':act,
-                radius:bowl?0:K.body,height:bowl?.09:K.height*(act==='feed'?.72:.88),available,
+                radius:bowl?0:feed?(cat?.28:.34):K.body,height:bowl?.09:K.height*(feed?.72:.88),available,
+                contact:bowl?null:out=>{
+                    const joint=feed?p.anim?.mouth:p.anim?.head;
+                    if(!joint)return false;
+                    joint.getWorldPosition(out);
+                    if(!feed)out.y+=cat?.054:.075;
+                    return true;
+                },
                 wait:watch=>{
                     if(bowl)return;
                     p.path=null;p.goal=null;p.doing='look';p.invited=watch;

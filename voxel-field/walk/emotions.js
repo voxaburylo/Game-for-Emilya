@@ -13,8 +13,14 @@ const Emotions=(()=>{
         wink:{winkL:1,smile:.50,brow:.32},
         winkR:{winkR:1,smile:.50,brow:.32},
         tired:{squint:.48,sad:.27,brow:.08},
-        yawn:{open:1,squint:.96,brow:.29}
+        yawn:{open:1,squint:.96,brow:.29},
+        uphill:{frown:.24,squint:.13,sad:.06},
+        exhale:{open:.17,squint:.16},
+        brake:{open:.34,brow:.53},
+        relief:{smile:.38,brow:.12,squint:.07}
     };
+    // Brief road cues yield to deliberate gestures and the editor.
+    const cues={uphill:[.29,.95,.42],exhale:[.18,.37,.36],brake:[.11,.36,.48],relief:[.23,.82,.48]};
     const aliases={happy:'smile',surprise:'open',surprised:'open',joy:'smile'};
     const clamp=x=>Math.min(1,Math.max(0,Number.isFinite(x)?x:0));
     const fade=x=>{const t=clamp(x);return t*t*(3-2*t);};
@@ -34,12 +40,14 @@ const Emotions=(()=>{
             rise=wink?.14:k==='open'?.17:k==='yawn'?.52:.24;
             stay=wink?.245:k==='open'?.76:k==='yawn'?1.76:k==='laugh'?1.52:1.28;
             release=wink?.29:k==='yawn'?.68:.52;
+            if(Object.hasOwn(cues,k))[rise,stay,release]=cues[k];
             if(immediate)clock=rise;
             if(!k&&immediate)Object.assign(out,base);
         }
         function react(k){
             k=valid(k);
             if(!k||hold||kind===k&&clock<.12)return;
+            if(Object.hasOwn(cues,k)&&kind&&!Object.hasOwn(cues,kind))return;
             begin(k,false,false);
         }
         function preview(k,immediate=false){
@@ -63,7 +71,8 @@ const Emotions=(()=>{
             }
             return out;
         }
-        return {set,react,update,preview};
+        function relax(){if(kind&&!hold)begin('',false,false);}
+        return {set,react,update,preview,relax};
     }
     return {create};
 })();

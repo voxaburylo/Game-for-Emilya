@@ -7,7 +7,7 @@
 // the hand is actually at the target.
 function createCompanionInteraction({person,acts,collision,message}){
     const v=(x,y,z)=>new THREE.Vector3(x,y,z),smooth=THREE.MathUtils.smoothstep;
-    return function approach({animal,food,kind,radius,height,available,accept,wait,bowl=false}){
+    return function approach({animal,food,kind,radius,height,available,accept,wait,bowl=false,contact}){
         const clear=(at,to)=>!collision||(bowl&&collision.clearInteraction?
             collision.free(at.x,at.z)&&collision.clearInteraction(at.x,at.z,to.x,to.z,[to]):
             collision.clearReach(at.x,at.z,to.x,to.z));
@@ -19,7 +19,7 @@ function createCompanionInteraction({person,acts,collision,message}){
         // higher from a standing pose can step closer without leaning in.
         const level=height/person.height;
         const extra=.115*smooth(level,.08,.22)*(1-.66*smooth(level,.33,.48));
-        const d=radius+(bowl?Math.max(.42,.42*scale):(.405+extra)*scale);
+        const d=radius+(bowl?Math.max(.42,.42*scale):(.405+extra+(contact?.068:0))*scale);
         let spot;
         for(const n of [0,1,-1,2,-2,3,-3,4]){
             const yaw=direction+n*Math.PI/4;
@@ -29,6 +29,7 @@ function createCompanionInteraction({person,acts,collision,message}){
         }
         if(!spot){message('Нет свободного места рядом.');return false;}
         const feeding=kind==='feed';
+        const target=v(),palm=v(),pole=v(),delta=v(),out=v(Math.sin(spot.yaw),0,Math.cos(spot.yaw));
         function pose(actor,act,dt){
             const t=act.t,depart=act.leaving;
             if(!act.checked){
@@ -45,15 +46,25 @@ function createCompanionInteraction({person,acts,collision,message}){
             const bend=smooth((y-p.y)/person.height,.11,.69);
             const crouch=THREE.MathUtils.lerp(bowl?.445:.39,.045,bend)*amount;
             actor.play('harvest',24,dt,crouch,true);
-            const target=v(animal.x+radius*Math.sin(spot.yaw),y,animal.z+radius*Math.cos(spot.yaw));
-            if(!feeding)target.addScaledVector(v(0,.02,.07).applyQuaternion(body.quaternion),Math.sin(10*t));
-            const reach=depart?act.k:smooth(t,.24,.87);
+            // Корм держим чуть выше ладони, у самого рта. После передачи
+            // не тянемся за зверем, когда тот садится или начинает трюк.
+            const follow=!act.accepted||kind==='pet';
+            const tracked=follow&&contact?.(target);
+            if(follow&&!tracked)target.set(animal.x,y,animal.z).addScaledVector(out,radius);
+            if(tracked&&feeding){
+                target.addScaledVector(out,.034);
+                target.y-=.026;
+            }
+            if(follow&&!feeding)target.addScaledVector(out,(tracked?.033:.07)*Math.sin(10*t));
+            const withdraw=act.accepted&&kind!=='pet'?1-smooth(t,act.acceptedAt+.055,act.seconds):1;
+            const reach=(depart?smooth(act.k,0,1):smooth(t,.24,.87))*withdraw;
+            aimWorkHead(actor,target,amount);
             const hand=actor.grip.r;
             hand.relax(feeding?.38:.1,reach);
-            const palm=hand.point(v());
+            hand.point(palm);
             const bones=actor.joints;
             fitLimb(bones.upperarmr,bones.lowerarmr,bones.handr,
-                target.clone().sub(palm).multiplyScalar(reach),v(.45,-1,.15).applyQuaternion(body.quaternion));
+                delta.subVectors(target,palm).multiplyScalar(reach),pole.set(.45,-1,.15).applyQuaternion(body.quaternion));
             hand.point(palm);
             if(feeding&&!act.accepted){
                 if(!act.propObj){
@@ -65,9 +76,9 @@ function createCompanionInteraction({person,acts,collision,message}){
                 treat.scale.setScalar(reach);
                 treat.position.copy(palm);treat.position.y+=.026;
             }
-            if(!depart&&!act.accepted&&t>=.96&&palm.distanceTo(target)<.11){
+            if(!depart&&!act.accepted&&t>=.96&&palm.distanceTo(target)<(tracked?.045:.11)){
                 if(!clear(p,animal)){acts.cancel();return false;}
-                act.accepted=true;
+                act.accepted=true;act.acceptedAt=t;
                 if(act.propObj)act.propObj.visible=false;
                 accept();
             }

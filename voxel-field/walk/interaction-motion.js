@@ -111,6 +111,35 @@ function poseLedgeStep(actor,dt,phase){
     j.upperarml.rotateX(.17*weight);
 }
 
+// Короткая передышка на корточках после остановки. Движение и любое
+// другое действие сразу получают управление. Энергией ведает mood.js.
+function createFatigueRest(actor){
+    const smooth=THREE.MathUtils.smoothstep;
+    const knee=new THREE.Vector3(),hand=new THREE.Vector3(),pole=new THREE.Vector3();
+    let time=0;
+    function update(dt,energy,free){
+        if(!free||!Number.isFinite(energy)||energy>3){time=0;return false;}
+        time+=dt;
+        if(time<=1.5)return false;
+        const weight=smooth(time,1.5,3.25);
+        actor.life?.rest(smooth(time,2.75,3.85));
+        actor.play('harvest',24,dt,.34*weight,true);
+        const j=actor.joints,brace=smooth(time,1.95,3.15);
+        for(const side of ['l','r']){
+            // Обе стопы остаются в позиции клипа. Ладони ложатся на колени.
+            const grip=actor.grip[side];
+            grip.relax(.24,brace);
+            j['shin'+side].getWorldPosition(knee);
+            knee.y+=actor.height*.038;
+            grip.point(hand);
+            pole.set(side==='r'?.6:-.6,-.75,.42).applyQuaternion(actor.body.quaternion);
+            fitLimb(j['upperarm'+side],j['lowerarm'+side],j['hand'+side],knee.sub(hand).multiplyScalar(brace),pole);
+        }
+        return true;
+    }
+    return {update};
+}
+
 // Limit the selection crystal to 6.8% of the view. Once the resident
 // fills the frame, let close-ups show only the face and hairstyle.
 function residentMarkerScale(position,camera,height){

@@ -129,7 +129,7 @@ async function loadForestActor(type, height, model=type, look=null) {
     scene.position.y=-box.min.y*scale;
     scene.rotation.y=Math.PI;
     if(detail)detail.then(data=>ResidentLOD.attach(scene,joints.hips||scene,height,data));
-    const contactBones=type==='resident'?['hips','thighl','shinl','footl','thighr','shinr','footr','upperarmr','lowerarmr','handr','upperarml','lowerarml','handl','spine','chest','neck','head'].filter(n=>joints[n]).map(n=>({
+    const contactBones=type==='resident'?['hips','thighl','shinl','footl','thighr','shinr','footr','upperarmr','lowerarmr','handr','upperarml','lowerarml','handl','spine','chest','neck','head','hem00'].filter(n=>joints[n]).map(n=>({
         bone:joints[n],position:new THREE.Vector3(),rotation:new THREE.Quaternion()
     })):[];
     let restoreContacts=false;
@@ -154,10 +154,18 @@ async function loadForestActor(type, height, model=type, look=null) {
     }
     let grip;
     const getGrip=()=>grip??=residentGrip(joints,restArms);
-    return {body,joints,life,height,model,plantFeet,expression,
+    // Capture once before the first clip. Shoe height and ankle orientation also
+    // remain valid for a network guest who switches vehicles in mid-stride.
+    const rideFeet=type==='resident'?['l','r'].map(side=>{
+        const foot=joints['foot'+side],knee=joints['shin'+side],hip=joints['thigh'+side];
+        const p=foot.getWorldPosition(new THREE.Vector3()),k=knee.getWorldPosition(new THREE.Vector3());
+        return {neutral:foot.getWorldQuaternion(new THREE.Quaternion()).premultiply(body.quaternion.clone().invert()),
+            length:k.distanceTo(p)+k.distanceTo(hip.getWorldPosition(new THREE.Vector3())),sole:p.y-body.position.y};
+    }):null;
+    return {body,joints,life,height,model,plantFeet,expression,rideFeet,
         get stridePhase(){return running.time/running.getClip().duration;},
         get strideFrequency(){return running.timeScale/running.getClip().duration;},
-        get grip(){return getGrip();},morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false){
+        get grip(){return getGrip();},morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false,entryPhase,allowGesture=!keepPose){
         plantFeet?.restore();
         grip?.restore();
         if(restoreContacts)for(const b of contactBones){
@@ -167,7 +175,7 @@ async function loadForestActor(type, height, model=type, look=null) {
         // Неизвестное действие (клипа ещё нет) показываем стойкой, а не ломаем игру.
         if(!actions.get(clips[name]))name='idle';
         if(gesture){
-            if(name!=='idle')gesture=null;
+            if(name!=='idle'||life?.riding||!allowGesture)gesture=null;
             else if((gesture.left-=dt)<=0)gesture=null;
             else name=gesture.name;
         }
@@ -195,6 +203,9 @@ async function loadForestActor(type, height, model=type, look=null) {
         // Ровно 2,5 цикла в секунду при 15 Гц дают одни и те же 6 фаз.
         // В зависимости от старта между кадрами может пропадать весь полёт.
         const limit=elina&&(name==='walk'||name==='run')?(name==='run'?2.45:1.86)*action.getClip().duration:2.6;
+        // Вход в шаг выбирает свободную ногу один раз. Дальше микшер
+        // сам движет клип и при смене темпа синхронизирует ходьбу с бегом.
+        if(entryPhase!==undefined)action.time=entryPhase*action.getClip().duration;
         action.timeScale=Math.max(.02,Math.min(limit,rate/24));
         if(progress!==undefined){action.timeScale=0;action.time=Math.min(.999999,progress)*action.getClip().duration;}
         // Веса: экспоненциально к цели, за время fade проходит ~95% пути.
@@ -557,14 +568,15 @@ function createResidentGait(actor,physics){
         elina:{stride:1,sway:1.08}
     })[model]||{stride:1,sway:1};
     let tired=0,softness=0,pivot=null,pivotTime=0,planted=false;
+    let leadSide=0,pivotDest=0;
     const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
     const stopTime=.34,settleStep=.18;
     let running=false,walking=false,active=false,yaw=0,speed=0,bank=0,lean=0,fall=0,landing=0;
     let release=0,phase=0,runMix=0,stopping=0,look=0,grade=0,distance=0;
     let torsoPitch=0,turnRate=0,lastX=0,lastZ=0;
     function releaseFeet(){
-        for(const leg of legs){leg.locked=leg.leaving=leg.prepared=false;leg.correction.set(0,0,0);leg.twist=leg.lift=0;}
-        stopping=0;pivot=null;planted=false;
+        for(const leg of legs){leg.locked=leg.leaving=leg.prepared=leg.starting=false;leg.correction.set(0,0,0);leg.twist=leg.lift=0;}
+        stopping=leadSide=0;pivot=null;planted=false;
     }
     function reset(){
         release=tired=softness=torsoPitch=turnRate=0;
@@ -582,6 +594,7 @@ function createResidentGait(actor,physics){
         let heading=angle;
         if(walking){
             if(t<=stance){
+                leg.starting=false;
                 if(!leg.locked){
                     if(!leg.prepared||Math.hypot(target.x-anchor.x,target.z-anchor.z)>length*.11){
                         anchor.copy(target);leg.anchorYaw=angle;
@@ -605,7 +618,12 @@ function createResidentGait(actor,physics){
                 if(leg.locked){leg.leaving=true;leg.locked=false;}
                 heading+=leg.twist*keep;
                 target.addScaledVector(correction,keep);
-                if(leg.leaving){
+                if(leg.starting){
+                    // Из стойки начинаем с подъёма на месте, без замаха назад.
+                    const plant=1-step(swing,.46,.86);
+                    heading+=wrap(leg.idleYaw-heading)*plant;
+                    target.lerp(anchor,plant);
+                }else if(leg.leaving){
                     // У короткой ноги носок ещё касается земли в начале маха.
                     // На бегу он поднимается быстрее, но опора не исчезает мгновенно.
                     const plant=child?1-step(swing,.10-.06*runMix,.19-.10*runMix):1-step(swing,.035,.18);
@@ -615,7 +633,7 @@ function createResidentGait(actor,physics){
                 }
             }
         }else{
-            leg.locked=leg.leaving=leg.prepared=false;leg.twist=0;correction.set(0,0,0);
+            leg.locked=leg.leaving=leg.prepared=leg.starting=false;leg.twist=0;correction.set(0,0,0);
             if(stopping>0){
                 // Сначала снимаем вес, затем переносим и разворачиваем ботинок.
                 // До этого даже неподвижная опора сразу принимала угол таза.
@@ -681,14 +699,17 @@ function createResidentGait(actor,physics){
             if(Math.max(Math.abs(l),Math.abs(r))<.13)return;
             pivot=legs[Math.abs(l)===Math.abs(r)?(l>0?0:1):Math.abs(l)>Math.abs(r)?0:1];
             pivotTime=0;
+            pivotDest=angle;
         }
-        pivotTime=Math.min(1,pivotTime+dt/.17);
-        if(pivotTime===1){pivot.idleYaw=angle;pivot=null;}
+        pivotTime=Math.min(1,pivotTime+dt/.14);
+        // На последних кадрах пятка уже почти касается земли. Дальнейший
+        // поворот переносим на следующий шаг, сохраняя опору второй ноги.
+        if(pivotTime<.74)pivotDest=angle;
+        if(pivotTime===1){pivot.idleYaw=pivotDest;pivot=null;}
     }
     function pivotFoot(leg,angle){
-        const turn=wrap(angle-leg.idleYaw);
         const u=leg===pivot?pivotTime:0;
-        const heading=angle-clamp(turn,-1,1)*(1-step(u,0,1));
+        const heading=leg.idleYaw+wrap(pivotDest-leg.idleYaw)*step(u,.22,.78);
         const c=Math.cos(heading),s=Math.sin(heading);
         leg.target.x=body.position.x+leg.rest.x*c+leg.rest.z*s;
         leg.target.z=body.position.z-leg.rest.x*s+leg.rest.z*c;
@@ -775,7 +796,10 @@ function createResidentGait(actor,physics){
                 leg.anchor.copy(target);leg.anchorYaw=heading;leg.prepared=true;
             }
         }
-        if(planted)heading=pivotFoot(leg,angle);
+        if(planted){
+            heading=pivotFoot(leg,angle);
+            leg.anchor.copy(target);leg.anchorYaw=heading;
+        }
         groundFoot(leg,heading,t,stance,swing,arch,effort);
     }
     function update(dt,measured,params){
@@ -824,7 +848,19 @@ function createResidentGait(actor,physics){
         const frequency=clamp(Math.max(pace/stride,turnRate*.8),running?1.32:.79,(running?2.35:1.8)/Math.sqrt(size));
         const rate=walking?24*actor.duration(name)*frequency:24;
         const stairPhase=stairs?((tread.index%2+u)*.5)%1:undefined;
-        const travel=actor.play(name,rate,dt,stairPhase,true);
+        // Сторона схода сохраняется, пока игрок выбирает направление.
+        // Стартуем из середины опоры, иначе первые кадры клипа отбрасывают
+        // стопу на длину полушага вперёд. На ступенях фазу задаёт проступь.
+        if(params?.supportSide)leadSide=params.supportSide;
+        let entryPhase;
+        if(walking&&!moved&&!stairs&&!physics.falling&&planted){
+            const support=pivot?legs[+(pivot===legs[0])]:legs[+(leadSide>0)];
+            entryPhase=.16+support.offset;
+            support.locked=true;
+            for(const leg of legs)leg.starting=leg!==support;
+        }
+        if(walking)leadSide=0;
+        const travel=actor.play(name,rate,dt,stairPhase,true,entryPhase,true);
         if(walking){
             phase=actor.stridePhase;
             // У стены или при переходе с ходьбы на бег мгновенная скорость
@@ -937,6 +973,31 @@ function createResidentGait(actor,physics){
     return {update,reset};
 }
 
+// Клипы работы уже наклоняют корпус. Доворачиваем только шею и голову
+// на оставшийся угол к предмету, не сдвигая плечи после расчёта хвата.
+const aimWorkHead=(()=>{
+    const from=new THREE.Vector3(),aim=new THREE.Vector3(),axis=new THREE.Vector3();
+    const parent=new THREE.Quaternion(),delta=new THREE.Quaternion();
+    function turn(bone,angle){
+        bone.parent.getWorldQuaternion(parent).invert();
+        from.copy(axis).applyQuaternion(parent);
+        bone.quaternion.premultiply(delta.setFromAxisAngle(from,angle));
+    }
+    return (actor,target,weight=1)=>{
+        if(weight<=0)return;
+        const {head,neck}=actor.joints;
+        head.getWorldPosition(aim).sub(target).negate();
+        if(aim.lengthSq()<.001)return;
+        from.set(0,0,1).applyQuaternion(head.getWorldQuaternion(parent));
+        axis.crossVectors(from,aim);
+        if(axis.lengthSq()<1e-9)return;
+        const angle=Math.min(1.03,from.angleTo(aim))*weight;
+        axis.normalize();
+        turn(neck,angle*.42);
+        turn(head,angle*.58);
+    };
+})();
+
 // Lower pelvis limit (metres at 1.76 m) and extra torso pitch (radians)
 // compensate for the different bend already baked into each planting clip.
 const gardenStance={
@@ -984,6 +1045,13 @@ function fitGardenContacts(actor,job,t,ground){
         // nearly meets the hip. Give each knee its own outward bend plane.
         const pole=crouch?forward.clone().addScaledVector(side,(i?1:-1)*.54*squat):null;
         fitLimb(joints['thigh'+s],joints['shin'+s],foot,soles[i].sub(p),pole);
+    }
+    if(stance&&Number.isFinite(job.x)&&Number.isFinite(job.z)){
+        const h=job.contactHeight??(typeof gardenFruitHeight==='function'?gardenFruitHeight(job):0);
+        // Поднимаем голову вслед за лопатой. При развороте черенка возле
+        // лица его положение уже зависит от свободного места у подбородка.
+        const lift=job.kind==='dig'?THREE.MathUtils.smoothstep(t,.49,.61):0;
+        aimWorkHead(actor,v().set(job.x,ground(job.x,job.z)+h+.05,job.z),stance*(1-lift));
     }
     // During the grip the fingers meet the crown. The terrain correction fades
     // as the harvested plant comes up towards the chest.
