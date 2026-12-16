@@ -1,0 +1,53 @@
+#account-access{
+    margin:auto;padding:0;width:min(430px,94vw);max-width:var(--hud-width,94vw);
+    max-height:92vh;max-height:min(92dvh,780px);overflow:hidden;
+    color:var(--ui-ink,#203f35);background:var(--ui-paper,#fffaf0);
+    border:1px solid #ede3cf;border-radius:25px;box-shadow:0 15px 70px #102d3461;
+    font:750 16px/1.32 var(--ui-font,system-ui);overscroll-behavior:contain
+}
+#account-access[open]{display:flex;flex-direction:column}
+#account-access::backdrop{background:#092b26a8}
+#account-access :is(header,.aa-option,.aa-player,.aa-check,.aa-row){display:flex;align-items:center;gap:10px}
+#account-access header{flex:none;padding:12px 14px 9px;position:static;box-shadow:none;background:none}
+#account-access h2{flex:1;min-width:0;overflow-wrap:anywhere;outline:none;font:900 22px/1.15 var(--ui-font,system-ui);margin:0}
+#account-access :is(.aa-body,form){display:flex;flex-direction:column;gap:12px}
+#account-access .aa-body{min-height:0;overflow:auto;overscroll-behavior:contain;padding:5px 16px 19px;scrollbar-width:thin}
+#account-access .aa-body>*{flex:none}
+#account-access button{
+    min-height:48px;padding:12px;min-width:0;font:inherit;color:inherit;cursor:pointer;
+    background:var(--toy-card,#fffdf6);border:var(--toy-border,1px solid #ddd5bf);
+    box-shadow:var(--toy-inset,0 2px #e2d9c1);border-radius:16px;overflow-wrap:anywhere
+}
+#account-access header button{width:44px;height:44px;min-height:44px;border:0;border-radius:50%;font:750 24px system-ui;padding:0;background:#f1eada;box-shadow:none}
+#account-access header button:first-child{font-size:32px}
+#account-access button:enabled:active{transform:translateY(1px)}
+#account-access button:focus-visible,#account-access input:focus-visible{outline:3px solid #208662;outline-offset:-2px}
+#account-access button.aa-primary{background:linear-gradient(#278365,#14614e);box-shadow:0 3px #144a37;border:0;color:#fff}
+#account-access button.aa-danger{background:#a83a30;box-shadow:0 3px #792b27}
+#account-access[aria-busy=true] .aa-body{opacity:.65;cursor:wait}
+#account-access .aa-option{text-align:left;gap:12px}
+#account-access .aa-option>span:first-of-type{flex:1}
+#account-access .aa-arrow{color:#347956;font:700 30px/1 system-ui}
+#account-access img{width:55px;height:55px;object-fit:contain;filter:var(--toy-lift);align-self:center}
+#account-access .aa-player{background:#e8f1de;border-radius:16px;padding:9px 14px;font-size:18px;overflow-wrap:anywhere}
+#account-access .aa-row{justify-content:space-between;font-size:14px;font-weight:580;padding-inline:3px}
+#account-access .aa-row strong{text-align:right}
+#account-access :is(.aa-info,.aa-error,.aa-help,small){display:block;font-size:15px;line-height:1.35;font-weight:600;overflow-wrap:anywhere;margin:0}
+#account-access :is(.aa-help,small){color:#4b5f50}
+#account-access small{margin-top:3px;font-size:14px}
+#account-access :is(.aa-info,.aa-error){padding:10px 12px;border-radius:14px;background:#e3efdc;color:#255138}
+#account-access .aa-error{background:#fce6df;color:#8d2b21}
+#account-access .aa-field{display:grid;gap:5px;font-size:15px}
+#account-access input:not([type=checkbox]){box-sizing:border-box;background:white;width:100%;min-width:0;min-height:48px;border:1px solid #c9cfbf;color:#223c32;border-radius:14px;padding:9px 11px;font:500 16px system-ui}
+#account-access .aa-check{min-height:44px;font-size:15px;cursor:pointer}
+#account-access input[type=checkbox]{width:24px;height:24px;flex:none;accent-color:#206649}
+#account-access code{display:block;padding:15px 4px;background:#f8edca;border-radius:15px;font:700 clamp(16px,4.5vw,23px) monospace;text-align:center}
+#account-access :is(input,code){-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important}
+#account-access [hidden],#account-access :is(.aa-info,.aa-error):empty{display:none!important}
+@media (max-height:510px),(max-width:360px){
+    #account-access header{padding:6px 10px}
+    #account-access h2{font-size:19px}
+    #account-access .aa-body{padding:4px 12px 14px}
+    #account-access :is(.aa-body,form){gap:9px}
+    #account-access img{width:42px;height:42px}
+}

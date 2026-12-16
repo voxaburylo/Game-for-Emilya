@@ -1,0 +1,3 @@
+# Recovery begins before sign-in. All private actions verify the user's JWT in account-access.
+[functions.account-access]
+verify_jwt = false
