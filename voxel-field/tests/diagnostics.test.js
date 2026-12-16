@@ -20,12 +20,12 @@ function run(){
     const read=()=>{listeners.pagehide();return JSON.parse(data.get('walk.perf.v1')||'[]');};
     return {frame,read,nodes,sent,ctx,listeners,data,perf};
 }
-test('Долгий кадр связан с предыдущей загрузкой мира. По умолчанию без отправки',()=>{
+test('Долгий кадр связан с предыдущей загрузкой мира. По умолчанию с отправкой',()=>{
     const {frame,read,sent}=run();
     frame(16,550);frame(600);
     const [s]=read();
     assert.equal(s.ms[4],550);assert.equal(s.ms[9],42);assert.equal(s.slow,1);assert.equal(s.gap,600);
-    assert.equal(sent.length,0);
+    assert.equal(sent.length,1);
 });
 test('Фоновая пауза, ограничение истории и удаление',()=>{
     const {frame,read,nodes,listeners,ctx}=run();
@@ -35,9 +35,9 @@ test('Фоновая пауза, ограничение истории и уда
     assert.equal(read().length,16);
     nodes['perf-delete'].onclick();assert.equal(read().length,0);
 });
-test('Отправка только с согласия. Без текста, адресов, cookies и повтора старых записей',()=>{
+test('Настройка отправки. Без текста, адресов, cookies и повтора старых записей',()=>{
     const {frame,sent,ctx,listeners,perf,data}=run();
-    frame(10);frame(600);
+    data.set('walk.perf.send.v1','no');frame(10);frame(600);assert.equal(sent.length,0);
     data.set('walk.perf.send.v1','yes');
     listeners.error({target:ctx.window,filename:'https://private/earth.js?token=abc',message:'private',lineno:119});
     frame(700);
@@ -57,4 +57,19 @@ test('Сервер принимает только техническую схе
     assert.equal(send({...s,quality:'arbitrary message'}),400);
     assert.equal(send({...s,ms:[null]}),400);
     assert.equal(send(s,{...headers,origin:'https://other.test'}),403);
+});
+test('Новый профиль включает сводки, сохранённое отключение действует после перезапуска',()=>{
+    const {ctx,frame,nodes,data,sent}=run();
+    nodes['perf-dialog'].showModal=()=>{};
+    nodes['perf-open'].onclick();
+    assert.equal(nodes['perf-share'].checked,true);
+    nodes['perf-share'].checked=false;
+    nodes['perf-share'].onchange();
+    assert.equal(data.get('walk.perf.send.v1'),'no');
+    vm.runInNewContext(code,ctx);
+    nodes['perf-open'].onclick();
+    assert.equal(nodes['perf-share'].checked,false);
+    ctx.window.walkDiagnostics.loss();
+    frame(16);frame(800);
+    assert.equal(sent.length,0);
 });
