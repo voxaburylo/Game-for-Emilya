@@ -39,3 +39,20 @@ test('Старый город обновляется один раз, измен
     old.items.push({id:'owner',t:'bench',x:112,z:20});
     assert.ok(!p.setLayout(old).items.some(urban));
 });
+test('Each parked car matches a textured GLB at street scale and rests on the asphalt',()=>{
+    const {plan:p}=load(),models=new Set();
+    for(const slot of p.layout.items.flatMap(p.parking).filter(s=>s.occupied)){
+        assert.ok(slot.model);
+        models.add(slot.model);
+        const bytes=require('node:fs').readFileSync(__dirname+'/../walk/city/cars/'+slot.model+'.glb');
+        const doc=JSON.parse(bytes.subarray(20,20+bytes.readUInt32LE(12)));
+        assert.ok(doc.images.length>=2);
+        const parts=doc.meshes[0].primitives.map(m=>doc.accessors[m.attributes.POSITION]);
+        assert.ok(Math.abs(Math.min(...parts.map(a=>a.min[1])))<.001);
+        for(const [axis,half] of [[0,slot.hw],[2,slot.hd]]){
+            assert.ok(Math.abs(Math.max(...parts.map(a=>a.max[axis]))-half)<.01);
+            assert.ok(Math.abs(Math.min(...parts.map(a=>a.min[axis]))+half)<.01);
+        }
+    }
+    assert.equal(models.size,3);
+});

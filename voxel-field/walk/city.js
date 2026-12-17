@@ -545,7 +545,9 @@ const cityPlan=(()=>{
         const count=Math.floor(o.w/2.58);
         return Array.from({length:count},(_,i)=>{
             const offset=(i+.5-count/2)*o.w/count,[dx,dz]=rot(offset,0,o.r);
-            return {x:o.x+dx,z:o.z+dz,offset,rot:o.r,hw:.92,hd:2.08,occupied:i!==1};
+            const model=o.id==='urban-east'||i===2?'Hybrid':i===3?'suv':'hatchback';
+            const [hw,hd]=model==='Hybrid'?[.972,2.23]:model==='suv'?[1.12,2.16]:[1.025,1.915];
+            return {x:o.x+dx,z:o.z+dz,offset,rot:o.r,hw,hd,model,occupied:i!==1};
         });
     }
     function extendPark(l){
@@ -1551,52 +1553,44 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         g.userData.cityItem=o.id;
         return {obj:g};
     }
-    // A single coloured mesh per lot, including markings, wheel stops and parked cars.
+    // Load only on approach. An unloaded car has no invisible collision box.
+    const carAssets=new Map();
+    function showCars(entry){
+        for(const slot of entry.slots){
+            if(!carAssets.has(slot.model)){
+                carAssets.set(slot.model,new Promise(resolve=>{
+                    gltf.load('city/cars/'+slot.model+'.glb',asset=>{
+                        asset.scene.traverse(m=>{
+                            if(!m.isMesh)return;
+                            m.userData.sharedGeo=true;
+                            shared.add(m.material);
+                            m.castShadow=!m.material.transparent;
+                            m.receiveShadow=true;
+                        });
+                        resolve(asset.scene);
+                    },undefined,()=>{carAssets.delete(slot.model);resolve(null);});
+                }));
+            }
+            carAssets.get(slot.model).then(source=>{
+                if(!source||built.get(entry.obj.userData.cityItem)!==entry)return;
+                const car=source.clone();
+                car.position.set(slot.x,ground(slot.x,slot.z)+P.areaKinds.asphalt.lift,slot.z);
+                car.rotation.y=slot.rot+(slot.offset>0?Math.PI:0);
+                entry.obj.add(car);
+                entry.cars.push(slot);
+                obstacles.push(slot);
+            });
+        }
+    }
     function parkingDetail(g,o,slots){
-        const b=details.batch(),dark=0x212632,metal=0xbac5ca,glass=0x324b59;
+        const b=details.batch();
         const step=o.w/slots.length;
         // Flush concrete apron between the kerb and the asphalt edge.
         b.box(0x99958a,0,-.018,o.d/2+.18,o.w,.044,.4);
         for(let i=0;i<=slots.length;i++)b.box(0xeee9ce,i*step-o.w/2,.012,0,.075,.018,o.d-.24);
-        for(const [i,slot] of slots.entries()){
+        for(const slot of slots){
             const X=slot.offset;
             b.box(0xc1b9a6,X,.085,-2.32,1.62,.17,.18);
-            if(!slot.occupied)continue;
-            const paint=[o.id==='urban-east'?0x467899:0x9a3334,0,0xede5cc,0x245967][i];
-            // Octagonal sections narrow towards the cabin and round the corners of the bumpers.
-            function ring(w,y,back,front){
-                return [[-w+.16,back],[w-.16,back],[w,back+.2],[w,front-.2],[w-.16,front],[-w+.16,front],[-w,front-.2],[-w,back+.2]].map(([x,z])=>[X+x,y,z]);
-            }
-            let rim=ring(.78,.21,-1.94,1.94);
-            function layer(color,...args){
-                const next=ring(...args);
-                for(let j=0;j<8;j++){
-                    const k=(j+1)%8;
-                    b.face(color,rim[j],next[j],next[k],rim[k]);
-                }
-                rim=next;
-            }
-            layer(dark,.85,.33,-2.02,2.02);
-            layer(paint,.87,.69,-2.02,2.02);
-            layer(paint,.82,.86,-1.86,1.83);
-            layer(paint,.8,.91,-1.61,1.09);
-            layer(glass,.68,1.43,i===3?-1.36:-1.13,.47);
-            layer(paint,.63,1.51,-1.06,.4);
-            for(let j=0;j<8;j++)b.face(paint,[X,1.53,-.3],rim[(j+1)%8],rim[j]);
-            for(const side of [-1,1]){
-                for(const z of [-1.31,1.3]){
-                    b.can(0x191e23,X+side*.82,.325,z,.33,.19,.33,0,0,Math.PI/2);
-                    b.can(metal,X+side*.92,.325,z,.204,.02,.204,0,0,Math.PI/2);
-                    b.can(dark,X+side*.94,.325,z,.09,.02,.09,0,0,Math.PI/2);
-                }
-                b.box(dark,X+side*.75,1.17,-.33,.05,.57,.085,0,0,side*.22);
-                b.box(paint,X+side*.91,1.01,.8,.22,.11,.17);
-                b.box(0xffedbc,X+side*.55,.64,2,.31,.13,.07);
-                b.box(0xb52125,X+side*.55,.62,-2,.33,.16,.07);
-                for(const z of [-.97,.04])b.box(metal,X+side*.85,.78,z,.04,.042,.16);
-            }
-            b.box(dark,X,.49,2.02,.81,.21,.03);
-            b.box(metal,X,.44,2.04,.44,.1,.018);
         }
         const mesh=b.finish(g);
         mesh.matrixAutoUpdate=true;mesh.castShadow=true;
@@ -1640,7 +1634,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const slots=P.parking(o);
         if(slots.length)parkingDetail(g,o,slots);
         g.userData.cityItem=o.id;
-        return {obj:g};
+        return {obj:g,slots:slots.filter(s=>s.occupied),cars:[]};
     }
 
     // ---------- small things: drawn as instances, one draw call per part however many ----------
@@ -1805,7 +1799,16 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             sun.shadow.updateMatrices(sun);
             shadow=sun.shadow.getFrustum();
         }
-        for(const entry of built.values())entry.select?.(showAll?null:frustum,wallMask,shadow);
+        for(const entry of built.values()){
+            if(gltf&&entry.slots?.length&&!entry.requested){
+                const s=entry.slots[0];
+                if(showAll||Math.hypot(camera.position.x-s.x,camera.position.z-s.z)<(scene.fog?.far??100)+35){
+                    entry.requested=true;
+                    showCars(entry);
+                }
+            }
+            entry.select?.(showAll?null:frustum,wallMask,shadow);
+        }
     }
     function dispose(obj){
         obj.parent?.remove(obj);
@@ -1872,7 +1875,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         // Solid things for collision.js.
         obstacles=[];
         for(const o of items){
-            if(o.t==="area")for(const car of P.parking(o))if(car.occupied)obstacles.push(car);
+            if(o.t==="area")obstacles.push(...built.get(o.id).cars);
             const K=smallKinds[o.t];
             if(K?.solid){const s=K.solid;obstacles.push(s.r?{x:o.x,z:o.z,r:s.r}:{x:o.x,z:o.z,hw:s.hw,hd:s.hd,rot:o.r});}
             else if(o.t==='building'&&built.get(o.id).door?.room)obstacles.push(...built.get(o.id).door.room.plan.obstacles);
