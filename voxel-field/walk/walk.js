@@ -890,6 +890,8 @@ async function play() {
     sun.position.set(-40,70,22); scene.add(sun); scene.add(sun.target);
     sun.castShadow=renderer.shadowMap.enabled;
     sun.shadow.mapSize.set(2048,2048);
+    // «Ультра» на ПК: мягкие тени в углах и под мебелью (hd-render.js, библиотека N8AO).
+    const hd=createHdRender(THREE,renderer,scene,camera,{mobile,sun});
     const shadowReach=28;
     Object.assign(sun.shadow.camera,{left:-shadowReach,right:shadowReach,top:shadowReach,bottom:-shadowReach,near:1,far:170});
     sun.shadow.camera.updateProjectionMatrix();
@@ -2851,7 +2853,8 @@ ${groundDetailShader('terrainPoint.y','turf')}
         if(!worldPaused){
             try{
                 landscape.begin(camera);
-                renderer.render(scene,camera);
+                hd.set(graphics.mode);
+                if(hd.active)hd.render();else renderer.render(scene,camera);
             }finally{landscape.end();}
         }
         perf?.part(8);
