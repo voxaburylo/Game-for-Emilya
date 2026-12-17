@@ -64,16 +64,18 @@ function carRig(T,c){
     beam.visible=false;mesh.add(beam,beam.target);
     return {wheels,door,beam,lamps};
 }
-function createStreetCars(T,{tyres,city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit,blocked,reset}){
+function createStreetCars(T,{tyres,smash,city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit,blocked,reset}){
     let car=null,near=null,phase=0,exit=null,inside=false,lights=false,time=0,clock=0,info='',until=0;
     let panel;
     // Настоящая физика (car-physics.js на cannon-es). Пока движок грузится — простая езда carStep.
-    let physics=null,physicsLoading=null,rutClock=0;
+    let physics=null,physicsLoading=null,rutClock=0,shake=0,bang=0,bangId=0;
     function loadPhysics(){
         if(physics||physicsLoading||typeof createCarPhysics!=='function')return;
         physicsLoading=import('./vendor/cannon-es.min.js').then(C=>{
             physics=createCarPhysics(C,{ground,collision,
                 soft:(x,z)=>earth.wheelSoftness?.(x,z)||0,
+                smash,
+                sink:(x,z)=>typeof bogDepth==='function'?bogDepth(x,z,ground(x,z)):0,
                 ok:(x,z)=>Math.max(Math.abs(x),Math.abs(z))<limit-1&&ground(x,z)>=riverLevel-.04});
         }).catch(e=>console.warn('машина: физика не загрузилась',e));
     }
@@ -223,6 +225,12 @@ function createStreetCars(T,{tyres,city,earth,resident,collision,ground,floor,ri
                 w.pivot.rotation.x+=sign*(distance/w.radius+(driven&&s.sliding?Math.sign(gas)*c.slip*14*dt:0));
             }
             tracks(q,dt,gas,distance);
+            // Удар: камера вздрагивает, телефон коротко вибрирует, слышен стук.
+            if(c.hit){
+                shake=Math.max(shake,Math.min(1,(c.hit-1)/6));bang=c.hit;bangId++;
+                try{navigator.vibrate?.(c.hit>4?70:30);}catch{}
+                c.hit=0;
+            }
         }else{
             m.position.set(c.x,ground(c.x,c.z)+.025,c.z);
             const bank=(height(.8,0)-height(-.8,0))/1.6;
@@ -268,6 +276,11 @@ function createStreetCars(T,{tyres,city,earth,resident,collision,ground,floor,ri
         const cab=inside&&phase===1,eye=carPoint(car,cab?.36:0,cab?.1:-6.8),aim=carPoint(car,0,cab?10:1.4);
         car.mesh.visible=!cab;
         camera.position.set(eye.x,Math.max(ground(eye.x,eye.z)+.5,car.mesh.position.y+(cab?(car.model==='suv'?1.52:1.19):3.9)),eye.z);
+        if(shake>.01){
+            const k=shake*(cab?.06:.18);
+            camera.position.x+=(Math.random()-.5)*k;camera.position.y+=(Math.random()-.5)*k;camera.position.z+=(Math.random()-.5)*k;
+            shake*=.86;
+        }
         camera.lookAt(aim.x,ground(aim.x,aim.z)+.65,aim.z);
         if(cab){
             panel??=driverPanel(T,city.root.parent);
@@ -277,7 +290,7 @@ function createStreetCars(T,{tyres,city,earth,resident,collision,ground,floor,ri
             panel.wheel.rotation.z=-car.steer*3;
         }
     }
-    return {update,view:follow,get sound(){return car&&{v:car.v,model:car.model,cab:inside};},get active(){return !!car;},get physics(){return !!physics?.active;}};
+    return {update,view:follow,get sound(){if(!car)return null;return {v:car.v,model:car.model,cab:inside,hit:bang,hitId:bangId,drift:car.drift||0,mud:car.mud||0,slip:car.slip||0};},get active(){return !!car;},get physics(){return !!physics?.active;}};
 }
 function driverPanel(T,scene){
     const group=new T.Group(),wheel=new T.Group();

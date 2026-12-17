@@ -125,11 +125,19 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             previousCar=!!car;
         }
     }
+    let lastHit;
     function vehicle(car){
         const speed=Math.min(1,Math.abs(car?.v||0)/14),cab=car?.cab;
         const pitch=car?.model==='suv'?.77:car?.model==='Hybrid'?.91:1;
         layer('engine','motor',car?(.095+.16*speed)*(cab?.65:1):0,cab?420:1150,0,pitch*(.82+speed*1.74));
         layer('tyres','wind-loop',speed*(cab?.075:.16),550+speed*1400,0,.7+speed);
+        // Занос — шорох/визг шин, грязь — чавканье, удар — глухой стук.
+        layer('skid','wind-loop',car?Math.min(1,Math.max(0,(car.drift||0)-.08)*5)*speed*(cab?.08:.2):0,2600,0,1.9);
+        layer('mud','river-loop',car?Math.min(1,(car.mud||0)*1.2)*Math.min(1,Math.abs(car.v)/3+(car.slip||0))*(cab?.08:.18):0,700,0,.55);
+        if(car&&car.hitId!==lastHit){
+            if(lastHit!==undefined&&car.hit)play('latch',Math.min(.9,.25+car.hit*.09),.42+Math.random()*.08,0,0,1400);
+            lastHit=car.hitId;
+        }
     }
     function start(){
         if(isMuted())return;
