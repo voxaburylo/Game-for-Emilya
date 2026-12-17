@@ -8,10 +8,12 @@ module.exports=function performanceReport(req,res){
     if(req.headers['content-type']!=='application/json'||Number(req.headers['content-length'])>1024)return res.status(400).end();
     const s=req.body;
     if(!s||Object.keys(s).length!==fields.length+2||!fields.every(k=>number(s[k]))||
-        s.v!==42||s.mode>4||s.event>4||s.script>11||s.touch>1||![0,2,4,8,16].includes(s.cores)||
-        !['eco','auto','high','ultra'].includes(s.quality)||!Array.isArray(s.ms)||s.ms.length!==10||
+        s.v!==42||s.mode>7||s.event>4||s.script>13||s.touch>1||![0,2,4,8,16].includes(s.cores)||
+        !(s.mode>=5?s.quality==='fixed':['eco','auto','high','ultra'].includes(s.quality))||!Array.isArray(s.ms)||s.ms.length!==10||
         !s.ms.every(number)||s.slow>s.count||s.p95>500)return res.status(400).end();
     const phase=['simulation','vehicle','city','animation','terrain','grass','camera','people','render','wait'][s.ms.indexOf(Math.max(...s.ms))];
-    console.log('walk-perf',JSON.stringify({...s,phase:s.event?'error':phase}));
+    const receipt=require('node:crypto').randomBytes(4).toString('hex');
+    res.setHeader('X-Walk-Report',receipt);
+    console.log('walk-perf',JSON.stringify({...s,receipt,phase:s.event?'error':phase}));
     return res.status(204).end();
 };

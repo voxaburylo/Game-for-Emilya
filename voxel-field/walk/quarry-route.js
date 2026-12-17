@@ -322,6 +322,7 @@ function quarryRouteScene(T,job,run){
         const yaw=p.yaw+angle,dist=aspect<.85?11.95+angle*Math.max(0,6.7/aspect-10.5):8.73;
         camera.position.set(p.x-Math.sin(yaw)*dist,p.y+5.04+1.48*angle,p.z-Math.cos(yaw)*dist);
         camera.lookAt(p.x+Math.sin(p.yaw)*3,p.y+1.28+angle*.1,p.z+Math.cos(p.yaw)*3-angle*3.4);
+        globalThis.walkDiagnostics?.part(6);
         renderer.render(scene,camera);
     }
     function dispose(){
@@ -405,6 +406,7 @@ function quarryDispatch({T,job,renderer,keys,info,work,store,message}){
         set('haul-action',run.paid?'В карьер':t.weighed?'Разгрузить':'Взвесить');
         find('to-yard').hidden=!!run.paid||run.unloading;
         find('haul-controls').hidden=!!run.paid||run.unloading||ready;
+        globalThis.walkDiagnostics?.part(1);
         view.draw(renderer,dt);
     }
     return {frame,get active(){return !!run;},get choosing(){return routes.open;}};

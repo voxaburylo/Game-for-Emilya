@@ -51,7 +51,8 @@ body:has(dialog[open],#life-menu[open],#goals-panel:not([hidden]),#hero-panel:no
                 sessionStorage.setItem('riverside.quarry.return',location.search);
                 sessionStorage.setItem('riverside.return',JSON.stringify({x:site.x,y:ground(site.x,site.z),z:site.z,r:0}));
             }catch{}
-            modal.close();location.assign('quarry.html?site='+site.id);
+            const local=location.search&&new URLSearchParams(location.search).get('online')==='0';
+            modal.close();location.assign('quarry.html?site='+site.id+(local?'&online=0':''));
         }
         buy.onclick=()=>{
             if(owned||buy.disabled)return;

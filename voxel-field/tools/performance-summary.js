@@ -2,7 +2,7 @@
 // Also accepts exported Vercel JSONL records with a "message" field.
 const fs=require('node:fs');
 const phases=['simulation','vehicle','city','animation','terrain','grass','camera','people','render','wait'];
-const modes=['walk','build','drive','fish','indoors'];
+const modes=['walk','build','drive','fish','indoors','quarry-hand','quarry-jcb','delivery'];
 const groups=new Map();
 function sample(s){
     if(s.v!==42||!Array.isArray(s.ms)||s.ms.length!==10||!s.ms.every(Number.isFinite))return;

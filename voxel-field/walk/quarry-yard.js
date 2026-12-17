@@ -114,7 +114,7 @@ function startQuarry(){
     const keys=new Set(),work=find('work');
     let note='',expires=0;
     canvas.addEventListener('webglcontextlost',e=>{
-        e.preventDefault();earth.save();cue.textContent='Восстанавливаем графику…';
+        e.preventDefault();earth.save();globalThis.walkDiagnostics?.loss();cue.textContent='Восстанавливаем графику…';
     });
     canvas.addEventListener('webglcontextrestored',()=>location.reload());
     const message=s=>{note=s;expires=performance.now()+2000;};
@@ -293,11 +293,16 @@ function startQuarry(){
     addEventListener('pagehide',store);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)store();});
     let last=performance.now(),saveTimer=0;
+    const perf=globalThis.walkDiagnostics;
     function frame(now){
         const dt=clamp((now-last)/1000,.001,.1);last=now;
         if(renderer.getContext().isContextLost())return;
+        perf?.begin(now);
+        perf?.part(0);
         if(dispatch.active){
             dispatch.frame(dt);
+            perf?.part(8);
+            perf?.end(renderer,'fixed',7,false);
             requestAnimationFrame(frame);return;
         }
         if(!hand){
@@ -307,6 +312,7 @@ function startQuarry(){
             if(crossed&&!atGate&&!paused())shift.exit();
             atGate=crossed;
         }
+        perf?.part(1);
         if((saveTimer+=dt)>6){saveTimer=0;if(!store())message('Не вдалося зберегти');}
         hands.group.visible=hand&&!work.open;
         if(hand&&!work.open){
@@ -316,13 +322,18 @@ function startQuarry(){
                 else if(!store())message('Не вдалося зберегти');
             });
         }
-        terrain();shift.update();hud();works.update(dt);
+        perf?.part(3);
+        terrain();perf?.part(4);
+        shift.update();hud();works.update(dt);
         if(!hand)guide(car,fleet.blade);
         if(work.open){panel();frameStation();}
         else if(camera.view?.enabled)camera.clearViewOffset();
         if(!hand&&!work.open)follow(dt);
         sign.visible=work.open||hand||camera.position.z>-19;
+        perf?.part(6);
         renderer.render(scene,camera);
+        perf?.part(8);
+        perf?.end(renderer,'fixed',hand?5:6,false);
         requestAnimationFrame(frame);
     }
     function follow(dt){
