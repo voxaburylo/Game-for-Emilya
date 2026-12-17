@@ -745,6 +745,7 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
     const postMat=new THREE.MeshLambertMaterial({color:0x5a4632});
     for(const x of [-.7,.7]){const post=new THREE.Mesh(new THREE.BoxGeometry(.08,1.95,.08),postMat);post.position.set(x,.97,0);post.castShadow=true;sign.add(post);}
     {const s=side(D.yaw,-3.4),f=fwd(D.yaw,2.2);sign.position.set(D.x+s.x+f.x,ground(D.x+s.x+f.x,D.z+s.z+f.z),D.z+s.z+f.z);sign.rotation.y=D.yaw;}
+    const refreshSign=globalThis.WalkSigns?.anchor?.(sign,ground,earth,postMat);
 
     // ---------- поставить машину на землю (наклон по колёсам) ----------
     // Подвеска: высота и наклон догоняют землю плавно (кочки не дёргают корпус), а при разгоне,
@@ -2268,6 +2269,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     // ---------- каждый кадр ----------
     let grabTold=0,steerIdle=0,steerTold=false,saveClock=0;
     function update(dt,res,input){
+        refreshSign?.();
         resident=res;
         if(approach){
             const a=approach;

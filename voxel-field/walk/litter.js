@@ -119,7 +119,7 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,pickupRoute
     const toWorld=(u,v)=>({x:D.x+u*cs+v*sn,z:D.z-u*sn+v*cs});
     const texLoader=new THREE.TextureLoader();
     function tex(url,rep){const t=texLoader.load(url);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;if(rep)t.repeat.set(rep,rep);return t;}
-    let dumpBuilt=false,gate=toWorld(0,D.d/2+1.2);
+    let refreshSign,dumpBuilt=false,gate=toWorld(0,D.d/2+1.2);
     const solids=[];
     function buildDump(){
         dumpBuilt=true;
@@ -178,7 +178,7 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,pickupRoute
         const board=new THREE.Mesh(new THREE.BoxGeometry(1.7,.85,.05),[wood,wood,wood,wood,new THREE.MeshStandardMaterial({map:st2,roughness:.9}),wood]);
         board.position.y=1.45;sign.add(board);
         for(const s of [-.7,.7]){const p=new THREE.Mesh(new THREE.BoxGeometry(.09,1.6,.09),wood);p.position.set(s,.8,-.04);sign.add(p);}
-        sign.position.set(sw.x,ground(sw.x,sw.z),sw.z);sign.rotation.y=D.r;sign.traverse(o=>{if(o.isMesh)o.castShadow=true;});dump.add(sign);
+        sign.position.set(sw.x,ground(sw.x,sw.z),sw.z);sign.rotation.y=D.r;sign.traverse(o=>{if(o.isMesh)o.castShadow=true;});dump.add(sign);refreshSign=WalkSigns.anchor(sign,ground,earth,wood);
         solids.push({u:-2.6,v:D.d/2+.4,hw:.9,hd:.15});
     }
     if(collision)collision.add((x0,z0,x1,z1,out)=>{
@@ -283,6 +283,7 @@ function createLitter(THREE,scene,{earth,ground,field,city,collision,pickupRoute
     }
     let lastCheck=0,lastNear=0;
     function update(p,dt,busy){
+        refreshSign?.();
         const now=Date.now();
         // Мусор возвращается: раз в 5 секунд проверяем, не пора ли.
         if(now-lastCheck>5000){lastCheck=now;for(const s of spots)if(!s.obj&&present(s))show(s);}

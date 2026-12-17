@@ -942,7 +942,8 @@ async function play() {
     // Пол под ногами: пол дома, настил мостков для рыбалки (fishing-piers.js) или земля.
     let city;
     const levels=cottageLevels(earth);
-    const floor=(x,z)=>earth.foundationAt(x,z)?.deck??levels.landingAt(x,z)?.deck??globalThis.fishingPiers?.deckAt(x,z)??city?.floorAt(x,z)??ground(x,z);
+    const deckAt=(x,z)=>earth.foundationAt(x,z)?.deck??levels.landingAt(x,z)?.deck??globalThis.fishingPiers?.deckAt(x,z)??city?.floorAt(x,z)??-Infinity;
+    const floor=(x,z)=>Math.max(ground(x,z),deckAt(x,z));
     const vertices=[], uvs=[], triangles=[];
     const {cols,rows}=earth;
     // Вершина нужна, если касается хотя бы одной «живой» клетки (иначе высоту не считаем: это долго).
@@ -2469,7 +2470,7 @@ ${bedLight('terrainPoint.y')}
     });
     globalThis.walkCollision=collision;   // для проверки и для других частей игры
     // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
-    const body=createBodyPhysics({floor,steps:()=>furniture.steps?.()||[]});
+    const body=createBodyPhysics({floor:deckAt,terrain:ground,steps:()=>furniture.steps?.()||[]});
     const autos=createStreetCars(THREE,{city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit:field.limit,
         blocked:()=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting,
         reset(){target=null;stopInput();body.reset();acts.clearQueue();garden.cancel();}});

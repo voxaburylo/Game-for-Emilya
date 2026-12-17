@@ -95,3 +95,39 @@ test('Торможение учитывает берег, настил над в
     const pier=ctx.createBodyPhysics({floor:x=>x<0?1.1:1.12,steps:()=>[]});
     assert.equal(pier.canCoast(-.05,0,.01,0,1),true);
 });
+
+test('насыпь сразу поднимает стоящего жителя, даже если старый пол ниже',()=>{
+    let y=0;
+    const body=ctx.createBodyPhysics({floor:()=>0,terrain:()=>y,steps:()=>[]});
+    const p={x:1,y:0,z:1};
+    body.update(p,.016,0);
+    for(y of [.7,3,4]){
+        body.update(p,.016,0);
+        assert.equal(p.y,y);
+    }
+    y=0;body.update(p,.016,0);
+    assert.ok(p.y>0 && p.y<4);
+});
+
+test('у повёрнутого знака обе ножки остаются в грунте при насыпи и выемке',()=>{
+    const THREE=require('../walk/three.min.js');
+    const env={};
+    vm.runInNewContext(fs.readFileSync(require.resolve('../ui/signs.js'),'utf8'),env);
+    const sign=new THREE.Group(),wood=new THREE.MeshBasicMaterial(),earth={terrainRevision:0};
+    sign.rotation.y=Math.PI/2;
+    for(const x of [-.6,.6]){
+        const leg=new THREE.Mesh(new THREE.BoxGeometry(.08,2,.08),wood);
+        leg.position.set(x,1,0);sign.add(leg);
+    }
+    let slope=0;
+    const ground=(x,z)=>3+slope*z;
+    const refresh=env.WalkSigns.anchor(sign,ground,earth,wood);
+    for(slope of [2,-1,0]){
+        earth.terrainRevision++;refresh();
+        assert.ok(Math.abs(sign.position.y-3-Math.abs(slope)*.6)<1e-6);
+        for(const leg of sign.children){
+            const base=leg.localToWorld(new THREE.Vector3(0,-1,0));
+            assert.ok(Math.abs(base.y-ground(base.x,base.z))<1e-6);
+        }
+    }
+});

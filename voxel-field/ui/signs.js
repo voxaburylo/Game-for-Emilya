@@ -54,5 +54,28 @@ globalThis.WalkSigns=(()=>{
         const step=(h-top-14)/rows.length;
         rows.forEach((s,i)=>text(g,s,Math.min(56,step*.72),w/2,top+5+step*(i+.5),w-48));
     }
-    return {board,text};
+    // Keep the board level and extend each post down to its own footing.
+    function anchor(group,ground,earth,postMaterial){
+        const posts=group.children.filter(o=>o.material===postMaterial)
+            .map(o=>({o,h:o.geometry.parameters.height,center:o.position.y}));
+        let local,wild,placed=false;
+        function refresh(){
+            if(placed&&local===earth?.terrainRevision&&wild===earth?.wildRevision)return;
+            placed=true;local=earth?.terrainRevision;wild=earth?.wildRevision;
+            const {x,z}=group.position,c=Math.cos(group.rotation.y),s=Math.sin(group.rotation.y);
+            let top=ground(x,z);
+            for(const post of posts){
+                const p=post.o.position;
+                post.y=ground(x+c*p.x+s*p.z,z-s*p.x+c*p.z);
+                top=Math.max(top,post.y);
+            }
+            group.position.y=top;
+            for(const {o,h,center,y} of posts){
+                o.scale.y=1+(top-y)/h;
+                o.position.y=center-(top-y)/2;
+            }
+        }
+        refresh();return refresh;
+    }
+    return {board,text,anchor};
 })();

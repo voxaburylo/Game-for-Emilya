@@ -551,7 +551,7 @@ function forestEarth(world,{district=false,job=null}={}){
                     const key=change[0],value=change[column];
                     if(target===grades){
                         grades[key]=value;
-                        if(value)graded.add(key);else graded.delete(key);
+                        if(value)graded.add(key);else {graded.delete(key);restoredSoil.add(key);}
                     }else if(value)target.set(key,value);
                     else target.delete(key);
                 }
@@ -1753,7 +1753,7 @@ function forestEarth(world,{district=false,job=null}={}){
             for(const {target,edits,hook} of parts){
                 if(hook){hook(column===2);continue;}
                 for(const change of edits){
-                    if(target===grades){grades[change[0]]=change[column];if(change[column])graded.add(change[0]);else graded.delete(change[0]);}
+                    if(target===grades){grades[change[0]]=change[column];if(change[column])graded.add(change[0]);else {graded.delete(change[0]);restoredSoil.add(change[0]);}}
                     else if(change[column])target.set(change[0],change[column]);else target.delete(change[0]);
                 }
             }

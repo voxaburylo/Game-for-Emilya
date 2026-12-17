@@ -284,9 +284,15 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         return list.every(p=>Array.isArray(p)&&p.length===8&&p.every(Number.isFinite))?list:undefined;
     }
     const pose=new THREE.Object3D();
+    let lastTerrain,lastWild;
     function edgePose(f){
         const alongX=f.axis==='x',x=alongX?f.x:f.x-.5,z=alongX?f.z-.5:f.z;
         pose.position.set(x,ground(x,z)-.02,z);pose.rotation.set(0,alongX?0:Math.PI/2,0);pose.scale.set(1,1,1);pose.updateMatrix();
+        // Share endpoint heights across spans, keeping posts upright.
+        const dx=alongX?.5:0,dz=alongX?0:-.5;
+        const low=ground(x-dx,z-dz),high=ground(x+dx,z+dz);
+        pose.matrix.elements[1]=high-low;
+        pose.matrix.elements[13]=Math.max(pose.position.y,(high+low)/2-.02);
         return pose.matrix;
     }
     function instanced(list,id,material){
@@ -815,6 +821,13 @@ ${Object.entries(fenceStyles).map(([id,st])=>`<button type="button" data-farm="f
     let lastHero=null;
     function update(dt,hero,traffic){
         clock+=dt;lastHero=hero;animateWrecks();
+        if(lastTerrain!==earth.terrainRevision||lastWild!==earth.wildRevision){
+            lastTerrain=earth.terrainRevision;lastWild=earth.wildRevision;
+            for(const mesh of fenceMeshes){
+                mesh.userData.edges.forEach((edge,i)=>mesh.setMatrixAt(i,edgePose(edge)));
+                mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();
+            }
+        }
         let followIndex=0;
         for(const hen of hens)updateHen(hen,dt,hero,hen.state==='follow'?followIndex++:0,traffic);
         if(clock>1){clock=0;updateLaying();if(!panel.hidden)renderPanel();}

@@ -6,7 +6,7 @@
 // body.reach(fromX,fromZ,toX,toZ) — можно ли шагнуть туда как обычно:
 //     'walk' — да; 'climb' — впереди высокий край, надо забираться.
 // body.update(p,dt,moving) — двигает p.y; возвращает состояние для анимации.
-function createBodyPhysics({floor,steps}){
+function createBodyPhysics({floor,steps,terrain}){
     const STEP=.42;          // такую высоту человек перешагивает, не останавливаясь
     const GRAVITY=9.8;
     let vy=0,falling=false,fell=0,recover=0,climb=null,lastX=null,lastZ=null;
@@ -29,7 +29,7 @@ function createBodyPhysics({floor,steps}){
         }
         return best;
     }
-    function support(x,z){return Math.max(floor(x,z),tread(x,z)?.y??-Infinity);}
+    function support(x,z,surface=terrain?.(x,z)??-Infinity){return Math.max(surface,floor(x,z),tread(x,z)?.y??-Infinity);}
 
     // При почти поперечном движении не замедляем человека вдоль площадки.
     function strideLimit(x,z,dx,dz){
@@ -65,17 +65,20 @@ function createBodyPhysics({floor,steps}){
             const fwd=k<.55?0:(k-.55)/.45;                            // потом вперёд
             p.y=climb.y0+(climb.y1-climb.y0)*up;
             p.x=climb.x0+(climb.x1-climb.x0)*fwd;p.z=climb.z0+(climb.z1-climb.z0)*fwd;
+            if(terrain)p.y=Math.max(p.y,terrain(p.x,p.z));
             if(k>=1){p.x=climb.x1;p.z=climb.z1;p.y=support(p.x,p.z);climb=null;}
             lastX=p.x;lastZ=p.z;return state();
         }
-        const ground=support(p.x,p.z);
+        // A deck can stay at its original height when a loader dumps soil over it.
+        const surface=terrain?.(p.x,p.z)??-Infinity;
+        const ground=support(p.x,p.z,surface);
         // На бегу вниз по склону земля уходит быстрее, чем за кадр: это не падение.
         const stair=tread(p.x,p.z)||tread(lastX,lastZ);
         const follow=Math.max(.15+Math.min(.6,(moving||0)*dt*1.6),stair?Math.min(STEP,stair.rise+.015):0);
         if(p.y<ground){
             // Ниже опоры: пологий подъём — сразу, ступенька — плавно за доли секунды.
             const gap=ground-p.y;
-            p.y=gap<follow||gap>1.5?ground:ground-gap*Math.exp(-dt*14);
+            p.y=gap<follow||gap>1.5?ground:Math.max(surface,ground-gap*Math.exp(-dt*14));
             vy=0;if(falling)land();
         }else if(p.y>ground){
             if(!falling&&p.y-ground<follow){p.y=ground;vy=0;}

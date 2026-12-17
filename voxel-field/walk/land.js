@@ -365,6 +365,7 @@ function createLand(THREE,scene,{earth,ground,world,message}){
         const face=new THREE.Mesh(new THREE.PlaneGeometry(1.02,.5),new THREE.MeshStandardMaterial({map:signTexture(lines,color,fg,512,250),roughness:.85}));
         face.position.set(0,1.05,.03);g.add(face);
         const back=face.clone();back.rotation.y=Math.PI;back.position.z=-.03;g.add(back);
+        g.userData.refreshFeet=WalkSigns.anchor(g,ground,earth,mats.post);
         parent.add(g);return g;
     }
     let stakes=null,signs=new THREE.Group(),shopsRoot=new THREE.Group();root.add(signs,shopsRoot);
@@ -385,13 +386,14 @@ function createLand(THREE,scene,{earth,ground,world,message}){
                 let prev=null;
                 for(const [x,z] of pts){
                     if(wet(x,z)||field?.propAt?.(Math.round(x),Math.round(z))){prev=null;continue;}
-                    const y=ground(x,z);posts.push([x,y,z]);
-                    if(prev)ropes.push([prev,[x,y,z]]);prev=[x,y,z];
+                    const post=[x,ground(x,z),z];posts.push(post);
+                    if(prev)ropes.push([prev,post]);
+                    prev=post;
                 }
             }
         }
         const pm=new THREE.InstancedMesh(peg,mats.post,Math.max(1,posts.length));pm.count=posts.length;
-        const rm=new THREE.InstancedMesh(ropeGeo,mats.rope,Math.max(1,ropes.length));rm.count=ropes.length;
+        const rm=new THREE.InstancedMesh(ropeGeo,mats.rope,Math.max(1,4*ropes.length));rm.count=0;
         pm.castShadow=true;stakes.add(pm,rm);
         border={pm,rm,posts,ropes};drawBorder(performance.now());
     }
@@ -410,13 +412,25 @@ function createLand(THREE,scene,{earth,ground,world,message}){
         if(!border)return;
         const {pm,rm,posts,ropes}=border,d=new THREE.Object3D();let moving=false;
         posts.forEach((p,i)=>{const f=postPose(p,t,d);if(f<1&&knocked.has(postKey(p)))moving=true;pm.setMatrixAt(i,d.matrix);});
-        ropes.forEach(([a,b],i)=>{
+        rm.count=0;
+        ropes.forEach(([a,b])=>{
             const down=Math.max(...[a,b].map(p=>{const k=knocked.get(postKey(p));return k?(k.t0?Math.min(1,(t-k.t0)/500):1):0;}));
-            const dx=b[0]-a[0],dy=b[1]-a[1],dz=b[2]-a[2],l=Math.hypot(dx,dy,dz);
-            d.position.set((a[0]+b[0])/2,(a[1]+b[1])/2+.55-.5*down,(a[2]+b[2])/2);
-            d.rotation.set(0,-Math.atan2(dz,dx),Math.atan2(dy,Math.hypot(dx,dz)));d.scale.set(l,1,1);d.updateMatrix();rm.setMatrixAt(i,d.matrix);
+            // Keep the rope taut except where a ridge crosses it between stakes.
+            const lift=.55-.5*down;
+            let x=a[0],y=a[1]+lift,z=a[2];
+            for(let i=1;i<=4;i++){
+                const t=i/4,nx=a[0]+t*(b[0]-a[0]),nz=a[2]+t*(b[2]-a[2]);
+                const line=a[1]+t*(b[1]-a[1])+lift;
+                const ny=i===4?line:Math.max(line,ground(nx,nz)+.025);
+                const dx=nx-x,dy=ny-y,dz=nz-z;
+                d.position.set((x+nx)/2,(y+ny)/2,(z+nz)/2);
+                d.rotation.set(0,-Math.atan2(dz,dx),Math.atan2(dy,Math.hypot(dx,dz)));
+                d.scale.set(Math.hypot(dx,dy,dz),1,1);d.updateMatrix();rm.setMatrixAt(rm.count++,d.matrix);
+                x=nx;y=ny;z=nz;
+            }
         });
         pm.instanceMatrix.needsUpdate=rm.instanceMatrix.needsUpdate=true;
+        pm.computeBoundingSphere();rm.computeBoundingSphere();
         falling=moving;
     }
     function knock(x,z,r,dx,dz,contact){
@@ -733,8 +747,18 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
         setTimeout(()=>e.remove(),1300);
     }
     let clock=0,lastLabel='';
+    let lastTerrain,lastWild;
     function update(dt,p,cam){
-        if(falling)drawBorder(performance.now());
+        const changed=lastTerrain!==earth.terrainRevision||lastWild!==earth.wildRevision;
+        if(changed){
+            lastTerrain=earth.terrainRevision;lastWild=earth.wildRevision;
+            for(const obj of signs.children){
+                if(obj.userData.refreshFeet)obj.userData.refreshFeet();
+                else obj.position.y=ground(obj.position.x,obj.position.z);
+            }
+            if(border)for(const p of border.posts)p[1]=ground(p[0],p[2]);
+        }
+        if(changed||falling)drawBorder(performance.now());
         camera=cam||camera;clock+=dt;
         if(clock>=1){clock=0;tick();}
         let best=null,bd=Infinity;
