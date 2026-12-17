@@ -93,14 +93,21 @@ test('Частичная потеря участка не позволяет п�
     assert.deepEqual([...saved],before);
 });
 
-test('На краю препятствия маршрут содержит цель даже в пределах одной клетки навигации',()=>{
+test('В одной клетке свободная цель точна, а недоступная остаётся за краем маршрута',()=>{
     const c=yard().ctx.createCollision();
     c.add((x,z,x1,z1,out)=>out.push({x:.67,z:0,r:.4}));
     assert.ok(c.free(0,0));
     assert.ok(!c.free(.12,0));
     const path=c.route(0,0,.12,0);
     assert.equal(path.length,1);
-    assert.equal(path[0].x,.12);
+    // Center stop must leave room for the body, even within a single grid cell.
+    const end=path[0];
+    assert.ok(c.free(end.x,end.z));
+    assert.ok(Math.abs(end.x-(.67-.4-c.body))<.002);
+    const clear=c.route(0,0,-.12,0);
+    assert.equal(clear.length,1);
+    assert.equal(clear[0].x,-.12);
+    assert.equal(clear[0].z,0);
     assert.equal(path[0].z,0);
 });
 
