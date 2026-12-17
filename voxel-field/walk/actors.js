@@ -39,6 +39,32 @@ const ResidentMotions=(()=>{
         pair('neck','head',0);
         pair('shoulderl','upperarml',1);
         pair('shoulderr','upperarmr',-1);
+        // У коротких записей 30 Гц встречаются скачки до 47° за ключ.
+        // Сглаживаем только вращения жестов один раз при разборе записи.
+        // Симметричное окно не смещает момент взмаха относительно лица.
+        const span=({Wave:.16,Happy:.16,Laugh:.15,HoldHand:.13})[source.name];
+        if(span)for(const track of clip.tracks){
+            if(!/^(shoulder[lr]|upperarm[lr]|lowerarm[lr]|hand[lr]|neck|head)\.quaternion$/.test(track.name))continue;
+            const {times,values}=track,original=values.slice(),last=times.length-1;
+            for(let i=0;i<=last;i++){
+                const mid=4*i;
+                parent.fromArray(original,mid);
+                let x=0,y=0,z=0,w=0;
+                for(let j=Math.max(0,i-5);j<=Math.min(last,i+5);j++){
+                    const d=Math.abs(times[i]-times[j])/span;
+                    if(d>=1)continue;
+                    combined.fromArray(original,4*j);
+                    // q и −q означают один поворот. Согласуем полусферы.
+                    const k=(1+Math.cos(Math.PI*d))*(parent.dot(combined)<0?-1:1);
+                    x+=combined.x*k;y+=combined.y*k;z+=combined.z*k;w+=combined.w*k;
+                }
+                combined.set(x,y,z,w).normalize().toArray(values,mid);
+            }
+            if(source.loop){
+                parent.fromArray(values).slerp(combined.fromArray(values,last*4),.5);
+                parent.toArray(values,0);parent.toArray(values,4*last);
+            }
+        }
         fitted.set(source,clip);
         return clip;
     }
@@ -60,6 +86,59 @@ const ResidentMotions=(()=>{
     }
     return {load,clips};
 })();
+// В части записей жест начинается с уже поднятой руки. Смешивание
+// клипов двигает её быстрее всего на первом кадре. Подводим руки к
+// текущей позе отдельно от ног, чтобы не задерживать первый шаг.
+function gestureTransition(joints){
+    const parts=[];
+    function add(name,delay){
+        const bone=joints[name];
+        if(bone)parts.push({bone,delay,from:new THREE.Quaternion(),raw:new THREE.Quaternion()});
+    }
+    add('spine',0);add('chest',0);
+    for(const side of ['l','r']){
+        add('shoulder'+side,0);add('upperarm'+side,.012);
+        add('lowerarm'+side,.038);add('hand'+side,.062);
+        for(const key of ['thumb','index','middle','ring','pinky']){
+            for(let i=1;i<=3;i++)add(key+i+side,.052+.012*i);
+        }
+    }
+    let elapsed=0,span=0,restore=false;
+    return {
+        // Сначала запоминаем видимую позу, включая прерванный жест.
+        // Микшеру и слоям захвата возвращаем их исходные повороты.
+        prepare(duration){
+            if(duration>0){
+                for(const p of parts)p.from.copy(p.bone.quaternion);
+                elapsed=0;
+            }
+            if(duration!==undefined)span=duration;
+            if(restore){
+                for(const p of parts)p.bone.quaternion.copy(p.raw);
+                restore=false;
+            }
+        },
+        apply(dt){
+            if(!span)return;
+            const next=elapsed+dt;
+            if(next>=span-1e-6){span=0;return;}
+            for(const p of parts){
+                const q=p.bone.quaternion;
+                p.raw.copy(q);
+                // Доля оставшегося поворота между двумя моментами плавной
+                // кривой. Цель движется на каждом кадре вместе с клипом.
+                const start=span*p.delay*2;
+                const a=THREE.MathUtils.smoothstep(elapsed,start,span);
+                const b=THREE.MathUtils.smoothstep(next,start,span);
+                q.copy(p.from.slerp(p.raw,(b-a)/(1-a)));
+            }
+            elapsed=next;
+            restore=true;
+        }
+    };
+}
+const socialMotion=new Set(['wave','happy','laugh','sad','hug','hand','stretch','yawn',
+    'sit_wave','sit_happy','sit_laugh','sit_sad']);
 async function loadForestActor(type, height, model=type, look=null, {savedFace=true}={}) {
     // Житель, настроенный в редакторе (people.html): та же модель, но со своим лицом, телом и одеждой.
     let person=null,scene,animations;
@@ -185,8 +264,19 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
     let runningName='idle',fade=.22;
     const travelPair=()=>[actions.get(clips.walk),actions.get(clips.run)];
     // Жест (помахать, обнять, потянуться…): играет один раз вместо стойки и сам заканчивается.
-    let gesture=null;
-    const gestureFn=n=>{const a=actions.get(clips[n]);if(!a)return false;const c=a.getClip();gesture={name:n,left:c.userData&&c.userData.loop?Math.max(3.5,c.duration):c.duration};return true;};
+    let gesture=null,transition=null;
+    function gestureFn(name){
+        const action=actions.get(clips[name]);
+        if(!action)return false;
+        const clip=action.getClip();
+        const duration=clip.userData?.loop?Math.max(3.5,clip.duration):clip.duration;
+        // Не обрываем начатый взмах повторным нажатием. После первого
+        // движения можно попросить ещё одно, но не накопить очередь.
+        if(gesture?.name===name&&socialMotion.has(name)&&!clip.userData?.loop){
+            if(gesture.left<duration-.25)gesture.repeat=true;
+        }else gesture={name,left:duration,fresh:true};
+        return true;
+    }
     if(life)life.gesture=gestureFn;
     // Сохраняем нейтральные плечи до первого действия. Расчёты пальцев
     // создаём только для тех жителей, которые действительно пользуются руками.
@@ -208,25 +298,50 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
         get stridePhase(){return running.time/running.getClip().duration;},
         get strideFrequency(){return running.timeScale/running.getClip().duration;},
         get grip(){return getGrip();},morph:person?((k,v)=>person.set(k,v)):null,gesture:gestureFn,has:n=>!!actions.get(clips[n]),react:kind=>expression?.react(kind),duration:name=>(actions.get(clips[name])||running).getClip().duration,play(name,rate,dt,progress,keepPose=false,entryPhase,allowGesture=!keepPose){
+        // Неизвестное действие (клипа ещё нет) показываем стойкой, а не ломаем игру.
+        if(!actions.get(clips[name]))name='idle';
+        if(gesture){
+            if(name!=='idle'||life?.riding||!allowGesture)gesture=null;
+            else if((gesture.left-=dt)<=0){
+                if(gesture.repeat){
+                    gesture.left+=actions.get(clips[gesture.name]).getClip().duration;
+                    gesture.repeat=false;gesture.fresh=true;
+                }else gesture=null;
+            }
+        }
+        if(gesture)name=gesture.name;
+        const action=actions.get(clips[name]);
+        // LoopOnce оставляет действие на последнем кадре. При повторе
+        // запускаем клип заново даже пока его прежний вес ещё ненулевой.
+        const replay=gesture?.fresh&&socialMotion.has(name)&&weights.has(action);
+        if(gesture)gesture.fresh=false;
+        if(type==='resident'){
+            let duration;
+            if(progress!==undefined||life?.riding||life?.sleeping||life?.detailed===false||(keepPose&&!allowGesture&&loco.has(name)))duration=0;
+            else if(action!==running||replay){
+                const enter=socialMotion.has(name),leave=socialMotion.has(runningName);
+                const free=loco.has(name)||name==='sit';
+                if((enter||leave)&&(enter||free)){
+                    transition??=gestureTransition(joints);
+                    duration=enter ? .48 : .44;
+                    if(leave&&!enter&&runningName==='wave')duration=.54;
+                    if(name==='stretch'||name==='yawn')duration=.64;
+                    if(elina&&name==='wave'&&!replay)duration=.20;
+                }else if(!free)duration=0;
+            }
+            transition?.prepare(duration);
+        }
         plantFeet?.restore();
         grip?.restore();
         if(restoreContacts)for(const b of contactBones){
             b.bone.position.copy(b.position);b.bone.quaternion.copy(b.rotation);
         }
         life?.restore();
-        // Неизвестное действие (клипа ещё нет) показываем стойкой, а не ломаем игру.
-        if(!actions.get(clips[name]))name='idle';
-        if(gesture){
-            if(name!=='idle'||life?.riding||!allowGesture)gesture=null;
-            else if((gesture.left-=dt)<=0)gesture=null;
-            else name=gesture.name;
-        }
-        const action=actions.get(clips[name]);
-        if(action!==running){
+        if(action!==running||replay){
             const travel=name==='walk'||name==='run';
             const previousTravel=runningName==='walk'||runningName==='run';
             const phase=running.time/running.getClip().duration;
-            if((weights.get(action)||0)<.02){action.reset();weights.set(action,weights.get(action)||0);}
+            if(replay||(weights.get(action)||0)<.02){action.reset();weights.set(action,weights.get(action)||0);}
             action.enabled=true;action.play();
             if(travel&&previousTravel)action.time=phase*action.getClip().duration;
             const clip=action.getClip();
@@ -288,7 +403,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
         if(life){
             // У Элины движение ключиц, запястий и пальцев уже записано в клипах.
             const free=!elina&&loco.has(name)?getGrip():null;
-            life.apply(dt,(weights.get(actions.get(clips.idle))||0)/sum,travelWeight,(weights.get(runA)||0)/sum,free,name);
+            life.apply(dt,(weights.get(actions.get(clips.idle))||0)/sum,travelWeight,(weights.get(runA)||0)/sum,free,name,getGrip);
         }
         // Смешиваем и исходящий жест. Захват реального предмета вызывается
         // позже и имеет приоритет даже вдали от камеры.
@@ -303,6 +418,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
                 hands?.r.gesture(cue,phase,w/accumulated);
             }
         }
+        transition?.apply(dt);
         return loco.has(name)?travelWeight:0;
     }};
 }
@@ -466,6 +582,16 @@ function residentGrip(joints,restArms){
                         curl=.21-wave*(.16+.025*Math.sin(3*t));
                     }
                     break;
+                case 'Brush':
+                case 'Collar':{
+                    const brush=cue==='Brush';
+                    // Раскрываем пальцы перед касанием. При отводе руки
+                    // сначала сгибаются кончики со стороны мизинца.
+                    const touch=smooth(phase,.24,.39)*(1-smooth(phase,.54,.69));
+                    curl=.19-touch*(brush?.135:.055);
+                    spread=.14+touch*(brush?.22:.07);
+                    break;
+                }
                 case 'PickUp':
                     curl=.09+.65*smooth(phase,.15,.31)*(1-smooth(phase,.78,1));
                     break;
@@ -491,6 +617,9 @@ function residentGrip(joints,restArms){
             for(let d=0;d<5;d++){
                 const tap=press>0?press*smooth(Math.sin(t*12+d*2.3+sign*1.1),.12,.95):0;
                 let bend=curl*(.76+d*.10);
+                if(cue==='Brush'||cue==='Collar'){
+                    bend+=.09*smooth(phase,.55-d*.017,.69-d*.017)*(1-smooth(phase,.70,.84));
+                }
                 if(cue==='Phone'&&right&&d===0)bend+=.12*Math.sin(3*t);
                 // Сначала раскрывается указательный палец, мизинец чуть позже.
                 if(cue==='Wave'&&right)bend+=.087*(smooth(phase,0,.07+d*.03)-smooth(phase,.09,.22+d*.02));
@@ -813,16 +942,16 @@ function createResidentGait(actor,physics){
     let tired=0,softness=0,pivot=null,pivotTime=0,planted=false;
     let leadSide=0,pivotDest=0,pivotLag=0;
     const wrap=a=>Math.atan2(Math.sin(a),Math.cos(a));
-    const stopTime=.34,settleStep=.18;
+    const settleStep=.18,stopTime=settleStep*2;
     let running=false,walking=false,active=false,yaw=0,speed=0,bank=0,lean=0,fall=0,landing=0;
     let release=0,phase=0,runMix=0,stopping=0,look=0,grade=0,distance=0;
-    let torsoPitch=0,turnRate=0,lastX=0,lastZ=0;
+    let torsoPitch=0,turnRate=0,lastX=0,lastZ=0,brake=0;
     function releaseFeet(){
         for(const leg of legs){leg.locked=leg.leaving=leg.prepared=leg.starting=leg.launch=false;leg.correction.set(0,0,0);leg.twist=leg.lift=0;}
         stopping=leadSide=pivotLag=0;pivot=null;planted=false;
     }
     function reset(){
-        release=tired=softness=torsoPitch=turnRate=0;
+        release=tired=softness=torsoPitch=turnRate=brake=0;
         for(const {joint} of hems)joint.scale.y=1;
         running=walking=active=false;speed=bank=lean=fall=landing=phase=runMix=look=grade=distance=0;
         releaseFeet();
@@ -894,8 +1023,9 @@ function createResidentGait(actor,physics){
                 target.lerp(leg.stop,1-move);
                 heading+=turn*(1-move);
                 // Если бег прервался в полёте, нижняя стопа первой принимает вес.
+                // Уже поднятая нога сразу опускается без второго замаха.
                 const land=leg.delay?step(elapsed,0,.08):step(u,0,1);
-                lift=leg.stopLift*(1-land)+arc*(1-.25*raised)*Math.sin(Math.PI*u);
+                lift=leg.stopLift*(1-land)+arc*(1-.85*raised)*Math.sin(Math.PI*u);
             }
         }
         leg.lift=lift;
@@ -1077,6 +1207,16 @@ function createResidentGait(actor,physics){
                 leg.anchor.copy(target);leg.anchorYaw=heading;leg.prepared=true;
             }
         }
+        // При сбросе скорости цель длинного бегового шага уходит за предел
+        // досягаемости. Укорачиваем мах, пока ботинок ещё над землёй.
+        // При касании оставляем опору и её угол под контролем placeFoot.
+        if(walking&&brake>.1&&lift>.005){
+            const reach=length*.22+lift*.91;
+            const stride=delta.subVectors(target,body.position).dot(forward);
+            const cut=step(brake,.1,.7)*step(lift,.005,length*.073);
+            target.addScaledVector(forward,(clamp(stride,-reach,reach)-stride)*cut);
+            if(leg.prepared)leg.anchor.copy(target);
+        }
         if(planted){
             heading=pivotFoot(leg);
             leg.anchor.copy(target);leg.anchorYaw=heading;
@@ -1094,6 +1234,10 @@ function createResidentGait(actor,physics){
         const spin=active&&dt>0?Math.atan2(Math.sin(angle-yaw),Math.cos(angle-yaw))/dt:0;
         const accel=active&&dt>0?(pace-speed)/dt:0;
         const smooth=1-Math.exp(-dt*10);
+        // При резкой остановке колени принимают вес раньше, чем выпрямится
+        // корпус. Медленная смена темпа не требует такого приседа.
+        const slowing=walking&&!physics.falling?step(speed,1.35,3.3)*step(-accel,4,28):0;
+        brake+=(slowing-brake)*(1-Math.exp(-dt*(slowing>brake?24:6)));
         bank+=(clamp(-spin*pace*.016,-.17,.17)-bank)*smooth;
         lean+=(clamp(accel*.009,-.095,.11)-lean)*smooth;
         const releaseTime=.30;
@@ -1126,7 +1270,10 @@ function createResidentGait(actor,physics){
         // ноги. Сглаживание убирает подскоки при рывках джойстика.
         const turning=walking&&!running&&!stairs&&!physics.falling;
         turnRate=turning?turnRate+(Math.min(Math.abs(spin),2.1)-turnRate)*smooth:0;
-        const frequency=clamp(Math.max(pace/stride,turnRate*.8),running?1.32:.79,(running?2.35:1.8)/Math.sqrt(size));
+        // На переходе из бега в ходьбу завершаем шаг в прежнем ритме.
+        // Иначе фаза опоры растёт быстрее цикла и носок повторно цепляет землю.
+        const cadence=Math.max(pace/stride,turnRate*.8,moved?2.15*brake:0);
+        const frequency=clamp(cadence,running?1.32:.79,(running?2.35:1.8)/Math.sqrt(size));
         const rate=walking?24*actor.duration(name)*frequency:24;
         const stairPhase=stairs?((tread.index%2+u)*.5)%1:undefined;
         // Сторона схода сохраняется, пока игрок выбирает направление.
@@ -1183,7 +1330,7 @@ function createResidentGait(actor,physics){
             return;
         }
         if(fall){landing=Math.min(.135,fall*.29);fall=0;}
-        const sink=landing;
+        const sink=landing+length*.01*brake;
         landing*=Math.exp(-dt*11);
         // При торможении корпус выпрямляется с небольшим запаздыванием.
         // Удар при приземлении передаём сразу, независимо от темпа бега.
@@ -1244,7 +1391,7 @@ function createResidentGait(actor,physics){
         const rise=stairs?neutral-tread.rise*(1-progress)-length*.042:
             walking?moving:THREE.MathUtils.lerp(moving,upright,step(stopTime-stopping,0,stopTime));
         p.addScaledVector(side,sway);
-        p.y+=clamp(Math.min(ceiling,rise)-sink,stairs?-.39:-.24,.18);
+        p.y+=clamp(Math.min(ceiling,rise-length*.026*brake)-sink,stairs?-.39:-.24,.18);
         j.hips.position.copy(j.hips.parent.worldToLocal(p));
         for(const {thigh,knee,foot,target} of legs){
             delta.subVectors(target,foot.getWorldPosition(p));

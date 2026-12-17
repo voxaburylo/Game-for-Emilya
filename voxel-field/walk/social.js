@@ -101,12 +101,46 @@ const SocialTalk=(()=>{
         }
         return {incoming,say,cancel(){pending=null;}};
     }
-    return {residents,actions,puzzles,guestMood,pick,connect};
+    let secondEye;
+    function eyePoint(t,point){
+        const j=t.actor?.joints;
+        if(j?.eyel&&j.eyer){
+            // У Эмилии шарнир головы расположен ниже глаз.
+            secondEye??=point.clone();
+            return j.eyel.getWorldPosition(point).lerp(j.eyer.getWorldPosition(secondEye),.5);
+        }
+        if(j?.head)return j.head.getWorldPosition(point);
+        point.copy(t.body.position);point.y+=.89*t.height;
+        return point;
+    }
+    function focus(hero,people,last,collision,guest){
+        const p=hero.position,fx=-Math.sin(hero.rotation.y),fz=-Math.cos(hero.rotation.y);
+        let best=Infinity,chosen=null;
+        for(const t of people){
+            if(t.sleeping||!t.body.visible)continue;
+            const q=t.body.position,dx=q.x-p.x,dz=q.z-p.z,d=Math.hypot(dx,dz);
+            if(d<=.12||d>=7||Math.abs(q.y-p.y)>1.6)continue;
+            const facing=(dx*fx+dz*fz)/d;
+            if(facing<=-.2)continue;
+            // Сохраняем зрительный контакт, когда два человека идут рядом.
+            // Идентификатор стабилен и при пересоздании сетевой записи.
+            const same=last&&last.id===t.id;
+            const score=d+.55*(1-facing)-(same ? .7 : 0);
+            if(score>=best)continue;
+            const margin=t===guest?.36:t.stage==='baby'?.86:0;
+            const k=Math.max(0,1-margin/d);
+            if(!collision.clearInteraction(p.x,p.z,p.x+dx*k,p.z+dz*k))continue;
+            best=score;chosen=t;
+        }
+        return chosen;
+    }
+    return {residents,actions,puzzles,guestMood,pick,connect,focus,eyePoint};
 })();
 
 function createSocial(THREE,{scene,camera,person,chosen,family,net,citizens=()=>[],collision,floor,riverLevel,limit,load,shadow,blocked,leaving,stop}){
     const {residents,guestMood,actions}=SocialTalk;
     const hero=person.body,p=hero.position,point=new THREE.Vector3(),eye=new THREE.Vector3();
+    const localPerson={body:hero,actor:person,height:person.height};
     const moods=guestMood({getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v)});
     const cache=new Map();
     let guest=null,active=null,generation=0,lastReward=-Infinity,lastCheck=0;
@@ -251,16 +285,14 @@ function createSocial(THREE,{scene,camera,person,chosen,family,net,citizens=()=>
             }
             if(active){
                 face(hero,active.body.position,dt);
-                eye.copy(active.body.position);eye.y+=active.height*.88;
-                person.life?.lookAt(eye);
+                person.life?.lookAt(SocialTalk.eyePoint(active,eye));
             }
         }
         if(!guest){if(!pin.hidden)pin.hidden=true;return;}
         const q=guest.body.position;
         face(guest.body,p,dt);
         if(guest.actor.life){
-            eye.copy(p);eye.y+=person.height*.9;
-            guest.actor.life.lookAt(eye);guest.actor.life.mood=(guest.joy()-55)/50;
+            guest.actor.life.lookAt(SocialTalk.eyePoint(localPerson,eye));guest.actor.life.mood=(guest.joy()-55)/50;
         }
         guest.actor.play('idle',24,dt);
         if(ui.open||blocked()||Math.hypot(q.x-p.x,q.z-p.z)>3.6){pin.hidden=true;return;}
@@ -281,7 +313,7 @@ function createSocial(THREE,{scene,camera,person,chosen,family,net,citizens=()=>
         });
         return other?.name||(other?'Кто-то':'');
     }
-    return {tap,update,occupant,get talking(){return active;},get open(){return ui.open;}};
+    return {tap,update,occupant,focus:last=>SocialTalk.focus(hero,targets(),last,collision,guest),get talking(){return active;},get open(){return ui.open;}};
 }
 
 function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,reward,focus,end}){
