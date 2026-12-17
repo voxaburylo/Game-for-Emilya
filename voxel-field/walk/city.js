@@ -9,6 +9,7 @@ const cityPlan=(()=>{
     const pad={x0:38,x1:92,z0:-15,z1:25,blend:14};
     // The town's entrance from the bridge: level ground for the police station and the fire station.
     const annex={x0:21,x1:38,z0:-10,z1:27,blend:8};
+    const south={x0:34,x1:79,z0:21,z1:90,blend:26};
     const north={x0:8,x1:58,z0:-81,z1:1,blend:16};
     const street={z:7,x0:36,x1:92,half:3.5,walk:2.5};
     // Дорога: точки [x,z,высота]. Между B0 и B1 — мост.
@@ -106,7 +107,7 @@ const cityPlan=(()=>{
             bx0=Math.min(bx0,a.x);bx1=Math.max(bx1,a.x);bz0=Math.min(bz0,a.z);bz1=Math.max(bz1,a.z);
         }
     });
-    const bound={x0:Math.min(bx0,pad.x0)-reach-pad.blend,x1:Math.max(bx1,pad.x1)+reach+pad.blend,z0:Math.min(bz0,pad.z0,north.z0)-reach-pad.blend,z1:Math.max(bz1,pad.z1)+reach+pad.blend};
+    const bound={x0:Math.min(bx0,pad.x0)-reach-pad.blend,x1:Math.max(bx1,pad.x1)+reach+pad.blend,z0:Math.min(bz0,pad.z0,north.z0)-reach-pad.blend,z1:Math.max(bz1,pad.z1,south.z1)+reach+south.blend};
     const inBound=(x,z)=>x>=bound.x0&&x<=bound.x1&&z>=bound.z0&&z<=bound.z1;
     // Nearest point of each road near (x,z): [{road,d,y,bridge}], closest first.
     function near(x,z){
@@ -147,6 +148,10 @@ const cityPlan=(()=>{
         const fade=smooth(0,6,homeGap);
         const p=outsideRect(x,z,pad);
         if(p<pad.blend)h+=(level-h)*(1-smooth(0,pad.blend,p))*fade;
+        if(layout?.south){
+            const gap=outsideRect(x,z,south);
+            if(gap<south.blend)h+=(level-h)*(1-smooth(0,south.blend,gap))*fade;
+        }
         if(layout?.north){
             const n=outsideRect(x,z,north);
             if(n<north.blend){
@@ -387,7 +392,7 @@ const cityPlan=(()=>{
         const plants=[];
         for(const p of Array.isArray(l?.plants)?l.plants.slice(0,40000):[])
             if(Array.isArray(p)&&plantKinds[p[0]])plants.push([p[0],Math.round(num(p[1])*10)/10,Math.round(num(p[2])*10)/10]);
-        return {v:1,items,plants,north:l?.north===1?1:0};
+        return {v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0};
     }
     // What grass, trees and the map ask about: roads, areas and houses of the current layout.
     const live={roads:[],areas:[],houses:[],box:null};
@@ -458,6 +463,77 @@ const cityPlan=(()=>{
         return {...l,items,plants,north:1};
     }
     function extendTown(l){
+        const town=extendNorth(l);
+        if(!town.north||town.south||!models.has('hotel')||
+            !town.items.some(o=>o.id.startsWith('north-')&&o.m==='townhall')||
+            !['shop','hospital','office'].every(s=>town.items.some(o=>o.s===s)))return town;
+        // Keep custom plots and streets intact, including their rotated extents.
+        const reserved=(x,z,w=0,d=0)=>x+w>=34&&x-w<=79&&z+d>=25&&z-d<=91||
+            x+w>=61.6&&x-w<=66.4&&z+d>13&&z-d<25;
+        if(town.items.some(o=>{
+            if(o.id.startsWith('south-'))return true;
+            if(o.t==='road'){
+                const h=roadKinds[o.k].half;
+                return smoothLine(o.pts).some(p=>reserved(p.x,p.z,h,h));
+            }
+            if(!['building','model','area'].includes(o.t))return reserved(o.x,o.z);
+            const {w,d}=dims(o),c=Math.abs(Math.cos(o.r)),s=Math.abs(Math.sin(o.r));
+            return reserved(o.x,o.z,(w*c+d*s)/2,(d*c+w*s)/2);
+        })||town.plants.some(([,x,z])=>reserved(x,z)))return town;
+        const items=town.items.slice(),plants=town.plants.slice();
+        let serial=0;
+        const add=o=>items.push({id:'south-'+(++serial),...o});
+        const street=(x,z,u,v)=>add({t:'road',k:'lane',pts:[[x,z],[u,v]]});
+        const pave=(x,z,w,d,k='pavers')=>add({t:'area',k,x,z,w,d,r:0});
+        const prop=(t,x,z,r=0)=>add({t,x,z,r});
+        const front=(m,x,z,r=0)=>{
+            const [dx,dz]=rot(0,models.get(m).d/2,r);
+            add({t:'model',m,x:x-dx,z:z-dz,r});
+        };
+        // Break the original pavement at the new junction.
+        const edge=items.findIndex(o=>o.t==='area'&&o.x===64&&o.z===11.75&&o.w===56&&o.d===2.5);
+        if(edge>=0){
+            items[edge]={...items[edge],x:48.9,w:25.8};
+            pave(79.1,11.75,25.8,2.5);
+        }
+        street(64,7,64,65);
+        street(64,29,44,29);
+        street(44,29,44,65);
+        street(44,65,64,65);
+        for(const side of [-1,1]){
+            for(const z of [29,65])pave(54,z+side*3.35,15.6,2.3);
+            for(const x of [44,64])pave(x+side*3.35,47,2.3,31.6);
+            pave(64+side*3.35,19.9,2.3,13.8);
+        }
+        pave(67.35,29,2.3,4.4);
+        pave(67.35,65,2.3,4.4);
+        pave(59.5,68.35,38,2.3,'cobble');
+        front('townhouse',59.4,37.8,Math.PI/2);
+        front('narrow',48.6,46,-Math.PI/2);
+        front('townhouse',59.4,56.2,Math.PI/2);
+        pave(56.7,47,5.4,10,'cobble');
+        prop('table',56,44);prop('table',56,48);
+        for(const [m,z] of [['narrow',28],['townhouse',36.6],['graffiti',48],['tenement',62]])
+            front(m,68.6,z,-Math.PI/2);
+        front('hotel',49.5,69.6,Math.PI);
+        front('brick',62,69.6,Math.PI);
+        front('flowers',70,69.6,Math.PI);
+        front('pavilion',77,69.6,Math.PI);
+        for(const z of [17,26,36,48,60,66]){
+            prop('lamp',61,z);prop('planter',67,z);
+        }
+        for(const z of [32,44,56,62]){
+            prop('lamp',47,z);
+            plants.push(['birch',40.5,z],['flowers',40.7,z+1]);
+        }
+        for(const z of [37,50,59])prop('bench',41,z,Math.PI/2);
+        for(const x of [49,54,59])prop('planter',x,32);
+        for(const z of [35.5,39.5,54.5,58.5])
+            plants.push(['birch',49.6,z],['flowers',49.1,z+.7]);
+        for(const z of [33,61])plants.push(['birch',57,z],['flowers',56,z],['bush',52,z]);
+        return {...town,items,plants,south:1};
+    }
+    function extendNorth(l){
         // Upgrade the standard saved centre once. Leave custom layouts,
         // deliberate deletions and any built-up northern plots untouched.
         if(l.north||!models.has('townhall')||!['shop','hospital','office'].every(s=>l.items.some(o=>o.s===s&&o.t==='building')))return l;
