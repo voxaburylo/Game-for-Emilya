@@ -338,7 +338,12 @@ function riverSandMask(world,rect=world){
         const height=surveyHeight(survey,x,z),k=(row*cols+col)*4;
         bytes[k]=Math.round(clamp((sandMargin(x,z,height)+1.5)/3,0,1)*255);
         bytes[k+1]=Math.round(clamp((height-riverLevel+.45)/1.45,0,1)*255);
-        bytes[k+2]=0;bytes[k+3]=255;
+        // Pack the winding home trail into the spare channel. Interpolate
+        // rows before measuring distance, never join an absent estate row.
+        const rowZ=clamp(z-world.z,0,world.depth-1.001),j=Math.floor(rowZ),t=rowZ-j;
+        const a=world.trail?.[j],b=world.trail?.[j+1];
+        const gap=a>-9999&&b>-9999?Math.abs(x-(a+(b-a)*t)):Infinity;
+        bytes[k+2]=Math.round(255*clamp(1-.5*gap,0,1));bytes[k+3]=255;
     }
     return {cols,rows,bytes};
 }

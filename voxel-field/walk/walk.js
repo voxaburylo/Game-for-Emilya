@@ -1050,11 +1050,16 @@ ${groveShader}
         shader.fragmentShader=terrainVaryings+riverSandShader+wildSurfaceGLSL+'uniform sampler2D soilArt;uniform vec4 soilStroke;uniform sampler2D bedMap;const vec3 meadowMean=vec3(.157,.261,.072);\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
             vec2 valleyUV=(soilXZ-vec2(${vx0.toFixed(1)},${vz0.toFixed(1)}))/vec2(${(valley.width-1).toFixed(1)},${(valley.depth-1).toFixed(1)});
+            float trailMask=0.;
             if(any(notEqual(valleyUV,clamp(valleyUV,0.,1.)))){
                 // Усадьба в районе: та же земля, что и в лесу вокруг (как outsideMaterial).
                 vec3 terrainPoint=vec3(soilXZ.x,landY,soilXZ.y);float incline=landIncline,cliffSide=landCliff;
 ${wildGroundShader()}${wildShoreShader}
-            }else diffuseColor.rgb=riverSand(diffuseColor.rgb,soilXZ,texture2D(sandMask,vec2(vMapUv.x,1.-vMapUv.y)).rg);
+            }else{
+                vec3 deposit=texture2D(sandMask,vec2(vMapUv.x,1.-vMapUv.y)).rgb;
+                diffuseColor.rgb=riverSand(diffuseColor.rgb,soilXZ,deposit.rg);
+                trailMask=deposit.b;
+            }
 ${paint.shader}
 ${groundDetailShader('landY','lawnBump')}
             vec2 cell=soilXZ-vec2(${x0.toFixed(1)},${z0.toFixed(1)});
@@ -1303,7 +1308,37 @@ ${paint.bedShader}
         }
         const entries=groups.get(type), mesh=new THREE.InstancedMesh(model,cutout(map,side),entries.length);
         // Rocks: a real scanned-looking boulder (Sketchfab «Low poly Rock pack») with its relief map.
-        if(type==='wild_rock')texture('models/rock-normal.webp').then(n=>{n.colorSpace=THREE.NoColorSpace;n.needsUpdate=true;mesh.material.normalMap=n;mesh.material.alphaTest=0;mesh.material.color.setScalar(1.45);mesh.material.needsUpdate=true;});
+        if(type==='wild_rock'){
+            const mat=mesh.material;
+            mat.alphaTest=0;mat.color.setScalar(1.31);
+            // Retain the original UV seams and hit shape. Use the boulder's
+            // world-space base to distinguish wet stones from upland ones.
+            mat.customProgramCacheKey=()=>'weathered-rock31';
+            mat.onBeforeCompile=shader=>{
+                const data='varying vec3 rockState;\n';
+                shader.vertexShader=data+shader.vertexShader.replace('#include <begin_vertex>',`
+                    #include <begin_vertex>
+                    vec4 rockBase=vec4(0.,0.,0.,1.);
+                    #ifdef USE_INSTANCING
+                        rockBase=instanceMatrix*rockBase;
+                    #endif
+                    vec3 anchor=(modelMatrix*rockBase).xyz;
+                    rockState=vec3(position.y,anchor.y,fract(dot(anchor.xz,vec2(.317,.483))));`);
+                shader.fragmentShader=data+shader.fragmentShader.replace('#include <map_fragment>',`
+                    #include <map_fragment>
+                    float mineral=dot(diffuseColor.rgb,vec3(.27,.62,.11));
+                    float crust=smoothstep(.12,.31,rockState.x+.23*(mineral-.2));
+                    float wet=1.-smoothstep(${(riverLevel-.04).toFixed(2)},${(riverLevel+.20).toFixed(2)},rockState.y+rockState.x);
+                    float lichen=crust*smoothstep(.12,.29,mineral)*smoothstep(.24,.88,rockState.z);
+                    diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(.76,.97,.52),lichen*.66);
+                    diffuseColor.rgb*=mix(vec3(.93,.99,1.08),vec3(1.08,.96,.83),rockState.z);
+                    diffuseColor.rgb*=mix(.53,1.,smoothstep(-.10,.14,rockState.x))*(1.-.29*wet);`);
+            };
+            texture('models/rock-normal.webp').then(n=>{
+                n.colorSpace=THREE.NoColorSpace;n.needsUpdate=true;
+                mat.normalMap=n;mat.normalScale.setScalar(.69);mat.needsUpdate=true;
+            });
+        }
         templates.set(type,mesh);
         mesh.material.alphaToCoverage=isTree&&smoothLeaves;
         model.computeBoundingBox();
@@ -1455,10 +1490,12 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
                 float moss=smoothstep(-.21,.14,-region-pocket*.75-weathering*.34);
                 litter*=mix(vec3(.94,.92,.71),vec3(.45,.86,.54),moss);
                 groundColor=mix(groundColor,litter,grove*(.61+.31*litterMix)*(1.-stone));
-                float edge=1.08+.55*pocket+.54*weathering;
-                float path=1.-smoothstep(.34,edge+.42,trail);
+                float edge=1.04+.60*pocket+.68*weathering;
+                float path=1.-smoothstep(.32,max(.48,edge+.38),trail);
+                float centre=1.-smoothstep(.04,.67,trail+.23*weathering);
                 vec3 pathDirt=mix(texture2D(paint_dirt,soilXZ*.4).rgb,texture2D(paint_dirt,vec2(soilXZ.y,-soilXZ.x)*.27+.3).rgb,litterMix);
-                vec3 verge=mix(litter,pathDirt*1.29,.38+.62*path);
+                vec3 compact=mix(pathDirt*1.22,vec3(.215,.134,.067)*(.84+.72*weathering),.49*centre);
+                vec3 verge=mix(litter,compact,.26+.74*path);
                 groundColor=mix(groundColor,verge,path*(1.-stone));
             }`;
     outsideMaterial.onBeforeCompile=shader=>{
@@ -1533,6 +1570,7 @@ ${bedLight('terrainPoint.y')}
         if(trail<1)return 0;
         return lawn*(trail<1.8?.35:.9)*(1-.3*field.groveMask(x,z))*(1-Math.min(1,Math.max(0,(slope-.55)/.35)));
     }});
+    const trailBits=trailScatter(THREE,scene,mobile,world,field,ground,earth);
     grassBlades.mesh.userData.skipSunCast=true;
     light.applyTerrain(grassBlades.mesh.material);
     light.applyTerrain(grassBlades.flowers.material);
@@ -2380,6 +2418,7 @@ ${bedLight('terrainPoint.y')}
     globalThis.walkBirds=birds;   // для проверки
     const butterflies=createButterflies(THREE,scene,{ground,riverLevel,earth,mobile,models:creatureModels});
     globalThis.walkButterflies=butterflies;
+    const wetSteps=roadFootfalls(cityPlan,city.roadSplash);
     let last=0, elapsed=0, stuck=0,strideSpeed=0;
     const route={for:null,gx:0,gz:0,points:[],retried:false};
     // Остальные препятствия: стены (кроме проёмов с дверью), ферма, мебель, деревья
@@ -2630,6 +2669,7 @@ ${bedLight('terrainPoint.y')}
             gait.update(dt,measured,stepStyle);
         }
         if(!onFoot)gait.reset();
+        wetSteps(p,onFoot&&!editing&&!body.falling&&!ride.riding&&!driving);
         ride.update(dt,{
             pace,support:body.support,falling:body.falling,pedaling:pushing,
             busy:swimming>.3?'Пришлось слезть: впереди вода.':!!(work||cast||acts.acting||body.climbing||litter.picking||berries.picking||mushrooms.picking)
@@ -2780,6 +2820,7 @@ ${bedLight('terrainPoint.y')}
             grassRevision=earth.revision;grassTerrain=earth.terrainRevision;grassWild=earth.wildRevision;
         }
         grassBlades.update(fc.x,fc.z);
+        trailBits(fc.x,fc.z);
         perf?.part(5);
         if(cast){
             fishHeading=Math.atan2(cast.x-p.x,cast.z-p.z);

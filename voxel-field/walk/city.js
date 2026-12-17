@@ -626,6 +626,34 @@ const cityPlan=(()=>{
         get layout(){return layout;},get revision(){return revision;}};
 })();
 
+// Keep the surveyed drainage and vary the depressions across the road.
+// Evaluated once per ribbon vertex, independent of the camera and animation.
+function roadPoolStrength(x,z,wet){
+    if(!wet)return 0;
+    const hollows=.52*Math.sin(x*1.43+z*.29)+.33*Math.sin(z*2.03-x*.65)+.15*Math.cos(x*3.13+z*1.86);
+    return Math.min(1,wet*(.89+.33*hollows+.09*Math.sin(x*2.6-z*1.25)));
+}
+
+// Ripple sources travel with alternating feet. Exclude discontinuities (teleport,
+// mounting and falls). The road shader clips each ring to the local water film.
+function roadFootfalls(plan,splash){
+    let x,z,travel=0,side=1;
+    return (p,grounded)=>{
+        if(!grounded){x=undefined;travel=0;return;}
+        const dx=p.x-x,dz=p.z-z;
+        x=p.x;z=p.z;
+        const d=Math.sqrt(dx*dx+dz*dz);
+        if(!Number.isFinite(d)||d>.9){travel=0;return;}
+        travel+=d;
+        if(travel<.61)return;
+        travel%=.61;
+        const px=x+side*.106*dz/d,pz=z-side*.106*dx/d;
+        side=-side;
+        const patch=plan.dirtAt(px,pz);
+        if(patch&&patch.wet>.45)splash(px,pz,.84,patch.wet);
+    };
+}
+
 function roadTerrainUpdater(earth,roadSections,ground){
     // The ribbons are split into short stretches. Only resample stretches
     // touched since the last terrain commit, even on a very long road.
@@ -760,39 +788,54 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             if(verge<.014)discard;
             vec2 roadPoint=vMapUv*3.;
             float variation=sin(roadPoint.x*2.71+roadPoint.y*.8)+sin(roadPoint.y*3.23-roadPoint.x*1.55);
-            float rut=abs(abs(roadAcross.y)-.74+(dustMix-.4)*.12+.026*variation);
-            float tracks=1.-smoothstep(.10,.32,rut);
-            float shoulder=1.-smoothstep(.02,.49,verge);
+            float warp=(dustMix-.42)*.18+.045*variation;
+            float rut=abs(abs(roadAcross.y+warp)-.74);
+            float tracks=1.-smoothstep(.09,.38,rut);
+            float shoulder=1.-smoothstep(.03,.54,verge);
             float churn=smoothstep(.003,.11,roadAcross.w);
-            float saturation=roadAcross.z*(.8+.2*tracks)*(1.-shoulder);
-            float puddle=roadAcross.z*(.68+.3*tracks+.16*churn)+.046*variation+.26*(dustMix-.46)+.16*(grit-.14);
-            float waterFilm=smoothstep(.699,.742,puddle)*(1.-shoulder)*smoothstep(.46,.71,saturation);
-            vec3 packedSoil=diffuseColor.rgb*.64+vec3(.117,.082,.047)*(.75+dustMix*.5);
-            float trackRim=1.-smoothstep(.025,.105,abs(rut-.31));
-            packedSoil*=1.-.23*tracks+.14*trackRim-.22*churn;
-            vec3 wetClay=vec3(.074,.040,.019)*(.64+grit*2.4+dustMix*.48);
-            packedSoil=mix(packedSoil,wetClay,smoothstep(.16,.86,saturation+.12*churn));
+            float saturation=roadAcross.z*(.86+.14*tracks)*(1.-shoulder);
+            // Broad hollows fill first. Break up their muddy rim with the same
+            // grit as the road, while leaving the centre of the pool connected.
+            float basin=roadAcross.z*(.85+.15*tracks+.14*churn)
+                +.091*variation+.115*(dustMix-.4)+.061*(grit-.14);
+            float fill=smoothstep(.50,.77,saturation)*(1.-shoulder);
+            float waterFilm=smoothstep(.761,.803,basin)*fill;
+            float poolRim=smoothstep(.65,.76,basin)*fill;
+            vec3 packedSoil=diffuseColor.rgb*.71+vec3(.112,.077,.046)*(.68+dustMix*.65);
+            float trackRim=1.-smoothstep(.025,.115,abs(rut-.34));
+            packedSoil*=1.-.20*tracks+.11*trackRim-.22*churn;
+            vec3 wetClay=vec3(.078,.046,.025)*(.56+grit*2.5+dustMix*.54);
+            packedSoil=mix(packedSoil,wetClay,smoothstep(.21,.88,saturation+.12*churn));
+            packedSoil*=1.-.27*poolRim;
             vec3 moss=vec3(.136,.202,.048)*(.58+grit*2.1+dustMix*.64);
             diffuseColor.rgb=mix(packedSoil,moss,shoulder*.84);
         `).replace('#include <opaque_fragment>',`
             if(waterFilm>.001){
                 vec3 eye=inverseTransformDirection(normalize(vViewPosition),viewMatrix);
                 float breeze=sin(dot(roadPoint,vec2(5.,19.))+roadClock*1.7+variation);
-                float waves=breeze+.54*sin(dot(roadPoint,vec2(-12.,27.))-roadClock*2.2+variation);
+                vec2 waves=vec2(breeze,sin(dot(roadPoint,vec2(-12.,27.))-roadClock*2.2+variation))*.014;
+                float crest=0.;
                 for(int i=0;i<4;i++){
                     vec4 wake=roadWakes[i];
                     float age=roadClock-wake.z;
                     if(age>=0.&&age<.94){
-                        float ring=length(roadPoint-wake.xy)-age*1.44;
-                        waves+=3.2*wake.w*(1.-age)*cos(31.*ring)*exp(-13.*ring*ring);
+                        vec2 delta=roadPoint-wake.xy;
+                        float distanceToWake=length(delta);
+                        float ring=distanceToWake-age*1.35;
+                        float envelope=wake.w*(1.-age)*exp(-24.*ring*ring);
+                        waves+=delta/max(distanceToWake,.02)*(.18*envelope*sin(39.*ring));
+                        crest+=envelope*(1.-smoothstep(.012,.05,abs(ring)));
                     }
                 }
-                float glint=pow(1.-clamp(abs(eye.y)+.036*waves,.0,1.),3.);
-                vec3 reflected=reflect(-eye,normalize(vec3(.025*waves,1.,.035*breeze)));
+                vec3 surface=normalize(vec3(waves.x,1.,waves.y));
+                float glint=pow(1.-clamp(dot(eye,surface),0.,1.),3.);
+                vec3 reflected=reflect(-eye,surface);
                 vec3 sky=textureCube(roadSky,vec3(-reflected.x,abs(reflected.y),reflected.z)).rgb;
-                sky=mix(vec3(.24,.31,.34),sky,.64);
-                vec3 pool=mix(vec3(.065,.049,.028)+.014*waves,sky,.17+.66*glint);
-                outgoingLight=mix(outgoingLight,pool,waterFilm*.96);
+                sky=mix(vec3(.25,.34,.39),sky,.64);
+                float depth=smoothstep(.76,.99,basin);
+                vec3 pool=mix(outgoingLight,vec3(.064,.054,.034),depth*.65);
+                pool=mix(pool,sky,.075+.17*depth+.53*glint);
+                outgoingLight=mix(outgoingLight,pool+vec3(.21,.23,.20)*crest,waterFilm);
             }
             #include <opaque_fragment>
         `);
@@ -856,7 +899,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             for(let c=0;c<=across;c++){
                 const s=from+(to-from)*c/across,x=points[i].x-tz*s,z=points[i].z+tx*s;
                 pos.push(x,ground(x,z)+lift,z);
-                if(material===dirtMat)profile.push(Math.min(s-from,to-s),s,points[i].wet||0,earth?.rutAt(x,z)||0);
+                if(material===dirtMat)profile.push(Math.min(s-from,to-s),s,roadPoolStrength(x,z,points[i].wet),earth?.rutAt(x,z)||0);
                 if(worldUV)uv.push(x/uScale,z/uScale);else uv.push((s-from)/uScale,run/vScale);
             }
             if(i)for(let c=0;c<across;c++){const k=i*row+c,p=k-row;idx.push(p,p+1,k,p+1,k+1,k);}

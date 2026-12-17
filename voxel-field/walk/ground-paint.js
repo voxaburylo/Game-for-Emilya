@@ -260,7 +260,7 @@ ${lawnShader}
             vec2 gravelDx=dFdx(gravelUV),gravelDy=dFdy(gravelUV);
             vec2 soilDx=dFdx(soilUV),soilDy=dFdy(soilUV);
             dirt=gravel=bedSoil=soilRelief=vec3(0.);
-            if(paint.g>0.)dirt=textureGrad(paint_dirt,dirtUV,dirtDx,dirtDy).rgb;
+            if(paint.g>0.||trailMask>.04)dirt=textureGrad(paint_dirt,dirtUV,dirtDx,dirtDy).rgb;
             if(paint.b>0.||abs(soilState.y)>.0006)
                 gravel=textureGrad(paint_gravel,gravelUV,gravelDx,gravelDy).rgb;
             if(paint.r>0.||paint.a>0.||soilStroke.z>=-1.){
@@ -273,6 +273,19 @@ ${lawnShader}
             bedSoil=texture2D(paint_soil,soilUV).rgb;
             soilRelief=texture2D(paint_soilRelief,soilUV).rgb;
 #endif
+            // The baked home road used to stretch one small patch of brown
+            // over the entire path. Reuse the dirt, grain and relief samplers.
+            if(trailMask>.04){
+                float distanceToPath=(1.-trailMask)*2.+paintNoise*.44+(paintSpeck-.5)*.16;
+                float tread=1.-smoothstep(.20,.92,distanceToPath);
+                float border=1.-smoothstep(.87,1.67,distanceToPath);
+                float fines=clamp(.62+paintNoise*1.36,.19,.90);
+                vec3 gritBed=mix(dirt*1.38,loam*(.92+.36*paintNoise),.28+.4*tread);
+                vec3 compacted=mix(gritBed,vec3(.31,.198,.102)*(.72+.51*paintSpeck),tread*fines*.61);
+                float sprout=smoothstep(.72,1.55,distanceToPath)*smoothstep(.04,.26,paintNoise);
+                compacted=mix(compacted,lawnA*2.4,sprout*.72);
+                diffuseColor.rgb=mix(diffuseColor.rgb,compacted,border*.87);
+            }
             dirt=mix(dirt,loam,.46);
             float trod=smoothstep(.10,.55,paint.g+paintNoise*.30);
             diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.04,.96,.84),trod*.5);
