@@ -138,12 +138,41 @@ function bankPlantPatch(world,earth,ground,chunks=null){
     for(const [x,z,kind] of world.plants){
         if(kind.startsWith('forest_')||kind==='wild_rock')blocked.add(Math.round(x)+','+Math.round(z));
     }
-    function plant(x,z,kind,planted,height=1){
+    function plant(x,z,kind,planted){
         const seed=hash(x,z,19),size=(kind==='cattail'?1.27:1.1)*(.87+.25*seed);
-        // Wild waterside patches mix cattails with two real plants (Sketchfab «Underwater plant pack»):
-        // sedge, and arrowhead only where the ground is wet.
-        const pick=hash(x,z,31),variant=kind!=='cattail'||planted?kind:pick<.2&&height<.15?'arrowhead':pick<.35?'sedge':'cattail';
-        return {x,z,kind,size,seed,planted,variant};
+        return {x,z,kind,size,seed,planted,variant:kind};
+    }
+    // Both shores use the same world-space patches. Short stretches of
+    // shingle, wet meadow and reeds continue across streaming boundaries.
+    function shoreline(x,z,h){
+        if(bridgeKeep(x,z)>.28)return null;
+        if(typeof fishingPierSpots!=='undefined'&&fishingPierSpots.some(q=>Math.abs(z-q.z)<2.7&&(x-3)*q.side>0))return null;
+        if(typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))return null;
+        const patch=.52*Math.sin(.39*z+.18*x)+.36*Math.cos(.14*z-.31*x)+.12*Math.sin(.73*x-.66*z);
+        const pick=hash(x,z,31);
+        if(h<-.23){
+            if(patch<.03||hash(x,z,75)>.16+.53*patch)return null;
+            const p=plant(x,z,'lily',false);
+            // Jitter within the same editable cell, keeping pads off dry sand.
+            const px=x+(hash(x,z,13)-.5)*.56,pz=z+(hash(x,z,12)-.5)*.49;
+            const depth=riverLevel-surveyHeight(field,px,pz);
+            if(depth>.26&&depth<=1.05){p.x=px;p.z=pz;}
+            p.size=.72+.4*p.seed;
+            return p;
+        }
+        const p=plant(x,z,'cattail',false);
+        if(patch<-.37){
+            // Small fans of pebbles with stretches of open sand between.
+            if(h<-.12||pick<.24)return null;
+            p.variant='shingle';
+        }else if(h<-.08){
+            p.variant=pick<.64?'arrowhead':'sedge';
+        }else if(patch>.24&&pick<.84){
+            p.variant=(h>.20||pick<.18&&h>.04)?'loosestrife':'iris';
+            p.size=.78+.42*p.seed;
+        }else if(pick<.3)p.variant='sedge';
+        else if(pick<.48&&h<.13)p.variant='arrowhead';
+        return p;
     }
     for(let row=1;row<world.depth-1;row++)for(let col=1;col<world.width-1;col++){
         const x=world.x+col,z=world.z+row;
@@ -152,8 +181,11 @@ function bankPlantPatch(world,earth,ground,chunks=null){
         const height=surveyHeight(field,x,z)-riverLevel,seed=hash(x,z,72);
         if(Math.hypot(x+4,z-36)<1.65)continue; // keep the initial landing clear
         if(typeof fishingPierSpots!=='undefined'&&fishingPierSpots.some(q=>Math.abs(z-q.z)<2.4&&(x-3)*q.side>0))continue;// проход к мосткам
-        if(height>-.22&&height<.46&&seed<.26)wild.push(plant(x,z,'cattail',false,height));
-        else if(height>.46&&height<2.8&&Math.abs(sandMargin(x,z,height+riverLevel))<.85&&seed<.17){
+        if(height>=-1.05&&height<.46){
+            if(height>=-.23&&seed>=.29)continue;
+            const p=shoreline(x,z,height);
+            if(p)wild.push(p);
+        }else if(height>.46&&height<2.8&&Math.abs(sandMargin(x,z,height+riverLevel))<.85&&seed<.17){
             const fringe=plant(x,z,'tuft',false);
             fringe.size*=.33+.36*fringe.seed;
             wild.push(fringe);
@@ -168,16 +200,13 @@ function bankPlantPatch(world,earth,ground,chunks=null){
         const plants=[],size=world.frontier.size,row=size+1;
         for(let j=0;j<size;j++)for(let i=0;i<size;i++){
             const k=j*row+i,h=(chunk.heights[k+1]+chunk.heights[k+row])*.5-riverLevel;
-            if(h<-.25||h>.41)continue;
+            if(h < -1.05||h>=.46)continue;
             const x=chunk.x+i+.5,z=chunk.z+j+.5;
             if(world.frontier.home(x,z))continue;
             const cluster=hash(Math.floor(x/4),Math.floor(z/4),31);
-            if(hash(x,z,72)>.045+cluster*cluster*.57||bridgeKeep(x,z)>.28)continue;
-            if(typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))continue;
-            if(typeof fishingPierSpots!=='undefined'&&fishingPierSpots.some(q=>Math.abs(z-q.z)<2.2&&(x-3)*q.side>0))continue;// проход к мосткам
-            const p=plant(x,z,'cattail',false,h);
-            p.x+=(hash(x,z,12)-.5)*.48;p.z+=(hash(x,z,13)-.5)*.48;
-            plants.push(p);
+            if(h>=-.23&&hash(x,z,72)>.07+cluster*cluster*.64)continue;
+            const p=shoreline(x,z,h);
+            if(p)plants.push(p);
         }
         reeds.set(chunk,plants);
         return plants;
@@ -189,18 +218,25 @@ function bankPlantPatch(world,earth,ground,chunks=null){
         cx=x;cz=z;rev=earth.revision;reach=radius;
         const around=p=>Math.hypot(x-p.x,z-p.z)<radius;
         // Дикие розетки не должны «переезжать» на дно карьера или верх отвала.
-        visible=wild.filter(p=>around(p)&&!earth.bedAt(p.x,p.z)&&!earth.landscapeAt(p.x,p.z)&&
-            !earth.scraped.has(p.x+','+p.z));
+        const available=p=>around(p)&&!earth.bedAt(p.x,p.z)&&!earth.landscapeAt(p.x,p.z)&&
+            !earth.scraped.has(Math.round(p.x)+','+Math.round(p.z));
+        visible=wild.filter(available);
         if(chunks)for(const c of chunks.values()){
             const size=world.frontier.size;
             if(!c.water||x+radius<c.x||z+radius<c.z||x-radius>c.x+size||z-radius>c.z+size)continue;
-            for(const p of bankOf(c))if(around(p))visible.push(p);
+            for(const p of bankOf(c))if(available(p)&&!world.frontier.ruts.grassWear(p.x,p.z))visible.push(p);
         }
         for(const c of earth.landscape.values())if(bankPlantType(c.flowers)&&around(c))
             visible.push(plant(c.x,c.z,c.flowers,true));
         visible.sort((a,b)=>Number(b.planted)-Number(a.planted)||((a.x-x)**2+(a.z-z)**2)-((b.x-x)**2+(b.z-z)**2));
-        visible=visible.slice(0,240);
-        for(const p of visible)p.y=ground(p.x,p.z)+(p.planted?.026:0);
+        visible=visible.slice(0,240).filter(p=>{
+            const y=ground(p.x,p.z);
+            if(p.kind==='lily'){
+                if(y>=riverLevel-.23||y<riverLevel-1.05)return false;
+                p.y=riverLevel+.025;
+            }else p.y=y+(p.planted?.026:0);
+            return true;
+        });
         return visible;
     };
 }
@@ -311,7 +347,7 @@ function bankPebbles(THREE,scene,mobile,ground,earth){
             if(distance>=reach)continue;
             const fade=Math.min(1,(reach-distance)*.36);
             const angle=p.seed*6.28,dx=Math.cos(angle),dz=Math.sin(angle);
-            const count=6+Math.floor(hash(p.x,p.z,83)*9);
+            const bar=p.variant==='shingle',count=(bar?14:5)+Math.floor(hash(p.x,p.z,83)*9);
             for(let i=0;i<count&&n<capacity;i++){
                 const t=hash(p.x,p.z,90+i),r=.39+1.65*t;
                 const across=(hash(p.x,p.z,118+i)-.5)*(.6+t);
@@ -322,7 +358,7 @@ function bankPebbles(THREE,scene,mobile,ground,earth){
                 if(typeof cityPlan!=='undefined'&&cityPlan.paved(px,pz))continue;
                 if(typeof fishingPierSpots!=='undefined'&&fishingPierSpots.some(q=>Math.abs(pz-q.z)<2.35&&(px-3)*q.side>0))continue;
                 if(Math.hypot(px+4,pz-36)<1.65||bridgeKeep(px,pz)>.28)continue;
-                const size=(.041+.134*hash(p.x,p.z,136+i))*(1.05-.35*t)*fade;
+                const size=(bar&&i<3?.19+.17*hash(p.x,p.z,136+i):.041+.134*hash(p.x,p.z,136+i))*(1.05-.35*t)*fade;
                 const tone=hash(p.x,p.z,163+i);
                 pose.position.set(px,y-size*.061,pz);
                 pose.rotation.y=angle+tone*5;
@@ -341,8 +377,113 @@ function bankPebbles(THREE,scene,mobile,ground,earth){
     };
 }
 
-function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground,earth){
-    // A single instanced draw anchors all nearby reeds to the bank on phones.
+// A clump is a single indexed mesh. Folded leaves and petals have their own
+// silhouettes, without cutout textures or outlines against the water.
+function bankFlowerGeometry(THREE,kind){
+    const pos=[],rgb=[],faces=[],c=new THREE.Color();
+    function vertex(x,y,z,tint,light=1){
+        pos.push(x,y,z);
+        c.setHex(tint).multiplyScalar(light);
+        rgb.push(c.r,c.g,c.b);
+        return pos.length/3-1;
+    }
+    // Sweep a folded ribbon along a radial profile [reach, height, half width].
+    function blade(x,y,z,a,profile,base,tip){
+        const u=Math.cos(a),v=Math.sin(a);
+        let prev;
+        for(let i=0;i<profile.length;i++){
+            const [r,h,w]=profile[i],t=i/(profile.length-1),tint=t<.5?base:tip;
+            const px=x+r*u,pz=z+r*v;
+            const mid=vertex(px,y+h,pz,tint,.65+.52*t);
+            if(!w){faces.push(prev,mid,prev+1,prev+2,mid,prev);break;}
+            const left=vertex(px-v*w,y+h-.25*w,pz+u*w,tint,.48+.56*t);
+            const right=vertex(px+v*w,y+h-.25*w,pz-u*w,tint,.59+.48*t);
+            if(i)faces.push(prev,mid,left, prev,left,prev+1, prev+2,right,mid, prev+2,mid,prev);
+            prev=mid;
+        }
+    }
+    // Tapered stalks, flower centres and the tiers of a flowering spike.
+    function stalk(x,z,y0,y1,r0,r1,bottom,top,sides=5,foot=1){
+        const start=pos.length/3;
+        for(let j=0;j<sides;j++){
+            const a=j*2*Math.PI/sides,u=Math.cos(a),v=Math.sin(a);
+            vertex(x*foot+u*r0,y0,z*foot+v*r0,bottom,.8);
+            vertex(x+u*r1,y1,z+v*r1,top);
+            const k=start+j*2,l=start+(j+1)%sides*2;
+            faces.push(k,k+1,l,l,k+1,l+1);
+        }
+        for(let i=1;i<sides-1;i++)faces.push(start+1,start+2*i+3,start+2*i+1);
+    }
+    if(kind==='lily'){
+        // The notch between the two lobes, a raised rim and rays along the veins.
+        const pads=[[.02,0,.175],[-.25,.12,.138],[.20,-.22,.151],[.31,.14,.101],[-.22,-.24,.106],[-.03,.33,.09]];
+        pads.forEach(([x,z,r],k)=>{
+            const y=k===0?.009:0,col=[0x447742,0x688e42,0x37694a,0x578248,0x406139,0x85a04d][k];
+            const center=vertex(x,y-.005,z,col,.49);
+            for(let j=0;j<=18;j++){
+                const a=k*2.4+.15+j*(2*Math.PI-.30)/18;
+                const radius=r*(1+.043*Math.sin(a*3+k)+.023*Math.cos(a*5));
+                const u=Math.cos(a)*radius,v=Math.sin(a)*radius*.93;
+                const inner=vertex(x+u*.65,y,z+v*.65,col,j%2?.88:1.16);
+                const outer=vertex(x+u,y+.005+.003*Math.sin(a*4),z+v,col,1.18);
+                if(j)faces.push(center,inner,inner-2,inner-2,inner,outer,inner-2,outer,outer-2);
+            }
+        });
+    }else if(kind==='waterBloom'){
+        for(let i=0;i<15;i++){
+            const inner=i>=9;
+            blade(.02,.017,0,i*2.39996,inner?
+                [[.009,.01,.008],[.046,.044,.021],[.064,.10,0]]:
+                [[.012,0,.009],[.062,.017,.032],[.114,.057,0]],0xf6adab,0xfff9eb);
+        }
+        stalk(.02,0,.029,.072,.033,.022,0xd97b14,0xffcf39,8);
+    }else{
+        const iris=kind==='iris';
+        for(let i=0;i<15;i++){
+            const root=.025+.135*cottageShapes.hash(i,22,17);
+            const r=root+.10+.20*cottageShapes.hash(i,44,13);
+            const h=(iris?.73:.63)-r*.9;
+            blade(0,0,0,i*2.4,[[root,-.082,.009],[root+.04,h*.48,.022],[r*.73,h*.92,.018],[r,h,0]],
+                iris?0x245e38:0x395d29,i%3?0x75a44b:0xa9bc54);
+        }
+        for(let i=0;i<(iris?4:3);i++){
+            const a=i*2.4,x=Math.cos(a)*(.065+i*.052),z=Math.sin(a)*(.065+i*.052);
+            const h=(iris?.75:.98)-[0,.22,.09,.31][i];
+            const stem=iris?h:h-.225;
+            stalk(x,z,-.10,stem,.011,.006,0x344d20,0x91ad44,4,.36);
+            if(iris){
+                for(let j=0;j<3;j++){
+                    const angle=a+j*2*Math.PI/3;
+                    const t=.2+j*.10;
+                    blade(x*(.36+.64*t),t*(h+.10)-.10,z*(.36+.64*t),angle,
+                        [[0,0,.009],[.059,.18,.019],[.12,.27,0]],0x255c30,0x8ca745);
+                    blade(x,h,z,angle,[[0,0,.014],[.048,.019,.041],[.098,-.017,.036],[.105,-.072,0]],0xe79312,0xffce24);
+                    blade(x,h,z,angle+1,[[0,0,.011],[.029,.05,.033],[.043,.099,0]],0xffb11a,0xffe459);
+                }
+            }else{
+                for(let j=0;j<5;j++){
+                    const leaf=h-.53+j*.063,f=.36+.64*(leaf+.10)/(stem+.10);
+                    blade(x*f,leaf,z*f,a+j*2.4,[[0,0,.006],[.076,.036,.031],[.13,.083,0]],0x356833,0x6f9846);
+                    const y=h-.225+j*.046,r=.038-.004*j;
+                    const pink=j%2?0xff91bd:0xe461aa;
+                    stalk(x,z,y,y+.053,r*.65,r,0x962f6c,pink);
+                    for(let k=0;k<3;k++){
+                        blade(x,y,z,k*2.094+j,[[0,0,.009],[r,.02,.018],[r*1.62,.045,0]],0x9c326f,pink);
+                    }
+                }
+                stalk(x,z,h,h+.045,.022,.007,0xe461aa,0xffabcd);
+            }
+        }
+    }
+    const geo=new THREE.BufferGeometry();
+    geo.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+    geo.setAttribute('color',new THREE.Float32BufferAttribute(rgb,3));
+    geo.setIndex(faces);geo.computeVertexNormals();
+    return geo;
+}
+
+function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground,earth,time){
+    // One instanced draw per silhouette. Only rebuild on a new patch or a terrain edit.
     const shade=new THREE.InstancedMesh(new THREE.PlaneGeometry(1,1),shadeMaterial,240);
     shade.count=0;shade.frustumCulled=false;scene.add(shade);
     const spot=new THREE.Object3D(),up=new THREE.Vector3(0,0,1),normal=new THREE.Vector3();
@@ -358,9 +499,22 @@ function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground,earth){
     const material=fieldWind.material(new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide}),
         '.14*position.y*position.y');
     const pools={};
-    for(const kind of ['tuft','cattail']){
-        const mesh=new THREE.InstancedMesh(bankGeometry(THREE,kind==='cattail'),material,240);
-        mesh.count=0;mesh.frustumCulled=false;scene.add(mesh);pools[kind]=mesh;
+    const floating=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+    // Same clock and long waves as the water. No matrix uploads on each frame.
+    floating.onBeforeCompile=shader=>{
+        shader.uniforms.bankTime=time;
+        shader.vertexShader='uniform float bankTime;\n'+riverSwellShader+shader.vertexShader.replace(
+            '#include <begin_vertex>',`#include <begin_vertex>
+            vec2 padXZ=(instanceMatrix*vec4(position,1.)).xz;
+            transformed.y+=riverSwell(padXZ,bankTime)/instanceMatrix[1].y;`);
+    };
+    for(const kind of ['tuft','cattail','iris','loosestrife','lily','waterBloom']){
+        const pad=kind==='lily'||kind==='waterBloom';
+        const geo=bankPlantType(kind)?bankGeometry(THREE,kind==='cattail'):bankFlowerGeometry(THREE,kind);
+        const mesh=new THREE.InstancedMesh(geo,pad?floating:material,240);
+        mesh.name='bank-'+kind;
+        if(pad)mesh.userData.skipSunCast=true;
+        mesh.count=0;mesh.visible=false;mesh.frustumCulled=false;scene.add(mesh);pools[kind]=mesh;
     }
     // Near the resident the waterside plants are real 3D models with photo leaves;
     // further away the light hand-made rosettes stand in for them.
@@ -394,17 +548,28 @@ function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground,earth){
         for(const list of Object.values(modelPools))for(const mesh of list)mesh.count=0;
         for(const p of plants){
             const variant=p.variant||p.kind,list=modelPools[variant];
+            if(variant==='shingle')continue;
             pose.position.set(p.x,p.y,p.z);pose.rotation.y=p.seed*6.283;
             const distance=Math.hypot(p.x-x,p.z-z);
             const detailed=list&&list[0].count<cap&&distance<near&&list[0].geometry.index;
-            if(!detailed&&variant==='arrowhead')continue;
+            if(variant==='lily'){
+                pose.scale.setScalar(p.size);pose.updateMatrix();
+                const pads=pools.lily,flowers=pools.waterBloom;
+                pads.setMatrixAt(pads.count,pose.matrix);
+                pads.setColorAt(pads.count++,tint.setRGB(.72+.53*p.seed,.84+.21*p.seed,1.04-.21*p.seed));
+                if(p.seed<.58){
+                    flowers.setMatrixAt(flowers.count,pose.matrix);
+                    flowers.setColorAt(flowers.count++,tint.setRGB(1,.64+.59*p.seed,.80+.28*p.seed));
+                }
+                continue;
+            }
             if(distance<near+3)shadeRoots(p);
             if(detailed){
                 pose.scale.setScalar(p.size*(variant==='sedge'?1.25:1.6));pose.updateMatrix();
                 for(const mesh of list)mesh.setMatrixAt(mesh.count++,pose.matrix);
                 continue;
             }
-            const mesh=pools[variant==='sedge'?'tuft':p.kind];
+            const mesh=pools[variant]||pools.tuft;
             // Silhouette and leaf age vary separately. Keep the base fixed and
             // preserve the garden's planted size and colour.
             const age=p.planted?.5:cottageShapes.hash(p.x,p.z,61);
@@ -415,8 +580,11 @@ function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground,earth){
         }
         shade.visible=shade.count>0;shade.instanceMatrix.needsUpdate=true;
         for(const mesh of Object.values(pools)){
-            mesh.visible=mesh.count>0;mesh.instanceMatrix.needsUpdate=true;
-            if(mesh.instanceColor)mesh.instanceColor.needsUpdate=true;
+            mesh.visible=mesh.count>0;
+            if(!mesh.count)continue;
+            for(const attr of [mesh.instanceMatrix,mesh.instanceColor]){
+                attr.clearUpdateRanges();attr.addUpdateRange(0,mesh.count*attr.itemSize);attr.needsUpdate=true;
+            }
         }
         for(const list of Object.values(modelPools))for(const mesh of list){mesh.visible=mesh.count>0;mesh.instanceMatrix.needsUpdate=true;}
     };
@@ -424,14 +592,32 @@ function createBankFoliage(THREE,scene,nearby,shadeMaterial,ground,earth){
 function drawBankFoliage(ctx,plants,angle){
     const c=Math.cos(angle),s=Math.sin(angle);
     for(const p of plants){
-        const reed=p.kind==='cattail',wind=fieldWind.at(p.x,p.z),side=wind.x*c+wind.z*s;
+        const reed=(p.variant||p.kind)==='cattail',wind=fieldWind.at(p.x,p.z),side=wind.x*c+wind.z*s;
         ctx.save();ctx.translate(p.x,p.z);ctx.scale(1,-1);ctx.rotate(-angle);ctx.scale(p.size,p.size);
+        if(p.variant==='lily'||p.variant==='shingle'){
+            const lily=p.variant==='lily';
+            ctx.fillStyle=lily?'#51813d':'#887b69';
+            for(let i=0;i<5;i++){
+                const a=i*2.4+p.seed*6.28;
+                ctx.beginPath();ctx.arc(.24*Math.cos(a),.24*Math.sin(a),lily?.135:.08,0,Math.PI*2);ctx.fill();
+            }
+            if(lily&&p.seed<.58){
+                ctx.fillStyle='#ffe9df';ctx.beginPath();ctx.arc(0,0,.11,0,Math.PI*2);ctx.fill();
+            }
+            ctx.restore();continue;
+        }
         for(let i=0;i<11;i++){
             const a=i*2.39996+p.seed*6.28+angle,dx=Math.cos(a),z=Math.sin(a);
             const height=(reed?.60:.37)+.15*z,tx=.40*dx+.14*height*height*side,ty=-height+.11*z;
             ctx.fillStyle=['#648741','#83a34e','#597b3f'][i%3];ctx.beginPath();ctx.moveTo(dx*.09-.032,0);
             ctx.quadraticCurveTo(dx*.14-.05,-height*.76,tx,ty);
             ctx.quadraticCurveTo(dx*.18+.046,-height*.62,dx*.09+.032,0);ctx.fill();
+        }
+        if(p.variant==='iris'||p.variant==='loosestrife'){
+            ctx.fillStyle=p.variant==='iris'?'#ffca24':'#da599f';
+            for(let i=0;i<4;i++){
+                ctx.beginPath();ctx.arc(.12*i-.18,-.54-.17*(i%2),.078,0,Math.PI*2);ctx.fill();
+            }
         }
         if(reed)for(let i=0;i<5;i++){
             const a=i*2.40+p.seed*6.28+angle,base=.19*Math.cos(a),h=1.19+.21*Math.sin(a+1.2);
