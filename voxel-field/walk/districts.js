@@ -1,10 +1,24 @@
 'use strict';
 
+// The model faces local +Z. Prefer the doorway, then try the same facade on either side.
+function districtLanding(place,available){
+    const {x,z,footprint}=place;
+    if(!footprint)return available(x,z)?place:null;
+    const {w,d,r}=footprint,s=Math.sin(r),c=Math.cos(r);
+    for(const ahead of [d/2+1.35,d/2+2.4]){
+        for(const side of [0,-w*.25,w*.25,-w*.45,w*.45]){
+            const px=x+s*ahead+c*side,pz=z+c*ahead-s*side;
+            if(available(px,pz))return {x:px,z:pz};
+        }
+    }
+    return null;
+}
+
 // Named districts around the home street, close enough to walk between (about half a
 // minute on foot). A chip at the top shows where the resident is; tapping it opens a
 // 3D model of the whole neighbourhood: real relief, rivers, forests, district colours,
 // the players online. Drag to look around, pinch or wheel to zoom, tap to go somewhere.
-function createDistrictMap({field,position,travel,people,quarries,atlas,plants}){
+function createDistrictMap({field,position,travel,people,quarries,atlas,plants,free=()=>true}){
     // The offline road builder reads the initial targets here before roads exist.
     // In the game use the actual endpoints, including new destinations.
     const D=[
@@ -45,109 +59,86 @@ function createDistrictMap({field,position,travel,people,quarries,atlas,plants})
         return street?.startsWith('Алея ')?street:street?'вул. '+street:districtAt(x,z)?.name||'Дикие земли';
     }
 
-    const css=document.createElement('style');css.textContent=`
-#district-chip{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 40px);z-index:6;
- border:0;border-radius:999px;padding:6px 13px;min-height:32px;background:#fbfaf3e8;color:#24302a;font:600 13px system-ui;box-shadow:0 2px 8px #0003;white-space:nowrap}
-body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not([hidden])) #district-chip,body:has(#decor-bar:not([hidden])) #district-chip,body:has(#build-bar:not([hidden])) #district-chip{display:none}
-#district-map{box-sizing:border-box;position:fixed;inset:0;margin:auto;border:0;padding:0;width:min(1100px,100vw);height:min(760px,100dvh);max-width:100vw;max-height:100dvh;background:#fbfaf3;color:#24302a;border-radius:16px;overflow:hidden}
-#district-map::backdrop{background:#14231bcc}
-#district-map[open]{display:grid;grid-template-columns:1fr min(260px,34%);grid-template-rows:auto 1fr}
-#district-map header{position:static!important;inset:auto!important;width:auto!important;background:none!important;box-shadow:none!important;grid-column:1/-1;grid-row:1;display:flex;align-items:center;gap:8px;padding:8px 10px 6px 14px}
-#district-map header h2{margin:0;font-size:18px;flex:1}
-#district-map header button{min-height:36px;padding:4px 12px;border-radius:999px;border:1px solid #cfd6c6;background:#eef1e8;font:600 13px system-ui;color:#24302a}
-#district-map header .dm-close{width:40px;font-size:22px;padding:0}
-#district-map .dm-view{grid-row:2;position:relative;min-height:0;margin:0 0 10px 10px;border-radius:12px;overflow:hidden;background:#bcd3e0;touch-action:none;cursor:grab}
-#district-map .dm-view canvas{width:100%;height:100%;display:block}
-#district-map .dm-labels{position:absolute;inset:0;pointer-events:none}
-#district-map .dm-labels span{position:absolute;transform:translate(-50%,-100%);white-space:nowrap;font:700 12px system-ui;padding:3px 8px;border-radius:999px;background:#fbfaf3e6;color:#24302a;box-shadow:0 1px 4px #0003;pointer-events:auto;cursor:pointer}
-#district-map .dm-labels span.p{background:#d9534f;color:#fff}#district-map .dm-labels span.p.friend{background:#2f8f4e}#district-map .dm-labels span.me{background:#2a6fdb;color:#fff;transform:translate(-50%,30%)}
-#district-map .dm-labels span i{display:inline-block;width:8px;height:8px;border-radius:50%;margin-right:5px}
-#district-map .dm-labels .site{display:flex;align-items:center;gap:5px;padding:4px 9px 4px 5px;background:#173e38;color:white;border:2px solid #ffd780;box-shadow:0 2px 5px #12261f61;font-size:13px;z-index:2}
-#district-map .site svg,#district-map .dm-jobs svg{width:20px;height:20px;flex:none}
-#district-map .dm-labels .site::after{content:"";position:absolute;width:10px;height:10px;background:#ffd780;bottom:-6px;left:var(--pin-x,50%);transform:translateX(-50%) rotate(45deg);border-radius:2px}
-#district-map .dm-labels .place{font-size:11px;background:#fff7db;border:1px solid #9e7041;padding:3px 6px;max-width:165px;overflow:hidden;text-overflow:ellipsis}
-#district-map .dm-labels .selected{color:white;background:#186455;border-color:white}
-#district-map .dm-labels [role=button]:focus-visible{outline:3px solid #fff;outline-offset:2px}
-#district-map .dm-jobs,#district-map .dm-places{display:grid;gap:5px;grid-template-columns:minmax(0,1fr)}
-#district-map aside{min-width:0}
-#district-map .dm-jobs button,#district-map .dm-places button{min-width:0;overflow-wrap:anywhere}
-#district-map .dm-jobs strong,#district-map .dm-jobs small{display:block}
-#district-map .dm-jobs button small{margin:2px 0 0;font-size:11px;white-space:normal}
-#district-map .dm-jobs button svg{box-sizing:content-box;background:#173e38;border-radius:10px;padding:6px}
-#district-map .dm-jobs button::after{content:'›';margin-left:auto;font-size:20px;color:#40725e}
-#district-map details{flex:none}
-#district-map summary{cursor:pointer;padding:10px 3px;font:700 14px system-ui}
-#district-map .dm-places button[aria-pressed=true]{outline:2px solid #39816b;outline-offset:-3px}
-#district-map .dm-hint{position:absolute;left:10px;bottom:8px;font:600 11px system-ui;color:#fff;text-shadow:0 1px 3px #000a;pointer-events:none}
-#district-map aside{grid-row:2;min-height:0;overflow:auto;padding:0 10px 10px;display:flex;flex-direction:column;gap:6px}
-#district-map aside h3{margin:6px 2px 0;font-size:13px;color:#5b6a5f;font-weight:600}
-#district-map aside button{flex:0 0 auto;display:flex;align-items:center;gap:8px;text-align:left;min-height:40px;padding:6px 10px;border-radius:10px;border:1px solid #d8ddd0;background:#fff;font:600 13px system-ui;color:#24302a}
-#district-map aside button i{width:12px;height:12px;border-radius:50%;flex:0 0 auto}
-#district-map aside .dm-list button{padding:5px 10px 5px 5px;gap:10px}
-#district-map aside button b.th{flex:0 0 auto;width:64px;height:46px;border-radius:8px;background:var(--c) center/cover no-repeat;box-shadow:inset 0 0 0 2px var(--c),0 1px 3px #0002}
-#district-map aside button small{margin-left:auto;color:#6b776d;font-weight:500;white-space:nowrap}
-#district-map aside .dm-go{background:#3d7a52;color:#fff;border-color:#3d7a52;justify-content:center}
-#district-map aside .dm-go:disabled{opacity:.5}
-#district-map .dm-pick{font-size:13px;margin:2px;display:flex;flex-direction:column;gap:6px}
-@media(max-width:470px){
-#district-map header{gap:4px;padding:6px}
-#district-map header h2{font-size:15px;line-height:1.1}
-#district-map header button{padding-inline:8px}
-#district-map .dm-labels .site{font-size:12px}}
-@media (max-width:640px),(max-height:430px){#district-map[open]{grid-template-columns:1fr 200px}#district-map{border-radius:0}}
-@media (orientation:portrait) and (max-width:640px){#district-map[open]{grid-template-columns:1fr;grid-template-rows:auto 1fr auto}#district-map aside{grid-row:3;max-height:36dvh}#district-map .dm-view{margin:0 10px}}`;
-    document.head.append(css);
-
     const chip=document.createElement('button');chip.type='button';chip.id='district-chip';document.body.append(chip);
-    const dlg=document.createElement('dialog');dlg.id='district-map';dlg.setAttribute('aria-label','Карта районов');
-    dlg.innerHTML=`<header><h2>Карта районов</h2><button type="button" class="dm-all">Обзор</button><button type="button" class="dm-me">Где я</button><button type="button" class="dm-close" aria-label="Закрыть">×</button></header>
-<div class="dm-view"><div class="dm-labels"></div><div class="dm-hint">Раздвинь пальцы, чтобы приблизить карту<br><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" style="color:white;pointer-events:auto">© OpenStreetMap contributors · ODbL</a></div></div>
-<aside><div class="dm-pick"></div><div class="dm-jobs"></div>
-<details><summary>Объекты на карте</summary><div class="dm-places"></div></details><h3 class="dm-ph">Игроки онлайн</h3><div class="dm-people" style="display:contents"></div><h3>Районы</h3><div class="dm-list" style="display:contents"></div></aside>`;
+    const dlg=document.createElement('dialog');dlg.id='district-map';dlg.setAttribute('aria-label','Карта районів');
+    const icon=path=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="${path}"/></svg>`;
+    const cross=icon('M6 6l12 12M6 18L18 6');
+    const control=(cls,title,art)=>`<button type="button" class="dm-${cls}" title="${title}" aria-label="${title}">${art}</button>`;
+    dlg.innerHTML=`<div class="dm-view"><div class="dm-labels"></div><div class="dm-pin" hidden></div></div>
+<div class="dm-tools">
+${control('find','Пошук на карті',icon('M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0M15 15l6 6'))}
+${control('all','Огляд карти',icon('M3 8V4h5M16 4h5v4M3 16v4h5M16 20h5v-4M8 12h8'))}
+${control('me','Де я',icon('M20 12a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 1v4M12 19v4M1 12h4M19 12h4M14 12a2 2 0 1 1-4 0 2 2 0 1 1 4 0'))}
+</div>
+${control('dismiss','Закрити карту',cross)}
+<div class="dm-zoom">${control('plus','Наблизити','+')}${control('minus','Віддалити','−')}</div>
+<a class="dm-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap · ODbL</a>
+<div class="dm-pick" hidden><div class="dm-caption" aria-live="polite"><b></b><small></small></div><button type="button" class="dm-travel"></button>${control('clear','Зняти вибір',cross)}</div>
+<div class="dm-search" id="dm-search" hidden><input type="search" autocomplete="off" placeholder="Місце або гравець" aria-label="Пошук на карті"><div class="dm-results"></div></div>`;
     document.body.append(dlg);
-    const view=dlg.querySelector('.dm-view'),labels=dlg.querySelector('.dm-labels');
-    const pickBox=dlg.querySelector('.dm-pick'),list=dlg.querySelector('.dm-list'),peopleBox=dlg.querySelector('.dm-people'),peopleHead=dlg.querySelector('.dm-ph');
-    const go=(x,z)=>{dlg.close();travel(x,z);};
-    dlg.querySelector('.dm-close').onclick=()=>dlg.close();
-    for(const d of D){
-        const b=document.createElement('button');b.type='button';
-        b.innerHTML='<b class="th"></b><span></span><small></small>';
-        b.firstElementChild.style.setProperty('--c',d.color);
-        b.querySelector('span').textContent=d.name+(d.home?' 🏠':'');
-        b.onclick=()=>go(d.x,d.z);d.button=b;list.append(b);
-    }
-
-    const jobs=dlg.querySelector('.dm-jobs'),objects=dlg.querySelector('.dm-places');
+    const el=cls=>dlg.querySelector('.dm-'+cls),view=el('view'),labels=el('labels');
+    const pickBox=el('pick'),pin=el('pin'),search=el('search'),query=search.querySelector('input'),results=el('results');
     const mineIcon='<svg viewBox="0 0 24 24" aria-hidden="true"><path fill="#ffce66" d="M1 18l5-9 3 5 5-10 9 14z"/><path fill="#fff4cf" d="M11.5 9L14 4l3 5-3-.9zM2 19h20v2H2z"/></svg>';
     let data,selected=null,overview=true,findCitizen=null,citizen=null;
-    const visit=q=>{go(q.x,q.z);quarries.open(q.site);};
-    function focus(o){
-        overview=false;selected=o.id;cam.tx=o.x;cam.tz=o.z;cam.dist=78;
-        cam.pitch=1.04;cam.yaw=.45;
-        for(const b of objects.children)b.setAttribute('aria-pressed',String(b.dataset.place===o.id));
-        pickBox.textContent=o.name+' · '+distance(o);
-        dlg.querySelector('aside').scrollTop=0;
+    function distance(o){const p=position();return Math.round(Math.hypot(o.x-p.x,o.z-p.z));}
+    const translated=s=>globalThis.ukTr?.(s)||s;
+    const player=o=>({name:o.name,x:o.x,z:o.z,guest:o});
+    function clearSelection(){
+        selected=citizen=findCitizen=null;
+        pickBox.hidden=pin.hidden=true;lastView='';
     }
-    function distance(o){const p=position();return Math.round(Math.hypot(o.x-p.x,o.z-p.z))+' м';}
-    function directory(){
-        jobs.replaceChildren();objects.replaceChildren();
-        const title=document.createElement('h3');title.textContent='Работа на карьерах';
-        if(data.places.some(o=>o.site))jobs.append(title);
-        for(const o of data.places){
-            const b=document.createElement('button');b.type='button';b.dataset.place=o.id;
-            const where=document.createElement('small');
-            if(o.site){
-                b.innerHTML=mineIcon+'<span><strong></strong></span>';
-                b.querySelector('strong').textContent=o.name;
-                where.textContent=o.site.place+' · '+distance(o);
-                b.lastElementChild.append(where);b.onclick=()=>visit(o);jobs.append(b);
-            }else{
-                where.textContent=distance(o);
-                b.append(o.name,where);b.onclick=()=>focus(o);objects.append(b);
-                b.setAttribute('aria-pressed',String(selected===o.id));
-            }
+    function setSearch(open){
+        search.hidden=!open;el('find').setAttribute('aria-expanded',String(open));
+        if(open){clearSelection();query.value='';suggest();query.focus();}
+    }
+    function suggest(){
+        const q=query.value.trim().toLocaleLowerCase();
+        const choices=[...people().map(player),...data.places.filter(o=>o.site),...D,...data.places.filter(o=>!o.site)];
+        results.replaceChildren();
+        for(const o of choices){
+            const name=translated(o.name);
+            if(q&&![o.name,name,o.site?.place].some(s=>s?.toLocaleLowerCase().includes(q)))continue;
+            const b=document.createElement('button'),m=document.createElement('small');
+            m.textContent=distance(o)+' м';b.type='button';b.append(name,m);
+            b.onclick=()=>select(o,true);results.append(b);
         }
-        objects.parentElement.hidden=!objects.childElementCount;
+        if(!results.childElementCount)results.textContent='Місць не знайдено';
+        results.scrollTop=0;
+    }
+    query.oninput=suggest;
+    query.onkeydown=e=>{if(e.key==='Enter'&&!e.isComposing){e.preventDefault();results.firstElementChild?.click();}};
+    el('find').setAttribute('aria-controls',search.id);
+    el('find').onclick=()=>setSearch(search.hidden);
+    el('dismiss').onclick=()=>dlg.close();
+    el('clear').onclick=clearSelection;
+    dlg.addEventListener('cancel',e=>{
+        if(!search.hidden){e.preventDefault();setSearch(false);el('find').focus();}
+        else if(selected){e.preventDefault();clearSelection();}
+    });
+    function landing(o){
+        if(o.home)return o;
+        const target=o.guest?{x:o.guest.x+1.5,z:o.guest.z+1.5}:o;
+        return districtLanding(target,(x,z)=>field.within(x,z)&&!wet(x,z)&&free(x,z));
+    }
+    function select(o,center=false){
+        setSearch(false);clearSelection();selected=o;
+        if(center){
+            overview=false;cam.tx=o.x;cam.tz=o.z;cam.pitch=.87;
+            if(o.footprint)cam.yaw=o.footprint.r+.48;
+            cam.dist=o.footprint?Math.max(76,3*Math.max(o.footprint.w,o.footprint.d)):115;
+        }
+        const at=landing(o);
+        pickBox.querySelector('b').textContent=translated(o.name);
+        pickBox.querySelector('small').textContent=distance(o)+' м'+(at?'':wet(o.x,o.z)?' · Вода':' · Зайнято');
+        const go=el('travel');
+        go.hidden=!at;go.textContent=o.site?'До кар’єру':o.guest?'У гості':'Перейти';
+        go.onclick=()=>{
+            const dest=landing(o);
+            if(!dest){select(o);return;}
+            dlg.close();travel(dest.x,dest.z);
+            if(o.site)quarries.open(o.site);
+            if(o.guest)globalThis.Skills?.visitGift();
+        };
     }
 
     // ---------- Relief and water, shared by all revisions of the town ----------
@@ -162,7 +153,8 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
             pos.setY(i,y);
             const h=Math.min(1,Math.max(0,(y-riverLevel)/30));
             c.copy(grassLow).lerp(grassHigh,h);
-            if(y<riverLevel+.6)c.lerp(sand,.75);
+            c.multiplyScalar(1+.06*Math.sin(x*.27)*Math.sin(z*.24)+.04*Math.cos((x+z)*.41));
+            if(y<riverLevel+1)c.lerp(sand,.76);
             const sx=field.mapHeight(x+step,z)-y,sz=field.mapHeight(x,z+step)-y,slope=Math.hypot(sx,sz)/step;
             if(slope>.7)c.lerp(rock,Math.min(1,(slope-.7)*1.5));
             const d=districtAt(x,z);
@@ -172,6 +164,38 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
         geo.setAttribute('color',new T.BufferAttribute(colors,3));geo.computeVertexNormals();
         const ground=new T.Mesh(geo,new T.MeshStandardMaterial({vertexColors:true,roughness:.95}));
         ground.receiveShadow=true;group.add(ground);
+        // Coarser outer rings continue the actual hills past the corners of a wide screen.
+        // Reuse the exact edge vertices so the two resolutions meet without gaps.
+        const edge=[],indices=[],outerColors=[];
+        for(let side=0;side<4;side++){
+            const start=edge.length/3;
+            for(let row=0;row<=12;row++){
+                const radius=EXTENT+row*row*4;
+                for(let i=0;i<n;i++){
+                    const u=(i*2/(n-1)-1)*radius;
+                    const x=side===0?u:side===1?radius:side===2?-u:-radius;
+                    const z=side===0?-radius:side===1?u:side===2?radius:-u;
+                    const j=start+row*n+i;
+                    if(!row){
+                        const k=Math.round((z+EXTENT)/step)*n+Math.round((x+EXTENT)/step);
+                        edge.push(x,pos.getY(k),z);
+                        outerColors.push(colors[3*k],colors[3*k+1],colors[3*k+2]);
+                    }else{
+                        const y=field.within(x,z)?field.mapHeight(x,z):riverLevel;
+                        edge.push(x,y,z);
+                        c.copy(y<riverLevel+1?sand:wild).lerp(tint.set(0xbcd8ea),row/15);
+                        outerColors.push(c.r,c.g,c.b);
+                        if(i)indices.push(j-n-1,j-n,j,j-n-1,j,j-1);
+                    }
+                }
+            }
+        }
+        const outer=new T.BufferGeometry();
+        outer.setAttribute('position',new T.Float32BufferAttribute(edge,3));
+        outer.setAttribute('color',new T.Float32BufferAttribute(outerColors,3));
+        outer.setIndex(indices);outer.computeVertexNormals();
+        const hills=new T.Mesh(outer,new T.MeshStandardMaterial({vertexColors:true,roughness:1}));
+        group.add(hills);
         // District borders: a light dotted line draped on the ground.
         const pts=[];
         for(let z=-EXTENT;z<EXTENT;z+=3)for(let x=-EXTENT;x<EXTENT;x+=3){
@@ -179,9 +203,9 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
             if(a!==districtAt(x+3,z)||a!==districtAt(x,z+3))pts.push(x,field.mapHeight(x,z)+.6,z);
         }
         const bg=new T.BufferGeometry();bg.setAttribute('position',new T.Float32BufferAttribute(pts,3));
-        group.add(new T.Points(bg,new T.PointsMaterial({color:0xfbfaf3,size:2.2,sizeAttenuation:true,transparent:true,opacity:.75})));
+        group.add(new T.Points(bg,new T.PointsMaterial({color:0xfbfaf3,size:1.1,sizeAttenuation:true,transparent:true,opacity:.38})));
         // Water.
-        const water=new T.Mesh(new T.PlaneGeometry(EXTENT*2,EXTENT*2),new T.MeshStandardMaterial({color:0x3f8fb0,roughness:.15,metalness:.1,transparent:true,opacity:.82}));
+        const water=new T.Mesh(new T.PlaneGeometry(2*(EXTENT+576),2*(EXTENT+576)),new T.MeshStandardMaterial({color:0x269cb1,roughness:.6,metalness:0,transparent:true,opacity:.9}));
         water.rotation.x=-Math.PI/2;water.position.y=riverLevel-.05;group.add(water);
         for(const d of D){
             const plate=new T.Mesh(new T.CylinderGeometry(.9,.9,1,14),new T.MeshStandardMaterial({color:d.color}));
@@ -191,13 +215,13 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
             const stem=new T.Mesh(new T.ConeGeometry(1.2,7,10),new T.MeshStandardMaterial({color}));stem.rotation.x=Math.PI;stem.position.y=4.5;g.add(head,stem);return g;};
         const me=pin(0x2a6fdb);group.add(me);
         const scene=new T.Scene();scene.add(group);
-        scene.background=new T.Color(0xbcd8ea);scene.fog=new T.Fog(0xbcd8ea,500,1100);
-        scene.add(new T.HemisphereLight(0xdff0ff,0x5a6b3c,.9));
-        const sun=new T.DirectionalLight(0xfff1d6,1.7);sun.position.set(-160,260,120);sun.castShadow=true;
+        scene.background=new T.Color(0xbcd8ea);scene.fog=new T.Fog(0xbcd8ea,800,1900);
+        scene.add(new T.HemisphereLight(0xfffaff,0xa5b18c,1.38));
+        const sun=new T.DirectionalLight(0xffefd4,1.52);sun.position.set(-160,260,120);sun.castShadow=true;
         Object.assign(sun.shadow.camera,{left:-EXTENT,right:EXTENT,top:EXTENT,bottom:-EXTENT,near:10,far:800});sun.shadow.mapSize.set(2048,2048);sun.shadow.bias=-.0008;
         scene.add(sun);
         const camera=new T.PerspectiveCamera(40,1,2,2500);
-        model={scene,camera,ground,me,pin,group,others:new Map(),renderer:null,underHouse:new Map()};
+        model={scene,camera,ground,hills,me,pin,group,others:new Map(),renderer:null,underHouse:new Map(),maxDpr:matchMedia('(pointer:coarse)').matches?1.5:2};
     }
 
     function mapForest(T){
@@ -205,7 +229,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
         // Forest: the same trees the world grows, as small 3D crowns.
         const pines=[],leafy=[],rocks=[],dummy=new T.Object3D();
         for(let gz=Math.floor(-EXTENT/8);gz<EXTENT/8;gz++)for(let gx=Math.floor(-EXTENT/8);gx<EXTENT/8;gx++){
-            const p=field.prop(gx,gz);if(!p||data.felled?.has(p.x+','+p.z))continue;
+            const p=field.prop(gx,gz);if(!p||Math.max(Math.abs(p.x),Math.abs(p.z))>EXTENT||data.felled?.has(p.x+','+p.z))continue;
             (p.kind===4?rocks:p.kind>=2?pines:leafy).push(p);
         }
         // В долине и поместье нет потоковых объектов field.prop.
@@ -216,11 +240,13 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
         }
         function inst(geom,mat,arr){
             const m=new T.InstancedMesh(geom,mat,Math.max(1,arr.length));m.count=arr.length;m.castShadow=true;
-            arr.forEach((p,i)=>{dummy.position.set(p.x,p.y,p.z);dummy.rotation.y=p.turn;const s=p.scale;dummy.scale.set(s,s,s);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);});
+            arr.forEach((p,i)=>{dummy.position.set(p.x,p.y,p.z);dummy.rotation.y=p.turn;const s=p.scale;dummy.scale.set(s,s,s);dummy.updateMatrix();m.setMatrixAt(i,dummy.matrix);
+                const tone=.84+.22*Math.sin(p.x*23+p.z*7);
+                m.setColorAt(i,new T.Color(tone*1.05,tone,tone*.92));});
             group.add(m);
         }
-        const pineGeo=new T.ConeGeometry(2.2,7,7);pineGeo.translate(0,5,0);
-        const leafGeo=new T.IcosahedronGeometry(2.8,0);leafGeo.translate(0,5,0);
+        const pineGeo=new T.LatheGeometry([[0,1.3],[2.5,1.4],[1.3,4],[1.95,3.8],[.95,6],[1.34,5.8],[0,9]].map(([x,y])=>new T.Vector2(x,y)),7);
+        const leafGeo=new T.DodecahedronGeometry(2.65,0);leafGeo.translate(0,5,0);
         const trunkGeo=new T.CylinderGeometry(.35,.45,3,5);trunkGeo.translate(0,1.5,0);
         inst(pineGeo,new T.MeshStandardMaterial({color:0x2f5e3a,roughness:.9,flatShading:true}),pines);
         inst(leafGeo,new T.MeshStandardMaterial({color:0x4f8a3c,roughness:.9,flatShading:true}),leafy);
@@ -235,7 +261,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
     function refresh(){
         const next=atlas.read();
         if(next===data)return;
-        const former=data?.places.find(o=>o.id===selected);
+        const former=selected;
         const terrain=!data||next.terrainRevision!==data.terrainRevision||next.wildRevision!==data.wildRevision;
         const forest=terrain||next.cityRevision!==data.cityRevision||model.felled!==next.felled?.size;
         data=next;
@@ -253,16 +279,13 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
         model.objects=mapStructures(THREE,data,field.mapHeight);
         model.group.add(model.objects);
         model.dots=model.objects.getObjectByName('Atlas locations');
-        if(selected){
-            const current=data.places.find(o=>o.id===selected);
-            if(!current)clearSelection();
-            else if(current.x!==former.x||current.z!==former.z)focus(current);
-            else pickBox.textContent=current.name+' · '+distance(current);
+        if(former?.id){
+            const updated=data.places.find(o=>o.id===former.id);
+            if(updated)select(updated);else clearSelection();
         }
-        if(dlg.open)directory();
+        if(!search.hidden)suggest();
         if(model.renderer)model.renderer.shadowMap.needsUpdate=true;
-        for(const d of D)d.thumb=false;
-        needThumbs=true;autoFit=true;lastView='';
+        autoFit=true;lastView='';
     }
 
     // Camera: target point, distance, yaw, pitch.
@@ -279,9 +302,9 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
         const xs=points.map(p=>p.x),zs=points.map(p=>p.z);
         cam.tx=(Math.min(...xs)+Math.max(...xs))/2;
         cam.tz=(Math.min(...zs)+Math.max(...zs))/2;
-        cam.pitch=1.10;cam.yaw=.47;cam.dist=475;
-        const top=1-Math.min(.65,84/H),bottom=1-Math.min(.65,(hint.offsetHeight+29)*2/H);
-        for(let i=0;i<10;i++){
+        cam.pitch=1.01;cam.yaw=W<H?-.23:.50;cam.dist=420;
+        const top=1-Math.min(.65,150/H),bottom=1-Math.min(.65,60/H);
+        for(let i=0;i<13;i++){
             placeCamera();camera.updateMatrixWorld();
             if(points.every(({x,z})=>{
                 v3.set(x,field.mapHeight(x,z)+2,z).project(camera);
@@ -306,25 +329,31 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
         return e;
     }
     const v3=new THREE.Vector3();
-    // Keep the labels from covering each other: «Вы» stays where it is, the rest are
-    // placed nearest first; a label that would cover another moves up (or down) a step,
-    // and if there is no free spot it fades out until the view changes.
-    const hint=dlg.querySelector('.dm-hint');
+    // Prioritise player and quarry pins. Hide overlapping names until the next camera move.
     function spreadLabels(shown,W,H){
         const taken=[];
-        if(hint.offsetWidth){const h=hint.offsetHeight;taken.push({x:6,y:H-8-h-2,w:hint.offsetWidth+8,h:h+4});}
+        for(const ctrl of [el('tools'),el('dismiss'),el('zoom'),el('credit')]){
+            if(!ctrl.offsetWidth)continue;
+            const b=ctrl.getBoundingClientRect();
+            taken.push({x:b.x-6,y:b.y-6,w:b.width+12,h:b.height+12});
+        }
+        const card=placePick(W,H);
+        if(card){
+            taken.push(card);
+            const dot=pin.getBoundingClientRect();
+            taken.push({x:dot.left-3,y:dot.top-3,w:dot.width+6,h:dot.height+6});
+        }
         shown.sort((a,b)=>b.priority-a.priority||a.depth-b.depth);
         const hit=(a,b)=>a.x<b.x+b.w&&b.x<a.x+a.w&&a.y<b.y+b.h&&b.y<a.y+a.h;
         for(const o of shown){
             const w=o.e._w||(o.e._w=o.e.offsetWidth),h=o.e._hh||(o.e._hh=o.e.offsetHeight);
-            const dx=Math.max(4-(o.sx-w/2),Math.min(0,W-4-(o.sx+w/2))),x=o.sx-w/2+dx,y=o.me?o.sy+h*.3:o.sy-h;
-            let dy=0,ok=o.me;
-            if(!ok)for(const step of [0,-1,1,-2,2,-3]){
+            const dx=Math.max(4-(o.sx-w/2),Math.min(0,W-4-(o.sx+w/2))),x=o.sx-w/2+dx,y=o.sy-h;
+            let dy=0,ok=false;
+            for(const step of [0,-1,1,-2,2,-3]){
                 const box={x:x-2,y:y+step*(h+3)-2,w:w+4,h:h+4};
                 if(box.y<0||box.y+box.h>H)continue;
                 if(!taken.some(t=>hit(box,t))){dy=step*(h+3);ok=true;break;}
             }
-            if(o.e.className==='site')o.e.style.setProperty('--pin-x',Math.max(10,Math.min(w-10,w/2-dx))+'px');
             if(o.e.onclick)o.e.tabIndex=ok?0:-1;
             o.e.setAttribute('aria-hidden',String(!ok));
             o.e.style.marginTop=dy?dy+'px':'';o.e.style.marginLeft=dx?dx+'px':'';
@@ -332,17 +361,17 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
             if(ok)taken.push({x:x-2,y:y+dy-2,w:w+4,h:h+4});
         }
     }
-    const aside=dlg.querySelector('aside');
-    let autoFit=true,needThumbs=true,lastView='',frame;
-    aside.addEventListener('scroll',()=>{needThumbs=true;},{passive:true});
+    let autoFit=true,lastView='',frame;
     function render(){
         if(!dlg.open||!model?.renderer)return;
         const {renderer,scene,camera,me}=model,r=view.getBoundingClientRect();
-        const W=Math.max(50,r.width),H=Math.max(50,r.height),pr=renderer.getPixelRatio();
+        const W=Math.max(50,r.width),H=Math.max(50,r.height),pr=Math.min(model.maxDpr,devicePixelRatio||1);
         frame=requestAnimationFrame(render);
-        const resized=camera.aspect!==W/H||renderer.domElement.width!==Math.floor(W*pr)||renderer.domElement.height!==Math.floor(H*pr);
+        // A DPR-only change also clears WebGL. Decide to redraw before resizing the buffer.
+        const resized=renderer.getPixelRatio()!==pr||camera.aspect!==W/H||
+            renderer.domElement.width!==Math.floor(W*pr)||renderer.domElement.height!==Math.floor(H*pr);
         if(resized){
-            camera.aspect=W/H;camera.updateProjectionMatrix();autoFit=needThumbs=true;
+            camera.aspect=W/H;camera.updateProjectionMatrix();autoFit=true;
             for(const e of labelEls.values())e._w=e._hh=0;
         }
         if(overview&&autoFit){fit(W,H);autoFit=false;}
@@ -351,14 +380,10 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
             ...ps.map(o=>[o.x,o.z,o.friend,o.name])].join('|');
         // Keep the first frame and gestures responsive. A stationary atlas does
         // not redraw the terrain just because the main game is animating.
-        let sampled=false;
-        if(!resized&&key===lastView){
-            if(!needThumbs||pointers.size||!thumbnail())return;
-            sampled=true;
-        }
+        if(!resized&&key===lastView)return;
         lastView=key;
-        if(resized||sampled)renderer.setSize(W,H,false);
-        const pinScale=Math.min(1,cam.dist/370);
+        if(resized)renderer.setDrawingBufferSize(W,H,pr);
+        const pinScale=cam.dist/450;
         me.scale.setScalar(pinScale);
         me.position.set(p.x,field.mapHeight(p.x,p.z),p.z);
         ps.forEach((o,i)=>{const k='p'+i+(o.friend?'f':'');seen.add(k);let m=model.others.get(k);if(!m){m=model.pin(o.friend?0x2fa35a:0xd9534f);model.group.add(m);model.others.set(k,m);}m.scale.setScalar(pinScale);m.position.set(o.x,field.mapHeight(o.x,o.z),o.z);});
@@ -369,107 +394,140 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
         const put=(key,x,y,z,name,cls,onclick,priority,swatch,id)=>{
             v3.set(x,y,z).project(camera);
             if(v3.z>=1||v3.z<=-1||Math.abs(v3.x)>1.04||Math.abs(v3.y)>1.04)return;
-            const e=label(key,name,cls,swatch);used.add(key);
+            const e=label(key,translated(name),cls,swatch);used.add(key);
             const sx=(v3.x+1)/2*W,sy=(1-v3.y)/2*H;
             e.style.left=sx+'px';e.style.top=sy+'px';
-            shown.push({e,sx,sy,me:cls==='me',depth:v3.z,priority});
+            shown.push({e,sx,sy,depth:v3.z,priority});
             e.onclick=onclick||null;
             if(onclick)e.setAttribute('role','button');
             if(id)e.dataset.place=id;
         };
         for(const d of D){
-            if(data.places.some(o=>o.site&&o.x===d.x&&o.z===d.z))continue;
-            put(d.name,d.x,field.mapHeight(d.x,d.z)+6,d.z,d.name+(d.home?' 🏠':''),'',()=>go(d.x,d.z),2,d.color);
+            if(d===selected||data.places.some(o=>o.site&&o.x===d.x&&o.z===d.z))continue;
+            put(d.name,d.x,field.mapHeight(d.x,d.z)+6,d.z,d.name+(d.home?' 🏠':''),'',()=>select(d),2,d.color);
         }
         for(const o of data.places){
-            const current=o.id===selected;
-            if(!o.site&&!current&&cam.dist>190&&!['house','shop','coop'].includes(o.kind))continue;
+            if(o===selected||(!o.site&&cam.dist>195&&o.kind!=='house'&&o.kind!=='shop'))continue;
             put(o.id,o.x,field.mapHeight(o.x,o.z)+o.h+2,o.z,o.name,
-                o.site?'site':current?'place selected':'place',o.site?()=>visit(o):()=>focus(o),
-                o.site?6:current?5:o.kind==='house'?3:1,null,o.id);
+                o.site?'site':'place',()=>select(o),o.site?6:o.kind==='house'?3:1,null,o.id);
         }
-        ps.forEach((o,i)=>put('pl'+i+(o.friend?'f':''),o.x,field.mapHeight(o.x,o.z)+13*pinScale,o.z,(o.friend?'💚 ':'')+o.name,o.friend?'p friend':'p',()=>go(o.x+1.5,o.z+1.5),4));
+        ps.forEach((o,i)=>put('pl'+i+(o.friend?'f':''),o.x,field.mapHeight(o.x,o.z)+13*pinScale,o.z,
+            (o.friend?'💚 ':'')+o.name,o.friend?'p friend':'p',()=>select(player(o)),4));
         if(citizen){
             const {x,z,name}=citizen;
-            put('citizen',x,field.mapHeight(x,z)+2,z,name,'place selected',()=>choose(x,z),8);
+            put('citizen',x,field.mapHeight(x,z)+2,z,name,'place selected',()=>select({x,z,name}),8);
         }
-        put('me',p.x,field.mapHeight(p.x,p.z),p.z,'Вы','me',null,7);
+        put('me',p.x,field.mapHeight(p.x,p.z)+11*pinScale,p.z,'Ви','me',null,7);
         for(const [k,e] of labelEls)if(!used.has(k)){e.remove();labelEls.delete(k);}
         spreadLabels(shown,W,H);
     }
-    function lists(){
-        const p=position(),here=districtAt(p.x,p.z);
-        for(const d of D){d.button.querySelector('small').textContent=d===here?'вы здесь':Math.round(Math.hypot(d.x-p.x,d.z-p.z))+' м';}
-        const ps=people();peopleBox.textContent='';peopleHead.hidden=!ps.length;
-        for(const o of ps){
-            const b=document.createElement('button');b.type='button';
-            const dot=document.createElement('i');dot.style.background=o.friend?'#2fa35a':'#d9534f';
-            const where=document.createElement('small');where.textContent=nameAt(o.x,o.z);
-            b.append(dot,'В гости: '+o.name,where);
-            b.onclick=()=>{go(o.x+1.5,o.z+1.5);globalThis.Skills?.visitGift();};peopleBox.append(b);
+    // The pin stays at the projected point. Only the action bubble can slide near an edge.
+    function placePick(W,H){
+        if(!selected)return null;
+        const {x,z,h=0}=selected;
+        v3.set(x,field.mapHeight(x,z)+h+.5,z).project(model.camera);
+        const sx=(v3.x+1)*W/2,sy=(1-v3.y)*H/2;
+        pickBox.hidden=pin.hidden=Math.abs(v3.z)>1||sx<0||sx>W||sy<0||sy>H;
+        if(pin.hidden)return null;
+        pin.style.left=sx+'px';pin.style.top=sy+'px';
+        const w=pickBox.offsetWidth,height=pickBox.offsetHeight;
+        const left=Math.max(8,Math.min(W-w-8,sx-w/2)),top=el('tools').offsetTop+54;
+        let y=sy-height-16;
+        if(y<top)y=sy+16;
+        y=Math.max(top,Math.min(H-height-28,y));
+        pickBox.style.left=left+'px';pickBox.style.top=y+'px';
+        return {x:left-4,y:y-4,w:w+8,h:height+8};
+    }
+    function pointAt(e){
+        const r=view.getBoundingClientRect(),ray=new THREE.Raycaster();
+        ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},model.camera);
+        const ground=ray.intersectObjects([model.ground,model.hills],false)[0];
+        if(model.objects){
+            // Raycast on tap only, never in the render loop.
+            const hit=ray.intersectObjects(model.objects.children.filter(m=>m.userData.placeIds),false)[0];
+            if(hit&&(!ground||hit.distance<ground.distance)){
+                const id=hit.object.userData.placeIds[hit.instanceId],o=id&&data.places.find(p=>p.id===id);
+                if(o){select(o);return;}
+            }
+        }
+        if(!ground){clearSelection();return;}
+        const {x,z}=ground.point;
+        select({x,z,name:nameAt(x,z)});
+    }
+    const pointers=new Map();
+    let tap=null;
+    const pair=()=>{
+        const [a,b]=pointers.values();
+        return {d:Math.hypot(a.x-b.x,a.y-b.y),a:Math.atan2(b.y-a.y,b.x-a.x),x:(a.x+b.x)/2,y:(a.y+b.y)/2};
+    };
+    function pan(dx,dy,scale=cam.dist){
+        const k=scale*2*Math.tan(model.camera.fov*Math.PI/360)/view.clientHeight;
+        const c=Math.cos(cam.yaw),s=Math.sin(cam.yaw),v=dy/Math.sin(cam.pitch);
+        cam.tx=Math.max(-EXTENT,Math.min(EXTENT,cam.tx-(dx*c+v*s)*k));
+        cam.tz=Math.max(-EXTENT,Math.min(EXTENT,cam.tz-(-dx*s+v*c)*k));
+    }
+    function zoom(factor,x,y){
+        overview=false;
+        const prev=cam.dist;
+        cam.dist=Math.max(34,Math.min(1350,cam.dist*factor));
+        if(x!=null){
+            const r=view.getBoundingClientRect();
+            pan(x-r.left-r.width/2,y-r.top-r.height/2,cam.dist-prev);
         }
     }
-    function choose(x,z){
-        clearSelection();
-        const t=document.createElement('div');t.textContent='📍 '+nameAt(x,z)+(wet(x,z)?' · здесь вода':'')+' · '+Math.round(Math.hypot(x-position().x,z-position().z))+' м';
-        const b=document.createElement('button');b.type='button';b.className='dm-go';b.textContent='Перейти сюда';
-        b.disabled=wet(x,z);b.onclick=()=>go(x,z);pickBox.append(t,b);
-    }
-    // Gestures: one finger drags, two fingers zoom and turn, wheel zooms, a tap picks a place.
-    const pointers=new Map();let moved=0,pinch=0,twist=0;
-    const pair=()=>{const [a,b]=[...pointers.values()];return {d:Math.hypot(a.x-b.x,a.y-b.y),a:Math.atan2(b.y-a.y,b.x-a.x)};};
-    view.addEventListener('pointerdown',e=>{if(e.target.closest('.dm-labels span'))return;view.setPointerCapture(e.pointerId);pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});moved=0;
-        if(pointers.size===2){const q=pair();pinch=q.d;twist=q.a;}});
+    view.addEventListener('pointerdown',e=>{
+        if(pointers.size>=2)return;
+        const first=!pointers.size;
+        tap=first&&search.hidden&&e.button===0&&!e.shiftKey?{x:e.clientX,y:e.clientY,label:e.target.closest('.dm-labels span')}:null;
+        if(!search.hidden)setSearch(false);
+        view.setPointerCapture(e.pointerId);
+        pointers.set(e.pointerId,{x:e.clientX,y:e.clientY});
+    });
     view.addEventListener('pointermove',e=>{
         const prev=pointers.get(e.pointerId);if(!prev)return;
-        const dx=e.clientX-prev.x,dy=e.clientY-prev.y;prev.x=e.clientX;prev.y=e.clientY;moved+=Math.abs(dx)+Math.abs(dy);overview=false;
-        if(pointers.size===2){const q=pair();if(pinch)cam.dist=Math.min(700,Math.max(50,cam.dist*pinch/q.d));cam.yaw-=q.a-twist;pinch=q.d;twist=q.a;return;}
-        if(e.shiftKey||e.buttons===2){cam.yaw-=dx*.006;cam.pitch=Math.min(1.45,Math.max(.35,cam.pitch+dy*.004));return;}
-        const k=cam.dist/view.clientHeight*1.1,c=Math.cos(cam.yaw),s=Math.sin(cam.yaw),sp=Math.sin(cam.pitch);
-        cam.tx=Math.max(-EXTENT,Math.min(EXTENT,cam.tx-(dx*c+dy*s/sp)*k));
-        cam.tz=Math.max(-EXTENT,Math.min(EXTENT,cam.tz-(-dx*s+dy*c/sp)*k));
+        if(tap&&Math.hypot(e.clientX-tap.x,e.clientY-tap.y)<7)return;
+        tap=null;overview=false;
+        const before=pointers.size===2?pair():null;
+        const dx=e.clientX-prev.x,dy=e.clientY-prev.y;prev.x=e.clientX;prev.y=e.clientY;
+        if(before){
+            const q=pair();
+            if(before.d>5&&q.d>5){zoom(before.d/q.d,q.x,q.y);cam.yaw-=q.a-before.a;}
+            pan(q.x-before.x,0);
+            cam.pitch=Math.max(.44,Math.min(1.5,cam.pitch+(q.y-before.y)*.005));
+        }else if(e.shiftKey||e.buttons===2){
+            cam.yaw-=dx*.006;cam.pitch=Math.max(.44,Math.min(1.5,cam.pitch+dy*.005));
+        }else pan(dx,dy);
     });
     view.addEventListener('pointerup',e=>{
-        const was=pointers.size;pointers.delete(e.pointerId);if(pointers.size<2)pinch=0;
-        if(was===1&&moved<8&&model){
-            if(e.target.closest('.dm-labels span'))return;
-            const r=view.getBoundingClientRect(),ray=new THREE.Raycaster();
-            ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},model.camera);
-            const hit=ray.intersectObject(model.ground)[0];if(hit)choose(hit.point.x,hit.point.z);
-        }
+        if(!pointers.delete(e.pointerId))return;
+        const t=tap;tap=null;
+        if(!t||Math.hypot(t.x-e.clientX,t.y-e.clientY)>=7)return;
+        if(t.label)t.label.onclick?.();
+        else pointAt(e);
     });
-    view.addEventListener('pointercancel',e=>{pointers.delete(e.pointerId);pinch=0;});
+    for(const type of ['pointercancel','lostpointercapture'])view.addEventListener(type,e=>{
+        if(pointers.delete(e.pointerId))tap=null;
+    });
     view.addEventListener('contextmenu',e=>e.preventDefault());
-    view.addEventListener('wheel',e=>{overview=false;e.preventDefault();cam.dist=Math.min(700,Math.max(50,cam.dist*Math.exp(e.deltaY*.0012)));},{passive:false});
-    function clearSelection(){
-        findCitizen=citizen=null;selected=null;pickBox.textContent='';
-        for(const b of objects.children)b.setAttribute('aria-pressed','false');
-    }
-    dlg.querySelector('.dm-all').onclick=()=>{clearSelection();overview=autoFit=true;};
-    dlg.querySelector('.dm-me').onclick=()=>{clearSelection();overview=false;const p=position();cam.tx=p.x;cam.tz=p.z;cam.dist=150;};
-
-    // One visible miniature per idle frame. Hidden districts wait for scrolling.
-    function thumbnail(){
-        const box=aside.getBoundingClientRect();
-        const d=D.find(d=>{
-            if(d.thumb)return false;
-            const r=d.button.getBoundingClientRect();
-            return r.bottom>box.top&&r.top<box.bottom;
-        });
-        if(!d){needThumbs=false;return false;}
-        const {renderer,scene,me}=model,w=192,h=138,cam2=new THREE.PerspectiveCamera(40,w/h,2,2500);
-        const y=field.mapHeight(d.x,d.z),dist=d.home?52:62,yaw=.6,pitch=.7;
-        cam2.position.set(d.x+Math.sin(yaw)*Math.cos(pitch)*dist,y+Math.sin(pitch)*dist,d.z+Math.cos(yaw)*Math.cos(pitch)*dist);
-        cam2.lookAt(d.x,y+3,d.z);
-        if(model.dots)model.dots.visible=false;
-        renderer.setSize(w,h,false);me.visible=false;d.thumb=true;
-        try{
-            renderer.render(scene,cam2);
-            const url=renderer.domElement.toDataURL('image/jpeg',.82);
-            d.button.querySelector('.th').style.backgroundImage=`url(${url})`;
-        }finally{me.visible=true;}
-        return true;
-    }
+    view.addEventListener('wheel',e=>{
+        e.preventDefault();zoom(Math.exp(e.deltaY*(e.deltaMode===1 ? .025 : .0014)),e.clientX,e.clientY);
+    },{passive:false});
+    el('plus').onclick=()=>zoom(.7);
+    el('minus').onclick=()=>zoom(1/.7);
+    el('all').onclick=()=>{clearSelection();setSearch(false);overview=autoFit=true;};
+    el('me').onclick=()=>{
+        clearSelection();setSearch(false);overview=false;
+        const p=position();cam.tx=p.x;cam.tz=p.z;cam.dist=115;cam.pitch=.94;
+    };
+    dlg.addEventListener('keydown',e=>{
+        if(e.target===query||e.altKey||e.ctrlKey||e.metaKey)return;
+        const delta={ArrowLeft:[60,0],ArrowRight:[-60,0],ArrowUp:[0,60],ArrowDown:[0,-60]}[e.key];
+        if(delta){overview=false;pan(...delta);}
+        else if(e.key==='+'||e.key==='=')zoom(.8);
+        else if(e.key==='-')zoom(1.25);
+        else return;
+        e.preventDefault();
+    });
 
     let timer=0;
     function open(){
@@ -479,21 +537,19 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
         if(!model.renderer){
             const r=new THREE.WebGLRenderer({antialias:true});
             enableLegacySkinning(THREE,r);
-            r.setPixelRatio(Math.min(matchMedia('(pointer:coarse)').matches?1.5:2,devicePixelRatio||1));
             r.shadowMap.autoUpdate=false;r.shadowMap.needsUpdate=true;
             r.shadowMap.enabled=true;r.shadowMap.type=THREE.PCFSoftShadowMap;r.outputColorSpace=THREE.SRGBColorSpace;
             r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=1.05;
             view.prepend(r.domElement);model.renderer=r;
         }
-        lastView='';needThumbs=true;
-        directory();dlg.showModal();lists();dlg.querySelector('aside').scrollTop=0;
+        lastView='';setSearch(false);dlg.showModal();
         frame=requestAnimationFrame(render);
-        clearInterval(timer);timer=setInterval(()=>{if(dlg.open){refresh();lists();if(findCitizen)citizen=findCitizen();}},1000);
+        clearInterval(timer);timer=setInterval(()=>{if(dlg.open){refresh();if(findCitizen)citizen=findCitizen();}},1000);
     }
     // Free the second WebGL context when the map closes (phones allow only a few).
     dlg.addEventListener('close',()=>{
         if(dlg.open)return;
-        cancelAnimationFrame(frame);clearInterval(timer);pointers.clear();
+        cancelAnimationFrame(frame);clearInterval(timer);pointers.clear();tap=null;
         if(!model?.renderer)return;
         model.renderer.dispose();model.renderer.forceContextLoss?.();model.renderer.domElement.remove();model.renderer=null;
     });

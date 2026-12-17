@@ -2018,12 +2018,12 @@ ${bedLight('terrainPoint.y')}
     const properties=createPropertySites(THREE,scene,{earth,ground,collision,city,plan:cityPlan,position:()=>resident.position});
     const atlas=createWorldAtlas({...mapSources(earth,properties.sites),estate,shops:landRules.shops,
         farm,orchard,furniture,piers:globalThis.fishingPiers?.piers});
-    const districtMap=createDistrictMap({atlas,quarries:gate,field:world.frontier,
+    const districtMap=createDistrictMap({atlas,quarries:gate,field:world.frontier,free:(x,z)=>collision.free(x,z),
         plants:world.plants.filter(([, ,type])=>type.startsWith('forest_')||type==='wild_rock'),position:()=>resident.position,people:()=>net.people||[],
         travel:(x,z)=>{
             // «Липовая аллея» на карте — это долина с участками: идём к своему.
             if(x===-4&&z===36){const h=homestead.spawn();if(h){x=h.x;z=h.z;}}
-            garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
+            stopInput();garden.resumeWalk();reset();body.reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
     const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
     const services=createServices(THREE,scene,{city,earth,ground,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});

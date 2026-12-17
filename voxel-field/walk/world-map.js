@@ -46,6 +46,8 @@ function worldMapData({plan,earth,sites=[],farm,orchard,furniture,shops,piers=[]
             const o=b.item,{w,d}=plan.dims(o);
             part('building',o,w,d,b.h,'#f4e4c8');
             place('city:'+o.id,'building',o.name||b.name,o.x,o.z,b.h);
+            places[places.length-1].footprint={w,d,r:o.r||0};
+            parts[parts.length-1].placeId='city:'+o.id;
         }
         const sizes={lamp:[.3,.3,3.8],bench:[2,.65,.85],bin:[.6,.6,1],planter:[1,1,.7],
             table:[1.4,1.4,1],crossing:[3,7,.1],sign:[.4,.4,2],board:[2.6,.5,2.2]};
@@ -134,12 +136,40 @@ function worldMapData({plan,earth,sites=[],farm,orchard,furniture,shops,piers=[]
 // типов геометрии, а не от количества клеток, заборов и предметов на участках.
 function mapStructures(T,data,height){
     const group=new T.Group(),dummy=new T.Object3D(),color=new T.Color();
-    const batches={box:[],crown:[],round:[]};
+    const batches={box:[],crown:[],round:[],roof:[]};
     for(const p of data.parts){
         const y=p.y??height(p.x,p.z);
         batches[p.shape].push({...p,y});
-        if(p.kind==='building'||p.kind==='coop'||p.kind==='shop')
-            batches.box.push({...p,w:p.w+.32,d:p.d+.32,h:.6,y:y+p.h,color:p.kind==='building'?'#657488':'#f5d794'});
+        if(p.kind==='building'||p.kind==='coop'||p.kind==='shop'){
+            // Facade details use the box batch. All pitched roofs share one closed prism.
+            const c=Math.cos(p.r),s=Math.sin(p.r);
+            const piece=(dx,dz,base,w,d,h,color)=>batches.box.push({
+                placeId:p.placeId,x:p.x+c*dx+s*dz,z:p.z+c*dz-s*dx,r:p.r,y:y+base,w,d,h,color
+            });
+            const shade=['#a75339','#495e6b','#bd6d47','#687785'][Math.abs(Math.round(p.x*3+p.z))%4];
+            const h=p.h;
+            piece(0,0,h,p.w+.32,p.d+.32,.32,'#f3dbad');
+            if(h<11&&p.d<17){
+                const half=p.d/2+.32,rise=Math.min(2,half*.44);
+                batches.roof.push({...p,w:p.w+.65,d:half*2,y:y+h+.3,h:rise,color:shade});
+                piece(0,0,h+.2,p.w+.65,half*2,.13,shade);
+                if(p.w>5)piece(-p.w*.3,0,h+.22,.72,.75,rise+.65,'#84604c');
+            }else{
+                piece(0,0,h+.32,p.w+.24,p.d+.24,.26,'#687b80');
+                piece(p.w*.18,0,h+.58,p.w*.38,p.d*.45,.7,'#b2bcb4');
+            }
+            if(p.kind==='building'){
+                const floors=Math.max(1,Math.round(h/3.5));
+                for(let level=0;level<floors;level++){
+                    const base=h*(level+.39)/floors;
+                    for(const side of [-1,1])piece(side*p.w*.28,p.d/2,base,p.w*.27,.12,1.05,'#477183');
+                    piece(0,-p.d/2,base,p.w*.76,.12,1.05,'#547683');
+                    for(const side of [-1,1])piece(side*p.w/2,0,base,.12,p.d*.57,1.05,'#57798a');
+                }
+                piece(0,p.d/2,0,1.35,.18,2.25,'#724635');
+                piece(0,p.d/2+.45,2.35,2.35,1.12,.23,shade);
+            }
+        }
     }
     // Turn samples into narrow strips, preserving the height of bridges over water.
     for(const road of data.roads){
@@ -153,15 +183,32 @@ function mapStructures(T,data,height){
             const end=level(b);
             if(len>0)batches.box.push({x:(a.x+b.x)/2,z:(a.z+b.z)/2,y:(y+end)/2-.15,
                 r:Math.atan2(dx,dz),slope:Math.atan2(y-end,len),w:road.width,d:Math.hypot(len,end-y)+.18,h:.55,color:road.color});
+            if(a.bridge&&b.bridge&&len>0){
+                for(const side of [-1,1]){
+                    const offset=side*(road.width/2-.28)/len;
+                    batches.box.push({x:(a.x+b.x)/2+dz*offset,z:(a.z+b.z)/2-dx*offset,
+                        r:Math.atan2(dx,dz),y:(y+end)/2+.38,w:.19,d:len+.05,h:.65,color:'#d6bc8e'});
+                }
+            }
             a=b;y=end;
         }
+    }
+    function gable(){
+        const geo=new T.BufferGeometry();
+        geo.setAttribute('position',new T.Float32BufferAttribute([
+            -.5,-.5,-.5, .5,-.5,-.5, .5,-.5,.5, -.5,-.5,.5, -.5,.5,0, .5,.5,0
+        ],3));
+        geo.setIndex([0,1,2,0,2,3, 3,2,5,3,5,4, 1,0,4,1,4,5, 0,3,4,2,1,5]);
+        const flat=geo.toNonIndexed();flat.computeVertexNormals();
+        return flat;
     }
     for(const [shape,parts] of Object.entries(batches)){
         if(!parts.length)continue;
         const geo=shape==='crown'?new T.IcosahedronGeometry(.5,0):
-            shape==='round'?new T.CylinderGeometry(.5,.5,1,16):new T.BoxGeometry();
+            shape==='round'?new T.CylinderGeometry(.5,.5,1,16):shape==='roof'?gable():new T.BoxGeometry();
         const mesh=new T.InstancedMesh(geo,new T.MeshStandardMaterial({roughness:.95}),parts.length);
         mesh.castShadow=mesh.receiveShadow=true;
+        if(parts.some(p=>p.placeId))mesh.userData.placeIds=parts.map(p=>p.placeId);
         parts.forEach((p,i)=>{
             dummy.position.set(p.x,p.y+p.h/2,p.z);
             dummy.rotation.set(p.slope||0,p.r,0,'YXZ');dummy.scale.set(p.w,p.h,p.d);

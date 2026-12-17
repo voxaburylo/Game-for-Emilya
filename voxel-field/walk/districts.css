@@ -1,0 +1,59 @@
+#district-chip{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 40px);z-index:6;
+ border:0;border-radius:999px;padding:6px 13px;min-height:32px;background:#fbfaf3e8;color:#24302a;font:600 13px system-ui;box-shadow:0 2px 8px #0003;white-space:nowrap}
+body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not([hidden])) #district-chip,body:has(#decor-bar:not([hidden])) #district-chip,body:has(#build-bar:not([hidden])) #district-chip{display:none}
+/* Keep the map surface continuous, including behind the floating controls. */
+html body dialog#district-map[open]{
+    --paper:#fffaf0;--ink:#173e34;--shade:0 2px 4px #182b2430,0 5px 18px #13291f2b;
+    --top:max(12px,env(safe-area-inset-top));--left:max(12px,env(safe-area-inset-left));--right:max(12px,env(safe-area-inset-right));
+    position:fixed;inset:0;box-sizing:border-box;margin:0;padding:0;border:0!important;border-radius:0;
+    width:100vw;height:100vh;height:100dvh;max-width:none;max-height:none;overflow:hidden;color:var(--ink);font:700 15px system-ui
+}
+#district-map .dm-view,#district-map .dm-labels{position:absolute;inset:0;overflow:hidden;touch-action:none;user-select:none}
+#district-map .dm-view{cursor:grab;background:#b5d8df}
+#district-map .dm-view:active{cursor:grabbing}
+#district-map .dm-view canvas{width:100%;height:100%;display:block}
+#district-map [hidden]{display:none!important}
+#district-map button{color:var(--ink);background:var(--paper);border:none;cursor:pointer;font:inherit;padding:0;touch-action:manipulation}
+#district-map :focus-visible{outline:3px solid #ffce68;outline-offset:2px}
+#district-map .dm-tools,#district-map .dm-zoom{position:absolute;display:flex;background:var(--paper);box-shadow:var(--shade);border-radius:24px}
+#district-map .dm-tools{top:var(--top);left:var(--left)}
+#district-map .dm-zoom{flex-direction:column;top:50%;right:var(--right);transform:translateY(-50%)}
+@media(pointer:coarse){#district-map .dm-zoom{display:none}}
+#district-map .dm-tools button,#district-map .dm-zoom button,#district-map .dm-dismiss{
+    width:46px;height:46px;display:grid;place-items:center;border-radius:50%;font-size:23px
+}
+#district-map button:active,#district-map .dm-tools button[aria-expanded=true]{background:#d4e9da}
+#district-map .dm-dismiss{position:absolute;top:var(--top);right:var(--right);box-shadow:var(--shade)}
+#district-map svg{width:22px;height:22px;display:block;flex:none}
+#district-map .dm-labels{pointer-events:none}
+#district-map .dm-labels span{
+    position:absolute;box-sizing:border-box;transform:translate(-50%,-100%);white-space:nowrap;max-width:min(175px,60vw);
+    overflow:hidden;text-overflow:ellipsis;padding:6px 10px;border-radius:20px;background:#fffaf0f5;color:#173e34;
+    box-shadow:0 1px 4px #14291552;font:800 13px/17px system-ui;cursor:pointer;pointer-events:auto
+}
+#district-map .dm-labels i{display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px}
+#district-map .dm-labels .site{display:flex;align-items:center;gap:5px;background:#183f38;color:#fff;border:2px solid #ffcc70;padding:4px 10px 4px 6px}
+#district-map .dm-labels .place{font-size:12px;padding:4px 8px;background:#fff2d7}
+#district-map .dm-labels .me{cursor:inherit;pointer-events:none;background:#205ebd;color:#fff;border:2px solid white}
+#district-map .dm-labels .p{background:#b94541;color:white}
+#district-map .dm-labels .friend{background:#227448}
+#district-map .dm-pin{position:absolute;transform:translate(-50%,-50%);width:13px;height:13px;border-radius:50%;background:#ffb641;
+    border:3px solid white;box-shadow:0 1px 5px #14291596;pointer-events:none}
+#district-map .dm-pick{position:absolute;display:flex;align-items:center;gap:6px;padding:6px 6px 6px 13px;box-sizing:border-box;
+    background:var(--paper);border-radius:18px;box-shadow:var(--shade);max-width:min(350px,100% - 16px)}
+#district-map .dm-caption{display:grid;min-width:0;gap:2px}
+#district-map .dm-caption b{overflow:hidden;white-space:nowrap;text-overflow:ellipsis;font-size:14px}
+#district-map .dm-caption small{color:#50675e;font-size:12px;line-height:1.2}
+#district-map .dm-pick button{flex:none;height:44px;border-radius:13px;font-size:14px}
+#district-map .dm-pick .dm-travel{background:#176c50;color:white;padding:0 12px}
+#district-map .dm-clear{width:40px;display:grid;place-items:center}
+html body #district-map a.dm-credit{position:absolute;right:var(--right);bottom:max(4px,env(safe-area-inset-bottom));
+    padding:2px 6px!important;border:0!important;min-height:0!important;background:#153c33b8!important;
+    font:600 10px/14px system-ui!important;color:white!important;border-radius:6px!important;box-shadow:none!important}
+#district-map .dm-search{position:absolute;top:calc(var(--top) + 54px);left:var(--left);width:min(350px,100% - var(--left) - var(--right));
+    background:var(--paper);border-radius:18px;box-shadow:var(--shade);box-sizing:border-box;padding:8px}
+#district-map .dm-search input{box-sizing:border-box;width:100%;padding:9px 12px;color:var(--ink);font:16px system-ui;border:1px solid #c4cebc;border-radius:12px}
+#district-map .dm-results{max-height:min(42dvh,270px);overflow:auto;overscroll-behavior:contain;touch-action:pan-y}
+#district-map .dm-results button{display:flex;align-items:center;justify-content:space-between;text-align:left;gap:8px;padding:6px 10px;
+    width:100%;min-height:45px;border-bottom:1px solid #193b2a1c;font-size:14px}
+#district-map .dm-results small{white-space:nowrap;color:#526960}
