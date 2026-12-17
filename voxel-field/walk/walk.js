@@ -1562,7 +1562,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         return target;
     },()=>fishing.interrupt(),overlay,barkRadius,collision,()=>target);
     const life=lifeHud(earth,garden,p=>{
-        globalThis.objectActs?.clearQueue?.();fishing.interrupt();target=new THREE.Vector3(p.x,ground(p.x,p.z),p.z);
+        if(!globalThis.objectActs?.paused&&!globalThis.walkRide?.riding)globalThis.objectActs?.clearQueue?.();fishing.interrupt();target=new THREE.Vector3(p.x,ground(p.x,p.z),p.z);
     },person.react);
     createQuests(earth,{showPage:p=>garden.showPage(p),openBag:life.openBag});
     globalThis.Mood?.start(earth,{hero:ResidentChoice.selected,react:person.react});
@@ -1619,7 +1619,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Меню действий у мебели: сесть, поспать, смотреть ТВ… (object-acts.js)
-    const acts=createObjectActs(THREE,{scene,garden,blocked:()=>tractor.driving||ride.riding||ride.boarding.state||garden.building||city.busy||social.open||fishing.cast||body.falling||body.climbing,furniture,collision,earth,person,resident,camera,occupant:item=>social.occupant(item),hero:()=>ResidentChoice.selected,
+    const acts=createObjectActs(THREE,{scene,garden,inTransit:()=>tractor.driving||tractor.approaching||ride.riding||ride.boarding.state,blocked:()=>garden.building||city.busy||social.open||fishing.cast||body.falling||body.climbing,furniture,collision,earth,person,resident,camera,occupant:item=>social.occupant(item),hero:()=>ResidentChoice.selected,
         walkTo:p=>{fishing.interrupt();garden.cancel();berries.cancel();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();return target;},
         currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
     globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
@@ -2348,7 +2348,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         const steering=followCamera.heading(yaw);
         let dx=f*Math.sin(steering)-h*Math.cos(steering),dz=f*Math.cos(steering)+h*Math.sin(steering);
         const p=resident.position;
-        if(f||h){acts.clearQueue();clinic.cancel();target=null;berries.cancel();litter.cancel();mushrooms.cancel();if(acts.resting)acts.wake();else acts.cancel();}
+        if(f||h){if(!acts.paused&&!ride.riding&&!tractor.driving&&!ride.boarding.state)acts.clearQueue();clinic.cancel();target=null;berries.cancel();litter.cancel();mushrooms.cancel();if(acts.resting)acts.wake();else acts.cancel();}
         if(city.busy)target=city.goal;
         // За рулём ввод идёт от кнопок машины и клавиатуры. Скрытый джойстик ходьбы не участвует.
         const driving=tractor.driving;

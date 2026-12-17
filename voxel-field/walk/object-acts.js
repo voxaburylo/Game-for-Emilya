@@ -287,7 +287,7 @@ function poseResidentProp(actor,o,kind,weight,pour=0){
     grip.r.point(o.position).sub(v(0,.085,0).applyQuaternion(o.quaternion));
 }
 
-function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident,camera,walkTo,currentTarget,message,react,hero,garden,blocked=()=>false,occupant=()=>""}){
+function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident,camera,walkTo,currentTarget,message,react,hero,garden,inTransit=()=>false,blocked=()=>false,occupant=()=>""}){
     const groupOf=id=>Object.keys(objectActGroups).find(g=>objectActGroups[g].includes(id));
     const seatGroups=['sofa','daybed','armchair','pouf','chair'];
     let menu=null,menuItem=null,plan=null,act=null,tvOn=new Set(),lastPlay=null;
@@ -977,22 +977,39 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     // only when the previous action has released its target and props.
     const pending=[];
     const tray=document.getElementById?.('next-actions');
-    let dispatching=false;
-    const occupied=()=>!!(plan||act||garden?.working);
+    let dispatching=false,paused=false,waitingForExit=false;
+    const occupied=()=>!!(plan||act||garden?.working||inTransit());
     function drawQueue(){
+        if(!pending.length)paused=false;
+        waitingForExit=!!pending.length&&!!inTransit();
         if(!tray?.replaceChildren)return;
         tray.replaceChildren();tray.hidden=!pending.length;
+        if(!pending.length)return;
         function button(label,hint,fn){
             const b=document.createElement('button');
             b.type='button';b.textContent=label;b.setAttribute('aria-label',hint);
             b.onclick=fn;tray.append(b);
         }
-        if(pending.length)button('Очистить · '+pending.length,'Очистить очередь',clearQueue);
-        pending.forEach((task,i)=>button((i+1)+' · '+task.label+' ×','Убрать: '+task.label,()=>{
-            const index=pending.indexOf(task);
-            if(index>=0)pending.splice(index,1);
-            drawQueue();
-        }));
+        const toggle=paused?'Продолжить':'Пауза';
+        button(toggle,toggle,()=>{paused=!paused;drawQueue();});
+        if(waitingForExit){
+            const note=document.createElement('span');
+            note.textContent='После выхода из транспорта';tray.append(note);
+        }
+        pending.forEach((task,i)=>{
+            if(paused&&i)button('↑','Выполнить первым · '+task.label,()=>{
+                const index=pending.indexOf(task);
+                if(index<=0)return;
+                pending.splice(index,1);pending.unshift(task);
+                drawQueue();tray.scrollLeft=0;
+            });
+            button((i+1)+' · '+task.label+' ×','Убрать: '+task.label,()=>{
+                const index=pending.indexOf(task);
+                if(index>=0)pending.splice(index,1);
+                drawQueue();
+            });
+        });
+        button('Очистить · '+pending.length,'Очистить очередь',clearQueue);
     }
     function clearQueue(){
         if(pending.length){pending.length=0;drawQueue();}
@@ -1002,12 +1019,14 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         if(pending.length>=10){message('В очереди уже 10 дел');return;}
         pending.push({label,run,item,owner:hero?.()});
         drawQueue();
-        if(act?.kind==='sit'&&!act.seconds&&act.t>=1.5)finish();
+        if(!paused&&act?.kind==='sit'&&!act.seconds&&act.t>=1.5)finish();
     }
     function advance(){
         if(!pending.length)return;
         if(pending[0].owner!==hero?.()){clearQueue();return;}
-        if(act?.kind==='sit'&&!act.seconds&&act.t>=1.5)finish();
+        if(waitingForExit!==!!inTransit())drawQueue();
+        if(paused||waitingForExit)return;
+        if(!paused&&act?.kind==='sit'&&!act.seconds&&act.t>=1.5)finish();
         if(occupied()||menu||gameMenu?.open||furniture?.active||blocked()||currentTarget()||document.querySelector?.('dialog[open]'))return;
         const job=pending.shift();drawQueue();
         if(job.item&&(!available(job.item)||!sameFloor(resident.position,job.item))){
@@ -1425,5 +1444,5 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         act.view.k=THREE.MathUtils.smoothstep(act.k,0,1);
         return act.view;
     }
-    return {carryPose,schedule,clearQueue,get queued(){return pending.length;},makeProp,kitchen,care,tap,atTable,venueMenu,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},get interaction(){return act?.pose||plan?.pose;},get busy(){return !!act||!!plan;}};
+    return {carryPose,schedule,clearQueue,get paused(){return paused;},get queued(){return pending.length;},makeProp,kitchen,care,tap,atTable,venueMenu,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},get interaction(){return act?.pose||plan?.pose;},get busy(){return !!act||!!plan;}};
 }

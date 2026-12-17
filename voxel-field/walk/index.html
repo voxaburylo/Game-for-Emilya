@@ -3,7 +3,8 @@
 <style>
 #next-actions:not([hidden]){position:fixed;top:calc(env(safe-area-inset-top,0px) + 76px);left:3%;max-width:94%;display:flex;gap:5px;overflow-x:auto;z-index:19;scrollbar-width:none;touch-action:pan-x}
 #next-actions button{white-space:nowrap;padding:10px 13px;border:1px solid #fff9;border-radius:16px;background:#fffaf0;color:#214632;font:600 13px system-ui;min-height:44px}
-#next-actions button:first-child{background:#295b45;color:white}
+#next-actions span{white-space:nowrap;align-self:center;background:#214632;color:white;padding:7px;border-radius:12px;font:600 12px system-ui}
+#next-actions button:first-child{position:sticky;left:0;background:#295b45;color:white}
 body:has(#life-menu[open],dialog[open]) #next-actions:not([hidden]){display:none}
 </style>
 <nav id="next-actions" aria-label="Очередь действий" hidden></nav>

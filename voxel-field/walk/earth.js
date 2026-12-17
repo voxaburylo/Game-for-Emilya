@@ -2425,7 +2425,9 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         // У старой лейки не должно оставаться перехода к следующей грядке:
         // этот переход прервал бы уже начатую стройку.
         globalThis.objectActs?.cancelWater?.();
-        cancel();interruptFishing();walkTo(null);singleCell=false;byCorners=false;mode=value;
+        cancel();interruptFishing();
+        if(!globalThis.objectActs?.busy)walkTo(null);
+        singleCell=false;byCorners=false;mode=value;
         targetHeight=null;brushControls.hidden=value!=='level-land';
         updateCornerButton();
         cancelArea.hidden=value==='walk'||tools.includes(value);
@@ -2899,6 +2901,21 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             }
             message('Полито грядок: '+count);return;
         }
+        const acts=globalThis.objectActs;
+        if(acts?.schedule){
+            acts.schedule(queuedGardenLabel(tool)+' · '+plan.items.length,()=>{
+                const fresh=gardenAreaPlan(earth,tool,plan.items);
+                if(!sameGardenPlan(plan,fresh)||fresh.cost>earth.family.coins){
+                    message('Задание пропущено. Проверь грядки и баланс.');return;
+                }
+                startBatch(plan,tool);
+            });
+        }else startBatch(plan,tool);
+    }
+    function queuedGardenLabel(tool){
+        return tool==='harvest'?'Собрать урожай':tool==='dig'?'Вскопать':gardenCrops[tool]?.name||'Посадить';
+    }
+    function startBatch(plan,tool){
         queue=plan.items;skipped=plan.skipped;
         if(queue.length+skipped>1){
             batch={tool,total:queue.length};
@@ -3282,8 +3299,9 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     }
     function startAt(p,tool){
         const acts=globalThis.objectActs;
-        const run=()=>startCell(p,tool);
-        if(acts?.schedule)return acts.schedule(tool==='harvest'?'Собрать урожай':tool==='dig'?'Вскопать':'Посадить',run);
+        const point={x:p.x,z:p.z};
+        const run=()=>startCell(point,tool);
+        if(acts?.schedule)return acts.schedule(queuedGardenLabel(tool),run);
         run();
     }
     function startCell(p,tool){

@@ -26,8 +26,10 @@ async function setup(){
     let target,hero='mark',food=1;
     const garden={working:false},items=[fridge,table,shower];
     const earth={snack:()=>food?'apple':null,quantity:()=>food,satiety:()=>45,useFood:()=>{food--;return true;}};
-    context.document.createElement=()=>({querySelector:()=>({style:{}})});
-    const acts=context.createObjectActs(THREE,{scene,person,resident,furniture:{items},garden,earth,hero:()=>hero,
+    const tray={children:[],replaceChildren(){this.children=[];},append(b){this.children.push(b);}};
+    context.document.getElementById=id=>id==='next-actions'?tray:null;
+    context.document.createElement=()=>({setAttribute:noop,querySelector:()=>({style:{}})});
+    const acts=context.createObjectActs(THREE,{scene,person,resident,furniture:{items},garden,inTransit:()=>garden.travel,earth,hero:()=>hero,
         walkTo:p=>target=p,currentTarget:()=>target,message:noop,react:noop});
     function tick(count){
         while(count--){
@@ -35,7 +37,7 @@ async function setup(){
             acts.update(.05);acts.pose(.05);acts.carryPose();
         }
     }
-    return {acts,tick,door,garden,scene,fridge,shower,resident,food:()=>food,switchHero:()=>hero='lina',
+    return {tray,acts,tick,door,garden,scene,fridge,shower,resident,food:()=>food,switchHero:()=>hero='lina',
         choose:item=>acts.options(item)[0].fn()};
 }
 test('За огородом следуют холодильник, перенос еды, обед и душ',async()=>{
@@ -86,4 +88,24 @@ test('Отмена переноса убирает тарелку и сохра�
     a.acts.cancel();
     assert.equal(a.scene.getObjectByName('snack-tray'),undefined);
     assert.equal(a.food(),1);
+});
+test('Посадка и поездка удерживают дела до полного выхода из машины',async()=>{
+    const a=await setup(),events=[];
+    a.garden.travel=true;
+    a.acts.schedule('Вскопать',()=>events.push('dig'));
+    a.tick(30);
+    assert.ok(a.tray.children.some(b=>b.textContent.includes('После выхода')));
+    assert.deepEqual(events,[]);
+    a.garden.travel=false;a.tick(2);
+    assert.deepEqual(events,['dig']);assert.ok(a.tray.hidden);
+});
+test('Пауза сохраняет дела после работы, можно поднять задачу и убрать другую',async()=>{
+    const a=await setup(),events=[];
+    const press=name=>a.tray.children.find(b=>b.textContent===name).onclick();
+    a.garden.working=true;
+    for(const name of ['A','B','C'])a.acts.schedule(name,()=>events.push(name));
+    press('Пауза');a.garden.working=false;a.tick(20);
+    assert.deepEqual(events,[]);
+    press('↑');press('3 · C ×');press('Продолжить');a.tick(5);
+    assert.deepEqual(events,['B','A']);assert.equal(a.acts.paused,false);
 });

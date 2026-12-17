@@ -2409,7 +2409,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             const g=trailerGuide();
             return g&&g.behind>=-hitchReach?Math.min(1,(4-g.gap)/2):0;
         },
-        get driving(){return driving;},get speed(){return car.v;},get shake(){return car.shake;},get hitched(){return car.hitched;},
+        get approaching(){return !!approach;},get driving(){return driving;},get speed(){return car.v;},get shake(){return car.shake;},get hitched(){return car.hitched;},
         occupiesGarage(g){
             for(const k in machines)if(garageOccupied(g,st[k],machines[k]))return true;
             return garageOccupied(g,st.trailer,P);
