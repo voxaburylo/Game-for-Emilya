@@ -10,6 +10,9 @@ const cityPlan=(()=>{
     // The town's entrance from the bridge: level ground for the police station and the fire station.
     const annex={x0:21,x1:38,z0:-10,z1:27,blend:8};
     const north={x0:8,x1:58,z0:-81,z1:1,blend:16};
+    // The east street in the pass behind the school: level ground a little higher than the town,
+    // at the height of the dirt road to the far meadows that runs through it.
+    const east={x0:122,x1:172,z0:-52,z1:2,blend:10,level:10.15};
     const street={z:7,x0:36,x1:92,half:3.5,walk:2.5};
     // Дорога: точки [x,z,высота]. Между B0 и B1 — мост.
     const key=[[-13.5,14.6,9.1],[-8,12.5,deckY],[11,10.5,deckY],[20,8.6,9.1],[30,7.4,9.25],[street.x0,street.z,level],[street.x1,street.z,level]];
@@ -160,6 +163,10 @@ const cityPlan=(()=>{
         }
         const q=outsideRect(x,z,annex);
         if(q<annex.blend)h+=(level-h)*(1-smooth(0,annex.blend,q))*fade;
+        if(layout?.east){
+            const e=outsideRect(x,z,east);
+            if(e<east.blend)h+=(east.level-h)*(1-smooth(0,east.blend,e))*fade;
+        }
         for(const e of ends){
             const d=Math.hypot(x-e.x,z-e.z);
             if(d<e.r+5)h+=(e.y-h)*(1-smooth(e.r,e.r+5,d));
@@ -353,7 +360,41 @@ const cityPlan=(()=>{
         }
         // No lamp in front of the service doors and gates.
         const keepOut=[[21,38,10,15],[21,34,0,5]];
-        return extendTown({v:1,plants,items:items.filter(o=>o.t!=='lamp'||!keepOut.some(([x0,x1,z0,z1])=>o.x>x0&&o.x<x1&&o.z>z0&&o.z<z1))});
+        return eastTown(extendTown({v:1,plants,items:items.filter(o=>o.t!=='lamp'||!keepOut.some(([x0,x1,z0,z1])=>o.x>x0&&o.x<x1&&o.z>z0&&o.z<z1))}));
+    }
+    // The east street: an asphalt road over the dirt road into the pass behind the school, the
+    // town's ready-made Sketchfab houses along it, pavements, lamps, benches and bins. Added once to the standard town (l.east).
+    function eastTown(l){
+        if(!l.north||l.east||!models.has('hotel'))return l;
+        if(l.items.some(o=>(o.x??o.pts?.[0]?.[0])>94&&(o.z??o.pts?.[0]?.[1])<0))return l;
+        const items=l.items.slice(),R=v=>+v.toFixed(2);let serial=0;
+        const add=o=>items.push({id:'east-'+(++serial),r:0,...o});
+        // The way there stays the dirt road (its ruts and the wet hollow are part of the game).
+        add({t:'road',k:'asphalt',pts:[[121.5,-24.2],[127.6,-22],[136.4,-20],[145.1,-18],[153.3,-14.3],[167,-9.4]]});
+        // The straight part: from A along (ux,uz); north is on the left.
+        const A=[124,-23.3],B=[167,-9.3],len=Math.hypot(B[0]-A[0],B[1]-A[1]),ux=(B[0]-A[0])/len,uz=(B[1]-A[1])/len;
+        const nx=uz,nz=-ux,r=Math.atan2(-uz,ux);   // r turns a house's width along the street
+        const at=(s,off)=>[R(A[0]+ux*s+nx*off),R(A[1]+uz*s+nz*off)];
+        const kerb=3.5,walk=2.6;
+        for(const side of [1,-1]){
+            const [x,z]=at(len/2+2,side*(kerb+walk/2));
+            add({t:'area',k:'pavers',x,z,r:R(r),w:R(len-4),d:walk});
+        }
+        // Houses: [model, where along the street]. The north side has room for the big ones.
+        const north=[['row',11],['hotel',30.5],['townhouse',43]],south=[['tenement',10],['graffiti',25],['narrow',37.5]];
+        for(const [list,side] of [[north,1],[south,-1]])for(const [m,s] of list){
+            const M=models.get(m);if(!M)continue;
+            const [x,z]=at(s,side*(kerb+walk+(side>0?2.4:.6)+M.d/2));   // a front garden on the north side
+            add({t:'model',m,x,z,r:R(side>0?r:r+Math.PI)});
+        }
+        // Lamps by the kerb, benches and bins on the pavement between the houses.
+        for(let s=2;s<len;s+=11)for(const side of [1,-1]){const [x,z]=at(s+(side>0?0:5.5),side*(kerb+.6));add({t:'lamp',x,z,r:R(side>0?r+Math.PI:r)});}
+        for(const [s,side] of [[18.5,1],[38,1],[14,-1],[27.5,-1]]){
+            const [x,z]=at(s,side*(kerb+walk-.45));add({t:'bench',x,z,r:R(side>0?r+Math.PI:r)});
+            const [bx,bz]=at(s+1.4,side*(kerb+walk-.35));add({t:'bin',x:bx,z:bz});
+        }
+        add({t:'sign',k:'main',...Object.fromEntries([['x',at(-1,-(kerb+.8))[0]],['z',at(-1,-(kerb+.8))[1]]]),r:R(r)});
+        return {...l,items,east:1};
     }
     // What makes the centre look like a Ukrainian town: the post office with its parcel lockers,
     // a bus stop, a coffee kiosk, green waste containers, the flag and a few more road signs.
@@ -379,6 +420,8 @@ const cityPlan=(()=>{
         add({t:'bin',x:48.6,z:-11.1});
         // The flag of Ukraine at the head of the square, behind the fountain.
         add({t:'flagpole',x:center.x,z:-12.9});
+        // The monument (a photo scan, city/houses/monument.glb) on the quiet half of the square.
+        if(models.has('monument'))add({t:'model',m:'monument',x:68.8,z:-10.4,r:-Math.PI/4});
         // Road signs: the speed limit at the town gate and «children» by the school.
         add({t:'sign',k:'speed40',x:S.x0-.6,z:S.z+S.half+.9,r:Math.PI/2});
         add({t:'sign',k:'children',x:88.6,z:3.1,r:-Math.PI/2});
@@ -421,7 +464,7 @@ const cityPlan=(()=>{
         const plants=[];
         for(const p of Array.isArray(l?.plants)?l.plants.slice(0,40000):[])
             if(Array.isArray(p)&&plantKinds[p[0]])plants.push([p[0],Math.round(num(p[1])*10)/10,Math.round(num(p[2])*10)/10]);
-        return {v:1,items,plants,north:l?.north===1?1:0};
+        return {v:1,items,plants,north:l?.north===1?1:0,east:l?.east===1?1:0};
     }
     // What grass, trees and the map ask about: roads, areas and houses of the current layout.
     const live={roads:[],areas:[],houses:[],box:null};
@@ -515,7 +558,7 @@ const cityPlan=(()=>{
         return ukraineStreet(oldTown(l));
     }
     function setLayout(l){
-        layout=extendTown(sanitize(l));revision++;
+        layout=eastTown(extendTown(sanitize(l)));revision++;
         live.roads=[];live.areas=[];live.houses=[];buildings.length=0;
         let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
         const grow=(x,z,m)=>{x0=Math.min(x0,x-m);x1=Math.max(x1,x+m);z0=Math.min(z0,z-m);z1=Math.max(z1,z+m);};

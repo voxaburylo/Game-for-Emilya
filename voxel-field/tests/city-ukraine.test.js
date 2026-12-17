@@ -10,7 +10,7 @@ test('Украинская улица: почта, поштоматы, оста�
     for(const o of ua){
         assert.ok(Math.abs(field.mapHeight(o.x,o.z)-P.level)<.05,o.t+' '+o.id);
         const here=P.liveAt(o.x,o.z,0);
-        if(o.t!=='building')assert.ok(!here?.house,o.t+' в доме '+o.id);
+        if(o.t!=='building'&&o.t!=='model')assert.ok(!here?.house,o.t+' в доме '+o.id);
         assert.ok(!here?.road||o.t==='area',o.t+' на дороге '+o.id);
     }
     // Две вещи не стоят друг в друге.
