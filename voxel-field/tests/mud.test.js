@@ -40,7 +40,8 @@ test('Колёса углубляют колею на грунтовке, выс
 });
 
 test('Влажная низина мягче уклона, асфальт, мост и запрет копки остаются в силе',()=>{
-    const earth=fresh(),dry=plan.dirt[0].samples[19],wet=plan.dirt[1].samples[17];
+    // dry: the road's climb past the lowland (after the roads were smoothed for cars).
+    const earth=fresh(),dry=plan.dirt[1].samples[25],wet=plan.dirt[1].samples[17];
     const softness=p=>earth.wheelSoftness(p.x,p.z);
     assert.ok(softness(dry)>0&&softness(dry)<.35&&softness(wet)>.8);
     earth.bindPlots({loaded:true,lots:[{id:1,x0:90,x1:120,z0:-20,z1:0}],mine:new Set([1]),ownerOf:()=>null,onChange(){}});
