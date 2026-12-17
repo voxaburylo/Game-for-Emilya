@@ -138,3 +138,21 @@ test('Переезд границы долины обновляет оба сл�
     e.machineBoundsSince=()=>null;e.terrainRevision++;
     update();assert.equal(calls.at(-1),40);
 });
+
+test('Пробуксовка не перечитывает дальние колеи и сохраняет край старой тропинки',()=>{
+    const e=fresh();
+    for(let k=0;k<8000;k++){
+        e.graded.add(k);e.disturb[k]=.035;e.rutDepth.set(k,.02);
+    }
+    e.landscape.set('-9,31',{x:-9,z:31,type:'path',material:'gravelPath'});
+    const paint=ground(e),coord=e.coords;
+    let reads=0;
+    e.coords=k=>{reads++;return coord(k);};
+    for(let step=0;step<5;step++){
+        e.rut(-7+step*.5,31,.02,.95);assert.ok(e.rutCommit());
+        reads=0;paint.update();
+        assert.ok(reads<400,'Обращений к сетке за один контакт — '+reads);
+        const bytes=p=>{const shader={uniforms:{},fragmentShader:''};p.apply(shader);return shader.uniforms.groundPaint.value.image.data;};
+        assert.deepEqual(bytes(paint),bytes(ground(e)));
+    }
+});

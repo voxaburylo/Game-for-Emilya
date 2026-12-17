@@ -57,3 +57,84 @@ test('Прицеп сдвигает обломки, после остановк�
     }
     assert.ok(await run(true)>await run(false)+.6);
 });
+
+test('Соседние пролёты используют одну поверхность, число активных обломков ограничено',async()=>{
+    const cannon=await import('../walk/vendor/cannon-es.min.js');
+    const source=fs.readFileSync(path.join(WALK,'debris.js'),'utf8')
+        .replace("import('./vendor/cannon-es.min.js')",'Promise.resolve(cannon)');
+    const {createDebris}=vm.runInNewContext(source+'\n({createDebris})',{cannon,console});
+    let samples=0,settled=0;
+    const scene=new THREE.Scene(),d=createDebris(THREE,scene,()=>{samples++;return 0;});
+    const geometry=new THREE.BoxGeometry(.8,.08,.07),material=new THREE.MeshBasicMaterial();
+    const pieces=i=>Array.from({length:5},(_,j)=>({part:j,geometry,material,half:[.4,.04,.035],
+        position:new THREE.Vector3(i,.2+j*.16,0),quaternion:new THREE.Quaternion(),
+        velocity:{x:0,y:0,z:1},spin:{x:0,y:0,z:0}}));
+    const settle=out=>{assert.equal(out.length,5);settled++;};
+    for(let i=0;i<4;i++)assert.ok(await d.burst(pieces(i),settle));
+    assert.equal(samples,33*33);
+    let accepted=4;
+    for(let i=4;i<16;i++)if(await d.burst(pieces(i),settle))accepted++;
+    assert.ok(accepted>=4&&accepted<16);
+    assert.equal(scene.children.length,1);
+    assert.equal(scene.children[0].count,accepted*5);
+    assert.ok(scene.children[0].count<=48);
+    for(let i=0;i<440&&d.busy;i++)d.update(1/60,null);
+    assert.equal(settled,accepted);assert.equal(scene.children.length,0);
+    samples=0;assert.ok(await d.burst(pieces(0),settle));assert.equal(samples,33*33);
+    geometry.dispose();material.dispose();
+});
+
+test('От скорости удара зависят разломы досок, номера старых частей не меняются',()=>{
+    const rail=y=>({half:[.51,.05,.015],center:new THREE.Vector3(0,y,.06)});
+    const parts=[{half:[.05,.53,.05],center:new THREE.Vector3(-.5,.5,0)},rail(.3),rail(.62),rail(.94)];
+    const shape=ctx.fenceFracture(THREE,parts);
+    assert.deepEqual(shape.parts.slice(0,4),parts);
+    assert.deepEqual(Array.from(ctx.fenceFragments(shape,2),p=>p.part),[0,1,2,3]);
+    const middle=ctx.fenceFragments(shape,4);
+    assert.deepEqual(Array.from(middle,p=>p.part),[0,1,4,5,3]);
+    assert.ok(middle[2].center.x<0&&middle[3].center.x>0);
+    assert.equal(ctx.fenceFragments(shape,5).length,7);
+    for(const part of shape.parts.slice(4)){
+        assert.ok(part.geometry.attributes.position.array.every(Number.isFinite));
+        part.geometry.dispose();
+    }
+});
+
+test('Замена пролёта немедленно убирает обломки и не оставляет запись поверх нового забора',async()=>{
+    const cannon=await import('../walk/vendor/cannon-es.min.js');
+    const source=fs.readFileSync(path.join(WALK,'debris.js'),'utf8')
+        .replace("import('./vendor/cannon-es.min.js')",'Promise.resolve(cannon)');
+    const {createDebris}=vm.runInNewContext(source+'\n({createDebris})',{cannon,console});
+    const scene=new THREE.Scene(),d=createDebris(THREE,scene,()=>0);
+    const geometry=new THREE.BoxGeometry(1,.1,.1),material=new THREE.MeshBasicMaterial();
+    const pieces=[{part:0,geometry,material,half:[.5,.05,.05],position:new THREE.Vector3(0,1,0),
+        quaternion:new THREE.Quaternion(),velocity:new THREE.Vector3(),spin:new THREE.Vector3()}];
+    let replaced=false;
+    assert.ok(await d.burst(pieces,()=>assert.fail('пролёт уже восстановлен'),{cancelled:()=>replaced}));
+    replaced=true;d.update(1/60,null);
+    assert.equal(d.busy,false);assert.equal(scene.children.length,0);
+    geometry.dispose();material.dispose();
+});
+
+test('С прогретой физикой нет пустого кадра между ударом, полётом и лежащими обломками',async()=>{
+    const cannon=await import('../walk/vendor/cannon-es.min.js');
+    const source=fs.readFileSync(path.join(WALK,'debris.js'),'utf8')
+        .replace("import('./vendor/cannon-es.min.js')",'Promise.resolve(cannon)');
+    const {createDebris}=vm.runInNewContext(source+'\n({createDebris})',{cannon,console});
+    let waiting=false,shown=false;
+    const scene=new THREE.Scene(),d=createDebris(THREE,scene,()=>0,()=>{
+        if(waiting){shown=true;waiting=false;}
+    });
+    await d.preload();
+    const geometry=new THREE.BoxGeometry(.9,.1,.03),material=new THREE.MeshBasicMaterial();
+    const result=d.burst([{part:0,geometry,material,half:[.45,.05,.015],position:new THREE.Vector3(0,.4,0),
+        quaternion:new THREE.Quaternion(),velocity:new THREE.Vector3(),spin:new THREE.Vector3()}],()=>waiting=true);
+    assert.equal(scene.children[0].count,1);
+    assert.ok(await result);
+    for(let i=0;i<440&&d.busy;i++){
+        d.update(1/60,null);
+        assert.ok(shown||scene.children[0]?.count);
+    }
+    assert.equal(shown,true);
+    geometry.dispose();material.dispose();
+});

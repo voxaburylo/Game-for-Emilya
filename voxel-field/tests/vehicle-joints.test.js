@@ -935,3 +935,18 @@ test('При равном объёме щебень замедляет разг�
     const sand=await climb(1550),stone=await climb(2050);
     assert.ok(stone>0&&sand>stone+.05,[sand,stone].join('/'));
 });
+
+test('При старте в вязкой колее вращение нарастает плавно и прекращается при сбросе газа',async()=>{
+    const soil={wheelSoftness:()=>1,rutAt:()=>.18,rut:()=>.18,rutCommit:()=>false,
+        landscapeAt:noop,bedAt:noop,save:noop};
+    const m=await fleet(()=>10,{},soil);
+    m.put(0,0,0);m.enter();
+    const tyre=m.objects.tractor.userData.wheels.find(w=>!w.front);
+    const step=forward=>{m.update(1/60,null,{forward,right:0});return tyre.scrub;};
+    step(0);
+    const first=step(1);
+    assert.ok(first>0&&first<1,first);
+    for(let i=0;i<10;i++)step(1);
+    assert.ok(tyre.scrub>first*2);
+    assert.equal(step(0),0);
+});

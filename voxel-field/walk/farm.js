@@ -267,10 +267,26 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         list.forEach((f,i)=>mesh.setMatrixAt(i,edgePose(f)));mesh.count=list.length;mesh.userData.edges=list;
         mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();root.add(mesh);return mesh;
     }
+    // Remove only the hit instance. The previous bounding sphere remains
+    // conservative and the swapped instance keeps its pick target.
+    const fenceSlots=new Map(),lastMatrix=new THREE.Matrix4();
+    function removeSpan(f){
+        const slot=fenceSlots.get(f);
+        if(!slot)return;
+        const {mesh,i}=slot,edges=mesh.userData.edges,last=edges.pop();
+        mesh.count--;fenceSlots.delete(f);
+        if(last!==f){
+            mesh.getMatrixAt(mesh.count,lastMatrix);mesh.setMatrixAt(i,lastMatrix);
+            mesh.instanceMatrix.needsUpdate=true;
+            edges[i]=last;fenceSlots.get(last).i=i;
+        }
+    }
     function refreshFences(){
+        fenceSlots.clear();
         for(const m of fenceMeshes){root.remove(m);m.dispose();}
         const all=[...fences.values()];
         fenceMeshes=[...Object.keys(fenceStyles).map(id=>instanced(all.filter(f=>!f.gate&&(f.style||'wood')===id),id)),instanced(all.filter(f=>f.gate),'gate')];
+        for(const mesh of fenceMeshes)mesh.userData.edges.forEach((f,i)=>fenceSlots.set(f,{mesh,i}));
         refreshWrecks();
     }
     // ---------- сломанный забор ----------
@@ -289,9 +305,22 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         pose.scale.set(1,1,1);pose.updateMatrix();return pose.matrix;
     }
     // Обломки по-настоящему (debris.js, физика cannon-es): пролёт разваливается на жерди и столбы.
-    const debris=typeof createDebris==='function'?createDebris(THREE,scene,ground):null;
+    const debris=typeof createDebris==='function'?createDebris(THREE,scene,ground,flushWrecks):null;
     const partCache=new Map();
-    const partsOf=id=>{if(!partCache.has(id))partCache.set(id,splitParts(THREE,geometryOf(id)));return partCache.get(id);};
+    function shapeOf(id){
+        if(!partCache.has(id)){
+            const parts=splitParts(THREE,geometryOf(id));
+            partCache.set(id,id==='wood'?fenceFracture(THREE,parts):{parts,whole:parts.length});
+        }
+        return partCache.get(id);
+    }
+    // Several spans can settle in one solver step. Rebuild their static
+    // instances once, and keep the immediate save at the point of impact.
+    let wreckRefresh=false;
+    function flushWrecks(){
+        if(!wreckRefresh)return;
+        wreckRefresh=false;refreshWrecks();save();
+    }
     function refreshWrecks(){
         for(const m of wreckMeshes){root.remove(m);m.dispose();}
         const all=[...wrecks.values()].filter(w=>!w.sim),t=performance.now();
@@ -310,7 +339,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         }
         const q=new THREE.Quaternion(),one=new THREE.Vector3(1,1,1),v=new THREE.Vector3(),m4=new THREE.Matrix4();
         for(const {id,part,list} of byPart.values()){
-            const geo=partsOf(id)[part]?.geometry;if(!geo)continue;
+            const geo=shapeOf(id).parts[part]?.geometry;if(!geo)continue;
             const mesh=new THREE.InstancedMesh(geo,materialOf(id),list.length);
             list.forEach((p,i)=>mesh.setMatrixAt(i,m4.compose(v.set(p[1],p[2],p[3]),q.set(p[4],p[5],p[6],p[7]),one)));
             mesh.castShadow=true;mesh.receiveShadow=true;mesh.frustumCulled=false;mesh.userData.edges=[];root.add(mesh);wreckMeshes.push(mesh);
@@ -325,26 +354,33 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
     }
     // Разбить пролёт на куски и бросить их в физику. speed — скорость машины, м/с.
     function shatter(k,w,dx,dz,speed){
-        const id=w.gate?'gate':w.style||'wood',parts=partsOf(id);
+        const id=w.gate?'gate':w.style||'wood',shape=shapeOf(id);
         edgePose(w);pose.updateMatrixWorld();
         const qSpan=pose.quaternion.clone(),hit=Math.min(5.6,speed*.83);
-        const pieces=parts.map((p,i)=>{
-            const position=p.center.clone().applyMatrix4(pose.matrix);
+        const pieces=fenceFragments(shape,speed).map(({part,center})=>{
+            const p=shape.parts[part],position=center.clone().applyMatrix4(pose.matrix);
             const tall=p.half[1]>p.half[0]&&p.half[1]>p.half[2];   // столб
             // Loose rails travel farther than anchored posts. Carry the
             // incoming momentum into the debris, including on a side hit.
             const kick=tall?.37:.84,r=()=>Math.random()-.5;
             const offset=(position.x-w.x)*dz-(position.z-w.z)*dx;
-            return {part:i,geometry:p.geometry,material:materialOf(id),half:p.half,position,quaternion:qSpan.clone(),
-                velocity:{x:dx*hit*kick+r()*.45,y:(tall?.27:.62)+Math.random()*hit*.29,z:dz*hit*kick+r()*.45},
+            const split=(p.offset||0)*hit*.6;
+            return {part,geometry:p.geometry,material:materialOf(id),half:p.half,position,quaternion:qSpan.clone(),
+                velocity:{x:dx*hit*kick+r()*.45+(w.axis==='x'?split:0),y:(tall?.27:.62)+Math.random()*hit*.29,
+                    z:dz*hit*kick+r()*.45-(w.axis==='z'?split:0)},
                 // столб валится вперёд по ходу машины, жерди кувыркаются
                 spin:tall?{x:dz*hit+r(),y:r(),z:-dx*hit+r()}:{x:r()*hit*1.8,y:offset*hit+r(),z:r()*hit*1.8}};
         });
         w.sim=true;
         debris.burst(pieces,out=>{
             if(wrecks.get(k)!==w)return;
-            w.sim=false;w.pieces=out;refreshWrecks();save();
-        }).then(ok=>{if(!ok&&wrecks.get(k)===w){w.sim=false;w.t0=performance.now();refreshWrecks();}});
+            w.sim=false;w.pieces=out;wreckRefresh=true;
+        },{cancelled:()=>wrecks.get(k)!==w}).then(ok=>{
+            if(!ok&&wrecks.get(k)===w){
+                w.sim=false;w.t0=performance.now();
+                if(!wreckRefresh){wreckRefresh=true;queueMicrotask(flushWrecks);}
+            }
+        });
     }
     // Круг отбирает кандидатов, contact проверяет удар по каждому пролёту. dx,dz — куда едет машина.
     // Калитка ломается так же. Возвращает, сколько пролётов сломано.
@@ -362,10 +398,10 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
             const push=alongX?dz:dx,away=alongX?cz-z:cx-x;
             const side=Math.sign(Math.abs(push)>.2?push:away)||1;
             const w={...f,side,jit:(Math.random()-.5)*.6,t0:performance.now()};
-            fences.delete(k);wrecks.set(k,w);n++;
+            removeSpan(f);fences.delete(k);wrecks.set(k,w);n++;
             if(debris)shatter(k,w,dx,dz,closing);
         }
-        if(n){fenceRevision++;refreshFences();save();}
+        if(n){fenceRevision++;if(!debris)refreshWrecks();save();}
         return n;
     }
     const clearWreck=e=>{const k=wallKey(e.x,e.z,e.axis);if(wrecks.delete(k))return true;return false;};

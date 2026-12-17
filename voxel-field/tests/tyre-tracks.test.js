@@ -237,3 +237,94 @@ test('След сухой шины меняет цвет с травы на гр
     const attr=next.children[0].geometry.attributes.color;
     assert.ok(attr.getX(4)>attr.getY(4)&&attr.getY(4)>attr.getZ(4));
 });
+
+function drawnStamps(scene){
+    const keys=new Set();
+    for(const mesh of scene.children){
+        if(!mesh.visible)continue;
+        const g=mesh.geometry,p=g.attributes.position,n=g.index.getX(1);
+        assert.ok(g.index.array instanceof Uint16Array);
+        for(let i=0;i<g.drawRange.count/(6*(n-1));i++){
+            const k=2*n*i+(n>>1);
+            if(!p.getY(k))continue;
+            const id=[p.getX(k),p.getZ(k)].map(v=>v.toFixed(2)).join(',');
+            assert.ok(!keys.has(id),'duplicate '+id);
+            keys.add(id);
+        }
+    }
+    return keys;
+}
+
+test('На телефоне проход через густую колею не убирает следы у стоящей машины',()=>{
+    const scene=new THREE.Scene(),tyreHistory=ctx.createTrackHistory();
+    const earth={tyreHistory,rutAt:()=>.04,landscapeAt:()=>false,bedAt:()=>false,revision:0};
+    const p={x:0,z:0,s:0,yaw:0,width:.27,soft:.6,depth:.04};
+    for(let j=0;j<28;j++)for(let i=0;i<120;i++){
+        const a={...p,x:(j-14)*.35,z:(i-60)*.14};
+        tyreHistory.put(a,{...a,z:a.z+.14,s:.14});
+    }
+    ctx.screen={width:390,height:844};
+    let tr;
+    try{tr=ctx.createTyreTracks(THREE,scene,()=>7,earth);}finally{delete ctx.screen;}
+    function walk(z){
+        for(let i=0;i<20;i++)tr.refresh({x:0,z});
+        return drawnStamps(scene);
+    }
+    const first=walk(2.65),next=walk(-2.65);
+    assert.equal([...first].filter(id=>!next.has(id)).length,0);
+    assert.equal(next.size,tyreHistory.stamps.size);
+    assert.deepEqual(walk(2.65),next);
+    assert.equal(walk(90).size,0);
+    assert.deepEqual(walk(0),first);
+    earth.landscapeAt=x=>x<0;earth.revision++;
+    assert.equal(walk(0).size,first.size/2);
+    earth.landscapeAt=()=>false;earth.revision++;
+    assert.deepEqual(walk(0),first);
+});
+
+test('Новые проезды сохраняют старый рисунок, повторный след и очередь загрузки не дают дублей',()=>{
+    const scene=new THREE.Scene(),tyreHistory=ctx.createTrackHistory();
+    const earth={tyreHistory,rutAt:()=>.04,landscapeAt:()=>false,bedAt:()=>false};
+    const tr=ctx.createTyreTracks(THREE,scene,()=>7,earth),at={x:0,z:0};
+    const capacity=scene.children[0].geometry.index.count/48;
+    function point(i){
+        const a={x:(i%120)*.14,z:Math.floor(i/120)*.14,s:0,yaw:0,width:.25,soft:.55,depth:.03};
+        return [a,{...a,z:a.z+.14,s:.14}];
+    }
+    for(let i=0;i<capacity+500;i++)tyreHistory.put(...point(i));
+    tr.refresh(at);
+    const before=drawnStamps(scene);
+    for(let i=0;i<capacity+510;i++)tr.append(...point(i));
+    const during=drawnStamps(scene);
+    assert.ok([...before].every(id=>during.has(id)));
+    for(let i=0;i<4;i++)tr.refresh(at);
+    assert.equal(drawnStamps(scene).size,capacity+510);
+    assert.equal(scene.children.length,2);
+    assert.equal(scene.children[0].material,scene.children[1].material);
+    tr.refresh({x:90,z:90});tr.refresh(at);tr.refresh({x:90,z:90});
+    for(let i=0;i<4;i++)tr.refresh({x:90,z:90});
+    assert.equal(drawnStamps(scene).size,0);
+});
+
+test('Сырое колесо выдавливает грунт назад при разгоне и вперёд при реверсе. Валик сохраняется',()=>{
+    function run(sign,hz,soft=1,block=false){
+        const e=fresh(),x=-7,z=31;
+        if(block)e.beds.set('-7,30',{x,z:30});
+        const t=ctx.wheelTrail({rut:e.rut,wheelSoftness:()=>soft},()=>{});
+        t.wheel(0,x,z,0,.26,1,sign,1,0);
+        for(let i=0;i<hz;i++)t.churn(0,x,z,0,.26,1,1,sign*1.8,1/hz,0);
+        e.rutCommit();
+        const h=e.gradeOffset(x,z-sign*.5),depth=e.rutAt(x,z);
+        assert.equal(e.gradeOffset(x,z+sign*.5),0);
+        assert.ok(h<=depth*.5);
+        assert.ok(e.save());
+        assert.ok(Math.abs(ctx.forestEarth(world).gradeOffset(x,z-sign*.5)-h)<.001);
+        return h;
+    }
+    const h=run(1,30);
+    assert.ok(h>.01);
+    assert.equal(h,run(1,60));
+    assert.ok(run(-1,15)>.01);
+    assert.equal(run(1,30,.35),0);
+    assert.equal(run(1,30,1,true),0);
+});

@@ -401,7 +401,7 @@ function forestEarth(world,{district=false,job=null}={}){
     const BARE={paint:.012,grass:.045,loose:.03};
     const rocks=new Set(world.plants.filter(p=>p[2]==='wild_rock').map(p=>p[0]+','+p[1]));
     let pending=null,hole=null,revision=0,terrainRevision=0;
-    const rutDepth=new Map(),rutPending=new Map();let rutDirty=false,lastRutChange=null;
+    const rutDepth=new Map(),rutPending=new Map(),rutShear=new Map();let rutDirty=false,lastRutChange=null;
     const wild=world.frontier?.ruts;
     const permits=new Set(),permitPrice=50;
     let plots=null,ownPlots=null,namespace='';
@@ -814,7 +814,7 @@ function forestEarth(world,{district=false,job=null}={}){
     function shift(k,d){
         if(!bladeEdits)bladeEdits=new Map();
         if(!bladeEdits.has(k))bladeEdits.set(k,grades[k]);
-        grades[k]=Math.fround(grades[k]+d);graded.add(k);rutDepth.delete(k);rutPending.delete(k);
+        grades[k]=Math.fround(grades[k]+d);graded.add(k);rutDepth.delete(k);rutPending.delete(k);rutShear.delete(k);
         expose(k,d);
         wake(k);
     }
@@ -1250,7 +1250,7 @@ function forestEarth(world,{district=false,job=null}={}){
     // поэтому желоб в земле идёт ровно по следу колеса, а не ступеньками от клетки к клетке.
     // В саму высоту земли (grades) вмятина попадает только в rutCommit — вместе с пересборкой
     // сетки земли. До этого ground() совпадает с тем, что нарисовано, и протектор не тонет.
-    function rut(x,z,d,soft=0){
+    function rut(x,z,d,soft=0,spinYaw){
         // Limit plastic deformation locally. Even repeated traffic cannot
         // cut a deep trench into firm, dry ground.
         const limit=.07+.15*Math.min(1,Math.max(0,(soft-.45)/.55));
@@ -1270,7 +1270,16 @@ function forestEarth(world,{district=false,job=null}={}){
             const hardness=exposed&&loose[k]<.02?layer(loose[k]-grades[k]).hardness:1;
             const yieldFactor=exposed?(1+1.8*Math.max(0,1-had/.035))/(hardness*hardness):1;
             const t=Math.min(d*w*yieldFactor*(soft?1-.82*had/limit:1),limit-had);
-            if(t>1e-7){rutDepth.set(k,had+t);rutPending.set(k,(rutPending.get(k)||0)+t);rutDirty=true;}
+            if(t>1e-7){
+                rutDepth.set(k,had+t);rutPending.set(k,(rutPending.get(k)||0)+t);rutDirty=true;
+                // Only actual new compaction can displace mud. A wheel spinning
+                // in an already saturated trench cannot manufacture more fill.
+                if(soft>.55&&Number.isFinite(spinYaw)){
+                    const to=k-Math.round(Math.sin(spinYaw))-cols*Math.round(Math.cos(spinYaw));
+                    const old=rutShear.get(k);
+                    rutShear.set(k,{to,amount:(old?.to===to?old.amount:0)+t*(soft-.55)});
+                }
+            }
             got+=w*(rutDepth.get(k)||0);
         }
         return got;
@@ -1300,6 +1309,20 @@ function forestEarth(world,{district=false,job=null}={}){
         if(!rutPending.size)return false;
         // колесо по рыхлой земле её уплотняет: рыхлый слой становится тоньше (обратно swell)
         for(const [k,t] of rutPending){
+            const shear=rutShear.get(k);
+            if(shear){
+                const {to,amount}=shear;
+                // Never push soil through a wall, into a garden, onto a road
+                // or over a cliff. Stay within the changed half-metre halo.
+                if(isFree(k)&&isFree(to)&&Math.abs(hk(to)-hk(k))<.38){
+                    const fill=Math.min(amount,.085-loose[to]);
+                    if(fill>0){
+                        bulk.set(to,mixDensity(densityOf(to),loose[to],biteDensity(k,fill),fill));
+                        grades[to]+=fill;loose[to]+=fill;graded.add(to);
+                        expose(to,fill);expose(k,fill);wake(to);
+                    }
+                }
+            }
             yieldBank(k,t);
             grades[k]=Math.fround(grades[k]-t);graded.add(k);
             if(loose[k]>0){
@@ -1308,7 +1331,7 @@ function forestEarth(world,{district=false,job=null}={}){
             }
         }
         lastRutChange=rememberGround(rutPending.keys());
-        rutPending.clear();return true;
+        rutPending.clear();rutShear.clear();return true;
     }
     // Отпечатки обновляются и после повторной загрузки. Читаем материал
     // под ними без повторного запроса высоты и проверки доступа к участку.
