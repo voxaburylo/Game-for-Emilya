@@ -3,18 +3,38 @@ const streetSpecs={hatchback:['Хэтчбек',220],Hybrid:['Prius',360],suv:['�
 function carPoint(c,x,z,yaw=c.rot+(c.model==='suv'?Math.PI:0)){
     return {x:c.x+x*Math.cos(yaw)+z*Math.sin(yaw),z:c.z-x*Math.sin(yaw)+z*Math.cos(yaw)};
 }
+// free(next) — true/false или число «сколько точек машины упирается» (0 — свободно).
+// 17.12.2026: машина не залипает. В препятствие по касательной — соскальзывает вбок и едет
+// дальше; упёрлась — назад (или в сторону от препятствия) выезжает всегда.
 function carStep(c,dt,gas,turn,grade,free){
     const old=c.v;
+    const score=n=>{const r=free(n);return r===true?0:r===false?1:+r||0;};
     c.steer+=(turn*.52-c.steer)*(1-Math.exp(-7*dt));
     c.brake=gas*old<0;
-    const drive=c.brake?10:gas<0?3:5;
+    const drive=c.brake?10:gas<0?4.5:5;
     const v=old+(gas*drive-grade*5-old*.12)*dt;
-    c.v=c.brake&&old*v<=0?0:Math.sign(v)*Math.max(0,Math.min(v<0?4:14,Math.abs(v))-dt*(gas?.25:2.5));
+    c.v=c.brake&&old*v<=0?0:Math.sign(v)*Math.max(0,Math.min(v<0?6:14,Math.abs(v))-dt*(gas?.25:2.5));
     const distance=c.v*dt,rot=c.rot-distance*Math.tan(c.steer)/(c.hd*1.32);
     c.slip+=((Math.max(0,Math.abs(c.v)-7)*c.steer*.09)-c.slip)*(1-Math.exp(-4*dt));
-    const next={...c,rot,...carPoint(c,0,distance,rot+c.slip+(c.model==='suv'?Math.PI:0))};
-    if(!free(next)){c.v=0;c.brake=true;return 0;}
-    c.x=next.x;c.z=next.z;c.rot=rot;
+    const head=rot+c.slip+(c.model==='suv'?Math.PI:0);
+    const next={...c,rot,...carPoint(c,0,distance,head)};
+    let hit=score(next);
+    if(hit){
+        const here=score(c),dir=Math.sign(distance);
+        // Уже упёрлась: выпускаем в обратную сторону и туда, где теснее не становится.
+        if(here&&(hit<here||dir&&c.stuck&&dir!==c.stuck))hit=0;
+    }
+    if(hit&&distance){
+        // Скольжение вдоль ствола, камня или стены: сдвиг вбок и лёгкий доворот.
+        const prefer=Math.sign(turn||c.steer)||1,len=Math.abs(distance);
+        search:for(const k of [.45,.8,1.2])for(const side of [prefer,-prefer]){
+            const n={...next,rot:rot+side*Math.sign(distance)*.012*k,...carPoint(next,side*k*len,0,head)};
+            if(!score(n)){Object.assign(next,{x:n.x,z:n.z,rot:n.rot});hit=0;c.v*=.985;break search;}
+        }
+    }
+    if(hit){c.stuck=Math.sign(distance)||c.stuck;c.v=0;c.brake=true;return 0;}
+    if(distance)c.stuck=0;
+    c.x=next.x;c.z=next.z;c.rot=next.rot;
     return distance;
 }
 function carRig(T,c){
@@ -114,12 +134,16 @@ function createStreetCars(T,{city,earth,resident,collision,ground,floor,riverLev
         note('Нет места для выхода');
     };
     function free(c){
+        // Сколько из трёх точек вдоль машины упирается. Обрыв — только если перепад круче ~40°,
+        // обычная горка не держит машину (раньше хватало 65 см, и на склоне она застревала).
+        let n=0;
+        const step=(c.hd-c.hw)*.82;
         for(const z of [-1,0,1]){
             const a=carPoint(c,0,z*(c.hd-c.hw));
             if(Math.max(Math.abs(a.x),Math.abs(a.z))>limit-c.hw||ground(a.x,a.z)<riverLevel-.04||
-                Math.abs(ground(a.x,a.z)-ground(c.x,c.z))>.65||!collision.free(a.x,a.z,c.hw-.12))return false;
+                Math.abs(ground(a.x,a.z)-ground(c.x,c.z))>step||!collision.free(a.x,a.z,c.hw-.12))n++;
         }
-        return true;
+        return n;
     }
     function update(dt){
         time+=dt;

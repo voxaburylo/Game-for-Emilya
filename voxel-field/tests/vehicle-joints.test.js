@@ -624,7 +624,18 @@ test('Косой удар оставляет касательное движен
 test('Передний угол кузова не проходит сквозь узкий столб',async()=>{
     const m=await fleet(()=>9,{},null,{},{collision:barrier({x:.99,z:7,r:.065})});
     m.put(0,0,0);m.enter();roll(m,1,4);
-    assert.ok(m.box.z>4.5&&m.box.z+m.box.len/2<=7-.065);
+    // Столб у самого угла: либо упёрлись до него, либо угол соскользнул вбок
+    // мимо столба (так теперь задумано) — но сквозь столб не прошли.
+    const {x,z,len,width}=m.box;
+    assert.ok(z>4.5&&(z+len/2<=7-.065||x+width/2<=.99-.065+1e-3),'x '+x.toFixed(3)+' z '+z.toFixed(3));
+});
+
+test('Задев дерево краем, трактор соскальзывает по нему и едет дальше',async()=>{
+    for(const off of [.3,.7]){
+        const m=await fleet(()=>8,{},null,{},{collision:barrier({x:-off,z:7,r:.46})});
+        m.put(0,0,0);m.enter();roll(m,1,4);
+        assert.ok(m.box.z>9&&m.speed>1,'z '+m.box.z.toFixed(2));
+    }
 });
 
 test('Прицеп при движении задним ходом может сбить секцию, за сплошной стеной секция цела',async()=>{
@@ -637,7 +648,8 @@ test('Прицеп при движении задним ходом может с
         const collision=blocked?barrier({x:0,z:-9.95,hw:4,hd:.13}):barrier();
         const m=await fleet(()=>8,{tractor:{x:0,z:0,yaw:0,owned:true},trailer},null,{},{collision,smash});
         m.put(0,0,0);m.enter();roll(m,-1,3.1);
-        assert.ok(m.box.z> -7);
+        // Задний ход 3,6 м/с (было 2,4): за 3,1 с после пролома уходит дальше.
+        assert.ok(m.box.z> -8.5);
         assert.equal(broken,blocked?0:1);
     }
 });

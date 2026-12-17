@@ -1175,7 +1175,7 @@ ${paint.bedShader}
     collision.add((x0,z0,x1,z1,out)=>{
         for(let cx=Math.floor(x0/4);cx<=Math.floor(x1/4);cx++)for(let cz=Math.floor(z0/4);cz<=Math.floor(z1/4);cz++){
             const list=solids.get(cx+','+cz);if(!list)continue;
-            for(const [x,z,r,tree] of list){if(tree&&!earth.treeAt(x,z))continue;out.push({x,z,r:r+.02,tag:tree?[x,z]:undefined});}
+            for(const [x,z,r,tree] of list){if(tree&&!earth.treeAt(x,z))continue;out.push({x,z,r:r+.02,tag:tree?[x,z]:undefined,rock:!tree||undefined});}
         }
     });
     function thicket(x,z){

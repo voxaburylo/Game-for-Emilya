@@ -25,7 +25,7 @@ const tractorRules=Object.freeze({
     tractorPrice:400,trailerPrice:120,jcbPrice:650,
     capacity:20,          // сколько штук мусора помещается в прицеп
     maxSpeed:6,           // м/с вперёд (≈ 22 км/ч)
-    reverseSpeed:2.4,     // м/с назад
+    reverseSpeed:3.6,     // м/с назад
     // Площадка «Сельхозтехника»: у начала грунтовой дороги к «Сосновый бор».
     dealer:{x:-25,z:11,yaw:1.57}
 });
@@ -615,7 +615,7 @@ function vehicleSpeed(v,dt,{grade,throttle,want,pull,load,softness,drag,lowGear,
     }
     if(!throttle&&speed<.10)return 0;
     const resistance=.43+.025*speed*speed+.74*softness+1.9*drag+(lowGear?1.55:0);
-    const cap=lowGear?2.3:dir>0?8.4:3.3;
+    const cap=lowGear?2.3:dir>0?8.4:4.6;
     let change;
     if(!throttle){
         // Keep precise stops for hitching and tipping. Let the machine
@@ -1185,11 +1185,13 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
         let hit=null,sections=null;
         for(const shape of shapes){
             if(shape.breakable&&smash)continue;
+            // Низкий камень трактор переезжает: только трясёт.
+            if(shape.rock&&!trailer){if(vehicleContact(b,shape).gap<0)rockUnder=.25;continue;}
             const h=vehicleContact(b,shape);
             if(h.gap>=0)continue;
             const approach=vehicleContact(a,shape).gap-h.gap;
             if(approach<=1e-7)continue;
-            if(!hit||h.gap<hit.gap){hit=h;hit.wall=shape.wall;}
+            if(!hit||h.gap<hit.gap){hit=h;hit.wall=shape.wall;hit.round=shape.r!==undefined?shape:null;}
             if(shape.wall){
                 const side=Math.abs((shape.x-b.x)*b.c-(shape.z-b.z)*b.s);
                 (sections??=[]).push({key:shape.wall,approach,side});
@@ -1198,11 +1200,30 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
         if(hit?.wall)hit.sections=sections;
         return hit;
     }
-    let scraping=0;
+    let scraping=0,rockUnder=0;
+    // Почти в лоб в дерево/столб: если оно не точно по центру, машину
+    // сносит вбок по его боку, как в жизни, а не прилипает к стволу.
+    function glance(o,next,hit,dt){
+        const s=hit.round;if(!s)return false;
+        const c=Math.cos(o.yaw),t=Math.sin(o.yaw);
+        const u=(o.x-s.x)*c-(o.z-s.z)*t;
+        const side=Math.abs(u)>.12?Math.sign(u):-Math.sign(car.steer);
+        if(!side)return false;
+        const speed=Math.abs(car.v),step=Math.max(.02,Math.min(.12,speed*dt*.9));
+        const fx=next.x-o.x,fz=next.z-o.z;
+        for(const k of [.5,0]){
+            next.x=o.x+fx*k+c*side*step;next.z=o.z+fz*k-t*side*step;next.yaw=o.yaw;
+            if(!solidHit(o,next)){
+                car.v*=Math.exp(-dt*2.2);car.shake=Math.max(car.shake,.12);scraping=.12;
+                return true;
+            }
+        }
+        return false;
+    }
     function deflect(o,next,hit,dt){
         const dx=next.x-o.x,dz=next.z-o.z,normal=dx*hit.x+dz*hit.z;
         const tangent=dx*hit.z-dz*hit.x,speed=Math.abs(car.v);
-        if(Math.abs(tangent)<.55*speed*dt)return false;
+        if(Math.abs(tangent)<.55*speed*dt)return glance(o,next,hit,dt);
         // Slide along the tangent, gradually pointing the nose parallel.
         const yaw=Math.atan2(hit.z,-hit.x)+(tangent*car.v<0?Math.PI:0);
         next.yaw=o.yaw+Math.max(-dt*1.4,Math.min(dt*1.4,wrap(yaw-o.yaw)));
@@ -1405,6 +1426,7 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
         if(contact)car.v=vehicleSpeed(car.v,dt,{grade,throttle,want,pull,load,softness,drag,lowGear,
             brake:hand||yielding||safeSpeed===0||stalled,driveContact});
         scraping=Math.max(0,scraping-dt);
+        if(rockUnder>0){rockUnder-=dt;car.shake=Math.max(car.shake,.22);car.v*=Math.exp(-dt*1.2);}
         car.accel=(car.v-v0)/Math.max(dt,1e-3);
         // Руль: плавно, к центру возвращается быстрее; на скорости угол меньше.
         const maxSteer=.62*(1-.45*Math.min(1,Math.abs(car.v)/R.maxSpeed));
