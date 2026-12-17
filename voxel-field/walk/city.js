@@ -397,7 +397,7 @@ const cityPlan=(()=>{
         const plants=[];
         for(const p of Array.isArray(l?.plants)?l.plants.slice(0,40000):[])
             if(Array.isArray(p)&&plantKinds[p[0]])plants.push([p[0],Math.round(num(p[1])*10)/10,Math.round(num(p[2])*10)/10]);
-        return {v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0};
+        return {v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0,park:l?.park===1?1:0};
     }
     // What grass, trees and the map ask about: roads, areas and houses of the current layout.
     const live={roads:[],areas:[],houses:[],box:null};
@@ -479,7 +479,52 @@ const cityPlan=(()=>{
         ['',[[443,934],[438,930],[415,923],[391,917],[384,916]]]
     ];
     const districtPoint=(x,z)=>[118+(x-387)*.23,47+(z-903)*.23];
+    // The two eastern walks follow OSM. The western link and piazza are game additions.
     function extendTown(l){
+        const town=extendResidential(l);
+        if(!town.sin||town.park||!models.has('rotunda')||!town.items.some(o=>o.id==='sin-flat0'))return town;
+        const reserved=(x,z,w=0,d=w)=>x+w>=141&&x-w<=181&&z+d>=42&&z-d<=74;
+        if(town.items.some(o=>{
+            if(o.id.startsWith('park-'))return true;
+            if(o.id.startsWith('sin-'))return false;
+            if(o.t==='road')return smoothLine(o.pts).some(q=>reserved(q.x,q.z,roadKinds[o.k].half));
+            if(!['model','area','building'].includes(o.t))return reserved(o.x,o.z,1);
+            const {w,d}=dims(o),c=Math.abs(Math.cos(o.r)),s=Math.abs(Math.sin(o.r));
+            return reserved(o.x,o.z,(w*c+d*s)/2,(d*c+w*s)/2);
+        })||town.plants.some(([,x,z])=>reserved(x,z)))return town;
+        const items=town.items.slice(),plants=town.plants.slice();
+        let serial=0;
+        const add=(t,x,z,r=0,props={})=>items.push({id:'park-'+(++serial),t,x,z,r,...props});
+        const path=(id,pts,k='path')=>items.push({id:'park-'+id,t:'road',k,pts});
+        const bend=districtPoint(620,902),start=districtPoint(646,922);
+        path('link',[[131.7,53.5],[148,53.5],[162,53.5],[167,53.5]]);
+        path('walk',[[154,73],bend,districtPoint(641,915),start],'trail');
+        path('alley',[start,districtPoint(627,987),[171.5,73]]);
+        path('square',[[155,53.5],[155,57]]);
+        path('east',[[159.8,62],[165,62],[174.5,62]]);
+        add('area',155,62,0,{w:11,d:11,k:'cobble'});
+        add('fountain',155,62);
+        add('area',159,47.5,0,{w:8,d:9.6,k:'pavers'});
+        add('model',159,46,0,{m:'rotunda'});
+        for(const side of [-1,1]){
+            add('bench',155+side*4.6,59.5,-side*Math.PI/2);
+            add('planter',155+side*1.15,66.4);
+            add('lamp',155+side*4.8,57.5);
+            add('table',159+side*2.55,50.4);
+            add('planter',159+side*3.45,48.6);
+        }
+        for(const x of [141,150,159,164])add('lamp',x,51.7);
+        for(const z of [55,60,70]){
+            const x=177.6-(z-51.4)*.285;
+            add('lamp',x+2,z);
+            add('bench',x-2.5,z-2,1.3);
+        }
+        for(const [x,z] of [[144,49],[151,49],[154,45],[165,45],[143,58],[148,65],[143,69],[151,70],[166,68],[181,55],[179,63],[177,71],[170,57]]){
+            plants.push([z%2?'birch':'oak',x,z],['bush',x+.8,z+.7],['flowers',x-.7,z+.5],['fern',x+.4,z-1]);
+        }
+        return {...town,items,plants,park:1};
+    }
+    function extendResidential(l){
         const town=extendCentre(l);
         if(town.sin||!town.south||!town.items.some(o=>o.id.startsWith('south-')&&o.m==='hotel'))return town;
         const inside=(x,z,a=0,b=a)=>x+a>=98&&x-a<=170&&z+b>=1&&z-b<=74;
@@ -524,9 +569,10 @@ const cityPlan=(()=>{
         return {...town,items,plants,sin:1};
     }
     function streetAt(x,z){
-        if(!layout?.sin||x<90||x>177||z<0||z>78)return '';
+        if(!layout?.sin||x<90||x>183||z<0||z>78)return '';
         let name='',best=7;
         for(const road of live.roads){
+            if(road.item.id==='park-alley'&&lineGap(road.samples,x,z)<4)return 'Алея вагонного депо';
             if(!road.item.id.startsWith('sin-road'))continue;
             const gap=lineGap(road.samples,x,z);
             if(gap<best){name=sinStreets[Number(road.item.id.slice(8))]?.[0]||'';best=gap;}

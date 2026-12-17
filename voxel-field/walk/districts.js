@@ -42,7 +42,7 @@ function createDistrictMap({field,position,travel,people,quarries,atlas,plants})
     }
     function nameAt(x,z){
         const street=cityPlan.streetAt?.(x,z);
-        return street?'вул. '+street:districtAt(x,z)?.name||'Дикие земли';
+        return street?.startsWith('Алея ')?street:street?'вул. '+street:districtAt(x,z)?.name||'Дикие земли';
     }
 
     const css=document.createElement('style');css.textContent=`

@@ -33,8 +33,8 @@ test('Синельникове — улицы связаны с проспект
 });
 test('Стандартный район добавляется один раз, собственный город сохраняется',()=>{
     const {plan:p}=load(),old=copy(p.layout);
-    old.items=old.items.filter(o=>!isNew(o));old.plants=old.plants.filter(([,x])=>x<98);
-    delete old.sin;
+    old.items=old.items.filter(o=>!isNew(o)&&!o.id.startsWith('park-'));old.plants=old.plants.filter(([,x])=>x<98);
+    delete old.sin;delete old.park;
     const updated=copy(p.setLayout(old));
     assert.equal(updated.sin,1);
     assert.deepEqual(copy(p.setLayout(updated)),updated);
