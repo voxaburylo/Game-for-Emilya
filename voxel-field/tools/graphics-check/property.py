@@ -13,7 +13,10 @@ parser.add_argument('--before',action='store_true')
 parser.add_argument('--pc',action='store_true')
 parser.add_argument('--catalog',action='store_true',help='Check menus and the first job without crediting the wallet')
 parser.add_argument('--trips',action='store_true',help='Only check entrances and travel')
+parser.add_argument('--growth',action='store_true',help='Hire a specialist, deliver a project, renovate and collect across assets')
 args=parser.parse_args()
+if args.growth and (args.before or args.trips or args.catalog):
+    parser.error('--growth is a separate scenario')
 out=args.out
 out.mkdir(parents=True,exist_ok=True)
 root=Path('voxel-field')
@@ -52,6 +55,81 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(QuietServer,directory=str(root)
         q.click() if args.pc else q.tap()
     def shot(name):
         p.screenshot(path=str(out/(name+'.jpg')),quality=90)
+    if args.growth:
+        # The UI test advances the business clock explicitly. Keep the rendered
+        # world still after its first frame so slow software GPUs cannot add shifts.
+        p.add_init_script("""{
+            const raf=window.requestAnimationFrame.bind(window);
+            window.requestAnimationFrame=fn=>fn.name==='frame'&&document.querySelector('#status')?.hidden?0:raf(fn);
+        }""")
+    def action(key):
+        click('#property-dialog [data-action="'+key+'"]')
+    def see(key):return p.locator('#property-dialog [data-action="'+key+'"]').is_visible()
+    def panel(name):
+        data=ev("""()=>{const dlg=document.querySelector('#property-dialog'),body=dlg.querySelector('.prop-body');
+            return [dlg.scrollWidth-dlg.clientWidth,body.scrollWidth-body.clientWidth,dlg.getBoundingClientRect().height-innerHeight]}""")
+        assert max(data)<=1,(name,data)
+        p.locator('#property-dialog').screenshot(path=out/(name+'.png'))
+        print(name,flush=True)
+    def growth():
+        assert ev('walkEarth.family.coins===30&&walkEarth.family.harvest.egg===3')
+        assert ev('walkEarth.pay(-920)')
+        click('#wallet'); click('#property-open')
+        action('business');action('farm');action('buy')
+        panel('asset')
+        action('contracts');panel('offer');action('accept')
+        action('staff');action('hire')
+        panel('staff')
+        result['select']=see('candidate-2')
+        action('candidate-2');action('wage-3');action('back')
+        assert see('order') and see('shifts')
+        action('order');action('give-0')
+        assert see('shifts')
+        panel('progress')
+        action('back')
+        result['contracts']=see('contracts')
+        action('back');action('homes');action('garage');action('buy');action('rent')
+        result['upgrade']=see('renovate')
+        action('renovate');panel('garage');action('repair');action('back')
+        assert ev('walkEarth.family.coins')==472
+        ev("sessionStorage.setItem('extraTime','181000')")
+        action('back');action('mine')
+        result['all']=see('collect-all')
+        panel('mine')
+        action('accounts');panel('report')
+        action('farm');action('contracts')
+        panel('reward')
+        action('deliver');action('back')
+        assert see('farm') and not see('mine')
+        action('back')
+        action('collect-all')
+        result['coins']=ev("walkEarth.family.coins")
+        assert result['coins']==472+6+15+27+8+4,result
+        assert p.locator('[data-action=collect-all]').is_disabled()
+        if not args.pc:
+            p.set_viewport_size(dict(width=844,height=390))
+            panel('wide')
+            p.set_viewport_size(dict(width=320,height=568))
+            action('farm');panel('narrow')
+            assert ev('''()=>{const b=document.querySelector('.prop-go');
+                return b.scrollWidth<=b.clientWidth+1 && getComputedStyle(b).whiteSpace==='nowrap'}''')
+            action('contracts');panel('project2')
+            p.set_viewport_size(size)
+        action('close')
+        p.locator('#property-open').wait_for(state='visible',timeout=6000)
+        ev('Economy.hide()')
+        p.reload(wait_until='domcontentloaded')
+        ready()
+        result['reload']=ev("""()=>{const f=walkEarth.family,a=f.properties.farm,b=f.properties.garage;
+        return [f.coins,f.harvest.egg,a.stars,a.staff[0].id,a.staff[0].trained,a.taken,b.repairs,b.taken,b.letOut]}""")
+        assert result['reload']==[532,3,1,2,True,56,1,4,True],result
+        click('#life-menu summary');click('#property-menu');action('mine');action('farm')
+        action('improve');action('gear');action('expand')
+        action('back');action('staff');action('hire');action('wage-6');action('back')
+        assert ev("walkEarth.family.properties.farm.staff.length===2")
+        action('close')
+        assert not p.locator('#property-dialog').is_visible()
+        assert all(result[k] for k in ['contracts','select','all','upgrade'])
     try:
         p.goto(origin+'/walk/?online=0',wait_until='domcontentloaded')
         ready()
@@ -64,7 +142,10 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(QuietServer,directory=str(root)
             p.wait_for_function("""name=>!document.querySelector('#property-dialog').open &&
                     document.querySelector('#property-near').innerText===name &&
                     !document.querySelector('#property-near').hidden""",arg=name,timeout=15000)
-        if not args.trips:
+        if args.growth:
+            result['scenario']='growth'
+            growth()
+        elif not args.trips:
             click('#wallet')
             shot('wallet')
             result['entry']=p.locator('#property-open').is_visible()
@@ -73,8 +154,6 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(QuietServer,directory=str(root)
                 assert not result['entry']
             else:
                 assert result['entry']
-                def action(key):
-                    click('#property-dialog [data-action="'+key+'"]')
                 def check(name):
                     data=ev("""()=>{const dlg=document.querySelector('#property-dialog'),body=dlg.querySelector('.prop-body');
                         return [dlg.scrollWidth-dlg.clientWidth,body.scrollWidth-body.clientWidth,dlg.getBoundingClientRect().height-innerHeight]}""")
@@ -186,7 +265,7 @@ with ThreadingHTTPServer(('127.0.0.1',0),partial(QuietServer,directory=str(root)
                     action('close')
                     p.wait_for_selector('#property-open',state='visible')
                     ev('Economy.hide()')
-        if args.trips or not (args.before or args.catalog):
+        if args.trips or not (args.before or args.catalog or args.growth):
             result['trips']=[]
             for key in ['flat','cottage','garage','farm','store','cafe','mill','builder','service']:
                 info=ev("""key=>{

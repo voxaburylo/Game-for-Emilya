@@ -58,12 +58,13 @@
 #property-dialog :is(.prop-cover,.prop-owned,.prop-facts,.prop-time,.prop-row){
     display:flex;align-items:center;text-align:left;gap:11px;padding:10px 12px
 }
-#property-dialog .prop-row span{flex:1}
+#property-dialog .prop-row span{flex:1;min-width:0}
 #property-dialog .prop-row b{font-size:16px;white-space:nowrap;color:#206345}
 #property-dialog .prop-row:disabled b{color:inherit}
+#property-dialog .prop-cover>div{min-width:0;overflow-wrap:anywhere}
 #property-dialog .prop-cover{background:#f2ead7;border-radius:18px}
 #property-dialog .prop-cover>img{width:64px;height:64px}
-#property-dialog .prop-go{display:grid;justify-items:center;margin-left:auto;gap:3px;font-size:13px;padding:5px 9px}
+#property-dialog .prop-go{display:grid;flex:none;white-space:nowrap;justify-items:center;margin-left:auto;gap:3px;font-size:13px;padding:5px 9px}
 #property-dialog .prop-go img{width:32px;height:32px}
 #property-dialog .prop-owned,#property-dialog .prop-facts{border-radius:16px;background:#f5efdf}
 #property-dialog .prop-time{padding:0 7px;justify-content:space-between;gap:6px;font-variant-numeric:tabular-nums}
@@ -77,6 +78,8 @@
 @media(max-width:360px),(max-height:480px){
     #property-dialog header{padding:7px 9px;gap:5px}
     #property-dialog .prop-body{padding:2px 10px 12px;gap:8px}
+    #property-dialog .prop-cover{gap:6px;padding:8px}
+    #property-dialog .prop-cover>img{width:44px;height:44px}
     #property-dialog .prop-row{gap:6px;padding:8px}
     #property-dialog .prop-balance{font-size:13px;padding:5px 7px}
     #property-dialog img{width:37px;height:37px}
@@ -88,3 +91,14 @@
     #property-dialog .prop-tile img{grid-row:span 2;width:55px}
     #property-dialog .prop-tile span{justify-self:center;font-size:13px}
 }
+
+#property-dialog .prop-ledger{
+    display:grid;gap:5px;padding:13px 15px;border-radius:18px;
+    background:linear-gradient(115deg,#e2f1df,#f5efd8);color:#21553c
+}
+#property-dialog .prop-ledger strong{font-size:18px}
+#property-dialog .prop-ledger progress{width:100%;height:12px;accent-color:#218563}
+#property-dialog .prop-choices button[aria-pressed=true]{background:#e2f1df;box-shadow:inset 0 0 0 3px #24765a}
+#property-dialog .prop-done:disabled{background:#e6f2e3;color:#21553c}
+#property-dialog .prop-total button{padding-inline:12px}
+#property-dialog .prop-row b{font-variant-numeric:tabular-nums}
