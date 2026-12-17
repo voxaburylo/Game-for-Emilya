@@ -368,7 +368,7 @@ const cityPlan=(()=>{
         add({t:'locker',x:44.7,z:12.75,r:Math.PI});
         // The bus stop on the south pavement near the crossing, the sign at the kerb.
         add({t:'busstop',x:56.6,z:13.25,r:Math.PI});
-        add({t:'sign',k:'bus',x:54.4,z:11.2,r:Math.PI/2});
+        add({t:'sign',k:'bus',x:54.4,z:11,r:Math.PI/2});
         // A coffee kiosk in the gap between the fire station and the office, a menu board in front.
         add({t:'kiosk',x:40.5,z:15.2,r:Math.PI});
         add({t:'chalkboard',x:39.2,z:13.1,r:Math.PI+.3});
@@ -382,7 +382,7 @@ const cityPlan=(()=>{
         // Road signs: the speed limit at the town gate and «children» by the school.
         add({t:'sign',k:'speed40',x:S.x0-.6,z:S.z+S.half+.9,r:Math.PI/2});
         add({t:'sign',k:'children',x:88.6,z:3.1,r:-Math.PI/2});
-        add({t:'sign',k:'parking',x:S.x0+6,z:S.z-S.half-.9,r:-Math.PI/2});
+        add({t:'sign',k:'parking',x:S.x0+6,z:S.z-4,r:-Math.PI/2});
         return l;
     }
     const kinds=['lamp','bench','bin','planter','table','crossing','fountain','board','building','area','road','model','sign',
