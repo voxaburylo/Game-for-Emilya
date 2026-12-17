@@ -100,7 +100,7 @@ const shootShapes = {
 
 // All distances are in metres. One moving patch renders the individual meadow blades;
 // the crop meshes use the same instancing path regardless of the number of planted beds.
-function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true) {
+function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true, rootCover=null) {
     const hardware = globalThis.navigator || {};
     const low = (hardware.deviceMemory || 8) <= 4 || (hardware.hardwareConcurrency || 8) <= 4;
     const reach = low ? 11 : 16;
@@ -517,7 +517,8 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true)
                 const y=ground(px,pz);
                 if(y<riverLevel+.13)continue;
                 const meadow=clamp((sandMargin(px,pz,y)+.15)/1.4,0,1);
-                if(hash(gx,gz,i*7+5)>=meadow)continue;
+                const cover=rootCover?Math.min(meadow,rootCover(px,pz)):meadow;
+                if(hash(gx,gz,i*7+5)>=cover)continue;
                 const gradeX=(ground(px+.2,pz)-ground(px-.2,pz))*2.5;
                 const gradeZ=(ground(px,pz+.2)-ground(px,pz-.2)) *2.5;
                 if(gradeX*gradeX+gradeZ*gradeZ>1.1)continue;
