@@ -2044,7 +2044,7 @@ ${groundDetailShader('terrainPoint.y','turf')}
     document.body.append(centerDrive);
     const careers=createProfessionPanel({earth,city,tractor,services,person,stop:()=>{stopInput();target=null;},
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
-    const propertyMenu=createPropertyMenu({earth,estate,homestead,sites:properties,
+    const propertyMenu=createPropertyMenu({earth,estate,homestead,sites:properties,quarries:gate,
         pickHome:()=>homePicker.show(),rest:()=>globalThis.Mood?.sleep(),
         blocked:()=>leaving()||city.busy||acts.busy||social.open||homePicker.open||body.falling||body.climbing,
         travel({x,z,yaw:heading}){
