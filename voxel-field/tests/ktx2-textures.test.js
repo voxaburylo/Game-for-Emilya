@@ -1,0 +1,31 @@
+'use strict';
+// Tablets freeze when GPU memory runs out. Pictures inside .glb models must be
+// KTX2 (tools/ktx2-compress.sh): they stay compressed on the GPU.
+const test=require('node:test'),assert=require('node:assert'),fs=require('node:fs'),path=require('node:path');
+const walk=path.join(__dirname,'..','walk');
+// Residents and their clothes are recoloured and tested pixel by pixel; not yet compressed.
+const people=/^models\/(elina|elina-rumi|ilya|lina|mark|resident)(-wardrobe)?\.glb$|^fishing\/rod\.glb$/;
+function glbs(dir,out=[]){
+    for(const e of fs.readdirSync(dir,{withFileTypes:true})){
+        const p=path.join(dir,e.name);
+        if(e.isDirectory())glbs(p,out);else if(e.name.endsWith('.glb'))out.push(path.relative(walk,p).split(path.sep).join('/'));
+    }
+    return out;
+}
+function images(file){
+    const b=fs.readFileSync(path.join(walk,file)),json=JSON.parse(b.toString('utf8',20,20+b.readUInt32LE(12)));
+    return (json.images||[]).map(i=>i.mimeType||path.extname(i.uri||'').slice(1));
+}
+test('Картинки моделей сжаты в KTX2 (меньше памяти видеокарты на планшете)',()=>{
+    const loose=glbs(walk).filter(f=>!people.test(f)).filter(f=>images(f).some(m=>m!=='image/ktx2'));
+    assert.deepStrictEqual(loose,[],'Сожми: tools/ktx2-compress.sh '+loose.map(f=>'walk/'+f).join(' '));
+});
+test('Загрузчик моделей сам подключает KTX2 и не падает без него (тесты в node)',async()=>{
+    const vm=require('node:vm'),THREE=require('../walk/three.min.js');
+    const context=vm.createContext({THREE,console,URL,Blob,TextDecoder,ArrayBuffer,Uint8Array,DataView,Promise,setTimeout,clearTimeout,Int16Array,Uint16Array,Uint32Array,Float32Array});context.self=context;
+    vm.runInContext(fs.readFileSync(path.join(walk,'gltf-loader.js'),'utf8'),context);
+    const b=fs.readFileSync(path.join(walk,'market/apple.glb'));
+    const {scene}=await new THREE.GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),'');
+    let maps=0;scene.traverse(o=>{if(o.material?.map)maps++;});
+    assert.ok(maps>0);
+});

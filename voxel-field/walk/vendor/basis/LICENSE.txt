@@ -1,0 +1,6 @@
+basis_transcoder.js / basis_transcoder.wasm: Basis Universal transcoder
+(https://github.com/BinomialLLC/basis_universal), Apache License 2.0,
+copied unchanged from three.js r160 examples/jsm/libs/basis.
+
+ktx2-loader.min.js (one folder up): three.js r160 KTX2Loader with ktx-parse
+(MIT) and zstddec (MIT), bundled with esbuild using the global THREE. MIT.

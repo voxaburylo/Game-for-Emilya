@@ -4768,6 +4768,33 @@ function addPrimitiveAttributes( geometry, primitiveDef, parser ) {
 
 }
 
+// KTX2 (Basis Universal) textures stay compressed in GPU memory: 4-8x less
+// than JPG/PNG/WebP, which tablets run out of. Every GLTFLoader gets one
+// shared KTX2Loader (vendor/ktx2-loader.min.js). Without it (node tests) a
+// placeholder texture keeps geometry loading.
+const ktx2Base=typeof document!=='undefined'&&document.currentScript?document.currentScript.src.replace(/[^/]*$/,''):'';
+let sharedKTX2=null;
+function defaultKTX2(){
+	if(sharedKTX2)return sharedKTX2;
+	if(THREE.KTX2Loader&&typeof Worker!=='undefined'&&typeof document!=='undefined'){
+		const canvas=document.createElement('canvas');
+		const gl=canvas.getContext('webgl2')||canvas.getContext('webgl');
+		const webgl2=typeof WebGL2RenderingContext!=='undefined'&&gl instanceof WebGL2RenderingContext;
+		sharedKTX2=new THREE.KTX2Loader().setTranscoderPath(ktx2Base+'vendor/basis/')
+			.detectSupport({capabilities:{isWebGL2:webgl2},extensions:{has:name=>!!(gl&&gl.getExtension(name))}});
+		const lose=gl&&gl.getExtension('WEBGL_lose_context');
+		if(lose)lose.loseContext();
+	}else{
+		sharedKTX2={load(url,onLoad){onLoad(new THREE.Texture());}};
+	}
+	return sharedKTX2;
+}
+const parseGLTF=GLTFLoader.prototype.parse;
+GLTFLoader.prototype.parse=function(data,path,onLoad,onError){
+	if(!this.ktx2Loader)this.ktx2Loader=defaultKTX2();
+	return parseGLTF.call(this,data,path,onLoad,onError);
+};
+
 THREE.GLTFLoader = GLTFLoader;
 
 })();
