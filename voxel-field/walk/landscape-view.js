@@ -3,7 +3,7 @@
 // Forest batches are direct children of the scene, in world coordinates.
 // Keep the simulation's instance IDs stable (picking, birds, tree falls and
 // clearing a plot). Only the buffer used during renderer.render is partitioned.
-function landscapeView(THREE){
+function landscapeView(THREE,shadows=true){
     const batches=new Set(),active=[];
     const frustum=new THREE.Frustum(),clip=new THREE.Matrix4(),matrix=new THREE.Matrix4();
     function track(mesh,type){
@@ -34,24 +34,29 @@ function landscapeView(THREE){
                 if(show!==mask[i])changed=true;
                 mask[i]=show;total+=show;
             }
-            if(changed&&(total<n||visible<n)){
+            if(changed&&(total<n||visible<n)&&(total||shadows)){
                 // Preserve the original order within each part. Shadow cameras
                 // see the entire buffer, including casters behind the viewer.
                 if(total<n){
                     packed??=new Float32Array(attr.array.length);
                     let front=0,back=total;
                     for(let i=0;i<n;i++){
+                        if(!shadows&&!mask[i])continue;
                         const dest=16*(mask[i]?front++:back++);
                         for(let j=0;j<16;j++)packed[dest+j]=attr.array[16*i+j];
                     }
                 }
                 attr.clearUpdateRanges();
+                // Without a shadow pass no draw reads the hidden tail.
+                // Switching back to the original array requires a full upload.
+                if(!shadows&&total<n)attr.addUpdateRange(0,total*16);
                 attr.needsUpdate=true;
             }
             version=attr.version;
             visible=total;
             if(total===n)return;
-            source=attr.array;attr.array=packed;
+            source=attr.array;
+            if(total||shadows)attr.array=packed;
             active.push(restore);
         }
         function restore(){

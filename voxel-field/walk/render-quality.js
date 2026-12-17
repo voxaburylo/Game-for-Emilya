@@ -14,6 +14,22 @@ function mobileGraphics(){
         (Math.min(screen.width,screen.height)<760&&matchMedia('(pointer: coarse)').matches);
 }
 
+// Chrome can animate its toolbar over many resize events. Keep the CSS
+// canvas fluid but allocate the final GL buffers once the height settles.
+function tabletResize(host,resize){
+    let width=host.clientWidth,height=host.clientHeight,dpr=window.devicePixelRatio,timer;
+    return function(){
+        clearTimeout(timer);
+        const w=host.clientWidth,h=host.clientHeight;
+        const settle=w===width&&dpr===window.devicePixelRatio&&
+            (w<h)===(width<height)&&Math.abs(h-height)<height*.2;
+        width=w;height=h;dpr=window.devicePixelRatio;
+        if(!w||!h)return;
+        if(settle)timer=setTimeout(resize,120);
+        else resize();
+    };
+}
+
 function graphicsLimits(renderer){
     const gl=renderer.getContext();
     const maxSide=Math.min(renderer.capabilities.maxTextureSize,

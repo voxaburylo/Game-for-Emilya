@@ -12,7 +12,9 @@ from urllib.parse import urlsplit
 from playwright.sync_api import sync_playwright
 
 HERE = Path(__file__).resolve().parent
-DEVICES = {"phone": (393, 740, 3), "phone2": (390, 844, 2), "pc": (1920, 1080, 1)}
+TABLET_UA = ('Mozilla/5.0 (Linux; Android 14; Tablet) AppleWebKit/537.36 '
+             '(KHTML, like Gecko) Chrome/145.0 Safari/537.36')
+DEVICES = {"tablet": (1024, 768, 1.5), "phone": (393, 740, 3), "phone2": (390, 844, 2), "pc": (1920, 1080, 1)}
 # Resident x/z, yaw, pitch, zoom, in walk.js units.
 # Optional camera and target for inspecting details without obstacles in front.
 VIEWS = {
@@ -164,6 +166,7 @@ def capture(browser, args, origin, script, device):
     print(f"Loading {device}…", flush=True)
     with browser.new_context(viewport=size, screen=size, device_scale_factor=dpr,
                              has_touch=device != 'pc', is_mobile=device != 'pc',
+                             user_agent=TABLET_UA if device == 'tablet' else None,
                              service_workers='block') as context:
         context.route('**/*', serve_local)
         context.route_web_socket('**/*', lambda socket: socket.close())

@@ -255,3 +255,19 @@ test('Авто запоминает неудачную попытку повыш
     feed(q,60,20);
     assert.ok(q.ratio>low);
 });
+
+test('Планшет пережидает серию изменений высоты Chrome, сразу принимает поворот и смену DPR',()=>{
+    let callback=null,count=0;
+    const env=load({window:{devicePixelRatio:2},setTimeout:fn=>(callback=fn,1),clearTimeout:()=>{callback=null;}});
+    const host={clientWidth:1024,clientHeight:768};
+    const resize=env.tabletResize(host,()=>count++);
+    for(let i=0;i<20;i++){host.clientHeight++;resize();}
+    assert.equal(count,0);
+    callback();assert.equal(count,1);
+    host.clientHeight++;resize();
+    host.clientWidth=768;host.clientHeight=1024;resize();
+    assert.equal(callback,null);assert.equal(count,2);
+    env.window.devicePixelRatio=1;resize();assert.equal(count,3);
+    host.clientHeight=0;resize();assert.equal(count,3);
+    host.clientHeight=1024;resize();assert.equal(count,4);
+});

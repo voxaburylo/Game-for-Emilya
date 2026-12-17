@@ -102,3 +102,24 @@ test('Край волны остаётся видимым при поворот�
     assert.equal(g.drawRange.count,0);m.onAfterRender();
     assert.equal(g.drawRange.count,Infinity);
 });
+
+test('Без карты теней отправляем только видимые матрицы, возвращаем все после разворота',()=>{
+    const f=view.landscapeView(THREE,false),m=forest(),a=m.instanceMatrix;
+    f.track(m,'forest_oak');
+    function draw(cam,xs){
+        f.begin(cam);m.onBeforeRender();
+        try{
+            assert.equal(m.count,xs.length);
+            assert.deepEqual(xs,Array.from({length:m.count},(_,i)=>a.array[i*16+12]));
+            if(m.count&&m.count<5)assert.deepEqual(a.updateRanges,[{start:0,count:16*m.count}]);
+            else if(m.count===5)assert.equal(a.updateRanges.length,0);
+        }finally{a.clearUpdateRanges();f.end();}
+        assert.equal(m.count,5);
+    }
+    draw(camera(12),[12]);
+    draw(camera(7),[]);
+    draw(camera(),[-1,0,Math.fround(2.8)]);
+    m.setMatrixAt(0,new THREE.Matrix4().makeTranslation(.4,0,-5));a.needsUpdate=true;
+    draw(camera(),[Math.fround(.4),-1,0,Math.fround(2.8)]);
+    draw(camera(0,20),[Math.fround(.4),-1,0,-12,Math.fround(2.8)]);
+});

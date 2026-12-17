@@ -804,10 +804,11 @@ async function play() {
     const poses=gardenToolPoses((await (await getAsset('models/tool-poses.json')).json())[chosen],chosen,typeof PersonLook!=='undefined'?PersonLook.mine():null);
     if(window.location.hash==='#map')return mapWalk(world,earth,poses);
     const mobile=mobileGraphics();
+    const android=/Android/.test(navigator.userAgent)||navigator.userAgentData?.platform==='Android';
     let renderer;
     try{
         renderer=new THREE.WebGLRenderer({antialias:!mobile,alpha:false,
-            powerPreference:mobile?'low-power':'default'});
+            powerPreference:mobile&&(!android||savedGraphicsMode()==='eco')?'low-power':'default'});
     }catch{
         // A transient GPU allocation failure must not silently switch to the 2D map.
         await new Promise(resolve=>setTimeout(resolve,500));
@@ -855,7 +856,7 @@ async function play() {
         camera.aspect = host.clientWidth / Math.max(1,host.clientHeight);
         camera.updateProjectionMatrix();
     }
-    resize(); window.addEventListener('resize',resize);
+    resize(); window.addEventListener('resize',android?tabletResize(host,resize):resize);
     scene.add(new THREE.HemisphereLight(0xd8eeff,0x9d956c,1.22));
     const sun = new THREE.DirectionalLight(0xffe5af,1.85);
     sun.position.set(-40,70,22); scene.add(sun); scene.add(sun.target);
@@ -1058,7 +1059,7 @@ ${paint.bedShader}
     water.geometry.setAttribute('color',new THREE.BufferAttribute(new Float32Array(waterVerts.count*4),4));
     water.geometry.setAttribute('riverBed',new THREE.BufferAttribute(new Float32Array(waterVerts.count),1));
     updateShore();
-    const landscape=landscapeView(THREE);
+    const landscape=landscapeView(THREE,renderer.shadowMap.enabled);
     trimLandscapeRows(THREE,land,.02);
     trimLandscapeRows(THREE,water,1.25); // crest and all six simultaneous ripples
     // У мостков для рыбалки деревья и камни не растут — к настилу свободный проход (fishing-piers.js).

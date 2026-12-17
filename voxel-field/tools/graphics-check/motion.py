@@ -10,7 +10,7 @@ from threading import Thread
 from urllib.parse import urlsplit
 
 from playwright.sync_api import sync_playwright
-from capture import DEVICES, HERE, SETUP, QuietServer
+from capture import DEVICES, TABLET_UA, HERE, SETUP, QuietServer
 
 
 def summarize(frames):
@@ -22,6 +22,7 @@ def summarize(frames):
                 over50=sum(t > 50 for t in ms), over100=sum(t > 100 for t in ms),
                 triangles=round(sum(f['triangles'] for f in frames)/len(ms)),
                 calls=round(sum(f['calls'] for f in frames)/len(ms), 1),
+                updateBytes=round(sum(f['uploads'] for f in frames)/len(ms)),
                 endBuffer=frames[-1]['buffer'])
 
 
@@ -56,6 +57,7 @@ def run(browser, args, origin, profile):
 
     print('Starting', profile, flush=True)
     with browser.new_context(viewport=size, screen=size, device_scale_factor=dpr, has_touch=mobile,
+                             user_agent=TABLET_UA if profile == 'tablet' else None,
                              is_mobile=mobile, service_workers='block') as context:
         context.route('**/*', intercept)
         context.route_web_socket('**/*', lambda ws: ws.close())
