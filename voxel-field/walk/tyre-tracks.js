@@ -159,10 +159,11 @@ function createTyreTracks(THREE,scene,ground,earth){
     // Water held in compacted wet mud. Use the local saturation, so dry
     // grass never gets the metallic highlights of the bottom of a wet rut.
     mat.onBeforeCompile=shader=>{
-        shader.vertexShader='attribute float saturation;varying float wetRut;\n'+shader.vertexShader.replace(
-            '#include <begin_vertex>','#include <begin_vertex>\nwetRut=saturation;');
-        shader.fragmentShader='varying float wetRut;\n'+shader.fragmentShader.replace(
+        shader.vertexShader='attribute float saturation;attribute float fade;varying float wetRut;varying float trackFade;\n'+shader.vertexShader.replace(
+            '#include <begin_vertex>','#include <begin_vertex>\nwetRut=saturation;trackFade=fade;');
+        shader.fragmentShader='varying float wetRut;varying float trackFade;\n'+shader.fragmentShader.replace(
             '#include <color_fragment>',`#include <color_fragment>
+            diffuseColor.a*=trackFade;
             float ripple=.06*sin(vMapUv.y*34.+sin(vMapUv.x*19.))+.03*sin(vMapUv.y*62.);
             float pooling=.18*sin(vMapUv.y*9.2+sin(23.*vMapUv.y))+.08*sin(vMapUv.y*27.);
             float film=smoothstep(.46,.82,wetRut+ripple+pooling);
@@ -194,11 +195,12 @@ function createTyreTracks(THREE,scene,ground,earth){
         }
         geometry.setIndex(index);geometry.setDrawRange(0,0);
         const pool=attribute('saturation',1);
+        const fade=attribute('fade',1);
         const mesh=new THREE.Mesh(geometry,mat);
         mesh.name='tyre-ribbons';mesh.frustumCulled=false;mesh.receiveShadow=true;
         mesh.userData.skipSunCast=true;mesh.visible=false;scene.add(mesh);
 
-        return {capacity,profile,n,mesh,pos,uv,color,normal,pool,attributes:[pos,uv,color,normal,pool],
+        return {capacity,profile,n,mesh,pos,uv,color,normal,pool,fade,attributes:[pos,uv,color,normal,pool,fade],
             slots:[],free:[]};
     }
     const detail=page(capacity,[-1,-.81,-.67,-.51,0,.51,.67,.81,1]),extras=[];
@@ -210,9 +212,11 @@ function createTyreTracks(THREE,scene,ground,earth){
         if(!p){p=page(4096,[-1,0,1]);extras.push(p);}
         return p;
     }
-    function row({profile,n,pos,uv,color,normal,pool},k,p){
+    function row({profile,n,pos,uv,color,normal,pool,fade},k,p){
         const c=Math.cos(p.yaw),s=Math.sin(p.yaw);
-        const depth=Math.max(p.depth,earth.rutAt(p.x,p.z));
+        // Затягивающийся след (earth.healRuts) мельчает и растворяется по краям.
+        const now=earth.rutAt(p.x,p.z),life=Math.min(1,now/Math.max(.003,p.depth)*1.4);
+        const depth=Math.max(p.depth*life,now);
         const wet=Math.max(0,(p.soft-.44)/.56),y=ground(p.x,p.z);
         const road=typeof cityPlan!=='undefined'&&cityPlan.dirtAt?.(p.x,p.z);
         const lift=road ? .035 : 0;
@@ -232,6 +236,7 @@ function createTyreTracks(THREE,scene,ground,earth){
             const bank=n===3?edge*.6:edge===.81?1:edge===.67?.53:edge===.51?.12:0;
             const rise=bank*displaced*(.55+.96*lump);
             pool.setX(k+i,wet*Math.min(1,depth*12)*Math.max(0,1-2.5*u*u));
+            fade.setX(k+i,life*(1-.35*edge*(1-life)));
             pos.setXYZ(k+i,x,(u===0?y:ground(x,z))+lift+.006+p.width*.023+rise,z);
             uv.setXY(k+i,.5+.5*u,p.s/1.55);
             const a=(road?.69:1)*(.79+.39*lump)*(.81+.36*edge+.22*bank)*(1-.41*wet);

@@ -1995,6 +1995,7 @@ ${bedLight('terrainPoint.y')}
     // Игрушки с настоящей физикой у дома: мяч, ящики, ведро, шина (toys.js, cannon-es).
     const toys=typeof createToys==='function'?createToys(THREE,scene,{ground,collision,home:()=>homestead.spawn()}):null;
     globalThis.walkToys=toys;
+    const rutHeal={clock:0,count:0};
     // Трясина у реки: видимая мокрая грязь (bog.js).
     const bog=typeof createBog==='function'?createBog(THREE,scene,{ground,texture,skip:(x,z)=>!!earth.dirtRoad?.(x,z)||!!earth.foundationAt?.(x,z)}):null;
     // Переодевание в шкафу: игра открывает редактор, а после «Готово» житель возвращается на то же место.
@@ -2622,6 +2623,10 @@ ${bedLight('terrainPoint.y')}
         farm.debris?.update(dt,tractor.box);   // обломки забора: физика и толчки трактором
         toys?.update(dt,resident.position,tractor.box,tractor.driving);
         bog?.update(tractor.driving?tractor.box:resident.position);
+        // Следы колёс затягиваются: раз в 20 с дно колеи поднимается на 2 мм (earth.healRuts),
+        // мелкий след исчезает за 2–4 мин, глубокая колея — за полчаса, старые отпечатки удаляются из памяти.
+        rutHeal.clock+=dt;
+        if(rutHeal.clock>=20){rutHeal.clock=0;if(earth.healRuts?.(.002)&&++rutHeal.count%3===0)earth.save();}
         armView+=((tractor.rear.active?1:0)-armView)*(-Math.expm1(-dt*6));
         if(tractor.driving){const s=tractor.seat(person.height);p.x=s.x;p.z=s.z;resident.rotation.y=s.yaw+Math.PI*(tractor.machine==='jcb'?1-armView:1);}
         perf?.part(1);

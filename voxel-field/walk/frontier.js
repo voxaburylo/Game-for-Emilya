@@ -180,6 +180,23 @@ function createFrontier(world){
         }
         pending.clear();version++;return true;
     }
+    // Колеи за краем долины тоже затягиваются (earth.healRuts).
+    function heal(step){
+        if(!depths.size)return false;
+        changed=[];
+        for(const [k,d] of depths){
+            if(pending.has(k))continue;
+            if(d-step<=.0005)depths.delete(k);else depths.set(k,d-step);
+            changed.push(point(k));
+        }
+        if(!changed.length)return false;
+        bounds={x0:Infinity,z0:Infinity,x1:-Infinity,z1:-Infinity};
+        for(const {x,z} of changed){
+            bounds.x0=Math.min(bounds.x0,x-2);bounds.z0=Math.min(bounds.z0,z-2);
+            bounds.x1=Math.max(bounds.x1,x+2);bounds.z1=Math.max(bounds.z1,z+2);
+        }
+        version++;return true;
+    }
     function restore(data,edits){
         digs.clear();touched.clear();
         if(Array.isArray(edits))for(const r of edits){
@@ -209,7 +226,7 @@ function createFrontier(world){
         return u+v<=1?wear(k)*(1-u-v)+wear(k+1)*u+wear(k+8192)*v:
             wear(k+8193)*(u+v-1)+wear(k+8192)*(1-u)+wear(k+1)*(1-v);
     }
-    const ruts={press,commit,rutAt,restore,digAt,grade,grassWear,
+    const ruts={press,commit,heal,rutAt,restore,digAt,grade,grassWear,
         packDigs:()=>Array.from(digs,([k,d])=>[k,d.delta,d.loose]),pack:()=>Array.from(depths,([k,d])=>[k,Math.max(1,Math.round(d*1000))]),
         get version(){return version;},get changed(){return changed;},get bounds(){return bounds;}};
     function height(x,z,vertex=liveVertex){
