@@ -209,3 +209,28 @@ test('Скидка на фундамент совпадает с ценой в �
     assert.equal(result.cost,expected.cost);
     assert.equal(money-e.family.coins,expected.cost);
 });
+
+test('Расширение высокой комнаты тянет за стеной пол с тем же потолком, в том числе после загрузки',()=>{
+    const {e:earth,load}=plot();
+    earth.family.coins=1000;
+    const a={x:0,z:0},b={x:1,z:1};
+    assert.ok(earth.buildRoom(a,b,undefined,'foundation').count);
+    const style={wall:'brickWall',foundation:'foundation',floor:'laminate-3',ceiling:3.6};
+    assert.ok(earth.buildRoom(a,b,style).count);
+    const run=earth.wallRun('x:0,2');
+    const result=earth.moveWall(run,1);
+    assert.equal(result.reason,undefined);
+    function verify(e){
+        for(const x of [0,1]){
+            const old=e.foundationAt(x,1),next=e.foundationAt(x,2);
+            assert.equal(next.floor,old.floor);assert.equal(old.ceiling,3.6);
+            assert.equal(next.ceiling,3.6);
+            assert.equal(e.walls.get('x:'+x+',3').ceiling,3.6);
+        }
+    }
+    verify(earth);verify(load());
+    earth.replayBuild();
+    assert.equal(earth.foundationAt(0,2),null);
+    earth.replayBuild(true);
+    verify(earth);
+});

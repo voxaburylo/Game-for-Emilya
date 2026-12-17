@@ -63,7 +63,7 @@ function cottageLevels(earth){
                 const key=(c.x+dx)+','+(c.z+dz);
                 if(cells.has(key))continue;
                 const other=cells.get((c.x+2*dx)+','+(c.z+2*dz)),to=byCell.get(other);
-                if(to?.home===f.home&&to!==f&&Math.abs(c.deck-other.deck)<=4.8)
+                if(to?.home===f.home&&to!==f&&Math.abs(c.deck-other.deck)>=1.25&&Math.abs(c.deck-other.deck)<=4.8)
                     gaps.set(key,c.deck<other.deck?[c,other]:[other,c]);
             }
         }
@@ -92,7 +92,7 @@ function cottageLevels(earth){
             if(gap&&p.y>=gap[0].deck-.4&&p.y<=gap[1].deck+.2)
                 return byCell.get(p.y>=gap[1].deck-.4?gap[1]:gap[0]);
         }
-        return cell&&p.y>=cell.deck-.4&&p.y<cell.deck+wallHeight+.2?byCell.get(cell):null;
+        return cell&&p.y>=cell.deck-.4&&p.y<cell.deck+(cell.ceiling??wallHeight)+.2?byCell.get(cell):null;
     }
     function update(p,editing=false,disabled=false,resident=p){
         const key=earth.revision+'/'+earth.walls.size+'/'+earth.landscape.size;
@@ -167,7 +167,12 @@ function cottageLevels(earth){
         manual=current?.floors[i]||null;
         return manual;
     }
-    return {update,play,choose,get transition(){return transition;},get focus(){return manual;},get nearby(){return current?.floors||null;}};
+    // Same floor as layStairFloors, without turning a visual landing
+    // into an extra foundation block in the save or the build editor.
+    function landingAt(x,z){
+        if(gaps.size)return gaps.get(Math.round(x)+','+Math.round(z))?.[0];
+    }
+    return {update,play,choose,landingAt,get transition(){return transition;},get focus(){return manual;},get nearby(){return current?.floors||null;}};
 }
 
 // Use temporary copies: the same material may also be on the ground

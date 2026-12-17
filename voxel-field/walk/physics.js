@@ -11,16 +11,16 @@ function createBodyPhysics({floor,steps}){
     const GRAVITY=9.8;
     let vy=0,falling=false,fell=0,recover=0,climb=null,lastX=null,lastZ=null;
 
-    // Короткое крыльцо масштабируется вместе с фундаментом. У длинной
-    // лестницы учитываем только проступи, а не рамку вместе с поручнем.
+    // Одна и та же разбивка марша в модели и под стопой. Старые объекты
+    // без параметров ещё могут приходить с четырьмя ступенями и масштабом sy.
     function tread(x,z){
         let best=null;
         for(const o of steps()){
             const dx=x-o.x,dz=z-o.z;
-            if(Math.abs(dx)>2||Math.abs(dz)>2)continue;
+            const count=o.treads||4,run=o.run||o.size.z||1.2,width=o.treadWidth||o.size.x||1.2;
+            if(dx*dx+dz*dz>((run+.004)**2+(width+.04)**2)/4)continue;
             const c=Math.cos(o.rot||0),s=Math.sin(o.rot||0);
             const lx=dx*c-dz*s,lz=dx*s+dz*c;
-            const count=o.treads||4,run=o.run||o.size.z||1.2,width=o.treadWidth||o.size.x||1.2;
             if(Math.abs(lx)>width/2+.02||Math.abs(lz)>run/2+.002)continue;
             const depth=run/count,rise=(o.rise||o.sy||1)/count;
             const distance=Math.max(0,Math.min(run,lz+run/2)),index=Math.min(count-1,Math.floor(distance/depth));

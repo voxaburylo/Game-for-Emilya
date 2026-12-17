@@ -401,6 +401,9 @@ function forestEarth(world,{district=false,job=null}={}){
     const BARE={paint:.012,grass:.045,loose:.03};
     const rocks=new Set(world.plants.filter(p=>p[2]==='wild_rock').map(p=>p[0]+','+p[1]));
     let pending=null,hole=null,revision=0,terrainRevision=0;
+    const buildingChecks={};
+    const blockedEdge='Спочатку перестав сходи або поручні.';
+    const blockedFloor='Спочатку прибери меблі, сходи або поручні з цієї ділянки.';
     const rutDepth=new Map(),rutPending=new Map(),rutShear=new Map();let rutDirty=false,lastRutChange=null;
     const wild=world.frontier?.ruts;
     const permits=new Set(),permitPrice=50;
@@ -512,6 +515,16 @@ function forestEarth(world,{district=false,job=null}={}){
             // a door or window would lose its wall (a moved wall takes them along instead)
             if(target===walls&&!moves&&edits.some(change=>!change[destination]&&globalThis.wallOpenings?.has(change[0])))
                 return {reason:'Сначала убери дверь или окно с этой стены.'};
+            // Furniture has its own history. A later purchase must not lose
+            // its support or become embedded in a rebuilt wall on undo/redo.
+            if(!moves&&target===landscape&&buildingChecks.onCells){
+                const removed=edits.filter(c=>c[source]?.type==='foundation'&&c[destination]?.type!=='foundation').map(c=>c[source]);
+                if(removed.length&&buildingChecks.onCells(removed))return {reason:blockedFloor};
+                if(edits.some(c=>c[source]?.type!=='foundation'&&c[destination]?.type==='foundation'&&
+                    buildingChecks.blocksTile(c[destination].x,c[destination].z)))return {reason:blockedEdge};
+            }
+            if(!moves&&target===walls&&edits.some(c=>!c[source]&&c[destination]&&buildingChecks.blocksWall?.(c[destination])))
+                return {reason:blockedEdge};
             for(const change of edits){
                 const key=change[0];
                 const current=target===grades?grades[key]:target.get(key);
@@ -1546,6 +1559,7 @@ function forestEarth(world,{district=false,job=null}={}){
             if(!base||(deck!==null&&deck!==base.deck))return {reason:'Проведи стену по краю фундамента на одной высоте.'};
             deck=base.deck;
             if((old?.material??null)!==material){
+                if(material&&!old&&buildingChecks.blocksWall?.({x,z,axis,deck,ceiling:base.ceiling}))return {reason:blockedEdge};
                 if(!material&&globalThis.wallOpenings?.has(key))return {reason:'Сначала убери дверь или окно с этой стены.'};
                 edits.push([key,old,material?{x,z,axis,material,deck,paid:true,ceiling:old?.ceiling??base.ceiling,gate:old?.gate}:null]);
             }
@@ -1594,13 +1608,14 @@ function forestEarth(world,{district=false,job=null}={}){
     }
     // How high a new foundation stands over the ground (Sims-like low plinth).
     const plinth=.35;
-    function planFoundation(cells,edits,finish,keepFinish=false,heightAt=(x,z)=>surveyHeight(world,x,z),kind){
+    function planFoundation(cells,edits,finish,keepFinish=false,heightAt=(x,z)=>surveyHeight(world,x,z),kind,moving=false){
         let highest=-Infinity,lowest=Infinity,joining=null;
         for(const {x,z} of cells){
             const key=x+','+z,existing=landscape.get(key);
             if(globalThis.landOwns&&!globalThis.landOwns(x,z))return foreignLand;
             if(beds.has(key))return bedConflict;
             if(existing?.type!=='foundation'){
+                if(!moving&&buildingChecks.blocksTile?.(x,z))return blockedEdge;
                 if(existing||!workable(x,z))return 'Для фундамента нужен свободный сухой участок.';
                 for(const dx of [-.5,0,.5])for(const dz of [-.5,0,.5]){
                     const y=heightAt(x+dx,z+dz);
@@ -1705,6 +1720,10 @@ function forestEarth(world,{district=false,job=null}={}){
             edits.set(key,next);
             if(type==='willow')willows.add(next);
         }
+        if(tool==='clear'&&buildingChecks.onCells){
+            const removed=Array.from(edits.keys(),k=>landscape.get(k)).filter(c=>c?.type==='foundation');
+            if(removed.length&&buildingChecks.onCells(removed))return {count:0,cost:0,reason:blockedFloor};
+        }
         // Clearing a foundation block gives back half of what the block and its floor cost.
         const cost=buildPrice(priceRound([...edits.keys()].reduce((sum,key)=>{
             const old=landscape.get(key);
@@ -1797,6 +1816,7 @@ function forestEarth(world,{district=false,job=null}={}){
         };
         for(let x=x0;x<=x1;x++){edge(x,z0,'x');edge(x,z1+1,'x');}
         for(let z=z0;z<=z1;z++){edge(x0,z,'z');edge(x1+1,z,'z');}
+        if(wallEdits.some(([,,w])=>buildingChecks.blocksWall?.(w)))return {...plan,reason:blockedEdge};
         const landEdits=Array.from(land,([key,value])=>[key,landscape.get(key)??null,value]);
         const parts=[{target:landscape,edits:landEdits},{target:walls,edits:wallEdits}];
         if(level.edits.length&&landEdits.some(e=>!e[1]))parts.unshift({target:grades,edits:level.edits});
@@ -1991,12 +2011,13 @@ function forestEarth(world,{district=false,job=null}={}){
         if(grow.length){
             const fresh=new Map(),xs=grow.map(g=>g.x),zs=grow.map(g=>g.z);
             var level=planLevel(Math.min(...xs),Math.max(...xs),Math.min(...zs),Math.max(...zs));
-            const reason=planFoundation(grow,fresh,foundationFinish(grow[0].from),false,level.heightAt);
+            const reason=planFoundation(grow,fresh,foundationFinish(grow[0].from),false,level.heightAt,undefined,true);
             if(reason)return {...plan,reason};
             for(const g of grow){
                 const key=g.x+','+g.z,cell={...fresh.get(key),finish:foundationFinish(g.from)};
                 if(Math.abs(cell.deck-g.from.deck)>.01)return {...plan,reason:'Здесь земля на другой высоте.'};
                 if(g.from.floor)cell.floor=g.from.floor;
+                if(g.from.ceiling)cell.ceiling=g.from.ceiling;
                 if(g.from.floorTint)cell.floorTint=g.from.floorTint;
                 land.set(key,[key,null,cell]);cost+=cellValue(cell);
             }
@@ -2328,7 +2349,7 @@ function forestEarth(world,{district=false,job=null}={}){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {job,district,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood:(id,action,hero)=>useFood(id,action,hero),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {buildingChecks,job,district,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood:(id,action,hero)=>useFood(id,action,hero),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.

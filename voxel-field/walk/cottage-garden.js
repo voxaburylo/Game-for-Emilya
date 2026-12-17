@@ -1207,7 +1207,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         const out=[];
         for(const g of stairGaps){
             // with the upper storey cut away, only the lower storey's part stays
-            const top=(slice?.hidden.has(g.high)?g.low.deck:g.high.deck)+wallHeight;
+            const visible=slice?.hidden.has(g.high)?g.low:g.high;
+            const top=visible.deck+(visible.ceiling??wallHeight);
             // the two sides along the stair, each with the outside beyond it
             for(const s of [-1,1]){
                 const ox=g.dz?s:0,oz=g.dx?s:0;
@@ -1318,7 +1319,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         for(const g of stairGaps){
             if(slice?.hidden.has(g.low))continue;
             const {floor,finish,balcony}=g.low;
-            layFoundation(layers,{type:'foundation',x:g.x,z:g.z,deck:g.low.deck,floor,finish,balcony,stairwell:true});
+            layFoundation(layers,{type:'foundation',x:g.x,z:g.z,deck:g.low.deck,ceiling:g.low.ceiling,floor,finish,balcony,stairwell:true});
         }
     }
     function layFoundation(layers,cell){
@@ -1345,7 +1346,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                 if(slice.walls.has(key)){
                     // this is the lower room's wall under the upper floor: build it as a wall
                     const material=storeyFinish(neighbour,key),g=layers[material],k=foundationMaterials[material].scale;
-                    const top=Math.min(deck+wallHeight,neighbour.deck);
+                    const top=Math.min(deck+(cell.ceiling??wallHeight),neighbour.deck);
                     const point=(u,v,h)=>g.point(V(u,h,v),0xffffff,(dx?v:u)*k,h*k);
                     g.fading=appearing;
                     g.quad(point(bx,bz,top),point(bx,bz,deck),point(ax,az,deck),point(ax,az,top));
