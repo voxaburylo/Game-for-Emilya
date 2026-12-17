@@ -177,6 +177,37 @@ function createCityInteriors(THREE,{details,tex,merger,shared}){
         }
         wallLights(parent,b,lights);
     }
+    function serviceWall(o,parent,b){
+        if(o.h<3.3||o.w<6)return;
+        const style=styles[o.s],y=2.69;
+        const words={
+            shop:['З РИНКУ','Овочі  •  Фрукти  •  Зелень'],
+            bakery:['З ПЕЧІ','Хліб  •  Булочки  •  Пироги'],
+            cafe:['КАВОВА КАРТА','Еспресо  •  Лате  •  Капучино']
+        }[o.s];
+        const panel=material('menu-'+o.s,()=>new THREE.MeshLambertMaterial({map:canvas(768,192,g=>{
+            g.fillStyle='#18322e';g.fillRect(0,0,768,192);
+            g.strokeStyle='#d7bb7b';g.lineWidth=4;g.strokeRect(10,10,748,172);
+            g.textAlign='center';g.fillStyle='#ffe0a0';g.font='bold 54px Georgia';g.fillText(words[0],384,77);
+            g.fillStyle='#fff8e4';g.font='39px sans-serif';g.fillText(words[1],384,145,695);
+        })}));
+        b.box(style.wood,0,y,.07,3.46,.94,.14);
+        hang(parent,new THREE.PlaneGeometry(3.32,.83),panel,0,y,.15);
+        const x=o.w*.34;
+        b.can(walnut,x,y,.105,.316,.13,.316,0,Math.PI/2);
+        b.can(cream,x,y,.178,.276,.018,.276,0,Math.PI/2);
+        for(let i=0;i<12;i++){
+            const a=i*tau/12;
+            b.box(iron,x+Math.sin(a)*.233,y+Math.cos(a)*.233,.193,.015,.043,.012,0,0,-a);
+        }
+        b.box(iron,x-.054,y+.036,.21,.018,.13,.012,0,0,.98);
+        b.box(iron,x+.076,y+.054,.21,.012,.19,.012,0,0,-.95);
+        for(const u of [-1.08,1.08]){
+            b.box(iron,u,3.18,.2,.045,.045,.34);
+            b.can(gold,u,3.132,.36,.101,.072,.101);
+            b.can(cream,u,3.09,.36,.084,.027,.084);
+        }
+    }
     function wall(o,layout,part){
         const holder=new THREE.Group(),b=details.batch(),{nx,side}=part,style=styles[o.s];
         holder.name='venue-wall-decor';
@@ -200,7 +231,7 @@ function createCityInteriors(THREE,{details,tex,merger,shared}){
                 plant(b,win.z+(i%2?-.18:.18),.915,.067,.7,i);
             }
             wallLights(holder,b,layout.lamps.map(x=>[x,2.04]));
-        }else gallery(holder,b,layout.paintings);
+        }else{gallery(holder,b,layout.paintings);serviceWall(o,holder,b);}
         b.finish(holder);
         return holder;
     }
@@ -422,6 +453,14 @@ function createCityInteriors(THREE,{details,tex,merger,shared}){
             b.bud(gold,u,.524,z+.065,.045,.045,.023);
         }
         if(a.w<3)return;
+        // Card terminal with a screen, keypad and a printed slip beside the till.
+        const px=a.w*.32,pz=a.z+.27;
+        b.box(iron,px,1.056,pz,.19,.1,.26,0,.18);
+        b.box(0x79c6ba,px,1.122,pz-.054,.145,.012,.082,0,.18);
+        for(let i=-1;i<=1;i++)for(let j=0;j<3;j++)
+            b.box(j===2?0x74ad75:cream,px+i*.042,1.109-j*.007,pz+.015+j*.032,.032,.014,.021);
+        b.box(0xfffaeb,px-.178,1.012,pz-.02,.103,.009,.171);
+        for(let j=0;j<5;j++)b.box(0x605642,px-.178,1.018,pz-.073+j*.023,.071,.003,.004);
         plant(b,-x+.2,1,a.z,.92,2);
         if(s==='cafe'){
             for(let i=0;i<3;i++)b.can(cream,x-.203,1.021+i*.038,a.z,.148,.037,.148);

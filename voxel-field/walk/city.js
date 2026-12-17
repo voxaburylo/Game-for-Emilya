@@ -397,7 +397,7 @@ const cityPlan=(()=>{
         const plants=[];
         for(const p of Array.isArray(l?.plants)?l.plants.slice(0,40000):[])
             if(Array.isArray(p)&&plantKinds[p[0]])plants.push([p[0],Math.round(num(p[1])*10)/10,Math.round(num(p[2])*10)/10]);
-        return {v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0,park:l?.park===1?1:0};
+        return {v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0,park:l?.park===1?1:0,streets:l?.streets===1?1:0};
     }
     // What grass, trees and the map ask about: roads, areas and houses of the current layout.
     const live={roads:[],areas:[],houses:[],box:null};
@@ -481,6 +481,74 @@ const cityPlan=(()=>{
     const districtPoint=(x,z)=>[118+(x-387)*.23,47+(z-903)*.23];
     // The two eastern walks follow OSM. The western link and piazza are game additions.
     function extendTown(l){
+        const town=extendPark(l);
+        if(!town.sin||town.streets||!town.items.some(o=>o.id==='sin-avr'))return town;
+        // Leave edited parcels untouched. A driveway cuts the pavement on the lot side only.
+        const reserved=(x,z,w=0,d=w)=>x+w>=99&&x-w<=165&&z+d>=3&&z-d<=70;
+        for(const o of town.items){
+            if(o.id.startsWith('urban-'))return town;
+            if(/^(sin-|park-)/.test(o.id))continue;
+            if(o.t==='road'){
+                if(smoothLine(o.pts).some(p=>reserved(p.x,p.z,roadKinds[o.k].half)))return town;
+            }else if(['building','area','model'].includes(o.t)){
+                const {w,d}=dims(o);
+                if(reserved(o.x,o.z,Math.hypot(w,d)/2))return town;
+            }else if(reserved(o.x,o.z))return town;
+        }
+        const items=town.items.slice();
+        const lots=[
+            {id:'urban-west',x:112,z:20.2,w:10.4,d:5.4,r:-.22},
+            {id:'urban-east',x:136.2,z:37.2,w:5.2,d:5.4,r:1.04}
+        ];
+        for(const lot of lots)items.push({...lot,t:'area',k:'asphalt'});
+        let serial=0;
+        const sign=(k,x,z,r)=>items.push({t:'sign',id:'urban-s'+serial++,k,x,z,r});
+        sign('parking',106.4,20.6,-.22);
+        sign('parking',136.35,40.65,1.04);
+        sign('giveway',118.4,30.5,0);
+        sign('main',128,26.3,-1.8);
+        sign('speed20',104,6.8,Math.PI/2);
+        sign('crossing',124.4,58,-.54);
+        sign('crossing',130.6,61.2,Math.PI-.54);
+        items.push({t:'crossing',id:'urban-zebra',x:127.55,z:59.55,r:1.04});
+        sign('giveway',138.3,28.1,-1.8);
+        const roads=town.items.filter(o=>o.t==='road'&&/^(sin-|park-)/.test(o.id)).map(o=>({o,line:smoothLine(o.pts)}));
+        const blocks=items.filter(o=>['building','model','area'].includes(o.t)).map(o=>({o,...dims(o)}));
+        // Clip both ends at junctions and split at existing paved entrances.
+        for(const {o} of roads)for(let i=1;i<o.pts.length;i++){
+            if(!['sin-road0','sin-road1','sin-road2','sin-road5'].includes(o.id))continue;
+            const [x,z]=o.pts[i-1],[u,v]=o.pts[i],length=Math.hypot(u-x,v-z),r=Math.atan2(z-v,u-x);
+            if(length<4)continue;
+            for(const side of [-1,1]){
+                const point=(t,d=3.11)=>{const [dx,dz]=rot(t,side*d,r);return [x+dx,z+dz];};
+                let start=null;
+                for(let j=0;j<=Math.ceil(length*4);j++){
+                    const t=Math.min(j/4,length),[a,b]=point(t);
+                    const open=t<length&&!roads.some(q=>lineGap(q.line,a,b)<roadKinds[q.o.k].half+.86)&&
+                        !blocks.some(q=>rectGap(q.o,q.w,q.d,a,b)<.81);
+                    if(open&&start===null)start=t;
+                    if(!open&&start!==null){
+                        const w=t-start-.25;
+                        if(w>=1){
+                            const [cx,cz]=point(start+w/2);
+                            items.push({t:'area',id:'urban-p'+serial++,k:'pavers',x:cx,z:cz,w,d:1.54,r});
+                        }
+                        start=null;
+                    }
+                }
+            }
+        }
+        return {...town,items,streets:1};
+    }
+    function parking(o){
+        if(o.t!=='area'||o.k!=='asphalt'||!['urban-west','urban-east'].includes(o.id)||o.d<5)return [];
+        const count=Math.floor(o.w/2.58);
+        return Array.from({length:count},(_,i)=>{
+            const offset=(i+.5-count/2)*o.w/count,[dx,dz]=rot(offset,0,o.r);
+            return {x:o.x+dx,z:o.z+dz,offset,rot:o.r,hw:.92,hd:2.08,occupied:i!==1};
+        });
+    }
+    function extendPark(l){
         const town=extendResidential(l);
         if(!town.sin||town.park||!models.has('rotunda')||!town.items.some(o=>o.id==='sin-flat0'))return town;
         const reserved=(x,z,w=0,d=w)=>x+w>=141&&x-w<=181&&z+d>=42&&z-d<=74;
@@ -814,7 +882,7 @@ const cityPlan=(()=>{
         setLayout(saved?.layout||defaultLayout());
     }
     return {level,deckY,pad,street,key,samples,roads,dirt,bridges,ends,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,dirtAt,collide,nearest,near,inBound,
-        styles,walls,signKinds,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,streetAt,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
+        styles,walls,signKinds,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,streetAt,parking,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
         get layout(){return layout;},get revision(){return revision;}};
 })();
 
@@ -1188,6 +1256,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const frame=(ww,hh,x,y,z,ry=0)=>{
             const s=Math.sin(ry),c=Math.cos(ry),off=(dx,dz)=>[x+dx*c+dz*s,z-dx*s+dz*c];
             const t=.1;let p;
+            if(ww<=1.3){
+                tm.box(.052,hh,.085,x,y,z,ry);
+                tm.box(ww,.05,.09,x,y+hh*.2,z,ry);
+            }
             p=off(0,0);tm.box(ww+2*t,t,.14,p[0],y+hh/2+t/2,p[1],ry);tm.box(ww+2*t,t,.2,p[0],y-hh/2-t/2,p[1],ry);
             p=off(-ww/2-t/2,0);tm.box(t,hh,.14,p[0],y,p[1],ry);p=off(ww/2+t/2,0);tm.box(t,hh,.14,p[0],y,p[1],ry);
         };
@@ -1232,6 +1304,46 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             }
             if(f>0||big||!b.awning){const n2=Math.max(2,Math.floor(w/3));for(let k=0;k<n2;k++){const x=-w/2+(k+.5)*w/n2;glassBox(1.1,1.3,x,y,-fz-.02);frame(1.1,1.3,x,y,-fz-.05);}}
         }
+        const extra=details.batch();
+        const residential=o.s==='house',cottage=residential&&floors===1&&w>4.8;
+        const slate=o.wall==='brick_wall_001'?0x394e56:0x944b34;
+        if(cottage){
+            const top=b.h+.86,peak=top+1.38,W=w/2+.42,D=fz+.42;
+            for(const side of [-1,1]){
+                extra.face(slate,[-W,top,side*D],[W,top,side*D],[W-1.5,peak,0],[-W+1.5,peak,0]);
+                extra.face(0x683d32,[side*W,top,D],[side*W,top,-D],[side*(W-1.5),peak,0]);
+                extra.box(0x423b35,0,top,side*D,W*2,.14,.12);
+                for(let j=1;j<9;j++){
+                    const t=j/9;
+                    extra.box(0x65352c,0,top+1.38*t,side*D*(1-t),2*(W-1.5*t),.036,.08);
+                }
+            }
+            extra.box(0x904c36,w*.25,peak-.04,-.6,.55,1.55,.57);
+            extra.box(0x514543,w*.25,peak+.76,-.6,.7,.15,.72);
+            extra.box(slate,0,2.74,fz+.46,2.2,.15,1.05,0,.17);
+            for(const s of [-1,1]){
+                const x=s*w*.31;
+                glassBox(1,1.35,x,1.57,fz+.025);frame(1,1.35,x,1.57,fz+.05);
+                extra.box(0x855539,x,.81,fz+.17,1.15,.2,.3);
+                for(let j=-2;j<=2;j++){
+                    extra.bud(0x45703d,x+j*.21,.97,fz+.2,.17,.16,.16);
+                    extra.bud(j%2?0xffb84a:0xda4b48,x+j*.21,1.09,fz+.26,.075,.08,.075);
+                }
+            }
+        }
+        for(const side of [-1,1]){
+            extra.can(0x657073,side*(w/2-.17),b.h/2,fz+.16,.058,b.h,.058);
+            for(let y=.55;y<b.h;y+=2.9)extra.box(0x404544,side*(w/2-.17),y,fz+.16,.15,.065,.19);
+        }
+        if(residential&&!cottage){
+            for(let floor=1;floor<floors;floor++){
+                const x=(floor%2?1:-1)*w*.18,y=fh*(floor+.4);
+                extra.box(0xd2d2c8,x,y,fz+.2,.81,.49,.34);
+                extra.can(0x606d71,x+.115,y,fz+.38,.185,.045,.185,0,Math.PI/2);
+                for(let k=-2;k<=2;k++)extra.box(0x394344,x+.115,y+k*.058,fz+.41,.33,.014,.012);
+            }
+        }
+        extra.finish(g);
         if(b.tower){
             // The tall drying tower for the hoses, at the back corner.
             const tw=2.8,th=b.h+4.2,tx=w/2-tw/2-.3,tz=-d/2+tw/2+.3;
@@ -1379,6 +1491,21 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const load=()=>modelScene(o.m).then(s=>{
             if(!s||!g.parent)return;
             const house=s.clone();g.add(house);
+            // Freestanding planters at the ends of wide, paved frontages.
+            if(M.solid&&M.w>=6&&M.h>5){
+                const b=details.batch();
+                for(const side of [-1,1]){
+                    const x=side*(M.w/2-.67),z=M.d/2+.35;
+                    const [dx,dz]=P.rot(x,z,o.r),u=o.x+dx,v=o.z+dz;
+                    if(!P.liveAt(u,v,0)?.area||P.liveAt(u,v,.32)?.road)continue;
+                    const y=surface(u,v)-g.position.y;
+                    b.can(0x80553f,x,y+.22,z,.29,.44,.29);
+                    b.can(0xc48959,x,y+.43,z,.33,.09,.33);
+                    b.bud(0x486738,x,y+.69,z,.39,.44,.39);
+                    b.bud(0x658a41,x,y+1.05,z,.27,.36,.27);
+                }
+                b.finish(house);
+            }
             filter=cityStaticView(THREE,house);
         });
         const select=(frustum,mask,shadow)=>filter?.(frustum,mask,shadow);
@@ -1424,6 +1551,58 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         g.userData.cityItem=o.id;
         return {obj:g};
     }
+    // A single coloured mesh per lot, including markings, wheel stops and parked cars.
+    function parkingDetail(g,o,slots){
+        const b=details.batch(),dark=0x212632,metal=0xbac5ca,glass=0x324b59;
+        const step=o.w/slots.length;
+        // Flush concrete apron between the kerb and the asphalt edge.
+        b.box(0x99958a,0,-.018,o.d/2+.18,o.w,.044,.4);
+        for(let i=0;i<=slots.length;i++)b.box(0xeee9ce,i*step-o.w/2,.012,0,.075,.018,o.d-.24);
+        for(const [i,slot] of slots.entries()){
+            const X=slot.offset;
+            b.box(0xc1b9a6,X,.085,-2.32,1.62,.17,.18);
+            if(!slot.occupied)continue;
+            const paint=[o.id==='urban-east'?0x467899:0x9a3334,0,0xede5cc,0x245967][i];
+            // Octagonal sections narrow towards the cabin and round the corners of the bumpers.
+            function ring(w,y,back,front){
+                return [[-w+.16,back],[w-.16,back],[w,back+.2],[w,front-.2],[w-.16,front],[-w+.16,front],[-w,front-.2],[-w,back+.2]].map(([x,z])=>[X+x,y,z]);
+            }
+            let rim=ring(.78,.21,-1.94,1.94);
+            function layer(color,...args){
+                const next=ring(...args);
+                for(let j=0;j<8;j++){
+                    const k=(j+1)%8;
+                    b.face(color,rim[j],next[j],next[k],rim[k]);
+                }
+                rim=next;
+            }
+            layer(dark,.85,.33,-2.02,2.02);
+            layer(paint,.87,.69,-2.02,2.02);
+            layer(paint,.82,.86,-1.86,1.83);
+            layer(paint,.8,.91,-1.61,1.09);
+            layer(glass,.68,1.43,i===3?-1.36:-1.13,.47);
+            layer(paint,.63,1.51,-1.06,.4);
+            for(let j=0;j<8;j++)b.face(paint,[X,1.53,-.3],rim[(j+1)%8],rim[j]);
+            for(const side of [-1,1]){
+                for(const z of [-1.31,1.3]){
+                    b.can(0x191e23,X+side*.82,.325,z,.33,.19,.33,0,0,Math.PI/2);
+                    b.can(metal,X+side*.92,.325,z,.204,.02,.204,0,0,Math.PI/2);
+                    b.can(dark,X+side*.94,.325,z,.09,.02,.09,0,0,Math.PI/2);
+                }
+                b.box(dark,X+side*.75,1.17,-.33,.05,.57,.085,0,0,side*.22);
+                b.box(paint,X+side*.91,1.01,.8,.22,.11,.17);
+                b.box(0xffedbc,X+side*.55,.64,2,.31,.13,.07);
+                b.box(0xb52125,X+side*.55,.62,-2,.33,.16,.07);
+                for(const z of [-.97,.04])b.box(metal,X+side*.85,.78,z,.04,.042,.16);
+            }
+            b.box(dark,X,.49,2.02,.81,.21,.03);
+            b.box(metal,X,.44,2.04,.44,.1,.018);
+        }
+        const mesh=b.finish(g);
+        mesh.matrixAutoUpdate=true;mesh.castShadow=true;
+        mesh.position.set(o.x,ground(o.x,o.z)+P.areaKinds[o.k].lift,o.z);
+        mesh.rotation.y=o.r;
+    }
     function makeArea(o){
         const K=P.areaKinds[o.k],material=o.k==='cobble'?mat.cobble:o.k==='asphalt'?mat.asphalt:mat.pavers,size=o.k==='cobble'?4:o.k==='asphalt'?7:2.4;
         const nx=Math.max(1,Math.ceil(o.w/2)),nz=Math.max(1,Math.ceil(o.d/2)),pos=[],uv=[],idx=[];
@@ -1458,6 +1637,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const edge=new THREE.Mesh(bg,mat.curb);edge.receiveShadow=true;g.add(edge);
 
         }
+        const slots=P.parking(o);
+        if(slots.length)parkingDetail(g,o,slots);
         g.userData.cityItem=o.id;
         return {obj:g};
     }
@@ -1519,7 +1700,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const mats=list.map(o=>{
             if(kind==='lantern')return at(o[0],o[1],o[2],o[3]);
             const y=K.y==='ground'?ground(o.x,o.z):K.y==='ground+'?surface(o.x,o.z)+.01:surface(o.x,o.z);
-            return at(o.x,y,o.z,o.r,sc);
+            return at(o.x,y,o.z,o.r,o.id==='urban-zebra'?.62:sc);
         });
         for(const part of K.parts){
             const im=new THREE.InstancedMesh(part.geometry,part.material,list.length);
@@ -1691,6 +1872,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         // Solid things for collision.js.
         obstacles=[];
         for(const o of items){
+            if(o.t==="area")for(const car of P.parking(o))if(car.occupied)obstacles.push(car);
             const K=smallKinds[o.t];
             if(K?.solid){const s=K.solid;obstacles.push(s.r?{x:o.x,z:o.z,r:s.r}:{x:o.x,z:o.z,hw:s.hw,hd:s.hd,rot:o.r});}
             else if(o.t==='building'&&built.get(o.id).door?.room)obstacles.push(...built.get(o.id).door.room.plan.obstacles);

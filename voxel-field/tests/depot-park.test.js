@@ -25,6 +25,7 @@ test('Аллея связана с улицей, маршруты свободн
 test('Сохранение с кварталом получает парк один раз, занятая территория сохраняется',()=>{
     const {plan:p}=load(),old=copy(p.layout);
     delete old.park;
+    delete old.streets;old.items=old.items.filter(o=>!o.id.startsWith('urban-'));
     old.items=old.items.filter(o=>!park(o));
     old.plants=old.plants.filter(([,x,z])=>x<141||z<42);
     const updated=copy(p.setLayout(old));

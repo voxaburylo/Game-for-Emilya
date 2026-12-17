@@ -35,6 +35,7 @@ test('Стандартный район добавляется один раз, 
     const {plan:p}=load(),old=copy(p.layout);
     old.items=old.items.filter(o=>!isNew(o)&&!o.id.startsWith('park-'));old.plants=old.plants.filter(([,x])=>x<98);
     delete old.sin;delete old.park;
+    delete old.streets;old.items=old.items.filter(o=>!o.id.startsWith('urban-'));
     const updated=copy(p.setLayout(old));
     assert.equal(updated.sin,1);
     assert.deepEqual(copy(p.setLayout(updated)),updated);

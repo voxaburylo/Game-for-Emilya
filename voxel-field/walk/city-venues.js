@@ -120,7 +120,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         obj.position.set(o.x,base,o.z);obj.rotation.y=r;obj.userData.cityItem=o.id;
         obj.add(inside,roof,front);inside.visible=false;
         const plaster=lambert({map:tex('decor/'+wall+'.jpg'),...relief(wall,1.4)});
-        const ink=plan.clinic?0x397576:style.sign;
+        const ink=plan.clinic?0x397576:o.id==='sin-atb'?0x214c83:o.id==='sin-avr'?0x9c352c:style.sign;
         const cream=lambert({color:style.trim}),accent=lambert({color:ink});
         const glass=new THREE.MeshPhongMaterial({color:0xc4d7df,envMap:sky,reflectivity:.32,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide});
         const floor={cafe:'herringbone_parquet',shop:'interior_tiles',bakery:'terracotta_floor_tiles',hospital:'interior_tiles'}[s];
@@ -169,12 +169,13 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         const pairs=details.storefront(o,plan,front,roof,ink);
         const signW=Math.min(w-1.96,plan.clinic?6.2:4.8),signH=Math.min(signW*.1875,h-2.86);
         const sign=new THREE.Mesh(new THREE.PlaneGeometry(signW,signH),
-            lambert({map:shopfrontSign(b.name.toUpperCase(),b.sign,!!plan.clinic)}));
+            lambert({map:shopfrontSign(b.name.toUpperCase(),ink,!!plan.clinic)}));
         sign.position.set(0,Math.min(h-.05-signH/2,3.43),Z+.045);front.add(sign);
         if(!plan.clinic){
             const awning=merger().box(w-.48,.07,1.28,0,0,0,0,(w-.48)*4/pairs);
             const shade=new THREE.Group();front.add(shade);shade.position.set(0,2.69,Z+.6);shade.rotation.x=.23;
-            const stripes=awningTexture(...style.awning);
+            const stripes=awningTexture(...(o.id==='sin-atb'?['#24508d','#fff3de']:
+                o.id==='sin-avr'?['#ae3025','#ffdb70']:style.awning));
             stripes.wrapS=THREE.RepeatWrapping;
             awning.mesh(lambert({map:stripes}),shade).castShadow=true;
         }
@@ -246,7 +247,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             // These parts used to be created before the initial sun pass.
             for(const mesh of inside.children)mesh.castShadow=mesh.receiveShadow=true;
         }
-        if(!plan.clinic){
+        if(!plan.clinic&&(w<6||h<3.3)){
             const panel=new THREE.Mesh(new THREE.PlaneGeometry(Math.min(w-1,4),.74),
                 lambert({map:shopfrontSign(({shop:'СВЕЖИЙ УРОЖАЙ',cafe:'КАФЕ   •   МЕНЮ',bakery:'СВЕЖАЯ ВЫПЕЧКА'})[s],style.sign,false)}));
             panel.position.set(0,2.55,-Z+.26);sides.find(s=>s.nz===-1).side.add(panel);
