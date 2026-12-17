@@ -43,6 +43,10 @@
 #account-access input[type=checkbox]{width:24px;height:24px;flex:none;accent-color:#206649}
 #account-access code{display:block;padding:15px 4px;background:#f8edca;border-radius:15px;font:700 clamp(16px,4.5vw,23px) monospace;text-align:center}
 #account-access :is(input,code){-webkit-user-select:text!important;user-select:text!important;-webkit-touch-callout:default!important}
+#account-access .aa-list{display:flex;flex-direction:column;gap:8px}
+#account-access .aa-list img{width:34px;height:34px}
+#account-access .aa-list button.aa-old{background:#fff1dc;border-color:#e8b46a}
+#account-access .aa-row button{min-height:38px;padding:6px 12px;font-size:14px;flex:none}
 #account-access [hidden],#account-access :is(.aa-info,.aa-error):empty{display:none!important}
 @media (max-height:510px),(max-width:360px){
     #account-access header{padding:6px 10px}

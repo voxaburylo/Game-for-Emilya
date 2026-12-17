@@ -85,7 +85,7 @@ function createAccountAccess(client,signOut,{managed,currentUser,passwordClient}
             error=node('p','aa-error'),notice=node('p','aa-info');
         dlg.id='account-access';title.id='aa-title';dlg.setAttribute('aria-labelledby',title.id);
         error.setAttribute('role','alert');notice.setAttribute('role','status');
-        let busy=false,backTo=null,me,player,query='',forgetNick=nick,expiry;
+        let busy=false,backTo=null,me,player,query='',forgetNick=nick,expiry,admin=false,people=[],filter='';
         const back=btn('back','‹',()=>backTo?.()),close=btn('close','×',finish);
         back.setAttribute('aria-label','Назад');close.setAttribute('aria-label','Закрыть');
         dlg.append(node('header','',back,title,close),body);
@@ -174,6 +174,7 @@ function createAccountAccess(client,signOut,{managed,currentUser,passwordClient}
         function home(msg=''){
             const menu=[node('div','aa-player',art('house'),node('strong','',nick)),
                 choice('change','gear','Сменить пароль','Нужен действующий пароль',change)];
+            if(!managed&&admin)menu.push(choice('players','police','Игроки','Пароли, ники, участки, вход',players));
             if(!managed)menu.push(hint('Запомни свой ник. Пароль никому не сообщай.'));
             else if(me.admin)menu.push(choice('team','police','Игроки','Поиск, помощь и блокировка',search));
             else if(me.mailEnabled||me.email)menu.push(choice('mail','mail','Почта для восстановления',
@@ -244,8 +245,99 @@ function createAccountAccess(client,signOut,{managed,currentUser,passwordClient}
                     }else{player=data;profile(ban?'Вход заблокирован.':'Вход разрешён.');}
                 },ban));
         }
+
+        // ---- Админ-меню «Игроки» (supabase/admin-players.sql). Сервер сам проверяет, что это админ.
+        async function rpc(name,args){
+            const {data,error}=await client.rpc(name,args);
+            if(error){
+                const m=String(error.message||'');
+                throw new Error(/нет прав|другой админ|себя|пароль|ник|уже есть|нет такого/.test(m)?m[0].toUpperCase()+m.slice(1)+'.':messages.unavailable);
+            }
+            return data;
+        }
+        const ago=value=>{
+            if(!value)return 'никогда';
+            const d=Math.floor((Date.now()-new Date(value))/864e5);
+            return d<1?'сегодня':d===1?'вчера':d+' дн. назад';
+        };
+        const old=p=>!p.admin&&p.plots.length&&(!p.last_seen||Date.now()-new Date(p.last_seen)>14*864e5);
+        const plotName=id=>{const [room,plot]=id.split(':');return (room==='riverside'?'':room+' · ')+(/^home-/.test(plot)?'долина ':'район ')+plot.replace(/^home-/,'');};
+        async function reload(){people=(await rpc('admin_players'))||[];}
+        function players(msg=''){
+            run(async()=>{
+                await reload();
+                const list=node('div','aa-list');
+                const draw=()=>{
+                    const q=filter.trim().toLowerCase();
+                    list.replaceChildren(...people.filter(p=>!q||p.nick.toLowerCase().includes(q)).map(p=>{
+                        const b=choice('p',p.plots.length?'house':'skills',p.nick+(p.admin?' 🛠':'')+(p.blocked?' 🔒':''),
+                            'был: '+ago(p.last_seen)+' · участков: '+p.plots.length+(old(p)?' · давно не заходит':''),()=>card(p.id));
+                        if(old(p))b.classList.add('aa-old');
+                        return b;
+                    }));
+                };
+                const search=Object.assign(node('input',''),{type:'search',placeholder:'Найти по нику',value:filter,autocomplete:'off',spellcheck:false});
+                search.oninput=()=>{filter=search.value;draw();};
+                draw();
+                const stale=people.filter(old).length;
+                screen('Игроки · '+people.length,()=>home(),
+                    hint('Сверху — кто дольше всех не заходил. '+(stale?'Давно не заходят (больше 2 недель) и держат участок: '+stale+'.':'Брошенных участков нет.')),
+                    search,list);
+                notice.textContent=msg;
+            });
+        }
+        function card(id,msg=''){
+            const p=people.find(x=>x.id===id);if(!p)return players();
+            const rows=[node('div','aa-player',art('skills'),node('div','',node('strong','',p.nick),
+                node('small','',(p.admin?'Админ · ':'')+(p.blocked?'Вход закрыт':'Вход открыт'))))];
+            for(const [label,value] of [['Регистрация',date(p.created)],['Был в игре',date(p.last_seen)+' · '+ago(p.last_seen)]])
+                rows.push(node('div','aa-row',label,node('strong','',value)));
+            if(!p.plots.length)rows.push(node('div','aa-row','Участки',node('strong','','нет')));
+            for(const plot of p.plots){
+                const free=btn('free','Освободить',()=>sure('Освободить участок',p,'Участок «'+plotName(plot)+'» станет свободным, его сможет занять другой игрок. '+p.nick+' при входе выберет новое место.',
+                    async()=>{await rpc('admin_free_plots',{p_id:p.id,p_plot:plot.split(':')[1]});}));
+                rows.push(node('div','aa-row','Участок: '+plotName(plot),free));
+            }
+            const self=p.id===currentUser()?.id;
+            if(p.admin&&!self)rows.push(hint('Это другой админ — его менять нельзя.'));
+            else{
+                rows.push(choice('pass','pencil','Новый пароль','Скажи его игроку лично',()=>newPass(p)),
+                    choice('nick','gear','Новый ник','Игрок будет входить с ним',()=>newNick(p)));
+                if(p.plots.length>1)rows.push(btn('freeall','Освободить все участки',()=>sure('Освободить все участки',p,
+                    'Все участки ('+p.plots.length+') станут свободными. '+p.nick+' при входе выберет новое место.',
+                    async()=>{await rpc('admin_free_plots',{p_id:p.id});}),'aa-danger aa-primary'));
+                if(!self)rows.push(btn('block',p.blocked?'Открыть вход':'Закрыть вход',()=>sure(p.blocked?'Открыть вход':'Закрыть вход',p,
+                    p.blocked?'Игрок снова сможет входить со своим ником и паролем.':'Игрок не сможет войти, пока ты не откроешь вход. Участки и дом останутся.',
+                    async()=>{await rpc('admin_block',{p_id:p.id,p_on:!p.blocked});},!p.blocked)));
+            }
+            screen('Игрок',()=>players(),...rows);notice.textContent=msg;
+        }
+        function sure(label,p,text,work,danger=true){
+            screen(label,()=>card(p.id),node('strong','',p.nick),hint(text),
+                form('yes',label,[],async()=>{await work();await reload();card(p.id,'Готово.');},danger));
+        }
+        const pass6=()=>{const f=field('password','Новый пароль · от 6 знаков','text','off');f.querySelector('input').minLength=6;return f;};
+        function newPass(p){
+            screen('Новый пароль',()=>card(p.id),node('strong','',p.nick),
+                hint('Старый пароль перестанет работать. Скажи новый игроку или родителю лично.'),
+                form('save','Сохранить пароль',[pass6()],async v=>{
+                    if(v.password.trim().length<6)throw new Error('Пароль — хотя бы 6 знаков.');
+                    await rpc('admin_set_password',{p_id:p.id,p_password:v.password});
+                    card(p.id,'Пароль изменён. Ник: '+p.nick+' · пароль: '+v.password);
+                }));
+        }
+        function newNick(p){
+            screen('Новый ник',()=>card(p.id),hint('Сейчас: '+p.nick+'. Пароль останется прежним, друзья и участки — тоже.'),
+                form('save','Сохранить ник',[field('nick','Новый ник · 2–16 знаков','text','off',p.nick)],async v=>{
+                    const n=await rpc('admin_rename',{p_id:p.id,p_nick:v.nick});
+                    await reload();card(p.id,'Теперь ник: '+n);
+                }));
+        }
         if(returnToLogin)forgot();
-        else if(!managed)home();
+        else if(!managed){
+            screen('Аккаунт',null,art('house'));
+            run(async()=>{admin=await client.rpc('admin_me').then(r=>r.data===true,()=>false);home();});
+        }
         else{
             screen('Аккаунт',null,art('house'));
             run(async()=>{me=await call('me');home();});
