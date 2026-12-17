@@ -237,7 +237,7 @@ const cityPlan=(()=>{
         fire:{label:'Пожарная часть',name:'Пожарная часть',wall:'brick_wall_001',wallSize:2,trim:0xf2efe8,sign:0xb3261e,big:true,garage:true,tower:true,w:17,d:11,h:7.6},
         school:{label:'Школа',name:'Школа',wall:'beige_wall_001',wallSize:2,trim:0xffffff,sign:0x3a6b35,big:true,w:18,d:11,h:7.6},
         // A post office pavilion: white walls, a red band and a glass front.
-        post:{label:'Нова пошта',name:'Нова пошта',wall:'white_plaster_02',wallSize:2,trim:0xc8202a,sign:0xc8202a,vitrine:true,w:8,d:6.2,h:4.3},
+        post:{label:'Нова пошта',name:'Нова пошта',wall:'white_plaster_02',wallSize:2,trim:0xc8202a,sign:0xc8202a,vitrine:true,w:8,d:6,h:4.3},
         house:{label:'Жилой дом',name:'',wall:'white_plaster_02',wallSize:2,trim:0x6d5a48,sign:null,w:9,d:8,h:7},
     };
     const walls=['painted_brick','yellow_plaster','brick_wall_001','castle_brick_02_white','white_stucco','beige_wall_001','white_plaster_02','blue_plaster_wall','patterned_plaster_wall'];
@@ -403,8 +403,8 @@ const cityPlan=(()=>{
         const S=street;
         // The post office behind the police station, its door to the lane to the north quarter.
         // Deep enough for a room inside: a counter, parcel shelves along the walls.
-        add({t:'building',s:'post',name:'Нова пошта',x:29.5,z:-10.3,r:Math.PI,w:8,d:6.2,h:4.3});
-        add({t:'area',k:'pavers',x:29.5,z:-14.2,w:8,d:1.8});
+        add({t:'building',s:'post',name:'Нова пошта',x:29.5,z:-10.55,r:Math.PI,w:8,d:6,h:4.3});
+        add({t:'area',k:'pavers',x:29.5,z:-14.4,w:8,d:1.8});
         add({t:'locker',x:35.2,z:-11.6,r:Math.PI});
         // A second parcel locker by the office, on the pavement of the main street.
         add({t:'locker',x:44.7,z:12.75,r:Math.PI});

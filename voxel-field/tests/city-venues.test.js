@@ -8,7 +8,7 @@ const buildings=plan.layout.items.filter(o=>o.t==='building');
 const venues=buildings.filter(o=>ctx.cityVenuePlan(o,plan));
 
 test('Четыре открытые двери выходят на тротуар, по пути нет столиков и фонарей',()=>{
-    assert.deepEqual(Array.from(venues,o=>o.s).sort(),['bakery','cafe','hospital','post','shop']);
+    assert.deepEqual(Array.from(venues,o=>o.s).sort(),['bakery','cafe','hospital','office','post','shop']);
     assert.equal(plan.layout.items.filter(o=>o.t==='crossing').length,3);
     for(const item of venues){
         const {exit}=ctx.cityVenuePlan(item,plan);

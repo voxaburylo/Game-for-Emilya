@@ -143,7 +143,7 @@ test('На двух дневных маршрутах горожане не пр
 });
 
 test('Открытые заведения посещают через дверь. Медик меняет кабинеты, друзья после работы встречаются снаружи',()=>{
-    assert.equal(rooms.length,4);
+    assert.equal(rooms.length,5);
     for(const {o,room} of rooms){
         let visits=0;
         for(const r of town)for(const [i,a] of r.agenda.entries()){

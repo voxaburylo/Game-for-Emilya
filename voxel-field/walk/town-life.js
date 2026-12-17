@@ -104,6 +104,11 @@ const TownLife=(()=>{
                 if(job==='cafe'&&i===0&&o.w>=7.6){
                     return add(hall,id,-o.w*.295+1.25,.85,Math.PI/2);
                 }
+                if(job==='office'){
+                    // Курьер у своего стола с компьютером, гость у стойки приёмной.
+                    if(i===7&&!other)return add(hall,id,-Math.min(2.1,o.w/2-2.9),-.55,-Math.PI/2);
+                    return add(hall,id,1.1,counter,0);
+                }
                 if(job==='shop'){
                     if(other==='pay')return add(hall,id,-1.15,counter,0);
                     const shelf=other||i!==4;

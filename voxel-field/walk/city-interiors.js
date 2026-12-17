@@ -28,6 +28,7 @@ function createCityInteriors(THREE,{details,tex,merger,shared}){
         cafe:{cloth:0x923438,shade:0x60272f,wood:0x643a27,rug:['#952f32','#203f48','#edb860','#ffedc1']},
         bakery:{cloth:0x427799,shade:0x294664,wood:0x87532c,rug:['#2d596d','#9d4735','#ffc06b','#fff0d3']},
         shop:{cloth:0x397056,shade:0x234c43,wood:0x553c28,rug:['#235c4d','#702e29','#d99039','#fff1c2']},
+        office:{cloth:0x2b4f7a,shade:0x3b4048,wood:0x5a4030,rug:['#2b4f7a','#3b4048','#c9b27a','#eef0f2']},
         post:{cloth:0xc8202a,shade:0x5a5f66,wood:0x6b6f75,rug:['#5a5f66','#c8202a','#d9dde2','#f4f5f6']}
     };
     const gold=0xdba353,cream=0xffebbd,iron=0x352b27,walnut=0x5b3521;
@@ -426,6 +427,32 @@ function createCityInteriors(THREE,{details,tex,merger,shared}){
         b.box(iron,x+.012,1.623,z+.306,.058,.012,.012,0,0,.86);
         for(const offset of [-.36,-.28,.28,.36])b.bud(gold,x+offset,1.62,z+.28,.033,.032,.024);
     }
+    // Office binders and file boxes in coloured rows on the open shelves.
+    const binderColors=[0x2b4f7a,0x8a2f2a,0x3d6b46,0xd9b54a,0x4a4f57,0xe8e4da];
+    function binders(b,a){
+        let k=Math.round(a.x*7);
+        for(const level of [.31,.55,.78]){
+            let u=-a.w/2+.08;
+            const y=a.h*level;
+            while(u<a.w/2-.14){
+                if((k*5)%7===0){u+=.12;k++;continue;}  // gaps between the rows
+                const t=.045+.02*(k%3),h=.24+.04*((k*3)%3);
+                b.box(binderColors[k%6],a.x+u+t/2,y+h/2,a.z+.02,t,h,a.d*.7);
+                u+=t+.006;k++;
+            }
+        }
+    }
+    // A monitor at the wall side of an office desk, keyboard and mouse in front of the chair.
+    function computer(b,a){
+        const s=Math.sign(a.x)||1,y=a.h,x=a.x+s*.2;
+        b.box(iron,x,y+.012,a.z,.2,.024,.24);
+        b.box(iron,x,y+.13,a.z,.04,.22,.05);
+        b.box(iron,x,y+.37,a.z,.04,.32,.56);
+        b.box(0x1d3a52,x-s*.022,y+.37,a.z,.006,.28,.52);
+        b.box(0xd9dcdf,a.x-s*.12,y+.01,a.z,.16,.018,.46);
+        b.box(0xd9dcdf,a.x-s*.14,y+.012,a.z+.33,.1,.022,.06);
+        b.box(0xf4f4f0,a.x+s*.05,y+.004,a.z-.45,.3,.008,.21,.2);
+    }
     function dining(b,a){
         const {x,z}=a;
         // Porcelain, folded linen and a biscuit opposite the existing cup.
@@ -470,6 +497,8 @@ function createCityInteriors(THREE,{details,tex,merger,shared}){
         for(const a of plan.props.slice(1)){
             if(a.model==='round_wooden_table_01')dining(b,a);
             if(a.model==='standing_chalkboard_01')board(inside,a,o.s);
+            if(a.model==='WoodenTable_01'&&o.s==='office')computer(b,a);
+            if(a.model==='wooden_bookshelf_worn')binders(b,a);
             if(a.model==='wooden_display_shelves_01'){
                 if(a.d>a.w&&o.s==='post'){
                     // Side racks run along the wall; the labels face the room.
