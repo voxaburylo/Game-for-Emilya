@@ -182,9 +182,8 @@ function quarryWorks(T,scene,job,block){
     }
     flush(0);
     // Виброгрохот на отдельной раме с площадкой обслуживания и приводом.
-    block(11,-7,6,9);
     for(let z=-11;z<=-3;z+=2){
-        box(8,.49,z,.3,.98,.3,yellow);box(8,.74,z,.32,.22,.32,ink);
+        box(7.9,.49,z,.3,.98,.3,yellow);box(7.9,.74,z,.32,.22,.32,ink);
     }
     flush(0,enamel,false);
     platform(10.95,-8.04,5.66,6.04);
@@ -206,7 +205,17 @@ function quarryWorks(T,scene,job,block){
     rail([8.6,2.14,-5.78],[10.75,2.14,-5.78]);
     rail([11.6,2.14,-5.78],[13.41,2.14,-5.78]);
     ladder(11.18,-5.69,.12,2.24);
-    sign(1,'ГРОХОТ   01',9.61,1.95,-5.68,1.83,.44);
+    box(11,.024,-3.05,5.8,.045,3.9,0x13508a);
+    for(let i=0;i<18;i++)box(11,.069,-4.94+i*.22,5.72,.058,.095,0x56b9e2);
+    for(const x of [8.16,13.84])box(x,.11,-3.05,.11,.13,3.9,white);
+    if(!stone){
+        for(const x of [9.6,12.4]){
+            tube(x,3.55,-10.1,.08,2,0x227298);
+            tube(x,4.5,-8.65,.08,3,0x228ec5,face);
+            for(const z of [-9.2,-8.4,-7.6])tube(x,4.36,z,.13,.18,0x2780a0,null,.07);
+        }
+    }
+    sign(1,stone?'ДРОБАРКА':'МИЙКА   01',9.61,1.95,-5.68,1.83,.44);
     flush(1);
     const deck=[0,0,-.083];
     box(11,2.79,-8.5,4.35,.58,3.1,orange,deck);
@@ -295,11 +304,15 @@ function quarryWorks(T,scene,job,block){
     const reserve=load.clone();
     reserve.scale.set(1.44,.83,1.48);
     scene.add(reserve);
+    const sprays=stone?null:new T.InstancedMesh(new T.CylinderGeometry(.017,.035,1,5),
+        new T.MeshBasicMaterial({color:0xa7eaff,transparent:true,opacity:.78}),36);
+    if(sprays){scene.add(sprays);sprays.frustumCulled=false;}
     const grains=new T.InstancedMesh(new T.IcosahedronGeometry(1,0),new T.MeshStandardMaterial({color:rock,flatShading:true}),76);
     scene.add(grains);grains.frustumCulled=false;
     let stage=-1,time=0,active=0;
     function level(n){
         if(stage===n)return;
+        if(stage<1&&n>=1)block(11,-8.3,6,6.5);
         if(stage<2&&n>=2)block(15,-8.5,2,2);
         if(stage<2&&n>=2)block(18.5,-8.5,4.4,4.4);
         stage=n;
@@ -316,8 +329,20 @@ function quarryWorks(T,scene,job,block){
         gate.position.x=active===3?Math.min(1,t*7,(1-t)*7):0;
         load.visible=active===3&&t>.15;
         load.position.y=15+Math.max(.3,t*1.1);load.scale.y=.24+.54*t;
-        reserve.visible=stage>=2&&job.state.line[1]>job.state.line[2];
+        reserve.visible=stage>=2&&job.state.line[1]>job.state.line[2]+(job.state.business?.packedSold||0);
         reserve.position.y=15+(stage===2?1.34:5.92)-(active===2?.9*(1-t):0);
+        if(sprays){
+            sprays.visible=active===1;
+            if(sprays.visible){
+                for(let i=0;i<36;i++){
+                    const t=(time*2+i*.41)%1;
+                    obj.position.set((i%2?9.6:12.4)+Math.cos(i*37)*t*.16,19.25-t,-9.2+Math.floor(i/2)%3*.8+Math.sin(19*i)*t*.15);
+                    obj.scale.set(1,.26,1);obj.rotation.set(0,0,0);
+                    obj.updateMatrix();sprays.setMatrixAt(i,obj.matrix);
+                }
+                sprays.instanceMatrix.needsUpdate=true;
+            }
+        }
         grains.visible=!!active;
         if(!active)return;
         for(let i=0;i<grains.count;i++){

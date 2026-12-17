@@ -8,26 +8,60 @@ body:has(dialog[open],#life-menu[open],#goals-panel:not([hidden]),#hero-panel:no
 #q-offer{box-sizing:border-box;width:min(350px,92vw);border:0;background:#fffdf4;color:#18392c;border-radius:22px;padding:22px;font:15px/1.45 system-ui}
 #q-offer::backdrop{background:#172d23a1}#q-offer h2{font-size:22px;margin:4px 0}#q-offer small{font-weight:700;color:#75633d}
 #q-offer footer{display:flex;gap:8px}#q-offer button:last-child{background:#e7ece2;color:#234431}
-#q-offer [data-start]{flex:1}`;
+#q-offer [data-start]{flex:1}
+#q-offer [data-buy]{background:#ffcd68;color:#483312;margin-bottom:9px;width:100%}
+#q-offer [data-buy]:disabled{background:#ede6d6;color:#685e50}
+#q-offer img{width:53px;height:53px;float:right;margin:0 0 4px 5px}
+#q-offer button[hidden]{display:none!important}`;
     document.head.append(style);
     const enter=document.createElement('button'),modal=document.createElement('dialog');
     enter.hidden=true;enter.id='q-enter';modal.id='q-offer';
-    modal.innerHTML='<small></small><h2></h2><b></b><p></p><footer><button data-start>Начать смену</button><button>Назад</button></footer>';
+    modal.innerHTML='<img alt="" src="../ui/toys/loader.webp"><small></small><h2></h2><b></b><p></p><button data-buy></button><footer><button data-start></button><button>Назад</button></footer>';
     document.body.append(enter,modal);
     const signs=[];
-    let near,clock=1;
+    let near,clock=1,refreshBalance;
+    function describe(site){
+        const saved=quarryRecord(quarryJob(site).key),business=saved?.business;
+        const owned=earth.family['pit_'+site.id]===1||quarryEstablished(saved);
+        return {site,price:quarryPrices(site),owned,business,loader:business?business.stage>=1:!!saved?.fleet?.jcb?.owned};
+    }
     function open(site){
-        const job=quarryJob(site);
-        const s=job.status(job.total());
-        modal.querySelector('small').textContent=site.place+' · '+s.building;
+        const {price,owned,business,loader}=describe(site);
+        const buy=modal.querySelector('[data-buy]'),start=modal.querySelector('[data-start]');
+        const note=modal.querySelector('p');
+        modal.querySelector('small').textContent=site.place+' · '+(owned?'Власний кар’єр':'Ділянка на продаж');
         modal.querySelector('h2').textContent=site.name;
-        modal.querySelector('b').textContent=site.product+' · '+Math.floor(s.progress*100)/100+' / '+s.target+' м³ · ₵ '+s.pay;
-        modal.querySelector('p').textContent='Погрузчик выдадут на месте. Набери грунт и высыпь на зелёную решётку. '+(s.next?'За этот заказ построим '+s.next.toLowerCase()+'.':'Приёмка работает по высшей ставке.');
+        note.textContent=owned?(!loader?'Копай лопатою, продавай матеріал і накопичуй на трактор.':
+            'Продай сировину або перероби її для дорожчих замовлень.'):
+            'Почни з лопати. Власник отримує ₵ '+price.bag+' за 100 л і може купувати техніку. За наймом — ₵ '+(price.bag/2)+'.';
+        buy.hidden=owned;
+        let previous;
+        refreshBalance=()=>{
+            const coins=earth.family.coins;
+            if(coins===previous)return;
+            previous=coins;
+            modal.querySelector('b').textContent='У сім’ї ₵ '+coins+' · У касі ₵ '+(business?.cash||0);
+            buy.disabled=coins<price.land;
+            buy.textContent=buy.disabled?'До купівлі ще ₵ '+(price.land-coins):'Купити кар’єр · ₵ '+price.land;
+        };
+        refreshBalance();
+        start.textContent=owned?'До кар’єру':'Працювати за наймом';
+        function visit(){
+            try{
+                sessionStorage.setItem('riverside.quarry.return',location.search);
+                sessionStorage.setItem('riverside.return',JSON.stringify({x:site.x,y:ground(site.x,site.z),z:site.z,r:0}));
+            }catch{}
+            modal.close();location.assign('quarry.html?site='+site.id);
+        }
+        buy.onclick=()=>{
+            if(owned||buy.disabled)return;
+            if(!quarryDeed(earth,site)){note.textContent='Купівлю не збережено. Перевір баланс і вільне місце.';return;}
+            buy.disabled=true;visit();
+        };
         modal.querySelector('button:last-child').onclick=()=>modal.close();
         modal.querySelector('[data-start]').onclick=()=>{
             if(!earth.save()){modal.querySelector('p').textContent='Не удалось сохранить игру. Проверь свободное место.';return;}
-            try{sessionStorage.setItem('riverside.quarry.return',location.search);}catch{}
-            location.assign('quarry.html?site='+site.id);
+            visit();
         };
         modal.showModal();
     }
@@ -43,6 +77,7 @@ body:has(dialog[open],#life-menu[open],#goals-panel:not([hidden]),#hero-panel:no
         return label;
     }
     function update(p,driving,dt){
+        if(modal.open)refreshBalance();
         if((clock+=dt)<.3)return;
         clock=0;near=null;
         quarrySites.forEach((site,i)=>{
@@ -64,5 +99,5 @@ body:has(dialog[open],#life-menu[open],#goals-panel:not([hidden]),#hero-panel:no
     }
     receipt(wages);
     addEventListener('pageshow',e=>{if(e.persisted)receipt(collectQuarryPay(earth));});
-    return {update,open};
+    return {update,open,list:()=>quarrySites.map(describe)};
 }

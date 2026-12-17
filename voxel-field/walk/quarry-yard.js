@@ -14,6 +14,7 @@ function startQuarry(){
     }
     const earth=forestEarth(world,{job});
     const ground=(x,z)=>surveyHeight(world,x,z);
+    const business=quarryBusiness(job,earth);
     const scene=new T.Scene(),camera=new T.PerspectiveCamera(49,1,.13,155);
     const renderer=new T.WebGLRenderer({antialias:true,alpha:false});
     document.body.prepend(renderer.domElement);
@@ -80,9 +81,20 @@ function startQuarry(){
             const y=-1+(b*3.6+(a%3)*1.68)*(1+.11*Math.sin(.2*x+j)+.047*Math.cos(x*.6)+.036*Math.sin(8*x+3*b));
             p.setXYZ(i,x,y,22+b*4+(a%3)*.81+Math.sin(.73*x+j+b)*1.18);
         }
+        if(j===2){
+            // Remove the central columns of the south wall, including the upper terraces.
+            const src=geo.index.array,keep=[];
+            for(let k=0;k<src.length;k+=3){
+                const center=(p.getX(src[k])+p.getX(src[k+1])+p.getX(src[k+2]))/3;
+                if(Math.abs(center)>5.6)keep.push(src[k],src[k+1],src[k+2]);
+            }
+            geo.setIndex(keep);
+        }
         geo.computeVertexNormals();
         const m=new T.Mesh(geo,wallMat);m.position.y=15;m.rotation.y=j*Math.PI/2;m.receiveShadow=true;scene.add(m);
     }
+    const sign=quarryExit(T,scene,block);
+    const hands=quarryHands(T,scene,ground,job,business);
     const works=quarryWorks(T,scene,job,block);
     const guide=quarryReturnGuide(T,scene,ground,job);
     const marks=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial(),84);
@@ -98,7 +110,7 @@ function startQuarry(){
         mark(x,h+.46,z,.17,.92,.17,0x273639);mark(x,h+.76,z,.18,.19,.18,0xf5a51f);
     }
     marks.count=count;scene.add(marks);
-    const find=id=>document.getElementById(id),info=find('info'),cue=find('cue'),order=find('order');
+    const find=id=>document.getElementById(id),info=find('info'),cue=find('cue');
     const keys=new Set(),work=find('work');
     let note='',expires=0;
     canvas.addEventListener('webglcontextlost',e=>{
@@ -107,82 +119,91 @@ function startQuarry(){
     canvas.addEventListener('webglcontextrestored',()=>location.reload());
     const message=s=>{note=s;expires=performance.now()+2000;};
     const dispatch=quarryDispatch({T,job,renderer,keys,info,work,store,message});
-    const fleet=createTractor(T,scene,{earth,ground,collision,limit:19,blocked:()=>info.open||work.open||dispatch.choosing||dispatch.active||!fleet.objects.jcb.userData.ready,message,coins:()=>0,pay:()=>false});
-    fleet.objects.sign.visible=false;
-    fleet.enter('jcb');
     const car=job.state.fleet.jcb;
     const keyboard=matchMedia('(pointer:fine)').matches;
-    const loadingSince=performance.now();
-    let orbit=0,pitch=.62,drag=null,hold=0;
+    let loadingSince=0,fleet,hand=false,atGate=false;
+    let orbit=0,pitch=.62,drag=null,hold=0,back=0;
+    const paused=()=>info.open||work.open||dispatch.choosing||dispatch.active||find('checkout').open;
+    function setHand(on){
+        hand=on;keys.clear();hands.stop();
+        document.body.classList.toggle('manual',on);
+        if(!on&&!fleet){
+            loadingSince=performance.now();
+            fleet=createTractor(T,scene,{earth,ground,collision,limit:24,
+                blocked:()=>hand||paused()||!fleet?.objects.jcb.userData.ready,
+                message,coins:()=>0,pay:()=>false});
+            fleet.objects.sign.visible=false;
+            fleet.enter('jcb');
+        }
+        if(on&&fleet){
+            fleet.blade.stop(car);
+            fleet.update(0,null,{forward:0,right:0});
+            guide(car,{carry:0});
+        }
+        // Keep a parked loader from covering the close-up shovel camera.
+        if(fleet)fleet.objects.jcb.visible=!on;
+    }
+    function park(exit){
+        setHand(false);
+        fleet.blade.stop(car);fleet.put(0,exit?-14:-3,exit?Math.PI:0);
+        atGate=false;orbit=0;pitch=exit?.38:.62;hold=0;back=0;
+    }
+    const shift=quarryShift({job,business,hands,store,keys,message,inspect,setHand,isHand:()=>hand,park,works});
+    setHand(!business.b.stage);
+    if(!hand&&job.outlet(car.x,car.z))park(false);
     canvas.addEventListener('pointerdown',e=>{
-        if(drag)return;
+        if(drag||paused())return;
         canvas.setPointerCapture(e.pointerId);drag={x:e.clientX,y:e.clientY,id:e.pointerId,moved:0};
     });
     canvas.addEventListener('pointermove',e=>{
         if(e.pointerId!==drag?.id)return;
         drag.moved+=Math.hypot(e.clientX-drag.x,e.clientY-drag.y);
+        if(hand)return;
         orbit+=(e.clientX-drag.x)*.008;pitch=clamp(pitch+(e.clientY-drag.y)*.006,.28,1.21);
         drag.x=e.clientX;drag.y=e.clientY;hold=3;
     });
     canvas.addEventListener('pointerup',e=>{
-        if(!drag||drag.id!==e.pointerId||drag.moved>7||Math.abs(fleet.speed)>.08||e.button!==0)return;
+        if(!drag||drag.id!==e.pointerId||drag.moved>7||paused()||e.button!==0)return;
+        if(hand){hands.select(e,camera,land);return;}
+        if(Math.abs(fleet.speed)>.08)return;
         const id=works.hit(2*e.clientX/innerWidth-1,1-2*e.clientY/innerHeight,camera,[land,fleet.objects.jcb]);
         if(id!==undefined)inspect(id);
     });
     canvas.addEventListener('lostpointercapture',()=>drag=null);
-    addEventListener('keydown',e=>{if(!info.open&&!work.open&&!dispatch.choosing&&!e.ctrlKey&&!e.metaKey)keys.add(e.code);});
-    addEventListener('keyup',e=>keys.delete(e.code));addEventListener('blur',()=>keys.clear());
+    addEventListener('keydown',e=>{if(!info.open&&!work.open&&!dispatch.choosing&&!shift.exiting&&!e.ctrlKey&&!e.metaKey){
+        if(hand&&!dispatch.active&&e.code==='Space'&&e.target===document.body){e.preventDefault();hands.held=true;}
+        keys.add(e.code);
+    }});
+    addEventListener('keyup',e=>{keys.delete(e.code);if(e.code==='Space')hands.held=false;});addEventListener('blur',()=>keys.clear());
     const key=(k,a)=>Number(keys.has('Key'+k)||keys.has('Arrow'+a));
-    let plant=0,seePlant=0,view=0,lastOrder=-1,prior=job.status().done,back=false;
     function hud(){
-        const blade=fleet.blade;
-        if(lastOrder!==job.state.delivered){
-            const s=job.status();
-            plant=s.level;
-            works.level(plant);
-            order.firstChild.nodeValue=site.product+' · '+Math.floor(s.progress*100)/100+' / '+s.target+' м³ · ₵ '+s.pay;
-            order.querySelector('i').style.width=(100*s.progress/s.target)+'%';
-            if(s.done>prior){
-                message('Заказ сдан · '+s.building+' · всего ₵ '+(s.earned+job.bonus()+job.freight()));
-                if(s.done<=3)seePlant=3.5;
-            }
-            lastOrder=job.state.delivered;prior=s.done;
-        }
         let text;
-        if(!fleet.objects.jcb.userData.ready){
-            text=performance.now()-loadingSince<25000?'Загружаем погрузчик…':'JCB не загрузился. Обнови страницу.';
-        }else if(performance.now()<expires)text=note;
-        else if(blade.pouring)text='Выгрузка…';
+        const blade=fleet?.blade,lip=blade?.lip,item=business.next();
+        if(performance.now()<expires)text=note;
+        else if(hand)text=shift.cue();
+        else if(!fleet.objects.jcb.userData.ready){
+            text=performance.now()-loadingSince<25000?'Завантажуємо JCB…':'JCB не завантажився. Онови сторінку або візьми лопату.';
+        }else if(car.z<-13&&Math.abs(car.x)<5)text='Виїзд під зеленою аркою ↑';
+        else if(blade.pouring)text='Розвантаження…';
         else if(blade.carry>.001&&blade.level<0){
-            const lip=blade.lip;
-            if(lip&&job.dock(lip.x,lip.z))text=keyboard?'G · Выгрузить':'Высыпь ковш на решётку';
-            else if(!lip||Math.abs(lip.x)>5||lip.z<-13)text='Подведи ковш к зелёной решётке';
-            else text=(keyboard?'S · ':'')+'Сдай назад к зелёной решётке';
-        }else if(blade.level>=0)text=(keyboard?'W · ':'')+'Езжай вперёд по забою';
-        else text=keyboard?'«Набрать» и W · Руль A / D':'Нажми «Набрать» и дай газ';
+            if(lip&&job.dock(lip.x,lip.z))text=keyboard?'G · Розвантажити':'Висип вантаж на решітку';
+            else if(business.b.stage>=2)text=stone?'Синя решітка — дробарка, зелена — склад':'Синя решітка — мийка, зелена — склад';
+            else text='Здай назад до зеленої решітки';
+        }else if(blade.level>=0)text=(keyboard?'W · ':'')+'Рухайся вперед до схилу';
+        else if(item&&business.b.cash>=item.cost)text='↑ '+item.name+' · відкрий касу';
+        else if(job.available(1))text=stone?'Відкрий касу для сортування':'Відкрий касу для промивання';
+        else if(business.rawML()>=100000||business.stock().some(n=>n))text='↑ Відкрий касу для продажу';
+        else text=keyboard?'«Набрати» і W · Кермо A / D':'Натисни «Набрати» й дай газ';
         if(cue.textContent!==text)cue.textContent=text;
     }
-    order.onclick=()=>{
-        const s=job.status();keys.clear();
-        info.querySelector('h2').textContent=site.name;
-        info.querySelector('b').textContent='Заказов сдано '+s.done+' · заработано ₵ '+(s.earned+job.bonus()+job.freight());
-        info.querySelector('p').textContent=s.building+(s.next?' · За следующий заказ откроется '+s.next.toLowerCase()+'.':' · Максимальная ставка.');
-        const ready=[3,2,1].find(step=>job.available(step)>0);
-        if(ready)info.querySelector('p').textContent+=' Можно запустить '+['','грохот','конвейер','отгрузку'][ready]+'.';
-        find('trips').hidden=!job.waiting();
-        find('trips').textContent=job.state.trip?'Продолжить рейс':'Доставка · '+job.waiting()+' м³';
-        info.showModal();
-    };
-    find('resume').onclick=()=>info.close();
-    find('reset').onclick=()=>{fleet.blade.stop(car);fleet.put(0,-3,0);orbit=0;pitch=.62;info.close();};
     // Объект выбирается коротким касанием на стоянке или из карточки заказа.
     const stations=[
         // Название, цель камеры, ширина кадра, азимут, угол сверху.
         ['Диспетчерская',-11,1.98,-7.7,8.7,.54,.33],
         ['Приёмка',0,.65,-9.5,13.2,.28,.86],
-        ['Грохот',11,2.03,-8.4,7.5,-.54,.46],
-        ['Конвейер',15.24,3.85,-8.5,8.9,-.31,.25],
-        ['Отгрузка',18.5,3.5,-8.5,7.5,-.35,.23]
+        [stone?'Дробарка':'Мийка піску',11,2.03,-8.4,7.5,-.54,.46],
+        ['Фасування',15.24,3.85,-8.5,8.9,-.31,.25],
+        ['Бункер',18.5,3.5,-8.5,7.5,-.35,.23]
     ];
     let selected=-1,report='';
     const operate=find('operate'),stock=find('stock');
@@ -199,23 +220,23 @@ function startQuarry(){
         camera.setViewOffset(innerWidth,innerHeight,(innerWidth-w)/2,(innerHeight-height)/2,innerWidth,innerHeight);
     }
     function panel(){
-        const n=selected,s=job.status(),blade=fleet.blade;
+        const n=selected,blade=fleet?.blade;
         let action,text,enabled=true;
         if(n===-1){
-            text=site.name+' · ₵ '+(s.earned+job.bonus()+job.freight());
-            action=job.state.lights?'Погасить свет':'Включить свет';
+            text='Каса · ₵ '+business.b.cash;
+            action=job.state.lights?'Вимкнути світло':'Увімкнути світло';
         }else if(n===0){
-            const lip=blade.lip;
-            enabled=blade.carry>1e-6&&!blade.pouring&&lip&&job.dock(lip.x,lip.z);
-            text=enabled?'В ковше '+Math.round(blade.carry*1000)+' л':blade.carry>0?'Подведи ковш к зелёной решётке':'Набери материал в ковш';
-            action='Выгрузить';
+            const lip=blade?.lip;
+            enabled=!hand&&blade?.carry>1e-6&&!blade.pouring&&lip&&job.dock(lip.x,lip.z);
+            text=enabled?'У ковші '+Math.round(blade.carry*1000)+' л':'На складі '+Math.floor(business.rawML()/1000)+' л';
+            action='Розвантажити';
         }else{
             const amount=job.available(n);
             enabled=amount>0;
-            text=amount?'В наличии '+amount+' м³ · премия за отгрузку ₵ 2/м³':
-                ['','Выгрузи на решётку хотя бы 1 м³','Сначала просей материал','Подай материал по конвейеру'][n];
-            action=['','Просеять','Подать в бункер','Отгрузить'][n];
-            if(n===2&&s.level<3)action='Подать на склад';
+            const price=[0,business.price.clean,business.price.packed,business.price.load+3][n];
+            text=amount?'Є '+amount+' м³ · '+(n===3?'рейс від ':'після обробки ')+'₵ '+price+'/м³':
+                ['',stone?'Збери 1 м³ щебеню':'Збери 1 м³ піску',stone?'Спочатку відсортуй щебінь':'Спочатку промий пісок','Спочатку розфасуй матеріал'][n];
+            action=['',stone?'Відсортувати':'Промити','Розфасувати','Завантажити'][n];
         }
         if(works.busy){enabled=false;text='Оборудование работает…';}
         else if(report)text=report;
@@ -232,7 +253,7 @@ function startQuarry(){
     }
     function inspect(id){
         if(info.open)info.close();
-        selected=id;report='';keys.clear();drag=null;view=seePlant=0;
+        selected=id;report='';keys.clear();drag=null;hands.held=false;
         find('work-name').textContent=stations[id+1][0];
         if(!work.open)work.showModal();
         panel();
@@ -258,22 +279,17 @@ function startQuarry(){
             job.state.lights=!job.state.lights;
             report='';
         }else{
-            const count=job.process(selected);
-            if(!count)return;
-            works.run(selected);
-            report=selected===3?'Отгружено '+count+' м³ · премия +₵ '+count*2:
-                (selected===1?'Просеяно ':'Доставлено ')+count+' м³';
+            const count=business.process(selected);
+            if(count){
+                works.run(selected);
+                report=['',stone?'Відсортовано':'Промито','Розфасовано','Завантажено'][selected]+' · '+count+' м³';
+            }else report='Не вдалося зберегти';
         }
-        if(!store())report='Не удалось сохранить. Проверь свободное место.';
+        if(selected===-1&&!store())report='Не вдалося зберегти';
         panel();
     };
     function store(){return earth.save();}
-    find('leave').onclick=()=>{
-        if(!store()){message('Смена не сохранена. Проверь свободное место.');return;}
-        let q='';
-        try{q=sessionStorage.getItem('riverside.quarry.return')||'';}catch{}
-        location.replace('./'+(q.startsWith('?')?q:''));
-    };
+    job.onWash=()=>{works.run(1);message(stone?'Дробарка працює':'Вода промиває пісок');};
     addEventListener('pagehide',store);
     document.addEventListener('visibilitychange',()=>{if(document.hidden)store();});
     let last=performance.now(),saveTimer=0;
@@ -284,23 +300,41 @@ function startQuarry(){
             dispatch.frame(dt);
             requestAnimationFrame(frame);return;
         }
-        const f=key('W','Up')-key('S','Down');
-        fleet.update(dt,null,{forward:f,right:key('D','Right')-key('A','Left')});
-        if((saveTimer+=dt)>6){saveTimer=0;if(!store())message('Не удалось сохранить смену');}
-        terrain();hud();works.update(dt);guide(car,fleet.blade);
+        if(!hand){
+            const f=key('W','Up')-key('S','Down');
+            fleet.update(dt,null,{forward:f,right:key('D','Right')-key('A','Left')});
+            const crossed=job.outlet(car.x,car.z);
+            if(crossed&&!atGate&&!paused())shift.exit();
+            atGate=crossed;
+        }
+        if((saveTimer+=dt)>6){saveTimer=0;if(!store())message('Не вдалося зберегти');}
+        hands.group.visible=hand&&!work.open;
+        if(hand&&!work.open){
+            if(!paused()&&earth.soilStep(dt))earth.bladeCommit(false);
+            hands.update(camera,paused()?0:dt,amount=>{
+                if(!amount)message('Обери інше місце на схилі');
+                else if(!store())message('Не вдалося зберегти');
+            });
+        }
+        terrain();shift.update();hud();works.update(dt);
+        if(!hand)guide(car,fleet.blade);
+        if(work.open){panel();frameStation();}
+        else if(camera.view?.enabled)camera.clearViewOffset();
+        if(!hand&&!work.open)follow(dt);
+        sign.visible=work.open||hand||camera.position.z>-19;
+        renderer.render(scene,camera);
+        requestAnimationFrame(frame);
+    }
+    function follow(dt){
         const b=fleet.box;
-        if(drag||Math.abs(fleet.speed)>.08)seePlant=0;
-        view+=(Number(seePlant>0)-view)*(1-Math.exp(-dt*3));
-        seePlant-=dt;
         if((hold-=dt)<0&&!drag&&Math.abs(fleet.speed)>.05)orbit*=Math.exp(-dt*2);
         back+=(Number(fleet.speed<-.05||fleet.blade.carry>.98&&fleet.blade.level<0)-back)*(1-Math.exp(-dt*3));
-        const yaw=car.yaw+orbit+view*.37,dist=(camera.aspect<.9?12:10.5)+view*(camera.aspect<.75?11:7);
-        const sightX=plant===3?18.5:plant===2?15.5:11;
-        const x=b.x-Math.sin(yaw)*dist*Math.cos(pitch)+view*(sightX-b.x),
-            z=b.z-Math.cos(yaw)*dist*Math.cos(pitch)+view*(-9-b.z);
-        const aimX=b.x+(1.7-back*2)*Math.sin(car.yaw)+view*(sightX-b.x);
-        const aimZ=b.z+(1.7-back*2)*Math.cos(car.yaw)+view*(-9-b.z);
-        const aimY=b.y+1+view*1.2;
+        const yaw=car.yaw+orbit,dist=camera.aspect<.9?12:10.5;
+        const x=b.x-Math.sin(yaw)*dist*Math.cos(pitch),
+            z=b.z-Math.cos(yaw)*dist*Math.cos(pitch);
+        const aimX=b.x+(1.7-back*2)*Math.sin(car.yaw);
+        const aimZ=b.z+(1.7-back*2)*Math.cos(car.yaw);
+        const aimY=b.y+1;
         // Камера приподнимается над кромкой по мере углубления забоя.
         let y=Math.max(ground(x,z)+2,b.y+dist*Math.sin(pitch)+back*2);
         for(let i=2;i<12;i++){
@@ -310,10 +344,6 @@ function startQuarry(){
         }
         camera.position.set(x,Math.min(y,aimY+dist*1.6),z);
         camera.lookAt(aimX,aimY,aimZ);
-        if(work.open){panel();frameStation();}
-        else if(camera.view?.enabled)camera.clearViewOffset();
-        renderer.render(scene,camera);
-        requestAnimationFrame(frame);
     }
     frame(performance.now());
 }

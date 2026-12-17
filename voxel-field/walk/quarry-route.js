@@ -304,7 +304,7 @@ function quarryRouteScene(T,job,run){
             w.o.rotation.x=wheel;
             if(w.front)w.o.rotation.y=turn;
         }
-        truck.userData.setLoad(trip.cargo/4*(1-clamp((t-1.13)/1.66,0,1)),lift);
+        truck.userData.setLoad(trip.cargo/job.capacity()*(1-clamp((t-1.13)/1.66,0,1)),lift);
         flow.visible=t>1.16&&t<3;
         if(flow.visible){
             for(let i=0;i<flow.count;i++){
@@ -348,13 +348,13 @@ function quarryDispatch({T,job,renderer,keys,info,work,store,message}){
     function menu(){
         if(!job.waiting())return;
         reset();info.close();work.close();
-        const trip=job.state.trip,cargo=trip?.cargo||Math.min(4,job.waiting());
+        const trip=job.state.trip,cargo=trip?.cargo||Math.min(job.capacity(),job.waiting());
         find('cargo').textContent=job.site.product+' · '+cargo+' м³ · '+(cargo*job.site.density/1000).toFixed(2).replace('.',',')+' т';
         for(const r of quarryRoutes){
             const button=find('to-'+r.id);
             button.hidden=!!trip&&trip.id!==r.id;
             const left=Math.ceil(r.length-(trip?.m||0));
-            button.textContent=(trip?'Продолжить · ':'')+r.name+' · '+left+' м · ₵ '+cargo*r.rate;
+            button.textContent=(trip?'Продолжить · ':'')+r.name+' · '+left+' м · ₵ '+job.tripPay(r.id,cargo);
         }
         routes.showModal();
     }
@@ -416,12 +416,17 @@ function quarryReturnGuide(T,scene,ground,job){
     const arrows=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshBasicMaterial({color:0xaaffcc}),40);
     arrows.frustumCulled=false;arrows.visible=false;scene.add(arrows);
     const mark=new T.Object3D();
-    let lastX=Infinity,lastZ=Infinity;
+    let lastX=Infinity,lastZ=Infinity,toMachine=false;
     return (car,blade)=>{
         const p=blade.carry>.001&&!blade.pouring&&blade.level<0&&blade.lip;
         const active=p&&!job.dock(p.x,p.z)
             &&Math.abs(car.x)<13.4&&car.z>-4;
         if(!active){arrows.visible=false;return;}
+        const blue=job.state.business?.stage>=2&&car.x>6.5&&p.z<car.z;
+        if(blue!==toMachine){
+            toMachine=blue;arrows.visible=false;
+            arrows.material.color.setHex(blue?0x72daff:0xaaffcc);
+        }
         if(arrows.visible&&Math.hypot(lastX-car.x,lastZ-car.z)<.18)return;
         lastX=car.x;lastZ=car.z;
         let count=0;
@@ -439,7 +444,8 @@ function quarryReturnGuide(T,scene,ground,job){
             }
         }
         const lane=clamp(car.x,-2.4,2.4);
-        segment(car.x,car.z,lane,-2.6);segment(lane,-2.6,lane,-9.6);
+        if(blue)segment(car.x,car.z,11,-3);
+        else{segment(car.x,car.z,lane,-2.6);segment(lane,-2.6,lane,-9.6);}
         arrows.count=count;arrows.visible=true;arrows.instanceMatrix.needsUpdate=true;
     };
 }

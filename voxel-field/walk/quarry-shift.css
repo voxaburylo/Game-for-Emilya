@@ -1,0 +1,48 @@
+#shift{align-items:center}
+#shift button{display:flex;align-items:center;gap:7px;font-weight:800}
+#shift img,#info img,#hand-pad img,#checkout img{width:41px;height:41px;object-fit:contain;flex:none;filter:drop-shadow(0 2px 2px #362f1622)}
+#shift img{height:30px;width:30px}
+#shift #order{padding:7px 13px 9px 9px}
+#shift #leave{background:#184c40;color:white}
+#hand-pad{position:fixed;bottom:max(15px,env(safe-area-inset-bottom));left:50%;transform:translateX(-50%);display:flex;gap:9px;width:min(415px,94vw);padding:7px;background:#173d33e0;border-radius:24px;box-shadow:0 6px 18px #2d271e38}
+#hand-pad button{border-radius:18px;padding:9px 6px;display:flex;gap:5px;align-items:center;justify-content:center;flex:1;touch-action:none;min-height:62px;font-size:16px;font-weight:850}
+#hand-pad #dig{background:#ffc650;color:#493213;-webkit-touch-callout:none}
+#hand-pad small,#info small,#checkout small{display:block;font-weight:600;font-size:13px;opacity:.83;line-height:1.3}
+#hand-pad img{pointer-events:none}
+#hand-pad button:active,#info button:active{transform:translateY(2px)}
+#hand-pad #sell:disabled{background:#f7f0dc;color:#726956}
+body:has(dialog[open]) #hand-pad,body:has(dialog[open]) #cue{display:none}
+#info,#checkout{max-height:91dvh;width:min(404px,94vw);overflow:auto;overscroll-behavior:contain;padding:16px;border:1px solid #fffdf6;border-radius:24px;box-shadow:0 15px 48px #17201055;touch-action:pan-y;color:#193d34;background:#fffaf0}
+#checkout::backdrop,#info::backdrop{background:#082d27a1}
+#info header,#checkout header{display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px}
+#info h2,#checkout h2{font:850 21px/1.16 system-ui;margin:0}
+#info header button,#checkout header button{border-radius:50%;flex:none;width:44px;min-height:44px;height:44px;color:#213c31;background:#eeeadd;font-size:25px;margin:0}
+#info p,#checkout p{font-size:14px;margin:6px 0;line-height:1.34;font-weight:580}
+#info .cashline{display:flex;align-items:center;justify-content:space-between;font-size:13px;margin:0 0 8px}
+#info .cashline b{background:#ffe39a;color:#593a12;font-size:17px;border-radius:16px;padding:4px 10px}
+#info .card,#checkout button:not(#stay){width:100%;display:flex;align-items:center;justify-content:space-between;gap:10px;text-align:left;font-size:15px;line-height:1.25;padding:9px 12px;margin:7px 0 0;min-height:49px;border-radius:15px;font-weight:800}
+#info .card span{flex:1}
+#info .card strong{white-space:nowrap}
+#info .card:disabled{color:#5b675e;background:#f2eddf}
+#info .card:enabled,#checkout button:not(#stay){background:#1d6b50;color:#fff}
+#info #deal{background:#f9e7c1;color:#624211}
+#info #deal:enabled{background:#ffc858;color:#392910}
+#info #upgrade{background:#e5efde;padding:10px 12px 9px;border-radius:18px}
+#upgrade>div{display:flex;align-items:center;gap:10px}
+#upgrade img{height:52px;width:52px}
+#info #buy{background:#1c694f;color:white;margin:6px 0 0;padding:8px;font-weight:750}
+#info #buy:disabled{background:#d0dfc8;color:#304f39}
+#upgrade progress{margin:5px 0 0;width:100%;height:9px;display:block;accent-color:#218055}
+#info #stockroom{margin:11px 0;font-weight:800}
+#info #stockroom:empty{margin:0}
+#info #inspect,#info #reset,#info #gate-view,#info #switch{font-size:14px;padding:6px 10px;border-radius:14px}
+#info #trips{padding:7px}
+#info .aux{display:grid;grid-template-columns:1fr 1fr;gap:0 6px}
+#info #feedback,#checkout #save-error{color:#9d451a;font-weight:700}
+#checkout #keep{background:#e5ebdf;color:#204a38}
+@media(orientation:landscape) and (max-height:530px){
+ #hand-pad{bottom:max(9px,env(safe-area-inset-bottom));width:95vw;background:none;box-shadow:none;justify-content:space-between;padding:0}
+ #hand-pad button{max-width:172px;box-shadow:0 4px 12px #171f2136}
+ #cue{max-width:calc(100vw - 330px)}
+}
+body.manual :is(#tractor-drive,#dig-tools,#blade-lever,#quarry-panel,#bucket-position,#rear-controls){display:none!important}
