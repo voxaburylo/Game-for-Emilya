@@ -29,20 +29,44 @@ function residentMotion(){
     let vx=0,vz=0,travel=0;
     function stop(){vx=vz=travel=0;}
     function update(dx,dz,remaining,depth,dt,slopeAt){
-        const pressure=Math.min(1,Math.hypot(dx,dz));
-        const swim=clamp((depth-.68)/.57,0,1);
-        if(pressure<.04)travel=0;
-        else travel+=dt;
-        const ride=globalThis.walkRide?.gait?.();   // на велосипеде/самокате быстрее (ride.js)
+        const length=Math.hypot(dx,dz),pressure=Math.min(1,length);
+        const swim=clamp((depth-.68)/.57,0,1),waterDrag=1+.72*Math.min(.8,Math.max(0,depth));
+        const ride=globalThis.walkRide?.gait?.();
         const walk=ride?ride.walk:1.65,run=ride?ride.run:4.85;
-        const near=remaining===null?1:clamp((remaining-1.0)/4,0,1);
-        const effort=remaining===null?clamp((pressure-.55)/.45,0,1):near;
-        const build=clamp((travel-.28)/.85,0,1);
-        const dry=walk+(run-walk)*effort*build;
-        const wade=dry/(1+.72*Math.min(.8,Math.max(0,depth)));
-        const wanted=pressure*(wade+(2.55-wade)*swim);
-        const length=Math.hypot(dx,dz)||1;
-        const tx=dx/length*wanted,tz=dz/length*wanted;
+        const effort=remaining===null?clamp((pressure-.55)/.45,0,1):clamp((remaining-1)/4,0,1);
+        const ux=dx/(length||1),uz=dz/(length||1);
+        function targetSpeed(time){
+            const dry=walk+(run-walk)*effort*clamp((time-.28)/.85,0,1);
+            return pressure*(dry/waterDrag*(1-swim)+2.55*swim);
+        }
+        if(pressure<.04)travel=0;
+        if(!ride&&remaining===null){
+            // Change the velocity vector directly. Normalising a blend of opposite
+            // headings could make a reversal oscillate forever at low speed.
+            const moving=pressure>=.04;
+            if(!moving&&!vx&&!vz)return {vx:0,vz:0,speed:0};
+            // Integrate acceleration in short intervals. The collision solver needs
+            // mean velocity for this frame, the next input needs its end velocity.
+            const n=Math.max(1,Math.ceil(dt*120-1e-7)),h=dt/n;
+            let sumX=0,sumZ=0;
+            for(let i=0;i<n;i++){
+                const wanted=moving?targetSpeed(travel+h*.5):0;
+                if(moving)travel+=h;
+                const speed=Math.hypot(vx,vz),along=vx*ux+vz*uz;
+                // A short stop near an edge, a continuous arc through a turn.
+                let rate=wanted<speed?24:16;
+                if(!moving)rate=60;
+                else if(along<0)rate=40;
+                else if(along<speed*.94)rate=48;
+                const dxv=wanted*ux-vx,dzv=wanted*uz-vz;
+                const change=Math.hypot(dxv,dzv),k=change?Math.min(1,rate*h/change):0;
+                sumX+=vx+dxv*k*.5;sumZ+=vz+dzv*k*.5;
+                vx+=dxv*k;vz+=dzv*k;
+            }
+            return {vx:sumX/n,vz:sumZ/n,speed:Math.hypot(sumX,sumZ)/n};
+        }
+        if(pressure>=.04)travel+=dt;
+        const wanted=targetSpeed(travel),tx=ux*wanted,tz=uz*wanted;
         if(ride && remaining===null){
             const previous=Math.hypot(vx,vz);
             if(globalThis.walkRide.braking){
@@ -73,31 +97,6 @@ function residentMotion(){
             vx=Math.sin(yaw)*speed;vz=Math.cos(yaw)*speed;
             return {vx,vz,speed,driving:!reversing&&pressure>=.04&&change>coast+.001};
         }
-        if(remaining===null){
-            // Manual steering changes heading immediately, while stride speed eases up.
-            if(pressure<.04){
-                // Отпустили кнопку: не замираем мгновенно, а за пару шагов (с бега ~0.3 с).
-                const was=Math.hypot(vx,vz),left=Math.max(0,was-18*dt);
-                if(left<.05){stop();return {vx:0,vz:0,speed:0};}
-                vx*=left/was;vz*=left/was;return {vx,vz,speed:left};
-            }
-            // Поворот плавный: на бегу резко назад — сначала тормозим, потом разгон.
-            // Небольшие повороты (до ~60°) — почти сразу, чтобы управление не «плыло».
-            const previous=Math.hypot(vx,vz);
-            const ux=dx/length,uz=dz/length;
-            const along=previous>.05?(vx*ux+vz*uz)/previous:1;
-            if(along>.5||previous<.3){
-                const base=along>.85?previous:previous*along,speed=Math.max(0,base+clamp(wanted-base,-24*dt,16*dt));
-                const keep=Math.exp(-dt*(along>.85?40:14));
-                const hx=previous>.05?vx/previous:ux,hz=previous>.05?vz/previous:uz;
-                let nx=ux+(hx-ux)*keep,nz=uz+(hz-uz)*keep;const nl=Math.hypot(nx,nz)||1;
-                vx=nx/nl*speed;vz=nz/nl*speed;
-            }else{
-                // крутой разворот: гасим скорость (около 0.3 с с бега)
-                const brake=Math.max(0,previous-18*dt);vx*=brake/previous;vz*=brake/previous;
-            }
-            return {vx,vz,speed:Math.hypot(vx,vz)};
-        }
         const diff=Math.hypot(tx-vx,tz-vz);
         const acceleration=pressure<.04?14:swim>.5?4.4:6.2;
         const factor=diff?Math.min(1,dt*acceleration/diff):1;
@@ -114,34 +113,54 @@ function residentMotion(){
     return {update,stop,slide};
 }
 
+function typingInControl(e){
+    return e.target?.isContentEditable||e.target?.closest?.('input,textarea,select,dialog[open]');
+}
+
+function bindWalkKeys(keys,onMove,onInterrupt,blocked=()=>false){
+    const directions=new Set(['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight']);
+    window.addEventListener('keydown',e=>{
+        if(e.repeat||e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.isComposing||typingInControl(e)||blocked(e))return;
+        const movement=directions.has(e.code);
+        if(!movement&&e.code!=='ShiftLeft'&&e.code!=='ShiftRight')return;
+        if(globalThis.FishingGame?.open_||document.querySelector('dialog[open]'))return;
+        if(movement&&!keys.has(e.code))onMove();
+        keys.add(e.code);
+    });
+    window.addEventListener('keyup',e=>keys.delete(e.code),true);
+    window.addEventListener('focusin',e=>{if(typingInControl(e))onInterrupt();});
+    onWalkInterrupt(onInterrupt);
+}
+
 function bindWalkStick(onStart,onStop){
-    const axes={right:0,forward:0,release,get active(){return pointer!==null;}};
+    const axes={right:0,forward:0,release,cancel:release,get active(){return pointer!==null;}};
     let pointer=null,kind='',centerX=0,centerY=0,radius=1;
-    function rest(){
+    function rest(cancel=true){
         const moving=axes.right!==0||axes.forward!==0;
         axes.right=axes.forward=0;stick.style.transform='';
-        if(moving)onStop();
+        if(moving)onStop(cancel);
     }
     function move(e){
         if(e.pointerId!==pointer)return;
         if(kind==='mouse'&&e.buttons===0){release();return;}
         const x=(e.clientX-centerX)/radius,y=(centerY-e.clientY)/radius;
         const distance=Math.hypot(x,y);
-        const pressure=clamp((distance-.08)/.92,0,1);
-        if(!pressure){rest();return;}
+        const dead=Math.min(.35,4/radius),pressure=clamp((distance-dead)/(1-dead),0,1);
+        if(pressure<.04){rest();return;}
         if(!axes.right&&!axes.forward)onStart();
         axes.right=x/distance*pressure;axes.forward=y/distance*pressure;
         stick.style.transform='translate('+axes.right*radius+'px,'+(-axes.forward*radius)+'px)';
     }
-    function release(){
+    function release(cancel=true){
         if(pointer===null)return;
         const id=pointer;
         pointer=null;kind='';
-        rest();
+        rest(cancel);
         try{if(pad.hasPointerCapture?.(id))pad.releasePointerCapture(id);}
         catch{/* The browser already discarded this pointer. */}
     }
-    function finish(e){if(e.pointerId===pointer)release();}
+    function finish(e){if(e.pointerId===pointer)release(false);}
+    function interrupt(e){if(e.pointerId===pointer)release();}
     pad.onpointerdown=e=>{
         if(pointer!==null||e.button!==0)return;
         const r=pad.getBoundingClientRect();
@@ -154,17 +173,18 @@ function bindWalkStick(onStart,onStop){
         pointer=e.pointerId;kind=e.pointerType;move(e);
     };
     pad.onpointermove=move;
-    pad.onpointerup=pad.onpointercancel=pad.onlostpointercapture=finish;
+    pad.onpointerup=finish;
+    pad.onpointercancel=pad.onlostpointercapture=interrupt;
     // End the owning gesture even when the pad was hidden or the event retargeted.
     window.addEventListener('pointerup',finish,true);
-    window.addEventListener('pointercancel',finish,true);
+    window.addEventListener('pointercancel',interrupt,true);
     window.addEventListener('pointerdown',e=>{
         if(pointer!==null&&e.pointerType===kind&&(e.isPrimary||e.pointerId===pointer))release();
     },true);
     // Touch.identifier and PointerEvent.pointerId are unrelated. targetTouches
     // still belongs to the surface where the finger started, even after a drag.
     function touchEnd(e){
-        if(kind==='touch'&&(!e.touches.length||(e.target===pad&&!e.targetTouches.length)))release();
+        if(kind==='touch'&&(!e.touches.length||(e.target===pad&&!e.targetTouches.length)))release(e.type!=='touchend');
     }
     for(const event of ['touchend','touchcancel'])window.addEventListener(event,touchEnd,{capture:true,passive:true});
     onWalkInterrupt(release);
@@ -331,8 +351,8 @@ function bindScenePointers(canvas, single, orbit){
     canvas.onpointerdown=e=>{
         if(contacts.has(e.pointerId))return;
         flushPair();
+        try{canvas.setPointerCapture(e.pointerId);}catch{return;}
         contacts.set(e.pointerId,{x:e.clientX,y:e.clientY});
-        canvas.setPointerCapture(e.pointerId);
         if(contacts.size===1&&!cameraGesture)single.down(e);
         else if(!cameraGesture){cameraGesture=true;single.cancel();}
     };
@@ -362,7 +382,9 @@ function bindScenePointers(canvas, single, orbit){
         contacts.clear();cameraGesture=false;pairStart=null;
     }
     onWalkInterrupt(cancelAll);
-    return ()=>{flushPair();return contacts.size>0;};
+    function touching(){flushPair();return contacts.size>0;}
+    touching.cancel=cancelAll;
+    return touching;
 }
 
 // Step through the cells crossed by the ray, and test only the triangles in
@@ -569,7 +591,7 @@ async function mapWalk(world,earth,poses) {
         const touching=sceneTouched();
         scale+=((fishing.cast?fishScale:mapScale)-scale)*(-Math.expm1(-dt*8));
         const steering=followCamera.heading(mapAngle),c=Math.cos(steering),s=Math.sin(steering);
-        if(input.active&&(garden.building||walkPanelOpen()))input.release();
+        if(input.active&&(garden.building||globalThis.FishingGame?.open_||walkPanelOpen()))input.release();
         const {right,forward}=input;
         let a=garden.building?0:c*right-s*forward,b=garden.building?0:s*right+c*forward,remaining=null;
         if(target){
@@ -589,7 +611,7 @@ async function mapWalk(world,earth,poses) {
         }
         mapAngle=followCamera.update(mapAngle,oldX-x,z-oldZ,dt,touching);
         const cosine=Math.cos(mapAngle),sine=Math.sin(mapAngle);
-        stepSoil(x,z,movement.vx,movement.vz,step);
+        if(dt>0)stepSoil(x,z,(x-oldX)/dt,(z-oldZ)/dt,dt);
         const w=host.clientWidth,h=host.clientHeight;
         if(canvas.width!==w||canvas.height!==h){canvas.width=w;canvas.height=h;}
         ctx.fillStyle='#728975';ctx.fillRect(0,0,w,h);
@@ -1735,7 +1757,7 @@ ${groundDetailShader('terrainPoint.y','turf')}
         if(k==='pan'){camPan=!camPan;hint.textContent=camPan?'Двигай камеру одним пальцем. Нажми ✋ ещё раз, чтобы снова строить.':'Можно строить.';hint.hidden=false;}
         paintCamPanel();
     };
-    const typing=e=>e.target.closest?.('input,textarea,select,[contenteditable=true]');
+    const typing=typingInControl;
     window.addEventListener('keydown',e=>{
         if(e.code==='Space'&&!typing(e)&&!camPanel.hidden){spaceHeld=true;if(e.target===document.body)e.preventDefault();}
         if(camPanel.hidden||typing(e)||e.ctrlKey||e.metaKey||e.altKey)return;
@@ -1961,8 +1983,9 @@ ${groundDetailShader('terrainPoint.y','turf')}
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     globalThis.walkMushrooms=mushrooms;   // для проверки
     const input=bindWalkStick(()=>{
+        if(look)look.cameraOnly=true;
         target=null;garden.cancel();fishing.interrupt();hint.hidden=true;
-    },()=>{if(!ride.riding)motionState.stop();});
+    },cancel=>{if(cancel&&!ride.riding)motionState.stop();});
     // Трактор и прицеп: покупка у «Сельхозтехника», езда, вывоз мусора на свалку (tractor.js).
     const drivingBlocked=()=>!camPanel.hidden||!!document.querySelector('dialog[open],#hero-panel:not([hidden]),#goals-panel:not([hidden]),#life-menu[open]');
     const tractor=createTractor(THREE,scene,{boarding:ride.boarding,resetInput:stopInput,blocked:drivingBlocked,ground,roadSplash:city.roadSplash,collision,litter,shadeMaterial,limit:field.limit,animals,hens:()=>farm.hens,
@@ -2113,7 +2136,7 @@ ${groundDetailShader('terrainPoint.y','turf')}
         }
         if(cityDev.active&&!camPan){look={x:e.clientX,y:e.clientY,moved:0,dev:cityDev.down(e,fieldPoint(e))};return;}
         if(farm.active){farm.down(fieldPoint(e));look={x:e.clientX,y:e.clientY,moved:0,farm:true};return;}
-        look={x:e.clientX,y:e.clientY,moved:0};
+        look={x:e.clientX,y:e.clientY,moved:0,cameraOnly:!!(input.forward||input.right)};
         if(garden.enabled&&!camPan){
             const point=fieldPoint(e);
             if(!point||garden.begin(point)===false){look=null;return;}
@@ -2176,7 +2199,7 @@ ${groundDetailShader('terrainPoint.y','turf')}
         if(garden.building&&!furniture.active&&!decor.active){look=null;return;}
         // На быстром свайпе последнее смещение может попасть только в pointerup.
         if(!freeCam&&(look.x!==e.clientX||look.y!==e.clientY))lookMove(e);
-        if(look.moved<7&&tractor.driving){look=null;return;}   // за рулём касания не ведут жителя
+        if(look.cameraOnly||look.moved<7&&tractor.driving){look=null;return;}   // за рулём касания не ведут жителя
         if(look.moved<7) {
             const r=canvas.getBoundingClientRect();
             ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
@@ -2270,20 +2293,22 @@ ${groundDetailShader('terrainPoint.y','turf')}
         turnView(dx,dy,twist);
         adjustZoom(1/zoom);hint.hidden=true;
     });
-    window.addEventListener('keydown',e=>{
-        // После выхода из меню или режима стрелы ждём нового нажатия.
-        if(social.open||typing(e)||e.defaultPrevented||e.repeat||e.ctrlKey||e.altKey||e.metaKey||walkPanelOpen()||tractor.driving&&(drivingBlocked()||tractor.haul?.busy))return;
-        if(e.code==='KeyC'&&tractor.driving){centerDrive.click();e.preventDefault();return;}
-        if(!keys.has(e.code)&&!garden.building&&['KeyW','KeyS','KeyA','KeyD','ArrowUp','ArrowDown','ArrowLeft','ArrowRight'].includes(e.code)){
+    function stopInput(){
+        input.release();keys.clear();spaceHeld=false;
+        sceneTouched.cancel();motionState.stop();
+    }
+    bindWalkKeys(keys,()=>{
+        if(!garden.building&&!freeCam){
             target=null;garden.cancel();fishing.interrupt();
         }
-        keys.add(e.code);
+    },stopInput,e=>{
+        if(social.open||walkPanelOpen()||tractor.driving&&(drivingBlocked()||tractor.haul?.busy))return true;
+        if(e.code==='KeyC'&&tractor.driving){
+            centerDrive.click();e.preventDefault();return true;
+        }
+        return false;
     });
-    window.addEventListener('keyup',e=>keys.delete(e.code),true);
-    function stopInput(){
-        input.release();keys.clear();look=null;motionState.stop();
-    }
-    onWalkInterrupt(stopInput);
+    let inputMode='walk';
     const stepSoil=soilFootsteps(earth);
     const ambience=createAmbience(THREE,scene,world,ground,riverLevel,earth);
     globalThis.walkAmbience=ambience;   // для проверки звуков
@@ -2358,7 +2383,13 @@ ${groundDetailShader('terrainPoint.y','turf')}
         const dt=clamp(frameTime,0,.15);last=now;elapsed+=dt;fieldWind.update(elapsed);
         garageDoors.update(dt,resident.position,tractor,tractor.driving);
         if(typeof AnimLayers!=='undefined')AnimLayers.environment(graphics.mode,resident.position,fieldWind);
-        if((input.active||keys.size)&&walkPanelOpen())stopInput();
+        const inFish=!!globalThis.FishingGame?.open_;
+        const nextMode=inFish?'fishing':garden.building||freeCam?'build':tractor.driving?'tractor':ride.riding||'walk';
+        if(nextMode!==inputMode){
+            if(input.active||keys.size||look)stopInput();
+            inputMode=nextMode;
+        }
+        if((input.active||keys.size)&&(inFish||walkPanelOpen()))stopInput();
         if(input.active&&(garden.building||freeCam||city.busy||tractor.driving))input.release();
         syncPanelButton();updateBuildCamera(dt);net.update(dt);family?.update(dt);farm.update(dt,resident.position,tractor.animalHazard);pets?.update(dt,resident.position,clinic.treatment);
         const editing=garden.building||garden.enabled||furniture.active||decor.active||farm.active||cityDev.active;
@@ -2381,7 +2412,7 @@ ${groundDetailShader('terrainPoint.y','turf')}
         else if(target){
             // Идём по нажатию: путь в обход мебели, стен и деревьев (collision.route).
             if(route.for!==target||route.gx!==target.x||route.gz!==target.z){
-                route.for=target;route.gx=target.x;route.gz=target.z;route.retried=false;
+                route.for=target;route.gx=target.x;route.gz=target.z;route.retried=false;stuck=0;
                 route.points=collision.route(p.x,p.z,target.x,target.z);
             }
             const pts=route.points;
@@ -2409,7 +2440,8 @@ ${groundDetailShader('terrainPoint.y','turf')}
             const limit=feet?Math.min(doorContact.limit,body.strideLimit(p.x,p.z,ux,uz)):Infinity;
             const resistance=feet?1-stepStyle.softness*.24-stepStyle.tired*.11:1;
             const length=dt>0?Math.min(speed*step*clamp(traction,.36,1)*resistance,limit*dt)*body.pace:0;
-            const steps=Math.max(1,Math.ceil(length/.16));
+            const coasting=feet&&remaining===null&&!f&&!h;
+            const steps=Math.max(1,Math.ceil(length/(coasting?.04:.16)));
             let bumped=null;
             for(let i=0;i<steps;i++){
                 const x=p.x,z=p.z;
@@ -2423,7 +2455,10 @@ ${groundDetailShader('terrainPoint.y','turf')}
                 // лавки и рестораны на участках (land.js)
                 {const shop=estate.blockMove(x,z,p.x,p.z);p.x=shop.x;p.z=shop.z;}
                 // Впереди высокий край (пол дома без ступенек): не «телепорт» наверх, а забраться.
-                if(body.reach(x,z,p.x,p.z,p.y)==='climb'){
+                if(coasting&&!body.canCoast(x,z,p.x,p.z,riverLevel)){
+                    p.x=x;p.z=z;motionState.stop();break;
+                }
+                if(!coasting&&body.reach(x,z,p.x,p.z,p.y)==='climb'){
                     let tx=p.x+ux*.3,tz=p.z+uz*.3;
                     if(!collision.free(tx,tz))tx=p.x,tz=p.z;
                     p.x=x;p.z=z;body.startClimb(p,tx,tz);break;
@@ -2431,7 +2466,7 @@ ${groundDetailShader('terrainPoint.y','turf')}
             }
             const displacement=Math.hypot(p.x-oldX,p.z-oldZ);
             // Discard wheel momentum against a wall, so turning away works immediately.
-            if(ride.riding&&displacement<length*.15)motionState.stop();
+            if((ride.riding||remaining===null)&&displacement<length*.15)motionState.stop();
             else if(manualRide&&displacement<length*.96)motionState.slide(p.x-oldX,p.z-oldZ);
             stuck=target&&displacement<length*.10?stuck+dt:0;
             // Упёрся: один раз ищем путь заново (вдруг поставили мебель), потом сдаёмся.
@@ -2476,7 +2511,7 @@ ${groundDetailShader('terrainPoint.y','turf')}
             }
             followCamera.pause();
         }else yaw=followCamera.update(yaw,p.x-oldX,p.z-oldZ,dt,touching);
-        if(!driving&&!ride.riding)stepSoil(p.x,p.z,movement.vx,movement.vz,dt);
+        if(!driving&&!ride.riding&&dt>0)stepSoil(p.x,p.z,(p.x-oldX)/dt,(p.z-oldZ)/dt,dt);
         const floorY=floor(p.x,p.z),depthHere=riverLevel-floorY;
         const swimming=clamp((depthHere-.68)/.57,0,1);
         if(swimming>0){
