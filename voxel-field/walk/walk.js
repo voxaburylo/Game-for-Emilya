@@ -2400,7 +2400,22 @@ ${bedLight('terrainPoint.y')}
     });
     let inputMode='walk';
     const stepSoil=soilFootsteps(earth);
-    const ambience=createAmbience(THREE,scene,world,ground,riverLevel,earth);
+    const ambience=createAmbience(THREE,scene,world,ground,riverLevel,earth,p=>{
+        const wind=fieldWind.at(p.x,p.z);
+        let trees=0;
+        nearby(solids,p.x,p.z,([x,z,r,tree])=>{
+            if(tree&&earth.treeAt(x,z))trees+=Math.max(0,1-Math.hypot(x-p.x,z-p.z)/8);
+        });
+        const u=Math.floor(p.x/8),v=Math.floor(p.z/8);
+        for(let i=u-1;i<=u+1;i++)for(let j=v-1;j<=v+1;j++){
+            const q=field.prop(i,j);
+            if(q&&q.kind!==4&&!earth.felled.has(q.x+','+q.z))trees+=Math.max(0,1-Math.hypot(q.x-p.x,q.z-p.z)/10);
+        }
+        return {camera,trees:Math.min(1,trees*.62),wind:Math.hypot(wind.x,wind.z),
+            rain:town.rainVisible,minute:town.minute,treating:!!clinic.treatment&&city.venue?.s==='hospital',
+            room:city.venue?.s||(currentLevel?.home?.size&&!garden.building?'home':null),
+            car:autos.sound};
+    },()=>autos.sound);
     globalThis.walkAmbience=ambience;   // для проверки звуков
     // Дикие птицы (birds.js): воробьи, голуби, вороны, утки, стаи скворцов.
     // Ближних птиц и бабочек рисуют настоящие 3D-модели (creature-models.js); файлы
@@ -2935,7 +2950,7 @@ ${bedLight('terrainPoint.y')}
         fishing.positionReward((1+rewardPoint.x)*hostSize.w/2,(1-rewardPoint.y)*hostSize.h/2,now/1000);
         if(rewardPoint.z<1)globalThis.Mood?.place((1+rewardPoint.x)*hostSize.w/2,(1-rewardPoint.y)*hostSize.h/2);else globalThis.Mood?.place(NaN,NaN);
         updateBuiltGrid();
-        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Пока рыбалка загружается, мир остаётся в кадре с прежней чёткостью.
         const coverState=worldOverlay();
         const worldPaused=coverState==='covered';

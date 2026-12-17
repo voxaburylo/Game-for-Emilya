@@ -202,7 +202,7 @@ function createStreetCars(T,{city,earth,resident,collision,ground,floor,riverLev
             panel.wheel.rotation.z=-car.steer*3;
         }
     }
-    return {update,view:follow,get active(){return !!car;}};
+    return {update,view:follow,get sound(){return car&&{v:car.v,model:car.model,cab:inside};},get active(){return !!car;}};
 }
 function driverPanel(T,scene){
     const group=new T.Group(),wheel=new T.Group();
