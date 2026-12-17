@@ -4789,6 +4789,36 @@ function defaultKTX2(){
 	}
 	return sharedKTX2;
 }
+// The same picture inside the same .glb, loaded again (every resident in town
+// parses resident.glb anew), shares one decoded image and one GPU texture.
+// Each model still gets its own Texture object, so per-model settings stay apart.
+const sharedImages=new Map();
+function imageKey(view,mime){
+	const bytes=new Uint8Array(view),step=Math.max(1,Math.floor(bytes.length/512));
+	let hash=2166136261;
+	for(let i=0;i<bytes.length;i+=step)hash=Math.imul(hash^bytes[i],16777619);
+	return mime+'|'+bytes.length+'|'+(hash>>>0);
+}
+const loadImageSource=GLTFParser.prototype.loadImageSource;
+GLTFParser.prototype.loadImageSource=function(sourceIndex,loader){
+	const def=this.json.images&&this.json.images[sourceIndex];
+	if(!def||def.bufferView===undefined)return loadImageSource.call(this,sourceIndex,loader);
+	const own=this.sharedSources||(this.sharedSources={});
+	if(own[sourceIndex])return own[sourceIndex].then(texture=>texture.clone());
+	const parser=this;
+	const promise=this.getDependency('bufferView',def.bufferView).then(view=>{
+		const key=imageKey(view,def.mimeType);
+		let shared=sharedImages.get(key);
+		if(!shared){
+			shared=loadImageSource.call(parser,sourceIndex,loader);
+			sharedImages.set(key,shared);
+			shared.catch(()=>sharedImages.delete(key));
+		}
+		return shared.then(texture=>texture.clone());
+	});
+	own[sourceIndex]=promise;
+	return promise.then(texture=>texture.clone());
+};
 const parseGLTF=GLTFLoader.prototype.parse;
 GLTFLoader.prototype.parse=function(data,path,onLoad,onError){
 	if(!this.ktx2Loader)this.ktx2Loader=defaultKTX2();

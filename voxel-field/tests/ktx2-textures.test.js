@@ -29,3 +29,16 @@ test('Загрузчик моделей сам подключает KTX2 и не
     let maps=0;scene.traverse(o=>{if(o.material?.map)maps++;});
     assert.ok(maps>0);
 });
+test('Одна и та же модель, загруженная дважды, хранит картинку в видеокарте один раз',async()=>{
+    const vm=require('node:vm'),THREE=require('../walk/three.min.js');
+    const context=vm.createContext({THREE,console,URL,Blob,TextDecoder,ArrayBuffer,Uint8Array,DataView,Promise,setTimeout,clearTimeout,Int16Array,Uint16Array,Uint32Array,Float32Array});context.self=context;
+    vm.runInContext(fs.readFileSync(path.join(walk,'gltf-loader.js'),'utf8'),context);
+    // Без браузера картинка не декодируется: подставляем пустую, важна только общая основа.
+    THREE.TextureLoader.prototype.load=function(url,onLoad){const t=new THREE.Texture({width:1,height:1});setTimeout(()=>onLoad&&onLoad(t));return t;};
+    const b=fs.readFileSync(path.join(walk,'models/resident.glb'));
+    const parse=()=>new THREE.GLTFLoader().parseAsync(b.buffer.slice(b.byteOffset,b.byteOffset+b.byteLength),'');
+    const maps=g=>{const out=[];g.scene.traverse(o=>{if(o.material?.map)out.push(o.material.map);});return out;};
+    const [a,c]=[maps(await parse()),maps(await parse())];
+    assert.ok(a.length>0&&a.length===c.length);
+    a.forEach((t,i)=>{assert.notStrictEqual(t,c[i]);assert.strictEqual(t.source,c[i].source);});
+});
