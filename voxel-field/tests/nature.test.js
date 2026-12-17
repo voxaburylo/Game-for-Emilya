@@ -324,3 +324,69 @@ for(const mobile of [true,false]){
         assert.ok(ears.length>0&&ears.length<flowers.count);
     });
 }
+
+for(const mobile of [true,false]){
+    const device=mobile?'телефон':'ПК';
+    test('У края дорожки трава редеет только с разрешённой стороны, '+device,()=>{
+        const dense=heights(meadow(mobile,()=>1).mesh);
+        let path=true;
+        const grass=meadow(mobile,x=>path&&x<0?0:1);
+        const fringe=heights(grass.mesh);
+        const strip=roots=>[...roots.keys()].filter(k=>Number(k.split(',')[0])<.24);
+        assert.ok(strip(fringe).length>0);
+        for(const key of fringe.keys())assert.ok(Number(key.split(',')[0])>=0);
+        const allowed=new Map([...dense].filter(([key])=>Number(key.split(',')[0])>=0));
+        assert.ok(strip(fringe).length<strip(allowed).length*.83,'край должен быть реже середины');
+        for(const [key,h] of allowed)if(Number(key.split(',')[0])>=.5)assert.equal(fringe.get(key),h);
+        path=false;
+        grass.forget({x0:-12,x1:0,z0:-12,z1:12});
+        grass.update(0,0);
+        assert.deepEqual(heights(grass.mesh),dense);
+    });
+    test('Под кувшинками видна галька только на мелководье, '+device,()=>{
+        const scene=new THREE.Scene(),earth={bedAt:()=>false,landscapeAt:()=>false,scraped:new Set()};
+        let depth=.32;
+        const update=ctx.bankPebbles(THREE,scene,mobile,()=>riverLevel-depth,earth);
+        const plant={kind:'lily',x:50,z:450,y:riverLevel+.025,seed:.42};
+        update([plant],50,450);
+        const stones=scene.children[0];
+        assert.ok(stones.count>=3);
+        for(let i=0;i<stones.count;i++)assert.ok(stones.instanceMatrix.array[16*i+13]<riverLevel-depth);
+        for(depth of [1.7,-.2]){
+            update([plant],50,450);
+            assert.equal(stones.count,0);
+        }
+    });
+}
+
+test('Узкую тропу внутри метровой клетки проверяем в точке корня',()=>{
+    const grass=ctx.createGrassBlades(THREE,{scene:new THREE.Scene(),mobile:true,ground:()=>5,
+        allow:()=>1,rootCover:(x,z)=>Math.abs(x-.2*z)<.14?0:1,
+        walker:{value:new THREE.Vector3()},budgetMs:Infinity});
+    grass.update(0,0);
+    for(const mesh of [grass.mesh,grass.flowers]){
+        assert.ok(mesh.count>0);
+        for(const key of heights(mesh).keys()){
+            const [x,z]=key.split(',').map(Number);
+            assert.ok(Math.abs(x-.2*z)>=.14);
+        }
+    }
+});
+
+test('Высокие пучки из слоя огорода учитывают ту же кромку тропы, что и луг',()=>{
+    const garden=vm.createContext({navigator:{deviceMemory:4},riverLevel,clamp:THREE.MathUtils.clamp,sandMargin:()=>3});
+    for(const file of ['earth.js','turned-soil.js','garden-plants.js'])
+        vm.runInContext(fs.readFileSync(path.join(WALK,file),'utf8'),garden);
+    const scene=new THREE.Scene(),local={...THREE,TextureLoader:class{load(){return new THREE.Texture();}}};
+    const earth={beds:new Map(),revision:0,bedAt:()=>null,landscapeAt:()=>null,offset:()=>0,gradeOffset:()=>0};
+    const world={width:9,depth:9,x:-4,z:-4,turf:'1'.repeat(81)};
+    let hasPath=true;
+    const plants=garden.createGardenPlants(local,scene,world,()=>8,earth,true,x=>hasPath&&x<0?0:1);
+    plants.update(0,0,1,null);
+    const grass=scene.children.find(m=>m.material?.customProgramCacheKey()==='meadow-blades');
+    const left=()=>[...heights(grass).keys()].filter(k=>Number(k.split(',')[0])<0);
+    assert.ok(grass.count>0);
+    assert.equal(left().length,0);
+    hasPath=false;earth.revision++;plants.update(0,0,2,null);
+    assert.ok(left().length>0);
+});

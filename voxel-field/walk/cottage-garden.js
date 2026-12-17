@@ -314,7 +314,7 @@ function bankGeometry(THREE,reed){
     geo.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));geo.setIndex(index);geo.computeVertexNormals();
     return geo;
 }
-// Small, half-buried river pebbles. Each wild reed provides one stable patch,
+// Small, half-buried river pebbles. Each wild reed or lily provides one stable patch,
 // so only the already loaded shoreline is visited, even in the wilderness.
 function bankPebbles(THREE,scene,mobile,ground,earth){
     const capacity=mobile?108:216,reach=mobile?12:17;
@@ -342,30 +342,34 @@ function bankPebbles(THREE,scene,mobile,ground,earth){
         let n=0;
         for(const p of plants){
             if(n>=capacity)break;
-            if(p.planted||p.kind!=='cattail'||Math.abs(p.y-riverLevel)>.52)continue;
+            const submerged=p.kind==='lily';
+            if(p.planted||(!submerged&&p.kind!=='cattail')||Math.abs(p.y-riverLevel)>.52)continue;
             const distance=Math.hypot(x-p.x,z-p.z);
             if(distance>=reach)continue;
             const fade=Math.min(1,(reach-distance)*.36);
             const angle=p.seed*6.28,dx=Math.cos(angle),dz=Math.sin(angle);
-            const bar=p.variant==='shingle',count=(bar?14:5)+Math.floor(hash(p.x,p.z,83)*9);
+            const bar=p.variant==='shingle',count=(bar?18:8)+Math.floor(hash(p.x,p.z,83)*9);
+            // Group small stones in the lee of a larger, partly buried rock.
+            const fan=submerged?.78:1.14;
             for(let i=0;i<count&&n<capacity;i++){
-                const t=hash(p.x,p.z,90+i),r=.39+1.65*t;
-                const across=(hash(p.x,p.z,118+i)-.5)*(.6+t);
+                const t=hash(p.x,p.z,90+i),r=.28+fan*t;
+                const across=(hash(p.x,p.z,118+i)-.5)*(.32+.92*t);
                 const px=p.x+r*dx-across*dz,pz=p.z+r*dz+across*dx;
                 const y=ground(px,pz),h=y-riverLevel;
-                if(h<-.16||h>.57||Math.abs(y-p.y)>.46)continue;
+                if(submerged?(h<-.62||h>-.09):(h<-.16||h>.57||Math.abs(y-p.y)>.46))continue;
                 if(earth.landscapeAt(px,pz)||earth.bedAt(px,pz)||earth.scraped.has(Math.round(px)+','+Math.round(pz)))continue;
                 if(typeof cityPlan!=='undefined'&&cityPlan.paved(px,pz))continue;
                 if(typeof fishingPierSpots!=='undefined'&&fishingPierSpots.some(q=>Math.abs(pz-q.z)<2.35&&(px-3)*q.side>0))continue;
                 if(Math.hypot(px+4,pz-36)<1.65||bridgeKeep(px,pz)>.28)continue;
-                const size=(bar&&i<3?.19+.17*hash(p.x,p.z,136+i):.041+.134*hash(p.x,p.z,136+i))*(1.05-.35*t)*fade;
+                const anchor=i===0||(bar&&i<3),grain=hash(p.x,p.z,136+i);
+                const size=(anchor?.15+.11*grain:.036+.118*grain)*(1.05-.35*t)*fade;
                 const tone=hash(p.x,p.z,163+i);
                 pose.position.set(px,y-size*.061,pz);
-                pose.rotation.y=angle+tone*5;
+                pose.rotation.set(.32*(t-.5),angle+tone*5,.34*(tone-.5));
                 pose.scale.set(size,size*(.32+.27*tone),size*(.62+.31*t));
                 pose.updateMatrix();mesh.setMatrixAt(n,pose.matrix);
                 color.setHex(palette[Math.floor(tone*palette.length)]);
-                color.multiplyScalar(.53+.55*Math.max(0,Math.min(1,(h+.035)*3.7)));
+                color.multiplyScalar(submerged?.84:.62+.55*Math.max(0,Math.min(1,(h+.035)*3.7)));
                 mesh.setColorAt(n++,color);
             }
         }

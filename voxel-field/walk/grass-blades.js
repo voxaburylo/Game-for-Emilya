@@ -6,7 +6,7 @@
 // the hitch every couple of metres). New chunks are made a few per frame, nearest
 // first. Towards the edge of the circle the grass thins out and shrinks away in the
 // shader, sways in the wind and bends away from the resident's feet.
-function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pressed=null,wear=null}){
+function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pressed=null,wear=null,rootCover=null}){
     const R=mobile?6.5:10,step=mobile?.2:.16,blades=mobile?16:24,snap=2;
     const N=24,chunk=N*step;                          // cells per chunk side, chunk size in metres
     const guard=snap*Math.SQRT1_2+.02;
@@ -20,9 +20,9 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
     const curved=mobile?3:5;
     for(let b=0;b<blades-2*curved;b++){
         const tall=b<curved,a=b*2.39996+rnd()*.55,lx=Math.cos(a),lz=Math.sin(a);
-        const r=Math.sqrt(rnd())*.066,ox=lx*r,oz=lz*r;
-        const h=tall?.19+rnd()*.115:.075+rnd()*.11,w=tall?.011+rnd()*.005:.007+rnd()*.006;
-        const face=a+1+rnd(),lean=.04+rnd()*(tall?.105:.072),tone=rnd();
+        const r=Math.sqrt(rnd())*.091,ox=lx*r,oz=lz*r;
+        const h=tall?.19+rnd()*.115:.075+rnd()*.11,w=tall?.013+rnd()*.006:.009+rnd()*.006;
+        const face=a+1+rnd(),lean=.051+rnd()*(tall?.156:.089),tone=rnd();
         const base=pos.length/3;
         function pair(t,spread,lift,width){
             const dx=Math.cos(face+t*.56)*width,dz=Math.sin(face+t*.56)*width;
@@ -31,7 +31,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
         }
         pair(0,0,-.018,w);
         if(tall){
-            pair(.55,.27*lean,h*.61,w*.7);
+            pair(.55,.24*lean,h*.69,w*.78);
             idx.push(base,base+1,base+2,base+2,base+1,base+3);
         }
         const tip=pos.length/3;
@@ -45,7 +45,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
     tuft.setIndex(idx);
     const material=new THREE.MeshLambertMaterial({color:0xffffff,side:THREE.DoubleSide});
     const centre={value:new THREE.Vector3()},thin={value:new THREE.Vector3(thinFrom,thinTo,thinFloor)};
-    material.customProgramCacheKey=()=>'meadow28';
+    material.customProgramCacheKey=()=>'meadow30';
     material.onBeforeCompile=shader=>compileMeadow(shader,false);
     function compileMeadow(shader,bloom){
         fieldWind.shaderAir(shader);
@@ -93,9 +93,9 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
                 if(bladeUv.x<.5)diffuseColor.rgb=mix(vec3(.027,.093,.021),vec3(.18,.35,.052),bladeUv.y);
                 else if(bladeUv.x<1.5)diffuseColor.rgb=vec3(.96,.37,.026);
                 else diffuseColor.rgb*=mix(.52,1.16,bladeUv.x-2.);`:`
-                vec3 bladeBase=vec3(.064,.123,.036);
-                vec3 bladeTip=mix(vec3(.154,.312,.077),vec3(.365,.426,.128),bladeUv.x*bladeUv.x);
-                diffuseColor.rgb*=mix(bladeBase,bladeTip,smoothstep(.02,.89,bladeUv.y));`}`);
+                vec3 bladeBase=vec3(.042,.098,.023);
+                vec3 bladeTip=mix(vec3(.135,.329,.083),vec3(.421,.478,.116),bladeUv.x*bladeUv.x);
+                diffuseColor.rgb*=mix(bladeBase,bladeTip,smoothstep(.03,.94,bladeUv.y));`}`);
     }
     const cells=Math.ceil((R+guard)/step),capacity=Math.ceil(Math.PI*(cells+1)*(cells+1));
     const reaches=new THREE.InstancedBufferAttribute(new Float32Array(capacity*2),2);
@@ -114,14 +114,24 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
     const hash=(i,j,n)=>{let v=Math.imul(i,73856093)^Math.imul(j,19349663)^Math.imul(n,83492791);v=Math.imul(v^v>>>13,1274126177);return ((v^v>>>16)>>>0)/4294967296;};
     // allow() is asked once per square metre and remembered.
     const allowCache=new Map();
-    function density(x,z){
-        const fx=Math.floor(x),fz=Math.floor(z),k=(fx+32768)*65536+(fz+32768);
+    function cellCover(fx,fz){
+        const k=(fx+32768)*65536+(fz+32768);
         let d=allowCache.get(k);
         if(d===undefined){
             if(allowCache.size>60000)allowCache.clear();
             d=allow(fx+.5,fz+.5);allowCache.set(k,d);
         }
         return d;
+    }
+    // Taper only the denser side of a boundary. Never seed a forbidden
+    // cell (a path, plot or building) from a neighbouring meadow.
+    function density(x,z){
+        const i=Math.floor(x),j=Math.floor(z),own=cellCover(i,j);
+        if(!own)return 0;
+        const dx=x-i-.5,dz=z-j-.5;
+        const dropX=Math.max(0,own-cellCover(i+Math.sign(dx),j))*dx*dx;
+        const dropZ=Math.max(0,own-cellCover(i,j+Math.sign(dz)))*dz*dz;
+        return own-3.6*Math.max(dropX,dropZ);
     }
     // ---- chunks: per tuft 16 matrix numbers, 3 colour, reach, rank ----
     const STRIDE=21,chunks=new Map();
@@ -139,8 +149,14 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
         const out=[];
         for(let j=cj*N;j<cj*N+N;j++)for(let i=ci*N;i<ci*N+N;i++){
             const x=(i+hash(i,j,1))*step,z=(j+hash(i,j,2))*step;
-            const cover=density(x,z);
-            if(hash(i,j,3)>=cover)continue;
+            let cover=density(x,z);
+            const pick=hash(i,j,3);
+            if(pick>=cover)continue;
+            // Resolve narrow painted paths only for surviving roots, once per chunk.
+            if(rootCover){
+                cover=Math.min(cover,rootCover(x,z));
+                if(pick>=cover)continue;
+            }
             // Compute once per tuft, not per vertex on every frame. Sparse
             // patches at the sand and trail edges have shorter, narrower blades.
             const edge=Math.min(1,cover*1.6);
@@ -151,11 +167,11 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
             // Lower, strawier blades on high, dry patches. The slow changes
             // follow the meadow tint on the ground beyond the blade radius.
             const dry=meadowDryness(x,z,y);
-            const width=.82+.30*edge,height=(.69+.46*lush)*(.42+.58*edge)*(1.13-.26*dry);
+            const width=.82+.30*edge,height=(.66+.54*lush)*(.35+.65*edge)*(1.13-.26*dry);
             const s=.8+hash(i,j,4)*.4;
             place.position.set(x,y-.015,z);place.rotation.set(0,hash(i,j,5)*6.283,0);
             place.scale.set(s*width,s*height*(.75+hash(i,j,6)*.6),s*width);place.updateMatrix();
-            tint.setRGB(.57+1.01*dry,.94+.08*dry,1.05-.33*dry).multiplyScalar(.86+hash(i,j,7)*.26);
+            tint.setRGB(.64+.96*dry,.95+.13*dry,1.04-.44*dry).multiplyScalar(.86+hash(i,j,7)*.26);
             // Shear the blades about their roots. The compressed edge retains
             // short, dark stalks; flowers do not stand upright in the tread.
             if(damage>.025){
@@ -205,7 +221,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
                 // Break up the old regular bands with a third, slower wave.
                 const drift=Math.sin(x*.53-z*.41);
                 const clump=Math.sin(x*1.3+z*.94+drift)+Math.sin(z*1.79-x*.7+drift*.6);
-                if(clump<.65+rank*4.4)continue;
+                if(clump<.47+rank*4.1)continue;
                 for(let k=0;k<16;k++)stems[buds*16+k]=a[o+k];
                 limits.setXY(buds,a[o+19],rank);
                 const dry=meadowDryness(x,z,a[o+13]);
@@ -214,7 +230,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
                 const [red,green,blue,radius,cup,lift]=species[kind];
                 const size=.85+.30*hash(Math.floor(x*9),Math.floor(z*9),78);
                 petals[buds*3]=red;petals[buds*3+1]=green;petals[buds*3+2]=blue;
-                bloomShape.setXYZ(buds,radius*size,cup,lift*(1.47-.47*size));
+                bloomShape.setXYZ(buds,radius*size*(cup<0?1:1.24),cup,lift*(1.47-.47*size));
                 buds++;
             }
         }
@@ -260,7 +276,8 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
         for(const [k,ch] of chunks){
             if(bounds){
                 const i=Math.round(k/100003),x=i*chunk,z=(k-i*100003)*chunk;
-                if(x>bounds.x1||x+chunk<bounds.x0||z>bounds.z1||z+chunk<bounds.z0)continue;
+                // A changed cell also affects the fringe in its direct neighbours.
+                if(x>bounds.x1+1||x+chunk<bounds.x0-1||z>bounds.z1+1||z+chunk<bounds.z0-1)continue;
             }
             ch.stale=true;
         }

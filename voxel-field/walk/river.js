@@ -99,7 +99,7 @@ function surveyHeight(world, x, z) {
 }
 
 // Вода: цвет мелководья и глубины, прозрачность по глубине (0 — берег, 1 — глубоко).
-const riverShallow=0x638871, riverDeep=0x124456;
+const riverShallow=0x5c9980, riverDeep=0x105268;
 const riverAlpha=depth=>.20+.74*Math.pow(depth,.64);
 // Пологая зыбь: четыре маленькие волны в разные стороны, а не две большие.
 // Одна и та же формула в JS (поплавок) и в шейдере (сетка воды).
@@ -364,18 +364,21 @@ const riverSandShader=`
         vec3 sand=mix(coarse,fine,smoothstep(.08,.92,shore.g));
         float wrack=smoothstep(.43,.79,sandVariation)*(.38+.48*(1.-shore.g));
         sand=mix(sand,sandTile(vec2(0.,2.),sandMirror(p*.157)),wrack);
-        float dry=smoothstep(.34,.81,shore.g+.052*(sandVariation-.5));
-        sand*=mix(vec3(.43,.49,.51),vec3(.95,.94,.91),dry);
-        // Cover follows the bank, while individual grains retain their scale on a slope.
+        // Wind dries raised grains first. Both banks use the same world-space
+        // relief, including where the local soil mask meets streamed terrain.
         float speckle=texture2D(soilDetail,p*.41).r-.5;
+        float relief=texture2D(soilDetail,p*.076).r-.5;
+        float strand=shore.g+.12*relief+.061*speckle+.08*(sandVariation-.5);
+        float dry=smoothstep(.31,.77,strand);
+        sand*=mix(vec3(.54,.62,.61),vec3(.99,.965,.91),dry);
         if(shore.g<1.){
             float field=.5+.27*sin(p.x*.54+p.y*.29)+.23*sin(p.y*.71-p.x*.16);
-            float above=1.45*shore.g-.45;
-            float silt=smoothstep(.67,.905,field+.12*speckle)*(1.-smoothstep(.44,1.,above))*smoothstep(-.06,.12,above);
-            vec3 clay=vec3(.092,.060,.031)*(.8+.85*speckle+.38*sandVariation);
-            float pools=smoothstep(.88,.995,silt+.21*speckle+.044*sin(p.y*8.+p.x*4.));
-            sand=mix(sand,mix(clay,vec3(.12,.144,.124),pools),silt);
+            float silt=smoothstep(.57,.98,field+.28*relief+.14*speckle)*(1.-smoothstep(.30,.64,strand));
+            vec3 clay=vec3(.116,.083,.047)*(.95+.82*speckle+.42*relief);
+            sand=mix(sand,clay,.68*silt);
+            float line=1.-smoothstep(.013,.083,abs(strand-.407));
+            sand*=1.-line*(.09+.26*field);
         }
-        return mix(sand,grass,smoothstep(-.35,.94,m+speckle*.75));
+        return mix(sand,grass,smoothstep(-.35,.94,m+speckle*.66+relief*.63));
     }
 `;
