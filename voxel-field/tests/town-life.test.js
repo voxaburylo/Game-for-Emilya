@@ -142,8 +142,11 @@ test('На двух дневных маршрутах горожане не пр
 });
 
 test('Открытые заведения посещают через дверь. Медик меняет кабинеты, друзья после работы встречаются снаружи',()=>{
-    assert.equal(rooms.length,4);
-    for(const {o,room} of rooms){
+    assert.equal(rooms.length,7);
+    // The schedule targets the first venue of each type, not every branch.
+    const destinations=rooms.filter(({o})=>plan.layout.items.find(item=>item.s===o.s)===o);
+    assert.equal(destinations.length,4);
+    for(const {o,room} of destinations){
         let visits=0;
         for(const r of town)for(const [i,a] of r.agenda.entries()){
             if(a.where!==o.s)continue;
