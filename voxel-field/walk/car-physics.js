@@ -1,0 +1,168 @@
+'use strict';
+// Настоящая физика легковой машины (17.12.2026). Готовый движок cannon-es (MIT, vendor/),
+// его RaycastVehicle: у каждого колеса своя пружина-подвеска и своё сцепление с землёй.
+// Поэтому машина плавно разгоняется, на камне колесо подпрыгивает, кузов качается,
+// а в слишком крутую или мягкую горку колёса буксуют и машина сползает назад.
+//
+// createCarPhysics(C,{ground,collision,soft}) — C: модуль cannon-es.
+//   attach(car,wheels)   — машина из street-cars (x,z,rot,model,hw,hd), колёса из carRig
+//   step(dt,gas,turn)    — шаг; пишет car.x/z/rot/v/steer/brake/slip
+//   pose()               — {x,y,z,quaternion} начала модели (низ колёс) и положение колёс
+//   detach()
+const carMass={hatchback:1100,Hybrid:1350,suv:1900};
+function createCarPhysics(C,{ground,collision,soft=()=>0,ok=()=>true}){
+    const world=new C.World({gravity:new C.Vec3(0,-9.82,0)});
+    world.broadphase=new C.SAPBroadphase(world);
+    world.solver.iterations=10;
+    world.defaultContactMaterial.friction=.35;
+    world.defaultContactMaterial.restitution=.05;
+    let field=null,walls=[],wallKey='',wallClock=0,car=null,vehicle=null,chassis=null,info=null,last=null;
+    const tmp=new C.Vec3(),fw=new C.Vec3();
+
+    // Земля — кусок карты высот 32 × 32 м с шагом 0,5 м вокруг машины, переносится следом.
+    function makeField(x,z){
+        if(field)world.removeBody(field.body);
+        const es=.5,N=65,L=es*(N-1),x0=x-L/2,z0=z-L/2,data=[];
+        for(let i=0;i<N;i++){const row=[];for(let j=0;j<N;j++)row.push(ground(x0+i*es,z0+L-j*es));data.push(row);}
+        const body=new C.Body({mass:0});
+        body.addShape(new C.Heightfield(data,{elementSize:es}));
+        body.quaternion.setFromEuler(-Math.PI/2,0,0);
+        body.position.set(x0,0,z0+L);
+        world.addBody(body);
+        field={x,z,body,half:L/2};
+        wallKey='';
+    }
+    // Деревья, стены, дома, заборы — те же фигуры, что у жителя (collision.js).
+    // Невысокий камень — полушар в земле: на него можно наехать, колесо подпрыгнет.
+    function refreshWalls(){
+        const r=14,x=chassis?chassis.position.x:car.x,z=chassis?chassis.position.z:car.z,shapes=collision.gather(x-r,z-r,x+r,z+r);
+        const key=shapes.map(s=>s.r!==undefined?[s.x,s.z,s.r]:[s.x,s.z,s.hw,s.hd,s.rot||0]).map(a=>a.map(v=>(+v).toFixed(2)).join(',')).join(';');
+        if(key===wallKey)return;
+        wallKey=key;
+        for(const w of walls)world.removeBody(w);
+        walls=[];
+        for(const s of shapes){
+            const y=ground(s.x,s.z),b=new C.Body({mass:0});
+            if(s.rock&&s.r<.8){
+                b.addShape(new C.Sphere(s.r));
+                b.position.set(s.x,y-s.r*.55,s.z);
+            }else if(s.r!==undefined){
+                b.addShape(new C.Cylinder(s.r,s.r,4,10));
+                b.position.set(s.x,y+1.6,s.z);
+            }else{
+                b.addShape(new C.Box(new C.Vec3(s.hw,2,s.hd)));
+                b.quaternion.setFromAxisAngle(new C.Vec3(0,1,0),s.rot||0);
+                b.position.set(s.x,y+1.6,s.z);
+            }
+            world.addBody(b);walls.push(b);
+        }
+    }
+
+    function attach(c,wheels){
+        detach();
+        car=c;
+        const mass=carMass[c.model]||1200,sign=c.model==='suv'?-1:1;
+        const hub=wheels.reduce((a,w)=>a+w.hub,0)/wheels.length;
+        const radius=wheels.reduce((a,w)=>a+w.radius,0)/wheels.length;
+        // Кузов: от 25 см над землёй до ~1,35 м. Начало тела — на высоте осей колёс.
+        chassis=new C.Body({mass,linearDamping:.02,angularDamping:.25});
+        const low=.3,top=c.model==='suv'?1.6:1.35;
+        chassis.addShape(new C.Box(new C.Vec3(c.hw*.95,(top-low)/2,c.hd*.9)),new C.Vec3(0,(top+low)/2-hub,0));
+        // Центр тяжести пониже, чтобы на склоне не опрокидывалась от любого кочки.
+        const yaw=c.rot+(sign<0?Math.PI:0);
+        makeField(c.x,c.z);
+        chassis.position.set(c.x,ground(c.x,c.z)+hub+.02,c.z);
+        chassis.quaternion.setFromAxisAngle(new C.Vec3(0,1,0),yaw);
+        vehicle=new C.RaycastVehicle({chassisBody:chassis,indexRightAxis:0,indexUpAxis:1,indexForwardAxis:2});
+        const rest=.32,stiff=c.model==='suv'?28:34,sag=9.82/(4*stiff);
+        const drive=[];
+        for(const w of wheels){
+            const x=w.pivot.position.x*sign,z=w.pivot.position.z*sign;
+            const i=vehicle.addWheel({radius:w.radius||radius,directionLocal:new C.Vec3(0,-1,0),axleLocal:new C.Vec3(-1,0,0),
+                chassisConnectionPointLocal:new C.Vec3(x,w.hub-hub+rest-sag,z),suspensionRestLength:rest,
+                suspensionStiffness:stiff,dampingRelaxation:2.4,dampingCompression:3.6,maxSuspensionForce:1e6,
+                maxSuspensionTravel:.22,rollInfluence:.05,frictionSlip:1.1,isFrontWheel:w.front,
+                useCustomSlidingRotationalSpeed:true,customSlidingRotationalSpeed:-30});
+            if(c.model==='suv'||w.front)drive.push(i);
+        }
+        vehicle.addToWorld(world);
+        info={mass,sign,hub,drive,wheels,rest,sag};
+        refreshWalls();
+        last=null;
+    }
+    function detach(){
+        if(vehicle)vehicle.removeFromWorld(world);
+        vehicle=chassis=car=info=null;
+    }
+    function forward(){
+        chassis.vectorToWorldFrame(tmp.set(0,0,1),fw);
+        return fw;
+    }
+    function step(dt,gas,turn){
+        if(!vehicle)return 0;
+        const c=car,{mass,drive}=info;
+        if(Math.hypot(chassis.position.x-field.x,chassis.position.z-field.z)>7)makeField(chassis.position.x,chassis.position.z);
+        if((wallClock-=dt)<=0||!wallKey){wallClock=.5;refreshWalls();}
+        const f=forward(),v=chassis.velocity.dot(f);
+        // Руль: плавно, на скорости угол меньше.
+        const max=.55*(1-.5*Math.min(1,Math.abs(v)/14));
+        c.steer+=(turn*max-c.steer)*(1-Math.exp(-6*dt));
+        // Сцепление: мягкая земля, песок, трясина держат хуже.
+        for(const [i,w] of vehicle.wheelInfos.entries()){
+            const p=w.raycastResult.hitPointWorld,s=w.isInContact?soft(p.x,p.z):0;
+            w.frictionSlip=.68*(1-.5*s);
+            if(w.isFrontWheel)vehicle.setSteeringValue(-c.steer,i);
+        }
+        c.brake=gas*v<-.3;
+        // Мотор: тянет сильно с места, на скорости слабее (мощность ограничена).
+        // Педаль газа нажимается плавно (~0,6 с), а не рывком.
+        c.throttle=(c.throttle||0)+(gas-(c.throttle||0))*(1-Math.exp(-(gas?2.6:8)*dt));
+        if(Math.abs(c.throttle)<.02)c.throttle=0;
+        // Первая передача тянет сильно (до 0,6 g), дальше мощность ограничена.
+        const power=mass*48,pull=mass*(3+2.2*Math.max(0,1-Math.abs(v)/4))*(c.model==='suv'?1.4:1),top=gas>0?14:6;
+        let engine=0;
+        if(gas&&!c.brake){
+            engine=Math.min(pull,power/Math.max(1,Math.abs(v)));
+            if(Math.abs(v)>top&&Math.sign(v)===Math.sign(gas))engine=0;
+            engine*=c.throttle;
+        }
+        // Без газа на малой скорости — стоим на тормозе (на горке не катится).
+        const hold=!gas&&Math.abs(v)<2.5;
+        const brake=c.brake?mass*.022:hold?mass*.03:gas?0:mass*.0025;
+        for(let i=0;i<vehicle.wheelInfos.length;i++){
+            vehicle.applyEngineForce(drive.includes(i)?-engine/drive.length:0,i);
+            vehicle.setBrake(brake,i);
+        }
+        const before={x:chassis.position.x,y:chassis.position.y,z:chassis.position.z,q:chassis.quaternion.clone()};
+        world.step(1/60,dt,6);
+        // Река и край карты — дальше не пускаем.
+        const p=chassis.position,nose=forward();
+        const front={x:p.x+nose.x*c.hd*Math.sign(v||1),z:p.z+nose.z*c.hd*Math.sign(v||1)};
+        if(!ok(front.x,front.z)||!ok(p.x,p.z)){
+            p.set(before.x,before.y,before.z);chassis.quaternion.copy(before.q);
+            chassis.velocity.set(0,Math.min(0,chassis.velocity.y),0);chassis.angularVelocity.set(0,0,0);
+        }
+        // Если всё же провалилась под землю — поставить обратно на колёса.
+        if(p.y<ground(p.x,p.z)-.4){p.y=ground(p.x,p.z)+info.hub+.1;chassis.velocity.set(0,0,0);}
+        const g=forward(),moved=Math.hypot(p.x-c.x,p.z-c.z)*Math.sign(chassis.velocity.dot(g)||1);
+        c.x=p.x;c.z=p.z;
+        c.rot=Math.atan2(g.x,g.z)+(info.sign<0?Math.PI:0);
+        c.v=chassis.velocity.dot(g);
+        // Буксование: колесо крутится, а машина почти стоит или сползает.
+        let spin=0;
+        for(const w of vehicle.wheelInfos)if(w.sliding&&w.isInContact&&w.engineForce)spin=Math.max(spin,1-w.skidInfo);
+        c.slip=spin;
+        return moved;
+    }
+    // Начало модели — под кузовом, на уровне низа колёс.
+    function pose(){
+        const q=chassis.quaternion.clone();
+        if(info.sign<0)q.mult(new C.Quaternion().setFromAxisAngle(new C.Vec3(0,1,0),Math.PI),q);
+        const base=chassis.pointToWorldFrame(new C.Vec3(0,-info.hub,0));
+        return {x:base.x,y:base.y,z:base.z,q,
+            wheels:vehicle.wheelInfos.map(w=>({lift:info.rest-info.sag-w.suspensionLength,contact:w.isInContact,
+                x:w.raycastResult.hitPointWorld.x,z:w.raycastResult.hitPointWorld.z,sliding:w.sliding,spin:w.deltaRotation}))};
+    }
+    return {attach,detach,step,pose,get active(){return !!vehicle;},world};
+}
+if(typeof module!=='undefined')module.exports={createCarPhysics};

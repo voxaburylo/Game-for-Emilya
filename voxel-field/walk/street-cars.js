@@ -64,9 +64,19 @@ function carRig(T,c){
     beam.visible=false;mesh.add(beam,beam.target);
     return {wheels,door,beam,lamps};
 }
-function createStreetCars(T,{city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit,blocked,reset}){
+function createStreetCars(T,{tyres,city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit,blocked,reset}){
     let car=null,near=null,phase=0,exit=null,inside=false,lights=false,time=0,clock=0,info='',until=0;
     let panel;
+    // Настоящая физика (car-physics.js на cannon-es). Пока движок грузится — простая езда carStep.
+    let physics=null,physicsLoading=null,rutClock=0;
+    function loadPhysics(){
+        if(physics||physicsLoading||typeof createCarPhysics!=='function')return;
+        physicsLoading=import('./vendor/cannon-es.min.js').then(C=>{
+            physics=createCarPhysics(C,{ground,collision,
+                soft:(x,z)=>earth.wheelSoftness?.(x,z)||0,
+                ok:(x,z)=>Math.max(Math.abs(x),Math.abs(z))<limit-1&&ground(x,z)>=riverLevel-.04});
+        }).catch(e=>console.warn('машина: физика не загрузилась',e));
+    }
     const p=resident.position,ui=document.createElement('div');
     document.body.append(ui);
     ui.innerHTML=`<style>
@@ -119,7 +129,8 @@ function createStreetCars(T,{city,earth,resident,collision,ground,floor,riverLev
         }
         release();reset();car=c;exit=null;phase=0;until=0;
         c.rig??=carRig(T,c);
-        Object.assign(c,{driven:true,v:0,slip:0,steer:0,brake:false});
+        Object.assign(c,{driven:true,v:0,slip:0,steer:0,brake:false,throttle:0});
+        loadPhysics();if(physics)physics.attach(c,c.rig.wheels);
         document.body.classList.add('in-car');offer.hidden=true;
     };
     leave.onclick=()=>{
@@ -145,6 +156,23 @@ function createStreetCars(T,{city,earth,resident,collision,ground,floor,riverLev
         }
         return n;
     }
+    // Колея и протектор от колёс машины — те же, что у трактора (tyre-tracks.js).
+    function tracks(q,dt,gas,distance){
+        if(!tyres||!earth.wheelSoftness)return;
+        const c=car,yaw=c.rot+(c.model==='suv'?Math.PI:0),load=c.model==='suv'?.75:.55;
+        for(const [i,s] of q.wheels.entries()){
+            const id='car'+i,w=c.rig.wheels[i];
+            if(!s.contact){tyres.lift(id);continue;}
+            const side=w.pivot.position.x>0?1:-1;
+            const yawW=yaw-(w.front?c.steer:0);
+            tyres.wheel(id,s.x,s.z,yawW,.1,load,c.v<0?-1:1,side,c.v,s.sliding?c.slip:0);
+            const driven=c.model==='suv'||w.front;
+            if(driven&&s.sliding&&gas)tyres.churn(id,s.x,s.z,yawW,.1,load,side,Math.sign(gas)*c.slip*5,dt,c.v);
+        }
+        rutClock+=dt;
+        if(rutClock>.4){rutClock=0;tyres.commit();}
+        if(!distance&&!gas&&Math.abs(c.v)<.05&&rutClock===0)tyres.save();
+    }
     function update(dt){
         time+=dt;
         if(!car){
@@ -169,23 +197,45 @@ function createStreetCars(T,{city,earth,resident,collision,ground,floor,riverLev
         const height=(x,z)=>{const a=carPoint(c,x,z);return ground(a.x,a.z);};
         const grade=(height(0,1.3)-height(0,-1.3))/2.6;
         let distance=0;
-        if(go){
+        if(physics&&!physics.active&&go&&Math.abs(c.v)<.3)physics.attach(c,r.wheels);
+        const real=physics?.active;
+        if(real){
+            // Машина стоит, пока житель садится/выходит, но физика идёт (подвеска, горка).
+            distance=physics.step(dt,go?gas:0,turn);
+            if((clock+=dt)>4&&distance){save();clock=0;}
+        }else if(go){
             const steps=Math.ceil(dt/.016);
             for(let i=0;i<steps;i++)distance+=carStep(c,dt/steps,gas,turn,grade,free);
             if((clock+=dt)>4&&distance){save();clock=0;}
         }else c.v=0;
         const m=c.mesh;
-        m.position.set(c.x,ground(c.x,c.z)+.025,c.z);
-        const bank=(height(.8,0)-height(-.8,0))/1.6;
-        const roll=c.steer*c.v*.008;
-        m.rotation.set(-sign*Math.atan(grade),c.rot,sign*Math.atan(bank)+roll,'YXZ');
-        for(const w of r.wheels){
-            const {x,z}=w.pivot.position;
-            const travel=height(sign*x,sign*z)-ground(c.x,c.z)-sign*(grade*z+bank*x)-roll*x;
-            w.pivot.position.y+=(w.hub+Math.max(-.13,Math.min(.13,travel))-w.pivot.position.y)*(1-Math.exp(-18*dt));
-            w.pivot.rotation.order='YXZ';
-            w.pivot.rotation.y=w.front?-c.steer:0;
-            w.pivot.rotation.x+=sign*distance/w.radius;
+        if(real){
+            const q=physics.pose();
+            m.position.set(q.x,q.y+.02,q.z);
+            m.quaternion.set(q.q.x,q.q.y,q.q.z,q.q.w);
+            for(const [i,w] of r.wheels.entries()){
+                const s=q.wheels[i];
+                w.pivot.position.y+=(w.hub+Math.max(-.16,Math.min(.16,s.lift))-w.pivot.position.y)*(1-Math.exp(-30*dt));
+                w.pivot.rotation.order='YXZ';
+                w.pivot.rotation.y=w.front?-c.steer:0;
+                // Буксующее колесо крутится быстрее, чем едет машина.
+                const driven=c.model==='suv'||w.front;
+                w.pivot.rotation.x+=sign*(distance/w.radius+(driven&&s.sliding?Math.sign(gas)*c.slip*14*dt:0));
+            }
+            tracks(q,dt,gas,distance);
+        }else{
+            m.position.set(c.x,ground(c.x,c.z)+.025,c.z);
+            const bank=(height(.8,0)-height(-.8,0))/1.6;
+            const roll=c.steer*c.v*.008;
+            m.rotation.set(-sign*Math.atan(grade),c.rot,sign*Math.atan(bank)+roll,'YXZ');
+            for(const w of r.wheels){
+                const {x,z}=w.pivot.position;
+                const travel=height(sign*x,sign*z)-ground(c.x,c.z)-sign*(grade*z+bank*x)-roll*x;
+                w.pivot.position.y+=(w.hub+Math.max(-.13,Math.min(.13,travel))-w.pivot.position.y)*(1-Math.exp(-18*dt));
+                w.pivot.rotation.order='YXZ';
+                w.pivot.rotation.y=w.front?-c.steer:0;
+                w.pivot.rotation.x+=sign*distance/w.radius;
+            }
         }
         phase=Math.min(1,phase+dt/.92);
         r.door.rotation.y=-1.02*Math.sin(phase*Math.PI);
@@ -204,6 +254,7 @@ function createStreetCars(T,{city,earth,resident,collision,ground,floor,riverLev
         const label=time<until?info:(c.v<-.05?'R  ':'')+Math.round(Math.abs(c.v)*3.6)+' км/ч';
         if(speed.textContent!==label)speed.textContent=label;
         if(exit&&phase===1){
+            physics?.detach();tyres?.save();
             m.visible=true;r.beam.visible=false;r.lamps.forEach(l=>l.bulb.visible=false);
             c.driven=false;delete c.c;delete c.s;
             car=null;pad.hidden=dash.hidden=true;document.body.classList.remove('in-car');
@@ -226,7 +277,7 @@ function createStreetCars(T,{city,earth,resident,collision,ground,floor,riverLev
             panel.wheel.rotation.z=-car.steer*3;
         }
     }
-    return {update,view:follow,get sound(){return car&&{v:car.v,model:car.model,cab:inside};},get active(){return !!car;}};
+    return {update,view:follow,get sound(){return car&&{v:car.v,model:car.model,cab:inside};},get active(){return !!car;},get physics(){return !!physics?.active;}};
 }
 function driverPanel(T,scene){
     const group=new T.Group(),wheel=new T.Group();

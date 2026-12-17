@@ -1186,7 +1186,7 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
         for(const shape of shapes){
             if(shape.breakable&&smash)continue;
             // Низкий камень трактор переезжает: только трясёт.
-            if(shape.rock&&!trailer){if(vehicleContact(b,shape).gap<0)rockUnder=.25;continue;}
+            if(shape.rock&&shape.r<.8&&!trailer){if(vehicleContact(b,shape).gap<0)rockUnder=.25;continue;}
             const h=vehicleContact(b,shape);
             if(h.gap>=0)continue;
             const approach=vehicleContact(a,shape).gap-h.gap;
@@ -2452,7 +2452,10 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             for(const k in machines)if(garageOccupied(g,st[k],machines[k]))return true;
             return garageOccupied(g,st.trailer,P);
         },
-        get grip(){return {spin,drag,softness,lowGear};},get state(){return st;},rules:R,get box(){
+        get grip(){return {spin,drag,softness,lowGear};},
+        // Следы протектора для легковых машин (street-cars): тот же рисунок и колея.
+        tyres:trail&&{wheel:(...a)=>trail.wheel(...a),churn:(...a)=>trail.churn(...a),lift:id=>trail.lift(id),
+            commit(){if(earth.rutCommit())unsavedTracks=true;},save(){if(earth.rutCommit()||unsavedTracks){if(earth.save())unsavedTracks=false;}}},get state(){return st;},rules:R,get box(){
             const sp=springs[st.drive];
             return {x:cur.x,z:cur.z,y:sp.y,yaw:cur.yaw,len:T.len,width:T.width,pitch:sp.pitch,roll:sp.roll,
                 trailer:towing()?{...st.trailer,y:springP.y,pitch:springP.pitch,roll:springP.roll,len:P.len,width:P.width}:null};
