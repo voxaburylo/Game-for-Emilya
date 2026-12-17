@@ -47,22 +47,22 @@ function carRig(T,c){
 function createStreetCars(T,{city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit,blocked,reset}){
     let car=null,near=null,phase=0,exit=null,inside=false,lights=false,time=0,clock=0,info='',until=0;
     let panel;
-    const p=resident.position,held=new Set(),ui=document.createElement('div');
+    const p=resident.position,ui=document.createElement('div');
     document.body.append(ui);
     ui.innerHTML=`<style>
     #autoOffer,#autoDash{position:fixed;z-index:90;left:50%;transform:translateX(-50%);bottom:calc(105px + env(safe-area-inset-bottom));white-space:nowrap}
     #autoDash{bottom:calc(14px + env(safe-area-inset-bottom));width:min(96vw,680px);pointer-events:none;color:white;text-align:center}
     #autoDash button,#autoOffer{font:bold 15px system-ui;touch-action:none;background:#174733f2;color:white;border:1px solid #fff8;border-radius:17px;padding:12px;pointer-events:auto;user-select:none}
-    #autoDash section{display:flex;justify-content:space-between;margin-top:12px}
-    #autoDash section button{font-size:23px;min-width:min(20vw,76px);min-height:62px}
+    #autoDash output{position:absolute;bottom:calc(72px + var(--drive-size));left:12px}
+    #car-drive{z-index:90}
     #autoDash button:active{background:#b36b21}
     #autoDash output{display:inline-block;background:#14271ddb;border-radius:12px;padding:7px 13px;margin:4px;font:bold 14px system-ui}
     body.in-car :is(#pad,#goals-toggle,#hero-toggle,#life-menu,#design,#town-open,#world-atlas,#center,#next-actions,#land-act,#hint,#gardening){display:none!important}
-    </style><button hidden id="autoOffer"></button><div hidden id="autoDash"><output></output><br>
+    </style><button hidden id="autoOffer"></button><div hidden id="autoDash"><output></output>
     <button>Фары</button> <button>Салон</button> <button>Выйти</button>
-    <section><button aria-label="Влево">‹</button><button aria-label="Вправо">›</button><button aria-label="Тормоз и задний ход">↓</button><button aria-label="Газ">↑</button></section></div>`;
+</div>`;
     const offer=ui.querySelector('#autoOffer'),dash=ui.querySelector('#autoDash'),speed=dash.querySelector('output');
-    const [lamp,view,leave,...controls]=dash.querySelectorAll('button');
+    const [lamp,view,leave]=dash.querySelectorAll('button');
     const note=t=>{info=t;until=time+2;};
     const owned=c=>earth.family.cars?.[c.key];
     const pose=c=>({x:c.x,z:c.z,rot:c.rot});
@@ -74,11 +74,13 @@ function createStreetCars(T,{city,earth,resident,collision,ground,floor,riverLev
     function toggle(){inside=!inside;view.textContent=inside?'Снаружи':'Салон';}
     view.onclick=toggle;
     lamp.onclick=()=>{lights=!lights;lamp.textContent=lights?'Фары ✓':'Фары';};
-    controls.forEach((b,i)=>{
-        b.onpointerdown=e=>{e.preventDefault();b.setPointerCapture(e.pointerId);held.add(i);};
-        b.onlostpointercapture=b.onpointercancel=b.onpointerup=()=>held.delete(i);
-    });
-    window.addEventListener('blur',()=>held.clear());
+    const pad=document.getElementById('tractor-drive').cloneNode(true);
+    pad.id='car-drive';
+    pad.querySelector('.horn').remove();
+    document.body.append(pad);
+    const pedals={},rim=pad.querySelector('.rim');
+    const release=bindDrivePad(pad,pedals,()=>!car||!!exit||blocked());
+    window.addEventListener('blur',release);
     window.addEventListener('pagehide',save);
     window.addEventListener('keydown',e=>{
         if(!car||e.repeat||blocked())return;
@@ -95,7 +97,7 @@ function createStreetCars(T,{city,earth,resident,collision,ground,floor,riverLev
             earth.family.cars??={};earth.family.cars[c.key]=pose(c);
             if(!earth.pay(price)){delete earth.family.cars[c.key];return note('Покупка не сохранена');}
         }
-        reset();car=c;exit=null;phase=0;until=0;
+        release();reset();car=c;exit=null;phase=0;until=0;
         c.rig??=carRig(T,c);
         Object.assign(c,{driven:true,v:0,slip:0,steer:0,brake:false});
         document.body.classList.add('in-car');offer.hidden=true;
@@ -106,7 +108,7 @@ function createStreetCars(T,{city,earth,resident,collision,ground,floor,riverLev
         for(const side of [1,-1])for(const z of [0,-.7,.7]){
             const q=carPoint(car,side*(car.hw+.36),z);
             if(ground(q.x,q.z)>riverLevel&&collision.free(q.x,q.z,.28)){
-                exit=q;phase=0;car.v=0;held.clear();save();reset();return;
+                exit=q;phase=0;car.v=0;release();save();reset();return;
             }
         }
         note('Нет места для выхода');
@@ -136,10 +138,10 @@ function createStreetCars(T,{city,earth,resident,collision,ground,floor,riverLev
             return;
         }
         const c=car,r=c.rig,sign=c.model==='suv'?-1:1;
-        const key=(i,a,b)=>Number(held.has(i)||keys.has(a)||keys.has(b));
+        const key=(a,b)=>keys.has(a)||keys.has(b);
         const go=phase===1&&!blocked()&&!exit;
-        const turn=go?key(1,'KeyD','ArrowRight')-key(0,'KeyA','ArrowLeft'):0;
-        const gas=go?key(3,'KeyW','ArrowUp')-key(2,'KeyS','ArrowDown'):0;
+        const turn=go?pedals.steer||Number(key('KeyD','ArrowRight'))-Number(key('KeyA','ArrowLeft')):0;
+        const gas=go?Number(pedals.gas||key('KeyW','ArrowUp'))-Number(pedals.reverse||key('KeyS','ArrowDown')):0;
         const height=(x,z)=>{const a=carPoint(c,x,z);return ground(a.x,a.z);};
         const grade=(height(0,1.3)-height(0,-1.3))/2.6;
         let distance=0;
@@ -173,13 +175,14 @@ function createStreetCars(T,{city,earth,resident,collision,ground,floor,riverLev
             bulb.visible=blink||lights||end<0&&c.brake;
             bulb.material.color.setHex(blink?0xff9900:end>0?0xfff6d2:c.brake?0xff1710:0x801008);
         }
-        dash.hidden=false;
+        pad.hidden=dash.hidden=false;
+        rim.style.transform='rotate('+(c.steer*180)+'deg)';
         const label=time<until?info:(c.v<-.05?'R  ':'')+Math.round(Math.abs(c.v)*3.6)+' км/ч';
         if(speed.textContent!==label)speed.textContent=label;
         if(exit&&phase===1){
             m.visible=true;r.beam.visible=false;r.lamps.forEach(l=>l.bulb.visible=false);
             c.driven=false;delete c.c;delete c.s;
-            car=null;dash.hidden=true;document.body.classList.remove('in-car');
+            car=null;pad.hidden=dash.hidden=true;document.body.classList.remove('in-car');
             resident.visible=true;reset();p.set(exit.x,floor(exit.x,exit.z),exit.z);
             exit=null;inside=false;view.textContent='Салон';
         }
