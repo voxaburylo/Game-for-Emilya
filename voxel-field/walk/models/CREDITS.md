@@ -141,3 +141,8 @@ The plank, flagstone and brick paths (`path-planks.webp`, `path-flagstone.webp`,
 
 - Новые отделки 17.12.2026 (`decor/`, Poly Haven, CC0): plastered_wall_04, plastered_wall_02, white_stucco_02, quatrefoil_jacquard_fabric, large_red_bricks, yellow_brick, brick_wall_003, brown_brick_02, sandstone_blocks_08, medieval_blocks_03, brown_planks_07, brown_planks_03, floor_tiles_04, rectangular_facade_tiles, wood_floor, wooden_floor_01, plank_flooring_04, old_wooden_floor_03, diagonal_parquet, floor_tiles_08, patio_tiles, tiled_floor_001, checkered_pavement_tiles, square_floor, granite_tile_03, poly_wool_herringbone — https://polyhaven.com/a/<имя>.
 - Рельеф (`decor/relief/`): карты нормалей nor_gl тех же текстур Poly Haven (CC0). Для картинок не из Poly Haven (honey_laminate, rustic_boards, foundation-*, laminate-*) и рисованных обоев рельеф посчитан из яркости самой картинки.
+
+# Украинский город (17.12.2026)
+
+- `city/ua/aircon.glb`, `city/ua/chair.glb`, `city/ua/chalkboard.glb`: Poly Haven models `exterior_aircon_unit`, `plastic_monobloc_chair_01`, `standing_chalkboard_01` (CC0), simplified, textures 256–512 px WebP — https://polyhaven.com/a/<имя>.
+- The parcel locker, bus shelter, coffee kiosk, waste containers, flags, gas pipes, dishes and address plates are original game geometry (`city-ukraine.js`).

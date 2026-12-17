@@ -229,6 +229,8 @@ const cityPlan=(()=>{
         police:{label:'Полиция',name:'Полиция',wall:'white_plaster_02',wallSize:2,trim:0x2c3e66,sign:0x1f4e8c,big:true,beacon:0x2f7bff,w:12,d:9,h:7.2},
         fire:{label:'Пожарная часть',name:'Пожарная часть',wall:'brick_wall_001',wallSize:2,trim:0xf2efe8,sign:0xb3261e,big:true,garage:true,tower:true,w:17,d:11,h:7.6},
         school:{label:'Школа',name:'Школа',wall:'beige_wall_001',wallSize:2,trim:0xffffff,sign:0x3a6b35,big:true,w:18,d:11,h:7.6},
+        // A post office pavilion: white walls, a red band and a glass front.
+        post:{label:'Нова пошта',name:'Нова пошта',wall:'white_plaster_02',wallSize:2,trim:0xc8202a,sign:0xc8202a,vitrine:true,w:8,d:5,h:4.3},
         house:{label:'Жилой дом',name:'',wall:'white_plaster_02',wallSize:2,trim:0x6d5a48,sign:null,w:9,d:8,h:7},
     };
     const walls=['painted_brick','yellow_plaster','brick_wall_001','castle_brick_02_white','white_stucco','beige_wall_001','white_plaster_02','blue_plaster_wall','patterned_plaster_wall'];
@@ -353,7 +355,38 @@ const cityPlan=(()=>{
         const keepOut=[[21,38,10,15],[21,34,0,5]];
         return extendTown({v:1,plants,items:items.filter(o=>o.t!=='lamp'||!keepOut.some(([x0,x1,z0,z1])=>o.x>x0&&o.x<x1&&o.z>z0&&o.z<z1))});
     }
-    const kinds=['lamp','bench','bin','planter','table','crossing','fountain','board','building','area','road','model','sign'];
+    // What makes the centre look like a Ukrainian town: the post office with its parcel lockers,
+    // a bus stop, a coffee kiosk, green waste containers, the flag and a few more road signs.
+    function ukraineStreet(l){
+        const add=o=>l.items.push({id:'ua-'+l.items.length.toString(36),r:0,...o});
+        const S=street;
+        // The post office behind the police station, its door to the lane to the north quarter.
+        add({t:'building',s:'post',name:'Нова пошта',x:29.5,z:-11.1,r:Math.PI,w:8,d:4.6,h:4.3});
+        add({t:'area',k:'pavers',x:29.5,z:-13.9,w:8,d:1.2});
+        add({t:'locker',x:35.2,z:-11.6,r:Math.PI});
+        // A second parcel locker by the office, on the pavement of the main street.
+        add({t:'locker',x:44.7,z:12.75,r:Math.PI});
+        // The bus stop on the south pavement near the crossing, the sign at the kerb.
+        add({t:'busstop',x:56.6,z:13.25,r:Math.PI});
+        add({t:'sign',k:'bus',x:54.4,z:11.2,r:Math.PI/2});
+        // A coffee kiosk in the gap between the fire station and the office, a menu board in front.
+        add({t:'kiosk',x:40.5,z:15.2,r:Math.PI});
+        add({t:'chalkboard',x:39.2,z:13.1,r:Math.PI+.3});
+        add({t:'chair',x:41.8,z:13.4,r:Math.PI-.4});
+        // Waste containers on their own asphalt pad behind the shop.
+        add({t:'area',k:'asphalt',x:46.2,z:-11.3,w:4.4,d:2.2});
+        add({t:'container',x:45.2,z:-11.3,r:Math.PI});add({t:'container',x:46.9,z:-11.3,r:Math.PI+.12});
+        add({t:'bin',x:48.6,z:-11.1});
+        // The flag of Ukraine at the head of the square, behind the fountain.
+        add({t:'flagpole',x:center.x,z:-12.9});
+        // Road signs: the speed limit at the town gate and «children» by the school.
+        add({t:'sign',k:'speed40',x:S.x0-.6,z:S.z+S.half+.9,r:Math.PI/2});
+        add({t:'sign',k:'children',x:88.6,z:3.1,r:-Math.PI/2});
+        add({t:'sign',k:'parking',x:S.x0+6,z:S.z-S.half-.9,r:-Math.PI/2});
+        return l;
+    }
+    const kinds=['lamp','bench','bin','planter','table','crossing','fountain','board','building','area','road','model','sign',
+        'locker','busstop','kiosk','container','flagpole','chair','chalkboard'];
     // Road signs (drawn like the real European ones on a grey post).
     const signKinds={stop:'Стоп',giveway:'Уступи дорогу',main:'Главная дорога',noentry:'Въезд запрещён',speed20:'Ограничение 20',speed40:'Ограничение 40',
         crossing:'Пешеходный переход',children:'Осторожно, дети',parking:'Парковка',bus:'Остановка автобуса',oneway:'Одностороннее движение',noparking:'Стоянка запрещена'};
@@ -479,7 +512,7 @@ const cityPlan=(()=>{
             }
             return reserved(o.x,o.z);
         })||l.plants.some(([,x,z])=>reserved(x,z)))return l;
-        return oldTown(l);
+        return ukraineStreet(oldTown(l));
     }
     function setLayout(l){
         layout=extendTown(sanitize(l));revision++;
@@ -1052,7 +1085,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 const gate=new THREE.Mesh(new THREE.PlaneGeometry(gw,gh),lambert({map:shutterTexture()}));gate.position.set(x,gh/2+.1,fz+.03);g.add(gate);
                 tm.box(gw+.36,.28,.3,x,gh+.24,fz+.1);tm.box(.18,gh,.3,x-gw/2-.09,gh/2+.1,fz+.1);tm.box(.18,gh,.3,x+gw/2+.09,gh/2+.1,fz+.1);
                 tm.box(gw,.05,.9,x,.03,fz+.45);}
-        }else if(big||!b.awning){
+        }else if((big||!b.awning)&&!b.vitrine){
             frame(doorW,doorH,0,doorH/2+.1,fz+.05);
             for(const s of [-1,1])for(let k=1;k<=Math.floor((w/2-1.6)/2.2);k++){const x=s*(1.2+k*2.1);glassBox(1.2,1.5,x,1.55,fz+.02);frame(1.2,1.5,x,1.55,fz+.05);}
         }else{
@@ -1331,6 +1364,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         },extra:()=>[detailPart(details.terrace)],solid:{hw:.46,hd:.84,rot:true}},
         crossing:{stand:()=>{const m=merger();for(let k=-3;k<=3;k++)m.box(.5,.02,6.1,k*.9,.03,0);return [geoParts(m,mat.paint)];},y:'ground+'},
     };
+    // Ukrainian street furniture and wall details (city-ukraine.js).
+    const ukraine=typeof createCityUkraine==='function'?createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P}):null;
+    if(ukraine)Object.assign(smallKinds,ukraine.streetKinds);
     const modelCache=new Map();
     function loadModel(kind){
         const K=smallKinds[kind];
@@ -1517,6 +1553,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         });
         const lanterns=[];for(const o of items)if(o.t==='building')lanterns.push(...built.get(o.id).lanterns);
         const groups={lamp:[],bench:[],bin:[],planter:[],table:[],crossing:[]};
+        if(ukraine)for(const k of Object.keys(ukraine.streetKinds))groups[k]=[];
         for(const o of items)if(groups[o.t])groups[o.t].push(o);
         for(const kind of Object.keys(groups)){
             const sig=JSON.stringify(groups[kind])+areasSig+roadsSig;
@@ -1525,12 +1562,13 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const lsig=JSON.stringify(lanterns);
         if(smallSig.lantern!==lsig){smallSig.lantern=lsig;buildSmall('lantern',lanterns);}
         boards=items.filter(o=>o.t==='board');
+        ukraine?.apply(items);
         buildPlants(layout.plants||[]);
         // Solid things for collision.js.
         obstacles=[];
         for(const o of items){
             const K=smallKinds[o.t];
-            if(K?.solid){const s=K.solid;obstacles.push(s.r?{x:o.x,z:o.z,r:s.r}:{x:o.x,z:o.z,hw:s.hw,hd:s.hd,rot:o.r});}
+            if(K?.solid){const s=K.solid,[ox,oz]=s.dz?P.rot(0,s.dz,o.r||0):[0,0];obstacles.push(s.r?{x:o.x,z:o.z,r:s.r}:{x:o.x+ox,z:o.z+oz,hw:s.hw,hd:s.hd,rot:o.r});}
             else if(o.t==='building'&&built.get(o.id).door?.room)obstacles.push(...built.get(o.id).door.room.plan.obstacles);
             else if(o.t==='building')obstacles.push({x:o.x,z:o.z,hw:o.w/2+.06,hd:o.d/2+.06,rot:o.r,id:o.id});
             else if(o.t==='model'){const M=P.models.get(o.m);if(M.solid)obstacles.push({x:o.x,z:o.z,hw:M.w/2*.92,hd:M.d/2*.92,rot:o.r,id:o.id});}
@@ -1701,7 +1739,8 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         police:['🚓','Дежурный полицейский за стойкой улыбается: «Здравствуй! Если потерялся питомец или нужна помощь — звони 102».'],
         fire:['🚒','Блестящие красные машины, шлемы и рукава на стене. Пожарные всегда наготове. Телефон пожарных — 101.'],
         school:['🎒','Светлые классы и доска с мелом. Скоро здесь можно будет учиться.'],
-        house:['🏠','Подъезд жилого дома. Здесь живут горожане.']};
+        house:['🏠','Подъезд жилого дома. Здесь живут горожане.'],
+        post:['📦','Отделение почты: окошки, весы и полки с посылками. Здесь можно получить и отправить посылку.']};
     let visit=null,goal=null,doorNear=null;
     const ease=t=>t<.5?2*t*t:1-2*(1-t)*(1-t);
     const spotAt=(d,k)=>({x:d.x+d.ox*k,z:d.z+d.oz*k});
