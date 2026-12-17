@@ -2,14 +2,14 @@
 
 // Вдали от героя остаются расписание и координаты. Загружаем модели
 // по одной, только когда игрок подходит к жителю.
-function createTownLife(THREE,{scene,city,collision,player,mobile,shadow,map,makeProp,prepare}){
+function createTownLife(THREE,{scene,city,collision,player,playerHeight,mobile,shadow,map,makeProp,prepare}){
     const store={getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v)};
     const now=TownLife.clock(store),notes=TownStories.notebook(store);
     const journal=TownArt.journal(store);
     let studio,apples;
     const surface=(x,z)=>globalThis.fishingPiers?.deckAt(x,z)??city.floorAt(x,z)??city.surface(x,z);
     let revision=-1,town,states,total,loading=false,check=0,active=[],rod,rain;
-    const eye=new THREE.Vector3();
+    const eye=new THREE.Vector3(),playerEyes=playerHeight?playerHeight*.91:1.48;
     const company=[],doors=[],up=new THREE.Vector3(0,1,0),hand=new THREE.Vector3(),along=new THREE.Vector3(),pole=new THREE.Vector3();
     function read(){
         total=now();
@@ -112,6 +112,8 @@ function createTownLife(THREE,{scene,city,collision,player,mobile,shadow,map,mak
         loading=true;
         loadForestActor('resident',r.i===6?1.4:PersonLook.BASES[look.base],look.base,look).then(actor=>{
             const body=actor.body;
+            // Измеряем подошвы в исходной стойке до скрытия модели и подготовки GPU.
+            slot.gait=createResidentGait(actor,{support:surface});
             body.name='citizen-'+i;body.visible=false;scene.add(body);shadow(body);
             slot.free=(x,z)=>collision.free(x,z,.31)&&!active.some(a=>{
                 const other=company[a.i]?.actor?.body;
@@ -223,6 +225,7 @@ function createTownLife(THREE,{scene,city,collision,player,mobile,shadow,map,mak
             }else if(!paused)slot.pass=null;
             slot.stamp=stamp-slot.delay;
             slot.sample=s;
+            const wasVisible=body.visible;
             body.visible=!s.indoors;
             if(!body.visible)continue;
             let room;
@@ -233,8 +236,8 @@ function createTownLife(THREE,{scene,city,collision,player,mobile,shadow,map,mak
             const sheltered=!!room;
             const working=room?.item.s===r.work&&s.minute<r.end;
             slot.uniform(working?(i===0?'doctor':i===2?'cook':''):'');
-            const first=!slot.placed||Math.hypot(body.position.x-s.x,body.position.z-s.z)>2;
-            slot.placed=true;
+            const moved=Math.hypot(body.position.x-s.x,body.position.z-s.z);
+            const first=!wasVisible||moved>2;
             body.position.set(s.x,surface(s.x,s.z),s.z);
             const peer=company[r.friend],together=!held&&s.meeting&&peer?.actor?.body.visible&&
                 peer.sample?.meeting&&peer.target!==talking&&body.position.distanceToSquared(peer.actor.body.position)<5;
@@ -252,8 +255,10 @@ function createTownLife(THREE,{scene,city,collision,player,mobile,shadow,map,mak
             const yaw=held||greeting?Math.atan2(s.x-player.position.x,s.z-player.position.z):
                 watchingDog&&dog?Math.atan2(s.x-dog.position.x,s.z-dog.position.z):
                 showing?Math.sign(s.yaw)*1.89:s.yaw;
-            const turn=yaw-body.rotation.y;
-            body.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(first?1:1-Math.exp(-dt*10));
+            // Дать опорной ноге время разгрузиться при повороте к собеседнику.
+            const turn=yaw-body.rotation.y,angle=Math.atan2(Math.sin(turn),Math.cos(turn));
+            const limit=s.walk&&!paused&&!s.waiting?8:5;
+            body.rotation.y+=first?angle:THREE.MathUtils.clamp(angle*(1-Math.exp(-dt*10)),-limit*dt,limit*dt);
             const fish=!held&&!s.walk&&s.at.anim==='fish';
             if(fish){
                 if(!rod){rod=fishingRod();scene.add(rod);}
@@ -276,7 +281,7 @@ function createTownLife(THREE,{scene,city,collision,player,mobile,shadow,map,mak
             if(together){
                 focus=eye.copy(peer.actor.body.position);eye.y+=peer.actor.height*(peer.sample.showing ? .68 : .91);
             }else if(held||greeting||s.waiting){
-                focus=eye.copy(player.position);eye.y+=1.48;
+                focus=eye.copy(player.position);eye.y+=playerEyes;
             }else if(watchingDog&&dog){
                 focus=eye.copy(dog.position);eye.y+=.48;
             }else if(lesson){
@@ -297,7 +302,16 @@ function createTownLife(THREE,{scene,city,collision,player,mobile,shadow,map,mak
             }else slot.beat=null;
             const stepping=!paused&&s.handoff>0&&s.handoff<.625;
             const anim=held||s.waiting?'idle':s.walk||stepping?'walk':activity;
-            actor.play(anim,stepping?11:anim==='walk'?24*r.speed/1.4:24,slot.elapsed);
+            // Темп зависит от пройденного пути, включая обход и наверстывание
+            // паузы. Вдали и при передаче корзины с шагом назад оставляем клипы.
+            const near=d<(mobile?6:10)+(slot.grounded?1.5:0);
+            const ground=near&&!s.handoff&&(anim==='idle'||anim==='walk');
+            if(slot.grounded&&(first||!ground))slot.gait.reset();
+            if(ground){
+                const pace=anim==='walk'?(first||!dt?r.speed:moved/dt):0;
+                slot.gait.update(dt,pace);
+            }else actor.play(anim,stepping?11:anim==='walk'?24*r.speed/1.4:24,slot.elapsed);
+            slot.grounded=ground;
             slot.elapsed=0;
             if(painting||showing){
                 studio??=townStudio(THREE,scene);
