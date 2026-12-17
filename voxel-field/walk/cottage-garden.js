@@ -1108,6 +1108,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         // Floors take a paint tint through vertex colours; decor floors load their picture on first use.
         const material=new THREE.MeshLambertMaterial({map:texture,vertexColors:Object.hasOwn(floorMaterials,layer)});
         if(decorId)material.userData.decorFloor=decorId;
+        // relief (17.12.2026): bricks, stone and laminate get a normal map; marble stays smooth
+        else if(texture&&!layer.startsWith('marble'))material.normalMap=decorReliefFile(THREE,Object.hasOwn(floorMaterials,layer)?layer:'foundation-'+layer);
         light?.applyTerrain(material);
         const mesh=new THREE.Mesh(new THREE.BufferGeometry(),material);
         mesh.name='foundation-'+layer;mesh.visible=false;scene.add(mesh);
@@ -1122,7 +1124,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     function coverMesh(id){
         const key='cover:'+id;
         if(!wallMeshes.has(key)){
-            const material=new THREE.MeshLambertMaterial({map:decorTexture(THREE,id,'wall'),vertexColors:true});
+            const material=new THREE.MeshLambertMaterial({map:decorTexture(THREE,id,'wall'),normalMap:decorRelief(THREE,id,'wall'),vertexColors:true});
             light?.applyTerrain(material);
             const mesh=new THREE.Mesh(new THREE.BufferGeometry(),material);mesh.name='wall-'+key;mesh.visible=false;scene.add(mesh);
             mesh.userData.sections=[];mesh.userData.faces=[];wallMeshes.set(key,mesh);
@@ -1561,7 +1563,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             mesh.geometry.dispose();mesh.geometry=foundation[foundationLayers[i]].finish();
             const material=Array.isArray(mesh.material)?mesh.material[0]:mesh.material;
             const lazy=material.userData.decorFloor;
-            if(lazy&&!material.map&&mesh.geometry.index?.count){material.map=decorTexture(THREE,lazy,'floor');material.needsUpdate=true;}
+            if(lazy&&!material.map&&mesh.geometry.index?.count){material.map=decorTexture(THREE,lazy,'floor');material.normalMap=decorRelief(THREE,lazy,'floor');material.needsUpdate=true;}
             syncFade(mesh);
             mesh.visible=mesh.geometry.index.count>0;
         });
