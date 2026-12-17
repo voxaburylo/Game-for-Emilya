@@ -10,3 +10,13 @@ river-loop.mp3, wind-loop.mp3
   Audio/Sounds/Ambient/River.wav and Wind.wav. Made into seamless loops (crossfade), levelled, mono mp3.
 
 Copies were taken from github.com/series-ai/jam-ready-assets, which keeps each pack's original License.txt.
+
+shower.mp3, bird.mp3, duck.mp3, wings.mp3, wings2.mp3
+  Ninja Adventure by Pixel-boy and AAA, CC0 1.0. Rain2.wav (Ambient) and Bird.wav,
+  Duck.wav, Wings.wav, Wings2.wav (Creature). Filtered, levelled, converted to mono;
+  rain crossfaded for looping. Source:
+  https://github.com/series-ai/jam-ready-assets/tree/main/ninja-adventure/2D/top-down-rpg/Audio/Sounds
+
+avenue.mp3, motor.mp3, bell.mp3, cups.mp3, latch.mp3, spray.mp3
+  Original procedural sound effects for this game (filtered noise, harmonics,
+  resonant decays and envelopes). No third-party samples.

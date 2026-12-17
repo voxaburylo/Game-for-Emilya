@@ -337,5 +337,5 @@ function createTownLife(THREE,{scene,city,collision,player,playerHeight,mobile,s
             }
         }
     }
-    return {update,targets:()=>company.filter(c=>c?.actor?.body.visible).map(c=>c.target)};
+    return {update,get rainVisible(){return !!rain?.visible;},get minute(){return now()%TownLife.day;},targets:()=>company.filter(c=>c?.actor?.body.visible).map(c=>c.target)};
 }
