@@ -141,3 +141,10 @@ The plank, flagstone and brick paths (`path-planks.webp`, `path-flagstone.webp`,
 
 - Новые отделки 17.12.2026 (`decor/`, Poly Haven, CC0): plastered_wall_04, plastered_wall_02, white_stucco_02, quatrefoil_jacquard_fabric, large_red_bricks, yellow_brick, brick_wall_003, brown_brick_02, sandstone_blocks_08, medieval_blocks_03, brown_planks_07, brown_planks_03, floor_tiles_04, rectangular_facade_tiles, wood_floor, wooden_floor_01, plank_flooring_04, old_wooden_floor_03, diagonal_parquet, floor_tiles_08, patio_tiles, tiled_floor_001, checkered_pavement_tiles, square_floor, granite_tile_03, poly_wool_herringbone — https://polyhaven.com/a/<имя>.
 - Рельеф (`decor/relief/`): карты нормалей nor_gl тех же текстур Poly Haven (CC0). Для картинок не из Poly Haven (honey_laminate, rustic_boards, foundation-*, laminate-*) и рисованных обоев рельеф посчитан из яркости самой картинки.
+
+## Кисти рельефа (режим разработчика)
+
+Кисти «Гора», «Яма», «Ровнять», «Сгладить» (city-editor.js) повторяют приёмы инструмента
+лепки TerraBrush — https://github.com/spimort/TerraBrush, © 2023 spimort, лицензия MIT
+(src/editor_tools/sculpt_tool.cpp): мягкая круглая кисть, сглаживание к среднему четырёх
+соседей, пересчёт деревьев и травы в конце мазка.
