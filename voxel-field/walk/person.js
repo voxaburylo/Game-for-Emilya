@@ -2,6 +2,7 @@
 // Grid cell as one number instead of an 'x,y,z' string: same cells, several times
 // faster (fitting clothes on a new resident froze tablets for a moment).
 const personCellKey=(x,y,z)=>((x+1024)*2048+(y+1024))*2048+(z+1024);
+const personFitCache=new Map();
 // Настраиваемый житель: формы тела и лица (цели MakeHuman, CC0), тон кожи,
 // цвет волос и макияж в одном материале, причёски и одежда из гардероба игры.
 const Person=(()=>{
@@ -415,13 +416,26 @@ bool covers(vec3 p,vec4 g){
             // the big steps, so a new resident does not freeze the game for half a second.
             const breathe=()=>typeof setTimeout==='function'?new Promise(r=>setTimeout(r,0)):Promise.resolve();
             await breathe();
-            const B=baseFit,near=nearestIndex(B);
-            await breathe();
-            const hide=new Map();for(const m of [skin,...dressPieces])hide.set(m,new Float32Array(m.geometry.attributes.position.count));
+            // Which body vertex lies under each point is the same for every resident built
+            // from this base body: work it out once and reuse it (the slowest part of
+            // dressing a townsperson). Checked against the actual vertex positions.
+            const B=baseFit,pieces=dressPieces.concat([skin]);
+            const sig=id+'|'+pieces.map(m=>{const a=m.geometry.attributes.position.array;let t=0;for(let n=0;n<a.length;n++)t+=a[n]*(1+n%7);return a.length+':'+t;}).join('|');
+            let fit=personFitCache.get(sig);
+            if(!fit){
+                const found=nearestIndex(B);
+                await breathe();
             // какой вершине базового тела соответствует каждая вершина кожи жителя
             const bodyGrid=(()=>{const cell=.03,g=new Map();for(let i=0;i<13380;i++){const k=personCellKey(Math.floor(B[i*3]/cell),Math.floor(B[i*3+1]/cell),Math.floor(B[i*3+2]/cell));if(!g.has(k))g.set(k,[]);g.get(k).push(i);}
                 return (x,y,z)=>{let bd=Infinity,bi=-1;for(let r=0;r<3&&bi<0;r++)for(let a=-1-r;a<=1+r;a++)for(let b=-1-r;b<=1+r;b++)for(let c=-1-r;c<=1+r;c++){const s=g.get(personCellKey(Math.floor(x/cell)+a,Math.floor(y/cell)+b,Math.floor(z/cell)+c));if(!s)continue;for(const i of s){const d=(B[i*3]-x)**2+(B[i*3+1]-y)**2+(B[i*3+2]-z)**2;if(d<bd){bd=d;bi=i;}}}return bi;};})();
-            const bodyBase=new Map();for(const m of hide.keys()){const q=m.geometry.attributes.position,a=new Int32Array(q.count);for(let i=0;i<q.count;i++)a[i]=bodyGrid(q.getX(i),q.getY(i),q.getZ(i));bodyBase.set(m,a);}
+                const base=[skin,...dressPieces].map(m=>{const q=m.geometry.attributes.position,a=new Int32Array(q.count);for(let n=0;n<q.count;n++)a[n]=bodyGrid(q.getX(n),q.getY(n),q.getZ(n));return a;});
+                fit={near:found.map(p=>p&&[pieces.indexOf(p[0]),p[1]]),base};
+                if(personFitCache.size>8)personFitCache.clear();
+                personFitCache.set(sig,fit);
+            }
+            const near=fit.near.map(p=>p&&[pieces[p[0]],p[1]]);
+            const hide=new Map();for(const m of [skin,...dressPieces])hide.set(m,new Float32Array(m.geometry.attributes.position.count));
+            const bodyBase=new Map();[skin,...dressPieces].forEach((m,n)=>bodyBase.set(m,fit.base[n]));
             await breathe();
             for(const slug of slugs){
                 const G=await mhGarment(slug),{J,refs,w,rv,uv,tris,del}=G,n=J.n;

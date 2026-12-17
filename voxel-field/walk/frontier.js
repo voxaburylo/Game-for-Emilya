@@ -46,8 +46,25 @@ function createFrontier(world){
     }
     const summits=[[-42,72,43],[-59,92,47],[32,79,45],[46,105,55],[-37,130,56],[57,47,31],[-85,-82,52],[84,-57,49],[-73,43,38]];
     let lastX,lastZ,peaks=[];
+    // Far from the home valley a vertex height depends only on its position and the
+    // town plan, yet the ground, grass and trees ask for the same metre vertices
+    // again and again (a big share of a tablet's work when walking). Remember them.
+    const vertexMemo=new Map();let memoPlan=-1;
     function heightVertex(x,z){
         if(home(x,z))return .5+.5*world.heights[Math.round(z-north)*world.width+Math.round(x-west)];
+        const plan=typeof cityPlan==='undefined'?0:cityPlan.revision;
+        if(plan!==memoPlan||vertexMemo.size>150000){vertexMemo.clear();memoPlan=plan;}
+        // Only half-metre vertices of the streamed ground, and only beyond the rim
+        // blend (15 m), where the valley's editable heights play no part.
+        const memo=x-Math.floor(x)===.5&&z-Math.floor(z)===.5&&
+            Math.hypot(x-Math.max(vw,Math.min(ve,x)),z-Math.max(vn,Math.min(vs,z)))>=15;
+        const mk=memo?(z+4096.5)*16384+x+4096.5:0;
+        if(memo){const v=vertexMemo.get(mk);if(v!==undefined)return v;}
+        const y=shapedVertex(x,z);
+        if(memo)vertexMemo.set(mk,y);
+        return y;
+    }
+    function shapedVertex(x,z){
         const cx=Math.floor(x/86),cz=Math.floor(z/86);
         if(cx!==lastX||cz!==lastZ){
             lastX=cx;lastZ=cz;peaks=[];
