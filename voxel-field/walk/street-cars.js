@@ -1,0 +1,224 @@
+// Vehicle heading uses local +Z. The SUV was exported facing -Z.
+const streetSpecs={hatchback:['Хэтчбек',220],Hybrid:['Prius',360],suv:['Внедорожник',490]};
+function carPoint(c,x,z,yaw=c.rot+(c.model==='suv'?Math.PI:0)){
+    return {x:c.x+x*Math.cos(yaw)+z*Math.sin(yaw),z:c.z-x*Math.sin(yaw)+z*Math.cos(yaw)};
+}
+function carStep(c,dt,gas,turn,grade,free){
+    const old=c.v;
+    c.steer+=(turn*.52-c.steer)*(1-Math.exp(-7*dt));
+    c.brake=gas*old<0;
+    const drive=c.brake?10:gas<0?3:5;
+    const v=old+(gas*drive-grade*5-old*.12)*dt;
+    c.v=c.brake&&old*v<=0?0:Math.sign(v)*Math.max(0,Math.min(v<0?4:14,Math.abs(v))-dt*(gas?.25:2.5));
+    const distance=c.v*dt,rot=c.rot-distance*Math.tan(c.steer)/(c.hd*1.32);
+    c.slip+=((Math.max(0,Math.abs(c.v)-7)*c.steer*.09)-c.slip)*(1-Math.exp(-4*dt));
+    const next={...c,rot,...carPoint(c,0,distance,rot+c.slip+(c.model==='suv'?Math.PI:0))};
+    if(!free(next)){c.v=0;c.brake=true;return 0;}
+    c.x=next.x;c.z=next.z;c.rot=rot;
+    return distance;
+}
+function carRig(T,c){
+    const mesh=c.mesh,sign=c.model==='suv'?-1:1;
+    const door=new T.Group(),wheels=[],lamps=[];
+    door.position.set(sign*.84,.5,sign*(sign<0?.87:.81));
+    for(const m of [...mesh.children]){
+        if(m.name.startsWith('door')){
+            m.position.sub(door.position);door.add(m);
+        }else if(m.name.startsWith('wheel')){
+            m.geometry.computeBoundingBox();
+            const pivot=new T.Group(),box=m.geometry.boundingBox;
+            box.getCenter(pivot.position);m.position.sub(pivot.position);
+            pivot.add(m);mesh.add(pivot);
+            wheels.push({pivot,m,hub:pivot.position.y,front:m.name.includes('F'),radius:(box.max.y-box.min.y)/2});
+        }
+    }
+    mesh.add(door);
+    for(const side of [-1,1])for(const end of [-1,1]){
+        const bulb=new T.Mesh(new T.SphereGeometry(.085,10,6),new T.MeshBasicMaterial());
+        bulb.position.set(side*.69*sign,sign<0?.86:.65,sign*end*(c.hd-.08));
+        bulb.scale.set(1.6,.7,1.5);mesh.add(bulb);bulb.visible=false;
+        lamps.push({side,end,bulb});
+    }
+    const beam=new T.SpotLight(0xffefcb,3,24,.56,.55,1);
+    beam.position.set(0,.78,sign*c.hd);beam.target.position.set(0,-.6,sign*12);
+    beam.visible=false;mesh.add(beam,beam.target);
+    return {wheels,door,beam,lamps};
+}
+function createStreetCars(T,{city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit,blocked,reset}){
+    let car=null,near=null,phase=0,exit=null,inside=false,lights=false,time=0,clock=0,info='',until=0;
+    let panel;
+    const p=resident.position,ui=document.createElement('div');
+    document.body.append(ui);
+    ui.innerHTML=`<style>
+    #autoOffer,#autoDash{position:fixed;z-index:90;left:50%;transform:translateX(-50%);bottom:calc(105px + env(safe-area-inset-bottom));white-space:nowrap}
+    #autoDash{bottom:calc(14px + env(safe-area-inset-bottom));width:min(96vw,680px);pointer-events:none;color:white;text-align:center}
+    #autoDash button,#autoOffer{font:bold 15px system-ui;touch-action:none;background:#174733f2;color:white;border:1px solid #fff8;border-radius:17px;padding:12px;pointer-events:auto;user-select:none}
+    #autoDash output{position:absolute;bottom:calc(72px + var(--drive-size));left:12px}
+    #car-drive{z-index:90}
+    #autoDash button:active{background:#b36b21}
+    #autoDash output{display:inline-block;background:#14271ddb;border-radius:12px;padding:7px 13px;margin:4px;font:bold 14px system-ui}
+    body.in-car :is(#pad,#goals-toggle,#hero-toggle,#life-menu,#design,#town-open,#world-atlas,#center,#next-actions,#land-act,#hint,#gardening){display:none!important}
+    </style><button hidden id="autoOffer"></button><div hidden id="autoDash"><output></output>
+    <button>Фары</button> <button>Салон</button> <button>Выйти</button>
+</div>`;
+    const offer=ui.querySelector('#autoOffer'),dash=ui.querySelector('#autoDash'),speed=dash.querySelector('output');
+    const [lamp,view,leave]=dash.querySelectorAll('button');
+    const note=t=>{info=t;until=time+2;};
+    const owned=c=>earth.family.cars?.[c.key];
+    const pose=c=>({x:c.x,z:c.z,rot:c.rot});
+    function save(){
+        if(!car)return;
+        earth.family.cars[car.key]=pose(car);
+        if(!earth.save())note('Не удалось сохранить парковку');
+    }
+    function toggle(){inside=!inside;view.textContent=inside?'Снаружи':'Салон';}
+    view.onclick=toggle;
+    lamp.onclick=()=>{lights=!lights;lamp.textContent=lights?'Фары ✓':'Фары';};
+    const pad=document.getElementById('tractor-drive').cloneNode(true);
+    pad.id='car-drive';
+    pad.querySelector('.horn').remove();
+    document.body.append(pad);
+    const pedals={},rim=pad.querySelector('.rim');
+    const release=bindDrivePad(pad,pedals,()=>!car||!!exit||blocked());
+    window.addEventListener('blur',release);
+    window.addEventListener('pagehide',save);
+    window.addEventListener('keydown',e=>{
+        if(!car||e.repeat||blocked())return;
+        if(e.code==='KeyC')toggle();
+        if(e.code==='KeyL')lamp.click();
+        if(e.code==='KeyE')leave.click();
+    });
+    offer.onclick=()=>{
+        if(!near||car||blocked())return;
+        const c=near,[name,price]=streetSpecs[c.model];
+        if(!owned(c)){
+            if(earth.family.coins<price)return note('Не хватает ₵ '+(price-earth.family.coins));
+            if(!confirm('Купить '+name+' за ₵ '+price+'?'))return;
+            earth.family.cars??={};earth.family.cars[c.key]=pose(c);
+            if(!earth.pay(price)){delete earth.family.cars[c.key];return note('Покупка не сохранена');}
+        }
+        release();reset();car=c;exit=null;phase=0;until=0;
+        c.rig??=carRig(T,c);
+        Object.assign(c,{driven:true,v:0,slip:0,steer:0,brake:false});
+        document.body.classList.add('in-car');offer.hidden=true;
+    };
+    leave.onclick=()=>{
+        if(!car||phase<1||exit)return;
+        if(Math.abs(car.v)>.3)return note('Сначала остановитесь');
+        for(const side of [1,-1])for(const z of [0,-.7,.7]){
+            const q=carPoint(car,side*(car.hw+.36),z);
+            if(ground(q.x,q.z)>riverLevel&&collision.free(q.x,q.z,.28)){
+                exit=q;phase=0;car.v=0;release();save();reset();return;
+            }
+        }
+        note('Нет места для выхода');
+    };
+    function free(c){
+        for(const z of [-1,0,1]){
+            const a=carPoint(c,0,z*(c.hd-c.hw));
+            if(Math.max(Math.abs(a.x),Math.abs(a.z))>limit-c.hw||ground(a.x,a.z)<riverLevel-.04||
+                Math.abs(ground(a.x,a.z)-ground(c.x,c.z))>.65||!collision.free(a.x,a.z,c.hw-.12))return false;
+        }
+        return true;
+    }
+    function update(dt){
+        time+=dt;
+        if(!car){
+            near=null;let best=3.65;
+            if(!blocked())for(const c of city.cars){
+                const d=Math.hypot(p.x-c.x,p.z-c.z);
+                if(d<best){near=c;best=d;}
+            }
+            offer.hidden=!near;
+            if(near){
+                const [name,price]=streetSpecs[near.model];
+                const label=time<until?info:owned(near)?'Сесть · '+name:'Купить '+name+' · ₵ '+price;
+                if(offer.textContent!==label)offer.textContent=label;
+            }
+            return;
+        }
+        const c=car,r=c.rig,sign=c.model==='suv'?-1:1;
+        const key=(a,b)=>keys.has(a)||keys.has(b);
+        const go=phase===1&&!blocked()&&!exit;
+        const turn=go?pedals.steer||Number(key('KeyD','ArrowRight'))-Number(key('KeyA','ArrowLeft')):0;
+        const gas=go?Number(pedals.gas||key('KeyW','ArrowUp'))-Number(pedals.reverse||key('KeyS','ArrowDown')):0;
+        const height=(x,z)=>{const a=carPoint(c,x,z);return ground(a.x,a.z);};
+        const grade=(height(0,1.3)-height(0,-1.3))/2.6;
+        let distance=0;
+        if(go){
+            const steps=Math.ceil(dt/.016);
+            for(let i=0;i<steps;i++)distance+=carStep(c,dt/steps,gas,turn,grade,free);
+            if((clock+=dt)>4&&distance){save();clock=0;}
+        }else c.v=0;
+        const m=c.mesh;
+        m.position.set(c.x,ground(c.x,c.z)+.025,c.z);
+        const bank=(height(.8,0)-height(-.8,0))/1.6;
+        const roll=c.steer*c.v*.008;
+        m.rotation.set(-sign*Math.atan(grade),c.rot,sign*Math.atan(bank)+roll,'YXZ');
+        for(const w of r.wheels){
+            const {x,z}=w.pivot.position;
+            const travel=height(sign*x,sign*z)-ground(c.x,c.z)-sign*(grade*z+bank*x)-roll*x;
+            w.pivot.position.y+=(w.hub+Math.max(-.13,Math.min(.13,travel))-w.pivot.position.y)*(1-Math.exp(-18*dt));
+            w.pivot.rotation.order='YXZ';
+            w.pivot.rotation.y=w.front?-c.steer:0;
+            w.pivot.rotation.x+=sign*distance/w.radius;
+        }
+        phase=Math.min(1,phase+dt/.92);
+        r.door.rotation.y=-1.02*Math.sin(phase*Math.PI);
+        const side=exit||carPoint(c,c.hw+.36,0);
+        const t=exit?phase:1-phase;
+        p.set(c.x+(side.x-c.x)*t,floor(c.x,c.z),c.z+(side.z-c.z)*t);
+        resident.visible=t>.76;resident.rotation.y=c.rot+sign*Math.PI/2;
+        r.beam.visible=lights;
+        for(const {side,end,bulb} of r.lamps){
+            const blink=turn===-side&&time%.8<.4;
+            bulb.visible=blink||lights||end<0&&c.brake;
+            bulb.material.color.setHex(blink?0xff9900:end>0?0xfff6d2:c.brake?0xff1710:0x801008);
+        }
+        pad.hidden=dash.hidden=false;
+        rim.style.transform='rotate('+(c.steer*180)+'deg)';
+        const label=time<until?info:(c.v<-.05?'R  ':'')+Math.round(Math.abs(c.v)*3.6)+' км/ч';
+        if(speed.textContent!==label)speed.textContent=label;
+        if(exit&&phase===1){
+            m.visible=true;r.beam.visible=false;r.lamps.forEach(l=>l.bulb.visible=false);
+            c.driven=false;delete c.c;delete c.s;
+            car=null;pad.hidden=dash.hidden=true;document.body.classList.remove('in-car');
+            resident.visible=true;reset();p.set(exit.x,floor(exit.x,exit.z),exit.z);
+            exit=null;inside=false;view.textContent='Салон';
+        }
+    }
+    function follow(){
+        if(panel)panel.group.visible=false;
+        if(!car)return;
+        const cab=inside&&phase===1,eye=carPoint(car,cab?.36:0,cab?.1:-6.8),aim=carPoint(car,0,cab?10:1.4);
+        car.mesh.visible=!cab;
+        camera.position.set(eye.x,Math.max(ground(eye.x,eye.z)+.5,car.mesh.position.y+(cab?(car.model==='suv'?1.52:1.19):3.9)),eye.z);
+        camera.lookAt(aim.x,ground(aim.x,aim.z)+.65,aim.z);
+        if(cab){
+            panel??=driverPanel(T,city.root.parent);
+            panel.group.visible=true;
+            panel.group.position.copy(camera.position);
+            panel.group.quaternion.copy(camera.quaternion);
+            panel.wheel.rotation.z=-car.steer*3;
+        }
+    }
+    return {update,view:follow,get active(){return !!car;}};
+}
+function driverPanel(T,scene){
+    const group=new T.Group(),wheel=new T.Group();
+    scene.add(group);group.add(wheel);
+    const leather=new T.MeshStandardMaterial({color:0x242932,roughness:.72});
+    const alloy=new T.MeshStandardMaterial({color:0x849096,metalness:.32});
+    function part(parent,g,mat,x,y,z){
+        const m=new T.Mesh(g,mat);m.position.set(x,y,z);parent.add(m);return m;
+    }
+    part(group,new T.CylinderGeometry(.105,.105,3,32),leather,0,-.256,-.7).rotation.z=Math.PI/2;
+    part(wheel,new T.TorusGeometry(.126,.013,10,48),leather,0,0,0);
+    part(wheel,new T.TorusGeometry(.116,.003,8,48),alloy,0,0,.005);
+    for(const angle of [0,Math.PI,-Math.PI/2])
+        part(wheel,new T.BoxGeometry(.092,.022,.014),alloy,.073*Math.cos(angle),.073*Math.sin(angle),0).rotation.z=angle;
+    part(wheel,new T.CylinderGeometry(.045,.042,.03,36),leather,0,0,.008).rotation.x=Math.PI/2;
+    wheel.position.set(0,-.215,-.46);
+    wheel.rotation.x=-.24;
+    return {group,wheel};
+}

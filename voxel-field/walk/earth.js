@@ -2057,6 +2057,11 @@ function forestEarth(world,{district=false,job=null}={}){
                 [...projects.values()].some(q=>overlaps(p,q)))continue;
             projects.set(p.x0+','+p.z0,p);
         }
+        family.cars={};
+        for(const [id,c] of Object.entries(data?.family?.cars||{})){
+            if(/^urban-(west|east)-[0-3]$/.test(id)&&c&&[c.x,c.z,c.rot].every(Number.isFinite)&&
+                Math.max(Math.abs(c.x),Math.abs(c.z))<10000)family.cars[id]={x:c.x,z:c.z,rot:c.rot};
+        }
         for(const id of Object.keys(handTools))family.tools[id]=data?.family?.tools?.[id]===true;
         for(const p of data?.piles||[]){
             if(p&&Number.isInteger(p.x)&&Number.isInteger(p.z)&&Number.isFinite(p.yaw)&&
@@ -2448,7 +2453,9 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         // У старой лейки не должно оставаться перехода к следующей грядке:
         // этот переход прервал бы уже начатую стройку.
         globalThis.objectActs?.cancelWater?.();
-        cancel();interruptFishing();walkTo(null);singleCell=false;byCorners=false;mode=value;
+        cancel();interruptFishing();
+        if(!globalThis.objectActs?.busy)walkTo(null);
+        singleCell=false;byCorners=false;mode=value;
         targetHeight=null;brushControls.hidden=value!=='level-land';
         updateCornerButton();
         cancelArea.hidden=value==='walk'||tools.includes(value);
@@ -2922,6 +2929,21 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             }
             message('Полито грядок: '+count);return;
         }
+        const acts=globalThis.objectActs;
+        if(acts?.schedule){
+            acts.schedule(queuedGardenLabel(tool)+' · '+plan.items.length,()=>{
+                const fresh=gardenAreaPlan(earth,tool,plan.items);
+                if(!sameGardenPlan(plan,fresh)||fresh.cost>earth.family.coins){
+                    message('Задание пропущено. Проверь грядки и баланс.');return;
+                }
+                startBatch(plan,tool);
+            });
+        }else startBatch(plan,tool);
+    }
+    function queuedGardenLabel(tool){
+        return tool==='harvest'?'Собрать урожай':tool==='dig'?'Вскопать':gardenCrops[tool]?.name||'Посадить';
+    }
+    function startBatch(plan,tool){
         queue=plan.items;skipped=plan.skipped;
         if(queue.length+skipped>1){
             batch={tool,total:queue.length};
@@ -3267,6 +3289,10 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         }
     }
     function pickup(p){
+        if(globalThis.objectActs?.schedule)return globalThis.objectActs.schedule('Подобрать брёвна',()=>startPickup(p));
+        return startPickup(p);
+    }
+    function startPickup(p){
         const pile=earth.pileAt(p.x,p.z);if(!pile)return false;
         selectMode('walk');
         const pos=position(),a=Math.atan2(pile.x-pos.x,pile.z-pos.z);
@@ -3276,6 +3302,10 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         walkTo(stand);return true;
     }
     function chop(p){
+        if(globalThis.objectActs?.schedule)return globalThis.objectActs.schedule('Срубить дерево',()=>startChop(p));
+        return startChop(p);
+    }
+    function startChop(p){
         if(!earth.family.tools.axe)return false;
         const tree=p&&earth.treeAt(p.x,p.z);
         if(!tree){message('Выбери дерево со стволом.');return false;}
@@ -3296,6 +3326,13 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         message('У этого ствола нет места для рубки.');return false;
     }
     function startAt(p,tool){
+        const acts=globalThis.objectActs;
+        const point={x:p.x,z:p.z};
+        const run=()=>startCell(point,tool);
+        if(acts?.schedule)return acts.schedule(queuedGardenLabel(tool),run);
+        run();
+    }
+    function startCell(p,tool){
         if(tool==='dig'&&!earth.family.tools.spade)return;
         selectMode('walk');
         queue=[{...cell(p),tool}];
@@ -3307,7 +3344,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         selectMode(tool);byCorners=true;updateCornerButton();
         message('Протяни палец по участку или коснись двух противоположных углов.');
     }
-    return {pickup,chop,useTool,cancelPreview,skipBlocked,resumeWalk:()=>selectMode('walk'),get wallMode(){return Object.hasOwn(wallTools,mode)||(mode==='room'&&!selection&&!roomMove&&!awaitingBuild);},get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return awaitingBuild?null:wallLine||roomMove||roomRemoval||stroke||selection;},get building(){return tools.includes(mode)||mode==='level-land'||!menu.hidden||!!globalThis.buildDocked;},get enabled(){return menu.hidden&&mode!=='walk'&&mode!=='axe';},get action(){return job?.started?job:null;},get flying(){return flying;}};
+    return {pickup,chop,useTool,cancelPreview,skipBlocked,resumeWalk:()=>selectMode('walk'),get wallMode(){return Object.hasOwn(wallTools,mode)||(mode==='room'&&!selection&&!roomMove&&!awaitingBuild);},get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return awaitingBuild?null:wallLine||roomMove||roomRemoval||stroke||selection;},get building(){return tools.includes(mode)||mode==='level-land'||!menu.hidden||!!globalThis.buildDocked;},get enabled(){return menu.hidden&&mode!=='walk'&&mode!=='axe';},get working(){return !!(job||queue.length||flying);},get action(){return job?.started?job:null;},get flying(){return flying;}};
 }
 
 function restTool(tool,body,pose){

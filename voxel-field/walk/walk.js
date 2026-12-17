@@ -1671,7 +1671,7 @@ ${bedLight('terrainPoint.y')}
         return target;
     },()=>fishing.interrupt(),overlay,barkRadius,collision,()=>target);
     const life=lifeHud(earth,garden,p=>{
-        fishing.interrupt();target=new THREE.Vector3(p.x,ground(p.x,p.z),p.z);
+        if(!globalThis.objectActs?.paused&&!globalThis.walkRide?.riding)globalThis.objectActs?.clearQueue?.();fishing.interrupt();target=new THREE.Vector3(p.x,ground(p.x,p.z),p.z);
     },person.react);
     createQuests(earth,{showPage:p=>garden.showPage(p),openBag:life.openBag});
     globalThis.Mood?.start(earth,{hero:ResidentChoice.selected,react:person.react});
@@ -1728,7 +1728,7 @@ ${bedLight('terrainPoint.y')}
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Меню действий у мебели: сесть, поспать, смотреть ТВ… (object-acts.js)
-    const acts=createObjectActs(THREE,{scene,furniture,collision,earth,person,resident,camera,occupant:item=>social.occupant(item),hero:()=>ResidentChoice.selected,
+    const acts=createObjectActs(THREE,{scene,garden,inTransit:()=>tractor.driving||tractor.approaching||ride.riding||ride.boarding.state,blocked:()=>garden.building||city.busy||social.open||fishing.cast||body.falling||body.climbing,furniture,collision,earth,person,resident,camera,occupant:item=>social.occupant(item),hero:()=>ResidentChoice.selected,
         walkTo:p=>{fishing.interrupt();garden.cancel();berries.cancel();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();return target;},
         currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
     globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
@@ -1981,7 +1981,7 @@ ${bedLight('terrainPoint.y')}
     // Свой участок (homestead.js): игрок появляется на площадке своего участка.
     const homestead=createHomestead({world});globalThis.Homestead=homestead;earth.bindPlots(homestead);
     function reset() {
-        acts.cancel();
+        acts.clearQueue();acts.cancel();
         buoySpeed=floatSpeed=0;garden.cancel();motionState.stop();fishing.reset();
         const home=homestead.spawn()||{x:-4,z:36};
         resident.position.set(home.x,ground(home.x,home.z),home.z); resident.rotation.y=Math.PI-1.17;
@@ -2287,7 +2287,7 @@ ${bedLight('terrainPoint.y')}
         if(garden.building&&!furniture.active&&!decor.active){look=null;return;}
         // На быстром свайпе последнее смещение может попасть только в pointerup.
         if(!freeCam&&(look.x!==e.clientX||look.y!==e.clientY))lookMove(e);
-        if(look.cameraOnly||look.moved<7&&tractor.driving){look=null;return;}   // за рулём касания не ведут жителя
+        if(autos.active||look.cameraOnly||look.moved<7&&tractor.driving){look=null;return;}   // за рулём касания не ведут жителя
         if(look.moved<7) {
             const r=canvas.getBoundingClientRect();
             ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
@@ -2307,7 +2307,8 @@ ${bedLight('terrainPoint.y')}
                 if(surface&&!wall){
                     // A second touch on the serving or the same place cannot restart the order.
                     if(acts.atTable(surface.item)){look=null;return;}
-                    if(acts.acting)acts.wake();
+                    if(home&&!venue&&(acts.busy||garden.working||acts.queued))acts.tap(ray,hit?.point,e,home.item);
+                    else if(acts.acting)acts.wake();
                     else{
                         acts.cancel();target=null;motionState.stop();
                         if(venue?.clinic)clinic.action(venue.clinic,venue.station);
@@ -2437,12 +2438,15 @@ ${bedLight('terrainPoint.y')}
         if(city.busy||typeof cityPlan==='undefined')return;
         // Дома, фонтаны, доски, фонари, лавочки… — всё из списка города (его меняет режим разработчика).
         const inside=s=>{const m=Math.max(s.r||0,s.hw||0,s.hd||0)+3;return s.x+m>x0&&s.x-m<x1&&s.z+m>z0&&s.z-m<z1;};
-        for(const o of city.obstacles||[])if(inside(o))out.push(o);
+        for(const o of city.obstacles||[])if(!o.driven&&inside(o))out.push(o);
     });
     globalThis.walkCollision=collision;   // для проверки и для других частей игры
     // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
     const body=createBodyPhysics({floor,steps:()=>furniture.steps?.()||[]});
-    const leaving=()=>garden.building||tractor.driving||ride.riding||fishing.cast||freeCam;
+    const autos=createStreetCars(THREE,{city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit:field.limit,
+        blocked:()=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting,
+        reset(){target=null;stopInput();body.reset();acts.clearQueue();garden.cancel();}});
+    const leaving=()=>autos.active||garden.building||tractor.driving||ride.riding||fishing.cast||freeCam;
     function peopleShadow(body){
         const shadow=new THREE.Mesh(shadePlane,shadeMaterial),record={body,shadow};
         shadow.scale.set(1,1.2,1);
@@ -2472,6 +2476,7 @@ ${bedLight('terrainPoint.y')}
         // Physics caps its integration step. Measure rendering with the real interval.
         const frameTime=last?(now-last)/1000:0;
         const dt=clamp(frameTime,0,.15);last=now;elapsed+=dt;fieldWind.update(elapsed);
+        autos.update(dt);
         garageDoors.update(dt,resident.position,tractor,tractor.driving);
         if(typeof AnimLayers!=='undefined')AnimLayers.environment(graphics.mode,resident.position,fieldWind);
         const inFish=!!globalThis.FishingGame?.open_;
@@ -2491,11 +2496,11 @@ ${bedLight('terrainPoint.y')}
         const steering=followCamera.heading(yaw);
         let dx=f*Math.sin(steering)-h*Math.cos(steering),dz=f*Math.cos(steering)+h*Math.sin(steering);
         const p=resident.position;
-        if(f||h){clinic.cancel();target=null;berries.cancel();litter.cancel();mushrooms.cancel();if(acts.resting)acts.wake();else acts.cancel();}
+        if(f||h){if(!acts.paused&&!ride.riding&&!tractor.driving&&!ride.boarding.state)acts.clearQueue();clinic.cancel();target=null;berries.cancel();litter.cancel();mushrooms.cancel();if(acts.resting)acts.wake();else acts.cancel();}
         if(city.busy)target=city.goal;
         // За рулём ввод идёт от кнопок машины и клавиатуры. Скрытый джойстик ходьбы не участвует.
         const driving=tractor.driving;
-        if(driving){target=null;dx=dz=0;motionState.stop();if(ride.riding)ride.dismount();}
+        if(driving||autos.active){target=null;dx=dz=0;motionState.stop();if(ride.riding)ride.dismount();}
         if(ride.braking)target=null;
         if(ride.riding&&editing){target=null;dx=dz=0;motionState.stop();}
         let remaining=null;
@@ -2662,7 +2667,8 @@ ${bedLight('terrainPoint.y')}
             gait.update(dt,measured,stepStyle);
         }
         if(!onFoot)gait.reset();
-        wetSteps(p,onFoot&&!editing&&!body.falling&&!ride.riding&&!driving);
+        wetSteps(p,onFoot&&!editing&&!body.falling&&!ride.riding&&!autos.active&&!driving);
+        acts.carryPose();
         ride.update(dt,{
             pace,support:body.support,falling:body.falling,pedaling:pushing,
             busy:swimming>.3?'Пришлось слезть: впереди вода.':!!(work||cast||acts.acting||body.climbing||litter.picking||berries.picking||mushrooms.picking)
@@ -2885,6 +2891,7 @@ ${bedLight('terrainPoint.y')}
         clearBank(camera.position,armFocus,focusHeight+1.4,dt,
             !freeCam&&!cast&&viewBlend<.001&&earth.hasQuarry&&field.home(fc.x,fc.z)&&earth.gradeOffset(fc.x,fc.z)<-1);
         camera.lookAt(armFocus.x+Math.sin(fishHeading)*ahead,focusHeight+(freeCam?.6:1.4)-viewBlend*.48,armFocus.z+Math.cos(fishHeading)*ahead);
+        autos.view();
         camera.updateMatrixWorld();
         // Resolve visibility once, using this frame's resident and camera.
         updateWallView(dt);
@@ -2905,7 +2912,7 @@ ${bedLight('terrainPoint.y')}
         city.updateView(p,sun);
         crystal.position.set(p.x,p.y+person.height+.37+Math.sin(elapsed*2.2)*.045,p.z);
         const markerScale=residentMarkerScale(crystal.position,camera,person.height);
-        crystal.visible=markerScale>.01;
+        crystal.visible=!autos.active&&markerScale>.01;
         crystal.scale.setScalar(markerScale);
         crystal.rotation.y=elapsed*1.4;
         focusRing.visible=false;

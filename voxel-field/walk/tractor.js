@@ -1489,7 +1489,7 @@ body.keys-drive .tractor-pin.attach span::after{content:' (T)'}
 #drive-meter.reverse span{color:#ffda87}
 #drive-meter.braking span{color:#ffb9a1}
 #drive-meter[hidden],body:not(.driving) :is(#tractor-speed,#drive-meter),
-body:has(#life-menu[open],dialog[open],#hero-panel:not([hidden]),#goals-panel:not([hidden])) :is(#drive-meter,#tractor-drive,#tractor-keys,#blade-lever,#vehicle-center){display:none}
+body:has(#life-menu[open],dialog[open],#hero-panel:not([hidden]),#goals-panel:not([hidden])) :is(#drive-meter,:is(#tractor-drive,#car-drive),#tractor-keys,#blade-lever,#vehicle-center){display:none}
 .tractor-pin:active{transform:scale(.9)}
 .tractor-pin.main{animation:tractor-pin 1.6s ease-in-out infinite}
 @keyframes tractor-pin{50%{box-shadow:0 0 0 9px #2f7a5233,0 4px 14px #0005}}
@@ -1505,32 +1505,32 @@ body.driving #land-act{display:none}
 /* Две независимые зоны под большие пальцы. Между ними остаётся место
    для обзора. Размеры учитывают безопасную область и высоту нижней панели. */
 body.driving #pad{display:none}
-body.driving{--drive-size:clamp(64px,17vmin,92px)}
-#tractor-drive{
+body:is(.driving,.in-car){--drive-size:clamp(64px,17vmin,92px)}
+:is(#tractor-drive,#car-drive){
  --k:var(--drive-size);--b:calc(max(12px,env(safe-area-inset-bottom)) + 60px);
  --left:max(12px,env(safe-area-inset-left));--right:max(14px,env(safe-area-inset-right));
  --wheel:calc(var(--k)*2 + 12px);--pedal:calc(var(--k) + 2px);
  position:fixed;inset:auto 0 0 0;z-index:6;pointer-events:none;
  -webkit-user-select:none;user-select:none;-webkit-touch-callout:none;-webkit-tap-highlight-color:transparent}
-#tractor-drive[hidden]{display:none}
-#tractor-drive>*{position:absolute;pointer-events:auto;touch-action:none}
-#tractor-drive button{box-sizing:border-box;touch-action:none;margin:0;padding:0;color:#fff;border:0;background:none;
+:is(#tractor-drive,#car-drive)[hidden]{display:none}
+:is(#tractor-drive,#car-drive)>*{position:absolute;pointer-events:auto;touch-action:none}
+:is(#tractor-drive,#car-drive) button{box-sizing:border-box;touch-action:none;margin:0;padding:0;color:#fff;border:0;background:none;
  display:grid;place-content:center;justify-items:center;cursor:pointer;font:800 13px/1.1 var(--ui-font,system-ui)}
-#tractor-drive .steering,#tractor-drive .horn,#tractor-drive .pedal{
+:is(#tractor-drive,#car-drive) .steering,:is(#tractor-drive,#car-drive) .horn,:is(#tractor-drive,#car-drive) .pedal{
  box-sizing:border-box;border:1px solid #ffffff94;background:#12382dde;
  box-shadow:0 3px 8px #10261a40,inset 0 1px #ffffff38,inset 0 -3px #0002}
-#tractor-drive .steering{
+:is(#tractor-drive,#car-drive) .steering{
  bottom:var(--b);left:var(--left);width:var(--wheel);height:calc(var(--k) + 8px);
  border-radius:35px;display:flex;align-items:stretch}
-#tractor-drive .turn{flex:1;border-radius:33px 10px 10px 33px;justify-content:start;padding-left:9%}
-#tractor-drive .turn.right{border-radius:10px 33px 33px 10px;justify-content:end;padding:0 9% 0 0}
-#tractor-drive .turn svg{width:22px}
-#tractor-drive .turn.on,#tractor-drive .horn:active{background:#ffcf69;color:#432f12}
-#tractor-drive .rim{position:absolute;align-self:center;left:50%;width:39%;margin-left:-19.5%;pointer-events:none;
+:is(#tractor-drive,#car-drive) .turn{flex:1;border-radius:33px 10px 10px 33px;justify-content:start;padding-left:9%}
+:is(#tractor-drive,#car-drive) .turn.right{border-radius:10px 33px 33px 10px;justify-content:end;padding:0 9% 0 0}
+:is(#tractor-drive,#car-drive) .turn svg{width:22px}
+:is(#tractor-drive,#car-drive) .turn.on,:is(#tractor-drive,#car-drive) .horn:active{background:#ffcf69;color:#432f12}
+:is(#tractor-drive,#car-drive) .rim{position:absolute;align-self:center;left:50%;width:39%;margin-left:-19.5%;pointer-events:none;
  filter:drop-shadow(0 2px 2px #10261a70)}
-#tractor-drive .horn{left:var(--left);bottom:calc(var(--b) + var(--k) + 18px);
+:is(#tractor-drive,#car-drive) .horn{left:var(--left);bottom:calc(var(--b) + var(--k) + 18px);
  width:44px;height:44px;border-radius:50%}
-#tractor-drive .horn svg{width:24px}
+:is(#tractor-drive,#car-drive) .horn svg{width:24px}
 #vehicle-center{position:fixed;z-index:6;left:calc(max(12px,env(safe-area-inset-left)) + 54px);
  bottom:calc(max(12px,env(safe-area-inset-bottom)) + 78px + var(--drive-size));width:44px;height:44px;
  display:grid;place-items:center;border-radius:50%;padding:0;touch-action:manipulation;
@@ -1540,20 +1540,20 @@ body.keys-drive #vehicle-center,body:has(#dig-pad:not([hidden])) #vehicle-center
 body:has(#dig-pad:not([hidden])) #vehicle-center{right:calc(var(--hud-right,10px) + 52px)}
 #vehicle-center[hidden],body:not(.driving) #vehicle-center,body:has(#dig-pad:not([hidden])):has(#drive-meter:not([hidden])) #vehicle-center{display:none}
 @media(max-width:460px){body.keys-drive #vehicle-center{display:none}}
-#tractor-drive .pedal{
+:is(#tractor-drive,#car-drive) .pedal{
  right:var(--right);bottom:var(--b);width:var(--pedal);height:var(--k);
  gap:6px;border-radius:19px;font-variant-numeric:tabular-nums;transition:background-color .08s}
-#tractor-drive .pedal svg{width:26px;height:22px;pointer-events:none}
-#tractor-drive .gas{height:calc(2*var(--k) + 8px);background:#145339ec;border-color:#b6ecc5}
-#tractor-drive .gas svg{height:calc(var(--k)*.93);width:calc(var(--k)*.58);color:#b2e9be}
-#tractor-drive .reverse{right:calc(var(--right) + var(--pedal) + 9px);height:calc(2*var(--k) + 8px);background:#483b25ee;border-color:#ffda84}
-#tractor-drive .reverse svg{color:#ffda84}
-#tractor-drive .pedal.on{box-shadow:inset 0 3px 6px #0003;border-color:white;transform:translateY(2px)}
-#tractor-drive .gas.on{background:#89df9b;color:#123623}
-#tractor-drive .gas.on svg,#tractor-drive .reverse.on svg{color:inherit}
-#tractor-drive .reverse.on{background:#ffda84;color:#392a13}
-@media(max-width:365px){body.driving{--drive-size:58px}}
-@media(max-height:465px){body.driving{--drive-size:clamp(55px,16vmin,68px)}}
+:is(#tractor-drive,#car-drive) .pedal svg{width:26px;height:22px;pointer-events:none}
+:is(#tractor-drive,#car-drive) .gas{height:calc(2*var(--k) + 8px);background:#145339ec;border-color:#b6ecc5}
+:is(#tractor-drive,#car-drive) .gas svg{height:calc(var(--k)*.93);width:calc(var(--k)*.58);color:#b2e9be}
+:is(#tractor-drive,#car-drive) .reverse{right:calc(var(--right) + var(--pedal) + 9px);height:calc(2*var(--k) + 8px);background:#483b25ee;border-color:#ffda84}
+:is(#tractor-drive,#car-drive) .reverse svg{color:#ffda84}
+:is(#tractor-drive,#car-drive) .pedal.on{box-shadow:inset 0 3px 6px #0003;border-color:white;transform:translateY(2px)}
+:is(#tractor-drive,#car-drive) .gas.on{background:#89df9b;color:#123623}
+:is(#tractor-drive,#car-drive) .gas.on svg,:is(#tractor-drive,#car-drive) .reverse.on svg{color:inherit}
+:is(#tractor-drive,#car-drive) .reverse.on{background:#ffda84;color:#392a13}
+@media(max-width:365px){body:is(.driving,.in-car){--drive-size:58px}}
+@media(max-height:465px){body:is(.driving,.in-car){--drive-size:clamp(55px,16vmin,68px)}}
 /* подсказка клавиш на компьютере */
 #tractor-keys{position:fixed;left:max(14px,env(safe-area-inset-left));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 58px);z-index:6;
  background:var(--ui-paper,#fffbf2);color:var(--ui-ink,#22362b);border-radius:16px;padding:10px 14px;box-shadow:0 4px 14px #0004;
@@ -2374,7 +2374,11 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(o===sign||machines[k]&&!st[k].owned||!st.trailer.owned&&o===trailer){openShop();return true;}
         if(machines[k]){
             const v=st[k],m=machines[k];
-            if(p&&(boarding||near(p,v,m.len/2+1.8))){enter(k);return true;}
+            if(p&&(boarding||near(p,v,m.len/2+1.8))){
+                if(globalThis.objectActs?.schedule)globalThis.objectActs.schedule('Сесть в '+m.name,()=>enter(k));
+                else enter(k);
+                return true;
+            }
             const off=side(v.yaw,-(m.width/2+.7));
             api.walkTo?.(v.x+off.x,v.z+off.z);
             message('Подойди ближе и нажми «Сесть в '+m.name+'».');return true;
@@ -2413,7 +2417,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             const g=trailerGuide();
             return g&&g.behind>=-hitchReach?Math.min(1,(4-g.gap)/2):0;
         },
-        get driving(){return driving;},get speed(){return car.v;},get shake(){return car.shake;},get hitched(){return car.hitched;},
+        get approaching(){return !!approach;},get driving(){return driving;},get speed(){return car.v;},get shake(){return car.shake;},get hitched(){return car.hitched;},
         occupiesGarage(g){
             for(const k in machines)if(garageOccupied(g,st[k],machines[k]))return true;
             return garageOccupied(g,st.trailer,P);

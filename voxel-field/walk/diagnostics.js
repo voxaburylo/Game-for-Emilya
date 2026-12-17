@@ -11,6 +11,14 @@
     const get=k=>{try{return localStorage.getItem(k);}catch{return null;}};
     const put=(k,v)=>{try{localStorage.setItem(k,v);return true;}catch{return false;}};
     const num=n=>Number.isFinite(n)?Math.max(0,Math.min(99999999,Math.round(n))):0;
+    let disabledHere=false;
+    function sharing(){
+        if(disabledHere)return false;
+        try{
+            const choice=localStorage.getItem(permission);
+            return choice==null||choice==='yes';
+        }catch{return false;}
+    }
     const history=[],times=new Float64Array(10),hist=new Uint32Array(501);
     let count=0,elapsed=0,slow=0,worst=0,peak=null,start=0,mark=0,previous=0,valid=false;
     let mode=0,quality='auto',renderer=null,lastSent=-Infinity,lastError=-Infinity,lastWrite=-Infinity;
@@ -45,7 +53,7 @@
         dirty=true;
         if(event||(item.gap>=200&&now-lastWrite>=5000)||now-lastWrite>30000)schedule();
         // Never send prior sessions. One small report at most every two minutes.
-        if((event||slow||p95>=50||now>60000)&&now-lastSent>=120000&&get(permission)==='yes'&&
+        if((event||slow||p95>=50||now>60000)&&now-lastSent>=120000&&sharing()&&
             location.protocol==='https:'&&new URLSearchParams(location.search).get('online')!=='0'){
             lastSent=now;
             if(typeof fetch!=='function')return;
@@ -98,7 +106,7 @@
     const byId=id=>document.getElementById(id);
     const dialog=byId('perf-dialog'),consent=byId('perf-share');
     function display(){
-        consent.checked=get(permission)==='yes';
+        consent.checked=sharing();
         const host=byId('perf-list');
         host.replaceChildren();
         const list=history.slice().reverse();
@@ -119,6 +127,7 @@
     byId('perf-refresh').onclick=display;
     consent.onchange=()=>{
         const ok=put(permission,consent.checked?'yes':'no');
+        disabledHere=!ok&&!consent.checked;
         reportStatus=ok?(consent.checked?'Отправка включена':'Отправка выключена'):'Не удалось сохранить выбор';
         display();
     };
