@@ -12,7 +12,7 @@ function scene(start,map=false,scale=1){
         canvas:{setPointerCapture:noop},window:{addEventListener:noop},document:{addEventListener:(k,f)=>(handlers[k]??=[]).push(f)},handlers,
         pad:{setPointerCapture:noop,getBoundingClientRect:()=>({left:0,top:0,width:120,height:120})},
         stick:{offsetWidth:20,style:{}},clamp:(v,min,max)=>Math.max(min,Math.min(max,v)),
-        freeCam:false,camPan:false,tractor:{},cameraPrefs:{speed:1,follow:true},cityDev:{},garden:{},farm:{},fishing:{},hint:{},look:null,
+        freeCam:false,camPan:false,tractor:{},autos:{active:false},cameraPrefs:{speed:1,follow:true},cityDev:{},garden:{},farm:{},fishing:{},hint:{},look:null,
         tapStart:null,zoomMap:zoom,adjustZoom:zoom,
         pitch:.58,yaw:start,mapAngle:start
     });

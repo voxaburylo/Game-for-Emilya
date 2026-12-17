@@ -136,3 +136,8 @@ When a tractor or loader drives through a fence, the broken planks and posts are
 # Garden paths
 
 The plank, flagstone and brick paths (`path-planks.webp`, `path-flagstone.webp`, `path-bricks.webp`) are the diffuse maps of `weathered_brown_planks`, `grassy_cobblestone` and `brick_floor` from Poly Haven, resized to 512 px WebP and laid in world coordinates. Earth and gravel paths are painted by the ground shader with `stony_dirt_path` and `gravel_floor_02`. [Poly Haven textures, CC0 licence](https://polyhaven.com/textures)
+
+# Отделка дома: новые обои, полы и рельеф (17.12.2026)
+
+- Новые отделки 17.12.2026 (`decor/`, Poly Haven, CC0): plastered_wall_04, plastered_wall_02, white_stucco_02, quatrefoil_jacquard_fabric, large_red_bricks, yellow_brick, brick_wall_003, brown_brick_02, sandstone_blocks_08, medieval_blocks_03, brown_planks_07, brown_planks_03, floor_tiles_04, rectangular_facade_tiles, wood_floor, wooden_floor_01, plank_flooring_04, old_wooden_floor_03, diagonal_parquet, floor_tiles_08, patio_tiles, tiled_floor_001, checkered_pavement_tiles, square_floor, granite_tile_03, poly_wool_herringbone — https://polyhaven.com/a/<имя>.
+- Рельеф (`decor/relief/`): карты нормалей nor_gl тех же текстур Poly Haven (CC0). Для картинок не из Poly Haven (honey_laminate, rustic_boards, foundation-*, laminate-*) и рисованных обоев рельеф посчитан из яркости самой картинки.

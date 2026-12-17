@@ -99,7 +99,9 @@ for(const [kind,model,prop,caption] of [
         const r=await room(kind,model,.63);
         r.start(caption);
         let close=Infinity,far=0,held=0,wrist;
-        for(let i=0;i<190;i++){
+        // Opening the fridge and retrieving the plate adds about five seconds at 60 Hz.
+        const frames=190+(prop==="bite"?5*60:0);
+        for(let i=0;i<frames;i++){
             r.tick();
             const hand=r.joint('handr');
             if(wrist)assert.ok(wrist.distanceTo(hand)<.07,model+' hand jumped at '+i);

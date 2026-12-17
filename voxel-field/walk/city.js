@@ -9,6 +9,8 @@ const cityPlan=(()=>{
     const pad={x0:38,x1:92,z0:-15,z1:25,blend:14};
     // The town's entrance from the bridge: level ground for the police station and the fire station.
     const annex={x0:21,x1:38,z0:-10,z1:27,blend:8};
+    const sinPad={x0:98,x1:171,z0:1,z1:74,blend:18};
+    const south={x0:34,x1:79,z0:21,z1:90,blend:26};
     const north={x0:8,x1:58,z0:-81,z1:1,blend:16};
     const street={z:7,x0:36,x1:92,half:3.5,walk:2.5};
     // Дорога: точки [x,z,высота]. Между B0 и B1 — мост.
@@ -106,7 +108,7 @@ const cityPlan=(()=>{
             bx0=Math.min(bx0,a.x);bx1=Math.max(bx1,a.x);bz0=Math.min(bz0,a.z);bz1=Math.max(bz1,a.z);
         }
     });
-    const bound={x0:Math.min(bx0,pad.x0)-reach-pad.blend,x1:Math.max(bx1,pad.x1)+reach+pad.blend,z0:Math.min(bz0,pad.z0,north.z0)-reach-pad.blend,z1:Math.max(bz1,pad.z1)+reach+pad.blend};
+    const bound={x0:Math.min(bx0,pad.x0)-reach-pad.blend,x1:Math.max(bx1,sinPad.x1)+reach+sinPad.blend,z0:Math.min(bz0,pad.z0,north.z0)-reach-pad.blend,z1:Math.max(bz1,pad.z1,south.z1)+reach+south.blend};
     const inBound=(x,z)=>x>=bound.x0&&x<=bound.x1&&z>=bound.z0&&z<=bound.z1;
     // Nearest point of each road near (x,z): [{road,d,y,bridge}], closest first.
     function near(x,z){
@@ -148,6 +150,14 @@ const cityPlan=(()=>{
         const fade=smooth(0,6,homeGap);
         const p=outsideRect(x,z,pad);
         if(p<pad.blend)h+=(level-h)*(1-smooth(0,pad.blend,p))*fade;
+        if(layout?.sin){
+            const gap=outsideRect(x,z,sinPad);
+            if(gap<sinPad.blend)h+=(level-h)*(1-smooth(0,sinPad.blend,gap));
+        }
+        if(layout?.south){
+            const gap=outsideRect(x,z,south);
+            if(gap<south.blend)h+=(level-h)*(1-smooth(0,south.blend,gap))*fade;
+        }
         if(layout?.north){
             const n=outsideRect(x,z,north);
             if(n<north.blend){
@@ -388,7 +398,7 @@ const cityPlan=(()=>{
         const plants=[];
         for(const p of Array.isArray(l?.plants)?l.plants.slice(0,40000):[])
             if(Array.isArray(p)&&plantKinds[p[0]])plants.push([p[0],Math.round(num(p[1])*10)/10,Math.round(num(p[2])*10)/10]);
-        return {v:1,items,plants,north:l?.north===1?1:0};
+        return {v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0,park:l?.park===1?1:0,streets:l?.streets===1?1:0};
     }
     // What grass, trees and the map ask about: roads, areas and houses of the current layout.
     const live={roads:[],areas:[],houses:[],box:null};
@@ -458,7 +468,260 @@ const cityPlan=(()=>{
         for(const x of [24,30,43,49])prop('planter',x,-49.2);
         return {...l,items,plants,north:1};
     }
+    // Simplified OSM geometry. Local metre coordinates and licence in SINELNYKOVE.md.
+    const sinStreets=[
+        ['Музична',[[425,736],[407,821],[387,903],[383,920]]],
+        ['Кримська',[[328,713],[425,736],[552,767]]],
+        ['Південна',[[307,797],[407,821],[502,842]]],
+        ['Садова',[[282,879],[387,903]]],
+        ['Садова',[[282,898],[383,920]]],
+        ['Виконкомівська',[[394,1009],[417,977],[443,934],[451,932],[502,842],[552,767],[567,743]]],
+        ['',[[383,920],[379,935],[376,950],[379,955],[395,965],[417,977]]],
+        ['',[[443,934],[438,930],[415,923],[391,917],[384,916]]]
+    ];
+    const districtPoint=(x,z)=>[118+(x-387)*.23,47+(z-903)*.23];
+    // The two eastern walks follow OSM. The western link and piazza are game additions.
     function extendTown(l){
+        const town=extendPark(l);
+        if(!town.sin||town.streets||!town.items.some(o=>o.id==='sin-avr'))return town;
+        // Leave edited parcels untouched. A driveway cuts the pavement on the lot side only.
+        const reserved=(x,z,w=0,d=w)=>x+w>=99&&x-w<=165&&z+d>=3&&z-d<=70;
+        for(const o of town.items){
+            if(o.id.startsWith('urban-'))return town;
+            if(/^(sin-|park-)/.test(o.id))continue;
+            if(o.t==='road'){
+                if(smoothLine(o.pts).some(p=>reserved(p.x,p.z,roadKinds[o.k].half)))return town;
+            }else if(['building','area','model'].includes(o.t)){
+                const {w,d}=dims(o);
+                if(reserved(o.x,o.z,Math.hypot(w,d)/2))return town;
+            }else if(reserved(o.x,o.z))return town;
+        }
+        const items=town.items.slice();
+        const lots=[
+            {id:'urban-west',x:112,z:20.2,w:10.4,d:5.4,r:-.22},
+            {id:'urban-east',x:136.2,z:37.2,w:5.2,d:5.4,r:1.04}
+        ];
+        for(const lot of lots)items.push({...lot,t:'area',k:'asphalt'});
+        let serial=0;
+        const sign=(k,x,z,r)=>items.push({t:'sign',id:'urban-s'+serial++,k,x,z,r});
+        sign('parking',106.4,20.6,-.22);
+        sign('parking',136.35,40.65,1.04);
+        sign('giveway',118.4,30.5,0);
+        sign('main',128,26.3,-1.8);
+        sign('speed20',104,6.8,Math.PI/2);
+        sign('crossing',124.4,58,-.54);
+        sign('crossing',130.6,61.2,Math.PI-.54);
+        items.push({t:'crossing',id:'urban-zebra',x:127.55,z:59.55,r:1.04});
+        sign('giveway',138.3,28.1,-1.8);
+        const roads=town.items.filter(o=>o.t==='road'&&/^(sin-|park-)/.test(o.id)).map(o=>({o,line:smoothLine(o.pts)}));
+        const blocks=items.filter(o=>['building','model','area'].includes(o.t)).map(o=>({o,...dims(o)}));
+        // Clip both ends at junctions and split at existing paved entrances.
+        for(const {o} of roads)for(let i=1;i<o.pts.length;i++){
+            if(!['sin-road0','sin-road1','sin-road2','sin-road5'].includes(o.id))continue;
+            const [x,z]=o.pts[i-1],[u,v]=o.pts[i],length=Math.hypot(u-x,v-z),r=Math.atan2(z-v,u-x);
+            if(length<4)continue;
+            for(const side of [-1,1]){
+                const point=(t,d=3.11)=>{const [dx,dz]=rot(t,side*d,r);return [x+dx,z+dz];};
+                let start=null;
+                for(let j=0;j<=Math.ceil(length*4);j++){
+                    const t=Math.min(j/4,length),[a,b]=point(t);
+                    const open=t<length&&!roads.some(q=>lineGap(q.line,a,b)<roadKinds[q.o.k].half+.86)&&
+                        !blocks.some(q=>rectGap(q.o,q.w,q.d,a,b)<.81);
+                    if(open&&start===null)start=t;
+                    if(!open&&start!==null){
+                        const w=t-start-.25;
+                        if(w>=1){
+                            const [cx,cz]=point(start+w/2);
+                            items.push({t:'area',id:'urban-p'+serial++,k:'pavers',x:cx,z:cz,w,d:1.54,r});
+                        }
+                        start=null;
+                    }
+                }
+            }
+        }
+        return {...town,items,streets:1};
+    }
+    function parking(o){
+        if(o.t!=='area'||o.k!=='asphalt'||!['urban-west','urban-east'].includes(o.id)||o.d<5)return [];
+        const count=Math.floor(o.w/2.58);
+        return Array.from({length:count},(_,i)=>{
+            const offset=(i+.5-count/2)*o.w/count,[dx,dz]=rot(offset,0,o.r);
+            const model=o.id==='urban-east'||i===2?'Hybrid':i===3?'suv':'hatchback';
+            const [hw,hd]=model==='Hybrid'?[.972,2.23]:model==='suv'?[1.12,2.16]:[1.025,1.915];
+            return {x:o.x+dx,z:o.z+dz,offset,rot:o.r,hw,hd,model,occupied:i!==1};
+        });
+    }
+    function extendPark(l){
+        const town=extendResidential(l);
+        if(!town.sin||town.park||!models.has('rotunda')||!town.items.some(o=>o.id==='sin-flat0'))return town;
+        const reserved=(x,z,w=0,d=w)=>x+w>=141&&x-w<=181&&z+d>=42&&z-d<=74;
+        if(town.items.some(o=>{
+            if(o.id.startsWith('park-'))return true;
+            if(o.id.startsWith('sin-'))return false;
+            if(o.t==='road')return smoothLine(o.pts).some(q=>reserved(q.x,q.z,roadKinds[o.k].half));
+            if(!['model','area','building'].includes(o.t))return reserved(o.x,o.z,1);
+            const {w,d}=dims(o),c=Math.abs(Math.cos(o.r)),s=Math.abs(Math.sin(o.r));
+            return reserved(o.x,o.z,(w*c+d*s)/2,(d*c+w*s)/2);
+        })||town.plants.some(([,x,z])=>reserved(x,z)))return town;
+        const items=town.items.slice(),plants=town.plants.slice();
+        let serial=0;
+        const add=(t,x,z,r=0,props={})=>items.push({id:'park-'+(++serial),t,x,z,r,...props});
+        const path=(id,pts,k='path')=>items.push({id:'park-'+id,t:'road',k,pts});
+        const bend=districtPoint(620,902),start=districtPoint(646,922);
+        path('link',[[131.7,53.5],[148,53.5],[162,53.5],[167,53.5]]);
+        path('walk',[[154,73],bend,districtPoint(641,915),start],'trail');
+        path('alley',[start,districtPoint(627,987),[171.5,73]]);
+        path('square',[[155,53.5],[155,57]]);
+        path('east',[[159.8,62],[165,62],[174.5,62]]);
+        add('area',155,62,0,{w:11,d:11,k:'cobble'});
+        add('fountain',155,62);
+        add('area',159,47.5,0,{w:8,d:9.6,k:'pavers'});
+        add('model',159,46,0,{m:'rotunda'});
+        for(const side of [-1,1]){
+            add('bench',155+side*4.6,59.5,-side*Math.PI/2);
+            add('planter',155+side*1.15,66.4);
+            add('lamp',155+side*4.8,57.5);
+            add('table',159+side*2.55,50.4);
+            add('planter',159+side*3.45,48.6);
+        }
+        for(const x of [141,150,159,164])add('lamp',x,51.7);
+        for(const z of [55,60,70]){
+            const x=177.6-(z-51.4)*.285;
+            add('lamp',x+2,z);
+            add('bench',x-2.5,z-2,1.3);
+        }
+        for(const [x,z] of [[144,49],[151,49],[154,45],[165,45],[143,58],[148,65],[143,69],[151,70],[166,68],[181,55],[179,63],[177,71],[170,57]]){
+            plants.push([z%2?'birch':'oak',x,z],['bush',x+.8,z+.7],['flowers',x-.7,z+.5],['fern',x+.4,z-1]);
+        }
+        return {...town,items,plants,park:1};
+    }
+    function extendResidential(l){
+        const town=extendCentre(l);
+        if(town.sin||!town.south||!town.items.some(o=>o.id.startsWith('south-')&&o.m==='hotel'))return town;
+        const inside=(x,z,a=0,b=a)=>x+a>=98&&x-a<=170&&z+b>=1&&z-b<=74;
+        if(town.items.some(o=>{
+            if(o.id.startsWith('sin-'))return true;
+            if(o.t==='road')return smoothLine(o.pts).some(p=>inside(p.x,p.z,roadKinds[o.k].half));
+            if(!['building','area','model'].includes(o.t))return inside(o.x,o.z);
+            const {w,d}=dims(o),c=Math.abs(Math.cos(o.r)),s=Math.abs(Math.sin(o.r));
+            return inside(o.x,o.z,(w*c+d*s)/2,(d*c+w*s)/2);
+        })||town.plants.some(([,x,z])=>inside(x,z)))return town;
+        const items=town.items.slice(),plants=town.plants.slice();
+        const add=(id,o)=>items.push({id:'sin-'+id,...o});
+        sinStreets.forEach(([,pts],i)=>add('road'+i,{t:'road',k:'lane',pts:pts.map(p=>districtPoint(...p))}));
+        add('link',{t:'road',k:'lane',pts:[[92,7],districtPoint(328,713)]});
+        function building(id,s,name,e,n,w,d,h,r,wall){
+            const [x,z]=districtPoint(e,n);
+            add(id,{t:'building',s,name,x,z,w,d,h,r,wall});
+            if(s==='shop'){
+                const [dx,dz]=rot(0,d/2+1.1,r);
+                add(id+'-walk',{t:'area',k:'pavers',x:x+dx,z:z+dz,w,d:2.2,r});
+            }
+        }
+        // Four long blocks parallel to Vykonkomivska. Doors face the street.
+        [[502,893],[526,855],[550,814],[574,773]].forEach(([e,n],i)=>{
+            building('flat'+i,'house','Виконкомівська',e+13,n,8,4.6,12,-2.115,i%2?'beige_wall_001':'white_stucco');
+        });
+        building('atb','shop','АТБ-Маркет',457,984,10,8,4.8,-2.1,'white_stucco');
+        building('avr','shop','Аврора',432,865,8,8,4.6,-1.79,'painted_brick');
+        building('fort','shop','Фортуна',453,778,8,8,4.6,-.22,'yellow_plaster');
+        for(const [i,[e,n,r]] of [[351,751,-.22],[388,759,-.22],[343,843,2.92],[373,853,2.92],[493,793,-.22],[345,953,2.92]].entries())
+            building('home'+i,'house',i<2?'Кримська':i===5?'Садова':'Південна',e,n,5.6,4.5,3.5,r,i%2?'brick_wall_001':'beige_wall_001');
+        // A paved pedestrian edge along the main shopping street.
+        for(const [i,[e,n]] of [[502,893],[526,855],[550,814],[574,773]].entries()){
+            const [x,z]=districtPoint(e+13,n);
+            const point=(u,v)=>{const [a,b]=rot(u,v,-2.115);return {x:x+a,z:z+b};};
+            add('walk'+i,{t:'area',...point(0,3.45),w:9.6,d:1.9,k:'pavers',r:-2.115});
+            add('lamp'+i,{t:'lamp',...point(3,4),r:0});
+            add('bench'+i,{t:'bench',...point(-2.5,2.9),r:-2.115});
+            const tree=point(-3.7,4);
+            plants.push(['birch',Math.round(tree.x*10)/10,Math.round(tree.z*10)/10]);
+        }
+        return {...town,items,plants,sin:1};
+    }
+    function streetAt(x,z){
+        if(!layout?.sin||x<90||x>183||z<0||z>78)return '';
+        let name='',best=7;
+        for(const road of live.roads){
+            if(road.item.id==='park-alley'&&lineGap(road.samples,x,z)<4)return 'Алея вагонного депо';
+            if(!road.item.id.startsWith('sin-road'))continue;
+            const gap=lineGap(road.samples,x,z);
+            if(gap<best){name=sinStreets[Number(road.item.id.slice(8))]?.[0]||'';best=gap;}
+        }
+        return name;
+    }
+    function extendCentre(l){
+        const town=extendNorth(l);
+        if(!town.north||town.south||!models.has('hotel')||
+            !town.items.some(o=>o.id.startsWith('north-')&&o.m==='townhall')||
+            !['shop','hospital','office'].every(s=>town.items.some(o=>o.s===s)))return town;
+        // Keep custom plots and streets intact, including their rotated extents.
+        const reserved=(x,z,w=0,d=0)=>x+w>=34&&x-w<=79&&z+d>=25&&z-d<=91||
+            x+w>=61.6&&x-w<=66.4&&z+d>13&&z-d<25;
+        if(town.items.some(o=>{
+            if(o.id.startsWith('south-'))return true;
+            if(o.t==='road'){
+                const h=roadKinds[o.k].half;
+                return smoothLine(o.pts).some(p=>reserved(p.x,p.z,h,h));
+            }
+            if(!['building','model','area'].includes(o.t))return reserved(o.x,o.z);
+            const {w,d}=dims(o),c=Math.abs(Math.cos(o.r)),s=Math.abs(Math.sin(o.r));
+            return reserved(o.x,o.z,(w*c+d*s)/2,(d*c+w*s)/2);
+        })||town.plants.some(([,x,z])=>reserved(x,z)))return town;
+        const items=town.items.slice(),plants=town.plants.slice();
+        let serial=0;
+        const add=o=>items.push({id:'south-'+(++serial),...o});
+        const street=(x,z,u,v)=>add({t:'road',k:'lane',pts:[[x,z],[u,v]]});
+        const pave=(x,z,w,d,k='pavers')=>add({t:'area',k,x,z,w,d,r:0});
+        const prop=(t,x,z,r=0)=>add({t,x,z,r});
+        const front=(m,x,z,r=0)=>{
+            const [dx,dz]=rot(0,models.get(m).d/2,r);
+            add({t:'model',m,x:x-dx,z:z-dz,r});
+        };
+        // Break the original pavement at the new junction.
+        const edge=items.findIndex(o=>o.t==='area'&&o.x===64&&o.z===11.75&&o.w===56&&o.d===2.5);
+        if(edge>=0){
+            items[edge]={...items[edge],x:48.9,w:25.8};
+            pave(79.1,11.75,25.8,2.5);
+        }
+        street(64,7,64,65);
+        street(64,29,44,29);
+        street(44,29,44,65);
+        street(44,65,64,65);
+        for(const side of [-1,1]){
+            for(const z of [29,65])pave(54,z+side*3.35,15.6,2.3);
+            for(const x of [44,64])pave(x+side*3.35,47,2.3,31.6);
+            pave(64+side*3.35,19.9,2.3,13.8);
+        }
+        pave(67.35,29,2.3,4.4);
+        pave(67.35,65,2.3,4.4);
+        pave(59.5,68.35,38,2.3,'cobble');
+        front('townhouse',59.4,37.8,Math.PI/2);
+        front('narrow',48.6,46,-Math.PI/2);
+        front('townhouse',59.4,56.2,Math.PI/2);
+        pave(56.7,47,5.4,10,'cobble');
+        prop('table',56,44);prop('table',56,48);
+        for(const [m,z] of [['narrow',28],['townhouse',36.6],['graffiti',48],['tenement',62]])
+            front(m,68.6,z,-Math.PI/2);
+        front('hotel',49.5,69.6,Math.PI);
+        front('brick',62,69.6,Math.PI);
+        front('flowers',70,69.6,Math.PI);
+        front('pavilion',77,69.6,Math.PI);
+        for(const z of [17,26,36,48,60,66]){
+            prop('lamp',61,z);prop('planter',67,z);
+        }
+        for(const z of [32,44,56,62]){
+            prop('lamp',47,z);
+            plants.push(['birch',40.5,z],['flowers',40.7,z+1]);
+        }
+        for(const z of [37,50,59])prop('bench',41,z,Math.PI/2);
+        for(const x of [49,54,59])prop('planter',x,32);
+        for(const z of [35.5,39.5,54.5,58.5])
+            plants.push(['birch',49.6,z],['flowers',49.1,z+.7]);
+        for(const z of [33,61])plants.push(['birch',57,z],['flowers',56,z],['bush',52,z]);
+        return {...town,items,plants,south:1};
+    }
+    function extendNorth(l){
         // Upgrade the standard saved centre once. Leave custom layouts,
         // deliberate deletions and any built-up northern plots untouched.
         if(l.north||!models.has('townhall')||!['shop','hospital','office'].every(s=>l.items.some(o=>o.s===s&&o.t==='building')))return l;
@@ -622,7 +885,7 @@ const cityPlan=(()=>{
         setLayout(saved?.layout||defaultLayout());
     }
     return {level,deckY,pad,street,key,samples,roads,dirt,bridges,ends,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,dirtAt,collide,nearest,near,inBound,
-        styles,walls,signKinds,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
+        styles,walls,signKinds,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,streetAt,parking,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
         get layout(){return layout;},get revision(){return revision;}};
 })();
 
@@ -1039,6 +1302,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const frame=(ww,hh,x,y,z,ry=0)=>{
             const s=Math.sin(ry),c=Math.cos(ry),off=(dx,dz)=>[x+dx*c+dz*s,z-dx*s+dz*c];
             const t=.1;let p;
+            if(ww<=1.3){
+                tm.box(.052,hh,.085,x,y,z,ry);
+                tm.box(ww,.05,.09,x,y+hh*.2,z,ry);
+            }
             p=off(0,0);tm.box(ww+2*t,t,.14,p[0],y+hh/2+t/2,p[1],ry);tm.box(ww+2*t,t,.2,p[0],y-hh/2-t/2,p[1],ry);
             p=off(-ww/2-t/2,0);tm.box(t,hh,.14,p[0],y,p[1],ry);p=off(ww/2+t/2,0);tm.box(t,hh,.14,p[0],y,p[1],ry);
         };
@@ -1063,6 +1330,19 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const y=f*fh+fh*.5,n=Math.max(2,Math.floor(w/2.4));
             for(let k=0;k<n;k++){const x=-w/2+(k+.5)*w/n;glassBox(1.1,1.4,x,y,fz+.02);frame(1.1,1.4,x,y,fz+.05);}
         }
+        if(o.id?.startsWith('sin-flat')){
+            // Balcony slabs and railings share the existing facade batches.
+            for(let f=1;f<floors;f++){
+                const y=f*fh+.1;
+                for(const x of [-w/3,w/3]){
+                    tm.box(2,.14,.84,x,y,fz+.39);
+                    tm.box(2,.08,.09,x,y+.92,fz+.79);
+                    for(let k=-3;k<=3;k++)tm.box(.045,.86,.045,x+k*.31,y+.47,fz+.79);
+                    for(const side of [-1,1])tm.box(.08,.08,.8,x+side*.96,y+.92,fz+.4);
+                }
+            }
+            tm.box(2.3,.16,1.35,0,2.7,fz+.64);
+        }
         for(let f=0;f<floors;f++){
             const y=f*fh+fh*.55,n=Math.max(1,Math.floor(d/3));
             for(let k=0;k<n;k++){const z=-d/2+(k+.5)*d/n;
@@ -1070,6 +1350,46 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             }
             if(f>0||big||!b.awning){const n2=Math.max(2,Math.floor(w/3));for(let k=0;k<n2;k++){const x=-w/2+(k+.5)*w/n2;glassBox(1.1,1.3,x,y,-fz-.02);frame(1.1,1.3,x,y,-fz-.05);}}
         }
+        const extra=details.batch();
+        const residential=o.s==='house',cottage=residential&&floors===1&&w>4.8;
+        const slate=o.wall==='brick_wall_001'?0x394e56:0x944b34;
+        if(cottage){
+            const top=b.h+.86,peak=top+1.38,W=w/2+.42,D=fz+.42;
+            for(const side of [-1,1]){
+                extra.face(slate,[-W,top,side*D],[W,top,side*D],[W-1.5,peak,0],[-W+1.5,peak,0]);
+                extra.face(0x683d32,[side*W,top,D],[side*W,top,-D],[side*(W-1.5),peak,0]);
+                extra.box(0x423b35,0,top,side*D,W*2,.14,.12);
+                for(let j=1;j<9;j++){
+                    const t=j/9;
+                    extra.box(0x65352c,0,top+1.38*t,side*D*(1-t),2*(W-1.5*t),.036,.08);
+                }
+            }
+            extra.box(0x904c36,w*.25,peak-.04,-.6,.55,1.55,.57);
+            extra.box(0x514543,w*.25,peak+.76,-.6,.7,.15,.72);
+            extra.box(slate,0,2.74,fz+.46,2.2,.15,1.05,0,.17);
+            for(const s of [-1,1]){
+                const x=s*w*.31;
+                glassBox(1,1.35,x,1.57,fz+.025);frame(1,1.35,x,1.57,fz+.05);
+                extra.box(0x855539,x,.81,fz+.17,1.15,.2,.3);
+                for(let j=-2;j<=2;j++){
+                    extra.bud(0x45703d,x+j*.21,.97,fz+.2,.17,.16,.16);
+                    extra.bud(j%2?0xffb84a:0xda4b48,x+j*.21,1.09,fz+.26,.075,.08,.075);
+                }
+            }
+        }
+        for(const side of [-1,1]){
+            extra.can(0x657073,side*(w/2-.17),b.h/2,fz+.16,.058,b.h,.058);
+            for(let y=.55;y<b.h;y+=2.9)extra.box(0x404544,side*(w/2-.17),y,fz+.16,.15,.065,.19);
+        }
+        if(residential&&!cottage){
+            for(let floor=1;floor<floors;floor++){
+                const x=(floor%2?1:-1)*w*.18,y=fh*(floor+.4);
+                extra.box(0xd2d2c8,x,y,fz+.2,.81,.49,.34);
+                extra.can(0x606d71,x+.115,y,fz+.38,.185,.045,.185,0,Math.PI/2);
+                for(let k=-2;k<=2;k++)extra.box(0x394344,x+.115,y+k*.058,fz+.41,.33,.014,.012);
+            }
+        }
+        extra.finish(g);
         if(b.tower){
             // The tall drying tower for the hoses, at the back corner.
             const tw=2.8,th=b.h+4.2,tx=w/2-tw/2-.3,tz=-d/2+tw/2+.3;
@@ -1217,6 +1537,21 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const load=()=>modelScene(o.m).then(s=>{
             if(!s||!g.parent)return;
             const house=s.clone();g.add(house);
+            // Freestanding planters at the ends of wide, paved frontages.
+            if(M.solid&&M.w>=6&&M.h>5){
+                const b=details.batch();
+                for(const side of [-1,1]){
+                    const x=side*(M.w/2-.67),z=M.d/2+.35;
+                    const [dx,dz]=P.rot(x,z,o.r),u=o.x+dx,v=o.z+dz;
+                    if(!P.liveAt(u,v,0)?.area||P.liveAt(u,v,.32)?.road)continue;
+                    const y=surface(u,v)-g.position.y;
+                    b.can(0x80553f,x,y+.22,z,.29,.44,.29);
+                    b.can(0xc48959,x,y+.43,z,.33,.09,.33);
+                    b.bud(0x486738,x,y+.69,z,.39,.44,.39);
+                    b.bud(0x658a41,x,y+1.05,z,.27,.36,.27);
+                }
+                b.finish(house);
+            }
             filter=cityStaticView(THREE,house);
         });
         const select=(frustum,mask,shadow)=>filter?.(frustum,mask,shadow);
@@ -1262,6 +1597,50 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         g.userData.cityItem=o.id;
         return {obj:g};
     }
+    // Load only on approach. An unloaded car has no invisible collision box.
+    const carAssets=new Map();
+    function showCars(entry){
+        for(const slot of entry.slots){
+            if(!carAssets.has(slot.model)){
+                carAssets.set(slot.model,new Promise(resolve=>{
+                    gltf.load('city/cars/'+slot.model+'.glb',asset=>{
+                        asset.scene.traverse(m=>{
+                            if(!m.isMesh)return;
+                            m.userData.sharedGeo=true;
+                            shared.add(m.material);
+                            m.castShadow=!m.material.transparent;
+                            m.receiveShadow=true;
+                        });
+                        resolve(asset.scene);
+                    },undefined,()=>{carAssets.delete(slot.model);resolve(null);});
+                }));
+            }
+            carAssets.get(slot.model).then(source=>{
+                if(!source||built.get(entry.obj.userData.cityItem)!==entry)return;
+                const car=source.clone();slot.mesh=car;
+                car.position.set(slot.x,ground(slot.x,slot.z)+P.areaKinds.asphalt.lift,slot.z);
+                car.rotation.y=slot.rot;
+                entry.obj.add(car);
+                entry.cars.push(slot);
+                obstacles.push(slot);
+            });
+        }
+    }
+    function parkingDetail(g,o,slots){
+        const b=details.batch();
+        const step=o.w/slots.length;
+        // Flush concrete apron between the kerb and the asphalt edge.
+        b.box(0x99958a,0,-.018,o.d/2+.18,o.w,.044,.4);
+        for(let i=0;i<=slots.length;i++)b.box(0xeee9ce,i*step-o.w/2,.012,0,.075,.018,o.d-.24);
+        for(const slot of slots){
+            const X=slot.offset;
+            b.box(0xc1b9a6,X,.085,-2.32,1.62,.17,.18);
+        }
+        const mesh=b.finish(g);
+        mesh.matrixAutoUpdate=true;mesh.castShadow=true;
+        mesh.position.set(o.x,ground(o.x,o.z)+P.areaKinds[o.k].lift,o.z);
+        mesh.rotation.y=o.r;
+    }
     function makeArea(o){
         const K=P.areaKinds[o.k],material=o.k==='cobble'?mat.cobble:o.k==='asphalt'?mat.asphalt:mat.pavers,size=o.k==='cobble'?4:o.k==='asphalt'?7:2.4;
         const nx=Math.max(1,Math.ceil(o.w/2)),nz=Math.max(1,Math.ceil(o.d/2)),pos=[],uv=[],idx=[];
@@ -1296,8 +1675,16 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const edge=new THREE.Mesh(bg,mat.curb);edge.receiveShadow=true;g.add(edge);
 
         }
+        const slots=P.parking(o);
+        if(slots.length)parkingDetail(g,o,slots);
+        slots.forEach((s,i)=>{
+            s.key=o.id+'-'+i;
+            s.rot+=s.offset>0?Math.PI:0;
+            const parked=earth.family?.cars?.[s.key];
+            if(parked)Object.assign(s,{x:parked.x,z:parked.z,rot:parked.rot});
+        });
         g.userData.cityItem=o.id;
-        return {obj:g};
+        return {obj:g,slots:slots.filter(s=>s.occupied),cars:[]};
     }
 
     // ---------- small things: drawn as instances, one draw call per part however many ----------
@@ -1357,7 +1744,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const mats=list.map(o=>{
             if(kind==='lantern')return at(o[0],o[1],o[2],o[3]);
             const y=K.y==='ground'?ground(o.x,o.z):K.y==='ground+'?surface(o.x,o.z)+.01:surface(o.x,o.z);
-            return at(o.x,y,o.z,o.r,sc);
+            return at(o.x,y,o.z,o.r,o.id==='urban-zebra'?.62:sc);
         });
         for(const part of K.parts){
             const im=new THREE.InstancedMesh(part.geometry,part.material,list.length);
@@ -1462,7 +1849,16 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             sun.shadow.updateMatrices(sun);
             shadow=sun.shadow.getFrustum();
         }
-        for(const entry of built.values())entry.select?.(showAll?null:frustum,wallMask,shadow);
+        for(const entry of built.values()){
+            if(gltf&&entry.slots?.length&&!entry.requested){
+                const near=entry.slots.some(s=>Math.hypot(camera.position.x-s.x,camera.position.z-s.z)<(scene.fog?.far??100)+35);
+                if(showAll||near){
+                    entry.requested=true;
+                    showCars(entry);
+                }
+            }
+            entry.select?.(showAll?null:frustum,wallMask,shadow);
+        }
     }
     function dispose(obj){
         obj.parent?.remove(obj);
@@ -1529,6 +1925,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         // Solid things for collision.js.
         obstacles=[];
         for(const o of items){
+            if(o.t==="area")obstacles.push(...built.get(o.id).cars);
             const K=smallKinds[o.t];
             if(K?.solid){const s=K.solid;obstacles.push(s.r?{x:o.x,z:o.z,r:s.r}:{x:o.x,z:o.z,hw:s.hw,hd:s.hd,rot:o.r});}
             else if(o.t==='building'&&built.get(o.id).door?.room)obstacles.push(...built.get(o.id).door.room.plan.obstacles);
@@ -1794,6 +2191,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
     }
     return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},pickVenue:venues.pick,floorAt:venues.floorAt,get venue(){return venues.active?.item;},root,lanes,update,roadSplash,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,preview,disposePreview:dispose,
         // While going in or out of a house, its own walls let the resident through the door.
+        get cars(){return obstacles.filter(o=>o.mesh&&o.model);},
         get obstacles(){const list=visit&&visit.step!=='approach'?obstacles.filter(o=>o.id!==visit.d.id):obstacles;return school?list.concat(school.obstacles):list;},
         set showAll(v){showAll=!!v;},get showAll(){return showAll;},
         get busy(){return !!visit;},get goal(){return goal;}};

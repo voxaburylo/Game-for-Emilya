@@ -246,15 +246,25 @@ function createRoofs(THREE,scene,earth){
     const styles={hip:'Общая',gable:'Двускатная',flat:'Плоская'};
     // Colours: real Poly Haven tiles (clay or slate), tinted; caps and rounded edges in a plain matching colour.
     const colors={red:['Красная',0xb0563a,'clay',0xffffff,0x9a4a30],brown:['Коричневая',0x7a5038,'clay',0x9c7c6c,0x6a4834],sand:['Песочная',0xc7a878,'clay',0xffe6bf,0xb98e62],
-        graphite:['Графит',0x4a4d52,'slate',0xffffff,0x55585d],green:['Зелёная',0x4f6b45,'slate',0x9cc29a,0x4c6844],blue:['Синяя',0x3f5a78,'slate',0x9db6de,0x3f5a78]};
+        graphite:['Графит',0x4a4d52,'slate',0xffffff,0x55585d],green:['Зелёная',0x4f6b45,'slate',0x9cc29a,0x4c6844],blue:['Синяя',0x3f5a78,'slate',0x9db6de,0x3f5a78],
+        // 17.12.2026: more real roofs from Poly Haven, shown as photo swatches
+        flatClay:['Плоская черепица',0xa4553a,'clay_roof_tiles_03',0xffffff,0x8e4630],wave:['Черепица волной',0xa86a4e,'roof_09',0xffffff,0x8f5a44],
+        slates:['Сланец',0x6c7075,'roof_slates_03',0xffffff,0x5a5e63],shingle:['Гибкая черепица',0x3e4146,'grey_roof_01',0xffffff,0x3a3d42],
+        sheet:['Профнастил',0x7a2a20,'box_profile_metal_sheet',0xffffff,0x6e261d],tin:['Жесть',0xa9b2b4,'corrugated_iron',0xffffff,0x9aa3a5],
+        shakes:['Деревянная дранка',0x8f8270,'roof_slates_02',0xffffff,0x6e6456],reed:['Камыш',0xa89270,'reed_roof_04',0xffffff,0x8a7656]};
+    // tile sets: picture, metres per repeat, size of one ridge tile picture patch
+    const kinds={clay:['clay_roof_tiles_02',2.5,.09,.16],slate:['grey_roof_tiles_02',1.5,.15,.25],
+        clay_roof_tiles_03:['clay_roof_tiles_03',2.6,.1,.16],roof_09:['roof_09',4,.06,.1],roof_slates_03:['roof_slates_03',3,.08,.14],
+        grey_roof_01:['grey_roof_01',4,.06,.1],box_profile_metal_sheet:['box_profile_metal_sheet',2,.12,.2],corrugated_iron:['corrugated_iron',1.12,.2,.3],
+        roof_slates_02:['roof_slates_02',3,.08,.14],reed_roof_04:['reed_roof_04',2.5,.1,.16]};
     let style='hip',color='red';
     try{const s=JSON.parse(localStorage.getItem('riverside.walk.roofStyle')||'{}');if(styles[s.style])style=s.style;if(colors[s.color])color=s.color;}catch{}
     const loader=new THREE.TextureLoader(),sets={};
     function tileSet(name,size){
-        const load=(file,srgb)=>{const t=loader.load('roof/'+name+'_'+file+'.jpg');t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(1/size,1/size);t.anisotropy=8;if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t;};
+        const load=(file,srgb)=>{const t=loader.load('roof/'+name+'_'+file+'.jpg');t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(1/size,1/size);t.anisotropy=typeof decorDetail==='function'?decorDetail().anisotropy:8;if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t;};
         return {map:load('diff',true),normalMap:load('nor_gl'),roughnessMap:load('rough')};
     }
-    const textures=()=>{const id=colors[color][2];return sets[id]??=id==='clay'?tileSet('clay_roof_tiles_02',2.5):tileSet('grey_roof_tiles_02',1.5);};
+    const textures=()=>{const id=colors[color][2];return sets[id]??=tileSet(kinds[id][0],kinds[id][1]);};
     const tiles=new THREE.MeshStandardMaterial({roughness:1,side:THREE.DoubleSide});
     const capMat=new THREE.MeshStandardMaterial({roughness:.75});
     const fascia=new THREE.MeshStandardMaterial({color:0xefe9dd,roughness:.8,side:THREE.DoubleSide});
@@ -274,7 +284,7 @@ function createRoofs(THREE,scene,earth){
     function capMaterial(){
         const id=colors[color][2];
         if(!capTiles[id]){
-            const name=id==='clay'?'clay_roof_tiles_02':'grey_roof_tiles_02',rx=id==='clay'?.09:.15,ry=id==='clay'?.16:.25;
+            const [name,,rx,ry]=kinds[id];
             const load=(file,srgb)=>{const t=loader.load('roof/'+name+'_'+file+'.jpg');t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t;};
             capTiles[id]=new THREE.MeshStandardMaterial({map:load('diff',true),normalMap:load('nor_gl'),roughness:.9,side:THREE.DoubleSide});
         }
@@ -536,8 +546,10 @@ function createRoofs(THREE,scene,earth){
             b.onclick=e=>{e.stopPropagation();act();save();signature='';paint();};return b;};
         row('Видно',[btn('С крышей',shown,()=>{shown=true;}),btn('Без крыши',!shown,()=>{shown=false;})]);
         row('Тип',Object.entries(styles).map(([id,name])=>btn(name,style===id,()=>{style=id;shown=true;})));
-        row('Цвет',Object.entries(colors).map(([id,[name,hex]])=>{const b=btn('',color===id,()=>{color=id;shown=true;},'swatch');
-            b.style.background='#'+hex.toString(16).padStart(6,'0');b.title=name;b.setAttribute('aria-label',name);return b;}));
+        row('Цвет',Object.entries(colors).map(([id,[name,hex,kind]])=>{const b=btn('',color===id,()=>{color=id;shown=true;},'swatch');
+            const swatch='#'+hex.toString(16).padStart(6,'0');
+            b.style.background=kind==='clay'||kind==='slate'?swatch:`${swatch} url(roof/thumb-${kind}.jpg) center/cover`;
+            b.title=name;b.setAttribute('aria-label',name);return b;}));
     }
     globalThis.addEventListener?.('resize',()=>{panel.hidden=true;});
     button.onclick=e=>{e.stopPropagation();panel.hidden=!panel.hidden;};

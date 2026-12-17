@@ -11,14 +11,27 @@ globalThis.furnitureBuilds={
         const chrome=metal(0xd7d9db),seal=paint(0x8b8a86,.7);
         const add=(geo,mat,x,y,z)=>{const m=new THREE.Mesh(geo,mat);m.position.set(x,y,z);g.add(m);return m;};
         const W=.68,D=.66,H=1.72;
-        add(new THREE.BoxGeometry(W,H-.08,D-.04),enamel,0,.08+(H-.08)/2,-.02);
+        const panel=(w,h,d,x,y,z,mat=enamel)=>add(new THREE.BoxGeometry(w,h,d),mat,x,y,z);
+        panel(W,.56,D-.04,0,1.44,-.02);
+        panel(W,1.08,.04,0,.62,-.31);
+        for(const sign of [-1,1])panel(.036,1.08,.58,.322*sign,.62,0);
+        for(const h of [.1,.44,.81,1.14])panel(.61,.026,.56,0,h,0);
+        const door=new THREE.Group();door.name='cold-door';door.position.set(-W/2,0,.29);g.add(door);
+        door.attach(panel(W,1.06,.04,0,.62,.31));
+        const green=paint(0x66855a),red=paint(0xce4f34);
+        for(let i=0;i<4;i++)add(new THREE.SphereGeometry(.061,12,8),i%2?green:red,-.21+i*.14,.51,.13);
+        for(const x of [-.19,-.05])panel(.096,.21,.10,x,.93,.02,green);
         add(new THREE.BoxGeometry(W-.04,.08,D-.1),paint(0x2c2c2c,.8),0,.04,-.02);          // цоколь
         add(new THREE.BoxGeometry(W+.004,.012,.04),seal,0,1.16,D/2-.04);                    // щель между дверцами
         // Скруглённый верх
         const top=add(new THREE.CylinderGeometry(.05,.05,W,16,1,false,0,Math.PI/2),enamel,0,H-.05,D/2-.07);top.rotation.z=Math.PI/2;top.rotation.y=Math.PI;
         for(const [y,h] of [[1.36,.22],[.82,.3]]){
             const bar=add(new THREE.CylinderGeometry(.013,.013,h,12),chrome,W/2-.08,y,D/2+.025);
-            for(const s of[-1,1])add(new THREE.BoxGeometry(.02,.02,.04),chrome,W/2-.08,y+s*h/2,D/2+.005);
+            if(y<1){bar.name='cold-handle';door.attach(bar);}
+            for(const s of[-1,1]){
+                const pin=panel(.02,.02,.04,W/2-.08,y+s*h/2,D/2+.005,chrome);
+                if(y<1)door.attach(pin);
+            }
         }
         add(new THREE.BoxGeometry(.16,.035,.006),chrome,0,1.58,D/2-.018);                    // шильдик
         return g;
