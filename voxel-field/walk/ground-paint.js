@@ -121,6 +121,25 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
             blurRegion(1,2,out,Math.max(l,i0-4),Math.min(r,i1+4),Math.max(t,j0-4),Math.min(b,j1+4),[i0,i1,j0,j1]);
         }
     }
+    // The half-metre soil grid may extend beyond this texture (estate,
+    // quarry or a cropped view). Keep the previous unblurred channels.
+    // Two metres also cover any old rut overwritten by blurSoil's halo.
+    function soilPatch(box){
+        const {x,z}=earth.coords(0),{cols,rows}=earth;
+        const l=Math.max(0,Math.floor((box.x0-x)*2)-4),r=Math.min(cols-1,Math.ceil((box.x1-x)*2)+4);
+        const t=Math.max(0,Math.floor((box.z0-z)*2)-4),b=Math.min(rows-1,Math.ceil((box.z1-z)*2)+4);
+        const graded=[],ruts=[];
+        for(let j=t;j<=b;j++)for(let i=l;i<=r;i++){
+            const k=j*cols+i;
+            if(earth.graded.has(k))graded.push(k);
+            const d=earth.rutDepth.get(k);
+            if(d)ruts.push([k,d]);
+        }
+        const from=Math.max(0,Math.floor((box.x0-x0)*res)-1),to=Math.min(W,Math.ceil((box.x1-x0)*res)+2);
+        const top=Math.max(0,Math.floor((box.z0-z0)*res)-1),bottom=Math.min(H,Math.ceil((box.z1-z0)*res)+2);
+        for(let j=top;j<bottom;j++)for(let i=from;i<to;i++)cells[4*(j*W+i)+1]=0;
+        return {graded,ruts};
+    }
     let signature='',terrain,edit,bedCount,pathCount;
     function update(){
         const next=earth.revision+':'+earth.terrainRevision+':'+earth.beds.size+':'+earth.landscape.size;
@@ -130,14 +149,17 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
         terrain=earth.terrainRevision;edit=earth.revision;
         bedCount=earth.beds.size;pathCount=earth.landscape.size;
         signature=next;
-        cells.fill(0);
-        for(const b of earth.beds.values())stamp(b.x,b.z,0,0);
+        const patch=local&&earth.cols&&earth.rows&&earth.rutDepth&&soilPatch(local);
+        if(!patch){
+            cells.fill(0);
+            for(const b of earth.beds.values())stamp(b.x,b.z,0,0);
+        }
         // Где прошла лопата трактора — голая земля, как у тропинок.
         // 14.12.2026: красим не метровыми клетками, а точками сетки 0,5 м — и только там, где земля
         // правда сдвинута; чем больше срезано/насыпано, тем гуще земля (лёгкое касание почти не видно).
         if(earth.disturb){
             const D=earth.disturb,L=earth.loose,T=earth.BARE;
-            for(const k of earth.graded){
+            for(const k of patch?.graded||earth.graded){
                 const a=Math.min(1,Math.max(0,(D[k]-T.paint)/.05)+Math.max(0,(L[k]-.008)/.04));
                 if(a<=0)continue;
                 const {x,z}=earth.coords(k),i=Math.round((x-x0)*res),j=Math.round((z-z0)*res),v=Math.round(255*a);
@@ -148,6 +170,7 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
             }
         }else for(const c of earth.scraped||[]){const [x,z]=c.split(',').map(Number);stamp(x,z,1,.1);}
         for(const c of earth.landscape.values()){
+            if(patch&&(c.type!=='path'||c.x<local.x0-2||c.x>local.x1+2||c.z<local.z0-2||c.z>local.z1+2))continue;
             if(c.type==='path'){
                 stamp(c.x,c.z,1,.18);
                 if(c.material==='gravelPath')stamp(c.x,c.z,2,.12);
@@ -159,7 +182,7 @@ function createGroundPaint(THREE,world,earth,texture,mobile){
             blurChannel(0,1,out);blurChannel(1,2,out);blurChannel(2,1,out);blurChannel(3,1,out);
         }
         // Колея (из версии ChatGPT): узкие полосы земли в маске 25 см, без голых квадратов по метру.
-        for(const [key,depth] of earth.rutDepth||[]){
+        for(const [key,depth] of patch?.ruts||earth.rutDepth||[]){
             const {x,z}=earth.coords(key),i=Math.round((x-x0)*res),j=Math.round((z-z0)*res);
             // До 2 см трава в основном примята. Полностью земля видна в глубокой
             // колее (насыщение от 7 см). Свежий рисунок протектора рисует tyre-tracks.

@@ -52,9 +52,52 @@ function splitParts(THREE,geometry){
     });
 }
 
-function createDebris(THREE,scene,ground){
+// The existing whole parts keep their indices in saved wrecks. Append
+// two reusable halves only for the straight planks of the wooden fence.
+function fenceFracture(THREE,parts){
+    const rail=parts.find(p=>p.half[0]>.45&&p.half[1]<.08);
+    const whole=parts.length;
+    if(!rail)return {parts,whole};
+    const [x,y,z]=rail.half;
+    const halves=[-1,1].map(side=>{
+        const geometry=new THREE.BoxGeometry(x,y*2,z*2,1,6,1);
+        const {position,uv}=geometry.attributes;
+        for(let i=0;i<position.count;i++){
+            const a=position.getX(i),b=position.getY(i),c=position.getZ(i);
+            if(a*side<0){
+                const tooth=Math.round(3+3*b/y);
+                position.setX(i,a+(tooth%2?.041:-.038)+.26*c-.003*side);
+            }
+            uv.setXY(i,position.getX(i)+side*x/2+x,b+y);
+        }
+        geometry.computeVertexNormals();geometry.computeBoundingSphere();
+        return {geometry,half:[x*.48,y,z],offset:side*x/2};
+    });
+    return {parts:parts.concat(halves),whole};
+}
+
+function fenceFragments(shape,speed){
+    const {parts,whole}=shape,fragments=[];
+    for(let i=0;i<whole;i++){
+        const p=parts[i],middle=Math.abs(p.center.y-.62)<.1;
+        if(whole===parts.length||p.half[0]<.45||speed<(middle?3.25:4.8)){
+            fragments.push({part:i,center:p.center});continue;
+        }
+        for(let j=whole;j<parts.length;j++){
+            const center=p.center.clone();center.x+=parts[j].offset;
+            fragments.push({part:j,center});
+        }
+    }
+    return fragments;
+}
+
+function createDebris(THREE,scene,ground,afterStep){
     let C=null,world=null,loading=null,failed=false;
-    const groups=[];   // {bodies:[{body,mesh,part}],fields:[], t, onSettle}
+    const groups=[],fields=new Set();
+    const mobile=globalThis.walkEconomy?.()||globalThis.navigator?.deviceMemory<=4||
+        (globalThis.screen&&Math.min(screen.width,screen.height)<760);
+    const limit=mobile?40:48;
+    let bodies=0;
     const colliders=[];
     function engine(){
         if(C||failed)return Promise.resolve(C);
@@ -86,6 +129,17 @@ function createDebris(THREE,scene,ground){
         body.quaternion.setFromEuler(-Math.PI/2,0,0);
         body.position.set(x0,0,z0+L);
         world.addBody(body);return body;
+    }
+    // Neighbouring panels split in the same impact. A shared field avoids
+    // resolving the same ground contact once per broken panel in Cannon.
+    function support(x,z,surface){
+        for(const f of fields){
+            if(f.surface===surface&&Math.max(Math.abs(x-f.x),Math.abs(z-f.z))<=5){
+                f.refs++;return f;
+            }
+        }
+        const f={x,z,surface,body:heightfield(x,z,surface),refs:1};
+        fields.add(f);return f;
     }
     // Bonded blocks break into coarse pieces. Share shapes and materials
     // across impacts, with at most 36 short-lived rigid bodies per breach.
@@ -130,12 +184,29 @@ function createDebris(THREE,scene,ground){
         const surface=(x,z)=>earth.foundationAt(x,z)?.deck??ground(x,z);
         return burst(pieces,null,{repaired,surface});
     }
-    function burst(pieces,onSettle,{repaired,surface=ground}={}){
+    // Bodies still collide independently. Identical flying pieces share a
+    // draw even when they came from different spans of the fence.
+    const batches=new Set(),pose=new THREE.Object3D();
+    function batch(piece){
+        for(const m of batches)if(m.geometry===piece.geometry&&m.material===piece.material)return m;
+        const mesh=new THREE.InstancedMesh(piece.geometry,piece.material,limit);
+        mesh.name='impact-fragments';mesh.count=0;mesh.frustumCulled=false;
+        mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        mesh.castShadow=!mobile;mesh.receiveShadow=true;
+        batches.add(mesh);scene.add(mesh);
+        return mesh;
+    }
+    function place(mesh,body,size){
+        pose.position.copy(body.position);pose.quaternion.copy(body.quaternion);
+        pose.scale.setScalar(size);pose.updateMatrix();
+        mesh.setMatrixAt(mesh.count++,pose.matrix);
+    }
+    function burst(pieces,onSettle,{repaired,cancelled,surface=ground}={}){
         if(!pieces.length)return Promise.resolve(false);
-        return engine().then(ok=>{
-            if(!ok||repaired?.())return false;
+        function launch(ok){
+            if(!ok||repaired?.()||cancelled?.()||bodies+pieces.length>limit)return false;
             const cx=pieces.reduce((s,p)=>s+p.position.x,0)/pieces.length,cz=pieces.reduce((s,p)=>s+p.position.z,0)/pieces.length;
-            const group={bodies:[],fields:[heightfield(cx,cz,surface)],t:0,onSettle,repaired};
+            const group={bodies:[],field:support(cx,cz,surface),t:0,onSettle,repaired,cancelled};
             for(const p of pieces){
                 const [hx,hy,hz]=p.half;
                 const body=new C.Body({mass:Math.max(2,hx*hy*hz*8*650),linearDamping:.05,angularDamping:.12,
@@ -146,14 +217,16 @@ function createDebris(THREE,scene,ground){
                 body.velocity.set(p.velocity.x,p.velocity.y,p.velocity.z);
                 body.angularVelocity.set(p.spin.x,p.spin.y,p.spin.z);
                 world.addBody(body);
-                const mesh=new THREE.Mesh(p.geometry,p.material);
-                mesh.castShadow=true;mesh.receiveShadow=true;scene.add(mesh);
-                mesh.position.copy(p.position);mesh.quaternion.copy(p.quaternion);
+                const mesh=batch(p);
+                place(mesh,body,1);mesh.instanceMatrix.needsUpdate=true;
                 group.bodies.push({body,mesh,part:p.part});
             }
-            groups.push(group);
+            bodies+=pieces.length;groups.push(group);
             return true;
-        });
+        }
+        // When driving, Cannon has normally been preloaded. Don't wait for
+        // the next paint to replace the removed fence with its flying pieces.
+        return C?Promise.resolve(launch(C)):engine().then(launch);
     }
     function moveCollider(slot,m,dt){
         const {body,last}=slot;
@@ -182,27 +255,37 @@ function createDebris(THREE,scene,ground){
         moveCollider(colliders[0],m,dt);
         moveCollider(colliders[1],m?.trailer,dt);
         world.step(1/60,Math.min(dt,.1),6);
+        for(const mesh of batches)mesh.count=0;
         for(let i=groups.length-1;i>=0;i--){
             const g=groups[i];g.t+=dt;
             let calm=true;
             for(const b of g.bodies){
-                b.mesh.position.copy(b.body.position);b.mesh.quaternion.copy(b.body.quaternion);
-                if(g.repaired&&g.t>4)b.mesh.scale.setScalar(Math.max(0,5-g.t));
-                if(b.body.sleepState!==C.Body.SLEEPING)calm=false;
+                if(b.body.sleepState===C.Body.SLEEPING)continue;
+                calm=false;
                 // Улетело под землю (на всякий случай) — вернуть на поверхность.
-                const gy=ground(b.body.position.x,b.body.position.z);
+                const gy=g.field.surface(b.body.position.x,b.body.position.z);
                 if(b.body.position.y<gy-.5){b.body.position.y=gy+.2;b.body.velocity.setZero();}
             }
-            if(g.repaired ? g.t>=5||g.repaired() : calm&&g.t>.8||g.t>7){
-                const out=g.bodies.map(b=>{const p=b.body.position,q=b.body.quaternion;
+            const cancelled=g.cancelled?.();
+            if(cancelled||(g.repaired ? g.t>=5||g.repaired() : calm&&g.t>.8||g.t>7)){
+                const out=g.onSettle&&!cancelled&&g.bodies.map(b=>{const p=b.body.position,q=b.body.quaternion;
                     return [b.part,...[p.x,p.y,p.z].map(v=>+v.toFixed(3)),...[q.x,q.y,q.z,q.w].map(v=>+v.toFixed(4))];});
-                for(const b of g.bodies){world.removeBody(b.body);scene.remove(b.mesh);}
-                for(const f of g.fields)world.removeBody(f);
+                for(const b of g.bodies)world.removeBody(b.body);
+                bodies-=g.bodies.length;
+                if(--g.field.refs===0){world.removeBody(g.field.body);fields.delete(g.field);}
                 groups.splice(i,1);
-                g.onSettle?.(out);
+                if(out)g.onSettle(out);
                 if(!groups.length)for(const slot of colliders)slot.last=null;
+            }else{
+                const size=g.repaired&&g.t>4?5-g.t:1;
+                for(const b of g.bodies)place(b.mesh,b.body,size);
             }
         }
+        for(const mesh of batches){
+            if(mesh.count)mesh.instanceMatrix.needsUpdate=true;
+            else{scene.remove(mesh);mesh.dispose();batches.delete(mesh);}
+        }
+        afterStep?.();
     }
     return {burst,masonry,update,get busy(){return groups.length>0;},preload:engine};
 }

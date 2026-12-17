@@ -1274,6 +1274,7 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
         let weight=0,total=0,resistance=0;
         spin=0;
         for(const w of tractor.userData.wheels||[]){
+            const previous=w.scrub||0;
             w.scrub=0;
             if(!w.grounded||w.contactX===undefined){w.soil=0;continue;}
             const soft=earth.wheelSoftness(w.contactX,w.contactZ);
@@ -1293,7 +1294,14 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
             // Demand rises in a rut or when an axle is unloaded over a crest.
             const available=(1-.55*channel)*Math.min(1,w.normal);
             const excess=Math.max(0,wet-.56*available);
-            w.scrub=Math.sign(throttle)*torque*torque*wet*excess*(.8+1.9*launch+1.35*channel)*(1+cargo);
+            const demand=Math.sign(throttle)*torque*torque*wet*excess*(.8+1.9*launch+1.35*channel)*(1+cargo);
+            // Wheel speed builds over several lugs under load. Bite returns
+            // faster when easing off. No residual spin on dry soil or braking.
+            if(demand){
+                const start=previous*demand>0?previous:0;
+                const response=Math.abs(start)<Math.abs(demand)?12:24;
+                w.scrub=start+(demand-start)*(-Math.expm1(-response*dt));
+            }
             spin=Math.max(spin,Math.abs(w.scrub));
         }
         const f=-Math.expm1(-dt*8);

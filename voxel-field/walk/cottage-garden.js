@@ -998,6 +998,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         return key;
     }
     let slice=null,transition=null;
+    const shaftMeshes=new Map();
     const fade=floorFade();
     // Walls and slabs are batched by finish. Split only those draws
     // containing the changing storey, for the duration of the fade.
@@ -1006,7 +1007,92 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             fade.add(mesh,true);fade.update(transition.alpha);
         }
     }
+    // Split-level storeys (просьба 17.12.2026 «стены над переходом между этажами»).
+    // An upper slab stands one storey above a lower one of the same house. Its side
+    // used to be a 2.6 m stone block: inside the lower room above the stairs and
+    // outside as a stone tower. Now only the part below the lower floor stays a
+    // plinth; above it the side is a wall of the same material as the room upstairs.
+    let storeyRevision=-1;
+    const storeyBases=new Map(),stairGaps=[];
+    function scanStoreys(){
+        if(storeyRevision===earth.revision)return;
+        storeyRevision=earth.revision;storeyBases.clear();stairGaps.length=0;
+        const cells=new Map();
+        for(const c of earth.landscape.values())if(c.type==='foundation')cells.set(c.x+','+c.z,c);
+        const seen=new Set();
+        for(const seed of cells.values()){
+            if(seen.has(seed))continue;
+            const home=[seed];seen.add(seed);
+            // The same links as cottageLevels in roof.js: touching slabs, or slabs
+            // a storey apart across a one-cell stair opening.
+            for(let i=0;i<home.length;i++){
+                const c=home[i];
+                for(let a=-2;a<=2;a++)for(let b=-2;b<=2;b++){
+                    const d=Math.abs(a)+Math.abs(b);if(!d||d>2)continue;
+                    const n=cells.get((c.x+a)+','+(c.z+b));
+                    if(!n||seen.has(n))continue;
+                    const rise=Math.abs(n.deck-c.deck);
+                    if(rise>4.8||d>1&&rise<1.25)continue;
+                    seen.add(n);home.push(n);
+                }
+            }
+            const decks=[...new Set(home.map(c=>c.deck))].sort((a,b)=>a-b);
+            if(decks.length<2)continue;
+            for(const c of home){
+                let base=null;
+                for(const d of decks)if(c.deck-d>=1.25)base=d;
+                if(base!==null)storeyBases.set(c,base);
+            }
+        }
+        // Stair openings: an empty cell between a lower and an upper slab.
+        for(const c of cells.values())for(const [dx,dz] of [[1,0],[0,1]]){
+            const x=c.x+dx,z=c.z+dz;
+            if(cells.has(x+','+z))continue;
+            const o=cells.get((x+dx)+','+(z+dz));
+            if(!o)continue;
+            const rise=Math.abs(o.deck-c.deck);
+            if(rise<1.25||rise>4.8)continue;
+            const [low,high]=c.deck<o.deck?[c,o]:[o,c];
+            stairGaps.push({x,z,dx,dz,low,high});
+        }
+    }
+    // The finish of the room on this edge of a slab, else the default whitewashed brick.
+    function storeyFinish(cell,key){
+        const w=earth.walls.get(key);
+        if(w&&Object.hasOwn(foundationMaterials,w.material))return w.material;
+        for(const k of [wallKey(cell.x,cell.z,'x'),wallKey(cell.x,cell.z+1,'x'),wallKey(cell.x,cell.z,'z'),wallKey(cell.x+1,cell.z,'z')]){
+            const v=earth.walls.get(k);
+            if(v&&Math.abs(v.deck-cell.deck)<.01&&Object.hasOwn(foundationMaterials,v.material))return v.material;
+        }
+        return 'white-brick';
+    }
+    // The outer sides of a stair opening have no slab, so the house had a hole there
+    // from the ground to the upper ceiling. Close them with a wall that is only drawn:
+    // the staircase, railings and the existing walls keep their collisions.
+    function stairShafts(builder){
+        const out=[];
+        for(const g of stairGaps){
+            // with the upper storey cut away, only the lower storey's part stays
+            const top=(slice?.hidden.has(g.high)?g.low.deck:g.high.deck)+wallHeight;
+            // the two sides along the stair, each with the outside beyond it
+            for(const s of [-1,1]){
+                const ox=g.dz?s:0,oz=g.dx?s:0;
+                if(earth.foundationAt(g.x+ox,g.z+oz))continue;
+                const axis=ox?'z':'x',wx=g.x+Number(ox>0),wz=g.z+Number(oz>0);
+                const key=wallKey(wx,wz,axis);
+                if(earth.walls.has(key))continue;
+                // the same finish as the walls on either side of the opening
+                const along=[[wx-(axis==='x'?1:0),wz-(axis==='z'?1:0)],[wx+(axis==='x'?1:0),wz+(axis==='z'?1:0)]]
+                    .map(([i,j])=>earth.walls.get(wallKey(i,j,axis))).filter(Boolean);
+                const material=along.find(w=>Object.hasOwn(foundationMaterials,w.material))?.material||'white-brick';
+                const low=along.some(w=>globalThis.loweredWalls?.has(wallKey(w.x,w.z,w.axis)));
+                out.push({x:wx,z:wz,axis,material,deck:g.low.deck,ceiling:top-g.low.deck,shaft:true,low});
+            }
+        }
+        return out;
+    }
     function rebuildWalls(){
+        scanStoreys();
         for(const mesh of wallMeshes.values()){mesh.userData.sections=[];mesh.userData.faces=[];}
         const wallGeometry=new Map();
         const builder=key=>{if(!wallGeometry.has(key))wallGeometry.set(key,geometryBuilder());return wallGeometry.get(key);};
@@ -1020,6 +1106,21 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             wallMeshes.get(w.material).userData.sections.push(w);
             // Every quad is two triangles; remember which wall section owns each one.
             for(const [k,q0] of before)for(let q=q0;q<(builder(k).quads||0);q++)wallMeshes.get(k).userData.faces.push(w,w);
+        }
+        // Stair shafts: own meshes, so picking a wall never returns a drawn-only section.
+        const shaftGeometry=new Map();
+        for(const w of stairShafts()){
+            if(!shaftGeometry.has(w.material))shaftGeometry.set(w.material,geometryBuilder());
+            layWall(shaftGeometry.get(w.material),w,null);
+        }
+        for(const [id,mesh] of shaftMeshes){if(!shaftGeometry.has(id)){mesh.visible=false;mesh.geometry.dispose();mesh.geometry=new THREE.BufferGeometry();}}
+        for(const [id,builder] of shaftGeometry){
+            if(!shaftMeshes.has(id)){
+                const mesh=new THREE.Mesh(new THREE.BufferGeometry(),wallMeshes.get(id).material);
+                mesh.name='wall-shaft-'+id;scene.add(mesh);shaftMeshes.set(id,mesh);
+            }
+            const mesh=shaftMeshes.get(id);
+            mesh.geometry.dispose();mesh.geometry=builder.finish();mesh.visible=mesh.geometry.index.count>0;
         }
         for(const [id,mesh] of wallMeshes){
             const builder=wallGeometry.get(id);mesh.visible=!!builder;
@@ -1055,8 +1156,9 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         // part under the sill and the lintel above, each a closed block.
         const hole=w.gate?{bottom:0,top:height-.24}:globalThis.wallOpenings?.get(wallKey(w.x,w.z,w.axis));
         // A lowered wall (cutaway view) is a low kerb so the room behind it can be seen.
-        const low=globalThis.loweredWalls?.has(wallKey(w.x,w.z,w.axis));
-        const spans=low?(w.gate?[]:[[0,.42]]):hole?[[0,hole.bottom],[hole.top,height]].filter(([a,b])=>b-a>.01):[[0,height]];
+        // A doorway stays open in it: no kerb across the entrance (17.12.2026).
+        const low=w.shaft?w.low:globalThis.loweredWalls?.has(wallKey(w.x,w.z,w.axis));
+        const spans=low?(w.gate||hole&&hole.bottom<.3?[]:[[0,.42]]):hole?[[0,hole.bottom],[hole.top,height]].filter(([a,b])=>b-a>.01):[[0,height]];
         for(const [s0,s1] of spans){
             const lo=base+s0,hi=base+s1;
             g.quad(...rim.map(([x,z])=>g.point(V(x,hi,z),0xffffff,x*scale,z*scale)));
@@ -1075,7 +1177,18 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             }
         }
     }
+    // Under a staircase between storeys there was no floor: the ground and the stone
+    // sides of the slabs showed through. Lay the lower room's floor there too (drawn only).
+    function layStairFloors(layers){
+        scanStoreys();
+        for(const g of stairGaps){
+            if(slice?.hidden.has(g.low))continue;
+            const {floor,finish,balcony}=g.low;
+            layFoundation(layers,{type:'foundation',x:g.x,z:g.z,deck:g.low.deck,floor,finish,balcony,stairwell:true});
+        }
+    }
     function layFoundation(layers,cell){
+        scanStoreys();
         const {sand}=layers,hasFloor=Object.hasOwn(floorMaterials,cell.floor);
         const slab=hasFloor?layers[cell.floor]:layers.slab,finish=foundationFinish(cell),wall=layers[finish];
         const appearing=transition?.lower.hidden.has(cell);
@@ -1096,7 +1209,8 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             if(neighbour&&slice?.hidden.has(neighbour)&&slice.cells.has(cell)){
                 const key=dx?wallKey(x+Number(dx<0),z,'z'):wallKey(x,z+Number(dz<0),'x');
                 if(slice.walls.has(key)){
-                    const material=foundationFinish(neighbour),g=layers[material],k=foundationMaterials[material].scale;
+                    // this is the lower room's wall under the upper floor: build it as a wall
+                    const material=storeyFinish(neighbour,key),g=layers[material],k=foundationMaterials[material].scale;
                     const top=Math.min(deck+wallHeight,neighbour.deck);
                     const point=(u,v,h)=>g.point(V(u,h,v),0xffffff,(dx?v:u)*k,h*k);
                     g.fading=appearing;
@@ -1109,18 +1223,37 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             const shared=appearing&&transition.lower.cells.has(neighbour)&&
                 transition.lower.walls.has(dx?wallKey(x+Number(dx<0),z,'z'):wallKey(x,z+Number(dz<0),'x'));
             wall.fading=sand.fading=appearing&&!shared;
+            const base=storeyBases.get(cell),edge=dx?wallKey(x+Number(dx<0),z,'z'):wallKey(x,z+Number(dz<0),'x');
+            const storeyMaterial=base==null?null:storeyFinish(cell,edge),storey=storeyMaterial&&layers[storeyMaterial];
+            if(storey)storey.fading=wall.fading;
             for(let part=0;part<2;part++){
                 const u=ax+(bx-ax)*part/2,v=az+(bz-az)*part/2;
                 const w=u+(bx-ax)/2,t=v+(bz-az)/2;
                 const bottom=neighbour&&!slice?.hidden.has(neighbour)?neighbour.deck:-Infinity;
                 const y=Math.max(bottom,ground(u,v)),h=Math.max(bottom,ground(w,t));
-                const band=(mesh,topA,topB,baseA,baseB)=>{
-                    const scale=mesh===wall?foundationMaterials[finish].scale:.5;
+                const band=(mesh,topA,topB,baseA,baseB,own)=>{
+                    const scale=own??(mesh===wall?foundationMaterials[finish].scale:.5);
+                    // A storey wall is flush with the walls above it (half a wall out from the
+                    // edge) and reaches the corners, so it never shares a plane with a wall end.
+                    const out=own?wallWidth/2:0,ex=(bx-ax)*out,ez=(bz-az)*out;
+                    const sx=-dx*out-(part===0?ex:0),sz=-dz*out-(part===0?ez:0),fx=-dx*out+(part===1?ex:0),fz=-dz*out+(part===1?ez:0);
                     const point=(px,py,pz)=>mesh.point(V(px,py,pz),0xffffff,(dx?pz:px)*scale,py*scale);
-                    mesh.quad(point(u,topA,v),point(u,baseA,v),point(w,baseB,t),point(w,topB,t));
+                    mesh.quad(point(u+sx,topA,v+sz),point(u+sx,baseA,v+sz),point(w+fx,baseB,t+fz),point(w+fx,topB,t+fz));
                 };
                 if(cell.balcony){band(wall,deck,deck,deck-.16,deck-.16);continue;}
-                const seamA=Math.min(deck-.025,y+.105),seamB=Math.min(deck-.025,h+.105);
+                let seamA=Math.min(deck-.025,y+.105),seamB=Math.min(deck-.025,h+.105);
+                if(storey){
+                    // Next to a lower slab of the house this side is a room wall from its floor.
+                    // Outside, the plinth stays stone up to the lower floor, the rest is wall.
+                    const indoor=bottom>-Infinity;
+                    const stoneA=indoor?y:Math.min(deck,Math.max(seamA,base)),stoneB=indoor?h:Math.min(deck,Math.max(seamB,base));
+                    if(deck-Math.max(stoneA,stoneB)>.5){
+                        band(storey,deck,deck,stoneA,stoneB,foundationMaterials[storeyMaterial].scale);
+                        if(indoor)continue;
+                        band(wall,stoneA,stoneB,seamA,seamB);band(sand,seamA,seamB,y-.04,h-.04);
+                        continue;
+                    }
+                }
                 band(wall,deck,deck,seamA,seamB);band(sand,seamA,seamB,y-.04,h-.04);
             }
         }
@@ -1275,6 +1408,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             }
         }
         if(revision!==earth.revision)rebuildWalls();
+        layStairFloors(foundation);
         applyFoundation(foundation);
         yardMesh.geometry.dispose();yardMesh.geometry=yard.finish();yardMesh.visible=yardMesh.geometry.index.count>0;
         for(const [id,{mesh}] of Object.entries(pavers)){
@@ -1311,6 +1445,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
         // Only rebuild the slabs here. Ground, trees and crops did not change.
         const layers=Object.fromEntries(foundationLayers.map(key=>[key,geometryBuilder()]));
         for(const cell of earth.landscape.values())if(cell.type==='foundation'&&!slice?.hidden.has(cell))layFoundation(layers,cell);
+        layStairFloors(layers);
         applyFoundation(layers);
         rebuildWalls();return true;
     }

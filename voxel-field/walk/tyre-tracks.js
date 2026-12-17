@@ -37,7 +37,11 @@ function wheelTrail(earth,draw,splash){
     function churn(id,x,z,yaw,width,load,side,scrub,dt,speed){
         const lane=lanes.get(id);
         if(!lane||!scrub||dt<=0)return;
-        lane.spinTravel=(lane.spinTravel||0)+Math.abs(scrub)*dt;
+        // Do not transfer a partly completed tooth to the opposite side
+        // of the contact patch when rocking out of a trench.
+        const direction=Math.sign(scrub);
+        if(lane.spinDir!==direction){lane.spinDir=direction;lane.spinTravel=0;}
+        lane.spinTravel+=Math.abs(scrub)*dt;
         const pitch=.18;
         const steps=Math.floor((lane.spinTravel+1e-9)/pitch);
         if(!steps)return;
@@ -49,7 +53,7 @@ function wheelTrail(earth,draw,splash){
         const dx=Math.sin(yaw)*.14,dz=Math.cos(yaw)*.14;
         let depth=0;
         for(let i=0;i<steps;i++){
-            depth=earth.rut(x,z,power,soft);
+            depth=earth.rut(x,z,power,soft,scrub<0?yaw+Math.PI:yaw);
             if(!depth)return;
             if(splash)splash(x,z,yaw,side,scrub+speed,force);
         }
@@ -67,7 +71,7 @@ function wheelTrail(earth,draw,splash){
     return {wheel,churn,lift:id=>lanes.delete(id),reset:()=>lanes.clear()};
 }
 
-// A single, fixed GPU buffer for both ruts, including the displaced banks.
+// All wheel paths share these maps, including the lighter distant strips.
 // Tread, crumbling edges and grit share a small, locally generated texture.
 function tyreTexture(THREE){
     const w=128,h=256,bytes=new Uint8Array(w*h*4);
@@ -113,11 +117,14 @@ function tyreTexture(THREE){
 // share one texture period so a wrap never stretches a lug across a whole row.
 function createTrackHistory(){
     const limit=16384,stamps=new Map();
-    function put(a,b){
+    function put(a,b,onEvict){
         const id=Math.round((a.x+b.x)*7)+','+Math.round((a.z+b.z)*7)+','+Math.round(b.width*100);
         const entry={a,b,id};
         stamps.delete(id);stamps.set(id,entry);
-        if(stamps.size>limit)stamps.delete(stamps.keys().next().value);
+        if(stamps.size>limit){
+            const oldest=stamps.keys().next().value;
+            stamps.delete(oldest);onEvict?.(oldest);
+        }
         return entry;
     }
     function pack(){
@@ -147,23 +154,10 @@ function lowTrackBudget(){
 function createTyreTracks(THREE,scene,ground,earth){
     const history=earth.tyreHistory||createTrackHistory();
     const capacity=lowTrackBudget()?1536:3072;
-    const profile=[-1,-.81,-.67,-.51,0,.51,.67,.81,1],n=profile.length;
-    const geometry=new THREE.BufferGeometry(),index=[];
-    function attribute(name,size){
-        const a=new THREE.BufferAttribute(new Float32Array(capacity*2*n*size),size);
-        a.setUsage(THREE.DynamicDrawUsage);geometry.setAttribute(name,a);return a;
-    }
-    const pos=attribute('position',3),uv=attribute('uv',2),color=attribute('color',3),normal=attribute('normal',3);
-    for(let slot=0;slot<capacity;slot++)for(let i=0;i<n-1;i++){
-        const a=slot*2*n+i;
-        index.push(a,a+n,a+1,a+1,a+n,a+n+1);
-    }
-    geometry.setIndex(index);geometry.setDrawRange(0,0);
     const mat=new THREE.MeshStandardMaterial({...tyreTexture(THREE),vertexColors:true,side:THREE.DoubleSide,
         alphaTest:.38,polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-1});
     // Water held in compacted wet mud. Use the local saturation, so dry
     // grass never gets the metallic highlights of the bottom of a wet rut.
-    const pool=attribute('saturation',1);
     mat.onBeforeCompile=shader=>{
         shader.vertexShader='attribute float saturation;varying float wetRut;\n'+shader.vertexShader.replace(
             '#include <begin_vertex>','#include <begin_vertex>\nwetRut=saturation;');
@@ -183,11 +177,40 @@ function createTyreTracks(THREE,scene,ground,earth){
             outgoingLight=mix(outgoingLight,mix(vec3(.10,.106,.084),vec3(.49,.60,.68),reflectSky)+ripple*.19,flooded*.94);
             #include <opaque_fragment>`);
     };
-    const mesh=new THREE.Mesh(geometry,mat);
-    mesh.name='tyre-ribbons';mesh.frustumCulled=false;mesh.receiveShadow=true;
-    mesh.userData.skipSunCast=true;mesh.visible=false;scene.add(mesh);
 
-    function row(k,p){
+    // Keep indices 16-bit even for a full saved history. A normal drive needs
+    // only the original mesh. Dense yards add shared-material pages on demand.
+    function page(capacity,profile){
+        const n=profile.length;
+        const geometry=new THREE.BufferGeometry(),index=[];
+        function attribute(name,size){
+            const a=new THREE.BufferAttribute(new Float32Array(capacity*2*n*size),size);
+            a.setUsage(THREE.DynamicDrawUsage);geometry.setAttribute(name,a);return a;
+        }
+        const pos=attribute('position',3),uv=attribute('uv',2),color=attribute('color',3),normal=attribute('normal',3);
+        for(let slot=0;slot<capacity;slot++)for(let i=0;i<n-1;i++){
+            const a=slot*2*n+i;
+            index.push(a,a+n,a+1,a+1,a+n,a+n+1);
+        }
+        geometry.setIndex(index);geometry.setDrawRange(0,0);
+        const pool=attribute('saturation',1);
+        const mesh=new THREE.Mesh(geometry,mat);
+        mesh.name='tyre-ribbons';mesh.frustumCulled=false;mesh.receiveShadow=true;
+        mesh.userData.skipSunCast=true;mesh.visible=false;scene.add(mesh);
+
+        return {capacity,profile,n,mesh,pos,uv,color,normal,pool,attributes:[pos,uv,color,normal,pool],
+            slots:[],free:[]};
+    }
+    const detail=page(capacity,[-1,-.81,-.67,-.51,0,.51,.67,.81,1]),extras=[];
+    function available(p){return p.free.length||p.slots.length<p.capacity;}
+    function compact(){
+        // Two shoulders and the centreline keep the tyre pitch and colour
+        // without modelling every clump on the lip (4 triangles instead of 16).
+        let p=extras.find(available);
+        if(!p){p=page(4096,[-1,0,1]);extras.push(p);}
+        return p;
+    }
+    function row({profile,n,pos,uv,color,normal,pool},k,p){
         const c=Math.cos(p.yaw),s=Math.sin(p.yaw);
         const depth=Math.max(p.depth,earth.rutAt(p.x,p.z));
         const wet=Math.max(0,(p.soft-.44)/.56),y=ground(p.x,p.z);
@@ -204,7 +227,9 @@ function createTyreTracks(THREE,scene,ground,earth){
             const lump=.5+.32*Math.sin(13*p.x+11*p.z+u*6)+.18*Math.sin(31*p.z-18*p.x+u*12);
             const offset=u*p.width*(1+edge*edge*(.18+(lump-.5)*.27));
             const x=p.x+c*offset,z=p.z-s*offset;
-            const bank=edge===.81?1:edge===.67?.53:edge===.51?.12:0;
+            // Keep a shallow lip even on the three-point strip. Otherwise
+            // overlapping treads sink into a flat patch on compacted soil.
+            const bank=n===3?edge*.6:edge===.81?1:edge===.67?.53:edge===.51?.12:0;
             const rise=bank*displaced*(.55+.96*lump);
             pool.setX(k+i,wet*Math.min(1,depth*12)*Math.max(0,1-2.5*u*u));
             pos.setXYZ(k+i,x,(u===0?y:ground(x,z))+lift+.006+p.width*.023+rise,z);
@@ -222,9 +247,9 @@ function createTyreTracks(THREE,scene,ground,earth){
             normal.setXYZ(k+i,c*tilt,1,-s*tilt);
         }
     }
-    const active=new Map(),slots=[],free=[],attributes=[pos,uv,color,normal,pool];
+    const active=new Map();
     let cursor=0,revision=earth.terrainRevision,edit=earth.revision,wild=earth.wildRevision,focus=null;
-    function touch(slot,attrs){
+    function touch(n,slot,attrs){
         for(const attr of attrs){
             // The first WebGL upload can leave a range queued. Reusing a
             // slot must still bump the version even if its range is covered.
@@ -237,56 +262,90 @@ function createTyreTracks(THREE,scene,ground,earth){
             else attr.addUpdateRange(slot*size,size);
         }
     }
-    function write(slot,entry){
-        slots[slot]=entry;active.set(entry.id,slot);
-        const {a,b}=entry,k=slot*2*n;
-        if(b.s<a.s){row(k,b);row(k+n,a);}else{row(k,a);row(k+n,b);}
-        touch(slot,attributes);
+    function write({buffer,slot,entry}){
+        const {a,b}=entry,{n,attributes}=buffer,k=slot*2*n;
+        if(b.s<a.s){row(buffer,k,b);row(buffer,k+n,a);}else{row(buffer,k,a);row(buffer,k+n,b);}
+        touch(n,slot,attributes);
     }
-    function show(entry){
-        let slot=active.get(entry.id)??free.pop();
-        if(slot===undefined){
-            if(slots.length<capacity)slot=slots.length;
-            else{
-                slot=cursor++%capacity;
-                active.delete(slots[slot].id);
-            }
-        }
-        write(slot,entry);
+    function show(buffer,entry){
+        const {slots,free,mesh,n}=buffer,slot=free.pop()??slots.length;
+        const mark={buffer,slot,entry};
+        slots[slot]=mark;active.set(entry.id,mark);
+        write(mark);
         mesh.visible=true;
-        geometry.setDrawRange(0,slots.length*(n-1)*6);
+        mesh.geometry.setDrawRange(0,slots.length*(n-1)*6);
     }
-    function hide(i){
-        active.delete(slots[i].id);slots[i]=null;free.push(i);
-        pos.array.fill(0,i*6*n,(i+1)*6*n);touch(i,[pos]);
-        mesh.visible=!!active.size;
+    function hide({buffer,slot,entry}){
+        const {slots,free,mesh,pos,n}=buffer;
+        active.delete(entry.id);slots[slot]=null;free.push(slot);
+        pos.array.fill(0,slot*6*n,(slot+1)*6*n);touch(n,slot,[pos]);
+        if(free.length===slots.length){
+            slots.length=free.length=0;mesh.visible=false;
+            mesh.geometry.setDrawRange(0,0);
+        }
     }
-    function append(a,b){show(history.put(a,b));}
+    function evict(id){
+        const mark=active.get(id);
+        if(mark)hide(mark);
+    }
+    function append(a,b){
+        const entry=history.put(a,b,evict),old=active.get(entry.id);
+        if(old?.buffer===detail){old.entry=entry;write(old);return;}
+        if(old)hide(old);
+        if(!available(detail)){
+            const mark=detail.slots[cursor++%capacity],e=mark.entry;
+            hide(mark);
+            if(focus&&inRange(e,focus)&&valid(e.a)&&valid(e.b))show(compact(),e);
+        }
+        show(detail,entry);
+    }
     function valid(p){
         return earth.rutAt(p.x,p.z)&&!earth.landscapeAt(p.x,p.z)&&!earth.bedAt(p.x,p.z)&&!earth.stairAt?.(p.x,p.z);
     }
+    const distance2=(e,at)=>(e.a.x-at.x)**2+(e.a.z-at.z)**2;
+    const inRange=(e,at)=>distance2(e,at)<34*34;
+    const pending=[];
+    let next=0,rescan=false;
+    function stream(at){
+        focus={x:at.x,z:at.z};rescan=false;
+        pending.length=next=0;
+        const buckets=Array.from({length:17},()=>[]),full=new Set();
+        for(const mark of active.values()){
+            const e=mark.entry;
+            if(!inRange(e,at)||history.stamps.get(e.id)!==e)hide(mark);
+            // Don't change the relief of a visible strip every five metres.
+            else if(mark.buffer===detail&&distance2(e,at)<12*12)full.add(e);
+        }
+        for(const e of history.stamps.values()){
+            const d=distance2(e,at);
+            if(d<34*34&&!full.has(e))buckets[Math.floor(Math.sqrt(d)/2)].push(e);
+        }
+        for(const bucket of buckets)for(let i=bucket.length-1;i>=0;i--){
+            const e=bucket[i];
+            if(full.size<capacity){
+                if(active.has(e.id)||valid(e.a)&&valid(e.b))full.add(e);
+            }else if(!active.has(e.id))pending.push(e);
+        }
+        // Transfer visible stamps immediately. Only unseen history is queued.
+        for(const mark of detail.slots){
+            if(mark&&!full.has(mark.entry)){
+                hide(mark);show(compact(),mark.entry);
+            }
+        }
+        for(const e of full){
+            const mark=active.get(e.id);
+            if(mark?.buffer===detail)continue;
+            if(mark)hide(mark);
+            show(detail,e);
+        }
+    }
     function refresh(at){
-        // Only stream after moving a few metres. Bucket by distance so dense
-        // traffic far away cannot evict the ruts immediately under the wheels.
-        if(at&&(!focus||(at.x-focus.x)**2+(at.z-focus.z)**2>25)){
-            focus={x:at.x,z:at.z};
-            const buckets=Array.from({length:17},()=>[]);
-            for(const entry of history.stamps.values()){
-                const d=(entry.a.x-at.x)**2+(entry.a.z-at.z)**2;
-                if(d<34*34)buckets[Math.floor(Math.sqrt(d)/2)].push(entry);
-            }
-            const nearby=new Set();
-            outer:for(const bucket of buckets)for(let i=bucket.length-1;i>=0;i--){
-                const e=bucket[i];
-                if(!active.has(e.id)&&(!valid(e.a)||!valid(e.b)))continue;
-                nearby.add(e);
-                if(nearby.size===capacity)break outer;
-            }
-            for(let i=0;i<slots.length;i++)if(slots[i]&&!nearby.has(slots[i]))hide(i);
-            for(const e of nearby)if(!active.has(e.id))show(e);
-            if(!active.size){
-                slots.length=free.length=0;geometry.setDrawRange(0,0);
-            }
+        if(at&&(rescan||!focus||(at.x-focus.x)**2+(at.z-focus.z)**2>25))stream(at);
+        // Spread the cost of restoring a heavily worked area across frames.
+        const end=Math.min(next+256,pending.length);
+        for(;next<end;next++){
+            const e=pending[next];
+            if(!active.has(e.id)&&history.stamps.get(e.id)===e&&valid(e.a)&&valid(e.b))show(compact(),e);
         }
         const streamed=wild!==earth.wildRevision,single=wild+1===earth.wildRevision;
         wild=earth.wildRevision;
@@ -295,16 +354,15 @@ function createTyreTracks(THREE,scene,ground,earth){
         const wildChange=single&&revision===earth.terrainRevision&&edit===earth.revision?earth.wildBounds:null;
         if(!streamed&&!change){
             // Undoing a levelling stroke can expose previously hidden ruts.
-            focus=null;
+            rescan=true;
         }
-        for(let i=0;i<slots.length;i++){
-            const e=slots[i];if(!e)continue;
-            const {a,b}=e;
+        for(const mark of active.values()){
+            const {a,b}=mark.entry;
             if(wildChange&&(a.x<wildChange.x0||a.z<wildChange.z0||a.x>wildChange.x1||a.z>wildChange.z1))continue;
             if(change&&(Math.max(a.x,b.x)<change.x0||Math.max(a.z,b.z)<change.z0||
                 Math.min(a.x,b.x)>change.x1||Math.min(a.z,b.z)>change.z1))continue;
-            if(!valid(a)||!valid(b))hide(i);
-            else if(streamed||revision!==earth.terrainRevision)write(i,e);
+            if(!valid(a)||!valid(b))hide(mark);
+            else if(streamed||revision!==earth.terrainRevision)write(mark);
         }
         revision=earth.terrainRevision;edit=earth.revision;
     }

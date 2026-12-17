@@ -60,7 +60,9 @@ function createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile=false}={}){
         scene.traverse(o=>{
             if(!o.isMesh)return;
             const lift=brighter[o.name];
-            if(lift&&!seen.has(o.material)){seen.add(o.material);o.material.color.multiplyScalar(lift);}
+            // A fading storey shows [original, translucent copy]; the copy is cloned from the lifted original.
+            const m=Array.isArray(o.material)?o.material[0]:o.material;
+            if(lift&&!seen.has(m)){seen.add(m);m.color.multiplyScalar(lift);}
         });
     }
 
