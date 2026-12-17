@@ -1621,26 +1621,19 @@ ${bedLight('terrainPoint.y')}
         person.gesture?.(d.kind==='hand'?'hand':'hug');
     });
     const lookPoint=new THREE.Vector3(),workPoint=new THREE.Vector3();
-    let lookTimer=0,lookFound=false;
+    let lookTimer=0,lookFound=false,lookResident=null;
     // Отдаём предпочтение собеседнику в поле зрения. Точку берём у
     // головы модели, чтобы взрослый не смотрел поверх головы ребёнка.
     function findLook(p){
-        let best=Infinity;lookFound=false;
+        lookResident=social.focus(lookResident);
+        lookFound=!!lookResident;
+        let best=lookResident?lookResident.body.position.distanceTo(p):Infinity;
         const fx=-Math.sin(resident.rotation.y),fz=-Math.cos(resident.rotation.y);
         const inView=(x,z,d)=>d>.12&&(x-p.x)*fx+(z-p.z)*fz>-.2*d;
-        for(const other of [...(net.socialTargets?.()||[]),...(family?.socialTargets?.()||[])]){
-            if(other.sleeping)continue;
-            const o=other.body.position,d=Math.hypot(o.x-p.x,o.z-p.z);
-            if(d>=7||d>=best||!inView(o.x,o.z,d)||!collision.clearInteraction(p.x,p.z,o.x,o.z))continue;
-            best=d;lookFound=true;
-            const head=other.actor?.joints?.head;
-            if(head)head.getWorldPosition(lookPoint);
-            else lookPoint.set(o.x,o.y+.89*other.height,o.z);
-        }
         for(const a of animals){
             if(!a.actor||a.sleeping)continue;
             const d=Math.hypot(a.x-p.x,a.z-p.z);
-            if(d<6&&d+1.5<best&&inView(a.x,a.z,d)&&collision.clearInteraction(p.x,p.z,a.x,a.z)){best=d+1.5;lookPoint.set(a.x,(a.y??floor(a.x,a.z))+.7,a.z);lookFound=true;}
+            if(d<6&&d+1.5<best&&inView(a.x,a.z,d)&&collision.clearInteraction(p.x,p.z,a.x,a.z)){best=d+1.5;lookResident=null;lookPoint.set(a.x,(a.y??floor(a.x,a.z))+.7,a.z);lookFound=true;}
         }
     }
     const joints=person.joints;
@@ -2456,7 +2449,7 @@ ${bedLight('terrainPoint.y')}
         actorShadows.push(record);scene.add(shadow);
         return ()=>{scene.remove(shadow);actorShadows.splice(actorShadows.indexOf(record),1);};
     }
-    const town=createTownLife(THREE,{scene,city,collision,player:resident,mobile,shadow:peopleShadow,map:districtMap,makeProp:acts.makeProp,
+    const town=createTownLife(THREE,{scene,city,collision,player:resident,playerHeight:person.height,mobile,shadow:peopleShadow,map:districtMap,makeProp:acts.makeProp,
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
     const social=createSocial(THREE,{scene,camera,person,chosen,family,net,collision,floor,riverLevel,limit:field.limit,
         load:model=>loadForestActor('resident',heights.resident,model),
@@ -2676,7 +2669,11 @@ ${bedLight('terrainPoint.y')}
         });
         if(person.life){
             if((lookTimer-=dt)<=0){lookTimer=.3;findLook(p);}
-            person.life.lookAt(lookFound&&!work&&!cast&&!acts.acting&&!resting?lookPoint:null);
+            // Переводим взгляд за движением собеседника каждый кадр.
+            // Проверка дальности и препятствий остаётся редкой.
+            const partner=social.talking||lookResident;
+            if(partner)SocialTalk.eyePoint(partner,lookPoint);
+            person.life.lookAt((partner||lookFound)&&!work&&!cast&&!acts.acting&&!resting?lookPoint:null);
             if(work&&Number.isFinite(work.x)&&Number.isFinite(work.z)){
                 person.life.focus?.(workPoint.set(work.x,ground(work.x,work.z),work.z));
             }
@@ -2891,7 +2888,7 @@ ${bedLight('terrainPoint.y')}
         camera.updateMatrixWorld();
         // Resolve visibility once, using this frame's resident and camera.
         updateWallView(dt);
-        doorContact.begin(onFoot&&!editing&&!body.falling&&!ride.riding);
+        doorContact.begin(onFoot&&!editing&&!body.falling&&!ride.riding,dt);
         furniture.update(dt,resident.position,currentLevel,levels.transition,doorContact);
         doorContact.finish();
         roofs.update(currentLevel?.home);

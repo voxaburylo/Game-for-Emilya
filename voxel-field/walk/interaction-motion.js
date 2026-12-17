@@ -41,9 +41,46 @@ function createDoorContact(THREE,actor,collision){
     const smooth=THREE.MathUtils.smoothstep;
     const contact=.535*actor.height/1.76;
     let enabled=false,chosen=null,best=Infinity,side=1,limit=Infinity,holding=false;
+    const arm=['upperarm','lowerarm','hand'].map(name=>({name,start:new THREE.Quaternion(),last:new THREE.Quaternion()}));
+    const turn=new THREE.Quaternion(),approach=v();
+    let dt=0,itemId,previous,active=null,out=1,elapsed=0,release=0,curl=0,radius=0,tuck=0,strength=0;
+    // Если ручка оказалась далеко сбоку, подаём верх тела от таза,
+    // оставляя ноги на траектории шага. Шея удерживает голову ровнее.
+    const lean=v(),lift=v(),lever=v(),need=v(),local=v(),inverse=new THREE.Quaternion();
+    function rotate(bone,motion,k,pivot=false){
+        const angle=motion.length();
+        if(angle<.0001)return;
+        local.copy(motion).multiplyScalar(1/angle).applyQuaternion(bone.parent.getWorldQuaternion(inverse).invert());
+        turn.setFromAxisAngle(local,angle*k);
+        if(pivot)bone.position.applyQuaternion(turn);
+        bone.quaternion.premultiply(turn);
+    }
+    function bend(k){
+        rotate(actor.joints.spine,lean,k,true);
+        rotate(actor.joints.neck,lean,-.77*k);
+        rotate(arm[0].joint.parent,lift,k);
+    }
+    // После отпускания пальцы раскрываются раньше, чем рука возвращается
+    // к шагу. Локальную позу отпускаем независимо от скорости створки.
+    function letGo(){
+        if(!active)return;
+        release+=dt;
+        if(!enabled||!strength||release>=.36){active=null;return;}
+        const k=1-smooth(release,0,.36);
+        bend(k);
+        const hand=out>0?actor.grip.r:actor.grip.l;
+        hand.relax(.09,.55*k*strength);
+        hand.close(curl*(1-smooth(release,0,.19)),radius);
+        for(const b of arm)b.joint.quaternion.slerp(b.last,k);
+        // Подбираем локоть, проходя мимо косяка.
+        const shoulder=arm[0].joint;
+        axis.set(0,1,0).applyQuaternion(shoulder.parent.getWorldQuaternion(turn).invert());
+        shoulder.quaternion.premultiply(turn.setFromAxisAngle(axis,tuck*curl*4*k*(1-k)));
+    }
     return {
         get limit(){return limit;},get holding(){return holding;},
-        begin(free){
+        begin(free,step=1/60){
+            dt=step;
             enabled=free;chosen=null;best=limit=Infinity;holding=false;
         },
         aim(door,item,x,z,half){
@@ -54,26 +91,79 @@ function createDoorContact(THREE,actor,collision){
             if(Math.cos(rotation.y-item.rot)*from<.58||Math.abs(p.y-item.y)>.38)return;
             const d=Math.abs(z);
             if(d<best){
-                best=d;chosen=door;side=from;
+                best=d;chosen=door;side=from;itemId=item.id;
                 limit=1.05+1.15*smooth(d,contact+.23,1.46);
             }
             return contact;
         },
         finish(){
-            if(!chosen||best>contact+.47||chosen.progress>=.7)return;
+            if(!chosen||best>contact+.56||chosen.progress>.24)return letGo();
             const {position:p,rotation}=actor.body;
-            chosen.handle(goal,p,side);
-            if(!collision.clearInteraction(p.x,p.z,goal.x,goal.z))return;
-            const k=(1-smooth(best,contact,contact+.47))*(1-smooth(chosen.progress,.12,.7));
+            // До отпускания одной рукой работаем с одной створкой, даже если
+            // посередине двойной двери человек немного сместился вбок.
+            if(!active)approach.copy(p);
+            chosen.handle(goal,approach,side);
+            if(!collision.clearInteraction(p.x,p.z,goal.x,goal.z))return letGo();
+            holding=(1-smooth(best,contact,contact+.47))*(1-smooth(chosen.progress,.12,.7))>.9;
+            if(chosen.progress>.19||active&&(active!==chosen||release>0))return letGo();
             const c=Math.cos(rotation.y),s=Math.sin(rotation.y);
-            const right=(goal.x-p.x)*c-(goal.z-p.z)*s>=0;
-            const hand=right?actor.grip.r:actor.grip.l;
-            const out=right?1:-1;
+            if(!active){
+                active=chosen;previous=best;elapsed=release=0;
+                lean.set(0,0,0);lift.set(0,0,0);
+                const lateral=(goal.x-p.x)*c-(goal.z-p.z)*s;
+                out=lateral>=0?1:-1;
+                tuck=out*.34*smooth(Math.abs(lateral),.12,.30);
+                for(const b of arm){
+                    b.joint=actor.joints[b.name+(out>0?'r':'l')];
+                    b.last.copy(b.joint.quaternion);
+                }
+                // На панельных дверях шар диаметром 6 см, на стекле
+                // и раздвижных створках узкая вертикальная скоба.
+                radius=/^door_(flush_|glass_modern|french|barn|sliding_glass)/.test(itemId) ? .014 : .03;
+            }
+            const hand=out>0?actor.grip.r:actor.grip.l;
+            elapsed+=dt;
+            strength=Math.min(1-smooth(best,contact,contact+.56),smooth(elapsed,0,.27));
+            // Пока шаг несёт нас вперёд, поднимаем руку с согнутым локтем.
+            // В момент касания смещение от настоящей ручки становится нулевым.
+            // При редких кадрах один шаг может миновать всю фазу касания.
+            // Выдвигаем кисть чуть раньше, в пределах уже пройденного пути.
+            const ahead=dt>1/30?Math.max(0,previous-best)*(1-1/(30*dt)):0;
+            previous=best;
+            const forward=Math.max(0,best-contact-ahead);
+            goal.x+=s*forward;goal.z+=c*forward;
             pole.set(out*c+.45*s,-.88,-out*s+.45*c);
-            towards.set(-s,0,-c);
-            hand.reach(goal,axis,towards,pole,k);
-            hand.close(k*smooth(k,.35,.92),true);
-            holding=k>.9;
+            arm[0].joint.getWorldPosition(towards);
+            const wide=smooth(Math.abs((goal.x-p.x)*c-(goal.z-p.z)*s),.32,.43);
+            // За вертикальную скобу можно взяться выше или ниже середины.
+            if(radius<.03)goal.y+=wide*THREE.MathUtils.clamp(towards.y-goal.y,-.052,.052);
+            towards.subVectors(goal,towards).normalize();
+            axis.set(0,1,0);
+            if(radius===.03)axis.addScaledVector(towards,-towards.y).normalize();
+            if(wide||lean.lengthSq()+lift.lengthSq()>1e-8){
+                hand.assist(goal,axis,towards,need);
+                arm[0].joint.getWorldPosition(lever).sub(actor.joints.spine.parent.getWorldPosition(local));
+                // Плечо движется по дуге. Ось наклона и его величину
+                // определяют недостающая длина и расстояние до оси.
+                lever.cross(towards);
+                const amount=Math.min(.37,need.length()/Math.max(.10,lever.length()));
+                const k=1-Math.exp(-24*dt);
+                lean.lerp(lever.setLength(wide*strength*amount),k);
+                arm[0].joint.getWorldPosition(lever).sub(arm[0].joint.parent.getWorldPosition(local));
+                lever.cross(towards);
+                lift.lerp(lever.setLength(wide*strength*Math.min(.50,need.length()*4)),k);
+                bend(1);
+            }
+            // Сначала находим достижимую позу всей руки, затем примешиваем
+            // её к шагу. При малом весе полюс больше не разворачивает локоть.
+            for(const b of arm)b.start.copy(b.joint.quaternion);
+            hand.reach(goal,axis,towards,pole,1,radius);
+            for(const b of arm){
+                b.joint.quaternion.slerp(b.start,1-strength);
+                b.joint.quaternion.copy(b.last.rotateTowards(b.joint.quaternion,dt*8));
+            }
+            curl=smooth(strength,.56,1);
+            hand.close(curl,radius);
         }
     };
 }
