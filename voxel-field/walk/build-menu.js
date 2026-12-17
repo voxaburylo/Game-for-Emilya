@@ -103,7 +103,7 @@
         fold:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
         close:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
     };
-    const panel=document.createElement('section');panel.id='bm';panel.hidden=true;panel.lang='ru';panel.setAttribute('aria-label','Стройка и мебель');
+    const panel=document.createElement('section');panel.id='bm';panel.hidden=true;panel.lang='uk';panel.setAttribute('aria-label','Стройка и мебель');
     panel.innerHTML=`<div class="bm-head">
 <div class="bm-seg" role="tablist"><i class="bm-seg-thumb" aria-hidden="true"></i>
 <button type="button" role="tab" data-tab="build">${ICON.build}<span>Стройка</span></button>

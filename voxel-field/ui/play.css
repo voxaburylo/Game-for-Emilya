@@ -105,8 +105,8 @@ html body #hero-panel #produce .pantry-tile::before{
     --icon-size:clamp(52px,16vw,69px);position:static;display:block;border-radius:0;filter:var(--toy-lift)
 }
 html body #life-menu.preferences>.kid-grid>button[aria-pressed=false]::before{filter:grayscale(.8);opacity:.6}
-#life-menu.preferences [aria-pressed]::after{content:"Вкл";color:#266345;font-size:12px}
-#life-menu.preferences [aria-pressed=false]::after{content:"Выкл";color:#814925}
+#life-menu.preferences [aria-pressed]::after{content:"Увімк";color:#266345;font-size:12px}
+#life-menu.preferences [aria-pressed=false]::after{content:"Вимк";color:#814925}
 @media(hover:hover){
     html body #life-hud #life-menu>.kid-grid>:is(button,a)[data-art]:hover,
     html body #landscape-menu.shelf-root #item-sections>button[data-shelf-tab]:hover,

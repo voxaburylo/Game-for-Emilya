@@ -2893,7 +2893,7 @@ ${groundDetailShader('terrainPoint.y','turf')}
         homePicker.chipState();
         if(homestead.loaded)return settleHome();
         hint.textContent='Нет связи с сервером: твой участок появится, когда вернётся интернет.';hint.hidden=false;
-        const off=homestead.onChange(()=>{if(!homestead.loaded)return;off();if(hint.textContent.startsWith('Нет связи с сервером'))hint.hidden=true;settleHome();});
+        const off=homestead.onChange(()=>{if(!homestead.loaded)return;off();if(/^(Нет связи с сервером|Немає зв'язку із сервером)/.test(hint.textContent))hint.hidden=true;settleHome();});
     });
     // Звери грузятся после того, как игра уже показалась: на медленном интернете
     // их 8 МБ моделей не задерживают первый кадр.

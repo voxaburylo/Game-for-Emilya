@@ -377,7 +377,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
     });
     document.addEventListener('click',e=>{
         const b=e.target.closest?.('button');if(!b)return;
-        if(b.textContent.startsWith('В гости')){state.counts.visits++;save();}
+        if(/^(В гости|У гості)/.test(b.textContent)){state.counts.visits++;save();}
         if(b.getAttribute('aria-label')==='Позвонить'&&!b.disabled){state.counts.calls++;save();}
     },true);
 

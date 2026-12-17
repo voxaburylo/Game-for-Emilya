@@ -120,3 +120,5 @@ body.driving :is(#goals-toggle,#goals-panel,#hero-toggle,#mood-bubble,#design,#q
 html body.driving :is(#quest-toast,#quest-toast.kh,#quest-toast.kh[data-art],#hint,#hint.kh,#hint.kh[data-art]){display:none!important}
 /* 14.12.2026: двойное нажатие в окнах (Телефон, Рюкзак…) не должно приближать страницу на iPhone */
 html,body,button,summary,dialog,dialog *,[role=button],a{touch-action:manipulation}
+/* Українські підписи довші («Налаштування»): трохи щільніший шрифт, щоб слово не рвалося. */
+html[lang=uk] body #life-menu>div.kid-grid>:is(button,a)[data-art]{font-size:11.5px!important;letter-spacing:-.02em}

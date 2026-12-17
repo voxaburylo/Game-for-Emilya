@@ -34,8 +34,8 @@ const SchoolLessons=(()=>{
         return ask(q,String(r),[...near].map(String));
     }
     const reading=[
-        ['Какая буква пропущена: К_Т (домашний зверь)?','О',['А','У','Ы']],
-        ['Какая буква пропущена: Р_БА (живёт в реке)?','Ы',['И','А','О']],
+        ['Яка літера пропущена: К_Т (домашня тварина)?','І',['А','У','О']],
+        ['Яка літера пропущена: Р_БА (живе в річці)?','И',['І','А','О']],
         ['Сколько слогов в слове «МА-ЛИ-НА»?','3',['2','4','1']],
         ['Сколько слогов в слове «КОТ»?','1',['2','3','0']],
         ['Что противоположно слову «большой»?','маленький',['высокий','толстый','тёплый']],
@@ -47,8 +47,8 @@ const SchoolLessons=(()=>{
         ['Найди слово-действие:','бежит',['красный','дом','быстро']],
         ['Найди слово-признак:','зелёный',['трава','растёт','лес']],
         ['Чем заканчивается предложение-вопрос?','?',['.','!',',']],
-        ['Как правильно: «жи-ши» пиши с буквой…','И',['Ы','Е','Я']],
-        ['Сколько букв в слове «ДОМ»?','3',['4','2','5']],
+        ['Яка літера є тільки в українській абетці?','Ї',['Ж','Ш','Б']],
+        ['Скільки літер у слові «ДІМ»?','3',['4','2','5']],
         ['Что такое «библиотека»?','где берут книги',['где лечат','где пекут хлеб','где ловят рыбу']],
     ];
     const nature=[
@@ -120,7 +120,7 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
     try{const s=JSON.parse(localStorage.getItem(KEY)||'null');if(s&&s.kids&&s.player)data=s;}catch{}
     const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(data));}catch{}};
     const today=()=>{const d=new Date();return d.getFullYear()+'-'+(d.getMonth()+1)+'-'+d.getDate();};
-    const say=t=>{const h=document.getElementById('hint');if(h){h.textContent=t;h.hidden=!t;clearTimeout(say.t);say.t=setTimeout(()=>{if(h.textContent===t)h.hidden=true;},6000);}};
+    const say=t=>{const h=document.getElementById('hint');if(h){h.textContent=t;h.hidden=!t;clearTimeout(say.t);say.t=setTimeout(()=>{if(h.textContent===(globalThis.ukTr||String)(t))h.hidden=true;},6000);}};
     const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
     const rot=(dx,dz,r)=>[dx*Math.cos(r)+dz*Math.sin(r),-dx*Math.sin(r)+dz*Math.cos(r)];
     const fire=(name,detail)=>{try{window.dispatchEvent(new CustomEvent(name,{detail}));}catch{}};

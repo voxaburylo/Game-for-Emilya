@@ -509,7 +509,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             if(!hasSales)sales.textContent='Пока нечего продать.';
         }
         if(!selected||satietyChanged||detail.hidden||find('food-name').textContent!==stockItems[selected].name||
-            find('food-count').textContent!=='В запасе: '+earth.quantity(selected))renderDetail();
+            find('food-count').textContent!==(globalThis.ukTr||String)('В запасе: '+earth.quantity(selected)))renderDetail();
     }
     function openPhone(){
         closeMenu();closeGoals();inventory();find('sale-note').textContent='';

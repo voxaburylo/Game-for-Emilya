@@ -57,5 +57,5 @@ test('При потере сети предусмотрен повтор зап�
     assert.equal(visit('./','cors'),undefined);
     assert.equal(visit('./','navigate','POST'),undefined);
     const page=await visit('index.html?online=0');
-    assert.match(await page.text(),/Повторить/);assert.equal(page.headers.get('cache-control'),'no-store');
+    assert.match(await page.text(),/Повторити/);assert.equal(page.headers.get('cache-control'),'no-store');
 });

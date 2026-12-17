@@ -9,44 +9,44 @@
 (()=>{
     // [что ищем в тексте, картинка]. Первое совпадение — главная картинка.
     const PICS=[
-        [/джойстик/i,'joystick'],[/оглядеться|камер/i,'utility-camera'],
-        [/трактор|прицеп/i,'kid-tractor'],
-        [/мухомор|гриб|лисичк|подосинов/i,'kid-mushroom'],
-        [/черник/i,'harvest-bilberry'],[/малин/i,'harvest-raspberry'],[/яблон|яблок/i,'harvest-apple'],
-        [/морков/i,'harvest-carrot'],[/помидор|томат/i,'harvest-tomato'],[/капуст/i,'harvest-cabbage'],[/пшениц/i,'harvest-wheat'],
-        [/тыкв/i,'harvest-pumpkin'],[/клубник/i,'harvest-strawberry'],[/кукуруз/i,'harvest-corn'],[/огур/i,'harvest-cucumber'],
-        [/букет|цвет(ы|ов|ок)|клумб/i,'harvest-flowers'],
-        [/рыб|удочк|рыбач|клюёт|клюет|поплав/i,'fishing-rod'],
-        [/кур(иц|ы|ятник)|яйц|яиц|ко-ко/i,'kitchen-eggs'],
-        [/корм|миск|зерно|кормушк/i,'life-pet-food'],
-        [/полив|полит|влажн|лейк/i,'garden-watering-can'],
-        [/семен|семян|посев|посад|саженец|грядк|огород|урож/i,'garden-seedling'],
-        [/лопат|копа|вскоп|вскопа/i,'garden-spade'],
-        [/топор|рубк|руби|ствол|брёвн|бревн/i,'yard-axe'],
-        [/забор|калитк/i,'outdoors-fence'],
-        [/мусор|мешок|урн|свалк|убор/i,'trash'],
-        [/письм|почт/i,'life-letter'],
-        [/пожар|ог(онь|н)|огнетуш|копот|искр|дым/i,'outdoors-fire'],
-        [/поспи|спать|(^|[^а-яё])сон|устал|бодрост/i,'furnishings-bed'],
-        [/врач|больниц|скорая|скорую|лечи|приём|заболел/i,'emotions-sick'],
+        [/джойстик/i,'joystick'],[/оглядеться|роззирн|камер/i,'utility-camera'],
+        [/трактор|прицеп|причіп|причеп/i,'kid-tractor'],
+        [/мухомор|гриб|лисичк|подосинов|підосич/i,'kid-mushroom'],
+        [/черник|чорниц/i,'harvest-bilberry'],[/малин/i,'harvest-raspberry'],[/яблон|яблок|яблун|яблук/i,'harvest-apple'],
+        [/морков|моркв/i,'harvest-carrot'],[/помидор|помідор|томат/i,'harvest-tomato'],[/капуст/i,'harvest-cabbage'],[/пшениц/i,'harvest-wheat'],
+        [/тыкв|гарбуз/i,'harvest-pumpkin'],[/клубник|полуниц/i,'harvest-strawberry'],[/кукуруз/i,'harvest-corn'],[/огур|огір/i,'harvest-cucumber'],
+        [/букет|цвет(ы|ов|ок)|квіт|клумб/i,'harvest-flowers'],
+        [/рыб|риб|удочк|вудк|рыбач|рибал|клюёт|клюет|клює|поплав/i,'fishing-rod'],
+        [/кур(иц|ы|ятник|к|и|ей|ник)|яйц|яиц|яєць|ко-ко/i,'kitchen-eggs'],
+        [/корм|миск|зерно|кормушк|годівниц/i,'life-pet-food'],
+        [/полив|полит|влажн|волог|лейк/i,'garden-watering-can'],
+        [/семен|семян|насін|посев|посів|посад|саженец|саджан|грядк|огород|город|урож/i,'garden-seedling'],
+        [/лопат|копа|вскоп|скоп/i,'garden-spade'],
+        [/топор|сокир|рубк|рубан|руби|рубай|ствол|стовбур|брёвн|бревн|колод/i,'yard-axe'],
+        [/забор|калитк|паркан|хвіртк/i,'outdoors-fence'],
+        [/мусор|смітт|мешок|мішок|урн|свалк|звалищ|убор|прибиранн/i,'trash'],
+        [/письм|почт|пошт|листи|листа|лист |листів|листонош/i,'life-letter'],
+        [/пожар|пожеж|ог(онь|н)|вог(онь|н)|огнетуш|копот|кіптяв|искр|іскр|дым|дим/i,'outdoors-fire'],
+        [/поспи|спать|спати|(^|[^а-яёіїєґ])сон|устал|втоми|утоми|бодрост|бадьор/i,'furnishings-bed'],
+        [/врач|лікар|больниц|скорая|скорую|швидк(а|у) |лечи|лікув|приём|прийом|заболел|захвор/i,'emotions-sick'],
         [/школ|урок/i,'town-scenes-school'],
         [/район|карт[аеуы]/i,'kid-map'],
-        [/друз|(^|[^а-яё])друг(а|у|ом|и)?([^а-яё]|$)/i,'kid-friends'],
-        [/еда|ед(у|ы) |вкусно|сытост|блюд|пожар(ить|ь)|плит|готовить|приготов/i,'kitchen-meal'],
+        [/друз|(^|[^а-яёіїєґ])друг(а|у|ом|и|ові)?([^а-яёіїєґ]|$)/i,'kid-friends'],
+        [/еда|ед(у|ы) |їж|вкусно|смачн|сытост|ситіст|блюд|страв|пожар(ить|ь)|плит|готовить|готувати|приготов|приготу/i,'kitchen-meal'],
         [/рюкзак/i,'menu-bag'],
-        [/обои|стен/i,'outdoors-wall'],
-        [/комнат|фундамент|дом|ступеньк|лестниц|пол\b|пола\b/i,'kid-home'],
-        [/участ|земл|продаётся|табличк/i,'utility-location'],
-        [/лавк|выручк|рын(ок|ке)|продаж|прода/i,'town-market'],
-        [/копилк/i,'town-coins'],
-        [/мечт|желани/i,'emotions-love'],
-        [/уров(ень|ня)|навык|окрепл/i,'star'],
-        [/шарик|малыш|нашёлся|нашелся/i,'town-gift'],
+        [/обои|шпалер|стен|стін/i,'outdoors-wall'],
+        [/комнат|кімнат|фундамент|дом|дім|будин|ступеньк|сходин|лестниц|підлог|пол\b|пола\b/i,'kid-home'],
+        [/участ|ділянк|земл|продаётся|продається|табличк/i,'utility-location'],
+        [/лавк|крамниц|выручк|виторг|рын(ок|ке)|рин(ок|ку)|продаж|прода/i,'town-market'],
+        [/копилк|скарбничк/i,'town-coins'],
+        [/мечт|мрі|желани|бажанн/i,'emotions-love'],
+        [/уров(ень|ня)|рів(ень|ня)|навык|навичк|окрепл|зміцн/i,'star'],
+        [/шарик|кульк|малыш|малюк|нашёлся|нашелся|знайшовся/i,'town-gift'],
         [/монет|₵/i,'coin']
     ];
-    const BAD=/не хватает|недостаточно|нельзя|не получилось|не удалось|не сохранил|не поставить|здесь не |негде|не плавают|ещё не твоя|еще не твоя|на чужой|не включился|ядовит|(^|[^а-яё])ой!/i;
-    const GOOD=/готово|готов[аоы]?[.!]|куплен|полито|сбылась|исполнено|доставлен|твой!|твоя!|нашёлся|получилось|\+\s*₵|\+₵|убрано|собрано|поднято|оплачен|сыт/i;
-    const TAP=/коснись|нажми|выбери|подойди|зайди/i, SWIPE=/протяни|проведи|потяни|свайп|мазок|тяни/i, STICK=/джойстик/i;
+    const BAD=/не хватает|бракує|недостаточно|недостатньо|нельзя|не можна|не получилось|не вийшло|не удалось|не вдалося|не сохранил|не збереж|не поставить|не поставити|здесь не |тут не |негде|ніде|не плавают|ещё не твоя|еще не твоя|ще не твоя|на чужой|на чужій|не включился|не ввімкнувся|ядовит|отруйн|(^|[^а-яёіїєґ])ой!/i;
+    const GOOD=/готово|готов[аоы]?[.!]|готовий[.!]|куплен|полито|сбылась|здійснилася|исполнено|виконано|доставлен|твой!|твоя!|твій!|нашёлся|знайшовся|получилось|вийшло!|\+\s*₵|\+₵|убрано|прибрано|собрано|зібрано|поднято|піднято|оплачен|сыт|сит/i;
+    const TAP=/коснись|торкнися|нажми|натисни|выбери|вибери|подойди|підійди|зайди/i, SWIPE=/протяни|протягни|проведи|потяни|потягни|свайп|мазок|тяни|тягни/i, STICK=/джойстик/i;
 
     const clean=t=>String(t||'').replace(/[\u{1F000}-\u{1FFFF}☀-➿️]/gu,'').replace(/₵/g,' монет ').replace(/[«»]/g,'').replace(/\s+/g,' ').trim();
     function look(text){
@@ -70,16 +70,16 @@
     let voiceOn=true;try{voiceOn=localStorage.getItem(VOICE_KEY)!=='0';}catch{}
     const synth=globalThis.speechSynthesis;
     let ruVoice=null;
-    function pickVoice(){if(!synth)return;const vs=synth.getVoices();ruVoice=vs.find(v=>/^ru/i.test(v.lang)&&/female|жен|milena|irina|svetlana|google/i.test(v.name))||vs.find(v=>/^ru/i.test(v.lang))||null;}
+    function pickVoice(){if(!synth)return;const vs=synth.getVoices();ruVoice=vs.find(v=>/^uk/i.test(v.lang)&&/female|lesya|polina|google|natural/i.test(v.name))||vs.find(v=>/^uk/i.test(v.lang))||vs.find(v=>/^ru/i.test(v.lang)&&/female|жен|milena|irina|svetlana|google/i.test(v.name))||vs.find(v=>/^ru/i.test(v.lang))||null;}
     if(synth){pickVoice();synth.addEventListener?.('voiceschanged',pickVoice);}
     const said=new Map();
     function speak(text,force){
         if(!synth||!ruVoice)return;
-        const t=clean(text);if(!t)return;
+        const t=clean(globalThis.ukTr?ukTr(String(text||'')):text);if(!t)return;
         const now=Date.now();
         if(!force){if(!voiceOn)return;if(now-(said.get(t)||0)<60000)return;}
         said.set(t,now);
-        try{synth.cancel();const u=new SpeechSynthesisUtterance(t);u.lang='ru-RU';u.voice=ruVoice;u.rate=.95;u.pitch=1.05;synth.speak(u);}catch{}
+        try{synth.cancel();const u=new SpeechSynthesisUtterance(t);u.voice=ruVoice;u.lang=ruVoice.lang||'uk-UA';u.rate=.95;u.pitch=1.05;synth.speak(u);}catch{}
     }
     function voiceTile(){
         const card=document.querySelector('#life-menu>.life-card');if(!card||document.getElementById('kid-voice'))return;

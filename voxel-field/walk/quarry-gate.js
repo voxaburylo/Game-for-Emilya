@@ -60,7 +60,7 @@ body:has(dialog[open],#life-menu[open],#goals-panel:not([hidden]),#hero-panel:no
         if(!tip)return;
         const text='Смена оплачена · +₵ '+sum;
         tip.textContent=text;tip.hidden=false;
-        setTimeout(()=>{if(tip.textContent===text)tip.hidden=true;},3600);
+        setTimeout(()=>{if(tip.textContent===(globalThis.ukTr||String)(text))tip.hidden=true;},3600);
     }
     receipt(wages);
     addEventListener('pageshow',e=>{if(e.persisted)receipt(collectQuarryPay(earth));});

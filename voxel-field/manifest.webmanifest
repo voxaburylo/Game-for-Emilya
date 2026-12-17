@@ -1,9 +1,9 @@
 {
   "id": "./walk/",
-  "name": "Прибрежный район",
-  "short_name": "Прибрежье",
-  "description": "Строй дом, выращивай сад и исследуй город у реки.",
-  "lang": "ru",
+  "name": "Прибережний район",
+  "short_name": "Прибережжя",
+  "description": "Будуй дім, вирощуй сад і досліджуй місто біля річки.",
+  "lang": "uk",
   "start_url": "./walk/index.html",
   "scope": "./walk/",
   "display": "standalone",
