@@ -191,6 +191,22 @@ function embossDecor(canvas,size){
     }
     c.putImageData(img,0,0);return out;
 }
+// Shade in the gaps (17.12.2026, part 2): Poly Haven ambient-occlusion maps darken mortar,
+// tile joints and board gaps in the soft sky light, where a normal map alone shows
+// almost nothing. 512 px for every device: shading needs no fine detail.
+const decorAOIds=new Set('bamboo_wall beige_wall_001 blue_painted_planks blue_plaster_wall brick_wall_001 brick_wall_003 brown_brick_02 brown_planks_03 brown_planks_05 brown_planks_07 castle_brick_02_white checkered_pavement_tiles dark_wooden_planks diagonal_parquet floor_tiles_02 floor_tiles_04 floor_tiles_06 floor_tiles_08 floral_jacquard gingham_check granite_tile_03 herringbone_parquet interior_tiles laminate_floor_02 laminate_floor_03 laminate_floor large_red_bricks marble_01 medieval_blocks_03 oak_wood_planks old_wooden_floor_01 old_wooden_floor_03 painted_brick patio_tiles patterned_plaster_wall plank_flooring_04 plastered_wall_02 plastered_wall_04 poly_wool_herringbone rectangular_facade_tiles rectangular_parquet sandstone_blocks_08 slate_floor_03 square_floor square_tiles terracotta_floor_tiles terrazzo_tiles tiled_floor_001 white_plaster_02 white_stucco_02 white_stucco wood_floor wooden_floor_01 wool_boucle yellow_brick yellow_plaster'.split(' '));
+function decorAO(THREE,id){
+    if(!decorAOIds.has(id))return null;
+    const key='ao:'+id;
+    if(decorReliefs.has(key))return decorReliefs.get(key);
+    const t=new THREE.TextureLoader().load('decor/relief/'+id+'-ao.webp');
+    t.wrapS=t.wrapT=THREE.RepeatWrapping;decorReliefs.set(key,t);return t;
+}
+// Everything a finish material needs for its relief, ready for Object.assign.
+function decorSurface(THREE,id,kind){
+    const normalMap=decorRelief(THREE,id,kind),aoMap=decorAO(THREE,id);
+    return {normalMap,normalScale:new THREE.Vector2(1.5,1.5),aoMap,aoMapIntensity:aoMap?.75:1};
+}
 function decorRelief(THREE,id,kind){
     const info=kind==='floor'?decorFloors[id]:decorWalls[id];
     if(!info)return null;
