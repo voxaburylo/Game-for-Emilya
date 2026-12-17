@@ -91,7 +91,7 @@ def district(p, url):
     shot(p, 'sale')
     start = wallet()
     p.locator('#q-offer [data-buy]').tap()
-    p.wait_for_url('**/quarry.html?site=sand')
+    p.wait_for_url('**/quarry.html?site=sand&online=0')
     p.locator('#dig').wait_for()
     assert p.evaluate("JSON.parse(localStorage.getItem('riverside.walk.earth.v1')).family.coins") == start-60
     shot(p, 'start')

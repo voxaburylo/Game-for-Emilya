@@ -1,0 +1,25 @@
+#life-menu:not(.preferences) .perf-entry{display:none!important}
+#life-menu .perf-entry{grid-column:1/-1;order:-90}
+#life-hud #life-menu #perf-open,#info #perf-open{
+    display:flex;align-items:center;gap:8px;width:100%;min-height:50px;padding:8px 14px;
+    border:1px solid #bdd7c6;border-radius:15px;background:#e3f3e9;color:#154c3c;
+    font:750 15px/1.25 system-ui;text-align:left;cursor:pointer
+}
+#perf-open::after{content:'›';font:700 24px/1 system-ui}
+#perf-open #perf-auto{margin-left:auto;font-size:12px;white-space:nowrap;color:#24664d}
+#perf-dialog{
+    width:min(410px,94vw);max-height:88vh;max-height:88dvh;overflow:auto;box-sizing:border-box;
+    border:0;border-radius:20px;background:#fffaf0;color:#173e34;font:14px/1.42 system-ui;
+    padding:0 16px 16px;overscroll-behavior:contain;touch-action:pan-y
+}
+#perf-dialog::backdrop{background:#14231b99}
+#perf-dialog header{display:flex;align-items:center;justify-content:space-between;position:sticky;top:0;background:#fffaf0;padding:10px 0}
+#perf-dialog button{background:#efe9dc;color:inherit;border:0;border-radius:12px;min-height:44px;padding:8px 10px;font:700 14px system-ui;cursor:pointer}
+#perf-dialog #perf-close{width:44px;border-radius:50%;font-size:22px}
+#perf-dialog h2{font-size:19px;margin:0}
+#perf-dialog label{display:flex;align-items:center;gap:10px;font-weight:700;min-height:44px;cursor:pointer}
+#perf-dialog input{width:22px;height:22px;accent-color:#21785e}
+#perf-dialog output{display:block;background:#e3f3e9;border-radius:12px;padding:10px 12px;font-weight:600}
+#perf-dialog footer{display:flex;flex-wrap:wrap;gap:6px;padding-bottom:12px}
+#perf-dialog #perf-refresh{background:#21785e;color:white}
+#perf-list p{white-space:pre-line;border-top:1px solid #d3d6bf;padding:10px 0;margin:0}

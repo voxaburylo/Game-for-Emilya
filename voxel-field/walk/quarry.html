@@ -57,7 +57,7 @@ body.hauling>*:not(canvas,#haul-view,script){display:none!important}
 #haul-controls button:before{display:block;font-size:27px}
 #haul-controls .gas:before{content:'↑'}#haul-controls .reverse:before{content:'↓'}
 @media(orientation:landscape) and (min-width:660px){#haul-info{top:calc(var(--top) + 6px)}}
-</style><link rel="stylesheet" href="quarry-shift.css?v=1"></head><body>
+</style><link rel="stylesheet" href="quarry-shift.css?v=1"><link rel="stylesheet" href="diagnostics.css?v=auto46"></head><body>
 <header id="shift"><button id="order"><img alt="" src="../ui/toys/wallet.webp"><span>Кар’єр</span><i></i></button><button id="leave">Виїзд ↑</button></header>
 <div id="cue" role="status">Готуємо кар’єр…</div>
 <div id="hand-pad" hidden>
@@ -74,6 +74,7 @@ body.hauling>*:not(canvas,#haul-view,script){display:none!important}
 <button id="trips" hidden>Доставка</button>
 <div class="aux"><button id="inspect">Обладнання</button><button id="switch">Лопата</button>
 <button id="reset">Повернути JCB</button><button id="gate-view">До виїзду ↑</button></div>
+<button id="perf-open" type="button" aria-haspopup="dialog"><span>Діагностика гри</span><small id="perf-auto"></small></button>
 </dialog>
 <dialog id="checkout" aria-labelledby="exit-title">
 <header><h2 id="exit-title">Повернутися в район?</h2><button id="stay" aria-label="Продовжити роботу">×</button></header>
@@ -95,11 +96,13 @@ body.hauling>*:not(canvas,#haul-view,script){display:none!important}
 <div><button class="reverse" data-k="reverse">Назад</button> <button class="gas" data-k="gas">Газ</button></div>
 </div>
 </section>
+<dialog id="perf-dialog" aria-labelledby="perf-title"></dialog>
+<script src="diagnostics.js?v=auto46"></script>
 <script src="three.min.js"></script><script src="gltf-loader.js"></script>
 <script>const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));</script>
 <script src="river.js"></script><script src="collision.js"></script><script src="turned-soil.js"></script>
 <script src="earth.js?v=jobs35-mud2-pit1"></script><script src="tyre-tracks.js?v=mud28-slopes34-rut38-stable1-mud2"></script>
 <script src="blade.js?v=jobs35"></script><script src="tipper.js"></script><script src="haul.js"></script><script src="soil-trailer.js"></script>
 <script src="backhoe-rig.js"></script><script src="backhoe.js"></script><script src="backhoe-controls.js"></script><script src="tractor.js?v=jobs35-living1-mud2"></script>
-<script src="quarry-jobs.js?v=38"></script><script src="quarry-business.js?v=1"></script><script src="quarry-tools.js?v=1"></script><script src="quarry-shift.js?v=1"></script><script src="quarry-works.js?v=38"></script><script src="quarry-route.js?v=38"></script><script src="quarry-yard.js?v=38"></script>
+<script src="quarry-jobs.js?v=38"></script><script src="quarry-business.js?v=1"></script><script src="quarry-tools.js?v=1"></script><script src="quarry-shift.js?v=1"></script><script src="quarry-works.js?v=38"></script><script src="quarry-route.js?v=auto46"></script><script src="quarry-yard.js?v=auto46"></script>
 </body></html>

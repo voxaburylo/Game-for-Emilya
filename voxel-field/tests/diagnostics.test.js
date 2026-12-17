@@ -73,3 +73,44 @@ test('Новый профиль включает сводки, сохранён�
     frame(16);frame(800);
     assert.equal(sent.length,0);
 });
+const settle=()=>new Promise(resolve=>setImmediate(resolve));
+test('Автоматическая отправка первого окна без открытия меню, подтверждение и худшая пауза за две минуты',async()=>{
+    const {frame,nodes,ctx,sent}=run();
+    ctx.fetch=async(url,opts)=>{sent.push(opts);return {ok:true,status:204,headers:{get:()=> '1234abcd'}};};
+    for(let i=0;i<320;i++)frame(16);
+    assert.equal(sent.length,1);
+    assert.equal(sent[0].keepalive,true);
+    await settle();
+    assert.match(nodes['perf-status'].textContent,/прийняв.*1234abcd/);
+    frame(900);frame(600);
+    for(let i=0;i<7000;i++)frame(16);
+    assert.equal(sent.length,1);
+    for(let i=0;i<600;i++)frame(16);
+    assert.equal(sent.length,2);
+    assert.equal(JSON.parse(sent[1].body).gap,900);
+});
+test('Сбой сети повторяется с задержкой, отключение отменяет повторы',async()=>{
+    const {frame,ctx,nodes}=run(),attempts=[];
+    ctx.fetch=async(url,opts)=>{attempts.push(JSON.parse(opts.body));throw Error('offline');};
+    frame(10);frame(850);await settle();
+    assert.match(nodes['perf-status'].textContent,/повтор/i);
+    for(let i=0;i<10;i++)frame(600);
+    assert.equal(attempts.length,1);
+    for(let i=0;i<20;i++)frame(600);
+    await settle();assert.equal(attempts.length,2);
+    assert.equal(attempts[1].gap,850);
+    nodes['perf-share'].checked=false;nodes['perf-share'].onchange();
+    frame(130000);assert.equal(attempts.length,2);
+});
+test('Карьер и доставка пишут собственные режимы, пропущенные этапы не наследуют прошлый кадр',()=>{
+    for(const mode of [5,6,7]){
+        const {perf,frame,read,ctx}=run();
+        ctx.location.search='?online=0';
+        frame(10,70);perf.begin(100);perf.end(null,'fixed',mode,false);perf.begin(800);
+        const [s]=read();assert.equal(s.mode,mode);assert.equal(s.ms[4],0);
+        const handler=require('../api/performance');
+        const headers={host:'game.test',origin:'https://game.test','content-type':'application/json'};
+        const send=body=>handler({method:'POST',headers,body},{setHeader(){},status:n=>({end:()=>n})});
+        assert.equal(send(s),204);assert.equal(send({...s,mode:8}),400);
+    }
+});
