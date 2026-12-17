@@ -872,8 +872,14 @@ async function play() {
     const fogNear=mobile?44:68,fogFar=mobile?63:95;
     scene.fog = new THREE.Fog(0xbdd9e3,fogNear,fogFar);
     const camera = new THREE.PerspectiveCamera(52, 1, .12, 175);
+    // Reading clientWidth in the middle of a frame makes the browser lay out the whole
+    // page again, every frame (a few ms on a tablet). Keep the size here instead.
+    const hostSize={w:host.clientWidth,h:host.clientHeight};
+    const readHost=()=>{hostSize.w=host.clientWidth;hostSize.h=host.clientHeight;};
+    if(typeof ResizeObserver==='function')new ResizeObserver(readHost).observe(host);
     function resize() {
         if(lost||gl.isContextLost())return;
+        readHost();
         graphics.resize();
         camera.aspect = host.clientWidth / Math.max(1,host.clientHeight);
         camera.updateProjectionMatrix();
@@ -1781,11 +1787,12 @@ ${groundDetailShader('terrainPoint.y','turf')}
     function updateBuildCamera(dt){
         camPanel.hidden=!freeCam;
         // сдвиг запоминаем по раскрытому меню и держим всю стройку — дом не прыгает, когда меню сворачивается
-        const cover=bottomCover();if(cover>keptCover||!document.getElementById('bm')?.hidden)keptCover=cover;
-        if(!freeCam)keptCover=0;
+        // Measuring the panels makes the browser lay out the page: only in building mode.
+        if(freeCam){const cover=bottomCover();if(cover>keptCover||!document.getElementById('bm')?.hidden)keptCover=cover;}
+        else keptCover=0;
         const want=freeCam?Math.min(keptCover*.5,innerHeight*.22):0;
         viewShift+=(want-viewShift)*(-Math.expm1(-dt*7));if(Math.abs(want-viewShift)<.5)viewShift=want;
-        const w=host.clientWidth,h=Math.max(1,host.clientHeight);
+        const w=hostSize.w,h=Math.max(1,hostSize.h);
         if(viewShift>.5)camera.setViewOffset(w,h,0,Math.round(viewShift),w,h);
         else if(camera.view?.enabled)camera.clearViewOffset();
         if(!freeCam){if(camPan||camAngle!==1){camPan=false;camAngle=1;paintCamPanel();}yawGoal=null;pitchGoal=null;focusGoal=null;return;}
@@ -2359,7 +2366,8 @@ ${groundDetailShader('terrainPoint.y','turf')}
         actorShadows.push(record);scene.add(shadow);
         return ()=>{scene.remove(shadow);actorShadows.splice(actorShadows.indexOf(record),1);};
     }
-    const town=createTownLife(THREE,{scene,city,collision,player:resident,mobile,shadow:peopleShadow,map:districtMap,makeProp:acts.makeProp});
+    const town=createTownLife(THREE,{scene,city,collision,player:resident,mobile,shadow:peopleShadow,map:districtMap,makeProp:acts.makeProp,
+        prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
     const social=createSocial(THREE,{scene,camera,person,chosen,family,net,collision,floor,riverLevel,limit:field.limit,
         load:model=>loadForestActor('resident',heights.resident,model),
         shadow:peopleShadow,citizens:town.targets,
@@ -2825,11 +2833,11 @@ ${groundDetailShader('terrainPoint.y','turf')}
         life.update(now,p,(b,height)=>{
             pinPoint.set(b.x,ground(b.x,b.z)+(height??((gardenCrops[b.crop]?.size??(b.crop==='wheat'?.86:.32))+.16)),b.z).project(camera);
             if(pinPoint.z < -1||pinPoint.z>1||Math.abs(pinPoint.x)>1||Math.abs(pinPoint.y)>1)return null;
-            return {x:(1+pinPoint.x)*host.clientWidth/2,y:(1-pinPoint.y)*host.clientHeight/2};
+            return {x:(1+pinPoint.x)*hostSize.w/2,y:(1-pinPoint.y)*hostSize.h/2};
         },fishing);
         rewardPoint.copy(p);rewardPoint.y+=2.05;rewardPoint.project(camera);
-        fishing.positionReward((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2,now/1000);
-        if(rewardPoint.z<1)globalThis.Mood?.place((1+rewardPoint.x)*host.clientWidth/2,(1-rewardPoint.y)*host.clientHeight/2);else globalThis.Mood?.place(NaN,NaN);
+        fishing.positionReward((1+rewardPoint.x)*hostSize.w/2,(1-rewardPoint.y)*hostSize.h/2,now/1000);
+        if(rewardPoint.z<1)globalThis.Mood?.place((1+rewardPoint.x)*hostSize.w/2,(1-rewardPoint.y)*hostSize.h/2);else globalThis.Mood?.place(NaN,NaN);
         updateBuiltGrid();
         walker.value.copy(p);ambience.update(dt,elapsed,p,driving||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Пока рыбалка загружается, мир остаётся в кадре с прежней чёткостью.

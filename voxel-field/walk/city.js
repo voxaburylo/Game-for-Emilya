@@ -102,7 +102,7 @@ const cityPlan=(()=>{
             const a=r.samples[i],b=r.samples[i+1];
             const x0=Math.floor((Math.min(a.x,b.x)-reach)/CELL),x1=Math.floor((Math.max(a.x,b.x)+reach)/CELL);
             const z0=Math.floor((Math.min(a.z,b.z)-reach)/CELL),z1=Math.floor((Math.max(a.z,b.z)+reach)/CELL);
-            for(let cz=z0;cz<=z1;cz++)for(let cx=x0;cx<=x1;cx++){const k=cx+','+cz;if(!index.has(k))index.set(k,[]);index.get(k).push(ri,i);}
+            for(let cz=z0;cz<=z1;cz++)for(let cx=x0;cx<=x1;cx++){const k=(cx+32768)*65536+cz+32768;if(!index.has(k))index.set(k,[]);index.get(k).push(ri,i);}
             bx0=Math.min(bx0,a.x);bx1=Math.max(bx1,a.x);bz0=Math.min(bz0,a.z);bz1=Math.max(bz1,a.z);
         }
     });
@@ -110,7 +110,8 @@ const cityPlan=(()=>{
     const inBound=(x,z)=>x>=bound.x0&&x<=bound.x1&&z>=bound.z0&&z<=bound.z1;
     // Nearest point of each road near (x,z): [{road,d,y,bridge}], closest first.
     function near(x,z){
-        const list=index.get(Math.floor(x/CELL)+','+Math.floor(z/CELL));if(!list)return [];
+        // Numeric cell key: this runs for every vertex of the terrain near roads.
+        const list=index.get((Math.floor(x/CELL)+32768)*65536+Math.floor(z/CELL)+32768);if(!list)return [];
         const best=new Map();
         for(let n=0;n<list.length;n+=2){
             const r=roads[list[n]],i=list[n+1],a=r.samples[i],b=r.samples[i+1],dx=b.x-a.x,dz=b.z-a.z,l2=dx*dx+dz*dz;

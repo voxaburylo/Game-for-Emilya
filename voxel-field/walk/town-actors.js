@@ -2,7 +2,7 @@
 
 // Вдали от героя остаются расписание и координаты. Загружаем модели
 // по одной, только когда игрок подходит к жителю.
-function createTownLife(THREE,{scene,city,collision,player,mobile,shadow,map,makeProp}){
+function createTownLife(THREE,{scene,city,collision,player,mobile,shadow,map,makeProp,prepare}){
     const store={getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v)};
     const now=TownLife.clock(store),notes=TownStories.notebook(store);
     const journal=TownArt.journal(store);
@@ -135,7 +135,12 @@ function createTownLife(THREE,{scene,city,collision,player,mobile,shadow,map,mak
                     slot.last=t;const old=slot.goodwill;
                     slot.goodwill=Math.min(45,old+(kind==='joke'?8:4));return slot.goodwill-old;
                 }};
-            Object.assign(slot,{actor,target,uniform:careerUniform(THREE,actor),last:0,goodwill:0,elapsed:0,delay:0});
+            const uniform=careerUniform(THREE,actor);
+            // Show the person only once the video card has built their surfaces
+            // (gpu-warm.js prepareObject). Otherwise the first frame with them froze.
+            return Promise.resolve(prepare&&prepare(body)).then(()=>{
+                Object.assign(slot,{actor,target,uniform,last:0,goodwill:0,elapsed:0,delay:0});
+            });
         }).catch(err=>{slot.retry=Date.now()+60000;console.warn('town',r.name,err);}).finally(()=>{loading=false;});
     }
     function select(talking){

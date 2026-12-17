@@ -1,4 +1,7 @@
 'use strict';
+// Grid cell as one number instead of an 'x,y,z' string: same cells, several times
+// faster (fitting clothes on a new resident froze tablets for a moment).
+const personCellKey=(x,y,z)=>((x+1024)*2048+(y+1024))*2048+(z+1024);
 // Настраиваемый житель: формы тела и лица (цели MakeHuman, CC0), тон кожи,
 // цвет волос и макияж в одном материале, причёски и одежда из гардероба игры.
 const Person=(()=>{
@@ -174,7 +177,7 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
             if(join)g.setAttribute('color',new THREE.BufferAttribute(new Uint8Array(n*3).fill(255),3,true));
             const cell=.02,grid=new Map(),pts=[];
             meshes.forEach((m,mi)=>{if(eyes.includes(m))return;const q=m.geometry.attributes.position;for(let i=0;i<q.count;i+=1){
-                const k=Math.floor(q.getX(i)/cell)+','+Math.floor(q.getY(i)/cell)+','+Math.floor(q.getZ(i)/cell);
+                const k=personCellKey(Math.floor(q.getX(i)/cell),Math.floor(q.getY(i)/cell),Math.floor(q.getZ(i)/cell));
                 if(!grid.has(k))grid.set(k,[]);grid.get(k).push(pts.length);pts.push([mi,i,q.getX(i),q.getY(i),q.getZ(i)]);}});
             const list=names.flatMap(nm=>[nm+'-',nm+'+']).map(nm=>{const a=new THREE.BufferAttribute(new Float32Array(n*3),3);a.name=nm;return a;});
             for(let i=0;i<n;i++){
@@ -182,7 +185,7 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
                 for(let r=0;r<3&&!bp;r++){
                     const cx=Math.floor(x/cell),cy=Math.floor(y/cell),cz=Math.floor(z/cell);
                     for(let a=-1-r;a<=1+r;a++)for(let b=-1-r;b<=1+r;b++)for(let c=-1-r;c<=1+r;c++){
-                        const s=grid.get((cx+a)+','+(cy+b)+','+(cz+c));if(!s)continue;
+                        const s=grid.get(personCellKey(cx+a,cy+b,cz+c));if(!s)continue;
                         for(const k of s){
                             const P=pts[k],d=(P[2]-x)**2+(P[3]-y)**2+(P[4]-z)**2;
                             if(join&&Math.abs(x)>.15&&d<.01**2&&meshes[P[0]]===skin&&
@@ -396,26 +399,33 @@ bool covers(vec3 p,vec4 g){
         function nearestIndex(points){ // ближайшая вершина тела для каждой точки
             const cell=.03,grid=new Map(),pts=[];
             dressPieces.concat([skin]).forEach((m,mi)=>{const q=m.geometry.attributes.position;for(let i=0;i<q.count;i++){
-                const k=Math.floor(q.getX(i)/cell)+','+Math.floor(q.getY(i)/cell)+','+Math.floor(q.getZ(i)/cell);
+                const k=personCellKey(Math.floor(q.getX(i)/cell),Math.floor(q.getY(i)/cell),Math.floor(q.getZ(i)/cell));
                 if(!grid.has(k))grid.set(k,[]);grid.get(k).push(pts.length);pts.push([m,i,q.getX(i),q.getY(i),q.getZ(i)]);}});
             const out=[];
             for(let j=0;j<points.length;j+=3){const x=points[j],y=points[j+1],z=points[j+2];let bd=Infinity,bp=null;
                 for(let r=0;r<4&&!bp;r++){const cx=Math.floor(x/cell),cy=Math.floor(y/cell),cz=Math.floor(z/cell);
-                    for(let a=-1-r;a<=1+r;a++)for(let b=-1-r;b<=1+r;b++)for(let c=-1-r;c<=1+r;c++){const s=grid.get((cx+a)+','+(cy+b)+','+(cz+c));if(!s)continue;
+                    for(let a=-1-r;a<=1+r;a++)for(let b=-1-r;b<=1+r;b++)for(let c=-1-r;c<=1+r;c++){const s=grid.get(personCellKey(cx+a,cy+b,cz+c));if(!s)continue;
                         for(const k of s){const P=pts[k],d=(P[2]-x)**2+(P[3]-y)**2+(P[4]-z)**2;if(d<bd){bd=d;bp=P;}}}}
                 out.push(bp);}
             return out;
         }
         async function wearMH(slugs,tint){
             if(!baseFit)baseFit=new Float32Array(await loadBin('models/'+id+'-basefit.bin'));
+            // Fitting clothes takes a while on a tablet. Give the browser a moment between
+            // the big steps, so a new resident does not freeze the game for half a second.
+            const breathe=()=>typeof setTimeout==='function'?new Promise(r=>setTimeout(r,0)):Promise.resolve();
+            await breathe();
             const B=baseFit,near=nearestIndex(B);
+            await breathe();
             const hide=new Map();for(const m of [skin,...dressPieces])hide.set(m,new Float32Array(m.geometry.attributes.position.count));
             // какой вершине базового тела соответствует каждая вершина кожи жителя
-            const bodyGrid=(()=>{const cell=.03,g=new Map();for(let i=0;i<13380;i++){const k=Math.floor(B[i*3]/cell)+','+Math.floor(B[i*3+1]/cell)+','+Math.floor(B[i*3+2]/cell);if(!g.has(k))g.set(k,[]);g.get(k).push(i);}
-                return (x,y,z)=>{let bd=Infinity,bi=-1;for(let r=0;r<3&&bi<0;r++)for(let a=-1-r;a<=1+r;a++)for(let b=-1-r;b<=1+r;b++)for(let c=-1-r;c<=1+r;c++){const s=g.get((Math.floor(x/cell)+a)+','+(Math.floor(y/cell)+b)+','+(Math.floor(z/cell)+c));if(!s)continue;for(const i of s){const d=(B[i*3]-x)**2+(B[i*3+1]-y)**2+(B[i*3+2]-z)**2;if(d<bd){bd=d;bi=i;}}}return bi;};})();
+            const bodyGrid=(()=>{const cell=.03,g=new Map();for(let i=0;i<13380;i++){const k=personCellKey(Math.floor(B[i*3]/cell),Math.floor(B[i*3+1]/cell),Math.floor(B[i*3+2]/cell));if(!g.has(k))g.set(k,[]);g.get(k).push(i);}
+                return (x,y,z)=>{let bd=Infinity,bi=-1;for(let r=0;r<3&&bi<0;r++)for(let a=-1-r;a<=1+r;a++)for(let b=-1-r;b<=1+r;b++)for(let c=-1-r;c<=1+r;c++){const s=g.get(personCellKey(Math.floor(x/cell)+a,Math.floor(y/cell)+b,Math.floor(z/cell)+c));if(!s)continue;for(const i of s){const d=(B[i*3]-x)**2+(B[i*3+1]-y)**2+(B[i*3+2]-z)**2;if(d<bd){bd=d;bi=i;}}}return bi;};})();
             const bodyBase=new Map();for(const m of hide.keys()){const q=m.geometry.attributes.position,a=new Int32Array(q.count);for(let i=0;i<q.count;i++)a[i]=bodyGrid(q.getX(i),q.getY(i),q.getZ(i));bodyBase.set(m,a);}
+            await breathe();
             for(const slug of slugs){
                 const G=await mhGarment(slug),{J,refs,w,rv,uv,tris,del}=G,n=J.n;
+                await breathe();
                 const sc=['x','y','z'].map((ax,k)=>{const s=J.scale[ax];return s?Math.abs(B[s[0]*3+k]-B[s[1]*3+k])/s[2]:.1;});
                 const P=new Float32Array(n*3),SI=new Uint16Array(n*4),SW=new Float32Array(n*4);
                 const morphSrc=names.flatMap((nm,t)=>[t*2,t*2+1]),M=morphSrc.map(()=>new Float32Array(n*3));
@@ -457,11 +467,12 @@ bool covers(vec3 p,vec4 g){
                 let minY=Infinity;for(let i=0;i<n;i++)minY=Math.min(minY,P[i*3+1]);
                 if(minY>joints.uNeck.y-.02)continue; // очки и шляпы кожу не прячут
                 for(const [m,a] of bodyBase){const h=hide.get(m);for(let i=0;i<a.length;i++)if(del.length&&hideSet.has(a[i]))h[i]=1;}
+                await breathe();
                 // Кожа прямо под тканью прячется: луч из кожи по нормали упирается в ткань.
                 {const cell=.04,tg=new Map(),T=tris,nt=T.length/3;
                  for(let t=0;t<nt;t++){let x0=Infinity,y0=Infinity,z0=Infinity,x1=-Infinity,y1=-Infinity,z1=-Infinity;
                   for(let k=0;k<3;k++){const v=T[t*3+k];x0=Math.min(x0,pos[v*3]);x1=Math.max(x1,pos[v*3]);y0=Math.min(y0,pos[v*3+1]);y1=Math.max(y1,pos[v*3+1]);z0=Math.min(z0,pos[v*3+2]);z1=Math.max(z1,pos[v*3+2]);}
-                  for(let X=Math.floor(x0/cell);X<=Math.floor(x1/cell);X++)for(let Y=Math.floor(y0/cell);Y<=Math.floor(y1/cell);Y++)for(let Z=Math.floor(z0/cell);Z<=Math.floor(z1/cell);Z++){const k=X+','+Y+','+Z;if(!tg.has(k))tg.set(k,[]);tg.get(k).push(t);}}
+                  for(let X=Math.floor(x0/cell);X<=Math.floor(x1/cell);X++)for(let Y=Math.floor(y0/cell);Y<=Math.floor(y1/cell);Y++)for(let Z=Math.floor(z0/cell);Z<=Math.floor(z1/cell);Z++){const k=personCellKey(X,Y,Z);if(!tg.has(k))tg.set(k,[]);tg.get(k).push(t);}}
                  const hit=(ox,oy,oz,dx,dy,dz,t)=>{const a=T[t*3]*3,b=T[t*3+1]*3,c=T[t*3+2]*3;
                   const e1x=pos[b]-pos[a],e1y=pos[b+1]-pos[a+1],e1z=pos[b+2]-pos[a+2],e2x=pos[c]-pos[a],e2y=pos[c+1]-pos[a+1],e2z=pos[c+2]-pos[a+2];
                   const px=dy*e2z-dz*e2y,py=dz*e2x-dx*e2z,pz=dx*e2y-dy*e2x,det=e1x*px+e1y*py+e1z*pz;if(Math.abs(det)<1e-12)return Infinity;
@@ -471,7 +482,7 @@ bool covers(vec3 p,vec4 g){
                  for(const m of hide.keys()){const q=m.geometry.attributes.position,nn=m.geometry.attributes.normal,h=hide.get(m);
                   for(let i=0;i<q.count;i++){if(h[i])continue;const x=q.getX(i),y=q.getY(i),z=q.getZ(i),nx=nn.getX(i),ny=nn.getY(i),nz=nn.getZ(i);
                    const seen=new Set();let ok=false;
-                   for(let s2=-1;s2<=1&&!ok;s2+=2)for(let st=0;st<=2&&!ok;st++){const px=x+nx*s2*st*.03,py=y+ny*s2*st*.03,pz=z+nz*s2*st*.03,l=tg.get(Math.floor(px/cell)+','+Math.floor(py/cell)+','+Math.floor(pz/cell));if(!l)continue;
+                   for(let s2=-1;s2<=1&&!ok;s2+=2)for(let st=0;st<=2&&!ok;st++){const px=x+nx*s2*st*.03,py=y+ny*s2*st*.03,pz=z+nz*s2*st*.03,l=tg.get(personCellKey(Math.floor(px/cell),Math.floor(py/cell),Math.floor(pz/cell)));if(!l)continue;
                     for(const t of l){if(seen.has(t))continue;seen.add(t);const d=hit(x,y,z,nx,ny,nz,t);if(d>-.03&&d<.07){ok=true;break;}}}
                    if(ok)h[i]=1;}}}
             }

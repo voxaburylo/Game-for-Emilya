@@ -333,7 +333,8 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             if(staff&&distance>33){staff.dispose();staff=null;}
             if(!near&&!nearby&&roof.visible&&!door.open)return false;
             const wasNearby=nearby;
-            nearby=!hidden&&near;
+            // Fill at most one room per frame: several rooms at once froze a tablet.
+            nearby=!hidden&&near&&(!!decor||here||furnishSlot-->0);
             if(nearby&&!decor){
                 if(plan.clinic){
                     decor=furnishClinicRoom(THREE,{o,plan,inside,sides,details,merger,shared});
@@ -422,6 +423,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
     }
 
     let rooms=[],active=null,atCounter=false,clinic;
+    let furnishSlot=1;
     const css=document.createElement('style');
     css.textContent=`
 #venue-bar{position:fixed;top:calc(max(10px,env(safe-area-inset-top)) + 84px);left:50%;transform:translateX(-50%);z-index:6;white-space:nowrap}
@@ -505,7 +507,7 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
         active=null;bar.hidden=true;dialog.close();
     }
     function update(dt,p,hidden){
-        active=null;
+        active=null;furnishSlot=1;
         for(const room of rooms)if(room.update(dt,p,hidden))active=room;
         if(bar.hidden===!!active)bar.hidden=!active;
         const pos=active?.plan.counter;

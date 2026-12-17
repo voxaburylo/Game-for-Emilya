@@ -177,8 +177,11 @@ test('Переход к рыбалке сохраняет кадр мира и �
     const ctx=load({FishingGame:fishing,document:{querySelector:s=>dialog&&s.includes(dialog)},
         performance,setTimeout:()=>0});
     vm.runInContext(fs.readFileSync(path.join(WALK,'gpu-warm.js'),'utf8'),ctx);
-    const renderer={getContext:()=>({isContextLost:()=>false}),compileAsync:async()=>{compiles++;}};
-    const warm=ctx.createGpuWarm({},renderer,{traverse(){visits++;}},{},ctx.worldOverlay);
+    // One surface without a program yet, so a free moment has something to build.
+    const fresh={material:{}};
+    const renderer={getContext:()=>({isContextLost:()=>false}),compileAsync:async()=>{compiles++;},
+        properties:{get:()=>({})}};
+    const warm=ctx.createGpuWarm({},renderer,{traverse(f){visits++;f(fresh);}},{},ctx.worldOverlay);
     async function tick(){
         warm.background();
         await new Promise(resolve=>setImmediate(resolve));
@@ -196,7 +199,23 @@ test('Переход к рыбалке сохраняет кадр мира и �
     }
     dialog='';
     assert.equal(ctx.worldOverlay(),null);
-    assert.deepEqual(await tick(),[1,1]);
+    assert.deepEqual(await tick(),[1,2]);
+});
+
+test('Фоновая подготовка не перебирает весь мир, когда новых поверхностей нет',async()=>{
+    let compiles=0;
+    const ctx=load({document:{hidden:false,querySelector:()=>null},performance,setTimeout:()=>0});
+    vm.runInContext(fs.readFileSync(path.join(WALK,'gpu-warm.js'),'utf8'),ctx);
+    const ready={},programs=new Map([[ready,{currentProgram:{}}]]);
+    const objects=[{material:ready},{material:[ready,ready]}];
+    const renderer={getContext:()=>({isContextLost:()=>false}),compileAsync:async()=>{compiles++;},
+        properties:{get:m=>programs.get(m)||{}}};
+    const warm=ctx.createGpuWarm({},renderer,{traverse(f){objects.forEach(f);}},{},()=>false);
+    const tick=async()=>{warm.background();await new Promise(resolve=>setImmediate(resolve));return compiles;};
+    assert.equal(await tick(),0);
+    // A newly loaded thing brings a surface the video card has not seen.
+    objects.push({material:{}});
+    assert.equal(await tick(),1);
 });
 
 test('WebGL 1 сохраняет матрицы анимации при переходе через границу строки текстуры',()=>{

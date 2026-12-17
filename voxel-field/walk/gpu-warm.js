@@ -26,6 +26,29 @@ if(typeof THREE!=='undefined'&&THREE.GLTFLoader&&!THREE.GLTFLoader.prototype.par
     THREE.GLTFLoader.prototype.parse.__noLights=true;
 }
 
+// Build the programs of one new thing (a townsperson who just loaded) before it is
+// shown. With parallel building the game keeps running meanwhile; otherwise the
+// work at least happens outside the frame that would show the new thing.
+// r160's own compileAsync can throw from its timer if a material is disposed, so
+// poll here with a guard and a time limit. Always resolves.
+function prepareObject(renderer,scene,camera,object,timeoutMs=4000){
+    return new Promise(resolve=>{
+        let pending;
+        try{pending=renderer.compile(object,camera,scene);}catch{resolve();return;}
+        const end=performance.now()+timeoutMs;
+        (function poll(){
+            try{
+                for(const mat of pending){
+                    const program=renderer.properties.get(mat)?.currentProgram;
+                    if(!program||program.isReady())pending.delete(mat);
+                }
+            }catch{pending.clear();}
+            if(!pending.size||performance.now()>end||renderer.getContext().isContextLost())resolve();
+            else setTimeout(poll,16);
+        })();
+    });
+}
+
 function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
     const seenTex=new WeakSet(),seenMat=new WeakSet();
     function texturesOf(material,out){
@@ -95,11 +118,32 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
     }
     // While playing: new shaders are built in parallel in the background; small new
     // pictures are copied a few at a time.
+    // renderer.compile() works out the program of every surface in the world. On a
+    // tablet that alone took 60–100 ms, every 2 seconds, even when nothing was new:
+    // a steady small stutter. Now it runs only when a surface without a program
+    // has appeared since the last check (looking is cheap).
+    // A surface needs building only if it has no program yet. New meshes that reuse
+    // a material (ground pieces, grass) need nothing.
+    const built=new WeakSet();
+    function changed(){
+        let fresh=false;
+        scene.traverse(o=>{
+            const m=o.material;if(!m||fresh)return;
+            for(const mat of Array.isArray(m)?m:[m]){
+                if(!mat||built.has(mat))continue;
+                if(renderer.properties.get(mat).currentProgram)built.add(mat);
+                else{fresh=true;return;}
+            }
+        });
+        return fresh;
+    }
     let busy=false;
     function background(){
         if(busy||document.hidden||suspended()||renderer.getContext().isContextLost())return;
-        busy=true;
-        compile(3000).finally(()=>{busy=false;});
+        if(changed()){
+            busy=true;
+            compile(3000).finally(()=>{busy=false;});
+        }
         upload(freshTextures(),3,512*512);
     }
     let timer=0;
