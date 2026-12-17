@@ -19,7 +19,7 @@
 // Модели (реалистичные, Sketchfab CC BY, авторы в models/CREDITS.md):
 //   кошка — models/pet-cat.glb (сфинкс, свои анимации ходьбы, бега, прыжка);
 //   собака — models/pet-dog.glb (сиба-ину; своей ходьбы у модели нет, шаг рысью
-//   собирается здесь, в dogGait).
+//   собирается здесь, в dogGaits).
 // Миска — модель Poly Haven wooden_bowl_01, лежанка собрана из простых форм
 // с тканью Poly Haven (CC0).
 //
@@ -28,11 +28,11 @@
 
 const petKinds={
     cat:{name:'Кошка',baby:'котёнок',price:150,file:'models/pet-cat.glb',height:.36,body:.16,
-        walk:.5,run:1.5,walkClip:'Walk',runClip:'Trot',runRate:1,idle:'Idle',sit:'Lick',sitAt:2.5,
-        sleep:'Lick',sleepAt:2.5,tricks:['Jump','Pounce','Stalk'],beg:'Lick',
+        walk:.5,run:1.5,walkClip:'Walk',runClip:'Trot',stride:.29,runStride:.34,idle:'Idle',sit:'Lick',sitAt:0,
+        sleep:'Lick',sleepAt:0,tricks:['Jump','Pounce','Stalk'],beg:'Lick',
         sounds:['Мяу!','Мур-мур…','Мррр!'],names:['Мурка','Барсик','Пушок','Снежок','Луна','Тиша']},
     dog:{name:'Собака',baby:'щенок',price:200,file:'models/pet-dog.glb',height:.56,body:.2,
-        walk:.85,run:2.1,walkClip:'Walk',runClip:'Walk',runRate:2.1,idle:'Idle',sit:'Sit',sitAt:3,
+        walk:.85,run:2.1,walkClip:'Walk',runClip:'Trot',stride:.43,runStride:.68,idle:'Idle',sit:'Sit',sitAt:3,
         sleep:'Sleep',sleepAt:4,tricks:['Shake','Roll'],beg:'Sit',
         sounds:['Гав!','Гав-гав!','Ву-у-у!'],names:['Рекс','Шарик','Бим','Лайка','Джек','Тузик']},
 };
@@ -49,38 +49,80 @@ const petCharacters={
 };
 if(typeof furnitureSpecial!=='undefined')Object.assign(furnitureSpecial,{pet_bed:40,pet_bowl:15});   // цены в каталоге мебели
 
-// ---------- шаг рысью для собаки ----------
-// У модели сиба-ину есть только стойка, сидение, трюки. Берём стойку и
-// раскачиваем ноги по кругу: передняя левая вместе с задней правой и наоборот
-// (так ходят собаки рысью), колени сгибаются, когда лапа идёт вперёд.
-function dogGait(THREE,root,base,{period=.62,swing=.36,lift=.75,bob=.012}={}){
-    const mixer=new THREE.AnimationMixer(root),act=mixer.clipAction(base);act.play();mixer.update(0);root.updateMatrixWorld(true);
-    const bones={};root.traverse(o=>{if(o.isBone)bones[o.name.replace(/\d+$/,'')]=o;});
-    const B=n=>bones[n],wp=o=>o.getWorldPosition(new THREE.Vector3());
-    if(!B('head_jnt')||!B('pelvis_jnt'))return null;
-    const fwd=wp(B('head_jnt')).sub(wp(B('pelvis_jnt')));fwd.y=0;fwd.normalize();
-    const side=new THREE.Vector3().crossVectors(new THREE.Vector3(0,1,0),fwd).normalize();
-    const legs=[['L_shoulder_jnt','L_elbow_jnt','L_wrist_jnt',0,1],['R_shoulder_jnt','R_elbow_jnt','R_wrist_jnt',.5,1],
-        ['L_hip_jnt','L_knee_jnt','L_ankle_jnt',.5,-1],['R_hip_jnt','R_knee_jnt','R_ankle_jnt',0,-1]];
-    const rest=new Map(),axes=new Map(),pq=new THREE.Quaternion();
-    for(const o of Object.values(bones)){rest.set(o,o.quaternion.clone());o.parent.getWorldQuaternion(pq);axes.set(o,side.clone().applyQuaternion(pq.invert()).normalize());}
-    const N=24,times=[],tracks=[],done=new Set();for(let i=0;i<=N;i++)times.push(i/N*period);
-    const rot=(o,fn)=>{if(!o)return;const v=[],q=new THREE.Quaternion(),r=new THREE.Quaternion();
-        for(let i=0;i<=N;i++){r.setFromAxisAngle(axes.get(o),fn(i/N*Math.PI*2));q.copy(r).multiply(rest.get(o));v.push(q.x,q.y,q.z,q.w);}
-        tracks.push(new THREE.QuaternionKeyframeTrack(o.name+'.quaternion',times,v));done.add(o);};
-    for(const [up,mid,low,ph,front] of legs){
-        const p=ph*Math.PI*2,bend=t=>{const s=Math.max(0,Math.cos(t+p));return s*s;};
-        rot(B(up),t=>swing*Math.sin(t+p)*(front>0?1:.9));
-        rot(B(mid),t=>-front*lift*.9*bend(t));
-        rot(B(low),t=>front*lift*.6*bend(t));
+// У сиба-ину нет шага в GLB. Один раз при загрузке запекаем две походки.
+// Пока лапа на земле, её скорость относительно корпуса равна скорости пути.
+// В переносе плавно возвращаем её вперёд, сохраняя скорость в точках касания.
+function dogGaits(THREE,root,base){
+    const mixer=new THREE.AnimationMixer(root),act=mixer.clipAction(base);
+    act.play();mixer.update(0);root.updateMatrixWorld(true);
+    const bones={};
+    root.traverse(o=>{if(o.isBone)bones[o.name.replace(/\d+$/,'')]=o;});
+    const k=petKinds.dog.height/(new THREE.Box3().setFromObject(root,true).getSize(new THREE.Vector3()).y||1);
+    const pos=b=>b.getWorldPosition(new THREE.Vector3()).multiplyScalar(k);
+    const legs=[];
+    for(const side of ['L','R'])for(const front of [true,false]){
+        const names=front?['shoulder','elbow','wrist','hand']:['hip','knee','ankle','foot'];
+        const chain=names.map(n=>bones[side+'_'+n+'_jnt']);
+        if(chain.some(b=>!b)){act.stop();return [];}
+        const points=chain.map(pos);
+        // Проекция на плоскость движения. Вращения вокруг мировой X
+        // сохраняют поперечный разнос лап, заданный моделью.
+        const lengths=[],angles=[];
+        for(let i=0;i<3;i++){
+            const d=points[i+1].clone().sub(points[i]);
+            lengths.push(Math.hypot(d.y,d.z));angles.push(Math.atan2(d.z,-d.y));
+        }
+        legs.push({chain,front,right:side==='R',points,lengths,angles});
     }
-    rot(B('tail_1_jnt'),t=>.12*Math.sin(t*2));
-    const cog=B('COG_jnt');
-    if(cog){const v=[];for(let i=0;i<=N;i++){const y=Math.abs(Math.cos(i/N*Math.PI*2));v.push(cog.position.x,cog.position.y+bob*(y-.5)*2,cog.position.z);}
-        tracks.push(new THREE.VectorKeyframeTrack(cog.name+'.position',times,v));}
-    for(const o of Object.values(bones))if(!done.has(o)){const q=rest.get(o);tracks.push(new THREE.QuaternionKeyframeTrack(o.name+'.quaternion',[0],[q.x,q.y,q.z,q.w]));}
+    const cog=bones.COG_jnt,up=new THREE.Vector3(0,1,0).applyQuaternion(cog.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
+    function bake(name,duration,stride,stance,height){
+        const trot=name==='Trot',frames=40,times=[],positions=[],tracks=[],keys=new Map();
+        const axis=new THREE.Vector3(),q=new THREE.Quaternion(),parent=new THREE.Quaternion();
+        let i;
+        function rotate(b,angle,yaw=false){
+            if(!b)return;
+            if(!keys.has(b))keys.set(b,[]);
+            axis.set(yaw?0:1,yaw?1:0,0).applyQuaternion(b.parent.getWorldQuaternion(parent).invert());
+            q.setFromAxisAngle(axis,angle).multiply(b.quaternion).toArray(keys.get(b),4*i);
+        }
+        for(i=0;i<=frames;i++){
+            const t=i/frames,cycle=t*2*Math.PI;
+            const bob=-.026-(trot?.014:.006)*Math.cos((t-stance*.5)*4*Math.PI);
+            times.push(t*duration);
+            cog.position.clone().addScaledVector(up,bob/k).toArray(positions,i*3);
+            for(const {chain,front,right,points,lengths:[a,b,c],angles} of legs){
+                const phase=(t+(right?.5:0)+(front?0:trot?.5:.71))%1;
+                const u=Math.max(0,(phase-stance)/(1-stance)),lift=Math.sin(Math.PI*u)**2;
+                const reach=stride*(stance*.5-phase+u*u*(3-2*u));
+                // Кисть (или плюсна) следует за шагом. Для оставшихся
+                // двух звеньев решаем треугольник, локоть и колено гнутся в разные стороны.
+                const end=(front?.12:.08)+reach*2.5-(front?.42:.24)*lift;
+                const down=points[0].y-points[3].y+bob-height*lift-c*Math.cos(end);
+                const z=reach-(front?0:.052)-c*Math.sin(end);
+                const d=Math.min(a+b-.0001,Math.max(Math.abs(a-b)+.0001,Math.hypot(down,z)));
+                const direction=Math.atan2(z,down);
+                const alpha=direction+(front?-1:1)*Math.acos((a*a+d*d-b*b)/(2*a*d));
+                const beta=Math.atan2(d*Math.sin(direction)-a*Math.sin(alpha),d*Math.cos(direction)-a*Math.cos(alpha));
+                const upper=alpha-angles[0],middle=beta-angles[1],lower=end-angles[2];
+                rotate(chain[0],-upper);rotate(chain[1],upper-middle);
+                rotate(chain[2],middle-lower);rotate(chain[3],lower+.16*lift);
+            }
+            rotate(bones.neck_base_jnt,-.24+.036*Math.sin(cycle),true);
+            rotate(bones.head_jnt,.035*Math.sin(2*cycle-.45));
+            rotate(bones.tail_1_jnt,.19*Math.sin(cycle-.6),true);
+            for(const side of ['L','R'])rotate(bones[side+'_ear_base_jnt'],.065*Math.sin(2*cycle-.8));
+        }
+        tracks.push(new THREE.VectorKeyframeTrack(cog.name+'.position',times,positions));
+        for(const b of Object.values(bones)){
+            const values=keys.get(b);
+            tracks.push(new THREE.QuaternionKeyframeTrack(b.name+'.quaternion',values?times:[0],values||b.quaternion.toArray()));
+        }
+        return new THREE.AnimationClip(name,duration,tracks);
+    }
+    const K=petKinds.dog;
+    const clips=[bake('Walk',.58,K.stride,.56,.047),bake('Trot',.4,K.runStride,.39,.068)];
     act.stop();mixer.uncacheRoot(root);
-    return new THREE.AnimationClip('Walk',period,tracks);
+    return clips;
 }
 
 // ---------- лежанка и миска в каталоге мебели ----------
@@ -151,7 +193,7 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
         const K=petKinds[p.kind];
         file(K.file).then(buf=>loader.parseAsync(buf.slice(0),'models/')).then(gltf=>{
             const o=gltf.scene,clips=gltf.animations;
-            if(p.kind==='dog'&&!clips.find(c=>c.name==='Walk')){const g=dogGait(THREE,o,clips.find(c=>c.name==='Idle'));if(g)clips.push(g);}
+            if(p.kind==='dog'&&!clips.find(c=>c.name==='Walk'))clips.push(...dogGaits(THREE,o,clips.find(c=>c.name==='Idle')));
             const mixer=new THREE.AnimationMixer(o);
             const idle=mixer.clipAction(clips.find(c=>c.name===K.idle));idle.play();mixer.update(0);o.updateMatrixWorld(true);
             const box=new THREE.Box3().setFromObject(o,true),k=K.height/((box.max.y-box.min.y)||1);
@@ -164,20 +206,48 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
             // Точка у губ движется вместе с мордой, даже когда зверь
             // оглядывается в клипе Idle. Для поглаживания берём темя.
             const mouth=o.getObjectByName(p.kind==='cat'?'tongue_05_0':'R_upperlip_1_jnt91');
-            p.anim={mixer,actions,current:idle,name:'idle',mouth,head};
+            p.anim={mixer,actions,current:idle,weights:new Map([[idle,1]]),holding:false,name:K.idle,mouth,head};
+            // Команда могла прийти, пока модель ещё загружалась.
+            if(p.doing==='sleep')play(p,K.sleep,{hold:K.sleepAt});
+            else if(['sit','eat','beg'].includes(p.doing))play(p,K.sit,{hold:K.sitAt});
         }).catch(e=>console.warn('pet model',e));
     }
     // Плавно переключить анимацию. hold — остановить на этом кадре (сидит, спит).
-    function play(p,clip,{once=false,rate=1,hold=null,fade=.3}={}){
+    function play(p,clip,{once=false,rate=1,hold=null,fade=.3,travel=false}={}){
         const a=p.anim;if(!a)return 0;
         const next=a.actions.get(clip)||a.actions.get(petKinds[p.kind].idle);
-        if(a.current===next&&!once){next.timeScale=a.holding?0:rate;return 0;}
-        next.reset();next.setLoop(once?THREE.LoopOnce:THREE.LoopRepeat,Infinity);next.clampWhenFinished=once;
-        next.timeScale=rate;next.setEffectiveWeight(1);
-        if(hold!==null){next.time=Math.min(hold,next.getClip().duration-.01);next.timeScale=0;}
-        next.fadeIn(fade);if(a.current&&a.current!==next)a.current.fadeOut(fade);
-        a.current=next;a.holding=hold!==null;a.name=clip;
-        return next.getClip().duration/Math.max(.01,rate);
+        if(a.current===next&&!once&&a.holding===(hold!==null)){
+            next.timeScale=a.holding?0:rate;return 0;
+        }
+        const phase=travel&&a.travel?a.current.time/a.current.getClip().duration:0;
+        const duration=next.getClip().duration;
+        if(once||!a.weights.has(next))next.reset();
+        next.setLoop(once?THREE.LoopOnce:THREE.LoopRepeat,Infinity);
+        next.clampWhenFinished=once;next.paused=false;
+        next.timeScale=hold===null?rate:0;
+        if(hold!==null)next.time=Math.min(hold,duration-.01);
+        else if(travel)next.time=phase*duration;
+        if(!a.weights.has(next))a.weights.set(next,0);
+        next.setEffectiveWeight(a.weights.get(next)).play();
+        a.current=next;a.holding=hold!==null;a.name=clip;a.fade=fade;a.travel=travel;
+        return duration/Math.max(.01,rate);
+    }
+    function animatePet(p,dt){
+        const a=p.anim;if(!a)return;
+        // При смене команды посреди перехода продолжаем с текущих весов.
+        // Парные fadeIn/fadeOut начинали бы каждый переход с 0 и 1.
+        if(a.weights.size>1){
+            const keep=Math.exp(-3*dt/a.fade);
+            let remaining=1;
+            for(const [action,w] of a.weights){
+                if(action===a.current)continue;
+                const weight=w*keep;
+                if(weight<.004){action.stop();a.weights.delete(action);continue;}
+                action.setEffectiveWeight(weight);a.weights.set(action,weight);remaining-=weight;
+            }
+            a.weights.set(a.current,remaining);a.current.setEffectiveWeight(remaining);
+        }
+        a.mixer.update(dt);
     }
 
     // Табличка над питомцем: 🍖 💤 🎾 🤒 ❤ …
@@ -334,6 +404,7 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
         p.yaw+=Math.sign(turn)*Math.min(Math.abs(turn),dt*(d<.6?10:6));
         // Сильно не туда смотрит — сначала разворот на месте, иначе кружит вокруг цели.
         const facing=Math.cos(turn),go=facing<.5?0:Math.min(d-stopAt,speed*dt)*facing;
+        const fromX=p.x,fromZ=p.z;
         const moved=collision.move(p.x,p.z,p.x+Math.sin(p.yaw)*go,p.z+Math.cos(p.yaw)*go,K.body);
         // Дверные пороги и лестницы дома обрабатывает collision.move.
         if(insideHome(p.x,p.z)||insideHome(moved.x,moved.z)||animalPassable(ground,p.x,p.z,moved.x,moved.z,K.body,.95)){
@@ -344,9 +415,16 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
         const left=Math.hypot(step.x-p.x,step.z-p.z);
         p.stuck=go>1e-4&&left>d-go*.3?(p.stuck||0)+dt:0;
         if(p.stuck>1.2){p.stuck=0;if(last&&left<.8)arrive(p,h);else{p.path=null;p.goal=null;p.doing='idle';}return;}
-        p.speed=speed;
-        if(far&&K.runClip!==K.walkClip)play(p,K.runClip,{rate:K.runRate});
-        else play(p,far?K.runClip:K.walkClip,{rate:far?K.runRate:speed/K.walk*(p.sick?.8:1)});
+        // Считаем путь после столкновений, включая уклон. Поворот на месте
+        // даёт короткое переступание, упор в стену не запускает бег.
+        const distance=Math.hypot(p.x-fromX,p.z-fromZ)*Math.hypot(1,p.grade||0);
+        const pivot=Math.min(Math.abs(turn),dt*6)*K.body*.55;
+        p.speed=dt>0?Math.max(distance,pivot)/dt:0;
+        if(p.speed<.025){play(p,K.idle,{fade:.2});return;}
+        const run=far&&p.speed>K.walk*(p.anim?.name===K.runClip?1:1.18);
+        const name=run?K.runClip:K.walkClip;
+        const duration=p.anim?.actions.get(name)?.getClip().duration||1;
+        play(p,name,{rate:p.speed*duration/(run?K.runStride:K.stride),fade:.19,travel:true});
     }
 
     // ---------- кадр ----------
@@ -365,7 +443,7 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
                 p.model.rotation.set(0,item.r-1.2,0,'YXZ');
                 setBadge(p,null);
                 play(p,K.idle);
-                p.anim?.mixer.update(dt);
+                animatePet(p,dt);
                 continue;
             }
             // потребности
@@ -399,17 +477,17 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
                 if(p.doing!=='walk'&&Math.hypot(p.x-p.homeX,p.z-p.homeZ)>18&&now()>p.until)go(p,{...homeSpot(p),then:'look'});
             }
             if(p.doing==='walk'&&p.grounded!==false)walk(p,dt,h);
-            else if(p.anim&&p.anim.name===K.walkClip&&!p.anim.holding)play(p,K.idle);
+            if((p.doing!=='walk'||p.grounded===false)&&p.anim?.travel)play(p,K.idle,{fade:.2});
             // позиция и поворот модели
             const dy=p.yaw-p.model.rotation.y;
-            const yaw=p.model.rotation.y+Math.atan2(Math.sin(dy),Math.cos(dy))*Math.min(1,dt*10);
+            const yaw=p.model.rotation.y+Math.atan2(Math.sin(dy),Math.cos(dy))*(p.doing==='walk'?1:1-Math.exp(-dt*10));
             supportAnimal(p,floor,yaw,K.body,K.body*.42,dt,ground);
             p.model.position.set(p.x,p.y,p.z);
             if(insideHome(p.x,p.z))p.pitch=p.roll=0;
             p.model.rotation.set(-p.pitch,yaw,-p.roll,'YXZ');
             // табличка
             setBadge(p,p.lost?'❓':p.sick?'🤒':p.doing==='sleep'?'💤':p.heart>now()?'❤️':p.food<25?'🍖':p.fun<25?'🎾':p.energy<20?'😴':null);
-            p.anim?.mixer.update(dt);
+            animatePet(p,dt);
         }
         if(clock>1){clock=0;showBowls();if(!panel.hidden)renderPanel();}
         if(saveClock>5){saveClock=0;if(dirty)save();}
@@ -535,7 +613,7 @@ ${p.mode==='follow'&&!p.lost?'<button data-pet="stay">✋ Жди здесь</but
         }
         if(act==='follow'||act==='find'){p.mode='follow';p.lost=false;p.doing='look';p.until=0;dirty=true;message('🐾 '+p.name+' идёт за тобой.');}
         if(act==='home'){p.mode='home';p.doing='look';p.until=0;go(p,{...homeSpot(p),then:'look'});dirty=true;message('🏠 '+p.name+' побежал'+(p.kind==='cat'?'а':'')+' домой.');}
-        if(act==='stay'){p.mode='stay';p.path=null;p.goal=null;p.until=0;dirty=true;message('✋ '+p.name+' ждёт здесь.');}
+        if(act==='stay'){p.mode='stay';p.path=null;p.goal=null;p.doing='look';p.until=0;dirty=true;message('✋ '+p.name+' ждёт здесь.');}
         renderPanel();
     });
 

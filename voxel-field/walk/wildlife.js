@@ -576,6 +576,7 @@ function createWildlife(world,surface){
             }
             else if(a.tamed&&!a.stay&&!a.goal&&Math.hypot(a.x-person.x,a.z-person.z)>4.5)think(a,person,calm,still);
             else if(!a.goal&&(a.wait-=dt)<=0)think(a,person,calm,still);
+            let gaze=0;
             if(a.goal){
                 const dx=a.goal.x-a.x,dz=a.goal.z-a.z,d=Math.hypot(dx,dz);
                 if(d<.14)rest(a);
@@ -602,7 +603,11 @@ function createWildlife(world,surface){
                 // повернуться мордой к тому, на кого смотрит
                 const want=Math.atan2(a.lookAt.x-a.x,a.lookAt.z-a.z);
                 const delta=Math.atan2(Math.sin(want-a.yaw),Math.cos(want-a.yaw));
-                a.yaw+=clamp(delta,-s.turn*.6*dt,s.turn*.6*dt);
+                // Небольшое движение рядом отслеживаем шеей. Для корма
+                // и контакта с рукой сохраняем прежнее выравнивание морды.
+                const watch=a.mood==='idle'&&!a.offering&&!a.alert;
+                gaze=watch?clamp(delta,-.23,.23):0;
+                a.yaw+=clamp(delta-gaze,-s.turn*.6*dt,s.turn*.6*dt);
                 if(a.mood==='browse'&&a.intent!=='graze'&&a.intent!=='feeder')a.mood='idle';
             }
             // 14.12.2026: разворот на месте — зверь переступает ногами, а не крутится как на подставке.
@@ -611,7 +616,15 @@ function createWildlife(world,surface){
             a.lastYaw=a.yaw;
             const spin=dt>0?turned/dt:0,turnRate=Math.abs(spin);
             // Сначала зверь поворачивает голову, затем переносит вес в поворот.
-            const lead=clamp(spin*.14,-.38,.38);
+            // У каждой особи свой ритм. Не расходуем генератор поведения
+            // на декоративные движения, чтобы не менять выбранный маршрут.
+            a.attention=(a.attention??(a.index*2.371)%7)+dt;
+            if(!a.goal&&!a.lookAt&&a.mood==='idle'&&!a.alert&&!a.offering){
+                const t=a.attention%8;
+                if(t<2.4)gaze=.18*Math.sin(Math.PI*t/2.4)**2;
+                else if(t>4.4&&t<5.9)gaze=-.14*Math.sin(Math.PI*(t-4.4)/1.5)**2;
+            }
+            const lead=clamp(spin*.14+gaze,-.38,.38);
             const bank=clamp(spin*a.velocity*.022,-.13,.13);
             a.lead=(a.lead||0)+(lead-(a.lead||0))*(1-Math.exp(-dt*12));
             a.bank=(a.bank||0)+(bank-(a.bank||0))*(1-Math.exp(-dt*7));

@@ -1564,6 +1564,13 @@ function animalFootContacts(body,height,idleWeight){
     const base=new THREE.Vector3(),axis=new THREE.Vector3(),up=new THREE.Vector3(0,1,0);
     const rest=new THREE.Quaternion(),rotation=new THREE.Quaternion();
     const neck=findNeck(body);
+    const ears=[];
+    body.traverse(bone=>{
+        if(!bone.isBone)return;
+        const match=/^(?:Ear1([LR])$|Rig(?:Rig)?([LR])Ear1_|BN_([LR])_Ear_00_)/.exec(bone.name);
+        if(match)ears.push({bone,side:(match[1]||match[2]||match[3])==='L'?1:-1,rest:new THREE.Quaternion()});
+    });
+    const sideways=new THREE.Vector3(1,0,0);
     function findNeck(root){
         let first;
         root.traverse(o=>{if(!first&&o.isBone&&/^(RigNeck1_|Neck1$|BN_Neck_00_)/.test(o.name))first=o;});
@@ -1573,6 +1580,7 @@ function animalFootContacts(body,height,idleWeight){
     let lifted=false,looking=false;
     function restore(){
         if(looking){neck.quaternion.copy(headRest);looking=false;}
+        for(const ear of ears)if(ear.applied){ear.bone.quaternion.copy(ear.rest);ear.applied=false;}
         if(lifted){tail.quaternion.copy(rest);lifted=false;}
         for(const paw of feet)if(paw.applied){
             for(let j=0;j<3;j++)paw.leg[j].quaternion.copy(paw.pose[j]);
@@ -1587,6 +1595,16 @@ function animalFootContacts(body,height,idleWeight){
             neck.quaternion.premultiply(rotation.setFromAxisAngle(axis,a.lead));
         }
         const standing=detail?idleWeight():0;
+        // Раздельные короткие движения ушей в паузах. Возвращаем кости
+        // до следующего шага микшера даже при смене дальности отрисовки.
+        if(standing>.02&&a.attention!==undefined)for(const ear of ears){
+            const t=(a.attention+(ear.side>0?0:2.16))%5.3;
+            if(t>.38)continue;
+            ear.rest.copy(ear.bone.quaternion);ear.applied=true;
+            axis.copy(sideways).applyQuaternion(body.quaternion)
+                .applyQuaternion(ear.bone.parent.getWorldQuaternion(rotation).invert());
+            ear.bone.quaternion.premultiply(rotation.setFromAxisAngle(axis,.28*standing*Math.sin(Math.PI*t/.38)**2));
+        }
         let correction,lift,low;
         // В стойке передние и задние лапы могут быть на разном расстоянии
         // от гребня. Уточняем тангаж по реальным точкам опоры обеих пар.

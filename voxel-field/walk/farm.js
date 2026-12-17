@@ -163,7 +163,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
     // У каждой своя анимация ходьбы и покоя. yaw поворачивает модель клювом в +Z.
     const henBreeds=[
         {url:'models/hens/hen-white.glb',walk:'walk',idle:'idle1',yaw:Math.PI},
-        {url:'models/hens/hen-brown.glb',walk:[4.75,7.55],yaw:0},
+        {url:'models/hens/hen-brown.glb',walk:[3.2,4.64],pace:1.45,yaw:0},
         {url:'models/hens/hen-speckled.glb',walk:'Chicken_Walk',idle:'Chicken_IdlePecking',yaw:-Math.PI/2},
         {url:'models/hens/hen-round.glb',walk:'walk',idle:'idle',yaw:0},
     ];
@@ -182,21 +182,48 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
             o.traverse(m=>{if(m.isMesh){m.frustumCulled=false;m.castShadow=true;}});
             const turn=new THREE.Group();turn.rotation.y=breed.yaw;turn.add(o);g.add(turn);
             const mixer=new THREE.AnimationMixer(o),clip=n=>gltf.animations.find(a=>a.name===n);
-            let walk=Array.isArray(breed.walk)?THREE.AnimationUtils.subclip(gltf.animations[0],'walk',Math.round(breed.walk[0]*30),Math.round(breed.walk[1]*30),30):clip(breed.walk);
-            const idle=breed.idle?clip(breed.idle):null;
+            const walk=Array.isArray(breed.walk)?THREE.AnimationUtils.subclip(gltf.animations[0],'walk',Math.round(breed.walk[0]*30),Math.round(breed.walk[1]*30),30):clip(breed.walk);
+            // В Take 001 первый кадр — устойчивая стойка на обеих лапах.
+            // Остальной клип содержит разные действия, включая прыжок.
+            const idle=breed.idle?clip(breed.idle):THREE.AnimationUtils.subclip(gltf.animations[0],'rest',0,1,30);
+            if(!breed.idle)idle.duration=1;
             const actions={walk:walk&&mixer.clipAction(walk),idle:idle&&mixer.clipAction(idle)};
             for(const a of Object.values(actions))if(a){a.play();a.setEffectiveWeight(0);a.time=Math.random()*a.getClip().duration;}
-            g.userData.anim={mixer,actions};
+            const nod=[];
+            if(!breed.idle){
+                // Шея и грудь двигаются отдельно от таза, лапы остаются на земле.
+                for(const [name,angle] of [['Spine_01',.79],['Neck_02',.66],['Neck1_03',.5],['Head_05',-.52]]){
+                    const bone=o.getObjectByName('CHICKEN_-'+name);
+                    if(bone)nod.push({bone,angle,rest:bone.quaternion.clone(),axis:new THREE.Vector3()});
+                }
+            }
+            g.userData.anim={mixer,actions,nod,side:new THREE.Vector3(),rot:new THREE.Quaternion(),pace:breed.pace||.9};
         }).catch(()=>{});
         return g;
     }
     function animateHen(hen,dt,moving,speed){
         const anim=hen.model.userData.anim;if(!anim)return;
         const {walk,idle}=anim.actions,w=moving?1:0;
-        hen.blend=(hen.blend??w)+(w-(hen.blend??w))*Math.min(1,dt*6);
-        if(walk){walk.setEffectiveWeight(idle?hen.blend:1);walk.timeScale=idle?Math.max(.6,speed/.9):(moving?Math.max(.6,speed/.9):.12);}
+        const prev=hen.blend??w;
+        hen.blend=w+(prev-w)*Math.exp(-dt*14);
+        if(walk){
+            walk.setEffectiveWeight(idle?hen.blend:1);
+            walk.timeScale=moving?Math.min(2.45,speed/anim.pace):0;
+        }
         if(idle)idle.setEffectiveWeight(1-hen.blend);
+        for(const j of anim.nod)j.bone.quaternion.copy(j.rest);
         anim.mixer.update(dt);
+        if(!anim.nod.length)return;
+        const u=1-hen.peck/1.2;
+        const peck=Math.min(1,u*4,(1-u)*4);
+        const depth=(1-hen.blend)*(.04+.032*Math.sin(hen.phase*1.8)+peck*peck*(3-2*peck)*(.83+.08*Math.cos(u*6*Math.PI)));
+        const {rot}=anim;
+        const side=anim.side.set(1,0,0).applyQuaternion(hen.model.getWorldQuaternion(rot));
+        for(const j of anim.nod){
+            j.rest.copy(j.bone.quaternion);
+            j.axis.copy(side).applyQuaternion(j.bone.parent.getWorldQuaternion(rot).invert());
+            j.bone.quaternion.premultiply(rot.setFromAxisAngle(j.axis,depth*j.angle));
+        }
     }
     function makeHen(coop,x,z,state='home',tint=0,loose=0){
         const model=henModel(tint);root.add(model);
@@ -519,25 +546,29 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
             const goal=blockMove(hen.x,hen.z,x,z);
             hen.goal=goal;speed=2.6;
         }
-        let moving=false;
+        let moving=false,pace=0;
         if(hen.goal&&hen.grounded!==false){
             const dx=hen.goal.x-hen.x,dz=hen.goal.z-hen.z,d=Math.hypot(dx,dz);
             if(d<.05){hen.goal=null;if(Math.random()<.6)hen.peck=1.2;}
             else{
-                const step=Math.min(d,speed*dt),x=hen.x+dx/d*step,z=hen.z+dz/d*step;
+                const want=Math.atan2(dx,dz),delta=want-hen.heading;
+                const turn=Math.atan2(Math.sin(delta),Math.cos(delta));
+                const pivot=Math.sign(turn)*Math.min(Math.abs(turn),dt*6);
+                hen.heading+=pivot;
+                // В развороте сначала переступаем, затем идём к цели.
+                const step=Math.min(d,speed*dt*Math.max(0,Math.cos(turn-pivot)));
+                const x=hen.x+dx/d*step,z=hen.z+dz/d*step;
                 const gap=traffic?.(x,z,.28)?.gap??Infinity;
                 if((gap>.06||gap>hazard?.gap)&&animalPassable(ground,hen.x,hen.z,x,z,.15,.85)){
-                    hen.x=x;hen.z=z;moving=true;
+                    hen.x=x;hen.z=z;moving=true;pace=dt>0?Math.max(step,.105*Math.abs(pivot))/dt:0;
                 }else hen.goal=null;
-                const want=Math.atan2(dx,dz);let turn=want-hen.heading;turn=Math.atan2(Math.sin(turn),Math.cos(turn));
-                hen.heading+=turn*Math.min(1,dt*8);
             }
         }
         hen.phase+=dt*(moving?speed*9:2);hen.peck=Math.max(0,hen.peck-dt);
         supportAnimal(hen,ground,hen.heading,.13,.09,dt);
         hen.model.position.set(hen.x,hen.y,hen.z);
         hen.model.rotation.set(-hen.pitch,hen.heading,-hen.roll,'YXZ');
-        animateHen(hen,dt,moving,speed);
+        animateHen(hen,dt,moving,pace);
     }
 
     // ---------- яйца и корм ----------
