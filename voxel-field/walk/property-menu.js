@@ -1,7 +1,7 @@
 'use strict';
 
 // Отдельный диалог, чтобы за ним не срабатывали нажатия по миру.
-function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocked,rest}){
+function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocked,rest,quarries}){
     const book=PropertyBook.create(earth);
     const {catalog,keys,terms,cap,wages,roomCost,gearCost,orderPay}=PropertyBook;
     const talents=[['mail','Заказы каждые 30 секунд вместо 45'],['coins','+3 ₵ за каждый твой заказ'],['medal','+8 ₵ при сдаче проекта']];
@@ -125,11 +125,12 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
                 el('span','prop-mine',tab==='mine'||!prices.length?'В семье · '+count:
                     count?'от '+coin(Math.min(...prices)):'Бесплатно')));
         }
+        const pits=tab==='homes'?[]:(quarries?.list()||[]).filter(q=>tab==='business'||q.owned);
         if(tab==='mine'){
-            if(grid.children.length===1)body.append(hint('Выбери жильё или бизнес. После покупки здесь появится твоя касса.'));
-            else{
+            if(grid.children.length===1&&!pits.length)body.append(hint('Выбери жильё или бизнес. После покупки здесь появится твоя касса.'));
+            else if(grid.children.length>1){
                 const till=el('div','prop-till prop-total',
-                    el('div','',el('small','','Во всех кассах'),el('strong')),
+                    el('div','',el('small','',pits.length?'Зміни та оренда':'Во всех кассах'),el('strong')),
                     button('collect-all','prop-main',()=>{
                         const result=book.collectAll();
                         if(!result.ok){notify(result.why);return;}
@@ -141,6 +142,17 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
                 body.insertBefore(report,grid);
                 updateCash();
             }
+        }
+        // A visit opens the same gate as the district map. The cash belongs
+        // to the yard until the player chooses to withdraw it on departure.
+        if(pits.length)body.append(hint('Кар’єри · виручку можна забрати на виїзді'));
+        for(const {site,owned,business,price} of pits){
+            const info=owned?'Власний · у касі '+coin(business?.cash||0):'За наймом або купівля за '+coin(price.land);
+            body.append(row('pit-'+site.id,site.id==='sand'?'loader':'tools',site.name,info,'Їхати ›',()=>{
+                const why=travel({x:site.x,z:site.z,yaw:0});
+                if(why){notify(why);return;}
+                dismiss();quarries.open(site);
+            }));
         }
     }
     function ledger(s,p){

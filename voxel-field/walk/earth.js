@@ -1157,7 +1157,7 @@ function forestEarth(world,{district=false,job=null}={}){
     // Высыпать ковш/лопату: земля ложится конусом и сама осыпается.
     function dumpBlade(x,z,volume,width,density){
         if(!(volume>1e-6))return 0;
-        if(job?.dock(x,z)){job.receive(volume);return volume;}
+        if(job?.dock(x,z)){job.receive(volume,job.feeder?.(x,z));return volume;}
         if(plots&&access(x,z)!=='ok')return 0;
         if(outside(x,z))return bladeFree(x,z)?remoteWork(x,z,Math.max(1,width*.6),volume):0;
         return spill(x,z,volume,Math.max(.8,Math.min(width/2,.5+Math.sqrt(volume)*.6)),validDensity(density));
@@ -2077,7 +2077,7 @@ function forestEarth(world,{district=false,job=null}={}){
             if(item&&Number.isSafeInteger(item.n)&&item.n>0&&item.n<=99&&Number.isSafeInteger(item.time)&&item.time>0)
                 family.depot[id]={n:item.n,time:Math.min(item.time,Date.now())};
         }
-        for(const key of ['coins','logs','xp','dug','sown','picked','quarry_sand','quarry_stone']){
+        for(const key of ['coins','logs','xp','dug','sown','picked','quarry_sand','quarry_stone','pit_sand','pit_stone']){
             if(valid(data?.family?.[key]))family[key]=data.family[key];
         }
         // Сохраняем имущество в той же записи, что и баланс, в том числе при
