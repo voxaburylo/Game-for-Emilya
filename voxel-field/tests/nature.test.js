@@ -105,3 +105,222 @@ test('Контактная тень исчезает при расчистке �
     assert.equal(shade(0),0);
     assert.equal(shade(1),contact);
 });
+
+for(const mobile of [true,false]){
+    test('Виды полевых цветов и высота стеблей устойчивы при переходе между чанками '+(mobile?'на телефоне':'на ПК'),()=>{
+        const {flowers,update}=meadow(mobile,()=>1);
+        const {bloomShape}=flowers.geometry.attributes;
+        assert.ok(bloomShape,'Нужны разные силуэты соцветий');
+        const profile=()=>{
+            const plants=new Map(),mat=flowers.instanceMatrix.array;
+            for(let i=0;i<flowers.count;++i){
+                const key=mat[16*i+12]+','+mat[16*i+14];
+                plants.set(key,[...bloomShape.array.slice(i*3,i*3+3),...flowers.instanceColor.array.slice(i*3,i*3+3)]);
+            }
+            return plants;
+        };
+        const first=profile();
+        assert.ok(new Set([...first.values()].map(p=>p[1])).size>=3);
+        assert.deepEqual(bloomShape.updateRanges,[{start:0,count:flowers.count*3}]);
+        update(2,0);
+        let common=0;
+        for(const [key,bud] of profile())if(first.has(key)){
+            assert.deepEqual(bud,first.get(key));
+            common++;
+        }
+        assert.ok(common>10);
+        update(-70,-120);
+        update(0,0);
+        assert.deepEqual(profile(),first);
+    });
+}
+
+test('Подлесок не перекрывает тропу, сухой верх склона отличается от поймы и леса',()=>{
+    const {woodlandPlant}=ctx;
+    for(const t of field.trails){
+        const u=(t.from+t.to)/2,v=t.f(u);
+        const x=t.along==='z'?v:u,z=t.along==='z'?u:v;
+        assert.equal(woodlandPlant(field,x,z,10,.85,0),null);
+    }
+    const open={trailDistance:()=>Infinity};
+    const types=(y,grove)=>new Set(Array.from({length:400},(_,i)=>
+        woodlandPlant(open,i%20,Math.floor(i/20),y,grove,field.hash(i,5,76))));
+    assert.deepEqual(types(riverLevel+1,0),new Set(['wild_grass']));
+    assert.ok(types(11,.92).has('wild_fern'));
+    assert.ok(types(11,0).has('wild_flowers'));
+    assert.deepEqual(types(32,0),new Set(['wild_grass','wild_heather',null]));
+});
+
+test('Осыпь следует склону, не меняет физику и вместе с подлеском исчезает над срезом',()=>{
+    const {ctx,field}=load();
+    ctx.THREE=THREE;
+    const scene=new THREE.Scene(),templates=new Map();
+    const mat=new THREE.MeshLambertMaterial();
+    for(const type of [...field.types,'wild_fern','wild_bush','wild_grass','wild_flowers','wild_heather']){
+        const g=new THREE.BoxGeometry(1,1,1);g.computeBoundingBox();
+        templates.set(type,{geometry:g,material:mat});
+    }
+    const chunk=field.chunk(2,-2),before=JSON.stringify(chunk.props),heights=chunk.heights.slice();
+    const stones=ctx.slopeStones(field,chunk);
+    assert.ok(stones.length>0&&stones.length<=64);
+    assert.deepEqual(stones,ctx.slopeStones(field,chunk));
+    assert.deepEqual(chunk.heights,heights);
+    assert.equal(JSON.stringify(chunk.props),before);
+    for(const p of stones){
+        assert.ok(p.x>chunk.x&&p.z>chunk.z&&p.x<chunk.x+32&&p.z<chunk.z+32);
+        assert.equal(p.y,field.height(p.x,p.z));
+        assert.ok(p.width*.24<.15&&field.trailDistance(p.x,p.z)>=1.8);
+    }
+    vm.runInContext(fs.readFileSync(path.join(WALK,'landscape-view.js'),'utf8'),ctx);
+    const forest=ctx.frontierScene(field,scene,true,templates,null,mat,{felled:new Set()},[],new Map(),mat,ctx.landscapeView(THREE));
+    const update=()=>forest.update(71,-53);
+    update();
+    const tile=forest.chunks.get('2,-2');
+    const cover=tile.models.filter(m=>m.userData.plants);
+    const rock=cover.find(m=>m.userData.type==='scree');
+    const leaf=cover.find(m=>m.userData.type!=='scree');
+    const m=new THREE.Matrix4();
+    for(const mesh of [rock,leaf]){
+        const {x,z}=mesh.userData.plants[0];
+        mesh.getMatrixAt(0,m);
+        const original=m.clone();
+        assert.ok(m.determinant()>0);
+        field.ruts.grade(Math.floor(x+.5)-.5,Math.floor(z+.5)-.5,-1,0);
+        field.ruts.commit();update();
+        mesh.getMatrixAt(0,m);
+        assert.equal(m.determinant(),0);
+        field.ruts.restore([],[]);update();
+        mesh.getMatrixAt(0,m);
+        assert.deepEqual(m,original);
+    }
+    forest.update(-170,-98);
+    assert.ok(cover.every(mesh=>!scene.children.includes(mesh)));
+    update();
+    const returned=forest.chunks.get('2,-2').models.find(m=>m.userData.type==='scree');
+    assert.deepEqual(returned.instanceMatrix.array,rock.instanceMatrix.array);
+});
+
+test('Рогоз меняет силуэт и оттенок без смещения корней или изменения посадок игрока',()=>{
+    const bank=vm.createContext({
+        riverLevel,fieldWind:{material:mat=>mat},matchMedia:()=>({matches:true}),
+        fetch:()=>Promise.reject(new Error('Офлайн'))
+    });
+    vm.runInContext(fs.readFileSync(path.join(WALK,'cottage-garden.js'),'utf8'),bank);
+    const scene=new THREE.Scene(),ground=()=>riverLevel+.1;
+    const plants=[.1,.8,.4].map((seed,i)=>({x:4+i,y:ground(),z:18,seed,
+        kind:'cattail',size:1.2,planted:i===2}));
+    const update=bank.createBankFoliage(THREE,scene,()=>plants,new THREE.MeshBasicMaterial(),ground);
+    update(4,18);
+    const mesh=scene.children.find(m=>m.count===plants.length&&m.geometry.getAttribute('color'));
+    const m=new THREE.Matrix4(),scales=[],colors=[];
+    for(let i=0;i<plants.length;i++){
+        mesh.getMatrixAt(i,m);
+        assert.ok(new THREE.Vector3().setFromMatrixPosition(m).distanceTo(plants[i])<1e-5);
+        scales.push(new THREE.Vector3().setFromMatrixScale(m));
+        colors.push(new THREE.Color());mesh.getColorAt(i,colors[i]);
+    }
+    assert.notEqual(scales[0].x,scales[1].x);
+    assert.notEqual(colors[0].r,colors[1].r);
+    assert.ok(scales[2].distanceTo(new THREE.Vector3(1.2,1.2,1.2))<1e-5);
+    assert.equal(colors[2].getHex(),0xffffff);
+});
+
+test('Перевал разделяет две вершины, соседние чанки дальнего хребта стыкуются с опорой ног',()=>{
+    const saddle=field.height(84,-54);
+    assert.ok(field.height(84,-57)>saddle+.3&&field.height(84,-51)>saddle+.2);
+    const west=field.chunk(17,13),east=field.chunk(18,13),n=field.size;
+    for(let j=0;j<=n;j++){
+        assert.equal(west.heights[j*(n+1)+n],east.heights[j*(n+1)]);
+        assert.equal(east.heights[j*(n+1)],Math.fround(field.height(east.x,east.z+j)));
+    }
+    // The rendered triangles and the physics sampler must agree between nodes too.
+    for(let i=0;i<n;i++){
+        const k=30*(n+1)+i,h=east.heights;
+        const y=.5*h[k]+.25*(h[k+1]+h[k+n+1]);
+        assert.ok(Math.abs(field.height(east.x+i+.25,east.z+30.25)-y)<1e-5);
+    }
+    field.chunk(-4,-7);
+    assert.deepEqual(field.chunk(18,13).heights,east.heights);
+});
+
+test('Пеший переход через седловину и вдоль горной тропы при 15, 30 и 60 Гц',()=>{
+    vm.runInContext(fs.readFileSync(path.join(WALK,'physics.js'),'utf8'),ctx);
+    for(const hz of [15,30,60]){
+        for(const point of [d=>[84,-58+d],d=>[-114+d,field.trails[3].f(-114+d)]]){
+            const body=ctx.createBodyPhysics({floor:field.height,steps:()=>[]});
+            const [x,z]=point(0),p={x,z,y:0};
+            body.update(p,0,0);
+            for(let i=1;i<=hz*5;i++){
+                const [tx,tz]=point(i*2/hz);
+                assert.equal(body.reach(p.x,p.z,tx,tz,p.y),'walk');
+                p.x=tx;p.z=tz;
+                assert.equal(body.update(p,1/hz,2).falling,false);
+                assert.ok(Math.abs(p.y-field.height(tx,tz))<1e-5);
+            }
+        }
+    }
+});
+
+test('На высоких участках и тропе сохраняются прежние отметки, срез на перевале переживает загрузку',()=>{
+    const {field:f}=load();
+    for(const [x,z,y] of [[71.5,-57.5,36.4616824],[-84.5,-90.5,45.2247780],
+        [-112,f.trails[3].f(-112),48.6522053],[-108,f.trails[3].f(-108),44.8338154]]){
+        assert.ok(Math.abs(f.height(x,z)-y)<1e-6);
+    }
+    const x=84.5,z=-56.5,y=f.height(x,z);
+    f.ruts.grade(x,z,-.6,.03);f.ruts.commit();
+    const cut=f.height(x,z),digs=f.ruts.packDigs();
+    assert.ok(cut<y-.5);
+    f.ruts.restore([],[]);
+    assert.equal(f.height(x,z),y);
+    f.ruts.restore([],digs);
+    assert.ok(Math.abs(f.height(x,z)-cut)<.001);
+});
+
+for(const mobile of [true,false]){
+    const device=mobile?'телефон':'ПК';
+    test('Речная галька возвращается на место и не появляется на посадках и грядках, '+device,()=>{
+        const scene=new THREE.Scene(),y=riverLevel+.08;
+        let bed=false,built=false;
+        const earth={bedAt:()=>bed,landscapeAt:()=>built,scraped:new Set()};
+        const update=ctx.bankPebbles(THREE,scene,mobile,()=>y,earth);
+        const stones=scene.children[0],plant={kind:'cattail',x:50,z:450,y,seed:.42};
+        update([plant],50,450);
+        assert.ok(stones.count>2&&stones.visible);
+        const original=stones.instanceMatrix.array.slice(0,16*stones.count);
+        const tones=new Set();
+        for(let i=0;i<stones.count;i++){
+            assert.ok(original[i*16+13]<y&&original[i*16+13]>y-.02);
+            tones.add(stones.instanceColor.getX(i));
+        }
+        assert.ok(tones.size>1);
+        update([plant],-100,-100);
+        assert.equal(stones.visible,false);
+        update([{...plant,planted:true}],50,450);
+        assert.equal(stones.count,0);
+        bed=true;update([plant],50,450);
+        assert.equal(stones.count,0);
+        bed=false;built=true;update([plant],50,450);
+        assert.equal(stones.count,0);
+        built=false;update([plant],50,450);
+        assert.deepEqual(stones.instanceMatrix.array.slice(0,16*stones.count),original);
+        update(Array.from({length:50},(_,i)=>({...plant,x:50+i*.12})),50,450);
+        assert.equal(stones.count,mobile?108:216);
+    });
+    test('Колосья используют те же стебли и число треугольников, что и полевые цветы, '+device,()=>{
+        const {flowers}=meadow(mobile,()=>1),g=flowers.geometry;
+        const {position,earPosition,uv,bloomShape}=g.attributes;
+        assert.equal(g.index.count/3,31);
+        assert.ok(earPosition&&earPosition.count===position.count);
+        const stalk=new THREE.Vector3(),ear=new THREE.Vector3();
+        let taller=false;
+        for(let i=0;i<position.count;i++){
+            stalk.fromBufferAttribute(position,i);ear.fromBufferAttribute(earPosition,i);
+            if(uv.getX(i)===0)assert.deepEqual(ear,stalk);
+            else if(ear.y>stalk.y+.08)taller=true;
+        }
+        assert.ok(taller);
+        const ears=Array.from({length:flowers.count},(_,i)=>bloomShape.getY(i)).filter(y=>y<0);
+        assert.ok(ears.length>0&&ears.length<flowers.count);
+    });
+}

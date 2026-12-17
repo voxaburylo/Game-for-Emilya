@@ -944,29 +944,60 @@ async function play() {
     const soilArt=await texture('models/soil-turn.webp');
     const soilStroke=new THREE.Vector4(0,0,-2,0);
     const paint=createGroundPaint(THREE,world,earth,texture,mobile);await paint.ready;paint.update();
-    const groundDetailShader=`            float grit=texture2D(soilDetail,soilXZ*.47).r+texture2D(soilDetail,vec2(soilXZ.y,-soilXZ.x)*.23).r-1.;
-            diffuseColor.rgb*=1.+grit*.62;
+    const groundDetailShader=(surfaceHeight,turf)=>`            float grit=texture2D(soilDetail,soilXZ*.47).r+texture2D(soilDetail,vec2(soilXZ.y,-soilXZ.x)*.23).r-1.;
+            diffuseColor.rgb*=1.+grit*.30;
             // Large soft patches of lush and sun-dried grass so the ground never looks tiled.
-            float macro=texture2D(soilDetail,soilXZ*.019).r*.6+texture2D(soilDetail,soilXZ*.0071+.31).r*.4;
-            diffuseColor.rgb*=mix(vec3(.86,.95,.80),vec3(1.10,1.04,.86),smoothstep(.32,.68,macro));
+            float dry=clamp(.43+.31*sin(dot(soilXZ,vec2(.35,.19)))+.23*sin(dot(soilXZ,vec2(-.13,.51)))+(${surfaceHeight}-9.)*.014,0.,1.);
+            diffuseColor.rgb*=mix(vec3(1.),mix(vec3(.62,.89,.95),vec3(1.15,1.02,.77),dry),${turf});
 `;
     // Земля усадьбы в районе красится так же, как лес вокруг (код ниже, у outsideMaterial).
     // Forest trails and painted dirt use the same texture. Sharing paint_dirt
     // leaves the 16th fragment sampler available for desktop sun shadows.
     const wildFloor={value:null};
+    // One surface for streamed tiles and district estates. With the old slope
+    // cutoff (.29) even the steep sides of the 49 m summit (.24) were lawn.
     const wildGroundShader=()=>`
             float weathering=texture2D(soilDetail,soilXZ*.073).r-.5;
-            float stone=smoothstep(.29,.53,incline+max(terrainPoint.y-35.,0.)*.015+weathering*.14);
-            vec3 groundColor=meadowMean;
+            // Sample the grain at metre and ridge scales. All masks stay in world
+            // space when a chunk changes detail or the resident crosses a seam.
+            float region=texture2D(soilDetail,soilXZ*.00029+.37).r-.5;
+            float pocket=texture2D(soilDetail,soilXZ*.00127+.16).r-.5;
+            float relief=region*2.05+pocket*1.21+weathering*.32;
+            float upland=smoothstep(19.,44.,terrainPoint.y+region*19.);
+            float cliff=smoothstep(.105,.27,incline);
+            float exposure=cliff*.27+upland*.57+relief;
+            float stone=smoothstep(.34,.82,exposure);
+            float heath=smoothstep(.14,.58,exposure);
+            vec3 lowland=meadowMean*mix(vec3(.57,.84,.93),vec3(1.08,1.03,.76),smoothstep(-.21,.18,region+.46*pocket));
+            lowland=mix(lowland,vec3(.169,.218,.094),upland*.72);
+            vec3 groundColor=mix(lowland,vec3(.193,.197,.082),heath);
+            float fissure=0.;
             if(stone>.001){
-                vec2 byX=sandMirror(terrainPoint.zy*.09),byZ=sandMirror(terrainPoint.xy*.09+.35);
-                vec3 cragX=texture2D(map,vec2(.012,.22)+byX*vec2(.22,.20)).rgb;
-                vec3 cragZ=texture2D(map,vec2(.012,.22)+byZ*vec2(.22,.20)).rgb;
-                groundColor=mix(groundColor,mix(cragZ,cragX,cliffSide),stone);
+                // Two sloping projections preserve grain across the crest and
+                // both diagonal faces. Tilt and break up the bedding planes.
+                float rise=terrainPoint.y+dot(soilXZ,vec2(.13,-.08))+region*2.08+pocket*.64;
+                vec2 ledge=sandMirror(vec2(dot(soilXZ,vec2(.14,-.22)),rise*.32+soilXZ.y*.086));
+                vec2 byX=sandMirror(vec2(terrainPoint.z+rise*.36,rise+terrainPoint.x*.26)*vec2(.12,.19));
+                vec2 byZ=sandMirror(vec2(terrainPoint.x-rise*.41,rise+terrainPoint.z*.26)*vec2(.12,.19)+.35);
+                vec3 cragX=groundTile(1.,byX),cragZ=groundTile(1.,byZ);
+                vec3 stoneColor=mix(mix(cragZ,cragX,cliffSide),groundTile(1.,ledge),.44+pocket);
+                float seam=texture2D(soilDetail,vec2(soilXZ.x-soilXZ.y,rise)*vec2(.00051,.0048)).r-.5;
+                fissure=clamp((.118-dot(stoneColor,vec3(.30,.55,.15)))*3.-seam*.84,-.38,.42);
+                stoneColor*=clamp(1.+1.46*seam,.62,1.32);
+                stoneColor*=mix(vec3(1.02,1.15,1.25),vec3(1.71,1.63,1.48),smoothstep(-.16,.19,pocket+region));
+                stoneColor*=mix(vec3(1.),vec3(.91,1.05,1.18),upland);
+                groundColor=mix(groundColor,stoneColor,stone);
             }
-            float snow=smoothstep(43.,54.,terrainPoint.y+weathering*4.)*(1.-incline);
-            groundColor=mix(groundColor,vec3(.81,.84,.83),snow);
+            // Snow collects on shelves and in the lee of the ridge. Leave
+            // steep ribs exposed even on the highest summits.
+            float ledgeSnow=1.-smoothstep(.18,.48,incline+region*.28+pocket*.15);
+            float drift=terrainPoint.y-region*22.-pocket*8.-fissure*3.6+ledgeSnow*3.;
+            float snow=smoothstep(44.,49.,drift)*smoothstep(.13,.72,ledgeSnow-fissure*.57);
+            vec3 firn=mix(vec3(.38,.51,.63),vec3(.70,.79,.85),ledgeSnow);
+            groundColor=mix(groundColor,firn*(1.-fissure*.19),snow);
 ${groveShader}
+`;
+    const wildShoreShader=`
             float height=terrainPoint.y-${riverLevel.toFixed(2)};
             float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
             diffuseColor.rgb=riverSand(groundColor,soilXZ,clamp(vec2((margin+1.5)/3.,(height+.45)/1.45),0.,1.));`;
@@ -978,16 +1009,16 @@ ${groveShader}
         shader.uniforms.forestFloor=wildFloor;
         const terrainVaryings='varying vec2 soilState,soilXZ;varying float landY,landIncline,landCliff;\n';
         shader.vertexShader=terrainVaryings+'attribute vec2 soilChurn;\n'+shader.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nsoilXZ=position.xz;soilState=soilChurn;landY=position.y;landIncline=1.-normal.y;landCliff=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
-        shader.fragmentShader=terrainVaryings+riverSandShader+'uniform sampler2D soilArt;uniform vec4 soilStroke;uniform sampler2D bedMap;uniform sampler2D forestFloor;const vec3 meadowMean=vec3(.157,.261,.072);\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.fragmentShader=terrainVaryings+riverSandShader+wildSurfaceGLSL+'uniform sampler2D soilArt;uniform vec4 soilStroke;uniform sampler2D bedMap;const vec3 meadowMean=vec3(.157,.261,.072);\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             #include <map_fragment>
             vec2 valleyUV=(soilXZ-vec2(${vx0.toFixed(1)},${vz0.toFixed(1)}))/vec2(${(valley.width-1).toFixed(1)},${(valley.depth-1).toFixed(1)});
             if(any(notEqual(valleyUV,clamp(valleyUV,0.,1.)))){
                 // Усадьба в районе: та же земля, что и в лесу вокруг (как outsideMaterial).
                 vec3 terrainPoint=vec3(soilXZ.x,landY,soilXZ.y);float incline=landIncline,cliffSide=landCliff;
-${wildGroundShader()}
+${wildGroundShader()}${wildShoreShader}
             }else diffuseColor.rgb=riverSand(diffuseColor.rgb,soilXZ,texture2D(sandMask,vec2(vMapUv.x,1.-vMapUv.y)).rg);
 ${paint.shader}
-${groundDetailShader.replace('grit*.62','grit*.30')}
+${groundDetailShader('landY','lawnBump')}
             vec2 cell=soilXZ-vec2(${x0.toFixed(1)},${z0.toFixed(1)});
             vec2 maskUV=(floor(cell)+.5)/vec2(${width}.0,${depth}.0);
             vec4 bedData=texture2D(bedMap,maskUV);
@@ -1268,7 +1299,9 @@ ${paint.bedShader}
                     shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
                         ${sway}${touch}
                         float seed=fract(sin(dot(instanceMatrix[3].xz,vec2(12.9898,78.233)))*43758.5453);
-                        leafTint=mix(vec3(.90,1.,.86),vec3(1.08,1.02,.82),seed);
+                        leafTint=${type==='forest_pine'||type==='forest_spruce'?
+                            'mix(vec3(.54,.82,1.11),vec3(.91,1.04,.92),seed)':
+                            'mix(vec3(.64,.92,.93),vec3(1.34,1.10,.64),seed)'};
                         ${lighting}`);
                 shader.fragmentShader=varyings+shader.fragmentShader
                     .replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=leafTint;')
@@ -1356,8 +1389,7 @@ ${paint.bedShader}
     const outsideMaterial=new THREE.MeshLambertMaterial({map:land.material.map});
     // Тропы и колея используют один paint_dirt. Второй sampler той же картинки
     // занимал 17-й слот на видеокартах с лимитом 16 при включённых тенях.
-    const forestFloor=await texture('models/ground-forest.webp');
-    forestFloor.wrapS=forestFloor.wrapT=THREE.RepeatWrapping;
+    const forestFloor=wildSurfaceAtlas(THREE,await texture('models/ground-forest.webp'),await texture('models/rock.webp'));
     wildFloor.value=forestFloor;
     // The dense forest (frontier.js grove and trails): leaf litter under the trees and
     // earth footpaths, computed from the same curves that keep trees off the paths.
@@ -1372,14 +1404,16 @@ ${paint.bedShader}
 ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz',n=x=>x.toFixed(3);
     return `            if(${u}>${n(t.from)}&&${u}<${n(t.to)})trail=min(trail,abs(${v}-(${n(t.c)}+${n(t.a1)}*sin(${u}*${n(t.f1)}+${n(t.p1)})+${n(t.a2)}*sin(${u}*${n(t.f2)}+${n(t.p2)})))/length(vec2(1.,${n(t.a1*t.f1)}*cos(${u}*${n(t.f1)}+${n(t.p1)})+${n(t.a2*t.f2)}*cos(${u}*${n(t.f2)}+${n(t.p2)}))));`;}).join('\n')}
             if(grove>.001||trail<3.){
-                float litterMix=smoothstep(.3,.7,texture2D(soilDetail,soilXZ*.05+.7).r);
-                vec3 litter=mix(texture2D(forestFloor,soilXZ*.33).rgb,texture2D(forestFloor,vec2(-soilXZ.y,soilXZ.x)*.23+.4).rgb,litterMix);
-                litter*=mix(.82,1.1,smoothstep(.3,.7,texture2D(soilDetail,soilXZ*.11+.2).r));
-                groundColor=mix(groundColor,litter*vec3(.70,.84,.58),grove*mix(.45,.8,litterMix)*(1.-stone));
-                float edge=.85+.35*texture2D(soilDetail,soilXZ*.21).r;
-                float path=1.-smoothstep(edge*.75,edge,trail);
+                float litterMix=smoothstep(-.16,.17,pocket+.45*region);
+                vec3 litter=mix(groundTile(0.,sandMirror(soilXZ*.33)),groundTile(0.,sandMirror(vec2(-soilXZ.y,soilXZ.x)*.23+.4)),litterMix);
+                float moss=smoothstep(-.21,.14,-region-pocket*.75-weathering*.34);
+                litter*=mix(vec3(.94,.92,.71),vec3(.45,.86,.54),moss);
+                groundColor=mix(groundColor,litter,grove*(.61+.31*litterMix)*(1.-stone));
+                float edge=1.08+.55*pocket+.54*weathering;
+                float path=1.-smoothstep(.34,edge+.42,trail);
                 vec3 pathDirt=mix(texture2D(paint_dirt,soilXZ*.4).rgb,texture2D(paint_dirt,vec2(soilXZ.y,-soilXZ.x)*.27+.3).rgb,litterMix);
-                groundColor=mix(groundColor,pathDirt*1.08,path*.9*(1.-stone));
+                vec3 verge=mix(litter,pathDirt*1.29,.38+.62*path);
+                groundColor=mix(groundColor,verge,path*(1.-stone));
             }`;
     outsideMaterial.onBeforeCompile=shader=>{
         Object.assign(shader.uniforms,{soilDetail:{value:grain},
@@ -1387,26 +1421,13 @@ ${field.trails.map(t=>{const u=t.along==='z'?'pz':'px',v=t.along==='z'?'px':'pz'
         paint.applyLawn(shader);
         shader.vertexShader='attribute float dug;varying vec3 terrainPoint;varying float incline,cliffSide,digMask;\n'+shader.vertexShader.replace('#include <begin_vertex>',
             '#include <begin_vertex>\ndigMask=dug;terrainPoint=position;incline=1.-normal.y;cliffSide=smoothstep(-.24,.24,abs(normal.x)-abs(normal.z));');
-        shader.fragmentShader=riverSandShader+'uniform sampler2D forestFloor;const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide,digMask;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+        shader.fragmentShader=riverSandShader+wildSurfaceGLSL+'const vec3 meadowMean=vec3(.157,.261,.072);varying vec3 terrainPoint;varying float incline,cliffSide,digMask;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
             vec2 soilXZ=terrainPoint.xz;
             vec2 span=vec2(${valley.width-1}.0,${valley.depth-1}.0);
             vec2 homeUV=(soilXZ-vec2(${vx0},${vz0}))/span;
             vec2 edge=clamp(homeUV,0.,1.);
             float blend=smoothstep(0.,5.,length((homeUV-edge)*span));
-            // Project the rock onto the face of the cliff, including slopes parallel
-            // to x = -z where the previous diagonal mapping collapsed to a stripe.
-            float weathering=texture2D(soilDetail,soilXZ*.073).r-.5;
-            float stone=smoothstep(.29,.53,incline+max(terrainPoint.y-35.,0.)*.015+weathering*.14);
-            vec3 groundColor=meadowMean;
-            if(stone>.001){
-                vec2 byX=sandMirror(terrainPoint.zy*.09),byZ=sandMirror(terrainPoint.xy*.09+.35);
-                vec3 cragX=texture2D(map,vec2(.012,.22)+byX*vec2(.22,.20)).rgb;
-                vec3 cragZ=texture2D(map,vec2(.012,.22)+byZ*vec2(.22,.20)).rgb;
-                groundColor=mix(groundColor,mix(cragZ,cragX,cliffSide),stone);
-            }
-            float snow=smoothstep(43.,54.,terrainPoint.y+weathering*4.)*(1.-incline);
-            groundColor=mix(groundColor,vec3(.81,.84,.83),snow);
-${groveShader}
+${wildGroundShader()}
             groundColor=mix(texture2D(map,sandMirror(vec2(homeUV.x,1.-homeUV.y))).rgb,groundColor,blend);
             float height=terrainPoint.y-${riverLevel.toFixed(2)};
             float margin=height-1.65-.70*sin(soilXZ.y*.122+soilXZ.x*.16)-.45*sin(soilXZ.y*.29-soilXZ.x*.27)-.17*sin(soilXZ.y*.91+soilXZ.x*.47);
@@ -1416,7 +1437,7 @@ ${paint.lawnShader}
             float bare=smoothstep(.02,.46,digMask*(1.+weathering*.6));
             diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.198,.102,.047)*(1.+weathering*.55),bare);
             float turf=green*(1.-bare)*(1.-stone)*(1.-snow)*(1.-.84*grove)*smoothstep(.9,1.5,trail);
-${groundDetailShader.replace('grit*.62','grit*.30')}
+${groundDetailShader('terrainPoint.y','turf')}
         `).replace('#include <normal_fragment_maps>',`#include <normal_fragment_maps>
             vec2 meadowSlope=(lawnRelief.rg*2.-1.)*turf*.85;
             normal=normalize(normal+(viewMatrix*vec4(meadowSlope.x,0.,meadowSlope.y,0.)).xyz);
@@ -1851,7 +1872,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
     const decor=createDecor(THREE,{earth,cottage,menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});let landscapeRevision=-1;
     const updateBuiltGrid=overlay.builtGrid(scene,earth,ground);
-    const updateBank=createBankFoliage(THREE,scene,bankPlantPatch(world,earth,ground,wilderness.chunks),shadeMaterial,ground);
+    const updateBank=createBankFoliage(THREE,scene,bankPlantPatch(world,earth,ground,wilderness.chunks),shadeMaterial,ground,earth);
     const updateClumps=createTurnedSoil(THREE,scene,earth,ground);
     const plants=createGardenPlants(THREE,scene,world,ground,earth,renderer.capabilities.maxAttributes>=9);
     const soilVisual=gardenSoilVisuals(scene,earth,land,bedPixels,bedMap,world,ground,undergrowth);
