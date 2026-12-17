@@ -171,8 +171,17 @@ function createWildlife(world,surface){
     // Кормушки (wild-feeder.js) и рюкзак игрока: list() → [{x,z,has(ids),take(ids)}], pantry(id) → сколько есть.
     let feeders=()=>[],pantry=()=>0,notify=()=>{};
     const predator=a=>a.type==='wolf'||a.type==='bear';
+    // Где живут люди (walk.js): 2 — город, 1 — двор игрока, 0 — дикая природа.
+    const settled=(x,z)=>obstacles?.settled?.(x,z)||0;
+    // Дом зверя — с запасом 8 м от улиц и дворов.
+    const wildSpot=(x,z)=>!settled(x,z)&&!settled(x+8,z)&&!settled(x-8,z)&&!settled(x,z+8)&&!settled(x,z-8);
+    // Куда зверю можно: ручной ходит с хозяином везде; дикий заходит во двор только
+    // к кормушке или за угощением, а в город — никогда.
+    const allowed=a=>a.tamed?2:a.intent==='feeder'||a.intent==='beg'||a.intent==='visit'?1:0;
     function clear(x,z,a=null){
         if(ground(x,z)<4.9)return false;
+        // Дикий зверь не заходит на улицы и во дворы. Если он уже там оказался — может выйти.
+        if(a&&settled(x,z)>allowed(a)&&settled(a.x,a.z)<=allowed(a))return false;
         if(world.frontier&&!world.frontier.home(x,z)){
             if(!world.frontier.within(x,z))return false;
             const moved=world.frontier.collide(x,z,noFelled);
@@ -345,6 +354,7 @@ function createWildlife(world,surface){
     // Главное решение зверя: что ему сейчас нужнее всего. У каждого варианта
     // есть «важность»; побеждает самый важный (с капелькой случайности).
     function think(a,person,calm,still){
+        if(!a.tamed&&(a.homeCheck=(a.homeCheck||0)-1)<=0){a.homeCheck=6;if(!wildSpot(a.home.x,a.home.z))rehome(a);}
         const s=a.spec,homeDistance=Math.hypot(a.x-a.home.x,a.z-a.home.z),dPerson=near(a,person);
         const choices=[];
         const add=(intent,score,target=null)=>choices.push([intent,score+random(a)*.25,target]);
@@ -379,12 +389,18 @@ function createWildlife(world,surface){
             const mateHunting=animals.some(b=>b!==a&&b.type==='wolf'&&b.intent==='hunt'&&near(a,b)<20);
             if(a.hunger>.5||mateHunting)add('hunt',Math.max(a.hunger,mateHunting?.8:0)*1.4);
         }
+        // Забрёл на улицу или во двор — первым делом уходит обратно к себе в лес.
+        // (кроме случая, когда он пришёл к кормушке или за угощением — тогда во двор можно).
+        const invited=choices.some(c=>c[0]==='feeder'||c[0]==='beg'||c[0]==='visit');
+        if(!a.tamed&&settled(a.x,a.z)>(invited?1:0))add('leave',5);
         choices.sort((p,q)=>q[1]-p[1]);
         const [intent,,target]=choices[0];a.intent=intent;a.lookAt=null;
         const toward=t=>Math.atan2(t.z-a.z,t.x-a.x);
         let ok=false;
         if(intent==='follow'){
             ok=head(a,toward(person),Math.min(dPerson-1.6-s.body,s.run*2),.9,dPerson>7?'run':'walk',person);
+        }else if(intent==='leave'){
+            ok=head(a,toward(a.home),3+random(a)*3,1.2,homeDistance>25?'run':'walk')||head(a,toward(a.home),2,2.6,'walk');
         }else if(intent==='home'){
             ok=head(a,toward(a.home),2+random(a)*3,1.5,'walk');
         }else if(intent==='herd'){
@@ -451,6 +467,18 @@ function createWildlife(world,surface){
         return a.spec.fear*(1-trust*.85)*(running?1.6:still?.42:1)*(1.25-a.bold*.5)*(1+a.wary*.03);
     }
 
+    // Дом зверя оказался в городе или во дворе (участок заняли, построили дом):
+    // ищем ему ближайшее спокойное место в природе.
+    function rehome(a){
+        const {x:cx,z:cz}=a.home;
+        for(let r=6;r<=120;r+=6)for(let k=0;k<16;k++){
+            const angle=k/16*Math.PI*2+r*.37,x=cx+Math.cos(angle)*r,z=cz+Math.sin(angle)*r;
+            if(!wildSpot(x,z))continue;
+            if(!stable(a,x,z)||!clear(x,z,null))continue;
+            a.home={x,z};return true;
+        }
+        return false;
+    }
     // Reuse the existing animal rigs. Only relocate an off-screen animal;
     // habitat selection uses coordinates and species slot, never frame order.
     let region='';
@@ -471,7 +499,7 @@ function createWildlife(world,surface){
             for(let j=cz-1;j<=cz+1;j++)for(let k=cx-1;k<=cx+1;k++){
                 const x=k*96+9+field.hash(k,j,70+i)%78,z=j*96+9+field.hash(k,j,97+i)%78;
                 const d=Math.hypot(x-person.x,z-person.z);
-                if(d>=best||d<13||field.home(x,z)||!stable(a,x,z)||!clear(x,z,a))continue;
+                if(d>=best||d<13||field.home(x,z)||!wildSpot(x,z)||!stable(a,x,z)||!clear(x,z,a))continue;
                 bx=x;bz=z;best=d;id=k+','+j+':'+i;
             }
             if(a.habitat===id||(!a.habitat&&id==='home:'+i))return;
@@ -658,7 +686,7 @@ function createWildlife(world,surface){
         return he(a,'Почти ручная','Почти ручной');
     }
     function doing(a){
-        return {graze:'щиплет траву',rest:'отдыхает',herd:'идёт к своим',wander:'гуляет',curious:'разглядывает тебя',
+        return {graze:'щиплет траву',rest:'отдыхает',herd:'идёт к своим',wander:'гуляет',leave:'уходит в лес',curious:'разглядывает тебя',
             hunt:'выслеживает добычу',home:'возвращается к себе',follow:'идёт за тобой',flee:'убегает',
             visit:'идёт туда, где кормили',feeder:a.mood==='browse'?'ест из кормушки':'идёт к кормушке',
             beg:a.begSince?'просит угощение':'идёт к тебе за угощением'}[a.intent]||'';

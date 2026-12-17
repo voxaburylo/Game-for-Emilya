@@ -2078,7 +2078,7 @@ ${bedLight('terrainPoint.y')}
         const p=resident.position;p.set(spot.x,floor(spot.x,spot.z),spot.z);
         resident.rotation.set(0,resident.rotation.y,0);body.reset();motionState.stop();target=null;
     };
-    globalThis.walkTractor=tractor;globalThis.walkLitter=litter;   // для проверки
+    globalThis.walkTractor=tractor;globalThis.walkLitter=litter;globalThis.walkWildlife=wildlife;   // для проверки
     let driveCamHold=0,armView=0,armSide=0,trailerView=0;const armFocus=new THREE.Vector3();
     // Оставляем выбранный боковой ракурс на стоянке и при работе стрелой.
     // Кнопка появляется только после поворота вручную.
@@ -2119,6 +2119,17 @@ ${bedLight('terrainPoint.y')}
     const moved=(p,x,z)=>Math.abs(p.x-x)>1e-4||Math.abs(p.z-z)>1e-4;
     wildlife.setObstacles({
         traffic:tractor.animalHazard,
+        // Где люди живут: 2 — город (улицы, площади, дома), 1 — двор (занятый участок или
+        // рядом с фундаментом), 0 — дикая природа. Дикие звери туда не ходят (wildlife.js).
+        settled(x,z){
+            if(typeof cityPlan!=='undefined'&&cityPlan.town?.(x,z))return 2;
+            for(const l of homestead.lots)if(x>=l.x0-1&&x<=l.x1+1&&z>=l.z0-1&&z<=l.z1+1&&homestead.taken(l.id))return 1;
+            for(let k=-1;k<8;k++){
+                const px=k<0?x:x+Math.cos(k*Math.PI/4)*6,pz=k<0?z:z+Math.sin(k*Math.PI/4)*6;
+                if(earth.foundationAt(px,pz))return 1;
+            }
+            return 0;
+        },
         blocked(x,z,r){
             for(let k=-1;k<8;k++){
                 const px=k<0?x:x+Math.cos(k*Math.PI/4)*r,pz=k<0?z:z+Math.sin(k*Math.PI/4)*r;

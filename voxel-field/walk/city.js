@@ -804,6 +804,18 @@ const cityPlan=(()=>{
         }
         return !!liveAt(x,z,2.4)?.road||!!liveAt(x,z,1.5)?.area||!!liveAt(x,z,2)?.house;
     }
+    // The town itself: its levelled quarters, squares, houses and paved streets (not the
+    // dirt roads and trails out in the country). Wild animals keep out of it (wildlife.js).
+    function town(x,z,m=4){
+        if(inBound(x,z)){
+            if(outsideRect(x,z,pad)<m)return true;
+            if(layout?.sin&&outsideRect(x,z,sinPad)<m)return true;
+            if(layout?.south&&outsideRect(x,z,south)<m)return true;
+            if(layout?.north&&outsideRect(x,z,north)<m)return true;
+        }
+        const at=liveAt(x,z,m);
+        return !!at&&(!!at.area||!!at.house||!!at.road&&at.road.kind!=='dirt'&&at.road.kind!=='trail'&&at.roadGap<2);
+    }
     // Asphalt, paving, dirt, the squares and the houses: no wild grass grows through them.
     function paved(x,z){
         if(inBound(x,z)){
@@ -884,7 +896,7 @@ const cityPlan=(()=>{
         try{saved=typeof localStorage!=='undefined'&&JSON.parse(localStorage.getItem('riverside.city.v1')||'null');}catch{}
         setLayout(saved?.layout||defaultLayout());
     }
-    return {level,deckY,pad,street,key,samples,roads,dirt,bridges,ends,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,dirtAt,collide,nearest,near,inBound,
+    return {level,deckY,pad,street,key,samples,roads,dirt,bridges,ends,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,town,dirtAt,collide,nearest,near,inBound,
         styles,walls,signKinds,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,streetAt,parking,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
         get layout(){return layout;},get revision(){return revision;}};
 })();
