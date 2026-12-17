@@ -489,7 +489,7 @@ function lightResidentFace(scene){
     }
     const profile=residentProfiles[skin.geometry.userData.portrait]||residentProfiles.resident;
     const mat=skin.material,previous=mat.onBeforeCompile,key=mat.customProgramCacheKey();
-    mat.customProgramCacheKey=()=>key+'-resident-surface-5';
+    mat.customProgramCacheKey=()=>key+'-resident-surface-6';
     mat.onBeforeCompile=function(shader,renderer){
         previous.call(this,shader,renderer);
         shader.uniforms.browShade={get value(){return strands?.visible?1:0;}};
@@ -500,6 +500,17 @@ function lightResidentFace(scene){
         shader.uniforms.irisColor={value:new THREE.Color(profile.iris)};
         // A canvas atlas has already been painted by the custom face editor.
         shader.uniforms.stockIris={get value(){return mat.map?.isCanvasTexture?0:1;}};
+        // Use the actual, shadow-attenuated light for a small diffuse wrap.
+        // Keep Three's BRDF (including specular) and the global shader chunks intact.
+        const lights=THREE.ShaderChunk.lights_fragment_begin.replace(/RE_Direct\( directLight,/g,`
+            if(skinSurface){
+                float incidence=dot(geometryNormal,directLight.direction);
+                float edge=max(0.,1.-abs(incidence)*1.85);
+                vec3 wrap=vec3(.094,.049,.033)*edge*edge;
+                wrap+=vec3(.19,.046,.022)*thinEar*max(0.,-incidence);
+                reflectedLight.directDiffuse+=BRDF_Lambert(material.diffuseColor)*directLight.color*wrap;
+            }
+            RE_Direct( directLight,`);
         shader.fragmentShader=`
             uniform float browShade,irisTile,stockIris;
             uniform vec3 irisColor,fringe;
@@ -524,18 +535,24 @@ function lightResidentFace(scene){
             bool hairSurface=coord.x<1024.&&coord.y>=1024.;
             float faceMask=skinSurface?(1.-smoothstep(55.,86.,facePx.x))*smoothstep(765.,812.,facePx.y)*
                 (1.-smoothstep(957.,991.,facePx.y)):0.;
-            float lip=0.;
+            float thinEar=0.;
             if(skinSurface){
-                roughnessFactor=.72;
+                roughnessFactor=.70;
+                thinEar=softSpot(facePx-vec2(112.,872.),vec2(20.,36.));
+                diffuseColor.rgb*=1.+thinEar*vec3(.10,-.073,-.046);
                 if(faceMask>0.){
-                    float cheek=softSpot(facePx-vec2(39.,889.),vec2(26.,22.));
-                    float nose=softSpot(facePx-vec2(0.,882.),vec2(16.,23.));
-                    float brow=softSpot(facePx-vec2(34.,854.),vec2(25.,16.));
-                    float forehead=softSpot(facePx-vec2(0.,820.),vec2(38.,21.));
-                    lip=softSpot(facePx-vec2(0.,932.),vec2(24.,14.));
-                    // Local blood colour, eye-socket occlusion and the warmer nose tip.
-                    diffuseColor.rgb*=1.+faceMask*(vec3(.091,-.081,-.028)*(cheek+.54*nose)-
-                        vec3(.11,.12,.11)*brow+vec3(.018,-.031,-.012)*lip);
+                    float cheek=softSpot(facePx-vec2(42.,891.),vec2(32.,24.));
+                    float nose=softSpot(facePx-vec2(0.,896.),vec2(16.,14.));
+                    float bridge=softSpot(facePx-vec2(0.,867.),vec2(10.,33.));
+                    float brow=softSpot(facePx-vec2(34.,853.),vec2(25.,15.));
+                    float belowEye=softSpot(facePx-vec2(30.,870.),vec2(18.,9.));
+                    float forehead=softSpot(facePx-vec2(0.,820.),vec2(44.,24.));
+                    float lip=softSpot(facePx-vec2(0.,931.),vec2(24.,12.));
+                    // Broad transitions on the cheek pads, cooler lower lids
+                    // and capillary colour over the nose tip rather than its bridge.
+                    diffuseColor.rgb*=1.+faceMask*(vec3(.105,-.103,-.035)*(cheek*cheek+.78*nose)-
+                        vec3(.104,.119,.112)*brow-vec3(.058,.074,.015)*belowEye+
+                        vec3(.056,-.062,.014)*lip+vec3(.013,.006,-.021)*forehead);
                     // Soft contact along the fringe. Do not leave a dark patch
                     // behind when the editor swaps the original hairstyle.
                     float x=529.5-coord.y;
@@ -549,11 +566,15 @@ function lightResidentFace(scene){
                         shadow*=1.+.50*roots*closeDetail*(1.-smoothstep(0.,8.,gap));
                     }
                     diffuseColor.rgb*=1.-vec3(.49,.56,.61)*shadow*faceMask;
-                    roughnessFactor-=faceMask*(.066+.103*nose+.025*cheek+.04*forehead+.145*lip);
+                    roughnessFactor-=faceMask*(.080+.122*nose+.081*bridge+.028*cheek+.070*forehead+.17*lip);
                     if(closeDetail>0.){
-                        float grain=residentGrain(floor(coord*1.54));
-                        diffuseColor.rgb*=1.+grain*.046*closeDetail*faceMask;
-                        roughnessFactor+=grain*.066*closeDetail*faceMask;
+                        // Anchor grain in the atlas so it follows the expression.
+                        // Smooth at cell edges and fade before the cells alias.
+                        vec2 cell=coord*.74;
+                        float detail=residentGrain(floor(cell))*softSpot(fract(cell)-.5,vec2(.50));
+                        float fine=detail*closeDetail*faceMask;
+                        diffuseColor.rgb*=1.+fine*vec3(.081,.105,.108);
+                        roughnessFactor+=fine*.135;
                     }
                 }
             }else if(hairSurface)roughnessFactor=hairRoughness;
@@ -562,17 +583,21 @@ function lightResidentFace(scene){
                 // wardrobe fabrics have their own materials and UV layout.
                 diffuseColor.rgb*=1.+.083*closeDetail*residentGrain(floor(coord*.82));
             }
-        `).replace('#include <opaque_fragment>',`
+        `).replace('#include <lights_fragment_begin>',lights).replace('#include <opaque_fragment>',`
             if(skinSurface){
                 float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
-                outgoingLight+=diffuseColor.rgb*vec3(.102,.078,.077)*(.55+rim*rim);
-                // Broad sky fill on the upper planes, also on darker skin.
-                outgoingLight+=vec3(.013,.016,.021)*(.36+.64*faceMask)*max(0.,normal.y+.32);
+                // Bounce follows the irradiance and selected complexion, including
+                // in deep shadow. A black room must not light up the face.
+                float pigment=dot(diffuseColor.rgb,vec3(.30,.55,.15));
+                float bounce=1.-smoothstep(.045,.27,pigment);
+                outgoingLight+=reflectedLight.indirectDiffuse*(vec3(.20,.155,.144)+
+                    bounce*vec3(.36,.42,.46)+
+                    vec3(.18,.084,.053)*rim*rim);
                 // Roll off highlights without pushing warm skin towards yellow.
                 vec3 bright=max(outgoingLight-.54,vec3(0.));
                 vec3 roll=bright*bright/(bright+.50);
                 float high=max(bright.r,max(bright.g,bright.b));
-                outgoingLight-=mix(roll,outgoingLight*(high*high/((high+.50)*(high+.54))),.42);
+                outgoingLight-=mix(roll,outgoingLight*(high*high/((high+.50)*(high+.54))),.68);
                 if(browShade>.5){
                     float x=facePx.x;
                     float arc=840.6+.009*(x-35.)*(x-35.);
@@ -607,7 +632,8 @@ function lightResidentFace(scene){
                 vec3 fibers=tint*(.59+.78*smoothstep(-.25,.73,q.y)+radial*.54*closeDetail);
                 vec3 pupil=vec3(.006,.004,.004)+tint*.043;
                 vec3 eye=mix(pupil,fibers,pigment);
-                vec3 white=outgoingLight*vec3(.75,.72,.68)*(1.-.34*smoothstep(.86,1.8,r));
+                vec3 white=outgoingLight*vec3(.81,.82,.85)*(1.-.25*smoothstep(.86,1.8,r));
+                white=mix(white,vec3(dot(white,vec3(.30,.55,.15))),.42);
                 outgoingLight=mix(white,eye*(.24+.79*lightness),iris)*(1.-.49*shadow);
                 vec3 viewDir=normalize(vViewPosition);
                 float glint=clamp(dot(normal,normalize(viewDir+vec3(-.28,.18,.94))),0.,1.);

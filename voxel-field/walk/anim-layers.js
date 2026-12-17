@@ -40,7 +40,7 @@ const AnimLayers=(()=>{
     }
     // У взрослых нет суставов глаз и волос. Находим те же детали атласа,
     // что и при обработке поверхности лица, после подгонки внешности.
-    function softParts(scene,expression){
+    function softParts(scene,expression,isAsleep){
         let eyes,skin,lash,hair,skirt;
         scene.traverse(m=>{
             if(!m.isSkinnedMesh||!m.visible)return;
@@ -97,10 +97,15 @@ const AnimLayers=(()=>{
             const back=shape(m,'BreezeZ',(a,i,x,y)=>a.setZ(i,max*smooth(top-y,0,span)));
             if(across&&back)loose.push({across,back,hair:m===hair});
         }
-        let until=rnd(2.2,5.6);
-        return (dt,x,y,quality,wear,side,back,hairSide=side)=>{
+        let until=rnd(2.2,5.6),quiet=0;
+        return (dt,x,y,quality,wear,side,back,hairSide=side,redirect=false)=>{
+            if(isAsleep()){
+                quiet=0;
+                until=Math.max(1.25,until);
+            }else if(redirect&&quiet>.9&&until>0)until=0;
             until-=dt;
-            const age=-until,blink=smooth(age,0,.078)*(1-smooth(age,.101,.246));
+            const age=-until,blink=Emotions.blinkWeight(age,dt);
+            quiet=age>=0?0:quiet+dt;
             if(age>.246)until=rnd(2.6,5.8);
             // Верхнее веко следует за зрачком при взгляде вниз.
             const lidDrop=blink+(1-blink)*.105*smooth(-y,0,.115);
@@ -122,7 +127,7 @@ const AnimLayers=(()=>{
         for(const n of ['curll','curlr','skirt','veil','eyel','eyer','upperarmr','lowerarmr','handr']){
             if(joints[n])names.push(n);
         }
-        const parts=joints.eyel?null:softParts(scene,expression);
+        const parts=joints.eyel?null:softParts(scene,expression,()=>sleeping);
         // Вес закрытия век накладываем после штатного моргания. Для Элины
         // сохраняем веса GLB, иначе миксер примет сон за часть следующего клипа.
         const lids=[];
@@ -170,6 +175,7 @@ const AnimLayers=(()=>{
         const inverseScene=new THREE.Quaternion();
         const bones=names.map(n=>joints[n]),saved=bones.map(b=>b.quaternion.clone());
         let t=Math.random()*20,target=null,lookYaw=0,lookPitch=0,leadYaw=0,leadPitch=0;
+        let fixation=0,previousAim=0;
         let glance=null,nextGlance=rnd(2,6),emote=null,mood=0;
         let moodGoal=0;
         const frame=new THREE.Quaternion();
@@ -255,7 +261,7 @@ const AnimLayers=(()=>{
             }
             r.lastSpeed=r.speed;
         }
-        function follow(dt,detail,calm,x,y){
+        function follow(dt,detail,calm,x,y,redirect=false){
             if(!detail){
                 if(parts)parts(dt,0,0,false,0,0,0);
                 heading=undefined;gust=side=back=trail=lock=0;return;
@@ -285,8 +291,9 @@ const AnimLayers=(()=>{
             eyeX=damp(eyeX,clamp(x-lookYaw,-.16,.16)*calm,19,dt);
             eyeY=damp(eyeY,clamp(y-lookPitch,-.105,.105)*calm,19,dt);
             const u=clamp(eyeX+focusX,-.16,.16),v=clamp(eyeY+focusY,-.13,.105);
-            if(parts)parts(dt,u,v,detail,wear,side,back,hairSide);
+            if(parts)parts(dt,u,v,detail,wear,side,back,hairSide,redirect);
             if(joints.eyel){
+                if(redirect)expression?.requestBlink?.();
                 for(const eye of [joints.eyel,joints.eyer]){
                     turn(eye,AY,u);turn(eye,AX,-v);
                 }
@@ -414,6 +421,7 @@ const AnimLayers=(()=>{
                 if(attention<.02||!detail||sleep!==null){
                     for(const arm of arms){arm.depth=null;arm.drag=0;}
                     if(sleep!==null)eyeX=eyeY=0;
+                    fixation=0;
                     follow(dt,detail,0,0,0);
                     if(sleep!==null){
                         const close=smooth(sleep,.15,.87);
@@ -490,6 +498,14 @@ const AnimLayers=(()=>{
                         pitch=clamp(pitch,-25*D,30*D);
                     }
                 }
+                // A large switch between speakers after a sustained look can
+                // replace a spontaneous blink. Walking past a target, small
+                // gaze corrections and the first glance leave the eyes open.
+                const engaged=!road&&action==='idle'&&w>.9;
+                const jump=Math.abs(yaw-previousAim);
+                const redirect=engaged&&fixation>.7&&jump>80*D;
+                fixation=engaged?(jump>22*D?dt:fixation+dt):0;
+                previousAim=yaw;
                 if(w){
                     // После разговора не возобновляем прерванное оглядывание.
                     glance=null;nextGlance=Math.max(nextGlance,2);
@@ -517,7 +533,7 @@ const AnimLayers=(()=>{
                 lookPitch=y+(lookPitch-y+step*(leadPitch-y))*decay;
                 leadYaw=x+(leadYaw-x)*decay;
                 leadPitch=y+(leadPitch-y)*decay;
-                follow(dt,detail,attention,yaw,pitch);
+                follow(dt,detail,attention,yaw,pitch,redirect);
                 if(Math.abs(lookYaw)+Math.abs(lookPitch)>1e-5){
                     // Долю грудной клетки вычитаем из полного угла взгляда.
                     const torso=.15*calm*smooth(Math.abs(lookYaw),.13,.68);

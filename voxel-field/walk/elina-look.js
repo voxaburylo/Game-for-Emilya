@@ -6,10 +6,13 @@ const ElinaLook=(()=>{
     // Высота исходной модели с бантом в первой позе Idle, в метрах.
     // Смена одежды не меняет длину рук и ног, уровень глаз и точки хвата.
     const referenceHeight=1.19546;
+    // Цвет из палитры заменяет исходный тон, сохраняя локальные оттенки.
+    const green=.975,blue=1.093;
+    const skinTone=(r,b)=>['skin',`base*elinaColor.rgb/vec3(${r},${.558*green},${b*blue})`];
     const fields={
-        'Complexion':['skin','base*elinaColor.rgb/vec3(.936,.558,.35)'],
-        'Rumi legs':['skin','base*elinaColor.rgb/vec3(.956,.558,.347)'],
-        'Porcelain':['skin','base*elinaColor.rgb/vec3(.956,.558,.347)'],
+        'Complexion':skinTone(.936,.35),
+        'Rumi legs':skinTone(.956,.347),
+        'Porcelain':skinTone(.956,.347),
         'Honey silk':['hairColor','elinaColor.rgb*lum*3.1'],
         'Fine hair':['hairColor','elinaColor.rgb*lum*3.1'],
         'Blue hazel':['eyeColor','elinaColor.rgb*lum*7.8'],
@@ -17,6 +20,52 @@ const ElinaLook=(()=>{
         'Smocked satin':['cloth','elinaColor.rgb*lum*1.55'],
         'Sugar glass':['trim','elinaColor.rgb*lum*4.0']
     };
+    // Один раз в позе привязки. Оттенки остаются на тех же вершинах при
+    // улыбке и движении суставов, включая швы развёртки и сетевые копии.
+    const shadedSkin=new WeakSet();
+    function shadeSkin(mesh){
+        const {position:p,color}=mesh.geometry.attributes;
+        if(!color||shadedSkin.has(color))return;
+        const face=mesh.material.name==='Complexion',arms=mesh.material.name==='Porcelain';
+        const smooth=THREE.MathUtils.smoothstep;
+        const bell=(d,r)=>Math.exp(-((d/r)**2));
+        for(let i=0;i<p.count;i++){
+            const x=Math.abs(p.getX(i))*1000,y=p.getY(i)*1000,z=p.getZ(i)*1000;
+            let warm=0,light=1,cool=0;
+            if(face){
+                const front=smooth(z,32,70);
+                const cheek=front*bell(x-35,20)*bell(y-1020,15);
+                const ear=smooth(x,73,84)*bell(y-1028,34);
+                const nose=front*bell(x,13)*bell(y-1025,9);
+                const lips=front*bell(x,19)*bell(y-994,8);
+                warm=.5*cheek+.88*ear+.57*nose+.76*lips;
+                cool=front*(bell(x-31,20)*bell(y-1041,7)+.52*bell(y-974,15));
+                // Подчеркнуть переход от нижнего века к скуле и смягчить
+                // уже запечённую тень в глазнице. Под подбородком свет гаснет.
+                const socket=front*bell(x-28,22)*bell(y-1053,16);
+                const neck=bell(y-948,27)*(1-smooth(z,27,56));
+                light+=.15*socket+.045*cheek+.085*lips-.23*neck;
+            }else if(arms){
+                if(x<124)continue; // чулки заканчиваются на 118 мм, плечо начинается с 127 мм
+                const elbow=bell(y-704,39),wrist=bell(y-562,19);
+                // Плоскость ладони в позе привязки проходит через запястье.
+                const palm=(1-smooth(y,524,568))*(1-smooth(.78*(x-330)+.625*(y-560),-9,4));
+                warm=.54*elbow+.23*wrist+.21*(1-smooth(y,519,569))+.16*palm;
+                cool=bell(y-624,61);
+                light+=.125*palm-.065*elbow*(1-smooth(z,-15,15));
+            }else{
+                const knee=bell(y-303,39),shin=bell(y-211,72)*smooth(z,5,45);
+                warm=knee*(.36+.44*smooth(z,-10,42))+.32*bell(y-139,21);
+                cool=.85*shin;
+                light+=.046*shin-.12*knee*(1-smooth(z,-37,8))-.07*(1-smooth(x,15,53));
+            }
+            color.setXYZ(i,color.getX(i)*light*(1+.048*warm-.025*cool),
+                color.getY(i)*light*(green-.132*warm),
+                color.getZ(i)*light*(blue-.038*warm+.07*cool));
+        }
+        color.needsUpdate=true;
+        shadedSkin.add(color);
+    }
     function tint(mesh,field,expression){
         const m=mesh.material=mesh.material.clone();
         const color=new THREE.Vector4(1,1,1,0);
@@ -25,13 +74,46 @@ const ElinaLook=(()=>{
         if(arm&&mesh.morphTargetDictionary)return null;
         if(arm&&typeof shadeResidentHands==='function')shadeResidentHands(mesh);
         const iris=m.name==='Blue hazel';
-        if(field==='skin')m.roughness=.71;
+        if(field==='skin'){
+            shadeSkin(mesh);
+            m.roughness=arm ? .71 : .67;
+        }
         if(field==='hairColor')m.roughness=.72;
         const mask=iris?'(1.-smoothstep(.165,.193,length(vMapUv-.5)))*smoothstep(.065,.097,length(vMapUv-.5))':
-            arm?'step(.13,abs(elinaX))':field==='cloth'?'(1.-.76*smoothstep(.64,.92,lum))':'1.';
-        m.customProgramCacheKey=()=>'elina-v3-'+m.name;
+            arm?'step(.124,abs(elinaX))':field==='cloth'?'(1.-.76*smoothstep(.64,.92,lum))':'1.';
+        m.customProgramCacheKey=()=>'elina-v4-'+m.name;
         m.onBeforeCompile=sh=>{
             sh.uniforms.elinaColor={value:color};
+            if(m.name==='Complexion'){
+                // Лоб, переносица и нижняя губа отражают свет чуть уже,
+                // чем щёки. Маска следует координатам исходного портрета.
+                sh.fragmentShader=sh.fragmentShader.replace('#include <roughnessmap_fragment>',`
+                    #include <roughnessmap_fragment>
+                    vec2 p=vec2(abs(vMapUv.x-.5),vMapUv.y);
+                    float bridge=(1.-smoothstep(.024,.165,p.x))*(1.-smoothstep(.5,.62,p.y));
+                    vec2 lip=(p-vec2(0.,.704))*vec2(8.4,22.);
+                    float lipMask=max(0.,1.-dot(lip,lip));
+                    roughnessFactor-=.095*bridge+.155*lipMask;
+                    // На тёмных тонах сохраняем более светлую середину губы.
+                    float depth=elinaColor.a*(1.-smoothstep(.08,.62,elinaColor.r));
+                    diffuseColor.rgb*=1.+vec3(.28,.24,.49)*lipMask*depth;
+                `);
+            }
+            if(field==='skin'){
+                // Мягкий переход в тень берёт цвет только из рассеянного
+                // света сцены. В темноте он гаснет вместе с освещением.
+                sh.fragmentShader=sh.fragmentShader.replace('#include <opaque_fragment>',`
+                    float skinLight=dot(reflectedLight.directDiffuse,vec3(.30,.59,.11))
+                        /max(.01,dot(diffuseColor.rgb,vec3(.30,.59,.11)));
+                    float wrap=(1.-smoothstep(0.,.48,skinLight))*${mask};
+                    // Match the adult palette's indirect bounce at the lower
+                    // end of the editor scale, retaining the baked occlusion.
+                    float darkTone=elinaColor.a*(1.-smoothstep(.045,.27,dot(elinaColor.rgb,vec3(.30,.55,.15))));
+                    outgoingLight+=reflectedLight.indirectDiffuse*(vec3(.28,.175,.125)*wrap+
+                        vec3(.55,.54,.50)*darkTone*${mask});
+                    #include <opaque_fragment>
+                `);
+            }
             // One soft catchlight in each cornea, anchored to the eye normal.
             // Leave the underlying atlas and custom eye colour untouched.
             if(iris)sh.fragmentShader=sh.fragmentShader.replace('#include <opaque_fragment>',`
@@ -56,7 +138,7 @@ const ElinaLook=(()=>{
                     vec3 roll=highlight*highlight/(highlight+.46);
                     float high=max(highlight.r,max(highlight.g,highlight.b));
                     vec3 tone=mix(roll,outgoingLight*(high*high/((high+.46)*(high+knee))),.48);
-                    outgoingLight-=tone*${arm?'step(.13,abs(elinaX))':'1.'};
+                    outgoingLight-=tone*${arm?mask:'1.'};
                     #include <opaque_fragment>
                 `);
             }
@@ -261,7 +343,7 @@ const ElinaLook=(()=>{
             mesh.material.metalness=0;
             mesh.material.roughness=.54;
         }
-        const motion=Emotions.create({riseTime:.225,part:.99,lids:.2,pause:1.17});
+        const motion=Emotions.create({riseTime:.225,part:.99,lids:.2,pause:1.17,laughPeriod:.31});
         let quiet=0,nextBlink=3.87,phase=0;
         function update(dt){
             const v=motion.update(dt);
@@ -276,8 +358,8 @@ const ElinaLook=(()=>{
             // коротким морганием, не меняя движения век из самого клипа.
             quiet=blinking||v.winkL>0||v.winkR>0?0:quiet+dt;
             const t=quiet-nextBlink;
-            const blink=THREE.MathUtils.smoothstep(t,0,.074)*(1-THREE.MathUtils.smoothstep(t,.095,.226));
-            if(t>=.226){
+            const blink=Emotions.blinkWeight(t,dt);
+            if(t>=.246){
                 quiet=0;
                 // Детерминированное чередование пауз без общего таймера
                 // и без расхода случайных чисел игрового мира.
@@ -327,7 +409,15 @@ const ElinaLook=(()=>{
                 if(e.mesh.geometry!==e.full)e.full.dispose();
             }
         }
-        return {apply,set,react,preview,update,dispose,relax:motion.relax};
+        // Let the next mixer update decide whether a clip already closes
+        // the eyes. A recent wink or authored blink takes priority.
+        function requestBlink(){
+            if(quiet>.9&&quiet<nextBlink)quiet=nextBlink;
+        }
+        // Do not queue a spontaneous blink while sleeping. Otherwise it can
+        // land just as the upper lids are lifting during wake-up.
+        function relax(){quiet=0;motion.relax();}
+        return {apply,set,react,preview,update,dispose,requestBlink,relax};
     }
     return {attach,referenceHeight};
 })();

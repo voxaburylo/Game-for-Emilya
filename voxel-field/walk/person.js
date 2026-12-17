@@ -170,9 +170,9 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         // Перенос форм тела на надетую одежду: каждая вершина берёт смещение ближайшей вершины тела.
         function transfer(mesh){
             const g=mesh.geometry=mesh.geometry.clone(),p=g.attributes.position,n=p.count;
-            // На базе Алёны край сменной кожи плеча отстоит от руки на 3–9 мм.
-            // На обеих сторонах стыка совпадают координаты атласа. Переносим
-            // также веса и формы, чтобы шов не открывался при смене позы.
+            // У Алёны от руки и ключицы до края сменной кожи бывает до 9 мм.
+            // На обеих сторонах стыка совпадают координаты атласа, в том
+            // числе на внутреннем крае плеча. Переносим также веса и формы.
             const join=id==='resident'&&mesh.name==='worn-skinTop';
             const body=skin.geometry.attributes;
             if(join)g.setAttribute('color',new THREE.BufferAttribute(new Uint8Array(n*3).fill(255),3,true));
@@ -189,7 +189,7 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
                         const s=grid.get(personCellKey(cx+a,cy+b,cz+c));if(!s)continue;
                         for(const k of s){
                             const P=pts[k],d=(P[2]-x)**2+(P[3]-y)**2+(P[4]-z)**2;
-                            if(join&&Math.abs(x)>.15&&d<.01**2&&meshes[P[0]]===skin&&
+                            if(join&&d<.01**2&&meshes[P[0]]===skin&&
                                 Math.abs(suv.getX(P[1])-g.attributes.uv.getX(i))<.02/2048&&
                                 Math.abs(suv.getY(P[1])-g.attributes.uv.getY(i))<.02/2048){
                                 for(const key of ['position','normal','skinIndex','skinWeight'])g.attributes[key].copyAt(i,body[key],P[1]);
@@ -456,15 +456,37 @@ bool covers(vec3 p,vec4 g){
                     const top=[...acc.entries()].sort((a,b)=>b[1]-a[1]).slice(0,4),tot=top.reduce((s,e)=>s+e[1],0)||1;
                     top.forEach((e,q)=>{SI[i*4+q]=e[0];SW[i*4+q]=e[1]/tot;});
                 }
-                // У открытого платья бретели пересекали плечи. Даём ткани
-                // 4 мм припуска до разделения вершин по UV, сохраняя швы.
-                if(slug==='toigo_halter_dress_knee_length'){
+                // Даём ткани 4 мм припуска до разделения вершин по UV.
+                // На бретелях оставляем запас на подъём руки при плавании.
+                const halter=slug==='toigo_halter_dress_knee_length';
+                if(halter){
                     const shell=new THREE.BufferGeometry();
                     shell.setAttribute('position',new THREE.BufferAttribute(P,3));
                     shell.setIndex(new THREE.BufferAttribute(tris.map(v=>rv[v]),1));
                     shell.computeVertexNormals();
                     const normal=shell.attributes.normal.array;
-                    for(let i=0;i<P.length;i++)P[i]+=.004*normal[i];
+                    for(let i=0;i<P.length;i+=3){
+                        const strap=THREE.MathUtils.smoothstep(P[i+1],joints.uSh.y-.08,joints.uSh.y+.025);
+                        const offset=.004+.012*strap*THREE.MathUtils.smoothstep(Math.abs(P[i]),.045,.09);
+                        for(let k=i;k<i+3;k++)P[k]+=offset*normal[k];
+                        // Бретель опирается на ключицу. Если вращать её вместе
+                        // с рукой, при гребке она уходит внутрь плеча. Переносим
+                        // часть веса на том же плече без новых связей с костями.
+                        const lift=THREE.MathUtils.smoothstep(P[i+1],joints.uSh.y-.007,joints.uSh.y+.098);
+                        if(lift===0)continue;
+                        const side=P[i]>0?'l':'r';
+                        let arm=-1,clavicle=-1;
+                        for(let j=i/3*4;j<i/3*4+4;j++){
+                            const name=sk.bones[SI[j]].name;
+                            if(name==='upperarm'+side)arm=j;
+                            if(name==='shoulder'+side)clavicle=j;
+                        }
+                        if(arm>=0&&clavicle>=0){
+                            const shift=SW[arm]*.56*lift*THREE.MathUtils.smoothstep(Math.abs(P[i]),.03,.068);
+                            SW[arm]-=shift;
+                            SW[clavicle]+=shift;
+                        }
+                    }
                 }
                 // разворачиваем по вершинам с разной развёрткой
                 const nr=J.nr,g=new THREE.BufferGeometry(),pos=new Float32Array(nr*3),si=new Uint16Array(nr*4),sw=new Float32Array(nr*4),mt=M.map(()=>new Float32Array(nr*3));
@@ -495,9 +517,12 @@ bool covers(vec3 p,vec4 g){
                   return (e2x*qx+e2y*qy+e2z*qz)*inv;};
                  for(const m of hide.keys()){const q=m.geometry.attributes.position,nn=m.geometry.attributes.normal,h=hide.get(m);
                   for(let i=0;i<q.count;i++){if(h[i])continue;const x=q.getX(i),y=q.getY(i),z=q.getZ(i),nx=nn.getX(i),ny=nn.getY(i),nz=nn.getZ(i);
+                   // У выреза платья луч из открытой ключицы может зацепить
+                   // край бретели. Здесь прячем только кожу вплотную к ткани.
+                   const reach=halter&&y>joints.uSh.y-.05&&Math.abs(x)<.08&&z>0 ? .01 : .07;
                    const seen=new Set();let ok=false;
                    for(let s2=-1;s2<=1&&!ok;s2+=2)for(let st=0;st<=2&&!ok;st++){const px=x+nx*s2*st*.03,py=y+ny*s2*st*.03,pz=z+nz*s2*st*.03,l=tg.get(personCellKey(Math.floor(px/cell),Math.floor(py/cell),Math.floor(pz/cell)));if(!l)continue;
-                    for(const t of l){if(seen.has(t))continue;seen.add(t);const d=hit(x,y,z,nx,ny,nz,t);if(d>-.03&&d<.07){ok=true;break;}}}
+                    for(const t of l){if(seen.has(t))continue;seen.add(t);const d=hit(x,y,z,nx,ny,nz,t);if(d>-.03&&d<reach){ok=true;break;}}}
                    if(ok)h[i]=1;}}}
             }
             for(const [m,h] of hide)m.geometry.setAttribute('aHide',new THREE.BufferAttribute(h,1));
