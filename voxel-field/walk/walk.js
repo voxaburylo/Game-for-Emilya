@@ -881,10 +881,11 @@ async function play() {
         if(lost||gl.isContextLost())return;
         readHost();
         graphics.resize();
-        camera.aspect = host.clientWidth / Math.max(1,host.clientHeight);
+        if(!hostSize.w||!hostSize.h)return;
+        camera.aspect = hostSize.w/hostSize.h;
         camera.updateProjectionMatrix();
     }
-    resize(); window.addEventListener('resize',android?tabletResize(host,resize):resize);
+    resize(); window.addEventListener('resize',mobile?tabletResize(host,resize):resize);
     scene.add(new THREE.HemisphereLight(0xd8eeff,0x9d956c,1.22));
     const sun = new THREE.DirectionalLight(0xffe5af,1.85);
     sun.position.set(-40,70,22); scene.add(sun); scene.add(sun.target);

@@ -290,3 +290,124 @@ test('Планшет пережидает серию изменений высо
     host.clientHeight=0;resize();assert.equal(count,3);
     host.clientHeight=1024;resize();assert.equal(count,4);
 });
+
+test('Auto отличает две задержки подгрузки подряд от постоянно тяжёлых кадров',()=>{
+    for(const [w,h,dpr,mobile] of [[390,844,2,true],[393,852,3,true],[1024,768,2,true],[1920,1080,1,false]]){
+        const q=renderQuality(dpr,mobile,capable);
+        q.configure('auto',w,h);
+        const initial=q.ratio;
+        feed(q,30,3);
+        for(let i=0;i<900;i++)q.sample(i%36<2?.24:1/30);
+        assert.equal(q.ratio,initial,'лишнее снижение на '+w);
+        for(let i=0;i<100;i++)q.sample(i%4<2?.24:1/30);
+        assert.ok(q.ratio<initial,'реальная перегрузка на '+w);
+    }
+});
+
+test('После длительной нагрузки при 30 Гц Auto возвращает исходный буфер планшета, телефона 2× и ПК',()=>{
+    for(const [w,h,dpr,mobile,enhanced] of [[390,844,2,true,true],[1024,768,1.5,true,true],
+        [1024,768,2,true,false],[820,1180,2,true,true],[1920,1080,1,false,true],[3840,2160,1,false,true]]){
+        const q=renderQuality(dpr,mobile,{maxSide:8192,enhanced});
+        q.configure('auto',w,h);
+        const initial=buffer(q,w,h);
+        feed(q,12,22);
+        assert.ok(buffer(q,w,h)[0]<initial[0]);
+        for(let i=1;i<=1800;i++)q.sample(i%120===0?.1:1/30);
+        assert.deepEqual(buffer(q,w,h),initial);
+    }
+});
+
+test('При 30 Гц неудачное повышение на планшете, в том числе короткий последний шаг, отменяется ровно один раз',()=>{
+    for(const hz of [12,21]){
+        const q=renderQuality(2,true,capable);
+        q.configure('auto',1024,768);
+        const initial=q.ratio;
+        feed(q,12,22);
+        let stable=q.ratio;
+        for(let i=0;i<1800&&q.ratio<initial;i++){
+            stable=q.ratio;q.sample(1/30);
+        }
+        assert.equal(q.ratio,initial);
+        feed(q,hz,4);
+        assert.equal(q.ratio,stable);
+        feed(q,30,60);
+        assert.equal(q.ratio,stable);
+        feed(q,60,30);
+        assert.equal(q.ratio,initial);
+    }
+});
+
+test('Скрытый холст не превращается в 1×1 и не сбрасывает резкость при возврате',()=>{
+    const gl={MAX_RENDERBUFFER_SIZE:1,MAX_VIEWPORT_DIMS:2,getParameter:key=>key===1?8192:[8192,8192]};
+    const host={clientWidth:390,clientHeight:844},sizes=[];
+    const {sceneResolution}=load({window:{devicePixelRatio:2},navigator:{}});
+    const renderer={getContext:()=>gl,capabilities:{isWebGL2:true,maxTextureSize:8192},
+        getPixelRatio:()=>sizes.at(-1)?.[2],setDrawingBufferSize:(...args)=>sizes.push(args)};
+    const scene=sceneResolution(renderer,host,true,'auto');
+    host.clientHeight=0;
+    scene.resize();
+    for(let i=0;i<160;i++)scene.pace(.1);
+    host.clientHeight=844;
+    scene.resize();
+    assert.deepEqual(sizes,[[390,844,1.75]]);
+});
+
+test('Телефон 3× после стабильной игры возвращает проверенную чёткость и при 30 Гц',()=>{
+    const q=renderQuality(3,true,capable);
+    q.configure('auto',393,852);
+    const initial=q.ratio;
+    feed(q,30,10);feed(q,12,22);
+    assert.equal(q.ratio,1.25);
+    feed(q,30,60);
+    assert.equal(q.ratio,initial);
+});
+
+test('Отложенная подстройка не меняет размер после закрытия рыбалки',()=>{
+    let task=null;
+    const env=load({window:{devicePixelRatio:2},setTimeout:fn=>(task=fn,2),clearTimeout:()=>{task=null;}});
+    const host={clientWidth:390,clientHeight:800};
+    const resize=env.tabletResize(host,()=>assert.fail('Закрытая сцена получила resize'));
+    host.clientHeight=830;resize();
+    assert.ok(task);
+    resize.cancel();
+    assert.equal(task,null);
+});
+
+test('Фиксированная чёткость редактора и карьера меняет буфер один раз за серию, учитывает DPR и предел GPU',()=>{
+    let timer=null;
+    const window={devicePixelRatio:2};
+    const {fixedSceneResize}=load({window,navigator:{userAgent:'iPhone'},setTimeout:f=>(timer=f,1),clearTimeout:()=>timer=null});
+    const host={clientWidth:390,clientHeight:800},updates=[];
+    const renderer={capabilities:{maxTextureSize:4096},getContext:()=>({
+        MAX_RENDERBUFFER_SIZE:1,MAX_VIEWPORT_DIMS:2,getParameter:key=>key===1?4096:[2048,4096]}),
+        setDrawingBufferSize:(w,h,r)=>updates.push([w,h,r])};
+    const camera={updateProjectionMatrix(){}};
+    const resize=fixedSceneResize(renderer,camera,host,2100000);
+    assert.deepEqual(updates,[[390,800,2]]);
+    for(let i=0;i<18;i++){host.clientHeight++;resize();}
+    assert.equal(updates.length,1);timer();
+    assert.deepEqual(updates[1],[390,818,2]);
+    resize();timer();assert.equal(updates.length,2);
+    host.clientWidth=1280;host.clientHeight=720;resize();
+    assert.equal(updates.length,3);
+    assert.ok(Math.abs(updates.at(-1)[2]**2*1280*720-2100000)<.001);
+    assert.equal(camera.aspect,1280/720);
+    window.devicePixelRatio=1;resize();assert.deepEqual(updates.at(-1),[1280,720,1]);
+    window.devicePixelRatio=2;host.clientWidth=1500;
+    fixedSceneResize(renderer,camera,host);
+    assert.equal(updates.at(-1)[2]*1500,2048);
+});
+
+test('Если панель браузера исчезла во время пробы, откат не превышает новый лимит пикселей',()=>{
+    const q=renderQuality(2,true,capable);
+    q.configure('auto',1024,768);
+    const initial=q.ratio;
+    feed(q,12,22);
+    for(let i=0;i<1800&&q.ratio<initial;i++)q.sample(1/30);
+    assert.equal(q.ratio,initial);
+    q.configure('auto',1024,896);
+    const limit=q.ratio;
+    feed(q,21,4);
+    assert.ok(q.ratio<=limit);
+    assert.ok(q.ratio**2*1024*896<=1650000.01);
+});

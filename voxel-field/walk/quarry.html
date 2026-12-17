@@ -5,7 +5,7 @@
 <style>
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;overflow:hidden;background:#b3cccd;color:#17372d;font:600 15px/1.4 system-ui;user-select:none;-webkit-user-select:none;touch-action:none}
-canvas{display:block}button{cursor:pointer;touch-action:manipulation;color:inherit;border:0;background:#fffdf4;font:inherit}
+html,body{height:100%}body>canvas{width:100%;height:100%}canvas{display:block}button{cursor:pointer;touch-action:manipulation;color:inherit;border:0;background:#fffdf4;font:inherit}
 [hidden]{display:none!important}
 #shift{position:fixed;top:max(10px,env(safe-area-inset-top));left:max(12px,env(safe-area-inset-left));right:max(12px,env(safe-area-inset-right));display:flex;justify-content:space-between;align-items:flex-start;gap:8px;z-index:10;pointer-events:none}
 #shift button{pointer-events:auto;padding:9px 14px;min-height:48px;border-radius:16px;box-shadow:0 3px 15px #1e32262e}
@@ -98,11 +98,12 @@ body.hauling>*:not(canvas,#haul-view,script){display:none!important}
 </section>
 <dialog id="perf-dialog" aria-labelledby="perf-title"></dialog>
 <script src="diagnostics.js?v=auto46"></script>
+<script src="render-quality.js?v=adapt37-android26-adapt47"></script>
 <script src="three.min.js"></script><script src="gltf-loader.js"></script>
 <script>const clamp=(n,a,b)=>Math.max(a,Math.min(b,n));</script>
 <script src="river.js"></script><script src="collision.js"></script><script src="turned-soil.js"></script>
 <script src="earth.js?v=jobs35-mud2-pit1"></script><script src="tyre-tracks.js?v=mud28-slopes34-rut38-stable1-mud2"></script>
 <script src="blade.js?v=jobs35"></script><script src="tipper.js"></script><script src="haul.js"></script><script src="soil-trailer.js"></script>
 <script src="backhoe-rig.js"></script><script src="backhoe.js"></script><script src="backhoe-controls.js"></script><script src="tractor.js?v=jobs35-living1-mud2"></script>
-<script src="quarry-jobs.js?v=38"></script><script src="quarry-business.js?v=1"></script><script src="quarry-tools.js?v=1"></script><script src="quarry-shift.js?v=1"></script><script src="quarry-works.js?v=38"></script><script src="quarry-route.js?v=auto46"></script><script src="quarry-yard.js?v=auto46"></script>
+<script src="quarry-jobs.js?v=38"></script><script src="quarry-business.js?v=1"></script><script src="quarry-tools.js?v=1"></script><script src="quarry-shift.js?v=1"></script><script src="quarry-works.js?v=38"></script><script src="quarry-route.js?v=auto46"></script><script src="quarry-yard.js?v=auto46-adapt47"></script>
 </body></html>

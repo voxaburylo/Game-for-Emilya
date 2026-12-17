@@ -18,7 +18,7 @@ function mobileGraphics(){
 // canvas fluid but allocate the final GL buffers once the height settles.
 function tabletResize(host,resize){
     let width=host.clientWidth,height=host.clientHeight,dpr=window.devicePixelRatio,timer;
-    return function(){
+    function schedule(){
         clearTimeout(timer);
         const w=host.clientWidth,h=host.clientHeight;
         const settle=w===width&&dpr===window.devicePixelRatio&&
@@ -27,7 +27,9 @@ function tabletResize(host,resize){
         if(!w||!h)return;
         if(settle)timer=setTimeout(resize,120);
         else resize();
-    };
+    }
+    schedule.cancel=()=>clearTimeout(timer);
+    return schedule;
 }
 
 function graphicsLimits(renderer){
@@ -40,14 +42,34 @@ function graphicsLimits(renderer){
     return {maxSide,enhanced};
 }
 
+// Scenes with fixed quality (editor and quarry) use the original density
+// and pixel budgets. In Three r160 setPixelRatio() already calls setSize(),
+// so setting both separately reallocates the old and then the new surface.
+function fixedSceneResize(renderer,camera,host,maxPixels=Infinity){
+    const {maxSide}=graphicsLimits(renderer);
+    let lastW,lastH,lastRatio;
+    function resize(){
+        const w=host.clientWidth,h=host.clientHeight;
+        if(!w||!h)return;
+        const ratio=Math.min(window.devicePixelRatio||1,2,Math.sqrt(maxPixels/(w*h)),maxSide/Math.max(w,h));
+        if(w===lastW&&h===lastH&&ratio===lastRatio)return;
+        renderer.setDrawingBufferSize(w,h,ratio);
+        lastW=w;lastH=h;lastRatio=ratio;
+        camera.aspect=w/h;
+        camera.updateProjectionMatrix();
+    }
+    resize();
+    return mobileGraphics()?tabletResize(host,resize):resize;
+}
+
 // All ratios refer to 3D pixels per CSS pixel. Actual canvas dimensions are
 // bounded by both axes of the GPU, panel density and a total pixel budget.
 function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
     let mode,scale=1,ceiling=1,floor=1,previousDpr,previousPixels,portrait;
-    let seconds,frames,fast,slow,overloaded,recovered,warmup,worst,minimum;
-    let restoreTo,trialFrom,stableLimit;
-    function clearWindow(){seconds=frames=worst=0;}
-    function reset(){clearWindow();fast=slow=overloaded=recovered=0;warmup=1.5;trialFrom=null;stableLimit=Infinity;}
+    let seconds,frames,fast,slow,overloaded,recovered,warmup,worst,second,minimum;
+    let restoreTo,trialFrom,stableLimit,trialAge,startup,proven=0,stable;
+    function clearWindow(){seconds=frames=worst=second=0;}
+    function reset(){clearWindow();fast=slow=overloaded=recovered=stable=0;warmup=1.5;trialFrom=null;stableLimit=Infinity;}
     function configure(value,width,height,pixelRatio=deviceRatio){
         const dpr=Math.max(.5,Number(pixelRatio)||1);
         const oldMode=mode;
@@ -82,9 +104,15 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
             floor=Math.min(ceiling*.85,phone&&enhanced&&dpr>=2?1.25:.9);
             initial=Math.min(ceiling,mobile?(enhanced?1.75:1.25):budget(3686400));
         }
-        // On older 2x phones the safety floor can be below one physical
-        // pixel per CSS pixel. A 30 Hz cap should not lock us there forever.
-        restoreTo=mode==='auto'&&!enhanced&&phone&&dpr>=2?Math.max(floor,Math.min(initial,1.25)):floor;
+        // On a 30 Hz display the fast path (>40 Hz) may never run. Probe
+        // back to the startup budget, not all the way to the maximum.
+        // Dense phones already have their own higher readability floor.
+        // A different viewport has a different workload. Keep the current
+        // scale through rotation, but qualify a higher target in the new view.
+        if(mode!==oldMode||previousDpr!==dpr||portrait!==(height>width)||
+            pixels>previousPixels*1.25||pixels<previousPixels*.8)proven=0;
+        startup=initial;
+        restoreTo=mode!=='auto'?floor:dense?Math.max(floor,Math.min(initial,proven)):initial;
         // Only sustained severe slowdown can cross the normal sharpness floor.
         minimum=mode==='auto'&&enhanced?Math.min(floor,dense?1.25:.9,budget(mobile?930000:2600000)):floor;
         if(mode!==oldMode||previousDpr!==dpr){
@@ -94,6 +122,8 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
             // A large jump to fullscreen must not multiply the old pixel workload.
             if(pixels>previousPixels*1.25)scale*=Math.sqrt(previousPixels/pixels);
             scale=Math.min(ceiling,Math.max(belowFloor?minimum:floor,scale));
+            // The viewport itself can remove the entire trial increment.
+            if(trialFrom!==null&&scale<=trialFrom)trialFrom=null;
             if(portrait!==(height>width)||pixels>previousPixels*1.25||pixels<previousPixels*.8)reset();
         }
         previousPixels=pixels;previousDpr=dpr;portrait=height>width;
@@ -103,12 +133,16 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
         if(mode==='high'||!Number.isFinite(dt)||dt<=0)return;
         if(warmup>0){warmup-=dt;return;}
         const elapsed=Math.min(dt,.5);
-        seconds+=elapsed;frames++;worst=Math.max(worst,elapsed);
+        seconds+=elapsed;frames++;
+        if(elapsed>=worst){second=worst;worst=elapsed;}
+        else if(elapsed>second)second=elapsed;
         if(seconds<1.5)return;
-        // Drop one hitch when detecting overload. Include it when checking
-        // headroom. A steady 30 Hz display should not oscillate between scales.
+        // Model load and upload can stall two adjacent frames. Trim at most
+        // two outliers for overload only, never when estimating headroom.
+        // In a sparse window those frames might be the normal workload.
+        const pair=mode==='auto'&&frames>=20&&second>=.1;
         const ultra=mode==='ultra';
-        const typical=(seconds-worst)/(frames-1);
+        const typical=pair?(seconds-worst-second)/(frames-2):(seconds-worst)/(frames-1);
         slow=typical>1/(ultra?32:26)?slow+1:0;
         overloaded=typical>1/18?overloaded+1:0;
         fast=seconds/frames<1/(ultra?50:40)?fast+1:0;
@@ -116,24 +150,35 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
         // normal sharpness cautiously, one step per six stable seconds.
         // One streaming hitch must not restart recovery every few seconds.
         // Keep a limit on total elapsed time too, including the worst frame.
+        const steady=typical<1/29&&seconds/frames<1/28;
+        stable=steady?stable+1:0;
+        // On dense phones only retry a higher 30 Hz target after it has
+        // actually held for several windows in this session.
+        if(mode==='auto'&&stable>=4&&scale>restoreTo){
+            proven=Math.max(proven,Math.min(startup,scale));
+            restoreTo=Math.min(startup,Math.max(restoreTo,proven));
+        }
         const target=Math.min(restoreTo,stableLimit);
-        recovered=scale<target&&typical<1/29&&seconds/frames<1/28?recovered+1:0;
+        recovered=scale<target&&steady?recovered+1:0;
         const step=Math.min(.125,ceiling*.09);
-        if(overloaded>=2&&minimum<floor){
+        if(slow>=2&&trialFrom!==null){
+            // The last increment may have been smaller than a full step.
+            // Roll back exactly, even when it triggered the emergency path.
+            scale=stableLimit=trialFrom;trialFrom=null;
+            overloaded=slow=0;
+        }else if(overloaded>=2&&minimum<floor){
             scale=Math.max(minimum,scale-2*step);
             overloaded=slow=0;
         }else if(slow>=2){
-            // A failed probe must not cause repeated resizes. Stay at the
-            // last stable scale until real headroom returns or a reset.
-            if(trialFrom!==null){stableLimit=trialFrom;trialFrom=null;}
             scale=Math.max(Math.min(scale,floor),scale-step);slow=0;
         }else if(fast>=3){
             stableLimit=Infinity;trialFrom=null;
             scale=Math.min(ceiling,scale+step);fast=1;
         }else if(recovered>=4){
-            if(target>floor)trialFrom=scale;
-            scale=Math.min(target,scale+step);recovered=0;
-        }
+            // Do not penalise later unrelated slowdowns after a stable trial.
+            if(scale>=floor){trialFrom=scale;trialAge=0;}
+            scale=Math.min(scale<floor?floor:target,scale+step);recovered=0;
+        }else if(trialFrom!==null&&!slow&&++trialAge>=2)trialFrom=null;
         clearWindow();
     }
     return {configure,sample,reset,get ratio(){return scale;},get mode(){return mode;}};
@@ -144,14 +189,21 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
 function sceneResolution(renderer,host,mobile,mode){
     const limits=graphicsLimits(renderer);
     const quality=renderQuality(window.devicePixelRatio,mobile,limits);
-    let width=0,height=0;
+    let width=0,height=0,suspended=false;
     function apply(resized=false){
         if(!resized&&renderer.getPixelRatio()===quality.ratio)return false;
         renderer.setDrawingBufferSize(width,height,quality.ratio);
         return true;
     }
     function resize(value=mode){
-        const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight);
+        const w=host.clientWidth,h=host.clientHeight;
+        if(!w||!h){
+            suspended=true;
+            // A menu may change the mode while its scene has no layout.
+            mode=value;
+            return false;
+        }
+        if(suspended){quality.reset();suspended=false;}
         const changed=w!==width||h!==height;
         width=w;height=h;
         mode=quality.configure(value,w,h,window.devicePixelRatio);
@@ -159,7 +211,7 @@ function sceneResolution(renderer,host,mobile,mode){
     }
     resize();
     return {resize,reset:quality.reset,get mode(){return mode;},ultra:limits.enhanced,
-        pace(dt){quality.sample(dt);return apply();}};
+        pace(dt){if(suspended)return false;quality.sample(dt);return apply();}};
 }
 
 // During the fishing zoom the world is still visible. Its resolution should
