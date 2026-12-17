@@ -1573,9 +1573,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             }
             carAssets.get(slot.model).then(source=>{
                 if(!source||built.get(entry.obj.userData.cityItem)!==entry)return;
-                const car=source.clone();
+                const car=source.clone();slot.mesh=car;
                 car.position.set(slot.x,ground(slot.x,slot.z)+P.areaKinds.asphalt.lift,slot.z);
-                car.rotation.y=slot.rot+(slot.offset>0?Math.PI:0);
+                car.rotation.y=slot.rot;
                 entry.obj.add(car);
                 entry.cars.push(slot);
                 obstacles.push(slot);
@@ -1633,6 +1633,12 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         }
         const slots=P.parking(o);
         if(slots.length)parkingDetail(g,o,slots);
+        slots.forEach((s,i)=>{
+            s.key=o.id+'-'+i;
+            s.rot+=s.offset>0?Math.PI:0;
+            const parked=earth.family?.cars?.[s.key];
+            if(parked)Object.assign(s,{x:parked.x,z:parked.z,rot:parked.rot});
+        });
         g.userData.cityItem=o.id;
         return {obj:g,slots:slots.filter(s=>s.occupied),cars:[]};
     }
@@ -1801,8 +1807,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         }
         for(const entry of built.values()){
             if(gltf&&entry.slots?.length&&!entry.requested){
-                const s=entry.slots[0];
-                if(showAll||Math.hypot(camera.position.x-s.x,camera.position.z-s.z)<(scene.fog?.far??100)+35){
+                const near=entry.slots.some(s=>Math.hypot(camera.position.x-s.x,camera.position.z-s.z)<(scene.fog?.far??100)+35);
+                if(showAll||near){
                     entry.requested=true;
                     showCars(entry);
                 }
@@ -2141,6 +2147,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
     }
     return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},pickVenue:venues.pick,floorAt:venues.floorAt,get venue(){return venues.active?.item;},root,lanes,update,roadSplash,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,preview,disposePreview:dispose,
         // While going in or out of a house, its own walls let the resident through the door.
+        get cars(){return obstacles.filter(o=>o.mesh&&o.model);},
         get obstacles(){const list=visit&&visit.step!=='approach'?obstacles.filter(o=>o.id!==visit.d.id):obstacles;return school?list.concat(school.obstacles):list;},
         set showAll(v){showAll=!!v;},get showAll(){return showAll;},
         get busy(){return !!visit;},get goal(){return goal;}};

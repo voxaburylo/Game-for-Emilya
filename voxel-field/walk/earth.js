@@ -2034,6 +2034,11 @@ function forestEarth(world,{district=false,job=null}={}){
                 [...projects.values()].some(q=>overlaps(p,q)))continue;
             projects.set(p.x0+','+p.z0,p);
         }
+        family.cars={};
+        for(const [id,c] of Object.entries(data?.family?.cars||{})){
+            if(/^urban-(west|east)-[0-3]$/.test(id)&&c&&[c.x,c.z,c.rot].every(Number.isFinite)&&
+                Math.max(Math.abs(c.x),Math.abs(c.z))<10000)family.cars[id]={x:c.x,z:c.z,rot:c.rot};
+        }
         for(const id of Object.keys(handTools))family.tools[id]=data?.family?.tools?.[id]===true;
         for(const p of data?.piles||[]){
             if(p&&Number.isInteger(p.x)&&Number.isInteger(p.z)&&Number.isFinite(p.yaw)&&

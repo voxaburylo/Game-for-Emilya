@@ -47,7 +47,9 @@ test('Each parked car matches a textured GLB at street scale and rests on the as
         const bytes=require('node:fs').readFileSync(__dirname+'/../walk/city/cars/'+slot.model+'.glb');
         const doc=JSON.parse(bytes.subarray(20,20+bytes.readUInt32LE(12)));
         assert.ok(doc.images.length>=2);
-        const parts=doc.meshes[0].primitives.map(m=>doc.accessors[m.attributes.POSITION]);
+        assert.equal(doc.nodes.filter(n=>n.name.startsWith("wheel")).length,4);
+        assert.ok(doc.nodes.some(n=>n.name.startsWith("door")));
+        const parts=doc.meshes.flatMap(mesh=>mesh.primitives).map(m=>doc.accessors[m.attributes.POSITION]);
         assert.ok(Math.abs(Math.min(...parts.map(a=>a.min[1])))<.001);
         for(const [axis,half] of [[0,slot.hw],[2,slot.hd]]){
             assert.ok(Math.abs(Math.max(...parts.map(a=>a.max[axis]))-half)<.01);
@@ -55,4 +57,30 @@ test('Each parked car matches a textured GLB at street scale and rests on the as
         }
     }
     assert.equal(models.size,3);
+});
+test('Acceleration, turn, braking, reverse and collision respond in vehicle coordinates',()=>{
+    const ctx={},vm=require('node:vm');
+    vm.runInNewContext(require('node:fs').readFileSync(__dirname+'/../walk/street-cars.js','utf8'),ctx);
+    for(const model of ['Hybrid','suv','hatchback']){
+        const c={model,x:0,z:0,v:0,rot:0,steer:0,slip:0,hd:2};
+        const drive=(gas,turn=0,free=true)=>ctx.carStep(c,.016,gas,turn,0,()=>free);
+        for(let i=0;i<125;i++)drive(1);
+        assert.ok(c.v>7&&c.z*(model==='suv'?-1:1)>6);
+        drive(1,1);assert.ok(c.rot<0&&c.slip>0);
+        drive(-1);assert.ok(c.brake);
+        const z=c.z;
+        drive(1,0,false);assert.equal(c.z,z);assert.equal(c.v,0);
+        drive(-1);assert.ok(c.v<0);
+    }
+});
+test('Car purchase and parking share the family save',()=>{
+    const {world,ctx}=load(),store=new Map();
+    ctx.localStorage={getItem:k=>store.get(k)??null,setItem:(k,v)=>store.set(k,v)};
+    for(const f of ['turned-soil','earth'])require('node:vm').runInContext(require('node:fs').readFileSync(__dirname+'/../walk/'+f+'.js','utf8'),ctx);
+    const earth=ctx.forestEarth(world),coins=earth.family.coins;
+    earth.family.cars={'urban-west-0':{x:110,z:24,rot:1}};
+    assert.ok(earth.pay(220));
+    const loaded=ctx.forestEarth(world).family;
+    assert.equal(loaded.coins,coins-220);
+    assert.equal(loaded.cars['urban-west-0'].z,24);
 });

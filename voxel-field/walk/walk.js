@@ -2154,7 +2154,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(garden.building&&!furniture.active&&!decor.active){look=null;return;}
         // На быстром свайпе последнее смещение может попасть только в pointerup.
         if(!freeCam&&(look.x!==e.clientX||look.y!==e.clientY))lookMove(e);
-        if(look.moved<7&&tractor.driving){look=null;return;}   // за рулём касания не ведут жителя
+        if(autos.active||look.moved<7&&tractor.driving){look=null;return;}   // за рулём касания не ведут жителя
         if(look.moved<7) {
             const r=canvas.getBoundingClientRect();
             ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
@@ -2301,12 +2301,15 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(city.busy||typeof cityPlan==='undefined')return;
         // Дома, фонтаны, доски, фонари, лавочки… — всё из списка города (его меняет режим разработчика).
         const inside=s=>{const m=Math.max(s.r||0,s.hw||0,s.hd||0)+3;return s.x+m>x0&&s.x-m<x1&&s.z+m>z0&&s.z-m<z1;};
-        for(const o of city.obstacles||[])if(inside(o))out.push(o);
+        for(const o of city.obstacles||[])if(!o.driven&&inside(o))out.push(o);
     });
     globalThis.walkCollision=collision;   // для проверки и для других частей игры
     // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
     const body=createBodyPhysics({floor,steps:()=>furniture.steps?.()||[]});
-    const leaving=()=>garden.building||tractor.driving||ride.riding||fishing.cast||freeCam;
+    const autos=createStreetCars(THREE,{city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit:field.limit,
+        blocked:()=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting,
+        reset(){target=null;stopInput();body.reset();acts.clearQueue();garden.cancel();}});
+    const leaving=()=>autos.active||garden.building||tractor.driving||ride.riding||fishing.cast||freeCam;
     function peopleShadow(body){
         const shadow=new THREE.Mesh(shadePlane,shadeMaterial),record={body,shadow};
         shadow.scale.set(1,1.2,1);
@@ -2335,6 +2338,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         // Physics caps its integration step. Measure rendering with the real interval.
         const frameTime=last?(now-last)/1000:0;
         const dt=clamp(frameTime,0,.15);last=now;elapsed+=dt;fieldWind.update(elapsed);
+        autos.update(dt);
         garageDoors.update(dt,resident.position,tractor,tractor.driving);
         if(typeof AnimLayers!=='undefined')AnimLayers.environment(graphics.mode,resident.position,fieldWind);
         if((input.active||keys.size)&&walkPanelOpen())stopInput();
@@ -2352,7 +2356,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         if(city.busy)target=city.goal;
         // За рулём ввод идёт от кнопок машины и клавиатуры. Скрытый джойстик ходьбы не участвует.
         const driving=tractor.driving;
-        if(driving){target=null;dx=dz=0;motionState.stop();if(ride.riding)ride.dismount();}
+        if(driving||autos.active){target=null;dx=dz=0;motionState.stop();if(ride.riding)ride.dismount();}
         if(ride.braking)target=null;
         if(ride.riding&&editing){target=null;dx=dz=0;motionState.stop();}
         let remaining=null;
@@ -2733,6 +2737,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         clearBank(camera.position,armFocus,focusHeight+1.4,dt,
             !freeCam&&!cast&&viewBlend<.001&&earth.hasQuarry&&field.home(fc.x,fc.z)&&earth.gradeOffset(fc.x,fc.z)<-1);
         camera.lookAt(armFocus.x+Math.sin(fishHeading)*ahead,focusHeight+(freeCam?.6:1.4)-viewBlend*.48,armFocus.z+Math.cos(fishHeading)*ahead);
+        autos.view();
         camera.updateMatrixWorld();
         // Resolve visibility once, using this frame's resident and camera.
         updateWallView(dt);
@@ -2753,7 +2758,7 @@ ${groundDetailShader.replace('grit*.62','grit*.30')}
         city.updateView(p,sun);
         crystal.position.set(p.x,p.y+person.height+.37+Math.sin(elapsed*2.2)*.045,p.z);
         const markerScale=residentMarkerScale(crystal.position,camera,person.height);
-        crystal.visible=markerScale>.01;
+        crystal.visible=!autos.active&&markerScale>.01;
         crystal.scale.setScalar(markerScale);
         crystal.rotation.y=elapsed*1.4;
         focusRing.visible=false;
