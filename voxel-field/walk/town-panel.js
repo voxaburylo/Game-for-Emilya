@@ -1,6 +1,6 @@
 'use strict';
 
-function townPanel({read,locate}){
+function townPanel({read,locate,notes}){
     const dialog=document.createElement('dialog');
     dialog.id='town-directory';dialog.setAttribute('aria-labelledby','town-heading');
     dialog.innerHTML=`<header><button type="button" aria-label="Назад" hidden>‹</button>
@@ -9,7 +9,7 @@ function townPanel({read,locate}){
     document.body.append(dialog);
     const entry=document.getElementById('town-open'),[back,close]=dialog.querySelectorAll('button');
     const heading=dialog.querySelector('h2'),clock=dialog.querySelector('small'),content=dialog.querySelector('section');
-    let selected=null,rows=[],timer;
+    let selected=null,rows=[],timer,schedule;
     const create=(tag,text,cls)=>{
         const el=document.createElement(tag);
         if(cls)el.className=cls;
@@ -26,6 +26,7 @@ function townPanel({read,locate}){
     function open(index=null){
         selected=index;
         const {town}=read();
+        schedule=town;
         content.replaceChildren();back.hidden=index===null;
         if(index===null){
             heading.textContent='Горожане';
@@ -40,7 +41,7 @@ function townPanel({read,locate}){
             const r=town[index],friend=town[r.friend];
             heading.textContent=r.name;
             const intro=create('div',null,'town-intro'),info=create('div');
-            info.append(create('b',r.job+' · '+r.trait),create('small',r.home),create('small',null,'town-money'));
+            info.append(create('b',r.job+' · '+r.trait),create('small',r.home),create('small',null,'town-money'),create('small',null,'town-you'));
             intro.append(portrait(r),info);
             const now=create('div',null,'town-now');
             now.append(create('b'),create('small'));
@@ -50,9 +51,13 @@ function townPanel({read,locate}){
             bond.append(portrait(friend),create('span'),create('i','›'));
             bond.onclick=()=>open(r.friend);
             content.append(intro,now,map,bond,create('h3','Распорядок дня'));
+            content.append(create('small','Время выхода → прибытие','town-key'));
             rows=r.agenda.map(a=>{
                 const row=create('div',null,'town-line');
-                row.append(create('time',TownLife.time(a.at)),create('span',a.action+(a.length?' · '+a.place:'')));
+                const arrival=TownLife.time(Math.ceil(a.arrive));
+                const when=create('time',TownLife.time(a.at));
+                if(a.length)when.append(create('small','→ '+arrival));
+                row.append(when,create('span',a.action+(a.length?' · '+a.place:'')));
                 if(a.amount)row.append(create('small','−'+Math.abs(a.amount)+' ₵'));
                 content.append(row);return row;
             });
@@ -64,6 +69,7 @@ function townPanel({read,locate}){
     }
     function refresh(){
         const {town,states,total}=read();
+        if(schedule!==town){open(selected);return;}
         clock.textContent='День '+(1+Math.floor(total/1440))+' · '+TownLife.time(total)+' · '+(TownLife.raining(total)?'Дождь':'Ясно');
         if(selected===null){
             rows.forEach((row,i)=>{const t=status(states[i]);if(row.textContent!==t)row.textContent=t;});
@@ -71,10 +77,17 @@ function townPanel({read,locate}){
         }
         const r=town[selected],s=states[selected];
         content.querySelector('.town-money').textContent=s.cash+' ₵  ·  '+(r.i===6?'Карманные':'За смену')+' +'+r.pay+' ₵';
+        const entry=notes.read(r.i);
+        const progress=entry.days===0?'Поговори при встрече':
+            entry.days===1?'Ещё два дня до дружбы':entry.days===2?'Ещё день до дружбы':
+            entry.days<7?'Дней общения '+entry.days+' из 7':'Рады тебе каждый день';
+        const you=content.querySelector('.town-you');
+        you.textContent=TownStories.level(entry.days)+' · '+progress;
         content.querySelector('.town-now b').textContent=status(s);
         const next=s.next||r.agenda[1];
-        content.querySelector('.town-now small').textContent=s.walk?
-            'Прибытие в '+TownLife.time(s.at.arrive):'Дальше в '+TownLife.time(next.at)+' · '+(next.length?next.place:next.action);
+        content.querySelector('.town-now small').textContent=s.waiting?'Дальше · '+s.at.place:s.walk?
+            'Прибытие в '+TownLife.time(Math.ceil(s.at.arrive))+' · '+s.at.action:
+            (!s.next?'Завтра в ':'Дальше в ')+TownLife.time(next.at)+' · '+next.action;
         content.querySelector('.town-bond span').textContent=town[r.friend].name+' · Дружба '+s.bond+'/100';
         rows.forEach((row,i)=>row.classList.toggle('current',s.at===r.agenda[i]));
     }

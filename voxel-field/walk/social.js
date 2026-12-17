@@ -399,6 +399,10 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
         back.hidden=page===0;face.hidden=page!==0;
         const main=primary(t);
         let list=page===0?[...main,'more']:['wave','praise','riddle','thanks'];
+        if(t.picture){
+            if(!page)list[2]='picture';
+            else list.push('cheer');
+        }
         let wanted=t.want;
         if(t.kid&&page){
             const all=t.choices().filter(k=>!main.includes(k));
@@ -418,15 +422,50 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
         choices.classList.toggle('three',tiles===3||tiles===6);
         choices.classList.toggle('two',tiles===2);
         for(const id of list){
+            if(id==='picture'){
+                tile('Рисунок','pencil',()=>picture(t),'picture');continue;
+            }
             if(id==='more'){
                 tile('Ещё',null,()=>navigate(1),'more').classList.toggle('wanted',wanted===id);continue;
             }
             const a=actions[id],[title,art]=a?[a.title,a.icon]:kids[id];
             const b=tile(title,art,()=>id==='games'?navigate(3):play(id),id);
+            if(t.picture&&id==='cheer')b.classList.add('extra-cheer');
             if(wanted===id)b.classList.add('wanted');
         }
         signature=[t.stage,t.sleeping,t.want].join();
         box.scrollTop=0;
+    }
+    // Ника и Света видят один рисунок. Пока идёт урок, можно предложить
+    // другой сюжет. После урока остаётся готовая работа.
+    function picture(t){
+        if(current()!==t){close();return;}
+        clear();page=4;
+        const art=t.picture(),canvas=document.createElement('canvas');
+        canvas.className='town-sketch';canvas.setAttribute('role','img');
+        canvas.setAttribute('aria-label',(art.subject==='cat'?'Котёнок':'Щенок')+(art.fountain?' у фонтана':' в сквере'));
+        TownArt.paint(canvas,art,4);
+        choices.replaceChildren(canvas);
+        back.hidden=false;face.hidden=true;
+        const subject=art.subject==='cat'?'котёнок':'щенок';
+        exchange('',art.done?'Рисунок Ники готов! '+(art.fountain?'У фонтана':'В сквере')+' гуляет '+subject+'.':
+            art.pick?'Хорошая идея! На рисунке будет '+subject+'.':
+            art.started?'Кого добавим на картину?':'Кого нарисуем на уроке? Вот эскиз.');
+        if(!art.done){
+            for(const [id,title] of [['cat','Котёнок'],['dog','Щенок']]){
+                const b=tile(title,id,()=>{
+                    if(current()!==t){close();return;}
+                    t.suggest(id);picture(t);
+                    const selected=choices.querySelector('[data-social='+id+']');
+                    (selected||back).focus({preventScroll:true});
+                },id);
+                b.classList.add('art-choice');
+                b.classList.toggle('wanted',art.pick===id);
+                b.setAttribute('aria-pressed',String(art.pick===id));
+            }
+        }
+        box.scrollTop=0;
+        back.focus({preventScroll:true});
     }
     function navigate(n){
         const t=current();if(!t){close();return;}
@@ -434,7 +473,11 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
         (n?back:choices.querySelector('[data-social=more]'))?.focus({preventScroll:true});
     }
     back.onclick=()=>{
-        if(page===2){exchange('','Ещё поиграем?');navigate(1);}
+        if(page===4){
+            const t=current();if(!t){close();return;}
+            navigate(0);exchange('',t.greeting());
+            choices.querySelector('[data-social=picture]')?.focus({preventScroll:true});
+        }else if(page===2){exchange('','Ещё поиграем?');navigate(1);}
         else navigate(page===3?1:0);
     };
     function start(t){
@@ -487,9 +530,10 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
         lock=performance.now()+900;
         clear();
         if(kind==='riddle'&&t===guest()){puzzle();return;}
-        const a=actions[kind],index=sequence.get(kind)||0;
+        const key=t.citizen?t.id+'-'+kind:kind;
+        const a=actions[kind],index=sequence.get(key)||0;
         const [line,answer]=a?a.lines[index]:['',''];
-        if(a)sequence.set(kind,(index+1)%a.lines.length);
+        if(a)sequence.set(key,(index+1)%a.lines.length);
         if(t.pid){
             exchange(line,'Отправляем…');
             remoteTimeout=setTimeout(()=>{theirs.textContent='Ответа пока нет.';},6000);
@@ -509,7 +553,7 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
             }else{
                 const gain=t.act(kind);
                 if(gain>0)reward();
-                if(t.citizen&&kind==='talk')reply=t.reply();
+                if(t.citizen&&kind==='talk')reply=t.reply(index);
                 else if(kind==='talk'&&index===0&&before>=75)reply='У меня отличное настроение! А у тебя?';
             }
             meter(t,t.joy()-before);

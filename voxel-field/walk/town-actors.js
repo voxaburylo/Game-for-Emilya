@@ -2,22 +2,33 @@
 
 // Вдали от героя остаются расписание и координаты. Загружаем модели
 // по одной, только когда игрок подходит к жителю.
-function createTownLife(THREE,{scene,city,player,mobile,shadow,map,makeProp}){
-    const now=TownLife.clock({getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v)});
-    const surface=(x,z)=>globalThis.fishingPiers?.deckAt(x,z)??city.surface(x,z);
+function createTownLife(THREE,{scene,city,collision,player,mobile,shadow,map,makeProp}){
+    const store={getItem:k=>localStorage.getItem(k),setItem:(k,v)=>localStorage.setItem(k,v)};
+    const now=TownLife.clock(store),notes=TownStories.notebook(store);
+    const journal=TownArt.journal(store);
+    let studio,apples;
+    const surface=(x,z)=>globalThis.fishingPiers?.deckAt(x,z)??city.floorAt(x,z)??city.surface(x,z);
     let revision=-1,town,states,total,loading=false,check=0,active=[],rod,rain;
-    const company=[],up=new THREE.Vector3(0,1,0),hand=new THREE.Vector3(),along=new THREE.Vector3(),pole=new THREE.Vector3();
+    const eye=new THREE.Vector3();
+    const company=[],doors=[],up=new THREE.Vector3(0,1,0),hand=new THREE.Vector3(),along=new THREE.Vector3(),pole=new THREE.Vector3();
     function read(){
-        if(revision!==cityPlan.revision){
-            town=TownLife.build(cityPlan,globalThis.fishingPiers?.piers);
+        total=now();
+        const date=Math.floor(total/TownLife.day);
+        if(revision!==cityPlan.revision||town?.[0].date!==date){
+            town=TownLife.build(cityPlan,globalThis.fishingPiers?.piers,date);
             revision=cityPlan.revision;
         }
-        total=now();
-        states=town.map(r=>TownLife.sample(town,r,total));
+        states=town.map(r=>{
+            const slot=company[r.i];
+            if(slot?.actor?.body.visible&&(slot.delay||slot.pass)&&r.agenda.includes(slot.sample.at)){
+                return slot.sample;
+            }
+            return TownLife.sample(town,r,total);
+        });
         return {town,states,total};
     }
     read();
-    townPanel({read,locate:i=>map.locate(()=>{
+    townPanel({read,notes,locate:i=>map.locate(()=>{
         const s=read().states[i];
         return {x:s.x,z:s.z,name:town[i].name+' · '+s.action};
     })});
@@ -28,6 +39,54 @@ function createTownLife(THREE,{scene,city,player,mobile,shadow,map,makeProp}){
         top.scale.y=.49;
         const shaft=new THREE.Mesh(new THREE.CylinderGeometry(.009,.012,1.24,8),new THREE.MeshLambertMaterial({color:0x43392f}));
         shaft.position.y=-.23;group.add(top,shaft);return group;
+    }
+    // Ноль модели находится на ручке. Вторая рука остаётся свободной для зонта.
+    const gripAxis=new THREE.Vector3();
+    function bag(kind){
+        const order=kind==='order';
+        const g=new THREE.Group();
+        function part(geometry,color,y){
+            const mesh=new THREE.Mesh(geometry,new THREE.MeshLambertMaterial({color}));
+            mesh.position.y=y;g.add(mesh);return mesh;
+        }
+        part(new THREE.BoxGeometry(.19,.26,.32),order?0x98633e:0xd8a860,-.254);
+        part(new THREE.BoxGeometry(.2,.049,.33),order?0x962f23:0x307759,-.145);
+        const handle=part(new THREE.TorusGeometry(.104,.011,6,12,Math.PI),0x654932,-.104);
+        handle.rotation.y=Math.PI/2;
+        if(kind==='apples'){
+            for(const side of [-1,1])for(const row of [-1,0,1]){
+                const apple=part(new THREE.SphereGeometry(.049,8,6),row?0xca3421:0xfbad32,-.113);
+                apple.position.set(.044*side,-.11,row*.093);
+            }
+        }else if(!order){
+            const bread=part(new THREE.SphereGeometry(.05,10,7),0xbe772f,-.096);
+            bread.scale.y=2.15;bread.rotation.x=-.36;bread.position.z=-.087;
+            const leaves=part(new THREE.IcosahedronGeometry(.078,1),0x69a740,-.108);
+            leaves.position.z=.066;
+        }
+        scene.add(g);return g;
+    }
+    function carry(slot,s,i){
+        const {actor}=slot,{body}=actor;
+        const giving=i===4&&(s.carry==='apples'||s.handoff);
+        const side=giving?1:-1,grip=giving?actor.grip.r:actor.grip.l;
+        const sway=s.walk&&!s.waiting?Math.sin(s.meters*4.2)*.073:0;
+        const k=s.handoff;
+        hand.set(side*(.34-.11*k),actor.height*.468+(.99-actor.height*.468)*k,-.105+sway-.505*k);
+        body.localToWorld(hand);
+        gripAxis.set(0,0,1).applyQuaternion(body.quaternion);
+        along.set(-side*.38,-1,-.08).applyQuaternion(body.quaternion);
+        pole.set(.6*side,-1,.6).applyQuaternion(body.quaternion);
+        grip.reach(hand,gripAxis,along,pole,s.carry?1:k);
+        grip.close(1,true);
+        if(!s.carry)return;
+        // Одна сумка даже во время паузы одного из собеседников.
+        const parcel=s.carry==='apples'?(apples??=bag('apples')):(slot[s.carry]??=bag(s.carry));
+        slot.bag=parcel;
+        grip.point(parcel.position);
+        parcel.quaternion.copy(body.quaternion);
+        parcel.rotateX(-sway*1.6);
+        parcel.visible=true;
     }
     function shower(dt,wet){
         const p=player.position;
@@ -54,36 +113,55 @@ function createTownLife(THREE,{scene,city,player,mobile,shadow,map,makeProp}){
         loadForestActor('resident',r.i===6?1.4:PersonLook.BASES[look.base],look.base,look).then(actor=>{
             const body=actor.body;
             body.name='citizen-'+i;body.visible=false;scene.add(body);shadow(body);
+            slot.free=(x,z)=>collision.free(x,z,.31)&&!active.some(a=>{
+                const other=company[a.i]?.actor?.body;
+                return a.i!==i&&other?.visible&&Math.hypot(x-other.position.x,z-other.position.z)<.62;
+            });
             const target={body,actor,height:actor.height,id:'town-'+i,name:r.name,model:look.base,
                 portrait:'models/look-'+r.look+'.jpg?v=people5',citizen:true,joy:()=>Math.min(100,55+slot.goodwill),
-                greeting:()=>r.job+' · '+slot.sample.action,
-                reply:()=>slot.sample.meeting?'Мы как раз встретились! Мой друг — '+town[r.friend].name+'.':
-                    slot.sample.at.where==='pier'?'Тише… кажется, клюёт!':slot.sample.walk?'Сейчас иду по делам. '+r.line:r.line,
+                greeting:()=>TownStories.greeting(town[i],slot.sample,notes.read(i)),
+                reply:topic=>TownStories.reply(town[i],slot.sample,notes.read(i),topic,slot.sample.at.lesson?journal.read(town,now()).pick:null),
+                picture:i===1||i===6?()=>journal.read(town,now()):null,
+                suggest(id){
+                    if((i!==1&&i!==6)||!journal.choose(town,now(),id))return false;
+                    notes.visit(i,town[i].date);
+                    actor.react('smile');
+                    return true;
+                },
                 act(kind){
+                    notes.visit(i,town[i].date);
                     const t=Date.now();
                     if(t-slot.last<20000)return 0;
                     slot.last=t;const old=slot.goodwill;
                     slot.goodwill=Math.min(45,old+(kind==='joke'?8:4));return slot.goodwill-old;
                 }};
-            Object.assign(slot,{actor,target,last:0,goodwill:0,elapsed:0,delay:0});
+            Object.assign(slot,{actor,target,uniform:careerUniform(THREE,actor),last:0,goodwill:0,elapsed:0,delay:0});
         }).catch(err=>{slot.retry=Date.now()+60000;console.warn('town',r.name,err);}).finally(()=>{loading=false;});
     }
     function select(talking){
         const p=player.position,near=[];
         for(const r of town){
-            const s=states[r.i],slot=company[r.i],held=talking&&talking===slot?.target;
+            const slot=company[r.i],held=talking&&talking===slot?.target;
+            const s=states[r.i];
             const d=Math.hypot(p.x-s.x,p.z-s.z);
-            if(held||(!s.indoors&&d<(slot?.actor?.body.visible?40:34)))near.push({i:r.i,d:held?-1:d});
+            if(held||(!s.indoors&&d<(slot?.actor?.body.visible?40:34)))near.push({i:r.i,d,
+                priority:held?-1:Math.max(0,d-(slot?.actor?.body.visible ? .6 : 0))});
         }
-        near.sort((a,b)=>a.d-b.d);
+        near.sort((a,b)=>a.priority-b.priority);
         active=near.slice(0,mobile?4:6);
         for(const [i,c] of company.entries())if(c?.actor&&!active.some(a=>a.i===i))c.actor.body.visible=false;
         for(const {i} of active)if(!loading&&(!company[i]||company[i].retry<Date.now()))load(i);
     }
-    function walkDog(slot,r,s,dt){
+    function walkDog(slot,r,s,dt,held){
         if(!slot.dog){
             slot.dog={};
             loadForestActor('husky',.62).then(actor=>{
+                const collar=new THREE.Mesh(new THREE.TorusGeometry(.094,.014,6,14),
+                    new THREE.MeshLambertMaterial({color:r.dog.color}));
+                collar.position.set(0,.42,-.205);collar.rotation.x=.92;
+                actor.body.add(collar);
+                actor.joints.Neck2?.attach(collar);
+                actor.body.name='town-dog-'+r.i;
                 slot.dog=actor;actor.body.visible=false;scene.add(actor.body);shadow(actor.body);
             }).catch(err=>{slot.dog.retry=Date.now()+60000;console.warn('town dog',err);});
         }
@@ -91,10 +169,14 @@ function createTownLife(THREE,{scene,city,player,mobile,shadow,map,makeProp}){
         if(dog.retry<Date.now())slot.dog=null;
         if(!dog.body)return;
         const p=TownLife.companion(r,s);
+        if(slot.pass)TownPassage.apply(slot.pass,p,Math.min(s.meters,s.at.length)-1.05);
         const body=dog.body;body.visible=true;
         body.position.set(p.x,surface(p.x,p.z),p.z);
-        body.rotation.y=p.yaw;
-        dog.play(s.walk?'walk':'idle',s.walk?27:19,dt);
+        const turn=p.yaw-body.rotation.y;
+        body.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(1-Math.exp(-dt*9));
+        const anim=s.waiting||held?'idle':p.anim||(s.walk?'walk':'idle');
+        dog.play(anim,anim==='walk'?27:19,dt);
+        return body;
     }
     function update(dt,talking){
         if((check-=dt)<=0){
@@ -102,10 +184,18 @@ function createTownLife(THREE,{scene,city,player,mobile,shadow,map,makeProp}){
         }
         const stamp=now(),wet=TownLife.raining(stamp);
         shower(dt,wet);
+        // Прохожий сдвигает створки, не открывая игроку меню заведения.
+        doors.length=0;
+        for(const door of city.doors)if(door.room){
+            door.passer=false;
+            doors.push(door);
+        }
+        studio?.hide();
         if(rod)rod.visible=false;
         for(const c of company){
             if(c?.dog?.body)c.dog.body.visible=false;
             if(c?.meal)c.meal.visible=false;
+            if(c?.bag)c.bag.visible=false;
         }
         for(const {i,d} of active){
             const slot=company[i];
@@ -113,40 +203,105 @@ function createTownLife(THREE,{scene,city,player,mobile,shadow,map,makeProp}){
             const {actor,target}=slot,body=actor.body,r=town[i],held=target===talking;
             // Короткая беседа не сдвигает человека с места. После неё
             // он продолжает по той же дорожке, понемногу наверстывая время.
-            if(held)slot.delay=Math.max(0,stamp-slot.stamp);
+            const paused=held||!!(talking&&slot.sample?.meeting&&company[r.friend]?.target===talking);
+            if(paused)slot.delay=Math.max(0,stamp-slot.stamp);
             else if(!body.visible)slot.delay=0;
             else slot.delay=Math.max(0,slot.delay-dt*.18);
+            const next=stamp-slot.delay,previous=slot.sample;
+            let s=paused?previous:TownLife.sample(town,r,next);
+            if(!paused&&body.visible&&next>=slot.stamp&&next-slot.stamp<.5){
+                const nearby=Math.abs(body.position.y-player.position.y)<1.3;
+                s=TownPassage.step(slot,s,previous,nearby?player.position:null,slot.free);
+                if(s.waiting)slot.delay=stamp-slot.stamp;
+                // Наверстать паузу за столиком или на остановке, не ускоряя следующий выход.
+                else if(slot.delay&&!s.walk&&TownLife.sample(town,r,stamp).at===s.at)slot.delay=0;
+            }else if(!paused)slot.pass=null;
             slot.stamp=stamp-slot.delay;
-            const s=slot.sample=TownLife.sample(town,r,slot.stamp);
+            slot.sample=s;
             body.visible=!s.indoors;
             if(!body.visible)continue;
+            let room;
+            for(const door of doors){
+                if(Math.abs(s.x-door.x)<1.65&&Math.abs(s.z-door.z)<1.65)door.passer=true;
+                if(door.room.plan.contains(s.x,s.z))room=door.room;
+            }
+            const sheltered=!!room;
+            const working=room?.item.s===r.work&&s.minute<r.end;
+            slot.uniform(working?(i===0?'doctor':i===2?'cook':''):'');
             const first=!slot.placed||Math.hypot(body.position.x-s.x,body.position.z-s.z)>2;
             slot.placed=true;
             body.position.set(s.x,surface(s.x,s.z),s.z);
-            const yaw=held?Math.atan2(s.x-player.position.x,s.z-player.position.z):s.yaw;
+            const peer=company[r.friend],together=!held&&s.meeting&&peer?.actor?.body.visible&&
+                peer.sample?.meeting&&peer.target!==talking&&body.position.distanceToSquared(peer.actor.body.position)<5;
+            if(d>7)slot.greeted=false;
+            slot.hello=Math.max(0,(slot.hello||0)-dt);
+            const lesson=s.at.lesson&&!s.walk,painting=lesson&&i===6;
+            const showing=s.showing&&together;
+            const watchingDog=s.at.dog&&!s.walk&&s.at.where!=='home'&&!held;
+            if(!lesson&&!held&&!slot.greeted&&d<3.1&&!s.walk&&s.at.anim==='idle'&&!s.meeting&&!wet&&
+                notes.read(i).days&&collision.clearInteraction(s.x,s.z,player.position.x,player.position.z)){
+                slot.greeted=true;slot.hello=2;
+            }
+            const greeting=slot.hello>0&&!held&&!s.walk&&!s.meeting;
+            const dog=s.at.dog&&walkDog(slot,r,s,dt,held);
+            const yaw=held||greeting?Math.atan2(s.x-player.position.x,s.z-player.position.z):
+                watchingDog&&dog?Math.atan2(s.x-dog.position.x,s.z-dog.position.z):
+                showing?Math.sign(s.yaw)*1.89:s.yaw;
             const turn=yaw-body.rotation.y;
             body.rotation.y+=Math.atan2(Math.sin(turn),Math.cos(turn))*(first?1:1-Math.exp(-dt*10));
             const fish=!held&&!s.walk&&s.at.anim==='fish';
-            if(s.at.dog)walkDog(slot,r,s,dt);
             if(fish){
                 if(!rod){rod=fishingRod();scene.add(rod);}
                 rod.visible=true;
             }
-            if(wet&&!fish&&!slot.umbrella){
+            const umbrella=wet&&!sheltered&&!fish;
+            if(umbrella&&!slot.umbrella){
                 slot.umbrella=canopy(i);slot.umbrella.position.set(.22,actor.height+.065,-.25);
                 body.add(slot.umbrella);
             }
-            if(slot.umbrella)slot.umbrella.visible=wet&&!fish;
-            const meal=!held&&!s.walk&&!wet&&['eat','drink'].includes(s.at.anim);
+            if(slot.umbrella)slot.umbrella.visible=umbrella;
+            const activity=s.tasting&&together?'eat':s.at.anim;
+            const meal=!held&&!s.walk&&!umbrella&&['eat','drink'].includes(activity);
             if(meal&&slot.meal)slot.meal.visible=true;
+            if(s.carry&&slot[s.carry])slot[s.carry].visible=true;
             slot.elapsed+=dt;
-            if(!first&&d>12&&slot.elapsed<(d>22?.1:.05))continue;
-            const anim=held?'idle':s.walk?'walk':s.meeting&&Math.floor(stamp/4+i)%4===0?'wave':s.at.anim;
-            actor.play(anim,anim==='walk'?24*r.speed/1.4:24,slot.elapsed);
+            if(!lesson&&!showing&&!s.handoff&&s.carry!=='apples'&&!first&&d>12&&slot.elapsed<(d>22?.1:.05))continue;
+            // Партнёры смотрят друг на друга и по очереди реагируют на реплики.
+            let focus=null;
+            if(together){
+                focus=eye.copy(peer.actor.body.position);eye.y+=peer.actor.height*(peer.sample.showing ? .68 : .91);
+            }else if(held||greeting||s.waiting){
+                focus=eye.copy(player.position);eye.y+=1.48;
+            }else if(watchingDog&&dog){
+                focus=eye.copy(dog.position);eye.y+=.48;
+            }else if(lesson){
+                const child=painting?s:states[6];
+                if(child.at.lesson&&!child.walk)focus=eye.set(child.x-.55,body.position.y+.96,child.z-.10);
+            }
+            actor.life?.lookAt(focus);
+            if(greeting&&!slot.waved){actor.gesture('wave');actor.react('smile');}
+            slot.waved=greeting;
+            if(together&&!umbrella&&!showing&&!meal&&!s.carry&&!s.handoff){
+                const beat=Math.floor((s.minute-s.meetAt)/3);
+                if(beat!==slot.beat&&beat%2===i%2){
+                    if(beat<2)actor.gesture('wave');
+                    else if(beat%5===i%2)actor.gesture('laugh');
+                    actor.react('smile');
+                }
+                slot.beat=beat;
+            }else slot.beat=null;
+            const stepping=!paused&&s.handoff>0&&s.handoff<.625;
+            const anim=held||s.waiting?'idle':s.walk||stepping?'walk':activity;
+            actor.play(anim,stepping?11:anim==='walk'?24*r.speed/1.4:24,slot.elapsed);
             slot.elapsed=0;
+            if(painting||showing){
+                studio??=townStudio(THREE,scene);
+                studio.draw(actor,s,journal.read(town,stamp),!held&&!umbrella);
+            }
+            if(s.carry||s.handoff)carry(slot,s,i);
             if(fish)poseFishingRod(actor,rod,1);
             if(meal){
-                const kind=s.at.anim;
+                const kind=activity;
                 if(!slot[kind]){
                     slot[kind]=makeProp(kind==='drink'?'sip':'bite');
                     scene.add(slot[kind]);

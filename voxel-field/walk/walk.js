@@ -2359,7 +2359,7 @@ ${groundDetailShader('terrainPoint.y','turf')}
         actorShadows.push(record);scene.add(shadow);
         return ()=>{scene.remove(shadow);actorShadows.splice(actorShadows.indexOf(record),1);};
     }
-    const town=createTownLife(THREE,{scene,city,player:resident,mobile,shadow:peopleShadow,map:districtMap,makeProp:acts.makeProp});
+    const town=createTownLife(THREE,{scene,city,collision,player:resident,mobile,shadow:peopleShadow,map:districtMap,makeProp:acts.makeProp});
     const social=createSocial(THREE,{scene,camera,person,chosen,family,net,collision,floor,riverLevel,limit:field.limit,
         load:model=>loadForestActor('resident',heights.resident,model),
         shadow:peopleShadow,citizens:town.targets,

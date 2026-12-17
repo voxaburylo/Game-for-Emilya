@@ -349,7 +349,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
                 const exam=here?clinic?.treatment:null;
                 staff.update(dt,u,v,exam?.progress??null,exam?.kind,clinic?.height);
             }
-            const open=!hidden&&Math.abs(u)<1.4&&Math.abs(v-Z)<2;
+            const open=!hidden&&(door.passer||Math.abs(u)<1.4&&Math.abs(v-Z)<2);
             door.open=Math.max(0,Math.min(1,door.open+(open?1:-1)*dt*4));
             for(const {leaf,dir} of leaves)leaf.position.x=dir*plan.gap*(.5+door.open);
             roof.visible=!here;

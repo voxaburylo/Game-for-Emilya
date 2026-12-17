@@ -3,7 +3,7 @@
 #town-directory[open]{display:flex;flex-direction:column}
 #town-directory::backdrop{background:#0b211f77}
 #town-directory header,#town-directory .town-row,#town-directory .town-intro,#town-directory .town-bond,#town-directory .town-line{display:flex;align-items:center;gap:11px}
-#town-directory header{padding:13px 14px;background:#e3f1e4}
+#town-directory header{position:static;flex:none;pointer-events:auto;padding:13px 14px;background:#e3f1e4}
 #town-directory header div,#town-directory span{flex:1;min-width:0}
 #town-directory h2,#town-directory h3{margin:0;font:850 21px/1.2 var(--ui-font)}
 #town-directory h3{font-size:17px;margin:15px 4px 6px}
@@ -23,3 +23,7 @@
 #town-directory .town-line{padding:7px;font-size:14px}
 #town-directory .town-line.current{background:#dcf0da;border-radius:10px}
 #town-directory time{font-variant-numeric:tabular-nums;color:#486454}
+#town-directory .town-key{margin:0 4px 7px}
+#town-directory .town-you{margin-top:4px;color:#216849;font-weight:750}
+#town-directory .town-line time{min-width:57px}
+#town-directory .town-line time small{white-space:nowrap;font-size:12px}

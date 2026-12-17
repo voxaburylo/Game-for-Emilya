@@ -92,3 +92,14 @@ body:has(#life-menu[open],#hero-panel:not([hidden]),#goals-panel:not([hidden]),#
     #social [data-social=more]::before{line-height:38px}
     #social .talk-face{width:44px;height:44px}
 }
+
+#social .town-sketch{grid-column:1/-1;justify-self:center;width:min(100%,42dvh);height:auto;border-radius:9px;box-shadow:0 2px 6px #50312023}
+#social .talk-choices button.extra-cheer,#social .talk-choices button.art-choice{
+    flex-direction:row;min-height:50px;grid-column:1/-1;padding:4px 6px
+}
+#social .talk-choices button.art-choice{grid-column:span 2}
+#social .talk-choices :is(.extra-cheer,.art-choice) img{width:38px;height:38px}
+@media(max-width:370px),(max-height:500px) and (orientation:landscape){
+    #social .talk-choices button.art-choice{grid-column:span 1}
+    #social .talk-choices button.art-choice img{width:30px;height:30px}
+}
