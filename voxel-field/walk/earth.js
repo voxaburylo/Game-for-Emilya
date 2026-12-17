@@ -24,6 +24,16 @@ const pathMaterials=['dirtPath', 'boardPath', 'path', 'gravelPath', 'brickPath']
 const borderMaterials=['logEdge', 'boardEdge', 'wovenEdge', 'edge', 'cutEdge'];
 const wallTools=Object.freeze({stoneWall:'stone',brickWall:'brick',whiteWall:'white-brick',agedWall:'aged-brick',removeWall:null});
 const wallHeight=2.6,wallWidth=.16;
+// Гараж (garage.js): поломка и тюнинг купленной машины сохраняются вместе с её стоянкой.
+function carTune(c){
+    const out={},color=v=>Number.isInteger(v)&&v>=0&&v<=0xffffff;
+    if(Number.isFinite(c.hp))out.hp=Math.max(0,Math.min(100,Math.round(c.hp)));
+    for(const k of ['paint','rim','neon'])if(color(c[k]))out[k]=c[k];
+    if(Number.isInteger(c.engine)&&c.engine>0&&c.engine<=3)out.engine=c.engine;
+    if(c.low===true)out.low=true;
+    if(c.wing===true)out.wing=true;
+    return out;
+}
 const projectKinds=Object.freeze({blueprint:'Комната',terrace:'Терраса',garage:'Гараж',cellar:'Погреб',balcony:'Балкон'});
 const openDeck=kind=>kind==='terrace'||kind==='balcony';
 function wallKey(x,z,axis){return axis+':'+x+','+z;}
@@ -2111,8 +2121,9 @@ function forestEarth(world,{district=false,job=null}={}){
         family.cars={};
         for(const [id,c] of Object.entries(data?.family?.cars||{})){
             if(/^urban-(west|east)-[0-3]$/.test(id)&&c&&[c.x,c.z,c.rot].every(Number.isFinite)&&
-                Math.max(Math.abs(c.x),Math.abs(c.z))<10000)family.cars[id]={x:c.x,z:c.z,rot:c.rot};
+                Math.max(Math.abs(c.x),Math.abs(c.z))<10000)family.cars[id]={x:c.x,z:c.z,rot:c.rot,...carTune(c)};
         }
+        family.gateStyle=typeof data?.family?.gateStyle==='string'&&/^[a-z]{2,12}$/.test(data.family.gateStyle)?data.family.gateStyle:undefined;
         for(const id of Object.keys(handTools))family.tools[id]=data?.family?.tools?.[id]===true;
         for(const p of data?.piles||[]){
             if(p&&Number.isInteger(p.x)&&Number.isInteger(p.z)&&Number.isFinite(p.yaw)&&

@@ -1,0 +1,252 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 7266,
+      "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 1236,
+      "bufferView": 0,
+      "byteOffset": 14532
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 1535,
+      "max": [
+        18302,
+        32767,
+        24498
+      ],
+      "min": [
+        -18302,
+        -32767,
+        -24498
+      ],
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 1535,
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 8
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 1535,
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 16
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 236,
+      "max": [
+        16798,
+        3704,
+        32767
+      ],
+      "min": [
+        -16798,
+        -3704,
+        -32767
+      ],
+      "normalized": true,
+      "bufferView": 2,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 236,
+      "normalized": true,
+      "bufferView": 2,
+      "byteOffset": 8
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 236,
+      "normalized": true,
+      "bufferView": 2,
+      "byteOffset": 16
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 17004,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 17004,
+      "byteLength": 30700,
+      "byteStride": 20,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 47704,
+      "byteLength": 4720,
+      "byteStride": 20,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "oil_tin_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/oil_tin_nor_gl_1k.jpg"
+    },
+    {
+      "name": "oil_tin_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/oil_tin_diff_1k.jpg"
+    },
+    {
+      "name": "oil_tin_metal-oil_tin_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/oil_tin_arm_1k.jpg"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "oil_tin.bin",
+      "byteLength": 52424
+    }
+  ],
+  "materials": [
+    {
+      "name": "oil_tin",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Oilkanister_Body_low",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 2,
+            "NORMAL": 3,
+            "TEXCOORD_0": 4
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    },
+    {
+      "name": "Oilkanister_Handle_low",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 5,
+            "NORMAL": 6,
+            "TEXCOORD_0": 7
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 1
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "oil_tin",
+      "translation": [
+        -0.009351000189781189,
+        0.10194050360587426,
+        -0.0012415088713169098
+      ],
+      "scale": [
+        0.10268949877354316,
+        0.10268949877354316,
+        0.10268949877354316
+      ],
+      "mesh": 0
+    },
+    {
+      "name": "oil_tin_handle",
+      "translation": [
+        -0.0185042901430279,
+        0.19464357942342758,
+        -0.008794257417321205
+      ],
+      "scale": [
+        0.03816021606326103,
+        0.03816021606326103,
+        0.03816021606326103
+      ],
+      "mesh": 1
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0,
+        1
+      ]
+    }
+  ],
+  "scene": 0,
+  "extensionsUsed": [
+    "KHR_mesh_quantization"
+  ],
+  "extensionsRequired": [
+    "KHR_mesh_quantization"
+  ]
+}

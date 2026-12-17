@@ -1645,6 +1645,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 car.rotation.y=slot.rot;
                 entry.obj.add(car);
                 entry.cars.push(slot);
+                globalThis.carGarage?.dress(slot);   // купленная машина: цвет, диски, спойлер (garage.js)
                 obstacles.push(slot);
             });
         }

@@ -119,7 +119,9 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,ok=()=>true}){
         c.throttle=(c.throttle||0)+(gas-(c.throttle||0))*(1-Math.exp(-(gas?2.6:8)*dt));
         if(Math.abs(c.throttle)<.02)c.throttle=0;
         // Первая передача тянет сильно (до 0,6 g), дальше мощность ограничена.
-        const power=mass*48,pull=mass*(3+2.2*Math.max(0,1-Math.abs(v)/4))*(c.model==='suv'?1.4:1),top=gas>0?14:6;
+        // c.boost: мотор после тюнинга (до ×1,5) или сломанная машина (меньше 1), garage.js.
+        const boost=c.boost||1;
+        const power=mass*48*boost,pull=mass*(3+2.2*Math.max(0,1-Math.abs(v)/4))*(c.model==='suv'?1.4:1)*Math.min(1.25,boost),top=gas>0?14*boost:6;
         let engine=0;
         if(gas&&!c.brake){
             engine=Math.min(pull,power/Math.max(1,Math.abs(v)));
@@ -134,7 +136,11 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,ok=()=>true}){
             vehicle.setBrake(brake,i);
         }
         const before={x:chassis.position.x,y:chassis.position.y,z:chassis.position.z,q:chassis.quaternion.clone()};
+        const vx=chassis.velocity.x,vz=chassis.velocity.z;
         world.step(1/60,dt,6);
+        // Удар: скорость резко упала за один кадр (тормоза так не могут) — для поломок в garage.js.
+        const jolt=Math.hypot(chassis.velocity.x-vx,chassis.velocity.z-vz)-dt*12;
+        if(jolt>1.8)c.impact=Math.max(c.impact||0,jolt);
         // Река и край карты — дальше не пускаем.
         const p=chassis.position,nose=forward();
         const front={x:p.x+nose.x*c.hd*Math.sign(v||1),z:p.z+nose.z*c.hd*Math.sign(v||1)};

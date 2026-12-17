@@ -11,9 +11,10 @@ function carStep(c,dt,gas,turn,grade,free){
     const score=n=>{const r=free(n);return r===true?0:r===false?1:+r||0;};
     c.steer+=(turn*.52-c.steer)*(1-Math.exp(-7*dt));
     c.brake=gas*old<0;
-    const drive=c.brake?10:gas<0?4.5:5;
+    const boost=c.boost||1;   // мотор после тюнинга или поломка (garage.js)
+    const drive=c.brake?10:(gas<0?4.5:5)*boost;
     const v=old+(gas*drive-grade*5-old*.12)*dt;
-    c.v=c.brake&&old*v<=0?0:Math.sign(v)*Math.max(0,Math.min(v<0?6:14,Math.abs(v))-dt*(gas?.25:2.5));
+    c.v=c.brake&&old*v<=0?0:Math.sign(v)*Math.max(0,Math.min(v<0?6:14*boost,Math.abs(v))-dt*(gas?.25:2.5));
     const distance=c.v*dt,rot=c.rot-distance*Math.tan(c.steer)/(c.hd*1.32);
     c.slip+=((Math.max(0,Math.abs(c.v)-7)*c.steer*.09)-c.slip)*(1-Math.exp(-4*dt));
     const head=rot+c.slip+(c.model==='suv'?Math.PI:0);
@@ -32,7 +33,7 @@ function carStep(c,dt,gas,turn,grade,free){
             if(!score(n)){Object.assign(next,{x:n.x,z:n.z,rot:n.rot});hit=0;c.v*=.985;break search;}
         }
     }
-    if(hit){c.stuck=Math.sign(distance)||c.stuck;c.v=0;c.brake=true;return 0;}
+    if(hit){if(Math.abs(old)>2)c.impact=Math.max(c.impact||0,Math.abs(old));c.stuck=Math.sign(distance)||c.stuck;c.v=0;c.brake=true;return 0;}
     if(distance)c.stuck=0;
     c.x=next.x;c.z=next.z;c.rot=next.rot;
     return distance;
@@ -64,6 +65,7 @@ function carRig(T,c){
     beam.visible=false;mesh.add(beam,beam.target);
     return {wheels,door,beam,lamps};
 }
+globalThis.carPoint=carPoint;
 function createStreetCars(T,{tyres,city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit,blocked,reset}){
     let car=null,near=null,phase=0,exit=null,inside=false,lights=false,time=0,clock=0,info='',until=0;
     let panel;
@@ -95,10 +97,11 @@ function createStreetCars(T,{tyres,city,earth,resident,collision,ground,floor,ri
     const [lamp,view,leave]=dash.querySelectorAll('button');
     const note=t=>{info=t;until=time+2;};
     const owned=c=>earth.family.cars?.[c.key];
+    const garage=()=>globalThis.carGarage;   // ремонт и тюнинг (garage.js)
     const pose=c=>({x:c.x,z:c.z,rot:c.rot});
     function save(){
         if(!car)return;
-        earth.family.cars[car.key]=pose(car);
+        earth.family.cars[car.key]={...earth.family.cars[car.key],...pose(car)};
         if(!earth.save())note('Не удалось сохранить парковку');
     }
     function toggle(){inside=!inside;view.textContent=inside?'Снаружи':'Салон';}
@@ -129,6 +132,7 @@ function createStreetCars(T,{tyres,city,earth,resident,collision,ground,floor,ri
         }
         release();reset();car=c;exit=null;phase=0;until=0;
         c.rig??=carRig(T,c);
+        garage()?.dress(c);
         Object.assign(c,{driven:true,v:0,slip:0,steer:0,brake:false,throttle:0});
         loadPhysics();if(physics)physics.attach(c,c.rig.wheels);
         document.body.classList.add('in-car');offer.hidden=true;
@@ -136,6 +140,7 @@ function createStreetCars(T,{tyres,city,earth,resident,collision,ground,floor,ri
     leave.onclick=()=>{
         if(!car||phase<1||exit)return;
         if(Math.abs(car.v)>.3)return note('Сначала остановитесь');
+        garage()?.close();
         for(const side of [1,-1])for(const z of [0,-.7,.7]){
             const q=carPoint(car,side*(car.hw+.36),z);
             if(ground(q.x,q.z)>riverLevel&&collision.free(q.x,q.z,.28)){
@@ -191,7 +196,7 @@ function createStreetCars(T,{tyres,city,earth,resident,collision,ground,floor,ri
         }
         const c=car,r=c.rig,sign=c.model==='suv'?-1:1;
         const key=(a,b)=>keys.has(a)||keys.has(b);
-        const go=phase===1&&!blocked()&&!exit;
+        const go=phase===1&&!blocked()&&!exit&&!garage()?.open;
         const turn=go?pedals.steer||Number(key('KeyD','ArrowRight'))-Number(key('KeyA','ArrowLeft')):0;
         const gas=go?Number(pedals.gas||key('KeyW','ArrowUp'))-Number(pedals.reverse||key('KeyS','ArrowDown')):0;
         const height=(x,z)=>{const a=carPoint(c,x,z);return ground(a.x,a.z);};
@@ -237,6 +242,7 @@ function createStreetCars(T,{tyres,city,earth,resident,collision,ground,floor,ri
                 w.pivot.rotation.x+=sign*distance/w.radius;
             }
         }
+        garage()?.drive(c,dt,phase===1&&!exit);
         phase=Math.min(1,phase+dt/.92);
         r.door.rotation.y=-1.02*Math.sin(phase*Math.PI);
         const side=exit||carPoint(c,c.hw+.36,0);
@@ -265,6 +271,13 @@ function createStreetCars(T,{tyres,city,earth,resident,collision,ground,floor,ri
     function follow(){
         if(panel)panel.group.visible=false;
         if(!car)return;
+        const show=garage()?.view(car);
+        if(show){
+            car.mesh.visible=true;
+            camera.position.set(show.eye.x,show.eye.y,show.eye.z);
+            camera.lookAt(show.aim.x,show.aim.y,show.aim.z);
+            return;
+        }
         const cab=inside&&phase===1,eye=carPoint(car,cab?.36:0,cab?.1:-6.8),aim=carPoint(car,0,cab?10:1.4);
         car.mesh.visible=!cab;
         camera.position.set(eye.x,Math.max(ground(eye.x,eye.z)+.5,car.mesh.position.y+(cab?(car.model==='suv'?1.52:1.19):3.9)),eye.z);

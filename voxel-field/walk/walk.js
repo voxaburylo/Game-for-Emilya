@@ -2482,6 +2482,7 @@ ${bedLight('terrainPoint.y')}
     const autos=createStreetCars(THREE,{tyres:tractor.tyres,city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit:field.limit,
         blocked:()=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting,
         reset(){target=null;stopInput();body.reset();acts.clearQueue();garden.cancel();}});
+    globalThis.carGarage=createCarGarage(THREE,{scene,earth,furniture,collision,ground});
     const leaving=()=>autos.active||garden.building||tractor.driving||ride.riding||fishing.cast||freeCam;
     function peopleShadow(body){
         const shadow=new THREE.Mesh(shadePlane,shadeMaterial),record={body,shadow};
@@ -2513,7 +2514,7 @@ ${bedLight('terrainPoint.y')}
         const frameTime=last?(now-last)/1000:0;
         const dt=clamp(frameTime,0,.15);last=now;elapsed+=dt;fieldWind.update(elapsed);
         autos.update(dt);
-        garageDoors.update(dt,resident.position,tractor,tractor.driving);
+        garageDoors.update(dt,resident.position,tractor,tractor.driving||autos.active);
         if(typeof AnimLayers!=='undefined')AnimLayers.environment(graphics.mode,resident.position,fieldWind);
         const inFish=!!globalThis.FishingGame?.open_;
         const nextMode=inFish?'fishing':garden.building||freeCam?'build':tractor.driving?'tractor':ride.riding||'walk';

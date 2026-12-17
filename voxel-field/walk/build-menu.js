@@ -35,6 +35,8 @@
             ...group('На пол',pageItems('fl-tile'))]},
         {k:'stairs',name:'Лестницы',img:T+'stair_wood.jpg',items:()=>[...group('Ступени',furnItems(furn('Лестницы')())),...group('Перила',furnItems(furn('Перила')()))]},
         {k:'yard',name:'Участок',img:'models/ground-soil.webp',items:()=>[...pageItems('sitework'),...furnItems(furn('Парковка')())]},
+        {k:'garage',name:'Гараж',img:T+'car_lift.jpg',items:()=>[...pageItems('rooms').filter(i=>i.btn?.dataset.tool==='garage'),
+            ...group('Ворота',globalThis.carGarage?.gateItems?.()||[])]},
         {k:'demolish',name:'Снос',svg:'wreck',items:()=>demolishItems()},
     ];
     // Мебель по комнатам. Предмет может жить в двух комнатах (зеркало — и в ванной, и в прихожей).
@@ -59,6 +61,9 @@
         {k:'hall',name:'Прихожая',img:T+'hall_coat_stand.jpg',fallback:T+'ornate_mirror_01.jpg',items:()=>byType(inRoom('Прихожая')())},
         {k:'light',name:'Свет',img:T+'Chandelier_01.jpg',items:()=>furnItems(furn('Свет')())},
         {k:'decor',name:'Декор',img:T+'fancy_picture_frame_01.jpg',items:()=>[...group('Картины, часы',furnItems(furn('Декор')())),...group('Шторы',furnItems(furn('Шторы')()))]},
+        {k:'garage',name:'Гараж',img:T+'tool_cart.jpg',items:()=>{
+            const list=inRoom('Гараж')();
+            return ['Ремонт','Полки','Запчасти','Свет'].flatMap(g=>group(g,furnItems(list.filter(i=>i.group===g))));}},
         {k:'pets',name:'Питомцы',img:T+'pet_bed.jpg',items:()=>[...group('Кошка, собака',furnItems(furn('Домашние звери')())),...group('Лес',furnItems(furn('Лесные звери')()))]},
     ];
     const TABS={build:BUILD,furn:FURN};

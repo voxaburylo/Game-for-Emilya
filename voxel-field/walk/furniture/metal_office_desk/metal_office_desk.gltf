@@ -1,0 +1,712 @@
+{
+  "asset": {
+    "generator": "glTF-Transform v4.5.1",
+    "version": "2.0"
+  },
+  "accessors": [
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 1104,
+      "bufferView": 0,
+      "byteOffset": 0
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 756,
+      "bufferView": 0,
+      "byteOffset": 2208
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 12558,
+      "bufferView": 0,
+      "byteOffset": 3720
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 1104,
+      "bufferView": 0,
+      "byteOffset": 28836
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 1104,
+      "bufferView": 0,
+      "byteOffset": 31044
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 1104,
+      "bufferView": 0,
+      "byteOffset": 33252
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 412,
+      "max": [
+        17310,
+        6812,
+        32767
+      ],
+      "min": [
+        -17310,
+        -6812,
+        -32767
+      ],
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 412,
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 8
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 412,
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 16
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 232,
+      "max": [
+        24546,
+        1352,
+        32767
+      ],
+      "min": [
+        -24546,
+        -1352,
+        -32767
+      ],
+      "normalized": true,
+      "bufferView": 2,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 232,
+      "normalized": true,
+      "bufferView": 2,
+      "byteOffset": 8
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 232,
+      "normalized": true,
+      "bufferView": 2,
+      "byteOffset": 16
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 3134,
+      "max": [
+        32767,
+        12901,
+        15025
+      ],
+      "min": [
+        -32767,
+        -12901,
+        -15025
+      ],
+      "normalized": true,
+      "bufferView": 3,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 3134,
+      "normalized": true,
+      "bufferView": 3,
+      "byteOffset": 8
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 3134,
+      "normalized": true,
+      "bufferView": 3,
+      "byteOffset": 16
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 412,
+      "max": [
+        17310,
+        6812,
+        32767
+      ],
+      "min": [
+        -17310,
+        -6812,
+        -32767
+      ],
+      "normalized": true,
+      "bufferView": 4,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 412,
+      "normalized": true,
+      "bufferView": 4,
+      "byteOffset": 8
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 412,
+      "normalized": true,
+      "bufferView": 4,
+      "byteOffset": 16
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 412,
+      "max": [
+        17310,
+        6812,
+        32767
+      ],
+      "min": [
+        -17310,
+        -6812,
+        -32767
+      ],
+      "normalized": true,
+      "bufferView": 5,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 412,
+      "normalized": true,
+      "bufferView": 5,
+      "byteOffset": 8
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 412,
+      "normalized": true,
+      "bufferView": 5,
+      "byteOffset": 16
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 412,
+      "normalized": true,
+      "bufferView": 6,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 412,
+      "max": [
+        17310,
+        6812,
+        32767
+      ],
+      "min": [
+        -17310,
+        -6812,
+        -32767
+      ],
+      "normalized": true,
+      "bufferView": 7,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 412,
+      "normalized": true,
+      "bufferView": 7,
+      "byteOffset": 8
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5123,
+      "count": 412,
+      "normalized": true,
+      "bufferView": 7,
+      "byteOffset": 16
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 412,
+      "normalized": true,
+      "bufferView": 8,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 232,
+      "max": [
+        24546,
+        1352,
+        32767
+      ],
+      "min": [
+        -24546,
+        -1352,
+        -32767
+      ],
+      "normalized": true,
+      "bufferView": 9,
+      "byteOffset": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5122,
+      "count": 232,
+      "normalized": true,
+      "bufferView": 9,
+      "byteOffset": 8
+    }
+  ],
+  "bufferViews": [
+    {
+      "buffer": 0,
+      "byteOffset": 0,
+      "byteLength": 35460,
+      "target": 34963
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 35460,
+      "byteLength": 8240,
+      "byteStride": 20,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 43700,
+      "byteLength": 4640,
+      "byteStride": 20,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 48340,
+      "byteLength": 62680,
+      "byteStride": 20,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 111020,
+      "byteLength": 8240,
+      "byteStride": 20,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 119260,
+      "byteLength": 8240,
+      "byteStride": 20,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 127500,
+      "byteLength": 3296,
+      "byteStride": 8,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 130796,
+      "byteLength": 8240,
+      "byteStride": 20,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 139036,
+      "byteLength": 3296,
+      "byteStride": 8,
+      "target": 34962
+    },
+    {
+      "buffer": 0,
+      "byteOffset": 142332,
+      "byteLength": 3712,
+      "byteStride": 16,
+      "target": 34962
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "metal_office_desk_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/metal_office_desk_nor_gl_1k.jpg"
+    },
+    {
+      "name": "metal_office_desk_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/metal_office_desk_diff_1k.jpg"
+    },
+    {
+      "name": "metal_office_desk_metal-metal_office_desk_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/metal_office_desk_arm_1k.jpg"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "metal_office_desk.bin",
+      "byteLength": 146044
+    }
+  ],
+  "materials": [
+    {
+      "name": "metal_office_desk",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Cube.009",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 6,
+            "NORMAL": 7,
+            "TEXCOORD_0": 8
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 0
+        }
+      ]
+    },
+    {
+      "name": "Cube.011",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 9,
+            "NORMAL": 10,
+            "TEXCOORD_0": 11
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 1
+        }
+      ]
+    },
+    {
+      "name": "Plane.006",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 12,
+            "NORMAL": 13,
+            "TEXCOORD_0": 14
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 2
+        }
+      ]
+    },
+    {
+      "name": "Cube.002",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 15,
+            "NORMAL": 16,
+            "TEXCOORD_0": 17
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 3
+        }
+      ]
+    },
+    {
+      "name": "Cube.004",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 18,
+            "NORMAL": 19,
+            "TEXCOORD_0": 20
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 4
+        }
+      ]
+    },
+    {
+      "name": "Cube.006",
+      "primitives": [
+        {
+          "attributes": {
+            "NORMAL": 21,
+            "POSITION": 18,
+            "TEXCOORD_0": 20
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 4
+        }
+      ]
+    },
+    {
+      "name": "Cube.008",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 22,
+            "NORMAL": 23,
+            "TEXCOORD_0": 24
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 5
+        }
+      ]
+    },
+    {
+      "name": "Cube.012",
+      "primitives": [
+        {
+          "attributes": {
+            "NORMAL": 25,
+            "POSITION": 15,
+            "TEXCOORD_0": 17
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 3
+        }
+      ]
+    },
+    {
+      "name": "Cube.014",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 26,
+            "NORMAL": 27,
+            "TEXCOORD_0": 11
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 1
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "metal_office_desk_drawer_06",
+      "translation": [
+        -0.717787504196167,
+        0.3027884364128113,
+        0.0842038244009018
+      ],
+      "scale": [
+        0.38934262096881866,
+        0.38934262096881866,
+        0.38934262096881866
+      ],
+      "mesh": 0
+    },
+    {
+      "name": "metal_office_desk_tray_01",
+      "translation": [
+        -0.717866986989975,
+        0.7390569150447845,
+        0.16305821016430855
+      ],
+      "scale": [
+        0.27595145627856255,
+        0.27595145627856255,
+        0.27595145627856255
+      ],
+      "mesh": 1
+    },
+    {
+      "name": "metal_office_desk",
+      "translation": [
+        -6.556510925292969e-7,
+        0.39375001192092896,
+        -0.01056891679763794
+      ],
+      "mesh": 2
+    },
+    {
+      "name": "metal_office_desk_drawer_04",
+      "translation": [
+        -0.717787504196167,
+        0.6282635927200317,
+        0.08687084913253784
+      ],
+      "scale": [
+        0.38934269547462463,
+        0.38934269547462463,
+        0.38934269547462463
+      ],
+      "mesh": 3
+    },
+    {
+      "name": "metal_office_desk_drawer_03",
+      "translation": [
+        0.7177861928939819,
+        0.3027884364128113,
+        0.08420334756374359
+      ],
+      "scale": [
+        0.38934262096881866,
+        0.38934262096881866,
+        0.38934262096881866
+      ],
+      "mesh": 4
+    },
+    {
+      "name": "metal_office_desk_drawer_05",
+      "translation": [
+        -0.7177119255065918,
+        0.4652302414178848,
+        0.08420383930206299
+      ],
+      "scale": [
+        0.38934263586997986,
+        0.38934263586997986,
+        0.38934263586997986
+      ],
+      "mesh": 5
+    },
+    {
+      "name": "metal_office_desk_drawer_02",
+      "translation": [
+        0.7189328670501709,
+        0.4678712487220764,
+        0.08710730075836182
+      ],
+      "scale": [
+        0.38934263586997986,
+        0.38934263586997986,
+        0.38934263586997986
+      ],
+      "mesh": 6
+    },
+    {
+      "name": "metal_office_desk_drawer_01",
+      "translation": [
+        0.7179021835327148,
+        0.6312955915927887,
+        0.08876067399978638
+      ],
+      "scale": [
+        0.38934269547462463,
+        0.38934269547462463,
+        0.38934269547462463
+      ],
+      "mesh": 7
+    },
+    {
+      "name": "metal_office_desk_tray_02",
+      "translation": [
+        0.7178963124752045,
+        0.7390569150447845,
+        0.16054120659828186
+      ],
+      "scale": [
+        0.27595147490501404,
+        0.27595147490501404,
+        0.27595147490501404
+      ],
+      "mesh": 8
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8
+      ]
+    }
+  ],
+  "scene": 0,
+  "extensionsUsed": [
+    "KHR_mesh_quantization"
+  ],
+  "extensionsRequired": [
+    "KHR_mesh_quantization"
+  ]
+}

@@ -882,7 +882,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     // ---------- menu: a shop shelf along the bottom of the screen ----------
     // Three levels, like a shop: a mode tab (by room / by type / doors and windows),
     // a row of category chips, then a scrolling row of item cards.
-    const rooms={'Гостиная':'🛋','Спальня':'🛏','Кухня':'🍳','Ванная':'🛁','Домашние звери':'🐾','Лесные звери':'🦌','Всё':'🏠'};
+    const rooms={'Гостиная':'🛋','Спальня':'🛏','Кухня':'🍳','Ванная':'🛁','Гараж':'🔧','Домашние звери':'🐾','Лесные звери':'🦌','Всё':'🏠'};
     const types={'Диваны и кресла':'🛋','Кровати':'🛏','Столы':'🪑','Стулья':'🪑','Хранение':'🗄','Техника':'📺','Сантехника':'🚿','Свет':'💡','Декор':'🖼','Домашние звери':'🐾','Лесные звери':'🦌'};
     const build={'Двери':'🚪','Окна':'🪟','Шторы':'🎀','Лестницы':'🪜','Перила':'🚧','Парковка':'🅿️'};
     const roomOf={wooden_bookshelf_worn:'Гостиная',wooden_display_shelves_01:'Гостиная',modern_wooden_cabinet:'Гостиная',chinese_cabinet:'Гостиная',
@@ -1083,6 +1083,8 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
                 }
                 continue;
             }
+            // Подъёмник для машины (garage.js): твёрдые только две стойки, между ними въезжают.
+            if(globalThis.carLiftSolids?.(o,out))continue;
             // модель чуть меньше своей рамки (ножки, спинки), поэтому 0.9
             out.push({x:o.x,z:o.z,hw:Math.max(.08,o.size.x*.45),hd:Math.max(.08,o.size.z*.45),rot:o.rot||0,tag:'furniture'});
         }

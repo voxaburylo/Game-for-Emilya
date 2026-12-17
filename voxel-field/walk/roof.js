@@ -606,15 +606,35 @@ function garageMotor(g,dt,p,tractor,driving){
     g.lift=Math.min(1,Math.max(0,g.lift+dt*(g.hold?1/1.25:-1/1.8)));
     return g.lift===1;
 }
+// Цвет ворот выбирают в меню стройки «Гараж» (garage.js); хранится в earth.family.gateStyle.
+const garageGateStyles={steel:[0x80909a,.32,.48],white:[0xf1f0ea,.05,.38],graphite:[0x3a3e43,.35,.42],
+    red:[0x922a22,.15,.4],green:[0x3e5d48,.12,.48],blue:[0x35557f,.18,.44],wood:'oak'};
+globalThis.garageGateStyles=garageGateStyles;
 function createGarageDoors(THREE,scene,earth){
     const gates=new Map(),byWall=new Map();
-    let revision=-1,box,metal,frame,pose;
+    let revision=-1,box,metal,frame,pose,styled='';
+    function restyle(){
+        const id=garageGateStyles[earth.family?.gateStyle]?earth.family.gateStyle:'steel';
+        if(id===styled||!metal)return;
+        styled=id;
+        const look=garageGateStyles[id];
+        if(look==='oak'){
+            // Дуб — та же фактура Poly Haven, что у дубовых дверей (furniture/tex).
+            const load=(f,srgb)=>{const t=new THREE.TextureLoader().load('furniture/tex/oak_veneer_01_'+f+'.jpg');
+                t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(2,.25);if(srgb)t.colorSpace=THREE.SRGBColorSpace;return t;};
+            metal.map=load('Diffuse',1);metal.normalMap=load('nor_gl');metal.color.setHex(0xffffff);metal.metalness=0;metal.roughness=.62;
+        }else{
+            metal.map=metal.normalMap=null;metal.color.setHex(look[0]);metal.metalness=look[1];metal.roughness=look[2];
+        }
+        metal.needsUpdate=true;
+    }
     function make(x,z,width,h,y){
         if(!box){
             box=new THREE.BoxGeometry();
             metal=new THREE.MeshStandardMaterial({color:0x80909a,metalness:.32,roughness:.48});
             frame=new THREE.MeshStandardMaterial({color:0x283840,metalness:.45,roughness:.4});
             pose=new THREE.Object3D();
+            restyle();
         }
         const count=Math.ceil(h/.21),step=h/count;
         const root=new THREE.Group(),panels=new THREE.InstancedMesh(box,metal,count);
@@ -628,6 +648,8 @@ function createGarageDoors(THREE,scene,earth){
         // Fascia covers the curved return above the last vertical section.
         trim(width,.32,.19,0,h-.09);
         const seal=trim(width-.08,.045,.095,0,.02);
+        // Ручка на нижней секции, снаружи.
+        const handle=trim(.34,.045,.06,0,.36);
         function move(obj,s){
             const [v,d,a]=garageTrack(s,h);
             obj.position.set(0,v,d);obj.rotation.x=a;
@@ -637,6 +659,7 @@ function createGarageDoors(THREE,scene,earth){
             this.drawn=this.lift;
             const offset=(h+.24)*this.lift*this.lift*(3-2*this.lift);
             move(seal,offset+.022);
+            move(handle,offset+.36);handle.translateZ(.06);
             pose.scale.set(width-.08,step-.005,.07);
             for(let i=0;i<count;i++){
                 move(pose,offset+(i+.5)*step);pose.updateMatrix();panels.setMatrixAt(i,pose.matrix);
@@ -664,7 +687,7 @@ function createGarageDoors(THREE,scene,earth){
     }
     return {
         update(dt,p,tractor,driving){
-            sync();
+            sync();restyle();
             for(const g of gates.values()){
                 garageMotor(g,dt,p,tractor,driving);
                 g.update();
