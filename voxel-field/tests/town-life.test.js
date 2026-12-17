@@ -9,8 +9,8 @@ for(const file of ['city-models','city','clinic-room','city-venues','town-life',
     vm.runInContext(fs.readFileSync(require.resolve('../walk/'+file+'.js'),'utf8'),ctx,{filename:file+'.js'});
 }
 const {T,plan,stories,passage}=vm.runInContext('({T:TownLife,plan:cityPlan,stories:TownStories,passage:TownPassage})',ctx);
-// Townspeople have no errands at the post office yet: only the rooms on their schedule.
-const rooms=plan.layout.items.map(o=>({o,room:ctx.cityVenuePlan(o,plan)})).filter(a=>a.room&&a.o.s!=='post');
+// Townspeople have no errands at the post office or the police yet: only the rooms on their schedule.
+const rooms=plan.layout.items.map(o=>({o,room:ctx.cityVenuePlan(o,plan)})).filter(a=>a.room&&!['post','police'].includes(a.o.s));
 const town=T.build(plan);
 const at=(r,m)=>T.sample(town,r,m);
 const gap=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);

@@ -28,6 +28,7 @@ function createCityInteriors(THREE,{details,tex,merger,shared}){
         cafe:{cloth:0x923438,shade:0x60272f,wood:0x643a27,rug:['#952f32','#203f48','#edb860','#ffedc1']},
         bakery:{cloth:0x427799,shade:0x294664,wood:0x87532c,rug:['#2d596d','#9d4735','#ffc06b','#fff0d3']},
         shop:{cloth:0x397056,shade:0x234c43,wood:0x553c28,rug:['#235c4d','#702e29','#d99039','#fff1c2']},
+        police:{cloth:0x1f4e8c,shade:0x2c3e66,wood:0x4a4f57,rug:['#1f4e8c','#2c3e66','#e6c84a','#eef0f2']},
         office:{cloth:0x2b4f7a,shade:0x3b4048,wood:0x5a4030,rug:['#2b4f7a','#3b4048','#c9b27a','#eef0f2']},
         post:{cloth:0xc8202a,shade:0x5a5f66,wood:0x6b6f75,rug:['#5a5f66','#c8202a','#d9dde2','#f4f5f6']}
     };
@@ -497,7 +498,7 @@ function createCityInteriors(THREE,{details,tex,merger,shared}){
         for(const a of plan.props.slice(1)){
             if(a.model==='round_wooden_table_01')dining(b,a);
             if(a.model==='standing_chalkboard_01')board(inside,a,o.s);
-            if(a.model==='WoodenTable_01'&&o.s==='office')computer(b,a);
+            if(a.model==='WoodenTable_01'&&['office','police'].includes(o.s))computer(b,a);
             if(a.model==='wooden_bookshelf_worn')binders(b,a);
             if(a.model==='wooden_display_shelves_01'){
                 if(a.d>a.w&&o.s==='post'){
