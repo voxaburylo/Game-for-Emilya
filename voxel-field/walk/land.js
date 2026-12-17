@@ -211,7 +211,15 @@ function createLand(THREE,scene,{earth,ground,world,message}){
         }
         const m=new THREE.Mesh(g,mat);m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;parent.add(m);return m;
     }
+    // Одинаковые таблички («СВОБОДНО», «ПОД БИЗНЕС · цена») делят одну картинку:
+    // каждая своя стоила 0,7 МБ видеопамяти, а их в долине больше пятидесяти.
+    const signTextures=new Map();
     function signTexture(lines,bg='#f4ecd8',fg='#2f3a2c',w=512,h=160){
+        const key=JSON.stringify([lines,bg,fg,w,h]);
+        if(!signTextures.has(key))signTextures.set(key,drawSign(lines,bg,fg,w,h));
+        return signTextures.get(key);
+    }
+    function drawSign(lines,bg,fg,w,h){
         const c=document.createElement('canvas');c.width=w;c.height=h;const g=c.getContext('2d');
         g.fillStyle=bg;g.fillRect(0,0,w,h);
         // Лёгкие волокна, чтобы табличка не выглядела пластиковой.
