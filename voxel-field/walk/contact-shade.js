@@ -146,7 +146,9 @@ function createContactShade(THREE,scene,renderer,{earth,sun,mobile=false}={}){
         scan-=dt;
         if(scan<=0){
             scan=1;
-            for(const o of scene.children)if(o.isMesh&&/^(wall|foundation)-/.test(o.name))receive(o.material);
+            // While a storey fades in, a mesh carries [original, translucent copy].
+            // The copy shares the original's shader hook: patch the original only.
+            for(const o of scene.children)if(o.isMesh&&/^(wall|foundation)-/.test(o.name))receive(Array.isArray(o.material)?o.material[0]:o.material);
         }
         blobTime-=dt;
         if(blobTime<=0){blobTime=mobile?.5:.2;updateBlobs();}

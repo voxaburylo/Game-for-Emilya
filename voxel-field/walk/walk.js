@@ -1880,7 +1880,9 @@ ${groundDetailShader('terrainPoint.y','turf')}
             const alongX=w.axis==='x',plane=alongX?w.z-.5:w.x-.5,cam=alongX?camera.position.z:camera.position.x;
             const side=cam>plane?-1:0;
             const far=alongX?earth.foundationAt(w.x,w.z+side):earth.foundationAt(w.x+side,w.z);
-            const cut=building?level.cells.has(far):level.home.has(far)&&!level.hidden.has(far);
+            // В стройке на верхнем этаже срезаны и стены этажей под ним, иначе они
+            // закрывают лестницу и пол выбранного этажа (17.12.2026).
+            const cut=building?!!far&&level.floors.some(f=>f.index<=level.index&&f.cells.has(far)):level.home.has(far)&&!level.hidden.has(far);
             if(!cut||Math.abs(far.deck-w.deck)>.01)continue;
             low.add(key);
         }

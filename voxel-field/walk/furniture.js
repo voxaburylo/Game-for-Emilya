@@ -60,12 +60,13 @@ function rigOpening(THREE,model,id){
             mesh.position.x-=hinge;
             group.add(mesh);
         }
-        // In the lowered-wall view keep a matching low panel on the same
-        // hinge. The passage stays visible and can still be tapped.
+        // In the lowered-wall view the doorway is open, as in a house builder: only a
+        // flat threshold in the door's colour stays, so the door can still be tapped.
+        // (Before 17.12.2026 a 42 cm panel stood across the entrance like a white block.)
         const width=pair ? .9 : .8;
-        const low=new THREE.Mesh(new THREE.BoxGeometry(width-.012,.42,.055),group.children[0].material);
+        const low=new THREE.Mesh(new THREE.BoxGeometry(width-.012,.035,.16),group.children[0].material);
         low.name='door-cutaway';
-        low.position.set((pair?side*width/2:0)-hinge,.21,0);
+        low.position.set((pair?side*width/2:0)-hinge,.0175,0);
         low.visible=false;
         group.add(low);
         model.add(group);
