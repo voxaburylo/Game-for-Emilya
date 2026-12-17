@@ -1,4 +1,4 @@
--- Админ-меню «Игроки» (walk/admin-players.js). Вставить целиком в Supabase → SQL Editor → Run.
+-- Админ-меню «Игроки» (walk/account-access.js). Вставить целиком в Supabase → SQL Editor → Run.
 -- Скрипт можно запускать повторно. Нужны: profiles (accounts-part1.sql), home_plots (home-plots.sql),
 -- city_devs (city-layout.sql). Админ = аккаунт из таблицы city_devs (тот же, кто строит город).
 -- Что умеет: список всех игроков (когда были в игре, какие участки), новый пароль, новый ник,
