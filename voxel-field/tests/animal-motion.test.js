@@ -7,11 +7,11 @@ c.window={addEventListener:noop};c.setTimeout=c.setInterval=noop;
 c.document.createElement=()=>({style:{},dataset:{},setAttribute:noop,addEventListener:noop});
 for(const file of ['wildlife','animal-care','pets'])
     vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/'+file+'.js'),'utf8'),c);
-async function fixture(kind,fps=30){
+async function fixture(kind,fps=30,floor=()=>0){
     c.localStorage={getItem:()=>JSON.stringify({pets:[{kind,x:0,z:0}]})};
     const collision={move:(x,z,X,Z)=>({x:X,z:Z})};
     const pets=c.createPets(T,new T.Scene(),{earth:{revision:1,landscape:new Map(),foundationAt:()=>false},
-        collision,floor:()=>0,message:noop});
+        collision,floor,message:noop});
     const p=pets.pets[0];
     for(let i=0;i<50&&!p.anim;i++)await new Promise(r=>setImmediate(r));
     assert.ok(p.anim,'GLB loaded');
@@ -146,3 +146,90 @@ test('Tricks are scheduled once and a quick new command blends without resetting
         assert.equal(p.anim.weights.size,1);
     }
 });
+
+// Measure the deformed GLB surface independently of the runtime contact probes.
+// Include the hem when it hangs as low as the shoes.
+function contactSensor(body,height){
+    const points=[],v=new T.Vector3();
+    body.updateMatrixWorld(true);
+    body.traverseVisible(mesh=>{
+        if(!mesh.isSkinnedMesh)return;
+        for(let i=0;i<mesh.geometry.attributes.position.count;i++){
+            mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld);
+            if(v.y<height*.085)points.push({mesh,i});
+        }
+    });
+    assert.ok(points.length);
+    return floor=>{
+        body.updateMatrixWorld(true);
+        let gap=Infinity;
+        for(const {mesh,i} of points){
+            mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld);
+            gap=Math.min(gap,v.y-floor(v.x,v.z));
+        }
+        return gap;
+    };
+}
+const ridge=(x,z)=>-.56*Math.abs(z),valley=(x,z)=>-ridge(x,z);
+const rolling=(x,z)=>.22*Math.sin(z*2.5)+.12*x;
+for(const kind of ['dog','cat']){
+    test(kind+' paws keep contact over a crest and through a hollow',async()=>{
+        for(const hz of [15,30,60])for(const floor of [ridge,valley]){
+            const {p,go,tick}=await fixture(kind,hz,floor);
+            const sense=contactSensor(p.model,kind==='cat'?.36:.56);
+            p.z=-1.2;
+            go(false,2.3);
+            for(let i=0;i<hz*2.4/(kind==='cat'?.5:.85);i++){
+                tick();
+                if(i<hz*.34)continue;
+                const gap=sense(floor);
+                assert.ok(gap>-.016&&gap<.01,kind+' '+hz+' Hz at '+p.z+' gap '+gap);
+            }
+            assert.ok(p.z>1,'crossed both sides');
+        }
+    });
+}
+for(const [kind,height,asset,floor] of [
+    ['bear',1.25,'bear',(x,z)=>-.56*z],['bear',1.25,'bear',rolling],
+    ['wolf',.86,'wolf',valley],['stag',2.2,'elk',valley]
+]){
+    test(kind+' steps follow the surface on '+(floor.name||'descent'),async()=>{
+        const actor=await c.loadForestActor(kind,height,asset),body=actor.body;
+        const sense=contactSensor(body,height),a={x:0,z:-1.2,mood:'walk',anim:'walk'};
+        const species=vm.runInContext('forestSpecies',c)[kind];
+        const [length,width]=vm.runInContext('animalStance',c)[kind];
+        for(let i=0;i<30*2.4/species.walk;i++){
+            a.z+=species.walk/30;
+            c.supportAnimal(a,floor,0,length,width,1/30);
+            body.position.set(0,a.y,a.z);
+            body.rotation.set(a.pitch,Math.PI,a.roll,'YXZ');
+            actor.play('walk',species.frames[0]*species.walk*Math.hypot(1,a.grade)/species.stride,1/30);
+            actor.plantFeet(floor,a,true);
+            if(i<11)continue;
+            const gap=sense(floor);
+            assert.ok(Math.abs(gap)<.016,kind+' at '+a.z+' gap '+gap);
+        }
+    });
+}
+for(const kind of ['mark','lina','elina']){
+    test(kind+' keeps ground contact without a sharp hip rise over bumps',async()=>{
+        const actor=await c.loadForestActor('resident',1.76,kind),body=actor.body;
+        const floor=kind==='elina'?ridge:rolling;
+        const gait=c.createResidentGait(actor,{support:floor}),sense=contactSensor(body,1.76);
+        const v=new T.Vector3();
+        body.position.z=-1.2;
+        body.rotation.y=Math.PI;
+        let previous;
+        for(let i=0;i<45;i++){
+            body.position.z+=1.6/30;
+            body.position.y=floor(0,body.position.z);
+            gait.update(1/30,1.6);
+            if(i<11)continue;
+            const gap=sense(floor);
+            assert.ok(Math.abs(gap)<.016,kind+' gap '+gap);
+            const y=actor.joints.hips.getWorldPosition(v).y;
+            if(previous!==undefined)assert.ok(Math.abs(y-previous)<(floor===ridge?.125:.1),'hip step '+(y-previous));
+            previous=y;
+        }
+    });
+}

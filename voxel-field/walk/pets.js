@@ -207,6 +207,7 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
             // оглядывается в клипе Idle. Для поглаживания берём темя.
             const mouth=o.getObjectByName(p.kind==='cat'?'tongue_05_0':'R_upperlip_1_jnt91');
             p.anim={mixer,actions,current:idle,weights:new Map([[idle,1]]),holding:false,name:K.idle,mouth,head};
+            p.anim.feet=animalFootContacts(p.model,K.height,()=>0);
             // Команда могла прийти, пока модель ещё загружалась.
             if(p.doing==='sleep')play(p,K.sleep,{hold:K.sleepAt});
             else if(['sit','eat','beg'].includes(p.doing))play(p,K.sit,{hold:K.sitAt});
@@ -434,6 +435,7 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
         const minutes=dt/60;
         for(const p of pets){
             const K=petKinds[p.kind];
+            p.anim?.feet.restore();
             // Borrow only the model for the examination. A save during this
             // animation still records the pet's real home and walking route.
             if(treatment?.kind==='pet'&&p.id===treatment.pet){
@@ -483,11 +485,17 @@ function createPets(THREE,scene,{earth,floor,ground=floor,collision,furniture,me
             const yaw=p.model.rotation.y+Math.atan2(Math.sin(dy),Math.cos(dy))*(p.doing==='walk'?1:1-Math.exp(-dt*10));
             supportAnimal(p,floor,yaw,K.body,K.body*.42,dt,ground);
             p.model.position.set(p.x,p.y,p.z);
-            if(insideHome(p.x,p.z))p.pitch=p.roll=0;
+            const indoor=insideHome(p.x,p.z);
+            if(indoor)p.pitch=p.roll=0;
             p.model.rotation.set(-p.pitch,yaw,-p.roll,'YXZ');
             // табличка
             setBadge(p,p.lost?'❓':p.sick?'🤒':p.doing==='sleep'?'💤':p.heart>now()?'❤️':p.food<25?'🍖':p.fun<25?'🎾':p.energy<20?'😴':null);
             animatePet(p,dt);
+            // Поправляем только отрисовку. Опора тела, маршрут и падение
+            // остаются за физикой. Трюк или положение на лежанке задаёт клип.
+            if(p.anim&&p.grounded&&heroD<20&&!indoor&&(p.anim.travel||p.anim.name===K.idle)){
+                p.anim.feet(floor,p,heroD<12);
+            }
         }
         if(clock>1){clock=0;showBowls();if(!panel.hidden)renderPanel();}
         if(saveClock>5){saveClock=0;if(dirty)save();}

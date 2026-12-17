@@ -927,6 +927,9 @@ function createResidentGait(actor,physics){
             heel.set(0,-rest.y,lever(.07));
             const edge=bottom(pitch-.43);
             leg.tip=vec().set(0,edge.y,edge.z).applyAxisAngle(axis,pitch);
+            // На входе в ложбину за носком уже начинается встречный склон.
+            const rim=bottom(pitch-1.03);
+            leg.rim=vec().set(0,rim.y,rim.z).applyAxisAngle(axis,pitch);
         }
     }
     fitSoles();
@@ -946,12 +949,13 @@ function createResidentGait(actor,physics){
     let running=false,walking=false,active=false,yaw=0,speed=0,bank=0,lean=0,fall=0,landing=0;
     let release=0,phase=0,runMix=0,stopping=0,look=0,grade=0,distance=0;
     let torsoPitch=0,turnRate=0,lastX=0,lastZ=0,brake=0;
+    let pathGrade=0,across=0,previousHip=null;
     function releaseFeet(){
-        for(const leg of legs){leg.locked=leg.leaving=leg.prepared=leg.starting=leg.launch=false;leg.correction.set(0,0,0);leg.twist=leg.lift=0;}
+        for(const leg of legs){leg.across=0;leg.locked=leg.leaving=leg.prepared=leg.starting=leg.launch=false;leg.correction.set(0,0,0);leg.twist=leg.lift=0;}
         stopping=leadSide=pivotLag=0;pivot=null;planted=false;
     }
     function reset(){
-        release=tired=softness=torsoPitch=turnRate=brake=0;
+        release=tired=softness=torsoPitch=turnRate=brake=pathGrade=across=0;previousHip=null;
         for(const {joint} of hems)joint.scale.y=1;
         running=walking=active=false;speed=bank=lean=fall=landing=phase=runMix=look=grade=distance=0;
         releaseFeet();
@@ -1037,6 +1041,7 @@ function createResidentGait(actor,physics){
         const dx=ground(x-.10,z)-ground(x+.10,z),dz=ground(x,z-.10)-ground(x,z+.10);
         normal.set(clamp(dx,-.12,.12),.20,clamp(dz,-.12,.12)).normalize();
         leg.slope=-normal.dot(forward)/normal.y;
+        leg.across=-normal.dot(side)/normal.y;
         normal.lerp(up,step(lift/length,.025,.18)).normalize();
         // Перекат с пятки на носок и подхват стопы при выносе колена.
         const push=.26*step(grade,.08,.42);
@@ -1065,7 +1070,17 @@ function createResidentGait(actor,physics){
         const toe=delta.copy(front).applyQuaternion(rotation);
         const heel=axis.copy(leg.heel).applyQuaternion(rotation);
         foot.quaternion.copy(foot.parent.getWorldQuaternion(parent).invert()).multiply(rotation).multiply(leg.neutral);
-        const base=Math.max(ground(target.x+toe.x,target.z+toe.z)-toe.y,ground(target.x+heel.x,target.z+heel.z)-heel.y);
+        let base=Math.max(ground(target.x+toe.x,target.z+toe.z)-toe.y,ground(target.x+heel.x,target.z+heel.z)-heel.y);
+        // На выпуклом перегибе середина подошвы может оказаться ниже
+        // поверхности, даже если пятка и носок на своих местах.
+        if(Math.abs(dx)+Math.abs(dz)>.006||Math.abs(pathGrade)>.03){
+            const mid=ground(target.x+(toe.x+heel.x)*.5,target.z+(toe.z+heel.z)*.5)-(toe.y+heel.y)*.5;
+            base=Math.max(base,mid);
+            if(leg.rim){
+                const edge=p.copy(leg.rim).applyQuaternion(rotation);
+                base=Math.max(base,ground(target.x+edge.x,target.z+edge.z)-edge.y);
+            }
+        }
         target.y=body.position.y+clamp(base-body.position.y,rest.y-.27,rest.y+.31)+lift;
         if(walking)leg.stop.y=target.y;
     }
@@ -1184,7 +1199,7 @@ function createResidentGait(actor,physics){
         const transfer=step(swing,0,1);
         const tuck=child?step(arch,.05,.39)*(.46+.48*runMix)*(1-stance)*(transfer-swing):0;
         const along=distance*(stance*.5-t+transfer-tuck)*weight+
-            clamp(grade,-.4,.4)*length*effort*.39;
+            clamp(pathGrade,-.45,.45)*length*effort*.41;
         target.copy(body.position).addScaledVector(forward,along-rest.z)
             .addScaledVector(side,rest.x*(1-.18*weight));
         // На тесном повороте шаг короткий, но ботинку всё равно нужен просвет.
@@ -1261,8 +1276,17 @@ function createResidentGait(actor,physics){
         // Один цикл клипа — два шага. На малой скорости делаем короткие
         // шаги, вместо замедленного переноса ноги на полную длину.
         // На уклоне уменьшаем перепад высоты между ногами более частым
-        // и коротким шагом. Берём тот же уклон, что и для наклона подошв.
-        const hill=step(Math.abs(grade),.07,.48);
+        // и коротким шагом.
+        // Следующий след выбираем по участку перед корпусом. Наклон
+        // под задней ногой на вершине уже может иметь обратный знак.
+        if(walking&&!stairs&&!physics.falling){
+            const ahead=length*.46,behind=length*.12;
+            const a=ground(x+forward.x*ahead,z+forward.z*ahead);
+            const b=ground(x-forward.x*behind,z-forward.z*behind);
+            const slope=clamp((a-b)/(ahead+behind),-.68,.68);
+            pathGrade+=(slope-pathGrade)*(moved?1-Math.exp(-dt*17):1);
+        }else pathGrade=0;
+        const hill=step(Math.max(Math.abs(pathGrade),Math.abs(grade)),.07,.48);
         runMix+=(Number(running)-runMix)*smooth;
         const stride=length*(1.53+.91*runMix)*(1-hill*.34)*
             (1-.075*tired-.08*softness)*style.stride;
@@ -1317,7 +1341,7 @@ function createResidentGait(actor,physics){
             actor.grip.release(THREE.MathUtils.smoothstep(release,0,releaseTime));
         }
         if(physics.falling){
-            fall+=dt;landing=0;
+            previousHip=null;across=0;fall+=dt;landing=0;
             for(const {joint} of hems)joint.scale.y=1;
             const lift=Math.min(1,fall*5);
             turn(j.upperarml,forward,lift*.39);turn(j.upperarmr,forward,-lift*.39);
@@ -1337,12 +1361,17 @@ function createResidentGait(actor,physics){
         const pitch=lean+travel*(.025+.101*runMix+.19*grade+(stairs?.09:0));
         torsoPitch+=(pitch-torsoPitch)*(1-Math.exp(-dt*14));
         turn(j.spine,side,-torsoPitch-sink*.9-.095*tired);
-        turn(j.chest,forward,bank);
+        // Небольшой противовес в сторону подъёма при движении вдоль
+        // косогора. Учитываем обе подошвы, не наклоняем голову вместе с грудью.
+        const cross=walking&&!onTread?((legs[0].across||0)+(legs[1].across||0))*.5:0;
+        across+=(cross-across)*smooth;
+        const balanceRoll=bank+travel*clamp(across*.16,-.09,.09);
+        turn(j.chest,forward,balanceRoll);
         look+=(clamp(spin*.04,-.24,.24)-look)*smooth;
         turn(j.neck,up,look*.43);
         turn(j.head,up,look*.57);
         // В повороте плечи наклоняются сильнее головы, взгляд держит горизонт.
-        turn(j.neck,forward,-.62*bank);
+        turn(j.neck,forward,-.62*balanceRoll);
         turn(j.neck,side,.4*torsoPitch-.06*tired);
         // Половина цикла на опору при ходьбе, более короткий контакт и полёт при беге.
         const stance=Math.min(.5-.21*runMix,.78*length/Math.max(.001,distance));
@@ -1392,6 +1421,13 @@ function createResidentGait(actor,physics){
             walking?moving:THREE.MathUtils.lerp(moving,upright,step(stopTime-stopping,0,stopTime));
         p.addScaledVector(side,sway);
         p.y+=clamp(Math.min(ceiling,rise-length*.026*brake)-sink,stairs?-.39:-.24,.18);
+        // После отталкивания задней ногой предел досягаемости резко
+        // поднимается. Разгибаем колено постепенно, не сдвигая саму опору.
+        if(walking&&!stairs&&previousHip!==null&&dt>0&&hill>.02){
+            const limit=previousHip+dt*(.54*size+pace*(.34+Math.max(0,pathGrade)));
+            p.y-=Math.min(.085*size,Math.max(0,p.y-limit))*hill;
+        }
+        previousHip=walking&&!stairs?p.y:null;
         j.hips.position.copy(j.hips.parent.worldToLocal(p));
         for(const {thigh,knee,foot,target} of legs){
             delta.subVectors(target,foot.getWorldPosition(p));
@@ -1400,7 +1436,9 @@ function createResidentGait(actor,physics){
         for(const {joint,edge} of hems){
             joint.scale.y=1;
             joint.localToWorld(p.copy(edge));
-            const lift=ground(p.x,p.z)+.024*scale-p.y;
+            // На гребне опора под краем юбки выше, чем под каблуками.
+            const margin=Math.min(.042,Math.abs(legs[0].slope-legs[1].slope)*.048);
+            const lift=ground(p.x,p.z)+(.024+margin)*scale-p.y;
             joint.scale.y=1-clamp(lift/(.38*scale),0,.55);
         }
     }
@@ -1526,17 +1564,35 @@ function fitGardenContacts(actor,job,t,ground){
 // Сохраняем подошву, носок и пятку в стойке. На переломе рельефа
 // самой низкой относительно земли может оказаться любая из этих точек.
 function animalFootContacts(body,height,idleWeight){
+    // При загрузке выбираем нижние точки контура. В игре обходим
+    // только их. Для широких лап и копыт добавляем косые направления.
+    const directions=[[0,-1.3],[0,0],[0,1.3],[-.74,0],[.74,0]];
+    if(body.name==='bear'||body.name==='horse'||body.name==='stag')directions.push([.23,.34],[-.23,.34],[.23,-.34],[-.23,-.34]);
     const paws=[],v=new THREE.Vector3(),local=new THREE.Vector3(),inverse=new THREE.Matrix4();
     body.updateMatrixWorld(true);
+    inverse.copy(body.matrixWorld).invert();
     body.traverse(mesh=>{
         if(!mesh.isSkinnedMesh)return;
         for(let i=0;i<mesh.geometry.attributes.position.count;i++){
-            mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld);
-            if(v.y>height*.075)continue;
-            const quadrant=(v.x<0?2:0)+(v.z<0?1:0);
+            mesh.getVertexPosition(i,v).applyMatrix4(mesh.matrixWorld).applyMatrix4(inverse);
+            if(v.y>height*(body.name==='bear'?.10:.075))continue;
+            // У собаки стойка асимметрична. Край левой лапы попадает
+            // в правую половину габаритов, поэтому берём сторону из скелета.
+            const bone=mesh.skeleton.bones[mesh.geometry.attributes.skinIndex.getX(i)].name;
+            const side=/^[LR][FB]?_.*_jnt/.test(bone)?bone[0]==='R':v.x<0;
+            const quadrant=(side?2:0)+(v.z<0?1:0);
             const paw=paws[quadrant]??={points:[]};
-            for(let j=0;j<3;j++){
-                const score=v.y+(j-1)*.62*v.z;
+            // Сгибающиеся пальцы и копыта на переломе опираются и
+            // серединой стопы. Отбираем точки один раз при загрузке.
+            if(body.name==='bear'||(body.name==='stag'&&bone.includes('Leg3'))){
+                const band=Math.floor(v.z/(height*(body.name==='stag'?.012:.035)));
+                const bands=paw.bands??=new Map();
+                if(!bands.has(band)||v.y<bands.get(band).y)bands.set(band,{mesh,i,y:v.y});
+            }
+            // Кроме носка и пятки проверяем края широкой лапы поперёк склона.
+            for(let j=0;j<directions.length;j++){
+                const [x,z]=directions[j];
+                const score=v.y+x*v.x+z*v.z;
                 if(!paw.points[j]||score<paw.points[j].score)paw.points[j]={mesh,i,score};
             }
         }
@@ -1545,6 +1601,10 @@ function animalFootContacts(body,height,idleWeight){
     for(const paw of feet){
         const {mesh,i}=paw.points[1],attr=mesh.geometry.attributes;
         paw.center=paw.points[1];
+        if(paw.bands){
+            paw.points.push(...paw.bands.values());
+            delete paw.bands;
+        }
         paw.points=paw.points.filter((p,j,all)=>all.findIndex(q=>q.i===p.i&&q.mesh===p.mesh)===j);
         let best=0,bone;
         for(const get of ['getX','getY','getZ','getW']){
@@ -1605,10 +1665,17 @@ function animalFootContacts(body,height,idleWeight){
                 .applyQuaternion(ear.bone.parent.getWorldQuaternion(rotation).invert());
             ear.bone.quaternion.premultiply(rotation.setFromAxisAngle(axis,.28*standing*Math.sin(Math.PI*t/.38)**2));
         }
+        // На резком переломе склона длина шага выходит за пределы
+        // опорной базы. Поворачиваем корпус по передней и задней опоре,
+        // вычитая подъём лапы при переносе, чтобы не раскачивать спину.
+        const walking=detail&&(a.anim==='walk'||a.anim?.travel);
+        const curve=walking?THREE.MathUtils.smoothstep(a.bend||0,.035,.27):0;
+        const align=Math.max(standing,curve);
         let correction,lift,low;
         // В стойке передние и задние лапы могут быть на разном расстоянии
         // от гребня. Уточняем тангаж по реальным точкам опоры обеих пар.
-        body.rotation.x=a.pitch;
+        // Сохраняем наклон, заданный физикой. У питомцев и лесных
+        // зверей продольные оси направлены в разные стороны.
         for(let pass=0;pass<2;pass++){
             body.updateMatrixWorld(true);
             inverse.copy(body.matrixWorld).invert();
@@ -1628,19 +1695,20 @@ function animalFootContacts(body,height,idleWeight){
                 correction=Math.max(correction,paw.depth);
                 lift=Math.min(lift,paw.lift);
                 if(paw.leg&&paw.lift<height*.04)low=Math.min(low,paw.depth);
-                if(paw.z<0&&paw.depth>front){front=paw.depth;frontZ=paw.z;}
-                if(paw.z>0&&paw.depth>back){back=paw.depth;backZ=paw.z;}
+                const level=paw.depth+Math.max(0,paw.lift)*curve*(1-standing);
+                if(paw.z<0&&level>front){front=level;frontZ=paw.z;}
+                if(paw.z>0&&level>back){back=level;backZ=paw.z;}
             }
-            if(pass||standing<.02||backZ-frontZ<height*.23||!Number.isFinite(front-back))break;
+            if(pass||align<.02||backZ-frontZ<height*.23||!Number.isFinite(front-back))break;
             const adjust=clamp((front-back)/(backZ-frontZ),-.17,.17);
             if(Math.abs(adjust)<.01)break;
-            body.rotation.x+=adjust*.9*standing;
+            body.rotation.x+=adjust*.9*align;
         }
         // Сохраняем высоту полёта, заданную галопом. Остальное смещение
         // делят корпус и согнутые лапы, не растягивая кости.
-        const flight=a.anim==='run'?Math.max(0,lift)*Math.cos(a.pitch)*Math.cos(a.roll):0;
+        const flight=a.anim==='run'||a.anim?.name==='Trot'?Math.max(0,lift)*Math.cos(a.pitch)*Math.cos(a.roll):0;
         const flex=standing*clamp((correction-low-.015)*.68,0,height*.092);
-        const offset=clamp(correction+flight-flex,-height*.14,height*.24);
+        const offset=clamp(correction+flight-flex,-height*.14,height*(.24+.045*curve));
         body.position.y=a.y+offset;
         if(!detail)return;
         if(tail&&end){
@@ -1658,6 +1726,9 @@ function animalFootContacts(body,height,idleWeight){
         }
         for(const paw of feet){
             if(!paw.leg||paw.lift>height*.08)continue;
+            // Во время шага у медведя фаланги сгибаются независимо от
+            // голеностопа. Не тянем свободную лапу к земле за лодыжку.
+            if(body.name==='bear'&&standing<.5&&paw.depth<offset)continue;
             const dy=clamp(paw.depth-offset,-height*.05,height*.11);
             if(Math.abs(dy)<.006||flight>.01)continue;
             for(let j=0;j<3;j++)paw.pose[j].copy(paw.leg[j].quaternion);

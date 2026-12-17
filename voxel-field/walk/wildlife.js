@@ -126,6 +126,7 @@ function supportAnimal(a,height,yaw,front,side,dt,slopeHeight=height){
     a.pitch=reset?pitch:a.pitch+(pitch-a.pitch)*k;
     a.roll=reset?roll:a.roll+(roll-a.roll)*k;
     a.grade=along;
+    a.bend=deck||!lengthOK?0:Math.abs(fore+rear-2*center)/(2*front);
 }
 
 function createWildlife(world,surface){
