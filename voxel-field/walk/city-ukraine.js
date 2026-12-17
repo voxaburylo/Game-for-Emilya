@@ -247,7 +247,9 @@ function createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P}){
                 for(let k=1;k<backN;k++)spots.push([-X+k*w/backN,y,-Z-.24,Math.PI]);
                 if(sideN===1)for(const s of [-1,1])spots.push([s*(X+.24),y,-Z+.9,s*Math.PI/2]);
             }
-            const count=Math.min(spots.length,1+Math.floor(rnd*3)+(fl>1?1:0));
+            // Rooms you can walk into (shop, cafe, post…): units on their walls showed through from inside.
+            const room=typeof cityVenuePlan==='function'&&cityVenuePlan(o,P);
+            const count=room?0:Math.min(spots.length,1+Math.floor(rnd*3)+(fl>1?1:0));
             for(let i=0;i<count;i++){
                 const k=Math.floor(hash(o.id+i)*spots.length),[lx,ly,lz,ry]=spots.splice(k,1)[0];
                 if(Math.abs(lx)>X&&Math.sign(lx)===pipeSide&&Math.abs(ly-(fh*.55+.95))<.8)continue;   // clear of the gas pipe

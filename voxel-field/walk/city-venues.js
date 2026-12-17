@@ -3,7 +3,7 @@
 function cityVenuePlan(o,P){
     // Compact custom hospitals retain their dialog, as do GLB service doors.
     const hospital=o.s==='hospital'&&o.w>=14&&o.d>=9&&o.h>=3.6&&typeof clinicRoomPlan==='function';
-    if(o.t!=='building'||(!hospital&&!['shop','cafe','bakery'].includes(o.s)))return null;
+    if(o.t!=='building'||(!hospital&&!['shop','cafe','bakery','post'].includes(o.s)))return null;
     const X=o.w/2,Z=o.d/2,gap=.94,obstacles=[],walls=[],props=[],boxes=[],pots=[];
     const point=(x,z)=>{
         const [dx,dz]=P.rot(x,z,o.r);
@@ -52,7 +52,7 @@ function cityVenuePlan(o,P){
                     const x=side*X*.59;
                     place('round_wooden_table_01',x,.85,1.32,.79,1.32);
                     for(const s of [-1,1])place('WoodenChair_01',x,.85+s*.99,.53,1,.55,s>0?Math.PI:0);
-                }else if(o.s==='shop'){
+                }else if(o.s==='shop'||o.s==='post'){
                     for(const z of [-.55,1.4])place('wooden_display_shelves_01',side*(X-1.38),z,.73,1.56,1.87,side===1?Math.PI:0);
                 }else place('standing_chalkboard_01',side*(X-.96),.95,.82,1.38,.69);
             }
@@ -123,7 +123,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         const ink=plan.clinic?0x397576:style.sign;
         const cream=lambert({color:style.trim}),accent=lambert({color:ink});
         const glass=new THREE.MeshPhongMaterial({color:0xc4d7df,envMap:sky,reflectivity:.32,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide});
-        const floor={cafe:'herringbone_parquet',shop:'interior_tiles',bakery:'terracotta_floor_tiles',hospital:'interior_tiles'}[s];
+        const floor={cafe:'herringbone_parquet',shop:'interior_tiles',bakery:'terracotta_floor_tiles',hospital:'interior_tiles',post:'interior_tiles'}[s];
         merger().box(w,.55,d,0,-.32,0,0,2).mesh(mat.stone,obj);
         merger().box(w,.06,d,0,-.03,0,0,2.1).mesh(lambert({map:tex('decor/'+floor+'.jpg')}),obj).receiveShadow=true;
         merger().box(w+.26,.2,d+.26,0,h+.1,0,0,3).mesh(mat.roof,roof);
@@ -171,7 +171,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         const sign=new THREE.Mesh(new THREE.PlaneGeometry(signW,signH),
             lambert({map:shopfrontSign(b.name.toUpperCase(),b.sign,!!plan.clinic)}));
         sign.position.set(0,Math.min(h-.05-signH/2,3.43),Z+.045);front.add(sign);
-        if(!plan.clinic){
+        if(!plan.clinic&&style.awning){
             const awning=merger().box(w-.48,.07,1.28,0,0,0,0,(w-.48)*4/pairs);
             const shade=new THREE.Group();front.add(shade);shade.position.set(0,2.69,Z+.6);shade.rotation.x=.23;
             const stripes=awningTexture(...style.awning);
@@ -199,7 +199,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             linen.box(counter.w+.1,.08,.8,0,.96,counter.z);
             linen.box(counter.w-.1,.07,.74,0,.14,counter.z);
             function display(x,y,z,width,depth,n){
-                if(s==='shop')return; // Modelled produce is batched in city-interiors.js.
+                if(s==='shop'||s==='post')return; // Produce and parcels are batched in city-interiors.js.
                 const along=width>=depth,len=Math.max(width,depth);
                 for(let i=0;i<n;i++){
                     const t=len*((i+.5)/n-.5),cx=x+(along?t:0),cz=z+(along?0:t);
@@ -248,7 +248,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         }
         if(!plan.clinic){
             const panel=new THREE.Mesh(new THREE.PlaneGeometry(Math.min(w-1,4),.74),
-                lambert({map:shopfrontSign(({shop:'СВЕЖИЙ УРОЖАЙ',cafe:'КАФЕ   •   МЕНЮ',bakery:'СВЕЖАЯ ВЫПЕЧКА'})[s],style.sign,false)}));
+                lambert({map:shopfrontSign(({shop:'СВЕЖИЙ УРОЖАЙ',cafe:'КАФЕ   •   МЕНЮ',bakery:'СВЕЖАЯ ВЫПЕЧКА',post:'ПОСИЛКИ   •   ЛИСТИ'})[s],style.sign,false)}));
             panel.position.set(0,2.55,-Z+.26);sides.find(s=>s.nz===-1).side.add(panel);
             panel.castShadow=panel.receiveShadow=true;
         }
@@ -453,7 +453,7 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
         const {s,name}=active.item,id=hero(),selling=s==='shop',family=earth.family;
         dialog.querySelector('span').textContent=name||P.styles[s].name;
         const full=earth.satiety(id);
-        dialog.querySelector('p').textContent='Баланс '+family.coins+' ¢ · '+(selling?'Городской склад':'Сытость '+full+'%');
+        dialog.querySelector('p').textContent='Баланс '+family.coins+' ¢'+(s==='post'?'':' · '+(selling?'Городской склад':'Сытость '+full+'%'));
         const section=dialog.querySelector('section');section.replaceChildren();
         function row(text,detail,price,disabled,action,success){
             const btn=document.createElement('button'),title=document.createElement('span'),sub=document.createElement('small');
@@ -483,6 +483,11 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
                 p.textContent=q.buyer+' · '+q.name+' × '+q.need+' · сейчас +'+q.price+' ¢/шт.';
                 section.append(p);
             }
+        }else if(s==='post'){
+            // The post office hands out the same letters job as the notice board.
+            const job=document.querySelector('#odd-job button');
+            row('Разнести письма','Отнеси письмо в каждое здание города','+'+(typeof oddJobPay==='number'?oddJobPay:20),
+                !job||job.disabled,()=>{job.click();dialog.close();return true;},'Письма в сумке');
         }else cityMeals[s].forEach((_,i)=>{
             const {name,price,gain,used}=earth.mealOffer(s,i);
             const help=full>=100?'Вы сыты':price>family.coins?'Недостаточно монет':'Съесть · +'+Math.min(gain,100-full)+'% сытости';
@@ -514,7 +519,7 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
         atCounter=!!pos&&Math.hypot(pos.x-p.x,pos.z-p.z)<1.15;
         if(dialog.open&&!atCounter)dialog.close();
         if(!active)return;
-        const label=active.plan.clinic?clinic?.label(active):!atCounter?'К прилавку':active.item.s==='shop'?'Городской склад':'Меню';
+        const label=active.plan.clinic?clinic?.label(active):!atCounter?'К прилавку':active.item.s==='shop'?'Городской склад':active.item.s==='post'?'Окошко':'Меню';
         if(serve.textContent!==label)serve.textContent=label;
     }
     function floorAt(x,z){
