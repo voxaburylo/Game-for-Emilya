@@ -9,6 +9,7 @@ const cityPlan=(()=>{
     const pad={x0:38,x1:92,z0:-15,z1:25,blend:14};
     // The town's entrance from the bridge: level ground for the police station and the fire station.
     const annex={x0:21,x1:38,z0:-10,z1:27,blend:8};
+    const sinPad={x0:98,x1:171,z0:1,z1:74,blend:18};
     const south={x0:34,x1:79,z0:21,z1:90,blend:26};
     const north={x0:8,x1:58,z0:-81,z1:1,blend:16};
     const street={z:7,x0:36,x1:92,half:3.5,walk:2.5};
@@ -107,7 +108,7 @@ const cityPlan=(()=>{
             bx0=Math.min(bx0,a.x);bx1=Math.max(bx1,a.x);bz0=Math.min(bz0,a.z);bz1=Math.max(bz1,a.z);
         }
     });
-    const bound={x0:Math.min(bx0,pad.x0)-reach-pad.blend,x1:Math.max(bx1,pad.x1)+reach+pad.blend,z0:Math.min(bz0,pad.z0,north.z0)-reach-pad.blend,z1:Math.max(bz1,pad.z1,south.z1)+reach+south.blend};
+    const bound={x0:Math.min(bx0,pad.x0)-reach-pad.blend,x1:Math.max(bx1,sinPad.x1)+reach+sinPad.blend,z0:Math.min(bz0,pad.z0,north.z0)-reach-pad.blend,z1:Math.max(bz1,pad.z1,south.z1)+reach+south.blend};
     const inBound=(x,z)=>x>=bound.x0&&x<=bound.x1&&z>=bound.z0&&z<=bound.z1;
     // Nearest point of each road near (x,z): [{road,d,y,bridge}], closest first.
     function near(x,z){
@@ -148,6 +149,10 @@ const cityPlan=(()=>{
         const fade=smooth(0,6,homeGap);
         const p=outsideRect(x,z,pad);
         if(p<pad.blend)h+=(level-h)*(1-smooth(0,pad.blend,p))*fade;
+        if(layout?.sin){
+            const gap=outsideRect(x,z,sinPad);
+            if(gap<sinPad.blend)h+=(level-h)*(1-smooth(0,sinPad.blend,gap));
+        }
         if(layout?.south){
             const gap=outsideRect(x,z,south);
             if(gap<south.blend)h+=(level-h)*(1-smooth(0,south.blend,gap))*fade;
@@ -392,7 +397,7 @@ const cityPlan=(()=>{
         const plants=[];
         for(const p of Array.isArray(l?.plants)?l.plants.slice(0,40000):[])
             if(Array.isArray(p)&&plantKinds[p[0]])plants.push([p[0],Math.round(num(p[1])*10)/10,Math.round(num(p[2])*10)/10]);
-        return {v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0};
+        return {v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0};
     }
     // What grass, trees and the map ask about: roads, areas and houses of the current layout.
     const live={roads:[],areas:[],houses:[],box:null};
@@ -462,7 +467,73 @@ const cityPlan=(()=>{
         for(const x of [24,30,43,49])prop('planter',x,-49.2);
         return {...l,items,plants,north:1};
     }
+    // Simplified OSM geometry. Local metre coordinates and licence in SINELNYKOVE.md.
+    const sinStreets=[
+        ['Музична',[[425,736],[407,821],[387,903],[383,920]]],
+        ['Кримська',[[328,713],[425,736],[552,767]]],
+        ['Південна',[[307,797],[407,821],[502,842]]],
+        ['Садова',[[282,879],[387,903]]],
+        ['Садова',[[282,898],[383,920]]],
+        ['Виконкомівська',[[394,1009],[417,977],[443,934],[451,932],[502,842],[552,767],[567,743]]],
+        ['',[[383,920],[379,935],[376,950],[379,955],[395,965],[417,977]]],
+        ['',[[443,934],[438,930],[415,923],[391,917],[384,916]]]
+    ];
+    const districtPoint=(x,z)=>[118+(x-387)*.23,47+(z-903)*.23];
     function extendTown(l){
+        const town=extendCentre(l);
+        if(town.sin||!town.south||!town.items.some(o=>o.id.startsWith('south-')&&o.m==='hotel'))return town;
+        const inside=(x,z,a=0,b=a)=>x+a>=98&&x-a<=170&&z+b>=1&&z-b<=74;
+        if(town.items.some(o=>{
+            if(o.id.startsWith('sin-'))return true;
+            if(o.t==='road')return smoothLine(o.pts).some(p=>inside(p.x,p.z,roadKinds[o.k].half));
+            if(!['building','area','model'].includes(o.t))return inside(o.x,o.z);
+            const {w,d}=dims(o),c=Math.abs(Math.cos(o.r)),s=Math.abs(Math.sin(o.r));
+            return inside(o.x,o.z,(w*c+d*s)/2,(d*c+w*s)/2);
+        })||town.plants.some(([,x,z])=>inside(x,z)))return town;
+        const items=town.items.slice(),plants=town.plants.slice();
+        const add=(id,o)=>items.push({id:'sin-'+id,...o});
+        sinStreets.forEach(([,pts],i)=>add('road'+i,{t:'road',k:'lane',pts:pts.map(p=>districtPoint(...p))}));
+        add('link',{t:'road',k:'lane',pts:[[92,7],districtPoint(328,713)]});
+        function building(id,s,name,e,n,w,d,h,r,wall){
+            const [x,z]=districtPoint(e,n);
+            add(id,{t:'building',s,name,x,z,w,d,h,r,wall});
+            if(s==='shop'){
+                const [dx,dz]=rot(0,d/2+1.1,r);
+                add(id+'-walk',{t:'area',k:'pavers',x:x+dx,z:z+dz,w,d:2.2,r});
+            }
+        }
+        // Four long blocks parallel to Vykonkomivska. Doors face the street.
+        [[502,893],[526,855],[550,814],[574,773]].forEach(([e,n],i)=>{
+            building('flat'+i,'house','Виконкомівська',e+13,n,8,4.6,12,-2.115,i%2?'beige_wall_001':'white_stucco');
+        });
+        building('atb','shop','АТБ-Маркет',457,984,10,8,4.8,-2.1,'white_stucco');
+        building('avr','shop','Аврора',432,865,8,8,4.6,-1.79,'painted_brick');
+        building('fort','shop','Фортуна',453,778,8,8,4.6,-.22,'yellow_plaster');
+        for(const [i,[e,n,r]] of [[351,751,-.22],[388,759,-.22],[343,843,2.92],[373,853,2.92],[493,793,-.22],[345,953,2.92]].entries())
+            building('home'+i,'house',i<2?'Кримська':i===5?'Садова':'Південна',e,n,5.6,4.5,3.5,r,i%2?'brick_wall_001':'beige_wall_001');
+        // A paved pedestrian edge along the main shopping street.
+        for(const [i,[e,n]] of [[502,893],[526,855],[550,814],[574,773]].entries()){
+            const [x,z]=districtPoint(e+13,n);
+            const point=(u,v)=>{const [a,b]=rot(u,v,-2.115);return {x:x+a,z:z+b};};
+            add('walk'+i,{t:'area',...point(0,3.45),w:9.6,d:1.9,k:'pavers',r:-2.115});
+            add('lamp'+i,{t:'lamp',...point(3,4),r:0});
+            add('bench'+i,{t:'bench',...point(-2.5,2.9),r:-2.115});
+            const tree=point(-3.7,4);
+            plants.push(['birch',Math.round(tree.x*10)/10,Math.round(tree.z*10)/10]);
+        }
+        return {...town,items,plants,sin:1};
+    }
+    function streetAt(x,z){
+        if(!layout?.sin||x<90||x>177||z<0||z>78)return '';
+        let name='',best=7;
+        for(const road of live.roads){
+            if(!road.item.id.startsWith('sin-road'))continue;
+            const gap=lineGap(road.samples,x,z);
+            if(gap<best){name=sinStreets[Number(road.item.id.slice(8))]?.[0]||'';best=gap;}
+        }
+        return name;
+    }
+    function extendCentre(l){
         const town=extendNorth(l);
         if(!town.north||town.south||!models.has('hotel')||
             !town.items.some(o=>o.id.startsWith('north-')&&o.m==='townhall')||
@@ -697,7 +768,7 @@ const cityPlan=(()=>{
         setLayout(saved?.layout||defaultLayout());
     }
     return {level,deckY,pad,street,key,samples,roads,dirt,bridges,ends,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,dirtAt,collide,nearest,near,inBound,
-        styles,walls,signKinds,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
+        styles,walls,signKinds,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,streetAt,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
         get layout(){return layout;},get revision(){return revision;}};
 })();
 
@@ -1094,6 +1165,19 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         for(let f=1;f<floors;f++){
             const y=f*fh+fh*.5,n=Math.max(2,Math.floor(w/2.4));
             for(let k=0;k<n;k++){const x=-w/2+(k+.5)*w/n;glassBox(1.1,1.4,x,y,fz+.02);frame(1.1,1.4,x,y,fz+.05);}
+        }
+        if(o.id?.startsWith('sin-flat')){
+            // Balcony slabs and railings share the existing facade batches.
+            for(let f=1;f<floors;f++){
+                const y=f*fh+.1;
+                for(const x of [-w/3,w/3]){
+                    tm.box(2,.14,.84,x,y,fz+.39);
+                    tm.box(2,.08,.09,x,y+.92,fz+.79);
+                    for(let k=-3;k<=3;k++)tm.box(.045,.86,.045,x+k*.31,y+.47,fz+.79);
+                    for(const side of [-1,1])tm.box(.08,.08,.8,x+side*.96,y+.92,fz+.4);
+                }
+            }
+            tm.box(2.3,.16,1.35,0,2.7,fz+.64);
         }
         for(let f=0;f<floors;f++){
             const y=f*fh+fh*.55,n=Math.max(1,Math.floor(d/3));

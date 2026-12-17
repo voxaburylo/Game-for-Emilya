@@ -20,6 +20,7 @@ function createDistrictMap({field,position,travel,people,quarries,atlas,plants})
         {name:'Дальние луга',x:220,z:-20,color:'#c8b45a'},
         {name:'Западная ферма',x:-220,z:30,color:'#c98f4a'},
     ];
+    if(cityPlan.layout?.sin)D.splice(2,0,{name:'Синельникове',x:122.6,z:28.14,color:'#347b80'});
     for(const {name,x,z} of cityPlan.ends){
         const d=D.find(o=>o.name===name);
         if(d)Object.assign(d,{x,z});
@@ -39,7 +40,10 @@ function createDistrictMap({field,position,travel,people,quarries,atlas,plants})
         for(const d of D){const v=Math.hypot(x-d.x,z-d.z);if(v<bd){bd=v;best=d;}}
         return bd>WILD?null:best;
     }
-    const nameAt=(x,z)=>districtAt(x,z)?.name||'Дикие земли';
+    function nameAt(x,z){
+        const street=cityPlan.streetAt?.(x,z);
+        return street?'вул. '+street:districtAt(x,z)?.name||'Дикие земли';
+    }
 
     const css=document.createElement('style');css.textContent=`
 #district-chip{position:fixed;left:50%;transform:translateX(-50%);top:calc(max(10px,env(safe-area-inset-top)) + 40px);z-index:6;
@@ -97,7 +101,7 @@ body:has(#landscape-menu:not([hidden])) #district-chip,body:has(#furn-shelf:not(
     const chip=document.createElement('button');chip.type='button';chip.id='district-chip';document.body.append(chip);
     const dlg=document.createElement('dialog');dlg.id='district-map';dlg.setAttribute('aria-label','Карта районов');
     dlg.innerHTML=`<header><h2>Карта районов</h2><button type="button" class="dm-all">Обзор</button><button type="button" class="dm-me">Где я</button><button type="button" class="dm-close" aria-label="Закрыть">×</button></header>
-<div class="dm-view"><div class="dm-labels"></div><div class="dm-hint">Раздвинь пальцы, чтобы приблизить карту</div></div>
+<div class="dm-view"><div class="dm-labels"></div><div class="dm-hint">Раздвинь пальцы, чтобы приблизить карту<br><a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener" style="color:white;pointer-events:auto">© OpenStreetMap contributors · ODbL</a></div></div>
 <aside><div class="dm-pick"></div><div class="dm-jobs"></div>
 <details><summary>Объекты на карте</summary><div class="dm-places"></div></details><h3 class="dm-ph">Игроки онлайн</h3><div class="dm-people" style="display:contents"></div><h3>Районы</h3><div class="dm-list" style="display:contents"></div></aside>`;
     document.body.append(dlg);
