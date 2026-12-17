@@ -416,6 +416,28 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
         }
         return best;
     }
+    // Railings (17.12.2026: «перило попадает в стену»). A railing is one metre long,
+    // like a wall section, so it goes on the edge between two cells, the same grid as
+    // the walls: along the rim of a balcony, a landing or the opening of a staircase.
+    // An edge that already has a wall (or another railing) is not offered.
+    function railingOnEdge(item,px,pz){
+        const ex=Math.round(px-.5)+.5,ez=Math.round(pz-.5)+.5,cx=Math.round(px),cz=Math.round(pz);
+        // the nearer of the two edge lines through the finger's cell
+        const alongX=Math.abs(pz-ez)<=Math.abs(px-ex);
+        const x=alongX?cx:ex,z=alongX?ez:cz;
+        const a=alongX?earth.foundationAt(x,z-.5):earth.foundationAt(x-.5,z);
+        const b=alongX?earth.foundationAt(x,z+.5):earth.foundationAt(x+.5,z);
+        const shown=c=>c&&!slice?.hidden.has(c);
+        const deck=Math.max(shown(a)?a.deck:-Infinity,shown(b)?b.deck:-Infinity);
+        item.x=x;item.z=z;item.rot=(alongX?0:Math.PI/2)+(item.flip?Math.PI:0);
+        item.y=Number.isFinite(deck)?deck:floorAt(x,z);
+        const key=alongX?wallKey(x,z+.5,'x'):wallKey(x+.5,z,'z'),wall=earth.walls.get(key);
+        const blocked=wall&&wall.deck<item.y+item.size.y&&wall.deck+(wall.ceiling??wallHeight)>item.y;
+        const me=footprint(item);
+        item.valid=Number.isFinite(deck)&&!blocked&&!placed.some(o=>o!==item&&(railingIds.includes(o.id)?
+            Math.abs(o.x-x)<.01&&Math.abs(o.z-z)<.01&&Math.abs(o.y-item.y)<.5:
+            ['free','wallBack'].includes(kindOf(o.id))&&o.size&&o.y<item.y+item.size.y&&o.y+o.size.y>item.y&&overlaps(me,footprint(o))));
+    }
     // Rotation that makes the model's front (+Z) point away from the wall, into the room.
     const faceAway=(axis,side)=>axis==='x'?(side>0?0:Math.PI):(side>0?Math.PI/2:-Math.PI/2);
     function arrange(item,px,pz){
@@ -456,6 +478,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             item.valid=rise>.15&&rise<4.5&&!placed.some(o=>o!==item&&['free','wallBack','steps'].includes(kindOf(o.id))&&overlaps(footprint(item),footprint(o)));
             return;
         }
+        if(railingIds.includes(item.id)){railingOnEdge(item,px,pz);return;}
         if(kind==='wallHang'){
             const near=nearestWall(px,pz,1.5);
             if(near){const {w,b,side}=near,along=w.axis==='x',off=wallWidth/2+size.z/2+.005;
@@ -638,6 +661,60 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         if(k==='move'&&selected){const s=selected;root.remove(s.obj);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;begin(s.id,s);}
     };
     let focusPoint=()=>({x:0,z:0});
+    // ---------- dragging with a finger or the mouse (17.12.2026) ----------
+    // Press on the ghost or on the selected item and pull it: it follows the finger along
+    // the same 25 cm grid and the same rules. A placed item dropped where it does not fit
+    // goes back to where it stood. A light grid on the floor shows the steps.
+    const grid=new THREE.GridHelper(4,16,0xffffff,0xffffff);
+    grid.material.transparent=true;grid.material.opacity=.32;grid.material.depthWrite=false;
+    grid.visible=false;grid.renderOrder=2;grid.raycast=()=>{};scene.add(grid);
+    function showGrid(item){
+        grid.visible=!!item?.obj?.visible;
+        if(grid.visible)grid.position.set(Math.round(item.x),item.y+.012,Math.round(item.z));
+    }
+    let dragging=null,dragShell=null;
+    function aimPoint(ray,groundHit,item){
+        const far=groundHit?ray.ray.origin.distanceTo(groundHit)+.05:Infinity,kind=kindOf(item.id);
+        const onWall=['opening','wallHang'].includes(kind)?cottage.pickWallRecord?.(ray,far)?.point:null;
+        return onWall||cottage.pickFoundation?.(ray,far)||groundHit;
+    }
+    function markPlaced(item){
+        if(dragShell){dragShell.parent?.remove(dragShell);dragShell=null;}
+        if(item&&!item.valid){const s=item.size;dragShell=box(s.x+.04,s.y+.04,s.z+.04,tintRed,0,s.y/2,0);item.obj.add(dragShell);}
+    }
+    function grab(ray){
+        const item=ghost||selected;
+        if(!item?.obj?.visible)return false;
+        item.obj.updateMatrixWorld(true);
+        // Railings and chairs are mostly air: catch the finger on the item's box, a little larger.
+        const hold=new THREE.Box3().setFromObject(item.obj).expandByScalar(.12);
+        if(!ray.ray.intersectsBox(hold)&&!ray.intersectObject(item.obj,true).some(visibleHit))return false;
+        dragging={item,was:{x:item.x,y:item.y,z:item.z,rot:item.rot,userRot:item.userRot,wall:item.wall,mount:item.mount,px:item.px,pz:item.pz,sy:item.sy,valid:item.valid}};
+        if(item!==ghost&&item.wall)closeWall(item);
+        showGrid(item);
+        return true;
+    }
+    function dragTo(ray,groundHit){
+        if(!dragging)return;
+        const item=dragging.item,point=aimPoint(ray,groundHit,item);
+        if(!point)return;
+        arrange(item,point.x,point.z);
+        if(item===ghost)refreshGhost();
+        else{if(hiddenByLevel(item))item.valid=false;pose(item);markPlaced(item);if(item.wall)holePreview(item.valid?[...item.wall]:[]);}
+        showGrid(item);
+    }
+    function drop(){
+        if(!dragging)return;
+        const {item,was}=dragging;dragging=null;grid.visible=false;
+        if(item===ghost)return;
+        holePreview([]);markPlaced(null);
+        if(!item.valid||hiddenByLevel(item)){
+            Object.assign(item,was);pose(item);
+            message('Сюда не помещается. Предмет вернулся на место.');
+        }else message('');
+        if(item.wall)openWall(item);
+        save();
+    }
     // Raycaster also hits invisible meshes, including the full door above a cutaway.
     function visibleHit(hit){
         for(let o=hit.object;o&&o!==root;o=o.parent)if(!o.visible)return false;
@@ -648,9 +725,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         if(ghost){
             // Aim at what the finger is on: the face of a wall for doors, windows and
             // things that hang, the floor of the house (which stands above the ground) for the rest.
-            const far=groundHit?ray.ray.origin.distanceTo(groundHit)+.05:Infinity,kind=kindOf(ghost.id);
-            const onWall=['opening','wallHang'].includes(kind)?cottage.pickWallRecord?.(ray,far)?.point:null;
-            const point=onWall||cottage.pickFoundation?.(ray,far)||groundHit;
+            const point=aimPoint(ray,groundHit,ghost);
             if(point&&ghost.obj){arrange(ghost,point.x,point.z);refreshGhost();}
             return true;
         }
@@ -796,7 +871,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         return placed.some(item=>keys.has(Math.round(item.x)+','+Math.round(item.z)));
     };
     const ready=buildMenu().then(restoreAll).catch(e=>console.warn('furniture',e));
-    function exit(){shopping=false;shelf.hidden=true;cancelGhost();selected=null;editing=false;bar.hidden=true;}
+    function exit(){drop();shopping=false;shelf.hidden=true;cancelGhost();selected=null;editing=false;bar.hidden=true;}
     // Only one bottom panel at a time: another panel opening closes this one.
     document.addEventListener('ui-mode',e=>{if(e.detail!=='furniture'&&(editing||ghost||!shelf.hidden))exit();});
     // Replace every placed item with the saved list (used when another player changes the house).
@@ -859,7 +934,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         if(!motions.has(item.obj))motions.set(item.obj,createDoorMotion(item));
         return motions.get(item.obj);
     }
-    return {door,ready,reload,storage,tap,exit,solids,steps,pick,hitTest,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
+    return {door,ready,reload,storage,tap,grab,dragTo,drop,get dragging(){return !!dragging;},get ghost(){return ghost;},exit,solids,steps,pick,hitTest,select,nameOf,get items(){return placed;},get active(){return editing||!!ghost;},setFocus(fn){focusPoint=fn;},
         // walls taken away by the builder close their door or window too
         update(dt=0,walker,level=null,next=null,operator=null){
             if(next!==transition){
