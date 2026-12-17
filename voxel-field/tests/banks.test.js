@@ -4,7 +4,8 @@
 const {load}=require('../tools/harness');
 const {field,plan,riverLevel}=load();
 // У дорог и мостов берег задаёт насыпь дороги — их здесь не меряем.
-const nearRoad=(x,z)=>plan.roads.some(r=>r.samples.some(p=>Math.hypot(p.x-x,p.z-z)<9))||
+// Грунтовки стали шире на 0,7 м с каждой стороны (4,8 м под машину) — и насыпь у них шире.
+const nearRoad=(x,z)=>plan.roads.some(r=>r.samples.some(p=>Math.hypot(p.x-x,p.z-z)<(r.kind==='dirt'?9.7:9)))||
     plan.bridges.some(b=>Math.hypot(b.a[0]-x,b.a[1]-z)<16||Math.hypot(b.b[0]-x,b.b[1]-z)<16);
 function height(x,z){
     const h=field.height(x,z);

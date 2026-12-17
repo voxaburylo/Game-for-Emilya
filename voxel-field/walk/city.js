@@ -78,7 +78,8 @@ const cityPlan=(()=>{
     const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
     // All roads: the asphalt one and the dirt roads to the districts (city-roads.js).
     const dirt=(typeof cityDirtRoads==='undefined'?[]:cityDirtRoads).map(r=>({
-        ...r,kind:'dirt',half:1.7,core:2.4,blend:5,
+        // 4.8 m wide: a car keeps both wheels on the road and two can pass slowly.
+        ...r,kind:'dirt',half:2.4,core:3.1,blend:5,
         samples:r.pts.map(([x,z,y,b])=>({x,z,y,bridge:!!b})),
     }));
     const roads=[{kind:'asphalt',to:'Центр',half:street.half,core:4.5,blend:7.5,samples},...dirt];
@@ -90,7 +91,7 @@ const cityPlan=(()=>{
             if(!s[i].bridge||s[i-1]?.bridge)continue;
             let e=i;while(s[e+1]?.bridge)e++;
             const a=s[i],b=s[e];
-            bridges.push({a:[a.x,a.z],b:[b.x,b.z],y:s[i].y,half:1.9,rail:1.5,stone:false,road:r});
+            bridges.push({a:[a.x,a.z],b:[b.x,b.z],y:s[i].y,half:2.6,rail:2.2,stone:false,road:r});
         }
     }
     for(const b of bridges){const dx=b.b[0]-b.a[0],dz=b.b[1]-b.a[1],l=Math.hypot(dx,dz);b.dir={x:dx/l,z:dz/l,len:l};}
@@ -184,6 +185,13 @@ const cityPlan=(()=>{
             // Never fill the river: bridges carry the roads over the water.
             if(r.y>h)w*=smooth(riverLevel+.05,riverLevel+.45,h);
             h+=(r.y-h)*w*fade;
+        }
+        // The bank never pokes up through the sides of a wooden bridge's deck.
+        for(const b of bridges){
+            if(b.stone)continue;
+            const ox=x-b.a[0],oz=z-b.a[1],t=ox*b.dir.x+oz*b.dir.z,s=Math.abs(-ox*b.dir.z+oz*b.dir.x);
+            if(t>-.8&&t<b.dir.len+.8&&s>b.half-1&&s<b.half+.4)h=Math.min(h,b.y-.14);
+            else if(t>-.6&&t<b.dir.len+.6&&s<b.half)h=Math.min(h,b.y-.04);
         }
         return h;
     }
@@ -1144,6 +1152,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     // worldUV: the texture is laid by world position, so two roads that meet join without a seam.
     // The ribbon has a row of vertices every ~0.6 m across and every ~0.5 m along, each on the
     // ground: with only two edges a wide road hung over bumps and the grass showed through it.
+    // While the dirt roads are built: how far to sink a dirt vertex that lies under asphalt,
+    // paving or the road it branches off, so the dirt never shows on top of them.
+    let dirtTuck=null;
     function ribbon(points,half,lift,material,uScale,vScale,from=-half,to=half,parent=root,worldUV=false){
         const dense=[];
         for(let i=0;i<points.length;i++){
@@ -1161,7 +1172,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             if(i)run+=Math.hypot(points[i].x-points[i-1].x,points[i].z-points[i-1].z);
             for(let c=0;c<=across;c++){
                 const s=from+(to-from)*c/across,x=points[i].x-tz*s,z=points[i].z+tx*s;
-                pos.push(x,ground(x,z)+lift,z);
+                pos.push(x,ground(x,z)+lift-(material===dirtMat&&dirtTuck?dirtTuck(x,z):0),z);
                 if(material===dirtMat)profile.push(Math.min(s-from,to-s),s,roadPoolStrength(x,z,points[i].wet),earth?.rutAt(x,z)||0);
                 if(worldUV)uv.push(x/uScale,z/uScale);else uv.push((s-from)/uScale,run/vScale);
             }
@@ -1183,7 +1194,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         for(let r=1;r<=rings;r++)for(let k=0;k<=n;k++){
             const a=a0+(a1-a0)*k/n,c=Math.cos(a),s=Math.sin(a),R=radius*r/rings;
             const x=p.x+(nx*c+ux*s)*R,z=p.z+(nz*c+uz*s)*R;
-            pos.push(x,ground(x,z)+lift,z);uv.push(x/uScale,z/uScale);
+            pos.push(x,ground(x,z)+lift-(material===dirtMat&&dirtTuck?dirtTuck(x,z):0),z);uv.push(x/uScale,z/uScale);
             if(material===dirtMat)profile.push(radius-R,0,0,0);
         }
         const at=(r,k)=>r?1+(r-1)*(n+1)+k:0;
@@ -2001,23 +2012,43 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     // ---------- dirt roads to every district ----------
     // Always shown (each piece is culled on its own), unlike the town, which hides far away.
     const trails=new THREE.Group();trails.name='city-trails';scene.add(trails);
+    const hard=['asphalt','lane','path'],boxOf=(pts,m)=>[Math.min(...pts.map(p=>p.x))-m,Math.max(...pts.map(p=>p.x))+m,Math.min(...pts.map(p=>p.z))-m,Math.max(...pts.map(p=>p.z))+m];
+    const within=(b,x,z)=>!!b&&b[0]<=x&&x<=b[1]&&b[2]<=z&&z<=b[3],mainBox=boxOf(P.roads[0].samples,P.roads[0].half);
     for(const r of P.dirt){
         const s=r.samples;let run=[];
+        // Under asphalt, paving and the parent dirt road (at least 35 cm in from their edge) the
+        // dirt is sunk 30 cm below the ground: they cover it, and the dirt starts at their kerb.
+        const parent=P.dirt.find(q=>q.to===r.from);
+        const parentBox=parent&&boxOf(parent.samples,parent.half);
+        dirtTuck=(x,z)=>{
+            const m=-.35;
+            if(within(mainBox,x,z)&&P.lineGap(P.roads[0].samples,x,z)-P.roads[0].half<m)return .3;
+            if(within(parentBox,x,z)&&P.lineGap(parent.samples,x,z)-parent.half<m)return .3;
+            if(!within(P.live.box,x,z))return 0;
+            for(const L of P.live.roads)if(hard.includes(L.kind)&&within(L.box,x,z)&&P.lineGap(L.samples,x,z)-L.half<m)return .3;
+            for(const a of P.live.areas){const o=a.item;if(within(a.box,x,z)&&P.rectGap(o,o.w+2*m,o.d+2*m,x,z)<=0)return .3;}
+            return 0;
+        };
         const flush=()=>{for(let k=0;k<run.length-1;k+=40)ribbon(run.slice(k,k+41),r.half,.035,dirtMat,3,3,-r.half,r.half,trails,true);run=[];};
         // Next to a bridge the road goes on up to the planks (the ground there is the deck),
         // so no strip of grass is left between the road and the bridge.
-        const toward=(p,b)=>{const dx=b.x-p.x,dz=b.z-p.z,l=Math.hypot(dx,dz)||1,k=Math.max(0,l-.4)/l;return {x:p.x+dx*k,z:p.z+dz*k};};
+        const toward=(p,b)=>{const dx=b.x-p.x,dz=b.z-p.z,l=Math.hypot(dx,dz)||1,k=Math.max(0,l-.05)/l;return {x:p.x+dx*k,z:p.z+dz*k};};
         s.forEach((p,i)=>{
             if(p.bridge){if(run.length)run.push(toward(run[run.length-1],p));flush();return;}
             if(i&&s[i-1].bridge)run.push(toward(p,s[i-1]));
             run.push(p);
         });
         flush();
-        // Where a dirt road leaves the asphalt, it widens a little and has a rounded mouth.
-        if(s.length>1)groundFan(s[0],1,0,r.half*2,.035,dirtMat,3,trails,0,Math.PI*2);
+        // A road leaving the asphalt starts at its kerb; one leaving a dirt road gets a small
+        // rounded flare there, so the corners are not cut square.
+        if(s.length>1&&parent){
+            const ux=s[1].x-s[0].x,uz=s[1].z-s[0].z,ul=Math.hypot(ux,uz)||1;
+            groundFan(s[0],ux/ul,uz/ul,r.half*1.25,.035,dirtMat,3,trails,0,Math.PI);
+        }
         const a=s[Math.min(4,s.length-1)],b=s[Math.min(6,s.length-1)],ang=Math.atan2(b.x-a.x,b.z-a.z);
         const nx=Math.cos(ang),nz=-Math.sin(ang);
         signpost(a.x+nx*(r.half+.9),a.z+nz*(r.half+.9),ang+Math.PI/2,signTexture([['→ '+r.to,r.to.length>13?44:54]],'#5a4632'),1.7,trails);
+        dirtTuck=null;
     }
     // Wooden bridges where a dirt road crosses a stream.
     for(const b of P.bridges){
