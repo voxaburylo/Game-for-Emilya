@@ -4825,6 +4825,7 @@ GLTFLoader.prototype.parse=function(data,path,onLoad,onError){
 	return parseGLTF.call(this,data,path,onLoad,onError);
 };
 
+GLTFLoader.sharedKTX2=()=>{const loader=defaultKTX2();return loader.detectSupport?loader:null;};
 THREE.GLTFLoader = GLTFLoader;
 
 })();
