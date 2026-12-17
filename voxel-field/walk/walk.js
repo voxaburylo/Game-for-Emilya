@@ -2140,10 +2140,19 @@ ${groundDetailShader('terrainPoint.y','turf')}
         else zoomScale=clamp(zoomScale*factor,.38,1.85);
     }
     bindZoom(canvas,adjustZoom);
+    function pointerRay(e){
+        const r=canvas.getBoundingClientRect();
+        ray.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},camera);
+        return {ray,hit:ray.intersectObjects([land,...wilderness.lands],false)[0]};
+    }
     function lookDown(e){
         // мышь в стройке: правая кнопка — крутить и наклонять, средняя или пробел + левая — двигать
         if(freeCam&&!cityDev.active&&e.pointerType==='mouse'&&(e.button===2||e.button===1||(e.button===0&&spaceHeld))){
             look={x:e.clientX,y:e.clientY,moved:99,cam:e.button===2?'orbit':'pan'};focusGoal=null;return;
+        }
+        // Мебель тянут пальцем: нажал на предмет (новый или выбранный) и ведёшь (17.12.2026).
+        if(typeof furnitureOpen==='function'&&furnitureOpen()&&!camPan&&(e.pointerType!=='mouse'||e.button===0)&&furniture.grab(pointerRay(e).ray)){
+            look={x:e.clientX,y:e.clientY,moved:0,furn:true};return;
         }
         if(cityDev.active&&!camPan){look={x:e.clientX,y:e.clientY,moved:0,dev:cityDev.down(e,fieldPoint(e))};return;}
         if(farm.active){farm.down(fieldPoint(e));look={x:e.clientX,y:e.clientY,moved:0,farm:true};return;}
@@ -2172,6 +2181,11 @@ ${groundDetailShader('terrainPoint.y','turf')}
             return;
         }
         if(look.farm){farm.move(fieldPoint(e));return;}
+        if(look.furn){
+            look.moved+=Math.hypot(e.clientX-look.x,e.clientY-look.y);look.x=e.clientX;look.y=e.clientY;
+            if(look.moved>=7){const {ray:r,hit}=pointerRay(e);furniture.dragTo(r,hit?.point);}
+            return;
+        }
         if(look.dev){look.moved+=Math.hypot(e.clientX-look.x,e.clientY-look.y);look.x=e.clientX;look.y=e.clientY;cityDev.move(e,fieldPoint(e));return;}
         const dx=e.clientX-look.x,dy=e.clientY-look.y;
         if(look.plot){
@@ -2194,6 +2208,12 @@ ${groundDetailShader('terrainPoint.y','turf')}
         if(!look)return;
         if(look.cam){look=null;return;}
         if(look.farm){farm.up(fieldPoint(e));look=null;return;}
+        if(look.furn){
+            const moved=look.moved;look=null;furniture.drop();
+            // A short press on the item without pulling is still a tap (select or place it here).
+            if(moved<7){const {ray:r,hit}=pointerRay(e);furniture.tap(r,hit?.point);}
+            return;
+        }
         if(cityDev.active){if(look.dev||!camPan)cityDev.up(e,fieldPoint(e),look.moved<7);look=null;return;}
         if(look.plot){
             const start=look;look=null;
@@ -2292,6 +2312,7 @@ ${groundDetailShader('terrainPoint.y','turf')}
         hint.hidden=true;look=null;
     }
     function lookCancel(){
+        if(look?.furn)furniture.drop?.();
         if(look?.selection&&garden.selection===look.selection)garden.cancel();
         look=null;
     }
