@@ -180,7 +180,7 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
  </aside>
 </main>
 <script src="three.min.js"></script>
-<script src="render-quality.js?v=adapt37"></script>
+<script src="render-quality.js?v=adapt37-android26-adapt47"></script>
 <script src="gltf-loader.js"></script>
 <script src="person-look.js?v=emotions1"></script>
 <script src="emotions.js?v=emotions1-motion24-living1"></script>
@@ -198,7 +198,7 @@ const $=s=>document.querySelector(s);
 const view=$('#view'),statusEl=$('#status');
 const renderer=new THREE.WebGLRenderer({antialias:true,alpha:true});
 enableLegacySkinning(THREE,renderer);
-renderer.setPixelRatio(Math.min(2,devicePixelRatio));renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 view.prepend(renderer.domElement);
 const scene=new THREE.Scene();
 const hemi=new THREE.HemisphereLight('#fff7ea','#6b5a48',1.25);scene.add(hemi);
@@ -714,8 +714,9 @@ const life=(()=>{
 })();
 
 // ---------- Цикл ----------
-function resize(){const r=view.getBoundingClientRect();renderer.setSize(r.width,r.height,false);camera.aspect=r.width/r.height;camera.updateProjectionMatrix();}
-new ResizeObserver(resize).observe(view);resize();
+const resize=fixedSceneResize(renderer,camera,view);
+new ResizeObserver(resize).observe(view);
+window.addEventListener('resize',resize);
 const clock=new THREE.Clock();
 const SEAT_OFF=+(new URLSearchParams(location.search).get('so')||.13);
 const WARP=+new URLSearchParams(location.search).get('warp')||1;

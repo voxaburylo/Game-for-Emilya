@@ -123,3 +123,45 @@ test('Без карты теней отправляем только видим�
     draw(camera(),[Math.fround(.4),-1,0,Math.fround(2.8)]);
     draw(camera(0,20),[Math.fround(.4),-1,0,-12,Math.fround(2.8)]);
 });
+
+test('Неподвижный кадр использует прежний отбор, а поворот, новые объекты и правка земли пересчитывают его',()=>{
+    const filter=view.landscapeView(THREE,false),m=forest(),cam=camera();
+    const land=new THREE.Mesh(new THREE.PlaneGeometry(10,12,32,32));
+    land.position.z=-5;land.updateMatrixWorld();
+    view.trimLandscapeRows(THREE,land,.02);
+    filter.track(m,'forest_oak');
+    const original=THREE.Frustum.prototype.intersectsBox;
+    let calls=0;
+    THREE.Frustum.prototype.intersectsBox=function(b){calls++;return original.call(this,b);};
+    function draw(){
+        calls=0;
+        filter.begin(cam);m.onBeforeRender();
+        const count=m.count;
+        filter.end();
+        land.onBeforeRender(null,null,cam);
+        const range={...land.geometry.drawRange};
+        land.onAfterRender();
+        return {calls,count,range};
+    }
+    try{
+        const a=draw(),b=draw();
+        assert.ok(a.calls>5);assert.equal(b.calls,0);
+        assert.deepEqual(b.range,a.range);assert.equal(b.count,a.count);
+        m.setMatrixAt(0,new THREE.Matrix4().makeTranslation(0,0,-4));
+        m.instanceMatrix.needsUpdate=true;
+        const edited=draw();assert.equal(edited.count,a.count+1);
+        assert.equal(edited.calls,5);
+        land.geometry.attributes.position.needsUpdate=true;
+        assert.ok(draw().calls>0);
+        const added=forest();filter.track(added,'forest_oak');
+        assert.equal(draw().calls,5);
+        added.dispose();
+        cam.rotation.y=.5;cam.updateMatrixWorld();
+        assert.ok(draw().calls>0);
+        assert.equal(draw().calls,0);
+        cam.zoom=2;cam.updateProjectionMatrix();
+        assert.ok(draw().calls>0);
+        land.position.y=50;land.updateMatrixWorld();
+        assert.equal(draw().range.count,0);
+    }finally{THREE.Frustum.prototype.intersectsBox=original;}
+});

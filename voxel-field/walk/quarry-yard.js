@@ -27,12 +27,8 @@ function startQuarry(){
     sun.shadow.camera.updateProjectionMatrix();sun.shadow.mapSize.set(1024,1024);sun.shadow.normalBias=.032;
     renderer.shadowMap.enabled=true;renderer.shadowMap.type=T.PCFSoftShadowMap;
     scene.add(new T.HemisphereLight(0xfffafa,0xc7a886,1.7),sun,sun.target);
-    function resize(){
-        renderer.setPixelRatio(Math.min(devicePixelRatio||1,2,Math.sqrt(2100000/(innerWidth*innerHeight))));
-        renderer.setSize(innerWidth,innerHeight);
-        camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();
-    }
-    addEventListener('resize',resize);resize();
+    const resize=fixedSceneResize(renderer,camera,document.documentElement,2100000);
+    addEventListener('resize',resize);
     function map(file,repeat){
         const t=new T.TextureLoader().load('models/'+file+'.webp');
         t.colorSpace=T.SRGBColorSpace;t.wrapS=t.wrapT=T.RepeatWrapping;t.repeat.set(repeat,repeat);t.anisotropy=4;return t;

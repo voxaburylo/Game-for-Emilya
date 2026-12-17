@@ -6,6 +6,8 @@
 function landscapeView(THREE,shadows=true){
     const batches=new Set(),active=[];
     const frustum=new THREE.Frustum(),clip=new THREE.Matrix4(),matrix=new THREE.Matrix4();
+    const lastClip=new THREE.Matrix4();
+    let view=0;
     function track(mesh,type){
         const n=mesh.count,attr=mesh.instanceMatrix,g=mesh.geometry;
         // Berry bushes carry per-instance picking state in another stream.
@@ -19,10 +21,20 @@ function landscapeView(THREE,shadows=true){
         box.expandByScalar(margin);
         const bounds=Array.from({length:n},()=>new THREE.Box3());
         const mask=new Uint8Array(n);
-        let version=-1,visible=n,packed,source;
+        let version=-1,lastView=-1,visible=n,packed,source;
         attr.setUsage(THREE.DynamicDrawUsage);
         function select(){
             if(!mesh.visible||!frustum.intersectsObject(mesh))return;
+            // A static view still animates in the shader. The conservative
+            // bounds include that motion. New chunks and edited matrices must
+            // be selected even when the camera has not moved.
+            if(lastView!==view||version!==attr.version)classify();
+            if(visible===n)return;
+            source=attr.array;
+            if(visible||shadows)attr.array=packed;
+            active.push(restore);
+        }
+        function classify(){
             const edited=version!==attr.version;
             let changed=edited,total=0;
             for(let i=0;i<n;i++){
@@ -53,11 +65,8 @@ function landscapeView(THREE,shadows=true){
                 attr.needsUpdate=true;
             }
             version=attr.version;
+            lastView=view;
             visible=total;
-            if(total===n)return;
-            source=attr.array;
-            if(total||shadows)attr.array=packed;
-            active.push(restore);
         }
         function restore(){
             attr.array=source;source=null;mesh.count=n;
@@ -69,7 +78,10 @@ function landscapeView(THREE,shadows=true){
     }
     function begin(camera){
         clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse);
-        frustum.setFromProjectionMatrix(clip);
+        if(!view||!lastClip.equals(clip)){
+            view++;lastClip.copy(clip);
+            frustum.setFromProjectionMatrix(clip);
+        }
         for(const select of batches)select();
     }
     function end(){
@@ -85,11 +97,18 @@ function landscapeView(THREE,shadows=true){
 function trimLandscapeRows(THREE,mesh,margin){
     const clip=new THREE.Matrix4(),frustum=new THREE.Frustum(),point=new THREE.Vector3();
     const batch=3*64,boxes=[];
-    let position,index,pv,iv,start,count;
+    let position,index,pv,iv,start,count,first,length;
+    const lastClip=new THREE.Matrix4();
     mesh.onBeforeRender=(_renderer,_scene,camera)=>{
         const g=mesh.geometry,p=g.attributes.position,a=g.index,r=g.drawRange;
         const stop=Math.min(a.count,r.start+r.count);
-        if(p!==position||a!==index||pv!==p.version||iv!==a.version||start!==r.start||count!==r.count){
+        const edited=p!==position||a!==index||pv!==p.version||iv!==a.version||start!==r.start||count!==r.count;
+        clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(mesh.matrixWorld);
+        if(!edited&&lastClip.equals(clip)){
+            g.setDrawRange(first,length);
+            return;
+        }
+        if(edited){
             position=p;index=a;pv=p.version;iv=a.version;start=r.start;count=r.count;
             let b=0;
             for(let i=start;i<stop;i+=batch){
@@ -102,13 +121,14 @@ function trimLandscapeRows(THREE,mesh,margin){
             }
             boxes.length=b;
         }
-        clip.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(mesh.matrixWorld);
+        lastClip.copy(clip);
         frustum.setFromProjectionMatrix(clip);
         let lo=0,hi=boxes.length;
         while(lo<hi&&!frustum.intersectsBox(boxes[lo]))lo++;
         while(hi>lo&&!frustum.intersectsBox(boxes[hi-1]))hi--;
-        const first=Math.min(stop,start+lo*batch);
-        g.setDrawRange(first,Math.min(stop,start+hi*batch)-first);
+        first=Math.min(stop,start+lo*batch);
+        length=Math.min(stop,start+hi*batch)-first;
+        g.setDrawRange(first,length);
     };
     mesh.onAfterRender=()=>mesh.geometry.setDrawRange(start,count);
 }

@@ -275,13 +275,16 @@ const FishingGame=(()=>{
             world.resize(gl.drawingBufferWidth,gl.drawingBufferHeight);
         }
         function resize(){
-            const w=Math.max(1,root.clientWidth),h=Math.max(1,root.clientHeight);
-            resolution.resize();camera.aspect=w/h;
+            const w=root.clientWidth,h=root.clientHeight;
+            resolution.resize();
+            if(!w||!h)return;
+            camera.aspect=w/h;
             // Узкий экран (телефон стоя) — шире угол, чтобы поместились рука и поплавок.
             camera.fov=w/h<.8?68:w/h<1.2?60:52;camera.updateProjectionMatrix();
             resizeWater();
         }
-        resize();addEventListener('resize',resize);
+        const onResize=mobile?tabletResize(root,resize):resize;
+        resize();addEventListener('resize',onResize);
         document.addEventListener('visibilitychange',resolution.reset);
 
         // ---------- мостки, на которых стоит житель ----------
@@ -1093,7 +1096,8 @@ const FishingGame=(()=>{
             document.removeEventListener('visibilitychange',release);
             if(opts.debug)delete globalThis.__fg;
             document.removeEventListener('visibilitychange',resolution.reset);
-            removeEventListener('resize',resize);removeEventListener('keydown',keys,true);removeEventListener('keyup',keys,true);
+            removeEventListener('resize',onResize);onResize.cancel?.();
+            removeEventListener('keydown',keys,true);removeEventListener('keyup',keys,true);
             S.ambient(false);
             try{world.dispose();renderer.dispose();renderer.forceContextLoss?.();}catch{}
             root.remove();session=null;globalThis.FishingGame.active=false;unzoom();

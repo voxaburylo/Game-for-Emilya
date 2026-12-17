@@ -348,3 +348,18 @@ Android-планшет 1024 × 768 с DPR 1.5 в Chromium. Для сравнен
 В отчёте маршрута `updateBytes` показывает среднее число байт на кадр
 в вызовах `bufferSubData`. Первичная загрузка буферов и текстур сюда не входит.
 На SwiftShader время кадров характеризует программный рендеринг.
+
+## Проверка восстановления чёткости и времени кадра
+
+Запускайте по одному из корня репозитория. В первом вызове `--root` указывает на папку `voxel-field` исходной версии.
+
+```sh
+python3 -B voxel-field/tools/graphics-check/capture.py /tmp/adapt-before --root /path/to/baseline/voxel-field --device phone2 tablet pc --views river meadow --recovery --rotate
+python3 -B voxel-field/tools/graphics-check/capture.py /tmp/adapt-after --device phone2 tablet pc --views river meadow --recovery --rotate --compare /tmp/adapt-before --check-landscape
+python3 -B voxel-field/tools/graphics-check/frame-route.py /tmp/route-before.json --root /path/to/baseline/voxel-field
+python3 -B voxel-field/tools/graphics-check/frame-route.py /tmp/route-after.json
+```
+
+В Auto сценарий `--recovery` подаёт контроллеру интервалы 12 Гц и 30 Гц с редкими задержками. Снимки показывают реальный буфер после моделирования. Для каждого положения камеры `--check-landscape` сравнивает пиксели двух проходов одного кадра с полным и отфильтрованным набором объектов.
+
+В `frame-route.py` работает High с фиксированным разрешением. По умолчанию используется профиль планшета 1024×768, DPR 1,5. После 10 секунд прогрева выполняются три прогона примерно по 30 секунд. Камера стоит у реки, движется вдоль берега с поворотом и останавливается вновь. Интервал между обратными вызовами браузера включает работу CPU и ожидание следующего кадра. Поле `boxes` показывает число вызовов `Frustum.intersectsBox`, `calls` и `triangles` берутся из Three.js. Смотрите также `device`, `buffer` и `webgl`. SwiftShader выполняет рендеринг на процессоре, его FPS нельзя переносить на телефон.
