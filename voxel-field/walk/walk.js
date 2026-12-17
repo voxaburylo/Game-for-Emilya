@@ -1566,6 +1566,8 @@ ${bedLight('terrainPoint.y')}
         if(y<riverLevel+.3||y>36)return 0;
         // Thin the meadow into sparse fringe tufts before it reaches bare sand.
         lawn*=clamp((sandMargin(x,z,y)+.32)*1.13,0,1);
+        // В трясине трава не растёт, только редкие кочки по краю (bog.js).
+        if(typeof bogAmount==='function')lawn*=1-clamp(bogAmount(x,z,y)*1.6,0,1);
         if(!lawn)return 0;
         const slope=Math.hypot(ground(x+1,z)-ground(x-1,z),ground(x,z+1)-ground(x,z-1))/2;
         if(slope>.9)return 0;
@@ -1993,6 +1995,8 @@ ${bedLight('terrainPoint.y')}
     // Игрушки с настоящей физикой у дома: мяч, ящики, ведро, шина (toys.js, cannon-es).
     const toys=typeof createToys==='function'?createToys(THREE,scene,{ground,collision,home:()=>homestead.spawn()}):null;
     globalThis.walkToys=toys;
+    // Трясина у реки: видимая мокрая грязь (bog.js).
+    const bog=typeof createBog==='function'?createBog(THREE,scene,{ground,texture,skip:(x,z)=>!!earth.dirtRoad?.(x,z)||!!earth.foundationAt?.(x,z)}):null;
     // Переодевание в шкафу: игра открывает редактор, а после «Готово» житель возвращается на то же место.
     globalThis.openWardrobe=()=>{
         try{sessionStorage.setItem('riverside.return',JSON.stringify({x:resident.position.x,y:resident.position.y,z:resident.position.z,r:resident.rotation.y}));}catch{}
@@ -2565,7 +2569,9 @@ ${bedLight('terrainPoint.y')}
             const traction=(1-.30*thicket(p.x,p.z))/(1+.70*Math.max(grade,0));
             const feet=!ride.riding&&!tractor.driving&&!body.falling;
             const limit=feet?Math.min(doorContact.limit,body.strideLimit(p.x,p.z,ux,uz)):Infinity;
-            const resistance=feet?1-stepStyle.softness*.24-stepStyle.tired*.11:1;
+            // В трясине ноги вязнут: идём вдвое медленнее (bog.js).
+            const mire=feet&&typeof bogAmount==='function'?bogAmount(p.x,p.z,ground(p.x,p.z)):0;
+            const resistance=feet?(1-stepStyle.softness*.24-stepStyle.tired*.11)*(1-.5*mire):1;
             const length=dt>0?Math.min(speed*step*clamp(traction,.36,1)*resistance,limit*dt)*body.pace:0;
             const coasting=feet&&remaining===null&&!f&&!h;
             const steps=Math.max(1,Math.ceil(length/(coasting?.04:.16)));
@@ -2615,6 +2621,7 @@ ${bedLight('terrainPoint.y')}
         if(tractor.driving)farm.debris?.preload();
         farm.debris?.update(dt,tractor.box);   // обломки забора: физика и толчки трактором
         toys?.update(dt,resident.position,tractor.box,tractor.driving);
+        bog?.update(tractor.driving?tractor.box:resident.position);
         armView+=((tractor.rear.active?1:0)-armView)*(-Math.expm1(-dt*6));
         if(tractor.driving){const s=tractor.seat(person.height);p.x=s.x;p.z=s.z;resident.rotation.y=s.yaw+Math.PI*(tractor.machine==='jcb'?1-armView:1);}
         perf?.part(1);

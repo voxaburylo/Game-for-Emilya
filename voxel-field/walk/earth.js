@@ -1363,13 +1363,22 @@ function forestEarth(world,{district=false,job=null}={}){
         // Estimate moisture from the undepressed surface. A rut is not
         // a source of water. Distinguish dry backfill from saturated banks.
         const depth=rutAt(x,z),surface=y+depth;
-        const silt=typeof bankMire==='function'?bankMire(x,z,surface-riverLevel):0;
+        const silt=Math.max(typeof bankMire==='function'?bankMire(x,z,surface-riverLevel):0,
+            typeof bogZoneAt==='function'?bogZoneAt(x,z):0);   // болотца (bog.js)
         const wet=Math.max(silt,clamp(1-(surface-water)/1.15,0,1));
         const broken=outside(x,z)?0:Math.max(Math.min(1,loose[k]*5),disturb[k]>BARE.paint?.46:0);
         const compact=1-.65*Math.min(1,depth/.06);
         const looseFactor=broken&&loose[k]>.015?property(densityOf(k),'soft'):.36;
         const support=broken&&loose[k]<=.015?layer(loose[k]-grades[k]).hardness:1;
-        return Math.min(1,(.18+looseFactor*broken*compact*(1-wet))/support+.82*wet*wet);
+        const base=Math.min(1,(.18+looseFactor*broken*compact*(1-wet))/support+.82*wet*wet);
+        // Сухой песок у реки: колёса проваливаются и буксуют (сырой у воды держит лучше).
+        const sand=sandAt(x,z,surface)*(1-wet);
+        return sand?Math.max(base,.4+.45*sand):base;
+    }
+    function sandAt(x,z,surface=surveyHeight(world,x,z)){
+        if(typeof sandMargin!=='function'||surface<=riverLevel+.05||dirtRoad(x,z))return 0;
+        const beach=sandMargin(x,z,surface);
+        return beach<0?Math.min(1,-beach*.8):0;
     }
     function rutCommit(){
         const streamed=wild?.commit();
@@ -2349,7 +2358,7 @@ function forestEarth(world,{district=false,job=null}={}){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {buildingChecks,job,district,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood:(id,action,hero)=>useFood(id,action,hero),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {buildingChecks,job,district,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,gather,recordCatch,quantity,useFood:(id,action,hero)=>useFood(id,action,hero),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,sandAt,dirtRoad,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.

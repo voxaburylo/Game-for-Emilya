@@ -65,7 +65,7 @@ function createToys(THREE,scene,{ground,collision,home}){
             world.defaultContactMaterial.restitution=.1;
             // Житель — высокий «столбик», который движется сам (KINEMATIC): толкает, но его не толкают.
             const body=new C.Body({type:C.Body.KINEMATIC,mass:0});
-            body.addShape(new C.Cylinder(.27,.27,1.5,10));
+            body.addShape(new C.Cylinder(.27,.27,1.5,8));
             body.position.set(0,-50,0);world.addBody(body);
             hero={body};
             // Трактор/погрузчик и прицеп — ящики (как в debris.js).
@@ -104,7 +104,7 @@ function createToys(THREE,scene,{ground,collision,home}){
         walls=[];
         for(const s of shapes){
             const y=ground(s.x,s.z),b=new C.Body({mass:0});
-            if(s.r!==undefined)b.addShape(new C.Cylinder(s.r,s.r,3,10));
+            if(s.r!==undefined)b.addShape(new C.Cylinder(s.r,s.r,3,8));
             else{
                 b.addShape(new C.Box(new C.Vec3(s.hw,1.5,s.hd)));
                 b.quaternion.setFromAxisAngle(new C.Vec3(0,1,0),s.rot||0);
@@ -131,12 +131,12 @@ function createToys(THREE,scene,{ground,collision,home}){
     function shapeOf(kind,size){
         if(kind==='ball')return {shape:new C.Sphere(size.x/2),lift:size.y/2};
         if(kind==='crate')return {shape:new C.Box(new C.Vec3(size.x/2,size.y/2,size.z/2)),lift:size.y/2};
-        if(kind==='bucket'){const r=Math.max(size.x,size.z)/2;return {shape:new C.Cylinder(r*.92,r,size.y,12),lift:size.y/2};}
+        if(kind==='bucket'){const r=Math.max(size.x,size.z)/2;return {shape:new C.Cylinder(r*.92,r,size.y,8),lift:size.y/2};}
         // Шина: ось — самая тонкая сторона модели. Ставим её «на ребро», чтобы катилась.
         const thin=size.y<=Math.min(size.x,size.z)?'y':size.x<=size.z?'x':'z';
         const r=thin==='y'?Math.max(size.x,size.z)/2:thin==='x'?Math.max(size.y,size.z)/2:Math.max(size.x,size.y)/2;
         const w=size[thin];
-        const shape=new C.Cylinder(r,r,w,16),offset=new C.Quaternion();
+        const shape=new C.Cylinder(r,r,w,10),offset=new C.Quaternion();
         // Цилиндр cannon вдоль Y: повернуть его вдоль тонкой оси модели.
         if(thin==='x')offset.setFromEuler(0,0,Math.PI/2);
         else if(thin==='z')offset.setFromEuler(Math.PI/2,0,0);

@@ -516,6 +516,7 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
                 if(Math.abs(earth.offset(px,pz))>.025||Math.abs(earth.gradeOffset(px,pz))>.025)continue;
                 const y=ground(px,pz);
                 if(y<riverLevel+.13)continue;
+                if(typeof bogAmount==='function'&&bogAmount(px,pz,y)>.25)continue;   // трясина (bog.js)
                 const meadow=clamp((sandMargin(px,pz,y)+.15)/1.4,0,1);
                 const cover=rootCover?Math.min(meadow,rootCover(px,pz)):meadow;
                 if(hash(gx,gz,i*7+5)>=cover)continue;

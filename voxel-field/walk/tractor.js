@@ -784,7 +784,9 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
             const d=radius*.35,drop=radius*(1-Math.sqrt(1-.35*.35));
             const side=Math.max(ground(px+s*d,pz+c*d),ground(px-s*d,pz-c*d))-drop;
             const tyre=Math.max(surface,Math.min(surface+.22,side));
-            road[i]=deck>tyre&&deck-surface<=.85?deck:tyre;
+            // В трясине у реки колесо проседает в жижу (bog.js), до 30 см.
+            const sink=typeof bogDepth==='function'?bogDepth(px,pz,surface):0;
+            road[i]=deck>tyre&&deck-surface<=.85?deck:tyre-sink;
         }
         if(sp.atRest&&!reset&&road[0]===previous[0]&&road[1]===previous[1]&&
             road[2]===previous[2]&&road[3]===previous[3])return;
@@ -1280,12 +1282,16 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
             if(!w.grounded||w.contactX===undefined){w.soil=0;continue;}
             const soft=earth.wheelSoftness(w.contactX,w.contactZ);
             const depth=soft?earth.rutAt(w.contactX,w.contactZ):0;
-            const wet=Math.max(0,(soft-.54)/.46);
+            // Песок рыхлый, но не мокрый: колесо буксует и зарывается, а грязью не покрывается.
+            const sand=earth.sandAt?earth.sandAt(w.contactX,w.contactZ):0;
+            const mud=Math.max(0,(soft-.54)/.46),wet=Math.max(mud,.9*sand);
             const channel=Math.min(1,depth/.18);
-            const bog=wet*(.25+.75*channel);
+            // Посреди трясины (bog.js) колесо засасывает: без пониженной передачи машина застревает.
+            const suck=typeof bogDepth==='function'?bogDepth(w.contactX,w.contactZ,ground(w.contactX,w.contactZ))/.3:0;
+            const bog=Math.min(1.4,wet*(.25+.75*channel)+.75*suck);
             const mass=(w.front?.68:1+cargo)*w.normal;
             weight+=mass;total+=soft*mass;resistance+=mass*bog;
-            w.soil=wet;
+            w.soil=sand?mud*(1-sand):wet;
             if(w.front)continue;
             // Relative tread velocity in m/s. Easing off the throttle lets
             // the tyre bite again, even in an already compacted trench.
@@ -2424,7 +2430,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             for(const k in machines)if(garageOccupied(g,st[k],machines[k]))return true;
             return garageOccupied(g,st.trailer,P);
         },
-        get state(){return st;},rules:R,get box(){
+        get grip(){return {spin,drag,softness,lowGear};},get state(){return st;},rules:R,get box(){
             const sp=springs[st.drive];
             return {x:cur.x,z:cur.z,y:sp.y,yaw:cur.yaw,len:T.len,width:T.width,pitch:sp.pitch,roll:sp.roll,
                 trailer:towing()?{...st.trailer,y:springP.y,pitch:springP.pitch,roll:springP.roll,len:P.len,width:P.width}:null};
