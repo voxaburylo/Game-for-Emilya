@@ -187,7 +187,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
         if(!smokeTex){
             const cv=document.createElement('canvas');cv.width=cv.height=64;
             const x=cv.getContext('2d'),g=x.createRadialGradient(32,32,2,32,32,32);
-            g.addColorStop(0,'rgba(90,90,90,.85)');g.addColorStop(1,'rgba(90,90,90,0)');x.fillStyle=g;x.fillRect(0,0,64,64);
+            g.addColorStop(0,'rgba(55,55,55,.9)');g.addColorStop(1,'rgba(55,55,55,0)');x.fillStyle=g;x.fillRect(0,0,64,64);
             smokeTex=new T.CanvasTexture(cv);
         }
         const sign=c.model==='suv'?-1:1;
@@ -196,11 +196,11 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
             look.puff=.18+hp/120;
             const s=new T.Sprite(new T.SpriteMaterial({map:smokeTex,transparent:true,depthWrite:false,opacity:.7}));
             const p=carPoint(c,(Math.random()-.5)*.6,sign*(c.hd-.55));
-            s.position.set(p.x,c.mesh.position.y+1.05,p.z);s.scale.setScalar(.35);s.userData.age=0;
+            s.position.set(p.x,c.mesh.position.y+1.05,p.z);s.scale.setScalar(.5);s.userData.age=0;
             scene.add(s);look.smoke.push(s);
         }
         for(const s of [...look.smoke]){
-            s.userData.age+=dt;s.position.y+=dt*.7;s.scale.setScalar(.35+s.userData.age*.9);
+            s.userData.age+=dt;s.position.y+=dt*.7;s.scale.setScalar(.5+s.userData.age*1.1);
             s.material.opacity=.7*(1-s.userData.age/2.2);
             if(s.userData.age>2.2){scene.remove(s);s.material.dispose();look.smoke.splice(look.smoke.indexOf(s),1);}
         }
