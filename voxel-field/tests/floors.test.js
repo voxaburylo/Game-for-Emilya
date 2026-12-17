@@ -200,3 +200,16 @@ test('Временная прозрачность не изменяет мате
     assert.equal(mixed.material,base);
     assert.equal(prop.material[0],base);
 });
+
+test('У площадки в пролёте есть опора на уровне нижнего пола, а во дворе её нет',()=>{
+    const {earth,levels,add,up}=setup();
+    const high=add(2,-1,11.8);
+    add(2,0,6);
+    levels.update(player);
+    assert.equal(levels.landingAt(1,-1),up);
+    assert.equal(levels.landingAt(1,0),undefined);
+    assert.equal(earth.foundationAt(1,-1),undefined);
+    earth.landscape.delete(high.x+','+high.z);
+    levels.update(player);
+    assert.equal(levels.landingAt(1,-1),undefined);
+});

@@ -940,7 +940,8 @@ async function play() {
     const ground=(x,z)=>surveyHeight(world,x,z);
     // Пол под ногами: пол дома, настил мостков для рыбалки (fishing-piers.js) или земля.
     let city;
-    const floor=(x,z)=>earth.foundationAt(x,z)?.deck??globalThis.fishingPiers?.deckAt(x,z)??city?.floorAt(x,z)??ground(x,z);
+    const levels=cottageLevels(earth);
+    const floor=(x,z)=>earth.foundationAt(x,z)?.deck??levels.landingAt(x,z)?.deck??globalThis.fishingPiers?.deckAt(x,z)??city?.floorAt(x,z)??ground(x,z);
     const vertices=[], uvs=[], triangles=[];
     const {cols,rows}=earth;
     // Вершина нужна, если касается хотя бы одной «живой» клетки (иначе высоту не считаем: это долго).
@@ -1878,7 +1879,6 @@ ${bedLight('terrainPoint.y')}
     // Игра: ближайший дом во дворе и внутри — крыши нет, стены со стороны камеры опущены (полуоткрытая комната)
     //   на всех видимых этажах. В стройке разрез ограничен выбранным этажом.
     // Стройка: в окне стройки кнопки «1 этаж», «2 этаж»…, «Крыша». Других кнопок на экране нет.
-    const levels=cottageLevels(earth);
     let buildPick=0;
     const levelBox=document.createElement('div');levelBox.id='bm-levels';levelBox.setAttribute('role','group');levelBox.setAttribute('aria-label','Этажи и крыша');
     const levelCss=document.createElement('style');levelCss.textContent=`#bm-levels{display:flex;max-width:100%;min-width:0;overflow-x:auto;box-sizing:border-box;gap:3px;padding:3px;border-radius:14px;background:#eef1e8;border:1px solid #dfe3d6}
