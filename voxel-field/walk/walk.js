@@ -2488,7 +2488,7 @@ ${bedLight('terrainPoint.y')}
     globalThis.walkCollision=collision;   // для проверки и для других частей игры
     // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
     const body=createBodyPhysics({floor:deckAt,terrain:ground,steps:()=>furniture.steps?.()||[]});
-    const autos=createStreetCars(THREE,{tyres:tractor.tyres,smash:(x,z,r,dx,dz,v)=>{const damage={work:0};return (farm.smash(x,z,r,dx,dz,v,null,damage)||0)+(estate?.knock?.(x,z,r,dx,dz,null)||0);},city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit:field.limit,
+    const autos=createStreetCars(THREE,{tyres:tractor.tyres,bumpTree:(x,z,a)=>treeBump.value.set(x,z,elapsed,a),smash:(x,z,r,dx,dz,v)=>{const damage={work:0};return (farm.smash(x,z,r,dx,dz,v,null,damage)||0)+(estate?.knock?.(x,z,r,dx,dz,null)||0);},city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit:field.limit,
         blocked:()=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting,
         reset(){target=null;stopInput();body.reset();acts.clearQueue();garden.cancel();}});
     globalThis.carGarage=createCarGarage(THREE,{scene,earth,furniture,collision,ground});
@@ -2652,9 +2652,10 @@ ${bedLight('terrainPoint.y')}
         }
         perf?.part(0);
         tractor.update(dt,resident,{forward:driving?f:0,right:driving?h:0,brakeOnly:driving&&gasKey&&brakeKey});
-        if(tractor.driving)farm.debris?.preload();
-        farm.debris?.update(dt,tractor.box);   // обломки забора: физика и толчки трактором
-        toys?.update(dt,resident.position,tractor.box,tractor.driving);
+        if(tractor.driving||autos.active)farm.debris?.preload();
+        const pusher=autos.active?autos.box:tractor.box;   // кто толкает обломки и игрушки: машина или трактор
+        farm.debris?.update(dt,pusher);   // обломки забора: физика и толчки трактором
+        toys?.update(dt,resident.position,pusher,tractor.driving||autos.active);
         bog?.update(tractor.driving?tractor.box:resident.position);
         // Следы колёс затягиваются: раз в 20 с дно колеи поднимается на 2 мм (earth.healRuts),
         // мелкий след исчезает за 2–4 мин, глубокая колея — за полчаса, старые отпечатки удаляются из памяти.

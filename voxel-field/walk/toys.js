@@ -278,6 +278,9 @@ function createToys(THREE,scene,{ground,collision,home}){
             return;   // всё спит и никого рядом — физика не считается совсем
         }
         awakeLast=true;
+        // Машина или трактор подъезжает — будим игрушки рядом (спящий мяч иначе «не замечает» толчка).
+        for(const t of items)for(const m of [machines[0].body,machines[1].body])
+            if(m.position.y>-40&&Math.hypot(m.position.x-t.body.position.x,m.position.z-t.body.position.z)<4)t.body.wakeUp();
         if(wallTimer<=0){wallTimer=1.5;refreshWalls();}
         // Игрушку унесло с куска земли — переносим кусок под неё.
         for(const t of items){

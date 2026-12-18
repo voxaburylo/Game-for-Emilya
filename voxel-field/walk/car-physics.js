@@ -54,6 +54,7 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
             }else if(s.r!==undefined){
                 b.addShape(new C.Cylinder(s.r,s.r,4,10));
                 b.position.set(s.x,y+1.6,s.z);
+                b.tag=s.tag;   // дерево: от удара качается крона
             }else{
                 b.addShape(new C.Box(new C.Vec3(s.hw,2,s.hd)));
                 b.quaternion.setFromAxisAngle(new C.Vec3(0,1,0),s.rot||0);
@@ -123,7 +124,7 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
         // Удар: сила столкновения для тряски камеры и звука.
         chassis.addEventListener('collide',e=>{
             const hit=Math.abs(e.contact.getImpactVelocityAlongNormal());
-            if(hit>1.2&&car)car.hit=Math.max(car.hit||0,hit);
+            if(hit>1.2&&car){car.hit=Math.max(car.hit||0,hit);if(e.body?.tag)car.hitTag=e.body.tag;}
         });
         info={mass,sign,hub,drive,wheels,rest,sag};
         refreshWalls();

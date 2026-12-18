@@ -68,7 +68,7 @@ function carRig(T,c){
     return {wheels,door,beam,lamps};
 }
 globalThis.carPoint=carPoint;
-function createStreetCars(T,{tyres,smash,city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit,blocked,reset}){
+function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit,blocked,reset}){
     // Пол гаража/дома (фундамент) выше земли: колёса должны стоять на нём, а не на земле под ним.
     const terrain=ground;
     ground=(x,z)=>Math.max(terrain(x,z),earth.foundationAt?.(x,z)?.deck??-Infinity);
@@ -249,6 +249,7 @@ function createStreetCars(T,{tyres,smash,city,earth,resident,collision,ground,fl
             if(c.hit){
                 shake=Math.max(shake,Math.min(1,(c.hit-1)/6));bang=c.hit;bangId++;
                 try{navigator.vibrate?.(c.hit>4?70:30);}catch{}
+                if(c.hitTag){bumpTree?.(c.hitTag[0],c.hitTag[1],Math.min(.7,c.hit*.1));c.hitTag=null;}
                 c.hit=0;
             }
         }else{
@@ -318,7 +319,13 @@ function createStreetCars(T,{tyres,smash,city,earth,resident,collision,ground,fl
             panel.wheel.rotation.z=-car.steer*3;
         }
     }
-    return {update,view:follow,get sound(){if(!car)return null;return {v:car.v,model:car.model,cab:inside,hit:bang,hitId:bangId,drift:car.drift||0,mud:car.mud||0,slip:car.slip||0};},get active(){return !!car;},get physics(){return !!physics?.active;}};
+    return {update,view:follow,get sound(){if(!car)return null;return {v:car.v,model:car.model,cab:inside,hit:bang,hitId:bangId,drift:car.drift||0,mud:car.mud||0,slip:car.slip||0};},get active(){return !!car;},
+        // Ящик машины для обломков забора и игрушек (debris.js, toys.js), как tractor.box.
+        get box(){
+            if(!car)return null;
+            // y на 0,4 м ниже: ящик (толкатель) у самой земли, чтобы мяч не проскакивал под бампером.
+            return {x:car.x,z:car.z,y:car.mesh.position.y-.4,yaw:car.rot+(car.model==='suv'?Math.PI:0),len:car.hd*2,width:car.hw*2};
+        },get physics(){return !!physics?.active;}};
 }
 function driverPanel(T,scene){
     const group=new T.Group(),wheel=new T.Group();
