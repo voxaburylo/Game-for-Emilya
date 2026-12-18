@@ -9,7 +9,7 @@
 function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
     let lib=null,loading=null,composer=null,ao=null,out=null,want=false,last=null;
     const tablet=mobile&&typeof screen!=='undefined'&&Math.min(screen.width,screen.height)>=600;
-    // Сторож кадров для планшета: 3 с прогрева, потом 3 медленных окна подряд по 1 с.
+    // Сторож кадров для планшета: 3 с прогрева, потом 3 окна подряд по 1 с медленнее 30 кадров/с.
     let tooSlow=false,lastFrame=0,warm=0,windowTime=0,windowFrames=0,slowWindows=0;
     const size=new THREE.Vector2();let w=0,h=0;
     function load(){
@@ -48,7 +48,7 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
         if((warm+=dt)<3)return false;
         windowTime+=dt;windowFrames++;
         if(windowTime<1)return false;
-        slowWindows=windowTime/windowFrames>1/24?slowWindows+1:0;
+        slowWindows=windowTime/windowFrames>1/30?slowWindows+1:0;
         windowTime=windowFrames=0;
         if(slowWindows>=3){tooSlow=true;want=false;return true;}
         return false;
@@ -63,6 +63,15 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
             // Тени от солнца вдвое подробнее (края мебели и листвы не «лесенкой»).
             const side=want&&!tablet?4096:2048;
             if(sun&&sun.shadow.mapSize.x!==side){sun.shadow.mapSize.set(side,side);sun.shadow.map?.dispose();sun.shadow.map=null;}
+        },
+        // Перед первым кадром, за экраном загрузки: собрать программы видеокарты
+        // для мягких теней. Иначе планшет замирает на 4–7 с в начале игры.
+        async warm(mode){
+            this.set(mode);
+            if(!want)return;
+            await load();
+            if(!want||!lib)return;
+            try{if(!composer)build();composer.render();}catch{}
         },
         get active(){return want&&!!lib;},get tooSlow(){return tooSlow;},get pass(){return ao;},
         render(){

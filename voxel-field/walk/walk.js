@@ -3012,7 +3012,7 @@ ${bedLight('terrainPoint.y')}
     if(lost)return;
     const gpuWarm=createGpuWarm(THREE,renderer,scene,camera,worldOverlay);
     stage.textContent='Готовим картинку…';
-    camera.updateMatrixWorld();await gpuWarm.now();
+    camera.updateMatrixWorld();await hd.warm(graphics.mode);await gpuWarm.now();
     if(lost)return;
     gpuWarm.start();
     frame(performance.now());statusBox.hidden=true;

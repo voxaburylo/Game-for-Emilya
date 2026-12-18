@@ -57,3 +57,20 @@ test('планшет: «Ультра» качает библиотеку, тен
     hd.set('high');hd.set('ultra');
     assert.equal(hd.active,false,'до конца игры не включаем снова');
 });
+
+test('планшет: при 25 кадрах в секунду мягкие тени тоже выключаются (порог 30)',()=>{
+    const {make}=setup({width:1180,height:820});
+    const hd=make(true);
+    hd.set('ultra');
+    setup.now=0;for(let i=0;i<250;i++){setup.now+=1000/25;try{hd.render();}catch{}}
+    assert.equal(hd.tooSlow,true);
+});
+
+test('прогрев за экраном загрузки: на телефоне и не в «Ультра» ничего не качает',async()=>{
+    const {added,make}=setup({width:390,height:844});
+    await make(true).warm('ultra');
+    const pc=setup();
+    await pc.make(false).warm('auto');
+    assert.deepEqual(added,[]);
+    assert.deepEqual(pc.added,[]);
+});
