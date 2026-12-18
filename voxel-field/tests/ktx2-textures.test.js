@@ -42,10 +42,12 @@ test('Одна и та же модель, загруженная дважды, �
     assert.ok(a.length>0&&a.length===c.length);
     a.forEach((t,i)=>{assert.notStrictEqual(t,c[i]);assert.strictEqual(t.source,c[i].source);});
 });
-test('У каждой картинки обоев, полов и затенения есть сжатая копия KTX2 размером кратным 4',()=>{
+test('У каждой картинки обоев, полов, затенения, земли и леса есть сжатая копия KTX2 размером кратным 4',()=>{
     const dims=f=>{const b=fs.readFileSync(f);return [b.readUInt32LE(20),b.readUInt32LE(24)];};
     const pics=[...fs.readdirSync(path.join(walk,'decor')).filter(f=>f.endsWith('.jpg')).map(f=>'decor/'+f),
-        ...fs.readdirSync(path.join(walk,'decor/relief')).filter(f=>f.endsWith('-ao.webp')).map(f=>'decor/relief/'+f)];
+        ...fs.readdirSync(path.join(walk,'decor/relief')).filter(f=>f.endsWith('-ao.webp')).map(f=>'decor/relief/'+f),
+        ...['ground-grass','ground-soil','ground-dirt','ground-gravel','forest-oak','forest-pine','forest-spruce',
+            'forest-birch','wild-plants','river-sand','garden-crop-stages'].map(f=>'models/'+f+'.webp')];
     assert.ok(pics.length>100);
     const bad=pics.filter(f=>{const k=path.join(walk,f.replace(/\.(jpg|webp)$/,'.ktx2'));return !fs.existsSync(k)||dims(k).some(d=>d%4);});
     assert.deepStrictEqual(bad,[],'Сожми: python3 tools/ktx2-textures.py '+bad.join(' '));
