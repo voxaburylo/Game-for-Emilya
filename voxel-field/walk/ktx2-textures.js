@@ -1,13 +1,18 @@
 'use strict';
-// Wall, floor and shading pictures (decor/) have KTX2 twins next to them: on the
+// Wall, floor and shading pictures (decor/) and the ground and forest ones have KTX2 twins next to them: on the
 // GPU they stay compressed, 4-8x smaller than the JPG/WebP. TextureLoader.load
 // returns a texture at once as before; it becomes compressed when the twin arrives.
 // If the twin is missing or KTX2 is unavailable, the original picture loads instead.
 // The twins are stored upside down, because a compressed texture cannot be flipped.
 (function(){
+    // Ground, forest and plant pictures (18.12) are listed by name: other files in
+    // models/ are drawn onto canvases (ground-forest, rock: wildSurfaceAtlas) and must stay ordinary pictures.
+    const models=new Set(['ground-grass','ground-soil','ground-dirt','ground-gravel',
+        'forest-oak','forest-pine','forest-spruce','forest-birch','wild-plants','river-sand','garden-crop-stages']);
     const twin=url=>{
-        const m=/^(decor\/(?:[\w-]+|relief\/[\w-]+-ao))\.(?:jpg|webp)(?:\?.*)?$/.exec(url);
-        return m?m[1]+'.ktx2':null;
+        const m=/^(decor\/(?:[\w-]+|relief\/[\w-]+-ao)|models\/([\w-]+))\.(?:jpg|webp)(?:\?.*)?$/.exec(url);
+        if(!m||m[2]&&!models.has(m[2]))return null;
+        return m[1]+'.ktx2';
     };
     const load=THREE.TextureLoader.prototype.load;
     THREE.TextureLoader.prototype.load=function(url,onLoad,onProgress,onError){

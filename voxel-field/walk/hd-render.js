@@ -3,9 +3,14 @@
 // Это готовая открытая библиотека N8AO (лицензия CC0/ISC, github.com/N8python/n8ao):
 // она смотрит на глубину кадра и затемняет щели и стыки. Собрана вместе с
 // EffectComposer/OutputPass из three.js r160 в vendor/hd-post.min.js.
-// На телефонах и планшетах не включается и даже не скачивается.
+// На планшете (17.12): та же библиотека в половинном разрешении и с меньшим
+// числом выборок. Если кадры становятся долгими, тени выключаются сами до конца
+// игры, а картинка остаётся чёткой. На телефонах не включается и не скачивается.
 function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
     let lib=null,loading=null,composer=null,ao=null,out=null,want=false,last=null;
+    const tablet=mobile&&typeof screen!=='undefined'&&Math.min(screen.width,screen.height)>=600;
+    // Сторож кадров для планшета: 3 с прогрева, потом 3 медленных окна подряд по 1 с.
+    let tooSlow=false,lastFrame=0,warm=0,windowTime=0,windowFrames=0,slowWindows=0;
     const size=new THREE.Vector2();let w=0,h=0;
     function load(){
         if(lib||loading)return loading;
@@ -23,7 +28,8 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
         ao=new lib.N8AOPass(scene,camera,w,h);
         // Метры игры: тень от стыка пола и стены видна примерно на 1,5 м.
         Object.assign(ao.configuration,{aoRadius:1.6,distanceFalloff:1,intensity:5,aoSamples:16,denoiseSamples:8,denoiseRadius:10,gammaCorrection:false});
-        ao.beautyRenderTarget.samples=4;   // сглаживание краёв, как без эффекта
+        if(tablet)Object.assign(ao.configuration,{halfRes:true,depthAwareUpsampling:true,aoSamples:8,denoiseSamples:4,denoiseRadius:8,intensity:3.5});
+        ao.beautyRenderTarget.samples=tablet?0:4;   // сглаживание краёв, как без эффекта
         composer.addPass(ao);
         out=new lib.OutputPass();
         // Игра пользуется своей тональной кривой (sky-light.js: CustomToneMapping).
@@ -36,18 +42,31 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
         };
         composer.addPass(out);
     }
+    function watch(){
+        const now=performance.now(),dt=lastFrame?(now-lastFrame)/1000:0;lastFrame=now;
+        if(!dt||dt>.5||document.hidden)return false;
+        if((warm+=dt)<3)return false;
+        windowTime+=dt;windowFrames++;
+        if(windowTime<1)return false;
+        slowWindows=windowTime/windowFrames>1/24?slowWindows+1:0;
+        windowTime=windowFrames=0;
+        if(slowWindows>=3){tooSlow=true;want=false;return true;}
+        return false;
+    }
     return {
         // Включаем только на компьютере в режиме «Ультра».
         set(mode){
             if(mode===last)return;last=mode;
-            want=!mobile&&mode==='ultra'&&renderer.capabilities.isWebGL2;
+            want=(!mobile||tablet)&&!tooSlow&&mode==='ultra'&&renderer.capabilities.isWebGL2;
+            lastFrame=0;warm=0;windowTime=windowFrames=slowWindows=0;
             if(want)load();
             // Тени от солнца вдвое подробнее (края мебели и листвы не «лесенкой»).
-            const side=want?4096:2048;
+            const side=want&&!tablet?4096:2048;
             if(sun&&sun.shadow.mapSize.x!==side){sun.shadow.mapSize.set(side,side);sun.shadow.map?.dispose();sun.shadow.map=null;}
         },
-        get active(){return want&&!!lib;},get pass(){return ao;},
+        get active(){return want&&!!lib;},get tooSlow(){return tooSlow;},get pass(){return ao;},
         render(){
+            if(tablet&&watch())return renderer.render(scene,camera);
             if(!composer)build();
             renderer.getDrawingBufferSize(size);
             if(size.x!==w||size.y!==h){w=size.x;h=size.y;composer.setSize(w,h);ao.setSize(w,h);}

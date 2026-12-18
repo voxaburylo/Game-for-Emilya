@@ -37,6 +37,7 @@ html body dialog#district-map[open]{
 #district-map .dm-labels .me{cursor:inherit;pointer-events:none;background:#205ebd;color:#fff;border:2px solid white}
 #district-map .dm-labels .p{background:#b94541;color:white}
 #district-map .dm-labels .friend{background:#227448}
+#district-map .dm-labels .veh{font-size:24px;line-height:28px;padding:3px 8px;background:#fff;border:3px solid #ffb641}
 #district-map .dm-pin{position:absolute;transform:translate(-50%,-50%);width:13px;height:13px;border-radius:50%;background:#ffb641;
     border:3px solid white;box-shadow:0 1px 5px #14291596;pointer-events:none}
 #district-map .dm-pick{position:absolute;display:flex;align-items:center;gap:6px;padding:6px 6px 6px 13px;box-sizing:border-box;

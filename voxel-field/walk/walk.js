@@ -2028,6 +2028,13 @@ ${bedLight('terrainPoint.y')}
         farm,orchard,furniture,piers:globalThis.fishingPiers?.piers});
     const districtMap=createDistrictMap({atlas,quarries:gate,field:world.frontier,free:(x,z)=>collision.free(x,z),
         plants:world.plants.filter(([, ,type])=>type.startsWith('forest_')||type==='wild_rock'),position:()=>resident.position,people:()=>net.people||[],
+        // Где стоят своя машина и трактор (кто бросил машину и забыл где — видно на карте).
+        vehicles:()=>{
+            const out=Object.values(earth.family.cars||{}).filter(c=>Number.isFinite(c.x)).map(c=>({name:'🚗',x:c.x,z:c.z,vehicle:true}));
+            const t=globalThis.walkTractor;
+            if(t?.state?.tractor?.owned&&!t.driving){const b=t.box;out.push({name:'🚜',x:b.x,z:b.z,vehicle:true});}
+            return out;
+        },
         travel:(x,z)=>{
             // «Липовая аллея» на карте — это долина с участками: идём к своему.
             if(x===-4&&z===36){const h=homestead.spawn();if(h){x=h.x;z=h.z;}}

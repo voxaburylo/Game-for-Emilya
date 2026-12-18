@@ -145,8 +145,15 @@ float lumi(vec3 c){return dot(c,vec3(.3,.55,.15));}`)
         for(let i=0;i<pos.count;i++){const d=(2048*suv.getX(i)-930)**2+(2048*suv.getY(i)-529)**2;if(d<best){best=d;mi=i;}}
         const mouth=new THREE.Vector3().fromBufferAttribute(pos,mi);
         const scale=(eyeL.x-eyeR.x)/.060;
-        const base=skin.material,img=base.map.image;
+        const base=skin.material;let img=base.map.image;
         const skinAvg=average(img,.05,.05,.45,.45,true),hairAvg=average(img,.05,.55,.45,.95,false),clothAvg=average(img,.55,.05,.95,.45,false);
+        // Планшет и телефон: атлас 2048² занимает 22 МБ видеопамяти на каждого
+        // жителя. На маленьком экране 1024² выглядит так же, а места нужно в 4 раза меньше.
+        if(img.width>1024&&typeof mobileGraphics==='function'&&mobileGraphics()){
+            const c=document.createElement('canvas');c.width=c.height=1024;
+            c.getContext('2d').drawImage(img,0,0,1024,1024);
+            base.map.image=c;base.map.needsUpdate=true;img=c;
+        }
         const material=makeMaterial(base,{eyeL,eyeR,mouth,scale});material.userData.u.uClothAvg.value=Math.max(.08,clothAvg.r*.3+clothAvg.g*.55+clothAvg.b*.15);
         for(const m of meshes)if(m.material===base||m.material.map?.image===img)m.material=material;
         const mixer=new THREE.AnimationMixer(scene);
