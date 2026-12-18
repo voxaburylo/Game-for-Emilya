@@ -1601,6 +1601,8 @@ ${bedLight('terrainPoint.y')}
         const shadow=new THREE.Mesh(shadePlane,shadeMaterial);
         const size=type==='fox'?.85:['deer','horse','stag','bear'].includes(type)?1.8:1;
         shadow.scale.set(size,size*1.2,1);
+        // Зверь появляется, когда видеокарта уже собрала его программы (gpu-warm.js).
+        if(typeof prepareObject==='function')await prepareObject(renderer,scene,camera,actor.body);
         actorShadows.push({body:actor.body,shadow});scene.add(actor.body,shadow);
         return actor;
     }
@@ -2448,7 +2450,7 @@ ${bedLight('terrainPoint.y')}
     // Дикие птицы (birds.js): воробьи, голуби, вороны, утки, стаи скворцов.
     // Ближних птиц и бабочек рисуют настоящие 3D-модели (creature-models.js); файлы
     // грузятся чуть позже, чтобы не задерживать старт игры.
-    const creatureModels=createCreatureModels(THREE,scene,{mobile});
+    const creatureModels=createCreatureModels(THREE,scene,{mobile,prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
     setTimeout(()=>['sparrow','pigeon','crow','butterfly'].forEach(k=>creatureModels.load(k)),2500);
     const birds=createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,models:creatureModels,
         call:(kind,bird,p,loud)=>ambience.birdCall(kind,bird,camera,loud)});

@@ -23,7 +23,7 @@ const creatureSpecs={
         clips:{idle:'idle',fly:'fly',takeoff:'takeoff',landing:'landing'}}
 };
 
-function createCreatureModels(THREE,scene,{mobile,shadows=!mobile}){
+function createCreatureModels(THREE,scene,{mobile,shadows=!mobile,prepare=null}){
     const loader=new THREE.GLTFLoader(),kinds={};
     // Copy of a skinned model with its own skeleton (as three.js SkeletonUtils.clone).
     function cloneSkinned(source){
@@ -78,7 +78,10 @@ function createCreatureModels(THREE,scene,{mobile,shadows=!mobile}){
                 const corners=[];for(const x of [box.min.x,box.max.x])for(const z of [box.min.z,box.max.z])corners.push(spec.lenAxis==='x'?x*fz-z*fx:x*fx+z*fz);
                 const len=Math.max(...corners)-Math.min(...corners)||1,k=spec.len/len;
                 mixer.stopAllAction();
-                K.template=model;K.fix={yaw:-yaw,k,lift:-box.min.y*k};K.ready=true;
+                K.template=model;K.fix={yaw:-yaw,k,lift:-box.min.y*k};
+                // Сначала видеокарта собирает программы для птицы/бабочки (gpu-warm.js),
+                // и только потом она появляется: иначе на планшете кадр замирает.
+                return Promise.resolve(prepare?.(model)).catch(()=>{}).then(()=>{K.ready=true;});
             }).catch(e=>console.warn('creature model',kind,e));
         return K;
     }

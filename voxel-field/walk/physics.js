@@ -36,7 +36,7 @@ function createBodyPhysics({floor,steps,terrain}){
         const step=tread(x,z)||tread(x+dx*.34,z+dz*.34);
         if(!step)return Infinity;
         const along=dx*step.dx+dz*step.dz;
-        return Math.abs(along)<.12?Infinity:step.depth*(along<0?2:2.3)/Math.abs(along);
+        return Math.abs(along)<.12?Infinity:step.depth*(along<0?3.5:4)/Math.abs(along);
     }
     // Только для короткого торможения без ввода. Намеренный шаг, маршрут
     // и уже начавшееся падение по-прежнему обрабатываются обычной физикой.

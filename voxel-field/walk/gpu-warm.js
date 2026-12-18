@@ -113,8 +113,10 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
     }
     // During loading: everything, but never hold the loading screen for long.
     async function now(){
-        upload(freshTextures(),1500,0);
-        await compile(5000);
+        // Планшет (18.12): за 1,5 с и 5 с не успевал, и остаток доделывался в первом
+        // кадре игры: замирание на 5–7 с. Пусть лучше подольше покажется экран загрузки.
+        upload(freshTextures(),4000,0);
+        await compile(15000);
     }
     // While playing: new shaders are built in parallel in the background; small new
     // pictures are copied a few at a time.
