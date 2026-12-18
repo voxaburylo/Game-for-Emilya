@@ -1611,7 +1611,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             if(!gltf)return ok(null);
             gltf.load('city/houses/'+id+'.glb',g=>{
                 g.scene.traverse(o=>{if(o.isMesh){o.userData.sharedGeo=true;for(const m of [].concat(o.material))shared.add(m);o.castShadow=o.receiveShadow=true;}});
-                ok(g.scene);
+                // Дом встаёт в город, когда видеокарта уже собрала его программы
+                // (gpu-warm.js): иначе планшет замирает на секунды при входе в город.
+                Promise.resolve(globalThis.prepareForScreen?.(g.scene)).catch(()=>{}).then(()=>ok(g.scene));
             },undefined,()=>ok(null));
         }));
         return modelLoads.get(id);
