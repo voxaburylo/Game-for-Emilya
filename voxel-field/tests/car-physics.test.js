@@ -65,3 +65,19 @@ test('забор на скорости ломается, машина едет �
     const m=await make(()=>0,shapes,'hatchback',{smash});m.run(5,1);
     assert.ok(broke===1&&m.car.z>18,'z '+m.car.z.toFixed(1));
 });
+test('машина, попавшая в ручей, выезжает на берег сама (и вперёд, и назад)',async()=>{
+    // Ручей вдоль оси z шириной 4 м: дно 0,4 м под водой, берега пологие (уклон 0,3).
+    const L=0,ground=(x,z)=>Math.abs(x)<2?L-.4:L-.4+(Math.abs(x)-2)*.3;
+    const ok=(x,z)=>ground(x,z)>=L-.04,depth=(x,z)=>L-ground(x,z);
+    for(const gas of [1,-1]){
+        const m=await make(ground,[],'suv',{ok,depth});
+        // Поворачиваем к берегу и жмём газ.
+        m.run(8,gas,gas);
+        assert.ok(ok(m.car.x,m.car.z),'машина осталась в воде: x '+m.car.x.toFixed(2)+' газ '+gas);
+    }
+});
+test('с сухого берега в реку машина не заезжает',async()=>{
+    const ground=(x,z)=>z<12?0:-1,ok=(x,z)=>ground(x,z)>=-.04,depth=(x,z)=>-ground(x,z);
+    const m=await make(ground,[],'hatchback',{ok,depth});m.run(8,1);
+    assert.ok(m.car.z<12,'z '+m.car.z.toFixed(2));
+});

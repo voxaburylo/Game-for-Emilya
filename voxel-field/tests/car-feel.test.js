@@ -36,3 +36,16 @@ test('Задним ходом в горку (уклон 50%) едет',()=>{
     drive(c,3,-1,0,-.5,()=>true);
     assert.ok(c.z<-2,`отъехала на ${(-c.z).toFixed(2)} м`);
 });
+
+test('Простая езда: из ручья машина выезжает на берег, с берега в реку не заезжает',()=>{
+    const creek=(x,z)=>Math.abs(x)<2?-.4:-.4+(Math.abs(x)-2)*.3;
+    const freeOn=g=>c=>{let n=0;for(const z of [-1,0,1]){const a=carPoint(c,0,z*(c.hd-c.hw)),h=g(a.x,a.z);if(h<-.04)n+=1+Math.min(3,-h);}return n;};
+    for(const gas of [1,-1]){
+        const c={x:0,z:0,rot:0,v:0,steer:0,slip:0,hd:2.2,hw:.9,model:'hatchback'};
+        drive(c,10,gas,1,0,freeOn(creek));
+        assert.ok(creek(c.x,c.z)>=-.04,'осталась в воде, газ '+gas);
+    }
+    const c={x:0,z:0,rot:0,v:0,steer:0,slip:0,hd:2.2,hw:.9,model:'hatchback'};
+    drive(c,10,1,0,0,freeOn((x,z)=>z<12?0:-1));
+    assert.ok(c.z<12);
+});

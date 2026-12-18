@@ -24,6 +24,8 @@ function carStep(c,dt,gas,turn,grade,free){
         const here=score(c),dir=Math.sign(distance);
         // Уже упёрлась: выпускаем в обратную сторону и туда, где теснее не становится.
         if(here&&(hit<here||dir&&c.stuck&&dir!==c.stuck))hit=0;
+        // В воде (дробная оценка — глубина): можно ехать не глубже, чтобы развернуться к берегу.
+        else if(here%1&&hit<=here+.02)hit=0;
     }
     if(hit&&distance){
         // Скольжение вдоль ствола, камня или стены: сдвиг вбок и лёгкий доворот.
@@ -81,7 +83,8 @@ function createStreetCars(T,{tyres,smash,city,earth,resident,collision,ground,fl
                 soft:(x,z)=>earth.wheelSoftness?.(x,z)||0,
                 smash,
                 sink:(x,z)=>typeof bogDepth==='function'?bogDepth(x,z,ground(x,z)):0,
-                ok:(x,z)=>Math.max(Math.abs(x),Math.abs(z))<limit-1&&terrain(x,z)>=riverLevel-.04});
+                ok:(x,z)=>Math.max(Math.abs(x),Math.abs(z))<limit-1&&terrain(x,z)>=riverLevel-.04,
+                depth:(x,z)=>Math.max(Math.max(Math.abs(x),Math.abs(z))<limit-1?0:5,riverLevel-terrain(x,z))});
         }).catch(e=>console.warn('машина: физика не загрузилась',e));
     }
     const p=resident.position,ui=document.createElement('div');
@@ -152,16 +155,25 @@ function createStreetCars(T,{tyres,smash,city,earth,resident,collision,ground,fl
                 exit=q;phase=0;car.v=0;release();save();reset();return;
             }
         }
+        // Машина в воде: житель выходит на ближайший сухой берег (до 8 м).
+        for(let r=1;r<=8;r+=.5)for(let k=0;k<16;k++){
+            const a=k/16*Math.PI*2,q={x:car.x+Math.cos(a)*(car.hw+r),z:car.z+Math.sin(a)*(car.hw+r)};
+            if(terrain(q.x,q.z)>riverLevel+.05&&collision.free(q.x,q.z,.28)){
+                exit=q;phase=0;car.v=0;release();save();reset();return;
+            }
+        }
         note('Нет места для выхода');
     };
     function free(c){
         // Сколько из трёх точек вдоль машины упирается. Обрыв — только если перепад круче ~40°,
         // обычная горка не держит машину (раньше хватало 65 см, и на склоне она застревала).
+        // Вода считается по глубине: из ручья можно выехать туда, где мельче.
         let n=0;
         const step=(c.hd-c.hw)*.82;
         for(const z of [-1,0,1]){
-            const a=carPoint(c,0,z*(c.hd-c.hw));
-            if(Math.max(Math.abs(a.x),Math.abs(a.z))>limit-c.hw||terrain(a.x,a.z)<riverLevel-.04||
+            const a=carPoint(c,0,z*(c.hd-c.hw)),t=terrain(a.x,a.z);
+            if(t<riverLevel-.04)n+=1+Math.min(3,riverLevel-t);
+            else if(Math.max(Math.abs(a.x),Math.abs(a.z))>limit-c.hw||
                 Math.abs(ground(a.x,a.z)-ground(c.x,c.z))>step||!collision.free(a.x,a.z,c.hw-.12))n++;
         }
         return n;

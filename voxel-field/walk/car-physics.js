@@ -10,7 +10,7 @@
 //   pose()               — {x,y,z,quaternion} начала модели (низ колёс) и положение колёс
 //   detach()
 const carMass={hatchback:1100,Hybrid:1350,suv:1900};
-function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,smash=null}){
+function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,depth=()=>1,smash=null}){
     const world=new C.World({gravity:new C.Vec3(0,-9.82,0)});
     world.broadphase=new C.SAPBroadphase(world);
     world.solver.iterations=10;
@@ -215,7 +215,12 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
         // Река и край карты — дальше не пускаем.
         const p=chassis.position,nose=forward();
         const front={x:p.x+nose.x*c.hd*Math.sign(v||1),z:p.z+nose.z*c.hd*Math.sign(v||1)};
-        if(!ok(front.x,front.z)||!ok(p.x,p.z)){
+        // Уже в воде (съехала с берега): пускаем туда, где мельче, — машина выезжает сама.
+        const wet=(x,z)=>ok(x,z)?0:Math.max(.01,depth(x,z));
+        const wasWet=wet(before.x,before.z)+wet(before.x+nose.x*c.hd*Math.sign(v||1),before.z+nose.z*c.hd*Math.sign(v||1));
+        const nowWet=wet(front.x,front.z)+wet(p.x,p.z);
+        // Уже в воде: можно ехать не глубже, чем стоит сейчас, — так она развернётся к берегу.
+        if(nowWet&&!(wasWet&&nowWet<=wasWet+.02)){
             p.set(before.x,before.y,before.z);chassis.quaternion.copy(before.q);
             chassis.velocity.set(0,Math.min(0,chassis.velocity.y),0);chassis.angularVelocity.set(0,0,0);
         }
