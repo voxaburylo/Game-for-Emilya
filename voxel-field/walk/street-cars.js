@@ -67,6 +67,9 @@ function carRig(T,c){
 }
 globalThis.carPoint=carPoint;
 function createStreetCars(T,{tyres,city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit,blocked,reset}){
+    // Пол гаража/дома (фундамент) выше земли: колёса должны стоять на нём, а не на земле под ним.
+    const terrain=ground;
+    ground=(x,z)=>Math.max(terrain(x,z),earth.foundationAt?.(x,z)?.deck??-Infinity);
     let car=null,near=null,phase=0,exit=null,inside=false,lights=false,time=0,clock=0,info='',until=0;
     let panel;
     // Настоящая физика (car-physics.js на cannon-es). Пока движок грузится — простая езда carStep.
@@ -76,7 +79,7 @@ function createStreetCars(T,{tyres,city,earth,resident,collision,ground,floor,ri
         physicsLoading=import('./vendor/cannon-es.min.js').then(C=>{
             physics=createCarPhysics(C,{ground,collision,
                 soft:(x,z)=>earth.wheelSoftness?.(x,z)||0,
-                ok:(x,z)=>Math.max(Math.abs(x),Math.abs(z))<limit-1&&ground(x,z)>=riverLevel-.04});
+                ok:(x,z)=>Math.max(Math.abs(x),Math.abs(z))<limit-1&&terrain(x,z)>=riverLevel-.04});
         }).catch(e=>console.warn('машина: физика не загрузилась',e));
     }
     const p=resident.position,ui=document.createElement('div');
@@ -143,7 +146,7 @@ function createStreetCars(T,{tyres,city,earth,resident,collision,ground,floor,ri
         garage()?.close();
         for(const side of [1,-1])for(const z of [0,-.7,.7]){
             const q=carPoint(car,side*(car.hw+.36),z);
-            if(ground(q.x,q.z)>riverLevel&&collision.free(q.x,q.z,.28)){
+            if(terrain(q.x,q.z)>riverLevel&&collision.free(q.x,q.z,.28)){
                 exit=q;phase=0;car.v=0;release();save();reset();return;
             }
         }
@@ -156,7 +159,7 @@ function createStreetCars(T,{tyres,city,earth,resident,collision,ground,floor,ri
         const step=(c.hd-c.hw)*.82;
         for(const z of [-1,0,1]){
             const a=carPoint(c,0,z*(c.hd-c.hw));
-            if(Math.max(Math.abs(a.x),Math.abs(a.z))>limit-c.hw||ground(a.x,a.z)<riverLevel-.04||
+            if(Math.max(Math.abs(a.x),Math.abs(a.z))>limit-c.hw||terrain(a.x,a.z)<riverLevel-.04||
                 Math.abs(ground(a.x,a.z)-ground(c.x,c.z))>step||!collision.free(a.x,a.z,c.hw-.12))n++;
         }
         return n;
