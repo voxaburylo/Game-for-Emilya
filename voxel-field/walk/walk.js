@@ -1547,6 +1547,7 @@ ${bedLight('terrainPoint.y')}
     // The short meadow and the taller garden tufts must agree on the
     // actual painted edge, not just the nearest metre of the turf map.
     function rootCover(x,z){
+        if(earth.foundationAt(x,z))return 0;
         if(!field.home(x,z))return 1;
         const lawn=homeLawn(x,z);
         if(!lawn||(earth.beds.size&&earth.bedAt(x,z)))return 0;
@@ -1556,8 +1557,8 @@ ${bedLight('terrainPoint.y')}
     const grassBlades=createGrassBlades(THREE,{scene,mobile,ground,walker,wear:earth.grassWear,rootCover,allow:(x,z)=>{
         let lawn=1;
         if(typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))return 0;
+        if(earth.foundationAt(x,z))return 0;   // пол дома/гаража — и за пределами двора
         if(field.home(x,z)){
-            if(earth.foundationAt(x,z))return 0;
             lawn=homeLawn(x,z)*Math.max(0,1-paint.cover(x,z,true)*3);
             if(lawn<=0)return 0;
         }
