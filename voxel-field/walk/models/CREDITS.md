@@ -150,3 +150,4 @@ Garage furniture (17.12.2026, `walk/furniture/<id>/`, thumbnails in `walk/furnit
 
 - `city/ua/aircon.glb`, `city/ua/chair.glb`, `city/ua/chalkboard.glb`: Poly Haven models `exterior_aircon_unit`, `plastic_monobloc_chair_01`, `standing_chalkboard_01` (CC0), simplified, textures 256–512 px WebP — https://polyhaven.com/a/<имя>.
 - The parcel locker, bus shelter, coffee kiosk, waste containers, flags, gas pipes, dishes and address plates are original game geometry (`city-ukraine.js`).
+- Мелочи на улицах (18.12.2026): `city/ua/manhole.glb`, `city/ua/utilitybox.glb`, `city/ua/utilitybox2.glb` — Poly Haven `water_manhole_cover`, `utility_box_01`, `utility_box_02` (CC0), simplified, textures 512 px in KTX2 — https://polyhaven.com/a/<имя>.

@@ -144,6 +144,10 @@ function createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P}){
         flagpole:{stand:flagpole,solid:{r:.1}},
         chair:{url:'city/ua/chair.glb',stand:()=>[],solid:{r:.28}},
         chalkboard:{url:'city/ua/chalkboard.glb',stand:()=>[],solid:{r:.3}},
+        // Poly Haven water_manhole_cover, utility_box_01/02 (CC0): flat covers in the street, grey boxes by the walls.
+        manhole:{url:'city/ua/manhole.glb',stand:()=>[]},
+        utilitybox:{url:'city/ua/utilitybox.glb',stand:()=>[],solid:{hw:.28,hd:.24,rot:true}},
+        utilitybox2:{url:'city/ua/utilitybox2.glb',stand:()=>[],solid:{hw:.48,hd:.24,rot:true}},
     };
 
     // ---------- details on the walls of the town's own houses ----------

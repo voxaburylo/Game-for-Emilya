@@ -35,7 +35,7 @@ test('Стандартный город расширяется один раз, 
     old.items=old.items.filter(o=>!added(o)&&!o.id.startsWith('ua-'));   // the Ukrainian street comes with the upgrade too
     old.plants=old.plants.filter(([,x,z])=>z>=-15);
     delete old.north;
-    const expected=P.defaultLayout().items.length;
+    const expected=P.layout.items.length;   // the default town with its street details (dt-)
     const upgraded=copy(P.setLayout(old));
     assert.equal(upgraded.items.length,expected);
     assert.equal(upgraded.north,1);
