@@ -1837,6 +1837,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     // ---------- apply a layout: build what is new or changed, drop what is gone ----------
     const built=new Map();   // id → {sig,obj,door,lanterns}
     let current=null,obstacles=[],boards=[],facades=[];
+    const extraCars=[];   // машины вне городских стоянок (площадка внедорожников, street-cars.js)
     // Keep the sightline to the resident clear when the camera passes through
     // an adjacent building. Work in building coordinates, including rotated plots.
     const sight=new THREE.Ray(),hit=new THREE.Vector3();
@@ -1947,7 +1948,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         boards=items.filter(o=>o.t==='board');
         buildPlants(layout.plants||[]);
         // Solid things for collision.js.
-        obstacles=[];
+        obstacles=[...extraCars];
         for(const o of items){
             if(o.t==="area")obstacles.push(...built.get(o.id).cars);
             const K=smallKinds[o.t];
@@ -2236,6 +2237,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
     return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},pickVenue:venues.pick,floorAt:venues.floorAt,get venue(){return venues.active?.item;},root,lanes,update,roadSplash,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,preview,disposePreview:dispose,
         // While going in or out of a house, its own walls let the resident through the door.
         get cars(){return obstacles.filter(o=>o.mesh&&o.model);},
+        addCar(slot){extraCars.push(slot);obstacles.push(slot);},
         get obstacles(){const list=visit&&visit.step!=='approach'?obstacles.filter(o=>o.id!==visit.d.id):obstacles;return school?list.concat(school.obstacles):list;},
         set showAll(v){showAll=!!v;},get showAll(){return showAll;},
         get busy(){return !!visit;},get goal(){return goal;}};

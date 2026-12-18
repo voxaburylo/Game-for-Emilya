@@ -59,22 +59,45 @@ globalThis.carLiftSolids=(o,out)=>{
     return true;
 };
 
+// Картинки вариантов тюнинга (дети не читают — всё видно по рисунку).
+function tyreArt(n){
+    // 0 гладкая дорожная, 1 мелкие шашки, 2 крупные грунтозацепы.
+    const lugs=n?Array.from({length:n===2?12:18},(_,i)=>{const a=i/(n===2?12:18)*Math.PI*2,r=19,c=Math.cos(a),s=Math.sin(a),w=n===2?4.5:2.6,h=n===2?4:2.4;
+        return `<rect x="${(24+c*r-w/2).toFixed(1)}" y="${(24+s*r-h/2).toFixed(1)}" width="${w}" height="${h}" rx="1" fill="#2a2a2a" transform="rotate(${(a*180/Math.PI).toFixed(0)} ${(24+c*r).toFixed(1)} ${(24+s*r).toFixed(1)})"/>`;}).join(''):'';
+    return `<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="${n===2?18:n?19:20}" fill="#262626"/>${lugs}<circle cx="24" cy="24" r="${n===2?10:11}" fill="#c9cdd1"/><circle cx="24" cy="24" r="3" fill="#666"/>${n===2?'<path d="M30 40c2-3 6-3 8 0s-3 5-5 4" fill="#7a5530"/>':''}</svg>`;
+}
+function brakeArt(n){
+    const col=['#8c8f93','#c4202a','#e2a51e'][n];
+    return `<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="19" fill="#9a9ea2"/><circle cx="24" cy="24" r="6" fill="#55595d"/>${n?[0,60,120,180,240,300].map(a=>`<circle cx="${(24+12*Math.cos(a*Math.PI/180)).toFixed(1)}" cy="${(24+12*Math.sin(a*Math.PI/180)).toFixed(1)}" r="1.6" fill="#55595d"/>`).join(''):''}<path d="M${n===2?6:9} 14a20 20 0 0 1 ${n===2?14:11}-10l4 8a11 11 0 0 0-8 6Z" fill="${col}" stroke="#0005" stroke-width="1.2"/></svg>`;
+}
+function driveArt(n){
+    // Машина сверху: колёса с моторчиками-стрелками; 2 — ещё и замок посередине.
+    const on=['#9aa','#f08a24'],w=(x,y,a)=>`<rect x="${x}" y="${y}" width="7" height="12" rx="2" fill="${a?on[1]:'#333'}"/>`;
+    const front=true,rear=n>=1;
+    return `<svg viewBox="0 0 48 48"><rect x="14" y="6" width="20" height="36" rx="7" fill="#3f86d8"/>${w(6,8,front)}${w(35,8,front)}${w(6,28,rear)}${w(35,28,rear)}<path d="M24 14v20" stroke="#fff" stroke-width="2.5"/>${n===2?'<rect x="18.5" y="21" width="11" height="9" rx="2" fill="#f2c230" stroke="#6b4a06" stroke-width="1.4"/><path d="M20.5 21v-3a3.5 3.5 0 0 1 7 0v3" stroke="#6b4a06" stroke-width="2" fill="none"/>':''}</svg>`;
+}
+function liftArt(n){
+    const y=n<0?24:n>0?14:19,arrow=n>0?'<path d="M42 20V6m-5 5 5-5 5 5" stroke="#2f6b45" stroke-width="3" fill="none" stroke-linecap="round"/>':n<0?'<path d="M42 4v14m-5-5 5 5 5-5" stroke="#2f6b45" stroke-width="3" fill="none" stroke-linecap="round"/>':'';
+    return `<svg viewBox="0 0 48 48"><path d="M4 ${y+8}c2-6 7-9 12-9h8c5 0 9 3 12 9v4H4Z" fill="#3f86d8"/><path d="M12 ${y+12}V35M30 ${y+12}V35" stroke="#888" stroke-width="2.5"/><circle cx="12" cy="38" r="${n>0?7:5.5}" fill="#222"/><circle cx="30" cy="38" r="${n>0?7:5.5}" fill="#222"/>${arrow}</svg>`;
+}
 function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     const garageTools=new Set(['car_lift','tool_cart','metal_tool_chest','metal_office_desk','old_military_compressor','portable_welding_cart','tire_pump','bench_vice_01']);
     const paints=[0xf2f2ee,0x1d1f22,0x9aa2a8,0xc0221d,0xe0702a,0xf2c230,0x2f8a3c,0x2c5fb5,0x7cc6e6,0x7a3aa0,0xe86aa8,0x5a3a22];
     const rims=[0xb8b8b8,0x151515,0xd4a636,0xb3261e,0x2b5fb3,0xf0f0f0];
     const neons=[0x2fa4ff,0xff3fb4,0x3dff6a,0xff8c1a,0xb05cff];
-    const prices={paint:30,rim:25,engine:[0,60,120,200],low:40,neon:35,wing:50};
+    const prices={paint:30,rim:25,engine:[0,60,120,200],tyre:[0,45,80],brake:[0,40,90],lift:{'-1':40,'0':0,'1':70},drive:[0,90,150],neon:35,wing:50};
     // Средняя яркость краски в текстуре каждой модели (линейная), чтобы новый цвет не был темнее/светлее.
     const paintRef={hatchback:.09,Hybrid:.7,suv:.55};
     const texLoader=new T.TextureLoader(),masks={};
     const mask=model=>masks[model]??=(()=>{const t=texLoader.load('city/cars/'+model+'-paint.webp');t.flipY=false;return t;})();
-    const bodyNames=['Hybrid','Hatchback','SUV_Body'],wheelNames=['Wheels3','SUV_Wheels'];
+    const bodyNames=['Hybrid','Hatchback','SUV_Body','kuzov','RaptorM_CarPaint_Max1'],wheelNames=['Wheels3','SUV_Wheels','disk','RaptorM_Rim_Main_Max_002'];
     let open=false,current=null,tab='fix',working=0,ui=null,dash=null;
     const record=c=>earth.family.cars?.[c.key];
 
     // ---------- вид машины ----------
     function tuneShader(mat,{mask:m,ref,rim}){
+        // Модели без картинки (Нива, диски Raptor): красим весь материал ровно.
+        const flat=!mat.map;if(flat)m=null;
         const u={color:{value:new T.Color(1,1,1)},on:{value:0},dirt:{value:0}};
         mat.userData.tune=u;
         mat.onBeforeCompile=sh=>{
@@ -84,13 +107,13 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
                 .replace('#include <map_fragment>',`#include <map_fragment>
                 {
                     float l=dot(diffuseColor.rgb,vec3(.2126,.7152,.0722));
-                    float k=${m?'texture2D(tuneMask,vMapUv).r':'smoothstep(.05,.16,l)'};
-                    diffuseColor.rgb=mix(diffuseColor.rgb,tuneColor*pow(clamp(l/${ref.toFixed(3)},0.,1.6),.85),k*tuneOn);
-                    float n=fract(sin(dot(floor(vMapUv*360.),vec2(12.9898,78.233)))*43758.5453);
+                    float k=${flat?'1.':m?'texture2D(tuneMask,vMapUv).r':'smoothstep(.05,.16,l)'};
+                    diffuseColor.rgb=mix(diffuseColor.rgb,tuneColor*${flat?'1.':`pow(clamp(l/${ref.toFixed(3)},0.,1.6),.85)`},k*tuneOn);
+                    float n=fract(sin(dot(floor(${flat?'gl_FragCoord.xy*.5':'vMapUv*360.'}),vec2(12.9898,78.233)))*43758.5453);
                     diffuseColor.rgb*=1.-tuneDirt*(${rim?'.15':'.32'}+.25*step(.85,n));
                 }`);
         };
-        mat.customProgramCacheKey=()=>'car-tune-'+(m?'body':'rim')+ref;
+        mat.customProgramCacheKey=()=>'car-tune-'+(flat?'flat':m?'body':'rim')+ref;
         return u;
     }
     function own(c){
@@ -100,7 +123,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
         c.mesh.traverse(o=>{
             if(!o.isMesh)return;
             const name=o.material?.name;
-            if(bodyNames.includes(name)){o.material=o.material.clone();look.body.push(tuneShader(o.material,{mask:mask(c.model),ref:paintRef[c.model]||.5}));}
+            if(bodyNames.includes(name)){o.material=o.material.clone();look.body.push(tuneShader(o.material,{mask:o.material.map?mask(c.model):null,ref:paintRef[c.model]||.5}));}
             else if(wheelNames.includes(name)){o.material=o.material.clone();look.rim.push(tuneShader(o.material,{ref:.32,rim:true}));}
         });
         c.look=look;
@@ -112,14 +135,91 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
         r.hp??=100;
         for(const u of look.body){u.on.value=r.paint!==undefined?1:0;if(r.paint!==undefined)u.color.value.setHex(r.paint);u.dirt.value=(1-r.hp/100)*.8;}
         for(const u of look.rim){u.on.value=r.rim!==undefined?1:0;if(r.rim!==undefined)u.color.value.setHex(r.rim);u.dirt.value=(1-r.hp/100)*.5;}
-        // Подвеска пониже: кузов (не колёса) опускается на 5 см.
-        if(!!r.low!==look.lowered){
-            look.lowered=!!r.low;
-            for(const o of c.mesh.children)if(o!==look.neon&&!c.rig?.wheels.some(w=>w.pivot===o)&&!o.name.startsWith('wheel'))o.position.y+=look.lowered?-.05:.05;
-        }
+        if(r.low){r.lift=-1;delete r.low;}   // старое «ниже» (17.12) — теперь подвеска -1
+        offroad(c,look,r);
         wing(c,look,!!r.wing,r.paint);
         neon(c,look,r.neon);
         c.boost=boostOf(c);
+    }
+    // ---------- шины, подвеска, тормоза, привод ----------
+    // Шины крупнее → колесо и кузов выше; лифт поднимает только кузов; «ниже» опускает.
+    const tyreScale=[1,1.07,1.14],liftRise={'-1':-.05,'0':0,'1':.1};
+    const rubber=new T.MeshStandardMaterial({color:0x151515,roughness:.97});
+    const caliperMat=[null,new T.MeshStandardMaterial({color:0xc4202a,roughness:.45,metalness:.2}),new T.MeshStandardMaterial({color:0xe2a51e,roughness:.4,metalness:.3})];
+    const discMat=new T.MeshStandardMaterial({color:0x8a8d90,roughness:.35,metalness:.85});
+    function offroad(c,look,r){
+        const tyre=r.tyre||0,lift=r.lift||0,brakes=r.brake||0,drive=r.drive??(carSpec(c).awd?1:0);
+        // Колёса у стоящей в городе машины ещё не на своих осях — соберём их (как при посадке).
+        if(!c.rig&&(tyre||lift||brakes)&&typeof carRig==='function')c.rig=carRig(T,c);
+        const wheels=c.rig?.wheels;if(!wheels)return;
+        const k=tyreScale[tyre];
+        for(const w of wheels){
+            w.baseHub??=w.hub;w.baseR??=w.radius;
+            w.radius=w.baseR*k;w.hub=w.baseHub+w.baseR*(k-1);
+            w.pivot.scale.set(k*(tyre===2?1.1:tyre?1.05:1),k,k);   // грязевая шина ещё и шире
+            if(!c.driven)w.pivot.position.y=w.hub;
+            lugs(w,tyre);
+            caliper(c,w,brakes);
+        }
+        const rise=wheels[0].baseR*(k-1)+liftRise[lift];
+        if(Math.abs(rise-(look.rise||0))>1e-4){
+            const d=rise-(look.rise||0);look.rise=rise;
+            const skip=new Set([look.neon,...wheels.map(w=>w.pivot),...wheels.map(w=>w.brake)]);
+            for(const o of c.mesh.children)if(!skip.has(o)&&!o.name.startsWith('wheel'))o.position.y+=d;
+        }
+        const was=c.tune;
+        c.tune={tyre,lift,brakes,drive,rise};
+        if(was&&(was.tyre!==tyre||was.lift!==lift||was.drive!==drive))c.tuneRev=(c.tuneRev||0)+1;
+    }
+    // Рисунок протектора: грунты на беговой дорожке шины (крутятся вместе с колесом).
+    function lugs(w,tyre){
+        const old=w.pivot.getObjectByName('lugs');
+        if(old?.userData.tyre===tyre)return;
+        if(old){w.pivot.remove(old);old.geometry.dispose();}
+        if(!tyre)return;
+        const b=partBox(T,w.m),width=(b.max.x-b.min.x)*.92,R=w.baseR;
+        // Грязевые: два ряда крупных шашек «ёлочкой» и плечевые блоки на боковине.
+        // Вездеходные: частые мелкие шашки. Высота небольшая, чтобы шина не выглядела шестерёнкой.
+        const n=tyre===2?26:40,h=tyre===2?.026:.013,len=tyre===2?.058:.034,rows=tyre===2?3:2;
+        const mesh=new T.InstancedMesh(new T.BoxGeometry(1,1,1),rubber,n*rows);
+        const o=new T.Object3D();
+        for(let i=0;i<n*rows;i++){
+            const row=i%rows,a=(Math.floor(i/rows)+(row===1?.5:0))/n*Math.PI*2;
+            if(row<2){
+                const side=row?1:-1;
+                o.position.set(side*.24*width,Math.cos(a)*(R+h/2-.008),Math.sin(a)*(R+h/2-.008));
+                o.rotation.set(-a,side*(tyre===2?.35:.2),0);
+                o.scale.set(width*(tyre===2?.44:.42),h,len);
+            }else{
+                // плечо шины: блок на краю, чуть спускается на боковину
+                const side=Math.floor(i/rows)%2?1:-1;
+                o.position.set(side*.5*width,Math.cos(a)*(R-.02),Math.sin(a)*(R-.02));
+                o.rotation.set(-a,0,0);
+                o.scale.set(.03,.06,len*.9);
+            }
+            o.updateMatrix();mesh.setMatrixAt(i,o.matrix);
+        }
+        mesh.name='lugs';mesh.userData.tyre=tyre;mesh.castShadow=true;
+        w.pivot.add(mesh);
+    }
+    // Тормоза: диск и цветной суппорт за спицами. Не крутятся — висят рядом с колесом (syncBrakes).
+    function caliper(c,w,level){
+        if(w.brake?.userData.level===level)return;
+        if(w.brake){c.mesh.remove(w.brake);w.brake=null;}
+        if(!level)return;
+        const R=w.baseR,g=new T.Group(),bb=partBox(T,w.m),half=(bb.max.x-bb.min.x)/2,inner=Math.sign(w.pivot.position.x||1)*(half-.075)/.07;
+        const disc=new T.Mesh(new T.CylinderGeometry(R*.58,R*.58,.025,24),discMat);disc.rotation.z=Math.PI/2;g.add(disc);
+        const cal=new T.Mesh(new T.BoxGeometry(.06,R*(level===2?.42:.32),R*(level===2?.3:.22)),caliperMat[level]);
+        cal.position.set(0,R*.4,-R*.28);cal.rotation.x=.6;g.add(cal);
+        g.position.x=inner*.0;g.userData={level,inner};
+        g.children.forEach(o=>o.position.x+=inner*.07);
+        w.brake=g;c.mesh.add(g);syncBrakes(c);
+    }
+    function syncBrakes(c){
+        for(const w of c.rig?.wheels||[])if(w.brake){
+            w.brake.position.set(w.pivot.position.x,w.pivot.position.y,w.pivot.position.z);
+            w.brake.rotation.y=w.pivot.rotation.y;w.brake.scale.setScalar(w.pivot.scale.y);
+        }
     }
     function boostOf(c){
         const r=record(c);if(!r)return 1;
@@ -130,7 +230,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     function wing(c,look,on,color){
         if(!on){if(look.wing)look.wing.visible=false;return;}
         if(!look.wing){
-            const sign=c.model==='suv'?-1:1,rear=-sign*c.hd;
+            const sign=carSpec(c).flip?-1:1,rear=-sign*c.hd;
             let top=.9;
             c.mesh.updateMatrixWorld(true);
             c.mesh.traverse(o=>{
@@ -190,7 +290,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
             g.addColorStop(0,'rgba(55,55,55,.9)');g.addColorStop(1,'rgba(55,55,55,0)');x.fillStyle=g;x.fillRect(0,0,64,64);
             smokeTex=new T.CanvasTexture(cv);
         }
-        const sign=c.model==='suv'?-1:1;
+        const sign=carSpec(c).flip?-1:1;
         look.puff=(look.puff||0)-dt;
         if(hp<40&&look.puff<=0&&look.smoke.length<14){
             look.puff=.18+hp/120;
@@ -274,11 +374,14 @@ body.garage-open #autoDash,body.garage-open #car-drive{display:none!important}
         wing:'<svg viewBox="0 0 48 48"><path d="M4 32c2-6 8-9 14-9h10c6 0 11 3 14 9v4H4Z" fill="#3f86d8"/><path d="M30 14h16v4H30z" fill="#222"/><path d="M36 18v6m6-6v6" stroke="#222" stroke-width="3"/></svg>',
     };
     const coinSvg='<svg viewBox="0 0 24 24" width="18" height="18" style="vertical-align:-3px"><circle cx="12" cy="12" r="10" fill="#e9b93a" stroke="#a87a12" stroke-width="2"/><text x="12" y="16.5" font-size="12" text-anchor="middle" fill="#6b4a06" font-weight="800">₵</text></svg>';
-    const tabNames={fix:'Ремонт',paint:'Цвет',rim:'Диски',engine:'Мотор',low:'Подвеска',neon:'Неон',wing:'Спойлер'};
+    // Шины, тормоза, привод — картинки рисуются вместе с вариантами (tyreArt, brakeArt, driveArt).
+    ICONS.tyre=tyreArt(2);ICONS.brake=brakeArt(1);ICONS.drive=driveArt(2);
+    const order=['fix','paint','rim','tyre','engine','brake','low','drive','neon','wing'];
+    const tabNames={fix:'Ремонт',paint:'Цвет',rim:'Диски',tyre:'Шины',engine:'Мотор',brake:'Тормоза',low:'Подвеска',drive:'Привод',neon:'Неон',wing:'Спойлер'};
     function build(){
         if(ui)return;
         ui=document.createElement('section');ui.id='garage-ui';ui.hidden=true;ui.setAttribute('aria-label','Гараж');
-        ui.innerHTML=`<div class="gu-top"><div class="gu-tabs">${Object.keys(ICONS).map(k=>`<button type="button" data-tab="${k}" aria-label="${tabNames[k]}">${ICONS[k]}</button>`).join('')}</div>
+        ui.innerHTML=`<div class="gu-top"><div class="gu-tabs">${order.map(k=>`<button type="button" data-tab="${k}" aria-label="${tabNames[k]}">${ICONS[k]}</button>`).join('')}</div>
 <span class="gu-coins"></span><button type="button" class="gu-close" aria-label="Закрыть">✕</button></div><div class="gu-body"></div>`;
         document.body.append(ui);
         dash=document.createElement('div');
@@ -315,7 +418,10 @@ body.garage-open #autoDash,body.garage-open #car-drive{display:none!important}
         }else if(tab==='paint')body.innerHTML=dot(0xcccccc,r.paint===undefined,0,'paint:-').replace('class="gu-dot"','class="gu-dot gu-off"')+paints.map(c=>dot(c,r.paint===c,prices.paint,'paint:'+c)).join('');
         else if(tab==='rim')body.innerHTML=rims.map((c,i)=>dot(c,i?r.rim===c:r.rim===undefined,i?prices.rim:0,'rim:'+(i?c:'-'))).join('');
         else if(tab==='engine')body.innerHTML=[0,1,2,3].map(n=>big(flames(n),(r.engine||0)===n,n?prices.engine[n]:0,'engine:'+n)).join('');
-        else if(tab==='low')body.innerHTML=big(ICONS.low.replace('<path d="M24 4v10m-5-5 5 5 5-5" stroke="#2f6b45" stroke-width="3.5" fill="none" stroke-linecap="round"/>',''),!r.low,0,'low:0')+big(ICONS.low,!!r.low,prices.low,'low:1');
+        else if(tab==='low')body.innerHTML=[-1,0,1].map(n=>big(liftArt(n),(r.lift||0)===n,prices.lift[n],'lift:'+n)).join('');
+        else if(tab==='tyre')body.innerHTML=[0,1,2].map(n=>big(tyreArt(n),(r.tyre||0)===n,n>(r.tyre||0)?prices.tyre[n]:0,'tyre:'+n)).join('');
+        else if(tab==='brake')body.innerHTML=[0,1,2].map(n=>big(brakeArt(n),(r.brake||0)===n,n>(r.brake||0)?prices.brake[n]-prices.brake[r.brake||0]:0,'brake:'+n)).join('');
+        else if(tab==='drive'){const d=r.drive??(carSpec(current).awd?1:0);body.innerHTML=[0,1,2].map(n=>big(driveArt(n),d===n,n>d?prices.drive[n]-prices.drive[d]:0,'drive:'+n)).join('');}
         else if(tab==='neon')body.innerHTML=dot(0xcccccc,!r.neon,0,'neon:0').replace('class="gu-dot"','class="gu-dot gu-off"')+neons.map(c=>dot(c,r.neon===c,prices.neon,'neon:'+c)).join('');
         else if(tab==='wing')body.innerHTML=big(ICONS.wing.replace(/<path d="M30[^>]*\/><path d="M36[^>]*\/>/,''),!r.wing,0,'wing:0')+big(ICONS.wing,!!r.wing,prices.wing,'wing:1');
     }
@@ -333,7 +439,16 @@ body.garage-open #autoDash,body.garage-open #car-drive{display:none!important}
             if(!charge(b,repairCost(r)))return;
             working=2.6;render();return;
         }
-        const val=v==='-'||v==='0'?undefined:k==='engine'?+v:k==='low'||k==='wing'?true:+v;
+        if(['tyre','brake','lift','drive'].includes(k)){
+            const n=+v,def=k==='drive'&&carSpec(c).awd?1:0,now=r[k]??def;
+            if(n===now)return;
+            // Шины меняются целиком (платим за новые), тормоза и привод — доплата до уровня выше.
+            const price=k==='lift'?prices.lift[n]:k==='tyre'?prices.tyre[n]:Math.max(0,prices[k][n]-prices[k][now]);
+            if(!charge(b,price))return;
+            if(n===def)delete r[k];else r[k]=n;
+            dress(c);earth.save();render();return;
+        }
+        const val=v==='-'||v==='0'?undefined:k==='engine'?+v:k==='wing'?true:+v;
         const same=r[k]===val||(!r[k]&&!val);
         if(same)return;
         const price=val===undefined?0:k==='engine'?Math.max(0,prices.engine[val]-prices.engine[r.engine||0]):prices[k];
@@ -363,6 +478,7 @@ body.garage-open #autoDash,body.garage-open #car-drive{display:none!important}
         raise+=(want-raise)*(1-Math.exp(-2.2*dt));
         if(lift){const arms=lift.obj.getObjectByName('lift-arms');if(arms)arms.position.y=raise;}
         if(raise>.002)c.mesh.position.y+=raise;
+        syncBrakes(c);
         c.raised=raise;   // для проверки
         smoke(c,dt);
         const here=seated&&Math.abs(c.v)<.4&&inGarage(c);
@@ -377,7 +493,7 @@ body.garage-open #autoDash,body.garage-open #car-drive{display:none!important}
     function view(c){
         if(!open)return null;
         // На узком экране (телефон стоя) камера дальше, чтобы машина влезла целиком.
-        const far=innerWidth<innerHeight?1.75:1,sign=c.model==='suv'?-1:1,eye=carPoint(c,3.6*far,sign*3.6*far),y=c.mesh.position.y-(c.raised||0);
+        const far=innerWidth<innerHeight?1.75:1,sign=carSpec(c).flip?-1:1,eye=carPoint(c,3.6*far,sign*3.6*far),y=c.mesh.position.y-(c.raised||0);
         return {eye:{x:eye.x,y:y+1.9*far,z:eye.z},aim:{x:c.x,y:y+.7,z:c.z}};
     }
     // Ворота гаража: карточки для меню стройки (build-menu.js, раздел «Гараж»).

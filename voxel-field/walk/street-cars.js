@@ -1,6 +1,8 @@
+// carSpec из car-physics.js (в браузере он загружен раньше); в тестах без него — запасной вариант.
+var carSpec=globalThis.carSpec||(c=>c?.model==='suv'?{flip:1,awd:1,eye:1.52,load:.75}:{eye:1.19});
 // Vehicle heading uses local +Z. The SUV was exported facing -Z.
-const streetSpecs={hatchback:['Хэтчбек',220],Hybrid:['Prius',360],suv:['Внедорожник',490]};
-function carPoint(c,x,z,yaw=c.rot+(c.model==='suv'?Math.PI:0)){
+const streetSpecs={hatchback:['Хэтчбек',220],Hybrid:['Prius',360],suv:['Внедорожник',490],niva:['Нива',420],raptor:['Raptor',950]};
+function carPoint(c,x,z,yaw=c.rot+(carSpec(c).flip?Math.PI:0)){
     return {x:c.x+x*Math.cos(yaw)+z*Math.sin(yaw),z:c.z-x*Math.sin(yaw)+z*Math.cos(yaw)};
 }
 // free(next) — true/false или число «сколько точек машины упирается» (0 — свободно).
@@ -17,7 +19,7 @@ function carStep(c,dt,gas,turn,grade,free){
     c.v=c.brake&&old*v<=0?0:Math.sign(v)*Math.max(0,Math.min(v<0?6:14*boost,Math.abs(v))-dt*(gas?.25:2.5));
     const distance=c.v*dt,rot=c.rot-distance*Math.tan(c.steer)/(c.hd*1.32);
     c.slip+=((Math.max(0,Math.abs(c.v)-7)*c.steer*.09)-c.slip)*(1-Math.exp(-4*dt));
-    const head=rot+c.slip+(c.model==='suv'?Math.PI:0);
+    const head=rot+c.slip+(carSpec(c).flip?Math.PI:0);
     const next={...c,rot,...carPoint(c,0,distance,head)};
     let hit=score(next);
     if(hit){
@@ -40,16 +42,26 @@ function carStep(c,dt,gas,turn,grade,free){
     c.x=next.x;c.z=next.z;c.rot=next.rot;
     return distance;
 }
+// Рамка части машины в её собственных координатах: одна сетка или группа сеток (новые модели).
+function partBox(T,m){
+    if(m.isMesh){m.geometry.computeBoundingBox();return m.geometry.boundingBox.clone();}
+    const box=new T.Box3();
+    m.updateMatrix();
+    for(const o of m.children)if(o.isMesh){o.geometry.computeBoundingBox();o.updateMatrix();box.union(o.geometry.boundingBox.clone().applyMatrix4(o.matrix));}
+    return box;
+}
 function carRig(T,c){
-    const mesh=c.mesh,sign=c.model==='suv'?-1:1;
+    const mesh=c.mesh,spec=carSpec(c),sign=spec.flip?-1:1;
     const door=new T.Group(),wheels=[],lamps=[];
     door.position.set(sign*.84,.5,sign*(sign<0?.87:.81));
+    // У новых моделей петля двери — по её рамке: передний край, ближе к наружной стороне.
+    const doorPart=mesh.children.find(m=>m.name.startsWith('door'));
+    if(doorPart&&!doorPart.isMesh){const b=partBox(T,doorPart);door.position.set(b.max.x-.12,b.min.y,b.max.z-.04);}
     for(const m of [...mesh.children]){
         if(m.name.startsWith('door')){
             m.position.sub(door.position);door.add(m);
         }else if(m.name.startsWith('wheel')){
-            m.geometry.computeBoundingBox();
-            const pivot=new T.Group(),box=m.geometry.boundingBox;
+            const pivot=new T.Group(),box=partBox(T,m);
             box.getCenter(pivot.position);m.position.sub(pivot.position);
             pivot.add(m);mesh.add(pivot);
             wheels.push({pivot,m,hub:pivot.position.y,front:m.name.includes('F'),radius:(box.max.y-box.min.y)/2});
@@ -58,7 +70,7 @@ function carRig(T,c){
     mesh.add(door);
     for(const side of [-1,1])for(const end of [-1,1]){
         const bulb=new T.Mesh(new T.SphereGeometry(.085,10,6),new T.MeshBasicMaterial());
-        bulb.position.set(side*.69*sign,sign<0?.86:.65,sign*end*(c.hd-.08));
+        bulb.position.set(side*(spec.lampX||.69)*sign,spec.lampY||(sign<0?.86:.65),sign*end*(c.hd-.08));
         bulb.scale.set(1.6,.7,1.5);mesh.add(bulb);bulb.visible=false;
         lamps.push({side,end,bulb});
     }
@@ -181,22 +193,47 @@ function createStreetCars(T,{tyres,smash,city,earth,resident,collision,ground,fl
     // Колея и протектор от колёс машины — те же, что у трактора (tyre-tracks.js).
     function tracks(q,dt,gas,distance){
         if(!tyres||!earth.wheelSoftness)return;
-        const c=car,yaw=c.rot+(c.model==='suv'?Math.PI:0),load=c.model==='suv'?.75:.55;
+        const c=car,yaw=c.rot+(carSpec(c).flip?Math.PI:0),load=carSpec(c).load||.55;
         for(const [i,s] of q.wheels.entries()){
             const id='car'+i,w=c.rig.wheels[i];
             if(!s.contact){tyres.lift(id);continue;}
             const side=w.pivot.position.x>0?1:-1;
             const yawW=yaw-(w.front?c.steer:0);
             tyres.wheel(id,s.x,s.z,yawW,.1,load,c.v<0?-1:1,side,c.v,s.sliding?c.slip:0);
-            const driven=c.model==='suv'||w.front;
+            const driven=carSpec(c).awd||w.front||(c.tune?.drive||0)>=1;
             if(driven&&s.sliding&&gas)tyres.churn(id,s.x,s.z,yawW,.1,load,side,Math.sign(gas)*c.slip*5,dt,c.v);
         }
         rutClock+=dt;
         if(rutClock>.4){rutClock=0;tyres.commit();}
         if(!distance&&!gas&&Math.abs(c.v)<.05&&rutClock===0)tyres.save();
     }
+    // Площадка внедорожников рядом с «Сельхозтехникой» (tractor.js, x -25): Нива и Raptor.
+    // Модели грузятся, когда житель подходит ближе 90 м; потом машины — обычные машины города.
+    const offroad=[{key:'offroad-0',model:'niva',x:-25,z:-3,rot:Math.PI/2,hw:.86,hd:1.86},
+                   {key:'offroad-1',model:'raptor',x:-25,z:-10.5,rot:Math.PI/2,hw:1.12,hd:2.98}];
+    let offroadLoading=false;
+    function offroadLot(){
+        if(offroadLoading||!city.addCar||typeof THREE==='undefined'||!THREE.GLTFLoader)return;
+        const far=offroad.every(s=>{const saved=earth.family?.cars?.[s.key];return Math.hypot(p.x-(saved?.x??s.x),p.z-(saved?.z??s.z))>90;});
+        if(far)return;
+        offroadLoading=true;
+        const loader=new THREE.GLTFLoader();
+        for(const s of offroad){
+            const saved=earth.family?.cars?.[s.key];
+            if(saved)Object.assign(s,{x:saved.x,z:saved.z,rot:saved.rot});
+            loader.load('city/cars/'+s.model+'.glb',asset=>{
+                const m=asset.scene;
+                m.traverse(o=>{if(o.isMesh){o.castShadow=!o.material.transparent;o.receiveShadow=true;}});
+                m.position.set(s.x,ground(s.x,s.z)+.02,s.z);m.rotation.y=s.rot;
+                s.mesh=m;city.root.add(m);
+                city.addCar(s);
+                garage()?.dress(s);
+            },undefined,e=>console.warn('машина не загрузилась',s.model,e));
+        }
+    }
     function update(dt){
         time+=dt;
+        if(!car)offroadLot();
         if(!car){
             near=null;let best=3.65;
             if(!blocked())for(const c of city.cars){
@@ -211,7 +248,7 @@ function createStreetCars(T,{tyres,smash,city,earth,resident,collision,ground,fl
             }
             return;
         }
-        const c=car,r=c.rig,sign=c.model==='suv'?-1:1;
+        const c=car,r=c.rig,sign=carSpec(c).flip?-1:1;
         const key=(a,b)=>keys.has(a)||keys.has(b);
         const go=phase===1&&!blocked()&&!exit&&!garage()?.open;
         const turn=go?pedals.steer||Number(key('KeyD','ArrowRight'))-Number(key('KeyA','ArrowLeft')):0;
@@ -220,6 +257,7 @@ function createStreetCars(T,{tyres,smash,city,earth,resident,collision,ground,fl
         const grade=(height(0,1.3)-height(0,-1.3))/2.6;
         let distance=0;
         if(physics&&!physics.active&&go&&Math.abs(c.v)<.3)physics.attach(c,r.wheels);
+        else if(physics?.active&&physics.stale&&Math.abs(c.v)<.3)physics.attach(c,r.wheels);
         const real=physics?.active;
         if(real){
             // Машина стоит, пока житель садится/выходит, но физика идёт (подвеска, горка).
@@ -241,7 +279,7 @@ function createStreetCars(T,{tyres,smash,city,earth,resident,collision,ground,fl
                 w.pivot.rotation.order='YXZ';
                 w.pivot.rotation.y=w.front?-c.steer:0;
                 // Буксующее колесо крутится быстрее, чем едет машина.
-                const driven=c.model==='suv'||w.front;
+                const driven=carSpec(c).awd||w.front||(c.tune?.drive||0)>=1;
                 w.pivot.rotation.x+=sign*(distance/w.radius+(driven&&s.sliding?Math.sign(gas)*c.slip*14*dt:0));
             }
             tracks(q,dt,gas,distance);
@@ -303,7 +341,7 @@ function createStreetCars(T,{tyres,smash,city,earth,resident,collision,ground,fl
         }
         const cab=inside&&phase===1,eye=carPoint(car,cab?.36:0,cab?.1:-6.8),aim=carPoint(car,0,cab?10:1.4);
         car.mesh.visible=!cab;
-        camera.position.set(eye.x,Math.max(ground(eye.x,eye.z)+.5,car.mesh.position.y+(cab?(car.model==='suv'?1.52:1.19):3.9)),eye.z);
+        camera.position.set(eye.x,Math.max(ground(eye.x,eye.z)+.5,car.mesh.position.y+(cab?carSpec(car).eye:3.9)),eye.z);
         if(shake>.01){
             const k=shake*(cab?.06:.18);
             camera.position.x+=(Math.random()-.5)*k;camera.position.y+=(Math.random()-.5)*k;camera.position.z+=(Math.random()-.5)*k;

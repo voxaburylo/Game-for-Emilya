@@ -128,7 +128,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
     let lastHit;
     function vehicle(car){
         const speed=Math.min(1,Math.abs(car?.v||0)/14),cab=car?.cab;
-        const pitch=car?.model==='suv'?.77:car?.model==='Hybrid'?.91:1;
+        const pitch={suv:.77,Hybrid:.91,niva:.84,raptor:.66}[car?.model]||1;
         layer('engine','motor',car?(.095+.16*speed)*(cab?.65:1):0,cab?420:1150,0,pitch*(.82+speed*1.74));
         layer('tyres','wind-loop',speed*(cab?.075:.16),550+speed*1400,0,.7+speed);
         // Занос — шорох/визг шин, грязь — чавканье, удар — глухой стук.
