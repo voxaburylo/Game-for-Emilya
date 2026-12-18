@@ -2479,7 +2479,7 @@ ${bedLight('terrainPoint.y')}
     globalThis.walkCollision=collision;   // для проверки и для других частей игры
     // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
     const body=createBodyPhysics({floor:deckAt,terrain:ground,steps:()=>furniture.steps?.()||[]});
-    const autos=createStreetCars(THREE,{tyres:tractor.tyres,city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit:field.limit,
+    const autos=createStreetCars(THREE,{tyres:tractor.tyres,smash:(x,z,r,dx,dz,v)=>{const damage={work:0};return (farm.smash(x,z,r,dx,dz,v,null,damage)||0)+(estate?.knock?.(x,z,r,dx,dz,null)||0);},city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit:field.limit,
         blocked:()=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting,
         reset(){target=null;stopInput();body.reset();acts.clearQueue();garden.cancel();}});
     globalThis.carGarage=createCarGarage(THREE,{scene,earth,furniture,collision,ground});

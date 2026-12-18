@@ -6,8 +6,8 @@ const path=require('node:path'),{pathToFileURL}=require('node:url');
 const {createCarPhysics}=require('../walk/car-physics.js');
 const cannon=import(pathToFileURL(path.join(__dirname,'../walk/vendor/cannon-es.min.js')).href);
 const ramp=g=>(x,z)=>{const u=z-3;return u<=0?0:u<6?g*u*u/12:g*(u-3);};
-async function make(ground,shapes=[],model='hatchback'){
-    const P=createCarPhysics(await cannon,{ground,collision:{gather:()=>shapes},soft:()=>.18});
+async function make(ground,shapes=[],model='hatchback',extra={}){
+    const P=createCarPhysics(await cannon,{ground,collision:{gather:()=>shapes},soft:()=>.18,...extra});
     const wheels=[[.75,1.3,true],[-.75,1.3,true],[.75,-1.25,false],[-.75,-1.25,false]]
         .map(([x,z,front])=>({pivot:{position:{x,y:.31,z}},hub:.31,radius:.31,front}));
     const car={model,x:0,z:0,rot:model==='suv'?Math.PI:0,hw:.85,hd:2.05,v:0,steer:0,slip:0};
@@ -40,4 +40,28 @@ test('на камне колесо подскакивает, машина пер
 test('после удара в дерево назад выезжает сразу',async()=>{
     const m=await make(()=>0,[{x:0,z:14,r:.4,tag:1}]);m.run(4,1);const z=m.car.z;
     m.run(2,-1);assert.ok(m.car.z<z-3,'назад '+(z-m.car.z).toFixed(2));
+});
+
+test('лёгкий занос: на скорости зад уводит, но машина не крутится',async()=>{
+    const m=await make(()=>0);
+    while(m.car.v<14)m.run(1/30,1);
+    let beta=0;m.run(3,1,1,c=>beta=Math.max(beta,c.drift||0));
+    const deg=beta*57.3;
+    assert.ok(deg>8&&deg<35&&m.car.v>5,'занос '+deg.toFixed(1)+'°, v '+m.car.v.toFixed(1));
+});
+test('в жидкой грязи машина вязнет',async()=>{
+    const m=await make(()=>0,[],'hatchback',{soft:()=>1});
+    m.run(6,1);assert.ok(m.car.v<4.5,'v '+m.car.v.toFixed(2));
+});
+test('стоящую машину можно толкнуть, удар заметен',async()=>{
+    const other={x:0,z:14,rot:0,hw:.85,hd:2.05,model:'hatchback',mesh:{position:{x:0,y:0,z:14},rotation:{y:0}}};
+    const m=await make(()=>0,[other]);let hit=0;
+    m.run(4,1,0,c=>{if(c.hit){hit=Math.max(hit,c.hit);c.hit=0;}});
+    assert.ok(other.z>15&&other.mesh.position.z===other.z&&hit>2,'z '+other.z.toFixed(2)+' удар '+hit.toFixed(1));
+});
+test('забор на скорости ломается, машина едет дальше',async()=>{
+    const fence={x:0,z:15,hw:3,hd:.05,rot:0,breakable:true},shapes=[fence];let broke=0;
+    const smash=(x,z,r)=>{if(shapes.length&&Math.abs(z-fence.z)<r+.1){shapes.length=0;broke++;return 1;}return 0;};
+    const m=await make(()=>0,shapes,'hatchback',{smash});m.run(5,1);
+    assert.ok(broke===1&&m.car.z>18,'z '+m.car.z.toFixed(1));
 });
