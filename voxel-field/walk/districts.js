@@ -18,7 +18,7 @@ function districtLanding(place,available){
 // minute on foot). A chip at the top shows where the resident is; tapping it opens a
 // 3D model of the whole neighbourhood: real relief, rivers, forests, district colours,
 // the players online. Drag to look around, pinch or wheel to zoom, tap to go somewhere.
-function createDistrictMap({field,position,travel,people,quarries,atlas,plants,free=()=>true}){
+function createDistrictMap({field,position,travel,people,quarries,atlas,plants,free=()=>true,vehicles=()=>[]}){
     // The offline road builder reads the initial targets here before roads exist.
     // In the game use the actual endpoints, including new destinations.
     const D=[
@@ -93,7 +93,7 @@ ${control('dismiss','Закрити карту',cross)}
     }
     function suggest(){
         const q=query.value.trim().toLocaleLowerCase();
-        const choices=[...people().map(player),...data.places.filter(o=>o.site),...D,...data.places.filter(o=>!o.site)];
+        const choices=[...vehicles(),...people().map(player),...data.places.filter(o=>o.site),...D,...data.places.filter(o=>!o.site)];
         results.replaceChildren();
         for(const o of choices){
             const name=translated(o.name);
@@ -117,7 +117,7 @@ ${control('dismiss','Закрити карту',cross)}
     });
     function landing(o){
         if(o.home)return o;
-        const target=o.guest?{x:o.guest.x+1.5,z:o.guest.z+1.5}:o;
+        const target=o.guest?{x:o.guest.x+1.5,z:o.guest.z+1.5}:o.vehicle?{x:o.x+2.6,z:o.z+2.6}:o;   // рядом с машиной, не в ней
         return districtLanding(target,(x,z)=>field.within(x,z)&&!wet(x,z)&&free(x,z));
     }
     function select(o,center=false){
@@ -375,8 +375,9 @@ ${control('dismiss','Закрити карту',cross)}
             for(const e of labelEls.values())e._w=e._hh=0;
         }
         if(overview&&autoFit){fit(W,H);autoFit=false;}
-        const p=position(),ps=people(),seen=new Set();
+        const p=position(),ps=people(),vs=vehicles(),seen=new Set();
         const key=[cam.tx,cam.tz,cam.yaw,cam.pitch,cam.dist,p.x,p.z,selected,citizen?.x,citizen?.z,citizen?.name,
+            ...vs.map(o=>[o.x,o.z,o.name]),
             ...ps.map(o=>[o.x,o.z,o.friend,o.name])].join('|');
         // Keep the first frame and gestures responsive. A stationary atlas does
         // not redraw the terrain just because the main game is animating.
@@ -413,6 +414,8 @@ ${control('dismiss','Закрити карту',cross)}
         }
         ps.forEach((o,i)=>put('pl'+i+(o.friend?'f':''),o.x,field.mapHeight(o.x,o.z)+13*pinScale,o.z,
             (o.friend?'💚 ':'')+o.name,o.friend?'p friend':'p',()=>select(player(o)),4));
+        // Свои машина и трактор: значок там, где их оставили. Нажал — «Перейти» к ним.
+        vs.forEach((o,i)=>put('veh'+i,o.x,field.mapHeight(o.x,o.z)+11*pinScale,o.z,o.name,'veh',()=>select(o,true),9));
         if(citizen){
             const {x,z,name}=citizen;
             put('citizen',x,field.mapHeight(x,z)+2,z,name,'place selected',()=>select({x,z,name}),8);
