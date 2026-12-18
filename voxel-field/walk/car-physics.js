@@ -68,6 +68,11 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,ok=()=>true}){
         chassis=new C.Body({mass,linearDamping:.02,angularDamping:.25});
         const low=.3,top=c.model==='suv'?1.6:1.35;
         chassis.addShape(new C.Box(new C.Vec3(c.hw*.95,(top-low)/2,c.hd*.9)),new C.Vec3(0,(top+low)/2-hub,0));
+        // Бамперы до самого края модели (18.12.2026: раньше бампер на 20 см уходил в стену).
+        // Они выше днища, чтобы не цепляться за порожек гаража или бордюр.
+        const bump=.5,roof=top-.25;
+        for(const end of [-1,1])chassis.addShape(new C.Box(new C.Vec3(c.hw*.95,(roof-bump)/2,c.hd*.06+.03)),
+            new C.Vec3(0,(roof+bump)/2-hub,end*(c.hd*.94+.01)));
         // Центр тяжести пониже, чтобы на склоне не опрокидывалась от любого кочки.
         const yaw=c.rot+(sign<0?Math.PI:0);
         makeField(c.x,c.z);
