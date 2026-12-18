@@ -15,6 +15,11 @@ function cityInteriorPlan(o,plan){
     for(let i=1;i<windows.length;i++){
         if(i%2===1||windows.length===3)lamps.push((windows[i-1].z+windows[i].z)/2);
     }
+    // A small hall with one window per side gets a sconce on each side of it.
+    if(windows.length===1){
+        const z=Math.min(windows[0].width/2+.55,(o.d-.48)/2-.3);
+        lamps.push(-z,z);
+    }
     return {runner:{width,length,z:end-length/2},paintings,windows,lamps};
 }
 
@@ -22,7 +27,10 @@ function createCityInteriors(THREE,{details,tex,merger,shared}){
     const styles={
         cafe:{cloth:0x923438,shade:0x60272f,wood:0x643a27,rug:['#952f32','#203f48','#edb860','#ffedc1']},
         bakery:{cloth:0x427799,shade:0x294664,wood:0x87532c,rug:['#2d596d','#9d4735','#ffc06b','#fff0d3']},
-        shop:{cloth:0x397056,shade:0x234c43,wood:0x553c28,rug:['#235c4d','#702e29','#d99039','#fff1c2']}
+        shop:{cloth:0x397056,shade:0x234c43,wood:0x553c28,rug:['#235c4d','#702e29','#d99039','#fff1c2']},
+        police:{cloth:0x1f4e8c,shade:0x2c3e66,wood:0x4a4f57,rug:['#1f4e8c','#2c3e66','#e6c84a','#eef0f2']},
+        office:{cloth:0x2b4f7a,shade:0x3b4048,wood:0x5a4030,rug:['#2b4f7a','#3b4048','#c9b27a','#eef0f2']},
+        post:{cloth:0xc8202a,shade:0x5a5f66,wood:0x6b6f75,rug:['#5a5f66','#c8202a','#d9dde2','#f4f5f6']}
     };
     const gold=0xdba353,cream=0xffebbd,iron=0x352b27,walnut=0x5b3521;
     const tau=Math.PI*2,cache=new Map();
@@ -178,7 +186,7 @@ function createCityInteriors(THREE,{details,tex,merger,shared}){
         wallLights(parent,b,lights);
     }
     function serviceWall(o,parent,b){
-        if(o.h<3.3||o.w<6)return;
+        if(o.h<3.3||o.w<6||!['shop','bakery','cafe'].includes(o.s))return;
         const style=styles[o.s],y=2.69;
         const words={
             shop:['З РИНКУ','Овочі  •  Фрукти  •  Зелень'],
@@ -389,7 +397,27 @@ function createCityInteriors(THREE,{details,tex,merger,shared}){
         }
         batch.mesh(mat,parent);
     }
+    // Cardboard parcels with a strip of tape and a white label, a few per cubby.
+    const cardboard=[0xb98a56,0xa8794a,0xc79c66,0x9c6e42];
+    function parcels(b,x,y,z,width,depth,seed,ry=0){
+        const c=Math.cos(ry),n=Math.sin(ry);
+        const at=(u,v,dy,c0,w,h,d)=>b.box(c0,x+u*c+v*n,y+dy,z-u*n+v*c,w,h,d,ry);
+        let u=-width/2+.03,i=seed;
+        while(u<width/2-.12){
+            const w=.16+.1*((i*7)%3),h=.11+.06*((i*5)%3),d=Math.min(depth-.06,.2+.08*((i*3)%2));
+            if(u+w>width/2-.02)break;
+            const m=u+w/2;
+            at(m,0,h/2,cardboard[i%4],w,h,d);
+            at(m,0,h+.002,0xd6c08a,.05,.004,d+.004);
+            at(m+w*.15,d/2+.002,h*.55,0xf4f4f0,w*.4,h*.4,.004);
+            u+=w+.025;i++;
+        }
+    }
     function backShelf(b,a,s){
+        if(s==='post'){
+            for(const level of [.265,.508,.754])parcels(b,a.x,a.h*level,a.z+.05,a.w,a.d,Math.round(level*10+a.x));
+            return;
+        }
         // Center goods in each cubby; otherwise they intersect the dividers.
         if(s==='shop')for(let i=-1;i<=1;i++){
             preserves(b,a.x+i*a.w/3,a.h*.265,a.z+.05,crops[i+1][1]);
@@ -430,6 +458,32 @@ function createCityInteriors(THREE,{details,tex,merger,shared}){
         b.can(cream,x,1.61,z+.283,.082,.032,.082,0,Math.PI/2);
         b.box(iron,x+.012,1.623,z+.306,.058,.012,.012,0,0,.86);
         for(const offset of [-.36,-.28,.28,.36])b.bud(gold,x+offset,1.62,z+.28,.033,.032,.024);
+    }
+    // Office binders and file boxes in coloured rows on the open shelves.
+    const binderColors=[0x2b4f7a,0x8a2f2a,0x3d6b46,0xd9b54a,0x4a4f57,0xe8e4da];
+    function binders(b,a){
+        let k=Math.round(a.x*7);
+        for(const level of [.31,.55,.78]){
+            let u=-a.w/2+.08;
+            const y=a.h*level;
+            while(u<a.w/2-.14){
+                if((k*5)%7===0){u+=.12;k++;continue;}  // gaps between the rows
+                const t=.045+.02*(k%3),h=.24+.04*((k*3)%3);
+                b.box(binderColors[k%6],a.x+u+t/2,y+h/2,a.z+.02,t,h,a.d*.7);
+                u+=t+.006;k++;
+            }
+        }
+    }
+    // A monitor at the wall side of an office desk, keyboard and mouse in front of the chair.
+    function computer(b,a){
+        const s=Math.sign(a.x)||1,y=a.h,x=a.x+s*.2;
+        b.box(iron,x,y+.012,a.z,.2,.024,.24);
+        b.box(iron,x,y+.13,a.z,.04,.22,.05);
+        b.box(iron,x,y+.37,a.z,.04,.32,.56);
+        b.box(0x1d3a52,x-s*.022,y+.37,a.z,.006,.28,.52);
+        b.box(0xd9dcdf,a.x-s*.12,y+.01,a.z,.16,.018,.46);
+        b.box(0xd9dcdf,a.x-s*.14,y+.012,a.z+.33,.1,.022,.06);
+        b.box(0xf4f4f0,a.x+s*.05,y+.004,a.z-.45,.3,.008,.21,.2);
     }
     function dining(b,a){
         const {x,z}=a;
@@ -483,8 +537,13 @@ function createCityInteriors(THREE,{details,tex,merger,shared}){
         for(const a of plan.props.slice(1)){
             if(a.model==='round_wooden_table_01')dining(b,a);
             if(a.model==='standing_chalkboard_01')board(inside,a,o.s);
+            if(a.model==='WoodenTable_01'&&['office','police'].includes(o.s))computer(b,a);
+            if(a.model==='wooden_bookshelf_worn')binders(b,a);
             if(a.model==='wooden_display_shelves_01'){
-                if(a.d>a.w)produce(b,a,tags);
+                if(a.d>a.w&&o.s==='post'){
+                    // Side racks run along the wall; the labels face the room.
+                    for(const level of [.265,.508,.754])parcels(b,a.x,a.h*level,a.z,a.d-.06,a.w,Math.round(level*10+a.z),a.x>0?-Math.PI/2:Math.PI/2);
+                }else if(a.d>a.w)produce(b,a,tags);
                 else backShelf(b,a,o.s);
             }
         }

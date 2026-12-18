@@ -145,3 +145,8 @@ The plank, flagstone and brick paths (`path-planks.webp`, `path-flagstone.webp`,
 The physics toys at home (`toys.js`): the ball `toys/ball.glb` is the Poly Haven model `football` (inflated ball only used, 256 px WebP textures); the crates, bucket and tyre reuse `market/crate.glb`, `market/bucket.glb` and `litter/tyre.glb`. Physics: cannon-es (MIT, `vendor/cannon-es-LICENSE.txt`). [Poly Haven models, CC0 licence](https://polyhaven.com/models)
 
 Garage furniture (17.12.2026, `walk/furniture/<id>/`, thumbnails in `walk/furniture/thumbs/`): Poly Haven models `metal_tool_chest`, `tool_cart`, `metal_office_desk`, `bench_vice_01`, `old_military_compressor`, `portable_welding_cart`, `tire_pump`, `industrial_storage_cart`, `steel_frame_shelves_02`, `worn_metal_rack`, `old_tyre`, `metal_jerrycan`, `oil_tin`, `barrel_03`, `hand_truck`, `portable_generator`, `hanging_industrial_lamp`. Heavy meshes simplified and quantised with glTF-Transform, textures resized to 512–1024 px. [Poly Haven models, CC0 licence](https://polyhaven.com/license). The car lift is original game geometry. The car paint masks (`walk/city/cars/*-paint.webp`) are derived from the cars' own colour maps (Gazebo models, CC BY 3.0, see `city/cars/CREDITS.txt`).
+
+# Украинский город (17.12.2026)
+
+- `city/ua/aircon.glb`, `city/ua/chair.glb`, `city/ua/chalkboard.glb`: Poly Haven models `exterior_aircon_unit`, `plastic_monobloc_chair_01`, `standing_chalkboard_01` (CC0), simplified, textures 256–512 px WebP — https://polyhaven.com/a/<имя>.
+- The parcel locker, bus shelter, coffee kiosk, waste containers, flags, gas pipes, dishes and address plates are original game geometry (`city-ukraine.js`).

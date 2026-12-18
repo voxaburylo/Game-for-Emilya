@@ -190,8 +190,9 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
 
     const S=P.styles;
     const catalog={
-        'Улица':[['lamp','🏮','Фонарь'],['bench','🪑','Лавочка'],['bin','🗑️','Урна'],['planter','🌷','Кадка с цветами'],['table','☕','Столик кафе'],['crossing','🦓','Зебра'],['fountain','⛲','Фонтан'],['board','📋','Доска объявлений']],
-        'Здания':Object.entries(S).map(([k,s])=>['building:'+k,{shop:'🛒',cafe:'☕',bakery:'🥐',office:'🏢',hospital:'🏥',police:'🚓',fire:'🚒',school:'🏫',house:'🏠'}[k]||'🏠',s.label]),
+        'Улица':[['lamp','🏮','Фонарь'],['bench','🪑','Лавочка'],['bin','🗑️','Урна'],['planter','🌷','Кадка с цветами'],['table','☕','Столик кафе'],['crossing','🦓','Зебра'],['fountain','⛲','Фонтан'],['board','📋','Доска объявлений'],
+            ['locker','📦','Почтомат'],['busstop','🚏','Остановка'],['kiosk','☕','Киоск'],['container','🗑️','Контейнер для мусора'],['flagpole','🇺🇦','Флаг'],['chair','🪑','Пластиковый стул'],['chalkboard','🪧','Доска-меню']],
+        'Здания':Object.entries(S).map(([k,s])=>['building:'+k,{shop:'🛒',cafe:'☕',bakery:'🥐',office:'🏢',hospital:'🏥',police:'🚓',fire:'🚒',school:'🏫',house:'🏠',post:'📦'}[k]||'🏠',s.label]),
         'Готовые дома':[...P.models.values()].map(m=>['model:'+m.id,m.pack==='k'?'🗿':m.pack==='s'?'🛣️':m.pack==='a'?'🏮':m.pack===3?(/Ворота/.test(m.name)?'🚧':/Мостик/.test(m.name)?'🌉':'⛩️'):'🏛️',m.name]),
         'Дороги':[['road:asphalt','🛣️','Дорога'],['road:lane','🛤️','Узкая дорога'],['road:dirt','🟫','Грунтовка'],['road:path','🚶','Тротуар'],['road:trail','👣','Тропинка']],
         'Знаки':Object.entries(P.signKinds).map(([k,n])=>['sign:'+k,'🚸',n]),
@@ -205,7 +206,8 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
     const brushSizes=[['Маленькая',1.2],['Средняя',2.8],['Большая',5.5]],brushDensity=[['Редко',.35],['Обычно',.7],['Густо',1.15]];
     let brushSize=1,brushDense=1;
     let tab='Улица';
-    const names={lamp:'Фонарь',bench:'Лавочка',bin:'Урна',planter:'Кадка с цветами',table:'Столик кафе',crossing:'Зебра',fountain:'Фонтан',board:'Доска объявлений'};
+    const names={lamp:'Фонарь',bench:'Лавочка',bin:'Урна',planter:'Кадка с цветами',table:'Столик кафе',crossing:'Зебра',fountain:'Фонтан',board:'Доска объявлений',
+        locker:'Почтомат',busstop:'Остановка',kiosk:'Киоск',container:'Контейнер для мусора',flagpole:'Флаг',chair:'Пластиковый стул',chalkboard:'Доска-меню'};
     function paintCatalog(){
         tabsBox.innerHTML=Object.keys(catalog).map(t=>`<button type="button" data-tab="${t}" aria-pressed="${t===tab}">${t}</button>`).join('');
         listBox.innerHTML=catalog[tab].map(([k,e,n])=>`<button type="button" data-k="${k}" aria-pressed="${tool===k}">${thumbs.get(k)?`<img src="${thumbs.get(k)}" alt="">`:`<span>${e}</span>`}${n}</button>`).join('');
@@ -295,7 +297,7 @@ body.city-dev :is(#life-hud,#pad,#goals-toggle,#goals-panel,#hero-toggle,#hero-p
         const l=new(closed?THREE.LineLoop:THREE.Line)(g,markMat);l.renderOrder=20;marks.add(l);
     }
     function dot(x,z,end){const m=new THREE.Mesh(dotGeo,end?dotEnd:dotMat);m.position.set(x,city.surface(x,z)+.3,z);m.renderOrder=21;marks.add(m);}
-    const radius={lamp:.8,bench:1.1,bin:.6,planter:1,table:1.1,crossing:3.3,fountain:3.6,board:1.6,sign:.6};
+    const radius={lamp:.8,bench:1.1,bin:.6,planter:1,table:1.1,crossing:3.3,fountain:3.6,board:1.6,sign:.6,locker:1.3,busstop:2,kiosk:1.6,container:.9,flagpole:.5,chair:.5,chalkboard:.5};
     // The blue handle in front of the selected thing: drag it round to turn the thing.
     function handleOf(o){
         if(!o||o.t==='road')return null;
