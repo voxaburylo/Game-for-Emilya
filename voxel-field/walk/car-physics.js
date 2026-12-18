@@ -145,7 +145,8 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
         c.steer+=(turn*max-c.steer)*(1-Math.exp(-6*dt));
         // Угол заноса: насколько скорость смотрит мимо носа машины.
         const vel=chassis.velocity,flat=Math.hypot(vel.x,vel.z);
-        const beta=flat>2?Math.abs(Math.atan2(vel.x*f.z-vel.z*f.x,vel.x*f.x+vel.z*f.z))%Math.PI:0;
+        const raw=flat>2?Math.abs(Math.atan2(vel.x*f.z-vel.z*f.x,vel.x*f.x+vel.z*f.z)):0;
+        const beta=raw>Math.PI/2?Math.PI-raw:raw;   // задним ходом угол считается от хвоста
         c.drift=beta;
         // Сцепление: мягкая земля, песок, трясина держат хуже.
         let mud=0,touching=0;
