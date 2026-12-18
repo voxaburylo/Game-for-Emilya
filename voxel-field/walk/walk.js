@@ -2510,6 +2510,29 @@ ${bedLight('terrainPoint.y')}
         stop(){stopInput();target=null;acts.closeMenu();acts.cancel();}
     });
     const gait=createResidentGait(person,body);
+    // Подол платья на пружинных костях (skirt-spring.js); у моделей без подола — null.
+    const skirt=typeof createSkirtSpring==='function'?createSkirtSpring(person):null;
+    // Прыжок: значок рядом с джойстиком или пробел. Сам прыжок — в кадре, где ясно,
+    // стоит ли житель на ногах (не плывёт, не едет, не занят делом).
+    let jumpWanted=false;
+    const jumpButton=document.querySelector('#jump');
+    const wantJump=()=>{jumpWanted=true;};
+    if(jumpButton)jumpButton.onpointerdown=e=>{e.preventDefault();e.stopPropagation();wantJump();};
+    // Значок виден там же, где джойстик: стили прячут #pad в окнах, стройке и т. п.
+    let jumpLook=0;
+    function syncJumpButton(dt,canJump){
+        if(!jumpButton||(jumpLook-=dt)>0)return;
+        jumpLook=.25;
+        const style=getComputedStyle(pad);
+        const hide=!canJump||style.display==='none'||style.visibility==='hidden';
+        if(jumpButton.hidden!==hide)jumpButton.hidden=hide;
+    }
+    window.addEventListener('keydown',e=>{
+        if(e.code!=='Space'||e.repeat||!camPanel.hidden||typing(e)||e.ctrlKey||e.metaKey||e.altKey)return;
+        if(e.target!==document.body&&!e.target?.closest?.('#scene'))return;
+        if(globalThis.FishingGame?.open_||document.querySelector('dialog[open]')||walkPanelOpen()||tractor.driving||ride.riding)return;
+        e.preventDefault();wantJump();
+    });
     const fatigue=createFatigueRest(person);
     const stepStyle={tired:0,softness:0};
     const doorContact=createDoorContact(THREE,person,collision);
@@ -2664,6 +2687,13 @@ ${bedLight('terrainPoint.y')}
         if(!driving&&!ride.riding&&dt>0)stepSoil(p.x,p.z,(p.x-oldX)/dt,(p.z-oldZ)/dt,dt);
         const floorY=floor(p.x,p.z),depthHere=riverLevel-floorY;
         const swimming=clamp((depthHere-.68)/.57,0,1);
+        if(jumpWanted){
+            jumpWanted=false;
+            const busy=swimming>0||depthHere>.45||tractor.driving||ride.riding||ride.boarding.state||autos.active||
+                acts.acting||acts.resting||acts.busy||garden.action||fishing.cast||editing||social.open||city.busy||
+                litter.picking||berries.picking||mushrooms.picking;
+            if(!busy)body.jump(p,ResidentChoice.selected==='elina'?2.8:3.1);
+        }
         if(swimming>0){
             const stroke=clamp((pace-.05)/.9,0,1);
             const equilibrium=waves.height(p.x,p.z,elapsed)-(restLine+(swimLine-restLine)*stroke);
@@ -2723,6 +2753,8 @@ ${bedLight('terrainPoint.y')}
         if(!onFoot)gait.reset();
         wetSteps(p,onFoot&&!editing&&!body.falling&&!ride.riding&&!autos.active&&!driving);
         acts.carryPose();
+        skirt?.update(dt);
+        syncJumpButton(dt,!swimming&&!tractor.driving&&!ride.riding&&!autos.active&&!editing&&!acts.acting&&!fishing.cast);
         ride.update(dt,{
             pace,support:body.support,falling:body.falling,pedaling:pushing,
             busy:swimming>.3?'Пришлось слезть: впереди вода.':!!(work||cast||acts.acting||body.climbing||litter.picking||berries.picking||mushrooms.picking)

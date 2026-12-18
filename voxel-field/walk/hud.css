@@ -228,3 +228,12 @@ body:has(#build-review:not([hidden])) #build-camera{visibility:hidden}
     #landscape-menu .garden-options[data-page="beds"] button{min-height:78px!important}
     #landscape-menu .garden-options[data-page="beds"] button::before{--icon-size:38px}
 }
+
+/* Прыжок: круглый значок справа внизу, в пару к джойстику слева. Без надписей. */
+#jump{position:fixed;right:var(--hud-right,max(10px,env(safe-area-inset-right)));bottom:var(--above-dock);
+    width:76px;height:76px;padding:0;border-radius:50%;border:2px solid #fff9;background:#213b3666;
+    display:grid;place-items:center;touch-action:none;-webkit-tap-highlight-color:transparent;z-index:2}
+#jump svg{width:40px;height:40px;filter:drop-shadow(0 1px 2px #0007)}
+#jump:active{background:#f6fbef55;transform:scale(.94)}
+#jump[hidden]{display:none}
+@media(max-height:460px){#jump{width:62px;height:62px}}

@@ -6,10 +6,11 @@
 // body.reach(fromX,fromZ,toX,toZ) — можно ли шагнуть туда как обычно:
 //     'walk' — да; 'climb' — впереди высокий край, надо забираться.
 // body.update(p,dt,moving) — двигает p.y; возвращает состояние для анимации.
+// body.jump(p,speed) — прыжок вверх (скорость отрыва в м/с), только стоя на опоре.
 function createBodyPhysics({floor,steps,terrain}){
     const STEP=.42;          // такую высоту человек перешагивает, не останавливаясь
     const GRAVITY=9.8;
-    let vy=0,falling=false,fell=0,recover=0,climb=null,lastX=null,lastZ=null;
+    let vy=0,falling=false,fell=0,recover=0,climb=null,lastX=null,lastZ=null,jumping=false;
 
     // Одна и та же разбивка марша в модели и под стопой. Старые объекты
     // без параметров ещё могут приходить с четырьмя ступенями и масштабом sy.
@@ -52,12 +53,19 @@ function createBodyPhysics({floor,steps,terrain}){
     function startClimb(p,toX,toZ){
         const top=support(toX,toZ),rise=top-p.y;
         climb={x0:p.x,z0:p.z,y0:p.y,x1:toX,z1:toZ,y1:top,t:0,dur:.35+.4*Math.min(2,rise)};
-        vy=0;falling=false;
+        vy=0;falling=false;jumping=false;
+    }
+    // Прыжок: та же сила тяжести, что и при падении с края.
+    function jump(p,speed=3){
+        if(climb||falling||recover>0||lastX===null)return false;
+        if(p.y>support(p.x,p.z)+.05)return false;
+        vy=speed;falling=true;jumping=true;fell=p.y;
+        return true;
     }
     function update(p,dt,moving){
         // Телепорт (поездка, «В гости», загрузка) — сразу на опору, без падения.
         if(lastX===null||Math.hypot(p.x-lastX,p.z-lastZ)>3){
-            p.y=support(p.x,p.z);vy=0;falling=false;climb=null;recover=0;lastX=p.x;lastZ=p.z;return state();
+            p.y=support(p.x,p.z);vy=0;falling=false;jumping=false;climb=null;recover=0;lastX=p.x;lastZ=p.z;return state();
         }
         if(climb){
             climb.t+=dt;const k=Math.min(1,climb.t/climb.dur);
@@ -74,6 +82,13 @@ function createBodyPhysics({floor,steps,terrain}){
         const ground=support(p.x,p.z,surface);
         // На бегу вниз по склону земля уходит быстрее, чем за кадр: это не падение.
         const stair=tread(p.x,p.z)||tread(lastX,lastZ);
+        if(jumping){
+            p.y+=vy*dt-GRAVITY*dt*dt/2;vy-=GRAVITY*dt;fell=Math.max(fell,p.y);
+            // Опора выше ног: на спуске это приземление, на подъёме
+            // (запрыгнул на крыльцо, бежит в гору) — ноги идут по ней.
+            if(p.y<=ground){p.y=ground;if(vy<=0)land();}
+            lastX=p.x;lastZ=p.z;return state();
+        }
         const follow=Math.max(.15+Math.min(.6,(moving||0)*dt*1.6),stair?Math.min(STEP,stair.rise+.015):0);
         if(p.y<ground){
             // Ниже опоры: пологий подъём — сразу, ступенька — плавно за доли секунды.
@@ -92,15 +107,15 @@ function createBodyPhysics({floor,steps,terrain}){
         lastX=p.x;lastZ=p.z;
         return state();
         function land(){
-            const drop=fell-ground;falling=false;vy=0;
+            const drop=fell-ground;falling=false;jumping=false;vy=0;
             // С высоты больше полуметра — короткая заминка после приземления.
             if(drop>.5)recover=Math.min(.45,.18+.2*drop);
         }
     }
-    function state(){return {climbing:!!climb,falling,recover};}
+    function state(){return {climbing:!!climb,falling,jumping,recover};}
     return {support,canCoast,tread,strideLimit,get climbPhase(){return climb?Math.min(1,climb.t/climb.dur):0;},reach,startClimb,update,
-        get climbing(){return !!climb;},get falling(){return falling;},
+        jump,get climbing(){return !!climb;},get falling(){return falling;},get jumping(){return jumping;},
         // множитель скорости: после приземления ноги «пружинят»
         get pace(){return climb?0:recover>0?.35:1;},
-        reset(){climb=null;vy=0;falling=false;recover=0;lastX=null;}};
+        reset(){climb=null;vy=0;falling=false;jumping=false;recover=0;lastX=null;}};
 }
