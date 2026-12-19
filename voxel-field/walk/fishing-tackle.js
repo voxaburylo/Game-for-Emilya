@@ -9,7 +9,9 @@ const FishingTackle=(()=>{
         bamboo: {name:'Бамбуковая',price:0,   power:3,  cast:13, feel:.5, color:0xc9a66b,tint:0xe8c890,length:3.2,lure:false},
         carbon: {name:'Карбоновая',price:70,  power:6,  cast:18, feel:.8, color:0x23343a,tint:0x8fa6b0,length:3.8,lure:false},
         spin:   {name:'Спиннинг',  price:150, power:10, cast:28, feel:.9, color:0x3a2a22,tint:0xffffff,length:2.6,lure:true},
-        carp:   {name:'Карповая',  price:280, power:18, cast:34, feel:.7, color:0x1f2a1e,tint:0x7f9a6e,length:3.6,lure:true}
+        carp:   {name:'Карповая',  price:280, power:18, cast:34, feel:.7, color:0x1f2a1e,tint:0x7f9a6e,length:3.6,lure:true},
+        // Особая удочка на рыбу-монстра (осётр, крокодил): толстая, держит огромную рыбу, ловит на живца.
+        monster:{name:'Монстр',    price:500, power:45, cast:30, feel:.6, color:0x141414,tint:0xd8a521,length:3.3,lure:false,monster:true}
     };
     // speed — сколько метров лески за оборот ручки, drag — плавность тормоза (меньше рывков).
     const reels={
@@ -30,7 +32,8 @@ const FishingTackle=(()=>{
         maggot: {name:'Опарыш',  price:7, pack:10,color:0xefe6c9},
         bread:  {name:'Хлеб',    price:3, pack:10,color:0xe8d3a0},
         corn:   {name:'Кукуруза',price:8, pack:10,color:0xf2c230},
-        lure:   {name:'Блесна',  price:45,pack:1, color:0xd9dde0,keep:true,needs:'lure'}
+        lure:   {name:'Блесна',  price:45,pack:1, color:0xd9dde0,keep:true,needs:'lure'},
+        livebait:{name:'Живец',  price:25,pack:3, color:0xc8d0d8,needs:'monster'}
     };
     const key='riverside.walk.tackle.v1';
     let state=null;
@@ -77,7 +80,8 @@ const FishingTackle=(()=>{
         load();
         // Блесна только на спиннинг: на поплавочную ставим червя.
         let bait=state.bait;
-        if(baits[bait]?.needs==='lure'&&!rods[state.rod].lure)bait=Object.keys(state.baits).find(b=>state.baits[b]>0&&!baits[b].needs)||bait;
+        const fits=b=>!baits[b]?.needs||(baits[b].needs==='lure'&&rods[state.rod].lure)||(baits[b].needs==='monster'&&rods[state.rod].monster);
+        if(!fits(bait))bait=Object.keys(state.baits).find(b=>state.baits[b]>0&&!baits[b].needs)||bait;
         return {rod:rods[state.rod],reel:reels[state.reel],bait:baits[bait],rodId:state.rod,reelId:state.reel,baitId:bait,baitLeft:state.baits[bait]||0,float:floats[state.float]||floats.light,floatId:floats[state.float]?state.float:'light'};
     }
     // Рыба в ведре за сегодня (только те, что оставили себе).
@@ -89,6 +93,7 @@ const FishingTackle=(()=>{
     }
     function record(species,kg){
         load();const day=Math.floor(Date.now()/864e5);
+        state.caught??={};state.caught[species]=(state.caught[species]||0)+1;state.biggest=Math.max(state.biggest||0,kg);
         const best=state.records[species]||0;const isRecord=kg>best;
         if(isRecord)state.records[species]=kg;
         save();return isRecord;

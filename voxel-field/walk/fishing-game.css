@@ -183,3 +183,46 @@
 @keyframes fg-pic-swim{0%{transform:translateX(60px)}45%{transform:translateX(0)}100%{transform:translateX(-60px)}}
 .fg-pic[data-pic="again"]::before{background-image:url("data:image/svg+xml,%3Csvg%20xmlns%3D%22http%3A//www.w3.org/2000/svg%22%20viewBox%3D%220%200%2060%2060%22%3E%3Cpath%20d%3D%22M30%2010a20%2020%200%201%201-18%2012%22%20fill%3D%22none%22%20stroke%3D%22%23fff%22%20stroke-width%3D%225%22%20stroke-linecap%3D%22round%22/%3E%3Cpath%20d%3D%22M6%2020l8%206%204-9z%22%20fill%3D%22%23fff%22/%3E%3C/svg%3E");inset:6px;animation:fg-pic-spin 2s linear infinite}
 .fg-step em{font-size:14px;opacity:.85}
+
+/* Цели рыбалки */
+.fg-goals{position:absolute;left:calc(138px + env(safe-area-inset-left));top:calc(14px + env(safe-area-inset-top));z-index:3;width:52px;height:52px;padding:7px;border-radius:50%;background:#fffaf0e8;box-shadow:0 3px 10px #0005;border:0}
+.fg-goals svg{width:100%;height:100%}
+.fg-goals b{position:absolute;right:-4px;bottom:-4px;min-width:22px;height:22px;padding:0 5px;border-radius:11px;background:#d8432c;color:#fff;font:700 13px/22px Nunito,system-ui,sans-serif;text-align:center}
+.fg-goals b:empty{display:none}
+.fg-goals.fg-got{animation:fg-got .5s cubic-bezier(.3,1.7,.5,1)}
+.fg-goals-panel{position:absolute;left:calc(14px + env(safe-area-inset-left));top:calc(76px + env(safe-area-inset-top));z-index:6;display:grid;grid-template-columns:repeat(auto-fill,minmax(150px,1fr));gap:10px;width:min(92vw,680px);max-height:calc(100% - 110px);overflow:auto;padding:12px;border-radius:18px;background:#fffaf0f2;box-shadow:0 8px 24px #0006;animation:fg-up .25s}
+.fg-goal{display:flex;flex-direction:column;align-items:center;gap:6px;padding:10px 8px;border-radius:14px;background:#f1ecdd;border:2px solid #e2dccb;font:700 13px Nunito,system-ui,sans-serif;color:#2c3b33}
+.fg-goal.monster{background:linear-gradient(#2b3a44,#1c262d);border-color:#d8a521;color:#fff}
+.fg-goal.done{border-color:#3fae6a;background:#e3f3e6}
+.fg-goal.monster.done{background:linear-gradient(#2f5a3f,#1f3b2a)}
+.fg-goal-pics{position:relative;width:130px;height:58px}
+.fg-goal-pics img{position:absolute;left:calc(50% - 50px + var(--i)*14px);top:calc(4px + var(--i)*6px);width:100px;height:46px;object-fit:contain;transform:scaleX(-1);filter:drop-shadow(0 2px 2px #0004)}
+.fg-goal-pics.n1 img{left:5px;width:120px;height:54px;top:2px}
+.fg-goal.monster .fg-goal-pics.n1 img{filter:drop-shadow(0 0 6px #ffd23d88)}
+.fg-goal:not(.done) .fg-goal-pics img{opacity:.9}
+.fg-goal-kg{position:absolute;right:0;bottom:0;padding:1px 6px;border-radius:8px;background:#2f7a52;color:#fff;font-size:12px}
+.fg-goal-bar{position:relative;width:100%;height:16px;border-radius:8px;background:#0002;overflow:hidden}
+.fg-goal-bar i{position:absolute;inset:0 auto 0 0;background:#3fae6a;border-radius:8px}
+.fg-goal-bar span{position:relative;display:block;text-align:center;font-size:11px;line-height:16px;color:#fff;text-shadow:0 1px 2px #0008}
+.fg-goal-prize{display:flex;align-items:center;gap:4px;height:24px}
+.fg-goal-prize svg{width:22px;height:22px}
+.fg-goal.done .fg-goal-prize svg{color:#2f7a52;width:24px;height:24px}
+
+/* Монстр на крючке: полоска его силы */
+.fg-boss{position:absolute;left:50%;top:calc(16px + env(safe-area-inset-top));transform:translateX(-50%);z-index:4;display:flex;align-items:center;gap:8px;padding:6px 12px 6px 6px;border-radius:30px;background:#1c262dd9;box-shadow:0 0 0 3px #d8a521,0 6px 18px #0007;animation:fg-bossin .35s}
+@keyframes fg-bossin{from{opacity:0;transform:translate(-50%,-20px)}}
+.fg-boss img{width:86px;height:40px;object-fit:contain;transform:scaleX(-1)}
+.fg-boss span{position:relative;width:min(40vw,260px);height:16px;border-radius:8px;background:#ffffff26;overflow:hidden}
+.fg-boss i{position:absolute;inset:0 auto 0 0;background:linear-gradient(90deg,#ff4b3a,#ffb43a);border-radius:8px;transition:width .2s}
+
+/* Трофей-монстр: карточка и праздник */
+.fg-card.fg-monster{box-shadow:0 0 0 4px #ffd23d,0 0 40px #ffd23daa,0 10px 30px #0008}
+.fg-card-wow{font:900 26px Nunito,system-ui,sans-serif;color:#ffb43a;letter-spacing:6px;text-shadow:0 2px 6px #0006;animation:fg-pulse .6s ease-in-out infinite;text-align:center}
+.fg-card-reward{display:flex;align-items:center;justify-content:center;gap:6px;font:900 26px Nunito,system-ui,sans-serif;color:#b97c12}
+.fg-card .fg-card-reward svg{width:32px;height:32px;flex:0 0 32px}
+.fg-cheer{position:absolute;inset:0;z-index:7;pointer-events:none;overflow:hidden}
+.fg-cheer i{position:absolute;top:-20px;width:10px;height:16px;border-radius:3px;animation:fg-fall linear forwards}
+@keyframes fg-fall{to{top:110%;transform:rotate(720deg) translateX(40px)}}
+.fg-coinpop{position:absolute;left:50%;top:38%;transform:translateX(-50%);z-index:8;display:flex;align-items:center;gap:6px;padding:8px 16px;border-radius:30px;background:#fffaf0;box-shadow:0 6px 20px #0006;font:900 28px Nunito,system-ui,sans-serif;color:#b97c12;animation:fg-coinup 1.8s ease-out forwards;pointer-events:none}
+.fg-coinpop svg{width:34px;height:34px}
+@keyframes fg-coinup{0%{opacity:0;transform:translate(-50%,20px) scale(.6)}15%{opacity:1;transform:translate(-50%,0) scale(1.1)}70%{opacity:1}100%{opacity:0;transform:translate(-50%,-60px)}}

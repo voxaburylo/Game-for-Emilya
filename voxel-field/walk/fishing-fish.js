@@ -12,7 +12,7 @@ const FishSpecies={
              look:{back:[.28,.24,.12],side:[.62,.48,.20],belly:[.88,.76,.45],bars:0,scales:1,fins:[.42,.28,.16],tall:1.25}},
     trout:  {name:'Форель', kg:[.3,3],   len:.42,baits:{worm:1,lure:.9,maggot:.5},bite:'jerk',power:1,speed:1.5,jump:1,when:{sunny:.8,cloudy:1.1,rain:1.2,morning:1.4,evening:1},deep:.3,sale:28,
              look:{back:[.24,.30,.22],side:[.70,.66,.58],belly:[.95,.92,.88],spots:1,stripe:[.85,.35,.38],fins:[.5,.45,.4]}},
-    pike:   {name:'Щука',   kg:[.8,9],   len:.50,baits:{lure:1,worm:.25},bite:'take',power:1.2,speed:1.6,jump:.6,when:{sunny:.8,cloudy:1.1,rain:1.2,morning:1.3,evening:1.1},deep:.4,sale:34,
+    pike:   {name:'Щука',   kg:[.8,9],   len:.50,baits:{lure:1,worm:.25,livebait:.5},bite:'take',power:1.2,speed:1.6,jump:.6,when:{sunny:.8,cloudy:1.1,rain:1.2,morning:1.3,evening:1.1},deep:.4,sale:34,
              look:{back:[.18,.24,.12],side:[.45,.52,.26],belly:[.88,.86,.70],spots:2,fins:[.55,.38,.2],slim:.75}},
     zander: {name:'Судак',  kg:[.6,6],   len:.48,baits:{lure:1,worm:.4},bite:'jerk',power:1,speed:1.3,jump:0,when:{sunny:.5,cloudy:.9,rain:1,morning:1.1,evening:1.5},deep:.85,sale:38,
              look:{back:[.28,.30,.26],side:[.62,.62,.55],belly:[.92,.90,.85],bars:8,fins:[.45,.45,.4],slim:.85}},
@@ -24,14 +24,18 @@ const FishSpecies={
              from:'bream',tint:[.88,.96,1.12],slim:.78,look:{back:[.2,.25,.28],side:[.8,.82,.84],belly:[.95,.95,.95],fins:[.8,.3,.25],tall:1.1}},
     crucian:{name:'Карась', kg:[.1,1.5], len:.30,baits:{bread:1,worm:.8,corn:.6,maggot:.6},bite:'sway',power:.7,speed:.7,jump:0,when:{sunny:1.2,cloudy:1,rain:.8,morning:1.3,evening:1.2},deep:.75,sale:12,
              from:'carp',tint:[1.25,.98,.42],tall:1.35,look:{back:[.3,.26,.1],side:[.75,.6,.25],belly:[.9,.8,.5],scales:1,fins:[.5,.35,.15],tall:1.5}},
-    catfish:{name:'Сом',    kg:[3,28],   len:.52,baits:{worm:1,corn:.2},bite:'take',power:1.5,speed:.9,jump:0,when:{sunny:.3,cloudy:.8,rain:1.3,morning:.7,evening:1.6},deep:1,sale:34,
+    catfish:{name:'Сом',    kg:[3,28],   len:.52,baits:{worm:1,corn:.2,livebait:.4},bite:'take',power:1.5,speed:.9,jump:0,when:{sunny:.3,cloudy:.8,rain:1.3,morning:.7,evening:1.6},deep:1,sale:34,
              look:{back:[.16,.16,.14],side:[.36,.34,.28],belly:[.75,.72,.62],mottle:1,fins:[.2,.2,.18],slim:.9,flat:1}},
 };
+// Рыбы-монстры: ловятся только особой удочкой на живца, вываживаются долго. reward — монеты за трофей.
+// Пока нет своей модели осетра — вытянутая серая щука (from/tint/slim).
+FishSpecies.sturgeon={name:'Осётр',kg:[25,90],len:.40,baits:{livebait:1},bite:'take',power:.6,speed:.8,jump:.25,when:{sunny:.9,cloudy:1,rain:1.2,morning:1.1,evening:1.3},deep:1,sale:0,monster:true,reward:150,
+    from:'pike',tint:[.62,.62,.66],slim:.9,look:{back:[.25,.25,.25],side:[.5,.5,.48],belly:[.85,.83,.8],fins:[.4,.4,.4],slim:.8}};
 FishSpecies.length=(id,kg)=>FishSpecies[id].len*Math.cbrt(kg);
 // Какая рыба подойдёт на эту наживку в эту погоду (взвешенный случай). Редких больших чуть меньше.
 FishSpecies.roll=(bait,weather,rand=Math.random)=>{
     const list=Object.entries(FishSpecies).filter(([k,s])=>typeof s==='object'&&s.baits&&s.baits[bait]);
-    const rare={salmon:.25,catfish:.45,pike:.7,zander:.7,carp:.8,trout:.8,perch:1.2,roach:1.4,crucian:1.1};
+    const rare={sturgeon:2.5,salmon:.25,catfish:.45,pike:.7,zander:.7,carp:.8,trout:.8,perch:1.2,roach:1.4,crucian:1.1};
     let sum=0;const w=list.map(([k,s])=>{const v=s.baits[bait]*(s.when[weather]||1)*(rare[k]||1);sum+=v;return v;});
     let r=rand()*sum;for(let i=0;i<list.length;i++){if((r-=w[i])<=0)return list[i][0];}
     return list[0]?.[0]||'perch';
