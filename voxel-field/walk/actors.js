@@ -1358,7 +1358,11 @@ function createResidentGait(actor,physics){
         landing*=Math.exp(-dt*11);
         // При торможении корпус выпрямляется с небольшим запаздыванием.
         // Удар при приземлении передаём сразу, независимо от темпа бега.
-        const pitch=lean+travel*(.025+.101*runMix+.19*grade+(stairs?.09:0));
+        // В гору человек заметно подаётся грудью вперёд, под гору почти
+        // не откидывается назад: вес гасят согнутые колени. Стоя на склоне,
+        // корпус чуть наклонён к подъёму.
+        const hillLean=grade>0?(.65+.1*runMix)*grade:.1*grade;
+        const pitch=lean+travel*(.025+.101*runMix+hillLean+(stairs?.09:0))+(1-travel)*(onTread?0:.12*grade);
         torsoPitch+=(pitch-torsoPitch)*(1-Math.exp(-dt*14));
         turn(j.spine,side,-torsoPitch-sink*.9-.095*tired);
         // Небольшой противовес в сторону подъёма при движении вдоль
@@ -1563,6 +1567,10 @@ function fitGardenContacts(actor,job,t,ground){
 
 // Сохраняем подошву, носок и пятку в стойке. На переломе рельефа
 // самой низкой относительно земли может оказаться любая из этих точек.
+// Кости ног у разных моделей: Quaternius (FrontUpperLeg), WildMesh (RigLFLeg1),
+// лошадь (BN_L_UpperArm, BN_L_Thing). Ключица, лопатка и таз — уже корпус.
+const legBone=/Leg|Arm|Forearm|Hand|Foot|Toe|Thing|Thigh|Calf|HorseLink/;
+const bodyBone=/Collarbone|Clavicle|Shoulder|Pelvis|Spine|Chest|Root/;
 function animalFootContacts(body,height,idleWeight){
     // При загрузке выбираем нижние точки контура. В игре обходим
     // только их. Для широких лап и копыт добавляем косые направления.
@@ -1618,6 +1626,21 @@ function animalFootContacts(body,height,idleWeight){
             paw.leg=[bone.parent.parent,bone.parent,bone];
             paw.pose=paw.leg.map(b=>b.quaternion.clone());
         }
+        // Верх ноги (бедро или плечо). Поворачиваем от него всю ногу
+        // к отвесу, когда корпус наклонён вдоль склона.
+        let top=bone,foot=null;
+        // У моделей Quaternius копыто висит на отдельной кости-цели
+        // (IKFrontLegL с пальцем FFL) вне цепочки ноги. Её переносим вместе с ногой.
+        const target=/^(?:IK(Front|Back)Leg|FF(B?))([LR])$/.exec(bone?.name||'');
+        if(target){
+            const back=target[1]?target[1]==='Back':!!target[2];
+            foot=body.getObjectByName((back?'IKBackLeg':'IKFrontLeg')+target[3]);
+            top=body.getObjectByName((back?'BackLeg':'FrontUpperLeg')+target[3]);
+        }else while(top?.parent?.isBone&&legBone.test(top.parent.name)&&!bodyBone.test(top.parent.name))top=top.parent;
+        if(top&&(top!==bone||legBone.test(top.name))&&(!target||foot))paw.top={bone:top,rest:new THREE.Quaternion(),
+            foot,footPosition:new THREE.Vector3(),footRotation:new THREE.Quaternion(),
+            // Подошва остаётся параллельной склону: сохраняем её поворот в мире.
+            end:!foot&&bone!==top?bone:null,endRest:new THREE.Quaternion(),endWorld:new THREE.Quaternion()};
     }
     // Длинные хвосты лисы и волка при галопе опускаются ниже крупа.
     const tail=body.getObjectByName('Tail1'),end=body.getObjectByName('Tail8');
@@ -1646,13 +1669,64 @@ function animalFootContacts(body,height,idleWeight){
             for(let j=0;j<3;j++)paw.leg[j].quaternion.copy(paw.pose[j]);
             paw.applied=false;
         }
+        for(const paw of feet)if(paw.plumbed)unplumb(paw);
+    }
+    function unplumb(paw){
+        const top=paw.top;
+        top.bone.quaternion.copy(top.rest);
+        if(top.end)top.end.quaternion.copy(top.endRest);
+        if(top.foot){top.foot.position.copy(top.footPosition);top.foot.quaternion.copy(top.footRotation);}
+        paw.plumbed=false;
+    }
+    // Корпус лежит вдоль склона, но ноги животного держат вес по отвесу.
+    // Возвращаем ноги к вертикали на долю наклона корпуса, лапы остаются
+    // под плечом и тазом. Высоту и тангаж потом уточняют точки опоры.
+    const tilt=new THREE.Quaternion(),bodyRotation=new THREE.Quaternion(),
+        boneWorld=new THREE.Quaternion(),parentWorld=new THREE.Quaternion();
+    function plumbLegs(share){
+        for(const paw of feet)if(paw.plumbed)unplumb(paw);
+        if(share<.01)return;
+        body.updateMatrixWorld(true);
+        body.getWorldQuaternion(bodyRotation);
+        // Убираем только продольный наклон. Поперёк склона узкая постановка
+        // лап сохраняется, иначе копыта заходят друг за друга.
+        const f=v.set(0,0,1).applyQuaternion(bodyRotation);
+        const level=Math.hypot(f.x,f.z);
+        if(level<1e-6||Math.abs(f.y)<1e-4)return;
+        tilt.setFromUnitVectors(f,base.set(f.x/level,0,f.z/level));
+        tilt.slerp(rotation.identity(),1-share);
+        for(const paw of feet){
+            if(!paw.top)continue;
+            const {bone,foot,end}=paw.top;
+            paw.top.rest.copy(bone.quaternion);paw.plumbed=true;
+            if(foot){
+                // Цель копыта переносим вокруг того же сустава, что и ногу.
+                paw.top.footPosition.copy(foot.position);paw.top.footRotation.copy(foot.quaternion);
+                bone.getWorldPosition(base);foot.getWorldPosition(local);
+                local.sub(base).applyQuaternion(tilt).add(base);
+                foot.position.copy(foot.parent.worldToLocal(local));
+            }
+            if(end){paw.top.endRest.copy(end.quaternion);end.getWorldQuaternion(paw.top.endWorld);}
+            bone.getWorldQuaternion(boneWorld);bone.parent.getWorldQuaternion(parentWorld);
+            bone.quaternion.copy(parentWorld.invert().multiply(tilt).multiply(boneWorld));
+            if(end){
+                bone.updateWorldMatrix(false,true);
+                end.parent.getWorldQuaternion(parentWorld);
+                end.quaternion.copy(parentWorld.invert().multiply(paw.top.endWorld));
+            }
+        }
     }
     function plantFeet(ground,a,detail=true){
         if(!a.grounded||!feet.length||a.mood==='trick')return;
-        if(neck&&Math.abs(a.lead)>.002){
+        // На склоне зверь держит голову ближе к горизонту, чем спину.
+        const level=-.4*clamp(a.pitch||0,-.6,.6);
+        if(neck&&(Math.abs(a.lead)>.002||Math.abs(level)>.02)){
             headRest.copy(neck.quaternion);looking=true;
-            axis.copy(up).applyQuaternion(neck.parent.getWorldQuaternion(rotation).invert());
-            neck.quaternion.premultiply(rotation.setFromAxisAngle(axis,a.lead));
+            neck.parent.getWorldQuaternion(rotation).invert();
+            axis.copy(up).applyQuaternion(rotation);
+            base.set(1,0,0).applyQuaternion(body.quaternion).applyQuaternion(rotation);
+            neck.quaternion.premultiply(tilt.setFromAxisAngle(axis,a.lead||0));
+            neck.quaternion.premultiply(tilt.setFromAxisAngle(base,level));
         }
         const standing=detail?idleWeight():0;
         // Раздельные короткие движения ушей в паузах. Возвращаем кости
@@ -1672,11 +1746,16 @@ function animalFootContacts(body,height,idleWeight){
         const curve=walking?THREE.MathUtils.smoothstep(a.bend||0,.035,.27):0;
         const align=Math.max(standing,curve);
         let correction,lift,low;
+        // В прыжке и галопе ноги работают по клипу, на шаге и в стойке — к отвесу.
+        // На переломе (дно оврага, гребень) передние и задние лапы стоят
+        // на разных скатах, там наклон корпуса уже усреднён.
+        const plumb=(a.anim==='run'||a.anim?.name==='Trot'?.35:.7)*(1-THREE.MathUtils.smoothstep(a.bend||0,.1,.2));
         // В стойке передние и задние лапы могут быть на разном расстоянии
         // от гребня. Уточняем тангаж по реальным точкам опоры обеих пар.
         // Сохраняем наклон, заданный физикой. У питомцев и лесных
         // зверей продольные оси направлены в разные стороны.
         for(let pass=0;pass<2;pass++){
+            plumbLegs(plumb);
             body.updateMatrixWorld(true);
             inverse.copy(body.matrixWorld).invert();
             correction=-Infinity;lift=Infinity;low=Infinity;
@@ -1708,7 +1787,7 @@ function animalFootContacts(body,height,idleWeight){
         // делят корпус и согнутые лапы, не растягивая кости.
         const flight=a.anim==='run'||a.anim?.name==='Trot'?Math.max(0,lift)*Math.cos(a.pitch)*Math.cos(a.roll):0;
         const flex=standing*clamp((correction-low-.015)*.68,0,height*.092);
-        const offset=clamp(correction+flight-flex,-height*.14,height*(.24+.045*curve));
+        const offset=clamp(correction+flight-flex,-height*.14,height*(.24+.045*curve+.06*plumb));
         body.position.y=a.y+offset;
         if(!detail)return;
         if(tail&&end){
@@ -1731,7 +1810,7 @@ function animalFootContacts(body,height,idleWeight){
             if(body.name==='bear'&&standing<.5&&paw.depth<offset)continue;
             const dy=clamp(paw.depth-offset,-height*.05,height*.11);
             if(Math.abs(dy)<.006||flight>.01)continue;
-            for(let j=0;j<3;j++)paw.pose[j].copy(paw.leg[j].quaternion);
+            if(!paw.applied)for(let j=0;j<3;j++)paw.pose[j].copy(paw.leg[j].quaternion);
             paw.applied=true;
             fitLimb(...paw.leg,v.set(0,dy,0));
         }
