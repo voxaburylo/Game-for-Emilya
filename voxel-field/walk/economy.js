@@ -109,7 +109,7 @@ function createEconomy(earth,{message,openProperty}={}){
     function assets(){
         let area=0;
         for(const cell of earth.landscape.values())if(cell?.type==='foundation')area++;
-        const land=readJSON('riverside.walk.land.v1')||{},shops=Object.values(land.shops||{});
+        const land=readJSON('riverside.walk.land.v1')||{},shops=Object.entries(land.shops||{}).filter(([id])=>id!=='basket').map(([,s])=>s);  // корзинка у калитки — не лавка
         const homeLots=globalThis.riversideLand?.lots?.().home;
         // Первый участок — свой дом, он бесплатный; «докупленные» — все остальные.
         const homeExtra=homeLots?Math.max(0,homeLots.filter(l=>l.owned).length-1):(land.owned||[]).filter(id=>String(id).startsWith('home-')&&id!=='home-1-0').length;
