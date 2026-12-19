@@ -1,0 +1,97 @@
+'use strict';
+// Рывки на ПК (19.12): программы тени, картинки из файлов и лишние скелеты птиц.
+const {test}=require('node:test'),assert=require('node:assert/strict');
+const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
+const THREE=require('../walk/three.min.js');
+
+function loadWarm(extra={}){
+    function GLTFLoader(){}
+    GLTFLoader.prototype.parse=function(d,p,onLoad){onLoad({scene:{traverse(){}},scenes:[]});};
+    const ctx=vm.createContext({performance,document:{},setTimeout,THREE:{...THREE,GLTFLoader},globalThis:null,...extra});
+    ctx.globalThis=ctx;
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/gpu-warm.js'),'utf8'),ctx);
+    return ctx;
+}
+function fakeRenderer(onCompile){
+    let current=null;
+    return {
+        shadowMap:{enabled:true,type:THREE.PCFSoftShadowMap},
+        getRenderTarget:()=>current,setRenderTarget:t=>{current=t;},
+        compile(object,camera,scene){onCompile?.(object,scene,current);return new Set();},
+        properties:{get:()=>({})},getContext:()=>({isContextLost:()=>false}),initTexture(){},
+        get target(){return current;},
+    };
+}
+
+test('Программы тени горожанина собираются заранее, а не в кадре',async()=>{
+    const ctx=loadWarm();
+    const scene=new THREE.Scene();scene.fog=new THREE.Fog(0xffffff,1,100);
+    const bone=new THREE.Bone(),geo=new THREE.BoxGeometry();
+    const skin=new THREE.SkinnedMesh(geo,new THREE.MeshStandardMaterial({side:THREE.FrontSide}));
+    skin.add(bone);skin.bind(new THREE.Skeleton([bone]));skin.castShadow=true;
+    const hat=new THREE.Mesh(geo,new THREE.MeshStandardMaterial());hat.castShadow=true;  // обычная вещь
+    const glass=new THREE.Mesh(geo,new THREE.MeshStandardMaterial());                    // без тени
+    const body=new THREE.Group();body.add(skin,hat,glass);
+    const passes=[];
+    const renderer=fakeRenderer((object,sc,target)=>{
+        const seen=[];object.traverse(o=>{if(o.material)seen.push(o.material);});
+        passes.push({seen,fog:sc.fog,target});
+    });
+    await ctx.prepareObject(renderer,scene,new THREE.PerspectiveCamera(),body);
+    const shadow=passes.find(p=>p.seen.some(m=>m.isMeshDepthMaterial));
+    assert.ok(shadow,'проход тени не готовился');
+    assert.equal(shadow.seen.length,1,'готовится только вещь с костями');
+    const depth=shadow.seen[0];
+    assert.equal(depth.depthPacking,THREE.RGBADepthPacking);
+    assert.equal(depth.side,THREE.BackSide,'как в WebGLShadowMap: сторона наоборот');
+    assert.equal(shadow.fog,null,'проход тени — без тумана');
+    assert.ok(shadow.target,'проход тени рисует в картинку');
+    // Всё вернулось как было.
+    assert.ok(scene.fog);assert.ok(skin.material.isMeshStandardMaterial);
+    assert.ok(hat.material.isMeshStandardMaterial);assert.ok(glass.material.isMeshStandardMaterial);
+    assert.equal(renderer.target,null);
+});
+
+test('Большая картинка из файла копируется готовой (ImageBitmap), а texture.image не меняется',async()=>{
+    class Img{constructor(){this.complete=true;this.naturalWidth=this.width=2048;this.height=2048;}}
+    const made=[];
+    const ctx=loadWarm({HTMLImageElement:Img,navigator:{userAgent:'Mozilla/5.0 Chrome/131.0'},
+        createImageBitmap:async(img,opts)=>{const b={width:img.width,height:img.height,opts,closed:false,close(){this.closed=true;}};made.push(b);return b;}});
+    const img=new Img(),tex=new THREE.Texture(img);tex.needsUpdate=true;
+    const uploaded=[];const renderer=fakeRenderer();
+    renderer.initTexture=t=>{uploaded.push(t.image);};
+    const thing=new THREE.Mesh(new THREE.BoxGeometry(),new THREE.MeshStandardMaterial({map:tex}));
+    await ctx.prepareObject(renderer,new THREE.Scene(),new THREE.PerspectiveCamera(),thing);
+    assert.equal(made.length,1);
+    assert.equal(made[0].opts.imageOrientation,'flipY','переворот делается при распаковке');
+    assert.deepEqual(uploaded,[made[0]],'в видеокарту ушла уже распакованная картинка');
+    assert.equal(tex.image,img,'игра видит прежнюю картинку');
+    assert.equal(made[0].closed,true);
+});
+
+test('Части одной птицы считают один скелет, вершины на месте',()=>{
+    const ctx=vm.createContext({THREE});
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/creature-models.js'),'utf8'),ctx);
+    const root=new THREE.Group();
+    const bones=[new THREE.Bone(),new THREE.Bone()];bones[0].add(bones[1]);bones[1].position.set(0,1,0);root.add(bones[0]);
+    root.updateMatrixWorld(true);
+    const X=new THREE.Matrix4().compose(new THREE.Vector3(.1,-.3,.2),new THREE.Quaternion(),new THREE.Vector3(.54,.54,.54));
+    const A=bones.map(b=>b.matrixWorld.clone().invert());
+    function part(inverses){
+        const g=new THREE.BoxGeometry(1,2,1,1,2,1),n=g.attributes.position.count;
+        const idx=new Uint16Array(n*4),w=new Float32Array(n*4);
+        for(let i=0;i<n;i++){idx[i*4]=0;idx[i*4+1]=1;w[i*4]=.5;w[i*4+1]=.5;}
+        g.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(idx,4));g.setAttribute('skinWeight',new THREE.Float32BufferAttribute(w,4));
+        const m=new THREE.SkinnedMesh(g,new THREE.MeshBasicMaterial());root.add(m);
+        m.bind(new THREE.Skeleton(bones,inverses),new THREE.Matrix4());return m;
+    }
+    const a=part(A.map(m=>m.clone())),b=part(A.map(m=>m.clone().multiply(X)));
+    bones[1].rotation.z=.7;bones[0].position.x=.3;root.updateMatrixWorld(true);
+    const where=m=>Array.from({length:m.geometry.attributes.position.count},(_,i)=>m.getVertexPosition(i,new THREE.Vector3()));
+    const before=[where(a),where(b)];
+    ctx.shareSkeletons(THREE,root);
+    assert.equal(b.skeleton,a.skeleton,'один скелет на птицу');
+    root.updateMatrixWorld(true);
+    const after=[where(a),where(b)];
+    for(let k=0;k<2;k++)for(let i=0;i<before[k].length;i++)assert.ok(before[k][i].distanceTo(after[k][i])<1e-6);
+});
