@@ -17,6 +17,8 @@ const AnimLayers=(()=>{
         tired:{chest:8,head:12,time:3.5},
         yawn:{chest:-7,head:-20,time:2.6},
         stretch:{chest:-11,head:-12,time:2.2},
+        // Очень хочет в туалет: переминается с ноги на ногу.
+        hurry:{chest:5,head:4,bounce:1,time:1.3},
     };
     let mode='auto',observer=null,wind=null;
     function environment(quality,eye,field){
