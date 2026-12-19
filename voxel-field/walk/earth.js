@@ -217,7 +217,8 @@ function forestEarth(world,{district=false,job=null}={}){
             const read=(v,initial,max=100)=>Number.isFinite(v)?clamp(v,0,max):initial;
             clocks.set(hero,{
                 elapsed:saved&&saved.meal===family.mealTime[hero]?read(saved.elapsed,0,1800):0,
-                toilet:read(saved?.toilet,72),clean:read(saved?.clean,84)
+                toilet:read(saved?.toilet,72),clean:read(saved?.clean,84),
+                soiled:saved?.soiled==='pee'||saved?.soiled==='poo'?saved.soiled:null
             });
         }
         return clocks.get(hero);

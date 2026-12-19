@@ -1706,6 +1706,7 @@ ${bedLight('terrainPoint.y')}
     },person.react);
     createQuests(earth,{showPage:p=>garden.showPage(p),openBag:life.openBag});
     globalThis.Mood?.start(earth,{hero:ResidentChoice.selected,react:person.react});
+    globalThis.Hygiene?.attach(scene);
     const pickupRoute=createPickupRoute({collision,ground,current:()=>target,
         walkTo:p=>{
             if(p){fishing.interrupt();garden.cancel();acts.cancel();}
@@ -3055,6 +3056,7 @@ ${bedLight('terrainPoint.y')}
         rewardPoint.copy(p);rewardPoint.y+=2.05;rewardPoint.project(camera);
         fishing.positionReward((1+rewardPoint.x)*hostSize.w/2,(1-rewardPoint.y)*hostSize.h/2,now/1000);
         if(rewardPoint.z<1)globalThis.Mood?.place((1+rewardPoint.x)*hostSize.w/2,(1-rewardPoint.y)*hostSize.h/2);else globalThis.Mood?.place(NaN,NaN);
+        globalThis.Hygiene?.update(dt,elapsed,p);
         updateBuiltGrid();
         walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Пока рыбалка загружается, мир остаётся в кадре с прежней чёткостью.
