@@ -84,7 +84,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     // Пол гаража/дома (фундамент) выше земли: колёса должны стоять на нём, а не на земле под ним.
     const terrain=ground;
     ground=(x,z)=>Math.max(terrain(x,z),earth.foundationAt?.(x,z)?.deck??-Infinity);
-    let car=null,near=null,phase=0,exit=null,inside=false,lights=false,time=0,clock=0,info='',until=0;
+    let spray=null,car=null,near=null,phase=0,exit=null,inside=false,lights=false,time=0,clock=0,info='',until=0;
     let panel;
     // Настоящая физика (car-physics.js на cannon-es). Пока движок грузится — простая езда carStep.
     let physics=null,physicsLoading=null,rutClock=0,shake=0,bang=0,bangId=0;
@@ -111,10 +111,10 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     #autoDash output{display:inline-block;background:#14271ddb;border-radius:12px;padding:7px 13px;margin:4px;font:bold 14px system-ui}
     body.in-car :is(#pad,#goals-toggle,#hero-toggle,#life-menu,#design,#town-open,#world-atlas,#center,#next-actions,#land-act,#hint,#gardening){display:none!important}
     </style><button hidden id="autoOffer"></button><div hidden id="autoDash"><output></output>
-    <button>Фары</button> <button>Салон</button> <button>Выйти</button>
+    <button>Выйти</button>
 </div>`;
     const offer=ui.querySelector('#autoOffer'),dash=ui.querySelector('#autoDash'),speed=dash.querySelector('output');
-    const [lamp,view,leave]=dash.querySelectorAll('button');
+    const [leave]=dash.querySelectorAll('button');
     const note=t=>{info=t;until=time+2;};
     const owned=c=>earth.family.cars?.[c.key];
     const garage=()=>globalThis.carGarage;   // ремонт и тюнинг (garage.js)
@@ -124,12 +124,11 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         earth.family.cars[car.key]={...earth.family.cars[car.key],...pose(car)};
         if(!earth.save())note('Не удалось сохранить парковку');
     }
-    function toggle(){inside=!inside;view.textContent=inside?'Снаружи':'Салон';}
-    view.onclick=toggle;
-    lamp.onclick=()=>{lights=!lights;lamp.textContent=lights?'Фары ✓':'Фары';};
+    // Кнопки «Фары» и «Салон» убраны с экрана (просьба 19.12): вид из салона — клавиша C.
+    function toggle(){inside=!inside;}
     const pad=document.getElementById('tractor-drive').cloneNode(true);
     pad.id='car-drive';
-    pad.querySelector('.horn').remove();
+    pad.querySelector('.horn')?.remove();
     document.body.append(pad);
     const pedals={},rim=pad.querySelector('.rim');
     const release=bindDrivePad(pad,pedals,()=>!car||!!exit||blocked());
@@ -138,7 +137,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     window.addEventListener('keydown',e=>{
         if(!car||e.repeat||blocked())return;
         if(e.code==='KeyC')toggle();
-        if(e.code==='KeyL')lamp.click();
+        if(e.code==='KeyL')lights=!lights;
         if(e.code==='KeyE')leave.click();
     });
     offer.onclick=()=>{
@@ -234,6 +233,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     }
     function update(dt){
         time+=dt;
+        spray?.update(dt);
         if(!car)offroadLot();
         if(!car){
             near=null;let best=3.65;
@@ -279,9 +279,24 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
                 w.pivot.position.y+=(w.hub+Math.max(-.16,Math.min(.16,s.lift))-w.pivot.position.y)*(1-Math.exp(-30*dt));
                 w.pivot.rotation.order='YXZ';
                 w.pivot.rotation.y=w.front?-c.steer:0;
-                // Буксующее колесо крутится быстрее, чем едет машина.
+                // Буксующее колесо крутится быстрее, чем едет машина: сильно — когда колесо
+                // сорвалось, немного — на рыхлой земле, песке, в грязи (там колесо всегда подкапывает).
                 const driven=carSpec(c).awd||w.front||(c.tune?.drive||0)>=1;
-                w.pivot.rotation.x+=sign*(distance/w.radius+(driven&&s.sliding?Math.sign(gas)*c.slip*14*dt:0));
+                const loose=s.contact?earth.wheelSoftness?.(s.x,s.z)||0:0;
+                const spin=driven&&gas&&s.contact?Math.sign(gas)*Math.min(28,((s.sliding?8+40*c.slip:0)+Math.abs(c.throttle??gas)*loose*16)*Math.max(.2,1-Math.abs(c.v)/12)):0;
+                w.pivot.rotation.x+=sign*(distance/w.radius+spin*dt);
+                // Из-под буксующего колеса летят комья: песок светлый, земля и грязь тёмные.
+                if(Math.abs(spin)>5&&loose>.06&&typeof tyreSpray==='function'){
+                    w.throw=(w.throw||0)+dt*Math.abs(spin)*.9;
+                    if(w.throw>1){
+                        w.throw=0;
+                        let root=m;while(root.parent)root=root.parent;
+                        spray??=tyreSpray(T,root,ground);
+                        const sand=earth.sandAt?.(s.x,s.z)>.3;
+                        spray.emit(s.x,ground(s.x,s.z)+.06,s.z,c.rot+(carSpec(c).flip?Math.PI:0),w.pivot.position.x>0?1:-1,
+                            spin*w.radius*.6,Math.min(1,.25+loose*1.5),sand?[.42,.34,.2]:null);
+                    }
+                }
             }
             tracks(q,dt,gas,distance);
             // Удар: камера вздрагивает, телефон коротко вибрирует, слышен стук.
@@ -328,7 +343,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             c.driven=false;delete c.c;delete c.s;
             car=null;pad.hidden=dash.hidden=true;document.body.classList.remove('in-car');
             resident.visible=true;reset();p.set(exit.x,floor(exit.x,exit.z),exit.z);
-            exit=null;inside=false;view.textContent='Салон';
+            exit=null;inside=false;
         }
     }
     function follow(){

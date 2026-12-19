@@ -1682,9 +1682,6 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             <path d="M23.6 3.4Q28 2.6 32.4 3.4" fill="none" stroke="#ffa929" stroke-width="6" stroke-linecap="round"/>
           </svg>
         </div>
-        <button type="button" class="horn" aria-label="Гудок">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" stroke-linecap="round"><path d="M3 9h4l6-5v16l-6-5H3zM17 8q4 4 0 8M20 5q6 7 0 14"/></svg>
-        </button>
         <button type="button" class="pedal reverse" data-k="reverse" aria-label="Назад — торможение, затем задний ход">
           <svg viewBox="0 0 26 22" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M13 2v17m-8-8 8 8 8-8"/></svg>
           Назад
@@ -1752,7 +1749,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     menu?.addEventListener('toggle',()=>{if(menu.open&&driving)suspendDriving();});
     function vehicleBlocked(){return !!(menu?.open||dlg.open||blocked());}
     const releasePedals=bindDrivePad(drivePad,pedals,()=>!driving||rear.active||haul?.busy||vehicleBlocked());
-    drivePad.querySelector('.horn').addEventListener('pointerdown',ev=>{ev.preventDefault();ev.stopPropagation();engine.horn();});
+    // Кнопка гудка убрана с экрана (просьба 19.12), гудок остался на клавише H.
     // Клавиши, которых нет у обычной ходьбы.
     const typing=t=>t?.closest?.('input,textarea,select,[contenteditable]');
     addEventListener('keydown',ev=>{

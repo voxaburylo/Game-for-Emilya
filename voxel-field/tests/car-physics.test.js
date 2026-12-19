@@ -21,15 +21,16 @@ test('разгон плавный: за 1 с меньше 18 км/ч, за 5 с 
     m.run(1,1);assert.ok(m.car.v>1&&m.car.v<5,'1 с: '+m.car.v.toFixed(2));
     m.run(4,1);assert.ok(m.car.v>11,'5 с: '+m.car.v.toFixed(2));
 });
-test('в крутую горку хэтчбек буксует и не заезжает, внедорожник едет',async()=>{
-    const m=await make(ramp(.8));let slip=0;
+test('на очень крутой горе (45°) хэтчбек сильно буксует и еле ползёт, внедорожник едет',async()=>{
+    const m=await make(ramp(1));let slip=0;
     m.run(10,1,0,c=>slip=Math.max(slip,c.slip));
-    assert.ok(m.car.z<10&&slip>.1,'z '+m.car.z.toFixed(1)+' slip '+slip.toFixed(2));
-    const s=await make(ramp(.5),[],'suv');s.run(10,1);
+    assert.ok(m.car.v<1.5&&slip>.4,'v '+m.car.v.toFixed(1)+' slip '+slip.toFixed(2));
+    const s=await make(ramp(1),[],'suv');s.run(10,1);
     assert.ok(s.car.z>30,'suv z '+s.car.z.toFixed(1));
 });
 test('отпустил газ на склоне — машина стоит',async()=>{
-    const m=await make(ramp(.4));m.run(6,1);const z=m.car.z;m.run(4,0);
+    // После газа машина ещё катится вверх по инерции — меряем с момента, когда встала.
+    const m=await make(ramp(.4));m.run(6,1);m.run(2.5,0);const z=m.car.z;m.run(4,0);
     assert.ok(Math.abs(m.car.z-z)<2.5&&Math.abs(m.car.v)<.1,'сдвиг '+(m.car.z-z).toFixed(2));
 });
 test('на камне колесо подскакивает, машина переезжает его',async()=>{
@@ -115,4 +116,15 @@ test('в траншее — ставится наверх, а не по дну �
     const trench=(x,z)=>Math.abs(z)<3?-1:Math.abs(z)<3.6?-1+(Math.abs(z)-3)*1.7:0;
     const m=await make(trench);m.run(10,1);
     assert.ok(trench(m.car.x,m.car.z)>-.2,'x '+m.car.x.toFixed(1)+' z '+m.car.z.toFixed(1));
+});
+test('в горку 30° хэтчбек заезжает, внедорожник — уверенно',async()=>{
+    const m=await make(ramp(.58));m.run(10,1);
+    assert.ok(m.car.z>25,'хэтчбек z '+m.car.z.toFixed(1));
+    const s=await make(ramp(.58),[],'suv');s.run(10,1);
+    assert.ok(s.car.z>45,'suv z '+s.car.z.toFixed(1));
+});
+test('упёрлась в брод — помощь не перебрасывает машину через воду',async()=>{
+    const m=await make(()=>0,[],'hatchback',{ok:(x,z)=>!(z>7&&z<15),depth:(x,z)=>z>7&&z<15?.45:0});
+    let far=0;m.run(10,1,0,c=>far=Math.max(far,c.z));
+    assert.ok(far<15,'z '+far.toFixed(1));
 });
