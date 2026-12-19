@@ -123,7 +123,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     const owns=b=>!globalThis.landOwns||globalThis.landOwns(b.x,b.z);
     const current=b=>owns(b)&&earth.bedAt(b.x,b.z)===b;
     const changedPlot=()=>announce('Огород изменился. Выбери грядку снова.');
-    const dry=b=>b.crop&&b.covered&&earth.growth(b)<1&&!earth.waterWait(b);
+    const dry=b=>b.crop&&b.covered&&!b.dead&&earth.growth(b)<1&&!earth.waterWait(b);
     // One connected plot for watering, harvesting and filling. A corner
     // contact or somebody else's bed cannot connect two separate gardens.
     function neighbours(first){
@@ -187,8 +187,18 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             row('Чужой участок','Выбери свою грядку','garden-soil',()=>{},true);
         }else if(bed){
             const here=fn=>()=>current(bed)?fn():changedPlot();
-            if(bed.crop){
-                const seconds=Math.max(0,Math.ceil((bed.planted+cropSeconds(bed.crop)*1000-Date.now())/1000));
+            // Уход (garden-care.js): сорняки, жуки, сухое растение, слёжанная земля, компост.
+            const care=globalThis.gardenCare,tendRow=(kind,label,detail,art)=>row(label,detail,art,here(()=>care.run(kind,[bed])));
+            if(care){
+                if(bed.dead)tendRow('clear','Убрать сухое','Засохло без воды','garden-barrow');
+                if(bed.bugs)tendRow('bugs','Собрать жуков','Жуки едят листья','garden-shears');
+                if(bed.weeds)tendRow('weed','Прополоть','Сорняков · '+bed.weeds,'garden-rake');
+                if(bed.hard)tendRow('loosen','Взрыхлить','Земля слежалась','garden-spade');
+                if(!bed.fed&&!bed.dead&&(!bed.crop||earth.growth(bed)<1))
+                    row('Компост','Быстрее растёт · ₵ '+earth.compostPrice,'garden-barrow',here(()=>care.run('feed',[bed])),family.coins<earth.compostPrice);
+            }
+            if(bed.crop&&!bed.dead){
+                const seconds=Math.max(0,Math.ceil((1-earth.growth(bed))*cropSeconds(bed.crop)));
                 if(seconds===0&&bed.covered){
                     row('Собрать урожай','3 с · +1 в запасы · +5 опыта','harvest-'+bed.crop,here(()=>garden.startAt(p,'harvest')));
                 }else{
@@ -199,7 +209,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                             ()=>waterPlot([bed]),!!wait);
                     }
                 }
-            }else if(!areaSeeds){
+            }else if(!areaSeeds&&!bed.crop&&!bed.hard){
                 row('Засеять площадь',earth.level()<3?'С уровня 3':'Выбрать культуру','garden-planter',
                     here(()=>open(p,{clientX:menuPoint.x,clientY:menuPoint.y},true)),earth.level()<3);
             }
@@ -215,7 +225,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                 row('Засыпать участок','Выбрать грядки','garden-soil',
                     here(()=>garden.selectArea('fillBeds'))).classList.add('remove-crop');
             }
-            if(!bed.crop)for(const [id,c] of Object.entries(gardenCrops)){
+            if(!bed.crop&&!bed.hard)for(const [id,c] of Object.entries(gardenCrops)){
                 const button=row(c.name,'₵ '+c.price+' · '+cropSeconds(id)+' с',c.seedArt||'harvest-'+id,
                     here(areaSeeds?()=>garden.selectArea(id):()=>garden.startAt(p,id)),family.coins<c.price);
                 button.className='seed-option';

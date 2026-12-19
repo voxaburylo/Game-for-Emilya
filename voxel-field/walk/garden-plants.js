@@ -606,10 +606,13 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
             pose.rotation.set(0,vegetable&&bed.crop==='sunflower'?(turn-.5)*1.2:6.28*turn,0);
             // Stable differences within a row, even after saving and reloading.
             const spread=.95+.1*hash(bed.x,bed.z,17);
-            pose.scale.set(size*spread,size*(.96+.08*hash(bed.x,bed.z,4)),size*spread);
+            // Без воды растение вянет: ниже, шире и бурее; засохшее — совсем бурое и плоское.
+            const wilt=bed.dead?1:bed.health<.6?(.6-bed.health)/.6:0;
+            pose.scale.set(size*spread*(1+.12*wilt),size*(.96+.08*hash(bed.x,bed.z,4))*(1-.55*wilt),size*spread*(1+.15*wilt));
             pose.updateMatrix();
             if(pictured)rows.setX(mesh.count,shoot.view);
             else tiltGardenBase(pose.matrix.elements,ground,bed.x,bed.z,radius);
+            tintWilt(mesh,mesh.count,wilt);
             mesh.setMatrixAt(mesh.count++,pose.matrix);
             if(++n===cropBudget)break;
         }
@@ -617,6 +620,7 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
             mesh.visible=mesh.count>0;if(mesh.visible)mesh.instanceMatrix.needsUpdate=true;
         }
         for(const mesh of vegetables.values())if(mesh.visible)mesh.geometry.attributes.ripeness.needsUpdate=true;
+        for(const mesh of tinted)mesh.instanceColor.needsUpdate=true;
         mature.visible=mature.count>0;
         if(mature.visible){rows.needsUpdate=true;mature.instanceMatrix.needsUpdate=true;}
         return germinating;
@@ -645,6 +649,13 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
         held.scale.setScalar(work.crop==='wheat'?.70:.95);
     }
 
+    // Цвет увядания на экземпляр. Буфер цвета появляется только когда что-то завяло.
+    const wiltColor=new THREE.Color(),tinted=new Set();
+    function tintWilt(mesh,i,w){
+        if(!w&&!mesh.instanceColor)return;
+        if(!mesh.instanceColor)mesh.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(mesh.instanceMatrix.count*3).fill(1),3);
+        wiltColor.setRGB(1-.3*w,1-.55*w,1-.85*w);mesh.setColorAt(i,wiltColor);tinted.add(mesh);
+    }
     let lifting=null,imprint=-1,gx=Infinity,gz=Infinity,rev=-1,checked=-Infinity,germinating=false;
     return {carry,update(x,z,time,work){
         const lifted=work?.kind==='harvest'&&!gardenCrops[work.crop].regrows&&work.time>=work.duration*.44?earth.bedAt(work.x,work.z):null;
