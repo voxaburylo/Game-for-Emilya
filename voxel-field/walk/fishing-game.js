@@ -365,6 +365,28 @@ const FishingGame=(()=>{
             place(sedge,46,1.3,false);place(sedge,18,1.15,true);place(arrow,26,1.6,true);
         })().catch(e=>console.warn('reeds',e));
 
+        // Кувшинки по бокам мостков (и немного у берега) — те же, что растут на реке в игре.
+        // Перед жителем вода чистая, чтобы было видно поплавок.
+        if(typeof bankFlowerGeometry==='function')try{
+            const mat=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
+            const kinds=[[bankFlowerGeometry(THREE,'lily'),onPier?16:8],[bankFlowerGeometry(THREE,'waterBloom'),onPier?6:3]];
+            const rnd=(i,k)=>{const v=Math.sin(i*91.7+k*47.3)*24634.6345;return v-Math.floor(v);};
+            const o=new THREE.Object3D();
+            kinds.forEach(([geo,count],kind)=>{
+                const m=new THREE.InstancedMesh(geo,mat,count);let n=0;
+                for(let i=0;i<count*6&&n<count;i++){
+                    const side=rnd(i,kind+1)<.5?-1:1;
+                    const x=side*(onPier?1.35+rnd(i,3)*3.6:2.6+rnd(i,3)*5);
+                    const z=onPier?.8-rnd(i,4)*4.6:-1-rnd(i,4)*3.5;
+                    if(world.bedHeight(x,z)>-.28)continue;// только над водой, не на берегу
+                    const bloom=kind===1;
+                    o.position.set(x,.012,z);o.rotation.set(0,rnd(i,5)*6.28,0);
+                    o.scale.setScalar((bloom?1.1:1.3)*(.8+.5*rnd(i,9)));o.updateMatrix();m.setMatrixAt(n++,o.matrix);
+                }
+                m.count=n;m.receiveShadow=true;scene.add(m);
+            });
+        }catch(e){console.warn('lilies',e);}
+
         // ---------- житель ----------
         const hero=opts.hero||globalThis.walkHero?.model||(typeof ResidentChoice==='object'?ResidentChoice.selected:null)||'resident';
         let actor=null;
@@ -658,6 +680,31 @@ const FishingGame=(()=>{
             reelIn();
         }
 
+        // ---------- пойманную рыбу видно сквозь воду ----------
+        // Сквозь мутную воду рыба почти не видна, поэтому поверх воды рисуем её
+        // полупрозрачную копию с голубоватым оттенком воды. Чем глубже рыба, тем копия бледнее.
+        let ghost=null,ghostOf=null;
+        function fishGhost(f){
+            const m=f&&f.model;
+            if(ghostOf!==m){
+                if(ghost){scene.remove(ghost);ghost.traverse(o=>{if(o.isMesh)o.material.dispose();});ghost=null;}
+                ghostOf=m;
+                if(m){
+                    ghost=m.clone(true);
+                    ghost.traverse(o=>{o.layers.set(0);if(o.isMesh){o.material=o.material.clone();o.material.transparent=true;o.material.depthWrite=false;
+                        o.material.color=new THREE.Color(.95,1.05,1.05);o.material.emissive=new THREE.Color(.05,.08,.08);o.material.opacity=0;o.renderOrder=5;o.castShadow=false;o.frustumCulled=false;}});
+                    scene.add(ghost);
+                }
+            }
+            if(!ghost)return;
+            // Копия лежит сплющенной прямо у поверхности: иначе её закрывает сама вода.
+            ghost.position.copy(m.position);ghost.position.y=Math.max(m.position.y,.015);
+            ghost.quaternion.copy(m.quaternion);ghost.scale.set(m.scale.x,m.scale.y*.12,m.scale.z);
+            const depth=Math.max(0,-m.position.y);
+            const a=(G.clear||0)*.75*Math.max(0,1-depth/1.2);
+            ghost.visible=a>.02;ghost.traverse(o=>{if(o.isMesh)o.material.opacity=a;});
+        }
+
         // ---------- рыба-монстр ----------
         // На живца (особая удочка) в реке всегда ходит один монстр.
         function ensureMonster(){
@@ -892,6 +939,10 @@ const FishingGame=(()=>{
             if(!document.hidden&&resolution.pace(frameTime))resizeWater();
             const dt=Math.min(globalThis.__fgDtMax||.05,frameTime);last=now;time+=dt;
             world.update(time);reedSway.value=time;
+            // Пойманную рыбу видно в воде: вода над ней светлеет, плавно.
+            {const f=G.state==='fight'?G.fish:null;const want=f?1:0;G.clear=(G.clear||0)+(want-(G.clear||0))*Math.min(1,dt*3);
+             if(f)G.clearAt=f;const c=G.clearAt;if(c)world.clearSpot(c.pos.x,c.pos.z,Math.max(1.4,c.len*1.6),G.clear);
+             fishGhost(f);}
             stepGame(dt);
             stepFish(dt);
             poseHero(dt);
@@ -1070,9 +1121,9 @@ const FishingGame=(()=>{
             f.pos.addScaledVector(f.vel,dt);
             f.pos.z=Math.min(f.pos.z,-1.5);f.pos.x=Math.max(-22,Math.min(22,f.pos.x));
             const floor=world.bedHeight(f.pos.x,f.pos.z)+.15;
-            const wantY=f.diving?floor+.2:Math.max(floor+.1,-.35-.25*f.stamina);
+            const wantY=Math.max(floor+.1,f.diving?-.75:-.22-.18*f.stamina);// держится ближе к поверхности — её видно
             if(hd<6)f.pos.y+=(Math.max(floor,-.1-.12*f.stamina)-f.pos.y)*Math.min(1,dt*1.6);// уставшая рыба у самых мостков показывается у поверхности
-            else f.pos.y+=(wantY-f.pos.y)*Math.min(1,dt*.8);
+            else f.pos.y+=(wantY-f.pos.y)*Math.min(1,dt*1.2);
             f.pos.y=Math.min(f.pos.y,-.08);
             f.heading=Math.atan2(f.vel.x,f.vel.z);
             // Прыжок над водой.

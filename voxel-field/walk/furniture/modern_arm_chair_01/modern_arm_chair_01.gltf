@@ -18,44 +18,49 @@
         0.0003815953677985817,
         -0.56038498878479
       ],
-      "bufferView": 0,
-      "byteOffset": 0
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 0
     },
     {
       "type": "VEC3",
       "componentType": 5126,
       "count": 3884,
-      "bufferView": 0,
-      "byteOffset": 12
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 1
     },
     {
       "type": "VEC2",
       "componentType": 5126,
       "count": 3884,
-      "bufferView": 0,
-      "byteOffset": 24
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 2
     },
     {
       "type": "VEC4",
       "componentType": 5121,
       "count": 3884,
       "normalized": true,
-      "bufferView": 0,
-      "byteOffset": 32
+      "byteOffset": 0,
+      "bufferView": 3
     },
     {
       "type": "SCALAR",
       "componentType": 5123,
       "count": 16824,
-      "bufferView": 1,
-      "byteOffset": 0
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 4
     },
     {
       "type": "SCALAR",
       "componentType": 5123,
       "count": 9924,
-      "bufferView": 1,
-      "byteOffset": 33648
+      "normalized": false,
+      "byteOffset": 33648,
+      "bufferView": 4
     },
     {
       "type": "VEC3",
@@ -71,52 +76,187 @@
         0.34748637676239014,
         -0.5754517316818237
       ],
-      "bufferView": 2,
-      "byteOffset": 0
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 5
     },
     {
       "type": "VEC3",
       "componentType": 5126,
       "count": 1967,
-      "bufferView": 2,
-      "byteOffset": 12
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 6
     },
     {
       "type": "VEC2",
       "componentType": 5126,
       "count": 1967,
-      "bufferView": 2,
-      "byteOffset": 24
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 7
     },
     {
       "type": "VEC4",
       "componentType": 5121,
       "count": 1967,
       "normalized": true,
-      "bufferView": 2,
-      "byteOffset": 32
+      "byteOffset": 0,
+      "bufferView": 8
     }
   ],
   "bufferViews": [
     {
-      "buffer": 0,
+      "buffer": 1,
       "byteOffset": 0,
-      "byteLength": 139824,
-      "byteStride": 36,
-      "target": 34962
+      "byteLength": 46608,
+      "target": 34962,
+      "byteStride": 12,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 0,
+          "byteLength": 29572,
+          "mode": "ATTRIBUTES",
+          "byteStride": 12,
+          "count": 3884
+        }
+      }
     },
     {
-      "buffer": 0,
+      "buffer": 1,
+      "byteOffset": 46608,
+      "byteLength": 46608,
+      "target": 34962,
+      "byteStride": 12,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 29572,
+          "byteLength": 35632,
+          "mode": "ATTRIBUTES",
+          "byteStride": 12,
+          "count": 3884
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 93216,
+      "byteLength": 31072,
+      "target": 34962,
+      "byteStride": 8,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 65204,
+          "byteLength": 23251,
+          "mode": "ATTRIBUTES",
+          "byteStride": 8,
+          "count": 3884
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 124288,
+      "byteLength": 15536,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 88456,
+          "byteLength": 7942,
+          "mode": "ATTRIBUTES",
+          "byteStride": 4,
+          "count": 3884
+        }
+      }
+    },
+    {
+      "buffer": 1,
       "byteOffset": 139824,
       "byteLength": 53496,
-      "target": 34963
+      "target": 34963,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 96400,
+          "byteLength": 24008,
+          "mode": "TRIANGLES",
+          "byteStride": 2,
+          "count": 26748
+        }
+      }
     },
     {
-      "buffer": 0,
+      "buffer": 1,
       "byteOffset": 193320,
-      "byteLength": 70812,
-      "byteStride": 36,
-      "target": 34962
+      "byteLength": 23604,
+      "target": 34962,
+      "byteStride": 12,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 120408,
+          "byteLength": 16506,
+          "mode": "ATTRIBUTES",
+          "byteStride": 12,
+          "count": 1967
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 216924,
+      "byteLength": 23604,
+      "target": 34962,
+      "byteStride": 12,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 136916,
+          "byteLength": 18274,
+          "mode": "ATTRIBUTES",
+          "byteStride": 12,
+          "count": 1967
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 240528,
+      "byteLength": 15736,
+      "target": 34962,
+      "byteStride": 8,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 155192,
+          "byteLength": 11293,
+          "mode": "ATTRIBUTES",
+          "byteStride": 8,
+          "count": 1967
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 256264,
+      "byteLength": 7868,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 166488,
+          "byteLength": 3202,
+          "mode": "ATTRIBUTES",
+          "byteStride": 4,
+          "count": 1967
+        }
+      }
     }
   ],
   "samplers": [
@@ -188,7 +328,15 @@
   "buffers": [
     {
       "uri": "modern_arm_chair_01.bin",
-      "byteLength": 264132
+      "byteLength": 169692
+    },
+    {
+      "byteLength": 264132,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "fallback": true
+        }
+      }
     }
   ],
   "materials": [
@@ -266,5 +414,11 @@
       ]
     }
   ],
-  "scene": 0
+  "scene": 0,
+  "extensionsUsed": [
+    "EXT_meshopt_compression"
+  ],
+  "extensionsRequired": [
+    "EXT_meshopt_compression"
+  ]
 }

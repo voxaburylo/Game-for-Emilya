@@ -167,7 +167,7 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
         // Удар: сила столкновения для тряски камеры и звука.
         chassis.addEventListener('collide',e=>{
             const hit=Math.abs(e.contact.getImpactVelocityAlongNormal());
-            if(hit>1.2&&car){car.hit=Math.max(car.hit||0,hit);if(e.body?.tag)car.hitTag=e.body.tag;}
+            if(hit>1.2&&car){car.hit=Math.max(car.hit||0,hit);if(e.body?.tag)car.hitTag=e.body.tag;globalThis.walkBlackbox?.event('car-hit',hit,0,e.body?.tag||'');}
         });
         info={mass,base,sign,hub,drive,wheels,rest,sag,rev:c.tuneRev||0};
         refreshWalls();
@@ -259,7 +259,7 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
             if(broken){
                 wallKey=null;refreshWalls();
                 chassis.velocity.scale(.78,chassis.velocity);
-                car.hit=Math.max(car.hit||0,Math.abs(v)*.7);
+                car.hit=Math.max(car.hit||0,Math.abs(v)*.7);globalThis.walkBlackbox?.event('car-smash',Math.abs(v),broken);
             }
         }
         const before={x:chassis.position.x,y:chassis.position.y,z:chassis.position.z,q:chassis.quaternion.clone()};
