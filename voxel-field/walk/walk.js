@@ -2572,7 +2572,7 @@ ${bedLight('terrainPoint.y')}
         blocked:()=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting,
         reset(){target=null;stopInput();body.reset();acts.clearQueue();garden.cancel();}});
     globalThis.carGarage=createCarGarage(THREE,{scene,earth,furniture,collision,ground});
-    net.useCar?.(()=>autos.net);   // своя машина видна другим игрокам (net-cars.js)
+    net.useCar?.(()=>autos.net,tractor.tyres);   // своя машина видна другим игрокам (net-cars.js)
     const leaving=()=>autos.active||garden.building||tractor.driving||ride.riding||fishing.cast||freeCam;
     function peopleShadow(body){
         const shadow=new THREE.Mesh(shadePlane,shadeMaterial),record={body,shadow};

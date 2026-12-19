@@ -123,3 +123,25 @@ test('Житель в чужой машине спрятан, вышел — с�
     assert.equal(g.body.visible,true);
     assert.deepEqual(g.dropped,['other']);
 });
+
+test('Чужая машина оставляет колею всеми колёсами; в прыжке и после выезда — нет',async()=>{
+    const scene=new THREE.Scene(),calls=[],lifts=[];let commits=0;
+    const tyres={wheel:(id,x,z,yaw,w,load,sign)=>calls.push({id,x,z,sign}),lift:id=>lifts.push(id),commit:()=>commits++};
+    let air=0;
+    const cars=context.createNetCars(THREE,scene,{load:loadCar,dress:noop,tyres:()=>tyres,ground:()=>-air});
+    const send=x=>cars.receive('p2',context.packNetCar({model:'niva',x,y:0,z:0,q:{x:0,y:0,z:0,w:1},steer:0,v:6}),undefined,clock);
+    send(0);await new Promise(r=>setTimeout(r,50));
+    for(let i=1;i<=8;i++){clock+=125;send(i*.75);cars.update(.125);}
+    const ids=new Set(calls.map(c=>c.id));
+    assert.equal(ids.size,4,'колёс со следом: '+ids.size);
+    assert.ok(commits>0,'колея не сохранена в землю');
+    // Колёса едут вперёд — их точки сдвигаются по x.
+    const one=calls.filter(c=>c.id===[...ids][0]);
+    assert.ok(one.at(-1).x>one[0].x);
+    // Машина высоко над землёй (трамплин): следа нет.
+    const before=calls.length;air=3;
+    clock+=125;send(7);cars.update(.125);
+    assert.equal(calls.length,before);
+    cars.receive('p2',null);
+    assert.ok(lifts.length>=4);
+});
