@@ -22,7 +22,8 @@
 | --- | --- |
 | Семена, продажа и время роста овощей; рыба, яйца, ягоды, грибы; инструменты; стройка | `walk/earth.js` (`gardenCrops`, `fishStock`, `wildGoods`, `handTools`, `wallPrices`…) |
 | Рынок (скидка при частой продаже, товар дня), счета за дом, копилка, мечты | `walk/economy.js` |
-| Участки у дома, лавки, ресторан | `walk/land.js` (`landRules`) |
+| Участки у дома, лавки, ресторан, корзинка у калитки | `walk/land.js` (`landRules`) |
+| Лестница своего бизнеса: 6 ступенек, цена, сколько продать, доход за день | `walk/prices.js` (`ladder`), окно — `walk/biz-ladder.js` |
 | Квартира, дом, гараж, ферма, кафе, лесопилка… | `walk/property.js` (`catalog`) |
 | Карьер | `walk/quarry-business.js` |
 | Мебель | `walk/furniture.js` (`priceOf`) |

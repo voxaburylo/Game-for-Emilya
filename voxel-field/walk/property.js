@@ -290,6 +290,8 @@ const PropertyBook=(()=>{
             }
             if(action==='buy'){
                 if(p)return fail('Уже куплено.');
+                const lock=cityLock(id);
+                if(lock)return fail(lock);
                 p=clean(spec,{taken:0});p.last=clock();cost=spec.price;
             }else if(!p)return fail('Сначала купи объект.');
             else if(action==='collect'){
@@ -315,6 +317,8 @@ const PropertyBook=(()=>{
                     p.staff.splice(i,1);
                 }else if(wages.includes(value.wage))p.staff[i].wage=value.wage;
                 else return fail('Выбери зарплату.');
+            }else if((action==='gear'||action==='expand')&&daily&&p.stars<1){
+                return fail('Сначала сдай первый проект.');
             }else if(action==='gear'&&p.gear<gearMax&&value===p.gear){
                 cost=gearCost(spec,p);p.gear++;
             }else if(action==='expand'&&p.rooms<2&&value===p.rooms){
@@ -340,6 +344,14 @@ const PropertyBook=(()=>{
             start(spec,p,p.last);
             return commit({[id]:p},cost);
         }
+        // Ступенька 4 лестницы: первое дело в городе — после 250 проданных вещей
+        // (корзинка, лавка). Кто уже владеет делом, покупает дальше без замка.
+        function cityLock(id){
+            const L=globalThis.BizLadder;
+            if(!catalog[id].team||!L?.can||L.can('city'))return '';
+            if(keys.some(k=>catalog[k].team&&family.properties?.[k]))return '';
+            return 'Сначала продай '+L.need('city')+' вещей в своей лавке. Продано: '+L.sold+'.';
+        }
         // Своя большая компания (одна на семью): id дела или null.
         function companyOf(){
             return keys.find(k=>catalog[k].team&&family.properties?.[k]?.company===true)||null;
@@ -352,7 +364,7 @@ const PropertyBook=(()=>{
             return {id:best?.[0]||null,city:!!p,grow:!!p&&p.rooms>=1&&p.gear>=1,company:!!companyOf(),
                 stars:p?.stars||0,rooms:p?.rooms||0,gear:p?.gear||0};
         }
-        return {read,act,helper,contract,collectAll,ladder,companyOf};
+        return {read,act,helper,contract,collectAll,ladder,companyOf,cityLock};
     }
     return {catalog,keys,restore,create,terms,wages,shift,helperPay,cap,orderPay,gearCost,roomCost,repairCost,rent,invested,
         daily,gearMax,dayCap,full,companyCost};

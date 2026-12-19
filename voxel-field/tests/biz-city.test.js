@@ -116,3 +116,19 @@ test('Продажи дел в городе идут в счётчик лест�
     assert.ok(t.g.act('builder','collect').ok);
     assert.ok(got.length===1&&got[0][0]>0&&got[0][1]==='property',JSON.stringify(got));
 });
+
+test('Замки ступенек: дело в городе после 250 продаж, расширение после первого проекта',()=>{
+    const t=setup();
+    let sold=10;
+    t.ctx.BizLadder={can:()=>sold>=250,need:()=>250,get sold(){return sold;},addSold(){}};
+    const r=t.g.act('cafe','buy');
+    assert.equal(r.ok,false);assert.match(r.why,/250/);
+    assert.equal(t.g.act('flat','buy').ok,true);            // жильё без замка
+    sold=250;
+    assert.ok(t.g.act('cafe','buy').ok);
+    sold=0;assert.ok(t.g.act('farm','buy').ok);             // уже есть дело — второе без замка
+    assert.equal(t.g.act('cafe','gear',0).ok,false);
+    assert.equal(t.g.act('cafe','expand',0).ok,false);
+    t.f.properties.cafe.stars=1;
+    assert.ok(t.g.act('cafe','gear',0).ok);
+});

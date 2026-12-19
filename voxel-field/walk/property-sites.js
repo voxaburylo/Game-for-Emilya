@@ -163,20 +163,23 @@ function createPropertySites(THREE,scene,{earth,ground,collision,city,plan,posit
     let sign=null;
     function companySign(){
         const id=PropertyBook.keys.find(k=>earth.family.properties?.[k]?.company===true)||null;
-        const nick=String(globalThis.ResidentChoice?.nick||'').slice(0,18);
+        const nick=String((typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||'').slice(0,18);
         const key=id&&id+'|'+nick;
         if(sign?.userData.key===key)return;
         if(sign){scene.remove(sign);sign.traverse(o=>{o.geometry?.dispose();o.material?.map?.dispose();o.material?.dispose();});sign=null;}
         if(!id)return;
         const spec=PropertyBook.catalog[id];
         let x,z,y,yaw;
+        // Отдельная стойка-вывеска на тротуаре сбоку от входа: над дверью
+        // её закрывают навесы и старые вывески зданий.
+        let ox,oz,dx,dz;
         if(spec.door){
             const d=city.doors.find(d=>d.b.s===spec.door);
             if(!d)return;
-            x=d.x+d.ox*.22;z=d.z+d.oz*.22;y=ground(d.x,d.z)+2.95;yaw=Math.atan2(d.ox,d.oz);
-        }else if(spec.x!==undefined){
-            x=spec.x;z=spec.z+2.2;y=ground(spec.x,spec.z+2)+2.58;yaw=0;
-        }else return;
+            ox=d.ox;oz=d.oz;dx=d.x;dz=d.z;
+        }else if(spec.x!==undefined){ox=0;oz=1;dx=spec.x;dz=spec.z+2;}
+        else return;
+        x=dx+ox*1.5-oz*3.4;z=dz+oz*1.5+ox*3.4;y=ground(x,z);yaw=Math.atan2(ox,oz);
         const c=document.createElement('canvas');c.width=512;c.height=128;
         const g=c.getContext('2d');
         g.fillStyle='#1f2a30';g.fillRect(0,0,512,128);
@@ -192,7 +195,12 @@ function createPropertySites(THREE,scene,{earth,ground,collision,city,plan,posit
             ...Array(4).fill(0).map(()=>new THREE.MeshStandardMaterial({color:0x2b2f31,roughness:.6,metalness:.5})),
             new THREE.MeshStandardMaterial({map,roughness:.55,metalness:.15}),
             new THREE.MeshStandardMaterial({color:0x2b2f31,roughness:.6,metalness:.5})]);
-        board.castShadow=true;sign.add(board);
+        board.position.y=2.35;board.castShadow=true;sign.add(board);
+        const metal=new THREE.MeshStandardMaterial({color:0x3a3f42,roughness:.5,metalness:.6});
+        for(const side of [-1,1]){
+            const post=new THREE.Mesh(new THREE.CylinderGeometry(.05,.06,2.7,10),metal);
+            post.position.set(side*1.05,1.3,-.06);post.castShadow=true;sign.add(post);
+        }
         sign.position.set(x,y,z);sign.rotation.y=yaw;scene.add(sign);
     }
     const rebuildBuildings=rebuild;

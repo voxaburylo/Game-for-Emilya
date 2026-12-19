@@ -267,6 +267,8 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
                 if(here)body.append(orderButton(book.helper(),PropertyBook.helperPay,'Подработать','Покупать бизнес не нужно'));
                 else body.append(hint('Нажми «Поехать», чтобы подработать здесь за '+coin(PropertyBook.helperPay)+' без покупки.'));
             }
+            const lock=book.cityLock(id);
+            if(lock){body.append(el('div','prop-facts',art('market'),el('div','',lock)));return;}
             purchase('buy',s.price,'Купить',()=>change('buy',null,'Куплено! '+(s.rent?'Теперь можно сдавать в аренду.':'Возьми заказ или найми помощника.')));
             return;
         }
@@ -420,6 +422,10 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
     function drawImprove(s,p){
         title.textContent='Улучшения';
         const plus=(over)=>daily?' · за день +'+coin(dayCap(s,{...p,...over})-dayCap(s,p)):'';
+        if(daily&&p.stars<1){
+            body.append(row('contracts','medal','Сначала сдай первый проект','Тогда откроются комнаты, оборудование и грузовичок','›',()=>go('contracts')));
+            return;
+        }
         body.append(hint('Оборудование · '+p.gear+' из '+gearMax));
         for(const [pic,name] of s.gear.slice(0,p.gear))
             body.append(el('div','prop-owned',art(pic),el('span','',name,el('small','','✓ Установлено'))));
