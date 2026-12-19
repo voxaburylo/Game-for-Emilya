@@ -124,7 +124,8 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     const mask=model=>masks[model]??=(()=>{const t=texLoader.load('city/cars/'+model+'-paint.webp');t.flipY=false;return t;})();
     const bodyNames=['Hybrid','Hatchback','SUV_Body','kuzov','RaptorM_CarPaint_Max1','CarPaint1'],wheelNames=['Wheels3','SUV_Wheels','disk','RaptorM_Rim_Main_Max_002'];
     let open=false,current=null,tab='fix',working=0,ui=null,dash=null;
-    const record=c=>c.farm?((earth.family.farm??={})[c.farm]??={}):earth.family.cars?.[c.key];
+    // Чужая машина по сети (net-cars.js) приносит свой тюнинг в c.netTune.
+    const record=c=>c.netTune||(c.farm?((earth.family.farm??={})[c.farm]??={}):earth.family.cars?.[c.key]);
 
     // ---------- вид машины ----------
     function tuneShader(mat,{mask:m,ref,rim}){

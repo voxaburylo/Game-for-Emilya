@@ -89,7 +89,7 @@ The tractor (`tractor.glb`) is "David Brown 25D tractor" by Lassi Kaukonen (a ph
 
 # Fishing mini-game (`walk/fishing/`, `fishing-*.js`)
 
-All Sketchfab models below are [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/); they were re-oriented, simplified and packed as compact GLBs with WebP textures. The backpack icons `models/catch-{carp,bream,pike,zander}.webp` are renders of these fish.
+All Sketchfab models below are [CC BY 4.0](http://creativecommons.org/licenses/by/4.0/) unless noted; they were re-oriented, simplified and packed as compact GLBs with WebP textures. The backpack icons `models/catch-*.webp` are renders of these models.
 
 - `fish-trout.glb`: "Rainbow Trout - Redband" by eb78 (E.A.Cornell). [Source](https://sketchfab.com/3d-models/rainbow-trout-redband-442ab10476d0486e8eb689941bc4ad6e)
 - `fish-carp.glb`: "Carp Fish" by huykhoi2407. [Source](https://sketchfab.com/3d-models/carp-fish-ef0c406d4ca84242a0464abecb7d7037)
@@ -97,6 +97,8 @@ All Sketchfab models below are [CC BY 4.0](http://creativecommons.org/licenses/b
 - `fish-pike.glb`: "Northern Pike (Esox lucius)" by fdehell. [Source](https://sketchfab.com/3d-models/northern-pike-esox-lucius-925bde79283242cf98b93d281259aa20)
 - `fish-zander.glb`: "Zander (Sander lucioperca)" by fdehell. [Source](https://sketchfab.com/3d-models/zander-sander-lucioperca-156dd9edfeda42649a394b65f710211d)
 - `fish-catfish.glb`: "Wels catfish" by faerbogdan99. [Source](https://sketchfab.com/3d-models/wels-catfish-4669484ccda94289b19efbcd275d4646)
+- `fish-sturgeon.glb`: "Lake Sturgeon - Acipenser fulvascens" by MTSUichthyology. [Source](https://sketchfab.com/3d-models/lake-sturgeon-acipenser-fulvascens-b868f974a1a54395a0aa0d9b33933fb7)
+- `fish-crocodile.glb`: "Nile Crocodile" by CGreature, Sketchfab Standard license (use in derivative works allowed). [Source](https://sketchfab.com/3d-models/nile-crocodile-1e1cfb36c2ba40139dac690fd8151083)
 - `rod.glb`: "Fishing Rod, Rigged and Animated" by Ergin ERYILDIR. [Source](https://sketchfab.com/3d-models/fishing-rod-rigged-and-animated-78991bf44cf54acb8660bef317d72c7a)
 - `float.glb`: "bobber, Fishing float" by usp05. [Source](https://sketchfab.com/3d-models/bobber-fishing-float-1228159338c74666aabdc0acd54f8ab6)
 - `lure.glb`: "Fishing lure Chubby 38 #3" by Zverev Kirill. [Source](https://sketchfab.com/3d-models/fishing-lure-chubby-38-3-209706089c414a73b4c2907f2d34024d)
@@ -153,3 +155,5 @@ Garage furniture (17.12.2026, `walk/furniture/<id>/`, thumbnails in `walk/furnit
 - Мелочи на улицах (18.12.2026): `city/ua/manhole.glb`, `city/ua/utilitybox.glb`, `city/ua/utilitybox2.glb` — Poly Haven `water_manhole_cover`, `utility_box_01`, `utility_box_02` (CC0), simplified, textures 512 px in KTX2 — https://polyhaven.com/a/<имя>.
 
 The extra forest-floor and meadow props in `nature-props.glb` (placed by `nature-props.js`) are Poly Haven models, each reduced to a single simplified mesh with 256–512 px KTX2 textures: `rock_moss_set_01` (rock03, rock06), `rock_moss_set_02` (rock08, rock12), `tree_stump_01`, `tree_stump_02`, `dead_tree_trunk`, `dry_branches_medium_01`, `fern_02`, `nettle_plant`, `periwinkle_plant`, `dandelion_01`, `celandine_01` and `weed_plant_02`. Build script: `voxel-field/tools/nature-props.mjs`. [Poly Haven models, CC0 licence](https://polyhaven.com/models)
+
+Other players' cars and live races (`net-cars.js`, `race-net.js`) are smoothed with @geckos.io/snapshot-interpolation 1.1.1 (`vendor/snapshot-interpolation.min.js`, the package's own browser bundle). [snapshot-interpolation on GitHub](https://github.com/geckosio/snapshot-interpolation) · [BSD 3-Clause licence](../vendor/snapshot-interpolation-LICENSE.txt)

@@ -33,3 +33,17 @@ test('Ошибка подготовки не теряет модель',async()=
     await new Promise(r=>setImmediate(r));
     assert.equal(got,true);
 });
+
+test('Вещь готовится и для кадра с мягкими тенями («Ультра»)',async()=>{
+    const {ctx}=load();
+    const targets=[];let current=null;
+    const renderer={
+        getRenderTarget:()=>current,setRenderTarget:t=>{current=t;},
+        compile(){targets.push(current);return new Set();},
+        properties:{get:()=>({})},getContext:()=>({isContextLost:()=>false}),initTexture(){}
+    };
+    const soft={isRenderTarget:true};
+    ctx.prepareObject.targets=()=>[soft];
+    await ctx.prepareObject(renderer,{},{},{traverse(){}});
+    assert.deepEqual(targets,[null,soft]);assert.equal(current,null);
+});

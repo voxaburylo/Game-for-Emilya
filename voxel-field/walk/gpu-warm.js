@@ -34,15 +34,66 @@ if(typeof THREE!=='undefined'&&THREE.GLTFLoader&&!THREE.GLTFLoader.prototype.par
     THREE.GLTFLoader.prototype.parse.__noLights=true;
 }
 
+// «Пачки» одинаковых вещей (InstancedMesh: фонари, урны, трава, мусор) часто пустые:
+// count 0, когда рядом таких нет. three.js всё равно отправляет видеокарте команду
+// рисования с настройкой программы и всех её параметров. Дома таких пустых пачек
+// ~25 из ~135 команд на кадр. Здесь каждая пачка запоминается при создании, а на
+// время кадра пустые прячутся (и сразу возвращаются после) — картинка та же.
+const emptyInstances=(function(){
+    if(typeof THREE==='undefined'||!THREE.InstancedMesh||THREE.InstancedMesh.__tracked)return null;
+    const all=new Set(),Base=THREE.InstancedMesh;
+    class Tracked extends Base{
+        constructor(...a){super(...a);this.userData.__orphan=0;all.add(this);}
+        dispose(){all.delete(this);return super.dispose();}
+    }
+    Tracked.__tracked=true;THREE.InstancedMesh=Tracked;
+    const hidden=[];
+    return {
+        all,
+        watch(scene){
+            const before=scene.onBeforeRender,after=scene.onAfterRender;
+            scene.onBeforeRender=function(...a){
+                before.apply(this,a);
+                for(const m of all){
+                    // Снятые со сцены забываем (иначе память копится); вернувшиеся просто рисуются как раньше.
+                    if(!m.parent){if(++m.userData.__orphan>600)all.delete(m);continue;}
+                    m.userData.__orphan=0;
+                    if(m.count===0&&m.visible){m.visible=false;hidden.push(m);}
+                }
+            };
+            scene.onAfterRender=function(...a){
+                for(const m of hidden)m.visible=true;hidden.length=0;
+                after.apply(this,a);
+            };
+        },
+    };
+})();
+
 // Build the programs of one new thing (a townsperson who just loaded) before it is
 // shown. With parallel building the game keeps running meanwhile; otherwise the
 // work at least happens outside the frame that would show the new thing.
 // r160's own compileAsync can throw from its timer if a material is disposed, so
 // poll here with a guard and a time limit. Always resolves.
+// Кадр «Ультра» с мягкими тенями рисуется в отдельную картинку, а не прямо на экран,
+// и программы для него другие. walk.js задаёт prepareObject.targets: тогда вещь
+// готовится для обоих видов кадра (на планшете мягкие тени могут выключиться сами).
+function compileFor(renderer,scene,camera,object){
+    const pending=renderer.compile(object,camera,scene);
+    const extra=typeof prepareObject.targets==='function'?prepareObject.targets()||[]:[];
+    if(!extra.length||!renderer.setRenderTarget)return pending;
+    const before=renderer.getRenderTarget();
+    try{
+        for(const t of extra){
+            renderer.setRenderTarget(t);
+            for(const m of renderer.compile(object,camera,scene))pending.add(m);
+        }
+    }finally{renderer.setRenderTarget(before);}
+    return pending;
+}
 function prepareObject(renderer,scene,camera,object,timeoutMs=4000){
     return new Promise(resolve=>{
         let pending;
-        try{pending=renderer.compile(object,camera,scene);}catch{resolve();return;}
+        try{pending=compileFor(renderer,scene,camera,object);}catch{resolve();return;}
         // Картинки новой вещи копируются в видеокарту по одной за раз между
         // кадрами, пока собираются программы, а не все сразу в первом кадре.
         const pictures=[],seen=new Set();
@@ -128,7 +179,7 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
             // live programs and stop scheduling work once the budget expires.
             if(THREE.REVISION==='160'&&renderer.compile&&renderer.properties){
                 const end=performance.now()+timeoutMs;
-                const pending=renderer.compile(scene,camera);
+                const pending=compileFor(renderer,scene,camera,scene);
                 while(pending.size&&performance.now()<end&&!renderer.getContext().isContextLost()){
                     for(const mat of pending){
                         const program=renderer.properties.get(mat)?.currentProgram;

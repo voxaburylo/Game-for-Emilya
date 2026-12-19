@@ -45,12 +45,14 @@ test('До первой еды появляются разные просьбы,
     assert.equal(earth.family.mealTime.resident,0);
     assert.equal(m.state.counts.ate,undefined);
     advance(850);
-    for(const line of ['Пора бы поспать…','Хочу есть!','Мне нужно в туалет!','Хочу в душ!']){
+    for(const line of ['Пора бы поспать…','Хочу есть!','Мне нужно в туалет!']){
         assert.ok(lines.includes(line),line);
     }
+    // Долго терпел — случилась «авария», и теперь просит помыться.
+    assert.ok(lines.includes('Ой… Надо помыться!'));
     assert.ok(lines.length<=32,'Не повторять каждую просьбу на каждом такте');
     assert.equal(m.needs.satiety,0);
-    assert.ok(m.needs.clean<=30&&m.needs.toilet<=10);
+    assert.ok(m.needs.clean<=30&&m.hygiene.soiled);
 });
 
 test('Еда из урожая насыщает, неудачная запись не списывает продукт и голод',()=>{

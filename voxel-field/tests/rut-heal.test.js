@@ -14,16 +14,29 @@ function spot(){
     }
     throw new Error('нет места для колеи');
 }
-test('Колея мелеет по 2 мм и совсем исчезает, а земля возвращается',()=>{
+test('Колея за краем долины исчезает ровно за одни игровые сутки',()=>{
     const {x,z}=spot();
     const deep=ruts.rutAt(x,z);
     assert.ok(deep>0);
+    const t0=1000;
+    assert.equal(ruts.heal(t0),false,'в первый раз только запоминаем время');
     const v=ruts.version;
-    assert.equal(ruts.heal(.002),true);
+    assert.equal(ruts.heal(t0+720),true);
     assert.ok(ruts.version>v,'земля должна перерисоваться');
-    assert.ok(Math.abs(ruts.rutAt(x,z)-(deep-.002))<1e-9);
-    for(let i=0;i<200&&ruts.rutAt(x,z)>0;i++)ruts.heal(.002);
+    assert.ok(Math.abs(ruts.rutAt(x,z)-deep/2)<1e-6,'через полсуток — половина глубины');
+    ruts.heal(t0+1440);
     assert.equal(ruts.rutAt(x,z),0);
     assert.equal(ruts.pack().length,0,'заросшие следы не хранятся');
-    assert.equal(ruts.heal(.002),false,'нечего затягивать — ничего не пересчитываем');
+    assert.equal(ruts.heal(t0+1500),false,'нечего затягивать — ничего не пересчитываем');
+});
+test('Время следа сохраняется: после загрузки колея не начинает зарастать заново',()=>{
+    const {x,z}=spot();
+    const deep=ruts.rutAt(x,z);
+    ruts.heal(5000);ruts.heal(5000+360);
+    const saved=ruts.pack();
+    assert.ok(saved.some(r=>r.length===4),'в сохранении есть время');
+    ruts.restore(saved,[]);
+    ruts.heal(5000+1440);
+    assert.equal(ruts.rutAt(x,z),0,'через сутки после следа его нет и после загрузки');
+    assert.ok(deep>0);
 });
