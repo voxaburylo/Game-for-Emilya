@@ -738,6 +738,10 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     function restore(item){placed.push(item);root.add(item.obj);if(item.wall)openWall(item);}
     function openWall(item){for(const k of item.wall)wallOpenings.set(k,furnitureOpenings[item.id]);cottage.refreshWalls?.();}
     function closeWall(item){if(!item.wall)return;for(const k of item.wall)wallOpenings.delete(k);cottage.refreshWalls?.();}
+    // Мебель в чужом доме не трогаем: поставить, переставить и убрать можно только на своём участке
+    // (homestead.js / land.js). В гостях можно сидеть, спать и пользоваться вещами (object-acts.js).
+    const mineAt=item=>!globalThis.landOwns||globalThis.landOwns(Math.round(item.x),Math.round(item.z));
+    const foreign='🔒 Это чужой дом. Здесь можно гостить, но вещи переставляет хозяин.';
     function place(){
         if(!ghost?.obj)return;
         if(stepMaterials[ghost.id]){
@@ -745,6 +749,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
             refreshGhost();
         }
         if(!ghost.valid||hiddenByLevel(ghost))return;
+        if(!mineAt(ghost)){message(foreign);return;}
         if(!ghost.wall&&kindOf(ghost.id)!=='steps'&&!clearsWalls(ghost)){
             ghost.valid=false;refreshGhost();message('Здесь стена. Выбери другое место.');return;
         }
@@ -848,9 +853,10 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         const {item,was}=dragging;dragging=null;grid.visible=false;
         if(item===ghost)return;
         holePreview([]);markPlaced(null);
-        if(!item.valid||hiddenByLevel(item)){
+        if(!item.valid||hiddenByLevel(item)||!mineAt(item)){
+            const away=item.valid&&!hiddenByLevel(item);
             Object.assign(item,was);pose(item);
-            message('Сюда не помещается. Предмет вернулся на место.');
+            message(away?foreign:'Сюда не помещается. Предмет вернулся на место.');
         }else message('');
         if(item.wall)openWall(item);
         save();
@@ -873,6 +879,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         if(hit&&(!groundHit||hit.distance<=ray.ray.origin.distanceTo(groundHit)+.05)){
             let o=hit.object;while(o.parent&&o.parent!==root)o=o.parent;
             const item=placed.find(p=>p.obj===o);
+            if(item&&!mineAt(item)){if(editing)message(foreign);return false;}
             if(item){selected=item;editing=true;shelf.hidden=true;showBar('selected',catalog.find(c=>c.id===item.id)?.name||item.id);return true;}
         }
         if(editing&&selected){selected=null;showBar('none','Выбери предмет');btn('rotate').hidden=true;return true;}

@@ -6,10 +6,29 @@
 //    are doing about eight times a second; the others draw that resident walking there;
 //  - the house (foundations, walls, floors, wallpaper) and the furniture are one shared
 //    copy kept in the room's row; whoever changes it saves the row and tells the others,
-//    who load it. The last change wins.
+//    who load it. Each owner is in charge of their own plots: a save takes their own
+//    plots from the device and everyone else's from the row (mergeHouseByOwner).
 // Coins, crops, the bag and tools stay each player's own.
 const NET_URL='https://wvbqkedzsijveyhuldqp.supabase.co';
 const NET_KEY='sb_publishable_6G_lLbkUOuX2kiDDNb3mtg_4_0bcFxn';
+
+// Общий дом комнаты собирается по хозяевам участков: своё (owner(o)==='mine') берётся
+// с устройства, чужое — из базы, ничьё (вне участков) — из базы плюс новое с устройства.
+const houseEntryKey={landscape:b=>b.x+','+b.z,walls:w=>w.x+','+w.z+','+w.axis,furniture:i=>[i?.id,i?.x,i?.z,i?.rot].join('|'),orchard:t=>t.x+','+t.z};
+function mergeHouseByOwner(server,local,owner){
+    const out={};
+    for(const part of ['landscape','walls','furniture','orchard']){
+        const key=houseEntryKey[part],map=new Map();
+        for(const o of server?.[part]||[])if(o&&owner(o)!=='mine')map.set(key(o),o);
+        for(const o of local?.[part]||[]){
+            if(!o)continue;
+            const w=owner(o);
+            if(w==='mine'||(!w&&!map.has(key(o))))map.set(key(o),o);
+        }
+        out[part]=[...map.values()];
+    }
+    return out;
+}
 
 function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,names,look,ride}){
     const params=new URLSearchParams(location.search);
@@ -182,13 +201,50 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             }else{synced=snapshot();await push();}
             return;
         }
-        if(data?.data){await apply(data.data);if(earth.dropStarterGarden?.()){earth.touch();await push();}}
+        if(data?.data){
+            // Своё, ещё не отправленное, не затираем чужим сохранением.
+            const dirty=synced!==null&&snapshot()!==synced&&H()?.lots;
+            await apply(dirty?byOwner(data.data,JSON.parse(snapshot())):data.data);
+            if(dirty)synced='';   // своё ещё нужно отправить: таймер ниже это сделает
+            if(earth.dropStarterGarden?.()){earth.touch();await push();}
+        }
         else{synced=snapshot();await push();}
     }
-    async function push(){
-        const body=snapshot();synced=body;
-        const {error}=await client.from('world_state').upsert({id:room,data:JSON.parse(body),author:id,updated_at:new Date().toISOString()});
-        if(!error)channel.send({type:'broadcast',event:'house',payload:{id}});
+    // Каждый хозяин отвечает за свои участки (homestead.js). Раньше игра отправляла весь
+    // общий дом целиком, и если двое строили одновременно, последний стирал постройку первого.
+    // Теперь при сохранении берём из базы всё чужое, а своё — с устройства; после записи
+    // проверяем, что своё дошло (если кто-то записал в ту же секунду, отправляем ещё раз).
+    const H=()=>globalThis.Homestead;
+    function myLot(x,z){
+        const h=H();if(!h?.lots)return false;
+        const l=h.lots.find(l=>x>=l.x0-.5&&x<=l.x1+.5&&z>=l.z0-.5&&z<=l.z1+.5);
+        return l?h.mine.has(l.id)?'mine':'other':false;
+    }
+    function where(o){
+        const x=Math.round(o?.x??NaN),z=Math.round(o?.z??NaN),a=myLot(x,z);
+        // Стена — край между двумя клетками: своя, если хоть одна из клеток своя.
+        if(a!=='mine'&&(o?.axis==='x'||o?.axis==='z')){const b=o.axis==='x'?myLot(x,z-1):myLot(x-1,z);if(b==='mine')return b;return a||b;}
+        return a;
+    }
+    const byOwner=(server,local)=>mergeHouseByOwner(server,local,where);
+    const entryKey=houseEntryKey;
+    const mineOnly=d=>JSON.stringify(['landscape','walls','furniture','orchard'].map(p=>(d?.[p]||[]).filter(o=>where(o)==='mine').map(entryKey[p]).sort()));
+    async function push(again=0){
+        const local=JSON.parse(snapshot());
+        let data=local;
+        if(H()?.lots){
+            const {data:row,error}=await client.from('world_state').select('data').eq('id',room).maybeSingle();
+            if(error)return;
+            if(row?.data)data=byOwner(row.data,local);
+        }
+        const {error}=await client.from('world_state').upsert({id:room,data,author:id,updated_at:new Date().toISOString()});
+        if(error)return;
+        if(JSON.stringify(data)!==JSON.stringify(local))await apply(data);else synced=snapshot();
+        channel.send({type:'broadcast',event:'house',payload:{id}});
+        if(H()?.lots&&again<2)setTimeout(async()=>{
+            const {data:row}=await client.from('world_state').select('data').eq('id',room).maybeSingle();
+            if(row?.data&&mineOnly(row.data)!==mineOnly(JSON.parse(snapshot())))push(again+1).catch(()=>{});
+        },900+Math.random()*900);
     }
     // look for local building changes a few times a second, save them shortly after the last one
     setInterval(()=>{
