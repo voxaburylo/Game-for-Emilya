@@ -18,52 +18,127 @@
         -1.181181374931839e-7,
         -1.053105354309082
       ],
-      "bufferView": 0,
-      "byteOffset": 0
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 0
     },
     {
       "type": "VEC3",
       "componentType": 5126,
       "count": 17068,
-      "bufferView": 0,
-      "byteOffset": 12
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 1
     },
     {
       "type": "VEC2",
       "componentType": 5126,
       "count": 17068,
-      "bufferView": 0,
-      "byteOffset": 24
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 2
     },
     {
       "type": "VEC4",
       "componentType": 5121,
       "count": 17068,
       "normalized": true,
-      "bufferView": 0,
-      "byteOffset": 32
+      "byteOffset": 0,
+      "bufferView": 3
     },
     {
       "type": "SCALAR",
       "componentType": 5123,
       "count": 56235,
-      "bufferView": 1,
-      "byteOffset": 0
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 4
     }
   ],
   "bufferViews": [
     {
-      "buffer": 0,
+      "buffer": 1,
       "byteOffset": 0,
-      "byteLength": 614448,
-      "byteStride": 36,
-      "target": 34962
+      "byteLength": 204816,
+      "target": 34962,
+      "byteStride": 12,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 0,
+          "byteLength": 101825,
+          "mode": "ATTRIBUTES",
+          "byteStride": 12,
+          "count": 17068
+        }
+      }
     },
     {
-      "buffer": 0,
+      "buffer": 1,
+      "byteOffset": 204816,
+      "byteLength": 204816,
+      "target": 34962,
+      "byteStride": 12,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 101828,
+          "byteLength": 189064,
+          "mode": "ATTRIBUTES",
+          "byteStride": 12,
+          "count": 17068
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 409632,
+      "byteLength": 136544,
+      "target": 34962,
+      "byteStride": 8,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 290892,
+          "byteLength": 107395,
+          "mode": "ATTRIBUTES",
+          "byteStride": 8,
+          "count": 17068
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 546176,
+      "byteLength": 68272,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 398288,
+          "byteLength": 47721,
+          "mode": "ATTRIBUTES",
+          "byteStride": 4,
+          "count": 17068
+        }
+      }
+    },
+    {
+      "buffer": 1,
       "byteOffset": 614448,
-      "byteLength": 112472,
-      "target": 34963
+      "byteLength": 112470,
+      "target": 34963,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 446012,
+          "byteLength": 90051,
+          "mode": "TRIANGLES",
+          "byteStride": 2,
+          "count": 56235
+        }
+      }
     }
   ],
   "samplers": [
@@ -108,7 +183,15 @@
   "buffers": [
     {
       "uri": "GothicBed_01.bin",
-      "byteLength": 726920
+      "byteLength": 536064
+    },
+    {
+      "byteLength": 726920,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "fallback": true
+        }
+      }
     }
   ],
   "materials": [
@@ -160,5 +243,11 @@
       ]
     }
   ],
-  "scene": 0
+  "scene": 0,
+  "extensionsUsed": [
+    "EXT_meshopt_compression"
+  ],
+  "extensionsRequired": [
+    "EXT_meshopt_compression"
+  ]
 }

@@ -1,37 +1,213 @@
 {
   "asset": {
-    "generator": "Khronos glTF Blender I/O v1.6.16",
+    "generator": "glTF-Transform v4.5.1",
     "version": "2.0"
   },
-  "scene": 0,
-  "scenes": [
+  "accessors": [
     {
-      "name": "Scene",
-      "nodes": [
-        0
-      ]
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1976,
+      "max": [
+        0.29999998211860657,
+        0.4568334221839905,
+        0.21244415640830994
+      ],
+      "min": [
+        -0.29999998211860657,
+        -0.000015506739146076143,
+        -0.25836652517318726
+      ],
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 0
+    },
+    {
+      "type": "VEC3",
+      "componentType": 5126,
+      "count": 1976,
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 1
+    },
+    {
+      "type": "VEC2",
+      "componentType": 5126,
+      "count": 1976,
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 2
+    },
+    {
+      "type": "VEC4",
+      "componentType": 5123,
+      "count": 1976,
+      "normalized": true,
+      "byteOffset": 0,
+      "bufferView": 3
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 5754,
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 4
     }
   ],
-  "nodes": [
+  "bufferViews": [
     {
-      "mesh": 0,
-      "name": "Television_01"
+      "buffer": 1,
+      "byteOffset": 0,
+      "byteLength": 23712,
+      "target": 34962,
+      "byteStride": 12,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 0,
+          "byteLength": 11781,
+          "mode": "ATTRIBUTES",
+          "byteStride": 12,
+          "count": 1976
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 23712,
+      "byteLength": 23712,
+      "target": 34962,
+      "byteStride": 12,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 11784,
+          "byteLength": 20277,
+          "mode": "ATTRIBUTES",
+          "byteStride": 12,
+          "count": 1976
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 47424,
+      "byteLength": 15808,
+      "target": 34962,
+      "byteStride": 8,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 32064,
+          "byteLength": 12149,
+          "mode": "ATTRIBUTES",
+          "byteStride": 8,
+          "count": 1976
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 63232,
+      "byteLength": 15808,
+      "target": 34962,
+      "byteStride": 8,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 44216,
+          "byteLength": 281,
+          "mode": "ATTRIBUTES",
+          "byteStride": 8,
+          "count": 1976
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 79040,
+      "byteLength": 11508,
+      "target": 34963,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 44500,
+          "byteLength": 5848,
+          "mode": "TRIANGLES",
+          "byteStride": 2,
+          "count": 5754
+        }
+      }
+    }
+  ],
+  "samplers": [
+    {
+      "magFilter": 9729,
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "Television_01_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/Television_01_nor_gl_1k.jpg"
+    },
+    {
+      "name": "Television_01_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/Television_01_diff_1k.jpg"
+    },
+    {
+      "name": "Television_01_metallic-Television_01_roughness",
+      "mimeType": "image/jpeg",
+      "uri": "textures/Television_01_arm_1k.jpg"
+    }
+  ],
+  "buffers": [
+    {
+      "uri": "Television_01.bin",
+      "byteLength": 50348
+    },
+    {
+      "byteLength": 90548,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "fallback": true
+        }
+      }
     }
   ],
   "materials": [
     {
-      "doubleSided": true,
       "name": "Television_01",
-      "normalTexture": {
-        "index": 0
-      },
+      "doubleSided": true,
       "pbrMetallicRoughness": {
         "baseColorTexture": {
-          "index": 1
+          "index": 0
         },
         "metallicRoughnessTexture": {
           "index": 2
         }
+      },
+      "normalTexture": {
+        "index": 1
       }
     }
   ],
@@ -46,123 +222,32 @@
             "TEXCOORD_0": 2,
             "COLOR_0": 3
           },
-          "indices": 4,
-          "material": 0
+          "mode": 4,
+          "material": 0,
+          "indices": 4
         }
       ]
     }
   ],
-  "textures": [
+  "nodes": [
     {
-      "sampler": 0,
-      "source": 0
-    },
-    {
-      "sampler": 0,
-      "source": 1
-    },
-    {
-      "sampler": 0,
-      "source": 2
+      "name": "Television_01",
+      "mesh": 0
     }
   ],
-  "images": [
+  "scenes": [
     {
-      "mimeType": "image/jpeg",
-      "name": "Television_01_nor_gl",
-      "uri": "textures/Television_01_nor_gl_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "Television_01_diff",
-      "uri": "textures/Television_01_diff_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "Television_01_metallic-Television_01_roughness",
-      "uri": "textures/Television_01_arm_1k.jpg"
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
     }
   ],
-  "accessors": [
-    {
-      "bufferView": 0,
-      "componentType": 5126,
-      "count": 1976,
-      "max": [
-        0.29999998211860657,
-        0.4568334221839905,
-        0.21244415640830994
-      ],
-      "min": [
-        -0.29999998211860657,
-        -0.000015506739146076143,
-        -0.25836652517318726
-      ],
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 1,
-      "componentType": 5126,
-      "count": 1976,
-      "type": "VEC3"
-    },
-    {
-      "bufferView": 2,
-      "componentType": 5126,
-      "count": 1976,
-      "type": "VEC2"
-    },
-    {
-      "bufferView": 3,
-      "componentType": 5123,
-      "count": 1976,
-      "normalized": true,
-      "type": "VEC4"
-    },
-    {
-      "bufferView": 4,
-      "componentType": 5123,
-      "count": 5754,
-      "type": "SCALAR"
-    }
+  "scene": 0,
+  "extensionsUsed": [
+    "EXT_meshopt_compression"
   ],
-  "bufferViews": [
-    {
-      "buffer": 0,
-      "byteLength": 23712,
-      "byteOffset": 0
-    },
-    {
-      "buffer": 0,
-      "byteLength": 23712,
-      "byteOffset": 23712
-    },
-    {
-      "buffer": 0,
-      "byteLength": 15808,
-      "byteOffset": 47424
-    },
-    {
-      "buffer": 0,
-      "byteLength": 15808,
-      "byteOffset": 63232
-    },
-    {
-      "buffer": 0,
-      "byteLength": 11508,
-      "byteOffset": 79040
-    }
-  ],
-  "samplers": [
-    {
-      "magFilter": 9729,
-      "minFilter": 9987
-    }
-  ],
-  "buffers": [
-    {
-      "byteLength": 90548,
-      "uri": "Television_01.bin"
-    }
+  "extensionsRequired": [
+    "EXT_meshopt_compression"
   ]
 }
