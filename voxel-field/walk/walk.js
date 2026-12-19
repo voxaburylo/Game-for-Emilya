@@ -123,7 +123,7 @@ function bindWalkKeys(keys,onMove,onInterrupt,blocked=()=>false){
         if(e.repeat||e.defaultPrevented||e.ctrlKey||e.metaKey||e.altKey||e.isComposing||typingInControl(e)||blocked(e))return;
         const movement=directions.has(e.code);
         if(!movement&&e.code!=='ShiftLeft'&&e.code!=='ShiftRight')return;
-        if(globalThis.FishingGame?.open_||document.querySelector('dialog[open]'))return;
+        if((globalThis.FishingGame?.open_||globalThis.GardenGame?.open_)||document.querySelector('dialog[open]'))return;
         if(movement&&!keys.has(e.code))onMove();
         keys.add(e.code);
     });
@@ -592,7 +592,7 @@ async function mapWalk(world,earth,poses) {
         const touching=sceneTouched();
         scale+=((fishing.cast?fishScale:mapScale)-scale)*(-Math.expm1(-dt*8));
         const steering=followCamera.heading(mapAngle),c=Math.cos(steering),s=Math.sin(steering);
-        if(input.active&&(garden.building||globalThis.FishingGame?.open_||walkPanelOpen()))input.release();
+        if(input.active&&(garden.building||(globalThis.FishingGame?.open_||globalThis.GardenGame?.open_)||walkPanelOpen()))input.release();
         const {right,forward}=input;
         let a=garden.building?0:c*right-s*forward,b=garden.building?0:s*right+c*forward,remaining=null;
         if(target){
@@ -1941,7 +1941,7 @@ ${bedLight('terrainPoint.y')}
     function updateWallView(dt){
         const building=globalThis.roofAway||!document.querySelector('#landscape-menu').hidden||document.querySelector('#build-bar')?.hidden===false||panelOpen();
         const p=building&&freeCam?camFocus:resident.position;
-        const disabled=!!(tractor.driving||ride.riding||globalThis.FishingGame?.open_);
+        const disabled=!!(tractor.driving||ride.riding||(globalThis.FishingGame?.open_||globalThis.GardenGame?.open_));
         let level=building?levels.update(p,true,disabled,resident.position):levels.play(p,dt,disabled);
         const home=level?.home;
         const hasRoof=!!(building&&home&&roofs.hasFor(home));
@@ -2547,7 +2547,7 @@ ${bedLight('terrainPoint.y')}
     window.addEventListener('keydown',e=>{
         if(e.code!=='Space'||e.repeat||!camPanel.hidden||typing(e)||e.ctrlKey||e.metaKey||e.altKey)return;
         if(e.target!==document.body&&!e.target?.closest?.('#scene'))return;
-        if(globalThis.FishingGame?.open_||document.querySelector('dialog[open]')||walkPanelOpen()||tractor.driving||ride.riding)return;
+        if((globalThis.FishingGame?.open_||globalThis.GardenGame?.open_)||document.querySelector('dialog[open]')||walkPanelOpen()||tractor.driving||ride.riding)return;
         e.preventDefault();wantJump();
     });
     const fatigue=createFatigueRest(person);
@@ -2565,7 +2565,7 @@ ${bedLight('terrainPoint.y')}
         autos.update(dt);
         garageDoors.update(dt,resident.position,tractor,tractor.driving||autos.active);
         if(typeof AnimLayers!=='undefined')AnimLayers.environment(graphics.mode,resident.position,fieldWind);
-        const inFish=!!globalThis.FishingGame?.open_;
+        const inFish=!!(globalThis.FishingGame?.open_||globalThis.GardenGame?.open_);
         const nextMode=inFish?'fishing':garden.building||freeCam?'build':tractor.driving?'tractor':ride.riding||'walk';
         if(nextMode!==inputMode){
             if(input.active||keys.size||look)stopInput();

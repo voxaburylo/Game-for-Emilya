@@ -3,8 +3,9 @@
    Подключён ПОСЛЕ theme.css. Картинки в ui/icons/ — снимки из самой игры
    (кусок 3D-карты районов, дом из города, жители, зеркало из мебели).
    ========================================================================== */
-:is([data-art="kid-map"],[data-art="kid-home"],[data-art="kid-friends"],[data-art="kid-look"],[data-art="kid-heroes"]){--grid:contain;--col:50%;--row:50%}
+:is([data-art="kid-garden"],[data-art="kid-map"],[data-art="kid-home"],[data-art="kid-friends"],[data-art="kid-look"],[data-art="kid-heroes"]){--grid:contain;--col:50%;--row:50%}
 [data-art="kid-map"]{--sheet:url(icons/map.webp)}
+[data-art="kid-garden"]{--sheet:url(icons/garden.webp)}
 [data-art="kid-home"]{--sheet:url(icons/home.webp)}
 [data-art="kid-friends"]{--sheet:url(icons/friends.webp)}
 [data-art="kid-look"]{--sheet:url(icons/look.webp)}

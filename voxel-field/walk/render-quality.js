@@ -217,8 +217,8 @@ function sceneResolution(renderer,host,mobile,mode){
 // During the fishing zoom the world is still visible. Its resolution should
 // ignore both the resource loading and the frames of the other scene.
 function worldOverlay(){
-    if(globalThis.FishingGame?.active||document.querySelector('#district-map[open], #school[open]'))return 'covered';
-    return globalThis.FishingGame?.open_?'loading':null;
+    if((globalThis.FishingGame?.active||globalThis.GardenGame?.active)||document.querySelector('#district-map[open], #school[open]'))return 'covered';
+    return (globalThis.FishingGame?.open_||globalThis.GardenGame?.open_)?'loading':null;
 }
 
 function attachRenderQuality(renderer,host,mobile){
