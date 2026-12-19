@@ -983,16 +983,18 @@ function createResidentGait(actor,physics){
                 const twist=Math.atan2(Math.sin(leg.anchorYaw-angle),Math.cos(leg.anchorYaw-angle));
                 // При старте из поворота загруженная нога остаётся на месте
                 // дольше, пока таз догоняет новое направление первого шага.
-                const hold=leg.launch
-                    ?(1-step(drift,.46,.62))*(1-step(Math.abs(twist),1.65,2.12))
-                    :(1-step(drift,.21,.46))*(1-step(Math.abs(twist),.79,1.14));
-                correction.multiplyScalar(hold);
+                // Разворот корпуса отпускает только угол стопы: она поворачивается
+                // на носке и остаётся на месте. Раньше при развороте стопа за два
+                // кадра проезжала по земле до 0,2 м (скольжение на развороте).
+                const keep=leg.launch?1-step(drift,.46,.62):1-step(drift,.21,.46);
+                const hold=keep*(leg.launch?1-step(Math.abs(twist),1.65,2.12):1-step(Math.abs(twist),.79,1.14));
+                correction.multiplyScalar(keep);
                 leg.twist=twist*hold;
                 heading+=leg.twist;
                 target.add(correction);
                 leg.lastContact.copy(target);
                 leg.contactYaw=heading;
-                if(hold<.01)leg.locked=leg.launch=false;
+                if(keep<.01)leg.locked=leg.launch=false;
             }else{
                 const keep=1-step(swing,0,.52);
                 if(leg.locked){leg.leaving=true;leg.locked=leg.launch=false;}

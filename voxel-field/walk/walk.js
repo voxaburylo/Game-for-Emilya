@@ -113,6 +113,31 @@ function residentMotion(){
     return {update,stop,slide};
 }
 
+// Плавный поворот героя. Раньше угол менялся с постоянной скоростью 9 рад/с:
+// в первый кадр поворота и в последний всё тело «щёлкало» (скорость 0 → 9 → 0
+// за один кадр). Теперь скорость поворота разгоняется и гаснет, как у
+// критически задемпфированной пружины, и не перелетает цель.
+function heroTurn(){
+    let rate=0;
+    return {
+        get rate(){return rate;},
+        reset(){rate=0;},
+        // Возвращает новый угол. Предел 9 рад/с прежний, чтобы реакция не замедлилась.
+        step(angle,desired,dt){
+            if(!(dt>0))return angle;
+            let turn=desired-angle;turn=Math.atan2(Math.sin(turn),Math.cos(turn));
+            const want=clamp(turn*14,-9,9);
+            // Разгон не быстрее 160 рад/с² (за 3–4 кадра, а не за один): разворот на 180° начинается мягко, а не щелчком.
+            rate+=clamp((want-rate)*(1-Math.exp(-dt*56)),-160*dt,160*dt);
+            let move=rate*dt;
+            if(move*turn<=0&&Math.abs(turn)<.02)move=0;
+            if(Math.abs(move)>Math.abs(turn)&&move*turn>0){move=turn;rate=0;}
+            return angle+move;
+        },
+        // Стоим на месте: скорость поворота гаснет, а не обрывается.
+        settle(dt){rate*=Math.exp(-dt*20);if(Math.abs(rate)<.01)rate=0;}
+    };
+}
 function typingInControl(e){
     return e.target?.isContentEditable||e.target?.closest?.('input,textarea,select,dialog[open]');
 }
@@ -1698,7 +1723,7 @@ ${bedLight('terrainPoint.y')}
     let viewBlend=0,fishHeading=0,fishReach=0,followDistance=11.5,focusHeight=null;
     const cameraPrefs=bindCameraSettings(),followCamera=chaseCamera(cameraPrefs),clearBank=quarryCamera(ground);
     const keys=new Set(), ray=new THREE.Raycaster();
-    const motionState=residentMotion();
+    const motionState=residentMotion(),heroYaw=heroTurn();
     const fishing=fishingTrip(world,earth,()=>resident.position,p=>{
         target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();hint.hidden=true;
     },person.react,()=>garden.showPage('tools'));
@@ -2654,6 +2679,7 @@ ${bedLight('terrainPoint.y')}
         const movement=motionState.update(dx,dz,remaining,riverLevel-floor(p.x,p.z),dt,manualRide&&!body.falling?
             (x,z)=>floor(p.x+.5*x,p.z+.5*z)-floor(p.x-.5*x,p.z-.5*z):null);
         const oldX=p.x,oldZ=p.z,speed=movement.speed;
+        if(!(speed>.01&&!body.climbing))heroYaw.settle(dt);
         if(!ride.riding&&!tractor.driving&&(speed>.01||stepStyle.softness)){
             const surface=ground(p.x,p.z);
             sampleWalkingSurface(stepStyle,earth,p,surface,surface>riverLevel?sandMargin(p.x,p.z,surface):1,globalThis.Mood?.energy);
@@ -2708,9 +2734,8 @@ ${bedLight('terrainPoint.y')}
                 treeBump.value.set(bumped[0],bumped[1],elapsed,Math.min(.35,speed*.09));
             if(displacement>.001){
                 const desired=Math.atan2(p.x-oldX,p.z-oldZ)+Math.PI;
-                const turn=desired-resident.rotation.y;
-                resident.rotation.y+=clamp(Math.atan2(Math.sin(turn),Math.cos(turn)),-dt*9,dt*9);
-            }
+                resident.rotation.y=heroYaw.step(resident.rotation.y,desired,dt);
+            }else heroYaw.settle(dt);
         }
         perf?.part(0);
         tractor.update(dt,resident,{forward:driving?f:0,right:driving?h:0,brakeOnly:driving&&gasKey&&brakeKey});

@@ -102,6 +102,17 @@ function animalPassable(height,x,z,nx,nz,reach,limit,nose=reach){
 
 // Высота и вертикальная скорость принадлежат зверю, а не анимации.
 // Пока лапы на земле, небольшой спуск не запускает падение каждый кадр.
+// Поворот зверя разгоняется и гаснет плавно (без щелчка 0 → полная скорость
+// за один кадр) и не перелетает цель. Возвращает приращение угла за кадр.
+function easeYaw(a,delta,max,dt){
+    if(!(dt>0))return 0;
+    const want=Math.max(-max,Math.min(max,delta*8));
+    const change=(want-(a.yawRate||0))*(1-Math.exp(-dt*32)),cap=max*8*dt;
+    a.yawRate=(a.yawRate||0)+Math.max(-cap,Math.min(cap,change));
+    let move=a.yawRate*dt;
+    if(Math.abs(move)>Math.abs(delta)&&move*delta>0){move=delta;a.yawRate=0;}
+    return move;
+}
 function supportAnimal(a,height,yaw,front,side,dt,slopeHeight=height){
     const {x,z}=a,s=Math.sin(yaw),c=Math.cos(yaw);
     const center=height(x,z),d=Math.hypot(x-a.supportX,z-a.supportZ);
@@ -667,7 +678,7 @@ function createWildlife(world,surface){
                 if(d<.14)rest(a);
                 else{
                     const delta=Math.atan2(Math.sin(Math.atan2(dx,dz)-a.yaw),Math.cos(Math.atan2(dx,dz)-a.yaw));
-                    a.yaw+=clamp(delta,-s.turn*dt,s.turn*dt);
+                    a.yaw+=easeYaw(a,delta,s.turn,dt);
                     const grade=a.grade||0;
                     const speed=(a.mood==='run'?s.run:s.walk)/(Math.hypot(1,grade)+.48*Math.max(0,grade));
                     const desired=Math.min(speed,Math.sqrt(4*d))*Math.max(0,Math.cos(delta));
@@ -692,9 +703,9 @@ function createWildlife(world,surface){
                 // и контакта с рукой сохраняем прежнее выравнивание морды.
                 const watch=a.mood==='idle'&&!a.offering&&!a.alert;
                 gaze=watch?clamp(delta,-.23,.23):0;
-                a.yaw+=clamp(delta-gaze,-s.turn*.6*dt,s.turn*.6*dt);
+                a.yaw+=easeYaw(a,delta-gaze,s.turn*.6,dt);
                 if(a.mood==='browse'&&a.intent!=='graze'&&a.intent!=='feeder'&&a.intent!=='raid')a.mood='idle';
-            }
+            }else a.yawRate=0;
             // 14.12.2026: разворот на месте — зверь переступает ногами, а не крутится как на подставке.
             support(a,dt);
             const turned=Math.atan2(Math.sin(a.yaw-(a.lastYaw??a.yaw)),Math.cos(a.yaw-(a.lastYaw??a.yaw)));
