@@ -81,3 +81,16 @@ test('с сухого берега в реку машина не заезжае�
     const m=await make(ground,[],'hatchback',{ok,depth});m.run(8,1);
     assert.ok(m.car.z<12,'z '+m.car.z.toFixed(2));
 });
+
+test('застряла на брюхе на бугре — сама выбирается',async()=>{
+    const hump=(x,z)=>Math.max(0,.55-Math.abs(z-8)*.55);
+    const m=await make(hump);m.run(8,.6);
+    assert.ok(m.car.rescued>=1&&Math.abs(m.car.z-8)>2,'z '+m.car.z.toFixed(2)+' rescued '+m.car.rescued);
+});
+test('перевернулась — встаёт на колёса',async()=>{
+    const m=await make(()=>0);
+    const C=await cannon;m.P.body.quaternion.setFromAxisAngle(new C.Vec3(0,0,1),Math.PI);m.P.body.position.y+=1;
+    m.run(4,0);
+    const up=m.P.body.quaternion.vmult(new C.Vec3(0,1,0)).y;
+    assert.ok(up>.9,'up '+up.toFixed(2));
+});

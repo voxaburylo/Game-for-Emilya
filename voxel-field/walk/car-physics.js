@@ -16,7 +16,7 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
     world.solver.iterations=10;
     world.defaultContactMaterial.friction=.35;
     world.defaultContactMaterial.restitution=.05;
-    let field=null,walls=[],wallKey='',wallClock=0,car=null,vehicle=null,chassis=null,info=null,last=null;
+    let stuck=0,field=null,walls=[],wallKey='',wallClock=0,car=null,vehicle=null,chassis=null,info=null,last=null;
     const tmp=new C.Vec3(),fw=new C.Vec3();
 
     // Земля — кусок карты высот 32 × 32 м с шагом 0,5 м вокруг машины, переносится следом.
@@ -225,6 +225,14 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
             p.set(before.x,before.y,before.z);chassis.quaternion.copy(before.q);
             chassis.velocity.set(0,Math.min(0,chassis.velocity.y),0);chassis.angularVelocity.set(0,0,0);
         }
+        // Застряла (на брюхе на бугре, в воде, колёса в земле) или перевернулась:
+        // газ давят, а машина стоит ~2,5 с — сама выбирается на ровное сухое место рядом.
+        const up=chassis.quaternion.vmult(tmp.set(0,1,0)).y;
+        const crawl=Math.hypot(chassis.velocity.x,chassis.velocity.z);
+        if(up<.4)stuck+=dt;
+        else if(Math.abs(gas)>.4&&crawl<.35)stuck+=dt;
+        else stuck=Math.max(0,stuck-dt*2);
+        if(stuck>(up<.4?1.5:2.5)){stuck=0;rescue(Math.sign(gas)||1);}
         // Если всё же провалилась под землю — поставить обратно на колёса.
         if(p.y<ground(p.x,p.z)-.4){p.y=ground(p.x,p.z)+info.hub+.1;chassis.velocity.set(0,0,0);}
         const g=forward(),moved=Math.hypot(p.x-c.x,p.z-c.z)*Math.sign(chassis.velocity.dot(g)||1);
@@ -238,6 +246,36 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
             spin=Math.max(spin,(1-w.skidInfo)*(Math.abs(c.v)<4?1:.25));
         c.slip=spin;
         return moved;
+    }
+    // Ровное сухое свободное место рядом: сначала туда, куда хотели ехать.
+    function spotOk(x,z,yaw){
+        const c=car,s=Math.sin(yaw),k=Math.cos(yaw),g=ground(x,z);
+        if(!ok(x,z)||(collision.free&&!collision.free(x,z,Math.max(c.hw,1)+.2)))return false;
+        for(const [u,w] of [[c.hw,c.hd],[-c.hw,c.hd],[c.hw,-c.hd],[-c.hw,-c.hd],[0,c.hd],[0,-c.hd]]){
+            const px=x+u*k+w*s,pz=z-u*s+w*k;
+            if(!ok(px,pz)||Math.abs(ground(px,pz)-g)>.4)return false;
+            if(collision.free&&!collision.free(px,pz,.5))return false;
+        }
+        return true;
+    }
+    function rescue(dir){
+        const p=chassis.position,f=forward(),yaw=Math.atan2(f.x,f.z),head=dir>0?yaw:yaw+Math.PI;
+        for(const r of [2.5,3.5,5,6.5,8,10,13,16])for(let i=0;i<16;i++){
+            const a=head+(i%2?1:-1)*Math.ceil(i/2)*Math.PI/8;
+            const x=p.x+Math.sin(a)*r,z=p.z+Math.cos(a)*r;
+            if(!spotOk(x,z,yaw))continue;
+            place(x,z,yaw);car.rescued=(car.rescued||0)+1;return true;
+        }
+        place(p.x,p.z,yaw);   // места нет — хотя бы поставить на колёса
+        return false;
+    }
+    function place(x,z,yaw){
+        if(Math.hypot(x-field.x,z-field.z)>7)makeField(x,z);
+        chassis.position.set(x,ground(x,z)+info.hub+.25,z);
+        chassis.quaternion.setFromAxisAngle(new C.Vec3(0,1,0),yaw);
+        chassis.velocity.set(0,0,0);chassis.angularVelocity.set(0,0,0);
+        for(const w of vehicle.wheelInfos)w.suspensionRestLength=info.rest;
+        wallKey=null;
     }
     // Начало модели — под кузовом, на уровне низа колёс.
     function pose(){
