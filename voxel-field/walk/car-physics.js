@@ -36,7 +36,7 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
     world.solver.iterations=10;
     world.defaultContactMaterial.friction=.35;
     world.defaultContactMaterial.restitution=.05;
-    let stuck=0,field=null,walls=[],wallKey='',wallClock=0,car=null,vehicle=null,chassis=null,info=null,last=null;
+    let stuck=0,pushing=0,anchor=null,field=null,walls=[],wallKey='',wallClock=0,car=null,vehicle=null,chassis=null,info=null,last=null;
     const tmp=new C.Vec3(),fw=new C.Vec3();
 
     // Земля — кусок карты высот 32 × 32 м с шагом 0,5 м вокруг машины, переносится следом.
@@ -257,11 +257,13 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
         // Застряла (на брюхе на бугре, в воде, колёса в земле) или перевернулась:
         // газ давят, а машина стоит ~2,5 с — сама выбирается на ровное сухое место рядом.
         const up=chassis.quaternion.vmult(tmp.set(0,1,0)).y;
-        const crawl=Math.hypot(chassis.velocity.x,chassis.velocity.z);
-        if(up<.4)stuck+=dt;
-        else if(Math.abs(gas)>.4&&crawl<.35)stuck+=dt;
-        else stuck=Math.max(0,stuck-dt*2);
-        if(stuck>(up<.4?1.5:2.5)){stuck=0;rescue(Math.sign(gas)||1);}
+        // Не по скорости, а по пути: машина может трястись и дёргаться на месте (колёса
+        // буксуют, кузов качается), а с места не сдвигается. Газ давят 3 с, а машина
+        // не отъехала и на 1,2 м — значит застряла.
+        if(!anchor||Math.hypot(p.x-anchor.x,p.z-anchor.z)>1.2||Math.abs(gas)<.15){anchor={x:p.x,z:p.z};pushing=0;}
+        else pushing+=dt;
+        if(up<.4)stuck+=dt;else stuck=0;
+        if(stuck>1.5||pushing>3){stuck=pushing=0;anchor=null;rescue(Math.sign(gas)||1);}
         // Если всё же провалилась под землю — поставить обратно на колёса.
         if(p.y<ground(p.x,p.z)-.4){p.y=ground(p.x,p.z)+info.hub+.1;chassis.velocity.set(0,0,0);}
         const g=forward(),moved=Math.hypot(p.x-c.x,p.z-c.z)*Math.sign(chassis.velocity.dot(g)||1);
@@ -277,9 +279,9 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
         return moved;
     }
     // Ровное сухое свободное место рядом: сначала туда, куда хотели ехать.
-    function spotOk(x,z,yaw){
+    function spotOk(x,z,yaw,room=.2){
         const c=car,s=Math.sin(yaw),k=Math.cos(yaw),g=ground(x,z);
-        if(!ok(x,z)||(collision.free&&!collision.free(x,z,Math.max(c.hw,1)+.2)))return false;
+        if(!ok(x,z)||(collision.free&&!collision.free(x,z,Math.max(c.hw,1)+room)))return false;
         for(const [u,w] of [[c.hw,c.hd],[-c.hw,c.hd],[c.hw,-c.hd],[-c.hw,-c.hd],[0,c.hd],[0,-c.hd]]){
             const px=x+u*k+w*s,pz=z-u*s+w*k;
             if(!ok(px,pz)||Math.abs(ground(px,pz)-g)>.4)return false;
@@ -289,10 +291,21 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
     }
     function rescue(dir){
         const p=chassis.position,f=forward(),yaw=Math.atan2(f.x,f.z),head=dir>0?yaw:yaw+Math.PI;
-        for(const r of [2.5,3.5,5,6.5,8,10,13,16])for(let i=0;i<16;i++){
+        // Машина в яме или канаве (вокруг выше, чем под ней): ставим только наверх,
+        // иначе её переставит по дну той же канавы и она снова застрянет.
+        const here=ground(p.x,p.z);let around=0;
+        for(let i=0;i<8;i++)around+=ground(p.x+Math.sin(i*Math.PI/4)*5,p.z+Math.cos(i*Math.PI/4)*5)/8;
+        const hole=here<around-.3;
+        // Сначала просторное место, потом — потеснее (в городе между домами), но дальше.
+        for(const [room,up] of hole?[[.2,1],[0,1],[.2,0],[0,0]]:[[.2,0],[0,0]])
+        // Сначала вперёд (куда жали газ, до 90° в стороны) на любое расстояние —
+        // чтобы перескочить препятствие, а не вернуться к нему; потом назад.
+        for(const half of [0,1])for(const r of [2.5,3.5,5,6.5,8,10,13,16,20,25])for(let i=0;i<16;i++){
+            if((i>8)!==!!half)continue;
             const a=head+(i%2?1:-1)*Math.ceil(i/2)*Math.PI/8;
             const x=p.x+Math.sin(a)*r,z=p.z+Math.cos(a)*r;
-            if(!spotOk(x,z,yaw))continue;
+            if(up&&ground(x,z)<here+.3)continue;
+            if(!spotOk(x,z,yaw,room))continue;
             place(x,z,yaw);car.rescued=(car.rescued||0)+1;return true;
         }
         place(p.x,p.z,yaw);   // места нет — хотя бы поставить на колёса
