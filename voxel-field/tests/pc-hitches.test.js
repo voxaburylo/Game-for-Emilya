@@ -127,3 +127,25 @@ test('Житель отдаётся игре только после подго�
         assert.ok(staff.some(p=>p.names.includes('clinic-chestpiece')),'вместе с вещами врача');
     }finally{delete c.prepareForScreen;}
 });
+
+test('Рабочая шапка и жилет показываются, когда готовы для видеокарты',async()=>{
+    const {THREE:T,context:c}=require('../tools/actor-harness');
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/profession-panel.js'),'utf8'),c);
+    const actor=await c.loadForestActor('resident',1.76,'mark');
+    let release,prepared=null;
+    c.prepareForScreen=body=>{prepared=body;return new Promise(r=>release=r);};
+    const create=c.document.createElement;
+    const ctx2d=new Proxy({},{get:(t,k)=>k in t?t[k]:()=>{},set:(t,k,v)=>{t[k]=v;return true;}});
+    c.document.createElement=tag=>tag==='canvas'?{width:0,height:0,getContext:()=>ctx2d}:create(tag);
+    try{
+        const wear=c.careerUniform(T,actor);
+        const before=new Set();actor.body.traverse(o=>before.add(o));
+        wear('builder');
+        const fresh=[];actor.body.traverse(o=>{if(!before.has(o))fresh.push(o);});
+        assert.ok(fresh.length>0);
+        assert.equal(prepared,actor.body);
+        assert.ok(fresh.every(o=>!o.visible||fresh.some(p=>p!==o&&!p.visible&&o.parent===p)),'пока готовится — не видно');
+        release();await new Promise(r=>setImmediate(r));
+        assert.ok(fresh.every(o=>o.visible),'готово — видно');
+    }finally{delete c.prepareForScreen;c.document.createElement=create;}
+});
