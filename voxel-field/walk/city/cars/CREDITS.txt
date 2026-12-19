@@ -16,3 +16,9 @@ by Ddiaz Design (https://sketchfab.com/ddiaz-design), CC BY-NC-SA 4.0 (http://cr
 Non-commercial use only; this changed version is shared under the same licence.
 Changed for this game: parts regrouped, scaled to a 3.6 m wheelbase, simplified, textures in KTX2,
 materials made less metallic, default paint changed.
+
+canyon.glb — "2023 GMC Canyon AT4X" (https://sketchfab.com/3d-models/2023-gmc-canyon-at4x-372b6c66794649499c7bffbb07888609)
+by Ddiaz Design (https://sketchfab.com/ddiaz-design), CC BY-NC-SA 4.0 (http://creativecommons.org/licenses/by-nc-sa/4.0/).
+Non-commercial use only; this changed version is shared under the same licence.
+Changed for this game: parts regrouped, scaled to a 3.33 m wheelbase, heavily simplified, interior textures removed,
+textures in KTX2, materials made less metallic, default paint changed.

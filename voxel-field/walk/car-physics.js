@@ -16,6 +16,7 @@ var carSpecs={
     Hybrid:{mass:1350,top:1.35,eye:1.19},
     suv:{mass:1900,top:1.6,eye:1.52,flip:1,awd:1,pull:1.4,stiff:28,load:.75},
     niva:{mass:1250,top:1.62,eye:1.42,awd:1,pull:1.35,stiff:30,load:.7,lampX:.6,lampY:.72},
+    canyon:{mass:2100,top:1.85,eye:1.65,awd:1,pull:1.45,stiff:26,load:.8,lampX:.72,lampY:.95},
     raptor:{mass:2600,top:1.98,eye:1.8,awd:1,pull:1.55,stiff:24,load:.85,lampX:.78,lampY:1.05}};
 function carSpec(c){return carSpecs[c?.model]||carSpecs.hatchback;}
 const carMass=Object.fromEntries(Object.entries(carSpecs).map(([k,v])=>[k,v.mass]));

@@ -1,7 +1,7 @@
 // carSpec из car-physics.js (в браузере он загружен раньше); в тестах без него — запасной вариант.
 var carSpec=globalThis.carSpec||(c=>c?.model==='suv'?{flip:1,awd:1,eye:1.52,load:.75}:{eye:1.19});
 // Vehicle heading uses local +Z. The SUV was exported facing -Z.
-const streetSpecs={hatchback:['Хэтчбек',220],Hybrid:['Prius',360],suv:['Внедорожник',490],niva:['Нива',420],raptor:['Raptor',950]};
+const streetSpecs={hatchback:['Хэтчбек',220],Hybrid:['Prius',360],suv:['Внедорожник',490],niva:['Нива',420],canyon:['GMC Canyon',780],raptor:['Raptor',950]};
 function carPoint(c,x,z,yaw=c.rot+(carSpec(c).flip?Math.PI:0)){
     return {x:c.x+x*Math.cos(yaw)+z*Math.sin(yaw),z:c.z-x*Math.sin(yaw)+z*Math.cos(yaw)};
 }
@@ -210,7 +210,8 @@ function createStreetCars(T,{tyres,smash,city,earth,resident,collision,ground,fl
     // Площадка внедорожников рядом с «Сельхозтехникой» (tractor.js, x -25): Нива и Raptor.
     // Модели грузятся, когда житель подходит ближе 90 м; потом машины — обычные машины города.
     const offroad=[{key:'offroad-0',model:'niva',x:-25,z:-3,rot:Math.PI/2,hw:.86,hd:1.86},
-                   {key:'offroad-1',model:'raptor',x:-25,z:-10.5,rot:Math.PI/2,hw:1.12,hd:2.98}];
+                   {key:'offroad-1',model:'raptor',x:-25,z:-10.5,rot:Math.PI/2,hw:1.12,hd:2.98},
+                   {key:'offroad-2',model:'canyon',x:-27,z:-17.8,rot:Math.PI/2,hw:1.0,hd:2.72}];
     let offroadLoading=false;
     function offroadLot(){
         if(offroadLoading||!city.addCar||typeof THREE==='undefined'||!THREE.GLTFLoader)return;
