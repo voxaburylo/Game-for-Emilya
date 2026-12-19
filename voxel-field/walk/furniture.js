@@ -690,7 +690,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         if(!ghost?.obj)return;
         ghost.obj.visible=!hiddenByLevel(ghost);
         if(!ghost.obj.visible)ghost.valid=false;
-        pose(ghost);btn('place').disabled=!ghost.valid||(!ghost.from&&priceOf(ghost.id)>earth.family.coins);
+        pose(ghost);btn('place').disabled=!ghost.valid||(!ghost.from&&(earth.buildShort?earth.buildShort(priceOf(ghost.id))>0:priceOf(ghost.id)>earth.family.coins));
         if(stepMaterials[ghost.id]||stairIds.includes(ghost.id)){
             const note=ghost.valid?ghost.treads+' × '+Math.round(ghost.rise*100/ghost.treads)+' см · '+ghost.run.toFixed(2)+' м':(ghost.reason||'Звільни прохід до сходів');
             nameEl.textContent=note+(ghost.from?'':' · ₵ '+priceOf(ghost.id));
@@ -709,9 +709,9 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         const info=catalog.find(c=>c.id===id)||{name:id};
         const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from};
         if(copy)Object.assign(item,{rot:copy.rot,userRot:copy.rot,manual:copy.manual,flip:copy.flip});
-        const price=from?0:priceOf(id),short=price-earth.family.coins;
+        const price=from?0:priceOf(id),short=earth.buildShort?earth.buildShort(price):price-earth.family.coins;
         ghost=item;showBar('ghost',info.name+(price?' · ₵ '+price:''));btn('place').disabled=true;
-        if(short>0)message('Не хватает ₵ '+short+'. Заработай на огороде или рыбалке.');
+        if(short>0)message((earth.buildReason?earth.buildReason(price):'Не хватает ₵ '+short+'.')+' Заработай на огороде или рыбалке.');
         else if(stepMaterials[id])message('Коснись земли у края дома: ступеньки встанут к фундаменту.');
         else if(railingIds.includes(id))message('Торкнися краю підлоги, щоб поставити поручні.');
         else if(curtainColors[id])message('Коснись стены изнутри, лучше там, где окно.');
@@ -755,7 +755,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         }
         if(!ghost.from){
             const price=priceOf(ghost.id);
-            if(!earth.pay(price)){message(earth.family.coins<price?'Не хватает ₵ '+(price-earth.family.coins)+'.':'Покупка не сохранилась.');return;}
+            if(!(earth.payBuild||earth.pay)(price)){message(earth.buildShort?.(price)||earth.family.coins<price?(earth.buildReason?.(price)||'Не хватает ₵ '+(price-earth.family.coins)+'.'):'Покупка не сохранилась.');return;}
             ghost.paid=true;
         }else{ghost.paid=ghost.from.paid;releaseSteps(ghost.from);}
         holePreview([]);

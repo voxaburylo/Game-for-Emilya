@@ -138,7 +138,7 @@ test('Новый запрос без подходящих грядок отме�
 
 test('Новая посадка той же культуры не наследует полив старой очереди',()=>{
     const g=garden(),[a,b]=g.beds;
-    b.planted-=22000;
+    b.planted-=57000;
     g.acts.water([a,b]);g.arrive(1500);
     assert.ok(g.earth.harvest(b.x,b.z));
     assert.ok(g.earth.openHole(b.x,b.z));

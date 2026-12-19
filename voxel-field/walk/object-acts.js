@@ -908,13 +908,13 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         }
         function meals(){
             card('Что съесть?',table.id,cityMeals.cafe.map((_,i)=>earth.mealOffer('cafe',i)).map((meal,i)=>({
-                food:foodArt[i],label:meal.name+' · '+meal.price+' ¢',fn:()=>confirmMeal(i)
-            })),x,y,{item,back:main,note:'У тебя '+earth.family.coins+' ¢'});
+                food:foodArt[i],label:meal.name+' · ₵ '+meal.price,fn:()=>confirmMeal(i)
+            })),x,y,{item,back:main,note:'У тебя ₵ '+earth.family.coins});
         }
         function confirmMeal(i){
             const order=tableOrder(earth,hero,i,valid),{meal}=order,reason=order.reason();
             const choice=reason?{icon:'🪑',label:'Просто сесть',fn:()=>seat()}:
-                {food:foodArt[i],label:'Заказать за '+meal.price+' ¢',fn:()=>seat(order)};
+                {food:foodArt[i],label:'Заказать за ₵ '+meal.price,fn:()=>seat(order)};
             card(meal.name,table.id,[choice],x,y,{item,back:meals,note:reason||
                 'Сытость +'+Math.min(meal.gain,100-earth.satiety(id))+' · Оплата с первого кусочка'});
         }

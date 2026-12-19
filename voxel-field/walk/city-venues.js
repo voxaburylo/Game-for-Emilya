@@ -96,7 +96,7 @@ function tableOrder(earth,hero,index,valid){
     function reason(){
         if(closed||hero()!==id||!valid())return 'Выбери столик ещё раз';
         if(earth.satiety(id)>=100)return 'Ты уже сыт';
-        if(earth.family.coins<meal.price)return 'Не хватает '+(meal.price-earth.family.coins)+' ¢';
+        if(earth.family.coins<meal.price)return 'Не хватает ₵ '+(meal.price-earth.family.coins);
         return '';
     }
     return {meal,index,reason,get paid(){return paid;},cancel(){closed=true;},
@@ -483,11 +483,11 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
         const {s,name}=active.item,id=hero(),selling=s==='shop',family=earth.family;
         dialog.querySelector('span').textContent=name||P.styles[s].name;
         const full=earth.satiety(id);
-        dialog.querySelector('p').textContent='Баланс '+family.coins+' ¢'+(['post','office','police'].includes(s)?'':' · '+(selling?'Городской склад':'Сытость '+full+'%'));
+        dialog.querySelector('p').textContent='Баланс ₵ '+family.coins+(['post','office','police'].includes(s)?'':' · '+(selling?'Городской склад':'Сытость '+full+'%'));
         const section=dialog.querySelector('section');section.replaceChildren();
         function row(text,detail,price,disabled,action,success){
             const btn=document.createElement('button'),title=document.createElement('span'),sub=document.createElement('small');
-            title.textContent=text;sub.textContent=detail;title.append(sub);btn.append(title,price+' ¢');
+            title.textContent=text;sub.textContent=detail;title.append(sub);btn.append(title,'₵ '+price);
             btn.disabled=disabled;
             btn.onclick=()=>{
                 if(!btn.isConnected||!dialog.open||!active||!atCounter||hero()!==id)return;
@@ -510,13 +510,13 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
             heading('Заказы города');
             for(const q of earth.orders().filter(q=>!earth.quantity(q.id)).slice(0,5)){
                 const p=document.createElement('p');
-                p.textContent=q.buyer+' · '+q.name+' × '+q.need+' · сейчас +'+q.price+' ¢/шт.';
+                p.textContent=q.buyer+' · '+q.name+' × '+q.need+' · сейчас +₵ '+q.price+'/шт.';
                 section.append(p);
             }
         }else if(s==='post'){
             // The post office hands out the same letters job as the notice board.
             const job=document.querySelector('#odd-job button');
-            row('Разнести письма','Отнеси письмо в каждое здание города','+'+(typeof oddJobPay==='number'?oddJobPay:20),
+            row('Разнести письма','Отнеси письмо в каждое здание города','+'+(typeof oddJobPay==='number'?oddJobPay:40),
                 !job||job.disabled,()=>{job.click();dialog.close();return true;},'Письма в сумке');
         }else if(s==='office'||s==='police'){
             const p=document.createElement('p');

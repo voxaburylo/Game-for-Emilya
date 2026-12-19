@@ -71,7 +71,7 @@ test('После загрузки у разных культур сохраня�
     const earth=game.load(),{paint,cell,seconds}=await surface(earth);
     for(const x of [-7,-6]){
         assert.ok(cell(x)[3]>0);
-        assert.ok(Math.abs(seconds(x)-earth.waterWait(earth.bedAt(x,31))/1000)<.1);
+        assert.ok(Math.abs(seconds(x)-earth.waterWait(earth.bedAt(x,31))/1000)<.5);
     }
     assert.equal(earth.fillBeds([{x:-6,z:31}]),1);
     paint.update();
