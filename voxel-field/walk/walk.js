@@ -810,7 +810,7 @@ async function play() {
     // Кем играем — для мини-игр (рыбалка берёт ту же модель и внешность).
     globalThis.walkHero={model:chosen,look:()=>{const l=typeof PersonLook!=='undefined'&&PersonLook.mine();return l&&l.base===chosen?l:null;}};
     const stage=document.querySelector('#load-stage');
-    stage.textContent='Загружаем участок…';
+    stage.textContent='Загружаем участок…';window.splash?.step(.25);
     const world = await (await getAsset('valley.json')).json();
     shapeMeadow(world);
     // Пологие берега реки (river.js) — до площадок, чтобы они считались по новым берегам.
@@ -1626,7 +1626,7 @@ ${bedLight('terrainPoint.y')}
 
     const wildlife=createWildlife(world,floor),animals=wildlife.animals;
     if(lost)return;
-    stage.textContent='Загружаем персонажа…';
+    stage.textContent='Загружаем персонажа…';window.splash?.step(.55);
     // Only the resident is needed to start playing; animals arrive in the background.
     const person=await spawn('resident');
     globalThis.ModelView?.attach(renderer,person);
@@ -3064,7 +3064,7 @@ ${bedLight('terrainPoint.y')}
     // screen, instead of freezing the first seconds of play (gpu-warm.js).
     if(lost)return;
     const gpuWarm=createGpuWarm(THREE,renderer,scene,camera,worldOverlay);
-    stage.textContent='Готовим картинку…';
+    stage.textContent='Готовим картинку…';window.splash?.step(.85);
     camera.updateMatrixWorld();await hd.warm(graphics.mode);await gpuWarm.now();
     // Один настоящий кадр за экраном загрузки: планшет доделывает программы и
     // картинки здесь, а не в первом кадре игры (было замирание 6–9 с).
