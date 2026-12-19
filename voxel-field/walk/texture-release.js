@@ -1,0 +1,91 @@
+// Free the RAM copy of KTX2 pictures once the video card has them.
+// A KTX2 picture is unpacked (transcoded) into mip levels that three.js sends
+// to the GPU; afterwards the unpacked copy just sits in memory (on phones and
+// tablets RAM and video memory are the same chips). We keep the small packed
+// KTX2 file instead and drop the unpacked levels a few seconds after upload.
+// If three.js ever needs to send the picture again (a model loaded anew after
+// being thrown away, another wrap/filter setting, a lost GPU context) the
+// picture is unpacked again from the kept file and re-sent; until then that
+// one upload gets blank levels of the right size, so nothing errors.
+// Nothing in the game reads KTX2 pixels on the CPU, so the picture always looks
+// the same. localStorage 'tex-release' = 'off' turns this off.
+(function(){
+    if(typeof THREE==='undefined'||!THREE.KTX2Loader||typeof WeakRef==='undefined')return;
+    try{if(localStorage.getItem('tex-release')==='off')return;}catch(e){}
+    const RELEASE_AFTER=5000;
+    const groups=new WeakMap();                 // mip level object -> group
+    const stats={kept:0,freed:0,restored:0};
+    const recent=[];                            // a few groups, for checks from the console
+
+    function levelBytes(mips){let n=0;for(const m of mips)n+=m.data?m.data.byteLength:0;return n;}
+    function uploaded(texture){
+        const g=groups.get(texture.mipmaps&&texture.mipmaps[0]);
+        if(!g||g.freed||g.timer)return;
+        g.timer=setTimeout(()=>release(g),RELEASE_AFTER);
+    }
+    function watch(texture){
+        const g=groups.get(texture.mipmaps&&texture.mipmaps[0]);
+        if(!g)return texture;
+        g.textures.add(new WeakRef(texture));
+        if(!texture.onUpdate)texture.onUpdate=uploaded;
+        return texture;
+    }
+    function release(g){
+        g.timer=0;
+        if(g.freed||g.restoring)return;
+        const bytes=levelBytes(g.mips);
+        for(const mip of g.mips){
+            const len=mip.data.byteLength,Kind=mip.data.constructor;
+            Object.defineProperty(mip,'data',{configurable:true,enumerable:true,
+                get(){restore(g);return g.blank(Kind,len);},
+                set(value){Object.defineProperty(mip,'data',{value,writable:true,configurable:true,enumerable:true});}});
+        }
+        g.freed=true;stats.freed+=bytes;
+    }
+    function restore(g){
+        if(g.restoring)return;
+        g.restoring=create.call(g.loader,g.packed.slice(0)).then(fresh=>{
+            g.mips.forEach((mip,i)=>{mip.data=fresh.mipmaps[i].data;});
+            fresh.dispose();
+            g.freed=false;g.restoring=null;stats.restored++;stats.freed-=levelBytes(g.mips);
+            for(const ref of g.textures){
+                const t=ref.deref();
+                if(t)t.needsUpdate=true;else g.textures.delete(ref);
+            }
+        }).catch(()=>{g.restoring=null;});
+    }
+    const create=THREE.KTX2Loader.prototype._createTexture;
+    THREE.KTX2Loader.prototype._createTexture=function(buffer,config){
+        // The unpacking may hand the buffer to a worker, so keep our own copy first.
+        const packed=buffer instanceof ArrayBuffer?buffer.slice(0):null;
+        const loader=this;
+        return create.apply(this,arguments).then(texture=>{
+            const mips=texture.mipmaps;
+            if(packed&&mips&&mips.length&&mips.every(m=>m&&ArrayBuffer.isView(m.data))&&!groups.has(mips[0])){
+                const g={packed,loader,mips:mips.slice(),textures:new Set(),freed:false,restoring:null,timer:0,
+                    blank(Kind,len){return new Kind(len/(Kind.BYTES_PER_ELEMENT||1));}};
+                for(const m of mips)groups.set(m,g);
+                stats.kept+=packed.byteLength;
+                if(recent.length<64)recent.push(new WeakRef(g));
+                watch(texture);
+            }
+            return texture;
+        });
+    };
+    // Copies (texture.clone(), every resident's own material) share the levels.
+    const copy=THREE.Texture.prototype.copy;
+    THREE.Texture.prototype.copy=function(source){
+        const result=copy.apply(this,arguments);
+        if(this.mipmaps&&this.mipmaps.length)watch(this);
+        return result;
+    };
+    // A texture whose levels are freed now, to check that re-sending works.
+    function sample(){
+        for(const ref of recent){
+            const g=ref.deref();if(!g||!g.freed)continue;
+            for(const t of g.textures){const texture=t.deref();if(texture)return texture;}
+        }
+        return null;
+    }
+    THREE.TextureRelease={watch,sample,stats:()=>({...stats})};
+})();
