@@ -95,3 +95,35 @@ test('Части одной птицы считают один скелет, в�
     const after=[where(a),where(b)];
     for(let k=0;k<2;k++)for(let i=0;i<before[k].length;i++)assert.ok(before[k][i].distanceTo(after[k][i])<1e-6);
 });
+
+test('Житель отдаётся игре только после подготовки для видеокарты; сотрудник больницы — уже в халате',async()=>{
+    const {THREE:T,context:c}=require('../tools/actor-harness');
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/city-details.js'),'utf8'),c);
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/clinic-room.js'),'utf8'),c);
+    vm.runInContext(fs.readFileSync(path.join(__dirname,'../walk/clinic-staff.js'),'utf8'),c);
+    const prepared=[];let release;
+    c.prepareForScreen=body=>{prepared.push({body,names:[]});body.traverse(o=>prepared.at(-1).names.push(o.name));return new Promise(r=>release=r);};
+    try{
+        let got=false;
+        const loading=c.loadForestActor('resident',1.76,'mark').then(a=>{got=true;return a;});
+        for(let i=0;i<200&&!prepared.length;i++)await new Promise(r=>setImmediate(r));
+        assert.equal(prepared.length,1);
+        await new Promise(r=>setImmediate(r));
+        assert.equal(got,false,'пока не готов — игра его не получает');
+        release();const actor=await loading;
+        assert.equal(prepared[0].body,actor.body);
+        // Больница: подготовка после халата, до того как сотрудник попал в комнату.
+        prepared.length=0;
+        const inside=new T.Group(),shared=new Set();
+        const details=c.createCityDetails(T,{shared,sky:null});
+        const clinic=c.clinicRoomPlan({w:16,d:10},{solid(){},place(){}});
+        c.prepareForScreen=body=>{prepared.push({body,name:body.name,inRoom:body.parent===inside,names:[]});body.traverse(o=>prepared.at(-1).names.push(o.name));};
+        c.createClinicStaff(T,{inside,plan:{clinic},shared,details});
+        for(let i=0;i<400&&inside.children.length<2;i++)await new Promise(r=>setImmediate(r));
+        assert.equal(inside.children.length,2);
+        const staff=prepared.filter(p=>/^clinic-/.test(p.name));
+        assert.equal(staff.length,2);
+        assert.ok(staff.every(p=>!p.inRoom),'готовится до показа');
+        assert.ok(staff.some(p=>p.names.includes('clinic-chestpiece')),'вместе с вещами врача');
+    }finally{delete c.prepareForScreen;}
+});

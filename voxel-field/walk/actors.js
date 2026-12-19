@@ -294,6 +294,12 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
         return {neutral:foot.getWorldQuaternion(new THREE.Quaternion()).premultiply(body.quaternion.clone().invert()),
             length:k.distanceTo(p)+k.distanceTo(hip.getWorldPosition(new THREE.Vector3())),sole:p.y-body.position.y};
     }):null;
+    // Житель (горожанин, сотрудник больницы, учитель, ребёнок, гость по сети) отдаётся
+    // игре, когда видеокарта уже собрала его программы и скопировала картинки
+    // (gpu-warm.js). Иначе кадр, где он впервые виден, замирал на 0,06–0,15 с
+    // на каждую часть тела (ПК пользователя 19.12, больница). До входа в игру
+    // prepareForScreen ещё нет — там всё готовит экран загрузки.
+    if(typeof globalThis.prepareForScreen==='function')await Promise.resolve(globalThis.prepareForScreen(body)).catch(()=>{});
     return {body,joints,life,height,model,plantFeet,expression,rideFeet,
         get stridePhase(){return running.time/running.getClip().duration;},
         get strideFrequency(){return running.timeScale/running.getClip().duration;},
