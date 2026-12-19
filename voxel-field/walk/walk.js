@@ -1979,6 +1979,7 @@ ${bedLight('terrainPoint.y')}
         look:()=>{const l=typeof PersonLook!=='undefined'&&PersonLook.mine();return l&&l.base===chosen?l:null;},
         names:ResidentChoice.names,
         self:()=>({x:resident.position.x,y:resident.position.y,z:resident.position.z,yaw:resident.rotation.y,anim:selfAnim,rate:selfRate,model:chosen})});
+    globalThis.walkFriendIds=()=>net.friendIds;   // object-acts.js: в доме друга можно всё, кроме перестановки
     // Семьи и дети (family.js): дети живут у кроватки, ходят по дому и сами выбирают, чем заняться.
     const family=typeof createFamily==='function'?createFamily(THREE,scene,{earth,floor,collision,heights,
         player:()=>({x:resident.position.x,z:resident.position.z,yaw:resident.rotation.y})}):null;

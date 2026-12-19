@@ -518,7 +518,22 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         const extra=globalThis.objectActExtras?.[item.id];
         if(extra)out.push(...extra(item));
         if(g==='clock')add('Сколько времени?','🕰',()=>{const d=new Date();message('Сейчас '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'}));});
+        // В чужом доме (не свой участок и не участок друга) — только то, что можно в гостях:
+        // посидеть, посмотреть ТВ, почитать, помыть руки, попить воды, погреться, туалет.
+        // Спать, есть из холодильника, готовить, мыться, переодеваться и работать нельзя.
+        if(houseAccess(item)==='stranger')return out.filter(o=>guestActs.has(o.label));
         return out;
+    }
+    const guestActs=new Set(['Сесть','Сесть на край','Смотреть телевизор','Почитать книгу','Помыть руки','Попить воды',
+        'Погреться у печи','Сходить в туалет','Посмотреться','Сколько времени?','Поиграть с игрушками']);
+    // 'mine' — свой участок или вне участков, 'friend' — участок друга, 'stranger' — чужой.
+    function houseAccess(item){
+        const H=globalThis.Homestead,x=Math.round(item.x),z=Math.round(item.z);
+        const l=H?.lots?.find(l=>x>=l.x0&&x<=l.x1&&z>=l.z0&&z<=l.z1);
+        if(!l||H.mine.has(l.id))return 'mine';
+        const who=H.ownerOf(l.id);
+        if(!who)return 'mine';
+        return globalThis.walkFriendIds?.()?.has(who.uid)?'friend':'stranger';
     }
     function watch(tv,seat){
         if(!tv.obj.visible)return;
@@ -866,10 +881,11 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     function openMenu(item,x,y){
         const opts=options(item);
         const move={icon:'✋',label:'Переставить',ghost:true,fn:()=>{if(available(item))furniture.select(item);}};
-        const main=()=>card(item.name,item.id,first,x,y,{item,note:opts.length?'':'Можно изменить место предмета'});
+        const guest=houseAccess(item)!=='mine';
+        const main=()=>card(item.name,item.id,first,x,y,{item,note:houseAccess(item)==='stranger'?'🔒 Чужой дом: спать и брать еду нельзя':opts.length?'':'Можно изменить место предмета'});
         const first=opts.slice(0,3);
-        if(opts.length)first.push({icon:'•••',label:'Ещё',fn:()=>card(item.name,item.id,[...opts.slice(3),move],x,y,{item,back:main})});
-        else first.push(move);
+        if(opts.length>3||opts.length&&!guest)first.push({icon:'•••',label:'Ещё',fn:()=>card(item.name,item.id,guest?opts.slice(3):[...opts.slice(3),move],x,y,{item,back:main})});
+        else if(!guest)first.push(move);
         main();
         return true;
     }
@@ -1444,5 +1460,5 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         act.view.k=THREE.MathUtils.smoothstep(act.k,0,1);
         return act.view;
     }
-    return {carryPose,schedule,clearQueue,get paused(){return paused;},get queued(){return pending.length;},makeProp,kitchen,care,tap,atTable,venueMenu,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},get interaction(){return act?.pose||plan?.pose;},get busy(){return !!act||!!plan;}};
+    return {carryPose,schedule,clearQueue,get paused(){return paused;},get queued(){return pending.length;},makeProp,kitchen,care,tap,atTable,venueMenu,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),optionsFor:options,menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},get interaction(){return act?.pose||plan?.pose;},get busy(){return !!act||!!plan;}};
 }

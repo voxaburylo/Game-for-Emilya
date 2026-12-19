@@ -1108,7 +1108,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     function pick(ray,groundHit){
         return hitTest(ray,groundHit?ray.ray.origin.distanceTo(groundHit)+.05:Infinity)?.item||null;
     }
-    function select(item){if(!placed.includes(item)||!item.obj.visible)return;selected=item;editing=true;shelf.hidden=true;showBar('selected',catalog.find(c=>c.id===item.id)?.name||item.id);}
+    function select(item){if(!placed.includes(item)||!item.obj.visible)return;if(!mineAt(item)){message(foreign);return;}selected=item;editing=true;shelf.hidden=true;showBar('selected',catalog.find(c=>c.id===item.id)?.name||item.id);}
     const nameOf=id=>catalog.find(c=>c.id===id)?.name||'';
     // Ступеньки у дома: по ним поднимаются (physics.js считает высоту каждой ступени).
     // Опора обеих ног запрашивается много раз в одном кадре. При добавлении
