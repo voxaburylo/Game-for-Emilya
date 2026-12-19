@@ -1769,6 +1769,10 @@ ${bedLight('terrainPoint.y')}
     const orchard=createOrchard(THREE,{scene,template:templates.get('forest_oak'),ground,earth,acts,collision,
         bump:(x,z)=>treeBump.value.set(x,z,elapsed,.35),message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react,openMenu:acts.menuAt});
     globalThis.orchard=orchard;
+    // Уход за огородом в мире: засуха, сорняки, жуки, компост; объёмные значки над грядками (garden-care.js).
+    const gardenCare=typeof createGardenCare==='function'?createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,mobile,
+        openCell:(p,e)=>life.open(p,e),message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react}):null;
+    globalThis.gardenCare=gardenCare;globalThis.walkResident=resident;   // для проверки
     const farm=createFarm(THREE,scene,{earth,ground,closeCatalog:()=>garden.closeCatalog(),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Домашние питомцы: кошка и собака живут в доме (pets.js).
@@ -2370,6 +2374,7 @@ ${bedLight('terrainPoint.y')}
             if(arranging&&furniture.tap(ray,hit?.point)){look=null;return;}
             if(care.tap(ray,resident.position)){look=null;return;}
             if(pets?.tap(ray)){look=null;return;}
+            if(!garden.building&&gardenCare?.tap(ray,e)){look=null;return;}
             if(farm.tap(ray,resident.position)){look=null;return;}
             if(!garden.building&&tractor.tap(ray)){look=null;return;}
             // A wall also covers the ground behind it. Do not offer to walk through it.
@@ -2724,7 +2729,7 @@ ${bedLight('terrainPoint.y')}
             p.z=clamp(p.z+swimming*.09*dt,-field.limit,field.limit);
         }else if(!tractor.driving&&!acts.resting){body.update(p,dt,pace);buoySpeed=0;}
         if(swimming>0||acts.acting||tractor.driving)body.reset();
-        garden.update(dt,currentLevel);fishing.update(now/1000);acts.update(dt);flowers.update();orchard.update(dt);
+        garden.update(dt,currentLevel);fishing.update(now/1000);acts.update(dt);flowers.update();orchard.update(dt);gardenCare?.update(dt,resident.position,garden.building||!!garden.wallMode);
         const cast=fishing.cast;
         const landing=cast&&cast.landing;
         const haul=landing?clamp((now/1000-landing.start)/1.2,0,1):0;

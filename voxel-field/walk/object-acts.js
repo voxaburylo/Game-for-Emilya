@@ -1444,7 +1444,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         const item=candidates.sort((a,b)=>rank(a)-rank(b))[0];
         return item&&options(item)[0]?.fn;
     }
-    function perform(kind,o){if(kind==="water")cancelWater();schedule(labels[kind]||kind,()=>go(kind,o.item||null,o),o.item);}
+    function perform(kind,o){if(kind==="water")cancelWater();schedule(o.label||labels[kind]||kind,()=>go(kind,o.item||null,o),o.item);}
     function atTable(item){
         const task=plan||act;
         return !!(task?.table&&item&&(item===task.table||item===task.chairItem));
