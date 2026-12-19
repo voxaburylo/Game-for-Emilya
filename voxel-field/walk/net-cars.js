@@ -45,8 +45,12 @@ function cleanNetTune(t){
     return out;
 }
 
-function createNetCars(T,scene,{load,dress,ground,now=()=>Date.now()}={}){
+function createNetCars(T,scene,{load,dress,ground,tyres,now=()=>Date.now()}={}){
     const Snap=globalThis.Snap?.SnapshotInterpolation;
+    // Колея (tyre-tracks.js, те же следы, что у своей машины и трактора): чужие колёса продавливают
+    // землю у меня на экране. tyres — объект или функция, которая его возвращает (появляется позже).
+    const trail=()=>typeof tyres==='function'?tyres():tyres;
+    let rutClock=0,rutDirty=false,pos=null;
     const assets=new Map(),cars=new Map();
     load??=model=>{
         if(!assets.has(model))assets.set(model,new Promise((ok,fail)=>{
@@ -62,6 +66,7 @@ function createNetCars(T,scene,{load,dress,ground,now=()=>Date.now()}={}){
     function drop(pid){
         const c=cars.get(pid);if(!c)return;
         if(c.mesh)scene.remove(c.mesh);
+        for(let i=0;i<(c.rig?.wheels?.length||0);i++)trail()?.lift(c.key+i);
         cars.delete(pid);
     }
     // Одно сообщение от игрока pid: car — массив из pos, tune — тюнинг (иногда), time — его часы.
@@ -121,6 +126,22 @@ function createNetCars(T,scene,{load,dress,ground,now=()=>Date.now()}={}){
                 bulb.material.color.setHex(blink?0xff9900:end>0?0xfff6d2:s.brake?0xff1710:0x801008);
             }
             if(c.rig?.beam)c.rig.beam.visible=!!s.lights;
+            ruts(c,s);
+        }
+        rutClock+=dt;
+        if(rutDirty&&rutClock>.4){rutClock=0;rutDirty=false;trail()?.commit();}
+    }
+    function ruts(c,s){
+        const t=trail();if(!t||!c.rig?.wheels)return;
+        pos??=new T.Vector3();
+        const spec=globalThis.carSpec?.(c)||{},yaw=c.rot+(spec.flip?Math.PI:0),load=spec.load||.55;
+        c.mesh.updateMatrixWorld(true);
+        for(const [i,w] of c.rig.wheels.entries()){
+            w.pivot.getWorldPosition(pos);
+            // Колесо в воздухе (прыжок на трамплине) следа не оставляет.
+            if(ground&&pos.y-(w.radius||.33)>ground(pos.x,pos.z)+.25){t.lift(c.key+i);continue;}
+            t.wheel(c.key+i,pos.x,pos.z,yaw-(w.front?s.steer:0),.1,load,s.v<0?-1:1,w.pivot.position.x>0?1:-1,s.v);
+            rutDirty=true;
         }
     }
     return {receive,update,drop,get cars(){return cars;},car:pid=>cars.get(pid)};
