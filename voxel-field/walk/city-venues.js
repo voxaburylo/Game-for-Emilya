@@ -111,7 +111,7 @@ function tableOrder(earth,hero,index,valid){
 }
 
 function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,awningTexture,
-    ground,camera,walkTo,earth,hero,mobile}){
+    ground,camera,walkTo,earth,hero,mobile,roofKit,windowPane,seeded,weathered}){
     const cache=new Map();
     const interiors=createCityInteriors(THREE,{details,tex,merger,shared});
     function load(name){
@@ -140,6 +140,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         obj.position.set(o.x,base,o.z);obj.rotation.y=r;obj.userData.cityItem=o.id;
         obj.add(inside,roof,front);inside.visible=false;
         const plaster=lambert({map:tex('decor/'+wall+'.jpg'),...relief(wall,1.4)});
+        if(weathered)weathered(plaster,base);
         const ink=plan.clinic?0x397576:o.id==='sin-atb'?0x214c83:o.id==='sin-avr'?0x9c352c:style.sign;
         const cream=lambert({color:style.trim}),accent=lambert({color:ink});
         const glass=new THREE.MeshPhongMaterial({color:0xc4d7df,envMap:sky,reflectivity:.32,transparent:true,opacity:.23,depthWrite:false,side:THREE.DoubleSide});
@@ -147,6 +148,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         merger().box(w,.55,d,0,-.32,0,0,2).mesh(mat.stone,obj);
         merger().box(w,.06,d,0,-.03,0,0,2.1).mesh(lambert({map:tex('decor/'+floor+'.jpg')}),obj).receiveShadow=true;
         merger().box(w+.26,.2,d+.26,0,h+.1,0,0,3).mesh(mat.roof,roof);
+        if(roofKit){const kit=details.batch();roofKit(kit,w,d,h+.2,o.id,false);kit.finish(roof);}
         const trim=merger(),frames=merger(),panes=merger(),sides=[];
         trim.box(w+.38,.18,d+.38,0,h-.08,0);
         for(const part of plan.walls){
@@ -175,15 +177,20 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         if(h>=5.7){
             // Tall offices get a row of ordinary windows on every upper floor.
             const tall=style.big&&!plan.clinic;
-            const count=Math.floor(w/(plan.clinic||tall?2.4:1.8)),windows=merger(),height=plan.clinic||tall?Math.min(h-4.55,1.65):h-4.55;
+            const paneRnd=seeded?seeded(o.id):Math.random;
+            const count=Math.floor(w/(plan.clinic||tall?2.4:1.8)),windows=merger(),pvc=merger(),height=plan.clinic||tall?Math.min(h-4.55,1.65):h-4.55;
             const rows=tall?Math.max(1,Math.floor((h-4.3)/3)):1;
             for(let row=0;row<rows;row++)for(let i=0;i<count;i++){
                 const x=w*((i+.5)/count-.5),y=plan.clinic?(h+4)/2:tall?4.9+row*3+height/2:4.18+height/2;
                 trim.box(1.26,height,.09,x,y,Z+.04);
-                windows.box(1.12,height-.14,.05,x,y,Z+.105);
-                frames.box(.055,height-.12,.06,x,y,Z+.15);
+                if(windowPane)windows.add(windowPane(1.12,height-.14,paneRnd),x,y,Z+.12);else windows.box(1.12,height-.14,.05,x,y,Z+.105);
+                // White plastic frames with a sill, as on the town's other houses.
+                pvc.box(.07,height-.12,.07,x,y,Z+.15);
+                pvc.box(1.12,.07,.08,x,y+height/2-.1,Z+.14);
+                pvc.box(1.34,.045,.22,x,y-height/2-.03,Z+.17);
             }
-            windows.mesh(mat.glass,front);
+            windows.mesh(windowPane?mat.window:mat.glass,front);
+            if(mat.pvc)pvc.mesh(mat.pvc,front);
             trim.box(w,.12,.34,0,4,Z);
         }
         trim.mesh(cream,roof);
