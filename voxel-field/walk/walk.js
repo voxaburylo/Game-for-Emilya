@@ -897,6 +897,8 @@ async function play() {
     sun.shadow.mapSize.set(2048,2048);
     // «Ультра» на ПК: мягкие тени в углах и под мебелью (hd-render.js, библиотека N8AO).
     const hd=createHdRender(THREE,renderer,scene,camera,{mobile,sun});
+    // Новые вещи готовятся и для кадра с мягкими тенями («Ультра»), см. gpu-warm.js.
+    if(typeof prepareObject==='function')prepareObject.targets=()=>hd.active&&hd.target?[hd.target]:[];
     const shadowReach=28;
     Object.assign(sun.shadow.camera,{left:-shadowReach,right:shadowReach,top:shadowReach,bottom:-shadowReach,near:1,far:170});
     sun.shadow.camera.updateProjectionMatrix();
