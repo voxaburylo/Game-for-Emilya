@@ -123,10 +123,16 @@ function createAnimalCare({wildlife,earth,message,point,person,acts,collision}){
     // Зверь сам пришёл за угощением или поел из кормушки рядом — сказать игроку.
     const kindIcon={horse:'🐴',deer:'🦌',stag:'🦌',fox:'🦊',husky:'🐺',wolf:'🐺',bear:'🐻'};
     let lastNotice=0;
+    const cropIcon={cabbage:'🥬',lettuce:'🥬',carrot:'🥕',strawberry:'🍓',raspberry:'🍇',corn:'🌽'};
     wildlife.onNotice?.((a,what,id)=>{
         const d=Math.hypot(a.x-hero.x,a.z-hero.z),t=Date.now();
-        if(d>30||t-lastNotice<45000)return;lastNotice=t;
         const icon=kindIcon[a.type]||'🐾',name=wildlife.title(a);
+        // Огород: сначала картинки (дети не читают), потом короткие слова.
+        const crop=cropIcon[id]||'🥬',she=a.kind.she;
+        if(what==='raid'){if(d<60)message(icon+crop+'❗ '+name+(she?' пришла':' пришёл')+' есть огород! 🏃 Прогони или 🚧 поставь забор.');return;}
+        if(what==='ate'){if(d<60)message(icon+'😋'+crop+' '+name+(she?' съела':' съел')+' урожай. 🚧 Забор вокруг грядок — и звери не придут.');return;}
+        if(what==='chased'){message('🏃💨'+icon+' Прогнали! Огород цел 👍');return;}
+        if(d>30||t-lastNotice<45000)return;lastNotice=t;
         if(what==='beg')message(icon+' '+name+(a.kind.she?' пришла':' пришёл')+' к тебе за угощением! Коснись, чтобы угостить.');
 
     });

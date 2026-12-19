@@ -466,6 +466,29 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         const pen=open?null:seen;pens.set(i,pen);return pen;
     }
     const enclosed=i=>!!penOf(i);
+    // Огорожена ли клетка со всех сторон забором или стенами (тогда косули к грядке
+    // не попадут). Калитка считается закрытой.
+    const fencedCells=new Map();let fencedStamp='';
+    function fenced(x,z){
+        const stamp=fenceRevision+':'+earth.revision;
+        if(fencedStamp!==stamp){fencedCells.clear();fencedStamp=stamp;}
+        const k0=Math.round(x)+','+Math.round(z);
+        if(fencedCells.has(k0))return fencedCells.get(k0);
+        const seen=new Set([k0]),queue=[[Math.round(x),Math.round(z)]];
+        let open=!fences.size&&!earth.walls.size;
+        while(queue.length&&!open){
+            const [cx,cz]=queue.pop();
+            for(const [dx,dz,key] of [[1,0,wallKey(cx+1,cz,'z')],[-1,0,wallKey(cx,cz,'z')],[0,1,wallKey(cx,cz+1,'x')],[0,-1,wallKey(cx,cz,'x')]]){
+                if(blocked(key))continue;
+                const k=(cx+dx)+','+(cz+dz);if(seen.has(k))continue;
+                seen.add(k);queue.push([cx+dx,cz+dz]);
+                if(seen.size>900){open=true;break;}
+            }
+        }
+        if(open){fencedCells.set(k0,false);return false;}
+        for(const k of seen)fencedCells.set(k,true);
+        return true;
+    }
     function inside(i,x,z){return !!penOf(i)?.has(Math.round(x)+','+Math.round(z));}
     function freeCells(i){
         const pen=penOf(i);if(!pen)return [];
@@ -849,5 +872,5 @@ ${Object.entries(fenceStyles).map(([id,st])=>`<button type="button" data-farm="f
         solids:(x0,z0,x1,z1)=>solids((x0+x1)/2,(z0+z1)/2,Math.max(x1-x0,z1-z0)/2+3),
         get active(){return !!mode;},
         focus(p){const c=coops[0];return c?coopCenter(c):p;},
-        get coops(){return coops;},get hens(){return hens;},fences,wrecks,smash,enclosed,debris};
+        get coops(){return coops;},get hens(){return hens;},fences,wrecks,smash,enclosed,fenced,debris};
 }
