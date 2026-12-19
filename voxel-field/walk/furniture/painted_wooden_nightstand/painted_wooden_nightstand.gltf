@@ -1,115 +1,11 @@
 {
   "asset": {
-    "generator": "Khronos glTF Blender I/O v4.0.44",
+    "generator": "glTF-Transform v4.5.1",
     "version": "2.0"
   },
-  "scene": 0,
-  "scenes": [
-    {
-      "name": "Scene",
-      "nodes": [
-        0,
-        1
-      ]
-    }
-  ],
-  "nodes": [
-    {
-      "mesh": 0,
-      "name": "painted_wooden_nightstand"
-    },
-    {
-      "mesh": 1,
-      "name": "painted_wooden_nightstand_drawer",
-      "translation": [
-        -0.000606271147262305,
-        0.5120623707771301,
-        0.2108605057001114
-      ]
-    }
-  ],
-  "materials": [
-    {
-      "doubleSided": true,
-      "name": "painted_wooden_nightstand",
-      "normalTexture": {
-        "index": 0
-      },
-      "pbrMetallicRoughness": {
-        "baseColorTexture": {
-          "index": 1
-        },
-        "metallicFactor": 0,
-        "metallicRoughnessTexture": {
-          "index": 2
-        }
-      }
-    }
-  ],
-  "meshes": [
-    {
-      "name": "nightstand.024",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 0,
-            "NORMAL": 1,
-            "TEXCOORD_0": 2
-          },
-          "indices": 3,
-          "material": 0
-        }
-      ]
-    },
-    {
-      "name": "nightstand.025",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 4,
-            "NORMAL": 5,
-            "TEXCOORD_0": 6
-          },
-          "indices": 7,
-          "material": 0
-        }
-      ]
-    }
-  ],
-  "textures": [
-    {
-      "sampler": 0,
-      "source": 0
-    },
-    {
-      "sampler": 0,
-      "source": 1
-    },
-    {
-      "sampler": 0,
-      "source": 2
-    }
-  ],
-  "images": [
-    {
-      "mimeType": "image/jpeg",
-      "name": "painted_wooden_nightstand_nor_gl",
-      "uri": "textures/painted_wooden_nightstand_nor_gl_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "painted_wooden_nightstand_diff",
-      "uri": "textures/painted_wooden_nightstand_diff_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "painted_wooden_nightstand_rough",
-      "uri": "textures/painted_wooden_nightstand_arm_1k.jpg"
-    }
-  ],
   "accessors": [
     {
-      "bufferView": 0,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 248,
       "max": [
@@ -122,28 +18,47 @@
         -1.6723493700965264e-8,
         -0.24924735724925995
       ],
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 0
     },
     {
-      "bufferView": 1,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 248,
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 12
     },
     {
-      "bufferView": 2,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 248,
-      "type": "VEC2"
+      "bufferView": 0,
+      "byteOffset": 24
     },
     {
-      "bufferView": 3,
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 248,
+      "normalized": true,
+      "bufferView": 0,
+      "byteOffset": 32
+    },
+    {
+      "type": "SCALAR",
       "componentType": 5123,
       "count": 540,
-      "type": "SCALAR"
+      "bufferView": 1,
+      "byteOffset": 0
     },
     {
-      "bufferView": 4,
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 870,
+      "bufferView": 1,
+      "byteOffset": 1080
+    },
+    {
+      "type": "VEC3",
       "componentType": 5126,
       "count": 255,
       "max": [
@@ -156,87 +71,174 @@
         -0.044534698128700256,
         -0.3756963312625885
       ],
-      "type": "VEC3"
+      "bufferView": 2,
+      "byteOffset": 0
     },
     {
-      "bufferView": 5,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 255,
-      "type": "VEC3"
+      "bufferView": 2,
+      "byteOffset": 12
     },
     {
-      "bufferView": 6,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 255,
-      "type": "VEC2"
+      "bufferView": 2,
+      "byteOffset": 24
     },
     {
-      "bufferView": 7,
-      "componentType": 5123,
-      "count": 870,
-      "type": "SCALAR"
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 255,
+      "normalized": true,
+      "bufferView": 2,
+      "byteOffset": 32
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
-      "byteLength": 2976,
       "byteOffset": 0,
+      "byteLength": 8928,
+      "byteStride": 36,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 2976,
-      "byteOffset": 2976,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 1984,
-      "byteOffset": 5952,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 1080,
-      "byteOffset": 7936,
+      "byteOffset": 8928,
+      "byteLength": 2820,
       "target": 34963
     },
     {
       "buffer": 0,
-      "byteLength": 3060,
-      "byteOffset": 9016,
+      "byteOffset": 11748,
+      "byteLength": 9180,
+      "byteStride": 36,
       "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 3060,
-      "byteOffset": 12076,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 2040,
-      "byteOffset": 15136,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 1740,
-      "byteOffset": 17176,
-      "target": 34963
     }
   ],
   "samplers": [
     {
       "magFilter": 9729,
-      "minFilter": 9987
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "painted_wooden_nightstand_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/painted_wooden_nightstand_nor_gl_1k.jpg"
+    },
+    {
+      "name": "painted_wooden_nightstand_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/painted_wooden_nightstand_diff_1k.jpg"
+    },
+    {
+      "name": "painted_wooden_nightstand_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/painted_wooden_nightstand_arm_1k.jpg"
     }
   ],
   "buffers": [
     {
-      "byteLength": 18916,
-      "uri": "painted_wooden_nightstand.bin"
+      "uri": "painted_wooden_nightstand.bin",
+      "byteLength": 20928
     }
-  ]
+  ],
+  "materials": [
+    {
+      "name": "painted_wooden_nightstand",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "nightstand.024",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2,
+            "COLOR_0": 3
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 4
+        }
+      ]
+    },
+    {
+      "name": "nightstand.025",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 6,
+            "NORMAL": 7,
+            "TEXCOORD_0": 8,
+            "COLOR_0": 9
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 5
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "painted_wooden_nightstand",
+      "mesh": 0
+    },
+    {
+      "name": "painted_wooden_nightstand_drawer",
+      "translation": [
+        -0.000606271147262305,
+        0.5120623707771301,
+        0.2108605057001114
+      ],
+      "mesh": 1
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0,
+        1
+      ]
+    }
+  ],
+  "scene": 0
 }

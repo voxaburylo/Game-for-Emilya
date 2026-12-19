@@ -1,91 +1,11 @@
 {
   "asset": {
-    "generator": "Khronos glTF Blender I/O v4.4.55",
+    "generator": "glTF-Transform v4.5.1",
     "version": "2.0"
   },
-  "scene": 0,
-  "scenes": [
-    {
-      "name": "Scene",
-      "nodes": [
-        0
-      ]
-    }
-  ],
-  "nodes": [
-    {
-      "mesh": 0,
-      "name": "gallinera_chair"
-    }
-  ],
-  "materials": [
-    {
-      "doubleSided": true,
-      "name": "gallinera_chair",
-      "normalTexture": {
-        "index": 0
-      },
-      "pbrMetallicRoughness": {
-        "baseColorTexture": {
-          "index": 1
-        },
-        "metallicFactor": 0,
-        "metallicRoughnessTexture": {
-          "index": 2
-        }
-      }
-    }
-  ],
-  "meshes": [
-    {
-      "name": "Cube.021",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 0,
-            "NORMAL": 1,
-            "TEXCOORD_0": 2
-          },
-          "indices": 3,
-          "material": 0
-        }
-      ]
-    }
-  ],
-  "textures": [
-    {
-      "sampler": 0,
-      "source": 0
-    },
-    {
-      "sampler": 0,
-      "source": 1
-    },
-    {
-      "sampler": 0,
-      "source": 2
-    }
-  ],
-  "images": [
-    {
-      "mimeType": "image/jpeg",
-      "name": "gallinera_chair_nor_gl",
-      "uri": "textures/gallinera_chair_nor_gl_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "gallinera_chair_diff",
-      "uri": "textures/gallinera_chair_diff_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "gallinera_chair_rough",
-      "uri": "textures/gallinera_chair_arm_1k.jpg"
-    }
-  ],
   "accessors": [
     {
-      "bufferView": 0,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 8888,
       "max": [
@@ -98,63 +18,148 @@
         -0.00016570091247558594,
         -0.26559174060821533
       ],
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 0
     },
     {
-      "bufferView": 1,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 8888,
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 12
     },
     {
-      "bufferView": 2,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 8888,
-      "type": "VEC2"
+      "bufferView": 0,
+      "byteOffset": 24
     },
     {
-      "bufferView": 3,
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 8888,
+      "normalized": true,
+      "bufferView": 0,
+      "byteOffset": 32
+    },
+    {
+      "type": "SCALAR",
       "componentType": 5123,
       "count": 34680,
-      "type": "SCALAR"
+      "bufferView": 1,
+      "byteOffset": 0
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
-      "byteLength": 106656,
       "byteOffset": 0,
+      "byteLength": 319968,
+      "byteStride": 36,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 106656,
-      "byteOffset": 106656,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 71104,
-      "byteOffset": 213312,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
+      "byteOffset": 319968,
       "byteLength": 69360,
-      "byteOffset": 284416,
       "target": 34963
     }
   ],
   "samplers": [
     {
       "magFilter": 9729,
-      "minFilter": 9987
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "gallinera_chair_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/gallinera_chair_nor_gl_1k.jpg"
+    },
+    {
+      "name": "gallinera_chair_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/gallinera_chair_diff_1k.jpg"
+    },
+    {
+      "name": "gallinera_chair_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/gallinera_chair_arm_1k.jpg"
     }
   ],
   "buffers": [
     {
-      "byteLength": 353776,
-      "uri": "gallinera_chair.bin"
+      "uri": "gallinera_chair.bin",
+      "byteLength": 389328
     }
-  ]
+  ],
+  "materials": [
+    {
+      "name": "gallinera_chair",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Cube.021",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2,
+            "COLOR_0": 3
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 4
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "gallinera_chair",
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0
 }

@@ -1,188 +1,11 @@
 {
   "asset": {
-    "generator": "Khronos glTF Blender I/O v4.1.63",
+    "generator": "glTF-Transform v4.5.1",
     "version": "2.0"
   },
-  "scene": 0,
-  "scenes": [
-    {
-      "name": "Scene",
-      "nodes": [
-        4
-      ]
-    }
-  ],
-  "nodes": [
-    {
-      "mesh": 0,
-      "name": "chinese_cabinet_door_01",
-      "translation": [
-        -0.5466499924659729,
-        1.1135352849960327,
-        0.25662457942962646
-      ]
-    },
-    {
-      "mesh": 1,
-      "name": "chinese_cabinet_door_02",
-      "translation": [
-        0.5472373962402344,
-        1.1135352849960327,
-        0.25662457942962646
-      ]
-    },
-    {
-      "mesh": 2,
-      "name": "chinese_cabinet_drawer_01",
-      "translation": [
-        -0.2865453362464905,
-        1.3703293800354004,
-        -0.1661425232887268
-      ]
-    },
-    {
-      "mesh": 3,
-      "name": "chinese_cabinet_drawer_02",
-      "translation": [
-        0.2855112552642822,
-        1.3703293800354004,
-        -0.17241963744163513
-      ]
-    },
-    {
-      "children": [
-        0,
-        1,
-        2,
-        3
-      ],
-      "mesh": 4,
-      "name": "chinese_cabinet"
-    }
-  ],
-  "materials": [
-    {
-      "doubleSided": true,
-      "name": "chinese_cabinet",
-      "normalTexture": {
-        "index": 0
-      },
-      "pbrMetallicRoughness": {
-        "baseColorTexture": {
-          "index": 1
-        },
-        "metallicRoughnessTexture": {
-          "index": 2
-        }
-      }
-    }
-  ],
-  "meshes": [
-    {
-      "name": "Cube.002",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 0,
-            "NORMAL": 1,
-            "TEXCOORD_0": 2
-          },
-          "indices": 3,
-          "material": 0
-        }
-      ]
-    },
-    {
-      "name": "Cube.003",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 4,
-            "NORMAL": 5,
-            "TEXCOORD_0": 6
-          },
-          "indices": 7,
-          "material": 0
-        }
-      ]
-    },
-    {
-      "name": "Cube.001",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 8,
-            "NORMAL": 9,
-            "TEXCOORD_0": 10
-          },
-          "indices": 11,
-          "material": 0
-        }
-      ]
-    },
-    {
-      "name": "Cube.004",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 12,
-            "NORMAL": 13,
-            "TEXCOORD_0": 14
-          },
-          "indices": 15,
-          "material": 0
-        }
-      ]
-    },
-    {
-      "name": "Cube.013",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 16,
-            "NORMAL": 17,
-            "TEXCOORD_0": 18
-          },
-          "indices": 19,
-          "material": 0
-        }
-      ]
-    }
-  ],
-  "textures": [
-    {
-      "sampler": 0,
-      "source": 0
-    },
-    {
-      "sampler": 0,
-      "source": 1
-    },
-    {
-      "sampler": 0,
-      "source": 2
-    }
-  ],
-  "images": [
-    {
-      "mimeType": "image/jpeg",
-      "name": "chinese_cabinet_nor_gl",
-      "uri": "textures/chinese_cabinet_nor_gl_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "chinese_cabinet_diff",
-      "uri": "textures/chinese_cabinet_diff_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "chinese_cabinet_metal-chinese_cabinet_rough",
-      "uri": "textures/chinese_cabinet_arm_1k.jpg"
-    }
-  ],
   "accessors": [
     {
-      "bufferView": 0,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 689,
       "max": [
@@ -195,28 +18,68 @@
         -0.7967368960380554,
         -0.033675964921712875
       ],
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 0
     },
     {
-      "bufferView": 1,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 689,
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 12
     },
     {
-      "bufferView": 2,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 689,
-      "type": "VEC2"
+      "bufferView": 0,
+      "byteOffset": 24
     },
     {
-      "bufferView": 3,
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 689,
+      "normalized": true,
+      "bufferView": 0,
+      "byteOffset": 32
+    },
+    {
+      "type": "SCALAR",
       "componentType": 5123,
       "count": 1953,
-      "type": "SCALAR"
+      "bufferView": 1,
+      "byteOffset": 0
     },
     {
-      "bufferView": 4,
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 1929,
+      "bufferView": 1,
+      "byteOffset": 3908
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 1239,
+      "bufferView": 1,
+      "byteOffset": 7768
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 1173,
+      "bufferView": 1,
+      "byteOffset": 10248
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 40710,
+      "bufferView": 1,
+      "byteOffset": 12596
+    },
+    {
+      "type": "VEC3",
       "componentType": 5126,
       "count": 675,
       "max": [
@@ -229,28 +92,33 @@
         -0.7970734238624573,
         -0.03384299948811531
       ],
-      "type": "VEC3"
+      "bufferView": 2,
+      "byteOffset": 0
     },
     {
-      "bufferView": 5,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 675,
-      "type": "VEC3"
+      "bufferView": 2,
+      "byteOffset": 12
     },
     {
-      "bufferView": 6,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 675,
-      "type": "VEC2"
+      "bufferView": 2,
+      "byteOffset": 24
     },
     {
-      "bufferView": 7,
-      "componentType": 5123,
-      "count": 1929,
-      "type": "SCALAR"
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 675,
+      "normalized": true,
+      "bufferView": 2,
+      "byteOffset": 32
     },
     {
-      "bufferView": 8,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 416,
       "max": [
@@ -263,28 +131,33 @@
         -0.06551972776651382,
         -0.015512123703956604
       ],
-      "type": "VEC3"
+      "bufferView": 3,
+      "byteOffset": 0
     },
     {
-      "bufferView": 9,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 416,
-      "type": "VEC3"
+      "bufferView": 3,
+      "byteOffset": 12
     },
     {
-      "bufferView": 10,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 416,
-      "type": "VEC2"
+      "bufferView": 3,
+      "byteOffset": 24
     },
     {
-      "bufferView": 11,
-      "componentType": 5123,
-      "count": 1239,
-      "type": "SCALAR"
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 416,
+      "normalized": true,
+      "bufferView": 3,
+      "byteOffset": 32
     },
     {
-      "bufferView": 12,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 386,
       "max": [
@@ -297,28 +170,33 @@
         -0.06570170074701309,
         -0.015512123703956604
       ],
-      "type": "VEC3"
+      "bufferView": 4,
+      "byteOffset": 0
     },
     {
-      "bufferView": 13,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 386,
-      "type": "VEC3"
+      "bufferView": 4,
+      "byteOffset": 12
     },
     {
-      "bufferView": 14,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 386,
-      "type": "VEC2"
+      "bufferView": 4,
+      "byteOffset": 24
     },
     {
-      "bufferView": 15,
-      "componentType": 5123,
-      "count": 1173,
-      "type": "SCALAR"
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 386,
+      "normalized": true,
+      "bufferView": 4,
+      "byteOffset": 32
     },
     {
-      "bufferView": 16,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 10301,
       "max": [
@@ -331,159 +209,274 @@
         -0.00004253143197274767,
         -0.2558270990848541
       ],
-      "type": "VEC3"
+      "bufferView": 5,
+      "byteOffset": 0
     },
     {
-      "bufferView": 17,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 10301,
-      "type": "VEC3"
+      "bufferView": 5,
+      "byteOffset": 12
     },
     {
-      "bufferView": 18,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 10301,
-      "type": "VEC2"
+      "bufferView": 5,
+      "byteOffset": 24
     },
     {
-      "bufferView": 19,
-      "componentType": 5123,
-      "count": 40710,
-      "type": "SCALAR"
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 10301,
+      "normalized": true,
+      "bufferView": 5,
+      "byteOffset": 32
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
-      "byteLength": 8268,
       "byteOffset": 0,
+      "byteLength": 24804,
+      "byteStride": 36,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 8268,
-      "byteOffset": 8268,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 5512,
-      "byteOffset": 16536,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 3906,
-      "byteOffset": 22048,
+      "byteOffset": 24804,
+      "byteLength": 94016,
       "target": 34963
     },
     {
       "buffer": 0,
-      "byteLength": 8100,
-      "byteOffset": 25956,
+      "byteOffset": 118820,
+      "byteLength": 24300,
+      "byteStride": 36,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 8100,
-      "byteOffset": 34056,
+      "byteOffset": 143120,
+      "byteLength": 14976,
+      "byteStride": 36,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 5400,
-      "byteOffset": 42156,
+      "byteOffset": 158096,
+      "byteLength": 13896,
+      "byteStride": 36,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 3858,
-      "byteOffset": 47556,
-      "target": 34963
-    },
-    {
-      "buffer": 0,
-      "byteLength": 4992,
-      "byteOffset": 51416,
+      "byteOffset": 171992,
+      "byteLength": 370836,
+      "byteStride": 36,
       "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 4992,
-      "byteOffset": 56408,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 3328,
-      "byteOffset": 61400,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 2478,
-      "byteOffset": 64728,
-      "target": 34963
-    },
-    {
-      "buffer": 0,
-      "byteLength": 4632,
-      "byteOffset": 67208,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 4632,
-      "byteOffset": 71840,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 3088,
-      "byteOffset": 76472,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 2346,
-      "byteOffset": 79560,
-      "target": 34963
-    },
-    {
-      "buffer": 0,
-      "byteLength": 123612,
-      "byteOffset": 81908,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 123612,
-      "byteOffset": 205520,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 82408,
-      "byteOffset": 329132,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 81420,
-      "byteOffset": 411540,
-      "target": 34963
     }
   ],
   "samplers": [
     {
       "magFilter": 9729,
-      "minFilter": 9987
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "chinese_cabinet_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/chinese_cabinet_nor_gl_1k.jpg"
+    },
+    {
+      "name": "chinese_cabinet_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/chinese_cabinet_diff_1k.jpg"
+    },
+    {
+      "name": "chinese_cabinet_metal-chinese_cabinet_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/chinese_cabinet_arm_1k.jpg"
     }
   ],
   "buffers": [
     {
-      "byteLength": 492960,
-      "uri": "chinese_cabinet.bin"
+      "uri": "chinese_cabinet.bin",
+      "byteLength": 542828
     }
-  ]
+  ],
+  "materials": [
+    {
+      "name": "chinese_cabinet",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Cube.002",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2,
+            "COLOR_0": 3
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 4
+        }
+      ]
+    },
+    {
+      "name": "Cube.003",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 9,
+            "NORMAL": 10,
+            "TEXCOORD_0": 11,
+            "COLOR_0": 12
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 5
+        }
+      ]
+    },
+    {
+      "name": "Cube.001",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 13,
+            "NORMAL": 14,
+            "TEXCOORD_0": 15,
+            "COLOR_0": 16
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 6
+        }
+      ]
+    },
+    {
+      "name": "Cube.004",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 17,
+            "NORMAL": 18,
+            "TEXCOORD_0": 19,
+            "COLOR_0": 20
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 7
+        }
+      ]
+    },
+    {
+      "name": "Cube.013",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 21,
+            "NORMAL": 22,
+            "TEXCOORD_0": 23,
+            "COLOR_0": 24
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 8
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "chinese_cabinet_door_01",
+      "translation": [
+        -0.5466499924659729,
+        1.1135352849960327,
+        0.25662457942962646
+      ],
+      "mesh": 0
+    },
+    {
+      "name": "chinese_cabinet_door_02",
+      "translation": [
+        0.5472373962402344,
+        1.1135352849960327,
+        0.25662457942962646
+      ],
+      "mesh": 1
+    },
+    {
+      "name": "chinese_cabinet_drawer_01",
+      "translation": [
+        -0.2865453362464905,
+        1.3703293800354004,
+        -0.1661425232887268
+      ],
+      "mesh": 2
+    },
+    {
+      "name": "chinese_cabinet_drawer_02",
+      "translation": [
+        0.2855112552642822,
+        1.3703293800354004,
+        -0.17241963744163513
+      ],
+      "mesh": 3
+    },
+    {
+      "name": "chinese_cabinet",
+      "mesh": 4,
+      "children": [
+        0,
+        1,
+        2,
+        3
+      ]
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        4
+      ]
+    }
+  ],
+  "scene": 0
 }

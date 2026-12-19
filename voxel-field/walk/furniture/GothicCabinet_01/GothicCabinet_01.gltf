@@ -1,210 +1,11 @@
 {
   "asset": {
-    "generator": "Khronos glTF Blender I/O v1.6.16",
+    "generator": "glTF-Transform v4.5.1",
     "version": "2.0"
   },
-  "scene": 0,
-  "scenes": [
-    {
-      "name": "Scene",
-      "nodes": [
-        0,
-        1,
-        2,
-        3,
-        4
-      ]
-    }
-  ],
-  "nodes": [
-    {
-      "mesh": 0,
-      "name": "GothicCabinet_01_cabinet"
-    },
-    {
-      "mesh": 1,
-      "name": "GothicCabinet_01_door4",
-      "rotation": [
-        0,
-        0.15239322185516357,
-        0,
-        0.9883199334144592
-      ],
-      "translation": [
-        0.70871502161026,
-        0.7437360286712646,
-        0.44861799478530884
-      ]
-    },
-    {
-      "mesh": 2,
-      "name": "GothicCabinet_01_door3",
-      "rotation": [
-        0,
-        -0.08332230895757675,
-        0,
-        0.9965226650238037
-      ],
-      "translation": [
-        -0.6909459829330444,
-        0.7437360286712646,
-        0.44861799478530884
-      ]
-    },
-    {
-      "mesh": 3,
-      "name": "GothicCabinet_01_door2",
-      "rotation": [
-        0,
-        0.09699027240276337,
-        0,
-        0.9952853322029114
-      ],
-      "translation": [
-        0.70871502161026,
-        1.7461400032043457,
-        0.44861799478530884
-      ]
-    },
-    {
-      "mesh": 4,
-      "name": "GothicCabinet_01_door1",
-      "rotation": [
-        0,
-        -0.04182601720094681,
-        0,
-        0.9991250038146973
-      ],
-      "translation": [
-        -0.6909459829330444,
-        1.7461400032043457,
-        0.44861799478530884
-      ]
-    }
-  ],
-  "materials": [
-    {
-      "doubleSided": true,
-      "name": "GothicCabinet_01",
-      "normalTexture": {
-        "index": 0
-      },
-      "pbrMetallicRoughness": {
-        "baseColorTexture": {
-          "index": 1
-        },
-        "metallicRoughnessTexture": {
-          "index": 2
-        }
-      }
-    }
-  ],
-  "meshes": [
-    {
-      "name": "Plane.004",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 0,
-            "NORMAL": 1,
-            "TEXCOORD_0": 2
-          },
-          "indices": 3,
-          "material": 0
-        }
-      ]
-    },
-    {
-      "name": "Plane.008",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 4,
-            "NORMAL": 5,
-            "TEXCOORD_0": 6
-          },
-          "indices": 7,
-          "material": 0
-        }
-      ]
-    },
-    {
-      "name": "Plane.007",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 8,
-            "NORMAL": 9,
-            "TEXCOORD_0": 10
-          },
-          "indices": 11,
-          "material": 0
-        }
-      ]
-    },
-    {
-      "name": "Plane.001",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 12,
-            "NORMAL": 13,
-            "TEXCOORD_0": 14
-          },
-          "indices": 15,
-          "material": 0
-        }
-      ]
-    },
-    {
-      "name": "Plane.000",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 16,
-            "NORMAL": 17,
-            "TEXCOORD_0": 18
-          },
-          "indices": 19,
-          "material": 0
-        }
-      ]
-    }
-  ],
-  "textures": [
-    {
-      "sampler": 0,
-      "source": 0
-    },
-    {
-      "sampler": 0,
-      "source": 1
-    },
-    {
-      "sampler": 0,
-      "source": 2
-    }
-  ],
-  "images": [
-    {
-      "mimeType": "image/jpeg",
-      "name": "GothicCabinet_01_nor_gl",
-      "uri": "textures/GothicCabinet_01_nor_gl_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "GothicCabinet_01_diff",
-      "uri": "textures/GothicCabinet_01_diff_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "GothicCabinet_01_metallic-GothicCabinet_01_roughness",
-      "uri": "textures/GothicCabinet_01_arm_1k.jpg"
-    }
-  ],
   "accessors": [
     {
-      "bufferView": 0,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 3967,
       "max": [
@@ -217,28 +18,68 @@
         -7.45047969985535e-8,
         -0.4573075771331787
       ],
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 0
     },
     {
-      "bufferView": 1,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 3967,
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 12
     },
     {
-      "bufferView": 2,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 3967,
-      "type": "VEC2"
+      "bufferView": 0,
+      "byteOffset": 24
     },
     {
-      "bufferView": 3,
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 3967,
+      "normalized": true,
+      "bufferView": 0,
+      "byteOffset": 32
+    },
+    {
+      "type": "SCALAR",
       "componentType": 5123,
       "count": 11154,
-      "type": "SCALAR"
+      "bufferView": 1,
+      "byteOffset": 0
     },
     {
-      "bufferView": 4,
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 6333,
+      "bufferView": 1,
+      "byteOffset": 22308
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 6345,
+      "bufferView": 1,
+      "byteOffset": 34976
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 6333,
+      "bufferView": 1,
+      "byteOffset": 47668
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 6345,
+      "bufferView": 1,
+      "byteOffset": 60336
+    },
+    {
+      "type": "VEC3",
       "componentType": 5126,
       "count": 2227,
       "max": [
@@ -251,28 +92,33 @@
         -0.44867900013923645,
         -0.03863227367401123
       ],
-      "type": "VEC3"
+      "bufferView": 2,
+      "byteOffset": 0
     },
     {
-      "bufferView": 5,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 2227,
-      "type": "VEC3"
+      "bufferView": 2,
+      "byteOffset": 12
     },
     {
-      "bufferView": 6,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 2227,
-      "type": "VEC2"
+      "bufferView": 2,
+      "byteOffset": 24
     },
     {
-      "bufferView": 7,
-      "componentType": 5123,
-      "count": 6333,
-      "type": "SCALAR"
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 2227,
+      "normalized": true,
+      "bufferView": 2,
+      "byteOffset": 32
     },
     {
-      "bufferView": 8,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 2248,
       "max": [
@@ -285,28 +131,33 @@
         -0.44867900013923645,
         -0.03863206505775452
       ],
-      "type": "VEC3"
+      "bufferView": 3,
+      "byteOffset": 0
     },
     {
-      "bufferView": 9,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 2248,
-      "type": "VEC3"
+      "bufferView": 3,
+      "byteOffset": 12
     },
     {
-      "bufferView": 10,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 2248,
-      "type": "VEC2"
+      "bufferView": 3,
+      "byteOffset": 24
     },
     {
-      "bufferView": 11,
-      "componentType": 5123,
-      "count": 6345,
-      "type": "SCALAR"
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 2248,
+      "normalized": true,
+      "bufferView": 3,
+      "byteOffset": 32
     },
     {
-      "bufferView": 12,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 2229,
       "max": [
@@ -319,28 +170,33 @@
         -0.4470573663711548,
         -0.038632363080978394
       ],
-      "type": "VEC3"
+      "bufferView": 4,
+      "byteOffset": 0
     },
     {
-      "bufferView": 13,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 2229,
-      "type": "VEC3"
+      "bufferView": 4,
+      "byteOffset": 12
     },
     {
-      "bufferView": 14,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 2229,
-      "type": "VEC2"
+      "bufferView": 4,
+      "byteOffset": 24
     },
     {
-      "bufferView": 15,
-      "componentType": 5123,
-      "count": 6333,
-      "type": "SCALAR"
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 2229,
+      "normalized": true,
+      "bufferView": 4,
+      "byteOffset": 32
     },
     {
-      "bufferView": 16,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 2251,
       "max": [
@@ -353,139 +209,296 @@
         -0.4470573663711548,
         -0.038632363080978394
       ],
-      "type": "VEC3"
+      "bufferView": 5,
+      "byteOffset": 0
     },
     {
-      "bufferView": 17,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 2251,
-      "type": "VEC3"
+      "bufferView": 5,
+      "byteOffset": 12
     },
     {
-      "bufferView": 18,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 2251,
-      "type": "VEC2"
+      "bufferView": 5,
+      "byteOffset": 24
     },
     {
-      "bufferView": 19,
-      "componentType": 5123,
-      "count": 6345,
-      "type": "SCALAR"
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 2251,
+      "normalized": true,
+      "bufferView": 5,
+      "byteOffset": 32
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
-      "byteLength": 47604,
-      "byteOffset": 0
+      "byteOffset": 0,
+      "byteLength": 142812,
+      "byteStride": 36,
+      "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 47604,
-      "byteOffset": 47604
+      "byteOffset": 142812,
+      "byteLength": 73028,
+      "target": 34963
     },
     {
       "buffer": 0,
-      "byteLength": 31736,
-      "byteOffset": 95208
+      "byteOffset": 215840,
+      "byteLength": 80172,
+      "byteStride": 36,
+      "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 22308,
-      "byteOffset": 126944
+      "byteOffset": 296012,
+      "byteLength": 80928,
+      "byteStride": 36,
+      "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 26724,
-      "byteOffset": 149252
+      "byteOffset": 376940,
+      "byteLength": 80244,
+      "byteStride": 36,
+      "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 26724,
-      "byteOffset": 175976
-    },
-    {
-      "buffer": 0,
-      "byteLength": 17816,
-      "byteOffset": 202700
-    },
-    {
-      "buffer": 0,
-      "byteLength": 12666,
-      "byteOffset": 220516
-    },
-    {
-      "buffer": 0,
-      "byteLength": 26976,
-      "byteOffset": 233184
-    },
-    {
-      "buffer": 0,
-      "byteLength": 26976,
-      "byteOffset": 260160
-    },
-    {
-      "buffer": 0,
-      "byteLength": 17984,
-      "byteOffset": 287136
-    },
-    {
-      "buffer": 0,
-      "byteLength": 12690,
-      "byteOffset": 305120
-    },
-    {
-      "buffer": 0,
-      "byteLength": 26748,
-      "byteOffset": 317812
-    },
-    {
-      "buffer": 0,
-      "byteLength": 26748,
-      "byteOffset": 344560
-    },
-    {
-      "buffer": 0,
-      "byteLength": 17832,
-      "byteOffset": 371308
-    },
-    {
-      "buffer": 0,
-      "byteLength": 12666,
-      "byteOffset": 389140
-    },
-    {
-      "buffer": 0,
-      "byteLength": 27012,
-      "byteOffset": 401808
-    },
-    {
-      "buffer": 0,
-      "byteLength": 27012,
-      "byteOffset": 428820
-    },
-    {
-      "buffer": 0,
-      "byteLength": 18008,
-      "byteOffset": 455832
-    },
-    {
-      "buffer": 0,
-      "byteLength": 12690,
-      "byteOffset": 473840
+      "byteOffset": 457184,
+      "byteLength": 81036,
+      "byteStride": 36,
+      "target": 34962
     }
   ],
   "samplers": [
     {
       "magFilter": 9729,
-      "minFilter": 9987
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "GothicCabinet_01_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/GothicCabinet_01_nor_gl_1k.jpg"
+    },
+    {
+      "name": "GothicCabinet_01_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/GothicCabinet_01_diff_1k.jpg"
+    },
+    {
+      "name": "GothicCabinet_01_metallic-GothicCabinet_01_roughness",
+      "mimeType": "image/jpeg",
+      "uri": "textures/GothicCabinet_01_arm_1k.jpg"
     }
   ],
   "buffers": [
     {
-      "byteLength": 486532,
-      "uri": "GothicCabinet_01.bin"
+      "uri": "GothicCabinet_01.bin",
+      "byteLength": 538220
     }
-  ]
+  ],
+  "materials": [
+    {
+      "name": "GothicCabinet_01",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Plane.004",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2,
+            "COLOR_0": 3
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 4
+        }
+      ]
+    },
+    {
+      "name": "Plane.008",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 9,
+            "NORMAL": 10,
+            "TEXCOORD_0": 11,
+            "COLOR_0": 12
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 5
+        }
+      ]
+    },
+    {
+      "name": "Plane.007",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 13,
+            "NORMAL": 14,
+            "TEXCOORD_0": 15,
+            "COLOR_0": 16
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 6
+        }
+      ]
+    },
+    {
+      "name": "Plane.001",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 17,
+            "NORMAL": 18,
+            "TEXCOORD_0": 19,
+            "COLOR_0": 20
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 7
+        }
+      ]
+    },
+    {
+      "name": "Plane.000",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 21,
+            "NORMAL": 22,
+            "TEXCOORD_0": 23,
+            "COLOR_0": 24
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 8
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "GothicCabinet_01_cabinet",
+      "mesh": 0
+    },
+    {
+      "name": "GothicCabinet_01_door4",
+      "translation": [
+        0.70871502161026,
+        0.7437360286712646,
+        0.44861799478530884
+      ],
+      "rotation": [
+        0,
+        0.15239322185516357,
+        0,
+        0.9883199334144592
+      ],
+      "mesh": 1
+    },
+    {
+      "name": "GothicCabinet_01_door3",
+      "translation": [
+        -0.6909459829330444,
+        0.7437360286712646,
+        0.44861799478530884
+      ],
+      "rotation": [
+        0,
+        -0.08332230895757675,
+        0,
+        0.9965226650238037
+      ],
+      "mesh": 2
+    },
+    {
+      "name": "GothicCabinet_01_door2",
+      "translation": [
+        0.70871502161026,
+        1.7461400032043457,
+        0.44861799478530884
+      ],
+      "rotation": [
+        0,
+        0.09699027240276337,
+        0,
+        0.9952853322029114
+      ],
+      "mesh": 3
+    },
+    {
+      "name": "GothicCabinet_01_door1",
+      "translation": [
+        -0.6909459829330444,
+        1.7461400032043457,
+        0.44861799478530884
+      ],
+      "rotation": [
+        0,
+        -0.04182601720094681,
+        0,
+        0.9991250038146973
+      ],
+      "mesh": 4
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    }
+  ],
+  "scene": 0
 }

@@ -53,6 +53,14 @@
       "byteOffset": 16
     },
     {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 17173,
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 20
+    },
+    {
       "type": "VEC3",
       "componentType": 5122,
       "count": 170,
@@ -85,6 +93,14 @@
       "normalized": true,
       "bufferView": 2,
       "byteOffset": 16
+    },
+    {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 170,
+      "normalized": true,
+      "bufferView": 2,
+      "byteOffset": 20
     }
   ],
   "bufferViews": [
@@ -97,15 +113,15 @@
     {
       "buffer": 0,
       "byteOffset": 95780,
-      "byteLength": 343460,
-      "byteStride": 20,
+      "byteLength": 412152,
+      "byteStride": 24,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteOffset": 439240,
-      "byteLength": 3400,
-      "byteStride": 20,
+      "byteOffset": 507932,
+      "byteLength": 4080,
+      "byteStride": 24,
       "target": 34962
     }
   ],
@@ -160,7 +176,7 @@
   "buffers": [
     {
       "uri": "old_military_compressor.bin",
-      "byteLength": 442640
+      "byteLength": 512012
     }
   ],
   "materials": [
@@ -204,7 +220,8 @@
           "attributes": {
             "POSITION": 2,
             "NORMAL": 3,
-            "TEXCOORD_0": 4
+            "TEXCOORD_0": 4,
+            "COLOR_0": 5
           },
           "mode": 4,
           "material": 0,
@@ -212,9 +229,10 @@
         },
         {
           "attributes": {
-            "POSITION": 5,
-            "NORMAL": 6,
-            "TEXCOORD_0": 7
+            "POSITION": 6,
+            "NORMAL": 7,
+            "TEXCOORD_0": 8,
+            "COLOR_0": 9
           },
           "mode": 4,
           "material": 1,

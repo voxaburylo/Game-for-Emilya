@@ -53,6 +53,14 @@
       "byteOffset": 16
     },
     {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 5069,
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 20
+    },
+    {
       "type": "VEC3",
       "componentType": 5122,
       "count": 816,
@@ -85,6 +93,14 @@
       "normalized": true,
       "bufferView": 2,
       "byteOffset": 16
+    },
+    {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 816,
+      "normalized": true,
+      "bufferView": 2,
+      "byteOffset": 20
     }
   ],
   "bufferViews": [
@@ -97,15 +113,15 @@
     {
       "buffer": 0,
       "byteOffset": 36024,
-      "byteLength": 101380,
-      "byteStride": 20,
+      "byteLength": 121656,
+      "byteStride": 24,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteOffset": 137404,
-      "byteLength": 16320,
-      "byteStride": 20,
+      "byteOffset": 157680,
+      "byteLength": 19584,
+      "byteStride": 24,
       "target": 34962
     }
   ],
@@ -169,7 +185,7 @@
   "buffers": [
     {
       "uri": "hanging_industrial_lamp.bin",
-      "byteLength": 153724
+      "byteLength": 177264
     }
   ],
   "materials": [
@@ -232,7 +248,8 @@
           "attributes": {
             "POSITION": 2,
             "NORMAL": 3,
-            "TEXCOORD_0": 4
+            "TEXCOORD_0": 4,
+            "COLOR_0": 5
           },
           "mode": 4,
           "material": 0,
@@ -240,9 +257,10 @@
         },
         {
           "attributes": {
-            "POSITION": 5,
-            "NORMAL": 6,
-            "TEXCOORD_0": 7
+            "POSITION": 6,
+            "NORMAL": 7,
+            "TEXCOORD_0": 8,
+            "COLOR_0": 9
           },
           "mode": 4,
           "material": 1,

@@ -1,198 +1,11 @@
 {
   "asset": {
-    "generator": "Khronos glTF Blender I/O v4.0.44",
+    "generator": "glTF-Transform v4.5.1",
     "version": "2.0"
   },
-  "scene": 0,
-  "scenes": [
-    {
-      "name": "Scene",
-      "nodes": [
-        0,
-        1,
-        2,
-        3,
-        4
-      ]
-    }
-  ],
-  "nodes": [
-    {
-      "mesh": 0,
-      "name": "painted_wooden_cabinet"
-    },
-    {
-      "mesh": 1,
-      "name": "painted_wooden_cabinet_door_02",
-      "rotation": [
-        0,
-        0.058339107781648636,
-        0,
-        0.998296856880188
-      ],
-      "translation": [
-        0.5677881240844727,
-        0.5334159731864929,
-        0.21147114038467407
-      ]
-    },
-    {
-      "mesh": 2,
-      "name": "painted_wooden_cabinet_door_01",
-      "rotation": [
-        0,
-        -0.018814481794834137,
-        0,
-        0.9998230338096619
-      ],
-      "translation": [
-        -0.5682284235954285,
-        0.5324437022209167,
-        0.21147114038467407
-      ]
-    },
-    {
-      "mesh": 3,
-      "name": "painted_wooden_cabinet_drawer_02",
-      "translation": [
-        0.27456679940223694,
-        1.0465043783187866,
-        0.235148087143898
-      ]
-    },
-    {
-      "mesh": 4,
-      "name": "painted_wooden_cabinet_drawer_01",
-      "translation": [
-        -0.2802986204624176,
-        1.0465043783187866,
-        0.29159361124038696
-      ]
-    }
-  ],
-  "materials": [
-    {
-      "doubleSided": true,
-      "name": "painted_wooden_cabinet",
-      "normalTexture": {
-        "index": 0
-      },
-      "pbrMetallicRoughness": {
-        "baseColorTexture": {
-          "index": 1
-        },
-        "metallicRoughnessTexture": {
-          "index": 2
-        }
-      }
-    }
-  ],
-  "meshes": [
-    {
-      "name": "commode.014",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 0,
-            "NORMAL": 1,
-            "TEXCOORD_0": 2
-          },
-          "indices": 3,
-          "material": 0
-        }
-      ]
-    },
-    {
-      "name": "commode.015",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 4,
-            "NORMAL": 5,
-            "TEXCOORD_0": 6
-          },
-          "indices": 7,
-          "material": 0
-        }
-      ]
-    },
-    {
-      "name": "commode.016",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 8,
-            "NORMAL": 9,
-            "TEXCOORD_0": 10
-          },
-          "indices": 11,
-          "material": 0
-        }
-      ]
-    },
-    {
-      "name": "commode.017",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 12,
-            "NORMAL": 13,
-            "TEXCOORD_0": 14
-          },
-          "indices": 15,
-          "material": 0
-        }
-      ]
-    },
-    {
-      "name": "commode.018",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 16,
-            "NORMAL": 17,
-            "TEXCOORD_0": 18
-          },
-          "indices": 19,
-          "material": 0
-        }
-      ]
-    }
-  ],
-  "textures": [
-    {
-      "sampler": 0,
-      "source": 0
-    },
-    {
-      "sampler": 0,
-      "source": 1
-    },
-    {
-      "sampler": 0,
-      "source": 2
-    }
-  ],
-  "images": [
-    {
-      "mimeType": "image/jpeg",
-      "name": "painted_wooden_cabinet_nor_gl",
-      "uri": "textures/painted_wooden_cabinet_nor_gl_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "painted_wooden_cabinet_diff",
-      "uri": "textures/painted_wooden_cabinet_diff_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "painted_wooden_cabinet_metal-painted_wooden_cabinet_rough",
-      "uri": "textures/painted_wooden_cabinet_arm_1k.jpg"
-    }
-  ],
   "accessors": [
     {
-      "bufferView": 0,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 1033,
       "max": [
@@ -205,28 +18,68 @@
         -0.0003708676667883992,
         -0.28239238262176514
       ],
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 0
     },
     {
-      "bufferView": 1,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 1033,
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 12
     },
     {
-      "bufferView": 2,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 1033,
-      "type": "VEC2"
+      "bufferView": 0,
+      "byteOffset": 24
     },
     {
-      "bufferView": 3,
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 1033,
+      "normalized": true,
+      "bufferView": 0,
+      "byteOffset": 32
+    },
+    {
+      "type": "SCALAR",
       "componentType": 5123,
       "count": 3279,
-      "type": "SCALAR"
+      "bufferView": 1,
+      "byteOffset": 0
     },
     {
-      "bufferView": 4,
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 1212,
+      "bufferView": 1,
+      "byteOffset": 6560
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 240,
+      "bufferView": 1,
+      "byteOffset": 8984
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 975,
+      "bufferView": 1,
+      "byteOffset": 9464
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 975,
+      "bufferView": 1,
+      "byteOffset": 11416
+    },
+    {
+      "type": "VEC3",
       "componentType": 5126,
       "count": 317,
       "max": [
@@ -239,28 +92,33 @@
         -0.37942636013031006,
         -0.0026247799396514893
       ],
-      "type": "VEC3"
+      "bufferView": 2,
+      "byteOffset": 0
     },
     {
-      "bufferView": 5,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 317,
-      "type": "VEC3"
+      "bufferView": 2,
+      "byteOffset": 12
     },
     {
-      "bufferView": 6,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 317,
-      "type": "VEC2"
+      "bufferView": 2,
+      "byteOffset": 24
     },
     {
-      "bufferView": 7,
-      "componentType": 5123,
-      "count": 1212,
-      "type": "SCALAR"
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 317,
+      "normalized": true,
+      "bufferView": 2,
+      "byteOffset": 32
     },
     {
-      "bufferView": 8,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 106,
       "max": [
@@ -273,28 +131,33 @@
         -0.3784540593624115,
         -0.0026247799396514893
       ],
-      "type": "VEC3"
+      "bufferView": 3,
+      "byteOffset": 0
     },
     {
-      "bufferView": 9,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 106,
-      "type": "VEC3"
+      "bufferView": 3,
+      "byteOffset": 12
     },
     {
-      "bufferView": 10,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 106,
-      "type": "VEC2"
+      "bufferView": 3,
+      "byteOffset": 24
     },
     {
-      "bufferView": 11,
-      "componentType": 5123,
-      "count": 240,
-      "type": "SCALAR"
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 106,
+      "normalized": true,
+      "bufferView": 3,
+      "byteOffset": 32
     },
     {
-      "bufferView": 12,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 284,
       "max": [
@@ -307,28 +170,33 @@
         -0.1336144208908081,
         -0.3798874020576477
       ],
-      "type": "VEC3"
+      "bufferView": 4,
+      "byteOffset": 0
     },
     {
-      "bufferView": 13,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 284,
-      "type": "VEC3"
+      "bufferView": 4,
+      "byteOffset": 12
     },
     {
-      "bufferView": 14,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 284,
-      "type": "VEC2"
+      "bufferView": 4,
+      "byteOffset": 24
     },
     {
-      "bufferView": 15,
-      "componentType": 5123,
-      "count": 975,
-      "type": "SCALAR"
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 284,
+      "normalized": true,
+      "bufferView": 4,
+      "byteOffset": 32
     },
     {
-      "bufferView": 16,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 282,
       "max": [
@@ -341,159 +209,284 @@
         -0.1336144208908081,
         -0.3798859715461731
       ],
-      "type": "VEC3"
+      "bufferView": 5,
+      "byteOffset": 0
     },
     {
-      "bufferView": 17,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 282,
-      "type": "VEC3"
+      "bufferView": 5,
+      "byteOffset": 12
     },
     {
-      "bufferView": 18,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 282,
-      "type": "VEC2"
+      "bufferView": 5,
+      "byteOffset": 24
     },
     {
-      "bufferView": 19,
-      "componentType": 5123,
-      "count": 975,
-      "type": "SCALAR"
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 282,
+      "normalized": true,
+      "bufferView": 5,
+      "byteOffset": 32
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
-      "byteLength": 12396,
       "byteOffset": 0,
+      "byteLength": 37188,
+      "byteStride": 36,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 12396,
-      "byteOffset": 12396,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 8264,
-      "byteOffset": 24792,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 6558,
-      "byteOffset": 33056,
+      "byteOffset": 37188,
+      "byteLength": 13368,
       "target": 34963
     },
     {
       "buffer": 0,
-      "byteLength": 3804,
-      "byteOffset": 39616,
+      "byteOffset": 50556,
+      "byteLength": 11412,
+      "byteStride": 36,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 3804,
-      "byteOffset": 43420,
+      "byteOffset": 61968,
+      "byteLength": 3816,
+      "byteStride": 36,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 2536,
-      "byteOffset": 47224,
+      "byteOffset": 65784,
+      "byteLength": 10224,
+      "byteStride": 36,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 2424,
-      "byteOffset": 49760,
-      "target": 34963
-    },
-    {
-      "buffer": 0,
-      "byteLength": 1272,
-      "byteOffset": 52184,
+      "byteOffset": 76008,
+      "byteLength": 10152,
+      "byteStride": 36,
       "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 1272,
-      "byteOffset": 53456,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 848,
-      "byteOffset": 54728,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 480,
-      "byteOffset": 55576,
-      "target": 34963
-    },
-    {
-      "buffer": 0,
-      "byteLength": 3408,
-      "byteOffset": 56056,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 3408,
-      "byteOffset": 59464,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 2272,
-      "byteOffset": 62872,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 1950,
-      "byteOffset": 65144,
-      "target": 34963
-    },
-    {
-      "buffer": 0,
-      "byteLength": 3384,
-      "byteOffset": 67096,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 3384,
-      "byteOffset": 70480,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 2256,
-      "byteOffset": 73864,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 1950,
-      "byteOffset": 76120,
-      "target": 34963
     }
   ],
   "samplers": [
     {
       "magFilter": 9729,
-      "minFilter": 9987
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "painted_wooden_cabinet_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/painted_wooden_cabinet_nor_gl_1k.jpg"
+    },
+    {
+      "name": "painted_wooden_cabinet_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/painted_wooden_cabinet_diff_1k.jpg"
+    },
+    {
+      "name": "painted_wooden_cabinet_metal-painted_wooden_cabinet_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/painted_wooden_cabinet_arm_1k.jpg"
     }
   ],
   "buffers": [
     {
-      "byteLength": 78072,
-      "uri": "painted_wooden_cabinet.bin"
+      "uri": "painted_wooden_cabinet.bin",
+      "byteLength": 86160
     }
-  ]
+  ],
+  "materials": [
+    {
+      "name": "painted_wooden_cabinet",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "commode.014",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2,
+            "COLOR_0": 3
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 4
+        }
+      ]
+    },
+    {
+      "name": "commode.015",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 9,
+            "NORMAL": 10,
+            "TEXCOORD_0": 11,
+            "COLOR_0": 12
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 5
+        }
+      ]
+    },
+    {
+      "name": "commode.016",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 13,
+            "NORMAL": 14,
+            "TEXCOORD_0": 15,
+            "COLOR_0": 16
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 6
+        }
+      ]
+    },
+    {
+      "name": "commode.017",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 17,
+            "NORMAL": 18,
+            "TEXCOORD_0": 19,
+            "COLOR_0": 20
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 7
+        }
+      ]
+    },
+    {
+      "name": "commode.018",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 21,
+            "NORMAL": 22,
+            "TEXCOORD_0": 23,
+            "COLOR_0": 24
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 8
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "painted_wooden_cabinet",
+      "mesh": 0
+    },
+    {
+      "name": "painted_wooden_cabinet_door_02",
+      "translation": [
+        0.5677881240844727,
+        0.5334159731864929,
+        0.21147114038467407
+      ],
+      "rotation": [
+        0,
+        0.058339107781648636,
+        0,
+        0.998296856880188
+      ],
+      "mesh": 1
+    },
+    {
+      "name": "painted_wooden_cabinet_door_01",
+      "translation": [
+        -0.5682284235954285,
+        0.5324437022209167,
+        0.21147114038467407
+      ],
+      "rotation": [
+        0,
+        -0.018814481794834137,
+        0,
+        0.9998230338096619
+      ],
+      "mesh": 2
+    },
+    {
+      "name": "painted_wooden_cabinet_drawer_02",
+      "translation": [
+        0.27456679940223694,
+        1.0465043783187866,
+        0.235148087143898
+      ],
+      "mesh": 3
+    },
+    {
+      "name": "painted_wooden_cabinet_drawer_01",
+      "translation": [
+        -0.2802986204624176,
+        1.0465043783187866,
+        0.29159361124038696
+      ],
+      "mesh": 4
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0,
+        1,
+        2,
+        3,
+        4
+      ]
+    }
+  ],
+  "scene": 0
 }

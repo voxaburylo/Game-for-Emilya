@@ -74,6 +74,14 @@
       "byteOffset": 16
     },
     {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 15074,
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 20
+    },
+    {
       "type": "VEC3",
       "componentType": 5122,
       "count": 56,
@@ -106,6 +114,14 @@
       "normalized": true,
       "bufferView": 2,
       "byteOffset": 16
+    },
+    {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 56,
+      "normalized": true,
+      "bufferView": 2,
+      "byteOffset": 20
     },
     {
       "type": "VEC3",
@@ -142,6 +158,14 @@
       "byteOffset": 16
     },
     {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 42,
+      "normalized": true,
+      "bufferView": 3,
+      "byteOffset": 20
+    },
+    {
       "type": "VEC3",
       "componentType": 5122,
       "count": 46,
@@ -176,6 +200,14 @@
       "byteOffset": 16
     },
     {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 46,
+      "normalized": true,
+      "bufferView": 4,
+      "byteOffset": 20
+    },
+    {
       "type": "VEC3",
       "componentType": 5122,
       "count": 64,
@@ -208,6 +240,14 @@
       "normalized": true,
       "bufferView": 5,
       "byteOffset": 16
+    },
+    {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 64,
+      "normalized": true,
+      "bufferView": 5,
+      "byteOffset": 20
     }
   ],
   "bufferViews": [
@@ -220,36 +260,36 @@
     {
       "buffer": 0,
       "byteOffset": 83204,
-      "byteLength": 301480,
-      "byteStride": 20,
+      "byteLength": 361776,
+      "byteStride": 24,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteOffset": 384684,
-      "byteLength": 1120,
-      "byteStride": 20,
+      "byteOffset": 444980,
+      "byteLength": 1344,
+      "byteStride": 24,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteOffset": 385804,
-      "byteLength": 840,
-      "byteStride": 20,
+      "byteOffset": 446324,
+      "byteLength": 1008,
+      "byteStride": 24,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteOffset": 386644,
-      "byteLength": 920,
-      "byteStride": 20,
+      "byteOffset": 447332,
+      "byteLength": 1104,
+      "byteStride": 24,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteOffset": 387564,
-      "byteLength": 1280,
-      "byteStride": 20,
+      "byteOffset": 448436,
+      "byteLength": 1536,
+      "byteStride": 24,
       "target": 34962
     }
   ],
@@ -313,7 +353,7 @@
   "buffers": [
     {
       "uri": "portable_generator.bin",
-      "byteLength": 388844
+      "byteLength": 449972
     }
   ],
   "materials": [
@@ -369,7 +409,8 @@
           "attributes": {
             "POSITION": 5,
             "NORMAL": 6,
-            "TEXCOORD_0": 7
+            "TEXCOORD_0": 7,
+            "COLOR_0": 8
           },
           "mode": 4,
           "material": 0,
@@ -377,9 +418,10 @@
         },
         {
           "attributes": {
-            "POSITION": 8,
-            "NORMAL": 9,
-            "TEXCOORD_0": 10
+            "POSITION": 9,
+            "NORMAL": 10,
+            "TEXCOORD_0": 11,
+            "COLOR_0": 12
           },
           "mode": 4,
           "material": 1,
@@ -392,9 +434,10 @@
       "primitives": [
         {
           "attributes": {
-            "POSITION": 11,
-            "NORMAL": 12,
-            "TEXCOORD_0": 13
+            "POSITION": 13,
+            "NORMAL": 14,
+            "TEXCOORD_0": 15,
+            "COLOR_0": 16
           },
           "mode": 4,
           "material": 0,
@@ -407,9 +450,10 @@
       "primitives": [
         {
           "attributes": {
-            "POSITION": 14,
-            "NORMAL": 15,
-            "TEXCOORD_0": 16
+            "POSITION": 17,
+            "NORMAL": 18,
+            "TEXCOORD_0": 19,
+            "COLOR_0": 20
           },
           "mode": 4,
           "material": 0,
@@ -422,9 +466,10 @@
       "primitives": [
         {
           "attributes": {
-            "POSITION": 17,
-            "NORMAL": 18,
-            "TEXCOORD_0": 19
+            "POSITION": 21,
+            "NORMAL": 22,
+            "TEXCOORD_0": 23,
+            "COLOR_0": 24
           },
           "mode": 4,
           "material": 0,

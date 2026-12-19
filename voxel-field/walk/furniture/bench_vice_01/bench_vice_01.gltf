@@ -54,6 +54,14 @@
       "byteOffset": 24
     },
     {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 1211,
+      "normalized": true,
+      "bufferView": 0,
+      "byteOffset": 28
+    },
+    {
       "type": "SCALAR",
       "componentType": 5123,
       "count": 4608,
@@ -133,6 +141,14 @@
     {
       "type": "VEC4",
       "componentType": 5121,
+      "count": 663,
+      "normalized": true,
+      "bufferView": 2,
+      "byteOffset": 28
+    },
+    {
+      "type": "VEC4",
+      "componentType": 5121,
       "count": 127,
       "bufferView": 3,
       "byteOffset": 0
@@ -178,6 +194,14 @@
       "normalized": true,
       "bufferView": 3,
       "byteOffset": 24
+    },
+    {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 127,
+      "normalized": true,
+      "bufferView": 3,
+      "byteOffset": 28
     },
     {
       "type": "VEC4",
@@ -229,6 +253,14 @@
       "byteOffset": 24
     },
     {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 182,
+      "normalized": true,
+      "bufferView": 4,
+      "byteOffset": 28
+    },
+    {
       "type": "MAT4",
       "componentType": 5126,
       "count": 11,
@@ -261,40 +293,40 @@
     {
       "buffer": 0,
       "byteOffset": 0,
-      "byteLength": 33908,
-      "byteStride": 28,
+      "byteLength": 38752,
+      "byteStride": 32,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteOffset": 33908,
+      "byteOffset": 38752,
       "byteLength": 17184,
       "target": 34963
     },
     {
       "buffer": 0,
-      "byteOffset": 51092,
-      "byteLength": 18564,
-      "byteStride": 28,
+      "byteOffset": 55936,
+      "byteLength": 21216,
+      "byteStride": 32,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteOffset": 69656,
-      "byteLength": 3556,
-      "byteStride": 28,
+      "byteOffset": 77152,
+      "byteLength": 4064,
+      "byteStride": 32,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteOffset": 73212,
-      "byteLength": 5096,
-      "byteStride": 28,
+      "byteOffset": 81216,
+      "byteLength": 5824,
+      "byteStride": 32,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteOffset": 78308,
+      "byteOffset": 87040,
       "byteLength": 2816
     }
   ],
@@ -340,7 +372,7 @@
   "buffers": [
     {
       "uri": "bench_vice_01.bin",
-      "byteLength": 81124
+      "byteLength": 89856
     }
   ],
   "materials": [
@@ -370,24 +402,8 @@
             "POSITION": 1,
             "TEXCOORD_0": 2,
             "NORMAL": 3,
-            "WEIGHTS_0": 4
-          },
-          "mode": 4,
-          "material": 0,
-          "indices": 5
-        }
-      ]
-    },
-    {
-      "name": "Plane.001",
-      "primitives": [
-        {
-          "attributes": {
-            "JOINTS_0": 9,
-            "POSITION": 10,
-            "TEXCOORD_0": 11,
-            "NORMAL": 12,
-            "WEIGHTS_0": 13
+            "WEIGHTS_0": 4,
+            "COLOR_0": 5
           },
           "mode": 4,
           "material": 0,
@@ -396,15 +412,16 @@
       ]
     },
     {
-      "name": "Plane.002",
+      "name": "Plane.001",
       "primitives": [
         {
           "attributes": {
-            "JOINTS_0": 14,
-            "POSITION": 15,
-            "TEXCOORD_0": 16,
-            "NORMAL": 17,
-            "WEIGHTS_0": 18
+            "JOINTS_0": 10,
+            "POSITION": 11,
+            "TEXCOORD_0": 12,
+            "NORMAL": 13,
+            "WEIGHTS_0": 14,
+            "COLOR_0": 15
           },
           "mode": 4,
           "material": 0,
@@ -413,19 +430,38 @@
       ]
     },
     {
-      "name": "Plane.003",
+      "name": "Plane.002",
       "primitives": [
         {
           "attributes": {
-            "JOINTS_0": 19,
-            "POSITION": 20,
-            "TEXCOORD_0": 21,
-            "NORMAL": 22,
-            "WEIGHTS_0": 23
+            "JOINTS_0": 16,
+            "POSITION": 17,
+            "TEXCOORD_0": 18,
+            "NORMAL": 19,
+            "WEIGHTS_0": 20,
+            "COLOR_0": 21
           },
           "mode": 4,
           "material": 0,
           "indices": 8
+        }
+      ]
+    },
+    {
+      "name": "Plane.003",
+      "primitives": [
+        {
+          "attributes": {
+            "JOINTS_0": 22,
+            "POSITION": 23,
+            "TEXCOORD_0": 24,
+            "NORMAL": 25,
+            "WEIGHTS_0": 26,
+            "COLOR_0": 27
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 9
         }
       ]
     }
@@ -602,7 +638,7 @@
   "skins": [
     {
       "name": "rig_bench_vice",
-      "inverseBindMatrices": 24,
+      "inverseBindMatrices": 28,
       "joints": [
         2,
         0,
@@ -619,7 +655,7 @@
     },
     {
       "name": "rig_bench_vice",
-      "inverseBindMatrices": 25,
+      "inverseBindMatrices": 29,
       "joints": [
         2,
         0,
@@ -636,7 +672,7 @@
     },
     {
       "name": "rig_bench_vice",
-      "inverseBindMatrices": 26,
+      "inverseBindMatrices": 30,
       "joints": [
         2,
         0,
@@ -653,7 +689,7 @@
     },
     {
       "name": "rig_bench_vice",
-      "inverseBindMatrices": 27,
+      "inverseBindMatrices": 31,
       "joints": [
         2,
         0,

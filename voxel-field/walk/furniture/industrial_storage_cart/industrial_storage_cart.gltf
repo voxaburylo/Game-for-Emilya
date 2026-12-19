@@ -43,6 +43,14 @@
       "normalized": true,
       "bufferView": 1,
       "byteOffset": 16
+    },
+    {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 9047,
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 24
     }
   ],
   "bufferViews": [
@@ -55,8 +63,8 @@
     {
       "buffer": 0,
       "byteOffset": 56664,
-      "byteLength": 217128,
-      "byteStride": 24,
+      "byteLength": 253316,
+      "byteStride": 28,
       "target": 34962
     }
   ],
@@ -102,7 +110,7 @@
   "buffers": [
     {
       "uri": "industrial_storage_cart.bin",
-      "byteLength": 273792
+      "byteLength": 309980
     }
   ],
   "materials": [
@@ -130,7 +138,8 @@
           "attributes": {
             "TEXCOORD_0": 1,
             "POSITION": 2,
-            "NORMAL": 3
+            "NORMAL": 3,
+            "COLOR_0": 4
           },
           "mode": 4,
           "material": 0,

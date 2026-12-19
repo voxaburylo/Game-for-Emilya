@@ -44,6 +44,14 @@
       "normalized": true,
       "bufferView": 1,
       "byteOffset": 16
+    },
+    {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 7224,
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 20
     }
   ],
   "bufferViews": [
@@ -56,8 +64,8 @@
     {
       "buffer": 0,
       "byteOffset": 38232,
-      "byteLength": 144480,
-      "byteStride": 20,
+      "byteLength": 173376,
+      "byteStride": 24,
       "target": 34962
     }
   ],
@@ -103,7 +111,7 @@
   "buffers": [
     {
       "uri": "worn_metal_rack.bin",
-      "byteLength": 182712
+      "byteLength": 211608
     }
   ],
   "materials": [
@@ -131,7 +139,8 @@
           "attributes": {
             "POSITION": 1,
             "NORMAL": 2,
-            "TEXCOORD_0": 3
+            "TEXCOORD_0": 3,
+            "COLOR_0": 4
           },
           "mode": 4,
           "material": 0,

@@ -1,124 +1,11 @@
 {
   "asset": {
-    "generator": "Khronos glTF Blender I/O v1.6.16",
+    "generator": "glTF-Transform v4.5.1",
     "version": "2.0"
   },
-  "scene": 0,
-  "scenes": [
-    {
-      "name": "Scene",
-      "nodes": [
-        0
-      ]
-    }
-  ],
-  "nodes": [
-    {
-      "mesh": 0,
-      "name": "Chandelier_01",
-      "rotation": [
-        0.7071068286895752,
-        0,
-        0,
-        0.7071067094802856
-      ],
-      "scale": [
-        0.009999999776482582,
-        0.009999999776482582,
-        0.009999999776482582
-      ]
-    }
-  ],
-  "materials": [
-    {
-      "doubleSided": true,
-      "name": "basecolor_classic_chandelier_1",
-      "normalTexture": {
-        "index": 0
-      },
-      "pbrMetallicRoughness": {
-        "baseColorTexture": {
-          "index": 1
-        },
-        "metallicRoughnessTexture": {
-          "index": 2
-        }
-      }
-    },
-    {
-      "doubleSided": true,
-      "name": "lamps_classic_chandelier_1",
-      "pbrMetallicRoughness": {
-        "baseColorFactor": [
-          0.800000011920929,
-          0.800000011920929,
-          0.800000011920929,
-          1
-        ],
-        "metallicFactor": 0,
-        "roughnessFactor": 0.3227272629737854
-      }
-    }
-  ],
-  "meshes": [
-    {
-      "name": "Line008.000",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 0,
-            "NORMAL": 1,
-            "TEXCOORD_0": 2
-          },
-          "indices": 3,
-          "material": 0
-        },
-        {
-          "attributes": {
-            "POSITION": 4,
-            "NORMAL": 5,
-            "TEXCOORD_0": 6
-          },
-          "indices": 7,
-          "material": 1
-        }
-      ]
-    }
-  ],
-  "textures": [
-    {
-      "sampler": 0,
-      "source": 0
-    },
-    {
-      "sampler": 0,
-      "source": 1
-    },
-    {
-      "sampler": 0,
-      "source": 2
-    }
-  ],
-  "images": [
-    {
-      "mimeType": "image/jpeg",
-      "name": "Chandelier_01_nor_gl",
-      "uri": "textures/Chandelier_01_nor_gl_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "Chandelier_01_diff",
-      "uri": "textures/Chandelier_01_diff_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "Chandelier_01_metallic-Chandelier_01_roughness",
-      "uri": "textures/Chandelier_01_arm_1k.jpg"
-    }
-  ],
   "accessors": [
     {
-      "bufferView": 0,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 22554,
       "max": [
@@ -131,28 +18,47 @@
         -40.22236633300781,
         -0.0000057220458984375
       ],
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 0
     },
     {
-      "bufferView": 1,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 22554,
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 12
     },
     {
-      "bufferView": 2,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 22554,
-      "type": "VEC2"
+      "bufferView": 0,
+      "byteOffset": 24
     },
     {
-      "bufferView": 3,
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 22554,
+      "normalized": true,
+      "bufferView": 0,
+      "byteOffset": 32
+    },
+    {
+      "type": "SCALAR",
       "componentType": 5123,
       "count": 79032,
-      "type": "SCALAR"
+      "bufferView": 1,
+      "byteOffset": 0
     },
     {
-      "bufferView": 4,
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 1548,
+      "bufferView": 1,
+      "byteOffset": 158064
+    },
+    {
+      "type": "VEC3",
       "componentType": 5126,
       "count": 288,
       "max": [
@@ -165,79 +71,183 @@
         -31.86379623413086,
         41.13002014160156
       ],
-      "type": "VEC3"
+      "bufferView": 2,
+      "byteOffset": 0
     },
     {
-      "bufferView": 5,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 288,
-      "type": "VEC3"
+      "bufferView": 2,
+      "byteOffset": 12
     },
     {
-      "bufferView": 6,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 288,
-      "type": "VEC2"
+      "bufferView": 2,
+      "byteOffset": 24
     },
     {
-      "bufferView": 7,
-      "componentType": 5123,
-      "count": 1548,
-      "type": "SCALAR"
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 288,
+      "normalized": true,
+      "bufferView": 2,
+      "byteOffset": 32
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
-      "byteLength": 270648,
-      "byteOffset": 0
+      "byteOffset": 0,
+      "byteLength": 811944,
+      "byteStride": 36,
+      "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 270648,
-      "byteOffset": 270648
+      "byteOffset": 811944,
+      "byteLength": 161160,
+      "target": 34963
     },
     {
       "buffer": 0,
-      "byteLength": 180432,
-      "byteOffset": 541296
-    },
-    {
-      "buffer": 0,
-      "byteLength": 158064,
-      "byteOffset": 721728
-    },
-    {
-      "buffer": 0,
-      "byteLength": 3456,
-      "byteOffset": 879792
-    },
-    {
-      "buffer": 0,
-      "byteLength": 3456,
-      "byteOffset": 883248
-    },
-    {
-      "buffer": 0,
-      "byteLength": 2304,
-      "byteOffset": 886704
-    },
-    {
-      "buffer": 0,
-      "byteLength": 3096,
-      "byteOffset": 889008
+      "byteOffset": 973104,
+      "byteLength": 10368,
+      "byteStride": 36,
+      "target": 34962
     }
   ],
   "samplers": [
     {
       "magFilter": 9729,
-      "minFilter": 9987
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "Chandelier_01_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/Chandelier_01_nor_gl_1k.jpg"
+    },
+    {
+      "name": "Chandelier_01_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/Chandelier_01_diff_1k.jpg"
+    },
+    {
+      "name": "Chandelier_01_metallic-Chandelier_01_roughness",
+      "mimeType": "image/jpeg",
+      "uri": "textures/Chandelier_01_arm_1k.jpg"
     }
   ],
   "buffers": [
     {
-      "byteLength": 892104,
-      "uri": "Chandelier_01.bin"
+      "uri": "Chandelier_01.bin",
+      "byteLength": 983472
     }
-  ]
+  ],
+  "materials": [
+    {
+      "name": "basecolor_classic_chandelier_1",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    },
+    {
+      "name": "lamps_classic_chandelier_1",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorFactor": [
+          0.800000011920929,
+          0.800000011920929,
+          0.800000011920929,
+          1
+        ],
+        "roughnessFactor": 0.3227272629737854,
+        "metallicFactor": 0
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Line008.000",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2,
+            "COLOR_0": 3
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 4
+        },
+        {
+          "attributes": {
+            "POSITION": 6,
+            "NORMAL": 7,
+            "TEXCOORD_0": 8,
+            "COLOR_0": 9
+          },
+          "mode": 4,
+          "material": 1,
+          "indices": 5
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "Chandelier_01",
+      "rotation": [
+        0.7071068286895752,
+        0,
+        0,
+        0.7071067094802856
+      ],
+      "scale": [
+        0.009999999776482582,
+        0.009999999776482582,
+        0.009999999776482582
+      ],
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0
 }

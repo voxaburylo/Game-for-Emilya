@@ -1,90 +1,11 @@
 {
   "asset": {
-    "generator": "Khronos glTF Blender I/O v1.6.16",
+    "generator": "glTF-Transform v4.5.1",
     "version": "2.0"
   },
-  "scene": 0,
-  "scenes": [
-    {
-      "name": "Scene",
-      "nodes": [
-        0
-      ]
-    }
-  ],
-  "nodes": [
-    {
-      "mesh": 0,
-      "name": "ClassicConsole_01"
-    }
-  ],
-  "materials": [
-    {
-      "doubleSided": true,
-      "name": "ClassicConsole_01",
-      "normalTexture": {
-        "index": 0
-      },
-      "pbrMetallicRoughness": {
-        "baseColorTexture": {
-          "index": 1
-        },
-        "metallicRoughnessTexture": {
-          "index": 2
-        }
-      }
-    }
-  ],
-  "meshes": [
-    {
-      "name": "Plane.000",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 0,
-            "NORMAL": 1,
-            "TEXCOORD_0": 2
-          },
-          "indices": 3,
-          "material": 0
-        }
-      ]
-    }
-  ],
-  "textures": [
-    {
-      "sampler": 0,
-      "source": 0
-    },
-    {
-      "sampler": 0,
-      "source": 1
-    },
-    {
-      "sampler": 0,
-      "source": 2
-    }
-  ],
-  "images": [
-    {
-      "mimeType": "image/jpeg",
-      "name": "ClassicConsole_01_nor_gl",
-      "uri": "textures/ClassicConsole_01_nor_gl_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "ClassicConsole_01_diff",
-      "uri": "textures/ClassicConsole_01_diff_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "ClassicConsole_01_metallic-ClassicConsole_01_roughness",
-      "uri": "textures/ClassicConsole_01_arm_1k.jpg"
-    }
-  ],
   "accessors": [
     {
-      "bufferView": 0,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 5506,
       "max": [
@@ -97,59 +18,147 @@
         -0.000005188380328036146,
         -0.33838987350463867
       ],
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 0
     },
     {
-      "bufferView": 1,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 5506,
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 12
     },
     {
-      "bufferView": 2,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 5506,
-      "type": "VEC2"
+      "bufferView": 0,
+      "byteOffset": 24
     },
     {
-      "bufferView": 3,
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 5506,
+      "normalized": true,
+      "bufferView": 0,
+      "byteOffset": 32
+    },
+    {
+      "type": "SCALAR",
       "componentType": 5123,
       "count": 22698,
-      "type": "SCALAR"
+      "bufferView": 1,
+      "byteOffset": 0
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
-      "byteLength": 66072,
-      "byteOffset": 0
+      "byteOffset": 0,
+      "byteLength": 198216,
+      "byteStride": 36,
+      "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 66072,
-      "byteOffset": 66072
-    },
-    {
-      "buffer": 0,
-      "byteLength": 44048,
-      "byteOffset": 132144
-    },
-    {
-      "buffer": 0,
+      "byteOffset": 198216,
       "byteLength": 45396,
-      "byteOffset": 176192
+      "target": 34963
     }
   ],
   "samplers": [
     {
       "magFilter": 9729,
-      "minFilter": 9987
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "ClassicConsole_01_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ClassicConsole_01_nor_gl_1k.jpg"
+    },
+    {
+      "name": "ClassicConsole_01_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ClassicConsole_01_diff_1k.jpg"
+    },
+    {
+      "name": "ClassicConsole_01_metallic-ClassicConsole_01_roughness",
+      "mimeType": "image/jpeg",
+      "uri": "textures/ClassicConsole_01_arm_1k.jpg"
     }
   ],
   "buffers": [
     {
-      "byteLength": 221588,
-      "uri": "ClassicConsole_01.bin"
+      "uri": "ClassicConsole_01.bin",
+      "byteLength": 243612
     }
-  ]
+  ],
+  "materials": [
+    {
+      "name": "ClassicConsole_01",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Plane.000",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2,
+            "COLOR_0": 3
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 4
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "ClassicConsole_01",
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0
 }

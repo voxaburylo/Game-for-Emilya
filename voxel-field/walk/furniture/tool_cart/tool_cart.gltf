@@ -44,6 +44,14 @@
       "normalized": true,
       "bufferView": 1,
       "byteOffset": 16
+    },
+    {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 11047,
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 20
     }
   ],
   "bufferViews": [
@@ -56,8 +64,8 @@
     {
       "buffer": 0,
       "byteOffset": 70536,
-      "byteLength": 220940,
-      "byteStride": 20,
+      "byteLength": 265128,
+      "byteStride": 24,
       "target": 34962
     }
   ],
@@ -103,7 +111,7 @@
   "buffers": [
     {
       "uri": "tool_cart.bin",
-      "byteLength": 291476
+      "byteLength": 335664
     }
   ],
   "materials": [
@@ -131,7 +139,8 @@
           "attributes": {
             "POSITION": 1,
             "NORMAL": 2,
-            "TEXCOORD_0": 3
+            "TEXCOORD_0": 3,
+            "COLOR_0": 4
           },
           "mode": 4,
           "material": 0,

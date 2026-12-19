@@ -1,90 +1,11 @@
 {
   "asset": {
-    "generator": "Khronos glTF Blender I/O v4.2.60",
+    "generator": "glTF-Transform v4.5.1",
     "version": "2.0"
   },
-  "scene": 0,
-  "scenes": [
-    {
-      "name": "Scene",
-      "nodes": [
-        0
-      ]
-    }
-  ],
-  "nodes": [
-    {
-      "mesh": 0,
-      "name": "round_wooden_table_02"
-    }
-  ],
-  "materials": [
-    {
-      "doubleSided": true,
-      "name": "round_wooden_table_02",
-      "normalTexture": {
-        "index": 0
-      },
-      "pbrMetallicRoughness": {
-        "baseColorTexture": {
-          "index": 1
-        },
-        "metallicRoughnessTexture": {
-          "index": 2
-        }
-      }
-    }
-  ],
-  "meshes": [
-    {
-      "name": "Plane.006",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 0,
-            "NORMAL": 1,
-            "TEXCOORD_0": 2
-          },
-          "indices": 3,
-          "material": 0
-        }
-      ]
-    }
-  ],
-  "textures": [
-    {
-      "sampler": 0,
-      "source": 0
-    },
-    {
-      "sampler": 0,
-      "source": 1
-    },
-    {
-      "sampler": 0,
-      "source": 2
-    }
-  ],
-  "images": [
-    {
-      "mimeType": "image/jpeg",
-      "name": "round_wooden_table_02_nor_gl",
-      "uri": "textures/round_wooden_table_02_nor_gl_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "round_wooden_table_02_diff",
-      "uri": "textures/round_wooden_table_02_diff_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "round_wooden_table_02_metal-round_wooden_table_02_rough",
-      "uri": "textures/round_wooden_table_02_arm_1k.jpg"
-    }
-  ],
   "accessors": [
     {
-      "bufferView": 0,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 3434,
       "max": [
@@ -97,63 +18,147 @@
         -4.383679197417223e-9,
         -0.3980890214443207
       ],
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 0
     },
     {
-      "bufferView": 1,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 3434,
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 12
     },
     {
-      "bufferView": 2,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 3434,
-      "type": "VEC2"
+      "bufferView": 0,
+      "byteOffset": 24
     },
     {
-      "bufferView": 3,
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 3434,
+      "normalized": true,
+      "bufferView": 0,
+      "byteOffset": 32
+    },
+    {
+      "type": "SCALAR",
       "componentType": 5123,
       "count": 12762,
-      "type": "SCALAR"
+      "bufferView": 1,
+      "byteOffset": 0
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
-      "byteLength": 41208,
       "byteOffset": 0,
+      "byteLength": 123624,
+      "byteStride": 36,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 41208,
-      "byteOffset": 41208,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 27472,
-      "byteOffset": 82416,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
+      "byteOffset": 123624,
       "byteLength": 25524,
-      "byteOffset": 109888,
       "target": 34963
     }
   ],
   "samplers": [
     {
       "magFilter": 9729,
-      "minFilter": 9987
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "round_wooden_table_02_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/round_wooden_table_02_nor_gl_1k.jpg"
+    },
+    {
+      "name": "round_wooden_table_02_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/round_wooden_table_02_diff_1k.jpg"
+    },
+    {
+      "name": "round_wooden_table_02_metal-round_wooden_table_02_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/round_wooden_table_02_arm_1k.jpg"
     }
   ],
   "buffers": [
     {
-      "byteLength": 135412,
-      "uri": "round_wooden_table_02.bin"
+      "uri": "round_wooden_table_02.bin",
+      "byteLength": 149148
     }
-  ]
+  ],
+  "materials": [
+    {
+      "name": "round_wooden_table_02",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Plane.006",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2,
+            "COLOR_0": 3
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 4
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "round_wooden_table_02",
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0
 }

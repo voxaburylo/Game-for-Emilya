@@ -53,6 +53,14 @@
       "byteOffset": 16
     },
     {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 9797,
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 20
+    },
+    {
       "type": "VEC3",
       "componentType": 5122,
       "count": 168,
@@ -85,6 +93,14 @@
       "normalized": true,
       "bufferView": 2,
       "byteOffset": 16
+    },
+    {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 168,
+      "normalized": true,
+      "bufferView": 2,
+      "byteOffset": 20
     }
   ],
   "bufferViews": [
@@ -97,15 +113,15 @@
     {
       "buffer": 0,
       "byteOffset": 71076,
-      "byteLength": 195940,
-      "byteStride": 20,
+      "byteLength": 235128,
+      "byteStride": 24,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteOffset": 267016,
-      "byteLength": 3360,
-      "byteStride": 20,
+      "byteOffset": 306204,
+      "byteLength": 4032,
+      "byteStride": 24,
       "target": 34962
     }
   ],
@@ -160,7 +176,7 @@
   "buffers": [
     {
       "uri": "portable_welding_cart.bin",
-      "byteLength": 270376
+      "byteLength": 310236
     }
   ],
   "materials": [
@@ -204,7 +220,8 @@
           "attributes": {
             "POSITION": 2,
             "NORMAL": 3,
-            "TEXCOORD_0": 4
+            "TEXCOORD_0": 4,
+            "COLOR_0": 5
           },
           "mode": 4,
           "material": 0,
@@ -212,9 +229,10 @@
         },
         {
           "attributes": {
-            "POSITION": 5,
-            "NORMAL": 6,
-            "TEXCOORD_0": 7
+            "POSITION": 6,
+            "NORMAL": 7,
+            "TEXCOORD_0": 8,
+            "COLOR_0": 9
           },
           "mode": 4,
           "material": 1,

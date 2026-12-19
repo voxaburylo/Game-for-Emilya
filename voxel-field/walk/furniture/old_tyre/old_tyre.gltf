@@ -44,6 +44,14 @@
       "normalized": true,
       "bufferView": 1,
       "byteOffset": 16
+    },
+    {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 2090,
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 20
     }
   ],
   "bufferViews": [
@@ -56,8 +64,8 @@
     {
       "buffer": 0,
       "byteOffset": 17280,
-      "byteLength": 41800,
-      "byteStride": 20,
+      "byteLength": 50160,
+      "byteStride": 24,
       "target": 34962
     }
   ],
@@ -103,7 +111,7 @@
   "buffers": [
     {
       "uri": "old_tyre.bin",
-      "byteLength": 59080
+      "byteLength": 67440
     }
   ],
   "materials": [
@@ -132,7 +140,8 @@
           "attributes": {
             "POSITION": 1,
             "NORMAL": 2,
-            "TEXCOORD_0": 3
+            "TEXCOORD_0": 3,
+            "COLOR_0": 4
           },
           "mode": 4,
           "material": 0,

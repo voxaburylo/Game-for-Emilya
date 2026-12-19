@@ -1,91 +1,11 @@
 {
   "asset": {
-    "generator": "Khronos glTF Blender I/O v4.0.44",
+    "generator": "glTF-Transform v4.5.1",
     "version": "2.0"
   },
-  "scene": 0,
-  "scenes": [
-    {
-      "name": "Scene",
-      "nodes": [
-        0
-      ]
-    }
-  ],
-  "nodes": [
-    {
-      "mesh": 0,
-      "name": "painted_wooden_bench"
-    }
-  ],
-  "materials": [
-    {
-      "doubleSided": true,
-      "name": "painted_wooden_bench",
-      "normalTexture": {
-        "index": 0
-      },
-      "pbrMetallicRoughness": {
-        "baseColorTexture": {
-          "index": 1
-        },
-        "metallicFactor": 0,
-        "metallicRoughnessTexture": {
-          "index": 2
-        }
-      }
-    }
-  ],
-  "meshes": [
-    {
-      "name": "bench.002",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 0,
-            "NORMAL": 1,
-            "TEXCOORD_0": 2
-          },
-          "indices": 3,
-          "material": 0
-        }
-      ]
-    }
-  ],
-  "textures": [
-    {
-      "sampler": 0,
-      "source": 0
-    },
-    {
-      "sampler": 0,
-      "source": 1
-    },
-    {
-      "sampler": 0,
-      "source": 2
-    }
-  ],
-  "images": [
-    {
-      "mimeType": "image/jpeg",
-      "name": "painted_wooden_bench_nor_gl",
-      "uri": "textures/painted_wooden_bench_nor_gl_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "painted_wooden_bench_diff",
-      "uri": "textures/painted_wooden_bench_diff_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "painted_wooden_bench_rough",
-      "uri": "textures/painted_wooden_bench_arm_1k.jpg"
-    }
-  ],
   "accessors": [
     {
-      "bufferView": 0,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 677,
       "max": [
@@ -98,63 +18,148 @@
         -0.0004994967021048069,
         -0.25369879603385925
       ],
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 0
     },
     {
-      "bufferView": 1,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 677,
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 12
     },
     {
-      "bufferView": 2,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 677,
-      "type": "VEC2"
+      "bufferView": 0,
+      "byteOffset": 24
     },
     {
-      "bufferView": 3,
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 677,
+      "normalized": true,
+      "bufferView": 0,
+      "byteOffset": 32
+    },
+    {
+      "type": "SCALAR",
       "componentType": 5123,
       "count": 1890,
-      "type": "SCALAR"
+      "bufferView": 1,
+      "byteOffset": 0
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
-      "byteLength": 8124,
       "byteOffset": 0,
+      "byteLength": 24372,
+      "byteStride": 36,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 8124,
-      "byteOffset": 8124,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
-      "byteLength": 5416,
-      "byteOffset": 16248,
-      "target": 34962
-    },
-    {
-      "buffer": 0,
+      "byteOffset": 24372,
       "byteLength": 3780,
-      "byteOffset": 21664,
       "target": 34963
     }
   ],
   "samplers": [
     {
       "magFilter": 9729,
-      "minFilter": 9987
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "painted_wooden_bench_nor_gl",
+      "mimeType": "image/jpeg",
+      "uri": "textures/painted_wooden_bench_nor_gl_1k.jpg"
+    },
+    {
+      "name": "painted_wooden_bench_diff",
+      "mimeType": "image/jpeg",
+      "uri": "textures/painted_wooden_bench_diff_1k.jpg"
+    },
+    {
+      "name": "painted_wooden_bench_rough",
+      "mimeType": "image/jpeg",
+      "uri": "textures/painted_wooden_bench_arm_1k.jpg"
     }
   ],
   "buffers": [
     {
-      "byteLength": 25444,
-      "uri": "painted_wooden_bench.bin"
+      "uri": "painted_wooden_bench.bin",
+      "byteLength": 28152
     }
-  ]
+  ],
+  "materials": [
+    {
+      "name": "painted_wooden_bench",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "metallicFactor": 0,
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "bench.002",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2,
+            "COLOR_0": 3
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 4
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "painted_wooden_bench",
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0
 }

@@ -44,6 +44,14 @@
       "normalized": true,
       "bufferView": 1,
       "byteOffset": 16
+    },
+    {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 1126,
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 20
     }
   ],
   "bufferViews": [
@@ -56,8 +64,8 @@
     {
       "buffer": 0,
       "byteOffset": 8840,
-      "byteLength": 22520,
-      "byteStride": 20,
+      "byteLength": 27024,
+      "byteStride": 24,
       "target": 34962
     }
   ],
@@ -103,7 +111,7 @@
   "buffers": [
     {
       "uri": "barrel_03.bin",
-      "byteLength": 31360
+      "byteLength": 35864
     }
   ],
   "materials": [
@@ -131,7 +139,8 @@
           "attributes": {
             "POSITION": 1,
             "NORMAL": 2,
-            "TEXCOORD_0": 3
+            "TEXCOORD_0": 3,
+            "COLOR_0": 4
           },
           "mode": 4,
           "material": 0,

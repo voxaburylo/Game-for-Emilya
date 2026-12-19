@@ -53,6 +53,14 @@
       "byteOffset": 16
     },
     {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 1535,
+      "normalized": true,
+      "bufferView": 1,
+      "byteOffset": 20
+    },
+    {
       "type": "VEC3",
       "componentType": 5122,
       "count": 236,
@@ -85,6 +93,14 @@
       "normalized": true,
       "bufferView": 2,
       "byteOffset": 16
+    },
+    {
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 236,
+      "normalized": true,
+      "bufferView": 2,
+      "byteOffset": 20
     }
   ],
   "bufferViews": [
@@ -97,15 +113,15 @@
     {
       "buffer": 0,
       "byteOffset": 17004,
-      "byteLength": 30700,
-      "byteStride": 20,
+      "byteLength": 36840,
+      "byteStride": 24,
       "target": 34962
     },
     {
       "buffer": 0,
-      "byteOffset": 47704,
-      "byteLength": 4720,
-      "byteStride": 20,
+      "byteOffset": 53844,
+      "byteLength": 5664,
+      "byteStride": 24,
       "target": 34962
     }
   ],
@@ -151,7 +167,7 @@
   "buffers": [
     {
       "uri": "oil_tin.bin",
-      "byteLength": 52424
+      "byteLength": 59508
     }
   ],
   "materials": [
@@ -179,7 +195,8 @@
           "attributes": {
             "POSITION": 2,
             "NORMAL": 3,
-            "TEXCOORD_0": 4
+            "TEXCOORD_0": 4,
+            "COLOR_0": 5
           },
           "mode": 4,
           "material": 0,
@@ -192,9 +209,10 @@
       "primitives": [
         {
           "attributes": {
-            "POSITION": 5,
-            "NORMAL": 6,
-            "TEXCOORD_0": 7
+            "POSITION": 6,
+            "NORMAL": 7,
+            "TEXCOORD_0": 8,
+            "COLOR_0": 9
           },
           "mode": 4,
           "material": 0,

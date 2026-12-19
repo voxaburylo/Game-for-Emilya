@@ -1,167 +1,11 @@
 {
   "asset": {
-    "generator": "Khronos glTF Blender I/O v1.6.16",
+    "generator": "glTF-Transform v4.5.1",
     "version": "2.0"
   },
-  "scene": 0,
-  "scenes": [
-    {
-      "name": "Scene",
-      "nodes": [
-        0
-      ]
-    }
-  ],
-  "nodes": [
-    {
-      "mesh": 0,
-      "name": "modern_ceiling_lamp_01"
-    }
-  ],
-  "materials": [
-    {
-      "doubleSided": true,
-      "name": "modern_ceiling_lamp_01_glass",
-      "normalTexture": {
-        "index": 0
-      },
-      "pbrMetallicRoughness": {
-        "baseColorTexture": {
-          "index": 1
-        },
-        "metallicRoughnessTexture": {
-          "index": 2
-        }
-      }
-    },
-    {
-      "doubleSided": true,
-      "name": "modern_ceiling_lamp_01",
-      "normalTexture": {
-        "index": 3
-      },
-      "pbrMetallicRoughness": {
-        "baseColorTexture": {
-          "index": 4
-        },
-        "metallicRoughnessTexture": {
-          "index": 5
-        }
-      }
-    },
-    {
-      "doubleSided": true,
-      "emissiveFactor": [
-        0.6229580640792847,
-        0.5416215658187866,
-        0.4745504856109619
-      ],
-      "name": "modern_ceiling_globe",
-      "normalTexture": {
-        "index": 6
-      },
-      "pbrMetallicRoughness": {
-        "baseColorTexture": {
-          "index": 7
-        },
-        "metallicRoughnessTexture": {
-          "index": 8
-        }
-      }
-    }
-  ],
-  "meshes": [
-    {
-      "name": "Cylinder.003",
-      "primitives": [
-        {
-          "attributes": {
-            "POSITION": 0,
-            "NORMAL": 1,
-            "TEXCOORD_0": 2
-          },
-          "indices": 3,
-          "material": 0
-        },
-        {
-          "attributes": {
-            "POSITION": 4,
-            "NORMAL": 5,
-            "TEXCOORD_0": 6
-          },
-          "indices": 7,
-          "material": 1
-        },
-        {
-          "attributes": {
-            "POSITION": 8,
-            "NORMAL": 9,
-            "TEXCOORD_0": 10
-          },
-          "indices": 11,
-          "material": 2
-        }
-      ]
-    }
-  ],
-  "textures": [
-    {
-      "sampler": 0,
-      "source": 0
-    },
-    {
-      "sampler": 0,
-      "source": 1
-    },
-    {
-      "sampler": 0,
-      "source": 2
-    },
-    {
-      "sampler": 0,
-      "source": 0
-    },
-    {
-      "sampler": 0,
-      "source": 1
-    },
-    {
-      "sampler": 0,
-      "source": 2
-    },
-    {
-      "sampler": 0,
-      "source": 0
-    },
-    {
-      "sampler": 0,
-      "source": 1
-    },
-    {
-      "sampler": 0,
-      "source": 2
-    }
-  ],
-  "images": [
-    {
-      "mimeType": "image/jpeg",
-      "name": "modern_ceiling_lamp_01_gl_normal",
-      "uri": "textures/modern_ceiling_lamp_01_nor_gl_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "modern_ceiling_lamp_01_basecolor",
-      "uri": "textures/modern_ceiling_lamp_01_diff_1k.jpg"
-    },
-    {
-      "mimeType": "image/jpeg",
-      "name": "modern_ceiling_lamp_01_metallic-modern_ceiling_lamp_01_roughness",
-      "uri": "textures/modern_ceiling_lamp_01_arm_1k.jpg"
-    }
-  ],
   "accessors": [
     {
-      "bufferView": 0,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 1642,
       "max": [
@@ -174,28 +18,54 @@
         0.22109216451644897,
         -0.2143276482820511
       ],
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 0
     },
     {
-      "bufferView": 1,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 1642,
-      "type": "VEC3"
+      "bufferView": 0,
+      "byteOffset": 12
     },
     {
-      "bufferView": 2,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 1642,
-      "type": "VEC2"
+      "bufferView": 0,
+      "byteOffset": 24
     },
     {
-      "bufferView": 3,
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 1642,
+      "normalized": true,
+      "bufferView": 0,
+      "byteOffset": 32
+    },
+    {
+      "type": "SCALAR",
       "componentType": 5123,
       "count": 8832,
-      "type": "SCALAR"
+      "bufferView": 1,
+      "byteOffset": 0
     },
     {
-      "bufferView": 4,
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 7062,
+      "bufferView": 1,
+      "byteOffset": 17664
+    },
+    {
+      "type": "SCALAR",
+      "componentType": 5123,
+      "count": 912,
+      "bufferView": 1,
+      "byteOffset": 31788
+    },
+    {
+      "type": "VEC3",
       "componentType": 5126,
       "count": 1714,
       "max": [
@@ -208,28 +78,33 @@
         0.4579848647117615,
         -0.1458652913570404
       ],
-      "type": "VEC3"
+      "bufferView": 2,
+      "byteOffset": 0
     },
     {
-      "bufferView": 5,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 1714,
-      "type": "VEC3"
+      "bufferView": 2,
+      "byteOffset": 12
     },
     {
-      "bufferView": 6,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 1714,
-      "type": "VEC2"
+      "bufferView": 2,
+      "byteOffset": 24
     },
     {
-      "bufferView": 7,
-      "componentType": 5123,
-      "count": 7062,
-      "type": "SCALAR"
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 1714,
+      "normalized": true,
+      "bufferView": 2,
+      "byteOffset": 32
     },
     {
-      "bufferView": 8,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 182,
       "max": [
@@ -242,99 +117,211 @@
         0.37690940499305725,
         -0.034056030213832855
       ],
-      "type": "VEC3"
+      "bufferView": 3,
+      "byteOffset": 0
     },
     {
-      "bufferView": 9,
+      "type": "VEC3",
       "componentType": 5126,
       "count": 182,
-      "type": "VEC3"
+      "bufferView": 3,
+      "byteOffset": 12
     },
     {
-      "bufferView": 10,
+      "type": "VEC2",
       "componentType": 5126,
       "count": 182,
-      "type": "VEC2"
+      "bufferView": 3,
+      "byteOffset": 24
     },
     {
-      "bufferView": 11,
-      "componentType": 5123,
-      "count": 912,
-      "type": "SCALAR"
+      "type": "VEC4",
+      "componentType": 5121,
+      "count": 182,
+      "normalized": true,
+      "bufferView": 3,
+      "byteOffset": 32
     }
   ],
   "bufferViews": [
     {
       "buffer": 0,
-      "byteLength": 19704,
-      "byteOffset": 0
+      "byteOffset": 0,
+      "byteLength": 59112,
+      "byteStride": 36,
+      "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 19704,
-      "byteOffset": 19704
+      "byteOffset": 59112,
+      "byteLength": 33612,
+      "target": 34963
     },
     {
       "buffer": 0,
-      "byteLength": 13136,
-      "byteOffset": 39408
+      "byteOffset": 92724,
+      "byteLength": 61704,
+      "byteStride": 36,
+      "target": 34962
     },
     {
       "buffer": 0,
-      "byteLength": 17664,
-      "byteOffset": 52544
-    },
-    {
-      "buffer": 0,
-      "byteLength": 20568,
-      "byteOffset": 70208
-    },
-    {
-      "buffer": 0,
-      "byteLength": 20568,
-      "byteOffset": 90776
-    },
-    {
-      "buffer": 0,
-      "byteLength": 13712,
-      "byteOffset": 111344
-    },
-    {
-      "buffer": 0,
-      "byteLength": 14124,
-      "byteOffset": 125056
-    },
-    {
-      "buffer": 0,
-      "byteLength": 2184,
-      "byteOffset": 139180
-    },
-    {
-      "buffer": 0,
-      "byteLength": 2184,
-      "byteOffset": 141364
-    },
-    {
-      "buffer": 0,
-      "byteLength": 1456,
-      "byteOffset": 143548
-    },
-    {
-      "buffer": 0,
-      "byteLength": 1824,
-      "byteOffset": 145004
+      "byteOffset": 154428,
+      "byteLength": 6552,
+      "byteStride": 36,
+      "target": 34962
     }
   ],
   "samplers": [
     {
       "magFilter": 9729,
-      "minFilter": 9987
+      "minFilter": 9987,
+      "wrapS": 10497,
+      "wrapT": 10497
+    }
+  ],
+  "textures": [
+    {
+      "source": 1,
+      "sampler": 0
+    },
+    {
+      "source": 0,
+      "sampler": 0
+    },
+    {
+      "source": 2,
+      "sampler": 0
+    }
+  ],
+  "images": [
+    {
+      "name": "modern_ceiling_lamp_01_gl_normal",
+      "mimeType": "image/jpeg",
+      "uri": "textures/modern_ceiling_lamp_01_nor_gl_1k.jpg"
+    },
+    {
+      "name": "modern_ceiling_lamp_01_basecolor",
+      "mimeType": "image/jpeg",
+      "uri": "textures/modern_ceiling_lamp_01_diff_1k.jpg"
+    },
+    {
+      "name": "modern_ceiling_lamp_01_metallic-modern_ceiling_lamp_01_roughness",
+      "mimeType": "image/jpeg",
+      "uri": "textures/modern_ceiling_lamp_01_arm_1k.jpg"
     }
   ],
   "buffers": [
     {
-      "byteLength": 146828,
-      "uri": "modern_ceiling_lamp_01.bin"
+      "uri": "modern_ceiling_lamp_01.bin",
+      "byteLength": 160980
     }
-  ]
+  ],
+  "materials": [
+    {
+      "name": "modern_ceiling_lamp_01_glass",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    },
+    {
+      "name": "modern_ceiling_lamp_01",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "normalTexture": {
+        "index": 1
+      }
+    },
+    {
+      "name": "modern_ceiling_globe",
+      "doubleSided": true,
+      "pbrMetallicRoughness": {
+        "baseColorTexture": {
+          "index": 0
+        },
+        "metallicRoughnessTexture": {
+          "index": 2
+        }
+      },
+      "emissiveFactor": [
+        0.6229580640792847,
+        0.5416215658187866,
+        0.4745504856109619
+      ],
+      "normalTexture": {
+        "index": 1
+      }
+    }
+  ],
+  "meshes": [
+    {
+      "name": "Cylinder.003",
+      "primitives": [
+        {
+          "attributes": {
+            "POSITION": 0,
+            "NORMAL": 1,
+            "TEXCOORD_0": 2,
+            "COLOR_0": 3
+          },
+          "mode": 4,
+          "material": 0,
+          "indices": 4
+        },
+        {
+          "attributes": {
+            "POSITION": 7,
+            "NORMAL": 8,
+            "TEXCOORD_0": 9,
+            "COLOR_0": 10
+          },
+          "mode": 4,
+          "material": 1,
+          "indices": 5
+        },
+        {
+          "attributes": {
+            "POSITION": 11,
+            "NORMAL": 12,
+            "TEXCOORD_0": 13,
+            "COLOR_0": 14
+          },
+          "mode": 4,
+          "material": 2,
+          "indices": 6
+        }
+      ]
+    }
+  ],
+  "nodes": [
+    {
+      "name": "modern_ceiling_lamp_01",
+      "mesh": 0
+    }
+  ],
+  "scenes": [
+    {
+      "name": "Scene",
+      "nodes": [
+        0
+      ]
+    }
+  ],
+  "scene": 0
 }
