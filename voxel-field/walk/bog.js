@@ -1,5 +1,5 @@
 'use strict';
-// Трясина (17.12.2026). Мокрые места у воды (bankMire в river.js) раньше были
+// Трясина (17.12.2026; 19.12 — грязь рисуется только в болотцах, у реки мокрый песок). Мокрые места у воды (bankMire в river.js) раньше были
 // невидимыми и крошечными: трактор в них вяз, но земля выглядела как обычная. Теперь там и
 // в двух болотцах (bogZones) лежит
 // тёмная мокрая грязь (Poly Haven brown_mud_02, CC0), машины в ней проседают по ступицы,
@@ -26,15 +26,35 @@ function bogZoneAt(x,z){
     }
     return best;
 }
-function bogAmount(x,z,surface){
-    const zone=bogZoneAt(x,z);
-    if(typeof bankMire!=='function'||typeof riverLevel!=='number'||!Number.isFinite(surface))return zone;
+// Мокрый песок у воды (bankMire в river.js): «зыбучий», вязкий, но не трясина.
+// 19.12: он больше не рисуется грязью — только чуть темнее песок (riverSandShader).
+function sandMireAt(x,z,surface){
+    if(typeof bankMire!=='function'||typeof riverLevel!=='number'||!Number.isFinite(surface))return 0;
     const m=bankMire(x,z,surface-riverLevel);
-    return Math.max(zone,m<=.3?0:Math.min(1,(m-.3)/.5));
+    return m<=.3?0:Math.min(1,(m-.3)/.5);
 }
+function bogAmount(x,z,surface){
+    return Math.max(bogZoneAt(x,z),sandMireAt(x,z,surface));
+}
+// Колесо в болотце проседает до 30 см, в мокром песке — до 12 см.
 function bogDepth(x,z,surface){
-    const b=bogAmount(x,z,surface);
-    return .3*b*b*(3-2*b);
+    const b=bogZoneAt(x,z),s=sandMireAt(x,z,surface);
+    return Math.max(.3*b*b*(3-2*b),.12*s*s*(3-2*s));
+}
+// Ноги жителя (19.12). Болотце: чем дольше стоишь, тем глубже (до ~45 см, по колено),
+// идти тяжело, выбраться можно — шагом или прыжком. Мокрый песок: ноги чуть тонут (до 8 см).
+// state = {sink}, возвращает множитель скорости шага.
+function mireFeet(state,x,z,surface,dt,moving,jumped){
+    const zone=bogZoneAt(x,z),sand=sandMireAt(x,z,surface);
+    const deep=Math.max(.45*zone,.08*sand);          // сколько максимум засосёт тут
+    const rest=moving?deep*.55:deep;                  // на ходу ноги выдёргиваешь
+    let s=state.sink||0;
+    if(jumped)s*=.3;
+    if(s<rest)s=Math.min(rest,s+dt*(moving?.06:.14)*(zone>0?1:1.6));
+    else s=Math.max(rest,s-dt*(rest<.01?.9:.25));     // на твёрдом сразу выходим
+    state.sink=s;
+    const drag=Math.max(zone*.45,sand*.3)+s*1.1;      // глубже — тяжелее шагать
+    return Math.max(.22,1-drag);
 }
 
 function createBog(THREE,scene,{ground,texture,skip}){
@@ -48,6 +68,17 @@ function createBog(THREE,scene,{ground,texture,skip}){
         material.map=map;material.normalMap=normal;material.normalScale.set(.9,.9);
         material.needsUpdate=true;
     }).catch(()=>{});
+    // Трясина «дышит»: медленная зыбь, а вокруг ног жителя расходятся круги (19.12).
+    const wobble={time:{value:0},hero:{value:new THREE.Vector3(0,-999,0)},stir:{value:0}};
+    material.onBeforeCompile=shader=>{
+        Object.assign(shader.uniforms,wobble);
+        shader.vertexShader='uniform float time,stir;uniform vec3 hero;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+            float d=distance(transformed.xz,hero.xz);
+            float ring=sin(d*5.-time*4.)*exp(-d*.7)*stir*.035;
+            float swell=(sin(time*.8+transformed.x*.35)+sin(time*.63-transformed.z*.41))*.006;
+            transformed.y+=(ring+swell)*color.a;`);
+    };
+    let stir=0;
 
     function build(i,j){
         const x0=i*TILE,z0=j*TILE;
@@ -55,7 +86,7 @@ function createBog(THREE,scene,{ground,texture,skip}){
         let any=false;
         for(let b=0;b<N;b++)for(let a=0;a<N;a++){
             const x=x0+a*STEP,z=z0+b*STEP,y=ground(x,z),k=b*N+a;
-            height[k]=y;amount[k]=skip?.(x,z)?0:bogAmount(x,z,y);
+            height[k]=y;amount[k]=skip?.(x,z)?0:bogZoneAt(x,z);
             if(amount[k]>0)any=true;
         }
         if(!any)return null;
@@ -86,8 +117,12 @@ function createBog(THREE,scene,{ground,texture,skip}){
         return mesh;
     }
 
-    function update(p){
+    function update(p,dt=0,moving=0){
         if(!p)return;
+        wobble.time.value+=dt;wobble.hero.value.set(p.x,p.y,p.z);
+        const inside=bogZoneAt(p.x,p.z);
+        stir+=((inside>0?.35+.65*Math.min(1,moving):0)-stir)*Math.min(1,dt*3);
+        wobble.stir.value=stir;
         const i0=Math.floor((p.x-RANGE)/TILE),i1=Math.floor((p.x+RANGE)/TILE);
         const j0=Math.floor((p.z-RANGE)/TILE),j1=Math.floor((p.z+RANGE)/TILE);
         let built=false;
