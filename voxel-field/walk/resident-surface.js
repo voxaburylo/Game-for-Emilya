@@ -182,6 +182,8 @@ function refineResident(scene,id){
         g.setDrawRange(close?offset:0,close?fine:coarse);
     };
     skin.onBeforeShadow=()=>g.setDrawRange(0,coarse);
+    // resident-lod.js adds a lighter copy of this range for people far away.
+    g.userData.coarse=coarse;
 }
 
 // The atlas splits the head from the neck at the underside of the chin.
