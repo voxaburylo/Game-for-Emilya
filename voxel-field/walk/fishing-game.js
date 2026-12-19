@@ -662,9 +662,12 @@ const FishingGame=(()=>{
         // На живца (особая удочка) в реке всегда ходит один монстр.
         function ensureMonster(){
             if(FishingTackle.current().baitId!=='livebait')return;
-            if(fishes.some(f=>FishSpecies[f.id].monster))return;
+            if(ensureMonster.busy||fishes.some(f=>FishSpecies[f.id].monster))return;
             const ids=Object.keys(FishSpecies).filter(k=>FishSpecies[k]?.monster&&!FishSpecies[k].hidden);
-            const id=ids[Math.random()*ids.length|0];if(id)spawnFish(id,FishSpecies.weight(id));
+            const id=ids[Math.random()*ids.length|0];if(!id)return;
+            // Модель грузится не сразу: пока грузится, второго монстра не запускаем.
+            ensureMonster.busy=true;
+            spawnFish(id,FishSpecies.weight(id)).finally(()=>{ensureMonster.busy=false;});
         }
         const fishPic=id=>'models/catch-'+id+'.webp';
         function showBoss(f){const b=$('.fg-boss');b.querySelector('img').src=fishPic(f.id);b.hidden=false;bossBar(f);}

@@ -30,12 +30,15 @@ const FishSpecies={
 // Рыбы-монстры: ловятся только особой удочкой на живца, вываживаются долго. reward — монеты за трофей.
 // Пока нет своей модели осетра — вытянутая серая щука (from/tint/slim).
 FishSpecies.sturgeon={name:'Осётр',kg:[25,90],len:.40,baits:{livebait:1},bite:'take',power:.6,speed:.8,jump:.25,when:{sunny:.9,cloudy:1,rain:1.2,morning:1.1,evening:1.3},deep:1,sale:0,monster:true,reward:150,
-    from:'pike',tint:[.62,.62,.66],slim:.9,look:{back:[.25,.25,.25],side:[.5,.5,.48],belly:[.85,.83,.8],fins:[.4,.4,.4],slim:.8}};
+    look:{back:[.25,.25,.25],side:[.5,.5,.48],belly:[.85,.83,.8],fins:[.4,.4,.4]}};
+// Крокодил: самый большой монстр, тоже только на живца и особую удочку.
+FishSpecies.crocodile={name:'Крокодил',kg:[120,300],len:.55,baits:{livebait:1},bite:'take',power:.75,speed:.7,jump:0,when:{sunny:1.3,cloudy:1,rain:.8,morning:.9,evening:1.1},deep:1,sale:0,monster:true,reward:300,
+    look:{back:[.3,.32,.22],side:[.45,.46,.35],belly:[.75,.72,.6],fins:[.35,.35,.28]}};
 FishSpecies.length=(id,kg)=>FishSpecies[id].len*Math.cbrt(kg);
 // Какая рыба подойдёт на эту наживку в эту погоду (взвешенный случай). Редких больших чуть меньше.
 FishSpecies.roll=(bait,weather,rand=Math.random)=>{
     const list=Object.entries(FishSpecies).filter(([k,s])=>typeof s==='object'&&s.baits&&s.baits[bait]);
-    const rare={sturgeon:2.5,salmon:.25,catfish:.45,pike:.7,zander:.7,carp:.8,trout:.8,perch:1.2,roach:1.4,crucian:1.1};
+    const rare={sturgeon:2.5,crocodile:1.2,salmon:.25,catfish:.45,pike:.7,zander:.7,carp:.8,trout:.8,perch:1.2,roach:1.4,crucian:1.1};
     let sum=0;const w=list.map(([k,s])=>{const v=s.baits[bait]*(s.when[weather]||1)*(rare[k]||1);sum+=v;return v;});
     let r=rand()*sum;for(let i=0;i<list.length;i++){if((r-=w[i])<=0)return list[i][0];}
     return list[0]?.[0]||'perch';
