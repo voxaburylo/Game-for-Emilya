@@ -18,52 +18,127 @@
         -0.0007415645522996783,
         -0.30059924721717834
       ],
-      "bufferView": 0,
-      "byteOffset": 0
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 0
     },
     {
       "type": "VEC3",
       "componentType": 5126,
       "count": 1024,
-      "bufferView": 0,
-      "byteOffset": 12
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 1
     },
     {
       "type": "VEC2",
       "componentType": 5126,
       "count": 1024,
-      "bufferView": 0,
-      "byteOffset": 24
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 2
     },
     {
       "type": "VEC4",
       "componentType": 5121,
       "count": 1024,
       "normalized": true,
-      "bufferView": 0,
-      "byteOffset": 32
+      "byteOffset": 0,
+      "bufferView": 3
     },
     {
       "type": "SCALAR",
       "componentType": 5123,
       "count": 2172,
-      "bufferView": 1,
-      "byteOffset": 0
+      "normalized": false,
+      "byteOffset": 0,
+      "bufferView": 4
     }
   ],
   "bufferViews": [
     {
-      "buffer": 0,
+      "buffer": 1,
       "byteOffset": 0,
-      "byteLength": 36864,
-      "byteStride": 36,
-      "target": 34962
+      "byteLength": 12288,
+      "target": 34962,
+      "byteStride": 12,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 0,
+          "byteLength": 6023,
+          "mode": "ATTRIBUTES",
+          "byteStride": 12,
+          "count": 1024
+        }
+      }
     },
     {
-      "buffer": 0,
+      "buffer": 1,
+      "byteOffset": 12288,
+      "byteLength": 12288,
+      "target": 34962,
+      "byteStride": 12,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 6024,
+          "byteLength": 11605,
+          "mode": "ATTRIBUTES",
+          "byteStride": 12,
+          "count": 1024
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 24576,
+      "byteLength": 8192,
+      "target": 34962,
+      "byteStride": 8,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 17632,
+          "byteLength": 6551,
+          "mode": "ATTRIBUTES",
+          "byteStride": 8,
+          "count": 1024
+        }
+      }
+    },
+    {
+      "buffer": 1,
+      "byteOffset": 32768,
+      "byteLength": 4096,
+      "target": 34962,
+      "byteStride": 4,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 24184,
+          "byteLength": 2455,
+          "mode": "ATTRIBUTES",
+          "byteStride": 4,
+          "count": 1024
+        }
+      }
+    },
+    {
+      "buffer": 1,
       "byteOffset": 36864,
       "byteLength": 4344,
-      "target": 34963
+      "target": 34963,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "buffer": 0,
+          "byteOffset": 26640,
+          "byteLength": 2205,
+          "mode": "TRIANGLES",
+          "byteStride": 2,
+          "count": 2172
+        }
+      }
     }
   ],
   "samplers": [
@@ -108,7 +183,15 @@
   "buffers": [
     {
       "uri": "painted_wooden_chair_01.bin",
-      "byteLength": 41208
+      "byteLength": 28848
+    },
+    {
+      "byteLength": 41208,
+      "extensions": {
+        "EXT_meshopt_compression": {
+          "fallback": true
+        }
+      }
     }
   ],
   "materials": [
@@ -160,5 +243,11 @@
       ]
     }
   ],
-  "scene": 0
+  "scene": 0,
+  "extensionsUsed": [
+    "EXT_meshopt_compression"
+  ],
+  "extensionsRequired": [
+    "EXT_meshopt_compression"
+  ]
 }
