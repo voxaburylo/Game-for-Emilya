@@ -26,6 +26,15 @@
     // новые программы/картинки), мелкие рывки 34–99 мс и долгие задачи вне кадра
     // (загрузка, подготовка в фоне). Всё копится до отправки отчёта.
     const hitches=[];let gameStart=0,jank=0,longTasks=0,longMs=0;
+    // Загрузка по шагам (мс): участок → персонаж → мягкие тени → программы и картинки →
+    // пробный кадр → первый кадр игры → второй кадр (первое замирание). Шлётся один раз.
+    const boot=new Array(8).fill(-1);let bootSent=false;
+    const bootReport=()=>{
+        if(bootSent||boot[7]<0)return [];
+        bootSent=true;
+        const out=[];for(let i=1;i<8;i++)out.push(boot[i]>=0&&boot[i-1]>=0?num(boot[i]-boot[i-1]):0);
+        return out;
+    };
     try{
         new PerformanceObserver(list=>{for(const e of list.getEntries()){longTasks++;longMs+=e.duration;}})
             .observe({type:'longtask',buffered:false});
@@ -94,7 +103,7 @@
         prefer(item);
         if(inFlight||now<retryAt||now-lastSent<60000||document.hidden)return;
         const report={...queued,v:44,up:num((now-gameStart)/1000),jank:num(jank),lt:num(longTasks),ltms:num(longMs),
-            hitches:queued.hitches||hitches.splice(0)};
+            hitches:queued.hitches||hitches.splice(0),boot:queued.boot||bootReport()};
         if(!gameStart)report.up=0;
         jank=longTasks=longMs=0;
         queued=null;
@@ -133,7 +142,10 @@
         else setTimeout(flush,100);
     }
     const api={
+        mark(i){if(i>=0&&i<6&&boot[i]<0)boot[i]=performance.now();},
         begin(now){
+            if(boot[5]>=0&&boot[6]<0)boot[6]=performance.now();
+            else if(boot[6]>=0&&boot[7]<0)boot[7]=performance.now();
             if(valid&&!document.hidden&&now>previous){
                 const gap=now-previous;
                 if(!gameStart)gameStart=previous;

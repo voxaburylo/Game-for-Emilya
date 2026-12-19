@@ -154,3 +154,19 @@ test('v44: отчёт несёт список всех рывков ≥50 мс �
         const {hitches,...noList}=s;assert.equal(post(noList),400);
     }finally{console.log=log;}
 });
+
+test('v44: шаги загрузки засекаются и уходят на сервер один раз',async()=>{
+    const {frame,ctx,sent,perf}=run();
+    ctx.fetch=async(url,opts)=>{sent.push(JSON.parse(opts.body));return {ok:true,status:204,headers:{get:()=> '1234abcd'}};};
+    for(let i=0;i<6;i++)perf.mark(i);
+    for(let i=0;i<320;i++)frame(16);
+    assert.equal(sent.length,1);
+    assert.equal(sent[0].boot.length,7);assert.ok(sent[0].boot.every(n=>Number.isInteger(n)&&n>=0));
+    const api=require('../api/performance.js');let code=0;
+    const log=console.log;console.log=()=>{};
+    try{api({method:'POST',headers:{origin:'https://x',host:'x','content-type':'application/json','content-length':'900'},body:sent[0]},{setHeader(){},status(c){code=c;return {end(){}};}});}finally{console.log=log;}
+    assert.equal(code,204);
+    await new Promise(r=>setImmediate(r));
+    for(let i=0;i<4500;i++)frame(16);
+    assert.ok(sent.length>=2);assert.deepEqual(sent[1].boot,[]);
+});

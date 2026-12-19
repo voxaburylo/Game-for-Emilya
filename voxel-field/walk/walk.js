@@ -810,7 +810,7 @@ async function play() {
     // Кем играем — для мини-игр (рыбалка берёт ту же модель и внешность).
     globalThis.walkHero={model:chosen,look:()=>{const l=typeof PersonLook!=='undefined'&&PersonLook.mine();return l&&l.base===chosen?l:null;}};
     const stage=document.querySelector('#load-stage');
-    stage.textContent='Загружаем участок…';window.splash?.step(.25);
+    stage.textContent='Загружаем участок…';window.splash?.step(.25);window.walkDiagnostics?.mark?.(0);
     const world = await (await getAsset('valley.json')).json();
     shapeMeadow(world);
     // Пологие берега реки (river.js) — до площадок, чтобы они считались по новым берегам.
@@ -898,6 +898,7 @@ async function play() {
     sun.castShadow=renderer.shadowMap.enabled;
     sun.shadow.mapSize.set(2048,2048);
     // «Ультра» на ПК: мягкие тени в углах и под мебелью (hd-render.js, библиотека N8AO).
+    if(typeof emptyInstances!=='undefined')emptyInstances?.watch(scene);
     const hd=createHdRender(THREE,renderer,scene,camera,{mobile,sun});
     // Новые вещи готовятся и для кадра с мягкими тенями («Ультра»), см. gpu-warm.js.
     if(typeof prepareObject==='function')prepareObject.targets=()=>hd.active&&hd.target?[hd.target]:[];
@@ -1645,7 +1646,7 @@ ${bedLight('terrainPoint.y')}
 
     const wildlife=createWildlife(world,floor),animals=wildlife.animals;
     if(lost)return;
-    stage.textContent='Загружаем персонажа…';window.splash?.step(.55);
+    stage.textContent='Загружаем персонажа…';window.splash?.step(.55);window.walkDiagnostics?.mark?.(1);
     // Only the resident is needed to start playing; animals arrive in the background.
     const person=await spawn('resident');
     globalThis.ModelView?.attach(renderer,person);
@@ -3103,11 +3104,11 @@ ${bedLight('terrainPoint.y')}
     // screen, instead of freezing the first seconds of play (gpu-warm.js).
     if(lost)return;
     const gpuWarm=createGpuWarm(THREE,renderer,scene,camera,worldOverlay);
-    stage.textContent='Готовим картинку…';window.splash?.step(.85);
-    camera.updateMatrixWorld();await hd.warm(graphics.mode);await gpuWarm.now();
+    stage.textContent='Готовим картинку…';window.splash?.step(.85);window.walkDiagnostics?.mark?.(2);
+    camera.updateMatrixWorld();await hd.warm(graphics.mode);window.walkDiagnostics?.mark?.(3);await gpuWarm.now();window.walkDiagnostics?.mark?.(4);
     // Один настоящий кадр за экраном загрузки: планшет доделывает программы и
     // картинки здесь, а не в первом кадре игры (было замирание 6–9 с).
-    gpuWarm.draw();
+    gpuWarm.draw();window.walkDiagnostics?.mark?.(5);
     globalThis.prepareForScreen=o=>prepareObject(renderer,scene,camera,o);
     if(lost)return;
     gpuWarm.start();
