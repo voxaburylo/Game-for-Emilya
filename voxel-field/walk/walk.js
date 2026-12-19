@@ -2063,6 +2063,7 @@ ${bedLight('terrainPoint.y')}
     globalThis.walkToys=toys;
     const rutHeal={clock:17,count:0};
     // Трясина у реки: видимая мокрая грязь (bog.js).
+    const mud=globalThis.walkMud={sink:0,slow:1};   // насколько ноги ушли в трясину и во сколько медленнее шаг
     const bog=typeof createBog==='function'?createBog(THREE,scene,{ground,texture,skip:(x,z)=>!!earth.dirtRoad?.(x,z)||!!earth.foundationAt?.(x,z)}):null;
     // Переодевание в шкафу: игра открывает редактор, а после «Готово» житель возвращается на то же место.
     globalThis.openWardrobe=()=>{
@@ -2573,7 +2574,7 @@ ${bedLight('terrainPoint.y')}
         blocked:()=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting,
         reset(){target=null;stopInput();body.reset();acts.clearQueue();garden.cancel();}});
     globalThis.carGarage=createCarGarage(THREE,{scene,earth,furniture,collision,ground});
-    net.useCar?.(()=>autos.net);   // своя машина видна другим игрокам (net-cars.js)
+    net.useCar?.(()=>autos.net,tractor.tyres);   // своя машина видна другим игрокам (net-cars.js)
     const leaving=()=>autos.active||garden.building||tractor.driving||ride.riding||fishing.cast||freeCam;
     function peopleShadow(body){
         const shadow=new THREE.Mesh(shadePlane,shadeMaterial),record={body,shadow};
@@ -2685,9 +2686,8 @@ ${bedLight('terrainPoint.y')}
             const traction=(1-.30*thicket(p.x,p.z))/(1+.70*Math.max(grade,0));
             const feet=!ride.riding&&!tractor.driving&&!body.falling;
             const limit=feet?Math.min(doorContact.limit,body.strideLimit(p.x,p.z,ux,uz)):Infinity;
-            // В трясине ноги вязнут: идём вдвое медленнее (bog.js).
-            const mire=feet&&typeof bogAmount==='function'?bogAmount(p.x,p.z,ground(p.x,p.z)):0;
-            const resistance=feet?(1-stepStyle.softness*.24-stepStyle.tired*.11)*(1-.5*mire):1;
+            // В трясине и мокром песке ноги вязнут (bog.js mireFeet: чем глубже засосало, тем медленнее).
+            const resistance=feet?(1-stepStyle.softness*.24-stepStyle.tired*.11)*mud.slow:1;
             const length=dt>0?Math.min(speed*step*clamp(traction,.36,1)*resistance,limit*dt)*body.pace:0;
             const coasting=feet&&remaining===null&&!f&&!h;
             const steps=Math.max(1,Math.ceil(length/(coasting?.04:.16)));
@@ -2739,7 +2739,7 @@ ${bedLight('terrainPoint.y')}
         const pusher=autos.active?autos.box:tractor.box;   // кто толкает обломки и игрушки: машина или трактор
         farm.debris?.update(dt,pusher);   // обломки забора: физика и толчки трактором
         toys?.update(dt,resident.position,pusher,tractor.driving||autos.active);
-        bog?.update(tractor.driving?tractor.box:resident.position);
+        bog?.update(tractor.driving?tractor.box:resident.position,dt,tractor.driving?0:strideSpeed);
         // Следы колёс затягиваются по игровым часам (earth.healRuts): колея — за одни игровые сутки,
         // ямы и кучи от техники — за трое. Раз в 20 с, и сразу после входа (время шло и без игрока).
         rutHeal.clock+=dt;
@@ -2787,8 +2787,17 @@ ${bedLight('terrainPoint.y')}
             p.y=Math.max(floorY,height+(offset+impulse*dt)*decay);
             buoySpeed=(buoySpeed-7*impulse*dt)*decay;
             p.z=clamp(p.z+swimming*.09*dt,-field.limit,field.limit);
-        }else if(!tractor.driving&&!acts.resting){body.update(p,dt,pace);buoySpeed=0;}
-        if(swimming>0||acts.acting||tractor.driving)body.reset();
+        }else if(!tractor.driving&&!acts.resting){
+            // Трясина: ноги уходят в грязь (bog.js mireFeet). Физика жителя считает от поверхности,
+            // поэтому глубину возвращаем перед шагом и снова опускаем после.
+            p.y+=mud.sink;
+            const st=body.update(p,dt,pace);buoySpeed=0;
+            if(typeof mireFeet==='function'&&!st.falling&&!st.climbing&&!ride.riding){
+                mud.slow=mireFeet(mud,p.x,p.z,ground(p.x,p.z),dt,pace>.05,st.jumping);
+                p.y-=mud.sink;
+            }else{mud.sink=0;mud.slow=1;}
+        }
+        if(swimming>0||acts.acting||tractor.driving){body.reset();mud.sink=0;mud.slow=1;}
         garden.update(dt,currentLevel);fishing.update(now/1000);acts.update(dt);flowers.update();orchard.update(dt);gardenCare?.update(dt,resident.position,garden.building||!!garden.wallMode);
         const cast=fishing.cast;
         const landing=cast&&cast.landing;

@@ -30,3 +30,26 @@ test('Без пониженной в глубокой трясине колёс�
     assert.ok(c.mireTraction(1,2.4,false)<.2);
     assert.equal(c.mireTraction(1,2.4,true),1);
 });
+test('Житель в болотце: стоя засасывает по колено, шагом и прыжком выбирается (19.12)',()=>{
+    const b=zones[0],st={sink:0};
+    for(let i=0;i<300;i++)ctx.mireFeet(st,b.x,b.z,10,1/30,false,false);
+    assert.ok(st.sink>.4&&st.sink<=.45,`стоя глубина ${st.sink}`);
+    const slow=ctx.mireFeet(st,b.x,b.z,10,1/30,true,false);
+    assert.ok(slow>=.22&&slow<.4,'глубоко — шагать тяжело, но можно');
+    for(let i=0;i<120;i++)ctx.mireFeet(st,b.x,b.z,10,1/30,true,false);
+    assert.ok(st.sink<.3,'на ходу ноги выдёргивает');
+    ctx.mireFeet(st,b.x,b.z,10,1/30,true,true);
+    assert.ok(st.sink<.1,'прыжок вытаскивает');
+    for(let i=0;i<30;i++)ctx.mireFeet(st,b.x+b.r*3,b.z,10,1/30,true,false);
+    assert.equal(st.sink,0);
+    assert.equal(ctx.mireFeet(st,b.x+b.r*3,b.z,10,1/30,true,false),1,'на твёрдом идём как обычно');
+});
+test('Мокрый песок у реки: ноги тонут чуть-чуть, колесо — меньше, чем в болотце',()=>{
+    const c=vm.createContext({Math,Number});
+    vm.runInContext(fs.readFileSync(path.join(WALK,'bog.js'),'utf8')+';var riverLevel=0;function bankMire(){return 1;}',c);
+    const st={sink:0};
+    for(let i=0;i<300;i++)c.mireFeet(st,500,500,.5,1/30,false,false);
+    assert.ok(st.sink>.07&&st.sink<=.08);
+    assert.ok(Math.abs(c.bogDepth(500,500,.5)-.12)<1e-9);
+    assert.ok(c.mireFeet(st,500,500,.5,1/30,true,false)>.6,'вязко, но идти можно');
+});

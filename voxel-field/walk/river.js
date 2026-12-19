@@ -383,6 +383,10 @@ const riverSandShader=`
             sand=mix(sand,clay,.68*silt);
             float line=1.-smoothstep(.013,.083,abs(strand-.407));
             sand*=1.-line*(.09+.26*field);
+            // Зыбучий мокрый песок (bankMire, bog.js): тот же песок, чуть темнее, края плавные.
+            float h=shore.g*1.45-.45;
+            float quick=smoothstep(.56,.99,field+.10*relief)*smoothstep(-.05,.10,h)*(1.-smoothstep(.40,1.05,h));
+            sand*=mix(vec3(1.),vec3(.74,.72,.69),quick);
         }
         return mix(sand,grass,smoothstep(-.35,.94,m+speckle*.66+relief*.63));
     }
