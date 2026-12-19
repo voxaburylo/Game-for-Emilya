@@ -33,7 +33,7 @@ const objectActGroups={
 };
 // Запасные клипы, пока нет своих анимаций (их делает задача «Анимации»).
 const objectActFallback={sit:'sit',tv:'sit',read:'sit',eat:'sit',computer:'sit',nap:'idle',sleep:'idle',
-    cook:'idle',wash:'idle',shower:'idle',water:'idle',pick:'harvest',shake:'chop',plant:'plant',warm:'idle',mirror:'idle',play:'harvest',fridge:'idle'};
+    cook:'idle',wash:'idle',shower:'idle',water:'idle',pick:'harvest',shake:'idle',plant:'plant',warm:'idle',mirror:'idle',play:'harvest',fridge:'idle'};
 
 // Seat the pelvis first. The legs swing onto the mattress independently of
 // the torso, so the resident can also reverse the motion halfway through.
@@ -1314,6 +1314,8 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             // До смены клипа хвата ладонь должна успеть занять своё место.
             play(e>(act.mouthProp ? .9 : .5)?mood:'idle',dt);
             p.y=act.from.y;
+            // Трясти дерево: руки на стволе, корпус раскачивается (actors.js).
+            if(act.kind==='shake'&&typeof poseTreeShake==='function')poseTreeShake(person,act,e);
         }
         if(act.kind==='fridge'||act.kind==='mirror'&&groupOf(act.item.id)==='wardrobe')reachAppliance(act,e);
         if(act.recipe&&act.propObj)stir(act.propObj,e,act.t);

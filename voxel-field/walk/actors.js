@@ -1458,6 +1458,90 @@ function createResidentGait(actor,physics){
     return {update,reset};
 }
 
+// Житель берётся обеими руками за ствол и ритмично раскачивает дерево:
+// толкает от себя и тянет на себя, корпус и колени работают вместе с руками.
+// act.spot смотрит от дерева; ствол стоит на расстоянии act.trunkGap.
+const poseTreeShake=(()=>{
+    const v=()=>new THREE.Vector3();
+    const dir=v(),side=v(),trunk=v(),target=v(),hand=v(),delta=v(),pole=v(),axis=v();
+    const q=new THREE.Quaternion(),parent=new THREE.Quaternion();
+    function turn(bone,worldAxis,angle){
+        if(!bone||!angle)return;
+        axis.copy(worldAxis).applyQuaternion(bone.parent.getWorldQuaternion(parent).invert());
+        bone.quaternion.premultiply(q.setFromAxisAngle(axis.normalize(),angle));
+        bone.updateWorldMatrix(false,true);
+    }
+    const ray=new THREE.Raycaster(),from=v(),look=v();
+    // Ствол модели не всегда в точке посадки дерева и наклонён. Один раз
+    // ищем ближайшую кору лучами вокруг жителя на высоте груди.
+    function findBark(person,s,floor,scale){
+        let root=person.body;while(root.parent)root=root.parent;
+        // Только неподвижные меши: без травы (тысячи копий), людей и зверей.
+        const list=[];
+        root.traverse(o=>{
+            if(!o.isMesh||o.isSkinnedMesh||!o.visible||o.isInstancedMesh&&o.count>64)return;
+            for(let p=o;p;p=p.parent)if(p===person.body)return;
+            list.push(o);
+        });
+        from.set(s.x,floor+1.1*scale,s.z);ray.near=.12;ray.far=1.4;
+        let best=null;
+        for(let i=0;i<24;i++){
+            const a=s.yaw+Math.PI+i/24*2*Math.PI*(i%2?1:-1)*.5;
+            look.set(Math.sin(a),0,Math.cos(a));ray.set(from,look);
+            const hit=ray.intersectObjects(list,false)[0];
+            // При равном расстоянии оставляем направление, выбранное садом.
+            if(hit&&(!best||hit.distance<best.distance-.05))best={point:hit.point.clone(),distance:hit.distance,yaw:a};
+        }
+        return best;
+    }
+    return function poseTreeShake(person,act,weight){
+        const j=person.joints;
+        if(!j?.handl||!j.handr||weight<=.001)return;
+        const s=act.spot,yaw=s.yaw+Math.PI,gap=act.trunkGap??.75,r=act.trunkRadius??.2;
+        dir.set(Math.sin(yaw),0,Math.cos(yaw));side.set(dir.z,0,-dir.x);
+        const floor=act.from?.y??person.body.position.y,scale=(person.height||1.76)/1.76;
+        // Толчок и рывок на себя, около двух с половиной раз в секунду.
+        // Первые полсекунды житель только берётся за ствол.
+        const grab=THREE.MathUtils.smoothstep(act.t||0,0,.5);
+        const push=Math.sin(2*Math.PI*2.4*(act.t||0))*grab*weight;
+        trunk.set(s.x,floor,s.z).addScaledVector(dir,gap);
+        if(act.bark===undefined){
+            act.bark=findBark(person,s,floor,scale);
+            if(act.bark){
+                // Встаём к коре лицом, на удобное для рук расстояние.
+                const {point,yaw:face}=act.bark,want=.42*scale;
+                s.yaw=face+Math.PI;
+                s.x=point.x-Math.sin(face)*want;s.z=point.z-Math.cos(face)*want;
+            }
+        }
+        if(act.bark){
+            const face=act.bark.yaw;
+            dir.set(Math.sin(face),0,Math.cos(face));side.set(dir.z,0,-dir.x);
+            trunk.copy(act.bark.point).addScaledVector(dir,r+.03);trunk.y=floor;
+        }
+        // Корпус подаётся к стволу и качается вместе с руками.
+        turn(j.spine,side,(.10+.05*push)*weight);
+        turn(j.chest,side,(.05+.03*push)*weight);
+        turn(j.thighl,side,-.10*weight);turn(j.shinl,side,.18*weight);
+        turn(j.thighr,side,-.10*weight);turn(j.shinr,side,.18*weight);
+        for(const [k,sign] of [['l',1],['r',-1]]){
+            const a=j['upperarm'+k],b=j['lowerarm'+k],c=j['hand'+k];
+            if(!a||!b||!c)continue;
+            // Ладони на коре: чуть впереди оси ствола, на уровне груди.
+            target.copy(trunk).addScaledVector(dir,-(r+.03)).addScaledVector(side,sign*.14*scale)
+                .addScaledVector(dir,.045*push);
+            target.y=floor+(1.1+.015*sign)*scale;
+            c.getWorldPosition(hand);
+            delta.subVectors(target,hand).multiplyScalar(weight*grab+(1-grab)*weight*.6);
+            pole.copy(side).multiplyScalar(sign).addScaledVector(dir,-.4).add(v().set(0,-.8,0));
+            fitLimb(a,b,c,delta,pole);
+        }
+        // Голова смотрит вверх, в крону, где висят плоды.
+        turn(j.neck,side,-.18*weight);
+        turn(j.head,side,-.12*weight);
+    };
+})();
+
 // Клипы работы уже наклоняют корпус. Доворачиваем только шею и голову
 // на оставшийся угол к предмету, не сдвигая плечи после расчёта хвата.
 const aimWorkHead=(()=>{
