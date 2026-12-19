@@ -1089,6 +1089,7 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
     //  - на скорости руль поворачивает меньше (чтобы не крутиться волчком);
     //  - врезался — отскок назад, телефон коротко вибрирует, камера вздрагивает;
     //  - прицеп не даёт сложиться пополам при заднем ходе.
+    let power=1,crash=0;   // garage.js: мощность при поломке и сила последнего удара
     const car={v:0,steer:0,hitched:!!st.trailer.hitched,accel:0,yawRate:0,shake:0,steep:0,throttle:0,shiftWait:0,shiftDir:0};
     place();
     // прицеп цепляется только к старому трактору (у погрузчика сзади экскаватор)
@@ -1372,7 +1373,7 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
         const up=grade*dir;   // >0 — едем в гору
         // Сколько можно разогнаться: в гору меньше, с горы чуть больше.
         const hill=Math.max(.18,Math.min(1.22,1-up*(up>0?1.05:.67)));
-        let want=throttle>0?throttle*R.maxSpeed*hill:throttle<0?throttle*R.reverseSpeed*hill:0;
+        let want=(throttle>0?throttle*R.maxSpeed*hill:throttle<0?throttle*R.reverseSpeed*hill:0)*power;   // power: поломка (garage.js)
         want*=(1-.23*softness-.32*softness*softness)*(1-.53*drag);   // мягкий грунт тормозит
         // Low range trades top speed for pulling force. Limit speed with
         // the existing acceleration/braking integrator, including in reverse.
@@ -1452,6 +1453,7 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
                 }));
                 broken=hitWall(sections,springs[st.drive].y,mass,-hit.x,-hit.z,speed);
             }
+            crash=Math.max(crash,Math.abs(car.v));   // удар для поломок (garage.js)
             bump(broken?null:car.v>0?'Впереди препятствие. Сдай назад или поверни.':'Сзади препятствие.');
             if(broken)message('Повреждена стена. Чтобы восстановить её, открой «Стройка» и нажми «Назад».');
             return {dx:0,dz:0};
@@ -2441,6 +2443,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         });
     }
     api={update,seat,animalHazard,poseDriver,tap,enter,exit,openShop,
+        set power(v){power=Math.max(.1,Math.min(1,+v||1));},takeImpact(){const v=crash;crash=0;return v;},
         get trailerView(){
             if(!driving||!T.trailer)return 0;
             if(towing())return 1;

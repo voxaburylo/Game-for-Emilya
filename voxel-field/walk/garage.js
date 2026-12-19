@@ -103,6 +103,12 @@ function farmArt(k){
     }[k];
     return `<svg viewBox="0 0 50 48">${tr}${part}</svg>`;
 }
+// Колёса трактора: обычные, широкие, сдвоенные (вид спереди).
+function farmTyreArt(n){
+    const w=n?12:9,tyre=x=>`<rect x="${x}" y="8" width="${w}" height="32" rx="4" fill="#222"/>${[12,18,24,30,36].map(y=>`<path d="M${x} ${y}h${w}" stroke="#555" stroke-width="2"/>`).join('')}`;
+    const xs=n===2?[8,8+w+2]:[24-w/2];
+    return `<svg viewBox="0 0 48 48"><path d="M${n===2?34:30} 24h14" stroke="#888" stroke-width="3"/>${xs.map(tyre).join('')}</svg>`;
+}
 function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     const garageTools=new Set(['car_lift','tool_cart','metal_tool_chest','metal_office_desk','old_military_compressor','portable_welding_cart','tire_pump','bench_vice_01']);
     const paints=[0xf2f2ee,0x1d1f22,0x9aa2a8,0xc0221d,0xe0702a,0xf2c230,0x2f8a3c,0x2c5fb5,0x7cc6e6,0x7a3aa0,0xe86aa8,0x5a3a22];
@@ -412,7 +418,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
 
     // ---------- трактор, погрузчик JCB, самосвал ----------
     // Окно то же, вкладки свои: цвет, мигалка, рабочие фары, балласт. Тюнинг — earth.family.farm[машина].
-    const farmTabs=['paint','farmkit'],farmKits={tractor:['beacon','lamps','ballast'],jcb:['beacon','lamps'],tipper:['beacon','lamps']};
+    const farmTabs=['fix','paint','tyre','farmkit'],farmKits={tractor:['beacon','lamps','ballast'],jcb:['beacon','lamps'],tipper:['beacon','lamps']};
     function farmShader(mat){
         // Краска на скане одной картинкой: перекрашиваем только яркие цветные места (красное у трактора, жёлтое у JCB),
         // серый металл, чёрные шины и стекло остаются как были.
@@ -420,22 +426,24 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
         const prev=mat.onBeforeCompile,prevKey=mat.customProgramCacheKey?.()||'';
         mat.onBeforeCompile=(sh,r)=>{
             prev?.call(mat,sh,r);   // свой шейдер шин трактора (грязь, протектор) сохраняем
-            sh.uniforms.tuneColor=u.color;sh.uniforms.tuneOn=u.on;
-            sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform vec3 tuneColor;uniform float tuneOn;')
+            sh.uniforms.tuneColor=u.color;sh.uniforms.tuneOn=u.on;sh.uniforms.tuneDirt=u.dirt;
+            sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform vec3 tuneColor;uniform float tuneOn,tuneDirt;')
                 .replace('#include <map_fragment>',`#include <map_fragment>
                 if(tuneOn>.5){
                     vec3 c=diffuseColor.rgb;float hi=max(c.r,max(c.g,c.b)),lo=min(c.r,min(c.g,c.b));
                     float sat=(hi-lo)/max(hi,1e-4),k=smoothstep(.2,.42,sat)*smoothstep(.03,.08,hi);
                     float l=dot(c,vec3(.2126,.7152,.0722));
                     diffuseColor.rgb=mix(c,tuneColor*clamp(l/.18,.25,1.5),k);
-                }`).replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
+                }
+                diffuseColor.rgb*=1.-tuneDirt*.45;`).replace('#include <emissivemap_fragment>',`#include <emissivemap_fragment>
                 // Скан трактора светится своей картинкой (emissiveMap) — красим и её.
                 if(tuneOn>.5){
                     vec3 c=totalEmissiveRadiance;float hi=max(c.r,max(c.g,c.b)),lo=min(c.r,min(c.g,c.b));
                     float k=smoothstep(.2,.42,(hi-lo)/max(hi,1e-4))*smoothstep(.03,.08,hi);
                     float l=dot(c,vec3(.2126,.7152,.0722));
                     totalEmissiveRadiance=mix(c,tuneColor*clamp(l/.15,.3,1.6),k);
-                }`);
+                }
+                totalEmissiveRadiance*=1.-tuneDirt*.45;`);
         };
         mat.customProgramCacheKey=()=>'farm-tune-'+prevKey;
         return u;
@@ -453,8 +461,32 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
             c.look=look;
         }
         for(const u of c.look.body){u.on.value=r.paint!==undefined?1:0;if(r.paint!==undefined)u.color.value.setHex(r.paint);}
+        for(const u of c.look.body)u.dirt.value=(1-(r.hp??100)/100)*.8;
+        farmTyres(c,r.tyre||0);
         farmKit(c,c.look,r);
         c.boost=1;
+    }
+
+    // Шины трактора: 1 — широкие, 2 — широкие и сдвоенные задние колёса (как у настоящих тракторов в поле).
+    function farmTyres(c,level){
+        const ws=c.mesh.userData.wheels;if(!ws)return;
+        if(c.look.tyre===level)return;c.look.tyre=level;
+        for(const w of ws){
+            w.o.scale.x=level?1.22:1;
+            for(const t of w.o.children.filter(o=>o.userData.twin))w.o.remove(t);
+            if(level===2&&!w.front){
+                // Ширина шины — по точкам самой сетки (в осях ступицы).
+                let lo=Infinity,hi=-Infinity;
+                for(const m of w.o.children)if(m.isMesh&&!m.userData.kit){
+                    m.geometry.computeBoundingBox();const bb=m.geometry.boundingBox;
+                    lo=Math.min(lo,bb.min.x*m.scale.x+m.position.x);hi=Math.max(hi,bb.max.x*m.scale.x+m.position.x);
+                }
+                const width=Math.min(.6,Math.max(.2,hi-lo)),side=Math.sign(w.x||1);
+                for(const m of w.o.children.filter(o=>o.isMesh)){
+                    const t=m.clone();t.userData.twin=true;t.position.x+=side*width*1.04;w.o.add(t);
+                }
+            }
+        }
     }
     const beaconMat=new T.MeshStandardMaterial({color:0xff8a1c,emissive:0xff6a00,emissiveIntensity:.6,roughness:.2,transparent:true,opacity:.9});
     const beaconFlash=new T.MeshBasicMaterial({color:0xffd28a,transparent:true,opacity:.9,toneMapped:false,side:T.DoubleSide,depthWrite:false});
@@ -543,7 +575,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
         if(!c||c.mesh!==b){
             const st=()=>tr.state[k];
             c={farm:k,key:'farm-'+k,model:'farm-'+k,mesh:b,impact:0};
-            Object.defineProperties(c,{x:{get:()=>st().x},z:{get:()=>st().z},rot:{get:()=>st().yaw},v:{get:()=>tr.driving&&tr.machine===k?tr.speed:0}});
+            Object.defineProperties(c,{hd:{get:()=>(tr.box?.len||4)/2},hw:{get:()=>(tr.box?.width||2)/2},x:{get:()=>st().x},z:{get:()=>st().z},rot:{get:()=>st().yaw},v:{get:()=>tr.driving&&tr.machine===k?tr.speed:0}});
             fleet.set(k,c);
         }
         return c;
@@ -559,7 +591,12 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
             const spin=c.look?.kit?.beacon?.userData.spin;if(spin&&c.look.kit.beacon.visible)spin.rotation.y+=dt*7;
         }
         const c=tr.driving&&farmKits[tr.machine]?farmProxy(tr,tr.machine):null;
-        if(c){farmNow=c;drive(c,dt,true);}
+        if(c){
+            farmNow=c;
+            const hit=tr.takeImpact?.()||0;if(hit)c.impact=Math.max(c.impact||0,hit);
+            drive(c,dt,true);
+            const hp=record(c).hp??100;tr.power=hp<=0?.25:hp<35?.6:1;
+        }
         else if(farmNow){drive(farmNow,dt,false);farmNow=null;}
     }
     // Камера при открытом окне у трактора (у легковых её ставит street-cars.js).
@@ -712,6 +749,7 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
         else if(tab==='rim')body.innerHTML=rims.map((c,i)=>dot(c,i?r.rim===c:r.rim===undefined,i?prices.rim:0,'rim:'+(i?c:'-'))).join('');
         else if(tab==='engine')body.innerHTML=[0,1,2,3].map(n=>big(flames(n),(r.engine||0)===n,n?prices.engine[n]:0,'engine:'+n)).join('');
         else if(tab==='low')body.innerHTML=[-1,0,1].map(n=>big(liftArt(n),(r.lift||0)===n,prices.lift[n],'lift:'+n)).join('');
+        else if(tab==='tyre'&&current.farm)body.innerHTML=[0,1,2].map(n=>big(farmTyreArt(n),(r.tyre||0)===n,n>(r.tyre||0)?prices.tyre[n]:0,'tyre:'+n)).join('');
         else if(tab==='tyre')body.innerHTML=[0,1,2].map(n=>big(tyreArt(n),(r.tyre||0)===n,n>(r.tyre||0)?prices.tyre[n]:0,'tyre:'+n)).join('');
         else if(tab==='brake')body.innerHTML=[0,1,2].map(n=>big(brakeArt(n),(r.brake||0)===n,n>(r.brake||0)?prices.brake[n]-prices.brake[r.brake||0]:0,'brake:'+n)).join('');
         else if(tab==='drive'){const d=r.drive??(carSpec(current).awd?1:0);body.innerHTML=[0,1,2].map(n=>big(driveArt(n),d===n,n>d?prices.drive[n]-prices.drive[d]:0,'drive:'+n)).join('');}
@@ -767,7 +805,7 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
         r.hp??=100;
         // Удар: чем быстрее, тем сильнее поломка (лёгкий толчок не считается).
         if(c.impact){
-            const dmg=Math.max(0,(c.impact-2.2)*7);c.impact=0;
+            const dmg=Math.max(0,(c.impact-(c.farm?1.3:2.2))*(c.farm?9:7));c.impact=0;
             if(dmg>0){r.hp=Math.max(0,r.hp-dmg);dress(c);earth.save();}
         }
         if(working>0){

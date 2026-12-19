@@ -2133,6 +2133,8 @@ function forestEarth(world,{district=false,job=null}={}){
             const out={};
             if(Number.isInteger(f.paint)&&f.paint>=0&&f.paint<=0xffffff)out.paint=f.paint;
             for(const t of ['beacon','lamps','ballast'])if(f[t]===true)out[t]=true;
+            if(Number.isFinite(f.hp)&&f.hp<100)out.hp=Math.max(0,Math.round(f.hp));
+            if(f.tyre===1||f.tyre===2)out.tyre=f.tyre;
             if(Object.keys(out).length)family.farm[k]=out;
         }
         family.gateStyle=typeof data?.family?.gateStyle==='string'&&/^[a-z]{2,12}$/.test(data.family.gateStyle)?data.family.gateStyle:undefined;
