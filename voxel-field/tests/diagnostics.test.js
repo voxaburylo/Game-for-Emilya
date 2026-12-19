@@ -114,3 +114,20 @@ test('Карьер и доставка пишут собственные реж�
         assert.equal(send(s),204);assert.equal(send({...s,mode:8}),400);
     }
 });
+
+test('v43: худший кадр помнит, сколько программ и картинок появилось, сервер это принимает',()=>{
+    const {frame,read,perf}=run();
+    const renderer={info:{programs:new Array(10),memory:{textures:50,geometries:3},render:{calls:5,triangles:9}},domElement:{width:100,height:100}};
+    frame(16);perf.end(renderer,'auto',0,false);
+    // кадр, во время которого собрались 3 программы и добавились 7 картинок
+    frame(16);perf.end(renderer,'auto',0,false);
+    renderer.info.programs.length=13;renderer.info.memory.textures=57;
+    frame(700);
+    const s=read().at(-1);
+    assert.equal(s.v,43);assert.equal(s.programs,13);assert.equal(s.built,3);assert.equal(s.loaded,7);
+    const api=require('../api/performance.js');let code=0,logged='';
+    const log=console.log;console.log=(...a)=>{logged=a.join(' ');};
+    const res={setHeader(){},status(c){code=c;return {end(){}};}};
+    try{api({method:'POST',headers:{origin:'https://x',host:'x','content-type':'application/json','content-length':'500'},body:s},res);}finally{console.log=log;}
+    assert.equal(code,204);assert.match(logged,/"built":3/);
+});

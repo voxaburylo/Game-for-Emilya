@@ -21,6 +21,7 @@
     }
     const history=[],times=new Float64Array(10),hist=new Uint32Array(501);
     let count=0,elapsed=0,slow=0,worst=0,peak=null,start=0,mark=0,previous=0,valid=false;
+    const marks=[0,0];
     let mode=0,quality='auto',renderer=null,lastSent=-Infinity,lastError=-Infinity,lastWrite=-Infinity;
     let pending=false,dirty=false,reportStatus='';
     let queued=null,inFlight=false,retryAt=0,backoff=15000,generation=0;
@@ -34,7 +35,10 @@
         return {gap:num(gap),ms:Array.from(times,num),mode,quality,
             calls:num(info?.render.calls),triangles:num(info?.render.triangles),
             textures:num(info?.memory.textures),geometry:num(info?.memory.geometries),
-            pixels:num(renderer?.domElement.width*renderer?.domElement.height/10000)};
+            pixels:num(renderer?.domElement.width*renderer?.domElement.height/10000),
+            // Сколько программ видеокарты и картинок появилось за этот кадр: так видно,
+            // что вызвало рывок — сборка программ или загрузка картинок.
+            programs:num(info?.programs?.length),built:num((info?.programs?.length||0)-marks[0]),loaded:num((info?.memory.textures||0)-marks[1])};
     }
     function record(event,line=0,script=0){
         const now=performance.now();
@@ -42,7 +46,7 @@
         if(event)lastError=now;
         let n=0,p95=0;
         for(;p95<500;p95++)if((n+=hist[p95])>=count*.95)break;
-        const item={v:42,event,script,line:num(line),fps:num(count*1000/elapsed),p95,slow,count,
+        const item={v:43,event,script,line:num(line),fps:num(count*1000/elapsed),p95,slow,count,
             touch:Number(navigator.maxTouchPoints>0),cores:[2,4,8,16].find(x=>navigator.hardwareConcurrency<=x)||0,
             ...(event?snapshot(0):peak)};
         history.push(item);
@@ -114,6 +118,7 @@
                 }
                 if(elapsed>=5000||gap>=500){record(0);reset();}
             }
+            if(renderer){marks[0]=renderer.info.programs?.length||0;marks[1]=renderer.info.memory.textures||0;}
             times.fill(0);valid=false;previous=now;start=mark=performance.now();
         },
         part(index){const t=performance.now();times[index]=t-mark;mark=t;},
@@ -165,7 +170,7 @@
             el.textContent=s.event?causes[s.event]+(scripts[s.script]?' · '+scripts[s.script]:'')+(s.line?' · строка '+s.line:''):
                 modes[s.mode]+' · '+(s.fps||'<1')+' FPS · p95 '+(s.p95===500?"500+":s.p95)+' мс · пауз ≥100 мс: '+s.slow+
                 '\nХудший кадр '+s.gap+' мс · '+names[dominant]+' '+s.ms[dominant]+' мс'+
-                '\n'+s.quality+' · отрисовок '+s.calls+' · треугольников '+s.triangles;
+                '\n'+s.quality+' · отрисовок '+s.calls+' · треугольников '+s.triangles+(s.built!==undefined?' · новых программ '+s.built+' · новых картинок '+s.loaded:'');
             host.append(el);
         }
     }
