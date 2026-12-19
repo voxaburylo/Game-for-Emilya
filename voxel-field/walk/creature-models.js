@@ -23,8 +23,10 @@ const creatureSpecs={
         clips:{idle:'idle',fly:'fly',takeoff:'takeoff',landing:'landing'}}
 };
 
-function createCreatureModels(THREE,scene,{mobile,shadows=!mobile,prepare=null}){
+function createCreatureModels(THREE,scene,{mobile,shadows=!mobile,prepare=null,camera=null}){
     const loader=new THREE.GLTFLoader(),kinds={};
+    // Камера нужна, чтобы реже считать движения дальних и не считать невидимых.
+    const view=new THREE.Frustum(),viewMatrix=new THREE.Matrix4(),sphere=new THREE.Sphere();let frame=0;
     // Copy of a skinned model with its own skeleton (as three.js SkeletonUtils.clone).
     function cloneSkinned(source){
         const src=new Map(),dst=new Map(),copy=source.clone();
@@ -100,7 +102,7 @@ function createCreatureModels(THREE,scene,{mobile,shadows=!mobile,prepare=null})
         if(c&&c.kind===kind&&c.owner===owner){c.seen=true;c.root.visible=true;return c;}
         c=K.pool.find(x=>!x.owner);
         if(!c){c=make(K);c.kind=kind;K.pool.push(c);}
-        c.owner=owner;owner.__model=c;c.role=null;c.root.visible=true;c.seen=true;
+        c.owner=owner;owner.__model=c;c.role=null;c.root.visible=true;c.seen=true;c.fresh=true;
         return c;
     }
     function play(c,role,{fade=.2,speed=1,once=false}={}){
@@ -114,14 +116,25 @@ function createCreatureModels(THREE,scene,{mobile,shadows=!mobile,prepare=null})
         c.role=role;
     }
     // Hide the copies no one used this frame (call after placing every animal).
+    // Движения: за краем экрана не считаем, дальше 12 м — через кадр, дальше 20 м — раз в 3 кадра
+    // (птица или бабочка там с ноготок, разницы не видно). Пропущенное время не теряется.
     function sweep(kind,dt){
         const K=kinds[kind];if(!K)return;
+        if(camera){frame++;view.setFromProjectionMatrix(viewMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));}
         for(const c of K.pool){
             if(!c.owner)continue;
-            if(!c.seen){if(c.owner.__model===c)c.owner.__model=null;c.owner=null;c.root.visible=false;c.mixer.stopAllAction();c.role=null;continue;}
-            c.seen=false;c.mixer.update(dt);
+            if(!c.seen){if(c.owner.__model===c)c.owner.__model=null;c.owner=null;c.root.visible=false;c.mixer.stopAllAction();c.role=null;c.wait=0;continue;}
+            c.seen=false;c.wait=(c.wait||0)+dt;
+            if(camera&&!c.fresh){
+                sphere.center.copy(c.root.position);sphere.radius=K.spec.len*4+.5;
+                if(!view.intersectsSphere(sphere))continue;
+                const d2=camera.position.distanceToSquared(c.root.position),every=d2>400?3:d2>144?2:1;
+                if(every>1&&(frame+K.pool.indexOf(c))%every)continue;
+            }
+            c.mixer.update(Math.min(c.wait,.25));c.wait=0;c.fresh=false;
         }
     }
     function mark(c){c.seen=true;}
-    return {load,take,play,sweep,mark,kind:k=>kinds[k],ready:k=>!!kinds[k]?.ready,flies:k=>!!kinds[k]?.flies};
+    return {load,take,play,sweep,mark,kind:k=>kinds[k],ready:k=>!!kinds[k]?.ready,flies:k=>!!kinds[k]?.flies,
+        _put:(k,K)=>{kinds[k]=K;}};   // _put — только для тестов
 }
