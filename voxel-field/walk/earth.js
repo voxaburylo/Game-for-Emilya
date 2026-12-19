@@ -98,7 +98,7 @@ const fishStock={
     fish:{name:'Рыба',sale:12},perch:{name:'Окунь',sale:18},trout:{name:'Форель',sale:28},
     salmon:{name:'Сёмга',sale:32},catfish:{name:'Сом',sale:34},
     // Виды из мини-игры рыбалки (fishing-game.js).
-    bream:{name:'Лещ',sale:20},carp:{name:'Карп',sale:26},pike:{name:'Щука',sale:30},zander:{name:'Судак',sale:30}
+    bream:{name:'Лещ',sale:20},carp:{name:'Карп',sale:26},pike:{name:'Щука',sale:30},zander:{name:'Судак',sale:30},roach:{name:'Плотва',sale:10},crucian:{name:'Карась',sale:14}
 };
 // Продукты фермы (farm.js) лежат в рюкзаке рядом с урожаем.
 const farmGoods={egg:{name:'Яйцо',sale:6}};
@@ -128,7 +128,7 @@ for(const dish of Object.values(kitchenRecipes)){
     dish.sale=8+Object.entries(dish.ingredients).reduce((sum,[id,n])=>sum+n*foodStock[id].sale,0);
 }
 for(const [id,spec] of Object.entries(fishStock)){
-    const name={fish:'Приготовленная рыба',perch:'Запечённый окунь',trout:'Запечённая форель',salmon:'Жареная сёмга',catfish:'Жареный сом',bream:'Жареный лещ',carp:'Запечённый карп',pike:'Котлеты из щуки',zander:'Жареный судак'}[id];
+    const name={fish:'Приготовленная рыба',perch:'Запечённый окунь',trout:'Запечённая форель',salmon:'Жареная сёмга',catfish:'Жареный сом',bream:'Жареный лещ',carp:'Запечённый карп',pike:'Котлеты из щуки',zander:'Жареный судак',roach:'Жареная плотва',crucian:'Карась в сметане'}[id];
     kitchenRecipes[id+'Cooked']={name,sale:spec.sale+8,ingredients:{[id]:1},seconds:7,art:'kitchen-salmon',color:0xe18c46,fish:true};
 }
 Object.assign(foodStock,kitchenRecipes);
