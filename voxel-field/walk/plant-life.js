@@ -63,60 +63,149 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
     function load(){try{trees=(JSON.parse(localStorage.getItem(storage)||'[]')||[]).filter(t=>orchardKinds[t?.kind]&&Number.isFinite(t.x)&&Number.isFinite(t.z));}catch{trees=[];}dirty=true;}
     const save=()=>{try{localStorage.setItem(storage,JSON.stringify(trees));}catch{}};
     const max=40;
-    const mesh=template?new THREE.InstancedMesh(template.geometry,template.material,max):null;
+    // Дерево растёт по-настоящему: ez-tree (MIT, vendor/ez-tree.min.js) строит ствол, ветки и листья
+    // для каждого возраста. Кора — Poly Haven bark_brown_02, листья — фото листа (garden/).
+    globalThis.EzTreeBase??='garden/';
+    const ez=()=>typeof EzTree==='object';
+    // Запасной вид без ez-tree: прежняя крона дуба из леса.
+    const mesh=!ez()&&template?new THREE.InstancedMesh(template.geometry,template.material,max):null;
     if(mesh){mesh.count=0;mesh.castShadow=true;mesh.receiveShadow=true;mesh.frustumCulled=false;scene.add(mesh);}
     template?.geometry.computeBoundingBox();
     const box=template?.geometry.boundingBox,full=box?box.max.y:9;
-    const crownR=box?Math.max(box.max.x-box.min.x,box.max.z-box.min.z)/2:3;
-    // Плоды: по одной InstancedMesh на вид.
+    // Плоды: по одной InstancedMesh на вид, зелёные плоды — тот же меш с цветом.
     const fruitMeshes={},loader=new THREE.GLTFLoader();
     for(const [kind,spec] of Object.entries(orchardKinds)){
         loader.load('market/'+spec.fruit+'.glb',g=>{
             let src=null;g.scene.traverse(o=>{if(o.isMesh&&!src)src=o;});if(!src)return;
-            const geo=src.geometry.clone();geo.computeBoundingBox();const b=geo.boundingBox,s=.11/Math.max(b.max.y-b.min.y,1e-4);
+            const geo=src.geometry.clone();geo.computeBoundingBox();const b=geo.boundingBox,s=.12/Math.max(b.max.y-b.min.y,1e-4);
             geo.translate(-(b.min.x+b.max.x)/2,-(b.min.y+b.max.y)/2,-(b.min.z+b.max.z)/2);geo.scale(s,s,s);
             const m=new THREE.InstancedMesh(geo,src.material,max*spec.count);m.count=0;m.castShadow=true;m.frustumCulled=false;
+            m.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(max*spec.count*3).fill(1),3);
             // Программу видеокарты для «пачки» плодов готовим до показа (иначе рывок).
             Promise.resolve(globalThis.prepareForScreen?.(m)).catch(()=>{}).then(()=>{
                 scene.add(m);fruitMeshes[kind]=m;dirty=true;
             });
         },undefined,()=>{});
     }
-    const size=t=>{const k=Math.min(1,(Date.now()-t.planted)/orchardKinds[t.kind].grow);return {k,scale:.08+.4*k};};
-    const ripe=t=>size(t).k>=1&&Date.now()-(t.shaken||0)>=orchardKinds[t.kind].again;
+    // Цветы яблони: белые лепестки с розовой серединкой.
+    const blossomTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');
+        for(let k=0;k<5;k++){const a=k/5*Math.PI*2;g.fillStyle='#fff6f8';g.beginPath();g.ellipse(32+Math.cos(a)*13,32+Math.sin(a)*13,11,8,a,0,Math.PI*2);g.fill();}
+        g.fillStyle='#f2b5c4';g.beginPath();g.arc(32,32,6,0,Math.PI*2);g.fill();g.fillStyle='#e8c040';g.beginPath();g.arc(32,32,3,0,Math.PI*2);g.fill();
+        const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;})();
+    const blossoms=new THREE.InstancedMesh(new THREE.PlaneGeometry(.09,.09),new THREE.MeshStandardMaterial({map:blossomTex,alphaTest:.4,side:THREE.DoubleSide,roughness:.8}),max*40);
+    blossoms.count=0;blossoms.frustumCulled=false;scene.add(blossoms);
+    const now=()=>Date.now();
+    const size=t=>{const k=Math.min(1,(now()-t.planted)/orchardKinds[t.kind].grow);return {k,scale:.08+.4*k};};
+    // Взрослое дерево по кругу: отдых (листья) → цветёт → зелёные плоды → спелые.
+    function phase(t){
+        const spec=orchardKinds[t.kind],{k}=size(t);
+        if(k<1)return {name:'grow',c:0};
+        const start=Math.max(t.planted+spec.grow,t.shaken||0),c=(now()-start)/spec.again;
+        return {name:c<.25?'rest':c<.5?'bloom':c<1?'fruit':'ripe',c};
+    }
+    const ripe=t=>phase(t).name==='ripe';
+    const thirsty=t=>size(t).k<1&&now()-(t.watered||t.planted)>90e3;
     const hash=(a,b)=>{const s=Math.sin(a*127.1+b*311.7)*43758.5453;return s-Math.floor(s);};
     let dirty=true,lastSecond=-1;
     load();
-    const pose=new THREE.Object3D(),m4=new THREE.Matrix4();
-    // Где висят плоды на кроне (в долях размера дерева), одинаково при каждой загрузке.
-    function fruitSpots(t){
-        const n=orchardKinds[t.kind].count,out=[];
-        for(let i=0;i<n;i++){
-            const a=(i+hash(t.x+i,t.z)*.8)/n*6.283,h=.38+.36*hash(t.z+i*3,t.x),r=(.62+.25*hash(i,t.x+t.z))*crownR/full*Math.sin(Math.PI*(.25+.6*(h-.38)/.36));
-            out.push([Math.cos(a)*r,h,Math.sin(a)*r]);
+    // ---------- модели деревьев по возрасту (одна на вид, возраст и вариант) ----------
+    const looks={apple:{leaf:0xffffff,bark:0x9a8b7c,height:4.2,angle:62,children:5},pear:{leaf:0xf2ffe0,bark:0xa89888,height:4.8,angle:40,children:4}};
+    const shapes=new Map();
+    function shape(kind,a,variant){
+        const id=kind+':'+a+':'+variant;
+        if(shapes.has(id))return shapes.get(id);
+        const look=looks[kind],tree=new EzTree.Tree();
+        tree.options.copy(JSON.parse(JSON.stringify(EzTree.TreePreset['Oak Small'])));
+        const o=tree.options,f=.25+.75*a;
+        o.seed=1000+variant*77+(kind==='pear'?13:0);
+        o.leaves.type='aspen';o.leaves.tint=look.leaf;o.bark.tint=look.bark;o.bark.type='oak';
+        o.leaves.size=2.6+.6*a;o.leaves.count=a<.2?5:a<.6?9:14;o.leaves.alphaTest=.45;
+        o.branch.levels=a<.3?1:a<.7?2:3;
+        for(const k of [0,1,2,3]){o.branch.length[k]*=f*(k===0?.75:1);o.branch.radius[k]*=f;}
+        o.branch.start[1]=.42;o.branch.angle[1]=look.angle;o.branch.children[0]=look.children;
+        tree.generate();tree.updateMatrixWorld(true);
+        const bb=new THREE.Box3().setFromObject(tree.branchesMesh),h=Math.max(.1,bb.max.y-bb.min.y);
+        const scale=(.7+(look.height-.7)*a)/h/1.15;
+        // Где висят плоды: середины листьев снаружи кроны, в нижней и средней части.
+        const spots=[];let top=h*scale;
+        const p=tree.leavesMesh.geometry?.attributes?.position;
+        if(p){
+            const pts=[];let ty=0;
+            for(let k=0;k<p.count;k+=4){let x=0,y=0,z=0;for(let q=0;q<4;q++){x+=p.getX(k+q)/4;y+=p.getY(k+q)/4;z+=p.getZ(k+q)/4;}pts.push([x*scale,y*scale,z*scale]);ty=Math.max(ty,y*scale);}
+            top=ty;
+            const want=pts.filter(q=>q[1]>ty*.35&&q[1]<ty*.85).sort((a,b)=>Math.hypot(b[0],b[2])-Math.hypot(a[0],a[2])).slice(0,Math.max(30,pts.length*.4|0));
+            const step=Math.max(1,Math.floor(want.length/24));
+            for(let k=0;k<want.length&&spots.length<24;k+=step){
+                const [x,y,z]=want[k],l=Math.hypot(x,z)||1;spots.push([x+x/l*.12,y-.08,z+z/l*.12]);
+            }
         }
-        return out;
+        const v={tree,scale,spots,top};shapes.set(id,v);return v;
+    }
+    const views=new Map();   // tree -> {group,key,shape}
+    function viewOf(t){
+        const {k}=size(t),a=k>=1?1:Math.max(.1,Math.floor(k*8)/8),variant=Math.floor(hash(t.x,t.z)*3),key=t.kind+':'+a+':'+variant;
+        let v=views.get(t);
+        if(v?.key===key)return v;
+        if(v)scene.remove(v.group);
+        const s=shape(t.kind,a,variant),group=new THREE.Group();
+        for(const m of [s.tree.branchesMesh,s.tree.leavesMesh]){const c=new THREE.Mesh(m.geometry,m.material);c.castShadow=true;c.receiveShadow=true;group.add(c);}
+        group.scale.setScalar(s.scale);group.position.set(t.x,ground(t.x,t.z)-.04,t.z);group.rotation.y=hash(t.x,t.z)*6.283;
+        scene.add(group);
+        v={group,key,shape:s};views.set(t,v);return v;
+    }
+    const pose=new THREE.Object3D(),tint=new THREE.Color();
+    function spotsOf(t){
+        if(!ez()){
+            const n=orchardKinds[t.kind].count,out=[],{scale}=size(t),h=full*scale,crownR=box?Math.max(box.max.x-box.min.x,box.max.z-box.min.z)/2:3;
+            for(let i=0;i<n;i++){
+                const a=(i+hash(t.x+i,t.z)*.8)/n*6.283,hh=.38+.36*hash(t.z+i*3,t.x),r=(.62+.25*hash(i,t.x+t.z))*crownR/full*Math.sin(Math.PI*(.25+.6*(hh-.38)/.36));
+                out.push([t.x+Math.cos(a)*r*h,ground(t.x,t.z)+hh*h,t.z+Math.sin(a)*r*h]);
+            }
+            return out;
+        }
+        const v=viewOf(t),ry=v.group.rotation.y,c=Math.cos(ry),s=Math.sin(ry),y0=v.group.position.y;
+        return v.shape.spots.slice(0,orchardKinds[t.kind].count).map(([x,y,z])=>[t.x+x*c+z*s,y0+y,t.z-x*s+z*c]);
     }
     const falling=[];   // падающие плоды после встряски
     function rebuild(){
-        dirty=false;if(!mesh)return;
-        mesh.count=0;for(const m of Object.values(fruitMeshes))m.count=0;
+        dirty=false;
+        if(mesh)mesh.count=0;
+        for(const m of Object.values(fruitMeshes))m.count=0;
+        blossoms.count=0;
+        if(ez())for(const [t,v] of views)if(!trees.includes(t)){scene.remove(v.group);views.delete(t);}
         for(const t of trees){
-            const {scale}=size(t);
-            pose.position.set(t.x,ground(t.x,t.z)-.04,t.z);pose.rotation.set(0,hash(t.x,t.z)*6.283,0);pose.scale.setScalar(scale);pose.updateMatrix();
-            mesh.setMatrixAt(mesh.count++,pose.matrix);
-            const fm=fruitMeshes[t.kind];
-            if(fm&&ripe(t)&&!t.dropping)for(const [fx,fy,fz] of fruitSpots(t)){
-                const h=full*scale;
-                m4.makeTranslation(t.x+fx*h,ground(t.x,t.z)+fy*h,t.z+fz*h);fm.setMatrixAt(fm.count++,m4);
+            if(ez())viewOf(t);
+            else if(mesh){
+                const {scale}=size(t);
+                pose.position.set(t.x,ground(t.x,t.z)-.04,t.z);pose.rotation.set(0,hash(t.x,t.z)*6.283,0);pose.scale.setScalar(scale);pose.updateMatrix();
+                mesh.setMatrixAt(mesh.count++,pose.matrix);
+            }
+            if(t.dropping)continue;
+            const ph=phase(t),fm=fruitMeshes[t.kind];
+            if(ph.name==='bloom'){
+                for(const [k,[x,y,z]] of spotsOf(t).entries())for(const d of [0,1,2]){
+                    if(blossoms.count>=blossoms.instanceMatrix.count)break;
+                    pose.position.set(x+(d-1)*.09,y+.05+d*.03,z+((k*7+d)%3-1)*.06);pose.rotation.set(k+d,k*2.3+d,0);pose.scale.setScalar(.7+.3*Math.min(1,(ph.c-.25)*8));pose.updateMatrix();
+                    blossoms.setMatrixAt(blossoms.count++,pose.matrix);
+                }
+            }
+            if(fm&&(ph.name==='fruit'||ph.name==='ripe')){
+                const grow=ph.name==='ripe'?1:.3+.6*(ph.c-.5)/.5,red=ph.name==='ripe'?1:Math.max(0,(ph.c-.75)/.25)*.6;
+                tint.setRGB(.55+.45*red,.95+.05*red,.35+.65*red);
+                for(const [x,y,z] of spotsOf(t)){
+                    pose.position.set(x,y,z);pose.rotation.set(0,x*7,(z*13%1)*.4);pose.scale.setScalar(grow);pose.updateMatrix();
+                    fm.setMatrixAt(fm.count,pose.matrix);fm.setColorAt(fm.count,tint);fm.count++;
+                }
             }
         }
-        mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();mesh.computeBoundingBox?.();
-        for(const m of Object.values(fruitMeshes)){m.instanceMatrix.needsUpdate=true;m.computeBoundingSphere();}
+        if(mesh){mesh.instanceMatrix.needsUpdate=true;mesh.computeBoundingSphere();}
+        for(const m of Object.values(fruitMeshes)){m.instanceMatrix.needsUpdate=true;m.instanceColor.needsUpdate=true;m.computeBoundingSphere();}
+        blossoms.instanceMatrix.needsUpdate=true;
     }
+    let windAt=0;
     function update(dt){
         const s=Math.floor(Date.now()/1000);
-        if(s!==lastSecond){lastSecond=s;if(trees.some(t=>size(t).k<1||!ripe(t)))dirty=true;}
+        if(s!==lastSecond){lastSecond=s;if(trees.length)dirty=true;}
         if(falling.length){
             for(let i=falling.length-1;i>=0;i--){
                 const f=falling[i];f.v-=9.8*dt;f.y+=f.v*dt;
@@ -126,6 +215,8 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
             }
         }
         if(dirty)rebuild();
+        // Ветер в листьях (ez-tree): одна модель на возраст, все деревья качаются вместе с ней.
+        windAt+=dt;for(const v of shapes.values())v.tree.update?.(windAt);
     }
     collision?.add((x0,z0,x1,z1,out)=>{for(const t of trees)if(size(t).k>.35&&t.x>x0-1&&t.x<x1+1&&t.z>z0-1&&t.z<z1+1)out.push({x:t.x,z:t.z,hw:.18,hd:.18,rot:0,tag:'tree'});});
     const at=(x,z)=>trees.find(t=>Math.hypot(t.x-x,t.z-z)<.6);
@@ -154,10 +245,10 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
         acts.perform('shake',{spot,approach:spot,seconds:2.2,done:()=>{
             bump(t.x,t.z);
             if(!ripe(t)){message('Плодов пока нет.');return;}
-            const spec=orchardKinds[t.kind],fm=fruitMeshes[t.kind],{scale}=size(t),h=full*scale,floor=ground(t.x,t.z);
-            if(fm)for(const [fx,fy,fz] of fruitSpots(t)){
-                const o=new THREE.Mesh(fm.geometry,fm.material);o.position.set(t.x+fx*h,floor+fy*h,t.z+fz*h);scene.add(o);
-                falling.push({obj:o,y:o.position.y,v:-Math.random()*.8,floor:floor+.04+Math.random()*.02});
+            const spec=orchardKinds[t.kind],fm=fruitMeshes[t.kind],floor=ground(t.x,t.z);
+            if(fm)for(const [x,y,z] of spotsOf(t)){
+                const o=new THREE.Mesh(fm.geometry,fm.material);o.position.set(x,y,z);scene.add(o);
+                falling.push({obj:o,y,v:-Math.random()*.8,floor:floor+.04+Math.random()*.02});
             }
             t.shaken=Date.now();save();dirty=true;
             if(earth.gather(spec.fruit,spec.count)){message(spec.count+' × '+(spec.fruit==='apple'?'яблоко':'груша')+' · в рюкзаке');react('smile');}
@@ -171,23 +262,40 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
             t.watered=Date.now();t.planted-=orchardKinds[t.kind].grow*.15;save();dirty=true;message('Полито 💧 Дерево подросло.');react('smile');
         }});
     }
+    // Значки над деревьями (рисует garden-care.js): лейка — полить саженец, корзина — плоды созрели.
+    function marks(){
+        const out=[];
+        for(const t of trees){
+            if(globalThis.landOwns&&!globalThis.landOwns(t.x,t.z))continue;
+            const need=ripe(t)?'shake':thirsty(t)?'water':null;if(!need)continue;
+            const top=ez()?(views.get(t)?.shape.top??2):full*size(t).scale;
+            out.push({id:'tree:'+t.x+','+t.z,x:t.x,z:t.z,y:ground(t.x,t.z)+top+.5,need,fruit:orchardKinds[t.kind].fruit,
+                run:()=>{lastFrom=globalThis.walkResident?.position||lastFrom;need==='shake'?shake(t):waterTree(t);return true;}});
+        }
+        return out;
+    }
     function tap(ray,hit,from,e){
         lastFrom={x:from.x,z:from.z};
-        if(!mesh||!trees.length)return false;
+        if(!trees.length)return false;
         let t=null;
-        const direct=ray.intersectObject(mesh,false)[0];
-        if(direct&&(!hit||direct.distance<hit.distance+.3))t=trees[direct.instanceId];
-        else if(hit)t=at(hit.point.x,hit.point.z);
+        if(mesh){
+            const direct=ray.intersectObject(mesh,false)[0];
+            if(direct&&(!hit||direct.distance<hit.distance+.3))t=trees[direct.instanceId];
+        }else{
+            let best=hit?hit.distance+.3:Infinity;
+            for(const [tr,v] of views){const d=ray.intersectObject(v.group,true)[0];if(d&&d.distance<best){best=d.distance;t=tr;}}
+        }
+        if(!t&&hit)t=at(hit.point.x,hit.point.z);
         if(!t)return false;
-        const spec=orchardKinds[t.kind],{k}=size(t),opts=[];
+        const spec=orchardKinds[t.kind],{k}=size(t),opts=[],ph=phase(t);
         if(k<1){
             opts.push({icon:'🌱',label:'Растёт · ещё '+Math.max(1,Math.ceil((1-k)*spec.grow/60e3))+' мин',fn:()=>{},disabled:true});
             opts.push({icon:'💧',label:'Полить',fn:()=>waterTree(t)});
-        }else if(ripe(t))opts.push({icon:spec.fruit==='apple'?'🍎':'🍐',label:'Потрясти дерево',fn:()=>shake(t)});
-        else opts.push({icon:'⏳',label:'Плоды созреют через '+Math.max(1,Math.ceil((spec.again-(Date.now()-t.shaken))/60e3))+' мин',fn:()=>{},disabled:true});
+        }else if(ph.name==='ripe')opts.push({icon:spec.fruit==='apple'?'🍎':'🍐',label:'Потрясти дерево',fn:()=>shake(t)});
+        else opts.push({icon:ph.name==='bloom'?'🌸':'⏳',label:(ph.name==='bloom'?'Цветёт · ':'')+'Плоды созреют через '+Math.max(1,Math.ceil((1-ph.c)*spec.again/60e3))+' мин',fn:()=>{},disabled:true});
         opts.push({icon:'🪓',label:'Выкопать дерево',fn:()=>{trees=trees.filter(o=>o!==t);save();dirty=true;message(spec.name+' выкопана.');}});
         openMenu(spec.name,opts,e);
         return true;
     }
-    return {tap,update,plantAt,canPlant,reload:load,kinds:orchardKinds,get trees(){return trees;}};
+    return {tap,update,plantAt,canPlant,marks,reload:load,kinds:orchardKinds,get trees(){return trees;}};
 }

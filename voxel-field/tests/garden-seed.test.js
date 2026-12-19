@@ -67,6 +67,9 @@ test('Политый салат собран, повторный посев в �
     g.fail=false;assert.ok(e.harvest(x,z));
     assert.equal(g.read().beds[0].watered,undefined);
     const next=g.reload();g.tick(500);
+    // После урожая земля слёживается: без рыхления посеять нельзя.
+    assert.equal(next.openHole(x,z)&&next.sowSeed(x,z,'carrot'),false);next.closeHole();
+    assert.ok(next.tend(x,z,'loosen'));
     assert.ok(next.openHole(x,z));assert.ok(next.sowSeed(x,z,'carrot'));next.closeHole();
     assert.equal(next.waterWait(next.bedAt(x,z)),0);
     assert.ok(next.water(x,z));
