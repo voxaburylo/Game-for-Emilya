@@ -26,6 +26,10 @@ const economyRules=Object.freeze({
 
 // Мечты: большие цели. price — сколько примерно нужно накопить; done — сбылось ли.
 const economyDreams=[
+    {id:'bike',emoji:'🚲',name:'Велосипед или самокат',price:120,how:'Предметы → самокат ₵ 80 или велосипед ₵ 120.',done:s=>s.ride},
+    {id:'pet',emoji:'🐈',name:'Кошка или собака',price:150,how:'Телефон → Зоомагазин: кошка ₵ 150, собака ₵ 200.',done:s=>s.pets>0},
+    {id:'car',emoji:'🚗',name:'Своя машина',price:220,how:'Подойди к машине с ценой на улице и купи её.',done:s=>s.cars>0},
+    {id:'tractor',emoji:'🚜',name:'Трактор',price:400,how:'«Сельхозтехника» у дороги: трактор ₵ 400.',done:s=>s.tractor},
     {id:'coop',emoji:'🐔',name:'Курятник с курами',price:200,how:'Предметы → Ферма → Курятник, потом забор вокруг.',done:s=>s.coops>0},
     {id:'farm',emoji:'🚜',name:'Своя ферма',price:280,how:'Дом и бизнес → Бизнес → Ферма. Можно подработать на месте.',done:s=>!!s.properties?.farm},
     {id:'flat',emoji:'🏙️',name:'Квартира в городе',price:480,how:'Дом и бизнес → Жильё → Квартира в городе.',done:s=>!!s.properties?.flat},
@@ -34,7 +38,9 @@ const economyDreams=[
     {id:'house',emoji:'🏡',name:'Дом мечты на 80 м²',price:900,how:'Предметы → Стройка → Комната. Построй несколько комнат.',done:s=>s.area>=80},
     {id:'restaurant',emoji:'🍽️',name:'Ресторан в «Центре»',price:750,how:'Участок на улице «Центра» (400 ₵) и ресторан на нём (350 ₵).',done:s=>s.restaurant},
     {id:'rich',emoji:'💰',name:'Накопить 2000 ₵',price:2000,how:'Просто копи: огород, рыбалка, лавки.',done:s=>s.coins>=2000},
-];
+].sort((a,b)=>a.price-b.price);  // от дешёвой мечты к дорогой
+
+const dreamArt={bike:'bike',pet:'cat',car:'garage',tractor:'tractor',coop:'hen',farm:'egg',flat:'chair',shop:'market',land:'garden',house:'house',restaurant:'dish',rich:'coins'};
 
 function createEconomy(earth,{message,openProperty}={}){
     const storage='riverside.walk.economy.v1',family=earth.family;
@@ -104,9 +110,13 @@ function createEconomy(earth,{message,openProperty}={}){
         let area=0;
         for(const cell of earth.landscape.values())if(cell?.type==='foundation')area++;
         const land=readJSON('riverside.walk.land.v1')||{},shops=Object.values(land.shops||{});
-        const homeExtra=(land.owned||[]).filter(id=>String(id).startsWith('home-')&&id!=='home-1-0').length;
+        const homeLots=globalThis.riversideLand?.lots?.().home;
+        // Первый участок — свой дом, он бесплатный; «докупленные» — все остальные.
+        const homeExtra=homeLots?Math.max(0,homeLots.filter(l=>l.owned).length-1):(land.owned||[]).filter(id=>String(id).startsWith('home-')&&id!=='home-1-0').length;
+        const ride=readJSON('riverside.walk.ride.v1')?.owned||{},tractor=!!readJSON('riverside.walk.tractor.v1')?.tractor?.owned;
+        const pets=(readJSON('riverside.walk.pets.v1')?.pets||[]).length,cars=Object.keys(family.cars||{}).length;
         const coops=(readJSON('riverside.walk.farm.v1')?.coops||[]).length;
-        return {area,properties:family.properties,shops:shops.length,sellers:shops.filter(s=>s?.seller).length,restaurant:shops.some(s=>s?.kind==='food'),land:homeExtra,coops,coins:family.coins+state.piggy};
+        return {area,properties:family.properties,shops:shops.length,sellers:shops.filter(s=>s?.seller).length,restaurant:shops.some(s=>s?.kind==='food'),land:homeExtra,coops,ride:!!(ride.bike||ride.scooter),pets,cars,tractor,coins:family.coins+state.piggy};
     }
     function billParts(s=assets()){
         const parts=[];
@@ -180,6 +190,11 @@ function createEconomy(earth,{message,openProperty}={}){
 #wallet .eco-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#e2a33a;margin-left:6px;vertical-align:middle}
 #eco-dream-bar{position:absolute;left:14px;right:14px;bottom:3px;display:block;height:3px;border-radius:2px;background:#e6e0cf;overflow:hidden}
 #eco-dream-bar>i{display:block;height:100%;background:#d9a531}
+#eco-dream-pic{width:28px;height:28px;object-fit:contain;cursor:pointer;pointer-events:auto;flex:none;filter:drop-shadow(0 1px 1px rgba(0,0,0,.25))}
+#eco-dream-pic.ready{animation:eco-hop 1.1s ease-in-out infinite}
+@keyframes eco-hop{0%,60%,100%{transform:translateY(0)}30%{transform:translateY(-5px) scale(1.08)}}
+#wallet.eco-low{animation:eco-low 1.4s ease-in-out 3}
+@keyframes eco-low{50%{background:#f6d48a}}
 #economy-panel{position:fixed;z-index:25;left:50%;top:50%;transform:translate(-50%,-50%);width:min(92vw,400px);max-height:min(86vh,640px);overflow:auto}
 #economy-panel h2{display:flex;justify-content:space-between;align-items:center;margin:0 0 8px;font-size:18px}
 #economy-panel h3{font-size:15px;margin:14px 0 6px}
@@ -241,8 +256,7 @@ function createEconomy(earth,{message,openProperty}={}){
                 el('i',{textContent:done?'⭐':d.emoji}),el('span',{},d.name,el('small',{textContent:done?'Сбылась!':d.how})),
                 el('b',{textContent:done?'':coin(d.price)}));
             if(!done&&globalThis.WalkPanels){
-                const art={coop:'hen',farm:'tractor',flat:'chair',shop:'market',land:'garden',house:'house',restaurant:'dish',rich:'coins'};
-                if(art[d.id])b.firstChild.replaceChildren(WalkPanels.picture(art[d.id]));
+                if(dreamArt[d.id])b.firstChild.replaceChildren(WalkPanels.picture(dreamArt[d.id]));
             }
             if(done)b.disabled=true;
             else b.onclick=()=>{pickDream=false;state.dream=d.id===state.dream?null:d.id;state.ready=savings()>=d.price;save();refreshBar();render();};
@@ -314,14 +328,46 @@ function createEconomy(earth,{message,openProperty}={}){
         bar=el('span',{id:'eco-dream-bar',hidden:true},el('i'));
         wallet.parentElement?.append(bar);
     }
+    // Картинка мечты рядом с монетами: ребёнок видит, на что копит, без слов.
+    // Когда денег хватает — картинка подпрыгивает. Нажатие открывает кошелёк.
+    let pic=null;
+    if(wallet&&globalThis.WalkPanels){
+        pic=WalkPanels.picture('coins');pic.id='eco-dream-pic';pic.hidden=true;pic.alt='Мечта';
+        pic.addEventListener('click',e=>{e.stopPropagation();panel.hidden?show():hide();});
+        wallet.after(pic);
+    }
     function refreshBar(){
         if(!bar)return;
         const dream=economyDreams.find(d=>d.id===state.dream);
         bar.hidden=!dream;
         if(dream)bar.firstChild.style.width=Math.min(100,savings()/dream.price*100)+'%';
+        if(pic){
+            pic.hidden=!dream;
+            if(dream){
+                const src='../ui/toys/'+(dreamArt[dream.id]||'coins')+'.webp';
+                if(!pic.src.endsWith(src.slice(2)))pic.src=src;
+                pic.classList.toggle('ready',savings()>=dream.price);
+            }
+        }
     }
 
-    function tick(){rollDay();watchCoins();payBills();checkDreams();refreshBar();render();}
+    // Мало монет: кошелёк мигает и подсказывает картинками, где заработать бесплатно.
+    const lowLine=globalThis.GameBalance?.lowCoins??40;
+    let wasLow=family.coins<lowLine;
+    function watchLow(){
+        const low=family.coins<lowLine;
+        if(low&&!wasLow){
+            wallet?.classList.remove('eco-low');void wallet?.offsetWidth;wallet?.classList.add('eco-low');
+            walkNotice('🫐 ✉️ 🎣 Мало монет','Собери чернику в лесу, разнеси письма в городе или порыбачь.',4500);
+        }
+        wasLow=low;
+    }
+    addEventListener('economy',e=>{
+        if(e.detail?.type!=='bed-limit')return;
+        const now=Date.now();if(now-(watchLow.bedNote||0)<4000)return;watchLow.bedNote=now;
+        walkNotice('🥕 Грядок: '+e.detail.limit,'Больше грядок — купи ещё участок у дома.',4000);
+    });
+    function tick(){rollDay();watchCoins();watchLow();payBills();checkDreams();refreshBar();render();}
     tick();
     setInterval(tick,1000);
     const api={get state(){return state;},price,sold,note,badge,hotGoods,assets,billParts,show,hide,tick,dreams:economyDreams,rules:economyRules};

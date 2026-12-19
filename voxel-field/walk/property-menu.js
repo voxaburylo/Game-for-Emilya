@@ -125,12 +125,33 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
                 el('span','prop-mine',tab==='mine'||!prices.length?'В семье · '+count:
                     count?'от '+coin(Math.min(...prices)):'Бесплатно')));
         }
+        // Лавки и ресторан на участках (land.js) — в том же списке, что и остальной бизнес.
+        if(tab!=='homes'){
+            const shopArt={veg:'garden',fish:'fish',food:'dish'},shopName={veg:'Овощная лавка',fish:'Рыбная лавка',food:'Ресторан'};
+            const all=estate.lots().business||[],free=all.filter(l=>!l.owned);
+            // Свободные участки — одной плиткой (от самой низкой цены), свои — каждый отдельно.
+            const cheapest=free.slice().sort((a,b)=>a.price-b.price)[0];
+            for(const l of all.filter(l=>l.owned||(tab==='business'&&l===cheapest))){
+                const shop=l.shop,label=shop?shopName[shop.kind]||'Лавка':'Участок под лавку';
+                const info=shop?(shop.till?'В кассе '+coin(shop.till):'Куплено'):l.owned?'Выбери лавку':coin(l.price);
+                grid.append(button('lot-'+l.id,'prop-tile',()=>{
+                    // Встаём рядом с прилавком: пробуем несколько свободных мест вокруг участка.
+                    let why='';
+                    for(const [dx,dz] of [[0,3],[0,-3],[3,0],[-3,0],[0,5],[0,-5],[5,0],[-5,0]]){
+                        why=travel({x:l.x+dx,z:l.z+dz,yaw:Math.atan2(-dx,-dz)});
+                        if(!why)break;
+                    }
+                    if(why){notify(why);return;}
+                    dismiss();
+                },art(shop?shopArt[shop.kind]||'market':'market'),el('strong','',label),el('span',l.owned?'prop-mine':'prop-price',l.owned?l.place+' · '+info:'от '+info)));
+            }
+        }
         const pits=tab==='homes'?[]:(quarries?.list()||[]).filter(q=>tab==='business'||q.owned);
         if(tab==='mine'){
             if(grid.children.length===1&&!pits.length)body.append(hint('Выбери жильё или бизнес. После покупки здесь появится твоя касса.'));
             else if(grid.children.length>1){
                 const till=el('div','prop-till prop-total',
-                    el('div','',el('small','',pits.length?'Зміни та оренда':'Во всех кассах'),el('strong')),
+                    el('div','',el('small','',pits.length?'Смены и аренда':'Во всех кассах'),el('strong')),
                     button('collect-all','prop-main',()=>{
                         const result=book.collectAll();
                         if(!result.ok){notify(result.why);return;}
@@ -145,10 +166,10 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         }
         // A visit opens the same gate as the district map. The cash belongs
         // to the yard until the player chooses to withdraw it on departure.
-        if(pits.length)body.append(hint('Кар’єри · виручку можна забрати на виїзді'));
+        if(pits.length)body.append(hint('Карьеры · выручку можно забрать на выезде'));
         for(const {site,owned,business,price} of pits){
-            const info=owned?'Власний · у касі '+coin(business?.cash||0):'За наймом або купівля за '+coin(price.land);
-            body.append(row('pit-'+site.id,site.id==='sand'?'loader':'tools',site.name,info,'Їхати ›',()=>{
+            const info=owned?'Свой · в кассе '+coin(business?.cash||0):'Работа по найму или купить за '+coin(price.land);
+            body.append(row('pit-'+site.id,site.id==='sand'?'loader':'tools',site.name,info,'Ехать ›',()=>{
                 const why=travel({x:site.x,z:site.z,yaw:0});
                 if(why){notify(why);return;}
                 dismiss();quarries.open(site);

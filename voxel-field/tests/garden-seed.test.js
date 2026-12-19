@@ -59,7 +59,7 @@ test('При отказе записи посев ничего не меняет
 });
 
 test('Политый салат собран, повторный посев в ту же минуту можно полить сразу',()=>{
-    const g=garden({crop:'lettuce',planted:start-21000}),e=g.e;
+    const g=garden({crop:'lettuce',planted:start-50400}),e=g.e;
     assert.ok(e.water(x,z));assert.equal(e.growth(e.bedAt(x,z)),1);
     const before=JSON.stringify([e.bedAt(x,z),e.family,g.read()]);
     g.fail=true;assert.equal(e.harvest(x,z),false);
@@ -67,6 +67,9 @@ test('Политый салат собран, повторный посев в �
     g.fail=false;assert.ok(e.harvest(x,z));
     assert.equal(g.read().beds[0].watered,undefined);
     const next=g.reload();g.tick(500);
+    // После урожая земля слёживается: без рыхления посеять нельзя.
+    assert.equal(next.openHole(x,z)&&next.sowSeed(x,z,'carrot'),false);next.closeHole();
+    assert.ok(next.tend(x,z,'loosen'));
     assert.ok(next.openHole(x,z));assert.ok(next.sowSeed(x,z,'carrot'));next.closeHole();
     assert.equal(next.waterWait(next.bedAt(x,z)),0);
     assert.ok(next.water(x,z));
@@ -94,10 +97,10 @@ test('Старые записи восстанавливают закрытие 
 });
 
 test('После сбора малины остаётся тот же куст с новым сроком роста',()=>{
-    const g=garden({crop:'raspberry',planted:start-80000,covered:start-80000}),e=g.e;
+    const g=garden({crop:'raspberry',planted:start-191000,covered:start-191000}),e=g.e;
     assert.ok(e.water(x,z));assert.ok(e.harvest(x,z));
     const next=g.reload(),bed=next.bedAt(x,z);
-    assert.equal(bed.crop,'raspberry');assert.equal(bed.covered,start-80000);
+    assert.equal(bed.crop,'raspberry');assert.equal(bed.covered,start-191000);
     assert.equal(next.growth(bed),0);
     assert.equal(next.family.harvest.raspberry,1);
     assert.equal(next.waterWait(bed),0);

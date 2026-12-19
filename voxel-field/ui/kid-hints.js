@@ -66,32 +66,11 @@
     }
 
     // ---------- голос ----------
-    const VOICE_KEY='riverside.kid.voice';
-    let voiceOn=true;try{voiceOn=localStorage.getItem(VOICE_KEY)!=='0';}catch{}
-    const synth=globalThis.speechSynthesis;
-    let ruVoice=null;
-    function pickVoice(){if(!synth)return;const vs=synth.getVoices();ruVoice=vs.find(v=>/^uk/i.test(v.lang)&&/female|lesya|polina|google|natural/i.test(v.name))||vs.find(v=>/^uk/i.test(v.lang))||vs.find(v=>/^ru/i.test(v.lang)&&/female|жен|milena|irina|svetlana|google/i.test(v.name))||vs.find(v=>/^ru/i.test(v.lang))||null;}
-    if(synth){pickVoice();synth.addEventListener?.('voiceschanged',pickVoice);}
-    const said=new Map();
-    function speak(text,force){
-        if(!synth||!ruVoice)return;
-        const t=clean(globalThis.ukTr?ukTr(String(text||'')):text);if(!t)return;
-        const now=Date.now();
-        if(!force){if(!voiceOn)return;if(now-(said.get(t)||0)<60000)return;}
-        said.set(t,now);
-        try{synth.cancel();const u=new SpeechSynthesisUtterance(t);u.voice=ruVoice;u.lang=ruVoice.lang||'uk-UA';u.rate=.95;u.pitch=1.05;synth.speak(u);}catch{}
-    }
-    function voiceTile(){
-        const card=document.querySelector('#life-menu>.life-card');if(!card||document.getElementById('kid-voice'))return;
-        const b=document.createElement('button');b.type='button';b.id='kid-voice';
-        const paint=()=>{b.textContent='Голос';b.setAttribute('data-art',voiceOn?'emotions-chat':'command-mute');b.setAttribute('aria-pressed',String(voiceOn));
-            b.title=voiceOn?'Подсказки читаются вслух. Нажми, чтобы выключить':'Подсказки не читаются вслух. Нажми, чтобы включить';b.setAttribute('aria-label',b.title);};
-        b.onclick=()=>{voiceOn=!voiceOn;try{localStorage.setItem(VOICE_KEY,voiceOn?'1':'0');}catch{}paint();if(voiceOn)speak('Буду читать подсказки вслух',true);else synth?.cancel();};
-        paint();
-        const sound=document.getElementById('life-sound');
-        sound&&sound.parentElement===card?sound.after(b):card.append(b);
-        if(!synth||!ruVoice)b.hidden=!synth; // голоса может не быть — тогда плитка всё равно есть, но молчит
-    }
+    // Озвучки голосом в игре нет (19.12 пользователь попросил убрать её совсем).
+    // speak оставлен пустым, чтобы другие файлы могли его звать и ничего не ломалось.
+    const voiceOn=false;
+    function speak(){}
+    try{globalThis.speechSynthesis?.cancel();}catch{}
 
     // ---------- следим за подсказкой и всплывашкой ----------
     // In-memory, per page. Keep the last few hints after they leave the HUD.
@@ -124,10 +103,6 @@
         ];
         function reader(text){
             const p=document.createElement('p');p.textContent=text;
-            if(synth&&ruVoice){
-                const listen=document.createElement('button');listen.type='button';listen.className='listen';
-                listen.textContent='Послушать';listen.onclick=()=>speak(text,true);p.append(listen);
-            }
             return p;
         }
         function topic([icon,label,text],i){
@@ -165,33 +140,22 @@
         dress(hint,t);remember(t);
         // перезапускаем анимацию пальца
         hint.classList.remove('kh-pop');void hint.offsetWidth;hint.classList.add('kh-pop');
-        // Пока игра грузится или открыто окно (вход, выбор героя, участка) — не читаем вслух, ждём.
-        if(busy()){clearTimeout(waitSpeak);const again=()=>{waitSpeak=setTimeout(()=>{if(hint.hidden||hint.textContent.trim()!==t)return;busy()?again():speak(t);},500);};again();return;}
-        speak(t);
     }
-    let waitSpeak=0;
-    function busy(){if(globalThis.hintObscured)return globalThis.hintObscured();const st=document.getElementById('status');return (st&&!st.hidden&&getComputedStyle(st).display!=='none')||document.body.classList.contains('home-picking')||!!document.querySelector('dialog[open]');}
     if(hint){
         new MutationObserver(onHint).observe(hint,{attributes:true,attributeFilter:['hidden'],childList:true,characterData:true,subtree:true});
-        hint.addEventListener('click',()=>speak(hint.textContent,true));
-        hint.tabIndex=0;
-        hint.addEventListener('keydown',e=>{
-            if(e.key==='Enter'||e.key===' '){e.preventDefault();speak(hint.textContent,true);}
-            if(e.key==='Escape')hint.hidden=true;
-        });
-        hint.title='Нажми, чтобы послушать';
+        hint.addEventListener('keydown',e=>{if(e.key==='Escape')hint.hidden=true;});
         onHint();
     }
     let toastSeen='';
     function onToast(){
         const card=document.getElementById('quest-toast');if(!card)return;
-        if(!card.dataset.kh){card.dataset.kh='1';card.addEventListener('click',()=>speak(card.textContent,true));
+        if(!card.dataset.kh){card.dataset.kh='1';
             new MutationObserver(onToast).observe(card,{attributes:true,attributeFilter:['hidden'],childList:true,characterData:true,subtree:true});}
         const t=(card.textContent||'').trim();
         if(card.hidden||!t){toastSeen='';return;}
         if(t===toastSeen)return;toastSeen=t;
         const message=Array.from(card.children,b=>b.textContent).filter(Boolean).join('. ');
-        dress(card,message);remember(message);speak(message);
+        dress(card,message);remember(message);
     }
     // «Задачи»: вместо значка-списка — картинка того, что надо сделать сейчас
     let goalSeen='';
@@ -201,7 +165,7 @@
         const {art}=look(t);
         btn.setAttribute('data-art',art&&art!=='emotions-idea'&&art!=='confirm'?art:'utility-checklist');
     }
-    // В окне «Задачи»: у каждого задания — картинка того, что сделать; нажми на задание — прочитаю вслух.
+    // В окне «Задачи»: у каждого задания — картинка того, что сделать.
     function onQuests(){
         const panel=document.getElementById('goals-panel');if(!panel||panel.hidden)return;
         for(const p of panel.querySelectorAll('.quest-now,.quest-daily li>span,.quest-chain summary>span')){
@@ -209,13 +173,12 @@
             const {art}=look(t);
             if(art&&!['emotions-idea','confirm','cancel'].includes(art)){p.setAttribute('data-art',art);p.classList.add('kh-q');}
             else{p.removeAttribute('data-art');p.classList.remove('kh-q');}
-            if(!p.dataset.khSay){p.dataset.khSay='1';p.addEventListener('click',e=>{speak(p.textContent,true);});}
         }
     }
     const goalsPanel=document.getElementById('goals-panel');
     if(goalsPanel)new MutationObserver(onQuests).observe(goalsPanel,{attributes:true,attributeFilter:['hidden']});
     let queued=false;
-    const run=()=>{queued=false;try{voiceTile();onToast();onGoal();onQuests();}catch(e){console.warn('kid-hints',e);}};
+    const run=()=>{queued=false;try{onToast();onGoal();onQuests();}catch(e){console.warn('kid-hints',e);}};
     new MutationObserver(()=>{if(!queued){queued=true;requestAnimationFrame(run);}}).observe(document.body,{childList:true,subtree:true,characterData:true});
     run();
     globalThis.KidHints={look,speak,get voice(){return voiceOn;}};

@@ -49,11 +49,18 @@ const PropertyBook=(()=>{
         cottage:[['garden','Фруктовый сад',4],['house','Тёплая веранда',7]],
         garage:[['tools','Полки для инструментов',2],['gear','Подъёмные ворота',3]]
     };
+    // Баланс (prices.js): бизнес приносит деньги и без игрока и окупается
+    // примерно за час-полтора. Выручку и аренду умножаем здесь, в одном месте.
+    const boost=globalThis.GameBalance?.business||{rate:1,rent:1,shifts:12};
+    for(const spec of Object.values(catalog)){
+        if(spec.rate)spec.rate=Math.round(spec.rate*boost.rate);
+        if(spec.rent)spec.rent=Math.round(spec.rent*boost.rent);
+    }
     const keys=Object.keys(catalog);
     for(const id of Object.keys(repairs))catalog[id].repairs=repairs[id];
     const valid=(n,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
     const count=(n,max)=>valid(n,max)?n:0;
-    const cap=p=>12*(1+p.rooms);
+    const cap=p=>(boost.shifts||12)*(1+p.rooms);
     const gearCost=(spec,p)=>Math.round(spec.price*(p.gear+1)*.32);
     const roomCost=(spec,p)=>Math.round(spec.price*(p.rooms+1)*.55);
     const trained=(p,id)=>p.staff.some(w=>w.id===id&&w.trained);

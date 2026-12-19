@@ -50,7 +50,7 @@ test('При сбое записи нет еды или расхода. Нуже
 test('Уход, смена героя, сытость и остаток денег перепроверяются перед едой',()=>{
     const r=setup();
     const low=r.order();r.earth.family.coins=11;
-    assert.match(low.reason(),/1 ¢/);assert.equal(low.bite(),false);
+    assert.match(low.reason(),/₵ 1/);assert.equal(low.bite(),false);
     r.earth.family.coins=30;
     const full=r.order();r.earth.family.satiety.mark=100;
     assert.match(full.reason(),/сыт/);assert.equal(full.bite(),false);

@@ -47,7 +47,7 @@ test('Смена помощника врача заканчивается на �
         svc.actions[0][1]();
         svc.actions[0][1]();
     }
-    assert.equal(earth.family.coins,118);
+    assert.equal(earth.family.coins,136);
     assert.deepEqual(events,['reception closed']);
     svc.actions[0][1]();
     assert.deepEqual(events,['reception closed','closed','left']);

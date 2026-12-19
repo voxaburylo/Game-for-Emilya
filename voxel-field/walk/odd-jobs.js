@@ -2,7 +2,7 @@
 // Подработка без инструментов: на доске объявлений в городе можно взять «Разнести письма».
 // Игрок обходит двери всех зданий города, а за последнее письмо сразу получает монеты.
 // Так даже с пустым кошельком всегда можно заработать на лопату, удочку или топор.
-const oddJobPay=20;
+const oddJobPay=globalThis.GameBalance?.jobs?.letters??40;
 
 function createOddJobs(city,earth,{message,react}){
     const storage='riverside.walk.oddjobs.v1';

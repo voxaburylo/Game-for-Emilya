@@ -12,7 +12,7 @@
 // Прицеп: подъедь задом на 0,8 м к дышлу, остановись и нажми «Прицепить». С прицепом:
 //  - мусор у дороги, мимо которого проезжаешь (ближе 3 м), сам грузится в прицеп (до 20 штук);
 //  - пешком можно высыпать в прицеп мешок с мусором;
-//  - заехал на свалку за городом — прицеп разгружается, ₵ 4 за штуку (как за мешок).
+//  - заехал на свалку за городом — прицеп разгружается, ₵ 6 за штуку (как за мешок).
 //
 // Погрузчик JCB с ковшом (₵ 650) и лопата на старый трактор (₵ 150) — сгребать и ровнять землю (blade.js):
 // за рулём ▼ опускает ковш/лопату, ▲ поднимает (на компьютере F и R). Прицеп цепляется только к трактору.
@@ -1854,7 +1854,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         };
         row('tractor','Трактор','катайся по округе или вези прицеп',R.tractorPrice,st.tractor.owned,()=>{st.tractor.owned=true;message('Трактор твой! Нажми «Сесть в трактор».');});
         row('loader','Погрузчик JCB с ковшом','передний ковш, задняя стрела и вызов самосвала для карьера',R.jcbPrice,st.jcb.owned,()=>{st.jcb.owned=true;message('Погрузчик твой! Подойди к нему и нажми «Сесть в погрузчик».');});
-        row('trailer','Прицеп','возить мусор на свалку (до '+R.capacity+' штук), ₵ 4 за штуку',R.trailerPrice,st.trailer.owned,()=>{st.trailer.owned=true;message(st.tractor.owned?'Прицеп твой! Сядь в трактор и подъедь задом к прицепу.':'Прицеп твой! Без трактора его не сдвинуть.');});
+        row('trailer','Прицеп','возить мусор на свалку (до '+R.capacity+' штук), ₵ '+(typeof litterDumpPay==='number'?litterDumpPay:6)+' за штуку',R.trailerPrice,st.trailer.owned,()=>{st.trailer.owned=true;message(st.tractor.owned?'Прицеп твой! Сядь в трактор и подъедь задом к прицепу.':'Прицеп твой! Без трактора его не сдвинуть.');});
         if(blade)row('blade','Лопата для трактора','отвал спереди: сгребать и ровнять землю',blade.rules.price,blade.owned,()=>{blade.buy();blade.park(bodies.tractor,machines.tractor.len/2+.55);message(st.tractor.owned?'Лопата на тракторе! За рулём ▼ — опустить, ▲ — поднять.':'Лопата твоя! Она встанет на трактор, когда купишь его.');});
         if(coins()<Math.min(st.tractor.owned?Infinity:R.tractorPrice,st.jcb.owned?Infinity:R.jcbPrice,st.trailer.owned?Infinity:R.trailerPrice,blade&&!blade.owned?blade.rules.price:Infinity))
             body.append(el('small',null,'Не хватает монет. Заработать можно на доске объявлений в городе, черникой в лесу или уборкой мусора.'));
