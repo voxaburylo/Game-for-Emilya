@@ -235,13 +235,16 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                 row('Вскопать площадь',earth.level()<2?'С уровня 2':'Выделить клетки','garden-soil',()=>garden.selectArea('dig'),earth.level()<2);
             }
         }
-        row('Идти сюда','','arrow',()=>{garden.cancel();walkTo(p);});
+        // Ходьба только джойстиком: пункта «Идти сюда» больше нет (19.12).
     }
     let menuPoint;
     function open(p,event,area=false){
         areaSeeds=area;menuPoint={x:event.clientX,y:event.clientY};
         cell={x:Math.round(p.x),z:Math.round(p.z)};
-        closeMenu();hidePantry();closeGoals();closeStats();drawMenu();panel.hidden=false;
+        closeMenu();hidePantry();closeGoals();closeStats();drawMenu();
+        // Пустая земля: делать там нечего, меню не открываем.
+        if(!list.children.length){close();return;}
+        panel.hidden=false;
         stopLayout?.();panel.scrollTop=0;
         stopLayout=placeWalkPopup(panel,event.clientX,event.clientY);
     }
