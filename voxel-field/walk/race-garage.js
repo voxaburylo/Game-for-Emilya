@@ -10,7 +10,8 @@
 // Цены и призы — GameBalance.race в prices.js.
 (function(){
 const bal=()=>globalThis.GameBalance?.race||{slick:80,drift_tyres:90,light:[0,60,120],num:15};
-const nums=[1,2,3,4,5,6,7,8,9];   // цифры, которые малыш узнаёт
+const nums=[1,2,3,4,5,6,7,8,9];
+const palette=[0xf2f2ee,0x1d1f22,0x9aa2a8,0xc0221d,0xe0702a,0xf2c230,0x2f8a3c,0x2c5fb5,0x7cc6e6,0x7a3aa0,0xe86aa8,0x5a3a22];   // цвета garage.js   // цифры, которые малыш узнаёт
 const kits=['bull','rack','snork','winch','rear','sliders','flares'];
 // Наборы. kit: 1 — поставить, 0 — снять (лишний вес на кольце и в дрифте).
 const sets={
@@ -187,21 +188,27 @@ const plugin={
     handles:k=>['set','race','light','num','car'].includes(k),
     dress(c,look,r){if(!c.farm){remember(r);numberDecals(c,look,r);}},
     tabs:{
-        sets:{icon:flagSvg,name:'Наборы',render(body,g){
-            body.innerHTML=Object.keys(sets).map(k=>{const p=plan(g.r,g.car,k,g.prices);return g.big(setArt(k),wearing(g.r,k),p.cost,'set:'+k);}).join('');
+        sets:{icon:flagSvg,pic:'set-ring',name:'Наборы',render(body,g){
+            body.innerHTML=Object.keys(sets).map(k=>{const p=plan(g.r,g.car,k,g.prices);return g.big(g.pic('set-'+k,setArt(k)),wearing(g.r,k),p.cost,'set:'+k);}).join('');
         }},
-        race:{icon:slickArt(),name:'Гонка',render(body,g){
+        race:{icon:slickArt(),pic:'race-2',name:'Гонка',render(body,g){
             const r=g.r,b=bal();
-            body.innerHTML=g.big(`<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" fill="#262626"/><circle cx="24" cy="24" r="11" fill="#c9cdd1"/><circle cx="24" cy="24" r="3" fill="#666"/></svg>`,!r.race,0,'race:0')+
-                g.big(slickArt(),r.race===1,b.slick,'race:1')+g.big(driftArt(),r.race===2,b.drift_tyres,'race:2')+sep+
-                [0,1,2].map(n=>g.big(lightArt(n),(r.light||0)===n,n>(r.light||0)?b.light[n]-b.light[r.light||0]:0,'light:'+n)).join('');
+            // Облегчение: снимок машины сбоку и значок-гиря/перо в углу.
+            const light=n=>g.hasPics()?g.pic('lift-0')+`<span class="gu-badge">${lightArt(n)}</span>`:lightArt(n);
+            body.innerHTML=g.big(g.pic('tyre-0',`<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" fill="#262626"/><circle cx="24" cy="24" r="11" fill="#c9cdd1"/><circle cx="24" cy="24" r="3" fill="#666"/></svg>`),!r.race,0,'race:0')+
+                g.big(g.pic('race-1',slickArt()),r.race===1,b.slick,'race:1')+g.big(g.pic('race-2',driftArt()),r.race===2,b.drift_tyres,'race:2')+sep+
+                [0,1,2].map(n=>g.big(light(n),(r.light||0)===n,n>(r.light||0)?b.light[n]-b.light[r.light||0]:0,'light:'+n)).join('');
         }},
-        num:{icon:numArt(7),name:'Номер',render(body,g){
-            body.innerHTML=g.big(numArt(0),!g.r.num,0,'num:0','gu-off gu-num')+nums.map(n=>g.big(numArt(n),g.r.num===n,bal().num,'num:'+n,'gu-num')).join('');
+        num:{icon:numArt(7),pic:'num-7',name:'Номер',render(body,g){
+            const cls=g.hasPics()?'gu-sm':'gu-num';
+            body.innerHTML=g.big(g.pic('num-0',numArt(0)),!g.r.num,0,'num:0',cls)+nums.map(n=>g.big(g.pic('num-'+n,numArt(n)),g.r.num===n,bal().num,'num:'+n,cls)).join('');
         }},
-        cars:{icon:carArt('niva',0xc4202a).replace('<svg ','<svg style="transform:scale(1.1)" '),name:'Мои машины',render(body,g){
+        cars:{icon:carArt('niva',0xc4202a).replace('<svg ','<svg style="transform:scale(1.1)" '),pic:'base',name:'Мои машины',render(body,g){
             const list=Object.keys(g.earth.family.cars||{});
-            body.innerHTML=list.map(k=>g.big(carArt(modelOf(k),g.earth.family.cars[k].paint),k===g.car.key,0,'car:'+k,waiting===k?'gu-spin':'')).join('');
+            // Снимок своей машины в её цвете (если цвет из палитры гаража).
+            const look=k=>{const m=modelOf(k),p=g.earth.family.cars[k].paint,id=palette.includes(p)?'paint-'+p.toString(16).padStart(6,'0'):'base';
+                return g.hasPics()?g.thumb(m,id):carArt(m,p);};
+            body.innerHTML=list.map(k=>g.big(look(k),k===g.car.key,0,'car:'+k,waiting===k?'gu-spin':'')).join('');
         }},
     },
     pick(b,k,v,g){
