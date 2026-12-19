@@ -500,7 +500,7 @@ function forestEarth(world,{district=false,job=null}={}){
     }
     function rememberBuild(target,edits,cost,tool){rememberParts([{target,edits}],cost,tool);}
     const bedConflict='Здесь грядка. Выбери свободное место рядом.';
-    const foreignLand='Часть выделения на чужой земле.';
+    const foreignLand='🔒 Часть выделения на чужой земле.';
     // На полуметровой сетке высота на границе общая для двух или четырёх клеток.
     // Проверка строительства не зависит от разрешений на работу ковшом.
     function gradeConflict(x,z,checkBeds=false){
@@ -2849,7 +2849,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     function begin(p){
         if(awaitingBuild||mode==='walk'||!p)return false;
         if(world.frontier&&!world.frontier.home(p.x,p.z)){message('Для стройки и посадок вернись на свой участок через карту мира.');return false;}
-        if(globalThis.landOwns&&!globalThis.landOwns(p.x,p.z)){message('Эта земля ещё не твоя. Купи её у таблички «Продаётся».');return false;}
+        if(globalThis.landOwns&&!globalThis.landOwns(p.x,p.z)){message('🔒 Эта земля ещё не твоя. Купи её у таблички «Продаётся».');return false;}
         // «Комната»: a touch on a wall, or on the floor or foundation right beside it,
         // grabs that whole side of the room to move it.
         if(drawing()){
@@ -3061,7 +3061,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         reviewBuild(plan,label+(plan.count<width*depth?' · клеток '+plan.count:''),changed);
     }
     function reviewBuild(plan,extent,changed=false){
-        if(offLand()){cancel();message('Часть выделения на чужой земле. Купи этот участок у таблички «Продаётся».');return;}
+        if(offLand()){cancel();message('🔒 Часть выделения на чужой земле. Купи этот участок у таблички «Продаётся».');return;}
         if(plan.reason||!plan.count){
             cancel();message(plan.reason||'На выбранном участке ничего не изменится.');
             return;

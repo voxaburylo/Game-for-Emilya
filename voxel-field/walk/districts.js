@@ -405,13 +405,25 @@ ${control('dismiss','Закрити карту',cross)}
         };
         for(const d of D){
             if(d===selected||data.places.some(o=>o.site&&o.x===d.x&&o.z===d.z))continue;
-            put(d.name,d.x,field.mapHeight(d.x,d.z)+6,d.z,d.name+(d.home?' 🏠':''),'',()=>select(d),2,d.color);
+            put(d.name,d.x,field.mapHeight(d.x,d.z)+6,d.z,d.name,'',()=>select(d),2,d.color);
         }
+        // Свой дом — один большой 🏠 над своим участком (homestead.js). Чужие дома —
+        // маленький серый домик с ником хозяина, чтобы не путать, где твой.
+        const HS=globalThis.Homestead,home=HS?.spawn?.();
+        const lotOf=(x,z)=>HS?.lots.find(l=>x>=l.x0-.5&&x<=l.x1+.5&&z>=l.z0-.5&&z<=l.z1+.5)||null;
         for(const o of data.places){
             if(o===selected||(!o.site&&cam.dist>195&&o.kind!=='house'&&o.kind!=='shop'))continue;
-            put(o.id,o.x,field.mapHeight(o.x,o.z)+o.h+2,o.z,o.name,
-                o.site?'site':'place',()=>select(o),o.site?6:o.kind==='house'?3:1,null,o.id);
+            let name=o.name,cls=o.site?'site':'place';
+            if(o.kind==='house'){
+                const l=lotOf(o.x,o.z);
+                if(l&&HS.mine.has(l.id))continue;
+                name='🏠 '+(l&&HS.ownerOf(l.id)?.nick||'');cls='place other-home';
+            }
+            put(o.id,o.x,field.mapHeight(o.x,o.z)+o.h+2,o.z,name,
+                cls,()=>select(o),o.site?6:o.kind==='house'?3:1,null,o.id);
         }
+        if(home&&selected?.id!=='my-home')put('my-home',home.x,field.mapHeight(home.x,home.z)+8,home.z,'🏠','my-home',
+            ()=>select({id:'my-home',x:home.x,z:home.z,name:'🏠',home:true}),10);
         ps.forEach((o,i)=>put('pl'+i+(o.friend?'f':''),o.x,field.mapHeight(o.x,o.z)+13*pinScale,o.z,
             (o.friend?'💚 ':'')+o.name,o.friend?'p friend':'p',()=>select(player(o)),4));
         // Свои машина и трактор: значок там, где их оставили. Нажал — «Перейти» к ним.
