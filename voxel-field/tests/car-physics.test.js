@@ -94,3 +94,13 @@ test('перевернулась — встаёт на колёса',async()=>{
     const up=m.P.body.quaternion.vmult(new C.Vec3(0,1,0)).y;
     assert.ok(up>.9,'up '+up.toFixed(2));
 });
+test('нос в канаве поперёк дороги — выбирается вперёд, за канаву',async()=>{
+    const ditch=(x,z)=>{const u=Math.abs(z-6);return u<1.2?-.9+u*.2:u<2?-.66+(u-1.2)*.8:0;};
+    const m=await make(ditch);m.run(12,1);
+    assert.ok(m.car.z>10,'z '+m.car.z.toFixed(1)+' rescued '+(m.car.rescued||0));
+});
+test('в траншее — ставится наверх, а не по дну той же траншеи',async()=>{
+    const trench=(x,z)=>Math.abs(z)<3?-1:Math.abs(z)<3.6?-1+(Math.abs(z)-3)*1.7:0;
+    const m=await make(trench);m.run(10,1);
+    assert.ok(trench(m.car.x,m.car.z)>-.2,'x '+m.car.x.toFixed(1)+' z '+m.car.z.toFixed(1));
+});
