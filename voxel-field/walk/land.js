@@ -118,10 +118,11 @@ function createLand(THREE,scene,{earth,ground,world,message}){
         if(data){
             for(const id of data.owned||[])if(bizLots.some(l=>l.id===id))owned.add(id);
             for(const [id,s] of Object.entries(data.shops||{})){
-                if(!owned.has(id)||!s||!Object.hasOwn(shopKinds,s.kind))continue;
+                if(!(owned.has(id)||id==='basket')||!s||!Object.hasOwn(shopKinds,s.kind))continue;
                 const stock={};for(const [g,n] of Object.entries(s.stock||{}))if(Object.hasOwn(foodStock,g)&&n>0)stock[g]=Math.min(landRules.levels.at(-1).shelf,n|0);
                 shops[id]={kind:s.kind,stock,till:Math.max(0,s.till|0),sold:Math.max(0,s.sold|0),last:+s.last||Date.now(),
                     level:Math.min(landRules.levels.length-1,Math.max(0,s.level|0)),wear:Math.min(100,Math.max(0,+s.wear||0)),seller:!!s.seller};
+                if(id==='basket')Object.assign(shops[id],{kind:'veg',basket:true,level:0,wear:0,seller:false});
             }
         }
     }catch{}
@@ -473,6 +474,22 @@ function createLand(THREE,scene,{earth,ground,world,message}){
         }
         return {x,z,yaw:Math.atan2(dirX,dirZ)};
     }
+    // ---------- корзинка у калитки (лестница бизнеса, ступенька 1) ----------
+    // Стоит у твоей площадки под дом, там, где чужим игрокам видна табличка с ником.
+    const basketRules=globalThis.GameBalance?.ladder?.basket||{shelf:10,saleSeconds:60,offlineHours:24};
+    const basketPrice=(globalThis.GameBalance?.ladder?.steps||[]).find(s=>s.id==='basket')?.price??15;
+    let basketCache=null;
+    function basketLot(){
+        const id=homeLots.find(l=>owned.has(l.id))?.id;if(!id)return null;
+        const l=homeLots.find(o=>o.id===id),pad=world.homePads?.[id]||l.pad;if(!pad)return null;
+        if(basketCache?.home===id)return basketCache;
+        const tries=[[0,7.5,0],[0,-7.5,Math.PI],[7.5,0,Math.PI/2],[-7.5,0,-Math.PI/2]];
+        const [dx,dz,yaw]=tries.find(([dx,dz])=>!wet(pad.x+dx,pad.z+dz))||tries[0];
+        basketCache={id:'basket',home:id,basket:true,city:false,place:'У дома',x:pad.x+dx+1.6,z:pad.z+dz,yaw};
+        return basketCache;
+    }
+    const hasStall=()=>bizLots.some(l=>shops[l.id]);
+    const tradeLots=()=>{const b=basketLot();return b?[...bizLots,b]:bizLots;};
     const interactables=[];
     function rebuildSigns(){
         signs.clear();interactables.length=0;
@@ -509,10 +526,12 @@ function createLand(THREE,scene,{earth,ground,world,message}){
                 interactables.push({type:'shop',lot:l,x:l.x+s*1.5,z:l.z+c*1.5,r:2.8});
             }
         }
+        const b=basketLot();
+        if(b)interactables.push({type:shops.basket?'shop':'basket',lot:b,x:b.x,z:b.z,r:2.2});
     }
     const built=new Map();  // id → {group,goods,kind}
     function rebuildShops(){
-        for(const [id,b] of built)if(!shops[id]){shopsRoot.remove(b.group);built.delete(id);}
+        for(const [id,b] of built)if(!shops[id]&&id!=='basket'){shopsRoot.remove(b.group);built.delete(id);}
         for(const l of bizLots){
             const s=shops[l.id];if(!s||built.has(l.id))continue;
             const g=new THREE.Group(),goods=new THREE.Group();g.add(goods);
@@ -528,7 +547,24 @@ function createLand(THREE,scene,{earth,ground,world,message}){
             }
             shopsRoot.add(g);built.set(l.id,{group:g,goods,kind:s.kind});
         }
-        for(const [id,b] of built)b.goods.visible=Object.values(shops[id].stock).some(n=>n>0);
+        buildBasket();
+        for(const [id,b] of built)b.goods.visible=Object.values(shops[id]?.stock||{}).some(n=>n>0);
+    }
+    // Ящик-подставка, на нём плетёная корзина (Poly Haven). Без покупки — пустой ящик.
+    function buildBasket(){
+        const l=basketLot(),key=l?l.home+(shops.basket?':on':':off'):'';
+        const old=built.get('basket');
+        if(old&&old.key===key)return;
+        if(old){shopsRoot.remove(old.group);built.delete('basket');}
+        if(!l)return;
+        const g=new THREE.Group(),goods=new THREE.Group();
+        g.position.set(l.x,ground(l.x,l.z),l.z);g.rotation.y=l.yaw;
+        box(.8,.55,.5,mats.planks,0,.2,0,g);box(.86,.04,.56,mats.oak,0,.5,0,g);
+        if(shops.basket){
+            place('basket',g,0,.52,0,.55).catch(()=>{});
+            g.add(goods);pile('apple',goods,0,.62,0,.36,.26,.08,9,7).catch(()=>{});
+        }
+        shopsRoot.add(g);built.set('basket',{group:g,goods,kind:'veg',key});
     }
     function refresh(){rebuildBorder();rebuildSigns();rebuildShops();}
     H?.onChange(()=>{syncHome();refresh();});
@@ -566,12 +602,12 @@ function createLand(THREE,scene,{earth,ground,world,message}){
         return 1;
     }
     const lvl=s=>landRules.levels[s?.level|0]||landRules.levels[0];
-    const shelfOf=s=>lvl(s).shelf;
+    const shelfOf=s=>s?.basket?basketRules.shelf:lvl(s).shelf;
     // Потрёпанная лавка торгует медленнее: с 50% износа на четверть, с 90% вдвое. Совсем не закрывается.
     const wearSlow=s=>(s?.wear||0)>=90?2:(s?.wear||0)>=50?1.25:1;
     const repairCost=s=>Math.ceil((s?.wear||0)/100*shopKinds[s.kind].price*landRules.repairShare);
     const upgradeCost=s=>{const next=landRules.levels[(s.level|0)+1];return next?Math.round(shopKinds[s.kind].price*next.cost):0;};
-    const unitPrice=(l,kind,id,s=shops[l.id])=>Math.max(1,Math.round(foodStock[id].sale*shopKinds[kind].markup*placeBonus(l,id)*lvl(s).price*((earth.supply?.(id)??3)<3?1.1:1)));
+    const unitPrice=(l,kind,id,s=shops[l.id])=>l.basket?Math.max(1,Math.round(foodStock[id].sale)):Math.max(1,Math.round(foodStock[id].sale*shopKinds[kind].markup*placeBonus(l,id)*lvl(s).price*((earth.supply?.(id)??3)<3?1.1:1)));
     function takeFromBag(id,n){
         const f=earth.family,have=earth.quantity(id);n=Math.min(n,have);if(n<1)return 0;
         if(fishIds.includes(id))f.fishUsed[id]+=n;
@@ -579,24 +615,26 @@ function createLand(THREE,scene,{earth,ground,world,message}){
         else f.harvest[id]-=n;
         return n;
     }
-    const interval=l=>landRules.saleSeconds[l.city?'city':'district']*1000*lvl(shops[l.id]).speed*wearSlow(shops[l.id]);
+    const interval=l=>l.basket?basketRules.saleSeconds*1000:landRules.saleSeconds[l.city?'city':'district']*1000*lvl(shops[l.id]).speed*wearSlow(shops[l.id]);
     function tick(now=Date.now()){
         let changed=false;
-        for(const l of bizLots){
+        let sold=0;
+        for(const l of tradeLots()){
             const s=shops[l.id];if(!s)continue;
             const step=interval(l);
-            const hours=s.seller?landRules.sellerHours:landRules.offlineHours;
+            const hours=l.basket?basketRules.offlineHours:s.seller?landRules.sellerHours:landRules.offlineHours;
             if(now-s.last>hours*3600e3)s.last=now-hours*3600e3;
             while(now-s.last>=step){
                 const id=Object.keys(s.stock).find(k=>s.stock[k]>0);
                 if(!id){s.last=now;break;}
                 s.stock[id]--;if(!s.stock[id])delete s.stock[id];
-                s.till+=unitPrice(l,s.kind,id);s.sold++;s.last+=step;changed=true;
-                s.wear=Math.min(100,(s.wear||0)+landRules.wearPerSale);
+                s.till+=unitPrice(l,s.kind,id);s.sold++;s.last+=step;changed=true;sold++;
+                if(!l.basket)s.wear=Math.min(100,(s.wear||0)+landRules.wearPerSale);
                 if(near?.lot===l)popCoins(l,unitPrice(l,s.kind,id));
             }
         }
-        if(changed){save();for(const [id,b] of built)b.goods.visible=Object.values(shops[id].stock).some(n=>n>0);if(dlg.open&&openLot)render();}
+        if(sold)globalThis.BizLadder?.addSold(sold,'shop');
+        if(changed){save();for(const [id,b] of built)b.goods.visible=Object.values(shops[id]?.stock||{}).some(n=>n>0);if(dlg.open&&openLot)render();}
     }
 
     // ---------- окно и кнопка у таблички ----------
@@ -655,6 +693,26 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
                 };
                 b.append(buy,el('small',null,'Цены земли — первая прикидка, их можно поменять.'));
             });
+        }else if(it.type==='basket'&&!shops.basket){
+            frame('🧺 Корзинка у калитки',b=>{
+                b.append(el('p',null,'Твой первый бизнес. Положи в корзинку овощи, яйца или ягоды — прохожие будут брать по одной вещи в минуту и оставлять монеты.'));
+                const buy=el('button','ld-main','🧺 '+coinText(basketPrice));buy.type='button';buy.disabled=coins<basketPrice;
+                buy.setAttribute('aria-label','Купить корзинку за '+basketPrice+' ₵');
+                buy.onclick=()=>{
+                    if(shops.basket||!earth.pay(basketPrice))return;
+                    shops.basket={kind:'veg',basket:true,stock:{},till:0,sold:0,last:Date.now(),level:0,wear:0,seller:false};
+                    save();refresh();globalThis.BizLadder?.check();
+                    openLot={type:'shop',lot:basketLot()};message?.('Корзинка стоит у дома! Положи в неё урожай.');render();
+                };
+                b.append(buy);
+            });
+        }else if(it.type==='biz'&&!owned.has(it.lot.id)&&!hasStall()&&globalThis.BizLadder&&!BizLadder.can('stall')){
+            const need=BizLadder.need('stall');
+            frame('🔒 Участок под бизнес · '+it.lot.place,b=>{
+                b.append(el('p',null,'Сначала продай '+need+' вещей в корзинке у своего дома. Продано: '+Math.min(BizLadder.sold,need)+' из '+need+'.'));
+                const go=el('button','ld-main','🧺 → 🏪');go.type='button';go.setAttribute('aria-label','Открыть лестницу бизнеса');
+                go.onclick=()=>{dlg.close();BizLadder.open();};b.append(go);
+            });
         }else if(it.type==='biz'&&!owned.has(it.lot.id)){
             const l=it.lot,price=bizPrice(l);
             frame('🏷️ Участок под бизнес · '+l.place,b=>{
@@ -673,7 +731,7 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
                     row.append(el('b',null,spec.emoji));const t=el('span',null,spec.name);t.append(el('small',null,spec.note));row.append(t,el('i',null,coinText(spec.price)));
                     row.onclick=()=>{
                         if(shops[l.id]||!earth.pay(spec.price))return;
-                        shops[l.id]={kind,stock:{},till:0,sold:0,last:Date.now(),level:0,wear:0,seller:false};save();refresh();
+                        shops[l.id]={kind,stock:{},till:0,sold:0,last:Date.now(),level:0,wear:0,seller:false};save();refresh();globalThis.BizLadder?.check();
                         openLot=interactables.find(i=>i.lot===l)||openLot;
                         message?.(spec.name+' открыта! Выложи товар из рюкзака.');render();
                     };
@@ -682,7 +740,7 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
             });
         }else{
             const l=it.lot,s=shops[l.id],spec=shopKinds[s.kind];
-            frame(spec.emoji+' '+spec.name+' · '+l.place,b=>{
+            frame(l.basket?'🧺 Корзинка у калитки':spec.emoji+' '+spec.name+' · '+l.place,b=>{
                 const till=el('div','ld-till');till.append(el('b',null,'Выручка: '+coinText(s.till)));
                 const take=el('button','ld-main','Забрать');take.type='button';take.disabled=!s.till;
                 take.onclick=()=>{const n=s.till;if(!n)return;earth.family.coins+=n;s.till=0;earth.touch();save();message?.('Забрали выручку · +₵ '+n+'.');render();};
@@ -705,6 +763,11 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
                     };
                     b.append(row);
                 }
+                if(l.basket){
+                    b.append(el('small',null,'Продано всего: '+s.sold+'. Продай '+(globalThis.BizLadder?.need('stall')||20)+' вещей — и откроется своя лавка у дороги.'));
+                    return;
+                }
+                const sellerOk=!globalThis.BizLadder||BizLadder.can('seller');
                 b.append(el('h3',null,'🛠️ Твоя лавка'));
                 const state=el('div','ld-goods');
                 state.append(el('span',null,'Уровень: '+lvl(s).name),el('span',null,'Состояние: '+Math.round(100-(s.wear||0))+'%'),el('span',null,s.seller?'🧑‍💼 Есть продавец':'Продавца нет'));
@@ -723,15 +786,17 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
                     const row=el('button','ld-row');row.type='button';row.disabled=coins<up;
                     const t=el('span',null,'Улучшить: «'+next.name+'»');
                     t.append(el('small',null,'Полка '+next.shelf+' вещей, покупатели чаще, цены +'+Math.round((next.price-1)*100)+'%.'));
-                    row.append(el('b',null,'⬆️'),t,el('i',null,coinText(up)));
-                    row.onclick=()=>{const c=upgradeCost(s);if(!c||!earth.pay(c))return;s.level=(s.level|0)+1;s.wear=0;save();rebuildShops();message?.('Лавка улучшена: «'+lvl(s).name+'»!');render();};
+                    row.append(el('b',null,sellerOk?'⬆️':'🔒'),t,el('i',null,coinText(up)));
+                    if(!sellerOk){row.disabled=true;t.append(el('small',null,'Откроется, когда продашь '+BizLadder.need('seller')+' вещей (сейчас '+BizLadder.sold+').'));}
+                    row.onclick=()=>{const c=upgradeCost(s);if(row.disabled||!c||!earth.pay(c))return;s.level=(s.level|0)+1;s.wear=0;save();globalThis.BizLadder?.check();rebuildShops();message?.('Лавка улучшена: «'+lvl(s).name+'»!');render();};
                     b.append(row);
                 }else b.append(el('p',null,'⭐ Лавка улучшена до самого высокого уровня.'));
                 const hire=el('button','ld-row');hire.type='button';
                 const ht=el('span',null,s.seller?'Отпустить продавца':'Нанять продавца');
                 ht.append(el('small',null,s.seller?'Лавка снова будет торговать без тебя только 8 часов.':'Лавка торгует без тебя целые сутки, а не 8 часов. Зарплата 8 ₵ в день приходит в счёте за дом.'));
-                hire.append(el('b',null,'🧑‍💼'),ht,el('i',null,s.seller?'':'8 ₵/день'));
-                hire.onclick=()=>{s.seller=!s.seller;save();message?.(s.seller?'Продавец нанят.':'Продавец ушёл домой.');render();};
+                hire.append(el('b',null,sellerOk||s.seller?'🧑‍💼':'🔒'),ht,el('i',null,s.seller?'':'8 ₵/день'));
+                hire.disabled=!sellerOk&&!s.seller;
+                hire.onclick=()=>{if(hire.disabled)return;s.seller=!s.seller;save();globalThis.BizLadder?.check();message?.(s.seller?'Продавец нанят.':'Продавец ушёл домой.');render();};
                 b.append(hire);
                 b.append(el('small',null,'Продано всего: '+s.sold+'. Цены — первая прикидка: '+(l.city?'в городе +25%.':placeBonus(l,s.kind==='fish'?'fish':'carrot')>1?'этот район доплачивает за свой товар.':'обычный район.')));
             });
@@ -741,6 +806,8 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
     dlg.addEventListener('close',()=>{openLot=null;});
 
     function label(it){
+        if(it.type==='basket')return '🧺 '+basketPrice+' ₵';
+        if(it.lot?.basket){const s=shops.basket;return '🧺'+(s?.till?' · '+s.till+' ₵':'');}
         if(it.type==='home')return homeOwnedCount()?'🏷️ Купить участок · '+homePrice(it.lot)+' ₵':'🏡 Поселиться здесь · бесплатно';
         if(it.type==='biz')return owned.has(it.lot.id)?'🏗️ Открыть бизнес':'🏷️ Участок под бизнес · '+bizPrice(it.lot)+' ₵';
         const s=shops[it.lot.id];return shopKinds[s.kind].emoji+' '+shopKinds[s.kind].name+(s.till?' · касса '+s.till+' ₵':'');
@@ -780,7 +847,17 @@ body:has(#landscape-menu:not([hidden])) #land-act,body:has(#build-bar:not([hidde
     const lots=()=>({home:homeLots.map(l=>({...l,owned:owned.has(l.id),buyable:buyable(l),price:homePrice(l)})),
         business:bizLots.map(l=>({...l,owned:owned.has(l.id),price:bizPrice(l),shop:shops[l.id]||null}))});
     const signSpots=()=>interactables.map(i=>({type:i.type,id:i.lot.id,x:i.x,z:i.z}));
-    const api={knock,get stakes(){return border?.posts||[];},update,blockMove,owns,lots,buyHome,signSpots,tick,get near(){return near;}};
+    // Лестница бизнеса (biz-ladder.js): ступеньки 1–3 и кнопки окна.
+    function show(it){if(!it?.lot)return false;openLot=it;render();if(!dlg.open)dlg.showModal();return true;}
+    const basket={open(){const l=basketLot();if(!l){message?.('Сначала поселись на своём участке.');return false;}
+        return show({type:shops.basket?'shop':'basket',lot:l});},get bought(){return !!shops.basket;}};
+    const openShop=()=>{const l=bizLots.find(o=>shops[o.id]);return l?show({type:'shop',lot:l}):false;};
+    const showBizLot=()=>{message?.('Участок под бизнес — табличка «ПОД БИЗНЕС» у круглой площадки в конце дороги района.');return true;};
+    const ladderQ=globalThis.BizLadder?(id,a)=>BizLadder.register(id,a):(id,a)=>(globalThis.__bizLadderQueue??=[]).push([id,a]);
+    ladderQ('basket',{done:()=>!!shops.basket,open:()=>basket.open()});
+    ladderQ('stall',{done:hasStall});
+    ladderQ('seller',{done:()=>bizLots.some(l=>shops[l.id]&&((shops[l.id].level|0)>0||shops[l.id].seller))});
+    const api={knock,basket,openShop,showBizLot,get coins(){return earth.family.coins;},get stakes(){return border?.posts||[];},update,blockMove,owns,lots,buyHome,signSpots,tick,get near(){return near;}};
     globalThis.riversideLand=api;
     return api;
 }

@@ -209,8 +209,9 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         case 'fences':return (read('riverside.walk.farm.v1')?.fences||[]).length;
         case 'homeLots':return (read('riverside.walk.land.v1')?.owned||[]).filter(id=>String(id).startsWith('home-')).length;
         case 'bizLots':return (read('riverside.walk.land.v1')?.owned||[]).filter(id=>String(id).startsWith('biz-')).length;
-        case 'shops':return Object.keys(read('riverside.walk.land.v1')?.shops||{}).length;
-        case 'stocked':return Object.values(read('riverside.walk.land.v1')?.shops||{}).some(s=>Object.values(s.stock||{}).some(n=>n>0))?1:0;
+        // Корзинка у калитки (лестница бизнеса) — ещё не лавка.
+        case 'shops':return Object.keys(read('riverside.walk.land.v1')?.shops||{}).filter(id=>id!=='basket').length;
+        case 'stocked':return Object.entries(read('riverside.walk.land.v1')?.shops||{}).filter(([id])=>id!=='basket').map(([,s])=>s).some(s=>Object.values(s.stock||{}).some(n=>n>0))?1:0;
         case 'fishKinds':{let n=0;for(const id of Object.keys(fishStock))if(earth.quantity(id)+family.fishUsed[id]>0)n++;return n;}
         default:return state.counts[name]||0;
         }

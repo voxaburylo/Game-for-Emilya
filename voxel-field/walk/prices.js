@@ -22,6 +22,21 @@ const GameBalance=Object.freeze({
         rent:1.5,                 // аренда ×1,5
         shifts:24                 // касса копит до 24 смен (72 минуты) без игрока
     }),
-    lowCoins:40                   // меньше — кошелёк мигает и подсказывает, где заработать
+    lowCoins:40,                  // меньше — кошелёк мигает и подсказывает, где заработать
+    // Лестница своего бизнеса (biz-ladder.js): от корзинки у калитки до большой компании.
+    // need — сколько вещей нужно продать всего, чтобы открыть ступеньку; stars — звёзды дела
+    // в городе; price — цена открытия; day — сколько касса набирает за день без игрока (максимум).
+    // Ступеньки city/grow/company настраивает ветка «городской бизнес» (property.js).
+    ladder:Object.freeze({
+        steps:Object.freeze([
+            Object.freeze({id:'basket',price:15,need:0,day:40}),
+            Object.freeze({id:'stall',price:320,need:20,day:150}),
+            Object.freeze({id:'seller',price:120,need:100,day:300}),
+            Object.freeze({id:'city',price:700,need:250,day:500}),
+            Object.freeze({id:'grow',price:1400,need:250,stars:1,day:800}),
+            Object.freeze({id:'company',price:2800,need:250,stars:3,day:1200})
+        ]),
+        basket:Object.freeze({shelf:10,saleSeconds:60,offlineHours:24})  // корзинка: 10 вещей, 1 в минуту
+    })
 });
 globalThis.GameBalance=GameBalance;
