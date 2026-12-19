@@ -156,5 +156,13 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
             clearInterval(timer);timer=0;
         },{once:true});
     }
-    return {now,start,background};
+    // Нарисовать кадр и дождаться видеокарты (чтение одной точки ждёт конца работы).
+    function draw(){
+        try{
+            renderer.render(scene,camera);
+            const gl=renderer.getContext();
+            gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));
+        }catch{}
+    }
+    return {now,start,background,draw};
 }

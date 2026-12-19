@@ -247,6 +247,8 @@ const cityPlan=(()=>{
         police:{label:'Полиция',name:'Полиция',wall:'white_plaster_02',wallSize:2,trim:0x2c3e66,sign:0x1f4e8c,big:true,beacon:0x2f7bff,w:12,d:9,h:7.2},
         fire:{label:'Пожарная часть',name:'Пожарная часть',wall:'brick_wall_001',wallSize:2,trim:0xf2efe8,sign:0xb3261e,big:true,garage:true,tower:true,w:17,d:11,h:7.6},
         school:{label:'Школа',name:'Школа',wall:'beige_wall_001',wallSize:2,trim:0xffffff,sign:0x3a6b35,big:true,w:18,d:11,h:7.6},
+        // A post office pavilion: white walls, a red band and a glass front.
+        post:{label:'Нова пошта',name:'Нова пошта',wall:'white_plaster_02',wallSize:2,trim:0xc8202a,sign:0xc8202a,vitrine:true,w:8,d:6,h:4.3},
         house:{label:'Жилой дом',name:'',wall:'white_plaster_02',wallSize:2,trim:0x6d5a48,sign:null,w:9,d:8,h:7},
     };
     const walls=['painted_brick','yellow_plaster','brick_wall_001','castle_brick_02_white','white_stucco','beige_wall_001','white_plaster_02','blue_plaster_wall','patterned_plaster_wall'];
@@ -371,7 +373,65 @@ const cityPlan=(()=>{
         const keepOut=[[21,38,10,15],[21,34,0,5]];
         return extendTown({v:1,plants,items:items.filter(o=>o.t!=='lamp'||!keepOut.some(([x0,x1,z0,z1])=>o.x>x0&&o.x<x1&&o.z>z0&&o.z<z1))});
     }
-    const kinds=['lamp','bench','bin','planter','table','crossing','fountain','board','building','area','road','model','sign'];
+    // Small street details in every quarter: a bin by each bench and along the pavements,
+    // manhole covers in the streets, grey utility boxes by side walls, a parcel locker and a
+    // bus stop in the Sinelnykove quarter. Spots were picked off the townspeople's routes,
+    // doors, crossings and parking. Added once (l.details); later edits are kept.
+    function streetDetails(l){
+        if(l.details||!l.streets)return l;
+        const list=[
+            ['bin',65.25,-11.4,0],['bin',58.4,-7.25,0],['bin',69.6,-4.75,0],['bin',72.4,-10.3,0],['bin',58.45,-11.7,0],['bin',51.6,-6.65,0],['bin',51.6,-3.05,0],
+            ['bin',32,-57.4,0],['bin',40,-57.4,0],['bin',41,35.75,0],['bin',41,48.75,0],['bin',41,57.75,0],['bin',146.9,39.99,0],['bin',152.42,31.25,0],
+            ['bin',157.94,21.82,0],['bin',163.46,12.39,0],['bin',150.4,60.75,0],['bin',158.61,60.49,0],['bin',91.92,12.02,0],['bin',52.3,-33.7,0],
+            ['bin',60.08,35.08,0],['bin',61,61.3,0],['busstop',123.4,39.8,1.35],['locker',128,64.4,1.04],['bin',128.03,66.97,0],['bin',133.85,24.05,0],
+            ['bin',148.2,34,0],['bin',159.39,19.18,0],['bin',142.7,43,0],['manhole',15.4,-8,1.57],['manhole',56.6,-40,1.57],['manhole',65.6,42,-1.57],
+            ['manhole',118.95,36.53,-1.81],['manhole',122.32,5.89,-0.23],['manhole',147.8,15.37,-0.24],['manhole',143.78,31.19,-0.22],
+            ['manhole',110.07,46.83,-0.22],['manhole',115.69,48.97,-0.21],['manhole',132.31,55.17,0.74],['manhole',147.28,25.65,0.98],
+            ['manhole',123.65,65.17,-0.49],['utilitybox',10.03,-36.3,0],['utilitybox2',67.79,-12.81,-2.36],['utilitybox',53.38,60.8,0],
+            ['utilitybox2',162.12,44.83,1.57]];
+        const items=l.items.slice(),taken=items.filter(o=>o.x!=null&&!['area','road','building','model'].includes(o.t));
+        let n=0;
+        for(const [t,x,z,r] of list){
+            if(taken.some(o=>Math.hypot(o.x-x,o.z-z)<.8))continue;
+            items.push({id:'dt-'+(n++).toString(36),t,x,z,r});
+        }
+        return {...l,items,details:1};
+    }
+    // What makes the centre look like a Ukrainian town: the post office with its parcel lockers,
+    // a bus stop, a coffee kiosk, green waste containers, the flag and a few more road signs.
+    function ukraineStreet(l){
+        const add=o=>l.items.push({id:'ua-'+l.items.length.toString(36),r:0,...o});
+        const S=street;
+        // The post office behind the police station, its door to the lane to the north quarter.
+        // Deep enough for a room inside: a counter, parcel shelves along the walls.
+        add({t:'building',s:'post',name:'Нова пошта',x:29.5,z:-10.55,r:Math.PI,w:8,d:6,h:4.3});
+        add({t:'area',k:'pavers',x:29.5,z:-14.4,w:8,d:1.8});
+        add({t:'locker',x:35.2,z:-11.6,r:Math.PI});
+        // A second parcel locker by the office, on the pavement of the main street.
+        add({t:'locker',x:44.7,z:12.75,r:Math.PI});
+        // The bus stop on the south pavement near the crossing, the sign at the kerb.
+        add({t:'busstop',x:56.6,z:13.25,r:Math.PI});
+        add({t:'sign',k:'bus',x:54.4,z:11,r:Math.PI/2});
+        // A coffee kiosk in the gap between the fire station and the office, a menu board in front.
+        add({t:'kiosk',x:40.5,z:15.2,r:Math.PI});
+        add({t:'chalkboard',x:39.2,z:13.1,r:Math.PI+.3});
+        add({t:'chair',x:41.8,z:13.4,r:Math.PI-.4});
+        // Waste containers on their own asphalt pad behind the shop.
+        add({t:'area',k:'asphalt',x:46.2,z:-11.3,w:4.4,d:2.2});
+        add({t:'container',x:45.2,z:-11.3,r:Math.PI});add({t:'container',x:46.9,z:-11.3,r:Math.PI+.12});
+        add({t:'bin',x:48.6,z:-11.1});
+        // The flag of Ukraine at the head of the square, behind the fountain.
+        add({t:'flagpole',x:center.x,z:-12.9});
+        // The monument (a photo scan, city/houses/monument.glb) on the quiet half of the square.
+        if(models.has('monument'))add({t:'model',m:'monument',x:68.8,z:-10.4,r:-Math.PI/4});
+        // Road signs: the speed limit at the town gate and «children» by the school.
+        add({t:'sign',k:'speed40',x:S.x0-.6,z:S.z+S.half+.9,r:Math.PI/2});
+        add({t:'sign',k:'children',x:88.6,z:3.1,r:-Math.PI/2});
+        add({t:'sign',k:'parking',x:S.x0+6,z:S.z-4,r:-Math.PI/2});
+        return l;
+    }
+    const kinds=['lamp','bench','bin','planter','table','crossing','fountain','board','building','area','road','model','sign',
+        'locker','busstop','kiosk','container','flagpole','chair','chalkboard','manhole','utilitybox','utilitybox2'];
     // Road signs (drawn like the real European ones on a grey post).
     const signKinds={stop:'Стоп',giveway:'Уступи дорогу',main:'Главная дорога',noentry:'Въезд запрещён',speed20:'Ограничение 20',speed40:'Ограничение 40',
         crossing:'Пешеходный переход',children:'Осторожно, дети',parking:'Парковка',bus:'Остановка автобуса',oneway:'Одностороннее движение',noparking:'Стоянка запрещена'};
@@ -406,7 +466,7 @@ const cityPlan=(()=>{
         const plants=[];
         for(const p of Array.isArray(l?.plants)?l.plants.slice(0,40000):[])
             if(Array.isArray(p)&&plantKinds[p[0]])plants.push([p[0],Math.round(num(p[1])*10)/10,Math.round(num(p[2])*10)/10]);
-        return {v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0,park:l?.park===1?1:0,streets:l?.streets===1?1:0};
+        return {v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0,park:l?.park===1?1:0,streets:l?.streets===1?1:0,details:l?.details===1?1:0};
     }
     // What grass, trees and the map ask about: roads, areas and houses of the current layout.
     const live={roads:[],areas:[],houses:[],box:null};
@@ -496,7 +556,7 @@ const cityPlan=(()=>{
         const reserved=(x,z,w=0,d=w)=>x+w>=99&&x-w<=165&&z+d>=3&&z-d<=70;
         for(const o of town.items){
             if(o.id.startsWith('urban-'))return town;
-            if(/^(sin-|park-)/.test(o.id))continue;
+            if(/^(sin-|park-|dt-)/.test(o.id))continue;
             if(o.t==='road'){
                 if(smoothLine(o.pts).some(p=>reserved(p.x,p.z,roadKinds[o.k].half)))return town;
             }else if(['building','area','model'].includes(o.t)){
@@ -565,7 +625,7 @@ const cityPlan=(()=>{
         const reserved=(x,z,w=0,d=w)=>x+w>=141&&x-w<=181&&z+d>=42&&z-d<=74;
         if(town.items.some(o=>{
             if(o.id.startsWith('park-'))return true;
-            if(o.id.startsWith('sin-'))return false;
+            if(o.id.startsWith('sin-')||o.id.startsWith('dt-'))return false;
             if(o.t==='road')return smoothLine(o.pts).some(q=>reserved(q.x,q.z,roadKinds[o.k].half));
             if(!['model','area','building'].includes(o.t))return reserved(o.x,o.z,1);
             const {w,d}=dims(o),c=Math.abs(Math.cos(o.r)),s=Math.abs(Math.sin(o.r));
@@ -609,6 +669,7 @@ const cityPlan=(()=>{
         const inside=(x,z,a=0,b=a)=>x+a>=98&&x-a<=170&&z+b>=1&&z-b<=74;
         if(town.items.some(o=>{
             if(o.id.startsWith('sin-'))return true;
+            if(o.id.startsWith('dt-'))return false;
             if(o.t==='road')return smoothLine(o.pts).some(p=>inside(p.x,p.z,roadKinds[o.k].half));
             if(!['building','area','model'].includes(o.t))return inside(o.x,o.z);
             const {w,d}=dims(o),c=Math.abs(Math.cos(o.r)),s=Math.abs(Math.sin(o.r));
@@ -668,6 +729,7 @@ const cityPlan=(()=>{
             x+w>=61.6&&x-w<=66.4&&z+d>13&&z-d<25;
         if(town.items.some(o=>{
             if(o.id.startsWith('south-'))return true;
+            if(o.id.startsWith('dt-'))return false;
             if(o.t==='road'){
                 const h=roadKinds[o.k].half;
                 return smoothLine(o.pts).some(p=>reserved(p.x,p.z,h,h));
@@ -740,6 +802,7 @@ const cityPlan=(()=>{
             (x+rx>=50.3&&x-rx<=52.7&&z+rz>=-13.5&&z-rz< -9);
         if(l.items.some(o=>{
             if(o.id.startsWith('north-'))return true;
+            if(o.id.startsWith('dt-'))return false;
             if(o.t==='road'){
                 const r=roadKinds[o.k].half;
                 return smoothLine(o.pts).some(p=>reserved(p.x,p.z,r,r));
@@ -750,10 +813,10 @@ const cityPlan=(()=>{
             }
             return reserved(o.x,o.z);
         })||l.plants.some(([,x,z])=>reserved(x,z)))return l;
-        return oldTown(l);
+        return ukraineStreet(oldTown(l));
     }
     function setLayout(l){
-        layout=extendTown(sanitize(l));revision++;
+        layout=streetDetails(extendTown(sanitize(l)));revision++;
         live.roads=[];live.areas=[];live.houses=[];buildings.length=0;
         let x0=Infinity,x1=-Infinity,z0=Infinity,z1=-Infinity;
         const grow=(x,z,m)=>{x0=Math.min(x0,x-m);x1=Math.max(x1,x+m);z0=Math.min(z0,z-m);z1=Math.max(z1,z+m);};
@@ -1342,7 +1405,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 const gate=new THREE.Mesh(new THREE.PlaneGeometry(gw,gh),lambert({map:shutterTexture()}));gate.position.set(x,gh/2+.1,fz+.03);g.add(gate);
                 tm.box(gw+.36,.28,.3,x,gh+.24,fz+.1);tm.box(.18,gh,.3,x-gw/2-.09,gh/2+.1,fz+.1);tm.box(.18,gh,.3,x+gw/2+.09,gh/2+.1,fz+.1);
                 tm.box(gw,.05,.9,x,.03,fz+.45);}
-        }else if(big||!b.awning){
+        }else if((big||!b.awning)&&!b.vitrine){
             frame(doorW,doorH,0,doorH/2+.1,fz+.05);
             for(const s of [-1,1])for(let k=1;k<=Math.floor((w/2-1.6)/2.2);k++){const x=s*(1.2+k*2.1);glassBox(1.2,1.5,x,1.55,fz+.02);frame(1.2,1.5,x,1.55,fz+.05);}
         }else{
@@ -1548,7 +1611,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             if(!gltf)return ok(null);
             gltf.load('city/houses/'+id+'.glb',g=>{
                 g.scene.traverse(o=>{if(o.isMesh){o.userData.sharedGeo=true;for(const m of [].concat(o.material))shared.add(m);o.castShadow=o.receiveShadow=true;}});
-                ok(g.scene);
+                // Дом встаёт в город, когда видеокарта уже собрала его программы
+                // (gpu-warm.js): иначе планшет замирает на секунды при входе в город.
+                Promise.resolve(globalThis.prepareForScreen?.(g.scene)).catch(()=>{}).then(()=>ok(g.scene));
             },undefined,()=>ok(null));
         }));
         return modelLoads.get(id);
@@ -1742,6 +1807,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         },extra:()=>[detailPart(details.terrace)],solid:{hw:.46,hd:.84,rot:true}},
         crossing:{stand:()=>{const m=merger();for(let k=-3;k<=3;k++)m.box(.5,.02,6.1,k*.9,.03,0);return [geoParts(m,mat.paint)];},y:'ground+'},
     };
+    // Ukrainian street furniture and wall details (city-ukraine.js).
+    const ukraine=typeof createCityUkraine==='function'?createCityUkraine(THREE,{root,gltf,shared,mobile,ground,P}):null;
+    if(ukraine)Object.assign(smallKinds,ukraine.streetKinds);
     const modelCache=new Map();
     function loadModel(kind){
         const K=smallKinds[kind];
@@ -1938,6 +2006,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         });
         const lanterns=[];for(const o of items)if(o.t==='building')lanterns.push(...built.get(o.id).lanterns);
         const groups={lamp:[],bench:[],bin:[],planter:[],table:[],crossing:[]};
+        if(ukraine)for(const k of Object.keys(ukraine.streetKinds))groups[k]=[];
         for(const o of items)if(groups[o.t])groups[o.t].push(o);
         for(const kind of Object.keys(groups)){
             const sig=JSON.stringify(groups[kind])+areasSig+roadsSig;
@@ -1946,13 +2015,14 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const lsig=JSON.stringify(lanterns);
         if(smallSig.lantern!==lsig){smallSig.lantern=lsig;buildSmall('lantern',lanterns);}
         boards=items.filter(o=>o.t==='board');
+        ukraine?.apply(items);
         buildPlants(layout.plants||[]);
         // Solid things for collision.js.
         obstacles=[...extraCars];
         for(const o of items){
             if(o.t==="area")obstacles.push(...built.get(o.id).cars);
             const K=smallKinds[o.t];
-            if(K?.solid){const s=K.solid;obstacles.push(s.r?{x:o.x,z:o.z,r:s.r}:{x:o.x,z:o.z,hw:s.hw,hd:s.hd,rot:o.r});}
+            if(K?.solid){const s=K.solid,[ox,oz]=s.dz?P.rot(0,s.dz,o.r||0):[0,0];obstacles.push(s.r?{x:o.x,z:o.z,r:s.r}:{x:o.x+ox,z:o.z+oz,hw:s.hw,hd:s.hd,rot:o.r});}
             else if(o.t==='building'&&built.get(o.id).door?.room)obstacles.push(...built.get(o.id).door.room.plan.obstacles);
             else if(o.t==='building')obstacles.push({x:o.x,z:o.z,hw:o.w/2+.06,hd:o.d/2+.06,rot:o.r,id:o.id});
             else if(o.t==='model'){const M=P.models.get(o.m);if(M.solid)obstacles.push({x:o.x,z:o.z,hw:M.w/2*.92,hd:M.d/2*.92,rot:o.r,id:o.id});}
@@ -2143,7 +2213,8 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         police:['🚓','Дежурный полицейский за стойкой улыбается: «Здравствуй! Если потерялся питомец или нужна помощь — звони 102».'],
         fire:['🚒','Блестящие красные машины, шлемы и рукава на стене. Пожарные всегда наготове. Телефон пожарных — 101.'],
         school:['🎒','Светлые классы и доска с мелом. Скоро здесь можно будет учиться.'],
-        house:['🏠','Подъезд жилого дома. Здесь живут горожане.']};
+        house:['🏠','Подъезд жилого дома. Здесь живут горожане.'],
+        post:['📦','Отделение почты: окошки, весы и полки с посылками. Здесь можно получить и отправить посылку.']};
     let visit=null,goal=null,doorNear=null;
     const ease=t=>t<.5?2*t*t:1-2*(1-t)*(1-t);
     const spotAt=(d,k)=>({x:d.x+d.ox*k,z:d.z+d.oz*k});

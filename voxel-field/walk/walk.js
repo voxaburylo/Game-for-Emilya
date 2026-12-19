@@ -3048,6 +3048,10 @@ ${bedLight('terrainPoint.y')}
     const gpuWarm=createGpuWarm(THREE,renderer,scene,camera,worldOverlay);
     stage.textContent='Готовим картинку…';
     camera.updateMatrixWorld();await hd.warm(graphics.mode);await gpuWarm.now();
+    // Один настоящий кадр за экраном загрузки: планшет доделывает программы и
+    // картинки здесь, а не в первом кадре игры (было замирание 6–9 с).
+    gpuWarm.draw();
+    globalThis.prepareForScreen=o=>prepareObject(renderer,scene,camera,o);
     if(lost)return;
     gpuWarm.start();
     frame(performance.now());statusBox.hidden=true;

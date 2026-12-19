@@ -31,7 +31,7 @@ test('Кашпо поворачиваются с залом, проход от �
     for(const item of venues)for(const r of [0,.7,Math.PI/2,-Math.PI]){
         const room=ctx.cityVenuePlan({...item,r},plan),collision=ctx.createCollision();
         collision.add((x,z,X,Z,out)=>out.push(...room.obstacles));
-        assert.equal(room.pots.length,item.s==='bakery'?0:2);
+        assert.equal(room.pots.length,['bakery','post'].includes(item.s)?0:2);
         for(const pot of room.pots){
             const p=room.point(pot.x,pot.z);
             assert.equal(collision.free(p.x,p.z),false);
