@@ -241,3 +241,31 @@ for(const model of ['elina','mark']){
         grounded();
     });
 }
+
+test('Going down a stair the free foot points its toe down and lands toe first',async()=>{
+    const count=6,depth=.3,rise=.19;
+    const support=(x,z)=>Math.min(count,Math.max(0,1+Math.floor(z/depth)))*rise;
+    const tread=(x,z)=>{
+        const index=Math.floor(z/depth);
+        return index<0||index>=count?null:{index,count,depth,rise,along:z-index*depth,y:support(x,z),dx:0,dz:1};
+    };
+    const a=await load('mark'),foot=a.joints.footl,g=c.createResidentGait(a,{support,tread});
+    a.body.rotation.y=0;
+    const fps=12,flat=new THREE.Quaternion(),q=new THREE.Quaternion();
+    let flatSet=false,lowest=0;
+    for(let i=0;i<fps*(count-1);i++){
+        const z=depth*(count-(i+.5)/fps),cell=tread(0,z);
+        a.body.position.set(0,cell.y,z);
+        g.update(1/30,depth*30/fps);
+        foot.getWorldQuaternion(q);
+        const lift=foot.getWorldPosition(vec()).y-support(0,foot.getWorldPosition(vec()).z);
+        if(!flatSet&&i>fps&&lift<.09){flat.copy(q);flatSet=true;}
+        if(flatSet){
+            // Поворот стопы вокруг поперечной оси относительно плоской опоры.
+            const d=q.clone().multiply(flat.clone().invert());
+            lowest=Math.min(lowest,2*Math.asin(clamp(d.x,-1,1))*Math.sign(d.w||1));
+        }
+    }
+    assert.ok(lowest<-.3,'toe-down '+lowest.toFixed(2));
+});
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));

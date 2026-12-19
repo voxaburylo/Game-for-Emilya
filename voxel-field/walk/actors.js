@@ -1159,9 +1159,18 @@ function createResidentGait(actor,physics){
             const next=ground(x+dx*direction*depth,z+dz*direction*depth)-y;
             const takeoff=direction>0?step(u,0,.22):step(u,.34,.61);
             const landing=direction>0?step(u,.28,.58):step(u,.78,1);
-            leg.pitch=direction>0?.225*Math.sin(Math.PI*u)**2:0;
+            // Вверх носок поднимается над ребром ступени. Вниз человек
+            // отталкивается с носка, ставит ногу носком вперёд и только
+            // потом опускает пятку на проступь.
+            leg.pitch=direction>0?.225*Math.sin(Math.PI*u)**2:-.42*step(u,0,.15)*(1-step(u,.84,1));
             leg.lift=length*.083*Math.sin(Math.PI*u)**2;
             leg.target.y+=clamp(prev,-rise,rise)*(1-takeoff)+clamp(next,-rise,rise)*landing+leg.lift;
+            if(leg.pitch<0){
+                // Поворачиваем стопу вокруг носка, пока она у самой ступени.
+                parent.setFromAxisAngle(axis.set(1,0,0),leg.pitch);
+                const shift=delta.copy(leg.toe).applyQuaternion(parent).sub(leg.toe).applyQuaternion(body.quaternion);
+                leg.target.addScaledVector(shift,step(leg.lift/length,0,.10)-1);
+            }
         }
         leg.stop.copy(leg.target);leg.stopYaw=body.rotation.y;
         leg.foot.quaternion.copy(leg.foot.parent.getWorldQuaternion(parent).invert())
