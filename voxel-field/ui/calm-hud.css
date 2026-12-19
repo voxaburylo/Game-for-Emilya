@@ -1,0 +1,5 @@
+/* Спокойный экран (ui/calm-hud.js). Подключён последним. */
+/* Джойстик на компьютере с мышью не нужен. Прячем прозрачностью, а не display:none:
+   кнопка прыжка (walk.js syncJumpButton) показывается там же, где виден джойстик. */
+html body.calm-mouse #pad{opacity:0!important;pointer-events:none!important}
+html body.calm-catalog #build-camera{visibility:hidden!important}
