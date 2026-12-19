@@ -84,7 +84,10 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
             if(!want||!lib)return;
             try{if(!composer)build();composer.render();}catch{}
         },
-        get active(){return want&&!!lib;},get tooSlow(){return tooSlow;},get pass(){return ao;},get glow(){return glow;},
+        get active(){return want&&!!lib;},
+        // Куда рисуется сцена при мягких тенях. Программы видеокарты для такого кадра
+        // другие (без тональной кривой), их надо готовить заранее отдельно.
+        get target(){return want&&lib&&ao?ao.beautyRenderTarget:null;},get tooSlow(){return tooSlow;},get pass(){return ao;},get glow(){return glow;},
         render(){
             if(tablet&&watch())return renderer.render(scene,camera);
             if(!composer)build();

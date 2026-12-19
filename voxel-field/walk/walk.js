@@ -824,6 +824,8 @@ async function play() {
     world.frontier=createFrontier(world);
     const earth=forestEarth(world,{district:true});globalThis.walkEarth=earth;
     const wages=collectQuarryPay(earth);
+    // Монеты аккаунта хранятся на сервере (wallet.js, supabase/wallet.sql).
+    globalThis.Wallet?.attach(earth);
     const poses=gardenToolPoses((await (await getAsset('models/tool-poses.json')).json())[chosen],chosen,typeof PersonLook!=='undefined'?PersonLook.mine():null);
     if(window.location.hash==='#map')return mapWalk(world,earth,poses);
     const mobile=mobileGraphics();
@@ -897,6 +899,8 @@ async function play() {
     sun.shadow.mapSize.set(2048,2048);
     // «Ультра» на ПК: мягкие тени в углах и под мебелью (hd-render.js, библиотека N8AO).
     const hd=createHdRender(THREE,renderer,scene,camera,{mobile,sun});
+    // Новые вещи готовятся и для кадра с мягкими тенями («Ультра»), см. gpu-warm.js.
+    if(typeof prepareObject==='function')prepareObject.targets=()=>hd.active&&hd.target?[hd.target]:[];
     const shadowReach=28;
     Object.assign(sun.shadow.camera,{left:-shadowReach,right:shadowReach,top:shadowReach,bottom:-shadowReach,near:1,far:170});
     sun.shadow.camera.updateProjectionMatrix();

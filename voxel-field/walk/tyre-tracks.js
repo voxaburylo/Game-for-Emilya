@@ -384,10 +384,11 @@ function tyreSpray(THREE,scene,ground){
     clods.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     clods.name='tyre-spray';clods.visible=false;clods.frustumCulled=false;
     clods.receiveShadow=true;clods.userData.skipSunCast=true;scene.add(clods);
-    const model=new THREE.Object3D(),colour=new THREE.Color();
+    const model=new THREE.Object3D(),colour=new THREE.Color(),dirtTint=[.113,.056,.023];
     let next=0,seed=12489,awake=false;
     const rand=()=>((seed=Math.imul(seed,1664525)+1013904223>>>0)/4294967296);
-    function emit(x,y,z,yaw,side,speed,mud){
+    // tint — цвет комьев (песок светлее грязи); без него — тёмная земля.
+    function emit(x,y,z,yaw,side,speed,mud,tint=null){
         const force=Math.min(1,Math.abs(speed)/4)*Math.sqrt(mud);
         const s=Math.sin(yaw),c=Math.cos(yaw);
         const count=eco?1:1+Math.floor(2.5*force);
@@ -401,7 +402,7 @@ function tyreSpray(THREE,scene,ground){
             d.vy=.58+force*(1.06+rand()*2.15);
             d.spin=(rand()-.5)*31;
             d.size=.01+(.022+.033*force)*rand()**2;
-            d.tone=.46+.95*rand();d.landed=false;
+            d.tone=.46+.95*rand();d.landed=false;d.tint=tint;
             d.life=1.3+rand()*2;
         }
         awake=true;
@@ -423,7 +424,8 @@ function tyreSpray(THREE,scene,ground){
             model.rotation.set(d.landed?0:d.spin*d.age,d.spin,d.landed?0:d.spin*d.age*.7);
             model.scale.set(size*1.32,size*(d.landed?.42:.86),size);
             model.updateMatrix();clods.setMatrixAt(count,model.matrix);
-            clods.setColorAt(count++,colour.setRGB(.113*d.tone,.056*d.tone,.023*d.tone));
+            const t=d.tint||dirtTint;
+            clods.setColorAt(count++,colour.setRGB(t[0]*d.tone,t[1]*d.tone,t[2]*d.tone));
         }
         clods.count=count;awake=clods.visible=count>0;
         if(count)clods.instanceMatrix.needsUpdate=clods.instanceColor.needsUpdate=true;

@@ -463,6 +463,13 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             occupied(item,o)));
     }
     const standing=o=>['free','wallBack'].includes(kindOf(o.id));
+    // Furniture with a flat top that small things may stand on.
+    const surfaceTypes=['Столы','Хранение','Техника'];
+    function surface(o){
+        if(!standing(o)||stairIds.includes(o.id)||railingIds.includes(o.id)||!o.size)return false;
+        const it=catalog.find(c=>c.id===o.id);
+        return !!it&&surfaceTypes.includes(typeOf(it));
+    }
     function occupied(a,b){
         if(a===b||!b.size||!standing(b)&&!stepMaterials[b.id])return false;
         if(!overlaps(footprint(a),footprint(b)))return false;
@@ -632,14 +639,23 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             const slab=earth.foundationAt(item.x,item.z);item.y=(slab?.deck??floor)+(slab?.ceiling??wallHeight)-size.y-.02;
         }
         if(kind==='tabletop'){
-            let top=floor;
-            for(const o of placed){if(o===item||!o.obj.visible||kindOf(o.id)!=='free'&&kindOf(o.id)!=='wallBack')continue;
+            // 19.12.2026 «мебель ставится в другую мебель»: a TV or a lamp stands only on a
+            // table, a cupboard or a stove, never on a bed or a sofa (it used to hang on the
+            // bed posts) and never inside one. Two small things do not share one spot.
+            let top=floor,under=null;
+            for(const o of placed){if(o===item||!o.obj.visible||!surface(o))continue;
                 const f=footprint(o),dx=item.x-o.x,dz=item.z-o.z;
-                if(Math.abs(dx*f.c-dz*f.s)<f.w&&Math.abs(dx*f.s+dz*f.c)<f.d)top=Math.max(top,o.y+o.size.y);}
-            item.y=top;item.valid=clearsWalls(item);return;
+                if(Math.abs(dx*f.c-dz*f.s)<f.w&&Math.abs(dx*f.s+dz*f.c)<f.d&&o.y+o.size.y>top){top=o.y+o.size.y;under=o;}}
+            item.y=top;
+            const me=footprint(item);
+            item.valid=clearsWalls(item)&&!placed.some(o=>o!==item&&o!==under&&o.size&&o.obj?.visible!==false&&
+                (standing(o)||kindOf(o.id)==='tabletop')&&o.y<item.y+item.size.y&&o.y+o.size.y>item.y+.01&&overlaps(me,footprint(o)));
+            return;
         }
+        // two ceiling lamps do not hang inside each other
+        const lampClash=kind==='ceiling'&&placed.some(o=>o!==item&&o.size&&kindOf(o.id)==='ceiling'&&overlaps(footprint(item),footprint(o)));
         if(stairIds.includes(item.id))fitIndoor(item);
-        item.valid=clearsWalls(item)&&!placed.some(o=>occupied(item,o));
+        item.valid=!lampClash&&clearsWalls(item)&&!placed.some(o=>occupied(item,o));
     }
     function pose(item){
         if(stairIds.includes(item.id))fitIndoor(item);

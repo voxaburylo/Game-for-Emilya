@@ -180,6 +180,10 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
         c.drift=beta;
         // Сцепление: мягкая земля, песок, трясина держат хуже.
         let mud=0,touching=0;
+        // Городская машина с одним ведущим мостом круче ~35° не лезет: колёса буксуют,
+        // она сползает. Полный привод (внедорожники, тюнинг привода) держит дальше.
+        const tilt=Math.acos(Math.min(1,chassis.quaternion.vmult(tmp.set(0,1,0)).y));
+        const steep=carSpec(c).awd||t.drive>=1?1:1-.45*Math.min(1,Math.max(0,tilt-.55)/.2);
         for(const [i,w] of vehicle.wheelInfos.entries()){
             const p=w.raycastResult.hitPointWorld,s=w.isInContact?soft(p.x,p.z):0;
             // В трясине колесо проседает в грязь (кузов ниже), грязь держит колёса.
@@ -189,7 +193,7 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
             // Лёгкий занос: в резком повороте на скорости задние колёса держат слабее.
             // Как только машину повело сильнее ~15°, сцепление возвращается (не крутит волчком).
             const loose=w.isFrontWheel?1:1-.65*Math.min(1,Math.abs(c.steer)/.3)*Math.min(1,Math.max(0,Math.abs(v)-5)/6)*Math.max(0,1-beta/.26);
-            w.frictionSlip=.68*t.grip*(1-t.soft*s)*loose;
+            w.frictionSlip=.85*t.grip*(1-t.soft*s)*loose*steep;
             if(w.isFrontWheel)vehicle.setSteeringValue(-c.steer,i);
         }
         c.brake=gas*v<-.3;
@@ -200,7 +204,7 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
         // Первая передача тянет сильно (до 0,6 g), дальше мощность ограничена.
         // c.boost: мотор после тюнинга (до ×1,5) или сломанная машина (меньше 1), garage.js.
         const boost=c.boost||1;
-        const power=mass*48*boost,pull=mass*(3+2.2*Math.max(0,1-Math.abs(v)/4))*(carSpec(c).pull||1)*t.pull*Math.min(1.25,boost),top=gas>0?14*boost:6;
+        const power=mass*48*boost,pull=mass*(4.2+3*Math.max(0,1-Math.abs(v)/6))*(carSpec(c).pull||1)*t.pull*Math.min(1.25,boost),top=gas>0?14*boost:6;
         let engine=0;
         if(gas&&!c.brake){
             engine=Math.min(pull,power/Math.max(1,Math.abs(v)));
@@ -213,7 +217,7 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
         // Открытый дифференциал: колесо в воздухе или буксующее забирает тягу себе — машина почти стоит.
         // Блокировка (t.drive 2): тяга делится только между колёсами, которые держат землю.
         const grip=drive.filter(i=>vehicle.wheelInfos[i].isInContact);
-        const share=t.drive>=2?(grip.length?drive.length/grip.length:1):grip.length<drive.length?.4:1;
+        const share=t.drive>=2?(grip.length?drive.length/grip.length:1):grip.length<drive.length?.65:1;
         for(let i=0;i<vehicle.wheelInfos.length;i++){
             const w=vehicle.wheelInfos[i],on=drive.includes(i)&&(t.drive<2||grip.includes(i)||!grip.length);
             vehicle.applyEngineForce(on?-engine/drive.length*share:0,i);
@@ -222,7 +226,9 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
         // Вязкая грязь тормозит машину целиком (как будто тянет назад за колёса).
         if(touching&&flat>.05){
             const k=Math.min(1.4,mud/touching)*mass*7*Math.min(1,flat/1.5)/flat;
-            chassis.applyForce(new C.Vec3(-vel.x*k,0,-vel.z*k));   // точка — от центра машины (по умолчанию центр), не мировая
+            // Сила действует один подшаг мира (1/60 с), а кадр может быть длиннее — умножаем на число подшагов.
+            const sub=Math.max(1,Math.min(6,Math.round(dt*60)));
+            chassis.applyForce(new C.Vec3(-vel.x*k*sub,0,-vel.z*k*sub));   // точка — от центра машины (по умолчанию центр), не мировая
         }
         c.mud=touching?mud/touching:0;
         // Забор на скорости ломается (как у трактора): доски разлетаются, машина теряет ход.
@@ -308,6 +314,10 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
             const x=p.x+Math.sin(a)*r,z=p.z+Math.cos(a)*r;
             if(up&&ground(x,z)<here+.3)continue;
             if(!spotOk(x,z,yaw,room))continue;
+            // Не перепрыгивать через реку или брод: по пути к месту не должно быть воды.
+            let wet=false;
+            for(let k=1;k<r*2&&!wet;k++){const u=k/(r*2);if(!ok(p.x+(x-p.x)*u,p.z+(z-p.z)*u))wet=true;}
+            if(wet&&ok(p.x,p.z))continue;
             place(x,z,yaw);car.rescued=(car.rescued||0)+1;return true;
         }
         place(p.x,p.z,yaw);   // места нет — хотя бы поставить на колёса

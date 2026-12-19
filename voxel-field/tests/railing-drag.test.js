@@ -10,6 +10,11 @@ const el=()=>({dataset:{},style:{},children:[],append(...nodes){this.children.pu
     querySelectorAll(){return [];},querySelector(key){return this[key]??=el();},addEventListener(){},removeEventListener(){},after(){},remove(){this.removed=true;},
     offsetWidth:100,offsetHeight:100,getBoundingClientRect:()=>({width:100,height:100})});
 const storage='riverside.walk.furniture.v1';
+const sizes={GothicBed_01:[1,1.5,1.4],Television_01:[.6,.46,.47],CoffeeTable_01:[1.1,.52,.6],Chandelier_01:[.75,.8,.8]};
+class BoxLoader{async loadAsync(url){
+    const id=url.split('/')[1],[w,h,d]=sizes[id]||[.5,.5,.5];
+    return {scene:new THREE.Mesh(new THREE.BoxGeometry(w,h,d).translate(0,h/2,0),new THREE.MeshBasicMaterial())};
+}}
 function setup(items=[],ground=()=>8){
     const records=new Map([[storage,JSON.stringify(items)]]);
     const ctx=vm.createContext({
@@ -27,7 +32,7 @@ function setup(items=[],ground=()=>8){
     // a 2×2 floor at deck 9 with one wall on its north edge (z=-.5) over x=0
     for(const [x,z] of [[0,0],[1,0],[0,1],[1,1]])earth.landscape.set(x+','+z,{x,z,type:'foundation',deck:9});
     earth.walls.set('x:0,0',{x:0,z:0,axis:'x',material:'white-brick',deck:9});
-    const three={...THREE,GLTFLoader:class{},TextureLoader:class{load(){return new THREE.Texture();}}};
+    const three={...THREE,GLTFLoader:BoxLoader,TextureLoader:class{load(){return new THREE.Texture();}}};
     const floor=(x,z)=>earth.foundationAt(x,z)?.deck??ground(x,z);
     const f=ctx.createFurniture(three,new THREE.Scene(),{menu:el(),earth,cottage:{},floorAt:floor,message(){},closeCatalog(){}});
     const press=k=>ctx.document.body.children.find(o=>o.id==='furn-bar').onclick({target:{closest:()=>({dataset:{f:k}})}});
@@ -249,4 +254,22 @@ test('Отмена сноса стены не прячет купленные п
     assert.equal(earth.family.coins,coins);assert.equal(earth.walls.size,0);
     f.select(g);press('remove');
     assert.equal(earth.replayBuild().count,1);assert.equal(earth.walls.size,1);
+});
+
+test('Телевизор не встаёт на кровать и в неё, но встаёт на стол; люстры не висят одна в другой',async()=>{
+    const {ctx,f}=setup([{id:'GothicBed_01',x:0,z:0,y:9,rot:0,paid:true},{id:'CoffeeTable_01',x:1,z:1,y:9,rot:0,paid:true},
+        {id:'Chandelier_01',x:1,z:0,y:10.8,rot:0,paid:true}]);
+    await f.ready;
+    const tv=await ghostOf(ctx,f,'Television_01');
+    f.tap(down(0,0),{x:0,y:8,z:0});
+    assert.equal(tv.valid,false,'на кровати');
+    f.tap(down(1,1),{x:1,y:8,z:1});
+    assert.equal(tv.valid,true,'на столе');
+    assert.ok(Math.abs(tv.y-9.52)<.01);
+    ctx.furnitureShop.close();
+    const lamp=await ghostOf(ctx,f,'Chandelier_01');
+    f.tap(down(1,0),{x:1,y:8,z:0});
+    assert.equal(lamp.valid,false,'люстра в люстре');
+    f.tap(down(0,1),{x:0,y:8,z:1});
+    assert.equal(lamp.valid,true);
 });
