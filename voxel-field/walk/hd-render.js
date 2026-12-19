@@ -72,7 +72,7 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
             lastFrame=0;warm=0;windowTime=windowFrames=slowWindows=0;
             if(want)load();
             // Тени от солнца вдвое подробнее (края мебели и листвы не «лесенкой»).
-            const side=want&&!tablet?4096:2048;
+            const side=Math.round((want&&!tablet?4096:2048)*(sun?.userData?.shadowScale||1));
             if(sun&&sun.shadow.mapSize.x!==side){sun.shadow.mapSize.set(side,side);sun.shadow.map?.dispose();sun.shadow.map=null;}
         },
         // Перед первым кадром, за экраном загрузки: собрать программы видеокарты

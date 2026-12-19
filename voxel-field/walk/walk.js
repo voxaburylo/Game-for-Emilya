@@ -896,17 +896,23 @@ async function play() {
     const sun = new THREE.DirectionalLight(0xffe5af,1.85);
     sun.position.set(-40,70,22); scene.add(sun); scene.add(sun.target);
     sun.castShadow=renderer.shadowMap.enabled;
-    sun.shadow.mapSize.set(2048,2048);
+    // Карта тени шире на 4 м в каждую сторону (переезжает рывками по 4 м, см. followSun)
+    // и во столько же раз подробнее: тень лежит не ближе прежних 28 м, клеточки те же.
+    sun.userData.shadowScale=32/28;
+    sun.shadow.mapSize.setScalar(Math.round(2048*sun.userData.shadowScale));
     // «Ультра» на ПК: мягкие тени в углах и под мебелью (hd-render.js, библиотека N8AO).
     if(typeof emptyInstances!=='undefined')emptyInstances?.watch(scene);
     const hd=createHdRender(THREE,renderer,scene,camera,{mobile,sun});
     // Новые вещи готовятся и для кадра с мягкими тенями («Ультра»), см. gpu-warm.js.
     if(typeof prepareObject==='function')prepareObject.targets=()=>hd.active&&hd.target?[hd.target]:[];
-    const shadowReach=28;
+    const shadowReach=32;
     Object.assign(sun.shadow.camera,{left:-shadowReach,right:shadowReach,top:shadowReach,bottom:-shadowReach,near:1,far:170});
     sun.shadow.camera.updateProjectionMatrix();
     sun.shadow.bias=-.0006; sun.shadow.normalBias=.04; sun.shadow.radius=5;sun.shadow.blurSamples=12;
-    let shadowsReady=false;const sunDir=new THREE.Vector3();
+    let shadowsReady=false,shadowsMoved=false;const sunDir=new THREE.Vector3();
+    // Неподвижные тени — один раз, живые (житель, звери, машины) — каждый кадр.
+    const sunCache=typeof createSunShadowCache==='function'?createSunShadowCache(THREE,renderer,scene,sun):null;
+    globalThis.sunShadowCache=sunCache;
     function castShadows(){
         scene.traverse(o=>{
             if(!o.isMesh||o===land||o.userData.skipSunCast)return;
@@ -919,6 +925,12 @@ async function play() {
     function followSun(p){
         if(!sun.castShadow)return;
         if(!shadowsReady)castShadows();
+        // Карта тени переезжает за жителем рывками по 4 м, а не каждые 10 см:
+        // между переездами неподвижные тени не перерисовываются (sun-shadow-cache.js).
+        // Карта на 32 м в стороны, поэтому тень всё равно лежит минимум на 28 м вокруг, как раньше.
+        const t=sun.target.position;
+        if(shadowsMoved&&Math.hypot(p.x-t.x,p.z-t.z)<4&&Math.abs(p.y-t.y)<2)return;
+        shadowsMoved=true;
         const step=2*shadowReach/sun.shadow.mapSize.x*4;
         const x=Math.round(p.x/step)*step,z=Math.round(p.z/step)*step,y=p.y;
         sunDir.copy(sun.userData.dir||(sun.userData.dir=sun.position.clone().normalize()));
@@ -3100,6 +3112,7 @@ ${bedLight('terrainPoint.y')}
             try{
                 landscape.begin(camera);
                 hd.set(graphics.mode);
+                sunCache?.frame();
                 if(hd.active)hd.render();else renderer.render(scene,camera);
             }finally{landscape.end();}
         }
