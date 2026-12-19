@@ -271,8 +271,9 @@ function walkingCamera(prefs){
     return {update,pause,hold,heading:yaw=>basis??yaw};
 }
 
-// В карьере между камерой и водителем бывает высокий край, даже когда сама
-// камера над землёй. Поднимаем её по дуге, сохраняя азимут и расстояние.
+// Гора, холм или край карьера между камерой и жителем (даже когда сама камера
+// над землёй): поднимаем её по дуге, сохраняя азимут и расстояние, как «пружинная
+// рука» камеры в обычных играх. Вверх сразу, чтобы не смотреть сквозь землю.
 function quarryCamera(ground){
     let slope=0;
     return (eye,focus,aimY,dt,active)=>{
@@ -1393,8 +1394,9 @@ ${paint.bedShader}
                 // Light both sides of each leaf alike without duplicating every triangle.
                 if(leafCards)shader.fragmentShader=shader.fragmentShader.replace(
                     '#include <normal_fragment_begin>','#include <normal_fragment_begin>\nnormal*=faceDirection;');
+                let cut='#include <alphatest_fragment>';
                 if(isTree){
-                    const cut=mesh.material.alphaToCoverage?`
+                    cut=mesh.material.alphaToCoverage?`
                         float edge=clamp(.5*fwidth(diffuseColor.a),.04,.28);
                         float coverage=smoothstep(alphaTest-edge,alphaTest+edge,diffuseColor.a);
                         if(coverage<=0.)discard;
@@ -1403,20 +1405,31 @@ ${paint.bedShader}
                     // for MSAA without enabling blending or sorting the trees.
                     if(mesh.material.alphaToCoverage)shader.fragmentShader=shader.fragmentShader.replace(
                         '#include <opaque_fragment>','#include <opaque_fragment>\ngl_FragColor.a=coverage;');
-                    // Project the foreground onto a plane through the resident. Fixed
-                    // screen-space dithering leaves depth testing and sun shadows intact.
+                }
+                if(isTree||type==='wild_bush'){
+                    // Как в обычных играх: дерево или куст между камерой и жителем
+                    // целиком становится полупрозрачным (растр), а не с дыркой
+                    // в кроне. Решение по стволу-отрезку, один раз на вершину.
+                    const box=model.boundingBox,crown=.38*Math.max(box.max.x-box.min.x,box.max.z-box.min.z);
                     shader.uniforms.sightTarget=sightTarget;
-                    shader.fragmentShader='uniform vec3 sightTarget;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`
+                    shader.vertexShader='uniform vec3 sightTarget;varying float treeFade;\n'+shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
+                        {
+                            vec3 low=(modelViewMatrix*instanceMatrix*vec4(0.,${(box.min.y+(isTree?.6:.1)).toFixed(3)},0.,1.)).xyz;
+                            vec3 high=(modelViewMatrix*instanceMatrix*vec4(0.,${(box.max.y-(isTree?.4:.05)).toFixed(3)},0.,1.)).xyz;
+                            float depth=-.5*(low.z+high.z),behind=sightTarget.z-depth;
+                            vec2 a=low.xy/max(.3,-low.z),b=high.xy/max(.3,-high.z),s=-sightTarget.xy/max(.3,sightTarget.z);
+                            vec2 ab=b-a;
+                            float t=clamp(dot(s-a,ab)/max(1e-5,dot(ab,ab)),0.,1.);
+                            float miss=length(s-a-ab*t)*max(.3,depth);
+                            float reach=${crown.toFixed(3)}*length(instanceMatrix[0].xyz)+${isTree?'.45':'.3'};
+                            treeFade=(1.-smoothstep(.7*reach,1.25*reach,miss))*smoothstep(.4,1.6,behind);
+                            treeFade=max(treeFade,1.-smoothstep(1.2,3.,depth));
+                        }`);
+                    shader.fragmentShader='varying float treeFade;\n'+shader.fragmentShader.replace('#include <alphatest_fragment>',`
                         ${cut}
-                        float ahead=sightTarget.z-vViewPosition.z;
-                        if(ahead>.08){
-                            float ratio=sightTarget.z/max(.1,vViewPosition.z);
-                            vec2 delta=vViewPosition.xy*ratio-sightTarget.xy;
-                            delta.y*=.72;
-                            float width=1.+.18*smoothstep(1.,4.,ratio);
-                            float clearView=(1.-smoothstep(.87,1.81,length(delta)/width))*smoothstep(.08,.65,ahead);
+                        if(treeFade>.01){
                             float noise=fract(52.982*fract(dot(gl_FragCoord.xy,vec2(.06711056,.00583715))));
-                            if(noise<clearView)discard;
+                            if(noise<treeFade*.74)discard;
                         }
                     `);
                 }
@@ -2975,8 +2988,9 @@ ${bedLight('terrainPoint.y')}
         // Удар трактора о препятствие: камера коротко вздрагивает.
         if(tractor.driving&&tractor.shake>.05){const k=tractor.shake*.12;camera.position.x+=Math.sin(elapsed*53)*k;camera.position.y+=Math.sin(elapsed*61)*k;}
         const ahead=fishReach*viewBlend;
-        clearBank(camera.position,armFocus,focusHeight+1.4,dt,
-            !freeCam&&!cast&&viewBlend<.001&&earth.hasQuarry&&field.home(fc.x,fc.z)&&earth.gradeOffset(fc.x,fc.z)<-1);
+        // Гора или карьер между камерой и жителем: камера поднимается по дуге так,
+        // чтобы был виден весь житель (до пояса и ниже), а не только макушка.
+        clearBank(camera.position,armFocus,focusHeight+.6,dt,!freeCam&&!cast&&viewBlend<.001&&!closeView);
         camera.lookAt(armFocus.x+Math.sin(fishHeading)*ahead,focusHeight+(freeCam?.6:1.4)-viewBlend*.48,armFocus.z+Math.cos(fishHeading)*ahead);
         autos.view();
         camera.updateMatrixWorld();
