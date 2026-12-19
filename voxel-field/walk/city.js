@@ -1087,9 +1087,26 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 sampledDiffuseColor.rgb=mix(sampledDiffuseColor.rgb,second,smoothstep(.3,.7,n)*.6);
                 float wear=aNoise(vMapUv*.35+7.)*.65+aNoise(vMapUv*1.1+3.)*.35;
                 sampledDiffuseColor.rgb*=.84+.3*smoothstep(.25,.75,wear);
-                diffuseColor*=sampledDiffuseColor;`);
+                diffuseColor*=sampledDiffuseColor;`)
+            // Мокрый асфальт после дождя (weather.js, wxWet): темнее, в лужах отражается небо.
+            // Одно чтение неба на пиксель и только пока асфальт мокрый — телефону не тяжело.
+            .replace('#include <opaque_fragment>',`
+                if(wxWet>.01){
+                    float puddle=smoothstep(.42,.62,aNoise(vMapUv*.21+11.)*.75+aNoise(vMapUv*.9)*.25);
+                    float wet=wxWet*(.55+.45*puddle);
+                    vec3 viewDir=normalize(vViewPosition);
+                    float fres=pow(1.-clamp(dot(viewDir,normal),0.,1.),4.);
+                    vec3 ray=inverseTransformDirection(reflect(-viewDir,normal),viewMatrix);
+                    vec3 sky=textureCube(wxSky,vec3(-ray.x,abs(ray.y),ray.z)).rgb*wxDay;
+                    outgoingLight*=1.-.42*wet;
+                    outgoingLight=mix(outgoingLight,sky,wet*(.06+.55*fres)*(.35+.65*puddle));
+                }
+                #include <opaque_fragment>`)
+            .replace('#include <common>','#include <common>\nuniform float wxWet,wxDay;uniform samplerCube wxSky;');
+            const U=globalThis.WorldWeather?.uniforms;
+            sh.uniforms.wxWet=U?.wxWet||{value:0};sh.uniforms.wxDay=U?.wxDay||{value:1};sh.uniforms.wxSky={value:sky};
         };
-        m.customProgramCacheKey=()=>'asphalt-no-tiling';
+        m.customProgramCacheKey=()=>'asphalt-no-tiling-wet';
         return m;
     }
     // Old town walls: darker and dirtier near the ground (splashes, damp), streaks of rain

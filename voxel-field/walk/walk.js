@@ -980,6 +980,10 @@ async function play() {
     const overlay=createPlotSelection(),light=createGardenLight(THREE,scene,world,ground,sun,{exclude:(x,z,type)=>type.startsWith('forest_')&&earth.felled.has(x+','+z)});
     const skyLight=createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile});
     const contactShade=createContactShade(THREE,scene,renderer,{earth,sun,mobile});
+    // День, ночь, дождь и снег (weather.js). Свет берёт за основу то, что настроили выше.
+    const weather=typeof WorldWeather!=='undefined'?WorldWeather.create(THREE,{scene,renderer,camera,sun,probe:skyLight.probe,mobile,ground,
+        lamps:()=>typeof cityPlan==='undefined'||!cityPlan.layout?[]:cityPlan.layout.items.filter(o=>o.t==='lamp')}):null;
+    globalThis.walkWeather=weather;   // для проверки
     const bedPixels=new Uint8Array(width*depth*4);
     const bedMap=new THREE.DataTexture(bedPixels,width,depth);bedMap.needsUpdate=true;
     const soilArt=await texture('models/soil-turn.webp');
@@ -1106,7 +1110,7 @@ ${paint.bedShader}
     };
     light.applyTerrain(land.material);
     const shade=land.material.onBeforeCompile;
-    land.material.onBeforeCompile=function(shader,...args){shade.call(this,shader,...args);overlay.applyShader(shader);
+    land.material.onBeforeCompile=function(shader,...args){shade.call(this,shader,...args);overlay.applyShader(shader);globalThis.WorldWeather?.patchGround(shader);
         shader.fragmentShader=shader.fragmentShader.replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n'+paint.normalShader+bedLight('landY'));};
     scene.add(land);
     const waterNormals={value:null};
@@ -1200,6 +1204,7 @@ ${paint.bedShader}
     const waterPlane=new THREE.Plane(new THREE.Vector3(0,1,0),-riverLevel),waterHit=new THREE.Vector3();
     water.material.onBeforeCompile=shader=>{
         shader.uniforms.forestTime=breeze;
+        shader.uniforms.wxDay=globalThis.WorldWeather?.uniforms.wxDay||{value:1};   // ночью нет солнечных бликов
         shader.uniforms.disturbances={value:disturbances};
         // Evaluate ripples per vertex. Their slopes bend the surface normals even
         // when the only moving object in frame is a single bobber.
@@ -1235,7 +1240,7 @@ ${paint.bedShader}
         shader.uniforms.sunView=sunView;
         fieldWind.shaderAir(shader);shader.vertexShader='varying float surfaceWind;\n'+shader.vertexShader;
         shader.uniforms.waterNormals=waterNormals;
-        shader.fragmentShader='uniform vec4 gardenBounds;varying float waterColumn,surfaceWind;uniform vec3 sunView;uniform float forestTime;uniform sampler2D waterNormals;varying vec2 riverXZ;\n'+riverRippleShader+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
+        shader.fragmentShader='uniform float wxDay;uniform vec4 gardenBounds;varying float waterColumn,surfaceWind;uniform vec3 sunView;uniform float forestTime;uniform sampler2D waterNormals;varying vec2 riverXZ;\n'+riverRippleShader+shader.fragmentShader.replace('#include <normal_fragment_maps>',`
             #include <normal_fragment_maps>
             // Мелкая рябь: три слоя карты нормалей плывут в разные стороны, поэтому нет полос.
             float gust=clamp(surfaceWind,0.,1.);
@@ -1270,7 +1275,7 @@ ${paint.bedShader}
             exponent=2600./(1.+2600.*fwidth(sunCos));
             #endif
             float sunGlint=pow(sunCos,exponent)*(exponent/2600.);
-            outgoingLight+=vec3(1.,.93,.8)*(sunGlint*.9+pow(sunCos,130.)*.04);
+            outgoingLight+=vec3(1.,.93,.8)*(sunGlint*.9+pow(sunCos,130.)*.04)*wxDay;
             // Signed water depth interpolates across the dry part of a shore triangle.
             // A narrow, broken line follows the swell instead of tinting a full grid cell.
             float waterDepth=max(0.,waterColumn);
@@ -1395,9 +1400,13 @@ ${paint.bedShader}
                             'mix(vec3(.54,.82,1.11),vec3(.91,1.04,.92),seed)':
                             'mix(vec3(.64,.92,.93),vec3(1.34,1.10,.64),seed)'};
                         ${lighting}`);
-                shader.fragmentShader=varyings+shader.fragmentShader
+                // Свечение листвы на просвет есть только днём (weather.js: wxDay ночью мал).
+                shader.uniforms.wxDay=globalThis.WorldWeather?.uniforms.wxDay||{value:1};
+                shader.uniforms.wxSnow=globalThis.WorldWeather?.uniforms.wxSnow||{value:0};   // иней/снег на верху кроны
+                shader.fragmentShader=varyings+'uniform float wxDay,wxSnow;\n'+shader.fragmentShader
                     .replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=leafTint;')
-                    .replace('#include <opaque_fragment>','outgoingLight+=diffuseColor.rgb*vec3(.20,.24,.08)*leafLight;\n#include <opaque_fragment>');
+                    .replace('#include <emissivemap_fragment>','diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.85,.9),wxSnow*.45*smoothstep(.2,.8,dot(normal,viewMatrix[1].xyz)));\n#include <emissivemap_fragment>')
+                    .replace('#include <opaque_fragment>','outgoingLight+=diffuseColor.rgb*vec3(.20,.24,.08)*leafLight*wxDay;\n#include <opaque_fragment>');
                 // Light both sides of each leaf alike without duplicating every triangle.
                 if(leafCards)shader.fragmentShader=shader.fragmentShader.replace(
                     '#include <normal_fragment_begin>','#include <normal_fragment_begin>\nnormal*=faceDirection;');
@@ -1551,6 +1560,7 @@ ${bedLight('terrainPoint.y')}
         `);
     };
     light.applyTerrain(outsideMaterial);
+    {const own=outsideMaterial.onBeforeCompile;outsideMaterial.onBeforeCompile=function(shader,...args){own.call(this,shader,...args);globalThis.WorldWeather?.patchGround(shader);};}
     const wilderness=frontierScene(field,scene,mobile,templates,await texture('map-sprites.png'),outsideMaterial,earth,treeMeshes,treeSlots,water.material,landscape);
     // Real grass blades around the resident, out in the wild (not on paths, roads, water or rock).
     // On the home plot the blades grow on the painted lawn only: not on beds, paths,
@@ -2028,7 +2038,7 @@ ${bedLight('terrainPoint.y')}
     // Игрушки с настоящей физикой у дома: мяч, ящики, ведро, шина (toys.js, cannon-es).
     const toys=typeof createToys==='function'?createToys(THREE,scene,{ground,collision,home:()=>homestead.spawn()}):null;
     globalThis.walkToys=toys;
-    const rutHeal={clock:0,count:0};
+    const rutHeal={clock:17,count:0};
     // Трясина у реки: видимая мокрая грязь (bog.js).
     const bog=typeof createBog==='function'?createBog(THREE,scene,{ground,texture,skip:(x,z)=>!!earth.dirtRoad?.(x,z)||!!earth.foundationAt?.(x,z)}):null;
     // Переодевание в шкафу: игра открывает редактор, а после «Готово» житель возвращается на то же место.
@@ -2474,7 +2484,7 @@ ${bedLight('terrainPoint.y')}
             if(q&&q.kind!==4&&!earth.felled.has(q.x+','+q.z))trees+=Math.max(0,1-Math.hypot(q.x-p.x,q.z-p.z)/10);
         }
         return {camera,trees:Math.min(1,trees*.62),wind:Math.hypot(wind.x,wind.z),
-            rain:town.rainVisible,minute:town.minute,treating:!!clinic.treatment&&city.venue?.s==='hospital',
+            rain:weather?weather.raining:town.rainVisible,minute:town.minute,treating:!!clinic.treatment&&city.venue?.s==='hospital',
             room:city.venue?.s||(currentLevel?.home?.size&&!garden.building?'home':null),
             car:autos.sound};
     },()=>autos.sound);
@@ -2690,10 +2700,10 @@ ${bedLight('terrainPoint.y')}
         farm.debris?.update(dt,pusher);   // обломки забора: физика и толчки трактором
         toys?.update(dt,resident.position,pusher,tractor.driving||autos.active);
         bog?.update(tractor.driving?tractor.box:resident.position);
-        // Следы колёс затягиваются: раз в 20 с дно колеи поднимается на 2 мм (earth.healRuts),
-        // мелкий след исчезает за 2–4 мин, глубокая колея — за полчаса, старые отпечатки удаляются из памяти.
+        // Следы колёс затягиваются по игровым часам (earth.healRuts): колея — за одни игровые сутки,
+        // ямы и кучи от техники — за трое. Раз в 20 с, и сразу после входа (время шло и без игрока).
         rutHeal.clock+=dt;
-        if(rutHeal.clock>=20){rutHeal.clock=0;if(earth.healRuts?.(.002)&&++rutHeal.count%3===0)earth.save();}
+        if(rutHeal.clock>=20){rutHeal.clock=0;if(earth.healRuts?.(weather?weather.total:NaN)&&++rutHeal.count%3===0)earth.save();}
         armView+=((tractor.rear.active?1:0)-armView)*(-Math.expm1(-dt*6));
         if(tractor.driving){const s=tractor.seat(person.height);p.x=s.x;p.z=s.z;resident.rotation.y=s.yaw+Math.PI*(tractor.machine==='jcb'?1-armView:1);}
         perf?.part(1);
@@ -3058,7 +3068,7 @@ ${bedLight('terrainPoint.y')}
         fishing.positionReward((1+rewardPoint.x)*hostSize.w/2,(1-rewardPoint.y)*hostSize.h/2,now/1000);
         if(rewardPoint.z<1)globalThis.Mood?.place((1+rewardPoint.x)*hostSize.w/2,(1-rewardPoint.y)*hostSize.h/2);else globalThis.Mood?.place(NaN,NaN);
         updateBuiltGrid();
-        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p);contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Пока рыбалка загружается, мир остаётся в кадре с прежней чёткостью.
         const coverState=worldOverlay();
         const worldPaused=coverState==='covered';

@@ -90,7 +90,8 @@ function createTownLife(THREE,{scene,city,collision,player,playerHeight,mobile,s
     }
     function shower(dt,wet){
         const p=player.position;
-        const show=wet&&!city.busy&&p.x>3&&p.x<98&&p.z>-66&&p.z<82&&!cityPlan.liveAt(p.x,p.z,0)?.house;
+        // Дождь и снег теперь везде рисует weather.js; эти капли — только если его нет.
+        const show=wet&&typeof WorldWeather==='undefined'&&!city.busy&&p.x>3&&p.x<98&&p.z>-66&&p.z<82&&!cityPlan.liveAt(p.x,p.z,0)?.house;
         if(!show){if(rain)rain.visible=false;return;}
         if(!rain){
             const pos=new THREE.BufferAttribute(new Float32Array(6*(mobile?350:610)),3);

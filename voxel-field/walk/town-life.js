@@ -175,6 +175,8 @@ const TownLife=(()=>{
         return {path,stops,facing};
     }
     function raining(total){
+        // Погода общая для всего мира (weather.js): зонтики у горожан, когда там идёт дождь.
+        if(typeof WorldWeather!=='undefined')return WorldWeather.raining(total);
         const minute=total%day,shift=(Math.floor(total/day)*43)%145;
         return minute>=482+shift&&minute<527+shift||minute>=915+shift&&minute<959+shift;
     }

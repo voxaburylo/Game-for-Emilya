@@ -418,6 +418,11 @@ function forestEarth(world,{district=false,job=null}={}){
     const blockedEdge='Спочатку перестав сходи або поручні.';
     const blockedFloor='Спочатку прибери меблі, сходи або поручні з цієї ділянки.';
     const rutDepth=new Map(),rutPending=new Map(),rutShear=new Map();let rutDirty=false,lastRutChange=null;
+    // Время в игровых минутах (TownLife): колея затягивается за 1 игровые сутки, ямы и кучи
+    // от техники — за 3. born — когда клетку тронули в последний раз, at — когда её уже «затянули» до.
+    // Клетки без born получают его при первом healRuts (так и старые сохранения начинают зарастать).
+    const RUT_SPAN=1440,PIT_SPAN=3*1440;
+    const rutBorn=new Map(),pitRest=new Map(),pitBorn=new Map();
     const wild=world.frontier?.ruts;
     const permits=new Set(),permitPrice=50;
     let plots=null,ownPlots=null,namespace='';
@@ -478,7 +483,7 @@ function forestEarth(world,{district=false,job=null}={}){
             if((localStorage.getItem(storage)??null)!==lastSave){
                 globalThis.location?.reload();return false;
             }
-            const state={family,projects:[...projects.values()],shift:job?.state,permits:[...permits],excavation:wild?.packDigs?.(),piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],walls:[...walls.values()],beds:[...beds.values()],grades:Array.from(graded,k=>[k,grades[k]]),scraped:[...scraped],bare:Array.from(graded,k=>disturb[k]>.004?[k,+Math.min(49,disturb[k]).toFixed(3)]:null).filter(Boolean),ruts:[...rutDepth],wildRuts:wild?.pack(),loose:Array.from(graded,k=>loose[k]>0?[k,loose[k]]:null).filter(Boolean),bulk:[...bulk].filter(([k])=>loose[k]>0),settling:[...active],cells:Array.from(changed,k=>[k,delta[k]]),grid:[left,top,cols],pending};
+            const state={family,projects:[...projects.values()],shift:job?.state,permits:[...permits],excavation:wild?.packDigs?.(),piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],walls:[...walls.values()],beds:[...beds.values()],grades:Array.from(graded,k=>[k,grades[k]]),scraped:[...scraped],bare:Array.from(graded,k=>disturb[k]>.004?[k,+Math.min(49,disturb[k]).toFixed(3)]:null).filter(Boolean),ruts:[...rutDepth],rutBorn:[...rutBorn].map(([k,b])=>[k,+b[0].toFixed(1),+b[1].toFixed(1)]),pits:[...pitRest].map(([k,v])=>{const b=pitBorn.get(k);return b?[k,v,+b[0].toFixed(1),+b[1].toFixed(1)]:[k,v];}),wildRuts:wild?.pack(),loose:Array.from(graded,k=>loose[k]>0?[k,loose[k]]:null).filter(Boolean),bulk:[...bulk].filter(([k])=>loose[k]>0),settling:[...active],cells:Array.from(changed,k=>[k,delta[k]]),grid:[left,top,cols],pending};
             const tyres=tyreHistory?.pack();
             let next=JSON.stringify(tyres?.length?{...state,tyres}:state);
             try{localStorage.setItem(storage,next);}
@@ -852,7 +857,8 @@ function forestEarth(world,{district=false,job=null}={}){
     function shift(k,d){
         if(!bladeEdits)bladeEdits=new Map();
         if(!bladeEdits.has(k))bladeEdits.set(k,grades[k]);
-        grades[k]=Math.fround(grades[k]+d);graded.add(k);rutDepth.delete(k);rutPending.delete(k);rutShear.delete(k);
+        if(!job){if(!pitRest.has(k))pitRest.set(k,grades[k]+(rutDepth.get(k)||0));pitBorn.delete(k);}
+        grades[k]=Math.fround(grades[k]+d);graded.add(k);rutDepth.delete(k);rutPending.delete(k);rutShear.delete(k);rutBorn.delete(k);
         expose(k,d);
         wake(k);
     }
@@ -1361,7 +1367,7 @@ function forestEarth(world,{district=false,job=null}={}){
                     }
                 }
             }
-            yieldBank(k,t);
+            yieldBank(k,t);rutBorn.delete(k);
             grades[k]=Math.fround(grades[k]-t);graded.add(k);
             if(loose[k]>0){
                 loose[k]=Math.max(0,loose[k]-t*1.5);
@@ -1405,23 +1411,65 @@ function forestEarth(world,{district=false,job=null}={}){
         const beach=sandMargin(x,z,surface);
         return beach<0?Math.min(1,-beach*.8):0;
     }
-    // Следы затягиваются (17.12.2026): каждый вызов поднимает дно колеи на step метров,
-    // и в долине, и за её краем. Совсем заросшие следы протектора удаляются из памяти,
-    // чтобы сохранение и рисование не росли бесконечно. Вызывает walk.js раз в 20 с.
-    function healRuts(step){
+    // Следы затягиваются (17.12.2026), а с 19.12 — по игровым часам (TownLife):
+    // колея мелеет равномерно и пропадает за одни игровые сутки, ямы и кучи от техники
+    // зарастают за трое суток (земля возвращается к высоте до техники, трава отрастает).
+    // Время идёт и без игрока, поэтому после долгого перерыва всё уже заросло.
+    // Вызывает walk.js раз в 20 с: now — игровые минуты. Совсем заросшие следы протектора
+    // удаляются из памяти, чтобы сохранение и рисование не росли бесконечно.
+    function fade(born,k,now,span){
+        let b=born.get(k);
+        if(!b){born.set(k,[now,now]);return 1;}
+        const left=b[0]+span-now,was=b[0]+span-b[1];
+        b[1]=now;
+        return left<=0||was<=0?0:Math.min(1,left/was);
+    }
+    function healRuts(now){
+        if(!Number.isFinite(now))return false;
         let changed=false;
+        const keys=[];
         if(rutDepth.size){
-            const keys=[];
             for(const [k,d] of rutDepth){
                 if(rutPending.has(k))continue;
-                const h=Math.min(d,step);
-                grades[k]=Math.fround(grades[k]+h);graded.add(k);
-                if(d-h<=.0005){rutDepth.delete(k);rutShear.delete(k);}else rutDepth.set(k,d-h);
+                const r=fade(rutBorn,k,now,RUT_SPAN);
+                if(r>=1)continue;
+                const next=r>0?d*r:0;
+                grades[k]=Math.fround(grades[k]+(d-next));graded.add(k);
+                if(next<=.0005){
+                    grades[k]=Math.fround(grades[k]+next);
+                    rutDepth.delete(k);rutShear.delete(k);rutBorn.delete(k);
+                }else rutDepth.set(k,next);
                 keys.push(k);
             }
-            if(keys.length){lastRutChange=rememberGround(keys);terrainRevision++;revision++;changed=true;}
+            for(const k of rutBorn.keys())if(!rutDepth.has(k))rutBorn.delete(k);
         }
-        if(wild?.heal?.(step))changed=true;
+        if(!job&&pitRest.size){
+            const bare=new Set();
+            for(const [k,rest] of pitRest){
+                if(active.has(k)||rutPending.has(k))continue;
+                const r=fade(pitBorn,k,now,PIT_SPAN);
+                if(r>=1)continue;
+                // Колею на яме считаем отдельно: её затягивает код выше.
+                const rut=rutDepth.get(k)||0,gap=grades[k]+rut-rest;
+                grades[k]=Math.fround(rest-rut+gap*r);
+                loose[k]*=r;disturb[k]*=r;
+                if(r<=0){
+                    grades[k]=Math.fround(rest-rut);loose[k]=0;disturb[k]=0;bulk.delete(k);
+                    pitRest.delete(k);pitBorn.delete(k);
+                    if(!grades[k]&&!rut)graded.delete(k);
+                }
+                if(disturb[k]<=BARE.grass&&loose[k]<=BARE.loose){const p=coords(k);bare.add(Math.round(p.x)+','+Math.round(p.z));}
+                keys.push(k);
+            }
+            // Трава возвращается на метр земли, только когда заросли все клетки вокруг него.
+            for(const c of bare){
+                const [x,z]=c.split(',').map(Number);let still=false;
+                for(const [k] of brush(x,z,.75))if(disturb[k]>BARE.grass||loose[k]>BARE.loose){still=true;break;}
+                if(!still)scraped.delete(c);
+            }
+        }
+        if(keys.length){lastRutChange=rememberGround(keys);terrainRevision++;revision++;changed=true;}
+        if(wild?.heal?.(now,RUT_SPAN,PIT_SPAN))changed=true;
         if(changed&&tyreHistory)
             for(const [id,e] of tyreHistory.stamps)if(!rutAt(e.a.x,e.a.z)&&!rutAt(e.b.x,e.b.z))tyreHistory.stamps.delete(id);
         return changed;
@@ -2213,6 +2261,17 @@ function forestEarth(world,{district=false,job=null}={}){
             const k=remap(pair[0]),d=pair[1];
             if(graded.has(k)&&Number.isFinite(d)&&d>0&&d<=.220001)rutDepth.set(k,Math.min(d,.22));
         }
+        const born=(target,list,ok)=>{for(const r of Array.isArray(list)?list:[]){
+            if(!Array.isArray(r))continue;const k=remap(r[0]);
+            if(ok(k)&&Number.isFinite(r[1])&&Number.isFinite(r[2])&&r[2]>=r[1])target.set(k,[r[1],r[2]]);
+        }};
+        born(rutBorn,data?.rutBorn,k=>rutDepth.has(k));
+        for(const r of Array.isArray(data?.pits)?data.pits:[]){
+            if(!Array.isArray(r))continue;const k=remap(r[0]);
+            if(!graded.has(k)||!Number.isFinite(r[1])||Math.abs(r[1])>50)continue;
+            pitRest.set(k,r[1]);
+            if(Number.isFinite(r[2])&&Number.isFinite(r[3])&&r[3]>=r[2])pitBorn.set(k,[r[2],r[3]]);
+        }
         wild?.restore(data?.wildRuts,data?.excavation);
         if(Array.isArray(data?.permits))for(const key of data.permits)if(typeof key==='string')permits.add(key);
         tyreHistory?.restore(data?.tyres);
@@ -2231,6 +2290,8 @@ function forestEarth(world,{district=false,job=null}={}){
             for(const k of graded){const p=coords(k);if(old.has(Math.round(p.x)+','+Math.round(p.z)))disturb[k]=Math.abs(grades[k])+loose[k];}
         }
         for(const k of graded)if(grades[k]<-.75&&disturb[k]>BARE.paint){hasQuarry=true;break;}
+        // Сохранения до 19.12: ямы и кучи техники без записи «как было» зарастают к исходной земле.
+        if(!job&&!Array.isArray(data?.pits))for(const k of graded)if(disturb[k]>BARE.paint||loose[k]>0)pitRest.set(k,0);
         for(const saved of Array.isArray(data?.settling)?data.settling:[]){
             const k=remap(saved);
             if(Number.isInteger(k)&&k>=0&&k<grades.length)active.add(k);
