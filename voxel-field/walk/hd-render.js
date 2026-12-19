@@ -7,17 +7,22 @@
 // числом выборок. Если кадры становятся долгими, тени выключаются сами до конца
 // игры, а картинка остаётся чёткой. На телефонах не включается и не скачивается.
 function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
-    let lib=null,loading=null,composer=null,ao=null,out=null,want=false,last=null;
+    let lib=null,loading=null,composer=null,ao=null,glow=null,out=null,want=false,last=null;
     const tablet=mobile&&typeof screen!=='undefined'&&Math.min(screen.width,screen.height)>=600;
     // Сторож кадров для планшета: 3 с прогрева, потом 3 окна подряд по 1 с медленнее 30 кадров/с.
     let tooSlow=false,lastFrame=0,warm=0,windowTime=0,windowFrames=0,slowWindows=0;
     const size=new THREE.Vector2();let w=0,h=0;
     function load(){
         if(lib||loading)return loading;
-        loading=new Promise((resolve,reject)=>{
-            const s=document.createElement('script');s.src='vendor/hd-post.min.js?v=1';
-            s.onload=()=>{lib=globalThis.HDPost;resolve(lib);};s.onerror=reject;document.head.append(s);
-        }).catch(()=>{want=false;});
+        const script=src=>new Promise((resolve,reject)=>{
+            const s=document.createElement('script');s.src=src;
+            s.onload=resolve;s.onerror=reject;document.head.append(s);
+        });
+        // На компьютере ещё лёгкое свечение ярких мест (UnrealBloomPass из three.js r160, MIT).
+        // Если файл свечения не скачался, мягкие тени всё равно работают.
+        const bloom=tablet?null:script('vendor/hd-bloom.min.js?v=1').catch(()=>{});
+        loading=script('vendor/hd-post.min.js?v=1').then(()=>bloom).then(()=>{lib=globalThis.HDPost;return lib;})
+            .catch(()=>{want=false;});
         return loading;
     }
     function build(){
@@ -31,6 +36,10 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
         if(tablet)Object.assign(ao.configuration,{halfRes:true,depthAwareUpsampling:true,aoSamples:8,denoiseSamples:4,denoiseRadius:8,intensity:3.5});
         ao.beautyRenderTarget.samples=tablet?0:4;   // сглаживание краёв, как без эффекта
         composer.addPass(ao);
+        // Свечение: только то, что ярче белого (облака у солнца, освещённые белые стены),
+        // чуть-чуть, как в объективе камеры. Картинка не становится мутной.
+        const Bloom=globalThis.HDBloom?.UnrealBloomPass;
+        if(Bloom&&!tablet){glow=new Bloom(new THREE.Vector2(w,h),.22,.55,.92);composer.addPass(glow);}
         out=new lib.OutputPass();
         // Игра пользуется своей тональной кривой (sky-light.js: CustomToneMapping).
         out.material.fragmentShader=out.material.fragmentShader.replace(/#endif(\s*\/\/ color space)/,
@@ -73,7 +82,7 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
             if(!want||!lib)return;
             try{if(!composer)build();composer.render();}catch{}
         },
-        get active(){return want&&!!lib;},get tooSlow(){return tooSlow;},get pass(){return ao;},
+        get active(){return want&&!!lib;},get tooSlow(){return tooSlow;},get pass(){return ao;},get glow(){return glow;},
         render(){
             if(tablet&&watch())return renderer.render(scene,camera);
             if(!composer)build();

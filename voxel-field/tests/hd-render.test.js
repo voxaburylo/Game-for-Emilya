@@ -35,7 +35,7 @@ test('компьютер: «Ультра» качает библиотеку и 
     assert.deepEqual(added,[]);
     assert.equal(sun.shadow.mapSize.x,2048);
     hd.set('ultra');
-    assert.deepEqual(added,['vendor/hd-post.min.js?v=1']);
+    assert.deepEqual(added,['vendor/hd-bloom.min.js?v=1','vendor/hd-post.min.js?v=1']);
     assert.equal(sun.shadow.mapSize.x,4096);
     hd.set('high');
     assert.equal(hd.active,false);
