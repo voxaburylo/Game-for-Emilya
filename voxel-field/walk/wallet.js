@@ -1,0 +1,90 @@
+'use strict';
+
+// Монеты аккаунта на сервере (supabase/wallet.sql).
+// Игра по-прежнему меняет earth.family.coins у себя, как раньше, а этот модуль раз в ~15 с
+// отправляет на сервер РАЗНИЦУ «было → стало» и получает обратно баланс сервера.
+//  - Новый телефон или очищенный браузер: при входе монеты приходят с сервера.
+//  - Два устройства одного аккаунта не затирают друг друга: каждое шлёт свою разницу.
+//  - Монеты, заработанные без связи, запоминаются (riverside.wallet) и уходят при следующей связи.
+//  - Покупка в чужой лавке списывается прямо на сервере и сама приезжает сюда.
+// Без аккаунта (гость, ?online=0) ничего не меняется: монеты только на устройстве.
+function createWallet({rpc,store=globalThis.localStorage,every=15000,timers=globalThis}={}){
+    const STATE='riverside.wallet.v1',CLAIM='riverside.wallet.claimed';
+    let earth=null,uid=null,base=null,busy=false,timer=null,cut=0;
+    const read=key=>{try{return store.getItem(key);}catch{return null;}};
+    const write=(key,value)=>{try{store.setItem(key,value);}catch{}};
+    function remember(){write(STATE,JSON.stringify({uid,base}));}
+    function setCoins(n){
+        n=Math.max(0,Math.round(n));
+        if(earth.family.coins!==n){earth.family.coins=n;earth.touch?.();}
+    }
+    async function call(name,args){
+        const res=await rpc(name,args);
+        if(res?.error)throw res.error;
+        return res?.data;
+    }
+    async function attach(e,id){
+        if(!e||!id||earth)return false;
+        earth=e;uid=id;
+        let saved=null;try{saved=JSON.parse(read(STATE));}catch{}
+        const claimed=read(CLAIM);
+        const claim=!claimed||claimed===uid;
+        for(let attempt=0;;attempt++){
+            const sent=earth.family.coins;
+            try{
+                const res=await call('wallet_open',{p_device:sent,p_claim:claim});
+                if(!Number.isSafeInteger(res?.coins))throw new Error('wallet');
+                if(claim)write(CLAIM,uid);
+                const during=earth.family.coins-sent;
+                // То, что накопилось на этом устройстве с прошлой связи (тот же аккаунт), не теряем.
+                const offline=!res.created&&saved?.uid===uid&&Number.isSafeInteger(saved.base)?sent-saved.base:0;
+                base=res.coins;
+                setCoins(res.coins+offline+during);
+                remember();
+                break;
+            }catch{
+                if(attempt>=5){earth=null;uid=null;return false;}
+                await new Promise(r=>timers.setTimeout(r,2000*(attempt+1)));
+            }
+        }
+        timer=timers.setInterval?.(()=>sync(),every);
+        return true;
+    }
+    async function sync(){
+        if(busy||base===null||!earth)return false;
+        busy=true;
+        const sent=earth.family.coins;
+        try{
+            const res=await call('wallet_sync',{p_base:base,p_coins:sent});
+            if(!Number.isSafeInteger(res?.coins))return false;
+            const during=earth.family.coins-sent;
+            base=res.coins;
+            if(res.cut>0)cut+=res.cut;
+            setCoins(res.coins+during);
+            remember();
+            return true;
+        }catch{return false;}
+        finally{busy=false;}
+    }
+    function stop(){if(timer!=null)timers.clearInterval?.(timer);timer=null;}
+    return {attach,sync,stop,get base(){return base;},get cut(){return cut;},get ready(){return base!==null;}};
+}
+
+if(typeof window!=='undefined'){
+    // walk.js зовёт Wallet.attach(earth) после создания земли.
+    const Wallet={
+        inner:null,
+        attach(earth){
+            const acc=typeof Account!=='undefined'?Account:null;
+            if(!acc?.client||!acc.signedIn||this.inner)return;
+            this.inner=createWallet({rpc:(name,args)=>acc.client.rpc(name,args)});
+            this.inner.attach(earth,acc.id);
+            const flush=()=>this.inner?.sync();
+            addEventListener('pagehide',flush);
+            document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flush();});
+        },
+        sync(){return this.inner?.sync();}
+    };
+    window.Wallet=Wallet;
+}
+if(typeof module!=='undefined')module.exports={createWallet};

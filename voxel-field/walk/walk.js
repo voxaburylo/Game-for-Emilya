@@ -824,6 +824,8 @@ async function play() {
     world.frontier=createFrontier(world);
     const earth=forestEarth(world,{district:true});globalThis.walkEarth=earth;
     const wages=collectQuarryPay(earth);
+    // Монеты аккаунта хранятся на сервере (wallet.js, supabase/wallet.sql).
+    globalThis.Wallet?.attach(earth);
     const poses=gardenToolPoses((await (await getAsset('models/tool-poses.json')).json())[chosen],chosen,typeof PersonLook!=='undefined'?PersonLook.mine():null);
     if(window.location.hash==='#map')return mapWalk(world,earth,poses);
     const mobile=mobileGraphics();
