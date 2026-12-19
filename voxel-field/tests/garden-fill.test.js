@@ -4,6 +4,8 @@ const assert=require('node:assert/strict');
 const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const {load,WALK}=require('../tools/harness');
 const {ctx,world}=load();
+// Здесь проверяется засыпка, а не лимит грядок (economy-balance.test.js): места хватает.
+ctx.GameBalance={beds:{start:1000,perLot:0}};
 for(const f of ['turned-soil.js','earth.js'])
     vm.runInContext(fs.readFileSync(path.join(WALK,f),'utf8'),ctx,{filename:f});
 const storage='riverside.walk.earth.v1';

@@ -76,7 +76,7 @@ test('Предыдущий полив не перехватывает новую
 
 test('Созревшую по пути грядку пропускают, соседнюю поливают один раз',()=>{
     const g=garden(),[,b,c]=g.beds;
-    b.planted-=21000;
+    b.planted-=56000;
     g.acts.water([b,c]);g.tick(2200);
     g.arrive();g.tick(25);
     assert.equal(g.pours,0);
@@ -87,7 +87,7 @@ test('Созревшую по пути грядку пропускают, сос
 
 test('Полив пропускает спелую, уже политую и засыпанную грядки',()=>{
     const g=garden(),[a,b,c]=g.beds;
-    a.planted-=25000;
+    a.planted-=60000;
     assert.ok(g.earth.water(b.x,b.z));
     assert.ok(g.earth.fillBeds([c]));
     g.acts.water(g.beds);g.tick(25);
@@ -107,7 +107,7 @@ test('Если сохранение не удалось, полив не объ�
 
 test('Созревание во время полива не даёт ложного сообщения об ускорении роста',()=>{
     const g=garden(),[a]=g.beds;
-    a.planted-=22000;
+    a.planted-=57000;
     g.acts.water([a]);g.tick(3500);
     assert.equal(g.earth.growth(a),1);
     assert.doesNotMatch(g.messages.join(' '),/Огород полит|быстрее/);
@@ -144,7 +144,7 @@ test('На трёх грядках расходуется по одному по
     for(const bed of g.beds){
         const saved=reloaded.bedAt(bed.x,bed.z);
         assert.equal(saved.watered,bed.watered);
-        assert.equal(saved.planted,start-6250);
+        assert.equal(saved.planted,start-15000);
     }
 });
 

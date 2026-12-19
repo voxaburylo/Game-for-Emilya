@@ -690,7 +690,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         if(!ghost?.obj)return;
         ghost.obj.visible=!hiddenByLevel(ghost);
         if(!ghost.obj.visible)ghost.valid=false;
-        pose(ghost);btn('place').disabled=!ghost.valid||(!ghost.from&&priceOf(ghost.id)>earth.family.coins);
+        pose(ghost);btn('place').disabled=!ghost.valid||(!ghost.from&&(earth.buildShort?earth.buildShort(priceOf(ghost.id))>0:priceOf(ghost.id)>earth.family.coins));
         if(stepMaterials[ghost.id]||stairIds.includes(ghost.id)){
             const note=ghost.valid?ghost.treads+' × '+Math.round(ghost.rise*100/ghost.treads)+' см · '+ghost.run.toFixed(2)+' м':(ghost.reason||'Звільни прохід до сходів');
             nameEl.textContent=note+(ghost.from?'':' · ₵ '+priceOf(ghost.id));
@@ -709,9 +709,9 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         const info=catalog.find(c=>c.id===id)||{name:id};
         const item={id,rot:from?.rot??0,userRot:from?.rot??0,manual:from?.manual,flip:from?.flip,x:from?.x??0,z:from?.z??0,y:0,from};
         if(copy)Object.assign(item,{rot:copy.rot,userRot:copy.rot,manual:copy.manual,flip:copy.flip});
-        const price=from?0:priceOf(id),short=price-earth.family.coins;
+        const price=from?0:priceOf(id),short=earth.buildShort?earth.buildShort(price):price-earth.family.coins;
         ghost=item;showBar('ghost',info.name+(price?' · ₵ '+price:''));btn('place').disabled=true;
-        if(short>0)message('Не хватает ₵ '+short+'. Заработай на огороде или рыбалке.');
+        if(short>0)message((earth.buildReason?earth.buildReason(price):'Не хватает ₵ '+short+'.')+' Заработай на огороде или рыбалке.');
         else if(stepMaterials[id])message('Коснись земли у края дома: ступеньки встанут к фундаменту.');
         else if(railingIds.includes(id))message('Торкнися краю підлоги, щоб поставити поручні.');
         else if(curtainColors[id])message('Коснись стены изнутри, лучше там, где окно.');
@@ -738,6 +738,10 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     function restore(item){placed.push(item);root.add(item.obj);if(item.wall)openWall(item);}
     function openWall(item){for(const k of item.wall)wallOpenings.set(k,furnitureOpenings[item.id]);cottage.refreshWalls?.();}
     function closeWall(item){if(!item.wall)return;for(const k of item.wall)wallOpenings.delete(k);cottage.refreshWalls?.();}
+    // Мебель в чужом доме не трогаем: поставить, переставить и убрать можно только на своём участке
+    // (homestead.js / land.js). В гостях можно сидеть, спать и пользоваться вещами (object-acts.js).
+    const mineAt=item=>!globalThis.landOwns||globalThis.landOwns(Math.round(item.x),Math.round(item.z));
+    const foreign='🔒 Это чужой дом. Здесь можно гостить, но вещи переставляет хозяин.';
     function place(){
         if(!ghost?.obj)return;
         if(stepMaterials[ghost.id]){
@@ -745,12 +749,13 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
             refreshGhost();
         }
         if(!ghost.valid||hiddenByLevel(ghost))return;
+        if(!mineAt(ghost)){message(foreign);return;}
         if(!ghost.wall&&kindOf(ghost.id)!=='steps'&&!clearsWalls(ghost)){
             ghost.valid=false;refreshGhost();message('Здесь стена. Выбери другое место.');return;
         }
         if(!ghost.from){
             const price=priceOf(ghost.id);
-            if(!earth.pay(price)){message(earth.family.coins<price?'Не хватает ₵ '+(price-earth.family.coins)+'.':'Покупка не сохранилась.');return;}
+            if(!(earth.payBuild||earth.pay)(price)){message(earth.buildShort?.(price)||earth.family.coins<price?(earth.buildReason?.(price)||'Не хватает ₵ '+(price-earth.family.coins)+'.'):'Покупка не сохранилась.');return;}
             ghost.paid=true;
         }else{ghost.paid=ghost.from.paid;releaseSteps(ghost.from);}
         holePreview([]);
@@ -848,9 +853,10 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         const {item,was}=dragging;dragging=null;grid.visible=false;
         if(item===ghost)return;
         holePreview([]);markPlaced(null);
-        if(!item.valid||hiddenByLevel(item)){
+        if(!item.valid||hiddenByLevel(item)||!mineAt(item)){
+            const away=item.valid&&!hiddenByLevel(item);
             Object.assign(item,was);pose(item);
-            message('Сюда не помещается. Предмет вернулся на место.');
+            message(away?foreign:'Сюда не помещается. Предмет вернулся на место.');
         }else message('');
         if(item.wall)openWall(item);
         save();
@@ -873,6 +879,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         if(hit&&(!groundHit||hit.distance<=ray.ray.origin.distanceTo(groundHit)+.05)){
             let o=hit.object;while(o.parent&&o.parent!==root)o=o.parent;
             const item=placed.find(p=>p.obj===o);
+            if(item&&!mineAt(item)){if(editing)message(foreign);return false;}
             if(item){selected=item;editing=true;shelf.hidden=true;showBar('selected',catalog.find(c=>c.id===item.id)?.name||item.id);return true;}
         }
         if(editing&&selected){selected=null;showBar('none','Выбери предмет');btn('rotate').hidden=true;return true;}
@@ -1101,7 +1108,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     function pick(ray,groundHit){
         return hitTest(ray,groundHit?ray.ray.origin.distanceTo(groundHit)+.05:Infinity)?.item||null;
     }
-    function select(item){if(!placed.includes(item)||!item.obj.visible)return;selected=item;editing=true;shelf.hidden=true;showBar('selected',catalog.find(c=>c.id===item.id)?.name||item.id);}
+    function select(item){if(!placed.includes(item)||!item.obj.visible)return;if(!mineAt(item)){message(foreign);return;}selected=item;editing=true;shelf.hidden=true;showBar('selected',catalog.find(c=>c.id===item.id)?.name||item.id);}
     const nameOf=id=>catalog.find(c=>c.id===id)?.name||'';
     // Ступеньки у дома: по ним поднимаются (physics.js считает высоту каждой ступени).
     // Опора обеих ног запрашивается много раз в одном кадре. При добавлении

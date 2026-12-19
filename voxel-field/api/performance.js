@@ -2,16 +2,22 @@
 const base=['v','event','script','line','fps','p95','slow','count','touch','cores','gap','mode','calls','triangles','textures','geometry','pixels'];
 // v43: сколько программ видеокарты всего, сколько собралось и сколько картинок добавилось за худший кадр.
 const extra=['programs','built','loaded'];
+// v44: секунды с начала игры, мелкие рывки 34–99 мс, долгие задачи вне кадра и их мс,
+// и список рывков ≥50 мс: [секунда игры, мс, часть кадра 0–9, новых программ, новых картинок].
+const extra44=['up','jank','lt','ltms'];
+const hitch=h=>Array.isArray(h)&&h.length===5&&h.every(number)&&h[2]<=9;
 const number=n=>Number.isSafeInteger(n)&&n>=0&&n<=99999999;
 module.exports=function performanceReport(req,res){
     res.setHeader('Cache-Control','no-store');
     if(req.method!=='POST')return res.status(405).end();
     if(req.headers.origin!=='https://'+req.headers.host)return res.status(403).end();
-    if(req.headers['content-type']!=='application/json'||Number(req.headers['content-length'])>1024)return res.status(400).end();
+    if(req.headers['content-type']!=='application/json'||Number(req.headers['content-length'])>2048)return res.status(400).end();
     const s=req.body;
-    const fields=s&&s.v===43?base.concat(extra):base;
-    if(!s||Object.keys(s).length!==fields.length+2||!fields.every(k=>number(s[k]))||
-        ![42,43].includes(s.v)||s.mode>7||s.event>4||s.script>13||s.touch>1||![0,2,4,8,16].includes(s.cores)||
+    const v44=s&&s.v===44;
+    const fields=s&&s.v===43?base.concat(extra):v44?base.concat(extra,extra44):base;
+    if(!s||Object.keys(s).length!==fields.length+(v44?3:2)||
+        v44&&!(Array.isArray(s.hitches)&&s.hitches.length<=24&&s.hitches.every(hitch))||!fields.every(k=>number(s[k]))||
+        ![42,43,44].includes(s.v)||s.mode>7||s.event>4||s.script>13||s.touch>1||![0,2,4,8,16].includes(s.cores)||
         !(s.mode>=5?s.quality==='fixed':['eco','auto','high','ultra'].includes(s.quality))||!Array.isArray(s.ms)||s.ms.length!==10||
         !s.ms.every(number)||s.slow>s.count||s.p95>500)return res.status(400).end();
     const phase=['simulation','vehicle','city','animation','terrain','grass','camera','people','render','wait'][s.ms.indexOf(Math.max(...s.ms))];

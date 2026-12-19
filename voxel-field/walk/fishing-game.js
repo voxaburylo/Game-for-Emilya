@@ -218,6 +218,7 @@ const FishingGame=(()=>{
                 <svg class="fg-ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" class="fg-ring-bg"/><circle cx="50" cy="50" r="45" class="fg-ring-val"/></svg>
                 <span class="fg-ic"></span>
             </button>
+            <div class="fg-step" hidden><i class="fg-pic"></i><em></em></div>
             <div class="fg-tip" hidden><span class="fg-finger"></span><em>Нажми на воду</em></div>
             <div class="fg-flash" hidden></div>
             <section class="fg-card" hidden></section>
@@ -402,9 +403,24 @@ const FishingGame=(()=>{
                 float.userData.top.multiplyScalar(scale);
                 float.userData.bottom.multiplyScalar(scale);
             }
+            float.userData.base={scale:float.scale.x,top:float.userData.top.clone(),bottom:float.userData.bottom.clone()};
+            styleFloat();
             scene.add(float);float.visible=false;
             lure=lu;lure.traverse(o=>o.layers?.enable(UNDER));scene.add(lure);lure.visible=false;
         });
+        // Вид поплавка из магазина: размер и цвет антенны.
+        function styleFloat(){
+            if(!float?.userData.base)return;
+            const f=FishingTackle.current().float,b=float.userData.base;
+            float.scale.setScalar(b.scale*f.size);
+            float.userData.top.copy(b.top).multiplyScalar(f.size);float.userData.bottom.copy(b.bottom).multiplyScalar(f.size);
+            // Цветной колпачок на антенне — по нему видно, какой поплавок стоит.
+            let cap=float.getObjectByName('float-cap');
+            if(!cap){const k=1/b.scale;
+                cap=new THREE.Mesh(new THREE.CylinderGeometry(.0045*k,.0045*k,.028*k,10),new THREE.MeshStandardMaterial({roughness:.35}));
+                cap.name='float-cap';cap.position.copy(b.top).multiplyScalar(k);cap.position.y-=.012*k;cap.castShadow=true;float.add(cap);}
+            cap.material.color.setHex(f.tint);cap.material.emissive.setHex(f.tint).multiplyScalar(.35);
+        }
         const lineGeo=new THREE.BufferGeometry().setFromPoints(Array.from({length:40},()=>new THREE.Vector3()));
         const line=new THREE.Line(lineGeo,new THREE.LineBasicMaterial({color:0xeef6f2,transparent:true,opacity:.85}));line.frustumCulled=false;scene.add(line);
         const underGeo=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(),new THREE.Vector3()]);
@@ -446,13 +462,17 @@ const FishingGame=(()=>{
             bite:null,fish:null,tension:0,slack:0,reeling:false,reelTurns:0,lastClick:0,rodAim:new THREE.Vector3(0,0,-1),rodRaise:.0,
             lureDepth:0,shake:0,caught:null,splashes:[]};
         const tipW=new THREE.Vector3(),tmp=new THREE.Vector3(),tmp2=new THREE.Vector3();
-        const ui={action:$('.fg-action'),ic:$('.fg-ic'),ring:$('.fg-ring-val'),meter:$('.fg-meter'),dist:$('.fg-dist'),tip:$('.fg-tip'),flash:$('.fg-flash'),card:$('.fg-card'),shop:$('.fg-shop-panel'),today:$('.fg-bucket'),bucketPanel:$('.fg-bucket-panel'),alert:$('.fg-alert'),coach:$('.fg-coach'),flybait:$('.fg-flybait')};
+        const ui={action:$('.fg-action'),ic:$('.fg-ic'),ring:$('.fg-ring-val'),meter:$('.fg-meter'),dist:$('.fg-dist'),tip:$('.fg-tip'),flash:$('.fg-flash'),card:$('.fg-card'),shop:$('.fg-shop-panel'),today:$('.fg-bucket'),bucketPanel:$('.fg-bucket-panel'),alert:$('.fg-alert'),coach:$('.fg-coach'),step:$('.fg-step'),flybait:$('.fg-flybait')};
         const RING=2*Math.PI*45;ui.ring.style.strokeDasharray=RING;
         function setAction(kind){
             ui.action.hidden=!kind;ui.action.dataset.kind=kind||'';
             if(kind==='hook'){ui.ic.innerHTML=icons.hook;ui.action.setAttribute('aria-label','Подсечка');}
             if(kind==='reel'){ui.ic.innerHTML=icons.reel;ui.action.setAttribute('aria-label','Подматывать');}
         }
+        // Короткая надпись над кнопками (сама прячется).
+        function say(t,pic='again'){const st=ui.step;st.dataset.say='1';st.querySelector('.fg-pic').dataset.pic=pic;st.className='fg-step';st.querySelector('em').textContent=t;st.hidden=false;clearTimeout(say.t);say.t=setTimeout(()=>{delete st.dataset.say;},2600);}
+        // «−1» у кнопки наживки — видно, что червяк потрачен.
+        function baitPop(t){const b=$('.fg-bait');const el=document.createElement('span');el.className='fg-pop';el.textContent=t;b.appendChild(el);setTimeout(()=>el.remove(),1200);}
         function flash(icon,cls=''){
             ui.flash.innerHTML=icons[icon]||icon;ui.flash.className='fg-flash '+cls;ui.flash.hidden=false;
             clearTimeout(flash.t);flash.t=setTimeout(()=>ui.flash.hidden=true,1300);
@@ -490,15 +510,15 @@ const FishingGame=(()=>{
             const from=stand.clone();from.y=0;
             const dir=p.clone().sub(from);dir.y=0;
             let d=dir.length();if(d<2.5){dir.setLength(2.5);d=2.5;}
-            if(d>gear.rod.cast){dir.setLength(gear.rod.cast);d=gear.rod.cast;}
+            const reach=gear.rod.cast+(gear.bait.needs==='lure'?0:gear.float.cast);if(d>reach){dir.setLength(reach);d=reach;}
             // Чуть неточно, как у настоящего заброса.
             const spread=d*.04;
             const target=from.clone().add(dir).add(new THREE.Vector3((Math.random()-.5)*spread,0,(Math.random()-.5)*spread));
             target.z=Math.min(target.z,-2.2);
             if(!FishingTackle.useBait()){openShop('bait');return;}
-            updateBaitButton();flyBait();
+            updateBaitButton();flyBait();if(!gear.bait.keep)baitPop('−1');
             G.state='casting';G.t=0;G.cast={target,dist:d,lure:gear.bait.needs==='lure'};
-            G.bareHook=false;// новая наживка на крючке (раньше флаг не сбрасывался — после промаха рыба больше не клевала)
+            G.nibble=null;G.bareHook=false;// новая наживка на крючке (раньше флаг не сбрасывался — после промаха рыба больше не клевала)
             S.cast();hideTip();
         }
         // ---------- ввод ----------
@@ -543,7 +563,15 @@ const FishingGame=(()=>{
             jerk:[{t:.0,dip:.012},{t:.12,dip:0},{t:.5,dip:.018},{t:.62,dip:0},{t:1.1,dip:.02},{t:1.2,dip:0,ready:true},{t:1.35,dip:.14,go:1},{t:2.5,dip:.16,go:1,end:true}],
             slow:[{t:0,dip:.006},{t:.6,dip:.0},{t:1.2,dip:.01},{t:1.8,dip:.02,go:.3,ready:true},{t:3.6,dip:.12,go:.6},{t:4.4,dip:.14,go:.6,end:true}],
             lift:[{t:0,dip:.004},{t:.5,dip:-.008},{t:1,dip:-.02,tilt:.6,ready:true},{t:1.8,dip:-.03,tilt:.05},{t:3.1,dip:.01,tilt:.2,go:.3,end:true}],
-            take:[{t:0,dip:.01},{t:.25,dip:.0},{t:.45,dip:.16,go:1.4,ready:true},{t:1.7,dip:.2,go:1.6,end:true}]
+            take:[{t:0,dip:.01},{t:.25,dip:.0},{t:.45,dip:.16,go:1.4,ready:true},{t:1.7,dip:.2,go:1.6,end:true}],
+            // плотва: частые мелкие тычки, потом резко топит
+            quick:[{t:0,dip:.008},{t:.15,dip:0},{t:.3,dip:.01},{t:.45,dip:0},{t:.6,dip:.012},{t:.75,dip:0},{t:.95,dip:.1,go:.6,ready:true},{t:1.9,dip:.12,go:.6,end:true}],
+            // окунь: смело топит и тащит в сторону
+            drown:[{t:0,dip:.015},{t:.3,dip:.005},{t:.55,dip:.13,go:.9,ready:true},{t:2.3,dip:.15,go:1,end:true}],
+            // карась: поплавок качается, ложится и поднимается, потом медленно уходит
+            sway:[{t:0,dip:.004,tilt:.8},{t:.6,dip:-.004,tilt:1},{t:1.2,dip:.006,tilt:.7},{t:1.9,dip:-.015,tilt:.25,ready:true},{t:2.8,dip:.08,tilt:.6,go:.4},{t:4,dip:.1,go:.5,end:true}],
+            // мелочь: дёргает, но не берёт — подсекать не надо
+            nibble:[{t:0,dip:.006},{t:.12,dip:0},{t:.35,dip:.008},{t:.5,dip:0},{t:.8,dip:.005},{t:.95,dip:0},{t:1.3,dip:.004,end:true,small:true}]
         };
         function startBite(f){
             const s=FishSpecies[f.id];
@@ -571,7 +599,7 @@ const FishingGame=(()=>{
         }
         function reelIn(lostBait){
             release();
-            G.state='ready';G.bite=null;G.fish=null;G.cast=null;float.visible=false;lure.visible=false;
+            G.state='ready';G.bite=null;G.nibble=null;G.fish=null;G.cast=null;float.visible=false;lure.visible=false;
             setAction(null);ui.meter.hidden=true;G.tension=0;
             for(const f of fishes)if(f.state!=='roam')f.state='roam';
         }
@@ -621,6 +649,9 @@ const FishingGame=(()=>{
             const cam=new THREE.PerspectiveCamera(30,1,.01,20);
             let obj;
             if(kind==='rod'){obj=FishingTackle.makeRod(THREE,FishingTackle.rods[id]);obj.rotation.z=-Math.PI/4;cam.position.set(0,0,2.6);obj.position.set(-.55,-.55,0);}
+            else if(kind==='float'){const f=FishingTackle.floats[id];obj=FishingTackle.makeFloat(THREE);obj.scale.setScalar(4.2*f.size);obj.rotation.z=-.35;
+                obj.traverse(o=>{if(o.isMesh&&o.material.color&&o.material.color.r>.8&&o.material.color.g<.4){o.material=o.material.clone();o.material.color.setHex(f.tint);o.material.emissive?.setHex(f.tint).multiplyScalar(.3);}});
+                cam.position.set(0,0,1.6);obj.position.set(0,-.12,0);}
             else if(kind==='reel'){obj=FishingTackle.makeReel(THREE,FishingTackle.reels[id]);obj.rotation.set(.3,-.9,0);cam.position.set(0,0,.55);obj.position.set(-.02,-.02,-.11);}
             else {const b=FishingTackle.baits[id];
                 if(id==='lure'){obj=FishingTackle.makeLure(THREE);obj.scale.setScalar(4);obj.rotation.set(.4,.3,.6);}
@@ -646,19 +677,20 @@ const FishingGame=(()=>{
         function openShop(tab=shopTab){
             release();
             shopTab=tab;const st=FishingTackle.state;
-            const list=tab==='rod'?FishingTackle.rods:tab==='reel'?FishingTackle.reels:FishingTackle.baits;
+            const list=tab==='rod'?FishingTackle.rods:tab==='reel'?FishingTackle.reels:tab==='float'?FishingTackle.floats:FishingTackle.baits;
             const bars=(v,max)=>`<span class="fg-bar"><i style="width:${Math.min(100,v/max*100)}%"></i></span>`;
             const coins=earth?.family?.coins;
             ui.shop.innerHTML=`<header><div class="fg-tabs">
-                    <button data-tab="rod" aria-pressed="${tab==='rod'}"><img src="${preview('rod','carbon')}" alt="">Удочки</button>
-                    <button data-tab="reel" aria-pressed="${tab==='reel'}"><img src="${preview('reel','r2000')}" alt="">Катушки</button>
-                    <button data-tab="bait" aria-pressed="${tab==='bait'}"><img src="${preview('bait','worm')}" alt="">Наживка</button></div>
+                    <button data-tab="rod" aria-label="Удочки" aria-pressed="${tab==='rod'}"><img src="${preview('rod','carbon')}" alt=""></button>
+                    <button data-tab="reel" aria-label="Катушки" aria-pressed="${tab==='reel'}"><img src="${preview('reel','r2000')}" alt=""></button>
+                    <button data-tab="float" aria-label="Поплавки" aria-pressed="${tab==='float'}"><img src="${preview('float','std')}" alt=""></button>
+                    <button data-tab="bait" aria-label="Наживка" aria-pressed="${tab==='bait'}"><img src="${preview('bait','worm')}" alt=""></button></div>
                     <span class="fg-coins">${icons.coin}<b>${coins??'—'}</b></span>
                     <button class="fg-btn fg-shop-close" aria-label="Закрыть">${icons.close}</button></header>
                 <div class="fg-grid">${Object.entries(list).map(([id,it])=>{
                     const own=tab==='bait'?(st.baits[id]||0):FishingTackle.owned(tab,id);
                     const on=st[tab]===id;
-                    const stat=tab==='rod'?`${bars(it.power,18)}${bars(it.cast,34)}`:tab==='reel'?`${bars(it.speed,.8)}${bars(it.drag,1)}`:'';
+                    const stat=tab==='rod'?`${bars(it.power,18)}${bars(it.cast,34)}`:tab==='reel'?`${bars(it.speed,.8)}${bars(it.drag,1)}`:tab==='float'?`${bars(it.sense,1.5)}${bars(it.calm,1.8)}`:'';
                     const lock=tab==='bait'&&it.needs==='lure'&&!FishingTackle.rods[st.rod].lure;
                     return `<button class="fg-item${on?' on':''}${lock?' lock':''}" data-id="${id}">
                         <img src="${preview(tab,id)}" alt="">
@@ -673,7 +705,7 @@ const FishingGame=(()=>{
                 if(tab!=='bait'&&FishingTackle.owned(tab,id)){FishingTackle.choose(tab,id);}
                 else if(tab==='bait'&&(st.baits[id]||0)>0&&!b.classList.contains('on')){FishingTackle.choose('bait',id);}
                 else{const r=FishingTackle.buy(tab,id,earth);if(r!==true){b.classList.add('shake');setTimeout(()=>b.classList.remove('shake'),500);return;}S.click(1800,.08);}
-                if(G.state==='ready')buildGear();else updateBaitButton();
+                if(G.state==='ready')buildGear();else updateBaitButton();styleFloat();
                 openShop(tab);
             });
         }
@@ -723,10 +755,11 @@ const FishingGame=(()=>{
                 {transform:`translate(${to.x}px,${to.y}px) scale(.5)`,opacity:.2}],{duration:520,easing:'ease-in'}).onfinish=()=>{el.hidden=true;};
         }
         function coach(){
+            stepHint();
             const learning=(FishingTackle.state.coach||0)<3;
             const busy=!ui.card.hidden||!ui.shop.hidden;
             // 1) Куда бросать: палец над водой.
-            const tapWater=learning&&G.state==='ready'&&!busy;
+            const tapWater=G.state==='ready'&&!busy&&!ui.step.dataset.say;
             ui.tip.hidden=!tapWater;
             // 2) Клюёт: «!» над поплавком (всегда).
             const ready=G.state==='bite'&&G.bite?.ready&&!G.cast?.lure;
@@ -734,13 +767,31 @@ const FishingGame=(()=>{
             else ui.alert.hidden=true;
             // 3) Что нажать: рука на большой кнопке.
             let mode=null,word='';
-            if(G.bareHook&&G.state==='waiting'){mode='tap';word='Наживка съедена';}
-            else if(learning&&ready){mode='tap';word='Подсекай!';}
-            else if(learning&&(G.state==='fight'||G.state==='retrieve')&&!pressing){mode='hold';word='Держи — крути катушку';}
+            if(ready){mode='tap';word='Подсекай!';}
+            else if((G.state==='fight'||G.state==='retrieve')&&!pressing&&ui.action.dataset.level!=='red'){mode='hold';word='Держи — крути катушку';}
             ui.coach.hidden=!mode||busy;
             if(mode){ui.coach.dataset.mode=mode;if(ui.coach.querySelector('em').textContent!==word)ui.coach.querySelector('em').textContent=word;}
         }
 
+        // Подсказка «что делать сейчас» — всегда, крупно, по шагам.
+        function stepHint(){
+            const st=ui.step;if(st.dataset.say)return;
+            const busy=!ui.card.hidden||!ui.shop.hidden||!globalThis.FishingGame.active;
+            let n='',t='',cls='';
+            const bite=G.state==='bite'&&G.bite?.ready;
+            if(G.state==='ready'){const g=FishingTackle.current();if(g.baitLeft<=0&&!g.bait.keep){n='!';t='Наживка кончилась — нажми на червяка вверху';cls='warn';}else{n='1';t='Нажми на воду — закинешь удочку';}}
+            else if(G.state==='waiting'){n='2';t=G.bareHook?'Наживку съели…':G.nibble?'Это мелочь балуется — жди':'Жди. Когда поплавок нырнёт — жми кнопку';}
+            else if(bite){n='3';t='Клюёт! Жми кнопку!';cls='hot';}
+            else if(G.state==='bite'){n='2';t='Поплавок дёргается… жди, пока нырнёт';}
+            else if(G.state==='fight'){const red=ui.action.dataset.level==='red';n='4';t=red?'Отпусти кнопку — леска порвётся!':pressing?'Крути! Следи за кружком':'Держи кнопку — тяни рыбу';cls=red?'hot':'';}
+            else if(G.state==='retrieve'){n='2';t='Держи кнопку — веди блесну';}
+            st.hidden=busy||!t;
+            let pic={'1':'tap','2':G.state==='retrieve'?'hold':'wait','3':'bite','4':'hold','!':'nobait'}[n]||'';
+            if(ui.action.dataset.level==='red'&&G.state==='fight')pic='stop';
+            if(st.querySelector('em').textContent!==t){st.querySelector('em').textContent=t;}
+            const pe=st.querySelector('.fg-pic');if(pe.dataset.pic!==pic)pe.dataset.pic=pic;
+            st.className='fg-step'+(cls?' '+cls:'');
+        }
         if(opts.debug)globalThis.__fg={G,fishes,startBite,hooked,world,camera,get rod(){return rod;},get actor(){return actor;},get reel(){return reelApi;},THREE,scene,get time(){return time;}};
         // Рыбы доплывают сами, ждать их не нужно.
         try{await Promise.all([bucketReady,reedsReady,actorP,gearP,floatP]);}
@@ -787,7 +838,8 @@ const FishingGame=(()=>{
             if(G.state==='waiting'||G.state==='bite'){
                 // Поплавок встаёт, когда грузило уходит вниз; дрейфует по ветру.
                 G.floatTilt=Math.min(1,G.floatTilt+dt*.8);
-                G.floatPos.x+=W.wind*.03*dt;G.floatPos.z+=W.wind*.012*dt;
+                const fl=FishingTackle.current().float;
+                G.floatPos.x+=W.wind*.03*dt/fl.calm;G.floatPos.z+=W.wind*.012*dt/fl.calm;
                 let dip=0,tilt=G.floatTilt;
                 if(G.state==='bite'){
                     const b=G.bite;b.t+=dt;const sc=b.script;
@@ -802,12 +854,23 @@ const FishingGame=(()=>{
                     dip=b.dip;tilt=Math.min(tilt,b.tilt);
                     if(a.end&&b.t>a.t+.4){// не подсёк — рыба съела наживку и ушла
                         b.fish.state='roam';b.fish.interest=-6;G.bite=null;G.state='waiting';flash('release','fg-miss');
-                        if(!FishingTackle.current().bait.keep)G.state='waiting',G.bareHook=true;
+                        if(!FishingTackle.current().bait.keep){G.bareHook=true;// голый крючок: сами вытаскиваем снасть
+                            clearTimeout(G.pullOut);G.pullOut=setTimeout(()=>{if(G.state==='waiting'&&G.bareHook){reelIn(true);G.bareHook=false;say('Рыба съела наживку. Закинь ещё раз!','eaten');}},1400);}
                     }
                     if(Math.floor(b.t*8)!==Math.floor((b.t-dt)*8)&&dip>.01)world.ring(G.floatPos.x,G.floatPos.z,.5);
                     ui.action.classList.toggle('pulse',!!b.ready);
-                }else ui.action.classList.remove('pulse');
-                const target=surf(G.floatPos.x,G.floatPos.z)-dip;
+                }else{ui.action.classList.remove('pulse');
+                    // Мелочь теребит наживку: поплавок чуть дёргается, но подсекать рано.
+                    const nb=G.nibble;
+                    if(nb){nb.t+=dt;const sc=biteScripts.nibble;let i=0;while(i<sc.length-1&&sc[i+1].t<=nb.t)i++;
+                        const a=sc[i],n=sc[Math.min(i+1,sc.length-1)],u=n.t>a.t?Math.min(1,(nb.t-a.t)/(n.t-a.t)):1;
+                        nb.dip+=(a.dip+(n.dip-a.dip)*u-nb.dip)*Math.min(1,dt*18);dip=nb.dip;
+                        if(Math.floor(nb.t*6)!==Math.floor((nb.t-dt)*6)&&dip>.004)world.ring(G.floatPos.x,G.floatPos.z,.25);
+                        if(a.end)G.nibble=null;}
+                }
+                // Лёгкий поплавок показывает поклёвку сильнее, но на ветру и волне «пляшет» сам.
+                const jiggle=(Math.sin(time*6.1)+Math.sin(time*9.7+1.3))*W.wind*.0045/fl.calm;
+                const target=surf(G.floatPos.x,G.floatPos.z)-dip*fl.sense-jiggle;
                 const off=float.position.y-target;
                 G.floatVel+=(-off*60-G.floatVel*6)*dt;
                 float.position.set(G.floatPos.x,float.position.y+G.floatVel*dt,G.floatPos.z);
@@ -860,6 +923,7 @@ const FishingGame=(()=>{
                 const like=FishSpecies[f.id].baits[baitId]||0;if(like<=0)continue;
                 const d=f.pos.distanceTo(G.hook);if(d<bd&&f.interest>=0){bd=d;best=f;}
             }
+            if(!moving&&!G.nibble&&time-G.waitStart<7&&time-(G.lastNibble||0)>4&&Math.random()<.18*dt){G.nibble={t:0,dip:0};G.lastNibble=time;}
             if(!best)return;
             // Ближайшая рыба плывёт к крючку; у крючка решает — клевать или нет.
             if(best.state!=='approach'){best.state='approach';}
@@ -868,7 +932,7 @@ const FishingGame=(()=>{
                 const chance=(.45+(s.baits[baitId]||.2))*(s.when[weatherId]||1)*.8*dt/skill;
                 // Долго без поклёвки — рыба решается (чтобы ожидание не тянулось больше ~10 секунд).
                 const impatient=time-G.waitStart>8;
-                if(impatient||Math.random()<chance){
+                if(!G.nibble&&(impatient||Math.random()<chance)){
                     if(moving){hookedLure(best);}else startBite(best);
                 }
             }

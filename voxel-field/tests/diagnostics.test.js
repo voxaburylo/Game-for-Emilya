@@ -74,7 +74,7 @@ test('Новый профиль включает сводки, сохранён�
     assert.equal(sent.length,0);
 });
 const settle=()=>new Promise(resolve=>setImmediate(resolve));
-test('Автоматическая отправка первого окна без открытия меню, подтверждение и худшая пауза за две минуты',async()=>{
+test('Автоматическая отправка первого окна без открытия меню, подтверждение и худшая пауза за минуту',async()=>{
     const {frame,nodes,ctx,sent}=run();
     ctx.fetch=async(url,opts)=>{sent.push(opts);return {ok:true,status:204,headers:{get:()=> '1234abcd'}};};
     for(let i=0;i<320;i++)frame(16);
@@ -83,7 +83,7 @@ test('Автоматическая отправка первого окна бе
     await settle();
     assert.match(nodes['perf-status'].textContent,/прийняв.*1234abcd/);
     frame(900);frame(600);
-    for(let i=0;i<7000;i++)frame(16);
+    for(let i=0;i<3200;i++)frame(16);
     assert.equal(sent.length,1);
     for(let i=0;i<600;i++)frame(16);
     assert.equal(sent.length,2);
@@ -130,4 +130,27 @@ test('v43: худший кадр помнит, сколько программ �
     const res={setHeader(){},status(c){code=c;return {end(){}};}};
     try{api({method:'POST',headers:{origin:'https://x',host:'x','content-type':'application/json','content-length':'500'},body:s},res);}finally{console.log=log;}
     assert.equal(code,204);assert.match(logged,/"built":3/);
+});
+
+test('v44: отчёт несёт список всех рывков ≥50 мс и мелкие рывки, сервер его принимает',async()=>{
+    const {frame,ctx,sent}=run();
+    ctx.fetch=async(url,opts)=>{sent.push(JSON.parse(opts.body));return {ok:true,status:204,headers:{get:()=> '1234abcd'}};};
+    for(let i=0;i<5;i++)frame(16);
+    frame(40);frame(60);frame(16);frame(120);
+    for(let i=0;i<320;i++)frame(16);
+    assert.equal(sent.length,1);
+    const s=sent[0];
+    assert.equal(s.v,44);
+    assert.deepEqual(s.hitches.map(h=>h[1]),[60,120]);
+    assert.ok(s.jank>=2);assert.ok(s.up>=0);
+    const api=require('../api/performance.js');let code=0,logged='';
+    const log=console.log;console.log=(...a)=>{logged=a.join(' ');};
+    const res={setHeader(){},status(c){code=c;return {end(){}};}};
+    const post=body=>{code=0;api({method:'POST',headers:{origin:'https://x',host:'x','content-type':'application/json','content-length':'900'},body},res);return code;};
+    try{
+        assert.equal(post(s),204);assert.match(logged,/"hitches":\[\[/);
+        assert.equal(post({...s,hitches:[[1,2,3]]}),400);
+        assert.equal(post({...s,hitches:[[1,2,10,0,0]]}),400);
+        const {hitches,...noList}=s;assert.equal(post(noList),400);
+    }finally{console.log=log;}
 });

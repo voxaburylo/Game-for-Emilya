@@ -20,7 +20,15 @@ if(typeof THREE!=='undefined'&&THREE.GLTFLoader&&!THREE.GLTFLoader.prototype.par
                 const lights=[];root?.traverse(o=>{if(o.isLight)lights.push(o);});
                 for(const l of lights)l.parent?.remove(l);
             }
-            onLoad(gltf);
+            // После входа в игру любая новая модель (машина, трактор, дом, зверь,
+            // мусор) сначала готовится для видеокарты и только потом отдаётся игре.
+            // Иначе планшет собирал её программы и копировал картинки прямо в кадре,
+            // где она впервые видна: рывок до 1 с (чёрный ящик 19.12: 15 программ и
+            // 14 картинок за один кадр).
+            const prepare=globalThis.prepareForScreen,root=gltf.scene||gltf.scenes?.[0];
+            const give=()=>{try{onLoad(gltf);}catch(e){if(onError)onError(e);else throw e;}};
+            if(typeof prepare!=='function'||!root){give();return;}
+            Promise.resolve().then(()=>prepare(root)).catch(()=>{}).then(give);
         },onError);
     };
     THREE.GLTFLoader.prototype.parse.__noLights=true;
@@ -35,15 +43,37 @@ function prepareObject(renderer,scene,camera,object,timeoutMs=4000){
     return new Promise(resolve=>{
         let pending;
         try{pending=renderer.compile(object,camera,scene);}catch{resolve();return;}
+        // Картинки новой вещи копируются в видеокарту по одной за раз между
+        // кадрами, пока собираются программы, а не все сразу в первом кадре.
+        const pictures=[],seen=new Set();
+        try{
+            object.traverse(o=>{
+                const m=o.material;if(!m)return;
+                for(const mat of Array.isArray(m)?m:[m]){
+                    if(!mat)continue;
+                    for(const key in mat){
+                        const t=mat[key];
+                        if(t&&t.isTexture&&!seen.has(t)&&!t.isRenderTargetTexture&&!t.isVideoTexture){seen.add(t);pictures.push(t);}
+                    }
+                }
+            });
+        }catch{}
         const end=performance.now()+timeoutMs;
         (function poll(){
+            const t=pictures.shift();
+            if(t){
+                const img=t.image;
+                const ok=img&&(img.data!==undefined?!!img.data:Array.isArray(img)?img.length>0:(img.width||0)>0);
+                if(ok)try{renderer.initTexture(t);}catch{}
+            }
             try{
                 for(const mat of pending){
                     const program=renderer.properties.get(mat)?.currentProgram;
                     if(!program||program.isReady())pending.delete(mat);
                 }
             }catch{pending.clear();}
-            if(!pending.size||performance.now()>end||renderer.getContext().isContextLost())resolve();
+            const lost=renderer.getContext().isContextLost();
+            if(lost||performance.now()>end||(!pending.size&&!pictures.length))resolve();
             else setTimeout(poll,16);
         })();
     });
@@ -157,12 +187,18 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
         },{once:true});
     }
     // Нарисовать кадр и дождаться видеокарты (чтение одной точки ждёт конца работы).
+    // Отсечение за кадром на время выключаем: видеокарта планшета доделывает
+    // программы и картинки только при настоящем рисовании, а то, что сейчас за
+    // спиной у камеры, иначе дорисуется уже в игре (замирание 6 с после входа).
     function draw(){
+        const culled=[];
+        scene.traverse(o=>{if(o.frustumCulled&&(o.isMesh||o.isPoints||o.isLine)){o.frustumCulled=false;culled.push(o);}});
         try{
             renderer.render(scene,camera);
             const gl=renderer.getContext();
             gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));
         }catch{}
+        for(const o of culled)o.frustumCulled=true;
     }
     return {now,start,background,draw};
 }

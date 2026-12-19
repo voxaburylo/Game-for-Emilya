@@ -53,7 +53,7 @@ const Wellbeing=(()=>{
 })();
 globalThis.Wellbeing=Wellbeing;
 
-const shiftPay=18;
+const shiftPay=globalThis.GameBalance?.jobs?.clinicShift??36;
 // A visit in the walkable clinic is transient. Only the final examination
 // changes persistent health or coins. Never reuse a stale dialog or target.
 function clinicVisits({services,city,earth,health,pets,shift,react,message,player,move,free}){
@@ -277,7 +277,7 @@ function createClinic(services,{city,earth,message,react,player,move}){
         });
     }
 
-    // ---------- work: a shift as the doctor's helper (3 patients, ₵ 18) ----------
+    // ---------- work: a shift as the doctor's helper (3 patients, ₵ 36) ----------
 
     const patients=[
         ['У Ани насморк и она чихает. Что ей дать?',['Тёплый чай с мёдом','Мороженое','Пластырь'],'Тёплое питьё помогает при простуде.'],

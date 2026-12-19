@@ -76,7 +76,10 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
             const geo=src.geometry.clone();geo.computeBoundingBox();const b=geo.boundingBox,s=.11/Math.max(b.max.y-b.min.y,1e-4);
             geo.translate(-(b.min.x+b.max.x)/2,-(b.min.y+b.max.y)/2,-(b.min.z+b.max.z)/2);geo.scale(s,s,s);
             const m=new THREE.InstancedMesh(geo,src.material,max*spec.count);m.count=0;m.castShadow=true;m.frustumCulled=false;
-            scene.add(m);fruitMeshes[kind]=m;dirty=true;
+            // Программу видеокарты для «пачки» плодов готовим до показа (иначе рывок).
+            Promise.resolve(globalThis.prepareForScreen?.(m)).catch(()=>{}).then(()=>{
+                scene.add(m);fruitMeshes[kind]=m;dirty=true;
+            });
         },undefined,()=>{});
     }
     const size=t=>{const k=Math.min(1,(Date.now()-t.planted)/orchardKinds[t.kind].grow);return {k,scale:.08+.4*k};};

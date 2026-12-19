@@ -33,7 +33,9 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
         ao=new lib.N8AOPass(scene,camera,w,h);
         // Метры игры: тень от стыка пола и стены видна примерно на 1,5 м.
         Object.assign(ao.configuration,{aoRadius:1.6,distanceFalloff:1,intensity:5,aoSamples:16,denoiseSamples:8,denoiseRadius:10,gammaCorrection:false});
-        if(tablet)Object.assign(ao.configuration,{halfRes:true,depthAwareUpsampling:true,aoSamples:8,denoiseSamples:4,denoiseRadius:8,intensity:3.5});
+        // Планшет (19.12): облегчённые тени — половина разрешения, 4 выборки, простое
+        // сглаживание и без отдельного прохода уточнения краёв. Примерно вчетверо дешевле.
+        if(tablet)Object.assign(ao.configuration,{halfRes:true,depthAwareUpsampling:false,aoSamples:4,denoiseSamples:2,denoiseRadius:6,intensity:3.2});
         ao.beautyRenderTarget.samples=tablet?0:4;   // сглаживание краёв, как без эффекта
         composer.addPass(ao);
         // Свечение: только то, что ярче белого (облака у солнца, освещённые белые стены),

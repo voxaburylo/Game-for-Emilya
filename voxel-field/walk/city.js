@@ -1819,8 +1819,14 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         gltf.load(K.url,g=>{
             g.scene.updateMatrixWorld(true);const parts=[];
             g.scene.traverse(o=>{if(o.isMesh){shared.add(o.material);parts.push({geometry:o.geometry,material:o.material,matrix:o.matrixWorld.clone()});}});
-            K.parts=[...parts,...(K.extra?K.extra():[])];
-            smallSig[kind]=null;if(current)apply(current);
+            // Фонари, урны, скамейки рисуются «пачкой» (InstancedMesh): видеокарте для
+            // этого нужна своя программа. Готовим её до показа, а не в первом кадре.
+            const probe=new THREE.Group(),shadow=kind==='table'||kind==='bench'||kind==='planter';
+            for(const p of parts){const im=new THREE.InstancedMesh(p.geometry,p.material,1);im.receiveShadow=shadow;im.castShadow=shadow&&!mobile;probe.add(im);}
+            Promise.resolve(globalThis.prepareForScreen?.(probe)).catch(()=>{}).then(()=>{
+                K.parts=[...parts,...(K.extra?K.extra():[])];
+                smallSig[kind]=null;if(current)apply(current);
+            });
         },undefined,()=>{});
     }
     const smallMeshes={},smallSig={},filters=new Map();

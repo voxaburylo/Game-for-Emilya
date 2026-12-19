@@ -198,8 +198,8 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
         return true;
     };
 
-    // ---------- work: fire inspector (check the smoke alarms in 4 buildings, ₵ 18) ----------
-    const inspectPay=18;
+    // ---------- work: fire inspector (check the smoke alarms in 4 buildings, ₵ 36) ----------
+    const inspectPay=globalThis.GameBalance?.jobs?.fireInspect??36;
     let inspect=null;   // {left:[door ids]}
     const ring=new THREE.Mesh(new THREE.RingGeometry(.55,.72,40),new THREE.MeshBasicMaterial({color:0xff8a5c,side:THREE.DoubleSide,transparent:true,opacity:.85,depthWrite:false}));
     ring.rotation.x=-Math.PI/2;ring.renderOrder=3;ring.visible=false;

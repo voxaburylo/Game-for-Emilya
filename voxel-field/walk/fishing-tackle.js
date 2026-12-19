@@ -17,6 +17,13 @@ const FishingTackle=(()=>{
         r2000:  {name:'2000',       price:55,  speed:.62,drag:.75,size:1,  color:0x2f4f63,tint:0xffffff},
         r4000:  {name:'4000',       price:130, speed:.80,drag:.95,size:1.15,color:0x9a6b2a,tint:0xffc860}
     };
+    // Поплавки: size — размер, sense — как сильно видна поклёвка, calm — устойчивость на волне/ветру,
+    // cast — прибавка к дальности заброса (грузило тяжелее), tint — цвет антенны.
+    const floats={
+        light:{name:'Лёгкий',  price:0, size:1, sense:1.5,calm:.55,cast:-2,tint:0xff3b1f},
+        std:  {name:'Обычный', price:20,size:1.15, sense:1,  calm:1,  cast:0, tint:0xff7a1a},
+        heavy:{name:'Тяжёлый', price:45,size:1.4,sense:.7, calm:1.8,cast:5, tint:0xffd21a}
+    };
     // pack — сколько штук в пачке; keep — не тратится (блесна), но может оторваться.
     const baits={
         worm:   {name:'Червь',   price:6, pack:10,color:0xa0524a},
@@ -31,7 +38,7 @@ const FishingTackle=(()=>{
         if(state)return state;
         try{state=JSON.parse(localStorage.getItem(key)||'null');}catch{state=null;}
         if(!state||typeof state!=='object')state={};
-        state.rods??=['bamboo'];state.reels??=['simple'];
+        state.rods??=['bamboo'];state.reels??=['simple'];state.floats??=['light'];state.float??='light';
         state.baits??={worm:10};state.rod??='bamboo';state.reel??='simple';state.bait??='worm';
         state.records??={};state.today??={day:0,list:[]};
         return state;
@@ -41,25 +48,28 @@ const FishingTackle=(()=>{
         load();
         if(kind==='rod')return state.rods.includes(id);
         if(kind==='reel')return state.reels.includes(id);
+        if(kind==='float')return state.floats.includes(id);
         return (state.baits[id]||0)>0;
     }
     // Покупка за монеты кошелька семьи (earth.pay). Возвращает true или текст причины.
     function buy(kind,id,earth){
         load();
-        const item=(kind==='rod'?rods:kind==='reel'?reels:baits)[id];
+        const item=(kind==='rod'?rods:kind==='reel'?reels:kind==='float'?floats:baits)[id];
         if(!item)return 'нет';
         if(kind!=='bait'&&owned(kind,id))return true;
         if(item.price>0&&!earth?.pay?.(item.price))return 'монеты';
         if(kind==='rod'){state.rods.push(id);state.rod=id;}
         else if(kind==='reel'){state.reels.push(id);state.reel=id;}
+        else if(kind==='float'){state.floats.push(id);state.float=id;}
         else {state.baits[id]=(state.baits[id]||0)+item.pack;state.bait=id;}
         save();return true;
     }
     function choose(kind,id){load();if(owned(kind,id)){state[kind]=id;save();return true;}return false;}
+    // Тратим ту наживку, что реально на крючке (на поплавочной удочке вместо блесны — червь и т.п.).
     function useBait(){
-        load();const b=baits[state.bait];
-        if(!b||(state.baits[state.bait]||0)<=0)return false;
-        if(!b.keep)state.baits[state.bait]--;
+        load();const id=current().baitId,b=baits[id];
+        if(!b||(state.baits[id]||0)<=0)return false;
+        if(!b.keep)state.baits[id]--;
         save();return true;
     }
     function loseBait(){load();if(baits[state.bait]?.keep){state.baits[state.bait]=Math.max(0,(state.baits[state.bait]||0)-1);save();}}
@@ -68,7 +78,7 @@ const FishingTackle=(()=>{
         // Блесна только на спиннинг: на поплавочную ставим червя.
         let bait=state.bait;
         if(baits[bait]?.needs==='lure'&&!rods[state.rod].lure)bait=Object.keys(state.baits).find(b=>state.baits[b]>0&&!baits[b].needs)||bait;
-        return {rod:rods[state.rod],reel:reels[state.reel],bait:baits[bait],rodId:state.rod,reelId:state.reel,baitId:bait,baitLeft:state.baits[bait]||0};
+        return {rod:rods[state.rod],reel:reels[state.reel],bait:baits[bait],rodId:state.rod,reelId:state.reel,baitId:bait,baitLeft:state.baits[bait]||0,float:floats[state.float]||floats.light,floatId:floats[state.float]?state.float:'light'};
     }
     // Рыба в ведре за сегодня (только те, что оставили себе).
     function addToday(species,kg){
@@ -315,5 +325,5 @@ const FishingTackle=(()=>{
     };
 
     const prefetch=()=>Promise.all(['rod.glb','float.glb','lure.glb'].map(fetchOnce));
-    return {rods,reels,baits,load,save,owned,buy,choose,useBait,loseBait,current,record,makeRod,makeReel,makeFloat,makeLure,models,prefetch,addToday,get state(){return load();}};
+    return {rods,reels,baits,floats,load,save,owned,buy,choose,useBait,loseBait,current,record,makeRod,makeReel,makeFloat,makeLure,models,prefetch,addToday,get state(){return load();}};
 })();

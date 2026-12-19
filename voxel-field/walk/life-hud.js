@@ -235,13 +235,16 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                 row('Вскопать площадь',earth.level()<2?'С уровня 2':'Выделить клетки','garden-soil',()=>garden.selectArea('dig'),earth.level()<2);
             }
         }
-        row('Идти сюда','','arrow',()=>{garden.cancel();walkTo(p);});
+        // Ходьба только джойстиком: пункта «Идти сюда» больше нет (19.12).
     }
     let menuPoint;
     function open(p,event,area=false){
         areaSeeds=area;menuPoint={x:event.clientX,y:event.clientY};
         cell={x:Math.round(p.x),z:Math.round(p.z)};
-        closeMenu();hidePantry();closeGoals();closeStats();drawMenu();panel.hidden=false;
+        closeMenu();hidePantry();closeGoals();closeStats();drawMenu();
+        // Пустая земля: делать там нечего, меню не открываем.
+        if(!list.children.length){close();return;}
+        panel.hidden=false;
         stopLayout?.();panel.scrollTop=0;
         stopLayout=placeWalkPopup(panel,event.clientX,event.clientY);
     }
@@ -249,7 +252,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     const pantry=find('produce'),detail=find('pantry-detail'),note=find('food-note'),sales=find('sale-stock');
     const stockItems={...foodStock,...handTools,log:{name:'Бревно',sale:logSale}};
     const art={rod:'fishing-rod',spade:'garden-spade',axe:'yard-axe',log:'yard-lumber',...Object.fromEntries([...Object.keys(gardenCrops),...Object.keys(wildGoods)].map(id=>[id,'harvest-'+id])),fish:'fishing-silver-fish',
-        egg:'kitchen-eggs',perch:'catch-perch',salmon:'catch-salmon',catfish:'catch-catfish',trout:'fishing-trout',fishCooked:'kitchen-meal',perchCooked:'catch-perchCooked',salmonCooked:'catch-salmonCooked',catfishCooked:'catch-catfishCooked',troutCooked:'kitchen-meal',bream:'catch-bream',carp:'catch-carp',pike:'catch-pike',zander:'catch-zander',breamCooked:'kitchen-meal',carpCooked:'kitchen-meal',pikeCooked:'kitchen-meal',zanderCooked:'kitchen-meal'};
+        egg:'kitchen-eggs',perch:'catch-perch',salmon:'catch-salmon',catfish:'catch-catfish',trout:'fishing-trout',fishCooked:'kitchen-meal',perchCooked:'catch-perchCooked',salmonCooked:'catch-salmonCooked',catfishCooked:'catch-catfishCooked',troutCooked:'kitchen-meal',bream:'catch-bream',carp:'catch-carp',pike:'catch-pike',zander:'catch-zander',roach:'catch-roach',crucian:'catch-crucian',roachCooked:'kitchen-meal',crucianCooked:'kitchen-meal',breamCooked:'kitchen-meal',carpCooked:'kitchen-meal',pikeCooked:'kitchen-meal',zanderCooked:'kitchen-meal'};
     for(const id of Object.keys(family.cooked||{}))art[id]??=foodStock[id]?.art||'kitchen-meal';
     const groups=[['Урожай',{...gardenCrops,...wildGoods}],['Ферма',farmGoods],['Улов',fishStock],['Готовые блюда',family.cooked],['Материалы',{log:true}],['Инструменты',handTools]];
     let selected=null,visibleSatiety=-1,stockKey=null;
