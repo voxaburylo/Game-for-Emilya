@@ -157,12 +157,18 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
         },{once:true});
     }
     // Нарисовать кадр и дождаться видеокарты (чтение одной точки ждёт конца работы).
+    // Отсечение за кадром на время выключаем: видеокарта планшета доделывает
+    // программы и картинки только при настоящем рисовании, а то, что сейчас за
+    // спиной у камеры, иначе дорисуется уже в игре (замирание 6 с после входа).
     function draw(){
+        const culled=[];
+        scene.traverse(o=>{if(o.frustumCulled&&(o.isMesh||o.isPoints||o.isLine)){o.frustumCulled=false;culled.push(o);}});
         try{
             renderer.render(scene,camera);
             const gl=renderer.getContext();
             gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,new Uint8Array(4));
         }catch{}
+        for(const o of culled)o.frustumCulled=true;
     }
     return {now,start,background,draw};
 }
