@@ -468,6 +468,8 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,riverLevel:wate
     function update(dt,walker){
         const car=autos.car,p=car?{x:car.x,z:car.z}:null;
         if(!built&&(p&&near(p)||walker&&near(walker)))build();
+        // Издалека автодром не рисуем совсем (меньше работы видеокарте телефона).
+        const w=p||walker;if(w)root.visible=w.x>A.x0-160&&w.x<A.x1+160&&w.z>A.z0-160&&w.z<A.z1+160;
         if(finishTimer>0&&(finishTimer-=dt)<=0)stop();
         const now=performance.now();
         if(!car||!race&&!near(p)){if(race)stop();idle=0;return;}
