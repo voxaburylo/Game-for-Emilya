@@ -140,7 +140,7 @@ test('v44: отчёт несёт список всех рывков ≥50 мс �
     for(let i=0;i<320;i++)frame(16);
     assert.equal(sent.length,1);
     const s=sent[0];
-    assert.equal(s.v,44);
+    assert.equal(s.v,45);assert.deepEqual(s.heavy,[]);
     assert.deepEqual(s.hitches.map(h=>h[1]),[60,120]);
     assert.ok(s.jank>=2);assert.ok(s.up>=0);
     const api=require('../api/performance.js');let code=0,logged='';
@@ -169,4 +169,32 @@ test('v44: шаги загрузки засекаются и уходят на �
     await new Promise(r=>setImmediate(r));
     for(let i=0;i<4500;i++)frame(16);
     assert.ok(sent.length>=2);assert.deepEqual(sent[1].boot,[]);
+});
+
+test('v45: после тяжёлого кадра следующий кадр показывает, какие группы рисовались',async()=>{
+    const {ctx,sent,perf}=run();
+    ctx.fetch=async(url,opts)=>{sent.push(JSON.parse(opts.body));return {ok:true,status:204,headers:{get:()=> '1234abcd'}};};
+    const scene={name:'',parent:null};
+    const city={name:'city',parent:scene},house={name:'house 1',parent:city},tree={name:'',parent:scene,type:'Mesh'};
+    const renderer={info:{programs:[],memory:{textures:1,geometries:1},render:{calls:1,triangles:1}},domElement:{width:10,height:10},
+        renderBufferDirect(){},render(){for(let i=0;i<3;i++)this.renderBufferDirect(0,0,0,{type:'MeshLambertMaterial'},house);this.renderBufferDirect(0,0,0,{type:'MeshStandardMaterial'},tree);}};
+    const orig=renderer.render;let t=0;
+    const step=(dt)=>{t+=dt;perf.begin(t);renderer.render();perf.end(renderer,'ultra',0,false);};
+    for(let i=0;i<5;i++)step(16);
+    step(400);step(16);step(16);
+    assert.equal(renderer.render,orig);
+    for(let i=0;i<320;i++)step(16);
+    assert.equal(sent.length,1);
+    const s=sent[0];assert.equal(s.v,45);assert.equal(s.heavy.length,1);
+    const [at,passes,calls,top]=s.heavy[0];
+    assert.equal(passes,1);assert.equal(calls,4);assert.deepEqual(top,[['city',3],['~Standard',1]]);
+    const api=require('../api/performance.js');let code=0;
+    const log=console.log;console.log=()=>{};
+    const post=body=>{code=0;api({method:'POST',headers:{origin:'https://x',host:'x','content-type':'application/json','content-length':'1500'},body},{setHeader(){},status(c){code=c;return {end(){}};}});return code;};
+    try{
+        assert.equal(post(s),204);
+        assert.equal(post({...s,heavy:[[1,1,1,[['<script>',1]]]]}),400);
+        assert.equal(post({...s,heavy:[[1,1,1,[]],[1,1,1,[]],[1,1,1,[]],[1,1,1,[]]]}),400);
+        const {heavy,...none}=s;assert.equal(post(none),400);
+    }finally{console.log=log;}
 });

@@ -276,7 +276,11 @@ function createTownLife(THREE,{scene,city,collision,player,playerHeight,mobile,s
             if(meal&&slot.meal)slot.meal.visible=true;
             if(s.carry&&slot[s.carry])slot[s.carry].visible=true;
             slot.elapsed+=dt;
-            if(!lesson&&!showing&&!s.handoff&&s.carry!=='apples'&&!first&&d>12&&slot.elapsed<(d>22?.1:.05))continue;
+            // Вдали движения обновляются реже: 20 раз в секунду дальше 12 м, 10 — дальше 22 м.
+            // Кто за кадром (resident-lod.js не рисует его), тот 4 раза в секунду: видна только тень.
+            const view=actor.joints.hips?.userData.lodView;
+            const every=d<=12?0:view?.hidden?.25:d>22?.1:.05;
+            if(!lesson&&!showing&&!s.handoff&&s.carry!=='apples'&&!first&&every&&slot.elapsed<every)continue;
             // Партнёры смотрят друг на друга и по очереди реагируют на реплики.
             let focus=null;
             if(together){

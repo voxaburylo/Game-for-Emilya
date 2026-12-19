@@ -1202,6 +1202,25 @@ ${paint.bedShader}
         return drag;
     }
     const waves=riverSurface();
+    // Крокодил в реке (crocodile.js): иногда плавает, кусает, если зайти к нему в воду.
+    const crocKnock={x:0,z:0,t:0};
+    const crocodile=typeof createCrocodile==='function'?(()=>{
+        const flash=crocodileFlash();
+        return createCrocodile({scene,
+            depth:(x,z)=>riverLevel-floor(x,z),
+            water:(x,z)=>waves.height(x,z,elapsed),
+            sound:crocodileSound(),
+            onBite:({x,z})=>{
+                const p=resident.position;let dx=p.x-x,dz=p.z-z;const l=Math.hypot(dx,dz)||1;
+                crocKnock.x=dx/l*4;crocKnock.z=dz/l*4;crocKnock.t=.35;
+                waves.disturb(x,z,elapsed,.3);
+                flash();
+                globalThis.Wellbeing?.sick('bite',true);
+                person.react?.('open');globalThis.AnimLayers?.emote('sad');
+                try{navigator.vibrate?.(180);}catch{}
+            }});
+    })():null;
+    globalThis.walkCrocodile=crocodile;
     const disturbances=waves.ripples.map(()=>new THREE.Vector4(0,0,-100,0));
     const waterPlane=new THREE.Plane(new THREE.Vector3(0,1,0),-riverLevel),waterHit=new THREE.Vector3();
     water.material.onBeforeCompile=shader=>{
@@ -1633,6 +1652,8 @@ ${bedLight('terrainPoint.y')}
     const actorShadows=[];
     const shadeAxis=new THREE.Vector3(0,0,1);
     const heights={resident:1.76,horse:1.85,wolf:.86,husky:.66,stag:2.2,deer:1.43,fox:.57,bear:1.25};
+    // Какие звери попадают в кадр (см. цикл зверей в кадре игры).
+    const animalView=new THREE.Frustum(),animalViewMatrix=new THREE.Matrix4(),animalSphere=new THREE.Sphere();let animalFrame=0;
     // Реалистичные модели со Sketchfab (авторы в models/CREDITS.md); остальные звери пока Quaternius.
     const animalModels={stag:'elk',bear:'bear',horse:'horse-real'};
     async function spawn(type){
@@ -2132,6 +2153,7 @@ ${bedLight('terrainPoint.y')}
         smash:(x,z,r,dx,dz,v,contact)=>{
             const damage={work:0};
             damage.fences=farm.smash(x,z,r,dx,dz,v,contact,damage);
+            if(damage.fences)globalThis.walkBlackbox?.event('tractor-smash',v,damage.fences);
             damage.stakes=estate?.knock?.(x,z,r,dx,dz,contact);
             return damage;
         }});
@@ -2511,7 +2533,7 @@ ${bedLight('terrainPoint.y')}
     // Дикие птицы (birds.js): воробьи, голуби, вороны, утки, стаи скворцов.
     // Ближних птиц и бабочек рисуют настоящие 3D-модели (creature-models.js); файлы
     // грузятся чуть позже, чтобы не задерживать старт игры.
-    const creatureModels=createCreatureModels(THREE,scene,{mobile,prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
+    const creatureModels=createCreatureModels(THREE,scene,{mobile,camera,prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
     setTimeout(()=>['sparrow','pigeon','crow','butterfly'].forEach(k=>creatureModels.load(k)),2500);
     const birds=createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,models:creatureModels,
         call:(kind,bird,p,loud)=>ambience.birdCall(kind,bird,camera,loud)});
@@ -2549,7 +2571,7 @@ ${bedLight('terrainPoint.y')}
     globalThis.walkCollision=collision;   // для проверки и для других частей игры
     // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
     const body=createBodyPhysics({floor:deckAt,terrain:ground,steps:()=>furniture.steps?.()||[]});
-    const autos=createStreetCars(THREE,{tyres:tractor.tyres,bumpTree:(x,z,a)=>treeBump.value.set(x,z,elapsed,a),smash:(x,z,r,dx,dz,v)=>{const damage={work:0};return (farm.smash(x,z,r,dx,dz,v,null,damage)||0)+(estate?.knock?.(x,z,r,dx,dz,null)||0);},city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit:field.limit,
+    const autos=createStreetCars(THREE,{tyres:tractor.tyres,bumpTree:(x,z,a)=>{treeBump.value.set(x,z,elapsed,a);globalThis.walkBlackbox?.event('tree-bump',a);},smash:(x,z,r,dx,dz,v)=>{const damage={work:0};return (farm.smash(x,z,r,dx,dz,v,null,damage)||0)+(estate?.knock?.(x,z,r,dx,dz,null)||0);},city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit:field.limit,
         blocked:()=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting||!!globalThis.RaceTrack?.hold,
         reset(){target=null;stopInput();body.reset();acts.clearQueue();garden.cancel();}});
     // Автодром на «Дальних лугах»: трассы, ворота, светофор, заезд на время и призрак (race-track.js).
@@ -2710,7 +2732,7 @@ ${bedLight('terrainPoint.y')}
                 if(!acts.skipBlocked(blockedTarget))garden.skipBlocked();
             }
             if(bumped&&(treeBump.value.x!==bumped[0]||treeBump.value.y!==bumped[1]||elapsed-treeBump.value.z>1.2))
-                treeBump.value.set(bumped[0],bumped[1],elapsed,Math.min(.35,speed*.09));
+                treeBump.value.set(bumped[0],bumped[1],elapsed,Math.min(.35,speed*.09));globalThis.walkBlackbox?.event('tree-walk',speed);
             if(displacement>.001){
                 const desired=Math.atan2(p.x-oldX,p.z-oldZ)+Math.PI;
                 const turn=desired-resident.rotation.y;
@@ -2920,15 +2942,32 @@ ${bedLight('terrainPoint.y')}
             ripple.scale.setScalar(.14+wave*(cast?.56:1.0));ripple.material.opacity=(1-wave)*.50;
         }
         wildlife.update(dt,p);care.update(dt,p);wildFeeder?.update(dt);
+        animalView.setFromProjectionMatrix(animalViewMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+        animalFrame++;
+        crocodile?.update(dt,p,swimming>0?Math.max(depthHere,.5):depthHere);
+        if(crocKnock.t>0){
+            const k=Math.min(dt,crocKnock.t);crocKnock.t-=k;
+            const nx=p.x+crocKnock.x*k,nz=p.z+crocKnock.z*k;
+            if(floor(nx,nz)<p.y+.4){p.x=nx;p.z=nz;}
+        }
         for(const a of animals){
             if(!a.actor)continue;
             // Зверь дальше тумана всё равно не виден: не рисуем и не двигаем ему лапы (экономит силы телефона).
-            const far=(a.x-camera.position.x)**2+(a.z-camera.position.z)**2>((scene.fog?.far??170)+6)**2;
-            a.actor.body.visible=!a.sleeping&&!far;
-            if(a.sleeping||far)continue;
+            const camSq=(a.x-camera.position.x)**2+(a.z-camera.position.z)**2;
+            const far=camSq>((scene.fog?.far??170)+6)**2;
+            // Зверь за краем экрана (с запасом 2 м): тоже не рисуем и не считаем ему движения.
+            animalSphere.center.set(a.x,a.y,a.z);animalSphere.radius=(heights[a.type]||1.5)*1.3+2;
+            const hidden=!animalView.intersectsSphere(animalSphere);
+            a.actor.body.visible=!a.sleeping&&!far&&!hidden;
+            if(a.sleeping||far||hidden){a.skipDt=(a.skipDt||0)+dt;continue;}
             a.actor.body.position.set(a.x,a.y,a.z);
             a.actor.body.rotation.set(a.pitch,a.yaw+Math.PI,a.roll+(a.bank||0),'YXZ');
-            a.actor.play(a.anim||a.mood,a.rate,dt);
+            // Дальние звери (дальше 40 м) меняют позу через кадр, дальше 80 м — раз в 3 кадра:
+            // издалека разницы не видно, а телефону легче. Время копится, движение не замедляется.
+            a.skipDt=(a.skipDt||0)+dt;
+            const every=camSq>80**2?3:camSq>40**2?2:1;
+            if(every>1&&(animalFrame+a.index)%every)continue;
+            a.actor.play(a.anim||a.mood,a.rate,Math.min(a.skipDt,.25));a.skipDt=0;
             const rangeSq=(p.x-a.x)**2+(p.z-a.z)**2;
             if(rangeSq<36**2)a.actor.plantFeet(floor,a,rangeSq<16**2);
             // седло и уздечка видны только у ручной лошади
@@ -3119,6 +3158,7 @@ ${bedLight('terrainPoint.y')}
             }finally{landscape.end();}
         }
         perf?.part(8);
+        globalThis.walkBlackbox?.where(camera.position.x,camera.position.z,(weather?.raining?1:0)|(weather?.snowing?2:0)|(weather?.night?4:0)|(hd.active?8:0)|(city.venue?16:0));
         perf?.end(renderer,graphics.mode,garden.building?1:tractor.driving?2:cast?3:city.venue?4:0,worldPaused);
         requestAnimationFrame(frame);
     }

@@ -61,7 +61,7 @@ function createHdRender(THREE,renderer,scene,camera,{mobile,sun}){
         if(windowTime<1)return false;
         slowWindows=windowTime/windowFrames>1/30?slowWindows+1:0;
         windowTime=windowFrames=0;
-        if(slowWindows>=3){tooSlow=true;want=false;return true;}
+        if(slowWindows>=3){tooSlow=true;want=false;globalThis.walkBlackbox?.event('ao-off',windowFrames);return true;}
         return false;
     }
     return {

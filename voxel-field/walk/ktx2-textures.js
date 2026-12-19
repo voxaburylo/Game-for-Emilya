@@ -33,6 +33,7 @@
             texture.generateMipmaps=false;texture.flipY=false;
             if(compressed.mipmaps.length<2&&texture.minFilter!==THREE.LinearFilter&&texture.minFilter!==THREE.NearestFilter)texture.minFilter=THREE.LinearFilter;
             texture.needsUpdate=true;
+            if(THREE.TextureRelease)THREE.TextureRelease.watch(texture);
             if(onLoad)onLoad(texture);
         },undefined,fallback);
         return texture;
