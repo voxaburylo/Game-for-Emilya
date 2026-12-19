@@ -212,10 +212,10 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
                    {key:'offroad-1',model:'raptor',x:-25,z:-10.5,rot:Math.PI/2,hw:1.12,hd:2.98},
                    {key:'offroad-2',model:'canyon',x:-27,z:-17.8,rot:Math.PI/2,hw:1.0,hd:2.72}];
     let offroadLoading=false;
-    function offroadLot(){
+    function offroadLot(force){
         if(offroadLoading||!city.addCar||typeof THREE==='undefined'||!THREE.GLTFLoader)return;
         const far=offroad.every(s=>{const saved=earth.family?.cars?.[s.key];return Math.hypot(p.x-(saved?.x??s.x),p.z-(saved?.z??s.z))>90;});
-        if(far)return;
+        if(far&&!force)return;
         offroadLoading=true;
         const loader=new THREE.GLTFLoader();
         for(const s of offroad){
@@ -231,8 +231,43 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             },undefined,e=>console.warn('машина не загрузилась',s.model,e));
         }
     }
+    // Выбор машины в гараже (race-garage.js, 19.12.2026): другая своя машина встаёт на место этой,
+    // житель сразу за её рулём, а эта уезжает на стоянку той. Внедорожник подгружается, если ещё не виден.
+    let wanted=null;
+    function park(c,at){
+        Object.assign(c,{x:at.x,z:at.z,rot:at.rot,v:0,driven:false,moved:true});
+        const m=c.mesh;m.visible=true;
+        m.position.set(at.x,ground(at.x,at.z)+.02,at.z);m.rotation.set(0,at.rot,0);
+        for(const w of c.rig?.wheels||[]){w.pivot.position.y=w.hub;w.pivot.rotation.set(0,0,0);}
+        if(c.rig){c.rig.beam.visible=false;c.rig.lamps.forEach(l=>l.bulb.visible=false);c.rig.door.rotation.y=0;}
+        earth.family.cars[c.key]={...earth.family.cars[c.key],...pose(c)};
+    }
+    function swap(key){
+        if(!car||exit||phase<1||Math.abs(car.v)>.4)return false;
+        if(key===car.key)return true;
+        if(!earth.family.cars?.[key])return false;
+        const b=city.cars.find(o=>o.key===key);
+        if(!b){
+            // Ещё не загружена: внедорожники грузим сразу, городскую машину — когда город рядом.
+            if(offroad.some(s=>s.key===key)){wanted=key;offroadLot(true);return 'wait';}
+            return false;
+        }
+        wanted=null;
+        const a=car,here={x:a.x,z:a.z,rot:a.rot},there={x:b.x,z:b.z,rot:b.rot};
+        physics?.detach();tyres?.save();
+        park(a,there);park(b,here);
+        car=b;b.rig??=carRig(T,b);
+        garage()?.dress(b);
+        for(const w of b.rig.wheels)w.pivot.position.y=w.hub;
+        Object.assign(b,{driven:true,v:0,slip:0,steer:0,brake:false,throttle:0});
+        if(physics)physics.attach(b,b.rig.wheels);
+        earth.save();
+        return true;
+    }
+    globalThis.carSwap=swap;
     function update(dt){
         time+=dt;
+        if(wanted&&car&&city.cars.some(o=>o.key===wanted))swap(wanted);
         spray?.update(dt);
         if(!car)offroadLot();
         if(!car){
@@ -373,7 +408,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             panel.wheel.rotation.z=-car.steer*3;
         }
     }
-    return {update,view:follow,get sound(){if(!car)return null;return {v:car.v,model:car.model,cab:inside,hit:bang,hitId:bangId,drift:car.drift||0,mud:car.mud||0,slip:car.slip||0};},get active(){return !!car;},
+    return {update,view:follow,get sound(){if(!car)return null;return {v:car.v,model:car.model,cab:inside,hit:bang,hitId:bangId,drift:car.drift||0,mud:car.mud||0,slip:car.slip||0};},get active(){return !!car;},get car(){return car;},swap,
         // Ящик машины для обломков забора и игрушек (debris.js, toys.js), как tractor.box.
         get box(){
             if(!car)return null;
