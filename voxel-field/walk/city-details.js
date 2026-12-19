@@ -118,8 +118,9 @@ function createCityDetails(THREE,{shared,mobile,sky}){
             for(const s of [-1,1])b.box(ivory,x,1.73,z+s*w/2,.31,1.81,.105);
             b.box(ivory,x,top,z,.32,.105,w+.21);
             b.box(0xd3b68f,x,bottom,z,.38,.105,w+.24);
-            b.box(accent,x,1.73,z,.088,top-bottom,.064);
-            b.box(accent,x,2.15,z,.088,.065,w);
+            // White plastic frames, as on the upper floors.
+            b.box(0xf1f1ec,x,1.73,z,.088,top-bottom,.064);
+            b.box(0xf1f1ec,x,2.15,z,.088,.065,w);
             b.box(0x815438,x,2.74,z,.34,.07,w+.31);
         }
         wall.box(.24,top-bottom,Z-.24-edge,x,(top+bottom)/2,(edge+Z-.24)/2,0,2);
