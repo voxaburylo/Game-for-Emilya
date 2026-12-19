@@ -349,44 +349,115 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     const tube=(pts,r,mat=kitSteel)=>new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts,false,'catmullrom',.2),Math.max(8,pts.length*10),r,10,false),mat);
     const box=(w,h,d,mat=kitSteel)=>new T.Mesh(new T.BoxGeometry(w,h,d),mat);
     const cyl=(r,len,mat=kitSteel,seg=18)=>new T.Mesh(new T.CylinderGeometry(r,r,len,seg),mat);
+    // Мелкие детали обвеса. Локально +z — вперёд по машине; place() ставит узел на кузов.
+    const kitChrome=new T.MeshStandardMaterial({color:0xc9ccd0,roughness:.22,metalness:.55});
+    const kitReflect=new T.MeshStandardMaterial({color:0xe6e6e2,roughness:.08,metalness:.4,emissive:0x8a8678,emissiveIntensity:.35});
+    const kitRed=new T.MeshStandardMaterial({color:0xb3201c,roughness:.6});
+    const kitDark=new T.MeshStandardMaterial({color:0x0d0e0f,roughness:.75});
+    const place=(S,o,x,y,u)=>{o.position.copy(S.at(x,y,u));if(S.f<0)o.rotation.y+=Math.PI;return o;};
+    // Круглая фара: корпус-чаша, хромовый ободок, отражатель и светящееся стекло.
+    function roundLamp(r=.07){
+        const g=new T.Group();
+        const cup=new T.Mesh(new T.SphereGeometry(r,20,10,0,Math.PI*2,0,Math.PI/2),kitSteel);cup.rotation.x=-Math.PI/2;cup.scale.z=.8;g.add(cup);
+        const rim=new T.Mesh(new T.TorusGeometry(r*.97,r*.11,8,28),kitChrome);rim.position.z=.004;g.add(rim);
+        const refl=new T.Mesh(new T.CylinderGeometry(r*.9,r*.55,r*.35,24,1,true),kitReflect);refl.rotation.x=Math.PI/2;refl.position.z=-r*.1;g.add(refl);
+        const lens=new T.Mesh(new T.CircleGeometry(r*.88,28),kitLamp);lens.position.z=.006;g.add(lens);
+        const bulb=new T.Mesh(new T.SphereGeometry(r*.18,10,8),kitLamp);bulb.position.z=-r*.12;g.add(bulb);
+        const ear=box(.018,r*.7,.03);ear.position.set(0,-r*1.05,-r*.3);g.add(ear);
+        return g;
+    }
+    // Светодиодная балка: алюминиевый корпус с рёбрами, два ряда светодиодов, кронштейны по краям.
+    function ledBar(len){
+        const g=new T.Group(),h=.085,d=.075;
+        const body=box(len,h,d);g.add(body);
+        const fins=Math.round(len/.035);
+        for(let i=0;i<fins;i++){const f=box(.008,h*.8,.025);f.position.set(-len/2+.02+(len-.04)*i/(fins-1),0,-d/2-.01);g.add(f);}
+        const face=box(len-.03,h-.018,.004,kitDark);face.position.z=d/2+.001;g.add(face);
+        const n=Math.max(4,Math.round(len/.06)),geo=new T.CylinderGeometry(.016,.016,.006,12);
+        for(let row=0;row<2;row++)for(let i=0;i<n;i++){
+            const led=new T.Mesh(geo,kitLamp);led.rotation.x=Math.PI/2;
+            led.position.set(-len/2+.04+(len-.08)*i/(n-1),row?-.019:.019,d/2+.004);g.add(led);
+            const cup=new T.Mesh(new T.RingGeometry(.016,.024,14),kitReflect);cup.position.copy(led.position);cup.position.z+=.001;g.add(cup);
+        }
+        for(const s of [-1,1]){const end=new T.Mesh(new T.CylinderGeometry(h/2+.004,h/2+.004,.022,16),kitSteel);end.rotation.z=Math.PI/2;end.position.x=s*(len/2+.008);g.add(end);
+            const br=box(.012,.11,.05,kitMetal);br.position.set(s*(len/2+.022),-.04,0);g.add(br);}
+        return g;
+    }
     const kitBuild={
         bull(S){
-            const g=new T.Group(),yb=S.yLo+.14,yt=Math.max(yb+.32,S.hoodY-.06),ym=(yb+yt)/2,U=S.U,w=.4;
-            g.add(tube([S.at(-w,yb,U+.04),S.at(-w,yt-.07,U+.08),S.at(-w+.08,yt,U+.1),S.at(w-.08,yt,U+.1),S.at(w,yt-.07,U+.08),S.at(w,yb,U+.04)],.032));
-            g.add(tube([S.at(-w,ym,U+.065),S.at(w,ym,U+.065)],.024));
+            const g=new T.Group(),yb=S.yLo+.14,yt=Math.max(yb+.32,S.hoodY-.06),ym=(yb+yt)/2,U=S.U,w=.42;
+            // главная дуга, нижняя поперечина, вертикальные прутья решётки
+            g.add(tube([S.at(-w,yb,U+.05),S.at(-w,yt-.09,U+.09),S.at(-w+.09,yt,U+.11),S.at(w-.09,yt,U+.11),S.at(w,yt-.09,U+.09),S.at(w,yb,U+.05)],.034));
+            g.add(tube([S.at(-w,ym,U+.075),S.at(w,ym,U+.075)],.026));
+            for(const x of [-.14,0,.14])g.add(tube([S.at(x,ym,U+.078),S.at(x,yt-.01,U+.1)],.017));
+            // боковые «крылья» вокруг фар машины
             for(const s of [-1,1]){
-                g.add(tube([S.at(s*w,yb+.02,U+.04),S.at(s*(S.fW*.7),yb+.06,U-.04),S.at(s*(S.fW-.06),yb+.12,U-.22)],.028));
-                // круглая фара на верхней трубе
-                const pod=new T.Group(),body=cyl(.07,.08);body.rotation.x=Math.PI/2;pod.add(body);
-                const lens=new T.Mesh(new T.CircleGeometry(.058,20),kitLamp);lens.position.z=.041;pod.add(lens);
-                pod.position.copy(S.at(s*.2,yt+.085,U+.1));if(S.f<0)pod.rotation.y=Math.PI;g.add(pod);
-                const stem=box(.03,.05,.03);stem.position.copy(S.at(s*.2,yt+.035,U+.1));g.add(stem);
+                g.add(tube([S.at(s*w,yb+.03,U+.05),S.at(s*(w+.16),yb+.06,U+.01),S.at(s*(S.fW*.82),yb+.12,U-.12),S.at(s*(S.fW-.05),yb+.16,U-.28)],.028));
+                g.add(tube([S.at(s*w,ym-.02,U+.07),S.at(s*(w+.18),ym-.04,U+.02),S.at(s*(S.fW*.8),yb+.13,U-.12)],.022));
+                // фары с кронштейном на верхней дуге
+                const lamp=place(S,roundLamp(.075),s*.22,yt+.1,U+.12);g.add(lamp);
+                const post=box(.03,.07,.03);post.position.copy(S.at(s*.22,yt+.035,U+.11));g.add(post);
+                // площадка крепления к раме
+                const plate=box(.12,.16,.02,kitSteel);plate.position.copy(S.at(s*(w-.02),yb+.02,U-.02));g.add(plate);
+                for(const dy of [-.05,.05]){const bolt=new T.Mesh(new T.CylinderGeometry(.012,.012,.02,8),kitChrome);bolt.rotation.x=Math.PI/2;bolt.position.copy(S.at(s*(w-.02),yb+.02+dy,U-.008));g.add(bolt);}
             }
-            const plate=box(2*w-.06,.16,.012);plate.position.copy(S.at(0,yb+.06,U+.05));plate.rotation.x=S.f*.15;g.add(plate);
+            // защита бампера снизу с отверстиями под буксировку
+            const skid=box(2*w-.04,.14,.012);skid.position.copy(S.at(0,yb+.03,U+.055));skid.rotation.x=S.f*.18;g.add(skid);
+            for(const s of [-1,1]){const eye=new T.Mesh(new T.TorusGeometry(.03,.01,8,16),kitRed);eye.position.copy(S.at(s*.26,yb-.02,U+.07));g.add(eye);}
             return g;
         },
         winch(S){
-            const g=new T.Group(),y=S.yLo+.2,u=S.U+.06;
-            const drum=cyl(.06,.34,kitRope);drum.rotation.z=Math.PI/2;drum.position.copy(S.at(0,y,u));g.add(drum);
-            for(const s of [-1,1]){const end=box(.08,.16,.15);end.position.copy(S.at(s*.21,y,u));g.add(end);}
-            const motor=cyl(.07,.16);motor.rotation.z=Math.PI/2;motor.position.copy(S.at(.33,y,u));g.add(motor);
-            const lead=box(.26,.09,.02,kitMetal);lead.position.copy(S.at(0,y,u+.09));g.add(lead);
-            const hook=new T.Mesh(new T.TorusGeometry(.035,.011,8,16,Math.PI*1.5),kitMetal);hook.position.copy(S.at(0,y-.05,u+.12));hook.rotation.z=Math.PI*.75;g.add(hook);
+            const g=new T.Group(),y=S.yLo+.2,u=S.U+.07;
+            const W=place(S,new T.Group(),0,y,u);g.add(W);
+            // барабан с намотанным тросом (кольца витков)
+            const drum=cyl(.055,.3,kitRope);drum.rotation.z=Math.PI/2;W.add(drum);
+            for(let i=0;i<10;i++){const coil=new T.Mesh(new T.TorusGeometry(.058,.007,6,20),kitRope);coil.rotation.y=Math.PI/2;coil.position.x=-.13+i*.029;W.add(coil);}
+            for(const s of [-1,1]){
+                const end=box(.06,.17,.15);end.position.x=s*.18;W.add(end);
+                const cap=new T.Mesh(new T.CylinderGeometry(.075,.075,.012,20),kitSteel);cap.rotation.z=Math.PI/2;cap.position.x=s*.152;W.add(cap);
+            }
+            // мотор с рёбрами и редуктор с рычагом сцепления
+            const motor=cyl(.068,.17);motor.rotation.z=Math.PI/2;motor.position.x=.3;W.add(motor);
+            for(let i=0;i<5;i++){const rib=new T.Mesh(new T.TorusGeometry(.068,.006,6,18),kitSteel);rib.rotation.y=Math.PI/2;rib.position.x=.24+i*.03;W.add(rib);}
+            const gear=box(.09,.15,.13);gear.position.x=-.26;W.add(gear);
+            const lever=box(.018,.08,.018,kitRed);lever.position.set(-.26,.1,.03);lever.rotation.z=.4;W.add(lever);
+            // роликовый клюз: рамка и четыре ролика
+            const fl=new T.Group();fl.position.z=.1;W.add(fl);
+            const frame=box(.28,.13,.025);fl.add(frame);
+            const hole=box(.17,.05,.03,kitDark);hole.position.z=.003;fl.add(hole);
+            for(const yy of [-.035,.035]){const r=cyl(.014,.2,kitChrome,10);r.rotation.z=Math.PI/2;r.position.set(0,yy,.016);fl.add(r);}
+            for(const xx of [-.095,.095]){const r=cyl(.014,.09,kitChrome,10);r.position.set(xx,0,.016);fl.add(r);}
+            // трос к крюку и крюк с красной петлёй
+            const rope=cyl(.006,.06,kitRope,6);rope.rotation.x=Math.PI/2;rope.position.set(0,0,.14);W.add(rope);
+            const hook=new T.Mesh(new T.TorusGeometry(.03,.009,8,16,Math.PI*1.4),kitChrome);hook.position.set(0,-.03,.18);hook.rotation.set(0,Math.PI/2,Math.PI*.8);W.add(hook);
+            const strap=new T.Mesh(new T.TorusGeometry(.022,.006,6,12),kitRed);strap.position.set(0,.005,.18);W.add(strap);
             return g;
         },
         rack(S){
             const g=new T.Group(),y=S.roofY+.1,w=Math.max(.45,S.roofW-.1),u0=S.ur0+.08,u1=S.ur1-.04;
+            // корзина: нижняя рама, верхний бортик на стойках, поперечины-настил
             for(const s of [-1,1]){
                 g.add(tube([S.at(s*w,y,u0),S.at(s*w,y,u1)],.016));
-                for(const u of [u0+.05,u1-.05]){const foot=box(.05,.1,.07);foot.position.copy(S.at(s*w,y-.05,u));g.add(foot);}
+                g.add(tube([S.at(s*(w+.01),y+.09,u0+.02),S.at(s*(w+.01),y+.09,u1-.06)],.013));
+                const n=Math.max(3,Math.round((u1-u0)/.25));
+                for(let i=0;i<=n;i++){const up=box(.016,.09,.016);up.position.copy(S.at(s*(w+.005),y+.045,u0+.02+(u1-u0-.08)*i/n));g.add(up);}
+                // опоры на водостоки крыши с резиновыми подушками
+                for(const u of [u0+.08,(u0+u1)/2,u1-.1]){
+                    const foot=box(.05,.09,.08);foot.position.copy(S.at(s*w,y-.05,u));g.add(foot);
+                    const pad=box(.06,.014,.09,kitDark);pad.position.copy(S.at(s*w,y-.095,u));g.add(pad);
+                }
             }
             for(const u of [u0,u1])g.add(tube([S.at(-w,y,u),S.at(w,y,u)],.016));
-            const n=Math.max(2,Math.round((u1-u0)/.3));
-            for(let i=1;i<n;i++){const sl=box(2*w,.012,.045);sl.position.copy(S.at(0,y,u0+(u1-u0)*i/n));g.add(sl);}
-            // светодиодная балка спереди
-            const bar=box(2*w-.04,.075,.07);bar.position.copy(S.at(0,y+.06,u1+.02));g.add(bar);
-            const lens=box(2*w-.08,.05,.006,kitLamp);lens.position.copy(S.at(0,y+.06,u1+.056));g.add(lens);
-            for(let i=0;i<8;i++){const fin=box(.006,.055,.008);fin.position.copy(S.at(-w+.06+(2*w-.12)*i/7,y+.06,u1+.06));g.add(fin);}
+            g.add(tube([S.at(-w,y+.09,u0+.02),S.at(w,y+.09,u0+.02)],.013));
+            const n=Math.max(3,Math.round((u1-u0)/.16));
+            for(let i=1;i<n;i++){const sl=box(2*w,.01,.035);sl.position.copy(S.at(0,y,u0+(u1-u0)*i/n));g.add(sl);}
+            // обтекатель спереди и светодиодная балка на кронштейнах
+            const fair=box(2*w,.06,.012);fair.position.copy(S.at(0,y+.025,u1+.012));fair.rotation.x=-S.f*.6;g.add(fair);
+            g.add(place(S,ledBar(2*w-.08),0,y+.1,u1+.04));
+            // запаска и канистра в корзине — бездорожье
+            const spare=new T.Mesh(new T.TorusGeometry(.2,.075,10,24),kitDark);spare.rotation.x=Math.PI/2;spare.position.copy(S.at(-w*.35,y+.08,(u0+u1)/2-.15));g.add(spare);
+            const can=box(.16,.24,.3,new T.MeshStandardMaterial({color:0x3f5a2a,roughness:.55}));can.position.copy(S.at(w*.5,y+.13,(u0+u1)/2-.25));g.add(can);
+            const capc=cyl(.02,.03,kitDark,8);capc.position.copy(S.at(w*.5,y+.26,(u0+u1)/2-.15));g.add(capc);
             return g;
         },
         snork(S){
@@ -395,10 +466,22 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
             const uC=(uc+u1)/2+.04;
             const pts=[S.at(s*(S.side(u0,yA)+.04),yA,u0),S.at(s*(S.side(uc+.18,yB)+.05),yB,uc+.18),
                 S.at(s*(S.side(uC,yC)+.05),yC,uC),S.at(s*(S.side(u1,S.roofY-.05)+.06),yD,u1)];
-            g.add(tube(pts,.045));
-            // «голова» шноркеля смотрит вперёд
-            const head=box(.11,.1,.16);head.position.copy(S.at(pts[3].x,yD+.07,u1+.03));g.add(head);
-            const mouth=box(.09,.075,.01,kitRope);mouth.position.copy(S.at(pts[3].x,yD+.07,u1+.115));g.add(mouth);
+            const snorkMat=new T.MeshStandardMaterial({color:0x151617,roughness:.62});
+            g.add(tube(pts,.047,snorkMat));
+            // фланец у крыла и хомуты-кронштейны к стойке
+            const flange=new T.Mesh(new T.CylinderGeometry(.075,.075,.02,20),snorkMat);flange.position.copy(pts[0]);flange.rotation.z=Math.PI/2;g.add(flange);
+            for(const t of [.45,.7,.88]){
+                const curve=new T.CatmullRomCurve3(pts,false,'catmullrom',.2),p=curve.getPoint(t);
+                const clamp=new T.Mesh(new T.TorusGeometry(.052,.01,6,16),kitChrome);clamp.position.copy(p);clamp.lookAt(p.clone().add(curve.getTangent(t)));g.add(clamp);
+                const arm=box(.06,.02,.04);arm.position.copy(p);arm.position.x-=s*.05;g.add(arm);
+            }
+            // «голова»-воздухозаборник: скошенный корпус с решёткой
+            const top=pts[3];
+            const head=new T.Group();head.position.set(top.x,yD+.08,top.z);if(S.f<0)head.rotation.y=Math.PI;g.add(head);
+            const hb=new T.Mesh(new T.CylinderGeometry(.058,.05,.13,18),snorkMat);head.add(hb);
+            const hood=box(.12,.11,.17,snorkMat);hood.position.set(0,.03,.05);hood.rotation.x=-.25;head.add(hood);
+            const grill=box(.1,.08,.006,kitDark);grill.position.set(0,.02,.14);grill.rotation.x=-.25;head.add(grill);
+            for(let i=0;i<5;i++){const slat=box(.1,.006,.01,snorkMat);slat.position.set(0,-.012+i*.016,.143+i*.004);slat.rotation.x=-.25;head.add(slat);}
             return g;
         },
     };
