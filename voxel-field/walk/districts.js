@@ -18,7 +18,7 @@ function districtLanding(place,available){
 // minute on foot). A chip at the top shows where the resident is; tapping it opens a
 // 3D model of the whole neighbourhood: real relief, rivers, forests, district colours,
 // the players online. Drag to look around, pinch or wheel to zoom, tap to go somewhere.
-function createDistrictMap({field,position,travel,people,quarries,atlas,plants,free=()=>true,vehicles=()=>[]}){
+function createDistrictMap({field,position,travel,people,quarries,atlas,plants,free=()=>true,vehicles=()=>[],friendIds=()=>null}){
     // The offline road builder reads the initial targets here before roads exist.
     // In the game use the actual endpoints, including new destinations.
     const D=[
@@ -361,6 +361,47 @@ ${control('dismiss','Закрити карту',cross)}
             if(ok)taken.push({x:x-2,y:y+dy-2,w:w+4,h:h+4});
         }
     }
+    // Картинка вместо надписи. '' — оставить надпись, null — не показывать (обычные жилые дома города).
+    const ICONS=[[/школ/i,'🏫'],[/больниц|лікарн|клиник|амбулатор/i,'🏥'],[/полиц|поліц/i,'👮'],[/пожар/i,'🚒'],
+        [/пекарн/i,'🥖'],[/кафе|ресторан|кав'ярн|кофе/i,'☕'],[/магазин|маркет|супер|продукт|лавк|киоск|кіоск/i,'🛒'],
+        [/пошт|почт/i,'📦'],[/готел|гостиниц|отель/i,'🏨'],[/офис|офіс/i,'🏢'],[/банк/i,'🏦'],[/фонтан/i,'⛲'],
+        [/рыбалк|риболов/i,'🎣'],[/курятник/i,'🐔'],[/доска объявлений|дошка/i,'📋'],[/остановк|зупинк/i,'🚌'],
+        [/гараж|сто\b|автосервис/i,'🔧'],[/церк|храм/i,'⛪'],[/парк/i,'🌳'],[/библиотек|бібліотек/i,'📚'],
+        [/вокзал|станци/i,'🚉'],[/аптек/i,'💊'],[/сельхоз/i,'🚜']];
+    function placeIcon(o){
+        const name=String(o.name||'');
+        if(o.kind==='shop'){const k=/рыб/i.test(name)?'🐟':/рестор/i.test(name)?'🍽️':/овощ/i.test(name)?'🥕':'🛒';return k;}
+        for(const [re,icon] of ICONS)if(re.test(name))return icon;
+        if(o.kind==='building'&&/дом|будин|будиноч|жил/i.test(name))return null;
+        return '';
+    }
+    // Свои участки — золотая рамка по земле карты (видно поверх деревьев).
+    let plotsKey='';
+    function paintPlots(HS){
+        const ids=HS?[...HS.mine].sort():[],key=ids.join(',');
+        if(key===plotsKey)return;
+        plotsKey=key;
+        if(model.plots){model.group.remove(model.plots);model.plots.traverse(m=>{m.geometry?.dispose();m.material?.dispose();});model.plots=null;}
+        if(!ids.length)return;
+        const T=THREE,pos=[],idx=[],band=2.2;
+        const strip=(ax,az,bx,bz)=>{
+            const len=Math.hypot(bx-ax,bz-az),n=Math.max(1,Math.ceil(len/2)),nx=-(bz-az)/len*band/2,nz=(bx-ax)/len*band/2;
+            const base=pos.length/3;
+            for(let k=0;k<=n;k++){
+                const x=ax+(bx-ax)*k/n,z=az+(bz-az)*k/n,y=field.mapHeight(x,z)+.6;
+                pos.push(x-nx,y,z-nz,x+nx,y,z+nz);
+                if(k)idx.push(base+2*k-2,base+2*k-1,base+2*k,base+2*k-1,base+2*k+1,base+2*k);
+            }
+        };
+        for(const id of ids){
+            const l=HS.byId.get(id);if(!l)continue;
+            const x0=l.x0-.5,x1=l.x1+.5,z0=l.z0-.5,z1=l.z1+.5;
+            strip(x0,z0,x1,z0);strip(x1,z0,x1,z1);strip(x1,z1,x0,z1);strip(x0,z1,x0,z0);
+        }
+        const g=new T.BufferGeometry();g.setAttribute('position',new T.Float32BufferAttribute(pos,3));g.setIndex(idx);
+        const m=new T.Mesh(g,new T.MeshBasicMaterial({color:0xffc83a,side:T.DoubleSide,depthTest:false,transparent:true,opacity:.95}));
+        m.renderOrder=5;model.plots=m;model.group.add(m);
+    }
     let autoFit=true,lastView='',frame;
     function render(){
         if(!dlg.open||!model?.renderer)return;
@@ -407,22 +448,32 @@ ${control('dismiss','Закрити карту',cross)}
             if(d===selected||data.places.some(o=>o.site&&o.x===d.x&&o.z===d.z))continue;
             put(d.name,d.x,field.mapHeight(d.x,d.z)+6,d.z,d.name,'',()=>select(d),2,d.color);
         }
-        // Свой дом — один большой 🏠 над своим участком (homestead.js). Чужие дома —
-        // маленький серый домик с ником хозяина, чтобы не путать, где твой.
-        const HS=globalThis.Homestead,home=HS?.spawn?.();
+        // Свой дом — один большой 🏠 над своим домом (или над площадкой своего участка,
+        // пока дом не построен). Чужие дома — маленький серый домик с ником, дома друзей — зелёные.
+        // Играют дети, которые не умеют читать: у мест вместо надписей — картинки.
+        const HS=globalThis.Homestead,friends=friendIds()||new Set();
         const lotOf=(x,z)=>HS?.lots.find(l=>x>=l.x0-.5&&x<=l.x1+.5&&z>=l.z0-.5&&z<=l.z1+.5)||null;
+        let home=HS?.spawn?.();
+        const myHouse=data.places.find(o=>o.kind==='house'&&HS?.mine.has(lotOf(o.x,o.z)?.id));
+        if(myHouse)home={x:myHouse.x,z:myHouse.z,h:myHouse.h};
+        paintPlots(HS);
         for(const o of data.places){
             if(o===selected||(!o.site&&cam.dist>195&&o.kind!=='house'&&o.kind!=='shop'))continue;
             let name=o.name,cls=o.site?'site':'place';
             if(o.kind==='house'){
-                const l=lotOf(o.x,o.z);
+                const l=lotOf(o.x,o.z),who=l&&HS.ownerOf(l.id);
                 if(l&&HS.mine.has(l.id))continue;
-                name='🏠 '+(l&&HS.ownerOf(l.id)?.nick||'');cls='place other-home';
+                const friend=who&&friends.has(who.uid);
+                name=(friend?'💚🏠 ':'🏠 ')+(who?.nick||'');cls='place other-home'+(friend?' friend-home':'');
+            }else if(!o.site){
+                const icon=placeIcon(o);
+                if(icon===null)continue;
+                if(icon){name=icon;cls='place icon';}
             }
             put(o.id,o.x,field.mapHeight(o.x,o.z)+o.h+2,o.z,name,
                 cls,()=>select(o),o.site?6:o.kind==='house'?3:1,null,o.id);
         }
-        if(home&&selected?.id!=='my-home')put('my-home',home.x,field.mapHeight(home.x,home.z)+8,home.z,'🏠','my-home',
+        if(home&&selected?.id!=='my-home')put('my-home',home.x,field.mapHeight(home.x,home.z)+(home.h||0)+3,home.z,'🏠','my-home',
             ()=>select({id:'my-home',x:home.x,z:home.z,name:'🏠',home:true}),10);
         ps.forEach((o,i)=>put('pl'+i+(o.friend?'f':''),o.x,field.mapHeight(o.x,o.z)+13*pinScale,o.z,
             (o.friend?'💚 ':'')+o.name,o.friend?'p friend':'p',()=>select(player(o)),4));

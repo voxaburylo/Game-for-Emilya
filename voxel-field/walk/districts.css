@@ -36,6 +36,8 @@ html body dialog#district-map[open]{
 #district-map .dm-labels .place{font-size:12px;padding:4px 8px;background:#fff2d7}
 #district-map .dm-labels .me{cursor:inherit;pointer-events:none;background:#205ebd;color:#fff;border:2px solid white}
 #district-map .dm-labels .other-home{background:#e6e6e1;color:#555;font-size:11px;padding:3px 7px;opacity:.9}
+#district-map .dm-labels .friend-home{background:#cdeccf;color:#1d5a32}
+#district-map .dm-labels .icon{font-size:22px;line-height:26px;padding:2px 6px;background:#fffaf0e8}
 #district-map .dm-labels .my-home{font-size:34px;line-height:40px;padding:4px 10px;background:#ffd76a;border:3px solid #fff;box-shadow:0 2px 8px #14291580}
 #district-map .dm-labels .p{background:#b94541;color:white}
 #district-map .dm-labels .friend{background:#227448}
