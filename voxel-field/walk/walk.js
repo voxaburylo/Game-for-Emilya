@@ -1631,6 +1631,8 @@ ${bedLight('terrainPoint.y')}
     const actorShadows=[];
     const shadeAxis=new THREE.Vector3(0,0,1);
     const heights={resident:1.76,horse:1.85,wolf:.86,husky:.66,stag:2.2,deer:1.43,fox:.57,bear:1.25};
+    // Какие звери попадают в кадр (см. цикл зверей в кадре игры).
+    const animalView=new THREE.Frustum(),animalViewMatrix=new THREE.Matrix4(),animalSphere=new THREE.Sphere();let animalFrame=0;
     // Реалистичные модели со Sketchfab (авторы в models/CREDITS.md); остальные звери пока Quaternius.
     const animalModels={stag:'elk',bear:'bear',horse:'horse-real'};
     async function spawn(type){
@@ -2509,7 +2511,7 @@ ${bedLight('terrainPoint.y')}
     // Дикие птицы (birds.js): воробьи, голуби, вороны, утки, стаи скворцов.
     // Ближних птиц и бабочек рисуют настоящие 3D-модели (creature-models.js); файлы
     // грузятся чуть позже, чтобы не задерживать старт игры.
-    const creatureModels=createCreatureModels(THREE,scene,{mobile,prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
+    const creatureModels=createCreatureModels(THREE,scene,{mobile,camera,prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
     setTimeout(()=>['sparrow','pigeon','crow','butterfly'].forEach(k=>creatureModels.load(k)),2500);
     const birds=createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,models:creatureModels,
         call:(kind,bird,p,loud)=>ambience.birdCall(kind,bird,camera,loud)});
@@ -2913,15 +2915,26 @@ ${bedLight('terrainPoint.y')}
             ripple.scale.setScalar(.14+wave*(cast?.56:1.0));ripple.material.opacity=(1-wave)*.50;
         }
         wildlife.update(dt,p);care.update(dt,p);wildFeeder?.update(dt);
+        animalView.setFromProjectionMatrix(animalViewMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
+        animalFrame++;
         for(const a of animals){
             if(!a.actor)continue;
             // Зверь дальше тумана всё равно не виден: не рисуем и не двигаем ему лапы (экономит силы телефона).
-            const far=(a.x-camera.position.x)**2+(a.z-camera.position.z)**2>((scene.fog?.far??170)+6)**2;
-            a.actor.body.visible=!a.sleeping&&!far;
-            if(a.sleeping||far)continue;
+            const camSq=(a.x-camera.position.x)**2+(a.z-camera.position.z)**2;
+            const far=camSq>((scene.fog?.far??170)+6)**2;
+            // Зверь за краем экрана (с запасом 2 м): тоже не рисуем и не считаем ему движения.
+            animalSphere.center.set(a.x,a.y,a.z);animalSphere.radius=(heights[a.type]||1.5)*1.3+2;
+            const hidden=!animalView.intersectsSphere(animalSphere);
+            a.actor.body.visible=!a.sleeping&&!far&&!hidden;
+            if(a.sleeping||far||hidden){a.skipDt=(a.skipDt||0)+dt;continue;}
             a.actor.body.position.set(a.x,a.y,a.z);
             a.actor.body.rotation.set(a.pitch,a.yaw+Math.PI,a.roll+(a.bank||0),'YXZ');
-            a.actor.play(a.anim||a.mood,a.rate,dt);
+            // Дальние звери (дальше 40 м) меняют позу через кадр, дальше 80 м — раз в 3 кадра:
+            // издалека разницы не видно, а телефону легче. Время копится, движение не замедляется.
+            a.skipDt=(a.skipDt||0)+dt;
+            const every=camSq>80**2?3:camSq>40**2?2:1;
+            if(every>1&&(animalFrame+a.index)%every)continue;
+            a.actor.play(a.anim||a.mood,a.rate,Math.min(a.skipDt,.25));a.skipDt=0;
             const rangeSq=(p.x-a.x)**2+(p.z-a.z)**2;
             if(rangeSq<36**2)a.actor.plantFeet(floor,a,rangeSq<16**2);
             // седло и уздечка видны только у ручной лошади
