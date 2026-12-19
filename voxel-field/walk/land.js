@@ -128,7 +128,7 @@ function createLand(THREE,scene,{earth,ground,world,message}){
     // Старое сохранение: всё, что уже стоит на земле, остаётся твоим.
     function grantBuilt(){
         const spots=[];
-        for(const key of earth.beds.keys()){const [x,z]=key.split(',').map(Number);spots.push([x,z]);}
+        for(const b of earth.beds.values())if(!b.remote)spots.push([b.x,b.z]);
         for(const v of earth.landscape.values())spots.push([v.x,v.z]);
         for(const v of earth.walls.values())spots.push([v.x,v.z]);
         try{for(const c of JSON.parse(localStorage.getItem('riverside.walk.farm.v1')||'null')?.coops||[])spots.push([c.x,c.z]);}catch{}

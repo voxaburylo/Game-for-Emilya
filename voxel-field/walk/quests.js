@@ -187,7 +187,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         case 'dug':return family.dug;
         case 'sown':return family.sown;
         case 'picked':return family.picked;
-        case 'carrotSown':return [...earth.beds.values()].some(b=>b.crop==='carrot')||family.harvest.carrot>0?1:0;
+        case 'carrotSown':return [...earth.beds.values()].some(b=>!b.remote&&b.crop==='carrot')||family.harvest.carrot>0?1:0;
         case 'foundation':{let n=0;for(const c of earth.landscape.values())if(c?.type==='foundation')n++;return n;}
         case 'walls':return earth.walls.size;
         case 'felled':return earth.felled?.size||0;

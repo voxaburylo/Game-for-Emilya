@@ -478,7 +478,7 @@ function forestEarth(world,{district=false,job=null}={}){
             if((localStorage.getItem(storage)??null)!==lastSave){
                 globalThis.location?.reload();return false;
             }
-            const state={family,projects:[...projects.values()],shift:job?.state,permits:[...permits],excavation:wild?.packDigs?.(),piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],walls:[...walls.values()],beds:[...beds.values()],grades:Array.from(graded,k=>[k,grades[k]]),scraped:[...scraped],bare:Array.from(graded,k=>disturb[k]>.004?[k,+Math.min(49,disturb[k]).toFixed(3)]:null).filter(Boolean),ruts:[...rutDepth],wildRuts:wild?.pack(),loose:Array.from(graded,k=>loose[k]>0?[k,loose[k]]:null).filter(Boolean),bulk:[...bulk].filter(([k])=>loose[k]>0),settling:[...active],cells:Array.from(changed,k=>[k,delta[k]]),grid:[left,top,cols],pending};
+            const state={family,projects:[...projects.values()],shift:job?.state,permits:[...permits],excavation:wild?.packDigs?.(),piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],walls:[...walls.values()],beds:[...beds.values()].filter(b=>!b.remote),grades:Array.from(graded,k=>[k,grades[k]]),scraped:[...scraped],bare:Array.from(graded,k=>disturb[k]>.004?[k,+Math.min(49,disturb[k]).toFixed(3)]:null).filter(Boolean),ruts:[...rutDepth],wildRuts:wild?.pack(),loose:Array.from(graded,k=>loose[k]>0?[k,loose[k]]:null).filter(Boolean),bulk:[...bulk].filter(([k])=>loose[k]>0),settling:[...active],cells:Array.from(changed,k=>[k,delta[k]]),grid:[left,top,cols],pending};
             const tyres=tyreHistory?.pack();
             let next=JSON.stringify(tyres?.length?{...state,tyres}:state);
             try{localStorage.setItem(storage,next);}
@@ -2311,7 +2311,32 @@ function forestEarth(world,{district=false,job=null}={}){
         const owned=globalThis.riversideLand?.lots?.().home.filter(l=>l.owned).length||1;
         return b.start+b.perLot*Math.max(0,owned-1);
     }
-    function bedRoom(){return Math.max(0,bedLimit()-beds.size);}
+    function ownBedCount(){let n=0;for(const b of beds.values())if(!b.remote)n++;return n;}
+    function bedRoom(){return Math.max(0,bedLimit()-ownBedCount());}
+    // Грядки соседей и друзей (net.js): только показать. Помечены remote — не сохраняются
+    // на этом устройстве, не считаются в лимит, уход за ними делает лишь хозяин (landOwns).
+    // На месте своей грядки чужая не ставится.
+    function setRemoteBeds(list){
+        let changedAny=false;
+        for(const [k,b] of beds)if(b.remote){beds.delete(k);changedAny=true;}
+        for(const raw of Array.isArray(list)?list:[]){
+            if(!Number.isInteger(raw?.x)||!Number.isInteger(raw.z)||Math.abs(raw.x)>=10000||Math.abs(raw.z)>=10000)continue;
+            const key=raw.x+','+raw.z;
+            if(beds.has(key)||!brush(raw.x,raw.z,.59).length)continue;
+            const bed={x:raw.x,z:raw.z,crop:null,planted:0,remote:true};
+            if(Object.hasOwn(gardenCrops,raw.crop)&&Number.isFinite(raw.planted)){
+                bed.crop=raw.crop;bed.planted=raw.planted;
+                bed.covered=Number.isFinite(raw.covered)&&raw.covered>0?raw.covered:Math.max(1,raw.planted);
+                if(Number.isFinite(raw.watered)&&raw.watered>=Math.max(bed.planted,bed.covered))bed.watered=raw.watered;
+            }
+            for(const k of ['lag','weeds','bugs','fed','hard','dead','health'])if(Object.hasOwn(raw,k))bed[k]=raw[k];
+            cleanCare(bed);
+            bed.relief=makeSoilField(bed);
+            beds.set(key,bed);changedAny=true;
+        }
+        if(changedAny){revision++;terrainRevision++;}
+        return changedAny;
+    }
     // Уход за грядкой (garden-care.js): сорняки, жуки, компост, здоровье, сухая земля.
     // lag — сколько мс растение «потеряло» (засуха, сорняки) или выиграло (компост, пчёлы).
     function cleanCare(bed){
@@ -2457,7 +2482,7 @@ function forestEarth(world,{district=false,job=null}={}){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {buildingChecks,job,district,bedLimit,bedRoom,buildShort,buildReason,payBuild,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,tend,compostPrice,gather,recordCatch,quantity,useFood:(id,action,hero)=>useFood(id,action,hero),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,landscape,landscapeAt,foundationAt,walls,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,healRuts,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,sandAt,dirtRoad,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {buildingChecks,job,district,bedLimit,bedRoom,buildShort,buildReason,payBuild,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,tend,compostPrice,gather,recordCatch,quantity,useFood:(id,action,hero)=>useFood(id,action,hero),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,setRemoteBeds,ownBedCount,landscape,landscapeAt,foundationAt,walls,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,healRuts,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,sandAt,dirtRoad,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.
@@ -3016,7 +3041,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         const count=plan.items.length,missing=plan.cost-earth.family.coins;
         if(!count&&!(mode==='fillBeds'&&plan.planted)){
             cancel();
-            message(mode==='dig'?(earth.bedRoom&&!earth.bedRoom()?'🥕 '+earth.beds.size+' / '+earth.bedLimit()+' · Больше грядок — купи ещё участок.':'Здесь нет свободной земли.'):mode==='fillBeds'?'Здесь нет грядок.':
+            message(mode==='dig'?(earth.bedRoom&&!earth.bedRoom()?'🥕 '+earth.ownBedCount()+' / '+earth.bedLimit()+' · Больше грядок — купи ещё участок.':'Здесь нет свободной земли.'):mode==='fillBeds'?'Здесь нет грядок.':
                 mode==='water'?'Здесь нет грядок, которым нужен полив.':mode==='harvest'?'Здесь пока нечего собирать.':'Для посева нужны пустые грядки.');
             return;
         }

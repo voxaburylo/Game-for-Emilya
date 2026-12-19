@@ -8,17 +8,24 @@
 //    copy kept in the room's row; whoever changes it saves the row and tells the others,
 //    who load it. Each owner is in charge of their own plots: a save takes their own
 //    plots from the device and everyone else's from the row (mergeHouseByOwner).
-// Coins, crops, the bag and tools stay each player's own.
+// Coins, the harvest in the bag and tools stay each player's own. Garden beds are shown
+// to everyone: each owner sends their own beds, the others only look (earth.setRemoteBeds).
 const NET_URL='https://wvbqkedzsijveyhuldqp.supabase.co';
 const NET_KEY='sb_publishable_6G_lLbkUOuX2kiDDNb3mtg_4_0bcFxn';
 
 // Общий дом комнаты собирается по хозяевам участков: своё (owner(o)==='mine') берётся
 // с устройства, чужое — из базы, ничьё (вне участков) — из базы плюс новое с устройства.
-const houseEntryKey={landscape:b=>b.x+','+b.z,walls:w=>w.x+','+w.z+','+w.axis,furniture:i=>[i?.id,i?.x,i?.z,i?.rot].join('|'),orchard:t=>t.x+','+t.z};
+const houseEntryKey={beds:b=>b.x+','+b.z,landscape:b=>b.x+','+b.z,walls:w=>w.x+','+w.z+','+w.axis,furniture:i=>[i?.id,i?.x,i?.z,i?.rot].join('|'),orchard:t=>t.x+','+t.z};
 function mergeHouseByOwner(server,local,owner){
     const out={};
-    for(const part of ['landscape','walls','furniture','orchard']){
+    for(const part of ['landscape','walls','furniture','orchard','beds']){
         const key=houseEntryKey[part],map=new Map();
+        if(part==='beds'){
+            // Грядки только на участках: свои с устройства, чужие из базы, ничьих не бывает.
+            for(const o of server?.beds||[])if(o&&owner(o)==='other')map.set(key(o),o);
+            for(const o of local?.beds||[])if(o&&owner(o)==='mine')map.set(key(o),o);
+            out.beds=[...map.values()];continue;
+        }
         for(const o of server?.[part]||[])if(o&&owner(o)!=='mine')map.set(key(o),o);
         for(const o of local?.[part]||[]){
             if(!o)continue;
@@ -155,7 +162,23 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     const readList=key=>{try{const v=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(v)?v:[];}catch{return [];}};
     function snapshot(){
         let items=[];try{items=JSON.parse(localStorage.getItem(furnitureKey)||'[]');}catch{}
-        return JSON.stringify({landscape:[...earth.landscape.values()],walls:[...earth.walls.values()],furniture:items,orchard:readList(orchardKey)});
+        return JSON.stringify({landscape:[...earth.landscape.values()],walls:[...earth.walls.values()],furniture:items,orchard:readList(orchardKey),beds:ownBeds()});
+    }
+    // Свои грядки для гостей: только то, что видно. Часы роста (lag) и здоровье округлены,
+    // чтобы огород не отправлялся заново каждые несколько секунд.
+    function ownBeds(){
+        if(!H()?.lots||!earth.beds)return [];
+        const out=[];
+        for(const b of earth.beds.values()){
+            if(b.remote||where(b)!=='mine')continue;
+            const o={x:b.x,z:b.z};
+            if(b.crop){o.crop=b.crop;o.planted=b.planted;o.covered=b.covered;if(b.watered)o.watered=b.watered;}
+            if(b.lag)o.lag=Math.round(b.lag/60000)*60000;
+            if(b.health!==undefined)o.health=Math.round(b.health*10)/10;
+            for(const k of ['weeds','bugs','fed','hard','dead'])if(b[k])o[k]=b[k];
+            out.push(o);
+        }
+        return out;
     }
     let synced=null,applying=false,saving=null;
     async function apply(data){
@@ -165,6 +188,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             earth.walls.clear();for(const w of data.walls||[])if(w&&['x','z'].includes(w.axis))earth.walls.set(wallKey(w.x,w.z,w.axis),w);
             localStorage.setItem(furnitureKey,JSON.stringify(data.furniture||[]));
             localStorage.setItem(orchardKey,JSON.stringify(Array.isArray(data.orchard)?data.orchard:[]));globalThis.orchard?.reload();
+            earth.setRemoteBeds?.(H()?.lots?(Array.isArray(data.beds)?data.beds:[]).filter(b=>where(b)==='other'):[]);
             earth.touch();await furniture.reload();cottage.refreshWalls();
         }finally{applying=false;synced=snapshot();}
     }
@@ -185,7 +209,9 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         for(const i of local)if(!items.has(itemKey(i))){items.set(itemKey(i),i);added++;}
         const trees=new Map();for(const t of server.orchard||[])if(Number.isFinite(t?.x)&&Number.isFinite(t?.z))trees.set(t.x+','+t.z,t);
         for(const t of readList(orchardKey))if(Number.isFinite(t?.x)&&!trees.has(t.x+','+t.z)){trees.set(t.x+','+t.z,t);added++;}
-        return {data:{landscape:[...land.values()],walls:[...walls.values()],furniture:[...items.values()],orchard:[...trees.values()]},added};
+        const beds=new Map();for(const b of server.beds||[])if(Number.isInteger(b?.x)&&Number.isInteger(b?.z))beds.set(b.x+','+b.z,b);
+        for(const b of ownBeds())if(JSON.stringify(beds.get(b.x+','+b.z))!==JSON.stringify(b)){beds.set(b.x+','+b.z,b);added++;}
+        return {data:{landscape:[...land.values()],walls:[...walls.values()],furniture:[...items.values()],orchard:[...trees.values()],beds:[...beds.values()]},added};
     }
     async function pull(){
         const {data,error}=await client.from('world_state').select('data').eq('id',room).maybeSingle();
@@ -228,7 +254,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     }
     const byOwner=(server,local)=>mergeHouseByOwner(server,local,where);
     const entryKey=houseEntryKey;
-    const mineOnly=d=>JSON.stringify(['landscape','walls','furniture','orchard'].map(p=>(d?.[p]||[]).filter(o=>where(o)==='mine').map(entryKey[p]).sort()));
+    const mineOnly=d=>JSON.stringify(['landscape','walls','furniture','orchard','beds'].map(p=>(d?.[p]||[]).filter(o=>where(o)==='mine').map(entryKey[p]).sort()));
     async function push(again=0){
         const local=JSON.parse(snapshot());
         let data=local;
