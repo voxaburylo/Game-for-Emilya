@@ -1493,7 +1493,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         tm.box(w+.5,.08,pw+.1,0,py+ph/2+.04,d/2+.2-pw/2);tm.box(w+.5,.08,pw+.1,0,py+ph/2+.04,-(d/2+.2-pw/2));
         tm.box(pw+.1,.08,d+.4,w/2+.2-pw/2,py+ph/2+.04,0);tm.box(pw+.1,.08,d+.4,-(w/2+.2-pw/2),py+ph/2+.04,0);
         {const pmesh=pm.mesh(wallMat,g);if(pmesh){pmesh.matrixAutoUpdate=true;pmesh.castShadow=true;}}
-        const trim=lambert({color:b.trim}),gm=merger(),rm=merger(),wm=merger();
+        const trim=lambert({color:b.trim}),gm=merger(),rm=merger(),wm={box:(w2,h2,d2,x,y,z,ry=0)=>extra.box(0xf1f1ec,x,y,z,w2,h2,d2,ry)};
         tm.box(w+.4,.35,d+.4,0,b.h+.05,0);
         rm.box(w-.2,.2,d-.2,0,b.h+.3,0,0,3);
         const floors=Math.max(1,Math.round(b.h/3.4)),fh=b.h/floors,fz=d/2;
@@ -1626,7 +1626,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             const lamp=new THREE.Mesh(new THREE.BoxGeometry(.5,.32,.22),new THREE.MeshBasicMaterial({color:b.beacon}));
             lamp.position.set(0,doorH+1.72,fz+.16);g.add(lamp);tm.box(.62,.08,.3,0,doorH+1.54,fz+.14);
         }
-        for(const [m,material] of [[tm,trim],[gm,mat.window],[rm,mat.roof],[wm,mat.pvc],[pl,mat.plinth]]){const mesh=m.mesh(material,g);if(mesh)mesh.matrixAutoUpdate=true;}
+        for(const [m,material] of [[tm,trim],[gm,mat.window],[rm,mat.roof],[pl,mat.plinth]]){const mesh=m.mesh(material,g);if(mesh)mesh.matrixAutoUpdate=true;}
         // The door: a warm lit hall behind it and a glass leaf that swings inwards.
         const hall=new THREE.Mesh(new THREE.PlaneGeometry(doorW,doorH),new THREE.MeshBasicMaterial({map:hallTexture()}));
         hall.position.set(0,doorH/2+.1,fz+.015);g.add(hall);
@@ -1754,7 +1754,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         const [name,px]=cladding[id]||[];if(!name)return 0;
         if(!claddingMats.has(name)){const m=lambert({map:tex('decor/'+name+'.jpg'),...relief(name,1.2),side:THREE.DoubleSide});shared.add(m);claddingMats.set(name,m);}
         const material=claddingMats.get(name),meshes=[],a=new THREE.Vector3(),b=new THREE.Vector3(),c=new THREE.Vector3(),n=new THREE.Vector3(),e=new THREE.Vector3();
-        scene.updateMatrixWorld(true);scene.traverse(o=>{if(o.isMesh&&!o.isSkinnedMesh&&!o.geometry.groups.length)meshes.push(o);});
+        scene.updateMatrixWorld(true);scene.traverse(o=>{if(o.isMesh&&!o.isSkinnedMesh&&!o.geometry.groups.length&&o.material.map)meshes.push(o);});
         let total=0;
         for(const mesh of meshes){
             const g=mesh.geometry,pos=g.attributes.position,tc=g.attributes.uv,count=g.index?g.index.count:pos.count,at=i=>g.index?g.index.getX(i):i;
