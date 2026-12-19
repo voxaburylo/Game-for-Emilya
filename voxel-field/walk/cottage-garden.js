@@ -146,7 +146,13 @@ function bankPlantPatch(world,earth,ground,chunks=null){
     // shingle, wet meadow and reeds continue across streaming boundaries.
     function shoreline(x,z,h){
         if(bridgeKeep(x,z)>.28)return null;
-        if(typeof fishingPierSpots!=='undefined'&&fishingPierSpots.some(q=>Math.abs(z-q.z)<2.7&&(x-3)*q.side>0))return null;
+        const pierNear=typeof fishingPierSpots!=='undefined'&&fishingPierSpots.find(q=>Math.abs(z-q.z)<2.7&&(x-3)*q.side>0);
+        if(pierNear){
+            // У мостков: на берегу чисто (проход), а на воде по бокам настила — кувшинки.
+            if(h>=-.23||Math.abs(z-pierNear.z)<1.55||hash(x,z,75)>.7)return null;
+            const p=plant(x+(hash(x,z,13)-.5)*.4,z+(hash(x,z,12)-.5)*.3,'lily',false);
+            p.size=.8+.4*p.seed;return p;
+        }
         if(typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))return null;
         const patch=.52*Math.sin(.39*z+.18*x)+.36*Math.cos(.14*z-.31*x)+.12*Math.sin(.73*x-.66*z);
         const pick=hash(x,z,31);

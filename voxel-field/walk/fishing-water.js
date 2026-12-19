@@ -118,7 +118,8 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/'
         sunDir:{value:sunDir},sunPower:{value:W.sunPower},sunColor:{value:new THREE.Color(1,.95,.85)},
         tint:{value:new THREE.Vector3(...W.tint)},lightLevel:{value:W.light},
         camNear:{value:camera.near},camFar:{value:camera.far},screen:{value:new THREE.Vector2(size.x,size.y)},
-        rings:{value:rings},fogAmount:{value:W.fog},fogColor:{value:horizonColor}
+        rings:{value:rings},fogAmount:{value:W.fog},fogColor:{value:horizonColor},
+        clearSpot:{value:new THREE.Vector4(0,0,1,0)}// x,z,радиус,сила: вода прозрачнее над пойманной рыбой
     };
     const waveGLSL=fishingWaves.map(([dx,dz,L,q,amp],i)=>`
         {float k=${(2*Math.PI/L).toFixed(5)};float c=${Math.sqrt(9.8/(2*Math.PI/L)).toFixed(5)};
@@ -143,7 +144,7 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/'
             }`,
         fragmentShader:fishingSkyGLSL+`
             uniform float time,wind,rain,sunPower,lightLevel,camNear,camFar,fogAmount;
-            uniform sampler2D normalMap,refractMap,depthMap;uniform vec3 sunDir,sunColor,tint,fogColor;uniform vec2 screen;
+            uniform sampler2D normalMap,refractMap,depthMap;uniform vec3 sunDir,sunColor,tint,fogColor;uniform vec2 screen;uniform vec4 clearSpot;
             uniform vec4 rings[${RINGS}];
             varying vec3 vWorld;varying vec3 vNormal;varying vec4 vClip;
             float linearDepth(float z){float n=camNear,f=camFar;return n*f/(f-z*(f-n));}
@@ -210,14 +211,17 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/'
                 float thick=localDepth/max(.30,facing);
                 off*=smoothstep(0.,.35,localDepth);
                 `}
-                vec3 below=texture2D(refractMap,suv+off).rgb;
+                // Над пойманной рыбой вода светлее: видно, как она бьётся.
+                float cs=clearSpot.w*(1.-smoothstep(clearSpot.z*.3,clearSpot.z,distance(vWorld.xz,clearSpot.xy)));
+                thick*=1.-.92*cs;off*=1.-.6*cs;
+                vec3 below=texture2D(refractMap,suv+off).rgb*(1.+.35*cs);
                 // Чем толще слой воды, тем меньше видно: красный гаснет быстрее (зеленовато-бурая речная вода).
                 vec3 absorb=exp(-thick*vec3(1.1,.62,.55));
                 vec3 deep=tint*lightLevel*(.55+.45*clamp(sunDir.y*2.,0.,1.));
                 vec3 water=below*absorb+deep*(1.-absorb);
                 // Мутность у самой поверхности при взгляде вскользь.
-                water=mix(water,deep,clamp(1.-facing,0.,1.)*.35);
-                vec3 color=mix(water,refl,fresnel)+sunColor*spec;
+                water=mix(water,deep,clamp(1.-facing,0.,1.)*.35*(1.-cs));
+                vec3 color=mix(water,refl,fresnel*(1.-.65*cs))+sunColor*spec;
                 // Пена у кромки и у опор (там, где вода тонкая).
                 float foamEdge=1.-smoothstep(.02,.22,thick);
                 float foamNoise=texture2D(normalMap,uv*.9+time*.03).r;
@@ -334,6 +338,7 @@ function createFishingWorld(THREE,{renderer,scene,camera,weather,base='fishing/'
     const api={
         UNDER,water,bed,sky,sun,sunDir,hemi,bedHeight,landHeight,land:landMesh,horizonColor,
         surface(x,z,t){return fishingWaveHeight(x,z,t,W.wind);},
+        clearSpot(x,z,r,strength){waterUniforms.clearSpot.value.set(x,z,r,strength);},
         ring(x,z,strength=1,t=waterUniforms.time.value){rings[ringIndex].set(x,z,t,strength);ringIndex=(ringIndex+1)%RINGS;},
         resize(w,h){refraction.setSize(Math.max(2,w*.5|0),Math.max(2,h*.5|0));waterUniforms.screen.value.set(w,h);},
         update(t){
