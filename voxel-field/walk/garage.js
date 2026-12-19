@@ -935,9 +935,9 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
         if(typeof tuneOf!=='function')return null;
         const r=record(c),t=tuneOf(c),spec=carSpec(c),m=(typeof carMass!=='undefined'&&carMass[c.model])||1200;
         const clamp=v=>Math.max(0,Math.min(1,v));
-        const speed=clamp(((1+[0,.15,.3,.5][r.engine||0])*t.top*m/(m+t.extra)-.8)/.75+.2);
-        const off=clamp((1-t.soft/.5)*.4+t.drive*.17+(t.lift>0?.15:t.lift<0?-.12:0)+(r.snork?.08:0)+(r.sliders?.05:0)+(r.flares?.03:0)+(spec.awd?.05:0));
-        const steady=clamp(.75-(t.roll-.05)*6+(t.brakes-1)*.35+(r.wing?.08:0));
+        const speed=clamp(((1+[0,.15,.3,.5][r.engine||0])*t.top*m/(m*(t.mass||1)+t.extra)-.8)/.75+.2+(t.race===1?.1:0));   // облегчение и слики — быстрее
+        const off=clamp((1-t.soft/.5)*.4+(t.rwd?0:t.drive)*.17+(t.lift>0?.15:t.lift<0?-.12:0)+(r.snork?.08:0)+(r.sliders?.05:0)+(r.flares?.03:0)+(spec.awd?.05:0));
+        const steady=clamp(.75-(t.roll-.05)*6+(t.brakes-1)*.35+(r.wing?.08:0)+((t.grip||1)-1)*1.5-(t.rwd?.35:0));   // слики держат, дрифт-шины скользят
         return [speed,off,steady];
     }
     function statsHTML(c){
