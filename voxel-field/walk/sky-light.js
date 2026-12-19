@@ -24,6 +24,11 @@ THREE.ShaderChunk.tonemapping_pars_fragment=THREE.ShaderChunk.tonemapping_pars_f
         const float startCompression = 0.8 - 0.04;
         const float desaturation = 0.15;
         color *= toneMappingExposure;
+        // Natural greens: grass and leaves in the textures are «acid» green next to
+        // a photo sky. Where green clearly leads, move a third of the way to grey.
+        float luma = dot( color, vec3( .2126, .7152, .0722 ) );
+        float lead = clamp( ( color.g - max( color.r, color.b ) ) / ( color.g + 1e-4 ), 0., 1. );
+        color = mix( vec3( luma ), color, 1. - .35 * lead );
         float x = min( color.r, min( color.g, color.b ) );
         float offset = x < 0.08 ? x - 6.25 * x * x : 0.04;
         color -= offset;
@@ -35,6 +40,23 @@ THREE.ShaderChunk.tonemapping_pars_fragment=THREE.ShaderChunk.tonemapping_pars_f
         float g = 1. - 1. / ( desaturation * ( peak - newPeak ) + 1. );
         return mix( color, vec3( newPeak ), g );
     }`);
+
+// Sky-coloured haze. Far hills fade into the colour of the sky behind them, not
+// into one flat grey: pale at the horizon, bluer higher up (the same gradient as
+// the sky photo, see walk/sky/). Only the height of the view ray is needed, so
+// this is one extra number per vertex and a few operations per pixel.
+THREE.ShaderChunk.fog_pars_vertex=THREE.ShaderChunk.fog_pars_vertex.replace('varying float vFogDepth;',
+    'varying float vFogDepth;\n\tvarying vec2 vFogRay;');
+THREE.ShaderChunk.fog_vertex=THREE.ShaderChunk.fog_vertex.replace('vFogDepth = - mvPosition.z;',
+    'vFogDepth = - mvPosition.z;\n\tvFogRay = vec2( dot( viewMatrix[ 1 ].xyz, mvPosition.xyz ), length( mvPosition.xyz ) );');
+THREE.ShaderChunk.fog_pars_fragment=THREE.ShaderChunk.fog_pars_fragment.replace('varying float vFogDepth;',
+    'varying float vFogDepth;\n\tvarying vec2 vFogRay;');
+THREE.ShaderChunk.fog_fragment=THREE.ShaderChunk.fog_fragment.replace('gl_FragColor.rgb = mix( gl_FragColor.rgb, fogColor, fogFactor );',
+    `float fogRise = clamp( vFogRay.x / max( vFogRay.y, 1e-3 ), 0., 1. );
+	float fogLow = clamp( ( .30 - fogRise ) / .32, 0., 1. );
+	fogLow = max( .85 * pow( fogLow * fogLow * ( 3. - 2. * fogLow ), 1.6 ), clamp( ( .02 - fogRise ) / .04, 0., 1. ) );
+	vec3 fogSky = mix( fogColor * .87, vec3( .153, .220, .417 ), smoothstep( .05, .38, fogRise ) );
+	gl_FragColor.rgb = mix( gl_FragColor.rgb, mix( fogSky, fogColor, fogLow ), fogFactor );`);
 
 function createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile=false}={}){
     renderer.toneMapping=THREE.CustomToneMapping;

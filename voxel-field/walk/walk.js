@@ -860,18 +860,21 @@ async function play() {
     renderer.shadowMap.type=THREE.PCFSoftShadowMap;
     host.append(renderer.domElement);
     // Final grade for the whole picture: a touch more colour and depth, plus a soft vignette.
-    if(!mobile)renderer.domElement.style.filter='saturate(1.1) contrast(1.05)';
+    if(!mobile)renderer.domElement.style.filter='contrast(1.05)';
     const vignette=document.createElement('div');
     vignette.style.cssText='position:absolute;inset:0;pointer-events:none;background:radial-gradient(ellipse at 50% 45%,transparent 55%,rgba(20,30,20,.28) 100%)';
     host.append(vignette);
     const scene = new THREE.Scene();
-    const sky = new THREE.CubeTextureLoader().setPath('../district/textures/').load(
-        ['east','west','up','down','south','north'].map(face=>'district_terrain_sky_'+face+'.jpg'));
+    // Настоящее небо: фото Poly Haven «Kloofendal 48d Partly Cloudy (Pure Sky)», CC0 —
+    // та же съёмка, из которой взят свет неба (sky-light.js). Солнце на фото повёрнуто
+    // туда, где стоит солнце игры. ПК — 1024 px на грань, телефон и планшет — 512.
+    const sky = new THREE.CubeTextureLoader().setPath('sky/'+(mobile?512:1024)+'/').load(
+        ['px','nx','py','ny','pz','nz'].map(face=>face+'.jpg?v=1'));
     sky.colorSpace=THREE.SRGBColorSpace;
     scene.background = sky;
     // Keep the far edge inside the loaded 2 or 3 rings of 32-metre chunks.
     const fogNear=mobile?44:68,fogFar=mobile?63:95;
-    scene.fog = new THREE.Fog(0xbdd9e3,fogNear,fogFar);
+    scene.fog = new THREE.Fog(0xb3b8c9,fogNear,fogFar);   // цвет дымки у горизонта на фото неба
     const camera = new THREE.PerspectiveCamera(52, 1, .12, 175);
     // Reading clientWidth in the middle of a frame makes the browser lay out the whole
     // page again, every frame (a few ms on a tablet). Keep the size here instead.
