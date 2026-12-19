@@ -32,7 +32,7 @@ function carTune(c){
     if(Number.isInteger(c.engine)&&c.engine>0&&c.engine<=3)out.engine=c.engine;
     if(c.low===true)out.low=true;
     if(c.wing===true)out.wing=true;
-    for(const k of ['bull','rack','snork','winch'])if(c[k]===true)out[k]=true;   // обвес
+    for(const k of ['bull','rack','snork','winch','flares','sliders','rear'])if(c[k]===true)out[k]=true;   // обвес
     // Шины 1–2, тормоза 1–2, подвеска -1/1, привод 0–2 (garage.js).
     for(const [k,lo,hi] of [['tyre',1,2],['brake',1,2],['lift',-1,1],['drive',0,2]])if(Number.isInteger(c[k])&&c[k]>=lo&&c[k]<=hi&&(k==='drive'||c[k]))out[k]=c[k];
     return out;
