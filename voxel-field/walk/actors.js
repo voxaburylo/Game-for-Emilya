@@ -1504,6 +1504,9 @@ const poseTreeShake=(()=>{
         // Первые полсекунды житель только берётся за ствол.
         const grab=THREE.MathUtils.smoothstep(act.t||0,0,.5);
         const push=Math.sin(2*Math.PI*2.4*(act.t||0))*grab*weight;
+        // Каждый рывок отдаём саду: крона качается, плоды срываются.
+        const stroke=Math.floor(2.4*(act.t||0));
+        if(grab>=1&&weight>.9&&stroke!==act.stroke&&!act.leaving){act.stroke=stroke;act.onShake?.(stroke);}
         trunk.set(s.x,floor,s.z).addScaledVector(dir,gap);
         if(act.bark===undefined){
             act.bark=findBark(person,s,floor,scale);

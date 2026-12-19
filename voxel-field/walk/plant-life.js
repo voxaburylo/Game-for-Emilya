@@ -103,7 +103,8 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
             pose.position.set(t.x,ground(t.x,t.z)-.04,t.z);pose.rotation.set(0,hash(t.x,t.z)*6.283,0);pose.scale.setScalar(scale);pose.updateMatrix();
             mesh.setMatrixAt(mesh.count++,pose.matrix);
             const fm=fruitMeshes[t.kind];
-            if(fm&&ripe(t)&&!t.dropping)for(const [fx,fy,fz] of fruitSpots(t)){
+            if(fm&&ripe(t)&&!t.dropping)for(const [i,[fx,fy,fz]] of fruitSpots(t).entries()){
+                if(droppedOf(t)?.has(i))continue;
                 const h=full*scale;
                 m4.makeTranslation(t.x+fx*h,ground(t.x,t.z)+fy*h,t.z+fz*h);fm.setMatrixAt(fm.count++,m4);
             }
@@ -113,7 +114,7 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
     }
     function update(dt){
         const s=Math.floor(Date.now()/1000);
-        if(s!==lastSecond){lastSecond=s;if(trees.some(t=>size(t).k<1||!ripe(t)))dirty=true;}
+        if(s!==lastSecond){lastSecond=s;if(trees.some(t=>size(t).k<1||!ripe(t)||drops.has(t)&&!droppedOf(t)))dirty=true;}
         if(falling.length){
             for(let i=falling.length-1;i>=0;i--){
                 const f=falling[i];f.v-=9.8*dt;f.y+=f.v*dt;
@@ -146,16 +147,40 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
         const dx=lastFrom.x-t.x,dz=lastFrom.z-t.z,l=Math.hypot(dx,dz)||1;
         const s={x:t.x+dx/l*gap,z:t.z+dz/l*gap,pose:'stand'};s.yaw=Math.atan2(t.x-s.x,t.z-s.z)+Math.PI;return s;
     }
+    // Один плод срывается с кроны и падает на землю.
+    function dropFruit(t,i,spot){
+        const fm=fruitMeshes[t.kind];if(!fm)return;
+        const {scale}=size(t),h=full*scale,floor=ground(t.x,t.z),[fx,fy,fz]=spot;
+        const o=new THREE.Mesh(fm.geometry,fm.material);o.position.set(t.x+fx*h,floor+fy*h,t.z+fz*h);scene.add(o);
+        falling.push({obj:o,y:o.position.y,v:-Math.random()*.8,floor:floor+.04+Math.random()*.02});
+        if(!drops.has(t))drops.set(t,{set:new Set(),time:0});
+        const d=drops.get(t);d.set.add(i);d.time=performance.now();dirty=true;
+    }
+    // Сорванные во время тряски плоды не сохраняются в доме. Если тряску
+    // прервали, через несколько секунд они снова видны на кроне.
+    const drops=new WeakMap();
+    function droppedOf(t){
+        const d=drops.get(t);
+        if(d&&performance.now()-d.time>6000){drops.delete(t);return null;}
+        return d?.set;
+    }
     function shake(t){
         const spot=standBy(t,.75);
-        acts.perform('shake',{spot,approach:spot,seconds:2.2,done:()=>{
+        acts.perform('shake',{spot,approach:spot,seconds:2.2,
+            // Рывок жителя: крона качается, и с каждым рывком падает яблоко-другое.
+            onShake:n=>{
+                bump(t.x,t.z);
+                if(!ripe(t))return;
+                const spots=fruitSpots(t);
+                for(let k=0;k<2;k++){const i=(n*2+k)%spots.length;if(!droppedOf(t)?.has(i))dropFruit(t,i,spots[i]);}
+            },
+            done:()=>{
             bump(t.x,t.z);
-            if(!ripe(t)){message('Плодов пока нет.');return;}
-            const spec=orchardKinds[t.kind],fm=fruitMeshes[t.kind],{scale}=size(t),h=full*scale,floor=ground(t.x,t.z);
-            if(fm)for(const [fx,fy,fz] of fruitSpots(t)){
-                const o=new THREE.Mesh(fm.geometry,fm.material);o.position.set(t.x+fx*h,floor+fy*h,t.z+fz*h);scene.add(o);
-                falling.push({obj:o,y:o.position.y,v:-Math.random()*.8,floor:floor+.04+Math.random()*.02});
-            }
+            if(!ripe(t)){drops.delete(t);dirty=true;message('Плодов пока нет.');return;}
+            const spec=orchardKinds[t.kind];
+            const gone=droppedOf(t);
+            fruitSpots(t).forEach((s,i)=>{if(!gone?.has(i))dropFruit(t,i,s);});
+            drops.delete(t);
             t.shaken=Date.now();save();dirty=true;
             if(earth.gather(spec.fruit,spec.count)){message(spec.count+' × '+(spec.fruit==='apple'?'яблоко':'груша')+' · в рюкзаке');react('smile');}
         }});
