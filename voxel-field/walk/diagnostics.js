@@ -22,6 +22,25 @@
     const history=[],times=new Float64Array(10),hist=new Uint32Array(501);
     let count=0,elapsed=0,slow=0,worst=0,peak=null,start=0,mark=0,previous=0,valid=false;
     const marks=[0,0];
+    // v44: каждый рывок ≥50 мс отдельно (секунда игры, длительность, чем занята игра,
+    // новые программы/картинки), мелкие рывки 34–99 мс и долгие задачи вне кадра
+    // (загрузка, подготовка в фоне). Всё копится до отправки отчёта.
+    const hitches=[];let gameStart=0,jank=0,longTasks=0,longMs=0;
+    try{
+        new PerformanceObserver(list=>{for(const e of list.getEntries()){longTasks++;longMs+=e.duration;}})
+            .observe({type:'longtask',buffered:false});
+    }catch{}
+    function hitch(now,gap){
+        const w=Math.max(0,gap-(mark-start));let top=9,best=w;
+        for(let i=0;i<9;i++)if(times[i]>best){best=times[i];top=i;}
+        const info=renderer?.info;
+        hitches.push([num((now-gameStart)/1000),num(gap),top,
+            num((info?.programs?.length||0)-marks[0]),num((info?.memory.textures||0)-marks[1])]);
+        if(hitches.length>24){
+            let k=0;for(let i=1;i<hitches.length;i++)if(hitches[i][1]<hitches[k][1])k=i;
+            hitches.splice(k,1);
+        }
+    }
     let mode=0,quality='auto',renderer=null,lastSent=-Infinity,lastError=-Infinity,lastWrite=-Infinity;
     let pending=false,dirty=false,reportStatus='';
     let queued=null,inFlight=false,retryAt=0,backoff=15000,generation=0;
@@ -62,7 +81,10 @@
     const remote=()=>location.protocol==='https:'&&new URLSearchParams(location.search).get('online')!=='0';
     // One current-session candidate. Never enqueue history loaded from storage.
     function prefer(item){
-        if(!queued||item.event&&!queued.event||!queued.event&&item.gap>queued.gap)queued=item;
+        if(!queued||item.event&&!queued.event||!queued.event&&item.gap>queued.gap){
+            // Уже собранный список рывков не теряем при замене кандидата.
+            const kept=queued?.hitches;queued=kept&&!item.hitches?{...item,hitches:kept}:item;
+        }
     }
     function discard(){
         queued=null;retryAt=0;backoff=15000;generation++;
@@ -70,8 +92,11 @@
     function offer(item,now){
         if(!remote()||!sharing()){discard();return;}
         prefer(item);
-        if(inFlight||now<retryAt||now-lastSent<120000||document.hidden)return;
-        const report=queued;
+        if(inFlight||now<retryAt||now-lastSent<60000||document.hidden)return;
+        const report={...queued,v:44,up:num((now-gameStart)/1000),jank:num(jank),lt:num(longTasks),ltms:num(longMs),
+            hitches:queued.hitches||hitches.splice(0)};
+        if(!gameStart)report.up=0;
+        jank=longTasks=longMs=0;
         queued=null;
         post(report,generation);
     }
@@ -111,8 +136,11 @@
         begin(now){
             if(valid&&!document.hidden&&now>previous){
                 const gap=now-previous;
+                if(!gameStart)gameStart=previous;
                 count++;elapsed+=gap;hist[Math.min(500,Math.round(gap))]++;
                 if(gap>=100)slow++;
+                if(gap>=34&&gap<100)jank++;
+                if(gap>=50)hitch(now,gap);
                 if(gap>worst){
                     worst=gap;times[9]=Math.max(0,gap-(mark-start));peak=snapshot(gap);
                 }
@@ -170,7 +198,8 @@
             el.textContent=s.event?causes[s.event]+(scripts[s.script]?' · '+scripts[s.script]:'')+(s.line?' · строка '+s.line:''):
                 modes[s.mode]+' · '+(s.fps||'<1')+' FPS · p95 '+(s.p95===500?"500+":s.p95)+' мс · пауз ≥100 мс: '+s.slow+
                 '\nХудший кадр '+s.gap+' мс · '+names[dominant]+' '+s.ms[dominant]+' мс'+
-                '\n'+s.quality+' · отрисовок '+s.calls+' · треугольников '+s.triangles+(s.built!==undefined?' · новых программ '+s.built+' · новых картинок '+s.loaded:'');
+                '\n'+s.quality+' · отрисовок '+s.calls+' · треугольников '+s.triangles+(s.built!==undefined?' · новых программ '+s.built+' · новых картинок '+s.loaded:'')+
+                (s.hitches?.length?'\nРывки (секунда, мс): '+s.hitches.map(h=>h[0]+'с '+h[1]).join(', '):'');
             host.append(el);
         }
     }
