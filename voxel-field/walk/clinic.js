@@ -15,6 +15,8 @@ const ailments={
         doctor:'Доктор посмотрел и сказал: ничего страшного, просто нужен отдых. Ты посидел в тихой комнате и выпил воды.',tip:'Совет врача: ложись спать вовремя и делай перерывы.'},
     scrape:{label:'Ссадина',emoji:'🩹',say:'Ой! Споткнулся и поцарапал коленку.',
         doctor:'Медсестра аккуратно промыла царапину и наклеила пластырь. Уже не больно!',tip:'Совет врача: в лесу смотри под ноги и ходи по тропинкам.'},
+    bite:{label:'Укус крокодила',emoji:'🐊',say:'Ай! Меня укусил крокодил!',
+        doctor:'Доктор промыл укус, наложил повязку и сделал укол. Скоро заживёт!',tip:'Совет врача: не заходи в воду, где плавает крокодил.'},
 };
 
 const Wellbeing=(()=>{
@@ -31,9 +33,10 @@ const Wellbeing=(()=>{
         get emoji(){return ailments[s.state]?.emoji||'';},
         get unwell(){return s.state!=='well';},
         get play(){return s.play;},
-        // kind: 'cold' | 'tired' | 'scrape'. Does nothing if already unwell or right after a check-up.
+        // kind: 'cold' | 'tired' | 'scrape' | 'bite'. Does nothing if already unwell or right after a check-up.
         sick(kind,force){
-            if(!ailments[kind]||s.state!=='well')return false;
+            // Укус крокодила важнее насморка: заменяет лёгкую болезнь.
+            if(!ailments[kind]||(s.state!=='well'&&!(kind==='bite'&&s.state!=='bite')))return false;
             if(!force&&s.play<s.guard)return false;
             s.state=kind;s.since=Date.now();save();emit();return true;
         },

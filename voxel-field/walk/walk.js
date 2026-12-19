@@ -1201,6 +1201,25 @@ ${paint.bedShader}
         return drag;
     }
     const waves=riverSurface();
+    // Крокодил в реке (crocodile.js): иногда плавает, кусает, если зайти к нему в воду.
+    const crocKnock={x:0,z:0,t:0};
+    const crocodile=typeof createCrocodile==='function'?(()=>{
+        const flash=crocodileFlash();
+        return createCrocodile({scene,
+            depth:(x,z)=>riverLevel-floor(x,z),
+            water:(x,z)=>waves.height(x,z,elapsed),
+            sound:crocodileSound(),
+            onBite:({x,z})=>{
+                const p=resident.position;let dx=p.x-x,dz=p.z-z;const l=Math.hypot(dx,dz)||1;
+                crocKnock.x=dx/l*4;crocKnock.z=dz/l*4;crocKnock.t=.35;
+                waves.disturb(x,z,elapsed,.3);
+                flash();
+                globalThis.Wellbeing?.sick('bite',true);
+                person.react?.('open');globalThis.AnimLayers?.emote('sad');
+                try{navigator.vibrate?.(180);}catch{}
+            }});
+    })():null;
+    globalThis.walkCrocodile=crocodile;
     const disturbances=waves.ripples.map(()=>new THREE.Vector4(0,0,-100,0));
     const waterPlane=new THREE.Plane(new THREE.Vector3(0,1,0),-riverLevel),waterHit=new THREE.Vector3();
     water.material.onBeforeCompile=shader=>{
@@ -2917,6 +2936,12 @@ ${bedLight('terrainPoint.y')}
         wildlife.update(dt,p);care.update(dt,p);wildFeeder?.update(dt);
         animalView.setFromProjectionMatrix(animalViewMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
         animalFrame++;
+        crocodile?.update(dt,p,swimming>0?Math.max(depthHere,.5):depthHere);
+        if(crocKnock.t>0){
+            const k=Math.min(dt,crocKnock.t);crocKnock.t-=k;
+            const nx=p.x+crocKnock.x*k,nz=p.z+crocKnock.z*k;
+            if(floor(nx,nz)<p.y+.4){p.x=nx;p.z=nz;}
+        }
         for(const a of animals){
             if(!a.actor)continue;
             // Зверь дальше тумана всё равно не виден: не рисуем и не двигаем ему лапы (экономит силы телефона).
