@@ -246,7 +246,9 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
         const p=chassis.position,nose=forward();
         const front={x:p.x+nose.x*c.hd*Math.sign(v||1),z:p.z+nose.z*c.hd*Math.sign(v||1)};
         // Уже в воде (съехала с берега): пускаем туда, где мельче, — машина выезжает сама.
-        const wet=(x,z)=>ok(x,z)?0:Math.max(.01,depth(x,z));
+        // Со шноркелем можно переезжать брод до 0,55 м.
+        const ford=c.tune?.snork?.55:0;
+        const wet=(x,z)=>{if(ok(x,z))return 0;const d=depth(x,z);return d<=ford?0:Math.max(.01,d);};
         const wasWet=wet(before.x,before.z)+wet(before.x+nose.x*c.hd*Math.sign(v||1),before.z+nose.z*c.hd*Math.sign(v||1));
         const nowWet=wet(front.x,front.z)+wet(p.x,p.z);
         // Уже в воде: можно ехать не глубже, чем стоит сейчас, — так она развернётся к берегу.

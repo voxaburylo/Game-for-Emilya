@@ -94,3 +94,14 @@ test('перевернулась — встаёт на колёса',async()=>{
     const up=m.P.body.quaternion.vmult(new C.Vec3(0,1,0)).y;
     assert.ok(up>.9,'up '+up.toFixed(2));
 });
+test('со шноркелем машина переезжает брод (до 0,55 м), без него — нет; глубже не едет',async()=>{
+    // брод: от z 12 до 20 глубина 0,45 м, дальше снова берег
+    const ford=(x,z)=>z<12||z>20?0:-.45,ok=(x,z)=>ford(x,z)>=-.04,depth=(x,z)=>-ford(x,z);
+    const a=await make(ford,[],'hatchback',{ok,depth});a.car.tune={snork:true};a.run(10,1);
+    assert.ok(a.car.z>20,'со шноркелем z '+a.car.z.toFixed(2));
+    const b=await make(ford,[],'hatchback',{ok,depth});b.run(8,1);
+    assert.ok(b.car.z<12,'без шноркеля z '+b.car.z.toFixed(2));
+    const deep=(x,z)=>z<12?0:-1;
+    const c=await make(deep,[],'hatchback',{ok:(x,z)=>deep(x,z)>=-.04,depth:(x,z)=>-deep(x,z)});c.car.tune={snork:true};c.run(8,1);
+    assert.ok(c.car.z<12,'глубоко z '+c.car.z.toFixed(2));
+});
