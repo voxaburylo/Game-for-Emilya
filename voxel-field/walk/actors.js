@@ -1446,6 +1446,7 @@ function createResidentGait(actor,physics){
             delta.subVectors(target,foot.getWorldPosition(p));
             fitLimb(thigh,knee,foot,delta,forward);
         }
+        holdRail(dt,stairs?tread:null,direction);
         for(const {joint,edge} of hems){
             joint.scale.y=1;
             joint.localToWorld(p.copy(edge));
@@ -1454,6 +1455,41 @@ function createResidentGait(actor,physics){
             const lift=ground(p.x,p.z)+(.024+margin)*scale-p.y;
             joint.scale.y=1-clamp(lift/(.38*scale),0,.55);
         }
+    }
+    // На лестнице с перилами ближняя к ним рука скользит по поручню чуть
+    // впереди тела. Перила у stair_wood и stair_white справа от подъёма
+    // (локальная +x), у stair_open с обеих сторон (furniture.js buildStair).
+    const railHand=new THREE.Vector3(),railShoulder=new THREE.Vector3(),railPole=new THREE.Vector3();
+    let railGrip=0,railSide=0;
+    function holdRail(dt,tread,direction){
+        const o=tread?.item,open=o?.id==='stair_open';
+        let want=0,best=null;
+        if(o&&(open||o.id==='stair_wood'||o.id==='stair_white')){
+            const c=Math.cos(o.rot||0),s=Math.sin(o.rot||0),n=tread.count,h=tread.rise*n,run=tread.depth*n;
+            const offset=(o.treadWidth||.95)/2+.025;
+            // Положение тела вдоль марша и рука чуть впереди по ходу.
+            const lz=(body.position.x-o.x)*s+(body.position.z-o.z)*c+direction*(direction>0?.12:.2)*scale;
+            for(const sign of open?[-1,1]:[1]){
+                const x=o.x+sign*offset*c+lz*s,z=o.z-sign*offset*s+lz*c;
+                const y=o.y+h/2+h/(2*n)+.925+lz*h/run+.035;
+                for(const k of ['l','r']){
+                    const a=j['upperarm'+k];if(!a||!j['lowerarm'+k]||!j['hand'+k])continue;
+                    a.getWorldPosition(railShoulder);
+                    const d=Math.hypot(x-railShoulder.x,z-railShoulder.z);
+                    if(d<.62*scale&&(!best||d<best.d))best={d,k,x,y,z};
+                }
+            }
+            if(best&&y0(best)){want=1;railSide=best.k;railHand.set(best.x,best.y,best.z);}
+        }
+        function y0(b){j['upperarm'+b.k].getWorldPosition(railShoulder);return b.y<railShoulder.y+.02*scale&&b.y>railShoulder.y-.62*scale;}
+        railGrip+=(want-railGrip)*Math.min(1,dt*(want?6:8));
+        if(railGrip<.01||!railSide)return;
+        const a=j['upperarm'+railSide],b=j['lowerarm'+railSide],hand=j['hand'+railSide];
+        hand.getWorldPosition(railShoulder);
+        delta.subVectors(railHand,railShoulder).multiplyScalar(railGrip);
+        // Локоть немного наружу и назад, как у руки, лежащей на поручне.
+        railPole.copy(railHand).sub(body.position);railPole.y=0;railPole.normalize().addScaledVector(forward,-.5);railPole.y=-.6;
+        fitLimb(a,b,hand,delta,railPole);
     }
     return {update,reset};
 }

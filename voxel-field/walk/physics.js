@@ -26,7 +26,7 @@ function createBodyPhysics({floor,steps,terrain}){
             const depth=run/count,rise=(o.rise||o.sy||1)/count;
             const distance=Math.max(0,Math.min(run,lz+run/2)),index=Math.min(count-1,Math.floor(distance/depth));
             const y=o.y+(index+1)*rise;
-            if(!best||y>best.y)best={index,count,depth,rise,y,dx:s,dz:c,along:distance-index*depth};
+            if(!best||y>best.y)best={index,count,depth,rise,y,dx:s,dz:c,along:distance-index*depth,item:o,across:lx};
         }
         return best;
     }

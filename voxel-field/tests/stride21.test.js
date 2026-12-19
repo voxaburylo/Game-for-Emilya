@@ -269,3 +269,30 @@ test('Going down a stair the free foot points its toe down and lands toe first',
     assert.ok(lowest<-.3,'toe-down '+lowest.toFixed(2));
 });
 const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+
+test('On a staircase with a handrail the near hand slides along the rail',async()=>{
+    const count=8,depth=.25,rise=.2,run=count*depth,h=count*rise;
+    const item={id:'stair_wood',x:0,y:0,z:run/2,rot:0};
+    const support=(x,z)=>Math.min(count,Math.max(0,1+Math.floor(z/depth)))*rise;
+    const tread=(x,z)=>{
+        const index=Math.floor(z/depth);
+        return index<0||index>=count?null:{index,count,depth,rise,along:z-index*depth,y:support(x,z),dx:0,dz:1,item};
+    };
+    // Верх поручня в furniture.js buildStair: справа от подъёма, на 0,9 м над ступенями.
+    const rail=z=>h/2+h/(2*count)+.925+(z-run/2)*h/run;
+    const a=await load('mark'),g=c.createResidentGait(a,{support,tread});
+    a.body.rotation.y=Math.PI;
+    let near=Infinity,worst=0;
+    for(let i=0;i<60;i++){
+        const z=.3+i*.02;
+        a.body.position.set(0,support(0,z),z);
+        g.update(1/30,.6);
+        if(i<20)continue;
+        const best=Math.min(...['handl','handr'].map(k=>{
+            const v=a.joints[k].getWorldPosition(vec());
+            return Math.hypot(v.x-.5,v.y-rail(v.z));
+        }));
+        near=Math.min(near,best);worst=Math.max(worst,best);
+    }
+    assert.ok(worst<.12,'hand on the rail '+worst.toFixed(2));
+});
