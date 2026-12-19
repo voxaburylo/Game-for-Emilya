@@ -500,7 +500,8 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
             const p=plants[i],{x,z}=p;
             if(box&&(x<box.x0||x>box.x1||z<box.z0||z>box.z1))continue;
             const ax=Math.floor(x+.5)-.5,az=Math.floor(z+.5)-.5;
-            let cleared=false;
+            // На полу гаража/дома (фундамент) трава и цветы не растут.
+            let cleared=!!earth.foundationAt?.(x,z);
             for(let j=0;j<2;j++)for(let k=0;k<2;k++){
                 if(churn(ax+k,az+j)>.02||field.ruts.rutAt(ax+k,az+j)>.025)cleared=true;
             }
@@ -641,8 +642,14 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
             }
         }
     }
+    let builtRevision=earth.revision;
     function update(x,z){
         syncRuts();
+        // Построили или снесли фундамент — спрятать/вернуть траву и цветы рядом.
+        if(builtRevision!==earth.revision){
+            builtRevision=earth.revision;
+            for(const c of stream.active.values())if(c.near)for(const mesh of c.models)if(mesh.userData.plants)syncCover(mesh,null);
+        }
         playerX=x;playerZ=z;stream.update(x,z);
         for(const c of stream.active.values())if(c.near!==detail(c)){clearProps(c);populate(c);break;}
     }
