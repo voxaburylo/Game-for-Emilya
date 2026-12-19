@@ -52,17 +52,35 @@ const PropertyBook=(()=>{
     // Баланс (prices.js): бизнес приносит деньги и без игрока и окупается
     // примерно за час-полтора. Выручку и аренду умножаем здесь, в одном месте.
     const boost=globalThis.GameBalance?.business||{rate:1,rent:1,shifts:12};
+    // Касса «на день» (лестница бизнеса, 19.12): дело приносит без игрока не
+    // больше дневного предела, а не «смены × комнаты». Раньше большое дело с
+    // тремя помощниками давало ~5000 ₵ в день. Без prices.js — старые правила.
+    const daily=boost.dayShare>0,DAY=24*60*60*1000;
+    const gearMax=daily?3:2;
     for(const spec of Object.values(catalog)){
         if(spec.rate)spec.rate=Math.round(spec.rate*boost.rate);
         if(spec.rent)spec.rent=Math.round(spec.rent*boost.rent);
+        if(daily&&spec.gear)spec.gear.push(['trailer','Свой грузовичок']);
     }
     const keys=Object.keys(catalog);
     for(const id of Object.keys(repairs))catalog[id].repairs=repairs[id];
     const valid=(n,max=Number.MAX_SAFE_INTEGER)=>Number.isSafeInteger(n)&&n>=0&&n<=max;
     const count=(n,max)=>valid(n,max)?n:0;
-    const cap=p=>(boost.shifts||12)*(1+p.rooms);
-    const gearCost=(spec,p)=>Math.round(spec.price*(p.gear+1)*.32);
-    const roomCost=(spec,p)=>Math.round(spec.price*(p.rooms+1)*.55);
+    const cap=p=>daily?1e6:(boost.shifts||12)*(1+p.rooms);
+    const gearCost=(spec,p)=>Math.round(spec.price*(p.gear+1)*(boost.gear||.32));
+    const roomCost=(spec,p)=>Math.round(spec.price*(p.rooms+1)*(boost.room||.55));
+    // Ступенька 6: большая компания. Цена — несколько цен самого дела.
+    const companyCost=spec=>Math.round(spec.price*(boost.companyPrice||4)/10)*10;
+    // Сколько касса набирает за день без игрока: половина цены дела, плюс доля
+    // от каждого улучшения (каждое окупается за 3–5 дней), компания — ещё ×1,5.
+    function dayCap(spec,p){
+        if(!daily)return Infinity;
+        const grow=(invested(spec,p)-spec.price)*(boost.growShare||0);
+        const day=(spec.price*boost.dayShare+grow)*(p.company?boost.companyDay||1:1);
+        return Math.min(boost.dayMax||Infinity,Math.round(day));
+    }
+    // Касса полна: за этот день уже набрано или незабранное копится целый день.
+    const full=(spec,p)=>daily?Math.max(p.dayNet,p.idle)>=dayCap(spec,p):p.shifts>=cap(p);
     const trained=(p,id)=>p.staff.some(w=>w.id===id&&w.trained);
     const orderPay=(spec,p)=>spec.rate+6+4*p.gear+(trained(p,1)?3:0);
     const repairCost=(spec,step)=>Math.round(spec.price*(step+1)*.24);
@@ -89,11 +107,13 @@ const PropertyBook=(()=>{
     }
     function clean(spec,data){
         const rooms=spec.team?count(data.rooms,2):0,staff=[];
+        if(daily&&data.idle===undefined)data={...data,idle:Math.max(0,count(data.sales,1e7)-count(data.pay,1e7))};
         if(spec.team&&Array.isArray(data.staff))for(const a of data.staff.slice(0,rooms+1)){
             if(a&&valid(a.id,2)&&wages.includes(a.wage)&&!staff.some(b=>b.id===a.id))staff.push({id:a.id,wage:a.wage,trained:a.trained===true});
         }
-        const p={rooms,staff,gear:spec.team?count(data.gear,2):0,letOut:!!spec.rent&&data.letOut===true,
-            sales:count(data.sales,1e7),pay:count(data.pay,1e7),shifts:count(data.shifts,36),
+        const p={rooms,staff,gear:spec.team?count(data.gear,gearMax):0,letOut:!!spec.rent&&data.letOut===true,
+            sales:count(data.sales,1e7),pay:count(data.pay,1e7),shifts:count(data.shifts,daily?1e6:36),
+            dayFrom:count(data.dayFrom),dayNet:count(data.dayNet,1e7),idle:count(data.idle,1e7),company:!!spec.team&&data.company===true,
             orders:count(data.orders),nextOrder:count(data.nextOrder),last:count(data.last),current:null};
         p.taken=count(data.taken);
         p.legacy=data.legacy===true||data.taken===undefined;
@@ -105,7 +125,7 @@ const PropertyBook=(()=>{
         p.pay=Math.min(p.pay,p.sales);
         p.shifts=Math.min(p.shifts,cap(p));
         const c=data.current;
-        if(p.shifts<cap(p)&&c&&valid(c.sales,120)&&valid(c.pay,30)&&c.sales>c.pay&&valid(c.due)&&c.due>p.last&&c.due<=p.last+shift){
+        if(p.shifts<cap(p)&&c&&valid(c.sales,400)&&valid(c.pay,30)&&c.sales>c.pay&&valid(c.due)&&c.due>p.last&&c.due<=p.last+shift){
             p.current={sales:c.sales,pay:c.pay,due:c.due,crew:count(c.crew,7)};
         }
         return p;
@@ -114,16 +134,61 @@ const PropertyBook=(()=>{
     // цену, ни отменить зарплату нельзя. Считаем прошедшие смены за O(1).
     function start(spec,p,time){
         const {sales,pay}=terms(spec,p);
-        if(!p.current&&sales&&p.shifts<cap(p)){
+        if(!p.current&&sales&&!full(spec,p)){
             // Record who actually began this shift. Replacing a worker just
             // before payday must not grant experience to the new hire.
             const crew=p.staff.reduce((mask,w)=>mask|(1<<w.id),0);
             p.current={sales,pay,due:time+shift,crew};
         }
     }
+    // Новый день: дневной счёт кассы начинается заново.
+    function roll(p,time){
+        if(!p.dayFrom||p.dayFrom>time)p.dayFrom=time;
+        else if(time>=p.dayFrom+DAY){p.dayFrom+=Math.floor((time-p.dayFrom)/DAY)*DAY;p.dayNet=0;}
+    }
+    function credit(p,sales,pay,n){
+        p.sales+=sales;p.pay+=pay;p.shifts+=n;
+        p.dayNet+=Math.max(0,sales-pay);p.idle+=Math.max(0,sales-pay);
+        if(p.project)p.project.shifts=Math.min(p.stars+1,p.project.shifts+n);
+    }
+    // Дневная касса: доводим смены до «сейчас», не больше предела за день.
+    function advance(spec,p){
+        for(let guard=0;guard<64;guard++){
+            if(!p.current){
+                // Касса стояла полной. Следующий день начинается с его начала,
+                // по одному дню: незабранное всё равно не больше одного дня.
+                if(p.last<p.dayFrom+DAY)return;
+                p.dayFrom+=DAY;p.dayNet=0;
+                start(spec,p,p.dayFrom);
+                if(!p.current){roll(p,p.last);return;}
+                continue;
+            }
+            const c=p.current;
+            if(c.due>p.last)return;
+            roll(p,c.due);
+            credit(p,c.sales,c.pay,1);
+            const t=terms(spec,p),net=t.sales-t.pay;
+            let extra=0;
+            if(t.sales&&net>0){
+                const room=dayCap(spec,p)-Math.max(p.dayNet,p.idle);
+                extra=Math.max(0,Math.min(Math.floor((p.last-c.due)/shift),
+                    Math.floor((p.dayFrom+DAY-c.due)/shift),Math.ceil(room/net)-1));
+            }
+            if(extra)credit(p,t.sales*extra,t.pay*extra,extra);
+            for(const w of p.staff)if(extra||(c.crew&(1<<w.id)))w.trained=true;
+            p.current=null;
+            start(spec,p,c.due+extra*shift);
+        }
+    }
     function project(spec,data,now){
         const p=clean(spec,data);
         p.last=Math.max(now,p.last);
+        if(daily){
+            roll(p,p.dayFrom||p.last);
+            if(!p.current)start(spec,p,p.last);
+            advance(spec,p);
+            return p;
+        }
         const c=p.current;
         if(!c)start(spec,p,p.last);
         if(c&&c.due<=p.last){
@@ -160,6 +225,8 @@ const PropertyBook=(()=>{
             return {orders:count(data?.orders),nextOrder:count(data?.nextOrder),last:clock()};
         }
         const fail=why=>({ok:false,why});
+        // Лестница бизнеса (biz-ladder.js): каждая смена команды и заказ — «продано».
+        const ladderSold=n=>{try{globalThis.BizLadder?.addSold?.(n,'property');}catch(e){console.warn('ladder',e);}};
         function contract(id,p=read(id)){
             if(!p||!catalog[id]?.team||p.stars>=3)return null;
             const plan=plans[id],n=p.stars+1;
@@ -187,7 +254,7 @@ const PropertyBook=(()=>{
         }
         function collectAll(only){
             const changes={};
-            let total=0;
+            let total=0,sold=0;
             for(const id of only?[only]:keys){
                 const p=read(id);
                 if(!p||p.sales<=p.pay)continue;
@@ -195,11 +262,15 @@ const PropertyBook=(()=>{
                 total+=amount;
                 if(!valid(p.taken+amount))return fail('Сумма слишком велика.');
                 p.taken+=amount;
-                p.sales=p.pay=p.shifts=0;
+                sold+=p.shifts;
+                p.sales=p.pay=p.shifts=p.idle=0;
                 start(catalog[id],p,p.last);
                 changes[id]=p;
             }
-            return total?commit(changes,-total):fail('В кассе пока пусто.');
+            if(!total)return fail('В кассе пока пусто.');
+            const res=commit(changes,-total);
+            if(res.ok&&sold)ladderSold(sold);
+            return res;
         }
         function act(id,action,value){
             if(!Object.hasOwn(catalog,id))return fail('Нет такого объекта.');
@@ -244,7 +315,7 @@ const PropertyBook=(()=>{
                     p.staff.splice(i,1);
                 }else if(wages.includes(value.wage))p.staff[i].wage=value.wage;
                 else return fail('Выбери зарплату.');
-            }else if(action==='gear'&&p.gear<2&&value===p.gear){
+            }else if(action==='gear'&&p.gear<gearMax&&value===p.gear){
                 cost=gearCost(spec,p);p.gear++;
             }else if(action==='expand'&&p.rooms<2&&value===p.rooms){
                 cost=roomCost(spec,p);p.rooms++;
@@ -259,11 +330,30 @@ const PropertyBook=(()=>{
                 if(value!==p.orders%spec.orders.length)return fail('Посмотри на заказ и попробуй ещё раз.');
                 if(p.project)p.project.orders=Math.min(p.stars+1,p.project.orders+1);
                 p.sales+=orderPay(spec,p);p.orders++;p.nextOrder=p.last+(trained(p,0)?30000:orderWait);
+                ladderSold(1);
+            }else if(action==='company'&&daily){
+                if(p.company)return fail('Компания уже открыта.');
+                if(p.stars<3)return fail('Сначала сдай три проекта.');
+                if(companyOf())return fail('Большая компания у семьи уже есть.');
+                cost=companyCost(spec);p.company=true;
             }else return fail('Проверь условия ещё раз.');
             start(spec,p,p.last);
             return commit({[id]:p},cost);
         }
-        return {read,act,helper,contract,collectAll};
+        // Своя большая компания (одна на семью): id дела или null.
+        function companyOf(){
+            return keys.find(k=>catalog[k].team&&family.properties?.[k]?.company===true)||null;
+        }
+        // Ступеньки 4–6 лестницы бизнеса по тому, что уже куплено.
+        function ladder(){
+            const own=keys.filter(k=>catalog[k].team).map(k=>[k,read(k)]).filter(([,p])=>p);
+            const best=own.reduce((a,[k,p])=>!a||p.stars+p.rooms+p.gear>a[1].stars+a[1].rooms+a[1].gear?[k,p]:a,null);
+            const p=best?.[1];
+            return {id:best?.[0]||null,city:!!p,grow:!!p&&p.rooms>=1&&p.gear>=1,company:!!companyOf(),
+                stars:p?.stars||0,rooms:p?.rooms||0,gear:p?.gear||0};
+        }
+        return {read,act,helper,contract,collectAll,ladder,companyOf};
     }
-    return {catalog,keys,restore,create,terms,wages,shift,helperPay,cap,orderPay,gearCost,roomCost,repairCost,rent,invested};
+    return {catalog,keys,restore,create,terms,wages,shift,helperPay,cap,orderPay,gearCost,roomCost,repairCost,rent,invested,
+        daily,gearMax,dayCap,full,companyCost};
 })();

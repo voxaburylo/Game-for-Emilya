@@ -102,6 +102,8 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         msg.name=safeName(msg.name);
         // фамилия семьи (family.js) — после ника
         if(msg.fam)msg.name=msg.name+' '+safeName(msg.fam);
+        // своя большая компания (property.js, ступенька 6 лестницы бизнеса) — звезда у ника
+        if(msg.star===1)msg.name='★ '+msg.name;
         let o=others.get(msg.id);
         if(!o){
             o={x:msg.x,z:msg.z,yaw:msg.yaw,tx:msg.x,tz:msg.z,tyaw:msg.yaw,anim:'idle',rate:24,model:msg.model,seen:0,actor:null,lookKey:null};
@@ -305,7 +307,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         const now=performance.now();
         if(online&&now-lastSend>120){
             const s=self();
-            const msg={id,social:1,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,uid:me||undefined,name:(typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names[s.model]||'Гость',fam:(typeof Family!=='undefined'&&Family.surname)||undefined};
+            const msg={id,social:1,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,uid:me||undefined,name:(typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names[s.model]||'Гость',fam:(typeof Family!=='undefined'&&Family.surname)||undefined,star:globalThis.BizCompany?.()?1:undefined};
             const transport=packRide(ride?.snapshot?.());
             if(transport)msg.ride=transport;
             const key=msg.x+','+msg.z+','+msg.yaw+','+msg.anim+','+(transport||'');

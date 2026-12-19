@@ -3,7 +3,7 @@
 // Отдельный диалог, чтобы за ним не срабатывали нажатия по миру.
 function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocked,rest,quarries}){
     const book=PropertyBook.create(earth);
-    const {catalog,keys,terms,cap,wages,roomCost,gearCost,orderPay}=PropertyBook;
+    const {catalog,keys,terms,cap,wages,roomCost,gearCost,orderPay,full,dayCap,daily,gearMax,companyCost}=PropertyBook;
     const talents=[['mail','Заказы каждые 30 секунд вместо 45'],['coins','+3 ₵ за каждый твой заказ'],['medal','+8 ₵ при сдаче проекта']];
     const coin=n=>n.toLocaleString('ru-RU')+' ₵';
     const el=(tag,cls,...children)=>{
@@ -36,11 +36,11 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
     dlg.append(header,notice,body);document.body.append(dlg);
     let page='list',tab='homes',id=null,member=null,near=null,timer,origin,fromWallet=false,pending=false;
     let candidate=null,fromReport=false,fromContract=false,detailStamp='',lastNearCheck=0;
-    function open(key,viaWallet=false){
+    function open(key,viaWallet=false,list){
         if(dlg.open||pending)return;
         fromWallet=viaWallet;fromReport=fromContract=false;
         origin=viaWallet?document.getElementById('wallet'):key?local:menu.querySelector('summary');
-        tab=key&&catalog[key].team?'business':'homes';
+        tab=list||(key&&catalog[key].team?'business':'homes');
         id=key||null;
         dlg.showModal();go(key?'asset':'list');
         timer=setInterval(refresh,1000);
@@ -87,7 +87,7 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         }
         const result=book.act(id,action,value);
         if(!result.ok){notify(result.why);return;}
-        if(action==='gear'||action==='expand')sites.rebuild();
+        if(action==='gear'||action==='expand'||action==='company')sites.rebuild();
         globalThis.Economy.tick();
         if(action==='order'&&fromContract)next='contracts';
         go(next,action==='collect'?'В кошелёк поступило '+coin(result.amount):msg);
@@ -199,7 +199,7 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
             if(c){sales+=c.sales;pay+=c.pay;}
             staff+=p.staff.length;cost+=PropertyBook.invested(s,p);
             taken+=p.taken;cash+=p.sales-p.pay;stars+=p.stars;old||=p.legacy;
-            const label=c?'За текущие 3 минуты':p.shifts>=cap(p)?'Касса заполнена':s.team?'Нужен работник':'Не сдаётся';
+            const label=c?'За текущие 3 минуты':full(s,p)?'Касса заполнена':s.team?'Нужен работник':'Не сдаётся';
             list.push(row(key,s.art,s.name,label,c?'+'+coin(c.sales-c.pay):'›',()=>{id=key;fromReport=true;go('asset');}));
         }
         body.append(el('div','prop-ledger',el('small','','От текущих смен и аренды'),
@@ -281,9 +281,12 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
                 el('span','',(s.rent?'Аренда':'Смена')+' · +'+coin(c.sales-c.pay)),el('b','prop-clock'));
             body.append(info);
             if(c.sales!==t.sales||c.pay!==t.pay)body.append(hint(t.net?'Со следующей смены +'+coin(t.net):'Это последняя смена.'));
-        }else if(p.shifts>=cap(p))body.append(hint('Касса заполнена. Забери монеты, чтобы доход поступал снова.'));
+        }else if(full(s,p))body.append(hint(daily?'Касса на сегодня полная. Забери монеты, завтра будет новая выручка.':
+            'Касса заполнена. Забери монеты, чтобы доход поступал снова.'));
+        if(daily&&(p.staff.length||p.letOut))body.append(el('div','prop-facts',art('piggy'),el('div','','За день до +'+coin(dayCap(s,p)),
+            el('small','','Сегодня уже '+coin(Math.min(p.dayNet,dayCap(s,p)))))));
         if(s.rent){
-            if(!p.letOut)body.append(hint('Соседи заплатят '+coin(PropertyBook.rent(s,p))+' каждые 3 минуты. В кассе хватит места на 12 платежей.'));
+            if(!p.letOut)body.append(hint('Соседи заплатят '+coin(PropertyBook.rent(s,p))+' каждые 3 минуты. '+(daily?'За день до '+coin(dayCap(s,p))+'.':'В кассе хватит места на 12 платежей.')));
             body.append(row('rent','coins',p.letOut?'Вернуть семье':'Сдать в аренду',
                 p.letOut?'Неполный период не оплачивается':'Доход идёт даже вне игры',null,
                 ()=>change('rent',!p.letOut,p.letOut?'Аренда завершена.':'Соседи получили ключи.')));
@@ -302,6 +305,8 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         body.append(orderButton(p,orderPay(s,p),'Взять заказ','Выполни заказ сам'),row('staff','skills','Команда',p.staff.length?'Зарплаты из выручки':'Нанять работника',
             p.staff.length+' из '+(1+p.rooms),()=>go('staff')),
             row('improve','tools','Улучшения','Оборудование и площадь',null,()=>go('improve')));
+        if(daily)body.append(row('company','stars','Большая компания',p.company?'Вывеска с твоим ником в городе':
+            p.stars>=3?'Открыть свою компанию':'Сдай 3 проекта',p.company?'★':p.stars+' из 3',()=>go('company')));
         body.append(ledger(s,p));
     }
     function drawRenovate(s,p){
@@ -361,7 +366,7 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         }
         const shifts=step('coins','Смены команды',task?.shifts||0,n,'shifts',null);
         if(task&&task.shifts<n){
-            const info=p.shifts>=cap(p)?'Забери деньги из кассы':p.current?'По 3 минуты':'Найми работника';
+            const info=full(s,p)?'Забери деньги из кассы':p.current?'По 3 минуты':'Найми работника';
             shifts.querySelector('small').append(' · '+info);
             const clock=shifts.querySelector('b');
             clock.textContent='';
@@ -379,7 +384,7 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         if(p.staff.length){
             body.append(el('div','prop-facts',art('coins'),el('div','','Прибыль · +'+coin(t.net),
                 el('small','','За смену '+coin(t.sales)+' − '+coin(t.pay)+' зарплат'))));
-            body.append(hint('Места в кассе на '+cap(p)+' смен. Команда работает и без тебя.'));
+            body.append(hint(daily?'Касса за день до '+coin(dayCap(s,p))+'. Команда работает и без тебя.':'Места в кассе на '+cap(p)+' смен. Команда работает и без тебя.'));
         }
         if(p.staff.length<=p.rooms)body.append(button('hire','prop-main',()=>{member=null;candidate=null;go('worker');},'Нанять работника'));
         else if(p.rooms<2)body.append(button('improve','prop-main',()=>go('improve'),'Добавить рабочее место'));
@@ -414,19 +419,38 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
     }
     function drawImprove(s,p){
         title.textContent='Улучшения';
-        body.append(hint('Оборудование · '+p.gear+' из 2'));
+        const plus=(over)=>daily?' · за день +'+coin(dayCap(s,{...p,...over})-dayCap(s,p)):'';
+        body.append(hint('Оборудование · '+p.gear+' из '+gearMax));
         for(const [pic,name] of s.gear.slice(0,p.gear))
             body.append(el('div','prop-owned',art(pic),el('span','',name,el('small','','✓ Установлено'))));
-        if(p.gear<2){
+        if(p.gear<gearMax){
             const [pic,label]=s.gear[p.gear];
-            body.append(el('div','prop-facts',art(pic),el('div','',label,el('small','','+3 ₵ с работника за смену и +4 ₵ за твой заказ'))));
+            body.append(el('div','prop-facts',art(pic),el('div','',label,el('small','','+3 ₵ с работника за смену и +4 ₵ за твой заказ'+plus({gear:p.gear+1})))));
             purchase('gear',gearCost(s,p),'Купить',()=>change('gear',p.gear,'Установлено оборудование «'+label+'».','improve'));
         }
         body.append(hint('Помещения · '+(1+p.rooms)+' из 3'));
         if(p.rooms<2){
-            body.append(el('div','prop-facts',art('blocks'),el('div','',s.room+' №'+(p.rooms+1),el('small','','Ещё один работник и место в кассе на 12 смен'))));
+            body.append(el('div','prop-facts',art('blocks'),el('div','',s.room+' №'+(p.rooms+1),el('small','',daily?'Ещё один работник'+plus({rooms:p.rooms+1}):'Ещё один работник и место в кассе на 12 смен'))));
             purchase('expand',roomCost(s,p),'Расширить',()=>change('expand',p.rooms,'Можно нанять ещё одного работника.','improve'));
         }else body.append(hint('Все помещения открыты.'));
+    }
+    // Ступенька 6: своя большая компания. Вывеска с ником в городе и звезда у ника.
+    function drawCompany(s,p){
+        title.textContent='Большая компания';
+        const owner=book.companyOf();
+        body.append(el('div','prop-cover',art('stars'),el('div','',el('strong','',s.name),
+            el('small','',p.company?'Компания открыта ★':owner?'Компания уже есть: «'+catalog[owner].name+'»':'Проектов '+p.stars+' из 3'))));
+        const grown={...p,company:true};
+        body.append(el('div','prop-facts',art('piggy'),el('div','','За день до +'+coin(dayCap(s,grown)),
+            el('small','',p.company?'Касса за день ×1,5':'Сейчас до +'+coin(dayCap(s,p))))),
+            el('div','prop-facts',art('flag'),el('div','','Вывеска с твоим ником',el('small','','У здания в городе'))),
+            el('div','prop-facts',art('stars'),el('div','','Звезда у ника',el('small','','Её видят друзья'))));
+        if(p.company||owner)return;
+        if(p.stars<3){
+            body.append(row('contracts','medal','Сначала сдай 3 проекта',p.stars+' из 3','›',()=>go('contracts')));
+            return;
+        }
+        purchase('company',companyCost(s),'Открыть компанию',()=>change('company',null,'Ура! Своя компания открыта ★','company'));
     }
     function drawOrder(s,p){
         title.textContent='Заказ';
@@ -464,6 +488,7 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         if(page==='worker')drawWorker(spec,p);
         if(page==='improve')drawImprove(spec,p);
         if(page==='order')drawOrder(spec,p);
+        if(page==='company')drawCompany(spec,p);
         detailStamp=page==='accounts'?accountStamp():stamp(p);
         if(page==='asset'||page==='contracts')clocks(p||book.helper());
     }
@@ -523,6 +548,20 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         if(key===near)return;
         near=key;local.hidden=!near;
         if(key)local.replaceChildren(art(catalog[key].art),catalog[key].name);
+    }
+    // Лестница бизнеса (biz-ladder.js, окно «Мой бизнес»): ступеньки 4–6 —
+    // дело в городе, расширение, большая компания. Окно может загрузиться позже.
+    const stepOpen=()=>{const l=book.ladder();if(l.id)open(l.id);else open(null,false,'business');};
+    const cheapest=Math.min(...keys.filter(k=>catalog[k].team).map(k=>catalog[k].price));
+    const steps={
+        city:{done:()=>book.ladder().city,progress:()=>book.ladder().city?1:Math.min(1,money()/cheapest),open:stepOpen},
+        grow:{done:()=>book.ladder().grow,progress:()=>{const l=book.ladder();return l.grow?1:(Math.min(1,l.rooms)+Math.min(1,l.gear))/2;},open:stepOpen},
+        company:{done:()=>book.ladder().company,progress:()=>book.ladder().company?1:book.ladder().stars/3,open:stepOpen}
+    };
+    globalThis.BizCompany=()=>book.companyOf();   // звезда у ника (net.js)
+    for(const [step,api] of Object.entries(steps)){
+        if(globalThis.BizLadder?.register)globalThis.BizLadder.register(step,api);
+        else (globalThis.__bizLadderQueue||=[]).push([step,api]);
     }
     return {open,update};
 }
