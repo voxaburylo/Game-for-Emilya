@@ -1394,8 +1394,9 @@ ${paint.bedShader}
                 // Light both sides of each leaf alike without duplicating every triangle.
                 if(leafCards)shader.fragmentShader=shader.fragmentShader.replace(
                     '#include <normal_fragment_begin>','#include <normal_fragment_begin>\nnormal*=faceDirection;');
+                let cut='#include <alphatest_fragment>';
                 if(isTree){
-                    const cut=mesh.material.alphaToCoverage?`
+                    cut=mesh.material.alphaToCoverage?`
                         float edge=clamp(.5*fwidth(diffuseColor.a),.04,.28);
                         float coverage=smoothstep(alphaTest-edge,alphaTest+edge,diffuseColor.a);
                         if(coverage<=0.)discard;
@@ -1404,21 +1405,23 @@ ${paint.bedShader}
                     // for MSAA without enabling blending or sorting the trees.
                     if(mesh.material.alphaToCoverage)shader.fragmentShader=shader.fragmentShader.replace(
                         '#include <opaque_fragment>','#include <opaque_fragment>\ngl_FragColor.a=coverage;');
-                    // Как в обычных играх: дерево, которое стоит между камерой и
-                    // жителем, целиком становится полупрозрачным (растр), а не с
-                    // дыркой в кроне. Решение по стволу-отрезку, один раз на вершину.
+                }
+                if(isTree||type==='wild_bush'){
+                    // Как в обычных играх: дерево или куст между камерой и жителем
+                    // целиком становится полупрозрачным (растр), а не с дыркой
+                    // в кроне. Решение по стволу-отрезку, один раз на вершину.
                     const box=model.boundingBox,crown=.38*Math.max(box.max.x-box.min.x,box.max.z-box.min.z);
                     shader.uniforms.sightTarget=sightTarget;
                     shader.vertexShader='uniform vec3 sightTarget;varying float treeFade;\n'+shader.vertexShader.replace('#include <project_vertex>',`#include <project_vertex>
                         {
-                            vec3 low=(modelViewMatrix*instanceMatrix*vec4(0.,${(box.min.y+.6).toFixed(3)},0.,1.)).xyz;
-                            vec3 high=(modelViewMatrix*instanceMatrix*vec4(0.,${(box.max.y-.4).toFixed(3)},0.,1.)).xyz;
+                            vec3 low=(modelViewMatrix*instanceMatrix*vec4(0.,${(box.min.y+(isTree?.6:.1)).toFixed(3)},0.,1.)).xyz;
+                            vec3 high=(modelViewMatrix*instanceMatrix*vec4(0.,${(box.max.y-(isTree?.4:.05)).toFixed(3)},0.,1.)).xyz;
                             float depth=-.5*(low.z+high.z),behind=sightTarget.z-depth;
                             vec2 a=low.xy/max(.3,-low.z),b=high.xy/max(.3,-high.z),s=-sightTarget.xy/max(.3,sightTarget.z);
                             vec2 ab=b-a;
                             float t=clamp(dot(s-a,ab)/max(1e-5,dot(ab,ab)),0.,1.);
                             float miss=length(s-a-ab*t)*max(.3,depth);
-                            float reach=${crown.toFixed(3)}*length(instanceMatrix[0].xyz)+.45;
+                            float reach=${crown.toFixed(3)}*length(instanceMatrix[0].xyz)+${isTree?'.45':'.3'};
                             treeFade=(1.-smoothstep(.7*reach,1.25*reach,miss))*smoothstep(.4,1.6,behind);
                             treeFade=max(treeFade,1.-smoothstep(1.2,3.,depth));
                         }`);
