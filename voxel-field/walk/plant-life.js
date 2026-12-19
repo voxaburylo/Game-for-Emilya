@@ -192,7 +192,9 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
             if(fm&&(ph.name==='fruit'||ph.name==='ripe')){
                 const grow=ph.name==='ripe'?1:.3+.6*(ph.c-.5)/.5,red=ph.name==='ripe'?1:Math.max(0,(ph.c-.75)/.25)*.6;
                 tint.setRGB(.55+.45*red,.95+.05*red,.35+.65*red);
-                for(const [x,y,z] of spotsOf(t)){
+                const gone=ph.name==='ripe'?droppedOf(t):null;
+                for(const [i,[x,y,z]] of spotsOf(t).entries()){
+                    if(gone?.has(i))continue;
                     pose.position.set(x,y,z);pose.rotation.set(0,x*7,(z*13%1)*.4);pose.scale.setScalar(grow);pose.updateMatrix();
                     fm.setMatrixAt(fm.count,pose.matrix);fm.setColorAt(fm.count,tint);fm.count++;
                 }
@@ -214,6 +216,7 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
                 if(f.rest>1.2){f.obj.parent?.remove(f.obj);falling.splice(i,1);}
             }
         }
+        if(kicks.size)sway(dt);
         if(dirty)rebuild();
         // Ветер в листьях (ez-tree): одна модель на возраст, все деревья качаются вместе с ней.
         windAt+=dt;for(const v of shapes.values())v.tree.update?.(windAt);
@@ -240,16 +243,51 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
         const dx=lastFrom.x-t.x,dz=lastFrom.z-t.z,l=Math.hypot(dx,dz)||1;
         const s={x:t.x+dx/l*gap,z:t.z+dz/l*gap,pose:'stand'};s.yaw=Math.atan2(t.x-s.x,t.z-s.z)+Math.PI;return s;
     }
+    // Один плод срывается с кроны и падает на землю.
+    function dropFruit(t,i,spot){
+        const fm=fruitMeshes[t.kind];if(!fm)return;
+        const floor=ground(t.x,t.z),[x,y,z]=spot;
+        const o=new THREE.Mesh(fm.geometry,fm.material);o.position.set(x,y,z);scene.add(o);
+        falling.push({obj:o,y,v:-Math.random()*.8,floor:floor+.04+Math.random()*.02});
+        if(!drops.has(t))drops.set(t,{set:new Set(),time:0});
+        const d=drops.get(t);d.set.add(i);d.time=performance.now();dirty=true;
+    }
+    // Сорванные во время тряски плоды не сохраняются в доме. Если тряску
+    // прервали, через несколько секунд они снова видны на кроне.
+    const drops=new WeakMap();
+    function droppedOf(t){
+        const d=drops.get(t);
+        if(d&&performance.now()-d.time>6000){drops.delete(t);return null;}
+        return d?.set;
+    }
+    // Модель ez-tree не получает качание из шейдера леса (bump), поэтому
+    // при каждом рывке наклоняем само дерево и даём ему затухающе покачаться.
+    const kicks=new Map();
+    function kick(t){const v=views.get(t);if(v)kicks.set(v,{age:0,yaw:Math.atan2(lastFrom.x-t.x,lastFrom.z-t.z)});}
+    function sway(dt){
+        for(const [v,k] of kicks){
+            k.age+=dt;const a=.035*Math.sin(k.age*13)*Math.exp(-2.2*k.age);
+            v.group.rotation.x=a*Math.cos(k.yaw);v.group.rotation.z=-a*Math.sin(k.yaw);
+            if(k.age>2.5){v.group.rotation.x=v.group.rotation.z=0;kicks.delete(v);}
+        }
+    }
     function shake(t){
         const spot=standBy(t,.75);
-        acts.perform('shake',{spot,approach:spot,seconds:2.2,done:()=>{
+        acts.perform('shake',{spot,approach:spot,seconds:2.2,
+            // Рывок жителя: крона качается, и с каждым рывком падает яблоко-другое.
+            onShake:n=>{
+                bump(t.x,t.z);kick(t);
+                if(!ripe(t))return;
+                const spots=spotsOf(t);
+                for(let k=0;k<2;k++){const i=(n*2+k)%spots.length;if(!droppedOf(t)?.has(i))dropFruit(t,i,spots[i]);}
+            },
+            done:()=>{
             bump(t.x,t.z);
-            if(!ripe(t)){message('Плодов пока нет.');return;}
-            const spec=orchardKinds[t.kind],fm=fruitMeshes[t.kind],floor=ground(t.x,t.z);
-            if(fm)for(const [x,y,z] of spotsOf(t)){
-                const o=new THREE.Mesh(fm.geometry,fm.material);o.position.set(x,y,z);scene.add(o);
-                falling.push({obj:o,y,v:-Math.random()*.8,floor:floor+.04+Math.random()*.02});
-            }
+            if(!ripe(t)){drops.delete(t);dirty=true;message('Плодов пока нет.');return;}
+            const spec=orchardKinds[t.kind];
+            const gone=droppedOf(t);
+            spotsOf(t).forEach((s,i)=>{if(!gone?.has(i))dropFruit(t,i,s);});
+            drops.delete(t);
             t.shaken=Date.now();save();dirty=true;
             if(earth.gather(spec.fruit,spec.count)){message(spec.count+' × '+(spec.fruit==='apple'?'яблоко':'груша')+' · в рюкзаке');react('smile');}
         }});

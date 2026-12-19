@@ -1570,7 +1570,7 @@ ${bedLight('terrainPoint.y')}
         if(!earth.beds.size&&!earth.landscape.size)return lawn;
         return lawn*Math.max(0,1-paint.cover(x,z,true)*3);
     }
-    const grassBlades=createGrassBlades(THREE,{scene,mobile,ground,walker,wear:earth.grassWear,rootCover,allow:(x,z)=>{
+    const wildAllow=(x,z)=>{
         let lawn=1;
         if(typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))return 0;
         if(earth.foundationAt(x,z))return 0;   // пол дома/гаража — и за пределами двора
@@ -1591,8 +1591,13 @@ ${bedLight('terrainPoint.y')}
         const trail=field.trailDistance(x,z);
         if(trail<1)return 0;
         return lawn*(trail<1.8?.35:.9)*(1-.3*field.groveMask(x,z))*(1-Math.min(1,Math.max(0,(slope-.55)/.35)));
-    }});
+    };
+    const grassBlades=createGrassBlades(THREE,{scene,mobile,ground,walker,wear:earth.grassWear,rootCover,allow:wildAllow});
     const trailBits=trailScatter(THREE,scene,mobile,world,field,ground,earth);
+    // Мшистые камни, пни, брёвна, папоротники и цветы Poly Haven вокруг жителя (nature-props.js).
+    const natureProps=typeof createNatureProps==='function'?createNatureProps(THREE,{scene,mobile,ground,field,earth,world,
+        allow:wildAllow,applyLight:m=>light.applyTerrain(m)}):null;
+    if(natureProps){collision.add((x0,z0,x1,z1,out)=>natureProps.solids(x0,z0,x1,z1,out));window.natureProps=natureProps;}
     grassBlades.mesh.userData.skipSunCast=true;
     light.applyTerrain(grassBlades.mesh.material);
     light.applyTerrain(grassBlades.flowers.material);
@@ -2935,6 +2940,7 @@ ${bedLight('terrainPoint.y')}
         }
         grassBlades.update(fc.x,fc.z);
         trailBits(fc.x,fc.z);
+        natureProps?.update(fc.x,fc.z);
         perf?.part(5);
         if(cast){
             fishHeading=Math.atan2(cast.x-p.x,cast.z-p.z);

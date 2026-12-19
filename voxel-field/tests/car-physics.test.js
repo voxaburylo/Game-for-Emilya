@@ -105,3 +105,13 @@ test('со шноркелем машина переезжает брод (до 0
     const c=await make(deep,[],'hatchback',{ok:(x,z)=>deep(x,z)>=-.04,depth:(x,z)=>-deep(x,z)});c.car.tune={snork:true};c.run(8,1);
     assert.ok(c.car.z<12,'глубоко z '+c.car.z.toFixed(2));
 });
+test('нос в канаве поперёк дороги — выбирается вперёд, за канаву',async()=>{
+    const ditch=(x,z)=>{const u=Math.abs(z-6);return u<1.2?-.9+u*.2:u<2?-.66+(u-1.2)*.8:0;};
+    const m=await make(ditch);m.run(12,1);
+    assert.ok(m.car.z>10,'z '+m.car.z.toFixed(1)+' rescued '+(m.car.rescued||0));
+});
+test('в траншее — ставится наверх, а не по дну той же траншеи',async()=>{
+    const trench=(x,z)=>Math.abs(z)<3?-1:Math.abs(z)<3.6?-1+(Math.abs(z)-3)*1.7:0;
+    const m=await make(trench);m.run(10,1);
+    assert.ok(trench(m.car.x,m.car.z)>-.2,'x '+m.car.x.toFixed(1)+' z '+m.car.z.toFixed(1));
+});
