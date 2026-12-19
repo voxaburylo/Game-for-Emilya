@@ -377,6 +377,16 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     return {update,view:follow,get sound(){if(!car)return null;return {v:car.v,model:car.model,cab:inside,hit:bang,hitId:bangId,drift:car.drift||0,mud:car.mud||0,slip:car.slip||0};},get active(){return !!car;},
         // Своя машина для сети (net.js → net-cars.js): пока сидим в ней.
         get net(){return car&&phase===1&&!exit&&typeof netCarState==='function'?netCarState(car,owned(car)):null;},
+        get car(){return car;},   // машина, за рулём которой житель (автодром race-track.js)
+        // Поставить свою машину на место (старт заезда, место на старте живой гонки).
+        place(x,z,rot){
+            if(!car)return false;
+            physics?.detach();
+            Object.assign(car,{x,z,rot,v:0,slip:0,steer:0,throttle:0});
+            car.mesh?.position.set(x,ground(x,z)+.02,z);
+            if(physics)physics.attach(car,car.rig.wheels);
+            return true;
+        },
         // Ящик машины для обломков забора и игрушек (debris.js, toys.js), как tractor.box.
         get box(){
             if(!car)return null;

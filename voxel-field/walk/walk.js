@@ -1594,6 +1594,7 @@ ${bedLight('terrainPoint.y')}
             if(lawn<=0)return 0;
         }
         if(typeof litterDumpClear==='function'&&litterDumpClear(x,z))return 0;
+        if(typeof raceTrackClear==='function'&&raceTrackClear(x,z))return 0;
         const y=ground(x,z);
         if(y<riverLevel+.3||y>36)return 0;
         // Thin the meadow into sparse fringe tufts before it reaches bare sand.
@@ -2548,8 +2549,12 @@ ${bedLight('terrainPoint.y')}
     // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
     const body=createBodyPhysics({floor:deckAt,terrain:ground,steps:()=>furniture.steps?.()||[]});
     const autos=createStreetCars(THREE,{tyres:tractor.tyres,bumpTree:(x,z,a)=>treeBump.value.set(x,z,elapsed,a),smash:(x,z,r,dx,dz,v)=>{const damage={work:0};return (farm.smash(x,z,r,dx,dz,v,null,damage)||0)+(estate?.knock?.(x,z,r,dx,dz,null)||0);},city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit:field.limit,
-        blocked:()=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting,
+        blocked:()=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting||!!globalThis.RaceTrack?.hold,
         reset(){target=null;stopInput();body.reset();acts.clearQueue();garden.cancel();}});
+    // Автодром на «Дальних лугах»: трассы, ворота, светофор, заезд на время и призрак (race-track.js).
+    const raceTrack=typeof createRaceTrack==='function'?createRaceTrack(THREE,scene,{ground,texture,collision,autos,riverLevel}):null;
+    globalThis.RaceTrack=raceTrack;
+    globalThis.walkAutos=autos;   // для проверки
     globalThis.carGarage=createCarGarage(THREE,{scene,earth,furniture,collision,ground});
     net.useCar?.(()=>autos.net);   // своя машина видна другим игрокам (net-cars.js)
     const leaving=()=>autos.active||garden.building||tractor.driving||ride.riding||fishing.cast||freeCam;
@@ -2606,6 +2611,7 @@ ${bedLight('terrainPoint.y')}
         const frameTime=last?(now-last)/1000:0;
         const dt=clamp(frameTime,0,.15);last=now;elapsed+=dt;fieldWind.update(elapsed);
         autos.update(dt);
+        raceTrack?.update(dt,resident.position);
         garageDoors.update(dt,resident.position,tractor,tractor.driving||autos.active);
         if(typeof AnimLayers!=='undefined')AnimLayers.environment(graphics.mode,resident.position,fieldWind);
         const inFish=!!globalThis.FishingGame?.open_;

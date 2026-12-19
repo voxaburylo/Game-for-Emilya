@@ -12,6 +12,8 @@ function load({roads=true}={}){
     run('city.js');
     run('frontier.js');
     run('river.js');
+    run('bog.js');
+    run('race-track.js');
     run('homestead.js');
     const world=JSON.parse(fs.readFileSync(path.join(WALK,'valley.json'),'utf8'));
     vm.runInContext('shapeMeadow',ctx)(world);vm.runInContext('softenBanks',ctx)(world);

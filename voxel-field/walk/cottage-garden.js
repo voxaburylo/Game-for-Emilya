@@ -99,6 +99,7 @@ function valleyShrubs(world){
         if(world.frontier?.trailDistance(x,z)<2.3||bridgeKeep(x,z)>.28)return;
         if(typeof cityPlan!=='undefined'&&cityPlan.paved(x,z))return;
         if(typeof litterDumpClear==='function'&&litterDumpClear(x,z))return;
+        if(typeof raceTrackClear==='function'&&raceTrackClear(x,z))return;
         const y=height(x,z);
         if(y<riverLevel+.6||y>35||sandMargin(x,z,y)<-.25)return;
         if(typeof fishingPierClear==='function'&&fishingPierClear(x,z,y))return;
