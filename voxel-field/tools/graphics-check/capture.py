@@ -187,7 +187,7 @@ def capture(browser, args, origin, script, device):
                 };
             }''')
         page.clock.set_fixed_time('2026-06-15T12:00:00Z')
-        page.goto(origin + '/walk/?online=0', wait_until='domcontentloaded')
+        page.goto(origin + '/walk/?online=0' + args.query, wait_until='domcontentloaded')
         page.wait_for_function("document.querySelector('#status').hidden || document.querySelector('#status button')")
         if not page.evaluate('!!window.captureView'):
             raise RuntimeError(f'3D startup failed or fell back to 2D. {errors} {page.url} '
@@ -257,6 +257,7 @@ def main():
     parser.add_argument('--device', choices=DEVICES, nargs='+', default=['phone', 'pc'])
     parser.add_argument('--mode', default='auto', choices=['eco', 'auto', 'high', 'ultra'])
     parser.add_argument('--views', choices=VIEWS, nargs='+', default=['river'])
+    parser.add_argument('--query', default='', help='Extra address part, e.g. "&hour=22&weather=snow" (weather.js)')
     parser.add_argument('--check-landscape', action='store_true', help='Compare full and filtered draws without advancing time')
     parser.add_argument('--webgl1', action='store_true', help='Force the WebGL 1 fallback')
     parser.add_argument('--recovery', action='store_true', help='Simulate a slowdown and 30 Hz with rare stalls')

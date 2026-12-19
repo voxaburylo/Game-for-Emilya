@@ -137,10 +137,12 @@ function createFrontier(world){
     // Земля под ковшом хранится отдельно от неглубоких временных колей.
     // Геометрия и коллизии используют те же вершины, в том числе на швах чанков.
     const digs=new Map(),touched=new Set();
+    // Когда след/яму тронули (игровые минуты) и до какого времени уже затянули — см. earth.healRuts.
+    const rutBorn=new Map(),digBorn=new Map();
     const digAt=(x,z)=>digs.get(key(x,z));
     function grade(x,z,delta,loose){
         const k=key(x,z);
-        digs.set(k,{delta,loose});touched.add(k);
+        digs.set(k,{delta,loose});touched.add(k);digBorn.delete(k);
     }
     function liveVertex(x,z){
         const y=mountainVertex(x,z);
@@ -167,7 +169,7 @@ function createFrontier(world){
         if(!pending.size&&!touched.size)return false;
         changed=Array.from(touched,point);touched.clear();
         for(const [k,d] of pending){
-            depths.delete(k);depths.set(k,d);changed.push(point(k));
+            depths.delete(k);depths.set(k,d);changed.push(point(k));rutBorn.delete(k);
             if(depths.size>maxNodes){
                 const oldest=depths.keys().next().value;
                 depths.delete(oldest);changed.push(point(oldest));
@@ -180,15 +182,33 @@ function createFrontier(world){
         }
         pending.clear();version++;return true;
     }
-    // Колеи за краем долины тоже затягиваются (earth.healRuts).
-    function heal(step){
-        if(!depths.size)return false;
+    // Колеи и ямы за краем долины тоже затягиваются (earth.healRuts): колея — за rutSpan
+    // игровых минут, ямы и кучи техники — за digSpan. Глубина уменьшается равномерно.
+    function fade(born,k,now,span){
+        const b=born.get(k);
+        if(!b){born.set(k,[now,now]);return 1;}
+        const left=b[0]+span-now,was=b[0]+span-b[1];
+        b[1]=now;
+        return left<=0||was<=0?0:Math.min(1,left/was);
+    }
+    function heal(now,rutSpan=1440,digSpan=4320){
+        if(!depths.size&&!digs.size)return false;
         changed=[];
         for(const [k,d] of depths){
             if(pending.has(k))continue;
-            if(d-step<=.0005)depths.delete(k);else depths.set(k,d-step);
+            const r=fade(rutBorn,k,now,rutSpan);
+            if(r>=1)continue;
+            if(d*r<=.0005){depths.delete(k);rutBorn.delete(k);}else depths.set(k,d*r);
             changed.push(point(k));
         }
+        for(const [k,e] of digs){
+            const r=fade(digBorn,k,now,digSpan);
+            if(r>=1)continue;
+            if(r<=0||Math.abs(e.delta)*r<.001&&e.loose*r<.001){digs.delete(k);digBorn.delete(k);}
+            else{e.delta*=r;e.loose*=r;}
+            changed.push(point(k));
+        }
+        for(const k of rutBorn.keys())if(!depths.has(k))rutBorn.delete(k);
         if(!changed.length)return false;
         bounds={x0:Infinity,z0:Infinity,x1:-Infinity,z1:-Infinity};
         for(const {x,z} of changed){
@@ -198,18 +218,24 @@ function createFrontier(world){
         version++;return true;
     }
     function restore(data,edits){
-        digs.clear();touched.clear();
+        digs.clear();touched.clear();digBorn.clear();rutBorn.clear();
         if(Array.isArray(edits))for(const r of edits){
             if(!Array.isArray(r))continue;
-            const [k,delta,loose]=r;
+            const [k,delta,loose,b0,b1]=r;
             if(Number.isInteger(k)&&k>=0&&k<8192**2&&Number.isFinite(delta)&&Number.isFinite(loose)&&
-               loose>=0&&delta-loose>=-8.001&&delta-loose<=.001)digs.set(k,{delta,loose});
+               loose>=0&&delta-loose>=-8.001&&delta-loose<=.001){
+                digs.set(k,{delta,loose});
+                if(Number.isFinite(b0)&&Number.isFinite(b1)&&b1>=b0)digBorn.set(k,[b0,b1]);
+            }
         }
         depths.clear();pending.clear();
         if(Array.isArray(data))for(const r of data.slice(-maxNodes)){
             if(!Array.isArray(r))continue;
-            const [k,mm]=r;
-            if(Number.isInteger(k)&&k>=0&&k<8192**2&&Number.isInteger(mm)&&mm>0&&mm<=220)depths.set(k,mm/1000);
+            const [k,mm,b0,b1]=r;
+            if(Number.isInteger(k)&&k>=0&&k<8192**2&&Number.isInteger(mm)&&mm>0&&mm<=220){
+                depths.set(k,mm/1000);
+                if(Number.isFinite(b0)&&Number.isFinite(b1)&&b1>=b0)rutBorn.set(k,[b0,b1]);
+            }
         }
         version++;changed=[];bounds=null;
     }
@@ -227,7 +253,8 @@ function createFrontier(world){
             wear(k+8193)*(u+v-1)+wear(k+8192)*(1-u)+wear(k+1)*(1-v);
     }
     const ruts={press,commit,heal,rutAt,restore,digAt,grade,grassWear,
-        packDigs:()=>Array.from(digs,([k,d])=>[k,d.delta,d.loose]),pack:()=>Array.from(depths,([k,d])=>[k,Math.max(1,Math.round(d*1000))]),
+        packDigs:()=>Array.from(digs,([k,d])=>{const b=digBorn.get(k);return b?[k,d.delta,d.loose,+b[0].toFixed(1),+b[1].toFixed(1)]:[k,d.delta,d.loose];}),
+        pack:()=>Array.from(depths,([k,d])=>{const mm=Math.max(1,Math.round(d*1000)),b=rutBorn.get(k);return b?[k,mm,+b[0].toFixed(1),+b[1].toFixed(1)]:[k,mm];}),
         get version(){return version;},get changed(){return changed;},get bounds(){return bounds;}};
     function height(x,z,vertex=liveVertex){
         const deck=typeof cityPlan==='undefined'?null:cityPlan.deck(x,z);

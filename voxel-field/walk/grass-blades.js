@@ -54,6 +54,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
     material.onBeforeCompile=shader=>compileMeadow(shader,false);
     function compileMeadow(shader,bloom){
         fieldWind.shaderAir(shader);
+        globalThis.WorldWeather?.patchGrass(shader);   // трава мокнет от дождя и белеет от снега
         Object.assign(shader.uniforms,{walker,grassCentre:centre,grassThin:thin});
         const shape=bloom?'attribute vec3 bloomShape,earPosition;\n':'';
         shader.vertexShader=shape+`uniform vec3 walker,grassCentre,grassThin;attribute vec2 grassReach;varying vec2 bladeUv,bladeVary,meadowPatch;
