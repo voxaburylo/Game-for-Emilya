@@ -26,6 +26,25 @@
     // новые программы/картинки), мелкие рывки 34–99 мс и долгие задачи вне кадра
     // (загрузка, подготовка в фоне). Всё копится до отправки отчёта.
     const hitches=[];let gameStart=0,jank=0,longTasks=0,longMs=0;
+    // v45: после кадра ≥250 мс следующий кадр «просвечивается»: сколько раз рисовалась
+    // сцена и какие группы (город, природа, жители…) дали больше всего команд видеокарте.
+    // [секунда игры, проходов render, всего команд, [[группа, команд]×до 5]], до 3 штук.
+    const heavy=[];let probe=0,probeEnd=null;
+    const label=(o,m)=>{
+        let name='';for(let q=o;q&&q.parent;q=q.parent)if(q.name)name=q.name;
+        return (name||'~'+(m?.type||o.type||'?').replace(/Mesh|Material/g,'')).replace(/[^\w\-.~]/g,'').slice(0,20)||'?';
+    };
+    function sample(view){
+        const draw=view.renderBufferDirect,render=view.render,counts=new Map();let calls=0,passes=0;
+        view.renderBufferDirect=function(c,s,g,m,o){calls++;const k=label(o,m);counts.set(k,(counts.get(k)||0)+1);return draw.apply(this,arguments);};
+        view.render=function(){passes++;return render.apply(this,arguments);};
+        const at=num((performance.now()-gameStart)/1000);
+        probeEnd=()=>{
+            view.renderBufferDirect=draw;view.render=render;probeEnd=null;
+            const top=[...counts].sort((a,b)=>b[1]-a[1]).slice(0,5).map(([k,v])=>[k,num(v)]);
+            heavy.push([at,num(passes),num(calls),top]);
+        };
+    }
     // Загрузка по шагам (мс): участок → персонаж → мягкие тени → программы и картинки →
     // пробный кадр → первый кадр игры → второй кадр (первое замирание). Шлётся один раз.
     const boot=new Array(8).fill(-1);let bootSent=false;
@@ -45,6 +64,7 @@
         const info=renderer?.info;
         hitches.push([num((now-gameStart)/1000),num(gap),top,
             num((info?.programs?.length||0)-marks[0]),num((info?.memory.textures||0)-marks[1])]);
+        if(gap>=250&&!probe&&heavy.length<3)probe=1;
         if(hitches.length>24){
             let k=0;for(let i=1;i<hitches.length;i++)if(hitches[i][1]<hitches[k][1])k=i;
             hitches.splice(k,1);
@@ -102,7 +122,7 @@
         if(!remote()||!sharing()){discard();return;}
         prefer(item);
         if(inFlight||now<retryAt||now-lastSent<60000||document.hidden)return;
-        const report={...queued,v:44,up:num((now-gameStart)/1000),jank:num(jank),lt:num(longTasks),ltms:num(longMs),
+        const report={...queued,v:45,heavy:heavy.splice(0),up:num((now-gameStart)/1000),jank:num(jank),lt:num(longTasks),ltms:num(longMs),
             hitches:queued.hitches||hitches.splice(0),boot:queued.boot||bootReport()};
         if(!gameStart)report.up=0;
         jank=longTasks=longMs=0;
@@ -158,6 +178,8 @@
                 }
                 if(elapsed>=5000||gap>=500){record(0);reset();}
             }
+            if(probeEnd){try{probeEnd();}catch{}probe=0;}
+            else if(probe===1&&renderer){probe=2;try{sample(renderer);}catch{probe=0;}}
             if(renderer){marks[0]=renderer.info.programs?.length||0;marks[1]=renderer.info.memory.textures||0;}
             times.fill(0);valid=false;previous=now;start=mark=performance.now();
         },
