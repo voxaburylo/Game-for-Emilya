@@ -37,7 +37,7 @@ function mergeHouseByOwner(server,local,owner){
     return out;
 }
 
-function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,names,look,ride}){
+function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,names,look,ride,car}){
     const params=new URLSearchParams(location.search);
     if(params.get('online')==='0'||typeof supabase==='undefined')return {update(){},people:[],friendIds:new Set()};
     const room=(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
@@ -63,6 +63,8 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
 
     // ---------- other players ----------
     const others=new Map();
+    // Чужие машины с тюнингом (net-cars.js): без физики, плавно по снимкам.
+    const netCars=typeof createNetCars==='function'?createNetCars(THREE,scene,{}):null;
     function nameTag(text){
         const c=document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d');
         g.font='600 30px system-ui';const w=Math.min(250,g.measureText(text).width+28);
@@ -126,6 +128,10 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         }
         if(o.tag&&o.name!==msg.name){releaseTag(o);o.tag=nameTag(msg.name);scene.add(o.tag);}
         o.canTalk=msg.social===1;
+        // В машине: житель спрятан, рисуем его машину; вышел — машину убираем.
+        const inCar=!!(netCars&&msg.car&&netCars.receive(msg.id,msg.car,msg.tune,msg.t));
+        if(o.inCar&&!inCar)netCars?.drop(msg.id);
+        o.inCar=inCar;
         o.uid=typeof msg.uid==='string'&&/^[0-9a-f-]{36}$/.test(msg.uid)?msg.uid:null;
         const now=performance.now(),interval=(now-o.seen)/1000,anim=msg.anim||'idle';
         // Высота из пакета относится к концу отрезка. Пол берём под каждым
@@ -152,7 +158,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     }
     function drop(pid){
         const o=others.get(pid);if(!o)return;
-        releaseRide(o);releaseTag(o);
+        releaseRide(o);releaseTag(o);netCars?.drop(pid);
         if(o.actor)scene.remove(o.actor.body);
         others.delete(pid);paintBadge();
     }
@@ -300,7 +306,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         people:()=>[...others.values()].map(o=>({uid:o.uid,name:o.name}))}):null;
 
     // ---------- every frame ----------
-    let lastSend=0,lastSent='',lastLook=0;
+    let lastSend=0,lastSent='',lastLook=0,lastTune='',lastTuneAt=0;
     function update(dt){
         const now=performance.now();
         if(online&&now-lastSend>120){
@@ -308,12 +314,20 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             const msg={id,social:1,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,uid:me||undefined,name:(typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names[s.model]||'Гость',fam:(typeof Family!=='undefined'&&Family.surname)||undefined};
             const transport=packRide(ride?.snapshot?.());
             if(transport)msg.ride=transport;
-            const key=msg.x+','+msg.z+','+msg.yaw+','+msg.anim+','+(transport||'');
+            // Своя машина (street-cars.js): место, наклон, руль, фары; тюнинг — раз в 3 с или сразу после смены.
+            const drive=car?.()||null,wheels=drive&&typeof packNetCar==='function'?packNetCar(drive):null;
+            if(wheels){
+                msg.car=wheels;msg.t=Date.now();
+                const tune=JSON.stringify(drive.tune||{});
+                if(tune!==lastTune||now-lastTuneAt>3000){msg.tune=drive.tune||{};lastTune=tune;lastTuneAt=now;}
+            }else lastTune='';
+            const key=msg.x+','+msg.z+','+msg.yaw+','+msg.anim+','+(transport||'')+','+(wheels||'');
             if(key!==lastSent||now-lastSend>1500){
                 // Своя внешность уходит с каждым редким сообщением, чтобы её увидели и те, кто зашёл позже.
                 if(now-lastLook>3000){msg.look=(look&&look())||null;lastLook=now;}
                 channel.send({type:'broadcast',event:'pos',payload:msg});lastSent=key;lastSend=now;}
         }
+        netCars?.update(dt);
         const blend=1-Math.exp(-dt*10),viewer=others.size&&self();
         for(const [pid,o] of others){
             if(now-o.seen>8000){drop(pid);continue;}
@@ -326,6 +340,13 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             o.x+=(o.tx-o.x)*k;o.z+=(o.tz-o.z)*k;
             let d=o.tyaw-o.yaw;d=Math.atan2(Math.sin(d),Math.cos(d));o.yaw+=d*k;
             if(!o.actor)continue;
+            if(o.inCar){
+                o.actor.body.visible=false;o.carHidden=true;
+                const m=netCars.car(pid)?.mesh;
+                if(o.tag&&m)o.tag.position.set(m.position.x,m.position.y+2.4,m.position.z);
+                continue;
+            }
+            if(o.carHidden){o.actor.body.visible=true;o.carHidden=false;}
             const ground=o.grounded||!Number.isFinite(o.ty)?floor(o.x,o.z):null;
             // Разные постройки у игроков не должны переносить гостя на чужой этаж.
             const onFloor=o.grounded&&(!Number.isFinite(o.ty)||
@@ -390,6 +411,6 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     function sendSocial(to,msg){
         if(online&&others.get(to)?.canTalk)channel.send({type:'broadcast',event:'social',payload:{...msg,to,from:id}});
     }
-    return {update,socialTargets,sendSocial,onSocial(fn){onTalk=fn;},get online(){return online;},get players(){return others.size+1;},
+    return {update,useCar(fn){car=fn;},socialTargets,sendSocial,onSocial(fn){onTalk=fn;},get online(){return online;},get players(){return others.size+1;},
         get people(){return people();},get friendIds(){return friendsApi?.friendIds||new Set();}};
 }
