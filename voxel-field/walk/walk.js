@@ -2151,6 +2151,7 @@ ${bedLight('terrainPoint.y')}
         smash:(x,z,r,dx,dz,v,contact)=>{
             const damage={work:0};
             damage.fences=farm.smash(x,z,r,dx,dz,v,contact,damage);
+            if(damage.fences)globalThis.walkBlackbox?.event('tractor-smash',v,damage.fences);
             damage.stakes=estate?.knock?.(x,z,r,dx,dz,contact);
             return damage;
         }});
@@ -2568,7 +2569,7 @@ ${bedLight('terrainPoint.y')}
     globalThis.walkCollision=collision;   // для проверки и для других частей игры
     // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
     const body=createBodyPhysics({floor:deckAt,terrain:ground,steps:()=>furniture.steps?.()||[]});
-    const autos=createStreetCars(THREE,{tyres:tractor.tyres,bumpTree:(x,z,a)=>treeBump.value.set(x,z,elapsed,a),smash:(x,z,r,dx,dz,v)=>{const damage={work:0};return (farm.smash(x,z,r,dx,dz,v,null,damage)||0)+(estate?.knock?.(x,z,r,dx,dz,null)||0);},city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit:field.limit,
+    const autos=createStreetCars(THREE,{tyres:tractor.tyres,bumpTree:(x,z,a)=>{treeBump.value.set(x,z,elapsed,a);globalThis.walkBlackbox?.event('tree-bump',a);},smash:(x,z,r,dx,dz,v)=>{const damage={work:0};return (farm.smash(x,z,r,dx,dz,v,null,damage)||0)+(estate?.knock?.(x,z,r,dx,dz,null)||0);},city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit:field.limit,
         blocked:()=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting,
         reset(){target=null;stopInput();body.reset();acts.clearQueue();garden.cancel();}});
     globalThis.carGarage=createCarGarage(THREE,{scene,earth,furniture,collision,ground});
@@ -2724,7 +2725,7 @@ ${bedLight('terrainPoint.y')}
                 if(!acts.skipBlocked(blockedTarget))garden.skipBlocked();
             }
             if(bumped&&(treeBump.value.x!==bumped[0]||treeBump.value.y!==bumped[1]||elapsed-treeBump.value.z>1.2))
-                treeBump.value.set(bumped[0],bumped[1],elapsed,Math.min(.35,speed*.09));
+                treeBump.value.set(bumped[0],bumped[1],elapsed,Math.min(.35,speed*.09));globalThis.walkBlackbox?.event('tree-walk',speed);
             if(displacement>.001){
                 const desired=Math.atan2(p.x-oldX,p.z-oldZ)+Math.PI;
                 const turn=desired-resident.rotation.y;
@@ -3142,6 +3143,7 @@ ${bedLight('terrainPoint.y')}
             }finally{landscape.end();}
         }
         perf?.part(8);
+        globalThis.walkBlackbox?.where(camera.position.x,camera.position.z,(weather?.raining?1:0)|(weather?.snowing?2:0)|(weather?.night?4:0)|(hd.active?8:0)|(city.venue?16:0));
         perf?.end(renderer,graphics.mode,garden.building?1:tractor.driving?2:cast?3:city.venue?4:0,worldPaused);
         requestAnimationFrame(frame);
     }

@@ -204,7 +204,7 @@
         <header><h2 id="perf-title">Діагностика гри</h2><button type="button" id="perf-close" aria-label="Закрити">×</button></header>
         <label><input id="perf-share" type="checkbox">Автоматичне надсилання</label>
         <output id="perf-status" role="status"></output>
-        <p>Гра надсилає на сервер технічні дані про кадри, затримки й помилки без імен, чату та координат. Сервер бачить IP під час з’єднання.</p>
+        <p>Гра надсилає на сервер технічні дані про кадри, затримки, помилки й події гри (удари, завантаження файлів) разом із місцем у світі гри, без імен і чату. Сервер бачить IP під час з’єднання.</p>
         <footer><button id="perf-refresh">Оновити</button><button id="perf-export">Зберегти JSON</button><button id="perf-delete">Очистити</button></footer>
         <div id="perf-list"></div>`;
     const consent=byId('perf-share');

@@ -971,7 +971,7 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
         suspension(cur,farmAxles[T.kind],sp,dt);
         if(towing())suspension(st.trailer,farmAxles.trailer,springP,dt);
         if(air&&sp.mask&&fall<-2.2){
-            car.shake=Math.min(1,car.shake+(-fall-2.2)*.35);
+            car.shake=Math.min(1,car.shake+(-fall-2.2)*.35);globalThis.walkBlackbox?.event('tractor-drop',-fall);
             if(fall<-4)car.v*=.76;
         }
     }
@@ -1173,7 +1173,7 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
         car.accel=-Math.sign(car.v)*Math.min(12,hard*6);car.yawRate=0;
         // Упёрся медленно (давишь газ в стену) — просто стоим, без тряски и вибрации.
         if(hard<1.2){car.v=0;}
-        else{car.v=-Math.sign(car.v)*Math.min(.65,hard*.105);car.shake=Math.min(1,.35+hard*.15);try{navigator.vibrate?.(hard>3?60:30);}catch{}}
+        else{car.v=-Math.sign(car.v)*Math.min(.65,hard*.105);car.shake=Math.min(1,.35+hard*.15);globalThis.walkBlackbox?.event('tractor-hit',hard);try{navigator.vibrate?.(hard>3?60:30);}catch{}}
         const now=performance.now();if(text&&now-bumpTold>2500){bumpTold=now;message(text);}
     }
     // Ignore separating contacts so a machine can always back out of a
