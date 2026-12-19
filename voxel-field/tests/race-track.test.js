@@ -27,11 +27,19 @@ test('Трассы не наезжают друг на друга, площад�
     for(const q of T.ring.line)assert.ok(Math.hypot(q.x-d.x,q.z-d.z)>d.r+T.ring.half+4,'площадка задевает кольцо');
 });
 
-test('Кольцо и площадка дрифта ровные',()=>{
-    for(const p of T.ring.line)for(const s of [-1,0,1]){
-        const x=p.x-p.tz*s*T.ring.half,z=p.z+p.tx*s*T.ring.half;
-        assert.ok(Math.abs(H(x,z)-A.base)<.05,`кольцо: ${H(x,z).toFixed(2)} у (${x.toFixed(0)}, ${z.toFixed(0)})`);
-    }
+test('Кольцо ровное поперёк, пологое вдоль; площадка дрифта ровная',()=>{
+    const deck=vm.runInContext('raceRingDeck',ctx),L=T.ring.line;
+    let hills=0;
+    L.forEach((p,i)=>{
+        for(const s of [-1,0,1]){
+            const x=p.x-p.tz*s*T.ring.half,z=p.z+p.tx*s*T.ring.half;
+            assert.ok(Math.abs(H(x,z)-deck(x,z))<.06,`кольцо: ${H(x,z).toFixed(2)} у (${x.toFixed(0)}, ${z.toFixed(0)})`);
+        }
+        const q=L[(i+3)%L.length];
+        assert.ok(Math.abs(H(q.x,q.z)-H(p.x,p.z))/3<.06,'кольцо: крутой уклон');
+        hills=Math.max(hills,Math.abs(deck(p.x,p.z)-A.base));
+    });
+    assert.ok(hills>.5,'кольцо совсем плоское');
     const d=T.drift;
     for(let a=0;a<6.3;a+=.5)for(const r of [0,d.r*.5,d.r]){const x=d.x+Math.cos(a)*r,z=d.z+Math.sin(a)*r;assert.ok(Math.abs(H(x,z)-A.base)<.05);}
 });
@@ -58,8 +66,8 @@ test('На грунтовке есть брод, горка и трамплин'
     const [jf,jh]=T.dirt.jump,j=T.dirt.at(jf),at=d=>H(j.x+j.tx*d,j.z+j.tz*d);
     const top=Math.max(...[-3,-2.5,-2,-1.5,-1,-.5,0].map(at)),below=Math.min(...[.5,1,1.5,2,2.5,3].map(at));
     assert.ok(top-below>jh*.6,'трамплин: перепад '+(top-below).toFixed(2));
-    const [hf,hh]=T.dirt.hill,h=T.dirt.at(hf),hw=T.dirt.at(hf+.06);
-    assert.ok(H(h.x,h.z)-H(hw.x,hw.z)>hh*.5,'горка');
+    const [hf,hh]=T.dirt.hill,h=T.dirt.at(hf),ha=T.dirt.at(hf-.06),hb=T.dirt.at(hf+.06);
+    assert.ok(H(h.x,h.z)-(H(ha.x,ha.z)+H(hb.x,hb.z))/2>hh*.5,'горка');
 });
 
 test('Лужи грязи лежат на грунтовке',()=>{
