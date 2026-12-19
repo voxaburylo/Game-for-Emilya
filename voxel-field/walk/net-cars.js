@@ -81,7 +81,7 @@ function createNetCars(T,scene,{load,dress,ground,now=()=>Date.now()}={}){
                 if(typeof carRig==='function')c.rig=carRig(T,c);
                 for(const w of c.rig?.wheels||[])w.pivot.rotation.order='YXZ';
                 c.dressed=false;place(c,c.last);
-            }).catch(e=>console.warn('чужая машина',s.model,e));
+            }).catch(e=>console.warn('net car',s.model,e));
         }
         const clean=cleanNetTune(tune);
         const key=clean&&JSON.stringify(clean);
@@ -107,7 +107,7 @@ function createNetCars(T,scene,{load,dress,ground,now=()=>Date.now()}={}){
             }
             const s=c.last;
             if(!c.mesh||!s)continue;
-            if(!c.dressed){c.dressed=true;try{dress(c);}catch(e){console.warn('тюнинг чужой машины',e);}}
+            if(!c.dressed){c.dressed=true;try{dress(c);}catch(e){console.warn('net car tune',e);}}
             place(c,s);
             c.steer=s.steer;c.v=s.v;
             const sign=globalThis.carSpec?.(c)?.flip?-1:1;

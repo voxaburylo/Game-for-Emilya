@@ -301,6 +301,16 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         }else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'){online=false;paintBadge();}
     });
 
+    // ---------- живые гонки (race-net.js): свой канал race:<комната>-<трасса> ----------
+    const nick=()=>safeName((typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names?.[self().model]);
+    const race=typeof createRaceNet==='function'?createRaceNet({client,room,id,name:nick,car:()=>car?.()||null,
+        feedCar(pid,data,tune,time){
+            const o=others.get(pid);
+            if(!o||!netCars?.receive(pid,data,tune,time))return;
+            o.inCar=true;
+        }}):null;
+    globalThis.RaceNet=race;
+
     // ---------- friends and voice (friends.js) ----------
     const friendsApi=typeof createFriends==='function'?createFriends({client,me,
         people:()=>[...others.values()].map(o=>({uid:o.uid,name:o.name}))}):null;
@@ -309,7 +319,9 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     let lastSend=0,lastSent='',lastLook=0,lastTune='',lastTuneAt=0;
     function update(dt){
         const now=performance.now();
-        if(online&&now-lastSend>120){
+        race?.update();
+        // В гонке машину видно по каналу гонки 5 раз/с, а в общий канал — раз в секунду (лимит Supabase).
+        if(online&&now-lastSend>(race?.racing?1000:120)){
             const s=self();
             const msg={id,social:1,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,uid:me||undefined,name:(typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names[s.model]||'Гость',fam:(typeof Family!=='undefined'&&Family.surname)||undefined};
             const transport=packRide(ride?.snapshot?.());
