@@ -2254,6 +2254,12 @@ ${bedLight('terrainPoint.y')}
         const {x,z}=level,span=Math.max(maxX-minX,maxZ-minZ)+4;
         return {center:new THREE.Vector3(x,floor(x,z),z),zoom:clamp(span/7,1.3,3.4)};
     }
+    // Выделение на огороде (посев, полив, сбор): камера над огородом, а не над домом.
+    function gardenSite(p){
+        const v=garden.gardenView?.(p);
+        if(!v)return null;
+        return {center:new THREE.Vector3(v.x,floor(v.x,v.z),v.z),zoom:clamp((v.span+2)/7,1.1,3.4)};
+    }
     function buildFocusHeight(){
         const {x,z}=camFocus,cell=earth.foundationAt(x,z);
         // Keep the pan/zoom plane on the chosen storey over another slab.
@@ -2944,7 +2950,7 @@ ${bedLight('terrainPoint.y')}
             freeCam=editing;
             if(freeCam){
                 // Entering construction: fly to the building site and look down on it.
-                walkPitch=pitch;const site=cityDev.active?{center:new THREE.Vector3(cityDev.focus().x,floor(cityDev.focus().x,cityDev.focus().z),cityDev.focus().z),zoom:4.2}:farm.active?{center:new THREE.Vector3(farm.focus(p).x,floor(farm.focus(p).x,farm.focus(p).z),farm.focus(p).z),zoom:1.5}:buildSite(p);camFocus.copy(site.center);buildZoom=site.zoom;pitch=cityDev.active?1.12:.95;camAngle=1;pitchGoal=null;focusGoal=null;paintCamPanel();
+                walkPitch=pitch;const site=cityDev.active?{center:new THREE.Vector3(cityDev.focus().x,floor(cityDev.focus().x,cityDev.focus().z),cityDev.focus().z),zoom:4.2}:farm.active?{center:new THREE.Vector3(farm.focus(p).x,floor(farm.focus(p).x,farm.focus(p).z),farm.focus(p).z),zoom:1.5}:gardenSite(p)||buildSite(p);camFocus.copy(site.center);buildZoom=site.zoom;pitch=cityDev.active?1.12:.95;camAngle=1;pitchGoal=null;focusGoal=null;paintCamPanel();
             }else pitch=walkPitch;
         }
         if(freeCam&&(f||h)){

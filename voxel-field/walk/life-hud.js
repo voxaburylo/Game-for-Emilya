@@ -219,15 +219,15 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                 if(thirsty.length>1||thirsty.length===1&&thirsty[0]!==bed)
                     row('Полить весь огород','Грядок · '+thirsty.length,'garden-watering-can',()=>waterPlot(plot));
                 const ripe=plot.find(b=>b.crop&&b.covered&&earth.growth(b)>=1);
-                if(ripe)row('Собрать участок','Только спелые','harvest-'+ripe.crop,here(()=>garden.selectArea('harvest')));
+                if(ripe)row('Собрать участок','Только спелые','harvest-'+ripe.crop,here(()=>garden.selectArea('harvest',p)));
                 row('Засыпать грядку',bed.crop?'Убрать растение':'Вернуть траву',
                     'garden-soil',()=>fillPlot([bed],p)).classList.add('remove-crop');
                 row('Засыпать участок','Выбрать грядки','garden-soil',
-                    here(()=>garden.selectArea('fillBeds'))).classList.add('remove-crop');
+                    here(()=>garden.selectArea('fillBeds',p))).classList.add('remove-crop');
             }
             if(!bed.crop&&!bed.hard)for(const [id,c] of Object.entries(gardenCrops)){
                 const button=row(c.name,'₵ '+c.price+' · '+cropSeconds(id)+' с',c.seedArt||'harvest-'+id,
-                    here(areaSeeds?()=>garden.selectArea(id):()=>garden.startAt(p,id)),family.coins<c.price);
+                    here(areaSeeds?()=>garden.selectArea(id,p):()=>garden.startAt(p,id)),family.coins<c.price);
                 button.className='seed-option';
                 button.setAttribute('aria-label',(areaSeeds?'Засеять площадь':'Посадить')+' · '+c.name+', ₵ '+c.price+' за клетку, рост '+cropSeconds(id)+' с');
             }
@@ -242,7 +242,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                 const orchard=globalThis.orchard;
                 if(orchard?.canPlant(Math.round(p.x),Math.round(p.z)))for(const [id,k] of Object.entries(orchard.kinds))
                     row('Посадить: '+k.name.toLowerCase(),'Саженец · ₵ '+k.price+' · растёт '+Math.round(k.grow/60e3)+' мин','harvest-'+k.fruit,()=>orchard.plantAt(p,id),family.coins<k.price);
-                row('Вскопать площадь',earth.level()<2?'С уровня 2':'Выделить клетки','garden-soil',()=>garden.selectArea('dig'),earth.level()<2);
+                row('Вскопать площадь',earth.level()<2?'С уровня 2':'Выделить клетки','garden-soil',()=>garden.selectArea('dig',p),earth.level()<2);
             }
         }
         // Ходьба только джойстиком: пункта «Идти сюда» больше нет (19.12).
