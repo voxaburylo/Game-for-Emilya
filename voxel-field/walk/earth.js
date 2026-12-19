@@ -32,7 +32,7 @@ function carTune(c){
     if(Number.isInteger(c.engine)&&c.engine>0&&c.engine<=3)out.engine=c.engine;
     if(c.low===true)out.low=true;
     if(c.wing===true)out.wing=true;
-    for(const k of ['bull','rack','snork','winch'])if(c[k]===true)out[k]=true;   // обвес
+    for(const k of ['bull','rack','snork','winch','flares','sliders','rear'])if(c[k]===true)out[k]=true;   // обвес
     // Шины 1–2, тормоза 1–2, подвеска -1/1, привод 0–2 (garage.js).
     for(const [k,lo,hi] of [['tyre',1,2],['brake',1,2],['lift',-1,1],['drive',0,2]])if(Number.isInteger(c[k])&&c[k]>=lo&&c[k]<=hi&&(k==='drive'||c[k]))out[k]=c[k];
     return out;
@@ -3554,6 +3554,35 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         }
         message('У этого ствола нет места для рубки.');return false;
     }
+    // Куда смотреть камере при выделении на огороде: весь огород (соседние
+    // свои грядки) вокруг клетки из меню или ближайший к жителю огород.
+    function gardenView(p){
+        if(!gardenTools.has(mode)&&!gardenCrops[mode])return null;
+        const mine=b=>b&&!b.remote&&(!globalThis.landOwns||globalThis.landOwns(b.x,b.z));
+        let first=areaFocus&&earth.bedAt(areaFocus.x,areaFocus.z);
+        if(!mine(first)){
+            first=null;let best=30*30;
+            for(const b of earth.beds.values()){
+                if(!mine(b))continue;
+                const d=(b.x-p.x)**2+(b.z-p.z)**2;
+                if(d<best){best=d;first=b;}
+            }
+            // Новый огород на траве: смотрим на клетку из меню.
+            if(areaFocus&&(!first||mode==='dig'))return {x:areaFocus.x,z:areaFocus.z,span:6};
+            if(!first)return null;
+        }
+        const plot=[first],seen=new Set(plot);
+        for(let i=0;i<plot.length&&plot.length<400;i++){
+            const b=plot[i];
+            for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){
+                const n=earth.bedAt(b.x+dx,b.z+dz);
+                if(mine(n)&&!seen.has(n)){seen.add(n);plot.push(n);}
+            }
+        }
+        let minX=Infinity,maxX=-Infinity,minZ=Infinity,maxZ=-Infinity;
+        for(const b of plot){minX=Math.min(minX,b.x);maxX=Math.max(maxX,b.x);minZ=Math.min(minZ,b.z);maxZ=Math.max(maxZ,b.z);}
+        return {x:(minX+maxX)/2,z:(minZ+maxZ)/2,span:Math.max(maxX-minX,maxZ-minZ)+4};
+    }
     function startAt(p,tool){
         const acts=globalThis.objectActs;
         const point={x:p.x,z:p.z};
@@ -3578,14 +3607,19 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         else startBatch(plan,tool);
         return true;
     }
-    function selectArea(tool){
+    // Клетка, с которой начали выделение огорода (меню грядки). Камера стройки
+    // летит к огороду, а не к дому (gardenView).
+    let areaFocus=null;
+    const gardenTools=new Set(['dig','water','harvest','fillBeds']);
+    function selectArea(tool,at){
         if(tool==='dig'&&!earth.family.tools.spade)return;
         const required=tool==='dig'?2:gardenCrops[tool]?3:1;
         if(earth.level()<required){message('Доступно с уровня '+required+'.');return;}
         selectMode(tool);byCorners=true;updateCornerButton();
+        areaFocus=at?{x:Math.round(at.x),z:Math.round(at.z)}:null;
         message('Протяни палец по участку или коснись двух противоположных углов.');
     }
-    return {pickup,chop,runCells,useTool,cancelPreview,skipBlocked,resumeWalk:()=>selectMode('walk'),get wallMode(){return Object.hasOwn(wallTools,mode)||(mode==='room'&&!selection&&!roomMove&&!awaitingBuild);},get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return awaitingBuild?null:wallLine||roomMove||roomRemoval||stroke||selection;},get building(){return tools.includes(mode)||mode==='level-land'||!menu.hidden||!!globalThis.buildDocked;},get enabled(){return menu.hidden&&mode!=='walk'&&mode!=='axe';},get working(){return !!(job||queue.length||flying);},get action(){return job?.started?job:null;},get flying(){return flying;}};
+    return {pickup,chop,runCells,gardenView,useTool,cancelPreview,skipBlocked,resumeWalk:()=>selectMode('walk'),get wallMode(){return Object.hasOwn(wallTools,mode)||(mode==='room'&&!selection&&!roomMove&&!awaitingBuild);},get axeMode(){return mode==='axe';},showPage,closeCatalog,startAt,selectArea,begin,drag,finish,cells,update,interact,cancel,get selection(){return awaitingBuild?null:wallLine||roomMove||roomRemoval||stroke||selection;},get building(){return tools.includes(mode)||mode==='level-land'||!menu.hidden||!!globalThis.buildDocked;},get enabled(){return menu.hidden&&mode!=='walk'&&mode!=='axe';},get working(){return !!(job||queue.length||flying);},get action(){return job?.started?job:null;},get flying(){return flying;}};
 }
 
 function restTool(tool,body,pose){

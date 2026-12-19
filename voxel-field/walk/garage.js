@@ -88,6 +88,9 @@ function kitArt(k){
         bull:`<path d="M45 34V25h2v9" stroke="${hi}" stroke-width="3" fill="none"/><path d="M42 24h6" stroke="${hi}" stroke-width="3"/><circle cx="45" cy="21" r="2.6" fill="#fff6c8" stroke="${hi}" stroke-width="1.5"/>`,
         rack:`<path d="M20 12h17" stroke="${hi}" stroke-width="3"/><path d="M23 12v3M34 12v3" stroke="${hi}" stroke-width="2.5"/><rect x="34" y="8" width="6" height="3.5" rx="1" fill="#fff6c8" stroke="${hi}" stroke-width="1.2"/>`,
         snork:`<path d="M38 26c1-5 1-9-1-13V8" stroke="${hi}" stroke-width="3.5" fill="none" stroke-linecap="round"/><rect x="34" y="4" width="7" height="5" rx="1.5" fill="${hi}"/>`,
+        flares:`<path d="M7 37a6 6 0 0 1 12 0M31 37a6 6 0 0 1 12 0" stroke="${hi}" stroke-width="3.5" fill="none"/>`,
+        sliders:`<path d="M18 33h14" stroke="${hi}" stroke-width="3.5" stroke-linecap="round"/>`,
+        rear:`<rect x="1" y="29" width="6" height="4" fill="${hi}"/><circle cx="3" cy="22" r="4.5" fill="#222" stroke="${hi}" stroke-width="1.5"/>`,
         winch:`<rect x="43" y="28" width="5" height="6" rx="1.5" fill="${hi}"/><path d="M48 31c3 0 0 7-2 6" stroke="#555" stroke-width="1.6" fill="none"/>`,
     }[k];
     return `<svg viewBox="0 0 50 48">${car}${part}</svg>`;
@@ -114,7 +117,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     const paints=[0xf2f2ee,0x1d1f22,0x9aa2a8,0xc0221d,0xe0702a,0xf2c230,0x2f8a3c,0x2c5fb5,0x7cc6e6,0x7a3aa0,0xe86aa8,0x5a3a22];
     const rims=[0xb8b8b8,0x151515,0xd4a636,0xb3261e,0x2b5fb3,0xf0f0f0];
     const neons=[0x2fa4ff,0xff3fb4,0x3dff6a,0xff8c1a,0xb05cff];
-    const prices={paint:30,rim:25,engine:[0,60,120,200],tyre:[0,45,80],brake:[0,40,90],lift:{'-1':40,'0':0,'1':70},drive:[0,90,150],neon:35,wing:50,bull:60,rack:70,snork:55,winch:50,beacon:30,lamps:35,ballast:40};
+    const prices={paint:30,rim:25,engine:[0,60,120,200],tyre:[0,45,80],brake:[0,40,90],lift:{'-1':40,'0':0,'1':70},drive:[0,90,150],neon:35,wing:50,bull:60,rack:70,snork:55,winch:50,flares:40,sliders:45,rear:65,beacon:30,lamps:35,ballast:40};
     // Средняя яркость краски в текстуре каждой модели (линейная), чтобы новый цвет не был темнее/светлее.
     const paintRef={hatchback:.09,Hybrid:.7,suv:.55};
     const texLoader=new T.TextureLoader(),masks={};
@@ -182,7 +185,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     function offroad(c,look,r){
         const tyre=r.tyre||0,lift=r.lift||0,brakes=r.brake||0,drive=r.drive??(carSpec(c).awd?1:0);
         // Колёса у стоящей в городе машины ещё не на своих осях — соберём их (как при посадке).
-        if(!c.rig&&(tyre||lift||brakes)&&typeof carRig==='function')c.rig=carRig(T,c);
+        if(!c.rig&&typeof carRig==='function')c.rig=carRig(T,c);
         const wheels=c.rig?.wheels;if(!wheels)return;
         const k=tyreScale[tyre];
         for(const w of wheels){
@@ -200,8 +203,10 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
             for(const o of c.mesh.children)if(!skip.has(o)&&!o.name.startsWith('wheel'))o.position.y+=d;
         }
         const was=c.tune;
-        c.tune={tyre,lift,brakes,drive,rise,snork:!!r.snork};
-        if(was&&(was.tyre!==tyre||was.lift!==lift||was.drive!==drive))c.tuneRev=(c.tuneRev||0)+1;
+        const kitOn=Object.fromEntries(['snork','bull','winch','rear','sliders','rack','flares','wing'].map(k=>[k,!!r[k]]));
+        c.tune={tyre,lift,brakes,drive,rise,...kitOn};
+        // Шины, подвеска, привод и обвес меняют физику — машину собирают заново (physics.stale).
+        if(was&&['tyre','lift','drive','bull','winch','rear','sliders','rack','flares','wing'].some(k=>was[k]!==c.tune[k]))c.tuneRev=(c.tuneRev||0)+1;
     }
     // Рисунок протектора: грунты на беговой дорожке шины (крутятся вместе с колесом).
     function lugs(w,tyre){
@@ -345,49 +350,189 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
         // Самая выступающая точка борта на этой высоте и в этом месте.
         const side=(u0,y0)=>{let w=0;each((x,y,u)=>{if(Math.abs(u-u0)<.1&&Math.abs(y-y0)<.1)w=Math.max(w,Math.abs(x));});return w||fW;};
         const at=(x,y,u)=>new T.Vector3(x,y,u*f);
-        return {f,U:Uc,Uw:U,roofY,ur0,ur1,roofW,hoodY,yLo,fW,fTop,cowl,side,at};
+        // Зад посередине: самая задняя точка и низ заднего бампера.
+        let Rr=9;each((x,y,u)=>{if(Math.abs(x)<.5&&y<hoodY&&u<Rr)Rr=u;});
+        let yLoR=9;each((x,y,u)=>{if(u<Rr+.3&&Math.abs(x)<.6)yLoR=Math.min(yLoR,y);});if(yLoR>hoodY-.3)yLoR=yLo;
+        const rearInfo={R:Rr,yLo:yLoR};
+        return {rearInfo,f,U:Uc,Uw:U,roofY,ur0,ur1,roofW,hoodY,yLo,fW,fTop,cowl,side,at};
     }
     const tube=(pts,r,mat=kitSteel)=>new T.Mesh(new T.TubeGeometry(new T.CatmullRomCurve3(pts,false,'catmullrom',.2),Math.max(8,pts.length*10),r,10,false),mat);
     const box=(w,h,d,mat=kitSteel)=>new T.Mesh(new T.BoxGeometry(w,h,d),mat);
     const cyl=(r,len,mat=kitSteel,seg=18)=>new T.Mesh(new T.CylinderGeometry(r,r,len,seg),mat);
+    // Мелкие детали обвеса. Локально +z — вперёд по машине; place() ставит узел на кузов.
+    const kitChrome=new T.MeshStandardMaterial({color:0xc9ccd0,roughness:.22,metalness:.55});
+    const kitReflect=new T.MeshStandardMaterial({color:0xe6e6e2,roughness:.08,metalness:.4,emissive:0x8a8678,emissiveIntensity:.35});
+    const kitRed=new T.MeshStandardMaterial({color:0xb3201c,roughness:.6});
+    const kitDark=new T.MeshStandardMaterial({color:0x0d0e0f,roughness:.75});
+    const place=(S,o,x,y,u)=>{o.position.copy(S.at(x,y,u));if(S.f<0)o.rotation.y+=Math.PI;return o;};
+    // Круглая фара: корпус-чаша, хромовый ободок, отражатель и светящееся стекло.
+    function roundLamp(r=.07){
+        const g=new T.Group();
+        const cup=new T.Mesh(new T.SphereGeometry(r,20,10,0,Math.PI*2,0,Math.PI/2),kitSteel);cup.rotation.x=-Math.PI/2;cup.scale.z=.8;g.add(cup);
+        const rim=new T.Mesh(new T.TorusGeometry(r*.97,r*.11,8,28),kitChrome);rim.position.z=.004;g.add(rim);
+        const refl=new T.Mesh(new T.CylinderGeometry(r*.9,r*.55,r*.35,24,1,true),kitReflect);refl.rotation.x=Math.PI/2;refl.position.z=-r*.1;g.add(refl);
+        const lens=new T.Mesh(new T.CircleGeometry(r*.88,28),kitLamp);lens.position.z=.006;g.add(lens);
+        const bulb=new T.Mesh(new T.SphereGeometry(r*.18,10,8),kitLamp);bulb.position.z=-r*.12;g.add(bulb);
+        const ear=box(.018,r*.7,.03);ear.position.set(0,-r*1.05,-r*.3);g.add(ear);
+        return g;
+    }
+    // Светодиодная балка: алюминиевый корпус с рёбрами, два ряда светодиодов, кронштейны по краям.
+    function ledBar(len){
+        const g=new T.Group(),h=.085,d=.075;
+        const body=box(len,h,d);g.add(body);
+        const fins=Math.round(len/.035);
+        for(let i=0;i<fins;i++){const f=box(.008,h*.8,.025);f.position.set(-len/2+.02+(len-.04)*i/(fins-1),0,-d/2-.01);g.add(f);}
+        const face=box(len-.03,h-.018,.004,kitDark);face.position.z=d/2+.001;g.add(face);
+        const n=Math.max(4,Math.round(len/.06)),geo=new T.CylinderGeometry(.016,.016,.006,12);
+        for(let row=0;row<2;row++)for(let i=0;i<n;i++){
+            const led=new T.Mesh(geo,kitLamp);led.rotation.x=Math.PI/2;
+            led.position.set(-len/2+.04+(len-.08)*i/(n-1),row?-.019:.019,d/2+.004);g.add(led);
+            const cup=new T.Mesh(new T.RingGeometry(.016,.024,14),kitReflect);cup.position.copy(led.position);cup.position.z+=.001;g.add(cup);
+        }
+        for(const s of [-1,1]){const end=new T.Mesh(new T.CylinderGeometry(h/2+.004,h/2+.004,.022,16),kitSteel);end.rotation.z=Math.PI/2;end.position.x=s*(len/2+.008);g.add(end);
+            const br=box(.012,.11,.05,kitMetal);br.position.set(s*(len/2+.022),-.04,0);g.add(br);}
+        return g;
+    }
+    // Колёса машины в координатах кузова (для арок и порогов).
+    function wheelSpots(c,S){
+        if(!c.rig&&typeof carRig==='function')c.rig=carRig(T,c);
+        return (c.rig?.wheels||[]).map(w=>({x:w.pivot.position.x,u:w.pivot.position.z*S.f,y:(w.baseHub??w.hub)+(c.look?.shapeRise||0),r:w.baseR??w.radius,front:w.front}));
+    }
     const kitBuild={
         bull(S){
-            const g=new T.Group(),yb=S.yLo+.14,yt=Math.max(yb+.32,S.hoodY-.06),ym=(yb+yt)/2,U=S.U,w=.4;
-            g.add(tube([S.at(-w,yb,U+.04),S.at(-w,yt-.07,U+.08),S.at(-w+.08,yt,U+.1),S.at(w-.08,yt,U+.1),S.at(w,yt-.07,U+.08),S.at(w,yb,U+.04)],.032));
-            g.add(tube([S.at(-w,ym,U+.065),S.at(w,ym,U+.065)],.024));
+            const g=new T.Group(),yb=S.yLo+.14,yt=Math.max(yb+.32,S.hoodY-.06),ym=(yb+yt)/2,U=S.U,w=.42;
+            // главная дуга, нижняя поперечина, вертикальные прутья решётки
+            g.add(tube([S.at(-w,yb,U+.05),S.at(-w,yt-.09,U+.09),S.at(-w+.09,yt,U+.11),S.at(w-.09,yt,U+.11),S.at(w,yt-.09,U+.09),S.at(w,yb,U+.05)],.034));
+            g.add(tube([S.at(-w,ym,U+.075),S.at(w,ym,U+.075)],.026));
+            for(const x of [-.14,0,.14])g.add(tube([S.at(x,ym,U+.078),S.at(x,yt-.01,U+.1)],.017));
+            // боковые «крылья» вокруг фар машины
             for(const s of [-1,1]){
-                g.add(tube([S.at(s*w,yb+.02,U+.04),S.at(s*(S.fW*.7),yb+.06,U-.04),S.at(s*(S.fW-.06),yb+.12,U-.22)],.028));
-                // круглая фара на верхней трубе
-                const pod=new T.Group(),body=cyl(.07,.08);body.rotation.x=Math.PI/2;pod.add(body);
-                const lens=new T.Mesh(new T.CircleGeometry(.058,20),kitLamp);lens.position.z=.041;pod.add(lens);
-                pod.position.copy(S.at(s*.2,yt+.085,U+.1));if(S.f<0)pod.rotation.y=Math.PI;g.add(pod);
-                const stem=box(.03,.05,.03);stem.position.copy(S.at(s*.2,yt+.035,U+.1));g.add(stem);
+                g.add(tube([S.at(s*w,yb+.03,U+.05),S.at(s*(w+.16),yb+.06,U+.01),S.at(s*(S.fW*.82),yb+.12,U-.12),S.at(s*(S.fW-.05),yb+.16,U-.28)],.028));
+                g.add(tube([S.at(s*w,ym-.02,U+.07),S.at(s*(w+.18),ym-.04,U+.02),S.at(s*(S.fW*.8),yb+.13,U-.12)],.022));
+                // фары с кронштейном на верхней дуге
+                const lamp=place(S,roundLamp(.075),s*.22,yt+.1,U+.12);g.add(lamp);
+                const post=box(.03,.07,.03);post.position.copy(S.at(s*.22,yt+.035,U+.11));g.add(post);
+                // площадка крепления к раме
+                const plate=box(.12,.16,.02,kitSteel);plate.position.copy(S.at(s*(w-.02),yb+.02,U-.02));g.add(plate);
+                for(const dy of [-.05,.05]){const bolt=new T.Mesh(new T.CylinderGeometry(.012,.012,.02,8),kitChrome);bolt.rotation.x=Math.PI/2;bolt.position.copy(S.at(s*(w-.02),yb+.02+dy,U-.008));g.add(bolt);}
             }
-            const plate=box(2*w-.06,.16,.012);plate.position.copy(S.at(0,yb+.06,U+.05));plate.rotation.x=S.f*.15;g.add(plate);
+            // защита бампера снизу с отверстиями под буксировку
+            const skid=box(2*w-.04,.14,.012);skid.position.copy(S.at(0,yb+.03,U+.055));skid.rotation.x=S.f*.18;g.add(skid);
+            for(const s of [-1,1]){const eye=new T.Mesh(new T.TorusGeometry(.03,.01,8,16),kitRed);eye.position.copy(S.at(s*.26,yb-.02,U+.07));g.add(eye);}
             return g;
         },
         winch(S){
-            const g=new T.Group(),y=S.yLo+.2,u=S.U+.06;
-            const drum=cyl(.06,.34,kitRope);drum.rotation.z=Math.PI/2;drum.position.copy(S.at(0,y,u));g.add(drum);
-            for(const s of [-1,1]){const end=box(.08,.16,.15);end.position.copy(S.at(s*.21,y,u));g.add(end);}
-            const motor=cyl(.07,.16);motor.rotation.z=Math.PI/2;motor.position.copy(S.at(.33,y,u));g.add(motor);
-            const lead=box(.26,.09,.02,kitMetal);lead.position.copy(S.at(0,y,u+.09));g.add(lead);
-            const hook=new T.Mesh(new T.TorusGeometry(.035,.011,8,16,Math.PI*1.5),kitMetal);hook.position.copy(S.at(0,y-.05,u+.12));hook.rotation.z=Math.PI*.75;g.add(hook);
+            const g=new T.Group(),y=S.yLo+.2,u=S.U+.07;
+            const W=place(S,new T.Group(),0,y,u);g.add(W);
+            // барабан с намотанным тросом (кольца витков)
+            const drum=cyl(.055,.3,kitRope);drum.rotation.z=Math.PI/2;W.add(drum);
+            for(let i=0;i<10;i++){const coil=new T.Mesh(new T.TorusGeometry(.058,.007,6,20),kitRope);coil.rotation.y=Math.PI/2;coil.position.x=-.13+i*.029;W.add(coil);}
+            for(const s of [-1,1]){
+                const end=box(.06,.17,.15);end.position.x=s*.18;W.add(end);
+                const cap=new T.Mesh(new T.CylinderGeometry(.075,.075,.012,20),kitSteel);cap.rotation.z=Math.PI/2;cap.position.x=s*.152;W.add(cap);
+            }
+            // мотор с рёбрами и редуктор с рычагом сцепления
+            const motor=cyl(.068,.17);motor.rotation.z=Math.PI/2;motor.position.x=.3;W.add(motor);
+            for(let i=0;i<5;i++){const rib=new T.Mesh(new T.TorusGeometry(.068,.006,6,18),kitSteel);rib.rotation.y=Math.PI/2;rib.position.x=.24+i*.03;W.add(rib);}
+            const gear=box(.09,.15,.13);gear.position.x=-.26;W.add(gear);
+            const lever=box(.018,.08,.018,kitRed);lever.position.set(-.26,.1,.03);lever.rotation.z=.4;W.add(lever);
+            // роликовый клюз: рамка и четыре ролика
+            const fl=new T.Group();fl.position.z=.1;W.add(fl);
+            const frame=box(.28,.13,.025);fl.add(frame);
+            const hole=box(.17,.05,.03,kitDark);hole.position.z=.003;fl.add(hole);
+            for(const yy of [-.035,.035]){const r=cyl(.014,.2,kitChrome,10);r.rotation.z=Math.PI/2;r.position.set(0,yy,.016);fl.add(r);}
+            for(const xx of [-.095,.095]){const r=cyl(.014,.09,kitChrome,10);r.position.set(xx,0,.016);fl.add(r);}
+            // трос к крюку и крюк с красной петлёй
+            const rope=cyl(.006,.06,kitRope,6);rope.rotation.x=Math.PI/2;rope.position.set(0,0,.14);W.add(rope);
+            const hook=new T.Mesh(new T.TorusGeometry(.03,.009,8,16,Math.PI*1.4),kitChrome);hook.position.set(0,-.03,.18);hook.rotation.set(0,Math.PI/2,Math.PI*.8);W.add(hook);
+            const strap=new T.Mesh(new T.TorusGeometry(.022,.006,6,12),kitRed);strap.position.set(0,.005,.18);W.add(strap);
             return g;
         },
         rack(S){
             const g=new T.Group(),y=S.roofY+.1,w=Math.max(.45,S.roofW-.1),u0=S.ur0+.08,u1=S.ur1-.04;
+            // корзина: нижняя рама, верхний бортик на стойках, поперечины-настил
             for(const s of [-1,1]){
                 g.add(tube([S.at(s*w,y,u0),S.at(s*w,y,u1)],.016));
-                for(const u of [u0+.05,u1-.05]){const foot=box(.05,.1,.07);foot.position.copy(S.at(s*w,y-.05,u));g.add(foot);}
+                g.add(tube([S.at(s*(w+.01),y+.09,u0+.02),S.at(s*(w+.01),y+.09,u1-.06)],.013));
+                const n=Math.max(3,Math.round((u1-u0)/.25));
+                for(let i=0;i<=n;i++){const up=box(.016,.09,.016);up.position.copy(S.at(s*(w+.005),y+.045,u0+.02+(u1-u0-.08)*i/n));g.add(up);}
+                // опоры на водостоки крыши с резиновыми подушками
+                for(const u of [u0+.08,(u0+u1)/2,u1-.1]){
+                    const foot=box(.05,.09,.08);foot.position.copy(S.at(s*w,y-.05,u));g.add(foot);
+                    const pad=box(.06,.014,.09,kitDark);pad.position.copy(S.at(s*w,y-.095,u));g.add(pad);
+                }
             }
             for(const u of [u0,u1])g.add(tube([S.at(-w,y,u),S.at(w,y,u)],.016));
-            const n=Math.max(2,Math.round((u1-u0)/.3));
-            for(let i=1;i<n;i++){const sl=box(2*w,.012,.045);sl.position.copy(S.at(0,y,u0+(u1-u0)*i/n));g.add(sl);}
-            // светодиодная балка спереди
-            const bar=box(2*w-.04,.075,.07);bar.position.copy(S.at(0,y+.06,u1+.02));g.add(bar);
-            const lens=box(2*w-.08,.05,.006,kitLamp);lens.position.copy(S.at(0,y+.06,u1+.056));g.add(lens);
-            for(let i=0;i<8;i++){const fin=box(.006,.055,.008);fin.position.copy(S.at(-w+.06+(2*w-.12)*i/7,y+.06,u1+.06));g.add(fin);}
+            g.add(tube([S.at(-w,y+.09,u0+.02),S.at(w,y+.09,u0+.02)],.013));
+            const n=Math.max(3,Math.round((u1-u0)/.16));
+            for(let i=1;i<n;i++){const sl=box(2*w,.01,.035);sl.position.copy(S.at(0,y,u0+(u1-u0)*i/n));g.add(sl);}
+            // обтекатель спереди и светодиодная балка на кронштейнах
+            const fair=box(2*w,.06,.012);fair.position.copy(S.at(0,y+.025,u1+.012));fair.rotation.x=-S.f*.6;g.add(fair);
+            g.add(place(S,ledBar(2*w-.08),0,y+.1,u1+.04));
+            // запаска и канистра в корзине — бездорожье
+            const spare=new T.Mesh(new T.TorusGeometry(.2,.075,10,24),kitDark);spare.rotation.x=Math.PI/2;spare.position.copy(S.at(-w*.35,y+.08,(u0+u1)/2-.15));g.add(spare);
+            const can=box(.16,.24,.3,new T.MeshStandardMaterial({color:0x3f5a2a,roughness:.55}));can.position.copy(S.at(w*.5,y+.13,(u0+u1)/2-.25));g.add(can);
+            const capc=cyl(.02,.03,kitDark,8);capc.position.copy(S.at(w*.5,y+.26,(u0+u1)/2-.15));g.add(capc);
+            return g;
+        },
+        flares(S,c){
+            // Расширители арок: широкая чёрная пластиковая полоса по краю каждой арки.
+            const g=new T.Group(),mat=new T.MeshStandardMaterial({color:0x17181a,roughness:.8});
+            for(const w of wheelSpots(c,S)){
+                const R=w.r*1.12,sh=new T.Shape();
+                sh.absarc(0,0,R+.085,0,Math.PI,false);sh.absarc(0,0,R,Math.PI,0,true);
+                const geo=new T.ExtrudeGeometry(sh,{depth:.075,bevelEnabled:true,bevelThickness:.012,bevelSize:.01,bevelSegments:2,curveSegments:24});
+                const m=new T.Mesh(geo,mat),side=Math.sign(w.x)||1;
+                const x0=Math.max(S.side(w.u,w.y+R*.6),Math.abs(w.x)+.05)-.03;
+                m.rotation.y=side*Math.PI/2;m.position.copy(S.at(side*x0,w.y,w.u));
+                g.add(m);
+                // болты по дуге
+                for(let i=1;i<6;i++){const a=Math.PI*i/6,b=new T.Mesh(new T.CylinderGeometry(.009,.009,.01,6),kitChrome);
+                    b.rotation.z=Math.PI/2;b.position.copy(S.at(side*(x0+.09),w.y+Math.sin(a)*(R+.045),w.u+Math.cos(a)*(R+.045)));g.add(b);}
+            }
+            return g;
+        },
+        sliders(S,c){
+            // Пороги-трубы между колёсами: две трубы и опоры к кузову, сверху рифлёная ступенька.
+            const g=new T.Group(),ws=wheelSpots(c,S);if(!ws.length)return g;
+            const fu=Math.min(...ws.filter(w=>w.front).map(w=>w.u-w.r*1.15)),ru=Math.max(...ws.filter(w=>!w.front).map(w=>w.u+w.r*1.15));
+            for(const s of [-1,1]){
+                let y=9;const mid=(fu+ru)/2;
+                const x=S.side(mid,ws[0].y)+.02;
+                for(let t=0;t<=1;t+=.25){const u=ru+(fu-ru)*t;y=Math.min(y,Math.max(ws[0].y-.15,.25));}
+                const a=S.at(s*(x+.04),y,ru+.05),b=S.at(s*(x+.04),y,fu-.05);
+                g.add(tube([a,b],.034));
+                g.add(tube([S.at(s*(x-.1),y-.06,ru+.02),S.at(s*(x-.1),y-.06,fu-.02)],.022));
+                const step=box(.12,.012,fu-ru-.2,new T.MeshStandardMaterial({color:0x2a2c2e,roughness:.4,metalness:.5}));
+                step.position.copy(S.at(s*(x-.03),y+.03,mid));g.add(step);
+                for(let i=0;i<3;i++){const u=ru+.15+(fu-ru-.3)*i/2,leg=box(.14,.03,.05);leg.position.copy(S.at(s*(x-.05),y-.01,u));g.add(leg);}
+                for(const u of [ru+.05,fu-.05]){const cap=new T.Mesh(new T.SphereGeometry(.034,12,8),kitSteel);cap.position.copy(S.at(s*(x+.04),y,u));g.add(cap);}
+            }
+            return g;
+        },
+        rear(S,c){
+            // Силовой задний бампер: стальной брус, проушины, фонари и откидной кронштейн с запаской.
+            const g=new T.Group(),pts=[];
+            let R=9,yLo=9;
+            const ws=wheelSpots(c,S),rearU=ws.length?Math.min(...ws.map(w=>w.u)):-1;
+            // самая задняя точка кузова посередине и низ бампера
+            c.mesh.updateMatrixWorld(true);
+            R=Math.min(rearU-.5,-(S.Uw||2)+.4);
+            const sh=S.rearInfo;if(sh){R=sh.R;yLo=sh.yLo;}else yLo=(ws[0]?.y||.4)-.05;
+            const w=Math.max(.6,S.fW-.12),y=Math.max(yLo+.12,(ws[0]?.y||.5)-.1);R+=.1;   // брус наполовину под кузовом
+            const bar=box(2*w,.17,.15);bar.position.copy(S.at(0,y,R-.08));g.add(bar);
+            const top=box(2*w-.06,.012,.16,new T.MeshStandardMaterial({color:0x2a2c2e,roughness:.4,metalness:.5}));top.position.copy(S.at(0,y+.09,R-.08));g.add(top);
+            for(const s of [-1,1]){
+                const shackle=new T.Mesh(new T.TorusGeometry(.03,.01,8,16),kitRed);shackle.position.copy(S.at(s*(w-.22),y-.04,R-.17));shackle.rotation.y=Math.PI/2;g.add(shackle);
+                const lamp=box(.08,.05,.01,new T.MeshStandardMaterial({color:0x7a0d0d,emissive:0x6a0000,emissiveIntensity:.5,roughness:.2}));lamp.position.copy(S.at(s*(w-.08),y+.02,R-.16));g.add(lamp);
+            }
+            const hitch=box(.07,.07,.12,kitMetal);hitch.position.copy(S.at(0,y-.05,R-.18));g.add(hitch);
+            // кронштейн запаски: стойка от бампера и колесо, повёрнутое назад
+            const px=-(w-.3);
+            const post=box(.05,.55,.05);post.position.copy(S.at(px,y+.33,R-.2));g.add(post);
+            const arm=box(.05,.05,.12);arm.position.copy(S.at(px,y+.55,R-.18));g.add(arm);
+            const tyre=new T.Mesh(new T.TorusGeometry(.24,.09,12,28),kitDark);tyre.position.copy(S.at(px,y+.5,R-.24));g.add(tyre);
+            const rim=new T.Mesh(new T.CylinderGeometry(.17,.17,.08,20),kitMetal);rim.rotation.x=Math.PI/2;rim.position.copy(tyre.position);g.add(rim);
             return g;
         },
         snork(S){
@@ -396,10 +541,22 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
             const uC=(uc+u1)/2+.04;
             const pts=[S.at(s*(S.side(u0,yA)+.04),yA,u0),S.at(s*(S.side(uc+.18,yB)+.05),yB,uc+.18),
                 S.at(s*(S.side(uC,yC)+.05),yC,uC),S.at(s*(S.side(u1,S.roofY-.05)+.06),yD,u1)];
-            g.add(tube(pts,.045));
-            // «голова» шноркеля смотрит вперёд
-            const head=box(.11,.1,.16);head.position.copy(S.at(pts[3].x,yD+.07,u1+.03));g.add(head);
-            const mouth=box(.09,.075,.01,kitRope);mouth.position.copy(S.at(pts[3].x,yD+.07,u1+.115));g.add(mouth);
+            const snorkMat=new T.MeshStandardMaterial({color:0x151617,roughness:.62});
+            g.add(tube(pts,.047,snorkMat));
+            // фланец у крыла и хомуты-кронштейны к стойке
+            const flange=new T.Mesh(new T.CylinderGeometry(.075,.075,.02,20),snorkMat);flange.position.copy(pts[0]);flange.rotation.z=Math.PI/2;g.add(flange);
+            for(const t of [.45,.7,.88]){
+                const curve=new T.CatmullRomCurve3(pts,false,'catmullrom',.2),p=curve.getPoint(t);
+                const clamp=new T.Mesh(new T.TorusGeometry(.052,.01,6,16),kitChrome);clamp.position.copy(p);clamp.lookAt(p.clone().add(curve.getTangent(t)));g.add(clamp);
+                const arm=box(.06,.02,.04);arm.position.copy(p);arm.position.x-=s*.05;g.add(arm);
+            }
+            // «голова»-воздухозаборник: скошенный корпус с решёткой
+            const top=pts[3];
+            const head=new T.Group();head.position.set(top.x,yD+.08,top.z);if(S.f<0)head.rotation.y=Math.PI;g.add(head);
+            const hb=new T.Mesh(new T.CylinderGeometry(.058,.05,.13,18),snorkMat);head.add(hb);
+            const hood=box(.12,.11,.17,snorkMat);hood.position.set(0,.03,.05);hood.rotation.x=-.25;head.add(hood);
+            const grill=box(.1,.08,.006,kitDark);grill.position.set(0,.02,.14);grill.rotation.x=-.25;head.add(grill);
+            for(let i=0;i<5;i++){const slat=box(.1,.006,.01,snorkMat);slat.position.set(0,-.012+i*.016,.143+i*.004);slat.rotation.x=-.25;head.add(slat);}
             return g;
         },
     };
@@ -409,7 +566,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
             if(!r[k]){if(look.kit[k])look.kit[k].visible=false;continue;}
             if(!look.kit[k]){
                 if(!look.shape){look.shape=shape(c);look.shapeRise=look.rise||0;}
-                const g=kitBuild[k](look.shape);g.position.y+=(look.rise||0)-look.shapeRise;
+                const g=kitBuild[k](look.shape,c);g.position.y+=(look.rise||0)-look.shapeRise;
                 g.userData.kit=k;g.traverse(o=>{if(o.isMesh){o.castShadow=true;o.userData.kit=k;}});
                 c.mesh.add(g);look.kit[k]=g;
             }
@@ -673,6 +830,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
 #garage-ui .gu-close{width:50px;height:50px;border-radius:50%;border:0;background:#eef1e8;font-size:24px}
 #garage-ui .gu-coins{background:#f3e2a9;border-radius:12px;padding:6px 10px;white-space:nowrap}
 #garage-ui .gu-body{display:flex;gap:10px;flex-wrap:wrap;justify-content:center;padding:14px 2px 4px;min-height:96px;align-items:center}
+#garage-ui .gu-stats{flex-basis:100%;display:flex;justify-content:center;gap:18px;margin-bottom:2px}#garage-ui .gu-stats span{display:flex;align-items:center;gap:6px}#garage-ui .gu-stats svg{width:28px;height:28px}#garage-ui .gu-stats i{display:flex;gap:3px}#garage-ui .gu-stats b{width:12px;height:12px;border-radius:3px;background:#d9dcd5;transition:background .3s}#garage-ui .gu-stats b.on{background:#3d9a5a}
 #garage-ui .gu-dot{width:58px;height:58px;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 2px #cfd6c6;padding:0;position:relative}
 #garage-ui .gu-dot[aria-pressed=true]{box-shadow:0 0 0 4px #3d7a52}
 #garage-ui .gu-dot small,#garage-ui .gu-big small{position:absolute;left:50%;transform:translateX(-50%);bottom:-18px;font-size:12px;color:#2f6b45;white-space:nowrap}
@@ -755,9 +913,29 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
         else if(tab==='brake')body.innerHTML=[0,1,2].map(n=>big(brakeArt(n),(r.brake||0)===n,n>(r.brake||0)?prices.brake[n]-prices.brake[r.brake||0]:0,'brake:'+n)).join('');
         else if(tab==='drive'){const d=r.drive??(carSpec(current).awd?1:0);body.innerHTML=[0,1,2].map(n=>big(driveArt(n),d===n,n>d?prices.drive[n]-prices.drive[d]:0,'drive:'+n)).join('');}
         else if(tab==='farmkit')body.innerHTML=farmKits[current.farm].map(k=>big(farmArt(k),!!r[k],r[k]?0:prices[k],'kit:'+k)).join('');
-        else if(tab==='kit')body.innerHTML=['bull','rack','snork','winch'].map(k=>big(kitArt(k),!!r[k],r[k]?0:prices[k],'kit:'+k)).join('');
+        else if(tab==='kit')body.innerHTML=['bull','winch','rack','snork','flares','sliders','rear'].map(k=>big(kitArt(k),!!r[k],r[k]?0:prices[k],'kit:'+k)).join('');
         else if(tab==='neon')body.innerHTML=dot(0xcccccc,!r.neon,0,'neon:0').replace('class="gu-dot"','class="gu-dot gu-off"')+neons.map(c=>dot(c,r.neon===c,prices.neon,'neon:'+c)).join('');
         else if(tab==='wing')body.innerHTML=big(ICONS.wing.replace(/<path d="M30[^>]*\/><path d="M36[^>]*\/>/,''),!r.wing,0,'wing:0')+big(ICONS.wing,!!r.wing,prices.wing,'wing:1');
+        if(!current.farm&&tab!=='fix'&&tab!=='paint'&&tab!=='rim'&&tab!=='neon')body.insertAdjacentHTML('afterbegin',statsHTML(current));
+    }
+
+    // Три полоски-картинки: скорость, проходимость, устойчивость (как деталь меняет машину).
+    const STAT_ICONS=[
+        '<svg viewBox="0 0 32 32"><path d="M4 22a12 12 0 0 1 24 0" stroke="#3a4a52" stroke-width="3" fill="none"/><path d="M16 22l7-8" stroke="#e2493b" stroke-width="3" stroke-linecap="round"/><circle cx="16" cy="22" r="2.5" fill="#3a4a52"/></svg>',
+        '<svg viewBox="0 0 32 32"><path d="M2 26l9-14 6 8 4-5 9 11Z" fill="#7a8a5a"/><circle cx="11" cy="24" r="4.5" fill="#222"/><circle cx="22" cy="21" r="4.5" fill="#222"/></svg>',
+        '<svg viewBox="0 0 32 32"><path d="M3 27h26" stroke="#3a4a52" stroke-width="2.5"/><g transform="rotate(-12 16 18)"><path d="M6 20c1-4 4-6 8-6h4c4 0 7 2 8 6v3H6Z" fill="#3f86d8"/><circle cx="11" cy="23" r="3" fill="#222"/><circle cx="21" cy="23" r="3" fill="#222"/></g></svg>'];
+    function stats(c){
+        if(typeof tuneOf!=='function')return null;
+        const r=record(c),t=tuneOf(c),spec=carSpec(c),m=(typeof carMass!=='undefined'&&carMass[c.model])||1200;
+        const clamp=v=>Math.max(0,Math.min(1,v));
+        const speed=clamp(((1+[0,.15,.3,.5][r.engine||0])*t.top*m/(m+t.extra)-.8)/.75+.2);
+        const off=clamp((1-t.soft/.5)*.4+t.drive*.17+(t.lift>0?.15:t.lift<0?-.12:0)+(r.snork?.08:0)+(r.sliders?.05:0)+(r.flares?.03:0)+(spec.awd?.05:0));
+        const steady=clamp(.75-(t.roll-.05)*6+(t.brakes-1)*.35+(r.wing?.08:0));
+        return [speed,off,steady];
+    }
+    function statsHTML(c){
+        const v=stats(c);if(!v)return '';
+        return '<div class="gu-stats">'+v.map((x,i)=>`<span>${STAT_ICONS[i]}<i>${[0,1,2,3,4].map(k=>`<b class="${x>k/5+.05?'on':''}"></b>`).join('')}</i></span>`).join('')+'</div>';
     }
     const hpColor=hp=>hp>66?'#3d9a5a':hp>33?'#e0a12a':'#d2473a';
     const repairCost=r=>Math.max(5,Math.ceil((100-(r.hp??100))*.8));
@@ -806,7 +984,9 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
         r.hp??=100;
         // Удар: чем быстрее, тем сильнее поломка (лёгкий толчок не считается).
         if(c.impact){
-            const dmg=Math.max(0,(c.impact-(c.farm?1.3:2.2))*(c.farm?9:7));c.impact=0;
+            let dmg=Math.max(0,(c.impact-(c.farm?1.3:2.2))*(c.farm?9:7));c.impact=0;
+            // Защита: кенгурятник/лебёдка берут удар спереди, силовой бампер — сзади, пороги — сбоку и снизу.
+            if(!c.farm){const front=(c.v||0)>=0;dmg*=front&&(r.bull||r.winch)?.45:!front&&r.rear?.45:r.sliders?.8:1;}
             if(dmg>0){r.hp=Math.max(0,r.hp-dmg);dress(c);earth.save();}
         }
         if(working>0){
