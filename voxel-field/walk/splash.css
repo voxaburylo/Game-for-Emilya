@@ -1,32 +1,48 @@
-/* Заставка при загрузке игры: 4 кадра плавно сменяют друг друга, внизу полоска.
-   Картинки лежат в splash/frame-1..4.webp — их можно просто заменить (см. splash/README.md). */
-#splash{position:fixed;inset:0;z-index:11;overflow:hidden;background:#263e34;transition:opacity .7s ease}
+/* Заставка при загрузке игры: 4 кадра из самой игры плавно сменяют друг друга,
+   каждый медленно «пролетает» камерой; поверх мягкий солнечный блик; внизу полоска.
+   Картинки: splash/frame-1..4.webp (ПК, 1920) и frame-N-s.webp (телефон, 1280) — см. splash/README.md. */
+#splash{position:fixed;inset:0;z-index:11;overflow:hidden;background:#263e34;transition:opacity .8s ease}
 #splash.gone{opacity:0;pointer-events:none}
-#splash i{position:absolute;inset:0;background:center/cover no-repeat;will-change:opacity,transform}
-#splash i:nth-child(1){background-image:url(splash/frame-1.webp);animation:splash-zoom 16s ease-in-out infinite alternate}
-#splash i:nth-child(2){background-image:url(splash/frame-2.webp)}
-#splash i:nth-child(3){background-image:url(splash/frame-3.webp)}
-#splash i:nth-child(4){background-image:url(splash/frame-4.webp)}
-#splash i:nth-child(n+2){opacity:0;animation:splash-fade 16s linear infinite}
-#splash i:nth-child(2){animation-delay:4s}
-#splash i:nth-child(3){animation-delay:8s}
-#splash i:nth-child(4){animation-delay:12s}
-@keyframes splash-zoom{from{transform:scale(1)}to{transform:scale(1.1) translateX(-2%)}}
-@keyframes splash-fade{
-  0%{opacity:0;transform:scale(1)}
-  8%{opacity:1}
-  25%{opacity:1}
-  33%{opacity:0;transform:scale(1.07) translateX(1.5%)}
-  100%{opacity:0;transform:scale(1.07)}
+#splash i{position:absolute;inset:-2%;background:center/cover no-repeat;opacity:0;will-change:opacity,transform;
+  animation-duration:16s;animation-iteration-count:infinite;animation-timing-function:ease-in-out}
+#splash i:nth-child(1){background-image:url(splash/frame-1-s.webp);animation-name:splash-fade,splash-fly1;animation-delay:-1.2s}
+#splash i:nth-child(2){background-image:url(splash/frame-2-s.webp);animation-name:splash-fade,splash-fly2;animation-delay:2.8s}
+#splash i:nth-child(3){background-image:url(splash/frame-3-s.webp);animation-name:splash-fade,splash-fly3;animation-delay:6.8s}
+#splash i:nth-child(4){background-image:url(splash/frame-4-s.webp);animation-name:splash-fade,splash-fly4;animation-delay:10.8s}
+@media (min-width:1300px),(min-height:1300px){
+  #splash i:nth-child(1){background-image:url(splash/frame-1.webp)}
+  #splash i:nth-child(2){background-image:url(splash/frame-2.webp)}
+  #splash i:nth-child(3){background-image:url(splash/frame-3.webp)}
+  #splash i:nth-child(4){background-image:url(splash/frame-4.webp)}
 }
-/* Полоска загрузки: толстая, понятная без слов. */
-#splash .bar{position:absolute;left:50%;bottom:max(7vh,calc(env(safe-area-inset-bottom) + 24px));transform:translateX(-50%);
+/* Мягкая смена: следующий кадр проявляется, пока прошлый тает. */
+@keyframes splash-fade{0%{opacity:0}7%{opacity:1}26%{opacity:1}33%{opacity:0}100%{opacity:0}}
+/* Каждый кадр «летит» в свою сторону, как камера в кино. */
+@keyframes splash-fly1{0%{transform:scale(1.14) translate(0,2%)}33%,100%{transform:scale(1.02) translate(0,-1%)}}
+@keyframes splash-fly2{0%{transform:scale(1.03) translate(2%,0)}33%,100%{transform:scale(1.13) translate(-2%,1%)}}
+@keyframes splash-fly3{0%{transform:scale(1.12) translate(-2%,0)}33%,100%{transform:scale(1.03) translate(1.5%,-.5%)}}
+@keyframes splash-fly4{0%{transform:scale(1.02) translate(0,-1%)}33%,100%{transform:scale(1.12) translate(0,1.5%)}}
+/* Солнечный блик медленно плывёт по кадру, края чуть темнее — картинка как из кино. */
+#splash::before{content:"";position:absolute;inset:-30%;pointer-events:none;mix-blend-mode:screen;
+  background:radial-gradient(circle at 30% 25%,#fff3c866 0,#ffe7a722 18%,transparent 40%);
+  animation:splash-sun 12s ease-in-out infinite alternate}
+#splash::after{content:"";position:absolute;inset:0;pointer-events:none;
+  background:radial-gradient(ellipse at 50% 45%,transparent 55%,#0d1a1259 100%),linear-gradient(transparent 70%,#0d1a1240)}
+@keyframes splash-sun{from{transform:translate(-6%,-3%)}to{transform:translate(10%,6%)}}
+/* Полоска загрузки: толстая, понятная без слов, по ней бежит блик. */
+#splash .bar{position:absolute;z-index:1;left:50%;bottom:max(7vh,calc(env(safe-area-inset-bottom) + 24px));transform:translateX(-50%);
   width:min(70vw,520px);height:18px;padding:3px;border-radius:12px;background:#10241ccc;box-shadow:0 4px 18px #0006;transition:opacity .3s}
-#splash .bar b{display:block;height:100%;border-radius:9px;background:linear-gradient(#ffe48a,#f2b23a);
+#splash .bar b{position:relative;display:block;height:100%;border-radius:9px;overflow:hidden;background:linear-gradient(#ffe48a,#f2b23a);
   transform-origin:left;transform:scaleX(.04);box-shadow:0 0 10px #ffd36a99}
+#splash .bar b::after{content:"";position:absolute;inset:0;background:linear-gradient(100deg,transparent 30%,#fff8 50%,transparent 70%);
+  background-size:200% 100%;animation:splash-shine 1.6s linear infinite}
+@keyframes splash-shine{from{background-position:150% 0}to{background-position:-50% 0}}
 /* Пока ребёнок выбирает героя, полоску прячем, а картинка видна за окном выбора. */
 body:has(dialog[open]) #splash .bar{opacity:0}
 body:has(#splash:not(.gone)) .resident-choice::backdrop{background:#243f3666}
 /* Надписи «Загружаем…» за заставкой не нужны: показываем только ошибку с кнопкой. */
 body:has(#splash:not(.gone)) #status:not(:has(button)){opacity:0;pointer-events:none}
-@media (prefers-reduced-motion:reduce){#splash i{animation-name:none!important}#splash i:nth-child(n+2){display:none}}
+@media (prefers-reduced-motion:reduce){
+  #splash i{animation-name:splash-fade!important;transform:none}
+  #splash::before,#splash .bar b::after{animation:none}
+}
