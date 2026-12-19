@@ -136,3 +136,19 @@
 .fg-flybait{position:absolute;left:-9px;top:-9px;width:18px;height:18px;border-radius:50%;z-index:5;pointer-events:none;box-shadow:0 2px 6px #0006}
 .fg-tip em{position:absolute;left:50%;top:70px;transform:translateX(-50%);white-space:nowrap;padding:6px 12px;border-radius:12px;background:#fffaf0f0;color:#20302a;font:800 15px Nunito,system-ui,sans-serif;font-style:normal;box-shadow:0 3px 10px #0004}
 .fg-tip .fg-finger{margin-left:-28px}
+
+/* Шаги: что делать сейчас (всегда видно) */
+.fg-step{position:absolute;left:calc(14px + env(safe-area-inset-left));right:calc(150px + env(safe-area-inset-right));bottom:calc(40px + env(safe-area-inset-bottom));z-index:3;pointer-events:none;
+  display:flex;align-items:center;gap:10px;padding:10px 14px;border-radius:18px;background:rgba(20,32,28,.78);color:#fff;font:700 17px/1.25 Nunito,system-ui,sans-serif;box-shadow:0 6px 18px rgba(0,0,0,.25);max-width:520px}
+.fg-step b{flex:0 0 auto;width:30px;height:30px;border-radius:50%;background:#3fae6a;display:grid;place-items:center;font-size:17px}
+.fg-step b:empty{display:none}
+.fg-step.hot{background:rgba(196,62,28,.92);animation:fg-stepblink .6s ease-in-out infinite}
+@keyframes fg-stepblink{50%{background:rgba(232,92,40,.95)}}
+.fg-step.hot b{background:#fff;color:#c43e1c}
+.fg-step.warn b{background:#ffc23d;color:#3a2a00}
+.fg-step[data-say]{background:rgba(40,60,90,.9)}
+.fg-step em{font-style:normal}
+.fg-tip em,.fg-coach em{display:none}
+.fg-bait{position:relative}
+.fg-pop{position:absolute;left:50%;top:100%;transform:translateX(-50%);color:#ff5a3a;font:800 20px Nunito,system-ui,sans-serif;text-shadow:0 1px 3px #0008;animation:fg-popup 1.2s ease-out forwards;pointer-events:none}
+@keyframes fg-popup{0%{opacity:0;transform:translate(-50%,-6px)}20%{opacity:1}100%{opacity:0;transform:translate(-50%,22px)}}

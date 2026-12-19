@@ -56,10 +56,11 @@ const FishingTackle=(()=>{
         save();return true;
     }
     function choose(kind,id){load();if(owned(kind,id)){state[kind]=id;save();return true;}return false;}
+    // Тратим ту наживку, что реально на крючке (на поплавочной удочке вместо блесны — червь и т.п.).
     function useBait(){
-        load();const b=baits[state.bait];
-        if(!b||(state.baits[state.bait]||0)<=0)return false;
-        if(!b.keep)state.baits[state.bait]--;
+        load();const id=current().baitId,b=baits[id];
+        if(!b||(state.baits[id]||0)<=0)return false;
+        if(!b.keep)state.baits[id]--;
         save();return true;
     }
     function loseBait(){load();if(baits[state.bait]?.keep){state.baits[state.bait]=Math.max(0,(state.baits[state.bait]||0)-1);save();}}

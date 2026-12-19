@@ -218,6 +218,7 @@ const FishingGame=(()=>{
                 <svg class="fg-ring" viewBox="0 0 100 100"><circle cx="50" cy="50" r="45" class="fg-ring-bg"/><circle cx="50" cy="50" r="45" class="fg-ring-val"/></svg>
                 <span class="fg-ic"></span>
             </button>
+            <div class="fg-step" hidden><b></b><em></em></div>
             <div class="fg-tip" hidden><span class="fg-finger"></span><em>Нажми на воду</em></div>
             <div class="fg-flash" hidden></div>
             <section class="fg-card" hidden></section>
@@ -446,13 +447,17 @@ const FishingGame=(()=>{
             bite:null,fish:null,tension:0,slack:0,reeling:false,reelTurns:0,lastClick:0,rodAim:new THREE.Vector3(0,0,-1),rodRaise:.0,
             lureDepth:0,shake:0,caught:null,splashes:[]};
         const tipW=new THREE.Vector3(),tmp=new THREE.Vector3(),tmp2=new THREE.Vector3();
-        const ui={action:$('.fg-action'),ic:$('.fg-ic'),ring:$('.fg-ring-val'),meter:$('.fg-meter'),dist:$('.fg-dist'),tip:$('.fg-tip'),flash:$('.fg-flash'),card:$('.fg-card'),shop:$('.fg-shop-panel'),today:$('.fg-bucket'),bucketPanel:$('.fg-bucket-panel'),alert:$('.fg-alert'),coach:$('.fg-coach'),flybait:$('.fg-flybait')};
+        const ui={action:$('.fg-action'),ic:$('.fg-ic'),ring:$('.fg-ring-val'),meter:$('.fg-meter'),dist:$('.fg-dist'),tip:$('.fg-tip'),flash:$('.fg-flash'),card:$('.fg-card'),shop:$('.fg-shop-panel'),today:$('.fg-bucket'),bucketPanel:$('.fg-bucket-panel'),alert:$('.fg-alert'),coach:$('.fg-coach'),step:$('.fg-step'),flybait:$('.fg-flybait')};
         const RING=2*Math.PI*45;ui.ring.style.strokeDasharray=RING;
         function setAction(kind){
             ui.action.hidden=!kind;ui.action.dataset.kind=kind||'';
             if(kind==='hook'){ui.ic.innerHTML=icons.hook;ui.action.setAttribute('aria-label','Подсечка');}
             if(kind==='reel'){ui.ic.innerHTML=icons.reel;ui.action.setAttribute('aria-label','Подматывать');}
         }
+        // Короткая надпись над кнопками (сама прячется).
+        function say(t){const st=ui.step;st.dataset.say='1';st.querySelector('b').textContent='';st.querySelector('em').textContent=t;st.hidden=false;clearTimeout(say.t);say.t=setTimeout(()=>{delete st.dataset.say;},2600);}
+        // «−1» у кнопки наживки — видно, что червяк потрачен.
+        function baitPop(t){const b=$('.fg-bait');const el=document.createElement('span');el.className='fg-pop';el.textContent=t;b.appendChild(el);setTimeout(()=>el.remove(),1200);}
         function flash(icon,cls=''){
             ui.flash.innerHTML=icons[icon]||icon;ui.flash.className='fg-flash '+cls;ui.flash.hidden=false;
             clearTimeout(flash.t);flash.t=setTimeout(()=>ui.flash.hidden=true,1300);
@@ -496,7 +501,7 @@ const FishingGame=(()=>{
             const target=from.clone().add(dir).add(new THREE.Vector3((Math.random()-.5)*spread,0,(Math.random()-.5)*spread));
             target.z=Math.min(target.z,-2.2);
             if(!FishingTackle.useBait()){openShop('bait');return;}
-            updateBaitButton();flyBait();
+            updateBaitButton();flyBait();if(!gear.bait.keep)baitPop('−1');
             G.state='casting';G.t=0;G.cast={target,dist:d,lure:gear.bait.needs==='lure'};
             G.bareHook=false;// новая наживка на крючке (раньше флаг не сбрасывался — после промаха рыба больше не клевала)
             S.cast();hideTip();
@@ -723,6 +728,7 @@ const FishingGame=(()=>{
                 {transform:`translate(${to.x}px,${to.y}px) scale(.5)`,opacity:.2}],{duration:520,easing:'ease-in'}).onfinish=()=>{el.hidden=true;};
         }
         function coach(){
+            stepHint();
             const learning=(FishingTackle.state.coach||0)<3;
             const busy=!ui.card.hidden||!ui.shop.hidden;
             // 1) Куда бросать: палец над водой.
@@ -734,13 +740,28 @@ const FishingGame=(()=>{
             else ui.alert.hidden=true;
             // 3) Что нажать: рука на большой кнопке.
             let mode=null,word='';
-            if(G.bareHook&&G.state==='waiting'){mode='tap';word='Наживка съедена';}
-            else if(learning&&ready){mode='tap';word='Подсекай!';}
+            if(learning&&ready){mode='tap';word='Подсекай!';}
             else if(learning&&(G.state==='fight'||G.state==='retrieve')&&!pressing){mode='hold';word='Держи — крути катушку';}
             ui.coach.hidden=!mode||busy;
             if(mode){ui.coach.dataset.mode=mode;if(ui.coach.querySelector('em').textContent!==word)ui.coach.querySelector('em').textContent=word;}
         }
 
+        // Подсказка «что делать сейчас» — всегда, крупно, по шагам.
+        function stepHint(){
+            const st=ui.step;if(st.dataset.say)return;
+            const busy=!ui.card.hidden||!ui.shop.hidden||!globalThis.FishingGame.active;
+            let n='',t='',cls='';
+            const bite=G.state==='bite'&&G.bite?.ready;
+            if(G.state==='ready'){const g=FishingTackle.current();if(g.baitLeft<=0&&!g.bait.keep){n='!';t='Наживка кончилась — нажми на червяка вверху';cls='warn';}else{n='1';t='Нажми на воду — закинешь удочку';}}
+            else if(G.state==='waiting'){n='2';t=G.bareHook?'Наживку съели…':'Жди. Когда поплавок нырнёт — жми кнопку';}
+            else if(bite){n='3';t='Клюёт! Жми кнопку!';cls='hot';}
+            else if(G.state==='bite'){n='2';t='Поплавок дёргается… жди, пока нырнёт';}
+            else if(G.state==='fight'){const red=ui.action.dataset.level==='red';n='4';t=red?'Отпусти кнопку — леска порвётся!':pressing?'Крути! Следи за кружком':'Держи кнопку — тяни рыбу';cls=red?'hot':'';}
+            else if(G.state==='retrieve'){n='2';t='Держи кнопку — веди блесну';}
+            st.hidden=busy||!t;
+            if(st.querySelector('em').textContent!==t){st.querySelector('b').textContent=n;st.querySelector('em').textContent=t;}
+            st.className='fg-step'+(cls?' '+cls:'');
+        }
         if(opts.debug)globalThis.__fg={G,fishes,startBite,hooked,world,camera,get rod(){return rod;},get actor(){return actor;},get reel(){return reelApi;},THREE,scene,get time(){return time;}};
         // Рыбы доплывают сами, ждать их не нужно.
         try{await Promise.all([bucketReady,reedsReady,actorP,gearP,floatP]);}
@@ -802,7 +823,8 @@ const FishingGame=(()=>{
                     dip=b.dip;tilt=Math.min(tilt,b.tilt);
                     if(a.end&&b.t>a.t+.4){// не подсёк — рыба съела наживку и ушла
                         b.fish.state='roam';b.fish.interest=-6;G.bite=null;G.state='waiting';flash('release','fg-miss');
-                        if(!FishingTackle.current().bait.keep)G.state='waiting',G.bareHook=true;
+                        if(!FishingTackle.current().bait.keep){G.bareHook=true;// голый крючок: сами вытаскиваем снасть
+                            clearTimeout(G.pullOut);G.pullOut=setTimeout(()=>{if(G.state==='waiting'&&G.bareHook){reelIn(true);G.bareHook=false;say('Рыба съела наживку. Закинь ещё раз!');}},1400);}
                     }
                     if(Math.floor(b.t*8)!==Math.floor((b.t-dt)*8)&&dip>.01)world.ring(G.floatPos.x,G.floatPos.z,.5);
                     ui.action.classList.toggle('pulse',!!b.ready);
