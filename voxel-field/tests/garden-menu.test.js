@@ -28,7 +28,7 @@ function menu(){
         logSale:4,handTools:{},foodStock:{},wildGoods:{},farmGoods:{},fishStock:{},
         gardenCrops:{raspberry:{name:'Малина',price:12},tomato:{name:'Томат',price:5}},cropSeconds:()=>60,
         objectActs:{water:items=>calls.push(['water',...items])}};
-    const garden={selectArea:tool=>calls.push(['area',tool]),startAt:(p,tool)=>calls.push(['one',tool])};
+    const garden={selectArea:(tool,at)=>calls.push(['area',tool,at&&{x:at.x,z:at.z}]),startAt:(p,tool)=>calls.push(['one',tool])};
     const hud=vm.runInNewContext(source+'\nlifeHud',ctx)(earth,garden,()=>{});
     const buttons=()=>find('action-list').children;
     const button=label=>buttons().find(b=>b.children[0]===label);
@@ -44,13 +44,14 @@ test('Меню пустой и спелой грядки — полив одно
     const m=menu(),empty=m.put(1,1,0),ripe=m.put(1,2,90),dry=m.put(2,2);
     for(const b of [empty,ripe]){
         m.open(b);m.click('Полить весь огород');assert.deepEqual(m.calls.pop(),['water',dry]);
-        m.open(b);m.click('Собрать участок');assert.deepEqual(m.calls.pop(),['area','harvest']);
-        m.open(b);m.click('Засыпать участок');assert.deepEqual(m.calls.pop(),['area','fillBeds']);
+        m.open(b);m.click('Собрать участок');assert.deepEqual(m.calls.pop(),['area','harvest',{x:b.x,z:b.z}]);
+        m.open(b);m.click('Засыпать участок');assert.deepEqual(m.calls.pop(),['area','fillBeds',{x:b.x,z:b.z}]);
     }
     m.open(empty);
     assert.ok(m.labels().indexOf('Томат')<m.labels().indexOf('Засыпать весь огород'));
     m.click('Засеять площадь');m.click('Томат');
-    assert.deepEqual(m.calls.pop(),['area','tomato']);
+    // Клетка из меню уходит в стройку: камера летит к огороду, а не к дому.
+    assert.deepEqual(m.calls.pop(),['area','tomato',{x:empty.x,z:empty.z}]);
 });
 
 test('Чужая грядка не служит мостом к другой части огорода, диагональ не считается',()=>{
