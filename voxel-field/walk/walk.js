@@ -2669,6 +2669,7 @@ ${bedLight('terrainPoint.y')}
         }
         perf?.part(0);
         tractor.update(dt,resident,{forward:driving?f:0,right:driving?h:0,brakeOnly:driving&&gasKey&&brakeKey});
+        globalThis.carGarage?.farm(tractor,dt);   // цвет и обвес трактора, окно гаража за рулём
         if(tractor.driving||autos.active)farm.debris?.preload();
         const pusher=autos.active?autos.box:tractor.box;   // кто толкает обломки и игрушки: машина или трактор
         farm.debris?.update(dt,pusher);   // обломки забора: физика и толчки трактором
@@ -2997,6 +2998,7 @@ ${bedLight('terrainPoint.y')}
         clearBank(camera.position,armFocus,focusHeight+.6,dt,!freeCam&&!cast&&viewBlend<.001&&!closeView);
         camera.lookAt(armFocus.x+Math.sin(fishHeading)*ahead,focusHeight+(freeCam?.6:1.4)-viewBlend*.48,armFocus.z+Math.cos(fishHeading)*ahead);
         autos.view();
+        globalThis.carGarage?.farmView(camera);
         camera.updateMatrixWorld();
         // Resolve visibility once, using this frame's resident and camera.
         updateWallView(dt);

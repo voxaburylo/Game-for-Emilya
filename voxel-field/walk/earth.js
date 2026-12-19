@@ -2123,8 +2123,17 @@ function forestEarth(world,{district=false,job=null}={}){
         }
         family.cars={};
         for(const [id,c] of Object.entries(data?.family?.cars||{})){
-            if(/^urban-(west|east)-[0-3]$/.test(id)&&c&&[c.x,c.z,c.rot].every(Number.isFinite)&&
+            if(/^(urban-(west|east)-[0-3]|offroad-[0-2])$/.test(id)&&c&&[c.x,c.z,c.rot].every(Number.isFinite)&&
                 Math.max(Math.abs(c.x),Math.abs(c.z))<10000)family.cars[id]={x:c.x,z:c.z,rot:c.rot,...carTune(c)};
+        }
+        // Тюнинг трактора, JCB и самосвала (garage.js): цвет и обвес.
+        family.farm={};
+        for(const k of ['tractor','jcb','tipper']){
+            const f=data?.family?.farm?.[k];if(!f||typeof f!=='object')continue;
+            const out={};
+            if(Number.isInteger(f.paint)&&f.paint>=0&&f.paint<=0xffffff)out.paint=f.paint;
+            for(const t of ['beacon','lamps','ballast'])if(f[t]===true)out[t]=true;
+            if(Object.keys(out).length)family.farm[k]=out;
         }
         family.gateStyle=typeof data?.family?.gateStyle==='string'&&/^[a-z]{2,12}$/.test(data.family.gateStyle)?data.family.gateStyle:undefined;
         for(const id of Object.keys(handTools))family.tools[id]=data?.family?.tools?.[id]===true;
