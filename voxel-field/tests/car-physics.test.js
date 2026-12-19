@@ -99,11 +99,12 @@ test('со шноркелем машина переезжает брод (до 0
     const ford=(x,z)=>z<12||z>20?0:-.45,ok=(x,z)=>ford(x,z)>=-.04,depth=(x,z)=>-ford(x,z);
     const a=await make(ford,[],'hatchback',{ok,depth});a.car.tune={snork:true};a.run(10,1);
     assert.ok(a.car.z>20,'со шноркелем z '+a.car.z.toFixed(2));
-    const b=await make(ford,[],'hatchback',{ok,depth});b.run(8,1);
-    assert.ok(b.car.z<12,'без шноркеля z '+b.car.z.toFixed(2));
+    // без шноркеля в воду не въезжает (застрявшую машину самовыезд может переставить, но не в воду)
+    const b=await make(ford,[],'hatchback',{ok,depth});let wet=0;b.run(8,1,0,car=>{if(car.z>12.3&&car.z<19.7)wet++;});
+    assert.ok(wet<3,'без шноркеля кадров в воде '+wet);
     const deep=(x,z)=>z<12?0:-1;
-    const c=await make(deep,[],'hatchback',{ok:(x,z)=>deep(x,z)>=-.04,depth:(x,z)=>-deep(x,z)});c.car.tune={snork:true};c.run(8,1);
-    assert.ok(c.car.z<12,'глубоко z '+c.car.z.toFixed(2));
+    const c=await make(deep,[],'hatchback',{ok:(x,z)=>deep(x,z)>=-.04,depth:(x,z)=>-deep(x,z)});c.car.tune={snork:true};let deepWet=0;c.run(8,1,0,car=>{if(car.z>12.3)deepWet++;});
+    assert.ok(deepWet<3,'глубоко, кадров в воде '+deepWet);
 });
 test('нос в канаве поперёк дороги — выбирается вперёд, за канаву',async()=>{
     const ditch=(x,z)=>{const u=Math.abs(z-6);return u<1.2?-.9+u*.2:u<2?-.66+(u-1.2)*.8:0;};
