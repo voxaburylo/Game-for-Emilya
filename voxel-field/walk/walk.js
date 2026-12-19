@@ -876,6 +876,7 @@ async function play() {
     scene.background = sky;
     // Keep the far edge inside the loaded 2 or 3 rings of 32-metre chunks.
     const fogNear=mobile?44:68,fogFar=mobile?63:95;
+    let raceFog=0,raceFar=false;
     scene.fog = new THREE.Fog(0xb3b8c9,fogNear,fogFar);   // цвет дымки у горизонта на фото неба
     const camera = new THREE.PerspectiveCamera(52, 1, .12, 175);
     // Reading clientWidth in the middle of a frame makes the browser lay out the whole
@@ -3061,8 +3062,16 @@ ${bedLight('terrainPoint.y')}
         if(!homePicker.focus()){
             // When zoomed out in the city editor, keep the focus point clear.
             const lift=cityDev.active?Math.max(0,followDistance+4-fogNear):0;
-            scene.fog.near=fogNear+lift;
-            scene.fog.far=fogFar+lift;
+            // «Режим гонки» на телефоне/планшете: пока идёт заезд, дымка чуть ближе,
+            // а всё, что за ней, не рисуется вовсе (камера видит до края дымки).
+            raceFog+=((mobile&&globalThis.RaceTrack?.active?1:0)-raceFog)*Math.min(1,dt*1.5);
+            scene.fog.near=fogNear+lift-12*raceFog;
+            scene.fog.far=fogFar+lift-8*raceFog;
+            if(raceFog>.01||raceFar){
+                raceFar=raceFog>.01;
+                const viewFar=raceFar?175+(scene.fog.far+6-175)*raceFog:175;
+                if(Math.abs(camera.far-viewFar)>.5){camera.far=viewFar;camera.updateProjectionMatrix();}
+            }
         }
         homePicker.view(camera,dt,host);
         followSun(freeCam?camFocus:p);
