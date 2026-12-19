@@ -4,5 +4,7 @@ Thumbs.db
 node_modules/
 __pycache__/
 voxel-field/walk/fishing-demo.html
+voxel-field/walk/_view.html
+voxel-field/walk/fish-preview.html
 voxel-field/walk/fishing-view.html
 voxel-field/walk/fishing-rodtest.html
