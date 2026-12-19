@@ -3,7 +3,7 @@
 // Bake shade in world XZ. Soil, beds and paving sample the same continuous image
 // as they follow the terrain, including patches whose mesh is rebuilt by digging.
 function createGardenLight(THREE,scene,world,ground,sun,options={}){
-    sun.color.setHex(0xffd9a0);
+    sun.color.setHex(0xffecd2);   // полдень ≈5200 K, как на фото неба (было 0xffd9a0 — закатный, «рыжий»)
     sun.intensity=2.55;
     sun.position.set(-38,92,26);
     const sky=scene.children.find(light=>light.isHemisphereLight);
