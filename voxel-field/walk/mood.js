@@ -87,7 +87,22 @@ const Mood=(()=>{
     let earth=null,hero='resident',react=()=>{};
     // Позы тела делает anim-layers.js (ветка анимаций), если он уже есть в игре.
     function emote(kind){try{if(typeof AnimLayers!=='undefined')AnimLayers.emote?.(kind);}catch{}}
-    let clock=null,lastTick=0,unsaved=0,sleeping=false,nextReminder=0;
+    let clock=null,lastTick=0,unsaved=0,sleeping=false,nextReminder=0,nextHurry=0;
+    // ---------- Гигиена ----------
+    // Если долго терпеть, случается «авария»: описался (лужица) или обкакался.
+    // Герой смущается, одежда грязная — пока не помоется в душе или ванне,
+    // от него идёт запах (зелёные волны и мухи рисует hygiene.js).
+    const smelly=()=>!!clock&&(!!clock.soiled||clock.clean<=12);
+    function accident(){
+        const kind=Math.random()<.65?'pee':'poo';
+        clock.toilet=100;clock.clean=0;clock.soiled=kind;
+        setJoy(joy()-15);
+        reminded.delete('clean');nextReminder=now()+9000;
+        bubble('😳','Ой…');react('sad');emote('sad');
+        try{dispatchEvent(new CustomEvent('riverside:accident',{detail:{kind}}));}catch{}
+        state.counts.accidents=(state.counts.accidents||0)+1;
+        save();lastKey='';render();
+    }
     const reminded=new Map();
     const g=(he,she)=>hero==='resident'||hero==='lina'||hero==='elina'?she:he;
     function satiety(){return earth?earth.satiety(hero):60;}
@@ -102,7 +117,8 @@ const Mood=(()=>{
             'Нажми «Туалет», чтобы найти его рядом.');
         add('food',satiety(),30,'🍎',g('Проголодался','Проголодалась'),'Хочу есть!',
             'Нажми «Сытость» и выбери еду.');
-        add('clean',clock?.clean??100,30,'🧼','Хочет помыться','Хочу в душ!',
+        // После «аварии» помыться нужно сразу: просьба встаёт первой.
+        add('clean',clock?.soiled?-1:clock?.clean??100,30,'🧼','Хочет помыться',clock?.soiled?'Ой… Надо помыться!':'Хочу в душ!',
             'Нажми «Чистота», чтобы помыться.');
         add('sleep',energy(),15,'😴','Очень хочет спать','Пора бы поспать…','Ляг спать или вздремни.');
         return list.sort((a,b)=>a.priority-b.priority);
@@ -311,6 +327,10 @@ const Mood=(()=>{
             clock.elapsed=Math.min(1800,clock.elapsed+dt);
             clock.toilet=Math.max(0,clock.toilet-dt/12);
             clock.clean=Math.max(0,clock.clean-dt/20);
+            if(clock.toilet<=0)accident();
+            else if(clock.toilet<=10&&now()>=nextHurry){nextHurry=now()+7000;emote('hurry');}
+            // Пока герой пахнет, радость понемногу уходит, а мух становится больше.
+            if(smelly())setJoy(joy()-dt/40);
         }
         unsaved+=dt;
         if(unsaved>=15){save();unsaved=0;}
@@ -369,8 +389,11 @@ const Mood=(()=>{
                     reminded.delete('toilet');save();render();bubble('🧼','Теперь помою руки');
                 }
                 if(d.act==='wash'||d.act==='shower'||d.act==='bath'){
-                    clock.clean=d.act==='wash'?Math.min(100,clock.clean+25):100;
-                    reminded.delete('clean');happen('fun',1,'Чистота!');
+                    // Руки помыть мало: после «аварии» отмывают только душ и ванна.
+                    clock.clean=d.act==='wash'?Math.min(clock.soiled?0:100,clock.clean+25):100;
+                    if(d.act!=='wash')clock.soiled=null;
+                    if(clock.soiled){save();render();bubble('🚿','Нужен душ!');}
+                    else{reminded.delete('clean');happen('fun',1,'Чистота!');}
                 }
             }
             if(d.act==='sleep')rested(true);
@@ -388,6 +411,7 @@ const Mood=(()=>{
     }
     return {start,place,setTraits,skillXpBonus,sleep,traits:()=>[...state.traits],traitList:moodTraitList,
         get needs(){return {satiety:satiety(),toilet:clock?.toilet,clean:clock?.clean};},
+        get hygiene(){return {soiled:clock?.soiled||null,smelly:smelly(),urgent:(clock?.toilet??100)<=10};},
         get mood(){return mood();},get energy(){return energy();},get joy(){return joy();},get state(){return state;},happen};
 })();
 globalThis.Mood=Mood;

@@ -21,6 +21,10 @@
 //  - команды для ручных: «Ко мне», «Жди», трюк. Сначала зверь слушается плохо,
 //    с каждым разом лучше, а угощение сразу после команды учит быстрее.
 //
+// Огород (19.12.2026): косуля и олень, если голодны, приходят к грядкам без
+// забора и съедают капусту, морковь, салат… Прогнать — подбежать к ним; защитить
+// навсегда — забор вокруг грядок (или кормушка с едой: туда им ходить приятнее).
+//
 // В дома, сквозь стены, курятник, забор и здания города звери не ходят
 // (проверку даёт walk.js через setObstacles).
 //
@@ -58,6 +62,9 @@ const animalTricks={horse:{name:'Взбрыкни',clip:true,time:3.3},husky:{na
 const animalCommands=['come','stay','trick'];
 // Сколько живёт память (в минутах): кормушка, опасное место, привычка.
 const placeMemory={food:20,danger:8,graze:90,rest:90};
+// Набег на огород, в секундах игры: перерыв между набегами, сколько жуёт,
+// сколько потом сыт; дальше range метров грядку не ищет.
+const raidRules={gap:150,munch:7,full:300,range:70};
 const forestHabitats=[
     ['husky',-10,38],['horse',-26,31],['deer',-33,60],['deer',-39,63],
     ['stag',-17,93],['wolf',-60,95],['fox',17,66],['fox',-65,39],
@@ -170,6 +177,8 @@ function createWildlife(world,surface){
     let obstacles=null;
     // Кормушки (wild-feeder.js) и рюкзак игрока: list() → [{x,z,has(ids),take(ids)}], pantry(id) → сколько есть.
     let feeders=()=>[],pantry=()=>0,notify=()=>{};
+    // Огород игрока (walk.js): beds() → грядки без забора [{x,z,crop}], eat(bed) → съесть.
+    let garden=null,clock=0,raidAt=-Infinity;
     const predator=a=>a.type==='wolf'||a.type==='bear';
     // Где живут люди (walk.js): 2 — город, 1 — двор игрока, 0 — дикая природа.
     const settled=(x,z)=>obstacles?.settled?.(x,z)||0;
@@ -177,7 +186,7 @@ function createWildlife(world,surface){
     const wildSpot=(x,z)=>!settled(x,z)&&!settled(x+8,z)&&!settled(x-8,z)&&!settled(x,z+8)&&!settled(x,z-8);
     // Куда зверю можно: ручной ходит с хозяином везде; дикий заходит во двор только
     // к кормушке или за угощением, а в город — никогда.
-    const allowed=a=>a.tamed?2:a.intent==='feeder'||a.intent==='beg'||a.intent==='visit'?1:0;
+    const allowed=a=>a.tamed?2:a.intent==='feeder'||a.intent==='beg'||a.intent==='visit'||a.intent==='raid'?1:0;
     function clear(x,z,a=null){
         if(ground(x,z)<4.9)return false;
         // Дикий зверь не заходит на улицы и во дворы. Если он уже там оказался — может выйти.
@@ -338,6 +347,28 @@ function createWildlife(world,surface){
     }
     // Есть ли у игрока в рюкзаке что-то вкусное для этого зверя.
     const treatFor=a=>Object.keys(a.kind.food).some(id=>pantry(id)>0);
+    // Грядка, которую зверь хочет объесть: ближайшая без забора, с его едой.
+    // Ходят только травоядные дикие, голодные, по одному и не чаще раза в 2,5 мин.
+    const grazers={deer:1,stag:1};
+    function bedFor(a){
+        if(!garden||!grazers[a.type]||a.tamed||a.hunger<.35||clock<(a.fullUntil||0))return null;
+        if(clock-raidAt<raidRules.gap&&raidAt!==a.raidStart)return null;
+        if(animals.some(b=>b!==a&&b.intent==='raid'&&!b.sleeping))return null;
+        let best=null,bd=raidRules.range;
+        for(const b of garden.beds()){
+            if(!a.kind.food[b.crop]||danger(a,b.x,b.z)>.25)continue;
+            const d=Math.hypot(b.x-a.x,b.z-a.z);if(d<bd){bd=d;best=b;}
+        }
+        return best&&{b:best,d:bd};
+    }
+    function finishRaid(a){
+        const bed=a.raidBite;a.raidBite=null;
+        if(!bed)return;
+        const crop=Math.hypot(bed.x-a.x,bed.z-a.z)<a.spec.body+1.6?garden?.eat(bed,a):null;
+        a.fullUntil=clock+raidRules.full;a.raidStart=null;
+        if(crop){a.hunger=0;notify(a,'ate',crop);}
+        a.intent='leave';
+    }
     const preyFor=a=>animals.find(b=>(b.type==='deer'||b.type==='stag')&&!b.sleeping&&!b.tamed&&near(a,b)<18);
     // Главное решение зверя: что ему сейчас нужнее всего. У каждого варианта
     // есть «важность»; побеждает самый важный (с капелькой случайности).
@@ -354,16 +385,20 @@ function createWildlife(world,surface){
     // Главное решение зверя: что ему сейчас нужнее всего. У каждого варианта
     // есть «важность»; побеждает самый важный (с капелькой случайности).
     function think(a,person,calm,still){
+        if(a.raidBite){finishRaid(a);}
         if(!a.tamed&&(a.homeCheck=(a.homeCheck||0)-1)<=0){a.homeCheck=6;if(!wildSpot(a.home.x,a.home.z))rehome(a);}
         const s=a.spec,homeDistance=Math.hypot(a.x-a.home.x,a.z-a.home.z),dPerson=near(a,person);
         const choices=[];
         const add=(intent,score,target=null)=>choices.push([intent,score+random(a)*.25,target]);
         const feeder=(!a.tamed||a.stay)&&a.hunger>.25?feederFor(a):null;
+        const raid=feeder?null:bedFor(a);
         const t=Date.now(),wantsTreat=(!a.tamed||a.stay)&&!predator(a)&&a.trust>=40&&a.hunger>.3&&dPerson<35&&t-(a.begAt||0)>90000&&treatFor(a);
         if(a.tamed&&!a.stay){if(dPerson>3.2)add('follow',3);}
-        else if(homeDistance>s.range*.8)add('home',a.type==='wolf'&&preyFor(a)||feeder||wantsTreat?.6:1.4+homeDistance/s.range);
+        else if(homeDistance>s.range*.8)add('home',a.type==='wolf'&&preyFor(a)||feeder||raid||wantsTreat?.6:1.4+homeDistance/s.range);
         // Кормушка: голодный зверь, который доверяет людям, идёт туда поесть.
         if(feeder)add('feeder',1.5+a.hunger*1.2,feeder.f);
+        // Огород без забора: голодная косуля идёт полакомиться (кормушка ей милее).
+        if(raid)add('raid',1.3+a.hunger,raid.b);
         // Попросить угощение: зверь, который тебе доверяет, подходит, если у тебя есть его любимая еда.
         if(wantsTreat){
             if(!a.begSince||t-a.begSince<40000)add('beg',1.3+a.hunger*.8+(dPerson<20?1:0));
@@ -391,7 +426,7 @@ function createWildlife(world,surface){
         }
         // Забрёл на улицу или во двор — первым делом уходит обратно к себе в лес.
         // (кроме случая, когда он пришёл к кормушке или за угощением — тогда во двор можно).
-        const invited=choices.some(c=>c[0]==='feeder'||c[0]==='beg'||c[0]==='visit');
+        const invited=choices.some(c=>c[0]==='feeder'||c[0]==='beg'||c[0]==='visit'||c[0]==='raid');
         if(!a.tamed&&settled(a.x,a.z)>(invited?1:0))add('leave',5);
         choices.sort((p,q)=>q[1]-p[1]);
         const [intent,,target]=choices[0];a.intent=intent;a.lookAt=null;
@@ -419,6 +454,24 @@ function createWildlife(world,surface){
                 if(dd<=8){if(route(a,x,z)){a.goal={x,z};a.mood='walk';ok=true;}}
                 else ok=head(a,Math.atan2(z-a.z,x-a.x),8,.8,'walk');
             }
+        }else if(intent==='raid'){
+            const d=near(a,target),reach=a.spec.body+.45;
+            if(a.raidStart==null){a.raidStart=clock;raidAt=clock;}
+            if(d<=reach+.6){
+                // дошла: жуёт, а игрок успевает прибежать и прогнать
+                a.raidBite={x:target.x,z:target.z,crop:target.crop};
+                a.goal=null;a.velocity=0;a.mood='browse';a.lookAt={x:target.x,z:target.z};
+                a.wait=raidRules.munch;notify(a,'raid',target.crop);return;
+            }
+            const back=Math.atan2(a.z-target.z,a.x-target.x);
+            for(let i=0;i<8&&!ok;i++){
+                const ang=back+(i%2?1:-1)*Math.ceil(i/2)*.5,x=target.x+Math.cos(ang)*reach,z=target.z+Math.sin(ang)*reach;
+                const dd=Math.hypot(x-a.x,z-a.z);
+                if(dd<=8){if(route(a,x,z)){a.goal={x,z};a.mood='walk';ok=true;}}
+                else ok=head(a,Math.atan2(z-a.z,x-a.x),8,.8,'walk');
+            }
+            if(!ok&&(a.raidFails=(a.raidFails||0)+1)>4){a.raidFails=0;a.fullUntil=clock+60;}
+            else if(ok)a.raidFails=0;
         }else if(intent==='beg'){
             if(dPerson<=a.spec.body+3.2){
                 // пришёл и ждёт, глядя на тебя
@@ -456,6 +509,8 @@ function createWildlife(world,surface){
         }
     }
     function flee(a,threat){
+        // Спугнули на огороде: недоела и долго не вернётся.
+        if(a.raidBite||a.intent==='raid'){a.raidBite=null;a.raidStart=null;a.fullUntil=clock+raidRules.full;if(threat===person0)notify(a,'chased');}
         a.intent='flee';a.lookAt=null;
         if(!head(a,Math.atan2(a.z-threat.z,a.x-threat.x),4.5+random(a)*3.5,1.8,'run'))rest(a,true);
     }
@@ -546,8 +601,9 @@ function createWildlife(world,surface){
         a.velocity=0;a.mood='idle';a.yieldTime=.35;
         return true;
     }
-    let last=null,personSpeed=0;
+    let last=null,personSpeed=0,person0=null;
     function update(dt,person){
+        clock+=dt;person0=person;
         refreshHabitats(person);
         if(last&&dt>0)personSpeed+=(Math.hypot(person.x-last.x,person.z-last.z)/dt-personSpeed)*Math.min(1,dt*4);
         last={x:person.x,z:person.z};
@@ -637,7 +693,7 @@ function createWildlife(world,surface){
                 const watch=a.mood==='idle'&&!a.offering&&!a.alert;
                 gaze=watch?clamp(delta,-.23,.23):0;
                 a.yaw+=clamp(delta-gaze,-s.turn*.6*dt,s.turn*.6*dt);
-                if(a.mood==='browse'&&a.intent!=='graze'&&a.intent!=='feeder')a.mood='idle';
+                if(a.mood==='browse'&&a.intent!=='graze'&&a.intent!=='feeder'&&a.intent!=='raid')a.mood='idle';
             }
             // 14.12.2026: разворот на месте — зверь переступает ногами, а не крутится как на подставке.
             support(a,dt);
@@ -689,7 +745,8 @@ function createWildlife(world,surface){
         return {graze:'щиплет траву',rest:'отдыхает',herd:'идёт к своим',wander:'гуляет',leave:'уходит в лес',curious:'разглядывает тебя',
             hunt:'выслеживает добычу',home:'возвращается к себе',follow:'идёт за тобой',flee:'убегает',
             visit:'идёт туда, где кормили',feeder:a.mood==='browse'?'ест из кормушки':'идёт к кормушке',
-            beg:a.begSince?'просит угощение':'идёт к тебе за угощением'}[a.intent]||'';
+            beg:a.begSince?'просит угощение':'идёт к тебе за угощением',
+            raid:a.raidBite?'ест с огорода':'идёт к огороду'}[a.intent]||'';
     }
     function needs(a){
         const list=[];
@@ -782,7 +839,7 @@ function createWildlife(world,surface){
     }
     function rename(a,name){a.name=String(name||'').replace(/[<>&"]/g,'').trim().slice(0,24);save();}
     return {animals,update,setObstacles(o){obstacles=o;},save,
-        setFeeders(fn){feeders=fn;},setPantry(fn){pantry=fn;},onNotice(fn){notify=fn;},
+        setFeeders(fn){feeders=fn;},setGarden(g){garden=g;},setPantry(fn){pantry=fn;},onNotice(fn){notify=fn;},
         title,feeling,doing,needs,feed,pet,tame,stay,release,rename,command,trickName,memories,
         commands:animalCommands};
 }

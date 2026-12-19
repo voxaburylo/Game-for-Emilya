@@ -363,6 +363,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         p.set(c.x+(side.x-c.x)*t,floor(c.x,c.z),c.z+(side.z-c.z)*t);
         resident.visible=t>.76;resident.rotation.y=c.rot+sign*Math.PI/2;
         r.beam.visible=lights;
+        c.lightsOn=lights;c.blink=-Math.sign(turn);   // для других игроков (net-cars.js)
         for(const {side,end,bulb} of r.lamps){
             const blink=turn===-side&&time%.8<.4;
             bulb.visible=blink||lights||end<0&&c.brake;
@@ -409,6 +410,8 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         }
     }
     return {update,view:follow,get sound(){if(!car)return null;return {v:car.v,model:car.model,cab:inside,hit:bang,hitId:bangId,drift:car.drift||0,mud:car.mud||0,slip:car.slip||0};},get active(){return !!car;},get car(){return car;},swap,
+        // Своя машина для сети (net.js → net-cars.js): пока сидим в ней.
+        get net(){return car&&phase===1&&!exit&&typeof netCarState==='function'?netCarState(car,owned(car)):null;},
         // Ящик машины для обломков забора и игрушек (debris.js, toys.js), как tractor.box.
         get box(){
             if(!car)return null;

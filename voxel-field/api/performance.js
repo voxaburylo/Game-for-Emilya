@@ -14,8 +14,9 @@ module.exports=function performanceReport(req,res){
     if(req.headers['content-type']!=='application/json'||Number(req.headers['content-length'])>2048)return res.status(400).end();
     const s=req.body;
     const v44=s&&s.v===44;
+    const bootOk=b=>Array.isArray(b)&&(b.length===0||b.length===7&&b.every(number));
     const fields=s&&s.v===43?base.concat(extra):v44?base.concat(extra,extra44):base;
-    if(!s||Object.keys(s).length!==fields.length+(v44?3:2)||
+    if(!s||Object.keys(s).length!==fields.length+(v44?4:2)||v44&&!bootOk(s.boot)||
         v44&&!(Array.isArray(s.hitches)&&s.hitches.length<=24&&s.hitches.every(hitch))||!fields.every(k=>number(s[k]))||
         ![42,43,44].includes(s.v)||s.mode>7||s.event>4||s.script>13||s.touch>1||![0,2,4,8,16].includes(s.cores)||
         !(s.mode>=5?s.quality==='fixed':['eco','auto','high','ultra'].includes(s.quality))||!Array.isArray(s.ms)||s.ms.length!==10||

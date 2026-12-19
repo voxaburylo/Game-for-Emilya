@@ -117,6 +117,33 @@ test('в траншее — ставится наверх, а не по дну �
     const m=await make(trench);m.run(10,1);
     assert.ok(trench(m.car.x,m.car.z)>-.2,'x '+m.car.x.toFixed(1)+' z '+m.car.z.toFixed(1));
 });
+// Тюнинг с плюсами и минусами (garage.js → c.tune → tuneOf).
+async function tuned(tune,model='suv'){
+    const P=createCarPhysics(await cannon,{ground:()=>0,collision:{gather:()=>[]},soft:()=>0});
+    const wheels=[[.8,1.4,true],[-.8,1.4,true],[.8,-1.35,false],[-.8,-1.35,false]]
+        .map(([x,z,front])=>({pivot:{position:{x,y:.36,z}},hub:.36,radius:.36,front}));
+    const car={model,x:0,z:0,rot:model==='suv'?Math.PI:0,hw:.9,hd:2.2,v:0,steer:0,slip:0,tune};
+    P.attach(car,wheels);
+    let roll=0;
+    const run=(sec,gas,turn=0)=>{for(let t=0;t<sec;t+=1/30){P.step(1/30,gas,turn);const q=P.pose().q;
+        // крен: насколько «верх» машины отклонился вбок
+        const up={x:2*(q.x*q.y-q.w*q.z),y:1-2*(q.x*q.x+q.z*q.z),z:2*(q.y*q.z+q.w*q.x)};roll=Math.max(roll,Math.acos(Math.min(1,up.y)));}};
+    run(.5,0);
+    return {car,run,get roll(){return roll;}};
+}
+test('тюнинг: тяжёлый обвес — разгон хуже, грязевые шины — медленнее на асфальте',async()=>{
+    const base=await tuned({});base.run(3,1);
+    const heavy=await tuned({bull:true,winch:true,rear:true,sliders:true,rack:true});heavy.run(3,1);
+    assert.ok(heavy.car.v<base.car.v-.05,`обвес ${heavy.car.v.toFixed(2)} против ${base.car.v.toFixed(2)}`);
+    const road=await tuned({});road.run(14,1);
+    const mud=await tuned({tyre:2});mud.run(14,1);
+    assert.ok(mud.car.v<road.car.v-.3,`грязевые ${mud.car.v.toFixed(2)} против ${road.car.v.toFixed(2)}`);
+});
+test('тюнинг: лифт и большие колёса кренятся в повороте сильнее, низкая подвеска — меньше',async()=>{
+    const go=async tune=>{const m=await tuned(tune);m.run(4,1);m.run(2.5,.6,1);return m.roll;};
+    const low=await go({lift:-1}),mid=await go({}),high=await go({lift:1,tyre:2});
+    assert.ok(high>mid&&mid>low,`крен: низко ${low.toFixed(3)}, обычно ${mid.toFixed(3)}, лифт ${high.toFixed(3)}`);
+});
 test('в горку 30° хэтчбек заезжает, внедорожник — уверенно',async()=>{
     const m=await make(ramp(.58));m.run(10,1);
     assert.ok(m.car.z>25,'хэтчбек z '+m.car.z.toFixed(1));

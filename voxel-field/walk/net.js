@@ -8,17 +8,24 @@
 //    copy kept in the room's row; whoever changes it saves the row and tells the others,
 //    who load it. Each owner is in charge of their own plots: a save takes their own
 //    plots from the device and everyone else's from the row (mergeHouseByOwner).
-// Coins, crops, the bag and tools stay each player's own.
+// Coins, the harvest in the bag and tools stay each player's own. Garden beds are shown
+// to everyone: each owner sends their own beds, the others only look (earth.setRemoteBeds).
 const NET_URL='https://wvbqkedzsijveyhuldqp.supabase.co';
 const NET_KEY='sb_publishable_6G_lLbkUOuX2kiDDNb3mtg_4_0bcFxn';
 
 // Общий дом комнаты собирается по хозяевам участков: своё (owner(o)==='mine') берётся
 // с устройства, чужое — из базы, ничьё (вне участков) — из базы плюс новое с устройства.
-const houseEntryKey={landscape:b=>b.x+','+b.z,walls:w=>w.x+','+w.z+','+w.axis,furniture:i=>[i?.id,i?.x,i?.z,i?.rot].join('|'),orchard:t=>t.x+','+t.z};
+const houseEntryKey={beds:b=>b.x+','+b.z,landscape:b=>b.x+','+b.z,walls:w=>w.x+','+w.z+','+w.axis,furniture:i=>[i?.id,i?.x,i?.z,i?.rot].join('|'),orchard:t=>t.x+','+t.z};
 function mergeHouseByOwner(server,local,owner){
     const out={};
-    for(const part of ['landscape','walls','furniture','orchard']){
+    for(const part of ['landscape','walls','furniture','orchard','beds']){
         const key=houseEntryKey[part],map=new Map();
+        if(part==='beds'){
+            // Грядки только на участках: свои с устройства, чужие из базы, ничьих не бывает.
+            for(const o of server?.beds||[])if(o&&owner(o)==='other')map.set(key(o),o);
+            for(const o of local?.beds||[])if(o&&owner(o)==='mine')map.set(key(o),o);
+            out.beds=[...map.values()];continue;
+        }
         for(const o of server?.[part]||[])if(o&&owner(o)!=='mine')map.set(key(o),o);
         for(const o of local?.[part]||[]){
             if(!o)continue;
@@ -30,7 +37,7 @@ function mergeHouseByOwner(server,local,owner){
     return out;
 }
 
-function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,names,look,ride}){
+function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,names,look,ride,car}){
     const params=new URLSearchParams(location.search);
     if(params.get('online')==='0'||typeof supabase==='undefined')return {update(){},people:[],friendIds:new Set()};
     const room=(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
@@ -56,6 +63,8 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
 
     // ---------- other players ----------
     const others=new Map();
+    // Чужие машины с тюнингом (net-cars.js): без физики, плавно по снимкам.
+    const netCars=typeof createNetCars==='function'?createNetCars(THREE,scene,{}):null;
     function nameTag(text){
         const c=document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d');
         g.font='600 30px system-ui';const w=Math.min(250,g.measureText(text).width+28);
@@ -119,6 +128,10 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         }
         if(o.tag&&o.name!==msg.name){releaseTag(o);o.tag=nameTag(msg.name);scene.add(o.tag);}
         o.canTalk=msg.social===1;
+        // В машине: житель спрятан, рисуем его машину; вышел — машину убираем.
+        const inCar=!!(netCars&&msg.car&&netCars.receive(msg.id,msg.car,msg.tune,msg.t));
+        if(o.inCar&&!inCar)netCars?.drop(msg.id);
+        o.inCar=inCar;
         o.uid=typeof msg.uid==='string'&&/^[0-9a-f-]{36}$/.test(msg.uid)?msg.uid:null;
         const now=performance.now(),interval=(now-o.seen)/1000,anim=msg.anim||'idle';
         // Высота из пакета относится к концу отрезка. Пол берём под каждым
@@ -145,7 +158,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     }
     function drop(pid){
         const o=others.get(pid);if(!o)return;
-        releaseRide(o);releaseTag(o);
+        releaseRide(o);releaseTag(o);netCars?.drop(pid);
         if(o.actor)scene.remove(o.actor.body);
         others.delete(pid);paintBadge();
     }
@@ -155,7 +168,23 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     const readList=key=>{try{const v=JSON.parse(localStorage.getItem(key)||'[]');return Array.isArray(v)?v:[];}catch{return [];}};
     function snapshot(){
         let items=[];try{items=JSON.parse(localStorage.getItem(furnitureKey)||'[]');}catch{}
-        return JSON.stringify({landscape:[...earth.landscape.values()],walls:[...earth.walls.values()],furniture:items,orchard:readList(orchardKey)});
+        return JSON.stringify({landscape:[...earth.landscape.values()],walls:[...earth.walls.values()],furniture:items,orchard:readList(orchardKey),beds:ownBeds()});
+    }
+    // Свои грядки для гостей: только то, что видно. Часы роста (lag) и здоровье округлены,
+    // чтобы огород не отправлялся заново каждые несколько секунд.
+    function ownBeds(){
+        if(!H()?.lots||!earth.beds)return [];
+        const out=[];
+        for(const b of earth.beds.values()){
+            if(b.remote||where(b)!=='mine')continue;
+            const o={x:b.x,z:b.z};
+            if(b.crop){o.crop=b.crop;o.planted=b.planted;o.covered=b.covered;if(b.watered)o.watered=b.watered;}
+            if(b.lag)o.lag=Math.round(b.lag/60000)*60000;
+            if(b.health!==undefined)o.health=Math.round(b.health*10)/10;
+            for(const k of ['weeds','bugs','fed','hard','dead'])if(b[k])o[k]=b[k];
+            out.push(o);
+        }
+        return out;
     }
     let synced=null,applying=false,saving=null;
     async function apply(data){
@@ -165,6 +194,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             earth.walls.clear();for(const w of data.walls||[])if(w&&['x','z'].includes(w.axis))earth.walls.set(wallKey(w.x,w.z,w.axis),w);
             localStorage.setItem(furnitureKey,JSON.stringify(data.furniture||[]));
             localStorage.setItem(orchardKey,JSON.stringify(Array.isArray(data.orchard)?data.orchard:[]));globalThis.orchard?.reload();
+            earth.setRemoteBeds?.(H()?.lots?(Array.isArray(data.beds)?data.beds:[]).filter(b=>where(b)==='other'):[]);
             earth.touch();await furniture.reload();cottage.refreshWalls();
         }finally{applying=false;synced=snapshot();}
     }
@@ -185,7 +215,9 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         for(const i of local)if(!items.has(itemKey(i))){items.set(itemKey(i),i);added++;}
         const trees=new Map();for(const t of server.orchard||[])if(Number.isFinite(t?.x)&&Number.isFinite(t?.z))trees.set(t.x+','+t.z,t);
         for(const t of readList(orchardKey))if(Number.isFinite(t?.x)&&!trees.has(t.x+','+t.z)){trees.set(t.x+','+t.z,t);added++;}
-        return {data:{landscape:[...land.values()],walls:[...walls.values()],furniture:[...items.values()],orchard:[...trees.values()]},added};
+        const beds=new Map();for(const b of server.beds||[])if(Number.isInteger(b?.x)&&Number.isInteger(b?.z))beds.set(b.x+','+b.z,b);
+        for(const b of ownBeds())if(JSON.stringify(beds.get(b.x+','+b.z))!==JSON.stringify(b)){beds.set(b.x+','+b.z,b);added++;}
+        return {data:{landscape:[...land.values()],walls:[...walls.values()],furniture:[...items.values()],orchard:[...trees.values()],beds:[...beds.values()]},added};
     }
     async function pull(){
         const {data,error}=await client.from('world_state').select('data').eq('id',room).maybeSingle();
@@ -228,7 +260,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     }
     const byOwner=(server,local)=>mergeHouseByOwner(server,local,where);
     const entryKey=houseEntryKey;
-    const mineOnly=d=>JSON.stringify(['landscape','walls','furniture','orchard'].map(p=>(d?.[p]||[]).filter(o=>where(o)==='mine').map(entryKey[p]).sort()));
+    const mineOnly=d=>JSON.stringify(['landscape','walls','furniture','orchard','beds'].map(p=>(d?.[p]||[]).filter(o=>where(o)==='mine').map(entryKey[p]).sort()));
     async function push(again=0){
         const local=JSON.parse(snapshot());
         let data=local;
@@ -269,25 +301,45 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         }else if(status==='CHANNEL_ERROR'||status==='TIMED_OUT'||status==='CLOSED'){online=false;paintBadge();}
     });
 
+    // ---------- живые гонки (race-net.js): свой канал race:<комната>-<трасса> ----------
+    const nick=()=>safeName((typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names?.[self().model]);
+    const race=typeof createRaceNet==='function'?createRaceNet({client,room,id,name:nick,car:()=>car?.()||null,
+        feedCar(pid,data,tune,time){
+            const o=others.get(pid);
+            if(!o||!netCars?.receive(pid,data,tune,time))return;
+            o.inCar=true;
+        }}):null;
+    globalThis.RaceNet=race;
+
     // ---------- friends and voice (friends.js) ----------
     const friendsApi=typeof createFriends==='function'?createFriends({client,me,
         people:()=>[...others.values()].map(o=>({uid:o.uid,name:o.name}))}):null;
 
     // ---------- every frame ----------
-    let lastSend=0,lastSent='',lastLook=0;
+    let lastSend=0,lastSent='',lastLook=0,lastTune='',lastTuneAt=0;
     function update(dt){
         const now=performance.now();
-        if(online&&now-lastSend>120){
+        race?.update();
+        // В гонке машину видно по каналу гонки 5 раз/с, а в общий канал — раз в секунду (лимит Supabase).
+        if(online&&now-lastSend>(race?.racing?1000:120)){
             const s=self();
             const msg={id,social:1,x:+s.x.toFixed(2),y:+s.y.toFixed(2),z:+s.z.toFixed(2),yaw:+s.yaw.toFixed(2),anim:s.anim,rate:Math.round(s.rate),model:s.model,uid:me||undefined,name:(typeof ResidentChoice!=='undefined'&&ResidentChoice.nick)||names[s.model]||'Гость',fam:(typeof Family!=='undefined'&&Family.surname)||undefined};
             const transport=packRide(ride?.snapshot?.());
             if(transport)msg.ride=transport;
-            const key=msg.x+','+msg.z+','+msg.yaw+','+msg.anim+','+(transport||'');
+            // Своя машина (street-cars.js): место, наклон, руль, фары; тюнинг — раз в 3 с или сразу после смены.
+            const drive=car?.()||null,wheels=drive&&typeof packNetCar==='function'?packNetCar(drive):null;
+            if(wheels){
+                msg.car=wheels;msg.t=Date.now();
+                const tune=JSON.stringify(drive.tune||{});
+                if(tune!==lastTune||now-lastTuneAt>3000){msg.tune=drive.tune||{};lastTune=tune;lastTuneAt=now;}
+            }else lastTune='';
+            const key=msg.x+','+msg.z+','+msg.yaw+','+msg.anim+','+(transport||'')+','+(wheels||'');
             if(key!==lastSent||now-lastSend>1500){
                 // Своя внешность уходит с каждым редким сообщением, чтобы её увидели и те, кто зашёл позже.
                 if(now-lastLook>3000){msg.look=(look&&look())||null;lastLook=now;}
                 channel.send({type:'broadcast',event:'pos',payload:msg});lastSent=key;lastSend=now;}
         }
+        netCars?.update(dt);
         const blend=1-Math.exp(-dt*10),viewer=others.size&&self();
         for(const [pid,o] of others){
             if(now-o.seen>8000){drop(pid);continue;}
@@ -300,6 +352,13 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             o.x+=(o.tx-o.x)*k;o.z+=(o.tz-o.z)*k;
             let d=o.tyaw-o.yaw;d=Math.atan2(Math.sin(d),Math.cos(d));o.yaw+=d*k;
             if(!o.actor)continue;
+            if(o.inCar){
+                o.actor.body.visible=false;o.carHidden=true;
+                const m=netCars.car(pid)?.mesh;
+                if(o.tag&&m)o.tag.position.set(m.position.x,m.position.y+2.4,m.position.z);
+                continue;
+            }
+            if(o.carHidden){o.actor.body.visible=true;o.carHidden=false;}
             const ground=o.grounded||!Number.isFinite(o.ty)?floor(o.x,o.z):null;
             // Разные постройки у игроков не должны переносить гостя на чужой этаж.
             const onFloor=o.grounded&&(!Number.isFinite(o.ty)||
@@ -364,6 +423,6 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     function sendSocial(to,msg){
         if(online&&others.get(to)?.canTalk)channel.send({type:'broadcast',event:'social',payload:{...msg,to,from:id}});
     }
-    return {update,socialTargets,sendSocial,onSocial(fn){onTalk=fn;},get online(){return online;},get players(){return others.size+1;},
+    return {update,useCar(fn){car=fn;},socialTargets,sendSocial,onSocial(fn){onTalk=fn;},get online(){return online;},get players(){return others.size+1;},
         get people(){return people();},get friendIds(){return friendsApi?.friendIds||new Set();}};
 }

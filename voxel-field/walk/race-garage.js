@@ -11,12 +11,12 @@
 (function(){
 const bal=()=>globalThis.GameBalance?.race||{slick:80,drift_tyres:90,light:[0,60,120],num:15};
 const nums=[1,2,3,4,5,6,7,8,9];   // цифры, которые малыш узнаёт
-const kits=['bull','rack','snork','winch'];
+const kits=['bull','rack','snork','winch','rear','sliders','flares'];
 // Наборы. kit: 1 — поставить, 0 — снять (лишний вес на кольце и в дрифте).
 const sets={
     mud:{tyre:2,race:0,lift:1,drive:2,light:0,wing:0,kit:{snork:1}},
-    ring:{tyre:0,race:1,lift:-1,light:2,wing:1,kit:{bull:0,rack:0,snork:0,winch:0}},
-    drift:{tyre:0,race:2,lift:-1,light:1,wing:0,kit:{bull:0,rack:0,snork:0,winch:0}},
+    ring:{tyre:0,race:1,lift:-1,light:2,wing:1,kit:{bull:0,rack:0,snork:0,winch:0,rear:0,sliders:0,flares:0}},
+    drift:{tyre:0,race:2,lift:-1,light:1,wing:0,kit:{bull:0,rack:0,snork:0,winch:0,rear:0,sliders:0}},
 };
 
 // ---------- картинки (дети не читают) ----------
