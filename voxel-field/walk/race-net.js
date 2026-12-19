@@ -17,7 +17,8 @@ const raceMax=4,raceHz=5,raceLeave=45;
 
 function racePlaces(list){
     // Финишировавшие — по времени (или по очкам в дрифте), остальные — по кругу, воротам, доле пути.
-    const score=r=>r.fin?(Number.isFinite(r.score)?1e9+r.score:2e9-r.ms):(r.lap||0)*1e4+(r.gate||0)*10+(r.frac||0);
+    // В дрифте (есть score) и до финиша места — по очкам.
+    const score=r=>r.fin?(Number.isFinite(r.score)?1e9+r.score:2e9-r.ms):Number.isFinite(r.score)?r.score:(r.lap||0)*1e4+(r.gate||0)*10+(r.frac||0);
     return [...list].sort((a,b)=>score(b)-score(a)).map((r,i)=>({...r,place:i+1}));
 }
 
@@ -126,6 +127,7 @@ function createRaceNet({client,room,id,name,car,feedCar,now=()=>Date.now(),ui=tr
         if(Array.isArray(p.car))feedCar?.(p.id,p.car,p.tune,Number.isFinite(p.t)?p.t:undefined);
         const r=progress.get(p.id);
         if(r&&Array.isArray(p.p)&&p.p.length===3&&p.p.every(Number.isInteger)&&!r.fin){
+            if(Number.isInteger(p.s)&&p.s>=0&&p.s<=1e7)r.score=p.s;
             r.lap=Math.max(0,Math.min(99,p.p[0]));r.gate=Math.max(0,Math.min(999,p.p[1]));r.frac=Math.max(0,Math.min(1,p.p[2]/1000));r.seen=now();
         }
     }
@@ -163,6 +165,7 @@ function createRaceNet({client,room,id,name,car,feedCar,now=()=>Date.now(),ui=tr
             const s=car?.(),packed=s&&typeof packNetCar==='function'?packNetCar(s):null;
             const msg={id,t,p:[mine.lap|0,mine.gate|0,Math.round(Math.max(0,Math.min(1,mine.frac||0))*1000)]};
             if(packed)msg.car=packed;
+            if(Number.isFinite(mine.score))msg.s=Math.max(0,Math.min(1e7,mine.score));
             if(s?.tune&&t-lastTune>3000){msg.tune=s.tune;lastTune=t;}
             send('r',msg);lastSend=t;
         }
@@ -182,6 +185,7 @@ function createRaceNet({client,room,id,name,car,feedCar,now=()=>Date.now(),ui=tr
         progress(p){
             if(!p||state!=='racing')return;
             mine={lap:+p.lap||0,gate:+p.gate||0,frac:Math.max(0,Math.min(1,+p.frac||0))};
+            if(Number.isFinite(p.score))mine.score=Math.round(p.score);
             const me=progress.get(id);if(me&&!me.fin)Object.assign(me,mine);
         },
         finish(ms,{score}={}){
