@@ -5,7 +5,9 @@
 (()=>{
     const hint=document.getElementById('hint');if(!hint)return;
     const KEY='riverside.hints.seen',TIMES=2;
-    const lesson=/^(Джойстик|Коснись|Нажми|Протяни|Проведи|Начни мазок|Свайп|Шаг \d)/;
+    // Игра на украинском переводит подсказку на лету (ui/uk.js), поэтому
+    // обучающие подсказки узнаём и по-русски, и по-украински.
+    const lesson=/^(Джойстик|Коснись|Торкнися|Нажми|Натисни|Протяни|Протягни|Проведи|Начни мазок|Почни мазок|Свайп|Шаг \d|Крок \d)/;
     let seen={};
     try{
         const saved=JSON.parse(localStorage.getItem(KEY));
