@@ -395,7 +395,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,riverLevel:wate
     hud.innerHTML='<div class="rh-lights"><i></i><i></i><i></i><i></i></div><div class="rh-laps"></div><div class="rh-time"></div><div class="rh-best"></div><div class="rh-drift"><b></b><span></span></div><div class="rh-finish" hidden></div>';
     document.body.append(hud);
     const $=c=>hud.querySelector('.rh-'+c);
-    let race=null,ghost=null,hold=false,net=null,idle=0,finishTimer=0;
+    let race=null,ghost=null,hold=false,idle=0,finishTimer=0,onPad=null;
     const fmt=ms=>{const s=ms/1000,m=Math.floor(s/60);return (m?m+':'+String(Math.floor(s%60)).padStart(2,'0'):Math.floor(s))+'.'+Math.floor(s*10%10);};
     let audio=null;
     function beep(f,len){
@@ -415,7 +415,6 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,riverLevel:wate
         hold=true;hud.hidden=false;$('finish').hidden=true;
         hud.className=t.id==='drift'?'drift':'';
         $('best').textContent=t.id==='drift'?(saved.drift?'🏆 '+saved.drift:''):(saved[t.id]?.time?'👻 '+fmt(saved[t.id].time):'');
-        globalThis.RaceNet?.track?.({id:t.id,start:t.start,grid:t.grid,laps:t.laps});
     }
     function stop(){
         race=null;hold=false;hud.hidden=true;lights(0);
@@ -478,8 +477,15 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,riverLevel:wate
                 const s=t.start,dx=p.x-s.x,dz=p.z-s.z,u=dx*Math.cos(s.yaw)-dz*Math.sin(s.yaw),v=dx*Math.sin(s.yaw)+dz*Math.cos(s.yaw);
                 const on=Math.abs(u)<2.4&&Math.abs(v)<3.6;
                 pad.material.opacity=on?.45:.25;
-                if(on&&Math.abs(car.v)<.6){if((idle+=dt)>.8){idle=0;begin(t,car);}return;}
+                if(!on)continue;
+                // Сообщаем сети, что стоим на старте (лобби живой гонки, race-net.js).
+                if(onPad!==t){onPad=t;globalThis.RaceNet?.track?.({id:t.id,start:t.start,grid:t.grid,laps:t.laps});}
+                // Один на старте — свой заезд; если рядом другие игроки, ждём общий отсчёт.
+                const others=(globalThis.RaceNet?.lobby?.length||0)>1;
+                if(!others&&Math.abs(car.v)<.6){if((idle+=dt)>.8){idle=0;begin(t,car);}return;}
+                return;
             }
+            if(onPad){onPad=null;}
             idle=0;return;
         }
         if(race.phase==='done')return;
@@ -542,7 +548,8 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,riverLevel:wate
         race.prev={...p};
     }
     // Живая гонка по сети (race-net.js): общий отсчёт и места.
-    addEventListener('riverside:race-countdown',e=>{const car=autos.car;if(!car||!race)return;const g=e.detail?.grid;if(g&&Number.isFinite(g.x))autos.place?.(g.x,g.z,g.yaw??race.t.start.yaw);race.goAt=performance.now()+((e.detail?.at||Date.now())-Date.now());race.phase='count';hold=true;});
+    addEventListener('riverside:race-countdown',e=>{const car=autos.car,d=e.detail||{};if(!car)return;if(!race){if(!onPad)return;begin(onPad,car);}
+        const g=Array.isArray(d.grid)?d.grid[d.slot]:d.grid;if(g&&Number.isFinite(g.x))autos.place?.(g.x,g.z,g.yaw??race.t.start.yaw);race.goAt=performance.now()+((e.detail?.at||Date.now())-Date.now());race.phase='count';hold=true;});
     addEventListener('riverside:race-go',()=>{if(race?.phase==='count')race.goAt=performance.now();});
     addEventListener('riverside:race-end',e=>{const places=e.detail?.places;if(!places||!race)return;
         const me=places.findIndex(o=>o?.me);if(me>=0){$('finish').innerHTML='🏆 '+(me+1)+' '+$('finish').innerHTML;$('finish').hidden=false;finishTimer=6;}});
