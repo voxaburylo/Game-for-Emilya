@@ -119,6 +119,11 @@ globalThis.WalkSigns=(()=>{
             g.restore();
         },
         tractor(g,ink){ symbol(g,'tractor',0,0,100); },
+        board(g){   // the notice board: a wooden board with three notes
+            g.fillStyle='#7a4a26';g.fillRect(6,10,88,62);g.fillRect(18,70,8,26);g.fillRect(74,70,8,26);
+            g.fillStyle='#e9d3a6';g.fillRect(13,17,74,48);
+            for(const [x,y,c] of [[18,22,'#ffffff'],[42,26,'#fff3a8'],[64,21,'#cfe8ff']]){g.fillStyle=c;g.fillRect(x,y,18,22);g.fillStyle='#d9534f';g.fillRect(x+7,y-2,4,4);}
+        },
     };
     // Which picture a town building shows: its style, and for shops by their name.
     function pictureFor(style,name=''){

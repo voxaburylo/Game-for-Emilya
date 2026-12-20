@@ -2521,8 +2521,16 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
             if(out>-.2&&out<3.2&&side<2.2){doorNear=d;break;}
         }
         const label=doorNear?'🚪 Войти: '+doorNear.b.name:'📋 Доска объявлений';
-        if(act.textContent!==label)act.textContent=label;
         const show=!visit&&(near||!!doorNear);
+        if(globalThis.WorldPins&&show){
+            // E3: круглый значок у самой двери (с картинкой вывески) или у доски, а не кнопка вверху.
+            const board=!doorNear&&boards.find(o=>Math.hypot(p.x-o.x-Math.sin(o.r)*1.2,p.z-o.z-Math.cos(o.r)*1.2)<3.6);
+            const kind=doorNear&&globalThis.WalkSigns?.pictureFor?.(doorNear.b.s,doorNear.b.name);
+            const img=doorNear?(kind&&WorldPins.signPicture(kind,'#'+(doorNear.b.sign??0x2f6f4f).toString(16).padStart(6,'0'))):WorldPins.signPicture('board');
+            const at=doorNear?{x:doorNear.x+doorNear.ox*.4,y:ground(doorNear.x,doorNear.z)+1.7,z:doorNear.z+doorNear.oz*.4}:board?{x:board.x,y:ground(board.x,board.z)+2.4,z:board.z}:null;
+            WorldPins.set(act,{icon:img?'':'door',img:img||'',label,soft:true,at});
+        }else if(act.textContent!==label)act.textContent=label;
+
         if(act.hidden===show)act.hidden=!show;
     }
     // Picking for the developer mode: which item a ray hits (houses, fountains, small things).

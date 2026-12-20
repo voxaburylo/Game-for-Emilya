@@ -285,7 +285,10 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             if(near){
                 const [name,price]=streetSpecs[near.model];
                 const label=time<until?info:owned(near)?'Сесть · '+name:'Купить '+name+' · ₵ '+price;
-                if(offer.textContent!==label)offer.textContent=label;
+                // E3: руль у самой машины (как у трактора); купить — тележка с ценой. Сообщение — словами, как раньше.
+                if(globalThis.WorldPins&&!(time<until))WorldPins.set(offer,{icon:owned(near)?'wheel':'shop',label,badge:owned(near)?'':'₵ '+price,
+                    soft:!owned(near),at:{x:near.x,y:p.y+1.9,z:near.z}});
+                else{globalThis.WorldPins?.clear(offer);if(offer.textContent!==label)offer.textContent=label;}
             }
             return;
         }
