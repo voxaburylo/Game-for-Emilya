@@ -44,8 +44,11 @@ function worldMapData({plan,earth,sites=[],farm,orchard,furniture,shops,piers=[]
         }
         for(const b of plan.buildings){
             const o=b.item,{w,d}=plan.dims(o);
-            part('building',o,w,d,b.h,'#f4e4c8');
-            place('city:'+o.id,'building',o.name||b.name,o.x,o.z,b.h);
+            const address=plan.address?.(o);
+            const hue={help:'#f3a694',business:'#94b9ce',homes:'#eacb91',trade:'#90caaa',culture:'#c6accd'};
+            part('building',o,w,d,b.h,hue[address?.kind]||'#f4e4c8');
+            place('city:'+o.id,'building',address?.title||o.name||b.name,o.x,o.z,b.h);
+            if(address)places[places.length-1].address=address;
             places[places.length-1].footprint={w,d,r:o.r||0};
             parts[parts.length-1].placeId='city:'+o.id;
         }
