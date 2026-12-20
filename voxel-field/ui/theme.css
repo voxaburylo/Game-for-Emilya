@@ -252,3 +252,22 @@ html body #mood-bubble[hidden]{display:none!important}
 @media(max-height:560px){
     body:has(#build-camera:not([hidden])) #landscape-menu:not([hidden]){right:calc(var(--hud-right) + var(--hud-col) + 8px)!important;left:max(8px,env(safe-area-inset-left))!important;width:auto!important;max-width:none!important}
 }
+
+/* ---------- Переключатели «вкл / выкл» (задача F1, 20.12.2026) ----------
+   Один вид для всех: плитка с картинкой самой вещи, без слов «вкл / выкл».
+     включено  — зелёная рамка, светло-зелёный фон, в углу зелёный кружок с галочкой;
+     выключено — серая плитка, картинка серая и бледная, в углу серый кружок с чёрточкой.
+   Как сделать новый переключатель в меню ☰: <button class="kid-switch" data-art="…" aria-pressed="true">Слово</button>
+   и менять aria-pressed. Сейчас так сделаны «Звук» и «Автоповорот» в меню ☰ → Настройки. */
+html body #life-hud #life-menu>.kid-grid>.kid-switch[aria-pressed]{position:relative!important;transition:background .15s,border-color .15s}
+html body #life-hud #life-menu>.kid-grid>.kid-switch[aria-pressed=true]{background:#e3f3e7!important;border:2px solid var(--ui-primary)!important;color:var(--ui-primary-dark)!important}
+html body #life-hud #life-menu>.kid-grid>.kid-switch[aria-pressed=false]{background:#ebeae5!important;border:2px solid #c6c5bd!important;color:#6f746e!important}
+html body #life-hud #life-menu>.kid-grid>.kid-switch[aria-pressed=false]::before{filter:grayscale(1)!important;opacity:.5}
+html body #life-hud #life-menu>.kid-grid>.kid-switch[aria-pressed]::after{content:""!important;position:absolute;top:5px;right:5px;width:24px;height:24px;border-radius:50%;
+    box-shadow:0 0 0 2px #fff,0 1px 3px #0003;background:var(--ui-primary) no-repeat center/15px
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='m3 8.5 3.2 3L13 4.5' fill='none' stroke='%23fff' stroke-width='2.6' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E")}
+html body #life-hud #life-menu>.kid-grid>.kid-switch[aria-pressed=false]::after{background-color:#9a9d96;
+    background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M4 8h8' stroke='%23fff' stroke-width='2.6' stroke-linecap='round'/%3E%3C/svg%3E")}
+html body #life-hud #life-menu>.kid-grid>.kid-switch[aria-pressed]:focus-visible{outline:3px solid #f2b632;outline-offset:2px}
+/* старая строка с ползунком прячется: её флажок нажимает плитка «Автоповорот» */
+html body #life-menu .camera-settings .kid-switch-source{display:none!important}

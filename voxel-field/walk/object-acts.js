@@ -292,7 +292,7 @@ function poseResidentProp(actor,o,kind,weight,pour=0){
 const bathingOutfit=(()=>{
     const kits=new WeakMap();
     function make(actor){
-        const {body,joints,model}=actor,child=model==='elina',v=(...a)=>new THREE.Vector3(...a);
+        const {body,joints,model}=actor,child=model==='elina'||model==='girl',v=(...a)=>new THREE.Vector3(...a);
         const meshes=[];
         body.traverse(o=>{if(o.isSkinnedMesh&&o.skeleton.bones.includes(joints.hips))meshes.push(o);});
         const source=meshes[0];
@@ -447,7 +447,7 @@ const bathingOutfit=(()=>{
     };
 })();
 
-function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident,camera,walkTo,currentTarget,message,react,hero,garden,inTransit=()=>false,blocked=()=>false,occupant=()=>""}){
+function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident,camera,walkTo,currentTarget,message,react,hero,garden,apartmentItems=()=>null,inTransit=()=>false,blocked=()=>false,occupant=()=>""}){
     const groupOf=id=>Object.keys(objectActGroups).find(g=>objectActGroups[g].includes(id));
     const seatGroups=['sofa','daybed','armchair','pouf','chair'];
     let menu=null,menuItem=null,plan=null,act=null,tvOn=new Set(),lastPlay=null;
@@ -458,7 +458,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     const widthOf=item=>{const t=Math.abs(Math.sin(item.rot||0))>.5;return t?item.size.z:item.size.x;};
     // Model is wrapped centred, so in its own frame size.x is width and size.z is depth.
     const localDepth=item=>item.size?.z||.8,localWidth=item=>item.size?.x||.8;
-    const items=()=>(furniture.items||[]).filter(o=>o.obj?.visible);
+    const items=()=>(apartmentItems()||furniture.items||[]).filter(o=>o.obj?.visible&&(!o.present||o.present()));
     const dist=(a,b)=>Math.hypot(a.x-b.x,a.z-b.z);
 
     // Перед переходом от маршрута к позе проверяем все предметы,
@@ -467,7 +467,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     const available=o=>o.obj?.visible&&(o.present?o.present():furniture.items.includes(o));
     const sameFloor=(a,b)=>Math.abs((a.y??0)-(b.y??0))<1.8;
     function canReach(item){
-        const live=furniture.items.find(o=>o.id===item.id&&o.obj?.visible&&dist(o,item)<.01&&
+        const live=items().find(o=>o.id===item.id&&o.obj?.visible&&dist(o,item)<.01&&
             (item.y==null||Math.abs((o.y||0)-item.y)<.01));
         const p=resident.position;
         return !!live&&dist(p,live)<1.6&&sameFloor(p,live)&&clear(p,live,[live]);
@@ -577,7 +577,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     function foodToEat(){
         return earth.snack();
     }
-    const kitchenReady=item=>item.obj?.visible&&furniture.items.includes(item)&&globalThis.Appliances?.canCook?.(item)!==false;
+    const kitchenReady=item=>available(item)&&globalThis.Appliances?.canCook?.(item)!==false;
     function kitchen(item,x=innerWidth/2,y=innerHeight/2){
         if(!['stove','microwave'].includes(groupOf(item.id)))return;
         if(!kitchenReady(item)){message('Проверь прибор и почини его перед готовкой.');return;}

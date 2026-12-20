@@ -9,6 +9,7 @@
 .resident-choice img{width:100%;height:auto;aspect-ratio:4/5;object-fit:cover;display:block}
 .resident-choice span{padding:6px 9px;font-weight:600}
 .resident-choice button{display:block;width:100%;border:0;border-radius:10px;padding:12px;background:#245b48;color:#fff;font:600 16px system-ui;cursor:pointer}
+.resident-choice button[hidden]{display:none}
 @media(max-width:540px) and (orientation:portrait){.resident-choice fieldset{grid-template-columns:repeat(2,minmax(0,1fr))}.resident-choice img{max-height:23dvh;object-position:50% 32%}}
 @media(max-height:480px){.resident-choice{padding:12px 20px}.resident-choice img{max-height:40dvh;object-position:50% 28%}.resident-choice h1{font-size:21px;margin-bottom:8px}.resident-choice fieldset{margin-bottom:8px}}
 .face-editor{box-sizing:border-box;width:min(94vw,440px);max-height:94vh;max-height:94dvh;overflow:auto;margin:auto;padding:14px 18px 16px;border:2px solid #bd9f7d;border-radius:18px;background:#fff7e8;color:#493726;font:16px system-ui,sans-serif}

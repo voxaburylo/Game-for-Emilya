@@ -18,7 +18,7 @@ import threading, functools, sys, shutil, base64, json
 
 ROOT = Path('voxel-field')
 OUT = ROOT / 'walk' / 'icons'
-GROUPS = ['furniture', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'cars', 'machines', 'flowers', 'garden', 'rooms', 'sitework', 'interiors']
+GROUPS = ['furniture', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'roof-shapes', 'cars', 'machines', 'flowers', 'garden', 'rooms', 'sitework', 'interiors']
 
 args = sys.argv[1:]
 sheet_dir = None
@@ -71,6 +71,11 @@ async (group)=>{
       L.push({id,name:w.name,old:w.pattern?null:'walk/decor/thumb-'+id+'.jpg',make:async()=>S.wall(cover(id,'wall'),1/w.size)});
   if(group==='roofs')for(const [id,name] of Object.entries(walkRoofs.colors))
       L.push({id,name,old:null,make:async()=>S.roof(walkRoofs.swatch(id))});
+  if(group==='roof-shapes'){
+      // B7: домик с каждой формой крыши (и без крыши) — для окна крыши
+      const names={none:'Без крыши',hip:'Общая',gable:'Двускатная',flat:'Плоская'};
+      for(const id of ['none',...walkRoofs.styles])L.push({id,name:names[id]||id,old:null,make:async()=>walkRoofs.model(id)});
+  }
   if(group==='cars'){
       const seen=new Set();
       for(const c of g.city.cars){if(seen.has(c.model))continue;seen.add(c.model);

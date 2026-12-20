@@ -111,7 +111,7 @@ function tableOrder(earth,hero,index,valid){
 }
 
 function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,bladeSign,awningTexture,
-    ground,camera,walkTo,earth,hero,mobile,roofKit,windowPane,seeded,weathered}){
+    ground,camera,walkTo,earth,hero,mobile,windowPane,seeded,weathered}){
     const cache=new Map();
     const interiors=createCityInteriors(THREE,{details,tex,merger,shared});
     function load(name){
@@ -148,7 +148,6 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         merger().box(w,.55,d,0,-.32,0,0,2).mesh(mat.stone,obj);
         merger().box(w,.06,d,0,-.03,0,0,2.1).mesh(lambert({map:tex('decor/'+floor+'.jpg')}),obj).receiveShadow=true;
         merger().box(w+.26,.2,d+.26,0,h+.1,0,0,3).mesh(mat.roof,roof);
-        if(roofKit){const kit=details.batch();roofKit(kit,w,d,h+.2,o.id,false);kit.finish(roof);}
         const trim=merger(),frames=merger(),panes=merger(),sides=[];
         trim.box(w+.38,.18,d+.38,0,h-.08,0);
         for(const part of plan.walls){
@@ -387,8 +386,10 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             if(nearby!==wasNearby||here)displayRoom(nearby);
             const [u,v]=plan.local(p.x,p.z);
             if(nearby&&inside.visible&&staff){
-                const exam=here?clinic?.treatment:null;
-                staff.update(dt,u,v,exam?.progress??null,exam?.kind,clinic?.height);
+                if(plan.clinic){
+                    const exam=here?clinic?.treatment:null;
+                    staff.update(dt,u,v,exam?.progress??null,exam?.kind,clinic?.height);
+                }else staff.update(dt,u,v);
             }
             const open=!hidden&&(door.passer||Math.abs(u)<1.4&&Math.abs(v-Z)<2);
             door.open=Math.max(0,Math.min(1,door.open+(open?1:-1)*dt*4));
@@ -415,6 +416,12 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
                 if(plan.clinic&&!staff&&(here||(!sealed&&(insideFootprint||windowVisible)))){
                     staff=createClinicStaff(THREE,{inside,plan,shared,details});
                 }
+                // People in other venues (venue-crew.js and friends): VenueCrew[style].
+                const crewFor=!plan.clinic&&globalThis.VenueCrew?.[s];
+                if(crewFor&&!staff&&(here||(!sealed&&(insideFootprint||windowVisible)))){
+                    staff=crewFor(THREE,{inside,plan,item:o,shared,details,mobile,base,gltf,
+                        serve:()=>{if(active===door.room)serve.onclick();}});
+                }
             }
             front.visible=!here||cz<Z;
             for(const {nx,nz,side} of sides)side.visible=!here||cx*nx+cz*nz<(nx?X:Z);
@@ -431,6 +438,8 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
                 return {distance,door:door.room,valid:()=>rooms.includes(door.room)&&nearby&&!!obj.parent};
             }
             if(!inside.visible)return;
+            const crewHit=!plan.clinic&&staff?.pick?.(caster,limit);
+            if(crewHit)return crewHit;
             if(plan.clinic){
                 let hit=staff?.pick(caster,limit);
                 const localRay=caster.ray.clone().applyMatrix4(new THREE.Matrix4().copy(obj.matrixWorld).invert());

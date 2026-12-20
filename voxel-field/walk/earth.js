@@ -208,8 +208,8 @@ function forestEarth(world,{district=false,job=null}={}){
     family.logs=0;
     family.fishUsed=emptyFishStock();
     family.cooked=Object.fromEntries(Object.keys(kitchenRecipes).map(id=>[id,0]));
-    family.satiety={resident:45,mark:45,lina:45,ilya:45,elina:45};
-    family.mealTime={resident:0,mark:0,lina:0,ilya:0,elina:0};
+    family.satiety={resident:45,mark:45,lina:45,ilya:45,elina:45,girl:45};
+    family.mealTime={resident:0,mark:0,lina:0,ilya:0,elina:0,girl:0};
     // Короткая запись отдельно от большого сохранения участка. Время еды
     // меняется только при настоящем перекусе, за ним следят задания.
     const clocks=new Map(),clockKey=hero=>'riverside.walk.needs.v1.'+hero;
@@ -504,7 +504,9 @@ function forestEarth(world,{district=false,job=null}={}){
             }
             const state={family,projects:[...projects.values()],shift:job?.state,permits:[...permits],excavation:wild?.packDigs?.(),piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],walls:[...walls.values()],beds:[...beds.values()].filter(b=>!b.remote),grades:Array.from(graded,k=>[k,grades[k]]),scraped:[...scraped],bare:Array.from(graded,k=>disturb[k]>.004?[k,+Math.min(49,disturb[k]).toFixed(3)]:null).filter(Boolean),ruts:[...rutDepth],rutBorn:[...rutBorn].map(([k,b])=>[k,+b[0].toFixed(1),+b[1].toFixed(1)]),pits:[...pitRest].map(([k,v])=>{const b=pitBorn.get(k);return b?[k,v,+b[0].toFixed(1),+b[1].toFixed(1)]:[k,v];}),wildRuts:wild?.pack(),loose:Array.from(graded,k=>loose[k]>0?[k,loose[k]]:null).filter(Boolean),bulk:[...bulk].filter(([k])=>loose[k]>0),settling:[...active],cells:Array.from(changed,k=>[k,delta[k]]),grid:[left,top,cols],pending};
             const tyres=tyreHistory?.pack();
-            let next=JSON.stringify(tyres?.length?{...state,tyres}:state);
+            // Деталь на примерке в гараже (garage.js) не сохраняется: на время записи машина как до примерки.
+            const back=globalThis.carGarage?.hideTrial?.();
+            let next;try{next=JSON.stringify(tyres?.length?{...state,tyres}:state);}finally{back?.();}
             try{localStorage.setItem(storage,next);}
             catch(err){
                 // Detailed tread is expendable if this browser is out of space.

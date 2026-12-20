@@ -277,13 +277,16 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         jobs.push(put('WoodenTable_01',-2.7,-2.45,0),put('SchoolChair_01',-2.7,-3.15,0),put('standing_chalkboard_01',3.35,-2.6,-.5),
             put('wooden_bookshelf_worn',-W/2+.35,1.6,Math.PI/2),put('wall_clock',0,-D/2+.06,0).then(c=>{if(c)c.position.y=2.95;}),
             ...[-2.1,2.1].map(x=>put('modern_ceiling_lamp_01',x,-1.2).then(c=>{if(c){const h=new THREE.Box3().setFromObject(c).getSize(new THREE.Vector3()).y;c.position.y=H-h;}})));
-        teacher().then(a=>{if(!a||!view?.alive)return;a.body.position.set(-1.3,0,-2.75);a.body.rotation.y=Math.PI+.35;scene.add(a.body);view.actor=a;});
+        // Одноклассники за партами (venue-crew.js): тянут руку, радуются, машут в ответ.
+        if(globalThis.VenueCrew?.classroom)view.crew=VenueCrew.classroom(THREE,{scene,mobile});
+        teacher().then(a=>{if(!a||!view?.alive)return;a.body.position.set(-1.3,0,-2.75);a.body.rotation.y=Math.PI+.35;scene.add(a.body);view.actor=a;view.crew?.attachTeacher(a);});
         Promise.all(jobs).catch(()=>{});
         return view;
     }
     function closeView(){
         if(!view)return;view.alive=false;
         if(view.actor)view.scene.remove(view.actor.body);
+        view.crew?.dispose();
         view.scene.traverse(o=>{if(o.isMesh&&!o.isSkinnedMesh&&o.geometry&&!o.userData.keep){/* models are shared clones: geometry kept in cache */}});
         view.renderer.dispose();view.renderer.forceContextLoss?.();view=null;
     }
@@ -298,7 +301,8 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
         const fov=portrait?74:mobile?62:55;if(view.camera.fov!==fov){view.camera.fov=fov;view.camera.updateProjectionMatrix();}
         view.camera.position.set(Math.sin(sway)*1.2,portrait?1.6:1.6,portrait?3.5:3.3);
         view.camera.lookAt(Math.sin(sway)*.4-0.2,portrait?1.05:1.35,-3.6);
-        if(view.actor)view.actor.play('idle',24,dt);
+        if(view.crew)view.crew.update(dt,!!quiz&&!quiz.locked);
+        else if(view.actor)view.actor.play('idle',24,dt);
         view.renderer.render(view.scene,view.camera);
     }
 
@@ -348,6 +352,12 @@ body:has(#landscape-menu:not([hidden])) #school-diary,body:has(#build-bar:not([h
         const f=onLeave;onLeave=null;f?.();
     }
     dlg.querySelector('[data-exit]').onclick=close;
+    // Нажатие на ученика или учителя в классе: помашут и покажут картинку.
+    canvas.addEventListener('pointerup',e=>{
+        if(!view?.crew)return;
+        const r=canvas.getBoundingClientRect();
+        view.crew.tap({x:(e.clientX-r.left)/r.width*2-1,y:1-(e.clientY-r.top)/r.height*2},view.camera);
+    });
     dlg.addEventListener('cancel',e=>{e.preventDefault();close();});
 
     // ---------- children (family.js) ----------
@@ -504,6 +514,7 @@ body:has(#landscape-menu:not([hidden])) #school-diary,body:has(#build-bar:not([h
     function next(ok){
         quiz.res[quiz.i]=ok;if(ok)quiz.right++;
         if(view?.actor)view.actor.react?.(ok?'happy':'sad');
+        view?.crew?.cheer(ok);
         setTimeout(()=>{if(!quiz)return;quiz.i++;quiz.locked=false;if(quiz.i<quiz.qs.length)showQ();else finishQuiz();},ok?650:1300);
     }
     function finishQuiz(){
@@ -525,6 +536,7 @@ body:has(#landscape-menu:not([hidden])) #school-diary,body:has(#build-bar:not([h
             }else text=`Пока не получилось (правильно ${q.right} из ${q.qs.length}). Попробуйте ещё раз!`;
         }
         save();
+        view?.crew?.grade(q.who==='me'?g:(q.right>=2?5:3));
         writeBoard(q.who==='me'?'Оценка: '+g:'Молодцы!',[text]);
         sheet.innerHTML=`<div class="sc-grade" style="color:${g>=4?'#2f7a52':g===3?'#b8862a':'#b5523f'}">${q.who==='me'?g:(q.right>=2?'✅':'🔁')}</div><p class="sc-q" style="font-size:16px">${esc(text)}</p><div class="sc-row" style="justify-content:center"><button type="button" class="ui-btn ui-btn--primary" data-done>Готово</button></div>`;
     }
