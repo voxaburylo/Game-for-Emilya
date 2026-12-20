@@ -161,12 +161,16 @@ with sync_playwright() as pw:
                 if(s.cross)url=await iconScenes.cross(url);
                 o.quaternion.copy(q);o.position.copy(keep);
                 __icons.push({label:s.name,url,old:s.old});
-                return {id:s.id,name:s.name,old:s.old,url};
+                // Светлота середины снимка (0…1): меню ставит полы и обои от светлого к тёмному (B6).
+                const im=new Image();im.src=url;await im.decode();const c=document.createElement('canvas');c.width=c.height=32;
+                const x=c.getContext('2d');x.drawImage(im,64,64,128,128,0,0,32,32);const px=x.getImageData(0,0,32,32).data;let sum=0;
+                for(let k=0;k<px.length;k+=4)sum+=.2126*px[k]+.7152*px[k+1]+.0722*px[k+2];
+                return {id:s.id,name:s.name,old:s.old,url,lum:Math.round(sum/(px.length/4)/255*1000)/1000};
             }""", i)
             if data.get('err'):
                 print('  пропуск', group, data['id'], data['err'], flush=True); continue
             (d / (data['id'] + '.webp')).write_bytes(base64.b64decode(data['url'].split(',', 1)[1]))
-            index[group][data['id']] = {'name': data['name'], 'file': f'icons/{group}/{data["id"]}.webp'}
+            index[group][data['id']] = {'name': data['name'], 'file': f'icons/{group}/{data["id"]}.webp', 'lum': data['lum']}
         print(group, len(index[group]), 'снимков', flush=True)
     (OUT / 'index.json').write_text(json.dumps(index, ensure_ascii=False, indent=1) + '\n')
     if sheet_dir:

@@ -17,6 +17,16 @@
     // ---------- что в каком разделе ----------
     const T='furniture/thumbs/',D='decor/thumb-',I='icons/';   // I — снимки фотостудии значков (tools/icon-studio)
     const wallTiles=['interior_tiles','square_tiles','terrazzo_tiles'];
+    // Снимки фотостудии (tools/icon-studio): у каждой фактуры пола и стены свой снимок с рельефом,
+    // как в игре, и светлота lum — по ней образцы внутри группы идут от светлого к тёмному (B6).
+    let icons={};
+    fetch(I+'index.json').then(r=>r.ok?r.json():{}).then(j=>{icons=j||{};if(shown)renderItems();}).catch(()=>{});
+    const shotOf=b=>{const d=b?.dataset||{};
+        return (d.tool&&icons.floors?.[d.tool])||(d.decorWall&&icons.wallpaper?.[d.decorWall])||null;};
+    const swatches=list=>list.map(i=>{const s=shotOf(i.btn);return s?{...i,img:s.file,lum:s.lum}:i;})
+        .sort((a,b)=>(b.lum??-1)-(a.lum??-1));
+    // Группа образцов с картинкой: в заголовке — средний по светлоте образец этой группы.
+    const swatchGroup=(name,items)=>{const l=swatches(items);return l.length?[{group:name,img:l[l.length>>1].img},...l]:[];};
     const furn=(...cats)=>()=>(globalThis.furnitureShop?.catalog||[]).filter(c=>cats.includes(c.cat));
     const BUILD=[
         {k:'room',name:'Комната',img:I+'rooms/room.webp',icon:'room',items:()=>pageItems('rooms')},
@@ -24,15 +34,15 @@
         {k:'walls',name:'Стены',img:I+'walls/brick.webp',items:()=>pageItems('walls')},
         {k:'doors',name:'Двери',img:T+'door_oak_panel.jpg',items:()=>furnItems(furn('Двери')())},
         {k:'windows',name:'Окна',img:T+'win_shutters_green.jpg',items:()=>furnItems(furn('Окна')())},
-        {k:'floor',name:'Пол',img:D+'herringbone_parquet.jpg',items:()=>[
-            ...group('Ламинат',pageItems('laminate')),...group('Паркет',pageItems('fl-wood')),...group('Мрамор',pageItems('marble')),
-            ...group('Ковёр',pageItems('fl-soft')),...group('Краска',decorFloorPaint())]},
-        {k:'wallpaper',name:'Обои',img:D+'patterned_plaster_wall.jpg',items:()=>[
-            ...group('Краска',pageItems('wp-paint')),...group('Обои',pageItems('wp-paper')),
-            ...group('Дерево, кирпич',pageItems('wp-solid').filter(i=>!wallTiles.includes(i.btn?.dataset.decorWall)))]},
-        {k:'tiles',name:'Кафель',img:D+'interior_tiles.jpg',items:()=>[
-            ...group('На стены',pageItems('wp-solid').filter(i=>wallTiles.includes(i.btn?.dataset.decorWall))),
-            ...group('На пол',pageItems('fl-tile'))]},
+        {k:'floor',name:'Пол',img:I+'floors/floor-herringbone_parquet.webp',items:()=>[
+            ...swatchGroup('Ламинат',pageItems('laminate')),...swatchGroup('Паркет',pageItems('fl-wood')),...swatchGroup('Мрамор',pageItems('marble')),
+            ...swatchGroup('Ковёр',pageItems('fl-soft')),...group('Краска',decorFloorPaint())]},
+        {k:'wallpaper',name:'Обои',img:I+'wallpaper/wp-flowers.webp',items:()=>[
+            ...swatchGroup('Краска',pageItems('wp-paint')),...swatchGroup('Обои',pageItems('wp-paper')),
+            ...swatchGroup('Дерево, кирпич',pageItems('wp-solid').filter(i=>!wallTiles.includes(i.btn?.dataset.decorWall)))]},
+        {k:'tiles',name:'Кафель',img:I+'wallpaper/interior_tiles.webp',items:()=>[
+            ...swatchGroup('На стены',pageItems('wp-solid').filter(i=>wallTiles.includes(i.btn?.dataset.decorWall))),
+            ...swatchGroup('На пол',pageItems('fl-tile'))]},
         {k:'stairs',name:'Лестницы',img:T+'stair_wood.jpg',items:()=>[...group('Ступени',furnItems(furn('Лестницы')())),...group('Перила',furnItems(furn('Перила')()))]},
         {k:'yard',name:'Участок',img:'models/ground-soil.webp',items:()=>[...pageItems('sitework'),...furnItems(furn('Парковка')())]},
         {k:'garage',name:'Гараж',img:I+'rooms/garage.webp',items:()=>[...pageItems('rooms').filter(i=>i.btn?.dataset.tool==='garage'),
@@ -136,7 +146,7 @@
         const c=TABS[tab].find(x=>x.k===cat[tab])||TABS[tab][0];cat[tab]=c.k;
         const list=c.items(),on=activeIds();lastItems=list.filter(i=>!i.group);
         const coins=globalThis.walkEarth?.family?.coins;
-        itemsEl.innerHTML=list.length?list.map((it,i)=>it.group?`<b class="bm-group">${it.group}</b>`:
+        itemsEl.innerHTML=list.length?list.map((it,i)=>it.group?(it.img?`<b class="bm-group bm-group-pic"><img alt="" src="${it.img}"><span>${it.group}</span></b>`:`<b class="bm-group">${it.group}</b>`):
             `<button type="button" class="bm-card${it.danger?' bm-danger':''}" data-i="${lastItems.indexOf(it)}" aria-pressed="${on.has(it.id)||!!it.on}">`+
             `<i class="bm-pic${it.svg?' bm-svg':''}">${it.svg?ICON[it.svg]:it.img?`<img loading="lazy" alt="" src="${it.img}">`:''}${it.step?`<em>${it.step}</em>`:''}</i><span>${it.label}</span>${it.price?`<small>${it.price}</small>`:''}</button>`).join('')
             :'<p class="bm-empty">Скоро здесь появятся вещи</p>';
@@ -353,6 +363,9 @@
 .bm-group{flex:0 0 auto;align-self:stretch;writing-mode:vertical-rl;transform:rotate(180deg);font-size:11px;font-weight:800;letter-spacing:.04em;color:#6b7a6f;text-transform:uppercase;
   padding:6px 2px;border-right:2px solid var(--bm-line);margin-left:4px;text-align:center}
 .bm-group:first-child{margin-left:0}.bm-group{scroll-snap-align:start}
+.bm-group-pic{writing-mode:horizontal-tb;transform:none;display:flex;flex-direction:column;align-items:center;gap:5px;width:46px;padding:4px 2px;border-right:0;border-left:2px solid var(--bm-line)}
+.bm-group-pic img{width:40px;height:40px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 2px #fff,0 1px 4px #0003;flex:0 0 auto}
+.bm-group-pic span{writing-mode:vertical-rl;transform:rotate(180deg);flex:1;min-height:0;overflow:hidden}
 .bm-card{flex:0 0 auto;width:98px;height:136px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:3px;padding:5px 5px 6px;border:1px solid var(--bm-line);border-radius:14px;background:var(--bm-card);
   scroll-snap-align:start;line-height:1.15;font-size:11.5px;font-weight:600;text-align:center;transition:transform .15s,box-shadow .15s,border-color .15s}
 .bm-card:hover{transform:translateY(-2px);box-shadow:0 5px 12px #0002}
