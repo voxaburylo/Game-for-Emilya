@@ -708,7 +708,8 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
             prev?.call(mat,sh,r);   // свой шейдер шин трактора (грязь, протектор) сохраняем
             sh.uniforms.tuneColor=u.color;sh.uniforms.tuneOn=u.on;sh.uniforms.tuneDirt=u.dirt;
             sh.fragmentShader=sh.fragmentShader.replace('#include <common>','#include <common>\nuniform vec3 tuneColor;uniform float tuneOn,tuneDirt;')
-                .replace('#include <map_fragment>',`#include <map_fragment>
+                .replace('#include <color_fragment>',`#include <color_fragment>
+                // после цвета вершин: самосвал раскрашен ими, а не картинкой
                 if(tuneOn>.5){
                     vec3 c=diffuseColor.rgb;float hi=max(c.r,max(c.g,c.b)),lo=min(c.r,min(c.g,c.b));
                     float sat=(hi-lo)/max(hi,1e-4),k=smoothstep(.2,.42,sat)*smoothstep(.03,.08,hi);
@@ -1030,15 +1031,19 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
     const big=(svg,on,price,val,extra='')=>(price=owns(current&&record(current),val)?0:price,0)||`<button type="button" class="gu-big ${extra}" data-pick="${val}" aria-pressed="${on}">${svg}${price?`<small>₵ ${price}</small>`:''}</button>`;
     const flames=n=>`<svg viewBox="0 0 ${Math.max(1,n)*20} 48">${Array.from({length:Math.max(1,n)},(_,i)=>`<g transform="translate(${i*20-14},0) scale(.85)">${n?ICONS.engine.replace(/<\/?svg[^>]*>/g,''):'<circle cx="24" cy="26" r="8" fill="#bbb"/>'}</g>`).join('')}</svg>`;
     // Картинки вариантов — настоящие 3D-снимки машины игрока (garage-thumbs/<модель>/, снято в игре
-    // фотостудией tools/garage-thumbs). Для трактора и неизвестных машин — прежние рисунки.
-    const thumbModels=new Set(['hatchback','Hybrid','suv','niva','canyon','raptor']);
-    const hasPics=c=>!!c&&!c.farm&&thumbModels.has(c.model);
+    // фотостудией tools/garage-thumbs, трактор/JCB/самосвал — farm-<машина>). Какие снимки есть — garage-thumbs/index.json;
+    // нет снимка (новая машина ещё не снята) — прежний рисунок.
+    let thumbIndex=null;
+    const thumbModels=new Set(['hatchback','Hybrid','suv','niva','canyon','raptor','farm-tractor','farm-jcb','farm-tipper']);
+    if(typeof fetch==='function')fetch('garage-thumbs/index.json?v=2').then(r=>r.ok?r.json():null).then(j=>{if(j){thumbIndex=j;tabModel=undefined;if(open)render();}}).catch(()=>{});
+    const hasPics=c=>!!c&&(thumbIndex?!!thumbIndex[c.model]:thumbModels.has(c.model));
+    const hasPic=(model,id)=>thumbIndex?!!thumbIndex[model]?.includes(id):thumbModels.has(model);
     const thumb=(model,id)=>`<img class="gu-pic" src="garage-thumbs/${model}/${id}.webp?v=1" alt="" draggable="false" decoding="async">`;
-    const pic=(id,svg)=>hasPics(current)?thumb(current.model,id):svg;
+    const pic=(id,svg)=>hasPics(current)&&hasPic(current.model,id)?thumb(current.model,id):svg;
     const hex=c=>c.toString(16).padStart(6,'0');
-    const swatch=(id,color,on,price,val,off)=>hasPics(current)?big(thumb(current.model,id),on,price,val,'gu-sm'):
+    const swatch=(id,color,on,price,val,off)=>hasPics(current)&&hasPic(current.model,id)?big(thumb(current.model,id),on,price,val,'gu-sm'):
         off?dot(color,on,price,val).replace('class="gu-dot"','class="gu-dot gu-off"'):dot(color,on,price,val);
-    const tabPics={paint:'paint-c0221d',rim:'rim-2',tyre:'tyre-2',engine:'engine-3',brake:'brake-2',low:'lift-1',drive:'drive-2',kit:'kit-bull',neon:'neon-ff3fb4',wing:'wing-1'};
+    const tabPics={farmkit:'kit-beacon',paint:'paint-c0221d',rim:'rim-2',tyre:'tyre-2',engine:'engine-3',brake:'brake-2',low:'lift-1',drive:'drive-2',kit:'kit-bull',neon:'neon-ff3fb4',wing:'wing-1'};
     let tabModel=null;
     function tabIcons(){
         const m=hasPics(current)?current.model:null;
@@ -1046,7 +1051,8 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
         const pics={...tabPics,...Object.fromEntries(plugins().flatMap(x=>Object.entries(x.tabs||{}).filter(([,t])=>t.pic).map(([k,t])=>[k,t.pic])))};
         for(const b of ui.querySelectorAll('[data-tab]')){
             const k=b.dataset.tab;
-            b.innerHTML=m&&pics[k]?thumb(m,pics[k]):ICONS[k];b.classList.toggle('gu-photo',!!(m&&pics[k]));
+            const has=!!(m&&pics[k]&&hasPic(m,pics[k]));
+            b.innerHTML=has?thumb(m,pics[k]):ICONS[k];b.classList.toggle('gu-photo',has);
         }
     }
     function render(){
@@ -1070,11 +1076,11 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
                 '<div class="gu-springs" role="group" aria-label="Жорсткість підвіски">'+
                 ['М’яка','Стандарт','Спорт'].map((text,i)=>`<button type="button" data-pick="spring:${i-1}" aria-pressed="${(r.spring||0)===i-1}">${text}</button>`).join('')+'</div>';
         }
-        else if(tab==='tyre'&&current.farm)body.innerHTML=[0,1,2].map(n=>big(farmTyreArt(n),(r.tyre||0)===n,n>(r.tyre||0)?prices.tyre[n]:0,'tyre:'+n)).join('');
+        else if(tab==='tyre'&&current.farm)body.innerHTML=[0,1,2].map(n=>big(pic('tyre-'+n,farmTyreArt(n)),(r.tyre||0)===n,n>(r.tyre||0)?prices.tyre[n]:0,'tyre:'+n)).join('');
         else if(tab==='tyre')body.innerHTML=[0,1,2].map(n=>big(pic('tyre-'+n,tyreArt(n)),!r.race&&(r.tyre||0)===n,n>(r.tyre||0)?prices.tyre[n]:0,'tyre:'+n)).join('');
         else if(tab==='brake')body.innerHTML=[0,1,2].map(n=>big(pic('brake-'+n,brakeArt(n)),(r.brake||0)===n,n>(r.brake||0)?prices.brake[n]-prices.brake[r.brake||0]:0,'brake:'+n)).join('');
         else if(tab==='drive'){const d=r.drive??(carSpec(current).awd?1:0);body.innerHTML=[0,1,2].map(n=>big(pic('drive-'+n,driveArt(n)),d===n,n>d?prices.drive[n]-prices.drive[d]:0,'drive:'+n)).join('');}
-        else if(tab==='farmkit')body.innerHTML=farmKits[current.farm].map(k=>big(farmArt(k),!!r[k],r[k]?0:prices[k],'kit:'+k)).join('');
+        else if(tab==='farmkit')body.innerHTML=farmKits[current.farm].map(k=>big(pic('kit-'+k,farmArt(k)),!!r[k],r[k]?0:prices[k],'kit:'+k)).join('');
         else if(tab==='kit')body.innerHTML=['bull','winch','rack','snork','flares','sliders','rear'].map(k=>big(pic('kit-'+k,kitArt(k)),!!r[k],r[k]?0:prices[k],'kit:'+k)).join('');
         else if(tab==='neon')body.innerHTML=swatch('neon-0',0xcccccc,!r.neon,0,'neon:0',true)+neons.map(c=>swatch('neon-'+hex(c),c,r.neon===c,prices.neon,'neon:'+c)).join('');
         else if(plugin(tab))plugin(tab).render(body,api(r));
@@ -1103,7 +1109,7 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
     const hpColor=hp=>hp>66?'#3d9a5a':hp>33?'#e0a12a':'#d2473a';
     const repairCost=r=>Math.max(5,Math.ceil((100-(r.hp??100))*.8));
     const plugin=k=>plugins().find(x=>x.tabs?.[k])?.tabs[k];
-    const api=r=>({car:current,r,big,dot,charge,coins:earth.family.coins,prices,earth,T,pic,thumb,hasPics:()=>hasPics(current),
+    const api=r=>({car:current,r,big,dot,charge,coins:earth.family.coins,prices,earth,T,pic,thumb,hasPic,hasPics:()=>hasPics(current),
         apply(){dress(current);earth.save();render();},render});
     function charge(b,price){
         if(!price||owns(current&&record(current),picking))return true;
