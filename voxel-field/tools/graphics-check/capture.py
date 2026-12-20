@@ -218,6 +218,8 @@ def capture(browser, args, origin, script, device):
             if getattr(args, 'prime', False):
                 state = primed_view(page, VIEWS[view])
             else:
+                if args.eval:
+                    page.evaluate(args.eval)
                 state = page.evaluate('view => window.captureView(view)', VIEWS[view])
             if args.check_landscape:
                 pair = page.evaluate('compareLandscape()')
@@ -257,6 +259,7 @@ def main():
     parser.add_argument('--device', choices=DEVICES, nargs='+', default=['phone', 'pc'])
     parser.add_argument('--mode', default='auto', choices=['eco', 'auto', 'high', 'ultra'])
     parser.add_argument('--views', choices=VIEWS, nargs='+', default=['river'])
+    parser.add_argument('--eval', default='', help='JavaScript to run in the page before each view (e.g. leave footprints)')
     parser.add_argument('--query', default='', help='Extra address part, e.g. "&hour=22&weather=snow" (weather.js)')
     parser.add_argument('--check-landscape', action='store_true', help='Compare full and filtered draws without advancing time')
     parser.add_argument('--webgl1', action='store_true', help='Force the WebGL 1 fallback')

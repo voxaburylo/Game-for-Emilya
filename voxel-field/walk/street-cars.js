@@ -87,6 +87,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     let spray=null,car=null,near=null,phase=0,exit=null,inside=false,lights=false,time=0,clock=0,info='',until=0;
     let panel;
     // Настоящая физика (car-physics.js на cannon-es). Пока движок грузится — простая езда carStep.
+    let audioThrottle=0;
     let physics=null,physicsLoading=null,rutClock=0,shake=0,bang=0,bangId=0;
     function loadPhysics(){
         if(physics||physicsLoading||typeof createCarPhysics!=='function')return;
@@ -121,11 +122,12 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     const offer=ui.querySelector('#autoOffer'),dash=ui.querySelector('#autoDash'),speed=dash.querySelector('output');
     const [leave]=dash.querySelectorAll('button');
     const note=t=>{info=t;until=time+2;};
-    const owned=c=>earth.family.cars?.[c.key];
+    // Прокатные машины автодрома (race-track.js raceRentals) — бесплатные, ничьи, не сохраняются.
+    const owned=c=>c.rent||earth.family.cars?.[c.key];
     const garage=()=>globalThis.carGarage;   // ремонт и тюнинг (garage.js)
     const pose=c=>({x:c.x,z:c.z,rot:c.rot});
     function save(){
-        if(!car)return;
+        if(!car||car.rent)return;
         earth.family.cars[car.key]={...earth.family.cars[car.key],...pose(car)};
         if(!earth.save())note('Не удалось сохранить парковку');
     }
@@ -216,7 +218,23 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     const offroad=[{key:'offroad-0',model:'niva',x:-25,z:-3,rot:Math.PI/2,hw:.86,hd:1.86},
                    {key:'offroad-1',model:'raptor',x:-25,z:-10.5,rot:Math.PI/2,hw:1.12,hd:2.98},
                    {key:'offroad-2',model:'canyon',x:-27,z:-17.8,rot:Math.PI/2,hw:1.0,hd:2.72}];
-    let offroadLoading=false;
+    let offroadLoading=false,rentLoading=false;
+    // Прокат у автодрома: по машине у старта каждой трассы, грузятся, когда житель ближе 90 м.
+    const rentals=typeof raceRentals==='function'?raceRentals(ground):[];
+    function rentLot(){
+        if(rentLoading||!rentals.length||!city.addCar||typeof THREE==='undefined'||!THREE.GLTFLoader)return;
+        if(rentals.every(s=>Math.hypot(p.x-s.x,p.z-s.z)>90))return;
+        rentLoading=true;
+        const loader=new THREE.GLTFLoader();
+        for(const s of rentals)loader.load('city/cars/'+s.model+'.glb',asset=>{
+            const m=asset.scene;
+            m.traverse(o=>{if(o.isMesh){o.castShadow=!o.material.transparent;o.receiveShadow=true;}});
+            m.position.set(s.x,ground(s.x,s.z)+.02,s.z);m.rotation.y=s.rot;
+            // Не в city.root: город прячется целиком дальше 240 м от центра, а автодром дальше.
+            s.mesh=m;(city.root.parent||city.root).add(m);city.addCar(s);
+            garage()?.dress(s);
+        },undefined,e=>console.warn('прокат: машина не загрузилась',s.model,e));
+    }
     function offroadLot(force){
         if(offroadLoading||!city.addCar||typeof THREE==='undefined'||!THREE.GLTFLoader)return;
         const far=offroad.every(s=>{const saved=earth.family?.cars?.[s.key];return Math.hypot(p.x-(saved?.x??s.x),p.z-(saved?.z??s.z))>90;});
@@ -274,7 +292,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         time+=dt;
         if(wanted&&car&&city.cars.some(o=>o.key===wanted))swap(wanted);
         spray?.update(dt);
-        if(!car)offroadLot();
+        if(!car){offroadLot();rentLot();}
         if(!car){
             near=null;let best=3.65;
             if(!blocked())for(const c of city.cars){
@@ -285,7 +303,10 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             if(near){
                 const [name,price]=streetSpecs[near.model];
                 const label=time<until?info:owned(near)?'Сесть · '+name:'Купить '+name+' · ₵ '+price;
-                if(offer.textContent!==label)offer.textContent=label;
+                // E3: руль у самой машины (как у трактора); купить — тележка с ценой. Сообщение — словами, как раньше.
+                if(globalThis.WorldPins&&!(time<until))WorldPins.set(offer,{icon:owned(near)?'wheel':'shop',label,badge:owned(near)?'':'₵ '+price,
+                    soft:!owned(near),at:{x:near.x,y:p.y+1.9,z:near.z}});
+                else{globalThis.WorldPins?.clear(offer);if(offer.textContent!==label)offer.textContent=label;}
             }
             return;
         }
@@ -309,6 +330,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             for(let i=0;i<steps;i++)distance+=carStep(c,dt/steps,gas,turn,grade,free);
             if((clock+=dt)>4&&distance){save();clock=0;}
         }else c.v=0;
+        audioThrottle=go?(real?c.throttle:gas):0;
         const m=c.mesh;
         if(real){
             const q=physics.pose();
@@ -417,7 +439,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             panel.wheel.rotation.z=-car.steer*3;
         }
     }
-    return {update,view:follow,get sound(){if(!car)return null;return {v:car.v,model:car.model,cab:inside,hit:bang,hitId:bangId,drift:car.drift||0,mud:car.mud||0,slip:car.slip||0};},get active(){return !!car;},get car(){return car;},swap,
+    return {update,view:follow,get sound(){if(!car)return null;return {v:car.v,model:car.model,cab:inside,throttle:audioThrottle,brake:car.brake,hit:bang,hitId:bangId,drift:car.drift||0,mud:car.mud||0,slip:car.slip||0};},get active(){return !!car;},get car(){return car;},swap,
         // Своя машина для сети (net.js → net-cars.js): пока сидим в ней.
         get net(){return car&&phase===1&&!exit&&typeof netCarState==='function'?netCarState(car,owned(car)):null;},
         get car(){return car;},   // машина, за рулём которой житель (автодром race-track.js)

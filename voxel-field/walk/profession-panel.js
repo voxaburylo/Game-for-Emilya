@@ -13,7 +13,7 @@ function careerUniform(T,person){
             group=null;
         }
         if(!id)return;
-        const child=person.model==='elina';
+        const child=(person.model==='elina'||person.model==='girl');
         group=new T.Group();
         const size=(child?person.height/1.2*1.19:person.height/1.76)/bone.getWorldScale(new T.Vector3()).x;
         group.scale.setScalar(size);

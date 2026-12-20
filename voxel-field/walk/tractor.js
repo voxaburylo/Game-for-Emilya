@@ -392,7 +392,7 @@ function poseTractorDriver(person,s,motion,dt,gripRim){
         body.rotateY(Math.PI*(1-motion.arm));
     }else body.rotation.set(-s.pitch,s.yaw+Math.PI,-s.roll,'YXZ');
     person.play('sit',24,dt,undefined,true);
-    const scale=person.height/1.76,child=person.model==='elina';
+    const scale=person.height/1.76,child=(person.model==='elina'||person.model==='girl');
     // У Элины короче руки. В самосвале она сидит ближе к переднему
     // краю подушки. На кочках оставляем локтям запас для поворота руля.
     const slide=child?(s.tipper?.15:0)+.2*(1.2-person.height):
@@ -456,7 +456,7 @@ function farmDriverGrip(THREE){
         const thickness=chassis.userData.vehicle==='tipper'?.018:.020;
         // Более низкий хват и разведённые локти уменьшают перегиб
         // запястий Элины на дальнем краю обода при полном повороте.
-        const child=person.model==='elina',arm=motion.arm||0;
+        const child=(person.model==='elina'||person.model==='girl'),arm=motion.arm||0;
         const cab=farmCab[chassis.userData.vehicle];
         const rear=cab.rear?THREE.MathUtils.smoothstep(arm,.66,.95):0;
         const drive=1-THREE.MathUtils.smoothstep(arm,0,.23);
@@ -2121,36 +2121,50 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
     }
 
     // ---------- звук мотора и гудок (синтез, без файлов) ----------
-    // Мотор: низкое «тарахтение» (пила + меандр через фильтр); газ — выше и громче.
+    // Stable diesel idle, hydraulic load, bucket stops and horn share the game mix.
     const engine=(()=>{
-        let ctx=null,osc=null,osc2=null,gain=null,filter=null;
-        const audio=()=>{ctx=ctx||new (globalThis.AudioContext||globalThis.webkitAudioContext)();ctx.resume?.();return ctx;};
-        return {
-            start(){
-                try{
-                    audio();
-                    gain=ctx.createGain();gain.gain.value=0;filter=ctx.createBiquadFilter();filter.type='lowpass';filter.frequency.value=300;
-                    osc=ctx.createOscillator();osc.type='sawtooth';osc2=ctx.createOscillator();osc2.type='square';
-                    osc.frequency.value=30;osc2.frequency.value=15;
-                    osc.connect(filter);osc2.connect(filter);filter.connect(gain);gain.connect(ctx.destination);
-                    osc.start();osc2.start();gain.gain.setTargetAtTime(.05,ctx.currentTime,.3);
-                }catch{}
-            },
-            set(speed,push){
-                if(!osc)return;const t=ctx.currentTime,load=Math.min(1,speed*.7+push*.45);
-                osc.frequency.setTargetAtTime(30+load*34,t,.18);osc2.frequency.setTargetAtTime(15+load*17,t,.18);
-                filter.frequency.setTargetAtTime(280+push*260,t,.2);gain.gain.setTargetAtTime(.032+load*.035,t,.2);
-            },
-            horn(){
-                try{
-                    audio();const t=ctx.currentTime,g=ctx.createGain(),f=ctx.createBiquadFilter();f.type='lowpass';f.frequency.value=1800;
-                    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.09,t+.03);g.gain.setValueAtTime(.09,t+.42);g.gain.linearRampToValueAtTime(0,t+.5);
-                    for(const hz of [392,494]){const o=ctx.createOscillator();o.type='square';o.frequency.value=hz;o.connect(f);o.start(t);o.stop(t+.52);}
-                    f.connect(g);g.connect(ctx.destination);
-                }catch{}
-            },
-            stop(){if(!osc)return;const o1=osc,o2=osc2,g=gain;g.gain.setTargetAtTime(0,ctx.currentTime,.15);setTimeout(()=>{try{o1.stop();o2.stop();g.disconnect();}catch{}},700);osc=osc2=gain=null;}
-        };
+        const bus=globalThis.GameAudio;
+        const buffers=new Map();
+        let voice=null,level,pouring,controlTime=0;
+        function stop(){
+            if(!voice)return;
+            const {source,gain}=voice,now=bus.context.currentTime;
+            gain.gain.setTargetAtTime(0,now,.064);source.stop(now+.4);voice=null;
+        }
+        function start(){
+            if(!bus?.enabled()||!bus.context||voice)return;
+            const ctx=bus.context,source=ctx.createBufferSource(),gain=ctx.createGain(),filter=ctx.createBiquadFilter();
+            if(!buffers.has(T.kind))buffers.set(T.kind,exhaustBuffer(ctx,T.kind));
+            source.buffer=buffers.get(T.kind);source.loop=true;
+            source.playbackRate.value=.345;filter.frequency.value=490;filter.Q.value=.58;
+            gain.gain.value=0;source.connect(filter).connect(gain).connect(bus.output);
+            source.start();gain.gain.setTargetAtTime(.167,ctx.currentTime,.16);
+            voice={source,gain,filter};level=blade?.level;pouring=blade?.pouring;
+            bus.burst(86,48,.26,.12,{type:'triangle'});
+        }
+        function set(speed,push){
+            if(!bus?.enabled()){stop();return;}
+            if(!voice)start();
+            if(!voice)return;
+            const t=bus.context.currentTime;
+            if(level!==blade?.level){
+                level=blade?.level;
+                bus.burst(465,765,.56,.033,{attack:.09});
+                bus.burst(1360,470,.49,.083,{type:'noise',attack:.04});
+            }
+            if(!pouring&&blade?.pouring)bus.burst(920,164,.87,.24,{type:'noise',attack:.08});
+            pouring=blade?.pouring;
+            if(t<controlTime)return;
+            controlTime=t+.046;
+            const load=Math.min(1,speed*.6+push*.48+Math.min(.12,(blade?.load||0)*.045));
+            voice.source.playbackRate.setTargetAtTime(.345+.635*load,t,.145);
+            voice.filter.frequency.setTargetAtTime(510+load*940,t,.14);
+            voice.gain.gain.setTargetAtTime(.118+.083*load,t,.12);
+        }
+        function horn(){
+            for(const hz of [329.63,415.3])bus?.burst(hz,hz*.99,.57,.155,{type:'triangle',attack:.054});
+        }
+        return {start,set,stop,horn};
     })();
 
     // ---------- дым из выхлопной трубы ----------

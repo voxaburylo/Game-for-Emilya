@@ -14,7 +14,7 @@ test('Каждая вещь гаража есть в каталоге, с цен
     for(const it of garage){
         assert.ok(ctx.furnitureSpecial[it.id]>0,it.id);
         assert.ok(fs.existsSync(__dirname+'/../walk/furniture/thumbs/'+it.id+'.jpg'),it.id);
-        assert.ok(it.id==='car_lift'||fs.existsSync(__dirname+`/../walk/furniture/${it.id}/${it.id}.gltf`),it.id);
+        assert.ok(it.id==='car_lift'||fs.existsSync(__dirname+`/../walk/furniture/${it.id}/${it.id}.glb`),it.id);
     }
     assert.ok(ctx.furnitureKinds.wallBack.includes('worn_metal_rack'));
     assert.ok(ctx.furnitureKinds.tabletop.includes('metal_tool_chest'));

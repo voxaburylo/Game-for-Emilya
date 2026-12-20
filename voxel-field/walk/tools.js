@@ -3,6 +3,7 @@
 // The stance solver and the map both use socket locations in metres.
 // Scale distances once for the edited height, keeping unit directions intact.
 function gardenToolPoses(poses,model,look){
+    if(model==='girl')return gardenToolPoses(poses,'elina',{base:'elina',height:1.314});
     if(model!=='elina'||look?.base!==model||!look.height||look.height===1.20)return poses;
     const ratio=look.height/1.20,scaled={};
     for(const [name,pose] of Object.entries(poses)){
@@ -67,7 +68,7 @@ function poseFieldPickup(actor,pick,dt,ground){
 function poseGardenSpade(person,spade,phase){
     // The soil sampler reads the blade in spade space. Keep the crossbar,
     // pivot and mesh in that same coordinate system for the shorter handle.
-    const small=person.model==='elina',size=small?.616*person.height/1.20:1;
+    const small=(person.model==='elina'||person.model==='girl'),size=small?.616*person.height/1.20:1;
     if(small)spade.scale.setScalar(size);
     const held=phase>=.20&&phase<.92;
     if(held)placeGardenSpade(spade,person.joints);
@@ -139,7 +140,7 @@ function poseFishingRod(actor,rod,equip){
     placeGardenSpade(rod,joints);
     if(!grip)return;
     const smooth=THREE.MathUtils.smoothstep;
-    if(actor.model!=='elina'){
+    if(actor.model!=='elina'&&actor.model!=='girl'){
         grip.r.close(smooth(equip,.3,.37),.013);
         return;
     }
@@ -169,7 +170,7 @@ function poseFishingRod(actor,rod,equip){
 let fishingGripWork;
 function poseFishingGrip(actor,holder,knob,blend){
     if(!actor.grip)return;
-    const {grip}=actor,small=actor.model==='elina',q=holder.quaternion;
+    const {grip}=actor,small=(actor.model==='elina'||actor.model==='girl'),q=holder.quaternion;
     fishingGripWork??=Array.from({length:7},()=>new THREE.Vector3());
     const [axis,target,leftAxis,approach,centre,tmp,pole]=fishingGripWork;
     axis.set(0,1,0).applyQuaternion(q);

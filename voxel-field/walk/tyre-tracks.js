@@ -178,6 +178,7 @@ function createTyreTracks(THREE,scene,ground,earth){
             outgoingLight=mix(outgoingLight,mix(vec3(.10,.106,.084),vec3(.49,.60,.68),reflectSky)+ripple*.19,flooded*.94);
             #include <opaque_fragment>`);
     };
+    globalThis.WorldWeather?.liftOverSnow?.(mat);   // колея не тонет в снегу (иначе мигает)
 
     // Keep indices 16-bit even for a full saved history. A normal drive needs
     // only the original mesh. Dense yards add shared-material pages on demand.

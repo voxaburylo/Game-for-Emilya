@@ -15,12 +15,13 @@ const crocodileTune={
     stay:[70,130],     // с, сколько плавает, если его не трогать
     spawnNear:[12,30], // м от героя
     deep:1.05,         // м, глубина, где он плавает
-    notice:9,          // м, замечает героя в воде
+    notice:13,          // м, замечает героя в воде
     give:9,            // с, догоняет не дольше
-    reach:1.35,        // м от кончика морды до героя — бросок
-    bite:2.0,          // м, на этом расстоянии укус достаёт
+    reach:2.9,         // м перед мордой, когда начинается подготовка к броску
+    bite:.64,          // м от отрезка пасти до оси персонажа при смыкании
+    snap:.52,          // с от начала замаха до смыкания
     cooldown:[120,200],// с после укуса крокодил уплывает надолго
-    cruise:.7,stalk:1.55,flee:2.6, // м/с
+    cruise:.7,stalk:3.65,flee:2.6, // м/с
 };
 
 // Поза пасти и хвоста. Голова модели в +X, длина 1, по центру.
@@ -28,17 +29,21 @@ const crocodileTune={
 const crocodilePoseGLSL=`
 uniform float crocTime,crocJaw,crocSwim,crocTurn;
 void crocPose(inout vec3 p,inout vec3 n){
-    float head=smoothstep(.31,.41,p.x);
+    // В GLB позиция нормализована в [-1,1], узел имеет масштаб 0.5.
+    // Шарнир и волна заданы в долях полной длины, до modelMatrix.
+    p*=.5;
+    float head=smoothstep(.345,.395,p.x);
     float side=1.-smoothstep(.06,.09,abs(p.z));
     float up=smoothstep(-.012,.012,p.y);
-    float a=mix(mix(.12,-.17,crocJaw)*side,mix(-.14,.30,crocJaw),up)*head;
-    vec2 h=vec2(.35,0.);vec2 q=p.xy-h;float c=cos(a),s=sin(a);
+    float a=mix(mix(.24,-.22,crocJaw)*side,mix(-.24,.29,crocJaw),up)*head;
+    vec2 h=vec2(.36,0.);vec2 q=p.xy-h;float c=cos(a),s=sin(a);
     p.xy=h+vec2(c*q.x-s*q.y,s*q.x+c*q.y);
     n.xy=vec2(c*n.x-s*n.y,s*n.x+c*n.y);
     float along=clamp(.28-p.x,0.,1.3);
     float wave=sin(p.x*6.5-crocTime*3.2);
     float dz=crocSwim*along*along*.08*wave+crocTurn*along*along*.22;
     p.z+=dz;
+    p*=2.;
 }`;
 
 function crocodilePosable(mesh,u){
@@ -56,7 +61,7 @@ function crocodilePosable(mesh,u){
 // Чистая логика (без three.js), чтобы проверять её тестом.
 function crocodileBrain({depth,rand=Math.random,tune=crocodileTune}){
     const R=([a,b])=>a+rand()*(b-a);
-    const c={state:'away',timer:R(tune.firstWait),x:0,z:0,dir:0,turn:0,rise:0,lunge:0,jaw:0,chase:0,bitten:false};
+    const c={state:'away',timer:R(tune.firstWait),x:0,z:0,dir:0,turn:0,rise:0,lunge:0,jaw:0,chase:0,bitten:false,rest:0};
     const ahead=(d=1)=>({x:c.x+Math.cos(c.dir)*tune.length*.5*d,z:c.z+Math.sin(c.dir)*tune.length*.5*d});
     function findSpot(p){
         for(let i=0;i<40;i++){
@@ -85,6 +90,76 @@ function crocodileBrain({depth,rand=Math.random,tune=crocodileTune}){
         if(depth(nx,nz)>tune.deep*.6){c.x=nx;c.z=nz;}
         else c.dir+=dt*1.5;
     }
+    function leave(){
+        c.state='away';c.timer=R(c.lastBite?tune.cooldown:tune.wait);
+        c.lastBite=false;c.goal=null;c.rest=0;lastX=lastZ=undefined;
+    }
+    const jawStart=tune.length*.35,jawEnd=tune.length*.5;
+    const clamp=(v,lo,hi)=>Math.max(lo,Math.min(hi,v));
+    const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
+    const angle=a=>Math.atan2(Math.sin(a),Math.cos(a));
+    // Не пересекаем сушу и настилы. Проверяем только короткий участок у цели.
+    function waterPath(x,z){
+        const dx=x-c.x,dz=z-c.z,n=Math.ceil(Math.hypot(dx,dz)/.32);
+        for(let i=1;i<=n;i++)if(depth(c.x+dx*i/n,c.z+dz*i/n)<=.05)return false;
+        return true;
+    }
+    let lastX,lastZ,vx=0,vz=0;
+    function track(p,dt){
+        const dx=p.x-lastX,dz=p.z-lastZ;
+        if(!(dt>0&&Math.hypot(dx,dz)<dt*5)){vx=vz=0;}
+        else{
+            const k=1-Math.exp(-dt*10);
+            vx+=(dx/dt-vx)*k;vz+=(dz/dt-vz)*k;
+        }
+        lastX=p.x;lastZ=p.z;
+    }
+    function pursue(p,dist,dt){
+        // Берём упреждение до замаха. После него траектория фиксирована.
+        const lead=Math.min(.85,Math.max(tune.snap,(dist-jawEnd)/tune.stalk));
+        let dx=p.x-c.x+vx*lead,dz=p.z-c.z+vz*lead;
+        if(depth(c.x+dx,c.z+dz)<=.05){dx=p.x-c.x;dz=p.z-c.z;}
+        const diff=angle(Math.atan2(dz,dx)-c.dir);
+        const rate=dist<4?3.7:2.45,step=clamp(diff,-rate*dt,rate*dt);
+        c.dir+=step;
+        c.turn+=(step/Math.max(.001,dt)*.45-c.turn)*(1-Math.exp(-dt*6));
+        const aim=Math.hypot(dx,dz),ux=Math.cos(c.dir),uz=Math.sin(c.dir);
+        // Сбоку сначала разворот, иначе хищник описывает круг вокруг пловца.
+        // Если герой почти под головой, сдаём назад, пока он не окажется у пасти.
+        const stride=aim-(jawStart+jawEnd)*.5;
+        if(dist<=jawEnd+tune.reach&&stride<=tune.reach+.35&&stride>=-.55&&
+            Math.abs(diff-step)<.12&&waterPath(p.x,p.z)&&waterPath(c.x+dx,c.z+dz)){
+            c.state='lunge';c.lunge=0;c.bitten=false;
+            c.stride=Math.max(0,stride);c.startRise=c.rise;
+            return;
+        }
+        const speed=aim<1.01?-1.35:tune.stalk;
+        const move=speed*dt*Math.max(0,Math.cos(diff))**3;
+        const x=c.x+move*ux,z=c.z+move*uz;
+        if(depth(x,z)>.42){c.x=x;c.z=z;}
+    }
+    function strike(p,wet,dt){
+        const prev=c.lunge/tune.snap;
+        c.lunge+=dt;
+        const f=c.lunge/tune.snap;
+        // Интегрируем один и тот же путь на 15, 30 и 60 Гц, без перелёта
+        // через точку контакта. Первый момент — видимый замах, потом толчок.
+        const push=t=>smooth((t-.19)/.81);
+        const ds=c.stride*(push(f)-push(prev));
+        const ux=Math.cos(c.dir),uz=Math.sin(c.dir);
+        const x=c.x+ux*ds,z=c.z+uz*ds;
+        if(ds>0&&depth(x,z)>.35&&waterPath(x,z)){c.x=x;c.z=z;}
+        c.turn*=Math.exp(-dt*5);
+        c.jaw=(.15+.85*smooth(f/.54))*(1-smooth((f-.71)/.29));
+        c.rise=c.startRise+(.56-c.startRise)*smooth(f/.58)-.43*smooth((f-.58)/.42)-.34*smooth(f-1);
+        if(c.bitten||f<1)return null;
+        c.bitten=true;
+        // Контакт со всей пастью от основания до носа, а не кругом вокруг тела.
+        const dx=p.x-c.x,dz=p.z-c.z;
+        const along=clamp(dx*ux+dz*uz,jawStart,jawEnd);
+        c.lastBite=wet&&Math.hypot(dx-ux*along,dz-uz*along)<=tune.bite&&waterPath(p.x,p.z);
+        return c.lastBite?'bite':'miss';
+    }
     // p — герой {x,z}; heroWet — герой в воде (глубина у него, м). Возвращает событие 'bite', если укусил.
     function update(dt,p,heroWet){
         let event=null;
@@ -100,8 +175,9 @@ function crocodileBrain({depth,rand=Math.random,tune=crocodileTune}){
             }
             return null;
         }
-        if(c.state!=='lunge'&&(distHero>70)){c.state='away';c.timer=R(tune.wait);return null;}
+        if(c.state!=='lunge'&&distHero>70){leave();return null;}
         const wet=heroWet>.15;
+        if(c.state==='stalk'||c.state==='cruise')track(p,dt);
         if(c.state==='cruise'){
             c.rise+=(.05-c.rise)*ease(.8);c.jaw+=(0-c.jaw)*ease(3);
             if(!c.goal||Math.hypot(c.goal.x-c.x,c.goal.z-c.z)<3||rand()<dt*.05){
@@ -110,31 +186,21 @@ function crocodileBrain({depth,rand=Math.random,tune=crocodileTune}){
                 c.goal={x:o.x+Math.cos(a)*r,z:o.z+Math.sin(a)*r};
             }
             steer(c.goal,tune.cruise,dt);
-            if(wet&&distHero<tune.notice){c.state='stalk';c.chase=0;}
+            if(wet&&distHero<tune.notice&&c.rise>-.35&&c.rest<=0){c.state='stalk';c.chase=0;}
+            if(c.rest>0)c.rest-=dt;
             if(c.timer<=0){c.state='dive';c.timer=3;}
         }else if(c.state==='stalk'){
             // Подкрадывается: виднеются только глаза, пасть приоткрыта.
             c.chase+=dt;c.rise+=(-.12-c.rise)*ease(2);c.jaw+=(.15-c.jaw)*ease(2);
-            steer(p,tune.stalk,dt);
-            const h=ahead(.92),reach=Math.hypot(p.x-h.x,p.z-h.z);
-            if(wet&&reach<tune.reach){c.state='lunge';c.lunge=0;c.bitten=false;}
-            else if(!wet&&distHero>4||c.chase>tune.give||distHero>tune.notice*1.8){c.state='cruise';c.timer=Math.max(c.timer,12);}
+            if(!wet||c.chase>tune.give||distHero>tune.notice*1.6){
+                c.state='cruise';c.timer=Math.max(c.timer,12);c.rest=wet?4:1;c.goal=null;
+            }else pursue(p,distHero,dt);
         }else if(c.state==='lunge'){
-            // Бросок: 0–.35 с пасть открывается и тело выпрыгивает, .42 с — щёлк!
-            const t=c.lunge+=dt;
-            const g=Math.atan2(p.z-c.z,p.x-c.x),d=Math.atan2(Math.sin(g-c.dir),Math.cos(g-c.dir));
-            if(t<.35)c.dir+=Math.max(-dt*3,Math.min(dt*3,d));
-            c.jaw=t<.32?Math.min(1,t/.3):t<.44?Math.max(0,1-(t-.32)/.1):0;
-            c.rise=t<.4?.2+1.4*t:Math.max(0,.76-(t-.4)*1.1);
-            if(t<.45){const sp=3.2*(1-t/.45);const nx=c.x+Math.cos(c.dir)*sp*dt,nz=c.z+Math.sin(c.dir)*sp*dt;if(depth(nx,nz)>.35){c.x=nx;c.z=nz;}}
-            if(!c.bitten&&t>=.42){
-                c.bitten=true;
-                const h=ahead(.92);
-                if(Math.hypot(p.x-h.x,p.z-h.z)<tune.bite&&heroWet>.05)event='bite';
-                else event='miss';
+            event=strike(p,wet,dt);
+            if(c.lunge>1.05){
+                c.state='flee';c.timer=c.lastBite?4.5:3;
+                c.goal={x:c.x*2-p.x,z:c.z*2-p.z};
             }
-            if(t>1.1){c.state='flee';c.timer=event==='bite'||c.lastBite?4.5:3;c.lastBite=false;c.goal={x:c.x*2-p.x,z:c.z*2-p.z};}
-            if(event==='bite')c.lastBite=true;
         }else if(c.state==='flee'){
             c.rise+=(-.6-c.rise)*ease(1.5);c.jaw+=(0-c.jaw)*ease(3);
             c.goal={x:c.x+(c.x-p.x),z:c.z+(c.z-p.z)};
@@ -143,7 +209,7 @@ function crocodileBrain({depth,rand=Math.random,tune=crocodileTune}){
         }else if(c.state==='dive'){
             c.rise+=(-1.2-c.rise)*ease(1.2);
             steer(c.goal,tune.cruise*.6,dt);
-            if(c.timer<=0){c.state='away';c.timer=R(c.lastBite||event?tune.cooldown:tune.wait);}
+            if(c.timer<=0)leave();
         }
         return event;
     }
@@ -151,7 +217,7 @@ function crocodileBrain({depth,rand=Math.random,tune=crocodileTune}){
 }
 
 // Подключение к миру. depth(x,z) — глубина воды (м), water(x,z) — высота поверхности.
-function createCrocodile({scene,depth,water,onBite,sound}){
+function createCrocodile({scene,depth,water,onBite,onSurge,sound}){
     const brain=crocodileBrain({depth});
     const u={crocTime:{value:0},crocJaw:{value:0},crocSwim:{value:1},crocTurn:{value:0}};
     const root=new THREE.Group(),pose=new THREE.Group();
@@ -174,7 +240,10 @@ function createCrocodile({scene,depth,water,onBite,sound}){
         time+=dt;u.crocTime.value=time;
         const c=brain.state;
         if(c.state==='away'&&c.timer<6)load();// заранее грузим модель
-        const ev=brain.update(dt,p,heroDepth);
+        // При медленной загрузке модель не может укусить невидимой.
+        const before=c.state;
+        const ev=brain.update(dt,p,ready?heroDepth:0);
+        if(before==='stalk'&&c.state==='lunge')onSurge?.(brain.ahead(.76));
         const show=ready&&c.state!=='away';
         root.visible=show;
         if(show){
@@ -182,7 +251,7 @@ function createCrocodile({scene,depth,water,onBite,sound}){
             // rise: 0 — спина у поверхности, <0 — глубже, >0 — над водой (бросок)
             root.position.set(c.x,y-.064*L*.45+c.rise*.42,c.z);
             root.rotation.set(0,Math.atan2(-Math.sin(c.dir),Math.cos(c.dir)),0);
-            pose.rotation.z=c.state==='lunge'?Math.max(0,c.rise)*.38:Math.sin(time*.7)*.015;
+            pose.rotation.z=c.state==='lunge'?Math.max(0,c.rise)*.31:Math.sin(time*.7)*.015;
             pose.rotation.x=c.state==='lunge'?0:Math.sin(time*.5)*.02;
             u.crocJaw.value=c.jaw;
             u.crocSwim.value=c.state==='lunge'?.4:c.state==='stalk'||c.state==='flee'?1.4:1;
@@ -200,27 +269,16 @@ function createCrocodile({scene,depth,water,onBite,sound}){
     }
     return {update,brain,get visible(){return root.visible;},get state(){return brain.state;},root,
         // Для проверки: позвать крокодила прямо сейчас.
-        summon(p){const s=brain.findSpot(p);if(!s)return false;load();Object.assign(brain.state,s,{state:'cruise',timer:120,dir:Math.atan2(p.z-s.z,p.x-s.x),rise:-1});return true;}};
+        summon(p){const s=brain.findSpot(p);if(!s)return false;load();Object.assign(brain.state,s,{state:'cruise',timer:120,dir:Math.atan2(p.z-s.z,p.x-s.x),rise:-1,goal:null,rest:0,lastBite:false});return true;}};
 }
 
 // Звук: всплеск (шум) и щелчок челюстей, без файлов.
 function crocodileSound(){
-    let ctx=null;
     return ev=>{
-        try{
-            ctx??=new (globalThis.AudioContext||globalThis.webkitAudioContext)();
-            if(ctx.state==='suspended')ctx.resume();
-            const t=ctx.currentTime,n=Math.floor(ctx.sampleRate*.9),buf=ctx.createBuffer(1,n,ctx.sampleRate),d=buf.getChannelData(0);
-            for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,2.5);
-            const s=ctx.createBufferSource(),f=ctx.createBiquadFilter(),g=ctx.createGain();
-            s.buffer=buf;f.type='lowpass';f.frequency.value=900;g.gain.value=.35;
-            s.connect(f).connect(g).connect(ctx.destination);s.start(t);
-            // щёлк
-            const o=ctx.createOscillator(),og=ctx.createGain();
-            o.type='square';o.frequency.setValueAtTime(180,t+.02);o.frequency.exponentialRampToValueAtTime(60,t+.09);
-            og.gain.setValueAtTime(0,t);og.gain.linearRampToValueAtTime(ev==='bite'?.28:.18,t+.025);og.gain.exponentialRampToValueAtTime(.0001,t+.12);
-            o.connect(og).connect(ctx.destination);o.start(t);o.stop(t+.15);
-        }catch{}
+        const bus=globalThis.GameAudio;
+        bus?.burst(1440,320,.78,.32,{type:'noise',attack:.025});
+        bus?.burst(194,54,.15,ev==='bite'?.24:.13,{type:'triangle',delay:.025});
+        bus?.burst(2640,840,.1,.085,{type:'noise',delay:.053});
     };
 }
 

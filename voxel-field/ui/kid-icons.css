@@ -29,6 +29,8 @@ html body :is([data-art="kid-remove-flowers"],[data-art="kid-remove-room"],[data
 html body [data-art="kid-remove-flowers"]{--sheet:url(icons/remove-flowers.webp)}
 html body [data-art="kid-remove-room"]{--sheet:url(icons/remove-room.webp)}
 html body [data-art="kid-remove-edge"]{--sheet:url(icons/remove-edge.webp)}
+/* 20.12 (F1): «Автоповорот камеры» — фотоаппарат игры и стрелка по кругу */
+html body [data-art="kid-follow"]{--sheet:url(toys/camera-follow.webp);--grid:contain;--col:50%;--row:50%}
 
 /* ---------- Меню ☰: плитки «большая картинка + одно слово» ---------- */
 html body #life-menu>div.kid-grid{display:grid!important;grid-template-columns:repeat(3,96px);gap:6px!important;padding:10px!important;width:max-content;max-width:calc(100vw - 20px)}

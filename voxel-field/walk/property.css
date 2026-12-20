@@ -108,3 +108,5 @@
 #property-dialog .prop-done:disabled{background:#e6f2e3;color:#21553c}
 #property-dialog .prop-total button{padding-inline:12px}
 #property-dialog .prop-row b{font-variant-numeric:tabular-nums}
+#flat-exit{background:#fff9ea;border:1px solid #d6c9ad;border-radius:20px;color:#244933;pointer-events:auto;min-height:44px;padding:7px 14px;font:800 15px system-ui;box-shadow:0 3px 12px #18281a33}
+#flat-exit[hidden]{display:none!important}

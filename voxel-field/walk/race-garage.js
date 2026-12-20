@@ -219,14 +219,14 @@ const plugin={
         if(k==='set'){
             if(wearing(r,v))return;
             const p=plan(r,c,v,g.prices);
-            if(p.cost&&(g.earth.family.coins<p.cost||!g.earth.pay(p.cost)))return shake(b);
+            if(p.cost&&!g.charge(b,p.cost))return;   // примерка: платит галочка в окне гаража
             p.apply(r);return g.apply();
         }
         if(k==='race'||k==='light'||k==='num'){
             const n=+v,now=r[k]||0;if(n===now)return;
             const b0=bal();
             const price=owns(r,k+':'+v)?0:k==='race'?(n===1?b0.slick:b0.drift_tyres):k==='light'?b0.light[n]-b0.light[now]:b0.num;
-            if(price>0&&(g.earth.family.coins<price||!g.earth.pay(price)))return shake(b);
+            if(price>0&&!g.charge(b,price))return;
             if(n)r[k]=n;else delete r[k];
             if(k==='race'&&n)delete r.tyre;   // гоночные шины вместо обычных
             return g.apply();

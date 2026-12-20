@@ -471,7 +471,7 @@ async function mapWalk(world,earth,poses) {
     // Герой и животные используют разные строки общего листа. Отдельный
     // лист Эмилии нужен только в резервном 2D-режиме и только при её выборе.
     const elina=ResidentChoice.selected==='elina';
-    const mapIndex=elina?0:ResidentChoice.index;
+    const mapIndex=elina||ResidentChoice.selected==='girl'?0:ResidentChoice.index;
     const elinaRows={0:0,1:1,2:2,40:3,41:4,42:5,43:6,56:7,57:8,64:9,68:10};
     const heroMotion=elina?new Image():motion;
     if(elina){
@@ -777,7 +777,7 @@ async function mapWalk(world,earth,poses) {
         if(fishing.cast&&now/1000-fishing.cast.time>=1.2){
             const f=fishing.cast;
             const t=f.landing?clamp((now/1000-f.landing.start)/1.2,0,1):0;
-            const [gu,gv,tu,tv]=tackle[ResidentChoice.selected][f.landing?'reel':'fish'][Math.floor(phase*8)];
+            const [gu,gv,tu,tv]=tackle[ResidentChoice.selected==='girl'?'resident':ResidentChoice.selected][f.landing?'reel':'fish'][Math.floor(phase*8)];
             const handX=x+facing*(gu*1.75-1.25)*2.7,handZ=z+(1.60-gv*1.75)*2.7;
             const tipX=x+facing*(tu*1.75-1.25)*2.7,tipZ=z+(1.60-tv*1.75)*2.7;
             const fx=f.x+(handX-f.x)*t,fz=f.z+(handZ-f.z)*t+.6*Math.sin(t*Math.PI);
@@ -797,12 +797,12 @@ async function mapWalk(world,earth,poses) {
         const action=garden.action;
         let held=null;
         if(action?.kind==='dig'&&action.volume&&!action.thrown){
-            const uv=tackle[ResidentChoice.selected].dig[Math.min(7,Math.floor(phase*8))];
+            const uv=tackle[ResidentChoice.selected==='girl'?'resident':ResidentChoice.selected].dig[Math.min(7,Math.floor(phase*8))];
             if(uv)held={x:x+facing*(uv[2]*1.75-1.25)*2.7,z:z+(1.60-uv[3]*1.75)*2.7,y:ground(x,z)+.04,volume:action.volume};
         }
         drawClodsOnMap(ctx,garden.flying,held,ground);
         if(action?.kind==='harvest'&&phase>=.44&&phase<.96){
-            const uv=tackle[ResidentChoice.selected].harvest[Math.min(7,Math.floor(phase*8))];
+            const uv=tackle[ResidentChoice.selected==='girl'?'resident':ResidentChoice.selected].harvest[Math.min(7,Math.floor(phase*8))];
             const img=harvestIcons[action.crop];
             if(img.complete&&img.naturalWidth){
                 const hx=x+facing*(uv[0]-.5)*2.7,hz=z+(.85-uv[1])*2.7;
@@ -810,7 +810,7 @@ async function mapWalk(world,earth,poses) {
             }
         }
         if(action?.kind==='plant'&&phase>.10&&phase<.73){
-            const uv=tackle[ResidentChoice.selected].plant[Math.min(7,Math.floor(phase*8))];
+            const uv=tackle[ResidentChoice.selected==='girl'?'resident':ResidentChoice.selected].plant[Math.min(7,Math.floor(phase*8))];
             const age=action.seed?action.time-action.seed.time:0,u=clamp(age/.15,0,1);
             const handX=x+facing*(uv[0]-.5)*2.7,handZ=z+(.85-uv[1])*2.7;
             ctx.fillStyle='#e8bc68';ctx.beginPath();ctx.ellipse(handX+(action.x-handX)*u,handZ+(action.z-handZ)*u,.043,.064,.4,0,Math.PI*2);ctx.fill();
@@ -863,7 +863,7 @@ async function play() {
     const wages=collectQuarryPay(earth);
     // Монеты аккаунта хранятся на сервере (wallet.js, supabase/wallet.sql).
     globalThis.Wallet?.attach(earth);
-    const poses=gardenToolPoses((await (await getAsset('models/tool-poses.json')).json())[chosen],chosen,typeof PersonLook!=='undefined'?PersonLook.mine():null);
+    const poses=gardenToolPoses((await (await getAsset('models/tool-poses.json')).json())[chosen==='girl'?'elina':chosen],chosen,typeof PersonLook!=='undefined'?PersonLook.mine():null);
     if(window.location.hash==='#map')return mapWalk(world,earth,poses);
     const mobile=mobileGraphics();
     const android=/Android/.test(navigator.userAgent)||navigator.userAgentData?.platform==='Android';
@@ -1024,7 +1024,7 @@ async function play() {
     const skyLight=createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile});
     const contactShade=createContactShade(THREE,scene,renderer,{earth,sun,mobile});
     // День, ночь, дождь и снег (weather.js). Свет берёт за основу то, что настроили выше.
-    const weather=typeof WorldWeather!=='undefined'?WorldWeather.create(THREE,{scene,renderer,camera,sun,probe:skyLight.probe,mobile,ground,
+    const weather=typeof WorldWeather!=='undefined'?WorldWeather.create(THREE,{scene,renderer,camera,sun,probe:skyLight.probe,mobile,ground,grain,
         lamps:()=>typeof cityPlan==='undefined'||!cityPlan.layout?[]:cityPlan.layout.items.filter(o=>o.t==='lamp')}):null;
     globalThis.walkWeather=weather;   // для проверки
     const bedPixels=new Uint8Array(width*depth*4);
@@ -1251,9 +1251,10 @@ ${paint.bedShader}
             depth:(x,z)=>riverLevel-floor(x,z),
             water:(x,z)=>waves.height(x,z,elapsed),
             sound:crocodileSound(),
-            onBite:({x,z})=>{
-                const p=resident.position;let dx=p.x-x,dz=p.z-z;const l=Math.hypot(dx,dz)||1;
-                crocKnock.x=dx/l*4;crocKnock.z=dz/l*4;crocKnock.t=.35;
+            onSurge:({x,z})=>waves.disturb(x,z,elapsed,.17),
+            onBite:({x,z,dir})=>{
+                // Импульс по ходу броска, даже если нос прошёл чуть дальше героя.
+                crocKnock.x=Math.cos(dir)*4;crocKnock.z=Math.sin(dir)*4;crocKnock.t=.35;
                 waves.disturb(x,z,elapsed,.3);
                 flash();
                 globalThis.Wellbeing?.sick('bite',true);
@@ -1732,6 +1733,7 @@ ${bedLight('terrainPoint.y')}
     const person=await spawn('resident');
     globalThis.ModelView?.attach(renderer,person);
     const resident=person.body;
+    let snowUp=0;
     const poseShade=mobile?mobilePoseShade(THREE,person,sun):null;
     // remember what the resident is doing so other players can see the same motion
     let selfAnim='idle',selfRate=24;
@@ -1763,7 +1765,7 @@ ${bedLight('terrainPoint.y')}
     }
     const joints=person.joints;
     const [swimLine,restLine]={resident:[1.02,1.41],mark:[1.10,1.42],lina:[1.12,1.43],ilya:[1.12,1.45],
-        elina:[.59*person.height,.79*person.height]}[chosen];
+        elina:[.59*person.height,.79*person.height],girl:[.59*person.height,.79*person.height]}[chosen];
     const prize=makeCatchFish(),rewardPoint=new THREE.Vector3();
     prize.visible=false;scene.add(prize);
     const hookFish=new THREE.Sprite(new THREE.SpriteMaterial({transparent:true,depthWrite:false}));
@@ -1798,7 +1800,7 @@ ${bedLight('terrainPoint.y')}
     const life=lifeHud(earth,garden,p=>{
         if(!globalThis.objectActs?.paused&&!globalThis.walkRide?.riding)globalThis.objectActs?.clearQueue?.();fishing.interrupt();target=new THREE.Vector3(p.x,ground(p.x,p.z),p.z);
     },person.react);
-    createQuests(earth,{showPage:p=>garden.showPage(p),openBag:life.openBag});
+    const quests=createQuests(earth,{showPage:p=>garden.showPage(p),openBag:life.openBag});
     globalThis.Mood?.start(earth,{hero:ResidentChoice.selected,react:person.react});
     globalThis.Hygiene?.attach(scene);
     const pickupRoute=createPickupRoute({collision,ground,current:()=>target,
@@ -1850,13 +1852,13 @@ ${bedLight('terrainPoint.y')}
     const cottage=createCottageGarden(THREE,scene,world,ground,earth,light);
     const garageDoors=createGarageDoors(THREE,scene,earth);
     const roofs=createRoofs(THREE,scene,earth);globalThis.walkRoofs=roofs;
-    const furniture=createFurniture(THREE,scene,{earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
+    const furniture=createFurniture(THREE,scene,{camera,earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Новая вещь появляется возле жителя, а не в точке (0,0) на дне реки (20.12.2026).
     furniture.setFocus(()=>({x:resident.position.x,z:resident.position.z}));
     // Меню действий у мебели: сесть, поспать, смотреть ТВ… (object-acts.js)
-    const acts=createObjectActs(THREE,{scene,garden,inTransit:()=>tractor.driving||tractor.approaching||ride.riding||ride.boarding.state,blocked:()=>garden.building||city.busy||social.open||fishing.cast||body.falling||body.climbing,furniture,collision,earth,person,resident,camera,occupant:item=>social.occupant(item),hero:()=>ResidentChoice.selected,
+    const acts=createObjectActs(THREE,{scene,garden,apartmentItems:()=>city?.homes.active?.items,inTransit:()=>tractor.driving||tractor.approaching||ride.riding||ride.boarding.state,blocked:()=>garden.building||city.busy||social.open||fishing.cast||body.falling||body.climbing,furniture,collision,earth,person,resident,camera,occupant:item=>social.occupant(item),hero:()=>ResidentChoice.selected,
         walkTo:p=>{fishing.interrupt();garden.cancel();berries.cancel();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();return target;},
         currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
     globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
@@ -2144,7 +2146,7 @@ ${bedLight('terrainPoint.y')}
     const homePicker=createHomePicker(THREE,scene,{homestead,world,ground,friendIds:()=>net.friendIds,
         message:t=>{hint.textContent=t;hint.hidden=!t;},
         go:(x,z)=>{garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
-    city=createCity(THREE,scene,{ground,mobile,plants:templates,light,earth,sky,camera,
+    city=createCity(THREE,scene,{ground,mobile,plants:templates,light,earth,sky,camera,furniture:globalThis.furnitureShop,
         hero:()=>ResidentChoice.selected,walkTo:p=>{
             fishing.interrupt();garden.cancel();berries.cancel();
             target=new THREE.Vector3(p.x,floor(p.x,p.z),p.z);
@@ -2168,7 +2170,27 @@ ${bedLight('terrainPoint.y')}
             // «Липовая аллея» на карте — это долина с участками: идём к своему.
             if(x===-4&&z===36){const h=homestead.spawn();if(h){x=h.x;z=h.z;}}
             stopInput();garden.resumeWalk();reset();body.reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
-    const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
+    // E2: стрелки на земле к цели задания и круглый значок над целью (goal-trail.js).
+    // В городе стрелки лежат поверх асфальта, плитки и «зебры» (они выше земли на 5–13 см).
+    const trailY=(x,z)=>typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)?Math.max(ground(x,z),cityPlan.level)+.16:ground(x,z)+.05;
+    const goalTrail=typeof createGoalTrail==='function'?createGoalTrail(THREE,scene,trailY):null;
+    // Задание «Город»: «Зайди в магазин / в кафе» — стрелки к двери, когда житель в городе.
+    const questDoors={'inside:🛒':['shop','../ui/toys/bag.webp'],'inside:☕':['cafe','../ui/toys/dish.webp']};
+    let questTarget=null;
+    function questTrail(p){
+        const chain=typeof questChains!=='undefined'&&questChains.find(c=>c.id==='city');
+        const step=chain&&chain.steps[quests?.state?.chains?.city?.step|0];
+        const want=step&&questDoors[step.count];
+        const door=want&&city.doors.find(d=>d.b.s===want[0]&&d.b.name===cityPlan.styles[want[0]].name);
+        const spot=door&&{x:door.x+door.ox*1.6,z:door.z+door.oz*1.6};
+        if(!spot||Math.hypot(p.x-spot.x,p.z-spot.z)>140||Math.hypot(p.x-spot.x,p.z-spot.z)<1.4){
+            if(questTarget){goalTrail.hide();questTarget=null;}
+            return;
+        }
+        if(questTarget!==door){questTarget=door;goalTrail.show(spot,{picture:want[1]});}
+        goalTrail.update(p);
+    }
+    const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),trail:goalTrail});
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
     const services=createServices(THREE,scene,{city,earth,ground,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const clinic=createClinic(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
@@ -2256,8 +2278,8 @@ ${bedLight('terrainPoint.y')}
                 return 'Заверши текущее действие и выйди из транспорта.';
             if(!collision.free(x,z)||ground(x,z)<riverLevel+.15)return 'У входа сейчас нет свободного места.';
             stopInput();garden.resumeWalk();reset();body.reset();
-            resident.position.set(x,ground(x,z),z);resident.rotation.y=heading+Math.PI;
-            wilderness.update(x,z);yaw=heading;pitch=.34;followCamera.pause();
+            resident.position.set(x,city.floorAt(x,z)??ground(x,z),z);resident.rotation.y=heading+Math.PI;
+            wilderness.update(x,z);yaw=heading;pitch=city.homes.active?.68:.34;followCamera.pause();
         }});
     createEconomy(earth,{openProperty:()=>propertyMenu.open(null,true),message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Звери не заходят в дома (даже в двери: держатся в стороне от фундамента) и
@@ -2471,7 +2493,11 @@ ${bedLight('terrainPoint.y')}
             if(!arranging&&!garden.building&&!garden.enabled&&!fishing.cast&&!ride.riding&&!freeCam&&!city.busy){
                 // Query surfaces first. A hidden chair must neither open a card nor start editing.
                 const limit=hit?.distance??Infinity;
-                const home=furniture.hitTest(ray,limit+.05);
+                const apartment=city.homes.hit(ray,limit+.05);
+                if(apartment&&!apartment.item.present()){
+                    propertyMenu.open(city.homes.active.key);return;
+                }
+                const home=apartment||furniture.hitTest(ray,limit+.05);
                 const venue=city.pickVenue(ray,home?.distance??limit);
                 const surface=venue||home;
                 const wall=cottage.pickWallRecord(ray,surface?.distance??limit);
@@ -2484,7 +2510,8 @@ ${bedLight('terrainPoint.y')}
                     else if(acts.acting)acts.wake();
                     else{
                         acts.cancel();target=null;motionState.stop();
-                        if(venue?.clinic)clinic.action(venue.clinic,venue.station);
+                        if(venue?.crew)venue.crew();
+                        else if(venue?.clinic)clinic.action(venue.clinic,venue.station);
                         else if(venue)acts.venueMenu(venue,e);
                         else acts.tap(ray,hit?.point,e,home.item);
                     }
@@ -2586,7 +2613,8 @@ ${bedLight('terrainPoint.y')}
             if(q&&q.kind!==4&&!earth.felled.has(q.x+','+q.z))trees+=Math.max(0,1-Math.hypot(q.x-p.x,q.z-p.z)/10);
         }
         return {camera,trees:Math.min(1,trees*.62),wind:Math.hypot(wind.x,wind.z),
-            rain:weather?weather.raining:town.rainVisible,minute:town.minute,treating:!!clinic.treatment&&city.venue?.s==='hospital',
+            rain:weather?weather.state.w.rain:town.rainVisible,snow:weather?.state.snow,snowing:weather?.snowing,
+            activity:acts.soundKind,minute:town.minute,treating:!!clinic.treatment&&city.venue?.s==='hospital',
             room:city.venue?.s||(currentLevel?.home?.size&&!garden.building?'home':null),
             car:autos.sound};
     },()=>autos.sound);
@@ -2817,6 +2845,7 @@ ${bedLight('terrainPoint.y')}
         city.update(dt,p,resident);
         estate.update(dt,p,camera);propertyMenu.update(dt);
         oddJobs.update(p);
+        if(!oddJobs.active&&goalTrail)questTrail(p);
         careers.update(dt);
         gate.update(p,tractor.driving,dt);
         services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);
@@ -2843,7 +2872,7 @@ ${bedLight('terrainPoint.y')}
             const busy=swimming>0||depthHere>.45||tractor.driving||ride.riding||ride.boarding.state||autos.active||
                 acts.acting||acts.resting||acts.busy||garden.action||fishing.cast||editing||social.open||city.busy||
                 litter.picking||berries.picking||mushrooms.picking;
-            if(!busy)body.jump(p,ResidentChoice.selected==='elina'?2.8:3.1);
+            if(!busy)body.jump(p,person.height<1.4?2.8:3.1);
         }
         if(swimming>0){
             const stroke=clamp((pace-.05)/.9,0,1);
@@ -3013,7 +3042,8 @@ ${bedLight('terrainPoint.y')}
         wildlife.update(dt,p);care.update(dt,p);wildFeeder?.update(dt);
         animalView.setFromProjectionMatrix(animalViewMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
         animalFrame++;
-        crocodile?.update(dt,p,swimming>0?Math.max(depthHere,.5):depthHere);
+        // На технике и над водой герой недоступен, даже если дно под ним глубокое.
+        crocodile?.update(dt,p,tractor.driving||autos.active||ride.riding||p.y>riverLevel?0:depthHere);
         if(crocKnock.t>0){
             const k=Math.min(dt,crocKnock.t);crocKnock.t-=k;
             const nx=p.x+crocKnock.x*k,nz=p.z+crocKnock.z*k;
@@ -3106,6 +3136,7 @@ ${bedLight('terrainPoint.y')}
         const tilt=pitch+viewBlend*(.30-pitch)+rearView*.12+(closeView?closeView.pitch*closeView.k:0);
         // At the threshold leave room for both tables on a portrait screen.
         let walkDistance=freeCam?9*buildZoom:11.5*zoomScale*(tractor.driving?1.2+.2*Math.min(1,Math.abs(tractor.speed)/6):1);
+        if(city.homes.active&&!freeCam)walkDistance=clamp(5.5/camera.aspect,5.9,8.8)*zoomScale;
         if(cafe)walkDistance*=clamp(.59/camera.aspect,1,1.35);
         if(closeView){
             const close=visitView?clamp(1.68/camera.aspect,2.85,4.4):3.6;
@@ -3205,12 +3236,15 @@ ${bedLight('terrainPoint.y')}
             if(pinPoint.z < -1||pinPoint.z>1||Math.abs(pinPoint.x)>1||Math.abs(pinPoint.y)>1)return null;
             return {x:(1+pinPoint.x)*hostSize.w/2,y:(1-pinPoint.y)*hostSize.h/2};
         },fishing);
+        globalThis.WorldPins?.update(camera,p,hostSize);
         rewardPoint.copy(p);rewardPoint.y+=2.05;rewardPoint.project(camera);
         fishing.positionReward((1+rewardPoint.x)*hostSize.w/2,(1-rewardPoint.y)*hostSize.h/2,now/1000);
         if(rewardPoint.z<1)globalThis.Mood?.place((1+rewardPoint.x)*hostSize.w/2,(1-rewardPoint.y)*hostSize.h/2);else globalThis.Mood?.place(NaN,NaN);
         globalThis.Hygiene?.update(dt,elapsed,p);
         updateBuiltGrid();
-        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||inFish?0:Math.min(9,measured),
+            !frozen&&depthHere>.05,work,onFoot&&body.falling,ride.riding);
+        birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Пока рыбалка загружается, мир остаётся в кадре с прежней чёткостью.
         const coverState=worldOverlay();
         const worldPaused=coverState==='covered';
@@ -3221,10 +3255,17 @@ ${bedLight('terrainPoint.y')}
         perf?.part(7);
         if(!worldPaused){
             try{
+                // Земля под снегом поднята в шейдере, поэтому на время кадра поднимаем и жителя,
+                // иначе ступни тонут в снегу. Ноги чуть проваливаются (×.75), как в рыхлом снегу.
+                snowUp=0;
+                if(weather&&!driving&&!autos.active&&!ride.riding&&!city.venue&&!currentLevel?.home?.size&&
+                    Math.abs(resident.position.y-ground(resident.position.x,resident.position.z))<.08)
+                    snowUp=.75*weather.snowLift(resident.position.x,resident.position.z);
+                resident.position.y+=snowUp;
                 landscape.begin(camera);
                 hd.set(graphics.mode);
                 if(hd.active)hd.render();else renderer.render(scene,camera);
-            }finally{landscape.end();}
+            }finally{landscape.end();resident.position.y-=snowUp;snowUp=0;}
         }
         perf?.part(8);
         globalThis.walkBlackbox?.where(camera.position.x,camera.position.z,(weather?.raining?1:0)|(weather?.snowing?2:0)|(weather?.night?4:0)|(hd.active?8:0)|(city.venue?16:0));
