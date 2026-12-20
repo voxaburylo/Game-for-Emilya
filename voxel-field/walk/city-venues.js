@@ -110,7 +110,7 @@ function tableOrder(earth,hero,index,valid){
         }};
 }
 
-function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,awningTexture,
+function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,bladeSign,awningTexture,
     ground,camera,walkTo,earth,hero,mobile,roofKit,windowPane,seeded,weathered}){
     const cache=new Map();
     const interiors=createCityInteriors(THREE,{details,tex,merger,shared});
@@ -197,10 +197,13 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         frames.mesh(accent,front);panes.mesh(glass,front);
         merger().box(w,h-2.55,.24,0,(h+2.55)/2,Z-.12,0,style.wallSize).mesh(plaster,front);
         const pairs=details.storefront(o,plan,front,roof,ink);
+        const picture=globalThis.WalkSigns?.pictureFor?.(s,b.name)||(plan.clinic?'hospital':'');
         const signW=Math.min(w-1.96,plan.clinic?6.2:4.8),signH=Math.min(signW*.1875,h-2.86);
         const sign=new THREE.Mesh(new THREE.PlaneGeometry(signW,signH),
-            lambert({map:shopfrontSign(b.name.toUpperCase(),ink,!!plan.clinic)}));
-        sign.position.set(0,Math.min(h-.05-signH/2,3.43),Z+.045);front.add(sign);
+            lambert({map:shopfrontSign(b.name.toUpperCase(),ink,picture)}));
+        sign.position.set(0,Math.min(h-.05-signH/2,3.43),Z+.045);front.add(sign);sign.userData.picture=picture;
+        // The same picture on a round sign sticking out of the wall, seen from along the street.
+        if(picture&&bladeSign)bladeSign(picture,ink,Math.min(X-.3,signW/2+1.35),sign.position.y,Z+.55,front);
         if(style.beacon){
             // The blue lamp over the police station's sign.
             const lamp=new THREE.Mesh(new THREE.BoxGeometry(.5,.32,.22),new THREE.MeshBasicMaterial({color:style.beacon}));

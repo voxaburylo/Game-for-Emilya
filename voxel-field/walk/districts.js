@@ -22,25 +22,25 @@ function createDistrictMap({field,position,travel,people,quarries,atlas,plants,f
     // The offline road builder reads the initial targets here before roads exist.
     // In the game use the actual endpoints, including new destinations.
     const D=[
-        {name:'Липовая аллея',x:-4,z:36,home:true,color:'#e0b75a'},
-        {name:'Центр',x:64,z:4,color:'#c8586f',city:true},
-        {name:'Сосновый бор',x:-150,z:-90,color:'#3f7d4f'},
-        {name:'Горный перевал',x:63,z:-120,color:'#9a8d78'},
-        {name:'Берег притока',x:-128,z:168,color:'#4a93a8'},
-        {name:'Ольховая слобода',x:150,z:90,color:'#b9785a'},
-        {name:'Озёрный край',x:20,z:220,color:'#5aa0c8'},
-        {name:'Северные холмы',x:-20,z:-230,color:'#8aa35c'},
-        {name:'Грибная гора',x:-60,z:-192,color:'#8c6239'},   // площадка у подножия, тропа ведёт на макушку (frontier.js mushroomMount)
-        {name:'Дальние луга',x:220,z:-20,color:'#c8b45a'},
-        {name:'Западная ферма',x:-220,z:30,color:'#c98f4a'},
+        {name:'Липовая аллея',x:-4,z:36,home:true,color:'#e0b75a',icon:'🏡'},
+        {name:'Центр',x:64,z:4,color:'#c8586f',city:true,icon:'🏙️'},
+        {name:'Сосновый бор',x:-150,z:-90,color:'#3f7d4f',icon:'🌲'},
+        {name:'Горный перевал',x:63,z:-120,color:'#9a8d78',icon:'🏔️'},
+        {name:'Берег притока',x:-128,z:168,color:'#4a93a8',icon:'🎣'},
+        {name:'Ольховая слобода',x:150,z:90,color:'#b9785a',icon:'🏘️'},
+        {name:'Озёрный край',x:20,z:220,color:'#5aa0c8',icon:'🛶'},
+        {name:'Северные холмы',x:-20,z:-230,color:'#8aa35c',icon:'🌄'},
+        {name:'Грибная гора',x:-60,z:-192,color:'#8c6239',icon:'🍄'},   // площадка у подножия, тропа ведёт на макушку (frontier.js mushroomMount)
+        {name:'Дальние луга',x:220,z:-20,color:'#c8b45a',icon:'🌼'},
+        {name:'Западная ферма',x:-220,z:30,color:'#c98f4a',icon:'🚜'},
     ];
     // Места-значки (не районы, своей дороги не ждут): автодром (race-track.js) — клетчатый флаг.
     const MARKS=[{x:226,z:-207,name:'Автодром',icon:'🏁'}];
-    if(cityPlan.layout?.sin)D.splice(2,0,{name:'Синельникове',x:122.6,z:28.14,color:'#347b80'});
+    if(cityPlan.layout?.sin)D.splice(2,0,{name:'Синельникове',x:122.6,z:28.14,color:'#347b80',icon:'🏢'});
     for(const {name,x,z} of cityPlan.ends){
         const d=D.find(o=>o.name===name);
         if(d)Object.assign(d,{x,z});
-        else D.push({name,x,z,color:'#457e63'});
+        else D.push({name,x,z,color:'#457e63',icon:'📍'});
     }
     const wet=(x,z)=>field.mapHeight(x,z)<riverLevel+.2;
     for(const d of D){
@@ -319,15 +319,23 @@ ${control('dismiss','Закрити карту',cross)}
         }
     }
     const labelEls=new Map();
-    function label(key,name,cls,swatch){
+    // icon: a big picture of the district (children who cannot read), the name stays small under it.
+    function label(key,name,cls,swatch,icon){
         let e=labelEls.get(key);
         if(!e){
             e=document.createElement('span');labels.append(e);labelEls.set(key,e);
             e.onkeydown=ev=>{if(ev.key==='Enter'||ev.key===' '){ev.preventDefault();e.click();}};
         }
-        if(e.className!==cls||e._name!==name){
-            e.className=cls;e._name=name;e._w=e._hh=0;e.textContent='';
+        if(e.className!==cls||e._name!==name||e._icon!==icon){
+            e.className=cls;e._name=name;e._icon=icon;e._w=e._hh=0;e.textContent='';
             if(cls==='site')e.innerHTML=mineIcon;
+            if(icon){
+                const pic=document.createElement('b');pic.className='dm-pic';pic.textContent=icon;pic.setAttribute('aria-hidden','true');
+                if(swatch)pic.style.borderColor=swatch;
+                const small=document.createElement('small');small.textContent=name;
+                e.append(pic,small);e.classList.add('district');e.setAttribute('aria-label',name);
+                return e;
+            }
             if(swatch){const dot=document.createElement('i');dot.style.background=swatch;e.append(dot);}
             e.append(name);
         }
@@ -438,10 +446,10 @@ ${control('dismiss','Закрити карту',cross)}
         if(model.dots)model.dots.visible=cam.dist>190;
         placeCamera();renderer.render(scene,camera);
         const used=new Set(),shown=[];
-        const put=(key,x,y,z,name,cls,onclick,priority,swatch,id)=>{
+        const put=(key,x,y,z,name,cls,onclick,priority,swatch,id,icon)=>{
             v3.set(x,y,z).project(camera);
             if(v3.z>=1||v3.z<=-1||Math.abs(v3.x)>1.04||Math.abs(v3.y)>1.04)return;
-            const e=label(key,translated(name),cls,swatch);used.add(key);
+            const e=label(key,translated(name),cls,swatch,icon);used.add(key);
             const sx=(v3.x+1)/2*W,sy=(1-v3.y)/2*H;
             e.style.left=sx+'px';e.style.top=sy+'px';
             shown.push({e,sx,sy,depth:v3.z,priority});
@@ -452,7 +460,7 @@ ${control('dismiss','Закрити карту',cross)}
         for(const d of MARKS)if(d!==selected)put(d.name,d.x,field.mapHeight(d.x,d.z)+6,d.z,d.icon,'place icon',()=>select(d),2);
         for(const d of D){
             if(d===selected||data.places.some(o=>o.site&&o.x===d.x&&o.z===d.z))continue;
-            put(d.name,d.x,field.mapHeight(d.x,d.z)+6,d.z,d.name,'',()=>select(d),2,d.color);
+            put(d.name,d.x,field.mapHeight(d.x,d.z)+6,d.z,d.name,'',()=>select(d),2,d.color,null,d.icon);
         }
         // Свой дом — один большой 🏠 над своим домом (или над площадкой своего участка,
         // пока дом не построен). Чужие дома — маленький серый домик с ником, дома друзей — зелёные.

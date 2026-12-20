@@ -23,3 +23,25 @@ test('заголовки, цены и широкие имена остаются
         assert.deepEqual(lines.splice(0),[title,...rows]);
     }
 });
+
+test('E1: у каждого здания города своя картинка на вывеске, картинка рисуется внутри квадрата',()=>{
+    const styles=['shop','cafe','bakery','hospital','police','fire','school','post','office'];
+    const kinds=styles.map(s=>signs.pictureFor(s,''));
+    assert.deepEqual(kinds,styles,'каждый вид здания получает свою картинку');
+    assert.equal(new Set(kinds).size,styles.length,'две разные вывески не делят одну картинку');
+    assert.equal(signs.pictureFor('house',''),'','у жилого дома нет картинки');
+    assert.equal(signs.pictureFor('shop','Кафе у фонтана'),'cafe');
+    assert.equal(signs.pictureFor('shop','Автосервис'),'garage');
+    let box=null;
+    const point=(x,y)=>{box.push([x,y]);};
+    const g={save(){},restore(){},translate(){},scale(){},rotate(){},fillRect(x,y,w,h){point(x,y);point(x+w,y+h);},strokeRect(x,y,w,h){point(x,y);point(x+w,y+h);},
+        beginPath(){},closePath(){},fill(){},stroke(){},moveTo:point,lineTo:point,arc(x,y,r){point(x-r,y-r);point(x+r,y+r);},
+        ellipse(x,y,rx,ry){point(x-rx,y-ry);point(x+rx,y+ry);},quadraticCurveTo(a,b,x,y){point(x,y);},bezierCurveTo(a,b,c,d,x,y){point(x,y);}};
+    for(const k of [...styles,'garage','tractor']){
+        box=[];
+        assert.ok(signs.picture(g,k,0,0,100,'#123456'),k);
+        assert.ok(box.length>3,k+' рисует что-то');
+        if(k!=='garage'&&k!=='tractor')for(const [x,y] of box)assert.ok(x>=-8&&x<=108&&y>=-8&&y<=108,k+' не вылезает за квадрат: '+x+','+y);
+    }
+    assert.equal(signs.picture(g,'nothing',0,0,100,'#000'),false);
+});
