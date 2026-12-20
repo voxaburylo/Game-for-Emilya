@@ -921,8 +921,10 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     }
 
     // ---------- где гараж ----------
+    // Общие гаражи вне дома (бокс на автодроме, race-life.js) — те же подъёмники и инструменты.
+    const garageItems=()=>[...(furniture.items||[]),...(globalThis.publicGarageItems||[])];
     function liftUnder(c){
-        for(const o of furniture.items||[]){
+        for(const o of garageItems()){
             if(o.id!=='car_lift'||!o.obj?.visible)continue;
             const dx=c.x-o.x,dz=c.z-o.z,cs=Math.cos(o.rot||0),sn=Math.sin(o.rot||0);
             if(Math.abs(dx*cs-dz*sn)<1&&Math.abs(dx*sn+dz*cs)<2.4)return o;
@@ -930,7 +932,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
         return null;
     }
     function inGarage(c){
-        for(const o of furniture.items||[])if(garageTools.has(o.id)&&o.obj?.visible&&Math.hypot(c.x-o.x,c.z-o.z)<5.5)return true;
+        for(const o of garageItems())if(garageTools.has(o.id)&&o.obj?.visible&&Math.hypot(c.x-o.x,c.z-o.z)<5.5)return true;
         for(const w of earth.walls.values())if(w.gate&&Math.hypot(c.x-(w.x+.5),c.z-w.z)<7)return true;
         return false;
     }
