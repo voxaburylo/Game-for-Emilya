@@ -392,7 +392,7 @@ function poseTractorDriver(person,s,motion,dt,gripRim){
         body.rotateY(Math.PI*(1-motion.arm));
     }else body.rotation.set(-s.pitch,s.yaw+Math.PI,-s.roll,'YXZ');
     person.play('sit',24,dt,undefined,true);
-    const scale=person.height/1.76,child=person.model==='elina';
+    const scale=person.height/1.76,child=(person.model==='elina'||person.model==='girl');
     // У Элины короче руки. В самосвале она сидит ближе к переднему
     // краю подушки. На кочках оставляем локтям запас для поворота руля.
     const slide=child?(s.tipper?.15:0)+.2*(1.2-person.height):
@@ -456,7 +456,7 @@ function farmDriverGrip(THREE){
         const thickness=chassis.userData.vehicle==='tipper'?.018:.020;
         // Более низкий хват и разведённые локти уменьшают перегиб
         // запястий Элины на дальнем краю обода при полном повороте.
-        const child=person.model==='elina',arm=motion.arm||0;
+        const child=(person.model==='elina'||person.model==='girl'),arm=motion.arm||0;
         const cab=farmCab[chassis.userData.vehicle];
         const rear=cab.rear?THREE.MathUtils.smoothstep(arm,.66,.95):0;
         const drive=1-THREE.MathUtils.smoothstep(arm,0,.23);

@@ -208,8 +208,8 @@ function forestEarth(world,{district=false,job=null}={}){
     family.logs=0;
     family.fishUsed=emptyFishStock();
     family.cooked=Object.fromEntries(Object.keys(kitchenRecipes).map(id=>[id,0]));
-    family.satiety={resident:45,mark:45,lina:45,ilya:45,elina:45};
-    family.mealTime={resident:0,mark:0,lina:0,ilya:0,elina:0};
+    family.satiety={resident:45,mark:45,lina:45,ilya:45,elina:45,girl:45};
+    family.mealTime={resident:0,mark:0,lina:0,ilya:0,elina:0,girl:0};
     // Короткая запись отдельно от большого сохранения участка. Время еды
     // меняется только при настоящем перекусе, за ним следят задания.
     const clocks=new Map(),clockKey=hero=>'riverside.walk.needs.v1.'+hero;
