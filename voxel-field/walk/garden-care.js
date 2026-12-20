@@ -190,7 +190,8 @@ function createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,openCell,
             const img=new Image();img.src='models/harvest-carrot.png';
             const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;
             img.onload=()=>{g.drawImage(img,14,26,100,100);t.needsUpdate=true;};
-            const m=new THREE.MeshStandardMaterial({map:t,roughness:.85});
+            // Слегка светится сам, чтобы пакетик было видно ночью без круга-подсветки.
+            const m=new THREE.MeshStandardMaterial({map:t,roughness:.85,emissive:0xffffff,emissiveMap:t,emissiveIntensity:.35});
             const side=new THREE.MeshStandardMaterial({color:0xc9ad78,roughness:.9});
             obj=new THREE.Mesh(new THREE.BoxGeometry(.128,.176,.012),[side,side,side,side,m,m]);
         }else if(name.startsWith('fruit:')){
@@ -209,7 +210,7 @@ function createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,openCell,
         if(name==='watering-can')inner.rotation.y=-.6;
         templates[name]=wrap;return wrap;
     }
-    // Светящееся кольцо под значком и мягкий круг-подсветка, чтобы значок было видно издалека.
+    // Светящееся кольцо под значком, чтобы значок было видно издалека.
     const ringGeo=new THREE.RingGeometry(.42,.5,40);ringGeo.rotateX(-Math.PI/2);
     const glowTex=(()=>{const c=document.createElement('canvas');c.width=c.height=64;const g=c.getContext('2d');
         const r=g.createRadialGradient(32,32,2,32,32,32);r.addColorStop(0,'rgba(255,255,255,.95)');r.addColorStop(.55,'rgba(255,255,255,.55)');r.addColorStop(1,'rgba(255,255,255,0)');
@@ -219,7 +220,9 @@ function createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,openCell,
     function makeIcon(need,art=iconOf[need]){
         const g=new THREE.Group();
         const glow=new THREE.Sprite(new THREE.SpriteMaterial({map:glowTex,color:tone[need],transparent:true,opacity:.55,depthWrite:false}));
-        glow.scale.setScalar(1.3);g.add(glow);
+        // 20.12: мягкий круг-подсветку больше не показываем: ночью и в снегу он висел
+        // над огородом зелёным/красным полупрозрачным пятном. Значок виден по кольцу.
+        glow.scale.setScalar(1.3);glow.visible=false;
         const ring=new THREE.Mesh(ringGeo,new THREE.MeshBasicMaterial({color:tone[need],transparent:true,opacity:.75,depthWrite:false}));
         g.add(ring);
         const hit=new THREE.Mesh(new THREE.SphereGeometry(.6,8,6),new THREE.MeshBasicMaterial({visible:false}));g.add(hit);
