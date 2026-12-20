@@ -11,6 +11,7 @@ const GardenCare=(()=>{
     // dt в секундах. env: {wet, bees, ladybirds, online, habit, growth, rnd}
     // Возвращает 'shown', если поменялось то, что видно (сорняк, жук, засохло), 'clock' — только часы роста.
     function step(bed,dt,env){
+        if(globalThis.WorldWeather?.winter)return false;
         const rnd=env.rnd||Math.random,mem=env.state||{};
         let shown=false;
         // Сорняки растут на любой вскопанной земле, на пустой — медленнее.
@@ -39,6 +40,7 @@ const GardenCare=(()=>{
     // Что нужно грядке, по важности. ripe и seed — не беда, а приглашение.
     const order=['harvest','clear','bugs','water','weed','loosen','seed'];
     function needs(bed,growth,wet){
+        if(globalThis.WorldWeather?.winter)return [];
         const out=[];
         if(bed.dead)out.push('clear');
         else if(bed.crop&&bed.covered&&growth>=1)out.push('harvest');
@@ -90,7 +92,7 @@ function createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,openCell,
         const now=Date.now();
         // Без игрока (вкладка закрыта): догоняем до 3 часов шагами по 10 с.
         if(last&&now-last>15e3){
-            let away=Math.min(3*3600,(now-last)/1000),shown=false;
+            let away=Math.min(3*3600,(globalThis.WorldWeather?.growingTime?.(last,now)??now-last)/1000),shown=false;
             while(away>0){const d=Math.min(10,away);away-=d;shown=simulate(d,false).shown||shown;}
             if(shown)earth.touch();else earth.save();
             last=now;try{localStorage.setItem(clockKey,String(now));}catch{}
@@ -399,6 +401,7 @@ function createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,openCell,
     // ---------- каждый кадр ----------
     let iconsAt=0,hidden=false;
     function update(dt,player,hide=false){
+        if(globalThis.WorldWeather?.winter)return;
         const now=Date.now(),t=performance.now()/1000;
         if(now-tickAt>1000){tickAt=now;tick();}
         if(player){from={x:player.x,z:player.z};}

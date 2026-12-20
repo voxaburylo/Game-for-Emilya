@@ -26,13 +26,68 @@
 const WorldWeather=(()=>{
     const day=1440;
     const query=(()=>{try{return new URLSearchParams(globalThis.location?.search||'');}catch{return new URLSearchParams('');}})();
+    // One calendar per play session. A thaw must never drop the player through the ice mid-step.
+    function localMonth(){
+        const now=new Date();
+        try{return Number(new Intl.DateTimeFormat('en-US',{timeZone:'Europe/Kyiv',month:'numeric'}).format(now))-1;}
+        catch{return now.getMonth();}
+    }
+    const seasons=['winter','spring','summer','autumn'];
+    const preview=seasons.indexOf(query.get('season'));
+    const calendarMonth=preview<0?localMonth():preview*3;
+    const season=seasons[Math.floor(((calendarMonth+1)%12)/3)];
+    const winter=season==='winter',autumn=season==='autumn';
+
+    // Exclude the last winter from short crop timers without migrating saves.
+    // Both boundaries are in Kyiv standard time (UTC+2). Older crops are
+    // already mature even after subtracting the last dormant period.
+    const year=new Date(Date.now()+7200000).getUTCFullYear();
+    const thawYear=calendarMonth===11?year+1:year;
+    const freeze=Date.UTC(thawYear-1,11,1)-7200000,thaw=Date.UTC(thawYear,2,1)-7200000;
+    function growingTime(start,end){
+        if(preview>=0)return end-start;
+        return end-start-Math.max(0,Math.min(end,thaw)-Math.max(start,freeze));
+    }
+
+    // Same bark tile as tools/forest-normals.js. Filter the shared index once,
+    // including shadow passes and distant copies, without touching the file.
+    function winterTree(model){
+        const uv=model.attributes.uv,indices=model.index.array,wood=[];
+        const bark=i=>uv.getX(i)<1/7&&uv.getY(i)>6/7;
+        for(let k=0;k<indices.length;k+=3){
+            const a=indices[k],b=indices[k+1],c=indices[k+2];
+            if(bark(a)&&bark(b)&&bark(c))wood.push(a,b,c);
+        }
+        if(wood.length)model.setIndex(wood);
+    }
+
+    // The valley and all streamed tiles use the same shoreline attribute.
+    // Work in world coordinates so the frost never slides with the camera.
+    function patchIce(shader){
+        const vary='varying vec2 iceXZ; varying float iceDepth;\n';
+        shader.vertexShader=vary+'attribute float riverBed;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+            #include <begin_vertex>
+            iceXZ=(modelMatrix*vec4(position,1.)).xz;
+            iceDepth=riverBed;`);
+        shader.fragmentShader=vary+shader.fragmentShader.replace('#include <color_fragment>',`
+            #include <color_fragment>
+            if(iceDepth<=0.)discard;
+            vec2 p=iceXZ;
+            float veins=sin(p.x*2.5+p.y*1.4+sin(p.y*3.)*.28+sin(p.x*17.)*.05);
+            float haze=.5+.23*sin(p.x*1.6+p.y*.8)+.17*cos(p.y*3.1-p.x*.6)+.1*veins;
+            float iceRim=1.-smoothstep(.03,.64,iceDepth+.19*(haze-.5));
+            float frost=(1.-smoothstep(.0,.044,abs(veins)))*.23*(1.-smoothstep(4.,15.,length(vViewPosition)));
+            vec3 blue=mix(vec3(.19,.42,.56),vec3(.52,.74,.83),.22+.45*haze);
+            diffuseColor.rgb=mix(blue,vec3(.86,.92,.98),clamp(iceRim*.87+frost+.12*haze,0.,1.));`);
+    }
+
     const forced=query.get('weather');
     const forcedHour=Number.parseFloat(query.get('hour'));
     const hash=n=>{const x=Math.sin(n*127.1+311.7)*43758.5453;return x-Math.floor(x);};
     const smooth=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);};
     // Доля снега среди осадков по настоящему месяцу (северное полушарие, как в Украине).
     function snowShare(month){
-        return [.85,.8,.35,.05,0,0,0,0,0,.05,.3,.8][month]??0;
+        return [1,1,.35,.05,0,0,0,0,0,.05,.3,1][month]??0;
     }
     // Осадки одного игрового дня: 0–2 «эпизода» с началом, длиной, силой и видом.
     const days=new Map();
@@ -51,7 +106,7 @@ const WorldWeather=(()=>{
         days.set(key,plan);return plan;
     }
     // Погода в момент total (игровые минуты от начала часов).
-    function at(total,month=new Date().getMonth()){
+    function at(total,month=calendarMonth){
         if(forced==='clear')return {rain:0,snow:0,cloud:0};
         if(forced==='cloudy')return {rain:0,snow:0,cloud:.8};
         if(forced==='rain')return {rain:.9,snow:0,cloud:.9};
@@ -75,10 +130,10 @@ const WorldWeather=(()=>{
     function ground(state,w,minutes,month,light){
         const cold=snowShare(month);
         state.snow+=w.snow*minutes/50;
-        // Тает быстрее днём, под дождём и не зимой. Зимой лежит около суток.
+        // Тает быстрее днём, под дождём и не зимой. Зимой сохраняется плотный покров.
         const melt=(cold>.5?1/1300:cold>.2?1/500:1/90)*(.4+1.2*light)+w.rain/40;
         if(w.snow<.05)state.snow-=melt*minutes;
-        state.snow=Math.max(0,Math.min(1,state.snow));
+        state.snow=Math.max(cold===1?.9:0,Math.min(1,state.snow));
         state.wet+=w.rain*minutes/18;
         if(w.rain<.05)state.wet-=minutes/(state.snow>.1?400:150)*(.5+light);
         state.wet=Math.max(0,Math.min(1,state.wet));
@@ -90,7 +145,7 @@ const WorldWeather=(()=>{
     }
 
     // Шейдерные вставки: земля и трава белеют от снега, темнеют от дождя.
-    const uniforms={wxSnow:{value:0},wxWet:{value:0},wxDay:{value:1}};
+    const uniforms={wxSnow:{value:winter?.9:0},wxWet:{value:0},wxDay:{value:1}};
     // Объёмный снег (20.12): рельеф и узор из фото-текстуры снега Poly Haven «Snow 02»
     // (Rob Tuytel, CC0, плитка 2×2 м). Она лежит в зелёном и синем каналах той же
     // картинки soil-detail-snow.webp, что и зерно земли (красный канал), — у земли
@@ -108,7 +163,10 @@ const WorldWeather=(()=>{
         {
             float wxUp=clamp(dot(normal,viewMatrix[1].xyz),0.,1.);
             diffuseColor.rgb*=1.-.34*wxWet*wxUp;
-            float wxFlat=smoothstep(.3,.75,wxUp);
+            float wxFlat=${winter?'smoothstep(.04,.52,wxUp)':'smoothstep(.3,.75,wxUp)'};
+            ${autumn?`
+            float grassTint=smoothstep(.0,.055,diffuseColor.g-diffuseColor.r*.78);
+            diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.58,.88,.63),grassTint*wxFlat);`:''}
             ${tex?`
             vec3 wxFine=texture2D(soilDetail,wxXZ*.5).rgb;
             float wxDrift=texture2D(soilDetail,wxXZ*.043+.31).g;`:`
@@ -155,7 +213,7 @@ const WorldWeather=(()=>{
             hemiColor:hemi?.color.clone(),fog:scene.fog?.color.clone(),exposure:renderer.toneMappingExposure};
         const moonColor=new THREE.Color(0x9db4ff),dawnColor=new THREE.Color(0xff9d5c);
         const nightFog=new THREE.Color(0x1d2738),dawnFog=new THREE.Color(0xc9a68f),greyFog=new THREE.Color(0x9ca2aa);
-        const month=new Date().getMonth();
+        const month=calendarMonth;
 
         // ---------- небо поверх фото: ночь, закат, тучи, звёзды, луна ----------
         const sunDir=sun.position.clone().normalize();
@@ -241,7 +299,7 @@ const WorldWeather=(()=>{
         }
 
         // ---------- состояние ----------
-        const state={snow:0,wet:0,w:{rain:0,snow:0,cloud:0},minute:720,total:0,light:1};
+        const state={season,snow:winter?.9:0,wet:0,w:{rain:0,snow:0,cloud:0},minute:720,total:0,light:1};
         {
             // Снег и лужи за последние двое суток, чтобы при входе земля была как надо.
             const t=now();
@@ -317,7 +375,7 @@ const WorldWeather=(()=>{
     }
     // Для TownLife (зонтики у горожан): идёт ли дождь в момент total.
     function raining(total){const w=at(total);return w.rain>.3;}
-    return {at,daylight,plan,create,patchGround,patchGrass,raining,uniforms,day};
+    return {season,month:calendarMonth,winter,autumn,growingTime,winterTree,patchIce,at,daylight,plan,create,patchGround,patchGrass,raining,uniforms,day};
 })();
 globalThis.WorldWeather=WorldWeather;   // другие файлы спрашивают globalThis.WorldWeather
 if(typeof module!=='undefined')module.exports=WorldWeather;

@@ -454,6 +454,7 @@ function mapSources(earth,properties=propertySites(earth.family)){
 
 // Browsers that cannot create a WebGL context can still explore the same map.
 async function mapWalk(world,earth,poses) {
+    const frozen=!!globalThis.WorldWeather?.winter;
     const retry3D=document.createElement('button');
     retry3D.type='button';retry3D.textContent='Вернуться в 3D';
     retry3D.onclick=()=>location.replace(location.pathname+location.search);
@@ -619,7 +620,7 @@ async function mapWalk(world,earth,poses) {
             if(remaining<.035){target=null;motionState.stop();}
             else {a=(target[0]-x)/remaining;b=(target[1]-z)/remaining;}
         }
-        const waterDepth=riverLevel-surveyHeight(world,x,z);
+        const waterDepth=frozen?0:riverLevel-surveyHeight(world,x,z);
         const movement=motionState.update(a,b,remaining,waterDepth,dt);
         const step=remaining===null?dt:Math.min(dt,remaining/(movement.speed||1));
         const oldX=x,oldZ=z;
@@ -638,8 +639,13 @@ async function mapWalk(world,earth,poses) {
         ctx.save();ctx.translate(w/2,h/2);ctx.rotate(mapAngle);ctx.scale(scale,-scale);ctx.translate(-x,-z);
         const viewW=(Math.abs(cosine)*w+Math.abs(sine)*h)/scale;
         const viewH=(Math.abs(sine)*w+Math.abs(cosine)*h)/scale;
+        if(frozen)ctx.filter='grayscale(90%) brightness(145%)';
         mapTiles.draw(ctx,x,z,viewW,viewH);
         ctx.drawImage(atlas,(world.valley||world).x-.5,(world.valley||world).z-.5,(world.valley||world).width-1,(world.valley||world).depth-1);
+        if(frozen){
+            ctx.filter='none';ctx.fillStyle='rgba(213,235,250,.52)';
+            ctx.fillRect(x-viewW,z-viewH,viewW*2,viewH*2);
+        }
         drawGrading();
         drawCottageGardenMap(ctx,earth,ground,x,z,viewW,viewH,'ground');
         const digging=garden.action?.kind==='dig'?garden.action:null;
@@ -649,6 +655,7 @@ async function mapWalk(world,earth,poses) {
             if(Math.abs(bed.x-x)>viewW/2+1||Math.abs(bed.z-z)>viewH/2+1)continue;
             ctx.fillStyle='#73523a';ctx.fillRect(bed.x-.51,bed.z-.51,1.02,1.02);
             drawTurnedSoil(ctx,bed,soilArt,digging&&bed.x===digging.x&&bed.z===digging.z?digSoilStage(digging):3);
+            if(frozen)continue;
             const shoot=gardenShoot(bed,earth.growth(bed));
             const gathering=garden.action;
             if(gathering?.kind==='harvest'&&!gardenCrops[gathering.crop].regrows&&gathering.x===bed.x&&gathering.z===bed.z&&gathering.time>=.44*gathering.duration)continue;
@@ -678,14 +685,14 @@ async function mapWalk(world,earth,poses) {
             ctx.ellipse(h.x,h.z,.18*h.amount,.14*h.amount,0,0,Math.PI*2);ctx.fill();
         }
         ctx.beginPath();ctx.strokeStyle='rgba(201,239,222,.35)';ctx.lineWidth=.065;
-        for(const [wx,wz] of currents){
+        if(!frozen)for(const [wx,wz] of currents){
             if(Math.abs(wx-x)>viewW/2+2 || Math.abs(wz-z)>viewH/2+2)continue;
             const phase=(now/1900+wx*.37+wz*.22)%1;
             const tz=wz+phase*.78,dx=Math.sin(wx+wz)*.35;
             ctx.moveTo(wx+dx-.42,tz);ctx.quadraticCurveTo(wx+dx,tz+.12,wx+dx+.42,tz+.03);
         }
         ctx.stroke();
-        drawBankFoliage(ctx,bankPlants(x,z,Math.ceil(Math.hypot(w,h)/(2*scale))+2),mapAngle);
+        if(!frozen)drawBankFoliage(ctx,bankPlants(x,z,Math.ceil(Math.hypot(w,h)/(2*scale))+2),mapAngle);
         if(logIcon.naturalWidth)for(const pile of earth.piles.values()){
             if(!earth.pileAt(pile.x,pile.z)||Math.abs(pile.x-x)>viewW/2+1||Math.abs(pile.z-z)>viewH/2+1)continue;
             ctx.save();ctx.translate(pile.x,pile.z);ctx.rotate(pile.yaw+.42);ctx.scale(1,-1);
@@ -748,11 +755,22 @@ async function mapWalk(world,earth,poses) {
             else{
                 const wind=fieldWind.at(tx,tz);
                 ctx.transform(1,0,-wind.x*.03,1,0,0);
-                ctx.drawImage(sprites,kind*160,0,160,160,-span*.5,-span*.78,span,span);
+                if(frozen&&kind<2){
+                    ctx.strokeStyle='#675445';ctx.lineWidth=.18;ctx.lineCap='round';ctx.beginPath();
+                    ctx.moveTo(0,0);ctx.lineTo(0,-span*.69);
+                    for(let j=0;j<5;j++){
+                        const h=-span*(.27+.075*j);
+                        ctx.moveTo(0,h);ctx.lineTo((j%2?1:-1)*span*(.26-.028*j),h-.18*span);
+                    }
+                    ctx.stroke();
+                }else{
+                    if(frozen)ctx.filter='grayscale(75%) brightness(155%)';
+                    ctx.drawImage(sprites,kind*160,0,160,160,-span*.5,-span*.78,span,span);
+                }
             }
             ctx.restore();
         }
-        if(surveyHeight(world,x,z)<riverLevel && (a||b)){
+        if(!frozen&&surveyHeight(world,x,z)<riverLevel && (a||b)){
             ctx.strokeStyle='#b8f1e6';ctx.lineWidth=.08;ctx.beginPath();
             ctx.ellipse(x,z,.6+(now%950)/950,.32+(now%950)/1800,0,0,Math.PI*2);ctx.stroke();
         }
@@ -972,7 +990,10 @@ async function play() {
     let city;
     const levels=cottageLevels(earth);
     const deckAt=(x,z)=>earth.foundationAt(x,z)?.deck??levels.landingAt(x,z)?.deck??globalThis.fishingPiers?.deckAt(x,z)??city?.floorAt(x,z)??-Infinity;
-    const floor=(x,z)=>Math.max(ground(x,z),deckAt(x,z));
+    const frozen=!!globalThis.WorldWeather?.winter;
+    // Keep the riverbed for shoreline geometry and earthworks. All motion uses the ice surface.
+    const terrainSurface=frozen?(x,z)=>Math.max(ground(x,z),riverLevel):ground;
+    const floor=(x,z)=>Math.max(terrainSurface(x,z),deckAt(x,z));
     const vertices=[], uvs=[], triangles=[];
     const {cols,rows}=earth;
     // Вершина нужна, если касается хотя бы одной «живой» клетки (иначе высоту не считаем: это долго).
@@ -1224,7 +1245,7 @@ ${paint.bedShader}
     const waves=riverSurface();
     // Крокодил в реке (crocodile.js): иногда плавает, кусает, если зайти к нему в воду.
     const crocKnock={x:0,z:0,t:0};
-    const crocodile=typeof createCrocodile==='function'?(()=>{
+    const crocodile=!frozen&&typeof createCrocodile==='function'?(()=>{
         const flash=crocodileFlash();
         return createCrocodile({scene,
             depth:(x,z)=>riverLevel-floor(x,z),
@@ -1340,6 +1361,10 @@ ${paint.bedShader}
             #include <opaque_fragment>
         `);
     };
+    if(frozen){
+        Object.assign(water.material,{transparent:false,depthWrite:true,vertexColors:false,shininess:42,
+            onBeforeCompile:WorldWeather.patchIce,customProgramCacheKey:()=>'river-ice'});
+    }
     light.applyTerrain(water.material);
     loadingStep(55,'Завантажуємо ліс…');
     await Promise.all([...groups.keys()].map(async type=>{
@@ -1349,6 +1374,8 @@ ${paint.bedShader}
         // Tree crowns already carry a back for every leaf card. Drawing both sides of
         // both copies made lit and shaded leaves fight for the same pixels and flicker.
         const model=geometry(file);
+        const deciduous=type==='forest_oak'||type==='forest_birch';
+        if(frozen&&deciduous)WorldWeather.winterTree(model);
         const side=isTree?THREE.FrontSide:THREE.DoubleSide;
         const leafCards=type.startsWith('wild_')&&type!=='wild_rock';
         if(leafCards){
@@ -1365,6 +1392,8 @@ ${paint.bedShader}
             }
         }
         const entries=groups.get(type), mesh=new THREE.InstancedMesh(model,cutout(map,side),entries.length);
+        if(frozen&&leafCards)mesh.material.visible=false;
+        if(globalThis.WorldWeather?.autumn&&leafCards)mesh.material.color.setHex(0xffbb78);
         // Rocks: a real scanned-looking boulder (Sketchfab «Low poly Rock pack») with its relief map.
         if(type==='wild_rock'){
             const mat=mesh.material;
@@ -1446,8 +1475,16 @@ ${paint.bedShader}
                 shader.uniforms.wxDay=globalThis.WorldWeather?.uniforms.wxDay||{value:1};
                 shader.uniforms.wxSnow=globalThis.WorldWeather?.uniforms.wxSnow||{value:0};   // иней/снег на верху кроны
                 shader.fragmentShader=varyings+'uniform float wxDay,wxSnow;\n'+shader.fragmentShader
-                    .replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=leafTint;')
-                    .replace('#include <emissivemap_fragment>','diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.85,.9),wxSnow*.45*smoothstep(.2,.8,dot(normal,viewMatrix[1].xyz)));\n#include <emissivemap_fragment>')
+                    .replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.rgb*=leafTint;'+
+                        (deciduous&&globalThis.WorldWeather?.season==='spring'?
+                            'if(leafLight>0.)diffuseColor.rgb*=vec3(1.25,1.2,.8);':'')+
+                        (deciduous&&globalThis.WorldWeather?.autumn?`
+                        if(leafLight>0.){
+                            float lum=dot(diffuseColor.rgb,vec3(.27,.64,.09));
+                            diffuseColor.rgb=lum*mix(vec3(1.85,.38,.085),vec3(2.18,1.12,.14),
+                                smoothstep(.2,.98,leafLight+leafTint.r*.32-.24));
+                        }`:''))
+                    .replace('#include <emissivemap_fragment>','diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.82,.85,.9),wxSnow*1.08*smoothstep(.04,.56,dot(normal,viewMatrix[1].xyz)));\n#include <emissivemap_fragment>')
                     .replace('#include <opaque_fragment>','outgoingLight+=diffuseColor.rgb*vec3(.20,.24,.08)*leafLight*wxDay;\n#include <opaque_fragment>');
                 // Light both sides of each leaf alike without duplicating every triangle.
                 if(leafCards)shader.fragmentShader=shader.fragmentShader.replace(
@@ -1825,7 +1862,7 @@ ${bedLight('terrainPoint.y')}
     globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
     // Велосипед и самокат (ride.js): купить в «Инструментах».
     const ride=createRide(THREE,{resident,person,earth,field,
-        canStand:(x,z)=>ground(x,z)>riverLevel&&collision.free(x,z,.22)&&
+        canStand:(x,z)=>(frozen||ground(x,z)>riverLevel)&&collision.free(x,z,.22)&&
             collision.clearInteraction(resident.position.x,resident.position.z,x,z)&&
             Math.abs(floor(x,z)-resident.position.y)<.34,
         stop:motionState.stop,message:t=>{hint.textContent=t;hint.hidden=!t;},closeCatalog:()=>garden.closeCatalog()});
@@ -2057,7 +2094,7 @@ ${bedLight('terrainPoint.y')}
     const decor=createDecor(THREE,{earth,cottage,menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});let landscapeRevision=-1;
     const updateBuiltGrid=overlay.builtGrid(scene,earth,ground);
-    const updateBank=createBankFoliage(THREE,scene,bankPlantPatch(world,earth,ground,wilderness.chunks),shadeMaterial,ground,earth,breeze);
+    const updateBank=frozen?()=>{}:createBankFoliage(THREE,scene,bankPlantPatch(world,earth,ground,wilderness.chunks),shadeMaterial,ground,earth,breeze);
     const updateClumps=createTurnedSoil(THREE,scene,earth,ground);
     const plants=createGardenPlants(THREE,scene,world,ground,earth,renderer.capabilities.maxAttributes>=9,rootCover);
     const soilVisual=gardenSoilVisuals(scene,earth,land,bedPixels,bedMap,world,ground,undergrowth);
@@ -2089,7 +2126,7 @@ ${bedLight('terrainPoint.y')}
     const rutHeal={clock:17,count:0};
     // Трясина у реки: видимая мокрая грязь (bog.js).
     const mud=globalThis.walkMud={sink:0,slow:1};   // насколько ноги ушли в трясину и во сколько медленнее шаг
-    const bog=typeof createBog==='function'?createBog(THREE,scene,{ground,texture,skip:(x,z)=>!!earth.dirtRoad?.(x,z)||!!earth.foundationAt?.(x,z)}):null;
+    const bog=!frozen&&typeof createBog==='function'?createBog(THREE,scene,{ground,texture,skip:(x,z)=>!!earth.dirtRoad?.(x,z)||!!earth.foundationAt?.(x,z)}):null;
     // Переодевание в шкафу: игра открывает редактор, а после «Готово» житель возвращается на то же место.
     globalThis.openWardrobe=()=>{
         try{sessionStorage.setItem('riverside.return',JSON.stringify({x:resident.position.x,y:resident.position.y,z:resident.position.z,r:resident.rotation.y}));}catch{}
@@ -2165,7 +2202,7 @@ ${bedLight('terrainPoint.y')}
     },cancel=>{if(cancel&&!ride.riding)motionState.stop();});
     // Трактор и прицеп: покупка у «Сельхозтехника», езда, вывоз мусора на свалку (tractor.js).
     const drivingBlocked=()=>!camPanel.hidden||!!document.querySelector('dialog[open],#hero-panel:not([hidden]),#goals-panel:not([hidden]),#life-menu[open]');
-    const tractor=createTractor(THREE,scene,{boarding:ride.boarding,resetInput:stopInput,blocked:drivingBlocked,ground,roadSplash:city.roadSplash,collision,litter,shadeMaterial,limit:field.limit,animals,hens:()=>farm.hens,
+    const tractor=createTractor(THREE,scene,{boarding:ride.boarding,resetInput:stopInput,blocked:drivingBlocked,ground:terrainSurface,roadSplash:city.roadSplash,collision,litter,shadeMaterial,limit:field.limit,animals,hens:()=>farm.hens,
         message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
         coins:()=>earth.family.coins,pay:n=>earth.pay(n),earth,
         hitWall:(contacts,height,mass,dx,dz,speed)=>{
@@ -2494,14 +2531,14 @@ ${bedLight('terrainPoint.y')}
             if(pile){garden.pickup(pile);look=null;return;}
             if(garden.axeMode){garden.chop(tree?{x:tree[0],z:tree[1]}:null);look=null;return;}
             if(!tree&&!nearFloat&&litter.tap(ray,hit,resident.position)){look=null;return;}
-            if(!tree&&!nearFloat&&berries.tap(ray,hit,resident.position)){look=null;return;}
-            if(!tree&&!nearFloat&&mushrooms.tap(ray,hit,resident.position)){look=null;return;}
-            if(!tree&&!nearFloat&&flowers.tap(ray,hit,resident.position)){look=null;return;}
+            if(!tree&&!frozen&&!nearFloat&&berries.tap(ray,hit,resident.position)){look=null;return;}
+            if(!tree&&!frozen&&!nearFloat&&mushrooms.tap(ray,hit,resident.position)){look=null;return;}
+            if(!tree&&!frozen&&!nearFloat&&flowers.tap(ray,hit,resident.position)){look=null;return;}
             if(tree){life.open({x:tree[0],z:tree[1]},e);}
             else if(nearFloat)fishing.reel(now);
             else if(surface && field.within(surface.x,surface.z)
                 && ground(surface.x,surface.z)<surface.y && (!hit || ray.ray.origin.distanceTo(surface)<hit.distance+.035)){
-                garden.cancel();fishing.tap(surface.x,surface.z,now);waves.disturb(surface.x,surface.z,elapsed,.09);
+                garden.cancel();fishing.tap(surface.x,surface.z,now);if(!frozen)waves.disturb(surface.x,surface.z,elapsed,.09);
             }else if(hit){life.open(hit.point,e);}
         }
         hint.hidden=true;look=null;
@@ -2594,8 +2631,8 @@ ${bedLight('terrainPoint.y')}
     });
     globalThis.walkCollision=collision;   // для проверки и для других частей игры
     // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
-    const body=createBodyPhysics({floor:deckAt,terrain:ground,steps:()=>furniture.steps?.()||[]});
-    const autos=createStreetCars(THREE,{tyres:tractor.tyres,bumpTree:(x,z,a)=>{treeBump.value.set(x,z,elapsed,a);globalThis.walkBlackbox?.event('tree-bump',a);},smash:(x,z,r,dx,dz,v)=>{const damage={work:0};return (farm.smash(x,z,r,dx,dz,v,null,damage)||0)+(estate?.knock?.(x,z,r,dx,dz,null)||0);},city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit:field.limit,
+    const body=createBodyPhysics({floor:deckAt,terrain:terrainSurface,steps:()=>furniture.steps?.()||[]});
+    const autos=createStreetCars(THREE,{tyres:tractor.tyres,bumpTree:(x,z,a)=>{treeBump.value.set(x,z,elapsed,a);globalThis.walkBlackbox?.event('tree-bump',a);},smash:(x,z,r,dx,dz,v)=>{const damage={work:0};return (farm.smash(x,z,r,dx,dz,v,null,damage)||0)+(estate?.knock?.(x,z,r,dx,dz,null)||0);},city,earth,resident,collision,ground:terrainSurface,floor,riverLevel,keys,camera,limit:field.limit,
         blocked:()=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting||!!globalThis.RaceTrack?.hold,
         reset(){target=null;stopInput();body.reset();acts.clearQueue();garden.cancel();}});
     // Автодром на «Дальних лугах»: трассы, ворота, светофор, заезд на время и призрак (race-track.js).
@@ -2822,21 +2859,21 @@ ${bedLight('terrainPoint.y')}
             // поэтому глубину возвращаем перед шагом и снова опускаем после.
             p.y+=mud.sink;
             const st=body.update(p,dt,pace);buoySpeed=0;
-            if(typeof mireFeet==='function'&&!st.falling&&!st.climbing&&!ride.riding){
+            if(!frozen&&typeof mireFeet==='function'&&!st.falling&&!st.climbing&&!ride.riding){
                 mud.slow=mireFeet(mud,p.x,p.z,ground(p.x,p.z),dt,pace>.05,st.jumping);
                 p.y-=mud.sink;
             }else{mud.sink=0;mud.slow=1;}
         }
         if(swimming>0||acts.acting||tractor.driving){body.reset();mud.sink=0;mud.slow=1;}
-        garden.update(dt,currentLevel);fishing.update(now/1000);acts.update(dt);flowers.update();orchard.update(dt);gardenCare?.update(dt,resident.position,garden.building||!!garden.wallMode);
+        garden.update(dt,currentLevel);fishing.update(now/1000);acts.update(dt);if(!frozen)flowers.update();orchard.update(dt);gardenCare?.update(dt,resident.position,garden.building||!!garden.wallMode);
         const cast=fishing.cast;
         const landing=cast&&cast.landing;
         const haul=landing?clamp((now/1000-landing.start)/1.2,0,1):0;
         const work=garden.action,dig=work?.kind==='dig',phase=work?work.time/work.duration:0;
         const handsBusy=!!work||!!cast||ride.riding||tractor.driving||acts.acting||body.falling||body.climbing;
-        berries.update(resident.position,dt,handsBusy);
+        if(!frozen)berries.update(resident.position,dt,handsBusy);
         litter.update(resident.position,dt,handsBusy);
-        mushrooms.update(resident.position,dt,handsBusy);
+        if(!frozen)mushrooms.update(resident.position,dt,handsBusy);
         const equip=cast?clamp((now/1000-cast.time)/1.2,0,1):1;
         const stance=work?THREE.MathUtils.smoothstep(phase,0,.19)*(1-THREE.MathUtils.smoothstep(phase,.83,1)):0;
         resident.rotation.x=work?work.pitch*stance:0;

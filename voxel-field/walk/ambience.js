@@ -111,7 +111,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             o.connect(g).connect(master);o.start();o.stop(t+.15);
             nextPulse=t+.91;
         }
-        layer('river','river-loop',(.38*water*water+(wet?.08:0))*outdoors,650+2600*water,waterPan);
+        layer('river','river-loop',globalThis.WorldWeather?.winter?0:(.38*water*water+(wet?.08:0))*outdoors,650+2600*water,waterPan);
         layer('spray','spray',.3*fountain*fountain*outdoors,6700,fountainPan);
         layer('canopy','wind-loop',.17*leaves*outdoors,800+leaves*3800,0,.85+.32*leaves);
         layer('rain','shower',rain?.23*outdoors:0,car?.cab?1000:6300);

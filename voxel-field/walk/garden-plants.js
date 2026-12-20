@@ -658,6 +658,7 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
     }
     let lifting=null,imprint=-1,gx=Infinity,gz=Infinity,rev=-1,checked=-Infinity,germinating=false;
     return {carry,update(x,z,time,work){
+        if(globalThis.WorldWeather?.winter)return;
         const lifted=work?.kind==='harvest'&&!gardenCrops[work.crop].regrows&&work.time>=work.duration*.44?earth.bedAt(work.x,work.z):null;
         if(lifted!==lifting){lifting=lifted;checked=-Infinity;}
         center.value.set(x,z);

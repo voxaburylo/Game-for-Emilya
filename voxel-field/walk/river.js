@@ -217,7 +217,7 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
     }
     // Новая рыбалка — отдельная мини-игра (fishing-game.js). Старый поплавок остаётся запасным вариантом.
     const mini=()=>typeof FishingGame==='object'&&typeof FishingGame.open==='function';
-    let pointer=null,offerAt=null;
+    let pointer=null,offerAt=null,iceNotice;
     addEventListener('pointerdown',e=>{pointer={x:e.clientX,y:e.clientY};},true);
     // Через полминуты игры, когда всё уже загрузилось, тихо подкачиваем рыбалку.
     if(mini())setTimeout(()=>(globalThis.requestIdleCallback||setTimeout)(()=>FishingGame.warm()),30000);
@@ -252,6 +252,11 @@ function fishingTrip(world, earth, position, walkTo, react=()=>{}, openTools=()=
         landed={name,count,at:now+1.08};biting=false;show('');
     }
     function tap(x,z,now){
+        if(globalThis.WorldWeather?.winter){
+            show('❄️ Річка замерзла. Рибалка повернеться навесні.');
+            clearTimeout(iceNotice);iceNotice=setTimeout(()=>show(''),2600);
+            return;
+        }
         if(!earth.family.tools.rod){openTools();return;}
         if(cast){reel(now);return;}
         // Рядом мостки — идём на их край (сначала на начало настила, потом по нему).

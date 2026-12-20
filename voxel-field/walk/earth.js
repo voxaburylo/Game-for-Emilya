@@ -1507,6 +1507,7 @@ function forestEarth(world,{district=false,job=null}={}){
         return !world.plants.some(([px,pz,type])=>((type.startsWith('forest_')&&!felled.has(px+','+pz)&&ignoreTree!==px+','+pz)||type==='wild_rock')&&Math.hypot(px-x,pz-z)<1);
     }
     function scoop(x,z,pile,direction){
+        if(globalThis.WorldWeather?.winter)return 0;
         if(retryDrop&&!deposit())return 0;
         if(!family.tools.spade||pending||!Number.isInteger(x)||!Number.isInteger(z)||
             !Number.isFinite(pile?.x)||!Number.isFinite(pile?.z)||bedAt(x,z)||landscapeAt(x,z)||!workable(x,z))return 0;
@@ -1784,6 +1785,8 @@ function forestEarth(world,{district=false,job=null}={}){
         return plan;
     }
     function decorate(cells,tool,preview=false){
+        if(globalThis.WorldWeather?.winter&&(tool==='willow'||flowerTypes.includes(tool)))
+            return {count:0,cost:0,reason:'❄️ Земля замерзла. Садити можна навесні.'};
         if(!Object.hasOwn(landscapePrices,tool))return {count:0,cost:0};
         const edits=new Map(),willows=new Set([...landscape.values()].filter(v=>v.type==='willow'));
         if(Object.hasOwn(foundationFinishes,tool)){
@@ -2433,6 +2436,7 @@ function forestEarth(world,{district=false,job=null}={}){
     const compostPrice=3;
     // Одно дело ухода над грядкой; сохраняется сразу.
     function tend(x,z,kind){
+        if(globalThis.WorldWeather?.winter)return false;
         const bed=bedAt(x,z);if(!bed||!careKinds[kind])return false;
         const before={...bed},coins=family.coins;
         if(kind==='weed'){if(!bed.weeds)return false;delete bed.weeds;}
@@ -2447,6 +2451,7 @@ function forestEarth(world,{district=false,job=null}={}){
     // Косуля объела грядку (wildlife.js): урожай пропал, но земля осталась рыхлой —
     // можно сразу сеять снова. Малина остаётся кустом, съедены только ягоды.
     function graze(x,z){
+        if(globalThis.WorldWeather?.winter)return null;
         const bed=bedAt(x,z);if(!bed?.crop||bed.dead||!bed.covered)return null;
         const before={...bed},crop=bed.crop;
         for(const k of ['watered','lag','health','bugs','fed','weeds'])delete bed[k];
@@ -2456,11 +2461,13 @@ function forestEarth(world,{district=false,job=null}={}){
         revision++;return crop;
     }
     function openHole(x,z){
+        if(globalThis.WorldWeather?.winter)return false;
         const bed=bedAt(x,z);
         if(!bed||bed.crop||hole)return false;
         hole={x,z,amount:0};revision++;return true;
     }
     function sowSeed(x,z,crop){
+        if(globalThis.WorldWeather?.winter)return false;
         const bed=bedAt(x,z);
         const spec=Object.hasOwn(gardenCrops,crop)&&gardenCrops[crop];
         if(!hole||hole.x!==x||hole.z!==z||!bed||bed.crop||bed.hard||!spec||family.coins<spec.price)return false;
@@ -2489,6 +2496,7 @@ function forestEarth(world,{district=false,job=null}={}){
         return Math.max(0,(bed.watered||0)+Math.max(20,spec.seconds*.33)*1000-Date.now());
     }
     function waterBed(x,z){
+        if(globalThis.WorldWeather?.winter)return false;
         const bed=bedAt(x,z);
         if(!bed?.crop||!bed.covered||bed.dead||growth(bed)>=1||waterWait(bed)>0)return false;
         const spec=gardenCrops[bed.crop],was={planted:bed.planted,watered:bed.watered};
@@ -2497,7 +2505,9 @@ function forestEarth(world,{district=false,job=null}={}){
         revision++;return true;
     }
     function growth(bed,now=Date.now()){
-        return bed.crop?clamp((now-bed.planted-(bed.lag||0))/(cropSeconds(bed.crop)*1000),0,1):0;
+        if(globalThis.WorldWeather?.winter)return 0;
+        const age=globalThis.WorldWeather?.growingTime?.(bed.planted,now)??now-bed.planted;
+        return bed.crop?clamp((age-(bed.lag||0))/(cropSeconds(bed.crop)*1000),0,1):0;
     }
     // Commit the whole selection together. The same cell can occur several
     // times along a touch gesture. Skip empty cells and count actual beds.
@@ -2556,6 +2566,7 @@ function forestEarth(world,{district=false,job=null}={}){
         terrainRevision++;revision++;return gone.size;
     }
     function harvest(x,z){
+        if(globalThis.WorldWeather?.winter)return false;
         const bed=bedAt(x,z);
         if(!bed?.covered||bed.dead||growth(bed)<1)return false;
         const before={...bed},crop=bed.crop,xp=family.xp;
@@ -2580,6 +2591,7 @@ function forestEarth(world,{district=false,job=null}={}){
 // The same action drives the skinned 3D model and the illustrated fallback.
 // Снимок выбранных клеток. Выращенные растения удаляются только по явному выбору.
 function gardenAreaPlan(earth,tool,cells,includeCrops=false){
+    if(globalThis.WorldWeather?.winter&&tool!=='fillBeds')return {items:[],planted:0,cost:0,skipped:cells.length};
     const items=[],seed=gardenCrops[tool];
     let planted=0;
     for(const {x,z} of cells){
@@ -2809,8 +2821,21 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             const dig=currentPage.querySelector('[data-area="dig"]');
             dig.querySelector('small').textContent=!earth.family.tools.spade?'Нужна лопата':earth.level()<2?'По одной':'Выделить';
         }
+        if(key==='planting'&&globalThis.WorldWeather?.winter){
+            for(const option of currentPage.querySelectorAll('[data-tool]')){
+                if(option.disabled||option.dataset.tool==='clearFlowers')continue;
+                option.disabled=true;
+                option.querySelector('span').textContent+=' ❄️';
+            }
+        }
+        if(key==='beds'&&globalThis.WorldWeather?.winter){
+            for(const option of currentPage.querySelectorAll('[data-area]')){
+                if(option.dataset.area==='fillBeds')continue;
+                option.disabled=true;option.querySelector('small').textContent='❄️ Навесні';
+            }
+        }
         if(key==='seeds')for(const option of currentPage.querySelectorAll('[data-seed]')){
-            option.disabled=earth.family.coins<gardenCrops[option.dataset.seed].price;
+            option.disabled=!!globalThis.WorldWeather?.winter||earth.family.coins<gardenCrops[option.dataset.seed].price;
         }
         if(buildPages.has(key)){
             lastBuildPage=key;
@@ -2827,7 +2852,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     if(seeds)for(const [id,crop] of Object.entries(gardenCrops)){
         const button=document.createElement('button'),label=document.createElement('span'),cost=document.createElement('small');
         button.type='button';button.dataset.seed=id;button.setAttribute('data-art',crop.seedArt||'harvest-'+id);
-        label.textContent=crop.name;cost.textContent='₵ '+crop.price+' · '+cropSeconds(id)+' с';button.append(label,cost);seeds.append(button);
+        label.textContent=crop.name;cost.textContent=globalThis.WorldWeather?.winter?'❄️ Навесні':'₵ '+crop.price+' · '+cropSeconds(id)+' с';button.append(label,cost);seeds.append(button);
     }
     function closeCatalog(){
         menu.hidden=true;design.setAttribute('aria-expanded','false');design.textContent='Предметы';syncBuildBar();design.focus();
@@ -2864,6 +2889,10 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     };
     function useTool(id){
         if(!earth.family.tools[id])return;
+        if(globalThis.WorldWeather?.winter&&(id==='rod'||id==='spade')){
+            selectMode('walk');
+            message(id==='rod'?'❄️ Річка замерзла до весни.':'❄️ Земля замерзла до весни.');return;
+        }
         if(id==='rod'){
             selectMode('walk');message('Коснись воды рядом с берегом, чтобы забросить удочку.');return;
         }
@@ -2961,6 +2990,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         }
         if(action==='level-land'){selectMode(action);return;}
         if(seed){
+            if(globalThis.WorldWeather?.winter)return;
             selectMode(seed);singleCell=earth.level()<3;updateCornerButton();
             message(singleCell?'Коснись пустой грядки для посева.':'Коснись пустой грядки или выдели участок для посева.');
         }
@@ -3371,6 +3401,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         return;
     }
     function choose(x,z,tool,avoid=null){
+        if(globalThis.WorldWeather?.winter)return false;
         const digging=tool==='dig',p=position(),harvesting=tool==='harvest';
         const bed=earth.bedAt(x,z);
         if(globalThis.landOwns&&!globalThis.landOwns(x,z))return false;
@@ -3603,6 +3634,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         return {x:(minX+maxX)/2,z:(minZ+maxZ)/2,span:Math.max(maxX-minX,maxZ-minZ)+4};
     }
     function startAt(p,tool){
+        if(globalThis.WorldWeather?.winter)return;
         const acts=globalThis.objectActs;
         const point={x:p.x,z:p.z};
         const run=()=>startCell(point,tool);
@@ -3631,6 +3663,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     let areaFocus=null;
     const gardenTools=new Set(['dig','water','harvest','fillBeds']);
     function selectArea(tool,at){
+        if(globalThis.WorldWeather?.winter&&tool!=='fillBeds'){message('❄️ Земля замерзла. Грядки відпочивають до весни.');return;}
         if(tool==='dig'&&!earth.family.tools.spade)return;
         const required=tool==='dig'?2:gardenCrops[tool]?3:1;
         if(earth.level()<required){message('Доступно с уровня '+required+'.');return;}
