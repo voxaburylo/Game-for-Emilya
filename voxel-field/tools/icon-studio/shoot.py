@@ -1,0 +1,172 @@
+"""Фотостудия значков (задача A1): одна команда пересъёмки всего.
+
+Из корня репозитория:
+    python3 voxel-field/tools/icon-studio/shoot.py                 # всё
+    python3 voxel-field/tools/icon-studio/shoot.py furniture roofs # только эти группы
+    python3 voxel-field/tools/icon-studio/shoot.py --sheet DIR     # ещё листы «все снимки» и «было/стало» в DIR
+
+Что делает: открывает настоящую игру в Chrome без окна (без сети и без базы), подключает
+studio.js и снимает каждую вещь её же моделью и фактурой из игры. Снимки ложатся в
+voxel-field/walk/icons/<группа>/<id>.webp (256×256), список — в voxel-field/walk/icons/index.json.
+Новая вещь в каталоге получает снимок при следующем запуске этой же команды.
+Нужно: pip install playwright, google-chrome.
+"""
+from pathlib import Path
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from playwright.sync_api import sync_playwright
+import threading, functools, sys, shutil, base64, json
+
+ROOT = Path('voxel-field')
+OUT = ROOT / 'walk' / 'icons'
+GROUPS = ['furniture', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'cars', 'machines']
+
+args = sys.argv[1:]
+sheet_dir = None
+if '--sheet' in args:
+    i = args.index('--sheet'); sheet_dir = Path(args[i + 1]); del args[i:i + 2]
+only = [a for a in args if a in GROUPS] or GROUPS
+
+
+class H(SimpleHTTPRequestHandler):
+    def log_message(self, *a): pass
+
+
+srv = ThreadingHTTPServer(('127.0.0.1', 0), functools.partial(H, directory=str(ROOT)))
+threading.Thread(target=srv.serve_forever, daemon=True).start()
+origin = 'http://127.0.0.1:' + str(srv.server_port)
+errors = []
+
+
+def inspect(r):
+    # Как в garage-thumbs.py: открываем студии доступ к сцене игры, файл в репозитории не меняется.
+    t = (ROOT / 'walk' / 'walk.js').read_text()
+    a = '        requestAnimationFrame(frame);\n    }\n    // Build the video card'
+    assert t.count(a) == 1, 'walk.js изменился: поправь якорь в shoot.py'
+    t = t.replace(a, 'window.g??={scene,camera,renderer,earth,resident,furniture,autos,get city(){return city},step:(dt=1/30)=>frame(last+dt*1000)};\n    }\n    // Build the video card')
+    r.fulfill(content_type='text/javascript', body=t)
+
+
+# Список вещей каждой группы и как их собрать. Всё берётся из кода игры, ничего не повторяется руками.
+SUBJECTS = r"""
+async (group)=>{
+  const T=THREE,S=iconStudio,sc=g.scene;
+  const named=n=>{const o=sc.getObjectByName(n);if(!o)throw new Error('нет '+n);return Array.isArray(o.material)?o.material[0]:o.material;};
+  // «Белые» обои в фото тёмные — игра поднимает их так же (sky-light.js, brighter).
+  const lift={white_plaster_02:1.5,castle_brick_02_white:1.3,beige_wall_001:1.2};
+  const cover=(id,kind)=>{const m=new T.MeshLambertMaterial({map:decorTexture(T,id,kind),...decorSurface(T,id,kind),vertexColors:true});
+      if(kind==='wall'&&lift[id])m.color.multiplyScalar(lift[id]);return m;};
+  const L=[];
+  if(group==='furniture')for(const it of furnitureShop.catalog)
+      L.push({id:it.id,name:it.name,old:it.thumb||'walk/furniture/thumbs/'+it.id+'.jpg',make:async()=>furnitureShop.preview(it.id)});
+  if(group==='foundations')for(const [id,f] of Object.entries(foundationMaterials))
+      L.push({id,name:f.title,old:'walk/models/foundation-'+id+'-icon.webp',make:async()=>S.block(named('foundation-'+id),f.scale)});
+  if(group==='walls')for(const [tool,id] of Object.entries(wallTools))if(id)
+      L.push({id,name:tool,old:'walk/models/foundation-'+id+'.'+foundationMaterials[id].extension,make:async()=>S.wall(named('wall-'+id),foundationMaterials[id].scale)});
+  if(group==='floors')for(const [id,name] of Object.entries(floorMaterials)){
+      const d=id.startsWith('floor-')?id.slice(6):null;
+      L.push({id,name,old:d?'walk/decor/thumb-'+d+'.jpg':'walk/models/'+id+'.jpg',
+          make:async()=>d?S.floor(cover(d,'floor'),1/decorFloors[d].size):S.floor(named('foundation-'+id),1)});
+  }
+  if(group==='wallpaper')for(const [id,w] of Object.entries(decorWalls))
+      L.push({id,name:w.name,old:w.pattern?null:'walk/decor/thumb-'+id+'.jpg',make:async()=>S.wall(cover(id,'wall'),1/w.size)});
+  if(group==='roofs')for(const [id,name] of Object.entries(walkRoofs.colors))
+      L.push({id,name,old:null,make:async()=>S.roof(walkRoofs.swatch(id))});
+  if(group==='cars'){
+      const seen=new Set();
+      for(const c of g.city.cars){if(seen.has(c.model))continue;seen.add(c.model);
+          L.push({id:c.model,name:c.model,old:'walk/garage-thumbs/'+c.model+'/base.webp',car:c,make:async()=>{
+              c.rig??=carRig(T,c);for(const w of c.rig.wheels){w.pivot.position.y=w.hub;w.pivot.rotation.set(0,0,0);}
+              c.mesh.userData.turn=carSpec(c).flip?Math.PI:0;return c.mesh;}});}
+  }
+  if(group==='machines'){
+      const found={};sc.traverse(o=>{const k=o.userData?.vehicle;if(k&&!found[k])found[k]=o;});
+      if(!found.tipper&&typeof createTipper==='function')found.tipper=createTipper(T);
+      for(const [id,o] of Object.entries(found))L.push({id,name:id,old:null,make:async()=>o});
+  }
+  return L;
+}
+"""
+
+# Подождать, пока у вещи загрузятся все картинки, иначе снимок выйдет серым.
+READY = r"""
+async (obj)=>{
+  const maps=[];obj.traverse(o=>{if(!o.isMesh)return;for(const m of [].concat(o.material))for(const k of ['map','normalMap','roughnessMap','aoMap'])if(m?.[k])maps.push(m[k]);});
+  for(let i=0;i<200;i++){
+    if(maps.every(t=>{const im=t.image;return im&&im.width>0&&im.complete!==false}))return true;
+    await new Promise(r=>setTimeout(r,50));
+  }
+  return false;
+}
+"""
+
+with sync_playwright() as pw:
+    b = pw.chromium.launch(executable_path=shutil.which('google-chrome'), args=['--enable-unsafe-swiftshader', '--use-angle=swiftshader'])
+    ctx = b.new_context(viewport={'width': 1280, 'height': 800}, device_scale_factor=1, service_workers='block')
+    # Только свои файлы: ни базы, ни сети.
+    ctx.route('**/*', lambda r: r.continue_() if r.request.url.startswith(origin + '/') and '/api/' not in r.request.url else r.abort())
+    ctx.route('**/walk/walk.js*', inspect)
+    ctx.route_web_socket('**/*', lambda ws: ws.close())
+    p = ctx.new_page(); ev = p.evaluate; p.set_default_timeout(180000)
+    p.on('pageerror', lambda e: errors.append(str(e.stack)[:400]))
+    p.add_init_script("""{localStorage.setItem('riverside.nick','Icon QA');localStorage.setItem('riverside.resident','resident');
+      localStorage.setItem('riverside.hero.chosen','1');localStorage.setItem('riverside.walk.homeplot.v1','{"mine":["home-2-0"],"home":"home-2-0"}');
+      localStorage.setItem('riverside.graphics.v1','high');}""")
+    p.goto(origin + '/walk/?online=0', wait_until='commit')
+    p.wait_for_function('()=>window.g&&g.city&&globalThis.furnitureShop?.catalog?.length&&globalThis.walkRoofs', timeout=600000)
+
+    def frames(n): ev('(n)=>{for(let i=0;i<n;i++)g.step(1/30)}', n)
+
+    if 'cars' in only:
+        # Машины города появляются, когда житель рядом: проходим по двум местам, как студия гаража.
+        for spot in ((108, 24), (-22.6, -3)):
+            ev('([x,z])=>g.resident.position.set(x,g.resident.position.y,z)', list(spot))
+            for i in range(40):
+                frames(5)
+                if ev('()=>g.city.cars.length>=3'): break
+    p.wait_for_timeout(3000); frames(5)
+    p.add_script_tag(path=str(ROOT / 'tools' / 'icon-studio' / 'studio.js'))
+    ev('()=>{window.__icons=[]}')
+    index = json.loads((OUT / 'index.json').read_text()) if (OUT / 'index.json').exists() else {}
+    for group in only:
+        n = ev(f'async()=>{{window.__L=await ({SUBJECTS})({json.dumps(group)});return __L.length}}')
+        d = OUT / group; d.mkdir(parents=True, exist_ok=True)
+        index[group] = {}
+        for i in range(n):
+            data = ev("""async(i)=>{
+                const s=__L[i];let o;
+                try{o=await s.make();}catch(e){return {id:s.id,err:String(e)}}
+                if(!o)return {id:s.id,err:'нет модели'};
+                await (""" + READY + """)(o);
+                const turn=o.userData.turn??0,q=o.quaternion.clone();o.quaternion.setFromAxisAngle(new THREE.Vector3(0,1,0),turn);
+                const keep=o.position.clone();
+                const url=iconStudio.shot(o);
+                o.quaternion.copy(q);o.position.copy(keep);
+                __icons.push({label:s.name,url,old:s.old});
+                return {id:s.id,name:s.name,old:s.old,url};
+            }""", i)
+            if data.get('err'):
+                print('  пропуск', group, data['id'], data['err'], flush=True); continue
+            (d / (data['id'] + '.webp')).write_bytes(base64.b64decode(data['url'].split(',', 1)[1]))
+            index[group][data['id']] = {'name': data['name'], 'file': f'icons/{group}/{data["id"]}.webp'}
+        print(group, len(index[group]), 'снимков', flush=True)
+    (OUT / 'index.json').write_text(json.dumps(index, ensure_ascii=False, indent=1) + '\n')
+    if sheet_dir:
+        sheet_dir.mkdir(parents=True, exist_ok=True)
+        url = ev('async()=>iconStudio.sheet(__icons,14,128)')
+        (sheet_dir / 'все-значки.png').write_bytes(base64.b64decode(url.split(',', 1)[1]))
+        # «Было / стало»: старая картинка кнопки рядом с новым снимком.
+        url = ev("""async()=>{
+            const L=__icons.filter(s=>s.old),cell=128,c=document.createElement('canvas');const cols=6;
+            c.width=cols*cell*2+cols*8;c.height=Math.ceil(L.length/cols)*(cell+18);
+            const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.font='10px system-ui';x.fillStyle='#333';x.textAlign='center';
+            for(let i=0;i<L.length;i++){
+              const cx=(i%cols)*(cell*2+8),cy=Math.floor(i/cols)*(cell+18);
+              for(const [k,src] of [[0,'../'+L[i].old],[1,L[i].url]]){
+                const im=new Image();im.src=src;try{await im.decode();x.drawImage(im,cx+k*cell+2,cy+2,cell-4,cell-4);}catch{x.fillText('нет',cx+k*cell+cell/2,cy+cell/2);}
+              }
+              x.fillText(String(L[i].label).slice(0,30),cx+cell,cy+cell+11);
+            }
+            return c.toDataURL('image/png');}""")
+        (sheet_dir / 'было-стало.png').write_bytes(base64.b64decode(url.split(',', 1)[1]))
+    print('ERRORS', errors[:5])
+    b.close()

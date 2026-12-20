@@ -560,7 +560,13 @@ function createRoofs(THREE,scene,earth){
     button.onclick=e=>{e.stopPropagation();panel.hidden=!panel.hidden;};
     document.addEventListener('pointerdown',e=>{if(!panel.hidden&&!panel.contains(e.target)&&e.target!==button&&!e.target.closest?.('[data-v=roof]'))panel.hidden=true;});
     paint();
+    // Фотостудия значков (tools/icon-studio) снимает каждую крышу тем же материалом, что на доме.
+    function swatch(id){
+        const [,,set,tint]=colors[id],t=sets[set]??=tileSet(kinds[set][0],kinds[set][1]);
+        return new THREE.MeshStandardMaterial({...t,color:tint,roughness:1,side:THREE.DoubleSide});
+    }
     return {
+        swatch,get colors(){return Object.fromEntries(Object.entries(colors).map(([k,v])=>[k,v[0]]));},
         get shown(){return shown;},get any(){return group.children.length>0;},
         hasFor(home){return group.children.some(roof=>home.has(supports.get(roof)));},
         closePanel(){if(!panel.hidden)panel.hidden=true;},
