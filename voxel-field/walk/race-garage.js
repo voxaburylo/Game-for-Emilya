@@ -195,9 +195,11 @@ const plugin={
         race:{icon:slickArt(),pic:'race-2',name:'Гонка',render(body,g){
             const r=g.r,b=bal();
             // Облегчение: снимок машины сбоку и значок-гиря/перо в углу.
-            const light=n=>g.hasPics()?g.pic('lift-0')+`<span class="gu-badge">${lightArt(n)}</span>`:lightArt(n);
+            // Слики и дрифт-шины на снимке колеса выглядят как обычные — значок в углу показывает, чем они другие.
+            const tyrePic=(id,art)=>g.hasPics()&&g.hasPic?.(g.car.model,id)!==false?g.pic(id)+`<span class="gu-badge">${art}</span>`:art;
+            const light=n=>g.hasPics()&&g.hasPic?.(g.car.model,'lift-0')!==false?g.pic('lift-0')+`<span class="gu-badge">${lightArt(n)}</span>`:lightArt(n);
             body.innerHTML=g.big(g.pic('tyre-0',`<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" fill="#262626"/><circle cx="24" cy="24" r="11" fill="#c9cdd1"/><circle cx="24" cy="24" r="3" fill="#666"/></svg>`),!r.race,0,'race:0')+
-                g.big(g.pic('race-1',slickArt()),r.race===1,b.slick,'race:1')+g.big(g.pic('race-2',driftArt()),r.race===2,b.drift_tyres,'race:2')+sep+
+                g.big(tyrePic('race-1',slickArt()),r.race===1,b.slick,'race:1')+g.big(tyrePic('race-2',driftArt()),r.race===2,b.drift_tyres,'race:2')+sep+
                 [0,1,2].map(n=>g.big(light(n),(r.light||0)===n,n>(r.light||0)?b.light[n]-b.light[r.light||0]:0,'light:'+n)).join('');
         }},
         num:{icon:numArt(7),pic:'num-7',name:'Номер',render(body,g){
@@ -208,7 +210,7 @@ const plugin={
             const list=Object.keys(g.earth.family.cars||{});
             // Снимок своей машины в её цвете (если цвет из палитры гаража).
             const look=k=>{const m=modelOf(k),p=g.earth.family.cars[k].paint,id=palette.includes(p)?'paint-'+p.toString(16).padStart(6,'0'):'base';
-                return g.hasPics()?g.thumb(m,id):carArt(m,p);};
+                return g.hasPic?.(m,id)??g.hasPics()?g.thumb(m,id):carArt(m,p);};   // снимок той машины, если он снят
             body.innerHTML=list.map(k=>g.big(look(k),k===g.car.key,0,'car:'+k,waiting===k?'gu-spin':'')).join('');
         }},
     },

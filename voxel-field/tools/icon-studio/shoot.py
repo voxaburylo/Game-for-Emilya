@@ -18,7 +18,7 @@ import threading, functools, sys, shutil, base64, json
 
 ROOT = Path('voxel-field')
 OUT = ROOT / 'walk' / 'icons'
-GROUPS = ['furniture', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'cars', 'machines']
+GROUPS = ['furniture', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'roof-shapes', 'cars', 'machines', 'flowers', 'garden', 'rooms', 'sitework', 'interiors']
 
 args = sys.argv[1:]
 sheet_dir = None
@@ -61,7 +61,7 @@ async (group)=>{
   if(group==='foundations')for(const [id,f] of Object.entries(foundationMaterials))
       L.push({id,name:f.title,old:'walk/models/foundation-'+id+'-icon.webp',make:async()=>S.block(named('foundation-'+id),f.scale)});
   if(group==='walls')for(const [tool,id] of Object.entries(wallTools))if(id)
-      L.push({id,name:tool,old:'walk/models/foundation-'+id+'.'+foundationMaterials[id].extension,make:async()=>S.wall(named('wall-'+id),foundationMaterials[id].scale)});
+      L.push({id,name:tool,old:'walk/models/foundation-'+id+'.'+foundationMaterials[id].extension,make:async()=>iconScenes.corner(named('wall-'+id),foundationMaterials[id].scale)});
   if(group==='floors')for(const [id,name] of Object.entries(floorMaterials)){
       const d=id.startsWith('floor-')?id.slice(6):null;
       L.push({id,name,old:d?'walk/decor/thumb-'+d+'.jpg':'walk/models/'+id+'.jpg',
@@ -71,6 +71,11 @@ async (group)=>{
       L.push({id,name:w.name,old:w.pattern?null:'walk/decor/thumb-'+id+'.jpg',make:async()=>S.wall(cover(id,'wall'),1/w.size)});
   if(group==='roofs')for(const [id,name] of Object.entries(walkRoofs.colors))
       L.push({id,name,old:null,make:async()=>S.roof(walkRoofs.swatch(id))});
+  if(group==='roof-shapes'){
+      // B7: домик с каждой формой крыши (и без крыши) — для окна крыши
+      const names={none:'Без крыши',hip:'Общая',gable:'Двускатная',flat:'Плоская'};
+      for(const id of ['none',...walkRoofs.styles])L.push({id,name:names[id]||id,old:null,make:async()=>walkRoofs.model(id)});
+  }
   if(group==='cars'){
       const seen=new Set();
       for(const c of g.city.cars){if(seen.has(c.model))continue;seen.add(c.model);
@@ -83,6 +88,77 @@ async (group)=>{
       if(!found.tipper&&typeof createTipper==='function')found.tipper=createTipper(T);
       for(const [id,o] of Object.entries(found))L.push({id,name:id,old:null,make:async()=>o});
   }
+  if(group==='flowers'){
+      // Клумба в одну клетку (четыре растения) рядом с жителем: игра сама сажает цветы (cottage-garden.js), студия
+      // забирает только что появившиеся растения и кладёт их на кусочек земли той же фактуры.
+      const soilMap=new T.TextureLoader().load('models/ground-soil.webp');soilMap.colorSpace=T.SRGBColorSpace;
+      soilMap.wrapS=soilMap.wrapT=T.RepeatWrapping;
+      const soil=new T.MeshLambertMaterial({map:soilMap,color:0xc4b096});
+      const names={meadow:'Луговые цветы',rose:'Розы',lavender:'Лаванда',tulip:'Тюльпаны',narcissus:'Нарциссы',anemone:'Анемоны',ranunculus:'Ранункулюсы'};
+      const pools=()=>{const L2=[];sc.traverse(o=>{if(o.isInstancedMesh)L2.push(o)});return L2;};
+      const seen=()=>{const m=new Map(),e=new T.Matrix4();for(const o of pools()){const s=new Set();for(let i=0;i<o.count;i++){o.getMatrixAt(i,e);s.add(e.elements.map(v=>v.toFixed(3)).join())}m.set(o,s);}return m;};
+      for(const [id,name] of Object.entries(names))L.push({id,name,old:null,make:async()=>{
+          const r=g.resident.position,x0=Math.round(r.x)+3,z0=Math.round(r.z)+3,cells=[];
+          const before=seen();
+          for(const [dx,dz] of [[0,0]]){const c={x:x0+dx,z:z0+dz,type:'flowers',flowers:id,edged:false,paid:true};
+              g.earth.landscape.set(c.x+','+c.z,c);cells.push(c);}
+          g.earth.touch();
+          // Тюльпаны и другие «настоящие» цветы грузят свою модель — ждём, пока она появится.
+          let out=null;
+          for(let k=0;k<80&&!out;k++){
+              g.step(1/30);await new Promise(r=>setTimeout(r,50));
+              const grp=new T.Group(),e=new T.Matrix4(),p=new T.Vector3();
+              for(const o of pools()){const old=before.get(o)||new Set();
+                  if(!o.geometry.attributes.position)continue;
+                  for(let i=0;i<o.count;i++){o.getMatrixAt(i,e);if(old.has(e.elements.map(v=>v.toFixed(3)).join()))continue;
+                      p.setFromMatrixPosition(e);if(Math.abs(p.x-x0)>.7||Math.abs(p.z-z0)>.7)continue;
+                      const m=new T.InstancedMesh(o.geometry,o.material,1);m.setMatrixAt(0,e);m.userData.at=e.clone();
+                      grp.add(m);}}
+              if(grp.children.length>=2)out=grp;
+          }
+          for(const c of cells)g.earth.landscape.delete(c.x+','+c.z);
+          g.earth.touch();g.step(1/30);
+          if(!out)return null;
+          // Растения стоят на высоте земли мира — опускаем их на кусочек земли студии.
+          for(const m of out.children){m.computeBoundingBox();m.computeBoundingSphere();}
+          const box=new T.Box3().setFromObject(out),base=new T.Group();
+          const lift=new T.Matrix4().makeTranslation(-x0,-box.min.y+.02,-z0);
+          for(const m of out.children){const at=m.userData.at.clone();at.elements[13]=box.min.y-.02;m.setMatrixAt(0,lift.clone().multiply(at));m.instanceMatrix.needsUpdate=true;m.computeBoundingBox();m.computeBoundingSphere();}
+          const pb=new T.Box3().setFromObject(out),pc=pb.getCenter(new T.Vector3()),ps=pb.getSize(new T.Vector3());
+          const bed=new T.Mesh(new T.BoxGeometry(ps.x*.9,.05,ps.z*.9),soil);bed.position.set(pc.x,-.01,pc.z);bed.receiveShadow=true;
+          base.add(bed,out);base.userData.view='plant';return base;
+      }});
+  }
+  if(group==='garden'){
+      // «Собрать»: та же корзинка (Poly Haven wicker_basket_01), что игра ставит над спелой грядкой.
+      L.push({id:'harvest',name:'Собрать',old:'walk/models/harvest-carrot.png',make:async()=>(await new T.GLTFLoader().loadAsync('garden/basket.glb')).scene});
+      // «Вскопать»: две свежие грядки рядом с жителем, снятые прямо в мире.
+      L.push({id:'dug',name:'Вскопать',old:'ui/toys/spade.webp',make:async()=>{
+          const r=g.resident.position,x0=Math.round(r.x)+5,z0=Math.round(r.z)+6,keys=[];
+          for(const [dx,dz] of [[0,0],[1,0],[0,1],[1,1]]){const bed={x:x0+dx,z:z0+dz,crop:null,planted:0,spade:[]};
+              bed.relief=makeSoilField(bed,1,0);const k=bed.x+','+bed.z;g.earth.beds.set(k,bed);keys.push(k);}
+          g.earth.touch();for(let k=0;k<30;k++){g.step(1/30);await new Promise(r=>setTimeout(r,30));}
+          const o=new T.Object3D();o.userData.sceneAt={x:x0+.5,y:r.y,z:z0+.5,r:1.5};
+          o.userData.cleanup=()=>{for(const k of keys)g.earth.beds.delete(k);g.earth.touch();g.step(1/30);};
+          return o;}});
+  }
+  // B1: виды комнат — маленькие домики из настоящих фундамента, стен, пола и досок игры.
+  const Z=iconScenes;
+  if(group==='rooms')for(const [id,make,cross] of [['roomFoundation',()=>Z.foundation()],['room',()=>Z.room()],['blueprint',()=>Z.blueprint()],
+      ['terrace',()=>Z.terrace()],['garage',()=>Z.garage()],['cellar',()=>Z.cellar()],['balcony',()=>Z.balcony()],['projects',()=>Z.projects()],
+      ['removeRoom',()=>Z.room(),1]])L.push({id,name:id,old:null,cross,make:async()=>make()});
+  // B8: участок и снос — картинка результата.
+  if(group==='sitework')for(const [id,make,cross] of [['level-land',()=>Z.levelLand()],['clear',()=>Z.clearCell()],['unedge',()=>Z.edgeBed(),1],
+      ['removeWall',()=>Z.corner(named('wall-brick'),foundationMaterials.brick.scale),1],['yard',()=>Z.fencedYard()]])L.push({id,name:id,old:null,cross,make:async()=>make()});
+  // C1: разделы мебели — уголок комнаты с её вещами.
+  if(group==='interiors')for(const [id,items,opt] of [
+      ['living',[{id:'Sofa_01',x:.1,z:-.75},{id:'ArmChair_01',x:-1.05,z:.35,r:Math.PI/2},{id:'CoffeeTable_01',x:.1,z:.35}],{}],
+      ['bedroom',[{id:'GothicBed_01',x:.1,z:-.2},{id:'ClassicNightstand_01',x:-1.35,z:-.95}],{wall:'blue_plaster_wall'}],
+      ['kitchen',[{id:'electric_stove',x:-.4,z:-1},{id:'fridge_retro',x:-1.3,z:-.95},{id:'kitchen_sink',x:.5,z:-1},{id:'round_wooden_table_01',x:.4,z:.45}],{wall:'white_stucco',floor:'marble-4'}],
+      ['bath',[{id:'bath_tub',x:.5,z:-.85},{id:'bath_toilet',x:-1.3,z:-.2,r:Math.PI/2},{id:'bath_basin',x:-.6,z:-1.05}],{wall:'interior_tiles',floor:'marble-4'}],
+      ['hall',[{id:'hall_coat_stand',x:-1.3,z:-.95},{id:'hall_shoe_cabinet',x:-.2,z:-1.05},{id:'painted_wooden_bench',x:.9,z:-1},{id:'hall_doormat',x:.1,z:.3}],{wall:'beige_wall_001'}],
+      ['garage',[{id:'car_lift',x:.3,z:-.2},{id:'tool_cart',x:-1.3,z:-.9},{id:'steel_frame_shelves_02',x:-1.45,z:.4,r:Math.PI/2}],{wall:'brick_wall_003',floor:'floor_tiles_02'}],
+  ])L.push({id,name:id,old:null,make:async()=>Z.interior(items,opt)});
   return L;
 }
 """
@@ -125,6 +201,7 @@ with sync_playwright() as pw:
                 if ev('()=>g.city.cars.length>=3'): break
     p.wait_for_timeout(3000); frames(5)
     p.add_script_tag(path=str(ROOT / 'tools' / 'icon-studio' / 'studio.js'))
+    p.add_script_tag(path=str(ROOT / 'tools' / 'icon-studio' / 'scenes.js'))
     ev('()=>{window.__icons=[]}')
     index = json.loads((OUT / 'index.json').read_text()) if (OUT / 'index.json').exists() else {}
     for group in only:
@@ -139,15 +216,21 @@ with sync_playwright() as pw:
                 await (""" + READY + """)(o);
                 const turn=o.userData.turn??0,q=o.quaternion.clone();o.quaternion.setFromAxisAngle(new THREE.Vector3(0,1,0),turn);
                 const keep=o.position.clone();
-                const url=iconStudio.shot(o);
+                let url=o.userData.sceneAt?iconStudio.sceneShot(o.userData.sceneAt):iconStudio.shot(o);
+                o.userData.cleanup?.();
+                if(s.cross)url=await iconScenes.cross(url);
                 o.quaternion.copy(q);o.position.copy(keep);
                 __icons.push({label:s.name,url,old:s.old});
-                return {id:s.id,name:s.name,old:s.old,url};
+                // Светлота середины снимка (0…1): меню ставит полы и обои от светлого к тёмному (B6).
+                const im=new Image();im.src=url;await im.decode();const c=document.createElement('canvas');c.width=c.height=32;
+                const x=c.getContext('2d');x.drawImage(im,64,64,128,128,0,0,32,32);const px=x.getImageData(0,0,32,32).data;let sum=0;
+                for(let k=0;k<px.length;k+=4)sum+=.2126*px[k]+.7152*px[k+1]+.0722*px[k+2];
+                return {id:s.id,name:s.name,old:s.old,url,lum:Math.round(sum/(px.length/4)/255*1000)/1000};
             }""", i)
             if data.get('err'):
                 print('  пропуск', group, data['id'], data['err'], flush=True); continue
             (d / (data['id'] + '.webp')).write_bytes(base64.b64decode(data['url'].split(',', 1)[1]))
-            index[group][data['id']] = {'name': data['name'], 'file': f'icons/{group}/{data["id"]}.webp'}
+            index[group][data['id']] = {'name': data['name'], 'file': f'icons/{group}/{data["id"]}.webp', 'lum': data['lum']}
         print(group, len(index[group]), 'снимков', flush=True)
     (OUT / 'index.json').write_text(json.dumps(index, ensure_ascii=False, indent=1) + '\n')
     if sheet_dir:

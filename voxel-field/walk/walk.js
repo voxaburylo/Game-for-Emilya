@@ -456,7 +456,7 @@ function mapSources(earth,properties=propertySites(earth.family)){
 async function mapWalk(world,earth,poses) {
     const frozen=!!globalThis.WorldWeather?.winter;
     const retry3D=document.createElement('button');
-    retry3D.type='button';retry3D.textContent='Вернуться в 3D';
+    retry3D.type='button';retry3D.id='retry-3d';retry3D.textContent='Вернуться в 3D';
     retry3D.onclick=()=>location.replace(location.pathname+location.search);
     document.querySelector('.graphics-control').after(retry3D);
     const field=world.frontier,mapTiles=frontierMap(field,()=>atlas);
@@ -1024,7 +1024,7 @@ async function play() {
     const skyLight=createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile});
     const contactShade=createContactShade(THREE,scene,renderer,{earth,sun,mobile});
     // День, ночь, дождь и снег (weather.js). Свет берёт за основу то, что настроили выше.
-    const weather=typeof WorldWeather!=='undefined'?WorldWeather.create(THREE,{scene,renderer,camera,sun,probe:skyLight.probe,mobile,ground,
+    const weather=typeof WorldWeather!=='undefined'?WorldWeather.create(THREE,{scene,renderer,camera,sun,probe:skyLight.probe,mobile,ground,grain,
         lamps:()=>typeof cityPlan==='undefined'||!cityPlan.layout?[]:cityPlan.layout.items.filter(o=>o.t==='lamp')}):null;
     globalThis.walkWeather=weather;   // для проверки
     const bedPixels=new Uint8Array(width*depth*4);
@@ -1251,9 +1251,10 @@ ${paint.bedShader}
             depth:(x,z)=>riverLevel-floor(x,z),
             water:(x,z)=>waves.height(x,z,elapsed),
             sound:crocodileSound(),
-            onBite:({x,z})=>{
-                const p=resident.position;let dx=p.x-x,dz=p.z-z;const l=Math.hypot(dx,dz)||1;
-                crocKnock.x=dx/l*4;crocKnock.z=dz/l*4;crocKnock.t=.35;
+            onSurge:({x,z})=>waves.disturb(x,z,elapsed,.17),
+            onBite:({x,z,dir})=>{
+                // Импульс по ходу броска, даже если нос прошёл чуть дальше героя.
+                crocKnock.x=Math.cos(dir)*4;crocKnock.z=Math.sin(dir)*4;crocKnock.t=.35;
                 waves.disturb(x,z,elapsed,.3);
                 flash();
                 globalThis.Wellbeing?.sick('bite',true);
@@ -1732,6 +1733,7 @@ ${bedLight('terrainPoint.y')}
     const person=await spawn('resident');
     globalThis.ModelView?.attach(renderer,person);
     const resident=person.body;
+    let snowUp=0;
     const poseShade=mobile?mobilePoseShade(THREE,person,sun):null;
     // remember what the resident is doing so other players can see the same motion
     let selfAnim='idle',selfRate=24;
@@ -1856,7 +1858,7 @@ ${bedLight('terrainPoint.y')}
     // Новая вещь появляется возле жителя, а не в точке (0,0) на дне реки (20.12.2026).
     furniture.setFocus(()=>({x:resident.position.x,z:resident.position.z}));
     // Меню действий у мебели: сесть, поспать, смотреть ТВ… (object-acts.js)
-    const acts=createObjectActs(THREE,{scene,garden,inTransit:()=>tractor.driving||tractor.approaching||ride.riding||ride.boarding.state,blocked:()=>garden.building||city.busy||social.open||fishing.cast||body.falling||body.climbing,furniture,collision,earth,person,resident,camera,occupant:item=>social.occupant(item),hero:()=>ResidentChoice.selected,
+    const acts=createObjectActs(THREE,{scene,garden,apartmentItems:()=>city?.homes.active?.items,inTransit:()=>tractor.driving||tractor.approaching||ride.riding||ride.boarding.state,blocked:()=>garden.building||city.busy||social.open||fishing.cast||body.falling||body.climbing,furniture,collision,earth,person,resident,camera,occupant:item=>social.occupant(item),hero:()=>ResidentChoice.selected,
         walkTo:p=>{fishing.interrupt();garden.cancel();berries.cancel();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();return target;},
         currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
     globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
@@ -2144,7 +2146,7 @@ ${bedLight('terrainPoint.y')}
     const homePicker=createHomePicker(THREE,scene,{homestead,world,ground,friendIds:()=>net.friendIds,
         message:t=>{hint.textContent=t;hint.hidden=!t;},
         go:(x,z)=>{garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
-    city=createCity(THREE,scene,{ground,mobile,plants:templates,light,earth,sky,camera,
+    city=createCity(THREE,scene,{ground,mobile,plants:templates,light,earth,sky,camera,furniture:globalThis.furnitureShop,
         hero:()=>ResidentChoice.selected,walkTo:p=>{
             fishing.interrupt();garden.cancel();berries.cancel();
             target=new THREE.Vector3(p.x,floor(p.x,p.z),p.z);
@@ -2256,8 +2258,8 @@ ${bedLight('terrainPoint.y')}
                 return 'Заверши текущее действие и выйди из транспорта.';
             if(!collision.free(x,z)||ground(x,z)<riverLevel+.15)return 'У входа сейчас нет свободного места.';
             stopInput();garden.resumeWalk();reset();body.reset();
-            resident.position.set(x,ground(x,z),z);resident.rotation.y=heading+Math.PI;
-            wilderness.update(x,z);yaw=heading;pitch=.34;followCamera.pause();
+            resident.position.set(x,city.floorAt(x,z)??ground(x,z),z);resident.rotation.y=heading+Math.PI;
+            wilderness.update(x,z);yaw=heading;pitch=city.homes.active?.68:.34;followCamera.pause();
         }});
     createEconomy(earth,{openProperty:()=>propertyMenu.open(null,true),message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Звери не заходят в дома (даже в двери: держатся в стороне от фундамента) и
@@ -2471,7 +2473,11 @@ ${bedLight('terrainPoint.y')}
             if(!arranging&&!garden.building&&!garden.enabled&&!fishing.cast&&!ride.riding&&!freeCam&&!city.busy){
                 // Query surfaces first. A hidden chair must neither open a card nor start editing.
                 const limit=hit?.distance??Infinity;
-                const home=furniture.hitTest(ray,limit+.05);
+                const apartment=city.homes.hit(ray,limit+.05);
+                if(apartment&&!apartment.item.present()){
+                    propertyMenu.open(city.homes.active.key);return;
+                }
+                const home=apartment||furniture.hitTest(ray,limit+.05);
                 const venue=city.pickVenue(ray,home?.distance??limit);
                 const surface=venue||home;
                 const wall=cottage.pickWallRecord(ray,surface?.distance??limit);
@@ -3013,7 +3019,8 @@ ${bedLight('terrainPoint.y')}
         wildlife.update(dt,p);care.update(dt,p);wildFeeder?.update(dt);
         animalView.setFromProjectionMatrix(animalViewMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
         animalFrame++;
-        crocodile?.update(dt,p,swimming>0?Math.max(depthHere,.5):depthHere);
+        // На технике и над водой герой недоступен, даже если дно под ним глубокое.
+        crocodile?.update(dt,p,tractor.driving||autos.active||ride.riding||p.y>riverLevel?0:depthHere);
         if(crocKnock.t>0){
             const k=Math.min(dt,crocKnock.t);crocKnock.t-=k;
             const nx=p.x+crocKnock.x*k,nz=p.z+crocKnock.z*k;
@@ -3106,6 +3113,7 @@ ${bedLight('terrainPoint.y')}
         const tilt=pitch+viewBlend*(.30-pitch)+rearView*.12+(closeView?closeView.pitch*closeView.k:0);
         // At the threshold leave room for both tables on a portrait screen.
         let walkDistance=freeCam?9*buildZoom:11.5*zoomScale*(tractor.driving?1.2+.2*Math.min(1,Math.abs(tractor.speed)/6):1);
+        if(city.homes.active&&!freeCam)walkDistance=clamp(5.5/camera.aspect,5.9,8.8)*zoomScale;
         if(cafe)walkDistance*=clamp(.59/camera.aspect,1,1.35);
         if(closeView){
             const close=visitView?clamp(1.68/camera.aspect,2.85,4.4):3.6;
@@ -3210,7 +3218,7 @@ ${bedLight('terrainPoint.y')}
         if(rewardPoint.z<1)globalThis.Mood?.place((1+rewardPoint.x)*hostSize.w/2,(1-rewardPoint.y)*hostSize.h/2);else globalThis.Mood?.place(NaN,NaN);
         globalThis.Hygiene?.update(dt,elapsed,p);
         updateBuiltGrid();
-        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Пока рыбалка загружается, мир остаётся в кадре с прежней чёткостью.
         const coverState=worldOverlay();
         const worldPaused=coverState==='covered';
@@ -3221,10 +3229,17 @@ ${bedLight('terrainPoint.y')}
         perf?.part(7);
         if(!worldPaused){
             try{
+                // Земля под снегом поднята в шейдере, поэтому на время кадра поднимаем и жителя,
+                // иначе ступни тонут в снегу. Ноги чуть проваливаются (×.75), как в рыхлом снегу.
+                snowUp=0;
+                if(weather&&!driving&&!autos.active&&!ride.riding&&!city.venue&&!currentLevel?.home?.size&&
+                    Math.abs(resident.position.y-ground(resident.position.x,resident.position.z))<.08)
+                    snowUp=.75*weather.snowLift(resident.position.x,resident.position.z);
+                resident.position.y+=snowUp;
                 landscape.begin(camera);
                 hd.set(graphics.mode);
                 if(hd.active)hd.render();else renderer.render(scene,camera);
-            }finally{landscape.end();}
+            }finally{landscape.end();resident.position.y-=snowUp;snowUp=0;}
         }
         perf?.part(8);
         globalThis.walkBlackbox?.where(camera.position.x,camera.position.z,(weather?.raining?1:0)|(weather?.snowing?2:0)|(weather?.night?4:0)|(hd.active?8:0)|(city.venue?16:0));

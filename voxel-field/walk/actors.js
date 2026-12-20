@@ -1419,7 +1419,7 @@ function createResidentGait(actor,physics){
         // Противоход плеч и таза уже записан в клипах вместе со взмахом рук.
         // Второй поворот груди гасил этот взмах и раскачивал голову.
         turn(j.spine,forward,-sway*.8);
-        let ceiling=Infinity;
+        let ceiling=Infinity,footing=0;
         for(const leg of legs){
             const {thigh,target}=leg;
             const t=(phase+leg.offset+1-.035*runMix)%1;
@@ -1435,6 +1435,7 @@ function createResidentGait(actor,physics){
             const bend=walking?.012*Math.sin(2*Math.PI*t)**2*(.48+runMix):.001;
             const reach=leg.length*(.996-bend);
             ceiling=Math.min(ceiling,target.y+Math.sqrt(Math.max(0,reach*reach-horizontal))-start.y);
+            footing+=.5*(ground(target.x,target.z)-body.position.y);
         }
         grade+=((legs[0].slope+legs[1].slope)*.5-grade)*smooth;
         // В исходных клипах таз резко проседает при смене опоры. Восстанавливаем
@@ -1448,7 +1449,7 @@ function createResidentGait(actor,physics){
         // weight. A straight knee otherwise forces an abrupt drop.
         const receiving=Math.cos(2*Math.PI*(phase+.058))**2;
         const cushion=length*down*(1-runMix)*(child?.152*(.42+.58*receiving):.074*(.62+.38*(1-load)));
-        const moving=travel*(neutral+clamp(distance/length,.18,1)*(Math.min(.058,grade*grade*.47)-length*bob-cushion));
+        const moving=travel*(neutral+Math.max(0,footing)*step(route,.02,.12)+clamp(distance/length,.18,1)*(Math.min(.058,grade*grade*.47)-length*bob-cushion));
         const upright=clamp(ceiling,neutral,neutral+.065);
         // На лестнице опора тела меняется ступенчато. Таз следует наклону
         // марша непрерывно, хотя каждая опорная подошва остаётся на месте.

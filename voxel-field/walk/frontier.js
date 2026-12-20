@@ -547,6 +547,15 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
         if(changed){mesh.instanceMatrix.needsUpdate=true;mesh.boundingSphere=null;}
     }
     const hiddenPlant=new THREE.Matrix4().makeScale(0,0,0);
+    // На склоне ствол сажаем по самой низкой точке земли под его краем:
+    // с нижней стороны он уходит в грунт, а не висит над ним.
+    const trunkRadius={forest_oak:.42,forest_birch:.24,forest_pine:.32,forest_spruce:.36};
+    function rootSeat(p,type){
+        const r=(trunkRadius[type]||0)*p.scale;
+        let y=p.y;
+        if(r)for(let k=0;k<8;k++)y=Math.min(y,field.height(p.x+r*Math.cos(k*Math.PI/4),p.z+r*Math.sin(k*Math.PI/4)));
+        return y;
+    }
     function populate(c){
         c.near=detail(c);c.models=[];c.keys=[];
         const pos=[],uv=[];
@@ -563,7 +572,7 @@ function frontierScene(field,scene,mobile,templates,atlas,groundMat,earth,treeMe
                 for(let i=0;i<props.length;i++){
                     const p=props[i];
                     place.rotation.set(0,p.turn*Math.PI/2+(kind===4?0:field.hash(p.x,p.z,83)*.000023),0);
-                    place.scale.setScalar(p.scale);place.position.set(p.x,p.y-template.geometry.boundingBox.min.y*p.scale-.05,p.z);place.updateMatrix();
+                    place.scale.setScalar(p.scale);place.position.set(p.x,rootSeat(p,type)-template.geometry.boundingBox.min.y*p.scale-.05,p.z);place.updateMatrix();
                     mesh.setMatrixAt(i,place.matrix);
                     if(kind!==4){
                         const key=p.x+','+p.z;c.keys.push(key);trunks.push([p.x,p.z]);

@@ -1,4 +1,7 @@
-"""Снимки для окна гаража. Из корня репо: python3 voxel-field/tools/garage-thumbs.py voxel-field/walk/garage-thumbs [модели...]"""
+"""Снимки для окна гаража. Из корня репо: python3 voxel-field/tools/garage-thumbs.py voxel-field/walk/garage-thumbs [модели...]
+Снимает каждую модель машины, что есть в городе (новая машина попадёт сама), и технику: farm-tractor, farm-jcb, farm-tipper.
+Список снимков каждой модели пишется в garage-thumbs/index.json — по нему тест tests/garage-thumbs.test.js
+проверяет, что у каждой машины есть все картинки окна гаража."""
 from pathlib import Path
 from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
@@ -15,7 +18,7 @@ def inspect(r):
     t=Path('voxel-field/walk/walk.js').read_text()
     a='        requestAnimationFrame(frame);\n    }\n    // Build the video card'
     assert t.count(a)==1
-    t=t.replace(a,'window.g??={scene,camera,renderer,earth,resident,furniture,autos,get city(){return city},step:(dt=1/30)=>frame(last+dt*1000),render:()=>renderer.render(scene,camera)};\n    }\n    // Build the video card')
+    t=t.replace(a,'window.g??={scene,camera,renderer,earth,resident,furniture,autos,tractor,get city(){return city},step:(dt=1/30)=>frame(last+dt*1000),render:()=>renderer.render(scene,camera)};\n    }\n    // Build the video card')
     r.fulfill(content_type='text/javascript',body=t)
 paints=[0xf2f2ee,0x1d1f22,0x9aa2a8,0xc0221d,0xe0702a,0xf2c230,0x2f8a3c,0x2c5fb5,0x7cc6e6,0x7a3aa0,0xe86aa8,0x5a3a22]
 rims=[0xb8b8b8,0x151515,0xd4a636,0xb3261e,0x2b5fb3,0xf0f0f0]
@@ -36,7 +39,20 @@ def shots():
     S+=[(f'set-{k}',{'set':k,'num':7},'front34',{'floor':k,'back':k}) for k in ('mud','ring','drift')]
     S+=[(f'num-{n}',({'num':n} if n else {}),'door',{}) for n in range(10)]
     return S
-cars={'hatchback':'urban-west-0','Hybrid':'urban-west-2','suv':'urban-west-3','niva':'offroad-0','raptor':'offroad-1','canyon':'offroad-2'}
+# Трактор, погрузчик и самосвал (вкладки garage.js farmTabs/farmKits): цвет, шины, мигалка, фары, балласт.
+farmKits={'tractor':['beacon','lamps','ballast'],'jcb':['beacon','lamps'],'tipper':['beacon','lamps']}
+def farm_shots(k):
+    S=[('base',{},'front34',{})]
+    S+=[(f'paint-{p:06x}',{'paint':p},'front34',{}) for p in paints]
+    S+=[(f'tyre-{n}',({'tyre':n} if n else {}),'rear34',{}) for n in range(3)]
+    S+=[(f'kit-{x}',{x:True},'front34',{}) for x in farmKits[k]]
+    return S
+# Студии нужна «машина» техники такая же, как у garage.js (farmProxy): farm, key, mesh, x/z/rot.
+FARM="""(k)=>{const tr=g.tractor;let mesh=tr.objects[k];
+  if(!mesh&&k==='tipper'){window.__tipper??=createTipper(THREE);g.scene.add(__tipper);mesh=__tipper;}
+  if(!mesh)return null;
+  return {farm:k,key:'farm-'+k,model:'farm-'+k,mesh,impact:0,x:mesh.position.x,z:mesh.position.z,rot:0,hd:2,hw:1,v:0};}"""
+
 with sync_playwright() as pw:
     b=pw.chromium.launch(executable_path=shutil.which('google-chrome'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
     ctx=b.new_context(viewport={'width':1280,'height':800},device_scale_factor=1,service_workers='block')
@@ -61,7 +77,15 @@ with sync_playwright() as pw:
         frames(5)
         if ev("()=>['offroad-0','offroad-1','offroad-2'].every(k=>g.city.cars.some(c=>c.key===k))"):break
     p.wait_for_timeout(3000);frames(5)
+    for i in range(60):
+        if ev("()=>['tractor','jcb'].every(k=>g.tractor.objects[k]?.userData.ready)"):break
+        frames(5);p.wait_for_timeout(500)
+    # Каждая модель машины города — по первой машине этой модели (купленные машины игрока — по ключу).
+    cars=ev("""()=>{const m={};for(const c of g.city.cars)if(!m[c.model]||/^(urban-west|offroad)/.test(c.key)&&!/^(urban-west|offroad)/.test(m[c.model]))m[c.model]=c.key;return m;}""")
+    print('модели',cars,flush=True)
     p.add_script_tag(path='voxel-field/tools/garage-thumbs-studio.js')
+    index_path=out/'index.json'
+    index=json.loads(index_path.read_text()) if index_path.exists() else {}
     for model,key in cars.items():
         if only and model not in only:continue
         d=out/model;d.mkdir(exist_ok=True)
@@ -76,7 +100,26 @@ with sync_playwright() as pw:
             }""",[key,rec,kind,opt])
             if not data:print('no car',model);break
             (d/(sid+'.webp')).write_bytes(base64.b64decode(data.split(',',1)[1]))
+        index[model]=[sid for sid,*_ in shots()]
         ev("([key])=>{const c=g.city.cars.find(o=>o.key===key);g.earth.family.cars={[key]:{x:c.x,z:c.z,rot:c.rot,hp:100}};carGarage.dress(c);}",[key])
         print(model,'done',flush=True)
+    for k in farmKits:
+        model='farm-'+k
+        if only and model not in only:continue
+        d=out/model;d.mkdir(exist_ok=True)
+        for sid,rec,kind,opt in farm_shots(k):
+            data=ev("""([k,rec,kind,opt,FARM])=>{
+                window.__farm??={};const c=__farm[k]??=(0,eval)(FARM)(k);if(!c)return null;
+                // свежий вид: старые детали снимаются, ставятся нужные
+                g.earth.family.farm={[k]:Object.assign({hp:100},rec)};
+                carGarage.dress(c);
+                return studio.shot(c,kind,opt);
+            }""",[k,rec,kind,opt,FARM])
+            if not data:print('нет техники',model);break
+            (d/(sid+'.webp')).write_bytes(base64.b64decode(data.split(',',1)[1]))
+        else:index[model]=[sid for sid,*_ in farm_shots(k)]
+        ev("(k)=>{g.earth.family.farm={};const c=window.__farm?.[k];if(c)carGarage.dress(c);}",k)
+        print(model,'done',flush=True)
+    index_path.write_text(json.dumps(dict(sorted(index.items())),ensure_ascii=False,indent=1)+'\n')
     print('ERRORS',errors[:5])
     b.close()

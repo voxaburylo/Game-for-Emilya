@@ -62,3 +62,7 @@ html body #district-map a.dm-credit{position:absolute;right:var(--right);bottom:
 #district-map .dm-results button{display:flex;align-items:center;justify-content:space-between;text-align:left;gap:8px;padding:6px 10px;
     width:100%;min-height:45px;border-bottom:1px solid #193b2a1c;font-size:14px}
 #district-map .dm-results small{white-space:nowrap;color:#526960}
+#district-map .dm-kinds{display:grid;grid-template-columns:repeat(3,1fr);gap:4px;margin:6px 0}
+#district-map .dm-kinds button{min-height:39px;border:0;background:#e5ecdb;color:#254432;font:700 clamp(11px,3.2vw,14px) system-ui;border-radius:12px;padding:4px 1px}
+#district-map .dm-kinds button[aria-pressed="true"]{color:white;background:#31654d}
+@media(max-height:540px){#district-map .dm-search{max-height:calc(100dvh - 82px);overflow:auto}#district-map .dm-kinds button{min-height:31px}}

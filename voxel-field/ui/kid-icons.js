@@ -15,7 +15,9 @@
         'edit-look':['kid-look','Внешность','Настроить внешность'],
         'change-hero':['kid-heroes','Жители','Сменить жителя'],
         'sign-out':['arrow',null],
-        'cdev-open':['tools',null]
+        'cdev-open':['tools',null],
+        // 20.12 (F3): в 2D-режиме — кадр из 3D-игры (долина с рекой из заставки)
+        'retry-3d':['kid-3d',null]
     };
     const CHIPS=['fire-act','voice-bar','appl-act','city-act','land-act','school-diary','home-pick-chip'];
     // Главный экран — не место для кнопок (просьба 14.12.2026): друзья, самочувствие и мешок

@@ -111,7 +111,7 @@ function tableOrder(earth,hero,index,valid){
 }
 
 function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,awningTexture,
-    ground,camera,walkTo,earth,hero,mobile,roofKit,windowPane,seeded,weathered}){
+    ground,camera,walkTo,earth,hero,mobile,windowPane,seeded,weathered}){
     const cache=new Map();
     const interiors=createCityInteriors(THREE,{details,tex,merger,shared});
     function load(name){
@@ -148,7 +148,6 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
         merger().box(w,.55,d,0,-.32,0,0,2).mesh(mat.stone,obj);
         merger().box(w,.06,d,0,-.03,0,0,2.1).mesh(lambert({map:tex('decor/'+floor+'.jpg')}),obj).receiveShadow=true;
         merger().box(w+.26,.2,d+.26,0,h+.1,0,0,3).mesh(mat.roof,roof);
-        if(roofKit){const kit=details.batch();roofKit(kit,w,d,h+.2,o.id,false);kit.finish(roof);}
         const trim=merger(),frames=merger(),panes=merger(),sides=[];
         trim.box(w+.38,.18,d+.38,0,h-.08,0);
         for(const part of plan.walls){

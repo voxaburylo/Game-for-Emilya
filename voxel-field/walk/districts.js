@@ -76,7 +76,7 @@ ${control('dismiss','Закрити карту',cross)}
 <div class="dm-zoom">${control('plus','Наблизити','+')}${control('minus','Віддалити','−')}</div>
 <a class="dm-credit" href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">© OpenStreetMap · ODbL</a>
 <div class="dm-pick" hidden><div class="dm-caption" aria-live="polite"><b></b><small></small></div><button type="button" class="dm-travel"></button>${control('clear','Зняти вибір',cross)}</div>
-<div class="dm-search" id="dm-search" hidden><input type="search" autocomplete="off" placeholder="Місце або гравець" aria-label="Пошук на карті"><div class="dm-results"></div></div>`;
+<div class="dm-search" id="dm-search" hidden><input type="search" autocomplete="off" placeholder="Місце або гравець" aria-label="Пошук на карті"><div class="dm-kinds"></div><div class="dm-results"></div></div>`;
     document.body.append(dlg);
     const el=cls=>dlg.querySelector('.dm-'+cls),view=el('view'),labels=el('labels');
     const pickBox=el('pick'),pin=el('pin'),search=el('search'),query=search.querySelector('input'),results=el('results');
@@ -89,19 +89,29 @@ ${control('dismiss','Закрити карту',cross)}
         selected=citizen=findCitizen=null;
         pickBox.hidden=pin.hidden=true;lastView='';
     }
+    const categories={all:'Усі',trade:'🛒 Торгівля',business:'💼 Бізнес',help:'🚑 Допомога',homes:'🏠 Житло',culture:'🎭 Дозвілля'};
+    let category='all';
+    for(const [id,label] of Object.entries(categories)){
+        const tab=document.createElement('button');
+        tab.type='button';tab.dataset.category=id;tab.textContent=label;
+        tab.onclick=()=>{category=id;query.value='';suggest();};
+        el('kinds').append(tab);
+    }
     function setSearch(open){
         search.hidden=!open;el('find').setAttribute('aria-expanded',String(open));
-        if(open){clearSelection();query.value='';suggest();query.focus();}
+        if(open){clearSelection();category='all';query.value='';suggest();query.focus();}
     }
     function suggest(){
         const q=query.value.trim().toLocaleLowerCase();
         const choices=[...vehicles(),...people().map(player),...data.places.filter(o=>o.site),...D,...MARKS,...data.places.filter(o=>!o.site)];
+        for(const b of el('kinds').children)b.setAttribute('aria-pressed',String(b.dataset.category===category));
         results.replaceChildren();
         for(const o of choices){
             const name=translated(o.name);
-            if(q&&![o.name,name,o.site?.place].some(s=>s?.toLocaleLowerCase().includes(q)))continue;
+            if(category!=='all'&&o.address?.kind!==category)continue;
+            if(q&&![o.name,name,o.site?.place,o.address?.keywords].some(s=>s?.toLocaleLowerCase().includes(q)))continue;
             const b=document.createElement('button'),m=document.createElement('small');
-            m.textContent=distance(o)+' м';b.type='button';b.append(name,m);
+            m.textContent=distance(o)+' м';b.type='button';b.append(o.address?o.address.icon+' '+name:name,m);
             b.onclick=()=>select(o,true);results.append(b);
         }
         if(!results.childElementCount)results.textContent='Місць не знайдено';
@@ -375,6 +385,7 @@ ${control('dismiss','Закрити карту',cross)}
         [/гараж|сто\b|автосервис/i,'🔧'],[/церк|храм/i,'⛪'],[/парк/i,'🌳'],[/библиотек|бібліотек/i,'📚'],
         [/вокзал|станци/i,'🚉'],[/аптек/i,'💊'],[/сельхоз/i,'🚜']];
     function placeIcon(o){
+        if(o.address?.home||o.address?.vet)return o.address.icon;
         const name=String(o.name||'');
         if(o.kind==='shop'){const k=/рыб/i.test(name)?'🐟':/рестор/i.test(name)?'🍽️':/овощ/i.test(name)?'🥕':'🛒';return k;}
         for(const [re,icon] of ICONS)if(re.test(name))return icon;

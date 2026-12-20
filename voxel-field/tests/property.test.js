@@ -383,3 +383,21 @@ test('Владения из прежней версии сохраняют ка�
     assert.equal(copy.read('farm').staff[0].id,1);
     assert.equal(copy.f.harvest.egg,3);
 });
+
+test('Сохранение до расширения города принимает новую студию отдельно от старой квартиры',()=>{
+    const g=setup(1800);
+    assert.ok(g.act('flat','buy').ok);
+    const old=JSON.parse(g.values.get(g.key));
+    assert.deepEqual(Object.keys(old.family.properties),['flat']);
+    const first=g.open();
+    assert.equal(first.f.coins,1320);
+    assert.ok(first.act('studio2','buy').ok);
+    assert.ok(first.act('studio2','rent',true).ok);
+    const second=g.open();
+    assert.equal(second.f.coins,930);
+    assert.equal(second.f.harvest.egg,3);
+    assert.equal(second.read('flat').letOut,false);
+    assert.equal(second.read('studio2').letOut,true);
+    assert.equal(second.act('studio2','buy').ok,false);
+    assert.equal(g.open().f.coins,930);
+});
