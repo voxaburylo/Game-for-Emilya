@@ -181,7 +181,7 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
             ['hanging_industrial_lamp',-3.2,4,0],['hanging_industrial_lamp',3.2,4,0]];
         for(const [id,u,v,turn] of props){
             const q=raceLifePitPoint(u,v);
-            model('furniture/'+id+'/'+id+'.gltf').then(src=>{
+            model('furniture/'+id+'/'+id+'.glb').then(src=>{
                 const o=shadows(src.clone(true)),bb=new T.Box3().setFromObject(o);
                 const hang=id.startsWith('hanging');
                 o.position.set(q.x,hang?y0+H-(bb.max.y):y0-bb.min.y+(id==='old_tyre'?props.filter(p=>p[0]==='old_tyre'&&p[1]===u&&p[2]===v).findIndex(p=>p[3]===turn)*(bb.max.y-bb.min.y):0),q.z);

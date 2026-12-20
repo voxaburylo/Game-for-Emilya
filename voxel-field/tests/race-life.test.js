@@ -70,5 +70,10 @@ test('гараж видит общий бокс (подъёмник и инст�
     const src=fs.readFileSync(WALK+'garage.js','utf8');
     assert.match(src,/publicGarageItems/);
     assert.match(src,/function liftUnder\(c\)\{\s*for\(const o of garageItems\(\)\)/);
+    // Инструменты бокса берутся из тех же файлов, что мебель гаража (с 20.12 — один .glb).
+    assert.ok(fs.readFileSync(WALK+'race-life.js','utf8').includes("'furniture/'+id+'/'+id+'.glb'"));
+    const life=fs.readFileSync(WALK+'race-life.js','utf8');
+    for(const [,id] of life.matchAll(/\['([a-z_0-9]+)',-?[\d.]+,[\d.]+,[\d.]+\]/g))
+        assert.ok(fs.existsSync(WALK+'furniture/'+id+'/'+id+'.glb'),'нет модели '+id);
     assert.match(fs.readFileSync(WALK+'index.html','utf8'),/race-track\.js[^"]*"><\/script><script src="race-life\.js/);
 });
