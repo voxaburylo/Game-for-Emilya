@@ -456,7 +456,7 @@ function mapSources(earth,properties=propertySites(earth.family)){
 async function mapWalk(world,earth,poses) {
     const frozen=!!globalThis.WorldWeather?.winter;
     const retry3D=document.createElement('button');
-    retry3D.type='button';retry3D.textContent='Вернуться в 3D';
+    retry3D.type='button';retry3D.id='retry-3d';retry3D.textContent='Вернуться в 3D';
     retry3D.onclick=()=>location.replace(location.pathname+location.search);
     document.querySelector('.graphics-control').after(retry3D);
     const field=world.frontier,mapTiles=frontierMap(field,()=>atlas);

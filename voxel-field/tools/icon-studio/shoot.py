@@ -18,7 +18,7 @@ import threading, functools, sys, shutil, base64, json
 
 ROOT = Path('voxel-field')
 OUT = ROOT / 'walk' / 'icons'
-GROUPS = ['furniture', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'cars', 'machines', 'rooms', 'sitework', 'interiors']
+GROUPS = ['furniture', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'cars', 'machines', 'flowers', 'garden', 'rooms', 'sitework', 'interiors']
 
 args = sys.argv[1:]
 sheet_dir = None
@@ -82,6 +82,60 @@ async (group)=>{
       const found={};sc.traverse(o=>{const k=o.userData?.vehicle;if(k&&!found[k])found[k]=o;});
       if(!found.tipper&&typeof createTipper==='function')found.tipper=createTipper(T);
       for(const [id,o] of Object.entries(found))L.push({id,name:id,old:null,make:async()=>o});
+  }
+  if(group==='flowers'){
+      // Клумба в одну клетку (четыре растения) рядом с жителем: игра сама сажает цветы (cottage-garden.js), студия
+      // забирает только что появившиеся растения и кладёт их на кусочек земли той же фактуры.
+      const soilMap=new T.TextureLoader().load('models/ground-soil.webp');soilMap.colorSpace=T.SRGBColorSpace;
+      soilMap.wrapS=soilMap.wrapT=T.RepeatWrapping;
+      const soil=new T.MeshLambertMaterial({map:soilMap,color:0xc4b096});
+      const names={meadow:'Луговые цветы',rose:'Розы',lavender:'Лаванда',tulip:'Тюльпаны',narcissus:'Нарциссы',anemone:'Анемоны',ranunculus:'Ранункулюсы'};
+      const pools=()=>{const L2=[];sc.traverse(o=>{if(o.isInstancedMesh)L2.push(o)});return L2;};
+      const seen=()=>{const m=new Map(),e=new T.Matrix4();for(const o of pools()){const s=new Set();for(let i=0;i<o.count;i++){o.getMatrixAt(i,e);s.add(e.elements.map(v=>v.toFixed(3)).join())}m.set(o,s);}return m;};
+      for(const [id,name] of Object.entries(names))L.push({id,name,old:null,make:async()=>{
+          const r=g.resident.position,x0=Math.round(r.x)+3,z0=Math.round(r.z)+3,cells=[];
+          const before=seen();
+          for(const [dx,dz] of [[0,0]]){const c={x:x0+dx,z:z0+dz,type:'flowers',flowers:id,edged:false,paid:true};
+              g.earth.landscape.set(c.x+','+c.z,c);cells.push(c);}
+          g.earth.touch();
+          // Тюльпаны и другие «настоящие» цветы грузят свою модель — ждём, пока она появится.
+          let out=null;
+          for(let k=0;k<80&&!out;k++){
+              g.step(1/30);await new Promise(r=>setTimeout(r,50));
+              const grp=new T.Group(),e=new T.Matrix4(),p=new T.Vector3();
+              for(const o of pools()){const old=before.get(o)||new Set();
+                  if(!o.geometry.attributes.position)continue;
+                  for(let i=0;i<o.count;i++){o.getMatrixAt(i,e);if(old.has(e.elements.map(v=>v.toFixed(3)).join()))continue;
+                      p.setFromMatrixPosition(e);if(Math.abs(p.x-x0)>.7||Math.abs(p.z-z0)>.7)continue;
+                      const m=new T.InstancedMesh(o.geometry,o.material,1);m.setMatrixAt(0,e);m.userData.at=e.clone();
+                      grp.add(m);}}
+              if(grp.children.length>=2)out=grp;
+          }
+          for(const c of cells)g.earth.landscape.delete(c.x+','+c.z);
+          g.earth.touch();g.step(1/30);
+          if(!out)return null;
+          // Растения стоят на высоте земли мира — опускаем их на кусочек земли студии.
+          for(const m of out.children){m.computeBoundingBox();m.computeBoundingSphere();}
+          const box=new T.Box3().setFromObject(out),base=new T.Group();
+          const lift=new T.Matrix4().makeTranslation(-x0,-box.min.y+.02,-z0);
+          for(const m of out.children){const at=m.userData.at.clone();at.elements[13]=box.min.y-.02;m.setMatrixAt(0,lift.clone().multiply(at));m.instanceMatrix.needsUpdate=true;m.computeBoundingBox();m.computeBoundingSphere();}
+          const pb=new T.Box3().setFromObject(out),pc=pb.getCenter(new T.Vector3()),ps=pb.getSize(new T.Vector3());
+          const bed=new T.Mesh(new T.BoxGeometry(ps.x*.9,.05,ps.z*.9),soil);bed.position.set(pc.x,-.01,pc.z);bed.receiveShadow=true;
+          base.add(bed,out);base.userData.view='plant';return base;
+      }});
+  }
+  if(group==='garden'){
+      // «Собрать»: та же корзинка (Poly Haven wicker_basket_01), что игра ставит над спелой грядкой.
+      L.push({id:'harvest',name:'Собрать',old:'walk/models/harvest-carrot.png',make:async()=>(await new T.GLTFLoader().loadAsync('garden/basket.glb')).scene});
+      // «Вскопать»: две свежие грядки рядом с жителем, снятые прямо в мире.
+      L.push({id:'dug',name:'Вскопать',old:'ui/toys/spade.webp',make:async()=>{
+          const r=g.resident.position,x0=Math.round(r.x)+5,z0=Math.round(r.z)+6,keys=[];
+          for(const [dx,dz] of [[0,0],[1,0],[0,1],[1,1]]){const bed={x:x0+dx,z:z0+dz,crop:null,planted:0,spade:[]};
+              bed.relief=makeSoilField(bed,1,0);const k=bed.x+','+bed.z;g.earth.beds.set(k,bed);keys.push(k);}
+          g.earth.touch();for(let k=0;k<30;k++){g.step(1/30);await new Promise(r=>setTimeout(r,30));}
+          const o=new T.Object3D();o.userData.sceneAt={x:x0+.5,y:r.y,z:z0+.5,r:1.5};
+          o.userData.cleanup=()=>{for(const k of keys)g.earth.beds.delete(k);g.earth.touch();g.step(1/30);};
+          return o;}});
   }
   // B1: виды комнат — маленькие домики из настоящих фундамента, стен, пола и досок игры.
   const Z=iconScenes;
@@ -157,7 +211,8 @@ with sync_playwright() as pw:
                 await (""" + READY + """)(o);
                 const turn=o.userData.turn??0,q=o.quaternion.clone();o.quaternion.setFromAxisAngle(new THREE.Vector3(0,1,0),turn);
                 const keep=o.position.clone();
-                let url=iconStudio.shot(o);
+                let url=o.userData.sceneAt?iconStudio.sceneShot(o.userData.sceneAt):iconStudio.shot(o);
+                o.userData.cleanup?.();
                 if(s.cross)url=await iconScenes.cross(url);
                 o.quaternion.copy(q);o.position.copy(keep);
                 __icons.push({label:s.name,url,old:s.old});

@@ -10,7 +10,7 @@
     python3 voxel-field/tools/icon-studio/shoot.py furniture roofs      # только эти группы
     python3 voxel-field/tools/icon-studio/shoot.py --sheet /tmp/sheets  # ещё листы «все значки» и «было/стало»
 
-Группы: furniture, foundations, walls, floors, wallpaper, roofs, cars, machines.
+Группы: furniture, foundations, walls, floors, wallpaper, roofs, cars, machines, flowers (клумбы, игра сама сажает цветы в клетку рядом с жителем), garden («Вскопать» — грядка, снятая прямо в мире; «Собрать» — корзинка garden/basket.glb).
 Снимки: `voxel-field/walk/icons/<группа>/<id>.webp`, список с путями — `voxel-field/walk/icons/index.json`.
 Новая вещь в `furniture/catalog.json`, `decor-data.js` или `roof.js` получает снимок при следующем запуске;
 тест `voxel-field/tests/icon-studio.test.js` падает, если у вещи нет снимка.
