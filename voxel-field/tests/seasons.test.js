@@ -14,14 +14,20 @@ function climate(search='',iso='2026-12-15T12:00Z'){
     return ctx.WorldWeather;
 }
 
-test('Kyiv seasons change at local midnight, including the leap-year thaw',()=>{
+test('A game year passes in one week: Mon–Tue spring, Wed–Thu summer, Fri–Sat autumn, Sunday winter',()=>{
+    // Kyiv midnight = 22:00 UTC the day before (fixed UTC+2).
     for(const [iso,season] of [
-        ['2026-11-30T21:59Z','autumn'],['2026-11-30T22:00Z','winter'],
-        ['2028-02-29T21:59Z','winter'],['2028-02-29T22:00Z','spring'],
-        ['2026-05-31T21:00Z','summer'],['2026-08-31T21:00Z','autumn']
-    ])assert.equal(climate('?season=invalid',iso).season,season);
-    const spring=climate('','2028-03-01T09:00Z');
-    assert.equal(spring.growingTime(Date.parse('2027-11-30T21:59Z'),Date.parse('2028-02-29T22:01Z')),120000);
+        ['2026-12-20T12:00Z','winter'],   // Sunday
+        ['2026-12-20T21:59Z','winter'],['2026-12-20T22:00Z','spring'],   // Monday 00:00
+        ['2026-12-22T22:00Z','summer'],   // Wednesday
+        ['2026-12-24T22:00Z','autumn'],   // Friday
+        ['2026-12-26T21:59Z','autumn'],['2026-12-26T22:00Z','winter']    // Sunday 00:00
+    ])assert.equal(climate('?season=invalid',iso).season,season,iso);
+    const spring=climate('','2026-12-21T09:00Z');
+    // planted Saturday 23:59, checked Monday 00:02: only the 3 minutes outside winter count
+    assert.equal(spring.growingTime(Date.parse('2026-12-19T21:59Z'),Date.parse('2026-12-20T22:02Z')),180000);
+    // two whole weeks contain two winter days
+    assert.equal(spring.growingTime(Date.parse('2026-12-01T00:00Z'),Date.parse('2026-12-15T00:00Z')),12*864e5);
     assert.equal(climate('?season=winter&weather=clear').uniforms.wxSnow.value,.9);
     assert.equal(climate('?season=summer').uniforms.wxSnow.value,0);
 });
