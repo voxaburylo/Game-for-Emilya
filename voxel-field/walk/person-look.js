@@ -64,7 +64,7 @@ const PersonLook=(()=>{
         if(model==='girl'){
             const mobile=typeof mobileGraphics==='function'&&mobileGraphics();
             const mode=typeof savedGraphicsMode==='function'?savedGraphicsMode():'auto';
-            return mode==='eco'||(mobile&&mode!=='ultra')?'models/girl-mobile.glb':'models/girl.glb';
+            return mode==='eco'||(mobile&&mode!=='ultra')?'models/girl-mobile.glb?v=adelina1':'models/girl.glb?v=adelina1';
         }
         if(model==='elina'){
             const outfit=look?.base===model&&look.costume==='rumi'?'elina-rumi':'elina';
