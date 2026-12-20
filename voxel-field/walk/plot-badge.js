@@ -1,0 +1,58 @@
+// Подсказка над рамкой стройки (#plot-size) значками, без слов (задача B3).
+// Размер — квадрат с цифрами, цена — монетка, «не хватает» — монетка с минусом,
+// «нельзя строить» — красная рамка и перечёркнутый кружок, «тяни дальше» — палец,
+// который двигается. Слова остаются только в aria-label для экранного диктора.
+// plotBadge.view(state) → {html,label,bad}; state:
+//   {w,d}          размер прямоугольника, метры
+//   {len}          длина ряда стен, метры
+//   {shift}        сдвиг стены, метры (0 — ещё не тянули)
+//   cost,coins     цена и монеты (cost<0 — монеты вернутся)
+//   bad            нельзя строить; foundation — потому что нет фундамента
+//   more           слишком мало — тяни дальше
+(()=>{
+    const base=(()=>{try{return new URL('.',document.currentScript.src).href;}catch{return '';}})();
+    const coinImg=base+'../ui/toys/coins.webp',footImg=base+'icons/foundations/stone.webp';
+    const n=v=>String(Math.abs(Math.round(v)));
+    const finger=dir=>`<span class="pb-finger pb-${dir}" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 11V4.5a1.5 1.5 0 0 1 3 0V10l.5-.1V8.5a1.5 1.5 0 0 1 3 0v1.8a1.5 1.5 0 0 1 3 .4v4.6c0 3.4-2.4 6.2-5.8 6.2h-.6c-2 0-3.5-.9-4.6-2.5L4.6 15a1.5 1.5 0 0 1 2.3-1.9L9 15z"/></svg></span>`;
+    const no=`<span class="pb-no" aria-hidden="true"></span>`;
+    function coin(cost,coins){
+        if(cost===null||cost===undefined)return '';
+        const short=cost>0&&Number.isFinite(coins)&&cost>coins;
+        const mark=short?'<i class="pb-mark pb-minus">−</i>':cost<0?'<i class="pb-mark pb-plus">+</i>':'';
+        return `<span class="pb-cost${short?' is-short':cost<0?' is-back':''}"><span class="pb-coin"><img src="${coinImg}" alt="">${mark}</span><b>${n(cost)}</b></span>`;
+    }
+    function view(s){
+        const parts=[],said=[];
+        let bad=!!s.bad;
+        if(s.w!==undefined){
+            parts.push(`<span class="pb-dim" aria-hidden="true"><i></i><b class="pb-w">${n(s.w)}</b><b class="pb-d">${n(s.d)}</b></span>`);
+            said.push('Размер '+n(s.w)+' × '+n(s.d)+' м');
+        }
+        if(s.len!==undefined){
+            parts.push(`<span class="pb-len" aria-hidden="true"><i></i><b>${n(s.len)}</b></span>`);
+            said.push('Длина '+n(s.len)+' м');
+        }
+        if(s.shift!==undefined){
+            if(!s.shift){parts.push(finger('side'));said.push('Тяни стену в сторону');}
+            else{parts.push(`<span class="pb-shift" aria-hidden="true"><i>⟷</i><b>${s.shift>0?'+':'−'}${n(s.shift)}</b></span>`);said.push('Сдвиг '+(s.shift>0?'+':'−')+n(s.shift)+' м');}
+        }
+        if(s.more){parts.push(finger('drag'));said.push('Тяни дальше');bad=false;}
+        else if(s.foundation){
+            parts.push(`<span class="pb-foot" aria-hidden="true"><img src="${footImg}" alt="">${no}</span>`);said.push('Нужен фундамент');bad=true;
+        }else if(bad){parts.push(no);said.push('Нельзя строить');}
+        else if(s.cost!==undefined&&s.cost!==null){
+            parts.push(coin(s.cost,s.coins));
+            said.push(s.cost>0?'Цена ₵ '+n(s.cost):s.cost<0?'Вернётся ₵ '+n(s.cost):'Бесплатно');
+            if(s.cost>0&&Number.isFinite(s.coins)&&s.cost>s.coins)said.push('Не хватает монет');
+        }
+        const short=!bad&&!s.more&&s.cost>0&&Number.isFinite(s.coins)&&s.cost>s.coins;
+        return {html:parts.join(''),label:said.join(', '),bad,short};
+    }
+    function show(el,state){
+        const v=view(state);
+        el.innerHTML=v.html;el.setAttribute('aria-label',v.label);
+        el.classList.toggle('is-bad',v.bad);el.classList.toggle('is-short',v.short);
+        return v;
+    }
+    globalThis.plotBadge={view,show};
+})();

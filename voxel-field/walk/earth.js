@@ -3009,13 +3009,14 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             const plan=earth.planRoom(a,b,undefined,roomPart());
             overlay.previewFoundation(plan.deck??(ground(a.x,a.z)+.35),!!plan.reason);
             overlay.previewWall(plan.reason||openDeck(mode)||mode==='roomFoundation'?null:roomOutline(plan));
-            badge.textContent=plan.width+' × '+plan.depth+' м'+(plan.reason?' · '+(plan.width<2||plan.depth<2?'тяни дальше':'нельзя строить'):' · '+priceText(plan.cost)+(plan.cost>earth.family.coins?' · не хватает':''));
+            plotBadge.show(badge,{w:plan.width,d:plan.depth,cost:plan.cost,coins:earth.family.coins,
+                more:!!plan.reason&&(plan.width<2||plan.depth<2),bad:!!plan.reason,foundation:/фундамент/.test(plan.reason||'')&&!/уже есть|другого этажа/.test(plan.reason)});
             return;
         }
         const plan=tools.includes(mode)?earth.decorate(cells(),mode,true):null;
         if(Object.hasOwn(foundationFinishes,mode))overlay.previewFoundation(plan.deck??(ground(a.x,a.z)+1),!!plan.reason);
         const cost=plan?.cost||null;
-        badge.textContent=(Math.abs(b.x-a.x)+1)+' × '+(Math.abs(b.z-a.z)+1)+(plan?.reason?' · нельзя строить':cost===null?'':' · ₵ '+cost);
+        plotBadge.show(badge,{w:Math.abs(b.x-a.x)+1,d:Math.abs(b.z-a.z)+1,bad:!!plan?.reason,cost,coins:earth.family.coins});
     }
     // Ghost walls: the outline of a planned room, or a run of wall at its new place.
     function roomOutline(plan){
@@ -3033,7 +3034,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         roomMove.n=n;roomMove.plan=earth.planMove(run,n);
         const plan=roomMove.plan,box=runBox(run,run.line+n);
         overlay.previewWall(n?{...box,invalid:!!plan.reason}:{...box});
-        badge.textContent=!n?'Тяни стену в сторону':(n>0?'+':'−')+Math.abs(n)+' м · '+(plan.reason?'нельзя':priceText(plan.cost)+(plan.cost>earth.family.coins?' · не хватает':''));
+        plotBadge.show(badge,n?{shift:n,bad:!!plan.reason,cost:plan.cost,coins:earth.family.coins}:{shift:0});
     }
     // Arrows in the middle of every straight wall while the «Комната» tool is on.
     function updateHandles(){
@@ -3059,7 +3060,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         const start=alongX?a.x:a.z,length=Math.abs(end-start)+1;
         if(alongX){b.x=(start+end)/2;b.width=length;}else{b.z=(start+end)/2;b.depth=length;}
         overlay.previewWall({...b,deck:plan.deck??ground(b.x,b.z),invalid:!!plan.reason,remove:mode==='removeWall'});
-        badge.textContent=length+' м'+(plan.reason?' · нужен фундамент':'');
+        plotBadge.show(badge,{len:length,cost:plan.cost,coins:earth.family.coins,bad:!!plan.reason,foundation:!!plan.reason&&/фундамент/.test(plan.reason)});
     }
     function begin(p){
         if(awaitingBuild||mode==='walk'||!p)return false;

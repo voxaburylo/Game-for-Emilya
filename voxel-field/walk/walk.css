@@ -15,6 +15,34 @@
 #landscape-menu h2{font-size:17px;margin:0 0 10px}.garden-options{display:grid;grid-template-columns:1fr 1fr;gap:5px;margin-bottom:7px}
 #landscape-menu button{font-size:14px;min-height:40px;text-align:left;border-radius:9px}.garden-options button[aria-pressed="true"],#design[aria-pressed="true"]{background:#325b4b;color:white}
 #plot-size{position:fixed;z-index:3;pointer-events:none;border-radius:10px;padding:4px 9px;font-size:14px;font-variant-numeric:tabular-nums;background:#fafdf9ed;color:#254838;box-shadow:0 2px 7px #1027194d}
+/* B3: подсказка над рамкой значками (plot-badge.js) */
+#plot-size{display:flex;align-items:center;gap:7px;padding:5px 8px;font-weight:800;font-size:15px;line-height:1;border:2px solid #ffffff00;white-space:nowrap}
+#plot-size.is-bad{border-color:#d93a2b;background:#fff1efef;color:#b3261e}
+#plot-size.is-short{border-color:#e08a1e}
+#plot-size b{font-weight:800}
+.pb-dim{position:relative;display:inline-block;width:52px;height:38px}
+.pb-dim i{position:absolute;left:2px;top:14px;width:30px;height:20px;border:2px dashed currentColor;border-radius:3px;background:#2d8a4f22}
+.pb-dim .pb-w{position:absolute;left:2px;width:34px;top:0;text-align:center;font-size:13px}
+.pb-dim .pb-d{position:absolute;left:38px;top:18px;font-size:13px}
+.pb-len,.pb-shift,.pb-cost{display:inline-flex;align-items:center;gap:3px}
+.pb-len i{display:inline-block;width:22px;height:8px;border:2px solid currentColor;border-top:0;border-radius:0 0 2px 2px}
+.pb-shift i{font-style:normal;font-size:18px}
+.pb-coin{position:relative;display:inline-block;width:24px;height:24px}
+.pb-coin img,.pb-foot img{width:100%;height:100%;object-fit:contain;display:block}
+.pb-mark{position:absolute;right:-5px;bottom:-4px;width:14px;height:14px;border-radius:50%;font:900 12px/14px system-ui,sans-serif;text-align:center;color:#fff;font-style:normal}
+.pb-minus{background:#d93a2b}.pb-plus{background:#2d8a4f}
+.pb-cost.is-short b{color:#c0392b}
+.pb-cost.is-back b{color:#2d8a4f}
+.pb-no{position:relative;display:inline-block;width:24px;height:24px;border:3px solid #d93a2b;border-radius:50%;box-sizing:border-box}
+.pb-no::after{content:"";position:absolute;left:50%;top:-2px;bottom:-2px;width:3px;margin-left:-1.5px;background:#d93a2b;transform:rotate(45deg)}
+.pb-foot{position:relative;display:inline-block;width:30px;height:30px}
+.pb-foot .pb-no{position:absolute;right:-6px;bottom:-6px;width:18px;height:18px;border-width:2.5px;background:#fff}
+.pb-finger{display:inline-block;width:24px;height:24px;color:#254838}
+.pb-finger svg{width:100%;height:100%;fill:#fff;stroke:currentColor;stroke-width:1.6;stroke-linejoin:round}
+.pb-drag svg{animation:pb-drag 1.1s ease-in-out infinite}
+.pb-side svg{animation:pb-side 1.1s ease-in-out infinite}
+@keyframes pb-drag{0%,15%{transform:translate(-4px,-4px)}70%,100%{transform:translate(5px,5px)}}
+@keyframes pb-side{0%,100%{transform:translateX(-5px)}50%{transform:translateX(5px)}}
 @media(max-width:370px){#gardening{gap:3px}#gardening button{padding:10px}#seeds{max-width:89px}}
 
 #life-hud{--inset-l:max(10px,env(safe-area-inset-left));--inset-r:max(10px,env(safe-area-inset-right));--top:max(10px,env(safe-area-inset-top));--bottom:max(10px,env(safe-area-inset-bottom));font-size:14px;color:#233e32}

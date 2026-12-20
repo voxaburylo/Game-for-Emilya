@@ -258,8 +258,8 @@ function bindCameraSettings(){
 
 function movePlotBadge(e){
     const badge=document.querySelector('#plot-size');
-    badge.style.left=clamp(e.clientX+12,8,host.clientWidth-78)+'px';
-    badge.style.top=clamp(e.clientY-41,8,host.clientHeight-36)+'px';
+    badge.style.left=clamp(e.clientX+12,8,host.clientWidth-8-(badge.offsetWidth||70))+'px';
+    badge.style.top=clamp(e.clientY-50,8,host.clientHeight-8-(badge.offsetHeight||28))+'px';
 }
 
 // В обоих видах положительный угол направляет взгляд влево.
