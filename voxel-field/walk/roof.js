@@ -530,14 +530,19 @@ function createRoofs(THREE,scene,earth){
     const css=document.createElement('style');css.textContent=`#roof-view{position:fixed;right:calc(max(10px,env(safe-area-inset-right)) + 112px);top:calc(max(10px,env(safe-area-inset-top)) + 58px);z-index:6;
       display:flex;align-items:center;gap:6px;min-height:40px;padding:6px 12px;border-radius:12px;border:1px solid #cfd6c6;background:#fbfaf5f2;color:#24302a;font:600 14px system-ui;box-shadow:0 2px 8px #0002}
       #roof-view[hidden],#roof-panel[hidden]{display:none}#roof-view[aria-pressed=false]{background:#e6e9e1;color:#5b665d}
-      #roof-panel{position:fixed;top:calc(max(10px,env(safe-area-inset-top)) + 104px);z-index:7;width:min(280px,calc(100vw - 20px));padding:12px;border-radius:14px;border:1px solid #cfd6c6;
+      #roof-panel{position:fixed;top:calc(max(10px,env(safe-area-inset-top)) + 104px);z-index:7;width:min(360px,calc(100vw - 20px));padding:12px;border-radius:14px;border:1px solid #cfd6c6;
         background:#fbfaf5f7;color:#24302a;font:14px system-ui;box-shadow:0 6px 20px #0003;display:grid;gap:8px}
       #roof-panel h4{margin:2px 0 0;font:600 13px system-ui;color:#5b6a60}
       #roof-panel .row{display:flex;flex-wrap:wrap;gap:6px}
-      #roof-panel .row button{flex:1 1 auto;min-height:36px;padding:4px 10px;border-radius:10px;border:1px solid #cfd6c6;background:#fff;color:#24302a;font:600 13px system-ui}
-      #roof-panel .row button[aria-pressed=true]{background:#2f7d4f;border-color:#2f7d4f;color:#fff}
-      #roof-panel .row button.swatch{flex:0 0 38px;min-height:38px;padding:0;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px #cfd6c6}
-      #roof-panel .row button.swatch[aria-pressed=true]{box-shadow:0 0 0 3px #2f7d4f}`;
+      #roof-panel .row button:not(.ui-tile){flex:1 1 auto;min-height:36px;padding:4px 10px;border-radius:10px;border:1px solid #cfd6c6;background:#fff;color:#24302a;font:600 13px system-ui}
+      #roof-panel .row button:not(.ui-tile):not(.swatch)[aria-pressed=true]{background:#2f7d4f;border-color:#2f7d4f;color:#fff}
+      #roof-panel .row button.swatch{flex:0 0 46px;min-height:46px;height:46px;padding:0;border-radius:50%;border:3px solid #fff;box-shadow:0 0 0 1px #cfd6c6;background-size:300%;background-position:27% 62%}
+      #roof-panel .row button.swatch[aria-pressed=true]{box-shadow:0 0 0 3px #2f7d4f}
+      #roof-panel .row.shapes{flex-wrap:nowrap;justify-content:space-between;gap:4px}
+      #roof-panel .row.shapes .ui-tile{flex:1 1 0;min-width:0;width:auto;height:auto;min-height:0;padding:4px 3px 5px}
+      #roof-panel .row.shapes .ui-tile-name{min-height:0}
+      #roof-panel .row.shapes .ui-tile-pic{height:64px;background:#f1f2ec}
+      #roof-panel .row.dots{padding-top:8px;border-top:1px solid #e3e6dc}`;
     document.head.append(css);
     const save=()=>{try{
         localStorage.setItem('riverside.walk.roofStyle',JSON.stringify({style,color}));
@@ -546,15 +551,23 @@ function createRoofs(THREE,scene,earth){
     function paint(){
         button.textContent=(shown?'🏠 Крыша':'⌂ Без крыши')+' ▾';button.setAttribute('aria-pressed',String(shown));button.title='Крыша: показать, тип и цвет';
         panel.replaceChildren();
-        const row=(title,items)=>{const h=document.createElement('h4');h.textContent=title;const r=document.createElement('div');r.className='row';r.append(...items);panel.append(h,r);};
         const btn=(text,on,act,cls)=>{const b=document.createElement('button');b.type='button';b.textContent=text;b.setAttribute('aria-pressed',String(on));if(cls)b.className=cls;
             b.onclick=e=>{e.stopPropagation();act();save();signature='';paint();};return b;};
-        row('Видно',[btn('С крышей',shown,()=>{shown=true;}),btn('Без крыши',!shown,()=>{shown=false;})]);
-        row('Тип',Object.entries(styles).map(([id,name])=>btn(name,style===id,()=>{style=id;shown=true;})));
-        row('Цвет',Object.entries(colors).map(([id,[name,hex,kind]])=>{const b=btn('',color===id,()=>{color=id;shown=true;},'swatch');
-            const swatch='#'+hex.toString(16).padStart(6,'0');
-            b.style.background=kind==='clay'||kind==='slate'?swatch:`${swatch} url(roof/thumb-${kind}.jpg) center/cover`;
-            b.title=name;b.setAttribute('aria-label',name);return b;}));
+        // B7: форма крыши — снимки домика (icons/roof-shapes, фотостудия A1), цвет — кружки со снимком
+        // настоящей черепицы (icons/roofs). Слова только мелкой подписью, понятно и без чтения.
+        const shapes=[['none','Без крыши'],...Object.entries(styles)].map(([id,name])=>{
+            const on=id==='none'?!shown:shown&&style===id;
+            const b=globalThis.Tile?Tile.create({img:'icons/roof-shapes/'+id+'.webp',label:name,selected:on,id,size:'s'})
+                :btn(name,on,()=>{});
+            b.setAttribute('data-shape',id);
+            b.onclick=e=>{e.stopPropagation();if(id==='none')shown=false;else{style=id;shown=true;}save();signature='';paint();};
+            return b;});
+        const r1=document.createElement('div');r1.className='row shapes';r1.append(...shapes);
+        const r2=document.createElement('div');r2.className='row dots';
+        r2.append(...Object.entries(colors).map(([id,[name,hex]])=>{const b=btn('',color===id,()=>{color=id;shown=true;},'swatch');
+            b.style.background=`#${hex.toString(16).padStart(6,'0')} url(icons/roofs/${id}.webp) 27% 62%/300%`;
+            b.setAttribute('data-color',id);b.title=name;b.setAttribute('aria-label',name);return b;}));
+        panel.append(r1,r2);
     }
     globalThis.addEventListener?.('resize',()=>{panel.hidden=true;});
     button.onclick=e=>{e.stopPropagation();panel.hidden=!panel.hidden;};
@@ -565,14 +578,37 @@ function createRoofs(THREE,scene,earth){
         const [,,set,tint]=colors[id],t=sets[set]??=tileSet(kinds[set][0],kinds[set][1]);
         return new THREE.MeshStandardMaterial({...t,color:tint,roughness:1,side:THREE.DoubleSide});
     }
+    // Домик для снимка формы крыши (B7): 3×2 клетки, стены как фронтоны, крыша — тем же кодом, что на доме.
+    // kind: 'hip' | 'gable' | 'flat' | 'none' (без крыши — видно комнату сверху).
+    function model(kind){
+        paintRoof();
+        const g=new THREE.Group(),cells=[];
+        for(let x=0;x<3;x++)for(let z=0;z<2;z++)cells.push({x,z,deck:0,type:'foundation'});
+        const base=new THREE.Mesh(new THREE.BoxGeometry(3.3,.2,2.3),new THREE.MeshStandardMaterial({color:0x9a958c,roughness:.95}));
+        base.position.set(1,-.1,.5);g.add(base);
+        const floor=new THREE.Mesh(new THREE.BoxGeometry(3,.02,2),new THREE.MeshStandardMaterial({color:0xb08a5e,roughness:.8}));
+        floor.position.set(1,.01,.5);g.add(floor);
+        for(const [x,z,w,d] of [[1,-.5,3,wallWidth],[1,1.5,3,wallWidth],[-.5,.5,wallWidth,2],[2.5,.5,wallWidth,2]]){
+            const m=new THREE.Mesh(new THREE.BoxGeometry(w+(d>w?0:wallWidth),wallHeight,d),gable);m.position.set(x,wallHeight/2,z);g.add(m);
+        }
+        // дверь и окно спереди, чтобы домик узнавался
+        const dark=new THREE.MeshStandardMaterial({color:0x5b4030,roughness:.8}),glass=new THREE.MeshStandardMaterial({color:0x9db7c9,roughness:.2});
+        const door=new THREE.Mesh(new THREE.BoxGeometry(.8,1.9,.04),dark);door.position.set(.2,.95,1.5+wallWidth/2);g.add(door);
+        const win=new THREE.Mesh(new THREE.BoxGeometry(.8,.7,.04),glass);win.position.set(1.7,1.5,1.5+wallWidth/2);g.add(win);
+        if(kind==='gable')for(const r of rectangles(cells))g.add(roofFor(r));
+        else if(kind==='hip')g.add(hipRoof(cells));
+        else if(kind==='flat')g.add(flatRoof(cells));
+        g.traverse(o=>{if(o.isMesh)o.castShadow=o.receiveShadow=true;});
+        return g;
+    }
     return {
-        swatch,get colors(){return Object.fromEntries(Object.entries(colors).map(([k,v])=>[k,v[0]]));},
+        swatch,model,styles:Object.keys(styles),get colors(){return Object.fromEntries(Object.entries(colors).map(([k,v])=>[k,v[0]]));},
         get shown(){return shown;},get any(){return group.children.length>0;},
         hasFor(home){return group.children.some(roof=>home.has(supports.get(roof)));},
         closePanel(){if(!panel.hidden)panel.hidden=true;},
         // окно «Тип и цвет крыши» открывается из окна стройки
-        openPanel(anchor){panel.hidden=!panel.hidden;if(!panel.hidden&&anchor){const r=anchor.getBoundingClientRect();
-            panel.style.right='auto';panel.style.left=Math.max(10,Math.min(innerWidth-290,r.left))+'px';const top=Math.min(r.top,document.querySelector('#bm:not([hidden])')?.getBoundingClientRect().top??r.top);
+        openPanel(anchor){panel.hidden=!panel.hidden;if(!panel.hidden)paint();if(!panel.hidden&&anchor){const r=anchor.getBoundingClientRect();
+            panel.style.right='auto';panel.style.left=Math.max(10,Math.min(innerWidth-370,r.left))+'px';const top=Math.min(r.top,document.querySelector('#bm:not([hidden])')?.getBoundingClientRect().top??r.top);
             panel.style.setProperty('top','auto','important');
             panel.style.bottom=(innerHeight-top+8)+'px';panel.style.maxHeight=Math.max(64,top-18)+'px';
             panel.style.boxSizing='border-box';panel.style.overflowY='auto';}},

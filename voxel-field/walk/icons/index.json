@@ -1390,5 +1390,23 @@
    "name": "Вскопать",
    "file": "icons/garden/dug.webp"
   }
+ },
+ "roof-shapes": {
+  "none": {
+   "name": "Без крыши",
+   "file": "icons/roof-shapes/none.webp"
+  },
+  "hip": {
+   "name": "Общая",
+   "file": "icons/roof-shapes/hip.webp"
+  },
+  "gable": {
+   "name": "Двускатная",
+   "file": "icons/roof-shapes/gable.webp"
+  },
+  "flat": {
+   "name": "Плоская",
+   "file": "icons/roof-shapes/flat.webp"
+  }
  }
 }
