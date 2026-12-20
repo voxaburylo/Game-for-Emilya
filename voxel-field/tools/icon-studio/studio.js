@@ -38,6 +38,7 @@ window.iconStudio=(()=>{
         top:{dir:[.35,1.15,1],fill:.9},       // пол: сверху под углом
         roof:{dir:[.75,.7,1],fill:.9},
         low:{dir:[.75,.32,1],fill:.86},
+        room:{dir:[.8,.78,1],fill:.8},       // уголок комнаты с мебелью (C1)
         plant:{dir:[.6,.42,1],fill:.66},     // цветы на клумбе: ниже и ближе, чтобы цветки были крупно
     };
     const white=geo=>{const n=geo.attributes.position.count;geo.setAttribute('color',new T.Float32BufferAttribute(new Float32Array(n*3).fill(1),3));return geo;};

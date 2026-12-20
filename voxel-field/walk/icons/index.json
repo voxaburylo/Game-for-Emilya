@@ -2,1001 +2,1353 @@
  "walls": {
   "stone": {
    "name": "stoneWall",
-   "file": "icons/walls/stone.webp"
+   "file": "icons/walls/stone.webp",
+   "lum": 0.465
   },
   "brick": {
    "name": "brickWall",
-   "file": "icons/walls/brick.webp"
+   "file": "icons/walls/brick.webp",
+   "lum": 0.234
   },
   "white-brick": {
    "name": "whiteWall",
-   "file": "icons/walls/white-brick.webp"
+   "file": "icons/walls/white-brick.webp",
+   "lum": 0.624
   },
   "aged-brick": {
    "name": "agedWall",
-   "file": "icons/walls/aged-brick.webp"
+   "file": "icons/walls/aged-brick.webp",
+   "lum": 0.367
   }
  },
  "roofs": {
   "red": {
    "name": "Красная",
-   "file": "icons/roofs/red.webp"
+   "file": "icons/roofs/red.webp",
+   "lum": 0.508
   },
   "brown": {
    "name": "Коричневая",
-   "file": "icons/roofs/brown.webp"
+   "file": "icons/roofs/brown.webp",
+   "lum": 0.347
   },
   "sand": {
    "name": "Песочная",
-   "file": "icons/roofs/sand.webp"
+   "file": "icons/roofs/sand.webp",
+   "lum": 0.487
   },
   "graphite": {
    "name": "Графит",
-   "file": "icons/roofs/graphite.webp"
+   "file": "icons/roofs/graphite.webp",
+   "lum": 0.67
   },
   "green": {
    "name": "Зелёная",
-   "file": "icons/roofs/green.webp"
+   "file": "icons/roofs/green.webp",
+   "lum": 0.536
   },
   "blue": {
    "name": "Синяя",
-   "file": "icons/roofs/blue.webp"
+   "file": "icons/roofs/blue.webp",
+   "lum": 0.529
   },
   "flatClay": {
    "name": "Плоская черепица",
-   "file": "icons/roofs/flatClay.webp"
+   "file": "icons/roofs/flatClay.webp",
+   "lum": 0.541
   },
   "wave": {
    "name": "Черепица волной",
-   "file": "icons/roofs/wave.webp"
+   "file": "icons/roofs/wave.webp",
+   "lum": 0.617
   },
   "slates": {
    "name": "Сланец",
-   "file": "icons/roofs/slates.webp"
+   "file": "icons/roofs/slates.webp",
+   "lum": 0.63
   },
   "shingle": {
    "name": "Гибкая черепица",
-   "file": "icons/roofs/shingle.webp"
+   "file": "icons/roofs/shingle.webp",
+   "lum": 0.513
   },
   "sheet": {
    "name": "Профнастил",
-   "file": "icons/roofs/sheet.webp"
+   "file": "icons/roofs/sheet.webp",
+   "lum": 0.501
   },
   "tin": {
    "name": "Жесть",
-   "file": "icons/roofs/tin.webp"
+   "file": "icons/roofs/tin.webp",
+   "lum": 0.851
   },
   "shakes": {
    "name": "Деревянная дранка",
-   "file": "icons/roofs/shakes.webp"
+   "file": "icons/roofs/shakes.webp",
+   "lum": 0.689
   },
   "reed": {
    "name": "Камыш",
-   "file": "icons/roofs/reed.webp"
+   "file": "icons/roofs/reed.webp",
+   "lum": 0.711
   }
  },
  "foundations": {
   "stone": {
    "name": "Каменный фундамент",
-   "file": "icons/foundations/stone.webp"
+   "file": "icons/foundations/stone.webp",
+   "lum": 0.604
   },
   "brick": {
    "name": "Кирпичный фундамент",
-   "file": "icons/foundations/brick.webp"
+   "file": "icons/foundations/brick.webp",
+   "lum": 0.219
   },
   "white-brick": {
    "name": "Фундамент из белёного кирпича",
-   "file": "icons/foundations/white-brick.webp"
+   "file": "icons/foundations/white-brick.webp",
+   "lum": 0.812
   },
   "aged-brick": {
    "name": "Фундамент из состаренного кирпича",
-   "file": "icons/foundations/aged-brick.webp"
+   "file": "icons/foundations/aged-brick.webp",
+   "lum": 0.439
   }
  },
  "furniture": {
   "door_oak_panel": {
    "name": "Дверь дубовая филёнчатая",
-   "file": "icons/furniture/door_oak_panel.webp"
+   "file": "icons/furniture/door_oak_panel.webp",
+   "lum": 0.592
   },
   "door_white_panel": {
    "name": "Дверь белая филёнчатая",
-   "file": "icons/furniture/door_white_panel.webp"
+   "file": "icons/furniture/door_white_panel.webp",
+   "lum": 0.855
   },
   "door_green_front": {
    "name": "Входная дверь зелёная",
-   "file": "icons/furniture/door_green_front.webp"
+   "file": "icons/furniture/door_green_front.webp",
+   "lum": 0.474
   },
   "door_walnut_glass": {
    "name": "Дверь со стеклом, серое дерево",
-   "file": "icons/furniture/door_walnut_glass.webp"
+   "file": "icons/furniture/door_walnut_glass.webp",
+   "lum": 0.421
   },
   "door_flush_oak": {
    "name": "Дверь гладкая дуб, ручка-скоба",
-   "file": "icons/furniture/door_flush_oak.webp"
+   "file": "icons/furniture/door_flush_oak.webp",
+   "lum": 0.588
   },
   "door_flush_anthracite": {
    "name": "Дверь гладкая графит",
-   "file": "icons/furniture/door_flush_anthracite.webp"
+   "file": "icons/furniture/door_flush_anthracite.webp",
+   "lum": 0.396
   },
   "door_french": {
    "name": "Двустворчатая стеклянная (французская)",
-   "file": "icons/furniture/door_french.webp"
+   "file": "icons/furniture/door_french.webp",
+   "lum": 0.658
   },
   "door_barn": {
    "name": "Амбарная раздвижная",
-   "file": "icons/furniture/door_barn.webp"
+   "file": "icons/furniture/door_barn.webp",
+   "lum": 0.544
   },
   "win_classic_white": {
    "name": "Окно классическое белое",
-   "file": "icons/furniture/win_classic_white.webp"
+   "file": "icons/furniture/win_classic_white.webp",
+   "lum": 0.716
   },
   "win_classic_oak": {
    "name": "Окно деревянное",
-   "file": "icons/furniture/win_classic_oak.webp"
+   "file": "icons/furniture/win_classic_oak.webp",
+   "lum": 0.536
   },
   "win_dark_wood": {
    "name": "Окно широкое, красное дерево",
-   "file": "icons/furniture/win_dark_wood.webp"
+   "file": "icons/furniture/win_dark_wood.webp",
+   "lum": 0.467
   },
   "win_shutters_blue": {
    "name": "Окно со ставнями",
-   "file": "icons/furniture/win_shutters_blue.webp"
+   "file": "icons/furniture/win_shutters_blue.webp",
+   "lum": 0.678
   },
   "win_arched": {
    "name": "Окно арочное",
-   "file": "icons/furniture/win_arched.webp"
+   "file": "icons/furniture/win_arched.webp",
+   "lum": 0.83
   },
   "win_picture": {
    "name": "Окно панорамное графит",
-   "file": "icons/furniture/win_picture.webp"
+   "file": "icons/furniture/win_picture.webp",
+   "lum": 0.552
   },
   "Sofa_01": {
    "name": "Диван классический светлый",
-   "file": "icons/furniture/Sofa_01.webp"
+   "file": "icons/furniture/Sofa_01.webp",
+   "lum": 0.531
   },
   "sofa_02": {
    "name": "Диван кожаный «Честерфилд»",
-   "file": "icons/furniture/sofa_02.webp"
+   "file": "icons/furniture/sofa_02.webp",
+   "lum": 0.124
   },
   "sofa_03": {
    "name": "Диван с узором",
-   "file": "icons/furniture/sofa_03.webp"
+   "file": "icons/furniture/sofa_03.webp",
+   "lum": 0.322
   },
   "painted_wooden_sofa": {
    "name": "Деревянный диван крашеный",
-   "file": "icons/furniture/painted_wooden_sofa.webp"
+   "file": "icons/furniture/painted_wooden_sofa.webp",
+   "lum": 0.326
   },
   "ArmChair_01": {
    "name": "Кресло классическое белое",
-   "file": "icons/furniture/ArmChair_01.webp"
+   "file": "icons/furniture/ArmChair_01.webp",
+   "lum": 0.506
   },
   "GreenChair_01": {
    "name": "Кресло зелёное резное",
-   "file": "icons/furniture/GreenChair_01.webp"
+   "file": "icons/furniture/GreenChair_01.webp",
+   "lum": 0.344
   },
   "mid_century_lounge_chair": {
    "name": "Кресло кожаное вращающееся",
-   "file": "icons/furniture/mid_century_lounge_chair.webp"
+   "file": "icons/furniture/mid_century_lounge_chair.webp",
+   "lum": 0.323
   },
   "modern_arm_chair_01": {
    "name": "Кресло кожаное на дереве",
-   "file": "icons/furniture/modern_arm_chair_01.webp"
+   "file": "icons/furniture/modern_arm_chair_01.webp",
+   "lum": 0.21
   },
   "Ottoman_01": {
    "name": "Пуф кожаный",
-   "file": "icons/furniture/Ottoman_01.webp"
+   "file": "icons/furniture/Ottoman_01.webp",
+   "lum": 0.108
   },
   "CoffeeTable_01": {
    "name": "Журнальный столик тёмный",
-   "file": "icons/furniture/CoffeeTable_01.webp"
+   "file": "icons/furniture/CoffeeTable_01.webp",
+   "lum": 0.137
   },
   "coffee_table_round_01": {
    "name": "Журнальный столик круглый мраморный",
-   "file": "icons/furniture/coffee_table_round_01.webp"
+   "file": "icons/furniture/coffee_table_round_01.webp",
+   "lum": 0.641
   },
   "modern_coffee_table_01": {
    "name": "Журнальный столик бетон и дерево",
-   "file": "icons/furniture/modern_coffee_table_01.webp"
+   "file": "icons/furniture/modern_coffee_table_01.webp",
+   "lum": 0.539
   },
   "modern_coffee_table_02": {
    "name": "Журнальный столик с узором",
-   "file": "icons/furniture/modern_coffee_table_02.webp"
+   "file": "icons/furniture/modern_coffee_table_02.webp",
+   "lum": 0.143
   },
   "side_table_01": {
    "name": "Приставной столик",
-   "file": "icons/furniture/side_table_01.webp"
+   "file": "icons/furniture/side_table_01.webp",
+   "lum": 0.334
   },
   "Television_01": {
    "name": "Телевизор ретро",
-   "file": "icons/furniture/Television_01.webp"
+   "file": "icons/furniture/Television_01.webp",
+   "lum": 0.181
   },
   "ClassicConsole_01": {
    "name": "Консоль резная",
-   "file": "icons/furniture/ClassicConsole_01.webp"
+   "file": "icons/furniture/ClassicConsole_01.webp",
+   "lum": 0.481
   },
   "GothicBed_01": {
    "name": "Кровать резная двуспальная",
-   "file": "icons/furniture/GothicBed_01.webp"
+   "file": "icons/furniture/GothicBed_01.webp",
+   "lum": 0.657
   },
   "old_bed_frame": {
    "name": "Кровать металлическая",
-   "file": "icons/furniture/old_bed_frame.webp"
+   "file": "icons/furniture/old_bed_frame.webp",
+   "lum": 0.809
   },
   "vintage_day_bed": {
    "name": "Кушетка винтажная",
-   "file": "icons/furniture/vintage_day_bed.webp"
+   "file": "icons/furniture/vintage_day_bed.webp",
+   "lum": 0.646
   },
   "ClassicNightstand_01": {
    "name": "Тумбочка прикроватная резная",
-   "file": "icons/furniture/ClassicNightstand_01.webp"
+   "file": "icons/furniture/ClassicNightstand_01.webp",
+   "lum": 0.039
   },
   "painted_wooden_nightstand": {
    "name": "Тумбочка крашеная",
-   "file": "icons/furniture/painted_wooden_nightstand.webp"
+   "file": "icons/furniture/painted_wooden_nightstand.webp",
+   "lum": 0.508
   },
   "GothicCommode_01": {
    "name": "Комод резной",
-   "file": "icons/furniture/GothicCommode_01.webp"
+   "file": "icons/furniture/GothicCommode_01.webp",
+   "lum": 0.113
   },
   "vintage_wooden_drawer_01": {
    "name": "Комод с ящиками",
-   "file": "icons/furniture/vintage_wooden_drawer_01.webp"
+   "file": "icons/furniture/vintage_wooden_drawer_01.webp",
+   "lum": 0.265
   },
   "drawer_cabinet": {
    "name": "Тумба с ящиками",
-   "file": "icons/furniture/drawer_cabinet.webp"
+   "file": "icons/furniture/drawer_cabinet.webp",
+   "lum": 0.446
   },
   "ornate_mirror_01": {
    "name": "Зеркало в золотой раме",
-   "file": "icons/furniture/ornate_mirror_01.webp"
+   "file": "icons/furniture/ornate_mirror_01.webp",
+   "lum": 0.028
   },
   "round_wooden_table_01": {
    "name": "Стол круглый на одной ножке",
-   "file": "icons/furniture/round_wooden_table_01.webp"
+   "file": "icons/furniture/round_wooden_table_01.webp",
+   "lum": 0.48
   },
   "round_wooden_table_02": {
    "name": "Стол круглый тёмный",
-   "file": "icons/furniture/round_wooden_table_02.webp"
+   "file": "icons/furniture/round_wooden_table_02.webp",
+   "lum": 0.181
   },
   "WoodenTable_02": {
    "name": "Стол деревянный светлый",
-   "file": "icons/furniture/WoodenTable_02.webp"
+   "file": "icons/furniture/WoodenTable_02.webp",
+   "lum": 0.262
   },
   "dining_chair_02": {
    "name": "Стул обеденный мягкий",
-   "file": "icons/furniture/dining_chair_02.webp"
+   "file": "icons/furniture/dining_chair_02.webp",
+   "lum": 0.26
   },
   "WoodenChair_01": {
    "name": "Стул деревянный резной",
-   "file": "icons/furniture/WoodenChair_01.webp"
+   "file": "icons/furniture/WoodenChair_01.webp",
+   "lum": 0.632
   },
   "bar_chair_round_01": {
    "name": "Барный стул",
-   "file": "icons/furniture/bar_chair_round_01.webp"
+   "file": "icons/furniture/bar_chair_round_01.webp",
+   "lum": 0.384
   },
   "electric_stove": {
    "name": "Плита электрическая",
-   "file": "icons/furniture/electric_stove.webp"
+   "file": "icons/furniture/electric_stove.webp",
+   "lum": 0.519
   },
   "vintage_microwave": {
    "name": "Микроволновка ретро",
-   "file": "icons/furniture/vintage_microwave.webp"
+   "file": "icons/furniture/vintage_microwave.webp",
+   "lum": 0.11
   },
   "gallinera_table": {
    "name": "Сундук-стол резной",
-   "file": "icons/furniture/gallinera_table.webp"
+   "file": "icons/furniture/gallinera_table.webp",
+   "lum": 0.068
   },
   "gallinera_chair": {
    "name": "Стул-трон резной",
-   "file": "icons/furniture/gallinera_chair.webp"
+   "file": "icons/furniture/gallinera_chair.webp",
+   "lum": 0.297
   },
   "wooden_bookshelf_worn": {
    "name": "Книжный стеллаж потёртый",
-   "file": "icons/furniture/wooden_bookshelf_worn.webp"
+   "file": "icons/furniture/wooden_bookshelf_worn.webp",
+   "lum": 0.352
   },
   "wooden_display_shelves_01": {
    "name": "Стеллаж-ячейки",
-   "file": "icons/furniture/wooden_display_shelves_01.webp"
+   "file": "icons/furniture/wooden_display_shelves_01.webp",
+   "lum": 0.387
   },
   "modern_wooden_cabinet": {
    "name": "Тумба под ТВ",
-   "file": "icons/furniture/modern_wooden_cabinet.webp"
+   "file": "icons/furniture/modern_wooden_cabinet.webp",
+   "lum": 0.384
   },
   "painted_wooden_cabinet": {
    "name": "Буфет белый потёртый",
-   "file": "icons/furniture/painted_wooden_cabinet.webp"
+   "file": "icons/furniture/painted_wooden_cabinet.webp",
+   "lum": 0.568
   },
   "chinese_cabinet": {
    "name": "Шкафчик восточный",
-   "file": "icons/furniture/chinese_cabinet.webp"
+   "file": "icons/furniture/chinese_cabinet.webp",
+   "lum": 0.329
   },
   "GothicCabinet_01": {
    "name": "Шкаф резной",
-   "file": "icons/furniture/GothicCabinet_01.webp"
+   "file": "icons/furniture/GothicCabinet_01.webp",
+   "lum": 0.061
   },
   "Chandelier_01": {
    "name": "Люстра с абажурами",
-   "file": "icons/furniture/Chandelier_01.webp"
+   "file": "icons/furniture/Chandelier_01.webp",
+   "lum": 0.71
   },
   "modern_ceiling_lamp_01": {
    "name": "Подвесной светильник-шар",
-   "file": "icons/furniture/modern_ceiling_lamp_01.webp"
+   "file": "icons/furniture/modern_ceiling_lamp_01.webp",
+   "lum": 0.801
   },
   "desk_lamp_arm_01": {
    "name": "Настольная лампа",
-   "file": "icons/furniture/desk_lamp_arm_01.webp"
+   "file": "icons/furniture/desk_lamp_arm_01.webp",
+   "lum": 0.871
   },
   "vintage_oil_lamp": {
    "name": "Лампа масляная",
-   "file": "icons/furniture/vintage_oil_lamp.webp"
+   "file": "icons/furniture/vintage_oil_lamp.webp",
+   "lum": 0.767
   },
   "fancy_picture_frame_01": {
    "name": "Картина в золотой раме",
-   "file": "icons/furniture/fancy_picture_frame_01.webp"
+   "file": "icons/furniture/fancy_picture_frame_01.webp",
+   "lum": 0.326
   },
   "hanging_picture_frame_02": {
    "name": "Рамка белая",
-   "file": "icons/furniture/hanging_picture_frame_02.webp"
+   "file": "icons/furniture/hanging_picture_frame_02.webp",
+   "lum": 0.161
   },
   "wall_clock": {
    "name": "Часы настенные",
-   "file": "icons/furniture/wall_clock.webp"
+   "file": "icons/furniture/wall_clock.webp",
+   "lum": 0.473
   },
   "vintage_grandfather_clock_01": {
    "name": "Часы напольные",
-   "file": "icons/furniture/vintage_grandfather_clock_01.webp"
+   "file": "icons/furniture/vintage_grandfather_clock_01.webp",
+   "lum": 0.497
   },
   "scandinavian_masonry_heater": {
    "name": "Печь-голландка",
-   "file": "icons/furniture/scandinavian_masonry_heater.webp"
+   "file": "icons/furniture/scandinavian_masonry_heater.webp",
+   "lum": 0.472
   },
   "door_red_front": {
    "name": "Входная дверь красная",
-   "file": "icons/furniture/door_red_front.webp"
+   "file": "icons/furniture/door_red_front.webp",
+   "lum": 0.412
   },
   "door_blue_cottage": {
    "name": "Голубая дверь со стеклом",
-   "file": "icons/furniture/door_blue_cottage.webp"
+   "file": "icons/furniture/door_blue_cottage.webp",
+   "lum": 0.528
   },
   "door_glass_modern": {
    "name": "Стеклянная дверь",
-   "file": "icons/furniture/door_glass_modern.webp"
+   "file": "icons/furniture/door_glass_modern.webp",
+   "lum": 0.437
   },
   "door_double_oak": {
    "name": "Двустворчатая дубовая дверь",
-   "file": "icons/furniture/door_double_oak.webp"
+   "file": "icons/furniture/door_double_oak.webp",
+   "lum": 0.469
   },
   "door_sliding_glass": {
    "name": "Раздвижная стеклянная дверь",
-   "file": "icons/furniture/door_sliding_glass.webp"
+   "file": "icons/furniture/door_sliding_glass.webp",
+   "lum": 0.464
   },
   "win_tall_white": {
    "name": "Высокое окно до пола",
-   "file": "icons/furniture/win_tall_white.webp"
+   "file": "icons/furniture/win_tall_white.webp",
+   "lum": 0.739
   },
   "win_small_oak": {
    "name": "Маленькое окошко",
-   "file": "icons/furniture/win_small_oak.webp"
+   "file": "icons/furniture/win_small_oak.webp",
+   "lum": 0.511
   },
   "win_shutters_green": {
    "name": "Окно с зелёными ставнями",
-   "file": "icons/furniture/win_shutters_green.webp"
+   "file": "icons/furniture/win_shutters_green.webp",
+   "lum": 0.659
   },
   "win_wide_white": {
    "name": "Широкое белое окно",
-   "file": "icons/furniture/win_wide_white.webp"
+   "file": "icons/furniture/win_wide_white.webp",
+   "lum": 0.655
   },
   "win_dark_cross": {
    "name": "Окно в тёмной раме",
-   "file": "icons/furniture/win_dark_cross.webp"
+   "file": "icons/furniture/win_dark_cross.webp",
+   "lum": 0.411
   },
   "curtain_linen": {
    "name": "Льняные шторы",
-   "file": "icons/furniture/curtain_linen.webp"
+   "file": "icons/furniture/curtain_linen.webp",
+   "lum": 0.797
   },
   "curtain_blue": {
    "name": "Синие шторы",
-   "file": "icons/furniture/curtain_blue.webp"
+   "file": "icons/furniture/curtain_blue.webp",
+   "lum": 0.539
   },
   "curtain_green": {
    "name": "Зелёные бархатные шторы",
-   "file": "icons/furniture/curtain_green.webp"
+   "file": "icons/furniture/curtain_green.webp",
+   "lum": 0.515
   },
   "curtain_red": {
    "name": "Красные бархатные шторы",
-   "file": "icons/furniture/curtain_red.webp"
+   "file": "icons/furniture/curtain_red.webp",
+   "lum": 0.442
   },
   "curtain_sheer": {
    "name": "Лёгкий тюль",
-   "file": "icons/furniture/curtain_sheer.webp"
+   "file": "icons/furniture/curtain_sheer.webp",
+   "lum": 0.865
   },
   "steps_stone": {
    "name": "Каменные ступеньки",
-   "file": "icons/furniture/steps_stone.webp"
+   "file": "icons/furniture/steps_stone.webp",
+   "lum": 0.687
   },
   "steps_wood": {
    "name": "Деревянные ступеньки",
-   "file": "icons/furniture/steps_wood.webp"
+   "file": "icons/furniture/steps_wood.webp",
+   "lum": 0.574
   },
   "steps_brick": {
    "name": "Кирпичные ступеньки",
-   "file": "icons/furniture/steps_brick.webp"
+   "file": "icons/furniture/steps_brick.webp",
+   "lum": 0.487
   },
   "parking_pad": {
    "name": "Парковочное место",
-   "file": "icons/furniture/parking_pad.webp"
+   "file": "icons/furniture/parking_pad.webp",
+   "lum": 0.641
   },
   "stair_wood": {
    "name": "Деревянная лестница",
-   "file": "icons/furniture/stair_wood.webp"
+   "file": "icons/furniture/stair_wood.webp",
+   "lum": 0.675
   },
   "stair_white": {
    "name": "Белая лестница",
-   "file": "icons/furniture/stair_white.webp"
+   "file": "icons/furniture/stair_white.webp",
+   "lum": 0.839
   },
   "railing_wood": {
    "name": "Деревянные перила, 1 м",
-   "file": "icons/furniture/railing_wood.webp"
+   "file": "icons/furniture/railing_wood.webp",
+   "lum": 0.637
   },
   "railing_metal": {
    "name": "Кованые перила, 1 м",
-   "file": "icons/furniture/railing_metal.webp"
+   "file": "icons/furniture/railing_metal.webp",
+   "lum": 0.587
   },
   "railing_white": {
    "name": "Белые перила, 1 м",
-   "file": "icons/furniture/railing_white.webp"
+   "file": "icons/furniture/railing_white.webp",
+   "lum": 0.863
   },
   "fridge_retro": {
    "name": "Холодильник ретро",
-   "file": "icons/furniture/fridge_retro.webp"
+   "file": "icons/furniture/fridge_retro.webp",
+   "lum": 0.744
   },
   "kitchen_sink": {
    "name": "Раковина с тумбой",
-   "file": "icons/furniture/kitchen_sink.webp"
+   "file": "icons/furniture/kitchen_sink.webp",
+   "lum": 0.714
   },
   "shower_cabin": {
    "name": "Душевая кабина",
-   "file": "icons/furniture/shower_cabin.webp"
+   "file": "icons/furniture/shower_cabin.webp",
+   "lum": 0.637
   },
   "computer_desk": {
    "name": "Стол с компьютером",
-   "file": "icons/furniture/computer_desk.webp"
+   "file": "icons/furniture/computer_desk.webp",
+   "lum": 0.579
   },
   "toy_box": {
    "name": "Ящик с игрушками",
-   "file": "icons/furniture/toy_box.webp"
+   "file": "icons/furniture/toy_box.webp",
+   "lum": 0.213
   },
   "pet_bed": {
    "name": "Лежанка для питомца",
-   "file": "icons/furniture/pet_bed.webp"
+   "file": "icons/furniture/pet_bed.webp",
+   "lum": 0.373
   },
   "pet_bowl": {
    "name": "Миски для корма и воды",
-   "file": "icons/furniture/pet_bowl.webp"
+   "file": "icons/furniture/pet_bowl.webp",
+   "lum": 0.57
   },
   "wild_feeder": {
    "name": "Кормушка для лесных зверей",
-   "file": "icons/furniture/wild_feeder.webp"
+   "file": "icons/furniture/wild_feeder.webp",
+   "lum": 0.351
   },
   "bath_toilet": {
    "name": "Унитаз",
-   "file": "icons/furniture/bath_toilet.webp"
+   "file": "icons/furniture/bath_toilet.webp",
+   "lum": 0.81
   },
   "bath_tub": {
    "name": "Ванна",
-   "file": "icons/furniture/bath_tub.webp"
+   "file": "icons/furniture/bath_tub.webp",
+   "lum": 0.844
   },
   "bath_basin": {
    "name": "Раковина на ножке",
-   "file": "icons/furniture/bath_basin.webp"
+   "file": "icons/furniture/bath_basin.webp",
+   "lum": 0.829
   },
   "bath_towel_rail": {
    "name": "Полотенцесушитель",
-   "file": "icons/furniture/bath_towel_rail.webp"
+   "file": "icons/furniture/bath_towel_rail.webp",
+   "lum": 0.45
   },
   "bath_washer": {
    "name": "Стиральная машина",
-   "file": "icons/furniture/bath_washer.webp"
+   "file": "icons/furniture/bath_washer.webp",
+   "lum": 0.568
   },
   "hall_coat_stand": {
    "name": "Вешалка-стойка",
-   "file": "icons/furniture/hall_coat_stand.webp"
+   "file": "icons/furniture/hall_coat_stand.webp",
+   "lum": 0.888
   },
   "hall_wall_hooks": {
    "name": "Вешалка настенная с полкой",
-   "file": "icons/furniture/hall_wall_hooks.webp"
+   "file": "icons/furniture/hall_wall_hooks.webp",
+   "lum": 0.682
   },
   "hall_shoe_cabinet": {
    "name": "Обувница",
-   "file": "icons/furniture/hall_shoe_cabinet.webp"
+   "file": "icons/furniture/hall_shoe_cabinet.webp",
+   "lum": 0.864
   },
   "painted_wooden_bench": {
    "name": "Скамья крашеная",
-   "file": "icons/furniture/painted_wooden_bench.webp"
+   "file": "icons/furniture/painted_wooden_bench.webp",
+   "lum": 0.188
   },
   "hall_doormat": {
    "name": "Коврик у двери",
-   "file": "icons/furniture/hall_doormat.webp"
+   "file": "icons/furniture/hall_doormat.webp",
+   "lum": 0.611
   },
   "Rockingchair_01": {
    "name": "Кресло-качалка",
-   "file": "icons/furniture/Rockingchair_01.webp"
+   "file": "icons/furniture/Rockingchair_01.webp",
+   "lum": 0.494
   },
   "painted_wooden_chair_01": {
    "name": "Стул белый",
-   "file": "icons/furniture/painted_wooden_chair_01.webp"
+   "file": "icons/furniture/painted_wooden_chair_01.webp",
+   "lum": 0.809
   },
   "painted_wooden_chair_02": {
    "name": "Стул голубой",
-   "file": "icons/furniture/painted_wooden_chair_02.webp"
+   "file": "icons/furniture/painted_wooden_chair_02.webp",
+   "lum": 0.598
   },
   "painted_wooden_stool": {
    "name": "Табурет крашеный",
-   "file": "icons/furniture/painted_wooden_stool.webp"
+   "file": "icons/furniture/painted_wooden_stool.webp",
+   "lum": 0.493
   },
   "wooden_stool_01": {
    "name": "Табурет деревянный",
-   "file": "icons/furniture/wooden_stool_01.webp"
+   "file": "icons/furniture/wooden_stool_01.webp",
+   "lum": 0.673
   },
   "car_lift": {
    "name": "Подъёмник для машины",
-   "file": "icons/furniture/car_lift.webp"
+   "file": "icons/furniture/car_lift.webp",
+   "lum": 0.85
   },
   "tool_cart": {
    "name": "Тележка с инструментами",
-   "file": "icons/furniture/tool_cart.webp"
+   "file": "icons/furniture/tool_cart.webp",
+   "lum": 0.271
   },
   "metal_tool_chest": {
    "name": "Ящик с инструментами",
-   "file": "icons/furniture/metal_tool_chest.webp"
+   "file": "icons/furniture/metal_tool_chest.webp",
+   "lum": 0.181
   },
   "metal_office_desk": {
    "name": "Стол-верстак",
-   "file": "icons/furniture/metal_office_desk.webp"
+   "file": "icons/furniture/metal_office_desk.webp",
+   "lum": 0.541
   },
   "bench_vice_01": {
    "name": "Тиски",
-   "file": "icons/furniture/bench_vice_01.webp"
+   "file": "icons/furniture/bench_vice_01.webp",
+   "lum": 0.475
   },
   "old_military_compressor": {
    "name": "Компрессор",
-   "file": "icons/furniture/old_military_compressor.webp"
+   "file": "icons/furniture/old_military_compressor.webp",
+   "lum": 0.416
   },
   "portable_welding_cart": {
    "name": "Сварочный аппарат",
-   "file": "icons/furniture/portable_welding_cart.webp"
+   "file": "icons/furniture/portable_welding_cart.webp",
+   "lum": 0.46
   },
   "tire_pump": {
    "name": "Насос для шин",
-   "file": "icons/furniture/tire_pump.webp"
+   "file": "icons/furniture/tire_pump.webp",
+   "lum": 0.838
   },
   "industrial_storage_cart": {
    "name": "Стол на колёсах",
-   "file": "icons/furniture/industrial_storage_cart.webp"
+   "file": "icons/furniture/industrial_storage_cart.webp",
+   "lum": 0.106
   },
   "steel_frame_shelves_02": {
    "name": "Стеллаж узкий",
-   "file": "icons/furniture/steel_frame_shelves_02.webp"
+   "file": "icons/furniture/steel_frame_shelves_02.webp",
+   "lum": 0.672
   },
   "worn_metal_rack": {
    "name": "Стеллаж металлический",
-   "file": "icons/furniture/worn_metal_rack.webp"
+   "file": "icons/furniture/worn_metal_rack.webp",
+   "lum": 0.572
   },
   "old_tyre": {
    "name": "Шина",
-   "file": "icons/furniture/old_tyre.webp"
+   "file": "icons/furniture/old_tyre.webp",
+   "lum": 0.294
   },
   "metal_jerrycan": {
    "name": "Канистра",
-   "file": "icons/furniture/metal_jerrycan.webp"
+   "file": "icons/furniture/metal_jerrycan.webp",
+   "lum": 0.225
   },
   "oil_tin": {
    "name": "Банка масла",
-   "file": "icons/furniture/oil_tin.webp"
+   "file": "icons/furniture/oil_tin.webp",
+   "lum": 0.04
   },
   "barrel_03": {
    "name": "Бочка",
-   "file": "icons/furniture/barrel_03.webp"
+   "file": "icons/furniture/barrel_03.webp",
+   "lum": 0.18
   },
   "hand_truck": {
    "name": "Тележка ручная",
-   "file": "icons/furniture/hand_truck.webp"
+   "file": "icons/furniture/hand_truck.webp",
+   "lum": 0.794
   },
   "portable_generator": {
    "name": "Генератор",
-   "file": "icons/furniture/portable_generator.webp"
+   "file": "icons/furniture/portable_generator.webp",
+   "lum": 0.297
   },
   "hanging_industrial_lamp": {
    "name": "Лампа гаражная подвесная",
-   "file": "icons/furniture/hanging_industrial_lamp.webp"
+   "file": "icons/furniture/hanging_industrial_lamp.webp",
+   "lum": 0.808
   },
   "stair_open": {
    "name": "Открытая на косоуре",
-   "file": "icons/furniture/stair_open.webp"
+   "file": "icons/furniture/stair_open.webp",
+   "lum": 0.708
   }
  },
  "floors": {
   "laminate-3": {
    "name": "Медовый ламинат",
-   "file": "icons/floors/laminate-3.webp"
+   "file": "icons/floors/laminate-3.webp",
+   "lum": 0.557
   },
   "laminate-8": {
    "name": "Тёмный ламинат",
-   "file": "icons/floors/laminate-8.webp"
+   "file": "icons/floors/laminate-8.webp",
+   "lum": 0.197
   },
   "laminate-4": {
    "name": "Серо-оливковый ламинат",
-   "file": "icons/floors/laminate-4.webp"
+   "file": "icons/floors/laminate-4.webp",
+   "lum": 0.535
   },
   "marble-2": {
    "name": "Серо-зелёный мрамор",
-   "file": "icons/floors/marble-2.webp"
+   "file": "icons/floors/marble-2.webp",
+   "lum": 0.515
   },
   "marble-4": {
    "name": "Кремовый мрамор",
-   "file": "icons/floors/marble-4.webp"
+   "file": "icons/floors/marble-4.webp",
+   "lum": 0.911
   },
   "marble-1": {
    "name": "Сиреневый мрамор",
-   "file": "icons/floors/marble-1.webp"
+   "file": "icons/floors/marble-1.webp",
+   "lum": 0.846
   },
   "marble-6": {
    "name": "Персиковый мрамор",
-   "file": "icons/floors/marble-6.webp"
+   "file": "icons/floors/marble-6.webp",
+   "lum": 0.783
   },
   "floor-herringbone_parquet": {
    "name": "Паркет ёлочкой",
-   "file": "icons/floors/floor-herringbone_parquet.webp"
+   "file": "icons/floors/floor-herringbone_parquet.webp",
+   "lum": 0.521
   },
   "floor-rectangular_parquet": {
    "name": "Паркет квадратами",
-   "file": "icons/floors/floor-rectangular_parquet.webp"
+   "file": "icons/floors/floor-rectangular_parquet.webp",
+   "lum": 0.405
   },
   "floor-laminate_floor": {
    "name": "Ламинат дубовый",
-   "file": "icons/floors/floor-laminate_floor.webp"
+   "file": "icons/floors/floor-laminate_floor.webp",
+   "lum": 0.522
   },
   "floor-laminate_floor_02": {
    "name": "Ламинат светлый",
-   "file": "icons/floors/floor-laminate_floor_02.webp"
+   "file": "icons/floors/floor-laminate_floor_02.webp",
+   "lum": 0.595
   },
   "floor-laminate_floor_03": {
    "name": "Ламинат рыжий",
-   "file": "icons/floors/floor-laminate_floor_03.webp"
+   "file": "icons/floors/floor-laminate_floor_03.webp",
+   "lum": 0.527
   },
   "floor-oak_wood_planks": {
    "name": "Дубовые доски",
-   "file": "icons/floors/floor-oak_wood_planks.webp"
+   "file": "icons/floors/floor-oak_wood_planks.webp",
+   "lum": 0.555
   },
   "floor-old_wooden_floor_01": {
    "name": "Старый паркет",
-   "file": "icons/floors/floor-old_wooden_floor_01.webp"
+   "file": "icons/floors/floor-old_wooden_floor_01.webp",
+   "lum": 0.478
   },
   "floor-dark_wooden_planks": {
    "name": "Тёмные доски",
-   "file": "icons/floors/floor-dark_wooden_planks.webp"
+   "file": "icons/floors/floor-dark_wooden_planks.webp",
+   "lum": 0.289
   },
   "floor-rustic_boards": {
    "name": "Старые серые доски",
-   "file": "icons/floors/floor-rustic_boards.webp"
+   "file": "icons/floors/floor-rustic_boards.webp",
+   "lum": 0.468
   },
   "floor-honey_laminate": {
    "name": "Ламинат медовый",
-   "file": "icons/floors/floor-honey_laminate.webp"
+   "file": "icons/floors/floor-honey_laminate.webp",
+   "lum": 0.431
   },
   "floor-wood_floor": {
    "name": "Ореховые доски",
-   "file": "icons/floors/floor-wood_floor.webp"
+   "file": "icons/floors/floor-wood_floor.webp",
+   "lum": 0.429
   },
   "floor-wooden_floor_01": {
    "name": "Светлый паркет",
-   "file": "icons/floors/floor-wooden_floor_01.webp"
+   "file": "icons/floors/floor-wooden_floor_01.webp",
+   "lum": 0.614
   },
   "floor-plank_flooring_04": {
    "name": "Венге",
-   "file": "icons/floors/floor-plank_flooring_04.webp"
+   "file": "icons/floors/floor-plank_flooring_04.webp",
+   "lum": 0.151
   },
   "floor-old_wooden_floor_03": {
    "name": "Старые доски",
-   "file": "icons/floors/floor-old_wooden_floor_03.webp"
+   "file": "icons/floors/floor-old_wooden_floor_03.webp",
+   "lum": 0.389
   },
   "floor-diagonal_parquet": {
    "name": "Паркет по диагонали",
-   "file": "icons/floors/floor-diagonal_parquet.webp"
+   "file": "icons/floors/floor-diagonal_parquet.webp",
+   "lum": 0.486
   },
   "floor-floor_tiles_06": {
    "name": "Шахматная плитка",
-   "file": "icons/floors/floor-floor_tiles_06.webp"
+   "file": "icons/floors/floor-floor_tiles_06.webp",
+   "lum": 0.463
   },
   "floor-floor_tiles_02": {
    "name": "Каменная плитка",
-   "file": "icons/floors/floor-floor_tiles_02.webp"
+   "file": "icons/floors/floor-floor_tiles_02.webp",
+   "lum": 0.631
   },
   "floor-terracotta_floor_tiles": {
    "name": "Терракотовая плитка",
-   "file": "icons/floors/floor-terracotta_floor_tiles.webp"
+   "file": "icons/floors/floor-terracotta_floor_tiles.webp",
+   "lum": 0.16
   },
   "floor-terrazzo_tiles": {
    "name": "Терраццо",
-   "file": "icons/floors/floor-terrazzo_tiles.webp"
+   "file": "icons/floors/floor-terrazzo_tiles.webp",
+   "lum": 0.511
   },
   "floor-square_tiles": {
    "name": "Мозаика",
-   "file": "icons/floors/floor-square_tiles.webp"
+   "file": "icons/floors/floor-square_tiles.webp",
+   "lum": 0.423
   },
   "floor-interior_tiles": {
    "name": "Кафель ромбом",
-   "file": "icons/floors/floor-interior_tiles.webp"
+   "file": "icons/floors/floor-interior_tiles.webp",
+   "lum": 0.716
   },
   "floor-marble_01": {
    "name": "Мраморные плиты",
-   "file": "icons/floors/floor-marble_01.webp"
+   "file": "icons/floors/floor-marble_01.webp",
+   "lum": 0.734
   },
   "floor-slate_floor_03": {
    "name": "Сланец",
-   "file": "icons/floors/floor-slate_floor_03.webp"
+   "file": "icons/floors/floor-slate_floor_03.webp",
+   "lum": 0.302
   },
   "floor-floor_tiles_04": {
    "name": "Бежевая плитка",
-   "file": "icons/floors/floor-floor_tiles_04.webp"
+   "file": "icons/floors/floor-floor_tiles_04.webp",
+   "lum": 0.775
   },
   "floor-floor_tiles_08": {
    "name": "Серо-бежевая плитка",
-   "file": "icons/floors/floor-floor_tiles_08.webp"
+   "file": "icons/floors/floor-floor_tiles_08.webp",
+   "lum": 0.523
   },
   "floor-patio_tiles": {
    "name": "Песочная плитка",
-   "file": "icons/floors/floor-patio_tiles.webp"
+   "file": "icons/floors/floor-patio_tiles.webp",
+   "lum": 0.613
   },
   "floor-tiled_floor_001": {
    "name": "Коричневая плитка",
-   "file": "icons/floors/floor-tiled_floor_001.webp"
+   "file": "icons/floors/floor-tiled_floor_001.webp",
+   "lum": 0.41
   },
   "floor-checkered_pavement_tiles": {
    "name": "Шашечки",
-   "file": "icons/floors/floor-checkered_pavement_tiles.webp"
+   "file": "icons/floors/floor-checkered_pavement_tiles.webp",
+   "lum": 0.297
   },
   "floor-square_floor": {
    "name": "Графитовая плитка",
-   "file": "icons/floors/floor-square_floor.webp"
+   "file": "icons/floors/floor-square_floor.webp",
+   "lum": 0.259
   },
   "floor-granite_tile_03": {
    "name": "Гранит",
-   "file": "icons/floors/floor-granite_tile_03.webp"
+   "file": "icons/floors/floor-granite_tile_03.webp",
+   "lum": 0.395
   },
   "floor-wool_boucle": {
    "name": "Ковролин клетка",
-   "file": "icons/floors/floor-wool_boucle.webp"
+   "file": "icons/floors/floor-wool_boucle.webp",
+   "lum": 0.539
   },
   "floor-gingham_check": {
    "name": "Ковролин детский",
-   "file": "icons/floors/floor-gingham_check.webp"
+   "file": "icons/floors/floor-gingham_check.webp",
+   "lum": 0.637
   },
   "floor-poly_wool_herringbone": {
    "name": "Серый ковролин",
-   "file": "icons/floors/floor-poly_wool_herringbone.webp"
+   "file": "icons/floors/floor-poly_wool_herringbone.webp",
+   "lum": 0.523
   },
   "floor-quatrefoil_jacquard_fabric": {
    "name": "Красный ковёр",
-   "file": "icons/floors/floor-quatrefoil_jacquard_fabric.webp"
+   "file": "icons/floors/floor-quatrefoil_jacquard_fabric.webp",
+   "lum": 0.169
   },
   "floor-white_stucco": {
    "name": "Наливной пол",
-   "file": "icons/floors/floor-white_stucco.webp"
+   "file": "icons/floors/floor-white_stucco.webp",
+   "lum": 0.914
   }
  },
  "wallpaper": {
   "paint": {
    "name": "Краска",
-   "file": "icons/wallpaper/paint.webp"
+   "file": "icons/wallpaper/paint.webp",
+   "lum": 0.894
   },
   "white_stucco": {
    "name": "Гладкая штукатурка",
-   "file": "icons/wallpaper/white_stucco.webp"
+   "file": "icons/wallpaper/white_stucco.webp",
+   "lum": 0.809
   },
   "white_plaster_02": {
    "name": "Белая штукатурка",
-   "file": "icons/wallpaper/white_plaster_02.webp"
+   "file": "icons/wallpaper/white_plaster_02.webp",
+   "lum": 0.57
   },
   "beige_wall_001": {
    "name": "Бежевая стена",
-   "file": "icons/wallpaper/beige_wall_001.webp"
+   "file": "icons/wallpaper/beige_wall_001.webp",
+   "lum": 0.566
   },
   "yellow_plaster": {
    "name": "Охристая штукатурка",
-   "file": "icons/wallpaper/yellow_plaster.webp"
+   "file": "icons/wallpaper/yellow_plaster.webp",
+   "lum": 0.4
   },
   "blue_plaster_wall": {
    "name": "Голубая штукатурка",
-   "file": "icons/wallpaper/blue_plaster_wall.webp"
+   "file": "icons/wallpaper/blue_plaster_wall.webp",
+   "lum": 0.528
   },
   "patterned_plaster_wall": {
    "name": "Фактурная штукатурка",
-   "file": "icons/wallpaper/patterned_plaster_wall.webp"
+   "file": "icons/wallpaper/patterned_plaster_wall.webp",
+   "lum": 0.563
   },
   "plastered_wall_04": {
    "name": "Светлая штукатурка",
-   "file": "icons/wallpaper/plastered_wall_04.webp"
+   "file": "icons/wallpaper/plastered_wall_04.webp",
+   "lum": 0.524
   },
   "plastered_wall_02": {
    "name": "Кремовая штукатурка",
-   "file": "icons/wallpaper/plastered_wall_02.webp"
+   "file": "icons/wallpaper/plastered_wall_02.webp",
+   "lum": 0.658
   },
   "white_stucco_02": {
    "name": "Серая шуба",
-   "file": "icons/wallpaper/white_stucco_02.webp"
+   "file": "icons/wallpaper/white_stucco_02.webp",
+   "lum": 0.62
   },
   "wp-stripes": {
    "name": "Широкая полоска",
-   "file": "icons/wallpaper/wp-stripes.webp"
+   "file": "icons/wallpaper/wp-stripes.webp",
+   "lum": 0.873
   },
   "wp-pinstripe": {
    "name": "Тонкая полоска",
-   "file": "icons/wallpaper/wp-pinstripe.webp"
+   "file": "icons/wallpaper/wp-pinstripe.webp",
+   "lum": 0.894
   },
   "wp-damask": {
    "name": "Дамаск",
-   "file": "icons/wallpaper/wp-damask.webp"
+   "file": "icons/wallpaper/wp-damask.webp",
+   "lum": 0.865
   },
   "wp-flowers": {
    "name": "Цветочки",
-   "file": "icons/wallpaper/wp-flowers.webp"
+   "file": "icons/wallpaper/wp-flowers.webp",
+   "lum": 0.886
   },
   "wp-dots": {
    "name": "Горошек",
-   "file": "icons/wallpaper/wp-dots.webp"
+   "file": "icons/wallpaper/wp-dots.webp",
+   "lum": 0.889
   },
   "wp-diamonds": {
    "name": "Ромбы",
-   "file": "icons/wallpaper/wp-diamonds.webp"
+   "file": "icons/wallpaper/wp-diamonds.webp",
+   "lum": 0.871
   },
   "wp-stars": {
    "name": "Звёзды",
-   "file": "icons/wallpaper/wp-stars.webp"
+   "file": "icons/wallpaper/wp-stars.webp",
+   "lum": 0.89
   },
   "wp-chevron": {
    "name": "Ёлочка",
-   "file": "icons/wallpaper/wp-chevron.webp"
+   "file": "icons/wallpaper/wp-chevron.webp",
+   "lum": 0.871
   },
   "wp-check": {
    "name": "Клетка",
-   "file": "icons/wallpaper/wp-check.webp"
+   "file": "icons/wallpaper/wp-check.webp",
+   "lum": 0.848
   },
   "floral_jacquard": {
    "name": "Тёмный жаккард",
-   "file": "icons/wallpaper/floral_jacquard.webp"
+   "file": "icons/wallpaper/floral_jacquard.webp",
+   "lum": 0.138
   },
   "gingham_check": {
    "name": "Зелёная клетка",
-   "file": "icons/wallpaper/gingham_check.webp"
+   "file": "icons/wallpaper/gingham_check.webp",
+   "lum": 0.53
   },
   "wool_boucle": {
    "name": "Шотландка",
-   "file": "icons/wallpaper/wool_boucle.webp"
+   "file": "icons/wallpaper/wool_boucle.webp",
+   "lum": 0.415
   },
   "quatrefoil_jacquard_fabric": {
    "name": "Красный жаккард",
-   "file": "icons/wallpaper/quatrefoil_jacquard_fabric.webp"
+   "file": "icons/wallpaper/quatrefoil_jacquard_fabric.webp",
+   "lum": 0.133
   },
   "painted_brick": {
    "name": "Крашеный кирпич",
-   "file": "icons/wallpaper/painted_brick.webp"
+   "file": "icons/wallpaper/painted_brick.webp",
+   "lum": 0.538
   },
   "castle_brick_02_white": {
    "name": "Старый кирпич",
-   "file": "icons/wallpaper/castle_brick_02_white.webp"
+   "file": "icons/wallpaper/castle_brick_02_white.webp",
+   "lum": 0.397
   },
   "brick_wall_001": {
    "name": "Красный кирпич",
-   "file": "icons/wallpaper/brick_wall_001.webp"
+   "file": "icons/wallpaper/brick_wall_001.webp",
+   "lum": 0.223
   },
   "large_red_bricks": {
    "name": "Яркий кирпич",
-   "file": "icons/wallpaper/large_red_bricks.webp"
+   "file": "icons/wallpaper/large_red_bricks.webp",
+   "lum": 0.374
   },
   "yellow_brick": {
    "name": "Жёлтый кирпич",
-   "file": "icons/wallpaper/yellow_brick.webp"
+   "file": "icons/wallpaper/yellow_brick.webp",
+   "lum": 0.514
   },
   "brick_wall_003": {
    "name": "Песочный кирпич",
-   "file": "icons/wallpaper/brick_wall_003.webp"
+   "file": "icons/wallpaper/brick_wall_003.webp",
+   "lum": 0.417
   },
   "brown_brick_02": {
    "name": "Бутовый камень",
-   "file": "icons/wallpaper/brown_brick_02.webp"
+   "file": "icons/wallpaper/brown_brick_02.webp",
+   "lum": 0.546
   },
   "sandstone_blocks_08": {
    "name": "Песчаник",
-   "file": "icons/wallpaper/sandstone_blocks_08.webp"
+   "file": "icons/wallpaper/sandstone_blocks_08.webp",
+   "lum": 0.516
   },
   "medieval_blocks_03": {
    "name": "Серый камень",
-   "file": "icons/wallpaper/medieval_blocks_03.webp"
+   "file": "icons/wallpaper/medieval_blocks_03.webp",
+   "lum": 0.344
   },
   "brown_planks_07": {
    "name": "Доски внахлёст",
-   "file": "icons/wallpaper/brown_planks_07.webp"
+   "file": "icons/wallpaper/brown_planks_07.webp",
+   "lum": 0.436
   },
   "brown_planks_03": {
    "name": "Серые доски",
-   "file": "icons/wallpaper/brown_planks_03.webp"
+   "file": "icons/wallpaper/brown_planks_03.webp",
+   "lum": 0.316
   },
   "brown_planks_05": {
    "name": "Вагонка светлая",
-   "file": "icons/wallpaper/brown_planks_05.webp"
+   "file": "icons/wallpaper/brown_planks_05.webp",
+   "lum": 0.505
   },
   "blue_painted_planks": {
    "name": "Доски крашеные",
-   "file": "icons/wallpaper/blue_painted_planks.webp"
+   "file": "icons/wallpaper/blue_painted_planks.webp",
+   "lum": 0.32
   },
   "bamboo_wall": {
    "name": "Бамбук",
-   "file": "icons/wallpaper/bamboo_wall.webp"
+   "file": "icons/wallpaper/bamboo_wall.webp",
+   "lum": 0.345
   },
   "interior_tiles": {
    "name": "Кафель ромбом",
-   "file": "icons/wallpaper/interior_tiles.webp"
+   "file": "icons/wallpaper/interior_tiles.webp",
+   "lum": 0.568
   },
   "square_tiles": {
    "name": "Мелкая плитка",
-   "file": "icons/wallpaper/square_tiles.webp"
+   "file": "icons/wallpaper/square_tiles.webp",
+   "lum": 0.315
   },
   "terrazzo_tiles": {
    "name": "Терраццо",
-   "file": "icons/wallpaper/terrazzo_tiles.webp"
+   "file": "icons/wallpaper/terrazzo_tiles.webp",
+   "lum": 0.39
   },
   "floor_tiles_04": {
    "name": "Бежевая плитка",
-   "file": "icons/wallpaper/floor_tiles_04.webp"
+   "file": "icons/wallpaper/floor_tiles_04.webp",
+   "lum": 0.681
   },
   "rectangular_facade_tiles": {
    "name": "Тёмная плитка",
-   "file": "icons/wallpaper/rectangular_facade_tiles.webp"
+   "file": "icons/wallpaper/rectangular_facade_tiles.webp",
+   "lum": 0.236
   }
  },
  "cars": {
   "niva": {
    "name": "niva",
-   "file": "icons/cars/niva.webp"
+   "file": "icons/cars/niva.webp",
+   "lum": 0.425
   },
   "hatchback": {
    "name": "hatchback",
-   "file": "icons/cars/hatchback.webp"
+   "file": "icons/cars/hatchback.webp",
+   "lum": 0.409
   },
   "Hybrid": {
    "name": "Hybrid",
-   "file": "icons/cars/Hybrid.webp"
+   "file": "icons/cars/Hybrid.webp",
+   "lum": 0.576
   },
   "suv": {
    "name": "suv",
-   "file": "icons/cars/suv.webp"
+   "file": "icons/cars/suv.webp",
+   "lum": 0.414
   },
   "canyon": {
    "name": "canyon",
-   "file": "icons/cars/canyon.webp"
+   "file": "icons/cars/canyon.webp",
+   "lum": 0.449
   },
   "raptor": {
    "name": "raptor",
-   "file": "icons/cars/raptor.webp"
+   "file": "icons/cars/raptor.webp",
+   "lum": 0.307
   }
  },
  "machines": {
   "tractor": {
    "name": "tractor",
-   "file": "icons/machines/tractor.webp"
+   "file": "icons/machines/tractor.webp",
+   "lum": 0.508
   },
   "jcb": {
    "name": "jcb",
-   "file": "icons/machines/jcb.webp"
+   "file": "icons/machines/jcb.webp",
+   "lum": 0.495
   },
   "trailer": {
    "name": "trailer",
-   "file": "icons/machines/trailer.webp"
+   "file": "icons/machines/trailer.webp",
+   "lum": 0.406
   },
   "tipper": {
    "name": "tipper",
-   "file": "icons/machines/tipper.webp"
+   "file": "icons/machines/tipper.webp",
+   "lum": 0.509
+  }
+ },
+ "rooms": {
+  "roomFoundation": {
+   "name": "roomFoundation",
+   "file": "icons/rooms/roomFoundation.webp",
+   "lum": 0.66
+  },
+  "room": {
+   "name": "room",
+   "file": "icons/rooms/room.webp",
+   "lum": 0.589
+  },
+  "blueprint": {
+   "name": "blueprint",
+   "file": "icons/rooms/blueprint.webp",
+   "lum": 0.668
+  },
+  "terrace": {
+   "name": "terrace",
+   "file": "icons/rooms/terrace.webp",
+   "lum": 0.577
+  },
+  "garage": {
+   "name": "garage",
+   "file": "icons/rooms/garage.webp",
+   "lum": 0.41
+  },
+  "cellar": {
+   "name": "cellar",
+   "file": "icons/rooms/cellar.webp",
+   "lum": 0.397
+  },
+  "balcony": {
+   "name": "balcony",
+   "file": "icons/rooms/balcony.webp",
+   "lum": 0.522
+  },
+  "projects": {
+   "name": "projects",
+   "file": "icons/rooms/projects.webp",
+   "lum": 0.232
+  },
+  "removeRoom": {
+   "name": "removeRoom",
+   "file": "icons/rooms/removeRoom.webp",
+   "lum": 0.6
+  }
+ },
+ "sitework": {
+  "level-land": {
+   "name": "level-land",
+   "file": "icons/sitework/level-land.webp",
+   "lum": 0.469
+  },
+  "clear": {
+   "name": "clear",
+   "file": "icons/sitework/clear.webp",
+   "lum": 0.427
+  },
+  "unedge": {
+   "name": "unedge",
+   "file": "icons/sitework/unedge.webp",
+   "lum": 0.492
+  },
+  "removeWall": {
+   "name": "removeWall",
+   "file": "icons/sitework/removeWall.webp",
+   "lum": 0.246
+  },
+  "yard": {
+   "name": "yard",
+   "file": "icons/sitework/yard.webp",
+   "lum": 0.462
+  }
+ },
+ "interiors": {
+  "living": {
+   "name": "living",
+   "file": "icons/interiors/living.webp",
+   "lum": 0.39
+  },
+  "bedroom": {
+   "name": "bedroom",
+   "file": "icons/interiors/bedroom.webp",
+   "lum": 0.433
+  },
+  "kitchen": {
+   "name": "kitchen",
+   "file": "icons/interiors/kitchen.webp",
+   "lum": 0.54
+  },
+  "bath": {
+   "name": "bath",
+   "file": "icons/interiors/bath.webp",
+   "lum": 0.663
+  },
+  "hall": {
+   "name": "hall",
+   "file": "icons/interiors/hall.webp",
+   "lum": 0.468
+  },
+  "garage": {
+   "name": "garage",
+   "file": "icons/interiors/garage.webp",
+   "lum": 0.349
   }
  },
  "flowers": {
