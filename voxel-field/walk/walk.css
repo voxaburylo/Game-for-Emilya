@@ -75,6 +75,9 @@ body:has(#level-controls:not([hidden])) :is(#pad,#harvest-pins){display:none}
 #landscape-menu [data-art="room-balcony"]::before{background:url(icons/rooms/balcony.webp) center/cover;border-radius:5px}
 #landscape-menu [data-art="room-projects"]::before{background:url(icons/rooms/projects.webp) center/cover;border-radius:5px}
 #landscape-menu [data-art="room-remove"]::before{background:url(icons/rooms/removeRoom.webp) center/cover;border-radius:5px}
+#landscape-menu [data-art="site-level"]::before{background:url(icons/sitework/level-land.webp) center/cover;border-radius:5px}
+#landscape-menu [data-art="site-unedge"]::before{background:url(icons/sitework/unedge.webp) center/cover;border-radius:5px}
+#landscape-menu [data-art="site-clear"]::before{background:url(icons/sitework/clear.webp) center/cover;border-radius:5px}
 #landscape-menu [data-art="laminate-3"]::before{background:url(models/laminate-3.jpg) center/cover;border-radius:5px}
 #landscape-menu [data-art="laminate-8"]::before{background:url(models/laminate-8.jpg) center/cover;border-radius:5px}
 #landscape-menu [data-art="laminate-4"]::before{background:url(models/laminate-4.jpg) center/cover;border-radius:5px}

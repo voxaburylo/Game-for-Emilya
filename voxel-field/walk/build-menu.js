@@ -44,10 +44,10 @@
             ...swatchGroup('На стены',pageItems('wp-solid').filter(i=>wallTiles.includes(i.btn?.dataset.decorWall))),
             ...swatchGroup('На пол',pageItems('fl-tile'))]},
         {k:'stairs',name:'Лестницы',img:T+'stair_wood.jpg',items:()=>[...group('Ступени',furnItems(furn('Лестницы')())),...group('Перила',furnItems(furn('Перила')()))]},
-        {k:'yard',name:'Участок',img:'models/ground-soil.webp',items:()=>[...pageItems('sitework'),...furnItems(furn('Парковка')())]},
+        {k:'yard',name:'Участок',img:I+'sitework/yard.webp',items:()=>[...pageItems('sitework'),...furnItems(furn('Парковка')())]},
         {k:'garage',name:'Гараж',img:I+'rooms/garage.webp',items:()=>[...pageItems('rooms').filter(i=>i.btn?.dataset.tool==='garage'),
             ...group('Ворота',globalThis.carGarage?.gateItems?.()||[])]},
-        {k:'demolish',name:'Снос',svg:'wreck',items:()=>demolishItems()},
+        {k:'demolish',name:'Снос',img:I+'sitework/removeWall.webp',items:()=>demolishItems()},
     ];
     // Мебель по комнатам. Где лежит вещь (rooms), её вид (type) и порядок (order) записаны
     // в furniture/catalog.json — тот же список читает и старая полка мебели (furniture.js).
@@ -95,8 +95,9 @@
     const group=(name,items)=>items.length?[{group:name},...items]:[];
     // Снос: те же кнопки, что были в нижней полоске, только большими карточками с картинкой
     function demolishItems(){
-        return [['build-demolish','removeWall','Снести стену','wallX',''],['build-demolish-room','removeRoom','Снести комнату','roomX','']]
-            .filter(([id])=>$('#'+id)).map(([id,tool,label,svg,price])=>({id:'d:'+tool,label,svg,price,danger:true,on:$('#'+id)?.getAttribute('aria-pressed')==='true',run(){$('#'+id)?.click();}}));
+        // картинка — снимок результата из фотостудии: стена / комната с красным крестиком (B8)
+        return [['build-demolish','removeWall','Снести стену',I+'sitework/removeWall.webp',''],['build-demolish-room','removeRoom','Снести комнату',I+'rooms/removeRoom.webp','']]
+            .filter(([id])=>$('#'+id)).map(([id,tool,label,img,price])=>({id:'d:'+tool,label,img,price,danger:true,on:$('#'+id)?.getAttribute('aria-pressed')==='true',run(){$('#'+id)?.click();}}));
     }
 
     // ---------- панель ----------
@@ -106,7 +107,6 @@
         grid:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>',
         wallX:'<svg viewBox="0 0 64 64" aria-hidden="true" class="bm-big"><g fill="#e9c7a8" stroke="#8a5a3c" stroke-width="2"><rect x="8" y="14" width="22" height="10" rx="1.5"/><rect x="32" y="14" width="22" height="10" rx="1.5"/><rect x="4" y="26" width="14" height="10" rx="1.5"/><rect x="20" y="26" width="22" height="10" rx="1.5"/><rect x="44" y="26" width="14" height="10" rx="1.5"/><rect x="8" y="38" width="22" height="10" rx="1.5"/><rect x="32" y="38" width="22" height="10" rx="1.5"/></g><circle cx="48" cy="46" r="12" fill="#d64b3a" stroke="#fff" stroke-width="3"/><path d="m43 41 10 10m0-10-10 10" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></svg>',
         roomX:'<svg viewBox="0 0 64 64" aria-hidden="true" class="bm-big"><path d="M8 30 30 12l22 18" fill="none" stroke="#8a5a3c" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/><path d="M13 27v25h34V27L30 14z" fill="#f3e3cf" stroke="#8a5a3c" stroke-width="2.5" stroke-linejoin="round"/><rect x="25" y="37" width="10" height="15" fill="#c79a6f" stroke="#8a5a3c" stroke-width="2"/><circle cx="48" cy="46" r="12" fill="#d64b3a" stroke="#fff" stroke-width="3"/><path d="m43 41 10 10m0-10-10 10" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></svg>',
-        wreck:'<svg viewBox="0 0 64 64" aria-hidden="true" class="bm-big"><rect x="10" y="22" width="44" height="30" rx="3" fill="#f3e3cf" stroke="#8a5a3c" stroke-width="2.5"/><path d="M10 32h44M10 42h44M24 22v10M40 22v10M17 32v10M32 32v10M47 32v10M24 42v10M40 42v10" stroke="#c9a07c" stroke-width="2"/><circle cx="46" cy="18" r="11" fill="#d64b3a" stroke="#fff" stroke-width="3"/><path d="m41.5 13.5 9 9m0-9-9 9" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/></svg>',
         build:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 9.8V20h13V9.8"/><path d="M10 20v-5.5h4V20"/></svg>',
         furn:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11V8.5A2.5 2.5 0 0 1 7.5 6h9A2.5 2.5 0 0 1 19 8.5V11"/><path d="M3.5 11.5a1.5 1.5 0 0 1 3 0V14h11v-2.5a1.5 1.5 0 0 1 3 0V17h-17z"/><path d="M5.5 17v2M18.5 17v2"/></svg>',
         fold:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
