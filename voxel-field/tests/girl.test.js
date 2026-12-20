@@ -14,6 +14,9 @@ test('saved girl and existing residents restore their own card and portrait',()=
         URL,localStorage,document:{currentScript:{src:'https://local.invalid/walk/residents.js'}}
     });
     assert.equal(chooser.selected,'girl');
+    assert.equal(chooser.card.name,'Аделина');
+    assert.equal(chooser.names.girl,'Аделина');
+    assert.equal(chooser.nick,'Test');
     assert.ok(chooser.remembered());
     assert.match(chooser.card.portrait,/girl-portrait\.jpg/);
     for(const id of ['elina','mark','resident','girl']){
@@ -105,4 +108,35 @@ test('old plots keep existing hunger while the new resident eats and reloads',()
     assert.equal(restored.satiety('elina'),77);
     assert.equal(restored.satiety('mark'),34);
     assert.equal(restored.quantity('apple'),0);
+});
+
+test('Adelina preserves facial depth from cheek to nose and chin at both detail levels',()=>{
+    const profiles=['girl','girl-mobile'].map(name=>{
+        const file=read('models/'+name+'.glb');
+        const end=20+file.readUInt32LE(12);
+        const g=JSON.parse(file.subarray(20,end));
+        const face=g.meshes.find(m=>m.name==='Girl_0').primitives[0];
+        const a=g.accessors[face.attributes.POSITION],v=g.bufferViews[a.bufferView];
+        const start=end+8+(v.byteOffset||0)+(a.byteOffset||0);
+        // Compare the rest silhouette in millimetres, independent of the camera and pose.
+        function depth(height,side=0){
+            let peak=-Infinity;
+            for(let i=0;i<a.count;i++){
+                const p=start+i*(v.byteStride||12);
+                const x=Math.abs(file.readFloatLE(p))*1000,y=file.readFloatLE(p+4)*1000;
+                if(Math.abs(x-side)<9&&Math.abs(y-height)<6)
+                    peak=Math.max(peak,file.readFloatLE(p+8)*1000);
+            }
+            assert.ok(Number.isFinite(peak));
+            return peak;
+        }
+        const brow=depth(1160),cheek=depth(1080,50),nose=depth(1082),lip=depth(1044),chin=depth(1014);
+        const socket=depth(1120,40),arch=depth(1143,40),bridge=depth(1105);
+        // Keep the rounded forehead forward of the bridge and the eye set back.
+        assert.ok(arch-socket>14&&arch-socket<24, name+' eye depth '+(arch-socket));
+        assert.ok(brow>bridge&&nose-bridge>16&&nose-bridge<24, name+' bridge '+[brow,bridge,nose]);
+        assert.ok(cheek>119&&lip>130&&chin>117&&chin<lip-10, name+' lower face '+[cheek,lip,chin]);
+        return [brow,cheek,nose,lip,chin,arch,bridge];
+    });
+    profiles[0].forEach((value,i)=>assert.ok(Math.abs(value-profiles[1][i])<2.5));
 });

@@ -24,6 +24,7 @@ def acc(k):
 
 import numpy as np, hashlib, copy
 from scipy.spatial.transform import Rotation as Rot
+from scipy.interpolate import CubicSpline
 from pathlib import Path
 
 assert (
@@ -191,6 +192,75 @@ def blink(i, p):
     return delta
 
 
+# Control points for the side silhouette in millimetres. The smooth curve
+# displaces the centre of the face and fades out towards the temples.
+profile = CubicSpline(
+    [
+        968,
+        990,
+        1010,
+        1025,
+        1035,
+        1045,
+        1055,
+        1065,
+        1073,
+        1086,
+        1105,
+        1120,
+        1142,
+        1160,
+        1184,
+        1212,
+        1250,
+    ],
+    [12, 21, 21, 20, 22, 23, 24, 28, 27, 20, 14, 17, 22, 22, 14, 5, 0],
+    bc_type="clamped",
+)
+
+
+def face_depth(p):
+    """Change only depth, with a common field for the skin and attached features."""
+    x, y, z = p.T * 1000
+    # Follow the slight tilt of the original head.
+    x = x + 4 - (y - 1060) * 0.075
+    y = y + 0.075 * x
+    mask = smooth(10, 93, z) * smooth(111, 32, abs(x))
+    depth = profile(np.clip(y, 968, 1250))
+    # Keep the eye sockets behind the brow, give cheeks volume and avoid
+    # pulling the corners of the mouth as far forward as the upper lip.
+    socket = 5 * np.exp(-(((y - 1121) / 24) ** 2) - ((abs(x) - 49) / 29) ** 2)
+    lip = 5 * np.exp(-(((y - 1047) / 14) ** 2)) * smooth(6, 40, abs(x))
+    tip = 3 * np.exp(-(((y - 1086) / 8) ** 2) - (x / 17) ** 2)
+    cheek = 3 * np.exp(-(((y - 1080) / 22) ** 2) - ((abs(x) - 54) / 24) ** 2)
+    # Limit shearing across the irises without separating the surface of the
+    # eye from the lids. Blend back to the cheek and brow outside each orbit.
+    orbit = (
+        smooth(12, 35, abs(x)) * smooth(78, 55, abs(x)) * smooth(29, 11, abs(y - 1124))
+    )
+    offset = depth + cheek - socket - lip - tip
+    return mask * (offset + orbit * (12 - offset)) * 0.001
+
+
+def sculpt_face(p, n, blink_delta):
+    # Transform normal vectors with the inverse transpose of the displacement
+    # Jacobian. Use the original smooth normals, including those along UV seams.
+    eps = 0.0001
+    gradient = np.column_stack(
+        [
+            (face_depth(p + axis) - face_depth(p - axis)) / (2 * eps)
+            for axis in np.eye(3) * eps
+        ]
+    )
+    normal = n - gradient * (n[:, 2:3] / (1 + gradient[:, 2:3]))
+    normal /= np.maximum(np.linalg.norm(normal, axis=1, keepdims=True), 1e-8)
+    depth = face_depth(p)
+    if blink_delta.any():
+        blink_delta[:, 2] += face_depth(p + blink_delta) - depth
+    p[:, 2] += depth
+    return normal.astype("f4")
+
+
 def export(lod):
     data = bytearray()
     g = dict(
@@ -325,6 +395,9 @@ def export(lod):
         if mi == 1:
             c *= np.array([0.94, 0.96, 0.90])
         bones, w = skin(i, p)
+        blink_delta = blink(i, p)
+        if i <= 25:  # include fine hair at the hairline
+            n = sculpt_face(p, n, blink_delta)
         attrs = dict(
             POSITION=p,
             NORMAL=n,
@@ -333,7 +406,7 @@ def export(lod):
             COLOR_0=np.round(
                 np.column_stack((c.clip(0, 1), np.ones(len(c)))) * 65535
             ).astype("u2"),
-            blink=blink(i, p),
+            blink=blink_delta,
         )
         if "TEXCOORD_0" in a:
             attrs["TEXCOORD_0"] = acc(a["TEXCOORD_0"])[active]

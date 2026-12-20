@@ -1,7 +1,7 @@
 'use strict';
 const ResidentChoice=(()=>{
     const base=new URL('models/',document.currentScript.src);
-    const cast=[['resident','Алёна'],['mark','Марк'],['lina','Лина'],['ilya','Илья'],['elina','Эмилия'],['girl','Мія']];
+    const cast=[['resident','Алёна'],['mark','Марк'],['lina','Лина'],['ilya','Илья'],['elina','Эмилия'],['girl','Аделина']];
     const names=Object.freeze(Object.fromEntries(cast));
     // Карточки выбора: модели и готовые жители из редактора (look-0…), у каждого своя внешность.
     const presets=typeof PersonLook!=='undefined'?PersonLook.presets:[];
@@ -48,6 +48,7 @@ const ResidentChoice=(()=>{
     }
     function cardPortrait(c){
         if(c.id===card){const own=lookPortrait(c.base);if(own)return own;}
+        if(c.id==='girl')return new URL('girl-portrait.jpg?v=adelina1',base);
         if(c.look)return new URL(c.id+'.jpg?v=people5',base);
         return (typeof ResidentFace!=='undefined'&&ResidentFace.portrait(c.id))||new URL(c.id+'-portrait.jpg?v=people5',base);
     }

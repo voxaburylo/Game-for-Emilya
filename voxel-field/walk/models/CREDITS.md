@@ -160,7 +160,7 @@ Other players' cars and live races (`net-cars.js`, `race-net.js`) are smoothed w
 
 Race track (19.12.2026, `walk/race-track.js`): surfaces are Poly Haven textures `asphalt_track` (ring), `muddy_tracks` (dirt track) and `road_damaged_clean` (drift pad), with their normal maps (`walk/race/*.webp`, 1k colour, 512 px normals). The steel guardrail, turn-direction signs, cones, arches, start light and red-white kerbs are original game geometry. [Poly Haven textures, CC0 licence](https://polyhaven.com/license)
 
-### Мія
+### Аделина
 
 `girl.glb`, `girl-mobile.glb` and `girl-portrait.jpg` adapt the project owner's
 [Girl.glb v1.0](https://github.com/voxaburylo/girl-3d-model/releases/tag/v1.0).
