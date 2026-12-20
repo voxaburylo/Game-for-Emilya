@@ -5,6 +5,9 @@ const test=require('node:test'),assert=require('node:assert'),fs=require('node:f
 const walk=path.join(__dirname,'..','walk');
 // Residents and their clothes are recoloured and tested pixel by pixel; not yet compressed.
 const people=/^models\/(elina|elina-rumi|ilya|lina|mark|resident)(-wardrobe)?\.glb$|^fishing\/rod\.glb$/;
+// Мебель Poly Haven (furniture/<id>/<id>.glb): картинки 512 px в jpg. В KTX2 они в 2–5 раз
+// тяжелее для скачивания (нормали UASTC), а меню должно показывать предмет быстро.
+const furniture=/^furniture\/([^/]+)\/\1\.glb$/;
 function glbs(dir,out=[]){
     for(const e of fs.readdirSync(dir,{withFileTypes:true})){
         const p=path.join(dir,e.name);
@@ -17,7 +20,7 @@ function images(file){
     return (json.images||[]).map(i=>i.mimeType||path.extname(i.uri||'').slice(1));
 }
 test('Картинки моделей сжаты в KTX2 (меньше памяти видеокарты на планшете)',()=>{
-    const loose=glbs(walk).filter(f=>!people.test(f)).filter(f=>images(f).some(m=>m!=='image/ktx2'));
+    const loose=glbs(walk).filter(f=>!people.test(f)&&!furniture.test(f)).filter(f=>images(f).some(m=>m!=='image/ktx2'));
     assert.deepStrictEqual(loose,[],'Сожми: tools/ktx2-compress.sh '+loose.map(f=>'walk/'+f).join(' '));
 });
 test('Загрузчик моделей сам подключает KTX2 и не падает без него (тесты в node)',async()=>{

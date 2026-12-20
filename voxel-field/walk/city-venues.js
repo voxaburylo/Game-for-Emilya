@@ -116,7 +116,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
     const interiors=createCityInteriors(THREE,{details,tex,merger,shared});
     function load(name){
         if(!cache.has(name))cache.set(name,new Promise(resolve=>{
-            gltf.load('furniture/'+name+'/'+name+'.gltf',({scene})=>{
+            gltf.load('furniture/'+name+'/'+name+'.glb',({scene})=>{
                 scene.updateMatrixWorld(true);
                 batchCityFurniture(THREE,scene);
                 scene.traverse(m=>{

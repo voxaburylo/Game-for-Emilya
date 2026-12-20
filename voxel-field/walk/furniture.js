@@ -381,6 +381,27 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             win_dark_cross:()=>windowClassic(paint(0x2f3133,.4),{rows:1,cols:2}),
         }[id]();
     }
+    // Готовая модель из файла (furniture/<id>/<id>.glb, один файл с картинками внутри,
+    // кэш на день) или null, если вещь собирается кодом (двери, окна, шторы, лестницы…).
+    function modelUrl(id){
+        if(furnitureOpenings[id]||curtainColors[id]||stepMaterials[id]||parkingIds.includes(id)||stairIds.includes(id)||
+            railingIds.includes(id)||globalThis.furnitureBuilds?.[id])return null;
+        return 'furniture/'+id+'/'+id+'.glb';
+    }
+    // Меню мебели заранее скачивает файлы вещей, которые видны на кнопках, по одному и
+    // в фоне. Только байты в кэш браузера — в видеокарту ничего не идёт, память не растёт.
+    // Когда ребёнок нажмёт кнопку, 3D-предмет в окне появится почти сразу.
+    const fetched=new Set(),fetchQueue=[];let fetching=false;
+    function prefetch(ids){
+        fetchQueue.length=0;
+        for(const id of ids){const url=modelUrl(id);if(url&&!fetched.has(url)&&!models.has(id))fetchQueue.push(url);}
+        if(!fetching)nextFetch();
+    }
+    function nextFetch(){
+        const url=fetchQueue.shift();if(!url){fetching=false;return;}
+        fetching=true;fetched.add(url);
+        fetch(url,{priority:'low'}).then(r=>r.arrayBuffer()).catch(()=>{}).then(()=>setTimeout(nextFetch,30));
+    }
     // Every model is wrapped so its footprint is centred on the origin and it stands on y=0.
     function load(id){
         if(models.has(id))return models.get(id);
@@ -396,7 +417,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
             else if(stairIds.includes(id))obj=buildStair(id);
             else if(railingIds.includes(id))obj=buildRailing(id);
             else if(globalThis.furnitureBuilds?.[id])obj=await furnitureBuilds[id](THREE,{wood,paint,metal,glass,loader,tex:wood}); // furniture-extra.js
-            else obj=(await loader.loadAsync('furniture/'+id+'/'+id+'.gltf')).scene;
+            else obj=(await loader.loadAsync(modelUrl(id))).scene;
             const wrap=new THREE.Group();wrap.add(obj);
             // The stair's origin is the foot of the flight. Recentring on
             // the rails/stringers would lift the treads above their supports.
@@ -1078,7 +1099,7 @@ body:has(#furn-bar:not([hidden]):not(.at-item)) #hint{bottom:calc(max(12px,env(s
     };
     // Новое меню стройки (build-menu.js) рисует свою полку и зовёт мебель через это.
     globalThis.furnitureShop={get catalog(){return catalog;},priceOf,typeOf,roomsOf,inSection,types:furnitureTypes,
-        open:openShelf,preview:instance,
+        open:openShelf,preview:instance,prefetch,warm(id){load(id).catch(()=>{});},
         pick(id){shopping=true;hideShelf();begin(id);},
         close(){if(!shelf.hidden||shopping){shopping=false;hideShelf();finish();}},
         get shopping(){return shopping&&!shelf.hidden;}};
