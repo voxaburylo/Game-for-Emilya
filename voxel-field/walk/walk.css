@@ -17,6 +17,8 @@
 #plot-size{position:fixed;z-index:3;pointer-events:none;border-radius:10px;padding:4px 9px;font-size:14px;font-variant-numeric:tabular-nums;background:#fafdf9ed;color:#254838;box-shadow:0 2px 7px #1027194d}
 /* B3: подсказка над рамкой значками (plot-badge.js) */
 #plot-size{display:flex;align-items:center;gap:7px;padding:5px 8px;font-weight:800;font-size:15px;line-height:1;border:2px solid #ffffff00;white-space:nowrap}
+/* G2: display:flex сильнее атрибута hidden — без этого плашка размера и цены висела после стройки и в обычной игре. */
+#plot-size[hidden]{display:none}
 #plot-size.is-bad{border-color:#d93a2b;background:#fff1efef;color:#b3261e}
 #plot-size.is-short{border-color:#e08a1e}
 #plot-size b{font-weight:800}

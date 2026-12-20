@@ -154,7 +154,7 @@ body.build-in-shelf #landscape-menu{bottom:0!important;left:0!important;right:0!
 #landscape-menu .shelf-actions b{font:16px/1 system-ui!important}
 @media (max-width:900px){#landscape-menu .shelf-tabs .shelf-actions .build-actions button{font-size:0!important;gap:0!important;padding:3px 11px!important}}
 #build-bar:not([hidden]){width:auto!important;padding:4px!important;border-radius:999px!important;display:flex;align-items:center;gap:6px}
-#build-bar #build-active{margin:0 6px 0 10px!important;font-size:12px!important;white-space:nowrap;max-width:34vw;overflow:hidden;text-overflow:ellipsis}
+#build-bar #build-active{margin:0 6px 0 10px!important;font-size:12px!important;white-space:nowrap;width:min(170px,34vw);max-width:34vw;overflow:hidden;text-overflow:ellipsis}
 #build-bar .build-actions{display:flex!important;gap:4px}
 #build-bar .build-actions button{display:flex!important;align-items:center;gap:4px;min-height:36px!important;padding:3px 10px!important;border-radius:999px!important;font-size:12px!important;white-space:nowrap}
 #build-bar .build-actions b{font:16px/1 system-ui!important}
