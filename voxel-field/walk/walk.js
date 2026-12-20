@@ -1251,9 +1251,10 @@ ${paint.bedShader}
             depth:(x,z)=>riverLevel-floor(x,z),
             water:(x,z)=>waves.height(x,z,elapsed),
             sound:crocodileSound(),
-            onBite:({x,z})=>{
-                const p=resident.position;let dx=p.x-x,dz=p.z-z;const l=Math.hypot(dx,dz)||1;
-                crocKnock.x=dx/l*4;crocKnock.z=dz/l*4;crocKnock.t=.35;
+            onSurge:({x,z})=>waves.disturb(x,z,elapsed,.17),
+            onBite:({x,z,dir})=>{
+                // Импульс по ходу броска, даже если нос прошёл чуть дальше героя.
+                crocKnock.x=Math.cos(dir)*4;crocKnock.z=Math.sin(dir)*4;crocKnock.t=.35;
                 waves.disturb(x,z,elapsed,.3);
                 flash();
                 globalThis.Wellbeing?.sick('bite',true);
@@ -3018,7 +3019,8 @@ ${bedLight('terrainPoint.y')}
         wildlife.update(dt,p);care.update(dt,p);wildFeeder?.update(dt);
         animalView.setFromProjectionMatrix(animalViewMatrix.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
         animalFrame++;
-        crocodile?.update(dt,p,swimming>0?Math.max(depthHere,.5):depthHere);
+        // На технике и над водой герой недоступен, даже если дно под ним глубокое.
+        crocodile?.update(dt,p,tractor.driving||autos.active||ride.riding||p.y>riverLevel?0:depthHere);
         if(crocKnock.t>0){
             const k=Math.min(dt,crocKnock.t);crocKnock.t-=k;
             const nx=p.x+crocKnock.x*k,nz=p.z+crocKnock.z*k;
