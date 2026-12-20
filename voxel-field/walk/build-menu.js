@@ -57,18 +57,23 @@
         for(const it of list){const t=shop?.typeOf?.(it)||'';if(!groups.has(t))groups.set(t,[]);groups.get(t).push(it);}
         const rank=t=>{const i=types.findIndex(x=>x.k===t);return i<0?99:i;};
         const title=t=>types.find(x=>x.k===t)?.name||t;
-        return [...groups].sort((a,b)=>rank(a[0])-rank(b[0])).flatMap(([t,l])=>group(title(t),furnItems(l)));
+        // C2: в группе сначала то, на что хватает монет, потом от дешёвых к дорогим (menu-order.js);
+        // у группы картинка-значок — снимок первой вещи. Пустые группы не показываются.
+        return [...groups].sort((a,b)=>rank(a[0])-rank(b[0])).flatMap(([t,l])=>picGroup(title(t),sorted(l)));
     };
+    const coinsNow=()=>globalThis.walkEarth?.family?.coins;
+    const sorted=list=>typeof menuOrder==='function'?menuOrder(list,it=>globalThis.furnitureShop?.priceOf?.(it.id),coinsNow()):list;
+    const picGroup=(name,list)=>{const l=furnItems(list);return l.length?[{group:name,img:l[0].img},...l]:[];};
     const FURN=[
         {k:'living',name:'Гостиная',img:I+'interiors/living.webp',items:()=>byType(inRoom('Гостиная')())},
         {k:'bedroom',name:'Спальня',img:I+'interiors/bedroom.webp',items:()=>byType(inRoom('Спальня')())},
         {k:'kitchen',name:'Кухня',img:I+'interiors/kitchen.webp',items:()=>byType(inRoom('Кухня')())},
         {k:'bath',name:'Ванная',img:I+'interiors/bath.webp',fallback:T+'bath_toilet.jpg',items:()=>byType(inRoom('Ванная')())},
         {k:'hall',name:'Прихожая',img:I+'interiors/hall.webp',fallback:T+'hall_coat_stand.jpg',items:()=>byType(inRoom('Прихожая')())},
-        {k:'light',name:'Свет',img:I+'furniture/Chandelier_01.webp',items:()=>furnItems(inRoom('Свет')())},
-        {k:'decor',name:'Декор',img:I+'furniture/fancy_picture_frame_01.webp',items:()=>[...group('Картины, часы',furnItems(inRoom('Декор')())),...group('Шторы',furnItems(furn('Шторы')()))]},
+        {k:'light',name:'Свет',img:I+'furniture/Chandelier_01.webp',items:()=>furnItems(sorted(inRoom('Свет')()))},
+        {k:'decor',name:'Декор',img:I+'furniture/fancy_picture_frame_01.webp',items:()=>[...picGroup('Картины, часы',sorted(inRoom('Декор')())),...picGroup('Шторы',sorted(furn('Шторы')()))]},
         {k:'garage',name:'Гараж',img:I+'interiors/garage.webp',items:()=>byType(inRoom('Гараж')())},
-        {k:'pets',name:'Питомцы',img:I+'furniture/pet_bed.webp',items:()=>[...group('Кошка, собака',furnItems(inRoom('Домашние звери')())),...group('Лес',furnItems(inRoom('Лесные звери')()))]},
+        {k:'pets',name:'Питомцы',img:I+'furniture/pet_bed.webp',items:()=>[...picGroup('Кошка, собака',sorted(inRoom('Домашние звери')())),...picGroup('Лес',sorted(inRoom('Лесные звери')()))]},
     ];
     const TABS={build:BUILD,furn:FURN};
 
@@ -456,7 +461,7 @@ body.bm-open #hint{display:none!important}
 #bm[data-tab=furn] .bm-card .bm-pic{width:100%;height:calc(100% - 50px)}
 #bm[data-tab=furn] .bm-card img{object-fit:contain;background:#f7f4ee}
 #bm[data-tab=furn] .bm-card small{margin-top:auto;font-size:13px}
-#bm[data-tab=furn] .bm-group{display:none}
+#bm[data-tab=furn] .bm-group:not(.bm-group-pic){display:none}
 #bm[data-tab=furn] .bm-cats button{min-width:76px}
 #bm[data-tab=furn] .bm-cats button span{font-size:12px;opacity:1}
 #bm.bm-all .bm-grid{background:var(--bm-green);color:white}
