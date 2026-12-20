@@ -32,8 +32,8 @@
         {k:'room',name:'Комната',img:I+'rooms/room.webp',icon:'room',items:()=>pageItems('rooms')},
         {k:'foundation',name:'Фундамент',img:I+'foundations/stone.webp',items:()=>pageItems('foundations')},
         {k:'walls',name:'Стены',img:I+'walls/brick.webp',items:()=>pageItems('walls')},
-        {k:'doors',name:'Двери',img:T+'door_oak_panel.jpg',items:()=>furnItems(furn('Двери')())},
-        {k:'windows',name:'Окна',img:T+'win_shutters_green.jpg',items:()=>furnItems(furn('Окна')())},
+        {k:'doors',name:'Двери',img:I+'furniture/door_oak_panel.webp',items:()=>furnItems(furn('Двери')())},
+        {k:'windows',name:'Окна',img:I+'furniture/win_shutters_green.webp',items:()=>furnItems(furn('Окна')())},
         {k:'floor',name:'Пол',img:I+'floors/floor-herringbone_parquet.webp',items:()=>[
             ...swatchGroup('Ламинат',pageItems('laminate')),...swatchGroup('Паркет',pageItems('fl-wood')),...swatchGroup('Мрамор',pageItems('marble')),
             ...swatchGroup('Ковёр',pageItems('fl-soft')),...group('Краска',decorFloorPaint())]},
@@ -43,7 +43,7 @@
         {k:'tiles',name:'Кафель',img:I+'wallpaper/interior_tiles.webp',items:()=>[
             ...swatchGroup('На стены',pageItems('wp-solid').filter(i=>wallTiles.includes(i.btn?.dataset.decorWall))),
             ...swatchGroup('На пол',pageItems('fl-tile'))]},
-        {k:'stairs',name:'Лестницы',img:T+'stair_wood.jpg',items:()=>[...group('Ступени',furnItems(furn('Лестницы')())),...group('Перила',furnItems(furn('Перила')()))]},
+        {k:'stairs',name:'Лестницы',img:I+'furniture/stair_wood.webp',items:()=>[...group('Ступени',furnItems(furn('Лестницы')())),...group('Перила',furnItems(furn('Перила')()))]},
         {k:'yard',name:'Участок',img:I+'sitework/yard.webp',items:()=>[...pageItems('sitework'),...furnItems(furn('Парковка')())]},
         {k:'garage',name:'Гараж',img:I+'rooms/garage.webp',items:()=>[...pageItems('rooms').filter(i=>i.btn?.dataset.tool==='garage'),
             ...group('Ворота',globalThis.carGarage?.gateItems?.()||[])]},
@@ -60,15 +60,15 @@
         return [...groups].sort((a,b)=>rank(a[0])-rank(b[0])).flatMap(([t,l])=>group(title(t),furnItems(l)));
     };
     const FURN=[
-        {k:'living',name:'Гостиная',img:T+'Sofa_01.jpg',items:()=>byType(inRoom('Гостиная')())},
-        {k:'bedroom',name:'Спальня',img:T+'GothicBed_01.jpg',items:()=>byType(inRoom('Спальня')())},
-        {k:'kitchen',name:'Кухня',img:T+'electric_stove.jpg',items:()=>byType(inRoom('Кухня')())},
-        {k:'bath',name:'Ванная',img:T+'bath_toilet.jpg',fallback:T+'shower_cabin.jpg',items:()=>byType(inRoom('Ванная')())},
-        {k:'hall',name:'Прихожая',img:T+'hall_coat_stand.jpg',fallback:T+'ornate_mirror_01.jpg',items:()=>byType(inRoom('Прихожая')())},
-        {k:'light',name:'Свет',img:T+'Chandelier_01.jpg',items:()=>furnItems(inRoom('Свет')())},
-        {k:'decor',name:'Декор',img:T+'fancy_picture_frame_01.jpg',items:()=>[...group('Картины, часы',furnItems(inRoom('Декор')())),...group('Шторы',furnItems(furn('Шторы')()))]},
-        {k:'garage',name:'Гараж',img:T+'tool_cart.jpg',items:()=>byType(inRoom('Гараж')())},
-        {k:'pets',name:'Питомцы',img:T+'pet_bed.jpg',items:()=>[...group('Кошка, собака',furnItems(inRoom('Домашние звери')())),...group('Лес',furnItems(inRoom('Лесные звери')()))]},
+        {k:'living',name:'Гостиная',img:I+'interiors/living.webp',items:()=>byType(inRoom('Гостиная')())},
+        {k:'bedroom',name:'Спальня',img:I+'interiors/bedroom.webp',items:()=>byType(inRoom('Спальня')())},
+        {k:'kitchen',name:'Кухня',img:I+'interiors/kitchen.webp',items:()=>byType(inRoom('Кухня')())},
+        {k:'bath',name:'Ванная',img:I+'interiors/bath.webp',fallback:T+'bath_toilet.jpg',items:()=>byType(inRoom('Ванная')())},
+        {k:'hall',name:'Прихожая',img:I+'interiors/hall.webp',fallback:T+'hall_coat_stand.jpg',items:()=>byType(inRoom('Прихожая')())},
+        {k:'light',name:'Свет',img:I+'furniture/Chandelier_01.webp',items:()=>furnItems(inRoom('Свет')())},
+        {k:'decor',name:'Декор',img:I+'furniture/fancy_picture_frame_01.webp',items:()=>[...group('Картины, часы',furnItems(inRoom('Декор')())),...group('Шторы',furnItems(furn('Шторы')()))]},
+        {k:'garage',name:'Гараж',img:I+'interiors/garage.webp',items:()=>byType(inRoom('Гараж')())},
+        {k:'pets',name:'Питомцы',img:I+'furniture/pet_bed.webp',items:()=>[...group('Кошка, собака',furnItems(inRoom('Домашние звери')())),...group('Лес',furnItems(inRoom('Лесные звери')()))]},
     ];
     const TABS={build:BUILD,furn:FURN};
 
@@ -90,7 +90,8 @@
     function decorFloorPaint(){const b=page('floors')?.querySelector('[data-decor-floor]');return b?[fromButton(b)]:[];}
     function furnItems(list){
         const shop=globalThis.furnitureShop;
-        return list.map(it=>({id:'f:'+it.id,label:it.name,price:'₵ '+(shop?.priceOf(it.id)??''),img:it.thumb||T+it.id+'.jpg',furn:it.id,run(){shop?.pick(it.id);}}));
+        // снимок той же модели из фотостудии (цвет как в доме); нет снимка — старая картинка
+        return list.map(it=>({id:'f:'+it.id,label:it.name,price:'₵ '+(shop?.priceOf(it.id)??''),img:icons.furniture?.[it.id]?.file||it.thumb||T+it.id+'.jpg',furn:it.id,run(){shop?.pick(it.id);}}));
     }
     const group=(name,items)=>items.length?[{group:name},...items]:[];
     // Снос: те же кнопки, что были в нижней полоске, только большими карточками с картинкой
