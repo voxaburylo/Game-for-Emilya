@@ -1024,7 +1024,7 @@ async function play() {
     const skyLight=createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile});
     const contactShade=createContactShade(THREE,scene,renderer,{earth,sun,mobile});
     // День, ночь, дождь и снег (weather.js). Свет берёт за основу то, что настроили выше.
-    const weather=typeof WorldWeather!=='undefined'?WorldWeather.create(THREE,{scene,renderer,camera,sun,probe:skyLight.probe,mobile,ground,
+    const weather=typeof WorldWeather!=='undefined'?WorldWeather.create(THREE,{scene,renderer,camera,sun,probe:skyLight.probe,mobile,ground,grain,
         lamps:()=>typeof cityPlan==='undefined'||!cityPlan.layout?[]:cityPlan.layout.items.filter(o=>o.t==='lamp')}):null;
     globalThis.walkWeather=weather;   // для проверки
     const bedPixels=new Uint8Array(width*depth*4);
@@ -1732,6 +1732,7 @@ ${bedLight('terrainPoint.y')}
     const person=await spawn('resident');
     globalThis.ModelView?.attach(renderer,person);
     const resident=person.body;
+    let snowUp=0;
     const poseShade=mobile?mobilePoseShade(THREE,person,sun):null;
     // remember what the resident is doing so other players can see the same motion
     let selfAnim='idle',selfRate=24;
@@ -3210,7 +3211,7 @@ ${bedLight('terrainPoint.y')}
         if(rewardPoint.z<1)globalThis.Mood?.place((1+rewardPoint.x)*hostSize.w/2,(1-rewardPoint.y)*hostSize.h/2);else globalThis.Mood?.place(NaN,NaN);
         globalThis.Hygiene?.update(dt,elapsed,p);
         updateBuiltGrid();
-        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Пока рыбалка загружается, мир остаётся в кадре с прежней чёткостью.
         const coverState=worldOverlay();
         const worldPaused=coverState==='covered';
@@ -3221,10 +3222,17 @@ ${bedLight('terrainPoint.y')}
         perf?.part(7);
         if(!worldPaused){
             try{
+                // Земля под снегом поднята в шейдере, поэтому на время кадра поднимаем и жителя,
+                // иначе ступни тонут в снегу. Ноги чуть проваливаются (×.75), как в рыхлом снегу.
+                snowUp=0;
+                if(weather&&!driving&&!autos.active&&!ride.riding&&!city.venue&&!currentLevel?.home?.size&&
+                    Math.abs(resident.position.y-ground(resident.position.x,resident.position.z))<.08)
+                    snowUp=.75*weather.snowLift(resident.position.x,resident.position.z);
+                resident.position.y+=snowUp;
                 landscape.begin(camera);
                 hd.set(graphics.mode);
                 if(hd.active)hd.render();else renderer.render(scene,camera);
-            }finally{landscape.end();}
+            }finally{landscape.end();resident.position.y-=snowUp;snowUp=0;}
         }
         perf?.part(8);
         globalThis.walkBlackbox?.where(camera.position.x,camera.position.z,(weather?.raining?1:0)|(weather?.snowing?2:0)|(weather?.night?4:0)|(hd.active?8:0)|(city.venue?16:0));
