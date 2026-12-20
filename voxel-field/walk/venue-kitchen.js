@@ -38,14 +38,14 @@ const VenueKitchen=(()=>{
     function foodModels(THREE){
         doc??=new Promise(resolve=>{
             if(!THREE.GLTFLoader)return resolve({});
-            new THREE.GLTFLoader().load('models/bakery-food.glb',({scene})=>{
+            new THREE.GLTFLoader().loadAsync('models/bakery-food.glb').then(({scene})=>{
                 const map={};
                 for(const node of scene.children){
                     node.traverse(m=>{if(m.isMesh){m.castShadow=true;m.receiveShadow=true;}});
                     map[node.name]=node;
                 }
                 resolve(map);
-            },undefined,e=>{console.warn('Еда пекарни не загрузилась',e);resolve({});});
+            }).catch(e=>{console.warn('Еда пекарни не загрузилась',e);resolve({});});
         });
         return doc;
     }
@@ -63,7 +63,8 @@ const VenueKitchen=(()=>{
     function paint(THREE,key,draw,size=256){
         if(!canvases.has(key)){
             const c=document.createElement('canvas');c.width=c.height=size;
-            draw(c.getContext('2d'),size);
+            const g=c.getContext?.('2d');if(!g)return null;   // без холста (проверки в Node) — без картинки
+            draw(g,size);
             const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;
             canvases.set(key,t);
         }
@@ -125,10 +126,13 @@ const VenueKitchen=(()=>{
         }
         const copy=M[src].clone(true);
         if(!baked)copy.traverse(m=>{if(m.isMesh)m.material=dough(THREE);});
+        // Одна модель булочки — три разных изделия: подрумянить корку под каждое.
+        const crust={bread:0xc98a4a,bun:0xf2c486,pirozhok:0xe0a052}[id];
+        if(baked&&crust)copy.traverse(m=>{if(m.isMesh)m.material=mat(THREE,'crust-'+id,()=>{const c=m.material.clone();c.color.setHex(crust);return c;});});
         const size={bread:.27,bun:.11,pirozhok:.13,croissant:.15,berry_cake:.24,carrot_cake:.22,board:.42}[id];
         const g=fit(THREE,copy,size);
-        if(id==='bread'){copy.parent.scale.set(1,1.05,.55);}      // булочка → батон
-        if(id==='pirozhok'){copy.parent.scale.set(1,.8,.62);}
+        if(id==='bread'){copy.parent.scale.set(1,.95,.42);}       // булочка → батон
+        if(id==='pirozhok'){copy.parent.scale.set(1,.62,.5);}
         g.userData.food=id;
         return g;
     }
@@ -161,11 +165,11 @@ const VenueKitchen=(()=>{
     // новых ламп: добавленный свет пересобрал бы все материалы города и дёрнул кадр).
     function oven(THREE){
         const g=new THREE.Group();
-        const brick=mat(THREE,'brick',()=>new THREE.MeshStandardMaterial({map:texture(THREE,'decor/large_red_bricks.jpg',1),roughness:.92}));
-        const dome=mat(THREE,'brickDome',()=>new THREE.MeshStandardMaterial({map:texture(THREE,'decor/large_red_bricks.jpg',2),roughness:.92}));
-        const stone=mat(THREE,'hearth',()=>new THREE.MeshStandardMaterial({map:texture(THREE,'decor/sandstone_blocks_08.jpg',1),roughness:.85}));
-        const soot=mat(THREE,'soot',()=>new THREE.MeshStandardMaterial({color:0x1c1512,roughness:1}));
-        const fire=new THREE.MeshStandardMaterial({color:0x2a0d04,emissive:0xff6a1c,emissiveIntensity:.6,roughness:1});
+        const brick=mat(THREE,'brick',()=>new THREE.MeshLambertMaterial({map:texture(THREE,'decor/large_red_bricks.jpg',1)}));
+        const dome=mat(THREE,'brickDome',()=>new THREE.MeshLambertMaterial({map:texture(THREE,'decor/large_red_bricks.jpg',2)}));
+        const stone=mat(THREE,'hearth',()=>new THREE.MeshLambertMaterial({map:texture(THREE,'decor/sandstone_blocks_08.jpg',1)}));
+        const soot=mat(THREE,'soot',()=>new THREE.MeshLambertMaterial({color:0x1c1512}));
+        const fire=new THREE.MeshLambertMaterial({color:0x2a0d04,emissive:0xff6a1c,emissiveIntensity:.6});
         const base=new THREE.Mesh(new THREE.BoxGeometry(1,.78,.95),brick);base.position.y=.39;
         const slab=new THREE.Mesh(new THREE.BoxGeometry(1.06,.08,1.01),stone);slab.position.y=.82;
         const cap=new THREE.Mesh(new THREE.SphereGeometry(.47,24,12,0,tau,0,Math.PI/2),dome);
@@ -180,7 +184,7 @@ const VenueKitchen=(()=>{
         const ash=new THREE.Mesh(new THREE.BoxGeometry(.42,.2,.02),soot);ash.position.set(0,.3,.48);
         g.add(base,slab,cap,mouth,frame,flue,ledge,ash);
         // Поленница сбоку.
-        const wood=mat(THREE,'logs',()=>new THREE.MeshStandardMaterial({color:0x7a5130,roughness:.95}));
+        const wood=mat(THREE,'logs',()=>new THREE.MeshLambertMaterial({color:0x7a5130}));
         for(let i=0;i<5;i++){
             const log=new THREE.Mesh(new THREE.CylinderGeometry(.045,.045,.36,8),wood);
             log.rotation.x=Math.PI/2;log.position.set(-.5+.02,.05+(i>2?.085:0),.62-.0+((i%3)-1)*.095);
@@ -193,9 +197,9 @@ const VenueKitchen=(()=>{
     }
     function worktable(THREE){
         const g=new THREE.Group();
-        const top=mat(THREE,'tabletop',()=>new THREE.MeshStandardMaterial({map:texture(THREE,'decor/oak_wood_planks.jpg',1),roughness:.8}));
-        const leg=mat(THREE,'tableleg',()=>new THREE.MeshStandardMaterial({color:0x6a4429,roughness:.85}));
-        const flour=mat(THREE,'flour',()=>new THREE.MeshStandardMaterial({color:0xf7f3ea,roughness:1,transparent:true,opacity:.85}));
+        const top=mat(THREE,'tabletop',()=>new THREE.MeshLambertMaterial({map:texture(THREE,'decor/oak_wood_planks.jpg',1)}));
+        const leg=mat(THREE,'tableleg',()=>new THREE.MeshLambertMaterial({color:0x6a4429}));
+        const flour=mat(THREE,'flour',()=>new THREE.MeshLambertMaterial({color:0xf7f3ea,transparent:true,opacity:.85}));
         const board=new THREE.Mesh(new THREE.BoxGeometry(1.1,.06,.6),top);board.position.y=.87;g.add(board);
         for(const x of [-.5,.5])for(const z of [-.24,.24]){
             const l=new THREE.Mesh(new THREE.BoxGeometry(.06,.84,.06),leg);l.position.set(x,.42,z);g.add(l);
@@ -204,14 +208,14 @@ const VenueKitchen=(()=>{
         const dust=new THREE.Mesh(new THREE.CircleGeometry(.2,20),flour);dust.rotation.x=-Math.PI/2;dust.position.set(.1,.902,.05);dust.scale.set(1.4,1,1);g.add(dust);
         // Скалка и мешок муки.
         const pin=new THREE.Mesh(new THREE.CylinderGeometry(.025,.025,.42,10),leg);pin.rotation.z=Math.PI/2;pin.position.set(-.3,.925,-.16);g.add(pin);
-        const sack=new THREE.Mesh(new THREE.SphereGeometry(.17,12,8),mat(THREE,'sack',()=>new THREE.MeshStandardMaterial({color:0xd9c9a3,roughness:1})));
+        const sack=new THREE.Mesh(new THREE.SphereGeometry(.17,12,8),mat(THREE,'sack',()=>new THREE.MeshLambertMaterial({color:0xd9c9a3})));
         sack.scale.set(1,1.3,.9);sack.position.set(-.25,.42,0);g.add(sack);
         g.traverse(m=>{if(m.isMesh){m.castShadow=true;m.receiveShadow=true;}});
         return g;
     }
     function peel(THREE){
         const g=new THREE.Group();
-        const wood=mat(THREE,'peel',()=>new THREE.MeshStandardMaterial({color:0xb88a57,roughness:.8}));
+        const wood=mat(THREE,'peel',()=>new THREE.MeshLambertMaterial({color:0xb88a57}));
         const blade=new THREE.Mesh(new THREE.BoxGeometry(.34,.012,.34),wood);blade.position.z=.5;
         const stick=new THREE.Mesh(new THREE.CylinderGeometry(.016,.016,.62,8),wood);stick.rotation.x=Math.PI/2;stick.position.z=.03;
         g.add(blade,stick);
@@ -220,7 +224,7 @@ const VenueKitchen=(()=>{
     }
     // Белый колпак и фартук работника.
     function uniform(THREE,actor,cap=true){
-        const white=mat(THREE,'chef',()=>new THREE.MeshStandardMaterial({color:0xf6f4ef,roughness:.9}));
+        const white=mat(THREE,'chef',()=>new THREE.MeshLambertMaterial({color:0xf6f4ef}));
         const {joints}=actor;
         if(cap&&joints.head){
             const hat=new THREE.Group();
@@ -303,6 +307,8 @@ const VenueKitchen=(()=>{
             }catch(e){if(!w.gone)console.warn('Работник пекарни не загрузился',e);}
         })();
         w.go=(points,then)=>{w.path=points.map(p=>({...p}));w.then=then;};
+        // Таймеры в игровом времени (пауза игры — пауза работника).
+        w.timers=[];w.after=(sec,fn)=>{w.timers.push({t:sec,fn});};
         w.face=(x,z)=>{w.yaw=Math.atan2(w.x-x,w.z-z);};
         w.hold=(obj,hand='r')=>{
             w.drop();if(!obj||!w.actor)return;
@@ -315,6 +321,7 @@ const VenueKitchen=(()=>{
         w.drop=()=>{const o=w.held;w.held=null;o?.removeFromParent();return o;};
         w.update=(dt,eye)=>{
             if(!w.actor)return;
+            for(const t of w.timers.slice()){if((t.t-=dt)<=0){w.timers.splice(w.timers.indexOf(t),1);if(!w.gone)t.fn();}}
             const {body}=w.actor;
             let anim=w.anim;
             if(w.path.length){
@@ -417,22 +424,23 @@ const VenueKitchen=(()=>{
     // ---------- пекарня ----------
     function bakery(THREE,{inside,plan,item:o,shared}){
         const X=o.w/2,Z=o.d/2,counter=plan.props[0],cz=counter.z,cw=counter.w;
-        const mobile=matchMedia?.('(pointer:coarse)').matches;
+        const mobile=globalThis.matchMedia?.('(pointer:coarse)').matches;
         const lane=cz-.36-Math.max(.28,(cz-.36-(-Z+.86))/2);   // проход за прилавком
-        const tableAt={x:-X+.8,z:-Z+.56},ovenAt={x:X-.75,z:-Z+.72};
-        const knead={x:tableAt.x,z:tableAt.z+.62},mouth={x:ovenAt.x,z:ovenAt.z+.95};
+        // Печь у правой стены в зале (устье смотрит к прилавку), стол для теста — в левом углу за прилавком.
+        const tableAt={x:-X+.8,z:-Z+.56},ovenAt={x:X-.735,z:-.45};
+        const knead={x:tableAt.x,z:tableAt.z+.62},mouth={x:ovenAt.x-.82,z:ovenAt.z};
         const tray={x:-cw/2+.32,z:cz};                         // свежая выпечка на краю прилавка
         const all=[],people=[];
         let disposed=false,ovenItem=null,ovenTime=0,heat=.15,phase=null,helper=null,next='bread',order=0,stage='start';
         const fresh=[];
         const kitchen=new THREE.Group();inside.add(kitchen);
-        const stove=oven(THREE);stove.position.set(ovenAt.x,0,ovenAt.z);kitchen.add(stove);
+        const stove=oven(THREE);stove.position.set(ovenAt.x,0,ovenAt.z);stove.rotation.y=-Math.PI/2;kitchen.add(stove);
         const desk=worktable(THREE);desk.position.set(tableAt.x,0,tableAt.z);kitchen.add(desk);
         const plank=new THREE.Mesh(new THREE.BoxGeometry(.6,.02,.32),mat(THREE,'tabletop',()=>null));
         plank.position.set(tray.x,1.01,tray.z);plank.castShadow=true;kitchen.add(plank);
         const tool=peel(THREE);
         const lying=new THREE.Group();lying.add(tool);tool.position.set(0,0,0);
-        lying.position.set(ovenAt.x+.28,.88,ovenAt.z+.2);lying.rotation.y=Math.PI*.6;kitchen.add(lying);
+        lying.position.set(ovenAt.x+.05,.87,ovenAt.z+.38);lying.rotation.y=-Math.PI*.42;kitchen.add(lying);
         // Тесто на столе: растёт, пока месят.
         let onTable=null;
         async function make(id,baked){const f=await food(THREE,id,baked);if(disposed)return null;return f;}
@@ -449,7 +457,15 @@ const VenueKitchen=(()=>{
         // Пекарь: месит → несёт в печь → ждёт → достаёт → кладёт на прилавок.
         const baker=worker(THREE,{inside,shared,model:'mark',height:1.78,at:knead,yaw:Math.atan2(0,1),cap:true,onReady:()=>loop()});
         baker.tap=true;baker.watch=true;people.push(baker);
-        const route=(a,b)=>[{x:a.x,z:lane},{x:b.x,z:lane},b];
+        // Проход за прилавком только между краями прилавка: у печи и стола — прямо к месту.
+        const edge=x=>Math.max(-cw/2,Math.min(cw/2,x)),gapX=(cw/2+X-.24)/2,hall=-1.15;
+        // Из зала за прилавок и обратно — через проход у правого края прилавка.
+        function route(a,b){
+            const p=[],fa=a.z>-1.25,fb=b.z>-1.25;
+            if(fa)p.push({x:a.x,z:hall},{x:gapX,z:hall},{x:gapX,z:lane});else p.push({x:edge(a.x),z:lane});
+            if(fb)p.push({x:gapX,z:lane},{x:gapX,z:hall},{x:b.x,z:hall},b);else p.push({x:edge(b.x),z:lane},b);
+            return p;
+        }
         const aside={x:knead.x+.8,z:lane};
         const wait=(s,then)=>{phase={t:s,then};};
         async function loop(){
@@ -476,7 +492,7 @@ const VenueKitchen=(()=>{
                 baker.go(route(baker,mouth),()=>{
                     baker.face(ovenAt.x,ovenAt.z);baker.anim='pick';
                     wait(1.1,()=>{
-                        if(f){ovenItem=f;kitchen.add(f);f.position.set(ovenAt.x,.87,ovenAt.z+.12);}
+                        if(f){ovenItem=f;kitchen.add(f);f.position.set(ovenAt.x-.12,.87,ovenAt.z);}
                         ovenTime=7;baker.anim='idle';baker.watch=true;
                         wait(7.2,()=>takeOut(id));
                     });
@@ -512,17 +528,15 @@ const VenueKitchen=(()=>{
                     w.speed=.9;
                     w.go([{x:front.x,z:1},front],()=>{
                         w.face(front.x,cz);w.anim='idle';
-                        setTimeout(()=>{
-                            if(w.gone)return;
+                        w.after(1.8,()=>{
                             w.anim='pick';
-                            setTimeout(()=>{
-                                if(w.gone)return;
+                            w.after(.9,()=>{
                                 const f=fresh.shift();
                                 if(f){w.hold(f);f.scale.setScalar(.7);}
                                 w.anim='idle';w.actor?.react?.('smile');
                                 w.go([{x:front.x,z:1},{x:0,z:Z+.4}],()=>{w.dispose();people.splice(people.indexOf(w),1);shopper=null;shopperIn=18+Math.random()*20;});
-                            },900);
-                        },1800);
+                            });
+                        });
                     });
                 }});
             shopper.tap=false;people.push(shopper);
@@ -606,7 +620,7 @@ const VenueKitchen=(()=>{
             box.setFromObject(stove);
             if(caster.ray.intersectBox(box,point)){const d=point.distanceTo(caster.ray.origin);if(d<(best?.distance??limit))best={distance:d};}
             if(!best)return;
-            return {distance:best.distance,crew:true,act:open};
+            return {distance:best.distance,crew:open};
         }
         function dispose(){
             disposed=true;closeCard();
@@ -614,13 +628,13 @@ const VenueKitchen=(()=>{
             kitchen.removeFromParent();sign.removeFromParent();
         }
         all.push(stove,desk);
-        return {update,pick,dispose,open,help,get state(){return {fresh:fresh.length,oven:!!ovenItem,helper:!!helper,people:people.length,baker:baker.ready,anim:baker.anim};}};
+        return {update,pick,dispose,open,help,people,get state(){return {fresh:fresh.length,oven:!!ovenItem,helper:!!helper,people:people.length,baker:baker.ready,anim:baker.anim};}};
     }
 
     // ---------- кафе ----------
     function cafe(THREE,{inside,plan,item:o,shared}){
         const X=o.w/2,Z=o.d/2,counter=plan.props[0],cz=counter.z,cw=counter.w;
-        const mobile=matchMedia?.('(pointer:coarse)').matches;
+        const mobile=globalThis.matchMedia?.('(pointer:coarse)').matches;
         const machineX=cw>=3.9?-cw*.25:-cw*.2;
         const behind=cz-.66;
         const tables=plan.props.filter(a=>a.model==='round_wooden_table_01').sort((a,b)=>b.x-a.x);
@@ -666,25 +680,23 @@ const VenueKitchen=(()=>{
             });
         }
         function serve(){
-            if(!waiter?.ready||!guest?.seated||cupOnTable||!cupOnCounter||waiter.path.length)return;
-            const c=cupOnCounter;
+            if(!waiter?.ready||!guest?.seated||cupOnTable||!cupOnCounter||waiter.busy)return;
+            const c=cupOnCounter;waiter.busy=true;
             waiter.go([{x:cw/2+.45,z:behind},{x:cw/2+.45,z:cz+.05}],()=>{
                 waiter.face(machineX,cz);waiter.anim='pick';
-                setTimeout(()=>{
-                    if(disposed)return;
+                waiter.after(.8,()=>{
                     cupOnCounter=null;waiter.hold(c);c.position.y-=.02;waiter.anim='idle';
                     const at={x:table.x-.95,z:table.z+.3};
                     waiter.go([{x:cw/2+.45,z:cz+.75},at],()=>{
                         waiter.face(table.x,table.z);waiter.anim='pick';
-                        setTimeout(()=>{
-                            if(disposed)return;
+                        waiter.after(.8,()=>{
                             waiter.drop();
                             if(guest?.seated){cupOnTable=c;c.position.set(table.x-.12,table.h+.005,table.z+.28);c.rotation.set(0,0,0);c.scale.setScalar(1);group.add(c);guest.anim='sit_drink';}
                             waiter.anim='idle';waiter.actor?.react?.('smile');
-                            waiter.go([{x:cw/2+.45,z:cz+.75},{x:cw/2+.45,z:behind}],()=>{waiter.yaw=Math.PI/2;});
-                        },800);
+                            waiter.go([{x:cw/2+.45,z:cz+.75},{x:cw/2+.45,z:behind}],()=>{waiter.yaw=Math.PI/2;waiter.busy=false;});
+                        });
                     });
-                },800);
+                });
             });
         }
         function help(){
@@ -740,27 +752,28 @@ const VenueKitchen=(()=>{
         }
         function pick(caster,limit){
             const hit=pickBodies(THREE,people,caster,limit);
-            if(hit)return {distance:hit.distance,crew:true,act:open};
+            if(hit)return {distance:hit.distance,crew:open};
         }
         function dispose(){
             disposed=true;closeCard();
             for(const p of people)p.dispose();people.length=0;
             group.removeFromParent();sign.removeFromParent();
         }
-        return {update,pick,dispose,open,help,get state(){return {guest:!!guest?.seated,cup:!!cupOnTable,people:people.length,barista:barista.ready};}};
+        return {update,pick,dispose,open,help,people,get state(){return {guest:!!guest?.seated,cup:!!cupOnTable,people:people.length,barista:barista.ready};}};
     }
 
     // Печь и стол — твёрдые: добавить в план здания (city-venues.js зовёт layout).
     function bakeryLayout(o,{solid}){
         if(o.w<6||o.d<6)return;
         const X=o.w/2,Z=o.d/2;
-        solid(X-.75,-Z+.72,1.06,1.01);
+        solid(X-.735,-.45,.97,1.04);   // печь (повёрнута устьем к прилавку)
         solid(-X+.8,-Z+.56,1.1,.6);
     }
     const crew=globalThis.VenueCrew=globalThis.VenueCrew||{};
-    crew.bakery=Object.assign((THREE,opts)=>opts.item.w>=6&&opts.item.d>=6&&typeof loadForestActor==='function'?bakery(THREE,opts):null,{layout:bakeryLayout});
-    crew.cafe=(THREE,opts)=>opts.item.w>=7.6&&typeof loadForestActor==='function'?cafe(THREE,opts):null;
-    return {food,foodModels,oven,worktable,cup,pizza,bakeryMenu,bakes,helpsLeft,closeCard,
+    const live={};   // для проверки: последняя живая пекарня и кафе
+    crew.bakery=Object.assign((THREE,opts)=>opts.item.w>=6&&opts.item.d>=6&&typeof loadForestActor==='function'?(live.bakery=bakery(THREE,opts)):null,{layout:bakeryLayout});
+    crew.cafe=(THREE,opts)=>opts.item.w>=7.6&&typeof loadForestActor==='function'?(live.cafe=cafe(THREE,opts)):null;
+    return {live,food,foodModels,oven,worktable,cup,pizza,bakeryMenu,bakes,helpsLeft,closeCard,
         // Для фотостудии значков (tools/icon-studio, группа food).
         icons:['bread','bun','pirozhok','croissant','berry_cake','pizza','coffee']};
 })();
