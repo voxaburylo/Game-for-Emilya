@@ -1,0 +1,52 @@
+/* ==========================================================================
+   Одна плитка-кнопка для всех меню (вместе с ui/tile.js). Цвета — из ui/theme.css.
+   Виды: обычная · .is-locked (серая + замок, цена красная) · .is-owned (галочка, без цены)
+   · .is-selected (зелёная рамка).
+   ========================================================================== */
+.ui-tile{--tile-w:98px;--tile-h:136px;--tile-pic:68px;
+    position:relative;flex:0 0 auto;box-sizing:border-box;width:var(--tile-w);height:var(--tile-h);
+    display:flex;flex-direction:column;align-items:center;gap:3px;padding:5px 5px 6px;
+    border:1px solid var(--ui-line,#e2dccb);border-radius:var(--ui-radius,16px);background:#fff;color:var(--ui-ink,#22362b);
+    font:700 12.5px/1.15 var(--ui-font,system-ui,sans-serif);text-align:center;cursor:pointer;
+    box-shadow:0 2px 0 var(--ui-line-strong,#d3cbb5);transition:transform .12s,box-shadow .12s,border-color .12s;
+    -webkit-tap-highlight-color:transparent}
+.ui-tile:hover{transform:translateY(-2px);box-shadow:0 5px 12px #0002}
+.ui-tile:active{transform:scale(.94);box-shadow:none}
+.ui-tile:focus-visible{outline:3px solid var(--ui-gold,#e8a92e);outline-offset:2px}
+.ui-tile--s{--tile-w:78px;--tile-h:112px;--tile-pic:50px;font-size:11px}
+.ui-tile--l{--tile-w:120px;--tile-h:160px;--tile-pic:88px}
+
+.ui-tile-pic{position:relative;display:grid;place-items:center;width:100%;height:var(--tile-pic);flex:0 0 auto;
+    border-radius:calc(var(--ui-radius-sm,12px) - 2px);overflow:hidden;background:#f7f4ee}
+.ui-tile-pic img{width:100%;height:100%;object-fit:contain;display:block}
+.ui-tile-pic--svg svg{width:80%;height:80%}
+.ui-tile-name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere;hyphens:auto;min-height:2.3em}
+.ui-tile-price{margin-top:auto;display:inline-flex;align-items:center;gap:3px;color:var(--ui-primary-dark,#225c3d);font-weight:800;font-size:13.5px}
+.ui-tile-price img{width:18px;height:18px}
+
+/* значки в углу: замок и галочка (спрятаны, пока не нужны) */
+.ui-tile-mark{position:absolute;top:-6px;right:-6px;width:30px;height:30px;display:none;pointer-events:none;filter:drop-shadow(0 1px 2px #0004)}
+.ui-tile-mark svg{width:100%;height:100%}
+
+/* выбрана: зелёная рамка */
+.ui-tile.is-selected{border-color:var(--ui-primary,#2f7a52);box-shadow:0 0 0 3px var(--ui-primary,#2f7a52)}
+
+/* уже есть: галочка, цена не нужна */
+.ui-tile.is-owned .ui-tile-check{display:block}
+.ui-tile.is-owned .ui-tile-price{display:none}
+.ui-tile.is-owned{background:var(--ui-primary-soft,#e1f0e3)}
+
+/* не хватает монет: серая, замок по центру картинки, цена красная */
+.ui-tile.is-locked{background:#eeeeec;cursor:not-allowed;box-shadow:none}
+.ui-tile.is-locked:hover{transform:none;box-shadow:none}
+.ui-tile.is-locked .ui-tile-pic img,.ui-tile.is-locked .ui-tile-pic svg{filter:grayscale(1);opacity:.55}
+.ui-tile.is-locked .ui-tile-name{color:#7b807c}
+.ui-tile.is-locked .ui-tile-price{color:var(--ui-danger,#b5523f)}
+.ui-tile.is-locked .ui-tile-price img{filter:grayscale(.6)}
+.ui-tile.is-locked .ui-tile-lock{display:block;top:calc(5px + var(--tile-pic) / 2 - 18px);right:auto;left:50%;transform:translateX(-50%);width:36px;height:36px}
+
+@media (max-width:520px){
+  .ui-tile{--tile-w:86px;--tile-h:124px;--tile-pic:58px}
+  .ui-tile--l{--tile-w:104px;--tile-h:144px;--tile-pic:76px}
+}
+@media (prefers-reduced-motion:reduce){.ui-tile{transition:none}}
