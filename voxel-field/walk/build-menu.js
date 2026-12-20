@@ -15,12 +15,12 @@
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 
     // ---------- что в каком разделе ----------
-    const T='furniture/thumbs/',D='decor/thumb-';
+    const T='furniture/thumbs/',D='decor/thumb-',I='icons/';   // I — снимки фотостудии значков (tools/icon-studio)
     const wallTiles=['interior_tiles','square_tiles','terrazzo_tiles'];
     const furn=(...cats)=>()=>(globalThis.furnitureShop?.catalog||[]).filter(c=>cats.includes(c.cat));
     const BUILD=[
-        {k:'room',name:'Комната',img:'models/foundation-white-brick.jpg',icon:'room',items:()=>pageItems('rooms')},
-        {k:'foundation',name:'Фундамент',img:'models/foundation-icon.webp',contain:true,items:()=>pageItems('foundations')},
+        {k:'room',name:'Комната',img:I+'rooms/room.webp',icon:'room',items:()=>pageItems('rooms')},
+        {k:'foundation',name:'Фундамент',img:I+'foundations/stone.webp',items:()=>pageItems('foundations')},
         {k:'walls',name:'Стены',img:'models/foundation-brick.webp',items:()=>pageItems('walls')},
         {k:'doors',name:'Двери',img:T+'door_oak_panel.jpg',items:()=>furnItems(furn('Двери')())},
         {k:'windows',name:'Окна',img:T+'win_shutters_green.jpg',items:()=>furnItems(furn('Окна')())},
@@ -35,7 +35,7 @@
             ...group('На пол',pageItems('fl-tile'))]},
         {k:'stairs',name:'Лестницы',img:T+'stair_wood.jpg',items:()=>[...group('Ступени',furnItems(furn('Лестницы')())),...group('Перила',furnItems(furn('Перила')()))]},
         {k:'yard',name:'Участок',img:'models/ground-soil.webp',items:()=>[...pageItems('sitework'),...furnItems(furn('Парковка')())]},
-        {k:'garage',name:'Гараж',img:T+'car_lift.jpg',items:()=>[...pageItems('rooms').filter(i=>i.btn?.dataset.tool==='garage'),
+        {k:'garage',name:'Гараж',img:I+'rooms/garage.webp',items:()=>[...pageItems('rooms').filter(i=>i.btn?.dataset.tool==='garage'),
             ...group('Ворота',globalThis.carGarage?.gateItems?.()||[])]},
         {k:'demolish',name:'Снос',svg:'wreck',items:()=>demolishItems()},
     ];
