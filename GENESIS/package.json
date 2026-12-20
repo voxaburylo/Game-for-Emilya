@@ -1,0 +1,18 @@
+{
+  "name": "project-genesis",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.14"
+  },
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "npm run build && node --test tests/*.test.mjs 'modules/*/*.test.mjs'",
+    "check": "npm test",
+    "start": "npm run build && node local.mjs"
+  },
+  "devDependencies": {
+    "typescript": "5.9.3"
+  }
+}
