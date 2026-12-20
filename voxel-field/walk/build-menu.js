@@ -15,29 +15,39 @@
     const reduced=matchMedia('(prefers-reduced-motion: reduce)');
 
     // ---------- что в каком разделе ----------
-    const T='furniture/thumbs/',D='decor/thumb-';
+    const T='furniture/thumbs/',D='decor/thumb-',I='icons/';   // I — снимки фотостудии значков (tools/icon-studio)
     const wallTiles=['interior_tiles','square_tiles','terrazzo_tiles'];
+    // Снимки фотостудии (tools/icon-studio): у каждой фактуры пола и стены свой снимок с рельефом,
+    // как в игре, и светлота lum — по ней образцы внутри группы идут от светлого к тёмному (B6).
+    let icons={};
+    fetch(I+'index.json').then(r=>r.ok?r.json():{}).then(j=>{icons=j||{};if(shown)renderItems();}).catch(()=>{});
+    const shotOf=b=>{const d=b?.dataset||{};
+        return (d.tool&&icons.floors?.[d.tool])||(d.decorWall&&icons.wallpaper?.[d.decorWall])||null;};
+    const swatches=list=>list.map(i=>{const s=shotOf(i.btn);return s?{...i,img:s.file,lum:s.lum}:i;})
+        .sort((a,b)=>(b.lum??-1)-(a.lum??-1));
+    // Группа образцов с картинкой: в заголовке — средний по светлоте образец этой группы.
+    const swatchGroup=(name,items)=>{const l=swatches(items);return l.length?[{group:name,img:l[l.length>>1].img},...l]:[];};
     const furn=(...cats)=>()=>(globalThis.furnitureShop?.catalog||[]).filter(c=>cats.includes(c.cat));
     const BUILD=[
-        {k:'room',name:'Комната',img:'models/foundation-white-brick.jpg',icon:'room',items:()=>pageItems('rooms')},
-        {k:'foundation',name:'Фундамент',img:'models/foundation-icon.webp',contain:true,items:()=>pageItems('foundations')},
-        {k:'walls',name:'Стены',img:'models/foundation-brick.webp',items:()=>pageItems('walls')},
-        {k:'doors',name:'Двери',img:T+'door_oak_panel.jpg',items:()=>furnItems(furn('Двери')())},
-        {k:'windows',name:'Окна',img:T+'win_shutters_green.jpg',items:()=>furnItems(furn('Окна')())},
-        {k:'floor',name:'Пол',img:D+'herringbone_parquet.jpg',items:()=>[
-            ...group('Ламинат',pageItems('laminate')),...group('Паркет',pageItems('fl-wood')),...group('Мрамор',pageItems('marble')),
-            ...group('Ковёр',pageItems('fl-soft')),...group('Краска',decorFloorPaint())]},
-        {k:'wallpaper',name:'Обои',img:D+'patterned_plaster_wall.jpg',items:()=>[
-            ...group('Краска',pageItems('wp-paint')),...group('Обои',pageItems('wp-paper')),
-            ...group('Дерево, кирпич',pageItems('wp-solid').filter(i=>!wallTiles.includes(i.btn?.dataset.decorWall)))]},
-        {k:'tiles',name:'Кафель',img:D+'interior_tiles.jpg',items:()=>[
-            ...group('На стены',pageItems('wp-solid').filter(i=>wallTiles.includes(i.btn?.dataset.decorWall))),
-            ...group('На пол',pageItems('fl-tile'))]},
-        {k:'stairs',name:'Лестницы',img:T+'stair_wood.jpg',items:()=>[...group('Ступени',furnItems(furn('Лестницы')())),...group('Перила',furnItems(furn('Перила')()))]},
-        {k:'yard',name:'Участок',img:'models/ground-soil.webp',items:()=>[...pageItems('sitework'),...furnItems(furn('Парковка')())]},
-        {k:'garage',name:'Гараж',img:T+'car_lift.jpg',items:()=>[...pageItems('rooms').filter(i=>i.btn?.dataset.tool==='garage'),
+        {k:'room',name:'Комната',img:I+'rooms/room.webp',icon:'room',items:()=>pageItems('rooms')},
+        {k:'foundation',name:'Фундамент',img:I+'foundations/stone.webp',items:()=>pageItems('foundations')},
+        {k:'walls',name:'Стены',img:I+'walls/brick.webp',items:()=>pageItems('walls')},
+        {k:'doors',name:'Двери',img:I+'furniture/door_oak_panel.webp',items:()=>furnItems(furn('Двери')())},
+        {k:'windows',name:'Окна',img:I+'furniture/win_shutters_green.webp',items:()=>furnItems(furn('Окна')())},
+        {k:'floor',name:'Пол',img:I+'floors/floor-herringbone_parquet.webp',items:()=>[
+            ...swatchGroup('Ламинат',pageItems('laminate')),...swatchGroup('Паркет',pageItems('fl-wood')),...swatchGroup('Мрамор',pageItems('marble')),
+            ...swatchGroup('Ковёр',pageItems('fl-soft')),...group('Краска',decorFloorPaint())]},
+        {k:'wallpaper',name:'Обои',img:I+'wallpaper/wp-flowers.webp',items:()=>[
+            ...swatchGroup('Краска',pageItems('wp-paint')),...swatchGroup('Обои',pageItems('wp-paper')),
+            ...swatchGroup('Дерево, кирпич',pageItems('wp-solid').filter(i=>!wallTiles.includes(i.btn?.dataset.decorWall)))]},
+        {k:'tiles',name:'Кафель',img:I+'wallpaper/interior_tiles.webp',items:()=>[
+            ...swatchGroup('На стены',pageItems('wp-solid').filter(i=>wallTiles.includes(i.btn?.dataset.decorWall))),
+            ...swatchGroup('На пол',pageItems('fl-tile'))]},
+        {k:'stairs',name:'Лестницы',img:I+'furniture/stair_wood.webp',items:()=>[...group('Ступени',furnItems(furn('Лестницы')())),...group('Перила',furnItems(furn('Перила')()))]},
+        {k:'yard',name:'Участок',img:I+'sitework/yard.webp',items:()=>[...pageItems('sitework'),...furnItems(furn('Парковка')())]},
+        {k:'garage',name:'Гараж',img:I+'rooms/garage.webp',items:()=>[...pageItems('rooms').filter(i=>i.btn?.dataset.tool==='garage'),
             ...group('Ворота',globalThis.carGarage?.gateItems?.()||[])]},
-        {k:'demolish',name:'Снос',svg:'wreck',items:()=>demolishItems()},
+        {k:'demolish',name:'Снос',img:I+'sitework/removeWall.webp',items:()=>demolishItems()},
     ];
     // Мебель по комнатам. Где лежит вещь (rooms), её вид (type) и порядок (order) записаны
     // в furniture/catalog.json — тот же список читает и старая полка мебели (furniture.js).
@@ -50,15 +60,15 @@
         return [...groups].sort((a,b)=>rank(a[0])-rank(b[0])).flatMap(([t,l])=>group(title(t),furnItems(l)));
     };
     const FURN=[
-        {k:'living',name:'Гостиная',img:T+'Sofa_01.jpg',items:()=>byType(inRoom('Гостиная')())},
-        {k:'bedroom',name:'Спальня',img:T+'GothicBed_01.jpg',items:()=>byType(inRoom('Спальня')())},
-        {k:'kitchen',name:'Кухня',img:T+'electric_stove.jpg',items:()=>byType(inRoom('Кухня')())},
-        {k:'bath',name:'Ванная',img:T+'bath_toilet.jpg',fallback:T+'shower_cabin.jpg',items:()=>byType(inRoom('Ванная')())},
-        {k:'hall',name:'Прихожая',img:T+'hall_coat_stand.jpg',fallback:T+'ornate_mirror_01.jpg',items:()=>byType(inRoom('Прихожая')())},
-        {k:'light',name:'Свет',img:T+'Chandelier_01.jpg',items:()=>furnItems(inRoom('Свет')())},
-        {k:'decor',name:'Декор',img:T+'fancy_picture_frame_01.jpg',items:()=>[...group('Картины, часы',furnItems(inRoom('Декор')())),...group('Шторы',furnItems(furn('Шторы')()))]},
-        {k:'garage',name:'Гараж',img:T+'tool_cart.jpg',items:()=>byType(inRoom('Гараж')())},
-        {k:'pets',name:'Питомцы',img:T+'pet_bed.jpg',items:()=>[...group('Кошка, собака',furnItems(inRoom('Домашние звери')())),...group('Лес',furnItems(inRoom('Лесные звери')()))]},
+        {k:'living',name:'Гостиная',img:I+'interiors/living.webp',items:()=>byType(inRoom('Гостиная')())},
+        {k:'bedroom',name:'Спальня',img:I+'interiors/bedroom.webp',items:()=>byType(inRoom('Спальня')())},
+        {k:'kitchen',name:'Кухня',img:I+'interiors/kitchen.webp',items:()=>byType(inRoom('Кухня')())},
+        {k:'bath',name:'Ванная',img:I+'interiors/bath.webp',fallback:T+'bath_toilet.jpg',items:()=>byType(inRoom('Ванная')())},
+        {k:'hall',name:'Прихожая',img:I+'interiors/hall.webp',fallback:T+'hall_coat_stand.jpg',items:()=>byType(inRoom('Прихожая')())},
+        {k:'light',name:'Свет',img:I+'furniture/Chandelier_01.webp',items:()=>furnItems(inRoom('Свет')())},
+        {k:'decor',name:'Декор',img:I+'furniture/fancy_picture_frame_01.webp',items:()=>[...group('Картины, часы',furnItems(inRoom('Декор')())),...group('Шторы',furnItems(furn('Шторы')()))]},
+        {k:'garage',name:'Гараж',img:I+'interiors/garage.webp',items:()=>byType(inRoom('Гараж')())},
+        {k:'pets',name:'Питомцы',img:I+'furniture/pet_bed.webp',items:()=>[...group('Кошка, собака',furnItems(inRoom('Домашние звери')())),...group('Лес',furnItems(inRoom('Лесные звери')()))]},
     ];
     const TABS={build:BUILD,furn:FURN};
 
@@ -80,13 +90,15 @@
     function decorFloorPaint(){const b=page('floors')?.querySelector('[data-decor-floor]');return b?[fromButton(b)]:[];}
     function furnItems(list){
         const shop=globalThis.furnitureShop;
-        return list.map(it=>({id:'f:'+it.id,label:it.name,price:'₵ '+(shop?.priceOf(it.id)??''),img:it.thumb||T+it.id+'.jpg',furn:it.id,run(){shop?.pick(it.id);}}));
+        // снимок той же модели из фотостудии (цвет как в доме); нет снимка — старая картинка
+        return list.map(it=>({id:'f:'+it.id,label:it.name,price:'₵ '+(shop?.priceOf(it.id)??''),img:icons.furniture?.[it.id]?.file||it.thumb||T+it.id+'.jpg',furn:it.id,run(){shop?.pick(it.id);}}));
     }
     const group=(name,items)=>items.length?[{group:name},...items]:[];
     // Снос: те же кнопки, что были в нижней полоске, только большими карточками с картинкой
     function demolishItems(){
-        return [['build-demolish','removeWall','Снести стену','wallX',''],['build-demolish-room','removeRoom','Снести комнату','roomX','']]
-            .filter(([id])=>$('#'+id)).map(([id,tool,label,svg,price])=>({id:'d:'+tool,label,svg,price,danger:true,on:$('#'+id)?.getAttribute('aria-pressed')==='true',run(){$('#'+id)?.click();}}));
+        // картинка — снимок результата из фотостудии: стена / комната с красным крестиком (B8)
+        return [['build-demolish','removeWall','Снести стену',I+'sitework/removeWall.webp',''],['build-demolish-room','removeRoom','Снести комнату',I+'rooms/removeRoom.webp','']]
+            .filter(([id])=>$('#'+id)).map(([id,tool,label,img,price])=>({id:'d:'+tool,label,img,price,danger:true,on:$('#'+id)?.getAttribute('aria-pressed')==='true',run(){$('#'+id)?.click();}}));
     }
 
     // ---------- панель ----------
@@ -96,7 +108,6 @@
         grid:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5"/></svg>',
         wallX:'<svg viewBox="0 0 64 64" aria-hidden="true" class="bm-big"><g fill="#e9c7a8" stroke="#8a5a3c" stroke-width="2"><rect x="8" y="14" width="22" height="10" rx="1.5"/><rect x="32" y="14" width="22" height="10" rx="1.5"/><rect x="4" y="26" width="14" height="10" rx="1.5"/><rect x="20" y="26" width="22" height="10" rx="1.5"/><rect x="44" y="26" width="14" height="10" rx="1.5"/><rect x="8" y="38" width="22" height="10" rx="1.5"/><rect x="32" y="38" width="22" height="10" rx="1.5"/></g><circle cx="48" cy="46" r="12" fill="#d64b3a" stroke="#fff" stroke-width="3"/><path d="m43 41 10 10m0-10-10 10" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></svg>',
         roomX:'<svg viewBox="0 0 64 64" aria-hidden="true" class="bm-big"><path d="M8 30 30 12l22 18" fill="none" stroke="#8a5a3c" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round"/><path d="M13 27v25h34V27L30 14z" fill="#f3e3cf" stroke="#8a5a3c" stroke-width="2.5" stroke-linejoin="round"/><rect x="25" y="37" width="10" height="15" fill="#c79a6f" stroke="#8a5a3c" stroke-width="2"/><circle cx="48" cy="46" r="12" fill="#d64b3a" stroke="#fff" stroke-width="3"/><path d="m43 41 10 10m0-10-10 10" stroke="#fff" stroke-width="3.5" stroke-linecap="round"/></svg>',
-        wreck:'<svg viewBox="0 0 64 64" aria-hidden="true" class="bm-big"><rect x="10" y="22" width="44" height="30" rx="3" fill="#f3e3cf" stroke="#8a5a3c" stroke-width="2.5"/><path d="M10 32h44M10 42h44M24 22v10M40 22v10M17 32v10M32 32v10M47 32v10M24 42v10M40 42v10" stroke="#c9a07c" stroke-width="2"/><circle cx="46" cy="18" r="11" fill="#d64b3a" stroke="#fff" stroke-width="3"/><path d="m41.5 13.5 9 9m0-9-9 9" stroke="#fff" stroke-width="3.2" stroke-linecap="round"/></svg>',
         build:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 11.5 12 4l9 7.5"/><path d="M5.5 9.8V20h13V9.8"/><path d="M10 20v-5.5h4V20"/></svg>',
         furn:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11V8.5A2.5 2.5 0 0 1 7.5 6h9A2.5 2.5 0 0 1 19 8.5V11"/><path d="M3.5 11.5a1.5 1.5 0 0 1 3 0V14h11v-2.5a1.5 1.5 0 0 1 3 0V17h-17z"/><path d="M5.5 17v2M18.5 17v2"/></svg>',
         fold:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
@@ -136,7 +147,7 @@
         const c=TABS[tab].find(x=>x.k===cat[tab])||TABS[tab][0];cat[tab]=c.k;
         const list=c.items(),on=activeIds();lastItems=list.filter(i=>!i.group);
         const coins=globalThis.walkEarth?.family?.coins;
-        itemsEl.innerHTML=list.length?list.map((it,i)=>it.group?`<b class="bm-group">${it.group}</b>`:
+        itemsEl.innerHTML=list.length?list.map((it,i)=>it.group?(it.img?`<b class="bm-group bm-group-pic"><img alt="" src="${it.img}"><span>${it.group}</span></b>`:`<b class="bm-group">${it.group}</b>`):
             `<button type="button" class="bm-card${it.danger?' bm-danger':''}" data-i="${lastItems.indexOf(it)}" aria-pressed="${on.has(it.id)||!!it.on}">`+
             `<i class="bm-pic${it.svg?' bm-svg':''}">${it.svg?ICON[it.svg]:it.img?`<img loading="lazy" alt="" src="${it.img}">`:''}${it.step?`<em>${it.step}</em>`:''}</i><span>${it.label}</span>${it.price?`<small>${it.price}</small>`:''}</button>`).join('')
             :'<p class="bm-empty">Скоро здесь появятся вещи</p>';
@@ -353,6 +364,9 @@
 .bm-group{flex:0 0 auto;align-self:stretch;writing-mode:vertical-rl;transform:rotate(180deg);font-size:11px;font-weight:800;letter-spacing:.04em;color:#6b7a6f;text-transform:uppercase;
   padding:6px 2px;border-right:2px solid var(--bm-line);margin-left:4px;text-align:center}
 .bm-group:first-child{margin-left:0}.bm-group{scroll-snap-align:start}
+.bm-group-pic{writing-mode:horizontal-tb;transform:none;display:flex;flex-direction:column;align-items:center;gap:5px;width:46px;padding:4px 2px;border-right:0;border-left:2px solid var(--bm-line)}
+.bm-group-pic img{width:40px;height:40px;border-radius:50%;object-fit:cover;box-shadow:0 0 0 2px #fff,0 1px 4px #0003;flex:0 0 auto}
+.bm-group-pic span{writing-mode:vertical-rl;transform:rotate(180deg);flex:1;min-height:0;overflow:hidden}
 .bm-card{flex:0 0 auto;width:98px;height:136px;box-sizing:border-box;display:flex;flex-direction:column;align-items:center;gap:3px;padding:5px 5px 6px;border:1px solid var(--bm-line);border-radius:14px;background:var(--bm-card);
   scroll-snap-align:start;line-height:1.15;font-size:11.5px;font-weight:600;text-align:center;transition:transform .15s,box-shadow .15s,border-color .15s}
 .bm-card:hover{transform:translateY(-2px);box-shadow:0 5px 12px #0002}
