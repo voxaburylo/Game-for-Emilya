@@ -5,8 +5,9 @@
 //   «Мебель»  — вещи по комнатам: гостиная, спальня, кухня, ванная, прихожая, свет, декор, питомцы.
 // Под разделом — ряд картинок-категорий, ещё ниже — карточки предметов с ценой.
 // Панель сама ничего не строит: она нажимает старые кнопки каталога (earth.js, decor.js)
-// и зовёт мебель через globalThis.furnitureShop (furniture.js). Старые полки (#landscape-menu
-// на страницах стройки и #furn-shelf) остаются «открытыми» для логики, но не видны.
+// и зовёт мебель через globalThis.furnitureShop (furniture.js). Старые страницы #landscape-menu
+// остаются «открытыми» для логики стройки, но не видны. Старой полки мебели больше нет (A4):
+// #furn-shelf — только невидимый флажок «выбираем мебель».
 // «⌄» сворачивает панель: режим стройки и камера остаются, внизу полоска «Каталог / Отменить…».
 (()=>{
     const menu=document.querySelector('#landscape-menu');if(!menu)return;
@@ -29,11 +30,11 @@
     const swatchGroup=(name,items)=>{const l=swatches(items);return l.length?[{group:name,img:l[l.length>>1].img},...l]:[];};
     const furn=(...cats)=>()=>(globalThis.furnitureShop?.catalog||[]).filter(c=>cats.includes(c.cat));
     const BUILD=[
-        {k:'room',name:'Комната',img:I+'rooms/room.webp',icon:'room',items:()=>pageItems('rooms')},
+        {k:'room',name:'Комната',img:I+'rooms/room.webp',icon:'room',items:()=>roomPath(pageItems('rooms'))},
         {k:'foundation',name:'Фундамент',img:I+'foundations/stone.webp',items:()=>pageItems('foundations')},
         {k:'walls',name:'Стены',img:I+'walls/brick.webp',items:()=>pageItems('walls')},
-        {k:'doors',name:'Двери',img:I+'furniture/door_oak_panel.webp',items:()=>furnItems(furn('Двери')())},
-        {k:'windows',name:'Окна',img:I+'furniture/win_shutters_green.webp',items:()=>furnItems(furn('Окна')())},
+        {k:'doors',name:'Двери',img:I+'furniture/door_oak_panel.webp',items:()=>openings('Двери')},
+        {k:'windows',name:'Окна',img:I+'furniture/win_shutters_green.webp',items:()=>openings('Окна')},
         {k:'floor',name:'Пол',img:I+'floors/floor-herringbone_parquet.webp',items:()=>[
             ...swatchGroup('Ламинат',pageItems('laminate')),...swatchGroup('Паркет',pageItems('fl-wood')),...swatchGroup('Мрамор',pageItems('marble')),
             ...swatchGroup('Ковёр',pageItems('fl-soft')),...group('Краска',decorFloorPaint())]},
@@ -57,24 +58,29 @@
         for(const it of list){const t=shop?.typeOf?.(it)||'';if(!groups.has(t))groups.set(t,[]);groups.get(t).push(it);}
         const rank=t=>{const i=types.findIndex(x=>x.k===t);return i<0?99:i;};
         const title=t=>types.find(x=>x.k===t)?.name||t;
-        return [...groups].sort((a,b)=>rank(a[0])-rank(b[0])).flatMap(([t,l])=>group(title(t),furnItems(l)));
+        // C2: в группе сначала то, на что хватает монет, потом от дешёвых к дорогим (menu-order.js);
+        // у группы картинка-значок — снимок первой вещи. Пустые группы не показываются.
+        return [...groups].sort((a,b)=>rank(a[0])-rank(b[0])).flatMap(([t,l])=>picGroup(title(t),sorted(l)));
     };
+    const coinsNow=()=>globalThis.walkEarth?.family?.coins;
+    const sorted=list=>typeof menuOrder==='function'?menuOrder(list,it=>globalThis.furnitureShop?.priceOf?.(it.id),coinsNow()):list;
+    const picGroup=(name,list)=>{const l=furnItems(list);return l.length?[{group:name,img:l[0].img},...l]:[];};
     const FURN=[
         {k:'living',name:'Гостиная',img:I+'interiors/living.webp',items:()=>byType(inRoom('Гостиная')())},
         {k:'bedroom',name:'Спальня',img:I+'interiors/bedroom.webp',items:()=>byType(inRoom('Спальня')())},
         {k:'kitchen',name:'Кухня',img:I+'interiors/kitchen.webp',items:()=>byType(inRoom('Кухня')())},
         {k:'bath',name:'Ванная',img:I+'interiors/bath.webp',fallback:T+'bath_toilet.jpg',items:()=>byType(inRoom('Ванная')())},
         {k:'hall',name:'Прихожая',img:I+'interiors/hall.webp',fallback:T+'hall_coat_stand.jpg',items:()=>byType(inRoom('Прихожая')())},
-        {k:'light',name:'Свет',img:I+'furniture/Chandelier_01.webp',items:()=>furnItems(inRoom('Свет')())},
-        {k:'decor',name:'Декор',img:I+'furniture/fancy_picture_frame_01.webp',items:()=>[...group('Картины, часы',furnItems(inRoom('Декор')())),...group('Шторы',furnItems(furn('Шторы')()))]},
+        {k:'light',name:'Свет',img:I+'furniture/Chandelier_01.webp',items:()=>furnItems(sorted(inRoom('Свет')()))},
+        {k:'decor',name:'Декор',img:I+'furniture/fancy_picture_frame_01.webp',items:()=>[...picGroup('Картины, часы',sorted(inRoom('Декор')())),...picGroup('Шторы',sorted(furn('Шторы')()))]},
         {k:'garage',name:'Гараж',img:I+'interiors/garage.webp',items:()=>byType(inRoom('Гараж')())},
-        {k:'pets',name:'Питомцы',img:I+'furniture/pet_bed.webp',items:()=>[...group('Кошка, собака',furnItems(inRoom('Домашние звери')())),...group('Лес',furnItems(inRoom('Лесные звери')()))]},
+        {k:'pets',name:'Питомцы',img:I+'furniture/pet_bed.webp',items:()=>[...picGroup('Кошка, собака',sorted(inRoom('Домашние звери')())),...picGroup('Лес',sorted(inRoom('Лесные звери')()))]},
     ];
     const TABS={build:BUILD,furn:FURN};
 
     // ---------- предметы ----------
     const shortPrice=t=>{const m=/₵\s*(\d+)(.*)$/.exec(t||'');if(!m)return '';const per=/метр/.test(m[2])?'/м':/м²/.test(m[2])?'/м²':'';return '₵ '+m[1]+per;};
-    const roomLabels={roomFoundation:['Фундамент',1],room:['Стены и пол',2],removeRoom:['Снести',0]};
+    const roomLabels={roomFoundation:['Фундамент',0],room:['Стены и пол',0],removeRoom:['Снести',0]};
     function fromButton(b){
         const label=b.querySelector('span')?.textContent.trim()||b.textContent.trim();
         const price=[...b.querySelectorAll('small')].map(s=>shortPrice(s.textContent)).find(Boolean)||'';
@@ -94,6 +100,20 @@
         return list.map(it=>({id:'f:'+it.id,label:it.name,price:'₵ '+(shop?.priceOf(it.id)??''),img:icons.furniture?.[it.id]?.file||it.thumb||T+it.id+'.jpg',furn:it.id,run(){shop?.pick(it.id);}}));
     }
     const group=(name,items)=>items.length?[{group:name},...items]:[];
+    // B5: двери и окна по группам картинками («Одна створка / Две / Стеклянные», «Узкие / Широкие»)
+    // из furnitureShop.openingGroups (furniture.js, ветка B5); без неё — одним рядом, как раньше.
+    const openings=cat=>{const g=globalThis.furnitureShop?.openingGroups?.(cat);
+        return g?g.flatMap(x=>x.items?.length?[{group:x.group,img:x.img},...furnItems(x.items)]:[]):furnItems(furn(cat)());};
+    // B2: «сначала фундамент, потом стены» — дорожка из двух картинок со стрелкой вместо цифр 1 и 2.
+    // Пока на участке нет ни одного фундамента, «Стены и пол» серые с замком, а «Фундамент» мигает;
+    // нажатие на запертые стены само выбирает фундамент.
+    const hasFoundation=()=>{const l=globalThis.walkEarth?.landscape;if(!l)return true;for(const c of l.values())if(c?.type==='foundation')return true;return false;};
+    function roomPath(list){
+        const base=list.find(i=>i.btn?.dataset.tool==='roomFoundation'),walls=list.find(i=>i.btn?.dataset.tool==='room');
+        if(!base||!walls)return list;
+        const ready=hasFoundation();
+        return [{...base,blink:!ready},{arrow:true},{...walls,locked:!ready,unlock:base},...list.filter(i=>i!==base&&i!==walls)];
+    }
     // Снос: те же кнопки, что были в нижней полоске, только большими карточками с картинкой
     function demolishItems(){
         // картинка — снимок результата из фотостудии: стена / комната с красным крестиком (B8)
@@ -112,14 +132,17 @@
         furn:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11V8.5A2.5 2.5 0 0 1 7.5 6h9A2.5 2.5 0 0 1 19 8.5V11"/><path d="M3.5 11.5a1.5 1.5 0 0 1 3 0V14h11v-2.5a1.5 1.5 0 0 1 3 0V17h-17z"/><path d="M5.5 17v2M18.5 17v2"/></svg>',
         fold:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
         close:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+        arrow:'<svg viewBox="0 0 24 24"><path d="M4 12h14"/><path d="m13 6 6 6-6 6"/></svg>',
+        back:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H6"/><path d="m11 6-6 6 6 6"/></svg>',
+        lock:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.2" fill="#fff" stroke="#5b5f63" stroke-width="1.6"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5" fill="none" stroke="#5b5f63" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="15.2" r="1.6" fill="#5b5f63"/></svg>',
     };
     const panel=document.createElement('section');panel.id='bm';panel.hidden=true;panel.lang='uk';panel.setAttribute('aria-label','Стройка и мебель');
     panel.innerHTML=`<div class="bm-head">
 <div class="bm-seg" role="tablist"><i class="bm-seg-thumb" aria-hidden="true"></i>
-<button type="button" role="tab" data-tab="build">${ICON.build}<span>Стройка</span></button>
-<button type="button" role="tab" data-tab="furn">${ICON.furn}<span>Мебель</span></button></div>
-<div class="bm-hist"><button type="button" data-act="undo" title="Отменить последнее (Ctrl+Z)" aria-label="Отменить">${ICON.undo}<span>Назад</span></button><button type="button" data-act="redo" title="Вернуть отменённое" aria-label="Повторить">${ICON.redo}<span>Вперёд</span></button></div>
-<button type="button" class="bm-sections" data-act="sections">‹ Все разделы</button>
+<button type="button" role="tab" data-tab="build" aria-label="Стройка" title="Стройка"><img class="bm-tab-pic" alt="" src="${I}rooms/room.webp"></button>
+<button type="button" role="tab" data-tab="furn" aria-label="Мебель" title="Мебель"><img class="bm-tab-pic" alt="" src="${I}furniture/Sofa_01.webp"></button></div>
+<div class="bm-hist"><button type="button" data-act="undo" title="Отменить последнее (Ctrl+Z)" aria-label="Отменить">${ICON.undo}</button><button type="button" data-act="redo" title="Вернуть отменённое" aria-label="Повторить">${ICON.redo}</button></div>
+<button type="button" class="bm-sections" data-act="sections" title="Все разделы" aria-label="Все разделы">${ICON.back}</button>
 <button type="button" class="bm-round" data-act="fold" title="Свернуть" aria-label="Свернуть меню">${ICON.fold}</button>
 <button type="button" class="bm-round" data-act="close" title="Выйти из стройки" aria-label="Выйти из стройки">${ICON.close}</button></div>
 <div class="bm-body"><div class="bm-cats" role="tablist"></div><div class="bm-items"></div></div>`;
@@ -145,11 +168,11 @@
     let lastItems=[];
     function renderItems(dir=0){
         const c=TABS[tab].find(x=>x.k===cat[tab])||TABS[tab][0];cat[tab]=c.k;
-        const list=c.items(),on=activeIds();lastItems=list.filter(i=>!i.group);
+        const list=c.items(),on=activeIds();lastItems=list.filter(i=>!i.group&&!i.arrow);
         const coins=globalThis.walkEarth?.family?.coins;
-        itemsEl.innerHTML=list.length?list.map((it,i)=>it.group?(it.img?`<b class="bm-group bm-group-pic"><img alt="" src="${it.img}"><span>${it.group}</span></b>`:`<b class="bm-group">${it.group}</b>`):
-            `<button type="button" class="bm-card${it.danger?' bm-danger':''}" data-i="${lastItems.indexOf(it)}" aria-pressed="${on.has(it.id)||!!it.on}">`+
-            `<i class="bm-pic${it.svg?' bm-svg':''}">${it.svg?ICON[it.svg]:it.img?`<img loading="lazy" alt="" src="${it.img}">`:''}${it.step?`<em>${it.step}</em>`:''}</i><span>${it.label}</span>${it.price?`<small>${it.price}</small>`:''}</button>`).join('')
+        itemsEl.innerHTML=list.length?list.map((it,i)=>it.arrow?`<i class="bm-arrow" aria-hidden="true">${ICON.arrow}</i>`:it.group?(it.img?`<b class="bm-group bm-group-pic"><img alt="" src="${it.img}"><span>${it.group}</span></b>`:`<b class="bm-group">${it.group}</b>`):
+            `<button type="button" class="bm-card${it.danger?' bm-danger':''}${it.locked?' bm-locked':''}${it.blink?' bm-blink':''}" data-i="${lastItems.indexOf(it)}" aria-pressed="${on.has(it.id)||!!it.on}"${it.locked?' aria-disabled="true"':''}>`+
+            `<i class="bm-pic${it.svg?' bm-svg':''}">${it.svg?ICON[it.svg]:it.img?`<img loading="lazy" alt="" src="${it.img}">`:''}${it.step?`<em>${it.step}</em>`:''}${it.locked?`<b class="bm-lock">${ICON.lock}</b>`:''}</i><span>${it.label}</span>${it.price?`<small>${it.price}</small>`:''}</button>`).join('')
             :'<p class="bm-empty">Скоро здесь появятся вещи</p>';
         // 3D-модели мебели этого раздела качаются заранее (в фоне, по одной), чтобы окно с предметом открывалось сразу
         const furnIds=lastItems.filter(it=>it.furn).map(it=>it.furn);
@@ -281,7 +304,10 @@
         if(b.dataset.act==='undo'||b.dataset.act==='redo'){const o=$('#build-'+b.dataset.act);if(o&&!o.disabled)o.click();syncHist();requestAnimationFrame(later);return;}
         if(b.dataset.act==='sections'){sections();return;}
         if(b.classList.contains('bm-card')){
-            const it=lastItems[+b.dataset.i];if(!it)return;
+            let it=lastItems[+b.dataset.i];if(!it)return;
+            // запертые стены: сначала фундамент — меню само выбирает его и подсвечивает
+            if(it.locked&&it.unlock){const i=lastItems.findIndex(x=>x.id===it.unlock.id),el=itemsEl.querySelector(`[data-i="${i}"]`);
+                el?.classList.remove('bm-nudge');void el?.offsetWidth;el?.classList.add('bm-nudge');it=lastItems[i]||it.unlock;}
             b.classList.add('bm-tap');setTimeout(()=>b.classList.remove('bm-tap'),180);
             const run=()=>{setDocked(false);it.run();requestAnimationFrame(later);};
             if(it.furn&&globalThis.confirmItem){
@@ -348,7 +374,11 @@
 #bm .bm-seg button[aria-selected=true]{color:#fff;font-weight:750}
 .bm-seg-thumb{position:absolute;z-index:0;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);border-radius:11px;background:var(--bm-green);box-shadow:0 2px 6px #2a5a3a55;transition:transform .28s cubic-bezier(.3,.9,.3,1.1)}
 .bm-seg[data-on=furn] .bm-seg-thumb{transform:translateX(100%)}
-#bm .bm-sections{order:-1;border:1px solid var(--bm-line);background:#edf3e8;border-radius:12px;min-height:44px;padding:0 12px;font-weight:700;white-space:nowrap}
+#bm .bm-sections{order:-1;border:1px solid var(--bm-line);background:#edf3e8;border-radius:50%;width:44px;height:44px;min-height:44px;padding:0;display:grid;place-items:center;flex:none}
+#bm .bm-sections svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+/* F2: вкладки «Стройка / Мебель» — картинки без слов, выбранная в зелёной рамке */
+#bm .bm-seg button .bm-tab-pic{width:38px;height:38px;border-radius:10px;object-fit:cover;display:block;box-shadow:0 0 0 2px #fff}
+#bm .bm-seg button[aria-selected=true] .bm-tab-pic{box-shadow:0 0 0 3px #fff}
 .bm-round{width:40px;height:40px;border-radius:50%;border:1px solid var(--bm-line);background:#fff;display:grid;place-items:center;padding:0;transition:transform .15s,background .15s}
 .bm-round:hover{background:#eef1e8}.bm-round:active{transform:scale(.92)}
 .bm-body{display:flex;flex-direction:column;gap:8px;min-height:0}
@@ -380,6 +410,14 @@
 .bm-card:hover{transform:translateY(-2px);box-shadow:0 5px 12px #0002}
 .bm-card.bm-tap{transform:scale(.94)}
 .bm-card[aria-pressed=true]{border-color:var(--bm-green);box-shadow:0 0 0 2px var(--bm-green)}
+.bm-arrow{flex:0 0 auto;align-self:center;width:30px;height:30px;margin:0 -2px;color:var(--bm-green)}
+.bm-arrow svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.bm-card.bm-locked{background:#eeeeec;box-shadow:none}.bm-card.bm-locked .bm-pic{filter:grayscale(1);opacity:.6}.bm-card.bm-locked span{color:#7b807c}
+#bm .bm-lock{position:absolute;left:50%;top:50%;width:40px;height:40px;transform:translate(-50%,-50%);filter:drop-shadow(0 1px 3px #0006)}#bm .bm-lock svg{width:40px;height:40px;display:block}
+.bm-card.bm-blink{animation:bm-blink 1.3s ease-in-out infinite}
+@keyframes bm-blink{50%{border-color:var(--bm-green);box-shadow:0 0 0 4px #4f9a6c88,0 0 16px #4f9a6c88}}
+.bm-card.bm-nudge{animation:bm-nudge .5s ease-in-out 2}@keyframes bm-nudge{30%{transform:scale(1.08)}60%{transform:scale(.97)}}
+@media (prefers-reduced-motion:reduce){.bm-card.bm-blink,.bm-card.bm-nudge{animation:none;box-shadow:0 0 0 3px #4f9a6c}}
 .bm-card .bm-pic{width:86px;height:68px;border-radius:10px}
 .bm-card span{hyphens:auto;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.3em}
 .bm-card small{color:#2f6b45;font-weight:800;font-size:12px}
@@ -401,7 +439,7 @@ body.bm-open #build-bar{display:none!important}
 #build-bar .build-actions b svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;display:block}
 #build-bar .build-actions b.bm-bar-big svg{width:22px;height:22px;stroke:none}
 /* старые полки остаются для логики, но не видны */
-body.bm-hide-build #landscape-menu,body.bm-hide-furn #furn-shelf{display:none!important}
+body.bm-hide-build #landscape-menu{display:none!important}
 body.bm-open :is(#pad,#hero-toggle,#goals-toggle,#harvest-pins){display:none!important}
 body.bm-open #hint{display:none!important}
 /* телефон стоя */
@@ -441,7 +479,7 @@ body.bm-open #hint{display:none!important}
 #bm[data-tab=furn] .bm-card .bm-pic{width:100%;height:calc(100% - 50px)}
 #bm[data-tab=furn] .bm-card img{object-fit:contain;background:#f7f4ee}
 #bm[data-tab=furn] .bm-card small{margin-top:auto;font-size:13px}
-#bm[data-tab=furn] .bm-group{display:none}
+#bm[data-tab=furn] .bm-group:not(.bm-group-pic){display:none}
 #bm[data-tab=furn] .bm-cats button{min-width:76px}
 #bm[data-tab=furn] .bm-cats button span{font-size:12px;opacity:1}
 #bm.bm-all .bm-grid{background:var(--bm-green);color:white}

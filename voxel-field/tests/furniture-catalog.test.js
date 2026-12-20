@@ -42,11 +42,12 @@ test('В «Столы» попадают только столы',()=>{
 });
 
 test('Люстра лежит в одном и том же месте в обоих меню',()=>{
-    const lamp=catalog.find(c=>c.id==='Chandelier_01');
+    const lamp=catalog.find(c=>c.id==='Chandelier_01');  // меню мебели одно (A4), список комнат — в каталоге
     assert.deepEqual(lamp.rooms,['Гостиная','Свет']);
     // своих списков комнат и угадывания вида по названию больше нет — оба меню читают каталог
     assert.doesNotMatch(menuSrc,/extraRoom|typeOrder|\.group===/);
     assert.doesNotMatch(furnSrc,/const roomOf=|\/кроват\|кушетк\//);
     assert.match(menuSrc,/furnitureShop\?\.inSection/);
-    assert.match(furnSrc,/mode==='room'\)return cat==='Всё'\?[^\n]*inSection\(cat\)/);
+    // A4: старой полки мебели (эмодзи, «По комнатам / По типу») больше нет — одно меню на всё
+    assert.doesNotMatch(furnSrc,/По комнатам|По типу|renderShelf|fs-items/);
 });

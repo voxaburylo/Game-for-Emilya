@@ -2668,6 +2668,10 @@ ${bedLight('terrainPoint.y')}
     globalThis.RaceTrack=raceTrack;
     globalThis.walkAutos=autos;   // для проверки
     globalThis.carGarage=createCarGarage(THREE,{scene,earth,furniture,collision,ground});
+    // Жизнь на автодроме: гонщики на тренировке, механик в боксе, зрители (race-life.js).
+    const raceLife=typeof createRaceLife==='function'?createRaceLife(THREE,scene,{ground,autos,raceTrack,camera,mobile,collision,
+        shadow:o=>peopleShadow(o),prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null}):null;
+    globalThis.RaceLife=raceLife;
     net.useCar?.(()=>autos.net,tractor.tyres);   // своя машина видна другим игрокам (net-cars.js)
     const leaving=()=>autos.active||garden.building||tractor.driving||ride.riding||fishing.cast||freeCam;
     function peopleShadow(body){
@@ -2724,6 +2728,7 @@ ${bedLight('terrainPoint.y')}
         const dt=clamp(frameTime,0,.15);last=now;elapsed+=dt;fieldWind.update(elapsed);
         autos.update(dt);
         raceTrack?.update(dt,resident.position);
+        raceLife?.update(dt,resident.position);
         garageDoors.update(dt,resident.position,tractor,tractor.driving||autos.active);
         if(typeof AnimLayers!=='undefined')AnimLayers.environment(graphics.mode,resident.position,fieldWind);
         const inFish=!!globalThis.FishingGame?.open_;
