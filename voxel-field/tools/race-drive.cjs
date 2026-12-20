@@ -30,7 +30,9 @@ async function run(id,hz){
         .map(([x,z,front])=>({pivot:{position:{x,y:.31,z}},hub:.31,radius:.31,front}));
     car.mesh=new T.Group();car.mesh.position.set(s.x,ground(s.x,s.z),s.z);
     const rt=ctx.createRaceTrack(T,scene,{ground,texture:async()=>new T.Texture(),collision,autos:{car},earth});
-    rt.update(.01);physics.attach(car,wheels);rt.begin(id,'npc');clock+=3000;rt.update(.01);
+    rt.update(.01);physics.attach(car,wheels);rt.begin(id,'npc');
+    for(let i=0;i<3*hz;i++){clock+=1000/hz;rt.update(1/hz);}
+    assert.ok(!rt.hold,'старт через три секунды');
     let maxOffset=0,air=0;
     for(let i=0;i<220*hz&&!rt.result;i++){
         const n=ctx.raceNear(car.x,car.z,id);

@@ -931,7 +931,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     hud.innerHTML='<div class="rh-lights"><i></i><i></i><i></i><i></i></div><div class="rh-laps"></div><div class="rh-time"></div><div class="rh-best"></div><div class="rh-drift"><b></b><span></span></div><button type="button" aria-label="Скасувати заїзд" class="rh-cancel">×</button>';
     document.body.append(hud);
     const $=c=>hud.querySelector('.rh-'+c);
-    let race=null,ghost=null,hold=false,queued=null,idle=0,dismissed=false;
+    let race=null,ghost=null,hold=false,queued=null;
     const fleet=raceFleet(T,root,ground,opponents.value);
     const fmt=ms=>{const s=ms/1000,m=Math.floor(s/60);return (m?m+':'+String(Math.floor(s%60)).padStart(2,'0'):Math.floor(s))+'.'+Math.floor(s*10%10);};
     const menu=document.createElement('dialog').showModal?raceMenu(start,stop,fmt):null;
@@ -968,10 +968,10 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         relocate(mode==='npc'?t.grid[0]:t.start);
         begin(t,mode);
     }
-    function begin(t,mode,at=performance.now()+3000,heat=null){
+    function begin(t,mode,at=3000,heat=null){
         menu?.dismiss();queued=null;
         for(const q of pictures)q.pad.visible=false;
-        race={t,mode,heat,phase:'count',goAt:at,lap:1,gate:-1,lapStart:0,startTime:0,frames:[],
+        race={t,mode,heat,phase:'count',clock:0,goAt:at,lap:1,gate:-1,lapStart:0,startTime:0,frames:[],
             score:0,combo:0,last:-1,blink:0,hitId:autos.sound?.hitId||0,
             bots:mode==='npc'?[0,1,2].map(i=>raceOpponent(t,i)):null};
         fleet(race.bots,0);
@@ -984,7 +984,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     function stop(){
         const online=queued||race?.mode==='online';
         lights(0);race=null;queued=null;hold=false;hud.hidden=true;
-        dismissed=true;idle=0;menu?.dismiss();fleet(null,0);
+        autos.interrupt?.();menu?.dismiss();fleet(null,0);
         if(online)globalThis.RaceNet?.leave?.();
         for(const q of pictures)q.pad.visible=true;
         if(ghost)ghost.mesh.visible=false;
@@ -1028,7 +1028,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         raceAward(race,places,earth);
         for(const [i,n] of [523,659,784,1047].entries())
             globalThis.GameAudio?.burst(n,n,.42,.068,{delay:i*.105,type:'triangle',attack:.013});
-        race.phase='done';hold=true;hud.hidden=true;lights(0);fleet(null,0);
+        race.phase='done';autos.interrupt?.();hold=true;hud.hidden=true;lights(0);fleet(null,0);
         if(ghost)ghost.mesh.visible=false;
         menu?.podium(race);
     }
@@ -1065,10 +1065,13 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         }
         // Издалека автодром не рисуем совсем (меньше работы видеокарте телефона).
         const w=p||walker;if(w)root.visible=w.x>A.x0-160&&w.x<720&&w.z>A.z0-160&&w.z<A.z1+160;
-        const now=performance.now();
+        // Офлайн: соперники, часы и игрок продвигаются вместе. Длинная пауза
+        // не съедает отсчёт или весь дрифт. В сети время общее для комнаты.
+        const now=race&&race.mode!=='online'
+            ?(race.clock+=Math.max(0,Math.min(.1,dt))*1000):performance.now();
         if(!car){
             if(race||queued||menu?.open)stop();
-            menu?.offer(null);idle=0;return;
+            menu?.offer(null);return;
         }
         if(queued){
             const net=globalThis.RaceNet;
@@ -1085,11 +1088,15 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
                 if(over)on=t;
             }
             const parked=near(p)&&Math.abs(car.v)<.6&&!globalThis.carGarage?.open;
-            const option=parked&&(on||raceTrackAt(p.x,p.z)?.track);
+            // Прокат и обочина доступны без поиска точной метки. Остановку
+            // на старте не считаем согласием открыть модальное окно.
+            let option=parked&&(on||raceTrackAt(p.x,p.z)?.track);
+            if(parked&&!option){
+                const n=raceNear(p.x,p.z);
+                if(n&&n.dist<=n.track.half+10)option=n.track;
+                else if(car.rent)option=car.model==='niva'?dirt:ring;
+            }
             menu?.offer(option?.id);
-            if(!on){dismissed=false;idle=0;}
-            else if(parked&&!dismissed&&(idle+=dt)>.8){dismissed=true;menu?.choose(on.id);}
-            else if(!parked)idle=0;
             return;
         }
         if(race.phase==='done')return;
@@ -1097,20 +1104,22 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         if(race.phase==='waiting')return;
         const t=race.t;
         if(race.phase==='count'){
-            const left=race.goAt-now;
+            const left=Math.round(race.goAt-now);
             lights(left>2000?3:left>1000?2:left>0?1:-1);
             const n=left>2000?3:left>1000?2:left>0?1:0;
             if(n!==race.last){race.last=n;beep(n?440:880,n?.15:.4);}
-            $('time').textContent='';$('laps').textContent=t.laps?'●'.repeat(0)+'○'.repeat(t.laps):'';
+            $('time').textContent=n||'GO';$('laps').textContent=t.laps?'●'.repeat(0)+'○'.repeat(t.laps):'';
             if(left<=0){
                 race.phase='go';hold=false;race.startTime=race.lapStart=race.goAt;race.prev={...p};
                 $('drift').hidden=!t.time;ghostFor(car);
             }
             return;
         }
-        // Уехал далеко с трассы — заезд отменяется молча.
+        // Сообщаем о сходе и возвращаем управление без зажатого газа.
         const n=t.kind==='pad'?null:raceNear(p.x,p.z,t.route||t.id);
-        if(t.kind!=='pad'&&(!n||n.dist>t.half+15)||t.kind==='pad'&&Math.hypot(p.x-drift.x,p.z-drift.z)>drift.r+30){stop();return;}
+        if(t.kind!=='pad'&&(!n||n.dist>t.half+15)||t.kind==='pad'&&Math.hypot(p.x-drift.x,p.z-drift.z)>drift.r+30){
+            stop();autos.note?.('Заїзд завершено · поза трасою');return;
+        }
         if(now-race.startTime<600)lights(-1);else{lights(0);$('lights').hidden=true;}
         if(race.bots)fleet(race.bots,(now-race.startTime)/1000);
         $('time').textContent=fmt(now-race.startTime);

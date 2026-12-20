@@ -2664,7 +2664,7 @@ ${bedLight('terrainPoint.y')}
     // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
     const body=createBodyPhysics({floor:deckAt,terrain:terrainSurface,steps:()=>furniture.steps?.()||[]});
     const autos=createStreetCars(THREE,{tyres:tractor.tyres,bumpTree:(x,z,a)=>{treeBump.value.set(x,z,elapsed,a);globalThis.walkBlackbox?.event('tree-bump',a);},smash:(x,z,r,dx,dz,v)=>{const damage={work:0};return (farm.smash(x,z,r,dx,dz,v,null,damage)||0)+(estate?.knock?.(x,z,r,dx,dz,null)||0);},city,earth,resident,collision,ground:terrainSurface,floor,riverLevel,keys,camera,limit:field.limit,
-        blocked:()=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting||!!globalThis.RaceTrack?.hold,
+        blocked:(inputOnly=false)=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting||(!inputOnly&&!!globalThis.RaceTrack?.hold),
         reset(){target=null;stopInput();body.reset();acts.clearQueue();garden.cancel();}});
     // Автодром на «Дальних лугах»: трассы, ворота, светофор, заезд на время и призрак (race-track.js).
     const raceTrack=typeof createRaceTrack==='function'?createRaceTrack(THREE,scene,{ground,texture,collision,autos,earth,riverLevel}):null;
@@ -2737,7 +2737,7 @@ ${bedLight('terrainPoint.y')}
     window.addEventListener('keydown',e=>{
         if(e.code!=='Space'||e.repeat||!camPanel.hidden||typing(e)||e.ctrlKey||e.metaKey||e.altKey)return;
         if(e.target!==document.body&&!e.target?.closest?.('#scene'))return;
-        if(globalThis.FishingGame?.open_||document.querySelector('dialog[open]')||walkPanelOpen()||tractor.driving||ride.riding)return;
+        if(globalThis.FishingGame?.open_||document.querySelector('dialog[open]')||walkPanelOpen()||tractor.driving||ride.riding||autos.active)return;
         e.preventDefault();wantJump();
     });
     const fatigue=createFatigueRest(person);

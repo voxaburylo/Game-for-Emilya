@@ -193,15 +193,17 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         chassis.vectorToWorldFrame(tmp.set(0,0,1),fw);
         return fw;
     }
-    function step(dt,gas,turn){
+    function step(dt,gas,turn,braking=false){
         if(!vehicle)return 0;
+        if(braking)gas=0;
         const c=car,{base:mass,drive}=info,t=tuneOf(c);   // мотор и тормоза — по массе без облегчения
         if(Math.hypot(chassis.position.x-field.x,chassis.position.z-field.z)>7)makeField(chassis.position.x,chassis.position.z);
         if((wallClock-=dt)<=0||!wallKey){wallClock=.5;refreshWalls();}
         const f=forward(),v=chassis.velocity.dot(f);
         // Руль: плавно, на скорости угол меньше.
         const max=.55*(1-.4*Math.min(1,Math.abs(v)/14));
-        c.steer+=(turn*max-c.steer)*(1-Math.exp(-6*dt));
+        const rate=!turn||turn*c.steer<0?10:6;
+        c.steer+=(turn*max-c.steer)*(1-Math.exp(-rate*dt));
         // Угол заноса: насколько скорость смотрит мимо носа машины.
         const vel=chassis.velocity,flat=Math.hypot(vel.x,vel.z);
         const raw=flat>2?Math.abs(Math.atan2(vel.x*f.z-vel.z*f.x,vel.x*f.x+vel.z*f.z)):0;
@@ -228,11 +230,11 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             w.frictionSlip=.85*t.grip*(1-t.soft*s)*loose*caught*steep*surface;
             if(w.isFrontWheel)vehicle.setSteeringValue(-c.steer,i);
         }
-        c.brake=gas*v<-.3;
+        c.brake=braking||gas*v<-.3;
         // Мотор: тянет сильно с места, на скорости слабее (мощность ограничена).
         // Педаль газа нажимается плавно (~0,6 с), а не рывком.
         c.throttle=(c.throttle||0)+(gas-(c.throttle||0))*(1-Math.exp(-(gas?2.6:8)*dt));
-        if(Math.abs(c.throttle)<.02)c.throttle=0;
+        if(c.brake||Math.abs(c.throttle)<.02)c.throttle=0;
         // Первая передача тянет сильно (до 0,6 g), дальше мощность ограничена.
         // c.boost: мотор после тюнинга (до ×1,5) или сломанная машина (меньше 1), garage.js.
         const boost=c.boost||1;

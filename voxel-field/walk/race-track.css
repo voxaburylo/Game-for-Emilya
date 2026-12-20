@@ -49,7 +49,22 @@
 #race-hud .rh-lights[hidden],#race-hud .rh-drift[hidden]{display:none}
 #race-hud .rh-cancel{pointer-events:auto;border:none;color:white;background:#ffffff26;border-radius:50%;width:38px;height:38px;font-size:22px}
 #race-hud{gap:7px;padding:4px 6px 4px 10px;z-index:91;white-space:nowrap;font-size:18px}
-#race-hud .rh-drift{min-width:90px}
+#race-hud .rh-drift{min-width:76px}
+#race-hud{box-sizing:border-box;max-width:calc(100vw - 16px);gap:6px}
+#race-hud .rh-cancel{flex:none;width:44px;height:44px}
+#race-hud .rh-best:empty,#race-hud .rh-laps:empty{display:none}
+#race-hud .rh-drift span{margin-left:15px}
+#race-hud .rh-drift b:after{font-size:14px}
+@media(max-width:450px){
+  #race-hud .rh-time{min-width:2ch}
+  #race-hud .rh-lights{gap:3px}
+  #race-hud .rh-lights i{width:13px;height:13px}
+  #race-hud .rh-best{font-size:14px}
+  #race-hud.drift:has(.rh-lights:not([hidden])) .rh-drift{display:none}
+}
+@media(max-height:505px){
+  #race-hud,#cup-key{top:calc(env(safe-area-inset-top) + 10px)}
+}
 #race-hud .rh-drift b{max-width:58px}
 #race-hud.drift .rh-lights:not([hidden]){display:flex}
 @media(max-height:505px){

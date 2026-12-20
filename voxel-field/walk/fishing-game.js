@@ -1329,7 +1329,7 @@ const FishingGame=(()=>{
         if(warmed||preloaded)return;warmed=true;
         const W=FishingWeather[FishingWeather.pick()];
         const fishIds=Object.keys(FishSpecies).filter(k=>typeof FishSpecies[k]==='object'&&FishSpecies[k].name);
-        const urls=['fishing/sky-'+W.sky+'.jpg','fishing/bed-diff.jpg','fishing/bed-nor.jpg','models/water-normals.jpg','fishing/pier.glb','fishing/rod.glb','fishing/float.glb','fishing/lure.glb',...fishIds.map(id=>'fishing/fish-'+id+'.glb')];
+        const urls=['fishing/sky-'+W.sky+'.jpg','fishing/bed-diff.jpg','fishing/bed-nor.jpg','models/water-normals.jpg','fishing/pier.glb','fishing/rod.glb','fishing/float.glb','fishing/lure.glb',...new Set(fishIds.map(id=>'fishing/fish-'+(FishSpecies[id].from||id)+'.glb'))];
         (async()=>{for(const u of urls){try{await fetch(u,{priority:'low'}).then(r=>r.arrayBuffer());}catch{}}})();
     }
     let pierBuf=null;

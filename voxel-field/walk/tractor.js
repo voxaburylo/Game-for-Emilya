@@ -501,14 +501,14 @@ function farmDriverGrip(THREE){
 // чтобы большим пальцем можно было плавно переложить руль, не отпуская газ.
 function bindDrivePad(pad,pedals,blocked){
     const buttons=Array.from(pad.querySelectorAll('button[data-k]'));
-    const wheel=pad.querySelector('.steering');
+    const wheel=pad.querySelector('.steering'),carPad=pad.id==='car-drive';
     const contacts=new Map();
     function sync(){
         let steer=0;
-        pedals.gas=pedals.reverse=false;
+        pedals.gas=pedals.reverse=pedals.brake=false;
         for(const touch of contacts.values()){
             if(touch.turn)steer+=touch.axis;
-            else pedals[touch.key]=true;
+            else if(touch.key)pedals[touch.key]=true;
         }
         pedals.steer=Math.max(-1,Math.min(1,steer));
         for(const b of buttons){
@@ -520,9 +520,12 @@ function bindDrivePad(pad,pedals,blocked){
         if(t.turn){
             const offset=(e.clientX-t.center)/t.radius;
             // Небольшая мёртвая зона по центру и полный выворот у стрелок.
-            t.axis=Math.sign(offset)*Math.min(1,Math.max(0,(Math.abs(offset)-.09)/.62));
+            const u=Math.min(1,Math.max(0,(Math.abs(offset)-.09)/.62));
+            // Больше хода для небольших поправок, полный выворот у края.
+            t.axis=Math.sign(offset)*(carPad?u*(.48+.52*u):u);
         }else{
             // Палец можно перевести между педалями без потери захвата руля.
+            if(carPad)t.key=null;
             for(const {key,r} of t.pedals){
                 if(r&&e.clientX>=r.left&&e.clientX<=r.right&&e.clientY>=r.top&&e.clientY<=r.bottom)t.key=key;
             }
@@ -541,7 +544,9 @@ function bindDrivePad(pad,pedals,blocked){
             if(turn){
                 const r=wheel.getBoundingClientRect();
                 touch.radius=r.width/2;touch.center=r.left+touch.radius;
-            }else touch.pedals=buttons.filter(b=>['gas','reverse'].includes(b.dataset.k))
+            }else touch.pedals=buttons.filter(b=>carPad
+                ?(key==='reverse'?b.dataset.k==='reverse':['gas','brake'].includes(b.dataset.k))
+                :['gas','reverse'].includes(b.dataset.k))
                 .map(b=>({key:b.dataset.k,r:b.getBoundingClientRect?.()}));
             contacts.set(e.pointerId,touch);
             try{b.setPointerCapture(e.pointerId);}catch{} // Отпускание также слушаем на окне.

@@ -26,11 +26,15 @@ function racePoint(t,s,offset=0){
 // независим от частоты кадров. На финише можно досчитать время отставших.
 function raceOpponent(t,i){
     const pad=t.kind==='pad',dirt=t.kind==='dirt',slot=i+1;
-    const start=t.grid[slot],lane=(slot%2?-1:1)*(t.half||4)*.45;
+    const lane=(slot%2?-1:1)*(t.half||4)*.45;
     const bot={name:['Ліза','Данило','Софія'][i],id:'npc'+i,score:0,combo:0,
         s:slot<2?-7:-14,v:0,angle:0,steer:0,step:0};
-    const radius=pad?Math.hypot(start.x-t.x,start.z-t.z):0;
-    const phi=pad?Math.atan2(start.z-t.z,t.x-start.x):0;
+    // На арене медленный соперник едет по меньшей дуге. Одинаковая средняя
+    // угловая скорость и разнос на треть круга исключают наезд на соседа.
+    // Внешнюю полосу у стартового места оставляем игроку.
+    const pace=1-i*.103;
+    const radius=pad?t.r*.48*pace:0;
+    const phi=pad?(i+.5)*2*Math.PI/3:0;
     function pose(){
         if(pad){
             const a=phi+bot.s/radius;
@@ -53,7 +57,7 @@ function raceOpponent(t,i){
                 bend=Math.sin(b.yaw-a.yaw);
             }
             const top=pad?8.2:dirt?10.6:14.4;
-            const speed=top*(1-i*.103+.044*Math.sin(time*.8+i))*(pad?1:1-.42*Math.abs(bend));
+            const speed=top*(pace+.044*Math.sin(time*.8+i))*(pad?1:1-.42*Math.abs(bend));
             bot.v+=Math.max(-7*dt,Math.min(4.4*dt,speed-bot.v));
             bot.s+=dt*bot.v;bot.steer=.48*bend;
             const slip=t.time&&Math.abs(bend)>.24?.42+.19*Math.sin(time*1.8+i)-i*.055:0;
@@ -142,6 +146,7 @@ function raceMenu(start,stop,fmt){
         box.innerHTML='<div class="cup-heading"><strong>'+title+'</strong>'+btn('close','×')+'</div>'+html;
         box.querySelector('[data-cup="close"]').setAttribute('aria-label','Закрити');
         if(!box.open)box.showModal();
+        box.scrollTop=0;
     }
     function preview(t){
         const path=t.line?'<path d="M'+t.line.filter((_,i)=>i%3===0).map(p=>p.x.toFixed(1)+' '+p.z.toFixed(1)).join(' L')+' Z"/>':'<circle cx="0" cy="0" r="15"/>';
@@ -178,7 +183,8 @@ function raceMenu(start,stop,fmt){
         draw(raceEvents[track][0],'<p>'+text+'</p>'+btn('close','Вийти'));
     }
     function podium(r){
-        page='results';
+        // Вызов с трассы может запустить другую гонку, минуя меню.
+        track=r.t.id;mode=r.mode;page='results';
         const {places,coins,failed}=r.award;
         const me=places.find(x=>x.me);
         draw(!Number.isFinite(me?.ms)?'Не фінішували':r.mode==='solo'?'Фініш':me.place+' місце',
