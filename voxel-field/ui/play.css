@@ -72,9 +72,9 @@ html body #landscape-menu .catalog-head button,html body #goals-panel #goals-clo
     display:grid;place-items:center;background:#f1ebdd!important;border:0!important;padding:0!important;
     font:700 27px/1 var(--ui-font)!important;border-radius:50%!important;box-shadow:none!important
 }
-html body #life-hud #life-menu:not(.preferences)>.kid-grid>:is(.graphics-control,.lens-controls,.camera-settings,#home-install,#life-sound,#kid-voice,#account-settings,#sign-out,#cdev-open),
+html body #life-hud #life-menu:not(.preferences)>.kid-grid>:is(.graphics-control,.lens-controls,.camera-settings,#home-install,#life-sound,#camera-follow-tile,#kid-voice,#account-settings,#sign-out,#cdev-open),
 html body #life-hud #life-menu:not(.preferences) #settings-back,
-html body #life-hud #life-menu.preferences>.kid-grid>:is(button,a):not(#life-sound,#kid-voice,#account-settings,#sign-out,#cdev-open),
+html body #life-hud #life-menu.preferences>.kid-grid>:is(button,a):not(#life-sound,#camera-follow-tile,#kid-voice,#account-settings,#sign-out,#cdev-open),
 html body #life-hud #life-menu>.kid-grid>[hidden],html body #life-hud #hero-panel [hidden],html body #landscape-menu .catalog-head [hidden]{display:none!important}
 #life-menu #center{order:-5}#life-menu #world-atlas{order:-4}#life-menu #menu-phone{order:-3}
 #life-menu #edit-look{order:-2}#life-menu #change-hero{order:-1}
@@ -104,9 +104,6 @@ html body #landscape-menu.shelf-root #item-sections>button[data-shelf-tab]::befo
 html body #hero-panel #produce .pantry-tile::before{
     --icon-size:clamp(52px,16vw,69px);position:static;display:block;border-radius:0;filter:var(--toy-lift)
 }
-html body #life-menu.preferences>.kid-grid>button[aria-pressed=false]::before{filter:grayscale(.8);opacity:.6}
-#life-menu.preferences [aria-pressed]::after{content:"Увімк";color:#266345;font-size:12px}
-#life-menu.preferences [aria-pressed=false]::after{content:"Вимк";color:#814925}
 @media(hover:hover){
     html body #life-hud #life-menu>.kid-grid>:is(button,a)[data-art]:hover,
     html body #landscape-menu.shelf-root #item-sections>button[data-shelf-tab]:hover,

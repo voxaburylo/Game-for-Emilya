@@ -51,6 +51,26 @@
             if(full&&b.getAttribute('aria-label')!==full)b.setAttribute('aria-label',full);
         }
     }
+    // 20.12 (F1): все переключатели «вкл / выкл» в меню — одна плитка-картинка (класс kid-switch):
+    // зелёная — включено, серая — выключено, без слов. «Автоповорот камеры» был строкой с ползунком,
+    // теперь — такая же плитка, как «Звук». Сам флажок #camera-follow остаётся (его читает walk.js),
+    // плитка лишь нажимает его и повторяет его состояние.
+    function fixSwitches(){
+        const card=document.querySelector('#life-menu>.life-card');if(!card)return;
+        document.getElementById('life-sound')?.classList.add('kid-switch');
+        const box=document.getElementById('camera-follow');if(!box)return;
+        let t=document.getElementById('camera-follow-tile');
+        if(!t){
+            t=document.createElement('button');t.type='button';t.id='camera-follow-tile';t.className='kid-switch';
+            t.setAttribute('data-art','kid-follow');t.textContent='Автоповорот';
+            t.title='Автоповорот камеры при ходьбе';t.setAttribute('aria-label',t.title);
+            t.onclick=()=>{box.click();};
+            box.addEventListener('change',()=>t.setAttribute('aria-pressed',String(box.checked)));
+            box.closest('label')?.classList.add('kid-switch-source');
+            card.append(t);
+        }
+        if(t.getAttribute('aria-pressed')!==String(box.checked))t.setAttribute('aria-pressed',String(box.checked));
+    }
     function fixChips(){
         if(!dock){dock=document.createElement('div');dock.id='top-chips';(document.getElementById('hud-activity')||document.body).prepend(dock);}
         for(const id of CHIPS){
@@ -73,7 +93,7 @@
         if(b.title!==title){b.title=title;b.setAttribute('aria-label',title);}
     }
     let queued=false;
-    function run(){queued=false;try{fixMenu();fixChips();fixTray();fixNet();}catch(e){console.warn('kid-icons',e);}}
+    function run(){queued=false;try{fixMenu();fixSwitches();fixChips();fixTray();fixNet();}catch(e){console.warn('kid-icons',e);}}
     const later=()=>{if(!queued){queued=true;requestAnimationFrame(run);}};
     new MutationObserver(later).observe(document.body,{childList:true,subtree:true,characterData:true});
     run();
