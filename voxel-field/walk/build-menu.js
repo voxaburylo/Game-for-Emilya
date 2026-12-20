@@ -33,8 +33,8 @@
         {k:'room',name:'Комната',img:I+'rooms/room.webp',icon:'room',items:()=>roomPath(pageItems('rooms'))},
         {k:'foundation',name:'Фундамент',img:I+'foundations/stone.webp',items:()=>pageItems('foundations')},
         {k:'walls',name:'Стены',img:I+'walls/brick.webp',items:()=>pageItems('walls')},
-        {k:'doors',name:'Двери',img:I+'furniture/door_oak_panel.webp',items:()=>furnItems(furn('Двери')())},
-        {k:'windows',name:'Окна',img:I+'furniture/win_shutters_green.webp',items:()=>furnItems(furn('Окна')())},
+        {k:'doors',name:'Двери',img:I+'furniture/door_oak_panel.webp',items:()=>openings('Двери')},
+        {k:'windows',name:'Окна',img:I+'furniture/win_shutters_green.webp',items:()=>openings('Окна')},
         {k:'floor',name:'Пол',img:I+'floors/floor-herringbone_parquet.webp',items:()=>[
             ...swatchGroup('Ламинат',pageItems('laminate')),...swatchGroup('Паркет',pageItems('fl-wood')),...swatchGroup('Мрамор',pageItems('marble')),
             ...swatchGroup('Ковёр',pageItems('fl-soft')),...group('Краска',decorFloorPaint())]},
@@ -100,6 +100,10 @@
         return list.map(it=>({id:'f:'+it.id,label:it.name,price:'₵ '+(shop?.priceOf(it.id)??''),img:icons.furniture?.[it.id]?.file||it.thumb||T+it.id+'.jpg',furn:it.id,run(){shop?.pick(it.id);}}));
     }
     const group=(name,items)=>items.length?[{group:name},...items]:[];
+    // B5: двери и окна по группам картинками («Одна створка / Две / Стеклянные», «Узкие / Широкие»)
+    // из furnitureShop.openingGroups (furniture.js, ветка B5); без неё — одним рядом, как раньше.
+    const openings=cat=>{const g=globalThis.furnitureShop?.openingGroups?.(cat);
+        return g?g.flatMap(x=>x.items?.length?[{group:x.group,img:x.img},...furnItems(x.items)]:[]):furnItems(furn(cat)());};
     // B2: «сначала фундамент, потом стены» — дорожка из двух картинок со стрелкой вместо цифр 1 и 2.
     // Пока на участке нет ни одного фундамента, «Стены и пол» серые с замком, а «Фундамент» мигает;
     // нажатие на запертые стены само выбирает фундамент.
