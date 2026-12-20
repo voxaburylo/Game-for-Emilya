@@ -434,6 +434,10 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
         if(t.picture){
             if(!page)list[2]='picture';
             else list.push('cheer');
+        }else if(t.help){
+            // Уличный работник занят делом (town-crowd.js): «Помочь» вместо «Подбодрить», а оно — на второй странице.
+            if(!page)list[2]='help';
+            else list.push('cheer');
         }
         let wanted=t.want;
         if(t.kid&&page){
@@ -456,6 +460,9 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
         for(const id of list){
             if(id==='picture'){
                 tile('Рисунок','pencil',()=>picture(t),'picture');continue;
+            }
+            if(id==='help'){
+                tile('Помочь',t.help?.icon||'help',()=>helpOut(t),'help');continue;
             }
             if(id==='more'){
                 tile('Ещё',null,()=>navigate(1),'more').classList.toggle('wanted',wanted===id);continue;
@@ -498,6 +505,19 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
         }
         box.scrollTop=0;
         back.focus({preventScroll:true});
+    }
+    function helpOut(t){
+        if(current()!==t||!t.helpOut){close();return;}
+        if(performance.now()<lock)return;
+        lock=performance.now()+900;
+        clear();
+        const before=t.joy(),{gain,line}=t.helpOut();
+        person.gesture(t.help?.gesture==='wave'?'wave':'pick');person.react('smile');
+        if(gain>0)reward();
+        meter(t,t.joy()-before);
+        exchange('',line);
+        globalThis.KidHints?.speak?.(line);
+        render(t);
     }
     function navigate(n){
         const t=current();if(!t){close();return;}

@@ -2682,9 +2682,20 @@ ${bedLight('terrainPoint.y')}
     }
     const town=createTownLife(THREE,{scene,city,collision,player:resident,playerHeight:person.height,mobile,shadow:peopleShadow,map:districtMap,makeProp:acts.makeProp,
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
+    // Уличные работники общего мозга TownBrain (town-brain.js, town-streets.js): дворник, садовница, почтальон…
+    const crowd=typeof createTownCrowd==='function'?createTownCrowd(THREE,{scene,player:resident,collision,mobile,shadow:peopleShadow,city,
+        surface:(x,z)=>globalThis.fishingPiers?.deckAt(x,z)??city.floorAt(x,z)??city.surface(x,z),
+        pay:n=>earth.pay(-n),notice:(title,text)=>typeof walkNotice==='function'&&walkNotice(title,text,2500),
+        prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null}):null;
+    globalThis.walkCrowd=crowd;   // для проверки
+    // Машины горожан на асфальтовых улицах «Центра» (town-traffic.js): тормозят перед людьми.
+    const traffic=typeof createTownTraffic==='function'?createTownTraffic(THREE,{scene,player:resident,collision,mobile,
+        surface:(x,z)=>city.surface(x,z),
+        obstacles:()=>[...town.targets(),...(crowd?.targets()||[])].map(t=>t.body.position).concat(autos.active&&autos.car?[autos.car]:[])}):null;
+    globalThis.walkTraffic=traffic;
     const social=createSocial(THREE,{scene,camera,person,chosen,family,net,collision,floor,riverLevel,limit:field.limit,
         load:model=>loadForestActor('resident',heights.resident,model),
-        shadow:peopleShadow,citizens:town.targets,
+        shadow:peopleShadow,citizens:()=>crowd?[...town.targets(),...crowd.targets()]:town.targets(),
         leaving,blocked:()=>leaving()||garden.enabled||garden.action||city.busy||cityDev.active||farm.active||
             decor.active||furniture.active||furnitureOpen()||acts.acting||body.climbing||body.falling||
             berries.picking||litter.picking||mushrooms.picking||resident.position.y<riverLevel-.5,
@@ -3256,6 +3267,8 @@ ${bedLight('terrainPoint.y')}
         graphics.pace(frameTime,!!coverState);
         perf?.part(6);
         town.update(dt,social.talking);
+        crowd?.update(dt,social.talking);
+        traffic?.update(dt);
         social.update(dt);
         perf?.part(7);
         if(!worldPaused){
