@@ -43,12 +43,13 @@ test('Тюнинг из сети: только известные поля и ч
 test('Чужая машина видна с цветом и спойлером, едет плавно между снимками и пропадает при выходе',async()=>{
     const scene=new THREE.Scene();
     const garage=context.createCarGarage(THREE,{scene,earth:{family:{}},furniture:{},collision:{},ground:()=>0});
-    const cars=context.createNetCars(THREE,scene,{load:loadCar,dress:c=>garage.dress(c)});
+    let loaded;
+    const cars=context.createNetCars(THREE,scene,{load:model=>(loaded=loadCar(model)),dress:c=>garage.dress(c)});
     const send=(x,tune)=>{
         cars.receive('p1',context.packNetCar({model:'hatchback',x,y:0,z:5,q:{x:0,y:0,z:0,w:1},steer:0,v:8.3}),tune,clock);
     };
     send(0,{paint:0xc0221d,wing:true});
-    await new Promise(r=>setTimeout(r,50));
+    await loaded; // Дожидаемся разбора GLB, независимо от загрузки процессора.
     for(let i=1;i<=6;i++){clock+=125;send(i,undefined);cars.update(.016);}
     const c=cars.car('p1');
     assert.ok(c.mesh,'машина не появилась');
@@ -128,9 +129,10 @@ test('Чужая машина оставляет колею всеми колё�
     const scene=new THREE.Scene(),calls=[],lifts=[];let commits=0;
     const tyres={wheel:(id,x,z,yaw,w,load,sign)=>calls.push({id,x,z,sign}),lift:id=>lifts.push(id),commit:()=>commits++};
     let air=0;
-    const cars=context.createNetCars(THREE,scene,{load:loadCar,dress:noop,tyres:()=>tyres,ground:()=>-air});
+    let loaded;
+    const cars=context.createNetCars(THREE,scene,{load:model=>(loaded=loadCar(model)),dress:noop,tyres:()=>tyres,ground:()=>-air});
     const send=x=>cars.receive('p2',context.packNetCar({model:'niva',x,y:0,z:0,q:{x:0,y:0,z:0,w:1},steer:0,v:6}),undefined,clock);
-    send(0);await new Promise(r=>setTimeout(r,50));
+    send(0);await loaded; // Дожидаемся разбора GLB, независимо от загрузки процессора.
     for(let i=1;i<=8;i++){clock+=125;send(i*.75);cars.update(.125);}
     const ids=new Set(calls.map(c=>c.id));
     assert.equal(ids.size,4,'колёс со следом: '+ids.size);

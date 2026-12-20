@@ -13,6 +13,7 @@ function load({roads=true}={}){
     run('frontier.js');
     run('river.js');
     run('bog.js');
+    run('race-events.js');
     run('race-track.js');
     run('homestead.js');
     const world=JSON.parse(fs.readFileSync(path.join(WALK,'valley.json'),'utf8'));

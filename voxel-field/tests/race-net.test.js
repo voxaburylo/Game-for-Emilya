@@ -40,7 +40,7 @@ function world(){
             car:()=>p.car,feedCar:(pid,c,t,time)=>fed.push({pid,c,t,time})});
         players.push(p);return p;
     }
-    return {ctx,events,sent,join,players,tick(ms=50,n=1){for(let i=0;i<n;i++){clock+=ms;for(const p of players)p.race.update();}},get clock(){return clock;}};
+    return {ctx,events,sent,join,players,client,tick(ms=50,n=1){for(let i=0;i<n;i++){clock+=ms;for(const p of players)p.race.update();}},get clock(){return clock;}};
 }
 const track={id:'dirt',laps:2,start:{x:0,z:0,yaw:0},grid:[{x:0,z:0},{x:3,z:0},{x:0,z:-5},{x:3,z:-5}]};
 
@@ -127,4 +127,72 @@ test('Дрифт: до финиша места по очкам, очки дох�
     w.tick(250,2);
     assert.equal(a.race.places.find(r=>r.id==='bbb').place,1);
     assert.equal(b.race.places.find(r=>r.id==='bbb').place,1);
+});
+
+test('Выбор в меню: четыре участника, отдельный канал дрифта и один итог на игрока',()=>{
+    const w=world(),p=['a','b','c','d','e'].map(x=>w.join(x));
+    for(const q of p){
+        q.race.track({...track,id:q===p[4]?'slide':'ridge',autoReady:true});
+        w.tick(300);
+    }
+    assert.ok(p.every(q=>q.race.state==='lobby'));
+    w.tick(100,100);
+    assert.equal(p[4].race.state,'lobby');
+    const counts=w.events.filter(e=>e.type.endsWith('countdown'));
+    assert.equal(counts.length,4);
+    assert.equal(new Set(counts.map(e=>e.detail.heat)).size,1);
+    for(const q of p.slice(0,4))assert.equal(q.race.state,'racing');
+    p[2].race.finish(68000);p[2].race.finish(15000);
+    p[1].race.finish(69000);p[0].race.finish(69000);p[3].race.finish(71000);
+    const ends=w.events.filter(e=>e.type.endsWith('end'));
+    assert.equal(ends.length,4);
+    for(const e of ends){
+        assert.equal(e.detail.heat,counts[0].detail.heat);
+        assert.equal(e.detail.places[0].ms,68000);
+        assert.equal(e.detail.places.map(q=>q.id).join(''),'cabd');
+    }
+    assert.ok(p.slice(0,4).every(q=>q.race.state==='idle'));
+});
+
+test('Дрифт: отключение лидера не даёт ему медаль и не завершает заезд раньше времени',()=>{
+    const w=world(),a=w.join('a'),b=w.join('b');
+    for(const p of [a,b])p.race.track({...track,id:'slide',laps:0,autoReady:true});
+    w.tick(100,95);
+    b.race.progress({lap:1,score:4000});w.tick(250);
+    b.race.leave();w.tick(250);
+    assert.equal(a.race.state,'racing');
+    a.race.finish(60000,{score:99});
+    const places=w.events.at(-1).detail.places;
+    assert.equal(places[0].id,'a');
+    assert.equal(places[1].ms,Infinity);
+});
+
+test('Две копии автодрома: общий старт, первый ждёт второго, приз сохраняется один раз',()=>{
+    const w=world(),T=require('../walk/three.min.js');
+    const canvas=new Proxy({},{get:(o,k)=>o[k]||(()=>{})});
+    function player(id,slip){
+        const listeners={},hud={children:[{},{},{},{}],style:{},querySelector(){return this;},getContext:()=>canvas};
+        const ctx=vm.createContext({console,Date:{now:()=>w.clock},performance:{now:()=>w.clock},
+            document:{body:{append(){}},createElement:()=>hud},
+            addEventListener:(k,fn)=>listeners[k]=fn,dispatchEvent:e=>listeners[e.type]?.(e),
+            CustomEvent:class{constructor(type,o){this.type=type;this.detail=o.detail;}}});
+        for(const f of ['race-events.js','race-track.js','race-net.js'])vm.runInContext(read(f),ctx);
+        const car={x:0,z:0,v:8,drift:slip},earth={paid:[],pay(n){this.paid.push(-n);return true;}};
+        const autos={car,place(x,z,rot){Object.assign(car,{x,z,rot});}};
+        const net=ctx.RaceNet=ctx.createRaceNet({client:w.client(id),id,room:'game',car:()=>car,ui:false,now:()=>w.clock});
+        const track=ctx.createRaceTrack(T,new T.Scene(),{ground:()=>13,texture:async()=>new T.Texture(),autos,earth});
+        track.begin('drift','online');
+        return {track,car,earth,update(){net.update();track.update(.05);}};
+    }
+    const a=player('one',.45),b=player('two',.31);
+    for(let i=0;i<181;i++){w.tick(50);a.update();b.update();}
+    assert.equal(a.track.active,'drift');assert.equal(b.track.active,'drift');
+    assert.notEqual(a.car.x,b.car.x);
+    for(let i=0;i<1199;i++){w.tick(50);a.update();if(i<1198)b.update();}
+    assert.deepEqual(a.earth.paid,[]);
+    b.update();
+    for(let i=0;i<20;i++){w.tick(50);a.update();b.update();}
+    assert.deepEqual(a.earth.paid,[90]);assert.deepEqual(b.earth.paid,[60]);
+    a.track.stop();b.track.stop();
+    assert.equal(a.track.hold,false);assert.equal(b.track.active,null);
 });
