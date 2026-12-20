@@ -34,7 +34,7 @@ const economyDreams=[
     {id:'tractor',emoji:'🚜',name:'Трактор',price:400,how:'«Сельхозтехника» у дороги: трактор ₵ 400.',done:s=>s.tractor},
     {id:'coop',emoji:'🐔',name:'Курятник с курами',price:200,how:'Предметы → Ферма → Курятник, потом забор вокруг.',done:s=>s.coops>0},
     {id:'farm',emoji:'🚜',name:'Своя ферма',price:280,how:'Дом и бизнес → Бизнес → Ферма. Можно подработать на месте.',done:s=>!!s.properties?.farm},
-    {id:'flat',emoji:'🏙️',name:'Квартира в городе',price:480,how:'Дом и бизнес → Жильё → Квартира в городе.',done:s=>!!s.properties?.flat},
+    {id:'flat',emoji:'🏙️',name:'Квартира в городе',price:480,how:'Дом и бизнес → Жильё → Квартира в городе.',done:s=>Object.keys(s.properties||{}).some(id=>/^(?:flat(?:Hall|South)?|studio[0-3])$/.test(id))},
     {id:'shop',emoji:'🥕',name:'Своя лавка',price:320,how:'Участок под бизнес в конце дороги района (200 ₵) и лавка на нём (120 ₵).',done:s=>s.shops>0},
     {id:'land',emoji:'🌳',name:'Большой участок: ещё 2 куска земли',price:650,how:'Подойди к краю своей земли — там табличка «Продаётся».',done:s=>s.land>=2},
     {id:'house',emoji:'🏡',name:'Дом мечты на 80 м²',price:900,how:'Предметы → Стройка → Комната. Построй несколько комнат.',done:s=>s.area>=80},
@@ -44,7 +44,7 @@ const economyDreams=[
 
 const dreamArt={bike:'bike',pet:'cat',car:'garage',tractor:'tractor',coop:'hen',farm:'egg',flat:'chair',shop:'market',land:'garden',house:'house',restaurant:'dish',rich:'coins'};
 
-function createEconomy(earth,{message,openProperty}={}){
+function createEconomy(earth,{message,openProperty,wages=0}={}){
     const storage='riverside.walk.economy.v1',family=earth.family;
     const find=id=>document.getElementById(id);
     const dayKey=(d=new Date())=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
@@ -52,13 +52,18 @@ function createEconomy(earth,{message,openProperty}={}){
     let state=null;
     try{state=JSON.parse(localStorage.getItem(storage)||'null');}catch{}
     if(!state||typeof state!=='object')state={};
+    // У старых сохранений деньги копилки жили отдельно. После первой
+    // транзакции баланс, копилка, счета и заработок берутся из одной записи.
+    if(family.wallet?.version===1)state={...state,...family.wallet};
+    const count=n=>Number.isSafeInteger(n)&&n>0?n:0;
+    const today=state.today?.day===dayKey()?state.today:{};
     // Первый счёт приходит только завтра: сегодня можно спокойно осмотреться.
-    state={lastDay:typeof state.lastDay==='string'?state.lastDay:dayKey(),pending:Math.max(0,state.pending|0),
-        paid:Math.max(0,state.paid|0),dream:economyDreams.some(d=>d.id===state.dream)?state.dream:null,
+    state={lastDay:typeof state.lastDay==='string'?state.lastDay:dayKey(),pending:count(state.pending),
+        paid:count(state.paid),dream:economyDreams.some(d=>d.id===state.dream)?state.dream:null,
         done:Array.isArray(state.done)?state.done.filter(id=>economyDreams.some(d=>d.id===id)):[],
-        today:state.today&&state.today.day===dayKey()?state.today:{day:dayKey(),earned:0,spent:0,bill:0},
-        ready:!!state.ready,market:state.market,piggy:Math.max(0,state.piggy|0),
-        payable:Math.max(0,+state.payable||0)};
+        today:{day:dayKey(),earned:count(today.earned),spent:count(today.spent),bill:count(today.bill)},
+        ready:!!state.ready,market:state.market,piggy:count(state.piggy),
+        payable:Math.min(count(state.pending),Math.max(0,+state.payable||0))};
     const savings=()=>family.coins+(state.piggy||0);
     function save(){try{localStorage.setItem(storage,JSON.stringify(state));}catch{}}
     const emit=(type,detail={})=>dispatchEvent(new CustomEvent('economy',{detail:{type,...detail}}));
@@ -139,9 +144,11 @@ function createEconomy(earth,{message,openProperty}={}){
         if(state.today.day!==today)state.today={day:today,earned:0,spent:0,bill:0};
         if(state.lastDay===today)return;
         const days=Math.max(0,Math.min(economyRules.maxDays,dayIndex(today)-dayIndex(state.lastDay)));
+        if(!Number.isFinite(days)){state.lastDay=today;save();return;}
+        if(days<=0)return; // Перевод часов назад не открывает второй день процентов.
         state.lastDay=today;
         if(state.piggy>0&&days>0){
-            let grow=0;for(let i=0;i<days;i++){const g=Math.floor(Math.min(state.piggy,economyRules.piggyCap)*economyRules.piggyRate);state.piggy+=g;grow+=g;}
+            let grow=0;for(let i=0;i<days;i++){const g=Math.floor(Math.min(state.piggy,economyRules.piggyCap)*economyRules.piggyRate);if(!Number.isSafeInteger(state.piggy+g))break;state.piggy+=g;grow+=g;}
             if(grow>0){walkNotice('🐷 Копилка выросла · +₵ '+grow,'теперь в копилке ₵ '+state.piggy);emit('piggy-grew',{amount:grow});}
         }
         const before=state.pending;
@@ -153,6 +160,7 @@ function createEconomy(earth,{message,openProperty}={}){
             walkNotice('🧾 💡 💧 Пришёл счёт за дом · ₵ '+bill,poor?'🫐 ✉️ 🎣 Заработай — счёт оплатится сам':
                 'свет, вода, налог на землю',poor?6000:undefined);
         }
+        if(earth.bindWallet)earth.pay(0); // Сохраняем новый день вместе с процентами.
         save();
     }
     // Ждёт оплаты не больше счёта за один день: долг не копится, и ребёнок не «застревает» на 30 ₵.
@@ -162,26 +170,69 @@ function createEconomy(earth,{message,openProperty}={}){
     function payBills(){
         if(!state.pending){if(state.payable){state.payable=0;save();}return;}
         const cap=pendingCap();
-        if(state.pending>cap){state.pending=cap;save();if(!state.pending)return;}
+        if(state.pending>cap){state.pending=cap;state.payable=Math.min(state.payable,cap);save();if(!state.pending)return;}
         const spare=Math.max(0,family.coins-economyRules.keep);
         // Денег с запасом (вдвое больше счёта) — платим сразу, как раньше. Иначе — из половины заработка.
-        const can=spare>=state.pending*2?state.pending:Math.min(state.pending,Math.floor(state.payable),spare);
+        const can=spare>=(state.pending+state.today.bill)*2?state.pending:Math.min(state.pending,Math.floor(state.payable),spare);
         if(can<=0)return;
-        state.payable-=can;
-        family.coins-=can;state.pending-=can;state.paid+=can;state.today.bill+=can;
-        lastCoins=family.coins;earth.touch();save();
+        const payable=state.payable;
+        state.pending-=can;state.paid+=can;state.today.bill+=can;
+        state.payable=state.pending?Math.max(0,payable-can):0;
+        if(!internalPayment(can)){
+            state.pending+=can;state.paid-=can;state.today.bill-=can;state.payable=payable;
+            return;
+        }
+        save();
         emit('bill-paid',{amount:can});
         if(!state.pending)message?.('Счёт за дом оплачен · ₵ '+can+'.');
     }
 
     // ---------- приход и расход за день (по изменению кошелька) ----------
-    let lastCoins=family.coins;
+    // После возвращения из карьера оплата уже в кошельке к моменту запуска меню.
+    let lastCoins=family.coins-wages;
+    function preview(){
+        const day=dayKey(),d=family.coins-lastCoins;
+        const today=day===state.today.day?{...state.today}:{day,earned:0,spent:0,bill:0};
+        let payable=state.payable;
+        if(d>0){
+            today.earned+=d;
+            if(state.pending)payable=Math.min(state.pending,payable+d*economyRules.billShare);
+        }else today.spent-=d;
+        const {lastDay,pending,paid,piggy,done}=state;
+        return {version:1,lastDay,pending,paid,piggy,done:done.slice(),today,payable};
+    }
+    function accept(receipt){
+        state.today=receipt.today;state.payable=receipt.payable;
+        lastCoins=family.coins;
+    }
+    earth.bindWallet?.({preview,accept});
+    if(wages)earth.pay(0); // Сохраняем отчёт даже при немедленном выходе.
     function watchCoins(){
-        const d=family.coins-lastCoins;lastCoins=family.coins;
-        if(!d)return;
-        if(d>0){state.today.earned+=d;if(state.pending)state.payable=Math.min(state.pending,state.payable+d*economyRules.billShare);}
-        else state.today.spent-=d;
-        save();
+        if(family.coins===lastCoins)return;
+        accept(preview());save();
+    }
+    // Счета и переводы внутри семьи не смешиваем с покупками и выручкой.
+    function internalPayment(cost){
+        const previous=lastCoins;
+        lastCoins=family.coins-cost;
+        if(earth.pay){
+            if(earth.pay(cost))return true;
+        }else{
+            family.coins-=cost;
+            if(earth.touch()!==false)return true;
+            family.coins+=cost;
+        }
+        lastCoins=previous;
+        return false;
+    }
+    function transfer(amount){
+        rollDay();watchCoins();
+        if(!amount||!Number.isSafeInteger(state.piggy+amount)||state.piggy+amount<0||amount>family.coins)return;
+        state.piggy+=amount;
+        if(!internalPayment(amount)){
+            state.piggy-=amount;message?.('Перевод не сохранён. Монеты остались на месте.');return;
+        }
+        save();if(amount>0)emit('saved',{amount});render(true);refreshBar();
     }
 
     // ---------- мечты ----------
@@ -189,7 +240,8 @@ function createEconomy(earth,{message,openProperty}={}){
         const s=assets();
         for(const d of economyDreams){
             if(state.done.includes(d.id)||!d.done(s))continue;
-            state.done.push(d.id);family.xp+=economyRules.dreamXp;earth.touch();
+            state.done.push(d.id);family.xp+=economyRules.dreamXp;
+            if(!internalPayment(0)){state.done.pop();family.xp-=economyRules.dreamXp;continue;}
             if(state.dream===d.id){state.dream=null;state.ready=false;}
             save();emit('dream-done',{id:d.id});
             walkNotice('🌟 Мечта сбылась: '+d.name,'+'+economyRules.dreamXp+' опыта · выбери новую мечту в кошельке',4500);
@@ -287,8 +339,8 @@ function createEconomy(earth,{message,openProperty}={}){
         kids.push(el('div',{className:'eco-row'},el('span',{textContent:'В копилке'}),el('b',{textContent:coin(state.piggy)})));
         kids.push(el('p',{textContent:'Каждый новый день копилка прибавляет '+Math.round(economyRules.piggyRate*100)+'%. '+(growth>0?'Завтра будет +'+coin(growth)+'.':'Положи хотя бы ₵ 34, чтобы она начала расти.')+' Деньги в копилке не тратятся на счета.'}));
         const pig=el('div',{className:'eco-pig'});
-        const put=n=>{n=Math.min(n,family.coins);if(n<=0)return;family.coins-=n;state.piggy+=n;lastCoins=family.coins;earth.touch();save();emit('saved',{amount:n});render();refreshBar();};
-        const take=()=>{const n=state.piggy;if(!n)return;state.piggy=0;family.coins+=n;lastCoins=family.coins;earth.touch();save();render();refreshBar();};
+        const put=n=>transfer(Math.min(n,family.coins));
+        const take=()=>transfer(-state.piggy);
         for(const [t,fn,off] of [['Положить '+coin(Math.min(family.coins,10)),()=>put(10),family.coins<1],
             ['Положить '+coin(Math.min(family.coins,50)),()=>put(50),family.coins<1],
             ['Половину · '+coin(Math.floor(family.coins/2)),()=>put(Math.floor(family.coins/2)),family.coins<2],['Забрать всё',take,!state.piggy]]){
@@ -333,7 +385,7 @@ function createEconomy(earth,{message,openProperty}={}){
             (buttons.find(b=>!b.disabled&&b.textContent===focused.textContent)||panel.querySelector('[aria-pressed=true]'))?.focus({preventScroll:true});
         }
     }
-    function show(){panel.hidden=false;render(true);panel.scrollTop=0;panel.querySelector('.eco-close')?.focus();}
+    function show(){tick();panel.hidden=false;render(true);panel.scrollTop=0;panel.querySelector('.eco-close')?.focus();}
     function hide(){panel.hidden=true;pickDream=false;}
     addEventListener('keydown',e=>{if(e.key==='Escape'&&!panel.hidden)hide();});
 

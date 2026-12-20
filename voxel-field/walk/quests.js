@@ -145,7 +145,7 @@ function questRandom(seed){
     return ()=>{h=Math.imul(h^h>>>15,2246822507);h=Math.imul(h^h>>>13,3266489909);return ((h^=h>>>16)>>>0)/4294967296;};
 }
 const questMushrooms=['porcini','boletus','chanterelle'];   // съедобные грибы (mushrooms.js)
-const questPresence=new Set(['spadeOwned','carrotSown','atHome','axeOwned','inPineForest','onMountain','inCity','horseTamed','roof','stocked']);
+const questPresence=new Set(['spadeOwned','carrotSown','atHome','axeOwned','inPineForest','onMountain','inCity','horseTamed','roof','homeLots','bizLots','shops','stocked']);
 
 // Keep story indices and rewards intact while outdoor tasks are unavailable.
 const seasonalCounters=new Set(['spadeOwned','dug','carrotSown','picked','sown','jobs','caught',
@@ -154,6 +154,13 @@ const questPaused=step=>!!(globalThis.WorldWeather?.winter&&step&&seasonalCounte
 function availableDailies(has){
     return dailyPool.filter(t=>(!t.requires||has[t.requires])&&!questPaused(t)&&
         !(globalThis.WorldWeather?.winter&&['soldVeg','soldFish','cooked'].includes(t.count)));
+}
+
+// Первый участок бесплатный. Зеркало в land.v1 впервые записывается
+// и при покупке корзинки, поэтому считаем только расширение владений.
+function questExtraLots(owned){
+    const count=globalThis.Homestead?.mine?.size??new Set(owned.filter(id=>/^(home|d\d+)-\d+-\d+$/.test(id))).size;
+    return Math.max(0,count-1);
 }
 
 function createQuests(earth,{showPage=()=>{},openBag=null}={}){
@@ -216,7 +223,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         case 'tamed':return animals().filter(a=>a.tamed).length;
         case 'coops':return (read('riverside.walk.farm.v1')?.coops||[]).length;
         case 'fences':return (read('riverside.walk.farm.v1')?.fences||[]).length;
-        case 'homeLots':return (read('riverside.walk.land.v1')?.owned||[]).filter(id=>String(id).startsWith('home-')).length;
+        case 'homeLots':return questExtraLots(read('riverside.walk.land.v1')?.owned||[]);
         case 'bizLots':return (read('riverside.walk.land.v1')?.owned||[]).filter(id=>String(id).startsWith('biz-')).length;
         // Корзинка у калитки (лестница бизнеса) — ещё не лавка.
         case 'shops':return Object.keys(read('riverside.walk.land.v1')?.shops||{}).filter(id=>id!=='basket').length;
@@ -239,7 +246,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         const farm=read('riverside.walk.farm.v1'),land=read('riverside.walk.land.v1'),job=read('riverside.walk.oddjobs.v1');
         const coops=farm?.coops||[];
         // Деньги в копилке тоже свои: перекладывание туда-сюда не считается заработком.
-        return {coins:family.coins+Math.max(0,read('riverside.walk.economy.v1')?.piggy|0),harvest:{...family.harvest},cooked:sum(family.cooked),fishUsed:sum(family.fishUsed),caught,
+        return {coins:family.coins+(globalThis.Economy?.state.piggy??family.wallet?.piggy??Math.max(0,read('riverside.walk.economy.v1')?.piggy|0)),harvest:{...family.harvest},cooked:sum(family.cooked),fishUsed:sum(family.fishUsed),caught,
             work:family.workStart,logs:family.logs,coops:coops.length,fed:Math.max(0,...coops.map(c=>+c.fedAt||0)),
             till:Object.values(land?.shops||{}).reduce((s,x)=>s+(x.till|0),0),letters:!!job};
     }

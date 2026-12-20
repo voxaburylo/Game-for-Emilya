@@ -225,11 +225,15 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
         if(!d){inspect.left.shift();if(!inspect.left.length)inspect=null;return;}
         const x=d.x+d.ox*1.6,z=d.z+d.oz*1.6,y=(typeof cityPlan!=='undefined'?cityPlan.level:p.y)+.2;
         ring.visible=arrow.visible=true;ring.position.set(x,y,z);arrow.position.set(x,y+1.8+.2*Math.sin(time*5),z);arrow.rotation.y+=.03;
-        if(Math.hypot(p.x-x,p.z-z)>1.6)return;
+        if(Math.hypot(p.x-x,p.z-z)>1.6){inspect.retryOutside=false;return;}
+        if(inspect.retryOutside)return;
+        if(inspect.left.length===1&&!earth.pay(-inspectPay)){
+            inspect.retryOutside=true;message('Не удалось сохранить оплату. Проверь свободное место и подойди к двери ещё раз.');return;
+        }
         inspect.left.shift();
         const ok=Math.random()<.75;
         if(inspect.left.length){message((ok?'✅ ':'🔋 ')+d.b.name+(ok?': датчик дыма пищит, всё работает!':': в датчике села батарейка — ты её заменил!')+' Дальше: '+doorById(inspect.left[0])?.b.name+'.');return;}
-        inspect=null;ring.visible=arrow.visible=false;earth.pay(-inspectPay);react?.('smile');
+        inspect=null;ring.visible=arrow.visible=false;react?.('smile');
         services.show('🧯 Проверка окончена!','Все датчики дыма в порядке. Пожарные благодарят тебя! Заработано ₵ '+inspectPay+'.',[['Ура! 🎉',()=>services.close(),true]],`<p class="svc-tip">${fireTips[st.tip++%fireTips.length]}</p>`);save();
     }
     services.boardRow('🧯','Пожарный инспектор','проверь датчики дыма в 4 зданиях · ₵ '+inspectPay,'Взять',()=>{if(inspect)message('Проверка уже идёт: '+doorById(inspect.left[0])?.b.name+'.');else startInspect();});

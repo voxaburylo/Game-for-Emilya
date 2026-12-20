@@ -495,6 +495,9 @@ function forestEarth(world,{district=false,job=null}={}){
     }
     function gradeOffset(x,z){return graded.size?offset(x,z,grades):0;}
     let lastSave=null;
+    // Один снимок для баланса и кассового отчёта. До успешной записи
+    // наблюдатель не видит ни пробных списаний, ни их откатов.
+    let wallet=null;
     function save(){
         rutCommit();
         try{
@@ -503,7 +506,8 @@ function forestEarth(world,{district=false,job=null}={}){
             if((localStorage.getItem(storage)??null)!==lastSave){
                 globalThis.location?.reload();return false;
             }
-            const state={family,projects:[...projects.values()],shift:job?.state,permits:[...permits],excavation:wild?.packDigs?.(),piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],walls:[...walls.values()],beds:[...beds.values()].filter(b=>!b.remote),grades:Array.from(graded,k=>[k,grades[k]]),scraped:[...scraped],bare:Array.from(graded,k=>disturb[k]>.004?[k,+Math.min(49,disturb[k]).toFixed(3)]:null).filter(Boolean),ruts:[...rutDepth],rutBorn:[...rutBorn].map(([k,b])=>[k,+b[0].toFixed(1),+b[1].toFixed(1)]),pits:[...pitRest].map(([k,v])=>{const b=pitBorn.get(k);return b?[k,v,+b[0].toFixed(1),+b[1].toFixed(1)]:[k,v];}),wildRuts:wild?.pack(),loose:Array.from(graded,k=>loose[k]>0?[k,loose[k]]:null).filter(Boolean),bulk:[...bulk].filter(([k])=>loose[k]>0),settling:[...active],cells:Array.from(changed,k=>[k,delta[k]]),grid:[left,top,cols],pending};
+            const receipt=wallet?.preview();
+            const state={family:receipt?{...family,wallet:receipt}:family,projects:[...projects.values()],shift:job?.state,permits:[...permits],excavation:wild?.packDigs?.(),piles:[...piles.values()],felled:[...felled],landscape:[...landscape.values()],walls:[...walls.values()],beds:[...beds.values()].filter(b=>!b.remote),grades:Array.from(graded,k=>[k,grades[k]]),scraped:[...scraped],bare:Array.from(graded,k=>disturb[k]>.004?[k,+Math.min(49,disturb[k]).toFixed(3)]:null).filter(Boolean),ruts:[...rutDepth],rutBorn:[...rutBorn].map(([k,b])=>[k,+b[0].toFixed(1),+b[1].toFixed(1)]),pits:[...pitRest].map(([k,v])=>{const b=pitBorn.get(k);return b?[k,v,+b[0].toFixed(1),+b[1].toFixed(1)]:[k,v];}),wildRuts:wild?.pack(),loose:Array.from(graded,k=>loose[k]>0?[k,loose[k]]:null).filter(Boolean),bulk:[...bulk].filter(([k])=>loose[k]>0),settling:[...active],cells:Array.from(changed,k=>[k,delta[k]]),grid:[left,top,cols],pending};
             const tyres=tyreHistory?.pack();
             // Деталь на примерке в гараже (garage.js) не сохраняется: на время записи машина как до примерки.
             const back=globalThis.carGarage?.hideTrial?.();
@@ -514,7 +518,9 @@ function forestEarth(world,{district=false,job=null}={}){
                 if(!tyres?.length)throw err;
                 next=JSON.stringify(state);localStorage.setItem(storage,next);
             }
-            lastSave=next;job?.publish();return true;
+            lastSave=next;
+            if(receipt){family.wallet=receipt;wallet.accept(receipt);}
+            job?.publish();return true;
         }catch{return false;}
     }
     // One entry per completed gesture. Keep only the cells it changed.
@@ -656,7 +662,7 @@ function forestEarth(world,{district=false,job=null}={}){
     }
     function payBuild(amount){return buildShort(amount)>0?false:pay(amount);}
     function pay(amount){
-        if(!Number.isFinite(amount)||family.coins<amount)return false;
+        if(!Number.isSafeInteger(amount)||family.coins<amount||!Number.isSafeInteger(family.coins-amount))return false;
         family.coins-=amount;
         if(!save()){family.coins+=amount;return false;}
         revision++;return true;
@@ -2251,6 +2257,7 @@ function forestEarth(world,{district=false,job=null}={}){
             const owned=data.family.properties;
             family.properties=typeof PropertyBook==='undefined'?owned:PropertyBook.restore(owned);
         }
+        if(data?.family?.wallet?.version===1)family.wallet=data.family.wallet;
         const work=data?.family?.propertyWork;
         if(valid(work?.orders)&&valid(work.nextOrder))family.propertyWork={orders:work.orders,nextOrder:work.nextOrder};
         // Old games allowed fishing without buying a rod. Keep it for families with a catch.
@@ -2260,6 +2267,7 @@ function forestEarth(world,{district=false,job=null}={}){
         }
         // Building used to be free; games saved before it cost money get the new starting budget once.
         if(data?.family && !data.family.buildBudget)family.coins=Math.max(family.coins,startingCoins);
+        if(valid(data?.family?.policePaidAt))family.policePaidAt=data.family.policePaidAt;
         if(data?.family?.professions?.version===1)family.professions=data.family.professions;
         if(valid(data?.family?.workStart)&&data.family.workStart<=family.dug)family.workStart=data.family.workStart;
         for(const crop of [...Object.keys(gardenCrops),...Object.keys(farmGoods),...Object.keys(wildGoods)]){
@@ -2590,7 +2598,7 @@ function forestEarth(world,{district=false,job=null}={}){
         if(extra)globalThis.Skills?.cheer('🍀 Лишний урожай: '+gardenCrops[crop].name.toLowerCase()+' +1');
         revision++;return true;
     }
-    return {buildingChecks,job,district,bedLimit,bedRoom,buildShort,buildReason,payBuild,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,tend,graze,compostPrice,gather,receive,recordCatch,quantity,useFood:(id,action,hero)=>useFood(id,action,hero),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,setRemoteBeds,ownBedCount,landscape,landscapeAt,foundationAt,walls,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,healRuts,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,sandAt,dirtRoad,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
+    return {buildingChecks,job,district,bindWallet(observer){wallet=observer;},bedLimit,bedRoom,buildShort,buildReason,payBuild,fillBeds,restoredSoil,dropStarterGarden,touch(){revision++;save();},replayBuild,pay,orderMeal,mealOffer,deliver,quote,orders,supply,timberPrice,buyTimber,quarryDiscount,bindPlots,offer,buyPermit,projects,estimate,projectAction,timberCost,planRoom,buildRoom,planRemoveRoom,removeRoom,wallRun,planMove,moveWall,get canUndo(){return undoStack.length>0;},get canRedo(){return redoStack.length>0;},family,buyTool,get hasCaughtFish(){return Object.values(catches).some(n=>n>0);},piles,pileAt,settleLogs,collectLogs,felled,treeAt,fellTree,save,level,takeWork,workProgress,collectPay,harvest,tend,graze,compostPrice,gather,receive,recordCatch,quantity,useFood:(id,action,hero)=>useFood(id,action,hero),cook,canCook,satiety,nutrition,snack,needs,saveNeeds,water:waterBed,waterWait,footprint,settleTurn,dirtyPatches,get turningBed(){return turning;},get imprintRevision(){return imprintRevision;},cols,rows,beds,bedAt,setRemoteBeds,ownBedCount,landscape,landscapeAt,foundationAt,walls,editWalls,breachWalls,wallMove,decorate,openHole,sowSeed,closeHole,holeOffset,get hole(){return hole;},growth,changed,graded,grades,gradeable,levelStroke,quarryAt,get hasQuarry(){return hasQuarry;},bladePass,backhoeCut,dumpBlade,bladeCommit,bladeSave,bladeFree,soilStep,drainSlides,densityOf,loose,disturb,BARE,rut,rutCommit,healRuts,rutAt,rutDepth,tyreHistory,get wildRevision(){return wild?.version;},get wildBounds(){return wild?.bounds;},machineBoundsSince,get lastRutChange(){return lastRutChange;},pressedGrass,grassWear,trackDensity,wheelSoftness,sandAt,dirtRoad,scraped,gradeOffset,coords,delta,offset,workable,scoop,deposit,get terrainRevision(){return terrainRevision;},get revision(){return revision;}};
 }
 
 // The same action drives the skinned 3D model and the illustrated fallback.

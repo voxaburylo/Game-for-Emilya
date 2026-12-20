@@ -32,6 +32,7 @@ const Professions=(()=>{
         ['.^..T..','TT.^..T','...TT^.','.^T...T','...^T..']
     ];
     const names=['Берёзовый лес','Перевал','Горный серпантин'];
+    const truckCapacity=l=>l>=6?17:l>=2?14:12;
     const num=(n,max=100000)=>Number.isSafeInteger(n)&&n>=0&&n<=max?n:0;
     const level=r=>Math.min(10,1+r.done);
     const blank=()=>({done:0,fields:0,stock:[0,0,0],truck:false,fuel:12,wear:0,stars:0,job:null});
@@ -47,9 +48,9 @@ const Professions=(()=>{
         for(const id of Object.keys(roles)){
             const a=raw?.[id],r=s[id]=blank();
             if(!a)continue;
-            r.done=num(a.done);r.fields=num(a.fields,3);r.stars=num(a.stars,3);
+            r.done=num(a.done,Number.MAX_SAFE_INTEGER);r.fields=num(a.fields,3);r.stars=num(a.stars,3);
             r.truck=a.truck===true;r.fuel=num(a.fuel,17);r.wear=num(a.wear,100);
-            r.stock=r.stock.map((_,i)=>num(a.stock?.[i]));
+            r.stock=r.stock.map((_,i)=>num(a.stock?.[i],Number.MAX_SAFE_INTEGER));
             const j=a.job;
             if(!j||!stages[id].includes(j.stage)||![0,1,2].includes(j.kind))continue;
             const grid=Array.isArray(j.grid)&&j.grid.length<=16?j.grid.map(x=>num(x,5)):[];
@@ -61,9 +62,10 @@ const Professions=(()=>{
     }
     function create(earth,clock=Date.now){
         const f=earth.family;
-        let state=read(f.professions);
+        // Источник прогресса один для всех открытых карточек семьи.
+        const revisionOf=()=>num(f.professions?.revision,Number.MAX_SAFE_INTEGER);
         function view(id,delivery=false){
-            const s=read(state),r=s[id],l=level(r),j=r.job,k=j?.kind,stage=j?.stage,t=clock();
+            const s=read(f.professions),r=s[id],l=level(r),j=r.job,k=j?.kind,stage=j?.stage,t=clock();
             const actions=new Map(),buttons=[];
             const v={id,l,role:roles[id],stage:stage||'orders',buttons,
                 active:s.uniform===id,title:orders[id][k]||'Выбери заказ',hint:'',stats:[],scene:id};
@@ -98,7 +100,7 @@ const Professions=(()=>{
             }
             function route(){
                 const map=roads[j.route].join(''),car=id==='driver'?r:j;
-                const cap=id==='driver'?12+(l>=6?5:l>=2?2:0):id==='doctor'&&l>=3?18:14;
+                const cap=id==='driver'?truckCapacity(l):id==='doctor'&&l>=3?18:14;
                 const destination=id==='doctor'?'🏡':id==='driver'?'🏪':'🏗️';
                 v.scene='road';v.title=names[j.route]+' · '+orders[id][k];
                 v.hint='Веди машину к '+destination+'. Касайся соседней клетки или жми стрелки. Камни портят колёса, объезд бережёт груз.';
@@ -244,10 +246,10 @@ const Professions=(()=>{
             function trucking(){
                 v.stats=[r.truck?'🚛 Свой грузовик':'🔑 Прокат','⛽ '+r.fuel+' л','🔧 '+r.wear+'%'];
                 if(!j){
-                    if(!r.truck)option('truck','🚛 Купить грузовик',()=>{r.truck=true;r.fuel=12;r.wear=0;},95);
+                    if(!r.truck)option('truck','🚛 Купить грузовик',()=>{r.truck=true;r.fuel=truckCapacity(l);r.wear=0;},95);
                     v.hint=r.truck?'Выбери груз и маршрут. Топливо и износ сохраняются между рейсами.':'Аренда на один рейс. Машину дадут с полным баком.';
                     orders[id].forEach((name,i)=>option('order'+i,(r.truck?'':'Аренда · ')+loads[i]+' '+name+' · '+names[i],()=>{
-                        start(i,'load');if(!r.truck){r.fuel=l>=6?17:l>=2?14:12;r.wear=0;}
+                        start(i,'load');if(!r.truck){r.fuel=truckCapacity(l);r.wear=0;}
                     },r.truck?0:l>=4?3:7));
                 }else{
                     v.hint='Груз принят. Расходы в пути ₵ '+j.fees;
@@ -350,7 +352,7 @@ const Professions=(()=>{
             function run(key){
                 // Re-read the clock on input, even if a tab has been asleep.
                 now=clock();
-                if(used||state.revision!==revision||!actions.has(key))return {error:'Открой заказ заново.'};
+                if(used||revisionOf()!==revision||!actions.has(key))return {error:'Открой заказ заново.'};
                 error=reply='';
                 actions.get(key)();
                 if(error)return {error};
@@ -366,12 +368,11 @@ const Professions=(()=>{
                     for(const c in food)f.harvest[c]-=food[c];
                     return {error:'Не удалось сохранить заказ. Проверь баланс и свободное место.'};
                 }
-                state=s;
                 return {reply,amount};
             }
-            return {...v,r:read(state)[id],run};
+            return {...v,r:read(f.professions)[id],run};
         }
-        return {view,get uniform(){return state.uniform;},get state(){return read(state);}};
+        return {view,get uniform(){return Object.hasOwn(roles,f.professions?.uniform)?f.professions.uniform:'';},get state(){return read(f.professions);}};
     }
     return {roles,orders,level,create,read};
 })();

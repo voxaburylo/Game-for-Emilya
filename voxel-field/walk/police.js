@@ -20,8 +20,11 @@ function createPolice(services,{city,earth,message,react}){
     const KEY='riverside.walk.police.v1';
     let quest=null;   // {name, stage:'find'|'bring', x, z, at}
     try{quest=JSON.parse(localStorage.getItem(KEY)||'null');}catch{}
+    // Отметка о выплате хранится вместе с монетами, даже если старое задание
+    // не удалось удалить из его отдельной записи.
+    if(quest&&earth.family.policePaidAt!=null&&earth.family.policePaidAt===(quest.at??0))quest=null;
     const save=()=>{try{localStorage.setItem(KEY,JSON.stringify(quest));}catch{}};
-    let tip=0,hero=null;
+    let tip=0,hero=null,retryOutside=false;
 
     // A red balloon over the place where the child waits (and a soft ring on the ground).
     const group=new THREE.Group();group.visible=false;
@@ -104,12 +107,19 @@ function createPolice(services,{city,earth,message,react}){
         else{group.position.set(tx,(typeof cityPlan!=='undefined'?cityPlan.level:p.y)+.05,tz);ring.visible=true;}
         balloon.position.y=2.6+.08*Math.sin(now*2);ring.material.opacity=.55+.3*Math.sin(now*4);
         const d=Math.hypot(p.x-tx,p.z-tz);
+        if(retryOutside&&d>=1.8)retryOutside=false;
         if(quest.stage==='find'&&d<2){
             quest.stage='bring';save();react?.('smile');
             services.show('🧒 Нашёлся!',quest.name+' сидел '+quest.place+' и ждал. «Я потерял маму…» Не бойся — пойдём в полицию, мама там!',[['Взять за руку 🤝',()=>{services.close();message('Отведи '+quest.name+' в полицию — она у въезда в город, у моста.');},true]]);
-        }else if(quest.stage==='bring'&&d<1.8){
+        }else if(quest.stage==='bring'&&d<1.8&&!retryOutside){
+            const previous=earth.family.policePaidAt;
+            earth.family.policePaidAt=quest.at??0;
+            if(!earth.pay(-policeReward)){
+                earth.family.policePaidAt=previous;
+                retryOutside=true;message('Не удалось сохранить оплату. Проверь свободное место и подойди к отделению ещё раз.');return;
+            }
             const name=quest.name;quest=null;save();group.visible=false;
-            earth.pay(-policeReward);react?.('smile');
+            react?.('smile');
             try{window.dispatchEvent(new CustomEvent('riverside:joy',{detail:{text:'Я помог найти малыша!'}}));}catch{}
             services.show('💛 Мама нашлась!','Мама крепко обнимает '+name+'. «Спасибо тебе огромное!» Полицейский даёт тебе ₵ '+policeReward+' и значок «Помощник полиции».',[['Ура! 🎉',()=>services.close(),true]]);
         }

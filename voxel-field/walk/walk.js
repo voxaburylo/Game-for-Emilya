@@ -2284,7 +2284,7 @@ ${bedLight('terrainPoint.y')}
             resident.position.set(x,city.floorAt(x,z)??ground(x,z),z);resident.rotation.y=heading+Math.PI;
             wilderness.update(x,z);yaw=heading;pitch=city.homes.active?.68:.34;followCamera.pause();
         }});
-    createEconomy(earth,{openProperty:()=>propertyMenu.open(null,true),message:t=>{hint.textContent=t;hint.hidden=!t;}});
+    createEconomy(earth,{wages,openProperty:()=>propertyMenu.open(null,true),message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Звери не заходят в дома (даже в двери: держатся в стороне от фундамента) и
     // обходят всё твёрдое из общих столкновений (collision.js): мебель, курятник, забор,
     // дома и фонари города. Плюс стены и лавки участков-бизнесов.

@@ -86,7 +86,7 @@ const PropertyBook=(()=>{
     // от каждого улучшения (каждое окупается за 3–5 дней), компания — ещё ×1,5.
     function dayCap(spec,p){
         if(!daily)return Infinity;
-        const grow=(invested(spec,p)-spec.price)*(boost.growShare||0);
+        const grow=(assetCost(spec,p)-spec.price)*(boost.growShare||0);
         const day=(spec.price*boost.dayShare+grow)*(p.company?boost.companyDay||1:1);
         return Math.min(boost.dayMax||Infinity,Math.round(day));
     }
@@ -100,6 +100,10 @@ const PropertyBook=(()=>{
         return spec.rent+(p.repairs?upgrades[0][2]:0)+(p.repairs===2?upgrades[1][2]:0);
     }
     function invested(spec,p){
+        // Открытие компании — расход семьи. В формуле дохода у него свой множитель.
+        return assetCost(spec,p)+(p.company?companyCost(spec):0);
+    }
+    function assetCost(spec,p){
         let amount=spec.price;
         for(let gear=0;gear<p.gear;gear++)amount+=gearCost(spec,{gear});
         for(let rooms=0;rooms<p.rooms;rooms++)amount+=roomCost(spec,{rooms});
@@ -143,13 +147,19 @@ const PropertyBook=(()=>{
     }
     // У начавшейся смены договор уже заключён. Задним числом ни повысить
     // цену, ни отменить зарплату нельзя. Считаем прошедшие смены за O(1).
+    function shiftSales(spec,p,sales,pay){
+        if(!daily)return sales;
+        // Последняя смена может заполнить только остаток кассы. Зарплата по договору.
+        const left=Math.max(0,dayCap(spec,p)-Math.max(p.dayNet,p.idle));
+        return Math.min(sales,pay+left);
+    }
     function start(spec,p,time){
         const {sales,pay}=terms(spec,p);
         if(!p.current&&sales&&!full(spec,p)){
             // Record who actually began this shift. Replacing a worker just
             // before payday must not grant experience to the new hire.
             const crew=p.staff.reduce((mask,w)=>mask|(1<<w.id),0);
-            p.current={sales,pay,due:time+shift,crew};
+            p.current={sales:shiftSales(spec,p,sales,pay),pay,due:time+shift,crew};
         }
     }
     // Новый день: дневной счёт кассы начинается заново.
@@ -177,13 +187,13 @@ const PropertyBook=(()=>{
             const c=p.current;
             if(c.due>p.last)return;
             roll(p,c.due);
-            credit(p,c.sales,c.pay,1);
+            credit(p,shiftSales(spec,p,c.sales,c.pay),c.pay,1);
             const t=terms(spec,p),net=t.sales-t.pay;
             let extra=0;
             if(t.sales&&net>0){
                 const room=dayCap(spec,p)-Math.max(p.dayNet,p.idle);
                 extra=Math.max(0,Math.min(Math.floor((p.last-c.due)/shift),
-                    Math.floor((p.dayFrom+DAY-c.due)/shift),Math.ceil(room/net)-1));
+                    Math.floor((p.dayFrom+DAY-1-c.due)/shift),Math.floor(room/net)));
             }
             if(extra)credit(p,t.sales*extra,t.pay*extra,extra);
             for(const w of p.staff)if(extra||(c.crew&(1<<w.id)))w.trained=true;
@@ -241,7 +251,7 @@ const PropertyBook=(()=>{
         function contract(id,p=read(id)){
             if(!p||!catalog[id]?.team||p.stars>=3)return null;
             const plan=plans[id],n=p.stars+1;
-            const done=family.professions?.version===1?count(family.professions[plan.job]?.done,100000):0;
+            const done=family.professions?.version===1?count(family.professions[plan.job]?.done):0;
             const skillBonus=2*Math.min(9,done);
             const partnerBonus=read(plan.partner)?10:0;
             const staffBonus=trained(p,2)?8:0;
@@ -273,7 +283,7 @@ const PropertyBook=(()=>{
                 total+=amount;
                 if(!valid(p.taken+amount))return fail('Сумма слишком велика.');
                 p.taken+=amount;
-                sold+=p.shifts;
+                if(catalog[id].team)sold+=p.shifts;
                 p.sales=p.pay=p.shifts=p.idle=0;
                 start(catalog[id],p,p.last);
                 changes[id]=p;
@@ -345,7 +355,6 @@ const PropertyBook=(()=>{
                 if(value!==p.orders%spec.orders.length)return fail('Посмотри на заказ и попробуй ещё раз.');
                 if(p.project)p.project.orders=Math.min(p.stars+1,p.project.orders+1);
                 p.sales+=orderPay(spec,p);p.orders++;p.nextOrder=p.last+(trained(p,0)?30000:orderWait);
-                ladderSold(1);
             }else if(action==='company'&&daily){
                 if(p.company)return fail('Компания уже открыта.');
                 if(p.stars<3)return fail('Сначала сдай три проекта.');
@@ -353,7 +362,9 @@ const PropertyBook=(()=>{
                 cost=companyCost(spec);p.company=true;
             }else return fail('Проверь условия ещё раз.');
             start(spec,p,p.last);
-            return commit({[id]:p},cost);
+            const result=commit({[id]:p},cost);
+            if(result.ok&&action==='order')ladderSold(1);
+            return result;
         }
         // Ступенька 4 лестницы: первое дело в городе — после 250 проданных вещей
         // (корзинка, лавка). Кто уже владеет делом, покупает дальше без замка.
@@ -370,9 +381,14 @@ const PropertyBook=(()=>{
         // Ступеньки 4–6 лестницы бизнеса по тому, что уже куплено.
         function ladder(){
             const own=keys.filter(k=>catalog[k].team).map(k=>[k,read(k)]).filter(([,p])=>p);
-            const best=own.reduce((a,[k,p])=>!a||p.stars+p.rooms+p.gear>a[1].stars+a[1].rooms+a[1].gear?[k,p]:a,null);
+            // Не скрываем уже пройденную ступень из-за другого дела с дорогим оборудованием.
+            const grown=p=>p.rooms>=1&&p.gear>=1;
+            const candidates=own.filter(([,p])=>p.company);
+            const expanded=own.filter(([,p])=>grown(p));
+            const group=candidates.length?candidates:expanded.length?expanded:own;
+            const best=group.sort(([,a],[,b])=>b.stars-a.stars||b.rooms+b.gear-a.rooms-a.gear)[0];
             const p=best?.[1];
-            return {id:best?.[0]||null,city:!!p,grow:!!p&&p.rooms>=1&&p.gear>=1,company:!!companyOf(),
+            return {id:best?.[0]||null,city:!!p,grow:expanded.length>0,company:!!companyOf(),
                 stars:p?.stars||0,rooms:p?.rooms||0,gear:p?.gear||0};
         }
         return {read,act,helper,contract,collectAll,ladder,companyOf,cityLock};

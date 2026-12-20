@@ -291,16 +291,22 @@ function createClinic(services,{city,earth,message,react,player,move}){
         ['Тётя не может уснуть, болит голова от шума.',['Тихая комната и отдых','Громкая музыка','Ещё кофе'],'Голове нужен покой и тишина.'],
     ];
     function shift(finish=()=>services.close()){
-        const order=[...patients].sort(()=>Math.random()-.5).slice(0,3);let i=0,good=0;
+        const order=[...patients].sort(()=>Math.random()-.5).slice(0,3);let i=0,good=0,paid=false;
         const next=()=>{
             if(i>=order.length){
-                earth.pay(-shiftPay);react?.('smile');
+                if(paid)return;
+                if(!earth.pay(-shiftPay)){
+                    services.show('Оплата не сохранена','Проверь свободное место и повтори получение зарплаты.',[['Получить зарплату',next,true],['Закрыть',finish]]);
+                    return;
+                }
+                paid=true;react?.('smile');
                 try{window.dispatchEvent(new CustomEvent('riverside:joy',{detail:{text:'Я помог доктору!'}}));}catch{}
                 services.show('👩‍⚕️ Смена окончена!',`Ты помог ${order.length} пациентам${good===order.length?' и ни разу не ошибся':''}! Доктор говорит спасибо. Заработано ₵ ${shiftPay}.`,[['Ура! 🎉',finish,true]]);return;
             }
-            const [q,opts,why]=order[i];const right=opts[0];
+            const patient=i,[q,opts,why]=order[i];const right=opts[0];
             const shuffled=[...opts].sort(()=>Math.random()-.5);
             services.show(`👩‍⚕️ Пациент ${i+1} из ${order.length}`,q,shuffled.map(o=>[o,()=>{
+                if(patient!==i)return;
                 i++;if(o===right){good++;services.show('✅ Правильно!',why,[['Следующий пациент',next,true]]);}
                 else services.show('🙂 Почти!','Доктор мягко поправляет: «'+right+'». '+why,[['Понятно, дальше',next,true]]);
             }]));
