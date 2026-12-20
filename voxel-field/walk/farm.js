@@ -872,5 +872,7 @@ ${Object.entries(fenceStyles).map(([id,st])=>`<button type="button" data-farm="f
         solids:(x0,z0,x1,z1)=>solids((x0+x1)/2,(z0+z1)/2,Math.max(x1-x0,z1-z0)/2+3),
         get active(){return !!mode;},
         focus(p){const c=coops[0];return c?coopCenter(c):p;},
-        get coops(){return coops;},get hens(){return hens;},fences,wrecks,smash,enclosed,fenced,debris};
+        get coops(){return coops;},get hens(){return hens;},fences,wrecks,smash,enclosed,fenced,debris,
+        // Готовые части для чужого хутора (country-life.js): курятник, курица, пролёт забора.
+        props:{coop:makeCoopModel,hen:henModel,animateHen,fence:id=>({geometry:geometryOf(id),material:materialOf(id)})}};
 }

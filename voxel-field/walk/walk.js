@@ -1196,6 +1196,8 @@ ${paint.bedShader}
     trimLandscapeRows(THREE,water,1.25); // crest and all six simultaneous ripples
     // У мостков для рыбалки деревья и камни не растут — к настилу свободный проход (fishing-piers.js).
     if(typeof fishingPierClear==='function')world.plants=world.plants.filter(([x,z])=>!fishingPierClear(x,z,surveyHeight(world,x,z)));
+    // На поле и во дворе хутора (country-life.js) деревьев нет.
+    if(typeof countryFarmClear==='function')world.plants=world.plants.filter(([x,z])=>!countryFarmClear(x,z,2));
     const groups = new Map(),undergrowth=new Map(),treeMeshes=[],treeSlots=new Map();
     for(const [x,z,type,rotation] of world.plants) {
         if (!groups.has(type)) groups.set(type,[]);
@@ -1673,6 +1675,7 @@ ${bedLight('terrainPoint.y')}
         }
         if(typeof litterDumpClear==='function'&&litterDumpClear(x,z))return 0;
         if(typeof raceTrackClear==='function'&&raceTrackClear(x,z))return 0;
+        if(typeof countryFarmClear==='function'&&countryFarmClear(x,z))return 0;
         const y=ground(x,z);
         if(y<riverLevel+.3||y>36)return 0;
         // Thin the meadow into sparse fringe tufts before it reaches bare sand.
@@ -2650,9 +2653,21 @@ ${bedLight('terrainPoint.y')}
     }
     const town=createTownLife(THREE,{scene,city,collision,player:resident,playerHeight:person.height,mobile,shadow:peopleShadow,map:districtMap,makeProp:acts.makeProp,
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null});
+    // Хутор у дороги на «Сосновый бор»: фермеры, трактор в поле, куры, рыбаки на мостках (country-life.js).
+    const country=typeof createCountryLife==='function'?createCountryLife(THREE,{scene,camera,collision,player:resident,mobile,
+        shadow:peopleShadow,ground:terrainSurface,farm,earth,
+        prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null}):null;
+    // Помощь жителю хутора: герой поворачивается к нему и делает то же движение.
+    globalThis.walkCountryHelp=(anim,time,at)=>{
+        if(!anim)return;
+        stopInput();target=null;
+        if(at)resident.rotation.y=Math.atan2(at.x-resident.position.x,at.z-resident.position.z);
+        person.gesture(anim==='dig'?'harvest':anim)||person.gesture('happy');
+        person.react?.('smile');
+    };
     const social=createSocial(THREE,{scene,camera,person,chosen,family,net,collision,floor,riverLevel,limit:field.limit,
         load:model=>loadForestActor('resident',heights.resident,model),
-        shadow:peopleShadow,citizens:town.targets,
+        shadow:peopleShadow,citizens:()=>[...town.targets(),...(country?.targets()||[])],
         leaving,blocked:()=>leaving()||garden.enabled||garden.action||city.busy||cityDev.active||farm.active||
             decor.active||furniture.active||furnitureOpen()||acts.acting||body.climbing||body.falling||
             berries.picking||litter.picking||mushrooms.picking||resident.position.y<riverLevel-.5,
@@ -3217,6 +3232,7 @@ ${bedLight('terrainPoint.y')}
         graphics.pace(frameTime,!!coverState);
         perf?.part(6);
         town.update(dt,social.talking);
+        country?.update(dt,social.talking);
         social.update(dt);
         perf?.part(7);
         if(!worldPaused){
