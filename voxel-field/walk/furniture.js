@@ -802,6 +802,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         const item=ghost;ghost=null;if(redShell){item.obj.remove(redShell);redShell=null;}
         item.obj.traverse(o=>{if(o.isMesh)o.castShadow=true;});delete item.from;
         placed.push(item);if(item.wall)openWall(item);save();
+        globalThis.GameAudio?.placement(true);
         selected=null;bar.hidden=true;
         if(!shelfBack())finish();
         message('Поставлено. Коснись предмета, чтобы повернуть, переставить или убрать.');

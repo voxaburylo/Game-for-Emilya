@@ -274,22 +274,11 @@ function createCrocodile({scene,depth,water,onBite,onSurge,sound}){
 
 // Звук: всплеск (шум) и щелчок челюстей, без файлов.
 function crocodileSound(){
-    let ctx=null;
     return ev=>{
-        try{
-            ctx??=new (globalThis.AudioContext||globalThis.webkitAudioContext)();
-            if(ctx.state==='suspended')ctx.resume();
-            const t=ctx.currentTime,n=Math.floor(ctx.sampleRate*.9),buf=ctx.createBuffer(1,n,ctx.sampleRate),d=buf.getChannelData(0);
-            for(let i=0;i<n;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/n,2.5);
-            const s=ctx.createBufferSource(),f=ctx.createBiquadFilter(),g=ctx.createGain();
-            s.buffer=buf;f.type='lowpass';f.frequency.value=900;g.gain.value=.35;
-            s.connect(f).connect(g).connect(ctx.destination);s.start(t);
-            // щёлк
-            const o=ctx.createOscillator(),og=ctx.createGain();
-            o.type='square';o.frequency.setValueAtTime(180,t+.02);o.frequency.exponentialRampToValueAtTime(60,t+.09);
-            og.gain.setValueAtTime(0,t);og.gain.linearRampToValueAtTime(ev==='bite'?.28:.18,t+.025);og.gain.exponentialRampToValueAtTime(.0001,t+.12);
-            o.connect(og).connect(ctx.destination);o.start(t);o.stop(t+.15);
-        }catch{}
+        const bus=globalThis.GameAudio;
+        bus?.burst(1440,320,.78,.32,{type:'noise',attack:.025});
+        bus?.burst(194,54,.15,ev==='bite'?.24:.13,{type:'triangle',delay:.025});
+        bus?.burst(2640,840,.1,.085,{type:'noise',delay:.053});
     };
 }
 

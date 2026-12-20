@@ -1676,5 +1676,10 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         act.view.k=THREE.MathUtils.smoothstep(act.k,0,1);
         return act.view;
     }
-    return {carryPose,schedule,clearQueue,get paused(){return paused;},get queued(){return pending.length;},makeProp,kitchen,care,tap,atTable,venueMenu,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),optionsFor:options,menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},get interaction(){return act?.pose||plan?.pose;},get busy(){return !!act||!!plan;}};
+    return {carryPose,schedule,clearQueue,get paused(){return paused;},get queued(){return pending.length;},makeProp,kitchen,care,tap,atTable,venueMenu,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),optionsFor:options,menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},
+        get soundKind(){
+            if(!act||act.leaving||act.k<.48)return null;
+            return act.recipe?'cook':act.kind;
+        },
+        get interaction(){return act?.pose||plan?.pose;},get busy(){return !!act||!!plan;}};
 }

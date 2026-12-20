@@ -175,10 +175,16 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
     services.onCall('fire',callFire);
 
     // A quiet beeping smoke alarm (WebAudio).
-    const alarm=(()=>{let ctx=null,timer=0;return {
-        start(){try{if(document.querySelector('#life-sound')?.getAttribute('aria-pressed')==='false')return;ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
-            clearInterval(timer);timer=setInterval(()=>{const o=ctx.createOscillator(),g=ctx.createGain();o.frequency.value=3100;g.gain.value=.02;o.connect(g).connect(ctx.destination);o.start();o.stop(ctx.currentTime+.12);},900);}catch{}},
-        stop(){clearInterval(timer);}};})();
+    const alarm=(()=>{
+        let timer;
+        function warn(){
+            const bus=globalThis.GameAudio;
+            bus?.burst(1340,1350,.18,.045,{attack:.014});
+            bus?.burst(1680,1690,.17,.039,{attack:.014,delay:.19});
+        }
+        return {start(){clearInterval(timer);warn();timer=setInterval(warn,1150);},
+            stop(){clearInterval(timer);}};
+    })();
 
     // ---------- the fire station: extinguisher and safety lesson ----------
     const inside=globalThis.cityInside=globalThis.cityInside||{};

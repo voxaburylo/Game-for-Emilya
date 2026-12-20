@@ -245,22 +245,22 @@ function createServices(THREE,scene,{city,earth,ground,message,react}){
 
     // A soft two-tone siren from WebAudio (no files): quiet, and only while driving.
     const siren=(()=>{
-        let ctx=null,osc=null,gain=null,timer=0;
-        return {
-            start(kind){
-                try{
-                    if(document.querySelector('#life-sound')?.getAttribute('aria-pressed')==='false')return;
-                    ctx=ctx||new (window.AudioContext||window.webkitAudioContext)();
-                    osc=ctx.createOscillator();gain=ctx.createGain();osc.type='triangle';gain.gain.value=.035;
-                    osc.connect(gain).connect(ctx.destination);osc.start();
-                    const [lo,hi]=kind==='police'?[620,820]:kind==='fire'?[480,640]:[560,760];let up=false;
-                    const step=()=>{up=!up;osc.frequency.setTargetAtTime(up?hi:lo,ctx.currentTime,.05);};step();
-                    timer=setInterval(step,kind==='police'?380:650);
-                    setTimeout(()=>this.stop(),9000);
-                }catch{}
-            },
-            stop(){clearInterval(timer);try{gain?.gain.setTargetAtTime(0,ctx.currentTime,.2);osc?.stop(ctx.currentTime+.6);}catch{}osc=null;},
-        };
+        let timer,timeout;
+        function stop(){clearInterval(timer);clearTimeout(timeout);}
+        function start(kind){
+            stop();
+            const bus=globalThis.GameAudio;
+            if(!bus?.wake())return;
+            const [lo,hi]=kind==='police'?[620,820]:kind==='fire'?[435,585]:[560,760];
+            const interval=kind==='police'?.38:.65;
+            let up=true;
+            const step=()=>{
+                bus.burst(up?lo:hi,up?hi:lo,interval*1.25,.059,{type:'triangle',attack:interval*.29});
+                up=!up;
+            };
+            step();timer=setInterval(step,interval*1000);timeout=setTimeout(stop,9000);
+        }
+        return {start,stop};
     })();
 
     // ---------- the phone: «Экстренные службы» ----------
