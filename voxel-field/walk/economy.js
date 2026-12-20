@@ -12,6 +12,8 @@ const economyRules=Object.freeze({
     perSeller:8,         // ₵ в день зарплата продавцу в лавке
     keep:30,             // счёт не трогает последние ₵ кошелька
     maxDays:3,           // если долго не играл, придёт счёт максимум за 3 дня
+    maxPendingDays:1,    // ждёт оплаты не больше счёта за 1 день: старые неоплаченные дни прощаются (20.12)
+    billShare:.5,        // счёт забирает не больше половины каждого заработка: монеты всегда растут (20.12)
     dreamXp:60,          // опыт за сбывшуюся мечту
     // Живой рынок: если продавать одно и то же подряд, цена ненадолго падает.
     freeSales:5,         // столько штук одного товара рынок берёт без скидки
@@ -55,7 +57,8 @@ function createEconomy(earth,{message,openProperty}={}){
         paid:Math.max(0,state.paid|0),dream:economyDreams.some(d=>d.id===state.dream)?state.dream:null,
         done:Array.isArray(state.done)?state.done.filter(id=>economyDreams.some(d=>d.id===id)):[],
         today:state.today&&state.today.day===dayKey()?state.today:{day:dayKey(),earned:0,spent:0,bill:0},
-        ready:!!state.ready,market:state.market,piggy:Math.max(0,state.piggy|0)};
+        ready:!!state.ready,market:state.market,piggy:Math.max(0,state.piggy|0),
+        payable:Math.max(0,+state.payable||0)};
     const savings=()=>family.coins+(state.piggy||0);
     function save(){try{localStorage.setItem(storage,JSON.stringify(state));}catch{}}
     const emit=(type,detail={})=>dispatchEvent(new CustomEvent('economy',{detail:{type,...detail}}));
@@ -141,15 +144,30 @@ function createEconomy(earth,{message,openProperty}={}){
             let grow=0;for(let i=0;i<days;i++){const g=Math.floor(Math.min(state.piggy,economyRules.piggyCap)*economyRules.piggyRate);state.piggy+=g;grow+=g;}
             if(grow>0){walkNotice('🐷 Копилка выросла · +₵ '+grow,'теперь в копилке ₵ '+state.piggy);emit('piggy-grew',{amount:grow});}
         }
-        const bill=billTotal(billParts())*days;
-        if(bill>0){state.pending+=bill;walkNotice('🧾 Пришёл счёт за дом · ₵ '+bill,days>1?'за '+days+' '+word(days,'день','дня','дней')+' · свет, вода, налог на землю':'свет, вода, налог на землю');}
+        const before=state.pending;
+        state.pending=Math.min(state.pending+billTotal(billParts())*days,pendingCap());
+        const bill=state.pending-before;   // в счёте только то, что правда ждёт оплаты
+        if(bill>0){
+            // Картинки вместо слов: 🧾 счёт, 💡 свет, 💧 вода. Если монет мало — сразу где заработать.
+            const poor=family.coins<=economyRules.keep;
+            walkNotice('🧾 💡 💧 Пришёл счёт за дом · ₵ '+bill,poor?'🫐 ✉️ 🎣 Заработай — счёт оплатится сам':
+                'свет, вода, налог на землю',poor?6000:undefined);
+        }
         save();
     }
-    // Оплата сама, но только из денег сверх запаса: игрок не остаётся без монет.
+    // Ждёт оплаты не больше счёта за один день: долг не копится, и ребёнок не «застревает» на 30 ₵.
+    function pendingCap(){return Math.max(0,billTotal(billParts())*economyRules.maxPendingDays);}
+    // Оплата сама, но только из денег сверх запаса и не больше половины нового заработка:
+    // игрок видит, что монеты растут, даже когда счёт ещё не оплачен.
     function payBills(){
-        if(!state.pending)return;
-        const can=Math.min(state.pending,Math.max(0,family.coins-economyRules.keep));
+        if(!state.pending){if(state.payable){state.payable=0;save();}return;}
+        const cap=pendingCap();
+        if(state.pending>cap){state.pending=cap;save();if(!state.pending)return;}
+        const spare=Math.max(0,family.coins-economyRules.keep);
+        // Денег с запасом (вдвое больше счёта) — платим сразу, как раньше. Иначе — из половины заработка.
+        const can=spare>=state.pending*2?state.pending:Math.min(state.pending,Math.floor(state.payable),spare);
         if(can<=0)return;
+        state.payable-=can;
         family.coins-=can;state.pending-=can;state.paid+=can;state.today.bill+=can;
         lastCoins=family.coins;earth.touch();save();
         emit('bill-paid',{amount:can});
@@ -161,7 +179,8 @@ function createEconomy(earth,{message,openProperty}={}){
     function watchCoins(){
         const d=family.coins-lastCoins;lastCoins=family.coins;
         if(!d)return;
-        if(d>0)state.today.earned+=d;else state.today.spent-=d;
+        if(d>0){state.today.earned+=d;if(state.pending)state.payable=Math.min(state.pending,state.payable+d*economyRules.billShare);}
+        else state.today.spent-=d;
         save();
     }
 
@@ -299,7 +318,7 @@ function createEconomy(earth,{message,openProperty}={}){
             for(const [t,n] of parts)kids.push(el('div',{className:'eco-row'},el('span',{textContent:t}),el('span',{textContent:coin(n)+' в день'})));
             kids.push(el('div',{className:'eco-row'},el('b',{textContent:'Всего'}),el('b',{textContent:coin(daily)+' в день'})));
         }
-        kids.push(el('p',{textContent:state.pending?'Ждёт оплаты: '+coin(state.pending)+'. Оплатится само, когда в кошельке будет больше '+coin(economyRules.keep)+'. Штрафов нет.':
+        kids.push(el('p',{textContent:state.pending?'Ждёт оплаты: '+coin(state.pending)+'. Оплатится само из заработка: половина новых монет идёт на счёт, половина остаётся тебе. Штрафов нет.':
             'Все счета оплачены. Оплата идёт сама, последние '+coin(economyRules.keep)+' никогда не забираются.'}));
         const focused=panel.contains(document.activeElement)?document.activeElement:null;
         panel.replaceChildren(...kids);
@@ -354,6 +373,8 @@ function createEconomy(earth,{message,openProperty}={}){
     // Мало монет: кошелёк мигает и подсказывает картинками, где заработать бесплатно.
     const lowLine=globalThis.GameBalance?.lowCoins??40;
     let wasLow=family.coins<lowLine;
+    // Зашёл в игру уже без денег — подсказать картинками один раз, чуть позже, когда всё загрузится.
+    if(wasLow)setTimeout(()=>{if(family.coins<lowLine)walkNotice('🫐 ✉️ 🎣 Мало монет','Собери чернику в лесу, разнеси письма в городе или порыбачь.',4500);},12000);
     function watchLow(){
         const low=family.coins<lowLine;
         if(low&&!wasLow){
