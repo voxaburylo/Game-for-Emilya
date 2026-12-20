@@ -1408,5 +1408,83 @@
    "name": "Плоская",
    "file": "icons/roof-shapes/flat.webp"
   }
+ },
+ "acts": {
+  "sleep": {
+   "name": "Поспать",
+   "file": "icons/acts/sleep.webp"
+  },
+  "nap": {
+   "name": "Вздремнуть",
+   "file": "icons/acts/nap.webp"
+  },
+  "sit": {
+   "name": "Сесть",
+   "file": "icons/acts/sit.webp"
+  },
+  "sit-edge": {
+   "name": "Сесть на край",
+   "file": "icons/acts/sit-edge.webp"
+  },
+  "tv": {
+   "name": "Смотреть телевизор",
+   "file": "icons/acts/tv.webp"
+  },
+  "eat": {
+   "name": "Поесть",
+   "file": "icons/acts/eat.webp"
+  },
+  "read": {
+   "name": "Почитать книгу",
+   "file": "icons/acts/read.webp"
+  },
+  "cook": {
+   "name": "Выбрать рецепт",
+   "file": "icons/acts/cook.webp"
+  },
+  "fridge": {
+   "name": "Заглянуть внутрь",
+   "file": "icons/acts/fridge.webp"
+  },
+  "toilet": {
+   "name": "Сходить в туалет",
+   "file": "icons/acts/toilet.webp"
+  },
+  "bath": {
+   "name": "Принять ванну",
+   "file": "icons/acts/bath.webp"
+  },
+  "wash": {
+   "name": "Помыть руки",
+   "file": "icons/acts/wash.webp"
+  },
+  "drink": {
+   "name": "Попить воды",
+   "file": "icons/acts/drink.webp"
+  },
+  "shower": {
+   "name": "Принять душ",
+   "file": "icons/acts/shower.webp"
+  },
+  "game": {
+   "name": "Поиграть",
+   "file": "icons/acts/game.webp"
+  },
+  "work": {
+   "name": "Поработать",
+   "file": "icons/acts/work.webp"
+  },
+  "toys": {
+   "name": "Поиграть с игрушками",
+   "file": "icons/acts/toys.webp"
+  },
+  "warm": {
+   "name": "Погреться у печи",
+   "file": "icons/acts/warm.webp"
+  },
+  "dress": {
+   "name": "Переодеться",
+   "file": "icons/acts/dress.webp"
+  }
  }
 }
