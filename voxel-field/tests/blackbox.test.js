@@ -72,3 +72,13 @@ test('чёрный ящик шлёт кусок в таблицу perf_log то�
         }
     }
 });
+
+test('чёрный ящик: частые касания кустов не забивают запись, пауза в фоне — не медленный кадр',()=>{
+    const {frame,bb,listeners,ctx}=run();
+    for(let i=0;i<30;i++){frame(16);bb.event('tree-walk',1);}
+    assert.equal(bb._chunk().events.filter(e=>e[1]==='tree-walk').length,1);
+    ctx.document.hidden=true;listeners.visibilitychange();ctx.document.hidden=false;listeners.visibilitychange();
+    frame(8000);frame(16);
+    const d=bb._chunk();
+    assert.equal(d.slow.filter(s=>s[1]>=7000).length,0);
+});

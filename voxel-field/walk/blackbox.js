@@ -38,8 +38,12 @@
             r0(info?.programs?.length),r0(info?.memory.textures),r0(info?.memory.geometries),
             mem?r0(mem.usedJSHeapSize/1048576):0,r0(x),r0(z),mode,quality,flags]);
     }
+    // Частые события (житель задевает куст каждый кадр) пишем не чаще раза в 2 с.
+    const often={'tree-walk':2000,'car-hit':300,'tractor-hit':300},lastOf={};
     function event(code,a=0,b=0,c){
         if(events.length>=400)return;
+        const gapMs=often[code];
+        if(gapMs){const now=performance.now();if(now-(lastOf[code]||-1e9)<gapMs)return;lastOf[code]=now;}
         const e=[at(),clip(code,16),r1(a),r1(b)];if(c!==undefined)e.push(clip(c,60));
         events.push(e);
     }
@@ -131,7 +135,9 @@
     addEventListener('error',e=>event('error',e.lineno||0,e.colno||0,
         ((e.filename||e.target?.src||'').split('?')[0].split('/').pop()||'')+' '+(e.message||'')),true);
     addEventListener('unhandledrejection',e=>event('reject',0,0,e.reason?.message||''));
-    document.addEventListener('visibilitychange',()=>{event(document.hidden?'hidden':'visible');if(document.hidden)send(true);});
+    // Пауза в фоне (iPhone сворачивает вкладку) — это не зависание: следующий кадр не считаем.
+    document.addEventListener('visibilitychange',()=>{event(document.hidden?'hidden':'visible');previous=0;if(document.hidden)send(true);});
+    addEventListener('pageshow',()=>{previous=0;});addEventListener('focus',()=>{previous=0;});
     addEventListener('resize',()=>event('resize',innerWidth,innerHeight));
     addEventListener('pagehide',()=>send(true));
 
