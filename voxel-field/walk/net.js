@@ -64,7 +64,8 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     // ---------- other players ----------
     const others=new Map();
     // Чужие машины с тюнингом (net-cars.js): без физики, плавно по снимкам.
-    const netCars=typeof createNetCars==='function'?createNetCars(THREE,scene,{}):null;
+    let tyres=null;   // колея (tyre-tracks.js через трактор): чужие машины тоже оставляют следы
+    const netCars=typeof createNetCars==='function'?createNetCars(THREE,scene,{tyres:()=>tyres,ground:floor}):null;
     function nameTag(text){
         const c=document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d');
         g.font='600 30px system-ui';const w=Math.min(250,g.measureText(text).width+28);
@@ -425,6 +426,6 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     function sendSocial(to,msg){
         if(online&&others.get(to)?.canTalk)channel.send({type:'broadcast',event:'social',payload:{...msg,to,from:id}});
     }
-    return {update,useCar(fn){car=fn;},socialTargets,sendSocial,onSocial(fn){onTalk=fn;},get online(){return online;},get players(){return others.size+1;},
+    return {update,useCar(fn,trail){car=fn;if(trail)tyres=trail;},socialTargets,sendSocial,onSocial(fn){onTalk=fn;},get online(){return online;},get players(){return others.size+1;},
         get people(){return people();},get friendIds(){return friendsApi?.friendIds||new Set();}};
 }

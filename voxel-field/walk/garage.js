@@ -123,7 +123,10 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     const texLoader=new T.TextureLoader(),masks={};
     const mask=model=>masks[model]??=(()=>{const t=texLoader.load('city/cars/'+model+'-paint.webp');t.flipY=false;return t;})();
     const bodyNames=['Hybrid','Hatchback','SUV_Body','kuzov','RaptorM_CarPaint_Max1','CarPaint1'],wheelNames=['Wheels3','SUV_Wheels','disk','RaptorM_Rim_Main_Max_002'];
-    let open=false,current=null,tab='fix',working=0,ui=null,dash=null;
+    let open=false,current=null,tab='fix',working=0,ui=null,dash=null,picking='';
+    // Дополнения окна гаража (race-garage.js): свои вкладки, вид машины и «уже куплено».
+    const plugins=()=>globalThis.garagePlugins||[];
+    const owns=(r,what)=>!!r&&plugins().some(x=>x.owns?.(r,what));
     // Чужая машина по сети (net-cars.js) приносит свой тюнинг в c.netTune.
     const record=c=>c.netTune||(c.farm?((earth.family.farm??={})[c.farm]??={}):earth.family.cars?.[c.key]);
 
@@ -174,6 +177,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
         wing(c,look,!!r.wing,r.paint);
         kit(c,look,r);
         neon(c,look,r.neon);
+        for(const x of plugins())x.dress?.(c,look,r);
         c.boost=boostOf(c);
     }
     // ---------- шины, подвеска, тормоза, привод ----------
@@ -183,7 +187,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     const caliperMat=[null,new T.MeshStandardMaterial({color:0xc4202a,roughness:.45,metalness:.2}),new T.MeshStandardMaterial({color:0xe2a51e,roughness:.4,metalness:.3})];
     const discMat=new T.MeshStandardMaterial({color:0x8a8d90,roughness:.35,metalness:.85});
     function offroad(c,look,r){
-        const tyre=r.tyre||0,lift=r.lift||0,brakes=r.brake||0,drive=r.drive??(carSpec(c).awd?1:0);
+        const race=r.race||0,tyre=race?0:r.tyre||0,lift=r.lift||0,brakes=r.brake||0,drive=r.drive??(carSpec(c).awd?1:0),light=r.light||0;
         // Колёса у стоящей в городе машины ещё не на своих осях — соберём их (как при посадке).
         if(!c.rig&&typeof carRig==='function')c.rig=carRig(T,c);
         const wheels=c.rig?.wheels;if(!wheels)return;
@@ -191,7 +195,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
         for(const w of wheels){
             w.baseHub??=w.hub;w.baseR??=w.radius;
             w.radius=w.baseR*k;w.hub=w.baseHub+w.baseR*(k-1);
-            w.pivot.scale.set(k*(tyre===2?1.1:tyre?1.05:1),k,k);   // грязевая шина ещё и шире
+            w.pivot.scale.set(k*(tyre===2?1.1:tyre?1.05:race===1?1.14:race===2?1.06:1),k,k);   // грязевая шина и слик шире
             if(!c.driven)w.pivot.position.y=w.hub;
             lugs(w,tyre);
             caliper(c,w,brakes);
@@ -204,9 +208,9 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
         }
         const was=c.tune;
         const kitOn=Object.fromEntries(['snork','bull','winch','rear','sliders','rack','flares','wing'].map(k=>[k,!!r[k]]));
-        c.tune={tyre,lift,brakes,drive,rise,...kitOn};
-        // Шины, подвеска, привод и обвес меняют физику — машину собирают заново (physics.stale).
-        if(was&&['tyre','lift','drive','bull','winch','rear','sliders','rack','flares','wing'].some(k=>was[k]!==c.tune[k]))c.tuneRev=(c.tuneRev||0)+1;
+        c.tune={tyre,lift,brakes,drive,rise,...kitOn,race,light};
+        // Шины, подвеска, привод, обвес, гоночные шины и облегчение меняют физику — машину собирают заново (physics.stale).
+        if(was&&['tyre','lift','drive','bull','winch','rear','sliders','rack','flares','wing','race','light'].some(k=>was[k]!==c.tune[k]))c.tuneRev=(c.tuneRev||0)+1;
     }
     // Рисунок протектора: грунты на беговой дорожке шины (крутятся вместе с колесом).
     function lugs(w,tyre){
@@ -836,6 +840,15 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
 #garage-ui .gu-dot small,#garage-ui .gu-big small{position:absolute;left:50%;transform:translateX(-50%);bottom:-18px;font-size:12px;color:#2f6b45;white-space:nowrap}
 #garage-ui .gu-big{position:relative;min-width:92px;height:84px;border-radius:18px;border:2px solid #dfe3d6;background:#fff;display:grid;place-items:center;padding:4px 10px}
 #garage-ui .gu-big svg{width:54px;height:54px}
+#garage-ui .gu-big:has(.gu-pic){padding:3px;min-width:0;height:auto;overflow:visible}
+#garage-ui .gu-big .gu-pic{display:block;width:116px;height:81px;object-fit:cover;border-radius:14px;pointer-events:none;user-select:none}
+#garage-ui .gu-big.gu-sm .gu-pic{width:84px;height:59px;border-radius:11px}
+@media (max-width:620px){#garage-ui .gu-big .gu-pic{width:100px;height:70px}#garage-ui .gu-big.gu-sm .gu-pic{width:72px;height:51px}#garage-ui .gu-body:has(.gu-pic){gap:20px 6px}}
+#garage-ui .gu-body:has(.gu-pic){gap:22px 8px}
+#garage-ui .gu-badge{position:absolute;right:4px;top:4px;width:30px;height:30px;border-radius:50%;background:#fffffff0;box-shadow:0 1px 4px #0003;display:grid;place-items:center}
+#garage-ui .gu-badge svg{width:24px;height:24px}
+#garage-ui .gu-tabs button.gu-photo{overflow:hidden;padding:0}
+#garage-ui .gu-tabs button .gu-pic{width:100%;height:100%;object-fit:cover;pointer-events:none}
 #garage-ui .gu-big[aria-pressed=true]{border-color:#3d7a52;box-shadow:0 0 0 3px #3d7a52}
 #garage-ui .gu-short{animation:garage-no .4s}
 @keyframes garage-no{25%{transform:translateX(-6px)}75%{transform:translateX(6px)}}
@@ -864,7 +877,8 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
     // Шины, тормоза, привод — картинки рисуются вместе с вариантами (tyreArt, brakeArt, driveArt).
     ICONS.tyre=tyreArt(2);ICONS.kit=kitArt('bull');ICONS.farmkit=farmArt('beacon');ICONS.brake=brakeArt(1);ICONS.drive=driveArt(2);
     const order=['fix','paint','rim','tyre','engine','brake','low','drive','kit','farmkit','neon','wing'];
-    const tabNames={fix:'Ремонт',paint:'Цвет',rim:'Диски',tyre:'Шины',engine:'Мотор',brake:'Тормоза',low:'Подвеска',drive:'Привод',kit:'Обвес',farmkit:'Обвес',neon:'Неон',wing:'Спойлер'};
+    for(const x of plugins())for(const [k,t] of Object.entries(x.tabs||{})){order.push(k);ICONS[k]=t.icon;}
+    const tabNames={...Object.fromEntries(plugins().flatMap(x=>Object.entries(x.tabs||{}).map(([k,t])=>[k,t.name]))),fix:'Ремонт',paint:'Цвет',rim:'Диски',tyre:'Шины',engine:'Мотор',brake:'Тормоза',low:'Подвеска',drive:'Привод',kit:'Обвес',farmkit:'Обвес',neon:'Неон',wing:'Спойлер'};
     function build(){
         if(ui)return;
         ui=document.createElement('section');ui.id='garage-ui';ui.hidden=true;ui.setAttribute('aria-label','Гараж');
@@ -889,11 +903,33 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
         document.body.classList.toggle('garage-open',open);
         if(open)render();
     }
-    const dot=(color,on,price,val)=>`<button type="button" class="gu-dot" style="background:#${color.toString(16).padStart(6,'0')}" data-pick="${val}" aria-pressed="${on}">${price?`<small>₵ ${price}</small>`:''}</button>`;
-    const big=(svg,on,price,val,extra='')=>`<button type="button" class="gu-big ${extra}" data-pick="${val}" aria-pressed="${on}">${svg}${price?`<small>₵ ${price}</small>`:''}</button>`;
+    // Уже купленную деталь можно поставить снова бесплатно (наборы в race-garage.js).
+    const dot=(color,on,price,val)=>(price=owns(current&&record(current),val)?0:price,0)||`<button type="button" class="gu-dot" style="background:#${color.toString(16).padStart(6,'0')}" data-pick="${val}" aria-pressed="${on}">${price?`<small>₵ ${price}</small>`:''}</button>`;
+    const big=(svg,on,price,val,extra='')=>(price=owns(current&&record(current),val)?0:price,0)||`<button type="button" class="gu-big ${extra}" data-pick="${val}" aria-pressed="${on}">${svg}${price?`<small>₵ ${price}</small>`:''}</button>`;
     const flames=n=>`<svg viewBox="0 0 ${Math.max(1,n)*20} 48">${Array.from({length:Math.max(1,n)},(_,i)=>`<g transform="translate(${i*20-14},0) scale(.85)">${n?ICONS.engine.replace(/<\/?svg[^>]*>/g,''):'<circle cx="24" cy="26" r="8" fill="#bbb"/>'}</g>`).join('')}</svg>`;
+    // Картинки вариантов — настоящие 3D-снимки машины игрока (garage-thumbs/<модель>/, снято в игре
+    // фотостудией tools/garage-thumbs). Для трактора и неизвестных машин — прежние рисунки.
+    const thumbModels=new Set(['hatchback','Hybrid','suv','niva','canyon','raptor']);
+    const hasPics=c=>!!c&&!c.farm&&thumbModels.has(c.model);
+    const thumb=(model,id)=>`<img class="gu-pic" src="garage-thumbs/${model}/${id}.webp?v=1" alt="" draggable="false" decoding="async">`;
+    const pic=(id,svg)=>hasPics(current)?thumb(current.model,id):svg;
+    const hex=c=>c.toString(16).padStart(6,'0');
+    const swatch=(id,color,on,price,val,off)=>hasPics(current)?big(thumb(current.model,id),on,price,val,'gu-sm'):
+        off?dot(color,on,price,val).replace('class="gu-dot"','class="gu-dot gu-off"'):dot(color,on,price,val);
+    const tabPics={paint:'paint-c0221d',rim:'rim-2',tyre:'tyre-2',engine:'engine-3',brake:'brake-2',low:'lift-1',drive:'drive-2',kit:'kit-bull',neon:'neon-ff3fb4',wing:'wing-1'};
+    let tabModel=null;
+    function tabIcons(){
+        const m=hasPics(current)?current.model:null;
+        if(m===tabModel)return;tabModel=m;
+        const pics={...tabPics,...Object.fromEntries(plugins().flatMap(x=>Object.entries(x.tabs||{}).filter(([,t])=>t.pic).map(([k,t])=>[k,t.pic])))};
+        for(const b of ui.querySelectorAll('[data-tab]')){
+            const k=b.dataset.tab;
+            b.innerHTML=m&&pics[k]?thumb(m,pics[k]):ICONS[k];b.classList.toggle('gu-photo',!!(m&&pics[k]));
+        }
+    }
     function render(){
         if(!ui||!current)return;
+        tabIcons();
         const r=record(current),coins=earth.family.coins;
         ui.querySelector('.gu-coins').innerHTML=coinSvg+' '+coins;
         const tabs=current.farm?farmTabs:order.filter(k=>k!=='farmkit');
@@ -904,18 +940,19 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
             const cost=repairCost(r);
             body.innerHTML=`<div class="gu-bar"><b style="width:${hp}%;background:${hpColor(hp)}"></b></div>`+
                 (working?big(wrench.replace('#fff','#f4c45a'),false,0,'','gu-spin'):hp<100?big(wrench.replace('#fff','#f4c45a'),false,cost,'fix'):big('<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="20" fill="#3d9a5a"/><path d="m14 24 7 7 13-14" stroke="#fff" stroke-width="5" fill="none" stroke-linecap="round" stroke-linejoin="round"/></svg>',true,0,''));
-        }else if(tab==='paint')body.innerHTML=dot(0xcccccc,r.paint===undefined,0,'paint:-').replace('class="gu-dot"','class="gu-dot gu-off"')+paints.map(c=>dot(c,r.paint===c,prices.paint,'paint:'+c)).join('');
-        else if(tab==='rim')body.innerHTML=rims.map((c,i)=>dot(c,i?r.rim===c:r.rim===undefined,i?prices.rim:0,'rim:'+(i?c:'-'))).join('');
-        else if(tab==='engine')body.innerHTML=[0,1,2,3].map(n=>big(flames(n),(r.engine||0)===n,n?prices.engine[n]:0,'engine:'+n)).join('');
-        else if(tab==='low')body.innerHTML=[-1,0,1].map(n=>big(liftArt(n),(r.lift||0)===n,prices.lift[n],'lift:'+n)).join('');
+        }else if(tab==='paint')body.innerHTML=swatch('base',0xcccccc,r.paint===undefined,0,'paint:-',true)+paints.map(c=>swatch('paint-'+hex(c),c,r.paint===c,prices.paint,'paint:'+c)).join('');
+        else if(tab==='rim')body.innerHTML=rims.map((c,i)=>swatch('rim-'+i,c,i?r.rim===c:r.rim===undefined,i?prices.rim:0,'rim:'+(i?c:'-'))).join('');
+        else if(tab==='engine')body.innerHTML=[0,1,2,3].map(n=>big(pic('engine-'+n,flames(n)),(r.engine||0)===n,n?prices.engine[n]:0,'engine:'+n)).join('');
+        else if(tab==='low')body.innerHTML=[-1,0,1].map(n=>big(pic('lift-'+n,liftArt(n)),(r.lift||0)===n,prices.lift[n],'lift:'+n)).join('');
         else if(tab==='tyre'&&current.farm)body.innerHTML=[0,1,2].map(n=>big(farmTyreArt(n),(r.tyre||0)===n,n>(r.tyre||0)?prices.tyre[n]:0,'tyre:'+n)).join('');
-        else if(tab==='tyre')body.innerHTML=[0,1,2].map(n=>big(tyreArt(n),(r.tyre||0)===n,n>(r.tyre||0)?prices.tyre[n]:0,'tyre:'+n)).join('');
-        else if(tab==='brake')body.innerHTML=[0,1,2].map(n=>big(brakeArt(n),(r.brake||0)===n,n>(r.brake||0)?prices.brake[n]-prices.brake[r.brake||0]:0,'brake:'+n)).join('');
-        else if(tab==='drive'){const d=r.drive??(carSpec(current).awd?1:0);body.innerHTML=[0,1,2].map(n=>big(driveArt(n),d===n,n>d?prices.drive[n]-prices.drive[d]:0,'drive:'+n)).join('');}
+        else if(tab==='tyre')body.innerHTML=[0,1,2].map(n=>big(pic('tyre-'+n,tyreArt(n)),!r.race&&(r.tyre||0)===n,n>(r.tyre||0)?prices.tyre[n]:0,'tyre:'+n)).join('');
+        else if(tab==='brake')body.innerHTML=[0,1,2].map(n=>big(pic('brake-'+n,brakeArt(n)),(r.brake||0)===n,n>(r.brake||0)?prices.brake[n]-prices.brake[r.brake||0]:0,'brake:'+n)).join('');
+        else if(tab==='drive'){const d=r.drive??(carSpec(current).awd?1:0);body.innerHTML=[0,1,2].map(n=>big(pic('drive-'+n,driveArt(n)),d===n,n>d?prices.drive[n]-prices.drive[d]:0,'drive:'+n)).join('');}
         else if(tab==='farmkit')body.innerHTML=farmKits[current.farm].map(k=>big(farmArt(k),!!r[k],r[k]?0:prices[k],'kit:'+k)).join('');
-        else if(tab==='kit')body.innerHTML=['bull','winch','rack','snork','flares','sliders','rear'].map(k=>big(kitArt(k),!!r[k],r[k]?0:prices[k],'kit:'+k)).join('');
-        else if(tab==='neon')body.innerHTML=dot(0xcccccc,!r.neon,0,'neon:0').replace('class="gu-dot"','class="gu-dot gu-off"')+neons.map(c=>dot(c,r.neon===c,prices.neon,'neon:'+c)).join('');
-        else if(tab==='wing')body.innerHTML=big(ICONS.wing.replace(/<path d="M30[^>]*\/><path d="M36[^>]*\/>/,''),!r.wing,0,'wing:0')+big(ICONS.wing,!!r.wing,prices.wing,'wing:1');
+        else if(tab==='kit')body.innerHTML=['bull','winch','rack','snork','flares','sliders','rear'].map(k=>big(pic('kit-'+k,kitArt(k)),!!r[k],r[k]?0:prices[k],'kit:'+k)).join('');
+        else if(tab==='neon')body.innerHTML=swatch('neon-0',0xcccccc,!r.neon,0,'neon:0',true)+neons.map(c=>swatch('neon-'+hex(c),c,r.neon===c,prices.neon,'neon:'+c)).join('');
+        else if(plugin(tab))plugin(tab).render(body,api(r));
+        else if(tab==='wing')body.innerHTML=big(pic('wing-0',ICONS.wing.replace(/<path d="M30[^>]*\/><path d="M36[^>]*\/>/,'')),!r.wing,0,'wing:0')+big(pic('wing-1',ICONS.wing),!!r.wing,prices.wing,'wing:1');
         if(!current.farm&&tab!=='fix'&&tab!=='paint'&&tab!=='rim'&&tab!=='neon')body.insertAdjacentHTML('afterbegin',statsHTML(current));
     }
 
@@ -928,9 +965,9 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
         if(typeof tuneOf!=='function')return null;
         const r=record(c),t=tuneOf(c),spec=carSpec(c),m=(typeof carMass!=='undefined'&&carMass[c.model])||1200;
         const clamp=v=>Math.max(0,Math.min(1,v));
-        const speed=clamp(((1+[0,.15,.3,.5][r.engine||0])*t.top*m/(m+t.extra)-.8)/.75+.2);
-        const off=clamp((1-t.soft/.5)*.4+t.drive*.17+(t.lift>0?.15:t.lift<0?-.12:0)+(r.snork?.08:0)+(r.sliders?.05:0)+(r.flares?.03:0)+(spec.awd?.05:0));
-        const steady=clamp(.75-(t.roll-.05)*6+(t.brakes-1)*.35+(r.wing?.08:0));
+        const speed=clamp(((1+[0,.15,.3,.5][r.engine||0])*t.top*m/(m*(t.mass||1)+t.extra)-.8)/.75+.2+(t.race===1?.1:0));   // облегчение и слики — быстрее
+        const off=clamp((1-t.soft/.5)*.4+(t.rwd?0:t.drive)*.17+(t.lift>0?.15:t.lift<0?-.12:0)+(r.snork?.08:0)+(r.sliders?.05:0)+(r.flares?.03:0)+(spec.awd?.05:0));
+        const steady=clamp(.75-(t.roll-.05)*6+(t.brakes-1)*.35+(r.wing?.08:0)+((t.grip||1)-1)*1.5-(t.rwd?.35:0));   // слики держат, дрифт-шины скользят
         return [speed,off,steady];
     }
     function statsHTML(c){
@@ -939,14 +976,22 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
     }
     const hpColor=hp=>hp>66?'#3d9a5a':hp>33?'#e0a12a':'#d2473a';
     const repairCost=r=>Math.max(5,Math.ceil((100-(r.hp??100))*.8));
+    const plugin=k=>plugins().find(x=>x.tabs?.[k])?.tabs[k];
+    const api=r=>({car:current,r,big,dot,charge,coins:earth.family.coins,prices,earth,T,pic,thumb,hasPics:()=>hasPics(current),
+        apply(){dress(current);earth.save();render();},render});
     function charge(b,price){
-        if(!price)return true;
+        if(!price||owns(current&&record(current),picking))return true;
         if(earth.family.coins<price||!earth.pay(price)){b.classList.remove('gu-short');void b.offsetWidth;b.classList.add('gu-short');return false;}
         return true;
     }
     function pick(b,what){
         const c=current,r=record(c);if(!c||!r||working)return;
         const [k,v]=what.split(':');
+        picking=what;
+        const own=plugins().find(x=>x.pick&&x.handles?.(k));
+        if(own)return own.pick(b,k,v,api(r));
+        const raced=k==='tyre'&&!!r.race;
+        if(raced)delete r.race;   // обычные шины вместо гоночных
         if(k==='fix'){
             if(!charge(b,repairCost(r)))return;
             working=2.6;render();return;
@@ -959,7 +1004,7 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
         }
         if(['tyre','brake','lift','drive'].includes(k)){
             const n=+v,def=k==='drive'&&carSpec(c).awd?1:0,now=r[k]??def;
-            if(n===now)return;
+            if(n===now){if(raced){dress(c);earth.save();render();}return;}
             // Шины меняются целиком (платим за новые), тормоза и привод — доплата до уровня выше.
             const price=k==='lift'?prices.lift[n]:k==='tyre'?prices.tyre[n]:Math.max(0,prices[k][n]-prices[k][now]);
             if(!charge(b,price))return;
@@ -1033,5 +1078,6 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
                 earth.save();
             }}));
     }
-    return {dress,drive,view,farm,farmView,gateItems,close:()=>show(false),get open(){return open;},inGarage};
+    return {dress,drive,view,farm,farmView,gateItems,close:()=>show(false),get open(){return open;},inGarage,prices,
+        get current(){return current;},record,shape,bodyNames};
 }

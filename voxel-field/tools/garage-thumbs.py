@@ -1,0 +1,82 @@
+"""Снимки для окна гаража. Из корня репо: python3 voxel-field/tools/garage-thumbs.py voxel-field/walk/garage-thumbs [модели...]"""
+from pathlib import Path
+from http.server import SimpleHTTPRequestHandler,ThreadingHTTPServer
+from playwright.sync_api import sync_playwright
+import threading,functools,sys,shutil,base64,json
+class H(SimpleHTTPRequestHandler):
+    def log_message(self,*a):pass
+out=Path(sys.argv[1]);out.mkdir(parents=True,exist_ok=True)
+only=sys.argv[2:]
+srv=ThreadingHTTPServer(('127.0.0.1',0),functools.partial(H,directory='voxel-field'))
+threading.Thread(target=srv.serve_forever,daemon=True).start()
+origin='http://127.0.0.1:'+str(srv.server_port)
+errors=[]
+def inspect(r):
+    t=Path('voxel-field/walk/walk.js').read_text()
+    a='        requestAnimationFrame(frame);\n    }\n    // Build the video card'
+    assert t.count(a)==1
+    t=t.replace(a,'window.g??={scene,camera,renderer,earth,resident,furniture,autos,get city(){return city},step:(dt=1/30)=>frame(last+dt*1000),render:()=>renderer.render(scene,camera)};\n    }\n    // Build the video card')
+    r.fulfill(content_type='text/javascript',body=t)
+paints=[0xf2f2ee,0x1d1f22,0x9aa2a8,0xc0221d,0xe0702a,0xf2c230,0x2f8a3c,0x2c5fb5,0x7cc6e6,0x7a3aa0,0xe86aa8,0x5a3a22]
+rims=[0xb8b8b8,0x151515,0xd4a636,0xb3261e,0x2b5fb3,0xf0f0f0]
+neons=[0x2fa4ff,0xff3fb4,0x3dff6a,0xff8c1a,0xb05cff]
+def shots():
+    S=[('base',{},'front34',{})]
+    S+=[(f'paint-{p:06x}',{'paint':p},'front34',{}) for p in paints]
+    S+=[(f'rim-{i}',({'rim':c} if i else {}),'wheel',{}) for i,c in enumerate(rims)]
+    S+=[(f'tyre-{n}',({'tyre':n} if n else {}),'wheel',{}) for n in range(3)]
+    S+=[(f'race-{n}',{'race':n},'wheel',{}) for n in (1,2)]
+    S+=[(f'brake-{n}',({'brake':n} if n else {}),'wheel',{}) for n in range(3)]
+    S+=[(f'engine-{n}',{},'rear34',{'engine':n}) for n in range(4)]
+    S+=[(f'lift-{n}',({'lift':n} if n else {}),'side',{}) for n in (-1,0,1)]
+    S+=[(f'drive-{n}',{},'top',{'drive':n}) for n in range(3)]
+    S+=[(f'kit-{k}',{k:True},'rear34' if k in ('rear',) else 'front34',{}) for k in ['bull','winch','rack','snork','flares','sliders','rear']]
+    S+=[('neon-0',{},'low',{'back':'dark'})]+[(f'neon-{c:06x}',{'neon':c},'low',{'back':'dark'}) for c in neons]
+    S+=[('wing-0',{},'rear34',{}),('wing-1',{'wing':True},'rear34',{})]
+    S+=[(f'set-{k}',{'set':k,'num':7},'front34',{'floor':k,'back':k}) for k in ('mud','ring','drift')]
+    S+=[(f'num-{n}',({'num':n} if n else {}),'door',{}) for n in range(10)]
+    return S
+cars={'hatchback':'urban-west-0','Hybrid':'urban-west-2','suv':'urban-west-3','niva':'offroad-0','raptor':'offroad-1','canyon':'offroad-2'}
+with sync_playwright() as pw:
+    b=pw.chromium.launch(executable_path=shutil.which('google-chrome'),args=['--enable-unsafe-swiftshader','--use-angle=swiftshader'])
+    ctx=b.new_context(viewport={'width':1280,'height':800},device_scale_factor=1,service_workers='block')
+    ctx.route('**/*',lambda r:r.continue_() if r.request.url.startswith(origin+'/') and '/api/' not in r.request.url else r.abort())
+    ctx.route('**/walk/walk.js*',inspect)
+    ctx.route_web_socket('**/*',lambda ws:ws.close())
+    p=ctx.new_page();ev=p.evaluate;p.set_default_timeout(180000)
+    p.on('pageerror',lambda e:errors.append(str(e.stack)[:400]))
+    p.add_init_script("""{localStorage.setItem('riverside.nick','Thumb QA');localStorage.setItem('riverside.resident','resident');
+      localStorage.setItem('riverside.hero.chosen','1');localStorage.setItem('riverside.walk.homeplot.v1','{"mine":["home-2-0"],"home":"home-2-0"}');
+      localStorage.setItem('riverside.graphics.v1','high');}""")
+    p.goto(origin+'/walk/?online=0',wait_until='commit')
+    p.wait_for_function('()=>window.g&&g.city&&globalThis.carGarage',timeout=600000)
+    def frames(n):ev('(n)=>{for(let i=0;i<n;i++)g.step(1/30)}',n)
+    ev("""()=>{const e=g.earth;e.family.coins=5000;e.family.cars={};g.resident.position.set(108,g.resident.position.y,24);}""")
+    for i in range(60):
+        frames(5)
+        if ev("()=>['urban-west-0','urban-west-2','urban-west-3'].every(k=>g.city.cars.some(c=>c.key===k))"):break
+    print('town cars',ev("()=>g.city.cars.map(c=>c.key+':'+c.model).join(' ')"),flush=True)
+    ev("()=>g.resident.position.set(-22.6,g.resident.position.y,-3)")
+    for i in range(60):
+        frames(5)
+        if ev("()=>['offroad-0','offroad-1','offroad-2'].every(k=>g.city.cars.some(c=>c.key===k))"):break
+    p.wait_for_timeout(3000);frames(5)
+    p.add_script_tag(path='voxel-field/tools/garage-thumbs-studio.js')
+    for model,key in cars.items():
+        if only and model not in only:continue
+        d=out/model;d.mkdir(exist_ok=True)
+        for sid,rec,kind,opt in shots():
+            data=ev("""([key,rec,kind,opt])=>{
+                const c=g.city.cars.find(o=>o.key===key);if(!c)return null;
+                let r={x:c.x,z:c.z,rot:c.rot,hp:100};
+                if(rec.set){raceGarage.plan(r,c,rec.set,carGarage.prices).apply(r);r.num=rec.num;}else Object.assign(r,rec);
+                g.earth.family.cars={[key]:r};
+                carGarage.dress(c);
+                return studio.shot(c,kind,opt);
+            }""",[key,rec,kind,opt])
+            if not data:print('no car',model);break
+            (d/(sid+'.webp')).write_bytes(base64.b64decode(data.split(',',1)[1]))
+        ev("([key])=>{const c=g.city.cars.find(o=>o.key===key);g.earth.family.cars={[key]:{x:c.x,z:c.z,rot:c.rot,hp:100}};carGarage.dress(c);}",[key])
+        print(model,'done',flush=True)
+    print('ERRORS',errors[:5])
+    b.close()
