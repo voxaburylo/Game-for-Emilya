@@ -876,6 +876,7 @@ async function play() {
     scene.background = sky;
     // Keep the far edge inside the loaded 2 or 3 rings of 32-metre chunks.
     const fogNear=mobile?44:68,fogFar=mobile?63:95;
+    let raceFog=0,raceFar=false;
     scene.fog = new THREE.Fog(0xb3b8c9,fogNear,fogFar);   // цвет дымки у горизонта на фото неба
     const camera = new THREE.PerspectiveCamera(52, 1, .12, 175);
     // Reading clientWidth in the middle of a frame makes the browser lay out the whole
@@ -1613,6 +1614,7 @@ ${bedLight('terrainPoint.y')}
             if(lawn<=0)return 0;
         }
         if(typeof litterDumpClear==='function'&&litterDumpClear(x,z))return 0;
+        if(typeof raceTrackClear==='function'&&raceTrackClear(x,z))return 0;
         const y=ground(x,z);
         if(y<riverLevel+.3||y>36)return 0;
         // Thin the meadow into sparse fringe tufts before it reaches bare sand.
@@ -2571,8 +2573,12 @@ ${bedLight('terrainPoint.y')}
     // Вверх-вниз: ступеньки, пол дома, падение с края (physics.js).
     const body=createBodyPhysics({floor:deckAt,terrain:ground,steps:()=>furniture.steps?.()||[]});
     const autos=createStreetCars(THREE,{tyres:tractor.tyres,bumpTree:(x,z,a)=>{treeBump.value.set(x,z,elapsed,a);globalThis.walkBlackbox?.event('tree-bump',a);},smash:(x,z,r,dx,dz,v)=>{const damage={work:0};return (farm.smash(x,z,r,dx,dz,v,null,damage)||0)+(estate?.knock?.(x,z,r,dx,dz,null)||0);},city,earth,resident,collision,ground,floor,riverLevel,keys,camera,limit:field.limit,
-        blocked:()=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting,
+        blocked:()=>walkPanelOpen()||drivingBlocked()||tractor.driving||ride.riding||ride.boarding.state||fishing.cast||city.busy||freeCam||social.open||garden.enabled||garden.building||cityDev.active||furniture.active||farm.active||decor.active||acts.acting||acts.resting||!!globalThis.RaceTrack?.hold,
         reset(){target=null;stopInput();body.reset();acts.clearQueue();garden.cancel();}});
+    // Автодром на «Дальних лугах»: трассы, ворота, светофор, заезд на время и призрак (race-track.js).
+    const raceTrack=typeof createRaceTrack==='function'?createRaceTrack(THREE,scene,{ground,texture,collision,autos,earth,riverLevel}):null;
+    globalThis.RaceTrack=raceTrack;
+    globalThis.walkAutos=autos;   // для проверки
     globalThis.carGarage=createCarGarage(THREE,{scene,earth,furniture,collision,ground});
     net.useCar?.(()=>autos.net,tractor.tyres);   // своя машина видна другим игрокам (net-cars.js)
     const leaving=()=>autos.active||garden.building||tractor.driving||ride.riding||fishing.cast||freeCam;
@@ -2629,6 +2635,7 @@ ${bedLight('terrainPoint.y')}
         const frameTime=last?(now-last)/1000:0;
         const dt=clamp(frameTime,0,.15);last=now;elapsed+=dt;fieldWind.update(elapsed);
         autos.update(dt);
+        raceTrack?.update(dt,resident.position);
         garageDoors.update(dt,resident.position,tractor,tractor.driving||autos.active);
         if(typeof AnimLayers!=='undefined')AnimLayers.environment(graphics.mode,resident.position,fieldWind);
         const inFish=!!globalThis.FishingGame?.open_;
@@ -3103,8 +3110,16 @@ ${bedLight('terrainPoint.y')}
         if(!homePicker.focus()){
             // When zoomed out in the city editor, keep the focus point clear.
             const lift=cityDev.active?Math.max(0,followDistance+4-fogNear):0;
-            scene.fog.near=fogNear+lift;
-            scene.fog.far=fogFar+lift;
+            // «Режим гонки» на телефоне/планшете: пока идёт заезд, дымка чуть ближе,
+            // а всё, что за ней, не рисуется вовсе (камера видит до края дымки).
+            raceFog+=((mobile&&globalThis.RaceTrack?.active?1:0)-raceFog)*Math.min(1,dt*1.5);
+            scene.fog.near=fogNear+lift-12*raceFog;
+            scene.fog.far=fogFar+lift-8*raceFog;
+            if(raceFog>.01||raceFar){
+                raceFar=raceFog>.01;
+                const viewFar=raceFar?175+(scene.fog.far+6-175)*raceFog:175;
+                if(Math.abs(camera.far-viewFar)>.5){camera.far=viewFar;camera.updateProjectionMatrix();}
+            }
         }
         homePicker.view(camera,dt,host);
         followSun(freeCam?camFocus:p);

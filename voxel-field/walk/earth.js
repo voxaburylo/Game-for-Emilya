@@ -1298,7 +1298,8 @@ function forestEarth(world,{district=false,job=null}={}){
         return globalThis.fishingPiers?.deckAt?.(x,z)==null&&surveyHeight(world,x,z)+indent>=water;
     }
     function dirtRoad(x,z){
-        return typeof cityPlan!=='undefined'?cityPlan.dirtAt?.(x,z):null;
+        // Грунтовка автодрома (race-track.js) — тоже мягкая дорога: колёса оставляют колею.
+        return (typeof cityPlan!=='undefined'?cityPlan.dirtAt?.(x,z):null)||(typeof raceDirtAt==='function'?raceDirtAt(x,z):null);
     }
     function rutFree(x,z,road=dirtRoad(x,z)){
         // Unlike bladeFree, tyres can compress unsurfaced roads. Do not

@@ -118,3 +118,13 @@ test('Места: финишировавшие по времени, дрифт �
     const d=ctx.racePlaces([{id:'a',fin:true,ms:60000,score:120},{id:'b',fin:true,ms:60000,score:300}]);
     assert.deepEqual([...d.map(x=>x.id)],['b','a']);
 });
+
+test('Дрифт: до финиша места по очкам, очки доходят до соперника',()=>{
+    const w=world(),a=w.join('aaa'),b=w.join('bbb',3),drift={...track,id:'drift',laps:0};
+    a.race.track(drift);b.race.track(drift);w.tick();
+    a.race.ready();b.race.ready();w.tick(100,35);
+    a.race.progress({lap:1,gate:0,frac:.5,score:300});b.race.progress({lap:1,gate:0,frac:.5,score:900});
+    w.tick(250,2);
+    assert.equal(a.race.places.find(r=>r.id==='bbb').place,1);
+    assert.equal(b.race.places.find(r=>r.id==='bbb').place,1);
+});

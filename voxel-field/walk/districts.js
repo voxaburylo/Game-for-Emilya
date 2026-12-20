@@ -34,6 +34,8 @@ function createDistrictMap({field,position,travel,people,quarries,atlas,plants,f
         {name:'Дальние луга',x:220,z:-20,color:'#c8b45a'},
         {name:'Западная ферма',x:-220,z:30,color:'#c98f4a'},
     ];
+    // Места-значки (не районы, своей дороги не ждут): автодром (race-track.js) — клетчатый флаг.
+    const MARKS=[{x:376,z:-8,name:'Автодром',icon:'🏁'}];
     if(cityPlan.layout?.sin)D.splice(2,0,{name:'Синельникове',x:122.6,z:28.14,color:'#347b80'});
     for(const {name,x,z} of cityPlan.ends){
         const d=D.find(o=>o.name===name);
@@ -93,7 +95,7 @@ ${control('dismiss','Закрити карту',cross)}
     }
     function suggest(){
         const q=query.value.trim().toLocaleLowerCase();
-        const choices=[...vehicles(),...people().map(player),...data.places.filter(o=>o.site),...D,...data.places.filter(o=>!o.site)];
+        const choices=[...vehicles(),...people().map(player),...data.places.filter(o=>o.site),...D,...MARKS,...data.places.filter(o=>!o.site)];
         results.replaceChildren();
         for(const o of choices){
             const name=translated(o.name);
@@ -444,6 +446,7 @@ ${control('dismiss','Закрити карту',cross)}
             if(onclick)e.setAttribute('role','button');
             if(id)e.dataset.place=id;
         };
+        for(const d of MARKS)if(d!==selected)put(d.name,d.x,field.mapHeight(d.x,d.z)+6,d.z,d.icon,'place icon',()=>select(d),2);
         for(const d of D){
             if(d===selected||data.places.some(o=>o.site&&o.x===d.x&&o.z===d.z))continue;
             put(d.name,d.x,field.mapHeight(d.x,d.z)+6,d.z,d.name,'',()=>select(d),2,d.color);
