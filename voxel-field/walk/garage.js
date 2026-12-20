@@ -1166,6 +1166,12 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
         trial=null;earth.save();render();
     }
     if(typeof addEventListener==='function')addEventListener('pagehide',()=>cancelTrial(false));
+    // Для earth.save(): на время записи — машина без примеряемой детали, потом примерка обратно.
+    function hideTrial(){
+        const t=trial,r=t&&current&&record(current);if(!r)return null;
+        const keep=snapshotRecord(r);restoreRecord(r,t.r0);
+        return ()=>restoreRecord(r,keep);
+    }
     function pick(b,what){
         const c=current,r=record(c);if(!c||!r||working)return;
         if(trial){if(trial.what===what)return buyTrial(b);cancelTrial();}
@@ -1285,5 +1291,5 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
             }}));
     }
     return {dress,drive,view,farm,farmView,gateItems,close:()=>show(false),get open(){return open;},inGarage,prices,
-        get current(){return current;},get trial(){return trial;},buyTrial,cancelTrial,record,shape,bodyNames};
+        get current(){return current;},get trial(){return trial;},buyTrial,cancelTrial,hideTrial,record,shape,bodyNames};
 }
