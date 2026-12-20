@@ -136,6 +136,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
                 float straw=step(.955-.06*meadowPatch.y,bladeVary.y);
                 bladeTip=mix(bladeTip,vec3(.46,.39,.2),straw);
                 bladeBase=mix(bladeBase,vec3(.13,.1,.05),straw);
+                ${globalThis.WorldWeather?.autumn?'bladeTip=mix(bladeTip,vec3(.56,.32,.08),.48);bladeBase*=vec3(1.6,.86,.74);':''}
                 diffuseColor.rgb*=mix(bladeBase,bladeTip,pow(smoothstep(.0,.94,bladeUv.y),1.35))*(.72+.56*bladeVary.x);`}`);
     }
     const cells=Math.ceil((R+guard)/step),capacity=Math.ceil(Math.PI*(cells+1)*(cells+1));
@@ -267,7 +268,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
                 const at=n*16;for(let k=0;k<16;k++)m[at+k]=a[o+k];
                 c[n*3]=a[o+16];c[n*3+1]=a[o+17];c[n*3+2]=a[o+18];
                 r[n*2]=a[o+19];r[n*2+1]=rank;n++;
-                if(rank>.21||a[o+4]||buds>=flowers.instanceMatrix.count)continue;
+                if(globalThis.WorldWeather?.autumn||rank>.21||a[o+4]||buds>=flowers.instanceMatrix.count)continue;
                 const x=a[o+12],z=a[o+14];
                 // Break up the old regular bands with a third, slower wave.
                 const drift=Math.sin(x*.53-z*.41);
@@ -301,6 +302,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
         }
     }
     function layout(px,pz){
+        if(globalThis.WorldWeather?.winter)return;
         centre.value.set(px,0,pz);
         const nx=Math.round(px/snap)*snap,nz=Math.round(pz/snap)*snap,key=nx+','+nz;
         if(key!==lastKey){
@@ -337,7 +339,7 @@ function createGrassBlades(THREE,{scene,mobile,ground,allow,walker,budgetMs,pres
 
 // Kept in step with the ground tint in walk.js, independent of the camera.
 function meadowDryness(x,z,y){
-    return Math.max(0,Math.min(1,.43+.31*Math.sin(x*.35+z*.19)+.23*Math.sin(z*.51-x*.13)+(y-9)*.014));
+    return Math.max(0,Math.min(1,(globalThis.WorldWeather?.autumn?.78:.43)+.31*Math.sin(x*.35+z*.19)+.23*Math.sin(z*.51-x*.13)+(y-9)*.014));
 }
 
 // Низкие дикие цветы — часть покрова, отдельно от собираемых растений.

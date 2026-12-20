@@ -185,6 +185,10 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         }
         if(bed&&!owns(bed)){
             row('Чужой участок','Выбери свою грядку','garden-soil',()=>{},true);
+        }else if(bed&&globalThis.WorldWeather?.winter){
+            title.textContent='❄️ Грядка взимку';list.className='';
+            row('До весни','Земля замерзла','garden-soil',()=>{},true);
+            row('Засыпать грядку',bed.crop?'Убрать растение':'Вернуть траву','garden-soil',()=>fillPlot([bed],p));
         }else if(bed){
             const here=fn=>()=>current(bed)?fn():changedPlot();
             // Уход (garden-care.js): сорняки, жуки, сухое растение, слёжанная земля, компост.
@@ -235,6 +239,9 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             if(plot?.length>1)row('Засыпать весь огород','Грядок · '+plot.length,
                 'garden-soil',()=>fillPlot(plot,p)).classList.add('remove-crop');
         }else if(!earth.landscapeAt(p.x,p.z)&&earth.workable(p.x,p.z)){
+            if(globalThis.WorldWeather?.winter){
+                row('❄️ Земля замерзла','Садити можна навесні','garden-soil',()=>{},true);return;
+            }
             if(!family.tools.spade)row('Купить лопату','В инструменты · ₵ '+handTools.spade.price,'garden-spade',()=>garden.showPage('tools'));
             else {
                 row('Вскопать','3 с · +2 опыта','garden-spade',()=>garden.startAt(p,'dig'));

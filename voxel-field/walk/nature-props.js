@@ -143,6 +143,7 @@ function createNatureProps(THREE,{scene,mobile,ground,allow,field,earth,world,ap
         const spec=NATURE_PROPS[item.name],mesh=pools.get(item.name);
         if(!spec||!mesh||mesh.count>=mesh.instanceMatrix.count)return;
         const {x,z}=item,[kind,s0,s1,solid]=spec;
+        if(globalThis.WorldWeather?.winter&&(kind==='flower'||kind==='herb'||kind==='fern'))return;
         // На телефоне и планшете куртины цветов и трав вдвое реже.
         if(mobile&&(kind==='flower'||kind==='herb')&&item.k%2)return;
         const size=s0+(s1-s0)*natureHash(Math.round(x*10),Math.round(z*10),item.k);

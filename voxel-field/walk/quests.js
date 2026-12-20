@@ -147,6 +147,15 @@ function questRandom(seed){
 const questMushrooms=['porcini','boletus','chanterelle'];   // съедобные грибы (mushrooms.js)
 const questPresence=new Set(['spadeOwned','carrotSown','atHome','axeOwned','inPineForest','onMountain','inCity','horseTamed','roof','stocked']);
 
+// Keep story indices and rewards intact while outdoor tasks are unavailable.
+const seasonalCounters=new Set(['spadeOwned','dug','carrotSown','picked','sown','jobs','caught',
+    'got:bilberry','mushrooms','amanitaSeen','got:porcini','got:carrot']);
+const questPaused=step=>!!(globalThis.WorldWeather?.winter&&step&&seasonalCounters.has(step.count));
+function availableDailies(has){
+    return dailyPool.filter(t=>(!t.requires||has[t.requires])&&!questPaused(t)&&
+        !(globalThis.WorldWeather?.winter&&['soldVeg','soldFish','cooked'].includes(t.count)));
+}
+
 function createQuests(earth,{showPage=()=>{},openBag=null}={}){
     const family=earth.family,find=id=>document.getElementById(id);
     let state;
@@ -330,7 +339,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         if(state.daily?.day===today)return;
         const random=questRandom('daily:'+today);
         const has={rod:family.tools.rod,axe:family.tools.axe,coop:counter('coops')>0};
-        const pool=dailyPool.filter(t=>!t.requires||has[t.requires]);
+        const pool=availableDailies(has);
         const tasks=[];
         while(tasks.length<3&&pool.length){
             const t=pool.splice(Math.floor(random()*pool.length),1)[0];
@@ -482,11 +491,11 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
         lastKey=key;
 
         // Строка на кнопке «Задачи»: шаг новичка, иначе задания дня, иначе ближайшее приключение.
-        const near=chains.filter(x=>x.st).sort((a,b)=>b.have/b.st.need-a.have/a.st.need)[0];
-        const label=step?step.title+(step.need>1?' · '+have+'/'+step.need:''):
+        const near=chains.filter(x=>x.st&&!questPaused(x.st)).sort((a,b)=>b.have/b.st.need-a.have/a.st.need)[0];
+        const label=step&&!questPaused(step)?step.title+(step.need>1?' · '+have+'/'+step.need:''):
             !state.daily.opened&&allDone?'Открой сундук дня 🎁':
             !state.daily.opened?'Задания дня · '+daily.filter(d=>d.have>=d.t.need).length+'/3':
-            near?near.c.icon+' '+near.st.title:'Все приключения пройдены ✓';
+            near?near.c.icon+' '+near.st.title:chains.some(x=>x.st)?'❄️ До весни':'Все приключения пройдены ✓';
         if(name.textContent!==label){
             name.textContent=label;
             toggle.setAttribute('aria-label','Задачи. '+label);
@@ -496,10 +505,10 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
             storyBox.hidden=false;
             storyBox.replaceChildren(
                 el('h3',{},'Новый житель',el('small',{textContent:'шаг '+(state.story.step+1)+' из '+storySteps.length})),
-                el('p',{className:'quest-now',textContent:label}),
-                el('p',{className:'quest-hint',textContent:step.hint}),
+                el('p',{className:'quest-now',textContent:questPaused(step)?'❄️ '+step.title:label}),
+                el('p',{className:'quest-hint',textContent:questPaused(step)?'Продовжимо навесні. А поки обери завдання дня.':step.hint}),
                 el('progress',{className:'quest-bar',max:step.need,value:have}),
-                el('p',{className:'quest-reward',textContent:reward(step)}),helpButton(step));
+                el('p',{className:'quest-reward',textContent:reward(step)}),questPaused(step)?'':helpButton(step));
         }else storyBox.hidden=true;
 
         const list=el('ul',{className:'quest-daily'});
@@ -521,10 +530,10 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
             const item=el('details',{className:'quest-chain'+(done?' done':''),name:'quest-chain',open:openChain===x.c.id});
             item.addEventListener('toggle',()=>{if(item.open)openChain=x.c.id;else if(openChain===x.c.id)openChain=null;});
             item.append(el('summary',{},el('b',{textContent:x.c.icon}),
-                el('span',{},x.c.name,el('small',{textContent:done?'Пройдено ✓':x.st.title+(x.st.need>1?' · '+x.have+'/'+x.st.need:'')})),
+                el('span',{},x.c.name,el('small',{textContent:done?'Пройдено ✓':(questPaused(x.st)?'❄️ ':'')+x.st.title+(x.st.need>1?' · '+x.have+'/'+x.st.need:'')})),
                 el('em',{textContent:Math.min(x.s.step,total)+'/'+total})));
-            if(!done)item.append(el('div',{},el('p',{className:'quest-hint',textContent:x.st.hint}),
-                el('progress',{className:'quest-bar',max:x.st.need,value:x.have}),el('p',{className:'quest-reward',textContent:reward(x.st)}),helpButton(x.st)));
+            if(!done)item.append(el('div',{},el('p',{className:'quest-hint',textContent:questPaused(x.st)?'Продовжимо навесні.':x.st.hint}),
+                el('progress',{className:'quest-bar',max:x.st.need,value:x.have}),el('p',{className:'quest-reward',textContent:reward(x.st)}),questPaused(x.st)?'':helpButton(x.st)));
             rows.append(item);
         }
         chainBox.replaceChildren(el('h3',{},'Приключения',el('small',{textContent:'идут сразу все'})),rows);
