@@ -247,12 +247,12 @@ function createCountryLife(THREE,{scene,camera,collision,player,mobile,shadow,gr
     // ---------- поле ----------
     // Пашня — сетка по рельефу с текстурой farm_soil (Poly Haven, CC0), как земля под лопатой.
     const loaderT=new THREE.TextureLoader();
-    function soilTexture(){
-        const t=loaderT.load('models/ground-soil.webp');
+    function soilTexture(url){
+        const t=loaderT.load(url);
         t.wrapS=t.wrapT=THREE.RepeatWrapping;t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;
         return t;
     }
-    const soilMap=soilTexture();
+    const soilMap=soilTexture('models/ground-soil.webp'),dirtMap=soilTexture('models/ground-dirt.webp');
     // Сетка по рельефу. Треугольники идут колонками по x (с запада или с востока),
     // чтобы полосу можно было «дорисовывать» за трактором через drawRange.
     function drape(x0,x1,z0,z1,step,lift,material,fromEast=false){
@@ -289,7 +289,8 @@ function createCountryLife(THREE,{scene,camera,collision,player,mobile,shadow,gr
         g.putImageData(img,0,0);
         const t=new THREE.CanvasTexture(c);t.channel=1;return t;
     }
-    const dry=new THREE.MeshLambertMaterial({map:soilMap,color:0x9a9088,alphaMap:edgeMask(128,128,[.07,.08],1.7),transparent:true,depthWrite:false,
+    // Невспаханное поле — сухая утоптанная земля (Poly Haven dirt), свежая пашня — тёмная farm_soil.
+    const dry=new THREE.MeshLambertMaterial({map:dirtMap,color:0xc4b8a8,alphaMap:edgeMask(128,128,[.07,.08],1.7),transparent:true,depthWrite:false,
         polygonOffset:true,polygonOffsetFactor:-1,polygonOffsetUnits:-2});
     drape(f.x0,f.x1,f.z0,f.z1,1,.03,dry).renderOrder=1;
     // Свежие борозды: полоса на каждый проход трактора, темнее и влажнее.
@@ -464,7 +465,7 @@ function createCountryLife(THREE,{scene,camera,collision,player,mobile,shadow,gr
 .country-pin{position:fixed;left:0;top:0;z-index:6;width:62px;height:62px;margin:-31px 0 0 -31px;padding:0;border-radius:50%;
   border:3px solid #fff;background:#fbfaf3;display:grid;place-items:center;box-shadow:0 4px 14px #0005;cursor:pointer;touch-action:manipulation}
 .country-pin img{width:44px;height:44px;object-fit:contain;pointer-events:none}
-.country-pin::after{content:'';position:absolute;right:-4px;bottom:-4px;width:24px;height:24px;border-radius:50%;background:#2f7a52 url("../ui/toys/help.webp") center/18px no-repeat;border:2px solid #fff}
+.country-pin::after{content:'';position:absolute;right:-4px;bottom:-4px;width:24px;height:24px;border-radius:50%;background:#fff url("../ui/toys/cheer.webp") center/20px no-repeat;border:2px solid #2f7a52}
 .country-pin[hidden]{display:none}
 .country-gift{position:fixed;left:0;top:0;z-index:7;width:46px;height:46px;margin:-23px 0 0 -23px;pointer-events:none;animation:country-gift 1.6s ease-out forwards}
 @keyframes country-gift{from{transform:translateY(0) scale(.6);opacity:0}15%{opacity:1;transform:translateY(-10px) scale(1.1)}to{transform:translateY(-90px) scale(1);opacity:0}}
@@ -560,6 +561,7 @@ body.driving .country-pin{display:none}`;
             const actor=c.slot?.actor;if(!actor)continue;
             const body=actor.body,s=c.sample,on=active.includes(c)&&!s.hidden;
             body.visible=on;
+            if(!on)c.shown=false;
             if(c.slot.rod)c.slot.rod.visible=false;
             if(!on)continue;
             const held=talking&&talking===c.target,helping=busy?.c===c;
@@ -577,12 +579,16 @@ body.driving .country-pin{display:none}`;
             const anim=held?'idle':s.driving?'sit':s.walk?'walk':helping?busy.h.anim==='dig'?'harvest':'plant':
                 s.job==='repair'?'harvest':s.job==='wash'?'wash':s.job;
             const name=actor.has?.(anim)?anim:'idle';
+            c.anim=name;
             // Вдали анимация реже, как у горожан.
             c.acc=(c.acc||0)+dt;
             const every=d<14?0:d>26?.1:.05;
-            if(!every||c.acc>=every){
+            // Только что появился или сменил дело вдали: сразу нужная поза (сидит в тракторе, а не стоит на нём).
+            if(!c.shown||d>26&&name!==c.shownAnim){actor.play(name,24,Math.max(dt,.05),0);c.acc=0;}
+            else if(!every||c.acc>=every){
                 actor.play(name,name==='walk'?24*c.role.speed/1.3:24,c.acc);c.acc=0;
             }
+            c.shown=true;c.shownAnim=name;
             if(s.job==='fish'&&!s.walk&&!held){
                 c.slot.rod??=(()=>{const r=fishingRod();root.add(r);return r;})();
                 c.slot.rod.visible=true;poseFishingRod(actor,c.slot.rod,1);

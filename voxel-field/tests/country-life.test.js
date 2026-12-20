@@ -66,7 +66,7 @@ test('Хутор не на дороге, не на стоянке внедоро
 
 test('Помощь: у каждого жителя есть значок и награда',()=>{
     const src=fs.readFileSync(path.join(ROOT,'walk/country-life.js'),'utf8');
-    for(const art of ['seeds','tools','fish','egg','coins','help'])
+    for(const art of ['seeds','tools','fish','egg','coins','cheer','spade','food'])
         assert.ok(fs.existsSync(path.join(ROOT,'ui/toys',art+'.webp')),art);
     assert.match(src,/earth\?\.receive\?\.\('egg'/);
     assert.match(src,/earth\?\.pay\?\.\(-/);
