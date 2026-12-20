@@ -1036,6 +1036,26 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     #object-acts button:disabled{opacity:.75;cursor:default;background:#fbf7eee0;color:#555}
     #object-acts button.ghost{background:#ffffffd0;font-weight:600;color:#555}
     @keyframes object-act-pop{from{opacity:0;transform:translateY(6px) scale(.96)}}
+    html body #object-acts.act-ring{width:0!important;height:0;max-width:none;max-height:none;display:block;gap:0;padding:0;background:none!important;border:0!important;box-shadow:none;overflow:visible!important;border-radius:0!important}
+    html body #object-acts.act-ring>button{position:absolute;display:flex;flex-direction:column;align-items:center;gap:3px;width:84px;min-height:0;margin:0;padding:0;
+      transform:translate(-50%,-50%);border:0!important;border-radius:0!important;background:none!important;box-shadow:none;text-align:center;color:#fff;animation:act-ring-pop .18s ease-out both;
+      font:700 11px/1.15 var(--ui-font,system-ui)!important;text-shadow:0 1px 3px #000,0 0 2px #000c}
+    html body #object-acts.act-ring>button>span{position:relative;display:block;width:72px;height:72px;border-radius:50%;overflow:hidden;background:#fbf7ee;
+      border:3px solid #fff;box-shadow:0 4px 12px #0005;color:var(--ui-ink,#2a2a22)}
+    html body #object-acts.act-ring>button.main>span{border-color:#3f9a5c;box-shadow:0 0 0 3px #3f9a5c,0 4px 12px #0005}
+    html body #object-acts.act-ring>button>span img{width:100%;height:100%;object-fit:cover;display:block}
+    html body #object-acts.act-ring>button>span svg{width:30px;height:30px;margin:21px;fill:currentColor}
+    html body #object-acts.act-ring>button>span em{position:absolute;right:2px;bottom:2px;font:400 16px/1 system-ui;font-style:normal;filter:drop-shadow(0 1px 1px #0008)}
+    html body #object-acts.act-ring>button:hover,#object-acts.act-ring>button:focus-visible{background:none;color:#fff}
+    html body #object-acts.act-ring>button:hover>span,#object-acts.act-ring>button:focus-visible>span{border-color:var(--ui-primary,#3f7d4a);transform:scale(1.06)}
+    html body #object-acts.act-ring>button:disabled>span{filter:grayscale(1);opacity:.6}
+    html body #object-acts.act-ring>button.ghost>span{background:#ffffffe6}
+    html body #object-acts.act-ring>.ring-mid{left:0;top:0}
+    html body #object-acts.act-ring>.ring-mid img{width:54px;height:54px;border-radius:50%;object-fit:cover;border:3px solid #fff;box-shadow:0 3px 10px #0005;background:#fbf7ee}
+    html body #object-acts.act-ring>.ring-mid i{position:absolute;right:12px;top:-4px;width:22px;height:22px;border-radius:50%;background:#d9433a;color:#fff;font:700 17px/21px system-ui;font-style:normal;border:2px solid #fff}
+    html body #object-acts.act-ring>p{position:absolute;left:0;transform:translateX(-50%);width:max-content;max-width:70vw;margin:0;padding:3px 10px;border-radius:999px;
+      background:#fbf7eef0;font:600 12px var(--ui-font,system-ui);color:var(--ui-ink,#2a2a22);box-shadow:0 2px 6px #0003}
+    @keyframes act-ring-pop{from{opacity:0;transform:translate(-50%,-50%) scale(.6)}}
     #act-status{position:fixed;z-index:11;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:10px;
       padding:6px 8px 6px 14px;border-radius:999px;background:var(--ui-paper,#fbf7ee);border:1px solid var(--ui-line,#ddd3bd);box-shadow:0 3px 10px #0003;
       font:700 14px var(--ui-font,system-ui);color:var(--ui-ink,#2a2a22)}
@@ -1130,8 +1150,74 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     // Меню у пальца: заголовок и кнопки {icon,label,fn,disabled,ghost}.
     const actPictures={'🚽':'toilet','🧼':'soap','🚿':'soap','🛁':'soap','🛏':'sleep','😴':'sleep',
         '🪑':'chair','🍽':'dish','🥪':'dish','🧰':'tools','📖':'book','🍎':'apple','🎣':'fish'};
+    // C4 (20.12.2026): у мебели — круг картинок вокруг пальца, как в Симс. Картинка — снимок жителя,
+    // который делает это дело с такой же вещью (фотостудия tools/icon-studio, группа acts):
+    // кровать — житель спит, стул — сидит, плита — готовит в кастрюле. Если снимка нет — снимок самой вещи.
+    // Подпись мелкая. Готовое радиальное меню искали (wheelnav, radialMenu, tasty.js): тянут свою графику
+    // или React, а раскладка по кругу — пара строк, поэтому круг считается здесь.
+    const actShots={'Поспать':'sleep','Вздремнуть':'nap','Сесть':'sit','Сесть рядом':'sit','Просто сесть':'sit','Сесть на край':'sit-edge',
+        'Смотреть телевизор':'tv','Почитать книгу':'read','Поесть':'eat','Поесть здесь':'eat','Выбрать рецепт':'cook','Перекусить':'fridge',
+        'Заглянуть внутрь':'fridge','Сходить в туалет':'toilet','Принять ванну':'bath','Помыть руки':'wash','Попить воды':'drink',
+        'Принять душ':'shower','Поиграть':'game','Поработать':'work','Поиграть с игрушками':'toys','Погреться у печи':'warm',
+        'Переодеться':'dress','Посмотреться':'mirror','Включить':'tv-on','Выключить':'tv-off','Войти':'enter'};
+    let shotList=null;
+    function loadShots(){
+        if(shotList||typeof fetch!=='function')return;
+        shotList={};
+        fetch('icons/index.json').then(r=>r.ok?r.json():{}).then(j=>{shotList=j||{};}).catch(()=>{});
+    }
+    loadShots();
+    const ringSvg={'•••':'<circle cx="5" cy="12" r="2.4"/><circle cx="12" cy="12" r="2.4"/><circle cx="19" cy="12" r="2.4"/>',
+        '←':'<path d="M19 12H6M11 6l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>',
+        '✋':'<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>'};
+    function ringPicture(o,info){
+        const shot=shotList?.acts?.[actShots[o.label]]?.file;
+        if(shot)return shot;
+        if(ringSvg[o.icon])return null;
+        const thing=shotList?.furniture?.[info.picture]?.file;
+        return thing||'furniture/thumbs/'+encodeURIComponent(info.picture)+'.jpg';
+    }
+    const fitsRing=(opts,info)=>info&&opts.length&&opts.length<=8&&opts.every(o=>!o.food&&!o.art&&String(o.label).length<=26);
+    function showRing(title,opts,x,y,info){
+        menu=document.createElement('div');menu.id='object-acts';menu.className='act-ring';
+        const current=menu,n=opts.length+(info.back?1:0);
+        const R=n<=3?90:n<=5?98:112;
+        // Круг целиком на экране: центр подальше от краёв, над нижней полоской.
+        const W=globalThis.innerWidth||800,H=globalThis.innerHeight||600;
+        x=Math.min(W-R-40,Math.max(R+40,x));y=Math.min(H-R-110,Math.max(R+96,y))+12;
+        const mid=document.createElement('button');mid.type='button';mid.className='ring-mid';
+        mid.setAttribute?.('aria-label','Закрыть');mid.title=title||'';
+        const pic=document.createElement('img');pic.alt='';
+        pic.src=shotList?.furniture?.[info.picture]?.file||'furniture/thumbs/'+encodeURIComponent(info.picture)+'.jpg';
+        const x2=document.createElement('i');x2.textContent='×';
+        mid.append(pic,x2);mid.onclick=e=>{e.stopPropagation?.();if(menu===current)closeMenu();};
+        menu.append(mid);
+        if(info.note){const note=document.createElement('p');note.textContent=info.note;note.style.top=(R+46)+'px';menu.append(note);}
+        const list=info.back?[...opts,{label:'Назад',icon:'←',ghost:true,fn:info.back}]:opts;
+        // Первое (главное) дело — сверху, остальные по часовой стрелке. Мало дел — дугой сверху.
+        const span=list.length<=3?Math.PI*.9:Math.PI*2,step=list.length<=3?span/Math.max(1,list.length-1):span/list.length;
+        const start=list.length<=3?-Math.PI/2-(list.length>1?span/2:0):-Math.PI/2;
+        list.forEach((o,i)=>{
+            const b=document.createElement('button');b.type='button';b.style.animationDelay=(i*.03)+'s';
+            b.className=(o.ghost?'ghost ':'')+(i===0?'main':'');b.disabled=!!o.disabled;
+            const a=start+step*i;
+            b.style.left=(Math.cos(a)*R)+'px';b.style.top=(Math.sin(a)*R)+'px';
+            const face=document.createElement('span'),src=ringPicture(o,info);
+            if(src){
+                const img=document.createElement('img');img.alt='';img.src=src;face.append(img);
+                // Нет снимка дела — на снимке вещи маленький значок, чтобы дела у одной вещи различались.
+                if(!shotList?.acts?.[actShots[o.label]]&&o.icon){const tag=document.createElement('em');tag.textContent=o.icon;face.append(tag);}
+            }else face.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true">'+ringSvg[o.icon]+'</svg>';
+            // Подпись — просто мелкий текст кнопки под картинкой.
+            b.setAttribute?.('aria-label',o.label);b.append(face,o.label);
+            b.onclick=e=>{e.stopPropagation();if(menu!==current||o.disabled)return;closeMenu();o.fn();};menu.append(b);
+        });
+        document.body.append(menu);
+        stopLayout=placeWalkPopup(menu,x,y);
+    }
     function showMenu(title,opts,x,y,info){
         closeMenu();
+        if(fitsRing(opts,info))return showRing(title,opts,x,y,info);
         menu=document.createElement('div');menu.id='object-acts';
         const h=document.createElement('h3');h.textContent=title||'';if(title)menu.append(h);
         const current=menu;
