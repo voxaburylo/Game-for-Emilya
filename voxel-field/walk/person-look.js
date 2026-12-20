@@ -61,6 +61,11 @@ const PersonLook=(()=>{
     }
     // Путь общий для предварительной загрузки, редактора и игрового персонажа.
     function modelPath(model,look){
+        if(model==='girl'){
+            const mobile=typeof mobileGraphics==='function'&&mobileGraphics();
+            const mode=typeof savedGraphicsMode==='function'?savedGraphicsMode():'auto';
+            return mode==='eco'||(mobile&&mode!=='ultra')?'models/girl-mobile.glb':'models/girl.glb';
+        }
         if(model==='elina'){
             const outfit=look?.base===model&&look.costume==='rumi'?'elina-rumi':'elina';
             return 'models/'+outfit+'.glb?v=people5';

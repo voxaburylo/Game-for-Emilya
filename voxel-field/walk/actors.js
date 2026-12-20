@@ -139,15 +139,57 @@ function gestureTransition(joints){
 }
 const socialMotion=new Set(['wave','happy','laugh','sad','hug','hand','stretch','yawn',
     'sit_wave','sit_happy','sit_laugh','sit_sad']);
+// Girl.glb has painted eyes and a tied ponytail. Keep all updates local to the
+// actor (including a remote copy), and restore the fixed knot on every tick.
+function girlSecondaryMotion(scene,body,joints){
+    const eyes=[],tail=[joints.tail1,joints.tail2,joints.tail3,joints.tail4];
+    scene.traverse(m=>{
+        const i=m.morphTargetDictionary?.Blink;
+        if(i!=null)eyes.push([m.morphTargetInfluences,i]);
+    });
+    const lids=value=>{for(const [weights,i] of eyes)weights[i]=value;};
+    let time=0,until=2.4,age=1,lastYaw=body.rotation.y,lastHeight=body.position.y;
+    const bend=tail.map(()=>({x:0,z:0,vx:0,vz:0}));
+    const requestBlink=()=>{if(age>.55)until=Math.min(until,.045);};
+    return {eyelids:lids,requestBlink,relax:()=>lids(0),
+        react(kind){if(['smile','happy','laugh','brake','relief'].includes(kind))requestBlink();},
+        update(dt){
+            dt=clamp(dt,0,.1);time+=dt;until-=dt;age+=dt;
+            if(until<=0){age=0;until=3.7+1.18*Math.sin(time*1.63);}
+            const smooth=THREE.MathUtils.smoothstep;
+            lids(smooth(age,0,.069)*(1-smooth(age,.088,.205)));
+            if(!dt)return;
+            const yaw=body.rotation.y-lastYaw;
+            const twist=clamp(Math.atan2(Math.sin(yaw),Math.cos(yaw))/dt,-5,5);
+            const rise=clamp((body.position.y-lastHeight)/dt,-3,3);
+            lastYaw=body.rotation.y;lastHeight=body.position.y;
+            // Derive impulses from the live stride instead of looping hair at
+            // a fixed frequency. Substep the damped spring on slower phones.
+            const swing=joints.thighl.quaternion.x-joints.thighr.quaternion.x;
+            const steps=Math.ceil(dt*90),h=dt/steps;
+            for(let step=0;step<steps;step++){
+                let x=.048+Math.abs(swing)*.30+rise*.026,z=-twist*.037+swing*.18+.01*Math.sin(time*1.83);
+                for(const v of bend){
+                    v.vx+=((x-v.x)*248-21*v.vx)*h;
+                    v.vz+=((z-v.z)*206-19*v.vz)*h;
+                    v.x=clamp(v.x+h*v.vx,-.05,.24);v.z=clamp(v.z+h*v.vz,-.22,.22);
+                    x=v.x*.64;z=v.z*.78;
+                }
+            }
+            for(let i=0;i<tail.length;i++)tail[i].rotation.set(bend[i].x,0,bend[i].z);
+        }};
+}
+
 async function loadForestActor(type, height, model=type, look=null, {savedFace=true}={}) {
     // Житель, настроенный в редакторе (people.html): та же модель, но со своим лицом, телом и одеждой.
     let person=null,scene,animations;
     // У Элины свой рост, UV, мимика и костюмы. Атлас обычных жителей
     // не применяется ни к локальному персонажу, ни к копии из сетевой игры.
     const elina=type==='resident'&&model==='elina';
+    const girl=type==='resident'&&model==='girl';
     const alternate=elina&&look?.base===model&&look.costume==='rumi';
     const detail=type==='resident'&&typeof ResidentLOD!=='undefined'&&ResidentLOD.load(alternate?'elina-rumi':model);
-    if(!elina&&type==='resident'&&look&&look.base===model&&typeof Person!=='undefined'){
+    if(!girl&&!elina&&type==='resident'&&look&&look.base===model&&typeof Person!=='undefined'){
         try{
             person=await Person.create(model);await PersonLook.apply(person,look);
             person.holder.scale.setScalar(1);person.root.traverse(o=>{if(o.isMesh)o.castShadow=true;});
@@ -156,9 +198,10 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
     }
     const custom=elina&&look?.base===model&&typeof PersonLook!=='undefined'?PersonLook.clean(look):null;
     if(!person){
-        const path=elina&&typeof PersonLook!=='undefined'?PersonLook.modelPath(model,custom):'models/'+model+'.glb';
+        const path=(elina||girl)&&typeof PersonLook!=='undefined'?PersonLook.modelPath(model,custom):'models/'+model+'.glb';
         ({scene,animations}=await new THREE.GLTFLoader().loadAsync(path));
     }
+    if(girl)height=1.314;
     let portrait=null;
     if(elina){
         height=custom?.height||1.20;
@@ -168,11 +211,11 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
         }
     }
     if(type==='resident'){
-        if(!person&&!elina){refineResident(scene,model);finishResidentCards(scene);}
+        if(!person&&!girl&&!elina){refineResident(scene,model);finishResidentCards(scene);}
         const extra=await ResidentMotions.clips(animations.find(c=>c.name==='Idle'),animations.find(c=>c.name==='Sit_Chair_Idle'));
         // Только эти два жеста содержат абсолютный перенос таза взрослой модели.
         // Правим копии дорожек, общий кэш движений остаётся неизменным.
-        if(elina)for(const clip of extra){
+        if(elina||girl)for(const clip of extra){
             if(clip.name==='Lie'||clip.name==='PickUp'){
                 const track=clip.tracks.find(t=>t.name==='hips.position');
                 if(!track)continue;
@@ -237,15 +280,15 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
         if(low<box.min.y)box.min.y=low;
     }
     const scale=height/(custom?.costume==='rumi'&&portrait?ElinaLook.referenceHeight:box.max.y-box.min.y);
-    if(type==='resident'&&!elina&&!person&&savedFace&&typeof ResidentFace!=='undefined'){
+    if(type==='resident'&&!girl&&!elina&&!person&&savedFace&&typeof ResidentFace!=='undefined'){
         const face=ResidentFace.read(model);
         if(ResidentFace.keys.some(key=>face[key]>=0)){
             const [sheet,images]=await Promise.all([face.brows>=0?ResidentFace.artwork():null,ResidentWardrobe.assets(face,model)]);
             ResidentFace.prepare(scene,model)?.apply(face,sheet,images);
         }
     }
-    if(type==='resident'&&!elina&&!person)lightResidentFace(scene);
-    const expression=elina?portrait:person?.expression??(type==='resident'&&typeof residentExpressions==='function'?residentExpressions(scene):null);
+    if(type==='resident'&&!girl&&!elina&&!person)lightResidentFace(scene);
+    const expression=girl?girlSecondaryMotion(scene,body,joints):elina?portrait:person?.expression??(type==='resident'&&typeof residentExpressions==='function'?residentExpressions(scene):null);
     scene.scale.setScalar(scale);
     scene.position.y=-box.min.y*scale;
     scene.rotation.y=Math.PI;
@@ -360,7 +403,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
         // Не разгоняем взмахи рук быстрее, чем успевает смениться опора.
         // Ровно 2,5 цикла в секунду при 15 Гц дают одни и те же 6 фаз.
         // В зависимости от старта между кадрами может пропадать весь полёт.
-        const limit=elina&&(name==='walk'||name==='run')?(name==='run'?2.45:1.86)*action.getClip().duration:2.6;
+        const limit=(elina||girl)&&(name==='walk'||name==='run')?(name==='run'?2.45:1.86)*action.getClip().duration:2.6;
         // Вход в шаг выбирает свободную ногу один раз. Дальше микшер
         // сам движет клип и при смене темпа синхронизирует ходьбу с бегом.
         if(entryPhase!==undefined)action.time=entryPhase*action.getClip().duration;
@@ -402,7 +445,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
         const travelWeight=((weights.get(walkA)||0)+(weights.get(runA)||0))/sum;
         if(life){
             // У Элины движение ключиц, запястий и пальцев уже записано в клипах.
-            const free=!elina&&loco.has(name)?getGrip():null;
+            const free=!girl&&!elina&&loco.has(name)?getGrip():null;
             life.apply(dt,(weights.get(actions.get(clips.idle))||0)/sum,travelWeight,(weights.get(runA)||0)/sum,free,name,getGrip);
         }
         // Смешиваем и исходящий жест. Захват реального предмета вызывается
@@ -816,12 +859,12 @@ function createResidentGait(actor,physics){
     const {joints:j,model}=actor,body=physics.root||actor.body,ground=physics.support;
     const vec=()=>new THREE.Vector3(),up=vec().set(0,1,0),normal=vec(),forward=vec(),side=vec();
     const delta=vec(),p=vec(),axis=vec(),rotation=new THREE.Quaternion(),parent=new THREE.Quaternion();
-    const child=model==='elina',scale=child?actor.height/1.20:1;
+    const child=model==='elina'||model==='girl',scale=child?actor.height/1.20:1;
     const step=THREE.MathUtils.smoothstep,neutralHip=j.hips.getWorldPosition(p).y-body.position.y;
     const inverse=body.quaternion.clone().invert();
     // Восемь точек на подоле. На склонах поднимаем ткань с высокой
     // стороны, не меняя положения таза и коллизии жителя.
-    const hems=child?Array.from({length:8},(_,i)=>({
+    const hems=model==='elina'?Array.from({length:8},(_,i)=>({
         joint:j['hem0'+i],edge:vec().set(.28*Math.sin(i*Math.PI/4),-.401,.28*Math.cos(i*Math.PI/4))
     })):[];
     // Измеряем скелет в исходной стойке, с учётом роста из редактора и масштаба ребёнка.
@@ -946,7 +989,7 @@ function createResidentGait(actor,physics){
         mark:{stride:1.025,sway:.92},
         ilya:{stride:.988,sway:.96},
         lina:{stride:.978,sway:1.1},
-        elina:{stride:1,sway:1.08}
+        elina:{stride:1,sway:1.08},girl:{stride:.99,sway:.92}
     })[model]||{stride:1,sway:1};
     let tired=0,softness=0,pivot=null,pivotTime=0,planted=false;
     let leadSide=0,pivotDest=0,pivotLag=0;
@@ -1641,7 +1684,7 @@ const aimWorkHead=(()=>{
 // Lower pelvis limit (metres at 1.76 m) and extra torso pitch (radians)
 // compensate for the different bend already baked into each planting clip.
 const gardenStance={
-    resident:{height:.35,lean:.52},elina:{height:.36,lean:.21},
+    resident:{height:.35,lean:.52},elina:{height:.36,lean:.21},girl:{height:.36,lean:.21},
     lina:{height:.39,lean:.18},mark:{height:.39,lean:.09},ilya:{height:.39,lean:.09}
 };
 function fitGardenContacts(actor,job,t,ground){
@@ -1754,7 +1797,7 @@ function fitGardenContacts(actor,job,t,ground){
         joints.seedr.getWorldPosition(hand);
         fitLimb(joints.upperarmr,joints.lowerarmr,wrist,desired.sub(hand).multiplyScalar(grip));
     }
-    if(actor.model==='elina'&&job.kind==='plant'&&t>.55){
+    if((actor.model==='elina'||actor.model==='girl')&&job.kind==='plant'&&t>.55){
         const hand=joints.seedr.getWorldPosition(v());
         const rise=ground(hand.x,hand.z)+.018-hand.y;
         if(rise>0)fitLimb(joints.upperarmr,joints.lowerarmr,joints.handr,v().set(0,rise,0));

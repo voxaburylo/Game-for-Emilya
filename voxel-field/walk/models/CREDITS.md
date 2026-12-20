@@ -159,3 +159,12 @@ The extra forest-floor and meadow props in `nature-props.glb` (placed by `nature
 Other players' cars and live races (`net-cars.js`, `race-net.js`) are smoothed with @geckos.io/snapshot-interpolation 1.1.1 (`vendor/snapshot-interpolation.min.js`, the package's own browser bundle). [snapshot-interpolation on GitHub](https://github.com/geckosio/snapshot-interpolation) · [BSD 3-Clause licence](../vendor/snapshot-interpolation-LICENSE.txt)
 
 Race track (19.12.2026, `walk/race-track.js`): surfaces are Poly Haven textures `asphalt_track` (ring), `muddy_tracks` (dirt track) and `road_damaged_clean` (drift pad), with their normal maps (`walk/race/*.webp`, 1k colour, 512 px normals). The steel guardrail, turn-direction signs, cones, arches, start light and red-white kerbs are original game geometry. [Poly Haven textures, CC0 licence](https://polyhaven.com/license)
+
+### Мія
+
+`girl.glb`, `girl-mobile.glb` and `girl-portrait.jpg` adapt the project owner's
+[Girl.glb v1.0](https://github.com/voxaburylo/girl-3d-model/releases/tag/v1.0).
+The mesh, painted features, hairstyle and three clothing textures come from that
+asset. The rig uses the game's joint hierarchy and retargeted motion from
+`elina.glb`. See [the build notes](../../tools/girl36/README.md). This entry
+does not grant a separate licence for the clothing artwork.

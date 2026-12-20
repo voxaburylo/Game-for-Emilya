@@ -1,7 +1,7 @@
 'use strict';
 const ResidentChoice=(()=>{
     const base=new URL('models/',document.currentScript.src);
-    const cast=[['resident','Алёна'],['mark','Марк'],['lina','Лина'],['ilya','Илья'],['elina','Эмилия']];
+    const cast=[['resident','Алёна'],['mark','Марк'],['lina','Лина'],['ilya','Илья'],['elina','Эмилия'],['girl','Мія']];
     const names=Object.freeze(Object.fromEntries(cast));
     // Карточки выбора: модели и готовые жители из редактора (look-0…), у каждого своя внешность.
     const presets=typeof PersonLook!=='undefined'?PersonLook.presets:[];
@@ -68,7 +68,8 @@ const ResidentChoice=(()=>{
         look.onclick=()=>{location.href='people.html'+location.search;};
         const change=Object.assign(document.createElement('button'),{id:'change-hero',type:'button',textContent:'Сменить жителя'});
         change.onclick=()=>{try{localStorage.setItem('riverside.hero.chosen','0');}catch{}location.reload();};
-        menu.append(look,change);
+        if(selected!=='girl')menu.append(look);
+        menu.append(change);
     }
     function choose(){
         if(remembered()){setTimeout(menuButtons);return Promise.resolve(selected);}
@@ -135,6 +136,9 @@ const ResidentChoice=(()=>{
                 try{const n=nickInput.value.replace(/[\u0000-\u001f<>&"'`]/g,'').trim().slice(0,16);if(n)localStorage.setItem('riverside.nick',n);}catch{}
                 location.href='people.html'+location.search;
             };
+            // This imported character has fixed geometry and its own materials.
+            edit.hidden=card==='girl';
+            options.addEventListener('change',event=>{edit.hidden=event.target.value==='girl';});
             form.append(edit);
         }
         form.append(start);dialog.append(form);document.body.append(dialog);dialog.showModal();

@@ -160,7 +160,7 @@ const AnimLayers=(()=>{
             focusY=enabled?damp(focusY,y,13,dt):0;
             focusing=false;
         }
-        const arms=model==='elina'?[]:['l','r'].map(key=>({
+        const arms=(model==='elina'||model==='girl')?[]:['l','r'].map(key=>({
             key,sign:key==='r'?1:-1,clavicle:joints['shoulder'+key],
             shoulder:joints['upperarm'+key],elbow:joints['lowerarm'+key],wrist:joints['hand'+key],
             depth:null,drag:0
@@ -344,7 +344,7 @@ const AnimLayers=(()=>{
             }
             const extent=upperarmr.getWorldPosition(va).distanceTo(lowerarmr.getWorldPosition(vb))*2;
             const stroke=smooth(fidget,1.08,1.69);
-            const child=model==='elina';
+            const child=(model==='elina'||model==='girl');
             if(hair)destination.set(child?-.32:-.27,(child?.073:-.055)-.047*stroke,(child?.19:.17)-.092*stroke);
             else destination.set(-.195-.046*stroke,-.13-.037*stroke,child?.34:.29);
             destination.applyQuaternion(frame).multiplyScalar(extent).add((hair?head:neck).getWorldPosition(va));
@@ -490,7 +490,7 @@ const AnimLayers=(()=>{
                         yaw=y;pitch=p;w=social?1:still+moving*.6;
                         // В записи приветствия и в стойке Эмилии взгляд уже немного отвёрнут.
                         // Не прибавляем этот наклон к направлению на собеседника.
-                        if(social||model==='elina'&&action==='idle'){
+                        if(social||(model==='elina'||model==='girl')&&action==='idle'){
                             head.getWorldQuaternion(qp).premultiply(qa.copy(frame).invert());
                             va.set(0,0,1).applyQuaternion(qp);
                             yaw-=Math.atan2(va.x,va.z);
