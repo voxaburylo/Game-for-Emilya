@@ -1,4 +1,4 @@
-"""From the repository root: python3 voxel-field/tools/hud-check/check.py /tmp/hud [--webgl | --menus]"""
+"""From the repository root: python3 voxel-field/tools/hud-check/check.py /tmp/hud [--webgl | --menus | --art]"""
 import functools
 import json
 import shutil
@@ -90,6 +90,73 @@ def check_menus():
     page.locator('#object-acts button').last.tap()
     assert not page.locator('#object-acts').count()
 
+# G1: в живой игре у каждой кнопки меню есть картинка, она грузится, и у разных вещей картинки разные.
+# То же, что tests/menu-art.test.js, но смотрит, что браузер на самом деле рисует (::before или <img>),
+# и видит плитки, которые скрипты добавляют в меню ☰ уже после загрузки.
+read_art = """async () => {
+    const pic = e => {
+        const img = e.querySelector(':scope > img, :scope > i > img');
+        if (img) return {url: img.currentSrc || img.src, at: ''};
+        const cs = getComputedStyle(e, '::before'), bg = cs.backgroundImage;
+        if (!bg || bg === 'none') return null;
+        return {url: (bg.match(/url\\("?([^")]+)"?\\)/) || [, bg])[1], at: cs.backgroundPosition + ' ' + cs.backgroundSize};
+    };
+    const key = b => {
+        for (const k of ['open', 'tool', 'handTool', 'ride', 'area', 'action']) if (b.dataset[k]) return k + ':' + b.dataset[k];
+        return b.id ? 'id:' + b.id : 'label:' + b.textContent.trim();
+    };
+    const name = b => (b.querySelector('span')?.textContent || b.textContent || b.getAttribute('aria-label') || '').trim().replace(/^\\d+\\.\\s*/, '');
+    const rows = [];
+    // «Предметы» рисует shelf-menu.js плитками #item-sections, страница root тогда спрятана.
+    const shelf = document.querySelectorAll('#item-sections > button');
+    for (const b of shelf) rows.push({menu: 'Предметы', name: name(b), key: 'shelf:' + (b.dataset.shelfTab || name(b)), section: true, pic: pic(b)});
+    for (const page of document.querySelectorAll('#landscape-menu .garden-options[data-page]'))
+        if (!(shelf.length && page.dataset.page === 'root')) for (const b of page.querySelectorAll(':scope > button'))
+            if (!b.hidden) rows.push({menu: page.dataset.page === 'root' ? 'Предметы' : 'Предметы → ' + (page.dataset.title || page.dataset.page), name: name(b), key: key(b), section: !!b.dataset.open, pic: pic(b)});
+    const life = document.querySelector('#life-menu');
+    life.open = true;
+    await new Promise(r => requestAnimationFrame(() => requestAnimationFrame(r)));
+    for (const b of document.querySelectorAll('#life-menu > .life-card > button'))
+        if (b.getClientRects().length) rows.push({menu: 'Меню ☰', name: name(b), key: key(b), section: false, pic: pic(b)});
+    life.open = false;
+    const broken = new Set();
+    await Promise.all([...new Set(rows.filter(r => r.pic).map(r => r.pic.url))].map(u => new Promise(done => {
+        const i = new Image(); i.onload = () => done(); i.onerror = () => { broken.add(u); done(); }; i.src = u;
+    })));
+    const issues = [], seen = new Map();
+    for (const r of rows) {
+        if (!r.pic) { issues.push('нет картинки: ' + r.menu + ' → ' + r.name); continue; }
+        if (broken.has(r.pic.url)) issues.push('картинка не грузится: ' + r.menu + ' → ' + r.name + ' (' + r.pic.url.replace(location.origin, '') + ')');
+        if (r.section) continue;
+        const sig = r.pic.url + '|' + r.pic.at;
+        if (!seen.has(sig)) seen.set(sig, new Map());
+        seen.get(sig).set(r.key, r.name);
+    }
+    for (const [sig, keys] of seen) if (keys.size > 1)
+        issues.push('одна картинка (' + sig.split('|')[0].replace(location.origin, '').split('/').pop() + '): ' + [...keys.values()].join(', '));
+    return {count: rows.length, issues};
+}"""
+
+
+def check_art():
+    for w, h in ((390, 844), (1440, 900)):
+        page.set_viewport_size({'width': w, 'height': h})
+        page.wait_for_timeout(300)
+        page.locator('#design').click()
+        page.wait_for_selector('#item-sections > button')
+        page.wait_for_timeout(400)
+        page.screenshot(path=str(out / f'art-items-{w}.png'), scale='css', timeout=90000)
+        state = page.evaluate(read_art)
+        page.keyboard.press('Escape')
+        states[f'art-{w}x{h}'] = state
+        print(f'Картинки {w}x{h}: кнопок {state["count"]}, бед {len(state["issues"])}', flush=True)
+        for issue in state['issues']:
+            print('  •', issue, flush=True)
+        page.locator('#life-menu>summary').click()
+        page.wait_for_timeout(400)
+        page.screenshot(path=str(out / f'art-menu-{w}.png'), scale='css', timeout=90000)
+        page.locator('#life-menu>summary').click()
+
 
 def run():
     page.goto(origin+'/walk/?online=0'+('' if webgl else '#map'), wait_until='domcontentloaded')
@@ -99,6 +166,8 @@ def run():
     print('Quest', page.locator('#goal-name').inner_text(), flush=True)
     if '--menus' in sys.argv:
         return check_menus()
+    if '--art' in sys.argv:
+        return check_art()
     page.evaluate("""()=>{
         document.querySelector('#wallet').textContent='₵ 123 456';
         document.querySelector('#level').textContent='Ур. 18';
@@ -247,7 +316,7 @@ def run():
 
 
 with sync_playwright() as pw:
-    browser = pw.chromium.launch(executable_path=shutil.which('chromium'), args=['--enable-unsafe-swiftshader'])
+    browser = pw.chromium.launch(executable_path=shutil.which('chromium') or shutil.which('google-chrome'), args=['--enable-unsafe-swiftshader'])
     print('Chromium', browser.version, flush=True)
     ctx = browser.new_context(viewport={'width':390,'height':844}, device_scale_factor=2,
                               has_touch=True, service_workers='block', reduced_motion='reduce')

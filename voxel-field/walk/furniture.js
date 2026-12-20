@@ -36,9 +36,32 @@ const furnitureOpenings={ // span in wall sections, opening from/to height above
     win_tall_white:{span:1,bottom:.3,top:2.25},win_small_oak:{span:1,bottom:1.3,top:2.0},win_shutters_green:{span:1,bottom:.85,top:2.15},
     win_wide_white:{span:2,bottom:.85,top:2.15},win_dark_cross:{span:1,bottom:.85,top:2.15},
 };
+// Виды мебели — один общий список для обоих меню. Порядок здесь = порядок групп в меню.
+// Какой вид у вещи и в каких комнатах она лежит, записано у самой вещи в furniture/catalog.json
+// (поля type, rooms, order); угадывать по названию больше не нужно.
+// name — короткая подпись группы, price — цена по умолчанию, surface — на вещь можно ставить мелочи.
+const furnitureTypes=[
+    {k:'Сантехника',icon:'🚿',price:90},
+    {k:'Вешалки',icon:'🧥',price:45},
+    {k:'Обувь',icon:'👟',price:45,surface:true},
+    {k:'Диваны и кресла',name:'Диваны',icon:'🛋',price:80},
+    {k:'Кровати',icon:'🛏',price:120},
+    {k:'Столы',icon:'🪑',price:45,surface:true},
+    {k:'Стулья',icon:'🪑',price:15},
+    {k:'Техника',icon:'📺',price:90,surface:true},
+    {k:'Хранение',name:'Шкафы',icon:'🗄',price:60,surface:true},
+    {k:'Полотенца',icon:'🧺',price:45},
+    {k:'Ремонт',icon:'🔧',price:45,surface:true},
+    {k:'Полки',icon:'🗄',price:45,surface:true},
+    {k:'Запчасти',icon:'🛞',price:45},
+    {k:'Свет',icon:'💡',price:30},
+    {k:'Декор',icon:'🖼',price:25},
+    {k:'Домашние звери',icon:'🐾',price:40},
+    {k:'Лесные звери',icon:'🦌',price:40},
+];
 globalThis.wallOpenings=globalThis.wallOpenings||new Map();
 // Prices: a door 25 ₵, a window 20 ₵ (double ones more), furniture 15–150 ₵ by kind.
-const furniturePrices={'Сантехника':90,'Кровати':120,'Диваны и кресла':80,'Столы':45,'Стулья':15,'Хранение':60,'Техника':90,'Свет':30,'Декор':25};
+const furniturePrices=Object.fromEntries(furnitureTypes.map(t=>[t.k,t.price]));
 const furnitureSpecial={scandinavian_masonry_heater:150,vintage_grandfather_clock_01:110,Chandelier_01:70,GothicBed_01:140,GothicCabinet_01:90};
 
 // The casing stays in the wall. Each cloned instance owns its moving groups.
@@ -464,7 +487,7 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     }
     const standing=o=>['free','wallBack'].includes(kindOf(o.id));
     // Furniture with a flat top that small things may stand on.
-    const surfaceTypes=['Столы','Хранение','Техника'];
+    const surfaceTypes=furnitureTypes.filter(t=>t.surface).map(t=>t.k);
     function surface(o){
         if(!standing(o)||stairIds.includes(o.id)||railingIds.includes(o.id)||!o.size)return false;
         const it=catalog.find(c=>c.id===o.id);
@@ -906,27 +929,15 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     // ---------- menu: a shop shelf along the bottom of the screen ----------
     // Three levels, like a shop: a mode tab (by room / by type / doors and windows),
     // a row of category chips, then a scrolling row of item cards.
-    const rooms={'Гостиная':'🛋','Спальня':'🛏','Кухня':'🍳','Ванная':'🛁','Гараж':'🔧','Домашние звери':'🐾','Лесные звери':'🦌','Всё':'🏠'};
-    const types={'Диваны и кресла':'🛋','Кровати':'🛏','Столы':'🪑','Стулья':'🪑','Хранение':'🗄','Техника':'📺','Сантехника':'🚿','Свет':'💡','Декор':'🖼','Домашние звери':'🐾','Лесные звери':'🦌'};
+    const rooms={'Гостиная':'🛋','Спальня':'🛏','Кухня':'🍳','Ванная':'🛁','Прихожая':'🧥','Гараж':'🔧','Домашние звери':'🐾','Лесные звери':'🦌','Всё':'🏠'};
+    const types=Object.fromEntries(furnitureTypes.map(t=>[t.k,t.icon]));
     const build={'Двери':'🚪','Окна':'🪟','Шторы':'🎀','Лестницы':'🪜','Перила':'🚧','Парковка':'🅿️'};
-    const roomOf={wooden_bookshelf_worn:'Гостиная',wooden_display_shelves_01:'Гостиная',modern_wooden_cabinet:'Гостиная',chinese_cabinet:'Гостиная',
-        painted_wooden_cabinet:'Кухня',GothicCabinet_01:'Спальня',Chandelier_01:'Гостиная',modern_ceiling_lamp_01:'Кухня',desk_lamp_arm_01:'Спальня',
-        vintage_oil_lamp:'Спальня',fancy_picture_frame_01:'Гостиная',hanging_picture_frame_02:'Спальня',wall_clock:'Кухня',
-        vintage_grandfather_clock_01:'Гостиная',scandinavian_masonry_heater:'Гостиная'};
-    function typeOf(it){
-        const id=it.id,n=it.name.toLowerCase();
-        if(it.cat==='Домашние звери'||it.cat==='Лесные звери')return it.cat;
-        if(it.cat==='Свет'||it.cat==='Декор'||it.cat==='Хранение')return it.cat==='Хранение'?'Хранение':it.cat;
-        if(/кроват|кушетк/.test(n))return 'Кровати';
-        if(/диван|кресл|пуф/.test(n))return 'Диваны и кресла';
-        if(/стул|табурет/.test(n))return 'Стулья';
-        if(/телевиз|плита|микровол|холодил|компьют/.test(n))return 'Техника';
-        if(/душ|раковин|мойк/.test(n))return 'Сантехника';
-        if(/игрушк/.test(n))return 'Декор';
-        if(/зеркал/.test(n))return 'Декор';
-        if(/тумб|комод|консол/.test(n))return 'Хранение';
-        return 'Столы';
-    }
+    // Вид и комнаты вещи берутся из каталога. Запасной вид — для вещей, добавленных прямо в коде.
+    function typeOf(it){return it.type||it.cat;}
+    function roomsOf(it){return it.rooms||[it.cat];}
+    function byOrder(a,b){return (a.order??1e9)-(b.order??1e9);}
+    // Вещи одного раздела (комнаты, «Свет», «Декор», «Питомцы»…) по порядку — общее для обоих меню.
+    function inSection(sec){return catalog.filter(c=>!(c.cat in build)&&roomsOf(c).includes(sec)).sort(byOrder);}
     const shelf=document.createElement('div');shelf.id='furn-shelf';shelf.hidden=true;
     shelf.innerHTML=`<div class="fs-top"><div class="fs-modes"><button type="button" data-act="back">‹ Стройка</button><button type="button" data-mode="room">По комнатам</button><button type="button" data-mode="type">По типу</button><button type="button" data-mode="build">Двери и окна</button></div>
 <div class="fs-act"><button type="button" data-act="edit">✥ Переставить</button><button type="button" data-act="close" aria-label="Закрыть">✕</button></div></div>
@@ -954,8 +965,8 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     function itemsFor(mode,cat){
         if(mode==='build')return catalog.filter(c=>c.cat===cat);
         const furniture=catalog.filter(c=>!(c.cat in build));
-        if(mode==='room')return cat==='Всё'?furniture:furniture.filter(c=>(roomOf[c.id]||c.cat)===cat);
-        return furniture.filter(c=>typeOf(c)===cat);
+        if(mode==='room')return cat==='Всё'?furniture.sort(byOrder):inSection(cat);
+        return furniture.filter(c=>typeOf(c)===cat).sort(byOrder);
     }
     function renderShelf(){
         for(const b of shelf.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',b.dataset.mode===shopMode);
@@ -976,7 +987,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         else if(b.dataset.act==='edit'){hideShelf();selected=null;showBar('none','Коснись предмета, чтобы его изменить');btn('rotate').hidden=true;}
     };
     // Новое меню стройки (build-menu.js) рисует свою полку и зовёт мебель через это.
-    globalThis.furnitureShop={get catalog(){return catalog;},priceOf,typeOf,
+    globalThis.furnitureShop={get catalog(){return catalog;},priceOf,typeOf,roomsOf,inSection,types:furnitureTypes,
         open:openShelf,preview:instance,
         pick(id){shopping=true;hideShelf();begin(id);},
         close(){if(!shelf.hidden||shopping){shopping=false;hideShelf();finish();}},
