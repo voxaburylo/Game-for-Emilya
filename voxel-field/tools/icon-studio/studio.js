@@ -38,6 +38,7 @@ window.iconStudio=(()=>{
         top:{dir:[.35,1.15,1],fill:.9},       // пол: сверху под углом
         roof:{dir:[.75,.7,1],fill:.9},
         low:{dir:[.75,.32,1],fill:.86},
+        plant:{dir:[.6,.42,1],fill:.66},     // цветы на клумбе: ниже и ближе, чтобы цветки были крупно
     };
     const white=geo=>{const n=geo.attributes.position.count;geo.setAttribute('color',new T.Float32BufferAttribute(new Float32Array(n*3).fill(1),3));return geo;};
     // UV в метрах: одна картинка покрывает 1/scale метров, как в cottage-garden.js.
@@ -112,5 +113,21 @@ window.iconStudio=(()=>{
         }
         return c.toDataURL('image/png');
     }
-    return {shot,wall,floor,block,roof,sheet,S,views};
+    // Снять кусочек самого мира игры (например, вскопанную грядку: её рисует шейдер земли,
+    // отдельной модели у неё нет). Свет и земля — те, что в игре сейчас.
+    function sceneShot({x,y,z,r=1.6,dir=[.62,.9,1]}){
+        const d=new T.Vector3(...dir).normalize(),dist=r/Math.sin(T.MathUtils.degToRad(cam.fov/2))*.86;
+        cam.position.set(x,y,z).addScaledVector(d,dist);cam.near=dist/50;cam.far=dist*4;
+        cam.up.set(0,1,0);cam.lookAt(x,y,z);cam.updateProjectionMatrix();
+        // Кольца-подсказки над грядкой (garden-care.js) — это не сама вещь, на время снимка прячем.
+        const hid=[];g.scene.traverse(o=>{if(o.visible&&o.geometry?.type==='RingGeometry'){const t=o.parent!==g.scene?o.parent:o;t.visible=false;hid.push(t);}});
+        const url=(()=>{const size=new T.Vector2();R.getSize(size);const dpr=R.getPixelRatio();
+            R.setRenderTarget(null);R.setScissorTest(true);R.setScissor(0,0,S,S);R.setViewport(0,0,S,S);
+            R.shadowMap.needsUpdate=true;R.render(g.scene,cam);
+            ctx.clearRect(0,0,S,S);ctx.drawImage(R.domElement,0,R.domElement.height-S*dpr,S*dpr,S*dpr,0,0,S,S);
+            R.setScissorTest(false);R.setViewport(0,0,size.x,size.y);return out.toDataURL('image/webp',.88);})();
+        for(const o of hid)o.visible=true;
+        return url;
+    }
+    return {shot,sceneShot,wall,floor,block,roof,sheet,S,views};
 })();

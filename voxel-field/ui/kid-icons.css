@@ -9,6 +9,21 @@
 [data-art="kid-friends"]{--sheet:url(icons/friends.webp)}
 [data-art="kid-look"]{--sheet:url(icons/look.webp)}
 [data-art="kid-heroes"]{--sheet:url(icons/heroes.webp)}
+[data-art="kid-3d"]{--sheet:url(icons/back-3d.webp);--grid:cover;--col:50%;--row:50%}
+
+/* 20.12 (F3): плитки «Предметы» — снимки самих вещей из игры фотостудией A1
+   (tools/icon-studio/shoot.py flowers garden). Каждый цветок — своя клумба, «Вскопать» —
+   вскопанная грядка из мира, «Собрать» — корзинка, которую игра ставит над спелой грядкой. */
+html body :is([data-art^="flower-"],[data-art="garden-dug"],[data-art="garden-basket"]){--grid:cover;--col:50%;--row:50%}
+html body [data-art="flower-meadow"]{--sheet:url(../walk/icons/flowers/meadow.webp)}
+html body [data-art="flower-rose"]{--sheet:url(../walk/icons/flowers/rose.webp)}
+html body [data-art="flower-lavender"]{--sheet:url(../walk/icons/flowers/lavender.webp)}
+html body [data-art="flower-tulip"]{--sheet:url(../walk/icons/flowers/tulip.webp)}
+html body [data-art="flower-narcissus"]{--sheet:url(../walk/icons/flowers/narcissus.webp)}
+html body [data-art="flower-anemone"]{--sheet:url(../walk/icons/flowers/anemone.webp)}
+html body [data-art="flower-ranunculus"]{--sheet:url(../walk/icons/flowers/ranunculus.webp)}
+html body [data-art="garden-dug"]{--sheet:url(../walk/icons/garden/dug.webp)}
+html body [data-art="garden-basket"]{--sheet:url(../walk/icons/garden/harvest.webp)}
 
 /* ---------- Меню ☰: плитки «большая картинка + одно слово» ---------- */
 html body #life-menu>div.kid-grid{display:grid!important;grid-template-columns:repeat(3,96px);gap:6px!important;padding:10px!important;width:max-content;max-width:calc(100vw - 20px)}

@@ -998,5 +998,45 @@
    "name": "tipper",
    "file": "icons/machines/tipper.webp"
   }
+ },
+ "flowers": {
+  "meadow": {
+   "name": "Луговые цветы",
+   "file": "icons/flowers/meadow.webp"
+  },
+  "rose": {
+   "name": "Розы",
+   "file": "icons/flowers/rose.webp"
+  },
+  "lavender": {
+   "name": "Лаванда",
+   "file": "icons/flowers/lavender.webp"
+  },
+  "tulip": {
+   "name": "Тюльпаны",
+   "file": "icons/flowers/tulip.webp"
+  },
+  "narcissus": {
+   "name": "Нарциссы",
+   "file": "icons/flowers/narcissus.webp"
+  },
+  "anemone": {
+   "name": "Анемоны",
+   "file": "icons/flowers/anemone.webp"
+  },
+  "ranunculus": {
+   "name": "Ранункулюсы",
+   "file": "icons/flowers/ranunculus.webp"
+  }
+ },
+ "garden": {
+  "harvest": {
+   "name": "Собрать",
+   "file": "icons/garden/harvest.webp"
+  },
+  "dug": {
+   "name": "Вскопать",
+   "file": "icons/garden/dug.webp"
+  }
  }
 }
