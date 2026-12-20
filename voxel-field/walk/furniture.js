@@ -696,7 +696,9 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
 body:has(#build-bar:not([hidden])) #furn-shelf{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 52px);left:8px;right:8px;border-radius:16px;padding-bottom:6px}
 body:has(#build-bar:not([hidden])) #furn-bar{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 54px)}
 body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 168px)!important}
-#furn-bar button[data-f=place]{background:#3d7a52;color:#fff;border-color:#3d7a52}#furn-bar button:disabled{opacity:.4}
+#furn-bar button[data-f=place]{background:#3d7a52;color:#fff;border-color:#3d7a52}
+#furn-bar.is-ghost button[data-f=close]{font-size:0;width:44px;padding:0;background:#d93a2b;border-color:#d93a2b;position:relative}
+#furn-bar.is-ghost button[data-f=close]::before{content:"✕";font:900 20px/40px system-ui;color:#fff}#furn-bar button:disabled{opacity:.4}
 .garden-options button[data-furn-shop]::before{display:none}.garden-options button img{width:min(60px,13vw);height:min(60px,13vw);border-radius:8px;object-fit:cover}`;
     document.head.append(css);
     const nameEl=bar.querySelector('#furn-name'),btn=k=>bar.querySelector(`[data-f=${k}]`);
@@ -742,6 +744,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     function showBar(mode,label){
         bar.hidden=false;nameEl.textContent=label;
         const id=(ghost||selected)?.id;
+        bar.classList?.toggle('is-ghost',mode==='ghost');
         btn('rotate').hidden=!!stepMaterials[id]||railingIds.includes(id);btn('place').hidden=mode!=='ghost';btn('copy').hidden=mode!=='selected';btn('move').hidden=mode!=='selected';btn('remove').hidden=mode!=='selected';
     }
     async function begin(id,from=null,copy=null){
@@ -762,8 +765,61 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         if(from){
             const start=stepMaterials[id]?porchEdge(from):from;
             arrange(item,start.x,start.z);
-        }else{const c=focusPoint();arrange(item,c.x,c.z);}
+        }else{const c=focusPoint(),spot=kindOf(id)==='opening'?openingSpot(item,c):null;arrange(item,spot?.x??c.x,spot?.z??c.z);}
+        if(kindOf(id)==='opening')seeThrough(obj,true);
         refreshGhost();
+    }
+    // B5: примерка. Дверь или окно сразу стоит в ближайшей свободной стене своего дома
+    // (к стороне, где житель; стены, срезанные камерой, — в последнюю очередь),
+    // полупрозрачное, со сквозной дырой — ещё до покупки.
+    // Не нашлось стены — как раньше, ждёт касания стены.
+    function openingSpot(item,c){
+        const list=[];
+        for(const [key,w] of earth.walls){
+            if(w.gate||slice?.walls.has(key))continue;
+            // срезанная камерой стена (ближняя к зрителю) не видна — её берём в последнюю очередь
+            const b=wallBounds(w),d=Math.hypot(b.x-c.x,b.z-c.z)+(globalThis.loweredWalls?.has(key)?100:0);
+            if(d<125)list.push({w,b,d});
+        }
+        list.sort((a,b)=>a.d-b.d);
+        const keep={x:item.x,z:item.z};
+        for(const {w,b} of list.slice(0,60)){
+            const along=w.axis==='x',side=(along?Math.sign(c.z-b.z):Math.sign(c.x-b.x))||1;
+            const px=b.x+(along?0:side*.3),pz=b.z+(along?side*.3:0);
+            arrange(item,px,pz);
+            if(item.valid&&mineAt(item))return {x:px,z:pz};
+        }
+        Object.assign(item,keep);item.wall=null;
+        return null;
+    }
+    // Полупрозрачная вещь, пока её примеряют; после «Поставить» — обычная.
+    function seeThrough(obj,on){
+        obj?.traverse(o=>{
+            if(!o.isMesh)return;
+            if(on){
+                if(o.userData.solidMaterial)return;
+                o.userData.solidMaterial=o.material;
+                o.material=(Array.isArray(o.material)?o.material:[o.material]).map(m=>{const g=m.clone();g.transparent=true;g.opacity=Math.min(m.opacity??1,.6);g.depthWrite=false;return g;});
+                if(!Array.isArray(o.userData.solidMaterial))o.material=o.material[0];
+            }else if(o.userData.solidMaterial){
+                for(const m of [].concat(o.material))m.dispose?.();
+                o.material=o.userData.solidMaterial;delete o.userData.solidMaterial;
+            }
+        });
+    }
+    // B5: двери и окна в меню — группы картинками, узкие сначала. Группа записана у вещи
+    // в furniture/catalog.json (поле leaf), ширина — span в furnitureOpenings.
+    const leafGroups={
+        'Двери':[['single','Одна створка'],['double','Две створки'],['glass','Стеклянные']],
+        'Окна':[['narrow','Узкие'],['wide','Широкие']],
+    };
+    function openingGroups(cat){
+        const order=(a,b)=>(furnitureOpenings[a.id]?.span||1)-(furnitureOpenings[b.id]?.span||1)||priceOf(a.id)-priceOf(b.id)||(a.n??0)-(b.n??0);
+        const all=catalog.filter(c=>c.cat===cat);
+        const groups=(leafGroups[cat]||[]).map(([k,name])=>({k,group:name,items:all.filter(c=>c.leaf===k).sort(order)}));
+        const rest=all.filter(c=>!groups.some(g=>g.items.includes(c))).sort(order);
+        if(rest.length)groups.push({k:'other',group:cat,items:rest});
+        return groups.filter(g=>g.items.length).map(g=>({...g,img:'icons/furniture/'+g.items[0].id+'.webp'}));
     }
     function releaseSteps(item){
         if(stepMaterials[item.id])item.obj.traverse(o=>{if(o.isInstancedMesh)o.dispose();});
@@ -772,7 +828,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         if(!ghost)return;
         holePreview([]);
         if(ghost.obj){root.remove(ghost.obj);releaseSteps(ghost);}
-        if(ghost.from){restore(ghost.from);}
+        if(ghost.from){if(ghost.obj)seeThrough(ghost.obj,false);restore(ghost.from);}
         ghost=null;if(redShell)redShell=null;
     }
     function restore(item){placed.push(item);root.add(item.obj);if(item.wall)openWall(item);}
@@ -800,6 +856,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         }else{ghost.paid=ghost.from.paid;releaseSteps(ghost.from);}
         holePreview([]);
         const item=ghost;ghost=null;if(redShell){item.obj.remove(redShell);redShell=null;}
+        seeThrough(item.obj,false);
         item.obj.traverse(o=>{if(o.isMesh)o.castShadow=true;});delete item.from;
         placed.push(item);if(item.wall)openWall(item);save();
         selected=null;bar.hidden=true;
@@ -991,7 +1048,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         open:openShelf,preview:instance,
         pick(id){shopping=true;hideShelf();begin(id);},
         close(){if(!shelf.hidden||shopping){shopping=false;hideShelf();finish();}},
-        get shopping(){return shopping&&!shelf.hidden;}};
+        get shopping(){return shopping&&!shelf.hidden;},openingGroups};
     async function buildMenu(){
         catalog=await (await fetch('furniture/catalog.json')).json();
         catalog.push({id:'stair_open',name:'Открытая на косоуре',cat:'Лестницы',thumb:'furniture/stair-open.svg'});
