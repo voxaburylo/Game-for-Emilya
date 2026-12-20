@@ -112,7 +112,9 @@
         const base=list.find(i=>i.btn?.dataset.tool==='roomFoundation'),walls=list.find(i=>i.btn?.dataset.tool==='room');
         if(!base||!walls)return list;
         const ready=hasFoundation();
-        return [{...base,blink:!ready},{arrow:true},{...walls,locked:!ready,unlock:base},...list.filter(i=>i!==base&&i!==walls)];
+        // G2: фундамент готов, а стен на нём ещё нет — теперь мигают «Стены и пол».
+        const bare=ready&&(globalThis.kidGuide?.bareFoundation?.()??false);
+        return [{...base,blink:!ready},{arrow:true},{...walls,locked:!ready,unlock:base,blink:bare},...list.filter(i=>i!==base&&i!==walls)];
     }
     // Снос: те же кнопки, что были в нижней полоске, только большими карточками с картинкой
     function demolishItems(){
@@ -280,6 +282,8 @@
         if(!menu.hidden)$('#catalog-close')?.click();
     }
     function fold(){setDocked(true);closeUnder();}
+    // G2: после покупки мебели панель не закрывает новую вещь — сворачиваем в полоску с «Меню».
+    document.addEventListener('furniture-placed',()=>requestAnimationFrame(()=>requestAnimationFrame(()=>{if(shown||furnShelfOpen())fold();})));
     function sections(){
         setDocked(false);
         globalThis.furnitureShop?.close?.();

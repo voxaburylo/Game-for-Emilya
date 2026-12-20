@@ -854,8 +854,27 @@ body:has(#furn-bar:not([hidden]):not(.at-item)) #hint{bottom:calc(max(12px,env(s
         if(from){
             const start=stepMaterials[id]?porchEdge(from):from;
             arrange(item,start.x,start.z);
-        }else{const c=focusPoint(),spot=kindOf(id)==='opening'?openingSpot(item,c):null;arrange(item,spot?.x??c.x,spot?.z??c.z);}
+        }else{const c=focusPoint(),k=kindOf(id),spot=k==='opening'?openingSpot(item,c):k==='wallHang'?null:roomSpot(item,c);arrange(item,spot?.x??c.x,spot?.z??c.z);}
         refreshGhost();
+    }
+    // G2: новая вещь для пола сразу стоит в ближайшей построенной комнате (клетка фундамента с полом),
+    // а не у ног жителя в снегу. Нет комнаты рядом или всё занято — как раньше, у жителя.
+    function roomSpot(item,c){
+        if(stepMaterials[item.id]||railingIds.includes(item.id))return null;
+        const here=earth.foundationAt?.(c.x,c.z);if(here?.floor)return null;
+        const list=[];
+        for(const cell of earth.landscape?.values?.()||[]){
+            if(cell?.type!=='foundation'||!cell.floor)continue;
+            const d=Math.hypot(cell.x+.5-c.x,cell.z+.5-c.z);if(d<40)list.push({x:cell.x+.5,z:cell.z+.5,d});
+        }
+        list.sort((a,b)=>a.d-b.d);
+        const keep={x:item.x,z:item.z};
+        for(const p of list.slice(0,80)){
+            arrange(item,p.x,p.z);
+            if(item.valid&&mineAt(item)&&earth.foundationAt(item.x,item.z)?.floor)return {x:item.x,z:item.z};
+        }
+        Object.assign(item,keep);
+        return null;
     }
     // B5: примерка. Дверь или окно сразу стоит в ближайшей свободной стене своего дома
     // (к стороне, где житель; стены, срезанные камерой, — в последнюю очередь),
@@ -951,6 +970,8 @@ body:has(#furn-bar:not([hidden]):not(.at-item)) #hint{bottom:calc(max(12px,env(s
         globalThis.GameAudio?.placement(true);
         selected=null;bar.hidden=true;
         if(!shelfBack())finish();
+        // G2: меню стройки сворачивается в полоску (build-menu.js), чтобы ребёнок увидел вещь, которую поставил.
+        document.dispatchEvent(new CustomEvent('furniture-placed',{detail:{id:item.id}}));
         message('Поставлено. Коснись предмета, чтобы повернуть, переставить или убрать.');
     }
     function finish(){

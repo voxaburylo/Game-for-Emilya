@@ -249,11 +249,15 @@ html body #life-hud #hero-panel:not([hidden]){width:min(390px,var(--hud-width));
 #item-view footer button::before{font:900 24px/1 var(--ui-font)}
 #item-view footer button:not(.accept)::before{content:'✕';color:#c8372b}
 #item-view footer .accept::before{content:'✓'}
+#item-view footer .accept.short{background:#d9d4c7;color:#8a3a22;box-shadow:none}
+#item-view footer .accept.short::before{content:'';width:30px;height:30px;background:url(toys/coins.webp) center/contain no-repeat;filter:grayscale(.2)}
 #fishing-game :is(.fg-shop,.fg-bucket){width:52px;height:52px;min-height:52px;background-color:var(--ui-paper);border-radius:18px}
 #fishing-game :is(.fg-shop,.fg-bucket) svg{display:none}
 #fishing-game :is(.fg-shop,.fg-bucket)::before{content:'';width:39px;height:39px;background:var(--sheet) center/contain no-repeat;display:block}
 /* Miniatures share the existing data-art atlas mechanism. */
 html body #gardening #design::before{--icon-size:38px;filter:var(--toy-lift)}
+/* G2: на телефоне «Предмети» (укр.) не влезало рядом с сундуком — сундук чуть меньше, поля уже. */
+@media(max-width:450px) and (min-width:339px){html body #gardening #design::before{--icon-size:30px}html body #gardening #design{padding-left:5px!important;padding-right:6px!important;gap:3px}}
 html body :is(#design:not([aria-pressed=true]),[data-picture=chest]){--sheet:url(toys/chest.webp);--grid:contain;--col:50%;--row:50%}
 html body :is(#center,[data-shelf-tab=building],[data-picture=house]){--sheet:url(toys/house.webp);--grid:contain;--col:50%;--row:50%}
 html body :is([data-shelf-tab=furniture],[data-picture=chair]){--sheet:url(toys/chair.webp);--grid:contain;--col:50%;--row:50%}

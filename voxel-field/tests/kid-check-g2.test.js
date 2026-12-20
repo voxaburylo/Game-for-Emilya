@@ -22,3 +22,28 @@ test('Окно покупки предмета: «Назад» — крести�
     assert.match(css,/#item-view footer button:not\(\.accept\)::before\{content:'✕'/);
     assert.match(css,/#item-view footer \.accept::before\{content:'✓'/);
 });
+
+test('Стройка: рука показывает «тяни от угла до угла», после фундамента мигают «Меню» и «Стены и пол»',()=>{
+    const guide=read('walk/kid-guide.js'),menu=read('walk/build-menu.js'),html=read('walk/index.html');
+    assert.ok(html.indexOf('kid-guide.js')>0&&html.indexOf('kid-guide.js')<html.indexOf('build-menu.js'),'kid-guide.js грузится до build-menu.js');
+    for(const t of ['roomFoundation','room','garage'])assert.ok(guide.includes(`'${t}'`),'рука для '+t);
+    assert.match(guide,/kid-next/);
+    assert.match(menu,/walls,locked:!ready,unlock:base,blink:bare/,'«Стены и пол» мигают, когда фундамент без стен');
+});
+
+test('Новая вещь для пола встаёт в построенной комнате, а после покупки меню сворачивается',()=>{
+    const f=read('walk/furniture.js'),menu=read('walk/build-menu.js');
+    assert.match(f,/function roomSpot\(item,c\)/);
+    assert.match(f,/k==='opening'\?openingSpot\(item,c\):k==='wallHang'\?null:roomSpot\(item,c\)/);
+    assert.match(f,/new CustomEvent\('furniture-placed'/);
+    assert.match(menu,/addEventListener\('furniture-placed'[^\n]*fold\(\)/);
+});
+
+test('Гараж: снимки колеса крупно; покупка машины — окно с фото, а не confirm со словами',()=>{
+    const g=read('walk/garage.js'),s=read('walk/street-cars.js');
+    assert.match(g,/\.gu-pic\.gu-zoom\{transform:scale/);
+    assert.match(g,/\/\^\(tyre\|rim\|brake\|race\)-\//);
+    const buy=s.slice(s.indexOf('offer.onclick='),s.indexOf('function drive(c)'));
+    assert.match(buy,/confirmItem\(\{label:name,image:img/);
+    assert.ok(!/if\(!confirm\(/.test(buy),'нет системного окна confirm, когда есть confirmItem');
+});
