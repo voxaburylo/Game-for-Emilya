@@ -30,8 +30,7 @@ const Home=(()=>{
         rug.rotation.x=-Math.PI/2;rug.position.set(-1.55,.005,-.15);rug.scale.set(1.25,.85,1);rug.receiveShadow=true;group.add(rug);
         await Promise.all(Object.entries(layout).map(async([key,l])=>{
             const base='furniture/'+l.file+'/'+l.file;
-            await Promise.all([Assets.need(base+'.gltf'),Assets.need(base+'.bin')]);
-            const g=await loader.loadAsync(base+'.gltf');
+            const g=await loader.loadAsync(await Assets.need(base+'.glb'));
             const o=g.scene;o.position.set(l.x,l.y||0,l.z);o.rotation.y=l.rot;
             o.traverse(m=>{if(m.isMesh){m.castShadow=true;m.receiveShadow=true;m.userData.item=key;}});
             o.userData.item=key;group.add(o);objects[key]=o;

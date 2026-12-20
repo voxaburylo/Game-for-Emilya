@@ -87,7 +87,7 @@ test('Оборудование и вывески сгруппированы, о�
             assert.ok(g.boundingBox.min.y>-.001&&g.boundingBox.max.y<o.h);
         }
         assert.ok(room.props.some(prop=>prop.model==='painted_wooden_sofa'));
-        for(const {model} of room.props)assert.ok(fs.existsSync(path.join(WALK,'furniture',model,model+'.gltf')));
+        for(const {model} of room.props)assert.ok(fs.existsSync(path.join(WALK,'furniture',model,model+'.glb')));
     }
     visit(hospital);
     const count=shared.size;
