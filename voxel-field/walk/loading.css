@@ -1,0 +1,101 @@
+/* The loading scene also works before the game's UI and WebGL have loaded. */
+@font-face{
+    font-family:Valley;
+    src:url(../ui/fonts/nunito-cyrillic.woff2) format("woff2");
+    font-weight:400 900;
+    font-display:swap;
+}
+/* Match the browser chrome while the picture decodes or the toolbar moves. */
+html:has(#status.valley-start:not([hidden])),
+html body:has(#status.valley-start:not([hidden])){
+    background-color:#263e34;overscroll-behavior:none;
+}
+html body #status.valley-start{
+    position:fixed;inset:0;z-index:10000;isolation:isolate;
+    width:auto;max-width:none;transform:none;overflow:hidden;
+    border-radius:0!important;padding:0!important;box-shadow:none;
+    color:#fffbe4!important;text-align:center;
+    background:linear-gradient(#263e34,#397b69 42%,#79914c 64%,#113e2f 92%)!important;
+}
+#status.valley-start[hidden]{display:none!important}
+.valley-start::before,.valley-start::after{
+    content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;
+}
+.valley-start::before{
+    /* Bleed only the artwork, keeping the text inside the safe area. */
+    inset:-2px;
+    background:url(loading-valley.webp) center 76%/cover no-repeat;
+}
+@media(max-aspect-ratio: 9/10){
+    .valley-start::before{background-image:url(loading-river.webp)}
+}
+.valley-start::after{
+    background:linear-gradient(transparent 70%,#06281d3d 80%,#052619c9 100%);
+}
+.valley-name{
+    display:block;margin:auto;position:absolute;inset: max(3.2%,env(safe-area-inset-top)) 0 auto;
+    width:min(93%,79vh,870px);height:auto;overflow:visible;
+    filter:drop-shadow(0 3px 0 #124734) drop-shadow(0 6px 5px #143e3447);
+}
+.valley-name text{
+    font:900 94px Valley,system-ui,sans-serif;letter-spacing:-3px;
+    fill:#fffbe4;stroke:#174f3b;stroke-width:12;stroke-linejoin:round;paint-order:stroke fill;
+    text-anchor:middle;
+}
+.valley-name text:last-of-type{font-size:95px;fill:#ffcf56}
+.valley-load{
+    position:absolute;left:50%;transform:translateX(-50%);
+    bottom:max(5.2%,calc(env(safe-area-inset-bottom) + 12px));width:min(79%,470px);
+    color:#fffdf0;font:800 clamp(16px,2.4vh,23px)/1.35 Valley,system-ui,sans-serif;
+    text-shadow:0 1px 4px #042815,0 2px 12px #032717;
+}
+.valley-track{
+    position:relative;margin:0 0 clamp(12px,2vh,22px);padding:3px;
+    border:2px solid #fffbdb;border-radius:20px;
+    height:clamp(16px,2.2vh,22px);background:#082f25dc;
+    box-shadow:0 2px 6px #08291d99;box-sizing:border-box;
+}
+.valley-fill{
+    position:relative;height:100%;width:var(--loaded,8%);transition:width .38s ease;
+    border-radius:20px;background:linear-gradient(#fff5a2,#ffc43d 70%,#f5a523);
+}
+.valley-fill::before{
+    content:"";position:absolute;inset:0;border-radius:inherit;
+    background:linear-gradient(100deg,transparent,white 50%,transparent);
+    animation:river-light 2.6s ease-in-out infinite;
+}
+.valley-flower{
+    width:clamp(32px,4.6vh,46px);position:absolute;left:100%;top:50%;transform:translate(-50%,-50%);
+    filter:drop-shadow(0 2px 2px #45240d77);
+}
+.valley-flower g{transform-origin:center;animation:river-flower 12s linear infinite}
+@keyframes river-flower{to{transform:rotate(360deg)}}
+@keyframes river-light{0%,100%{opacity:0}50%{opacity:.66}}
+@media(max-aspect-ratio:9/10){
+    .valley-name{top:max(10%,env(safe-area-inset-top));width:min(95%,62vh)}
+    .valley-load{bottom:max(7%,calc(env(safe-area-inset-bottom) + 16px))}
+}
+@media(max-height:510px){
+    .valley-name{top:max(2%,env(safe-area-inset-top));width:min(78vh,80%)}
+    .valley-load{bottom:max(2%,env(safe-area-inset-bottom));width:min(62%,340px);font-size:15px}
+    .valley-track{margin-bottom:6px;height:14px;padding:2px}
+    .valley-flower{width:26px}
+}
+@media(prefers-reduced-motion:reduce){
+    .valley-fill{transition:none}
+    .valley-fill::before,.valley-flower g{animation:none}
+}
+/* Keep the landscape behind the initial account and character dialogs. */
+body:has(#status.valley-start:not([hidden])) .resident-choice::backdrop{background:#0d352e85}
+body:has(.resident-choice[open]) .valley-start :is(.valley-name,.valley-load),
+body:has(#status.valley-start:not([hidden])) #pad{visibility:hidden}
+.valley-start:has(button) .valley-track{display:none}
+.valley-start:has(button) .valley-load{
+    box-sizing:border-box;max-height:75%;overflow:auto;overflow-wrap:anywhere;
+    width:min(92%,480px);padding:18px;border-radius:22px;background:#0c392eee;
+    border:1px solid #fff8cb70;font-size:17px;
+}
+.valley-load #load-stage{display:block}
+.valley-load button{min-height:46px;margin:12px 4px 0;border:0;border-radius:15px;
+    font:800 16px Valley,system-ui,sans-serif;background:#ffdc76;color:#103c2a;padding:10px 20px;cursor:pointer}
+.valley-load button+button{background:#fffbe8}
