@@ -15,9 +15,9 @@ const palette=[0xf2f2ee,0x1d1f22,0x9aa2a8,0xc0221d,0xe0702a,0xf2c230,0x2f8a3c,0x
 const kits=['bull','rack','snork','winch','rear','sliders','flares'];
 // Наборы. kit: 1 — поставить, 0 — снять (лишний вес на кольце и в дрифте).
 const sets={
-    mud:{tyre:2,race:0,lift:1,drive:2,light:0,wing:0,kit:{snork:1}},
-    ring:{tyre:0,race:1,lift:-1,light:2,wing:1,kit:{bull:0,rack:0,snork:0,winch:0,rear:0,sliders:0,flares:0}},
-    drift:{tyre:0,race:2,lift:-1,light:1,wing:0,kit:{bull:0,rack:0,snork:0,winch:0,rear:0,sliders:0}},
+    mud:{spring:-1,tyre:2,race:0,lift:1,drive:2,light:0,wing:0,kit:{snork:1}},
+    ring:{spring:1,tyre:0,race:1,lift:-1,light:2,wing:1,kit:{bull:0,rack:0,snork:0,winch:0,rear:0,sliders:0,flares:0}},
+    drift:{spring:0,tyre:0,race:2,lift:-1,light:1,wing:0,kit:{bull:0,rack:0,snork:0,winch:0,rear:0,sliders:0}},
 };
 
 // ---------- картинки (дети не читают) ----------
@@ -109,6 +109,7 @@ function remember(r){
 function plan(r,c,set,prices){
     const s=sets[set],out=[];let cost=0;
     const add=(what,price,apply)=>{const p=owns(r,what)?0:price;cost+=p;out.push(apply);};
+    out.push(x=>{if(s.spring)x.spring=s.spring;else delete x.spring;});
     if(s.race){add('race:'+s.race,s.race===1?bal().slick:bal().drift_tyres,x=>{x.race=s.race;delete x.tyre;});}
     else{add('tyre:'+s.tyre,s.tyre?prices.tyre[s.tyre]:0,x=>{delete x.race;if(s.tyre)x.tyre=s.tyre;else delete x.tyre;});}
     add('lift:'+s.lift,s.lift?prices.lift[s.lift]:0,x=>{if(s.lift)x.lift=s.lift;else delete x.lift;});
@@ -125,7 +126,7 @@ function plan(r,c,set,prices){
 }
 function wearing(r,set){
     const s=sets[set];
-    return (r.race||0)===s.race&&(s.race||(r.tyre||0)===s.tyre)&&(r.lift||0)===s.lift&&(r.light||0)===s.light&&!!r.wing===!!s.wing&&
+    return (r.spring||0)===s.spring&&(r.race||0)===s.race&&(s.race||(r.tyre||0)===s.tyre)&&(r.lift||0)===s.lift&&(r.light||0)===s.light&&!!r.wing===!!s.wing&&
         Object.entries(s.kit).every(([k,on])=>!!r[k]===!!on);
 }
 

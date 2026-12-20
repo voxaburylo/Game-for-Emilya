@@ -31,7 +31,9 @@ function tuneOf(c){
     // низкая подвеска — устойчивая и быстрая на асфальте, но цепляет днищем;
     // железо (кенгурятник, лебёдка, бампер, пороги, багажник) — защищает от поломок, но утяжеляет.
     const extra=(t.bull?60:0)+(t.winch?40:0)+(t.rear?55:0)+(t.sliders?35:0)+(t.rack?45:0);
-    return {tyre,drive,race,rwd,lift,rise:t.rise||0,extra,
+    // Регулировка пружин отдельно от клиренса. Демпфирование растёт с корнем жёсткости.
+    const spring=t.spring===1?1.32:t.spring===-1?.76:1;
+    return {tyre,drive,race,rwd,lift,spring,rise:t.rise||0,extra,
         // на асфальте грязевые шины держат чуть хуже, слики — лучше всех
         grip:race===1?1.14:race===2?.98:[1,.97,.93][tyre],
         // на мягкой земле, песке, в грязи грязевые намного лучше (с расширителями шина шире); слики там скользят
@@ -44,11 +46,17 @@ function tuneOf(c){
         mass:[1,.9,.82][t.light||0],     // облегчение: машина легче, а мотор тот же — разгон быстрее
         brakes:[1,1.4,1.85][t.brakes||0],
         roll:.05+[0,.012,.025][tyre]+(lift>0?.035:lift<0?-.02:0)+(t.rack?.012:0),   // крен в повороте
-        bounce:[2.4,2.1,1.75][tyre]*(lift>0?.92:1),                                   // меньше — дольше качается
+        bounce:[2.4,2.1,1.75][tyre]*(lift>0?.92:1)*Math.sqrt(spring),                                   // меньше — дольше качается
         top:[1,.97,.9][tyre]*(lift<0?1.05:lift>0?.96:1)*(t.rack?.96:1)*(t.wing?1.03:1),
         pull:drive>=1&&!carSpec(c).awd&&!rwd?1.15:1};
 }
-function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,depth=()=>1,smash=null}){
+// Вода и снег меняют сцепление на твёрдом покрытии, но не превращают его в грязь.
+function raceTraction(t,wet,snow,speed){
+    const film=Math.min(1,Math.max(0,wet))*(.65+.35*Math.min(1,Math.abs(speed)/18));
+    const loss=film*(t.race===1?.48:t.race===2?.35:t.tyre===2?.33:.24);
+    return 1-Math.max(loss,Math.min(1,Math.max(0,snow))*(t.tyre?.39:t.race===1?.68:.55));
+}
+function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>0,ok=()=>true,depth=()=>1,smash=null}){
     const world=new C.World({gravity:new C.Vec3(0,-9.82,0)});
     world.broadphase=new C.SAPBroadphase(world);
     world.solver.iterations=10;
@@ -60,6 +68,8 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
     // Земля — кусок карты высот 32 × 32 м с шагом 0,5 м вокруг машины, переносится следом.
     function makeField(x,z){
         if(field)world.removeBody(field.body);
+        // Привязка к мировой сетке сохраняет один профиль под колёсами при переносе поля.
+        x=Math.round(x*2)*.5;z=Math.round(z*2)*.5;
         const es=.5,N=65,L=es*(N-1),x0=x-L/2,z0=z-L/2,data=[];
         for(let i=0;i<N;i++){const row=[];for(let j=0;j<N;j++)row.push(ground(x0+i*es,z0+L-j*es));data.push(row);}
         const body=new C.Body({mass:0});
@@ -152,7 +162,7 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
         chassis.quaternion.setFromAxisAngle(new C.Vec3(0,1,0),yaw);
         vehicle=new C.RaycastVehicle({chassisBody:chassis,indexRightAxis:0,indexUpAxis:1,indexForwardAxis:2});
         // Лифт: ход подвески длиннее и мягче — колёса дольше держат землю на кочках.
-        const rest=.32,stiff=(carSpec(c).stiff||34)*(t.lift>0?.82:t.lift<0?1.2:1),sag=9.82/(4*stiff);
+        const rest=.32,stiff=(carSpec(c).stiff||34)*(t.lift>0?.82:t.lift<0?1.2:1)*t.spring,sag=9.82/(4*stiff);
         const drive=[];
         for(const w of wheels){
             const x=w.pivot.position.x*sign,z=w.pivot.position.z*sign;
@@ -214,7 +224,8 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
             const loose=w.isFrontWheel?1:t.rearGrip*(1-t.loose*Math.min(1,Math.abs(c.steer)/.3)*Math.min(1,Math.max(0,Math.abs(v)-(t.rwd?3:5))/6)*Math.max(0,1-beta/t.slide));
             // Дрифт: если занос глубже ~35°, зад снова цепляется — машину не крутит волчком.
             const caught=!w.isFrontWheel&&t.rwd&&beta>t.slide?1/t.rearGrip+2.5*(beta-t.slide):1;
-            w.frictionSlip=.85*t.grip*(1-t.soft*s)*loose*caught*steep;
+            const surface=w.isInContact&&traction?traction(p.x,p.z,t,flat):1;
+            w.frictionSlip=.85*t.grip*(1-t.soft*s)*loose*caught*steep*surface;
             if(w.isFrontWheel)vehicle.setSteeringValue(-c.steer,i);
         }
         c.brake=gas*v<-.3;
@@ -358,7 +369,7 @@ function createCarPhysics(C,{ground,collision,soft=()=>0,sink=()=>0,ok=()=>true,
         if(info.sign<0)q.mult(new C.Quaternion().setFromAxisAngle(new C.Vec3(0,1,0),Math.PI),q);
         const base=chassis.pointToWorldFrame(new C.Vec3(0,-info.hub,0));
         return {x:base.x,y:base.y,z:base.z,q,
-            wheels:vehicle.wheelInfos.map(w=>({lift:info.rest-info.sag-w.suspensionLength,contact:w.isInContact,
+            wheels:vehicle.wheelInfos.map(w=>({lift:w.isInContact?info.rest-info.sag-w.suspensionLength:-info.sag,contact:w.isInContact,
                 x:w.raycastResult.hitPointWorld.x,z:w.raycastResult.hitPointWorld.z,sliding:w.sliding,spin:w.deltaRotation}))};
     }
     // Тюнинг поменял шины или подвеску — собрать машину заново (garage.js увеличивает c.tuneRev).

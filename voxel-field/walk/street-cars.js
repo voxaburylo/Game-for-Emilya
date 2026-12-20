@@ -93,6 +93,11 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         physicsLoading=import('./vendor/cannon-es.min.js').then(C=>{
             physics=createCarPhysics(C,{ground,collision,
                 soft:(x,z)=>earth.wheelSoftness?.(x,z)||0,
+                traction:(x,z,t,v)=>{
+                    const wx=globalThis.WorldWeather?.uniforms;
+                    if(!wx||!(wx.wxWet.value||wx.wxSnow.value)||typeof racePavedAt!=='function'||!racePavedAt(x,z))return 1;
+                    return raceTraction(t,wx.wxWet.value,wx.wxSnow.value,v);
+                },
                 smash,
                 sink:(x,z)=>typeof bogDepth==='function'?bogDepth(x,z,ground(x,z)):0,
                 ok:(x,z)=>Math.max(Math.abs(x),Math.abs(z))<limit-1&&terrain(x,z)>=riverLevel-.04,
@@ -199,7 +204,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             const side=w.pivot.position.x>0?1:-1;
             const yawW=yaw-(w.front?c.steer:0);
             tyres.wheel(id,s.x,s.z,yawW,.1,load,c.v<0?-1:1,side,c.v,s.sliding?c.slip:0);
-            const driven=carSpec(c).awd||w.front||(c.tune?.drive||0)>=1;
+            const driven=c.tune?.race===2?!w.front:carSpec(c).awd||w.front||(c.tune?.drive||0)>=1;
             if(driven&&s.sliding&&gas)tyres.churn(id,s.x,s.z,yawW,.1,load,side,Math.sign(gas)*c.slip*5,dt,c.v);
         }
         rutClock+=dt;
@@ -311,12 +316,15 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             m.quaternion.set(q.q.x,q.q.y,q.q.z,q.q.w);
             for(const [i,w] of r.wheels.entries()){
                 const s=q.wheels[i];
-                w.pivot.position.y+=(w.hub+Math.max(-.16,Math.min(.16,s.lift))-w.pivot.position.y)*(1-Math.exp(-30*dt));
+                // Сжатие следует за пятном контакта, на отбое колесо плавно опускается.
+                const travel=c.tune?.lift>0?.26:c.tune?.lift<0?.14:.19;
+                const dy=w.hub+Math.max(-travel,Math.min(travel,s.lift))-w.pivot.position.y;
+                w.pivot.position.y+=dy*(1-Math.exp(-(dy>0?76:42)*dt));
                 w.pivot.rotation.order='YXZ';
                 w.pivot.rotation.y=w.front?-c.steer:0;
                 // Буксующее колесо крутится быстрее, чем едет машина: сильно — когда колесо
                 // сорвалось, немного — на рыхлой земле, песке, в грязи (там колесо всегда подкапывает).
-                const driven=carSpec(c).awd||w.front||(c.tune?.drive||0)>=1;
+                const driven=c.tune?.race===2?!w.front:carSpec(c).awd||w.front||(c.tune?.drive||0)>=1;
                 const loose=s.contact?earth.wheelSoftness?.(s.x,s.z)||0:0;
                 const spin=driven&&gas&&s.contact?Math.sign(gas)*Math.min(28,((s.sliding?8+40*c.slip:0)+Math.abs(c.throttle??gas)*loose*16)*Math.max(.2,1-Math.abs(c.v)/12)):0;
                 w.pivot.rotation.x+=sign*(distance/w.radius+spin*dt);

@@ -34,7 +34,7 @@ function carTune(c){
     if(c.wing===true)out.wing=true;
     for(const k of ['bull','rack','snork','winch','flares','sliders','rear'])if(c[k]===true)out[k]=true;   // обвес
     // Шины 1–2, тормоза 1–2, подвеска -1/1, привод 0–2 (garage.js).
-    for(const [k,lo,hi] of [['tyre',1,2],['brake',1,2],['lift',-1,1],['drive',0,2]])if(Number.isInteger(c[k])&&c[k]>=lo&&c[k]<=hi&&(k==='drive'||c[k]))out[k]=c[k];
+    for(const [k,lo,hi] of [['tyre',1,2],['brake',1,2],['lift',-1,1],['spring',-1,1],['drive',0,2]])if(Number.isInteger(c[k])&&c[k]>=lo&&c[k]<=hi&&(k==='drive'||c[k]))out[k]=c[k];
     // Гонки (race-garage.js): слики/дрифт-шины 1–2, облегчение 1–2, номер 1–99, что уже куплено.
     for(const [k,lo,hi] of [['race',1,2],['light',1,2],['num',1,99]])if(Number.isInteger(c[k])&&c[k]>=lo&&c[k]<=hi)out[k]=c[k];
     if(Array.isArray(c.own))out.own=[...new Set(c.own.filter(s=>typeof s==='string'&&/^[a-z]{2,8}:-?[a-z0-9]{1,8}$/.test(s)))].slice(0,40);
@@ -1292,6 +1292,7 @@ function forestEarth(world,{district=false,job=null}={}){
     }
     function pressedGrass(x,z){return grassWear(x,z)>.18;}
     function wildFree(x,z,indent=0){
+        if(typeof racePavedAt==='function'&&racePavedAt(x,z))return false;
         if(!world.frontier.within(x,z)||Math.abs(x)>=4096||Math.abs(z)>=4096)return false;
         if(typeof cityPlan!=='undefined'&&(cityPlan.deck?.(x,z)!=null||cityPlan.paved?.(x,z)||
             cityPlan.near?.(x,z)?.some(q=>q.d<q.road.half+1.1)))return false;
