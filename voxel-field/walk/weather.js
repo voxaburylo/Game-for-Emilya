@@ -64,21 +64,54 @@ const WorldWeather=(()=>{
     // The valley and all streamed tiles use the same shoreline attribute.
     // Work in world coordinates so the frost never slides with the camera.
     function patchIce(shader){
+        shader.uniforms.wxSnow=uniforms.wxSnow;
         const vary='varying vec2 iceXZ; varying float iceDepth;\n';
         shader.vertexShader=vary+'attribute float riverBed;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
             #include <begin_vertex>
             iceXZ=(modelMatrix*vec4(position,1.)).xz;
             iceDepth=riverBed;`);
-        shader.fragmentShader=vary+shader.fragmentShader.replace('#include <color_fragment>',`
+        // Лёд разный, как на настоящей реке: тёмный прозрачный и белый мутный участки,
+        // сеть трещин (ячейки Вороного), пузырьки воздуха, полосы снега, которые намело ветром,
+        // и белая кромка у берега. Всё считается в шейдере, без новых картинок.
+        shader.fragmentShader=vary+`uniform float wxSnow;
+            float iceH(vec2 p){return fract(sin(dot(p,vec2(127.1,311.7)))*43758.5453);}
+            vec2 iceH2(vec2 p){return fract(sin(vec2(dot(p,vec2(127.1,311.7)),dot(p,vec2(269.5,183.3))))*43758.5453);}
+            float iceN(vec2 p){vec2 i=floor(p),f=fract(p);f=f*f*(3.-2.*f);
+                return mix(mix(iceH(i),iceH(i+vec2(1,0)),f.x),mix(iceH(i+vec2(0,1)),iceH(i+vec2(1,1)),f.x),f.y);}
+            float iceF(vec2 p){return .55*iceN(p)+.3*iceN(p*2.03+7.1)+.15*iceN(p*4.1+3.7);}
+            // расстояние до ближайшей трещины между ячейками
+            vec2 iceCell(vec2 p){vec2 i=floor(p),f=fract(p);float d1=8.,d2=8.;
+                for(int y=-1;y<=1;y++)for(int x=-1;x<=1;x++){vec2 o=vec2(x,y);vec2 r=o+iceH2(i+o)-f;float d=dot(r,r);
+                    if(d<d1){d2=d1;d1=d;}else if(d<d2)d2=d;}
+                return vec2(sqrt(d2)-sqrt(d1),iceH(i+floor(f+.5)));}
+            float iceSnow=0.;
+            `+shader.fragmentShader.replace('#include <color_fragment>',`
             #include <color_fragment>
             if(iceDepth<=0.)discard;
             vec2 p=iceXZ;
-            float veins=sin(p.x*2.5+p.y*1.4+sin(p.y*3.)*.28+sin(p.x*17.)*.05);
-            float haze=.5+.23*sin(p.x*1.6+p.y*.8)+.17*cos(p.y*3.1-p.x*.6)+.1*veins;
-            float iceRim=1.-smoothstep(.03,.64,iceDepth+.19*(haze-.5));
-            float frost=(1.-smoothstep(.0,.044,abs(veins)))*.23*(1.-smoothstep(4.,15.,length(vViewPosition)));
-            vec3 blue=mix(vec3(.19,.42,.56),vec3(.52,.74,.83),.22+.45*haze);
-            diffuseColor.rgb=mix(blue,vec3(.86,.92,.98),clamp(iceRim*.87+frost+.12*haze,0.,1.));`);
+            float iceNear=1.-smoothstep(6.,26.,length(vViewPosition));
+            float iceBig=iceF(p*.09);
+            float iceCloud=iceF(p*.45+iceBig*1.7);
+            // тёмный чистый лёд (видно глубину) или белый мутный
+            float iceClear=smoothstep(.4,.6,iceBig)*smoothstep(.02,.25,iceDepth);
+            vec3 iceCol=mix(vec3(.42,.58,.67),vec3(.68,.8,.87),iceCloud);
+            iceCol=mix(iceCol,mix(vec3(.08,.2,.27),vec3(.16,.32,.4),iceCloud),iceClear);
+            // крупные и мелкие трещины, внутри льда светлые, тонкие
+            vec2 iceC1=iceCell(p*.35+vec2(iceBig*.6,0.)),iceC2=iceCell(p*1.3+11.);
+            float iceCrack=(1.-smoothstep(0.,.035,iceC1.x))*.85+(1.-smoothstep(0.,.05,iceC2.x))*.45*iceNear;
+            iceCol=mix(iceCol,mix(vec3(.9,.95,1.),vec3(.55,.7,.78),iceClear*.5),clamp(iceCrack,0.,1.)*(.55+.45*iceClear));
+            // пузырьки: белые точки в тёмном льду
+            vec2 iceBp=p*7.,iceBi=floor(iceBp);vec2 iceBo=iceH2(iceBi);float iceBub=step(.86,iceH(iceBi+3.1))*(1.-smoothstep(.04,.11,length(fract(iceBp)-iceBo*.6-.2)));
+            iceCol=mix(iceCol,vec3(.93,.97,1.),iceBub*iceClear*iceNear*.8);
+            // снег: полосы, которые намело ветром, и белая кромка у берега
+            float iceDrift=iceF(vec2(p.x*.32+p.y*.12,p.y*.6-p.x*.2));
+            iceSnow=smoothstep(.6-.1*wxSnow,.7-.1*wxSnow,iceDrift+.08*iceCloud);
+            float iceRim=1.-smoothstep(.02,.28,iceDepth+.14*(iceCloud-.5));
+            iceSnow=clamp(max(iceSnow,iceRim),0.,1.);
+            vec3 iceSnowCol=mix(vec3(.8,.86,.95),vec3(.96,.97,1.),iceF(p*1.7));
+            diffuseColor.rgb=mix(iceCol,iceSnowCol,iceSnow);`).replace('#include <specularmap_fragment>',`
+            #include <specularmap_fragment>
+            specularStrength*=(1.-.9*iceSnow)*(.6+.6*iceClear);`);
     }
 
     const forced=query.get('weather');
@@ -333,7 +366,13 @@ const WorldWeather=(()=>{
                 const px=Math.min(snowPix.w-1,Math.floor(fx*snowPix.w)),py=Math.min(snowPix.h-1,Math.floor((1-fz)*snowPix.h));
                 d=snowPix.d[(py*snowPix.w+px)*4+1]/255;
             }
-            return uniforms.wxSnow.value*(.035+.048*d);
+            // Как в шейдере: на крутом склоне снег тоньше (smoothstep(.35,.8,normal.y)).
+            let up=1;
+            if(typeof height==='function'){
+                const gx=(height(x+.5,z)-height(x-.5,z)),gz=(height(x,z+.5)-height(x,z-.5));
+                up=smooth(.35,.8,1/Math.hypot(gx,gz,1));
+            }
+            return uniforms.wxSnow.value*(.035+.048*d)*up;
         }
         const PRINTS=mobile?90:160;
         const printGeo=new THREE.PlaneGeometry(.13,.29).rotateX(-Math.PI/2);

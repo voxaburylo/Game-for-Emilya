@@ -224,7 +224,7 @@ function createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,call
         // drop groups that the player left far behind
         for(const g of groups.slice()){
             if(g.sky)continue;
-            if(g.birds.every(b=>Math.hypot(b.x-p.x,b.z-p.z)>REACH+12)||!g.birds.length)removeGroup(g);
+            if(g.birds.every(b=>Math.hypot(b.x-p.x,b.z-p.z)>REACH+12)||!g.birds.length||globalThis.WorldWeather?.winter&&(g.kind==='drake'||g.kind==='duck'))removeGroup(g);
         }
         const count=kind=>groups.filter(g=>g.kind===kind&&!g.sky).length;
         const sq=cityCenter(),inTown=sq&&Math.hypot((sq.x0+sq.x1)/2-p.x,(sq.z0+sq.z1)/2-p.z)<REACH+20;
@@ -251,7 +251,8 @@ function createBirds(THREE,scene,{ground,riverLevel,earth,mobile,treeMeshes,call
             if(s){s.perch=nearestPerch(s.x,s.z,null,'tree');s.spread=4;spawn('crow',Math.round(rand(2,3)),s,p,!first);}
         }
         // ducks: a pair or two on the river
-        if(count('drake')+count('duck')<(mobile?1:2)){
+        // Зимой река подо льдом, утки улетают на юг и не плавают по льду.
+        if(!globalThis.WorldWeather?.winter&&count('drake')+count('duck')<(mobile?1:2)){
             const s=spotNear(p,8,REACH-6,(x,z)=>water(x,z)&&water(x+1.5,z)&&water(x-1.5,z)&&water(x,z+1.5)&&water(x,z-1.5),24);
             if(s){
                 s.water=true;const g=spawn('drake',1,s,p,!first);
