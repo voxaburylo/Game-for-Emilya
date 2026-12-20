@@ -57,6 +57,9 @@ function createButterflies(THREE,scene,{ground,riverLevel,earth,mobile,models}){
     function update(dt,t,p){
         if(dt<=0||!models?.ready('butterfly'))return;
         dt=Math.min(dt,.1);
+        // Ночью, в дождь, в снег и пока лежит снег бабочек нет (weather.js).
+        const W=globalThis.walkWeather;
+        if(W&&(W.night||W.raining||W.snowing||W.state.snow>.15)){list.length=0;started=false;models.sweep('butterfly',dt);return;}
         flowerClock-=dt;if(flowerClock<=0){flowerClock=4;findFlowers(p);}
         if(!started){started=true;for(let i=0;i<COUNT;i++)spawn(p,true);}
         for(let i=list.length-1;i>=0;i--){

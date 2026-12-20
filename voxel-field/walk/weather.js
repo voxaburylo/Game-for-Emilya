@@ -91,15 +91,52 @@ const WorldWeather=(()=>{
 
     // Шейдерные вставки: земля и трава белеют от снега, темнеют от дождя.
     const uniforms={wxSnow:{value:0},wxWet:{value:0},wxDay:{value:1}};
+    // Объёмный снег (20.12): рельеф и узор из фото-текстуры снега Poly Haven «Snow 02»
+    // (Rob Tuytel, CC0, плитка 2×2 м). Она лежит в зелёном и синем каналах той же
+    // картинки soil-detail-snow.webp, что и зерно земли (красный канал), — у земли
+    // на ПК заняты все 16 слотов текстур, нового слота нет. Снег приподнимает землю
+    // на несколько сантиметров, во впадинах голубоватый, крупные намёты ловят свет
+    // луны и солнца, в свете вспыхивают искры. Рельеф — только в WebGL 2 (dFdx).
     function patchGround(shader){
         Object.assign(shader.uniforms,uniforms);
-        shader.fragmentShader='uniform float wxSnow,wxWet,wxDay;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`{
+        const tex=!!shader.uniforms.soilDetail;
+        shader.vertexShader='uniform float wxSnow;varying vec2 wxXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+            wxXZ=(modelMatrix*vec4(transformed,1.)).xz;
+            transformed.y+=wxSnow*.07*smoothstep(.35,.8,objectNormal.y);`);
+        shader.fragmentShader='uniform float wxSnow,wxWet,wxDay;varying vec2 wxXZ;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
+        float wxSpark=0.;
+        {
             float wxUp=clamp(dot(normal,viewMatrix[1].xyz),0.,1.);
             diffuseColor.rgb*=1.-.34*wxWet*wxUp;
-            float wxCover=clamp(wxSnow*1.25*smoothstep(.5,.85,wxUp),0.,1.);
-            diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.80,.83,.88),wxCover);
+            float wxFlat=smoothstep(.3,.75,wxUp);
+            ${tex?`
+            vec3 wxFine=texture2D(soilDetail,wxXZ*.5).rgb;
+            float wxDrift=texture2D(soilDetail,wxXZ*.043+.31).g;`:`
+            vec3 wxFine=vec3(.5);float wxDrift=.5;`}
+            // Тонкий снег сначала ложится во впадины, на буграх видна земля.
+            float wxCover=clamp((wxSnow*1.35*wxFlat+(wxDrift-.5)*.5*(1.-wxSnow)-.05)*3.,0.,1.)*step(.01,wxSnow);
+            if(wxCover>0.){
+                vec3 snowCol=vec3(.86,.89,.94)*mix(.9,1.04,wxFine.b);
+                snowCol*=mix(vec3(.80,.87,1.),vec3(1.),smoothstep(.15,.7,wxFine.g));   // голубые тени во впадинах
+                diffuseColor.rgb=mix(diffuseColor.rgb,snowCol,wxCover);
+                #if __VERSION__ >= 300
+                // Рельеф снега: высота в метрах, нормаль по экранным производным.
+                float wxH=(wxFine.g*.05+wxDrift*.22)*wxCover;
+                vec3 wxSx=dFdx(-vViewPosition),wxSy=dFdy(-vViewPosition);
+                vec3 wxR1=cross(wxSy,normal),wxR2=cross(normal,wxSx);
+                float wxDet=dot(wxSx,wxR1);
+                vec3 wxGrad=sign(wxDet)*(dFdx(wxH)*wxR1+dFdy(wxH)*wxR2);
+                normal=normalize(abs(wxDet)*normal-wxGrad);
+                #endif
+                // Искры: редкие крупинки, которые вспыхивают при повороте камеры.
+                vec3 wxEye=normalize(vViewPosition);
+                vec2 wxCell=floor(wxXZ*55.);
+                float wxSeed=fract(sin(dot(wxCell+floor(wxEye.xz*9.),vec2(12.9898,78.233)))*43758.5453);
+                wxSpark=step(.996,wxSeed)*wxCover*(1.-smoothstep(6.,22.,length(vViewPosition)))*(.15+.85*wxDay);
+            }
         }
-        #include <emissivemap_fragment>`);
+        #include <emissivemap_fragment>
+        totalEmissiveRadiance+=vec3(.85,.9,1.)*wxSpark*.9;`);
     }
     function patchGrass(shader){
         Object.assign(shader.uniforms,uniforms);
