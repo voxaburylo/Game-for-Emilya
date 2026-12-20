@@ -12,13 +12,19 @@ function propertySites(family){
     return sites;
 }
 
+function apartmentItem(spec,plan){
+    if(!spec?.model&&!spec?.addressId)return null;
+    return plan.layout.items.find(o=>!o.use&&(spec.model?o.t==='model'&&o.m===spec.model:
+        o.t==='building'&&o.s==='house'&&o.id===spec.addressId))||null;
+}
+
 function propertyEntrance(spec,city,plan){
     if(spec.door){
         const d=city.doors.find(d=>d.b.s===spec.door);
         return d&&{x:d.x+d.ox*2.1,z:d.z+d.oz*2.1,yaw:Math.atan2(-d.ox,-d.oz)};
     }
-    if(spec.model){
-        const o=plan.layout.items.find(o=>o.t==='model'&&o.m===spec.model);
+    if(spec.model||spec.addressId){
+        const o=apartmentItem(spec,plan);
         if(!o)return null;
         const depth=plan.dims(o).d/2+2;
         return {x:o.x+Math.sin(o.r)*depth,z:o.z+Math.cos(o.r)*depth,yaw:o.r+Math.PI};
@@ -208,5 +214,15 @@ function createPropertySites(THREE,scene,{earth,ground,collision,city,plan,posit
     rebuild();companySign();
     // Ник приходит после входа в аккаунт — вывеску обновляем потом сами.
     globalThis.setTimeout?.(companySign,4000);globalThis.setTimeout?.(companySign,15000);
-    return {sites,entrance,near,canExpand,rebuild:rebuildAll};
+    function vetNear(){
+        const p=position();
+        return plan.buildings.some(({item:o})=>{
+            if(o.m!=='flowers'||o.use)return false;
+            const [u,v]=plan.rot(p.x-o.x,p.z-o.z,-o.r),out=v-plan.dims(o).d/2;
+            return Math.abs(u)<2.7&&out>=-.2&&out<3.7;
+        });
+    }
+    return {sites,entrance,near,canExpand,rebuild:rebuildAll,vetNear,homes:city.homes,
+        apartment:id=>apartmentItem(PropertyBook.catalog[id],plan)};
+
 }

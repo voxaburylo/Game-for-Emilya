@@ -1856,7 +1856,7 @@ ${bedLight('terrainPoint.y')}
     // Новая вещь появляется возле жителя, а не в точке (0,0) на дне реки (20.12.2026).
     furniture.setFocus(()=>({x:resident.position.x,z:resident.position.z}));
     // Меню действий у мебели: сесть, поспать, смотреть ТВ… (object-acts.js)
-    const acts=createObjectActs(THREE,{scene,garden,inTransit:()=>tractor.driving||tractor.approaching||ride.riding||ride.boarding.state,blocked:()=>garden.building||city.busy||social.open||fishing.cast||body.falling||body.climbing,furniture,collision,earth,person,resident,camera,occupant:item=>social.occupant(item),hero:()=>ResidentChoice.selected,
+    const acts=createObjectActs(THREE,{scene,garden,apartmentItems:()=>city?.homes.active?.items,inTransit:()=>tractor.driving||tractor.approaching||ride.riding||ride.boarding.state,blocked:()=>garden.building||city.busy||social.open||fishing.cast||body.falling||body.climbing,furniture,collision,earth,person,resident,camera,occupant:item=>social.occupant(item),hero:()=>ResidentChoice.selected,
         walkTo:p=>{fishing.interrupt();garden.cancel();berries.cancel();target=p?new THREE.Vector3(p.x,ground(p.x,p.z),p.z):null;if(!p)motionState.stop();return target;},
         currentTarget:()=>target,message:t=>{hint.textContent=t;hint.hidden=!t;},react:person.react});
     globalThis.objectActs=acts;   // полив из меню грядки (life-hud.js)
@@ -2144,7 +2144,7 @@ ${bedLight('terrainPoint.y')}
     const homePicker=createHomePicker(THREE,scene,{homestead,world,ground,friendIds:()=>net.friendIds,
         message:t=>{hint.textContent=t;hint.hidden=!t;},
         go:(x,z)=>{garden.resumeWalk();reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
-    city=createCity(THREE,scene,{ground,mobile,plants:templates,light,earth,sky,camera,
+    city=createCity(THREE,scene,{ground,mobile,plants:templates,light,earth,sky,camera,furniture:globalThis.furnitureShop,
         hero:()=>ResidentChoice.selected,walkTo:p=>{
             fishing.interrupt();garden.cancel();berries.cancel();
             target=new THREE.Vector3(p.x,floor(p.x,p.z),p.z);
@@ -2256,8 +2256,8 @@ ${bedLight('terrainPoint.y')}
                 return 'Заверши текущее действие и выйди из транспорта.';
             if(!collision.free(x,z)||ground(x,z)<riverLevel+.15)return 'У входа сейчас нет свободного места.';
             stopInput();garden.resumeWalk();reset();body.reset();
-            resident.position.set(x,ground(x,z),z);resident.rotation.y=heading+Math.PI;
-            wilderness.update(x,z);yaw=heading;pitch=.34;followCamera.pause();
+            resident.position.set(x,city.floorAt(x,z)??ground(x,z),z);resident.rotation.y=heading+Math.PI;
+            wilderness.update(x,z);yaw=heading;pitch=city.homes.active?.68:.34;followCamera.pause();
         }});
     createEconomy(earth,{openProperty:()=>propertyMenu.open(null,true),message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Звери не заходят в дома (даже в двери: держатся в стороне от фундамента) и
@@ -2471,7 +2471,11 @@ ${bedLight('terrainPoint.y')}
             if(!arranging&&!garden.building&&!garden.enabled&&!fishing.cast&&!ride.riding&&!freeCam&&!city.busy){
                 // Query surfaces first. A hidden chair must neither open a card nor start editing.
                 const limit=hit?.distance??Infinity;
-                const home=furniture.hitTest(ray,limit+.05);
+                const apartment=city.homes.hit(ray,limit+.05);
+                if(apartment&&!apartment.item.present()){
+                    propertyMenu.open(city.homes.active.key);return;
+                }
+                const home=apartment||furniture.hitTest(ray,limit+.05);
                 const venue=city.pickVenue(ray,home?.distance??limit);
                 const surface=venue||home;
                 const wall=cottage.pickWallRecord(ray,surface?.distance??limit);
@@ -3106,6 +3110,7 @@ ${bedLight('terrainPoint.y')}
         const tilt=pitch+viewBlend*(.30-pitch)+rearView*.12+(closeView?closeView.pitch*closeView.k:0);
         // At the threshold leave room for both tables on a portrait screen.
         let walkDistance=freeCam?9*buildZoom:11.5*zoomScale*(tractor.driving?1.2+.2*Math.min(1,Math.abs(tractor.speed)/6):1);
+        if(city.homes.active&&!freeCam)walkDistance=clamp(5.5/camera.aspect,5.9,8.8)*zoomScale;
         if(cafe)walkDistance*=clamp(.59/camera.aspect,1,1.35);
         if(closeView){
             const close=visitView?clamp(1.68/camera.aspect,2.85,4.4):3.6;

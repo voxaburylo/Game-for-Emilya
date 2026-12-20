@@ -4,6 +4,33 @@
 // через реку и становится главной улицей города: площадь с фонтаном, доска объявлений,
 // магазин, кафе, офис и больница. Стены из тех же фото-текстур Poly Haven, что и стройка.
 // cityPlan — только числа: его читают земля (frontier.js), деревья и карта районов.
+// Functional addresses are derived from the current layout. Nothing is written
+// to a saved plot, and a custom business always overrides a model's default.
+function cityAddress(o){
+    const roles={
+        shop:['trade','🛒'],bakery:['trade','🥖'],cafe:['trade','☕'],post:['business','📦'],
+        office:['business','🏢'],hospital:['help','🚑','лікарня швидка больница скорая 103'],
+        police:['help','👮','поліція полиция 102'],fire:['help','🚒','пожежна пожежники пожарная пожарка 101'],
+        house:['homes','🏡'],school:['culture','🏫']
+    };
+    const models={
+        stone:['homes','🔑','Квартира на Кам’яній'],red:['homes','🔑','Квартира біля ратуші'],
+        tenement:['homes','🔑','Квартира на бульварі'],flowers:['help','🐾','Ветклініка «Лапка»'],
+        townhall:['help','🏛️','Ратуша'],hotel:['business','🏨','Готель'],graffiti:['business','🎨','Майстерня художників'],
+        'corner-shop':['trade','🛍️','Крамниця на розі'],twin:['trade','☕','Кав’ярня'],narrow:['trade','🛒','Бакалія'],
+        'asia-row':['trade','🛍️','Торгові ряди'],brick:['business','🧵','Ательє'],tiled:['business','🪚','Майстерня'],
+        gazebo:['culture','🌿','Альтанка'],pavilion:['culture','🎼','Музичний павільйон'],rotunda:['culture','🏛️','Ротонда'],
+        monument:['culture','🗿','Пам’ятник засновникам Києва'],museum:['culture','🏛️','Музей']
+    };
+    const use=o.use||o.s,vet=!use&&o.m==='flowers';
+    const [kind,icon,alias]=roles[use]||models[o.m]||roles.house;
+    const east=use==='house'&&/^sin-flat[0-3]$/.test(o.id);
+    const title=east?'Квартира на Виконкомівській, '+(Number(o.id.slice(-1))+1):use?o.name:alias;
+    const home=east||icon==='🔑';
+    const keywords=vet?'ветклиника ветеринар тварини животные':home?'квартиры квартира житло жилье':use?alias:'';
+    return {kind,icon:east?'🔑':icon,title,keywords,vet,home};
+}
+
 const cityPlan=(()=>{
     const level=9.3,deckY=9.0;
     const pad={x0:38,x1:92,z0:-15,z1:25,blend:14};
@@ -967,7 +994,7 @@ const cityPlan=(()=>{
         try{saved=typeof localStorage!=='undefined'&&JSON.parse(localStorage.getItem('riverside.city.v1')||'null');}catch{}
         setLayout(saved?.layout||defaultLayout());
     }
-    return {level,deckY,pad,street,key,samples,roads,dirt,bridges,ends,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,town,dirtAt,collide,nearest,near,inBound,
+    return {address:cityAddress,level,deckY,pad,street,key,samples,roads,dirt,bridges,ends,bridge,B0,B1,bdir,viaduct,viaductGround,buildings,square,fountain,board,center,shape,levelHomeRoads,deck,clear,paved,town,dirtAt,collide,nearest,near,inBound,
         styles,walls,signKinds,roadKinds,areaKinds,plantKinds,plantLook,models,dims,uid,rot,smoothLine,streetAt,parking,defaultLayout,sanitize,setLayout,lift,liveAt,rectGap,lineGap,live,
         get layout(){return layout;},get revision(){return revision;}};
 })();
@@ -1037,7 +1064,7 @@ function roadTerrainUpdater(earth,roadSections,ground){
     };
 }
 
-function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sky,camera,walkTo,hero}){
+function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sky,camera,walkTo,hero,furniture}){
     const P=cityPlan,root=new THREE.Group();root.name='city';scene.add(root);
     // Roads and squares of the layout can be anywhere, so they never hide with the town.
     const lanes=new THREE.Group();lanes.name='city-lanes';scene.add(lanes);
@@ -1629,8 +1656,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                 for(let k=-2;k<=2;k++)extra.box(0x394344,x+.115,y+k*.058,fz+.41,.33,.014,.012);
             }
         }
-        if(!cottage)roofKit(extra,w,d,b.h+.4,o.id||o.s,o.id?.startsWith('sin-flat'),b.tower?{x:w/2-1.7,z:-d/2+1.7,r:2.3}:null);
-        extra.finish(g);
+        const shaped=b.tower||o.s==='school'||o.id?.startsWith('sin-flat');
+        if(shaped)details.skyline(o,extra);
+        else if(!cottage)roofKit(extra,w,d,b.h+.4,o.id||o.s,false,null);
         if(b.tower){
             // The tall drying tower for the hoses, at the back corner.
             const tw=2.8,th=b.h+4.2,tx=w/2-tw/2-.3,tz=-d/2+tw/2+.3;
@@ -1638,6 +1666,9 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             tm.box(tw+.4,.35,tw+.4,tx,th+.05,tz);rm.box(tw-.1,.2,tw-.1,tx,th+.3,tz);
             glassBox(.7,1.1,tx,th-1.2,tz+tw/2+.02);frame(.7,1.1,tx,th-1.2,tz+tw/2+.05);
         }
+        const ornament=extra.finish(g);
+        // Do not draw all the small facade details again into the mobile shadow map.
+        if(ornament&&shaped&&!mobile)ornament.castShadow=true;
         if(b.beacon){
             // A blue lamp over the door, as police stations have.
             const lamp=new THREE.Mesh(new THREE.BoxGeometry(.5,.32,.22),new THREE.MeshBasicMaterial({color:b.beacon}));
@@ -1830,6 +1861,28 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
                     b.can(0xc48959,x,y+.43,z,.33,.09,.33);
                     b.bud(0x486738,x,y+.69,z,.39,.44,.39);
                     b.bud(0x658a41,x,y+1.05,z,.27,.36,.27);
+                }
+                const address=cityAddress(o);
+                if(address.vet||address.home){
+                    // Round, enamelled projecting signs above the entrance.
+                    const z=M.d/2+.38,y=3.18,shade=address.vet?0x176556:0x235079;
+                    b.box(0x3c3430,0,y+.53,z-.28,.08,.09,1.35);
+                    b.can(0xcf9d46,0,y,z,.615,.18,.615,0,Math.PI/2);
+                    b.can(shade,0,y,z+.055,.55,.12,.55,0,Math.PI/2);
+                    if(address.vet){
+                        b.bud(0xffffec,0,y-.12,z+.13,.31,.235,.065);
+                        for(const k of [-2,-1,1,2])b.bud(0xffffec,k*.165,y+(Math.abs(k)===1?.22:.075),z+.13,.102,.136,.047);
+                        for(const k of [-1,1]){
+                            b.box(shade,k*1.32,2.81,z,.7,.7,.15);
+                            b.box(0xffffed,k*1.32,2.81,z+.09,.53,.165,.04);
+                            b.box(0xffffed,k*1.32,2.81,z+.09,.165,.53,.04);
+                        }
+                    }else{
+                        b.can(0xffd474,-.19,y+.075,z+.13,.195,.07,.195,0,Math.PI/2);
+                        b.can(shade,-.19,y+.075,z+.17,.098,.045,.098,0,Math.PI/2);
+                        b.box(0xffd474,.16,y+.07,z+.14,.46,.105,.05);
+                        for(const x of [.18,.33])b.box(0xffd474,x,y-.035,z+.14,.082,.2,.045);
+                    }
                 }
                 b.finish(house);
             }
@@ -2109,10 +2162,12 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     // an adjacent building. Work in building coordinates, including rotated plots.
     const sight=new THREE.Ray(),hit=new THREE.Vector3();
     const wallMask=cityWallMask(THREE);
+    const homes=createCityHomes(THREE,{P,root,ground,details,tex,furniture,camera,earth});
     function updateView(p,sun){
         if(!root.visible)return;
         frustum.setFromProjectionMatrix(viewProjection.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse));
         for(const group of filters.values())for(const select of group)select(showAll?null:frustum);
+        homes.view(p);
         for(const facade of facades){
             const {o,obj,box,room}=facade;
             // Fetch decorative GLBs on approach. Copies reuse the same model
@@ -2120,6 +2175,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             if(facade.entry.load&&(showAll||Math.hypot(camera.position.x-o.x,camera.position.z-o.z)<(scene.fog?.far??100)+35)){
                 facade.entry.load();facade.entry.load=null;
             }
+            if(homes.active?.o.id===o.id){obj.visible=false;continue;}
             room?.view(frustum);
             obj.visible=true;
             if(showAll||visit||room&&room===venues.active)continue;
@@ -2162,7 +2218,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         });
     }
     const venues=createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,awningTexture,
-        ground,camera,walkTo,earth,hero,mobile,roofKit,windowPane,seeded,weathered});
+        ground,camera,walkTo,earth,hero,mobile,windowPane,seeded,weathered});
     function apply(layout){
         current=layout;
         const items=layout.items,seen=new Set();
@@ -2472,6 +2528,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
 
     let time=0,showAll=false;
     function update(dt,p,body){
+        homes.update(p);
         if(visit)runScene(dt,p,body);
         school?.update(dt,p);
         for(const d of doors)if(!d.room)d.hinge.rotation.y=d.open*1.65;
@@ -2480,13 +2537,13 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         const far=!showAll&&Math.hypot(p.x-40,p.z-8)>240;root.visible=!far;
         if(far||showAll){act.hidden=true;doorNear=null;if(far)return;}
         details.clock.value=time;
-        if(showAll||venues.active){act.hidden=true;doorNear=null;return;}
+        if(showAll||venues.active||homes.active){act.hidden=true;doorNear=null;return;}
         // The board button shows in front of any notice board.
         const near=boards.some(o=>{const fx=o.x+Math.sin(o.r)*1.2,fz=o.z+Math.cos(o.r)*1.2;return Math.hypot(p.x-fx,p.z-fz)<3.6;});
         doorNear=null;
         if(!near&&!visit)for(const d of doors){
             const out=(p.x-d.x)*d.ox+(p.z-d.z)*d.oz,side=Math.abs(-(p.x-d.x)*d.oz+(p.z-d.z)*d.ox);
-            if(out>-.2&&out<3.2&&side<2.2){doorNear=d;break;}
+            if(out>-.2&&out<3.2&&side<2.2&&!/^sin-flat[0-3]$/.test(d.id)){doorNear=d;break;}
         }
         const label=doorNear?'🚪 Войти: '+doorNear.b.name:'📋 Доска объявлений';
         if(act.textContent!==label)act.textContent=label;
@@ -2504,11 +2561,18 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         }
         return null;
     }
-    return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},pickVenue:venues.pick,floorAt:venues.floorAt,get venue(){return venues.active?.item;},root,lanes,update,roadSplash,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,preview,disposePreview:dispose,
+    return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},pickVenue:venues.pick,homes,
+        floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z),
+        get venue(){return homes.active?{s:'apartment'}:venues.active?.item;},root,lanes,update,roadSplash,collide:P.collide,board:dlg,doors,setLayout,pickRay,surface,school,preview,disposePreview:dispose,
         // While going in or out of a house, its own walls let the resident through the door.
         get cars(){return obstacles.filter(o=>o.mesh&&o.model);},
         addCar(slot){extraCars.push(slot);obstacles.push(slot);},
-        get obstacles(){const list=visit&&visit.step!=='approach'?obstacles.filter(o=>o.id!==visit.d.id):obstacles;return school?list.concat(school.obstacles):list;},
+        get obstacles(){
+            const room=homes.active;
+            const list=room?obstacles.filter(o=>o.id!==room.o.id).concat(room.plan.obstacles):
+                visit&&visit.step!=='approach'?obstacles.filter(o=>o.id!==visit.d.id):obstacles;
+            return school?list.concat(school.obstacles):list;
+        },
         set showAll(v){showAll=!!v;},get showAll(){return showAll;},
         get busy(){return !!visit;},get goal(){return goal;}};
 }

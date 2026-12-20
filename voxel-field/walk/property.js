@@ -8,6 +8,10 @@ const PropertyBook=(()=>{
     const catalog={
         flat:{name:'Квартира в городе',art:'chair',place:'Старый город',price:480,rent:9,model:'stone',
             detail:'Квартира в каменном доме. Здесь можно отдохнуть или поселить жильцов.'},
+        flatHall:{name:'Квартира біля ратуші',art:'house',place:'Старе місто',price:720,rent:14,model:'red',
+            detail:'Простора оселя з вікнами на ратушу, спальнею та обідньою зоною.'},
+        flatSouth:{name:'Квартира на бульварі',art:'chair',place:'Південний квартал',price:950,rent:18,model:'tenement',
+            detail:'Велика сімейна квартира з широкою вітальнею та кухнею.'},
         cottage:{name:'Загородный дом',art:'house',place:'Ольховая слобода',price:720,rent:14,
             x:111,z:95,color:'#b76a46',detail:'Домик с верандой за городом. Отдыхай здесь или сдавай его семье.'},
         garage:{name:'Гараж',art:'garage',place:'Берег притока',price:160,rent:4,
@@ -49,6 +53,13 @@ const PropertyBook=(()=>{
         cottage:[['garden','Фруктовый сад',4],['house','Тёплая веранда',7]],
         garage:[['tools','Полки для инструментов',2],['gear','Подъёмные ворота',3]]
     };
+    for(let i=0;i<4;i++){
+        const key='studio'+i;
+        catalog[key]={name:'Студія №'+(i+1),art:'chair',place:'Виконкомівська, '+(i+1),price:330+i*30,
+            rent:7+i,addressId:'sin-flat'+i,detail:'Мебльована студія з кухнею, ліжком та ванною кімнатою.'};
+        repairs[key]=repairs.flat;
+    }
+    repairs.flatHall=repairs.flatSouth=repairs.flat;
     // Баланс (prices.js): бизнес приносит деньги и без игрока и окупается
     // примерно за час-полтора. Выручку и аренду умножаем здесь, в одном месте.
     const boost=globalThis.GameBalance?.business||{rate:1,rent:1,shifts:12};

@@ -24,6 +24,9 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
     entry.id='property-menu';entry.dataset.art='market';
     menu.querySelector('.life-card').append(entry);
     const local=button('visit','',()=>{if(near)open(near);});
+    const exitFlat=button('exit-flat','',()=>leaveFlat(),'↩ Вийти');
+    exitFlat.id='flat-exit';exitFlat.hidden=true;
+    document.getElementById('hud-activity').append(exitFlat);
     local.hidden=true;local.id='property-near';
     (document.getElementById('top-chips')||document.getElementById('hud-activity')).append(local);
     const dlg=el('dialog');dlg.id='property-dialog';dlg.setAttribute('aria-labelledby','property-title');
@@ -40,9 +43,9 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         if(dlg.open||pending)return;
         fromWallet=viaWallet;fromReport=fromContract=false;
         origin=viaWallet?document.getElementById('wallet'):key?local:menu.querySelector('summary');
-        tab=list||(key&&catalog[key].team?'business':'homes');
+        tab=list||(key&&catalog[key]?.team?'business':'homes');
         id=key||null;
-        dlg.showModal();go(key?'asset':'list');
+        dlg.showModal();go(key==='vet'?'vet':key?'asset':'list');
         timer=setInterval(refresh,1000);
     }
     function dismiss(){
@@ -56,7 +59,7 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
     dlg.addEventListener('cancel',e=>{e.preventDefault();goBack();});
     function goBack(){
         if(pending)return;
-        if(page==='list')dlg.close();
+        if(page==='list'||page==='vet')dlg.close();
         else if(page==='asset'&&fromReport)go('accounts');
         else if(page==='asset'||page==='land')go('list');
         else if(fromContract&&['staff','order','improve'].includes(page))go('contracts');
@@ -84,6 +87,9 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         if(action==='help'&&!sites.near(id)){notify('Вернись ко входу, чтобы отдать заказ.');return;}
         if(action==='expand'&&!sites.canExpand(id)){
             notify('Освободи место у боковых стен. Проверь, где стоит транспорт.');return;
+        }
+        if((action==='rent'&&value||action==='renovate')&&sites.homes?.active?.key===id){
+            notify('Спочатку вийди з квартири.');return;
         }
         const result=book.act(id,action,value);
         if(!result.ok){notify(result.why);return;}
@@ -113,6 +119,7 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         for(const key of keys){
             const s=catalog[key],p=book.read(key),net=p?p.sales-p.pay:0;
             if(tab==='mine'?!p:tab==='business'?!s.team:s.team)continue;
+            if((s.model||s.addressId)&&!p&&!sites.apartment(key))continue;
             const tile=button(key,'prop-tile',()=>{id=key;go('asset');},
                 art(s.art),el('strong','',s.name),el('span',p?'prop-mine':'prop-price',p?(net?'В кассе '+coin(net):'Куплено'):coin(s.price)));
             grid.append(tile);
@@ -252,13 +259,26 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
     }
     function drawAsset(s,p){
         title.textContent=s.name;
-        const here=sites.near(id),target=sites.entrance(id);
-        const location=el('div','prop-cover',art(s.art),el('div','',el('strong','',s.place),el('small','',here?'Ты на месте':s.model?'Каменный дом':s.door==='office'?'Офис у площади':s.team?'Предприятие':'Недвижимость')));
+        const visiting=sites.homes?.active?.key===id;
+        const here=visiting||sites.near(id),target=sites.entrance(id);
+        const location=el('div','prop-cover',art(s.art),el('div','',el('strong','',s.place),el('small','',here?'Ты на месте':s.addressId?'Студія':s.model?'Каменный дом':s.door==='office'?'Офис у площади':s.team?'Предприятие':'Недвижимость')));
         if(target&&!here)location.append(button('go','prop-go',()=>{
             const why=travel(target);
             if(why)notify(why);else dismiss();
         },art('map_pin'),'Поехать'));
         body.append(location);
+        if(s.model||s.addressId){
+            if(!target){
+                body.append(hint('Будинок зараз відсутній на карті.'));
+                if(!p)return;
+            }else if(p?.letOut)body.append(hint('У квартирі живуть орендарі. Поверни її сім’ї, щоб увійти.'));
+            else if(visiting){
+                body.append(row('leave-flat','map_pin','Вийти на вулицю',s.place,null,leaveFlat));
+            }else if(here){
+                body.append(row('enter-flat','house',p?'Увійти у квартиру':'Оглянути квартиру',
+                    p?'Торкнися меблів, щоб ними скористатися':'Можна подивитися до покупки',null,enterFlat));
+            }
+        }
         if(!p){
             body.append(hint(s.detail),el('div','prop-facts',art('coins'),el('div','',
                 s.rent?'Аренда · +'+coin(s.rent):'С работником от +'+coin(s.rate-wages[0]),
@@ -481,9 +501,10 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         return keys.map(key=>book.read(key)?.current?.due).join('/');
     }
     function draw(){
-        back.hidden=page==='list';balance.textContent=coin(money());
+        back.hidden=page==='list'||page==='vet';balance.textContent=coin(money());
         body.replaceChildren();
         const spec=catalog[id],p=book.read(id);
+        if(page==='vet')drawVet();
         if(page==='list')drawList();
         if(page==='land')drawLand();
         if(page==='asset')drawAsset(spec,p);
@@ -546,14 +567,50 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
             if(line.textContent!==word)line.textContent=word;
         }
     }
+    function enterFlat(){
+        if(blocked()||!sites.near(id)||book.read(id)?.letOut)return notify('Підійди до вільної квартири пішки.');
+        const spawn=sites.homes.open(id,sites.apartment(id),book.read(id)?.repairs||0);
+        if(!spawn)return notify('Немає місця для входу.');
+        const why=travel(spawn);
+        if(why){sites.homes.close();notify(why);return;}
+        dismiss();
+    }
+    function leaveFlat(){
+        const room=sites.homes?.active;
+        if(!room||blocked())return;
+        const q=sites.entrance(room.key);
+        if(!q)return;
+        const why=travel(q);
+        if(why){if(dlg.open)notify(why);return;}
+        sites.homes.close();exitFlat.hidden=true;
+        if(dlg.open)dismiss();
+    }
+    function drawVet(){
+        title.textContent='🐾 Ветклініка «Лапка»';
+        const pets=globalThis.Pets?.list()||[];
+        body.append(hint(pets.length?'Огляд і лікування улюбленців безкоштовні.':'Тут лікують котів та собак. Спершу заведи улюбленця.'));
+        for(const pet of pets){
+            const label=pet.lost?'Спочатку знайди улюбленця':pet.sick?'Вилікувати':'Здоровий · огляд пройдено';
+            const b=row('vet-'+pet.id,'heart',pet.name,label,pet.kind==='cat'?'🐈':'🐕',()=>{
+                if(!sites.vetNear()||blocked())return notify('Повернися до клініки.');
+                const animal=globalThis.Pets.list().find(o=>o.id===pet.id);
+                if(animal&&!animal.lost&&animal.sick&&globalThis.Pets.cure(pet.id))go('vet',pet.name+' тепер здоровий!');
+                else redraw();
+            });
+            b.disabled=pet.lost||!pet.sick;body.append(b);
+        }
+    }
     function update(dt){
         lastNearCheck+=dt;
         if(lastNearCheck<.2)return;
         lastNearCheck=0;
-        const key=blocked()?null:keys.find(k=>sites.near(k));
+        const room=sites.homes?.active;
+        exitFlat.hidden=!room||blocked();
+        const key=blocked()?null:room?.key||(sites.vetNear?.()?'vet':keys.find(k=>sites.near(k)));
         if(key===near)return;
         near=key;local.hidden=!near;
-        if(key)local.replaceChildren(art(catalog[key].art),catalog[key].name);
+        if(key==='vet')local.replaceChildren('🐾 Ветклініка');
+        else if(key)local.replaceChildren(art(catalog[key].art),catalog[key].name);
     }
     // Лестница бизнеса (biz-ladder.js, окно «Мой бизнес»): ступеньки 4–6 —
     // дело в городе, расширение, большая компания. Окно может загрузиться позже.
