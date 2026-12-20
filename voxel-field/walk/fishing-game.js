@@ -159,38 +159,28 @@ const FishingGame=(()=>{
 
     // ---------- звуки (синтез, без файлов) ----------
     function sounds(){
-        let ctx=null;
-        const ac=()=>{if(!ctx){try{ctx=new (window.AudioContext||window.webkitAudioContext)();}catch{}}if(ctx?.state==='suspended')ctx.resume();return ctx;};
-        function noise(dur,f0,f1,vol,q=1){
-            const c=ac();if(!c)return;
-            const len=Math.max(1,dur*c.sampleRate|0),buf=c.createBuffer(1,len,c.sampleRate),d=buf.getChannelData(0);
-            for(let i=0;i<len;i++)d[i]=(Math.random()*2-1)*Math.pow(1-i/len,2);
-            const src=c.createBufferSource();src.buffer=buf;
-            const f=c.createBiquadFilter();f.type='bandpass';f.Q.value=q;f.frequency.setValueAtTime(f0,c.currentTime);f.frequency.exponentialRampToValueAtTime(Math.max(40,f1),c.currentTime+dur);
-            const g=c.createGain();g.gain.value=vol;src.connect(f).connect(g).connect(c.destination);src.start();
+        const bus=globalThis.GameAudio;
+        const shake=(dur,from,to,vol,q=1,delay=0)=>bus?.burst(from,to,dur,vol,{q,delay,type:'noise',attack:.008});
+        function splash(s=1){
+            shake(.45+.37*s,1720,370,.38*s,.7);
+            shake(.31,3800,1270,.12*s,1,.087);
+            bus?.burst(170,72,.22,.11*s);
         }
-        function click(freq=2400,vol=.05){
-            const c=ac();if(!c)return;const o=c.createOscillator(),g=c.createGain();
-            o.type='square';o.frequency.value=freq;g.gain.setValueAtTime(vol,c.currentTime);g.gain.exponentialRampToValueAtTime(.0001,c.currentTime+.025);
-            o.connect(g).connect(c.destination);o.start();o.stop(c.currentTime+.03);
+        function click(freq=2400,vol=.05,delay=0){
+            shake(.045,freq*.85,freq*.4,vol*2,1.3,delay);
+            bus?.burst(freq*.47,freq*.32,.028,vol*.7,{delay,attack:.002});
         }
-        let ambience=null;
         return {
-            wake:ac,
-            splash:(s=1)=>noise(.35+.3*s,1800,300,.25*s,.7),
-            plop:()=>noise(.18,900,400,.18,2),
-            cast:()=>noise(.4,3000,600,.08,4),
-            click,
-            drag:()=>{click(3600,.035);setTimeout(()=>click(3400,.03),18);},
-            snap:()=>{noise(.12,4000,2500,.35,8);},
-            ambient(on,rain){
-                const c=ac();if(!c)return;
-                if(!on){if(ambience){ambience.stop();ambience=null;}return;}
-                if(ambience)return;
-                const a=new Audio('sounds/river-loop.mp3');a.loop=true;a.volume=rain?.32:.22;a.play().catch(()=>{});
-                let r=null;if(rain){r=new Audio('sounds/wind-loop.mp3');r.loop=true;r.volume=.18;r.play().catch(()=>{});}
-                ambience={stop(){a.pause();r?.pause();}};
-            }
+            wake:()=>bus?.wake(),splash,click,
+            plop(){
+                shake(.2,1380,390,.18);
+                bus?.burst(330,660,.126,.087,{delay:.013});
+                bus?.burst(486,813,.085,.046,{delay:.09});
+            },
+            cast:()=>shake(.43,3700,460,.15,2.1),
+            drag:()=>{click(3050,.04);click(2470,.032,.021);},
+            snap:()=>{shake(.14,4200,1350,.29,3);bus?.burst(924,311,.09,.067);},
+            ambient(on,rain){if(bus)bus.fishing=on?{rain}:null;}
         };
     }
 
@@ -551,7 +541,7 @@ const FishingGame=(()=>{
         // ---------- ввод ----------
         let pressing=false;
         canvas.addEventListener('pointerdown',e=>{
-            S.wake();S.ambient(true,W.rain>0);
+            S.wake();
             if(G.state==='ready'){const p=waterPoint(e);if(p&&p.z<stand.z-1.2)castTo(p);return;}
             if(G.state==='waiting'||G.state==='retrieve'||G.state==='bite'){
                 // Касание воды во время ожидания — подсечка (на телефоне удобно жать куда угодно).
@@ -1299,6 +1289,7 @@ const FishingGame=(()=>{
             root.remove();session=null;globalThis.FishingGame.active=false;unzoom();
             opts.onClose?.();
         }
+        S.ambient(true,W.rain>0);
         raf=requestAnimationFrame(frame);
         return {close};
     }

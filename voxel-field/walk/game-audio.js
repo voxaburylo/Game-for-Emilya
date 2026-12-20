@@ -1,0 +1,95 @@
+'use strict';
+
+// One context per game. The remote microphone stream belongs to the call,
+// never to the game mixer. Create the graph only after a user gesture.
+globalThis.GameAudio=(()=>{
+    let ctx,master,noise,lastTap=-1;
+    const allowed=()=>typeof gardenSoundEnabled==='undefined'||gardenSoundEnabled;
+    const enabled=()=>allowed()&&!document.hidden;
+    function wake(){
+        if(!enabled())return;
+        try{
+            if(!ctx||ctx.state==='closed'){
+                const Audio=window.AudioContext||window.webkitAudioContext;
+                if(!Audio)return;
+                ctx=new Audio();noise=null;
+                master=ctx.createGain();
+                master.gain.value=.88;
+                const limiter=ctx.createDynamicsCompressor?.();
+                if(limiter){
+                    limiter.threshold.value=-10;limiter.knee.value=7;limiter.ratio.value=10;
+                    limiter.attack.value=.003;limiter.release.value=.14;
+                    master.connect(limiter).connect(ctx.destination);
+                }else master.connect(ctx.destination);
+            }
+            if(ctx.state==='suspended'||ctx.state==='interrupted')ctx.resume()?.catch(()=>{});
+            return ctx;
+        }catch{return;}
+    }
+    function sync(){
+        if(enabled())wake();
+        if(!master)return;
+        master.gain.setTargetAtTime(enabled()?.88:0,ctx.currentTime,.012);
+    }
+    function hidden(){
+        if(!ctx)return;
+        sync();
+        if(document.hidden)ctx.suspend?.().catch(()=>{});
+    }
+    window.addEventListener('pointerdown',wake,{passive:true,capture:true});
+    window.addEventListener('keydown',wake,{capture:true});
+    document.addEventListener('visibilitychange',hidden);
+    // Reuse the same noise field. A random start keeps even short bursts distinct.
+    function grain(){
+        if(noise)return noise;
+        noise=ctx.createBuffer(1,ctx.sampleRate*2,ctx.sampleRate);
+        const d=noise.getChannelData(0);
+        let seed=4819;
+        for(let i=0;i<d.length;i++){
+            seed=Math.imul(1664525,seed)+1013904223|0;
+            d[i]=seed/2147483648;
+        }
+        return noise;
+    }
+    function burst(from,to,duration,volume,{delay=0,type='sine',q=.85,attack=.005,pan=0}={}){
+        if(!enabled()||!ctx||ctx.state==='closed'||!volume)return;
+        const t=ctx.currentTime+delay,end=t+duration;
+        let source,pitch,tail;
+        if(type==='noise'){
+            source=ctx.createBufferSource();source.buffer=grain();source.loop=true;
+            const f=ctx.createBiquadFilter();f.type='bandpass';f.Q.value=q;
+            pitch=f.frequency;tail=source.connect(f);
+        }else{
+            source=ctx.createOscillator();source.type=type;
+            pitch=source.frequency;tail=source;
+        }
+        pitch.setValueAtTime(from,t);pitch.exponentialRampToValueAtTime(to,end);
+        const g=ctx.createGain();
+        g.gain.setValueAtTime(0,t);
+        g.gain.linearRampToValueAtTime(volume,t+Math.min(duration*.4,attack));
+        g.gain.exponentialRampToValueAtTime(.00005,end);
+        tail.connect(g);
+        if(pan&&ctx.createStereoPanner){
+            const side=ctx.createStereoPanner();side.pan.value=pan;g.connect(side).connect(master);
+        }else g.connect(master);
+        if(type==='noise')source.start(t,Math.random()*1.9);
+        else source.start(t);
+        source.stop(end+.003);
+    }
+    // Native controls keep their own gestures. No clicks for held pedals or
+    // the joystick, nor for scripted button presses.
+    document.addEventListener('click',e=>{
+        if(!ctx||!e.isTrusted||!enabled()||ctx.currentTime-lastTap<.09)return;
+        const button=e.target.closest?.('dialog button,.life-card button');
+        if(!button||button.disabled||button.id==='life-sound')return;
+        lastTap=ctx.currentTime;
+        burst(730,390,.054,.024);
+        burst(1960,970,.032,.017,{type:'noise'});
+    },true);
+    function placement(furniture=false){
+        burst(furniture?137:194,62,.21,.098,{type:'triangle'});
+        burst(furniture?780:1730,306,.146,.119,{type:'noise'});
+        if(!furniture)burst(264,130,.14,.061,{delay:.126,type:'triangle'});
+    }
+    return {wake,sync,enabled,burst,grain,placement,fishing:null,get context(){return ctx;},get output(){return master;}};
+})();

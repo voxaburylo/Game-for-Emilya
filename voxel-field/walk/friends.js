@@ -207,17 +207,24 @@ function createFriends({client,me,people}){
     let tone=null;
     function beep(kind){
         stopBeep();
-        let ctx;try{ctx=new (window.AudioContext||window.webkitAudioContext)();}catch{return;}
-        const play=()=>{
+        const bus=globalThis.GameAudio;
+        if(!bus?.wake())return;
+        // A call owns its ringer, never the shared game context.
+        let current=null;
+        function play(){
+            if(!bus.enabled())return;
+            const ctx=bus.context,t=ctx.currentTime,incoming=kind==='in';
             const o=ctx.createOscillator(),g=ctx.createGain();
-            o.frequency.value=kind==='in'?660:440;g.gain.value=0;
-            o.connect(g).connect(ctx.destination);const t=ctx.currentTime;
-            g.gain.linearRampToValueAtTime(.08,t+.05);g.gain.setValueAtTime(.08,t+(kind==='in'?.35:.9));g.gain.linearRampToValueAtTime(0,t+(kind==='in'?.45:1));
-            o.start(t);o.stop(t+1.1);
-        };
-        play();tone={ctx,timer:setInterval(play,kind==='in'?1400:3000)};
+            o.frequency.value=incoming?660:440;
+            g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.058,t+.04);
+            g.gain.setValueAtTime(.058,t+(incoming?.32:.75));
+            g.gain.linearRampToValueAtTime(0,t+(incoming?.43:.91));
+            o.connect(g).connect(bus.output);o.start(t);o.stop(t+1);
+            current=()=>{g.gain.cancelScheduledValues(ctx.currentTime);g.gain.setTargetAtTime(0,ctx.currentTime,.01);};
+        }
+        play();tone={stop:()=>current?.(),timer:setInterval(play,kind==='in'?1400:3000)};
     }
-    function stopBeep(){if(!tone)return;clearInterval(tone.timer);tone.ctx.close().catch(()=>{});tone=null;}
+    function stopBeep(){if(!tone)return;clearInterval(tone.timer);tone.stop();tone=null;}
 
     // ---------- look ----------
     const css=document.createElement('style');css.textContent=`

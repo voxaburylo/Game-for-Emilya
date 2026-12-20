@@ -912,6 +912,7 @@ body:has(#furn-bar:not([hidden]):not(.at-item)) #hint{bottom:calc(max(12px,env(s
         seeThrough(item.obj,false);
         item.obj.traverse(o=>{if(o.isMesh)o.castShadow=true;});delete item.from;
         placed.push(item);if(item.wall)openWall(item);save();
+        globalThis.GameAudio?.placement(true);
         selected=null;bar.hidden=true;
         if(!shelfBack())finish();
         message('Поставлено. Коснись предмета, чтобы повернуть, переставить или убрать.');
