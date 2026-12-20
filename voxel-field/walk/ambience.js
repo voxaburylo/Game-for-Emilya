@@ -41,6 +41,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
     // How loud and how bright each surface is: the recordings are crisp, a soft filter keeps them calm.
     const stepTone={grass:{gain:.42,cut:5200},dirt:{gain:.40,cut:4200},gravel:{gain:.30,cut:5200},
         stone:{gain:.30,cut:3600},wood:{gain:.36,cut:4200},carpet:{gain:.45,cut:3000}};
+    const fx=globalThis.GameAudio;
     let audio=null,master=null;
     const buffers={};
     // Muting lives in the game menu (⚙ → «Звук включён / выключен»), shared with garden sounds.
@@ -52,9 +53,28 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             .then(buffer=>{buffers[name]=buffer;return buffer;}).catch(()=>null);
     }
     const tracks=new Map(),pending=new Map();
+    let previousActivity=null;
     let sample={},nextPulse=0,timer=0,detail=1,previousCar=false,previousRoom='',lastCall=-1;
     function bufferFor(name){
-        if(!pending.has(name))pending.set(name,load(name));
+        if(!pending.has(name)){
+            let b;
+            if(name.startsWith('pulse:')&&typeof exhaustBuffer==='function')
+                b=exhaustBuffer(audio,name.slice(6));
+            else if(name==='noise')b=fx?.grain();
+            else if(name==='squeal'||name==='whine'){
+                b=audio.createBuffer(1,24000,24000);
+                const d=b.getChannelData(0),tau=Math.PI*2;
+                for(let i=0;i<d.length;i++){
+                    const t=tau*i/d.length;
+                    d[i]=name==='whine'?.7*Math.sin(478*t)+.2*Math.sin(956*t):
+                        .49*Math.sin(782*t+8*Math.sin(19*t)+2*Math.sin(31*t))+
+                        .32*Math.sin(847*t+11*Math.sin(13*t))+.18*Math.sin(1482*t+5*Math.sin(17*t));
+                }
+            }
+            if(b)pending.set(name,Promise.resolve(b));
+            else if(name.includes(':')||['noise','whine','squeal'].includes(name))return Promise.resolve(null);
+            else pending.set(name,load(name));
+        }
         return pending.get(name);
     }
     function bus(freq,pan){
@@ -68,6 +88,7 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
     }
     // One decoder per recording. Inactive loops fade away before being released.
     function layer(id,name,level,freq,pan=0,rate=1){
+        const fast=id.startsWith('exhaust:')||['engine','skid','rubber','intake','reverse'].includes(id);
         let b=tracks.get(id);
         const now=audio.currentTime;
         if(level<.002&&!b)return;
@@ -77,18 +98,18 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
                 if(!buffer||tracks.get(id)!==b)return;
                 const s=b.src=audio.createBufferSource();
                 s.buffer=buffer;s.loop=true;s.playbackRate.value=b.rate;
-                s.connect(b.filter);s.start(0,Math.random()*buffer.duration);
+                s.connect(b.filter);s.start(audio.currentTime,Math.random()*buffer.duration);
             });
         }
         if(level<.002){
-            b.since??=now;
-            if(now-b.since>2){b.src?.stop();b.gain.disconnect();b.stereo?.disconnect();tracks.delete(id);return;}
+            if(b.since!=null)return;
+            b.since=now;
         }else b.since=null;
         b.rate=rate;
-        b.gain.gain.setTargetAtTime(level,now,id==='engine'?.07:.28);
-        b.filter.frequency.setTargetAtTime(freq,now,.2);
+        b.gain.gain.setTargetAtTime(level,now,fast?.035:.21);
+        b.filter.frequency.setTargetAtTime(freq,now,fast?.045:.2);
         b.stereo?.pan.setTargetAtTime(pan,now,.16);
-        b.src?.playbackRate.setTargetAtTime(rate,now,.09);
+        b.src?.playbackRate.setTargetAtTime(rate,now,fast?.034:.09);
     }
     function play(name,gain,rate=1,pan=0,delay=0,cut=6500){
         const at=audio.currentTime+delay;
@@ -100,9 +121,32 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         });
     }
     function mix(p,wet){
+        for(const [id,b] of tracks){
+            if(b.since==null||audio.currentTime-b.since<1.65)continue;
+            b.src?.stop();b.gain.disconnect();b.stereo?.disconnect();tracks.delete(id);
+        }
         const state=environment(p);
         sample=acousticScene(p,ground,riverLevel,state,typeof cityPlan==='undefined'?null:cityPlan);
+        sample.axis=state.camera?.matrixWorld?.elements;
+        const fishing=fx?.fishing;
+        const winter=!!globalThis.WorldWeather?.winter;
+        sample.snow=state.snow??(winter?1:0);
+        if(fishing)Object.assign(sample,{room:null,street:0,fountain:0,water:.84,waterPan:0,
+            rain:fishing.rain?.68:0,leaves:fishing.rain?.69:.32,outdoors:1,zone:'fishing'});
         const {room,car,outdoors,water,waterPan,fountain,fountainPan,night,rain,street,leaves}=sample;
+        const activity=fishing?null:state.activity;
+        const washing=activity==='shower'||activity==='bath',watering=activity==='water';
+        layer('tap','spray',washing?.24:watering?.13:0,washing?4300:2550,0,watering?.81:1.07);
+        layer('stove','noise',activity==='cook'?.071:0,5250);
+        if(activity!==previousActivity){
+            if(activity==='fridge'||previousActivity==='fridge')
+                play('latch',.18,activity==='fridge'?1.23:.81,0,0,2400);
+            if(activity==='eat'||activity==='drink'||activity==='cook')
+                play('cups',.113,activity==='drink'?1.13:.93);
+            if(activity==='drink')fx?.burst(364,750,.14,.035,{delay:.28});
+            if(activity==='shake')fx?.burst(2280,720,.55,.13,{type:'noise',attack:.065});
+            previousActivity=activity;
+        }
         if(state.treating&&audio.currentTime>=nextPulse){
             const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime;
             o.frequency.value=740;
@@ -111,13 +155,19 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             o.connect(g).connect(master);o.start();o.stop(t+.15);
             nextPulse=t+.91;
         }
-        layer('river','river-loop',globalThis.WorldWeather?.winter?0:(.38*water*water+(wet?.08:0))*outdoors,650+2600*water,waterPan);
-        layer('spray','spray',.3*fountain*fountain*outdoors,6700,fountainPan);
-        layer('canopy','wind-loop',.17*leaves*outdoors,800+leaves*3800,0,.85+.32*leaves);
-        layer('rain','shower',rain?.23*outdoors:0,car?.cab?1000:6300);
-        layer('street','avenue',street*(night?.036:.115)*outdoors,car?.cab?450:1350);
+        const gust=1+.09*Math.sin(audio.currentTime*.83)+.05*Math.sin(audio.currentTime*1.71);
+        const drops=Math.min(1,Number(rain)||0);
+        const glass=!!room||car?.cab;
+        layer('river','river-loop',winter&&!fishing?0:(.35*water*water+(wet?.075:0))*outdoors,
+            glass?580:780+2520*water,waterPan);
+        layer('spray','spray',.3*fountain*fountain*outdoors,glass?950:6150,fountainPan);
+        layer('canopy','wind-loop',.17*leaves*outdoors*gust,800+leaves*3450,0,.85+.32*leaves);
+        layer('rain','shower',drops*(glass?.112:.236),glass?1250:5750,0,.86+.2*drops);
+        layer('street','avenue',street*(night?.038:.114)*outdoors,glass?490:1550);
+        layer('snow','wind-loop',state.snowing&&!fishing?.078*gust*outdoors:0,1050,0,.63);
         if(room!==previousRoom){
             if(room==='shop'||room==='bakery')play('bell',.11,room==='shop'?1:.87);
+            else if(room||previousRoom)play('latch',.17,room?1.15:.92);
             detail=1+Math.random()*2;previousRoom=room;
         }
         if(!!car!==previousCar){
@@ -125,34 +175,94 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             previousCar=!!car;
         }
     }
-    let lastHit;
-    function vehicle(car){
-        const speed=Math.min(1,Math.abs(car?.v||0)/14),cab=car?.cab;
-        const pitch={suv:.77,Hybrid:.91,niva:.84,raptor:.66,canyon:.72}[car?.model]||1;
-        layer('engine','motor',car?(.095+.16*speed)*(cab?.65:1):0,cab?420:1150,0,pitch*(.82+speed*1.74));
-        layer('tyres','wind-loop',speed*(cab?.075:.16),550+speed*1400,0,.7+speed);
-        // Занос — шорох/визг шин, грязь — чавканье, удар — глухой стук.
-        layer('skid','wind-loop',car?Math.min(1,Math.max(0,(car.drift||0)-.08)*5)*speed*(cab?.08:.2):0,2600,0,1.9);
-        layer('mud','river-loop',car?Math.min(1,(car.mud||0)*1.2)*Math.min(1,Math.abs(car.v)/3+(car.slip||0))*(cab?.08:.18):0,700,0,.55);
+    const gearbox=typeof engineMotion==='function'?engineMotion():null;
+    let engine=null,lastHit,previousModel;
+    function vehicle(car,dt,p){
+        if(!car&&!engine)return;
+        const speed=Math.abs(car?.v||0),cab=car?.cab;
+        const race=globalThis.RaceTrack;
+        const state=car&&gearbox?.update(car,dt);
+        if(!car){
+            gearbox?.reset();lastHit=undefined;
+            layer('intake','noise',0,500);
+            layer('reverse','whine',0,500);
+        }
+        if(previousModel&&previousModel!==car?.model)layer('exhaust:'+previousModel,'',0,700);
+        previousModel=car?.model;
+        engine=state||car;
+        const wx=globalThis.WorldWeather?.uniforms;
+        const damp=wx?.wxWet?.value||0,snow=wx?.wxSnow?.value||0;
+        const mud=Math.min(1,Math.max(0,car?.mud||0));
+        const roll=Math.min(1,speed/21),drive=cab?.72:1;
+        if(state){
+            const {rpm,rev,load,shift,reverse}=state;
+            const hybrid=car.model==='Hybrid',sport=!!race?.active||car.race;
+            const exhaust=hybrid?.66:car.model==='niva'?.92:1;
+            const level=(.062+.037*rev+.103*load)*(sport?1.08:1)*exhaust*drive;
+            const wobble=1+(.003+.012*(1-rev))*Math.sin(audio.currentTime*16.3);
+            const rate=rpm/2400*wobble;
+            // Fundamental and overtones share crank speed. A separate filtered
+            // intake opens with the throttle, even before the car starts moving.
+            layer('exhaust:'+car.model,'pulse:'+car.model,level,
+                (580+rev*1150+load*1900)*(cab?.48:1),0,rate);
+            layer('intake','noise',(.01+.086*load)*rev*drive,480+rev*1900,0,1);
+            layer('reverse','whine',reverse?.029*Math.min(1,speed/4)*drive:0,2200,0,.46+speed*.16);
+            if(shift){
+                fx?.burst(146,63,.115,.072*drive,{delay:.035});
+                fx?.burst(940,320,.14,.068*drive,{type:'noise',delay:.04});
+            }
+        }
+        // Low mechanical texture, deliberately quieter than the firing pulses.
+        layer('engine','motor',car?(.029+.025*(state?.load||0))*drive:0,cab?360:720,0,
+            .66+1.34*(state?.rev||0));
+        const friction=Math.min(1,Math.max(0,((car?.drift||0)-.065)*4.7)*Math.min(1,speed/6)
+            +(state?.slip||0)*.72+(car?.brake?.13:0)*roll);
+        layer('tyres','noise',Math.sqrt(roll)*(.064+.135*damp+.07*mud)*drive,
+            (480+roll*1750+1800*damp)*(cab?.58:1),0,.88+.3*roll);
+        layer('air','wind-loop',roll*roll*(cab?.073:.19),580+roll*1260,0,.82+roll*.61);
+        layer('skid','noise',friction*.165*drive,1450+roll*1800,0,1);
+        layer('rubber','squeal',friction*(1-mud)*(1-.72*damp)*(1-.93*snow)*.083*drive,
+            1850,0,.73+roll*.28+friction*.18);
+        layer('mud','river-loop',mud*Math.min(1,speed/3+(state?.slip||0))*.22*drive,760,0,.55);
         if(car&&car.hitId!==lastHit){
-            if(lastHit!==undefined&&car.hit)play('latch',Math.min(.9,.25+car.hit*.09),.42+Math.random()*.08,0,0,1400);
+            if(lastHit!==undefined&&car.hit){
+                const force=Math.min(1,.18+car.hit*.09);
+                play('latch',force*.55,.51+Math.random()*.08,0,0,1700);
+                fx?.burst(129,42,.32,.24*force);
+                fx?.burst(1120,150,.36,.32*force,{type:'noise'});
+            }
             lastHit=car.hitId;
         }
+        // Only the nearest racing opponent gets a voice. No sound for ghosts.
+        let nearest=26,rival=null,pan=0;
+        const axis=sample.axis;
+        if(car)for(const bot of race?.opponents||[]){
+            if(bot.ms)continue;
+            const spot=bot.pose(),x=spot.x-p.x,z=spot.z-p.z,d=Math.hypot(x,z);
+            if(d>=nearest)continue;
+            nearest=d;rival=bot;
+            pan=axis?Math.max(-.84,Math.min(.84,(x*axis[0]+z*axis[2])/Math.max(3,d))):0;
+        }
+        layer('rival','pulse:hatchback',rival?.136*drive*(1-nearest/26)**2:0,
+            540+(26-nearest)*43,pan,.52+(rival?.v||0)*.1);
     }
     function start(){
         if(isMuted())return;
-        if(audio){if(audio.state==='suspended')audio.resume();return;}
-        const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)return;
-        audio=new Ctx();master=audio.createGain();master.gain.value=muted?0:.8;master.connect(audio.destination);
+        if(audio&&audio.state!=='closed')return;
+        if(fx){
+            audio=fx.wake();if(!audio)return;
+        }else{
+            const Ctx=window.AudioContext||window.webkitAudioContext;if(!Ctx)return;
+            audio=new Ctx();
+        }
+        master=audio.createGain();master.gain.value=muted?0:.8;
+        master.connect(fx?.output||audio.destination);
         for(const name of Object.keys(stepSets))bufferFor('steps-'+name);
     }
-    document.addEventListener('visibilitychange',()=>{
-        if(!audio)return;
-        if(document.hidden)audio.suspend().catch(()=>{});
-        else audio.resume().catch(()=>{});
-    });
-    window.addEventListener('pointerdown',start,{passive:true});
-    window.addEventListener('keydown',start);
+    if(!fx){
+        window.addEventListener('pointerdown',start,{passive:true});
+        window.addEventListener('keydown',start);
+    }
 
     const birdPan=new THREE.Vector3();
     function call(kind,level,pan){
@@ -231,8 +341,10 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
             src.connect(f).connect(g).connect(out);src.start(t,1+Math.random()*(src.buffer.duration-3),.42);
             return;
         }
-        const kind=sample.room && sample.room!=='home' ?
-            (['cafe','bakery'].includes(sample.room)?'wood':'stone') : surfaceAt(p.x,p.z);
+        const floor=surfaceAt(p.x,p.z);
+        const snow=!sample.room&&sample.snow>.24&&['grass','gravel','dirt'].includes(floor);
+        const kind=snow?'gravel':sample.room&&sample.room!=='home'?
+            (['cafe','bakery','apartment'].includes(sample.room)?'wood':'stone'):floor;
         const buffer=buffers['steps-'+kind]||buffers['steps-grass'];
         if(!buffer)return;
         const set=buffers['steps-'+kind]?kind:'grass',lens=stepSets[set],tone=stepTone[set];
@@ -241,6 +353,15 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         const src=audio.createBufferSource();src.buffer=buffer;src.playbackRate.value=.93+Math.random()*.12;
         const f=audio.createBiquadFilter();f.type='lowpass';f.frequency.value=tone.cut*(.9+Math.random()*.2);f.Q.value=.4;
         const g=audio.createGain();g.gain.value=tone.gain*run*(.8+Math.random()*.2);
+        if(snow){
+            src.playbackRate.value*=.78;
+            f.frequency.value=3100;
+            fx?.burst(2740,920,.205,.052*run,{type:'noise',attack:.022,pan:stepSide*.15});
+        }
+        // Taper the ends of each fragment to avoid a clipped heel transient.
+        const duration=(lens[i]+.03)/src.playbackRate.value,level=g.gain.value;
+        g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(level,t+.004);
+        g.gain.setValueAtTime(level,t+duration-.021);g.gain.linearRampToValueAtTime(0,t+duration);
         src.connect(f).connect(g).connect(out);src.start(t,i*STEP_SLOT+.04,lens[i]+.03);
     }
     // ---------- butterflies ----------
@@ -283,30 +404,87 @@ function createAmbience(THREE,scene,world,ground,riverLevel,earth,environment=()
         }
     }
 
-    let motorTimer=0;
-    function update(dt,t,p,pace,wet){
+    let motorTimer=0,cycleClock=0,lastWork=null,contact=-1,airTime=0;
+    function garden(job){
+        if(job!==lastWork){lastWork=job;contact=-1;}
+        if(!job||!fx)return;
+        if(job.kind==='chop'){
+            const hit=Math.floor(job.time-.78);
+            if(hit<=contact||hit>2)return;
+            contact=hit;
+            fx.burst(216,86,.23,.11,{type:'triangle'});
+            fx.burst(2420,760,.12,.18,{type:'noise'});
+            if(job.felled)fx.burst(1320,160,.91,.21,{type:'noise',delay:.34,attack:.15});
+        }else if(job.kind==='dig'){
+            if(job.cut&&contact<0){
+                contact=0;
+                fx.burst(490,162,.18,.065,{type:'triangle'});
+                fx.burst(1840,380,.38,.167,{type:'noise',attack:.018});
+            }
+            if(job.thrown&&contact<1){
+                contact=1;fx.burst(1250,244,.32,.11,{type:'noise',delay:.24,attack:.035});
+            }
+        }else if(contact<0&&(job.sown||job.picked||job.finished)){
+            contact=0;
+            fx.burst(job.sown?1320:2940,650,.26,.094,{type:'noise',attack:.025});
+            if(job.picked)fx.burst(490,765,.105,.033);
+        }
+    }
+    function update(dt,t,p,pace,wet,job=null,airborne=false,ride=null){
         updateButterflies(dt,t,p);
-        if(muted!==isMuted()){muted=isMuted();if(!muted&&!audio)start();if(master)master.gain.setTargetAtTime(muted?0:.8,audio.currentTime,.05);}
+        if(fx?.context&&!audio)start();
+        if(muted!==isMuted()){
+            muted=isMuted();
+            if(!muted&&!audio)start();
+            if(master)master.gain.setTargetAtTime(muted?0:.8,audio.currentTime,.05);
+            if(muted){
+                for(const b of tracks.values())b.src?.stop(audio.currentTime+.08);
+                tracks.clear();gearbox?.reset();engine=null;lastHit=undefined;
+            }
+            timer=0;motorTimer=.04;airTime=0;
+        }
         if(!audio||muted||document.hidden)return;
         timer-=dt;
-        if(timer<=0){timer=.26;mix(p,wet);}
-        motorTimer-=dt;
-        if(motorTimer<=0){motorTimer=.075;vehicle(carState());}
+        if(timer<=0){
+            timer=.26;mix(p,wet);
+            const roll=ride&&!airborne?Math.min(1,pace/6):0;
+            layer('cycle','noise',roll*.081,ride==='bike'?1120:1620,0,.72+.46*roll);
+        }
+        motorTimer+=dt;
+        if(motorTimer>=.032){
+            vehicle(carState(),motorTimer,p);motorTimer=0;
+        }
         const {room,night,trees,street,car,rain}=sample;
         detail-=dt;
         if(detail<=0){
             detail=5+Math.random()*9;
             if(room==='cafe'||room==='bakery')play('cups',.16,room==='bakery'?.77:.97+Math.random()*.17,Math.random()-.5);
-            else if(!room&&!car&&!rain&&night&&!street)call('cricket',.7,Math.random()*1.6-.8);
+            else if(!room&&!car&&!rain&&night&&!street&&sample.snow<.1)call('cricket',.7,Math.random()*1.6-.8);
             else if(!room&&!car&&!rain&&!night&&trees>.2&&audio.currentTime-lastCall>4){
                 call(Math.random()<.6?'sparrow':'starling',.45,Math.random()*1.6-.8);
                 lastCall=audio.currentTime;
             }
         }
-        if(pace>.3&&!carState()){
-            stepClock+=dt*pace*1.15;
+        garden(job);
+        if(airborne)airTime+=dt;
+        else{
+            if(airTime>.16&&!ride&&!car&&!carState()&&!fx?.fishing){
+                fx?.burst(148,58,.19,.088*Math.min(1,airTime*2));
+                footstep(p,wet,2);stepClock=0;
+            }
+            airTime=0;
+        }
+        if(ride&&pace>.3&&!airborne){
+            cycleClock+=dt*pace;
+            if(cycleClock>.49){
+                cycleClock%=.49;
+                fx?.burst(ride==='bike'?1810:970,660,.052,.021,{type:'noise'});
+            }
+        }
+        if(pace>.3&&!ride&&!airborne&&!fx?.fishing&&!carState()){
+            stepClock+=dt*Math.min(3.45,pace*1.15);
             if(stepClock>1){stepClock%=1;footstep(p,wet,pace);}
         }else stepClock=.7;
     }
-    return {update,surfaceAt,birdCall,get zone(){return sample.zone;},get loaded(){return Object.keys(buffers);}};
+    return {update,surfaceAt,birdCall,get engine(){return engine;},get zone(){return sample.zone;},get loaded(){return Object.keys(buffers);}};
 }

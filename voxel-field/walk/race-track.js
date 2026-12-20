@@ -936,11 +936,11 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     const fmt=ms=>{const s=ms/1000,m=Math.floor(s/60);return (m?m+':'+String(Math.floor(s%60)).padStart(2,'0'):Math.floor(s))+'.'+Math.floor(s*10%10);};
     const menu=document.createElement('dialog').showModal?raceMenu(start,stop,fmt):null;
     $('cancel').onclick=stop;
-    let audio=null;
     function beep(f,len){
-        try{audio??=new (window.AudioContext||window.webkitAudioContext)();const o=audio.createOscillator(),g=audio.createGain();
-            o.frequency.value=f;o.type='square';g.gain.setValueAtTime(.06,audio.currentTime);g.gain.exponentialRampToValueAtTime(.001,audio.currentTime+len);
-            o.connect(g).connect(audio.destination);o.start();o.stop(audio.currentTime+len);}catch{}
+        const a=globalThis.GameAudio;
+        if(!a?.wake())return;
+        a.burst(f,f,len,.109,{type:'triangle',attack:.009});
+        a.burst(f*2,f*2,len*.82,.032,{attack:.008});
     }
     function lights(n){   // n красных горят (3..0), go — зелёный
         const view=race&&!race.t.time?gateViews.get(race.t.id+':0'):null;
@@ -1026,6 +1026,8 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
     function settle(places){
         if(!race||race.settled)return;
         raceAward(race,places,earth);
+        for(const [i,n] of [523,659,784,1047].entries())
+            globalThis.GameAudio?.burst(n,n,.42,.068,{delay:i*.105,type:'triangle',attack:.013});
         race.phase='done';hold=true;hud.hidden=true;lights(0);fleet(null,0);
         if(ghost)ghost.mesh.visible=false;
         menu?.podium(race);
@@ -1170,7 +1172,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         if(race?.mode!=='online'||race.heat!==e.detail?.heat||!e.detail.places?.length)return;
         settle(e.detail.places);
     });
-    return {tracks:raceTracks,update,get active(){return race?.t.id||null;},get hold(){return hold||!!menu?.open;},
+    return {tracks:raceTracks,update,get opponents(){return race?.phase==='go'?race.bots:null;},get active(){return race?.t.id||null;},get hold(){return hold||!!menu?.open;},
         get ghost(){return ghost?.mesh.visible?ghost.mesh.position:null;},carOnTrack:raceTrackAt,
         get result(){return race?.award||null;},begin:start,stop};
 }

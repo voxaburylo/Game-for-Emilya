@@ -151,6 +151,9 @@
             `<button type="button" class="bm-card${it.danger?' bm-danger':''}" data-i="${lastItems.indexOf(it)}" aria-pressed="${on.has(it.id)||!!it.on}">`+
             `<i class="bm-pic${it.svg?' bm-svg':''}">${it.svg?ICON[it.svg]:it.img?`<img loading="lazy" alt="" src="${it.img}">`:''}${it.step?`<em>${it.step}</em>`:''}</i><span>${it.label}</span>${it.price?`<small>${it.price}</small>`:''}</button>`).join('')
             :'<p class="bm-empty">Скоро здесь появятся вещи</p>';
+        // 3D-модели мебели этого раздела качаются заранее (в фоне, по одной), чтобы окно с предметом открывалось сразу
+        const furnIds=lastItems.filter(it=>it.furn).map(it=>it.furn);
+        if(furnIds.length)globalThis.furnitureShop?.prefetch?.(furnIds.slice(0,24));
         // картинки для кнопок без <img> (значки фундамента, стен, участка) берём у старой кнопки
         itemsEl.querySelectorAll('.bm-card').forEach(el=>{
             const it=lastItems[+el.dataset.i];if(it.img||it.svg||!it.btn)return;
@@ -264,6 +267,11 @@
         if(!$('#build-bar')?.hidden)$('#design')?.click();
         globalThis.syncBuildBar?.();
     }
+    // палец только коснулся кнопки — модель уже начинает готовиться, к открытию окна она почти готова
+    itemsEl.addEventListener('pointerdown',e=>{
+        const b=e.target.closest('.bm-card');const it=b&&lastItems[+b.dataset.i];
+        if(it?.furn)globalThis.furnitureShop?.warm?.(it.furn);
+    });
     panel.addEventListener('click',e=>{
         const b=e.target.closest('button');if(!b)return;
         if(b.dataset.tab){setTab(b.dataset.tab);return;}

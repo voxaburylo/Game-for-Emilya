@@ -1390,18 +1390,48 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
     }
 
     // ---------- buildings ----------
-    function shopfrontSign(text,color,cross){
+    // The name sign over the door. picture: a WalkSigns picture kind (or true for the red cross):
+    // a big picture on a light square at the left, so a child finds the shop without reading.
+    function shopfrontSign(text,color,picture){
+        const kind=picture===true?'hospital':picture||'',hex='#'+color.toString(16).padStart(6,'0');
         const c=document.createElement('canvas');c.width=512;c.height=96;const g=c.getContext('2d');
-        g.fillStyle='#'+color.toString(16).padStart(6,'0');g.fillRect(0,0,512,96);
+        g.fillStyle=hex;g.fillRect(0,0,512,96);
         g.strokeStyle='#f9dba3';g.lineWidth=3;g.strokeRect(6,6,500,84);
         for(const x of [18,494])for(const y of [18,78]){g.beginPath();g.arc(x,y,3.5,0,Math.PI*2);g.fillStyle='#ffecbe';g.fill();}
+        let left=32,width=448;
+        if(kind&&globalThis.WalkSigns?.picture){
+            g.fillStyle='#fff7e5';g.beginPath();g.roundRect?g.roundRect(14,10,76,76,12):g.rect(14,10,76,76);g.fill();
+            WalkSigns.picture(g,kind,20,16,64,hex);
+            left=100;width=388;
+        }
         g.fillStyle='#fff7e5';g.font='700 55px Georgia,serif';g.textAlign='center';g.textBaseline='middle';
-        const width=cross?358:448;
         const size=Math.max(18,Math.min(55,Math.floor(55*width/Math.max(1,g.measureText(text).width))));
         g.font='700 '+size+'px Georgia,serif';
-        g.fillText(text,cross?310:256,51,width);
-        if(cross){g.fillStyle='#fff';g.fillRect(70,18,26,62);g.fillRect(52,36,62,26);g.fillStyle='#'+color.toString(16).padStart(6,'0');}
+        g.fillText(text,left+width/2,51,width);
         const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;
+    }
+    // A round blade sign that sticks out of the wall: the same picture, seen from along the street.
+    const bladeFaces=new Map();
+    function bladeFace(kind,color){
+        const key=kind+color;
+        if(bladeFaces.has(key))return bladeFaces.get(key);
+        const hex='#'+color.toString(16).padStart(6,'0');
+        const c=document.createElement('canvas');c.width=c.height=256;const g=c.getContext('2d');
+        g.fillStyle=hex;g.beginPath();g.arc(128,128,127,0,Math.PI*2);g.fill();
+        g.fillStyle='#fff7e5';g.beginPath();g.arc(128,128,106,0,Math.PI*2);g.fill();
+        WalkSigns.picture(g,kind,58,58,140,hex);
+        const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;
+        const m=lambert({map:t});shared.add(m);bladeFaces.set(key,m);return m;
+    }
+    const bladeDisc=new THREE.CircleGeometry(.52,32),bladeRim=new THREE.CylinderGeometry(.53,.53,.05,32,1,true);
+    bladeRim.rotateZ(Math.PI/2);
+    function bladeSign(kind,color,x,y,z,parent){
+        const g=new THREE.Group();g.position.set(x,y,z);g.name='blade-sign';
+        const face=bladeFace(kind,color);
+        for(const s of [-1,1]){const d=new THREE.Mesh(bladeDisc,face);d.rotation.y=s*Math.PI/2;d.position.x=s*.026;g.add(d);}
+        const rim=new THREE.Mesh(bladeRim,mat.iron);g.add(rim);
+        const arm=new THREE.Mesh(new THREE.BoxGeometry(.05,.05,.62),mat.iron);arm.position.set(0,.57,-.24);g.add(arm);
+        g.userData.picture=kind;parent.add(g);return g;
     }
     function awningTexture(a,b){
         const c=document.createElement('canvas');c.width=128;c.height=16;const g=c.getContext('2d');
@@ -1694,8 +1724,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         // Name sign above the ground floor.
         if(b.sign!=null&&b.name){
             const signW=Math.min(w-1,b.cross?6.2:4.6);
-            const sign=new THREE.Mesh(new THREE.PlaneGeometry(signW,signW*96/512),lambert({map:shopfrontSign(b.name.toUpperCase(),b.sign,b.cross)}));
-            sign.position.set(0,big?doorH+.95:3.45,fz+.12);g.add(sign);
+            const picture=globalThis.WalkSigns?.pictureFor?.(b.s,b.name)||(b.cross?'hospital':'');
+            const sign=new THREE.Mesh(new THREE.PlaneGeometry(signW,signW*96/512),lambert({map:shopfrontSign(b.name.toUpperCase(),b.sign,picture)}));
+            sign.position.set(0,big?doorH+.95:3.45,fz+.12);g.add(sign);sign.userData.picture=picture;
+            if(picture)bladeSign(picture,b.sign,Math.min(w/2-.3,signW/2+1.4),sign.position.y,fz+.62,g);
         }
         if(b.awning&&!big){
             const aw=new THREE.Mesh(boxGeo(w-.8,.06,1.6),lambert({map:awningTexture(...b.awning)}));
@@ -2219,7 +2251,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             for(const m of [].concat(o.material)){if(!m||shared.has(m))continue;if(m.map?.isCanvasTexture&&m.map!==boardTex)m.map.dispose();m.dispose();}
         });
     }
-    const venues=createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,awningTexture,
+    const venues=createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,gltf,shared,shopfrontSign,bladeSign,awningTexture,
         ground,camera,walkTo,earth,hero,mobile,windowPane,seeded,weathered});
     function apply(layout){
         current=layout;
@@ -2548,8 +2580,16 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
             if(out>-.2&&out<3.2&&side<2.2&&!/^sin-flat[0-3]$/.test(d.id)){doorNear=d;break;}
         }
         const label=doorNear?'🚪 Войти: '+doorNear.b.name:'📋 Доска объявлений';
-        if(act.textContent!==label)act.textContent=label;
         const show=!visit&&(near||!!doorNear);
+        if(globalThis.WorldPins&&show){
+            // E3: круглый значок у самой двери (с картинкой вывески) или у доски, а не кнопка вверху.
+            const board=!doorNear&&boards.find(o=>Math.hypot(p.x-o.x-Math.sin(o.r)*1.2,p.z-o.z-Math.cos(o.r)*1.2)<3.6);
+            const kind=doorNear&&globalThis.WalkSigns?.pictureFor?.(doorNear.b.s,doorNear.b.name);
+            const img=doorNear?(kind&&WorldPins.signPicture(kind,'#'+(doorNear.b.sign??0x2f6f4f).toString(16).padStart(6,'0'))):WorldPins.signPicture('board');
+            const at=doorNear?{x:doorNear.x+doorNear.ox*.4,y:ground(doorNear.x,doorNear.z)+1.7,z:doorNear.z+doorNear.oz*.4}:board?{x:board.x,y:ground(board.x,board.z)+2.4,z:board.z}:null;
+            WorldPins.set(act,{icon:img?'':'door',img:img||'',label,soft:true,at});
+        }else if(act.textContent!==label)act.textContent=label;
+
         if(act.hidden===show)act.hidden=!show;
     }
     // Picking for the developer mode: which item a ray hits (houses, fountains, small things).

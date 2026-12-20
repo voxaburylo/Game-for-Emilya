@@ -1,0 +1,112 @@
+'use strict';
+// Один вид значков над вещами в мире (E3): дверь, машина, грядка, доска, трактор.
+// Все — круглые, одного размера (58 px, как .tractor-pin), с картинкой действия, без слов.
+// Слово остаётся только в подсказке (title / aria-label) для взрослого и для голоса.
+// Рядом показываются не больше трёх ближайших к жителю значков; остальные и те,
+// что налезли бы на соседний, прячутся до следующего кадра (класс pin-crowd).
+const WorldPins=(()=>{
+    const MAX=3,GAP=60;
+    // Тот же набор картинок, что у трактора (tractor.js pinIcons), чтобы «сесть» везде выглядело одинаково.
+    const ICONS={
+        wheel:'<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><circle cx="20" cy="20" r="15"/><circle cx="20" cy="20" r="3.5" fill="currentColor"/><path d="M5.5 17h11M23.5 17h11M20 23.5v11"/></svg>',
+        door:'<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 34V6h16v28"/><path d="M4 34h32"/><circle cx="21.5" cy="21" r="1.8" fill="currentColor"/></svg>',
+        shop:'<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h6l4 19h19l4-14H11"/><circle cx="15" cy="32" r="2.6" fill="currentColor"/><circle cx="29" cy="32" r="2.6" fill="currentColor"/></svg>',
+    };
+    // Картинка с вывески здания (ui/signs.js) — та же корзинка, крест или тетрадь, что над дверью.
+    const pictures=new Map();
+    function signPicture(kind,color='#2f6f4f'){
+        const key=kind+color;
+        if(pictures.has(key))return pictures.get(key);
+        let url='';
+        try{
+            const c=document.createElement('canvas');c.width=c.height=96;
+            const g=c.getContext('2d');
+            if(g&&globalThis.WalkSigns?.picture?.(g,kind,8,8,80,color))url=c.toDataURL();
+        }catch{}
+        pictures.set(key,url);return url;
+    }
+    function inject(){
+        if(typeof document==='undefined'||document.getElementById('world-pins-css'))return;
+        const css=document.createElement('style');css.id='world-pins-css';css.textContent=`
+.world-pin{position:fixed!important;left:0;top:0;z-index:6;width:58px!important;height:58px!important;min-height:0!important;margin:-29px 0 0 -29px!important;
+  padding:0!important;border-radius:50%!important;border:3px solid #fff!important;background:#2f7a52!important;color:#fff!important;
+  display:grid;place-items:center;box-shadow:0 4px 14px #0005!important;cursor:pointer;touch-action:manipulation;transform:none!important;
+  font-size:0!important;white-space:nowrap;bottom:auto!important;right:auto!important}
+.world-pin[hidden]{display:none!important}
+.world-pin.soft{background:#fbfaf3!important;color:#24302a!important;border-color:#2f7a52!important}
+.world-pin svg{width:34px;height:34px}
+.world-pin img{width:40px;height:40px;object-fit:contain;pointer-events:none}
+.world-pin .pin-badge{position:absolute;left:50%;top:100%;transform:translate(-50%,-6px);background:#fff;color:#24302a;border-radius:999px;
+  padding:1px 7px;font:800 12px/16px var(--ui-font,system-ui);box-shadow:0 2px 6px #0003}
+.world-pin:active{transform:scale(.9)!important}
+/* Сбор урожая — тот же круг, внутри плод. */
+.harvest-pin{width:58px!important;height:58px!important;min-width:58px!important;border-radius:50%!important;border:3px solid #fff!important;
+  background:#fbfaf3!important;box-shadow:0 4px 14px #0005!important;padding:6px!important}
+.harvest-pin img{width:38px;height:38px;object-fit:contain}
+.pin-crowd{visibility:hidden!important;pointer-events:none!important}
+body:has(#landscape-menu:not([hidden]),#life-menu[open],#hero-panel:not([hidden]),#goals-panel:not([hidden]),dialog[open],#object-acts) .world-pin{display:none!important}`;
+        document.head.append(css);
+    }
+    const tracked=new Set();
+    // el: кнопка; opts: {icon (ключ ICONS) | img (адрес картинки), label, badge, soft, at:{x,y,z} | null}
+    function set(el,{icon='',img='',label='',badge='',soft=false,at=null}={}){
+        inject();
+        const key=icon+'|'+img+'|'+badge;
+        if(el._pinKey!==key){
+            el._pinKey=key;
+            el.innerHTML=(ICONS[icon]||(img?'<img alt="" src="'+img+'">':''))+(badge?'<span class="pin-badge">'+badge+'</span>':'');
+        }
+        el.classList.add('world-pin');el.classList.toggle('soft',!!soft);
+        if(label&&el.getAttribute('aria-label')!==label){el.setAttribute('aria-label',label);el.title=label;}
+        el._pinAt=at;tracked.add(el);
+    }
+    // Вернуть кнопке обычный вид (например, для короткого сообщения словами).
+    function clear(el){
+        if(!el.classList.contains('world-pin'))return;
+        el.classList.remove('world-pin','soft','pin-crowd');el._pinKey=null;el._pinAt=null;el.style.left=el.style.top='';
+        tracked.delete(el);
+    }
+    // Кого оставить: ближние к жителю на экране, не больше MAX, без наложений. Чистая функция для тестов.
+    function choose(items,hero,max=MAX,gap=GAP){
+        const order=items.map((p,i)=>({...p,i,dist:Math.hypot(p.x-hero.x,p.y-hero.y)-(p.main?1e4:0)})).sort((a,b)=>a.dist-b.dist);
+        const keep=[];
+        for(const p of order){
+            if(keep.length>=max)break;
+            if(keep.some(k=>Math.hypot(k.x-p.x,k.y-p.y)<gap))continue;
+            keep.push(p);
+        }
+        return new Set(keep.map(p=>p.i));
+    }
+    let v=null;
+    function update(camera,hero,size){
+        if(typeof document==='undefined')return;
+        const W=size?.w??innerWidth,H=size?.h??innerHeight;
+        if(!v&&globalThis.THREE)v=new THREE.Vector3();
+        for(const el of tracked){
+            if(!el.isConnected){tracked.delete(el);continue;}
+            const at=el._pinAt;if(!at||el.hidden||!v)continue;
+            v.set(at.x,at.y,at.z).project(camera);
+            const off=v.z<-1||v.z>1||Math.abs(v.x)>1.05||Math.abs(v.y)>1.05;
+            el.style.left=Math.max(32,Math.min(W-32,(1+v.x)*W/2))+'px';
+            el.style.top=Math.max(40,Math.min(H-32,(1-v.y)*H/2))+'px';
+            el._pinOff=off;el.classList.toggle('pin-crowd',off);
+        }
+        // Не больше трёх значков рядом: и наши, и значки трактора, и плоды над грядками.
+        const all=[...document.querySelectorAll('.world-pin,.tractor-pin:not(.loader-exit),.harvest-pin')];
+        if(!all.length)return;
+        const items=[],els=[];
+        for(const el of all){
+            if(el.hidden||el.closest('[hidden]'))continue;
+            const r=el.getBoundingClientRect();
+            if(!r.width||!r.height)continue;
+            if(el.classList.contains('world-pin')&&el._pinOff)continue;   // вещь за краем экрана: значок спрятан
+            items.push({x:r.left+r.width/2,y:r.top+r.height/2,main:el.classList.contains('main')});els.push(el);
+        }
+        let h={x:W/2,y:H/2};
+        if(hero&&v){v.set(hero.x,hero.y+1,hero.z).project(camera);h={x:(1+v.x)*W/2,y:(1-v.y)*H/2};}
+        const keep=choose(items,h);
+        els.forEach((el,i)=>el.classList.toggle('pin-crowd',!keep.has(i)));
+    }
+    return {set,clear,update,choose,signPicture,icons:ICONS,MAX};
+})();
+globalThis.WorldPins=WorldPins;

@@ -194,7 +194,7 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
     function model(id){
         if(!modelCache.has(id))modelCache.set(id,new Promise(ok=>{
             if(!gltfLoader)return ok(null);
-            gltfLoader.load('furniture/'+id+'/'+id+'.gltf',g=>{
+            gltfLoader.load('furniture/'+id+'/'+id+'.glb',g=>{
                 const s=g.scene,b=new THREE.Box3().setFromObject(s),c=b.getCenter(new THREE.Vector3());
                 s.position.set(-c.x,-b.min.y,-c.z);const w=new THREE.Group();w.add(s);
                 w.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});ok(w);
@@ -554,14 +554,13 @@ body:has(#landscape-menu:not([hidden])) #school-diary,body:has(#build-bar:not([h
         const bar=sheet.querySelector('.sc-bar');if(bar)bar.style.outline=`3px solid ${ok?'#2f7a52':'#b5523f'}`;
         next(ok);
     }
-    let audio=null;
     function playTones(tones){
-        try{
-            audio=audio||new (window.AudioContext||window.webkitAudioContext)();
-            tones.forEach((f,k)=>{const o=audio.createOscillator(),g=audio.createGain(),t=audio.currentTime+k*.7;
-                o.type='triangle';o.frequency.value=f;g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(.25,t+.03);g.gain.exponentialRampToValueAtTime(.001,t+.6);
-                o.connect(g).connect(audio.destination);o.start(t);o.stop(t+.62);});
-        }catch(e){console.warn('tones',e);}
+        const bus=globalThis.GameAudio;
+        if(!bus?.wake())return;
+        tones.forEach((f,k)=>{
+            bus.burst(f,f,.62,.122,{delay:k*.7,attack:.018});
+            bus.burst(2*f,2*f,.36,.024,{delay:k*.7,attack:.012});
+        });
     }
 
     // ---------- opening ----------

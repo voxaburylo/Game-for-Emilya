@@ -1800,7 +1800,7 @@ ${bedLight('terrainPoint.y')}
     const life=lifeHud(earth,garden,p=>{
         if(!globalThis.objectActs?.paused&&!globalThis.walkRide?.riding)globalThis.objectActs?.clearQueue?.();fishing.interrupt();target=new THREE.Vector3(p.x,ground(p.x,p.z),p.z);
     },person.react);
-    createQuests(earth,{showPage:p=>garden.showPage(p),openBag:life.openBag});
+    const quests=createQuests(earth,{showPage:p=>garden.showPage(p),openBag:life.openBag});
     globalThis.Mood?.start(earth,{hero:ResidentChoice.selected,react:person.react});
     globalThis.Hygiene?.attach(scene);
     const pickupRoute=createPickupRoute({collision,ground,current:()=>target,
@@ -1852,7 +1852,7 @@ ${bedLight('terrainPoint.y')}
     const cottage=createCottageGarden(THREE,scene,world,ground,earth,light);
     const garageDoors=createGarageDoors(THREE,scene,earth);
     const roofs=createRoofs(THREE,scene,earth);globalThis.walkRoofs=roofs;
-    const furniture=createFurniture(THREE,scene,{earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
+    const furniture=createFurniture(THREE,scene,{camera,earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Новая вещь появляется возле жителя, а не в точке (0,0) на дне реки (20.12.2026).
@@ -2170,7 +2170,27 @@ ${bedLight('terrainPoint.y')}
             // «Липовая аллея» на карте — это долина с участками: идём к своему.
             if(x===-4&&z===36){const h=homestead.spawn();if(h){x=h.x;z=h.z;}}
             stopInput();garden.resumeWalk();reset();body.reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
-    const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
+    // E2: стрелки на земле к цели задания и круглый значок над целью (goal-trail.js).
+    // В городе стрелки лежат поверх асфальта, плитки и «зебры» (они выше земли на 5–13 см).
+    const trailY=(x,z)=>typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)?Math.max(ground(x,z),cityPlan.level)+.16:ground(x,z)+.05;
+    const goalTrail=typeof createGoalTrail==='function'?createGoalTrail(THREE,scene,trailY):null;
+    // Задание «Город»: «Зайди в магазин / в кафе» — стрелки к двери, когда житель в городе.
+    const questDoors={'inside:🛒':['shop','../ui/toys/bag.webp'],'inside:☕':['cafe','../ui/toys/dish.webp']};
+    let questTarget=null;
+    function questTrail(p){
+        const chain=typeof questChains!=='undefined'&&questChains.find(c=>c.id==='city');
+        const step=chain&&chain.steps[quests?.state?.chains?.city?.step|0];
+        const want=step&&questDoors[step.count];
+        const door=want&&city.doors.find(d=>d.b.s===want[0]&&d.b.name===cityPlan.styles[want[0]].name);
+        const spot=door&&{x:door.x+door.ox*1.6,z:door.z+door.oz*1.6};
+        if(!spot||Math.hypot(p.x-spot.x,p.z-spot.z)>140||Math.hypot(p.x-spot.x,p.z-spot.z)<1.4){
+            if(questTarget){goalTrail.hide();questTarget=null;}
+            return;
+        }
+        if(questTarget!==door){questTarget=door;goalTrail.show(spot,{picture:want[1]});}
+        goalTrail.update(p);
+    }
+    const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),trail:goalTrail});
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
     const services=createServices(THREE,scene,{city,earth,ground,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const clinic=createClinic(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
@@ -2593,7 +2613,8 @@ ${bedLight('terrainPoint.y')}
             if(q&&q.kind!==4&&!earth.felled.has(q.x+','+q.z))trees+=Math.max(0,1-Math.hypot(q.x-p.x,q.z-p.z)/10);
         }
         return {camera,trees:Math.min(1,trees*.62),wind:Math.hypot(wind.x,wind.z),
-            rain:weather?weather.raining:town.rainVisible,minute:town.minute,treating:!!clinic.treatment&&city.venue?.s==='hospital',
+            rain:weather?weather.state.w.rain:town.rainVisible,snow:weather?.state.snow,snowing:weather?.snowing,
+            activity:acts.soundKind,minute:town.minute,treating:!!clinic.treatment&&city.venue?.s==='hospital',
             room:city.venue?.s||(currentLevel?.home?.size&&!garden.building?'home':null),
             car:autos.sound};
     },()=>autos.sound);
@@ -2824,6 +2845,7 @@ ${bedLight('terrainPoint.y')}
         city.update(dt,p,resident);
         estate.update(dt,p,camera);propertyMenu.update(dt);
         oddJobs.update(p);
+        if(!oddJobs.active&&goalTrail)questTrail(p);
         careers.update(dt);
         gate.update(p,tractor.driving,dt);
         services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);
@@ -3214,12 +3236,15 @@ ${bedLight('terrainPoint.y')}
             if(pinPoint.z < -1||pinPoint.z>1||Math.abs(pinPoint.x)>1||Math.abs(pinPoint.y)>1)return null;
             return {x:(1+pinPoint.x)*hostSize.w/2,y:(1-pinPoint.y)*hostSize.h/2};
         },fishing);
+        globalThis.WorldPins?.update(camera,p,hostSize);
         rewardPoint.copy(p);rewardPoint.y+=2.05;rewardPoint.project(camera);
         fishing.positionReward((1+rewardPoint.x)*hostSize.w/2,(1-rewardPoint.y)*hostSize.h/2,now/1000);
         if(rewardPoint.z<1)globalThis.Mood?.place((1+rewardPoint.x)*hostSize.w/2,(1-rewardPoint.y)*hostSize.h/2);else globalThis.Mood?.place(NaN,NaN);
         globalThis.Hygiene?.update(dt,elapsed,p);
         updateBuiltGrid();
-        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||inFish?0:Math.min(9,measured),
+            !frozen&&depthHere>.05,work,onFoot&&body.falling,ride.riding);
+        birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Пока рыбалка загружается, мир остаётся в кадре с прежней чёткостью.
         const coverState=worldOverlay();
         const worldPaused=coverState==='covered';

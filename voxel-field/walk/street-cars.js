@@ -87,6 +87,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     let spray=null,car=null,near=null,phase=0,exit=null,inside=false,lights=false,time=0,clock=0,info='',until=0;
     let panel;
     // Настоящая физика (car-physics.js на cannon-es). Пока движок грузится — простая езда carStep.
+    let audioThrottle=0;
     let physics=null,physicsLoading=null,rutClock=0,shake=0,bang=0,bangId=0;
     function loadPhysics(){
         if(physics||physicsLoading||typeof createCarPhysics!=='function')return;
@@ -302,7 +303,10 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             if(near){
                 const [name,price]=streetSpecs[near.model];
                 const label=time<until?info:owned(near)?'Сесть · '+name:'Купить '+name+' · ₵ '+price;
-                if(offer.textContent!==label)offer.textContent=label;
+                // E3: руль у самой машины (как у трактора); купить — тележка с ценой. Сообщение — словами, как раньше.
+                if(globalThis.WorldPins&&!(time<until))WorldPins.set(offer,{icon:owned(near)?'wheel':'shop',label,badge:owned(near)?'':'₵ '+price,
+                    soft:!owned(near),at:{x:near.x,y:p.y+1.9,z:near.z}});
+                else{globalThis.WorldPins?.clear(offer);if(offer.textContent!==label)offer.textContent=label;}
             }
             return;
         }
@@ -326,6 +330,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             for(let i=0;i<steps;i++)distance+=carStep(c,dt/steps,gas,turn,grade,free);
             if((clock+=dt)>4&&distance){save();clock=0;}
         }else c.v=0;
+        audioThrottle=go?(real?c.throttle:gas):0;
         const m=c.mesh;
         if(real){
             const q=physics.pose();
@@ -434,7 +439,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
             panel.wheel.rotation.z=-car.steer*3;
         }
     }
-    return {update,view:follow,get sound(){if(!car)return null;return {v:car.v,model:car.model,cab:inside,hit:bang,hitId:bangId,drift:car.drift||0,mud:car.mud||0,slip:car.slip||0};},get active(){return !!car;},get car(){return car;},swap,
+    return {update,view:follow,get sound(){if(!car)return null;return {v:car.v,model:car.model,cab:inside,throttle:audioThrottle,brake:car.brake,hit:bang,hitId:bangId,drift:car.drift||0,mud:car.mud||0,slip:car.slip||0};},get active(){return !!car;},get car(){return car;},swap,
         // Своя машина для сети (net.js → net-cars.js): пока сидим в ней.
         get net(){return car&&phase===1&&!exit&&typeof netCarState==='function'?netCarState(car,owned(car)):null;},
         get car(){return car;},   // машина, за рулём которой житель (автодром race-track.js)

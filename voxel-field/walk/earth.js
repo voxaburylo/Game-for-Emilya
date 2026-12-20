@@ -1892,6 +1892,7 @@ function forestEarth(world,{district=false,job=null}={}){
         set(2);family.coins-=cost;
         if(!save()){set(1);family.coins+=cost;return {reason:'Не удалось сохранить стройку.'};}
         rememberParts(parts,cost,tool);revision++;buildXp(cost);
+        globalThis.GameAudio?.placement();
         if(parts.some(p=>p.target===grades))terrainRevision++;
         return {cost,count:parts.reduce((n,p)=>n+(p.edits?.length||0),0)};
     }

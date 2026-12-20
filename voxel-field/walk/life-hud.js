@@ -640,6 +640,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     }
     audio.onclick=()=>{
         gardenSoundEnabled=!gardenSoundEnabled;
+        globalThis.GameAudio?.sync();
         try{localStorage.setItem('riverside.garden.sound',String(gardenSoundEnabled));}catch{}
         soundLabel();
     };

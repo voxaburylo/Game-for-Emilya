@@ -43,24 +43,10 @@ function createPlotSelection(){
         goal[2]=Math.max(anchor.x,x)+.5;goal[3]=Math.max(anchor.z,z)+.5;
     }
     function unlock(){
-        const Audio=globalThis.AudioContext||globalThis.webkitAudioContext;
-        if(!Audio)return;
-        try{
-            if(!context||context.state==='closed')context=new Audio();
-            if(context.state==='suspended')context.resume().catch(()=>{});
-        }catch{context=null;}
+        context=globalThis.GameAudio?.wake();
     }
     function note(hz,delay,length,gain,type='sine'){
-        if(!gardenSoundEnabled||!context||context.state==='closed')return;
-        const t=context.currentTime+delay;
-        const oscillator=context.createOscillator(),level=context.createGain();
-        oscillator.type=type;oscillator.frequency.value=hz;
-        level.gain.setValueAtTime(.00001,t);
-        level.gain.exponentialRampToValueAtTime(gain,t+.008);
-        level.gain.exponentialRampToValueAtTime(.00001,t+length);
-        oscillator.connect(level);level.connect(context.destination);
-        oscillator.onended=()=>{oscillator.disconnect();level.disconnect();};
-        oscillator.start(t);oscillator.stop(t+length+.01);
+        globalThis.GameAudio?.burst(hz,hz,length,gain,{delay,type,attack:.008});
     }
     function begin(p){
         if(!p)return;

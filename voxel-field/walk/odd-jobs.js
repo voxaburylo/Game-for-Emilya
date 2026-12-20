@@ -4,7 +4,7 @@
 // Так даже с пустым кошельком всегда можно заработать на лопату, удочку или топор.
 const oddJobPay=globalThis.GameBalance?.jobs?.letters??40;
 
-function createOddJobs(city,earth,{message,react}){
+function createOddJobs(city,earth,{message,react,trail=null}){
     const storage='riverside.walk.oddjobs.v1';
     const doors=city.doors||[];
     let job=null;
@@ -19,7 +19,8 @@ function createOddJobs(city,earth,{message,react}){
     // И жёлтая стрелка над ним, чтобы дверь было видно издалека.
     const arrow=new THREE.Mesh(new THREE.ConeGeometry(.28,.6,4),new THREE.MeshBasicMaterial({color:0xffd23f}));
     arrow.rotation.x=Math.PI;arrow.visible=false;
-    city.root.parent?.add(ring,arrow);
+    // E2: со стрелками на земле (goal-trail.js) кольцо и значок рисует указатель, свои не нужны.
+    if(!trail)city.root.parent?.add(ring,arrow);
     const groundY=typeof cityPlan!=='undefined'?cityPlan.level+.2:0;
     const spot=d=>({x:d.x+(d.ox??0)*1.6,z:d.z+(d.oz??d.s)*1.6});
 
@@ -55,14 +56,20 @@ function createOddJobs(city,earth,{message,react}){
     render();
 
     function update(p){
-        if(!job){ring.visible=arrow.visible=false;return;}
+        if(!job){ring.visible=arrow.visible=false;if(trail?.target)trail.hide();return;}
         const d=doors[job.left[0]];
         // Город перестроили (режим разработчика): старое задание больше не подходит.
-        if(!d||job.left.some(i=>!doors[i])){job=null;save();render();ring.visible=arrow.visible=false;return;}
+        if(!d||job.left.some(i=>!doors[i])){job=null;save();render();ring.visible=arrow.visible=false;trail?.hide();return;}
         const s=spot(d);
+        if(trail){
+            const t=trail.target;
+            if(!t||t.x!==s.x||t.z!==s.z)trail.show({x:s.x,z:s.z,y:groundY},{picture:'../ui/toys/mail.webp'});
+            trail.update(p);
+        }else{
         ring.visible=arrow.visible=true;ring.position.set(s.x,groundY,s.z);
         arrow.position.set(s.x,groundY+2.0+.2*Math.sin(Date.now()/300),s.z);arrow.rotation.y+=.03;
         ring.material.opacity=.6+.3*Math.sin(Date.now()/250);
+        }
         if(Math.hypot(p.x-s.x,p.z-s.z)>1.6)return;
         job.left.shift();
         if(job.left.length){
@@ -71,9 +78,9 @@ function createOddJobs(city,earth,{message,react}){
             return;
         }
         if(!earth.pay(-oddJobPay)){job.left.unshift(doors.indexOf(d));return;}
-        job=null;save();render();ring.visible=arrow.visible=false;
+        job=null;save();render();ring.visible=arrow.visible=false;trail?.hide();
         message('Все письма доставлены! Заработано ₵ '+oddJobPay+'. Можно взять ещё на доске объявлений.');
         react?.('smile');
     }
-    return {update,get active(){return !!job;}};
+    return {update,get active(){return !!job;},get next(){return job?spot(doors[job.left[0]]):null;}};
 }

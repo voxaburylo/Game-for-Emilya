@@ -54,6 +54,88 @@ globalThis.WalkSigns=(()=>{
         const step=(h-top-14)/rows.length;
         rows.forEach((s,i)=>text(g,s,Math.min(56,step*.72),w/2,top+5+step*(i+.5),w-48));
     }
+
+    // Big pictures for shop signs (E1): children who cannot read find the shop by its picture.
+    // Drawn in a 100×100 box in one colour (ink) on a light disc, like real street signs.
+    // Kinds follow the town building styles (walk/city.js styles); unknown kinds draw nothing.
+    const PICTURES={
+        shop(g,ink){   // shopping basket
+            g.lineWidth=8;g.strokeStyle=ink;g.lineCap=g.lineJoin='round';
+            g.beginPath();g.moveTo(30,42);g.lineTo(44,14);g.moveTo(70,42);g.lineTo(56,14);g.stroke();
+            g.fillStyle=ink;g.beginPath();g.moveTo(10,40);g.lineTo(90,40);g.lineTo(80,88);g.lineTo(20,88);g.closePath();g.fill();
+            g.fillStyle='#fff';for(const x of [33,50,67])g.fillRect(x-3.5,50,7,30);
+        },
+        cafe(g,ink){   // a cup on a saucer with steam
+            g.fillStyle=ink;g.strokeStyle=ink;g.lineCap='round';
+            g.beginPath();g.moveTo(16,44);g.lineTo(72,44);g.lineTo(66,80);g.quadraticCurveTo(44,88,22,80);g.closePath();g.fill();
+            g.lineWidth=7;g.beginPath();g.arc(76,57,10,-Math.PI/2,Math.PI/2);g.stroke();
+            g.fillRect(8,86,78,7);
+            g.lineWidth=5;for(const x of [32,48]){g.beginPath();g.moveTo(x,36);g.bezierCurveTo(x-8,26,x+8,20,x,8);g.stroke();}
+        },
+        bakery(g,ink){   // a loaf with cuts
+            g.fillStyle=ink;g.beginPath();g.ellipse(50,58,42,26,0,0,Math.PI*2);g.fill();
+            g.strokeStyle='#fff';g.lineWidth=6;g.lineCap='round';
+            for(const x of [32,50,68]){g.beginPath();g.moveTo(x-6,44);g.lineTo(x+6,70);g.stroke();}
+        },
+        hospital(g,ink){   // a red cross
+            g.fillStyle=ink;g.fillRect(36,10,28,80);g.fillRect(10,36,80,28);
+        },
+        police(g,ink){   // a shield with a star
+            g.fillStyle=ink;g.beginPath();g.moveTo(50,6);g.lineTo(88,18);g.lineTo(84,56);g.quadraticCurveTo(74,82,50,94);
+            g.quadraticCurveTo(26,82,16,56);g.lineTo(12,18);g.closePath();g.fill();
+            g.fillStyle='#fff';g.beginPath();
+            for(let i=0;i<10;i++){const r=i%2?9:22,a=-Math.PI/2+i*Math.PI/5;g.lineTo(50+r*Math.cos(a),48+r*Math.sin(a));}
+            g.closePath();g.fill();
+        },
+        fire(g,ink){   // a flame
+            g.fillStyle=ink;g.beginPath();g.moveTo(50,4);g.bezierCurveTo(70,30,90,44,84,66);g.bezierCurveTo(80,86,64,96,50,96);
+            g.bezierCurveTo(30,96,16,84,16,64);g.bezierCurveTo(16,48,28,40,34,26);g.bezierCurveTo(38,40,44,44,48,46);
+            g.bezierCurveTo(46,30,48,16,50,4);g.fill();
+            g.fillStyle='#fff';g.beginPath();g.moveTo(50,52);g.bezierCurveTo(62,64,66,74,60,84);g.bezierCurveTo(56,90,44,90,40,84);
+            g.bezierCurveTo(34,74,42,64,50,52);g.fill();
+        },
+        school(g,ink){   // an open exercise book
+            g.fillStyle=ink;g.beginPath();g.moveTo(6,22);g.quadraticCurveTo(28,14,48,24);g.lineTo(48,88);g.quadraticCurveTo(28,78,6,86);g.closePath();g.fill();
+            g.beginPath();g.moveTo(94,22);g.quadraticCurveTo(72,14,52,24);g.lineTo(52,88);g.quadraticCurveTo(72,78,94,86);g.closePath();g.fill();
+            g.strokeStyle='#fff';g.lineWidth=4;
+            for(const y of [38,52,66]){g.beginPath();g.moveTo(14,y);g.lineTo(40,y+2);g.moveTo(60,y+2);g.lineTo(86,y);g.stroke();}
+        },
+        post(g,ink){   // a parcel tied with tape
+            g.fillStyle=ink;g.beginPath();g.moveTo(10,32);g.lineTo(50,16);g.lineTo(90,32);g.lineTo(90,76);g.lineTo(50,94);g.lineTo(10,76);g.closePath();g.fill();
+            g.strokeStyle='#fff';g.lineWidth=5;g.lineJoin='round';
+            g.beginPath();g.moveTo(10,32);g.lineTo(50,48);g.lineTo(90,32);g.moveTo(50,48);g.lineTo(50,94);g.stroke();
+            g.lineWidth=7;g.beginPath();g.moveTo(30,24);g.lineTo(70,40);g.lineTo(70,58);g.stroke();
+        },
+        office(g,ink){   // a briefcase
+            g.strokeStyle=ink;g.lineWidth=8;g.strokeRect(36,16,28,16);
+            g.fillStyle=ink;g.fillRect(8,30,84,60);
+            g.fillStyle='#fff';g.fillRect(8,54,84,6);g.fillRect(44,48,12,16);
+        },
+        garage(g,ink){   // a spanner
+            g.save();g.translate(50,50);g.rotate(-Math.PI/4);g.fillStyle=ink;
+            g.fillRect(-8,-30,16,62);
+            g.beginPath();g.arc(0,-34,20,0,Math.PI*2);g.arc(0,40,16,0,Math.PI*2);g.fill();
+            g.fillStyle='#fff';g.fillRect(-7,-58,14,26);g.beginPath();g.arc(0,40,7,0,Math.PI*2);g.fill();
+            g.restore();
+        },
+        tractor(g,ink){ symbol(g,'tractor',0,0,100); },
+        board(g){   // the notice board: a wooden board with three notes
+            g.fillStyle='#7a4a26';g.fillRect(6,10,88,62);g.fillRect(18,70,8,26);g.fillRect(74,70,8,26);
+            g.fillStyle='#e9d3a6';g.fillRect(13,17,74,48);
+            for(const [x,y,c] of [[18,22,'#ffffff'],[42,26,'#fff3a8'],[64,21,'#cfe8ff']]){g.fillStyle=c;g.fillRect(x,y,18,22);g.fillStyle='#d9534f';g.fillRect(x+7,y-2,4,4);}
+        },
+    };
+    // Which picture a town building shows: its style, and for shops by their name.
+    function pictureFor(style,name=''){
+        if(style==='shop'&&/кафе|кава|кофе/i.test(name))return 'cafe';
+        if(/гараж|сервис|сервіс|сто\b/i.test(name))return 'garage';
+        return PICTURES[style]?style:'';
+    }
+    function picture(g,kind,x,y,size,ink){
+        const draw=PICTURES[kind];if(!draw)return false;
+        if(kind==='hospital')ink='#d22f27';   // the cross is always red: children know it
+        g.save();g.translate(x,y);g.scale(size/100,size/100);draw(g,ink);g.restore();return true;
+    }
     // Keep the board level and extend each post down to its own footing.
     function anchor(group,ground,earth,postMaterial){
         const posts=group.children.filter(o=>o.material===postMaterial)
@@ -77,5 +159,5 @@ globalThis.WalkSigns=(()=>{
         }
         refresh();return refresh;
     }
-    return {board,text,anchor};
+    return {board,text,anchor,picture,pictureFor,pictures:Object.keys(PICTURES)};
 })();
