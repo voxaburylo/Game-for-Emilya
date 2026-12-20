@@ -104,7 +104,7 @@ const Mood=(()=>{
         save();lastKey='';render();
     }
     const reminded=new Map();
-    const g=(he,she)=>hero==='resident'||hero==='lina'||hero==='elina'?she:he;
+    const g=(he,she)=>hero==='resident'||hero==='lina'||hero==='elina'||hero==='girl'?she:he;
     function satiety(){return earth?earth.satiety(hero):60;}
     // Чем меньше осталось запаса, тем важнее просьба. При одинаковом
     // приоритете напоминаем по очереди, чтобы одна просьба не заглушала другие.

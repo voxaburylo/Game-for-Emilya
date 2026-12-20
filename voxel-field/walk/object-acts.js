@@ -292,7 +292,7 @@ function poseResidentProp(actor,o,kind,weight,pour=0){
 const bathingOutfit=(()=>{
     const kits=new WeakMap();
     function make(actor){
-        const {body,joints,model}=actor,child=model==='elina',v=(...a)=>new THREE.Vector3(...a);
+        const {body,joints,model}=actor,child=model==='elina'||model==='girl',v=(...a)=>new THREE.Vector3(...a);
         const meshes=[];
         body.traverse(o=>{if(o.isSkinnedMesh&&o.skeleton.bones.includes(joints.hips))meshes.push(o);});
         const source=meshes[0];

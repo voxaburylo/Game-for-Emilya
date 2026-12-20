@@ -471,7 +471,7 @@ async function mapWalk(world,earth,poses) {
     // Герой и животные используют разные строки общего листа. Отдельный
     // лист Эмилии нужен только в резервном 2D-режиме и только при её выборе.
     const elina=ResidentChoice.selected==='elina';
-    const mapIndex=elina?0:ResidentChoice.index;
+    const mapIndex=elina||ResidentChoice.selected==='girl'?0:ResidentChoice.index;
     const elinaRows={0:0,1:1,2:2,40:3,41:4,42:5,43:6,56:7,57:8,64:9,68:10};
     const heroMotion=elina?new Image():motion;
     if(elina){
@@ -777,7 +777,7 @@ async function mapWalk(world,earth,poses) {
         if(fishing.cast&&now/1000-fishing.cast.time>=1.2){
             const f=fishing.cast;
             const t=f.landing?clamp((now/1000-f.landing.start)/1.2,0,1):0;
-            const [gu,gv,tu,tv]=tackle[ResidentChoice.selected][f.landing?'reel':'fish'][Math.floor(phase*8)];
+            const [gu,gv,tu,tv]=tackle[ResidentChoice.selected==='girl'?'resident':ResidentChoice.selected][f.landing?'reel':'fish'][Math.floor(phase*8)];
             const handX=x+facing*(gu*1.75-1.25)*2.7,handZ=z+(1.60-gv*1.75)*2.7;
             const tipX=x+facing*(tu*1.75-1.25)*2.7,tipZ=z+(1.60-tv*1.75)*2.7;
             const fx=f.x+(handX-f.x)*t,fz=f.z+(handZ-f.z)*t+.6*Math.sin(t*Math.PI);
@@ -797,12 +797,12 @@ async function mapWalk(world,earth,poses) {
         const action=garden.action;
         let held=null;
         if(action?.kind==='dig'&&action.volume&&!action.thrown){
-            const uv=tackle[ResidentChoice.selected].dig[Math.min(7,Math.floor(phase*8))];
+            const uv=tackle[ResidentChoice.selected==='girl'?'resident':ResidentChoice.selected].dig[Math.min(7,Math.floor(phase*8))];
             if(uv)held={x:x+facing*(uv[2]*1.75-1.25)*2.7,z:z+(1.60-uv[3]*1.75)*2.7,y:ground(x,z)+.04,volume:action.volume};
         }
         drawClodsOnMap(ctx,garden.flying,held,ground);
         if(action?.kind==='harvest'&&phase>=.44&&phase<.96){
-            const uv=tackle[ResidentChoice.selected].harvest[Math.min(7,Math.floor(phase*8))];
+            const uv=tackle[ResidentChoice.selected==='girl'?'resident':ResidentChoice.selected].harvest[Math.min(7,Math.floor(phase*8))];
             const img=harvestIcons[action.crop];
             if(img.complete&&img.naturalWidth){
                 const hx=x+facing*(uv[0]-.5)*2.7,hz=z+(.85-uv[1])*2.7;
@@ -810,7 +810,7 @@ async function mapWalk(world,earth,poses) {
             }
         }
         if(action?.kind==='plant'&&phase>.10&&phase<.73){
-            const uv=tackle[ResidentChoice.selected].plant[Math.min(7,Math.floor(phase*8))];
+            const uv=tackle[ResidentChoice.selected==='girl'?'resident':ResidentChoice.selected].plant[Math.min(7,Math.floor(phase*8))];
             const age=action.seed?action.time-action.seed.time:0,u=clamp(age/.15,0,1);
             const handX=x+facing*(uv[0]-.5)*2.7,handZ=z+(.85-uv[1])*2.7;
             ctx.fillStyle='#e8bc68';ctx.beginPath();ctx.ellipse(handX+(action.x-handX)*u,handZ+(action.z-handZ)*u,.043,.064,.4,0,Math.PI*2);ctx.fill();
@@ -863,7 +863,7 @@ async function play() {
     const wages=collectQuarryPay(earth);
     // Монеты аккаунта хранятся на сервере (wallet.js, supabase/wallet.sql).
     globalThis.Wallet?.attach(earth);
-    const poses=gardenToolPoses((await (await getAsset('models/tool-poses.json')).json())[chosen],chosen,typeof PersonLook!=='undefined'?PersonLook.mine():null);
+    const poses=gardenToolPoses((await (await getAsset('models/tool-poses.json')).json())[chosen==='girl'?'elina':chosen],chosen,typeof PersonLook!=='undefined'?PersonLook.mine():null);
     if(window.location.hash==='#map')return mapWalk(world,earth,poses);
     const mobile=mobileGraphics();
     const android=/Android/.test(navigator.userAgent)||navigator.userAgentData?.platform==='Android';
@@ -1765,7 +1765,7 @@ ${bedLight('terrainPoint.y')}
     }
     const joints=person.joints;
     const [swimLine,restLine]={resident:[1.02,1.41],mark:[1.10,1.42],lina:[1.12,1.43],ilya:[1.12,1.45],
-        elina:[.59*person.height,.79*person.height]}[chosen];
+        elina:[.59*person.height,.79*person.height],girl:[.59*person.height,.79*person.height]}[chosen];
     const prize=makeCatchFish(),rewardPoint=new THREE.Vector3();
     prize.visible=false;scene.add(prize);
     const hookFish=new THREE.Sprite(new THREE.SpriteMaterial({transparent:true,depthWrite:false}));
@@ -2490,7 +2490,8 @@ ${bedLight('terrainPoint.y')}
                     else if(acts.acting)acts.wake();
                     else{
                         acts.cancel();target=null;motionState.stop();
-                        if(venue?.clinic)clinic.action(venue.clinic,venue.station);
+                        if(venue?.crew)venue.crew();
+                        else if(venue?.clinic)clinic.action(venue.clinic,venue.station);
                         else if(venue)acts.venueMenu(venue,e);
                         else acts.tap(ray,hit?.point,e,home.item);
                     }
@@ -2849,7 +2850,7 @@ ${bedLight('terrainPoint.y')}
             const busy=swimming>0||depthHere>.45||tractor.driving||ride.riding||ride.boarding.state||autos.active||
                 acts.acting||acts.resting||acts.busy||garden.action||fishing.cast||editing||social.open||city.busy||
                 litter.picking||berries.picking||mushrooms.picking;
-            if(!busy)body.jump(p,ResidentChoice.selected==='elina'?2.8:3.1);
+            if(!busy)body.jump(p,person.height<1.4?2.8:3.1);
         }
         if(swimming>0){
             const stroke=clamp((pace-.05)/.9,0,1);
