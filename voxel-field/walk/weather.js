@@ -194,7 +194,7 @@ const WorldWeather=(()=>{
             own?.call(this,shader,...args);
             shader.uniforms.wxSnow=uniforms.wxSnow;
             shader.vertexShader='uniform float wxSnow;\n'+shader.vertexShader.replace('#include <begin_vertex>',
-                '#include <begin_vertex>\ntransformed.y+=wxSnow*.075;');
+                '#include <begin_vertex>\ntransformed.y+=wxSnow*.085;');
         };
         m.customProgramCacheKey=function(){return (key?key.call(this):'')+'-over-snow';};
         return m;
@@ -210,7 +210,7 @@ const WorldWeather=(()=>{
             #else
             float wxDriftV=.5;
             #endif
-            transformed.y+=wxSnow*(.035+.048*wxDriftV)*smoothstep(.35,.8,objectNormal.y);   // не выше ~8 см: ленты дорог подняты на wxSnow*.075`:
+            transformed.y+=wxSnow*(.035+.048*wxDriftV)*smoothstep(.35,.8,objectNormal.y);   // не выше ~8 см: ленты дорог подняты на wxSnow*.085 (liftOverSnow)`:
             'transformed.y+=wxSnow*.07*smoothstep(.35,.8,objectNormal.y);';
         const vDecl=tex&&!/uniform sampler2D soilDetail/.test(shader.vertexShader)?'uniform sampler2D soilDetail;\n':'';
         shader.vertexShader='uniform float wxSnow;varying vec2 wxXZ;\n'+vDecl+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
