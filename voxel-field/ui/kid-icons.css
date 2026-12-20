@@ -24,6 +24,11 @@ html body [data-art="flower-anemone"]{--sheet:url(../walk/icons/flowers/anemone.
 html body [data-art="flower-ranunculus"]{--sheet:url(../walk/icons/flowers/ranunculus.webp)}
 html body [data-art="garden-dug"]{--sheet:url(../walk/icons/garden/dug.webp)}
 html body [data-art="garden-basket"]{--sheet:url(../walk/icons/garden/harvest.webp)}
+/* «Убрать / снести» — картинка самой вещи и красный крестик (как «отказаться» в гиде). */
+html body :is([data-art="kid-remove-flowers"],[data-art="kid-remove-room"],[data-art="kid-remove-edge"]){--grid:contain;--col:50%;--row:50%}
+html body [data-art="kid-remove-flowers"]{--sheet:url(icons/remove-flowers.webp)}
+html body [data-art="kid-remove-room"]{--sheet:url(icons/remove-room.webp)}
+html body [data-art="kid-remove-edge"]{--sheet:url(icons/remove-edge.webp)}
 
 /* ---------- Меню ☰: плитки «большая картинка + одно слово» ---------- */
 html body #life-menu>div.kid-grid{display:grid!important;grid-template-columns:repeat(3,96px);gap:6px!important;padding:10px!important;width:max-content;max-width:calc(100vw - 20px)}
