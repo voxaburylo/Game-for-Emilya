@@ -6,6 +6,24 @@ const stick = pad.querySelector('i');
 const hint = document.querySelector('#hint');
 const clamp = (n, lo, hi) => Math.max(lo, Math.min(hi, n));
 
+// Milestones reflect the startup work already reached, not elapsed time.
+function loadingStep(percent,label){
+    if(statusBox.querySelector('button'))return;
+    statusBox.style.setProperty('--loaded',percent+'%');
+    document.querySelector('#load-stage').textContent=label;
+}
+function finishLoading(){
+    // A nonessential script may have failed while the game still drew its first frame.
+    document.getElementById('retry-load')?.remove();
+    statusBox.style.setProperty('--loaded','100%');
+    if(!statusBox.animate||window.matchMedia('(prefers-reduced-motion: reduce)').matches){
+        statusBox.hidden=true;
+        return;
+    }
+    const fade=statusBox.animate([{opacity:1},{opacity:0}],{duration:260,easing:'ease-out'});
+    fade.onfinish=()=>{if(!statusBox.querySelector('button'))statusBox.hidden=true;};
+}
+
 async function getAsset(url) {
     const response = await fetch(url);
     if (!response.ok) throw new Error('Не удалось загрузить ' + url);
@@ -459,6 +477,7 @@ async function mapWalk(world,earth,poses) {
         const look=PersonLook.mine();
         heroMotion.src=look?.base==='elina'&&look.costume==='rumi'?'models/elina-rumi-map.webp':'models/elina-map.webp';
     }
+    loadingStep(68,'Завантажуємо карту…');
     const [tackle]=await Promise.all([getAsset('map-tackle.json').then(r=>r.json()),sprites.decode(),atlas.decode(),motion.decode(),elina&&heroMotion.decode()]);
     const animalRows={husky:4,horse:5,deer:6,stag:7,fox:8,wolf:9};
     const cycles={idle:0,walk:1,run:2,browse:3};
@@ -785,7 +804,8 @@ async function mapWalk(world,earth,poses) {
         life.update(now,{x,z},(b,height)=>({x:w/2+((b.x-x)*cosine+(b.z-z)*sine)*scale,y:h/2+((b.x-x)*sine-(b.z-z)*cosine)*scale-(height?height*scale:7)}),fishing);
         requestAnimationFrame(frame);
     }
-    statusBox.hidden=true;requestAnimationFrame(frame);
+    frame(await new Promise(requestAnimationFrame));
+    finishLoading();
 }
 
 // Картинки земли и леса, нужные для первого кадра.
@@ -809,8 +829,7 @@ async function play() {
     const chosen=await ResidentChoice.choose();
     // Кем играем — для мини-игр (рыбалка берёт ту же модель и внешность).
     globalThis.walkHero={model:chosen,look:()=>{const l=typeof PersonLook!=='undefined'&&PersonLook.mine();return l&&l.base===chosen?l:null;}};
-    const stage=document.querySelector('#load-stage');
-    stage.textContent='Загружаем участок…';window.splash?.step(.25);window.walkDiagnostics?.mark?.(0);
+    loadingStep(23,'Загружаем участок…');window.walkDiagnostics?.mark?.(0);
     const world = await (await getAsset('valley.json')).json();
     shapeMeadow(world);
     // Пологие берега реки (river.js) — до площадок, чтобы они считались по новым берегам.
@@ -976,6 +995,7 @@ async function play() {
     terrain.setIndex(triangles); terrain.computeVertexNormals();
     const mask=riverSandMask(world,valley),sandMask=new THREE.DataTexture(mask.bytes,mask.cols,mask.rows);
     sandMask.minFilter=sandMask.magFilter=THREE.LinearFilter;sandMask.needsUpdate=true;
+    loadingStep(40,'Готуємо берег і стежки…');
     const [grain,sandAtlas]=await Promise.all([texture('soil-detail-snow.webp'),texture('models/river-sand.webp')]);
     grain.colorSpace=THREE.NoColorSpace; grain.wrapS=grain.wrapT=THREE.RepeatWrapping;
     const land = new THREE.Mesh(terrain,new THREE.MeshLambertMaterial({map:await texture('ground.jpg')}));
@@ -1321,6 +1341,7 @@ ${paint.bedShader}
         `);
     };
     light.applyTerrain(water.material);
+    loadingStep(55,'Завантажуємо ліс…');
     await Promise.all([...groups.keys()].map(async type=>{
         const isTree=type.startsWith('forest_');
         const modelUrl=type+'.mesh'+(isTree?'?v=branches31':type==='wild_rock'?'?v=surface12':'');
@@ -1669,7 +1690,7 @@ ${bedLight('terrainPoint.y')}
 
     const wildlife=createWildlife(world,floor),animals=wildlife.animals;
     if(lost)return;
-    stage.textContent='Загружаем персонажа…';window.splash?.step(.55);window.walkDiagnostics?.mark?.(1);
+    loadingStep(73,'Загружаем персонажа…');window.walkDiagnostics?.mark?.(1);
     // Only the resident is needed to start playing; animals arrive in the background.
     const person=await spawn('resident');
     globalThis.ModelView?.attach(renderer,person);
@@ -3177,7 +3198,7 @@ ${bedLight('terrainPoint.y')}
     // screen, instead of freezing the first seconds of play (gpu-warm.js).
     if(lost)return;
     const gpuWarm=createGpuWarm(THREE,renderer,scene,camera,worldOverlay);
-    stage.textContent='Готовим картинку…';window.splash?.step(.85);window.walkDiagnostics?.mark?.(2);
+    loadingStep(90,'Готовим картинку…');window.walkDiagnostics?.mark?.(2);
     camera.updateMatrixWorld();await hd.warm(graphics.mode);window.walkDiagnostics?.mark?.(3);await gpuWarm.now();window.walkDiagnostics?.mark?.(4);
     // Один настоящий кадр за экраном загрузки: планшет доделывает программы и
     // картинки здесь, а не в первом кадре игры (было замирание 6–9 с).
@@ -3185,7 +3206,8 @@ ${bedLight('terrainPoint.y')}
     globalThis.prepareForScreen=o=>prepareObject(renderer,scene,camera,o);
     if(lost)return;
     gpuWarm.start();
-    frame(performance.now());statusBox.hidden=true;
+    frame(performance.now());
+    if(!lost)finishLoading();
     // Новичок сначала выбирает участок. У кого участок уже есть, тот сразу у своего дома.
     // Если сервер участков пока не ответил (нет интернета), не предлагаем «новый» участок:
     // ждём ответа и тогда ставим к дому или открываем выбор.
@@ -3224,11 +3246,11 @@ function graphicsFailure(){
     const retry=document.createElement('button'),map=document.createElement('button');
     retry.textContent='Повторить';retry.onclick=()=>location.reload();
     map.textContent='Карта 2D';map.onclick=()=>location.replace('#map');
-    statusBox.append(document.createElement('br'),retry,map);
+    statusBox.querySelector('.valley-load').append(retry,map);
 }
 play().catch(err=>{
     if(statusBox.querySelector('button'))return;
     statusBox.hidden=false;
     document.querySelector('#load-stage').textContent='Не удалось открыть тропу. '+err.message;
-    const reload=document.createElement('button');reload.textContent='Повторить';reload.onclick=()=>location.reload();statusBox.append(document.createElement('br'),reload);
+    const reload=document.createElement('button');reload.textContent='Повторить';reload.onclick=()=>location.reload();statusBox.querySelector('.valley-load').append(reload);
 });

@@ -1,0 +1,19 @@
+<!doctype html><html lang="ru"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Плитка-кнопка: 4 вида</title>
+<link rel="stylesheet" href="../../ui/theme.css"><link rel="stylesheet" href="../../ui/tile.css">
+<style>body{margin:0;padding:16px;background:#cfd8cc;font-family:var(--ui-font)}h2{font:800 15px var(--ui-font);margin:14px 0 6px;color:#22362b}
+.row{display:flex;gap:10px;flex-wrap:wrap;padding:10px;background:var(--ui-paper);border-radius:18px;box-shadow:var(--ui-shadow)}
+.note{font:600 12px var(--ui-font);color:#5d6f62;margin:4px 0 0}</style></head><body>
+<!-- Стенд для снимков задачи A3: настоящие картинки из игры (мебель, гараж, крыша), монет у игрока 100. -->
+<h2>Мебель</h2><div class="row" id="furn"></div>
+<h2>Гараж</h2><div class="row" id="garage"></div>
+<h2>Крыша</h2><div class="row" id="roof"></div>
+<p class="note">Слева направо: обычная · выбрана · не хватает монет · уже есть. Монет: <b id="coins">100</b></p>
+<script src="../../ui/tile.js"></script><script>
+const coins=100,F='../../walk/furniture/thumbs/',G='../../walk/garage-thumbs/niva/',R='../../walk/roof/thumb-';
+const sets={
+ furn:[{img:F+'Sofa_01.jpg',label:'Диван',price:60},{img:F+'ArmChair_01.jpg',label:'Кресло',price:40,selected:true},{img:F+'GothicBed_01.jpg',label:'Кровать',price:180},{img:F+'Rockingchair_01.jpg',label:'Качалка',price:50,owned:true}],
+ garage:[{img:G+'rim-1.webp',label:'Диски',price:45},{img:G+'tyre-1.webp',label:'Шины',price:70,selected:true},{img:G+'engine-2.webp',label:'Мотор',price:400},{img:G+'neon-3dff6a.webp',label:'Неон',price:30,owned:true}],
+ roof:[{img:R+'clay_roof_tiles_03.jpg',label:'Черепица',price:80},{img:R+'roof_slates_02.jpg',label:'Сланец',price:90,selected:true},{img:R+'reed_roof_04.jpg',label:'Камыш',price:250},{img:R+'corrugated_iron.jpg',label:'Жесть',price:20,owned:true}]};
+for(const [k,list] of Object.entries(sets))document.getElementById(k).innerHTML=list.map(o=>Tile.html({...o,coins})).join('');
+</script></body></html>
