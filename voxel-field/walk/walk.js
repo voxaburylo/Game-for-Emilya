@@ -789,7 +789,7 @@ async function mapWalk(world,earth,poses) {
 }
 
 // Картинки земли и леса, нужные для первого кадра.
-const startTextures=['soil-detail.jpg','models/river-sand.webp','ground.jpg','models/soil-turn.webp',
+const startTextures=['soil-detail-snow.webp','models/river-sand.webp','ground.jpg','models/soil-turn.webp',
     'models/ground-forest.webp','models/ground-dirt.webp','models/ground-grass.webp','models/ground-soil.webp',
     'models/ground-gravel.webp','models/ground-grass-relief.webp','models/ground-soil-relief.webp',
     'models/forest-oak.webp','models/forest-pine.webp','models/forest-spruce.webp','models/forest-birch.webp',
@@ -976,7 +976,7 @@ async function play() {
     terrain.setIndex(triangles); terrain.computeVertexNormals();
     const mask=riverSandMask(world,valley),sandMask=new THREE.DataTexture(mask.bytes,mask.cols,mask.rows);
     sandMask.minFilter=sandMask.magFilter=THREE.LinearFilter;sandMask.needsUpdate=true;
-    const [grain,sandAtlas]=await Promise.all([texture('soil-detail.jpg'),texture('models/river-sand.webp')]);
+    const [grain,sandAtlas]=await Promise.all([texture('soil-detail-snow.webp'),texture('models/river-sand.webp')]);
     grain.colorSpace=THREE.NoColorSpace; grain.wrapS=grain.wrapT=THREE.RepeatWrapping;
     const land = new THREE.Mesh(terrain,new THREE.MeshLambertMaterial({map:await texture('ground.jpg')}));
     const overlay=createPlotSelection(),light=createGardenLight(THREE,scene,world,ground,sun,{exclude:(x,z,type)=>type.startsWith('forest_')&&earth.felled.has(x+','+z)});
