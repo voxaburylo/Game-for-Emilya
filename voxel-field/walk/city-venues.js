@@ -385,7 +385,8 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             const [u,v]=plan.local(p.x,p.z);
             if(nearby&&inside.visible&&staff){
                 const exam=here?clinic?.treatment:null;
-                staff.update(dt,u,v,exam?.progress??null,exam?.kind,clinic?.height);
+                if(plan.clinic)staff.update(dt,u,v,exam?.progress??null,exam?.kind,clinic?.height,{busy:here&&!!clinic?.active,here});
+                else staff.update(dt,u,v,here);
             }
             const open=!hidden&&(door.passer||Math.abs(u)<1.4&&Math.abs(v-Z)<2);
             door.open=Math.max(0,Math.min(1,door.open+(open?1:-1)*dt*4));
@@ -410,7 +411,11 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
                 // Passing the café shouldn't warm two 2048² character atlases
                 // for a hospital entirely behind the camera.
                 if(plan.clinic&&!staff&&(here||(!sealed&&(insideFootprint||windowVisible)))){
-                    staff=createClinicStaff(THREE,{inside,plan,shared,details});
+                    staff=createClinicStaff(THREE,{inside,plan,shared,details,mobile});
+                }
+                // Полицейские за стойкой и за компьютером (police-crew.js).
+                if(o.s==='police'&&!staff&&typeof createPoliceCrew==='function'&&(here||(!sealed&&(insideFootprint||windowVisible)))){
+                    staff=createPoliceCrew(THREE,{inside,plan,details});
                 }
             }
             front.visible=!here||cz<Z;
@@ -438,6 +443,12 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
                     if(!localRay.intersectBox(box,point))continue;
                     const distance=point.distanceTo(localRay.origin);
                     if(distance<(hit?.distance??limit))hit={distance,station};
+                }
+                if(hit?.station==='patient'){
+                    // Дать пациенту воды: куда встать и что сделать, в мире улицы.
+                    const life=staff.patients,id=hit.patient,at=life.spot(id);
+                    return {...hit,clinic:door.room,spot:plan.point(at.x,at.z),face:plan.point(at.face.x,at.face.z),
+                        valid:()=>!!staff&&staff.patients===life&&life.valid(id)&&active===door.room,help:()=>life.help(id)};
                 }
                 if(hit)return {...hit,clinic:door.room};
                 return;

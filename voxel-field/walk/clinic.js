@@ -343,11 +343,56 @@ function createClinic(services,{city,earth,message,react,player,move}){
 
     const visits=clinicVisits({services,city,earth,health:W,pets:sickPets,shift,react,message,player,move,free});
 
+    // ---------- helping a patient (clinic-life.js) ----------
+    // Нажал на пациента: житель подходит и даёт ему стакан воды. Пациент
+    // улыбается, над ним сердечко. Монетка — не больше 8 за игровой день.
+    const aidKey='riverside.clinic.aid.v1',aidCap=8;
+    let aid=null;
+    function aidAction(hit){
+        if(visits.active)visits.cancel();
+        aid?.route?.stop();
+        if(!hit?.valid?.())return;
+        aid={hit,route:move(hit.spot)};
+    }
+    function aidReward(){
+        let day=0,n=0;
+        const today=Math.floor(Date.now()/864e5);
+        try{({day,n}=JSON.parse(localStorage.getItem(aidKey))||{});}catch{}
+        if(day!==today)n=0;
+        if(n>=aidCap)return 0;
+        try{localStorage.setItem(aidKey,JSON.stringify({day:today,n:n+1}));}catch{}
+        earth.pay?.(-1);
+        return 1;
+    }
+    function aidUpdate(dt,p){
+        const a=aid;
+        if(!a)return;
+        if(!a.hit.valid()||player.busy()){a.route?.stop();aid=null;return;}
+        if(a.route){
+            if(Math.hypot(p.x-a.hit.spot.x,p.z-a.hit.spot.z)>.3){
+                if(!a.route.active())aid=null;
+                return;
+            }
+            a.route.stop();a.route=null;a.t=0;
+        }
+        if(player.walking()){aid=null;return;}
+        player.face(a.hit.face,dt);
+        if((a.t+=dt)<.45)return;
+        aid=null;
+        if(!a.hit.help())return;
+        player.gesture?.('pick');
+        react?.('smile');
+        const coin=aidReward();
+        globalThis.Skills?.addXp?.('social',3);
+        try{window.dispatchEvent(new CustomEvent('riverside:joy',{detail:{text:coin?'❤️ +₵ 1':'❤️'}}));}catch{}
+    }
+
     // ---------- getting a little unwell ----------
     let lastSay=0,lastHint=0,forestTime=0;
     function update(dt,p){
         hero=p;
         if(document.hidden)return;
+        aidUpdate(dt,p);
         visits.update(dt,p);
         W.tick(dt);
         if(visits.active)return;
@@ -371,6 +416,6 @@ function createClinic(services,{city,earth,message,react,player,move}){
         }
     }
     // For checks and for other parts of the game.
-    return {update,ask,callAmbulance,shift,action:visits.action,cancel:visits.cancel,label:visits.label,view:visits.view,
-        get treatment(){return visits.treatment;},get height(){return player?.height();}};
+    return {update,ask,callAmbulance,shift,aid:aidAction,action:visits.action,cancel:visits.cancel,label:visits.label,view:visits.view,
+        get treatment(){return visits.treatment;},get active(){return visits.active;},get height(){return player?.height();}};
 }

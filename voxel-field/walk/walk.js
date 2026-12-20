@@ -2172,7 +2172,7 @@ ${bedLight('terrainPoint.y')}
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
     const services=createServices(THREE,scene,{city,earth,ground,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const clinic=createClinic(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
-        player:{id:()=>ResidentChoice.selected,height:()=>person.height,walking:()=>!!target,
+        player:{id:()=>ResidentChoice.selected,height:()=>person.height,walking:()=>!!target,gesture:n=>person.gesture?.(n),
             busy:()=>garden.enabled||garden.building||tractor.driving||ride.riding||acts.acting||fishing.cast||social.open,
             face(q,dt){
                 const p=resident.position,turn=Math.atan2(p.x-q.x,p.z-q.z)-resident.rotation.y;
@@ -2484,7 +2484,8 @@ ${bedLight('terrainPoint.y')}
                     else if(acts.acting)acts.wake();
                     else{
                         acts.cancel();target=null;motionState.stop();
-                        if(venue?.clinic)clinic.action(venue.clinic,venue.station);
+                        if(venue?.station==='patient')clinic.aid(venue);
+                        else if(venue?.clinic)clinic.action(venue.clinic,venue.station);
                         else if(venue)acts.venueMenu(venue,e);
                         else acts.tap(ray,hit?.point,e,home.item);
                     }
