@@ -1852,7 +1852,7 @@ ${bedLight('terrainPoint.y')}
     const cottage=createCottageGarden(THREE,scene,world,ground,earth,light);
     const garageDoors=createGarageDoors(THREE,scene,earth);
     const roofs=createRoofs(THREE,scene,earth);globalThis.walkRoofs=roofs;
-    const furniture=createFurniture(THREE,scene,{earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
+    const furniture=createFurniture(THREE,scene,{camera,earth,cottage,floorAt:(x,z)=>earth.foundationAt(x,z)?.deck??floor(x,z),
         menu:document.querySelector('#landscape-menu'),closeCatalog:()=>garden.closeCatalog(),openBuild:()=>garden.showPage('building'),
         message:t=>{hint.textContent=t;hint.hidden=!t;}});
     // Новая вещь появляется возле жителя, а не в точке (0,0) на дне реки (20.12.2026).

@@ -173,7 +173,7 @@ function createDoorMotion(item){
     };
 }
 
-function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,message,openBuild}){
+function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,message,openBuild,camera}){
     const kindOf=id=>furnitureOpenings[id]?'opening':stepMaterials[id]?'steps':Object.keys(furnitureKinds).find(k=>furnitureKinds[k].includes(id))||'free';
     const storage='riverside.walk.furniture.v1',root=new THREE.Group();root.name='furniture';scene.add(root);
     const loader=new THREE.GLTFLoader(),models=new Map();
@@ -687,16 +687,50 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     }
 
     // ---------- ghost and selection ----------
+    // C3 (20.12.2026): вместо полоски слов внизу — круглые значки прямо над вещью, как в Симс.
+    // Новая вещь: ⟳ повернуть, зелёная галочка «купить», красный крестик «не надо».
+    // Купленная: ⟳ повернуть, ✥ переставить, копия, монетки «продать» и крестик «готово».
+    // Подписи мелкие, понятно и без них. Значки едут за вещью, пока её тянут пальцем.
+    const svg=d=>'<svg viewBox="0 0 24 24" aria-hidden="true">'+d+'</svg>';
+    const padIcons={
+        rotate:svg('<path d="M19 12a7 7 0 1 1-2.05-4.95" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/><path d="M20.5 3.5v5h-5" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>'),
+        place:svg('<path d="M5 12.5l4.5 4.5L19 7.5" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/>'),
+        close:svg('<path d="M6.5 6.5l11 11M17.5 6.5l-11 11" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/>'),
+        move:svg('<path d="M12 3v18M3 12h18M12 3l-3 3M12 3l3 3M12 21l-3-3M12 21l3-3M3 12l3-3M3 12l3 3M21 12l-3-3M21 12l-3 3" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>'),
+        copy:svg('<rect x="8" y="8" width="12" height="12" rx="2.5" fill="none" stroke="currentColor" stroke-width="2.3"/><path d="M5 15.5V6a2 2 0 0 1 2-2h8.5" fill="none" stroke="currentColor" stroke-width="2.3" stroke-linecap="round"/>'),
+        lock:svg('<rect x="5" y="10.5" width="14" height="10" rx="2.5" fill="currentColor"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" fill="none" stroke="currentColor" stroke-width="2.4"/>')};
+    const coinArt='../ui/toys/coins.webp';   // страница игры — walk/
+    const padButton=(k,label,extra='')=>`<button type="button" data-f="${k}" aria-label="${label}" title="${label}"><i>${k==='remove'?`<img src="${coinArt}" alt="">`:padIcons[k]}${extra}</i><small>${label}</small></button>`;
     const bar=document.createElement('div');bar.id='furn-bar';bar.hidden=true;
-    bar.innerHTML='<b id="furn-name"></b><div><button type="button" data-f="rotate">⟳ Повернуть</button><button type="button" data-f="place">✓ Поставить</button><button type="button" data-f="copy" hidden>Копия</button><button type="button" data-f="move" hidden>✥ Переставить</button><button type="button" data-f="remove" hidden>🗑 Убрать</button><button type="button" data-f="close">Готово</button></div>';
+    bar.innerHTML='<b id="furn-name"></b><div>'+padButton('rotate','Повернуть')+padButton('place','Купить','<em>'+padIcons.lock+'</em>')+padButton('move','Переставить')+padButton('copy','Копия')+padButton('remove','Продать','<s></s>')+padButton('close','Отказаться')+'</div>';
     document.body.append(bar);
-    const css=document.createElement('style');css.textContent=`#furn-bar[hidden],#furn-bar [hidden]{display:none!important}#furn-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));z-index:30;background:#fbfaf5f2;border:1px solid #d9dccf;border-radius:16px;padding:8px 10px;box-shadow:0 4px 18px #0003;display:flex;flex-direction:column;gap:6px;align-items:center;max-width:96vw;color:#24302a;font:14px system-ui,sans-serif}
-#furn-bar div{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}#furn-bar button{border:1px solid #cfd6c6;background:#eef1e8;border-radius:11px;padding:9px 11px;font:600 14px system-ui;color:#24302a;white-space:nowrap}
-#furn-bar{width:max-content}@media(max-width:420px){#furn-bar button{padding:9px 8px;font-size:13px}}
+    const css=document.createElement('style');css.textContent=`#furn-bar[hidden],#furn-bar [hidden]{display:none!important}
+#furn-bar{position:fixed;left:50%;top:auto;bottom:max(12px,env(safe-area-inset-bottom));transform:translateX(-50%);z-index:30;display:flex;flex-direction:column-reverse;gap:3px;align-items:center;
+  max-width:96vw;color:#24302a;font:600 11px var(--ui-font,system-ui,sans-serif);pointer-events:none;width:max-content}
+#furn-bar.at-item{bottom:auto;transform:translate(-50%,-100%)}
+#furn-bar>div{display:flex;gap:8px;justify-content:center;pointer-events:auto}
+#furn-bar b{font:600 11px/1.2 var(--ui-font,system-ui);padding:2px 8px;border-radius:999px;background:#fbfaf5e6;box-shadow:0 1px 5px #0002;max-width:70vw;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#furn-bar b:empty{display:none}
+#furn-bar button{display:flex;flex-direction:column;align-items:center;gap:2px;border:0;background:none;padding:0;color:#24302a;font:inherit;cursor:pointer;-webkit-tap-highlight-color:transparent}
+#furn-bar button i{position:relative;display:grid;place-items:center;width:54px;height:54px;border-radius:50%;background:#fbfaf5;border:2px solid #fff;box-shadow:0 3px 10px #0004;color:#2f4a3a}
+#furn-bar button svg{width:28px;height:28px}
+#furn-bar button img{width:40px;height:40px;object-fit:contain}
+#furn-bar button small{font:600 10px/1.1 var(--ui-font,system-ui);color:#fff;text-shadow:0 1px 3px #000c,0 0 2px #000a;white-space:nowrap}
+#furn-bar [data-f=place] i{background:#2f9a55;color:#fff;width:62px;height:62px}
+#furn-bar [data-f=place] svg{width:34px;height:34px}
+#furn-bar [data-f=close] i{background:#d9433a;color:#fff}
+#furn-bar [data-f=place] em{display:none}
+#furn-bar [data-f=place]:disabled i{background:#b7bdb4;color:#eef0ea}
+#furn-bar [data-f=place].short:disabled em{display:grid;place-items:center;position:absolute;right:-6px;top:-6px;width:26px;height:26px;border-radius:50%;background:#d9433a;color:#fff;border:2px solid #fff}
+#furn-bar [data-f=place].short:disabled em svg{width:14px;height:14px}
+#furn-bar [data-f=remove] s{position:absolute;right:-4px;bottom:-2px;min-width:22px;height:22px;border-radius:11px;background:#2f9a55;color:#fff;border:2px solid #fff;font:800 11px/18px var(--ui-font,system-ui);text-decoration:none;padding:0 4px}
+#furn-bar [data-f=remove] s:empty{display:none}
+#furn-bar button:active i{transform:scale(.93)}
+#furn-bar button:focus-visible i{outline:3px solid #2f9a55;outline-offset:2px}
+@media(max-width:420px){#furn-bar>div{gap:6px}#furn-bar button i{width:50px;height:50px}#furn-bar [data-f=place] i{width:58px;height:58px}}
 body:has(#build-bar:not([hidden])) #furn-shelf{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 52px);left:8px;right:8px;border-radius:16px;padding-bottom:6px}
-body:has(#build-bar:not([hidden])) #furn-bar{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 54px)}
-body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 168px)!important}
-#furn-bar button[data-f=place]{background:#3d7a52;color:#fff;border-color:#3d7a52}#furn-bar button:disabled{opacity:.4}
+body:has(#build-bar:not([hidden])) #furn-bar:not(.at-item){bottom:calc(max(8px,env(safe-area-inset-bottom)) + 54px)}
+body:has(#furn-bar:not([hidden]):not(.at-item)) #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 120px)!important}
 .garden-options button[data-furn-shop]::before{display:none}.garden-options button img{width:min(60px,13vw);height:min(60px,13vw);border-radius:8px;object-fit:cover}`;
     document.head.append(css);
     const nameEl=bar.querySelector('#furn-name'),btn=k=>bar.querySelector(`[data-f=${k}]`);
@@ -730,7 +764,10 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         ghost.obj.visible=!hiddenByLevel(ghost);
         if(!ghost.obj.visible)ghost.valid=false;
         if(!mineAt(ghost))ghost.valid=false;   // не свой участок — вещь красная, «Поставить» не нажать
-        pose(ghost);btn('place').disabled=!ghost.valid||(!ghost.from&&(earth.buildShort?earth.buildShort(priceOf(ghost.id))>0:priceOf(ghost.id)>earth.family.coins));
+        const short=!ghost.from&&(earth.buildShort?earth.buildShort(priceOf(ghost.id))>0:priceOf(ghost.id)>earth.family.coins);
+        pose(ghost);btn('place').disabled=!ghost.valid||short;
+        // Не хватает монет — серая галочка с красным замком (видно без чтения).
+        btn('place').classList?.toggle('short',!!short);
         if(stepMaterials[ghost.id]||stairIds.includes(ghost.id)){
             const note=ghost.valid?ghost.treads+' × '+Math.round(ghost.rise*100/ghost.treads)+' см · '+ghost.run.toFixed(2)+' м':(ghost.reason||'Звільни прохід до сходів');
             nameEl.textContent=note+(ghost.from?'':' · ₵ '+priceOf(ghost.id));
@@ -739,11 +776,45 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         if(redShell){ghost.obj.remove(redShell);redShell=null;}
         if(!ghost.valid){const s=ghost.size;redShell=box(s.x+.04,s.y+.04,s.z+.04,tintRed,0,s.y/2,0);ghost.obj.add(redShell);}
     }
+    function caption(k,label){const b=btn(k),t=b?.querySelector?.('small');if(!t)return;b.setAttribute?.('aria-label',label);b.title=label;t.textContent=label;}
     function showBar(mode,label){
         bar.hidden=false;nameEl.textContent=label;
         const id=(ghost||selected)?.id;
         btn('rotate').hidden=!!stepMaterials[id]||railingIds.includes(id);btn('place').hidden=mode!=='ghost';btn('copy').hidden=mode!=='selected';btn('move').hidden=mode!=='selected';btn('remove').hidden=mode!=='selected';
+        caption('place',ghost?.from?'Поставить':'Купить');
+        caption('close',mode==='ghost'?'Отказаться':'Готово');
+        const sale=btn('remove')?.querySelector?.('s');if(sale)sale.textContent=mode==='selected'&&selected?.paid?'+'+Math.floor(priceOf(selected.id)/2):'';
+        followPad();
     }
+    // Значки стоят над верхом вещи на экране. Если вещь за краем экрана или за камерой — внизу, как раньше.
+    const padTop=new THREE.Vector3(),padBox=new THREE.Box3();
+    let padLoop=0;
+    function placePad(){
+        padLoop=0;
+        if(bar.hidden){bar.classList?.remove('at-item');return;}
+        const item=ghost||selected,o=item?.obj;
+        let at=null;
+        if(o?.visible&&camera){
+            padBox.setFromObject(o);
+            if(!padBox.isEmpty()){
+                padBox.getCenter(padTop);padTop.y=padBox.max.y+.15;
+                const q=padTop.clone().project(camera);
+                if(q.z<1&&Math.abs(q.x)<1.1&&Math.abs(q.y)<1.1)at=[(q.x+1)/2*innerWidth,(1-q.y)/2*innerHeight];
+            }
+        }
+        const w=bar.offsetWidth||300,h=bar.offsetHeight||80,top=at&&at[1]-h>70;
+        bar.classList?.toggle('at-item',!!top);
+        if(top){
+            // Не залезать на кнопки камеры стройки справа (walk.js, #build-camera).
+            let right=innerWidth-6;
+            const cam=document.getElementById?.('build-camera'),r=cam&&!cam.hidden&&cam.getBoundingClientRect?.();
+            if(r&&r.width&&at[1]-h<r.bottom&&at[1]>r.top&&r.left-w-12>0)right=r.left-6;
+            bar.style.left=Math.min(right-w/2,Math.max(w/2+6,at[0]))+'px';
+            bar.style.top=Math.min(innerHeight-120,at[1])+'px';
+        }else{bar.style.left='';bar.style.top='';}
+        followPad();
+    }
+    function followPad(){if(!padLoop&&!bar.hidden&&typeof requestAnimationFrame==='function')padLoop=requestAnimationFrame(placePad);}
     async function begin(id,from=null,copy=null){
         document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));cancelGhost();selected=null;editing=true;closeCatalog();
         const info=catalog.find(c=>c.id===id)||{name:id};
@@ -759,11 +830,28 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         const obj=await instance(id);if(ghost!==item){return;}
         item.obj=obj;item.size=obj.userData.size;root.add(obj);
         obj.traverse(o=>{if(o.isMesh){o.castShadow=false;}});
+        seeThrough(obj,true);
         if(from){
             const start=stepMaterials[id]?porchEdge(from):from;
             arrange(item,start.x,start.z);
         }else{const c=focusPoint();arrange(item,c.x,c.z);}
         refreshGhost();
+    }
+    // Примерка (C3): пока вещь не куплена и не поставлена, она полупрозрачная. Материалы копируются,
+    // чтобы не задеть такие же вещи в доме; при покупке возвращаются настоящие.
+    function seeThrough(obj,on){
+        obj.traverse(o=>{
+            if(!o.isMesh||o.isInstancedMesh)return;
+            if(on){
+                if(o.userData.realMaterial)return;
+                o.userData.realMaterial=o.material;
+                o.material=[].concat(o.material).map(m=>{const c=m.clone();c.transparent=true;c.opacity=Math.min(c.opacity??1,.6);return c;});
+                if(!Array.isArray(o.userData.realMaterial))o.material=o.material[0];
+            }else if(o.userData.realMaterial){
+                for(const m of [].concat(o.material))m.dispose();
+                o.material=o.userData.realMaterial;delete o.userData.realMaterial;
+            }
+        });
     }
     function releaseSteps(item){
         if(stepMaterials[item.id])item.obj.traverse(o=>{if(o.isInstancedMesh)o.dispose();});
@@ -800,6 +888,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         }else{ghost.paid=ghost.from.paid;releaseSteps(ghost.from);}
         holePreview([]);
         const item=ghost;ghost=null;if(redShell){item.obj.remove(redShell);redShell=null;}
+        seeThrough(item.obj,false);
         item.obj.traverse(o=>{if(o.isMesh)o.castShadow=true;});delete item.from;
         placed.push(item);if(item.wall)openWall(item);save();
         selected=null;bar.hidden=true;
@@ -836,9 +925,9 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
                 if(s!==selected||!placed.includes(s))return;
                 root.remove(s.obj);releaseSteps(s);closeWall(s);placed=placed.filter(o=>o!==s);selected=null;save();
                 if(back)earth.pay(-back);
-                showBar('none',back?'Убрано · вернули ₵ '+back:'Убрано');btn('rotate').hidden=true;
+                showBar('none',back?'Продано · вернули ₵ '+back:'Убрано');btn('rotate').hidden=true;
             };
-            if(globalThis.confirmItem)confirmItem({label:'Убрать предмет?',action:'Убрать',danger:true,
+            if(globalThis.confirmItem)confirmItem({label:back?'Продать предмет?':'Убрать предмет?',action:back?'Продать':'Убрать',danger:true,
                 image:catalog.find(c=>c.id===s.id)?.thumb||'furniture/thumbs/'+s.id+'.jpg',detail:back?'Вернётся ₵ '+back:'Без возврата монет',run:remove});
             else remove();
         }
