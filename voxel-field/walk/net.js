@@ -15,7 +15,10 @@ const NET_KEY='sb_publishable_6G_lLbkUOuX2kiDDNb3mtg_4_0bcFxn';
 
 // Общий дом комнаты собирается по хозяевам участков: своё (owner(o)==='mine') берётся
 // с устройства, чужое — из базы, ничьё (вне участков) — из базы плюс новое с устройства.
-const houseEntryKey={beds:b=>b.x+','+b.z,landscape:b=>b.x+','+b.z,walls:w=>w.x+','+w.z+','+w.axis,furniture:i=>[i?.id,i?.x,i?.z,i?.rot].join('|'),orchard:t=>t.x+','+t.z};
+// 20.12.2026: место и поворот округляем (ступеньки дублировались из-за 26.9 и 26.8999999,
+// душ — из-за поворота 3π вместо π).
+const houseRound=v=>Math.round((+v||0)*100)/100;
+const houseEntryKey={beds:b=>b.x+','+b.z,landscape:b=>b.x+','+b.z,walls:w=>w.x+','+w.z+','+w.axis,furniture:i=>[i?.id,houseRound(i?.x),houseRound(i?.z),houseRound((((+i?.rot||0)%(2*Math.PI))+2*Math.PI)%(2*Math.PI))].join('|'),orchard:t=>t.x+','+t.z};
 function mergeHouseByOwner(server,local,owner){
     const out={};
     for(const part of ['landscape','walls','furniture','orchard','beds']){
@@ -190,12 +193,17 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         return out;
     }
     let synced=null,applying=false,saving=null;
+    // Какие вещи сервер уже знает (для mergeLocal): запоминаем после каждой загрузки и записи.
+    const seenKey='riverside.walk.house.seen.'+room;
+    function readSeen(){try{const v=JSON.parse(localStorage.getItem(seenKey)||'null');return Array.isArray(v)?new Set(v):null;}catch{return null;}}
+    function rememberSeen(d){try{localStorage.setItem(seenKey,JSON.stringify((d?.furniture||[]).map(houseEntryKey.furniture)));}catch{}}
     async function apply(data){
         applying=true;
         try{
             earth.landscape.clear();for(const b of data.landscape||[])if(Number.isInteger(b?.x)&&Number.isInteger(b?.z))earth.landscape.set(b.x+','+b.z,b);
             earth.walls.clear();for(const w of data.walls||[])if(w&&['x','z'].includes(w.axis))earth.walls.set(wallKey(w.x,w.z,w.axis),w);
-            localStorage.setItem(furnitureKey,JSON.stringify(data.furniture||[]));
+            localStorage.setItem(furnitureKey,JSON.stringify(dropStray(data).furniture||[]));
+            rememberSeen(data);
             localStorage.setItem(orchardKey,JSON.stringify(Array.isArray(data.orchard)?data.orchard:[]));globalThis.orchard?.reload();
             earth.setRemoteBeds?.(H()?.lots?(Array.isArray(data.beds)?data.beds:[]).filter(b=>where(b)==='other'):[]);
             earth.touch();await furniture.reload();cottage.refreshWalls();
@@ -208,19 +216,25 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     let joined=false;
     function mergeLocal(server){
         let local=[];try{local=JSON.parse(localStorage.getItem(furnitureKey)||'[]');}catch{}
-        const land=new Map(),walls=new Map(),items=new Map(),itemKey=i=>[i?.id,i?.x,i?.z,i?.rot].join('|');
+        const land=new Map(),walls=new Map(),items=new Map(),itemKey=houseEntryKey.furniture;
         for(const b of server.landscape||[])if(Number.isInteger(b?.x)&&Number.isInteger(b?.z))land.set(b.x+','+b.z,b);
         for(const w of server.walls||[])if(w&&['x','z'].includes(w.axis))walls.set(wallKey(w.x,w.z,w.axis),w);
         for(const i of server.furniture||[])items.set(itemKey(i),i);
         let added=0;
         for(const [k,b] of earth.landscape)if(!land.has(k)){land.set(k,b);added++;}
         for(const [k,w] of earth.walls)if(!walls.has(k)){walls.set(k,w);added++;}
-        for(const i of local)if(!items.has(itemKey(i))){items.set(itemKey(i),i);added++;}
+        // 20.12.2026 «душ раздвоился»: вещь, которую сервер уже видел, а теперь её там нет, была
+        // переставлена или убрана (с другого устройства или аккаунта) — её не возвращаем.
+        // Добавляем только то, что сделано на этом устройстве и ещё ни разу не дошло до сервера.
+        const seen=readSeen();
+        for(const i of local){const k=itemKey(i);if(!items.has(k)&&!seen?.has(k)){items.set(k,i);added++;}}
         const trees=new Map();for(const t of server.orchard||[])if(Number.isFinite(t?.x)&&Number.isFinite(t?.z))trees.set(t.x+','+t.z,t);
         for(const t of readList(orchardKey))if(Number.isFinite(t?.x)&&!trees.has(t.x+','+t.z)){trees.set(t.x+','+t.z,t);added++;}
         const beds=new Map();for(const b of server.beds||[])if(Number.isInteger(b?.x)&&Number.isInteger(b?.z))beds.set(b.x+','+b.z,b);
         for(const b of ownBeds())if(JSON.stringify(beds.get(b.x+','+b.z))!==JSON.stringify(b)){beds.set(b.x+','+b.z,b);added++;}
-        return {data:{landscape:[...land.values()],walls:[...walls.values()],furniture:[...items.values()],orchard:[...trees.values()],beds:[...beds.values()]},added};
+        const furniture=[...items.values()],kept=dropStray({furniture}).furniture;
+        if(kept.length<furniture.length)added++;   // убрали мусор — сохранить мир заново
+        return {data:{landscape:[...land.values()],walls:[...walls.values()],furniture:kept,orchard:[...trees.values()],beds:[...beds.values()]},added};
     }
     async function pull(){
         const {data,error}=await client.from('world_state').select('data').eq('id',room).maybeSingle();
@@ -261,7 +275,9 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         if(a!=='mine'&&(o?.axis==='x'||o?.axis==='z')){const b=o.axis==='x'?myLot(x,z-1):myLot(x-1,z);if(b==='mine')return b;return a||b;}
         return a;
     }
-    const byOwner=(server,local)=>mergeHouseByOwner(server,local,where);
+    // 20.12.2026: ничья мебель на дне реки (диван и кровать в точке 0,0) из общего мира выбрасывается.
+    const dropStray=d=>d&&Array.isArray(d.furniture)&&globalThis.landStray?{...d,furniture:d.furniture.filter(f=>!globalThis.landStray(f?.x,f?.z))}:d;
+    const byOwner=(server,local)=>dropStray(mergeHouseByOwner(server,local,where));
     const entryKey=houseEntryKey;
     const mineOnly=d=>JSON.stringify(['landscape','walls','furniture','orchard','beds'].map(p=>(d?.[p]||[]).filter(o=>where(o)==='mine').map(entryKey[p]).sort()));
     async function push(again=0){
@@ -274,6 +290,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         }
         const {error}=await client.from('world_state').upsert({id:room,data,author:id,updated_at:new Date().toISOString()});
         if(error)return;
+        rememberSeen(data);
         if(JSON.stringify(data)!==JSON.stringify(local))await apply(data);else synced=snapshot();
         channel.send({type:'broadcast',event:'house',payload:{id}});
         if(H()?.lots&&again<2)setTimeout(async()=>{

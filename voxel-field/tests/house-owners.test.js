@@ -28,3 +28,9 @@ test('Старая логика «весь дом целиком» стирал�
     assert.ok(!old.landscape.some(b=>b.x===6));
     assert.ok(ctx.mergeHouseByOwner(server,local,owner).landscape.some(b=>b.x===6));
 });
+test('20.12.2026: одна и та же вещь с крошечной разницей места или поворота — одна, а не две',()=>{
+    const server={furniture:[{id:'steps_brick',x:-13,z:26.899999994039536,rot:0},{id:'shower_cabin',x:5,z:1,rot:3*Math.PI}]};
+    const local={furniture:[{id:'steps_brick',x:-13,z:26.9,rot:0},{id:'shower_cabin',x:5,z:1,rot:Math.PI}]};
+    const out=ctx.mergeHouseByOwner(server,local,o=>o.x>=100?false:'other');
+    assert.equal(out.furniture.length,2);
+});
