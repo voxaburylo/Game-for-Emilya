@@ -194,7 +194,7 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
     function model(id){
         if(!modelCache.has(id))modelCache.set(id,new Promise(ok=>{
             if(!gltfLoader)return ok(null);
-            gltfLoader.load('furniture/'+id+'/'+id+'.gltf',g=>{
+            gltfLoader.load('furniture/'+id+'/'+id+'.glb',g=>{
                 const s=g.scene,b=new THREE.Box3().setFromObject(s),c=b.getCenter(new THREE.Vector3());
                 s.position.set(-c.x,-b.min.y,-c.z);const w=new THREE.Group();w.add(s);
                 w.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});ok(w);
