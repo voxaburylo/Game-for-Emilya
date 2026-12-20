@@ -39,32 +39,26 @@
             ...group('Ворота',globalThis.carGarage?.gateItems?.()||[])]},
         {k:'demolish',name:'Снос',svg:'wreck',items:()=>demolishItems()},
     ];
-    // Мебель по комнатам. Предмет может жить в двух комнатах (зеркало — и в ванной, и в прихожей).
-    const extraRoom={wooden_bookshelf_worn:['Гостиная'],wooden_display_shelves_01:['Гостиная'],modern_wooden_cabinet:['Гостиная'],chinese_cabinet:['Гостиная'],
-        scandinavian_masonry_heater:['Гостиная'],vintage_grandfather_clock_01:['Гостиная'],painted_wooden_cabinet:['Кухня'],GothicCabinet_01:['Спальня'],
-        ornate_mirror_01:['Спальня','Ванная','Прихожая'],wall_clock:['Кухня','Прихожая'],hanging_picture_frame_02:['Прихожая']};
-    const roomsOf=it=>extraRoom[it.id]||(it.rooms||[it.cat]);
-    const inRoom=r=>()=>(globalThis.furnitureShop?.catalog||[]).filter(c=>roomsOf(c).includes(r));
+    // Мебель по комнатам. Где лежит вещь (rooms), её вид (type) и порядок (order) записаны
+    // в furniture/catalog.json — тот же список читает и старая полка мебели (furniture.js).
+    const inRoom=r=>()=>globalThis.furnitureShop?.inSection?.(r)||[];
     const byType=list=>{
-        const shop=globalThis.furnitureShop,groups=new Map();
-        for(const it of list){const t=it.group||shop?.typeOf?.(it)||'';if(!groups.has(t))groups.set(t,[]);groups.get(t).push(it);}
-        const rank=t=>{const i=typeOrder.indexOf(t);return i<0?99:i;};
-        return [...groups].sort((a,b)=>rank(a[0])-rank(b[0])).flatMap(([t,l])=>group(typeName[t]||t,furnItems(l)));
+        const shop=globalThis.furnitureShop,types=shop?.types||[],groups=new Map();
+        for(const it of list){const t=shop?.typeOf?.(it)||'';if(!groups.has(t))groups.set(t,[]);groups.get(t).push(it);}
+        const rank=t=>{const i=types.findIndex(x=>x.k===t);return i<0?99:i;};
+        const title=t=>types.find(x=>x.k===t)?.name||t;
+        return [...groups].sort((a,b)=>rank(a[0])-rank(b[0])).flatMap(([t,l])=>group(title(t),furnItems(l)));
     };
-    const typeOrder=['Сантехника','Вешалки','Обувь','Диваны и кресла','Кровати','Столы','Стулья','Техника','Хранение','Полотенца','Свет','Декор'];
-    const typeName={'Диваны и кресла':'Диваны','Хранение':'Шкафы','Сантехника':'Сантехника','Техника':'Техника'};
     const FURN=[
         {k:'living',name:'Гостиная',img:T+'Sofa_01.jpg',items:()=>byType(inRoom('Гостиная')())},
         {k:'bedroom',name:'Спальня',img:T+'GothicBed_01.jpg',items:()=>byType(inRoom('Спальня')())},
         {k:'kitchen',name:'Кухня',img:T+'electric_stove.jpg',items:()=>byType(inRoom('Кухня')())},
         {k:'bath',name:'Ванная',img:T+'bath_toilet.jpg',fallback:T+'shower_cabin.jpg',items:()=>byType(inRoom('Ванная')())},
         {k:'hall',name:'Прихожая',img:T+'hall_coat_stand.jpg',fallback:T+'ornate_mirror_01.jpg',items:()=>byType(inRoom('Прихожая')())},
-        {k:'light',name:'Свет',img:T+'Chandelier_01.jpg',items:()=>furnItems(furn('Свет')())},
-        {k:'decor',name:'Декор',img:T+'fancy_picture_frame_01.jpg',items:()=>[...group('Картины, часы',furnItems(furn('Декор')())),...group('Шторы',furnItems(furn('Шторы')()))]},
-        {k:'garage',name:'Гараж',img:T+'tool_cart.jpg',items:()=>{
-            const list=inRoom('Гараж')();
-            return ['Ремонт','Полки','Запчасти','Свет'].flatMap(g=>group(g,furnItems(list.filter(i=>i.group===g))));}},
-        {k:'pets',name:'Питомцы',img:T+'pet_bed.jpg',items:()=>[...group('Кошка, собака',furnItems(furn('Домашние звери')())),...group('Лес',furnItems(furn('Лесные звери')()))]},
+        {k:'light',name:'Свет',img:T+'Chandelier_01.jpg',items:()=>furnItems(inRoom('Свет')())},
+        {k:'decor',name:'Декор',img:T+'fancy_picture_frame_01.jpg',items:()=>[...group('Картины, часы',furnItems(inRoom('Декор')())),...group('Шторы',furnItems(furn('Шторы')()))]},
+        {k:'garage',name:'Гараж',img:T+'tool_cart.jpg',items:()=>byType(inRoom('Гараж')())},
+        {k:'pets',name:'Питомцы',img:T+'pet_bed.jpg',items:()=>[...group('Кошка, собака',furnItems(inRoom('Домашние звери')())),...group('Лес',furnItems(inRoom('Лесные звери')()))]},
     ];
     const TABS={build:BUILD,furn:FURN};
 
