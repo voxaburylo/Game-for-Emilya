@@ -920,6 +920,10 @@ function createResidentGait(actor,physics){
             const pitch=(lo+hi)*.5;
             rest.y=-bottom(pitch).height;
             leg.neutral.premultiply(rotation.setFromAxisAngle(axis.set(1,0,0),pitch));
+            // The rolling contact point is inside the shoe. For a riser we
+            // need the actual outline, including the upturned toe box.
+            leg.front=front*Math.cos(pitch)-rest.y*Math.sin(pitch);
+            leg.back=back*Math.cos(pitch)-rest.y*Math.sin(pitch);
             // Для закруглённой подошвы измеряем плечо переката по высоте
             // опоры при касании пяткой и отталкивании носком.
             const lever=a=>(-rest.y*Math.cos(a)-bottom(pitch+a).height)/Math.sin(a);
@@ -933,6 +937,8 @@ function createResidentGait(actor,physics){
         }
     }
     fitSoles();
+    // Gardening uses the same calibrated shoe orientation as walking.
+    actor.workSoles=legs.map(({neutral,rest})=>({neutral,height:rest.y}));
     const arms=['l','r'].map(s=>({shoulder:j['upperarm'+s],rest:j['upperarm'+s].quaternion.clone()}));
     // Длина шага, движение плеч и перенос веса индивидуальны, но все
     // расстояния по-прежнему зависят от длины ног конкретного скелета.
@@ -1145,24 +1151,32 @@ function createResidentGait(actor,physics){
 
     // Опору ставим на плоскую проступь. При подъёме пятка поднимается до
     // переноса вперёд, при спуске носок опускается после пересечения края.
+    function treadCenter(leg,depth,facing){
+        const offset=facing*(leg.toe.z+leg.heel.z)*.5;
+        const edge=facing>0?(leg.front??leg.toe.z):(leg.back??leg.heel.z);
+        // On narrow steps let the lower end overhang, never the uphill end.
+        return depth*.5+Math.min(offset,depth*.5+facing*edge-.008*size);
+    }
     function stepFoot(leg,stair,direction,u,free){
         const {dx,dz,depth,rise,along,y}=stair;
         const x0=body.position.x,z0=body.position.z;
-        const center=depth*.5+direction*(leg.toe.z+leg.heel.z)*.5-along;
+        const center=treadCenter(leg,depth,direction)-along;
         const sideOffset=leg.rest.x*direction;
         const x=x0+dx*center-dz*sideOffset,z=z0+dz*center+dx*sideOffset;
-        const stride=free?direction*depth*(2*step(u,.04,.96)-1):0;
+        // Shift the swing later going up so the toe clears the riser,
+        // earlier going down so the heel clears it before descending.
+        const stride=free?direction*depth*(2*step(u,direction>0?.14:.025,direction>0?.975:.86)-1):0;
         leg.target.set(x+dx*stride,y+leg.rest.y,z+dz*stride);
         leg.pitch=leg.slope=leg.lift=0;
         if(free){
             const prev=ground(x-dx*direction*depth,z-dz*direction*depth)-y;
             const next=ground(x+dx*direction*depth,z+dz*direction*depth)-y;
-            const takeoff=direction>0?step(u,0,.22):step(u,.34,.61);
-            const landing=direction>0?step(u,.28,.58):step(u,.78,1);
+            const takeoff=direction>0?step(u,0,.24):step(u,.31,.60);
+            const landing=direction>0?step(u,.27,.59):step(u,.71,1);
             // Вверх носок поднимается над ребром ступени. Вниз человек
             // отталкивается с носка, ставит ногу носком вперёд и только
             // потом опускает пятку на проступь.
-            leg.pitch=direction>0?.225*Math.sin(Math.PI*u)**2:-.42*step(u,0,.15)*(1-step(u,.84,1));
+            leg.pitch=direction>0?.225*Math.sin(Math.PI*u)**2:-.42*step(u,0,.15)*(1-step(u,.75,1));
             leg.lift=length*.083*Math.sin(Math.PI*u)**2;
             leg.target.y+=clamp(prev,-rise,rise)*(1-takeoff)+clamp(next,-rise,rise)*landing+leg.lift;
             if(leg.pitch<0){
@@ -1184,7 +1198,7 @@ function createResidentGait(actor,physics){
         const heading=planted?pivotFoot(leg):angle;
         const x=Math.cos(heading)*leg.rest.x,z=-Math.sin(heading)*leg.rest.x;
         const facing=-Math.sin(heading)*dx-Math.cos(heading)*dz;
-        const center=depth*.5+facing*(leg.toe.z+leg.heel.z)*.5-along-(x*dx+z*dz);
+        const center=treadCenter(leg,depth,facing)-along-(x*dx+z*dz);
         leg.target.set(body.position.x+x+dx*center,y+leg.rest.y,body.position.z+z+dz*center);
         if(stopping){
             const u=step(stopTime-stopping,leg.delay,leg.delay+settleStep);
@@ -1370,8 +1384,10 @@ function createResidentGait(actor,physics){
         // В гору человек заметно подаётся грудью вперёд, под гору почти
         // не откидывается назад: вес гасят согнутые колени. Стоя на склоне,
         // корпус чуть наклонён к подъёму.
-        const hillLean=grade>0?(.65+.1*runMix)*grade:.1*grade;
-        const pitch=lean+travel*(.025+.101*runMix+hillLean+(stairs?.09:0))+(1-travel)*(onTread?0:.12*grade);
+        const route=grade*.6+pathGrade*.4;
+        const hillLean=route>0?(.65+.1*runMix)*route:.12*route;
+        const stairLean=stairs?(direction>0?.148:.018)*step(tread.rise/tread.depth,0,.65):0;
+        const pitch=lean+travel*(.025+.101*runMix+hillLean+stairLean)+(1-travel)*(onTread?0:.12*grade);
         torsoPitch+=(pitch-torsoPitch)*(1-Math.exp(-dt*14));
         turn(j.spine,side,-torsoPitch-sink*.9-.095*tired);
         // Небольшой противовес в сторону подъёма при движении вдоль
@@ -1385,7 +1401,9 @@ function createResidentGait(actor,physics){
         turn(j.head,up,look*.57);
         // В повороте плечи наклоняются сильнее головы, взгляд держит горизонт.
         turn(j.neck,forward,-.62*balanceRoll);
-        turn(j.neck,side,.4*torsoPitch-.06*tired);
+        // Look along the next patch of ground, especially on descent.
+        const down=stairs?(direction<0?1:0):step(-route,.05,.46);
+        turn(j.neck,side,.4*torsoPitch-.06*tired-.14*down*travel);
         // Половина цикла на опору при ходьбе, более короткий контакт и полёт при беге.
         const stance=Math.min(.5-.21*runMix,.78*length/Math.max(.001,distance));
         const weight=walking?travel:0;
@@ -1426,11 +1444,15 @@ function createResidentGait(actor,physics){
         const bob=(1-runMix)*(.058-.048*load)+runMix*(.038*load+.006);
         const neutral=body.position.y+neutralHip-p.y;
         // На кочке обе стопы могут оказаться выше опоры под центром тела.
-        const moving=travel*(neutral+clamp(distance/length,.18,1)*(Math.min(.058,grade*grade*.47)-length*bob));
+        // Absorb the downhill transfer before the leading foot takes
+        // weight. A straight knee otherwise forces an abrupt drop.
+        const receiving=Math.cos(2*Math.PI*(phase+.058))**2;
+        const cushion=length*down*(1-runMix)*(child?.152*(.42+.58*receiving):.074*(.62+.38*(1-load)));
+        const moving=travel*(neutral+clamp(distance/length,.18,1)*(Math.min(.058,grade*grade*.47)-length*bob-cushion));
         const upright=clamp(ceiling,neutral,neutral+.065);
         // На лестнице опора тела меняется ступенчато. Таз следует наклону
         // марша непрерывно, хотя каждая опорная подошва остаётся на месте.
-        const rise=stairs?neutral-tread.rise*(1-progress)-length*.042:
+        const rise=stairs?neutral-tread.rise*(1-progress)-length*(.042+.027*down*(1-load)):
             walking?moving:THREE.MathUtils.lerp(moving,upright,step(stopTime-stopping,0,stopTime));
         p.addScaledVector(side,sway);
         p.y+=clamp(Math.min(ceiling,rise-length*.026*brake)-sink,stairs?-.39:-.24,.18);
@@ -1452,8 +1474,17 @@ function createResidentGait(actor,physics){
             joint.localToWorld(p.copy(edge));
             // На гребне опора под краем юбки выше, чем под каблуками.
             const margin=Math.min(.042,Math.abs(legs[0].slope-legs[1].slope)*.048);
-            const lift=ground(p.x,p.z)+(.024+margin)*scale-p.y;
-            joint.scale.y=1-clamp(lift/(.38*scale),0,.55);
+            let surface=ground(p.x,p.z);
+            if(onTread){
+                // Interpolated cloth spans two neighbouring hem bones.
+                // Follow the ramp through the riser tops before the next
+                // panel reaches the edge, including on the way down.
+                const along=tread.along+(p.x-body.position.x)*tread.dx+(p.z-body.position.z)*tread.dz;
+                const ramp=tread.y+tread.rise*Math.min(tread.count-1-tread.index,(along+.11*scale)/tread.depth);
+                surface=Math.max(surface,ramp);
+            }
+            const lift=surface+(.024+margin)*scale-p.y;
+            joint.scale.y=1-clamp(lift/(.38*scale),0,onTread?.86:.55);
         }
     }
     // На лестнице с перилами ближняя к ним рука скользит по поручню чуть
@@ -1617,15 +1648,30 @@ function fitGardenContacts(actor,job,t,ground){
     const v=()=>new THREE.Vector3();
     const stance=THREE.MathUtils.smoothstep(t,.12,.39)*(1-THREE.MathUtils.smoothstep(t,.62,.94));
     let support=-Infinity;
-    const soles=['l','r'].map(s=>{
+    const crouch=job.kind!=='dig';
+    const soles=['l','r'].map((s,i)=>{
         const point=joints['foot'+s].getWorldPosition(v());
         const ankleHeight=actor.body.worldToLocal(point.clone()).y;
         const h=ground(point.x,point.z);
         support=Math.max(support,h);
         point.y=h+ankleHeight;
+        const shoe=actor.workSoles?.[i];
+        if(crouch&&shoe&&stance){
+            // Sample the ground under this foot, not at the seed hole.
+            const {x,z}=point,r=.105*actor.height/1.76;
+            const n=v().set(ground(x-r,z)-ground(x+r,z),2*r,ground(x,z-r)-ground(x,z+r));
+            n.x=THREE.MathUtils.clamp(n.x,-r,r);
+            n.z=THREE.MathUtils.clamp(n.z,-r,r);
+            n.normalize();
+            const foot=joints['foot'+s],up=v().set(0,1,0);
+            const flat=new THREE.Quaternion().setFromUnitVectors(up,n)
+                .multiply(new THREE.Quaternion().setFromAxisAngle(up,actor.body.rotation.y)).multiply(shoe.neutral);
+            const local=foot.parent.getWorldQuaternion(new THREE.Quaternion()).invert().multiply(flat);
+            foot.quaternion.slerp(local,stance);
+            point.y+=stance*(shoe.height/n.y-ankleHeight);
+        }
         return point;
     });
-    const crouch=job.kind!=='dig';
     // A hole is a target for the hand, not for the hips. Move the pelvis
     // behind the heels as the legs fold. Measure from the two loaded soles
     // so the same limit applies on a slope and to the smaller skeleton.
@@ -1634,12 +1680,19 @@ function fitGardenContacts(actor,job,t,ground){
     const side=v().set(-forward.z,0,forward.x);
     const hip=joints.hips,pelvis=hip.getWorldPosition(v());
     const size=actor.height/1.76;
-    const squat=crouch?stance*(1-THREE.MathUtils.smoothstep((pelvis.y-support)/size,.29,.73)):0;
+    // The hands release the crop before the mocap has started to
+    // straighten the knees. Keep supporting the pelvis until it rises.
+    const fold=crouch?THREE.MathUtils.smoothstep(t,.07,.25)*(1-THREE.MathUtils.smoothstep(t,.84,1)):0;
+    const squat=fold*(1-THREE.MathUtils.smoothstep((pelvis.y-support)/size,.29,.73));
     if(squat>0){
         const {height,lean}=gardenStance[actor.model]||gardenStance.mark;
         const lift=Math.max(0,support+height*size-pelvis.y);
-        pelvis.y+=lift*squat;
-        pelvis.addScaledVector(forward,-.16*size*squat);
+        pelvis.y+=lift*fold;
+        // Reach downhill with a small forward weight shift, keeping
+        // both heels planted. The hole itself never lowers the support.
+        const drop=Number.isFinite(job.x)&&Number.isFinite(job.z)?
+            THREE.MathUtils.clamp(support-ground(job.x,job.z),0,.12*size):0;
+        pelvis.addScaledVector(forward,(-.16*size+drop*.61)*squat);
         hip.position.copy(hip.parent.worldToLocal(pelvis));
         hip.updateWorldMatrix(false,true);
         // Hinge the torso over the planting hand, keeping the neck free.
@@ -1653,6 +1706,16 @@ function fitGardenContacts(actor,job,t,ground){
         // nearly meets the hip. Give each knee its own outward bend plane.
         const pole=crouch?forward.clone().addScaledVector(side,(i?1:-1)*.54*squat):null;
         fitLimb(joints['thigh'+s],joints['shin'+s],foot,soles[i].sub(p),pole);
+    }
+    if(squat>0){
+        // The free hand takes part of the weight above the bent knee.
+        const knee=joints.shinl.getWorldPosition(v()),hip=joints.thighl.getWorldPosition(v());
+        const brace=knee.lerp(hip,.33).addScaledVector(side,-.046*size);
+        brace.y+=.085*size;
+        const hand=joints.handl;
+        const bend=joints.lowerarml.getWorldPosition(v()).sub(joints.upperarml.getWorldPosition(v())).normalize();
+        bend.lerp(side.clone().negate().addScaledVector(forward,-.36),squat);
+        fitLimb(joints.upperarml,joints.lowerarml,hand,brace.sub(hand.getWorldPosition(v())).multiplyScalar(.93*squat),bend);
     }
     if(stance&&Number.isFinite(job.x)&&Number.isFinite(job.z)){
         const h=job.contactHeight??(typeof gardenFruitHeight==='function'?gardenFruitHeight(job):0);

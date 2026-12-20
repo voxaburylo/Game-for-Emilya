@@ -270,3 +270,37 @@ test('Один обход, полная блокировка, отмена и с
     assert.equal(r.acts.busy,false);
     assert.ok(r.collision.free(p.x,p.z));
 });
+
+test('Душ и ванна временно меняют одежду, выход восстанавливает исходный вид',async()=>{
+    for(const model of ['mark','resident','ilya','lina','elina']){
+        const r=await room('shower_cabin',model,.4),original=new Map();
+        r.resident.traverse(o=>{if(o.isMesh)original.set(o,o.visible);});
+        const restored=()=>{
+            for(const [mesh,visible] of original)assert.equal(mesh.visible,visible,model+' '+mesh.name);
+            assert.equal(r.resident.getObjectByName('swim-kit').visible,false);
+            assert.ok(!r.scene.getObjectByName('shower-stream'));
+        };
+        r.start('Принять душ');r.tick(60,30);
+        const suit=r.resident.getObjectByName('swim-kit');
+        assert.ok(suit?.visible&&suit.isSkinnedMesh,model);
+        assert.ok([...original].some(([mesh,visible])=>visible&&!mesh.visible));
+        assert.ok(Math.abs(r.resident.position.y-r.item.y-.12)<.001);
+        assert.ok(r.scene.getObjectByName('shower-stream').visible);
+        assert.ok(r.joint('handr').distanceTo(r.joint('head'))<.26,model);
+        r.acts.cancel();restored();
+        assert.equal(r.events.at(-1).completed,false);
+        r.start('Принять душ');r.tick(30,15);
+        assert.equal(r.resident.getObjectByName('swim-kit'),suit);
+        r.tick(150,15);restored();
+        assert.equal(r.events.at(-1).completed,true);
+    }
+    const bath=await room('bath_tub');
+    bath.start('Принять ванну');bath.tick(90);
+    assert.ok(bath.resident.getObjectByName('swim-kit')?.visible);
+    assert.ok(!bath.scene.getObjectByName('shower-stream'));
+    bath.button.onclick();bath.tick(72);
+    assert.equal(bath.resident.getObjectByName('swim-kit').visible,false);
+    const sink=await room('kitchen_sink');
+    sink.start('Помыть руки');sink.tick(90);
+    assert.ok(!sink.resident.getObjectByName('swim-kit'));
+});

@@ -287,6 +287,166 @@ function poseResidentProp(actor,o,kind,weight,pour=0){
     grip.r.point(o.position).sub(v(0,.085,0).applyQuaternion(o.quaternion));
 }
 
+// A temporary swimming outfit for the shower and bath. Build it once in the
+// character's bind pose. The saved look, inventory and shared GLBs stay intact.
+const bathingOutfit=(()=>{
+    const kits=new WeakMap();
+    function make(actor){
+        const {body,joints,model}=actor,child=model==='elina',v=(...a)=>new THREE.Vector3(...a);
+        const meshes=[];
+        body.traverse(o=>{if(o.isSkinnedMesh&&o.skeleton.bones.includes(joints.hips))meshes.push(o);});
+        const source=meshes[0];
+        if(!source)return;
+        const sk=source.skeleton,inv=source.bindMatrix.clone().invert();
+        const bone=k=>sk.bones.indexOf(joints[k]);
+        const pos=k=>v().setFromMatrixPosition(sk.boneInverses[bone(k)].clone().invert()).applyMatrix4(inv);
+        const neck=pos('neck'),hips=pos('hips'),chest=pos('chest'),shoulder=pos('upperarml');
+        const unit=neck.y/1.53,width=shoulder.x;
+        const positions=[],indices=[],colors=[],bones=[],weights=[];
+        const navy=0x134368,sea=0x078f9b,ice=0x9aeae1,sun=0xffb849,skin=new THREE.Color(model==='mark'?0x704531:child?0xffcfb8:0xe4ad90);
+        const gain=source.material.userData.u?.uSkinGain?.value;
+        if(gain)skin.multiply(new THREE.Color(gain.x,gain.y,gain.z));
+        // Loft successive elliptical cross sections, interpolating the
+        // adjacent joint weights over the elbows, knees, waist and shoulders.
+        function tube(rows,n=20){
+            let last;
+            for(const [row,[center,rx,rz,color,a,b=a,w=0]] of rows.entries()){
+                const start=positions.length/3,c=new THREE.Color(color);
+                // Cross sections follow the bind-pose arm, even at the
+                // elbow where a horizontal section would flatten the wrist.
+                const up=v(0,1,0),arm=/arm/.test(a);
+                const tilt=arm?new THREE.Quaternion().setFromUnitVectors(up,
+                    rows[Math.max(0,row-1)][0].clone().sub(rows[Math.min(rows.length-1,row+1)][0]).normalize()):null;
+                for(let i=0;i<n;i++){
+                    const theta=i*Math.PI*2/n;
+                    const point=v(rx*Math.cos(theta),0,rz*Math.sin(theta));
+                    if(tilt)point.applyQuaternion(tilt);
+                    positions.push(point.x+center.x,point.y+center.y,point.z+center.z);
+                    colors.push(c.r,c.g,c.b);
+                    bones.push(bone(a),bone(b),0,0);weights.push(1-w,w,0,0);
+                    if(last!==undefined){
+                        const j=(i+1)%n;
+                        indices.push(last+i,last+j,start+i,last+j,start+j,start+i);
+                    }
+                }
+                last=start;
+            }
+        }
+        const chestAt=t=>hips.clone().lerp(chest,t);
+        const collar=t=>chest.clone().lerp(neck,t);
+        const ring=(p,x,z,...rest)=>[p,x*width,z*width,...rest];
+        tube([
+            ring(collar(1.09),.34,.35,navy,'neck'),
+            ring(collar(.96),.37,.37,ice,'neck','chest',.65),
+            ring(collar(.85),.91,.54,sea,'chest'),
+            ring(collar(.54),1.16,.62,sea,'chest'),
+            ring(collar(.24),1.07,.68,sea,'chest'),
+            ring(chest,1.02,.74,ice,'chest'),
+            ring(chestAt(.94),1,.74,ice,'chest','spine',.1),
+            ring(chestAt(.90),.98,.73,sea,'chest','spine',.18),
+            ring(chestAt(.58),.85,.64,sea,'spine'),
+            ring(chestAt(.29),.92,.64,sea,'spine','hips',.69),
+            ring(chestAt(.22),1.02,.71,navy,'hips'),
+            ring(chestAt(.17),1.06,.73,sun,'hips'),
+            ring(chestAt(.13),1.07,.74,sun,'hips'),
+            ring(hips,1.08,.74,navy,'hips'),
+            ring(chestAt(-.16),1.01,.62,navy,'hips'),
+            ring(chestAt(-.25),.55,.38,navy,'hips'),
+            ring(chestAt(-.26),0,0,navy,'hips')
+        ],32);
+        for(const s of ['l','r']){
+            function limb(a,b,c,profile){
+                const p=pos(a+s),q=pos(b+s),r=pos(c+s);
+                tube(profile.map(([t,x,z,color])=>{
+                    const mid=t<=1?p.clone().lerp(q,t):q.clone().lerp(r,t-1);
+                    const first=t<1.5;
+                    return [mid,x*unit,z*unit,color,(first?a:b)+s,(first?b:c)+s,
+                        THREE.MathUtils.smoothstep(t,first?.75:1.78,first?1.25:2.11)];
+                }));
+            }
+            limb('thigh','shin','foot',[
+                [model==='resident'?.13:-.035,.063,.068,navy],[model==='resident'?.195:.08,.095,.108,navy],[.24,.105,.118,navy],[.53,.092,.099,navy],
+                [.58,.09,.096,sea],[.64,.086,.092,ice],[.65,.073,.078,skin],[.88,.059,.068,skin],
+                [1,.055,.062,skin],[1.13,.054,.058,skin],[1.34,.059,.065,skin],
+                [1.62,.047,.051,skin],[1.94,.033,.037,skin],[2.04,.033,.036,skin]]);
+            limb('upperarm','lowerarm','hand',[
+                [-.24,.022,.027,sea],[-.12,.071,.069,sea],[.04,.082,.078,sea],[.28,.071,.067,sea],
+                [.46,.062,.061,navy],[.51,.061,.059,ice],[.52,.05,.049,skin],
+                [.82,.043,.043,skin],[1,.042,.042,skin],[1.2,.044,.044,skin],
+                [1.68,.034,.034,skin],[2.04,.029,.027,skin]]);
+            const ankle=pos('foot'+s);
+            // Flexible pool shoes, fitted to the bind-pose sole height.
+            tube([[1.26,0,.034,.05,sea],[.83,.035,.049,.088,sea],[.54,.057,.054,.123,navy],
+                [.17,.057,.056,.124,navy],[.05,.057,.055,.123,ice],[0,.057,0,0,ice]].map(
+                ([y,z,x,r,color])=>[v(ankle.x,y*ankle.y,ankle.z+z*unit),x*unit,r*unit,color,'foot'+s]));
+        }
+        const g=new THREE.BufferGeometry();
+        g.setIndex(indices);
+        g.setAttribute('position',new THREE.Float32BufferAttribute(positions,3));
+        g.setAttribute('color',new THREE.Float32BufferAttribute(colors,3));
+        g.setAttribute('skinIndex',new THREE.Uint16BufferAttribute(bones,4));
+        g.setAttribute('skinWeight',new THREE.Float32BufferAttribute(weights,4));
+        g.computeVertexNormals();
+        function bind(src,geometry,material){
+            const mesh=new THREE.SkinnedMesh(geometry,material);
+            mesh.position.copy(src.position);mesh.quaternion.copy(src.quaternion);mesh.scale.copy(src.scale);
+            mesh.bind(src.skeleton,src.bindMatrix);
+            mesh.castShadow=true;mesh.frustumCulled=false;mesh.visible=false;
+            return mesh;
+        }
+        const suit=bind(source,g,new THREE.MeshStandardMaterial({vertexColors:true,roughness:.67,side:THREE.DoubleSide}));
+        suit.name='swim-kit';
+        const extras=[[source,suit]],hide=[];
+        for(const mesh of meshes){
+            const geo=mesh.geometry,attr=geo.attributes,uv=attr.uv;
+            const face=child?mesh.name.includes('Portrait')||/Honey silk|Fine hair/.test(mesh.material.name):
+                !mesh.name.startsWith('worn-')&&uv&&uv.getY(0)>=.5&&attr.position.getY(0)>hips.y;
+            if(face)continue;
+            hide.push(mesh);
+            if(mesh.name.startsWith('worn-')||!uv)continue;
+            const bodyPart=child?mesh.material.name==='Porcelain':uv.getX(0)<.5&&uv.getY(0)<.5;
+            if(!bodyPart)continue;
+            // Keep the original face, expressions and articulated fingers.
+            // Use a separate index so the LOD system still owns the original.
+            const keep=[],p=attr.position,idx=geo.index;
+            const posWrist=pos('handl').x-.011*unit;
+            const visible=i=>Math.abs(p.getX(i))>posWrist||
+                p.getY(i)>neck.y+.027*unit||p.getY(i)>neck.y-.027*unit&&Math.abs(p.getX(i))<.068*unit;
+            const end=Math.min(idx?.count??p.count,geo.drawRange.start+geo.drawRange.count);
+            for(let k=geo.drawRange.start;k+2<end;k+=3){
+                const a=idx?idx.getX(k):k,b=idx?idx.getX(k+1):k+1,c=idx?idx.getX(k+2):k+2;
+                if(visible(a)&&visible(b)&&visible(c))keep.push(a,b,c);
+            }
+            if(!keep.length)continue;
+            const part=new THREE.BufferGeometry();
+            part.attributes={...attr};part.morphAttributes=geo.morphAttributes;
+            part.morphTargetsRelative=geo.morphTargetsRelative;part.setIndex(keep);
+            const m=bind(mesh,part,mesh.material);
+            m.morphTargetInfluences=mesh.morphTargetInfluences;
+            extras.push([mesh,m]);
+        }
+        body.traverse(o=>{
+            if(o.name==='satchel-pouch')hide.push(o.parent);
+            if(o.userData.removeForBath)hide.push(o);
+        });
+        for(const [src,m] of extras)src.parent.add(m);
+        let hidden=[];
+        return on=>{
+            if(on===suit.visible)return;
+            if(on){
+                hidden=hide.filter(m=>m.visible);
+                for(const m of hidden)m.visible=false;
+            }else for(const m of hidden)m.visible=true;
+            for(const [,m] of extras)m.visible=on;
+        };
+    }
+    return (actor,on)=>{
+        if(!actor?.joints?.hips)return;
+        if(on&&!kits.has(actor))kits.set(actor,make(actor));
+        kits.get(actor)?.(on);
+    };
+})();
+
 function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident,camera,walkTo,currentTarget,message,react,hero,garden,inTransit=()=>false,blocked=()=>false,occupant=()=>""}){
     const groupOf=id=>Object.keys(objectActGroups).find(g=>objectActGroups[g].includes(id));
     const seatGroups=['sofa','daybed','armchair','pouf','chair'];
@@ -806,6 +966,37 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             if(d.userData.age>.6){d.parent?.remove(d);drops.splice(i,1);}
         }
     }
+    // Single batch of falling water. Coordinates match shower_cabin
+    // in furniture-extra.js, including its raised tray and offset nozzle.
+    function showerStream(action){
+        if(!action.stream){
+            const geo=new THREE.BufferGeometry();
+            const triangles=[];
+            for(let k=0;k<4*64;k+=4)triangles.push(k,k+1,k+2,k+1,k+2,k+3);
+            geo.setIndex(triangles);
+            geo.setAttribute('position',new THREE.BufferAttribute(new Float32Array(12*64),3).setUsage(THREE.DynamicDrawUsage));
+            const water=new THREE.Mesh(geo,new THREE.MeshBasicMaterial({
+                color:0xc1ebff,side:THREE.DoubleSide,transparent:true,opacity:.64,depthWrite:false}));
+            water.name='shower-stream';water.frustumCulled=false;
+            water.position.set(action.spot.x,action.spot.y,action.spot.z);
+            water.rotation.y=action.item.rot||0;
+            scene.add(water);action.stream=water;
+        }
+        const stream=action.stream,attr=stream.geometry.attributes.position;
+        stream.visible=action.k>.78&&!action.leaving;
+        if(!stream.visible)return;
+        for(let i=0;i<64;i++){
+            const t=(action.t*2.4+i*.618034)%1,r=(.045+.045*(i%5)/4)*(1+1.28*t);
+            const x=.18+r*Math.cos(i*2.4)-.13*t,z=-.115+r*Math.sin(i*2.4)+.09*t;
+            const y=1.90-.96*t-.81*t*t;
+            const bottom=Math.max(.13,y-.046-.094*t),j=i*4;
+            attr.setXYZ(j,x-.004,y,z);
+            attr.setXYZ(j+1,x+.004,y,z);
+            attr.setXYZ(j+2,x-.009,bottom,z+.003);
+            attr.setXYZ(j+3,x-.001,bottom,z+.003);
+        }
+        attr.needsUpdate=true;
+    }
     const steam=[];
     function puff(at,dt,rate=5){
         if(Math.random()<dt*rate){
@@ -1137,10 +1328,15 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         }
     }
     function cleanup(){
+        if(act?.kind==='shower'||act?.kind==='bath')bathingOutfit(person,false);
         for(const move of act?.panels||[])move(0);
         if(act?.kind==='fridge'){
             const door=act.item.obj.getObjectByName?.('cold-door');
             if(door)door.rotation.y=0;
+        }
+        if(act?.stream){
+            act.stream.removeFromParent();
+            act.stream.geometry.dispose();act.stream.material.dispose();
         }
         const resources=new Set();
         for(const o of [act?.propObj,act?.mouthProp,act?.quilt]){
@@ -1258,7 +1454,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
                     }
                     if(act.propObj&&act.t>1)puff(tmp.copy(act.propObj.position).setY(act.propObj.position.y+act.propObj.userData.h),dt,4);
                 }
-                if(act.kind==='shower')puff(tmp.set(act.spot.x,(act.spot.y||0)+1.9,act.spot.z),dt,10);
+
             }else{
                 act.k=Math.max(0,act.k-dt/(act.rest?2.15:act.spot.pose==='sit'?.91:.6));
                 if(act.k<=0){
@@ -1300,6 +1496,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             act.deliveryEnd??=act.propObj.position.clone();
             act.propObj.position.lerpVectors(act.deliveryStart,act.deliveryEnd,THREE.MathUtils.smoothstep(act.t,0,.68));
         }
+        if(act.kind==='shower'||act.kind==='bath')bathingOutfit(person,act.k>.45);
         if(act.pose)return act.pose(person,act,dt);
         if(act.rest){poseBedRest(person,act,dt);poseBedQuilt(person,act);return true;}
         if(act.targets&&act.spot.pose==='sit'){
@@ -1330,6 +1527,23 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             // До смены клипа хвата ладонь должна успеть занять своё место.
             play(e>(act.mouthProp ? .9 : .5)?mood:'idle',dt);
             p.y=act.from.y;
+            if(act.kind==='shower'){
+                showerStream(act);
+                p.y+=(s.y+.12-act.from.y)*e;
+                // Alternate rinsing the hair and rubbing the forearms.
+                const j=person.joints,phase=act.t%4.2;
+                const rinse=e*THREE.MathUtils.smoothstep(phase,.65,1.45)*(1-THREE.MathUtils.smoothstep(phase,2.65,3.48));
+                if(j?.head&&rinse){
+                    const size=person.height/1.76;
+                    const hand=j.handr,head=j.head.getWorldPosition(tmp);
+                    const reach=new THREE.Vector3(.115,.065+.033*Math.sin(act.t*7),-.07+.07*Math.cos(act.t*5))
+                        .multiplyScalar(size).applyQuaternion(resident.quaternion).add(head);
+                    const pole=new THREE.Vector3(1,.35,-.45).applyQuaternion(resident.quaternion);
+                    const delta=reach.sub(hand.getWorldPosition(tmp)).multiplyScalar(rinse);
+                    const bend=j.lowerarmr.getWorldPosition(tmp).sub(j.upperarmr.getWorldPosition(new THREE.Vector3())).normalize();
+                    fitLimb(j.upperarmr,j.lowerarmr,hand,delta,bend.lerp(pole,rinse));
+                }
+            }
             // Трясти дерево: руки на стволе, корпус раскачивается (actors.js).
             if(act.kind==='shake'&&typeof poseTreeShake==='function')poseTreeShake(person,act,e);
         }

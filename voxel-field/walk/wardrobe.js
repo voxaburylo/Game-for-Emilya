@@ -314,9 +314,11 @@ const ResidentWardrobe=(()=>{
             const key=[face.hair,face.hat,face.glasses,face.ears,face.outfit].join('/');
             if(key===previous)return;previous=key;clear();
             if(!ResidentClothing.hood(face.outfit)&&(face.hair>=0||face.hat>=0))hair(face.hair>=0?face.hair:{resident:12,mark:2,lina:7,ilya:0}[id],images['hair-wrap'],face.hat>=0&&![5,17,20].includes(face.hat));
+            const accessoryStart=group.children.length;
             if(face.outfit===4||face.outfit===5)hood(face.outfit);
             else if(face.hat>=0)hat(face.hat,images['hat-wrap']);
             if(face.glasses>=0)glasses(face.glasses);
+            for(let i=accessoryStart;i<group.children.length;i++)group.children[i].userData.removeForBath=true;
             if(face.ears>=10)earrings(face.ears);
         },dispose(){clear();group.removeFromParent();}};
     }
