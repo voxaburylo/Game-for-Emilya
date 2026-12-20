@@ -384,8 +384,10 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             if(nearby!==wasNearby||here)displayRoom(nearby);
             const [u,v]=plan.local(p.x,p.z);
             if(nearby&&inside.visible&&staff){
-                const exam=here?clinic?.treatment:null;
-                staff.update(dt,u,v,exam?.progress??null,exam?.kind,clinic?.height);
+                if(plan.clinic){
+                    const exam=here?clinic?.treatment:null;
+                    staff.update(dt,u,v,exam?.progress??null,exam?.kind,clinic?.height);
+                }else staff.update(dt,u,v);
             }
             const open=!hidden&&(door.passer||Math.abs(u)<1.4&&Math.abs(v-Z)<2);
             door.open=Math.max(0,Math.min(1,door.open+(open?1:-1)*dt*4));
@@ -412,6 +414,12 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
                 if(plan.clinic&&!staff&&(here||(!sealed&&(insideFootprint||windowVisible)))){
                     staff=createClinicStaff(THREE,{inside,plan,shared,details});
                 }
+                // People in other venues (venue-crew.js and friends): VenueCrew[style].
+                const crewFor=!plan.clinic&&globalThis.VenueCrew?.[s];
+                if(crewFor&&!staff&&(here||(!sealed&&(insideFootprint||windowVisible)))){
+                    staff=crewFor(THREE,{inside,plan,item:o,shared,details,mobile,
+                        serve:()=>{if(active===door.room)serve.onclick();}});
+                }
             }
             front.visible=!here||cz<Z;
             for(const {nx,nz,side} of sides)side.visible=!here||cx*nx+cz*nz<(nx?X:Z);
@@ -428,6 +436,8 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
                 return {distance,door:door.room,valid:()=>rooms.includes(door.room)&&nearby&&!!obj.parent};
             }
             if(!inside.visible)return;
+            const crewHit=!plan.clinic&&staff?.pick?.(caster,limit);
+            if(crewHit)return crewHit;
             if(plan.clinic){
                 let hit=staff?.pick(caster,limit);
                 const localRay=caster.ray.clone().applyMatrix4(new THREE.Matrix4().copy(obj.matrixWorld).invert());

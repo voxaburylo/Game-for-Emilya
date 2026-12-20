@@ -2484,7 +2484,8 @@ ${bedLight('terrainPoint.y')}
                     else if(acts.acting)acts.wake();
                     else{
                         acts.cancel();target=null;motionState.stop();
-                        if(venue?.clinic)clinic.action(venue.clinic,venue.station);
+                        if(venue?.crew)venue.crew();
+                        else if(venue?.clinic)clinic.action(venue.clinic,venue.station);
                         else if(venue)acts.venueMenu(venue,e);
                         else acts.tap(ray,hit?.point,e,home.item);
                     }
