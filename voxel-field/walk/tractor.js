@@ -639,7 +639,7 @@ function vehicleSpeed(v,dt,{grade,throttle,want,pull,load,softness,drag,lowGear,
 
 function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},blocked=()=>false,litter,shadeMaterial,limit,message,react,coins,pay,earth,smash,hitWall,animals=[],hens,roadSplash}){
     const R=tractorRules,storage='riverside.walk.tractor.v1';
-    const wet=(x,z)=>ground(x,z)<(typeof riverLevel==='number'?riverLevel:4.38)+.12;
+    const wet=(x,z)=>!globalThis.WorldWeather?.winter&&ground(x,z)<(typeof riverLevel==='number'?riverLevel:4.38)+.12;
     // Размеры. Настоящий David Brown 25D совсем маленький (2,9 м), рядом с жителем он смотрелся
     // игрушечным, поэтому трактор увеличен в 1,4 раза (~4 × 2,1 м), прицеп — в 1,45 раза (~3,6 × 2,5 м).
     const TK=1.4,PK=1.45;

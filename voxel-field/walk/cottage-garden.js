@@ -1036,6 +1036,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
     }
     const matte=new THREE.MeshLambertMaterial({vertexColors:true,side:THREE.DoubleSide});
     const foliage=new THREE.MeshLambertMaterial({vertexColors:true,map:willowSpray(),alphaTest:.30,emissive:0x3e542b,emissiveIntensity:.37,side:THREE.DoubleSide});
+    if(globalThis.WorldWeather?.autumn)foliage.color.setHex(0xffb058);
     fieldWind.material(foliage,'.16*(1.-uv.y)+.025*smoothstep(0.,4.,position.y)');
     const flowerMaterial=fieldWind.material(matte.clone(),'.12*position.y*position.y');
     function pool(geometry,material,count){
@@ -1515,7 +1516,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
             if(c.type==='foundation'){if(!slice?.hidden.has(c))layFoundation(foundation,c);continue;}
             const turn=hash(c.x,c.z,14)*6.283, s=hash(c.x,c.z,7);
             if(c.type==='willow'){
-                instance(tw,c.x,c.z,turn,.91+.28*s);instance(canopy,c.x,c.z,turn,.91+.28*s);
+                instance(tw,c.x,c.z,turn,.91+.28*s);if(!globalThis.WorldWeather?.winter)instance(canopy,c.x,c.z,turn,.91+.28*s);
                 continue;
             }
             const square=[[c.x-.5,c.z-.5],[c.x+.5,c.z-.5],[c.x+.5,c.z+.5],[c.x-.5,c.z+.5]];
@@ -1538,6 +1539,7 @@ function createCottageGarden(THREE,scene,world,ground,earth,light){
                     if(col>=0)layBorder(yard,c,dx,dz,col);
                     else border(grit,c,dx,dz);
                 }
+                if(globalThis.WorldWeather?.winter)continue;
                 if(flowerModels[c.flowers]){
                     if(detail)for(const mesh of flowerModels[c.flowers])instance(mesh,c.x,c.z,turn,.93+.12*s);
                     continue;
@@ -1744,7 +1746,7 @@ function drawCottageGardenMap(ctx,earth,ground,x,z,widthMetres,heightMetres,pass
     if(plants){
         near.sort((a,b)=>b.z-a.z);
         for(const c of near){
-            if(c.type==='path'||c.type==='foundation'||bankPlantType(c.flowers))continue;
+            if(globalThis.WorldWeather?.winter||c.type==='path'||c.type==='foundation'||bankPlantType(c.flowers))continue;
             const tree=c.type==='willow',type=tree?'willow':['rose','lavender'].includes(c.flowers)?c.flowers:'meadow',seed=hash(c.x,c.z,24);
             const sprite=cottageMapSprite(type,Math.floor(seed*5));
             const width=(tree?5.4:1.37)*(.91+seed*.15);

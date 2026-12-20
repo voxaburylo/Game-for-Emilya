@@ -95,16 +95,18 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
     const blossoms=new THREE.InstancedMesh(new THREE.PlaneGeometry(.09,.09),new THREE.MeshStandardMaterial({map:blossomTex,alphaTest:.4,side:THREE.DoubleSide,roughness:.8}),max*40);
     blossoms.count=0;blossoms.frustumCulled=false;scene.add(blossoms);
     const now=()=>Date.now();
-    const size=t=>{const k=Math.min(1,(now()-t.planted)/orchardKinds[t.kind].grow);return {k,scale:.08+.4*k};};
+    const age=start=>globalThis.WorldWeather?.growingTime?.(start,now())??now()-start;
+    const size=t=>{const k=Math.min(1,age(t.planted)/orchardKinds[t.kind].grow);return {k,scale:.08+.4*k};};
     // Взрослое дерево по кругу: отдых (листья) → цветёт → зелёные плоды → спелые.
     function phase(t){
+        if(globalThis.WorldWeather?.winter)return {name:'rest',c:0};
         const spec=orchardKinds[t.kind],{k}=size(t);
         if(k<1)return {name:'grow',c:0};
-        const start=Math.max(t.planted+spec.grow,t.shaken||0),c=(now()-start)/spec.again;
+        const c=Math.min(age(t.planted)-spec.grow,age(t.shaken||0))/spec.again;
         return {name:c<.25?'rest':c<.5?'bloom':c<1?'fruit':'ripe',c};
     }
     const ripe=t=>phase(t).name==='ripe';
-    const thirsty=t=>size(t).k<1&&now()-(t.watered||t.planted)>90e3;
+    const thirsty=t=>!globalThis.WorldWeather?.winter&&size(t).k<1&&age(t.watered||t.planted)>90e3;
     const hash=(a,b)=>{const s=Math.sin(a*127.1+b*311.7)*43758.5453;return s-Math.floor(s);};
     let dirty=true,lastSecond=-1;
     load();
@@ -148,7 +150,15 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
         if(v?.key===key)return v;
         if(v)scene.remove(v.group);
         const s=shape(t.kind,a,variant),group=new THREE.Group();
-        for(const m of [s.tree.branchesMesh,s.tree.leavesMesh]){const c=new THREE.Mesh(m.geometry,m.material);c.castShadow=true;c.receiveShadow=true;group.add(c);}
+        for(const m of [s.tree.branchesMesh,s.tree.leavesMesh]){
+            const leaves=m===s.tree.leavesMesh;
+            if(leaves&&globalThis.WorldWeather?.winter)continue;
+            if(leaves&&globalThis.WorldWeather?.autumn&&!s.autumn){
+                s.autumn=m.material.clone();s.autumn.color.setHex(0xffad4e);
+            }
+            const c=new THREE.Mesh(m.geometry,leaves&&s.autumn||m.material);
+            c.castShadow=true;c.receiveShadow=true;group.add(c);
+        }
         group.scale.setScalar(s.scale);group.position.set(t.x,ground(t.x,t.z)-.04,t.z);group.rotation.y=hash(t.x,t.z)*6.283;
         scene.add(group);
         v={group,key,shape:s};views.set(t,v);return v;
@@ -224,10 +234,12 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
     collision?.add((x0,z0,x1,z1,out)=>{for(const t of trees)if(size(t).k>.35&&t.x>x0-1&&t.x<x1+1&&t.z>z0-1&&t.z<z1+1)out.push({x:t.x,z:t.z,hw:.18,hd:.18,rot:0,tag:'tree'});});
     const at=(x,z)=>trees.find(t=>Math.hypot(t.x-x,t.z-z)<.6);
     function canPlant(x,z){
+        if(globalThis.WorldWeather?.winter)return false;
         if(!earth.workable(x,z)||earth.bedAt(x,z)||earth.landscapeAt?.(x,z)||earth.treeAt?.(x,z))return false;
         return !trees.some(t=>Math.hypot(t.x-x,t.z-z)<2.5);
     }
     function plantAt(p,kind){
+        if(globalThis.WorldWeather?.winter){message('❄️ Саджанці можна висадити навесні.');return;}
         const spec=orchardKinds[kind],x=Math.round(p.x),z=Math.round(p.z);
         if(!canPlant(x,z)){message('Здесь не посадить: нужно свободное место на своём участке, до других деревьев не меньше 2,5 м.');return;}
         if(earth.family.coins<spec.price){message('Не хватает монет: саженец стоит '+spec.price+' ₵.');return;}
@@ -293,6 +305,7 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
         }});
     }
     function waterTree(t){
+        if(globalThis.WorldWeather?.winter)return;
         if(size(t).k>=1){message('Дерево уже выросло, поливать не нужно.');return;}
         if(Date.now()-(t.watered||0)<60e3){message('Недавно полито. Земля ещё влажная.');return;}
         const spot=standBy(t,.8);
@@ -326,7 +339,9 @@ function createOrchard(THREE,{scene,template,ground,earth,acts,collision,bump,me
         if(!t&&hit)t=at(hit.point.x,hit.point.z);
         if(!t)return false;
         const spec=orchardKinds[t.kind],{k}=size(t),opts=[],ph=phase(t);
-        if(k<1){
+        if(globalThis.WorldWeather?.winter){
+            opts.push({icon:'❄️',label:'Дерево відпочиває до весни',fn:()=>{},disabled:true});
+        }else if(k<1){
             opts.push({icon:'🌱',label:'Растёт · ещё '+Math.max(1,Math.ceil((1-k)*spec.grow/60e3))+' мин',fn:()=>{},disabled:true});
             opts.push({icon:'💧',label:'Полить',fn:()=>waterTree(t)});
         }else if(ph.name==='ripe')opts.push({icon:spec.fruit==='apple'?'🍎':'🍐',label:'Потрясти дерево',fn:()=>shake(t)});
