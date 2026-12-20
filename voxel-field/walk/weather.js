@@ -152,6 +152,20 @@ const WorldWeather=(()=>{
     // на ПК заняты все 16 слотов текстур, нового слота нет. Снег приподнимает землю
     // на несколько сантиметров, во впадинах голубоватый, крупные намёты ловят свет
     // луны и солнца, в свете вспыхивают искры. Рельеф — только в WebGL 2 (dFdx).
+    // Дороги, плитка и колея лежат на 3–5 см над землёй. В снег земля поднимается на 7 см
+    // (patchGround ниже) и проступала сквозь асфальт рваными белыми пятнами, которые
+    // мигали при движении камеры. liftOverSnow поднимает такую ленту вместе со снегом.
+    function liftOverSnow(m){
+        const own=m.onBeforeCompile,key=m.customProgramCacheKey;
+        m.onBeforeCompile=function(shader,...args){
+            own?.call(this,shader,...args);
+            shader.uniforms.wxSnow=uniforms.wxSnow;
+            shader.vertexShader='uniform float wxSnow;\n'+shader.vertexShader.replace('#include <begin_vertex>',
+                '#include <begin_vertex>\ntransformed.y+=wxSnow*.075;');
+        };
+        m.customProgramCacheKey=function(){return (key?key.call(this):'')+'-over-snow';};
+        return m;
+    }
     function patchGround(shader){
         Object.assign(shader.uniforms,uniforms);
         const tex=!!shader.uniforms.soilDetail;
@@ -375,7 +389,7 @@ const WorldWeather=(()=>{
     }
     // Для TownLife (зонтики у горожан): идёт ли дождь в момент total.
     function raining(total){const w=at(total);return w.rain>.3;}
-    return {season,month:calendarMonth,winter,autumn,growingTime,winterTree,patchIce,at,daylight,plan,create,patchGround,patchGrass,raining,uniforms,day};
+    return {season,month:calendarMonth,winter,autumn,growingTime,winterTree,patchIce,at,daylight,plan,create,patchGround,liftOverSnow,patchGrass,raining,uniforms,day};
 })();
 globalThis.WorldWeather=WorldWeather;   // другие файлы спрашивают globalThis.WorldWeather
 if(typeof module!=='undefined')module.exports=WorldWeather;

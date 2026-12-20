@@ -1101,6 +1101,8 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         m.customProgramCacheKey=()=>'road-paint-worn';
         return m;
     }
+    // Ленты на земле поднимаются вместе со снегом (weather.js liftOverSnow), иначе снег проступает пятнами.
+    const overSnow=m=>globalThis.WorldWeather?.liftOverSnow?.(m)||m;
     function noTiling(m){
         m.onBeforeCompile=sh=>{
             sh.fragmentShader=sh.fragmentShader.replace('#include <common>',`#include <common>
@@ -1160,10 +1162,10 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         return m;
     }
     const mat={
-        asphalt:noTiling(lambert({map:tex('city/asphalt2.webp'),...relief('asphalt2',1.1),color:0xf4f4f4,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})),
-        paint:wornPaint(lambert({color:0xe4e4dc,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4})),
-        pavers:lambert({map:tex('city/pavers.jpg'),...relief('pavers',1.3),color:0xd8d4cc,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),
-        cobble:lambert({map:tex('city/cobble.jpg'),...relief('cobble',1.5),color:0xd0c8bc,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}),
+        asphalt:overSnow(noTiling(lambert({map:tex('city/asphalt2.webp'),...relief('asphalt2',1.1),color:0xf4f4f4,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2}))),
+        paint:overSnow(wornPaint(lambert({color:0xe4e4dc,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4}))),
+        pavers:overSnow(lambert({map:tex('city/pavers.jpg'),...relief('pavers',1.3),color:0xd8d4cc,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})),
+        cobble:overSnow(lambert({map:tex('city/cobble.jpg'),...relief('cobble',1.5),color:0xd0c8bc,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2})),
         curb:lambert({color:0xb9b6ae}),
         stone:lambert({map:tex('decor/castle_brick_02_white.jpg'),...relief('castle_brick_02_white'),color:0xcfc6b8,side:THREE.DoubleSide}),
         iron:lambert({color:0x2e3a36}),
@@ -1257,7 +1259,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             #include <opaque_fragment>
         `);
     };
-    light?.applyTerrain(dirtMat);
+    light?.applyTerrain(dirtMat);overSnow(dirtMat);
     const plankMat=lambert({map:tex('furniture/tex/rough_pine_door_Diffuse.jpg'),color:0xb79b78});
     const shared=new Set(Object.values(mat).concat(dirtMat,plankMat));
     const details=createCityDetails(THREE,{shared,mobile,sky});
