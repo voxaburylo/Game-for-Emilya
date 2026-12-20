@@ -1024,7 +1024,7 @@ async function play() {
     const skyLight=createSkyLight(THREE,scene,renderer,{sky,sun,earth,mobile});
     const contactShade=createContactShade(THREE,scene,renderer,{earth,sun,mobile});
     // День, ночь, дождь и снег (weather.js). Свет берёт за основу то, что настроили выше.
-    const weather=typeof WorldWeather!=='undefined'?WorldWeather.create(THREE,{scene,renderer,camera,sun,probe:skyLight.probe,mobile,ground,
+    const weather=typeof WorldWeather!=='undefined'?WorldWeather.create(THREE,{scene,renderer,camera,sun,probe:skyLight.probe,mobile,ground,grain,
         lamps:()=>typeof cityPlan==='undefined'||!cityPlan.layout?[]:cityPlan.layout.items.filter(o=>o.t==='lamp')}):null;
     globalThis.walkWeather=weather;   // для проверки
     const bedPixels=new Uint8Array(width*depth*4);
@@ -3210,7 +3210,7 @@ ${bedLight('terrainPoint.y')}
         if(rewardPoint.z<1)globalThis.Mood?.place((1+rewardPoint.x)*hostSize.w/2,(1-rewardPoint.y)*hostSize.h/2);else globalThis.Mood?.place(NaN,NaN);
         globalThis.Hygiene?.update(dt,elapsed,p);
         updateBuiltGrid();
-        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
+        walker.value.copy(p);ambience.update(dt,elapsed,p,driving||autos.active||ride.riding?0:measured,depthHere>.05);birds.update(dt,elapsed,p,strideSpeed);butterflies.update(dt,elapsed,p);skyLight.update(dt,freeCam?camFocus:p);weather?.update(dt,{indoors:!!(city.venue||currentLevel?.home?.size&&!garden.building),time:elapsed,player:resident,onFoot:!driving&&!autos.active&&!ride.riding&&!body.falling});contactShade.update(dt);sunView.value.copy(sun.position).sub(sun.target.position).transformDirection(camera.matrixWorldInverse);
         // Пока рыбалка загружается, мир остаётся в кадре с прежней чёткостью.
         const coverState=worldOverlay();
         const worldPaused=coverState==='covered';

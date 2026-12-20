@@ -169,9 +169,20 @@ const WorldWeather=(()=>{
     function patchGround(shader){
         Object.assign(shader.uniforms,uniforms);
         const tex=!!shader.uniforms.soilDetail;
-        shader.vertexShader='uniform float wxSnow;varying vec2 wxXZ;\n'+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+        // Сугробы — бугры: вершины земли поднимаются на 3–8 см по крупному узору
+        // снега (тот же, что даёт рельеф в пикселях), поэтому снег не похож на краску.
+        const lift=tex?`
+            #if __VERSION__ >= 300
+            float wxDriftV=texture2D(soilDetail,wxXZ*.043+.31).g;
+            #else
+            float wxDriftV=.5;
+            #endif
+            transformed.y+=wxSnow*(.035+.048*wxDriftV)*smoothstep(.35,.8,objectNormal.y);   // не выше ~8 см: ленты дорог подняты на wxSnow*.075`:
+            'transformed.y+=wxSnow*.07*smoothstep(.35,.8,objectNormal.y);';
+        const vDecl=tex&&!/uniform sampler2D soilDetail/.test(shader.vertexShader)?'uniform sampler2D soilDetail;\n':'';
+        shader.vertexShader='uniform float wxSnow;varying vec2 wxXZ;\n'+vDecl+shader.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
             wxXZ=(modelMatrix*vec4(transformed,1.)).xz;
-            transformed.y+=wxSnow*.07*smoothstep(.35,.8,objectNormal.y);`);
+            ${lift}`);
         shader.fragmentShader='uniform float wxSnow,wxWet,wxDay;varying vec2 wxXZ;\n'+shader.fragmentShader.replace('#include <emissivemap_fragment>',`
         float wxSpark=0.;
         {
@@ -183,17 +194,25 @@ const WorldWeather=(()=>{
             diffuseColor.rgb=mix(diffuseColor.rgb,diffuseColor.rgb*vec3(1.58,.88,.63),grassTint*wxFlat);`:''}
             ${tex?`
             vec3 wxFine=texture2D(soilDetail,wxXZ*.5).rgb;
-            float wxDrift=texture2D(soilDetail,wxXZ*.043+.31).g;`:`
-            vec3 wxFine=vec3(.5);float wxDrift=.5;`}
+            float wxDrift=texture2D(soilDetail,wxXZ*.043+.31).g;
+            // Разный снег, чтобы узор не повторялся: крупные пятна (~90 м) решают, где пушистый
+            // свежий снег, где наст с волнами от ветра, где снег плотный и сероватый.
+            vec2 wxMacro=texture2D(soilDetail,wxXZ*.0113+.71).rg;
+            vec3 wxCrust=texture2D(soilDetail,mat2(.8,-.6,.6,.8)*wxXZ*.23+.17).rgb;
+            float wxWind=smoothstep(.35,.75,wxMacro.y);
+            wxFine=mix(wxFine,wxCrust,.45+.4*wxWind);`:`
+            vec3 wxFine=vec3(.5);float wxDrift=.5;vec2 wxMacro=vec2(.5);float wxWind=.5;`}
             // Тонкий снег сначала ложится во впадины, на буграх видна земля.
             float wxCover=clamp((wxSnow*1.35*wxFlat+(wxDrift-.5)*.5*(1.-wxSnow)-.05)*3.,0.,1.)*step(.01,wxSnow);
             if(wxCover>0.){
-                vec3 snowCol=vec3(.86,.89,.94)*mix(.9,1.04,wxFine.b);
-                snowCol*=mix(vec3(.80,.87,1.),vec3(1.),smoothstep(.15,.7,wxFine.g));   // голубые тени во впадинах
+                vec3 snowCol=vec3(.86,.89,.94)*mix(.88,1.05,wxFine.b);
+                snowCol*=mix(.9,1.03,wxMacro.x);                                     // плотный сероватый и свежий белый
+                snowCol*=mix(vec3(.74,.83,1.),vec3(1.),smoothstep(.12,.72,wxFine.g)); // голубые тени во впадинах
+                snowCol*=mix(vec3(.86,.9,1.),vec3(1.),smoothstep(.15,.8,wxDrift));    // и в низинах между намётами
                 diffuseColor.rgb=mix(diffuseColor.rgb,snowCol,wxCover);
                 #if __VERSION__ >= 300
                 // Рельеф снега: высота в метрах, нормаль по экранным производным.
-                float wxH=(wxFine.g*.05+wxDrift*.22)*wxCover;
+                float wxH=(wxFine.g*(.03+.05*wxWind)+wxDrift*.3)*wxCover;
                 vec3 wxSx=dFdx(-vViewPosition),wxSy=dFdy(-vViewPosition);
                 vec3 wxR1=cross(wxSy,normal),wxR2=cross(normal,wxSx);
                 float wxDet=dot(wxSx,wxR1);
@@ -218,7 +237,7 @@ const WorldWeather=(()=>{
         #include <emissivemap_fragment>`);
     }
 
-    function create(THREE,{scene,renderer,camera,sun,probe,mobile=false,lamps=()=>[],ground:height=()=>0}){
+    function create(THREE,{scene,renderer,camera,sun,probe,mobile=false,lamps=()=>[],ground:height=()=>0,grain=null}){
         const clock=typeof TownLife!=='undefined'?TownLife.clock(localStorage):(()=>{const t0=Date.now();return ()=>720+(Date.now()-t0)/1500;})();
         const shiftClock=Number.isFinite(forcedHour)?forcedHour*60-clock()%day:0;
         const now=()=>clock()+shiftClock;
@@ -293,6 +312,74 @@ const WorldWeather=(()=>{
         snowU.time={value:0};
         for(const m of [rain,snow]){m.frustumCulled=false;m.visible=false;m.renderOrder=5;scene.add(m);}
 
+        // ---------- следы ног на снегу ----------
+        // Каждый шаг жителя оставляет вмятину: одна плоская картинка на шаг, все шаги —
+        // один вызов рисования. Вмятина затемняет снег под собой (голубая тень), а со
+        // временем и под новым снегом исчезает. Высота следа = земля + слой снега,
+        // посчитанный так же, как в шейдере земли (зелёный канал soil-detail-snow).
+        let snowPix=null;
+        try{
+            const img=grain?.image;
+            if(img?.width&&typeof document!=='undefined'){
+                const c=document.createElement('canvas');c.width=img.width;c.height=img.height;
+                const g=c.getContext('2d',{willReadFrequently:true});g.drawImage(img,0,0);
+                snowPix={w:c.width,h:c.height,d:g.getImageData(0,0,c.width,c.height).data};
+            }
+        }catch{snowPix=null;}
+        function snowLift(x,z){
+            let d=.5;
+            if(snowPix){
+                const u=x*.043+.31,v=z*.043+.31,fx=u-Math.floor(u),fz=v-Math.floor(v);
+                const px=Math.min(snowPix.w-1,Math.floor(fx*snowPix.w)),py=Math.min(snowPix.h-1,Math.floor((1-fz)*snowPix.h));
+                d=snowPix.d[(py*snowPix.w+px)*4+1]/255;
+            }
+            return uniforms.wxSnow.value*(.035+.048*d);
+        }
+        const PRINTS=mobile?90:160;
+        const printGeo=new THREE.PlaneGeometry(.13,.29).rotateX(-Math.PI/2);
+        const born=new THREE.InstancedBufferAttribute(new Float32Array(PRINTS).fill(-1e9),1);
+        printGeo.setAttribute('printBorn',born);
+        const printU={now:{value:0},span:{value:360},snow:uniforms.wxSnow};
+        const prints=new THREE.InstancedMesh(printGeo,new THREE.ShaderMaterial({uniforms:printU,transparent:true,depthWrite:false,
+            polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,
+            blending:THREE.CustomBlending,blendSrc:THREE.DstColorFactor,blendDst:THREE.ZeroFactor,
+            vertexShader:`attribute float printBorn;uniform float now,span,snow;varying vec2 vUv;varying float vFade;
+                void main(){vUv=uv;float age=now-printBorn;
+                    vFade=(1.-smoothstep(span*.55,span,age))*step(0.,age)*smoothstep(.15,.4,snow);
+                    gl_Position=projectionMatrix*modelViewMatrix*instanceMatrix*vec4(position,1.);
+                    if(vFade<.01)gl_Position=vec4(2.,2.,2.,1.);}`,
+            fragmentShader:`varying vec2 vUv;varying float vFade;
+                void main(){
+                    vec2 q=(vUv-.5)*2.;
+                    float toe=length((q-vec2(0.,.36))/vec2(.92,.6)),heel=length((q-vec2(0.,-.5))/vec2(.72,.42));
+                    float d=min(toe,heel);
+                    float a=(1.-smoothstep(.7,1.,d))*vFade;
+                    // дно вмятины голубое и темнее у пятки и носка
+                    vec3 tint=mix(vec3(.62,.7,.86),vec3(.76,.82,.93),smoothstep(.2,.8,d));
+                    gl_FragColor=vec4(mix(vec3(1.),tint,a),1.);
+                }`}),PRINTS);
+        prints.frustumCulled=false;prints.renderOrder=2;prints.name='snow-prints';
+        prints.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        for(let i=0;i<PRINTS;i++)prints.setMatrixAt(i,new THREE.Matrix4().makeTranslation(0,-1e4,0));
+        scene.add(prints);
+        let printNext=0,printFoot=1,lastStep=null;
+        const stepM=new THREE.Matrix4(),stepQ=new THREE.Quaternion(),stepS=new THREE.Vector3(1,1,1),stepP=new THREE.Vector3(),upAxis=new THREE.Vector3(0,1,0);
+        function footstep(player,total){
+            const p=player.position;
+            if(!lastStep){lastStep={x:p.x,z:p.z};return;}
+            const dx=p.x-lastStep.x,dz=p.z-lastStep.z,d=Math.hypot(dx,dz);
+            if(d>3){lastStep={x:p.x,z:p.z};return;}   // телепорт
+            if(d<.4)return;
+            const yaw=Math.atan2(dx,dz);
+            lastStep={x:p.x,z:p.z};printFoot=-printFoot;
+            const x=p.x+Math.cos(yaw)*.11*printFoot,z=p.z-Math.sin(yaw)*.11*printFoot;
+            stepP.set(x,height(x,z)+snowLift(x,z)+.012,z);
+            stepQ.setFromAxisAngle(upAxis,yaw+(Math.random()-.5)*.12);
+            prints.setMatrixAt(printNext,stepM.compose(stepP,stepQ,stepS));
+            born.setX(printNext,total);born.needsUpdate=true;prints.instanceMatrix.needsUpdate=true;
+            printNext=(printNext+1)%PRINTS;
+        }
+
         // ---------- фонари ----------
         let glowPoints=null,lampSig='';
         const glowU={scale:{value:1},on:{value:0}};
@@ -322,7 +409,7 @@ const WorldWeather=(()=>{
         let lastTotal=now(),tick=0,lampCheck=0,started=false;
         const show={rain:0,snow:0,cloud:0};
         const tmpColor=new THREE.Color(),tmp2=new THREE.Color();
-        function update(dt,{indoors=false,time=0}={}){
+        function update(dt,{indoors=false,time=0,player=null,onFoot=false}={}){
             const total=now();
             if((tick-=dt)<=0){
                 tick=.5;
@@ -382,9 +469,14 @@ const WorldWeather=(()=>{
             glowU.on.value=smooth(.15,.75,night+.35*cloud);
             glowU.scale.value=h;
             if(glowPoints)glowPoints.visible=glowU.on.value>.01;
+            // Следы: только пешком по снегу на улице. Пока идёт снег, их заметает быстрее.
+            printU.now.value=state.total;
+            printU.span.value=360/(1+3*show.snow);
+            if(player&&onFoot&&!indoors&&uniforms.wxSnow.value>.2)footstep(player,state.total);
+            else lastStep=null;
             return state;
         }
-        return {update,state,get minute(){return state.minute;},get total(){return now();},
+        return {update,snowLift,prints,state,get minute(){return state.minute;},get total(){return now();},
             get raining(){return show.rain>.2;},get snowing(){return show.snow>.2;},get night(){return state.light<.35;},now};
     }
     // Для TownLife (зонтики у горожан): идёт ли дождь в момент total.
