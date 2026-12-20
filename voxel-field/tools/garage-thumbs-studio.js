@@ -34,13 +34,15 @@ window.studio=(()=>{
     const out=document.createElement('canvas');out.width=W;out.height=H;const ctx=out.getContext('2d');
     let held=null;
     function place(c){
-        c.rig??=carRig(T,c);
+        if(!c.farm)c.rig??=carRig(T,c);   // трактор, JCB, самосвал — свои колёса, без рига легковых
         held={c,parent:c.mesh.parent,p:c.mesh.position.clone(),q:c.mesh.quaternion.clone(),vis:c.mesh.visible};
         scene.add(c.mesh);c.mesh.visible=true;
         c.mesh.position.set(0,0,0);
         c.mesh.quaternion.setFromAxisAngle(new T.Vector3(0,1,0),carSpec(c).flip?Math.PI:0);
-        for(const w of c.rig.wheels){w.pivot.position.y=w.hub;w.pivot.rotation.set(0,0,0);}
+        for(const w of c.rig?.wheels||[]){w.pivot.position.y=w.hub;w.pivot.rotation.set(0,0,0);}
+        // Модель стоит на земле: низ рамки — на полу студии.
         c.mesh.traverse(o=>{if(o.isMesh)o.castShadow=true;});
+        if(c.farm){c.mesh.updateMatrixWorld(true);c.mesh.position.y-=new T.Box3().setFromObject(c.mesh).min.y;}
         c.mesh.updateMatrixWorld(true);
     }
     function release(){
@@ -56,9 +58,11 @@ window.studio=(()=>{
         return best;
     }
     function view(c,kind){
-        const b=box(c),L=b.max.z-b.min.z,Hh=b.max.y-b.min.y,k=Math.max(L/4.2,.85);
+        const b=box(c),L=b.max.z-b.min.z,Hh=b.max.y-b.min.y;let k=Math.max(L/4.2,.85,c.farm?Hh/2.1:0);   // техника выше легковых: вся в кадре вместе с мигалкой
+        if(c.farm)k=c.studioK??=k;   // один масштаб на все снимки техники (дуга с мигалкой не уменьшает трактор)
         cam.up.set(0,1,0);cam.fov=30;
         const at=(x,y,z,lx,ly,lz,fov=30)=>{cam.fov=fov;cam.position.set(x,y,z);cam.updateProjectionMatrix();cam.lookAt(lx,ly,lz);};
+        if(c.farm&&kind==='wheel')kind='rear34';   // у техники колёса большие: видны и с кормы
         if(kind==='front34')at(4.3*k,1.55*k,5.0*k,0,Hh*.4,0);
         else if(kind==='rear34')at(4.2*k,1.6*k,-5.0*k,0,Hh*.4,0);
         else if(kind==='side')at(8.4*k,1.1*k,0,0,Hh*.45,0,28);
