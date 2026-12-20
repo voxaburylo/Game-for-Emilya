@@ -21,7 +21,7 @@
     const BUILD=[
         {k:'room',name:'Комната',img:I+'rooms/room.webp',icon:'room',items:()=>pageItems('rooms')},
         {k:'foundation',name:'Фундамент',img:I+'foundations/stone.webp',items:()=>pageItems('foundations')},
-        {k:'walls',name:'Стены',img:'models/foundation-brick.webp',items:()=>pageItems('walls')},
+        {k:'walls',name:'Стены',img:I+'walls/brick.webp',items:()=>pageItems('walls')},
         {k:'doors',name:'Двери',img:T+'door_oak_panel.jpg',items:()=>furnItems(furn('Двери')())},
         {k:'windows',name:'Окна',img:T+'win_shutters_green.jpg',items:()=>furnItems(furn('Окна')())},
         {k:'floor',name:'Пол',img:D+'herringbone_parquet.jpg',items:()=>[
