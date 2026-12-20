@@ -998,5 +998,91 @@
    "name": "tipper",
    "file": "icons/machines/tipper.webp"
   }
+ },
+ "rooms": {
+  "roomFoundation": {
+   "name": "roomFoundation",
+   "file": "icons/rooms/roomFoundation.webp"
+  },
+  "room": {
+   "name": "room",
+   "file": "icons/rooms/room.webp"
+  },
+  "blueprint": {
+   "name": "blueprint",
+   "file": "icons/rooms/blueprint.webp"
+  },
+  "terrace": {
+   "name": "terrace",
+   "file": "icons/rooms/terrace.webp"
+  },
+  "garage": {
+   "name": "garage",
+   "file": "icons/rooms/garage.webp"
+  },
+  "cellar": {
+   "name": "cellar",
+   "file": "icons/rooms/cellar.webp"
+  },
+  "balcony": {
+   "name": "balcony",
+   "file": "icons/rooms/balcony.webp"
+  },
+  "projects": {
+   "name": "projects",
+   "file": "icons/rooms/projects.webp"
+  },
+  "removeRoom": {
+   "name": "removeRoom",
+   "file": "icons/rooms/removeRoom.webp"
+  }
+ },
+ "sitework": {
+  "level-land": {
+   "name": "level-land",
+   "file": "icons/sitework/level-land.webp"
+  },
+  "clear": {
+   "name": "clear",
+   "file": "icons/sitework/clear.webp"
+  },
+  "unedge": {
+   "name": "unedge",
+   "file": "icons/sitework/unedge.webp"
+  },
+  "removeWall": {
+   "name": "removeWall",
+   "file": "icons/sitework/removeWall.webp"
+  },
+  "yard": {
+   "name": "yard",
+   "file": "icons/sitework/yard.webp"
+  }
+ },
+ "interiors": {
+  "living": {
+   "name": "living",
+   "file": "icons/interiors/living.webp"
+  },
+  "bedroom": {
+   "name": "bedroom",
+   "file": "icons/interiors/bedroom.webp"
+  },
+  "kitchen": {
+   "name": "kitchen",
+   "file": "icons/interiors/kitchen.webp"
+  },
+  "bath": {
+   "name": "bath",
+   "file": "icons/interiors/bath.webp"
+  },
+  "hall": {
+   "name": "hall",
+   "file": "icons/interiors/hall.webp"
+  },
+  "garage": {
+   "name": "garage",
+   "file": "icons/interiors/garage.webp"
+  }
  }
 }
