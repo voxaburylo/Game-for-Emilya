@@ -1798,7 +1798,7 @@ ${bedLight('terrainPoint.y')}
     const life=lifeHud(earth,garden,p=>{
         if(!globalThis.objectActs?.paused&&!globalThis.walkRide?.riding)globalThis.objectActs?.clearQueue?.();fishing.interrupt();target=new THREE.Vector3(p.x,ground(p.x,p.z),p.z);
     },person.react);
-    createQuests(earth,{showPage:p=>garden.showPage(p),openBag:life.openBag});
+    const quests=createQuests(earth,{showPage:p=>garden.showPage(p),openBag:life.openBag});
     globalThis.Mood?.start(earth,{hero:ResidentChoice.selected,react:person.react});
     globalThis.Hygiene?.attach(scene);
     const pickupRoute=createPickupRoute({collision,ground,current:()=>target,
@@ -2168,7 +2168,27 @@ ${bedLight('terrainPoint.y')}
             // «Липовая аллея» на карте — это долина с участками: идём к своему.
             if(x===-4&&z===36){const h=homestead.spawn();if(h){x=h.x;z=h.z;}}
             stopInput();garden.resumeWalk();reset();body.reset();resident.position.set(x,ground(x,z),z);wilderness.update(x,z);}});
-    const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
+    // E2: стрелки на земле к цели задания и круглый значок над целью (goal-trail.js).
+    // В городе стрелки лежат поверх асфальта, плитки и «зебры» (они выше земли на 5–13 см).
+    const trailY=(x,z)=>typeof cityPlan!=='undefined'&&cityPlan.paved(x,z)?Math.max(ground(x,z),cityPlan.level)+.16:ground(x,z)+.05;
+    const goalTrail=typeof createGoalTrail==='function'?createGoalTrail(THREE,scene,trailY):null;
+    // Задание «Город»: «Зайди в магазин / в кафе» — стрелки к двери, когда житель в городе.
+    const questDoors={'inside:🛒':['shop','../ui/toys/bag.webp'],'inside:☕':['cafe','../ui/toys/dish.webp']};
+    let questTarget=null;
+    function questTrail(p){
+        const chain=typeof questChains!=='undefined'&&questChains.find(c=>c.id==='city');
+        const step=chain&&chain.steps[quests?.state?.chains?.city?.step|0];
+        const want=step&&questDoors[step.count];
+        const door=want&&city.doors.find(d=>d.b.s===want[0]&&d.b.name===cityPlan.styles[want[0]].name);
+        const spot=door&&{x:door.x+door.ox*1.6,z:door.z+door.oz*1.6};
+        if(!spot||Math.hypot(p.x-spot.x,p.z-spot.z)>140||Math.hypot(p.x-spot.x,p.z-spot.z)<1.4){
+            if(questTarget){goalTrail.hide();questTarget=null;}
+            return;
+        }
+        if(questTarget!==door){questTarget=door;goalTrail.show(spot,{picture:want[1]});}
+        goalTrail.update(p);
+    }
+    const oddJobs=createOddJobs(city,earth,{message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),trail:goalTrail});
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
     const services=createServices(THREE,scene,{city,earth,ground,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const clinic=createClinic(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
@@ -2817,6 +2837,7 @@ ${bedLight('terrainPoint.y')}
         city.update(dt,p,resident);
         estate.update(dt,p,camera);propertyMenu.update(dt);
         oddJobs.update(p);
+        if(!oddJobs.active&&goalTrail)questTrail(p);
         careers.update(dt);
         gate.update(p,tractor.driving,dt);
         services.update(dt);clinic.update(dt,p);police.update(dt,p);appliances.update(dt,p);
