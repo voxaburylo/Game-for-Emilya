@@ -36,3 +36,57 @@ test('после укуса уплывает надолго, а не кусае�
     const b=r.events.filter(e=>e==='bite').length;
     assert.ok(b<=600/crocodileTune.cooldown[0]+1,'не чаще перерыва: '+b);
 });
+
+function encounter({hz=30,dir=0,water=depth,hero=t=>({x:4.3,z:0}),seconds=10}={}){
+    const b=crocodileBrain({depth:water,rand:()=>.5}),c=b.state;
+    Object.assign(c,{state:'cruise',dir,timer:90});
+    let wind=null,gap=null,retreat=null;
+    const events=[];
+    for(let i=0;i<hz*seconds;i++){
+        const t=i/hz,p=hero(t,wind===null?0:t-wind);
+        const e=b.update(1/hz,p,water(p.x,p.z));
+        assert.ok(water(c.x,c.z)>.3,'тело в воде');
+        if(c.state==='lunge'&&wind===null){
+            wind=t;const h=b.ahead(.92);gap=Math.hypot(p.x-h.x,p.z-h.z);
+        }
+        if(e)events.push({e,t});
+        if(c.state==='away'){retreat=c.timer;break;}
+    }
+    return {events,wind,gap,retreat};
+}
+
+for(const hz of [15,30,60]){
+    test('Бросок заранее, один укус и длительная пауза, '+hz+' Гц',()=>{
+        const r=encounter({hz});
+        assert.ok(r.gap>2.3,'до морды оставалось '+r.gap);
+        assert.deepEqual(r.events.map(o=>o.e),['bite']);
+        assert.ok(r.events[0].t-r.wind>=.45,'есть предупреждение перед укусом');
+        assert.equal(r.retreat,(crocodileTune.cooldown[0]+crocodileTune.cooldown[1])/2);
+    });
+    test('Разворот сбоку, заход на мелководье и перехват плывущего поперёк, '+hz+' Гц',()=>{
+        for(const scenario of [
+            {dir:Math.PI/2,hero:()=>({x:2,z:0})},
+            {hero:()=>({x:7,z:0})},
+            {hero:t=>({x:5,z:-6+2.55*t})},
+            {dir:Math.PI/2,hero:t=>({x:0,z:6+2.55*t})}
+        ]){
+            const r=encounter({...scenario,hz});
+            assert.equal(r.events[0]?.e,'bite',JSON.stringify(scenario.hero(0)));
+        }
+    });
+    test('Можно уйти вбок или выйти на берег до щелчка, '+hz+' Гц',()=>{
+        for(const hero of [
+            (t,s)=>({x:4.3,z:s*2.55}),
+            (t,s)=>({x:7+s*3,z:0})
+        ]){
+            const r=encounter({hz,hero,seconds:2.5});
+            assert.equal(r.events[0]?.e,'miss');
+            assert.equal(r.events.some(o=>o.e==='bite'),false);
+        }
+    });
+}
+test('Пасть не достаёт через сухую полосу, даже если герой в воде за ней',()=>{
+    const r=encounter({water:x=>x>=1.2&&x<=2?-.3:2,hero:()=>({x:3.1,z:0})});
+    assert.equal(r.wind,null);
+    assert.deepEqual(r.events,[]);
+});
