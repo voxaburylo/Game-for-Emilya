@@ -1,6 +1,6 @@
 'use strict';
 // Автодром на «Дальних лугах» (19.12.2026). Три заезда, всё понятно по картинкам:
-//   dirt  — грунтовая трасса ~600 м: лужи грязи (bog.js), брод через ручей, горка, трамплин; 2 круга;
+//   dirt  — грунтовая трасса ~600 м: лужи-болотца (bog.js), колея, горка, трамплин; 2 круга;
 //   ring  — асфальтовое кольцо ~500 м с красно-белыми бордюрами и отбойниками; 3 круга;
 //   drift — асфальтовая площадка с конусами внутри кольца: 60 с ехать боком, очки из c.drift.
 // Заезд на время в одиночку и прозрачный «призрак» своего лучшего круга (хранится только на
@@ -15,8 +15,16 @@
 //   raceTrackAt(x,z)        — {id,half,dist,s} ближайшей трассы или null
 // createRaceTrack(THREE,scene,opts) — сами трассы в мире, заезды, призрак, значки сверху.
 
-// Восточнее участков района (homestead.js d3: x 241–300, z −59…0) — их землю не трогаем.
-const raceArea={x0:308,x1:462,z0:-94,z1:84,edge:16,base:10};
+// Где стоит: трассы нарисованы в своих «чертёжных» координатах и переносятся сюда.
+// 20.12: перенесён внутрь карты мира (карта районов — до ±330 м) — к северу от «Дальних лугов»
+// (homestead.js d3: x 241–300, z −59…0, их землю не трогаем), за ручьём. Чертёж зеркален по z.
+// Ручей отсюда в 20 м южнее, поэтому брода нет (raceDirtDeck сделает его сам, если трасса пересечёт воду).
+const racePlace={dx:-150,dz:-215,flip:true};
+const racePut=([x,z])=>[x+racePlace.dx,racePlace.flip?racePlace.dz-z:z+racePlace.dz];
+const raceArea=(()=>{
+    const a=racePut([308,-94]),b=racePut([462,84]);
+    return {x0:Math.min(a[0],b[0]),x1:Math.max(a[0],b[0]),z0:Math.min(a[1],b[1]),z1:Math.max(a[1],b[1]),edge:16,base:13};
+})();
 
 // Замкнутая кривая Катмулла-Рома через точки, шаг ~1 м. Возвращает точки с s (м от старта).
 function raceLoop(points,step=1){
@@ -45,19 +53,19 @@ function raceLoop(points,step=1){
 }
 
 const raceTracks=(()=>{
-    // Грунтовка: вокруг кольца, на юге спускается к ручью (брод), на севере — через горку.
+    // Грунтовка: вокруг кольца, через горку и трамплин; брод сам появится, если трасса пересечёт ручей.
     const dirt={id:'dirt',kind:'dirt',half:4.2,laps:2,icon:'mud',
         points:[[326,20],[338,48],[360,62],[396,64],[432,52],[446,12],[440,-30],[426,-64],[404,-86],[372,-92],
-                [346,-102],[330,-96],[324,-72],[330,-50],[324,-26]],
+                [346,-102],[330,-96],[324,-72],[330,-50],[324,-26]].map(racePut),
         // Лужи грязи — доли длины круга, радиус, м.
         puddles:[[.07,5.5],[.13,6.5],[.34,4.8],[.49,6.2],[.72,5],[.86,7]],
-        hill:[.29,2.6,22],        // горка: доля круга, высота, полудлина
+        hill:[.33,1.8,26],        // горка: доля круга, высота, полудлина
         jump:[.42,1.4,8],         // трамплин: доля круга, высота кромки, длина въезда
         gates:6};
     // Кольцо: шпилька на западе, длинная прямая на севере — там старт.
     const ring={id:'ring',kind:'asphalt',half:5.2,laps:3,icon:'ring',
         points:[[346,28],[372,32],[402,24],[414,0],[410,-28],[396,-46],[404,-62],[388,-76],[360,-74],[344,-60],
-                [356,-40],[346,-24],[338,0]],
+                [356,-40],[346,-24],[338,0]].map(racePut),
         gates:7};
     for(const t of [dirt,ring]){
         t.line=raceLoop(t.points);t.length=t.line.total;
@@ -73,7 +81,8 @@ const raceTracks=(()=>{
     }
     dirt.mud=dirt.puddles.map(([f,r],i)=>{const p=dirt.at(f);return {x:+p.x.toFixed(1),z:+p.z.toFixed(1),r,seed:2.7+i*1.9};});
     // Дрифт-площадка внутри кольца: круглый асфальт с конусами.
-    const drift={id:'drift',kind:'pad',x:376,z:-8,r:15,laps:0,icon:'drift',time:60};
+    const [driftX,driftZ]=racePut([376,-8]);
+    const drift={id:'drift',kind:'pad',x:driftX,z:driftZ,r:15,laps:0,icon:'drift',time:60};
     drift.start={x:drift.x-drift.r+4,z:drift.z,yaw:0};
     drift.grid=[0,1,2,3].map(k=>({x:drift.x-drift.r+4+(k%2)*3.2,z:drift.z-4+Math.floor(k/2)*8,yaw:0}));
     return {dirt,ring,drift,list:[dirt,ring,drift]};
@@ -126,12 +135,17 @@ function raceDirtDeck(s,natural){
     if(!raceDirtProfile){
         const n=Math.ceil(L),raw=new Float32Array(n),out=new Float32Array(n);
         for(let i=0;i<n;i++){const p=t.at(i/n);raw[i]=natural(p.x,p.z);}
-        const W=10;
+        const W=20;
         for(let i=0;i<n;i++){let a=0;for(let k=-W;k<=W;k++)a+=raw[(i+k+n)%n];out[i]=a/(2*W+1);}
         // Брод: где дорога пересекает ручей, она уходит под воду на ~35 см и плавно выходит.
         const water=typeof riverLevel==='number'?riverLevel:4.38,fords=[];
         for(let i=0;i<n;i++)if(raw[i]<water+.2&&!fords.some(f=>Math.abs(f-i)<12))fords.push(i);
-        for(const lo of fords)for(let k=-70;k<=70;k++){const i=(lo+k+n)%n;out[i]=Math.min(out[i],water-.35+.16*Math.max(0,Math.abs(k)-4));}
+        // Спуск к воде 16%, сколько нужно, пока не встретит дорогу (без ступеньки на конце).
+        for(const lo of fords)for(const dir of [-1,1])for(let k=0;k<n/2;k++){
+            const i=(lo+dir*k+n)%n,y=water-.35+.16*Math.max(0,k-4);
+            if(y>=out[i]&&k>4)break;
+            out[i]=Math.min(out[i],y);
+        }
         raceDirtProfile={n,out,fords};
     }
     const P=raceDirtProfile,f=((s%L)+L)%L/L*P.n,i=Math.floor(f),a=P.out[i%P.n],b=P.out[(i+1)%P.n];
@@ -145,17 +159,25 @@ function raceDirtDeck(s,natural){
 }
 // Рельеф: вызывается из frontier.js для каждой вершины земли вне долины.
 // raw(x,z) — земля без автодрома (нужна, чтобы один раз снять профиль грунтовки).
-// Луг вокруг трасс: холмы ниже вдвое, но бугры и ложбины остаются (не плоский стол).
-// У ручья на юге (брод) — ровнее, чтобы берег не перекашивал дорогу.
-function raceMeadow(y,m,z){if(!m)return y;const k=.1+.25*raceSmooth(-82,-62,z);return y+(raceArea.base+(y-raceArea.base)*k-y)*m;}
+// Луг вокруг трасс: холмы ниже (остаётся 20%), низины почти не трогаются.
+function raceMeadow(y,m,z){
+    // Ручей и его низина не засыпаются: вода течёт дальше, грунтовка пересекает её бродом.
+    const water=typeof riverLevel==='number'?riverLevel:4.38;
+    m*=raceSmooth(water+.8,water+6,y);
+    if(!m)return y;
+    // Холмы прижаты (остаётся доля k), низины почти не засыпаются (остаётся 80%).
+    const k=y<raceArea.base?.8:.2;
+    return y+(raceArea.base+(y-raceArea.base)*k-y)*m;
+}
 // Кольцо не плоское: длинные пологие подъёмы и спуски (до ±1 м, уклон до 5%). Поперёк ровно.
 // У площадки дрифта кольцо на её высоте — иначе между ними ступенька.
 function raceRingDeck(x,z){
     const d=raceTracks.drift,amp=raceSmooth(d.r+9,d.r+24,Math.hypot(x-d.x,z-d.z));
     return raceArea.base+amp*(.6*Math.sin(x/24+.5)+.5*Math.cos(z/21+1.3));
-}function raceTrackShape(x,z,y,raw){
+}
+function raceTrackShape(x,z,y,raw){
     const A=raceArea;
-    if(x<A.x0-30||x>A.x1+30||z<A.z0-40||z>A.z1+30)return y;
+    if(x<A.x0-40||x>A.x1+40||z<A.z0-40||z>A.z1+40)return y;
     const keep=raceEstateKeep(x,z);
     if(!keep)return y;
     // Внутри — луг: холмы прижаты к земле, остаются пологие бугры.
@@ -171,6 +193,13 @@ function raceRingDeck(x,z){
     }
     const d=raceTracks.drift,dd=Math.hypot(x-d.x,z-d.z);
     if(dd<d.r+8)out+=(A.base-out)*raceSmooth(d.r+8,d.r+1,dd);
+    // У самой воды землю не поднимаем: берег ручья остаётся пологим.
+    // (Сами дороги — нет: на них свой профиль с бродом.)
+    if(out>y){
+        const water=typeof riverLevel==='number'?riverLevel:4.38;
+        const core=Math.max(nr?raceSmooth(nr.track.half+3,nr.track.half+.5,nr.dist):0,nd?raceSmooth(nd.track.half+3,nd.track.half+.5,nd.dist):0);
+        out=y+(out-y)*(core+(1-core)*raceSmooth(water+.2,water+3.5,y));
+    }
     return y+(out-y)*keep;
 }
 // Участки игроков в районах (homestead.js homeEstates) и 4 м вокруг не меняются, дальше — плавно.
@@ -185,7 +214,7 @@ function raceEstateKeep(x,z){
 }
 function raceTrackClear(x,z,m=0){
     const A=raceArea;
-    if(x<A.x0-25||x>A.x1+25||z<A.z0-35||z>A.z1+25)return false;
+    if(x<A.x0-35||x>A.x1+35||z<A.z0-35||z>A.z1+35)return false;
     const d=raceTracks.drift;
     if(Math.hypot(x-d.x,z-d.z)<d.r+3+m)return true;
     const n=raceNear(x,z);
@@ -196,7 +225,7 @@ if(typeof bogZones!=='undefined')bogZones.push(...raceTracks.dirt.mud);
 // wet — сырость 0…1: в лужах-болотцах 1 (вязнет), между ними разная.
 function raceDirtAt(x,z){
     const A=raceArea;
-    if(x<A.x0-20||x>A.x1+20||z<A.z0-30||z>A.z1+20)return null;
+    if(x<A.x0-30||x>A.x1+30||z<A.z0-30||z>A.z1+30)return null;
     const n=raceNear(x,z,'dirt');
     if(!n||n.dist>n.track.half+.45)return null;
     const bog=typeof bogZoneAt==='function'?bogZoneAt(x,z):0;

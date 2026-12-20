@@ -61,8 +61,11 @@ test('Грунтовку можно проехать: подъёмы не кру
 
 test('На грунтовке есть брод, горка и трамплин',()=>{
     const L=T.dirt.line,ys=L.map(p=>H(p.x,p.z));
-    const ford=Math.min(...ys);
-    assert.ok(ford<riverLevel-.2&&ford>riverLevel-.6,'брод: глубина '+(riverLevel-ford).toFixed(2));
+    // Брод — только если грунтовка пересекает ручей (на нынешнем месте не пересекает).
+    if(vm.runInContext('raceDirtProfile&&raceDirtProfile.fords.length',ctx)){
+        const ford=Math.min(...ys);
+        assert.ok(ford<riverLevel-.2&&ford>riverLevel-.6,'брод: глубина '+(riverLevel-ford).toFixed(2));
+    }else assert.ok(Math.min(...ys)>riverLevel+.2,'грунтовка в воде без брода');
     const [jf,jh]=T.dirt.jump,j=T.dirt.at(jf),at=d=>H(j.x+j.tx*d,j.z+j.tz*d);
     const top=Math.max(...[-3,-2.5,-2,-1.5,-1,-.5,0].map(at)),below=Math.min(...[.5,1,1.5,2,2.5,3].map(at));
     assert.ok(top-below>jh*.6,'трамплин: перепад '+(top-below).toFixed(2));

@@ -35,7 +35,7 @@ function createDistrictMap({field,position,travel,people,quarries,atlas,plants,f
         {name:'Западная ферма',x:-220,z:30,color:'#c98f4a'},
     ];
     // Места-значки (не районы, своей дороги не ждут): автодром (race-track.js) — клетчатый флаг.
-    const MARKS=[{x:376,z:-8,name:'Автодром',icon:'🏁'}];
+    const MARKS=[{x:226,z:-207,name:'Автодром',icon:'🏁'}];
     if(cityPlan.layout?.sin)D.splice(2,0,{name:'Синельникове',x:122.6,z:28.14,color:'#347b80'});
     for(const {name,x,z} of cityPlan.ends){
         const d=D.find(o=>o.name===name);
@@ -161,6 +161,9 @@ ${control('dismiss','Закрити карту',cross)}
             if(slope>.7)c.lerp(rock,Math.min(1,(slope-.7)*1.5));
             const d=districtAt(x,z);
             if(d){tint.set(d.color);c.lerp(tint,.16);}else c.lerp(wild,.35);
+            // Автодром (race-track.js): грунтовка коричневая, кольцо и площадка дрифта серые.
+            const race=typeof raceTrackAt==='function'?raceTrackAt(x,z):null;
+            if(race)c.set(race.id==='dirt'?'#8a6a45':'#6f7176');
             colors[i*3]=c.r;colors[i*3+1]=c.g;colors[i*3+2]=c.b;
         }
         geo.setAttribute('color',new T.BufferAttribute(colors,3));geo.computeVertexNormals();
