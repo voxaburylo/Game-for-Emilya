@@ -5,7 +5,7 @@ const fs=require('node:fs'),path=require('node:path'),vm=require('node:vm');
 const WALK=path.join(__dirname,'..','walk');
 const THREE=require('../walk/three.min.js');
 const el=()=>({dataset:{},style:{},children:[],append(...nodes){this.children.push(...nodes);},
-    querySelector(key){return this[key]??=el();},addEventListener(){},removeEventListener(){},after(){},remove(){this.removed=true;},
+    querySelector(key){return this[key]??=el();},querySelectorAll(){return [];},setAttribute(){},addEventListener(){},removeEventListener(){},after(){},remove(){this.removed=true;},
     offsetWidth:100,offsetHeight:100,getBoundingClientRect:()=>({width:100,height:100})});
 const storage='riverside.walk.furniture.v1';
 function setup(){
@@ -277,4 +277,44 @@ test('При переходе между этажами рука тянется 
     assert.equal(reached,1);
     assert.equal(panel.material,original);
     assert.equal(item.obj.visible,false);
+});
+
+test('B5: окно сразу стоит в ближайшей стене полупрозрачным, крестик убирает без покупки',async()=>{
+    const {ctx,earth,f,bar,press}=await splitRoom();
+    earth.family.coins=500;
+    f.setFocus(()=>({x:4,z:3}));          // житель в нескольких метрах от стены — раньше окно висело в воздухе
+    ctx.furnitureShop.pick('win_classic_white');await new Promise(r=>setImmediate(r));
+    const g=f.ghost;
+    assert.ok(g.wall?.length===1,'окно уже в стене');
+    assert.equal(ctx.wallOpenings.size,1,'в стене видна дыра под окно');
+    assert.ok(!bar.querySelector('[data-f=place]').disabled,'можно сразу купить');
+    const looks=[];g.obj.traverse(o=>{if(o.isMesh)looks.push(...[].concat(o.material));});
+    assert.ok(looks.length&&looks.every(m=>m.transparent&&m.opacity<=.6),'примерка полупрозрачная');
+    assert.equal(earth.family.coins,500,'до покупки монеты не тронуты');
+    press('close');
+    assert.equal(ctx.wallOpenings.size,0);assert.equal(f.items.length,0);assert.equal(earth.family.coins,500);
+    ctx.furnitureShop.pick('door_double_oak');await new Promise(r=>setImmediate(r));
+    press('place');
+    const door=f.items[0];
+    assert.equal(door.wall.length,2,'двустворчатая заняла две секции');
+    door.obj.traverse(o=>{if(o.isMesh)for(const m of [].concat(o.material))assert.ok(!m.transparent||m.opacity>.6,'после покупки обычная');});
+});
+
+test('B5: двери и окна в меню — группы картинками, узкие сначала',async()=>{
+    const {ctx}=await splitRoom();
+    const doors=ctx.furnitureShop.openingGroups('Двери'),wins=ctx.furnitureShop.openingGroups('Окна');
+    assert.deepEqual(Array.from(doors,g=>g.k),['single','double','glass']);
+    assert.deepEqual(Array.from(wins,g=>g.k),['narrow','wide']);
+    const open=vm.runInContext('furnitureOpenings',ctx),cat=ctx.furnitureShop.catalog;
+    for(const c of ['Двери','Окна']){
+        const listed=ctx.furnitureShop.openingGroups(c).flatMap(g=>Array.from(g.items,i=>i.id));
+        assert.deepEqual([...listed].sort(),cat.filter(i=>i.cat===c).map(i=>i.id).sort(),c+': каждая вещь в одной группе');
+        for(const g of ctx.furnitureShop.openingGroups(c)){
+            assert.ok(fs.existsSync(path.join(WALK,g.img)),'картинка группы '+g.img);
+            const spans=Array.from(g.items,i=>open[i.id].span);
+            assert.deepEqual(spans,[...spans].sort((a,b)=>a-b),g.k+': узкие сначала');
+        }
+    }
+    assert.ok(Array.from(doors[1].items).every(i=>open[i.id].span===2),'две створки — двойная ширина');
+    assert.ok(Array.from(wins[1].items).every(i=>open[i.id].span===2),'широкие окна — двойная ширина');
 });
