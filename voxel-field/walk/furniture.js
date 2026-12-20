@@ -693,11 +693,10 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
     const css=document.createElement('style');css.textContent=`#furn-bar[hidden],#furn-bar [hidden]{display:none!important}#furn-bar{position:fixed;left:50%;transform:translateX(-50%);bottom:max(12px,env(safe-area-inset-bottom));z-index:30;background:#fbfaf5f2;border:1px solid #d9dccf;border-radius:16px;padding:8px 10px;box-shadow:0 4px 18px #0003;display:flex;flex-direction:column;gap:6px;align-items:center;max-width:96vw;color:#24302a;font:14px system-ui,sans-serif}
 #furn-bar div{display:flex;gap:6px;flex-wrap:wrap;justify-content:center}#furn-bar button{border:1px solid #cfd6c6;background:#eef1e8;border-radius:11px;padding:9px 11px;font:600 14px system-ui;color:#24302a;white-space:nowrap}
 #furn-bar{width:max-content}@media(max-width:420px){#furn-bar button{padding:9px 8px;font-size:13px}}
-body:has(#build-bar:not([hidden])) #furn-shelf{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 52px);left:8px;right:8px;border-radius:16px;padding-bottom:6px}
 body:has(#build-bar:not([hidden])) #furn-bar{bottom:calc(max(8px,env(safe-area-inset-bottom)) + 54px)}
 body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 168px)!important}
 #furn-bar button[data-f=place]{background:#3d7a52;color:#fff;border-color:#3d7a52}#furn-bar button:disabled{opacity:.4}
-.garden-options button[data-furn-shop]::before{display:none}.garden-options button img{width:min(60px,13vw);height:min(60px,13vw);border-radius:8px;object-fit:cover}`;
+#furn-shelf{display:none!important}.garden-options button[data-furn-shop]::before{display:none}.garden-options button img{width:min(60px,13vw);height:min(60px,13vw);border-radius:8px;object-fit:cover}`;
     document.head.append(css);
     const nameEl=bar.querySelector('#furn-name'),btn=k=>bar.querySelector(`[data-f=${k}]`);
     const tintRed=new THREE.MeshBasicMaterial({color:0xff3b30,transparent:true,opacity:.35,depthWrite:false});
@@ -811,7 +810,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         if(shelfBack())return;
         shopping=false;editing=false;shelf.hidden=true;message('Коснись тропы, чтобы идти, или воды, чтобы рыбачить.');
     }
-    function shelfBack(){if(!shopping)return false;renderShelf();shelf.hidden=false;message('');return true;}
+    function shelfBack(){if(!shopping)return false;shelf.hidden=false;message('');return true;}
     bar.onclick=e=>{
         const k=e.target.closest('button')?.dataset.f;if(!k)return;
         if(k==='rotate'){
@@ -926,66 +925,23 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         return false;
     }
 
-    // ---------- menu: a shop shelf along the bottom of the screen ----------
-    // Three levels, like a shop: a mode tab (by room / by type / doors and windows),
-    // a row of category chips, then a scrolling row of item cards.
-    const rooms={'Гостиная':'🛋','Спальня':'🛏','Кухня':'🍳','Ванная':'🛁','Прихожая':'🧥','Гараж':'🔧','Домашние звери':'🐾','Лесные звери':'🦌','Всё':'🏠'};
-    const types=Object.fromEntries(furnitureTypes.map(t=>[t.k,t.icon]));
-    const build={'Двери':'🚪','Окна':'🪟','Шторы':'🎀','Лестницы':'🪜','Перила':'🚧','Парковка':'🅿️'};
+    // ---------- магазин мебели ----------
+    // Вещи выбирают в меню стройки и мебели (build-menu.js, вкладка «Мебель»): оно рисует картинки
+    // по комнатам и зовёт furnitureShop.pick. Старой полки с эмодзи и вкладками комнат и видов
+    // больше нет (задача A4 гида, 20.12.2026). Остался только невидимый флажок #furn-shelf:
+    // «магазин открыт» (по нему build-menu.js, earth.js, walk.js и подсказки знают, что идёт выбор мебели).
+    const build={'Двери':1,'Окна':1,'Шторы':1,'Лестницы':1,'Перила':1,'Парковка':1};
     // Вид и комнаты вещи берутся из каталога. Запасной вид — для вещей, добавленных прямо в коде.
     function typeOf(it){return it.type||it.cat;}
     function roomsOf(it){return it.rooms||[it.cat];}
     function byOrder(a,b){return (a.order??1e9)-(b.order??1e9);}
-    // Вещи одного раздела (комнаты, «Свет», «Декор», «Питомцы»…) по порядку — общее для обоих меню.
+    // Вещи одного раздела (комнаты, «Свет», «Декор», «Питомцы»…) по порядку.
     function inSection(sec){return catalog.filter(c=>!(c.cat in build)&&roomsOf(c).includes(sec)).sort(byOrder);}
     const shelf=document.createElement('div');shelf.id='furn-shelf';shelf.hidden=true;
-    shelf.innerHTML=`<div class="fs-top"><div class="fs-modes"><button type="button" data-act="back">‹ Стройка</button><button type="button" data-mode="room">По комнатам</button><button type="button" data-mode="type">По типу</button><button type="button" data-mode="build">Двери и окна</button></div>
-<div class="fs-act"><button type="button" data-act="edit">✥ Переставить</button><button type="button" data-act="close" aria-label="Закрыть">✕</button></div></div>
-<div class="fs-cats"></div><div class="fs-items"></div>`;
     document.body.append(shelf);
-    const css2=document.createElement('style');css2.textContent=`#furn-shelf[hidden]{display:none!important}
-#furn-shelf{position:fixed;left:0;right:0;bottom:0;z-index:29;background:#fbfaf5f5;border-top:1px solid #d9dccf;box-shadow:0 -6px 24px #0002;padding:6px 8px max(6px,env(safe-area-inset-bottom));font:600 13px system-ui;color:#24302a;border-radius:16px 16px 0 0}
-#furn-shelf .fs-top{display:flex;justify-content:space-between;gap:6px;align-items:center}
-#furn-shelf .fs-modes,#furn-shelf .fs-act{display:flex;gap:4px;flex-wrap:wrap}#furn-shelf .fs-top{align-items:flex-start!important}
-#furn-shelf button{border:1px solid #cfd6c6;background:#eef1e8;border-radius:10px;padding:6px 10px;font:inherit;color:inherit;white-space:nowrap}
-#furn-shelf .fs-modes button[aria-pressed=true]{background:#3d7a52;color:#fff;border-color:#3d7a52}
-#furn-shelf .fs-cats{display:flex;gap:5px;overflow-x:auto;overflow-y:hidden;padding:6px 0 4px;scrollbar-width:none}
-#furn-shelf .fs-cats button{border-radius:999px;padding:5px 11px;min-height:34px}
-#furn-shelf .fs-cats button[aria-pressed=true]{background:#24302a;color:#fff;border-color:#24302a}
-#furn-shelf .fs-items{display:flex;gap:7px;overflow-x:auto;padding:2px 0;scroll-snap-type:x proximity}
-#furn-shelf .fs-items button{flex:0 0 auto;width:92px;padding:4px;display:flex;flex-direction:column;align-items:center;gap:3px;background:#fff;scroll-snap-align:start;white-space:normal;font-weight:500;font-size:11px;line-height:1.15}
-#furn-shelf .fs-items img{width:80px;height:64px;object-fit:cover;border-radius:7px;background:#eef1e8}
-#furn-shelf .fs-items span{height:2.3em;overflow:hidden}
-#furn-shelf .fs-items small{color:#2f6b45;font-weight:700}
-@media (max-height:430px){#furn-shelf .fs-items button{width:78px}#furn-shelf .fs-items img{width:68px;height:52px}}`;
-    document.head.append(css2);
-    const catsEl=shelf.querySelector('.fs-cats'),itemsEl=shelf.querySelector('.fs-items');
-    let shopMode='room',shopCat='Гостиная',shopping=false;
-    function groupsFor(mode){return mode==='room'?rooms:mode==='type'?types:build;}
-    function itemsFor(mode,cat){
-        if(mode==='build')return catalog.filter(c=>c.cat===cat);
-        const furniture=catalog.filter(c=>!(c.cat in build));
-        if(mode==='room')return cat==='Всё'?furniture.sort(byOrder):inSection(cat);
-        return furniture.filter(c=>typeOf(c)===cat).sort(byOrder);
-    }
-    function renderShelf(){
-        for(const b of shelf.querySelectorAll('[data-mode]'))b.setAttribute('aria-pressed',b.dataset.mode===shopMode);
-        const groups=groupsFor(shopMode);if(!(shopCat in groups))shopCat=Object.keys(groups)[0];
-        catsEl.innerHTML=Object.entries(groups).map(([k,icon])=>`<button type="button" data-cat="${k}" aria-pressed="${k===shopCat}">${icon} ${k}</button>`).join('');
-        itemsEl.innerHTML=itemsFor(shopMode,shopCat).map(it=>`<button type="button" data-furn="${it.id}"><img loading="lazy" src="${it.thumb||'furniture/thumbs/'+it.id+'.jpg'}" alt=""><span>${it.name}</span><small>₵ ${priceOf(it.id)}</small></button>`).join('');
-        itemsEl.scrollLeft=0;
-    }
-    function openShelf(){closeCatalog();document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));shopping=true;editing=true;bar.hidden=true;renderShelf();shelf.hidden=false;message('');}
+    let shopping=false;
+    function openShelf(){closeCatalog();document.dispatchEvent(new CustomEvent('ui-mode',{detail:'furniture'}));shopping=true;editing=true;bar.hidden=true;shelf.hidden=false;message('');}
     function hideShelf(){shelf.hidden=true;}
-    shelf.onclick=e=>{
-        const b=e.target.closest('button');if(!b)return;
-        if(b.dataset.mode){shopMode=b.dataset.mode;shopCat=null;renderShelf();}
-        else if(b.dataset.cat){shopCat=b.dataset.cat;renderShelf();}
-        else if(b.dataset.furn){hideShelf();begin(b.dataset.furn);}
-        else if(b.dataset.act==='back'){shopping=false;hideShelf();finish();openBuild?.();}
-        else if(b.dataset.act==='close'){shopping=false;hideShelf();finish();}
-        else if(b.dataset.act==='edit'){hideShelf();selected=null;showBar('none','Коснись предмета, чтобы его изменить');btn('rotate').hidden=true;}
-    };
     // Новое меню стройки (build-menu.js) рисует свою полку и зовёт мебель через это.
     globalThis.furnitureShop={get catalog(){return catalog;},priceOf,typeOf,roomsOf,inSection,types:furnitureTypes,
         open:openShelf,preview:instance,

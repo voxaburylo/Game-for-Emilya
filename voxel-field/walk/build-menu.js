@@ -5,8 +5,9 @@
 //   «Мебель»  — вещи по комнатам: гостиная, спальня, кухня, ванная, прихожая, свет, декор, питомцы.
 // Под разделом — ряд картинок-категорий, ещё ниже — карточки предметов с ценой.
 // Панель сама ничего не строит: она нажимает старые кнопки каталога (earth.js, decor.js)
-// и зовёт мебель через globalThis.furnitureShop (furniture.js). Старые полки (#landscape-menu
-// на страницах стройки и #furn-shelf) остаются «открытыми» для логики, но не видны.
+// и зовёт мебель через globalThis.furnitureShop (furniture.js). Старые страницы #landscape-menu
+// остаются «открытыми» для логики стройки, но не видны. Старой полки мебели больше нет (A4):
+// #furn-shelf — только невидимый флажок «выбираем мебель».
 // «⌄» сворачивает панель: режим стройки и камера остаются, внизу полоска «Каталог / Отменить…».
 (()=>{
     const menu=document.querySelector('#landscape-menu');if(!menu)return;
@@ -426,7 +427,7 @@ body.bm-open #build-bar{display:none!important}
 #build-bar .build-actions b svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;display:block}
 #build-bar .build-actions b.bm-bar-big svg{width:22px;height:22px;stroke:none}
 /* старые полки остаются для логики, но не видны */
-body.bm-hide-build #landscape-menu,body.bm-hide-furn #furn-shelf{display:none!important}
+body.bm-hide-build #landscape-menu{display:none!important}
 body.bm-open :is(#pad,#hero-toggle,#goals-toggle,#harvest-pins){display:none!important}
 body.bm-open #hint{display:none!important}
 /* телефон стоя */
