@@ -29,7 +29,7 @@
     const swatchGroup=(name,items)=>{const l=swatches(items);return l.length?[{group:name,img:l[l.length>>1].img},...l]:[];};
     const furn=(...cats)=>()=>(globalThis.furnitureShop?.catalog||[]).filter(c=>cats.includes(c.cat));
     const BUILD=[
-        {k:'room',name:'Комната',img:I+'rooms/room.webp',icon:'room',items:()=>pageItems('rooms')},
+        {k:'room',name:'Комната',img:I+'rooms/room.webp',icon:'room',items:()=>roomPath(pageItems('rooms'))},
         {k:'foundation',name:'Фундамент',img:I+'foundations/stone.webp',items:()=>pageItems('foundations')},
         {k:'walls',name:'Стены',img:I+'walls/brick.webp',items:()=>pageItems('walls')},
         {k:'doors',name:'Двери',img:I+'furniture/door_oak_panel.webp',items:()=>furnItems(furn('Двери')())},
@@ -74,7 +74,7 @@
 
     // ---------- предметы ----------
     const shortPrice=t=>{const m=/₵\s*(\d+)(.*)$/.exec(t||'');if(!m)return '';const per=/метр/.test(m[2])?'/м':/м²/.test(m[2])?'/м²':'';return '₵ '+m[1]+per;};
-    const roomLabels={roomFoundation:['Фундамент',1],room:['Стены и пол',2],removeRoom:['Снести',0]};
+    const roomLabels={roomFoundation:['Фундамент',0],room:['Стены и пол',0],removeRoom:['Снести',0]};
     function fromButton(b){
         const label=b.querySelector('span')?.textContent.trim()||b.textContent.trim();
         const price=[...b.querySelectorAll('small')].map(s=>shortPrice(s.textContent)).find(Boolean)||'';
@@ -94,6 +94,16 @@
         return list.map(it=>({id:'f:'+it.id,label:it.name,price:'₵ '+(shop?.priceOf(it.id)??''),img:icons.furniture?.[it.id]?.file||it.thumb||T+it.id+'.jpg',furn:it.id,run(){shop?.pick(it.id);}}));
     }
     const group=(name,items)=>items.length?[{group:name},...items]:[];
+    // B2: «сначала фундамент, потом стены» — дорожка из двух картинок со стрелкой вместо цифр 1 и 2.
+    // Пока на участке нет ни одного фундамента, «Стены и пол» серые с замком, а «Фундамент» мигает;
+    // нажатие на запертые стены само выбирает фундамент.
+    const hasFoundation=()=>{const l=globalThis.walkEarth?.landscape;if(!l)return true;for(const c of l.values())if(c?.type==='foundation')return true;return false;};
+    function roomPath(list){
+        const base=list.find(i=>i.btn?.dataset.tool==='roomFoundation'),walls=list.find(i=>i.btn?.dataset.tool==='room');
+        if(!base||!walls)return list;
+        const ready=hasFoundation();
+        return [{...base,blink:!ready},{arrow:true},{...walls,locked:!ready,unlock:base},...list.filter(i=>i!==base&&i!==walls)];
+    }
     // Снос: те же кнопки, что были в нижней полоске, только большими карточками с картинкой
     function demolishItems(){
         // картинка — снимок результата из фотостудии: стена / комната с красным крестиком (B8)
@@ -112,6 +122,8 @@
         furn:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 11V8.5A2.5 2.5 0 0 1 7.5 6h9A2.5 2.5 0 0 1 19 8.5V11"/><path d="M3.5 11.5a1.5 1.5 0 0 1 3 0V14h11v-2.5a1.5 1.5 0 0 1 3 0V17h-17z"/><path d="M5.5 17v2M18.5 17v2"/></svg>',
         fold:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
         close:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
+        arrow:'<svg viewBox="0 0 24 24"><path d="M4 12h14"/><path d="m13 6 6 6-6 6"/></svg>',
+        lock:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.2" fill="#fff" stroke="#5b5f63" stroke-width="1.6"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5" fill="none" stroke="#5b5f63" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="15.2" r="1.6" fill="#5b5f63"/></svg>',
     };
     const panel=document.createElement('section');panel.id='bm';panel.hidden=true;panel.lang='uk';panel.setAttribute('aria-label','Стройка и мебель');
     panel.innerHTML=`<div class="bm-head">
@@ -145,11 +157,11 @@
     let lastItems=[];
     function renderItems(dir=0){
         const c=TABS[tab].find(x=>x.k===cat[tab])||TABS[tab][0];cat[tab]=c.k;
-        const list=c.items(),on=activeIds();lastItems=list.filter(i=>!i.group);
+        const list=c.items(),on=activeIds();lastItems=list.filter(i=>!i.group&&!i.arrow);
         const coins=globalThis.walkEarth?.family?.coins;
-        itemsEl.innerHTML=list.length?list.map((it,i)=>it.group?(it.img?`<b class="bm-group bm-group-pic"><img alt="" src="${it.img}"><span>${it.group}</span></b>`:`<b class="bm-group">${it.group}</b>`):
-            `<button type="button" class="bm-card${it.danger?' bm-danger':''}" data-i="${lastItems.indexOf(it)}" aria-pressed="${on.has(it.id)||!!it.on}">`+
-            `<i class="bm-pic${it.svg?' bm-svg':''}">${it.svg?ICON[it.svg]:it.img?`<img loading="lazy" alt="" src="${it.img}">`:''}${it.step?`<em>${it.step}</em>`:''}</i><span>${it.label}</span>${it.price?`<small>${it.price}</small>`:''}</button>`).join('')
+        itemsEl.innerHTML=list.length?list.map((it,i)=>it.arrow?`<i class="bm-arrow" aria-hidden="true">${ICON.arrow}</i>`:it.group?(it.img?`<b class="bm-group bm-group-pic"><img alt="" src="${it.img}"><span>${it.group}</span></b>`:`<b class="bm-group">${it.group}</b>`):
+            `<button type="button" class="bm-card${it.danger?' bm-danger':''}${it.locked?' bm-locked':''}${it.blink?' bm-blink':''}" data-i="${lastItems.indexOf(it)}" aria-pressed="${on.has(it.id)||!!it.on}"${it.locked?' aria-disabled="true"':''}>`+
+            `<i class="bm-pic${it.svg?' bm-svg':''}">${it.svg?ICON[it.svg]:it.img?`<img loading="lazy" alt="" src="${it.img}">`:''}${it.step?`<em>${it.step}</em>`:''}${it.locked?`<b class="bm-lock">${ICON.lock}</b>`:''}</i><span>${it.label}</span>${it.price?`<small>${it.price}</small>`:''}</button>`).join('')
             :'<p class="bm-empty">Скоро здесь появятся вещи</p>';
         // картинки для кнопок без <img> (значки фундамента, стен, участка) берём у старой кнопки
         itemsEl.querySelectorAll('.bm-card').forEach(el=>{
@@ -273,7 +285,10 @@
         if(b.dataset.act==='undo'||b.dataset.act==='redo'){const o=$('#build-'+b.dataset.act);if(o&&!o.disabled)o.click();syncHist();requestAnimationFrame(later);return;}
         if(b.dataset.act==='sections'){sections();return;}
         if(b.classList.contains('bm-card')){
-            const it=lastItems[+b.dataset.i];if(!it)return;
+            let it=lastItems[+b.dataset.i];if(!it)return;
+            // запертые стены: сначала фундамент — меню само выбирает его и подсвечивает
+            if(it.locked&&it.unlock){const i=lastItems.findIndex(x=>x.id===it.unlock.id),el=itemsEl.querySelector(`[data-i="${i}"]`);
+                el?.classList.remove('bm-nudge');void el?.offsetWidth;el?.classList.add('bm-nudge');it=lastItems[i]||it.unlock;}
             b.classList.add('bm-tap');setTimeout(()=>b.classList.remove('bm-tap'),180);
             const run=()=>{setDocked(false);it.run();requestAnimationFrame(later);};
             if(it.furn&&globalThis.confirmItem){
@@ -372,6 +387,14 @@
 .bm-card:hover{transform:translateY(-2px);box-shadow:0 5px 12px #0002}
 .bm-card.bm-tap{transform:scale(.94)}
 .bm-card[aria-pressed=true]{border-color:var(--bm-green);box-shadow:0 0 0 2px var(--bm-green)}
+.bm-arrow{flex:0 0 auto;align-self:center;width:30px;height:30px;margin:0 -2px;color:var(--bm-green)}
+.bm-arrow svg{width:100%;height:100%;fill:none;stroke:currentColor;stroke-width:3;stroke-linecap:round;stroke-linejoin:round}
+.bm-card.bm-locked{background:#eeeeec;box-shadow:none}.bm-card.bm-locked .bm-pic{filter:grayscale(1);opacity:.6}.bm-card.bm-locked span{color:#7b807c}
+#bm .bm-lock{position:absolute;left:50%;top:50%;width:40px;height:40px;transform:translate(-50%,-50%);filter:drop-shadow(0 1px 3px #0006)}#bm .bm-lock svg{width:40px;height:40px;display:block}
+.bm-card.bm-blink{animation:bm-blink 1.3s ease-in-out infinite}
+@keyframes bm-blink{50%{border-color:var(--bm-green);box-shadow:0 0 0 4px #4f9a6c88,0 0 16px #4f9a6c88}}
+.bm-card.bm-nudge{animation:bm-nudge .5s ease-in-out 2}@keyframes bm-nudge{30%{transform:scale(1.08)}60%{transform:scale(.97)}}
+@media (prefers-reduced-motion:reduce){.bm-card.bm-blink,.bm-card.bm-nudge{animation:none;box-shadow:0 0 0 3px #4f9a6c}}
 .bm-card .bm-pic{width:86px;height:68px;border-radius:10px}
 .bm-card span{hyphens:auto;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.3em}
 .bm-card small{color:#2f6b45;font-weight:800;font-size:12px}
