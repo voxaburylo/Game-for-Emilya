@@ -29,7 +29,10 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
     const dlg=el('dialog');dlg.id='property-dialog';dlg.setAttribute('aria-labelledby','property-title');
     const body=el('div','prop-body'),title=el('h2'),balance=el('span','prop-balance');
     title.id='property-title';
-    const back=button('back','prop-back',goBack,'‹'),close=button('close','prop-close',()=>dlg.close(),'×');
+    // F2 (20.12): «назад» — стрелка слева, «закрыть» — крестик справа, как в окне стройки и мебели
+    const back=button('back','prop-back',goBack,''),close=button('close','prop-close',()=>dlg.close(),'');
+    back.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H6"/><path d="m11 6-6 6 6 6"/></svg>';
+    close.innerHTML='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>';
     back.setAttribute('aria-label','Назад');close.setAttribute('aria-label','Закрыть');
     const header=el('header','',back,title,balance,close);
     const notice=el('div','prop-note');notice.setAttribute('role','status');
@@ -104,8 +107,9 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
     function drawList(){
         title.textContent='Владения';
         const tabs=el('nav','prop-tabs');tabs.setAttribute('aria-label','Разделы');
-        for(const [key,label] of [['homes','Жильё'],['business','Бизнес'],['mine','Моё']]){
-            const b=button(key,'',()=>{tab=key;go('list');},label);
+        // F2: вкладки — картинка сверху, слово мелко снизу; выбранная в зелёной рамке
+        for(const [key,label,pic] of [['homes','Жильё','house'],['business','Бизнес','market'],['mine','Моё','chair']]){
+            const b=button(key,'',()=>{tab=key;go('list');},art(pic),el('small','',label));b.setAttribute('aria-label',label);
             b.setAttribute('aria-pressed',String(tab===key));tabs.append(b);
         }
         const grid=el('div','prop-grid');

@@ -30,7 +30,8 @@
 #property-dialog button:not(:disabled):active{transform:translateY(2px);box-shadow:none}
 #property-dialog button:disabled{box-shadow:none;background:#eae5d6;color:#656459;cursor:default}
 #property-dialog header button{width:44px;height:44px;min-height:44px;flex:none;border-radius:50%;padding:0;border:0;font:700 25px/1 system-ui;background:#f2ebdc;box-shadow:none}
-#property-dialog .prop-back{font-size:34px;padding:0 1px 4px 0}
+#property-dialog .prop-back{padding:0}
+#property-dialog :is(.prop-back,.prop-close) svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round;display:block;margin:auto}
 #property-dialog img{display:block;object-fit:contain;width:48px;height:48px;filter:var(--toy-lift);flex:none}
 #property-dialog .prop-balance,.prop-price,.prop-mine{
     font-weight:850;font-size:15px;border-radius:20px;background:#ffedbc;color:#6d451a;padding:5px 10px;
@@ -45,6 +46,11 @@
 #property-dialog .prop-body>*{flex:none}
 #property-dialog .prop-tabs{display:flex;gap:5px;padding:4px;border-radius:19px;background:#eee7d6}
 #property-dialog .prop-tabs button{flex:1;min-height:44px;padding:4px 2px;border-radius:16px;box-shadow:none;background:none;border:0}
+#property-dialog .prop-tabs button{display:flex;flex-direction:column;align-items:center;gap:1px;border:2px solid transparent}
+#property-dialog .prop-tabs button>:first-child{width:34px;height:34px}
+#property-dialog .prop-tabs button small{font-size:11px;font-weight:700;line-height:1}
+#property-dialog .prop-tabs button[aria-pressed=true]{border-color:var(--ui-primary,#2f7a52)}
+#property-dialog .prop-tabs button[aria-pressed=true] small{color:#fff}
 #property-dialog .prop-tabs button[aria-pressed=true],#property-dialog .prop-main:enabled{
     color:white;background:linear-gradient(#2a8768,#16634e);border:0;box-shadow:0 3px #134c39;font-weight:850
 }

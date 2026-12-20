@@ -128,15 +128,16 @@
         fold:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>',
         close:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6 6 18"/></svg>',
         arrow:'<svg viewBox="0 0 24 24"><path d="M4 12h14"/><path d="m13 6 6 6-6 6"/></svg>',
+        back:'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H6"/><path d="m11 6-6 6 6 6"/></svg>',
         lock:'<svg viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="10.5" width="14" height="10" rx="2.2" fill="#fff" stroke="#5b5f63" stroke-width="1.6"/><path d="M8.2 10.5V8a3.8 3.8 0 0 1 7.6 0v2.5" fill="none" stroke="#5b5f63" stroke-width="2.2" stroke-linecap="round"/><circle cx="12" cy="15.2" r="1.6" fill="#5b5f63"/></svg>',
     };
     const panel=document.createElement('section');panel.id='bm';panel.hidden=true;panel.lang='uk';panel.setAttribute('aria-label','Стройка и мебель');
     panel.innerHTML=`<div class="bm-head">
 <div class="bm-seg" role="tablist"><i class="bm-seg-thumb" aria-hidden="true"></i>
-<button type="button" role="tab" data-tab="build">${ICON.build}<span>Стройка</span></button>
-<button type="button" role="tab" data-tab="furn">${ICON.furn}<span>Мебель</span></button></div>
-<div class="bm-hist"><button type="button" data-act="undo" title="Отменить последнее (Ctrl+Z)" aria-label="Отменить">${ICON.undo}<span>Назад</span></button><button type="button" data-act="redo" title="Вернуть отменённое" aria-label="Повторить">${ICON.redo}<span>Вперёд</span></button></div>
-<button type="button" class="bm-sections" data-act="sections">‹ Все разделы</button>
+<button type="button" role="tab" data-tab="build" aria-label="Стройка" title="Стройка"><img class="bm-tab-pic" alt="" src="${I}rooms/room.webp"></button>
+<button type="button" role="tab" data-tab="furn" aria-label="Мебель" title="Мебель"><img class="bm-tab-pic" alt="" src="${I}furniture/Sofa_01.webp"></button></div>
+<div class="bm-hist"><button type="button" data-act="undo" title="Отменить последнее (Ctrl+Z)" aria-label="Отменить">${ICON.undo}</button><button type="button" data-act="redo" title="Вернуть отменённое" aria-label="Повторить">${ICON.redo}</button></div>
+<button type="button" class="bm-sections" data-act="sections" title="Все разделы" aria-label="Все разделы">${ICON.back}</button>
 <button type="button" class="bm-round" data-act="fold" title="Свернуть" aria-label="Свернуть меню">${ICON.fold}</button>
 <button type="button" class="bm-round" data-act="close" title="Выйти из стройки" aria-label="Выйти из стройки">${ICON.close}</button></div>
 <div class="bm-body"><div class="bm-cats" role="tablist"></div><div class="bm-items"></div></div>`;
@@ -360,7 +361,11 @@
 #bm .bm-seg button[aria-selected=true]{color:#fff;font-weight:750}
 .bm-seg-thumb{position:absolute;z-index:0;top:3px;bottom:3px;left:3px;width:calc(50% - 3px);border-radius:11px;background:var(--bm-green);box-shadow:0 2px 6px #2a5a3a55;transition:transform .28s cubic-bezier(.3,.9,.3,1.1)}
 .bm-seg[data-on=furn] .bm-seg-thumb{transform:translateX(100%)}
-#bm .bm-sections{order:-1;border:1px solid var(--bm-line);background:#edf3e8;border-radius:12px;min-height:44px;padding:0 12px;font-weight:700;white-space:nowrap}
+#bm .bm-sections{order:-1;border:1px solid var(--bm-line);background:#edf3e8;border-radius:50%;width:44px;height:44px;min-height:44px;padding:0;display:grid;place-items:center;flex:none}
+#bm .bm-sections svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:2.6;stroke-linecap:round;stroke-linejoin:round}
+/* F2: вкладки «Стройка / Мебель» — картинки без слов, выбранная в зелёной рамке */
+#bm .bm-seg button .bm-tab-pic{width:38px;height:38px;border-radius:10px;object-fit:cover;display:block;box-shadow:0 0 0 2px #fff}
+#bm .bm-seg button[aria-selected=true] .bm-tab-pic{box-shadow:0 0 0 3px #fff}
 .bm-round{width:40px;height:40px;border-radius:50%;border:1px solid var(--bm-line);background:#fff;display:grid;place-items:center;padding:0;transition:transform .15s,background .15s}
 .bm-round:hover{background:#eef1e8}.bm-round:active{transform:scale(.92)}
 .bm-body{display:flex;flex-direction:column;gap:8px;min-height:0}
