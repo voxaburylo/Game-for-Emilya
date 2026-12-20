@@ -164,6 +164,7 @@ ${control('dismiss','Закрити карту',cross)}
             // Автодром (race-track.js): грунтовка коричневая, кольцо и площадка дрифта серые.
             const race=typeof raceTrackAt==='function'?raceTrackAt(x,z):null;
             if(race)c.set(race.id==='dirt'?'#8a6a45':'#6f7176');
+            else if(typeof raceSpurNear==='function'&&(raceSpurNear(x,z)?.dist??9)<=raceSpur.half)c.set('#8a6a45');
             colors[i*3]=c.r;colors[i*3+1]=c.g;colors[i*3+2]=c.b;
         }
         geo.setAttribute('color',new T.BufferAttribute(colors,3));geo.computeVertexNormals();

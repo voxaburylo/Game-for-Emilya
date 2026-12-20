@@ -128,7 +128,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
     const plugins=()=>globalThis.garagePlugins||[];
     const owns=(r,what)=>!!r&&plugins().some(x=>x.owns?.(r,what));
     // Чужая машина по сети (net-cars.js) приносит свой тюнинг в c.netTune.
-    const record=c=>c.netTune||(c.farm?((earth.family.farm??={})[c.farm]??={}):earth.family.cars?.[c.key]);
+    const record=c=>c.netTune||(c.farm?((earth.family.farm??={})[c.farm]??={}):c.rent?(c.rentTune??={}):earth.family.cars?.[c.key]);
 
     // ---------- вид машины ----------
     function tuneShader(mat,{mask:m,ref,rim,atlasGlass}){
