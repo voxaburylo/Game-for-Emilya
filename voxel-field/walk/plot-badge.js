@@ -9,9 +9,11 @@
 //   cost,coins     цена и монеты (cost<0 — монеты вернутся)
 //   bad            нельзя строить; foundation — потому что нет фундамента
 //   more           слишком мало — тяни дальше
+//   reason         текст причины (G2): «хотя бы 5 × 5» — нужный размер зелёной рамкой; чужая земля — булавка участка
+//                  с ⊘; «нужен свободный сухой участок» — расчищенная земля с ⊘ (а не «нужен фундамент»)
 (()=>{
     const base=(()=>{try{return new URL('.',document.currentScript.src).href;}catch{return '';}})();
-    const coinImg=base+'../ui/toys/coins.webp',footImg=base+'icons/foundations/stone.webp';
+    const coinImg=base+'../ui/toys/coins.webp',footImg=base+'icons/foundations/stone.webp',pinImg=base+'../ui/toys/map_pin.webp',clearImg=base+'icons/sitework/clear.webp';
     const n=v=>String(Math.abs(Math.round(v)));
     const finger=dir=>`<span class="pb-finger pb-${dir}" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 11V4.5a1.5 1.5 0 0 1 3 0V10l.5-.1V8.5a1.5 1.5 0 0 1 3 0v1.8a1.5 1.5 0 0 1 3 .4v4.6c0 3.4-2.4 6.2-5.8 6.2h-.6c-2 0-3.5-.9-4.6-2.5L4.6 15a1.5 1.5 0 0 1 2.3-1.9L9 15z"/></svg></span>`;
     const no=`<span class="pb-no" aria-hidden="true"></span>`;
@@ -36,8 +38,16 @@
             if(!s.shift){parts.push(finger('side'));said.push('Тяни стену в сторону');}
             else{parts.push(`<span class="pb-shift" aria-hidden="true"><i>⟷</i><b>${s.shift>0?'+':'−'}${n(s.shift)}</b></span>`);said.push('Сдвиг '+(s.shift>0?'+':'−')+n(s.shift)+' м');}
         }
+        const why=s.reason||'',need=/хотя бы\s*(\d+)\s*×\s*(\d+)/.exec(why);
         if(s.more){parts.push(finger('drag'));said.push('Тяни дальше');bad=false;}
-        else if(s.foundation){
+        else if(need){
+            parts.push(`<span class="pb-arrow" aria-hidden="true">→</span><span class="pb-dim pb-need" aria-hidden="true"><i></i><b class="pb-w">${need[1]}</b><b class="pb-d">${need[2]}</b></span>`,finger('drag'));
+            said.push('Нужно хотя бы '+need[1]+' × '+need[2]+' м');bad=true;
+        }else if(/чужой|свою землю|свой участок/.test(why)){
+            parts.push(`<span class="pb-foot" aria-hidden="true"><img src="${pinImg}" alt="">${no}</span>`);said.push('Чужая земля');bad=true;
+        }else if(/свободный сухой|свободн\S* земл|Выбери свободную/.test(why)){
+            parts.push(`<span class="pb-foot" aria-hidden="true"><img src="${clearImg}" alt="">${no}</span>`);said.push('Место занято');bad=true;
+        }else if(s.foundation){
             parts.push(`<span class="pb-foot" aria-hidden="true"><img src="${footImg}" alt="">${no}</span>`);said.push('Нужен фундамент');bad=true;
         }else if(bad){parts.push(no);said.push('Нельзя строить');}
         else if(s.cost!==undefined&&s.cost!==null){

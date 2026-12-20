@@ -47,3 +47,19 @@ test('Гараж: снимки колеса крупно; покупка маш�
     assert.match(buy,/confirmItem\(\{label:name,image:img/);
     assert.ok(!/if\(!confirm\(/.test(buy),'нет системного окна confirm, когда есть confirmItem');
 });
+
+test('Окно «Мои чертежи» картинками: шаги, брёвна, кнопки-плитки',()=>{
+    const js=read('walk/earth.js'),i=js.indexOf('function showProjects'),body=js.slice(i,js.indexOf('\n    }\n',i));
+    for(const c of ['hp-big','hp-step','hp-logs','hp-go','hp-cancel']) assert.ok(body.includes(c),'нет '+c+' в окне чертежей');
+    // общие правила ui/panels.css и других окон делают <header> в окнах position:fixed — шапка улетала на верх экрана
+    assert.doesNotMatch(body,/el\('header','hp-head'/,'шапка окна чертежей не должна быть <header>');
+});
+
+test('Подсказки рамки стройки «мало места», «чужая земля», «место занято» — картинкой',()=>{
+    const pb=read('walk/plot-badge.js');
+    assert.match(pb,/хотя бы/,'плашка должна показывать нужный размер картинкой');
+    assert.match(pb,/sitework\/clear\.webp/,'«нужна свободная земля» — картинка чистой земли');
+    assert.match(pb,/map_pin\.webp/,'«вернись на свой участок» — значок места');
+    const kh=read('ui/kid-hints.js');
+    for(const a of ['kid-garage','kid-clear-land','kid-map']) assert.ok(kh.includes(a),'подсказка без картинки '+a);
+});
