@@ -432,7 +432,7 @@ const VenueKitchen=(()=>{
         const tray={x:-cw/2+.32,z:cz};                         // свежая выпечка на краю прилавка
         const all=[],people=[];
         let disposed=false,ovenItem=null,ovenTime=0,heat=.15,phase=null,helper=null,next='bread',order=0,stage='start';
-        const fresh=[];
+        const fresh=[],hero={u:0,v:Z};
         const kitchen=new THREE.Group();inside.add(kitchen);
         const stove=oven(THREE);stove.position.set(ovenAt.x,0,ovenAt.z);stove.rotation.y=-Math.PI/2;kitchen.add(stove);
         const desk=worktable(THREE);desk.position.set(tableAt.x,0,tableAt.z);kitchen.add(desk);
@@ -447,7 +447,7 @@ const VenueKitchen=(()=>{
         async function startDough(id){
             onTable?.removeFromParent();
             const f=await make(id,false);if(!f)return;
-            onTable=f;f.position.set(knead.x,.9,tableAt.z+.12);f.scale.setScalar(.2);kitchen.add(f);
+            onTable=f;f.position.set(Math.abs(baker.x-knead.x)>.3&&!helper?knead.x+.42:knead.x,.9,tableAt.z+.12);f.scale.setScalar(.2);kitchen.add(f);
         }
         function placeFresh(f){
             if(fresh.length>=4){fresh.shift().removeFromParent();}
@@ -474,7 +474,9 @@ const VenueKitchen=(()=>{
             if(!helper){next=bakes[(++order)%bakes.length][0];}
             // К столу.
             stage='walk';
-            baker.go(route(baker,helper?aside:knead),async()=>{
+            // Герой стоит у стола — пекарь месит рядом, а не в нём.
+            const spot=helper?aside:Math.hypot(hero.u-knead.x,hero.v-knead.z)<.7?{x:knead.x+.62,z:knead.z}:knead;
+            baker.go(route(baker,spot),async()=>{
                 baker.yaw=0;   // лицом к стене со столом
                 if(helper){baker.anim='idle';baker.watch=true;stage='aside';helper.ready?.();return;}   // ждём, пока месит игрок
                 stage='knead';
@@ -598,6 +600,7 @@ const VenueKitchen=(()=>{
         }
         function update(dt,u,v){
             if(disposed)return;
+            hero.u=u;hero.v=v;
             const eye=new THREE.Vector3(u,1.5,v);
             if(phase){phase.t-=dt;if(phase.t<=0){const t=phase.then;phase=null;t();}}
             // Огонь в печи: дышит, ярче, когда внутри хлеб.
