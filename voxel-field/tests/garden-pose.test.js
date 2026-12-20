@@ -44,3 +44,36 @@ for(const model of ['resident','mark','lina','ilya','elina']){
         }
     });
 }
+
+test('При посадке на грядке опора под обеими подошвами сохраняется до подъёма',async()=>{
+    for(const model of ['resident','mark','ilya','lina','elina']){
+        const actor=await context.loadForestActor('resident',1.76,model);
+        const sensors=[[],[]],p=v();
+        const ground=(x,z)=>z*.22;
+        context.createResidentGait(actor,{support:ground});
+        actor.body.traverseVisible(m=>{
+            if(!m.isSkinnedMesh)return;
+            for(let i=0;i<m.geometry.attributes.position.count;i+=3){
+                m.getVertexPosition(i,p).applyMatrix4(m.matrixWorld);
+                if(p.y<.04)sensors[+(p.x>0)].push([m,i]);
+            }
+        });
+        actor.body.rotation.y=Math.PI;
+        const {x,z}=actor.body.localToWorld(v(...poses[model].plantRelease.origin));
+        for(const t of [.42,.5,.63,.73,.79]){
+            actor.play('plant',24,.05,t);
+            context.fitGardenContacts(actor,{kind:'plant',x,z,surface:ground(x,z)-.13},t,ground);
+            actor.body.updateMatrixWorld(true);
+            if(t===.5)for(const sole of sensors){
+                let low=Infinity;
+                for(const [m,i] of sole){
+                    m.getVertexPosition(i,p).applyMatrix4(m.matrixWorld);
+                    low=Math.min(low,p.y-ground(p.x,p.z));
+                }
+                assert.ok(Math.abs(low)<.012,model+' подошва '+low);
+            }
+            const hip=actor.joints.hips.getWorldPosition(p).y;
+            assert.ok(hip>.17*actor.height,model+' провал таза '+t+' '+hip);
+        }
+    }
+});

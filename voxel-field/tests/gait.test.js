@@ -277,3 +277,42 @@ test('Elina still has a flight phase after accelerating at low update rates',asy
     }
     assert.ok(air>=8&&air<=22,'flight frames '+air+' / 45');
 });
+
+test('Подъём и спуск по ступеням — ботинок целиком проходит над ребром',async()=>{
+    const depth=.30,rise=.19;
+    const support=(x,z)=>rise*(1+Math.floor(z/depth));
+    const tread=(x,z)=>({index:Math.floor(z/depth),count:14,depth,rise,along:z%depth,y:support(x,z),dx:0,dz:1});
+    for(const model of ['mark','ilya','resident','lina','elina']){
+        const actor=await c.loadForestActor('resident',1.76,model);
+        const gap=feet(actor),g=c.createResidentGait(actor,{support,tread});
+        for(const dir of [1,-1])for(const hz of [15,30,60]){
+            g.reset();actor.body.rotation.y=dir===1?Math.PI:0;
+            for(let i=0;i<hz;i++){
+                const z=1.95+dir*(i-hz/2+.5)*1.5/hz;
+                actor.body.position.set(0,support(0,z),z);g.update(1/hz,1.5);
+                const d=Math.min(...gap(support));
+                assert.ok(d>-.018&&d<.018,model+' '+hz+' Hz '+dir+' '+i+' sole '+d);
+            }
+        }
+    }
+});
+
+test('При спуске на уклоне 43% колени заранее принимают вес',async()=>{
+    for(const model of ['mark','resident','elina']){
+        const a=await c.loadForestActor('resident',1.76,model),support=(x,z)=>z*.43;
+        const g=c.createResidentGait(a,{support}),p=new THREE.Vector3();
+        for(const hz of [15,30,60]){
+            g.reset();
+            let prev,drop=0;
+            for(let i=0;i<2*hz;i++){
+                const z=-i*1.5/hz;
+                a.body.position.set(0,support(0,z),z);
+                g.update(1/hz,1.5);
+                const hip=a.joints.hips.getWorldPosition(p).y;
+                if(i>hz/2)drop=Math.max(drop,prev-hip);
+                prev=hip;
+            }
+            assert.ok(drop*hz<2.18,model+' '+hz+' Hz '+drop);
+        }
+    }
+});
