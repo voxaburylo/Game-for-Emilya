@@ -706,6 +706,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         if(!ghost?.obj)return;
         ghost.obj.visible=!hiddenByLevel(ghost);
         if(!ghost.obj.visible)ghost.valid=false;
+        if(!mineAt(ghost))ghost.valid=false;   // не свой участок — вещь красная, «Поставить» не нажать
         pose(ghost);btn('place').disabled=!ghost.valid||(!ghost.from&&(earth.buildShort?earth.buildShort(priceOf(ghost.id))>0:priceOf(ghost.id)>earth.family.coins));
         if(stepMaterials[ghost.id]||stairIds.includes(ghost.id)){
             const note=ghost.valid?ghost.treads+' × '+Math.round(ghost.rise*100/ghost.treads)+' см · '+ghost.run.toFixed(2)+' м':(ghost.reason||'Звільни прохід до сходів');
@@ -756,7 +757,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     function closeWall(item){if(!item.wall)return;for(const k of item.wall)wallOpenings.delete(k);cottage.refreshWalls?.();}
     // Мебель в чужом доме не трогаем: поставить, переставить и убрать можно только на своём участке
     // (homestead.js / land.js). В гостях можно сидеть, спать и пользоваться вещами (object-acts.js).
-    const mineAt=item=>!globalThis.landOwns||globalThis.landOwns(Math.round(item.x),Math.round(item.z));
+    const mineAt=item=>globalThis.landFurnitureOk?globalThis.landFurnitureOk(item.x,item.z):!globalThis.landOwns||globalThis.landOwns(Math.round(item.x),Math.round(item.z));
     const foreign='🔒 Это чужой дом. Здесь можно гостить, но вещи переставляет хозяин.';
     function place(){
         if(!ghost?.obj)return;
@@ -996,6 +997,7 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
     async function restoreAll(){
         let data=[];try{data=JSON.parse(localStorage.getItem(storage)||'[]');}catch{}
         for(const d of data){
+            if(globalThis.landStray?.(d?.x,d?.z))continue;   // ничья вещь в реке (20.12.2026)
             try{const obj=await instance(d.id);const item={...d,userRot:d.rot,obj,size:obj.userData.size};
                 if(item.wall&&!item.wall.every(k=>earth.walls.has(k)))item.wall=null;
                 if(furnitureOpenings[item.id]&&!item.wall)continue;
@@ -1089,6 +1091,11 @@ body:has(#furn-bar:not([hidden])) #hint{bottom:calc(max(12px,env(safe-area-inset
         await ready;
         for(const item of placed){root.remove(item.obj);releaseSteps(item);if(item.wall)for(const k of item.wall)wallOpenings.delete(k);}
         placed=[];selected=null;await restoreAll();
+        // 20.12.2026 «душ раздвоился»: если вещь как раз переставляют, а мир обновился (зашёл
+        // друг, пришло сохранение), старая копия вернулась бы из памяти и осталась рядом с новой.
+        const f=ghost?.from;
+        if(f){const twin=placed.find(o=>o.id===f.id&&Math.abs(o.x-f.x)<.01&&Math.abs(o.z-f.z)<.01);
+            if(twin){root.remove(twin.obj);releaseSteps(twin);closeWall(twin);placed=placed.filter(o=>o!==twin);}}
     }
     // Что стоит на полу и мешает пройти (для общих столкновений collision.js):
     // мебель и перила. По ступеням и середине лестничного пролёта можно пройти.

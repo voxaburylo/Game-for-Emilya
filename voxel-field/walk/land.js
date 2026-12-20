@@ -149,6 +149,12 @@ function createLand(THREE,scene,{earth,ground,world,message}){
     H?.ready.then(()=>{if(!H.server)grantBuilt();});
     const owns=(x,z)=>{const l=homeLotAt(x,z);return !l||owned.has(l.id);};
     globalThis.landOwns=owns;
+    // 20.12.2026 «диван и кровать в реке»: мебель можно ставить только на своём участке у дома.
+    // Раньше новая вещь появлялась в точке (0,0) — это дно реки, ничей участок, — и если сразу
+    // нажать «Поставить», она там и оставалась, а убрать её никто не мог (вещь ничья).
+    globalThis.landFurnitureOk=(x,z)=>{const l=homeLotAt(x,z);return !!l&&owned.has(l.id);};
+    // Ничья вещь под водой (не на участке и не на фундаменте) — мусор, его выбрасываем при загрузке.
+    globalThis.landStray=(x,z)=>Number.isFinite(x)&&Number.isFinite(z)&&!homeLotAt(x,z)&&!earth.foundationAt?.(x,z)&&wet(x,z);
     const homeOwnedCount=()=>homeLots.filter(l=>owned.has(l.id)).length;
     // Первый участок бесплатный, каждый следующий дороже.
     const homePrice=l=>homeOwnedCount()?Math.round(l.w*l.d*landRules.homePerSquareMetre*(1+landRules.homeGrowth*(homeOwnedCount()-1))/10)*10:0;
