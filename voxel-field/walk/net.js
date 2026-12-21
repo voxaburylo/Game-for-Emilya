@@ -66,19 +66,26 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
 
     // ---------- other players ----------
     const others=new Map();
+    const shunned=new Set();   // игроки (pid), которые меня заблокировали
+    function hidden(pid){const o=others.get(pid);return shunned.has(pid)||!!(o?.uid&&friendsApi?.isBlocked?.(o.uid));}
     // Чужие машины с тюнингом (net-cars.js): без физики, плавно по снимкам.
     let tyres=null;   // колея (tyre-tracks.js через трактор): чужие машины тоже оставляют следы
     const netCars=typeof createNetCars==='function'?createNetCars(THREE,scene,{tyres:()=>tyres,ground:floor}):null;
-    function nameTag(text){
+    // 21.12 (T8): ник крупнее и с тёмной обводкой (виден на светлой траве); у друга — зелёная плашка с 💚.
+    function nameTag(text,friend=false){
+        if(friend)text='💚 '+text;
         const c=document.createElement('canvas');c.width=256;c.height=64;const g=c.getContext('2d');
-        g.font='600 30px system-ui';const w=Math.min(250,g.measureText(text).width+28);
-        g.fillStyle='rgba(251,250,245,.92)';g.beginPath();g.roundRect((256-w)/2,10,w,44,22);g.fill();
-        g.fillStyle='#193e33';g.textAlign='center';g.textBaseline='middle';g.fillText(text,128,32,w-20);
+        g.font='700 30px system-ui';const w=Math.min(250,g.measureText(text).width+28);
+        g.fillStyle=friend?'rgba(47,143,78,.95)':'rgba(251,250,245,.95)';g.beginPath();g.roundRect((256-w)/2,10,w,44,22);g.fill();
+        if(g.stroke){g.lineWidth=3;g.strokeStyle=friend?'#1c5a31':'rgba(25,62,51,.55)';g.stroke();}
+        g.fillStyle=friend?'#fff':'#193e33';g.textAlign='center';g.textBaseline='middle';g.fillText(text,128,32,w-20);
         const s=new THREE.Sprite(new THREE.SpriteMaterial({map:new THREE.CanvasTexture(c),depthTest:false,transparent:true}));
-        s.scale.set(1.2,.3,1);s.renderOrder=10;return s;
+        s.scale.set(1.5,.375,1);s.renderOrder=10;s.friendTag=friend;return s;
     }
+    const isFriendUid=uid=>!!(uid&&friendsApi?.isFriend?.(uid));
     // Names come from other players' games, so keep only plain short text.
-    const safeName=text=>String(text||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16)||'Гость';
+    // Ник — имя: ui/uk.js его не переводит («Лиса» остаётся «Лиса», T8 21.12).
+    const safeName=text=>{const n=String(text||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16)||'Гость';globalThis.ukKeep?.(n);return n;};
     // Добавка к pos, только во время поездки. Тип, усилие/тормоз, руль
     // в миллирадианах, доля оборота в 1/1024. Никаких путей к файлам из сети.
     const turn=2*Math.PI;
@@ -128,11 +135,12 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
                     releaseRide(o);
                     if(o.actor)scene.remove(o.actor.body);
                     o.actor=actor;o.gait=gait;o.stepping=false;
-                    if(!o.tag){o.tag=nameTag(o.name);scene.add(o.tag);}
+                    if(!o.tag){o.tag=nameTag(o.name,isFriendUid(o.uid));scene.add(o.tag);}
                 }).catch(e=>console.warn('net resident',e));
             }
         }
-        if(o.tag&&o.name!==msg.name){releaseTag(o);o.tag=nameTag(msg.name);scene.add(o.tag);}
+        const uidNow=typeof msg.uid==='string'&&/^[0-9a-f-]{36}$/.test(msg.uid)?msg.uid:null;
+        if(o.tag&&(o.name!==msg.name||!!o.tag.friendTag!==isFriendUid(uidNow))){releaseTag(o);o.tag=nameTag(msg.name,isFriendUid(uidNow));scene.add(o.tag);}
         o.canTalk=msg.social===1;
         // В машине: житель спрятан, рисуем его машину; вышел — машину убираем.
         const inCar=!!(netCars&&msg.car&&netCars.receive(msg.id,msg.car,msg.tune,msg.t));
@@ -308,8 +316,13 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     const channel=client.channel('room:'+room,{config:{broadcast:{self:false},presence:{key:id}}});
     let onTalk;
     channel.on('broadcast',{event:'social'},({payload})=>{
-        if(payload?.to===id&&payload.from!==id&&typeof payload.from==='string'&&others.get(payload.from)?.canTalk)
+        if(payload?.to===id&&payload.from!==id&&typeof payload.from==='string'&&others.get(payload.from)?.canTalk&&!hidden(payload.from))
             onTalk?.(payload.from,payload);
+    });
+    // 21.12 (T8): блокировка 🚫 убирает игрока из мира с обеих сторон. Кто заблокировал, тот
+    // время от времени шлёт заблокированному «не показывай меня» — и они больше не видят друг друга.
+    channel.on('broadcast',{event:'shun'},({payload})=>{
+        if(payload?.to===id&&typeof payload.from==='string'&&payload.from!==id)shunned.add(payload.from);
     });
     channel.on('broadcast',{event:'pos'},({payload})=>remote(payload));
     channel.on('broadcast',{event:'house'},()=>{pull().catch(()=>{});});
@@ -333,10 +346,10 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
 
     // ---------- friends and voice (friends.js) ----------
     const friendsApi=typeof createFriends==='function'?createFriends({client,me,
-        people:()=>[...others.values()].map(o=>({uid:o.uid,name:o.name}))}):null;
+        people:()=>[...others].filter(([pid])=>!shunned.has(pid)).map(([,o])=>({uid:o.uid,name:o.name,model:o.model}))}):null;
 
     // ---------- every frame ----------
-    let lastSend=0,lastSent='',lastLook=0,lastTune='',lastTuneAt=0;
+    let lastSend=0,lastSent='',lastLook=0,lastTune='',lastTuneAt=0,lastShun=0;
     function update(dt){
         const now=performance.now();
         race?.update();
@@ -361,8 +374,18 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         }
         netCars?.update(dt);
         const blend=1-Math.exp(-dt*10),viewer=others.size&&self();
+        if(online&&now-lastShun>2000){
+            lastShun=now;
+            for(const [pid,o] of others)if(o.uid&&friendsApi?.isBlocked?.(o.uid))channel.send({type:'broadcast',event:'shun',payload:{to:pid,from:id}});
+        }
         for(const [pid,o] of others){
             if(now-o.seen>8000){drop(pid);continue;}
+            if(hidden(pid)){
+                if(o.actor)o.actor.body.visible=false;if(o.tag)o.tag.visible=false;
+                const m=netCars?.car(pid)?.mesh;if(m)m.visible=false;
+                o.blockHidden=true;continue;
+            }
+            if(o.blockHidden){o.blockHidden=false;if(o.actor)o.actor.body.visible=!o.inCar;if(o.tag)o.tag.visible=true;const m=netCars?.car(pid)?.mesh;if(m)m.visible=true;}
             const x=o.x,z=o.z;
             let k=blend;
             if(o.grounded||o.trip){
@@ -429,12 +452,12 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         const d=e.detail||{};
         for(const o of others.values())if(d.withUid&&o.uid===d.withUid)o.actor?.gesture?.(d.kind==='hand'?'hand':'hug');
     });
-    const people=()=>[...others.values()].map(o=>({name:o.name||'Гость',uid:o.uid,friend:!!(o.uid&&friendsApi?.isFriend(o.uid)),x:o.x,z:o.z}));
+    const people=()=>[...others].filter(([pid])=>!hidden(pid)).map(([,o])=>({name:o.name||'Гость',uid:o.uid,model:o.model,friend:!!(o.uid&&friendsApi?.isFriend(o.uid)),x:o.x,z:o.z}));
     window.riversidePeople=people;   // for «Карта мира» (frontier.js)
     function socialTargets(){
         const list=[];
         if(online)for(const [pid,o] of others){
-            if(!o.actor||performance.now()-o.seen>4000)continue;
+            if(!o.actor||performance.now()-o.seen>4000||hidden(pid))continue;
             list.push({id:'net:'+pid,pid,canTalk:o.canTalk,name:o.name,model:o.model,
                 actor:o.actor,body:o.actor.body,height:o.actor.height});
         }

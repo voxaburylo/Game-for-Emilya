@@ -18,6 +18,8 @@ const Account=(()=>{
     const client=usable?supabase.createClient(ACCOUNT_URL,ACCOUNT_KEY,{auth:{persistSession:true,autoRefreshToken:true,storageKey:'riverside.account'},
         realtime:{params:{eventsPerSecond:20}}}):null;
     let user=null,nick='';
+    const GUEST='riverside.account.guest';
+    const guestBefore=()=>{try{return localStorage.getItem(GUEST)==='1';}catch{return false;}};
     const cleanNick=text=>String(text||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16);
     async function mailFor(n){
         const bytes=new TextEncoder().encode(cleanNick(n).toLowerCase());
@@ -27,6 +29,7 @@ const Account=(()=>{
     async function loadProfile(){
         const {data}=await client.from('profiles').select('nick').eq('id',user.id).maybeSingle();
         nick=data?.nick||user.user_metadata?.nick||'';
+        globalThis.ukKeep?.(nick);
     }
     async function signIn(n,password){
         const {data,error}=await client.auth.signInWithPassword({email:await mailFor(n),password});
@@ -62,6 +65,8 @@ const Account=(()=>{
             const result=await client.auth.signOut({scope:local?'local':'global'}).catch(()=>null);
             if(local&&(!result||result.error))return;
         }
+        // «Войти» у гостя тоже идёт сюда: окно входа покажется снова.
+        try{localStorage.removeItem(GUEST);}catch{}
         user=null;nick='';location.reload();
     }
 
@@ -84,19 +89,26 @@ const Account=(()=>{
             let mode='in';
             const title=document.createElement('h1');title.id='account-title';
             const tabs=document.createElement('div');tabs.className='account-tabs';tabs.setAttribute('role','tablist');
-            const tabIn=Object.assign(document.createElement('button'),{type:'button',textContent:'Войти'});
-            const tabUp=Object.assign(document.createElement('button'),{type:'button',textContent:'Создать аккаунт'});
+            // 21.12: дети не читают — у вкладок большая картинка, выбранная зелёная с галочкой.
+            const tab=(pic,word,full)=>{const b=Object.assign(document.createElement('button'),{type:'button',role:'tab',title:full});
+                b.setAttribute('aria-label',full);b.append(Object.assign(document.createElement('span'),{className:'kid-emoji acc-pic',textContent:pic}),
+                    Object.assign(document.createElement('span'),{className:'acc-word',textContent:word}));return b;};
+            const tabIn=tab('🔑','Войти','Войти');
+            const tabUp=tab('✨','Новый','Создать аккаунт');
             tabs.append(tabIn,tabUp);
-            const field=(label,input)=>{const l=document.createElement('label');l.className='nick-field';const s=document.createElement('span');s.textContent=label;l.append(s,input);return l;};
+            // Подпись поля — картинка (👤 ник, 🔒 пароль), слово остаётся для экранного диктора.
+            const field=(label,input,pic)=>{const l=document.createElement('label');l.className='nick-field';const s=document.createElement('span');
+                if(pic){s.className='kid-emoji acc-field-pic';s.textContent=pic;s.title=label;input.setAttribute('aria-label',label);}else s.textContent=label;
+                l.append(s,input);return l;};
             const nickInput=Object.assign(document.createElement('input'),{name:'nick',required:true,maxLength:16,minLength:2,autocomplete:'username',placeholder:'Например, Солнышко'});
             try{nickInput.value=localStorage.getItem('riverside.nick')||'';}catch{}
             const pass=Object.assign(document.createElement('input'),{type:'password',name:'password',required:true,minLength:6,maxLength:72,autocomplete:'current-password'});
             const pass2=Object.assign(document.createElement('input'),{type:'password',name:'password2',minLength:6,maxLength:72,autocomplete:'new-password'});
-            const repeat=field('Повтори пароль',pass2);
+            const repeat=field('Повтори пароль',pass2,'🔒🔒');
             const note=document.createElement('p');note.className='account-note';
             const error=document.createElement('p');error.className='account-error';error.setAttribute('role','alert');
             const fix=document.createElement('div');fix.className='account-fix';
-            const forgot=Object.assign(document.createElement('button'),{type:'button',className:'account-guest account-forgot',textContent:'Забыл пароль?'});
+            const forgot=Object.assign(document.createElement('button'),{type:'button',className:'account-guest account-forgot',textContent:'❓ Забыл пароль?'});
             const forgotText=document.createElement('p');forgotText.className='account-note';forgotText.hidden=true;
             forgotText.textContent='Нажми «Забыл пароль?», чтобы узнать, как вернуть доступ.';
             forgot.onclick=()=>{
@@ -109,25 +121,30 @@ const Account=(()=>{
             };
             const fixBtn=(text,act)=>{const b=Object.assign(document.createElement('button'),{type:'button',textContent:text});b.onclick=act;fix.append(b);};
             function showError(err,n){
-                fix.innerHTML='';error.textContent=err.message;
+                fix.innerHTML='';error.textContent='❗ '+err.message;
                 if(err.code==='nonick'){
-                    if(err.similar)fixBtn('Да, я «'+err.similar+'»',()=>{nickInput.value=err.similar;error.textContent='';fix.innerHTML='';pass.focus();});
-                    fixBtn('Создать аккаунт «'+n+'»',()=>{mode='up';paint();nickInput.value=n;pass2.focus();});
+                    if(err.similar)fixBtn('✓ Я «'+err.similar+'»',()=>{nickInput.value=err.similar;error.textContent='';fix.innerHTML='';pass.focus();});
+                    fixBtn('✨ Новый «'+n+'»',()=>{mode='up';paint();nickInput.value=n;pass2.focus();});
                 }
                 if(err.code==='badpass')forgotText.hidden=false;
-                if(err.code==='taken')fixBtn('Это мой ник — войти',()=>{mode='in';paint();nickInput.value=n;pass.focus();});
+                if(err.code==='taken')fixBtn('🔑 Это мой ник',()=>{mode='in';paint();nickInput.value=n;pass.focus();});
             }
             const go=Object.assign(document.createElement('button'),{type:'submit'});
-            const guest=Object.assign(document.createElement('button'),{type:'button',className:'account-guest',textContent:'Играть без аккаунта'});
+            const guest=Object.assign(document.createElement('button'),{type:'button',className:'account-guest',title:'Играть без аккаунта'});
+            guest.setAttribute('aria-label','Играть без аккаунта');
+            guest.append(Object.assign(document.createElement('span'),{className:'kid-emoji acc-pic',textContent:'🎮'}),' Играть без аккаунта');
             // Глаз: показать или скрыть пароль (чтобы видеть, что набрал).
-            const passField=field('Пароль',pass);
+            const passField=field('Пароль',pass,'🔒');
             const eye=Object.assign(document.createElement('button'),{type:'button',className:'account-eye',textContent:'👁'});
             eye.setAttribute('aria-label','Показать пароль');eye.setAttribute('aria-pressed','false');
             eye.onclick=e=>{e.preventDefault();const show=pass.type==='password';pass.type=pass2.type=show?'text':'password';
                 eye.textContent=show?'🙈':'👁';eye.setAttribute('aria-pressed',String(show));eye.setAttribute('aria-label',show?'Скрыть пароль':'Показать пароль');};
             passField.classList.add('pass-field');passField.append(eye);
             for(const [k,v] of [['flex','0 0 44px'],['width','44px'],['min-width','44px'],['max-width','44px'],['padding','0']])eye.style.setProperty(k,v,'important');
-            form.append(title,tabs,field('Ник',nickInput),passField,repeat,note,error,fix,go,forgot,forgotText,guest);
+            const nickField=field('Ник',nickInput,'👤');
+            const left=Object.assign(document.createElement('div'),{className:'acc-col'}),right=Object.assign(document.createElement('div'),{className:'acc-col'});
+            left.append(tabs,nickField,passField,repeat);right.append(note,error,fix,go,forgot,forgotText,guest);
+            form.append(title,left,right);
             box.append(form);document.body.append(box);box.showModal();
             box.addEventListener('cancel',e=>e.preventDefault());
             function paint(){
@@ -135,23 +152,25 @@ const Account=(()=>{
                 title.textContent=up?'Новый аккаунт':'Вход в игру';
                 tabIn.setAttribute('aria-selected',String(!up));tabUp.setAttribute('aria-selected',String(up));
                 repeat.hidden=!up;pass2.required=up;pass.autocomplete=up?'new-password':'current-password';
-                go.textContent=up?'Создать и играть':'Войти';
-                note.textContent=up?'Запомни ник и пароль: с ними можно войти с любого телефона или компьютера. Пароль никому не говори. Уже есть аккаунт? Нажми «Войти».'
-                    :'Нет аккаунта? Нажми «Создать аккаунт».';
+                go.replaceChildren(Object.assign(document.createElement('span'),{className:'kid-emoji acc-pic',textContent:'▶'}),up?' Создать и играть':' Войти');
+                go.setAttribute('aria-label',up?'Создать и играть':'Войти');
+                // Одно короткое напоминание только при создании (раньше «Создать аккаунт» было написано трижды).
+                note.textContent=up?'🧠 Запомни ник и пароль. Пароль никому не говори.':'';note.hidden=!up;
                 error.textContent='';fix.innerHTML='';forgot.hidden=up;if(up)forgotText.hidden=true;
             }
             tabIn.onclick=()=>{mode='in';paint();};tabUp.onclick=()=>{mode='up';paint();};
-            guest.onclick=()=>{box.close();box.remove();resolve(false);};
+            // Гость: запоминаем выбор, чтобы при следующем запуске окно входа не появлялось снова (T1, 21.12).
+            guest.onclick=()=>{try{localStorage.setItem(GUEST,'1');}catch{}box.close();box.remove();resolve(false);};
             form.onsubmit=async e=>{
                 e.preventDefault();error.textContent='';
                 const n=cleanNick(nickInput.value);
                 if(n.length<2){error.textContent='Ник — от 2 до 16 букв';return;}
                 if(pass.value.length<6){error.textContent='Пароль — хотя бы 6 знаков';return;}
                 if(mode==='up'&&pass.value!==pass2.value){error.textContent='Пароли не совпадают';return;}
-                forgot.disabled=guest.disabled=tabIn.disabled=tabUp.disabled=go.disabled=true;go.textContent='Подождите…';fix.innerHTML='';
+                forgot.disabled=guest.disabled=tabIn.disabled=tabUp.disabled=go.disabled=true;go.textContent='⏳';fix.innerHTML='';
                 try{
                     if(mode==='up')await signUp(n,pass.value);else await signIn(n,pass.value);
-                    try{localStorage.setItem('riverside.account.known','1');}catch{}
+                    try{localStorage.setItem('riverside.account.known','1');localStorage.removeItem(GUEST);}catch{}
                     box.close();box.remove();resolve(true);
                 }catch(err){forgot.disabled=guest.disabled=tabIn.disabled=tabUp.disabled=go.disabled=false;paint();showError(err,n);}
             };
@@ -165,6 +184,7 @@ const Account=(()=>{
             const {data}=await client.auth.getSession();
             if(data.session){user=data.session.user;await loadProfile();if(nick)return true;}
         }catch{}
+        if(guestBefore())return false;
         return dialog();
     }
 
@@ -172,14 +192,31 @@ const Account=(()=>{
     const css=document.createElement('style');css.textContent=`
 .account-box h1{margin-bottom:10px}
 .account-tabs{display:flex;gap:6px;margin:0 0 14px}
-.account-tabs button{flex:1;min-height:40px;border-radius:12px;border:1px solid #cfd6c6;background:#fff;color:#24302a;font:600 15px system-ui}
-.account-tabs button[aria-selected=true]{background:#2f7d4f;border-color:#2f7d4f;color:#fff}
+html body .account-box .account-tabs button{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;min-height:76px;margin:0;border-radius:16px;
+  border:3px solid #cfd6c6;--face:none;background:#fff;color:#24302a;font:700 15px system-ui;position:relative;box-shadow:none;text-shadow:none;opacity:.75}
+html body .account-box .account-tabs button[aria-selected=true]{background:#2f7d4f;border-color:#1f5c38;color:#fff;opacity:1;box-shadow:0 3px 0 #1f5c38}
+html body .account-box .account-tabs button[aria-selected=true]::after{content:'✓';position:absolute;top:-10px;right:-8px;width:26px;height:26px;border-radius:50%;background:#ffd54a;color:#1f3a28;font:900 17px/26px system-ui;box-shadow:0 1px 3px #0005}
+.account-box .acc-pic{font-size:30px;line-height:1}
+.account-box button[type=submit] .acc-pic{font-size:20px}
+html body .account-box .acc-field-pic{font-size:26px!important;min-width:36px;text-align:center}
+html body .account-box button.account-guest:not(.account-forgot){display:flex;align-items:center;justify-content:center;gap:8px;width:100%;min-height:52px;margin-top:12px;
+  border:2px solid #cfd6c6!important;border-radius:14px;background:#fff!important;color:#24302a!important;text-decoration:none;font:700 15px system-ui}
+.account-box .account-guest .acc-pic{font-size:26px}
+@media (max-height:520px) and (orientation:landscape){
+  html body dialog.account-box{max-height:calc(100dvh - 12px);overflow:auto;padding:10px 14px!important}
+  .account-box form{display:grid;grid-template-columns:1fr 1fr;gap:0 16px;align-items:start}
+  .account-box form>h1{display:none}
+  html body .account-box .account-tabs button{min-height:54px}
+  .account-box .account-tabs{margin-bottom:8px}
+  .account-box .nick-field{margin-bottom:6px!important}
+  .account-box .acc-col>button{margin-top:6px!important}
+}
 .account-box .nick-field{display:grid;gap:4px;margin:0 0 10px}
 .account-box .nick-field[hidden]{display:none}
 .account-box .pass-field{display:flex!important;flex-direction:row;align-items:center}.account-box .pass-field input{flex:1 1 auto;min-width:0}
 .account-box .account-eye{flex:0 0 44px;width:44px;max-width:44px;min-height:40px;padding:0;margin:0;border:0!important;border-radius:10px;background:#eef2ea!important;box-shadow:none!important;font-size:20px;line-height:1;cursor:pointer}
 .account-box input{min-height:42px;border-radius:10px;border:1px solid #cfd6c6;padding:0 12px;font:16px system-ui}
-.account-note{font-size:13px;color:#5b6a60;margin:4px 0 8px}
+.account-note{font-size:13px;color:#5b6a60;margin:4px 0 8px}.account-note[hidden]{display:none}
 .account-error{color:#b3352a;font-weight:600;min-height:1.2em;margin:4px 0 8px}
 .account-box button[type=submit]{width:100%}
 .account-fix{display:flex;flex-wrap:wrap;gap:6px;margin:0 0 10px}.account-fix:empty{display:none}
@@ -206,7 +243,7 @@ body.signed-in .resident-choice .nick-field{display:none}`;
             }
             const chosen=await choose();
             if(ok&&nick)ResidentChoice.setNick(nick);
-            if(ok)addSignOut();
+            if(ok)addSignOut();else addSignIn();
             if(meta){
                 const mine=typeof PersonLook!=='undefined'?PersonLook.mine():null;
                 const look=mine?.base===chosen?mine:null;
@@ -215,6 +252,13 @@ body.signed-in .resident-choice .nick-field{display:none}`;
             }
             return chosen;
         };
+    }
+    // Гость без аккаунта: в меню ☰ плитка «Войти» (окно входа больше не встречает его само).
+    function addSignIn(){
+        const menu=document.querySelector('#life-menu .life-card');if(!menu||!client||document.getElementById('sign-in'))return;
+        const b=Object.assign(document.createElement('button'),{id:'sign-in',type:'button',textContent:'Войти',title:'Войти или создать аккаунт'});
+        b.setAttribute('aria-label','Войти или создать аккаунт');
+        b.onclick=()=>signOut();menu.append(b);
     }
     function addSignOut(){
         const menu=document.querySelector('#life-menu .life-card');if(!menu||document.getElementById('sign-out'))return;

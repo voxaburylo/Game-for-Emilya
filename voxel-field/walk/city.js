@@ -2541,6 +2541,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
                 if(d.b.s==='school'&&school){school.enter(leave);return;}
                 const [e,text]=blurbs[d.b.s]||['🚪',''];
                 // City services (clinic.js, police.js, appliances.js…) can show their own room.
+                inside.classList.remove('tiles');
                 if(!globalThis.cityInside?.[d.b.s]?.(inside,leave,d.b)){
                     inside.innerHTML=`<h2>${e} ${d.b.name}</h2><p>${text}</p><button type="button">🚪 Выйти на улицу</button>`;
                     inside.querySelector('button').onclick=leave;

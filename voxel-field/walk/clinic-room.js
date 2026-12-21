@@ -25,7 +25,9 @@ function clinicRoomPlan(o,{solid,place}){
         plants.push(fixture(s*(X-.88),Z-.95,.66,.66));
         tables.push(fixture(s*2.01,Z-.95,.68,.68));
     }
-    return {counter,exam,vet,doctor,receptionist,desk,couch,table,dividers,plants,cabinets,shelves,tables};
+    // Waiting patients (clinic-life.js) sit on the inner ends of both sofas.
+    const seats=[-1,1].map(s=>({x:s*3.2,z:Z-1.02}));
+    return {counter,exam,vet,doctor,receptionist,desk,couch,table,dividers,plants,cabinets,shelves,tables,seats,room:{X,Z}};
 }
 
 // One small atlas per city, independent of plot dimensions. The wall owns its

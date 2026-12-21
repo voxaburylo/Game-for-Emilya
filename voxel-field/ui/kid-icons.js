@@ -19,7 +19,9 @@
         // 20.12 (F3): в 2D-режиме — кадр из 3D-игры (долина с рекой из заставки)
         'retry-3d':['kid-3d',null]
     };
-    const CHIPS=['fire-act','voice-bar','appl-act','city-act','land-act','school-diary','home-pick-chip'];
+    // 21.12 (T8): #voice-bar больше не здесь — полоска звонка живёт поверх всего (popover в friends.js),
+    // иначе её прятало открытое меню ☰ или любое окно.
+    const CHIPS=['fire-act','appl-act','city-act','land-act','school-diary','home-pick-chip','home-net-chip'];
     // Главный экран — не место для кнопок (просьба 14.12.2026): друзья, самочувствие и мешок
     // с мусором живут плитками в меню ☰. Если там есть новость — на ☰ красная точка.
     const TRAY={'friends-open':['kid-friends','Друзья'],'health-badge':[null,null],'litter-bag':[null,null]};
@@ -82,18 +84,8 @@
         for(const id of CHIPS){const el=document.getElementById(id);if(!el||el.parentElement!==dock)continue;
             if(prev?prev.nextSibling!==el:dock.firstChild!==el)dock.insertBefore(el,prev?prev.nextSibling:dock.firstChild);prev=el;}
     }
-    // «🌐 В игре: 3 · Пригласить» → картинка-человечки и цифра; «Нет связи» → серый значок.
-    function fixNet(){
-        const b=document.getElementById('net-badge');if(!b)return;
-        const t=b.textContent||'',m=t.match(/В игре:\s*(\d+)/);
-        const state=m?'on':/Нет связи/i.test(t)?'off':/скопирована/i.test(t)?'copied':'wait';
-        if(b.dataset.net!==state)b.dataset.net=state;
-        const n=m?m[1]:'';if(b.dataset.count!==n)b.dataset.count=n;
-        const title=m?`Сейчас в игре: ${n}. Нажми, чтобы позвать друга (ссылка скопируется)`:state==='off'?'Нет связи с сервером: играешь один':t.trim();
-        if(b.title!==title){b.title=title;b.setAttribute('aria-label',title);}
-    }
     let queued=false;
-    function run(){queued=false;try{fixMenu();fixSwitches();fixChips();fixTray();fixNet();}catch(e){console.warn('kid-icons',e);}}
+    function run(){queued=false;try{fixMenu();fixSwitches();fixChips();fixTray();}catch(e){console.warn('kid-icons',e);}}
     const later=()=>{if(!queued){queued=true;requestAnimationFrame(run);}};
     new MutationObserver(later).observe(document.body,{childList:true,subtree:true,characterData:true});
     run();

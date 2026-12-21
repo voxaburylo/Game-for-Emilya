@@ -657,15 +657,15 @@ function createGardenPlants(THREE, scene, world, ground, earth, richLeaves=true,
         wiltColor.setRGB(1-.3*w,1-.55*w,1-.85*w);mesh.setColorAt(i,wiltColor);tinted.add(mesh);
     }
     let lifting=null,imprint=-1,gx=Infinity,gz=Infinity,rev=-1,checked=-Infinity,germinating=false;
+    // Зимой растения тоже рисуем: видно, что морковка ждёт под снегом и её можно собрать.
     return {carry,update(x,z,time,work){
-        if(globalThis.WorldWeather?.winter)return;
         const lifted=work?.kind==='harvest'&&!gardenCrops[work.crop].regrows&&work.time>=work.duration*.44?earth.bedAt(work.x,work.z):null;
         if(lifted!==lifting){lifting=lifted;checked=-Infinity;}
         center.value.set(x,z);
         const shifted=Math.round(x)!==gx || Math.round(z)!==gz;
         const dirty=earth.revision!==rev||imprint!==earth.imprintRevision;imprint=earth.imprintRevision;
         if(shifted||dirty){
-            grassPatch(x,z);gx=Math.round(x);gz=Math.round(z);rev=earth.revision;
+            if(!globalThis.WorldWeather?.winter)grassPatch(x,z);gx=Math.round(x);gz=Math.round(z);rev=earth.revision;
         }
         if(shifted||dirty||time-checked>(germinating?.075:1)){
             germinating=beds(x,z);checked=time;

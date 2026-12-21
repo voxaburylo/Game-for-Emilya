@@ -977,7 +977,7 @@ body:has(#furn-bar:not([hidden]):not(.at-item)) #hint{bottom:calc(max(12px,env(s
     function finish(){
         cancelGhost();selected=null;bar.hidden=true;
         if(shelfBack())return;
-        shopping=false;editing=false;shelf.hidden=true;message('Коснись тропы, чтобы идти, или воды, чтобы рыбачить.');
+        shopping=false;editing=false;shelf.hidden=true;message('');
     }
     function shelfBack(){if(!shopping)return false;shelf.hidden=false;message('');return true;}
     bar.onclick=e=>{

@@ -139,9 +139,7 @@ function createAccountAccess(client,signOut,{managed,currentUser,passwordClient}
         function forgot(){
             if(!managed){
                 screen('Помощь со входом',null,art('help'),
-                    hint('Попроси взрослого связаться с создателем игры. Назови свой ник. Пароль никому не сообщай.'),
-                    hint('Чтобы сохранить прогресс, вернись в свой прежний аккаунт.'),
-                    btn('login','Ко входу',finish,'aa-primary'));
+                    hint('Попроси взрослого связаться с создателем игры. Назови свой ник. Пароль никому не сообщай.'));
                 return;
             }
             screen('Вернуть доступ',null,

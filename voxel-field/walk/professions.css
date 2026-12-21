@@ -72,3 +72,10 @@
     #trade-panel .tr-profile{display:none}
     #trade-panel .tr-work .tr-link{clear:both}
 }
+/* 21.12: подработка в саду — первой карточкой среди профессий (раньше была вкладкой «Работа» в задачах) */
+#trade-panel .garden-job{margin-top:9px;padding:8px 12px 10px 8px;border-radius:18px;border:2px solid #9fcf86;background:#f2f9ec}
+#trade-panel .garden-job h3{display:flex;align-items:center;gap:12px;margin:0 0 4px;font-size:17px}
+#trade-panel .garden-job .tr-garden-pic{width:60px;height:60px;object-fit:contain;flex:none}
+#trade-panel .garden-job p{margin:0 0 6px 72px;font-size:14px}
+#trade-panel .garden-job button{width:100%;min-height:46px;border-radius:14px;font-weight:800}
+#trade-panel .garden-job output{display:block;margin-top:4px;font-size:13px}
