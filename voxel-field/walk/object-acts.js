@@ -1062,7 +1062,9 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     #act-status[hidden]{display:none}
     #act-status i{display:block;width:70px;height:6px;border-radius:3px;background:#e6dcc6;overflow:hidden}
     #act-status i s{display:block;height:100%;width:0;background:var(--ui-primary,#3f7d4a)}
-    #act-status button{border:0;border-radius:999px;padding:6px 12px;background:#efe7d4;font:inherit;cursor:pointer}`;
+    #act-status button{border:0;border-radius:999px;padding:6px 12px;background:#efe7d4;font:inherit;cursor:pointer;display:inline-flex;align-items:center;gap:6px}
+    /* T3 №16: «Встать / Хватит / Отмена» понятны без чтения — красный крестик перед словом */
+    #act-status button::before{content:'✕';font:900 18px/1 var(--ui-font,system-ui);color:#c8372b}`;
     document.head.append(css);
     const status=document.createElement('div');status.id='act-status';status.hidden=true;
     status.innerHTML='<span></span><i><s></s></i><button type="button">Встать</button>';

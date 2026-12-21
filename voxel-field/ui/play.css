@@ -248,6 +248,8 @@ html body #life-hud #hero-panel:not([hidden]){width:min(390px,var(--hud-width));
 #item-view footer button{display:inline-flex;align-items:center;justify-content:center;gap:8px}
 #item-view footer button::before{font:900 24px/1 var(--ui-font)}
 #item-view footer button:not(.accept)::before{content:'✕';color:#c8372b}
+/* T3 №14: закрыть окно предмета — одна кнопка: красный ✕ внизу рядом с галочкой; второй крестик в шапке убран */
+html body #item-view header button{display:none!important}
 #item-view footer .accept::before{content:'✓'}
 #item-view footer .accept.short{background:#d9d4c7;color:#8a3a22;box-shadow:none}
 #item-view footer .accept.short::before{content:'';width:30px;height:30px;background:url(toys/coins.webp) center/contain no-repeat;filter:grayscale(.2)}

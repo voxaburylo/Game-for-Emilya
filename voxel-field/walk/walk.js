@@ -260,6 +260,12 @@ function movePlotBadge(e){
     const badge=document.querySelector('#plot-size');
     badge.style.left=clamp(e.clientX+12,8,host.clientWidth-8-(badge.offsetWidth||70))+'px';
     badge.style.top=clamp(e.clientY-50,8,host.clientHeight-8-(badge.offsetHeight||28))+'px';
+    // T3 №10: не залезать под кнопки камеры стройки справа — тогда плашка встаёт слева от пальца
+    const cam=document.querySelector('#build-camera'),r=cam&&!cam.hidden&&cam.getBoundingClientRect();
+    if(r&&r.width){
+        const w=badge.offsetWidth||70,h=badge.offsetHeight||28,x=parseFloat(badge.style.left),y=parseFloat(badge.style.top);
+        if(x+w>r.left-6&&x<r.right&&y+h>r.top&&y<r.bottom+6)badge.style.left=Math.max(8,Math.min(e.clientX-12-w,r.left-6-w))+'px';
+    }
 }
 
 // В обоих видах положительный угол направляет взгляд влево.
@@ -1893,8 +1899,13 @@ ${bedLight('terrainPoint.y')}
     let panelWasOpen=false;
     function syncPanelButton(){
         const open=panelOpen();
-        if(open)designButton.textContent='Готово';
+        if(open){designButton.textContent='Готово';designButton.setAttribute('aria-pressed','true');}
         else if(panelWasOpen&&document.querySelector('#landscape-menu').hidden&&document.querySelector('#build-bar')?.hidden!==false)designButton.textContent='Предметы';
+        // T3 №5: стройка закрылась, а на кнопке осталось «Готово» — возвращаем «Предметы» с сундуком.
+        else if(!open&&/Готово/.test(designButton.textContent)&&!garden.building&&!garden.enabled&&!farm.active&&!cityDev.active&&
+            document.querySelector('#landscape-menu')?.hidden&&document.querySelector('#build-bar')?.hidden!==false&&document.querySelector('#bm')?.hidden!==false){
+            designButton.textContent='Предметы';designButton.setAttribute('aria-pressed','false');
+        }
         panelWasOpen=open;
     }
     designButton.addEventListener('click',e=>{
@@ -1949,11 +1960,13 @@ ${bedLight('terrainPoint.y')}
         camPanel.querySelector('[data-cam=top]').innerHTML=`<span style="display:flex;align-items:center;gap:5px">${camIcon[k]}<span>${label}</span></span><span class="bc-dots">${camAngles.map((_,i)=>`<i class="${i===camAngle?'on':''}"></i>`).join('')}</span>`;
         camPanel.querySelector('[data-cam=pan]').setAttribute('aria-pressed',String(camPan));
     }
+    // поворот камеры стройки — шагами по 90°, всегда вдоль сторон участка (T3 №17)
+    const squareYaw=y=>Math.round(y/(Math.PI/2))*(Math.PI/2);
     function setCamAngle(i){camAngle=(i+camAngles.length)%camAngles.length;pitchGoal=camAngles[camAngle][1];paintCamPanel();}
     function camHome(){const site=buildSite(resident.position);focusGoal=site.center;buildZoom=site.zoom;}
     camPanel.onclick=e=>{
         const k=e.target.closest('button')?.dataset.cam;if(!k)return;
-        if(k==='left'||k==='right'){const step=Math.PI/4*(k==='left'?-1:1);yawGoal=(yawGoal??yaw)+step;}
+        if(k==='left'||k==='right')yawGoal=squareYaw((yawGoal??yaw)+Math.PI/2*(k==='left'?-1:1));
         if(k==='top')setCamAngle(camAngle+1);
         if(k==='home')camHome();
         if(k==='pan'){camPan=!camPan;hint.textContent=camPan?'Двигай камеру одним пальцем. Нажми ✋ ещё раз, чтобы снова строить.':'Можно строить.';hint.hidden=false;}
@@ -1963,8 +1976,8 @@ ${bedLight('terrainPoint.y')}
     window.addEventListener('keydown',e=>{
         if(e.code==='Space'&&!typing(e)&&!camPanel.hidden){spaceHeld=true;if(e.target===document.body)e.preventDefault();}
         if(camPanel.hidden||typing(e)||e.ctrlKey||e.metaKey||e.altKey)return;
-        if(e.code==='KeyQ')yawGoal=(yawGoal??yaw)-Math.PI/4;
-        if(e.code==='KeyE')yawGoal=(yawGoal??yaw)+Math.PI/4;
+        if(e.code==='KeyQ')yawGoal=squareYaw((yawGoal??yaw)-Math.PI/2);
+        if(e.code==='KeyE')yawGoal=squareYaw((yawGoal??yaw)+Math.PI/2);
         if(e.code==='KeyR')setCamAngle(camAngle+1);
         if(e.code==='KeyH')camHome();
     });
@@ -2040,6 +2053,8 @@ ${bedLight('terrainPoint.y')}
         const v=b.dataset.v;
         if(v!==String(buildPick))garden.cancelPreview();
         if(v==='roof'){
+            // T3 №3/№4: крыша выбирается в самом окне стройки (раздел «Крыша»), отдельное окно не закрывает дом
+            if(globalThis.buildMenu?.open){buildMenu.setTab('build');buildMenu.setCat('roof');return;}
             if(buildPick==='roof'){roofs.openPanel(b);return;}
             levels.choose(buildPick);
             buildPick='roof';
@@ -2050,6 +2065,11 @@ ${bedLight('terrainPoint.y')}
             if(f&&freeCam)focusGoal=new THREE.Vector3(f.x,f.y,f.z);
         }
         levelKey='';
+    };
+    // Раздел «Крыша» в окне стройки: показать дом целиком с крышей (как вторая кнопка этажей «Крыша»).
+    globalThis.buildRoofView=on=>{
+        if(on&&buildPick!=='roof'){levels.choose(buildPick);buildPick='roof';levelKey='';}
+        else if(!on&&buildPick==='roof'){buildPick=0;levels.choose(0);levelKey='';}
     };
     function updateWallView(dt){
         const building=globalThis.roofAway||!document.querySelector('#landscape-menu').hidden||document.querySelector('#build-bar')?.hidden===false||panelOpen();
@@ -2473,6 +2493,12 @@ ${bedLight('terrainPoint.y')}
         if(look.plot){
             const start=look;look=null;
             if(!garden.selection||garden.selection!==start.selection)return;
+            // T3 №2: короткое касание купленной мебели в стройке выбирает её (повернуть, переставить, продать),
+            // даже если сейчас выбран инструмент стен или фундамента.
+            if(typeof furniture!=='undefined'&&!camPan&&!start.dragging&&Math.hypot(e.clientX-start.x,e.clientY-start.y)<7&&!cityDev.active){
+                const item=furniture.pick(pointerRay(e).ray);
+                if(item){garden.cancel();furniture.select(item);return;}
+            }
             // Даже при тапе проверяем попадание по земле, но до порога свайпа
             // сохраняем точку нажатия, чтобы не захватить соседнюю клетку.
             const point=garden.enabled&&!camPan&&fieldPoint(e);
@@ -3127,6 +3153,9 @@ ${bedLight('terrainPoint.y')}
             if(freeCam){
                 // Entering construction: fly to the building site and look down on it.
                 walkPitch=pitch;const site=cityDev.active?{center:new THREE.Vector3(cityDev.focus().x,floor(cityDev.focus().x,cityDev.focus().z),cityDev.focus().z),zoom:4.2}:farm.active?{center:new THREE.Vector3(farm.focus(p).x,floor(farm.focus(p).x,farm.focus(p).z),farm.focus(p).z),zoom:1.5}:gardenSite(p)||buildSite(p);camFocus.copy(site.center);buildZoom=site.zoom;pitch=cityDev.active?1.12:.95;camAngle=1;pitchGoal=null;focusGoal=null;paintCamPanel();
+                // T3 №17: стройку смотрим вдоль сторон участка, а не наискосок — тогда «квадрат» пальцем по экрану
+                // и на земле выходит почти квадратом (под 45° он превращался в узкую полосу 2×5 м).
+                yawGoal=squareYaw(yaw);
             }else pitch=walkPitch;
         }
         if(freeCam&&(f||h)){

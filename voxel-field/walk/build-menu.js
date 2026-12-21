@@ -35,6 +35,7 @@
         {k:'walls',name:'Стены',img:I+'walls/brick.webp',items:()=>pageItems('walls')},
         {k:'doors',name:'Двери',img:I+'furniture/door_oak_panel.webp',items:()=>openings('Двери')},
         {k:'windows',name:'Окна',img:I+'furniture/win_shutters_green.webp',items:()=>openings('Окна')},
+        {k:'roof',name:'Крыша',img:I+'roof-shapes/hip.webp',items:()=>roofItems()},
         {k:'floor',name:'Пол',img:I+'floors/floor-herringbone_parquet.webp',items:()=>[
             ...swatchGroup('Ламинат',pageItems('laminate')),...swatchGroup('Паркет',pageItems('fl-wood')),...swatchGroup('Мрамор',pageItems('marble')),
             ...swatchGroup('Ковёр',pageItems('fl-soft')),...group('Краска',decorFloorPaint())]},
@@ -99,11 +100,12 @@
         // снимок той же модели из фотостудии (цвет как в доме); нет снимка — старая картинка
         return list.map(it=>({id:'f:'+it.id,label:it.name,price:'₵ '+(shop?.priceOf(it.id)??''),img:icons.furniture?.[it.id]?.file||it.thumb||T+it.id+'.jpg',furn:it.id,run(){shop?.pick(it.id);}}));
     }
-    const group=(name,items)=>items.length?[{group:name},...items]:[];
+    const group=(name,items)=>items.length?[{group:name,img:items[0].img},...items]:[];
     // B5: двери и окна по группам картинками («Одна створка / Две / Стеклянные», «Узкие / Широкие»)
     // из furnitureShop.openingGroups (furniture.js, ветка B5); без неё — одним рядом, как раньше.
     const openings=cat=>{const g=globalThis.furnitureShop?.openingGroups?.(cat);
-        return g?g.flatMap(x=>x.items?.length?[{group:x.group,img:x.img},...furnItems(x.items)]:[]):furnItems(furn(cat)());};
+        // T3 №16: у группы всегда кружок-картинка (первая вещь), а не слово, повёрнутое набок
+        return g?g.flatMap(x=>{if(!x.items?.length)return [];const l=furnItems(x.items);return [{group:x.group,img:x.img||l[0].img},...l];}):furnItems(furn(cat)());};
     // B2: «сначала фундамент, потом стены» — дорожка из двух картинок со стрелкой вместо цифр 1 и 2.
     // Пока на участке нет ни одного фундамента, «Стены и пол» серые с замком, а «Фундамент» мигает;
     // нажатие на запертые стены само выбирает фундамент.
@@ -114,7 +116,18 @@
         const ready=hasFoundation();
         // G2: фундамент готов, а стен на нём ещё нет — теперь мигают «Стены и пол».
         const bare=ready&&(globalThis.kidGuide?.bareFoundation?.()??false);
-        return [{...base,blink:!ready},{arrow:true},{...walls,locked:!ready,unlock:base,blink:bare},...list.filter(i=>i!==base&&i!==walls)];
+        // T3 №13: «Снести» живёт только в разделе «Снос», «Гараж» — только в разделе «Гараж»
+        const extra=list.filter(i=>i!==base&&i!==walls&&!['removeRoom','garage'].includes(i.btn?.dataset.tool));
+        return [{...base,blink:!ready},{arrow:true},{...walls,locked:!ready,unlock:base,blink:bare},...extra];
+    }
+    // T3 №3/№4: крыша — свой раздел с картинками формы (домики) и цвета (черепица), а не скрытое окно
+    // «нажми ещё раз». Пока раздел открыт, крыша на доме видна (roofAway), камера показывает дом целиком.
+    function roofItems(){
+        const r=globalThis.walkRoofs;if(!r?.pick)return [];
+        const names={none:'Без крыши',hip:'Общая',gable:'Двускатная',flat:'Плоская'};
+        const shapes=['none',...r.styles].map(id=>({id:'r:'+id,label:names[id]||id,img:I+'roof-shapes/'+id+'.webp',on:r.style===id,run(){r.pick({style:id});}}));
+        const colors=Object.entries(r.colors).map(([id,name])=>({id:'c:'+id,label:name,img:I+'roofs/'+id+'.webp',on:r.style!=='none'&&r.color===id,run(){r.pick({color:id});}}));
+        return [{group:'Форма',img:I+'roof-shapes/'+(r.style==='none'?'hip':r.style)+'.webp'},...shapes,{group:'Цвет',img:I+'roofs/'+r.color+'.webp'},...colors];
     }
     // Снос: те же кнопки, что были в нижней полоске, только большими карточками с картинкой
     function demolishItems(){
@@ -170,6 +183,7 @@
     let lastItems=[];
     function renderItems(dir=0){
         const c=TABS[tab].find(x=>x.k===cat[tab])||TABS[tab][0];cat[tab]=c.k;
+        globalThis.buildRoofView?.(tab==='build'&&c.k==='roof');
         const list=c.items(),on=activeIds();lastItems=list.filter(i=>!i.group&&!i.arrow);
         const coins=globalThis.walkEarth?.family?.coins;
         itemsEl.innerHTML=list.length?list.map((it,i)=>it.arrow?`<i class="bm-arrow" aria-hidden="true">${ICON.arrow}</i>`:it.group?(it.img?`<b class="bm-group bm-group-pic"><img alt="" src="${it.img}"><span>${it.group}</span></b>`:`<b class="bm-group">${it.group}</b>`):
@@ -214,6 +228,7 @@
     }
     function hide(){
         if(!shown)return;shown=false;document.body.classList.remove('bm-open');
+        if(tab==='build'&&cat.build==='roof')globalThis.buildRoofView?.(false);
         if(reduced.matches||panel.hidden){panel.hidden=true;return;}
         panel.classList.remove('bm-entering');panel.classList.add('bm-leaving');
         clearTimeout(openTimer);openTimer=setTimeout(()=>{if(!shown){panel.hidden=true;panel.classList.remove('bm-leaving');}},230);
@@ -226,6 +241,8 @@
     const furnShelfOpen=()=>{const s=furnShelf();return !!s&&!s.hidden;};
     const pageToCat={rooms:'room',foundations:'foundation',walls:'walls',floors:'floor',laminate:'floor',marble:'floor',wallpaper:'wallpaper',sitework:'yard'};
     let wasBuild=false,wasFurn=false,queued=false;
+    // T3 №12: дверь/окно/лестницу выбрали в «Стройке» — после покупки «Меню» снова открывает «Стройку», а не мебель
+    let keepBuild=false;
     function sync(){
         queued=false;
         const b=buildCatalogOpen(),f=furnShelfOpen();
@@ -235,7 +252,7 @@
             if(pageToCat[cur])cat.build=pageToCat[cur];
             render();
         }
-        if(f&&!wasFurn&&!shown){tab='furn';render();}
+        if(f&&!wasFurn&&!shown){tab=keepBuild?'build':'furn';render();}
         wasBuild=b;wasFurn=f;
         if(b||f){if(!shown)render();show();syncHist();}
         else hide();
@@ -301,7 +318,7 @@
     });
     panel.addEventListener('click',e=>{
         const b=e.target.closest('button');if(!b)return;
-        if(b.dataset.tab){setTab(b.dataset.tab);return;}
+        if(b.dataset.tab){keepBuild=false;setTab(b.dataset.tab);return;}
         if(b.dataset.cat){setCat(b.dataset.cat);return;}
         if(b.dataset.act==='fold'){fold();return;}
         if(b.dataset.act==='close'){exitBuild();return;}
@@ -313,6 +330,8 @@
             if(it.locked&&it.unlock){const i=lastItems.findIndex(x=>x.id===it.unlock.id),el=itemsEl.querySelector(`[data-i="${i}"]`);
                 el?.classList.remove('bm-nudge');void el?.offsetWidth;el?.classList.add('bm-nudge');it=lastItems[i]||it.unlock;}
             b.classList.add('bm-tap');setTimeout(()=>b.classList.remove('bm-tap'),180);
+            if(/^[rc]:/.test(it.id)&&cat.build==='roof'){it.run();renderItems();return;}
+            keepBuild=tab==='build'&&!!it.furn;
             const run=()=>{setDocked(false);it.run();requestAnimationFrame(later);};
             if(it.furn&&globalThis.confirmItem){
                 confirmItem({label:it.label,image:it.img,action:'Выбрать · '+it.price,
@@ -344,6 +363,7 @@
     const interiorPages=new Set(['floors','laminate','marble','fl-wood','fl-tile','fl-soft','wallpaper','wp-paint','wp-paper','wp-solid']);
     const visible=id=>{const el=document.getElementById(id);return !!el&&!el.hidden;};
     Object.defineProperty(globalThis,'roofAway',{configurable:true,get(){
+        if(shown&&tab==='build'&&cat.build==='roof')return false;
         if(shown||visible('furn-bar')||visible('decor-bar'))return true;
         if(['build-demolish','build-demolish-room'].some(id=>$('#'+id)?.getAttribute('aria-pressed')==='true'))return true;
         const tool=menu.querySelector('button[data-tool][aria-pressed=true]');
@@ -356,7 +376,7 @@
         cat.furn='bath';
         openFurn();
     }
-    globalThis.buildMenu={bathroom,get open(){return shown;},get tab(){return tab;},setTab,setCat,fold,exit:exitBuild,refresh:()=>shown&&renderItems()};
+    globalThis.buildMenu={bathroom,get open(){return shown;},get roofOpen(){return shown&&tab==='build'&&cat.build==='roof';},get tab(){return tab;},setTab,setCat,fold,exit:exitBuild,refresh:()=>shown&&renderItems()};
 
     // ---------- вид ----------
     const css=document.createElement('style');css.textContent=`
@@ -423,7 +443,7 @@
 .bm-card.bm-nudge{animation:bm-nudge .5s ease-in-out 2}@keyframes bm-nudge{30%{transform:scale(1.08)}60%{transform:scale(.97)}}
 @media (prefers-reduced-motion:reduce){.bm-card.bm-blink,.bm-card.bm-nudge{animation:none;box-shadow:0 0 0 3px #4f9a6c}}
 .bm-card .bm-pic{width:86px;height:68px;border-radius:10px}
-.bm-card span{hyphens:auto;overflow-wrap:anywhere;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.3em}
+.bm-card span{hyphens:manual;overflow-wrap:break-word;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;min-height:2.3em}
 .bm-card small{color:#2f6b45;font-weight:800;font-size:12px}
 .bm-card small.bm-short{color:#b0463a}
 .bm-card.bm-danger .bm-pic{background-color:#fbe9e6}.bm-card.bm-danger span{color:#9c3a2e}
@@ -440,6 +460,11 @@
 .bm-card.bm-danger[aria-pressed=true]{border-color:#c4432f;box-shadow:0 0 0 2px #c4432f}
 /* нижняя полоска не нужна, пока открыта панель: всё её есть в шапке и в «Сносе» */
 body.bm-open #build-bar{display:none!important}
+/* T3 №13: красные кнопки сноса в нижней полоске убраны — их легко нажать случайно; снос — раздел «Снос» в меню */
+#build-bar :is(#build-demolish,#build-demolish-room):not([aria-pressed=true]){display:none!important}
+/* T3 №19: нижняя полоска на планшете и ПК — только картинки: без «1. Фундамент под комнату», «Отменить», «Снести стену» */
+html body #build-bar #build-active,#build-bar .bar-text{display:none!important}
+#build-bar :is(#build-demolish,#build-demolish-room){font-size:0!important}
 #build-bar .build-actions b svg{width:18px;height:18px;fill:none;stroke:currentColor;stroke-width:2.2;stroke-linecap:round;stroke-linejoin:round;display:block}
 #build-bar .build-actions b.bm-bar-big svg{width:22px;height:22px;stroke:none}
 /* старые полки остаются для логики, но не видны */

@@ -2740,6 +2740,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         syncBuildBar();
         if(value!=='walk')document.dispatchEvent(new CustomEvent('ui-mode',{detail:'build'}));
         handleRevision=-1;
+        // T3 №8: стройка ещё открыта (мебель, свёрнутое меню) — подсказку про рыбалку не показываем
+        if(value==='walk'&&(document.querySelector('#build-bar')?.hidden===false||['furn-bar','decor-bar'].some(id=>document.getElementById(id)?.hidden===false)||globalThis.buildDocked||globalThis.buildMenu?.open)){hint.hidden=true;return;}
         message(drawing()?'Протяни прямоугольник на своей земле. Коснись готового чертежа для доставки и стройки.':value==='roomFoundation'?'Шаг 1: протяни пальцем от угла до угла — получится фундамент, земля под ним выровняется.':value==='room'?'Шаг 2: протяни по фундаменту от угла до угла — встанут стены и пол. Стену можно подвинуть: потяни за стрелку.':value==='removeRoom'?'Коснись пола комнаты — она подсветится, и можно будет снести её целиком.':value==='removeWall'?'Коснись стены для сноса одной секции или протяни вдоль стены для сноса ряда.':Object.hasOwn(wallTools,value)?'Коснись края блока или протяни вдоль него.':Object.hasOwn(floorMaterials,value)?'Коснись блока фундамента или выдели площадь для укладки пола.':Object.hasOwn(foundationFinishes,value)?'Коснись клетки для одного блока или протяни до противоположного угла фундамента.':value==='level-land'?'Начни мазок на нужной высоте. Проведи кистью и отпусти, чтобы выровнять землю.':value==='walk'?'Коснись тропы, чтобы идти, или воды, чтобы рыбачить.':
             borderMaterials.includes(value)||value==='unedge'?'Выбери клумбу для бордюра.':tools.includes(value)?'Коснись земли или выдели участок для оформления.':value==='dig'?'Коснись клетки или протяни палец, чтобы вскопать грядку.':'Выдели вскопанные клетки для посева.');
     }
@@ -3075,7 +3077,8 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     }
     // Arrows in the middle of every straight wall while the «Комната» tool is on.
     function updateHandles(){
-        if(mode!=='room'||roomMove||selection||awaitingBuild){if(handleRevision!==-2){overlay.showHandles?.(null);handleRevision=-2;}return;}
+        // раздел «Крыша» открыт — стрелки сдвига стен не рисуем поверх крыши
+        if(mode!=='room'||roomMove||selection||awaitingBuild||globalThis.buildMenu?.roofOpen){if(handleRevision!==-2){overlay.showHandles?.(null);handleRevision=-2;}return;}
         if(handleRevision===earth.revision)return;
         handleRevision=earth.revision;
         const seen=new Set(),list=[];
@@ -3315,6 +3318,12 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     }
     function reviewBuild(plan,extent,changed=false){
         if(offLand()){cancel();message('🔒 Часть выделения на чужой земле. Купи этот участок у таблички «Продаётся».');return;}
+        if(plan.reason&&/хотя бы\s*\d+\s*×/.test(plan.reason)){
+            // T3 №11: «слишком мало» — картинкой у пальца (нужный размер зелёной рамкой и палец «тяни»), без текста
+            cancel();hint.hidden=true;plotBadge.show(badge,{w:plan.width,d:plan.depth,bad:true,reason:plan.reason});badge.hidden=false;
+            clearTimeout(reviewBuild.t);reviewBuild.t=setTimeout(()=>{if(!selection)badge.hidden=true;},2600);
+            return;
+        }
         if(plan.reason||!plan.count){
             cancel();message(plan.reason||'На выбранном участке ничего не изменится.');
             return;
@@ -3386,8 +3395,9 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             overlay.finish();selection=null;badge.hidden=true;overlay.previewWall(null);
             const result=earth.buildRoom(a,b,undefined,part);syncBuildBar();
             if(drawing()&&!result.reason){showProjects(result.x0+','+result.z0);return;}
-            message(result.reason||name+' '+result.width+' × '+result.depth+' м готов'+(part==='foundation'?'':'а')+' · потрачено ₵ '+result.cost+'.'+
-                (part==='foundation'&&!result.reason?' Теперь «Комната»: протяни по фундаменту, чтобы поставить стены.':''));
+            // T3 №11: фундамент готов — сразу берём «Стены и пол» (шаг 2), искать в меню не надо
+            if(part==='foundation'&&!result.reason&&!drawing()){selectMode('room');return;}
+            message(result.reason||name+' '+result.width+' × '+result.depth+' м готов'+(part==='foundation'?'':'а')+' · потрачено ₵ '+result.cost+'.');
             return;
         }
         if(wallLine){

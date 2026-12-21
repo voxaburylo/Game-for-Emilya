@@ -613,6 +613,10 @@ function createRoofs(THREE,scene,earth){
             panel.style.bottom=(innerHeight-top+8)+'px';panel.style.maxHeight=Math.max(64,top-18)+'px';
             panel.style.boxSizing='border-box';panel.style.overflowY='auto';}},
         setShown(v){shown=v;},
+        // T3 №3/№4: раздел «Крыша» в окне стройки (build-menu.js) выбирает форму и цвет без отдельного окна
+        get style(){return shown?style:'none';},get color(){return color;},
+        pick({style:st,color:c}={}){if(st==='none')shown=false;else if(styles[st]){style=st;shown=true;}
+            if(colors[c]){color=c;shown=true;}save();signature='';paint();},
         update(home=null){
             renderDrafts();
             const key=earth.revision+'/'+earth.walls.size+'/'+earth.landscape.size;

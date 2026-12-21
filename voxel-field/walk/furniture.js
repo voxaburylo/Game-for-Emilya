@@ -740,6 +740,10 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
 #furn-bar [data-f=place] i{background:#2f9a55;color:#fff;width:62px;height:62px}
 #furn-bar [data-f=place] svg{width:34px;height:34px}
 #furn-bar [data-f=close] i{background:#d9433a;color:#fff}
+#furn-bar.pad-done [data-f=close] i{background:#2f9a55}
+#furn-bar.at-below{bottom:auto;transform:translate(-50%,0)}
+/* T3 №1/№8: значки уже стоят у вещи — текстовая плашка внизу не нужна и не лезет под них */
+body:has(#furn-bar:not([hidden]):is(.at-item,.at-below)) #hint{display:none!important}
 #furn-bar [data-f=place] em{display:none}
 #furn-bar [data-f=place]:disabled i{background:#b7bdb4;color:#eef0ea}
 #furn-bar [data-f=place].short:disabled em{display:grid;place-items:center;position:absolute;right:-6px;top:-6px;width:26px;height:26px;border-radius:50%;background:#d9433a;color:#fff;border:2px solid #fff}
@@ -749,8 +753,8 @@ function createFurniture(THREE,scene,{earth,cottage,floorAt,menu,closeCatalog,me
 #furn-bar button:active i{transform:scale(.93)}
 #furn-bar button:focus-visible i{outline:3px solid #2f9a55;outline-offset:2px}
 @media(max-width:420px){#furn-bar>div{gap:6px}#furn-bar button i{width:50px;height:50px}#furn-bar [data-f=place] i{width:58px;height:58px}}
-body:has(#build-bar:not([hidden])) #furn-bar:not(.at-item){bottom:calc(max(8px,env(safe-area-inset-bottom)) + 54px)}
-body:has(#furn-bar:not([hidden]):not(.at-item)) #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 120px)!important}
+body:has(#build-bar:not([hidden])) #furn-bar:not(.at-item):not(.at-below){bottom:calc(max(8px,env(safe-area-inset-bottom)) + 54px)}
+body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) + 120px)!important}
 #furn-shelf{display:none!important}.garden-options button[data-furn-shop]::before{display:none}.garden-options button img{width:min(60px,13vw);height:min(60px,13vw);border-radius:8px;object-fit:cover}`;
     document.head.append(css);
     const nameEl=bar.querySelector('#furn-name'),btn=k=>bar.querySelector(`[data-f=${k}]`);
@@ -803,6 +807,9 @@ body:has(#furn-bar:not([hidden]):not(.at-item)) #hint{bottom:calc(max(12px,env(s
         btn('rotate').hidden=!!stepMaterials[id]||railingIds.includes(id);btn('place').hidden=mode!=='ghost';btn('copy').hidden=mode!=='selected';btn('move').hidden=mode!=='selected';btn('remove').hidden=mode!=='selected';
         caption('place',ghost?.from?'Поставить':'Купить');
         caption('close',mode==='ghost'?'Отказаться':'Готово');
+        // T3 №9: у купленной вещи «Готово» — зелёная галочка, а не красный крестик (красный = «отмена»)
+        const done=mode!=='ghost';bar.classList?.toggle('pad-done',done);
+        const ci=btn('close')?.querySelector?.('i');if(ci&&ci.dataset?.k!==String(done)){ci.dataset.k=String(done);const keep=ci.querySelector('em,s');ci.innerHTML=done?padIcons.place:padIcons.close;if(keep)ci.append(keep);}
         const sale=btn('remove')?.querySelector?.('s');if(sale)sale.textContent=mode==='selected'&&selected?.paid?'+'+Math.floor(priceOf(selected.id)/2):'';
         followPad();
     }
@@ -811,20 +818,36 @@ body:has(#furn-bar:not([hidden]):not(.at-item)) #hint{bottom:calc(max(12px,env(s
     let padLoop=0;
     function placePad(){
         padLoop=0;
-        if(bar.hidden){bar.classList?.remove('at-item');return;}
+        if(bar.hidden){bar.classList?.remove('at-item');bar.classList?.remove('at-below');return;}
         const item=ghost||selected,o=item?.obj;
-        let at=null;
+        let at=null,low=null;
         if(o?.visible&&camera){
             padBox.setFromObject(o);
             if(!padBox.isEmpty()){
                 padBox.getCenter(padTop);padTop.y=padBox.max.y+.15;
                 const q=padTop.clone().project(camera);
                 if(q.z<1&&Math.abs(q.x)<1.1&&Math.abs(q.y)<1.1)at=[(q.x+1)/2*innerWidth,(1-q.y)/2*innerHeight];
+                // низ вещи — запасное место для значков, когда сверху не хватает экрана
+                padTop.y=padBox.min.y-.05;const d=padTop.clone().project(camera);
+                if(at&&d.z<1)low=(1-d.y)/2*innerHeight;
             }
         }
-        const w=bar.offsetWidth||300,h=bar.offsetHeight||80,top=at&&at[1]-h>70;
-        bar.classList?.toggle('at-item',!!top);
-        if(top){
+        const w=bar.offsetWidth||300,h=bar.offsetHeight||80;
+        // T3 №1: на телефоне над вещью часто нет 70 px — тогда значки встают сразу под вещью,
+        // а не падают вниз экрана на подсказку и «Встать». Снизу держим место под полоску стройки.
+        const floorY=innerHeight-(document.getElementById?.('build-bar')?.hidden===false?130:80);
+        let top=at&&at[1]-h>70,below=!top&&at&&low!==null&&low+h<floorY;
+        if(at&&!top&&!below){top=true;at=[at[0],Math.max(h+70,Math.min(at[1],floorY))];}
+        bar.classList?.toggle('at-item',!!top);bar.classList?.toggle('at-below',!!below);
+        if(below){
+            bar.style.left=Math.min(innerWidth-w/2-6,Math.max(w/2+6,at[0]))+'px';
+            let y=Math.max(70,low+6);
+            // не налезать на кнопки камеры справа: широкий ряд значков опускаем под них
+            const cam=document.getElementById?.('build-camera'),r=cam&&!cam.hidden&&cam.getBoundingClientRect?.();
+            const x=parseFloat(bar.style.left);
+            if(r&&r.width&&x+w/2>r.left-6&&y<r.bottom+6&&y+h>r.top&&r.bottom+6+h<floorY)y=r.bottom+6;
+            bar.style.top=y+'px';
+        }else if(top){
             // Не залезать на кнопки камеры стройки справа (walk.js, #build-camera).
             let right=innerWidth-6;
             const cam=document.getElementById?.('build-camera'),r=cam&&!cam.hidden&&cam.getBoundingClientRect?.();
@@ -861,7 +884,11 @@ body:has(#furn-bar:not([hidden]):not(.at-item)) #hint{bottom:calc(max(12px,env(s
     // а не у ног жителя в снегу. Нет комнаты рядом или всё занято — как раньше, у жителя.
     function roomSpot(item,c){
         if(stepMaterials[item.id]||railingIds.includes(item.id))return null;
-        const here=earth.foundationAt?.(c.x,c.z);if(here?.floor)return null;
+        // не ставим новую вещь вплотную к двери — иначе диван закрывает вход
+        const doors=placed.filter(p=>p.id?.startsWith('door'));
+        const atDoor=(x,z)=>doors.some(d=>Math.hypot(d.x-x,d.z-z)<1.6);
+        const here=earth.foundationAt?.(c.x,c.z);
+        if(here?.floor){arrange(item,c.x,c.z);if(!item.valid||!atDoor(item.x,item.z))return null;}
         const list=[];
         for(const cell of earth.landscape?.values?.()||[]){
             if(cell?.type!=='foundation'||!cell.floor)continue;
@@ -870,8 +897,9 @@ body:has(#furn-bar:not([hidden]):not(.at-item)) #hint{bottom:calc(max(12px,env(s
         list.sort((a,b)=>a.d-b.d);
         const keep={x:item.x,z:item.z};
         for(const p of list.slice(0,80)){
+            if(atDoor(p.x,p.z))continue;
             arrange(item,p.x,p.z);
-            if(item.valid&&mineAt(item)&&earth.foundationAt(item.x,item.z)?.floor)return {x:item.x,z:item.z};
+            if(item.valid&&mineAt(item)&&earth.foundationAt(item.x,item.z)?.floor&&!atDoor(item.x,item.z))return {x:item.x,z:item.z};
         }
         Object.assign(item,keep);
         return null;
@@ -885,7 +913,9 @@ body:has(#furn-bar:not([hidden]):not(.at-item)) #hint{bottom:calc(max(12px,env(s
         for(const [key,w] of earth.walls){
             if(w.gate||slice?.walls.has(key))continue;
             // срезанная камерой стена (ближняя к зрителю) не видна — её берём в последнюю очередь
-            const b=wallBounds(w),d=Math.hypot(b.x-c.x,b.z-c.z)+(globalThis.loweredWalls?.has(key)?100:0);
+            // T3 №18: дверь — в стену ближе к жителю (он стоит у дороги), даже если камера эту стену срезала:
+            // иначе дверь уходила в дальнюю стену, и герой обходил дом кругом. Окна — как раньше.
+            const b=wallBounds(w),d=Math.hypot(b.x-c.x,b.z-c.z)+(!item.id?.startsWith('door')&&globalThis.loweredWalls?.has(key)?100:0);
             if(d<125)list.push({w,b,d});
         }
         list.sort((a,b)=>a.d-b.d);
@@ -977,7 +1007,10 @@ body:has(#furn-bar:not([hidden]):not(.at-item)) #hint{bottom:calc(max(12px,env(s
     function finish(){
         cancelGhost();selected=null;bar.hidden=true;
         if(shelfBack())return;
-        shopping=false;editing=false;shelf.hidden=true;message('Коснись тропы, чтобы идти, или воды, чтобы рыбачить.');
+        shopping=false;editing=false;shelf.hidden=true;
+        // T3 №8: стройка ещё открыта — подсказку про рыбалку не показываем
+        const building=typeof document!=='undefined'&&(document.getElementById?.('build-bar')?.hidden===false||globalThis.buildDocked||globalThis.buildMenu?.open);
+        if(building)message('');else message('Коснись тропы, чтобы идти, или воды, чтобы рыбачить.');
     }
     function shelfBack(){if(!shopping)return false;shelf.hidden=false;message('');return true;}
     bar.onclick=e=>{

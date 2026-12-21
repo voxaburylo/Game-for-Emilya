@@ -285,7 +285,17 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
             else {family.coins+=16;ignoreCoins+=16;note+=' · подарок: ₵ 16';}
         }
         earth.touch();
+        coinFly(coins);
         return note;
+    }
+    // T3 №15: награда за задание не приходит молча — монетка с «+N» прыгает к кошельку вверху
+    function coinFly(n){
+        const w=typeof document!=='undefined'&&document.getElementById?.('wallet');if(!w||!n||!w.getBoundingClientRect)return;
+        const r=w.getBoundingClientRect(),el=document.createElement('div');el.className='quest-coin-fly';el.setAttribute('aria-hidden','true');
+        el.innerHTML='<img src="../ui/toys/coins.webp" alt=""><b>+'+n+'</b>';
+        el.style.left=(r.left+r.width/2)+'px';el.style.top=(r.bottom+6)+'px';document.body.append(el);
+        w.classList.remove('quest-coin-bump');void w.offsetWidth;w.classList.add('quest-coin-bump');
+        setTimeout(()=>{el.remove();w.classList.remove('quest-coin-bump');},1900);
     }
 
     // ---------- «Новый житель» ----------
@@ -408,6 +418,11 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
 .quest-now{font-weight:600;margin:2px 0}
 .quest-hint{margin:2px 0 6px;color:#526455;font-size:13px;line-height:1.3}
 .quest-reward{font-size:12px;color:#7a5a1d;margin:4px 0 0}
+.quest-coin-fly{position:fixed;z-index:60;pointer-events:none;display:flex;align-items:center;gap:4px;transform:translate(-50%,0);padding:4px 10px 4px 5px;border-radius:999px;background:#fff8e1;box-shadow:0 3px 10px #0003;font:900 18px var(--ui-font,system-ui);color:#2f7a3c;animation:quest-coin 1.8s ease-out forwards}
+.quest-coin-fly img{width:30px;height:30px;object-fit:contain}
+@keyframes quest-coin{0%{opacity:0;transform:translate(-50%,40px) scale(.6)}15%{opacity:1;transform:translate(-50%,0) scale(1.15)}30%{transform:translate(-50%,0) scale(1)}80%{opacity:1}100%{opacity:0;transform:translate(-50%,-28px)}}
+.quest-coin-bump{animation:quest-bump .5s ease-in-out 2}@keyframes quest-bump{50%{transform:scale(1.12)}}
+@media (prefers-reduced-motion:reduce){.quest-coin-fly{animation:none}.quest-coin-bump{animation:none}}
 .quest-bar{display:block;width:100%;height:8px;accent-color:#4f8a43}
 .quest-box button{margin-top:8px;padding:7px 12px;border-radius:10px;border:1px solid #52745a;background:#dae7d6;color:#293e31;font:inherit;cursor:pointer}
 .quest-daily{list-style:none;margin:0;padding:0;display:grid;gap:7px}
