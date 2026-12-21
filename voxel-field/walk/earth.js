@@ -2520,8 +2520,9 @@ function forestEarth(world,{district=false,job=null}={}){
         if(!save()){Object.assign(bed,was);return false;}
         revision++;return true;
     }
+    // Зимой растение не растёт (growingTime не считает зиму), но и не «сбрасывается»:
+    // созревшая в субботу морковка в воскресенье остаётся спелой (T4 №10).
     function growth(bed,now=Date.now()){
-        if(globalThis.WorldWeather?.winter)return 0;
         const age=globalThis.WorldWeather?.growingTime?.(bed.planted,now)??now-bed.planted;
         return bed.crop?clamp((age-(bed.lag||0))/(cropSeconds(bed.crop)*1000),0,1):0;
     }
@@ -2582,7 +2583,7 @@ function forestEarth(world,{district=false,job=null}={}){
         terrainRevision++;revision++;return gone.size;
     }
     function harvest(x,z){
-        if(globalThis.WorldWeather?.winter)return false;
+        // Спелое можно собрать и зимой — из-под снега.
         const bed=bedAt(x,z);
         if(!bed?.covered||bed.dead||growth(bed)<1)return false;
         const before={...bed},crop=bed.crop,xp=family.xp;
@@ -2607,7 +2608,7 @@ function forestEarth(world,{district=false,job=null}={}){
 // The same action drives the skinned 3D model and the illustrated fallback.
 // Снимок выбранных клеток. Выращенные растения удаляются только по явному выбору.
 function gardenAreaPlan(earth,tool,cells,includeCrops=false){
-    if(globalThis.WorldWeather?.winter&&tool!=='fillBeds')return {items:[],planted:0,cost:0,skipped:cells.length};
+    if(globalThis.WorldWeather?.winter&&tool!=='fillBeds'&&tool!=='harvest')return {items:[],planted:0,cost:0,skipped:cells.length};
     const items=[],seed=gardenCrops[tool];
     let planted=0;
     for(const {x,z} of cells){
@@ -2697,7 +2698,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
     let mode='walk',job=null,flying=null,queue=[],selection=null,done=0,skipped=0;
     const ground=(x,z)=>surveyHeight(world,x,z);
     const smooth=t=>{t=clamp(t,0,1);return t*t*(3-2*t);};
-    function message(s){hint.textContent=s;hint.hidden=false;}
+    function message(s){hint.textContent=s;hint.hidden=!s;}
     const review=document.querySelector('#build-review'),quote=document.querySelector('#build-quote');
     const applyBuild=document.querySelector('#build-apply'),discardBuild=document.querySelector('#build-discard');
     const includeRow=document.querySelector('#plot-crops');
@@ -2743,7 +2744,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         syncBuildBar();
         if(value!=='walk')document.dispatchEvent(new CustomEvent('ui-mode',{detail:'build'}));
         handleRevision=-1;
-        message(drawing()?'Протяни прямоугольник на своей земле. Коснись готового чертежа для доставки и стройки.':value==='roomFoundation'?'Шаг 1: протяни пальцем от угла до угла — получится фундамент, земля под ним выровняется.':value==='room'?'Шаг 2: протяни по фундаменту от угла до угла — встанут стены и пол. Стену можно подвинуть: потяни за стрелку.':value==='removeRoom'?'Коснись пола комнаты — она подсветится, и можно будет снести её целиком.':value==='removeWall'?'Коснись стены для сноса одной секции или протяни вдоль стены для сноса ряда.':Object.hasOwn(wallTools,value)?'Коснись края блока или протяни вдоль него.':Object.hasOwn(floorMaterials,value)?'Коснись блока фундамента или выдели площадь для укладки пола.':Object.hasOwn(foundationFinishes,value)?'Коснись клетки для одного блока или протяни до противоположного угла фундамента.':value==='level-land'?'Начни мазок на нужной высоте. Проведи кистью и отпусти, чтобы выровнять землю.':value==='walk'?'Коснись тропы, чтобы идти, или воды, чтобы рыбачить.':
+        message(drawing()?'Протяни прямоугольник на своей земле. Коснись готового чертежа для доставки и стройки.':value==='roomFoundation'?'Шаг 1: протяни пальцем от угла до угла — получится фундамент, земля под ним выровняется.':value==='room'?'Шаг 2: протяни по фундаменту от угла до угла — встанут стены и пол. Стену можно подвинуть: потяни за стрелку.':value==='removeRoom'?'Коснись пола комнаты — она подсветится, и можно будет снести её целиком.':value==='removeWall'?'Коснись стены для сноса одной секции или протяни вдоль стены для сноса ряда.':Object.hasOwn(wallTools,value)?'Коснись края блока или протяни вдоль него.':Object.hasOwn(floorMaterials,value)?'Коснись блока фундамента или выдели площадь для укладки пола.':Object.hasOwn(foundationFinishes,value)?'Коснись клетки для одного блока или протяни до противоположного угла фундамента.':value==='level-land'?'Начни мазок на нужной высоте. Проведи кистью и отпусти, чтобы выровнять землю.':value==='walk'?'':
             borderMaterials.includes(value)||value==='unedge'?'Выбери клумбу для бордюра.':tools.includes(value)?'Коснись земли или выдели участок для оформления.':value==='dig'?'Коснись клетки или протяни палец, чтобы вскопать грядку.':'Выдели вскопанные клетки для посева.');
     }
     function updateCornerButton(){
@@ -3443,7 +3444,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         return;
     }
     function choose(x,z,tool,avoid=null){
-        if(globalThis.WorldWeather?.winter)return false;
+        if(globalThis.WorldWeather?.winter&&tool!=='harvest')return false;
         const digging=tool==='dig',p=position(),harvesting=tool==='harvest';
         const bed=earth.bedAt(x,z);
         if(globalThis.landOwns&&!globalThis.landOwns(x,z))return false;
@@ -3676,7 +3677,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         return {x:(minX+maxX)/2,z:(minZ+maxZ)/2,span:Math.max(maxX-minX,maxZ-minZ)+4};
     }
     function startAt(p,tool){
-        if(globalThis.WorldWeather?.winter)return;
+        if(globalThis.WorldWeather?.winter&&tool!=='harvest')return;
         const acts=globalThis.objectActs;
         const point={x:p.x,z:p.z};
         const run=()=>startCell(point,tool);

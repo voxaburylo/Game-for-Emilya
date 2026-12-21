@@ -262,7 +262,7 @@ html body :is(#design:not([aria-pressed=true]),[data-picture=chest]){--sheet:url
 html body :is(#center,[data-shelf-tab=building],[data-picture=house]){--sheet:url(toys/house.webp);--grid:contain;--col:50%;--row:50%}
 html body :is([data-shelf-tab=furniture],[data-picture=chair]){--sheet:url(toys/chair.webp);--grid:contain;--col:50%;--row:50%}
 html body :is([data-shelf-tab=garden],[data-stock-group=Урожай],[data-picture=garden]){--sheet:url(toys/garden.webp);--grid:contain;--col:50%;--row:50%}
-html body :is([data-shelf-tab=farm],[data-farm=coop],[data-picture=hen]){--sheet:url(toys/hen.webp);--grid:contain;--col:50%;--row:50%}
+html body :is([data-shelf-tab=farm],[data-picture=hen]){--sheet:url(toys/hen.webp);--grid:contain;--col:50%;--row:50%}
 html body :is([data-shelf-tab=bag],#show-pack,[data-art=menu-bag],[data-picture=bag]){--sheet:url(toys/bag.webp);--grid:contain;--col:50%;--row:50%}
 html body :is([data-shelf-tab=tools],[data-stock-group=Инструменты],.fg-shop,[data-picture=tools]){--sheet:url(toys/tools.webp);--grid:contain;--col:50%;--row:50%}
 html body :is([data-shelf-tab=seeds],[data-art=garden-seeds],[data-picture=seeds]){--sheet:url(toys/seeds.webp);--grid:contain;--col:50%;--row:50%}

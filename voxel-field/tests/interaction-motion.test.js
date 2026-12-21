@@ -97,3 +97,17 @@ test('Кристалл не закрывает лицо на крупном пл
         }
     }
 });
+
+test('Гриб на склоне: житель, вставший на 0,33 м ниже, всё равно срезает (T4 №1)',()=>{
+    let target=null;
+    const ctx=vm.createContext({THREE,console});
+    vm.runInContext(fs.readFileSync(__dirname+'/../walk/interaction-motion.js','utf8'),ctx);
+    const route=ctx.createPickupRoute({collision:{clearReach:()=>true},walkTo:at=>target=at,
+        ground:(x,z)=>x*.5,current:()=>target,message:()=>{}});
+    const step=route({x:1,z:0},0,0,.41);
+    assert.ok(step&&target);
+    const p={x:target.x,z:target.z,y:-.33};// ноги на 0,33 м ниже земли у гриба
+    assert.equal(step(p,false),'here');
+    p.y=-.9;
+    assert.equal(step(p,false),'cancel','с обрыва всё равно не дотянуться');
+});

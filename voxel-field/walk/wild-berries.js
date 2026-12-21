@@ -34,15 +34,42 @@ function createWildBerries(THREE,{mesh,entries,earth,pickupRoute,message,react})
         if(direct&&(!hit||direct.distance<hit.distance+.4))i=direct.instanceId;
         else if(hit)i=nearest(hit.point.x,hit.point.z,.65);
         if(i<0)return false;
-        if(!ripe(i)){message('Черника ещё зреет · примерно '+minutesLeft(i)+' мин.');return true;}
+        if(!ripe(i)){message('⏳ Черника ещё зреет · примерно '+minutesLeft(i)+' мин.');return true;}
+        go(from,i);
+        return true;
+    }
+    function go(from,i){
         const [bx,bz]=entries[i];
         approach=pickupRoute(from,bx,bz,.59);
         pending=approach?i:null;picking=null;
-        return true;
+    }
+    // Над ближним спелым кустом — круглый значок с черникой (T4 №12): издалека куст
+    // похож на обычный, а так видно, что тут можно собрать. Тот же круг, что у грядок.
+    let pin=null,pinAt=-1,last=null;
+    const spot=new THREE.Vector3(),pose=new THREE.Matrix4();
+    function showPin(p,busy){
+        if(typeof document==='undefined'||!globalThis.WorldPins)return;
+        let i=-1;
+        if(!busy&&pending===null&&!picking){
+            let d=9;entries.forEach(([bx,bz],k)=>{const g=Math.hypot(bx-p.x,bz-p.z);if(g<d&&ripe(k)){d=g;i=k;}});
+        }
+        if(i<0){if(pin)pin.hidden=true;pinAt=-1;return;}
+        if(!pin){
+            pin=document.createElement('button');pin.type='button';pin.className='berry-pin';
+            pin.onclick=()=>{if(pinAt>=0&&last&&ripe(pinAt)){go(last,pinAt);pin.hidden=true;}};
+            document.body.append(pin);
+        }
+        if(pinAt!==i){
+            pinAt=i;mesh.getMatrixAt?.(i,pose);spot.setFromMatrixPosition(pose);
+            WorldPins.set(pin,{img:'models/harvest-bilberry.png',label:'Черника · собрать',soft:true,
+                at:{x:entries[i][0],y:(spot.y||0)+1,z:entries[i][1]}});
+        }
+        pin.hidden=false;
     }
     function update(p,dt,busy){
         const second=Math.floor(Date.now()/1000);
-        if(second!==lastCheck){lastCheck=second;refresh();}
+        last=p;
+        if(second!==lastCheck){lastCheck=second;refresh();showPin(p,busy);}
         if(!hinted&&!busy){
             const i=nearest(p.x,p.z,2.2);
             if(i>=0&&ripe(i)){hinted=true;try{localStorage.setItem(hintKey,'1');}catch{}message('Здесь растёт черника. Коснись куста, чтобы собрать ягоды.');}
@@ -66,7 +93,7 @@ function createWildBerries(THREE,{mesh,entries,earth,pickupRoute,message,react})
                     message('Черника +'+n+' · в рюкзаке');react('smile');
                 }
             }
-            if(picking.phase>=1)picking=null;
+            if(picking.phase>=1){picking=null;showPin(p,busy);}
         }
     }
     return {tap,update,cancel(){pending=null;picking=null;},get picking(){return picking;}};
