@@ -1971,16 +1971,20 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         for(const slot of entry.slots){
             if(!carAssets.has(slot.model)){
                 carAssets.set(slot.model,new Promise(resolve=>{
-                    gltf.load('city/cars/'+slot.model+'.glb',asset=>{
-                        asset.scene.traverse(m=>{
+                    const done=asset=>{
+                        const scene=asset.scene.clone(true);
+                        scene.traverse(m=>{
                             if(!m.isMesh)return;
                             m.userData.sharedGeo=true;
                             shared.add(m.material);
                             m.castShadow=!m.material.transparent;
                             m.receiveShadow=true;
                         });
-                        resolve(asset.scene);
-                    },undefined,()=>{carAssets.delete(slot.model);resolve(null);});
+                        resolve(scene);
+                    };
+                    // Машины города, проката, трафика, гонок и чужие по сети — одна общая загрузка.
+                    (THREE.GLTFLoader.shared?THREE.GLTFLoader.shared('city/cars/'+slot.model+'.glb'):new Promise((ok,no)=>gltf.load('city/cars/'+slot.model+'.glb',ok,undefined,no)))
+                        .then(done,()=>{carAssets.delete(slot.model);resolve(null);});
                 }));
             }
             carAssets.get(slot.model).then(source=>{

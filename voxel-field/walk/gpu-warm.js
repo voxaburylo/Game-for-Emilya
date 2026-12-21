@@ -196,8 +196,117 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
     async function now(){
         // Планшет (18.12): за 1,5 с и 5 с не успевал, и остаток доделывался в первом
         // кадре игры: замирание на 5–7 с. Пусть лучше подольше покажется экран загрузки.
-        upload(freshTextures(),4000,0);
+        await uploadInSteps(freshTextures(),6000);
         await compile(15000);
+    }
+    // Чёрный ящик 20.12 (планшет Adreno, 5 входов из 5): страница стояла 4–9 с одним
+    // куском в draw(). Видеокарта планшета делает свою работу (копирует картинки,
+    // собирает программы) не тогда, когда игра её попросила, а при первом настоящем
+    // рисовании, и всё накопленное разом. Теперь эта работа идёт по шагам: пачка картинок,
+    // пачка программ; после каждого шага ждём видеокарту (чтение одной точки) и отдаём
+    // ход браузеру. Экран загрузки живой, полоска движется, а
+    // самые долгие шаги записываются в чёрный ящик: видно, что именно тяжело.
+    const pixel=new Uint8Array(4);
+    const TEX_PACK=24,PROG_PACK=12;
+    function sync(){
+        const gl=renderer.getContext();
+        try{gl.readPixels(0,0,1,1,gl.RGBA,gl.UNSIGNED_BYTE,pixel);}catch{}
+    }
+    const yieldNow=()=>new Promise(r=>setTimeout(r,0));
+    const slowest=[];let warmTotals={tex:0,texN:0,prog:0,progN:0};
+    function note(kind,ms,label){
+        slowest.push([ms,kind,label]);slowest.sort((a,b)=>b[0]-a[0]);if(slowest.length>8)slowest.length=8;
+    }
+    const nameOf=t=>{const src=t.image?.src||t.image?.currentSrc||t.userData?.src||'';
+        return (t.name||String(src).split('?')[0].split('/').slice(-2).join('/')||t.constructor?.name||'tex')+' '+((t.image?.width||0)+'x'+(t.image?.height||0));};
+    async function uploadInSteps(list,budgetMs,progress){
+        const t0=performance.now();let pack=[],packPx=0,packStart=performance.now();
+        const flush=()=>{
+            if(!pack.length)return;
+            sync();
+            const ms=performance.now()-packStart;
+            warmTotals.tex+=ms;warmTotals.texN+=pack.length;
+            note('t',ms,pack.slice(0,2).map(nameOf).join(' '));
+            pack=[];packPx=0;packStart=performance.now();
+        };
+        for(let i=0;i<list.length;i++){
+            const t=list[i];
+            if(seenTex.has(t)||!ready(t)||t.isRenderTargetTexture||t.isVideoTexture)continue;
+            if(renderer.getContext().isContextLost())return;
+            seenTex.add(t);
+            try{renderer.initTexture(t);}catch{}
+            pack.push(t);
+            const px=(t.image?.width||0)*(t.image?.height||0);packPx+=px;
+            if(pack.length>=TEX_PACK||packPx>=1.5e6){flush();progress?.(i/list.length);await yieldNow();}
+            if(performance.now()-t0>budgetMs)break;
+        }
+        flush();
+    }
+    // Программы рисуем пачками: на время шага их вещи и все лампы получают
+    // слой 31, камера смотрит только на него. Остальной мир на месте и не меняется,
+    // поэтому программы те же, что в игре (число ламп входит в программу).
+    async function drawInSteps(progress,budgetMs=20000){
+        if(!renderer.properties||!camera.layers)return;
+        const groups=new Map();
+        const lights=[];
+        scene.traverse(o=>{
+            if(o.isLight){lights.push(o);return;}
+            if(!(o.isMesh||o.isPoints||o.isLine||o.isSprite)||!o.material)return;
+            for(const mat of Array.isArray(o.material)?o.material:[o.material]){
+                if(!mat)continue;
+                const program=renderer.properties.get(mat)?.currentProgram;
+                const key=program||mat;
+                let g=groups.get(key);if(!g)groups.set(key,g={objects:new Set(),mat});
+                g.objects.add(o);
+            }
+        });
+        const layer=31,cameraMask=camera.layers.mask;
+        const lightHad=lights.map(l=>l.layers.isEnabled(layer));
+        const shadow=renderer.shadowMap,shadowAuto=shadow?.autoUpdate,shadowNeeds=shadow?.needsUpdate;
+        if(shadow){shadow.autoUpdate=false;shadow.needsUpdate=false;}
+        for(const l of lights)l.layers.enable(layer);
+        camera.layers.set(layer);
+        // Рисуем в одну точку экрана: программы и картинки видеокарта готовит те же,
+        // а закрашивать весь экран на каждом шаге не нужно.
+        const scissorOn=renderer.getScissorTest?.(),scissor=renderer.getScissor?.(new (globalThis.THREE?.Vector4||Object)());
+        renderer.setScissor?.(0,0,1,1);renderer.setScissorTest?.(true);
+        // По нескольку программ за шаг: видеокарта может собирать их параллельно,
+        // а экран загрузки всё равно оживает между шагами.
+        const t0=performance.now(),list=[...groups.values()],batch=PROG_PACK;let slice=t0,done=0;
+        sync();
+        try{
+            for(let i=0;i<list.length;i+=batch){
+                if(renderer.getContext().isContextLost()||performance.now()-t0>budgetMs)break;
+                const part=list.slice(i,i+batch),touched=[];
+                for(const g of part)for(const o of g.objects){
+                    if(o.layers.isEnabled(layer))continue;
+                    o.layers.enable(layer);touched.push([o,o.frustumCulled]);o.frustumCulled=false;
+                }
+                const a=performance.now();
+                try{renderer.render(scene,camera);}catch{}
+                sync();
+                const ms=performance.now()-a;
+                for(const [o,culled] of touched){o.layers.disable(layer);o.frustumCulled=culled;}
+                warmTotals.prog+=ms;warmTotals.progN+=part.length;done+=part.length;
+                const label=part.slice(0,2).map(g=>{const f=g.objects.values().next().value;
+                    return (g.mat.name||g.mat.type)+'@'+(f?.name||f?.parent?.name||'');}).join(' ');
+                note('p',ms,label);
+                if(performance.now()-slice>40){progress?.(done/list.length);await yieldNow();slice=performance.now();}
+            }
+        }finally{
+            camera.layers.mask=cameraMask;
+            if(renderer.setScissorTest){renderer.setScissorTest(!!scissorOn);if(scissor?.isVector4)renderer.setScissor(scissor);}
+            lights.forEach((l,i)=>{if(!lightHad[i])l.layers.disable(layer);});
+            if(shadow){shadow.autoUpdate=shadowAuto;shadow.needsUpdate=shadowNeeds;}
+        }
+    }
+    // Итог разогрева в чёрный ящик: сколько ушло на картинки и программы и 8 самых долгих шагов.
+    function report(extraMs){
+        const box=globalThis.walkBlackbox;
+        const r=n=>Math.round(n);
+        box?.event?.('warm',r(warmTotals.tex),r(warmTotals.prog),warmTotals.texN+'t '+warmTotals.progN+'p '+r(extraMs||0)+'ms');
+        for(const [ms,kind,label] of slowest)box?.event?.('warm-'+kind,r(ms),0,label);
+        return {...warmTotals,slowest:slowest.slice()};
     }
     // While playing: new shaders are built in parallel in the background; small new
     // pictures are copied a few at a time.
@@ -251,5 +360,5 @@ function createGpuWarm(THREE,renderer,scene,camera,suspended=()=>false){
         }catch{}
         for(const o of culled)o.frustumCulled=true;
     }
-    return {now,start,background,draw};
+    return {now,start,background,draw,drawInSteps,report};
 }

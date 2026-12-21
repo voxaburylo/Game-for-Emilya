@@ -199,7 +199,13 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
     const custom=elina&&look?.base===model&&typeof PersonLook!=='undefined'?PersonLook.clean(look):null;
     if(!person){
         const path=(elina||girl)&&typeof PersonLook!=='undefined'?PersonLook.modelPath(model,custom):'models/'+model+'.glb';
-        ({scene,animations}=await new THREE.GLTFLoader().loadAsync(path));
+        // Звери одного вида (две косули, два волка) разбирают файл один раз: у каждой
+        // особи свои узлы и скелет, сетки и материалы общие. Жители — по-старому:
+        // их сетки и материалы меняются на месте (лицо, одежда, облегчение вдали).
+        if(type!=='resident'&&THREE.GLTFLoader.shared){
+            const gltf=await THREE.GLTFLoader.shared(path);
+            scene=THREE.GLTFLoader.cloneScene(gltf.scene);animations=gltf.animations;
+        }else ({scene,animations}=await new THREE.GLTFLoader().loadAsync(path));
     }
     if(girl)height=1.314;
     let portrait=null;
