@@ -1252,7 +1252,12 @@ body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc
     // Only one bottom panel at a time: another panel opening closes this one.
     document.addEventListener('ui-mode',e=>{if(e.detail!=='furniture'&&(editing||ghost||!shelf.hidden))exit();});
     // Replace every placed item with the saved list (used when another player changes the house).
-    async function reload(){
+    // 21.12.2026 «мебель одна на другой»: два обновления мира подряд (вход + сохранение,
+    // зашёл друг) запускали две перезагрузки сразу. Обе очищали список, обе добавляли вещи —
+    // каждая вещь стояла дважды. Теперь перезагрузки идут строго по очереди.
+    let reloading=Promise.resolve();
+    function reload(){const run=()=>reloadNow();return reloading=reloading.then(run,run);}
+    async function reloadNow(){
         // wait for the first load to finish, or its items would be added on top of the new list
         await ready;
         for(const item of placed){root.remove(item.obj);releaseSteps(item);if(item.wall)for(const k of item.wall)wallOpenings.delete(k);}

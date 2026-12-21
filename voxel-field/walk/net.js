@@ -40,6 +40,32 @@ function mergeHouseByOwner(server,local,owner){
     return out;
 }
 
+// 21.12.2026 «после перезахода мебель в другом месте / одна на другой»: вещь переставили,
+// а до сервера это не дошло (вышли из игры за секунду, пропала связь). При входе старое место
+// бралось из базы, а новое — с устройства как «новая вещь»: две кровати рядом, одна на другой.
+// Теперь: вещь, которую сервер уже видел (seen), а на устройстве её на том месте больше нет,
+// и такая же вещь стоит на новом месте — её переставили здесь: старую копию из базы не берём.
+// Вещь с устройства, которую сервер ещё не видел, добавляем (новая или переставленная).
+// Вещь, которую сервер видел, а сейчас в базе её нет, — её переставили с другого устройства:
+// не возвращаем (20.12, «душ раздвоился»).
+function mergeLocalFurniture(server,local,seen){
+    const key=houseEntryKey.furniture,items=new Map(),mine=new Set((local||[]).map(key));
+    // Новые места с устройства (сервер их ещё не видел), по видам вещей: сколько штук переехало.
+    const moved=new Map();
+    for(const i of local||[]){const k=key(i);if(seen&&!seen.has(k))moved.set(i?.id,(moved.get(i?.id)||0)+1);}
+    let added=0;
+    for(const i of server||[]){
+        const k=key(i);
+        // Сервер видел вещь здесь, на устройстве её тут нет, а такая же вещь стоит на новом месте —
+        // её переставили на этом устройстве. Старое место не берём (одна за одну, чтобы при
+        // пустой памяти устройства дом не опустел).
+        if(seen?.has(k)&&!mine.has(k)&&moved.get(i?.id)>0){moved.set(i.id,moved.get(i.id)-1);added++;continue;}
+        items.set(k,i);
+    }
+    for(const i of local||[]){const k=key(i);if(!items.has(k)&&!seen?.has(k)){items.set(k,i);added++;}}
+    return {furniture:[...items.values()],added};
+}
+
 function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,names,look,ride,car}){
     const params=new URLSearchParams(location.search);
     if(params.get('online')==='0'||typeof supabase==='undefined')return {update(){},people:[],friendIds:new Set()};
@@ -227,15 +253,14 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         const land=new Map(),walls=new Map(),items=new Map(),itemKey=houseEntryKey.furniture;
         for(const b of server.landscape||[])if(Number.isInteger(b?.x)&&Number.isInteger(b?.z))land.set(b.x+','+b.z,b);
         for(const w of server.walls||[])if(w&&['x','z'].includes(w.axis))walls.set(wallKey(w.x,w.z,w.axis),w);
-        for(const i of server.furniture||[])items.set(itemKey(i),i);
         let added=0;
         for(const [k,b] of earth.landscape)if(!land.has(k)){land.set(k,b);added++;}
         for(const [k,w] of earth.walls)if(!walls.has(k)){walls.set(k,w);added++;}
         // 20.12.2026 «душ раздвоился»: вещь, которую сервер уже видел, а теперь её там нет, была
         // переставлена или убрана (с другого устройства или аккаунта) — её не возвращаем.
         // Добавляем только то, что сделано на этом устройстве и ещё ни разу не дошло до сервера.
-        const seen=readSeen();
-        for(const i of local){const k=itemKey(i);if(!items.has(k)&&!seen?.has(k)){items.set(k,i);added++;}}
+        const fm=mergeLocalFurniture(server.furniture,local,readSeen());
+        for(const i of fm.furniture)items.set(itemKey(i),i);added+=fm.added;
         const trees=new Map();for(const t of server.orchard||[])if(Number.isFinite(t?.x)&&Number.isFinite(t?.z))trees.set(t.x+','+t.z,t);
         for(const t of readList(orchardKey))if(Number.isFinite(t?.x)&&!trees.has(t.x+','+t.z)){trees.set(t.x+','+t.z,t);added++;}
         const beds=new Map();for(const b of server.beds||[])if(Number.isInteger(b?.x)&&Number.isInteger(b?.z))beds.set(b.x+','+b.z,b);
@@ -306,6 +331,10 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             if(row?.data&&mineOnly(row.data)!==mineOnly(JSON.parse(snapshot())))push(again+1).catch(()=>{});
         },900+Math.random()*900);
     }
+    // 21.12.2026: уходят из игры сразу после перестановки — отправляем, не дожидаясь таймера.
+    const flush=()=>{if(online&&!applying&&synced!==null&&snapshot()!==synced){clearTimeout(saving);push().catch(()=>{});}};
+    globalThis.addEventListener?.('pagehide',flush);
+    document.addEventListener?.('visibilitychange',()=>{if(document.visibilityState==='hidden')flush();});
     // look for local building changes a few times a second, save them shortly after the last one
     setInterval(()=>{
         if(!online||applying||synced===null)return;
