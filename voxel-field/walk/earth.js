@@ -118,7 +118,8 @@ const foodStock={...gardenCrops,...fishStock,...farmGoods,...wildGoods};
 const cityMeals={
     cafe:[{name:'Омлет с томатом',price:12,gain:25},{name:'Тыквенный суп',price:16,gain:35},{name:'Овощное рагу',price:20,gain:45},
         {name:'Уха из окуня',price:22,gain:48},{name:'Жареные лисички',price:15,gain:31}],
-    bakery:[{name:'Булочка',price:4,gain:8},{name:'Пирожок с яблоком',price:7,gain:15},{name:'Пирог с малиной',price:10,gain:22}]
+    bakery:[{name:'Булочка',price:4,gain:8},{name:'Пирожок с яблоком',price:7,gain:15},{name:'Пирог с малиной',price:10,gain:22},
+        {name:'Круассан',price:6,gain:12},{name:'Пицца',price:14,gain:30}]
 };
 const kitchenRecipes={
     omeletCooked:{name:'Омлет с томатом',ingredients:{egg:2,tomato:1},seconds:5,art:'kitchen-eggs',color:0xffca44},
@@ -329,7 +330,7 @@ function forestEarth(world,{district=false,job=null}={}){
     family.depot={};
     const localRecipes={
         cafe:['omeletCooked','pumpkinCooked','stewCooked','fishSoupCooked','mushroomCooked'],
-        bakery:[{wheat:1},{wheat:1,apple:1},{wheat:1,raspberry:1}]
+        bakery:[{wheat:1},{wheat:1,apple:1},{wheat:1,raspberry:1},{wheat:1},{wheat:1,tomato:1}]
     };
     const goods=['log',...Object.keys(foodStock)];
     function supply(id,now=Date.now()){

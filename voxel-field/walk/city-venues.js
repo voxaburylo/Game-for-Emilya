@@ -79,6 +79,8 @@ function cityVenuePlan(o,P){
         }
         counter=point(0,till+1.1);
     }
+    // Свои твёрдые вещи комнаты (печь и стол пекарни, venue-kitchen.js).
+    globalThis.VenueCrew?.[o.s]?.layout?.(o,{solid,point});
     const threshold=point(0,Z);
     return {local,point,walls,boxes,pots,props,obstacles,gap,threshold,clinic,counter,exit:point(0,Z+1.5),
         contains(x,z){

@@ -1486,5 +1486,35 @@
    "name": "Переодеться",
    "file": "icons/acts/dress.webp"
   }
+ },
+ "food": {
+  "bread": {
+   "name": "bread",
+   "file": "icons/food/bread.webp"
+  },
+  "bun": {
+   "name": "bun",
+   "file": "icons/food/bun.webp"
+  },
+  "pirozhok": {
+   "name": "pirozhok",
+   "file": "icons/food/pirozhok.webp"
+  },
+  "croissant": {
+   "name": "croissant",
+   "file": "icons/food/croissant.webp"
+  },
+  "berry_cake": {
+   "name": "berry_cake",
+   "file": "icons/food/berry_cake.webp"
+  },
+  "pizza": {
+   "name": "pizza",
+   "file": "icons/food/pizza.webp"
+  },
+  "coffee": {
+   "name": "coffee",
+   "file": "icons/food/coffee.webp"
+  }
  }
 }

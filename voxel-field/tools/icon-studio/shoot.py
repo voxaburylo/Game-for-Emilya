@@ -14,11 +14,11 @@ voxel-field/walk/icons/<группа>/<id>.webp (256×256), список — в 
 from pathlib import Path
 from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
 from playwright.sync_api import sync_playwright
-import threading, functools, sys, shutil, base64, json
+import threading, functools, sys, shutil, base64, json, os
 
 ROOT = Path('voxel-field')
 OUT = ROOT / 'walk' / 'icons'
-GROUPS = ['furniture', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'roof-shapes', 'cars', 'machines', 'flowers', 'garden', 'rooms', 'sitework', 'interiors']
+GROUPS = ['furniture', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'roof-shapes', 'cars', 'machines', 'flowers', 'garden', 'rooms', 'sitework', 'interiors', 'food']
 
 args = sys.argv[1:]
 sheet_dir = None
@@ -83,6 +83,9 @@ async (group)=>{
               c.rig??=carRig(T,c);for(const w of c.rig.wheels){w.pivot.position.y=w.hub;w.pivot.rotation.set(0,0,0);}
               c.mesh.userData.turn=carSpec(c).flip?Math.PI:0;return c.mesh;}});}
   }
+  // Еда пекарни и кафе (venue-kitchen.js): окно «купить / помочь».
+  if(group==='food')for(const id of VenueKitchen.icons)
+      L.push({id,name:id,old:null,make:async()=>VenueKitchen.food(T,id,true)});
   if(group==='machines'){
       const found={};sc.traverse(o=>{const k=o.userData?.vehicle;if(k&&!found[k])found[k]=o;});
       if(!found.tipper&&typeof createTipper==='function')found.tipper=createTipper(T);
@@ -176,7 +179,7 @@ async (obj)=>{
 """
 
 with sync_playwright() as pw:
-    b = pw.chromium.launch(executable_path=shutil.which('google-chrome'), args=['--enable-unsafe-swiftshader', '--use-angle=swiftshader'])
+    b = pw.chromium.launch(executable_path=shutil.which('google-chrome') or os.environ.get('CHROME'), args=['--enable-unsafe-swiftshader', '--use-angle=swiftshader'])
     ctx = b.new_context(viewport={'width': 1280, 'height': 800}, device_scale_factor=1, service_workers='block')
     # Только свои файлы: ни базы, ни сети.
     ctx.route('**/*', lambda r: r.continue_() if r.request.url.startswith(origin + '/') and '/api/' not in r.request.url else r.abort())
