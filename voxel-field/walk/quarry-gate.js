@@ -16,7 +16,7 @@ body:has(dialog[open],#life-menu[open],#goals-panel:not([hidden]),#hero-panel:no
     document.head.append(style);
     const enter=document.createElement('button'),modal=document.createElement('dialog');
     enter.hidden=true;enter.id='q-enter';modal.id='q-offer';
-    modal.innerHTML='<img alt="" src="../ui/toys/loader.webp"><small></small><h2></h2><b></b><p></p><button data-buy></button><footer><button data-start></button><button>Назад</button></footer>';
+    modal.innerHTML='<img alt="" src="icons/machines/jcb.webp"><small></small><h2></h2><b></b><p></p><button data-buy></button><footer><button data-start></button><button>Назад</button></footer>';
     document.body.append(enter,modal);
     const signs=[];
     let near,clock=1,refreshBalance;

@@ -669,7 +669,8 @@ body.keys-drive #blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) +
  display:flex;align-items:center;gap:6px;user-select:none;pointer-events:none}
 #quarry-panel[hidden],body:has(#life-menu[open],dialog[open],#hero-panel:not([hidden]),#goals-panel:not([hidden])) :is(#quarry-panel,#blade-lever){display:none}
 #quarry-panel .level{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
-#quarry-panel button{height:46px;border:0;border-radius:14px;padding:0 14px;white-space:nowrap;
+#quarry-panel button svg{width:40px;height:32px;display:block}
+#quarry-panel button{height:52px;min-width:60px;border:0;border-radius:14px;padding:0 10px;white-space:nowrap;
  background:#173b30e6;color:#fff;box-shadow:0 3px 12px #132d2640;cursor:pointer;pointer-events:auto;
  touch-action:manipulation;font:800 14px var(--ui-font,system-ui)}
 #quarry-panel #front-collect{background:#ffcf69;color:#432f12}
@@ -677,7 +678,7 @@ body.keys-drive #blade-lever{bottom:calc(max(12px,env(safe-area-inset-bottom)) +
 #quarry-panel #front-collect[hidden]{display:block;visibility:hidden;pointer-events:none}
 #quarry-panel #quarry-toggle[aria-pressed=true]{background:#faf8ec;color:#204e37}
 #quarry-panel button:disabled{opacity:.65}
-body.keys-drive #quarry-toggle:after{content:' · K'}
+body.pc-drive #quarry-toggle:after{content:' · K'}
 `;
     document.head.append(css);
     const arrow=d=>'<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"><path d="'+d+'"/></svg>';
@@ -688,8 +689,11 @@ body.keys-drive #quarry-toggle:after{content:' · K'}
         '<button type="button" class="dump" aria-label="Высыпать ковш" aria-describedby="bucket-position"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7h11l-2 7H5z"/><path d="M14 7l4-3"/><path d="M8 17l-1 3M11 17l0 4M14 16l2 3"/></svg></button>';
     document.body.append(lever);
     const panel=document.createElement('div');panel.id='quarry-panel';panel.hidden=true;
-    panel.innerHTML='<button id="quarry-toggle" type="button" aria-pressed="false" aria-label="Режим Карьер" aria-keyshortcuts="K">Карьер</button>'+
-        '<button id="front-collect" type="button" aria-describedby="bucket-position">Набрать</button><span class="level" id="bucket-position"></span>';
+    // T5: «Карьер» и «Набрать» — картинками: гора камней и ковш с землёй. Слова — в подсказке.
+    panel.innerHTML='<button id="quarry-toggle" type="button" aria-pressed="false" aria-label="Режим Карьер" title="Карьер" aria-keyshortcuts="K">'+
+        '<svg viewBox="0 0 40 32" aria-hidden="true"><path d="M2 30l11-17 6 7 6-11 13 21z" fill="currentColor"/><circle cx="12" cy="27" r="2.6" fill="#b4895a"/><circle cx="19" cy="25" r="2.2" fill="#b4895a"/><circle cx="26" cy="27.5" r="2.4" fill="#b4895a"/></svg></button>'+
+        '<button id="front-collect" type="button" aria-label="Набрать" title="Набрать" aria-describedby="bucket-position">'+
+        '<svg viewBox="0 0 40 32" aria-hidden="true"><path d="M5 10h22l-4 14H9z" fill="currentColor"/><path d="M27 10l8-6" stroke="currentColor" stroke-width="3.4" stroke-linecap="round"/><path d="M8 10q5-7 9-3 4-6 9 0z" fill="#7a5a3a"/><path d="M14 28l4 3 4-3" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/></svg></button><span class="level" id="bucket-position"></span>';
     document.body.append(panel);
     const toggle=panel.querySelector('#quarry-toggle'),collectButton=panel.querySelector('#front-collect');
     toggle.hidden=!!(earth.district||earth.job);

@@ -110,24 +110,25 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     document.body.append(ui);
     ui.innerHTML=`<style>
     #autoOffer,#autoDash{position:fixed;z-index:90;left:50%;transform:translateX(-50%);bottom:calc(105px + env(safe-area-inset-bottom));white-space:nowrap}
-    #autoDash{bottom:calc(14px + env(safe-area-inset-bottom));width:min(96vw,680px);pointer-events:none;color:white;text-align:center}
+    #autoDash{bottom:calc(14px + env(safe-area-inset-bottom));width:min(96vw,680px);pointer-events:none;color:white;text-align:center;
+      transform:none;left:0;right:0;margin:0 auto}
     #autoDash button,#autoOffer{font:bold 15px system-ui;touch-action:none;background:#174733f2;color:white;border:1px solid #fff8;border-radius:17px;padding:12px;pointer-events:auto;user-select:none}
-    #autoDash output{position:absolute;bottom:calc(72px + var(--drive-size));left:12px}
+    /* T5: «выйти» и скорость там же и такие же, как у трактора (tractor.js .tractor-pin.loader-exit, #drive-meter):
+       круглая кнопка-дверь со стрелкой справа вверху, скорость — плашка слева от меню. */
+    #autoDash output{position:fixed;top:var(--hud-top,10px);right:calc(var(--hud-right,10px) + 52px);left:auto;bottom:auto;margin:0;
+      min-width:86px;box-sizing:border-box;text-align:center;font:800 15px/1.2 var(--ui-font,system-ui)!important;font-variant-numeric:tabular-nums}
+    #autoDash button.car-exit{position:fixed;right:max(10px,env(safe-area-inset-right));top:calc(max(10px,env(safe-area-inset-top)) + 60px);
+      width:46px;height:46px;padding:0;border-radius:50%;border:3px solid #2f7a52;background:#fbfaf3;color:#24302a;display:grid;place-items:center;box-shadow:0 4px 14px #0005}
+    #autoDash button.car-exit svg{width:28px;height:28px}
     #car-drive{z-index:90}
-    #car-drive .reverse{bottom:calc(var(--b) + var(--k) + 10px);height:calc(var(--k) - 2px);font-size:18px}
-    #car-drive .brake{right:calc(var(--right) + var(--pedal) + 9px);background:#782e24f2;border-color:#ffc9b0;height:calc(var(--k) + 2px);gap:3px}
-    #car-drive .brake.on{background:#ffc1a8;color:#43180d}
-    #car-drive .reverse.on{background:#ffdb88;color:#382608}
     #car-drive .steering{height:calc(var(--k) + 18px)}
-    #car-drive kbd{font:600 12px system-ui;opacity:.82}
-    @media(pointer:coarse),(max-width:600px){#car-drive kbd{display:none}}
     @media(max-width:330px){#car-drive{--left:6px;--right:6px;--wheel:128px}}
     body.in-car:has(#race-hud:not([hidden])) :is(#autoDash button,#garage-key){display:none}
-    #autoDash button:active{background:#b36b21}
+    #autoDash button:active{background:#ffda85}
     #autoDash output{display:inline-block;background:#14271ddb;border-radius:12px;padding:7px 13px;margin:4px;font:bold 14px system-ui}
     body.in-car :is(#pad,#goals-toggle,#hero-toggle,#life-menu,#design,#town-open,#world-atlas,#center,#next-actions,#land-act,#hint,#gardening){display:none!important}
     </style><button hidden id="autoOffer"></button><div hidden id="autoDash"><output></output>
-    <button>Выйти</button>
+    <button type="button" class="car-exit" aria-label="Вийти (E)" title="Вийти (E)"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 6h14v28H17"/><path d="M17 6l-7 3v22l7 3z" fill="currentColor"/><path d="M24 20h13M32 15l5 5-5 5"/></svg></button>
 </div>`;
     const offer=ui.querySelector('#autoOffer'),dash=ui.querySelector('#autoDash'),speed=dash.querySelector('output');
     const [leave]=dash.querySelectorAll('button');
@@ -146,12 +147,11 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     const pad=document.getElementById('tractor-drive').cloneNode(true);
     pad.id='car-drive';
     pad.querySelector('.horn')?.remove();
-    const reverse=pad.querySelector('.reverse'),brake=reverse.cloneNode(false);
-    reverse.textContent='R';reverse.setAttribute('aria-label','Задній хід (R)');
-    brake.className='pedal brake';brake.dataset.k='brake';brake.setAttribute('aria-label','Гальмо (S або ↓)');
-    brake.innerHTML='<svg viewBox="0 0 26 22" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="13" cy="11" r="8"/><path d="M13 6v6m0 2v2M4 3Q-2 11 4 19M22 3Q28 11 22 19"/></svg>Гальмо<kbd>S ↓</kbd>';
-    reverse.after(brake);
-    pad.querySelector('.gas').insertAdjacentHTML('beforeend','<kbd>W ↑</kbd>');
+    // T5: педали те же, что у трактора (tractor.js drivePad): стрелка «назад», тормоз, газ — картинками.
+    // У машины «назад» — клавиша R, тормоз — S/↓/пробел.
+    const reverse=pad.querySelector('.reverse'),brake=pad.querySelector('.brake');
+    reverse.setAttribute('aria-label','Задній хід (R)');reverse.title='Задній хід (R)';reverse.querySelector('kbd').textContent='R';
+    brake.setAttribute('aria-label','Гальмо (S або ↓)');brake.title='Гальмо (S або ↓)';brake.querySelector('kbd').textContent='S ↓';
     document.body.append(pad);
     const pedals={},rim=pad.querySelector('.rim');
     // Разрешаем держать газ на красный. Сама тяга включится только после старта.
@@ -262,6 +262,21 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
                    {key:'offroad-1',model:'raptor',x:-25,z:-10.5,rot:Math.PI/2,hw:1.12,hd:2.98},
                    {key:'offroad-2',model:'canyon',x:-27,z:-17.8,rot:Math.PI/2,hw:1.0,hd:2.72}];
     let offroadLoading=false,rentLoading=false;
+    // T5: купить внедорожник из «Предметы → Транспорт» (раньше — только подойдя к машине на площадке).
+    // Машина остаётся стоять на площадке у «Сельхозтехники»; окно то же — фото, цена, ✕/✓.
+    function shopBuy(key){
+        const s=offroad.find(o=>o.key===key);if(!s||earth.family.cars?.[key])return;
+        const [name,price]=streetSpecs[s.model],short=Math.max(0,price-earth.family.coins);
+        const buy=()=>{
+            if(earth.family.coins<price)return;
+            earth.family.cars??={};earth.family.cars[key]={x:s.x,z:s.z,rot:s.rot};
+            if(!earth.pay(price)){delete earth.family.cars[key];return;}
+        };
+        confirmItem({label:name,image:'garage-thumbs/'+s.model+'/base.webp?v=1',action:short?'− ₵ '+short:'Купить · ₵ '+price,detail:short?'Не хватает ₵ '+short:'',run:buy});
+        const ok=document.querySelector('#item-view .accept');
+        if(ok){ok.disabled=!!short;ok.classList.toggle('short',!!short);}
+    }
+    globalThis.carShop={buy:shopBuy,list:()=>offroad.map(s=>({key:s.key,name:streetSpecs[s.model][0],price:streetSpecs[s.model][1],owned:!!earth.family.cars?.[s.key]}))};
     // Прокат у автодрома: по машине у старта каждой трассы, грузятся, когда житель ближе 90 м.
     const rentals=typeof raceRentals==='function'?raceRentals(ground):[];
     // Машины разбираются один раз на всю игру (gltf-loader.js GLTFLoader.shared), здесь — своя копия.

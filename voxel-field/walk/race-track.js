@@ -1117,7 +1117,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         }
         // Сообщаем о сходе и возвращаем управление без зажатого газа.
         const n=t.kind==='pad'?null:raceNear(p.x,p.z,t.route||t.id);
-        if(t.kind!=='pad'&&(!n||n.dist>t.half+15)||t.kind==='pad'&&Math.hypot(p.x-drift.x,p.z-drift.z)>drift.r+30){
+        if(t.kind!=='pad'&&(!n||n.dist>t.half+15)||t.kind==='pad'&&Math.hypot(p.x-drift.x,p.z-drift.z)>drift.r+12){
             stop();autos.note?.('Заїзд завершено · поза трасою');return;
         }
         if(now-race.startTime<600)lights(-1);else{lights(0);$('lights').hidden=true;}

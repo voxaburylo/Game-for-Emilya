@@ -76,6 +76,13 @@ function driveArt(n){
     const front=true,rear=n>=1;
     return `<svg viewBox="0 0 48 48"><rect x="14" y="6" width="20" height="36" rx="7" fill="#3f86d8"/>${w(6,8,front)}${w(35,8,front)}${w(6,28,rear)}${w(35,28,rear)}<path d="M24 14v20" stroke="#fff" stroke-width="2.5"/>${n===2?'<rect x="18.5" y="21" width="11" height="9" rx="2" fill="#f2c230" stroke="#6b4a06" stroke-width="1.4"/><path d="M20.5 21v-3a3.5 3.5 0 0 1 7 0v3" stroke="#6b4a06" stroke-width="2" fill="none"/>':''}</svg>`;
 }
+// T5-fix (21.12): жёсткость подвески картинкой, а не словом — пружина под колесом:
+// мягкая — длинная и редкая, стандарт — средняя, спорт — короткая и частая.
+function springArt(i){
+    const turns=[3,4,5][i],h=[30,24,18][i],top=40-h-4,step=h/turns;
+    let d=`M14 ${top}`;for(let k=0;k<turns;k++){const y=top+k*step;d+=` L34 ${(y+step/2).toFixed(1)} L14 ${(y+step).toFixed(1)}`;}
+    return `<svg viewBox="0 0 48 48" aria-hidden="true"><rect x="8" y="${top-5}" width="32" height="5" rx="2" fill="#3f86d8"/><path d="${d}" stroke="${['#5aa469','#e0a526','#d2452f'][i]}" stroke-width="2.6" fill="none" stroke-linejoin="round"/><circle cx="24" cy="42" r="5.5" fill="#222"/><circle cx="24" cy="42" r="2" fill="#aaa"/></svg>`;
+}
 function liftArt(n){
     const y=n<0?24:n>0?14:19,arrow=n>0?'<path d="M42 20V6m-5 5 5-5 5 5" stroke="#2f6b45" stroke-width="3" fill="none" stroke-linecap="round"/>':n<0?'<path d="M42 4v14m-5-5 5 5 5-5" stroke="#2f6b45" stroke-width="3" fill="none" stroke-linecap="round"/>':'';
     return `<svg viewBox="0 0 48 48"><path d="M4 ${y+8}c2-6 7-9 12-9h8c5 0 9 3 12 9v4H4Z" fill="#3f86d8"/><path d="M12 ${y+12}V35M30 ${y+12}V35" stroke="#888" stroke-width="2.5"/><circle cx="12" cy="38" r="${n>0?7:5.5}" fill="#222"/><circle cx="30" cy="38" r="${n>0?7:5.5}" fill="#222"/>${arrow}</svg>`;
@@ -952,12 +959,13 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
  border-radius:22px 22px 0 0;box-shadow:0 -8px 28px #0004;padding:10px 12px max(12px,env(safe-area-inset-bottom));font:700 15px system-ui;color:#24302a}
 #garage-ui[hidden],#garage-key[hidden],#garage-hp[hidden]{display:none}
 #garage-ui .gu-springs{display:flex;gap:6px;flex-basis:100%;max-width:368px}
-#garage-ui .gu-springs button{flex:1;min-height:44px;padding:3px;border-radius:12px;background:white;border:2px solid #dfe3d6;font-size:14px}
+#garage-ui .gu-springs button{flex:1;min-height:52px;padding:3px;border-radius:12px;background:white;border:2px solid #dfe3d6;font-size:14px;display:grid;place-items:center}
+#garage-ui .gu-springs button svg{width:42px;height:42px}
 #garage-ui .gu-springs button[aria-pressed=true]{border-color:#3d7a52;background:#e6f1e8;color:#205934}
 #garage-ui .gu-body{max-height:calc(100dvh - 120px - env(safe-area-inset-bottom));overflow-y:auto;overscroll-behavior:contain}
 #garage-ui .gu-top{display:flex;gap:8px;align-items:center}
 #garage-ui .gu-top{flex-wrap:wrap}
-#garage-ui .gu-tabs{display:flex;gap:6px;flex:1;overflow-x:auto;scrollbar-width:none}
+#garage-ui .gu-tabs{display:flex;flex-wrap:wrap;gap:6px;flex:1}
 #garage-ui button{font:inherit;color:inherit;cursor:pointer}
 #garage-ui .gu-tabs button{flex:0 0 auto;width:58px;height:58px;border-radius:16px;border:2px solid #dfe3d6;background:#fff;display:grid;place-items:center;padding:0}
 #garage-ui .gu-tabs button svg{width:36px;height:36px}
@@ -1002,8 +1010,8 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
 #garage-ui .gu-spin svg{animation:garage-spin .7s linear infinite}@keyframes garage-spin{to{transform:rotate(360deg)}}
 #garage-ui .gu-tabs button[hidden]{display:none!important}
 body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor-drive,body.garage-open #tractor-keys,body.garage-open #blade-lever{display:none!important}
-@media (max-width:620px){#garage-ui .gu-tabs{order:3;flex-basis:100%;justify-content:space-between}#garage-ui .gu-coins{margin-left:auto}
- #garage-ui .gu-tabs button{width:48px;height:50px;border-radius:13px}#garage-ui .gu-tabs button svg{width:30px;height:30px}}
+@media (max-width:620px){#garage-ui .gu-tabs{order:3;flex-basis:100%;display:grid;grid-template-columns:repeat(8,1fr);gap:5px}#garage-ui .gu-coins{margin-left:auto}
+ #garage-ui .gu-tabs button{width:auto;height:auto;aspect-ratio:1;border-radius:11px}#garage-ui .gu-tabs button svg{width:30px;height:30px}}
 `;
     document.head.append(css);
     const wrench='<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M31 6a10 10 0 0 0-9.3 13.6L7.5 33.8a3.6 3.6 0 0 0 5.1 5.1l14.2-14.2A10 10 0 0 0 40.6 15l-6 6-6.3-1.4-1.4-6.3 6-6A10 10 0 0 0 31 6Z" fill="#fff" stroke="#3a2a18" stroke-width="2.2" stroke-linejoin="round"/></svg>';
@@ -1098,7 +1106,7 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
         else if(tab==='low'){
             body.innerHTML=[-1,0,1].map(n=>big(pic('lift-'+n,liftArt(n)),(r.lift||0)===n,prices.lift[n],'lift:'+n)).join('')+
                 '<div class="gu-springs" role="group" aria-label="Жорсткість підвіски">'+
-                ['М’яка','Стандарт','Спорт'].map((text,i)=>`<button type="button" data-pick="spring:${i-1}" aria-pressed="${(r.spring||0)===i-1}">${text}</button>`).join('')+'</div>';
+                ['М’яка','Стандарт','Спорт'].map((text,i)=>`<button type="button" data-pick="spring:${i-1}" aria-pressed="${(r.spring||0)===i-1}" aria-label="${text}" title="${text}">${springArt(i)}</button>`).join('')+'</div>';
         }
         else if(tab==='tyre'&&current.farm)body.innerHTML=[0,1,2].map(n=>big(pic('tyre-'+n,farmTyreArt(n)),(r.tyre||0)===n,n>(r.tyre||0)?prices.tyre[n]:0,'tyre:'+n)).join('');
         else if(tab==='tyre')body.innerHTML=[0,1,2].map(n=>big(pic('tyre-'+n,tyreArt(n)),!r.race&&(r.tyre||0)===n,n>(r.tyre||0)?prices.tyre[n]:0,'tyre:'+n)).join('');
@@ -1228,7 +1236,9 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
         r.hp??=100;
         // Удар: чем быстрее, тем сильнее поломка (лёгкий толчок не считается).
         if(c.impact){
-            let dmg=Math.max(0,(c.impact-(c.farm?1.3:2.2))*(c.farm?9:7));c.impact=0;
+            // T5 (21.12): один удар о дерево снимал половину полоски — для ребёнка слишком строго.
+            // Теперь толчок до ~11 км/ч не ломает совсем, а самый сильный удар снимает не больше пятой части.
+            let dmg=Math.min(20,Math.max(0,(c.impact-(c.farm?2:3))*(c.farm?4.5:3.5)));c.impact=0;
             // Защита: кенгурятник/лебёдка берут удар спереди, силовой бампер — сзади, пороги — сбоку и снизу.
             if(!c.farm){const front=(c.v||0)>=0;dmg*=front&&(r.bull||r.winch)?.45:!front&&r.rear?.45:r.sliders?.8:1;}
             if(dmg>0){r.hp=Math.max(0,r.hp-dmg);dress(c);earth.save();}

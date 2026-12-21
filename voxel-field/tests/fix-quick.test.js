@@ -79,13 +79,15 @@ test('Подсказка «попереду вода» не получает к�
     const src=read('ui/kid-hints.js');
     const PICS=vm.runInNewContext(src.slice(src.indexOf('const PICS=[')+'const PICS='.length,src.indexOf('];',src.indexOf('const PICS=['))+1));
     const art=t=>{for(const [re,a] of PICS)if(re.test(t))return a;return '';};
-    assert.equal(art('Довелося злізти: попереду вода.'),'kid-bike');
+    // fix-transport: у воды — картинка воды, погрузчик — снимок JCB, «зупиніться» — педаль тормоза.
+    assert.equal(art('Довелося злізти: попереду вода.'),'kid-water');
     assert.notEqual(art('Вперед вода'),'kitchen-meal');
     assert.equal(art('Поїж: їжа в холодильнику'),'kitchen-meal');
     assert.equal(art('Хочу есть, дай еду'),'kitchen-meal');
     assert.equal(art('Еда готова'),'kitchen-meal');
-    assert.equal(art('Навантажувач твій!'),'kid-loader');
-    assert.equal(art('Спочатку зупиніться'),'kid-car');
+    assert.equal(art('Навантажувач твій!'),'kid-jcb');
+    assert.equal(art('Спочатку зупиніться'),'kid-brake');
+    assert.equal(art('Самокат твій!'),'kid-scooter');
     assert.equal(art('Трактор твій!'),'kid-tractor');
     const css=read('ui/kid-icons.css');
     for(const a of ['kid-loader','kid-car','kid-bike','kid-scooter']){

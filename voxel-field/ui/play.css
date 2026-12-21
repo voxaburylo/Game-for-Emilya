@@ -270,6 +270,13 @@ html body :is([data-shelf-tab=tools],[data-stock-group=Инструменты],.
 html body :is([data-shelf-tab=seeds],[data-art=garden-seeds],[data-picture=seeds]){--sheet:url(toys/seeds.webp);--grid:contain;--col:50%;--row:50%}
 html body :is([data-shelf-tab=transport],[data-ride=bike],[data-picture=bike]){--sheet:url(toys/bike.webp);--grid:contain;--col:50%;--row:50%}
 html body :is([data-ride=scooter],[data-picture=scooter]){--sheet:url(toys/scooter.webp);--grid:contain;--col:50%;--row:50%}
+/* T5 (21.12): в «Транспорте» вся техника и машины — снимками самих моделей из игры. */
+html body [data-art=kid-blade]{--sheet:url(../walk/icons/machines/blade.webp)}
+html body [data-art=kid-car-niva]{--sheet:url(../walk/icons/cars/niva.webp)}
+html body [data-art=kid-car-canyon]{--sheet:url(../walk/icons/cars/canyon.webp)}
+html body [data-art=kid-car-raptor]{--sheet:url(../walk/icons/cars/raptor.webp)}
+html body :is([data-art=kid-blade],[data-art^=kid-car-]){--grid:contain;--col:50%;--row:50%}
+html body #landscape-menu [data-shop] small.owned{color:#2f7a52;font-weight:900}
 html body :is([data-shelf-tab=angling],[data-art=fishing-rod],[data-picture=rod_shop]){--sheet:url(toys/rod_shop.webp);--grid:contain;--col:50%;--row:50%}
 html body :is(.fg-bucket,#open-catch,[data-picture=tackle]){--sheet:url(toys/tackle.webp);--grid:contain;--col:50%;--row:50%}
 html body :is(#goals-toggle,[data-picture=book]){--sheet:url(toys/book.webp);--grid:contain;--col:50%;--row:50%}

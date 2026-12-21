@@ -16,9 +16,10 @@ function createBackhoeControls({rear,toggle,truck,transfer,unload,read,
 #dig-pad button,#dig-tools button{font:inherit;border:0;border-radius:14px;color:inherit;background:#fffcf3;
   box-sizing:border-box;pointer-events:auto;touch-action:none;box-shadow:0 3px 0 #1c332c45,0 3px 10px #10261a21;
   display:flex;align-items:center;justify-content:center;padding:0;gap:5px;cursor:pointer;-webkit-tap-highlight-color:transparent}
-#dig-tools button{min-height:44px;padding:0 11px}
+#dig-tools button{min-height:50px;min-width:50px;padding:0 11px}
+#dig-tools button span:empty{display:none}
 #rear-truck span{white-space:pre-line}
-#dig-tools button svg{width:21px;height:21px;fill:currentColor}
+#dig-tools button svg{width:30px;height:30px;fill:currentColor}
 #dig-pad button:active,#dig-tools button:active{transform:translateY(2px);background:#ffda85}
 #dig-tools #tractor-range[aria-pressed=true],#dig-tools .accent,#dig-pad .accent{background:#ffcf69;color:#432f12}
 #dig-tools button:disabled,#dig-pad button:disabled{opacity:.8;cursor:default}
@@ -44,7 +45,7 @@ function createBackhoeControls({rear,toggle,truck,transfer,unload,read,
   background:#16362ff0;font-size:12px}
 #dig-pad output{position:absolute;bottom:calc(100% + 60px);left:50%;transform:translateX(-50%);width:max-content;max-width:80vw}
 #dig-tools kbd,#dig-pad kbd{font:700 10px system-ui;background:#273e2e14;border-radius:5px;padding:2px 4px}
-#dig-pad[hidden],#dig-tools[hidden],#dig-tools button[hidden],body:not(.keys-drive) :is(#dig-pad,#dig-tools) kbd,
+#dig-pad[hidden],#dig-tools[hidden],#dig-tools button[hidden],body:not(.pc-drive) :is(#dig-pad,#dig-tools) kbd,
 body:has(#life-menu[open],dialog[open],#hero-panel:not([hidden]),#goals-panel:not([hidden])) :is(#dig-tools,#dig-pad),
 body:has(#dig-pad:not([hidden])) :is(#tractor-speed,#tractor-keys,#tractor-drive,#hint){display:none}
 @media(max-height:460px){#dig-pad .dig-stick{width:min(31vw,105px)}
@@ -56,12 +57,14 @@ body:has(#dig-pad:not([hidden])) :is(#tractor-speed,#tractor-keys,#tractor-drive
     const tools=document.createElement('div'),pad=document.createElement('div');
     tools.id='dig-tools';pad.id='dig-pad';tools.hidden=pad.hidden=true;
     const icons={
+        wheel:'M12 1a11 11 0 1 0 0 22 11 11 0 0 0 0-22m0 3a8 8 0 0 1 7.7 6h-4.4a3.5 3.5 0 0 0-6.6 0H4.3A8 8 0 0 1 12 4m-7.7 9h4.5l2 7A8 8 0 0 1 4.3 13m9.4 7 2-7h4A8 8 0 0 1 13.7 20M12 10.6a1.4 1.4 0 1 1 0 2.8 1.4 1.4 0 0 1 0-2.8',
+        dump:'M2 6h14l-3 9H4zm15-1 5-3 1 2-5 3zM6 18h2v4H6zm4 0h2v5h-2zm4-1h2l1 4h-2z',
         arm:'M1 19h10v3H1zm2-5h5l3-10h4l7 9v6h-6l-1-4 4-1-6-7-2 10H3z',
         truck:'M1 5h13v9H3zm14 3h5l3 5v5h-2a3 3 0 0 0-6 0H9a3 3 0 0 0-6 0H1v-3h14zm2 2v3h4l-2-3zM8 18a2 2 0 1 1-4 0 2 2 0 1 1 4 0m12 0a2 2 0 1 1-4 0 2 2 0 1 1 4 0'};
     const icon=k=>'<svg viewBox="0 0 24 24" aria-hidden="true"><path d="'+icons[k]+'"/></svg>';
     tools.innerHTML='<button id="rear-toggle" aria-keyshortcuts="B">'+icon('arm')+'<span></span><kbd>B</kbd></button>'+
         '<button id="rear-truck" aria-keyshortcuts="T">'+icon('truck')+'<span></span><kbd>T</kbd></button>'+
-        '<button id="tip-dump" class="accent" aria-keyshortcuts="G"><span></span><kbd>G</kbd></button>';
+        '<button id="tip-dump" class="accent" aria-keyshortcuts="G">'+icon('dump')+'<span></span><kbd>G</kbd></button>';
     const axes=[
         {x:['A D','↔ Поворот','← Влево','→ Вправо'],y:['W S','↕ Вылет','↑ Дальше','↓ Ближе']},
         {x:['X Z','↔ Ковш','← Набрать','→ Высыпать'],y:['F R','↕ Стрела','↑ Опустить','↓ Поднять']}
@@ -125,7 +128,13 @@ body:has(#dig-pad:not([hidden])) :is(#tractor-speed,#tractor-keys,#tractor-drive
     const shortcuts={KeyW:'out',KeyS:'in',KeyA:'left',KeyD:'right',KeyR:'up',KeyF:'down',KeyZ:'open',KeyX:'close',
         ArrowUp:'out',ArrowDown:'in',ArrowLeft:'left',ArrowRight:'right'};
     function text(el,s){if(el.textContent!==s)el.textContent=s;}
-    function label(btn,s){text(btn.querySelector('span'),s);}
+    // T5: кнопки JCB — только картинки (дети не читают). Слово остаётся в aria-label и подсказке
+    // для взрослого. На «самосвале» видны лишь литры, если они есть.
+    function label(btn,s){
+        if(btn.getAttribute?.('aria-label')!==s){btn.setAttribute?.('aria-label',s);btn.title=s;}
+        const num=btn.closest?.('#dig-tools')?(s.match(/\d[\d\s]*\/\s*\d+\s*л/)||[''])[0]:s;
+        text(btn.querySelector('span'),num);
+    }
     function sync(){
         const {driving,machine,near,canDump,busy,truckLoad,truckCapacity}=read();
         const loader=machine==='jcb',tipper=machine==='tipper';
@@ -134,6 +143,9 @@ body:has(#dig-pad:not([hidden])) :is(#tractor-speed,#tractor-keys,#tractor-drive
         if(tools.hidden)return;
         mode.hidden=!loader;mode.classList.toggle('accent',rear.active);
         label(mode,rear.active?'Ехать':'Экскаватор');
+        const want=rear.active?'wheel':'arm';
+        const svg=mode.querySelector?.('svg');
+        if(svg&&mode.dataset&&mode.dataset.icon!==want){mode.dataset.icon=want;svg.outerHTML=icon(want);}
         call.hidden=loader?!rear.active:!(tipper&&near);
         if(!call.hidden)label(call,tipper?'В JCB':near?'В самосвал\n'+Math.round(truckLoad*1000)+' / '+Math.round(truckCapacity*1000)+' л':'Подать самосвал');
         call.disabled=busy;
