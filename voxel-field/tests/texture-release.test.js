@@ -55,3 +55,28 @@ test('KTX2: копия освобождается после загрузки и
     clone.onUpdate(clone);timers.shift()();
     assert.equal(T.TextureRelease.stats().freed,20);
 });
+
+test('KTX2: копия, сделанная после освобождения, не заставляет видеокарту перезаливать картинку пустыми уровнями',async()=>{
+    // 21.12: урна в городе на ПК становилась чёрной — вторая модель с той же картинкой
+    // появлялась через >5 с, Texture.copy() помечал общую картинку изменённой, и three.js
+    // заново отправлял её в видеокарту уже из пустых уровней.
+    const {T,loader,timers,created}=setup();
+    const packed=new Uint8Array([9,8,7,6,5,4,3,2,1,1,2,3,4,5,6,7]).buffer;
+    const texture=await loader._createTexture(packed);
+    const first=texture.clone();
+    first.onUpdate(first);timers.shift()();
+    assert.equal(T.TextureRelease.stats().freed,20);
+    const version=texture.source.version;
+    const late=texture.clone();
+    assert.equal(late.source,texture.source,'та же картинка');
+    assert.equal(texture.source.version,version,'картинка не помечена изменённой');
+    assert.ok(late.version>0,'новая копия сама привяжется к уже залитой картинке');
+    await new Promise(r=>setImmediate(r));
+    assert.equal(created(),1,'распаковывать заново не пришлось');
+    // До освобождения копия ведёт себя как обычно (three.js сам решает, что заливать).
+    const {T:T2,loader:loader2}=setup();
+    const fresh=await loader2._createTexture(packed.slice(0));
+    const v=fresh.source.version;fresh.clone();
+    assert.equal(fresh.source.version,v+1);
+    assert.equal(T2.TextureRelease.stats().freed,0);
+});

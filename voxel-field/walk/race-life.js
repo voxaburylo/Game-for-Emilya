@@ -89,7 +89,8 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
     const loader=T.GLTFLoader?new T.GLTFLoader():null;
     const glb=new Map();
     function model(path){
-        if(!glb.has(path))glb.set(path,new Promise((ok,fail)=>loader?loader.load(path,g=>ok(g.scene),undefined,fail):fail(new Error('нет GLTFLoader'))));
+        if(!glb.has(path))glb.set(path,T.GLTFLoader?.shared?T.GLTFLoader.shared(path).then(g=>g.scene.clone(true)):
+            new Promise((ok,fail)=>loader?loader.load(path,g=>ok(g.scene),undefined,fail):fail(new Error('нет GLTFLoader'))));
         return glb.get(path);
     }
     function shadows(o){o.traverse(m=>{if(m.isMesh){m.castShadow=true;m.receiveShadow=true;}});return o;}

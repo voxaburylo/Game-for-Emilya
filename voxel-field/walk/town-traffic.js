@@ -55,7 +55,7 @@ function createTownTraffic(THREE,{scene,player,collision,mobile,surface,obstacle
         return {id:'traffic-'+i,route,path,s:path.total*phase,v:0,model:route.models[i%route.models.length],mesh:null,hw:1,hd:2.1};
     });
     function asset(name){
-        if(!assets.has(name))assets.set(name,loader.loadAsync('city/cars/'+name+'.glb').then(g=>{
+        if(!assets.has(name))assets.set(name,(THREE.GLTFLoader.shared?THREE.GLTFLoader.shared('city/cars/'+name+'.glb').then(a=>({...a,scene:a.scene.clone(true)})):loader.loadAsync('city/cars/'+name+'.glb')).then(g=>{
             g.scene.traverse(m=>{if(m.isMesh){m.castShadow=!m.material.transparent;m.receiveShadow=true;}});
             return g.scene;
         }).catch(e=>{console.warn('[traffic]',name,e);assets.delete(name);return null;}));

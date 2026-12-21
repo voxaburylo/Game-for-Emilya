@@ -55,10 +55,14 @@ function createNetCars(T,scene,{load,dress,ground,tyres,now=()=>Date.now()}={}){
     load??=model=>{
         if(!assets.has(model))assets.set(model,new Promise((ok,fail)=>{
             if(!T.GLTFLoader)return fail(new Error('нет GLTFLoader'));
-            new T.GLTFLoader().load('city/cars/'+model+'.glb',a=>{
-                a.scene.traverse(o=>{if(o.isMesh){o.castShadow=!o.material.transparent;o.receiveShadow=true;}});
-                ok(a.scene);
-            },undefined,e=>{assets.delete(model);fail(e);});
+            const got=a=>{
+                const scene=a.scene.clone(true);
+                scene.traverse(o=>{if(o.isMesh){o.castShadow=!o.material.transparent;o.receiveShadow=true;}});
+                ok(scene);
+            },miss=e=>{assets.delete(model);fail(e);};
+            const url='city/cars/'+model+'.glb';
+            if(T.GLTFLoader.shared)T.GLTFLoader.shared(url).then(got,miss);
+            else new T.GLTFLoader().load(url,got,undefined,miss);
         }));
         return assets.get(model).then(src=>src.clone());
     };

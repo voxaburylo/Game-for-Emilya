@@ -3339,7 +3339,10 @@ ${bedLight('terrainPoint.y')}
     camera.updateMatrixWorld();await hd.warm(graphics.mode);window.walkDiagnostics?.mark?.(3);await gpuWarm.now();window.walkDiagnostics?.mark?.(4);
     // Один настоящий кадр за экраном загрузки: планшет доделывает программы и
     // картинки здесь, а не в первом кадре игры (было замирание 6–9 с).
-    gpuWarm.draw();window.walkDiagnostics?.mark?.(5);
+    await gpuWarm.drawInSteps(p=>loadingStep(90+Math.round(p*9),'Готовим картинку…'));
+    if(lost)return;
+    const lastDraw=performance.now();gpuWarm.draw();gpuWarm.report(performance.now()-lastDraw);
+    window.walkDiagnostics?.mark?.(5);
     globalThis.prepareForScreen=o=>prepareObject(renderer,scene,camera,o);
     if(lost)return;
     gpuWarm.start();

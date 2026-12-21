@@ -279,19 +279,25 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     globalThis.carShop={buy:shopBuy,list:()=>offroad.map(s=>({key:s.key,name:streetSpecs[s.model][0],price:streetSpecs[s.model][1],owned:!!earth.family.cars?.[s.key]}))};
     // Прокат у автодрома: по машине у старта каждой трассы, грузятся, когда житель ближе 90 м.
     const rentals=typeof raceRentals==='function'?raceRentals(ground):[];
+    // Машины разбираются один раз на всю игру (gltf-loader.js GLTFLoader.shared), здесь — своя копия.
+    function carModel(loader,model,ok,fail){
+        const url='city/cars/'+model+'.glb';
+        if(THREE.GLTFLoader.shared)THREE.GLTFLoader.shared(url).then(a=>ok({...a,scene:a.scene.clone(true)}),fail);
+        else loader.load(url,ok,undefined,fail);
+    }
     function rentLot(){
         if(rentLoading||!rentals.length||!city.addCar||typeof THREE==='undefined'||!THREE.GLTFLoader)return;
         if(rentals.every(s=>Math.hypot(p.x-s.x,p.z-s.z)>90))return;
         rentLoading=true;
         const loader=new THREE.GLTFLoader();
-        for(const s of rentals)loader.load('city/cars/'+s.model+'.glb',asset=>{
+        for(const s of rentals)carModel(loader,s.model,asset=>{
             const m=asset.scene;
             m.traverse(o=>{if(o.isMesh){o.castShadow=!o.material.transparent;o.receiveShadow=true;}});
             m.position.set(s.x,ground(s.x,s.z)+.02,s.z);m.rotation.y=s.rot;
             // Не в city.root: город прячется целиком дальше 240 м от центра, а автодром дальше.
             s.mesh=m;(city.root.parent||city.root).add(m);city.addCar(s);
             garage()?.dress(s);
-        },undefined,e=>console.warn('прокат: машина не загрузилась',s.model,e));
+        },e=>console.warn('прокат: машина не загрузилась',s.model,e));
     }
     function offroadLot(force){
         if(offroadLoading||!city.addCar||typeof THREE==='undefined'||!THREE.GLTFLoader)return;
@@ -302,14 +308,14 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         for(const s of offroad){
             const saved=earth.family?.cars?.[s.key];
             if(saved)Object.assign(s,{x:saved.x,z:saved.z,rot:saved.rot});
-            loader.load('city/cars/'+s.model+'.glb',asset=>{
+            carModel(loader,s.model,asset=>{
                 const m=asset.scene;
                 m.traverse(o=>{if(o.isMesh){o.castShadow=!o.material.transparent;o.receiveShadow=true;}});
                 m.position.set(s.x,ground(s.x,s.z)+.02,s.z);m.rotation.y=s.rot;
                 s.mesh=m;city.root.add(m);
                 city.addCar(s);
                 garage()?.dress(s);
-            },undefined,e=>console.warn('машина не загрузилась',s.model,e));
+            },e=>console.warn('машина не загрузилась',s.model,e));
         }
     }
     // Выбор машины в гараже (race-garage.js, 19.12.2026): другая своя машина встаёт на место этой,

@@ -5034,6 +5034,39 @@ GLTFLoader.prototype.parse=function(data,path,onLoad,onError){
 };
 
 GLTFLoader.sharedKTX2=()=>{const loader=defaultKTX2();return loader.detectSupport?loader:null;};
+// Одна модель — один разбор (21.12, проверка T9/T10). Машины грузили шесть разных
+// частей игры, зверей — каждая особь отдельно: файл качался из кэша браузера, но
+// каждый раз заново распаковывался, а его сетки заново ложились в видеокарту.
+// GLTFLoader.shared(url) разбирает файл один раз; каждый получает свою копию сцены
+// через GLTFLoader.cloneScene: сетки и материалы общие, узлы и скелет — свои.
+// Кто меняет сетку или материал модели на месте, должен брать свой обычный load().
+const sharedModels=new Map();
+GLTFLoader.shared=function(url){
+	const key=String(url);
+	let promise=sharedModels.get(key);
+	if(!promise){
+		promise=new THREE.GLTFLoader().loadAsync(key);
+		sharedModels.set(key,promise);
+		promise.catch(()=>sharedModels.delete(key));
+	}
+	return promise;
+};
+// Копия сцены. У скинированных сеток — свой скелет из своих костей (как SkeletonUtils.clone).
+GLTFLoader.cloneScene=function(source){
+	const copy=source.clone(true);
+	let skinned=false;source.traverse(o=>{if(o.isSkinnedMesh)skinned=true;});
+	if(!skinned)return copy;
+	const src=new Map(),dst=new Map();
+	(function walk(a,b){src.set(b,a);dst.set(a,b);for(let i=0;i<a.children.length;i++)walk(a.children[i],b.children[i]);})(source,copy);
+	copy.traverse(node=>{
+		if(!node.isSkinnedMesh)return;
+		const from=src.get(node);
+		node.skeleton=from.skeleton.clone();node.bindMatrix.copy(from.bindMatrix);
+		node.skeleton.bones=from.skeleton.bones.map(b=>dst.get(b)||b);
+		node.bind(node.skeleton,node.bindMatrix);
+	});
+	return copy;
+};
 THREE.GLTFLoader = GLTFLoader;
 
 })();
