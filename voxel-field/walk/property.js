@@ -6,11 +6,11 @@ const PropertyBook=(()=>{
     const shift=3*60*1000, orderWait=45*1000, helperPay=8;
     const wages=[3,6,10], skill=[0,4,10];
     const catalog={
-        flat:{name:'Квартира в городе',art:'chair',place:'Старый город',price:480,rent:9,model:'stone',
+        flat:{name:'Квартира в городе',art:'../walk/icons/interiors/living.webp',place:'Старый город',price:480,rent:9,model:'stone',
             detail:'Квартира в каменном доме. Здесь можно отдохнуть или поселить жильцов.'},
-        flatHall:{name:'Квартира біля ратуші',art:'house',place:'Старе місто',price:720,rent:14,model:'red',
+        flatHall:{name:'Квартира біля ратуші',art:'../walk/icons/interiors/hall.webp',place:'Старе місто',price:720,rent:14,model:'red',
             detail:'Простора оселя з вікнами на ратушу, спальнею та обідньою зоною.'},
-        flatSouth:{name:'Квартира на бульварі',art:'chair',place:'Південний квартал',price:950,rent:18,model:'tenement',
+        flatSouth:{name:'Квартира на бульварі',art:'../walk/icons/interiors/bedroom.webp',place:'Південний квартал',price:950,rent:18,model:'tenement',
             detail:'Велика сімейна квартира з широкою вітальнею та кухнею.'},
         cottage:{name:'Загородный дом',art:'house',place:'Ольховая слобода',price:720,rent:14,
             x:111,z:95,color:'#b76a46',detail:'Домик с верандой за городом. Отдыхай здесь или сдавай его семье.'},
@@ -55,7 +55,7 @@ const PropertyBook=(()=>{
     };
     for(let i=0;i<4;i++){
         const key='studio'+i;
-        catalog[key]={name:'Студія №'+(i+1),art:'chair',place:'Виконкомівська, '+(i+1),price:330+i*30,
+        catalog[key]={name:'Студія №'+(i+1),art:'../walk/icons/interiors/kitchen.webp',num:i+1,place:'Виконкомівська, '+(i+1),price:330+i*30,
             rent:7+i,addressId:'sin-flat'+i,detail:'Мебльована студія з кухнею, ліжком та ванною кімнатою.'};
         repairs[key]=repairs.flat;
     }
