@@ -27,26 +27,39 @@ const WorldWeather=(()=>{
     const day=1440;
     const query=(()=>{try{return new URLSearchParams(globalThis.location?.search||'');}catch{return new URLSearchParams('');}})();
     // One calendar per play session. A thaw must never drop the player through the ice mid-step.
-    function localMonth(){
-        const now=new Date();
-        try{return Number(new Intl.DateTimeFormat('en-US',{timeZone:'Europe/Kyiv',month:'numeric'}).format(now))-1;}
-        catch{return now.getMonth();}
+    // Свой игровой год (20.12, по просьбе «зима слишком долгая»): за одну настоящую неделю
+    // проходят все времена года. Год начинается в понедельник 00:00 по Киеву (UTC+2):
+    // пн–вт весна, ср–чт лето, пт–сб осень, воскресенье зима. Чтобы сделать год длиннее,
+    // поменяй число дней в gameYear (например 8,8,8,6 — год за месяц).
+    const gameYear=[['spring',2],['summer',2],['autumn',2],['winter',1]];
+    const seasonMonths={spring:[2,3,4],summer:[5,6,7],autumn:[8,9,10],winter:[11,0,1]};
+    const DAY_MS=864e5,yearEpoch=Date.UTC(2026,0,5)-7200000;   // понедельник 5 января 2026
+    const yearMs=gameYear.reduce((a,[,d])=>a+d*DAY_MS,0);
+    const winterFrom=gameYear.slice(0,gameYear.findIndex(([n])=>n==='winter')).reduce((a,[,d])=>a+d*DAY_MS,0);
+    const winterMs=gameYear.find(([n])=>n==='winter')[1]*DAY_MS;
+    function gameMonth(ms){
+        let t=((ms-yearEpoch)%yearMs+yearMs)%yearMs;
+        for(const [name,days] of gameYear){
+            const len=days*DAY_MS;
+            if(t<len)return seasonMonths[name][Math.min(2,Math.floor(3*t/len))];
+            t-=len;
+        }
+        return 0;
     }
     const seasons=['winter','spring','summer','autumn'];
     const preview=seasons.indexOf(query.get('season'));
-    const calendarMonth=preview<0?localMonth():preview*3;
+    const calendarMonth=preview<0?gameMonth(Date.now()):preview*3;
     const season=seasons[Math.floor(((calendarMonth+1)%12)/3)];
     const winter=season==='winter',autumn=season==='autumn';
 
-    // Exclude the last winter from short crop timers without migrating saves.
-    // Both boundaries are in Kyiv standard time (UTC+2). Older crops are
-    // already mature even after subtracting the last dormant period.
-    const year=new Date(Date.now()+7200000).getUTCFullYear();
-    const thawYear=calendarMonth===11?year+1:year;
-    const freeze=Date.UTC(thawYear-1,11,1)-7200000,thaw=Date.UTC(thawYear,2,1)-7200000;
+    // Зимой огород не растёт: из срока роста вычитается всё зимнее время между start и end.
+    function winterBefore(ms){
+        const n=Math.floor((ms-yearEpoch)/yearMs),r=ms-yearEpoch-n*yearMs;
+        return n*winterMs+Math.max(0,Math.min(winterMs,r-winterFrom));
+    }
     function growingTime(start,end){
         if(preview>=0)return end-start;
-        return end-start-Math.max(0,Math.min(end,thaw)-Math.max(start,freeze));
+        return end-start-Math.max(0,winterBefore(end)-winterBefore(start));
     }
 
     // Same bark tile as tools/forest-normals.js. Filter the shared index once,

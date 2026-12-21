@@ -980,6 +980,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
 #garage-ui .gu-badge svg{width:24px;height:24px}
 #garage-ui .gu-tabs button.gu-photo{overflow:hidden;padding:0}
 #garage-ui .gu-tabs button .gu-pic{width:100%;height:100%;object-fit:cover;pointer-events:none}
+#garage-ui .gu-pic.gu-zoom{transform:scale(1.7);transform-origin:50% 58%;clip-path:inset(23.9% 20.6% 17.3% 20.6% round 8px)}
 #garage-ui .gu-big[aria-pressed=true]{border-color:#3d7a52;box-shadow:0 0 0 3px #3d7a52}
 #garage-ui .gu-short{animation:garage-no .4s}
 #garage-ui .gu-try{flex-basis:100%;display:flex;justify-content:center;gap:22px;margin:2px 0 4px}
@@ -1059,7 +1060,9 @@ body.garage-open #autoDash,body.garage-open #car-drive,body.garage-open #tractor
     if(typeof fetch==='function')fetch('garage-thumbs/index.json?v=2').then(r=>r.ok?r.json():null).then(j=>{if(j){thumbIndex=j;tabModel=undefined;if(open)render();}}).catch(()=>{});
     const hasPics=c=>!!c&&(thumbIndex?!!thumbIndex[c.model]:thumbModels.has(c.model));
     const hasPic=(model,id)=>thumbIndex?!!thumbIndex[model]?.includes(id):thumbModels.has(model);
-    const thumb=(model,id)=>`<img class="gu-pic" src="garage-thumbs/${model}/${id}.webp?v=1" alt="" draggable="false" decoding="async">`;
+    // G2: снимки колеса (шины, диски, тормоза, гоночная резина) — крупно: на маленькой плитке видно само колесо, а не всю машину.
+    const wheelShot=(model,id)=>!model.startsWith('farm-')&&/^(tyre|rim|brake|race)-/.test(id);
+    const thumb=(model,id)=>`<img class="gu-pic${wheelShot(model,id)?' gu-zoom':''}" src="garage-thumbs/${model}/${id}.webp?v=1" alt="" draggable="false" decoding="async">`;
     const pic=(id,svg)=>hasPics(current)&&hasPic(current.model,id)?thumb(current.model,id):svg;
     const hex=c=>c.toString(16).padStart(6,'0');
     const swatch=(id,color,on,price,val,off)=>hasPics(current)&&hasPic(current.model,id)?big(thumb(current.model,id),on,price,val,'gu-sm'):

@@ -6,6 +6,9 @@
 :is([data-art="kid-map"],[data-art="kid-home"],[data-art="kid-friends"],[data-art="kid-look"],[data-art="kid-heroes"]){--grid:contain;--col:50%;--row:50%}
 [data-art="kid-map"]{--sheet:url(icons/map.webp)}
 [data-art="kid-home"]{--sheet:url(icons/home.webp)}
+:is([data-art="kid-garage"],[data-art="kid-clear-land"]){--grid:contain;--col:50%;--row:50%}
+[data-art="kid-garage"]{--sheet:url(../walk/icons/rooms/garage.webp)}
+[data-art="kid-clear-land"]{--sheet:url(../walk/icons/sitework/clear.webp)}
 [data-art="kid-friends"]{--sheet:url(icons/friends.webp)}
 [data-art="kid-look"]{--sheet:url(icons/look.webp)}
 [data-art="kid-heroes"]{--sheet:url(icons/heroes.webp)}
