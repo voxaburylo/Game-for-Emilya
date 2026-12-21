@@ -16,7 +16,12 @@ function createWallet({rpc,store=globalThis.localStorage,every=15000,timers=glob
     function remember(){write(STATE,JSON.stringify({uid,base}));}
     function setCoins(n){
         n=Math.max(0,Math.round(n));
-        if(earth.family.coins!==n){earth.family.coins=n;earth.touch?.();}
+        if(earth.family.coins!==n){
+            // Монеты, пришедшие с сервера (вход на новом устройстве, траты с другого телефона),
+            // не заработаны здесь: задания (quests.js) вычитают этот сдвиг и не дают за него «Богача».
+            globalThis.walletServerShift=(globalThis.walletServerShift||0)+n-earth.family.coins;
+            earth.family.coins=n;earth.touch?.();
+        }
     }
     async function call(name,args){
         const res=await rpc(name,args);

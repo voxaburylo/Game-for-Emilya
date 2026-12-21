@@ -74,6 +74,12 @@ body.home-picking :is(#goals-toggle,#hero-toggle,#family-bar,#life-menu,#gardeni
    Подсказки картинками (kid-hints.js): картинка слева, палец-жест, цвет
    ========================================================================== */
 [data-art="kid-tractor"]{--sheet:url(icons/tractor.webp);--grid:contain;--col:50%;--row:50%}
+/* Т5: снимки настоящих машин из игры (фотостудия значков) и игрушки транспорта */
+:is([data-art="kid-loader"],[data-art="kid-car"],[data-art="kid-bike"],[data-art="kid-scooter"]){--grid:contain;--col:50%;--row:50%}
+[data-art="kid-loader"]{--sheet:url(../walk/icons/machines/jcb.webp)}
+[data-art="kid-car"]{--sheet:url(../walk/icons/cars/hatchback.webp)}
+[data-art="kid-bike"]{--sheet:url(toys/bike.webp)}
+[data-art="kid-scooter"]{--sheet:url(toys/scooter.webp)}
 [data-art="kid-mushroom"]{--sheet:url(../walk/models/harvest-porcini.png);--grid:contain;--col:50%;--row:50%}
 html body #hint.kh,html body #quest-toast.kh{display:flex;align-items:center;gap:12px;text-align:left;pointer-events:auto;cursor:pointer;
     padding:8px 14px 8px 8px!important;min-height:64px}

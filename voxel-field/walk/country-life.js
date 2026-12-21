@@ -401,16 +401,19 @@ function createCountryLife(THREE,{scene,camera,collision,player,mobile,shadow,gr
         rig.rotation.x=0;rig.rotation.order='YXZ';rig.rotation.x=-Math.atan2(front-back,2*L);
         return blocked;
     }
-    let audio=null;
+    // Гудок идёт через общий звук игры (game-audio.js): выключил «Звук» — фермер молчит.
     function horn(){
         try{
-            audio??=new (globalThis.AudioContext||globalThis.webkitAudioContext)();
-            const ctx=audio,tm=ctx.currentTime,g=ctx.createGain(),fl=ctx.createBiquadFilter();fl.type='lowpass';fl.frequency.value=1600;
+            const A=globalThis.GameAudio;
+            if(!A?.enabled())return;
+            const ctx=A.wake(),out=A.output;
+            if(!ctx||!out)return;
+            const tm=ctx.currentTime,g=ctx.createGain(),fl=ctx.createBiquadFilter();fl.type='lowpass';fl.frequency.value=1600;
             const d=Math.hypot(player.position.x-rig.position.x,player.position.z-rig.position.z);
             const loud=.07*Math.max(0,1-d/30);
             g.gain.setValueAtTime(0,tm);g.gain.linearRampToValueAtTime(loud,tm+.03);g.gain.setValueAtTime(loud,tm+.35);g.gain.linearRampToValueAtTime(0,tm+.42);
             for(const hz of [392,494]){const o=ctx.createOscillator();o.type='square';o.frequency.value=hz;o.connect(fl);o.start(tm);o.stop(tm+.45);}
-            fl.connect(g);g.connect(ctx.destination);
+            fl.connect(g);g.connect(out);
         }catch{}
     }
     // Твёрдое: курятник, забор загона, трактор.

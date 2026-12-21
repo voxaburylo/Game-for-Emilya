@@ -158,6 +158,9 @@ function availableDailies(has){
 
 // Первый участок бесплатный. Зеркало в land.v1 впервые записывается
 // и при покупке корзинки, поэтому считаем только расширение владений.
+// Плашка района уже переведена (ui/uk.js): «Сосновый бор» там пишется «Сосновий бір».
+// Сравниваем и с русским именем из кода, и с его переводом.
+function questDistrictIs(shown,ru){return !!shown&&(shown===ru||shown===globalThis.ukTr?.(ru));}
 function questExtraLots(owned){
     const count=globalThis.Homestead?.mine?.size??new Set(owned.filter(id=>/^(home|d\d+)-\d+-\d+$/.test(id))).size;
     return Math.max(0,count-1);
@@ -185,6 +188,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
     fetch('furniture/catalog.json').then(r=>r.json()).then(list=>{furnitureCats=Object.fromEntries(list.map(i=>[i.id,i.cat]));lastKey='';}).catch(()=>{});
 
     let district='';
+    function inDistrict(ru){return questDistrictIs(district,ru)?1:0;}
     function readDistrict(){return (find('district-chip')?.textContent||'').replace('📍','').trim();}
     function animals(){
         const saved=read('riverside.walk.animals.v1')||{},types=typeof forestHabitats!=='undefined'?forestHabitats.map(h=>h[0]):[];
@@ -210,11 +214,11 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         case 'bedsPlaced':return (read('riverside.walk.furniture.v1')||[]).filter(f=>questBedIds.includes(f.id)).length;
         case 'furniture':return (read('riverside.walk.furniture.v1')||[]).length;
         case 'atHome':return state.story.home&&district===state.story.home?1:0;
-        case 'inPineForest':return district==='Сосновый бор'?1:0;
-        case 'onMountain':return district==='Грибная гора'?1:0;
+        case 'inPineForest':return inDistrict('Сосновый бор');
+        case 'onMountain':return inDistrict('Грибная гора');
         case 'mushrooms':return questMushrooms.reduce((s,id)=>s+(state.got[id]||0),0);
         case 'soldMushrooms':return questMushrooms.reduce((s,id)=>s+(state.soldItems[id]||0),0);
-        case 'inCity':return district==='Центр'?1:0;
+        case 'inCity':return inDistrict('Центр');
         case 'districts':return state.visited.length;
         case 'insides':return state.insides.length;
         case 'roof':return globalThis.walkRoofs?.any?1:0;
@@ -245,8 +249,9 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
         let caught=0;for(const id of Object.keys(fishStock))caught+=earth.quantity(id)+family.fishUsed[id];
         const farm=read('riverside.walk.farm.v1'),land=read('riverside.walk.land.v1'),job=read('riverside.walk.oddjobs.v1');
         const coops=farm?.coops||[];
+        // Сдвиг от сервера (wallet.js) — не заработок на этом устройстве.
         // Деньги в копилке тоже свои: перекладывание туда-сюда не считается заработком.
-        return {coins:family.coins+(globalThis.Economy?.state.piggy??family.wallet?.piggy??Math.max(0,read('riverside.walk.economy.v1')?.piggy|0)),harvest:{...family.harvest},cooked:sum(family.cooked),fishUsed:sum(family.fishUsed),caught,
+        return {coins:family.coins-(globalThis.walletServerShift||0)+(globalThis.Economy?.state.piggy??family.wallet?.piggy??Math.max(0,read('riverside.walk.economy.v1')?.piggy|0)),harvest:{...family.harvest},cooked:sum(family.cooked),fishUsed:sum(family.fishUsed),caught,
             work:family.workStart,logs:family.logs,coops:coops.length,fed:Math.max(0,...coops.map(c=>+c.fedAt||0)),
             till:Object.values(land?.shops||{}).reduce((s,x)=>s+(x.till|0),0),letters:!!job};
     }

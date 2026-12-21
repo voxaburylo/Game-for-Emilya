@@ -138,6 +138,8 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
     const billTotal=parts=>parts.reduce((a,p)=>a+p[1],0);
     function word(n,one,few,many){n=Math.abs(n)%100;const k=n%10;return n>10&&n<20?many:k===1?one:k>=2&&k<=4?few:many;}
 
+    // Название товара строчными: сначала перевод (ui/uk.js знает «Сёмга», а не «сёмга»), потом нижний регистр.
+    const lowName=id=>{const n=goodName(id);return String(globalThis.ukTr?.(n)??n).toLowerCase();};
     // ---------- счёт за день ----------
     function rollDay(){
         const today=dayKey();
@@ -359,9 +361,9 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
                 el('p',{textContent:'Брёвна на складе · '+earth.supply('log')+'. Скидка на фундамент по чертежу · '+earth.quarryDiscount()+'%. Первая оплата работы в каждом из двух карьеров даёт по 5%.'}));
         }
 
-        kids.push(el('p',{textContent:'Сегодня в полтора раза дороже · '+hotGoods().map(goodName).join(' и ').toLowerCase()+'. Завтра цена изменится.'}));
+        kids.push(el('p',{textContent:'Сегодня в полтора раза дороже · '+hotGoods().map(lowName).join(' и ')+'. Завтра цена изменится.'}));
         const cheap=Object.keys(market).filter(id=>recent(id)>=economyRules.freeSales);
-        kids.push(el('p',{textContent:cheap.length?'↓ Сейчас дешевле, потому что ты много продал: '+cheap.map(goodName).join(', ').toLowerCase()+'. Цена вернётся сама через несколько минут.':
+        kids.push(el('p',{textContent:cheap.length?'↓ Сейчас дешевле, потому что ты много продал: '+cheap.map(lowName).join(', ')+'. Цена вернётся сама через несколько минут.':
             'Продавай разное: если продать одного товара больше '+economyRules.freeSales+' штук подряд, цена на него ненадолго падает.'}));
         const billsAt=kids.length;
         kids.push(el('h3',{textContent:'Счёт за дом'}));
