@@ -395,7 +395,8 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
     document.addEventListener('click',e=>{
         const b=e.target.closest?.('button');if(!b)return;
         if(/^(В гости|У гості)/.test(b.textContent)){state.counts.visits++;save();}
-        if(b.getAttribute('aria-label')==='Позвонить'&&!b.disabled){state.counts.calls++;save();}
+        // По метке кнопки, а не по надписи: ui/uk.js переводит «Позвонить» в «Подзвонити» (T8, 21.12).
+        if(b.dataset.act==='call'&&!b.disabled){state.counts.calls++;save();}
     },true);
 
     // ---------- Экран ----------

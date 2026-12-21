@@ -3346,7 +3346,12 @@ ${bedLight('terrainPoint.y')}
         homePicker.chipState();
         if(homestead.loaded)return settleHome();
         hint.textContent='Нет связи с сервером: твой участок появится, когда вернётся интернет.';hint.hidden=false;
-        const off=homestead.onChange(()=>{if(!homestead.loaded)return;off();if(/^(Нет связи с сервером|Немає зв'язку із сервером)/.test(hint.textContent))hint.hidden=true;settleHome();});
+        // 21.12 (T1): без связи — значок сверху «нет сети, 🏡» с кнопкой «ещё раз», а не только строчка текста.
+        const netChip=document.createElement('button');netChip.type='button';netChip.id='home-net-chip';netChip.className='ui-chip';
+        netChip.textContent='📡✖ 🏡 ⟳';netChip.title='Нет связи с сервером. Нажми, чтобы попробовать ещё раз';netChip.setAttribute('aria-label',netChip.title);
+        netChip.onclick=()=>{netChip.disabled=true;netChip.textContent='📡 ⏳';homestead.load().catch(()=>{}).finally(()=>{netChip.disabled=false;netChip.textContent='📡✖ 🏡 ⟳';});};
+        document.body.append(netChip);
+        const off=homestead.onChange(()=>{if(!homestead.loaded)return;off();netChip.remove();if(/^(Нет связи с сервером|Немає зв'язку із сервером)/.test(hint.textContent))hint.hidden=true;settleHome();});
     });
     // Звери грузятся после того, как игра уже показалась: на медленном интернете
     // их 8 МБ моделей не задерживают первый кадр.

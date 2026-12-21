@@ -395,7 +395,12 @@ body.home-picking :is(#hint,#district-chip,#net-badge,#land-act,#mood-bubble){di
 #home-pick .hp-tags{position:absolute;inset:0}
 #home-pick .hp-tags button{pointer-events:auto;font-size:12px!important;min-height:0!important;position:absolute;transform:translate(-50%,-50%);white-space:nowrap;box-shadow:0 2px 6px #0004;border:2px solid #fff;line-height:1.15;padding:5px 11px}
 #home-pick .hp-tags button small{display:block;font-weight:500;font-size:11px}
-#home-pick .hp-tags .free{background:#e9f6e4;color:#1f4d2c}
+#home-pick .hp-tags .free{background:#3fae5b;color:#fff}
+#home-pick .hp-tags .free::before{content:'✚ '}#home-pick .hp-tags .mine::before{content:'🏠 '}#home-pick .hp-tags .taken::before{content:'🔒 '}#home-pick .hp-tags .friend::before{content:'💚 '}#home-pick .hp-tags .friend-near::before{content:'👫 '}
+#home-pick .hp-top p{display:none}
+#home-pick .hp-go[hidden]{display:none!important}
+#home-pick .hp-go:not([hidden]){animation:hp-pulse 1.2s ease-in-out infinite}
+@keyframes hp-pulse{50%{transform:scale(1.06)}}
 #home-pick .hp-tags .friend-near{background:#fff3c4;color:#5a4410}
 #home-pick .hp-tags .taken{background:#e6e2dc;color:#6a625a;cursor:default}
 #home-pick .hp-tags .friend{background:#2f8f4e;color:#fff;cursor:default}
@@ -418,7 +423,7 @@ body.home-picking :is(#hint,#district-chip,#net-badge,#land-act,#mood-bubble){di
     const box=document.createElement('div');box.id='home-pick';box.hidden=true;
     box.innerHTML=`<div class="hp-top"><h2>🏡 Где ты будешь жить?</h2><p>Выбери место: долину у реки или любой район. Потом нажми на свободный участок. Первый участок — бесплатно.</p>
 <div class="hp-row-places"><button type="button" class="hp-friends" aria-pressed="false">👫<span> Рядом с другом</span></button><div class="hp-places" role="tablist" aria-label="Места"></div></div></div>
-<div class="hp-tags"></div><div class="hp-bottom"><p class="hp-info"></p><small class="hp-note" hidden></small><div class="hp-row"><button type="button" class="hp-later">Посмотрю сам</button><button type="button" class="hp-go" disabled>Поселиться здесь</button></div></div>`;
+<div class="hp-tags"></div><div class="hp-bottom"><p class="hp-info"></p><small class="hp-note" hidden></small><div class="hp-row"><button type="button" class="hp-later" title="Посмотрю сам">👀 Посмотрю сам</button><button type="button" class="hp-go" hidden>✓ 🏠 Поселиться здесь</button></div></div>`;
     document.body.append(box);
     const tags=box.querySelector('.hp-tags'),info=box.querySelector('.hp-info'),goBtn=box.querySelector('.hp-go'),note=box.querySelector('.hp-note');
     const placesBox=box.querySelector('.hp-places'),friendsBtn=box.querySelector('.hp-friends');
@@ -474,7 +479,9 @@ body.home-picking :is(#hint,#district-chip,#net-badge,#land-act,#mood-bubble){di
             const b=document.createElement('button');b.type='button';b.className=k;
             const title=document.createElement('span');title.textContent=l.name;
             const sub=document.createElement('small');
-            sub.textContent=k==='mine'?'твой участок':o?(k==='friend'?'друг: ':'занят: ')+o.nick:near.has(l.id)?'рядом с '+near.get(l.id):'свободен · '+l.w+'×'+l.d+' м';
+            // 21.12 (T1): вид участка — значком (✚ свободен, 🏠 твой, 🔒 занят, 💚 друг), без размеров в метрах.
+            sub.textContent=k==='mine'?'':o?o.nick:near.has(l.id)?near.get(l.id):'';
+            b.title=k==='mine'?'Твой участок':o?(k==='friend'?'Друг: ':'Занят: ')+o.nick:'Свободен · '+l.w+'×'+l.d+' м';
             b.append(title,sub);
             if(friendMode&&k==='free')b.classList.add('dim');
             if(selected===l.id)b.classList.add('sel');
@@ -485,12 +492,12 @@ body.home-picking :is(#hint,#district-chip,#net-badge,#land-act,#mood-bubble){di
         if(l&&H.taken(l.id)){selected=null;}
         if(selected){
             info.textContent=(l.group==='home'?'Участок «'+l.name+'» в долине у реки':l.name+' в районе «'+l.place+'»')+', '+l.w+' × '+l.d+' м. Здесь будет твой дом, огород и всё, что построишь.';
-            goBtn.disabled=busy;goBtn.textContent=busy?'Минутку…':'Поселиться здесь';
+            goBtn.disabled=busy;goBtn.hidden=false;goBtn.textContent=busy?'⏳':'✓ 🏠 Поселиться здесь';
         }else{
             const friendsHere=near.size;
             info.textContent=friendMode?(friendIds()?.size?(friendsHere?'Жёлтым отмечены свободные участки рядом с друзьями. Выбери место сверху и нажми на участок.':'Рядом с друзьями свободных участков нет. Выбери любой зелёный.'):'У тебя пока нет друзей в игре. Добавь их в окне друзей, а сейчас выбери любой свободный участок.'):
-                placeLots(place.id).some(x=>!H.taken(x.id))?'Нажми на зелёную подпись свободного участка. Синим — твой, серым — занятые.':'Здесь всё занято. Выбери другое место сверху.';
-            goBtn.disabled=true;goBtn.textContent='Поселиться здесь';
+                placeLots(place.id).some(x=>!H.taken(x.id))?'👆 ✚ Нажми на зелёный участок':'🔒 Здесь всё занято. Выбери другое место сверху.';
+            goBtn.disabled=true;goBtn.hidden=true;
         }
         note.hidden=H.server;
         note.textContent=H.canClaim?'Участок запомнится только на этом устройстве.':'Ты играешь без аккаунта: участок запомнится только на этом устройстве, и его может занять другой игрок.';
@@ -533,8 +540,14 @@ body:is(.home-picking,.city-dev) #home-pick-chip{display:none!important}`;docume
     // Камера над выбранным местом. Вызывается каждый кадр после обычной камеры.
     const look=new THREE.Vector3(),from=new THREE.Vector3(),v=new THREE.Vector3(),aim=new THREE.Vector3(),aimLook=new THREE.Vector3();
     let far=null,fog=null,aimReady=false;
+    // 21.12 (T1): сверху камера видит дальше, чем подгружена земля, и за краем была серая пустота
+    // с висящими дорогами. Пока открыт выбор, под миром лежит широкая равнина цвета травы.
+    const tint=typeof frontierTint==='function'?frontierTint((typeof riverLevel==='number'?riverLevel:4.38)+3,0):[106,139,76];
+    const underlay=new THREE.Mesh(new THREE.PlaneGeometry(6000,6000),new THREE.MeshLambertMaterial({color:new THREE.Color(tint[0]/255*.85,tint[1]/255*.85,tint[2]/255*.85),fog:false}));
+    underlay.rotation.x=-Math.PI/2;underlay.position.y=(typeof riverLevel==='number'?riverLevel:4.38)-.8;underlay.visible=false;underlay.renderOrder=-1;scene.add(underlay);
     function view(camera,dt,host){
         blend+=((open?1:0)-blend)*Math.min(1,dt*3);
+        underlay.visible=blend>=.002;
         if(blend<.002){
             if(far!==null){camera.far=far;camera.updateProjectionMatrix();far=null;if(fog&&scene.fog){scene.fog.near=fog[0];scene.fog.far=fog[1];}fog=null;}
             return;

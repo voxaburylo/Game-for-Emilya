@@ -36,15 +36,33 @@
         return changed?out:s;
     }
     const cache=new Map();
+    // Ники игроков — имена, их не переводят: «Лиса» не должна стать «Лисиця» (T8, 21.12).
+    // net.js і friends.js кладуть сюди кожен нік; у рядку він тимчасово ховається за міткою.
+    const KEEP=new Set();
+    globalThis.ukKeep=n=>{if(typeof n==='string'&&RU.test(n)&&!KEEP.has(n)&&KEEP.size<500){KEEP.add(n);cache.clear();}};
+    function keepNicks(s,fn){
+        if(!KEEP.size)return fn(s);
+        const saved=[];let t=s;
+        const esc=x=>x.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+        for(const n of [...KEEP].sort((a,b)=>b.length-a.length))if(t.includes(n))
+            t=t.replace(new RegExp('(?<![\\p{L}])'+esc(n)+'(?![\\p{L}])','gu'),()=>'\uE000'+(saved.push(n)-1)+'\uE001');
+        if(!saved.length)return fn(s);
+        return fn(t).replace(/\uE000(\d+)\uE001/g,(_,i)=>saved[+i]);
+    }
     function tr(s){
         if(typeof s!=='string'||!RU.test(s))return s;
         let r=cache.get(s);if(r!==undefined)return r;
+        if(KEEP.size&&[...KEEP].some(n=>s.includes(n))){r=keepNicks(s,trPlain);cache.set(s,r);return r;}
+        r=trPlain(s);cache.set(s,r);return r;
+    }
+    function trPlain(s){
+        let r;
         const n=norm(s);
         if(UK.has(n))r=s;
         else if(D[n]!==undefined){const m=s.match(/^\s*/)[0],e=s.match(/\s*$/)[0];r=m+D[n]+e;}
         else r=pieces(s);
         if(cache.size>8000)cache.clear();
-        cache.set(s,r);return r;
+        return r;
     }
     globalThis.ukTr=tr;
 
@@ -54,7 +72,7 @@
     const done=new WeakMap();
     function textNode(n){
         const v=n.nodeValue;if(!v||done.get(n)===v)return;
-        const p=n.parentNode;if(p&&(SKIP.has(p.nodeName)||p.isContentEditable))return;
+        const p=n.parentNode;if(p&&(SKIP.has(p.nodeName)||p.isContentEditable||p.closest?.('[translate="no"]')))return;
         const t=tr(v);done.set(n,t);if(t!==v)n.nodeValue=t;
     }
     function attrs(el){

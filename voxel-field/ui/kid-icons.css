@@ -10,6 +10,8 @@
 [data-art="kid-garage"]{--sheet:url(../walk/icons/rooms/garage.webp)}
 [data-art="kid-clear-land"]{--sheet:url(../walk/icons/sitework/clear.webp)}
 [data-art="kid-friends"]{--sheet:url(icons/friends.webp)}
+/* 21.12 (T1/T8): «Горожане» — своя картинка (улица города с киоском), не два лица как у «Друзей». */
+[data-art="kid-town"]{--sheet:url(icons/town-folk.webp);--grid:contain;--col:50%;--row:50%}
 [data-art="kid-look"]{--sheet:url(icons/look.webp)}
 [data-art="kid-heroes"]{--sheet:url(icons/heroes.webp)}
 [data-art="kid-3d"]{--sheet:url(icons/back-3d.webp);--grid:cover;--col:50%;--row:50%}
@@ -100,15 +102,8 @@ html body #hint.kh[data-move=swipe]::after,html body #hint.kh[data-move=stick]::
 @media (max-width:640px){html body #hint.kh[data-art]::before{--icon-size:44px}html body #hint.kh{min-height:56px;gap:9px}}
 @media (max-height:460px){html body #hint.kh[data-art]::before{--icon-size:36px}html body #hint.kh{min-height:44px}}
 
-/* ---------- Значок «кто в игре» вместо слов ---------- */
-html body #net-badge[data-net]{font-size:0!important;display:inline-flex;align-items:center;gap:4px;padding:3px 12px 3px 4px!important;min-height:40px}
-/* Это не «Друзья»: без картинки с человечками (иначе два одинаковых кружка), просто зелёная точка «в сети» и число. */
-html body #net-badge[data-net]::before{content:"";width:14px;height:14px;margin:0 2px 0 8px;flex:none;border-radius:50%;background:#2fbf62;box-shadow:0 0 0 3px #2fbf6233}
-html body #net-badge[data-net=on]::after{content:attr(data-count) " ＋";font-size:16px;font-weight:800;color:var(--ui-primary,#2f6f4f)}
-/* Нет связи или ещё подключаемся — значок не показываем вовсе */
-/* Пользователь (12.12.2026): значок «кто в игре» не нужен — прячем всегда */
+/* Значок «кто в игре» (#net-badge) не нужен (просьба 12.12.2026) — прячем всегда. */
 html body #net-badge{display:none!important}
-html body #net-badge[data-net=copied]::after{content:"🔗✓";font-size:16px}
 /* картинки у заданий в окне «Задачи» */
 #goals-panel .quest-now.kh-q{display:flex;align-items:center;gap:10px}
 #goals-panel .quest-now.kh-q::before{--icon-size:44px;border-radius:10px;background-color:#fffaf0}

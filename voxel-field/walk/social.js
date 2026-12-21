@@ -332,7 +332,8 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
     const menu=document.getElementById('life-menu');
     const entry=button('',()=>{menu.open=false;company();});
     entry.id='menu-company';entry.setAttribute('aria-haspopup','dialog');
-    function companyLabel(on){entry.replaceChildren(WalkPanels.picture('chat'),on?'Гости':'Позвать в гости');}
+    // 21.12 (T8): не «в гости» — так на карте называется поход к другу. Здесь горожане приходят к тебе.
+    function companyLabel(on){entry.replaceChildren(WalkPanels.picture('chat'),on?'Гости у меня':'Позвать к себе');}
     companyLabel(false);
     menu.querySelector('.life-card').append(entry);
     const box=document.createElement('dialog');
@@ -377,7 +378,7 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
         box.scrollTop=0;
     }
     function portrait(model){
-        return 'models/'+(Object.hasOwn(residents,model)?model:'resident')+'-portrait.jpg?v=people5';
+        return 'models/'+(Object.hasOwn(residents,model)?model:'resident')+'-portrait.jpg?v=people6';
     }
     function exchange(line,reply){
         clearTimeout(timer);

@@ -19,7 +19,7 @@ const ResidentChoice=(()=>{
             const portrait=localStorage.getItem('riverside.look.portrait');
             if(portrait)return portrait;
             // Из аккаунта внешность может прийти без снимка из редактора.
-            if(id==='elina'&&look.costume==='rumi')return new URL('elina-rumi-portrait.jpg?v=people5',base).href;
+            if(id==='elina'&&look.costume==='rumi')return new URL('elina-rumi-portrait.jpg?v=people6',base).href;
         }catch{}
         return null;
     }
@@ -49,8 +49,8 @@ const ResidentChoice=(()=>{
     function cardPortrait(c){
         if(c.id===card){const own=lookPortrait(c.base);if(own)return own;}
         if(c.id==='girl')return new URL('girl-portrait.jpg?v=adelina1',base);
-        if(c.look)return new URL(c.id+'.jpg?v=people5',base);
-        return (typeof ResidentFace!=='undefined'&&ResidentFace.portrait(c.id))||new URL(c.id+'-portrait.jpg?v=people5',base);
+        if(c.look)return new URL(c.id+'.jpg?v=people6',base);
+        return (typeof ResidentFace!=='undefined'&&ResidentFace.portrait(c.id))||new URL(c.id+'-portrait.jpg?v=people6',base);
     }
     // Жителя выбирают один раз: потом игра сразу пускает в мир. Сменить можно в меню.
     function remembered(){try{return localStorage.getItem('riverside.hero.chosen')==='1'&&cast.some(([id])=>id===selected)&&!!nick;}catch{return false;}}
@@ -86,9 +86,9 @@ const ResidentChoice=(()=>{
             const image=document.createElement('img');image.src=cardPortrait(c);image.alt='';image.loading='lazy';
             const label=document.createElement('span');label.textContent=c.name;box.append(radio,image,label);options.append(box);
         }
-        const start=document.createElement('button');start.type='submit';start.textContent='Начать игру';
+        const start=document.createElement('button');start.type='submit';start.textContent='▶ Начать игру';start.className='choose-start';
         const nickBox=document.createElement('label');nickBox.className='nick-field';
-        nickBox.innerHTML='<span>Имя в игре</span>';
+        nickBox.innerHTML='<span class="kid-emoji" title="Имя в игре" style="font-size:24px">👤</span>';
         const nickInput=document.createElement('input');nickInput.name='nick';nickInput.required=true;nickInput.maxLength=16;
         nickInput.placeholder='Например, Солнышко';nickInput.autocomplete='nickname';nickInput.value=nick;nickInput.enterKeyHint='go';
         nickBox.append(nickInput);
@@ -122,7 +122,7 @@ const ResidentChoice=(()=>{
             details.className='choose-traits';
             const update=()=>{
                 const names=Array.from(traitBox.querySelectorAll('input:checked'),b=>b.nextElementSibling.textContent);
-                summary.textContent='Характер · '+(names.join(', ')||'Выбери черты');
+                summary.textContent='🙂 '+(names.join(', ')||'Выбери черты');summary.title='Характер';
             };
             traitBox.addEventListener('change',update);update();
             details.append(summary,traitBox);form.append(details);
@@ -130,7 +130,7 @@ const ResidentChoice=(()=>{
         form.append(options);
         {
             // Внешность настраивается в отдельном редакторе: лицо, тело, причёска и одежда.
-            const edit=document.createElement('button');edit.type='button';edit.textContent='Настроить внешность';
+            const edit=document.createElement('button');edit.type='button';edit.textContent='🪞 Внешность';edit.title='Настроить внешность';edit.setAttribute('aria-label','Настроить внешность');
             edit.onclick=()=>{
                 traitBox?.save();
                 pick(form.elements.resident.value);
@@ -143,6 +143,12 @@ const ResidentChoice=(()=>{
             form.append(edit);
         }
         form.append(start);dialog.append(form);document.body.append(dialog);dialog.showModal();
+        // 21.12 (T1): на телефоне лёжа «Начать игру» уходила за край — окно прокручивается, а кнопка всегда видна внизу.
+        if(!document.getElementById('choose-start-css')){const st=document.createElement('style');st.id='choose-start-css';st.textContent=
+            'html body dialog.resident-choice{max-height:calc(100dvh - 12px);overflow:auto;overscroll-behavior:contain}'+
+            'html body dialog.resident-choice .choose-start{position:sticky;bottom:0;z-index:2;box-shadow:0 -6px 14px #fbf6ea}'+
+            '@media (max-height:520px){html body dialog.resident-choice{padding:10px 14px!important}html body dialog.resident-choice h1{display:none}}';
+            document.head.append(st);}
         dialog.addEventListener('cancel',event=>event.preventDefault());
         return new Promise(resolve=>{form.onsubmit=event=>{
             event.preventDefault();

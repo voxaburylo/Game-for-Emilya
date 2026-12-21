@@ -121,7 +121,7 @@ function createTownLife(THREE,{scene,city,collision,player,playerHeight,mobile,s
                 return a.i!==i&&other?.visible&&Math.hypot(x-other.position.x,z-other.position.z)<.62;
             });
             const target={body,actor,height:actor.height,id:'town-'+i,name:r.name,model:look.base,
-                portrait:'models/look-'+r.look+'.jpg?v=people5',citizen:true,joy:()=>Math.min(100,55+slot.goodwill),
+                portrait:'models/look-'+r.look+'.jpg?v=people6',citizen:true,joy:()=>Math.min(100,55+slot.goodwill),
                 greeting:()=>TownStories.greeting(town[i],slot.sample,notes.read(i)),
                 reply:topic=>TownStories.reply(town[i],slot.sample,notes.read(i),topic,slot.sample.at.lesson?journal.read(town,now()).pick:null),
                 picture:i===1||i===6?()=>journal.read(town,now()):null,

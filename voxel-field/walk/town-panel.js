@@ -17,7 +17,7 @@ function townPanel({read,locate,notes}){
         return el;
     };
     function portrait(r){
-        const image=create('img');image.src='models/look-'+r.look+'.jpg?v=people5';image.alt='';
+        const image=create('img');image.src='models/look-'+r.look+'.jpg?v=people6';image.alt='';
         return image;
     }
     function status(s){

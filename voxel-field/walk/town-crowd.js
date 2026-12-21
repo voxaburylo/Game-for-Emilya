@@ -47,7 +47,7 @@ function createTownCrowd(THREE,{scene,player,collision,mobile,shadow,prepare,sur
             body.name='crowd-'+r.id;body.visible=false;scene.add(body);slot.unshade=shadow?.(body);
             slot.uniform=typeof careerUniform==='function'?careerUniform(THREE,actor):null;
             slot.target={body,actor,height:actor.height,id:'crowd-'+r.id,name:r.name,model:look.base,citizen:true,
-                portrait:'models/look-'+(r.look?.from??0)+'.jpg?v=people5',
+                portrait:'models/look-'+(r.look?.from??0)+'.jpg?v=people6',
                 joy:()=>Math.min(100,60+slot.goodwill),
                 greeting:()=>{const s=slot.sample;return (s?.label?s.label+'. ':'')+(r.lines?.[0]||'Привет!');},
                 reply:i=>r.lines?.[(i+1)%r.lines.length]||'Хорошего дня!',
