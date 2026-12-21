@@ -1916,6 +1916,24 @@ ${bedLight('terrainPoint.y')}
     //  Всё плавное: камера доезжает до цели, а не прыгает. Низ экрана, закрытый меню, не считается —
     //  дом виден над меню (сдвиг кадра, setViewOffset).
     let yawGoal=null,camPan=false,pitchGoal=null,focusGoal=null,spaceHeld=false;
+    // Зашёл в магазин, пекарню, кафе, больницу или полицию: камера плавно встаёт у двери
+    // и смотрит вглубь комнаты, на прилавок и работника (а не на улицу через стекло).
+    // Дверь заведения — на локальной +Z стороне (city-venues.js), камера = фокус − (sin yaw, cos yaw)·d.
+    let roomSeen=null,roomGoal=null;
+    function roomTurn(dt,touching){
+        const room=city.room||null;
+        if(room!==roomSeen){
+            roomSeen=room;
+            roomGoal=room&&!freeCam?(room.item.r||0)+Math.PI:null;
+            if(roomGoal!==null){pitch=Math.max(pitch,.5);}
+        }
+        if(roomGoal===null)return false;
+        if(touching){roomGoal=null;return false;}
+        const turn=Math.atan2(Math.sin(roomGoal-yaw),Math.cos(roomGoal-yaw));
+        if(Math.abs(turn)<.01){yaw+=turn;roomGoal=null;return false;}
+        yaw+=turn*(-Math.expm1(-dt*4));
+        return true;
+    }
     const camAngles=[['side',.62,'Сбоку'],['tilt',.95,'Под углом'],['top',1.38,'Сверху']];
     let camAngle=1;
     const camIcon={
@@ -2896,7 +2914,8 @@ ${bedLight('terrainPoint.y')}
                 yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*(-Math.expm1(-dt*2.2));
             }
             followCamera.pause();
-        }else yaw=followCamera.update(yaw,p.x-oldX,p.z-oldZ,dt,touching);
+        }else if(roomTurn(dt,touching))followCamera.pause();
+        else yaw=followCamera.update(yaw,p.x-oldX,p.z-oldZ,dt,touching);
         if(!driving&&!ride.riding&&dt>0)stepSoil(p.x,p.z,(p.x-oldX)/dt,(p.z-oldZ)/dt,dt);
         const floorY=floor(p.x,p.z),depthHere=riverLevel-floorY;
         const swimming=clamp((depthHere-.68)/.57,0,1);

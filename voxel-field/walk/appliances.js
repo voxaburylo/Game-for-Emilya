@@ -195,18 +195,22 @@ body:has(#build-bar:not([hidden])) #appl-act,body.city-dev #appl-act{display:non
     // ---------- the fire station: extinguisher and safety lesson ----------
     const inside=globalThis.cityInside=globalThis.cityInside||{};
     inside.fire=(box,leave)=>{
-        box.innerHTML=`<h2>🚒 Пожарная часть</h2><p>Блестящие красные машины, шлемы и рукава на стене. Пожарный машет тебе рукой.${st.ext?' У тебя есть огнетушитель: '+st.ext+' шт.':''}</p><div class="svc-acts" style="display:grid;gap:8px"></div>`;
-        const acts=box.querySelector('.svc-acts');
-        const btn=(label,fn,go,dis)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=!!dis;if(!go){b.style.background='var(--ui-paper-2,#f3efe2)';b.style.color='var(--ui-ink,#22362b)';}b.onclick=fn;acts.append(b);};
-        btn('🧯 Купить огнетушитель · ₵ '+extinguisherPrice,()=>{
-            if(!earth.pay(extinguisherPrice)){message('Не хватает монет на огнетушитель.');return;}
-            st.ext++;save();leave();
-            services.show('🧯 Огнетушитель','Теперь у тебя есть огнетушитель. Если что-то загорится, нажми красную кнопку «Пожар» и выбери огнетушитель.',[['Понятно!',()=>services.close(),true]]);
-        },true,coins()<extinguisherPrice);
-        btn('🧯 Пожарный инспектор · ₵ '+inspectPay,()=>{leave();if(!inspect)startInspect();});
-        btn('📖 Урок безопасности',()=>{leave();services.show('📖 Пожарный рассказывает',fireTips[st.tip++%fireTips.length],[['Запомню!',()=>services.close(),true]]);save();});
-        if(st.soot.length)btn('🧽 Помочь отмыть копоть дома',()=>{st.soot=[];save();drawSoot();leave();message('Пожарные дали губку и средство. Копоть отмыта — дома снова чисто!');});
-        btn('🚪 Выйти на улицу',leave);
+        // Картинками (дети не читают): огнетушитель, работа инспектора, урок безопасности, копоть, выйти.
+        const tiles=[
+            {img:'../ui/toys/extinguisher.webp',label:'Огнетушитель',price:extinguisherPrice,coins:coins(),count:st.ext||0,go:true,onClick:()=>{
+                if(!earth.pay(extinguisherPrice)){message('Не хватает монет на огнетушитель.');return;}
+                st.ext++;save();leave();
+                services.show('🧯 Огнетушитель','Теперь у тебя есть огнетушитель. Если что-то загорится, нажми красную кнопку «Пожар» и выбери огнетушитель.',[['Понятно!',()=>services.close(),true]]);
+            }},
+            {img:'../ui/toys/smoke_alarm.webp',label:'Инспектор',earn:inspectPay,onClick:()=>{leave();if(!inspect)startInspect();}},
+            {img:'../ui/toys/book.webp',label:'Урок',onClick:()=>{leave();services.show('📖 Пожарный рассказывает',fireTips[st.tip++%fireTips.length],[['Запомню!',()=>services.close(),true]]);save();}}
+        ];
+        if(st.soot.length)tiles.push({img:'../ui/toys/soap.webp',label:'Копоть',onClick:()=>{st.soot=[];save();drawSoot();leave();message('Пожарные дали губку и средство. Копоть отмыта — дома снова чисто!');}});
+        if(typeof cityInsideTiles==='function')return cityInsideTiles(box,{img:'../ui/toys/firetruck.webp',title:'Пожарная часть',leave,tiles});
+        box.innerHTML='<h2>🚒 Пожарная часть</h2><div class="svc-acts" style="display:grid;gap:8px"></div>';
+        for(const t of [...tiles,{label:'🚪 Выйти на улицу',onClick:leave}]){
+            const b=document.createElement('button');b.type='button';b.textContent=t.label;b.onclick=t.onClick;box.querySelector('.svc-acts').append(b);
+        }
         return true;
     };
 
