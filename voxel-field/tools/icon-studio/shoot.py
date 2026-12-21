@@ -90,6 +90,9 @@ async (group)=>{
       const found={};sc.traverse(o=>{const k=o.userData?.vehicle;if(k&&!found[k])found[k]=o;});
       if(!found.tipper&&typeof createTipper==='function')found.tipper=createTipper(T);
       for(const [id,o] of Object.entries(found))L.push({id,name:id,old:null,make:async()=>o});
+      // T5: лопата-отвал для трактора (blade.js) — для окна «Сельхозтехники» и «Транспорта».
+      const blade=sc.getObjectByName('tractor-blade');
+      if(blade)L.push({id:'blade',name:'blade',old:'ui/toys/blade.webp',make:async()=>{const b=blade.clone(true);b.visible=true;b.position.set(0,0,0);b.rotation.set(0,0,0);return b;}});
   }
   if(group==='flowers'){
       // Клумба в одну клетку (четыре растения) рядом с жителем: игра сама сажает цветы (cottage-garden.js), студия

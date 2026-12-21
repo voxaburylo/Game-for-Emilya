@@ -76,3 +76,12 @@
   #cup li{padding:6px 12px}
 }
 @media(max-width:370px){#cup{padding:12px;font-size:13px}#race-hud{font-size:16px}}
+/* T5 (21.12): во время заезда плашки наград и заданий (#hud-activity) уходят ниже табло гонки,
+   а не ложатся под таймер и крестик «выйти из гонки». */
+body:has(#race-hud:not([hidden])) #hud-activity{top:calc(env(safe-area-inset-top,0px) + 140px)!important}
+#cup nav button{display:flex;flex-direction:column;align-items:center;gap:2px}
+#cup svg.cup-pic{height:34px;width:44px;margin:0}
+#cup nav button small{margin:0;font-size:11px}
+#cup .cup-start{display:flex;align-items:center;justify-content:center;gap:8px}
+#cup svg.cup-flag{height:30px;width:38px;margin:0}
+#cup .cup-start small{display:inline;margin:0;font-size:15px}

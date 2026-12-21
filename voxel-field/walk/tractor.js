@@ -745,8 +745,12 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
         const t=new THREE.CanvasTexture(c);t.colorSpace=THREE.SRGBColorSpace;return t;
     }
     const sign=new THREE.Group();root.add(sign);
-    const board=new THREE.Mesh(new THREE.PlaneGeometry(1.6,.8),new THREE.MeshLambertMaterial({map:signTexture(['Сельхозтехника','Трактор · ₵ '+R.tractorPrice,'Прицеп · ₵ '+R.trailerPrice]),side:THREE.DoubleSide}));
+    // T5: лицо таблички только спереди. Раньше плоскость была двусторонней, и из кабины трактора
+    // надпись читалась задом наперёд. Сзади — изнанка из досок, как у настоящей таблички.
+    const board=new THREE.Mesh(new THREE.PlaneGeometry(1.6,.8),new THREE.MeshLambertMaterial({map:signTexture(['Сельхозтехника','Трактор · ₵ '+R.tractorPrice,'JCB · ₵ '+R.jcbPrice,'Прицеп · ₵ '+R.trailerPrice])}));
     board.position.y=1.55;sign.add(board);
+    const boardBack=new THREE.Mesh(new THREE.PlaneGeometry(1.6,.8),new THREE.MeshLambertMaterial({color:0x6b5238}));
+    boardBack.rotation.y=Math.PI;boardBack.position.set(0,1.55,-.004);sign.add(boardBack);
     const postMat=new THREE.MeshLambertMaterial({color:0x5a4632});
     for(const x of [-.7,.7]){const post=new THREE.Mesh(new THREE.BoxGeometry(.08,1.95,.08),postMat);post.position.set(x,.97,0);post.castShadow=true;sign.add(post);}
     {const s=side(D.yaw,-3.4),f=fwd(D.yaw,2.2);sign.position.set(D.x+s.x+f.x,ground(D.x+s.x+f.x,D.z+s.z+f.z),D.z+s.z+f.z);sign.rotation.y=D.yaw;}
@@ -1505,6 +1509,8 @@ function createTractor(THREE,scene,{ground,collision,boarding,resetInput=()=>{},
 .tractor-pin.soft{background:#fbfaf3;color:#24302a;border-color:#2f7a52}
 body:not(.driving) .tractor-pin{transition:none}
 .tractor-pin svg{width:34px;height:34px}
+.tractor-pin .tp-price{position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:5px;white-space:nowrap;
+  background:#fffaf0;color:#24302a;border-radius:11px;padding:2px 9px;font:800 15px var(--ui-font,system-ui);box-shadow:0 2px 7px #0004}
 /* За рулём кнопки не следуют за перспективой камеры. */
 .tractor-pin.loader-exit{left:auto;right:max(10px,env(safe-area-inset-right));top:calc(max(10px,env(safe-area-inset-top)) + 60px);
  margin:0;width:46px;height:46px}
@@ -1512,7 +1518,7 @@ body:not(.driving) .tractor-pin{transition:none}
 .tractor-pin.trailer-link{right:calc(max(10px,env(safe-area-inset-right)) + 56px)}
 .tractor-pin.trailer-link.attach{display:flex;justify-content:center;align-items:center;gap:6px;width:auto;border-radius:23px;padding:0 13px;font:800 14px var(--ui-font,system-ui)}
 .tractor-pin.attach svg{width:23px}
-body.keys-drive .tractor-pin.attach span::after{content:' (T)'}
+body.pc-drive .tractor-pin.attach span::after{content:' (T)'}
 /* На узком экране оставляем место слева для «Выгрузить». */
 @media(max-width:400px){
  body:has(#dig-tools:not([hidden])) .tractor-pin.trailer-link.attach{width:46px;padding:0}
@@ -1538,6 +1544,13 @@ body.driving #land-act{display:none}
 #tractor-speed.ready span{color:#b9ffd0}
 #tractor-speed button{pointer-events:auto;touch-action:manipulation;min-height:42px;flex:none;border:1px solid #fff6;background:#416353;color:#fff;border-radius:9px;padding:0 11px;font:700 13px var(--ui-font,system-ui)}
 #tractor-speed button[aria-pressed=true]{background:#ffda87;color:#382d15;border-color:#fff1b6}
+#tractor-range{position:fixed;z-index:6;left:max(12px,env(safe-area-inset-left));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 78px + var(--drive-size));
+ width:44px;height:44px;border-radius:50%;padding:0;display:grid;place-items:center;touch-action:manipulation;cursor:pointer;
+ background:#12382dde;color:#cfe9d6;border:1px solid #ffffff94;box-shadow:0 3px 8px #10261a40}
+#tractor-range svg{width:32px;height:32px}
+#tractor-range[aria-pressed=true]{background:#ffda87;color:#382d15;border-color:#fff1b6}
+#tractor-range[hidden],body:not(.driving) #tractor-range,body.garage-open #tractor-range,
+body:has(#life-menu[open],dialog[open],#hero-panel:not([hidden]),#goals-panel:not([hidden])) #tractor-range{display:none}
 /* Две независимые зоны под большие пальцы. Между ними остаётся место
    для обзора. Размеры учитывают безопасную область и высоту нижней панели. */
 body.driving #pad{display:none}
@@ -1582,7 +1595,13 @@ body:has(#dig-pad:not([hidden])) #vehicle-center{right:calc(var(--hud-right,10px
 :is(#tractor-drive,#car-drive) .pedal svg{width:26px;height:22px;pointer-events:none}
 :is(#tractor-drive,#car-drive) .gas{height:calc(2*var(--k) + 8px);background:#145339ec;border-color:#b6ecc5}
 :is(#tractor-drive,#car-drive) .gas svg{height:calc(var(--k)*.93);width:calc(var(--k)*.58);color:#b2e9be}
-:is(#tractor-drive,#car-drive) .reverse{right:calc(var(--right) + var(--pedal) + 9px);height:calc(2*var(--k) + 8px);background:#483b25ee;border-color:#ffda84}
+/* T5: у трактора и машины одни и те же педали на одних местах: справа газ, слева от него
+   сверху «назад» (стрелка вниз), снизу тормоз. Без слов, на компьютере — подписи клавиш. */
+:is(#tractor-drive,#car-drive) .reverse{right:calc(var(--right) + var(--pedal) + 9px);bottom:calc(var(--b) + var(--k) + 10px);height:calc(var(--k) - 2px);background:#483b25ee;border-color:#ffda84}
+:is(#tractor-drive,#car-drive) .brake{right:calc(var(--right) + var(--pedal) + 9px);background:#782e24f2;border-color:#ffc9b0;height:calc(var(--k) + 2px)}
+:is(#tractor-drive,#car-drive) .brake.on{background:#ffc1a8;color:#43180d}
+:is(#tractor-drive,#car-drive) kbd{font:600 12px system-ui;opacity:.82}
+@media(pointer:coarse),(max-width:600px){:is(#tractor-drive,#car-drive) kbd{display:none}}
 :is(#tractor-drive,#car-drive) .reverse svg{color:#ffda84}
 :is(#tractor-drive,#car-drive) .pedal.on{box-shadow:inset 0 3px 6px #0003;border-color:white;transform:translateY(2px)}
 :is(#tractor-drive,#car-drive) .gas.on{background:#89df9b;color:#123623}
@@ -1615,7 +1634,10 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
 #tractor-dialog .td-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:12px;background:#fff;border:1px solid #dfe3d6;font:600 14px var(--ui-font,system-ui);color:#24302a;text-align:left;width:100%}
 #tractor-dialog .td-row b{font-size:26px}#tractor-dialog .td-row span{flex:1}#tractor-dialog .td-row span small{display:block;font-weight:500}
 #tractor-dialog .td-row i{font-style:normal;font-weight:800;color:#8a6d1f;white-space:nowrap}
-#tractor-dialog button.td-row:disabled{opacity:.5}`;
+#tractor-dialog button.td-row:disabled{opacity:.5}
+#tractor-dialog button.td-row.td-short i{color:#a33}
+#tractor-dialog button.td-row:has(.td-owned):disabled{opacity:1;background:#eef7ef;border-color:#9fd0ae}
+#tractor-dialog .td-row img{width:64px;height:64px;object-fit:contain;flex:none}`;
     document.head.append(css);
     const pins=[];   // круглые значки над машиной (вместо кнопок сверху экрана)
     const speedo=document.createElement('div');speedo.id='tractor-speed';speedo.hidden=true;document.body.append(speedo);
@@ -1657,7 +1679,10 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         if(readout.textContent!==status)readout.textContent=status;
     }
     const readout=document.createElement('span'),range=document.createElement('button');
-    range.id='tractor-range';range.type='button';range.textContent='Пониженная';range.setAttribute('aria-pressed','false');
+    // T5: пониженная передача — одна и та же круглая кнопка с черепахой (медленно, но сильно)
+    // у трактора и у JCB, на одном месте: слева над рулём. Без слова «Пониженная».
+    range.id='tractor-range';range.type='button';range.setAttribute('aria-pressed','false');range.setAttribute('aria-label','Пониженная (L)');
+    range.innerHTML='<svg viewBox="0 0 40 40" aria-hidden="true"><ellipse cx="19" cy="22" rx="12" ry="8.5" fill="currentColor"/><path d="M11 22h16M15 15.5l2.5 6.5M23 15.5l-2.5 6.5" stroke="#12382d" stroke-width="1.6" fill="none" opacity=".55"/><circle cx="33.5" cy="20.5" r="4" fill="currentColor"/><path d="M10 29l-2 4M16 30.5l-.5 3.5M23 30.5l.5 3.5M28 29l2 4" stroke="currentColor" stroke-width="3.2" stroke-linecap="round"/><path d="M7 22l-4 2" stroke="currentColor" stroke-width="2.6" stroke-linecap="round"/></svg>';
     range.setAttribute('aria-keyshortcuts','L');
     range.title='Точный ход, торможение двигателем и помощь при сцепке (L)';
     speedo.append(readout,range);
@@ -1687,15 +1712,19 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             <path d="M23.6 3.4Q28 2.6 32.4 3.4" fill="none" stroke="#ffa929" stroke-width="6" stroke-linecap="round"/>
           </svg>
         </div>
-        <button type="button" class="pedal reverse" data-k="reverse" aria-label="Назад — торможение, затем задний ход">
+        <button type="button" class="pedal reverse" data-k="reverse" aria-label="Назад (S или ↓)" title="Назад (S или ↓)">
           <svg viewBox="0 0 26 22" fill="none" stroke="currentColor" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M13 2v17m-8-8 8 8 8-8"/></svg>
-          Назад
+          <kbd>S ↓</kbd>
         </button>
-        <button type="button" class="pedal gas" data-k="gas" aria-label="Газ">
+        <button type="button" class="pedal brake" data-k="brake" aria-label="Тормоз (пробел)" title="Тормоз (пробел)">
+          <svg viewBox="0 0 26 22" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="13" cy="11" r="8"/><path d="M13 6v6m0 2v2M4 3Q-2 11 4 19M22 3Q28 11 22 19"/></svg>
+          <kbd>␣</kbd>
+        </button>
+        <button type="button" class="pedal gas" data-k="gas" aria-label="Газ (W или ↑)" title="Газ (W или ↑)">
           <svg viewBox="0 0 38 62" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="2" width="32" height="58" rx="9"/><path d="M11 18l8-8 8 8M11 30h16M11 38h16M11 46h16"/>
           </svg>
-          Газ
+          <kbd>W ↑</kbd>
         </button>`;
     const rim=drivePad.querySelector('.rim');
     document.body.append(drivePad);
@@ -1736,19 +1765,19 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             canDump:T.tipper?haul.volume>0:towing()&&soilTrailer.volume>0})});
     function showControls(){
         releasePedals();rim.style.transform='';
-        drivePad.hidden=!driving||!touchUI||rear.active;keyHelp.hidden=!driving||touchUI||rear.active;
-        // Табличка клавиш — только первые 8 секунд за рулём, потом не загораживает игру.
-        clearTimeout(keyHelpTimer);if(!keyHelp.hidden)keyHelpTimer=setTimeout(()=>{keyHelp.hidden=true;},8000);
+        // T5: руль и педали видны и на компьютере (как у машины), с подписями клавиш на педалях.
+        // Табличка клавиш, которая висела 8 секунд и пропадала, больше не нужна.
+        drivePad.hidden=!driving||rear.active;keyHelp.hidden=true;clearTimeout(keyHelpTimer);
         blade?.ui.show(driving&&!rear.active&&!T.tipper,cur);
 
-        const panel=T.loader?digUI.tools:speedo;
-        if(range.parentElement!==panel)panel.append(range);
+        if(range.parentElement!==document.body)document.body.append(range);
         range.hidden=rear.active;
         digUI.clear();digUI.sync();
         keyHelp.querySelectorAll('.blade-key').forEach(n=>n.hidden=T.tipper||!blade?.usable||n.classList.contains('loader-key')&&!T.loader);
         const tool=T.loader?'ковш':'лопату';
         keyHelp.querySelector('.bk-down').textContent='опускать '+tool;keyHelp.querySelector('.bk-up').textContent='поднимать '+tool;
-        document.body.classList.toggle('keys-drive',driving&&!touchUI);
+        document.body.classList.toggle('keys-drive',false);
+        document.body.classList.toggle('pc-drive',driving&&!touchUI);
     }
     const menu=document.getElementById?.('life-menu');
     menu?.addEventListener('toggle',()=>{if(menu.open&&driving)suspendDriving();});
@@ -1834,34 +1863,56 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         dlg.showModal();cancel.focus();
         return true;
     };
+    // Что продаёт «Сельхозтехника». Одно описание для окна магазина и для значка покупки над самой машиной.
+    function offers(){
+        const L=[
+            {kind:'tractor',picture:'tractor',name:'Трактор',note:'катайся по округе или вези прицеп',price:R.tractorPrice,owned:st.tractor.owned,
+                buy:()=>{st.tractor.owned=true;message('Трактор твой! Нажми «Сесть в трактор».');}},
+            {kind:'jcb',picture:'jcb',name:'Погрузчик JCB с ковшом',note:'передний ковш, задняя стрела и вызов самосвала для карьера',price:R.jcbPrice,owned:st.jcb.owned,
+                buy:()=>{st.jcb.owned=true;message('Погрузчик твой! Подойди к нему и нажми «Сесть в погрузчик».');}},
+            {kind:'trailer',picture:'trailer',name:'Прицеп',note:'возить мусор на свалку (до '+R.capacity+' штук), ₵ '+(typeof litterDumpPay==='number'?litterDumpPay:6)+' за штуку',price:R.trailerPrice,owned:st.trailer.owned,
+                buy:()=>{st.trailer.owned=true;message(st.tractor.owned?'Прицеп твой! Сядь в трактор и подъедь задом к прицепу.':'Прицеп твой! Без трактора его не сдвинуть.');}}
+        ];
+        if(blade)L.push({kind:'blade',picture:'blade',name:'Лопата для трактора',note:'отвал спереди: сгребать и ровнять землю',price:blade.rules.price,owned:blade.owned,
+            buy:()=>{blade.buy();blade.park(bodies.tractor,machines.tractor.len/2+.55);message(st.tractor.owned?'Лопата на тракторе! За рулём ▼ — опустить, ▲ — поднять.':'Лопата твоя! Она встанет на трактор, когда купишь его.');}});
+        return L;
+    }
+    // T5: снимок той самой машины из игры (фотостудия A1, walk/icons/machines), а не игрушка.
+    const offerImage=o=>'icons/machines/'+o.picture+'.webp';
+    // Окно ✕/✓ с фото и ценой (ui/play.js confirmItem). then — что сделать после покупки.
+    function offerBuy(o,then){
+        const short=Math.max(0,o.price-coins());
+        const purchase=()=>{
+            if(o.owned)return;
+            if(!pay(o.price)){message('Не хватает ₵ '+Math.max(0,o.price-coins())+'.');return;}
+            o.buy();save();react?.('smile');render(true);then?.();
+        };
+        if(!globalThis.confirmItem){if(!short)purchase();else message('Не хватает ₵ '+short+'.');return;}
+        globalThis.confirmItem({label:o.name,image:offerImage(o),detail:short?'Не хватает ₵ '+short:o.note,action:short?'− ₵ '+short:'Купить · ₵ '+o.price,run:purchase});
+        const ok=document.querySelector('#item-view .accept');
+        if(ok&&short){ok.disabled=true;ok.classList.add('short');}
+    }
     function openShop(){
         dlg.innerHTML='<header><h2>Сельхозтехника</h2><button type="button" aria-label="Закрыть">×</button></header><div class="td-body"></div>';
         dlg.querySelector('header button').onclick=()=>dlg.close();
         const body=dlg.querySelector('.td-body');
-        body.append(el('p',null,'Выбери технику. Перед покупкой проверь цену.'));
-        const row=(picture,name,note,price,owned,buy)=>{
-            const b=el('button','td-row');b.type='button';
-            const image='../ui/toys/'+picture+'.webp';
-            const icon=document.createElement('img');icon.alt='';icon.src=image;
-            const t=el('span',null,name);t.append(el('small',null,note));b.append(icon,t);
-            b.append(el('i',null,owned?'уже твой':'₵ '+price));
-            b.disabled=owned||coins()<price;
-            const purchase=()=>{
-                if(owned||!dlg.open||!b.isConnected)return;
-                if(!pay(price)){message('Не хватает ₵ '+Math.max(0,price-coins())+'.');return;}
-                buy();save();react?.('smile');openShop();render(true);
-            };
-            b.onclick=()=>globalThis.confirmItem({label:name,image,detail:note,action:'Купить за ₵ '+price,run:purchase});
+        const list=offers();
+        for(const o of list){
+            const b=el('button','td-row');b.type='button';b.dataset.kind=o.kind;
+            const icon=document.createElement('img');icon.alt='';icon.src=offerImage(o);
+            const t=el('span',null,o.name);t.append(el('small',null,o.note));b.append(icon,t);
+            // Уже купленное — зелёная галочка вместо слов «уже твой».
+            const tag=el('i',o.owned?'td-owned':null,o.owned?'':'₵ '+o.price);
+            if(o.owned){tag.setAttribute('aria-label','уже твой');tag.innerHTML='<svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true"><circle cx="12" cy="12" r="11" fill="#2f7a52"/><path d="M6.5 12.5l3.6 3.6 7.4-8" fill="none" stroke="#fff" stroke-width="2.8" stroke-linecap="round" stroke-linejoin="round"/></svg>';}
+            b.append(tag);
+            b.disabled=o.owned;
+            if(!o.owned&&coins()<o.price)b.classList.add('td-short');
+            b.onclick=()=>{if(dlg.open&&b.isConnected)offerBuy(o,()=>{if(dlg.open)openShop();});};
             body.append(b);
-        };
-        row('tractor','Трактор','катайся по округе или вези прицеп',R.tractorPrice,st.tractor.owned,()=>{st.tractor.owned=true;message('Трактор твой! Нажми «Сесть в трактор».');});
-        row('loader','Погрузчик JCB с ковшом','передний ковш, задняя стрела и вызов самосвала для карьера',R.jcbPrice,st.jcb.owned,()=>{st.jcb.owned=true;message('Погрузчик твой! Подойди к нему и нажми «Сесть в погрузчик».');});
-        row('trailer','Прицеп','возить мусор на свалку (до '+R.capacity+' штук), ₵ '+(typeof litterDumpPay==='number'?litterDumpPay:6)+' за штуку',R.trailerPrice,st.trailer.owned,()=>{st.trailer.owned=true;message(st.tractor.owned?'Прицеп твой! Сядь в трактор и подъедь задом к прицепу.':'Прицеп твой! Без трактора его не сдвинуть.');});
-        if(blade)row('blade','Лопата для трактора','отвал спереди: сгребать и ровнять землю',blade.rules.price,blade.owned,()=>{blade.buy();blade.park(bodies.tractor,machines.tractor.len/2+.55);message(st.tractor.owned?'Лопата на тракторе! За рулём ▼ — опустить, ▲ — поднять.':'Лопата твоя! Она встанет на трактор, когда купишь его.');});
-        if(coins()<Math.min(st.tractor.owned?Infinity:R.tractorPrice,st.jcb.owned?Infinity:R.jcbPrice,st.trailer.owned?Infinity:R.trailerPrice,blade&&!blade.owned?blade.rules.price:Infinity))
-            body.append(el('small',null,'Не хватает монет. Заработать можно на доске объявлений в городе, черникой в лесу или уборкой мусора.'));
+        }
         if(!dlg.open)dlg.showModal();
     }
+    globalThis.farmShop={offers,open:openShop,buy:k=>{const o=offers().find(x=>x.kind===k);if(o)offerBuy(o);}};
     let actions=[],lastKey='';
     const pinIcons={
         wheel:'<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><circle cx="20" cy="20" r="15"/><circle cx="20" cy="20" r="3.5" fill="currentColor"/><path d="M5.5 17h11M23.5 17h11M20 23.5v11"/></svg>',
@@ -1872,7 +1923,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         shop:'<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h6l4 19h19l4-14H11"/><circle cx="15" cy="32" r="2.6" fill="currentColor"/><circle cx="29" cy="32" r="2.6" fill="currentColor"/></svg>'
     };
     function setActions(list){
-        const key=list.map(a=>a.icon+a.label+(a.fixed?'@':'')).join('|');
+        const key=list.map(a=>a.icon+a.label+(a.fixed?'@':'')+(a.price??'')).join('|');
         actions=list;
         if(key===lastKey)return;lastKey=key;
         while(pins.length>list.length)pins.pop().remove();
@@ -1883,6 +1934,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         }
         list.forEach((a,i)=>{const b=pins[i];b.innerHTML=pinIcons[a.icon]||'';b.title=a.label;b.setAttribute('aria-label',a.label);
             b.className='tractor-pin'+(a.main?' main':'')+(a.soft?' soft':'')+(a.fixed?' loader-exit':'')+(a.fixed&&a.icon!=='door'?' trailer-link':'');
+            if(a.price!=null)b.append(el('span','tp-price','₵ '+a.price));
             if(a.icon==='hitch'||a.icon==='unhitch'){
                 b.className+=' attach';
                 b.append(el('span','',a.icon==='hitch'?'Прицепить':'Отцепить'));
@@ -2120,7 +2172,21 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             const k=nearest();
             if(k)list.push({icon:'wheel',label:('Сесть в '+machines[k].name)+(touchUI?'':' (E)'),main:true,at:atCab(k,0,1.15),run:()=>enter(k)});
             if(st.trailer.owned&&!soilTrailer.volume&&(litter?.bag||0)>0&&near(p,st.trailer,3.5))list.push({icon:'bag',soft:true,label:'Высыпать мешок в прицеп',at:atTrailer,run:pourBag});
-            if(atDealer&&(!st.tractor.owned||!st.jcb.owned||!st.trailer.owned||blade&&!blade.owned))list.push({icon:'shop',soft:true,label:'Сельхозтехника',at:atSign,run:openShop});
+            // T5: тележка с ценой висит над той машиной, что ближе к жителю и ещё продаётся
+            // (как у машин на стоянке), а не только над табличкой. Тап — фото, цена и ✓.
+            let sale=null,sd=Infinity;
+            for(const k of ['tractor','jcb','trailer']){
+                if(st[k].owned)continue;
+                const d=Math.hypot(p.x-st[k].x,p.z-st[k].z);
+                if(d<(machines[k]?.len||4)/2+4&&d<sd){sd=d;sale=k;}
+            }
+            if(sale){
+                const o=offers().find(x=>x.kind===sale);
+                list.push({icon:'shop',soft:true,label:o.name+' · ₵ '+o.price,price:o.price,at:sale==='trailer'?atTrailer:atCab(sale,0,1.15),run:()=>offerBuy(o)});
+            }else if(atDealer&&offers().some(o=>!o.owned)){
+                const cheap=Math.min(...offers().filter(o=>!o.owned).map(o=>o.price));
+                list.push({icon:'shop',soft:true,label:'Сельхозтехника',price:cheap,at:atSign,run:openShop});
+            }
         }
         setActions(list);
     }
@@ -2333,7 +2399,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
             waitingForAnimal=false;
             if(locked)car.v=car.steer=car.accel=car.yawRate=car.shiftWait=0;
             const reverse=pedals.reverse||input.forward<0;
-            const brake=pedals.hand||input.brakeOnly||(pedals.gas||input.forward>0)&&reverse
+            const brake=pedals.hand||pedals.brake||input.brakeOnly||(pedals.gas||input.forward>0)&&reverse
                 ||lowGear&&reverse&&car.v<=0&&assistReverse();
             car.braking=brake||car.shiftWait>0;
             if(locked)car.throttle=0;

@@ -1243,6 +1243,11 @@
    "name": "tipper",
    "file": "icons/machines/tipper.webp",
    "lum": 0.509
+  },
+  "blade": {
+   "name": "blade",
+   "file": "icons/machines/blade.webp",
+   "lum": 0.471
   }
  },
  "rooms": {

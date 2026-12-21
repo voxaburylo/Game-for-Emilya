@@ -140,6 +140,17 @@ function raceMenu(start,stop,fmt){
     document.body.append(box,flag);
     const modes={npc:'Суперники',solo:'Соло',online:'Мережа'};
     const kinds={ring:'Кільце',dirt:'Офроуд',drift:'Дрифт'};
+    // T5 (21.12): у каждой кнопки меню своя картинка, слово — мелко под ней (дети не читают).
+    const car=(x,y,c)=>'<g transform="translate('+x+' '+y+')"><rect x="-7" y="-3.5" width="14" height="6" rx="2.2" fill="'+c+'"/><path d="M-4.2-3.5l2-3h4.4l2 3z" fill="'+c+'"/><circle cx="-4" cy="2.8" r="1.9" fill="#222"/><circle cx="4" cy="2.8" r="1.9" fill="#222"/></g>';
+    const pics={
+        ring:'<ellipse cx="20" cy="16" rx="16" ry="10" fill="none" stroke="#555" stroke-width="5"/><ellipse cx="20" cy="16" rx="16" ry="10" fill="none" stroke="#fff" stroke-width="1" stroke-dasharray="3 3"/>',
+        dirt:'<path d="M2 26q6-10 11-2t11-6 14 4v6H2z" fill="#8a6038"/><circle cx="10" cy="27" r="2" fill="#5b3c22"/><circle cx="27" cy="25" r="2.4" fill="#5b3c22"/>'+car(21,14,'#c94a2a'),
+        drift:'<path d="M6 25c5-1 4-9 10-9" fill="none" stroke="#999" stroke-width="3" stroke-linecap="round" opacity=".7"/><circle cx="7" cy="22" r="4" fill="#ccc" opacity=".8"/><circle cx="4" cy="17" r="3" fill="#ddd" opacity=".8"/>'+car(24,15,'#2a62c9'),
+        npc:car(10,10,'#c94a2a')+car(30,10,'#2a62c9')+car(20,24,'#2f9a52'),
+        solo:car(20,17,'#2f9a52'),
+        online:'<circle cx="20" cy="16" r="12" fill="none" stroke="currentColor" stroke-width="2.4"/><path d="M8 16h24M20 4c-6 6-6 18 0 24M20 4c6 6 6 18 0 24" fill="none" stroke="currentColor" stroke-width="2"/>'
+    };
+    const pic=k=>'<svg class="cup-pic" viewBox="0 0 40 32" aria-hidden="true">'+pics[k]+'</svg>';
     let track='ring',mode='npc',page='',last='';
     const btn=(action,title,selected=false)=>'<button type="button" data-cup="'+action+'" aria-pressed="'+selected+'">'+title+'</button>';
     function draw(title,html){
@@ -159,7 +170,7 @@ function raceMenu(start,stop,fmt){
     function choose(id=track){
         flag.hidden=true;page='choose';track=id;
         const t=raceTracks[id],kind=t.icon==='mud'?'dirt':t.icon;
-        const tabs=(all,active)=>'<nav>'+Object.keys(all).map(k=>btn(all===kinds?"type-"+k:k,all[k],active===k)).join('')+'</nav>';
+        const tabs=(all,active)=>'<nav>'+Object.keys(all).map(k=>btn(all===kinds?"type-"+k:k,pic(k)+'<small>'+all[k]+'</small>',active===k)).join('')+'</nav>';
         const roads=Object.keys(raceEvents).filter(k=>raceTracks[k].icon===t.icon).map(k=>{
             const q=raceTracks[k];
             return btn(k,preview(q)+'<span><b>'+raceEvents[k][0]+'</b><small>'+raceEvents[k][1]+'</small><small>'+(q.time?'60 с':Math.round(q.length)+' м × '+q.laps)+'</small></span>',k===id);
@@ -170,7 +181,9 @@ function raceMenu(start,stop,fmt){
             mode==='solo'?(t.time?'500 / 1500 / 3000 очок · '+(bal?.drift||[20,40,70]).join(' / ')+' ₵':'Рекорд кола +'+(bal?.record??30)+' ₵'):
             (mode==='npc'?'3 суперники':'2–4 гравці')+' · '+(bal?.prize||[90,60,40,25]).join(' / ')+' ₵';
         draw('Автодром',tabs(kinds,kind)+'<section>'+roads+'</section>'+tabs(modes,mode)+'<p>'+tip+'</p>'+
-            '<button class="cup-start" data-cup="start" '+(offline?'disabled':'')+'>'+(mode==='online'?'До старту':'Старт')+'</button>');
+            '<button class="cup-start" data-cup="start" aria-label="'+(mode==='online'?'До старту':'Старт')+'" '+(offline?'disabled':'')+'>'+
+            '<svg class="cup-flag" viewBox="0 0 40 32" aria-hidden="true"><path d="M9 3v27" stroke="#fff" stroke-width="2.6" stroke-linecap="round"/><path d="M10 4h22l-5 6 5 6H10z" fill="#fff"/><path d="M10 4h5.5v4H10zm11 0h5.5v4H21zM15.5 8H21v4h-5.5zm11 0h3.6l-1.6 2 1.6 2h-3.6zM10 12h5.5v4H10zm11 0h5.5v4H21z" fill="#1d1d1d"/></svg>'+
+            '<small>'+(mode==='online'?'До старту':'Старт')+'</small></button>');
     }
     function dismiss(){
         if(box.open)box.close();

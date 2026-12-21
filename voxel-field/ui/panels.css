@@ -69,14 +69,22 @@ html body :is(.picture-pages,#skills-panel ul,#sale-stock,.eco-pig,.td-body,#sos
 html body #life-hud #life-menu #menu-help{order:4;--sheet:url(toys/help.webp);--grid:contain;--col:50%;--row:50%}
 html body [data-art=joystick]{--sheet:url(toys/joystick.webp)}
 html body [data-art=utility-camera]{--sheet:url(toys/camera.webp)}
-html body [data-art=kid-tractor]{--sheet:url(toys/tractor.webp)}
+/* T5 (21.12): транспорт в подсказках — снимки самих машин из игры (фотостудия A1), а не игрушки. */
+html body [data-art=kid-tractor]{--sheet:url(../walk/icons/machines/tractor.webp)}
+html body [data-art=kid-jcb]{--sheet:url(../walk/icons/machines/jcb.webp)}
+html body [data-art=kid-trailer]{--sheet:url(../walk/icons/machines/trailer.webp)}
+html body [data-art=kid-car]{--sheet:url(../walk/icons/cars/niva.webp)}
+html body [data-art=kid-bike]{--sheet:url(toys/bike.webp)}
+html body [data-art=kid-water]{--sheet:url(icons/water-ahead.webp)}
+html body [data-art=kid-exit]{--sheet:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Ccircle cx='20' cy='20' r='19' fill='%232f7a52'/%3E%3Cg fill='none' stroke='%23fff' stroke-width='3.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M17 8h12v24H17'/%3E%3Cpath d='M17 8l-6 2.6v18.8l6 2.6z' fill='%23fff'/%3E%3Cpath d='M23 20h12M30 15.5l5 4.5-5 4.5'/%3E%3C/g%3E%3C/svg%3E")}
+html body [data-art=kid-brake]{--sheet:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 40'%3E%3Crect x='3' y='3' width='34' height='34' rx='9' fill='%23782e24'/%3E%3Cg fill='none' stroke='%23ffc9b0' stroke-width='2.8' stroke-linecap='round'%3E%3Ccircle cx='20' cy='20' r='9'/%3E%3Cpath d='M20 14.5v7m0 3v1.5M8.5 11Q3 20 8.5 29M31.5 11Q37 20 31.5 29'/%3E%3C/g%3E%3C/svg%3E")}
 html body [data-art=garden-seedling]{--sheet:url(toys/garden.webp)}
 html body [data-art=town-market]{--sheet:url(toys/market.webp)}
 html body [data-art=town-coins]{--sheet:url(toys/piggy.webp)}
 html body [data-art=life-letter]{--sheet:url(toys/mail.webp)}
 html body [data-art=town-scenes-school]{--sheet:url(toys/school.webp)}
 html body [data-art=life-pet-food]{--sheet:url(toys/food.webp)}
-html body :is([data-art=joystick],[data-art=utility-camera],[data-art=kid-tractor],[data-art=garden-seedling],
+html body :is([data-art=joystick],[data-art=utility-camera],[data-art=kid-tractor],[data-art=kid-jcb],[data-art=kid-trailer],[data-art=kid-car],[data-art=kid-bike],[data-art=kid-water],[data-art=kid-exit],[data-art=kid-brake],[data-art=garden-seedling],
     [data-art=town-market],[data-art=town-coins],[data-art=life-letter],[data-art=town-scenes-school],[data-art=life-pet-food]){
     --grid:contain;--col:50%;--row:50%
 }

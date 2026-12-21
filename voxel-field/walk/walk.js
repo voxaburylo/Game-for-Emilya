@@ -2295,6 +2295,9 @@ ${bedLight('terrainPoint.y')}
         // рядом с фундаментом), 0 — дикая природа. Дикие звери туда не ходят (wildlife.js).
         settled(x,z){
             if(typeof cityPlan!=='undefined'&&cityPlan.town?.(x,z))return 2;
+            // T5: автодром — тоже место людей. Медведь и волки не гуляют у трасс и проката (дети пугались,
+            // а на гонке в зверя можно было въехать).
+            if(typeof raceArea!=='undefined'&&x>raceArea.x0-raceArea.edge&&x<raceArea.x1+raceArea.edge&&z>raceArea.z0-raceArea.edge&&z<raceArea.z1+raceArea.edge)return 2;
             for(const l of homestead.lots)if(x>=l.x0-1&&x<=l.x1+1&&z>=l.z0-1&&z<=l.z1+1&&homestead.taken(l.id))return 1;
             for(let k=-1;k<8;k++){
                 const px=k<0?x:x+Math.cos(k*Math.PI/4)*6,pz=k<0?z:z+Math.sin(k*Math.PI/4)*6;

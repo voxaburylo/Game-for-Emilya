@@ -75,14 +75,53 @@ function rideAssets(THREE){
 
 function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop,guest,canStand}){
     const key='riverside.walk.ride.v1';
-    const state={owned:{},riding:null};
+    const state={owned:{},riding:null,parked:{}};
     const boarding=vehicleBoarding(THREE,person,()=>{
         // Если к кабине подъехали на велосипеде, убираем его до начала подъёма.
         if(state.riding)dismount();
         else cancelTransfer();
     });
-    if(!guest)try{const s=JSON.parse(localStorage.getItem(key)||'{}');Object.assign(state.owned,s.owned||{});if(rideKinds[s.riding]&&state.owned[s.riding])state.riding=s.riding;}catch{}
-    const save=()=>{try{localStorage.setItem(key,JSON.stringify({owned:state.owned,riding:state.riding}));}catch{}};
+    if(!guest)try{const s=JSON.parse(localStorage.getItem(key)||'{}');Object.assign(state.owned,s.owned||{});if(rideKinds[s.riding]&&state.owned[s.riding])state.riding=s.riding;
+        for(const [id,at] of Object.entries(s.parked||{}))if(rideKinds[id]&&state.owned[id]&&id!==state.riding&&[at?.x,at?.y,at?.z,at?.yaw].every(Number.isFinite))state.parked[id]=at;}catch{}
+    const save=()=>{try{localStorage.setItem(key,JSON.stringify({owned:state.owned,riding:state.riding,parked:state.parked}));}catch{}};
+    // T5: слез — велосипед/самокат остаётся стоять там, где слезли (как трактор и машина), а не исчезает.
+    // Рядом с ним круглый значок-руль: нажми — и снова едешь.
+    function park(id){
+        const m=models[id],world=resident.parent;
+        if(guest||!m||!world)return false;
+        world.attach(m);
+        m.rotation.set(0,resident.rotation.y,0);m.visible=true;m.userData.parked=true;
+        state.parked[id]={x:m.position.x,y:m.position.y,z:m.position.z,yaw:resident.rotation.y};save();
+        return true;
+    }
+    function unpark(id){
+        const m=models[id];
+        if(m?.userData.parked){resident.attach(m);m.userData.parked=false;m.position.set(0,0,0);m.rotation.set(0,0,0);m.visible=false;}
+        delete state.parked[id];
+    }
+    let restored=false,parkPin=null,parkId='';
+    function restoreParked(){
+        if(restored||guest||!resident.parent)return;restored=true;
+        for(const [id,at] of Object.entries(state.parked)){
+            const m=model(id);resident.parent.attach(m);
+            m.position.set(at.x,at.y,at.z);m.rotation.set(0,at.yaw,0);m.scale.setScalar(1);m.visible=true;m.userData.parked=true;
+        }
+    }
+    function parkedNear(){
+        if(state.riding||boarding.state)return null;
+        const p=resident.position;let best=null,bd=2.6;
+        for(const [id,at] of Object.entries(state.parked)){
+            const d=Math.hypot(p.x-at.x,p.z-at.z);
+            if(d<bd&&models[id]?.userData.parked){bd=d;best=id;}
+        }
+        return best;
+    }
+    function remount(id){
+        const at=state.parked[id];if(!at||state.riding)return;
+        // Житель встаёт к раме и садится; транспорт возвращается под него.
+        resident.position.x=at.x;resident.position.z=at.z;resident.rotation.y=at.yaw;
+        mount(id);
+    }
     const models={};
     let pitch=0,lean=0,lastYaw=resident.rotation.y,uiTimer=0;
     let road=1,roadTimer=0,roadName='grass',distance=0,lastX=resident.position.x,lastZ=resident.position.z;
@@ -348,7 +387,7 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
     }
     function cancelTransfer(){
         const a=boarding.state;
-        if(a&&a.kind!=='cab'&&a.leaving)models[a.kind].visible=false;
+        if(a&&a.kind!=='cab'&&a.leaving){const f=models[a.kind];f.position.x=0;if(!park(a.kind))f.visible=false;}
         boarding.cancel();
     }
     function mount(id){
@@ -357,7 +396,7 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         if(!side){message('Нужно свободное место сбоку.');return;}
         if(state.riding)dismount();
         else stop();
-        cancelTransfer();resetRidePose();stance=side;boarding.begin(id,false,side);
+        cancelTransfer();unpark(id);resetRidePose();stance=side;boarding.begin(id,false,side);
         lean=pitch=0;
         lastYaw=resident.rotation.y;
         lastX=resident.position.x;lastZ=resident.position.z;
@@ -375,7 +414,7 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         }
         else{
             if(boarding.state?.kind!=='cab')boarding.cancel();
-            if(m)m.visible=false;
+            if(m&&!park(state.riding))m.visible=false;
         }
         if(m)m.rotation.z=0;
         releaseBrake();stop();state.riding=null;setLift(0);lean=pitch=0;save();refresh();
@@ -399,8 +438,14 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         addEventListener('skill-levelup',e=>{if(e.detail?.id==='sport'){muscles();message('💪 Мышцы окрепли! «Спорт» — уровень '+e.detail.level+'.');}});
         // Кнопки в «Транспорте» и кнопка «Слезть» над джойстиком.
         bar=document.createElement('div');bar.id='ride-bar';bar.hidden=true;
-        bar.innerHTML='<span></span><button type="button" id="ride-brake" aria-label="Тормоз" title="Тормоз (пробел)">Тормоз</button><button type="button" id="ride-exit">Слезть</button>';
+        // T5: те же кнопки, что у трактора и машины: тормоз — красная педаль справа внизу,
+        // «слезть» — круглая дверь со стрелкой справа вверху. Без слов.
+        bar.innerHTML='<span></span><button type="button" id="ride-brake" aria-label="Тормоз (пробел)" title="Тормоз (пробел)"><svg viewBox="0 0 26 22" fill="none" stroke="currentColor" stroke-width="2.5" aria-hidden="true"><circle cx="13" cy="11" r="8"/><path d="M13 6v6m0 2v2M4 3Q-2 11 4 19M22 3Q28 11 22 19"/></svg></button>'+
+            '<button type="button" id="ride-exit" aria-label="Слезть" title="Слезть"><svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M17 6h14v28H17"/><path d="M17 6l-7 3v22l7 3z" fill="currentColor"/><path d="M24 20h13M32 15l5 5-5 5"/></svg></button>';
         document.body.append(bar);
+        parkPin=document.createElement('button');parkPin.type='button';parkPin.className='ride-park-pin';parkPin.hidden=true;
+        parkPin.onclick=()=>{if(parkId)remount(parkId);};
+        document.body.append(parkPin);
         brake=bar.querySelector('#ride-brake');
         bar.querySelector('#ride-exit').onclick=()=>dismount('',true);
         brake.onpointerdown=e=>{
@@ -426,17 +471,22 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         addEventListener('blur',releaseBrake);
         document.addEventListener('visibilitychange',()=>{if(document.hidden)releaseBrake();});
         const css=document.createElement('style');
-        css.textContent=`#ride-bar{position:fixed;z-index:11;left:50%;bottom:calc(92px + env(safe-area-inset-bottom));transform:translateX(-50%);display:flex;align-items:center;gap:10px;
-          padding:6px 8px 6px 14px;border-radius:999px;background:var(--ui-paper,#fbf7ee);border:1px solid var(--ui-line,#ddd3bd);box-shadow:0 3px 10px #0003;
-          font:700 14px var(--ui-font,system-ui);color:var(--ui-ink,#2a2a22)}
+        css.textContent=`#ride-bar{position:static}
         #ride-bar[hidden]{display:none}
-        #ride-bar button{border:0;border-radius:999px;padding:6px 12px;background:#efe7d4;font:inherit;cursor:pointer;min-height:42px}
-        #ride-bar #ride-brake{touch-action:none;user-select:none;background:#365c45;color:#fff}
-        #ride-bar #ride-brake.held{background:#923c27}
-        @media(max-width:540px){#ride-bar{gap:5px;padding:4px}#ride-bar span{display:none}}
-        @media(max-width:340px){#ride-bar button{padding-inline:7px}}`;
+        #ride-bar span{display:none}
+        #ride-bar button{position:fixed;z-index:11;display:grid;place-items:center;padding:0;cursor:pointer;-webkit-tap-highlight-color:transparent}
+        #ride-bar #ride-exit{right:max(10px,env(safe-area-inset-right));top:calc(max(10px,env(safe-area-inset-top)) + 60px);
+          width:46px;height:46px;border-radius:50%;border:3px solid #2f7a52;background:#fbfaf3;color:#24302a;box-shadow:0 4px 14px #0005}
+        #ride-bar #ride-exit svg{width:28px;height:28px}
+        #ride-bar #ride-brake{right:max(14px,env(safe-area-inset-right));bottom:calc(max(12px,env(safe-area-inset-bottom)) + 60px);
+          width:clamp(64px,17vmin,92px);height:clamp(64px,17vmin,92px);border-radius:19px;touch-action:none;user-select:none;
+          background:#782e24f2;color:#fff;border:1px solid #ffc9b0;box-shadow:0 3px 8px #10261a40,inset 0 1px #ffffff38,inset 0 -3px #0002}
+        #ride-bar #ride-brake svg{width:34px;height:30px}
+        #ride-bar #ride-brake.held{background:#ffc1a8;color:#43180d;transform:translateY(2px)}
+        body:has(#life-menu[open],dialog[open],#hero-panel:not([hidden]),#goals-panel:not([hidden])) #ride-bar{display:none}`;
         document.head.append(css);
         document.addEventListener('click',e=>{
+            const s=e.target.closest?.('[data-shop]');if(s?.dataset?.shop){shopClick(s);return;}
             const b=e.target.closest?.('[data-ride]');if(!b)return;
             const id=b.dataset.ride;if(!rideKinds[id])return;
             if(state.riding===id){dismount('',true);refresh();return;}
@@ -455,7 +505,22 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         });
         refresh();
     }
+    // T5: в «Транспорте» и техника «Сельхозтехники», и внедорожники с площадки рядом (tractor.js farmShop,
+    // street-cars.js carShop). Под картинкой — цена или зелёная галочка, если уже твоё.
+    function shopItems(){
+        return [...(globalThis.farmShop?.offers?.()||[]).map(o=>({key:o.kind,price:o.price,owned:o.owned})),...(globalThis.carShop?.list?.()||[])];
+    }
+    function shopClick(b){
+        const k=b.dataset.shop,it=shopItems().find(o=>o.key===k);if(!it||it.owned)return;
+        if(k.startsWith('offroad-'))globalThis.carShop?.buy(k);else globalThis.farmShop?.buy(k);
+    }
     function refresh(){
+        for(const b of document.querySelectorAll('[data-shop]')){
+            const it=shopItems().find(o=>o.key===b.dataset.shop),small=b.querySelector('small');
+            b.hidden=!it;if(!it||!small)continue;
+            const text=it.owned?'✓':'₵ '+it.price;
+            if(small.textContent!==text){small.textContent=text;small.classList.toggle('owned',it.owned);}
+        }
         for(const b of document.querySelectorAll('[data-ride]')){
             const id=b.dataset.ride,kind=rideKinds[id],small=b.querySelector('small');
             if(small)small.textContent=state.riding===id?'Слезть':state.owned[id]?'Сесть и поехать':'Купить · ₵ '+kind.price;
@@ -491,6 +556,15 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
         // Вызывается каждый кадр после выбора анимации.
         update(dt,{busy,pace=0,support,pedaling,falling,remoteSteer,remotePhase}){
             if(!guest&&(uiTimer-=dt)<=0){uiTimer=.5;refresh();}
+            if(!guest){
+                restoreParked();
+                const id=parkedNear(),m=id&&models[id];
+                if(parkPin){
+                    parkPin.hidden=!id;
+                    if(id&&globalThis.WorldPins)WorldPins.set(parkPin,{icon:'wheel',label:'Сесть · '+rideKinds[id].name,at:{x:m.position.x,y:m.position.y+1.5,z:m.position.z}});
+                    parkId=id||'';
+                }
+            }
             if(!state.riding){
                 const a=boarding.state;
                 if(a?.leaving){
@@ -503,7 +577,7 @@ function createRide(THREE,{resident,person,earth,field,message,closeCatalog,stop
                         if(a.kind!=='cab'){
                             const frame=models[a.kind];
                             frame.position.x=-a.side*.34*frame.scale.x*THREE.MathUtils.smoothstep(a.t,.22,.94);
-                            if(!boarding.state)frame.visible=false;
+                            if(!boarding.state&&!park(a.kind))frame.visible=false;
                         }
                     }
                 }
