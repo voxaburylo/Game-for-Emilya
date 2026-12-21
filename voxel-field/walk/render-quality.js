@@ -37,8 +37,11 @@ function graphicsLimits(renderer){
     const maxSide=Math.min(renderer.capabilities.maxTextureSize,
         gl.getParameter(gl.MAX_RENDERBUFFER_SIZE),...gl.getParameter(gl.MAX_VIEWPORT_DIMS));
     // No deviceMemory on Safari. Missing hints alone are not evidence of a slow GPU.
+    // 21.12: a 4 GB Android tablet on «Ультра» ran at 10–18 fps, the GPU waited
+    // 50–300 ms per frame and the context was lost after 4 minutes. Devices with
+    // 4 GB or less get the adaptive mode instead (Chrome rounds deviceMemory).
     const enhanced=renderer.capabilities.isWebGL2&&maxSide>=4096&&
-        !(navigator.deviceMemory<=3)&&!(navigator.hardwareConcurrency<=2);
+        !(navigator.deviceMemory<=4)&&!(navigator.hardwareConcurrency<=2);
     return {maxSide,enhanced};
 }
 
@@ -75,7 +78,9 @@ function renderQuality(deviceRatio,mobile,{maxSide=Infinity,enhanced=false}={}){
         const oldMode=mode;
         const belowFloor=scale<floor;
         mode=['eco','high','ultra'].includes(value)?value:'auto';
-        if(mode==='ultra'&&!enhanced)mode='high';
+        // A weak tablet or phone with a saved «Ультра» must still be able to lower
+        // its pixel count when the GPU falls behind; «Высокое» never adapts.
+        if(mode==='ultra'&&!enhanced)mode=mobile?'auto':'high';
         const pixels=Math.max(1,width*height);
         const long=Math.max(1,width,height),short=Math.max(1,Math.min(width,height));
         const native=Math.min(dpr,maxSide/long,3840/long,2160/short);

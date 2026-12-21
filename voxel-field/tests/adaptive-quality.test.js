@@ -132,7 +132,7 @@ test('Одно изменение размеров вызывает только
     assert.equal(updates,3);
     assert.equal(scale,1);
     renderer.capabilities.isWebGL2=false;
-    assert.equal(sceneResolution(renderer,host,true,'ultra').mode,'high');
+    assert.equal(sceneResolution(renderer,host,true,'ultra').mode,'auto');
 });
 
 test('Экран 390×844 с DPR 2 не получает лишних пикселей, в том числе после поворота',()=>{
@@ -410,4 +410,23 @@ test('Если панель браузера исчезла во время пр
     feed(q,21,4);
     assert.ok(q.ratio<=limit);
     assert.ok(q.ratio**2*1024*896<=1650000.01);
+});
+
+test('Слабый планшет (4 ГБ) с сохранённой «Ультра» играет в «Авто» и снижает пиксели при тормозах',()=>{
+    const gl={MAX_RENDERBUFFER_SIZE:1,MAX_VIEWPORT_DIMS:2,getParameter:k=>k===2?[8192,8192]:8192};
+    const renderer={getContext:()=>gl,capabilities:{isWebGL2:true,maxTextureSize:8192}};
+    const weak=load({navigator:{deviceMemory:4,hardwareConcurrency:8}});
+    assert.equal(weak.graphicsLimits(renderer).enhanced,false);
+    const strong=load({navigator:{deviceMemory:8,hardwareConcurrency:8}});
+    assert.equal(strong.graphicsLimits(renderer).enhanced,true);
+    // Тот самый планшет из чёрного ящика 21.12: окно 1143×508, DPR 1.8.
+    const q=renderQuality(1.8,true,{maxSide:8192,enhanced:false});
+    assert.equal(q.configure('ultra',1143,508),'auto');
+    const start=buffer(q,1143,508);
+    assert.ok(start[0]*start[1]<1000000,'не больше миллиона пикселей: '+start);
+    feed(q,12,20);
+    const after=buffer(q,1143,508);
+    assert.ok(after[0]*after[1]<start[0]*start[1],'при 12 кадрах/с картинка мельче');
+    // На компьютере без запаса «Ультра» по-прежнему «Высокое».
+    assert.equal(renderQuality(1,false,{maxSide:2048,enhanced:false}).configure('ultra',1920,1080),'high');
 });
