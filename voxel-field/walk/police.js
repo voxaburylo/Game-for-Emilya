@@ -65,15 +65,17 @@ function createPolice(services,{city,earth,message,react}){
     const inside=globalThis.cityInside=globalThis.cityInside||{};
     inside.police=(box,leave)=>{
         const pets=lostPets();
-        box.innerHTML=`<h2>🚓 Полиция</h2><p>Дежурный полицейский улыбается: «Здравствуй! Чем помочь?»</p><div class="svc-acts" style="display:grid;gap:8px"></div>`;
-        const acts=box.querySelector('.svc-acts');
-        const btn=(label,fn,go)=>{const b=document.createElement('button');b.type='button';b.textContent=label;if(!go){b.style.background='var(--ui-paper-2,#f3efe2)';b.style.color='var(--ui-ink,#22362b)';}b.onclick=fn;acts.append(b);};
-        if(pets.length)btn('🐾 Потерялся питомец: '+pets.map(p=>p.name).join(', '),()=>{leave();findPets(pets);},true);
-        if(!quest)btn('🧒 Помочь найти малыша · ₵ '+policeReward,()=>{leave();
-            services.show('🧒 Потерялся малыш','Малыш отстал от мамы в городе. Мама ждёт здесь, в полиции. Найди малыша — над ним красный шарик — и приведи сюда.',[['Иду искать! 🎈',()=>{services.close();start();},true]]);},!pets.length);
-        else if(quest.stage==='find')btn('🎈 '+quest.name+' ждёт '+quest.place,()=>{leave();message('Ищи красный шарик '+quest.place+'.');},true);
-        btn('🚦 Правило безопасности',()=>{leave();services.show('🚦 Полицейский советует',policeTips[tip++%policeTips.length],[['Запомню!',()=>services.close(),true]]);});
-        btn('🚪 Выйти на улицу',leave);
+        const tiles=[];
+        const lost=()=>services.show('🧒 Потерялся малыш','Малыш отстал от мамы в городе. Мама ждёт здесь, в полиции. Найди малыша — над ним красный шарик — и приведи сюда.',[['Иду искать! 🎈',()=>{services.close();start();},true]]);
+        if(pets.length)tiles.push({img:'../ui/toys/paw.webp',label:'Потерялся питомец: '+pets.map(p=>p.name).join(', '),go:true,onClick:()=>{leave();findPets(pets);}});
+        if(!quest)tiles.push({img:'../ui/toys/map_pin.webp',label:'Найти малыша',earn:policeReward,go:!pets.length,onClick:()=>{leave();lost();}});
+        else if(quest.stage==='find')tiles.push({img:'../ui/toys/map_pin.webp',label:quest.name+' ждёт '+quest.place,go:true,onClick:()=>{leave();message('Ищи красный шарик '+quest.place+'.');}});
+        tiles.push({img:'../ui/toys/book.webp',label:'Правило',onClick:()=>{leave();services.show('🚦 Полицейский советует',policeTips[tip++%policeTips.length],[['Запомню!',()=>services.close(),true]]);}});
+        if(typeof cityInsideTiles==='function')return cityInsideTiles(box,{img:'../ui/toys/police.webp',title:'Полиция',leave,tiles});
+        box.innerHTML='<h2>🚓 Полиция</h2><div class="svc-acts" style="display:grid;gap:8px"></div>';
+        for(const t of [...tiles,{label:'🚪 Выйти на улицу',onClick:leave}]){
+            const b=document.createElement('button');b.type='button';b.textContent=t.label;b.onclick=t.onClick;box.querySelector('.svc-acts').append(b);
+        }
         return true;
     };
 

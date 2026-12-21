@@ -73,10 +73,21 @@
         });
     };
     // Copies (texture.clone(), every resident's own material) share the levels.
+    // Texture.copy() also marks the shared picture (Source) as changed. When its levels
+    // are already freed, three.js then re-sent the picture that the video card already
+    // holds, with blank levels, to every model that shares it: a city bin painted
+    // a few seconds after another model with the same picture turned pitch black
+    // (21.12). The picture has not changed, so a copy made after the release leaves
+    // the Source as it was; the copy itself still binds the card's existing picture.
     const copy=THREE.Texture.prototype.copy;
     THREE.Texture.prototype.copy=function(source){
+        const before=source&&source.source?source.source.version:0;
         const result=copy.apply(this,arguments);
-        if(this.mipmaps&&this.mipmaps.length)watch(this);
+        if(this.mipmaps&&this.mipmaps.length){
+            watch(this);
+            const g=groups.get(this.mipmaps[0]);
+            if(g&&g.freed&&this.source===source.source&&this.source.version===before+1)this.source.version=before;
+        }
         return result;
     };
     // A texture whose levels are freed now, to check that re-sending works.

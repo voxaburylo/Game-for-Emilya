@@ -5,7 +5,7 @@
 // Как town-actors.js: вдали — только расписание и координаты, модели грузятся по одной у игрока,
 // на телефоне одновременно видно не больше 2 работников (на ПК 4).
 // С каждым можно поговорить и «Помочь» (картинка в окне разговора): монетки и радость.
-function createTownCrowd(THREE,{scene,player,collision,mobile,shadow,prepare,surface,city,pay,notice}){
+function createTownCrowd(THREE,{scene,player,collision,mobile,shadow,prepare,surface,city,pay,notice,onHelp}){
     if(typeof TownBrain==='undefined')return null;
     const limit=mobile?2:4,reach=mobile?30:36;
     const slots=new Map();
@@ -47,7 +47,7 @@ function createTownCrowd(THREE,{scene,player,collision,mobile,shadow,prepare,sur
             body.name='crowd-'+r.id;body.visible=false;scene.add(body);slot.unshade=shadow?.(body);
             slot.uniform=typeof careerUniform==='function'?careerUniform(THREE,actor):null;
             slot.target={body,actor,height:actor.height,id:'crowd-'+r.id,name:r.name,model:look.base,citizen:true,
-                portrait:'models/look-'+(r.look?.from??0)+'.jpg?v=people5',
+                portrait:'models/look-'+(r.look?.from??0)+'.jpg?v=people6',
                 joy:()=>Math.min(100,60+slot.goodwill),
                 greeting:()=>{const s=slot.sample;return (s?.label?s.label+'. ':'')+(r.lines?.[0]||'Привет!');},
                 reply:i=>r.lines?.[(i+1)%r.lines.length]||'Хорошего дня!',
@@ -120,9 +120,32 @@ function createTownCrowd(THREE,{scene,player,collision,mobile,shadow,prepare,sur
         if(slot.actor)slot.actor.body.visible=false;
         for(const p of Object.values(slot.props))if(p.obj)p.obj.visible=false;
     }
+    // Значок «Помочь жителю» над ближним занятым работником — тот же, что на хуторе
+    // (ui/world-pins.js WorldPins.help): картинка дела и ладошка. Нажал — сразу помог.
+    const pin=typeof document!=='undefined'?document.createElement('button'):null;
+    if(pin){pin.type='button';pin.className='crowd-help-pin';pin.hidden=true;document.body.append(pin);}
+    let pinFor=null;
+    if(pin)pin.onclick=()=>{const t=pinFor;if(t&&onHelp){pin.hidden=true;onHelp(t);}};
+    function helpPin(talking){
+        if(!pin)return;
+        let best=null,bd=4.2;
+        for(const a of active){
+            const slot=a.slot,t=slot.target,s=slot.sample;
+            if(!slot.actor?.body.visible||!t||!s||s.walk||talking===t||!t.help)continue;
+            if(Date.now()-(slot.helped||0)<180000)continue;
+            if(a.d<bd){bd=a.d;best=slot;}
+        }
+        pinFor=best?.target||null;
+        if(!best||!globalThis.WorldPins||!onHelp){pin.hidden=true;return;}
+        const b=best.actor.body;
+        WorldPins.help(pin,{img:'../ui/toys/'+best.target.help.icon+'.webp',label:'Помочь: '+best.role.name,
+            at:{x:b.position.x,y:b.position.y+best.actor.height+.45,z:b.position.z}});
+        pin.hidden=false;
+    }
     const placeTool=typeof placeGardenSpade==='function'?placeGardenSpade:null;
     function update(dt,talking){
         if((check-=dt)<=0){select(talking);check=.4;}
+        helpPin(talking);
         const total=TownBrain.now(),p=player.position;
         for(const a of active){
             const slot=a.slot,actor=slot.actor;

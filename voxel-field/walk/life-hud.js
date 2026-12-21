@@ -103,7 +103,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     const hero=ResidentChoice.selected;
     const heroName=ResidentChoice.names?.[hero]||hero;
     const heroCard=typeof ResidentChoice!=='undefined'&&ResidentChoice.card?.name&&ResidentChoice.card;
-    find('hero-name').textContent=heroCard?.name||heroName;find('hero-face').src=heroCard?.portrait||(typeof ResidentChoice!=='undefined'&&ResidentChoice.portrait(hero))||(typeof ResidentFace!=='undefined'&&ResidentFace.portrait(hero))||'models/'+hero+'-portrait.jpg?v=people5';
+    find('hero-name').textContent=heroCard?.name||heroName;find('hero-face').src=heroCard?.portrait||(typeof ResidentChoice!=='undefined'&&ResidentChoice.portrait(hero))||(typeof ResidentFace!=='undefined'&&ResidentFace.portrait(hero))||'models/'+hero+'-portrait.jpg?v=people6';
     let areaSeeds=false,cell=null,lastSecond=-1,lastRevision=-1,refreshMarkers=0;
     const pins=new Map(),shownPins=new Set();
     let stopLayout;
@@ -167,6 +167,21 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         stopLayout=placeWalkPopup(panel,previous.x,previous.y);
         back.focus({preventScroll:true});
     }
+    // Второй шаг «Засыпать»: картинка-сетка показывает, сколько клеток уйдёт.
+    function fillChoice(bed,plot,p){
+        if(plot.length<2)return fillPlot([bed],p);
+        const previous=menuPoint;
+        title.textContent='Засыпать';list.className='';list.replaceChildren();
+        const back=row('Оставить','Вернуться',bed.crop?'harvest-'+bed.crop:'arrow',()=>open(p,{clientX:previous.x,clientY:previous.y}));
+        const scope=(b,n)=>{b.classList.add('remove-crop');b.dataset.scope=n;return b;};
+        scope(row('Засыпать грядку',bed.crop?'Убрать растение':'Вернуть траву','garden-soil',()=>fillPlot([bed],p)),'one');
+        scope(row('Засыпать участок','Выбрать грядки','garden-soil',here(()=>garden.selectArea('fillBeds',p))),'some');
+        scope(row('Засыпать весь огород','Грядок · '+plot.length,'garden-soil',()=>fillPlot(plot,p)),'all');
+        panel.hidden=false;panel.scrollTop=0;
+        stopLayout=placeWalkPopup(panel,previous.x,previous.y);
+        back.focus({preventScroll:true});
+        function here(fn){return ()=>current(bed)?fn():changedPlot();}
+    }
     function drawMenu(){
         const p=cell,bed=earth.bedAt(p.x,p.z);
         title.textContent=bed?(gardenCrops[bed.crop]?.name||(areaSeeds?'Засеять площадь':'Посадить на грядке')):'Участок';
@@ -187,10 +202,21 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
             row('Чужой участок','Выбери свою грядку','garden-soil',()=>{},true);
         }else if(bed&&globalThis.WorldWeather?.winter){
             title.textContent='❄️ Грядка взимку';list.className='';
-            row('До весни','Земля замерзла','garden-soil',()=>{},true);
+            // Спелое под снегом можно собрать: оно созрело ещё до зимы.
+            if(bed.crop&&bed.covered&&!bed.dead&&earth.growth(bed)>=1)
+                row('Собрать урожай','Из-под снега · +1 в запасы','harvest-'+bed.crop,()=>current(bed)?garden.startAt(p,'harvest'):changedPlot());
+            else row('До весни','Земля замерзла','garden-soil',()=>{},true);
             row('Засыпать грядку',bed.crop?'Убрать растение':'Вернуть траву','garden-soil',()=>fillPlot([bed],p));
         }else if(bed){
             const here=fn=>()=>current(bed)?fn():changedPlot();
+            const plot=areaSeeds?null:neighbours(bed);
+            // Пустая грядка: сначала семена — это то, зачем её касаются (T4 №8).
+            if(!bed.crop&&!bed.hard)for(const [id,c] of Object.entries(gardenCrops)){
+                const button=row(c.name,'₵ '+c.price+' · '+cropSeconds(id)+' с',c.seedArt||'harvest-'+id,
+                    here(areaSeeds?()=>garden.selectArea(id,p):()=>garden.startAt(p,id)),family.coins<c.price);
+                button.className='seed-option';
+                button.setAttribute('aria-label',(areaSeeds?'Засеять площадь':'Посадить')+' · '+c.name+', ₵ '+c.price+' за клетку, рост '+cropSeconds(id)+' с');
+            }
             // Уход (garden-care.js): сорняки, жуки, сухое растение, слёжанная земля, компост.
             const care=globalThis.gardenCare,tendRow=(kind,label,detail,art)=>row(label,detail,art,here(()=>care.run(kind,[bed])));
             if(care){
@@ -198,46 +224,35 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                 if(bed.bugs)tendRow('bugs','Собрать жуков','Жуки едят листья','garden-shears');
                 if(bed.weeds)tendRow('weed','Прополоть','Сорняков · '+bed.weeds,'garden-rake');
                 if(bed.hard)tendRow('loosen','Взрыхлить','Земля слежалась','garden-spade');
-                if(!bed.fed&&!bed.dead&&(!bed.crop||earth.growth(bed)<1))
-                    row('Компост','Быстрее растёт · ₵ '+earth.compostPrice,'garden-barrow',here(()=>care.run('feed',[bed])),family.coins<earth.compostPrice);
             }
+            // Одно «Полить» и одно «Собрать» с одной картинкой, без пары-двойника (T4 №7).
+            const thirsty=plot?plot.filter(dry):[];
+            const waterAll=thirsty.length>1||thirsty.length===1&&thirsty[0]!==bed;
+            const ripe=plot?.find(b=>b!==bed&&b.crop&&b.covered&&earth.growth(b)>=1);
             if(bed.crop&&!bed.dead){
                 const seconds=Math.max(0,Math.ceil((1-earth.growth(bed))*cropSeconds(bed.crop)));
                 if(seconds===0&&bed.covered){
                     row('Собрать урожай','3 с · +1 в запасы · +5 опыта','harvest-'+bed.crop,here(()=>garden.startAt(p,'harvest')));
                 }else{
                     row('Растёт',seconds+' с до сбора','harvest-'+bed.crop,()=>{},true);
-                    if(bed.covered){
+                    if(bed.covered&&!waterAll){
                         const wait=Math.ceil(earth.waterWait(bed)/1000);
                         row(wait?'Полито':'Полить',wait?'Через '+wait+' с':'Вырастет быстрее','garden-watering-can',
                             ()=>waterPlot([bed]),!!wait);
                     }
+                    if(ripe)row('Собрать участок','Только спелые','harvest-'+ripe.crop,here(()=>garden.selectArea('harvest',p)));
                 }
-            }else if(!areaSeeds&&!bed.crop&&!bed.hard){
+            }else if(ripe)row('Собрать участок','Только спелые','harvest-'+ripe.crop,here(()=>garden.selectArea('harvest',p)));
+            if(waterAll)row('Полить весь огород','Грядок · '+thirsty.length,'garden-watering-can',()=>waterPlot(plot));
+            if(care&&!bed.fed&&!bed.dead&&(!bed.crop||earth.growth(bed)<1))
+                row('Компост','Быстрее растёт · ₵ '+earth.compostPrice,'garden-barrow',here(()=>care.run('feed',[bed])),family.coins<earth.compostPrice);
+            if(!areaSeeds&&!bed.crop&&!bed.hard){
                 row('Засеять площадь',earth.level()<3?'С уровня 3':'Выбрать культуру','garden-planter',
                     here(()=>open(p,{clientX:menuPoint.x,clientY:menuPoint.y},true)),earth.level()<3);
             }
-            const plot=areaSeeds?null:neighbours(bed);
-            if(plot){
-                const thirsty=plot.filter(dry);
-                if(thirsty.length>1||thirsty.length===1&&thirsty[0]!==bed)
-                    row('Полить весь огород','Грядок · '+thirsty.length,'garden-watering-can',()=>waterPlot(plot));
-                const ripe=plot.find(b=>b.crop&&b.covered&&earth.growth(b)>=1);
-                if(ripe)row('Собрать участок','Только спелые','harvest-'+ripe.crop,here(()=>garden.selectArea('harvest',p)));
-                row('Засыпать грядку',bed.crop?'Убрать растение':'Вернуть траву',
-                    'garden-soil',()=>fillPlot([bed],p)).classList.add('remove-crop');
-                row('Засыпать участок','Выбрать грядки','garden-soil',
-                    here(()=>garden.selectArea('fillBeds',p))).classList.add('remove-crop');
-            }
-            if(!bed.crop&&!bed.hard)for(const [id,c] of Object.entries(gardenCrops)){
-                const button=row(c.name,'₵ '+c.price+' · '+cropSeconds(id)+' с',c.seedArt||'harvest-'+id,
-                    here(areaSeeds?()=>garden.selectArea(id,p):()=>garden.startAt(p,id)),family.coins<c.price);
-                button.className='seed-option';
-                button.setAttribute('aria-label',(areaSeeds?'Засеять площадь':'Посадить')+' · '+c.name+', ₵ '+c.price+' за клетку, рост '+cropSeconds(id)+' с');
-            }
-            // Always keep destructive whole-plot removal below the seed list.
-            if(plot?.length>1)row('Засыпать весь огород','Грядок · '+plot.length,
-                'garden-soil',()=>fillPlot(plot,p)).classList.add('remove-crop');
+            // Убрать грядку — одна красная строка в самом низу; сколько засыпать,
+            // выбирается на втором шаге картинками «одна / несколько / все клетки».
+            if(plot)row('Засыпать','Убрать грядки','garden-soil',here(()=>fillChoice(bed,plot,p))).classList.add('remove-crop');
         }else if(!earth.landscapeAt(p.x,p.z)&&earth.workable(p.x,p.z)){
             if(globalThis.WorldWeather?.winter){
                 row('❄️ Земля замерзла','Садити можна навесні','garden-soil',()=>{},true);return;
@@ -271,6 +286,9 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     const art={rod:'fishing-rod',spade:'garden-spade',axe:'yard-axe',log:'yard-lumber',...Object.fromEntries([...Object.keys(gardenCrops),...Object.keys(wildGoods)].map(id=>[id,'harvest-'+id])),fish:'fishing-silver-fish',
         egg:'kitchen-eggs',perch:'catch-perch',salmon:'catch-salmon',catfish:'catch-catfish',trout:'fishing-trout',fishCooked:'kitchen-meal',perchCooked:'catch-perchCooked',salmonCooked:'catch-salmonCooked',catfishCooked:'catch-catfishCooked',troutCooked:'kitchen-meal',bream:'catch-bream',carp:'catch-carp',pike:'catch-pike',zander:'catch-zander',roach:'catch-roach',crucian:'catch-crucian',roachCooked:'kitchen-meal',crucianCooked:'kitchen-meal',breamCooked:'kitchen-meal',carpCooked:'kitchen-meal',pikeCooked:'kitchen-meal',zanderCooked:'kitchen-meal'};
     for(const id of Object.keys(family.cooked||{}))art[id]??=foodStock[id]?.art||'kitchen-meal';
+    // Та же картинка товара для окна «Рынок» в кошельке (economy.js).
+    const sellPrice=id=>earth.sellPrice?earth.sellPrice(id):salePrice(id);
+    globalThis.goodArt=id=>art[id]||foodStock[id]?.art||'kitchen-meal';
     const groups=[['Урожай',{...gardenCrops,...wildGoods}],['Ферма',farmGoods],['Улов',fishStock],['Готовые блюда',family.cooked],['Материалы',{log:true}],['Инструменты',handTools]];
     let selected=null,visibleSatiety=-1,stockKey=null;
     const care=find('hero-care'),heroTab=find('show-hero'),packTab=find('show-pack');
@@ -417,7 +435,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     }
     find('pantry-back').onclick=showShelf;
     function use(id,action){
-        const before=earth.satiety(hero),paid=action==='sell'?salePrice(id):0,ok=earth.useFood(id,action,hero);
+        const before=earth.satiety(hero),paid=action==='sell'?sellPrice(id):0,ok=earth.useFood(id,action,hero);
         if(ok&&action==='eat')react(Object.hasOwn(fishStock,id)?'sad':'smile');
         const result=action==='sell'?'Продано · +₵ '+paid:
             action==='cook'?'Блюдо готово.':
@@ -449,14 +467,14 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         if(Object.hasOwn(handTools,id)){
             action(handTools[id].use,()=>{hidePantry();garden.useTool(id);},true);return;
         }
-        if(id==='log'){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+salePrice('log')+' за штуку. Продать: «Продажа через телефон».';actions.append(price);return;}
+        if(id==='log'){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+sellPrice('log')+' за штуку. Продать: «Продажа через телефон».';actions.append(price);return;}
         if(isRaw)action('Приготовить',()=>use(id,'cook'),true);
         if(earth.nutrition(id)>0){
             const gain=Math.min(100-visibleSatiety,earth.nutrition(id));
             action(gain?(isRaw?'Съесть без готовки':'Съесть')+' · +'+gain+' сытости':'Сытость полная',()=>use(id,'eat'),!isRaw,!gain);
-            if(Object.hasOwn(wildGoods,id)||Object.hasOwn(gardenCrops,id)){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+salePrice(id)+' за штуку.'+(globalThis.Economy?.note(id)||'');actions.append(price);}
+            if(Object.hasOwn(wildGoods,id)||Object.hasOwn(gardenCrops,id)){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+sellPrice(id)+' за штуку.'+(globalThis.Economy?.note(id)||'');actions.append(price);}
         }else{
-            const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+salePrice(id)+' за штуку.'+(globalThis.Economy?.note(id)||'');actions.append(price);
+            const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+sellPrice(id)+' за штуку.'+(globalThis.Economy?.note(id)||'');actions.append(price);
         }
     }
     function inventory(){
@@ -503,11 +521,11 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                     hasSales=true;
                     const sell=document.createElement('button'),price=document.createElement('b');
                     sell.type='button';sell.setAttribute('data-sale',id);sell.setAttribute('data-art',art[id]);sell.textContent=spec.name+' × '+count;
-                    price.textContent='₵ '+salePrice(id)+(globalThis.Economy?.badge(id)||'');sell.append(price);sell.onclick=()=>{
-                        const amount=salePrice(id);
+                    price.textContent='₵ '+sellPrice(id)+(globalThis.Economy?.badge(id)||'');sell.append(price);sell.onclick=()=>{
+                        const amount=sellPrice(id);
                         const sellOne=()=>{
                             if(!phone.open||!earth.quantity(id))return;
-                            if(amount!==salePrice(id)){
+                            if(amount!==sellPrice(id)){
                                 find('sale-note').textContent='Цена изменилась. Проверь её и выбери товар ещё раз.';
                                 stockKey=null;inventory();return;
                             }
@@ -597,7 +615,9 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         if(cell&&(changed||(lastSecond!==sec&&earth.bedAt(cell.x,cell.z)?.crop)))drawMenu();
         if(changed||lastSecond!==sec||time>=refreshMarkers){
             refreshMarkers=time+1200;
-            const nearest=harvestTargets([...earth.beds.values()].filter(b=>b.covered&&earth.growth(b)>=1&&
+            // Над огородом уже висит объёмный значок-корзина (garden-care.js):
+            // второй, плоский кружок с тем же овощем не нужен (T4 №2).
+            const nearest=globalThis.gardenCare?[]:harvestTargets([...earth.beds.values()].filter(b=>b.covered&&earth.growth(b)>=1&&
                 Math.hypot(b.x-position.x,b.z-position.z)<40&&owns(b)),position,shownPins);
             visibleBeds=nearest;
             const keep=new Set(nearest);

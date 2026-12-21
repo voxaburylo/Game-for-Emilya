@@ -347,3 +347,29 @@ test('Вечерние встречи связывают рисунок, уго�
         }
     }
 });
+
+test('Нет двойников: пекарь, бариста, продавец и врач во время смены не стоят вторыми рядом с работником заведения',()=>{
+    // Без работников заведений (как в этом тесте) горожане стоят сами.
+    for(const r of town)assert.equal(r.behind,false,r.job);
+    ctx.VenueCrew={shop(){},bakery(){},cafe(){}};
+    ctx.createClinicStaff=()=>{};
+    try{
+        const staffed=T.build(plan);
+        const jobs=[...staffed.filter(r=>r.behind).map(r=>r.work)].sort();
+        assert.deepEqual(jobs,['bakery','cafe','hospital','shop']);
+        for(const r of staffed.filter(r=>r.behind)){
+            const shifts=r.agenda.filter(a=>a.where===r.work);
+            assert.ok(shifts.length);
+            for(const a of shifts){
+                const s=T.sample(staffed,r,Math.ceil(a.arrive)+.5);
+                if(s.at!==a)continue;
+                assert.ok(s.atWork&&s.indoors,r.job+' '+a.action);
+            }
+            // По дороге на работу и на обеде горожанина видно.
+            const lunch=r.agenda.find(a=>a.action==='Обедает');
+            if(lunch)assert.equal(T.sample(staffed,r,Math.ceil(lunch.arrive)+.5).indoors,false);
+        }
+        // Школьница, курьер, учительница и пожарный работают как раньше.
+        for(const r of staffed.filter(r=>!r.behind))assert.ok(!['shop','bakery','cafe','hospital'].includes(r.work));
+    }finally{delete ctx.VenueCrew;delete ctx.createClinicStaff;}
+});

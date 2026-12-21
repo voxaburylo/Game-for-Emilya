@@ -319,41 +319,88 @@ function createClinic(services,{city,earth,message,react,player,move}){
     const inside=globalThis.cityInside=globalThis.cityInside||{};
     inside.hospital=(box,leave)=>{
         const A=ailments[W.state],pets=sickPets();
-        const price=free()?'бесплатно':'₵ '+clinicPrice;
         // Keep the city visit active until the final acknowledgement. Only
         // change the foreground dialog while the resident is being examined.
         const finish=()=>{services.close();leave();};
-        box.innerHTML=`<h2>🏥 Больница</h2><p>${W.unwell?`Добрый день! Регистратура записала тебя к доктору. У тебя: <b>${A.label}</b>.`:'Чистый светлый холл и стойка регистрации. Здесь лечат жителей города и их питомцев.'}</p><div class="svc-acts" style="display:grid;gap:8px"></div>`;
-        const acts=box.querySelector('.svc-acts');
-        const btn=(label,fn,go)=>{const b=document.createElement('button');b.type='button';b.textContent=label;if(!go){b.style.background='var(--ui-paper-2,#f3efe2)';b.style.color='var(--ui-ink,#22362b)';}b.onclick=fn;acts.append(b);};
-        if(W.unwell)btn('🩺 К доктору · '+price,()=>{
+        // Картинками (дети не читают): к доктору / осмотр, смена помощника врача, питомцы, выйти.
+        const tiles=[];
+        if(W.unwell)tiles.push({img:'../ui/toys/heart.webp',label:'К доктору',price:free()?0:clinicPrice,coins:free()?null:earth.family?.coins,go:true,onClick:()=>{
             if(!free()&&!earth.pay(clinicPrice)){message('Не получилось оплатить приём.');return;}
             box.close();
             services.progress('🩺 У доктора','Доктор осматривает тебя…',3,()=>{
                 W.cure('doctor');react?.('smile');
                 services.show('🩺 Ты здоров!',A.doctor,[['Спасибо, доктор! 👋',finish,true]],`<p class="svc-tip">${A.tip}</p>`);
             });
-        },true);
-        else btn('🩺 Пройти осмотр (бесплатно)',()=>{
+        }});
+        else tiles.push({img:'../ui/toys/heart.webp',label:'Осмотр',go:true,onClick:()=>{
             box.close();
             services.progress('🩺 Осмотр','Доктор слушает сердце и смотрит горло…',3,()=>{
                 W.checkup();
                 services.show('🩺 Всё отлично!','Ты здоров и полон сил. Доктор дал витаминку — теперь простуда тебе какое-то время не страшна.',[['Спасибо! 👋',finish,true]]);
             });
-        },true);
-        btn('👩‍⚕️ Смена помощника врача · ₵ '+shiftPay,()=>{box.close();shift(finish);});
-        if(pets.length)btn('🐾 Полечить питомца ('+pets.map(p=>p.name).join(', ')+')',()=>{box.close();treatPets(pets,'Ветеринар','doctor',leave);});
-        btn('🚪 Выйти на улицу',leave);
+        }});
+        tiles.push({img:'../ui/toys/ambulance.webp',label:'Помощник врача',earn:shiftPay,onClick:()=>{box.close();shift(finish);}});
+        if(pets.length)tiles.push({img:'../ui/toys/paw.webp',label:'Полечить питомца: '+pets.map(p=>p.name).join(', '),onClick:()=>{box.close();treatPets(pets,'Ветеринар','doctor',leave);}});
+        if(typeof cityInsideTiles==='function')return cityInsideTiles(box,{img:'../ui/toys/ambulance.webp',title:'Больница',note:W.unwell?A.label:'',leave,tiles});
+        box.innerHTML='<h2>🏥 Больница</h2><div class="svc-acts" style="display:grid;gap:8px"></div>';
+        for(const t of [...tiles,{label:'🚪 Выйти на улицу',onClick:leave}]){
+            const b=document.createElement('button');b.type='button';b.textContent=t.label;b.onclick=t.onClick;box.querySelector('.svc-acts').append(b);
+        }
         return true;
     };
 
     const visits=clinicVisits({services,city,earth,health:W,pets:sickPets,shift,react,message,player,move,free});
+
+    // ---------- helping a patient (clinic-life.js) ----------
+    // Нажал на пациента: житель подходит и даёт ему стакан воды. Пациент
+    // улыбается, над ним сердечко. Монетка — не больше 8 за игровой день.
+    const aidKey='riverside.clinic.aid.v1',aidCap=8;
+    let aid=null;
+    function aidAction(hit){
+        if(visits.active)visits.cancel();
+        aid?.route?.stop();
+        if(!hit?.valid?.())return;
+        aid={hit,route:move(hit.spot)};
+    }
+    function aidReward(){
+        let day=0,n=0;
+        const today=Math.floor(Date.now()/864e5);
+        try{({day,n}=JSON.parse(localStorage.getItem(aidKey))||{});}catch{}
+        if(day!==today)n=0;
+        if(n>=aidCap)return 0;
+        try{localStorage.setItem(aidKey,JSON.stringify({day:today,n:n+1}));}catch{}
+        earth.pay?.(-1);
+        return 1;
+    }
+    function aidUpdate(dt,p){
+        const a=aid;
+        if(!a)return;
+        if(!a.hit.valid()||player.busy()){a.route?.stop();aid=null;return;}
+        if(a.route){
+            if(Math.hypot(p.x-a.hit.spot.x,p.z-a.hit.spot.z)>.3){
+                if(!a.route.active())aid=null;
+                return;
+            }
+            a.route.stop();a.route=null;a.t=0;
+        }
+        if(player.walking()){aid=null;return;}
+        player.face(a.hit.face,dt);
+        if((a.t+=dt)<.45)return;
+        aid=null;
+        if(!a.hit.help())return;
+        player.gesture?.('pick');
+        react?.('smile');
+        const coin=aidReward();
+        globalThis.Skills?.addXp?.('social',3);
+        try{window.dispatchEvent(new CustomEvent('riverside:joy',{detail:{text:coin?'❤️ +₵ 1':'❤️'}}));}catch{}
+    }
 
     // ---------- getting a little unwell ----------
     let lastSay=0,lastHint=0,forestTime=0;
     function update(dt,p){
         hero=p;
         if(document.hidden)return;
+        aidUpdate(dt,p);
         visits.update(dt,p);
         W.tick(dt);
         if(visits.active)return;
@@ -377,6 +424,6 @@ function createClinic(services,{city,earth,message,react,player,move}){
         }
     }
     // For checks and for other parts of the game.
-    return {update,ask,callAmbulance,shift,action:visits.action,cancel:visits.cancel,label:visits.label,view:visits.view,
-        get treatment(){return visits.treatment;},get height(){return player?.height();}};
+    return {update,ask,callAmbulance,shift,aid:aidAction,action:visits.action,cancel:visits.cancel,label:visits.label,view:visits.view,
+        get treatment(){return visits.treatment;},get active(){return visits.active;},get height(){return player?.height();}};
 }

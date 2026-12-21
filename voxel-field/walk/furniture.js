@@ -1007,10 +1007,7 @@ body:has(#furn-bar:not([hidden]):not(.at-item):not(.at-below)) #hint{bottom:calc
     function finish(){
         cancelGhost();selected=null;bar.hidden=true;
         if(shelfBack())return;
-        shopping=false;editing=false;shelf.hidden=true;
-        // T3 №8: стройка ещё открыта — подсказку про рыбалку не показываем
-        const building=typeof document!=='undefined'&&(document.getElementById?.('build-bar')?.hidden===false||globalThis.buildDocked||globalThis.buildMenu?.open);
-        if(building)message('');else message('Коснись тропы, чтобы идти, или воды, чтобы рыбачить.');
+        shopping=false;editing=false;shelf.hidden=true;message('');
     }
     function shelfBack(){if(!shopping)return false;shelf.hidden=false;message('');return true;}
     bar.onclick=e=>{

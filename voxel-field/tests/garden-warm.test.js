@@ -27,6 +27,8 @@ test('Замена временной лейки во время подгото�
     const warm=ctx.createGpuWarm({REVISION:'160'},renderer,{traverse(){}},{});
     let complete=false;
     const task=warm.now().then(()=>complete=true);
+    // now() сначала по шагам копирует картинки (здесь их нет), потом начинает сборку.
+    await new Promise(r=>setImmediate(r));
     props.delete(can);
     async function step(){
         const next=jobs.shift();assert.ok(next&&next.delay<100);

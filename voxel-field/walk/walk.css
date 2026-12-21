@@ -223,3 +223,11 @@ img{-webkit-user-drag:none}
 #house-plans .hp-cancel{background:#fbe9e6;color:#b3261e;margin-left:auto}#house-plans .hp-cancel.hp-sure{background:#c8372b;color:#fff}
 #house-plans .hp-small{display:block;margin-top:6px;font-size:11px;color:#5b6d63}
 @media (prefers-reduced-motion:reduce){#house-plans .hp-step.now{animation:none}}
+/* «Засыпать» на втором шаге: сетка клеток вместо слов — одна, несколько, все (T4 №7). */
+#life-hud #action-list button[data-scope]::after{content:'';flex:0 0 34px;height:34px;border-radius:5px;margin-left:6px;
+    background:linear-gradient(90deg,#f4efe4 2px,transparent 2px) -1px -1px/11.33px 11.33px,linear-gradient(#f4efe4 2px,transparent 2px) -1px -1px/11.33px 11.33px,#cfc6b2}
+#life-hud #action-list button[data-scope=one]::after{background:linear-gradient(#7a4a2a,#7a4a2a) center/9px 9px no-repeat,
+    linear-gradient(90deg,#f4efe4 2px,transparent 2px) -1px -1px/11.33px 11.33px,linear-gradient(#f4efe4 2px,transparent 2px) -1px -1px/11.33px 11.33px,#cfc6b2}
+#life-hud #action-list button[data-scope=some]::after{background:linear-gradient(#7a4a2a,#7a4a2a) 1px 12px/21px 9px no-repeat,linear-gradient(#7a4a2a,#7a4a2a) 1px 23px/10px 10px no-repeat,
+    linear-gradient(90deg,#f4efe4 2px,transparent 2px) -1px -1px/11.33px 11.33px,linear-gradient(#f4efe4 2px,transparent 2px) -1px -1px/11.33px 11.33px,#cfc6b2}
+#life-hud #action-list button[data-scope=all]::after{background:linear-gradient(90deg,#f4efe4 2px,transparent 2px) -1px -1px/11.33px 11.33px,linear-gradient(#f4efe4 2px,transparent 2px) -1px -1px/11.33px 11.33px,#7a4a2a}

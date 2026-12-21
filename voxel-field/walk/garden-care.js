@@ -40,7 +40,8 @@ const GardenCare=(()=>{
     // Что нужно грядке, по важности. ripe и seed — не беда, а приглашение.
     const order=['harvest','clear','bugs','water','weed','loosen','seed'];
     function needs(bed,growth,wet){
-        if(globalThis.WorldWeather?.winter)return [];
+        // Зимой земля спит: остаётся только приглашение собрать спелое.
+        if(globalThis.WorldWeather?.winter)return bed.crop&&bed.covered&&!bed.dead&&growth>=1?['harvest']:[];
         const out=[];
         if(bed.dead)out.push('clear');
         else if(bed.crop&&bed.covered&&growth>=1)out.push('harvest');
@@ -349,6 +350,8 @@ function createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,openCell,
         visualsAt=earth.revision;
         for(const m of weedMeshes)m.count=0;
         bugMesh.count=0;beeSpots=[];
+        // Зимой под снегом нет ни сорняков, ни жуков, ни пчёл.
+        if(globalThis.WorldWeather?.winter){for(const m of weedMeshes)m.instanceMatrix.needsUpdate=true;return;}
         const range=mobile?28:40;
         for(const b of earth.beds.values()){
             if(Math.abs(b.x-px)>range||Math.abs(b.z-pz)>range)continue;
@@ -401,9 +404,8 @@ function createGardenCare(THREE,{scene,earth,garden,acts,ground,camera,openCell,
     // ---------- каждый кадр ----------
     let iconsAt=0,hidden=false;
     function update(dt,player,hide=false){
-        if(globalThis.WorldWeather?.winter)return;
-        const now=Date.now(),t=performance.now()/1000;
-        if(now-tickAt>1000){tickAt=now;tick();}
+        const now=Date.now(),t=performance.now()/1000,winter=globalThis.WorldWeather?.winter;
+        if(!winter&&now-tickAt>1000){tickAt=now;tick();}
         if(player){from={x:player.x,z:player.z};}
         if(plotsAt!==earth.revision||now-iconsAt>700){
             if(plotsAt!==earth.revision){buildPlots();plotsAt=earth.revision;}

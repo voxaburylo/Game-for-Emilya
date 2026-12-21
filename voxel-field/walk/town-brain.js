@@ -10,6 +10,10 @@
 //       [0,'home','sleep'],[480,'street','sweep'],[720,'park-bench','sit'],[1080,'home','rest']]})
 //   TownBrain.sample('sweeper') → {x,z,yaw,walk,run,anim,job,icon,place,indoor,…}
 //
+// Свои расписания (горожане TownLife с их встречами и собаками) тоже записываются сюда:
+//   TownBrain.role('town.3',{name:'Катя',sample:total=>({x,z,yaw,walk,indoor,label,…})})
+// — тогда мозг знает обо всех жителях мира (near(), roles()), а считает место сама эта часть.
+//
 // show:true — житель нарисует town-crowd.js (модель жителя, инструмент в руках, разговор и «Помочь»).
 // Без show — рисуйте сами по sample(). Дела — TownBrain.jobs (можно добавить своё: TownBrain.job(id,{…})).
 const TownBrain=(()=>{
@@ -141,6 +145,10 @@ const TownBrain=(()=>{
     function sample(id,total=now()){
         const r=typeof id==='string'?roles.get(id):id;
         if(!r)return null;
+        if(typeof r.sample==='function'){
+            const s=r.sample(total);
+            return s&&{role:r,minute:((total%day)+day)%day,...s};
+        }
         const list=r.compiled??=compile(r);
         const minute=((total%day)+day)%day;
         let e=list[list.length-1];

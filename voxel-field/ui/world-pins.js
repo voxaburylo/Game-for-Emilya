@@ -10,6 +10,8 @@ const WorldPins=(()=>{
     const ICONS={
         wheel:'<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="4" stroke-linecap="round"><circle cx="20" cy="20" r="15"/><circle cx="20" cy="20" r="3.5" fill="currentColor"/><path d="M5.5 17h11M23.5 17h11M20 23.5v11"/></svg>',
         door:'<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 34V6h16v28"/><path d="M4 34h32"/><circle cx="21.5" cy="21" r="1.8" fill="currentColor"/></svg>',
+        flag:'<svg viewBox="0 0 48 48"><path d="M12 6v38" stroke="#fff" stroke-width="3.6" stroke-linecap="round"/>'+
+            [0,1,2,3].map(r=>[0,1,2,3].map(c=>'<rect x="'+(13.5+c*6.5)+'" y="'+(7+r*5.5)+'" width="6.5" height="5.5" fill="'+((r+c)%2?'#fff':'#1d1d1d')+'"/>').join('')).join('')+'</svg>',
         shop:'<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M3 6h6l4 19h19l4-14H11"/><circle cx="15" cy="32" r="2.6" fill="currentColor"/><circle cx="29" cy="32" r="2.6" fill="currentColor"/></svg>',
     };
     // Картинка с вывески здания (ui/signs.js) — та же корзинка, крест или тетрадь, что над дверью.
@@ -39,6 +41,12 @@ const WorldPins=(()=>{
 .world-pin .pin-badge{position:absolute;left:50%;top:100%;transform:translate(-50%,-6px);background:#fff;color:#24302a;border-radius:999px;
   padding:1px 7px;font:800 12px/16px var(--ui-font,system-ui);box-shadow:0 2px 6px #0003}
 .world-pin:active{transform:scale(.9)!important}
+/* «Помочь жителю» — один вид везде (город, хутор, заведения): картинка дела и ладошка в уголке. */
+.world-pin.help{background:#fbfaf3!important;border-color:#2f7a52!important}
+.world-pin.help::after{content:'';position:absolute;right:-6px;bottom:-6px;width:26px;height:26px;border-radius:50%;
+  background:#fff url("../ui/toys/cheer.webp") center/20px no-repeat;border:2px solid #2f7a52;box-sizing:border-box}
+.world-pin.race{background:#e5553b!important}
+body.driving .world-pin.help{display:none!important}
 /* Сбор урожая — тот же круг, внутри плод. */
 .harvest-pin{width:58px!important;height:58px!important;min-width:58px!important;border-radius:50%!important;border:3px solid #fff!important;
   background:#fbfaf3!important;box-shadow:0 4px 14px #0005!important;padding:6px!important}
@@ -48,22 +56,23 @@ body:has(#landscape-menu:not([hidden]),#life-menu[open],#hero-panel:not([hidden]
         document.head.append(css);
     }
     const tracked=new Set();
-    // el: кнопка; opts: {icon (ключ ICONS) | img (адрес картинки), label, badge, soft, at:{x,y,z} | null}
-    function set(el,{icon='',img='',label='',badge='',soft=false,at=null}={}){
+    // el: кнопка; opts: {icon (ключ ICONS) | img (адрес картинки), label, badge, soft, help, race, at:{x,y,z} | null}
+    // help:true — значок «Помочь жителю» (картинка дела + ладошка), один на всю игру.
+    function set(el,{icon='',img='',label='',badge='',soft=false,help=false,race=false,at=null}={}){
         inject();
         const key=icon+'|'+img+'|'+badge;
         if(el._pinKey!==key){
             el._pinKey=key;
             el.innerHTML=(ICONS[icon]||(img?'<img alt="" src="'+img+'">':''))+(badge?'<span class="pin-badge">'+badge+'</span>':'');
         }
-        el.classList.add('world-pin');el.classList.toggle('soft',!!soft);
+        el.classList.add('world-pin');el.classList.toggle('soft',!!soft);el.classList.toggle('help',!!help);el.classList.toggle('race',!!race);
         if(label&&el.getAttribute('aria-label')!==label){el.setAttribute('aria-label',label);el.title=label;}
         el._pinAt=at;tracked.add(el);
     }
     // Вернуть кнопке обычный вид (например, для короткого сообщения словами).
     function clear(el){
         if(!el.classList.contains('world-pin'))return;
-        el.classList.remove('world-pin','soft','pin-crowd');el._pinKey=null;el._pinAt=null;el.style.left=el.style.top='';
+        el.classList.remove('world-pin','soft','help','race','pin-crowd');el._pinKey=null;el._pinAt=null;el.style.left=el.style.top='';
         tracked.delete(el);
     }
     // Кого оставить: ближние к жителю на экране, не больше MAX, без наложений. Чистая функция для тестов.
@@ -107,6 +116,8 @@ body:has(#landscape-menu:not([hidden]),#life-menu[open],#hero-panel:not([hidden]
         const keep=choose(items,h);
         els.forEach((el,i)=>el.classList.toggle('pin-crowd',!keep.has(i)));
     }
-    return {set,clear,update,choose,signPicture,icons:ICONS,MAX};
+        // Значок «Помочь жителю»: img — картинка дела (../ui/toys/<имя>.webp), at — над головой.
+    const help=(el,{img,label,at})=>set(el,{img,label,at,help:true});
+    return {set,help,clear,update,choose,signPicture,icons:ICONS,MAX};
 })();
 globalThis.WorldPins=WorldPins;

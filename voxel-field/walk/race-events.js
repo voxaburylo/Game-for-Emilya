@@ -78,7 +78,7 @@ function raceFleet(T,root,ground,shadows){
         if(!bots){for(const v of shadows)v.setScalar(0);for(const c of cars)c.mesh.visible=false;return;}
         if(!cars.length&&!loading&&T.GLTFLoader){
             loading=true;
-            new T.GLTFLoader().load('city/cars/hatchback.glb',g=>{
+            const got=g=>{
                 for(const [i,paint] of [0x255dd2,0xf9ae1b,0x36836c].entries()){
                     const c={mesh:g.scene.clone(true),model:'hatchback',hw:1.025,hd:1.915,
                         netTune:{paint,num:12+i,wing:true,race:1}};
@@ -88,7 +88,10 @@ function raceFleet(T,root,ground,shadows){
                     c.mesh.visible=false;root.add(c.mesh);cars.push(c);
                 }
                 if(active)show(active,0);
-            },undefined,()=>{loading=false;});
+            };
+            const url='city/cars/hatchback.glb';
+            if(T.GLTFLoader.shared)T.GLTFLoader.shared(url).then(got,()=>{loading=false;});
+            else new T.GLTFLoader().load(url,got,undefined,()=>{loading=false;});
         }
         for(const [i,bot] of bots.entries()){
             bot.advance(seconds);

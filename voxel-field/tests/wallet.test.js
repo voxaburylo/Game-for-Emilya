@@ -24,6 +24,13 @@ function fakeServer(){
             w.coins=Math.max(0,w.coins+took);
             return {data:{coins:w.coins,cut:delta-took}};
         }
+        if(name==='wallet_piggy'){
+            const w=wallets.get(me);w.piggy??=0;
+            if(!w.claimed){w.piggy+=Math.min(args.p_claim||0,100000);w.claimed=true;}
+            if(args.p_move>0){if(w.coins<args.p_move)return {error:new Error('мало монет')};w.coins-=args.p_move;w.piggy+=args.p_move;}
+            if(args.p_move<0){if(w.piggy<-args.p_move)return {error:new Error('мало в копилке')};w.piggy+=args.p_move;w.coins-=args.p_move;}
+            return {data:{coins:w.coins,piggy:w.piggy,grew:0}};
+        }
         return {error:new Error('no '+name)};
     };
     return {rpc,wallets,as(uid){me=uid;},set online(v){online=v;}};
@@ -136,4 +143,28 @@ test('Без связи игра работает как раньше, свер�
     srv.online=true;
     assert.equal(await w.sync(),true);
     assert.equal(srv.wallets.get('A').coins,350);
+});
+
+// Копилка на сервере (21.12, T7 №10): у каждого аккаунта своя, копилка устройства уходит только «хозяину».
+test('Копилка: своя у каждого аккаунта, перевод меняет монеты и копилку вместе',async()=>{
+    const server=fakeServer(),store=device();
+    let shown=null;
+    const piggyA={local:()=>150,set:r=>shown=r};
+    server.as('A');
+    const a=createWallet({rpc:server.rpc,store,timers,piggy:piggyA}),ea=earthWith(500);
+    assert.ok(await a.attach(ea,'A'));
+    assert.equal(shown.piggy,150,'копилка устройства перенесена хозяину устройства');
+    ea.family.coins+=20;            // заработал, ещё не отправлено
+    const r=await a.movePiggy(100);
+    assert.equal(r.piggy,250);
+    assert.equal(ea.family.coins,420,'100 ушло в копилку, заработок не потерян');
+    assert.equal(server.wallets.get('A').coins,420);
+    await assert.rejects(a.movePiggy(-1000));
+    assert.equal(ea.family.coins,420,'ошибка ничего не меняет');
+    // Второй аккаунт на том же устройстве: копилка устройства ему не достаётся.
+    server.as('B');
+    let shownB=null;
+    const b=createWallet({rpc:server.rpc,store,timers,piggy:{local:()=>150,set:r=>shownB=r}});
+    assert.ok(await b.attach(earthWith(420),'B'));
+    assert.equal(shownB.piggy,0);
 });

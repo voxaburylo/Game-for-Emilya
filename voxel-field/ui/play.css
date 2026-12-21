@@ -89,7 +89,7 @@ html body #life-menu #install-game{
 }
 #install-game::before{content:"";width:36px;height:36px;border-radius:10px;background:url(riverside-192.png) center/cover}
 #life-menu #install-help{margin:8px 4px;font:600 15px/1.4 var(--ui-font);color:var(--ui-ink)}
-html body #life-hud #life-menu>.kid-grid>:is(button,a)[data-art],
+html body #life-hud #life-menu>.kid-grid>:is(button,a)[data-art]:not([hidden]),
 html body #landscape-menu.shelf-root #item-sections>button[data-shelf-tab],
 html body #hero-panel #produce .pantry-tile{
     display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:4px!important;
@@ -264,7 +264,7 @@ html body :is(#design:not([aria-pressed=true]),[data-picture=chest]){--sheet:url
 html body :is(#center,[data-shelf-tab=building],[data-picture=house]){--sheet:url(toys/house.webp);--grid:contain;--col:50%;--row:50%}
 html body :is([data-shelf-tab=furniture],[data-picture=chair]){--sheet:url(toys/chair.webp);--grid:contain;--col:50%;--row:50%}
 html body :is([data-shelf-tab=garden],[data-stock-group=Урожай],[data-picture=garden]){--sheet:url(toys/garden.webp);--grid:contain;--col:50%;--row:50%}
-html body :is([data-shelf-tab=farm],[data-farm=coop],[data-picture=hen]){--sheet:url(toys/hen.webp);--grid:contain;--col:50%;--row:50%}
+html body :is([data-shelf-tab=farm],[data-picture=hen]){--sheet:url(toys/hen.webp);--grid:contain;--col:50%;--row:50%}
 html body :is([data-shelf-tab=bag],#show-pack,[data-art=menu-bag],[data-picture=bag]){--sheet:url(toys/bag.webp);--grid:contain;--col:50%;--row:50%}
 html body :is([data-shelf-tab=tools],[data-stock-group=Инструменты],.fg-shop,[data-picture=tools]){--sheet:url(toys/tools.webp);--grid:contain;--col:50%;--row:50%}
 html body :is([data-shelf-tab=seeds],[data-art=garden-seeds],[data-picture=seeds]){--sheet:url(toys/seeds.webp);--grid:contain;--col:50%;--row:50%}

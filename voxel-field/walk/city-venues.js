@@ -388,10 +388,10 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             if(nearby!==wasNearby||here)displayRoom(nearby);
             const [u,v]=plan.local(p.x,p.z);
             if(nearby&&inside.visible&&staff){
-                if(plan.clinic){
-                    const exam=here?clinic?.treatment:null;
-                    staff.update(dt,u,v,exam?.progress??null,exam?.kind,clinic?.height);
-                }else staff.update(dt,u,v);
+                const exam=here?clinic?.treatment:null;
+                if(plan.clinic)staff.update(dt,u,v,exam?.progress??null,exam?.kind,clinic?.height,{busy:here&&!!clinic?.active,here});
+                else if(o.s==='police')staff.update(dt,u,v,here);
+                else staff.update(dt,u,v);
             }
             const open=!hidden&&(door.passer||Math.abs(u)<1.4&&Math.abs(v-Z)<2);
             door.open=Math.max(0,Math.min(1,door.open+(open?1:-1)*dt*4));
@@ -416,7 +416,11 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
                 // Passing the café shouldn't warm two 2048² character atlases
                 // for a hospital entirely behind the camera.
                 if(plan.clinic&&!staff&&(here||(!sealed&&(insideFootprint||windowVisible)))){
-                    staff=createClinicStaff(THREE,{inside,plan,shared,details});
+                    staff=createClinicStaff(THREE,{inside,plan,shared,details,mobile});
+                }
+                // Полицейские за стойкой и за компьютером (police-crew.js).
+                if(o.s==='police'&&!staff&&typeof createPoliceCrew==='function'&&(here||(!sealed&&(insideFootprint||windowVisible)))){
+                    staff=createPoliceCrew(THREE,{inside,plan,details});
                 }
                 // People in other venues (venue-crew.js and friends): VenueCrew[style].
                 const crewFor=!plan.clinic&&globalThis.VenueCrew?.[s];
@@ -453,6 +457,12 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
                     const distance=point.distanceTo(localRay.origin);
                     if(distance<(hit?.distance??limit))hit={distance,station};
                 }
+                if(hit?.station==='patient'){
+                    // Дать пациенту воды: куда встать и что сделать, в мире улицы.
+                    const life=staff.patients,id=hit.patient,at=life.spot(id);
+                    return {...hit,clinic:door.room,spot:plan.point(at.x,at.z),face:plan.point(at.face.x,at.face.z),
+                        valid:()=>!!staff&&staff.patients===life&&life.valid(id)&&active===door.room,help:()=>life.help(id)};
+                }
                 if(hit)return {...hit,clinic:door.room};
                 return;
             }
@@ -481,6 +491,9 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
 #hud-activity #venue-bar{position:static;transform:none;pointer-events:auto}
 #venue-bar button,#venue-service button{border:0;border-radius:22px;padding:10px 16px;min-height:44px;background:#326a49;color:white;font:700 15px system-ui}
 #venue-bar button{box-shadow:0 3px 12px #0004}
+#venue-bar button.pic{width:60px;height:60px;padding:0;border-radius:50%;border:3px solid #fff;display:inline-grid;place-items:center;vertical-align:middle}
+#venue-bar button.pic img{width:42px;height:42px;object-fit:contain;pointer-events:none}
+#venue-bar button.pic svg{width:34px;height:34px}
 #venue-bar button+button,#venue-service header button{background:#fbfaf3;color:#24302a;margin-left:8px}
 #venue-service{width:min(370px,92vw);box-sizing:border-box;border:none;border-radius:20px;padding:16px;max-height:85dvh;background:#fbfaf3;color:#24302a;font:16px system-ui}
 #venue-service::backdrop{background:#14231b99}
@@ -499,6 +512,13 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
     (document.getElementById('hud-activity')||document.body).append(bar);
     document.body.append(dialog);
     const [serve,exit]=bar.children;
+    // Кнопки картинками (дети не читают): картинка заведения — «к прилавку/купить», дверь — «выйти».
+    // Слово остаётся подсказкой (title, aria-label) для взрослого и для голоса.
+    const servePic=document.createElement('img');servePic.alt='';
+    serve.className='pic';serve.replaceChildren(servePic);
+    exit.className='pic';exit.setAttribute('aria-label','Выйти');exit.title='Выйти';
+    exit.innerHTML='<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3.6" stroke-linecap="round" stroke-linejoin="round"><path d="M18 34H8V6h10"/><path d="M17 20h18M29 13l7 7-7 7"/></svg>';
+    const servePics={shop:'market',cafe:'dish',bakery:'food',hospital:'heart',police:'police',post:'mail',office:'chat'};
     dialog.querySelector('button').onclick=()=>dialog.close();
     function menu(message=''){
         const {s,name}=active.item,id=hero(),selling=s==='shop',family=earth.family;
@@ -581,7 +601,9 @@ body:has(#object-acts,#act-status:not([hidden]),dialog[open]) #venue-bar,body:ha
         if(dialog.open&&!atCounter)dialog.close();
         if(!active)return;
         const label=active.plan.clinic?clinic?.label(active):!atCounter?'К прилавку':active.item.s==='shop'?'Городской склад':active.item.s==='post'?'Окошко':active.item.s==='office'?'Приёмная':active.item.s==='police'?'Дежурный':'Меню';
-        if(serve.textContent!==label)serve.textContent=label;
+        if(serve.title!==label){serve.title=label;serve.setAttribute('aria-label',label);}
+        const pic='../ui/toys/'+(servePics[active.item.s]||'market')+'.webp';
+        if(servePic.getAttribute('src')!==pic)servePic.src=pic;
     }
     function floorAt(x,z){
         const box=P.live.box;

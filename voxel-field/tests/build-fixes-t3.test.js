@@ -106,7 +106,7 @@ test('№8/№11: после фундамента сразу «Стены и п�
     const earth=read('earth.js');
     assert.match(earth,/if\(part==='foundation'&&!result\.reason&&!drawing\(\)\)\{selectMode\('room'\);return;\}/);
     assert.match(earth,/if\(value==='walk'&&\(document\.querySelector\('#build-bar'\)\?\.hidden===false/);
-    assert.match(read('furniture.js'),/if\(building\)message\(''\);else message\('Коснись тропы/);
+    assert.doesNotMatch(read('furniture.js'),/shelf.hidden=true;message\('Коснись тропы/);
 });
 test('№5: кнопка вверху возвращает «Предметы», когда стройка закрыта',()=>{
     assert.match(read('walk.js'),/else if\(!open&&\/Готово\/\.test\(designButton\.textContent\)[^\n]*\n[^\n]*\n\s*designButton\.textContent='Предметы'/);

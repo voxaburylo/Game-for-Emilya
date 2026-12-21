@@ -89,7 +89,8 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
     const loader=T.GLTFLoader?new T.GLTFLoader():null;
     const glb=new Map();
     function model(path){
-        if(!glb.has(path))glb.set(path,new Promise((ok,fail)=>loader?loader.load(path,g=>ok(g.scene),undefined,fail):fail(new Error('нет GLTFLoader'))));
+        if(!glb.has(path))glb.set(path,T.GLTFLoader?.shared?T.GLTFLoader.shared(path).then(g=>g.scene.clone(true)):
+            new Promise((ok,fail)=>loader?loader.load(path,g=>ok(g.scene),undefined,fail):fail(new Error('нет GLTFLoader'))));
         return glb.get(path);
     }
     function shadows(o){o.traverse(m=>{if(m.isMesh){m.castShadow=true;m.receiveShadow=true;}});return o;}
@@ -291,16 +292,10 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
     // ---------- значок «Погоняться» над гонщиком ----------
     const dare=document.createElement('button');
     dare.id='race-life-dare';dare.type='button';dare.hidden=true;dare.setAttribute('aria-label','Погонятися');
-    dare.innerHTML='<svg viewBox="0 0 48 48" aria-hidden="true"><path d="M12 6v38" stroke="#3b2f25" stroke-width="3.4" stroke-linecap="round"/>'+
-        [0,1,2,3].map(r=>[0,1,2,3].map(c=>'<rect x="'+(13.5+c*6.5)+'" y="'+(7+r*5.5)+'" width="6.5" height="5.5" fill="'+((r+c)%2?'#fff':'#1d1d1d')+'"/>').join('')).join('')+'</svg>';
-    const css=document.createElement('style');
-    css.textContent='#race-life-dare{position:fixed;z-index:89;width:62px;height:62px;margin:-31px 0 0 -31px;border-radius:50%;border:3px solid #fff;background:#e5553b;'+
-        'box-shadow:0 5px 14px #0006;padding:0;display:grid;place-items:center;animation:race-life-pulse 1.4s infinite;touch-action:manipulation}'+
-        '#race-life-dare svg{width:38px;height:38px}#race-life-dare[hidden]{display:none}@keyframes race-life-pulse{50%{transform:scale(1.1)}}';
-    document.head.append(css);document.body.append(dare);
+    // Общий вид значков над вещами (ui/world-pins.js): круг с картинкой клетчатого флажка.
+    document.body.append(dare);
     let dareTrack=null;
     dare.onclick=()=>{if(dareTrack&&!raceTrack.active){dare.hidden=true;raceTrack.begin(dareTrack,'npc');}};
-    const v3=new T.Vector3();
     function offer(me,walker){
         let best=null,bd=20;
         if(me&&!raceTrack.active&&!raceTrack.hold)for(const d of drivers){
@@ -308,9 +303,8 @@ function createRaceLife(T,scene,{ground,autos,raceTrack,camera,mobile,shadow,pre
             const dist=Math.hypot(d.car.x-me.x,d.car.z-me.z);if(dist<bd){bd=dist;best=d;}
         }
         if(!best||!camera){if(!dare.hidden)dare.hidden=true;dareTrack=null;return;}
-        v3.set(best.car.x,best.car.mesh.position.y+2.3,best.car.z).project(camera);
-        if(v3.z>1||Math.abs(v3.x)>.92||Math.abs(v3.y)>.85){dare.hidden=true;return;}
-        dare.style.left=((v3.x+1)/2*innerWidth).toFixed(0)+'px';dare.style.top=((1-v3.y)/2*innerHeight).toFixed(0)+'px';
+        globalThis.WorldPins?.set(dare,{icon:'flag',race:true,label:'Погонятися',
+            at:{x:best.car.x,y:best.car.mesh.position.y+2.3,z:best.car.z}});
         dareTrack=best.track;dare.hidden=false;
     }
 
