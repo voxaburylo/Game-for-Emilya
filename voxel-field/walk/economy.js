@@ -42,7 +42,11 @@ const economyDreams=[
     {id:'rich',emoji:'💰',name:'Накопить 2000 ₵',price:2000,how:'Просто копи: огород, рыбалка, лавки.',done:s=>s.coins>=2000},
 ].sort((a,b)=>a.price-b.price);  // от дешёвой мечты к дорогой
 
-const dreamArt={bike:'bike',pet:'cat',car:'garage',tractor:'tractor',coop:'hen',farm:'egg',flat:'chair',shop:'market',land:'garden',house:'house',restaurant:'dish',rich:'coins'};
+// Картинка мечты: игрушка из ui/toys или снимок вещи из игры (путь с «/»).
+// 21.12: машина — машина, а не гараж; ферма — трактор с полем, квартира — комната, не кресло.
+const dreamArt={bike:'bike',pet:'cat',car:'../walk/icons/cars/hatchback.webp',tractor:'../walk/icons/machines/tractor.webp',coop:'hen',
+    farm:'../walk/models/harvest-wheat.png',flat:'../ui/icons/home.webp',shop:'market',land:'garden',house:'house',restaurant:'dish',rich:'coins'};
+const dreamSrc=id=>{const a=dreamArt[id]||'coins';return a.includes('/')?a:'../ui/toys/'+a+'.webp';};
 
 function createEconomy(earth,{message,openProperty,wages=0}={}){
     const storage='riverside.walk.economy.v1',family=earth.family;
@@ -128,12 +132,13 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
     }
     function billParts(s=assets()){
         const parts=[];
-        if(s.area)parts.push(['🏠 Дом '+s.area+' м²',s.area*economyRules.perSquareMetre]);
-        if(s.shops)parts.push(['🏪 Лавки: '+s.shops,s.shops*economyRules.perShop]);
-        if(s.land)parts.push(['🌳 Земля: '+s.land+' '+word(s.land,'кусок','куска','кусков'),s.land*economyRules.perLand]);
-        if(s.coops)parts.push(['🐔 Курятник',s.coops*economyRules.perCoop]);
-        if(s.sellers)parts.push(['🧑‍💼 Продавцы: '+s.sellers,s.sellers*economyRules.perSeller]);
-        return parts.map(([t,n])=>[t,Math.round(n)]).filter(p=>p[1]>0);
+        // Третье поле — картинка строки в окне «Счета».
+        if(s.area)parts.push(['🏠 '+s.area+' м²',s.area*economyRules.perSquareMetre,'house']);
+        if(s.shops)parts.push(['🏪 × '+s.shops,s.shops*economyRules.perShop,'market']);
+        if(s.land)parts.push(['🌳 × '+s.land,s.land*economyRules.perLand,'garden']);
+        if(s.coops)parts.push(['🐔 × '+s.coops,s.coops*economyRules.perCoop,'hen']);
+        if(s.sellers)parts.push(['🧑‍💼 × '+s.sellers,s.sellers*economyRules.perSeller,'abacus']);
+        return parts.map(([t,n,pic])=>[t,Math.round(n),pic]).filter(p=>p[1]>0);
     }
     const billTotal=parts=>parts.reduce((a,p)=>a+p[1],0);
     function word(n,one,few,many){n=Math.abs(n)%100;const k=n%10;return n>10&&n<20?many:k===1?one:k>=2&&k<=4?few:many;}
@@ -147,7 +152,8 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
         if(!Number.isFinite(days)){state.lastDay=today;save();return;}
         if(days<=0)return; // Перевод часов назад не открывает второй день процентов.
         state.lastDay=today;
-        if(state.piggy>0&&days>0){
+        // С аккаунтом проценты копилки считает сервер (wallet_piggy), по своему времени.
+        if(state.piggy>0&&days>0&&!serverPiggy()){
             let grow=0;for(let i=0;i<days;i++){const g=Math.floor(Math.min(state.piggy,economyRules.piggyCap)*economyRules.piggyRate);if(!Number.isSafeInteger(state.piggy+g))break;state.piggy+=g;grow+=g;}
             if(grow>0){walkNotice('🐷 Копилка выросла · +₵ '+grow,'теперь в копилке ₵ '+state.piggy);emit('piggy-grew',{amount:grow});}
         }
@@ -225,7 +231,30 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
         lastCoins=previous;
         return false;
     }
+    // Копилка на сервере (21.12): есть аккаунт и связь — копилка этого аккаунта, а не устройства.
+    function serverPiggy(){return !!globalThis.Wallet?.inner;}
+    function applyServer(res){
+        if(!res||!Number.isSafeInteger(res.piggy))return;
+        state.piggy=res.piggy;save();
+        if(res.grew>0){walkNotice('🐷 Копилка выросла · +₵ '+res.grew,'теперь в копилке ₵ '+state.piggy);emit('piggy-grew',{amount:res.grew});}
+        render(true);refreshBar?.();
+    }
+    let moving=false;
     function transfer(amount){
+        if(globalThis.Wallet?.piggyReady){
+            if(moving)return;
+            rollDay();watchCoins();
+            if(!amount||amount>family.coins||state.piggy+amount<0)return;
+            moving=true;
+            globalThis.Wallet.movePiggy(amount).then(res=>{
+                // Монеты ушли в копилку (или вернулись) — это не трата и не заработок.
+                lastCoins=family.coins;
+                if(amount>0)emit('saved',{amount});
+                applyServer({...res,grew:res.grew});
+            }).catch(()=>message?.('Перевод не сохранён. Монеты остались на месте.'))
+              .finally(()=>{moving=false;render(true);});
+            return;
+        }
         rollDay();watchCoins();
         if(!amount||!Number.isSafeInteger(state.piggy+amount)||state.piggy+amount<0||amount>family.coins)return;
         state.piggy+=amount;
@@ -281,12 +310,71 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
 #economy-panel .eco-pig{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}#economy-panel .eco-pig button{flex:1 1 40%;min-height:40px}
 #economy-panel progress{width:100%;height:10px;accent-color:#d9a531}
 #economy-panel .eco-close{border:0;background:none;font-size:24px;line-height:1;cursor:pointer;color:#55604f}
+/* 21.12: картинки вместо абзацев */
+#economy-panel .eco-dreams{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin-top:6px}
+#economy-panel .eco-dreams .eco-dream{display:flex;flex-direction:column;align-items:center;gap:4px;margin:0;padding:8px 6px;text-align:center}
+#economy-panel .eco-dreams .eco-dream b{font-size:15px}
+#economy-panel .eco-dreams .eco-dream progress{height:7px}
+#economy-panel .eco-pic{width:64px;height:64px;object-fit:contain}
+#economy-panel .eco-goal{display:grid;grid-template-columns:96px 1fr;gap:12px;align-items:center;border:2px solid #d9a531;border-radius:16px;background:#fff4d6;padding:10px}
+#economy-panel .eco-goal .eco-pic{width:96px;height:96px}
+#economy-panel .eco-goal b{display:block;font-size:15px;margin-bottom:6px}
+#economy-panel .eco-goal.ready{animation:eco-hop 1s ease-in-out infinite alternate}
+@keyframes eco-hop{to{box-shadow:0 0 0 6px #f2b41755}}
+@media(prefers-reduced-motion:reduce){#economy-panel .eco-goal.ready{animation:none}}
+#economy-panel .eco-sum{font:800 16px system-ui;color:#2e3b2f}
+#economy-panel .eco-acts{display:flex;gap:8px;margin-top:8px}
+#economy-panel .eco-acts button{flex:1;display:flex;align-items:center;justify-content:center;gap:8px;min-height:64px;border-radius:16px;border:2px solid #dfe3d6;background:#fff;font:800 26px system-ui;color:#2f7a52;cursor:pointer}
+#economy-panel .eco-acts button.eco-go{border-color:#2f7a52;background:#e9f5e1}
+#economy-panel .eco-acts img{width:48px;height:48px;object-fit:contain}
+#economy-panel .eco-orders{display:grid;grid-template-columns:repeat(auto-fill,minmax(104px,1fr));gap:8px}
+#economy-panel .eco-order{position:relative;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 4px 6px;border:2px solid #dfe3d6;border-radius:14px;background:#fff}
+#economy-panel .eco-order.have{border-color:#9fcf86;background:#f2f9ec}
+#economy-panel .eco-order b{font-size:16px;color:#2e3b2f}
+#economy-panel .eco-need{font:800 14px system-ui;color:#5a6670}
+#economy-panel .eco-buyer{position:absolute;left:4px;top:4px;width:30px;height:30px;object-fit:contain}
+#economy-panel .eco-has{position:absolute;right:4px;top:4px;font:700 12px system-ui;color:#3d7a32}
+#economy-panel .eco-good{display:inline-flex;--icon-size:54px;font-style:normal}
+#economy-panel .eco-trend{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px;padding:8px 12px;border-radius:14px;background:#fff1e0}
+#economy-panel .eco-trend.low{background:#eef1f6}
+#economy-panel .eco-trend i{font-style:normal;font-size:28px}
+#economy-panel .eco-trend .eco-good{--icon-size:44px}
+#economy-panel .eco-trend b{font-size:18px;margin-left:auto}
+#economy-panel .eco-day{display:flex;gap:8px;margin-bottom:6px}
+#economy-panel .eco-day span{flex:1;display:flex;align-items:center;gap:6px;padding:6px 10px;border-radius:14px;background:#f2f9ec;font-size:17px}
+#economy-panel .eco-day .down{background:#fbeeee}
+#economy-panel .eco-day img,#economy-panel .eco-bill img{width:40px;height:40px;object-fit:contain}
+#economy-panel .eco-bill{display:grid;grid-template-columns:44px 1fr auto;align-items:center;gap:10px;padding:4px 8px;margin:4px 0;border-radius:12px;background:#fffdf6;font-size:16px}
+#economy-panel .eco-bill i{font-style:normal;font-size:28px;text-align:center}
+#economy-panel .eco-bill.total{background:#fff4d6;font-weight:800}
+#economy-panel .eco-bill.wait{background:#fff1e0}
 `;
     document.head.append(style);
 
     function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e;}
     const coin=n=>'₵ '+Math.round(n).toLocaleString('ru-RU');
-
+    const picture=n=>globalThis.WalkPanels?.picture?globalThis.WalkPanels.picture(n):el('img',{alt:'',src:n.includes('/')?n:'../ui/toys/'+n+'.webp'});
+    const dreamPic=d=>el('img',{className:'eco-pic',src:dreamSrc(d.id),alt:''});
+    // Товар — той же картинкой, что в рюкзаке и телефоне (life-hud.js отдаёт свою карту картинок).
+    function goodPic(id){
+        const i=el('i',{className:'eco-good'});
+        i.setAttribute('data-art',globalThis.goodArt?.(id)||(typeof foodStock==='object'&&foodStock[id]?.art)||'kitchen-meal');
+        i.title=goodName(id);return i;
+    }
+    const buyerPics={'Кафе':'../walk/icons/food/coffee.webp','Пекарня':'../walk/icons/food/bread.webp','Стройка':'../ui/toys/logs.webp','Магазин':'../ui/toys/market.webp'};
+    const buyerPic=b=>buyerPics[b]||'../ui/toys/market.webp';
+    // Куда идти за мечтой: картинка места и стрелка. Нет места — нет кнопки (машину ищут на улице).
+    function dreamGo(d){
+        const click=id=>()=>document.getElementById(id)?.click();
+        const shop=()=>{click('design')();};
+        switch(d.id){
+        case 'bike':case 'coop':case 'house':return {pic:'tools',run:shop};
+        case 'pet':return {pic:'paw',run:()=>{click('menu-phone')();document.querySelector('#sale-phone [data-page=paw]')?.click();}};
+        case 'farm':case 'shop':case 'restaurant':return globalThis.BizLadder?{pic:'abacus',run:()=>globalThis.BizLadder.open()}:null;
+        case 'flat':return openProperty?{pic:'../ui/icons/home.webp',run:()=>openProperty()}:null;
+        default:return null;
+        }
+    }
     const panel=el('section',{id:'economy-panel',className:'ui-panel',hidden:true});
     panel.setAttribute('role','dialog');panel.setAttribute('aria-label','Кошелёк');
     document.body.append(panel);
@@ -300,38 +388,41 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
         const s=assets(),parts=billParts(s),daily=billTotal(parts);
         const close=el('button',{className:'eco-close',type:'button',textContent:'×'});close.setAttribute('aria-label','Закрыть');close.onclick=hide;
         const kids=[el('h2',{},el('span',{textContent:'Кошелёк'}),close),
-            el('div',{className:'eco-big',textContent:coin(family.coins)}),
-            el('div',{className:'eco-row'},el('span',{textContent:'Сегодня заработано'}),el('b',{textContent:'+'+coin(state.today.earned)})),
-            el('div',{className:'eco-row'},el('span',{textContent:'Сегодня потрачено'}),el('b',{textContent:'−'+coin(state.today.spent)}))];
-        if(openProperty){
-            const property=el('button',{id:'property-open',type:'button'},WalkPanels.picture('house'),'Дом и бизнес');
-            property.onclick=()=>{hide();openProperty();};
-            kids[1].append(property);
-        }
-        if(state.today.bill)kids.push(el('div',{className:'eco-row'},el('span',{textContent:'Сегодня оплачен счёт'}),el('b',{textContent:'−'+coin(state.today.bill)})));
+            el('div',{className:'eco-big',textContent:coin(family.coins)})];
+        // 21.12: окно для ребёнка, который не читает — картинки, числа и стрелки вместо абзацев.
+        // Кнопки «Дом и бизнес» тут больше нет: жильё — «Владения», дела — «Бизнес» в меню.
 
         const dreamsAt=kids.length;
         const dream=economyDreams.find(d=>d.id===state.dream);
-        if(dream){
-            const bar=el('progress',{max:dream.price,value:Math.min(dream.price,savings())});
-            kids.push(el('p',{},el('b',{textContent:dream.emoji+' '+dream.name})),bar,
-                el('p',{textContent:savings()>=dream.price?'Хватает! '+(state.piggy?'Не забудь забрать деньги из копилки. ':'')+dream.how:'Накоплено '+coin(Math.min(savings(),dream.price))+' из '+coin(dream.price)+' (кошелёк и копилка). Ещё '+coin(dream.price-savings())+'.'}));
-        }else kids.push(el('p',{textContent:'На что будем копить? Выбери мечту. За её исполнение получишь звезду и опыт.'}));
         if(dream&&!pickDream){
-            const change=el('button',{type:'button',className:'ui-btn',textContent:'Сменить мечту'});
-            change.onclick=()=>{pickDream=true;render(true);};kids.push(change);
-        }
-        if(!dream||pickDream)for(const d of economyDreams){
-            const done=state.done.includes(d.id);
-            const b=el('button',{type:'button',className:'eco-dream'+(done?' done':'')+(d.id===state.dream?' on':'')},
-                el('i',{textContent:done?'⭐':d.emoji}),el('span',{},d.name,el('small',{textContent:done?'Сбылась!':d.how})),
-                el('b',{textContent:done?'':coin(d.price)}));
-            if(!done&&globalThis.WalkPanels){
-                if(dreamArt[d.id])b.firstChild.replaceChildren(WalkPanels.picture(dreamArt[d.id]));
+            const have=Math.min(savings(),dream.price),ready=savings()>=dream.price;
+            const card=el('div',{className:'eco-goal'+(ready?' ready':'')},dreamPic(dream),
+                el('div',{},el('b',{textContent:dream.name}),el('progress',{max:dream.price,value:have}),
+                    el('span',{className:'eco-sum',textContent:coin(have)+' / '+coin(dream.price)})));
+            card.title=dream.how;kids.push(card);
+            const row=el('div',{className:'eco-acts'});
+            const go=dreamGo(dream);
+            if(go){
+                const b=el('button',{type:'button',className:'eco-go'},picture(go.pic),el('span',{textContent:'➜'}));
+                b.setAttribute('aria-label',dream.how);b.title=dream.how;b.onclick=()=>{hide();go.run();};row.append(b);
             }
-            if(done)b.disabled=true;
-            else b.onclick=()=>{pickDream=false;state.dream=d.id===state.dream?null:d.id;state.ready=savings()>=d.price;save();refreshBar();render();};
-            kids.push(b);
+            const change=el('button',{type:'button',className:'eco-swap'},picture('stars'),el('span',{textContent:'⟳'}));
+            change.setAttribute('aria-label','Сменить мечту');change.title='Сменить мечту';
+            change.onclick=()=>{pickDream=true;render(true);};row.append(change);
+            kids.push(row);
+        }else{
+            const grid=el('div',{className:'eco-dreams'});
+            for(const d of economyDreams){
+                const done=state.done.includes(d.id);
+                const b=el('button',{type:'button',className:'eco-dream'+(done?' done':'')+(d.id===state.dream?' on':'')},
+                    dreamPic(d),el('b',{textContent:done?'⭐':coin(d.price)}));
+                if(!done){const bar=el('progress',{max:d.price,value:Math.min(d.price,savings())});b.append(bar);}
+                b.setAttribute('aria-label',d.name+(done?' — сбылась':' · '+coin(d.price)));b.title=d.name+'. '+d.how;
+                if(done)b.disabled=true;
+                else b.onclick=()=>{pickDream=false;state.dream=d.id===state.dream?null:d.id;state.ready=savings()>=d.price;save();refreshBar();render(true);};
+                grid.append(b);
+            }
+            kids.push(grid);
         }
 
         const savingsAt=kids.length;
@@ -348,37 +439,58 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
         }
         kids.push(pig);
         const marketAt=kids.length;
+        // «Рынок»: что ждут кафе, пекарня, магазин и стройка — картинка товара, сколько нужно и цена.
+        // Цена та же, что в «Телефон → Продажа» (earth.sellPrice): один товар — одна цена.
         if(earth.orders){
-            kids.push(el('h3',{textContent:'Заказы города'}),el('p',{textContent:'Отнеси товары к прилавку магазина. Доплата за дефицит уже в цене. Первыми показаны товары из рюкзака.'}));
-            for(const q of earth.orders().slice(0,7)){
+            const grid=el('div',{className:'eco-orders'});
+            for(const q of earth.orders().slice(0,8)){
                 const n=earth.quantity(q.id);
-                kids.push(el('div',{className:'eco-row'},el('span',{textContent:q.buyer+' · '+q.name+' × '+q.need+(n?' · есть '+n:'')}),
-                    el('b',{textContent:coin(q.price)+'/шт.'})));
+                const tile=el('div',{className:'eco-order'+(n?' have':'')},
+                    el('img',{className:'eco-buyer',src:buyerPic(q.buyer),alt:''}),goodPic(q.id),
+                    el('span',{className:'eco-need',textContent:'× '+q.need}),el('b',{textContent:coin(q.price)}));
+                if(n)tile.append(el('span',{className:'eco-has',textContent:'🎒 '+n}));
+                tile.setAttribute('aria-label',q.buyer+' · '+q.name+' × '+q.need+' · '+coin(q.price));tile.title=q.buyer+' · '+q.name;
+                grid.append(tile);
             }
-            kids.push(el('p',{textContent:'Продажи через телефон тоже пополняют склад. Местные продукты удешевляют блюда в кафе и пекарне. Жители расходуют по единице каждого запаса за 10 минут.'}),
-                el('p',{textContent:'Брёвна на складе · '+earth.supply('log')+'. Скидка на фундамент по чертежу · '+earth.quarryDiscount()+'%. Первая оплата работы в каждом из двух карьеров даёт по 5%.'}));
+            if(grid.childElementCount)kids.push(grid);
         }
-
-        kids.push(el('p',{textContent:'Сегодня в полтора раза дороже · '+hotGoods().map(goodName).join(' и ').toLowerCase()+'. Завтра цена изменится.'}));
+        const hot=el('div',{className:'eco-trend hot'},el('i',{textContent:'🔥'}));
+        for(const id of hotGoods())hot.append(goodPic(id));
+        hot.append(el('b',{textContent:'× 1,5'}));
+        hot.title='Сегодня в полтора раза дороже · '+hotGoods().map(goodName).join(', ');
+        kids.push(hot);
         const cheap=Object.keys(market).filter(id=>recent(id)>=economyRules.freeSales);
-        kids.push(el('p',{textContent:cheap.length?'↓ Сейчас дешевле, потому что ты много продал: '+cheap.map(goodName).join(', ').toLowerCase()+'. Цена вернётся сама через несколько минут.':
-            'Продавай разное: если продать одного товара больше '+economyRules.freeSales+' штук подряд, цена на него ненадолго падает.'}));
-        const billsAt=kids.length;
-        kids.push(el('h3',{textContent:'Счёт за дом'}));
-        if(!parts.length)kids.push(el('p',{textContent:'Пока платить не за что. Когда построишь дом, откроешь лавку или купишь землю, раз в день будет приходить небольшой счёт: свет, вода и налог на землю.'}));
-        else{
-            for(const [t,n] of parts)kids.push(el('div',{className:'eco-row'},el('span',{textContent:t}),el('span',{textContent:coin(n)+' в день'})));
-            kids.push(el('div',{className:'eco-row'},el('b',{textContent:'Всего'}),el('b',{textContent:coin(daily)+' в день'})));
+        if(cheap.length){
+            const low=el('div',{className:'eco-trend low'},el('i',{textContent:'↓'}));
+            for(const id of cheap)low.append(goodPic(id));
+            low.append(el('b',{textContent:'⏳'}));
+            low.title='Много продано — ненадолго дешевле: '+cheap.map(goodName).join(', ');
+            kids.push(low);
         }
-        kids.push(el('p',{textContent:state.pending?'Ждёт оплаты: '+coin(state.pending)+'. Оплатится само из заработка: половина новых монет идёт на счёт, половина остаётся тебе. Штрафов нет.':
-            'Все счета оплачены. Оплата идёт сама, последние '+coin(economyRules.keep)+' никогда не забираются.'}));
+        const billsAt=kids.length;
+        // «Счета»: картинка — за что, справа — сколько в день. Сверху заработано/потрачено сегодня.
+        kids.push(el('div',{className:'eco-day'},
+            el('span',{className:'up'},picture('coins'),el('b',{textContent:'+'+coin(state.today.earned)})),
+            el('span',{className:'down'},picture('bag'),el('b',{textContent:'−'+coin(state.today.spent)}))));
+        if(!parts.length)kids.push(el('div',{className:'eco-bill free'},picture('house'),el('b',{textContent:'✓ 0'})));
+        else{
+            for(const [t,n,pic] of parts){
+                const r=el('div',{className:'eco-bill'},picture(pic||'house'),el('span',{textContent:t.replace(/^\S+\s/,'')}),el('b',{textContent:coin(n)}));
+                r.title=t;kids.push(r);
+            }
+            kids.push(el('div',{className:'eco-bill total'},picture('mail'),el('span',{textContent:'☀️'}),el('b',{textContent:coin(daily)})));
+        }
+        kids.push(el('div',{className:'eco-bill '+(state.pending?'wait':'paid')},el('i',{textContent:state.pending?'⏳':'✅'}),
+            el('span',{textContent:state.pending?'🧾':'🧾'}),el('b',{textContent:state.pending?coin(state.pending):'0'})));
+        kids.at(-1).title=state.pending?'Ждёт оплаты: оплатится само из заработка':'Все счета оплачены';
+        if(state.today.bill)kids.push(el('div',{className:'eco-bill paid'},el('i',{textContent:'✅'}),el('span',{textContent:'🧾'}),el('b',{textContent:'−'+coin(state.today.bill)})));
         const focused=panel.contains(document.activeElement)?document.activeElement:null;
         panel.replaceChildren(...kids);
         globalThis.WalkPanels?.pages(panel,kids[1],[
             ['piggy','Копилка',kids.slice(savingsAt,marketAt)],
-            ['heart','Мечта',kids.slice(dreamsAt,savingsAt)],
+            ['stars','Мечта',kids.slice(dreamsAt,savingsAt)],
             ['market','Рынок',kids.slice(marketAt,billsAt)],
-            ['mail','Счета',[...kids.slice(2,dreamsAt),...kids.slice(billsAt)]]
+            ['mail','Счета',kids.slice(billsAt)]
         ]);
         if(focused){
             const buttons=Array.from(panel.querySelectorAll('button'));
@@ -403,7 +515,7 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
     // Когда денег хватает — картинка подпрыгивает. Нажатие открывает кошелёк.
     let pic=null;
     if(wallet&&globalThis.WalkPanels){
-        pic=WalkPanels.picture('coins');pic.id='eco-dream-pic';pic.hidden=true;pic.alt='Мечта';
+        pic=picture('coins');pic.id='eco-dream-pic';pic.hidden=true;pic.alt='Мечта';
         pic.addEventListener('click',e=>{e.stopPropagation();panel.hidden?show():hide();});
         wallet.after(pic);
     }
@@ -415,7 +527,7 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
         if(pic){
             pic.hidden=!dream;
             if(dream){
-                const src='../ui/toys/'+(dreamArt[dream.id]||'coins')+'.webp';
+                const src=dreamSrc(dream.id);
                 if(!pic.src.endsWith(src.slice(2)))pic.src=src;
                 pic.classList.toggle('ready',savings()>=dream.price);
             }
@@ -443,7 +555,8 @@ function createEconomy(earth,{message,openProperty,wages=0}={}){
     function tick(){rollDay();watchCoins();watchLow();payBills();checkDreams();refreshBar();render();}
     tick();
     setInterval(tick,1000);
-    const api={get state(){return state;},price,sold,note,badge,hotGoods,assets,billParts,show,hide,tick,dreams:economyDreams,rules:economyRules};
+    if(globalThis.Wallet?.piggy)setTimeout(()=>applyServer(globalThis.Wallet.piggy),0);
+    const api={serverPiggy:applyServer,get state(){return state;},price,sold,note,badge,hotGoods,assets,billParts,show,hide,tick,dreams:economyDreams,rules:economyRules};
     globalThis.Economy=api;
     return api;
 }

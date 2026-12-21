@@ -98,11 +98,11 @@ test('Elina has the right game portrait when an account restores the look withou
         URL,document:{currentScript:{src:'https://game.invalid/walk/residents.js?v=1'}},
         localStorage:{getItem:key=>store.get(key)||null}
     });
-    assert.equal(choice.card.portrait,'https://game.invalid/walk/models/elina-rumi-portrait.jpg?v=people5');
+    assert.equal(choice.card.portrait,'https://game.invalid/walk/models/elina-rumi-portrait.jpg?v=people6');
     assert.equal(choice.portrait('mark'),null);
     store.set('riverside.look.portrait','data:custom');
     assert.equal(choice.card.portrait,'data:custom');
     store.delete('riverside.look.portrait');
     store.set('riverside.look',JSON.stringify(dress));
-    assert.equal(choice.card.portrait,'https://game.invalid/walk/models/elina-portrait.jpg?v=people5');
+    assert.equal(choice.card.portrait,'https://game.invalid/walk/models/elina-portrait.jpg?v=people6');
 });

@@ -18,7 +18,7 @@ import threading, functools, sys, shutil, base64, json, os
 
 ROOT = Path('voxel-field')
 OUT = ROOT / 'walk' / 'icons'
-GROUPS = ['furniture', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'roof-shapes', 'cars', 'machines', 'flowers', 'garden', 'rooms', 'sitework', 'interiors', 'food']
+GROUPS = ['furniture', 'foundations', 'walls', 'floors', 'wallpaper', 'roofs', 'roof-shapes', 'cars', 'machines', 'flowers', 'garden', 'rooms', 'sitework', 'interiors', 'food', 'farm', 'wild']
 
 args = sys.argv[1:]
 sheet_dir = None
@@ -42,7 +42,7 @@ def inspect(r):
     t = (ROOT / 'walk' / 'walk.js').read_text()
     a = '        requestAnimationFrame(frame);\n    }\n    // Build the video card'
     assert t.count(a) == 1, 'walk.js изменился: поправь якорь в shoot.py'
-    t = t.replace(a, 'window.g??={scene,camera,renderer,earth,resident,furniture,autos,get city(){return city},step:(dt=1/30)=>frame(last+dt*1000)};\n    }\n    // Build the video card')
+    t = t.replace(a, 'window.g??={scene,camera,renderer,earth,resident,furniture,autos,get city(){return city},get farm(){return typeof farm!=="undefined"?farm:null},step:(dt=1/30)=>frame(last+dt*1000)};\n    }\n    // Build the video card')
     r.fulfill(content_type='text/javascript', body=t)
 
 
@@ -148,6 +148,25 @@ async (group)=>{
           o.userData.cleanup=()=>{for(const k of keys)g.earth.beds.delete(k);g.earth.touch();g.step(1/30);};
           return o;}});
   }
+  // Ферма (farm.js): курятник, два забора, калитка, курица — те же модели, что ставит игра.
+  if(group==='farm'){
+      const P=g.farm.props;
+      const run=(id,n)=>{const {geometry,material}=P.fence(id),G=new T.Group();geometry.computeBoundingBox();
+          const b=geometry.boundingBox,w=Math.max(b.max.x-b.min.x,.5);
+          for(let k=0;k<n;k++){const m=new T.Mesh(geometry,material);m.position.x=(k-(n-1)/2)*w;G.add(m);}return G;};
+      L.push({id:'coop',name:'Курятник',old:null,make:async()=>P.coop()});
+      L.push({id:'fence-wood',name:'Забор',old:null,make:async()=>run('wood',3)});
+      L.push({id:'fence-rustic',name:'Жердевой забор',old:null,make:async()=>run('rustic',3)});
+      L.push({id:'gate',name:'Калитка',old:null,make:async()=>run('gate',1)});
+      L.push({id:'fence-remove',name:'Убрать забор',old:null,cross:1,make:async()=>run('wood',2)});
+      L.push({id:'hen',name:'Курица',old:null,make:async()=>{const h=P.hen(0);for(let k=0;k<40&&!h.children.length;k++)await new Promise(r=>setTimeout(r,50));return h;}});
+  }
+  // Лес (mushrooms.js): грибы той же модели и фактуры; мухомор ещё и перечёркнутый — «не трогать».
+  if(group==='wild'){
+      const shroom=k=>{const m=new T.Mesh(mushroomGeometry(T,k),mushroomMaterial(T,k));m.scale.setScalar(mushroomKinds[k].size);return m;};
+      for(const k of ['porcini','amanita'])L.push({id:k,name:mushroomKinds[k].name,old:'walk/models/harvest-'+(k==='amanita'?'porcini':k)+'.png',make:async()=>shroom(k)});
+      L.push({id:'amanita-no',name:'Мухомор не трогать',old:null,cross:1,make:async()=>shroom('amanita')});
+  }
   // B1: виды комнат — маленькие домики из настоящих фундамента, стен, пола и досок игры.
   const Z=iconScenes;
   if(group==='rooms')for(const [id,make,cross] of [['roomFoundation',()=>Z.foundation()],['room',()=>Z.room()],['blueprint',()=>Z.blueprint()],
@@ -239,6 +258,9 @@ with sync_playwright() as pw:
             index[group][data['id']] = {'name': data['name'], 'file': f'icons/{group}/{data["id"]}.webp', 'lum': data['lum']}
         print(group, len(index[group]), 'снимков', flush=True)
     (OUT / 'index.json').write_text(json.dumps(index, ensure_ascii=False, indent=1) + '\n')
+    if 'wild' in only:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import compose; compose.compose()
     if sheet_dir:
         sheet_dir.mkdir(parents=True, exist_ok=True)
         url = ev('async()=>iconStudio.sheet(__icons,14,128)')

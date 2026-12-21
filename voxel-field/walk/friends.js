@@ -14,13 +14,15 @@
 //  - Calls only between friends, the other side has to press «Ответить», both have a
 //    microphone button and «Положить трубку». Guests without an account cannot do any of this.
 function createFriends({client,me,people}){
-    const safe=text=>String(text||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16)||'Игрок';
+    // Ник — имя, его не переводят (ui/uk.js: «Лиса» не должна стать «Лисиця»).
+    const safe=text=>{const n=String(text||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16)||'Игрок';globalThis.ukKeep?.(n);return n;};
     const okId=v=>typeof v==='string'&&/^[0-9a-f-]{36}$/.test(v);
     const friends=new Map();    // uid -> {nick,topic,ch,online}
     const requests=new Map();   // uid -> nick: asked to be my friend
     const asked=new Map();      // uid -> nick: I asked them
     const blocked=new Map();    // uid -> nick
-    let loaded=false;
+    let loaded=false,failed=false;
+    const openMore=new Set();   // у каких друзей раскрыто «⋯» (не сворачиваем при перерисовке)
 
     // ---------- loading the lists from the server ----------
     let loading=null,again=false;
@@ -52,12 +54,12 @@ function createFriends({client,me,people}){
                         }
                         f.nick=nick;
                     }else if(r.requester===me)asked.set(other,nick);
-                    else{if(loaded&&!requests.has(other))toast(`${nick} хочет дружить`);requests.set(other,nick);}
+                    else{if(loaded&&!requests.has(other))askedToast(nick);requests.set(other,nick);}
                 }
                 for(const [id,f] of friends)if(!keep.has(id)){client.removeChannel(f.ch);friends.delete(id);if(call?.with===id)endCall('');}
                 for(const r of bl||[])blocked.set(r.blocked,names.get(r.blocked)||'Игрок');
-                loaded=true;
-            }catch(e){console.warn('friends',e);}
+                loaded=true;failed=false;
+            }catch(e){console.warn('friends',e);failed=true;}
             finally{loading=null;paint();if(again){again=false;load();}}
         })();
         return loading;
@@ -134,12 +136,13 @@ function createFriends({client,me,people}){
         pc.onconnectionstatechange=()=>{
             if(!call||call.pc!==pc)return;
             if(pc.connectionState==='connected'){call.state='talking';call.started=Date.now();clearTimeout(call.timer);paintCall();}
-            else if(pc.connectionState==='failed')endCall('Не получилось соединиться. Возможно, мешает сеть.');
+            else if(pc.connectionState==='failed'){toFriend(call.with,{t:'hangup'});endCall('📵 Не получилось соединиться. Возможно, мешает сеть.');}
         };
         return pc;
     }
     async function ring(id){
         if(call||!friends.has(id))return;
+        document.getElementById('life-menu')?.removeAttribute('open');
         if(!friends.get(id).online){toast('Друг сейчас не в игре');return;}
         call={with:id,nick:friends.get(id).nick,state:'calling',pc:null,mic:null,pending:[]};
         paintCall();
@@ -181,6 +184,8 @@ function createFriends({client,me,people}){
         else if(m.t==='hangup')endCall(call.state==='ringing'?`Пропущенный звонок от ${call.nick}`:'Разговор закончен');
         else if(m.t==='accept'&&call.state==='calling'){
             stopBeep();call.state='connecting';paintCall();
+            clearTimeout(call.timer);
+            call.timer=setTimeout(()=>{if(call&&call.state!=='talking'){toFriend(call.with,{t:'hangup'});endCall('📵 Не получилось соединиться. Возможно, мешает сеть.');}},25000);
             call.pc=peer();for(const t of call.mic.getTracks())call.pc.addTrack(t,call.mic);
             const offer=await call.pc.createOffer();await call.pc.setLocalDescription(offer);
             toFriend(call.with,{t:'sdp',d:{type:offer.type,sdp:offer.sdp}});
@@ -250,6 +255,14 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
 #friends-panel .empty,#friends-panel .note{color:#6c776f;font-size:13px;margin:4px 0}
 #friends-panel .note{margin-top:14px;padding:9px 11px;border-radius:12px;background:#eef3e8}
 #voice-bar[hidden]{display:none}
+#voice-bar:popover-open{right:auto;bottom:auto;margin:0;border:0;overflow:visible}
+#voice-bar button.big{min-width:52px;min-height:46px;font-size:24px;padding:4px 10px;border-radius:14px}
+#friends-panel .fr-face{flex:0 0 auto;width:34px;height:34px;border-radius:50%;object-fit:cover;background:#dfe6d8;display:inline-flex;align-items:center;justify-content:center;font:700 16px system-ui;color:#35503f}
+#friends-panel li button{min-width:40px;font-size:18px}
+#friends-panel li button.warn{background:#fff;border:2px solid #c8483a;color:#c8483a}
+#friends-panel button.plus{font:900 24px/1 system-ui!important;color:#fff}
+#friends-panel .fr-offline{display:flex;align-items:center;justify-content:center;gap:14px;padding:14px 0;font-size:30px}
+#friends-panel .by-nick .kid-emoji{font-size:22px;align-self:center}
 #voice-bar span{white-space:nowrap}
 #friends-panel .by-nick{display:flex;gap:6px;margin:10px 0 0}
 #friends-panel .by-nick input{flex:1;min-width:0;min-height:36px;border-radius:10px;border:1px solid #cfd6c6;padding:0 10px;font:15px system-ui}
@@ -272,7 +285,22 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
 
     function toast(text){walkFeedback(panel,text,3500);}
     function row(label,...buttons){return el('li',{},label,...buttons);}
-    function btn(text,onclick,cls=''){const b=el('button',{type:'button',className:cls,onclick},text);return b;}
+    function btn(text,onclick,cls='',label=''){const b=el('button',{type:'button',className:cls,onclick},text);if(label){b.setAttribute('aria-label',label);b.title=label;}return b;}
+    // Лицо игрока рядом с ником: его житель (если он сейчас в игре), иначе первая буква.
+    function face(uid,name){
+        const p=uid&&people().find(x=>x.uid===uid);
+        let src=null;try{src=p?.model&&typeof ResidentFace!=='undefined'?ResidentFace.portrait(p.model):null;}catch{}
+        if(!src&&p?.model)src='models/'+p.model+'-portrait.jpg?v=people6';
+        if(src){const img=el('img',{className:'fr-face',alt:'',src:String(src)});img.onerror=()=>img.replaceWith(el('b',{className:'fr-face'},String(name||'?')[0]));return img;}
+        return el('b',{className:'fr-face'},String(name||'?')[0]);
+    }
+    function nickSpan(text,...before){const s=el('span',{},...before,text);s.setAttribute('translate','no');return s;}
+    // Заявка в друзья: плашку можно нажать — откроется окно друзей.
+    function askedToast(nick){
+        walkNotice(`👋 ${nick} хочет дружить`,'',6000);
+        const n=[...document.querySelectorAll('#notice,#quest-toast,.walk-notice')].find(x=>x.textContent?.includes(nick));
+        if(n){n.style.cursor='pointer';n.onclick=()=>{panel.showModal();paint(true);};}
+    }
     function section(title,items,empty){
         const ul=el('ul');ul.append(...items);
         return [el('h3',{},title),items.length?ul:el('p',{className:'empty'},empty)];
@@ -285,75 +313,98 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
             if(requests.size)openBtn.append(el('b',{},String(requests.size)));
         }
         if(!panel.open)return;
-        const sig=JSON.stringify([me,loaded,[...requests],[...friends].map(([id,f])=>[id,f.nick,f.online]),people().map(p=>[p.uid,p.name]),[...asked.keys()],[...blocked.keys()],!!call,globalThis.Family?.sig]);
+        const sig=JSON.stringify([me,loaded,failed,[...openMore],[...requests],[...friends].map(([id,f])=>[id,f.nick,f.online]),people().map(p=>[p.uid,p.name]),[...asked.keys()],[...blocked.keys()],!!call,globalThis.Family?.sig]);
         if(sig===painted&&force!==true)return;painted=sig;
         const close=btn('×',()=>panel.close());close.setAttribute('aria-label','Закрыть');
         const head=el('div',{className:'head'},el('h2',{},'Друзья'),close);
         if(!me){
-            const signIn=btn('Войти или создать аккаунт',()=>Account.signOut(),'main');
-            panel.replaceChildren(head,el('p',{className:'note'},'Дружить и звонить можно только с аккаунтом. Так друзья сохранятся на любом телефоне и компьютере.'),signIn);
+            const signIn=btn('🔑 Войти',()=>Account.signOut(),'main','Войти или создать аккаунт');
+            panel.replaceChildren(head,el('p',{className:'note'},'🔑 → 👥 📞 Дружить и звонить можно только с аккаунтом.'),signIn);
             return;
         }
-        const reqs=[...requests].map(([id,name])=>row(el('span',{},name),btn('Принять',()=>answerRequest(id,true),'main'),btn('Нет',()=>answerRequest(id,false)),btn('🚫',()=>block(id,name),'warn')));
+        // 21.12 (T8): кнопки — значками (✓ ✕ 🚫 💔 🔓 📞), у каждого игрока — лицо его жителя.
+        const reqs=[...requests].map(([id,name])=>row(face(id,name),nickSpan(name),btn('✓',()=>answerRequest(id,true),'main','Принять'),btn('✕',()=>answerRequest(id,false),'','Нет'),btn('🚫',()=>block(id,name),'warn','Заблокировать')));
         const fr=[...friends].sort((a,b)=>(b[1].online-a[1].online)||a[1].nick.localeCompare(b[1].nick)).map(([id,f])=>{
-            const label=el('span',{},el('i',{className:f.online?'on':''}),f.nick);label.title=f.online?'В игре':'Не в игре';
-            const more=btn('⋯',()=>{more.replaceWith(btn('Удалить',()=>unfriend(id)),btn('🚫 Заблокировать',()=>block(id,f.nick),'warn'));});
-            more.setAttribute('aria-label','Ещё');
-            const callBtn=btn('📞',()=>{panel.close();ring(id);},'main');callBtn.disabled=!f.online||!!call;callBtn.setAttribute('aria-label','Позвонить');
-            return row(label,callBtn,...(globalThis.Family?.friendButtons?.(id,f.nick)||[]),more);
+            const label=nickSpan(f.nick,el('i',{className:f.online?'on':''}));label.title=f.online?'В игре':'Не в игре';
+            const extra=()=>[btn('💔',()=>{openMore.delete(id);unfriend(id);},'','Удалить из друзей'),btn('🚫',()=>{openMore.delete(id);block(id,f.nick);},'warn','Заблокировать')];
+            const more=btn('⋯',()=>{openMore.add(id);more.replaceWith(...extra());},'','Ещё');
+            const callBtn=btn('📞',()=>{panel.close();ring(id);},'main','Позвонить');callBtn.disabled=!f.online||!!call;callBtn.dataset.act='call';
+            return row(face(id,f.nick),label,callBtn,...(globalThis.Family?.friendButtons?.(id,f.nick)||[]),...(openMore.has(id)?extra():[more]));
         });
-        const out=[...asked].map(([id,name])=>row(el('span',{},name),el('em',{className:'empty'},'ждём ответа')));
+        const out=[...asked].map(([id,name])=>row(face(id,name),nickSpan(name),el('em',{className:'empty',title:'Ждём ответа'},'⏳')));
         const near=[];const seen=new Set();
         for(const p of people()){
             if(p.uid===me||seen.has(p.uid||p.name))continue;seen.add(p.uid||p.name);
-            if(p.uid&&(friends.has(p.uid)||blocked.has(p.uid)||asked.has(p.uid)))continue;
+            // Кто сам прислал заявку, уже стоит наверху в «Хотят дружить» — второй раз не показываем.
+            if(p.uid&&(friends.has(p.uid)||blocked.has(p.uid)||asked.has(p.uid)||requests.has(p.uid)))continue;
             const name=safe(p.name);
-            near.push(okId(p.uid)?row(el('span',{},name),btn('➕ Дружить',()=>ask(p.uid,name),'main'),btn('🚫',()=>block(p.uid,name),'warn'))
-                :row(el('span',{},name),el('em',{className:'empty'},'без аккаунта')));
+            near.push(okId(p.uid)?row(face(p.uid,name),nickSpan(name),btn('+',()=>ask(p.uid,name),'main plus','Дружить'),btn('🚫',()=>block(p.uid,name),'warn','Заблокировать'))
+                :row(face(null,name),nickSpan(name),el('em',{className:'empty',title:'Без аккаунта'},'👤✖')));
         }
         const byNick=el('form',{className:'by-nick'});
         const nickField=el('input',{placeholder:'Ник друга',maxLength:16,required:true,autocomplete:'off'});nickField.setAttribute('aria-label','Ник друга');
-        byNick.append(nickField,el('button',{type:'submit',className:'main'},'➕ Добавить'));
+        byNick.append(el('span',{className:'kid-emoji',title:'Найти по нику'},'🔎'),nickField,el('button',{type:'submit',className:'main plus',title:'Добавить',ariaLabel:'Добавить'},'+'));
         byNick.onsubmit=e=>{e.preventDefault();const n=nickField.value.trim();if(n.length>=2){askByNick(n);nickField.value='';}};
-        const bl=[...blocked].map(([id,name])=>row(el('span',{},name),btn('Разблокировать',()=>unblock(id))));
+        const bl=[...blocked].map(([id,name])=>row(face(id,name),nickSpan(name),btn('🔓',()=>unblock(id),'','Разблокировать')));
+        // Нет связи: значок и кнопка «ещё раз» вместо вечного «Загружаем…».
+        const offline=el('div',{className:'fr-offline'},el('span',{className:'kid-emoji',title:'Нет связи с сервером'},'📡✖'),btn('⟳',()=>{failed=false;paint(true);load();},'main','Попробовать ещё раз'));
         panel.replaceChildren(head,
             ...(globalThis.Family?.panelTop?.()||[]),
             ...(reqs.length?section('Хотят дружить',reqs,''):[]),
-            ...section('Мои друзья',fr,loaded?'Пока никого. Добавь игроков, которые сейчас рядом, или найди друга по нику.':'Загружаем…'),
+            ...(failed&&!loaded?[offline]:section('Мои друзья',fr,loaded?'Пока никого. Добавь игроков, которые сейчас рядом, или найди друга по нику.':'⏳')),
             byNick,
             ...(out.length?section('Ждут ответа',out,''):[]),
             ...section('Сейчас в игре',near,'Других игроков сейчас нет.'),
             ...(bl.length?section('Заблокированы',bl,''):[]),
-            el('p',{className:'note'},'🔒 Позвонить можно только другу, и он сам решает, ответить или нет. Не говори в игре свой адрес, школу и телефон. Если кто-то обижает — нажми 🚫.'));
+            el('p',{className:'note'},'🔒 Не говори свой адрес и телефон. Обижают — нажми 🚫.'));
     }
     setInterval(()=>{if(panel.open)paint();},3000);
 
-    const bar=el('div',{id:'voice-bar',hidden:true});document.body.append(bar);
-    let clock=0;
+    // 21.12 (T8): полоска звонка — «поверх всего» (popover): её не прячут ни меню ☰, ни любое окно.
+    // Раньше она жила в #top-chips, а тот скрыт, пока открыто меню или окно, и звонка не было видно.
+    const bar=el('div',{id:'voice-bar',hidden:true});bar.setAttribute('translate','no');
+    const top=typeof bar.showPopover==='function';if(top)bar.popover='manual';
+    document.body.append(bar);
+    let clock=0,raised=0;
+    function raise(){
+        // Окно, открытое после звонка, ложится сверху — поднимаем полоску снова.
+        if(!top||bar.hidden)return;
+        const n=document.querySelectorAll('dialog[open]').length;
+        if(bar.matches(':popover-open')&&n<=raised)return;
+        try{if(bar.matches(':popover-open'))bar.hidePopover();bar.showPopover();}catch{}
+        raised=n;
+    }
+    setInterval(raise,500);
+    function showBar(on){
+        bar.hidden=!on;
+        if(!top)return;
+        try{if(on){raised=-1;raise();}else if(bar.matches(':popover-open'))bar.hidePopover();}catch{}
+    }
     function paintCall(){
         clearInterval(clock);
-        if(!call){bar.hidden=true;bar.replaceChildren();paint();return;}
-        bar.hidden=false;if(panel.open)panel.close();
+        if(!call){showBar(false);bar.replaceChildren();paint();return;}
+        if(panel.open)panel.close();showBar(true);
         const who=call.nick;
         if(call.state==='ringing'){
-            bar.replaceChildren(el('span',{},`📞 Звонит ${who}`),btn('Ответить',answer,'main'),btn('Отклонить',declineCall,'warn'));
+            bar.replaceChildren(nickSpan(who,'📞 '),btn('📞',answer,'main big','Ответить'),btn('📵',declineCall,'warn big','Отклонить'));
         }else{
             const status=el('span');
             const muted=call.mic&&!call.mic.getAudioTracks()[0]?.enabled;
-            const mic=btn(muted?'🔇 Микрофон выкл.':'🎤 Микрофон вкл.',toggleMic);mic.setAttribute('aria-pressed',String(!muted));
+            const mic=btn(muted?'🔇':'🎤',toggleMic,'big',muted?'Микрофон выключен':'Микрофон включён');mic.setAttribute('aria-pressed',String(!muted));
             mic.disabled=!call.mic;
             const tick=()=>{
                 if(!call)return;
                 if(call.state==='talking'){const s=Math.floor((Date.now()-call.started)/1000);status.textContent=`🔊 ${who} · ${Math.floor(s/60)}:${String(s%60).padStart(2,'0')}`;}
-                else status.textContent=call.state==='calling'?`📞 Звоним ${who}…`:`📞 Соединяем с ${who}…`;
+                else status.textContent=call.state==='calling'?`📞 ${who} …`:`📞 ${who} ⏳`;
             };
             tick();clock=setInterval(tick,1000);
-            bar.replaceChildren(status,mic,btn('Положить трубку',hangUp,'warn'));
+            status.setAttribute('translate','no');
+            bar.replaceChildren(status,mic,btn('📵',hangUp,'warn big','Положить трубку'));
         }
         paint();
     }
 
 
     paint();
-    return {get friendIds(){return new Set(friends.keys());},isFriend:id=>friends.has(id),ask,ring};
+    return {get friendIds(){return new Set(friends.keys());},isFriend:id=>friends.has(id),isBlocked:id=>blocked.has(id),ask,ring};
 }

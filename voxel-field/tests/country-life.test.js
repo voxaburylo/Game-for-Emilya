@@ -7,6 +7,7 @@ const ROOT=path.join(__dirname,'..');
 function load(){
     const ctx=vm.createContext({console,Math,Object,Array,Number,String,JSON});
     vm.runInContext(fs.readFileSync(path.join(ROOT,'walk/city-roads.js'),'utf8').replace(/^const (cityDirtRoads|cityRoads)\b/mg,'var $1'),ctx);
+    vm.runInContext(fs.readFileSync(path.join(ROOT,'walk/town-brain.js'),'utf8'),ctx);
     vm.runInContext(fs.readFileSync(path.join(ROOT,'walk/country-life.js'),'utf8')+';this.CountryLife=CountryLife;this.countryFarm=countryFarm;this.countryFarmClear=countryFarmClear;',ctx);
     return ctx;
 }
@@ -70,4 +71,16 @@ test('Помощь: у каждого жителя есть значок и на
         assert.ok(fs.existsSync(path.join(ROOT,'ui/toys',art+'.webp')),art);
     assert.match(src,/earth\?\.receive\?\.\('egg'/);
     assert.match(src,/earth\?\.pay\?\.\(-/);
+});
+
+test('Хутор живёт в общем расписании города: жители записаны в TownBrain',()=>{
+    const ctx=load(),{CountryLife}=ctx,roles=CountryLife.build(piers);
+    const brain=vm.runInContext('TownBrain',ctx);
+    for(const r of roles){
+        assert.ok(brain.get('country.'+r.id),r.id);
+        // В 8:00 Степан на тракторе, Петрович на мостках: и мозг, и хутор видят одно место.
+        const b=brain.sample('country.'+r.id,480),s=CountryLife.sample(r,480);
+        if(!s.driving)assert.ok(Math.hypot(b.x-s.x,b.z-s.z)<1e-6,r.id);
+    }
+    assert.equal(CountryLife.sample(roles.find(r=>r.id==='petrovich'),480).job,'fish');
 });

@@ -54,7 +54,7 @@ test('Эмилия доступна в выборе и при повторном
     assert.ok(next.choice.remembered());
     assert.equal(await next.choice.choose(),'elina');
     assert.equal(next.choice.card.name,'Эмилия');
-    assert.match(next.choice.card.portrait,/models\/elina-portrait\.jpg\?v=people5$/);
+    assert.match(next.choice.card.portrait,/models\/elina-portrait\.jpg\?v=people6$/);
     next.menu.children.find(c=>c.id==='change-hero').onclick();
     const last=page(data),again=last.choice.choose();
     last.submit('lina');

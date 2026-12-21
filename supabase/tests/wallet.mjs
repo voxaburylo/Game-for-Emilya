@@ -66,4 +66,33 @@ await assert.rejects(pg.query(`select public.wallet_add('${B}', -1, 'shop-buy')`
 await assert.rejects(pg.query(`select public.wallet_add('00000000-0000-4000-8000-0000000000ff', 5, 'x')`), /нет кошелька/);
 // Синхронизация устройства после серверной покупки не затирает её.
 assert.equal((await sync(A, big.coins, big.coins - 5)).coins, big.coins - 30 - 5);
+
+// ===== Копилка на сервере (21.12) =====
+const piggy = async (uid, move, claim = 0) => (await as(uid, 'select public.wallet_piggy($1,$2) r', [move, claim]))[0].r;
+const coinsA = (await pg.query(`select coins from public.wallets where user_id='${A}'`)).rows[0].coins;
+// Первый вызов переносит копилку устройства, один раз.
+let r = await piggy(A, 0, 150);
+assert.equal(r.piggy, 150); assert.equal(Number(r.coins), Number(coinsA));
+r = await piggy(A, 0, 999);
+assert.equal(r.piggy, 150, 'второй перенос с устройства не прибавляет');
+// Положить и забрать: монеты и копилка меняются вместе, ничего не теряется.
+r = await piggy(A, 50);
+assert.equal(r.piggy, 200); assert.equal(Number(r.coins), Number(coinsA) - 50);
+r = await piggy(A, -200);
+assert.equal(r.piggy, 0); assert.equal(Number(r.coins), Number(coinsA) + 150);
+await assert.rejects(piggy(A, -1), /мало в копилке/);
+await assert.rejects(piggy(A, 10 ** 12), /неверные числа|мало монет/);
+// Чужая копилка не видна: у B своя, пустая, и копилка устройства уже не переносится второму аккаунту,
+// если игра не передала её (p_claim=0, устройство отдано A).
+r = await piggy(B, 0, 0);
+assert.equal(r.piggy, 0);
+// Проценты по времени сервера: прошло 5 дней — считаются только 3, +3% на первые 2000.
+await piggy(A, 1000);
+await pg.query(`update public.wallets set piggy_day = piggy_day - 5 where user_id='${A}'`);
+r = await piggy(A, 0);
+assert.equal(r.grew, 30 + 30 + 31); assert.equal(r.piggy, 1091);
+// Тот же день — второй раз не растёт (перевод часов на телефоне ничего не даёт: дата сервера).
+r = await piggy(A, 0);
+assert.equal(r.grew, 0);
+await assert.rejects(as('', 'select public.wallet_piggy(0,0)'));
 console.log('wallet.sql: всё в порядке');

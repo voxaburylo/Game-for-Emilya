@@ -509,7 +509,7 @@ async function mapWalk(world,earth,poses) {
     const life=lifeHud(earth,garden,p=>{fishing.interrupt();walkTo(p);});
     createQuests(earth,{showPage:p=>garden.showPage(p),openBag:life.openBag});
     hint.textContent='Коснись земли, чтобы выбрать действие, или реки, чтобы рыбачить';
-    document.querySelector('#center').onclick=()=>{x=-4;z=36;scale=mapScale=10.5;mapAngle=0;followCamera.pause();target=null;motionState.stop();garden.cancel();fishing.reset();};
+    document.querySelector('#center').onclick=()=>{const m=document.getElementById('life-menu');if(m?.open)m.open=false;x=-4;z=36;scale=mapScale=10.5;mapAngle=0;followCamera.pause();target=null;motionState.stop();garden.cancel();fishing.reset();};
     const soilArt=new Image();soilArt.src='models/soil-turn.webp';
     const bankPlants=bankPlantPatch(world,earth,ground);
     const gardenViews=new Image();gardenViews.src='models/garden-crop-stages.webp';
@@ -1916,6 +1916,24 @@ ${bedLight('terrainPoint.y')}
     //  Всё плавное: камера доезжает до цели, а не прыгает. Низ экрана, закрытый меню, не считается —
     //  дом виден над меню (сдвиг кадра, setViewOffset).
     let yawGoal=null,camPan=false,pitchGoal=null,focusGoal=null,spaceHeld=false;
+    // Зашёл в магазин, пекарню, кафе, больницу или полицию: камера плавно встаёт у двери
+    // и смотрит вглубь комнаты, на прилавок и работника (а не на улицу через стекло).
+    // Дверь заведения — на локальной +Z стороне (city-venues.js), камера = фокус − (sin yaw, cos yaw)·d.
+    let roomSeen=null,roomGoal=null;
+    function roomTurn(dt,touching){
+        const room=city.room||null;
+        if(room!==roomSeen){
+            roomSeen=room;
+            roomGoal=room&&!freeCam?(room.item.r||0)+Math.PI:null;
+            if(roomGoal!==null){pitch=Math.max(pitch,.5);}
+        }
+        if(roomGoal===null)return false;
+        if(touching){roomGoal=null;return false;}
+        const turn=Math.atan2(Math.sin(roomGoal-yaw),Math.cos(roomGoal-yaw));
+        if(Math.abs(turn)<.01){yaw+=turn;roomGoal=null;return false;}
+        yaw+=turn*(-Math.expm1(-dt*4));
+        return true;
+    }
     const camAngles=[['side',.62,'Сбоку'],['tilt',.95,'Под углом'],['top',1.38,'Сверху']];
     let camAngle=1;
     const camIcon={
@@ -2124,7 +2142,8 @@ ${bedLight('terrainPoint.y')}
         resident.position.set(home.x,ground(home.x,home.z),home.z); resident.rotation.y=Math.PI-1.17;
         yaw=-1.17;pitch=.58;zoomScale=1;viewBlend=0;followDistance=11.5;focusHeight=null;followCamera.pause();target=null;
     }
-    reset(); document.querySelector('#center').onclick=reset;
+    // «Додому» из меню ☰: меню закрывается, чтобы ребёнок увидел, что герой уже дома.
+    reset(); document.querySelector('#center').onclick=()=>{const m=document.getElementById('life-menu');if(m?.open)m.open=false;reset();};
     // Игрушки с настоящей физикой у дома: мяч, ящики, ведро, шина (toys.js, cannon-es).
     const toys=typeof createToys==='function'?createToys(THREE,scene,{ground,collision,home:()=>homestead.spawn()}):null;
     globalThis.walkToys=toys;
@@ -2197,7 +2216,7 @@ ${bedLight('terrainPoint.y')}
     // Городские службы: больница и скорая, полиция, пожарные (services.js, clinic.js).
     const services=createServices(THREE,scene,{city,earth,ground,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a)});
     const clinic=createClinic(services,{city,earth,message:t=>{hint.textContent=t;hint.hidden=!t;},react:(...a)=>person.react(...a),
-        player:{id:()=>ResidentChoice.selected,height:()=>person.height,walking:()=>!!target,
+        player:{id:()=>ResidentChoice.selected,height:()=>person.height,walking:()=>!!target,gesture:n=>person.gesture?.(n),
             busy:()=>garden.enabled||garden.building||tractor.driving||ride.riding||acts.acting||fishing.cast||social.open,
             face(q,dt){
                 const p=resident.position,turn=Math.atan2(p.x-q.x,p.z-q.z)-resident.rotation.y;
@@ -2516,7 +2535,8 @@ ${bedLight('terrainPoint.y')}
                     else if(acts.acting)acts.wake();
                     else{
                         acts.cancel();target=null;motionState.stop();
-                        if(venue?.crew)venue.crew();
+                        if(venue?.station==='patient')clinic.aid(venue);
+                        else if(venue?.crew)venue.crew();
                         else if(venue?.clinic)clinic.action(venue.clinic,venue.station);
                         else if(venue)acts.venueMenu(venue,e);
                         else acts.tap(ray,hit?.point,e,home.item);
@@ -2692,6 +2712,7 @@ ${bedLight('terrainPoint.y')}
     const crowd=typeof createTownCrowd==='function'?createTownCrowd(THREE,{scene,player:resident,collision,mobile,shadow:peopleShadow,city,
         surface:(x,z)=>globalThis.fishingPiers?.deckAt(x,z)??city.floorAt(x,z)??city.surface(x,z),
         pay:n=>earth.pay(-n),notice:(title,text)=>typeof walkNotice==='function'&&walkNotice(title,text,2500),
+        onHelp:t=>social.help(t),
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null}):null;
     globalThis.walkCrowd=crowd;   // для проверки
     // Машины горожан на асфальтовых улицах «Центра» (town-traffic.js): тормозят перед людьми.
@@ -2897,7 +2918,8 @@ ${bedLight('terrainPoint.y')}
                 yaw+=Math.atan2(Math.sin(turn),Math.cos(turn))*(-Math.expm1(-dt*2.2));
             }
             followCamera.pause();
-        }else yaw=followCamera.update(yaw,p.x-oldX,p.z-oldZ,dt,touching);
+        }else if(roomTurn(dt,touching))followCamera.pause();
+        else yaw=followCamera.update(yaw,p.x-oldX,p.z-oldZ,dt,touching);
         if(!driving&&!ride.riding&&dt>0)stepSoil(p.x,p.z,(p.x-oldX)/dt,(p.z-oldZ)/dt,dt);
         const floorY=floor(p.x,p.z),depthHere=riverLevel-floorY;
         const swimming=clamp((depthHere-.68)/.57,0,1);
@@ -3349,7 +3371,12 @@ ${bedLight('terrainPoint.y')}
         homePicker.chipState();
         if(homestead.loaded)return settleHome();
         hint.textContent='Нет связи с сервером: твой участок появится, когда вернётся интернет.';hint.hidden=false;
-        const off=homestead.onChange(()=>{if(!homestead.loaded)return;off();if(/^(Нет связи с сервером|Немає зв'язку із сервером)/.test(hint.textContent))hint.hidden=true;settleHome();});
+        // 21.12 (T1): без связи — значок сверху «нет сети, 🏡» с кнопкой «ещё раз», а не только строчка текста.
+        const netChip=document.createElement('button');netChip.type='button';netChip.id='home-net-chip';netChip.className='ui-chip';
+        netChip.textContent='📡✖ 🏡 ⟳';netChip.title='Нет связи с сервером. Нажми, чтобы попробовать ещё раз';netChip.setAttribute('aria-label',netChip.title);
+        netChip.onclick=()=>{netChip.disabled=true;netChip.textContent='📡 ⏳';homestead.load().catch(()=>{}).finally(()=>{netChip.disabled=false;netChip.textContent='📡✖ 🏡 ⟳';});};
+        document.body.append(netChip);
+        const off=homestead.onChange(()=>{if(!homestead.loaded)return;off();netChip.remove();if(/^(Нет связи с сервером|Немає зв'язку із сервером)/.test(hint.textContent))hint.hidden=true;settleHome();});
     });
     // Звери грузятся после того, как игра уже показалась: на медленном интернете
     // их 8 МБ моделей не задерживают первый кадр.

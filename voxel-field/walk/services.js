@@ -12,6 +12,49 @@ const serviceKinds={
     fire:{label:'Пожарные',came:'приехали',phone:'101',emoji:'🚒',station:'fire',body:0xb3261e,stripe:'#f2efe8',light:[0x2f7bff,0xff3b30],text:'ПОЖАРНАЯ',cab:'truck'},
 };
 
+// ---------- окно внутри здания службы картинками (пожарная часть, полиция, больница) ----------
+// Дети не читают: сверху большая картинка места, ниже плитки ui/tile.js с картинкой дела,
+// монеткой цены (или «+монеты» за работу) и дверью «выйти». Слова — только мелкой подписью и в title.
+//   cityInsideTiles(box,{img,title,note,leave,tiles:[{img,label,price,coins,earn,count,go,onClick}]})
+function cityInsideTiles(box,{img,title,note='',leave,tiles}){
+    const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+    if(!document.getElementById('inside-tiles-css')){
+        const css=document.createElement('style');css.id='inside-tiles-css';css.textContent=`
+#city-inside.tiles{width:min(440px,94vw)}
+#city-inside .in-hero{display:flex;align-items:center;justify-content:center;gap:10px;margin:0 0 10px}
+#city-inside .in-hero img{width:84px;height:84px;object-fit:contain}
+#city-inside .in-hero h2{margin:0;font-size:18px}
+#city-inside .in-note{font-size:13px;margin:-4px 0 10px;opacity:.75}
+#city-inside .in-tiles{display:grid;grid-template-columns:repeat(auto-fit,minmax(120px,1fr));gap:10px}
+#city-inside .in-tiles .ui-tile{--tile-w:100%;--tile-h:162px;--tile-pic:86px;min-height:0;padding:8px 6px;border-radius:16px;background:var(--ui-paper-2,#f3efe2);color:var(--ui-ink,#22362b)}
+#city-inside .in-tiles .ui-tile.go{outline:3px solid #2f7a52}
+#city-inside .in-tiles .ui-tile-price.earn{background:#e6f4ea;color:#1f6a3f}
+#city-inside .in-tiles .in-count{position:absolute;right:6px;top:6px;min-width:24px;height:24px;border-radius:12px;background:#2f7a52;color:#fff;font:800 13px/24px system-ui}
+#city-inside .in-tiles .in-door svg{width:56px;height:56px;color:#24302a}`;
+        document.head.append(css);
+    }
+    box.classList.add('tiles');
+    box.innerHTML=`<div class="in-hero"><img alt="" src="${esc(img)}"><h2>${esc(title)}</h2></div>`+(note?`<p class="in-note">${esc(note)}</p>`:'')+`<div class="in-tiles"></div>`;
+    const grid=box.querySelector('.in-tiles');
+    const door='<svg viewBox="0 0 40 40" fill="none" stroke="currentColor" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 34H8V6h10"/><path d="M17 20h18M29 13l7 7-7 7"/></svg>';
+    for(const t of [...tiles,{svg:door,label:'Выйти',onClick:leave,door:true}]){
+        const o={img:t.img,svg:t.svg,label:t.label,price:t.price,coins:t.coins,
+            onClick:(e,st)=>{if(st==='locked'){globalThis.walkNotice?.('🪙','Не хватает монет');return;}t.onClick();}};
+        const b=globalThis.Tile?Tile.create(o):Object.assign(document.createElement('button'),{type:'button',textContent:t.label,onclick:t.onClick});
+        if(t.go)b.classList.add('go');
+        if(t.door)b.classList.add('in-door');
+        if(t.earn){
+            const coin=b.querySelector('.ui-tile-price img')?.src||'../ui/toys/coins.webp';
+            b.insertAdjacentHTML('beforeend',`<span class="ui-tile-price earn"><img alt="" src="${coin}">+${t.earn}</span>`);
+            b.setAttribute('aria-label',t.label+' · +'+t.earn+' ₵');b.title=b.getAttribute('aria-label');
+        }
+        if(t.count)b.insertAdjacentHTML('beforeend',`<span class="in-count">${t.count}</span>`);
+        grid.append(b);
+    }
+    return true;
+}
+globalThis.cityInsideTiles=cityInsideTiles;
+
 // ---------- the vehicles ----------
 function buildServiceVehicle(THREE,kind){
     const K=serviceKinds[kind];
@@ -189,20 +232,34 @@ function createServices(THREE,scene,{city,earth,ground,message,react}){
     }
 
     // Call a service to where the hero stands. onArrive(done) runs when the car stops; call done() to send it home.
-    function call(kind,p,onArrive){
+    // Люди выходят из машины и помогают (services-crew.js).
+    const crew=typeof createServiceCrew==='function'?createServiceCrew(THREE,scene,{heightAt:q=>heightAt(q)}):null;
+    // Машина, которая уже приехала и стоит без окна (окно закрыли, герой ушёл),
+    // не должна навсегда занимать вызов: отправляем её домой.
+    function stale(T){return T.phase==='stay'&&!dlg.open&&T.t>2;}
+    function sendBack(T){
+        if(trip!==T||T.phase==='back')return;
+        crew?.leave();T.leaving=true;
+    }
+    function call(kind,p,onArrive,target){
+        if(trip&&stale(trip)){
+            const T=trip;scene.remove(T.v.group);T.v.group.traverse(o=>{o.geometry?.dispose?.();});trip=null;crew?.leave();
+        }
         if(trip){message(serviceKinds[trip.kind].emoji+' Машина уже в пути. Подожди немного.');return false;}
-        const home=homeSpot(kind,p);
+        crew?.load(kind);
+        // Пожарные едут к огню, остальные — к герою.
+        const dest=target||p,home=homeSpot(kind,dest);
         // Stop a few metres short of the hero, never on top of them.
-        const dx=home.x-p.x,dz=home.z-p.z,d=Math.hypot(dx,dz)||1,stop=Math.min(5,d*.5);
-        let path=plan(home,{x:p.x+dx/d*stop,z:p.z+dz/d*stop});
+        const dx=home.x-dest.x,dz=home.z-dest.z,d=Math.hypot(dx,dz)||1,stop=Math.min(target?6:5,d*.5);
+        let path=plan(home,{x:dest.x+dx/d*stop,z:dest.z+dz/d*stop});
         // Cut the last metres short when the road passes close to the hero.
-        const near=path.findIndex(q=>Math.hypot(q.x-p.x,q.z-p.z)<5.5);
+        const near=path.findIndex(q=>Math.hypot(q.x-dest.x,q.z-dest.z)<(target?6.5:5.5));
         if(near>0&&near<path.length-1)path=path.slice(0,near+1);
         const v=buildServiceVehicle(THREE,kind);scene.add(v.group);
         const total=path[path.length-1].s;
         // Arrive within ~6–25 seconds whatever the distance: children should not wait long.
         const speed=Math.max(11,total/22);
-        trip={kind,v,path,s:0,speed,phase:'go',onArrive,t:0,home};
+        trip={kind,v,path,s:0,speed,phase:'go',onArrive,t:0,home,hero:p,target:target||p};
         const K=serviceKinds[kind];
         message(K.emoji+' '+K.label+' ('+K.phone+') '+(kind==='fire'?'уже едут':'уже едет')+' к тебе!');
         place(0);siren.start(kind);
@@ -225,6 +282,7 @@ function createServices(THREE,scene,{city,earth,ground,message,react}){
         for(const w of T.v.wheels)w.rotation.x+=(T.phase==='stay'?0:T.speed*dt/.45)*dir;
     }
     function update(dt){
+        crew?.update(dt,trip?.hero);
         if(!trip)return;
         const T=trip;T.t+=dt;
         const blink=Math.floor(T.t*5)%2;
@@ -235,7 +293,16 @@ function createServices(THREE,scene,{city,earth,ground,message,react}){
             const left=total-T.s,v=Math.min(T.speed,Math.max(2.2,left*1.4));
             T.s+=v*dt;
             if(T.s>=total){T.s=total;T.phase='stay';T.t=0;siren.stop();message(serviceKinds[T.kind].emoji+' '+serviceKinds[T.kind].label+' '+serviceKinds[T.kind].came+'!');
-                T.onArrive?.(()=>{if(trip===T){T.phase='back';T.t=0;T.s=total;}});}
+                const help=()=>{if(trip!==T||T.helped)return;T.helped=true;T.onArrive?.(()=>sendBack(T));};
+                T.waitCrew=!!crew;
+                if(crew)crew.arrive(T.kind,T.v.group,T.target).then(c=>{if(!c)help();});else help();}
+        }else if(T.phase==='stay'){
+            // Помогать начинают, когда человек из машины подошёл (или через 10 с).
+            if(T.waitCrew&&!T.helped&&(crew.ready||T.t>10))T.onArrive&&!T.helped&&(T.helped=true,T.onArrive(()=>sendBack(T)));
+            // Ушёл далеко или окно закрыли: машина не ждёт вечно.
+            const far=T.hero&&Math.hypot(T.hero.x-T.v.group.position.x,T.hero.z-T.v.group.position.z)>40;
+            if(T.helped&&!T.leaving&&(far||(!dlg.open&&T.t>40)))sendBack(T);
+            if(T.leaving&&(crew?.away??true)){T.phase='back';T.t=0;T.s=total;}
         }else if(T.phase==='back'){
             T.s-=Math.min(T.speed,2+T.t*4)*dt;
             if(T.s<=0){scene.remove(T.v.group);T.v.group.traverse(o=>{o.geometry?.dispose?.();});trip=null;return;}
@@ -330,5 +397,6 @@ function createServices(THREE,scene,{city,earth,ground,message,react}){
         // Every show() replaces the content. Callers can tell whether their
         // dialog still owns the service window, even on a same-frame arrival.
         get panel(){return dlg.open?dlg.firstElementChild:null;},
+        crewHand:()=>crew?.hand()??null,
         get busy(){return !!trip;},get trip(){return trip;}};
 }

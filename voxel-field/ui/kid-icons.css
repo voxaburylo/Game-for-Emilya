@@ -10,6 +10,8 @@
 [data-art="kid-garage"]{--sheet:url(../walk/icons/rooms/garage.webp)}
 [data-art="kid-clear-land"]{--sheet:url(../walk/icons/sitework/clear.webp)}
 [data-art="kid-friends"]{--sheet:url(icons/friends.webp)}
+/* 21.12 (T1/T8): «Горожане» — своя картинка (улица города с киоском), не два лица как у «Друзей». */
+[data-art="kid-town"]{--sheet:url(icons/town-folk.webp);--grid:contain;--col:50%;--row:50%}
 [data-art="kid-look"]{--sheet:url(icons/look.webp)}
 [data-art="kid-heroes"]{--sheet:url(icons/heroes.webp)}
 [data-art="kid-3d"]{--sheet:url(icons/back-3d.webp);--grid:cover;--col:50%;--row:50%}
@@ -74,7 +76,22 @@ body.home-picking :is(#goals-toggle,#hero-toggle,#family-bar,#life-menu,#gardeni
    Подсказки картинками (kid-hints.js): картинка слева, палец-жест, цвет
    ========================================================================== */
 [data-art="kid-tractor"]{--sheet:url(icons/tractor.webp);--grid:contain;--col:50%;--row:50%}
+/* Т5: снимки настоящих машин из игры (фотостудия значков) и игрушки транспорта */
+:is([data-art="kid-loader"],[data-art="kid-car"],[data-art="kid-bike"],[data-art="kid-scooter"]){--grid:contain;--col:50%;--row:50%}
+[data-art="kid-loader"]{--sheet:url(../walk/icons/machines/jcb.webp)}
+[data-art="kid-car"]{--sheet:url(../walk/icons/cars/hatchback.webp)}
+[data-art="kid-bike"]{--sheet:url(toys/bike.webp)}
+[data-art="kid-scooter"]{--sheet:url(toys/scooter.webp)}
 [data-art="kid-mushroom"]{--sheet:url(../walk/models/harvest-porcini.png);--grid:contain;--col:50%;--row:50%}
+/* T4: фото настоящих моделей игры из фотостудии (tools/icon-studio, группы farm и wild) */
+[data-art="kid-mushroom-rule"]{--sheet:url(../walk/icons/wild/mushroom-rule.webp);--grid:contain;--col:50%;--row:50%}
+[data-art="kid-amanita-no"]{--sheet:url(../walk/icons/wild/amanita-no.webp);--grid:contain;--col:50%;--row:50%}
+[data-art="farm-coop"]{--sheet:url(../walk/icons/farm/coop.webp);--grid:contain;--col:50%;--row:50%}
+[data-art="farm-fence-wood"]{--sheet:url(../walk/icons/farm/fence-wood.webp);--grid:contain;--col:50%;--row:50%}
+[data-art="farm-fence-rustic"]{--sheet:url(../walk/icons/farm/fence-rustic.webp);--grid:contain;--col:50%;--row:50%}
+[data-art="farm-gate"]{--sheet:url(../walk/icons/farm/gate.webp);--grid:contain;--col:50%;--row:50%}
+[data-art="farm-remove"]{--sheet:url(../walk/icons/farm/fence-remove.webp);--grid:contain;--col:50%;--row:50%}
+[data-art="farm-hen"]{--sheet:url(../walk/icons/farm/hen.webp);--grid:contain;--col:50%;--row:50%}
 html body #hint.kh,html body #quest-toast.kh{display:flex;align-items:center;gap:12px;text-align:left;pointer-events:auto;cursor:pointer;
     padding:8px 14px 8px 8px!important;min-height:64px}
 html body #hint.kh[hidden],html body #quest-toast.kh[hidden]{display:none!important}
@@ -100,15 +117,8 @@ html body #hint.kh[data-move=swipe]::after,html body #hint.kh[data-move=stick]::
 @media (max-width:640px){html body #hint.kh[data-art]::before{--icon-size:44px}html body #hint.kh{min-height:56px;gap:9px}}
 @media (max-height:460px){html body #hint.kh[data-art]::before{--icon-size:36px}html body #hint.kh{min-height:44px}}
 
-/* ---------- Значок «кто в игре» вместо слов ---------- */
-html body #net-badge[data-net]{font-size:0!important;display:inline-flex;align-items:center;gap:4px;padding:3px 12px 3px 4px!important;min-height:40px}
-/* Это не «Друзья»: без картинки с человечками (иначе два одинаковых кружка), просто зелёная точка «в сети» и число. */
-html body #net-badge[data-net]::before{content:"";width:14px;height:14px;margin:0 2px 0 8px;flex:none;border-radius:50%;background:#2fbf62;box-shadow:0 0 0 3px #2fbf6233}
-html body #net-badge[data-net=on]::after{content:attr(data-count) " ＋";font-size:16px;font-weight:800;color:var(--ui-primary,#2f6f4f)}
-/* Нет связи или ещё подключаемся — значок не показываем вовсе */
-/* Пользователь (12.12.2026): значок «кто в игре» не нужен — прячем всегда */
+/* Значок «кто в игре» (#net-badge) не нужен (просьба 12.12.2026) — прячем всегда. */
 html body #net-badge{display:none!important}
-html body #net-badge[data-net=copied]::after{content:"🔗✓";font-size:16px}
 /* картинки у заданий в окне «Задачи» */
 #goals-panel .quest-now.kh-q{display:flex;align-items:center;gap:10px}
 #goals-panel .quest-now.kh-q::before{--icon-size:44px;border-radius:10px;background-color:#fffaf0}

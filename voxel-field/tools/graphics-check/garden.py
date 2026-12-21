@@ -179,8 +179,9 @@ def run(browser, args, origin, script, dev):
             if kind == 'wet':
                 page.clock.set_fixed_time('2026-06-15T12:00:04Z')
             if kind == 'picked':
-                page.locator('.harvest-pin:not([hidden])').filter(
-                    has=page.locator('img[src*="harvest-raspberry"]')).first.click()
+                # Плоских кружков над огородом больше нет (T4 №2): сбор — через 3D-корзину garden-care.js.
+                page.evaluate('''() => { const b = [...earth.beds.values()].find(b => b.crop === 'raspberry' && earth.growth(b) >= 1);
+                    garden.startAt(b, 'harvest'); }''')
             if kind == 'regrown':
                 page.clock.set_fixed_time('2026-06-15T12:02:00Z')
             state = page.evaluate('view => probe(view)', kind)
@@ -196,8 +197,7 @@ def run(browser, args, origin, script, dev):
                 page.screenshot(path=name.with_suffix('.png'), scale='device',
                                 style='body > :not(#scene,#life-hud), #life-hud > :not(#harvest-pins) {visibility:hidden!important}')
             if kind == 'start' and not args.baseline:
-                shadow = page.locator('.harvest-pin img').first.evaluate('img => getComputedStyle(img).filter')
-                assert '255, 255, 255' not in shadow, 'White fringe on the harvest shortcut'
+                assert not page.locator('.harvest-pin').count(), 'Flat harvest pin duplicates the 3D basket'
             if kind == 'picked':
                 page.locator('#hero-toggle').click()
                 page.locator('#produce [data-stock-group]').first.click()

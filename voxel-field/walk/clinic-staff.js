@@ -1,8 +1,30 @@
 'use strict';
 
+// Keep the GLB's cloth folds, seams, UVs and normals. Only change the
+// uniform tint, leaving the shared face/eyes atlas untouched. Also used by
+// the police crew (police-crew.js). mark: Mark's atlas, else Ilya's.
+function staffShirt(THREE,body,mark,[r,g,b]){
+    body.traverse(m=>{
+        if(!m.isSkinnedMesh)return;
+        const geo=m.geometry,{position,uv}=geo.attributes;
+        if(!uv||uv.getX(0)<.5||uv.getY(0)>=.5)return;
+        const color=new THREE.BufferAttribute(new Float32Array(position.count*3),3);
+        for(let i=0;i<position.count;i++){
+            // In Mark's atlas the trousers occupy the two central islands.
+            // In Ilya's they are the entire bottom half of this tile.
+            const u=uv.getX(i),shirt=mark?u<.68||u>.856:uv.getY(i)<.21;
+            if(!shirt)color.setXYZ(i,1,1,1);
+            else color.setXYZ(i,r,g,b);
+        }
+        geo.setAttribute('color',color);
+        m.material=m.material.clone();
+        m.material.vertexColors=true;
+    });
+}
+
 // World-space points are used only for the gaze, hand and picking routines.
 // Everything else lives in metres in the building (the editor can rotate it).
-function createClinicStaff(THREE,{inside,plan,shared,details}){
+function createClinicStaff(THREE,{inside,plan,shared,details,mobile=false}){
     const {doctor,receptionist,exam,counter}=plan.clinic;
     const people=[],eye=new THREE.Vector3(),top=new THREE.Vector3(),bottom=new THREE.Vector3();
     let disposed=false;
@@ -17,23 +39,8 @@ function createClinicStaff(THREE,{inside,plan,shared,details}){
             m.frustumCulled=true;
             m.boundingSphere=new THREE.Sphere(new THREE.Vector3(0,height*.5/scale,0),1.35/scale);
             if(!m.material.transparent)m.castShadow=m.receiveShadow=true;
-            const g=m.geometry,{position,uv}=g.attributes;
-            if(!uv||uv.getX(0)<.5||uv.getY(0)>=.5)return;
-            // Keep the GLB's cloth folds, seams, UVs and normals. Only change
-            // the uniform tint, leaving the shared face/eyes atlas untouched.
-            const color=new THREE.BufferAttribute(new Float32Array(position.count*3),3);
-            for(let i=0;i<position.count;i++){
-                // In Mark's atlas the trousers occupy the two central islands.
-                // In Ilya's they are the entire bottom half of this tile.
-                const u=uv.getX(i),shirt=medical?u<.68||u>.856:uv.getY(i)<.21;
-                if(!shirt)color.setXYZ(i,1,1,1);
-                else if(medical)color.setXYZ(i,9,7,4.5);
-                else color.setXYZ(i,.1,.65,.61);
-            }
-            g.setAttribute('color',color);
-            m.material=m.material.clone();
-            m.material.vertexColors=true;
         });
+        staffShirt(THREE,body,medical,medical?[9,7,4.5]:[.1,.65,.61]);
         const bib=details.batch(),teal=0x126264;
         bib.box(teal,0,0,0,.102,.068,.009);
         bib.box(0xfffdf8,0,-.005,-.005,.094,.051,.003);
@@ -88,14 +95,27 @@ function createClinicStaff(THREE,{inside,plan,shared,details}){
         load('mark',1.78,doctor,exam,'exam');
         load('ilya',1.72,receptionist,counter,'counter');
     }
-    function update(dt,x,z,progress,kind,height=1.7){
+    // Пациенты и обход врача (clinic-life.js).
+    const patients=plan.clinic.seats&&typeof createClinicPatients==='function'?
+        createClinicPatients(THREE,{inside,plan,details,mobile}):null;
+    function update(dt,x,z,progress,kind,height=1.7,{busy=false,here=true}={}){
+        const rounds=patients?.update(dt,{hold:busy,player:here?{x,z}:null});
         if(!people.length)return;
         inside.localToWorld(eye.set(x,height*.9,z));
         for(const worker of people){
-            const {actor,home,pose}=worker,{body}=actor;
+            const {actor,pose}=worker,{body}=actor;
+            let home=worker.home;
+            // Врач на обходе: идёт к кушетке, слушает пациентов, возвращается.
+            const round=pose&&rounds?rounds:null;
+            if(round){
+                body.position.set(round.x,0,round.z);
+                home=round.yaw;
+            }
+            const walking=!!round?.walking;
             const dx=body.position.x-x,dz=body.position.z-z,d=Math.hypot(dx,dz);
             const checking=pose&&progress!=null&&kind!=='pet'&&d<1.3;
-            const engage=d<(pose?3.2:5.6);
+            const treating=round?.progress!=null&&!checking;
+            const engage=here&&!walking&&!treating&&d<(pose?3.2:5.6)&&(!round||round.state==='desk');
             const delta=(engage?Math.atan2(dx,dz):home)-body.rotation.y;
             body.rotation.y+=Math.atan2(Math.sin(delta),Math.cos(delta))*(-Math.expm1(-dt*7));
             actor.life?.lookAt(engage?eye:null);
@@ -106,14 +126,26 @@ function createClinicStaff(THREE,{inside,plan,shared,details}){
                 actor.react('smile');
             }
             if(d>(pose?5:7))worker.greeted=false;
+            if(walking){
+                actor.play('walk',24*round.speed/1.4,dt);
+                pose(dt,null,d,height);
+                continue;
+            }
             actor.play('idle',24,dt,undefined,!!pose);
-            if(pose)pose(dt,checking?progress:null,d,height);
+            if(!pose)continue;
+            if(treating){
+                // Лежащему слушают грудь на высоте кушетки, сидящему — как игроку.
+                const p=round.patient,lying=p.kind==='bed';
+                const gap=lying?.62:Math.hypot(body.position.x-p.x,body.position.z-p.z);
+                pose(dt,round.progress,gap,lying?1.45:p.id===1?1.2:1.68);
+            }else pose(dt,checking?progress:null,d,height);
         }
     }
     function pick(caster,limit=Infinity){
         if(!inside.visible)return;
         const ray=caster.ray;
-        let hit;
+        let hit=patients?.pick(caster,limit);
+        if(hit)limit=hit.distance;
         for(const {station,actor} of people){
             if(!actor.body.visible)continue;
             const r=.28;
@@ -131,10 +163,11 @@ function createClinicStaff(THREE,{inside,plan,shared,details}){
     }
     function dispose(){
         disposed=true;
+        patients?.dispose();
         for(const {actor} of people)release(actor.body);
         people.length=0;
     }
-    return {update,pick,dispose};
+    return {update,pick,dispose,patients};
 }
 
 // Hands take the chestpiece off the coat, listen and put it back. The same
