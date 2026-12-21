@@ -2905,59 +2905,84 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         singleCell=id==='axe'||earth.level()<2;updateCornerButton();
         message(id==='axe'?'Коснись дерева, которое хочешь срубить.':singleCell?'Коснись клетки, которую нужно вскопать.':'Коснись клетки или протяни до противоположного угла.');
     }
+    // G2: «Мои чертежи» картинками. Постройка — снимок того, что будет; два шага — фундамент → стены
+    // (сделанный с галочкой, текущий в зелёной рамке); брёвна — полоска с картинкой брёвен; кнопки —
+    // плитки: ✓ с монеткой «построить», брёвна «+N» «доставить», ↕ «высота», ✕ «снять». Слова — мелкая подпись.
     function showProjects(focus){
         const dlg=document.createElement('dialog');
         dlg.id='house-plans';
-        dlg.style.cssText='width:min(380px,88vw);max-height:76dvh;overflow:auto;border:0;border-radius:18px;background:#fffaf0;color:#263f34;padding:16px;box-sizing:border-box';
+        dlg.style.cssText='width:min(400px,92vw);max-height:80dvh;overflow:auto;border:0;border-radius:20px;background:#fffaf0;color:#263f34;padding:14px;box-sizing:border-box';
         document.body.append(dlg);
         dlg.onclose=()=>dlg.remove();
+        const toy=n=>'../ui/toys/'+n+'.webp',room=n=>'icons/rooms/'+n+'.webp';
+        const el=(tag,cls,parent,text)=>{const e=document.createElement(tag);if(cls)e.className=cls;if(text!==undefined)e.textContent=text;parent?.append(e);return e;};
+        const img=(src,cls,parent)=>{const e=el('img',cls,parent);e.src=src;e.alt='';e.draggable=false;return e;};
+        // плитка-кнопка: картинка, крупная цифра рядом и мелкая подпись снизу
+        const tile=(parent,{pic,mark,num,label,kind='',click})=>{
+            const b=el('button','hp-tile '+kind,parent);b.type='button';b.setAttribute('aria-label',label+(num?' '+num:''));
+            const top=el('span','hp-top',b);
+            if(mark)el('i','hp-mark',top,mark);
+            if(pic)img(pic,'',top);
+            if(num!==undefined&&num!=='')el('b','',top,num);
+            el('small','',b,label);
+            b.onclick=click;return b;
+        };
         function render(note=''){
             dlg.replaceChildren();
-            const line=(parent,text,tag='p')=>{
-                const el=document.createElement(tag);el.textContent=text;if(tag==='small')el.style.cssText='display:block;margin:8px 0;color:#455b51';parent.append(el);return el;
-            };
-            const button=(parent,text,click,primary=false)=>{
-                const el=line(parent,text,'button');el.type='button';el.onclick=click;
-                el.style.cssText='padding:11px;border:0;border-radius:12px;font:600 14px system-ui;margin:3px;'+(primary?'background:#286348;color:white':'background:#e6eade;color:#234534');
-                return el;
-            };
-            button(dlg,'Закрыть',()=>dlg.close()).style.float='right';
-            line(dlg,'Мои чертежи','h2');
-            line(dlg,'₵ '+earth.family.coins+'   ·   Брёвна в рюкзаке  '+earth.family.logs);
-            if(note)line(dlg,note,'strong');
-            if(!earth.projects.size)line(dlg,'Выбери «Чертёж» и протяни от угла до угла на свободной земле.');
+            const head=el('div','hp-head',dlg);
+            img(room('projects'),'hp-title-pic',head);
+            el('h2','',head,'Мои чертежи');
+            const wallet=el('span','hp-have',head);
+            img(toy('coins'),'',wallet);el('b','',wallet,String(earth.family.coins));
+            img(toy('logs'),'',wallet);el('b','',wallet,String(earth.family.logs));
+            const close=el('button','hp-close',head,'✕');close.type='button';close.setAttribute('aria-label','Закрыть');close.onclick=()=>dlg.close();
+            if(note){const n=el('p','hp-note',dlg);el('span','',n,note);}
+            if(!earth.projects.size){const e=el('p','hp-empty',dlg);img(room('blueprint'),'',e);el('span','',e,'Выбери «Чертёж» и протяни от угла до угла на свободной земле.');}
             for(const [key,p] of [...earth.projects].sort(([a],[b])=>Number(b===focus)-Number(a===focus))){
-                const card=document.createElement('section');dlg.append(card);
-                card.style.cssText='padding:12px 0;border-top:1px solid #cbd6cb;margin-top:10px';
+                const card=el('section','hp-card'+(key===focus?' hp-focus':''),dlg);
                 const plan=earth.estimate(p),total=earth.timberCost(p);
-                const name=projectKinds[p.kind];
+                const name=projectKinds[p.kind],pic=room(p.kind==='blueprint'?'room':p.kind);
                 const here=position(),distance=Math.round(Math.hypot(here.x-(p.x0+p.x1)/2,here.z-(p.z0+p.z1)/2));
-                line(card,name+' '+(p.x1-p.x0+1)+' × '+(p.z1-p.z0+1)+' м  ·  '+distance+' м от тебя','b');
-                line(card,(p.base?'2/2 · '+(openDeck(p.kind)?'Настил':'Стены и пол'):'1/2 · Фундамент')+' · Брёвна '+p.logs+'/'+total);
-                line(card,'Каждое доставленное бревно уменьшает оплату второго этапа на ₵ '+logSale+'.','small');
+                const w=p.x1-p.x0+1,d=p.z1-p.z0+1;
+                const top=el('div','hp-what',card);
+                img(pic,'hp-big',top);
+                const facts=el('div','hp-facts',top);
+                el('b','hp-name',facts,name);
+                const size=el('span','hp-size',facts);el('i','',size);el('b','hp-w',size,String(w));el('b','hp-d',size,String(d));
+                const far=el('span','hp-far',facts);img(toy('map_pin'),'',far);el('b','',far,distance+' м');
+                // два шага: фундамент → стены (или настил)
+                const steps=el('div','hp-steps',card);
+                const step=(src,label,state)=>{const s=el('span','hp-step '+state,steps);img(src,'',s);if(state==='done')el('i','hp-ok',s,'✓');el('small','',s,label);};
+                step(room('roomFoundation'),'Фундамент',p.base?'done':'now');
+                el('span','hp-arrow',steps,'→');
+                step(pic,openDeck(p.kind)?'Настил':'Стены и пол',p.base?'now':'later');
+                // брёвна: картинка и полоска
+                const logs=el('div','hp-logs',card);img(toy('logs'),'',logs);
+                const bar=el('span','hp-bar',logs);el('i','',bar).style.width=Math.round(100*Math.min(1,p.logs/Math.max(1,total)))+'%';
+                el('b','',logs,p.logs+'/'+total);
                 const act=action=>{
                     const result=earth.projectAction(key,action,buildQuoteKey(plan));
                     syncBuildBar();
                     render(result.reason||(action==='height'?'Высота изменена.':action==='cancel'?'Чертёж снят. Брёвна возвращены.':action==='deliver'?'Брёвна доставлены.':p.base?'Проект завершён.':'Фундамент готов.'));
                 };
-                if(plan.reason)line(card,plan.reason);
-                else if(!p.base&&!openDeck(p.kind)&&p.kind!=='cellar')line(card,'Выбери высоту до укладки фундамента.','small');
+                if(plan.reason){const r=el('p','hp-bad',card);el('i','hp-no',r);el('span','',r,plan.reason);}
+                const row=el('div','hp-row',card);
                 if(!plan.reason){
-                    if(!p.base&&!openDeck(p.kind)&&p.kind!=='cellar')button(card,'Высота · '+p.ceiling+' м ↻',()=>act('height'));
-                    if(p.kind==='garage')line(card,'Автоматические подъёмные ворота · 3 м с юга.','small');
-                    if(plan.discount)line(card,'Скидка карьера уже учтена · −₵ '+plan.discount,'small');
                     const due=p.base?Math.max(0,plan.cost-p.logs*logSale):plan.cost;
-                    const build=button(card,'Построить · ₵ '+due,()=>act('build'),true);
-                    build.disabled=due>earth.family.coins||p.base&&p.logs<total;
-                    if(build.disabled)build.style.opacity='.5';
+                    const needLogs=p.base&&p.logs<total,short=due>earth.family.coins;
+                    const build=tile(row,{pic:toy('coins'),mark:'✓',num:String(due),label:'Построить',kind:'hp-go',click:()=>act('build')});
+                    if(needLogs||short){build.disabled=true;build.classList.add('hp-off');}
+                    if(needLogs)build.querySelector('.hp-mark').textContent='✕';
                     if(p.logs<total){
                         const n=Math.min(total-p.logs,earth.family.logs);
-                        if(n)button(card,'Доставить · '+n,()=>act('deliver'));
-                        else line(card,'Подбери брёвна у срубленного дерева и вернись в «Мои чертежи».','small');
+                        if(n)tile(row,{pic:toy('logs'),num:'+'+n,label:'Доставить',kind:'hp-logs-go',click:()=>act('deliver')});
+                        else{const t=tile(row,{pic:toy('axe'),num:'−'+(total-p.logs),label:'Брёвна',kind:'hp-need',click:()=>{}});t.disabled=true;}
                     }
+                    if(!p.base&&!openDeck(p.kind)&&p.kind!=='cellar')tile(row,{mark:'↕',num:p.ceiling+' м',label:'Высота',kind:'hp-height',click:()=>act('height')});
+                    if(plan.discount)el('small','hp-small',card,'Скидка карьера уже учтена · −₵ '+plan.discount);
                 }
-                const cancel=button(card,'Снять чертёж',()=>{cancel.textContent=p.base?'Оставить фундамент и снять план?':'Подтвердить снятие?';cancel.onclick=()=>act('cancel');});
-                if(key===focus)card.style.borderColor="#28704b";
+                const cancel=tile(row,{mark:'✕',label:'Снять чертёж',kind:'hp-cancel',click:()=>{
+                    cancel.classList.add('hp-sure');cancel.querySelector('small').textContent=p.base?'Оставить фундамент и снять план?':'Подтвердить снятие?';cancel.onclick=()=>act('cancel');}});
             }
         }
         render();dlg.showModal();
@@ -3014,13 +3039,13 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
             overlay.previewFoundation(plan.deck??(ground(a.x,a.z)+.35),!!plan.reason);
             overlay.previewWall(plan.reason||openDeck(mode)||mode==='roomFoundation'?null:roomOutline(plan));
             plotBadge.show(badge,{w:plan.width,d:plan.depth,cost:plan.cost,coins:earth.family.coins,
-                more:!!plan.reason&&(plan.width<2||plan.depth<2),bad:!!plan.reason,foundation:/фундамент/.test(plan.reason||'')&&!/уже есть|другого этажа/.test(plan.reason)});
+                more:!!plan.reason&&(plan.width<2||plan.depth<2),bad:!!plan.reason,reason:plan.reason,foundation:/фундамент/.test(plan.reason||'')&&!/уже есть|другого этажа/.test(plan.reason)});
             return;
         }
         const plan=tools.includes(mode)?earth.decorate(cells(),mode,true):null;
         if(Object.hasOwn(foundationFinishes,mode))overlay.previewFoundation(plan.deck??(ground(a.x,a.z)+1),!!plan.reason);
         const cost=plan?.cost||null;
-        plotBadge.show(badge,{w:Math.abs(b.x-a.x)+1,d:Math.abs(b.z-a.z)+1,bad:!!plan?.reason,cost,coins:earth.family.coins});
+        plotBadge.show(badge,{w:Math.abs(b.x-a.x)+1,d:Math.abs(b.z-a.z)+1,bad:!!plan?.reason,reason:plan?.reason,cost,coins:earth.family.coins});
     }
     // Ghost walls: the outline of a planned room, or a run of wall at its new place.
     function roomOutline(plan){
@@ -3064,7 +3089,7 @@ function gardenWork(world,earth,poses,position,walkTo,interruptFishing,overlay,b
         const start=alongX?a.x:a.z,length=Math.abs(end-start)+1;
         if(alongX){b.x=(start+end)/2;b.width=length;}else{b.z=(start+end)/2;b.depth=length;}
         overlay.previewWall({...b,deck:plan.deck??ground(b.x,b.z),invalid:!!plan.reason,remove:mode==='removeWall'});
-        plotBadge.show(badge,{len:length,cost:plan.cost,coins:earth.family.coins,bad:!!plan.reason,foundation:!!plan.reason&&/фундамент/.test(plan.reason)});
+        plotBadge.show(badge,{len:length,cost:plan.cost,coins:earth.family.coins,bad:!!plan.reason,reason:plan.reason,foundation:!!plan.reason&&/фундамент/.test(plan.reason)});
     }
     function begin(p){
         if(awaitingBuild||mode==='walk'||!p)return false;

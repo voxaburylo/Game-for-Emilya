@@ -150,19 +150,30 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
     offer.onclick=()=>{
         if(!near||car||blocked())return;
         const c=near,[name,price]=streetSpecs[c.model];
-        if(!owned(c)){
+        if(owned(c))return drive(c);
+        // G2: покупка — окно с фото машины, ✕ и ✓ (ui/play.js confirmItem), а не системное окно со словами.
+        // Не хватает монет — галочка серая, на ней монетка с минусом и сколько не хватает.
+        const short=Math.max(0,price-earth.family.coins),img='garage-thumbs/'+c.model+'/base.webp?v=1';
+        const buy=()=>{
             if(earth.family.coins<price)return note('Не хватает ₵ '+(price-earth.family.coins));
-            if(!confirm('Купить '+name+' за ₵ '+price+'?'))return;
             earth.family.cars??={};earth.family.cars[c.key]=pose(c);
             if(!earth.pay(price)){delete earth.family.cars[c.key];return note('Покупка не сохранена');}
-        }
+            drive(c);
+        };
+        if(!globalThis.confirmItem){if(short)return note('Не хватает ₵ '+short);if(confirm('Купить '+name+' за ₵ '+price+'?'))buy();return;}
+        confirmItem({label:name,image:img,action:short?'− ₵ '+short:'Купить · ₵ '+price,detail:short?'Не хватает ₵ '+short:'',run:buy});
+        const ok=document.querySelector('#item-view .accept');
+        if(ok){ok.disabled=!!short;ok.classList.toggle('short',!!short);}
+    };
+    function drive(c){
+        if(car||blocked())return;
         release();reset();car=c;exit=null;phase=0;until=0;
         c.rig??=carRig(T,c);
         garage()?.dress(c);
         Object.assign(c,{driven:true,v:0,slip:0,steer:0,brake:false,throttle:0});
         loadPhysics();if(physics)physics.attach(c,c.rig.wheels);
         document.body.classList.add('in-car');offer.hidden=true;
-    };
+    }
     leave.onclick=()=>{
         if(!car||phase<1||exit)return;
         if(Math.abs(car.v)>.3)return note('Сначала остановитесь');

@@ -53,7 +53,7 @@
         if(art)slot.dataset.art=art;else slot.removeAttribute('data-art');
         photo.hidden=!image;if(image)photo.src=image;
         canvas.hidden=true;
-        accept.textContent=action;
+        accept.textContent=action;accept.disabled=false;accept.classList.remove('short');
         note.textContent=detail;
         dlg.showModal();
         if(model)model().then(obj=>{
