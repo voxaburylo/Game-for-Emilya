@@ -48,15 +48,20 @@ test('Winter prevents sowing before payment, keeps an old crop and permits sprin
     const original=JSON.stringify(bed);
     assert.equal(e.openHole(-17,30),false);
     assert.equal(e.sowSeed(-17,30,'carrot'),false);
-    assert.equal(e.harvest(-16,30),false);
     assert.equal(e.water(-16,30),false);
     assert.equal(e.graze(-16,30),null);
     assert.equal(ctx.GardenCare.needs(bed,0,false).length,0);
+    // Спелая морковка под снегом не «молодеет» и зовёт собрать (T4 №10).
+    assert.equal(e.growth(bed),1);
+    assert.deepEqual([...ctx.GardenCare.needs(bed,1,false)],['harvest']);
     assert.equal(JSON.stringify(bed),original);
     assert.equal(ctx.gardenAreaPlan(e,'carrot',[cell]).items.length,0);
     assert.equal(e.decorate([cell],'rose').count,0);
     assert.equal(e.family.coins,before);
     assert.equal(store.get(key),saved);
+    assert.equal(e.harvest(-16,30),true,'спелое собирается и зимой');
+    assert.equal(e.bedAt(-16,30).crop,null);
+    store.set(key,saved);
     const {ctx:warm,e:thawed}=enter('spring');
     assert.equal(thawed.bedAt(-16,30).crop,'carrot');
     assert.equal(warm.gardenAreaPlan(thawed,'carrot',[cell]).items.length,1);

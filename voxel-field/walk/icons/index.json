@@ -1516,5 +1516,54 @@
    "name": "coffee",
    "file": "icons/food/coffee.webp"
   }
+ },
+ "farm": {
+  "coop": {
+   "name": "Курятник",
+   "file": "icons/farm/coop.webp",
+   "lum": 0.399
+  },
+  "fence-wood": {
+   "name": "Забор",
+   "file": "icons/farm/fence-wood.webp",
+   "lum": 0.73
+  },
+  "fence-rustic": {
+   "name": "Жердевой забор",
+   "file": "icons/farm/fence-rustic.webp",
+   "lum": 0.69
+  },
+  "gate": {
+   "name": "Калитка",
+   "file": "icons/farm/gate.webp",
+   "lum": 0.554
+  },
+  "fence-remove": {
+   "name": "Убрать забор",
+   "file": "icons/farm/fence-remove.webp",
+   "lum": 0.683
+  },
+  "hen": {
+   "name": "Курица",
+   "file": "icons/farm/hen.webp",
+   "lum": 0.775
+  }
+ },
+ "wild": {
+  "porcini": {
+   "name": "Белый гриб",
+   "file": "icons/wild/porcini.webp",
+   "lum": 0.555
+  },
+  "amanita": {
+   "name": "Мухомор",
+   "file": "icons/wild/amanita.webp",
+   "lum": 0.7
+  },
+  "amanita-no": {
+   "name": "Мухомор не трогать",
+   "file": "icons/wild/amanita-no.webp",
+   "lum": 0.705
+  }
  }
 }

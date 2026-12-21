@@ -28,6 +28,14 @@ function createTownLife(THREE,{scene,city,collision,player,playerHeight,mobile,s
         return {town,states,total};
     }
     read();
+    // Горожане тоже записаны в общем мозге TownBrain: одно расписание мира знает,
+    // где каждый житель (дворники, хутор, горожане). Место считает TownLife.
+    if(typeof TownBrain!=='undefined')for(const r of town)TownBrain.role('town.'+r.i,{name:r.name,job:r.job,
+        sample:t=>{
+            if(revision!==cityPlan.revision||town[0].date!==Math.floor(t/TownLife.day))read();
+            const s=TownLife.sample(town,town[r.i],t);
+            return {...s,indoor:s.indoors,label:s.action,place:s.at.where,working:s.atWork};
+        }});
     townPanel({read,notes,locate:i=>map.locate(()=>{
         const s=read().states[i];
         return {x:s.x,z:s.z,name:town[i].name+' · '+s.action};

@@ -6,8 +6,11 @@ function createPickupRoute({collision,ground,walkTo,current,message}){
     let ticket=0;
     return function approach(from,x,z,distance){
         const id=++ticket,angle=Math.atan2(from.x-x,from.z-z);
-        function canReach(p){
-            return Math.abs((p.y??ground(p.x,p.z))-ground(x,z))<.32 &&
+        // Место выбираем по земле (допуск 0,32 м), а у пришедшего жителя ноги
+        // на склоне стоят чуть ниже рельефа, поэтому на месте даём запас 0,2 м:
+        // иначе житель подходит к грибу сверху по склону и просто стоит.
+        function canReach(p,tol=.32){
+            return Math.abs((p.y??ground(p.x,p.z))-ground(x,z))<tol &&
                 collision.clearReach(p.x,p.z,x,z);
         }
         let spot;
@@ -24,7 +27,7 @@ function createPickupRoute({collision,ground,walkTo,current,message}){
             const goal=current();
             if(goal&&goal!==target)return 'cancel';
             if(!arrived&&Math.hypot(p.x-spot.x,p.z-spot.z)>.06)return goal?'walking':'cancel';
-            if(Math.hypot(p.x-x,p.z-z)>distance+.085||!canReach(p)){
+            if(Math.hypot(p.x-x,p.z-z)>distance+.085||!canReach(p,.52)){
                 if(goal===target)walkTo(null);
                 return 'cancel';
             }

@@ -4,7 +4,8 @@
 globalThis.WalkPanels=(()=>{
     function picture(name){
         const img=document.createElement('img');
-        img.alt='';img.src='../ui/toys/'+name+'.webp';
+        // Имя без «/» — игрушка из ui/toys, с «/» — путь к снимку (walk/icons/…).
+        img.alt='';img.src=name.includes('/')?name:'../ui/toys/'+name+'.webp';
         return img;
     }
     function pages(panel,anchor,groups){

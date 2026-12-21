@@ -220,7 +220,8 @@ test('Все изображения каталога, оборудования �
         icons.add(spec.art);
         for(const [pic] of [...(spec.gear||[]),...(spec.orders||[])])icons.add(pic);
     }
-    for(const icon of icons)assert.ok(fs.statSync(path.join(WALK,'../ui/toys',icon+'.webp')).size>0,icon);
+    // Как WalkPanels.picture: имя с «/» — путь к снимку от папки walk, иначе игрушка ui/toys.
+    for(const icon of icons)assert.ok(fs.statSync(icon.includes('/')?path.join(WALK,icon):path.join(WALK,'../ui/toys',icon+'.webp')).size>0,icon);
 });
 test('Полная касса не копит пропущенные смены. После двух расширений хватает места на 36 выплат',()=>{
     const g=setup(),{shift}=g.rules;

@@ -87,7 +87,7 @@ test('A small change of focus turns the neck without shuffling the whole animal'
 test('The brown hen pecks from a stable stance and turns before following',async()=>{
     c.atob=atob;c.performance=performance;c.document.querySelector=()=>null;
     c.wallKey=(x,z,axis)=>axis+':'+x+','+z;
-    const canvas={clearRect:noop,measureText:()=>({width:50}),beginPath:noop,roundRect:noop,fill:noop,fillText:noop};
+    const canvas={clearRect:noop,measureText:()=>({width:50}),beginPath:noop,roundRect:noop,fill:noop,fillText:noop,arc:noop,stroke:noop,save:noop,restore:noop,clip:noop,drawImage:noop};
     c.document.createElement=()=>({style:{},dataset:{},getContext:()=>canvas,setAttribute:noop,addEventListener:noop});
     c.localStorage={getItem:()=>JSON.stringify({coops:[{x:6,z:6}],hens:[{coop:0,tint:1,x:0,z:0,state:'loose'}]})};
     for(const name of ['fence-rustic','farm'])

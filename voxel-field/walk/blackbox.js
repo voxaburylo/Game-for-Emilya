@@ -39,11 +39,18 @@
             mem?r0(mem.usedJSHeapSize/1048576):0,r0(x),r0(z),mode,quality,flags]);
     }
     // Частые события (житель задевает куст каждый кадр) пишем не чаще раза в 2 с.
-    const often={'tree-walk':2000,'car-hit':300,'tractor-hit':300},lastOf={};
+    // И не больше 20 таких в одном куске: место остаётся для ошибок и других важных событий
+    // (раньше кусок забивался «задел куст» до предела 400).
+    const often={'tree-walk':2000,'car-hit':300,'tractor-hit':300},lastOf={},OFTEN_MAX=20;
+    let oftenCount={};
     function event(code,a=0,b=0,c){
         if(events.length>=400)return;
         const gapMs=often[code];
-        if(gapMs){const now=performance.now();if(now-(lastOf[code]||-1e9)<gapMs)return;lastOf[code]=now;}
+        if(gapMs){
+            const now=performance.now();if(now-(lastOf[code]||-1e9)<gapMs)return;
+            if((oftenCount[code]|0)>=OFTEN_MAX)return;
+            lastOf[code]=now;oftenCount[code]=(oftenCount[code]|0)+1;
+        }
         const e=[at(),clip(code,16),r1(a),r1(b)];if(c!==undefined)e.push(clip(c,60));
         events.push(e);
     }
@@ -146,7 +153,7 @@
         dpr:r1(devicePixelRatio),screen:screen.width+'x'+screen.height,view:innerWidth+'x'+innerHeight};
 
     function chunk(){
-        closeSec();sec=null;
+        closeSec();sec=null;oftenCount={};
         const first=!deviceSent;deviceSent=true;
         const data={seq,up:r0((performance.now()-t0)/1000),
             secFields:first?SEC_FIELDS:undefined,device:first?device:undefined,

@@ -180,6 +180,15 @@ const TownLife=(()=>{
         const minute=total%day,shift=(Math.floor(total/day)*43)%145;
         return minute>=482+shift&&minute<527+shift||minute>=915+shift&&minute<959+shift;
     }
+    // В этих заведениях за прилавком стоит свой работник (venue-crew.js,
+    // venue-kitchen.js, clinic-staff.js). Горожанин с той же работой во время
+    // смены «становится» им и не стоит вторым у той же печи или кассы.
+    function staffed(job,o,crew=globalThis.VenueCrew){
+        if(!o||o.w<6||o.d<6)return false;
+        if(job==='hospital')return typeof createClinicStaff==='function'&&o.w>=14&&o.d>=9&&o.h>=3.6;
+        if(job==='cafe')return !!crew?.cafe&&o.w>=7.6;
+        return (job==='bakery'||job==='shop')&&!!crew?.[job];
+    }
     function build(plan,piers,date=0){
         const even=date%2===1;
         const meetings=even?['park','square','bridge','hall']:['square','park','hall','market'];
@@ -263,7 +272,8 @@ const TownLife=(()=>{
             add(i===0?1235:1280+i*3,'home','Ужинает','eat',-3);
             add(1408+i*3,'home','Спит');
             const daily=pay+agenda.reduce((n,a)=>n+a.amount,0);
-            return {i,date,name:names[i],dog:dogs[i],look,job,trait,home,friend,line,work,speed,end,pay,cash,daily,agenda,
+            const behind=staffed(work,plan.layout.items.find(o=>o.s===work));
+            return {i,date,name:names[i],dog:dogs[i],look,job,trait,home,friend,line,work,behind,speed,end,pay,cash,daily,agenda,
                 meet:agenda.find(a=>a.where==='friend')};
         });
     }
@@ -355,7 +365,8 @@ const TownLife=(()=>{
         const action=tasting?'Пробует булочку Димы':showing?'Показывает рисунок':
             walk?(a.dog?'Гуляет с собакой':'В пути')+' · '+(a.where==='home'?'домой':a.place):
             a.where==='friend'&&!meeting?(minute<metAt?'Ждёт у места встречи':'Отдыхает после встречи'):a.action;
-        return {...p,walk,meeting,meetAt:metAt,carry,tasting,showing,handoff,action,at:a,next,cash,bond,minute,meters,indoors:!walk&&a.where==='home'&&a.action==='Спит'};
+        return {...p,walk,meeting,meetAt:metAt,carry,tasting,showing,handoff,action,at:a,next,cash,bond,minute,meters,atWork:!walk&&a.where===r.work,
+            indoors:!walk&&(a.where==='home'&&a.action==='Спит'||r.behind&&a.where===r.work)};
     }
-    return {build,clock,time,sample,point,companion,minuteMs,day,raining};
+    return {build,staffed,clock,time,sample,point,companion,minuteMs,day,raining};
 })();

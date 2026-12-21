@@ -18,11 +18,11 @@ const farmPrices=Object.freeze({coop:150,gate:10});
 // одного пролёта длиной 1 м вдоль оси X (столбы на x = ±0.5, низ на y = 0).
 // Любой вид закрывает загон для кур и не пропускает героя.
 const fenceStyles={
-    wood:{name:'Забор',price:3,art:'outdoors-fence',build:({box,merge,looks})=>({material:looks.weathered,geometry:merge([
+    wood:{name:'Забор',price:3,art:'farm-fence-wood',build:({box,merge,looks})=>({material:looks.weathered,geometry:merge([
         box(.1,1.06,.1,-.5,.5,0),box(.1,1.06,.1,.5,.5,0),
         box(1.02,.1,.03,0,.3,.06),box(1.02,.1,.03,0,.62,.06),box(1.02,.1,.03,0,.94,.06)])})},
     // Жердевой забор из грубых столбов и жердей — модель «Wood Fence» (Unec, Sketchfab), fence-rustic.js.
-    rustic:{name:'Жердевой забор',price:4,art:'outdoors-fence',build:({tex})=>{
+    rustic:{name:'Жердевой забор',price:4,art:'farm-fence-rustic',build:({tex})=>{
         const g=new THREE.BufferGeometry(),raw=s=>Uint8Array.from(atob(s),c=>c.charCodeAt(0)).buffer;
         const uv=new Float32Array(raw(rusticFenceMesh.uv));for(let i=1;i<uv.length;i+=2)uv[i]=1-uv[i];
         g.setAttribute('position',new THREE.BufferAttribute(new Float32Array(raw(rusticFenceMesh.position)),3));
@@ -235,18 +235,32 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
     const coopGroups=[];
     function coopCells(c){return [[c.x,c.z],[c.x+1,c.z],[c.x,c.z+1],[c.x+1,c.z+1]];}
     function coopCenter(c){return {x:c.x+.5,z:c.z+.5};}
-    // Табличка над курятником: ⚠ или «покорми».
+    // Табличка над курятником — картинкой, без слов (T4 №4): круг с забором или с зерном
+    // и красный «!» сбоку. Слова остаются только для голоса/взрослого (userData.text).
+    const badgeArt={fence:'icons/farm/fence-wood.webp',hen:'icons/farm/hen.webp',feed:'models/harvest-wheat.png',egg:'../ui/toys/egg.webp'};
+    const badgeImages={};
+    function badgeImage(kind){
+        if(!badgeImages[kind]&&typeof Image==='function'){const im=new Image();im.onload=()=>{};im.src=badgeArt[kind];badgeImages[kind]=im;}
+        return badgeImages[kind];
+    }
     function badge(){
-        const canvas=document.createElement('canvas');canvas.width=512;canvas.height=128;
+        const canvas=document.createElement('canvas');canvas.width=canvas.height=192;
         const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;
         const sprite=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,depthTest:false,transparent:true}));
-        sprite.scale.set(2.8,.7,1);sprite.renderOrder=9;sprite.userData.text='';
-        sprite.userData.set=(text,color)=>{
+        sprite.scale.set(.95,.95,1);sprite.renderOrder=9;sprite.userData.text='';
+        function draw(kind,color,mark){
+            const x=canvas.getContext('2d'),im=badgeImage(kind);x.clearRect(0,0,192,192);
+            x.fillStyle='#fff';x.beginPath();x.arc(88,100,82,0,7);x.fill();
+            x.lineWidth=10;x.strokeStyle=color;x.stroke();
+            if(im?.complete&&im.naturalWidth){x.save();x.beginPath();x.arc(88,100,74,0,7);x.clip();x.drawImage(im,20,32,136,136);x.restore();}
+            x.fillStyle=color;x.beginPath();x.arc(156,40,32,0,7);x.fill();
+            x.fillStyle='#fff';x.font='900 46px system-ui,sans-serif';x.textAlign='center';x.textBaseline='middle';x.fillText(mark,156,42);
+            tex.needsUpdate=true;
+        }
+        sprite.userData.set=(text,color,kind,mark='!')=>{
             sprite.visible=!!text;if(!text||sprite.userData.text===text+color)return;
-            sprite.userData.text=text+color;const x=canvas.getContext('2d');x.clearRect(0,0,512,128);
-            x.font='600 40px system-ui,sans-serif';const w=Math.min(500,x.measureText(text).width+48);
-            x.fillStyle=color;x.beginPath();x.roundRect((512-w)/2,20,w,88,40);x.fill();
-            x.fillStyle='#fff';x.textAlign='center';x.textBaseline='middle';x.fillText(text,256,65,w-40);tex.needsUpdate=true;
+            sprite.userData.text=text+color;sprite.userData.kind=kind;draw(kind,color,mark);
+            const im=badgeImage(kind);if(im&&!im.complete){const was=im.onload;im.onload=()=>{was?.();if(sprite.userData.text===text+color)draw(kind,color,mark);};}
         };
         return sprite;
     }
@@ -621,7 +635,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
     function feed(i){
         const c=coops[i],harvest=earth.family.harvest;
         if(fed(c)&&now()-c.fedAt<farmRules.feedHours*3600e3/2){message('Куры ещё сыты.');return;}
-        if(!(harvest.wheat>0)){message('Нужна пшеница. Посади её в огороде: «Предметы → Сад → Семена».');return;}
+        if(!(harvest.wheat>0)){message('Нужна пшеница. Посади её в огороде: «Предметы → Семена».');return;}
         harvest.wheat--;c.fedAt=now();c.lastLay=now();earth.touch();save();message('Зерно насыпано. Куры сыты на сутки.');
     }
 
@@ -633,12 +647,28 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
 #farm-bar strong{margin:0 6px 0 10px;white-space:nowrap;color:#24302a}
 #farm-bar button,#farm-panel button{min-height:38px;padding:4px 12px;border-radius:999px;border:1px solid #cfd6c6;background:#eef1e8;color:#24302a;font:600 13px system-ui;white-space:nowrap}
 #farm-bar button[aria-pressed=true]{background:#24302a;color:#fff;border-color:#24302a}
+#farm-bar .fb-now img{width:46px;height:46px;object-fit:contain;display:block;border-radius:50%;background:#fff;border:2px solid #3d7a52}
+#farm-bar button.fb-pic{padding:2px 8px;font-size:22px}#farm-bar button.fb-pic img{width:44px;height:36px;object-fit:contain;display:block}
+#farm-bar button[aria-pressed=true].fb-pic{background:#dff0e2;border:3px solid #3d7a52;color:#24302a}
+#farm-bar button.fb-done{min-width:52px;font-size:22px}
+#farm-bar:has(.fb-pic){flex-wrap:nowrap}
 #farm-bar button.ok,#farm-panel button.ok{background:#3d7a52;color:#fff;border-color:#3d7a52}
 #farm-bar button:disabled,#farm-panel button:disabled{opacity:.5}
 #farm-panel{position:fixed;left:50%;top:50%;transform:translate(-50%,-50%);z-index:29;width:min(320px,calc(100vw - 24px));padding:14px;border-radius:16px;background:#fbfaf5;border:1px solid #cfd6c6;box-shadow:0 6px 24px #0004;font:14px/1.35 system-ui;color:#24302a}
 #farm-panel h2{margin:0 0 8px;font-size:17px;display:flex;justify-content:space-between;align-items:center}
 #farm-panel ul{margin:0 0 10px;padding-left:18px}#farm-panel .warn{color:#b3361f;font-weight:600}
-#farm-panel .row{display:flex;gap:6px;flex-wrap:wrap}`;
+#farm-panel .row{display:flex;gap:6px;flex-wrap:wrap}
+#farm-panel .fp-title{display:flex;align-items:center;gap:8px}#farm-panel .fp-title img{width:44px;height:44px;object-fit:contain}
+#farm-panel .fp-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:0 0 10px}
+#farm-panel .fp-state{position:relative;display:flex;align-items:center;justify-content:center;min-height:68px;border-radius:14px;background:#eef3e8;border:2px solid #9cc7a4}
+#farm-panel .fp-state.bad{background:#fbe9e4;border-color:#d4543c}#farm-panel .fp-state.eggs{background:#fbf6ea;border-color:#e3d3a8}
+#farm-panel .fp-state>img{width:58px;height:58px;object-fit:contain}
+#farm-panel .fp-state>b{position:absolute;right:4px;top:4px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:#fff;background:#3d7a52;font:900 15px/1 system-ui}
+#farm-panel .fp-state.bad>b{background:#d4543c}
+#farm-panel .fp-hens{display:flex;flex-wrap:wrap;justify-content:center;gap:0}#farm-panel .fp-hens img{width:34px;height:34px;object-fit:contain}
+#farm-panel .fp-hens img.away{opacity:.28;filter:grayscale(1)}#farm-panel .fp-hens i{font:800 14px system-ui;align-self:center}
+#farm-panel .row button{font-size:18px!important;font-weight:800}#farm-panel .row button img{width:38px;height:38px;object-fit:contain}
+#farm-panel [data-farm-panel=feed] img.fp-wheat{width:30px;height:30px;margin-left:-6px}`;
     document.head.append(css);
     const bar=document.createElement('div');bar.id='farm-bar';bar.hidden=true;document.body.append(bar);
     const panel=document.createElement('section');panel.id='farm-panel';panel.hidden=true;panel.setAttribute('role','dialog');
@@ -651,16 +681,23 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         const i=panelCoop,c=coops[i],own=hens.filter(h=>h.coop===i);
         const count=s=>own.filter(h=>h.state===s).length,closed=enclosed(i);
         const hoursLeft=Math.max(0,Math.ceil((c.fedAt+farmRules.feedHours*3600e3-now())/3600e3));
-        const lines=[
-            closed?'Загон закрыт — куры не разбегаются.':'<span class="warn">⚠ Нет забора! Куры разбегаются. Поставь забор вокруг курятника.</span>',
-            'Куры дома: '+count('home')+' из '+own.length+(count('gone')?' · в лесу: '+count('gone'):'')+(count('loose')?' · бродят: '+count('loose'):'')+(count('follow')?' · идут за тобой: '+count('follow'):''),
-            fed(c)?'Сыты ещё примерно '+hoursLeft+' ч.':'<span class="warn">Куры голодные и не несутся. Насыпь зерно (1 пшеница).</span>',
-            'Яиц в гнезде: '+c.eggs+'.'+(closed&&fed(c)?' Новые — каждые '+farmRules.layMinutes+' мин.':'')
-        ];
-        const html=`<h2>Курятник <button type="button" data-farm-panel="close" aria-label="Закрыть">×</button></h2><ul>${lines.map(l=>'<li>'+l+'</li>').join('')}</ul>
-<div class="row"><button type="button" class="ok" data-farm-panel="eggs" ${c.eggs?'':'disabled'}>Собрать яйца (${c.eggs})</button>
-<button type="button" data-farm-panel="feed">Насыпать зерно · 🌾 ${earth.family.harvest.wheat||0}</button>
-${closed?'':'<button type="button" data-farm-panel="fence">Поставить забор</button>'}</div>`;
+        // Окно картинками (T4 №3): забор, куры, зерно, яйца — у каждого ✓ зелёным или ! красным.
+        // Слова остаются в title/aria-label для взрослого и голоса.
+        const home=count('home'),hungry=!fed(c);
+        const sayHens='Куры дома: '+home+' из '+own.length+(count('gone')?' · в лесу: '+count('gone'):'')+(count('loose')?' · бродят: '+count('loose'):'')+(count('follow')?' · идут за тобой: '+count('follow'):'');
+        const state=(ok,img,say,extra='')=>`<div class="fp-state ${ok?'ok':'bad'}" title="${say}" aria-label="${say}"><img alt="" src="${img}">${extra}<b>${ok?'✓':'!'}</b></div>`;
+        const hensRow=own.map(h=>`<img alt="" class="${h.state==='home'?'':'away'}" src="icons/farm/hen.webp">`).join('');
+        const eggRow=c.eggs?Array.from({length:Math.min(c.eggs,6)},()=>'<img alt="" src="../ui/toys/egg.webp">').join('')+(c.eggs>6?'<i>+'+(c.eggs-6)+'</i>':''):'';
+        const html=`<h2><span class="fp-title"><img alt="" src="icons/farm/coop.webp">Курятник</span> <button type="button" data-farm-panel="close" aria-label="Закрыть">×</button></h2>
+<div class="fp-grid">
+${state(closed,'icons/farm/fence-wood.webp',closed?'Загон закрыт — куры не разбегаются.':'Нет забора! Куры разбегаются. Поставь забор вокруг курятника.')}
+<div class="fp-state ${home===own.length?'ok':'bad'}" title="${sayHens}" aria-label="${sayHens}"><span class="fp-hens">${hensRow}</span><b>${home===own.length?'✓':'!'}</b></div>
+${state(!hungry,'models/harvest-wheat.png',hungry?'Куры голодные и не несутся. Насыпь зерно (1 пшеница).':'Сыты ещё примерно '+hoursLeft+' ч.')}
+<div class="fp-state eggs" title="Яиц в гнезде: ${c.eggs}" aria-label="Яиц в гнезде: ${c.eggs}"><span class="fp-hens">${eggRow||'<img alt="" class="away" src="../ui/toys/egg.webp">'}</span></div>
+</div>
+<div class="row">${closed?'':'<button type="button" class="ok" data-farm-panel="fence" aria-label="Поставить забор" title="Поставить забор"><img alt="" src="icons/farm/fence-wood.webp"></button>'}
+<button type="button" ${closed&&c.eggs?'class="ok"':''} data-farm-panel="eggs" ${c.eggs?'':'disabled'} aria-label="Собрать яйца (${c.eggs})" title="Собрать яйца">${c.eggs}</button>
+<button type="button" ${closed&&!c.eggs&&hungry?'class="ok"':''} data-farm-panel="feed" aria-label="Насыпать зерно, пшеницы: ${earth.family.harvest.wheat||0}" title="Насыпать зерно"><img alt="" class="fp-wheat" src="models/harvest-wheat.png">${earth.family.harvest.wheat||0}</button></div>`;
         if(panel.dataset.html!==html){panel.dataset.html=html;panel.innerHTML=html;}
     }
     panel.addEventListener('click',e=>{
@@ -681,13 +718,23 @@ ${closed?'':'<button type="button" data-farm-panel="fence">Поставить з
         closeCatalog?.();closePanel();mode=m;plan=null;pressed=null;showPreview(null);ghost(null);renderBar();message(hints[m]);
     }
     function stop(){mode=null;plan=null;pressed=null;showPreview(null);ghost(null);bar.hidden=true;}
+    // Полоска стройки забора — картинками (T4 №5): что строим, забор / калитка / убрать, ✓ готово.
+    const modeArt=m=>m==='fence'?'icons/farm/fence-'+(fenceStyle==='rustic'?'rustic':'wood')+'.webp':
+        {gate:'icons/farm/gate.webp',remove:'icons/farm/fence-remove.webp',coop:'icons/farm/coop.webp'}[m];
+    const modeWord={get fence(){return fenceStyles[fenceStyle].name;},gate:'Калитка',remove:'Убрать'};
     function renderBar(){
         bar.hidden=!mode;if(!mode)return;
-        const tool=(m,t)=>`<button type="button" data-farm-mode="${m}" aria-pressed="${mode===m}">${t}</button>`;
+        const pic=m=>`<img alt="" src="${modeArt(m)}">`;
+        const tool=m=>`<button type="button" class="fb-pic" data-farm-mode="${m}" aria-pressed="${mode===m}" aria-label="${modeWord[m]}" title="${modeWord[m]}">${pic(m)}</button>`;
         let confirm='';
-        if(plan)confirm=`<button type="button" data-farm-bar="turn" ${plan.kind==='coop'?'':'hidden'}>↻ Повернуть</button>
-<button type="button" class="ok" data-farm-bar="apply" ${plan.reason?'disabled':''}>✓ ${plan.reason||plan.caption}</button><button type="button" data-farm-bar="discard" aria-label="Отменить">✕</button>`;
-        bar.innerHTML=`<strong>${labels[mode]}</strong>${confirm||tool('fence',fenceStyles[fenceStyle].name)+tool('gate','Калитка')+tool('remove','Убрать')}<button type="button" data-farm-bar="done">Готово</button>`;
+        if(plan){
+            const money=(plan.caption.match(/\+?₵ \d+/)||[''])[0];
+            confirm=`<button type="button" class="fb-pic" data-farm-bar="turn" ${plan.kind==='coop'?'':'hidden'} aria-label="Повернуть">↻</button>
+<button type="button" class="ok" data-farm-bar="apply" ${plan.reason?'disabled':''} aria-label="${plan.reason||plan.caption}" title="${plan.reason||plan.caption}">${plan.reason?'⊘ '+plan.reason:'✓ '+money}</button><button type="button" data-farm-bar="discard" aria-label="Отменить">✕</button>`;
+        }
+        // Картинка «что строим» нужна только при подтверждении: в выборе её показывает нажатая кнопка.
+        const now=confirm||mode==='coop'?`<strong class="fb-now" title="${labels[mode]}" aria-label="${labels[mode]}">${pic(mode)}</strong>`:'';
+        bar.innerHTML=`${now}${confirm||tool('fence')+tool('gate')+tool('remove')}<button type="button" class="ok fb-done" data-farm-bar="done" aria-label="Готово" title="Готово">✓</button>`;
     }
     bar.addEventListener('click',e=>{
         const b=e.target.closest('button');if(!b)return;
@@ -804,10 +851,10 @@ ${closed?'':'<button type="button" data-farm-panel="fence">Поставить з
         const open=document.createElement('button');open.type='button';open.dataset.open='farm';open.dataset.art='outdoors-shed';open.innerHTML='<span>Ферма</span>';
         root0.querySelector('[data-open="tools"]')?.before(open)??root0.append(open);
         const page=document.createElement('div');page.className='garden-options';page.dataset.page='farm';page.dataset.title='Ферма';page.dataset.parent='root';page.hidden=true;
-        page.innerHTML=`<button type="button" data-farm="coop" data-art="outdoors-shed"><span>Курятник</span><small>₵ ${farmPrices.coop} · 3 курицы</small></button>
+        page.innerHTML=`<button type="button" data-farm="coop" data-art="farm-coop"><span>Курятник</span><small>₵ ${farmPrices.coop} · 3 курицы</small></button>
 ${Object.entries(fenceStyles).map(([id,st])=>`<button type="button" data-farm="fence" data-style="${id}" data-art="${st.art}"><span>${st.name}</span><small>₵ ${st.price} за метр</small></button>`).join('')}
-<button type="button" data-farm="gate" data-art="outdoors-gate"><span>Калитка</span><small>₵ ${farmPrices.gate}</small></button>
-<button type="button" data-farm="remove" data-art="trash"><span>Убрать</span><small>вернётся половина</small></button>`;
+<button type="button" data-farm="gate" data-art="farm-gate"><span>Калитка</span><small>₵ ${farmPrices.gate}</small></button>
+<button type="button" data-farm="remove" data-art="farm-remove"><span>Убрать</span><small>вернётся половина</small></button>`;
         menu.querySelector('[data-page="tools"]')?.before(page)??menu.append(page);
         page.addEventListener('click',e=>{const b=e.target.closest('[data-farm]');if(b)start(b.dataset.farm,b.dataset.style);});
     }
@@ -857,7 +904,8 @@ ${Object.entries(fenceStyles).map(([id,st])=>`<button type="button" data-farm="f
         coops.forEach((c,i)=>{
             const g=coopGroups[i];if(!g)return;
             const own=hens.filter(h=>h.coop===i),away=own.filter(h=>h.state!=='home').length;
-            const sign=!enclosed(i)?['⚠ Куры разбегаются! Поставь забор','#c2412b']:away?['🐔 Сбежало кур: '+away+'. Найди их','#c27a1f']:!fed(c)?['🌾 Куры голодные — насыпь зерно','#b8862a']:c.eggs?['🥚 Яиц: '+c.eggs,'#3d7a52']:[null,''];
+            const sign=!enclosed(i)?['Куры разбегаются! Поставь забор','#c2412b','fence']:away?['Сбежало кур: '+away,'#c27a1f','hen',String(away)]:
+                !fed(c)?['Куры голодные — насыпь зерно','#b8862a','feed']:c.eggs?['Яиц: '+c.eggs,'#3d7a52','egg',String(c.eggs)]:[null,''];
             g.userData.sign.userData.set(...sign);
             g.userData.eggs.forEach((e,k)=>e.visible=k<c.eggs);
         });
