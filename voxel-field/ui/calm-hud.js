@@ -9,8 +9,10 @@
     let shownAt=0,shownText='';
     // Совет про джойстик на компьютере без джойстика только путает.
     const padTip=/^Джойстик/;
+    // Первую подсказку пишет сама страница (index.html), без изменений: её проверяем и сразу.
+    const noPadTip=()=>{if(hint&&!hint.hidden&&body.classList.contains('calm-mouse')&&padTip.test(hint.textContent.trim())){hint.hidden=true;return true;}return false;};
     if(hint)new MutationObserver(()=>{
-        if(!hint.hidden&&body.classList.contains('calm-mouse')&&padTip.test(hint.textContent.trim())){hint.hidden=true;return;}
+        if(noPadTip())return;
         const t=hint.textContent;
         if(hint.hidden){shownAt=0;shownText='';}else if(!shownAt||t!==shownText){shownAt=performance.now();shownText=t;}
     })
@@ -32,7 +34,7 @@
 
     // Мышь без сенсорного экрана: прячем джойстик.
     const touch=matchMedia('(any-pointer:coarse)'),mouse=matchMedia('(hover:hover) and (pointer:fine)');
-    const sync=()=>body.classList.toggle('calm-mouse',mouse.matches&&!touch.matches&&!(navigator.maxTouchPoints>0));
+    const sync=()=>{body.classList.toggle('calm-mouse',mouse.matches&&!touch.matches&&!(navigator.maxTouchPoints>0));noPadTip();};
     sync();touch.addEventListener?.('change',sync);mouse.addEventListener?.('change',sync);
 
     // Окно «Все разделы» открыто поверх игры: камеру стройки показываем только в самой стройке.

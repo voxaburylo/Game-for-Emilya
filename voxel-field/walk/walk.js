@@ -509,7 +509,7 @@ async function mapWalk(world,earth,poses) {
     const life=lifeHud(earth,garden,p=>{fishing.interrupt();walkTo(p);});
     createQuests(earth,{showPage:p=>garden.showPage(p),openBag:life.openBag});
     hint.textContent='Коснись земли, чтобы выбрать действие, или реки, чтобы рыбачить';
-    document.querySelector('#center').onclick=()=>{x=-4;z=36;scale=mapScale=10.5;mapAngle=0;followCamera.pause();target=null;motionState.stop();garden.cancel();fishing.reset();};
+    document.querySelector('#center').onclick=()=>{const m=document.getElementById('life-menu');if(m?.open)m.open=false;x=-4;z=36;scale=mapScale=10.5;mapAngle=0;followCamera.pause();target=null;motionState.stop();garden.cancel();fishing.reset();};
     const soilArt=new Image();soilArt.src='models/soil-turn.webp';
     const bankPlants=bankPlantPatch(world,earth,ground);
     const gardenViews=new Image();gardenViews.src='models/garden-crop-stages.webp';
@@ -2142,7 +2142,8 @@ ${bedLight('terrainPoint.y')}
         resident.position.set(home.x,ground(home.x,home.z),home.z); resident.rotation.y=Math.PI-1.17;
         yaw=-1.17;pitch=.58;zoomScale=1;viewBlend=0;followDistance=11.5;focusHeight=null;followCamera.pause();target=null;
     }
-    reset(); document.querySelector('#center').onclick=reset;
+    // «Додому» из меню ☰: меню закрывается, чтобы ребёнок увидел, что герой уже дома.
+    reset(); document.querySelector('#center').onclick=()=>{const m=document.getElementById('life-menu');if(m?.open)m.open=false;reset();};
     // Игрушки с настоящей физикой у дома: мяч, ящики, ведро, шина (toys.js, cannon-es).
     const toys=typeof createToys==='function'?createToys(THREE,scene,{ground,collision,home:()=>homestead.spawn()}):null;
     globalThis.walkToys=toys;

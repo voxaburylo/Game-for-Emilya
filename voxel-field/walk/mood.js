@@ -199,7 +199,7 @@ const Mood=(()=>{
         state.wishesDone++;state.wish=null;state.nextWishAt=now()+45000;
         setJoy(joy()+20);save();
         react('laugh');emote('laugh');
-        walkNotice('⭐ Желание исполнено: '+w.text.replace(/^Хочу /,''),'+₵ '+coins+' · радость +20');
+        walkNotice('⭐ Желание исполнено: '+String(globalThis.ukTr?.(w.text)??w.text).replace(/^Хочу /,''),'+₵ '+coins+' · радость +20');
     }
     function skipWish(){state.wish=null;state.nextWishAt=now()+1000;save();tick();}
 

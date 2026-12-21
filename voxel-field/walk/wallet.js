@@ -17,9 +17,15 @@ function createWallet({rpc,store=globalThis.localStorage,every=15000,timers=glob
     const read=key=>{try{return store.getItem(key);}catch{return null;}};
     const write=(key,value)=>{try{store.setItem(key,value);}catch{}};
     function remember(){write(STATE,JSON.stringify({uid,base}));}
-    function setCoins(n){
+    function setCoins(n,move=0){
         n=Math.max(0,Math.round(n));
-        if(earth.family.coins!==n){earth.family.coins=n;earth.touch?.();}
+        if(earth.family.coins!==n){
+            // Монеты, пришедшие с сервера (вход на новом устройстве, траты с другого телефона),
+            // не заработаны здесь: задания (quests.js) вычитают этот сдвиг и не дают за него «Богача».
+            // Перевод в копилку и обратно (move) — свои деньги, не сдвиг: копилку задания считают отдельно.
+            globalThis.walletServerShift=(globalThis.walletServerShift||0)+n-earth.family.coins+move;
+            earth.family.coins=n;earth.touch?.();
+        }
     }
     async function call(name,args){
         const res=await rpc(name,args);
@@ -71,7 +77,7 @@ function createWallet({rpc,store=globalThis.localStorage,every=15000,timers=glob
             if(!Number.isSafeInteger(res?.coins)||!Number.isSafeInteger(res?.piggy))throw new Error('wallet');
             const during=earth.family.coins-sent;
             base=res.coins;
-            setCoins(res.coins+pre+during);
+            setCoins(res.coins+pre+during,Math.trunc(amount));
             remember();
             piggy?.set?.(res);
             return res;

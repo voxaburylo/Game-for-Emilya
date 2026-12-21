@@ -89,7 +89,7 @@ html body #life-menu #install-game{
 }
 #install-game::before{content:"";width:36px;height:36px;border-radius:10px;background:url(riverside-192.png) center/cover}
 #life-menu #install-help{margin:8px 4px;font:600 15px/1.4 var(--ui-font);color:var(--ui-ink)}
-html body #life-hud #life-menu>.kid-grid>:is(button,a)[data-art],
+html body #life-hud #life-menu>.kid-grid>:is(button,a)[data-art]:not([hidden]),
 html body #landscape-menu.shelf-root #item-sections>button[data-shelf-tab],
 html body #hero-panel #produce .pantry-tile{
     display:flex!important;flex-direction:column;align-items:center;justify-content:center;gap:4px!important;

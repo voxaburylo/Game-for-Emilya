@@ -2,7 +2,7 @@
 <html lang="uk">
 <head>
 <meta charset="utf-8">
-<script src="../ui/uk-dict.js?v=uk1-admin1"></script><script src="../ui/uk.js?v=uk1"></script>
+<script src="../ui/uk-dict.js?v=uk1-admin1-fq1"></script><script src="../ui/uk.js?v=uk1"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Внешность жителя</title>
 <style>
@@ -327,7 +327,8 @@ function renderTabs(){
  const tabs=state.base==='elina'?ELINA_TABS:TABS.filter(t=>!t[2]||girl);
  if(!tabs.some(t=>t[0]===tab))tab='body';
  $('#tabs').innerHTML=tabs.map(([id,label])=>`<button role="tab" id="t-${id}" aria-selected="${id===tab}">${label}</button>`).join('');
- $('#nick').value=state.name;
+ // Имя по умолчанию («Алёна») в поле показываем так же, как на плашке («Альона»).
+ $('#nick').value=globalThis.ukTr?.(state.name)??state.name;
  if(tab==='cloth')$('#tabs').scrollLeft=$('#tabs').scrollWidth;
  renderPane();
 }
