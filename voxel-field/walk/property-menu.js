@@ -21,7 +21,9 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
     };
     const menu=document.getElementById('life-menu');
     const entry=button('property','',()=>{menu.open=false;open();},'Владения');
-    entry.id='property-menu';entry.dataset.art='market';
+    // Один «Бизнес» (21.12): дела в городе открываются только из лестницы «Мой бизнес»,
+    // а «Владения» — это жильё, земля и свои кассы. Картинка — городские дома, не лавка.
+    entry.id='property-menu';entry.dataset.art='town-market';entry.style.setProperty('--sheet','url(../ui/icons/home.webp)');
     menu.querySelector('.life-card').append(entry);
     const local=button('visit','',()=>{if(near)open(near);});
     const exitFlat=button('exit-flat','',()=>leaveFlat(),'↩ Вийти');
@@ -111,10 +113,13 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
         if(missing(cost))body.append(hint(missing(cost)+'. Помогай в городе или продавай урожай.'));
     }
     function drawList(){
-        title.textContent='Владения';
+        title.textContent=tab==='business'?'Дело в городе':'Владения';
         const tabs=el('nav','prop-tabs');tabs.setAttribute('aria-label','Разделы');
-        // F2: вкладки — картинка сверху, слово мелко снизу; выбранная в зелёной рамке
-        for(const [key,label,pic] of [['homes','Жильё','house'],['business','Бизнес','market'],['mine','Моё','chair']]){
+        // F2: вкладки — картинка сверху, слово мелко снизу; выбранная в зелёной рамке.
+        // Вкладки «Бизнес» здесь больше нет: список дел открывает ступенька «Дело в городе»
+        // в окне «Мой бизнес» (biz-ladder.js), и тогда вкладок не видно совсем.
+        if(tab==='business')tabs.hidden=true;
+        for(const [key,label,pic] of [['homes','Жильё','house'],['mine','Моё','coins']]){
             const b=button(key,'',()=>{tab=key;go('list');},art(pic),el('small','',label));b.setAttribute('aria-label',label);
             b.setAttribute('aria-pressed',String(tab===key));tabs.append(b);
         }
@@ -137,12 +142,11 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
                     count?'от '+coin(Math.min(...prices)):'Бесплатно')));
         }
         // Лавки и ресторан на участках (land.js) — в том же списке, что и остальной бизнес.
-        if(tab!=='homes'){
+        // Свободный участок под лавку — ступенька «Лавка у дороги» в «Мой бизнес»; здесь только свои лавки во «Моё».
+        if(tab==='mine'){
             const shopArt={veg:'garden',fish:'fish',food:'dish'},shopName={veg:'Овощная лавка',fish:'Рыбная лавка',food:'Ресторан'};
-            const all=estate.lots().business||[],free=all.filter(l=>!l.owned);
-            // Свободные участки — одной плиткой (от самой низкой цены), свои — каждый отдельно.
-            const cheapest=free.slice().sort((a,b)=>a.price-b.price)[0];
-            for(const l of all.filter(l=>l.owned||(tab==='business'&&l===cheapest))){
+            const all=estate.lots().business||[];
+            for(const l of all.filter(l=>l.owned)){
                 const shop=l.shop,label=shop?shopName[shop.kind]||'Лавка':'Участок под лавку';
                 const info=shop?(shop.till?'В кассе '+coin(shop.till):'Куплено'):l.owned?'Выбери лавку':coin(l.price);
                 grid.append(button('lot-'+l.id,'prop-tile',()=>{
@@ -620,10 +624,12 @@ function createPropertyMenu({earth,estate,sites,homestead,pickHome,travel,blocke
     // дело в городе, расширение, большая компания. Окно может загрузиться позже.
     const stepOpen=()=>{const l=book.ladder();if(l.id)open(l.id);else open(null,false,'business');};
     const cheapest=Math.min(...keys.filter(k=>catalog[k].team).map(k=>catalog[k].price));
+    // Цена на ступеньке — та же, что в окне дела: самое дешёвое дело, следующая комната, компания.
+    const own=()=>{const l=book.ladder();return l.id?[catalog[l.id],book.read(l.id)]:[null,null];};
     const steps={
-        city:{done:()=>book.ladder().city,progress:()=>book.ladder().city?1:Math.min(1,money()/cheapest),open:stepOpen},
-        grow:{done:()=>book.ladder().grow,progress:()=>{const l=book.ladder();return l.grow?1:(Math.min(1,l.rooms)+Math.min(1,l.gear))/2;},open:stepOpen},
-        company:{done:()=>book.ladder().company,progress:()=>book.ladder().company?1:book.ladder().stars/3,open:stepOpen}
+        city:{price:()=>cheapest,done:()=>book.ladder().city,progress:()=>book.ladder().city?1:Math.min(1,money()/cheapest),open:stepOpen},
+        grow:{price:()=>{const [s,p]=own();return s&&p?roomCost(s,p):0;},done:()=>book.ladder().grow,progress:()=>{const l=book.ladder();return l.grow?1:(Math.min(1,l.rooms)+Math.min(1,l.gear))/2;},open:stepOpen},
+        company:{price:()=>{const [s]=own();return s?companyCost(s):0;},done:()=>book.ladder().company,progress:()=>book.ladder().company?1:book.ladder().stars/3,open:stepOpen}
     };
     globalThis.BizCompany=()=>book.companyOf();   // звезда у ника (net.js)
     for(const [step,api] of Object.entries(steps)){

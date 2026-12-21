@@ -8,18 +8,22 @@
 //  - Монеты, заработанные без связи, запоминаются (riverside.wallet) и уходят при следующей связи.
 //  - Покупка в чужой лавке списывается прямо на сервере и сама приезжает сюда.
 // Без аккаунта (гость, ?online=0) ничего не меняется: монеты только на устройстве.
-function createWallet({rpc,store=globalThis.localStorage,every=15000,timers=globalThis}={}){
+// Копилка (21.12) тоже на сервере, рядом с монетами: wallet_piggy(перевод, копилка_устройства).
+// Проценты считает сервер по своему времени. Копилка устройства переносится один раз, и только
+// аккаунту, которому отданы монеты устройства (CLAIM) — второй аккаунт её не видит.
+function createWallet({rpc,store=globalThis.localStorage,every=15000,timers=globalThis,piggy=null}={}){
     const STATE='riverside.wallet.v1',CLAIM='riverside.wallet.claimed';
     let earth=null,uid=null,base=null,busy=false,timer=null,cut=0;
     const read=key=>{try{return store.getItem(key);}catch{return null;}};
     const write=(key,value)=>{try{store.setItem(key,value);}catch{}};
     function remember(){write(STATE,JSON.stringify({uid,base}));}
-    function setCoins(n){
+    function setCoins(n,move=0){
         n=Math.max(0,Math.round(n));
         if(earth.family.coins!==n){
             // Монеты, пришедшие с сервера (вход на новом устройстве, траты с другого телефона),
             // не заработаны здесь: задания (quests.js) вычитают этот сдвиг и не дают за него «Богача».
-            globalThis.walletServerShift=(globalThis.walletServerShift||0)+n-earth.family.coins;
+            // Перевод в копилку и обратно (move) — свои деньги, не сдвиг: копилку задания считают отдельно.
+            globalThis.walletServerShift=(globalThis.walletServerShift||0)+n-earth.family.coins+move;
             earth.family.coins=n;earth.touch?.();
         }
     }
@@ -53,7 +57,31 @@ function createWallet({rpc,store=globalThis.localStorage,every=15000,timers=glob
             }
         }
         timer=timers.setInterval?.(()=>sync(),every);
+        if(piggy){
+            // Копилка устройства уходит на сервер только от «хозяина» устройства.
+            const local=claim?Math.max(0,Math.floor(+piggy.local?.()||0)):0;
+            await movePiggy(0,local).catch(()=>null);
+        }
         return true;
+    }
+    // Перевод в копилку (>0) или из неё (<0). Сначала отдаём серверу накопленную разницу монет,
+    // потом сервер одним шагом двигает монеты и копилку. Возвращает {coins,piggy,grew} или бросает ошибку.
+    async function movePiggy(amount,claim=0){
+        if(base===null||!earth)throw new Error('нет кошелька');
+        await sync();
+        while(busy)await new Promise(r=>timers.setTimeout(r,50));
+        busy=true;
+        const sent=earth.family.coins,pre=sent-base;   // pre — ещё не отданная серверу разница (обычно 0)
+        try{
+            const res=await call('wallet_piggy',{p_move:Math.trunc(amount),p_claim:Math.trunc(claim)});
+            if(!Number.isSafeInteger(res?.coins)||!Number.isSafeInteger(res?.piggy))throw new Error('wallet');
+            const during=earth.family.coins-sent;
+            base=res.coins;
+            setCoins(res.coins+pre+during,Math.trunc(amount));
+            remember();
+            piggy?.set?.(res);
+            return res;
+        }finally{busy=false;}
     }
     async function sync(){
         if(busy||base===null||!earth)return false;
@@ -72,7 +100,7 @@ function createWallet({rpc,store=globalThis.localStorage,every=15000,timers=glob
         finally{busy=false;}
     }
     function stop(){if(timer!=null)timers.clearInterval?.(timer);timer=null;}
-    return {attach,sync,stop,get base(){return base;},get cut(){return cut;},get ready(){return base!==null;}};
+    return {attach,sync,stop,movePiggy,get base(){return base;},get cut(){return cut;},get ready(){return base!==null;}};
 }
 
 if(typeof window!=='undefined'){
@@ -82,13 +110,19 @@ if(typeof window!=='undefined'){
         attach(earth){
             const acc=typeof Account!=='undefined'?Account:null;
             if(!acc?.client||!acc.signedIn||this.inner)return;
-            this.inner=createWallet({rpc:(name,args)=>acc.client.rpc(name,args)});
+            // Копилку ведёт economy.js: отдаём ей баланс сервера, берём копилку устройства для переноса.
+            const piggy={local:()=>globalThis.Economy?.state.piggy||0,set:res=>{this.piggy=res;globalThis.Economy?.serverPiggy?.(res);}};
+            this.inner=createWallet({rpc:(name,args)=>acc.client.rpc(name,args),piggy});
             this.inner.attach(earth,acc.id);
             const flush=()=>this.inner?.sync();
             addEventListener('pagehide',flush);
             document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='hidden')flush();});
         },
-        sync(){return this.inner?.sync();}
+        sync(){return this.inner?.sync();},
+        piggy:null,   // последний ответ сервера про копилку {coins,piggy,grew}
+        // Перевод в копилку на сервере; null — копилка на устройстве (гость, нет связи).
+        get piggyReady(){return !!this.inner?.ready&&!!this.piggy;},
+        movePiggy(amount){return this.inner.movePiggy(amount);}
     };
     window.Wallet=Wallet;
 }

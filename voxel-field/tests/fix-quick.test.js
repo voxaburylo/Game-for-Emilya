@@ -122,3 +122,23 @@ test('Чёрный ящик: «задел куст» не больше 20 раз
     now+=2100;bb.event('tree-walk',1);
     assert.equal(bb._chunk().events.filter(e=>e[1]==='tree-walk').length,1,'новый кусок — новый счёт');
 });
+
+test('Перевод в копилку через сервер не считается ни заработком, ни сдвигом монет',async()=>{
+    const {createWallet}=require('../walk/wallet.js');
+    globalThis.walletServerShift=0;
+    let coins=500,pig=0;
+    const rpc=async(name,a)=>{
+        if(name==='wallet_open')return {data:{coins,created:false}};
+        if(name==='wallet_sync')return {data:{coins,cut:0}};
+        if(name==='wallet_piggy'){coins-=a.p_move;pig+=a.p_move;return {data:{coins,piggy:pig,grew:0}};}
+    };
+    const values=new Map(),store={getItem:k=>values.get(k)??null,setItem:(k,v)=>values.set(k,String(v))};
+    const earth={family:{coins:500},touch(){}};
+    const w=createWallet({rpc,store,timers:{setTimeout:f=>f(),setInterval:()=>1,clearInterval(){}},piggy:{local:()=>0,set(){}}});
+    await w.attach(earth,'A');
+    globalThis.walletServerShift=0;
+    await w.movePiggy(200);
+    assert.equal(earth.family.coins,300);
+    assert.equal(globalThis.walletServerShift,0,'монеты+копилка не изменились — нет ложного заработка');
+    delete globalThis.walletServerShift;
+});

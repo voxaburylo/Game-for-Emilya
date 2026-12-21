@@ -66,6 +66,21 @@ function createProfessionPanel({earth,city,tractor,services,person,stop,message}
     box.id='trade-panel';box.setAttribute('aria-labelledby','trade-name');
     document.body.append(box);
     let id='',tab='',timer,current,driving=null;
+    // Одна «Работа» (21.12): подработка в саду (кнопку ведёт life-hud.js) переехала сюда
+    // из окна задач — первой карточкой в списке профессий. Пока окно рисуется заново,
+    // карточка ждёт в скрытой «стоянке», чтобы life-hud всегда находил её кнопки по id.
+    const gardenJob=document.querySelector('.garden-job');
+    const park=document.createElement('div');park.hidden=true;document.body.append(park);
+    if(gardenJob){
+        park.append(gardenJob);
+        const pic=document.createElement('img');pic.src='icons/garden/dug.webp';pic.alt='';pic.className='tr-garden-pic';
+        gardenJob.querySelector('h3')?.prepend(pic);
+        gardenJob.addEventListener('click',e=>{
+            if(e.target.id!=='garden-job-action')return;
+            // Заказ взят — закрываем окно, чтобы сразу копать у дома.
+            setTimeout(()=>{if(earth.family.workStart!=null&&box.open)close();},400);
+        });
+    }
     const role=key=>Professions.roles[key];
     const button=(key,label,style='',disabled=false)=>'<button type="button" class="'+style+'" data-step="'+key+'"'+(disabled?' disabled':'')+'>'+label+'</button>';
     function open(key=''){
@@ -129,6 +144,7 @@ function createProfessionPanel({earth,city,tractor,services,person,stop,message}
         const s=game.state;wear(s.uniform);
         current=id?game.view(id):null;
         const prev=box.scrollTop;
+        if(gardenJob)park.append(gardenJob);
         box.style.setProperty('--trade',id?role(id)[2]:'#246148');
         box.innerHTML='<header>'+(id?button('back','‹','tr-round'):'')+'<h2 id="trade-name">'+(id?role(id)[0]:'Профессии')+'</h2>'+
             '<b>₵ '+earth.family.coins+'</b>'+button('close','×','tr-round')+'</header><div class="tr-body"><div role="status"></div>'+
@@ -136,6 +152,7 @@ function createProfessionPanel({earth,city,tractor,services,person,stop,message}
         box.querySelector('[data-step="close"]').setAttribute('aria-label','Закрыть профессии');
         box.querySelector('[data-step="back"]')?.setAttribute('aria-label','Назад');
         box.querySelector('[role=status]').textContent=note;
+        if(gardenJob&&!id)box.querySelector('.tr-intro')?.after(gardenJob);
         box.scrollTop=note?0:prev;
         const counter=box.querySelector('.tr-time');
         if(counter){

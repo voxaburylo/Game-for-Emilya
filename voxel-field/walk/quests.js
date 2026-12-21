@@ -29,11 +29,11 @@ const storySteps=[
     {id:'soup',title:'Приготовь блюдо',hint:'Открой рецепты на плите или выбери рыбу в рюкзаке и нажми «Приготовить».',count:'cooked',need:1,coins:15,xp:15,open:'bag'},
     {id:'eat',title:'Поешь',hint:'Рюкзак → Готовые блюда → «Съесть». Сытость вырастет.',count:'ate',need:1,coins:10,xp:10,open:'bag'},
     {id:'sell',title:'Продай что-нибудь через телефон',hint:'Телефон → Продажа. Выбери овощ или рыбу и подтверди цену.',count:'sold',need:1,coins:10,xp:10,open:'phone'},
-    {id:'job',title:'Выполни подработку в саду',hint:'Ниже в этом окне: «Взять заказ», вскопай 3 клетки и получи оплату.',count:'jobs',need:1,coins:15,xp:20},
+    {id:'job',title:'Выполни подработку в саду',hint:'Профессии → Сад: «Взять заказ», вскопай 3 клетки и получи оплату.',count:'jobs',need:1,coins:15,xp:20,open:'work'},
     {id:'foundation',title:'Заложи фундамент комнаты',hint:'Предметы → Стройка → Фундамент. Нужно 4 клетки.',count:'foundation',need:4,coins:20,xp:20,open:'foundations'},
     {id:'walls',title:'Построй стены комнаты',hint:'Предметы → Стройка → Стены. Поставь 4 стены вокруг фундамента.',count:'walls',need:4,coins:25,xp:25,open:'walls'},
     {id:'bed',title:'Поставь кровать',hint:'Предметы → Мебель → Спальня → любая кровать.',count:'bedsPlaced',need:1,coins:15,xp:15,open:'furniture'},
-    {id:'sleep',title:'Поспи в кровати',hint:'Нажми «Лечь спать» здесь, когда кровать стоит дома.',count:'slept',need:1,coins:15,xp:20,sleep:true},
+    {id:'sleep',title:'Поспи в кровати',hint:'Коснись кровати и выбери «Поспать».',count:'slept',need:1,coins:15,xp:20,sleep:true},
     {id:'crops',title:'Собери 5 урожаев',hint:'Посади несколько грядок сразу — так быстрее.',count:'picked',need:5,coins:25,xp:25},
     {id:'travel',title:'Сходи в соседний район',hint:'Меню → Карта. Выбери другой район.',count:'travels',need:1,coins:20,xp:20,open:'map'},
     {id:'home',title:'Вернись домой',hint:'Меню → «Домой» или снова карта районов.',count:'atHome',need:1,coins:40,xp:40,open:'home'}
@@ -391,6 +391,9 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
     }
     document.addEventListener('riverside:friend-added',()=>{state.counts.friendsMade++;save();});
     // Мухомор рассмотрели (mushrooms.js): шаг «найди и не трогай».
+    // Один сон (21.12): шаг «Поспи» засчитывает настоящий сон в кровати (круглое меню у кровати),
+    // а не отдельная кнопка в окне задач.
+    addEventListener('walk:act',e=>{const d=e.detail||{};if(d.act==='sleep'&&d.phase==='end'&&(d.completed||d.seconds>=5)){state.counts.slept++;save();}});
     addEventListener('mushroom',e=>{if(e.detail?.kind==='amanita'){state.counts.amanitaSeen++;save();}});
     // События кошелька (economy.js).
     addEventListener('economy',e=>{
@@ -439,8 +442,7 @@ function createQuests(earth,{showPage=()=>{},openBag=null}={}){
 .quest-goals li i{font-style:normal;letter-spacing:1px;white-space:nowrap}
 .quest-goals li i .off{opacity:.25}
 details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
-#quest-night{position:fixed;inset:0;z-index:40;background:#0d1730;color:#e8ecff;display:grid;place-items:center;font-size:22px;opacity:0;transition:opacity .9s}
-#quest-night.on{opacity:.94}
+.quest-pic{display:block;width:72px;height:72px;object-fit:contain;margin:6px auto 0;border-radius:50%;background:#fff;box-shadow:0 2px 6px #0002}
 @keyframes quest-wiggle{0%,100%{transform:none}20%{transform:rotate(-9deg)}40%{transform:rotate(8deg)}60%{transform:rotate(-4deg)}}
 `;
     document.head.append(style);
@@ -453,19 +455,12 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
     const tasks=find('goals-panel');
     globalThis.WalkPanels?.pages(tasks,heading,[
         ['flag','Сейчас',[storyBox,dailyBox]],['map_pin','Истории',[chainBox]],
-        ['medal','Награды',[goalBox],()=>{goalBox.open=true;}],
-        ['garden','Работа',[find('next-unlock'),tasks.querySelector('.garden-job')]]
+        ['medal','Награды',[goalBox,find('next-unlock')],()=>{goalBox.open=true;}]
     ]);
+    // Вкладки «Работа» здесь больше нет: подработка в саду живёт в окне «Профессии» (profession-panel.js).
 
     function celebrate(title,detail,big=false){
         walkNotice((big?'🎁 ':'⭐ ')+title,detail,big?4200:3200);
-    }
-    function sleep(){
-        if(!(read('riverside.walk.furniture.v1')||[]).some(f=>questBedIds.includes(f.id))){celebrate('Сначала поставь кровать','Предметы → Мебель → Спальня');return;}
-        const night=document.createElement('div');night.id='quest-night';night.textContent='Спокойной ночи… 💤';document.body.append(night);
-        requestAnimationFrame(()=>night.classList.add('on'));
-        setTimeout(()=>{night.textContent='Доброе утро! ☀️';},1700);
-        setTimeout(()=>{night.classList.remove('on');setTimeout(()=>night.remove(),900);state.counts.slept++;save();lastKey='';},2800);
     }
     function openHelp(kind){
         find('goals-close').click();
@@ -473,16 +468,18 @@ details.quest-box>summary{cursor:pointer;font-weight:700;font-size:15px}
         if(kind==='home'){find('center').click();return;}
         if(kind==='phone'){find('menu-phone').click();return;}
         if(kind==='wallet'){find('wallet').click();return;}
+        if(kind==='work'){find('menu-professions').click();return;}
         if(kind==='bag'){if(openBag)openBag();else find('hero-toggle').click();return;}
         if(kind==='furniture'){globalThis.furnitureShop.open();return;}
         showPage(kind);
     }
     const helpLabels={tools:'Открыть инструменты',bag:'Открыть рюкзак',phone:'Открыть телефон',building:'Открыть стройку',
         foundations:'Выбрать фундамент',walls:'Выбрать стены',furniture:'Открыть мебель',farm:'Открыть ферму',
-        map:'Открыть карту районов',home:'Домой',wallet:'Открыть кошелёк'};
+        map:'Открыть карту районов',home:'Домой',wallet:'Открыть кошелёк',work:'Открыть профессии'};
     function el(tag,props={},...kids){const e=Object.assign(document.createElement(tag),props);e.append(...kids);return e;}
     function helpButton(step){
-        if(step.sleep)return el('button',{type:'button',textContent:'🛏 Лечь спать',onclick:sleep});
+        // Сон — картинкой того, что нажать у кровати (тот же снимок, что в круглом меню).
+        if(step.sleep)return el('img',{className:'quest-pic',src:'icons/acts/sleep.webp',alt:'Поспать'});
         if(location.hash==='#map'&&['farm','furniture','wallet'].includes(step.open))
             return el('small',{textContent:'Доступно в режиме 3D'});
         if(step.open)return el('button',{type:'button',textContent:helpLabels[step.open],onclick:()=>openHelp(step.open)});
