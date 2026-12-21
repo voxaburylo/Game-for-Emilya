@@ -15,7 +15,9 @@ const GameBalance=Object.freeze({
         litterBin:5,              // мусор в урну, за штуку
         litterDump:6,             // мусор на свалку, за штуку
         litterJob:30,             // «Уборка»: бонус за 5 штук
-        gardenContract:48         // заказ «вскопай 3 клетки» в саду
+        gardenContract:48,        // заказ «вскопай 3 клетки» в саду
+        bakeHelp:6,               // помочь пекарю замесить тесто (venue-kitchen.js), до 8 раз за игровые сутки
+        coffeeHelp:4              // помочь баристе сварить кофе
     }),
     business:Object.freeze({      // «Дом и бизнес» (property.js), смена = 3 минуты
         rate:1.5,                 // выручка помощника за смену ×1,5
