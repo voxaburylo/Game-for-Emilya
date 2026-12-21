@@ -184,6 +184,7 @@ function createNatureProps(THREE,{scene,mobile,ground,allow,field,earth,world,ap
             if(home&&!wildValley(gx,gz))continue;
             if(typeof estatePadAt==='function'&&estatePadAt(mx,mz,2))continue;
             if(typeof cityPlan!=='undefined'&&cityPlan.clear?.(mx,mz))continue;
+            if(typeof countryFarmClear==='function'&&countryFarmClear(mx,mz,1.5))continue;   // поле и двор хутора
             const y=ground(mx,mz);
             if(y<riverLevel+.45)continue;
             const grove=home?0:field.groveMask(mx,mz);
