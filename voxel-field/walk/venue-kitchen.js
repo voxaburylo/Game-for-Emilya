@@ -248,29 +248,23 @@ const VenueKitchen=(()=>{
             chest.attach(apron);
         }
     }
-    // Значок над работником: «нажми на меня» (рисунок без букв).
-    function bubble(THREE,kind){
-        const tex=paint(THREE,'bubble-'+kind,(g,n)=>{
-            g.fillStyle='#fffdf6';g.strokeStyle='#2f6f4f';g.lineWidth=8;
-            g.beginPath();g.arc(n/2,n*.44,n*.38,0,tau);g.fill();g.stroke();
-            g.beginPath();g.moveTo(n*.44,n*.8);g.lineTo(n/2,n*.95);g.lineTo(n*.58,n*.8);g.fill();
-            if(kind==='bread'){
-                g.fillStyle='#c27a35';g.beginPath();g.ellipse(n/2,n*.46,n*.25,n*.14,0,0,tau);g.fill();
-                g.strokeStyle='#f3d6a0';g.lineWidth=7;
-                for(const x of [-.1,0,.1]){g.beginPath();g.moveTo(n*(.5+x-.04),n*.52);g.lineTo(n*(.5+x+.04),n*.4);g.stroke();}
-            }else{
-                g.fillStyle='#f4f1ea';g.beginPath();g.ellipse(n/2,n*.6,n*.24,n*.06,0,0,tau);g.fill();
-                g.fillStyle='#fffaf0';g.strokeStyle='#8a6a52';g.lineWidth=5;
-                g.beginPath();g.moveTo(n*.34,n*.3);g.lineTo(n*.66,n*.3);g.lineTo(n*.62,n*.56);g.lineTo(n*.38,n*.56);g.closePath();g.fill();g.stroke();
-                g.fillStyle='#5a3520';g.fillRect(n*.36,n*.31,n*.28,n*.05);
-                g.beginPath();g.arc(n*.69,n*.42,n*.06,-1.3,1.3);g.stroke();
-            }
-        },128);
-        const s=new THREE.Sprite(new THREE.SpriteMaterial({map:tex,depthTest:false,transparent:true}));
-        s.scale.set(.34,.34,1);s.renderOrder=5;
-        // Лучи птиц, мебели и камеры идут по всей сцене: спрайту без камеры луч нельзя.
-        s.raycast=()=>{};
-        return s;
+    // Значок над работником — общий «Помочь жителю» (ui/world-pins.js WorldPins.help):
+    // картинка (хлеб, кофе) и ладошка, как у дворника и на хуторе. Нажал — окно пекаря/бариста.
+    // Ведёт себя как прежний спрайт: position в координатах комнаты, visible, removeFromParent.
+    function pinSign(THREE,inside,img,label,onTap){
+        const el=typeof document!=='undefined'?document.createElement('button'):null;
+        if(el){el.type='button';el.className='venue-help-pin';el.hidden=true;el.onclick=()=>{el.hidden=true;onTap();};document.body.append(el);}
+        const at=new THREE.Vector3();
+        return {position:new THREE.Vector3(),
+            get visible(){return !!el&&!el.hidden;},
+            set visible(on){
+                if(!el)return;
+                if(!on||!globalThis.WorldPins){el.hidden=true;return;}
+                inside.updateWorldMatrix(true,false);
+                at.copy(this.position);inside.localToWorld(at);
+                WorldPins.help(el,{img,label,at:{x:at.x,y:at.y,z:at.z}});el.hidden=false;
+            },
+            removeFromParent(){if(el){globalThis.WorldPins?.clear(el);el.remove();}}};
     }
 
     // ---------- жители ----------
@@ -612,9 +606,8 @@ const VenueKitchen=(()=>{
             for(const p of people)p.update(dt,eye);
             sign.position.set(baker.x,(baker.actor?.height||1.78)+.32,baker.z);
             sign.visible=!!baker.actor&&Math.hypot(u-baker.x,v-baker.z)<6&&Math.abs(u)<X&&Math.abs(v)<Z&&!helper&&!card;
-            sign.position.y+=Math.sin(performance.now()/300)*.03;
         }
-        const sign=bubble(THREE,'bread');inside.add(sign);
+        const sign=pinSign(THREE,inside,foodPic('bread'),'Пекарь',()=>open());
         function pick(caster,limit){
             const hit=pickBodies(THREE,people,caster,limit);
             const box=new THREE.Box3(),point=new THREE.Vector3();
@@ -736,7 +729,7 @@ const VenueKitchen=(()=>{
             }
             main();
         }
-        const sign=bubble(THREE,'coffee');inside.add(sign);
+        const sign=pinSign(THREE,inside,foodPic('coffee'),'Бариста',()=>open());
         function update(dt,u,v){
             if(disposed)return;
             const eye=new THREE.Vector3(u,1.5,v);
@@ -750,7 +743,7 @@ const VenueKitchen=(()=>{
                 if(guest?.seated&&!cupOnTable)serve();
             }
             for(const p of people)p.update(dt,eye);
-            sign.position.set(barista.x,(barista.actor?.height||1.7)+.3+Math.sin(performance.now()/300)*.03,barista.z);
+            sign.position.set(barista.x,(barista.actor?.height||1.7)+.3,barista.z);
             sign.visible=!!barista.actor&&Math.hypot(u-barista.x,v-barista.z)<6.5&&Math.abs(u)<X&&Math.abs(v)<Z&&!helper&&!card;
         }
         function pick(caster,limit){

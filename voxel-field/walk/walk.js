@@ -2690,6 +2690,7 @@ ${bedLight('terrainPoint.y')}
     const crowd=typeof createTownCrowd==='function'?createTownCrowd(THREE,{scene,player:resident,collision,mobile,shadow:peopleShadow,city,
         surface:(x,z)=>globalThis.fishingPiers?.deckAt(x,z)??city.floorAt(x,z)??city.surface(x,z),
         pay:n=>earth.pay(-n),notice:(title,text)=>typeof walkNotice==='function'&&walkNotice(title,text,2500),
+        onHelp:t=>social.help(t),
         prepare:o=>typeof prepareObject==='function'?prepareObject(renderer,scene,camera,o):null}):null;
     globalThis.walkCrowd=crowd;   // для проверки
     // Машины горожан на асфальтовых улицах «Центра» (town-traffic.js): тормозят перед людьми.

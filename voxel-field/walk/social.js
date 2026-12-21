@@ -313,7 +313,12 @@ function createSocial(THREE,{scene,camera,person,chosen,family,net,citizens=()=>
         });
         return other?.name||(other?'Кто-то':'');
     }
-    return {tap,update,occupant,focus:last=>SocialTalk.focus(hero,targets(),last,collision,guest),get talking(){return active;},get open(){return ui.open;}};
+    // Значок «Помочь» над жителем (town-crowd.js): открыть разговор и сразу помочь.
+    function help(t){
+        focus(t);
+        if(active===t&&ui.open)ui.helpOut(t);
+    }
+    return {tap,update,occupant,help,focus:last=>SocialTalk.focus(hero,targets(),last,collision,guest),get talking(){return active;},get open(){return ui.open;}};
 }
 
 function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,reward,focus,end}){
@@ -621,5 +626,5 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
             person.react('smile');
         }
     }
-    return {companyLabel,invites,loading,exchange,receipt,close,start,refresh,get open(){return box.open;}};
+    return {companyLabel,invites,loading,exchange,receipt,close,start,refresh,helpOut,get open(){return box.open;}};
 }

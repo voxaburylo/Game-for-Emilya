@@ -14,9 +14,8 @@
 //   CountryLife               — расписание жителей: roles, sample(role,minute), plow(minute)
 // createCountryLife(THREE,opts) — сами жители, трактор, поле, куры, значки помощи.
 //
-// Формат дел такой же, как у общего «мозга» города (town-brain.js, TownBrain.role):
-// agenda: [[минута, 'место', 'дело'], …]. Когда мозг окажется в main, жителей
-// можно зарегистрировать там, не меняя расписания.
+// Расписание жителей ведёт общий «мозг» города (town-brain.js, TownBrain.role),
+// одно на весь мир: места и жители хутора записаны там как «country.…».
 
 // Поле — к северу от дороги, двор — за полем (южнее, у дороги, стоят внедорожники street-cars.js, x −25).
 const countryFarm=Object.freeze({
@@ -178,17 +177,33 @@ const CountryLife=(()=>{
                 [880,'p105root','Бежит на рыбалку'],[921,'p105','Рыбачит','fish'],[1150,'bridge','Идёт домой']]},
     ];
     const speeds={stepan:1.25,galya:1.15,petrovich:1.05,mitya:1.6};
+    // Расписание считает общий мозг TownBrain (town-brain.js): места хутора и жители
+    // записаны там под именами «country.…», как дворники и почтальон города.
+    // Дороги между делами — через узлы хутора (route()), их кладём в via мозга.
+    const brain=()=>globalThis.TownBrain;
+    const pid=id=>'country.'+id;
     let built=null;
     function build(piers){
+        const B=brain();
+        if(!B)throw new Error('country-life.js: нужен town-brain.js');
         pierPlaces(piers);
+        for(const [id,p] of Object.entries(places))B.place(pid(id),{x:p.x,z:p.z,yaw:p.yaw??0,indoor:!!p.hidden});
         built=roles.map(r=>{
-            const speed=speeds[r.id];
-            const agenda=r.agenda.map(([at,where,action,anim='idle'],i,list)=>{
-                const prev=list[i-1]?.[1]??where;
-                const path=measure(route(prev,where)),length=path[path.length-1].m;
-                return {at,where,action,anim,path,length,arrive:at+length/(speed*minuteMs/1000)};
+            const speed=speeds[r.id],via={};
+            r.agenda.forEach(([,where],i,list)=>{
+                const prev=(list[i-1]||list[list.length-1])[1];
+                if(prev!==where)via[pid(prev)+'>'+pid(where)]=route(prev,where).slice(1,-1).map(p=>[p.x,p.z]);
             });
-            return {...r,speed,agenda};
+            const role=B.get(B.role(pid(r.id),{name:r.name,job:r.job,speed,via,country:true,
+                agenda:r.agenda.map(([at,where,action,anim='idle'])=>[at,pid(where),B.jobs['country-'+anim]?'country-'+anim:
+                    B.job('country-'+anim,{anim,icon:r.art,label:action}),{label:action,anim}])}));
+            // Когда дойдёт (минута города) — для проверки расписания.
+            B.sample(role,0);const entries=role.compiled;
+            const agenda=r.agenda.map(([at,where,action,anim='idle'],i)=>{
+                const e=entries[i];
+                return {at,where,action,anim,length:e.length,arrive:at+e.travel/(minuteMs/1000)};
+            });
+            return {...r,speed,agenda,brain:role};
         });
         return built;
     }
@@ -214,13 +229,11 @@ const CountryLife=(()=>{
         });
     }
     function sample(r,minute){
-        const a=r.agenda;let i=0;
-        for(let k=0;k<a.length;k++)if(minute>=a[k].at)i=k;
-        const e=a[i],next=a[i+1];
-        const walk=minute<e.arrive&&e.length>.05;
-        const meters=(minute-e.at)*r.speed*minuteMs/1000;
-        const p=walk?point(e.path,meters):{...point(e.path,e.length),yaw:places[e.where].yaw??0};
-        const place=places[e.where];
+        const b=brain().sample(r.brain,minute),e=r.agenda[r.brain.compiled.indexOf(b.entry)];
+        const next=r.agenda[r.agenda.indexOf(e)+1];
+        const walk=b.walk,place=places[e.where];
+        // У мозга yaw идёт «от следующей точки к прошлой», у моделей хутора — по ходу.
+        const p={x:b.x,z:b.z,yaw:walk?b.yaw+Math.PI:place.yaw??0};
         let job=walk?'walk':e.anim,driving=false;
         if(!walk&&e.anim==='drive'){
             const t=tractor(minute);
@@ -462,18 +475,13 @@ function createCountryLife(THREE,{scene,camera,collision,player,mobile,shadow,gr
 
     // ---------- значки «Помочь» ----------
     const css=document.createElement('style');css.textContent=`
-.country-pin{position:fixed;left:0;top:0;z-index:6;width:62px;height:62px;margin:-31px 0 0 -31px;padding:0;border-radius:50%;
-  border:3px solid #fff;background:#fbfaf3;display:grid;place-items:center;box-shadow:0 4px 14px #0005;cursor:pointer;touch-action:manipulation}
-.country-pin img{width:44px;height:44px;object-fit:contain;pointer-events:none}
-.country-pin::after{content:'';position:absolute;right:-4px;bottom:-4px;width:24px;height:24px;border-radius:50%;background:#fff url("../ui/toys/cheer.webp") center/20px no-repeat;border:2px solid #2f7a52}
-.country-pin[hidden]{display:none}
 .country-gift{position:fixed;left:0;top:0;z-index:7;width:46px;height:46px;margin:-23px 0 0 -23px;pointer-events:none;animation:country-gift 1.6s ease-out forwards}
 @keyframes country-gift{from{transform:translateY(0) scale(.6);opacity:0}15%{opacity:1;transform:translateY(-10px) scale(1.1)}to{transform:translateY(-90px) scale(1);opacity:0}}
-body:has(#life-menu[open],dialog[open],#hero-panel:not([hidden]),#goals-panel:not([hidden])) .country-pin{display:none}
-body.driving .country-pin{display:none}`;
+`;
     document.head.append(css);
+    // Значок — общий «Помочь жителю» (ui/world-pins.js WorldPins.help): тот же, что у дворника в городе.
     const pin=document.createElement('button');pin.type='button';pin.className='country-pin';pin.hidden=true;
-    const pinArt=document.createElement('img');pinArt.alt='';pin.append(pinArt);document.body.append(pin);
+    document.body.append(pin);
     let pinFor=null,busy=null;
     function gift(art,x,y,delay=0){
         setTimeout(()=>{
@@ -602,17 +610,11 @@ body.driving .country-pin{display:none}`;
             globalThis.walkCountryHelp?.(null);
         }
         pinFor=busy?null:pinNext;
-        if(pinFor&&camera){
-            const b=pinFor.slot.actor.body;
-            v.set(b.position.x,b.position.y+pinFor.slot.actor.height+.45,b.position.z).project(camera);
-            const inside=v.z<1&&Math.abs(v.x)<1.05&&Math.abs(v.y)<1.05;
-            pin.hidden=!inside;
-            if(inside){
-                const h=helpFor(pinFor);
-                const src='../ui/toys/'+h.art+'.webp';if(pinArt.dataset.src!==src){pinArt.src=src;pinArt.dataset.src=src;}
-                pin.style.transform=`translate(${(v.x+1)/2*innerWidth}px,${(1-v.y)/2*innerHeight}px)`;
-                pin.setAttribute('aria-label','Помочь: '+pinFor.role.name);
-            }
+        if(pinFor&&camera&&globalThis.WorldPins){
+            const b=pinFor.slot.actor.body,h=helpFor(pinFor);
+            WorldPins.help(pin,{img:'../ui/toys/'+h.art+'.webp',label:'Помочь: '+pinFor.role.name,
+                at:{x:b.position.x,y:b.position.y+pinFor.slot.actor.height+.45,z:b.position.z}});
+            pin.hidden=false;
         }else pin.hidden=true;
     }
     return {update,
