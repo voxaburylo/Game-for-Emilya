@@ -65,7 +65,10 @@ function createLadder({store,steps,emit=()=>{}}={}){
     }
     function view(){
         const at=stage();
-        return list.map((s,i)=>({...s,done:i<at||isDone(i),next:i===at,locked:i>at,progress:progress(s.id),
+        // Своя цена ступеньки (property-menu.js) важнее примерной из prices.js:
+        // ребёнок видит одну и ту же цену здесь и в окне дела.
+        const priceOf=s=>{try{const v=checks.get(s.id)?.price?.();return v>0?Math.round(v):s.price;}catch{return s.price;}};
+        return list.map((s,i)=>({...s,price:priceOf(s),done:i<at||isDone(i),next:i===at,locked:i>at,progress:progress(s.id),
             open:checks.get(s.id)?.open||null}));
     }
     return {list,stage,check,can,need,addSold,seed,register,progress,view,

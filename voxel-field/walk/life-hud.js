@@ -271,6 +271,9 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     const art={rod:'fishing-rod',spade:'garden-spade',axe:'yard-axe',log:'yard-lumber',...Object.fromEntries([...Object.keys(gardenCrops),...Object.keys(wildGoods)].map(id=>[id,'harvest-'+id])),fish:'fishing-silver-fish',
         egg:'kitchen-eggs',perch:'catch-perch',salmon:'catch-salmon',catfish:'catch-catfish',trout:'fishing-trout',fishCooked:'kitchen-meal',perchCooked:'catch-perchCooked',salmonCooked:'catch-salmonCooked',catfishCooked:'catch-catfishCooked',troutCooked:'kitchen-meal',bream:'catch-bream',carp:'catch-carp',pike:'catch-pike',zander:'catch-zander',roach:'catch-roach',crucian:'catch-crucian',roachCooked:'kitchen-meal',crucianCooked:'kitchen-meal',breamCooked:'kitchen-meal',carpCooked:'kitchen-meal',pikeCooked:'kitchen-meal',zanderCooked:'kitchen-meal'};
     for(const id of Object.keys(family.cooked||{}))art[id]??=foodStock[id]?.art||'kitchen-meal';
+    // Та же картинка товара для окна «Рынок» в кошельке (economy.js).
+    const sellPrice=id=>earth.sellPrice?earth.sellPrice(id):salePrice(id);
+    globalThis.goodArt=id=>art[id]||foodStock[id]?.art||'kitchen-meal';
     const groups=[['Урожай',{...gardenCrops,...wildGoods}],['Ферма',farmGoods],['Улов',fishStock],['Готовые блюда',family.cooked],['Материалы',{log:true}],['Инструменты',handTools]];
     let selected=null,visibleSatiety=-1,stockKey=null;
     const care=find('hero-care'),heroTab=find('show-hero'),packTab=find('show-pack');
@@ -417,7 +420,7 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     }
     find('pantry-back').onclick=showShelf;
     function use(id,action){
-        const before=earth.satiety(hero),paid=action==='sell'?salePrice(id):0,ok=earth.useFood(id,action,hero);
+        const before=earth.satiety(hero),paid=action==='sell'?sellPrice(id):0,ok=earth.useFood(id,action,hero);
         if(ok&&action==='eat')react(Object.hasOwn(fishStock,id)?'sad':'smile');
         const result=action==='sell'?'Продано · +₵ '+paid:
             action==='cook'?'Блюдо готово.':
@@ -449,14 +452,14 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
         if(Object.hasOwn(handTools,id)){
             action(handTools[id].use,()=>{hidePantry();garden.useTool(id);},true);return;
         }
-        if(id==='log'){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+salePrice('log')+' за штуку. Продать: «Продажа через телефон».';actions.append(price);return;}
+        if(id==='log'){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+sellPrice('log')+' за штуку. Продать: «Продажа через телефон».';actions.append(price);return;}
         if(isRaw)action('Приготовить',()=>use(id,'cook'),true);
         if(earth.nutrition(id)>0){
             const gain=Math.min(100-visibleSatiety,earth.nutrition(id));
             action(gain?(isRaw?'Съесть без готовки':'Съесть')+' · +'+gain+' сытости':'Сытость полная',()=>use(id,'eat'),!isRaw,!gain);
-            if(Object.hasOwn(wildGoods,id)||Object.hasOwn(gardenCrops,id)){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+salePrice(id)+' за штуку.'+(globalThis.Economy?.note(id)||'');actions.append(price);}
+            if(Object.hasOwn(wildGoods,id)||Object.hasOwn(gardenCrops,id)){const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+sellPrice(id)+' за штуку.'+(globalThis.Economy?.note(id)||'');actions.append(price);}
         }else{
-            const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+salePrice(id)+' за штуку.'+(globalThis.Economy?.note(id)||'');actions.append(price);
+            const price=document.createElement('p');price.textContent='Цена продажи — ₵ '+sellPrice(id)+' за штуку.'+(globalThis.Economy?.note(id)||'');actions.append(price);
         }
     }
     function inventory(){
@@ -503,11 +506,11 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
                     hasSales=true;
                     const sell=document.createElement('button'),price=document.createElement('b');
                     sell.type='button';sell.setAttribute('data-sale',id);sell.setAttribute('data-art',art[id]);sell.textContent=spec.name+' × '+count;
-                    price.textContent='₵ '+salePrice(id)+(globalThis.Economy?.badge(id)||'');sell.append(price);sell.onclick=()=>{
-                        const amount=salePrice(id);
+                    price.textContent='₵ '+sellPrice(id)+(globalThis.Economy?.badge(id)||'');sell.append(price);sell.onclick=()=>{
+                        const amount=sellPrice(id);
                         const sellOne=()=>{
                             if(!phone.open||!earth.quantity(id))return;
-                            if(amount!==salePrice(id)){
+                            if(amount!==sellPrice(id)){
                                 find('sale-note').textContent='Цена изменилась. Проверь её и выбери товар ещё раз.';
                                 stockKey=null;inventory();return;
                             }

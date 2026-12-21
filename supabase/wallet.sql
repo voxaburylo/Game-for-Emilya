@@ -118,3 +118,70 @@ revoke execute on function public.wallet_sync(bigint, bigint) from public, anon;
 revoke execute on function public.wallet_add(uuid, bigint, text) from public, anon, authenticated;
 grant execute on function public.wallet_open(bigint, boolean) to authenticated;
 grant execute on function public.wallet_sync(bigint, bigint) to authenticated;
+
+-- ===== Копилка на сервере (21.12) =====
+-- Раньше копилка жила только на устройстве (riverside.walk.economy.v1): второй аккаунт на том же
+-- планшете видел чужую копилку, а на другом телефоне она была пустой. Проценты считались по часам
+-- телефона, и их можно было «накрутить», переводя дату вперёд.
+-- Теперь копилка лежит рядом с монетами аккаунта, а проценты считает сервер по своему времени (Киев):
+--  * wallet_piggy(перевод, копилка_устройства) — одним шагом и обновляет проценты, и переносит деньги.
+--    перевод > 0 — из кошелька в копилку, < 0 — из копилки в кошелёк, 0 — просто узнать баланс.
+--    копилка_устройства переносится один раз на аккаунт (первый вызов), не больше 100 000.
+--  * Проценты: +3% в день на первые 2000 ₵, не больше чем за 3 дня подряд — как было в игре.
+alter table public.wallets add column if not exists piggy bigint not null default 0 check (piggy >= 0);
+alter table public.wallets add column if not exists piggy_day date;
+alter table public.wallets add column if not exists piggy_claimed boolean not null default false;
+
+create or replace function public.wallet_piggy(p_move bigint, p_claim bigint)
+returns json
+language plpgsql security definer set search_path='' as $$
+declare
+  me uuid := auth.uid();
+  w public.wallets;
+  today date := (now() at time zone 'Europe/Kyiv')::date;
+  days int;
+  g bigint;
+  grew bigint := 0;
+  claimed bigint := 0;
+  v_coins bigint;
+  v_piggy bigint;
+begin
+  if me is null then raise exception 'нужен аккаунт'; end if;
+  if p_move is null or abs(p_move) > 10000000 or coalesce(p_claim, 0) < 0 then raise exception 'неверные числа'; end if;
+  select * into w from public.wallets where user_id = me for update;
+  if not found then raise exception 'нет кошелька'; end if;
+  v_coins := w.coins; v_piggy := w.piggy;
+  -- Проценты за прошедшие дни (по часам сервера, перевод даты в телефоне ничего не даёт).
+  if w.piggy_day is not null and v_piggy > 0 then
+    days := least(3, greatest(0, today - w.piggy_day));
+    for i in 1..days loop
+      g := floor(least(v_piggy, 2000) * 0.03);
+      v_piggy := v_piggy + g; grew := grew + g;
+    end loop;
+  end if;
+  -- Копилка с устройства — один раз на аккаунт.
+  if not w.piggy_claimed then
+    claimed := least(coalesce(p_claim, 0), 100000);
+    v_piggy := v_piggy + claimed;
+  end if;
+  if p_move > 0 then
+    if v_coins < p_move then raise exception 'мало монет'; end if;
+    v_coins := v_coins - p_move; v_piggy := v_piggy + p_move;
+  elsif p_move < 0 then
+    if v_piggy < -p_move then raise exception 'мало в копилке'; end if;
+    v_piggy := v_piggy + p_move; v_coins := v_coins - p_move;
+  end if;
+  update public.wallets set coins = v_coins, piggy = v_piggy, piggy_day = today,
+    piggy_claimed = true, updated_at = now()
+  where user_id = me;
+  if p_move <> 0 or claimed > 0 or grew > 0 then
+    insert into public.wallet_log(user_id, kind, before, asked, after, note)
+    values (me, 'piggy', w.piggy, p_move, v_piggy,
+      concat_ws(' · ', case when claimed > 0 then 'перенос с устройства ' || claimed end,
+                       case when grew > 0 then 'проценты ' || grew end));
+  end if;
+  return json_build_object('coins', v_coins, 'piggy', v_piggy, 'grew', grew);
+end $$;
+
+revoke execute on function public.wallet_piggy(bigint, bigint) from public, anon;
+grant execute on function public.wallet_piggy(bigint, bigint) to authenticated;
