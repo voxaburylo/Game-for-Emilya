@@ -192,3 +192,6 @@ dialog.safety-box::backdrop{background:#0007}
 
     return {bad:SafetyWords.bad,shown:SafetyWords.shown,allowed,askAdult,revoke,remind,report,deleteAccount,links};
 })();
+
+// Other scripts look for globalThis.Safety: a top-level const alone is not a property of the global object.
+if(Safety)globalThis.Safety=Safety;

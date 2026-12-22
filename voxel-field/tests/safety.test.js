@@ -95,3 +95,12 @@ test('Модуль безпеки підключено перед входом �
     const html=read('walk/index.html');
     assert.ok(html.indexOf('src="safety.js')>0&&html.indexOf('src="safety.js')<html.indexOf('src="account.js'));
 });
+
+test('Модуль безпеки видно іншим скриптам як globalThis.Safety',()=>{
+    const vm=require('node:vm');
+    const el=()=>({style:{},append(){},appendChild(){},setAttribute(){},addEventListener(){},classList:{add(){}}});
+    const ctx=vm.createContext({console,document:{createElement:el,head:el(),body:el(),documentElement:el(),addEventListener(){},getElementById:()=>null},localStorage:{getItem:()=>null,setItem(){}}});
+    vm.runInContext(read('walk/safety.js'),ctx);
+    assert.equal(typeof vm.runInContext('globalThis.Safety&&globalThis.Safety.allowed',ctx),'function');
+    assert.equal(vm.runInContext('globalThis.Safety.allowed()',ctx),false);
+});
