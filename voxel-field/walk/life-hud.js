@@ -578,6 +578,8 @@ function lifeHud(earth,garden,walkTo,react=()=>{}){
     }
     find('open-phone').onclick=openPhone;find('menu-phone').onclick=openPhone;
     find('phone-close').onclick=()=>phone.close();
+    // «Люди» открывают своё окно: телефон перед этим убираем.
+    find('phone-people')?.addEventListener('click',e=>{if(e.target.closest('button'))phone.close();},true);
     const thought=find('hero-thought'), picture=find('thought-picture'), smile=find('harvest-smile');
     const reducedMotion=globalThis.matchMedia?.('(prefers-reduced-motion: reduce)');
     const thoughtDuration=1650;
