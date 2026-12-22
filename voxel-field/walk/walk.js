@@ -913,6 +913,12 @@ async function play() {
         legacyBoneTextures(THREE);
     }
     const graphics=attachRenderQuality(renderer,host,mobile);
+    // 22.12 (чёрный ящик, айфон): на телефоне игра занимает около 1 ГБ, и iOS закрывает
+    // свёрнутую вкладку. Картинки больше 1024 точек телефон всё равно не показывает
+    // во всю ширину: three.js при загрузке в видеокарту уменьшит их до 1024
+    // (−30 МБ видеопамяти). Тени и чёткость экрана это не трогает: карта теней
+    // уже создана, а graphicsLimits посчитан выше. Сжатые KTX2 не меняются.
+    if(mobile&&Math.min(screen.width,screen.height)<600)renderer.capabilities.maxTextureSize=Math.min(renderer.capabilities.maxTextureSize,phoneTextureLimit);
     // Real sun shadows: a soft shadow map that travels with the resident.
     renderer.shadowMap.enabled=!mobile;
     renderer.shadowMap.type=THREE.PCFSoftShadowMap;

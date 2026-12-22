@@ -1,6 +1,8 @@
 'use strict';
 
 const graphicsKey='riverside.graphics.v1';
+// Самая большая сторона обычной картинки в видеокарте телефона (walk.js).
+const phoneTextureLimit=1024;
 function savedGraphicsMode(){
     // Keep the current session's choice even if Safari refuses storage.
     const select=document.getElementById('graphics-mode');
