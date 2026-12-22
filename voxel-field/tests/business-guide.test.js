@@ -49,7 +49,7 @@ test('техника без покупки ведёт к дилеру, само�
     assert.ok(vehicle('farmer').owned&&vehicle('driver').owned);
 });
 test('міські справи показують фактичний прогрес і знімають замок за правилами книги',()=>{
-    const src=block('property-menu','if(!p&&s.team&&book.cityLock(key))','grid.append(tile);');
+    const src=block('property-menu','if(!p&&s.team&&book.cityLock(key))','shelves(key).append(tile);');
     const nodes=[];
     const ctx={p:null,s:{team:true,name:'Кафе'},key:'cafe',book:{cityLock:()=>true},
         BizLadder:{sold:20,need:id=>id==='city'?250:0},

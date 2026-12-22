@@ -32,99 +32,9 @@ function propertyEntrance(spec,city,plan){
     return {x:spec.x,z:spec.z+4,yaw:Math.PI};
 }
 
-// По одному сеточному объекту на здание. Плинтус уходит в склон. Фасад,
-// пристройки, оборудование и крыша рисуются за один вызов без новых текстур.
-function propertyBuilding(T,site,gear){
-    const {id,w,color,rooms}=site,half=w/2;
-    const barn=id==='farm',cottage=id==='cottage',mill=id==='mill',auto=id==='garage'||id==='service';
-    const wall=new T.Color(color),trim=0xffedc7,wood=0x895536,dark=0x423a36;
-    const roof=cottage?0x537568:barn?0x593d37:0x3e535b;
-    const positions=[],normals=[],colors=[],point=new T.Vector3(),normal=new T.Vector3(),rotation=new T.Euler();
-    const cube=new T.BoxGeometry(),round=new T.CylinderGeometry(.5,.5,1,14);
-    function part(g,x,y,z,a,b,c,tint,rx=0,rz=0){
-        const col=new T.Color(tint);
-        rotation.set(rx,0,rz);
-        const p=g.attributes.position,n=g.attributes.normal;
-        for(const i of g.index.array){
-            point.fromBufferAttribute(p,i);point.set(point.x*a,point.y*b,point.z*c).applyEuler(rotation);
-            normal.fromBufferAttribute(n,i).applyEuler(rotation);
-            positions.push(x+point.x,y+point.y,z+point.z);
-            normals.push(normal.x,normal.y,normal.z);colors.push(col.r,col.g,col.b);
-        }
-    }
-    const box=(...args)=>part(cube,...args);
-    const peak=auto ? .52 : 1.26,slope=Math.atan2(peak,half);
-    box(0,-.38,0,w+.08,1.04,4.07,0x857967);
-    box(0,1.53,0,w,2.8,4,wall);
-    for(let i=0;i<11;i++)box(0,2.93+peak*(i+.5)/11,0,w*(1-i/11),peak/11+.003,4,wall);
-    const length=Math.hypot(half,peak)+.34;
-    for(const s of [-1,1]){
-        const side=(half+.23)*.5*s;
-        for(let i=0;i<13;i++){
-            box(side,2.93+peak*.5,-2.15+i*.358,length,.16,.37,i%2?roof:new T.Color(roof).multiplyScalar(.91),0,-s*slope);
-        }
-        box(side,2.87+peak*.5,2.32,length,.16,.12,trim,0,-s*slope);
-        for(const z of [-1.96,1.96])box(s*(half-.05),1.53,z,.16,2.86,.19,trim);
-        for(const z of [-.96,.96]){
-            box(s*half,1.76,z,.09,1.28,1.08,trim);
-            box(s*(half+.06),1.76,z,.06,1.1,.88,0x3e666a);
-            box(s*(half+.1),1.76,z,.04,.055,.92,trim);
-        }
-    }
-    box(0,2.99+peak,0,.22,.16,4.7,roof);
-    box(0,2.85,2,w,.13,.14,trim);
-    // Передняя стена с воротами или дверью и оконными переплётами.
-    const span=cottage?1.04:auto?2.9:2.14;
-    box(0,1.22,2.03,span+.2,2.4,.12,trim);
-    box(0,1.2,2.11,span,2.28,.1,cottage?0x285e51:auto?0xa4b5b0:wood);
-    if(auto)for(let i=0;i<7;i++)box(0,.31+i*.295,2.18,span,.036,.04,0x667879);
-    else if(cottage){
-        box(0,1.78,2.19,.68,.64,.04,0xa3c9c3);
-        box(.36,1.11,2.21,.09,.12,.08,0xffc149);
-        box(-1.28,3.72,-.6,.48,1.28,.56,wood);box(-1.28,4.36,-.6,.62,.16,.7,dark);
-    }else for(const s of [-1,1]){
-        box(0,1.22,2.18,.07,2.26,.06,trim);
-        box(s*.5,1.17,2.19,.1,2.34,.05,trim,0,s*.404);
-    }
-    for(const s of [-1,1]){
-        const x=(half+span/2)*s/2;
-        const a=Math.min(1.15,half-span/2-.35);
-        box(x,1.67,2.04,a,1.17,.09,trim);
-        box(x,1.67,2.1,a-.14,1,.05,0x3c5a63);
-        box(x,1.88,2.14,a-.14,.05,.04,trim);
-        box(x,1.67,2.15,.05,1,.04,trim);
-        if(cottage||barn){
-            box(x,1.05,2.18,a+.08,.19,.32,wood);
-            for(let i=-1;i<=1;i++)box(x+i*.28,1.23,2.21,.21,.21,.23,i?0x63863f:0xe6ac3c);
-        }
-    }
-    if(mill)for(let i=0;i<5;i++){
-        const x=-half+.95+(i%3+(i>2 ? .5 : 0))*.38,y=i<3 ? .32 : .67;
-        part(round,x,y,2.31,.38,1.22,.38,wood,Math.PI/2);
-        part(round,x,y,2.93,.31,.04,.31,0xe6c28c,Math.PI/2);
-    }
-    if(barn||mill)for(let i=0;i<gear;i++){
-        const x=half-.56-i*.84;
-        part(round,x,3.01,-1.25,.7,1.76,.7,0x9daaa0);
-        part(round,x,3.91,-1.25,.8,.13,.8,roof);
-    }
-    if(auto)for(let i=0;i<(id==='garage'?1:gear+1);i++){
-        const x=half-.48;
-        part(round,x,.24+i*.25,2.42,.68,.24,.68,dark);
-        part(round,x,.37+i*.25,2.42,.38,.015,.38,0x1a1b1c);
-    }
-    if(rooms)for(let i=0;i<rooms;i++)box((i?1:-1)*(half-.4),2.48,2.12,.48,.17,.2,0xffc261);
-    cube.dispose();round.dispose();
-    const g=new T.BufferGeometry();
-    for(const [name,data] of [['position',positions],['normal',normals],['color',colors]])
-        g.setAttribute(name,new T.Float32BufferAttribute(data,3));
-    const mesh=new T.Mesh(g,new T.MeshLambertMaterial({vertexColors:true}));
-    mesh.name='property-'+id;mesh.castShadow=mesh.receiveShadow=true;
-    return mesh;
-}
-
 function createPropertySites(THREE,scene,{earth,ground,collision,city,plan,position}){
-    const sites=propertySites(earth.family),models=new Map();
+    const sites=propertySites(earth.family),models=new Map(),solids=new Map(),crews=new Map();
+    const gearOf=id=>Math.min(3,Math.max(0,earth.family.properties?.[id]?.gear|0));
     const entrance=id=>propertyEntrance(PropertyBook.catalog[id],city,plan);
     function near(id){
         const q=entrance(id),p=position();
@@ -133,10 +43,9 @@ function createPropertySites(THREE,scene,{earth,ground,collision,city,plan,posit
     collision.add((x0,z0,x1,z1,out)=>{
         for(const s of sites){
             const hw=s.w/2,hd=s.d/2;
-            if(x0>s.x+hw||x1<s.x-hw||z0>s.z+hd+1||z1<s.z-hd)continue;
+            if(x0>s.x+hw+7||x1<s.x-hw-7||z0>s.z+hd+7||z1<s.z-hd-3)continue;
             out.push({x:s.x,z:s.z,hw,hd,rot:0,tag:s.id});
-            if(s.id==='mill')out.push({x:s.x-hw+1.33,z:s.z+2.47,hw:.58,hd:.48,tag:s.id});
-            if(s.id==='garage'||s.id==='service')out.push({x:s.x+hw-.48,z:s.z+2.42,r:.34,tag:s.id});
+            for(const o of solids.get(s.id)||[])out.push({x:s.x+o.x,z:s.z+o.z,hw:o.hw,hd:o.hd,rot:0,tag:s.id});
         }
     });
     // Пристройки выступают на 70 см по бокам. Не окружать стеной героя
@@ -152,17 +61,43 @@ function createPropertySites(THREE,scene,{earth,ground,collision,city,plan,posit
         }
         return true;
     }
+    const blank=new THREE.MeshLambertMaterial({color:0x8a8177});
+    // Материалы и техника общие, поэтому освобождаем только свои сетки дома.
+    function drop(mesh){
+        scene.remove(mesh);mesh.geometry.dispose();
+        for(const o of mesh.children){if(o.name==='property-pad')o.geometry.dispose();if(o.name==='property-goods')for(const g of o.children)g.geometry.dispose();}
+        mesh.clear();
+    }
     function rebuild(){
         for(const next of propertySites(earth.family)){
             const s=sites.find(x=>x.id===next.id),old=models.get(next.id);
-            const gear=Math.min(2,Math.max(0,earth.family.properties?.[s.id]?.gear|0));
+            const gear=gearOf(s.id);
             if(old&&old.userData.gear===gear&&next.rooms===s.rooms)continue;
-            if(old){scene.remove(old);old.geometry.dispose();old.material.dispose();}
+            if(old)drop(old);
             Object.assign(s,next);
-            const model=propertyBuilding(THREE,s,gear);
-            model.userData.gear=gear;
+            const {geometry,...parts}=PropertyYard.build(THREE,s,gear);
+            const model=new THREE.Mesh(geometry,parts.keys.map(()=>blank));
+            model.name='property-'+s.id;model.castShadow=model.receiveShadow=true;
+            model.userData={gear,...parts};solids.set(s.id,parts.solids);
+            model.visible=false;
             model.position.set(s.x,ground(s.x,s.z+2),s.z);
             models.set(s.id,model);scene.add(model);
+        }
+        tick();
+    }
+    // Дома далеко за городом: картинки и вещи двора грузим, когда герой подходит.
+    const phone=typeof decorDetail==='function'&&decorDetail().mobile,reach=phone?120:230;
+    function tick(){
+        const p=position();
+        for(const s of sites){
+            const m=models.get(s.id);if(!m)continue;
+            // Наняли, уволили или расширили: люди во дворе сразу другие.
+            const staff=(earth.family.properties?.[s.id]?.staff||[]).filter(w=>w&&w.id>=0),key=s.w+':'+staff.map(w=>w.id);
+            if(crews.get(s.id)!==key&&typeof TownBrain!=='undefined'){crews.set(s.id,key);PropertyYard.crew(TownBrain,s,staff);}
+            const d=Math.hypot(p.x-s.x,p.z-s.z);
+            m.visible=d<reach;
+            if(!m.visible||m.userData.dressed||typeof document==='undefined')continue;
+            m.userData.dressed=true;PropertyYard.dress(THREE,m,s,ground);
         }
     }
     // Ступенька 6 лестницы бизнеса: вывеска с ником над входом своей компании.
@@ -222,7 +157,7 @@ function createPropertySites(THREE,scene,{earth,ground,collision,city,plan,posit
             return Math.abs(u)<2.7&&out>=-.2&&out<3.7;
         });
     }
-    return {plan,ground,position,sites,entrance,near,canExpand,rebuild:rebuildAll,vetNear,homes:city.homes,
+    return {plan,ground,position,sites,entrance,near,canExpand,rebuild:rebuildAll,tick,vetNear,homes:city.homes,
         apartment:id=>apartmentItem(PropertyBook.catalog[id],plan)};
 
 }
