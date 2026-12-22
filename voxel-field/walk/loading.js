@@ -1,5 +1,5 @@
 'use strict';
-// Живая заставка: то же нарисованное место, но вода течёт, трава качается, летают бабочки.
+// Живая заставка: настоящие кадры игры на «Ультра» — фонтан, парк, река, гонки (tools/loading-film).
 // Сначала всегда видна обычная картинка; ролик проявляется, когда уже играет.
 // Не вышло (экономия трафика, старый браузер) — остаётся картинка, игра этого не ждёт.
 (()=>{
@@ -20,7 +20,7 @@
     function pick(){
         if(gone)return;
         video.classList.remove('on');
-        video.src=tall.matches?'loading-river.mp4?v=1':'loading-valley.mp4?v=1';
+        video.src=tall.matches?'loading-river.mp4?v=2':'loading-valley.mp4?v=2';
         video.play()?.catch?.(()=>{});
     }
     video.addEventListener('playing',()=>video.classList.add('on'));

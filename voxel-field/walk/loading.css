@@ -24,18 +24,18 @@ html body #status.valley-start{
 .valley-start::before{
     /* Bleed only the artwork, keeping the text inside the safe area. */
     inset:-2px;
-    background:url(loading-valley.webp) center 76%/cover no-repeat;
+    background:url(loading-valley.webp?v=2) center/cover no-repeat;
 }
 @media(max-aspect-ratio: 9/10){
-    .valley-start::before{background-image:url(loading-river.webp)}
+    .valley-start::before{background-image:url(loading-river.webp?v=2)}
 }
 .valley-start::after{
     background:linear-gradient(transparent 70%,#06281d3d 80%,#052619c9 100%);
 }
-/* The same painting, moving. It only covers the still picture once it really plays. */
+/* Real footage of the game. It only covers the still picture once it really plays. */
 .valley-live{
     position:absolute;inset:-2px;z-index:-1;width:calc(100% + 4px);height:calc(100% + 4px);
-    object-fit:cover;object-position:center 76%;opacity:0;transition:opacity .7s;pointer-events:none;
+    object-fit:cover;object-position:center;opacity:0;transition:opacity .7s;pointer-events:none;
 }
 .valley-live.on{opacity:1}
 /* Everything below moves with transform/opacity only: the browser keeps such

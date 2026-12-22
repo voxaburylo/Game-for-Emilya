@@ -13,7 +13,7 @@ test('the first loading scene can paint before game scripts and has a fallback w
     assert.ok(start>0&&start<html.indexOf('<script'),'render the splash before blocking scripts');
     assert.ok(html.indexOf('id="load-stage"')<html.indexOf('<script'));
     assert.match(html,/id="load-stage" role="status"/);
-    const backgrounds=[...read('loading.css').matchAll(/url\((loading-(?:valley|river)\.webp)\)/g)];
+    const backgrounds=[...read('loading.css').matchAll(/url\((loading-(?:valley|river)\.webp)\?v=\d+\)/g)];
     assert.equal(backgrounds.length,2);
     for(const [,file] of backgrounds){
         const data=readFileSync(path.join(__dirname,'../walk',file));
