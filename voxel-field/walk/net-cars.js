@@ -12,8 +12,9 @@ const netCarModels=['hatchback','Hybrid','suv','niva','canyon','raptor'];
 // Полуширина и полудлина кузова — как у машин города (city.js) и площадки внедорожников (street-cars.js).
 const netCarSize={hatchback:[1.025,1.915],Hybrid:[.972,2.23],suv:[1.12,2.16],niva:[.86,1.86],canyon:[1,2.72],raptor:[1.12,2.98]};
 // Поля тюнинга и их допустимые значения. Всё, что не подходит, отбрасывается.
-const netTuneInts={tyre:[0,2],brake:[0,2],lift:[-1,1],engine:[0,3],drive:[0,2],race:[0,2],light:[0,2],num:[0,99]};   // race/light/num — гоночный гараж (race-garage.js)
-const netTuneFlags=['wing','bull','rack','snork','winch','beacon','lamps','ballast'];
+const netTuneInts={tyre:[0,2],brake:[0,2],lift:[-1,1],engine:[0,3],drive:[0,2],race:[0,2],light:[0,2],num:[0,99],
+    spoke:[1,6],airfoil:[1,4],nose:[1,2],valance:[1,2],hood:[1,1],pipes:[1,2],tint:[1,2],lens:[1,4],mats:[1,3],covers:[1,3],finish:[1,2],second:[1,4],decal:[1,5]};   // race/light/num — гоночный гараж (race-garage.js)
+const netTuneFlags=['wing','bull','rack','snork','winch','beacon','lamps','ballast','rear','sliders','flares'];
 const netTuneColors=['paint','rim','neon'];
 
 function packNetCar(s){
@@ -70,6 +71,11 @@ function createNetCars(T,scene,{load,dress,ground,tyres,now=()=>Date.now()}={}){
     function drop(pid){
         const c=cars.get(pid);if(!c)return;
         if(c.mesh)scene.remove(c.mesh);
+        // Only these buffers are unique to the remote car. The city GLB,
+        // sticker maps and workshop materials are shared by other cars.
+        c.look?.faceGeometry?.dispose();
+        c.look?.styleBody?.geometry.dispose();
+        c.look?.styleCabin?.geometry.dispose();
         for(let i=0;i<(c.rig?.wheels?.length||0);i++)trail()?.lift(c.key+i);
         cars.delete(pid);
     }
@@ -127,7 +133,7 @@ function createNetCars(T,scene,{load,dress,ground,tyres,now=()=>Date.now()}={}){
             for(const {side,end,bulb} of c.rig?.lamps||[]){
                 const blink=s.blink&&s.blink===side&&(performance.now()/1000)%.8<.4;
                 bulb.visible=blink||s.lights||end<0&&s.brake;
-                bulb.material.color.setHex(blink?0xff9900:end>0?0xfff6d2:s.brake?0xff1710:0x801008);
+                bulb.material.color.setHex(blink?0xff9900:end>0?(c.look?.headlight??0xfff6d2):s.brake?0xff1710:0x801008);
             }
             if(c.rig?.beam)c.rig.beam.visible=!!s.lights;
             ruts(c,s);
@@ -155,7 +161,7 @@ function netCarState(c,record){
     if(!c?.mesh)return null;
     const p=c.mesh.position,q=c.mesh.quaternion;
     return {model:c.model,x:p.x,y:p.y,z:p.z,q:{x:q.x,y:q.y,z:q.z,w:q.w},steer:c.steer,v:c.v,brake:!!c.brake,
-        lights:!!c.lightsOn,blink:c.blink||0,reverse:c.v<-.05,tune:cleanNetTune(record)};
+        lights:!!c.lightsOn,blink:c.blink||0,reverse:c.v<-.05,tune:cleanNetTune(globalThis.carGarage?.savedLook?.(c)??record)};
 }
 globalThis.createNetCars=createNetCars;
 globalThis.packNetCar=packNetCar;

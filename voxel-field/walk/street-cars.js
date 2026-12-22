@@ -485,7 +485,7 @@ function createStreetCars(T,{tyres,smash,bumpTree,city,earth,resident,collision,
         for(const {side,end,bulb} of r.lamps){
             const blink=turn*-side>.35&&time%.8<.4;
             bulb.visible=blink||lights||end<0&&c.brake;
-            bulb.material.color.setHex(blink?0xff9900:end>0?0xfff6d2:c.brake?0xff1710:0x801008);
+            bulb.material.color.setHex(blink?0xff9900:end>0?(c.look?.headlight??0xfff6d2):c.brake?0xff1710:0x801008);
         }
         pad.hidden=dash.hidden=false;
         rim.style.transform='rotate('+(c.steer/(c.steerMax||.52)*95)+'deg)';
