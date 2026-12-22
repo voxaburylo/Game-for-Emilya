@@ -191,7 +191,10 @@ function girlSecondaryMotion(scene,body,joints){
         }};
 }
 
-async function loadForestActor(type, height, model=type, look=null, {savedFace=true,shapes=[],portraitKey}={}) {
+async function loadForestActor(type, height, model=type, look=null, {savedFace=true,shapes=[],portraitKey,built}={}) {
+    // В игре сборка жителя идёт шагами, между ними успевает пройти кадр (на планшете иначе
+    // подвисание до секунды). До входа в игру торопимся: там экран загрузки.
+    const breathe=()=>typeof globalThis.prepareForScreen==='function'?new Promise(r=>setTimeout(r,0)):null;
     // Житель, настроенный в редакторе (people.html): та же модель, но со своим лицом, телом и одеждой.
     let person=null,scene,animations;
     // У Элины свой рост, UV, мимика и костюмы. Атлас обычных жителей
@@ -266,6 +269,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
             }
         }
     }
+    await breathe();
     const body=new THREE.Group();
     body.name=type;
     body.add(scene);
@@ -288,6 +292,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
     // Под костюмом или платьем часть тела жителя из редактора спрятана (ноги — в «worn-…» одежде),
     // поэтому низ ищем по всему видимому: обувь и брюки тоже стоят на земле.
     if(person){
+        await breathe();
         const v=new THREE.Vector3();let low=Infinity;
         person.root.traverse(o=>{
             if(!o.isMesh||!o.geometry?.attributes.position)return;
@@ -305,6 +310,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
             ResidentFace.prepare(scene,model)?.apply(face,sheet,images);
         }
     }
+    await breathe();
     if(type==='resident'&&!girl&&!elina&&!person)lightResidentFace(scene,traits?.eyeColor);
     const expression=girl?girlSecondaryMotion(scene,body,joints):elina?portrait:person?.expression??(type==='resident'&&typeof residentExpressions==='function'?residentExpressions(scene):null);
     scene.scale.setScalar(scale);
@@ -318,7 +324,9 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
     // Живой слой (дыхание, взгляд, эмоции) только у жителей.
     const life=type==='resident'&&typeof AnimLayers!=='undefined'?AnimLayers.attach(scene,joints,model,expression):null;
     // После подбора век и взгляда: они ищут кромки на исходной, ещё не изменённой сетке.
+    await breathe();
     person?.freeze(shapes);
+    await breathe();
     // Плавное смешивание: у каждого клипа свой вес, веса плавно перетекают к выбранному клипу.
     // Ходьба, бег и стойка смешиваются дольше, чтобы шаг начинался и останавливался мягко.
     const loco=new Set(['idle','walk','run','sprint']);
@@ -363,6 +371,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
     // (gpu-warm.js). Иначе кадр, где он впервые виден, замирал на 0,06–0,15 с
     // на каждую часть тела (ПК пользователя 19.12, больница). До входа в игру
     // prepareForScreen ещё нет — там всё готовит экран загрузки.
+    built?.();   // дальше только ждём видеокарту: можно собирать следующего (net-crowd.js)
     if(typeof globalThis.prepareForScreen==='function')await Promise.resolve(globalThis.prepareForScreen(body)).catch(()=>{});
     // Чужой игрок ушёл (net-crowd.js): отпускаем его сетки, кости и обёртки картинок. Сами картинки
     // (Source), одежда и движения общие, ими пользуются другие: видеокарта ведёт им счёт сама.

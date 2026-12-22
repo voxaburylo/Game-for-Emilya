@@ -14,6 +14,7 @@ function createNetCrowd(T,{scene,load,viewer,friend=()=>false,hidden=()=>false,s
     const max={...(mobile?{full:12,bodies:20,reach:45,cars:6}:{full:16,bodies:32,reach:70,cars:12}),...limits};
     const CLOSE=5;               // вплотную житель полный при любой толпе
     const people=new Map();      // pid → o (та же запись, что в net.js)
+    let latest=0,waits=0;                 // сколько жителей в пути, вместе с теми, кто ждёт видеокарту
     let loading=null,check=0,busy=false,carsAllowed=null;
 
     // ---------- плашки ников ----------
@@ -86,9 +87,10 @@ function createNetCrowd(T,{scene,load,viewer,friend=()=>false,hidden=()=>false,s
     function build(o){
         const {model,look,key}=o.want;
         const job=loading={o,at:now()},over=()=>{if(loading===job)loading=null;};
-        o.lookKey=key;
-        load(model,look).then(actor=>{
-            over();
+        o.lookKey=key;latest=now();
+        waits++;
+        load(model,look,()=>{over();pump();}).then(actor=>{
+            over();waits--;
             if(people.get(o.pid)!==o||!o.body||o.want.key!==key){scene.remove(actor.body);actor.dispose?.();return;}
             // Измерить ноги в исходной стойке, до первого кадра плавания или работы.
             const gait=typeof createResidentGait==='function'?createResidentGait(actor,{support:api.floor,falling:false}):null;
@@ -97,13 +99,13 @@ function createNetCrowd(T,{scene,load,viewer,friend=()=>false,hidden=()=>false,s
             o.wear=typeof careerUniform==='function'?careerUniform(T,actor):null;
             o.actor=actor;o.gait=gait;tag(o);
             lighten(o,!o.full);
-        }).catch(e=>{over();o.lookKey=null;o.retry=now()+15000;console.warn('net resident',e);}).then(pump);
+        },e=>{waits--;throw e;}).catch(e=>{over();o.lookKey=null;o.retry=now()+15000;console.warn('net resident',e);}).then(pump);
     }
     // Собираем строго по одному: у толпы вместо секунд подвисания — люди, которые появляются друг за другом.
     const missing=o=>!!(o.body&&o.want&&o.lookKey!==o.want.key);
     function pump(){
         const t=now();
-        if(loading&&t-loading.at<25000)return;   // зависшая загрузка не держит остальных
+        if(waits>3&&t-latest<25000||loading&&t-loading.at<25000)return;   // зависшая загрузка не держит остальных
         let best=null;
         for(const o of people.values())if(missing(o)&&!(o.retry>t)&&(!o.guess||people.size<3||t-o.guess>3500)&&(!best||o.rank<best.rank))best=o;
         if(best)build(best);
@@ -227,7 +229,7 @@ function createNetCrowd(T,{scene,load,viewer,friend=()=>false,hidden=()=>false,s
         tag,releaseTag,arrive,share,clip,beat,
         get busy(){return busy;},limits:max,
         stats(){
-            const s={people:people.size,bodies:0,full:0,light:0,waiting:0,loading:!!loading,names:names.size};
+            const s={people:people.size,bodies:0,full:0,light:0,waiting:0,loading:waits>0,names:names.size};
             for(const o of people.values()){
                 if(o.actor){s.bodies++;o.light?s.light++:s.full++;}
                 if(missing(o))s.waiting++;

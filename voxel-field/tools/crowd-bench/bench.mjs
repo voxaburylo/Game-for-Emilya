@@ -54,6 +54,27 @@ async function memory(){
     const m=await page.evaluate(()=>__crowd.memory());
     return {js:Math.round((u.usedSize+(u.backingStorageSize||0))/1e6),...m};
 }
+// profile=1: какие функции стоят за самыми длинными остановками при появлении людей.
+async function profile(n){
+    await cdp.send('Profiler.enable');await cdp.send('Profiler.setSamplingInterval',{interval:1000});
+    await cdp.send('Profiler.start');
+    await page.evaluate(([n,every])=>__crowd.join(n,every),[n,every]);
+    await page.waitForFunction(()=>__crowd.settled(),null,{timeout:120000,polling:300}).catch(()=>{});
+    const {profile:p}=await cdp.send('Profiler.stop'),by=new Map(p.nodes.map(x=>[x.id,x])),up=new Map();
+    for(const x of p.nodes)for(const c of x.children||[])up.set(c,x.id);
+    const runs=[];let run=null;
+    p.samples.forEach((id,i)=>{
+        const f=by.get(id).callFrame.functionName,ms=p.timeDeltas[i]/1000;
+        if(f==='(idle)'||f==='(program)'){run=null;return;}
+        if(!run)runs.push(run={ms:0,f:new Map()});
+        run.ms+=ms;const seen=new Set();
+        for(let k=id;k;k=up.get(k)){const c=by.get(k).callFrame,name=c.functionName+' '+c.url.split('/').pop().split('?')[0]+':'+c.lineNumber;if(!seen.has(name)){seen.add(name);run.f.set(name,(run.f.get(name)||0)+ms);}}
+    });
+    for(const r of runs.sort((a,b)=>b.ms-a.ms).slice(0,+(arg.top||12)))
+        console.log(r.ms.toFixed(0)+' мс:',[...r.f].sort((a,b)=>b[1]-a[1]).filter(x=>!x[0].startsWith('(root)')).slice(0,9).map(x=>x[0]+' '+x[1].toFixed(0)).join(' | '));
+    await page.evaluate(()=>__crowd.leave());
+}
+if(arg.profile)await profile(+arg.profile);
 const rows=[];
 async function measure(n,label,extra={}){
     const cpu0=await script(),f0=await page.evaluate(()=>__crowd.frames);
@@ -67,7 +88,7 @@ async function shot(name,n){
     await page.screenshot({path:path.join(shots,name+'.png'),timeout:120000});await page.evaluate(()=>__crowd.freeze(false));
 }
 await measure(0,'пусто');
-for(const n of counts){
+for(const n of arg.profile?[]:counts){
     await page.evaluate(()=>__crowd.sampleStart());
     const at=Date.now();
     await page.evaluate(([n,every])=>__crowd.join(n,every),[n,every]);

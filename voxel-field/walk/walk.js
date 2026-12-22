@@ -2216,7 +2216,7 @@ ${bedLight('terrainPoint.y')}
     }
     let currentLevel=null;
     const net=createNet(THREE,scene,{earth,cottage,furniture,floor,ride,
-        loadResident:async(model,look)=>{const actor=await loadForestActor('resident',heights.resident,model,look);scene.add(actor.body);return actor;},
+        loadResident:async(model,look,built)=>{const actor=await loadForestActor('resident',heights.resident,model,look,{built});scene.add(actor.body);return actor;},
         look:()=>{const l=typeof PersonLook!=='undefined'&&PersonLook.mine();return l&&l.base===chosen?l:null;},
         shade:o=>peopleShadow(o),   // круглая тень лёгкого жителя в толпе (net-crowd.js)
         names:ResidentChoice.names,uniform:()=>careers.uniform,
