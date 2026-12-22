@@ -2397,7 +2397,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         for(const group of filters.values())for(const select of group)select(showAll?null:close);
         homes.view(p);
         for(const facade of facades){
-            const {o,obj,box,room}=facade;
+            const {o,obj,boxes,room}=facade;
             // Fetch decorative GLBs on approach. Copies reuse the same model
             // and textures. Allow a generous lead beyond the fog boundary.
             if(facade.entry.load&&(showAll||Math.hypot(camera.position.x-o.x,camera.position.z-o.z)<(scene.fog?.far??100)+35)){
@@ -2414,7 +2414,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
             sight.direction.set(x,cam.y-obj.position.y,z).sub(sight.origin);
             const length=sight.direction.lengthSq();
             sight.direction.normalize();
-            if(sight.intersectBox(box,hit)&&hit.distanceToSquared(sight.origin)<length)obj.visible=false;
+            if(boxes.some(box=>sight.intersectBox(box,hit)&&hit.distanceToSquared(sight.origin)<length))obj.visible=false;
         }
         wallMask.update(camera,venues.active);
         // Three uses mesh.visible in both passes. Keep casters inside the
@@ -2484,9 +2484,7 @@ function createCity(THREE,scene,{ground,mobile,plants:plantModels,light,earth,sk
         facades=items.filter(item=>item.t==='building'||item.t==='model'&&P.dims(item).solid).map(item=>{
             const o=item.t==='model'?{...P.dims(item),...item}:item;
             const entry=built.get(o.id),{obj,door}=entry;
-            const roof=obj.userData.roof,out=roof?.eave||0;
-            const box=new THREE.Box3(new THREE.Vector3(-o.w/2-out,0,-o.d/2-out),new THREE.Vector3(o.w/2+out,roof?.peak??o.h+.21,o.d/2+out));
-            return {o,obj,room:door?.room,box,entry};
+            return {o,obj,room:door?.room,boxes:cityFacadeBoxes(THREE,o,obj.userData.roof),entry};
         });
         const groups={lamp:[],pole:[],bench:[],bin:[],planter:[],table:[],crossing:[]};
         if(ukraine)for(const k of Object.keys(ukraine.streetKinds))groups[k]=[];
