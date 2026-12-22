@@ -510,7 +510,13 @@ if(typeof window!=='undefined'&&typeof document!=='undefined')globalThis.CityBui
     function takeGift(){
         if(!gift(seen))return;
         const all=read(),s=TOWN_STAGES[seen];(all[uid()]||={})[s.id]=1;try{localStorage.setItem(GIFTS,JSON.stringify(all));}catch{return;}
-        WalkGifts.add(s.gift);render();
+        WalkGifts.add(s.gift);globalThis.GameAudio?.cue?.('item');render();
+    }
+    // Подарок взят, но ещё не стоит дома: окно показывает, что подарили, и ведёт домой поставить.
+    const waiting=i=>!!read()[uid()]?.[TOWN_STAGES[i].id]&&!!globalThis.WalkGifts?.has?.(TOWN_STAGES[i].gift);
+    function placeGift(){
+        const id=TOWN_STAGES[seen].gift;if(!waiting(seen)||!globalThis.furnitureShop?.pickGift)return;
+        close();document.getElementById('center')?.click();furnitureShop.pickGift(id);
     }
     function attach(e){
         if(store)return;
@@ -533,6 +539,7 @@ if(typeof window!=='undefined'&&typeof document!=='undefined')globalThis.CityBui
             const b=ev.target.closest('button');if(!b)return;
             if(b.dataset.act==='go'){leading=current();close();return;}
             if(b.dataset.act==='gift'){takeGift();return;}
+            if(b.dataset.act==='place'){placeGift();return;}
             if(b.dataset.give)give(+b.dataset.give,b);
         };
         addEventListener('keydown',ev=>{if(ev.key==='Escape'&&dlg&&!dlg.hidden)close();});
@@ -558,6 +565,8 @@ if(typeof window!=='undefined'&&typeof document!=='undefined')globalThis.CityBui
         const coin='<img alt="" src="../ui/toys/coins.webp">';
         const left=b.goal-b.paid,sums=[...new Set([50,200,500].map(n=>Math.min(n,left)))];
         const html=gift(seen)?'<button type="button" data-act="gift" aria-label="Подарок"><img alt="" src="../ui/toys/chest.webp"></button>'
+            :waiting(seen)?'<button type="button" class="tb-gift" data-act="place" aria-label="Поставить подарок"><span class="tb-thing"><img alt="" src="'+WalkGifts.picture(TOWN_STAGES[seen].gift)+'"><img alt="" src="icons/pics/gift.webp"></span>'+
+                '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15m-6-6 6 6-6 6" fill="none" stroke="#2f7a52" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"/></svg><img alt="" src="../ui/toys/house.webp"></button>'
             :now<0?'<b class="tb-yes" aria-label="Построено"><img alt="" src="../ui/toys/cheer.webp"></b>'
             :seen===now&&here[now]?sums.map((n,i)=>'<button type="button" data-give="'+n+'"'+(coins()<n||!store.ready?' class="poor" aria-disabled="true"':'')+' aria-label="'+n+' ₵"><span class="tb-coins c'+(i+1)+'">'+coin.repeat(i+1)+'</span><b>'+n+'</b></button>').join('')
             // Стрелка к стройке; если открыта другая, рядом её картинка.

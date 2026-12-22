@@ -268,7 +268,8 @@ function forestEarth(world,{district=false,job=null}={}){
     function nutrition(id){
         if(!Object.hasOwn(foodStock,id))return 0;
         if(Object.hasOwn(fishStock,id))return 5;
-        if(Object.hasOwn(family.cooked,id))return Math.round(globalThis.Skills?.bonus('cooking')??25);
+        // Сложное блюдо сытнее: каждый следующий уровень рецепта даёт ещё 8.
+        if(Object.hasOwn(family.cooked,id))return Math.round(globalThis.Skills?.bonus('cooking')??25)+8*((kitchenRecipes[id].level||1)-1);
         return wildGoods[id]?.satiety??freshFood[id]??0;
     }
     function snack(){

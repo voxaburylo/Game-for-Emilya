@@ -90,3 +90,11 @@ test('От двери можно дойти до каждого занятия, 
     assert.equal(H.lift(0,-5),.5);assert.equal(H.lift(0,2),0);
     assert.ok(seen.has(key(70,-35)),'не зайти к шарикам');
 });
+
+test('На сцене видно, чья очередь: ухо — показ, ладонь — твой ход; ранние нажатия не пропадают молча',()=>{
+    const src=walk('culture-games.js');
+    assert.match(src,/icons\/pics\/\$\{mine\?'hands':'ear'\}\.webp/);
+    for(const f of ['hands','ear'])assert.ok(fs.existsSync(path.join(WALK,'icons/pics/'+f+'.webp')));
+    assert.match(src,/listen=false;whose\(false\)/);assert.match(src,/listen=true;whose\(true\)/);
+    assert.match(src,/if\(!listen\)\{turn\.classList/);
+});

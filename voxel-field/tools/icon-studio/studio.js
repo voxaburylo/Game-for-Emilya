@@ -95,13 +95,26 @@ window.iconStudio=(()=>{
         R.setScissorTest(false);R.setViewport(0,0,size.x,size.y);
         return out.toDataURL('image/webp',.88);
     }
+    // Снимок без фона (userData.clear): прозрачность считаем из двух кадров — на чёрном и на белом.
+    function cutout(){
+        const frames=['#000','#fff'].map(c=>{scene.background=new T.Color(c);catcher.visible=false;render();return ctx.getImageData(0,0,S,S);});
+        scene.background=back;catcher.visible=true;
+        const [dark,light]=frames,d=dark.data,l=light.data;
+        for(let i=0;i<d.length;i+=4){
+            const a=Math.max(0,Math.min(1,1-(l[i]-d[i]+l[i+1]-d[i+1]+l[i+2]-d[i+2])/765));
+            for(let k=0;k<3;k++)d[i+k]=a>.01?Math.min(255,d[i+k]/a):0;
+            d[i+3]=a*255;
+        }
+        ctx.putImageData(dark,0,0);
+        return out.toDataURL('image/webp',.9);
+    }
     // Снять вещь. Вещь из мира (машина) возвращается на своё место.
-    function shot(obj,{view}={}){
+    function shot(obj,{view,clear=obj.userData.clear}={}){
         const held={parent:obj.parent,p:obj.position.clone(),q:obj.quaternion.clone(),vis:obj.visible};
         scene.add(obj);obj.visible=true;
         obj.traverse(o=>{if(o.isMesh){o.castShadow=true;o.frustumCulled=false;}});
         frame(obj,view||obj.userData.view);
-        const url=render();
+        const url=clear?cutout():render();
         scene.remove(obj);held.parent?.add(obj);obj.position.copy(held.p);obj.quaternion.copy(held.q);obj.visible=held.vis;
         return url;
     }

@@ -390,10 +390,11 @@ function createWinterFest(THREE,scene,{ground,riverbed,riverLevel,limit=Infinity
         }
         return null;
     }
-    function act(kind,at,gap,seconds,label,done){
+    // as: своё имя дела для walk:act, чтобы снеговик и лунка не качали огород (skills.js) и не шли за посадку.
+    function act(kind,at,gap,seconds,label,done,as){
         const spot=beside(at,gap);if(!spot)return;
         busy=true;busyAt=Date.now();
-        acts.perform(kind,{spot,approach:spot,seconds,label,done:()=>{busy=false;done();}});
+        acts.perform(kind,{spot,approach:spot,seconds,label,as,done:()=>{busy=false;done();}});
     }
     function manAt(i){
         const [dx,dz]=family[i],yaw=toward(snowSpot);
@@ -404,22 +405,22 @@ function createWinterFest(THREE,scene,{ground,riverbed,riverLevel,limit=Infinity
         act('plant',manAt(i),1.05,2.2,'Лепит снеговика',()=>{
             const step=fest.snow%4+1,r=fest.roll();if(!r)return;
             snowPart(i,step,true);react?.('smile');if(r==='done'){tell('snowman');festCheer('icons/pics/snowman.webp');}
-        });
+        },'snowman');
     };
     pins.firTree.onclick=()=>{
         if(busy||fest.treeDone||!treeSpot)return;
         act('pick',treeSpot,1.75,2,'Наряжает ёлку',()=>{
             const step=fest.tree+1,r=fest.dress();if(!r)return;
             treePart(step,true);react?.('smile');if(r==='done'){tell('tree');festCheer('icons/album/fir-tree.webp');}
-        });
+        },'fir-tree');
     };
     pins.iceFish.onclick=()=>{
         if(busy||fest.fishDone||!hole)return;
         act('plant',hole,1,3.4,'Рыбачит',()=>{
             const id=WinterFest.pickFish(Math.random());
             if(!(earth.family.tools.rod&&earth.recordCatch(id))&&!earth.receive(id,1))return;
-            fest.fishOut();react?.('smile');tell('catch');leap(id);festCheer('models/catch-'+id+'.webp');
-        });
+            fest.fishOut();globalThis.Skills?.addXp?.('fishing',6);react?.('smile');tell('catch');leap(id);festCheer('models/catch-'+id+'.webp');
+        },'ice-fish');
     };
     function leap(id){
         new THREE.TextureLoader().load('models/catch-'+id+'.webp',t=>{

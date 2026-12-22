@@ -3,6 +3,7 @@
 Из корня репозитория:
     python3 voxel-field/tools/icon-studio/shoot.py                 # всё
     python3 voxel-field/tools/icon-studio/shoot.py furniture roofs # только эти группы
+    python3 voxel-field/tools/icon-studio/shoot.py album --id fir-tree  # одну вещь группы
     python3 voxel-field/tools/icon-studio/shoot.py --sheet DIR     # ещё листы «все снимки» и «было/стало» в DIR
 
 Что делает: открывает настоящую игру в Chrome без окна (без сети и без базы), подключает
@@ -176,7 +177,7 @@ async (group)=>{
   if(group==='album'){
       // Нарядная ёлка зимнего праздника (winter-fest.js).
       L.push({id:'fir-tree',name:'Ёлка',old:null,make:async()=>{const t=createFestTree(T,walkSpruce,{more:1.2});for(let s=1;s<=5;s++)t.part(s);
-          const box=new T.Group();box.add(t.group);t.group.children[0].position.y=-3*.6;t.group.traverse(o=>{if(o.isPoints)o.visible=false;});box.userData.view='low';return box;}});
+          const box=new T.Group();box.add(t.group);t.group.children[0].position.y=-3*.6;t.group.traverse(o=>{if(o.isPoints)o.visible=false;});box.userData.view='low';box.userData.clear=true;return box;}});
       const names={horse:'Лошадь',deer:'Косуля',stag:'Олень',fox:'Лиса',husky:'Хаски',wolf:'Волк',bear:'Медведь'};
       for(const id of Object.keys(names))L.push({id,name:names[id],old:null,make:async()=>{
           const a=walkWildlife.animals.find(a=>a.type===id),a0=Date.now();
@@ -258,6 +259,8 @@ with sync_playwright() as pw:
         if group == 'furniture' and '--missing' in args:
             index.setdefault(group, {})
             n = ev('()=>{const have='+json.dumps(list(index.get(group,{})))+'; __L=__L.filter(x=>!have.includes(x.id));return __L.length}')
+        elif '--id' in args:   # переснять одну вещь группы, остальные снимки не трогать
+            n = ev('(id)=>{__L=__L.filter(x=>x.id===id);return __L.length}', args[args.index('--id') + 1])
         else:
             index[group] = {}
         for i in range(n):
