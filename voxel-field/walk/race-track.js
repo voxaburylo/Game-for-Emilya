@@ -558,7 +558,10 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         const u=c/across*2-1,lane=.14*Math.sin(p.x*.17+p.z*.15);
         const rut=Math.exp(-(((Math.abs(u-lane)-.24)*7)**2)),b=blot(p.x+u*4,p.z);
         const h=raceRoughness(p.s,u*dirt.half);
-        const edge=Math.abs(u)**6;
+        // Зелёный край в траву; на развилке, где край лежит на другой дороге, он был пятнами «травы».
+        const s=u*dirt.half,x=p.x-p.tz*s,z=p.z+p.tx*s;
+        const other=dirt===raceSpur?raceNear(x,z,'dirt'):dirt.id==='dirt'?raceSpurNear(x,z):null;
+        const edge=other&&other.dist<3.6?0:Math.abs(u)**6;
         const k=1.19-.41*rut-.28*b+.37*edge+Math.min(.18,h*(h<0?2.8:1));
         if(dirt===gravel)return [k*1.24,k*1.58,k*1.77];
         return [k*(1.05-.17*edge),k*(1+.45*edge),k*.92];
@@ -585,7 +588,7 @@ function createRaceTrack(T,scene,{ground,texture,collision,autos,earth,riverLeve
         {x:125,z:-117,w:64,h:12,roads:[],spur:true},
         {x:389,z:-198,w:52,h:72,roads:[ridge]},{x:508,z:-190,w:58,h:70,roads:[gravel]}];
     function looseRoad(dirt,closed=true){
-        const dirtBand=band(dirt.line,-dirt.half,dirt.half,.04,dirtMat,'dirt',closed,dirtTone(dirt));
+        const dirtBand=band(dirt.line,-dirt.half,dirt.half,closed?.04:.05,dirtMat,'dirt',closed,dirtTone(dirt));
         dirtBands.push(dirtBand);
         dirtBand.geometry.userData.tone=dirtBand.geometry.attributes.color.array.slice();
         rutRevision=null;

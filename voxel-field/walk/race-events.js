@@ -352,7 +352,7 @@ function raceMenu(start,stop,fmt){
             const li=document.createElement('li'),name=document.createElement('b'),result=document.createElement('span');
             li.className=row.me?'me':'';
             name.textContent=(Number.isFinite(row.ms)?['🥇','🥈','🥉','4'][row.place-1]:'—')+' '+(row.me?'Ви':row.name||'Гравець');
-            result.textContent=!Number.isFinite(row.ms)?'Схід':r.t.time?row.score+' оч.':fmt(row.ms);
+            result.textContent=!Number.isFinite(row.ms)?'Схід':r.t.time?row.score+' б.':fmt(row.ms);
             li.append(name,result);box.querySelector('ol').append(li);
         }
     }

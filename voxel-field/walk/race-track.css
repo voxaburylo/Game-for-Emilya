@@ -58,8 +58,6 @@
   #race-hud .rh-best{font-size:14px}
   #race-hud.drift:has(.rh-lights:not([hidden])) .rh-drift{display:none}
 }
-@media(max-height:505px){
-  #race-hud,}
 #race-hud .rh-drift b{max-width:58px}
 #race-hud.drift .rh-lights:not([hidden]){display:flex}
 @media(max-height:505px){
@@ -102,3 +100,14 @@ body:has(#race-hud:not([hidden])) #hud-activity{top:calc(env(safe-area-inset-top
 #race-hud .rh-back svg{display:block;width:62px;height:62px;margin:10px}
 #race-hud .rh-back[hidden]{display:none}
 @keyframes rh-back{to{transform:scale(1.12)}}
+/* Телефон лёжа: табло у самого верха, в свободном месте между монетами и скоростью (22.12.2026). */
+@media(max-height:505px) and (orientation:landscape){
+  #race-hud{top:calc(env(safe-area-inset-top,0px) + 6px)}
+  #race-hud .rh-back{width:76px;height:76px;margin-left:-38px;top:calc(100% + 8px)}
+  #race-hud .rh-back svg{width:50px;height:50px;margin:8px}
+  body:has(#race-hud:not([hidden])) #hud-activity{top:calc(env(safe-area-inset-top,0px) + 64px)!important}
+  /* Все гонки видны сразу: карточки сжимаются под ширину, а не прячутся за край. */
+  #cup .cup-cards{grid-auto-columns:minmax(96px,1fr);gap:6px}
+  #cup .cup-cards button{font-size:12px;padding:3px}
+  #cup .cup-shot svg.cup-pic{width:34px;height:27px}
+}
