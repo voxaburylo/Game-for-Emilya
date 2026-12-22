@@ -1426,6 +1426,26 @@
    "name": "suv",
    "file": "icons/cars/suv.webp",
    "lum": 0.414
+  },
+  "zhiguli": {
+   "name": "zhiguli",
+   "file": "icons/cars/zhiguli.webp",
+   "lum": 0.798
+  },
+  "muscle": {
+   "name": "muscle",
+   "file": "icons/cars/muscle.webp",
+   "lum": 0.688
+  },
+  "coupe": {
+   "name": "coupe",
+   "file": "icons/cars/coupe.webp",
+   "lum": 0.735
+  },
+  "supercar": {
+   "name": "supercar",
+   "file": "icons/cars/supercar.webp",
+   "lum": 0.758
   }
  },
  "machines": {

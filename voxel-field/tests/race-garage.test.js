@@ -84,3 +84,26 @@ test('сохранение: earth.js carTune оставляет гоночные
     const c=vm.runInNewContext(fn+';carTune')({race:2,light:2,num:77,own:['race:2','kit:snork','bad thing',5],tyre:2});
     assert.deepEqual({...c,own:[...c.own]},{race:2,light:2,num:77,own:['race:2','kit:snork'],tyre:2});
 });
+
+test('поставил мотор, тормоза или привод слабее — вернуть купленное можно бесплатно',()=>{
+    const r={engine:3,brake:2,drive:2};
+    plugin.dress({farm:false,model:'hatchback'},{},r);
+    for(const k of ['engine','brake','drive'])delete r[k];
+    for(const what of ['engine:3','engine:1','brake:2','brake:1','drive:2','drive:1'])assert.ok(R.owns(r,what),what);
+    const jeep={drive:0};
+    plugin.dress({farm:false,model:'niva'},{},jeep);
+    assert.ok(R.owns(jeep,'drive:1'),'заводской полный привод');
+    assert.ok(!R.owns(jeep,'drive:2'));
+    assert.ok(!R.owns({own:['engine:1']},'engine:2'));
+    assert.equal(R.plan({own:['drive:2']},{model:'hatchback'},'mud',prices).cost,80+70+55);
+});
+test('цена мотора на плитке та же, что спишет галочка',()=>{
+    const garage=require('node:fs').readFileSync(__dirname+'/../walk/garage.js','utf8');
+    assert.match(garage,/n>\(r\.engine\|\|0\)\?prices\.engine\[n\]-prices\.engine\[r\.engine\|\|0\]:0,'engine:'\+n/);
+});
+
+test('Кольцевой набор снимает прежний спойлер, чтобы оплаченное крыло было видно, и спойлер остаётся своим',()=>{
+    const r={airfoil:3,nose:1};
+    R.plan(r,{model:'hatchback'},'ring',prices).apply(r);
+    assert.equal(r.wing,true);assert.equal(r.airfoil,undefined);assert.ok(r.own.includes('airfoil:3'));assert.equal(r.nose,1);
+});

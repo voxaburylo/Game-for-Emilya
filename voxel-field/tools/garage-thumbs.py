@@ -1,5 +1,5 @@
 """Снимки для окна гаража. Из корня репо: python3 voxel-field/tools/garage-thumbs.py voxel-field/walk/garage-thumbs [модели...]
-Для нових деталей додайте --style після шляху.
+Для нових деталей додайте --style після шляху; --only=spoke,wing знімає лише ці групи.
 Снимает каждую модель машины, что есть в городе (новая машина попадёт сама), и технику: farm-tractor, farm-jcb, farm-tipper.
 Список снимков каждой модели пишется в garage-thumbs/index.json — по нему тест tests/garage-thumbs.test.js
 проверяет, что у каждой машины есть все картинки окна гаража."""
@@ -56,7 +56,7 @@ FARM="""(k)=>{const tr=g.tractor;let mesh=tr.objects[k];
 
 # --style loads the actual car GLBs in isolation, without starting the world.
 # It can update only the workshop section of an existing thumbnail index.
-def styles(p,ev):
+def styles(p,ev,groups):
     scripts='three.min gltf-loader vendor/ktx2-loader.min vendor/decal-geometry car-physics street-cars net-cars garage race-garage'
     scripts+=' car-style'
     html='<meta charset=utf-8><script>var furnitureKinds={wallBack:[],tabletop:[],ceiling:[]},furnitureSpecial={};</script>'+''.join('<script src="'+s+'.js"></script>' for s in scripts.split())
@@ -79,11 +79,13 @@ def styles(p,ev):
     }""")
     p.add_script_tag(path='voxel-field/tools/garage-thumbs-studio.js')
     views={'spoke':'rim','airfoil':'tail','nose':'nose','valance':'exhaust','hood':'hood',
-           'pipes':'exhaust','lens':'nose','tint':'glass','mats':'mats','covers':'covers','decal':'flank'}
+           'pipes':'exhaust','lens':'lamp','tint':'glass','mats':'mats','covers':'covers','decal':'flank','wing':'rear34'}
     shots=ev("""()=>[
         ...Object.entries(CarStyle.labels).flatMap(([key,items])=>items.map((_,i)=>[key,i+1,{[key]:i+1}])),
-        ...CarStyle.packs.map((r,i)=>['pack',i+1,r])
+        ...CarStyle.packs.map((r,i)=>['pack',i+1,r]),['wing',1,{wing:true}],['set','ring',{set:'ring',num:7}]
     ]""")
+    # These two belong to other tabs, but wear a spoiler from the same file: they are shot only when asked for.
+    shots=[s for s in shots if (s[0] in groups if groups else s[0] not in ('wing','set'))]
     index_path=out/'index.json'
     index=json.loads(index_path.read_text()) if index_path.exists() else {}
     for model in ev('g.city.cars.map(c=>c.model)'):
@@ -95,11 +97,12 @@ def styles(p,ev):
             sid=f'{key}-{i}'
             if key in ('finish','second','decal'):parts['paint']=0x2c5fb5
             if key=='spoke':parts['rim']=0xd4a636
-            data=ev("""([m,parts,view])=>{
-                const c=g.city.cars.find(c=>c.model===m);
-                g.earth.family.cars[m]={hp:100,...parts};
+            data=ev("""async([m,parts,view])=>{
+                const c=g.city.cars.find(c=>c.model===m),{set,...rest}=parts,r=g.earth.family.cars[m]={hp:100,...rest};
+                if(set)raceGarage.plan(r,c,set,carGarage.prices).apply(r);
                 carGarage.dress(c);
-                const image=studio.shot(c,view);
+                await CarStyle.ready();   // the parts come from one GLB, loaded on first use
+                const image=studio.shot(c,view,set?{floor:set,back:set}:{});
                 if(g.renderer.getContext().getError())throw Error(m+' '+view);
                 return image;
             }""",[model,parts,views.get(key,'front34')])
@@ -121,7 +124,9 @@ with sync_playwright() as pw:
     p.on('console',lambda msg:errors.append(msg.text[:600]) if msg.type=='error' else None)
     if '--style' in only:
         only.remove('--style')
-        styles(p,ev)
+        groups=[g for a in only if a.startswith('--only=') for g in a[7:].split(',')]
+        only=[a for a in only if not a.startswith('--only=')]
+        styles(p,ev,groups)
         b.close()
         sys.exit(0)
     p.add_init_script("""{localStorage.setItem('riverside.nick','Thumb QA');localStorage.setItem('riverside.resident','resident');
@@ -138,7 +143,7 @@ with sync_playwright() as pw:
     ev("()=>g.resident.position.set(-22.6,g.resident.position.y,-3)")
     for i in range(60):
         frames(5)
-        if ev("()=>['offroad-0','offroad-1','offroad-2'].every(k=>g.city.cars.some(c=>c.key===k))"):break
+        if ev("()=>['offroad-0','offroad-1','offroad-2','offroad-3','offroad-4','offroad-5','offroad-6'].every(k=>g.city.cars.some(c=>c.key===k))"):break
     p.wait_for_timeout(3000);frames(5)
     for i in range(60):
         if ev("()=>['tractor','jcb'].every(k=>g.tractor.objects[k]?.userData.ready)"):break

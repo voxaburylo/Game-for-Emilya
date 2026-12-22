@@ -49,7 +49,7 @@
             parts.push(`<span class="pb-foot" aria-hidden="true"><img src="${clearImg}" alt="">${no}</span>`);said.push('Место занято');bad=true;
         }else if(/убери двер/.test(why)){
             parts.push(`<span class="pb-foot" aria-hidden="true"><img src="${doorImg}" alt="">${no}</span>`);said.push('Мешает дверь или окно');bad=true;
-        }else if(/убери мебель|прибери меблі|перестав сходи/.test(why)){
+        }else if(/убери мебель|убери вещь|прибери меблі|перестав сходи/.test(why)){
             parts.push(`<span class="pb-foot" aria-hidden="true"><img src="${sofaImg}" alt="">${no}</span>`);said.push('Мешает мебель');bad=true;
         }else if(s.foundation){
             parts.push(`<span class="pb-foot" aria-hidden="true"><img src="${footImg}" alt="">${no}</span>`);said.push('Нужен фундамент');bad=true;

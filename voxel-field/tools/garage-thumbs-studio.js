@@ -78,9 +78,13 @@ window.studio=(()=>{
         }else if(kind==='hood'){
             const [z,y]=mounts.bonnet;
             at(1.22,y+.93,z+1.54,0,y,z,29);
+        }else if(kind==='lamp'){
+            const [x,y,,,z]=mounts.lamp;at(x+.75,y+.34,z+1.75,x-.12,y,z,27);
         }else if(kind==='exhaust'||kind==='nose'){
             const rear=kind==='exhaust',a=rear?mounts.back:mounts.front,sign=rear?-1:1;
-            at(1.17,a[0]+.52,(a[1]+2.85)*sign,0,a[0]+(rear?.02:.2),sign*a[1],29);
+            const [y,z]=[a.y+(rear?.05:.14),a.rows[0][1]];   // lower edge and depth of the bumper in the middle
+            const far=Math.max(1,a.rows[0][24]/.82);   // half width of the bumper
+            at(1.17*far,y+.52*far,(z+2.85*far)*sign,0,y+(rear?.02:.2),sign*z,29);
         }else if(kind==='flank')at(4.45,mounts.belt+.42,.44,0,mounts.belt-.2,0,25);
         else if(kind==='glass')at(3.4,Hh+.19,2.75,0,Hh*.74,0,27);
         else if(kind==='front34')at(4.3*k,1.55*k,5.0*k,0,Hh*.4,0);
