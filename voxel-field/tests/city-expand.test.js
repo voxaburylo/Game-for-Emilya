@@ -87,3 +87,18 @@ test('Указатели и площадка: стрелки ведут к ме�
     const yard=lots.yard,inside=layout.items.filter(o=>o.x!=null&&!['area','building'].includes(o.t)&&Math.abs(o.x-191)<1.2&&Math.abs(o.z-29.2)<2.2);
     assert.equal(inside.length,0);assert.ok(yard.open);
 });
+
+test('Недостроенные места не показываются: ни дорожек, ни указателей; потом добавляются сами',()=>{
+    const saved=JSON.parse(JSON.stringify(plan.layout)),old={...saved,east:0,items:saved.items.filter(o=>!/^(east-|apt-|culture)/.test(o.id))};
+    const opt=(...ready)=>({dims:plan.dims,smoothLine:plan.smoothLine,styles:{},has:id=>ready.includes(id)}),extend=read('extendCityEast'),show=read('cityWayPosts');
+    const first=extend(old,opt('fun')),ids=l=>new Set(l.items.map(o=>o.id));
+    assert.equal(first.east,1);assert.ok(ids(first).has('east-through')&&ids(first).has('apt-0'));
+    assert.ok(![...ids(first)].some(id=>/market|culture|^east-[mc]\d/.test(id)));
+    const arrows=l=>show(id=>l.includes(id),first).flatMap(p=>p[2]);
+    assert.ok(arrows(['fun']).includes('fun')&&!arrows(['fun']).some(id=>['season','biz','market','culture'].includes(id)));
+    assert.equal(extend(first,opt('fun')),first);
+    const later=extend(first,opt('fun','market','season'));
+    assert.equal(later.east,3);assert.ok(ids(later).has('east-market')&&!ids(later).has('east-through'));
+    assert.equal(ids(later).size,later.items.length);
+    assert.equal(extend(later,opt('fun','market','season')),later);
+});

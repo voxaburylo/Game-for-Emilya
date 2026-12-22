@@ -28,7 +28,7 @@ test('стрелки обновляются до прибытия, затем г
     let frames=0;
     const goalTrail={show(t){this.target=t;},update(){frames++;},hide(){this.target=null;}};
     const ctx={goalTrail,questTarget:{}};
-    vm.runInNewContext(block('walk','let guided=null;', '// Задание «Город»'),ctx);
+    vm.runInNewContext(block('walk','let guided=null;', '// Где выполняется шаг задания'),ctx);
     ctx.guide({x:10,z:0},'market',2);
     ctx.updateGuide({x:3,z:1});assert.equal(frames,1);
     ctx.updateGuide({x:9,z:1});assert.equal(goalTrail.target,null);

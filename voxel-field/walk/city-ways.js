@@ -14,12 +14,13 @@ const cityWays=Object.freeze({
         park:{x:159.8,z:62,name:'Парк'},
         square:{x:64,z:.6,name:'Площа'},
     },
-    // Где стоят столбы: место и список стрелок сверху вниз.
+    // Где стоят столбы: место и список стрелок сверху вниз. Стрелки к местам, которых ещё нет,
+    // не вешаем; если нет первого места в списке, столба тоже нет.
     posts:[
-        [99,2,['market','culture','square']],
-        [128.8,3.1,['culture','flats','park']],
-        [170.2,49,['season','fun','flats']],
-        [176.4,62,['season','biz','park']],
+        [99,2,['fun','market','culture','square']],
+        [128.8,3.1,['flats','culture','park']],
+        [170.2,49,['fun','season','flats']],
+        [176.4,62,['fun','season','biz','park']],
         [207.8,66.4,['fun','biz','season']],
         [236,66.6,['fun','biz']],
         [80.6,71.6,['market','square']],
@@ -68,8 +69,13 @@ const cityWayPictures={
         g.lineWidth=6;for(const s of [-1,1])for(const w of [18,36]){g.beginPath();g.moveTo(50,48);g.quadraticCurveTo(50+s*w*.6,-6+w*.4,50+s*w,56);g.stroke();}
     },
 };
-CityParts.add('ways',({THREE,root,ground,surface,mobile,guide})=>{
-    const {places,posts,garlands}=cityWays,ids=Object.keys(places),brown='#5b3a22',white='#fbf7ec';
+// Что уже построено: части города, а Дом культуры — здание в раскладке.
+const cityWayPosts=(has,layout)=>{
+    const open=id=>id==='culture'?layout.items.some(o=>o.id==='culture'):!['season','fun','biz','market'].includes(id)||has(id);
+    return cityWays.posts.filter(([,,to])=>open(to[0])).map(([x,z,to])=>[x,z,to.filter(open)]);
+};
+CityParts.add('ways',({THREE,root,ground,surface,mobile,guide,has,P})=>{
+    const {places,garlands}=cityWays,posts=cityWayPosts(has,P.layout),ids=Object.keys(places),brown='#5b3a22',white='#fbf7ec';
     // Один рисунок на все стрелки: строка — место; левая половина смотрит вправо, правая — влево.
     const W=512,H=112,canvas=document.createElement('canvas');canvas.width=W*2;canvas.height=H*ids.length;
     const g=canvas.getContext('2d');

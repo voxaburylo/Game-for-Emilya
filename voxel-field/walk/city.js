@@ -512,7 +512,7 @@ const cityPlan=(()=>{
         const plants=[];
         for(const p of Array.isArray(l?.plants)?l.plants.slice(0,40000):[])
             if(Array.isArray(p)&&plantKinds[p[0]])plants.push([p[0],Math.round(num(p[1])*10)/10,Math.round(num(p[2])*10)/10]);
-        const out={v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0,park:l?.park===1?1:0,streets:l?.streets===1?1:0,details:l?.details===1?1:0,real:l?.real===1?1:0,east:l?.east===1?1:0};
+        const out={v:1,items,plants,north:l?.north===1?1:0,south:l?.south===1?1:0,sin:l?.sin===1?1:0,park:l?.park===1?1:0,streets:l?.streets===1?1:0,details:l?.details===1?1:0,real:l?.real===1?1:0,east:l?.east>0?l.east&7:0};
         const relief=packRelief(unpackRelief(l?.relief));
         if(relief.length)out.relief=relief;
         return out;
@@ -908,7 +908,7 @@ const cityPlan=(()=>{
     }
     function setLayout(l){
         layout=realStreet(streetDetails(extendTown(sanitize(l))));
-        if(eastLots)layout=extendCityEast(layout,{models,dims,smoothLine,styles});
+        if(eastLots)layout=extendCityEast(layout,{dims,smoothLine,styles,has:id=>typeof CityParts==='undefined'||CityParts.makers.has(id)});
         revision++;
         useRelief(layout.relief);
         live.roads=[];live.areas=[];live.houses=[];buildings.length=0;
@@ -2717,7 +2717,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
             const depth=-((p.x-d.x)*d.ox+(p.z-d.z)*d.oz);
             fade.style.opacity=Math.max(0,Math.min(1,(depth+.6)/1.4));
             if(depth>.95||S.t>4){
-                fade.style.opacity=1;S.step='inside';S.t=0;goal=null;d.open=0;
+                fade.style.opacity=1;S.step='inside';S.t=0;goal=null;d.open=0;entered(d.b.s);
                 if(d.b.s==='school'&&school){school.enter(leave);return;}
                 const [e,text]=blurbs[d.b.s]||['🚪',''];
                 // City services (clinic.js, police.js, appliances.js…) can show their own room.
@@ -2745,7 +2745,9 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         }
     }
 
-    let time=0,showAll=false;
+    // Задания (quests.js) узнают, что житель вошёл в здание: в комнату ногами или в окно службы.
+    const entered=kind=>dispatchEvent(new CustomEvent('city-enter',{detail:{kind}}));
+    let time=0,showAll=false,lastRoom=null;
     function update(dt,p,body){
         homes.update(p,dt);
         parts?.update(dt,p);
@@ -2753,6 +2755,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         school?.update(dt,p);
         for(const d of doors)if(!d.room)d.hinge.rotation.y=d.open*1.65;
         venues.update(dt,p,showAll||!!visit);
+        if(venues.active!==lastRoom){lastRoom=venues.active;if(lastRoom)entered(lastRoom.item.s);}
         time+=dt;roadClock.value=time;followRuts();
         const far=!showAll&&Math.hypot(p.x-Math.max(40,Math.min(250,p.x)),p.z-8)>240;root.visible=!far;
         if(far||showAll){act.hidden=true;doorNear=null;if(far)return;}
@@ -2789,7 +2792,7 @@ ${jobs.map(([e,n,s],i)=>`<div class="cb-job" data-job="${['shop','parcel','cafe'
         }
         return null;
     }
-    return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},pickVenue:venues.pick,homes,parts,
+    return {updateView,setClinic:venues.setClinic,get room(){return venues.active;},get boards(){return boards;},pickVenue:venues.pick,homes,parts,
         floorAt:(x,z)=>homes.floorAt(x,z)??venues.floorAt(x,z),
         // Where the evening lamp of the building you are inside hangs (sky-light.js).
         get venueLight(){
