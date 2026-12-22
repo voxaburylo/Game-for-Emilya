@@ -102,7 +102,7 @@ for(const model of models)test(model+' mounts on body and hubs, follows suspensi
     for(const side of [-1,1])assert.ok(Math.abs(surface(side*x,-z)-y)<.025,'wing mount '+side);
     assert.ok(Math.abs(surface(0,u)-h)<.018,'hood');
     Object.assign(record,extra,{decal:1});
-    garage.dress(car);
+    garage.dress(car);await style.ready();
     assert.deepEqual(c.tuneOf(car),tune);
     assert.deepEqual(wheels.map(w=>w.radius),radii);
     assert.equal(car.look.headlight,0x55fdb3);
@@ -132,7 +132,7 @@ test('A remote driver can change or remove parts and disconnect without keeping 
     const packet=c.packNetCar({model:'suv',x:2,y:0,z:4,steer:.22,lights:true,v:2});
     const car=net.receive('friend',packet,{...extra,decal:1,own:['rack:1']});
     await new Promise(ok=>setImmediate(ok));
-    net.update(1/30);
+    net.update(1/30);await style.ready();
     assert.ok(car.look.styleCabin&&car.look.styleBody&&car.rig.wheels.every(w=>w.face));
     assert.equal(car.netTune.own,undefined);
     assert.equal(car.rig.beam.color.getHex(),0x55fdb3);

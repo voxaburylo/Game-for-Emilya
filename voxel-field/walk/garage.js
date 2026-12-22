@@ -211,7 +211,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
         for(const u of look.rim){u.on.value=r.rim!==undefined?1:0;if(r.rim!==undefined)u.color.value.setHex(r.rim);u.dirt.value=(1-r.hp/100)*.5;}
         if(r.low){r.lift=-1;delete r.low;}   // старое «ниже» (17.12) — теперь подвеска -1
         offroad(c,look,r);
-        wing(c,look,!!r.wing&&!r.airfoil,r.paint);
+        wing(c,look,!!r.wing&&!r.airfoil&&!globalThis.CarStyle?.fit[c.model],r.paint);   // у машин с замерами спойлер ставит car-style.js
         rearTrim(c,look,r);
         kit(c,look,r);
         neon(c,look,r.neon);
@@ -237,6 +237,7 @@ function createCarGarage(T,{scene,earth,furniture,collision,ground}){
             if(!c.driven)w.pivot.position.y=w.hub;
             lugs(w,tyre);
             racingWheel(w,race,rims.includes(r.rim)?r.rim:(race===2?0xba8839:0x949ba5));
+            if(w.brake?.userData.real&&!r.spoke){c.mesh.remove(w.brake);w.brake=null;}   // настоящий суппорт за сквозными спицами (car-style.js)
             caliper(c,w,brakes,!!race&&w.m.isMesh);
         }
         const rise=wheels[0].baseR*(k-1)+liftRise[lift];
@@ -1231,7 +1232,7 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
         if(k==='kit'){
             // Деталь ставится за монеты, снимается бесплатно.
             if(!r[v]&&!charge(b,prices[v]))return;
-            if(r[v])delete r[v];else r[v]=true;
+            if(r[v])delete r[v];else{r[v]=true;globalThis.CarStyle?.yield(r,v,c.model);}
             dress(c);save();render();return;
         }
         if(['tyre','brake','lift','drive'].includes(k)){
@@ -1249,7 +1250,7 @@ body.garage-open :is(#goals-toggle,#hero-toggle,#pad,#jump,#hint,#hud-activity){
         if(same&&!(k==='wing'&&r.airfoil))return;
         const price=same?0:val===undefined?0:k==='engine'?Math.max(0,prices.engine[val]-prices.engine[r.engine||0]):prices[k];
         if(!charge(b,price))return;
-        if(k==='wing')delete r.airfoil;
+        if(k==='wing'){delete r.airfoil;if(val)globalThis.CarStyle?.yield(r,'wing',c.model);}
         if(val===undefined)delete r[k];else r[k]=val;
         dress(c);save();render();
     }

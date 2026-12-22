@@ -73,9 +73,7 @@ function createNetCars(T,scene,{load,dress,ground,tyres,now=()=>Date.now()}={}){
         if(c.mesh)scene.remove(c.mesh);
         // Only these buffers are unique to the remote car. The city GLB,
         // sticker maps and workshop materials are shared by other cars.
-        c.look?.faceGeometry?.dispose();
-        c.look?.styleBody?.geometry.dispose();
-        c.look?.styleCabin?.geometry.dispose();
+        globalThis.CarStyle?.release(c.look);
         for(let i=0;i<(c.rig?.wheels?.length||0);i++)trail()?.lift(c.key+i);
         cars.delete(pid);
     }

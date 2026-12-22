@@ -14,6 +14,17 @@ const labels={
     finish:['Матова фарба','Перламутр'],second:['Білий верх','Графітовий верх','Медовий верх','Бірюзовий верх'],
     decal:['Смуги','Полум’я','Зірки','Квіти','Лапки']
 };
+// Parts that need the same place. A spoiler and a roof rack meet only where the spoiler stands on the roof.
+const replaces={nose:['bull','winch'],valance:['rear'],airfoil:['rack']};
+const onRoof=model=>{const s=fit[model];return !!s&&!s.bed&&s.deck[1]>s.belt+.3;};
+const clash=(k,kit,model)=>!!replaces[k]?.includes(kit)&&(kit!=='rack'||onRoof(model));
+// The other way round: a bull bar takes the place of a cosmetic bumper, which stays paid for.
+function giveWay(r,kit,model){
+    const off=(k,name)=>{r.own=[...new Set([...(r.own||[]),name])];delete r[k];};
+    for(const k of Object.keys(replaces))if(r[k]&&clash(k,kit,model))off(k,k+':'+r[k]);
+    if(r.wing&&clash('airfoil',kit,model))off('wing','wing:1');
+    if(kit==='wing'&&r.rack&&onRoof(model))off('rack','kit:rack');
+}
 const roofs=[0,0xfaf4e4,0x202731,0xf9af35,0x179b9a],lights=[0,0x39caff,0xffad23,0xbc7aff,0x55fdb3];
 const packs=[
     {paint:0xc0221d,rim:0x151515,spoke:2,airfoil:4,nose:2,pipes:2,second:2,decal:1,covers:2},
@@ -36,7 +47,7 @@ function surprise(random=Math.random){
 }
 // Calculate on a copy. Only individual parts go in the inventory, never the
 // dice button or a pack ID, so a shared component cannot be billed twice.
-function plan(r,values){
+function plan(r,values,model){
     const own=new Set(r.own||[]),patch={};
     let cost=0;
     for(const [key,value] of Object.entries(values)){
@@ -47,7 +58,11 @@ function plan(r,values){
         patch[key]=value;
     }
     return {cost,changed:!!Object.keys(patch).length,apply(out){
-        for(const [k,v] of Object.entries(patch))if(v)out[k]=v;else delete out[k];
+        for(const [k,v] of Object.entries(patch)){
+            if(v)out[k]=v;else delete out[k];
+            // One place, one part. What comes off stays in the inventory (race-garage.js remember).
+            if(v)for(const other of replaces[k]||[])if(out[other]&&clash(k,other,model)){own.add('kit:'+other);delete out[other];}
+        }
         if(own.size)out.own=[...own];
     }};
 }
@@ -64,7 +79,7 @@ function render(body,g){
     if(page===0){
         html+=tile(dice,false,0,'shuffle','Випадковий вигляд');
         packs.forEach((set,i)=>{
-            const p=plan(r,normalize(set));
+            const p=plan(r,normalize(set),g.car.model);
             html+=tile(photo('pack',i+1),!p.changed,p.cost,'pack:'+i,names[i]);
         });
     }else for(const k of sections[page]){
@@ -90,7 +105,7 @@ function pick(b,k,v,g){
         if(!Object.hasOwn(labels,v)||!labels[v][n-1])return;
         values={[v]:g.r[v]===n?0:n};
     }else return;
-    const p=plan(g.r,values);
+    const p=plan(g.r,values,g.car.model);
     if((p.changed||k==='shuffle')&&g.charge(b,p.cost)){p.apply(g.r);g.apply();}
 }
 if(typeof document!=='undefined'){
@@ -123,24 +138,87 @@ if(typeof document!=='undefined'){
     document.head.append(sheet);
 }
 
-// Coordinates are in metres, from measurements of city/cars/*.glb in rest
-// position. Forward is positive even for the reversed SUV. Mounts move with
-// the suspension, never with the spinning hub or the steering angle.
-// deck = distance behind origin / height of foot / half post separation.
-// fascia = height followed by five pairs of body depths at increasing widths.
+// Where the parts go on each car. Metres, rest position, forward is positive even for the reversed SUV.
+// The table is written by tools/car-fit.cjs from the GLB itself. To add a car:
+//   1. put city/cars/<model>.glb in place and add its row to carSpecs (car-physics.js);
+//   2. run   node voxel-field/tools/car-fit.cjs <model> --write
+//   3. look at the result and correct by hand, if needed, the fields a ray cannot judge — shell:1 (no floor and
+//      no seat rails in the model), belt (bottom of
+//      the side windows), lamp (headlight: x, y, half width, half
+//      height; its depth is measured), seat, stock (factory paint). The tool keeps them on the next run;
+//   4. run   node --test voxel-field/tests/car-parts.test.js   and shoot the tiles (tools/garage-thumbs.py).
+// deck   = distance behind the origin, height, half distance between the spoiler feet, slopes along and across,
+//          free panel ahead of it before the rear window
+// edge   = rear edge of the roof, boot lid or tailgate from the middle out: x, z, height there and 16 cm ahead
+// hood   = 5 x 4 heights under the scoop; bonnet = its middle: z, height, tilt, and its size (a short hood gets a smaller one)
+// front, back = lower edge of the bumper, lower edge of a number plate or lamps in it (if any) and four outlines of it (6 cm apart), from the middle to the wheel arch
 const fit={
-    hatchback:{deck:[1.265,1.443,.45],bonnet:[1.275,.985,.37],belt:.96,
-        front:[.36,1.909,1.883,1.846,1.797,1.695],back:[.36,1.867,1.848,1.832,1.78,1.688],lamp:[.68,.70,[1.748, 1.735, 1.722, 1.697, 1.645, 1.6, 1.564],[1.732, 1.719, 1.706, 1.68, 1.628, 1.576, 1.523],[1.714, 1.702, 1.689, 1.661, 1.608, 1.556, 1.503]],seat:[.38,.42,.07,.225]},
-    Hybrid:{deck:[2.03,1.15,.41],bonnet:[1.59,.914,.276],belt:.94,
-        front:[.38,2.23,2.2,2.096,2.015,1.89],back:[.38,2.184,2.184,2.184,2.17,2.127],lamp:[.68,.69,[2.08, 2.064, 2.043, 1.986, 1.929, 1.872, 1.815],[2.045, 2.029, 1.992, 1.94, 1.888, 1.836, 1.786],[2.005, 1.982, 1.931, 1.88, 1.83, 1.78, 1.695]],seat:[.38,.46,.24,.25]},
-    suv:{deck:[1.78,1.843,.51],bonnet:[1.52,1.30,.20],belt:1.33,
-        front:[.69,2.159,2.148,2.139,2.132,2.11],back:[.69,2.134,2.129,2.124,2.11,2.093],lamp:[.71,.93,[2.11, 2.109, 2.107, 2.104, 2.097, 2.089, 2.081],[2.095, 2.092, 2.088, 2.086, 2.086, 2.042, 2.034],[2.034, 2.03, 2.027, 2.023, 2.079, 2.035, 2.027]],seat:[.43,.79,.02,.496]},
-    niva:{deck:[1.27,1.505,.41],bonnet:[1.22,.969,.11],belt:.99,
-        front:[.485,1.712,1.711,1.672,1.652],back:[.485,1.882,1.882,1.853,1.837],lamp:[.6,.725,[1.619, 1.564, 1.576, 1.576, 1.567, 1.576, 1.571],[1.627, 1.581, 1.572, 1.571, 1.576, 1.606, 1.57],[1.608, 1.602, 1.595, 1.589, 1.582, 1.576, 1.565]],seat:[.37,.529,-.03,.344]},
-    canyon:{deck:[2.56,1.319,.84],bonnet:[2.08,1.305,.16],belt:1.23,
-        front:[.63,2.566,2.491,2.515,2.451,2.388],back:[.63,2.692,2.689,2.814,2.804,2.792],lamp:[.79,1.05,[2.424, 2.41, 2.392, 2.37, 2.34, 2.309, 2.277],[2.388, 2.365, 2.343, 2.314, 2.299, 2.285, 2.248],[2.378, 2.357, 2.336, 2.312, 2.284, 2.242, 2.176]],seat:[.43,.84,.31,.59]},
-    raptor:{deck:[2.78,1.465,.90],bonnet:[2.34,1.427,.19],belt:1.4,
-        front:[.72,2.797,2.801,2.746,2.663],back:[.72,2.952,3.077,3.077,3.067,3.061],lamp:[.855,1.13,[2.535, 2.512, 2.464, 2.438, 2.407, 2.364, 2.347],[2.514, 2.464, 2.464, 2.434, 2.404, 2.355, 2.312],[2.512, 2.485, 2.458, 2.429, 2.397, 2.344, 2.263]],seat:[.5,1.012,.28,.693]}
+/* car-fit:start */
+    hatchback:{deck:[1.215,1.446,.48,.072,-.114,.3],
+        edge:[[0,1.33,1.467,1.477],[.074,1.33,1.463,1.473],[.148,1.325,1.459,1.47],[.222,1.325,1.454,1.466],[.296,1.325,1.45,1.461],[.369,1.325,1.445,1.456],[.443,1.32,1.441,1.452],[.517,1.268,1.408,1.422],[.591,1.215,1.375,1.391]],
+        bonnet:[1.473,.925,.392,.833],
+        hood:[1.006,1.002,.997,.991,.966,.963,.958,.952,.925,.923,.92,.917,.868,.866,.863,.86,.811,.81,.808,.805],
+        belt:0.96,
+        front:{y:.2,rows:[[0,1.893,.084,1.885,.168,1.878,.251,1.87,.335,1.863,.418,1.852,.501,1.839,.585,1.826,.662,1.801,.721,1.741,.779,1.68,.812,1.603,.835,1.523],[0,1.9,.085,1.892,.171,1.885,.256,1.877,.341,1.87,.426,1.859,.51,1.844,.595,1.829,.674,1.804,.734,1.743,.792,1.681,.828,1.604,.855,1.523],[0,1.907,.087,1.9,.174,1.892,.261,1.885,.347,1.877,.434,1.866,.52,1.85,.605,1.834,.685,1.808,.747,1.745,.806,1.682,.845,1.605,.874,1.523],[0,1.912,.088,1.905,.176,1.897,.264,1.89,.351,1.882,.439,1.871,.525,1.854,.612,1.838,.693,1.809,.755,1.746,.816,1.683,.856,1.606,.887,1.523]]},
+        back:{y:.31,rows:[[0,1.842,.075,1.842,.15,1.842,.226,1.842,.301,1.841,.376,1.837,.451,1.832,.526,1.827,.6,1.817,.67,1.79,.736,1.754,.789,1.702,.831,1.639],[0,1.863,.077,1.863,.153,1.863,.23,1.861,.306,1.857,.383,1.852,.459,1.847,.536,1.842,.612,1.836,.68,1.8,.745,1.761,.797,1.705,.836,1.639],[0,1.88,.078,1.88,.156,1.88,.234,1.877,.312,1.872,.389,1.867,.467,1.862,.545,1.857,.622,1.845,.69,1.808,.755,1.765,.806,1.707,.845,1.639],[0,1.897,.079,1.897,.159,1.897,.238,1.893,.317,1.887,.396,1.882,.475,1.877,.554,1.871,.631,1.855,.698,1.814,.764,1.77,.815,1.71,.851,1.639]]},
+        lamp:[.69,.705,.055,.045,1.67,-1.075,-.42],
+        seat:[.38,.42,.07,.225],
+        stock:0x8e1512,
+        shell:1},
+    Hybrid:{deck:[1.99,1.154,.5,.192,-.037,.11],
+        edge:[[0,2.09,1.154,1.186],[.101,2.09,1.15,1.182],[.202,2.09,1.146,1.177],[.303,2.09,1.143,1.173],[.404,2.09,1.139,1.169],[.505,2.09,1.135,1.165],[.606,2.09,1.13,1.145],[.707,2.04,1.116,1.124],[.808,1.99,1.093,1.074]],
+        bonnet:[1.677,.895,.293,.983],
+        hood:[.975,.973,.969,.965,.935,.933,.93,.927,.895,.893,.89,.887,.849,.846,.843,.84,.785,.783,.78,.776],
+        belt:0.94,
+        front:{y:.19,rows:[[0,2.202,.086,2.194,.171,2.186,.257,2.177,.342,2.162,.423,2.134,.504,2.105,.585,2.076,.666,2.048,.736,2,.788,1.932,.836,1.861,.878,1.785],[0,2.212,.086,2.204,.171,2.195,.257,2.187,.341,2.173,.422,2.142,.502,2.111,.582,2.08,.662,2.049,.732,2,.784,1.932,.832,1.861,.874,1.785],[0,2.221,.086,2.213,.171,2.205,.257,2.197,.341,2.183,.42,2.149,.499,2.116,.578,2.083,.658,2.049,.725,1.998,.778,1.931,.828,1.861,.869,1.785],[0,2.23,.085,2.222,.171,2.214,.256,2.205,.34,2.191,.418,2.156,.497,2.12,.575,2.085,.653,2.05,.718,1.996,.772,1.929,.823,1.86,.865,1.785]]},
+        back:{y:.28,rows:[[0,2.161,.097,2.161,.194,2.161,.291,2.161,.388,2.161,.485,2.161,.582,2.161,.674,2.141,.743,2.074,.813,2.007,.843,1.918,.849,1.821,.854,1.724],[0,2.179,.103,2.179,.205,2.179,.308,2.179,.411,2.179,.513,2.179,.616,2.179,.715,2.157,.809,2.114,.851,2.032,.857,1.929,.863,1.827,.868,1.724],[0,2.198,.105,2.198,.21,2.198,.314,2.198,.419,2.198,.524,2.198,.629,2.198,.73,2.175,.824,2.13,.865,2.038,.871,1.933,.877,1.829,.881,1.724],[0,2.217,.107,2.217,.214,2.217,.321,2.217,.428,2.217,.535,2.217,.642,2.216,.745,2.192,.838,2.142,.879,2.045,.881,1.938,.881,1.831,.882,1.724]]},
+        lamp:[.57,.715,.05,.043,2.024,-.52,-.98],
+        seat:[.38,.46,.24,.25],
+        stock:0xc9cacc},
+    suv:{deck:[1.79,1.846,.5,0,-.02,.3],
+        edge:[[0,1.925,1.856,1.856],[.108,1.915,1.854,1.854],[.217,1.91,1.851,1.851],[.325,1.905,1.849,1.849],[.433,1.895,1.847,1.847],[.542,1.89,1.845,1.845],[.65,1.885,1.843,1.843],[.758,1.875,1.841,1.841],[.867,1.835,1.838,1.838]],
+        bonnet:[1.472,1.309,.187,1],
+        hood:[1.353,1.353,1.353,1.353,1.334,1.334,1.334,1.334,1.309,1.31,1.31,1.31,1.278,1.279,1.279,1.279,1.237,1.238,1.238,1.238],
+        belt:1.33,
+        front:{y:.49,rows:[[0,2.102,.059,2.102,.119,2.102,.178,2.102,.238,2.102,.297,2.101,.357,2.099,.416,2.097,.476,2.095,.535,2.092,.594,2.09,.634,2.051,.644,1.994],[0,2.102,.059,2.102,.119,2.102,.178,2.102,.238,2.102,.297,2.101,.357,2.099,.416,2.097,.476,2.095,.535,2.092,.594,2.09,.634,2.051,.644,1.994],[0,2.138,.065,2.138,.129,2.138,.194,2.138,.259,2.138,.323,2.137,.388,2.134,.453,2.132,.517,2.129,.582,2.127,.642,2.112,.664,2.058,.666,1.994],[0,2.15,.067,2.15,.135,2.15,.202,2.15,.269,2.15,.337,2.147,.404,2.145,.471,2.143,.539,2.14,.606,2.137,.668,2.123,.685,2.061,.686,1.994]]},
+        back:{y:.6,plate:.71,rows:[[0,2.039,.085,2.039,.169,2.039,.254,2.039,.338,2.039,.423,2.037,.507,2.035,.592,2.033,.674,2.015,.755,1.991,.835,1.963,.912,1.93,.963,1.869],[0,2.125,.095,2.125,.19,2.125,.284,2.123,.379,2.121,.474,2.119,.569,2.117,.663,2.111,.756,2.094,.85,2.077,.936,2.047,.963,1.963,.964,1.869],[0,2.158,.098,2.158,.196,2.156,.295,2.154,.393,2.151,.491,2.149,.589,2.147,.687,2.14,.784,2.125,.881,2.109,.963,2.065,.963,1.967,.964,1.869],[0,2.158,.098,2.158,.196,2.156,.295,2.154,.393,2.151,.491,2.149,.589,2.147,.687,2.14,.784,2.125,.881,2.109,.963,2.065,.963,1.967,.964,1.869]]},
+        lamp:[.605,1.025,.072,.072,2.032,-.088,-.011],
+        seat:[.43,.79,.02,.496],
+        stock:0xb9bab9,
+        shell:1},
+    niva:{stock:0x99a286,
+        deck:[1.215,1.503,.5,.099,-.131,.3],
+        edge:[[0,1.415,1.484,1.517],[.079,1.415,1.483,1.517],[.158,1.415,1.482,1.516],[.236,1.415,1.481,1.514],[.315,1.415,1.478,1.512],[.394,1.4,1.479,1.51],[.473,1.378,1.472,1.503],[.552,1.355,1.473,1.497],[.63,1.355,1.441,1.475]],
+        bonnet:[1.105,.982,.097,1],
+        hood:[1.01,1.01,1.011,1.007,.996,.996,.995,.994,.982,.981,.981,.98,.967,.966,.966,.965,.948,.948,.947,.946],
+        belt:0.99,
+        front:{y:.26,rows:[[0,1.665,.069,1.665,.137,1.665,.206,1.665,.274,1.665,.343,1.665,.411,1.663,.479,1.658,.547,1.648,.615,1.636,.679,1.615,.725,1.567,.745,1.501],[0,1.699,.073,1.699,.145,1.699,.218,1.699,.291,1.699,.364,1.698,.436,1.694,.508,1.683,.58,1.673,.652,1.66,.717,1.633,.754,1.572,.77,1.501],[0,1.71,.073,1.71,.147,1.71,.22,1.71,.293,1.71,.367,1.708,.439,1.699,.512,1.686,.584,1.672,.656,1.659,.722,1.633,.761,1.573,.778,1.501],[0,1.714,.074,1.714,.148,1.714,.222,1.714,.296,1.712,.37,1.71,.443,1.701,.516,1.687,.588,1.674,.661,1.66,.728,1.634,.767,1.573,.786,1.501]]},
+        back:{y:.29,rows:[[0,1.818,.082,1.819,.163,1.821,.245,1.822,.327,1.823,.408,1.825,.49,1.826,.571,1.814,.65,1.793,.709,1.744,.721,1.664,.729,1.583,.736,1.501],[0,1.874,.088,1.874,.176,1.874,.264,1.874,.352,1.874,.44,1.87,.528,1.858,.615,1.845,.701,1.827,.754,1.764,.765,1.677,.773,1.589,.781,1.501],[0,1.883,.089,1.883,.178,1.883,.267,1.883,.357,1.883,.445,1.876,.534,1.864,.622,1.851,.708,1.831,.763,1.767,.776,1.679,.784,1.59,.792,1.501],[0,1.885,.089,1.885,.179,1.885,.268,1.885,.358,1.884,.447,1.875,.535,1.863,.624,1.851,.711,1.832,.766,1.767,.78,1.679,.79,1.59,.801,1.501]]},
+        lamp:[.588,.635,.083,.085,1.58,-.014,.018],
+        seat:[.37,.529,-.03,.344]},
+    canyon:{bed:1,
+        stock:0xadaa9e,
+        deck:[2.556,1.327,.83,.05,.044,.3],
+        edge:[[0,2.769,1.349,1.349],[.091,2.769,1.348,1.348],[.182,2.767,1.347,1.347],[.273,2.764,1.345,1.345],[.364,2.761,1.342,1.342],[.456,2.756,1.338,1.338],[.547,2.75,1.333,1.333],[.638,2.743,1.327,1.327],[.729,2.735,1.321,1.321]],
+        bonnet:[1.757,1.329,.087,1],
+        hood:[1.355,1.37,1.368,1.366,1.342,1.358,1.357,1.355,1.329,1.347,1.346,1.343,1.316,1.337,1.334,1.33,1.303,1.318,1.318,1.317],
+        belt:1.23,
+        front:{y:.41,plate:.46,rows:[[0,2.567,.093,2.567,.186,2.562,.278,2.549,.371,2.536,.463,2.522,.555,2.509,.64,2.477,.718,2.425,.795,2.373,.87,2.318,.922,2.243,.947,2.154],[0,2.567,.093,2.567,.186,2.562,.278,2.549,.371,2.536,.463,2.522,.555,2.509,.64,2.477,.718,2.425,.795,2.373,.87,2.318,.922,2.243,.947,2.154],[0,2.567,.093,2.567,.186,2.562,.278,2.549,.371,2.536,.463,2.522,.555,2.509,.64,2.477,.718,2.425,.795,2.373,.87,2.318,.922,2.243,.947,2.154],[0,2.566,.096,2.566,.191,2.563,.286,2.552,.381,2.542,.476,2.531,.571,2.521,.659,2.492,.736,2.435,.814,2.379,.887,2.318,.943,2.242,.979,2.154]]},
+        back:{y:.45,plate:.585,rows:[[0,2.83,.121,2.83,.242,2.83,.363,2.828,.483,2.814,.603,2.8,.723,2.784,.833,2.744,.882,2.634,.908,2.516,.92,2.396,.93,2.275,.941,2.155],[0,2.83,.121,2.83,.242,2.83,.363,2.828,.483,2.814,.603,2.8,.723,2.784,.833,2.744,.882,2.634,.908,2.516,.92,2.396,.93,2.275,.941,2.155],[0,2.83,.123,2.83,.246,2.83,.37,2.83,.493,2.821,.615,2.81,.738,2.797,.849,2.754,.897,2.641,.929,2.522,.943,2.4,.956,2.277,.969,2.155],[0,2.812,.125,2.816,.25,2.821,.375,2.825,.499,2.824,.624,2.817,.749,2.807,.861,2.763,.907,2.647,.939,2.527,.955,2.403,.97,2.279,.984,2.155]]},
+        lamp:[.805,.935,.045,.036,2.362,-.64,.019],
+        seat:[.43,.84,.31,.59]},
+    raptor:{bed:1,
+        stock:0x2761a2,
+        deck:[2.83,1.467,.87,.007,.023,.3],
+        edge:[[0,3.037,1.475,1.475],[.081,3.036,1.475,1.475],[.163,3.034,1.475,1.475],[.244,3.031,1.475,1.475],[.325,3.026,1.475,1.475],[.406,3.02,1.475,1.475],[.488,3.012,1.475,1.475],[.569,3.003,1.474,1.474],[.65,2.993,1.474,1.474]],
+        bonnet:[1.917,1.503,.135,1],
+        hood:[1.532,1.532,1.532,1.529,1.515,1.514,1.513,1.524,1.503,1.501,1.499,1.497,1.475,1.474,1.473,1.475,1.447,1.448,1.447,1.445],
+        belt:1.4,
+        front:{y:.54,rows:[[0,2.807,.095,2.804,.189,2.8,.284,2.796,.377,2.785,.471,2.769,.562,2.745,.648,2.706,.724,2.65,.798,2.591,.862,2.522,.923,2.449,.984,2.377],[0,2.807,.095,2.804,.189,2.8,.284,2.796,.377,2.785,.471,2.769,.562,2.745,.648,2.706,.724,2.65,.798,2.591,.862,2.522,.923,2.449,.984,2.377],[0,2.798,.098,2.798,.197,2.798,.295,2.798,.393,2.786,.49,2.771,.583,2.741,.667,2.691,.747,2.633,.824,2.572,.899,2.509,.973,2.444,1.045,2.377],[0,2.8,.098,2.8,.197,2.8,.295,2.8,.392,2.788,.49,2.773,.582,2.74,.665,2.688,.741,2.627,.817,2.564,.893,2.502,.969,2.44,1.045,2.377]]},
+        back:{y:.6,plate:.61,rows:[[0,3.078,.134,3.078,.267,3.077,.401,3.073,.533,3.055,.665,3.033,.796,3.012,.922,2.976,.979,2.86,1.011,2.731,1.044,2.601,1.076,2.471,1.108,2.342],[0,3.083,.139,3.083,.277,3.083,.416,3.081,.555,3.073,.693,3.066,.832,3.059,.957,3.013,1.002,2.885,1.031,2.749,1.059,2.613,1.088,2.478,1.116,2.342],[0,3.087,.139,3.087,.279,3.087,.418,3.085,.557,3.076,.696,3.068,.835,3.06,.962,3.016,1.008,2.887,1.036,2.751,1.065,2.615,1.094,2.478,1.122,2.342],[0,2.995,.139,3.001,.277,3.007,.416,3.014,.554,3.02,.693,3.024,.831,3.028,.961,3.013,1.006,2.884,1.035,2.748,1.065,2.613,1.094,2.477,1.124,2.342]]},
+        lamp:[.828,1.19,.058,.032,2.447,-.723,-.161],
+        seat:[.5,1.012,.28,.693]}
+/* car-fit:end */
 };
 const stickers=new Map();
 function sticker(T,id){
@@ -285,139 +363,272 @@ function batch(T,metal=true){
     }
     return {add,box,bar,mesh};
 }
-const carbon=0x222832,alloy=0xced2d6,black=0x101319;
-function wheelFace(T,id,paint){
-    const b=batch(T);
-    const disc=(r,d,x,c,segments=36)=>b.add(new T.CylinderGeometry(r,r,d,segments),c,x,0,0,0,0,Math.PI/2);
-    const ring=(r,t,x,c)=>b.add(new T.TorusGeometry(r,t,6,40),c,x,0,0,0,Math.PI/2);
-    disc(.697,.119,-.06,black);disc(.507,.012,.008,0x60656c);
-    ring(.657,.039,.014,alloy);ring(.608,.021,.018,paint);
-    const polar=(r,a,x=.056)=>[x,r*Math.cos(a),r*Math.sin(a)];
-    const count=[0,10,5,8,12,5,18][id];
-    for(let i=0;i<count;i++){
-        const a=i*2*Math.PI/count;
-        const line=(r,t,u,v,width)=>b.bar(polar(r,t),polar(u,v),width,width,paint);
-        if(id===1)line(.12,a,.625,a+.39,.103);
-        if(id===2){
-            line(.11,a,.335,a,.112);
-            for(const s of [-1,1])line(.32,a,.615,a+s*.25,.072);
+const carbon=0x222832,black=0x101319;
+// ---------- ready parts: city/tuning/parts.glb (tools/tuning-parts.py, authors in CREDITS.txt) ----------
+// Loaded once, the first time a car wears or tries on such a part. Until then the car keeps what it has.
+const partsUrl='city/tuning/parts.glb?v=1';
+const solid=['spoke','airfoil','nose','valance','hood','pipes','wing'];
+let parts=null,loading=null;
+const waiting=new Map();
+function load(T){
+    if(parts||loading)return loading;
+    if(!T.GLTFLoader)return null;
+    return loading=new T.GLTFLoader().loadAsync(partsUrl).then(({scene})=>{
+        parts=new Map();
+        for(const node of [...scene.children]){
+            const list=[];node.updateMatrixWorld(true);
+            node.traverse(o=>{if(o.isMesh)list.push({name:o.material.name,geo:o.geometry.applyMatrix4(o.matrixWorld)});});
+            parts.set(node.name,{list,foot:node.userData.foot});
         }
-        if(id===3)for(const s of [-1,1])line(.14,a,.635,a+s*.59,.044);
-        if(id===4){
-            line(.13,a,.606,a,.115);
-            const [,y,z]=polar(.545,a);
-            b.add(new T.CylinderGeometry(.023,.023,.026,6),alloy,.108,y,z,0,0,Math.PI/2);
-        }
-        if(id===5)for(const s of [-1,1]){
-            line(.12,a,.42,a+s*.32,.083);line(.42,a+s*.32,.62,a,.076);
-        }
-        if(id===6)line(.14,a,.613,a,.039);
-    }
-    disc(.202,.1,.065,paint);disc(.106,.024,.127,carbon);ring(.089,.014,.137,alloy);
-    for(let i=0;i<5;i++){
-        const [,y,z]=polar(.152,i*2*Math.PI/5);
-        b.add(new T.CylinderGeometry(.026,.026,.024,6),alloy,.127,y,z,0,0,Math.PI/2);
-    }
-    return b.mesh('style-wheel');
+        const cars=[...waiting.values()];waiting.clear();
+        for(const [c,look,r] of cars)if(!look.gone)dress(c,look,r,T);
+    }).catch(e=>{loading=null;waiting.clear();console.warn('тюнинг: деталі не завантажились',e);});
 }
+// Finishes of the parts by material name in the GLB: colour (or whose paint it takes), metalness, roughness, carbon weave.
+const finish={
+    body:['paint',.10,.36],rim:['rim',.72,.27],wall:['rim',.72,.42,0,.5],cap:['rim',.5,.4,0,.32],
+    disc:[0x9b9fa3,.8,.36],nut:[0xc4c8cc,.85,.24],chrome:[0xdfe2e5,.92,.13],caliper:[0xc4202a,.2,.42],
+    carbon:[0x1d2024,.05,.33,1],black:[0x15171a,.12,.55],dark:[0x07080a,0,.9],soot:[0x1d1a18,.1,.85],rubber:[0x0e0f10,0,.95],
+    tyre:[0x18191a,0,.93],red:[0xb3151a,.1,.2]
+};
+// One material for every part of every car. Metalness, roughness and weave are vertex data, so a car needs a single
+// draw call for its body kit. Metal mirrors the sky panorama that the car paint already uses, no extra texture.
+let metal=null;
+function kitMaterial(T){
+    if(metal)return metal;
+    const m=metal=new T.MeshStandardMaterial({vertexColors:true,metalness:1,roughness:1,side:T.DoubleSide});
+    const u=m.userData.sky={partSky:{value:null},partHasSky:{value:0},partDay:{value:1}};
+    m.onBeforeCompile=sh=>{
+        Object.assign(sh.uniforms,u);
+        sh.vertexShader='attribute vec3 fx;varying vec3 vFx,vAt;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvFx=fx;vAt=position;');
+        sh.fragmentShader='varying vec3 vFx,vAt;uniform samplerCube partSky;uniform float partHasSky,partDay;\n'+sh.fragmentShader
+            .replace('#include <color_fragment>',`#include <color_fragment>
+                if(vFx.z>.5){
+                    // 2x2 twill, 9 mm strands; fades out before it could shimmer
+                    vec2 q=vec2(vAt.x+vAt.z*.35,vAt.y+vAt.z)*110.;
+                    float wide=max(fwidth(q.x),fwidth(q.y));
+                    float twill=step(.5,fract((floor(q.x)+floor(q.y))*.25));
+                    vec2 e=abs(fract(q)-.5);
+                    float strand=(twill>.5?1.-e.x*1.1:1.-e.y*1.1)*mix(.62,1.32,twill);
+                    diffuseColor.rgb*=mix(strand,1.,smoothstep(.25,.8,wide));
+                }`)
+            .replace('#include <metalnessmap_fragment>','float metalnessFactor=vFx.x;')
+            .replace('#include <roughnessmap_fragment>','float roughnessFactor=vFx.y;')
+            .replace('#include <opaque_fragment>',`
+                vec3 eyeDir=normalize(vViewPosition);
+                vec3 ray=inverseTransformDirection(reflect(-eyeDir,normal),viewMatrix);
+                vec3 dome=mix(vec3(.19,.18,.17),mix(vec3(.80,.84,.88),vec3(.44,.55,.68),smoothstep(.1,.9,ray.y)),smoothstep(-.18,.12,ray.y))*partDay;
+                if(partHasSky>.5)dome=mix(dome,textureCube(partSky,vec3(-ray.x,ray.yz)).rgb*partDay,smoothstep(-.12,.2,ray.y)*(1.-.6*vFx.y));
+                float shine=1.-vFx.y,graze=pow(1.-clamp(dot(eyeDir,normal),0.,1.),4.);
+                vec3 tone=mix(vec3(.04+.26*graze)*shine,diffuseColor.rgb*(1.-.35*vFx.y),vFx.x);
+                outgoingLight+=dome*tone*mix(shine,1.,vFx.x*.45);
+                if(vFx.z<-.5)outgoingLight=mix(outgoingLight,diffuseColor.rgb*1.25,.55);
+                #include <opaque_fragment>`);
+    };
+    m.customProgramCacheKey=()=>'car-parts';
+    return m;
+}
+function skyFor(_,scene){
+    const u=metal.userData.sky,sky=scene.background;
+    u.partHasSky.value=sky?.isCubeTexture?1:0;u.partSky.value=sky?.isCubeTexture?sky:null;
+    u.partDay.value=globalThis.WorldWeather?.uniforms?.wxDay?.value??1;
+}
+// Collects parts into one geometry. `bend` maps a point of the part to the car; normals follow it exactly.
+function assembly(T,colors){
+    const p=[],n=[],rgb=[],fx=[],ix=[],tint=new T.Color();
+    function paint(name,fallback){
+        const [c,m,r,weave=0,dim=1]=finish[name]||[fallback??0x888888,.2,.5];
+        tint.setHex(typeof c==='number'?c:colors[c]);
+        const flat=name==='body'&&colors.matte;
+        return [tint.r*dim,tint.g*dim,tint.b*dim,flat?.05:m,flat?.94:r,weave];
+    }
+    function add(id,bend){
+        const e=1e-3;
+        for(const {name,geo} of parts.get(id).list){
+            const pos=geo.attributes.position,nor=geo.attributes.normal,base=p.length/3,q=paint(name);
+            let turned=0;
+            for(let i=0;i<pos.count;i++){
+                const x=pos.getX(i),y=pos.getY(i),z=pos.getZ(i),a=bend(x,y,z);
+                const [ux,uy,uz]=bend(x+e,y,z),[vx,vy,vz]=bend(x,y+e,z),[wx,wy,wz]=bend(x,y,z+e);
+                const A=[ux-a[0],uy-a[1],uz-a[2]],B=[vx-a[0],vy-a[1],vz-a[2]],C=[wx-a[0],wy-a[1],wz-a[2]];
+                const bc=cross(B,C),ca=cross(C,A),ab=cross(A,B),det=A[0]*bc[0]+A[1]*bc[1]+A[2]*bc[2],s=det<0?-1:1;turned+=s;
+                const N=[0,1,2].map(k=>(nor.getX(i)*bc[k]+nor.getY(i)*ca[k]+nor.getZ(i)*ab[k])*s),l=Math.hypot(...N)||1;
+                p.push(...a);n.push(N[0]/l,N[1]/l,N[2]/l);rgb.push(q[0],q[1],q[2]);fx.push(q[3],q[4],q[5]);
+            }
+            const list=geo.index,count=list?list.count:pos.count,at=i=>base+(list?list.getX(i):i);
+            for(let i=0;i<count;i+=3)turned<0?ix.push(at(i),at(i+2),at(i+1)):ix.push(at(i),at(i+1),at(i+2));
+        }
+    }
+    // A plain surface given as a grid of points (the headlight film).
+    function sheet(rows,color,glow){
+        const base=p.length/3,w=rows[0].length;tint.setHex(color);
+        rows.forEach((row,j)=>row.forEach((a,i)=>{
+            const u=row[Math.min(i+1,w-1)],v=row[Math.max(i-1,0)],s=rows[Math.min(j+1,rows.length-1)][i],t=rows[Math.max(j-1,0)][i];
+            const N=cross([0,1,2].map(k=>u[k]-v[k]),[0,1,2].map(k=>s[k]-t[k])),l=(Math.hypot(...N)||1)*(N[2]<0?-1:1);
+            p.push(...a);n.push(N[0]/l,N[1]/l,N[2]/l);rgb.push(tint.r,tint.g,tint.b);fx.push(.05,.12,glow?-1:0);
+        }));
+        for(let j=0;j<rows.length-1;j++)for(let i=0;i<w-1;i++){const o=base+j*w+i;ix.push(o,o+1,o+w,o+1,o+w+1,o+w);}
+    }
+    function geometry(){
+        if(!ix.length)return null;
+        const g=new T.BufferGeometry();
+        for(const [key,array] of [['position',p],['normal',n],['color',rgb],['fx',fx]])g.setAttribute(key,new T.Float32BufferAttribute(array,3));
+        g.setIndex(ix);return g;
+    }
+    function mesh(name){
+        const g=geometry();if(!g)return;
+        const o=new T.Mesh(g,kitMaterial(T));o.name=name;o.userData.kit=name;o.onBeforeRender=skyFor;
+        o.castShadow=o.receiveShadow=true;return o;
+    }
+    return {add,sheet,mesh};
+}
+const cross=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]];
+const mix=(a,b,t)=>a+(b-a)*t,clamp01=v=>Math.min(1,Math.max(0,v));
+
+// ---------- rims ----------
+// The tyre of a detailed model stays; a wheel that is one painted drum (or whose tyre has no hole) is hidden and gets
+// a modelled tyre. bore = inner radius of the tyre, face = where the outer face of the rim sits.
+function socket(T,w){
+    if(w.socket)return w.socket;
+    const R=w.baseR,side=Math.sign(w.pivot.position.x)||1,box=partBox(T,w.m),half=(box.max.x-box.min.x)/2;
+    const v=new T.Vector3(),keep=[];let bore=.68,face=half*.95;
+    if(!w.m.isMesh)for(const o of w.m.children){
+        if(!o.isMesh)continue;
+        const a=o.geometry.attributes.position;let lo=9,hi=0,out=0;
+        o.updateMatrix();
+        for(let i=0;i<a.count;i++){
+            v.fromBufferAttribute(a,i).applyMatrix4(o.matrix).add(w.m.position);
+            const r=Math.hypot(v.y,v.z)/R;hi=Math.max(hi,r);
+            if(v.x*side>0){lo=Math.min(lo,r);if(r<.66)out=Math.max(out,v.x*side);}
+        }
+        if(hi>.93&&lo>.4&&lo<.8){keep.push(o);bore=lo;face=out||face;}
+    }
+    return w.socket={R,half,side,keep,bore,face};
+}
+const rimDepth=k=>Math.min(k.bore*1.03*k.R,(k.half*2-.02)/1.12);   // the barrel ends inside the tyre
 function wheels(T,c,look,r){
-    const code=[r.spoke,r.rim,!!r.race].join('/');
-    if(look.wheelStyle===code)return;
-    look.wheelStyle=code;
-    look.faceGeometry?.dispose();look.faceGeometry=null;
-    const face=r.spoke&&wheelFace(T,r.spoke,r.rim??0xbec4cb);
-    if(face)look.faceGeometry=face.geometry;
-    for(const w of c.rig.wheels){
+    const at=c.rig.wheels,ready=r.spoke&&parts;
+    const kind=r.race?'slick':r.tyre===2||at[0].baseR>.36?'mud':'road';
+    const code=ready?[r.spoke,r.rim,kind].join('/'):'';
+    const fresh=look.wheelStyle!==code;
+    if(fresh){
+        look.wheelStyle=code;
+        for(const g of look.faces||[])g.dispose();look.faces=[];
+    }
+    const made=new Map();
+    for(const w of at){
+        const k=socket(T,w);
+        // garage.js shows the factory wheel or its racing wheel on every dress; ours replaces both.
+        if(ready){
+            if(!k.keep.length)w.m.visible=false;else for(const o of w.m.children)if(o.isMesh)o.visible=k.keep.includes(o);
+            if(w.sport)w.sport.visible=false;
+        }else if(w.face){
+            if(!w.m.isMesh){w.m.visible=true;for(const o of w.m.children)o.visible=true;}
+            else w.m.visible=!r.race;
+        }
+        const lugs=w.pivot.getObjectByName('lugs');if(lugs)lugs.visible=!(ready&&!k.keep.length&&kind==='mud');
+        if(!fresh)continue;
         w.face?.removeFromParent();w.face=null;
-        if(!face)continue;
-        const s=Math.sign(w.pivot.position.x);
-        const box=partBox(T,w.m);
-        const half=w.sport?.visible?w.baseR*.431:(box.max.x-box.min.x)*.5;
-        const o=w.face=face.clone();
-        o.scale.setScalar(w.baseR);
-        o.position.x=s*(half+.003);
-        if(s<0)o.rotation.y=Math.PI;
+        if(!ready)continue;
+        const size=[k.R,k.half,k.bore,k.face,k.keep.length].map(v=>v.toFixed(3)).join();
+        if(!made.has(size)){
+            const a=assembly(T,{rim:r.rim??0xbec4cb,paint:0}),q=k.bore*1.03*k.R,deep=rimDepth(k);
+            a.add('rim-'+r.spoke,(x,y,z)=>[x*deep,y*q,z*q]);
+            if(!k.keep.length)a.add('tyre-'+kind,(x,y,z)=>[x*k.half-k.face,y*k.R,z*k.R]);
+            made.set(size,a.mesh('style-wheel'));look.faces.push(made.get(size).geometry);
+        }
+        const o=w.face=made.get(size).clone();o.onBeforeRender=skyFor;
+        o.position.x=k.side*k.face;if(k.side<0)o.rotation.y=Math.PI;
         w.pivot.add(o);
     }
+    if(ready)for(const w of at)caliper(T,w,r);
 }
-function exterior(T,s,r){
-    const b=batch(T),paint=r.paint??0x414854,trim=r.rim??alloy;
-    const [z,y,x]=s.deck;
-    if(r.airfoil){
-        const id=r.airfoil,h=[0,.147,.238,.204,.285][id],span=Math.max(x+.115,id===4?.855:.74);
-        const blade=(height,bow,depth,c)=>{
-            let last;
-            for(let i=-6;i<=6;i++){
-                const t=i/6,pt=[span*t,y+height+bow*(t*t-(x/span)**2),-z-.048*t*t];
-                if(last)b.bar(last,pt,depth,.045,c);
-                last=pt;
-            }
-        };
-        for(const side of [-1,1]){
-            b.box(.104,.035,.15,carbon,x*side,y,-z);
-            b.box(.054,h+.024,.113,carbon,x*side,y+h/2,-z-.014);
-            if(id===4||id===2)b.add(new T.CylinderGeometry(.145,.145,.028,12).scale(1,1,.52),paint,side*span,y+h-.05,-z-.04,Math.PI/2,0,Math.PI/2);
-        }
-        blade(h,id===3?.115:id===1?.022:0,id===1?.195:.145,id===4?carbon:paint);
-        if(id===2)blade(h-.11,0,.18,carbon);
-        if(id===4)blade(h+.023,0,.04,paint);
+// Behind open spokes the brake shows, so the painted box of garage.js gives way to a real caliper. The disc is part of the rim.
+const caliperColors=[null,0xc4202a,0xe2a51e],calipers=new Map();
+function caliper(T,w,r){
+    const b=w.brake;if(!b||b.userData.real)return;
+    b.userData.real=true;
+    for(const o of [...b.children]){b.remove(o);o.geometry.dispose();}
+    if(!r.brake)return;
+    if(!calipers.has(r.brake)){
+        const old=finish.caliper;finish.caliper=[caliperColors[r.brake],.2,.4];
+        const a=assembly(T,{});a.add('caliper',(x,y,z)=>[x,y,z]);calipers.set(r.brake,a.mesh('style-brake'));finish.caliper=old;
+    }
+    const k=w.socket,o=calipers.get(r.brake).clone();o.onBeforeRender=skyFor;
+    o.scale.set(rimDepth(k),k.bore*k.R,k.bore*k.R);
+    if(k.side<0)o.rotation.y=Math.PI;
+    o.position.x=k.side*k.face;b.add(o);
+}
+
+// ---------- body kit ----------
+// Point of a bumper outline: s = -1..1 along it, dy above its lower edge, out = distance from the bodywork.
+function outline(line,s,dy,out){
+    const a=Math.min(1,Math.abs(s)),side=s<0?-1:1,h=clamp01(dy/.18)*3,j=Math.min(2,Math.floor(h));
+    const at=t=>{          // t may cross the middle: the other half is a mirror image
+        const m=t<0?-1:1,q=Math.min(1,Math.abs(t))*12,i=Math.min(11,Math.floor(q)),f=q-i;
+        const row=k=>[mix(line.rows[k][i*2],line.rows[k][i*2+2],f),mix(line.rows[k][i*2+1],line.rows[k][i*2+3],f)];
+        const lo=row(j),hi=row(j+1);return [m*mix(lo[0],hi[0],h-j),mix(lo[1],hi[1],h-j)];
+    };
+    const p=at(a),u=at(a-.07),v=at(Math.min(1,a+.07)),l=Math.hypot(v[0]-u[0],v[1]-u[1])||1;
+    const nx=-(v[1]-u[1])/l,nz=(v[0]-u[0])/l;
+    return [side*(p[0]+nx*out),line.y+dy,p[1]+nz*out];
+}
+function exterior(T,s,r,look){
+    const a=assembly(T,{paint:r.paint??s.stock??0x8a9096,rim:r.rim??0xced2d6,matte:r.finish===1});
+    const tall=Math.min(1.3,Math.max(1,look.wheelR/.31)),[dz,dy,dx,along,across,room]=s.deck;
+    // Both a rack and a spoiler in an old save: the low lip fits under the rack.
+    const wanted=r.airfoil||(r.wing?5:0),wing=wanted&&r.rack&&onRoof(look.model)?1:wanted,edge=(x,k)=>{
+        const e=s.edge,q=Math.min(e.length-1.001,Math.abs(x)/e[e.length-1][0]*(e.length-1)),i=Math.floor(q);return mix(e[i][k],e[i+1][k],q-i);};
+    if(wing===1)a.add('air-1',(x,y,z)=>{
+        const e=x*s.edge[s.edge.length-1][0],near=clamp01(-z/.16);
+        return [e,mix(edge(e,2),edge(e,3),near)+y*tall,-edge(e,1)-z];
+    });
+    else if(wing){
+        // Between the feet the blade is stretched, the feet keep their size, the ends stay within the body.
+        const id='air-'+wing,f=parts.get(id).foot,flat=.055,end=wing===2?.64:wing===3?.665:wing===4?.671:.636;
+        const free=Math.max(.02,look.halfWidth*.985-dx-flat),tip=Math.min(1.15,free/Math.max(.001,end-f-flat));
+        const short=wing===2?Math.min(1,room/.265):1;          // the long base stops before the rear window
+        const crown=x=>s.bed?0:edge(Math.min(x,dx),3)-edge(dx,3);
+        a.add(id,(x,y,z)=>{
+            const m=Math.abs(x),X=m<f-flat?m*(dx-flat)/(f-flat):m<f+flat?m-f+dx:dx+flat+(m-f-flat)*tip;
+            const low=clamp01(1-y/.14);        // near the deck the part takes the shape of the panel
+            return [Math.sign(x)*X,dy+y+low*(-along*z+(X>dx-flat?across*Math.min(X-dx,.06):0)+crown(X)),-dz-(z<0?z*short:z)];
+        });
     }
     if(r.hood){
-        const [at,top,tilt]=s.bonnet;
-        const shape=new T.Shape();
-        shape.moveTo(-.26,-.028);shape.lineTo(-.19,.094);shape.quadraticCurveTo(0,.117,.19,.094);
-        shape.lineTo(.26,-.028);shape.closePath();
-        const geo=new T.ExtrudeGeometry(shape,{depth:.399,bevelSegments:2,bevelSize:.009,bevelThickness:.01});
-        geo.translate(0,0,-.20);
-        b.add(geo,paint,0,top,at,tilt);
-        b.box(.352,.071,.015,black,0,top+.048-.206*Math.sin(tilt),at+.216*Math.cos(tilt)+.05*Math.sin(tilt),tilt);
-        for(let i=-4;i<=4;i++)b.box(.009,.058,.012,carbon,i*.036,top+.049-.206*Math.sin(tilt),at+.226*Math.cos(tilt)+.05*Math.sin(tilt),tilt);
+        const k=s.bonnet[3],h=(x,z)=>{
+            const u=Math.min(2.999,Math.abs(x)/.09),v=Math.min(3.999,Math.max(0,(z+.30)/.15)),i=Math.floor(u),j=Math.floor(v);
+            const at=(b,c)=>s.hood[b*4+c];return mix(mix(at(j,i),at(j,i+1),u-i),mix(at(j+1,i),at(j+1,i+1),u-i),v-j);
+        };
+        // The joint follows every crease of the hood, the hump above it stays smooth.
+        const even=z=>(h(0,z)+h(.09,z)*2+h(.18,z)*2)/5;
+        a.add('scoop',(x,y,z)=>[x*k,mix(h(x,z),even(z),clamp01(y/.05))+y*k,s.bonnet[0]+z*k]);
     }
-    for(const [id,profile,sign] of [[r.nose,s.front,1],[r.valance,s.back,-1]]){
-        if(!id)continue;
-        const [y,...path]=profile;
-        for(const side of [-1,1]){
-            let prev;
-            path.forEach((u,i)=>{
-                const pt=[side*[0,.30,.55,.70,.80][i],y,sign*(u+.035)];
-                if(prev){
-                    b.bar(prev,pt,.147,.154,id===1?paint:carbon);
-                    const lip=([x,y,z])=>[x,y-.079,z+sign*.036];
-                    b.bar(lip(prev),lip(pt),.17,.034,id===1?carbon:trim);
-                }
-                prev=pt;
-            });
-            if(id===1)b.box(.126,.047,.02,alloy,.39*side,y,sign*(path[1]+.114));
-        }
-        if(id===2)for(let i=-3;i<=3;i++){
-            const z=path[0]+(path[1]-path[0])*Math.abs(i)*.32;
-            b.box(.026,.136,.079,sign===1?alloy:black,i*.093,y,sign*(z+.097),.18*sign);
-        }
-    }
-    if(r.pipes){
-        const pipe=new T.LatheGeometry([[.048,-.12],[.063,-.12],[.067,.117],[.048,.119],[.048,-.12]].map(v=>new T.Vector2(...v)),24);
-        for(const side of [-1,1])for(let i=0;i<r.pipes;i++){
-            const x=(.54-i*.15)*side,y=s.back[0]-.086,z=-s.back[3]-(r.valance?.147:.06);
-            b.add(pipe.clone(),alloy,x,y,z,-Math.PI/2);
-            b.add(new T.CylinderGeometry(.05,.05,.16,20),black,x,y,z,-Math.PI/2);
-        }
-        pipe.dispose();
+    // Bull bar, winch and the steel rear bumper take the same place: they are shown instead (see plan()).
+    const nose=r.bull||r.winch?0:r.nose,valance=r.rear?0:r.valance;
+    // Never over the number plate: there the part moves down and hangs under it like a lip, and its top edge
+    // reaches 16 cm back to the bodywork, which is hollow at that height.
+    const back=(x,z,low,to)=>low<0&&z<0&&Math.abs(x)<to?Math.max(z*4,-.16):r.tyre===2&&Math.abs(x)>.8?Math.max(z,-.05):z;
+    const wide=low=>r.tyre===2?low<0?.9:.94:1;    // mud tyres are wider and taller: the ends stop 5-9 cm earlier
+    const lower=(line,top)=>line.plate?Math.min(0,line.plate-line.y-top*tall):0;
+    const under=lower(s.front,nose===1?.112:.180),drop=lower(s.back,valance===1?.15:.128);
+    if(nose)a.add('nose-'+nose,(x,y,z)=>outline(s.front,x*wide(under),y*tall+under,back(x,z,under,.95)*tall));
+    if(valance)a.add('back-'+valance,(x,y,z)=>{const p=outline(s.back,x*wide(drop),y*tall+drop,back(x,z,drop,.65)*tall);return [p[0],p[1],-p[2]];});
+    if(r.pipes)for(const side of [-1,1])for(let i=0;i<r.pipes;i++){
+        const u=side*(r.pipes===1?.62:.56+i*.115/(s.back.rows[0][24]+.35)),q=outline(s.back,u,0,0);
+        const y=s.back.y+(valance?drop:0)-(valance===2?.030:.052)*tall,z=q[2]+(valance===2?.045:valance?.012:0)*tall;
+        a.add('tip',(x,h,d)=>[q[0]+x*tall,y+h*tall,-z-d*tall]);
     }
     if(r.lens){
-        // Follow the lens curvature at three heights. The narrow return at
-        // the edges seats the coloured insert in the existing bezel.
-        const [x,y,low,mid,high]=s.lamp;
+        // A glowing halo in a dark bezel around the headlight; the lamp itself stays open.
+        const [x,y,w,h,z,zx,zy]=s.lamp;
         for(const sign of [-1,1]){
-            const at=(i,row,h,offset)=>[sign*(x+(i-3)*.04),y+h,row[i]+offset];
-            for(let i=1;i<=6;i++){
-                for(const [row,h,depth,color] of [[low,-.034,.031,carbon],[mid,0,.047,lights[r.lens]],[high,.035,.031,carbon]]){
-                    b.bar(at(i-1,row,h,.006),at(i,row,h,.006),.044,depth,color);
-                }
-                b.bar(at(i-1,mid,.006,.03),at(i,mid,.006,.03),.008,.01,0xfffdf7);
-            }
+            const loop=(k,o)=>Array.from({length:33},(_,i)=>{const t=i/16*Math.PI,X=Math.cos(t)*w*k,Y=Math.sin(t)*h*k;return [sign*(x+X),y+Y,z+zx*X+zy*Y+o];});
+            a.sheet([loop(1.20,-.012),loop(1.17,.006),loop(1.04,.009)],carbon,false);
+            a.sheet([loop(1.04,.009),loop(.97,.016),loop(.84,.016),loop(.77,.004)],lights[r.lens],true);
         }
     }
-    return b.mesh('style-body');
+    return a.mesh('style-body');
 }
 
 function interior(T,s,r){
@@ -436,7 +647,7 @@ function interior(T,s,r){
         const cx=x*side;
         // Shell-only cars also need floor pans and rails under the seats.
         // Build them only on the two closed shells without an interior.
-        if(s===fit.hatchback||s===fit.suv){
+        if(s.shell){
             b.box(.602,.046,1.16,carbon,cx,floor-.022,z+.19);
             if(r.covers)for(const dx of [-.155,.155])
                 b.box(.048,y-floor-.045,.423,black,cx+dx,(y+floor-.045)/2,z);
@@ -470,23 +681,32 @@ function dress(c,look,r,T){
     u.vArt.value=r.decal>1?sticker(T,r.decal):null;
     look.headlight=lights[r.lens];
     if(c.rig.beam)c.rig.beam.color.setHex(look.headlight??0xffefcb);
+    look.wheelR=c.rig.wheels[0].baseR??c.rig.wheels[0].radius;look.halfWidth=c.hw||.95;look.model=c.model;
+    if(!parts&&solid.some(k=>r[k])){waiting.set(c,[c,look,r]);load(T);}
     wheels(T,c,look,r);
     function update(key,fields,build){
-        const tag=fields.map(k=>r[k]||0).join('/');
+        const tag=fields.map(k=>+r[k]||0).join('/');
         if(look[key+'Code']===tag)return;
         look[key+'Code']=tag;
         const old=look[key];
         if(old){old.removeFromParent();old.geometry.dispose();}
-        const obj=look[key]=build(T,s,r);
+        const obj=look[key]=build(T,s,r,look);
         if(!obj)return;
         if(carSpec(c).flip)obj.rotation.y=Math.PI;
         obj.position.y=look.rise||0;
         c.mesh.add(obj);
     }
-    update('styleBody',['paint','rim','airfoil','nose','valance','hood','pipes','lens'],exterior);
+    if(parts||!solid.some(k=>r[k]))update('styleBody',['paint','rim','airfoil','nose','valance','hood','pipes','lens','wing','bull','winch','rear','rack','tyre','finish'],exterior);
     update('styleCabin',['mats','covers'],interior);
 }
-globalThis.CarStyle={fit,labels,normalize,packs,plan,surprise,prepare};
+// The car is gone (another player left): free what belonged to it alone.
+function release(look){
+    if(!look)return;
+    look.gone=true;
+    for(const g of look.faces||[])g.dispose();
+    look.styleBody?.geometry.dispose();look.styleCabin?.geometry.dispose();
+}
+globalThis.CarStyle={fit,labels,normalize,packs,plan,surprise,prepare,release,yield:giveWay,socket,outline,load,pending:()=>!!loading&&!parts,ready:()=>loading||Promise.resolve(),part:id=>parts?.get(id),partsUrl,finish};
 (globalThis.garagePlugins??=[]).push({
     tabs:{looks:{icon:dice,name:'Стиль автомобіля',explicit:true,render}},
     handles:k=>['page','look','pack','shuffle'].includes(k),pick,dress
