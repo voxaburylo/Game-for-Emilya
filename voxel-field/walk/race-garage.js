@@ -101,7 +101,7 @@ function remember(r){
     if(r.num)own.add('num:'+r.num);
     if(r.wing)own.add('wing:1');
     for(const k of kits)if(r[k])own.add('kit:'+k);
-    if(own.size!==(r.own||[]).length)r.own=[...own].slice(-40);
+    if(own.size!==(r.own||[]).length)r.own=[...own].slice(-256);
 }
 
 // ---------- наборы ----------

@@ -166,7 +166,7 @@ function createClinicPatients(THREE,{inside,plan,details,mobile=false}){
     async function load(i,model,height){
         let actor;
         try{
-            actor=await loadForestActor('resident',height,model,null,{savedFace:false});
+            actor=await loadForestActor('resident',height,model,null,{savedFace:false,portraitKey:'patient-'+i});
             if(disposed){release(actor.body);return;}
             actor.body.name='clinic-patient-'+i;
             actor.body.traverse(m=>{if(m.isSkinnedMesh&&!m.material.transparent)m.castShadow=m.receiveShadow=true;});

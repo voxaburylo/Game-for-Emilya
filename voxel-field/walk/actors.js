@@ -180,7 +180,7 @@ function girlSecondaryMotion(scene,body,joints){
         }};
 }
 
-async function loadForestActor(type, height, model=type, look=null, {savedFace=true,shapes=[]}={}) {
+async function loadForestActor(type, height, model=type, look=null, {savedFace=true,shapes=[],portraitKey}={}) {
     // Житель, настроенный в редакторе (people.html): та же модель, но со своим лицом, телом и одеждой.
     let person=null,scene,animations;
     // У Элины свой рост, UV, мимика и костюмы. Атлас обычных жителей
@@ -216,8 +216,9 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
             if(custom)portrait.apply(custom);
         }
     }
+    const traits=portraitKey&&typeof PersonLook!=='undefined'?PersonLook.citizen({base:model},portraitKey):null;
     if(type==='resident'){
-        if(!person&&!girl&&!elina){refineResident(scene,model);finishResidentCards(scene);}
+        if(!person&&!girl&&!elina){refineResident(scene,model,traits?.shape);finishResidentCards(scene);}
         const extra=await ResidentMotions.clips(animations.find(c=>c.name==='Idle'),animations.find(c=>c.name==='Sit_Chair_Idle'));
         // Только эти два жеста содержат абсолютный перенос таза взрослой модели.
         // Правим копии дорожек, общий кэш движений остаётся неизменным.
@@ -293,7 +294,7 @@ async function loadForestActor(type, height, model=type, look=null, {savedFace=t
             ResidentFace.prepare(scene,model)?.apply(face,sheet,images);
         }
     }
-    if(type==='resident'&&!girl&&!elina&&!person)lightResidentFace(scene);
+    if(type==='resident'&&!girl&&!elina&&!person)lightResidentFace(scene,traits?.eyeColor);
     const expression=girl?girlSecondaryMotion(scene,body,joints):elina?portrait:person?.expression??(type==='resident'&&typeof residentExpressions==='function'?residentExpressions(scene):null);
     scene.scale.setScalar(scale);
     scene.position.y=-box.min.y*scale;

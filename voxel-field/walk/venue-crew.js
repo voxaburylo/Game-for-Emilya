@@ -9,12 +9,12 @@ const VenueCrew=globalThis.VenueCrew||(globalThis.VenueCrew={});
 // Общие кусочки: загрузка жителя по образцу из редактора, картинка над головой.
 const VenueCrewKit=(()=>{
     // Внешности горожан из редактора (people.html). Без них — простые модели.
-    function look(i,height){
+    function look(i,height,key='venue-'+i){
         const list=typeof PersonLook!=='undefined'?PersonLook.presets:[];
         const base=list.length?list[i%list.length]:null;
         if(!base)return {model:['lina','mark','resident','ilya'][i%4],look:null,height};
         // Рост задаём сами (дети ниже взрослых), образ оставляем как есть.
-        return {model:base.base,look:{...base,height:PersonLook.BASES[base.base]},height};
+        return {model:base.base,look:PersonLook.citizen({...base,height:PersonLook.BASES[base.base]},key,height<1.5),height};
     }
     function release(THREE,body,shared){
         body.removeFromParent();
@@ -31,8 +31,8 @@ const VenueCrewKit=(()=>{
         });
         for(const r of resources)r.dispose?.();
     }
-    async function person(THREE,i,height,{fixed=true}={}){
-        const pick=look(i,height);
+    async function person(THREE,i,height,{fixed=true,key}={}){
+        const pick=look(i,height,key);
         const actor=await loadForestActor('resident',height,pick.model,pick.look,{savedFace:false});
         if(fixed)actor.body.traverse(m=>{
             if(!m.isSkinnedMesh)return;
@@ -102,6 +102,7 @@ const VenueCrewKit=(()=>{
 // Нажми на продавца — откроется прилавок. Нажми на покупателя — он помашет
 // и покажет картинкой, что купил.
 VenueCrew.shop=function(THREE,{inside,item:o,shared,mobile,serve}){
+    const shopKey='shop-'+(o.id??[o.x,o.z].join(','));
     const X=o.w/2,Z=o.d/2,till=-Z+Math.min(2,o.d*.26);
     const shelves=o.w>=6&&o.d>=6;
     const goods=['🍎','🥖','🥛','🥕','🧀','🍌','🥚','🍅','🍐','🐟'];
@@ -132,7 +133,7 @@ VenueCrew.shop=function(THREE,{inside,item:o,shared,mobile,serve}){
         return g;
     }
     async function seller(){
-        const actor=await VenueCrewKit.person(THREE,4,1.68);
+        const actor=await VenueCrewKit.person(THREE,4,1.68,{key:shopKey+'-seller'});
         if(disposed){VenueCrewKit.release(THREE,actor.body,shared);return;}
         const body=actor.body;body.name='shop-seller';
         // За прилавком, чуть сбоку от кассы, лицом к залу.
@@ -143,7 +144,7 @@ VenueCrew.shop=function(THREE,{inside,item:o,shared,mobile,serve}){
         loaded++;
     }
     async function customer(k){
-        const actor=await VenueCrewKit.person(THREE,k+1,1.62+(k%2)*.12);
+        const actor=await VenueCrewKit.person(THREE,k+1,1.62+(k%2)*.12,{key:shopKey+'-customer-'+k});
         if(disposed){VenueCrewKit.release(THREE,actor.body,shared);return;}
         const body=actor.body;body.name='shop-customer-'+k;
         const held=bag();
@@ -307,7 +308,7 @@ VenueCrew.classroom=function(THREE,{scene,mobile,teacher}){
     const sitLift=h=>.46*(1-h/1.72);
     seats.forEach(([x,z],k)=>{
         const h=1.24+(k%3)*.05;
-        VenueCrewKit.person(THREE,k+2,h).then(actor=>{
+        VenueCrewKit.person(THREE,k+2,h,{key:'school-'+k}).then(actor=>{
             if(disposed){VenueCrewKit.release(THREE,actor.body);return;}
             const body=actor.body;body.name='class-kid-'+k;
             // Ребёнок ниже взрослого: поднимаем, чтобы сидел на стуле, а не в нём.

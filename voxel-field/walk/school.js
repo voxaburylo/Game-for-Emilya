@@ -103,7 +103,7 @@ function createSchool(THREE,{root,ground,surface,mobile,find}){
     }
     let teacherLoad=null;
     function teacher(){
-        if(!teacherLoad)teacherLoad=(typeof loadForestActor==='function'?loadForestActor('resident',1.78,'mark'):Promise.reject()).catch(()=>null);
+        if(!teacherLoad)teacherLoad=(typeof loadForestActor==='function'?loadForestActor('resident',1.78,'mark',null,{savedFace:false,portraitKey:'school-teacher'}):Promise.reject()).catch(()=>null);
         return teacherLoad;
     }
     const tex=(url,rx,ry)=>{const t=texLoader.load(url);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.repeat.set(rx,ry);t.colorSpace=THREE.SRGBColorSpace;t.anisotropy=4;return t;};
