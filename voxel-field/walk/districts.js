@@ -168,7 +168,9 @@ ${control('dismiss','Закрити карту',cross)}
         go.onclick=()=>{
             const dest=landing(o);
             if(!dest){select(o);return;}
-            dlg.close();travel(dest.x,dest.z);
+            dlg.close();
+            if(o.home&&globalThis.Homestead?.visiting){globalThis.HomeHood.goHome();return;}
+            travel(dest.x,dest.z);
             if(o.site)quarries.open(o.site);
             if(o.guest)globalThis.Skills?.visitGift();
         };
@@ -522,7 +524,7 @@ ${control('dismiss','Закрити карту',cross)}
         // Играют дети, которые не умеют читать: у мест вместо надписей — картинки.
         const HS=globalThis.Homestead,friends=friendIds()||new Set();
         const lotOf=(x,z)=>HS?.lots.find(l=>x>=l.x0-.5&&x<=l.x1+.5&&z>=l.z0-.5&&z<=l.z1+.5)||null;
-        let home=HS?.spawn?.();
+        let home=HS?.visiting?HS.pin():HS?.spawn?.();   // в гостях 🏠 стоит над своим участком и ведёт домой
         const myHouse=data.places.find(o=>o.kind==='house'&&HS?.mine.has(lotOf(o.x,o.z)?.id));
         if(myHouse)home={x:myHouse.x,z:myHouse.z,h:myHouse.h};
         paintPlots(HS);

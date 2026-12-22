@@ -294,7 +294,24 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
     document.body.append(openBtn);
     const panel=el('dialog',{id:'friends-panel'});panel.setAttribute('aria-label','Друзья');
     document.body.append(panel);
-    openBtn.onclick=()=>{panel.showModal();paint(true);};
+    openBtn.onclick=()=>{panel.showModal();paint(true);loadHomes();};
+    // 🏠 — в гости к другу: его участок рядом или в другом районе (hood.js).
+    const homes=new Map();   // uid -> {room,plots}
+    async function loadHomes(){
+        try{
+            const list=await globalThis.HomeHood?.friends()||[];
+            homes.clear();for(const f of list)if(okId(f.friend)&&f.plots.length&&!homes.has(f.friend))homes.set(f.friend,f);
+            paint(true);
+        }catch(e){console.warn('friends homes',e);}
+    }
+    function visitFriend(id){
+        const h=homes.get(id),hood=globalThis.HomeHood,H=globalThis.Homestead;
+        if(!h||!hood)return;
+        const spot=h.room===hood.room&&H?.spotOf(h.plots[0]);
+        if(call&&!spot)hangUp();   // другой район — страница откроется заново
+        panel.close();globalThis.Skills?.visitGift();
+        if(spot)globalThis.walkTravel?.(spot.x,spot.z);else hood.visit(h.room,h.plots[0]);
+    }
     panel.addEventListener('click',e=>{if(e.target===panel)panel.close();});
     // keep the button next to the «В игре» badge whatever its width
     setInterval(()=>{const b=document.getElementById('net-badge');if(b)openBtn.style.setProperty('--net-w',b.offsetWidth+'px');},1000);
@@ -352,7 +369,8 @@ body:has(#landscape-menu:not([hidden])) #friends-open{display:none}
             const extra=()=>[btn('💔',()=>{openMore.delete(id);unfriend(id);},'','Удалить из друзей'),btn('🚫',()=>{openMore.delete(id);block(id,f.nick);},'warn','Заблокировать'),btn('⚠️',()=>{openMore.delete(id);report(id,f.nick);},'warn','Пожаловаться')];
             const more=btn('⋯',()=>{openMore.add(id);more.replaceWith(...extra());},'','Ещё');
             const callBtn=btn('📞',()=>{panel.close();ring(id);},'main','Позвонить');callBtn.disabled=!f.online||!!call;callBtn.dataset.act='call';
-            return row(face(id,f.nick),label,callBtn,...(globalThis.Family?.friendButtons?.(id,f.nick)||[]),...(openMore.has(id)?extra():[more]));
+            const visitBtn=homes.has(id)?[btn('🏠',()=>visitFriend(id),'','В гости')]:[];if(visitBtn[0])visitBtn[0].dataset.act='visit';
+            return row(face(id,f.nick),label,callBtn,...visitBtn,...(globalThis.Family?.friendButtons?.(id,f.nick)||[]),...(openMore.has(id)?extra():[more]));
         });
         const out=[...asked].map(([id,name])=>row(face(id,name),nickSpan(name),el('em',{className:'empty',title:'Ждём ответа'},'⏳')));
         const near=[];const seen=new Set();

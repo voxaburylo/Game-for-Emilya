@@ -13,6 +13,9 @@
 // два игрока не могут взять одно место. Без аккаунта (или пока таблицы нет)
 // выбор хранится только на этом устройстве.
 //
+// Когда мест не хватает, есть другие такие же районы (hood.js): room — какой открыт сейчас.
+// В чужом районе (H.visiting) своих участков нет: ходить и смотреть можно, занимать и строить — нет.
+//
 // На каждом участке есть площадка под дом: земля там плавно выровнена (shapeHomePlots),
 // но не идеально ровно — остаются лёгкие холмики. Там же игрок появляется в игре.
 
@@ -84,6 +87,8 @@ function estatePadAt(x,z,margin=0){
 }
 // Где игрок живёт (запомнено на этом устройстве): нужно ещё до того, как построен мир.
 function savedHomeEstate(){
+    // В гостях достраиваем усадьбу друга, а не свою.
+    if(globalThis.HomeHood?.visiting)return homeEstateOf(globalThis.HomeHood.at);
     try{
         const d=JSON.parse(localStorage.getItem('riverside.walk.homeplot.v1')||'{}');
         return homeEstateOf(d.home)||homeEstateOf((d.mine||[])[0])||null;
@@ -250,20 +255,21 @@ function shapeEstatePads(world){
 function createHomestead({world}){
     const storage='riverside.walk.homeplot.v1';
     const lots=allHomeLots(world),byId=new Map(lots.map(l=>[l.id,l]));
-    const params=new URLSearchParams(location.search);
-    const room=(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
+    const hood=globalThis.HomeHood,visiting=!!hood?.visiting;
+    const room=hood?.room||(new URLSearchParams(location.search).get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
     const acc=typeof Account!=='undefined'?Account:null;
-    let server=!!(acc&&acc.client&&acc.signedIn);
+    let server=!!(acc&&acc.client&&(acc.signedIn||visiting));   // кто где живёт, видит и гость
     const owners=new Map();   // plot → {uid,nick}
     let local=[],homeId=null;
     try{const d=JSON.parse(localStorage.getItem(storage)||'{}');local=d.mine||[];homeId=d.home||null;}catch{}
-    local=local.filter(id=>byId.has(id));
+    local=visiting?[]:local.filter(id=>byId.has(id));
     const listeners=new Set();
     const changed=()=>{for(const f of listeners)try{f();}catch(e){console.warn(e);}};
     let loaded=!server,settled=!server,moving=false;   // settled — участок гостя уже переехал на аккаунт (moveIn)
     const me=()=>acc?.id||null;
     function mine(){
         if(!server)return new Set(local);
+        if(visiting)return new Set();
         const s=new Set();for(const [id,o] of owners)if(o.uid===me())s.add(id);return s;
     }
     // Соседние — только в одной и той же долине или усадьбе.
@@ -271,11 +277,13 @@ function createHomestead({world}){
     function ownerOf(id){const o=owners.get(id);return o&&o.uid!==me()?o:null;}
     const taken=id=>!!ownerOf(id)||mine().has(id);
     function saveLocal(){
+        if(visiting)return true;
         try{localStorage.setItem(storage,JSON.stringify({mine:local,home:homeId}));return true;}
         catch{return false;}
     }
     async function load(){
         if(!server){loaded=true;return;}
+        await hood?.check?.();
         const {data,error}=await acc.client.rpc('home_plot_list',{p_room:room});
         if(error){
             // Таблицы ещё нет (SQL не вставлен) — играем с выбором на этом устройстве.
@@ -288,12 +296,17 @@ function createHomestead({world}){
         }
         owners.clear();
         for(const r of data||[])if(byId.has(r.plot))owners.set(r.plot,{uid:r.owner,nick:r.nick||'?'});
+        // Свободных мест нет, а своего участка ещё нет: сервер даст другой район, игра перезапустится там.
+        if(!visiting&&!mine().size&&lots.every(l=>owners.has(l.id))&&await hood?.rejoin?.())return;
         loaded=true;
+        if(visiting)settled=true;
         if(!settled&&!moving){moving=true;try{await moveIn();}catch(e){console.warn('homestead',e);}finally{moving=false;settled=true;}}
+        hood?.remember?.(mine());
         changed();
     }
     async function claim(id){
         const l=byId.get(id);if(!l)return {ok:false,why:'Нет такого участка.'};
+        if(visiting)return {ok:false,why:'🏡 Ты в гостях.'};
         const have=mine();
         if(have.has(id))return {ok:true};
         // Первый участок — «дом»: здесь игрок появляется, даже когда докупит соседние.
@@ -321,7 +334,7 @@ function createHomestead({world}){
     }
     // Старое сохранение без сети: участки, где уже что-то построено, остаются твоими.
     function grantLocal(ids){
-        if(server)return;
+        if(server||visiting)return;
         let added=false;for(const id of ids)if(byId.has(id)&&!local.includes(id)){local.push(id);added=true;}
         if(added){saveLocal();changed();}
     }
@@ -344,7 +357,7 @@ function createHomestead({world}){
     // Дом в районе, а мир построен без его усадьбы (участок выбран только что или на
     // другом устройстве): игру нужно перезапустить, чтобы там можно было строить.
     function needsReload(){
-        const have=[...mine()];if(!have.length)return false;
+        const have=[...mine()];if(visiting||!have.length)return false;
         const e=homeEstateOf(homeOf(have));
         return (e?.id||null)!==(world.estate?.id||null);
     }
@@ -354,8 +367,14 @@ function createHomestead({world}){
         homeId=homeOf(have);saveLocal();
     }
     function spawn(){
-        const have=[...mine()];if(!have.length)return null;
-        const id=homeOf(have),pad=world.homePads?.[id]||byId.get(id).pad,l=byId.get(id);
+        const have=[...mine()];
+        // В гостях появляемся у друга, к которому шли, а по ссылке без участка — у первого соседа.
+        if(visiting)return spotOf(byId.has(hood.at)?hood.at:[...owners.keys()].sort()[0]);
+        return have.length?spotOf(homeOf(have)):null;
+    }
+    function spotOf(id){
+        const l=byId.get(id);if(!l)return null;
+        const pad=world.homePads?.[id]||l.pad;
         return pad?{x:pad.x,z:pad.z}:{x:Math.round((l.x0+l.x1)/2),z:Math.round((l.z0+l.z1)/2)};
     }
     // Свободные участки рядом с участками друзей.
@@ -379,7 +398,9 @@ function createHomestead({world}){
     // Пока игра открыта, раз в минуту (а пока нет первого ответа — раз в 15 с) узнаём, кто ещё поселился.
     setInterval(()=>{if(server&&!document.hidden&&loaded)load().catch(()=>{});},60000);
     setInterval(()=>{if(server&&!loaded&&!document.hidden)load().catch(()=>{});},15000);
-    return {lots,byId,room,ready,load,claim,grantLocal,spawn,nearFriends,neighbours,ownerOf,taken,needsReload,rememberHome,
+    // Где на карте стоит свой 🏠: в гостях — на своём участке, нажатие ведёт домой.
+    const pin=()=>visiting?spotOf([homeId,...(hood.plots||[])].find(id=>byId.has(id))||'home-1-0'):spawn();
+    return {lots,byId,room,ready,visiting,pin,spotOf,load,claim,grantLocal,spawn,nearFriends,neighbours,ownerOf,taken,needsReload,rememberHome,
         get mine(){return mine();},get loaded(){return loaded&&settled;},get server(){return server;},
         get canClaim(){return !!(acc&&acc.signedIn);},
         onChange(f){listeners.add(f);return ()=>listeners.delete(f);}};
@@ -519,10 +540,22 @@ body.home-picking :is(#hint,#district-chip,#net-badge,#land-act,#mood-bubble){di
         note.hidden=H.server;
         note.textContent=H.canClaim?'Участок запомнится только на этом устройстве.':'Ты играешь без аккаунта: участок запомнится только на этом устройстве, и его может занять другой игрок.';
     }
+    // Рядом с друзьями здесь места нет, а в районе друга есть: переезжаем туда выбирать участок.
+    async function moveToFriend(){
+        const hood=globalThis.HomeHood;
+        if(busy||!hood?.works||H.mine.size)return;
+        try{
+            const f=(await hood.friends()).find(f=>f.free>0&&f.room!==H.room);
+            if(!f||!open||!friendMode)return;
+            sessionStorage.setItem(FRIEND,'1');
+            if(!await hood.rejoin({p_room:null,p_friend:f.friend}))sessionStorage.removeItem(FRIEND);
+        }catch(e){console.warn('homestead',e);}
+    }
+    const FRIEND='riverside.pick.friend';
     friendsBtn.onclick=()=>{
         friendMode=!friendMode;friendsBtn.setAttribute('aria-pressed',String(friendMode));
         // Сразу показываем место, где рядом с другом есть свободный участок.
-        if(friendMode){const near=H.nearFriends(friendIds());const pl=places.find(p=>placeLots(p.id).some(l=>near.has(l.id)));if(pl&&!placeLots(place.id).some(l=>near.has(l.id))){place=pl;selected=null;}}
+        if(friendMode){const near=H.nearFriends(friendIds());if(!near.size)moveToFriend();const pl=places.find(p=>placeLots(p.id).some(l=>near.has(l.id)));if(pl&&!placeLots(place.id).some(l=>near.has(l.id))){place=pl;selected=null;}}
         paint();
     };
     goBtn.onclick=async()=>{
@@ -543,15 +576,18 @@ body.home-picking :is(#hint,#district-chip,#net-badge,#land-act,#mood-bubble){di
 @media (max-width:560px){#home-pick-chip{left:10px;transform:none;top:calc(max(10px,env(safe-area-inset-top)) + 140px)}}
 #home-pick-chip[hidden]{display:none!important}
 body:is(.home-picking,.city-dev) #home-pick-chip{display:none!important}`;document.head.append(chipCss);
-    function chipState(){chip.hidden=open||!H.loaded||H.mine.size>0;}
+    function chipState(){chip.hidden=open||H.visiting||!H.loaded||H.mine.size>0;}
     H.onChange(chipState);
     let off=null;
     function show(){
-        if(open)return;open=true;box.hidden=false;document.body.classList.add('home-picking');lines.visible=true;selected=null;
+        if(open||H.visiting)return;open=true;box.hidden=false;document.body.classList.add('home-picking');lines.visible=true;selected=null;
         // Начинаем с места, где твой участок; если его нет — с долины, если там есть место, иначе с района.
         place=places.find(p=>placeLots(p.id).some(l=>H.mine.has(l.id)))||places.find(p=>placeLots(p.id).some(l=>!H.taken(l.id)))||places[0];
         aimReady=false;
         off=H.onChange(paint);paint();chipState();H.load().catch(()=>{});
+        // Переехали в район друга: сразу показываем места рядом с ним (список друзей приходит не сразу).
+        let again=null;try{again=sessionStorage.getItem(FRIEND);sessionStorage.removeItem(FRIEND);}catch{}
+        if(again){let n=0;const t=setInterval(()=>{if(!open||friendMode||++n>40)clearInterval(t);else if(H.nearFriends(friendIds()).size){clearInterval(t);friendsBtn.onclick();}},250);}
     }
     function close(){if(!open)return;open=false;box.hidden=true;document.body.classList.remove('home-picking');lines.visible=false;off?.();off=null;chipState();}
     // Камера над выбранным местом. Вызывается каждый кадр после обычной камеры.

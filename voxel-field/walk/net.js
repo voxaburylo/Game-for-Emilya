@@ -8,6 +8,8 @@
 //    copy kept in the room's row; whoever changes it saves the row and tells the others,
 //    who load it. Each owner is in charge of their own plots: a save takes their own
 //    plots from the device and everyone else's from the row (mergeHouseByOwner).
+//    С supabase/hoods.sql у каждого участка своя строка: игра шлёт только свои участки,
+//    а у соседей дочитывает только изменившиеся (house_save, house_read). Без него — всё как было.
 // Coins, the harvest in the bag and tools stay each player's own. Garden beds are shown
 // to everyone: each owner sends their own beds, the others only look (earth.setRemoteBeds).
 const NET_URL='https://wvbqkedzsijveyhuldqp.supabase.co';
@@ -97,7 +99,8 @@ function mergeHouseJoin(server,local,owner,seen){
 function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,names,look,ride,car,uniform}){
     const params=new URLSearchParams(location.search);
     if(params.get('online')==='0'||typeof supabase==='undefined')return {update(){},people:[],friendIds:new Set()};
-    const room=(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
+    const hood=globalThis.HomeHood;   // район домов (hood.js)
+    const room=hood?.room||(params.get('room')||'riverside').toLowerCase().replace(/[^a-z0-9-]/g,'').slice(0,40)||'riverside';
     const id=Math.random().toString(36).slice(2,10);
     // one connection for everything; with an account (account.js) it is the signed-in one
     const client=(typeof Account!=='undefined'&&Account.client)||supabase.createClient(NET_URL,NET_KEY,{auth:{persistSession:false},realtime:{params:{eventsPerSecond:20}}});
@@ -117,7 +120,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     let online=false;
     const paintBadge=()=>{badge.textContent=online?`🌐 В игре: ${others.size+1} · Пригласить`:'🌐 Нет связи';};
     badge.onclick=async()=>{
-        const link=location.origin+location.pathname+(room==='riverside'?'':'?room='+room);
+        const link=location.origin+location.pathname+(hood?hood.invite:room==='riverside'?'':'?room='+room);
         try{if(navigator.share)await navigator.share({title:'Прибрежный район',text:'Заходи ко мне в игру!',url:link});
             else{await navigator.clipboard.writeText(link);badge.textContent='🔗 Ссылка скопирована';setTimeout(paintBadge,1800);}}catch{}
     };
@@ -266,6 +269,8 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         return out;
     }
     let synced=null,applying=false;
+    // В гостях (hood.js) только смотрим: свой дом ждёт в своём районе, сюда ничего не пишем.
+    const guest=!!hood?.visiting;
     // Что сервер уже знает (для mergeHouseJoin): запоминаем после каждой загрузки и записи.
     const seenKey='riverside.walk.house.seen.'+room;
     let seenNow=null;
@@ -278,21 +283,28 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             return v&&typeof v==='object'?v:null;
         }catch{return null;}
     }
-    function rememberSeen(d){seenNow=houseSeen(d);try{localStorage.setItem(seenKey,JSON.stringify(seenNow));}catch{}}
+    function rememberSeen(d){if(guest)return;seenNow=houseSeen(d);try{localStorage.setItem(seenKey,JSON.stringify(seenNow));}catch{}}
     async function apply(data){
         applying=true;let touched=false;
         try{
+            // Сосед полил грядку, а дома те же: мебель и стены заново не собираем.
+            if(joined&&sameHouse({...data,beds:[]},{...JSON.parse(snapshot()),beds:[]})){
+                rememberSeen(data);
+                if(showBeds(data))earth.touch();
+                return;
+            }
             earth.landscape.clear();for(const b of data.landscape||[])if(Number.isInteger(b?.x)&&Number.isInteger(b?.z))earth.landscape.set(b.x+','+b.z,b);
             earth.walls.clear();for(const w of data.walls||[])if(w&&['x','z'].includes(w.axis))earth.walls.set(wallKey(w.x,w.z,w.axis),w);
             localStorage.setItem(furnitureKey,JSON.stringify(dropStray(data).furniture||[]));
             rememberSeen(data);
             localStorage.setItem(orchardKey,JSON.stringify(Array.isArray(data.orchard)?data.orchard:[]));globalThis.orchard?.reload();
-            earth.setRemoteBeds?.(H()?.lots?(Array.isArray(data.beds)?data.beds:[]).filter(b=>where(b)==='other'):[]);
+            showBeds(data);
             const built=()=>JSON.stringify([[...earth.landscape.values()],[...earth.walls.values()]]),before=built();
             earth.touch();await furniture.reload();cottage.refreshWalls();
             touched=built()!==before;   // пока грузилась мебель, успели что-то построить
         }finally{applying=false;synced=touched?'':snapshot();}
     }
+    const showBeds=data=>earth.setRemoteBeds?.(H()?.lots?(Array.isArray(data.beds)?data.beds:[]).filter(b=>where(b)==='other'):[]);
     // The first copy from the room is joined with what is saved on this device, so a house
     // built while offline or before the room was last saved is never wiped on the next visit:
     // anything the room lacks is added to it and saved back. Later updates from other
@@ -303,12 +315,12 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     const razedKey='riverside.walk.house.razed.'+room;
     const razed=()=>{try{return localStorage.getItem(razedKey)==='1';}catch{return false;}};
     function markRazed(){
-        if(!joined||applying)return;
+        if(!joined||applying||guest)return;
         const bare=!earth.landscape.size&&!earth.walls.size&&(localStorage.getItem(furnitureKey)||'[]')==='[]';
         if(bare!==razed())try{bare?localStorage.setItem(razedKey,'1'):localStorage.removeItem(razedKey);}catch{}
     }
     function mergeLocal(server){
-        const local=JSON.parse(snapshot());
+        const local=fromElsewhere(JSON.parse(snapshot()));
         // Память устройства пустая (почистили браузер) — это не «всё продал».
         if(localStorage.getItem(furnitureKey)===null)delete local.furniture;
         if(localStorage.getItem(orchardKey)===null)delete local.orchard;
@@ -323,17 +335,142 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         const data=dropStray(mergeHouseJoin(clean,local,where,seen));
         return {data,added:!sameHouse(data,server)};
     }
-    async function pull(){
+    // Чей дом лежит на устройстве: район и то, что старая версия игры в последний раз видела в riverside.
+    // Своё в новый район переезжает (гость завёл аккаунт), а чужие дома прежнего района — нет.
+    // Старая версия второго района не знает: если её открывали на этом устройстве, здесь лежит
+    // дом из riverside, и верим только серверу.
+    const placeKey='riverside.walk.house.place',oldKey='riverside.walk.house.seen.riverside';
+    const oldSeen=()=>{try{const t=localStorage.getItem(oldKey);return t?houseSum(t):'';}catch{return '';}};
+    function fromElsewhere(local){
+        let was=null;try{was=JSON.parse(localStorage.getItem(placeKey)||'null');}catch{}
+        const from=was?.room||'riverside';
+        if(!hood?.home||room==='riverside'&&from===room)return local;
+        if(from===room)return was.old===oldSeen()?local:{};
+        let known=null;try{known=JSON.parse(localStorage.getItem('riverside.walk.house.seen.'+from)||'null');}catch{}
+        for(const part of ['landscape','walls','furniture','orchard'])local[part]=(local[part]||[]).filter(o=>
+            o&&(where(o)==='mine'||!Object.hasOwn(known?.[part]||{},houseEntryKey[part](o))));
+        return local;
+    }
+    function rememberPlace(){
+        if(!hood?.home||guest)return;
+        try{room==='riverside'?localStorage.removeItem(placeKey):localStorage.setItem(placeKey,JSON.stringify({room,old:oldSeen()}));}catch{}
+    }
+
+    // ---------- дом по участкам (supabase/hoods.sql) ----------
+    // parts — что лежит на сервере: участок → {rev,data}. byParts: null — ещё не знаем, есть ли на
+    // сервере house_read; false — нет, тогда читаем и пишем общий ряд world_state, как раньше.
+    const houseKinds=['landscape','walls','furniture','orchard','beds'];
+    const parts=new Map();
+    let byParts=typeof client.rpc==='function'?null:false;
+    async function houseRpc(name,args){
+        const {data,error}=await client.rpc(name,args);
+        if(error&&(['PGRST202','42883','42P01'].includes(error.code)||/schema cache|does not exist/i.test(error.message||''))){byParts=false;return null;}
+        if(error)throw error;
+        byParts=true;return data;
+    }
+    // Дом района целиком; null — здесь ещё ничего нет. fresh — пришло ли что-то новое.
+    let fresh=true;
+    async function readHouse(){
+        if(byParts!==false){
+            const known={};for(const [id,p] of parts)known[id]=p.rev;
+            const got=await houseRpc('house_read',{p_room:room,p_known:known});
+            if(byParts){
+                fresh=!joined;
+                for(const [id,p] of Object.entries(got||{}))if(p?.data&&typeof p.data==='object'){parts.set(id,p);fresh=true;}
+                shared=null;return parts.size?whole():null;
+            }
+        }
         const {data,error}=await client.from('world_state').select('data').eq('id',room).maybeSingle();
         if(error)throw error;
+        fresh=true;return data?.data||null;
+    }
+    function whole(){
+        const out={};
+        for(const kind of houseKinds){
+            const map=new Map();
+            for(const p of parts.values())for(const o of Array.isArray(p.data[kind])?p.data[kind]:[])if(o)map.set(houseEntryKey[kind](o),o);
+            out[kind]=[...map.values()];
+        }
+        return out;
+    }
+    const lotOf=(x,z)=>H()?.lots?.find(l=>x>=l.x0-.5&&x<=l.x1+.5&&z>=l.z0-.5&&z<=l.z1+.5)||null;
+    const wallSides=w=>[lotOf(w.x,w.z),w.axis==='x'?lotOf(w.x,w.z-1):lotOf(w.x-1,w.z)];
+    // Стены соседа на самой границе: край общий, но стена его.
+    let shared=null;
+    function neighbourWall(w){
+        if(!byParts)return false;
+        if(!shared){shared=new Set();for(const [id,p] of parts)if(id!=='land'&&!H().mine.has(id))for(const o of p.data.walls||[])shared.add(houseEntryKey.walls(o));}
+        return shared.has(houseEntryKey.walls(w));
+    }
+    // Мой дом по участкам и ничья земля.
+    function splitHouse(data){
+        const mine=H().mine,out={land:{}};for(const id of mine)out[id]={};
+        for(const kind of houseKinds)for(const o of data[kind]||[]){
+            const w=o&&where(o);let id='land';
+            if(!o||w==='other'||!w&&kind==='beds')continue;
+            if(w==='mine'){
+                const [a,b]=kind==='walls'?wallSides(o):[lotOf(Math.round(o.x),Math.round(o.z))];
+                id=a&&mine.has(a.id)?a.id:b.id;
+            }
+            (out[id][kind]||=[]).push(o);
+        }
+        return out;
+    }
+    const partText=d=>houseKinds.map(k=>(d?.[k]||[]).map(houseText).sort().join('\n')).join('\f');
+    // Отправить изменившиеся участки. Ничью землю мог поменять другой — тогда сводим и шлём ещё раз.
+    async function pushParts(){
+        const sent=snapshot(),local=JSON.parse(sent);
+        let data=byOwner(whole(),local),told={};
+        for(let n=0;n<4;n++){
+            const now=splitHouse(data),send={};
+            for(const [id,d] of Object.entries(now))if(id!=='land'&&!denied.has(id)&&partText(d)!==partText(parts.get(id)?.data))send[id]=d;
+            const land=partText(now.land)!==partText(parts.get('land')?.data)?now.land:null;
+            if(!land&&!Object.keys(send).length)break;
+            const got=await houseRpc('house_save',{p_room:room,p_parts:send,p_land:land,p_land_rev:parts.get('land')?.rev||0});
+            if(!byParts)return push();
+            for(const [id,rev] of Object.entries(got.revs||{})){parts.set(id,{rev,data:id==='land'?land:send[id]});told[id]=rev;}
+            // Участок оказался чужим (или у гостя без аккаунта — хозяйским): больше его не шлём.
+            for(const id of got.refused||[])if(id!=='land'){denied.add(id);if(H().server)H().load().catch(()=>{});}
+            if(!got.land)break;
+            parts.set('land',got.land);
+            data=byOwner(whole(),local);
+        }
+        shared=null;misses=0;retryAt=0;
+        rememberSeen(data);rememberPlace();
+        const now=snapshot(),news=!sameHouse(data,local);
+        if(news)await apply(now===sent?data:byOwner(data,JSON.parse(now)));
+        synced=now===sent?(news?synced:sent):'';
+        if(Object.keys(told).length)channel.send({type:'broadcast',event:'house',payload:{id,parts:told}});
+        return true;
+    }
+    const denied=new Set();
+    // Сосед сохранил дом: дочитываем не все разом, а вразброс — чем больше людей, тем шире (до 6 с).
+    let houseTimer=null;
+    function houseNews(m){
+        if(!plotsKnown()||houseTimer)return;
+        const told=m?.parts&&typeof m.parts==='object'?Object.entries(m.parts):null;
+        if(byParts&&told?.length&&told.every(([k,rev])=>parts.get(k)?.rev===rev))return;
+        const load=()=>{houseTimer=null;inTurn(pull).catch(()=>{});};
+        if(others.size<4)load();else houseTimer=setTimeout(load,Math.random()*Math.min(6000,others.size*150));
+    }
+    // В районе ещё ничего не построено.
+    async function first(){
+        const local=dropStray(fromElsewhere(JSON.parse(snapshot())));
+        if(hood?.home&&!sameHouse(local,JSON.parse(snapshot())))await apply(local);
+        synced=snapshot();joined=true;rememberPlace();await push();
+    }
+    async function pull(){
+        const data={data:await readHouse()};
+        if(guest){if(fresh&&data.data)await apply(data.data);joined=true;return;}
+        if(joined&&!fresh)return;
         if(!joined){
             // a spare copy of this device's house, just in case
             try{localStorage.setItem('riverside.walk.house.backup',snapshot());}catch{}
             if(data?.data){
                 const merged=mergeLocal(data.data);
-                earth.unfit?.clear();await apply(merged.data);joined=true;
+                earth.unfit?.clear();await apply(merged.data);joined=true;rememberPlace();
                 if(merged.added||earth.dropStarterGarden?.()){earth.touch();await push();}
-            }else{synced=snapshot();joined=true;await push();}
+            }else{await first();}
             return;
         }
         if(data?.data){
@@ -349,7 +486,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     // общий дом целиком, и если двое строили одновременно, последний стирал постройку первого.
     // Теперь при сохранении берём из базы всё чужое, а своё — с устройства; после записи
     // проверяем, что своё дошло (если кто-то записал в ту же секунду, отправляем ещё раз).
-    const H=()=>globalThis.Homestead;
+    function H(){return globalThis.Homestead;}
     function myLot(x,z){
         const h=H();if(!h?.lots)return false;
         const l=h.lots.find(l=>x>=l.x0-.5&&x<=l.x1+.5&&z>=l.z0-.5&&z<=l.z1+.5);
@@ -358,6 +495,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     function where(o){
         const x=Math.round(o?.x??NaN),z=Math.round(o?.z??NaN),a=myLot(x,z);
         // Стена — край между двумя клетками: своя, если хоть одна из клеток своя.
+        if((o?.axis==='x'||o?.axis==='z')&&neighbourWall(o))return 'other';
         if(a!=='mine'&&(o?.axis==='x'||o?.axis==='z')){const b=o.axis==='x'?myLot(x,z-1):myLot(x-1,z);if(b==='mine')return b;return a||b;}
         return a;
     }
@@ -369,6 +507,8 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     // Отправить дом. Возвращает, дошло ли. Пока идёт отправка, игрок может строить дальше:
     // такие правки остаются «неотправленными» и уходят следующим разом.
     async function push(again=0){
+        if(guest)return true;
+        if(byParts&&H()?.lots)return pushParts();
         const sent=snapshot(),local=JSON.parse(sent);
         let data=local;
         if(H()?.lots){
@@ -404,7 +544,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     // Чей участок, знаем только после ответа сервера участков. Раньше этого дом не сводим:
     // своё показалось бы чужим, и снесённое вернулось бы из базы.
     const plotsKnown=()=>{const h=H();return !h?.lots||!h.server||h.loaded;};
-    const unsent=()=>joined&&!applying&&snapshot()!==synced;
+    const unsent=()=>joined&&!guest&&!applying&&snapshot()!==synced;
     // 21.12.2026: уходят из игры сразу после перестановки — отправляем, не дожидаясь таймера.
     const flush=()=>{markRazed();if(online&&unsent())(working?inTurn(push):push()).catch(()=>{});};
     globalThis.addEventListener?.('pagehide',flush);
@@ -417,6 +557,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         paintLost();markRazed();
         if(!online||applying||working||Date.now()<retryAt)return;
         if(!joined){if(plotsKnown())inTurn(pull).catch(missed);return;}
+        if(guest)return;
         const s=snapshot();
         if(s===synced){last=s;since=0;return;}
         since||=Date.now();
@@ -425,6 +566,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     },600);
     // «Сохранить» в меню (progress.js): true — дом точно на сервере.
     globalThis.walkSaveHouse=async()=>{
+        if(guest)return true;
         if(!online||!joined)return false;
         await queue;
         return unsent()?!!await inTurn(push).catch(()=>false):true;
@@ -459,7 +601,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         if(payload?.to===id&&typeof payload.from==='string'&&payload.from!==id)shunned.add(payload.from);
     });
     channel.on('broadcast',{event:'pos'},({payload})=>remote(payload));
-    channel.on('broadcast',{event:'house'},()=>{if(plotsKnown())inTurn(pull).catch(()=>{});});
+    channel.on('broadcast',{event:'house'},({payload}={})=>houseNews(payload));
     channel.on('presence',{event:'leave'},({key})=>drop(key));
     channel.subscribe(async status=>{
         if(status==='SUBSCRIBED'){

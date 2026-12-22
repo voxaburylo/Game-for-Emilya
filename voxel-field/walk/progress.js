@@ -193,7 +193,8 @@ if(typeof window!=='undefined'&&typeof localStorage!=='undefined'){
     const wait=ms=>new Promise(r=>setTimeout(r,ms));
     const Progress={
         inner:null,signed:false,
-        make(client){return this.inner||=createProgress({store:localStorage,wait,rpc:client?(name,args)=>client.rpc(name,args):null});},
+        make(client){return this.inner||=createProgress({store:globalThis.HomeHood?.raw||localStorage,wait,   // в гостях сохраняем настоящие записи
+            rpc:client?(name,args)=>client.rpc(name,args):null});},
         // account.js зовёт до выбора героя и до загрузки мира. true — страница перезагружается с нужными записями.
         async enter(client,user){
             const p=this.make(client);p.claimTab();this.signed=!!user;
