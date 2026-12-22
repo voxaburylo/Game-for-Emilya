@@ -1,15 +1,19 @@
 // Касание мира (питомец, стежка, мебель…) открывает окно, когда палец отпустили.
 // Сразу после этого телефон досылает click того же касания, и он попадал в новое окно:
 // меню похода тут же закрывалось, а в окне питомца сама нажималась кнопка под пальцем.
-// Такой «призрачный» click глотаем: окно ждёт нового касания. Мышь и клавиатура не задеты.
+// Такой «призрачный» click глотаем: окно ждёт нового касания. Без предела по времени:
+// на подвисшем планшете click приходит и через секунду. Защиту снимает следующее нажатие
+// (pointerdown); мышь и клавиатура (click без касания, detail 0) не задеты.
 // Проверка: tests/ghost-tap.test.js.
-function guardGhostTap(canvas,win=window,{now=()=>performance.now(),ms=600}={}){
-    let until=0;
-    canvas.addEventListener('pointerup',e=>{if(e.pointerType!=='mouse')until=now()+ms;});
-    win.addEventListener('pointerdown',()=>{until=0;},true);    // новое касание — обычный click
+function guardGhostTap(canvas,win=window){
+    let armed=false;
+    canvas.addEventListener('pointerup',e=>{armed=e.pointerType!=='mouse';});
+    win.addEventListener('pointerdown',()=>{armed=false;},true);    // новое касание — обычный click
     win.addEventListener('click',e=>{
-        if(!e.detail||e.target===canvas||now()>=until)return;
-        until=0;e.preventDefault();e.stopImmediatePropagation();
+        if(!armed||!e.detail)return;
+        armed=false;
+        if(e.target===canvas)return;
+        e.preventDefault();e.stopImmediatePropagation();
     },true);
 }
 if(typeof module!=='undefined')module.exports={guardGhostTap};
