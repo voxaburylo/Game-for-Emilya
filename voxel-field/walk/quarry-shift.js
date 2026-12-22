@@ -80,9 +80,11 @@ function quarryShift({job,business:biz,hands,store,keys,message,inspect,setHand,
         }
         text(el('supplies'),product[0]+' · '+liters()+' л'+(liters()<100?' / 100 л':''));
         const trips=el('trips');trips.hidden=!job.waiting();
-        text(trips,job.state.trip?'Продовжити рейс':'Доставка · '+job.waiting()+' м³');
+        text(trips.querySelector('span'),job.state.trip?'Продовжити рейс':'Доставка · '+job.waiting()+' м³');
         for(const id of ['switch','reset','gate-view'])el(id).hidden=!b.stage;
-        text(el('switch'),isHand()?'Сісти в JCB':'Взяти лопату');
+        text(el('switch').querySelector('span'),isHand()?'Сісти в JCB':'Взяти лопату');
+        const tool=el('switch').querySelector('img'),src=isHand()?'icons/machines/jcb.webp':'../ui/toys/spade.webp';
+        if(tool.getAttribute('src')!==src)tool.src=src;
     }
     function update(){
         const item=biz.next(),raw=liters();
@@ -110,8 +112,8 @@ function quarryShift({job,business:biz,hands,store,keys,message,inspect,setHand,
         text(el('take-note'),b.cash?'У касі '+cash(b.cash)+'. Залиш гроші на техніку або забери їх до сім’ї.':'Техніка, запаси й прогрес збережуться.');
         el('save-error').textContent='';
         el('take').hidden=!b.cash;
-        text(el('take'),'Забрати до сім’ї · '+cash(b.cash));
-        text(el('keep'),b.cash?'Залишити в касі й вийти':'У район');
+        text(el('take').querySelector('span'),'Забрати до сім’ї · '+cash(b.cash));
+        text(el('keep').querySelector('span'),b.cash?'Залишити в касі й вийти':'У район');
         checkout.showModal();
     }
     let leaving=false;

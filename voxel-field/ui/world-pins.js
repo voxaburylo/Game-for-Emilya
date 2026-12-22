@@ -86,6 +86,21 @@ body:has(#landscape-menu:not([hidden]),#life-menu[open],#hero-panel:not([hidden]
         }
         return new Set(keep.map(p=>p.i));
     }
+    // Номера значков, которые не задевают прямоугольники кнопок. Чистая функция для тестов.
+    function clearOf(items,boxes,r=24){
+        return items.map((_,i)=>i).filter(i=>!boxes.some(b=>
+            items[i].x+r>b.left&&items[i].x-r<b.right&&items[i].y+r>b.top&&items[i].y-r<b.bottom));
+    }
+    const HUD='#family-bar,#life-menu>summary,#landscape-toggle,#goals-toggle,#hero-toggle,#top-chips>*,#joystick,#jump';
+    let boxes=[],boxesAt=0;
+    function hudBoxes(){
+        const now=performance.now();
+        if(now-boxesAt>400){   // кнопки почти не двигаются — незачем мерить их каждый кадр
+            boxesAt=now;
+            boxes=[...document.querySelectorAll(HUD)].map(el=>el.getBoundingClientRect()).filter(b=>b.width&&b.height);
+        }
+        return boxes;
+    }
     let v=null;
     function update(camera,hero,size){
         if(typeof document==='undefined')return;
@@ -113,11 +128,13 @@ body:has(#landscape-menu:not([hidden]),#life-menu[open],#hero-panel:not([hidden]
         }
         let h={x:W/2,y:H/2};
         if(hero&&v){v.set(hero.x,hero.y+1,hero.z).project(camera);h={x:(1+v.x)*W/2,y:(1-v.y)*H/2};}
-        const keep=choose(items,h);
-        els.forEach((el,i)=>el.classList.toggle('pin-crowd',!keep.has(i)));
+        // Значок вещи не ложится на кнопки экрана (черника закрывала «Завдання»): такой прячем, пока камера не отвернётся.
+        const free=clearOf(items,hudBoxes());
+        const keep=choose(free.map(i=>items[i]),h);
+        els.forEach((el,i)=>el.classList.toggle('pin-crowd',!keep.has(free.indexOf(i))));
     }
         // Значок «Помочь жителю»: img — картинка дела (../ui/toys/<имя>.webp), at — над головой.
     const help=(el,{img,label,at})=>set(el,{img,label,at,help:true});
-    return {set,help,clear,update,choose,signPicture,icons:ICONS,MAX};
+    return {set,help,clear,update,choose,clearOf,signPicture,icons:ICONS,MAX};
 })();
 globalThis.WorldPins=WorldPins;

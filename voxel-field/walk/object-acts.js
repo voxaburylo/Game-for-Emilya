@@ -782,7 +782,11 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             // Высота кольца, а не воды в центре чаши или верхушки бачка.
             const f=front(item),spot={x:item.x+.10*f.x,z:item.z+.10*f.z,y:(item.y||0)+.43,
                 yaw:(item.rot||0)+Math.PI,pose:'sit'};
-            go('toilet',item,{spot,approach:standIn(item,.5),seconds:5,mood:'sit'});
+            // Раковина рядом — после туалета герой идёт и моет руки, а не только обещает.
+            go('toilet',item,{spot,approach:standIn(item,.5),seconds:5,mood:'sit',done:()=>{
+                const sink=nearestOf('sink',item,8);
+                if(sink)options(sink).find(o=>o.icon==='🧼')?.fn();
+            }});
         });
         if(g==='tub')add('Принять ванну','🛁',()=>go('bath',item,{
             spot:{x:item.x,z:item.z,y:(item.y||0)+.12,yaw:(item.rot||0)+Math.PI/2,pose:'sit'},
@@ -1904,13 +1908,21 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     // Only offer items on this floor and on the player's plot. Use the
     // same approach, animation and cancellation as a direct tap.
     function care(key){
-        const groups=key==='toilet'?['toilet']:['shower','tub','sink'];
+        const groups=key==='toilet'?['toilet']:key==='sleep'?['bed','daybed','sofa']:['shower','tub','sink'];
         const p=resident.position;
         const candidates=items().filter(it=>groups.includes(groupOf(it.id))&&dist(it,p)<24&&
             Math.abs((it.y||0)-p.y)<1.9&&(!globalThis.landOwns||globalThis.landOwns(it.x,it.z)));
         const rank=it=>groups.indexOf(groupOf(it.id))*25+dist(it,p);
         const item=candidates.sort((a,b)=>rank(a)-rank(b))[0];
-        return item&&options(item)[0]?.fn;
+        if(!item)return;
+        const list=options(item);
+        return (key==='sleep'?list.find(o=>o.icon==='🛏')||list.find(o=>o.icon==='😴'):list[0])?.fn;
+    }
+    // Кровати нет: прилечь прямо здесь. Тот же сон, что и на мебели, только на земле.
+    function nap(){
+        const p=resident.position,here={x:p.x,z:p.z,y:p.y,yaw:resident.rotation.y};
+        if(collision&&![0,1,2,3].some(i=>collision.free(p.x+1.1*Math.sin(here.yaw+i*Math.PI/2),p.z+1.1*Math.cos(here.yaw+i*Math.PI/2),.3))){message('Здесь тесно, чтобы прилечь');return;}
+        perform('nap',{spot:{...here,pose:'lie'},approach:here,seconds:12});
     }
     function perform(kind,o){if(kind==="water")cancelWater();schedule(o.label||labels[kind]||kind,()=>go(kind,o.item||null,o),o.item);}
     function atTable(item){
@@ -1930,7 +1942,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         act.view.k=THREE.MathUtils.smoothstep(act.k,0,1);
         return act.view;
     }
-    return {carryPose,schedule,clearQueue,get paused(){return paused;},get queued(){return pending.length;},makeProp,kitchen,care,tap,atTable,venueMenu,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),optionsFor:options,menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},
+    return {carryPose,schedule,clearQueue,get paused(){return paused;},get queued(){return pending.length;},makeProp,kitchen,care,nap,tap,atTable,venueMenu,diningView,update,pose,water,cancelWater,skipBlocked,perform,canReach,get resting(){return !!act?.targets;},wake:finish,sleepOn:item=>restOn(item,'sleep',30),optionsFor:options,menuAt:(title,opts,e)=>showMenu(title,opts,e?.clientX??innerWidth/2,e?.clientY??innerHeight/2),cancel,closeMenu,get acting(){return !!act;},
         get soundKind(){
             if(!act||act.leaving||act.k<.48)return null;
             return act.recipe?'cook':act.kind;
