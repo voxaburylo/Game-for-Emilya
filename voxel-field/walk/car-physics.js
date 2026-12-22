@@ -72,7 +72,7 @@ function raceTraction(t,wet,snow,speed){
     const loss=film*(t.race===1?.48:t.race===2?.35:t.tyre===2?.33:.24);
     return 1-Math.max(loss,Math.min(1,Math.max(0,snow))*(t.tyre?.39:t.race===1?.68:.55));
 }
-function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>0,ok=()=>true,depth=()=>1,smash=null,home=null}){
+function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>0,ok=()=>true,depth=()=>1,smash=null,home=null,rivals=null}){
     const world=new C.World({gravity:new C.Vec3(0,-9.82,0)});
     world.broadphase=new C.SAPBroadphase(world);
     world.solver.iterations=10;
@@ -166,6 +166,58 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
             if(s.mesh){s.mesh.position.x+=dx;s.mesh.position.z+=dz;s.mesh.position.y+=ground(s.x,s.z)-ground(s.x-dx,s.z-dz);s.mesh.rotation.y=yaw;}
         }
     }
+    // Соперники в гонке (race-events.js — машины игры, net-cars.js — живые игроки). У каждого своё
+    // движение, а движок считает только удар: перед шагом ставим ящик на место соперника с его скоростью,
+    // после шага смотрим, как удар её изменил, и отдаём обратно (bump). Земли и стен этот ящик не касается.
+    const racers=new Map();
+    let rubbed=false;
+    // Насколько ящики машин зашли друг в друга, м (меньше нуля — зазор). Разделяющие оси.
+    function overlap(a,yaw){
+        const dx=a.x-chassis.position.x,dz=a.z-chassis.position.z,f=forward(),l=Math.hypot(f.x,f.z)||1;
+        const axes=[[f.x/l,f.z/l],[f.z/l,-f.x/l],[Math.sin(yaw),Math.cos(yaw)],[Math.cos(yaw),-Math.sin(yaw)]];
+        const reach=(x,z,fx,fz,hw,hd)=>hd*Math.abs(x*fx+z*fz)+hw*Math.abs(x*fz-z*fx);
+        let least=Infinity;
+        for(const [x,z] of axes)least=Math.min(least,reach(x,z,axes[0][0],axes[0][1],car.hw*.95,car.hd)+
+            reach(x,z,axes[2][0],axes[2][1],a.hw*.95,a.hd)-Math.abs(dx*x+dz*z));
+        return least;
+    }
+    function placeRacers(dt){
+        const live=new Set();
+        for(const r of rivals?.()||[]){
+            if(Math.abs(r.x-chassis.position.x)+Math.abs(r.z-chassis.position.z)>16)continue;
+            live.add(r.key);
+            let b=racers.get(r.key);
+            if(!b){
+                b=new C.Body({mass:r.mass||1100,material:metal,linearDamping:0,angularDamping:0,collisionFilterGroup:2,collisionFilterMask:4});
+                b.addShape(new C.Box(new C.Vec3(r.hw*.95,.5,r.hd)));
+                b.linearFactor.set(1,0,1);b.angularFactor.set(0,1,0);b.tag='car';
+                world.addBody(b);racers.set(r.key,b);
+            }
+            b.position.set(r.x,(r.y??ground(r.x,r.z))+.85,r.z);
+            b.quaternion.setFromAxisAngle(new C.Vec3(0,1,0),r.yaw);
+            b.velocity.set(r.vx,0,r.vz);b.angularVelocity.set(0,0,0);b.aabbNeedsUpdate=true;
+            // Поставили машину прямо внутрь другой (возврат на трассу, рывок сети): движок выстрелил бы
+            // ею, поэтому плавно раздвигаем, а удары включаем, когда разъедутся.
+            const deep=overlap(r,r.yaw);
+            if(deep>.55)b.apart=true;else if(deep<.02)b.apart=false;
+            b.collisionResponse=!b.apart;
+            if(b.apart&&Math.abs(chassis.position.y-info.hub-b.position.y+.85)<1.2){
+                const dx=chassis.position.x-r.x,dz=chassis.position.z-r.z,s=Math.sin(r.yaw),k=Math.cos(r.yaw);
+                const side=dx*k-dz*s>=0?1:-1,push=Math.min(1,dt*6)*1.6*side;
+                chassis.velocity.x+=k*push;chassis.velocity.z-=s*push;
+                r.bump?.(-k*push,s*push,0);
+            }
+            b.rival=r;b.sent={x:b.velocity.x,z:b.velocity.z};
+        }
+        for(const [key,b] of racers)if(!live.has(key)){world.removeBody(b);racers.delete(key);}
+    }
+    function readRacers(){
+        for(const b of racers.values()){
+            const dx=b.velocity.x-b.sent.x,dz=b.velocity.z-b.sent.z;
+            if(Math.abs(dx)+Math.abs(dz)<1e-3)continue;
+            rubbed=true;b.rival.bump?.(dx,dz,b.angularVelocity.y);
+        }
+    }
     function attach(c,wheels){
         detach();
         car=c;
@@ -178,6 +230,7 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         const rise=t.rise;
         // Обвес утяжеляет кузов, а мотор и тормоза те же — разгон и торможение чуть хуже.
         chassis=new C.Body({material:metal,mass:mass+t.extra,linearDamping:.02,angularDamping:.25});
+        chassis.collisionFilterGroup=1|4;
         const low=.3+rise,top=carSpec(c).top+rise;
         chassis.addShape(new C.Box(new C.Vec3(c.hw*.95,(top-low)/2,c.hd*.9)),new C.Vec3(0,(top+low)/2-hub,0));
         // Бамперы до самого края модели (18.12.2026: раньше бампер на 20 см уходил в стену).
@@ -215,6 +268,8 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
     function detach(){
         for(const p of parked.values())world.removeBody(p.body);
         parked.clear();
+        for(const b of racers.values())world.removeBody(b);
+        racers.clear();
         if(vehicle)vehicle.removeFromWorld(world);
         vehicle=chassis=car=info=null;
     }
@@ -331,10 +386,14 @@ function createCarPhysics(C,{ground,collision,traction=null,soft=()=>0,sink=()=>
         }
         const before={x:chassis.position.x,y:chassis.position.y,z:chassis.position.z,q:chassis.quaternion.clone()};
         const vx=chassis.velocity.x,vz=chassis.velocity.z;
+        rubbed=false;
+        if(rivals)placeRacers(dt);
         world.step(1/60,dt,6);
+        if(rivals)readRacers();
         // Удар: скорость резко упала за один кадр (тормоза так не могут) — для поломок в garage.js.
         const jolt=Math.hypot(chassis.velocity.x-vx,chassis.velocity.z-vz)-dt*12;
-        if(jolt>1.8)c.impact=Math.max(c.impact||0,jolt);
+        // Толкнулись в гонке — это игра, машину потом не чинить.
+        if(jolt>1.8&&!rubbed)c.impact=Math.max(c.impact||0,jolt);
         pushCars();
         // Река и край карты — дальше не пускаем.
         const p=chassis.position,nose=forward();
