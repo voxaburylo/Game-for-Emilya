@@ -85,6 +85,7 @@ function createPoliceCrew(THREE,{inside,plan,details}){
                 const thigh=actor.joints.thighl;
                 if(thigh){thigh.getWorldPosition(tmp);inside.worldToLocal(tmp);body.position.y+=.47+.13-tmp.y;}
             }
+            globalThis.updateActionPhone?.(actor,w.call>0,dt);
         }
     }
     function dispose(){

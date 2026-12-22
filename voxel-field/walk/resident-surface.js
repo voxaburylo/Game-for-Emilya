@@ -272,7 +272,7 @@ function finishResidentCards(scene){
         m.onBeforeCompile=base.onBeforeCompile;
         m.customProgramCacheKey=base.customProgramCacheKey;
         m.transparent=true;m.alphaTest=.025;m.depthWrite=false;
-        m.forceSinglePass=true;m.opacity=u<1425?.74:.42;
+        m.forceSinglePass=true;m.opacity=u<1425?.74:.34;
     });
 }
 
@@ -491,9 +491,37 @@ function lightResidentFace(scene){
     }
     const profile=residentProfiles[skin.geometry.userData.portrait]||residentProfiles.resident;
     const mat=skin.material,previous=mat.onBeforeCompile,key=mat.customProgramCacheKey();
-    mat.customProgramCacheKey=()=>key+'-resident-surface-6';
+    // Only use coverage on multisampled targets. Alpha blending depth-writing
+    // cards against an unfinished background leaves bright gaps between layers.
+    const sharedHair=locks&&locks.material===mat;
+    if(sharedHair){
+        // MSAA consumes coverage from alpha. Preserve the background alpha
+        // when resolving samples so the canvas cannot unpremultiply a halo.
+        mat.blendSrc=THREE.OneFactor;mat.blendDst=THREE.ZeroFactor;
+        mat.blendSrcAlpha=THREE.ZeroFactor;mat.blendDstAlpha=THREE.OneFactor;
+        mat.onBeforeRender=function(renderer,scene,camera,geometry,mesh){
+            this.blending=this.alphaToCoverage&&mesh===locks?THREE.CustomBlending:THREE.NormalBlending;
+        };
+    }
+    // The three stock jerseys share an atlas with the rest of the outfit.
+    // Only replace the shirt panels, before the editor applies its tint.
+    const jersey={resident:[.033,.095,.215],lina:[.033,.095,.215],ilya:[.76,.76,.72]}[skin.geometry.userData.portrait];
+    mat.customProgramCacheKey=()=>key+'-resident-surface-8'+(sharedHair?'-hair':'')+(jersey?'-jersey':'');
     mat.onBeforeCompile=function(shader,renderer){
         previous.call(this,shader,renderer);
+        const coverage=sharedHair&&renderer?.getContextAttributes?.()?.antialias===true;
+        mat.alphaToCoverage=!!coverage;
+        if(jersey&&shader.vertexShader){
+            shader.uniforms.jerseyColor={value:new THREE.Vector3(...jersey)};
+            shader.vertexShader='varying float jerseyPanel;\n'+shader.vertexShader.replace('#include <begin_vertex>',`
+                #include <begin_vertex>
+                jerseyPanel=(uv.x>=.5 && uv.y<.5 && (uv.y<.204 || (uv.x>.85 && position.y>1.)))?1.:0.;
+            `);
+            shader.fragmentShader='varying float jerseyPanel;uniform vec3 jerseyColor;\n'+shader.fragmentShader.replace('#include <map_fragment>',`
+                #include <map_fragment>
+                if(jerseyPanel>.5)diffuseColor.rgb=diffuse*jerseyColor;
+            `);
+        }
         shader.uniforms.browShade={get value(){return strands?.visible?1:0;}};
         shader.uniforms.irisTile={value:irisTile||2048/400};
         shader.uniforms.fringe={value:new THREE.Vector3(...profile.fringe)};
@@ -526,7 +554,24 @@ function lightResidentFace(scene){
                 vec2 d=p/r;
                 return max(0.,1.-dot(d,d));
             }
-        `+shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+        `+shader.fragmentShader.replace('#include <alphatest_fragment>',coverage?`
+            float hairCoverage=1.;
+            #ifdef USE_ALPHATEST
+                if(vMapUv.x<.5&&vMapUv.y>=.5){
+                    float edge=clamp(fwidth(diffuseColor.a)*.46,.045,.24);
+                    hairCoverage=smoothstep(alphaTest-edge,alphaTest+edge,diffuseColor.a);
+                    if(hairCoverage<.10)discard;
+                }else if(diffuseColor.a<alphaTest)discard;
+            #endif
+        `:`
+            // A single-sample phone framebuffer needs a solid depth mask.
+            // Smooth out isolated specks at the outer edge without an extra pass.
+            #ifdef USE_ALPHATEST
+                float cut=alphaTest;
+                if(vMapUv.x<.5&&vMapUv.y>=.5)cut+=min(.075,.10*fwidth(diffuseColor.a));
+                if(diffuseColor.a<cut)discard;
+            #endif
+        `).replace('#include <roughnessmap_fragment>',`
             #include <roughnessmap_fragment>
             // Head layout is shared by the 384px and 400px eye atlases.
             vec2 coord=vMapUv*2048.;
@@ -537,9 +582,12 @@ function lightResidentFace(scene){
             bool hairSurface=coord.x<1024.&&coord.y>=1024.;
             float faceMask=skinSurface?(1.-smoothstep(55.,86.,facePx.x))*smoothstep(765.,812.,facePx.y)*
                 (1.-smoothstep(957.,991.,facePx.y)):0.;
-            float thinEar=0.;
+            float thinEar=0.,lipSheen=0.;
             if(skinSurface){
                 roughnessFactor=.70;
+                // The mouth lining lies on its own UV island. Keep the inner
+                // edge dark when the lips meet instead of exposing a red seam.
+                if(coord.y>920.&&coord.x>730.&&coord.x<970.)diffuseColor.rgb*=.27;
                 thinEar=softSpot(facePx-vec2(112.,872.),vec2(20.,36.));
                 diffuseColor.rgb*=1.+thinEar*vec3(.10,-.073,-.046);
                 if(faceMask>0.){
@@ -549,12 +597,14 @@ function lightResidentFace(scene){
                     float brow=softSpot(facePx-vec2(34.,853.),vec2(25.,15.));
                     float belowEye=softSpot(facePx-vec2(30.,870.),vec2(18.,9.));
                     float forehead=softSpot(facePx-vec2(0.,820.),vec2(44.,24.));
-                    float lip=softSpot(facePx-vec2(0.,931.),vec2(24.,12.));
+                    float lip=softSpot(facePx-vec2(0.,931.),vec2(24.,10.));
+                    lipSheen=softSpot(facePx-vec2(0.,934.),vec2(17.,4.5));
+                    float lipSeam=softSpot(facePx-vec2(0.,930.),vec2(23.,2.));
                     // Broad transitions on the cheek pads, cooler lower lids
                     // and capillary colour over the nose tip rather than its bridge.
-                    diffuseColor.rgb*=1.+faceMask*(vec3(.105,-.103,-.035)*(cheek*cheek+.78*nose)-
+                    diffuseColor.rgb*=1.+faceMask*(vec3(.097,-.085,-.029)*(cheek*cheek+.63*nose)-
                         vec3(.104,.119,.112)*brow-vec3(.058,.074,.015)*belowEye+
-                        vec3(.056,-.062,.014)*lip+vec3(.013,.006,-.021)*forehead);
+                        vec3(.061,-.088,-.027)*lip-.24*lipSeam+vec3(.013,.006,-.021)*forehead);
                     // Soft contact along the fringe. Do not leave a dark patch
                     // behind when the editor swaps the original hairstyle.
                     float x=529.5-coord.y;
@@ -564,18 +614,18 @@ function lightResidentFace(scene){
                     if(gap<13.&&closeDetail>0.){
                         // Fine roots following the part. Fade out below one
                         // screen pixel and when changing to another hairstyle.
-                        float roots=residentGrain(vec2(floor(x*.91-gap*(fringe.y*.67-x*.003)),.71));
-                        shadow*=1.+.50*roots*closeDetail*(1.-smoothstep(0.,8.,gap));
+                        float roots=residentGrain(vec2(floor(x*1.27-gap*(fringe.y*.67-x*.007)),.71));
+                        shadow*=1.+.17*roots*closeDetail*(1.-smoothstep(0.,8.,gap));
                     }
                     diffuseColor.rgb*=1.-vec3(.49,.56,.61)*shadow*faceMask;
-                    roughnessFactor-=faceMask*(.080+.122*nose+.081*bridge+.028*cheek+.070*forehead+.17*lip);
+                    roughnessFactor-=faceMask*(.035+.065*nose+.048*bridge+.032*cheek+.028*forehead+.074*lip+.14*lipSheen);
                     if(closeDetail>0.){
                         // Anchor grain in the atlas so it follows the expression.
                         // Smooth at cell edges and fade before the cells alias.
-                        vec2 cell=coord*.74;
+                        vec2 cell=mat2(.83,.52,-.52,.83)*coord;
                         float detail=residentGrain(floor(cell))*softSpot(fract(cell)-.5,vec2(.50));
                         float fine=detail*closeDetail*faceMask;
-                        diffuseColor.rgb*=1.+fine*vec3(.081,.105,.108);
+                        diffuseColor.rgb*=1.+fine*vec3(.116,.13,.147);
                         roughnessFactor+=fine*.135;
                     }
                 }
@@ -585,6 +635,10 @@ function lightResidentFace(scene){
                 // wardrobe fabrics have their own materials and UV layout.
                 diffuseColor.rgb*=1.+.083*closeDetail*residentGrain(floor(coord*.82));
             }
+        `).replace('#include <lights_physical_fragment>',`
+            #include <lights_physical_fragment>
+            // Dry cheeks reflect less than the moist lower lip.
+            material.specularColor*=1.-faceMask*(.41-.57*lipSheen);
         `).replace('#include <lights_fragment_begin>',lights).replace('#include <opaque_fragment>',`
             if(skinSurface){
                 float rim=1.-clamp(dot(normal,normalize(vViewPosition)),0.,1.);
@@ -600,21 +654,23 @@ function lightResidentFace(scene){
                 vec3 roll=bright*bright/(bright+.50);
                 float high=max(bright.r,max(bright.g,bright.b));
                 outgoingLight-=mix(roll,outgoingLight*(high*high/((high+.50)*(high+.54))),.68);
-                if(browShade>.5){
+                if(browShade>.5&&faceMask>0.){
                     float x=facePx.x;
                     float arc=840.6+.009*(x-35.)*(x-35.);
-                    float width=mix(4.5,1.9,smoothstep(23.,54.,x));
+                    float width=mix(3.8,1.5,smoothstep(23.,54.,x));
+                    float hairs=closeDetail*residentGrain(vec2(floor((x+.83*(coord.x-arc))*1.8),.17));
+                    arc+=1.4*hairs;
                     float shade=smoothstep(13.,20.,x)*(1.-smoothstep(47.,56.,x))*
                         (1.-smoothstep(.12,1.16,abs(coord.x-arc)/width));
-                    outgoingLight*=mix(vec3(1.),vec3(.31,.23,.18),shade);
+                    outgoingLight*=mix(vec3(1.),vec3(.39,.29,.24),shade*(1.+.36*hairs));
                 }
             }else if(hairSurface){
                 // Break up broad plastic-looking cards with fine aligned strands.
                 float shine=1.-abs(dot(normal,normalize(vViewPosition)));
-                float strand=residentGrain(vec2(floor(coord.x*.83),.1));
-                outgoingLight*=1.+.39*strand*closeDetail;
+                float strand=residentGrain(vec2(floor(coord.x*1.43),.1));
+                outgoingLight*=1.+.29*strand*closeDetail;
                 outgoingLight*=1.-.34*smoothstep(.32,.89,dot(outgoingLight,vec3(.3,.55,.15)));
-                outgoingLight+=vec3(.017,.018,.021)*shine*shine*(1.-smoothstep(.73,.88,hairRoughness));
+                outgoingLight+=min(reflectedLight.indirectDiffuse,vec3(.18))*(.068+.28*shine*shine)*(1.-smoothstep(.73,.88,hairRoughness));
             }else if(vMapUv.x>.5&&vMapUv.x<.696&&vMapUv.y>.5&&vMapUv.y<.696){
                 vec2 st=(vMapUv-.5)*irisTile;
                 vec2 centre=st.x<.5?vec2(.292,.710):vec2(.708,.298);
@@ -624,26 +680,37 @@ function lightResidentFace(scene){
                 // Subpixel eyes have a softer edge and lose the small glint.
                 float pixel=clamp(max(footprint.x,footprint.y)*.022,.035,.55);
                 float iris=1.-smoothstep(.98-pixel,1.+pixel,r);
-                float pigment=smoothstep(.37-pixel*.42,.47+pixel*.42,r)*(1.-smoothstep(.72,1.,r));
+                float pigment=smoothstep(.34-pixel*.42,.43+pixel*.42,r)*(1.-smoothstep(.75,1.,r));
                 float shadow=1.-smoothstep(-.48,.20,q.y);
                 float lightness=clamp(dot(outgoingLight,vec3(.3,.55,.15))/
                     max(.002,dot(diffuseColor.rgb,vec3(.3,.55,.15))),0.,1.38);
                 vec3 tint=mix(diffuseColor.rgb,irisColor,stockIris);
                 // Softer sclera under the upper lid and a darker limbal ring.
                 float radial=residentGrain(floor(q/max(.01,r)*52.));
-                vec3 fibers=tint*(.59+.78*smoothstep(-.25,.73,q.y)+radial*.54*closeDetail);
-                vec3 pupil=vec3(.006,.004,.004)+tint*.043;
+                vec3 fibers=tint*(.64+.94*smoothstep(-.41,.75,q.y)+radial*.81*closeDetail);
+                fibers+=vec3(.052,.027,.009)*softSpot(vec2(r-.51,0.),vec2(.17,1.));
+                vec3 pupil=vec3(.004,.003,.003)+tint*.016;
                 vec3 eye=mix(pupil,fibers,pigment);
                 vec3 white=outgoingLight*vec3(.81,.82,.85)*(1.-.25*smoothstep(.86,1.8,r));
                 white=mix(white,vec3(dot(white,vec3(.30,.55,.15))),.42);
-                outgoingLight=mix(white,eye*(.24+.79*lightness),iris)*(1.-.49*shadow);
+                outgoingLight=mix(white,eye*min(1.35,lightness*1.09),iris)*(1.-.49*shadow);
                 vec3 viewDir=normalize(vViewPosition);
-                float glint=clamp(dot(normal,normalize(viewDir+vec3(-.28,.18,.94))),0.,1.);
-                float daylight=smoothstep(.035,.56,lightness);
+                // Reflect the sky and the key light on the curved cornea.
+                // A higher light leaves the pupil readable even from the front.
+                vec3 sky=vec3(-.247,.15,.953);
+                #if NUM_DIR_LIGHTS > 0
+                    sky=mix(sky,directionalLights[0].direction,.16);
+                #endif
+                vec3 halfway=normalize(viewDir+sky);
+                float glint=1.-clamp(dot(normal,halfway),0.,1.);
+                float daylight=smoothstep(.028,.58,lightness);
                 float sparkle=1.-smoothstep(.18,.55,pixel);
-                outgoingLight+=vec3(.88,.95,1.)*daylight*(sparkle*.90*pow(glint,560.)+.043*pow(glint,28.));
+                float catchlight=1.-smoothstep(.00016,.00155+pixel*.014,glint);
+                float windowLight=1.-smoothstep(.002,.019,glint);
+                outgoingLight+=vec3(.86,.94,1.)*daylight*(sparkle*catchlight+.078*windowLight*windowLight);
             }
             #include <opaque_fragment>
+            ${coverage?'gl_FragColor.a=hairCoverage;':''}
         `);
     };
     mat.needsUpdate=true;

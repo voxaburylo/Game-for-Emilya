@@ -117,7 +117,10 @@ const ResidentWardrobe=(()=>{
                 const end=(.050-fringe)*hairline+(-long-.015)*(1-hairline);
                 const short=['crop','buzz','sweep','spike','quiff','curl','slick'].includes(style);
                 const temple=(short?.032:.010)*Math.pow(Math.abs(side),5);
-                const tip=end+temple+.003*Math.sin(9*a+.8)*(style==='buzz'?0:1);
+                // Recede at the temples instead of drawing a straight cap across the forehead.
+                const peaks=style==='buzz'?.011:.004;
+                const tip=end+temple+hairline*(peaks*(Math.sin(2*a)**2-.34)+.0015*Math.sin(7*a+.8))
+                    +.0016*Math.sin(11*a+.8);
                 const topY=covered?.059:crown+volume+.006;
                 const depth=covered?v:1-Math.cos(v*Math.PI/2);
                 const y=topY+(tip-topY)*depth;
@@ -137,6 +140,26 @@ const ResidentWardrobe=(()=>{
             };
             const wig=surface(hairPoint,index,6,img,curled?120:72,curled?50:32);
             wig.name='fitted-hair';wig.material.userData.hair=true;
+            // Follow the UV flow from crown to ends. Taper the hairline in the
+            // existing draw, filtering out strands smaller than a pixel.
+            wig.material.customProgramCacheKey=()=>'fitted-hair-2';
+            wig.material.onBeforeCompile=shader=>{
+                shader.fragmentShader=shader.fragmentShader.replace('#include <roughnessmap_fragment>',`
+                    #include <roughnessmap_fragment>
+                    vec2 tile=fract(vMapUv*6.);
+                    float h=tile.y-.008;
+                    float flow=tile.x+.014*sin(5.*h+tile.x*11.)+.004*sin(10.*h-tile.x*18.);
+                    float footprint=fwidth(flow);
+                    float lock=sin(124.*flow+1.7*sin(87.*flow));
+                    float seed=floor(970.*flow+lock);
+                    float strand=fract(52.982*fract(seed*.06711056))-.5;
+                    float tip=smoothstep(.0,.073,h+.012*lock+.018*strand);
+                    float fine=1.-smoothstep(.00065,.0025,footprint);
+                    diffuseColor.rgb*=.93+.088*lock+.51*fine*strand;
+                    diffuseColor.rgb*=.66+.34*tip;
+                    roughnessFactor=.67-.037*lock;
+                `);
+            };
             const tone=mat([0x382018,0x281e21,0x211913,0x533626,0x31251f,0xc7a16a,0xc2b7a1,0x60412e,0x3f2a20,0x27262a,0x3c2a24,0x95532b,0x39271e,0xc1a073,0x352821,0x533726,0x242328,0x81452f][index%18]);tone.userData.hair=true;
             if(curled&&!covered){
                 const locks=[],up=new THREE.Vector3(0,1,0);
@@ -147,12 +170,19 @@ const ResidentWardrobe=(()=>{
                         const at=new THREE.Vector3(...hairPoint(a,v));
                         const direction=new THREE.Vector3(Math.sin(a),1.4*(1-v),Math.cos(a)).normalize();
                         const size=.0065+.002*Math.sin(5*k+3*band);
-                        at.addScaledVector(direction,-size*.30);
+                        at.addScaledVector(direction,-size*.58);
                         locks.push(new THREE.Matrix4().compose(at,new THREE.Quaternion().setFromUnitVectors(up,direction),
-                            new THREE.Vector3(size*1.35,size,size*1.18)));
+                            new THREE.Vector3(size*1.42,size*1.21,size*.85)));
                     }
                 }
-                const material=mat(index===27?0x604233:0x322620),curls=new THREE.InstancedMesh(new THREE.SphereGeometry(1,9,6),material,locks.length);
+                // Break up the regular sphere silhouette without adding triangles.
+                const curl=new THREE.SphereGeometry(1,9,6),p=curl.attributes.position;
+                for(let i=0;i<p.count;i++){
+                    const x=p.getX(i),y=p.getY(i),z=p.getZ(i);
+                    const twist=1+.10*Math.sin(6*x+4*y)*Math.cos(6*z-3*y);
+                    p.setXYZ(i,x*twist+.23*y,y*twist,z*twist);
+                }
+                const material=mat(index===27?0x604233:0x322620),curls=new THREE.InstancedMesh(curl,material,locks.length);
                 locks.forEach((m,i)=>{curls.setMatrixAt(i,m);curls.setColorAt(i,new THREE.Color().setScalar(.73+.23*(.5+.5*Math.sin(i*13.13))));});
                 curls.name='curl-locks';group.add(curls);
             }

@@ -81,8 +81,11 @@ function poseBedRest(person,act,dt){
         const axis=lateral.clone().applyQuaternion(bone.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
         bone.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(axis,angle));
     };
+    const breath=Math.sin((act.t||0)*1.49)*recline;
     const pitch=1.535*recline-.21*Math.sin(Math.PI*sit);
     bend(hips,pitch);
+    bend(j.spine,.016*breath);
+    j.neck.rotateY(.14*recline+.012*breath);
     // Tuck the chin on the way down, then settle the head last.
     bend(j.neck,-.26*Math.sin(Math.PI*recline)-.065*recline);
     const place=(a,b,c,point,pole,weight)=>{
@@ -199,9 +202,128 @@ function poseChair(person,act,dt){
     }
 }
 
+// Solve the elbow in the final pose, then fade all three rotations together.
+// Interpolating the wrist target alone can flip the elbow as the arm folds.
+const reachForAction=(()=>{
+    let upper,lower,wrist;
+    return (person,side,goal,axis,approach,pole,weight,shape)=>{
+        if(weight<=0)return;
+        const j=person.joints,hand=person.grip[side];
+        if(weight>=1)return hand.reach(goal,axis,approach,pole,1,shape);
+        const a=j['upperarm'+side],b=j['lowerarm'+side],c=j['hand'+side];
+        upper??=a.quaternion.clone();lower??=b.quaternion.clone();wrist??=c.quaternion.clone();
+        upper.copy(a.quaternion);lower.copy(b.quaternion);wrist.copy(c.quaternion);
+        hand.reach(goal,axis,approach,pole,1,shape);
+        a.quaternion.slerp(upper,1-weight);
+        b.quaternion.slerp(lower,1-weight);
+        c.quaternion.slerp(wrist,1-weight);
+    };
+})();
+
+// Hand targets use scene metres. The desk and tap coordinates are local to
+// furniture-extra.js. Neither a rotated desk nor an upstairs room moves the rig.
+function poseTaskHands(person,act){
+    const {body,joints:j,grip}=person,{kind,k,t,item}=act;
+    if(!grip||!j?.spine||!item)return;
+    const seated=act.spot.pose==='sit',smooth=THREE.MathUtils.smoothstep;
+    const w=smooth(k,seated?.53:.1,1);
+    if(!w||!['wash','computer','sit','tv','read','cook','eat'].includes(kind))return;
+    const v=(...p)=>new THREE.Vector3(...p),dir=(...p)=>v(...p).applyQuaternion(body.quaternion);
+    const scale=person.height/1.76;
+    const pitch=angle=>{
+        const right=dir(1,0,0).applyQuaternion(j.spine.parent.getWorldQuaternion(new THREE.Quaternion()).invert());
+        j.spine.quaternion.premultiply(new THREE.Quaternion().setFromAxisAngle(right,angle*w));
+    };
+    const point=(x,y,z)=>v(x,y,z).applyAxisAngle(v(0,1,0),item.rot||0).add(v(item.x,item.y||0,item.z));
+    const look=goal=>{aimWorkHead(person,goal,w*.84);person.life?.focus?.(goal);};
+    if(kind==='read'){
+        pitch(-.075-.012*Math.sin(t*2));
+        return; // The open spread supplies its own grip and gaze points.
+    }
+    if(kind==='wash'||kind==='computer'){
+        const wash=kind==='wash',beat=Math.sin(7*t);
+        pitch(wash?-.31-.036*beat:seated?-.19:-.35);
+        const at=wash?point(0,.972,.02):point(-.12,.79,.065);
+        look(wash?at:point(-.12,.95,.01-.16*smooth(Math.sin(t*1.5),-.5,.4)));
+        for(const side of ['l','r']){
+            const sign=side==='r'?1:-1,hand=grip[side];
+            const press=.5+.5*Math.sin(12*t+sign*1.4);
+            const goal=wash?point(sign*.032+.019*beat,.975+sign*.012*beat,.025+sign*.035*Math.cos(7*t)):
+                point(-.12+sign*.069+.016*Math.sin(t*3+sign),.814-.013*press,.066+.019*Math.cos(t*4+sign));
+            const axis=wash?dir(0,1,0):dir(1,0,0);
+            const approach=wash?dir(-sign,-.4,-.55):dir(0,-1,-.5);
+            hand.relax(wash?.24+.08*beat:.22+.1*press,w,.2);
+            reachForAction(person,side,goal,axis,approach,dir(sign*.68,-1,.4),w);
+            if(!wash&&j['index2'+side])j['index2'+side].rotateX(.23*w*press);
+        }
+        if(act.stream){
+            act.stream.visible=w>.1;
+            act.stream.scale.y=.16*w;
+            act.stream.position.copy(point(0,1.045-.08*w,-.05));
+        }
+        return;
+    }
+    if(kind==='tv'){
+        const screen=act.via||item;
+        pitch(.07+.028*Math.cos(t*1.6));
+        look(v(screen.x,(screen.y||0)+screen.size.y*.57+.04*Math.sin(t*2.3),screen.z));
+    }
+    if(kind==='cook'&&act.propObj&&act.recipe){
+        pitch(-.11-.024*Math.cos(t*3.7));
+        look(act.propObj.position);
+        if(act.recipe?.pot){
+            const left=grip.l;
+            left.relax(.24,w);
+            reachForAction(person,'l',point(-.19,item.size.y+.085,.23),dir(1,0,0),dir(0,-1,-.4),dir(-.6,-1,.5),w);
+        }
+    }
+    if(kind==='eat'&&act.table&&act.propObj){
+        pitch(-.095);
+        const edge=act.propObj.position.clone().add(dir(-.16,.046,.018));
+        grip.l.relax(.17,w);
+        reachForAction(person,'l',edge,dir(1,0,0),dir(0,-1,-.4),dir(-.65,-1,.4),w);
+    }
+    if(!seated||kind!=='sit'&&kind!=='tv')return;
+    for(const side of ['l','r']){
+        const sign=side==='r'?1:-1;
+        const knee=j['shin'+side].getWorldPosition(v()),hip=j['thigh'+side].getWorldPosition(v());
+        const goal=hip.lerp(knee,.68+.055*Math.sin(t*1.5+sign)).add(dir(.026*sign*scale,.096*scale,0));
+        grip[side].relax(.21+.035*Math.sin(t*2+sign),w);
+        reachForAction(person,side,goal,dir(-sign,0,0),dir(-sign*.3,-1,-.4),dir(sign*.55,-1,.75),w);
+    }
+}
+
+// The bowl visits the plate and the lips, while the handle stays in the fist.
+function poseTableSpoon(person,act){
+    const {joints,body,grip}=person,o=act.mouthProp,step=THREE.MathUtils.smoothstep;
+    const seated=act.spot.pose==='sit',w=step(act.k,seated?.56:.15,1);
+    o.visible=w>.02;
+    if(!o.visible)return;
+    const v=(...p)=>new THREE.Vector3(...p),s=person.height/1.76;
+    const cycle=Math.max(0,act.t-(seated?1.15:.72))%2.05;
+    const lift=step(cycle,.15,.86)*(1-step(cycle,1.14,1.9));
+    const mouth=joints.head.getWorldPosition(v()).add(v(0,-.031,.137).multiplyScalar(s)
+        .applyQuaternion(joints.head.getWorldQuaternion(new THREE.Quaternion())));
+    const plate=act.propObj.position.clone();plate.y+=act.order?.09:.052;
+    const tip=plate.clone().lerp(mouth,lift);tip.y+=.043*Math.sin(Math.PI*lift);
+    const axis=v(-.8,-.34+.6*lift,-.54).normalize().applyQuaternion(body.quaternion);
+    const length=.175*s;
+    const palm=tip.clone().addScaledVector(axis,-length);
+    const pole=v(.8,-1,.5).applyQuaternion(body.quaternion);
+    reachForAction(person,'r',palm,axis,v(0,.5,-1).applyQuaternion(body.quaternion),pole,w,.008);grip.r.close(w,.008);
+    grip.r.point(o.position);
+    const toward=tip.sub(o.position);
+    const span=THREE.MathUtils.clamp(toward.length(),length*.91,length*1.09);
+    o.quaternion.setFromUnitVectors(v(0,0,-1),toward.normalize());
+    o.scale.set(s,s,span/.175).multiplyScalar(step(w,0,.32));
+    o.userData.food.visible=cycle<1.02;
+    if(lift<.5)person.life?.focus?.(plate);
+}
+
 // Кусочек еды или стакан движется с ладонью. Точка у губ задана
 // относительно головы, а не пола, и следует за наклоном и ростом.
 function poseMouthProp(person,act){
+    if(act.mouthProp.name==='spoon')return poseTableSpoon(person,act);
     const {body,joints,grip}=person;
     const o=act.mouthProp,drink=act.kind==='drink';
     const v=(...p)=>new THREE.Vector3(...p),scale=person.height/1.76;
@@ -236,22 +358,30 @@ function poseMouthProp(person,act){
 
 // Anchor props to the shoulder line so these targets follow both sitting
 // and standing poses. All points below are in metres, relative to the prop.
-function poseResidentProp(actor,o,kind,weight,pour=0){
+function poseResidentProp(actor,o,kind,weight,pour=0,time=0){
     const {body,joints,grip}=actor;
     if(!grip||weight<=0)return;
     const v=(x,y,z)=>new THREE.Vector3(x,y,z);
     const world=body.getWorldQuaternion(new THREE.Quaternion());
     const right=joints.upperarmr.getWorldPosition(v());
     if(kind==='book'){
+        const open=o.userData.page,scale=actor.height/1.76;
+        if(open){
+            const phase=time%5.3;
+            open.visible=phase>4.45;
+            open.rotation.y=-.23-2.68*THREE.MathUtils.smoothstep(phase,4.45,5.3);
+            o.scale.setScalar(scale*THREE.MathUtils.smoothstep(weight,.05,.68));
+        }
         o.position.copy(right).lerp(joints.upperarml.getWorldPosition(v()),.5)
-            .add(v(0,-.19,-.325).applyQuaternion(world));
-        o.quaternion.copy(world);o.rotateX(-.79);
+            .add((open?v(0,-.094-.14*(1-weight)+.009*Math.sin(time*2),-.334).multiplyScalar(scale):v(0,-.19,-.325)).applyQuaternion(world));
+        o.quaternion.copy(world);o.rotateX(-.79+.028*Math.sin(time*1.7));
+        if(open)aimWorkHead(actor,o.localToWorld(v(.065*Math.sin(time*2),.03,0)),weight*.85);
         const axis=v(0,1,0).applyQuaternion(o.quaternion);
         for(const side of ['r','l']){
             const sign=side==='r'?1:-1;
-            const target=o.localToWorld(v(.076*sign,-.04,0));
+            const target=o.localToWorld(open?v(.129*sign,-.039,.012):v(.076*sign,-.04,0));
             const approach=v(-sign,0,0).applyQuaternion(o.quaternion);
-            grip[side].reach(target,axis,approach,v(.5*sign,-1,.2).applyQuaternion(world),weight,'book');
+            reachForAction(actor,side,target,axis,approach,v(.5*sign,-1,.2).applyQuaternion(world),weight,'book');
             grip[side].close(weight,'book');
         }
         return;
@@ -259,9 +389,11 @@ function poseResidentProp(actor,o,kind,weight,pour=0){
     if(kind==='can'){
         // Both can models have their origin on the handle. Aim at the bed
         // from the right side of the body, rotating around the closed palm.
-        o.quaternion.copy(world);o.rotateY(Math.PI+.32);o.rotateX(.93*pour);
+        // A short reach leaves little spare travel for sweeping the spout.
+        const sway=pour*THREE.MathUtils.smoothstep(actor.height,1.52,1.74);
+        o.quaternion.copy(world);o.rotateY(Math.PI+.32+.043*sway*Math.sin(time*3));o.rotateX(.93*pour);
         const scale=actor.height/1.76;
-        const target=body.localToWorld(v(.16*scale,(1.145+.032*pour)*scale,-Math.max(.215,.235*scale)));
+        const target=body.localToWorld(v(.16*scale,(1.145+.032*pour+.009*sway*Math.sin(time*3.5))*scale,-Math.max(.215,.235*scale)));
         const axis=v(0,1,0).applyQuaternion(o.quaternion);
         const approach=v(.25,0,1).applyQuaternion(o.quaternion);
         // Длина рук разная. Если локоть уже разогнут, подаём всю лейку
@@ -270,11 +402,11 @@ function poseResidentProp(actor,o,kind,weight,pour=0){
         const rim=v(.081,.064,.14).multiply(o.scale).applyQuaternion(o.quaternion);
         const brace=rim.clone().add(target);
         target.add(grip.l.assist(brace,axis,support,v()));
-        grip.r.reach(target,axis,approach,v(.6,-1,.6).applyQuaternion(world),weight);
+        reachForAction(actor,'r',target,axis,approach,v(.6,-1,.6).applyQuaternion(world),weight);
         grip.r.close(weight,true);
         grip.r.point(o.position);
         brace.copy(o.position).add(rim);
-        grip.l.reach(brace,axis,support,v(-.55,-1,.16).applyQuaternion(world),weight);
+        reachForAction(actor,'l',brace,axis,support,v(-.55,-1,.16).applyQuaternion(world),weight);
         grip.l.close(.36*weight,true);
         return;
     }
@@ -660,7 +792,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             spot:{x:item.x,z:item.z,y:(item.y||0)+.12,yaw:(item.rot||0)+Math.PI/2,pose:'sit'},
             approach:standIn(item,.5),seconds:10,mood:'sit'}));
         if(g==='sink'){
-            add('Помыть руки','🧼',()=>go('wash',item,{spot:faceSpot(standSpot(item),item),approach:standIn(item,.5),seconds:5}));
+            add('Помыть руки','🧼',()=>go('wash',item,{spot:faceSpot(standSpot(item,.20),item),approach:standIn(item,.5),seconds:5}));
             add('Попить воды','🥛',()=>go('drink',item,{spot:faceSpot(standSpot(item),item),approach:standIn(item,.5),seconds:3.5,done:()=>react('smile')}));
         }
         if(g==='shower')add('Принять душ','🚿',()=>go('shower',item,{spot:{x:item.x,z:item.z,y:item.y||0,yaw:(item.rot||0)+Math.PI,pose:'stand'},approach:standIn(item,.5),seconds:10}));
@@ -871,8 +1003,33 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         const m=(c,o={})=>new THREE.MeshStandardMaterial({color:c,roughness:.6,...o});
         const g=new THREE.Group();
         if(kind==='book'){
-            g.add(new THREE.Mesh(new THREE.BoxGeometry(.16,.22,.03),m(0x8e3a32)));
-            const pages=new THREE.Mesh(new THREE.BoxGeometry(.15,.21,.031),m(0xf1e9d6));pages.position.x=.006;g.add(pages);
+            g.name='open-book';
+            const cover=m(0x24575a),paper=m(0xfff2ce),ink=m(0x986454),gold=m(0xebaa37);
+            for(const sign of [-1,1]){
+                const leaf=new THREE.Group();g.add(leaf);leaf.rotation.y=-sign*.21;
+                function box(x,y,z,w,h,d,mat){
+                    const part=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),mat);
+                    part.position.set(sign*x,y,z);leaf.add(part);
+                }
+                box(.074,0,-.018,.148,.213,.008,cover);
+                box(.071,0,-.009,.141,.201,.018,paper);
+                box(.072,.047,.001,.099,.058,.002,sign>0?gold:cover);
+                for(let i=0;i<4;i++)box(.066,-.007-i*.017,.001,.088-i*.006,.005,.002,ink);
+                box(.07,0,-.023,.11,.17,.002,gold);
+                box(.07,0,-.025,.103,.163,.002,cover);
+            }
+            g.userData.page=new THREE.Mesh(new THREE.BoxGeometry(.14,.198,.002),paper);
+            g.userData.page.geometry.translate(.07,0,0);g.add(g.userData.page);
+        }
+        if(kind==='spoon'){
+            const steel=m(0xdce8e7,{metalness:.32,roughness:.24});
+            const shaft=new THREE.Mesh(new THREE.CylinderGeometry(.006,.008,.177,10),steel);
+            shaft.rotation.x=-Math.PI/2;shaft.position.z=-.064;
+            const bowl=new THREE.Mesh(new THREE.SphereGeometry(.026,16,10),steel);
+            bowl.scale.set(.86,.35,1.42);bowl.position.z=-.175;
+            const food=new THREE.Mesh(new THREE.SphereGeometry(.018,12,8),m(0xd97825));
+            food.position.set(0,.009,-.175);food.scale.set(.95,.56,1.18);
+            g.add(shaft,bowl,food);g.userData.food=food;
         }
         if(kind==='sip'){
             const cup=new THREE.Mesh(new THREE.CylinderGeometry(.039,.032,.121,20),m(0x78baca));
@@ -1366,6 +1523,11 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         }
         act={...plan,from:{x:pos.x,z:pos.z,y:pos.y,yaw:resident.rotation.y},k:0,t:0,leaving:false};
         plan=null;
+        if(act.kind==='wash'&&act.item?.id==='kitchen_sink'){
+            act.stream=new THREE.Mesh(new THREE.CylinderGeometry(.005,.009,1,8),
+                new THREE.MeshBasicMaterial({color:0x97e4ff,transparent:true,opacity:.8,depthWrite:false}));
+            act.stream.visible=false;resident.parent.add(act.stream);
+        }
         if(act.kind==='fridge')act.door=act.item.obj.getObjectByName?.('cold-door');
         if(act.food){
             act.propObj=makeProp('plate');act.propObj.visible=false;resident.parent.add(act.propObj);
@@ -1374,7 +1536,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             act.screen=act.via||act.item;toggleTv(act.screen);
         }
         if((act.kind==='eat'||act.kind==='drink')&&person?.grip){
-            const kind=act.kind==='eat'?'bite':'sip';
+            const kind=act.kind==='drink'?'sip':act.table&&act.prop==='plate'?'spoon':'bite';
             const o=act.mouthProp=makeProp(kind);
             o.name=kind;o.visible=false;resident.parent.add(o);
         }
@@ -1568,11 +1730,11 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
     }
     function holdProp(dt){
         const o=act.propObj,book=act.prop==='book',can=act.prop==='can';
-        const weight=THREE.MathUtils.smoothstep(act.k,0,can?.8:book?.6:.3);
+        const weight=THREE.MathUtils.smoothstep(act.k,book&&act.spot.pose==='sit'?.59:0,can?.8:book?.98:.3);
         const pour=can?THREE.MathUtils.smoothstep(act.k,.25,.95)*
             (1-THREE.MathUtils.smoothstep(act.t,act.seconds-.55,act.seconds)):0;
-        o.visible=!!person.grip&&(book?weight===1:can?act.k>.3:weight>.05);
-        poseResidentProp(person,o,act.prop,weight,pour);
+        o.visible=!!person.grip&&(book?weight>.06:can?act.k>.3:weight>.05);
+        poseResidentProp(person,o,act.prop,weight,pour,act.t);
         if(o.visible)person.life?.focus?.(o.position);
         if(o.visible&&can){
             if(!o.children.length)simpleCan(o);
@@ -1593,6 +1755,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
         if(act.rest){poseBedRest(person,act,dt);poseBedQuilt(person,act);return true;}
         if(act.targets&&act.spot.pose==='sit'){
             poseChair(person,act,dt);
+            poseTaskHands(person,act);
             if(act.held&&act.propObj)holdProp(dt);
             if(act.mouthProp&&!(act.order&&act.leaving))poseMouthProp(person,act);
             return true;
@@ -1617,7 +1780,9 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             else p.y=act.from.y+(s.y-.45)*e;
         }else{
             // До смены клипа хвата ладонь должна успеть занять своё место.
-            play(e>(act.mouthProp ? .9 : .5)?mood:'idle',dt);
+            // The CMU wash clip lifts a hand to the face. For a sink we need a
+            // stable base for both arms. The shower still uses the original clip.
+            play(act.kind!=='wash'&&e>(act.mouthProp ? .9 : .5)?mood:'idle',dt);
             p.y=act.from.y;
             if(act.kind==='shower'){
                 showerStream(act);
@@ -1640,6 +1805,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             if(act.kind==='shake'&&typeof poseTreeShake==='function')poseTreeShake(person,act,e);
         }
         if(act.kind==='fridge'||act.kind==='mirror'&&groupOf(act.item.id)==='wardrobe')reachAppliance(act,e);
+        poseTaskHands(person,act);
         if(act.recipe&&act.propObj)stir(act.propObj,e,act.t);
         if((act.held||act.inHand)&&act.propObj)holdProp(dt);
         if(act.mouthProp)poseMouthProp(person,act);
@@ -1664,7 +1830,7 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             person.grip.l.close(weight);
         }
         const hand=person.grip.r;
-        hand.reach(target,axis,v(0,0,-1).applyQuaternion(pan.quaternion),v(.6,-1,.35).applyQuaternion(pan.quaternion),weight);
+        reachForAction(person,'r',target,axis,v(0,0,-1).applyQuaternion(pan.quaternion),v(.6,-1,.35).applyQuaternion(pan.quaternion),weight);
         hand.close(weight,true);
         // Fit the spoon to the achieved grip as well as the target: the
         // shortest residents cannot always reach across the far side.
@@ -1782,4 +1948,109 @@ function createObjectActs(THREE,{scene,furniture,collision,earth,person,resident
             return act.recipe?'cook':act.kind;
         },
         get interaction(){return act?.pose||plan?.pose;},get busy(){return !!act||!!plan;}};
+}
+
+// A phone is placed from the achieved grip, including during pickup and release.
+// Reuse one per caller. It belongs to the actor so removal also removes the prop.
+function makeActionPhone(){
+    const g=new THREE.Group();g.name='action-phone';
+    function panel(w,h,d,z,color){
+        const part=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color,roughness:.38}));
+        part.position.z=z;g.add(part);return part;
+    }
+    panel(.078,.154,.012,0,0x18354d);
+    panel(.069,.136,.001,.0065,0x65bdd5);
+    panel(.032,.029,.003,-.007,0x162127).position.set(-.016,.052,-.007);
+    return g;
+}
+function poseActionPhone(actor,phone,w,t){
+    const {body,joints,grip}=actor;
+    const v=(...p)=>new THREE.Vector3(...p),q=body.getWorldQuaternion(new THREE.Quaternion());
+    const local=(...p)=>v(...p).applyQuaternion(q),s=actor.height/1.76;
+    const head=joints.head.getWorldPosition(v()),ear=head.add(local(.107,-.046,-.012).multiplyScalar(s));
+    const target=ear.add(local(.034*(1-w),-.43*(1-w),-.16*(1-w)).multiplyScalar(s));
+    const axis=local(.055,.98,.18+.042*Math.sin(t*2)).normalize();
+    const normal=local(-1,0,-.14).normalize(),hand=grip.r;
+    reachForAction(actor,'r',target,axis,normal,local(.48,-1,-.27),w,'book');
+    hand.close(w,'book');
+    const x=v().crossVectors(axis,normal).normalize();
+    phone.quaternion.setFromRotationMatrix(new THREE.Matrix4().makeBasis(x,axis,normal.crossVectors(x,axis)));
+    hand.point(phone.position);
+    if(phone.parent){
+        phone.parent.worldToLocal(phone.position);
+        phone.quaternion.premultiply(phone.parent.getWorldQuaternion(q).invert());
+    }
+    phone.scale.setScalar(s*THREE.MathUtils.smoothstep(w,0,.35));
+}
+globalThis.updateActionPhone=(()=>{
+    const calls=new WeakMap();
+    return (actor,on,dt,blocked=false)=>{
+        if(!actor)return;
+        let call=calls.get(actor);
+        if(!call){
+            if(!on||!actor.grip)return;
+            call={phone:makeActionPhone(),time:0,k:0};calls.set(actor,call);
+            actor.body.add(call.phone);
+        }
+        call.k=blocked?0:THREE.MathUtils.clamp(call.k+(on?dt:-dt)/.53,0,1);
+        call.phone.visible=call.k>0;
+        if(call.k)poseActionPhone(actor,call.phone,THREE.MathUtils.smoothstep(call.k,0,1),call.time+=dt);
+    };
+})();
+
+// Overlay on the two already sampled skeletons. Never translate either collision
+// root or change the step phase. Only solve within arm's reach on the same floor.
+function createPairPose(){
+    let weight=0,mode=null,time=0,previous=null;
+    const v=(...p)=>new THREE.Vector3(...p);
+    return function pair(a,b,kind,dt){
+        if(!a?.grip||!b?.grip||a===b||b!==previous&&!kind){weight=0;previous=null;return false;}
+        if(previous!==b||kind&&kind!==mode){previous=b;weight=0;time=0;mode=kind;}
+        const A=a.body.getWorldPosition(v()),B=b.body.getWorldPosition(v());
+        const forward=B.clone().sub(A).setY(0),distance=forward.length();
+        const hug=mode==='hug';
+        const near=kind&&distance>.16&&distance<(hug?.56:.86)&&Math.abs(A.y-B.y)<.28;
+        weight=THREE.MathUtils.clamp(weight+(near?dt/.48:-dt/.34),0,1);
+        if(!weight||distance>1.05||distance<.12||Math.abs(A.y-B.y)>.4){previous=null;weight=0;return false;}
+        const w=THREE.MathUtils.smoothstep(weight,0,1);
+        time+=dt;forward.normalize();
+        const up=v(0,1,0),across=v().crossVectors(forward,up);
+        function place(person,side,target,axis,approach,pole){
+            const grip=person.grip[side];
+            grip.relax(hug?.12:.38,w,.18);
+            reachForAction(person,side,target,axis,approach,pole,w);
+        }
+        if(!hug){
+            // Current shoulder positions include arm swing, slope and child scale.
+            const shoulder=a.joints.upperarmr.getWorldPosition(v());
+            const other=b.joints.upperarml.getWorldPosition(v());
+            if(forward.dot(v(1,0,0).transformDirection(a.body.matrixWorld))<.45){weight=0;return false;}
+            const mid=shoulder.clone().lerp(other,.5).addScaledVector(across,.06+.028*Math.sin(time*4));
+            mid.y=Math.max(shoulder.y-a.height*.304,other.y-b.height*.304,
+                Math.min(shoulder.y,other.y)-Math.min(a.height,b.height)*.267)+.017*Math.sin(time*4);
+            for(const [p,side,s] of [[a,'r',1],[b,'l',-1]]){
+                const pole=forward.clone().multiplyScalar(-s*.35).addScaledVector(across,-.8).addScaledVector(up,-.6);
+                place(p,side,mid.clone().addScaledVector(forward,-s*.014),up,forward.clone().multiplyScalar(s),pole);
+            }
+            return true;
+        }
+        // Opposite heights on each side prevent the two forearms intersecting.
+        for(const [p,other,d] of [[a,b,1],[b,a,-1]]){
+            const back=other.joints.chest.getWorldPosition(v());
+            const otherSize=other.height/1.76;
+            for(const [side,s] of [['r',1],['l',-1]]){
+                // With a smaller companion, let the lower arms go around
+                // the waist and the higher arms rest on the shoulders.
+                const difference=p.height-other.height;
+                const unequal=THREE.MathUtils.smoothstep(Math.abs(difference),.12,.60);
+                const goal=back.clone().addScaledVector(forward,d*(.115-.147*unequal)*otherSize)
+                    .addScaledVector(across,s*d*.105*otherSize);
+                goal.y+=otherSize*(.055+s*.087+.014*Math.sin(time*3))+
+                    unequal*THREE.MathUtils.clamp(difference*.53,-.42,.17);
+                const pole=across.clone().multiplyScalar(s*d).addScaledVector(up,-.32);
+                place(p,side,goal,up,forward.clone().multiplyScalar(-d).addScaledVector(up,-.6*unequal),pole);
+            }
+        }
+        return true;
+    };
 }

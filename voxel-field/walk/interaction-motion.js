@@ -189,19 +189,22 @@ function sampleWalkingSurface(out,earth,p,terrain,beach,energy){
 // collision body still owns the actual translation and final landing.
 function poseLedgeStep(actor,dt,phase){
     const smooth=THREE.MathUtils.smoothstep;
-    actor.play('walk',24,dt,.86+.14*phase,true);
+    actor.play('walk',24,dt,.86+.14*smooth(phase,0,1),true);
     const weight=smooth(phase,0,.22)*(1-smooth(phase,.68,1));
-    const push=smooth(phase,.28,.59)*(1-smooth(phase,.69,1));
+    // Lift first, then press off the trailing leg as the body moves over the edge.
+    const push=smooth(phase,.37,.65)*(1-smooth(phase,.72,1));
+    const reach=smooth(phase,0,.21)*(1-smooth(phase,.43,.84));
+    const settle=smooth(phase,.56,.76)*(1-smooth(phase,.76,1));
     const j=actor.joints;
     j.thighl.rotateX(-.67*weight);
     j.shinl.rotateX(.91*weight);
     j.footl.rotateX(-.24*weight);
     j.thighr.rotateX(-.3*push);
     j.shinr.rotateX(.57*push);
-    j.spine.rotateX(.19*weight);
+    j.spine.rotateX(.15*weight+.09*reach+.05*settle);
     j.neck.rotateX(-.1*weight);
-    j.upperarmr.rotateX(-.20*weight);
-    j.upperarml.rotateX(.17*weight);
+    j.upperarmr.rotateX(-.38*reach+.10*settle);
+    j.upperarml.rotateX(.17*weight-.24*push);
 }
 
 // Короткая передышка на корточках после остановки. Движение и любое

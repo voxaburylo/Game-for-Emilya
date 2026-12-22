@@ -1006,13 +1006,16 @@ function createResidentGait(actor,physics){
     let running=false,walking=false,active=false,yaw=0,speed=0,bank=0,lean=0,fall=0,landing=0;
     let release=0,phase=0,runMix=0,stopping=0,look=0,grade=0,distance=0;
     let torsoPitch=0,turnRate=0,lastX=0,lastZ=0,brake=0;
-    let pathGrade=0,across=0,previousHip=null;
+    const course=vec();
+    let lastY=body.position.y,descent=0,impactAge=0,joy=0;
+    let cutTime=0,pathGrade=0,across=0,previousHip=null;
     function releaseFeet(){
-        for(const leg of legs){leg.across=0;leg.locked=leg.leaving=leg.prepared=leg.starting=leg.launch=false;leg.correction.set(0,0,0);leg.twist=leg.lift=0;}
+        for(const leg of legs){leg.toeOff=null;leg.across=0;leg.locked=leg.leaving=leg.prepared=leg.starting=false;leg.correction.set(0,0,0);leg.twist=leg.lift=0;}
         stopping=leadSide=pivotLag=0;pivot=null;planted=false;
     }
     function reset(){
-        release=tired=softness=torsoPitch=turnRate=brake=pathGrade=across=0;previousHip=null;
+        descent=impactAge=joy=0;lastY=body.position.y;
+        cutTime=release=tired=softness=torsoPitch=turnRate=brake=pathGrade=across=0;previousHip=null;
         for(const {joint} of hems)joint.scale.y=1;
         running=walking=active=false;speed=bank=lean=fall=landing=phase=runMix=look=grade=distance=0;
         releaseFeet();
@@ -1029,30 +1032,22 @@ function createResidentGait(actor,physics){
             if(t<=stance){
                 leg.starting=false;
                 if(!leg.locked){
-                    if(!leg.prepared||Math.hypot(target.x-anchor.x,target.z-anchor.z)>length*.11){
+                    if(!leg.prepared){
                         anchor.copy(target);leg.anchorYaw=angle;
                     }
                     leg.locked=true;leg.leaving=leg.prepared=false;
                 }
                 correction.subVectors(anchor,target);correction.y=0;
-                // Освобождаем опору при телепорте или развороте на месте.
-                const drift=correction.length()/length;
-                const twist=Math.atan2(Math.sin(leg.anchorYaw-angle),Math.cos(leg.anchorYaw-angle));
-                // При старте из поворота загруженная нога остаётся на месте
-                // дольше, пока таз догоняет новое направление первого шага.
-                const hold=leg.launch
-                    ?(1-step(drift,.46,.62))*(1-step(Math.abs(twist),1.65,2.12))
-                    :(1-step(drift,.21,.46))*(1-step(Math.abs(twist),.79,1.14));
-                correction.multiplyScalar(hold);
-                leg.twist=twist*hold;
+                // Support is a world-space constraint. A change in heading alone
+                // must not move the loaded shoe. Reset handles map jumps.
+                leg.twist=wrap(leg.anchorYaw-angle);
                 heading+=leg.twist;
                 target.add(correction);
                 leg.lastContact.copy(target);
                 leg.contactYaw=heading;
-                if(hold<.01)leg.locked=leg.launch=false;
             }else{
                 const keep=1-step(swing,0,.52);
-                if(leg.locked){leg.leaving=true;leg.locked=leg.launch=false;}
+                if(leg.locked){leg.leaving=true;leg.locked=false;}
                 heading+=leg.twist*keep;
                 target.addScaledVector(correction,keep);
                 if(leg.starting){
@@ -1070,7 +1065,7 @@ function createResidentGait(actor,physics){
                 }
             }
         }else{
-            leg.locked=leg.leaving=leg.prepared=leg.starting=leg.launch=false;leg.twist=0;correction.set(0,0,0);
+            leg.locked=leg.leaving=leg.prepared=leg.starting=false;leg.twist=0;correction.set(0,0,0);
             if(stopping>0){
                 // Сначала снимаем вес, затем переносим и разворачиваем ботинок.
                 // До этого даже неподвижная опора сразу принимала угол таза.
@@ -1080,7 +1075,7 @@ function createResidentGait(actor,physics){
                 const span=Math.hypot(leg.stop.x-target.x,leg.stop.z-target.z)+.12*Math.abs(turn);
                 const arc=Math.min(.06,length*.10)*step(span,0,.045);
                 const raised=leg.delay?0:step(leg.stopLift,0,.04);
-                const move=step(u,.14*(1-raised),.86);
+                const move=step(u,.14*(1-raised),.78);
                 target.lerp(leg.stop,1-move);
                 heading+=turn*(1-move);
                 // Если бег прервался в полёте, нижняя стопа первой принимает вес.
@@ -1240,7 +1235,7 @@ function createResidentGait(actor,physics){
         leg.stop.copy(leg.target);leg.stopYaw=body.rotation.y;
         leg.foot.quaternion.copy(leg.foot.parent.getWorldQuaternion(parent).invert())
             .multiply(body.quaternion).multiply(rotation.setFromAxisAngle(axis.set(1,0,0),leg.pitch)).multiply(leg.neutral);
-        leg.locked=leg.leaving=leg.prepared=false;leg.twist=0;leg.correction.set(0,0,0);
+        leg.toeOff=null;leg.locked=leg.leaving=leg.prepared=false;leg.twist=0;leg.correction.set(0,0,0);
     }
     // При остановке на лестнице возвращаем обе ноги на одну ступень.
     // Точки носка и пятки не должны нащупать соседние ступеньки.
@@ -1259,10 +1254,25 @@ function createResidentGait(actor,physics){
         leg.foot.quaternion.copy(leg.foot.parent.getWorldQuaternion(parent).invert())
             .multiply(rotation.setFromAxisAngle(up,heading)).multiply(leg.neutral);
         leg.slope=leg.pitch=0;
-        leg.locked=leg.leaving=leg.prepared=false;leg.twist=0;leg.correction.set(0,0,0);
+        leg.toeOff=null;leg.locked=leg.leaving=leg.prepared=false;leg.twist=0;leg.correction.set(0,0,0);
     }
-    function walkFoot(leg,t,angle,stance,weight,effort,pace,spin){
+    function walkFoot(leg,t,angle,stance,weight,effort,pace,spin,accelerating){
         const {target,rest}=leg;
+        // During a reversal velocity changes before the body finishes turning.
+        // Unload the shoe early instead of pulling the hips down to chase it.
+        if(!walking||t<leg.lastPhase||leg.starting)leg.toeOff=null;
+        if((leg.locked||leg.prepared)&&t<=stance&&runMix>.2&&cutTime>0){
+            const span=delta.subVectors(leg.anchor,body.position);span.y=0;
+            if(span.length()>length*.45&&span.dot(course)<-length*.20){
+                leg.toeOff=Math.max(0,t-.08);
+                if(leg.prepared){
+                    leg.lastContact.copy(leg.anchor);leg.contactYaw=leg.anchorYaw;
+                    leg.prepared=false;leg.leaving=true;
+                }
+            }
+        }
+        leg.lastPhase=t;
+        if(leg.toeOff!=null)stance=Math.min(stance,leg.toeOff);
         const swing=clamp((t-stance)/(1-stance),0,1);
         const arch=Math.sin(Math.PI*swing);
         // На границе опоры скорость вдоль тела равна минус скорости
@@ -1276,9 +1286,13 @@ function createResidentGait(actor,physics){
             clamp(pathGrade,-.45,.45)*length*effort*.41;
         target.copy(body.position).addScaledVector(forward,along-rest.z)
             .addScaledVector(side,rest.x*(1-.18*weight));
+        if(walking&&course.lengthSq()>.5&&runMix>.1){
+            const blend=step(1-course.dot(forward),.005,.55)*runMix;
+            target.addScaledVector(course,along*blend).addScaledVector(forward,-along*blend);
+        }
         // На тесном повороте шаг короткий, но ботинку всё равно нужен просвет.
-        const clearance=Math.max(effort,weight*((child?.62:.35)+.32*step(turnRate,.1,1.2)));
-        const lift=clearance*length*(.119+(child?.137:.17)*runMix+.026*softness)*arch*(1+.14*Math.cos(Math.PI*swing));
+        const clearance=Math.max(leg.starting?.88*step(pace,.3,1.4):0,effort,weight*((child?.62:.35)+.32*step(turnRate,.1,1.2)));
+        const lift=clearance*length*(.119+(child?.137:.17)*runMix+.026*softness+.035*joy-.019*tired)*arch*(1+.14*Math.cos(Math.PI*swing));
         // Приближаем свободную стопу к будущей точке касания. На дуге
         // учитываем не только ход, но и поворот туловища до приземления.
         let heading=placeFoot(leg,angle,t,stance,swing,lift);
@@ -1292,7 +1306,9 @@ function createResidentGait(actor,physics){
             target.addScaledVector(side,-(along-rest.z+pace*landing*.5)*yawAhead);
             // Между кадрами пятка может уже коснуться земли. Сохраняем
             // рассчитанное место посадки, чтобы не сдвинуть его на целый кадр.
-            if(ahead>.98){
+            if(leg.prepared&&lift<.02&&(cutTime>0||accelerating||leg.starting)){
+                target.copy(leg.anchor);heading=leg.anchorYaw;
+            }else if(ahead>.98||(child&&swing>.86&&lift<.018)){
                 leg.anchor.copy(target);leg.anchorYaw=heading;leg.prepared=true;
             }
         }
@@ -1306,6 +1322,13 @@ function createResidentGait(actor,physics){
             target.addScaledVector(forward,(clamp(stride,-reach,reach)-stride)*cut);
             if(leg.prepared)leg.anchor.copy(target);
         }
+        // Only the airborne leg may shorten its arc to stay within reach.
+        if(walking&&swing>0&&swing<.8&&runMix>.1&&cutTime>0){
+            delta.subVectors(target,body.position);delta.y=0;
+            const radius=length*.46+lift*.72;
+            if(delta.lengthSq()>radius*radius)
+                target.addScaledVector(delta,(radius/delta.length()-1)*step(lift,.019,.05));
+        }
         if(planted){
             heading=pivotFoot(leg);
             leg.anchor.copy(target);leg.anchorYaw=heading;
@@ -1318,7 +1341,11 @@ function createResidentGait(actor,physics){
         // Обычный бег и пропуск кадра укладываются в предел скорости с запасом.
         const {x,z}=body.position;
         if(active&&(x-lastX)**2+(z-lastZ)**2>Math.max(1.1,5.5*dt+.25)**2)reset();
-        lastX=x;lastZ=z;
+        course.set(x-lastX,0,z-lastZ);
+        if(!active||course.lengthSq()<1e-9)course.set(0,0,0);
+        else course.normalize();
+        const vertical=active&&dt>0?(body.position.y-lastY)/dt:0;
+        lastY=body.position.y;lastX=x;lastZ=z;
         const angle=body.rotation.y;
         const spin=active&&dt>0?Math.atan2(Math.sin(angle-yaw),Math.cos(angle-yaw))/dt:0;
         const accel=active&&dt>0?(pace-speed)/dt:0;
@@ -1333,11 +1360,14 @@ function createResidentGait(actor,physics){
         if(!active&&actor.grip?.capture())release=releaseTime;
         yaw=angle;speed=pace;active=true;
         forward.set(-Math.sin(angle),0,-Math.cos(angle));side.set(-forward.z,0,forward.x);
+        const cutting=Math.abs(spin)>3||(course.lengthSq()>.5&&course.dot(forward)<.9);
+        cutTime=cutting ? .45 : Math.max(0,cutTime-dt);
         tired+=((params?.tired||0)-tired)*smooth;
         softness+=((params?.softness||0)-softness)*smooth;
+        joy+=(clamp(actor.life?.mood||0,0,1)*(1-tired)-joy)*smooth;
         const moved=walking;
-        running=pace>(running?2.05:2.45)*Math.sqrt(size);
-        walking=pace>(walking?.08:.14);
+        running=!physics.falling&&pace>(running?2.05:2.45)*Math.sqrt(size);
+        walking=!physics.falling&&pace>(walking?.08:.14);
         const tread=physics.tread?.(body.position.x,body.position.z);
         const facing=tread?forward.x*tread.dx+forward.z*tread.dz:0;
         const onTread=tread&&Math.abs(body.position.y-tread.y)<.06;
@@ -1362,8 +1392,8 @@ function createResidentGait(actor,physics){
         }else pathGrade=0;
         const hill=step(Math.max(Math.abs(pathGrade),Math.abs(grade)),.07,.48);
         runMix+=(Number(running)-runMix)*smooth;
-        const stride=length*(1.53+.91*runMix)*(1-hill*.34)*
-            (1-.075*tired-.08*softness)*style.stride;
+        const stride=length*(1.53+.91*runMix)*(1-hill*.34)*(1-.17*runMix*step(cutTime,0,.38))*
+            (1-.09*tired-.08*softness+.045*joy)*style.stride;
         // За полшага не даём тазу развернуться слишком далеко от опорной
         // ноги. Сглаживание убирает подскоки при рывках джойстика.
         const turning=walking&&!running&&!stairs&&!physics.falling;
@@ -1384,7 +1414,6 @@ function createResidentGait(actor,physics){
             const support=pivot?legs[+(pivot===legs[0])]:legs[leadSide?+(leadSide>0):closest];
             entryPhase=.16+support.offset;
             support.locked=true;
-            support.launch=!!pivot||Math.abs(pivotLag)>.01;
             for(const leg of legs)leg.starting=leg!==support;
         }
         if(walking)leadSide=0;
@@ -1396,7 +1425,7 @@ function createResidentGait(actor,physics){
             const next=stairs?2*tread.depth:pace/actor.strideFrequency;
             distance+=(next-distance)*(moved||stopping?1-Math.exp(-dt*11):1);
             stopping=0;
-        }else if(moved&&!fall){
+        }else if(moved&&!physics.falling&&!fall){
             // Сначала приставляем свободную ногу, затем разгружаем опорную.
             stopping=stopTime;
             const free=legs[0].lift>legs[1].lift?legs[0]:legs[1];
@@ -1417,19 +1446,37 @@ function createResidentGait(actor,physics){
         if(physics.falling){
             previousHip=null;across=0;fall+=dt;landing=0;
             for(const {joint} of hems)joint.scale.y=1;
-            const lift=Math.min(1,fall*5);
-            turn(j.upperarml,forward,lift*.39);turn(j.upperarmr,forward,-lift*.39);
-            turn(j.spine,side,-lift*.11);
-            turn(j.thighl,side,lift*.30);turn(j.shinl,side,-lift*.47);
-            turn(j.thighr,side,lift*.12);turn(j.shinr,side,-lift*.31);
+            // The collision body owns the trajectory. Use its actual descent
+            // and clearance, including when the landing surface is higher.
+            const jump=physics.jumping;
+            const height=body.position.y-ground(x,z);
+            const air=step(fall,0,.15);
+            descent=Math.max(descent,-vertical);
+            const prepare=step(descent,.2,1.8)*(1-step(height,.025,.32*size));
+            const tuck=air*(1-.88*prepare);
+            const spread=air*(jump?.39:.66)*(1-.4*prepare);
+            turn(j.upperarml,forward,spread);turn(j.upperarmr,forward,-spread);
+            turn(j.spine,side,-.095*air-.09*prepare);
+            const lead=phase<.5?'r':'l';
+            for(const s of ['l','r']){
+                const drive=jump&&s===lead;
+                turn(j['thigh'+s],side,(drive?.61:jump?.22:.16)*tuck+.11*prepare);
+                turn(j['shin'+s],side,-(drive?.82:jump?.52:.32)*tuck-.22*prepare);
+                turn(j['foot'+s],side,-.14*tuck);
+                turn(j['upperarm'+s],side,(s===lead?-1:1)*tuck*(jump?.32:.10));
+            }
             // Даже при dt=0 в воздухе нет шага, который нужно завершить.
             walking=false;
             releaseFeet();
             return;
         }
-        if(fall){landing=Math.min(.135,fall*.29);fall=0;}
-        const sink=landing+length*.01*brake;
-        landing*=Math.exp(-dt*11);
+        if(fall){
+            landing=Math.min(.135,fall*.29,.095+.009*descent);
+            impactAge=fall=descent=0;
+        }
+        // Compress on contact, then release over several frames.
+        const sink=landing*(.76+.24*step(impactAge,0,.05))*(1-step(impactAge,.05,.32))+length*.01*brake;
+        if(landing){impactAge+=dt;if(impactAge>.32)landing=0;}
         // При торможении корпус выпрямляется с небольшим запаздыванием.
         // Удар при приземлении передаём сразу, независимо от темпа бега.
         // В гору человек заметно подаётся грудью вперёд, под гору почти
@@ -1470,6 +1517,9 @@ function createResidentGait(actor,physics){
         // Противоход плеч и таза уже записан в клипах вместе со взмахом рук.
         // Второй поворот груди гасил этот взмах и раскачивал голову.
         turn(j.spine,forward,-sway*.8);
+        const swingStyle=effort*(1-runMix)*(.12*joy-.085*tired)*Math.sin(cycle);
+        turn(j.upperarml,side,swingStyle);
+        turn(j.upperarmr,side,-swingStyle);
         let ceiling=Infinity,footing=0;
         for(const leg of legs){
             const {thigh,target}=leg;
@@ -1479,12 +1529,12 @@ function createResidentGait(actor,physics){
             }else if(onTread&&!walking){
                 restOnTread(leg,tread,angle);
             }else{
-                walkFoot(leg,t,angle,stance,weight,effort,pace,spin);
+                walkFoot(leg,t,angle,stance,weight,effort,pace,spin,accel>5);
             }
             const start=thigh.getWorldPosition(p).addScaledVector(side,sway);
             const horizontal=(start.x-target.x)**2+(start.z-target.z)**2;
             const bend=walking?.012*Math.sin(2*Math.PI*t)**2*(.48+runMix):.001;
-            const reach=leg.length*(.996-bend);
+            const reach=leg.length*(!walking&&!stopping&&!onTread?.9985:.996-bend);
             ceiling=Math.min(ceiling,target.y+Math.sqrt(Math.max(0,reach*reach-horizontal))-start.y);
             footing+=.5*(ground(target.x,target.z)-body.position.y);
         }
@@ -1493,7 +1543,8 @@ function createResidentGait(actor,physics){
         // высоту по реальной длине ноги, оставляя мягкое колено при приёме веса.
         j.hips.getWorldPosition(p);
         const load=Math.sin(2*Math.PI*(phase-.03*runMix))**2;
-        const bob=(1-runMix)*(.058-.048*load)+runMix*(.038*load+.006);
+        const walkBob=THREE.MathUtils.lerp(.046-.036*load,.058-.048*load,hill);
+        const bob=(1-runMix)*walkBob*(1+.22*joy-.18*tired)+runMix*(.038*load+.006);
         const neutral=body.position.y+neutralHip-p.y;
         // На кочке обе стопы могут оказаться выше опоры под центром тела.
         // Absorb the downhill transfer before the leading foot takes
@@ -1514,6 +1565,10 @@ function createResidentGait(actor,physics){
             const limit=previousHip+dt*(.54*size+pace*(.34+Math.max(0,pathGrade)));
             p.y-=Math.min(.085*size,Math.max(0,p.y-limit))*hill;
         }
+        // A short leg can unload abruptly on the first running stride.
+        // Limit upward recovery only. Lowering remains free to reach the floor.
+        if(walking&&!stairs&&previousHip!==null&&dt>0&&hill<.02&&runMix>.1)
+            p.y=Math.min(p.y,previousHip+dt*(1.25*size+.29*pace));
         previousHip=walking&&!stairs?p.y:null;
         j.hips.position.copy(j.hips.parent.worldToLocal(p));
         for(const {thigh,knee,foot,target} of legs){

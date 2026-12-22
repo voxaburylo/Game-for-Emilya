@@ -572,7 +572,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         const d=e.detail||{};
         for(const o of others.values())if(d.withUid&&o.uid===d.withUid)o.actor?.gesture?.(d.kind==='hand'?'hand':'hug');
     });
-    const people=()=>[...others].filter(([pid])=>!hidden(pid)).map(([,o])=>({name:o.name||'Гость',uid:o.uid,model:o.model,friend:!!(o.uid&&friendsApi?.isFriend(o.uid)),x:o.x,z:o.z}));
+    const people=()=>[...others].filter(([pid])=>!hidden(pid)).map(([,o])=>({name:o.name||'Гость',uid:o.uid,model:o.model,friend:!!(o.uid&&friendsApi?.isFriend(o.uid)),x:o.x,z:o.z,yaw:o.yaw}));
     window.riversidePeople=people;   // for «Карта мира» (frontier.js)
     function socialTargets(){
         const list=[];
@@ -586,6 +586,10 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     function sendSocial(to,msg){
         if(online&&others.get(to)?.canTalk)channel.send({type:'broadcast',event:'social',payload:{...msg,to,from:id}});
     }
-    return {update,useCar(fn,trail){car=fn;if(trail)tyres=trail;},socialTargets,sendSocial,onSocial(fn){onTalk=fn;},get online(){return online;},get players(){return others.size+1;},
+    function companionActor(uid){
+        for(const [pid,o] of others)if(uid&&o.uid===uid&&o.actor?.body.visible&&!o.inCar&&
+            !hidden(pid)&&performance.now()-o.seen<4000)return o.actor;
+    }
+    return {update,companionActor,useCar(fn,trail){car=fn;if(trail)tyres=trail;},socialTargets,sendSocial,onSocial(fn){onTalk=fn;},get online(){return online;},get players(){return others.size+1;},
         get people(){return people();},get friendIds(){return friendsApi?.friendIds||new Set();}};
 }
