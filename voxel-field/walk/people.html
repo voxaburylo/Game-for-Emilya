@@ -188,6 +188,17 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 .look-colors button{width:44px;height:44px;display:grid;place-items:center}
 .look-colors button::before{content:"";width:27px;height:27px;border:2px solid white;border-radius:50%;background:var(--dye);box-shadow:0 1px 3px #243e4738}
 .look-colors button[aria-pressed=true]::before{box-shadow:0 0 0 3px #17624a}
+.tabs button::before{font-size:19px;vertical-align:middle;margin-right:5px}
+#t-body::before{content:"🧍"}
+#t-face::before{content:"🙂"}
+#t-nose::before{content:"👃"}
+#t-lips::before{content:"👄"}
+#t-eyes::before{content:"👀"}
+#t-skin::before{content:"✋"}
+#t-makeup::before{content:"💄"}
+#t-hair::before{content:"💇"}
+#t-acc::before{content:"👓"}
+#done::before{content:"✓ ";font-weight:900}
 #t-cloth::before{content:"";display:inline-block;width:20px;height:19px;vertical-align:middle;margin-right:6px;background:currentColor;clip-path:polygon(29% 4%,40% 16%,60% 16%,71% 4%,100% 24%,88% 49%,77% 43%,77% 96%,23% 96%,23% 43%,12% 49%,0 24%)}
 @media(max-width:860px){
  .edit-cloth #view{position:sticky;top:0;z-index:2;height:clamp(222px,35dvh,310px)}
@@ -209,6 +220,11 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
  .edit-cloth .tabs{top:0}
  .edit-cloth #pane button{scroll-margin-top:68px}
 }
+.chips.portraits{display:grid;grid-template-columns:repeat(auto-fill,minmax(70px,1fr));gap:8px}
+.chips.portraits button{position:relative;padding:3px;overflow:hidden;font-size:26px;background:var(--bg);color:var(--ink)}
+.portraits i{display:block;aspect-ratio:120/92;background:var(--sheet) no-repeat;background-size:var(--grid);pointer-events:none}
+.chips.portraits [aria-pressed=true]{box-shadow:inset 0 0 0 3px #17624a}
+.chips.portraits [aria-pressed=true]::after{content:"✓";position:absolute;right:3px;bottom:3px;width:20px;height:20px;border-radius:50%;background:#17624a;color:white;font:700 15px/20px system-ui}
 </style>
 </head>
 <body>
@@ -262,8 +278,8 @@ button{touch-action:manipulation;-webkit-tap-highlight-color:transparent}
 <script src="resident-expression.js?v=emotions1-living1-skin3-faces1-mem1"></script>
 <script src="elina-look.js?v=elina23-emotions1-motion24-living1-skin3"></script>
 <script src="clothing.js?v=mem2"></script>
-<script src="wardrobe.js?v=motion48-faces1-mem2"></script>
-<script src="resident-surface.js?v=emotions1-living1-skin3-far1-faces1-clothes1-dice1-halo1"></script><script src="person.js?v=emotions1-living1-tab2-skin3-small1-faces1-clothes1-skin4-mem1-dice1-outfits1-mem2"></script>
+<script src="wardrobe.js?v=motion48-faces1-mem2-peoplefit1"></script>
+<script src="resident-surface.js?v=emotions1-living1-skin3-far1-faces1-clothes1-dice1-halo1"></script><script src="person.js?v=emotions1-living1-tab2-skin3-small1-faces1-clothes1-skin4-mem1-dice1-outfits1-mem2-peoplefit1"></script>
 <script src="person-motion.js"></script>
 <script src="person-home.js?v=glb1"></script>
 <script src="person-acts.js"></script>
@@ -395,7 +411,7 @@ function change(fn,{wardrobe=false}={}){
 const TABS=[['body','Тело'],['face','Лицо'],['nose','Нос'],['lips','Губы'],['eyes','Глаза и брови'],['skin','Кожа'],['makeup','Макияж','girl'],['hair','Волосы'],['acc','Аксессуары'],['cloth','Одежда']];
 let tab='body';
 const ELINA_TABS=[['body','Рост'],['face','Мимика'],['eyes','Глаза'],['skin','Кожа'],['hair','Волосы'],['acc','Аксессуары'],['cloth','Одежда']];
-const faceTabs=new Set(['face','nose','lips','eyes','makeup']);
+const faceTabs=new Set(['face','nose','lips','eyes','makeup','hair','acc']);
 function renderTabs(){
  const girl=GIRL[state.base];
  const tabs=state.base==='elina'?ELINA_TABS:TABS.filter(t=>!t[2]||girl);
@@ -414,7 +430,15 @@ function slider([key,label,min,max,step,lo,hi,,who]){
  <small><span>${lo}</span><span>${shown}</span><span>${hi}</span></small></div>`;
 }
 const swatches=(id,list,cur,none)=>`<div class="sw" data-sw="${id}">${none?`<button class="none" data-v="" aria-pressed="${!cur}" aria-label="${none}" title="${none}"></button>`:''}${list.map(c=>`<button data-v="${c}" style="background:${c}" aria-pressed="${cur===c}" aria-label="Цвет ${c}"></button>`).join('')}</div>`;
-const chips=(id,names,cur,none,offset=0)=>`<div class="chips" data-ch="${id}"><button data-v="-1" aria-pressed="${cur===-1}">${none}</button>${names.map((n,i)=>`<button data-v="${i+offset}" aria-pressed="${cur===i+offset}">${n}</button>`).join('')}</div>`;
+const chips=(id,names,cur,none,offset=0)=>{
+ // Same atlases and cell numbering as face-editor.js. Earrings start on row three.
+ const [file,cols,rows]={hairStyle:['hair',6,6],hat:['hat',6,4],glasses:['glasses',6,3],earrings:['ears',5,3]}[id];
+ const items=names.map((name,i)=>{
+  const k=i+offset,x=k%cols*100/(cols-1),y=Math.floor(k/cols)*100/(rows-1);
+  return `<button data-v="${k}" aria-pressed="${cur===k}" aria-label="${name}" title="${name}"><i style="background-position:${x}% ${y}%"></i></button>`;
+ });
+ return `<div class="chips portraits" data-ch="${id}" style="--sheet:url(../ui/wardrobe/${file}.webp);--grid:${cols*100}% ${rows*100}%"><button data-v="-1" aria-pressed="${cur===-1}" aria-label="${none}" title="${none}">${id==='hairStyle'?'↶':'×'}</button>${items.join('')}</div>`;
+};
 function lookbook(o){
  const cards=OutfitSets.sets.map((set,i)=>{
   const selected=OutfitSets.selected(set,o),color=Math.max(0,selected);
@@ -497,7 +521,7 @@ function elinaPane(){
 function renderPane(){
  const pane=$('#pane');
  if(preview)previewEmotion('');
- $('main').classList.toggle('edit-cloth',mode==='look'&&tab==='cloth'&&!person.elina);
+ $('main').classList.toggle('edit-cloth',mode==='look'&&['cloth','hair','acc'].includes(tab)&&!person.elina);
  $('main').classList.toggle('edit-face',mode==='look'&&tab==='face');
  if(mode==='home'){renderActs();return;}
  let h='';
