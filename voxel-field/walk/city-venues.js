@@ -211,7 +211,7 @@ function createCityVenues(THREE,{P,details,sky,mat,tex,merger,lambert,relief,glt
             for(let row=0;row<rows;row++)for(let i=0;i<count;i++){
                 const x=w*((i+.5)/count-.5),y=plan.clinic?(h+4)/2:tall?4.9+row*3+height/2:4.18+height/2;
                 trim.box(1.26,height,.09,x,y,Z+.04);
-                if(windowPane)windows.add(windowPane(1.12,height-.14,paneRnd),x,y,Z+.12);else windows.box(1.12,height-.14,.05,x,y,Z+.105);
+                if(windowPane)windows.add(windowPane(1.12,height-.14,paneRnd,{o,f:row+1,x}),x,y,Z+.12);else windows.box(1.12,height-.14,.05,x,y,Z+.105);
                 // White plastic frames with a sill, as on the town's other houses.
                 pvc.box(.07,height-.12,.07,x,y,Z+.15);
                 pvc.box(1.12,.07,.08,x,y+height/2-.1,Z+.14);
