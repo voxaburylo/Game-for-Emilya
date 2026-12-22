@@ -60,3 +60,12 @@ test('ступени города считают свой прогресс зв�
     assert.equal(v[0].next,true);
     assert.equal(v[5].locked,true);
 });
+
+test('праздник ступеньки один: уволил и снова нанял продавца — второй раз не поздравляем', ()=>{
+    const seen=[];let hired=false;
+    const store=memory(),L=createLadder({store,steps,emit:d=>{if(d.type==='stage')seen.push(d.stage);}});
+    L.register('seller',{done:()=>hired,price:()=>-1});
+    hired=true;L.check();hired=false;L.check();hired=true;L.check();
+    assert.deepEqual(seen,[3]);
+    assert.equal(L.view().find(s=>s.id==='seller').price,0,'продавец бесплатный: цены на ступеньке нет');
+});

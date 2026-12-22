@@ -46,26 +46,26 @@ test('Лопата снимает реальный объём, сохраняе�
     const mass=[...earth.graded].reduce((a,k)=>a+.25*((earth.loose[k]-earth.grades[k])*1.25-earth.loose[k]),0);
     assert.ok(Math.abs(mass-biz.rawML()/1e6)<.00001);
     assert.equal(biz.b.cash,0);
-    assert.equal(biz.offer(0,true).pay,15);
+    assert.equal(biz.offer(0,true).pay,8);
     assert.ok(biz.sell(0,true));
     assert.equal(biz.sell(0),false);
-    assert.equal(biz.b.cash,15);
+    assert.equal(biz.b.cash,8);
     const next=yard();
     assert.equal(next.biz.rawML(),25000);
-    assert.equal(next.biz.b.cash,15);
+    assert.equal(next.biz.b.cash,8);
     assert.equal(next.biz.b.orders,1);
     assert.ok(next.earth.graded.size>0);
 });
 test('Заработок по найму позволяет выкупить карьер и трактор, а выгрузка сама ничего не покупает',()=>{
     const {yard}=sandbox(),{biz,job}=yard();
     assert.equal(biz.offer(0),null);
-    job.receive(3);
+    job.receive(6);
     assert.ok(!biz.buy(0)&&!biz.buy(-1));
     assert.equal(biz.sell(0),true);
     assert.equal(biz.b.cash,60);
     assert.ok(biz.buy(-1));
     assert.equal(biz.buy(-1),false);
-    job.receive(1);
+    job.receive(2);
     assert.ok(biz.sell(0)&&biz.buy(0));
     assert.ok(job.state.fleet.jcb.owned);
     assert.equal(biz.b.cash,4);
@@ -80,7 +80,7 @@ test('Сырьё, мойка, фасовка, рейс. Одна партия п
         const {c,sites,home,yard}=sandbox();
         c.quarryDeed(home(),sites[id]);
         const {job,biz,earth}=yard(id);
-        job.receive(20);biz.sell(0);
+        job.receive(60);biz.sell(0);
         for(const tier of [0,1,2,3])assert.ok(biz.buy(tier));
         assert.equal(biz.next().stage,4);
         const start=biz.b.cash;
@@ -150,12 +150,12 @@ test('Ошибка записи и две вкладки не отнимают �
     c.localStorage.setItem=()=>{throw Error('full');};
     assert.ok(!a.biz.buy(0));
     assert.ok(!a.biz.transfer());
-    assert.equal(a.biz.b.cash,40);assert.equal(a.biz.b.stage,0);
+    assert.equal(a.biz.b.cash,20);assert.equal(a.biz.b.stage,0);
     assert.equal(a.s.fleet.jcb.owned,false);
     assert.ok(!a.biz.b.payout);
     c.localStorage.setItem=write;
     assert.ok(a.biz.transfer());
-    assert.equal(c.collectQuarryPay(home()),40);
+    assert.equal(c.collectQuarryPay(home()),20);
     assert.equal(c.collectQuarryPay(home()),0);
 });
 test('Выезд находится за складом, узкий проезд оставляет края закрытыми. Вторая решётка появляется с мойкой',()=>{
@@ -164,7 +164,7 @@ test('Выезд находится за складом, узкий проезд
     assert.equal(job.outlet(6,-21),false);
     assert.ok(job.outlet(0,-19.5)&&!job.dock(0,-19.5));
     assert.equal(job.dock(11,-3),false);
-    job.receive(15);biz.sell(0);
+    job.receive(30);biz.sell(0);
     for(const n of [-1,0,1])assert.ok(biz.buy(n));
     assert.ok(job.dock(11,-3)&&job.feeder(11,-3));
     assert.ok(!job.feeder(0,-8)&&!job.feeder(11,0));
@@ -173,7 +173,7 @@ test('Выезд находится за складом, узкий проезд
 });
 test('Новый кузов сохраняет груз текущего рейса и увеличивает следующий до 6 м³',()=>{
     const {yard,c,home,sites}=sandbox(),{job,biz,earth}=yard();
-    job.receive(50);biz.sell(0);
+    job.receive(120);biz.sell(0);
     for(const n of [-1,0,1,2,3])assert.ok(biz.buy(n));
     assert.ok(!c.quarryDeed(home(),sites[0]));
     job.receive(10);for(const n of [1,2,3])biz.process(n);
@@ -198,20 +198,20 @@ test('Новый кузов сохраняет груз текущего рей�
 });
 test('Заказы меняют покупателя. Нельзя продать сырьё вместо мытого песка или выдать одну партию дважды',()=>{
     const {yard}=sandbox(),{biz,job}=yard();
-    job.receive(50);
+    job.receive(120);
     biz.sell(0);
     for(const tier of [-1,0,1,2,3])assert.ok(biz.buy(tier));
     const start=biz.b.cash;
     job.receive(3.6);
     assert.equal(biz.order().kind,0);
     assert.ok(biz.sell(0,true));
-    assert.equal(biz.b.cash-start,30);
+    assert.equal(biz.b.cash-start,15);
     assert.equal(biz.rawML(),3000000);
     assert.equal(biz.order().kind,1);
     assert.ok(!biz.sell(0,true)&&!biz.sell(1,true));
     assert.equal(biz.process(1),3);
     assert.ok(biz.sell(1,true));
-    assert.equal(biz.b.cash-start,105);
+    assert.equal(biz.b.cash-start,50);
     const next=yard();
     assert.equal(next.biz.order().kind,2);
     assert.equal(next.biz.order().units,2);
@@ -219,7 +219,7 @@ test('Заказы меняют покупателя. Нельзя продат�
     assert.ok(next.biz.sell(2,true));
     const end=yard();
     assert.equal(end.biz.b.orders,3);
-    assert.equal(end.biz.b.cash-start,295);
+    assert.equal(end.biz.b.cash-start,135);
     assert.deepEqual([...end.biz.stock()],[0,0,0]);
     assert.equal(end.job.available(3),0);
     assert.ok(!end.biz.sell(2,true));

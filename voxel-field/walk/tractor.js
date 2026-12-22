@@ -2044,6 +2044,7 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         beginCab(false,door.sign);
         return true;
     }
+    let drivingHint=false;
     function enter(k=st.drive,transfer=false){
         if(driving||!machines[k])return;
         approach=null;select(k);
@@ -2054,13 +2055,15 @@ body.driving.keys-drive #hint{bottom:calc(max(12px,env(safe-area-inset-bottom)) 
         resetInput();respond=driverResponse();lastLevel=blade?.level;
         driving=true;car.grade=null;scraping=0;car.steep=0;car.v=car.steer=car.shiftWait=noticeTime=0;document.body.classList.add('driving');releasePedals();showControls();
         engine.start();
-        if(!earth?.job)message(T.loader?'«Набрать» и газ вперёд. Для заднего ковша нажми «Экскаватор».':
+        drivingHint=!earth?.job;
+        if(drivingHint)message(T.loader?'«Набрать» и газ вперёд. Для заднего ковша нажми «Экскаватор».':
             touchUI?'Стрелки слева, педали справа':'WASD · Пробел — тормоз · E — выйти');
         render(true);
     }
     function exit(){
         if(!driving)return;
         if(haul?.busy){driverNotice('Жди кузов','Дождись опускания кузова.');return;}
+        if(drivingHint){message('');drivingHint=false;}   // подсказка про педали пешеходу не нужна
         const o=cur;
         // Слезаем слева, если там свободно, иначе справа, сзади или спереди.
         const body=footprintOf(o),tow=towing()&&footprintOf(st.trailer,true);

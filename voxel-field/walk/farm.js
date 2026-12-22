@@ -665,7 +665,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
 #farm-panel .fp-state>img{width:58px;height:58px;object-fit:contain}
 #farm-panel .fp-state>b{position:absolute;right:4px;top:4px;width:24px;height:24px;border-radius:50%;display:grid;place-items:center;color:#fff;background:#3d7a52;font:900 15px/1 system-ui}
 #farm-panel .fp-state.bad>b{background:#d4543c}
-#farm-panel .fp-hens{display:flex;flex-wrap:wrap;justify-content:center;gap:0}#farm-panel .fp-hens img{width:34px;height:34px;object-fit:contain}
+#farm-panel .fp-hens{display:flex;flex-wrap:wrap;justify-content:center;gap:0}#farm-panel .fp-hens img{width:38px;height:38px;object-fit:contain;filter:drop-shadow(0 0 1px #5a3d1c) drop-shadow(0 0 1px #5a3d1c)}
 #farm-panel .fp-hens img.away{opacity:.28;filter:grayscale(1)}#farm-panel .fp-hens i{font:800 14px system-ui;align-self:center}
 #farm-panel .row button{font-size:18px!important;font-weight:800}#farm-panel .row button img{width:38px;height:38px;object-fit:contain}
 #farm-panel [data-farm-panel=feed] img.fp-wheat{width:30px;height:30px;margin-left:-6px}`;
@@ -686,7 +686,7 @@ function createFarm(THREE,scene,{earth,ground,message,closeCatalog,openCatalog})
         const home=count('home'),hungry=!fed(c);
         const sayHens='Куры дома: '+home+' из '+own.length+(count('gone')?' · в лесу: '+count('gone'):'')+(count('loose')?' · бродят: '+count('loose'):'')+(count('follow')?' · идут за тобой: '+count('follow'):'');
         const state=(ok,img,say,extra='')=>`<div class="fp-state ${ok?'ok':'bad'}" title="${say}" aria-label="${say}"><img alt="" src="${img}">${extra}<b>${ok?'✓':'!'}</b></div>`;
-        const hensRow=own.map(h=>`<img alt="" class="${h.state==='home'?'':'away'}" src="icons/farm/hen.webp">`).join('');
+        const hensRow=own.map(h=>`<img alt="" class="${h.state==='home'?'':'away'}" src="../ui/toys/hen.webp">`).join('');
         const eggRow=c.eggs?Array.from({length:Math.min(c.eggs,6)},()=>'<img alt="" src="../ui/toys/egg.webp">').join('')+(c.eggs>6?'<i>+'+(c.eggs-6)+'</i>':''):'';
         const html=`<h2><span class="fp-title"><img alt="" src="icons/farm/coop.webp">Курятник</span> <button type="button" data-farm-panel="close" aria-label="Закрыть">×</button></h2>
 <div class="fp-grid">

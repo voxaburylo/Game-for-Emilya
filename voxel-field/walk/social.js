@@ -324,10 +324,11 @@ function createSocial(THREE,{scene,camera,person,chosen,family,net,citizens=()=>
 function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,reward,focus,end}){
     const {actions,residents}=SocialTalk;
     const kids={
-        feed:['Покормить','apple'],hug:['Обнять','cheer'],rock:['Покачать','sleep'],sing:['Спеть','music'],
+        feed:['Покормить','apple'],hug:['Обнять','cheer'],rock:['Покачать','teddy'],sing:['Спеть','music'],
         read:['Почитать','book'],blocks:['Кубики','blocks'],ball:['Мяч','ball_game'],draw:['Рисовать','pencil'],
         music:['Музыка','music'],puzzle:['Задачка','abacus'],walk:['Гулять','garden'],sleep:['Спать','sleep'],
-        games:['Играть','blocks'],details:['О ребёнке','grin']
+        games:['Играть','blocks'],details:['О ребёнке','grin'],
+        go:['В школу','backpack'],homework:['Домашка','homework']
     };
     function button(text,fn){
         const b=document.createElement('button');
@@ -431,6 +432,7 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
         clearTimeout(remoteTimeout);
         theirs.textContent=delta>0?'Радость собеседника +'+delta:'Доставлено!';
     }
+    const lessonOf=t=>t.kid&&t.school?.()||'';
     const primary=t=>t.stage==='baby'?['hug','feed','sing']:['joke','talk','cheer'];
     function render(t){
         choices.replaceChildren();
@@ -458,6 +460,9 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
                 list.push('details');
             }
         }else if(t.kid&&wanted&&!main.includes(wanted))wanted='more';
+        // Пора в школу или ждёт домашка (school.js): большая плитка сразу на первой странице.
+        const lesson=t.kid&&!page&&!t.sleeping?t.school?.():null;
+        if(lesson)list[2]=lesson;
         if(t.sleeping)list=['details'];
         const tiles=list.length-Number(list.includes('details'));
         choices.classList.toggle('games',page===3);
@@ -474,11 +479,12 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
                 tile('Ещё',null,()=>navigate(1),'more').classList.toggle('wanted',wanted===id);continue;
             }
             const a=actions[id],[title,art]=a?[a.title,a.icon]:kids[id];
-            const b=tile(title,art,()=>id==='games'?navigate(3):play(id),id);
+            const b=tile(title,art,()=>id===lesson?(close(),t.goSchool()):id==='games'?navigate(3):play(id),id);
+            if(id===lesson)b.classList.add('wanted');
             if(t.picture&&id==='cheer')b.classList.add('extra-cheer');
             if(wanted===id)b.classList.add('wanted');
         }
-        signature=[t.stage,t.sleeping,t.want].join();
+        signature=[t.stage,t.sleeping,t.want,lessonOf(t)].join();
         box.scrollTop=0;
     }
     // Ника и Света видят один рисунок. Пока идёт урок, можно предложить
@@ -546,7 +552,7 @@ function socialPanel({chosen,company,invite,guest,dismiss,current,person,link,re
         show();
     }
     function refresh(t){
-        if([t.stage,t.sleeping,t.want].join()!==signature)render(t);
+        if([t.stage,t.sleeping,t.want,lessonOf(t)].join()!==signature)render(t);
         if(waitingForChild!==null&&t.reply&&t.replyAt>waitingForChild){
             clearTimeout(timer);clearTimeout(remoteTimeout);waitingForChild=null;
             theirs.textContent=t.reply;globalThis.KidHints?.speak?.(t.reply);

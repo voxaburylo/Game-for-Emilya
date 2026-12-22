@@ -374,11 +374,12 @@
     for(const [id,ic] of [['build-catalog','grid'],['build-undo','undo'],['build-redo','redo']]){const b=$('#'+id+' b');if(b)b.innerHTML=ICON[ic];}
     for(const id of ['build-demolish','build-demolish-room']){const b=$('#'+id+' b');if(b){b.innerHTML=ICON[id==='build-demolish'?'wallX':'roomX'];b.classList.add('bm-bar-big');}}
     const cat0=$('#build-catalog');if(cat0)cat0.lastChild.textContent='Меню';
-    function bathroom(){
-        cat.furn='bath';
+    // Полка мебели по ключу из FURN: «самочувствие» героя ведёт прямо к унитазу, душу или кровати.
+    function shelf(key){
+        cat.furn=key;
         openFurn();
     }
-    globalThis.buildMenu={bathroom,get open(){return shown;},get roofOpen(){return shown&&tab==='build'&&cat.build==='roof';},get tab(){return tab;},setTab,setCat,fold,exit:exitBuild,refresh:()=>shown&&renderItems()};
+    globalThis.buildMenu={shelf,bathroom:()=>shelf('bath'),get open(){return shown;},get roofOpen(){return shown&&tab==='build'&&cat.build==='roof';},get tab(){return tab;},setTab,setCat,fold,exit:exitBuild,refresh:()=>shown&&renderItems()};
 
     // ---------- вид ----------
     const css=document.createElement('style');css.textContent=`
