@@ -8,11 +8,11 @@
 const SchoolLessons=(()=>{
     const subjects=[
         {id:'math',name:'Математика',icon:'🔢',skills:['trade']},
-        {id:'reading',name:'Чтение',icon:'📖',skills:['social']},
+        {id:'reading',name:'Читання',icon:'📖',skills:['social']},
         {id:'nature',name:'Природа',icon:'🌿',skills:['garden','animals']},
-        {id:'craft',name:'Труд',icon:'🔨',skills:['build','cooking']},
-        {id:'sport',name:'Физкультура',icon:'⚽',skills:['sport']},
-        {id:'music',name:'Музыка',icon:'🎵',skills:['social']},
+        {id:'craft',name:'Праця',icon:'🔨',skills:['build','cooking']},
+        {id:'sport',name:'Фізкультура',icon:'⚽',skills:['sport']},
+        {id:'music',name:'Музика',icon:'🎵',skills:['social']},
     ];
     const byId=Object.fromEntries(subjects.map(s=>[s.id,s]));
     const rnd=n=>Math.floor(Math.random()*n);
@@ -30,11 +30,11 @@ const SchoolLessons=(()=>{
         const p=pick(things),kinds=[count,add,sub];
         if(level>0)kinds.push(groups,digits);
         return pick(kinds)();
-        function count(){const n=2+rnd(level?8:5);return numbers('Сколько?',[{p,n}],n);}
-        function add(){const a=1+rnd(level?5:3),b=1+rnd(level?5:3);return numbers('Сколько вместе?',[{p,n:a},{s:'+'},{p,n:b}],a+b);}
-        function sub(){const a=3+rnd(level?6:3),b=1+rnd(a-1);return numbers('Сколько осталось?',[{p,n:a,x:b}],a-b);}
-        function groups(){const n=2+rnd(2),c=2+rnd(3);return numbers('Сколько всего?',Array.from({length:n},()=>({p,n:c,box:true})),n*c);}
-        function digits(){const plus=rnd(2),a=plus?2+rnd(8):6+rnd(9),b=plus?2+rnd(8):1+rnd(5);return numbers(plus?'Сколько вместе?':'Сколько осталось?',[{big:a},{s:plus?'+':'−'},{big:b}],plus?a+b:a-b);}
+        function count(){const n=2+rnd(level?8:5);return numbers('Скільки?',[{p,n}],n);}
+        function add(){const a=1+rnd(level?5:3),b=1+rnd(level?5:3);return numbers('Скільки разом?',[{p,n:a},{s:'+'},{p,n:b}],a+b);}
+        function sub(){const a=3+rnd(level?6:3),b=1+rnd(a-1);return numbers('Скільки залишилось?',[{p,n:a,x:b}],a-b);}
+        function groups(){const n=2+rnd(2),c=2+rnd(3);return numbers('Скільки всього?',Array.from({length:n},()=>({p,n:c,box:true})),n*c);}
+        function digits(){const plus=rnd(2),a=plus?2+rnd(8):6+rnd(9),b=plus?2+rnd(8):1+rnd(5);return numbers(plus?'Скільки разом?':'Скільки залишилось?',[{big:a},{s:plus?'+':'−'},{big:b}],plus?a+b:a-b);}
     }
 
     // Слова украинские: первая буква слова — та же, что на карточке.
@@ -52,18 +52,18 @@ const SchoolLessons=(()=>{
             const id=pick(ids),c=first(id);
             if(kind===0){
                 const wrong=shuffle(ids.filter(i=>first(i)!==c)).slice(0,2);
-                return ask('Что начинается на эту букву?',[{big:c}],{p:id,w:words[id]},wrong.map(i=>({p:i,w:words[i]})));
+                return ask('Що починається з цієї літери?',[{big:c}],{p:id,w:words[id]},wrong.map(i=>({p:i,w:words[i]})));
             }
             const letters=shuffle([...new Set(ids.map(first))].filter(l=>l!==c)).slice(0,2);
-            return ask('Какой буквы не хватает?',[{p:id,n:1},{big:'_'+words[id].slice(1)}],{t:c},letters.map(t=>({t})));
+            return ask('Якої літери бракує?',[{p:id,n:1},{big:'_'+words[id].slice(1)}],{t:c},letters.map(t=>({t})));
         }
         if(kind===1){
             const [a,b]=shuffle(families);
-            return ask('Кто здесь лишний?',[{p:'magnifier',n:1}],{p:pick(b)},shuffle(a).slice(0,3).map(p=>({p})));
+            return ask('Хто тут зайвий?',[{p:'magnifier',n:1}],{p:pick(b)},shuffle(a).slice(0,3).map(p=>({p})));
         }
         const pair=pick(opposites),[a,b]=shuffle(pair);
         const wrong=shuffle(opposites.filter(o=>o!==pair).flat()).slice(0,2);
-        return ask('Что наоборот?',[{p:a,n:1},{s:'⇄'},{s:'?'}],{p:b},wrong.map(p=>({p})));
+        return ask('Що навпаки?',[{p:a,n:1},{s:'⇄'},{s:'?'}],{p:b},wrong.map(p=>({p})));
     }
 
     // Что к чему подходит: [что, ответ, что ещё могло бы подойти и потому не предлагается].
@@ -77,18 +77,18 @@ const SchoolLessons=(()=>{
     };
     const match=subject=>([a,b,also=[]])=>{
         const pool=pairs[subject].map(p=>p[1]).filter(p=>p!==b&&p!==a&&!also.includes(p));
-        return ask('Что подходит?',[{p:a,n:1},{s:'→'},{s:'?'}],{p:b},shuffle(pool).slice(0,2).map(p=>({p})));
+        return ask('Що підходить?',[{p:a,n:1},{s:'→'},{s:'?'}],{p:b},shuffle(pool).slice(0,2).map(p=>({p})));
     };
 
     const notes=[262,294,330,349,392,440,494,523];
-    function howMany(){const n=1+rnd(4);return {...numbers('Сколько звуков?',[{p:'ear',n:1}],n),tones:Array(n).fill(pick(notes))};}
+    function howMany(){const n=1+rnd(4);return {...numbers('Скільки звуків?',[{p:'ear',n:1}],n),tones:Array(n).fill(pick(notes))};}
     function higher(){
-        const a=rnd(notes.length);let b=rnd(notes.length);while(Math.abs(a-b)<2)b=rnd(notes.length);
-        return {q:'Какой звук выше?',show:[{p:'ear',n:1},{p:'up',n:1}],options:[{p:'bell',t:'1'},{p:'bell',t:'2'}],answer:a>b?0:1,tones:[notes[a],notes[b]],lit:true};
+        const a=rnd(notes.length);const b=pick(notes.map((_,i)=>i).filter(i=>Math.abs(i-a)>=2));
+        return {q:'Який звук вищий?',show:[{p:'ear',n:1},{p:'up',n:1}],options:[{p:'bell',t:'1'},{p:'bell',t:'2'}],answer:a>b?0:1,tones:[notes[a],notes[b]],lit:true};
     }
-    function instrument(){return ask('На чём играют музыку?',[{p:'note',n:1}],{p:pick(families[3])},shuffle(['apple','chair','bus','bread','hammer','fish']).slice(0,2).map(p=>({p})));}
+    function instrument(){return ask('На чому грають музику?',[{p:'note',n:1}],{p:pick(families[3])},shuffle(['apple','chair','bus','bread','hammer','fish']).slice(0,2).map(p=>({p})));}
 
-    const sport=()=>({q:'Бей, когда мяч в зелёном!',sport:true,zone:.25+Math.random()*.5,speed:.9+Math.random()*.6});
+    const sport=()=>({q:'Бий, коли м’яч у зеленій зоні!',sport:true,zone:.25+Math.random()*.5,speed:.9+Math.random()*.6});
 
     function questions(subject,n=5,level=0){
         const many=make=>{

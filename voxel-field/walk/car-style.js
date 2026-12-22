@@ -1,5 +1,5 @@
 'use strict';
-// Cosmetic layer for the six passenger cars. Keep the drivetrain, controls,
+// Cosmetic layer for the four passenger cars. Keep the drivetrain, controls,
 // purchased race kits and tyre contact radii independent of the bodywork.
 (()=>{
 const prices={spoke:25,airfoil:50,nose:45,valance:45,hood:40,pipes:35,tint:25,lens:25,
@@ -136,11 +136,7 @@ const fit={
     suv:{deck:[1.78,1.843,.51],bonnet:[1.52,1.30,.20],belt:1.33,
         front:[.69,2.159,2.148,2.139,2.132,2.11],back:[.69,2.134,2.129,2.124,2.11,2.093],lamp:[.71,.93,[2.11, 2.109, 2.107, 2.104, 2.097, 2.089, 2.081],[2.095, 2.092, 2.088, 2.086, 2.086, 2.042, 2.034],[2.034, 2.03, 2.027, 2.023, 2.079, 2.035, 2.027]],seat:[.43,.79,.02,.496]},
     niva:{deck:[1.27,1.505,.41],bonnet:[1.22,.969,.11],belt:.99,
-        front:[.485,1.712,1.711,1.672,1.652],back:[.485,1.882,1.882,1.853,1.837],lamp:[.6,.725,[1.619, 1.564, 1.576, 1.576, 1.567, 1.576, 1.571],[1.627, 1.581, 1.572, 1.571, 1.576, 1.606, 1.57],[1.608, 1.602, 1.595, 1.589, 1.582, 1.576, 1.565]],seat:[.37,.529,-.03,.344]},
-    canyon:{deck:[2.56,1.319,.84],bonnet:[2.08,1.305,.16],belt:1.23,
-        front:[.63,2.566,2.491,2.515,2.451,2.388],back:[.63,2.692,2.689,2.814,2.804,2.792],lamp:[.79,1.05,[2.424, 2.41, 2.392, 2.37, 2.34, 2.309, 2.277],[2.388, 2.365, 2.343, 2.314, 2.299, 2.285, 2.248],[2.378, 2.357, 2.336, 2.312, 2.284, 2.242, 2.176]],seat:[.43,.84,.31,.59]},
-    raptor:{deck:[2.78,1.465,.90],bonnet:[2.34,1.427,.19],belt:1.4,
-        front:[.72,2.797,2.801,2.746,2.663],back:[.72,2.952,3.077,3.077,3.067,3.061],lamp:[.855,1.13,[2.535, 2.512, 2.464, 2.438, 2.407, 2.364, 2.347],[2.514, 2.464, 2.464, 2.434, 2.404, 2.355, 2.312],[2.512, 2.485, 2.458, 2.429, 2.397, 2.344, 2.263]],seat:[.5,1.012,.28,.693]}
+        front:[.485,1.712,1.711,1.672,1.652],back:[.485,1.882,1.882,1.853,1.837],lamp:[.6,.725,[1.619, 1.564, 1.576, 1.576, 1.567, 1.576, 1.571],[1.627, 1.581, 1.572, 1.571, 1.576, 1.606, 1.57],[1.608, 1.602, 1.595, 1.589, 1.582, 1.576, 1.565]],seat:[.37,.529,-.03,.344]}
 };
 const stickers=new Map();
 function sticker(T,id){
@@ -192,7 +188,7 @@ function prepare(T,c,look,bodyNames){
     c.mesh.traverse(o=>{
         if(!o.isMesh)return;
         const name=o.material?.name;
-        const glass=/^(Windows|windows1|steklo|stecloTon|RaptorM_Glass_WindowFront_Low1)$/.test(name);
+        const glass=/^(Windows|steklo|stecloTon)$/.test(name);
         if(!glass&&!bodyNames.includes(name))return;
         if(glass)o.material=o.material.clone();
         const m=o.material,base=m.onBeforeCompile,cache=m.customProgramCacheKey();

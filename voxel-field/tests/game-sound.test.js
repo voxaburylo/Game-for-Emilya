@@ -73,7 +73,7 @@ const flush=()=>new Promise(setImmediate);
 test('После заезда нет зацикленных моторов и шин. При повторном старте буферы используются снова',async()=>{
     const s=simulate(),{emit,tick,a,ctx}=s;emit('pointerdown');
     ctx.RaceTrack={active:'ring',opponents:[{v:11,pose:()=>({x:2,z:3})}]};
-    const car={model:'raptor',v:18,throttle:1,drift:.27,slip:.23,hitId:1};
+    const car={model:'suv',v:18,throttle:1,drift:.27,slip:.23,hitId:1};
     tick(car);await flush();
     const count=s.created;
     for(let i=0;i<100;i++)tick(car);
@@ -88,13 +88,13 @@ test('После заезда нет зацикленных моторов и ш
 });
 test('Разные тембры без постоянной составляющей и переполнения буфера',()=>{
     const {ctx,bus}=simulate();bus.wake();const seen=new Set();
-    for(const name of ['suv','Hybrid','niva','hatchback','canyon','raptor','tractor','jcb','tipper']){
+    for(const name of ['suv','Hybrid','niva','hatchback','tractor','jcb','tipper']){
         const d=ctx.exhaustBuffer(bus.context,name).getChannelData(0);
         assert.ok(d.every(n=>Number.isFinite(n)&&Math.abs(n)<1));
         assert.ok(Math.abs(d.reduce((a,x)=>a+x,0)/d.length)<1e-5);
         seen.add(d.slice(40,64).join(','));
     }
-    assert.equal(seen.size,9);
+    assert.equal(seen.size,7);
 });
 test('Три удара топором за движение. Нет шагов в воздухе, на рыбалке и при выключенном звуке',async()=>{
     const s=simulate(),{tick,bus,emit}=s;emit('pointerdown');

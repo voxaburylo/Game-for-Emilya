@@ -1,0 +1,14 @@
+excavator.glb — "Hitachi excavator" (https://sketchfab.com/3d-models/hitachi-excavator-3dde2c846cc54a4d9fabcc821c9b9caa)
+by Lassi Kaukonen (https://sketchfab.com/thesidekick), CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/).
+Changed for this game: cut into tracks, house, boom, stick, bucket and cylinders, simplified, textures in KTX2.
+
+loader.glb — "Hyundai HL975A Wheel loader" (https://sketchfab.com/3d-models/none-3ae998672f994c6f9ce2f336c88c8cac)
+by Lassi Kaukonen (https://sketchfab.com/thesidekick), CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/).
+Changed for this game: cut into body, arm, bucket and wheels, simplified, one texture atlas in KTX2.
+
+dumper.glb — "Camion Minero (DUMPER)" (https://sketchfab.com/3d-models/camion-minero-dumper-ab456c189a184671aabd4d5ac6622f15)
+by Royal 3D (https://sketchfab.com/e.laradiazmg), CC BY 4.0 (http://creativecommons.org/licenses/by/4.0/).
+Changed for this game: cut into body, bed and wheels, simplified, new weathered texture.
+
+props.glb — Poly Haven (https://polyhaven.com), CC0: namaqualand_boulder_05, concrete_road_barrier_02, Barrel_01, Barrel_02,
+old_tyre, portable_generator, cement_bag, wooden_crate_02, a post from modular_chainlink_fence.

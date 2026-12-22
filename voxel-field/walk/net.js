@@ -143,7 +143,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
     const isFriendUid=uid=>!!(uid&&friendsApi?.isFriend?.(uid));
     // Names come from other players' games, so keep only plain short text.
     // Ник — имя: ui/uk.js его не переводит («Лиса» остаётся «Лиса», T8 21.12).
-    const safeName=text=>{const n=String(text||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16)||'Гость';globalThis.ukKeep?.(n);return n;};
+    const safeName=text=>{const n=String(text||'').replace(/[\u0000-\u001f<>&"'`]/g,'').replace(/\s+/g,' ').trim().slice(0,16)||'Гость';const shown=globalThis.Safety?.shown(n,'Гость')||n;globalThis.ukKeep?.(shown);return shown;};
     // Добавка к pos, только во время поездки. Тип, усилие/тормоз, руль
     // в миллирадианах, доля оборота в 1/1024. Никаких путей к файлам из сети.
     const turn=2*Math.PI;
@@ -197,7 +197,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
                     o.wear?.('');
                     if(o.actor)scene.remove(o.actor.body);
                     o.wear=typeof careerUniform==='function'?careerUniform(THREE,actor):null;
-                    o.actor=actor;o.gait=gait;o.stepping=false;
+                    o.actor=actor;o.gait=gait;o.stepping=false;o.winded=null;o.bend=0;
                     if(!o.tag){o.tag=nameTag(o.name,isFriendUid(o.uid));scene.add(o.tag);}
                 }).catch(e=>console.warn('net resident',e));
             }
@@ -217,7 +217,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
         const trip=unpackRide(msg.ride);
         if(o.trip?.kind!==trip?.kind)releaseRide(o);
         o.trip=trip;
-        o.grounded=(!!trip||anim==='idle'||anim==='walk'||anim==='run')&&
+        o.grounded=(!!trip||anim==='idle'||anim==='walk'||anim==='run'||anim==='sprint'||anim==='winded')&&
             (!Number.isFinite(msg.y)||Math.abs(msg.y-floor(msg.x,msg.z))<.065);
         if(o.grounded||trip){
             // При переносе по карте не проигрываем бег через весь район.
@@ -230,7 +230,7 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             // запасом на разброс времени. После паузы не тянем первый шаг.
             if(!o.period||interval>.3)o.period=.13;
             else o.period+=.2*(interval-o.period);
-            o.remaining=Math.max(.12,o.period+.024,Math.hypot(msg.x-o.x,msg.z-o.z)/(trip?14:5.5));
+            o.remaining=Math.max(.12,o.period+.024,Math.hypot(msg.x-o.x,msg.z-o.z)/(trip?14:8));
         }
         Object.assign(o,{tx:msg.x,tz:msg.z,ty:msg.y,tyaw:msg.yaw,anim,rate:msg.rate||24,seen:now,name:msg.name});
     }
@@ -576,6 +576,10 @@ function createNet(THREE,scene,{earth,cottage,furniture,loadResident,floor,self,
             }else if(onFloor&&o.gait&&near){
                 o.gait.update(dt,dt>0?Math.hypot(o.x-x,o.z-z)/dt:0);
                 o.stepping=true;
+                // Друг выдохся после быстрого бега: видно, как он переводит дух (sprint.js).
+                const tired=o.anim==='winded'?1:0;
+                o.bend=(o.bend||0)+(tired-(o.bend||0))*(1-Math.exp(-dt*5));
+                if(o.bend>.004)(o.winded??=createWindedPose(o.actor)).update(dt,o.bend,o.bend);
             }else{
                 if(o.stepping){o.gait.reset();o.stepping=false;}
                 o.actor.play(o.anim,o.rate,dt);

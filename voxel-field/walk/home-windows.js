@@ -59,8 +59,12 @@ const HomeWindows=(()=>{
             if(!room.slot){
                 let s=slots[rooms.length];
                 if(!s){s=slotFor(rooms.length);if(!s)return null;slots.push(s);}
-                room.slot=s;Object.assign(s,{x:item.x,z:item.z,on:s.on||0});rooms.push(room);
+                room.slot=s;Object.assign(s,{x:item.x,z:item.z,on:s.on||0,lines:s.lines||[]});rooms.push(room);
             }
+            // Силуэт ложится на стекло там, где человек стоит вдоль этой стены; окна на боковой
+            // стене комнаты светятся без силуэта (координата человека у комнаты одна).
+            const axis=room.slot.axis??=alongX?'x':'z',side=axis===(alongX?'x':'z')?0:1000;
+            if(!side)room.slot.lines.push(alongX?item.z:item.x);
             item.obj.updateMatrixWorld(true);
             item.obj.traverse(m=>{
                 if(!m.isMesh||!m.userData.pane)return;
@@ -72,7 +76,7 @@ const HomeWindows=(()=>{
                 for(const [x,y] of shape){
                     box.set(x,y,0).applyMatrix4(m.matrixWorld);
                     pos.push(box.x+nx*out*.008,box.y,box.z+nz*out*.008);
-                    spots.push(alongX?box.x:box.z,box.y-wall.deck,room.slot.slot);
+                    spots.push((alongX?box.x:box.z)+side,box.y-wall.deck,room.slot.slot);
                 }
                 // Лицом наружу, как бы ни было повёрнуто окно.
                 const [ax,ay,az,bx,by,bz,cx,cy,cz]=pos.slice(base*3,base*3+9);
@@ -87,8 +91,6 @@ const HomeWindows=(()=>{
             geo.setIndex(index);
             const mesh=new THREE.Mesh(geo,life.glow);mesh.renderOrder=2;mesh.visible=false;
             root.add(mesh);
-            // Силуэт ложится на стекло там, где человек стоит вдоль этой стены.
-            room.slot.axis??=alongX?'x':'z';room.slot.line??=alongX?item.z:item.x;
             return {mesh,item};
         }
         // Комната для стекла берётся из общего набора и служит снова после перестройки дома.
@@ -97,7 +99,7 @@ const HomeWindows=(()=>{
         function rebuild(){
             for(const p of panes){root.remove(p.mesh);p.mesh.geometry.dispose();}
             panes.length=0;rooms=[];map=plan(earth);
-            for(const s of slots)s.axis=s.line=undefined;
+            for(const s of slots){s.axis=undefined;s.lines=[];}
             for(const item of windows()){const p=pane(item,rooms);if(p)panes.push(p);}
             for(const s of slots.slice(rooms.length))s.on=0;
             // Главная комната дома — самая большая из тех, где есть окна.
@@ -132,7 +134,7 @@ const HomeWindows=(()=>{
                 // Ближе к окну — чётче силуэт, в глубине комнаты он растворяется.
                 let near=0;
                 for(const p of list){
-                    const d=Math.abs((s.axis==='x'?p.z:p.x)-s.line),k=Math.max(0,Math.min(1,(3-d)/1.6));
+                    const d=Math.min(...s.lines.map(l=>Math.abs((s.axis==='x'?p.z:p.x)-l))),k=Math.max(0,Math.min(1,(3-d)/1.6));
                     if(k>near){near=k;s.px=s.axis==='x'?p.x:p.z;s.size=p.small?.7:1;}
                 }
                 s.near=near;

@@ -90,7 +90,7 @@ const Mood=(()=>{
     let earth=null,hero='resident',react=()=>{};
     // Позы тела делает anim-layers.js (ветка анимаций), если он уже есть в игре.
     function emote(kind){try{if(typeof AnimLayers!=='undefined')AnimLayers.emote?.(kind);}catch{}}
-    let clock=null,lastTick=0,unsaved=0,sleeping=false,nextReminder=0,nextHurry=0;
+    let clock=null,lastTick=0,unsaved=0,sleeping=false,caring=false,nextReminder=0,nextHurry=0;
     // ---------- Гигиена ----------
     // Если долго терпеть, случается «авария»: описался (лужица) или обкакался.
     // Герой смущается, одежда грязная — пока не помоется в душе или ванне,
@@ -320,10 +320,13 @@ const Mood=(()=>{
         if(document.hidden||sleeping||dt<=0||dt>5)return;
         setEnergy(energy()-dt/420);
         if(clock){
-            clock.elapsed=Math.min(1800,clock.elapsed+dt);
-            clock.toilet=Math.max(0,clock.toilet-dt/12);
-            clock.clean=Math.max(0,clock.clean-dt/20);
-            if(clock.toilet<=0)accident();
+            clock.elapsed=Math.min(6000,clock.elapsed+dt);
+            // Дети играют подолгу, просьбы не должны сыпаться одна за другой:
+            // в туалет примерно раз в 40 минут игры, мыться раз в 70 минут.
+            clock.toilet=Math.max(0,clock.toilet-dt/36);
+            clock.clean=Math.max(0,clock.clean-dt/60);
+            // Уже сидит в туалете или моется — «аварии» не будет.
+            if(clock.toilet<=0){if(!caring)accident();}
             else if(clock.toilet<=10&&now()>=nextHurry){nextHurry=now()+7000;emote('hurry');}
             // Пока герой пахнет, радость понемногу уходит, а мух становится больше.
             if(smelly())setJoy(joy()-dt/40);
@@ -378,6 +381,7 @@ const Mood=(()=>{
         addEventListener('walk:act',ev=>{
             const d=ev.detail||{};
             if(d.act==='sleep'||d.act==='nap')sleeping=d.phase==='start';
+            if(['toilet','wash','shower','bath'].includes(d.act))caring=d.phase==='start';
             if(d.phase!=='end')return;
             if(clock&&d.completed){
                 if(d.act==='toilet'){
@@ -385,11 +389,13 @@ const Mood=(()=>{
                     reminded.delete('toilet');save();render();
                 }
                 if(d.act==='wash'||d.act==='shower'||d.act==='bath'){
-                    // Руки помыть мало: после «аварии» отмывают только душ и ванна.
-                    clock.clean=d.act==='wash'?Math.min(clock.soiled?0:100,clock.clean+25):100;
-                    if(d.act!=='wash')clock.soiled=null;
-                    if(clock.soiled){save();render();bubble('🚿','Нужен душ!');}
-                    else{reminded.delete('clean');happen('fun',1,'Чистота!');}
+                    // Помылся — запаха больше нет, даже если дома только раковина.
+                    // Душ и ванна отмывают полностью, раковина наполовину.
+                    clock.clean=d.act==='wash'?Math.min(100,Math.max(50,clock.clean+25)):100;
+                    clock.soiled=null;
+                    // Иначе «авария» случалась через секунду после душа и герой снова пах.
+                    clock.toilet=Math.max(clock.toilet,20);
+                    reminded.delete('clean');happen('fun',1,'Чистота!');
                 }
             }
             // Лёг и сразу встал — это ещё не сон (так же считает задание «Поспи в кровати»).
